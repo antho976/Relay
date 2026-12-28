@@ -13,7 +13,7 @@ bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const Fig
 /// Pictures as a figure's file takes them.
 void make_figure_maps(Mem *m, const Maps *of, FigMaps *out, unsigned threads);
 bool make_figure_file(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, Bytes *glb, FigNotes *unmade, MakeWrong *wrong);
-/// The files of the figures of a recipe that are asked for; false with what is wrong, "not in C yet: " and what among it.
+/// The files of the figures of a recipe that are asked for; false with what is wrong.
 bool make_figures(MakeNeeds *needs, Mem *m, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong);
 /// The files of a recipe's lands, effects and place, and `level.json`, which says of them what an export does. `glbs`: every file of the assets.
 bool make_whole(MakeTool *t, Mem *m, Mem *own, const RRecipe *r, const MakeAsk *ask, const MakeFiles *glbs, MakeFiles *out, MakeWrong *wrong);

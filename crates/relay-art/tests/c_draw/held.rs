@@ -22,7 +22,7 @@ pub type P = *const c_void;
 pub type S = *mut Mem;
 #[repr(C)]
 pub struct Body {
-    mesh: extern "C" fn(P, S, Pose, *mut c::CMesh) -> bool, pub joint: extern "C" fn(P, Text, *mut u32) -> bool, pub bone: extern "C" fn(P, Pose, u32) -> V3_, mount: extern "C" fn(P, Pose, Text, u32, *mut V3, S, *mut Name) -> bool,
+    mesh: extern "C" fn(P, S, Pose, *mut c::CMesh) -> bool, pub joint: extern "C" fn(P, Text, *mut u32) -> bool, pub bone: extern "C" fn(P, Pose, u32) -> V3_, pub mount: extern "C" fn(P, Pose, Text, u32, *mut V3, S, *mut Name) -> bool,
     pub holds: extern "C" fn(P, u32) -> u32, points: extern "C" fn(P, S, Pose, *const u32, usize, *mut V3), moments: extern "C" fn(P, S, i32, u32) -> List<f32>,
     grooms: usize, groom: extern "C" fn(P, usize) -> Groom, guides: extern "C" fn(P, S, Pose, usize) -> List<V3>, strands: extern "C" fn(P, S, Pose, usize, usize, *mut crate::hairs::CTress),
 }
@@ -60,6 +60,11 @@ extern "C" fn b_mesh(of: P, _: S, at: Pose, out: *mut c::CMesh) -> bool {
 }
 extern "C" fn b_joint(of: P, n: Text, out: *mut u32) -> bool { match still(of).figure.joint(str(n)) { Some(j) => { unsafe { *out = j as u32 }; true } None => false } }
 extern "C" fn b_bone(of: P, at: Pose, j: u32) -> V3_ { let g = still(of); V3_(relay_art::rig::globals(&g.figure.joints, &g.pose(clip(g, at), &cell(at)).0)[j as usize].t) }
+/// A place on a bone of `f` as it stands, by itself.
+pub fn placed(f: &relay_art::rig::Figure, n: &str) -> Result<V3, String> {
+    let g = Given { figure: std::sync::Arc::new(f.clone()), combed: None, mats: Vec::new(), ask: relay_art::render::ask::ThingAsk::plain("the thing itself"), put: relay_mesh::math::Xf([[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]]), beside: false, carried: None, many: Default::default() };
+    draw::find(n, &[g], &[None], &cell(Pose { clip: -1, time: 0., off: 0. })).map(|p| p.0)
+}
 extern "C" fn b_mount(of: P, at: Pose, n: Text, _: u32, out: *mut V3, _: S, why: *mut Name) -> bool {
     let g = still(of);
     let own = Given { ask: relay_art::render::ask::ThingAsk::plain("the thing itself"), ..g.clone() };

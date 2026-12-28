@@ -56,9 +56,7 @@ static V3 bone(const void *of, DrawPose at, uint32_t which) {
     return o;
 }
 /// A place on a bone as a recipe says one: `head+0,.1,.12`, `spine_04:.5@0`. It goes with the bone.
-static bool mount(const void *of, DrawPose at, Text name, uint32_t which, V3 *out, Mem *m, const char **why) {
-    const Figure *f = ((const ShownBody *)of)->f;
-    const Pose rest = rig_stands(m, f);
+static bool spot(Mem *m, const Figure *f, Pose rest, Text name, uint32_t which, V3 *out, const char **why) {
     const RBoneRecipes bones = fig_bones(m, f, rest);
     CallRead read = {m, call_near(star_open(m, NULL)), NULL};
     const char *said = rig_words(m, "%.*s", (int)name.n, name.p);
@@ -74,8 +72,30 @@ static bool mount(const void *of, DrawPose at, Text name, uint32_t which, V3 *ou
         if (!call_line_look(&read, &bones, name, &l)) { *why = read.why; return false; }
         p = v3((float)l.c[0], (float)l.c[1], (float)l.c[2]);
     }
-    const Trs here = {.t = p, .r = TRS_HERE.r, .s = TRS_HERE.s}, was = trs_from(&here, &AT(rest, which)), is = now(m, f, at, which);
-    *out = trs_point(&is, was.t);
+    // As seen from its bone.
+    const Trs here = {.t = p, .r = TRS_HERE.r, .s = TRS_HERE.s}, was = trs_from(&here, &AT(rest, which));
+    *out = was.t;
+    return true;
+}
+static bool mount(const void *of, DrawPose at, Text name, uint32_t which, V3 *out, Mem *m, const char **why) {
+    const Figure *f = ((const ShownBody *)of)->f;
+    V3 p;
+    if (!spot(m, f, rig_stands(m, f), name, which, &p, why)) return false;
+    const Trs is = now(m, f, at, which);
+    *out = trs_point(&is, p);
+    return true;
+}
+bool shown_spot(Mem *m, const ShownBones *bones, const Mesh *mesh, Text name, uint32_t which, V3 *out, const char **why) {
+    Figure f = {.mesh = *mesh};
+    Pose rest = {0};
+    V3 p;
+    for (size_t i = 0; i < bones->n; i++) {
+        const ShownBone *b = &bones->p[i];
+        PUSH(m, f.joints, ((Joint){.name = b->name, .parent = b->up}));
+        PUSH(m, rest, ((Trs){.t = b->at, .r = {{b->turn[0], b->turn[1], b->turn[2], b->turn[3]}}, .s = b->size}));
+    }
+    if (!spot(m, &f, rest, name, which, &p, why)) return false;
+    *out = trs_point(&AT(rest, which), p);
     return true;
 }
 static uint32_t holds(const void *of, uint32_t point) { const Figure *f = ((const ShownBody *)of)->f; return point < f->skin.n ? f->skin.p[point].c[0].bone : 0; }

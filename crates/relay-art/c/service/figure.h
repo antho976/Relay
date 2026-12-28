@@ -61,6 +61,7 @@ FigNotes service_there(Mem *m, const struct Figure *f, const FigNotes *bones);
 /// What it is as a mesh, for who asks for no more of it; as it stands.
 typedef struct { const Mesh *mesh; const char *const *mats; size_t many; const char *const *hairy; size_t hair; } FigureMesh;
 FigureMesh service_mesh(const struct Figure *f);
+const Mesh *service_far(const FigAll *b, size_t i);                     // that of one of its sparser versions
 /// What each number of its `part` layer is called, and which of the `worn` things its recipe put on that is, SIZE_MAX for none.
 typedef struct { const char *name; size_t worn; } FigurePart;
 LIST(FigurePart, FigureParts);

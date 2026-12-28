@@ -1,6 +1,6 @@
 // A model beside the picture it is made after: finds the subject and the camera, then says in centimetres and by part what is not as it
 // should be, where the colours and the detail differ, and how it all scores; with one small picture that shows the same. The C of
-// src/review/matching.rs, for a body without bones: its poses, its arms held otherwise and its landmarks by name wait for a figure.
+// src/review/matching.rs.
 //
 // Handed in: what a recipe makes, by whoever builds it (MatchMaker).
 #pragma once

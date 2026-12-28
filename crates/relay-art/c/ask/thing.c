@@ -4,6 +4,7 @@
 #include "ask/thing.h"
 #include "base/sort.h"
 #include "file/json.h"
+#include "shown/shown.h"
 
 typedef struct { float c[4]; } Q;
 typedef struct { V3 t; Q r; V3 s; } Trs;
@@ -316,7 +317,7 @@ static bool looks(File *f, Look *look, Notes *notes) {
 }
 
 // ---- all of it as one thing
-typedef struct { Poses rest; Ids holds; DrawNames names; Mesh mesh; } Still;
+typedef struct { Poses rest; Spots up; Ids holds; DrawNames names; Mesh mesh; } Still;
 static bool still_joint(const void *of, Text name, uint32_t *which) {
     const Still *s = of;
     for (size_t i = 0; i < s->names.n; i++) if (strlen(s->names.p[i]) == name.n && !memcmp(s->names.p[i], name.p, name.n)) { *which = (uint32_t)i; return true; }
@@ -324,9 +325,11 @@ static bool still_joint(const void *of, Text name, uint32_t *which) {
 }
 static V3 still_bone(const void *of, DrawPose at, uint32_t which) { (void)at; return AT(((const Still *)of)->rest, which).t; }
 static bool still_mount(const void *of, DrawPose at, Text name, uint32_t which, V3 *out, Mem *m, const char **why) {
-    (void)of; (void)at; (void)which; (void)out;
-    *why = ask_say(m, "not in C yet: a place by a bone (%.*s)", (int)name.n, name.p);
-    return false;
+    const Still *s = of;
+    ShownBones all = {0};
+    (void)at;
+    for (size_t i = 0; i < s->rest.n; i++) { const Trs *b = &s->rest.p[i]; PUSH(m, all, ((ShownBone){AT(s->names, i), AT(s->up, i), b->t, {b->r.c[0], b->r.c[1], b->r.c[2], b->r.c[3]}, b->s})); }
+    return shown_spot(m, &all, &s->mesh, name, which, out, why);
 }
 static uint32_t still_holds(const void *of, uint32_t point) { return AT(((const Still *)of)->holds, point); }
 static void still_points(const void *of, Mem *m, DrawPose at, const uint32_t *some_, size_t n, V3 *out) { (void)m; (void)at; const Still *s = of; for (size_t i = 0; i < n; i++) out[i] = AT(s->mesh.at, some_[i]); }
@@ -399,12 +402,13 @@ static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Loo
     }
     // A still thing in pieces is one thing.
     bool as_one = roots > 1 || !order.n;
-    if (as_one) { s->names = (DrawNames){0}; PUSH(f->m, s->names, "root"); PUSH(f->m, s->rest, HERE); }
+    if (as_one) { s->names = (DrawNames){0}; PUSH(f->m, s->names, "root"); PUSH(f->m, s->rest, HERE); PUSH(f->m, s->up, SIZE_MAX); }
     else for (size_t k = 0; k < rest.n; k++) {
         // Through where it is from the one it hangs on, as a pose has it.
         size_t up = parent.p[k];
         Trs l = up == SIZE_MAX ? rest.p[k] : from(&rest.p[k], &rest.p[up]);
         PUSH(f->m, s->rest, up == SIZE_MAX ? l : then(&AT(s->rest, up), &l));
+        PUSH(f->m, s->up, up);
     }
     V3s at = {0};
     Tris tris = {0};
@@ -471,7 +475,7 @@ static bool read_in(File *f, const char *name, DrawModel *out, Look *look, Notes
     Spots order = {0};
     Pieces pieces = {0};
     if (!nodes(f, &all, &order) || !looks(f, look, notes)) return false;
-    if (many(list_of(f, "skins")) || many(moves)) return no(f, "not in C yet: a .glb with bones or clips");
+    if (many(list_of(f, "skins")) || many(moves)) return no(f, "it has bones or clips, so it is a body: shown_file reads it");
     for (size_t k = 0; k < order.n; k++) {
         uint64_t i;
         const Json *n = json_at(l, order.p[k]);
@@ -483,7 +487,7 @@ static bool read_in(File *f, const char *name, DrawModel *out, Look *look, Notes
             const Json *prim = json_at(prims, p), *mode = json_get(prim, "mode");
             uint64_t is;
             if (json_u64(mode, &is) && is != 4) { PUSH(f->m, *notes, "lines or strips in the file were left out"); continue; }
-            if (many(json_get(prim, "targets"))) return no(f, "not in C yet: a .glb with shapes a clip changes");
+            if (many(json_get(prim, "targets"))) return no(f, "it has shapes a clip changes, so it is a body: shown_file reads it");
             if (!surface(f, prim, k, &all.p[k].world, &pieces)) return false;
         }
     }

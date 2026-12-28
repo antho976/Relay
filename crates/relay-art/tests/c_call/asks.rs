@@ -41,7 +41,28 @@ put("SM_Post", at=(1, 0, 0), rot=(0, 10, 30))
 const NONE: &str = "x = 1\n";
 const WRONG: &str = "a = Asset(\"SM_X\")\na.bax((1, 1, 1))\n";
 const FX: &str = "effect(\"Orb\", \"orb\", size=.3)\neffect(\"Ring\", \"ring\")\n";
-pub fn files() -> [(&'static str, &'static str); 6] { [("a.star", PROPS), ("one.star", ONE), ("level.star", LEVEL), ("none.star", NONE), ("wrong.star", WRONG), ("fx.star", FX)] }
+/// Bodies with bones for `view`: painted, and one with no pictures.
+const BODY: &str = r#"
+t = Asset("SM_Burst")
+t.box((.4, .4, .4), (0, 0, .2), "Oak")
+t.texture({"Oak": tex.like("wood")}, size=64)
+t.done(shatter=shatter(3))
+w = Figure("SK_Worm")
+w.bone("root", at=(0, 0, 0))
+w.bone("a", parent="root", at=(0, 0, .3))
+w.bone("b", parent="a", at=(0, 0, .8))
+w.cap("a", "b", .12)
+w.add(solid.box((.2, .2, .1), bev=.01), "Hat", at="b")
+w.texture({"Skin": tex.like("leather"), "Hat": tex.like("iron")}, size=128)
+w.done()
+w.clip("Nod", .5).key(.25, "b", rot=(30, 0, 0))
+b = Figure("SK_Bare")
+b.bone("root", at=(0, 0, 0))
+b.bone("a", parent="root", at=(0, 0, .3))
+b.cap("root", "a", .12)
+b.done()
+"#;
+pub fn files() -> [(&'static str, &'static str); 7] { [("body.star", BODY), ("a.star", PROPS), ("one.star", ONE), ("level.star", LEVEL), ("none.star", NONE), ("wrong.star", WRONG), ("fx.star", FX)] }
 
 fn with(base: &Value, more: Value) -> Value { let mut v = base.clone(); v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); v }
 pub fn renders(f: Call) {
@@ -125,6 +146,12 @@ pub fn views(f: Call) {
         json!({"asset": "SM_Cup", "overlay": "materials"}), json!({"asset": "SM_Cup", "overlay": "wear", "views": "sheet", "inline": true}), json!({"asset": "SM_Cup", "overlay": "parts", "turn": 100}),
         json!({"asset": "Orb", "size": 128}), json!({"asset": "Fire", "size": 128, "turn": 30, "tilt": 5}), json!({"recipe": "fx.star", "asset": "Ring", "size": 100}),
         json!({"overlay": "wer"}), json!({"overlay": 3}), json!({"overlay": null}), json!({"views": null}), json!({"views": "back"}), json!({"asset": "T_Slob"}), json!({"asset": "qqqqqqqqq"}), json!({"asset": "SM_Bare"}), json!({"asset": 3}), json!({"recipe": 4}), json!({"recipe": "gone.star"}), json!({"recipe": "wrong.star"}), json!({"recipe": "none.star"}), json!({"recipe": "../a.star"}), json!({"at": [1, 2]}), json!({"at": ["x", 0, 0]})] { t.ask("view", f, &with(&s, m)) }
+    // What texture() painted, on an asset, on one piece of what was burst and on a figure, each by every overlay there is.
+    for (r, n) in [("a.star", "SM_Cup"), ("a.star", "SM_Block"), ("a.star", "SM_Block_S01"), ("a.star", "SM_Pole"), ("body.star", "SK_Worm"), ("body.star", "SK_Bare"), ("body.star", "SM_Burst"), ("body.star", "SM_Burst_S01")] {
+        let s = json!({"recipe": r, "asset": n, "size": 160});
+        for o in ["materials", "wear", "dirt", "parts", "textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow"] { t.ask("view", f, &with(&s, json!({"overlay": o}))) }
+        for m in [json!({}), json!({"views": "front"}), json!({"turn": 30, "tilt": -5, "zoom": 2}), json!({"at": [0, 0, 0.1], "zoom": 4, "inline": true})] { t.ask("view", f, &with(&s, m)) }
+    }
     t.done("view");
 }
 /// The repository's own recipes: every `render(..)` of each, small, and a few of its assets on their own. What the C cannot make yet says so.

@@ -7,6 +7,8 @@ use relay_art::rig::Figure;
 use relay_mesh::{Data, Mesh};
 use serde_json::{json, Value};
 use std::ffi::CStr;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+static PLACED: AtomicUsize = AtomicUsize::new(0);
 #[repr(C)] struct Look { materials: P, textures: P, images: List<(*const u8, usize)> }
 extern "C" {
     fn viewed_read(m: S, file: *const u8, n: usize, name: Name, out: *mut CModel, look: *mut Look, notes: *mut List<Name>, why: *mut Name) -> bool;
@@ -42,10 +44,10 @@ fn both(what: &str, glb: &[u8]) -> Option<usize> {
     let a = match r {
         // Where the Rust stops altogether the C has to say no.
         Err(_) => { assert!(!good, "{what}: the Rust stops at it"); return None }
-        Ok(Err(e)) => { assert!(!good, "{what}: only the Rust says {e}"); let w = said(why); assert!(w == e || w.starts_with("not in C yet") , "{what}: {e} / {w}"); return None }
+        Ok(Err(e)) => { assert!(!good, "{what}: only the Rust says {e}"); let w = said(why); assert!(w == e || w.contains("so it is a body"), "{what}: {e} / {w}"); return None }
         Ok(Ok(a)) => a,
     };
-    if !good && said(why).starts_with("not in C yet") { return None }
+    if !good && said(why).contains("so it is a body") { return None }
     assert!(good, "{what}: only the C says {}", said(why));
     assert_eq!(a.mats, says(&out.mats), "{what}");
     assert_eq!(a.joints.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), says(&out.joints), "{what}");
@@ -63,6 +65,18 @@ fn both(what: &str, glb: &[u8]) -> Option<usize> {
         assert!((body.joint)(out.of, Text { p: j.name.as_ptr(), n: j.name.len() }, &mut k) && k as usize == i, "{what}: {}", j.name);
         let V3_(p) = (body.bone)(out.of, at, k);
         assert_eq!(p.map(f32::to_bits), g[i].t.map(f32::to_bits), "{what}: where {} is: {p:?} {:?}", j.name, g[i].t);
+    }
+    // And places on them as a recipe says one.
+    for (i, j) in a.joints.iter().enumerate().take(4).filter(|j| !j.1.name.contains(['+', ':', '@'])) {
+        for more in ["+0,.1,.12", ":.5", "@30", "+0,0,.05@-70"] {
+            let n = format!("{}{more}", j.name);
+            let (mut p, mut why) = (V3_::default().0, std::ptr::null());
+            let good = (body.mount)(out.of, at, Text { p: n.as_ptr(), n: n.len() }, i as u32, &mut p, mm, &mut why);
+            match crate::held::placed(&a, &n) {
+                Ok(q) => { assert!(good, "{what}: only the C has no {n}: {}", said(why)); assert_eq!(p.map(f32::to_bits), q.map(f32::to_bits), "{what}: {n}: {p:?} {q:?}"); PLACED.fetch_add(1, Relaxed); }
+                Err(e) => assert!(!good && said(why) == e, "{what}: {n}: {e} / {}", if good { "it is there" } else { said(why) }),
+            }
+        }
     }
     for (v, h) in a.skin.iter().enumerate() { assert_eq!(h[0].0 as u32, (body.holds)(out.of, v as u32), "{what}: what holds {v}") }
     let mut n = alike(what, &a.mesh, &out.mesh);
@@ -117,7 +131,8 @@ pub fn made_up() {
     }
     let _ = std::panic::take_hook();
     if let Some(e) = worst { println!("{:?}", e.downcast_ref::<String>()); std::panic::resume_unwind(e) }
-    println!("{good} of 3000 made up files read alike, {n} numbers");
+    println!("{good} of 3000 made up files read alike, {n} numbers; {} places on their bones", PLACED.load(Relaxed));
+    assert!(PLACED.load(Relaxed) > 100);
     assert!(good > 1500);
 }
 fn file(l: &mut Luck) -> Vec<u8> {

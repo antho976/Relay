@@ -29,7 +29,7 @@ float arm_d(const RArm *a) { return (float)sqrt(a->detail); }
 /// What a maker would look for in vain.
 static Why lacks(Mem *m, const RArm *a) {
     const ArmTable *t = table(a->weapon);
-    if (!t) return "not in C yet";
+    if (!t) return "not in C yet";                             // no weapon of a recipe: TABLES has all eleven
     for (size_t i = 0; i < COUNT(t->nums) && t->nums[i].name; i++) if (!num_of(a, t->nums[i].name)) return solid_why(m, "%s has no %s", t->weapon, t->nums[i].name);
     for (size_t i = 0; i < COUNT(t->words) && t->words[i].name; i++) if (!word_of(a, t->words[i].name)) return solid_why(m, "%s has no %s", t->weapon, t->words[i].name);
     return NULL;

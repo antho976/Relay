@@ -1,5 +1,6 @@
 // See measure.h.
 #include "review/measure.h"
+#include "review/bones.h"
 #include "review/cut.h"
 #include "ask/look.h"
 #include <float.h>
@@ -102,16 +103,19 @@ static bool two(const Asked *a, const char *k, const char *name[2], Ids of[2]) {
     for (size_t i = 0; i < of[0].n; i++) if (holds(&of[1], of[0].p[i])) { no(a, ask_say(a->m, "%s and %s are the same part, or one holds the other", name[0], name[1])); return false; }
     return true;
 }
-/// A body with no bones stands one way only.
-static bool rests(const Asked *a) { if (!text_at(a, "clip")) return true; no(a, ask_say(a->m, "%s has no bones, so no clip", a->b->name)); return false; }
-static const char *spot(const Asked *a, uint32_t t) { return AT(a->b->parts, AT(a->b->part, t)).name; }
+/// It as it stands when it is asked about.
+static bool stands(const Asked *a, ReviewStand *s) { return review_stand(a->m, a->star, a->b, review_when(a->m, a->b, a->q), a->threads, s, a->why); }
+static const char *part_at(const Asked *a, uint32_t t) { return AT(a->b->parts, AT(a->b->part, t)).name; }
+/// Which part and place of the body a triangle is.
+static const char *spot(const Asked *a, uint32_t t) { return a->b->figure ? ask_say(a->m, "%s at %s", part_at(a, t), AT(a->b->regions, AT(a->b->region, t))) : part_at(a, t); }
 
 static Doc *fit(const Asked *a) {
     const char *name[2];
     Ids of[2];
     MeasureGap g, r;
-    if (!two(a, "fit", name, of) || !rests(a)) return NULL;
-    MeasureSide x = measure_parts(a->m, a->b, a->b->mesh, &of[0], 3000, a->threads), y = measure_parts(a->m, a->b, a->b->mesh, &of[1], 6000, a->threads);
+    ReviewStand s;
+    if (!two(a, "fit", name, of) || !stands(a, &s)) return NULL;
+    MeasureSide x = measure_parts(a->m, a->b, s.mesh, &of[0], 3000, a->threads), y = measure_parts(a->m, a->b, s.mesh, &of[1], 6000, a->threads);
     if (!measure_gap(a->m, &x, &y, a->threads, &g)) return no(a, ask_say(a->m, "%s or %s has no surface", name[0], name[1]));
     Doc *out = stuff_doc_object(a->m), *v = stuff_doc_in(a->m, out, "fit");
     stuff_doc_set(a->m, v, "min_mm", real(a, measure_mm(g.least)));
@@ -127,6 +131,43 @@ static Doc *fit(const Asked *a) {
         stuff_doc_set(a->m, t, "deep_mm", real(a, measure_mm(-r.least)));
         stuff_doc_set(a->m, t, "at", at3(a, r.at));
     }
+    return out;
+}
+typedef struct { float least; Doc *is; } Kept;
+LIST(Kept, Kepts);
+static Doc *sweep(const Asked *a) {
+    const char *name[2], *clip = text_at(a, "clip");
+    Ids of[2];
+    ReviewStand s;
+    Kepts rows = {0};
+    if (!two(a, "sweep", name, of)) return NULL;
+    const size_t n = review_clips(a->b);
+    if (!a->b->figure) return no(a, ask_say(a->m, "%s has no bones: ask `fit`", a->b->name));
+    if (!n) return no(a, ask_say(a->m, "%s has no clips: ask `fit`", a->b->name));
+    if (clip && !stands(a, &s)) return NULL;
+    // Every frame of one clip, or enough of each of many.
+    size_t many = 0;
+    for (size_t i = 0; i < n; i++) many += !clip || !strcmp(review_clip(a->b, i), clip);
+    const size_t each = 240 / many, most_ = many == 1 ? 120 : each < 12 ? 12 : each > 60 ? 60 : each;
+    for (size_t i = 0; i < n; i++) {
+        ReviewSwept w;
+        if ((clip && strcmp(review_clip(a->b, i), clip)) || !review_swept(a->m, a->b, i, &of[0], &of[1], most_, 1200, a->threads, &w)) continue;
+        Doc *d = stuff_doc_object(a->m), *track = stuff_doc_list(a->m);
+        stuff_doc_set(a->m, d, "clip", text(a, review_clip(a->b, i)));
+        stuff_doc_set(a->m, d, "least_mm", real(a, measure_mm(w.gap.least)));
+        stuff_doc_set(a->m, d, "time", real(a, measure_near(w.time, 100.)));
+        stuff_doc_set(a->m, d, "at", at3(a, w.gap.at));
+        stuff_doc_set(a->m, d, "where", text(a, ask_say(a->m, "%s on %s", spot(a, w.gap.tris[0]), spot(a, w.gap.tris[1]))));
+        if (w.gap.sunk > 0.f) stuff_doc_set(a->m, d, "sunk", real(a, measure_near(w.gap.sunk, 1e3)));
+        for (size_t k = 0; k < w.track.n; k += (w.track.n + 8) / 9) stuff_doc_add(a->m, track, real(a, measure_mm(w.track.p[k])));
+        stuff_doc_set(a->m, d, "track_mm", track);
+        PUSH(a->m, rows, ((Kept){w.gap.least, d}));
+        for (size_t k = rows.n - 1; k && rank(rows.p[k - 1].least) > rank(rows.p[k].least); k--) { Kept t = rows.p[k]; rows.p[k] = rows.p[k - 1]; rows.p[k - 1] = t; }
+    }
+    Doc *out = stuff_doc_object(a->m), *l = stuff_doc_list(a->m);
+    for (size_t i = 0; i < rows.n && i < 8; i++) stuff_doc_add(a->m, l, rows.p[i].is);
+    stuff_doc_set(a->m, out, "sweep", l);
+    if (rows.n > 8) stuff_doc_set(a->m, out, "more", text(a, ask_say(a->m, "%zu clips keep further off", rows.n - 8)));
     return out;
 }
 static Doc *parts(const Asked *a) {
@@ -150,7 +191,7 @@ static Doc *parts(const Asked *a) {
         stuff_doc_add(a->m, row, size);
         stuff_doc_add(a->m, row, at3(a, mul(add(b.lo, b.hi), 0.5f)));
         stuff_doc_add(a->m, row, p->line ? stuff_doc_whole(a->m, p->line) : stuff_doc_none(a->m));
-        stuff_doc_add(a->m, row, text(a, ""));
+        stuff_doc_add(a->m, row, text(a, !a->b->figure ? "" : p->bone < 0 ? "skin" : review_joint(a->b, (size_t)p->bone)));
         stuff_doc_add(a->m, rows, row);
     }
     stuff_doc_set(a->m, out, "columns", cols);
@@ -170,7 +211,7 @@ static Doc *sym(const Asked *a) {
     else for (size_t i = 0; i < a->b->parts.n; i++) PUSH(a->m, want, (uint32_t)i);
     if (!mesh_box(a->b->mesh, &box)) return no(a, "nothing to mirror");
     // A body is mirrored across x = 0; a thing across its own middle, unless it stands on 0.
-    float mid = (box.lo.c[0] + box.hi.c[0]) / 2.f, axis = num_at(a, "x", &x) ? (float)x : fabsf(mid) < 0.01f * (box.hi.c[0] - box.lo.c[0]) ? 0.f : mid;
+    float mid = (box.lo.c[0] + box.hi.c[0]) / 2.f, axis = num_at(a, "x", &x) ? (float)x : a->b->figure || fabsf(mid) < 0.01f * (box.hi.c[0] - box.lo.c[0]) ? 0.f : mid;
     float tol = num_at(a, "near", &x) ? (float)x : (float)0.002;
     for (size_t i = 0; i < a->b->part.n; i++) PUSH(a->m, all, (uint32_t)i);
     Bvh tree = bvh_new(a->m, measure_tris(a->m, a->b->mesh, &all), a->threads);
@@ -218,14 +259,15 @@ LIST(Over, Overs);
 static Doc *look(const Asked *a) {
     enum { N = 640 };
     static const size_t SIZE[2] = {N, N};
-    if (!rests(a)) return NULL;
+    ReviewStand st;
+    if (!stands(a, &st)) return NULL;
     View v = eye_view();
     v.turn = num(a, "turn", 0.f);
     v.tilt = num(a, "tilt", 5.f);
     v.from = point(a, "from");
     v.to = point(a, "to");
     v.lens = withinf(num(a, "lens", 50.f), 5.f, 600.f);
-    const Mesh *s = a->b->mesh;
+    const Mesh *s = st.mesh;
     SeeCam eye = see_around(a->m, s->at.p, s->at.n, &v, SIZE);
     SeeSeen g = see_seen(a->m, s, &eye, SIZE, NULL, a->threads);
     Doc *out = stuff_doc_object(a->m), *see = stuff_doc_in(a->m, out, "see");
@@ -245,7 +287,7 @@ static Doc *look(const Asked *a) {
         stuff_doc_add(a->m, at, real(a, measure_near(c.c[1], 1e3)));
         stuff_doc_set(a->m, see, "seen", stuff_doc_true(a->m, !hid));
         stuff_doc_set(a->m, see, "picture", at);
-        if (hid) stuff_doc_set(a->m, see, "behind", text(a, spot(a, g.tri.p[i])));
+        if (hid) stuff_doc_set(a->m, see, "behind", text(a, part_at(a, g.tri.p[i])));
         return out;
     }
     const char *what = text_at(a, "see");
@@ -263,7 +305,7 @@ static Doc *look(const Asked *a) {
         body += t != SEE_NONE;
         seen += is;
         if (m == SEE_NONE || t == SEE_NONE || is) continue;
-        const char *n = spot(a, t);
+        const char *n = part_at(a, t);
         size_t k = 0;
         while (k < over.n && strcmp(over.p[k].name, n)) k++;
         if (k == over.n) PUSH(a->m, over, ((Over){n, 0}));
@@ -285,13 +327,11 @@ static Doc *look(const Asked *a) {
 }
 Doc *measure_ask(Mem *m, Star *star, const BodyOf *b, const Json *q, unsigned threads, const char **why) {
     Asked a = {m, star, b, q, threads, why};
-    const char *name[2];
-    Ids of[2];
     *why = NULL;
     if (has(&a, "fit")) return fit(&a);
-    if (has(&a, "sweep")) return two(&a, "sweep", name, of) ? no(&a, ask_say(m, "%s has no bones: ask `fit`", b->name)) : NULL;
+    if (has(&a, "sweep")) return sweep(&a);
     if (has(&a, "parts")) return parts(&a);
-    if (has(&a, "sizes")) return no(&a, ask_say(m, "%s is no body: {\"bbox\": \"%s\"} or {\"parts\": true} say its sizes", b->name, b->name));
+    if (has(&a, "sizes")) return b->figure ? review_sizes(m, star, b, threads) : no(&a, ask_say(m, "%s is no body: {\"bbox\": \"%s\"} or {\"parts\": true} say its sizes", b->name, b->name));
     if (has(&a, "sym")) return sym(&a);
     if (has(&a, "see")) return look(&a);
     return NULL;

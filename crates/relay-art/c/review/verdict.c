@@ -21,13 +21,18 @@ static float worth(const char *check, bool error) {
     return error ? w + 20.f : w * 0.6f;
 }
 static const char *text_at(Mem *m, const Json *j) { return j && j->kind == JSON_TEXT ? ask_say(m, "%.*s", (int)j->n, j->text) : ""; }
-void verdict_known(Mem *m, const Json *found, Faults *out) {
+void verdict_known(Mem *m, const Json *found, const char *clip, Faults *out) {
     if (!found || found->kind != JSON_LIST) return;
     for (size_t i = 0; i < found->n; i++) {
         const Json *f = &found->list[i], *of = json_get(f, "of");
         bool error = !strcmp(text_at(m, json_get(f, "severity")), "error");
         const char *check = text_at(m, json_get(f, "check"));
-        PUSH(m, *out, ((Fault){.check = check, .worth = worth(check, error), .stops = error, .part = text_at(m, of ? json_at(of, 0) : NULL), .text = text_at(m, json_get(f, "message")), .fix = text_at(m, json_get(f, "fix"))}));
+        const char *text = text_at(m, json_get(f, "message"));
+        Fault x = {.check = check, .worth = worth(check, error), .stops = error, .part = text_at(m, of ? json_at(of, 0) : NULL), .text = clip ? ask_say(m, "%s: %s", clip, text) : text, .fix = text_at(m, json_get(f, "fix"))};
+        const Json *time = json_get(f, "time");
+        double t;
+        if (clip && time && json_f64(time, &t)) { x.clip = clip; x.time = (float)t; }
+        PUSH(m, *out, x);
     }
 }
 
@@ -75,7 +80,7 @@ static Celled shot(Mem *m, const BodyOf *b, const char *name, float turn, float 
 }
 /// One sheet: a thing from four sides, close where it is worst, and as small as in the game; or many things, each once, and close where the
 /// worst is.
-static SeePaper sheet(Mem *m, const VerdictOf *all, size_t n, const Saids *said, unsigned threads) {
+static SeePaper sheet(Mem *m, Star *star, const VerdictOf *all, size_t n, const Saids *said, unsigned threads) {
     static const size_t SQUARE[2] = {CELL, CELL}, SMALL[2] = {96, 96};
     Celleds top = {0}, last = {0};
     size_t high = CELL;
@@ -109,7 +114,7 @@ static SeePaper sheet(Mem *m, const VerdictOf *all, size_t n, const Saids *said,
         Celled s = {.marked = true};
         if (!f->at.is) continue;
         k++;
-        if (!fault_close(m, all[said->p[i].of].body, f, CELL, threads, &s.shot, &s.mark)) continue;
+        if (!fault_close(m, star, all[said->p[i].of].body, f, CELL, threads, &s.shot, &s.mark)) continue;
         s.name = ask_say(m, "%zu %s", i + 1, *f->part ? f->part : f->check);
         PUSH(m, last, s);
     }
@@ -165,7 +170,7 @@ Doc *verdict_of(Mem *m, const char *root, const char *rel, bool file, const Verd
     }
     size_t many = said.n, better = many - stops, first = stops + unmet;
     if (said.n > MOST) said.n = MOST;
-    SeePaper paper = sheet(m, all, n, &said, threads);
+    SeePaper paper = sheet(m, star_open(m, NULL), all, n, &said, threads);
     Bytes png = see_png(m, &paper);
     const char *out = ask_say(m, ".relay-art/review/%s.png", stem(m, rel)), *why;
     if (!folder_write(m, root, out, png.p, png.n, &why)) return folder_fail(m, why);
@@ -184,7 +189,7 @@ Doc *verdict_of(Mem *m, const char *root, const char *rel, bool file, const Verd
         BodyNames also = {0};
         for (size_t i = 0; i < r->also.n; i++) {
             const Row *o = &r->also.p[i];
-            const char *of = o->of != r->of ? all[o->of].body->name : "", *part = o->found.part, *x = ask_say(m, "%s%s%s", of, *of && *part ? " " : "", part);
+            const char *of = o->of != r->of ? all[o->of].body->name : "", *part = o->found.part, *clip = o->found.clip ? o->found.clip : "", *x = ask_say(m, "%s%s%s%s%s", of, *of && *part ? " " : "", part, (*of || *part) && *clip ? " " : "", clip);
             size_t j = 0;
             while (j < also.n && strcmp(also.p[j], x)) j++;
             if (*x && j == also.n) PUSH(m, also, x);

@@ -127,7 +127,6 @@ Tree *duty_do_brief(Duty *a);
 Tree *duty_do_snap(Duty *a);
 Tree *duty_since(Duty *a, const char *rel, const char *with);              // a recipe now, against `last` or `HEAD`
 Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
-/// What a brief asks for and is not there, as faults that hold an export back. False with `wrong`.
-bool duty_brief(Duty *a, const char *rel, const Words *only, Flaws *out);
-Tree *duty_do_not_yet(Duty *a, const char *what);      // "not in C yet: .."
+/// What a brief asks for and is not there, as faults that hold an export back; `by`: the recipe as it was run. False with `wrong`.
+bool duty_brief(Duty *a, const char *rel, const Made *by, const Words *only, Flaws *out);
 void duty_do_shown_again(Duty *a, Tree *answer);

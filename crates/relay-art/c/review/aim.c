@@ -22,7 +22,8 @@ static Cells table(Mem *m, size_t n) {
     FILL(t, ((AimCell){{0, 0, 0}, UINT32_MAX}));
     return t;
 }
-AimShape aim_shape(Mem *m, const Mesh *s) {
+AimShape aim_shape(Mem *m, const BodyOf *b, const Mesh *s) {
+    static const char *const ARMS[] = {"upperarm", "forearm", "hand"};
     AimShape o = {.reach = 1.f};
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
     for (size_t i = 0; i < s->at.n; i++) if (sound(s->at.p[i])) { lo = lower(lo, s->at.p[i]); hi = upper(hi, s->at.p[i]); }
@@ -30,6 +31,9 @@ AimShape aim_shape(Mem *m, const Mesh *s) {
     // Points nearer than half a hundredth of it are one.
     float cell = o.reach * 0.012f;
     Mem own = {0};
+    Flags arm = {0};
+    SIZED(&own, arm, b->regions.n);
+    for (size_t i = 0; i < arm.n; i++) { arm.p[i] = 0; for (int k = 0; k < 3; k++) arm.p[i] |= b->figure && !strncmp(b->regions.p[i], ARMS[k], strlen(ARMS[k])); }
     Cells seen = table(&own, s->at.n), used = table(&own, s->corners.n / 3);
     Ids of = {0};
     SIZED(&own, of, s->at.n);
@@ -53,7 +57,7 @@ AimShape aim_shape(Mem *m, const Mesh *s) {
         copy(c->k, k, sizeof k);
         c->at = 0;
         PUSH(m, o.tris, x);
-        PUSH(m, o.loose, 0);
+        PUSH(m, o.loose, t / 3 < b->region.n && AT(arm, b->region.p[t / 3]));
     }
     mem_close(&own);
     return o;
@@ -320,11 +324,11 @@ static void first_some(void *of, size_t from, size_t to) {
 }
 
 /// How alike the insides are: light and colour as laid out over both, each made even first.
-static float inner(const BodyOf *b, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads) {
+static float inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads) {
     Mem own = {0};
     size_t size[2] = {across(cut, 112), 112}, w = size[0], h = size[1];
     SeeCam cam = {aim_eye(a, shape, (float)w / (float)h), {0.f, 0.f}};
-    SeePhoto mine = see_photo(&own, b, b->mesh, &cam, size, 1, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f}, threads);
+    SeePhoto mine = see_photo(&own, b, s, &cam, size, 1, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f}, threads);
     Rgbas mask = as_picture(&own, &cut->mask), theirs = snap_shrink(&own, cut->w, cut->h, &AT(*px, 0), size, threads);
     mask = snap_shrink(&own, cut->w, cut->h, &AT(mask, 0), size, threads);
     Ids on = {0};
@@ -373,13 +377,13 @@ static float inner(const BodyOf *b, const AimShape *shape, const AimCam *a, cons
 }
 
 /// Several cameras looked at closer, each by itself.
-typedef struct { const Try *t; const Goal *g; int steps; float wide; const Founds *from; Found *out; float *inner; const BodyOf *b; const CutOf *cut; const Rgbas *px; } Closer;
+typedef struct { const Try *t; const Goal *g; int steps; float wide; const Founds *from; Found *out; float *inner; const BodyOf *b; const Mesh *s; const CutOf *cut; const Rgbas *px; } Closer;
 static void closer_some(void *of, size_t from, size_t to) {
     const Closer *c = of;
     AimRoom r = {0};
     for (size_t i = from; i < to; i++) {
         c->out[i] = refine(c->t, c->g, c->from->p[i].a, c->steps, c->wide, &r);
-        if (c->inner) c->inner[i] = inner(c->b, c->t->shape, &c->out[i].a, c->cut, c->px, 1);
+        if (c->inner) c->inner[i] = inner(c->b, c->s, c->t->shape, &c->out[i].a, c->cut, c->px, 1);
     }
     mem_close(&r.m);
 }
@@ -410,7 +414,7 @@ static bool round_(const AimShape *s, const Goal *g, const AimCam *a, AimRoom *r
     }
     return true;
 }
-Aimed aim_find(Mem *m, const BodyOf *b, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads) {
+Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads) {
     static const float TILTS[5] = {-18.f, 0.f, 14.f, 32.f, 58.f}, STEPS3[3] = {-8.f, 0.f, 8.f}, DEEPS[4] = {0.06f, 0.12f, 0.2f, 0.32f};
     Try t = {shape, pins, hint, false};
     Goal g = goal_of(m, cut, 72, threads);
@@ -459,7 +463,7 @@ Aimed aim_find(Mem *m, const BodyOf *b, const AimShape *shape, const CutOf *cut,
     Floats in = {0};
     SIZED(m, last, kept.n);
     SIZED(m, in, kept.n);
-    share(kept.n, 1, threads, closer_some, &(Closer){&t, &fine, 70, 0.35f, &kept, last.p, in.p, b, cut, px});
+    share(kept.n, 1, threads, closer_some, &(Closer){&t, &fine, 70, 0.35f, &kept, last.p, in.p, b, s, cut, px});
     if (before) last.p[0].c -= 0.012f;
     // By how it fits and what is inside it.
     for (size_t i = 1; i < last.n; i++) {
@@ -497,7 +501,7 @@ Aimed aim_find(Mem *m, const BodyOf *b, const AimShape *shape, const CutOf *cut,
     a = refine(&t, &best, a, 90, 0.12f, &r).a;
     out.meets = shared(shape, &best, &a, &r);
     // Turned on a lathe it is the same from every side: then it is seen from the front.
-    if (!hint.turn.is && round_(shape, &best, &a, &r)) {
+    if (!hint.turn.is && !b->figure && round_(shape, &best, &a, &r)) {
         // The middle it is turned about need not be the one the camera is aimed by.
         AimCam to = a;
         to.turn = 0.f;

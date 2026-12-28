@@ -509,7 +509,7 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
         LIST(Text, Texts);
         Texts names = {0};
         for (size_t i = 0; i < scene.whose.n; i++) { size_t g = scene.whose.p[i]; const ThingAsk *t = g < a->all.n ? &a->all.given[g].ask : NULL; PUSH(m, names, text(!t ? "the floor" : t->figure ? t->figure : t->of)); }
-        took_met(a->took, film.spent.p, names.p, names.n);
+        took_met(a->took, film.spent.p, names.p, film.spent.n < names.n + 1 ? film.spent.n : names.n + 1);
         if (ask->relief) out->relief = sprite_of(a->m, &scene, &eye, ask->size, ask->seed, a->span, threads);
         bytes = bytes_of(&scene, air);
         moves = scene_moves(&scene);

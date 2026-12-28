@@ -1,5 +1,6 @@
 // See model.h.
 #include "review/model.h"
+#include "review/bones.h"
 #include "ask/look.h"
 #include "review/apart.h"
 #include "render/opts.h"
@@ -331,6 +332,232 @@ static void hidden(Round *r) {
     found(r, "never_seen", 6.f + 20.f * (float)n / (float)all, r->b->parts.p[lost.p[0].t].name, SAY("%s cannot be seen from any side: %zu triangles of %zu", names, n, all), "leave out what is inside, unless it opens; or make it larger if it was meant to show");
 }
 
+static float height_of(const Mesh *s) { Box3 b; return mesh_box(s, &b) ? b.hi.c[2] - b.lo.c[2] : 0.f; }
+static float scale_of(const Round *r) { return withinf(height_of(r->b->mesh) / 1.75f, 0.05f, 50.f); }
+/// Hair hangs over what it likes.
+static bool covers(const BodyPiece *p) {
+    static const char *const HAIR[] = {"hair", "lash", "brow", "beard", "fur", "mane"};
+    bool is = p->kind != BODY_SOLID;
+    for (int i = 0; i < 6 && is; i++) is = !strcasestr(p->mat, HAIR[i]);
+    return is;
+}
+typedef struct { const Round *r; const Bvh *tree, *skin; const Ids *cover; float k; Fault *out; Showns *shown; bool *is; Mem *m; } Buried;
+static void buried_some(void *of, size_t from, size_t to) {
+    const Buried *w = of;
+    const BodyOf *b = w->r->b;
+    const float k = w->k;
+    for (size_t p = from; p < to; p++) {
+        const BodyPiece *q = &b->parts.p[p];
+        w->is[p] = false;
+        if (q->kind != BODY_SOLID || !q->tris.n) continue;
+        Mem *m = &w->m[p];
+        const Tri3s tris = measure_tris(m, w->r->s, &q->tris);
+        const Bvh own = bvh_new(m, tris, 1);
+        const BodySpots spots = review_sprinkle(m, tris.p, tris.n, 1200);
+        Floats under = {0};
+        Ids out = {0}, on = {0}, by = {0};
+        SIZED(m, by, b->parts.n);
+        FILL(by, 0);
+        for (size_t i = 0; i < spots.n; i++) {
+            const V3 at = spots.p[i].at, n = spots.p[i].way;
+            Near near;
+            Hit lid, h;
+            float high = 1.f;
+            // How far above the skin a place is, and whether a face there looks away from the body: the lining of a plate looks at it.
+            if (bvh_nearest(w->skin, at, 0.12f * k, &near)) {
+                const V3 up = out_of(&AT(w->skin->tris, near.tri));
+                high = dot(up, sub(at, near.at)) < 0.f ? -near.d : near.d;
+                if (!(dot(up, n) > 0.f)) continue;
+            }
+            const V3 start = add(at, mul(n, 2e-4f * k));
+            // Its own lining, or the inside of it, is not what is meant to show.
+            const bool has = bvh_ray(w->tree, start, n, 0.12f * k, &lid);
+            if (bvh_ray(&own, start, n, 0.12f * k, &h) && (!has || h.t < lid.t)) continue;
+            if (has) { PUSH(m, under, bvh_nearest(w->tree, at, lid.t, &near) ? near.d : lid.t); AT(by, AT(b->part, AT(*w->cover, lid.tri)))++; }
+            // Deeper in the body than any lid is near.
+            else if (high < 0.f) PUSH(m, under, -high);
+            else { PUSH(m, out, AT(q->tris, spots.p[i].tri)); if (bvh_ray(w->tree, at, mul(n, -1.f), 0.08f * k, &h)) PUSH(m, on, AT(b->part, AT(*w->cover, h.tri))); }
+        }
+        const float part = (float)under.n / (float)or1(under.n + out.n);
+        size_t lid = SIZE_MAX, through = 0;
+        for (size_t i = 0; i < by.n; i++) if (by.p[i] && (lid == SIZE_MAX || by.p[i] >= by.p[lid])) lid = i;
+        if (lid == SIZE_MAX) continue;
+        // What comes out at a hem has nothing of the cloth beneath it: a hilt under a coat. This has it above in one place and beneath in
+        // another, so it goes through it.
+        for (size_t i = 0; i < on.n; i++) through += on.p[i] == lid;
+        if (!(part >= 0.45f && part < 0.97f) || out.n < 12 || through * 2 < out.n || share_of(w->r, p) < 0.001f) continue;
+        subject_sort(m, &under);
+        const float deep = under.p[under.n * 9 / 10];
+        const Box3 box = measure_box(w->r->s, &q->tris);
+        float large = 0.f;
+        for (int c = 0; c < 3; c++) large = mostf(large, box.hi.c[c] - box.lo.c[c]);
+        const bool is_large = large > 0.1f * height_of(b->mesh);
+        const char *over = b->parts.p[lid].name;
+        // Those that show, each once, in their order.
+        Flags seen_ = {0};
+        SIZED(m, seen_, w->r->px.n);
+        FILL(seen_, 0);
+        for (size_t i = 0; i < out.n; i++) AT(seen_, out.p[i]) = 1;
+        for (size_t t = 0; t < seen_.n; t++) if (seen_.p[t] && w->r->px.p[t]) PUSH(m, w->shown[p], ((Shown){(uint32_t)t, w->r->px.p[t]}));
+        if (!w->shown[p].n) continue;
+        w->is[p] = true;
+        w->out[p] = (Fault){.check = "buried", .worth = 30.f + 50.f * part * (is_large ? 1.f : 0.4f), .stops = is_large && part > 0.55f, .part = q->name,
+            .text = ask_say(m, "%.0f%% of %s is under %s, most of it within %s mm: it comes through in patches", (double)roundf(part * 100.f), q->name, over, measure_text(m, ceil(measure_mm(deep)))),
+            .fix = ask_say(m, "worn over %s: make %s about %s mm larger all round, or move it out; worn under it: smaller, and %s fitted after it", over, q->name, measure_text(m, ceil(measure_mm(deep + 0.003f * k))), over)};
+    }
+}
+/// Armour on a figure that lies half under the cloth or the skin it was put on, and comes through in patches.
+static void buried(Round *r) {
+    const BodyPieces *parts = &r->b->parts;
+    Ids cover = {0}, own = {0};
+    if (!r->b->figure) return;
+    for (size_t p = 0; p < parts->n; p++) if (covers(&parts->p[p])) for (size_t i = 0; i < parts->p[p].tris.n; i++) { PUSH(r->m, cover, parts->p[p].tris.p[i]); if (parts->p[p].kind == BODY_OWN) PUSH(r->m, own, parts->p[p].tris.p[i]); }
+    if (!cover.n) return;
+    const Bvh tree = bvh_new(r->m, measure_tris(r->m, r->s, &cover), r->threads), skin = bvh_new(r->m, measure_tris(r->m, r->s, &own), r->threads);
+    LIST(Mem, Mems);
+    Mems own_ = {0};
+    Parted shown = {0};
+    Faults out = {0};
+    LIST(bool, Bools);
+    Bools is = {0};
+    SIZED(r->m, own_, parts->n);
+    SIZED(r->m, shown, parts->n);
+    SIZED(r->m, out, parts->n);
+    SIZED(r->m, is, parts->n);
+    FILL(shown, ((Showns){0}));
+    for (size_t p = 0; p < parts->n; p++) mem_open(&own_.p[p]);
+    share(parts->n, 1, r->threads, buried_some, &(Buried){r, &tree, &skin, &cover, scale_of(r), out.p, shown.p, is.p, own_.p});
+    for (size_t p = 0; p < parts->n; p++) {
+        if (is.p[p]) {
+            Fault *f = found(r, out.p[p].check, out.p[p].worth, out.p[p].part, SAY("%s", out.p[p].text), SAY("%s", out.p[p].fix));
+            f->stops = out.p[p].stops;
+            seen(r, f, &shown.p[p]);
+        }
+        mem_close(&own_.p[p]);
+    }
+}
+
+typedef struct { uint32_t a, c; } Pair;
+LIST(Pair, Pairs);
+typedef struct { bool is; size_t clip; float time; MeasureGap gap; float rest; } Meeting;
+LIST(Meeting, Meetings);
+static Ids just(Mem *m, uint32_t p) { Ids o = {0}; PUSH(m, o, p); return o; }
+typedef struct { const Round *r; const Pairs *pairs; size_t clips, most_; float k; Meeting *out; } Goes;
+static void goes_some(void *of, size_t from, size_t to) {
+    const Goes *g = of;
+    for (size_t i = from; i < to; i++) {
+        Mem own;
+        mem_open(&own);
+        const Ids a = just(&own, g->pairs->p[i].a), c = just(&own, g->pairs->p[i].c);
+        const MeasureSide x = measure_parts(&own, g->r->b, g->r->s, &a, 400, 1), y = measure_parts(&own, g->r->b, g->r->s, &c, 400, 1);
+        MeasureGap rest;
+        Meeting o = {0};
+        if (measure_gap(&own, &x, &y, 1, &rest)) for (size_t n = 0; n < g->clips; n++) {
+            Mem one;
+            ReviewSwept w;
+            mem_open(&one);
+            if (review_swept(&one, g->r->b, n, &a, &c, g->most_, 400, 1, &w) && (!o.is || rank(w.gap.least) < rank(o.gap.least))) o = (Meeting){true, n, w.time, w.gap, rest.least};
+            mem_close(&one);
+        }
+        g->out[i] = o;
+        mem_close(&own);
+    }
+}
+typedef struct { size_t clip; float time; } WhenAt;
+LIST(WhenAt, Whens);
+/// How far off what they lay on some parts are at some times: a row of parts a time.
+typedef struct { const Round *r; const Ids *parts, *under; const Whens *at; Meeting *out; } Offs;
+static void offs_some(void *of, size_t from, size_t to) {
+    const Offs *o = of;
+    const BodyOf *b = o->r->b;
+    for (size_t i = from; i < to; i++) {
+        Mem own;
+        mem_open(&own);
+        const WhenAt at = o->at->p[i];
+        const Mesh now = {.at = review_there(&own, b, at.clip, at.time, 1), .corners = b->mesh->corners};
+        const MeasureSide y = measure_parts(&own, b, &now, o->under, 10, 1);
+        for (size_t p = 0; p < o->parts->n; p++) {
+            const Ids a = just(&own, o->parts->p[p]);
+            const MeasureSide x = measure_parts(&own, b, &now, &a, 300, 1);
+            Meeting *to_ = &o->out[i * o->parts->n + p];
+            *to_ = (Meeting){.clip = at.clip, .time = at.time};
+            to_->is = measure_gap(&own, &x, &y, 1, &to_->gap);
+        }
+        mem_close(&own);
+    }
+}
+static Fault *moved(Round *r, const char *check, float worth, const char *part, const char *text, const char *fix, const Meeting *w, float near) {
+    Fault *f = found(r, check, worth, part, text, fix);
+    f->clip = review_clip(r->b, w->clip);
+    f->time = w->time;
+    f->at = (MaybeV3){true, w->gap.at};
+    f->near = near;
+    return f;
+}
+/// What of a figure goes into or comes off something as it moves that did not at rest.
+static void moving(Round *r) {
+    const BodyOf *b = r->b;
+    const BodyPieces *parts = &b->parts;
+    const size_t clips = review_clips(b);
+    if (!clips) return;
+    const float k = scale_of(r);
+    Ids solids = {0}, under = {0}, lay = {0};
+    Box3s boxes = {0};
+    Pairs pairs = {0};
+    Meetings all = {0};
+    for (size_t p = 0; p < parts->n; p++) {
+        PUSH(r->m, boxes, measure_box(r->s, &parts->p[p].tris));
+        if (parts->p[p].kind != BODY_SOLID) PUSH(r->m, under, (uint32_t)p);
+        else if (parts->p[p].tris.n && share_of(r, p) > 0.001f) PUSH(r->m, solids, (uint32_t)p);
+    }
+    for (size_t i = 0; i < solids.n; i++) for (size_t j = i + 1; j < solids.n && pairs.n < 60; j++) {
+        const uint32_t a = solids.p[i], c = solids.p[j];
+        // Two parts that one bone holds never move against each other.
+        bool may = !(parts->p[a].bone >= 0 && parts->p[a].bone == parts->p[c].bone);
+        // Far apart at rest they may still meet, as a plate on an arm and one on the chest do.
+        for (int x = 0; x < 3; x++) may &= boxes.p[a].lo.c[x] - 0.35f * k < boxes.p[c].hi.c[x] && boxes.p[c].lo.c[x] - 0.35f * k < boxes.p[a].hi.c[x];
+        if (may) PUSH(r->m, pairs, ((Pair){a, c}));
+    }
+    const size_t each = 60 / clips, most_ = each < 6 ? 6 : each > 14 ? 14 : each, before = r->out.n;
+    SIZED(r->m, all, pairs.n);
+    share(pairs.n, 1, r->threads, goes_some, &(Goes){r, &pairs, clips, most_, k, all.p});
+    for (size_t i = 0; i < pairs.n; i++) {
+        const Meeting *w = &all.p[i];
+        if (!w->is) continue;
+        // What already is in the other at rest was put so; only what goes deeper is a fault.
+        const float deeper = leastf(w->rest, 0.f) - w->gap.least;
+        if (w->gap.least > -0.004f * k || deeper < 0.006f * k) continue;
+        const char *x = parts->p[pairs.p[i].a].name, *y = parts->p[pairs.p[i].c].name;
+        moved(r, "through", 25.f + (float)measure_mm(deeper) * 1.2f, x, SAY("%s goes %s mm into %s in %s at %s s", x, measure_text(r->m, measure_mm(-w->gap.least)), y, review_clip(b, w->clip), deci(r, w->time, 100.)),
+            SAY("less turn of that joint there, hang %s on the bone %s is on, or make it smaller where they meet", x, y), w, 0.12f * k)->stops = deeper > 0.03f * k;
+    }
+    for (size_t i = before + 1; i < r->out.n; i++) { const Fault x = r->out.p[i]; size_t j = i; for (; j > before && rank(x.worth) > rank(r->out.p[j - 1].worth); j--) r->out.p[j] = r->out.p[j - 1]; r->out.p[j] = x; }
+    if (r->out.n > before + 4) r->out.n = before + 4;
+    // ---- what is let go of by what it lay on
+    if (!under.n) return;
+    const MeasureSide ground = measure_parts(r->m, b, r->s, &under, 10, r->threads);
+    for (size_t i = 0; i < solids.n; i++) {
+        const Ids a = just(r->m, solids.p[i]);
+        const MeasureSide x = measure_parts(r->m, b, r->s, &a, 300, r->threads);
+        MeasureGap rest;
+        if (measure_gap(r->m, &x, &ground, r->threads, &rest) && !(rest.least > 0.004f * k)) PUSH(r->m, lay, solids.p[i]);
+    }
+    if (!lay.n) return;
+    Whens at = {0};
+    Meetings off = {0};
+    for (size_t c = 0; c < clips; c++) { const Floats t = review_times(r->m, b, c, most_ < 8 ? most_ : 8); for (size_t i = 0; i < t.n; i++) PUSH(r->m, at, ((WhenAt){c, t.p[i]})); }
+    SIZED(r->m, off, at.n * lay.n);
+    share(at.n, 1, r->threads, offs_some, &(Offs){r, &lay, &under, &at, off.p});
+    for (size_t p = 0; p < lay.n; p++) {
+        const Meeting *worst = NULL;
+        for (size_t i = 0; i < at.n; i++) { const Meeting *x = &off.p[i * lay.n + p]; if (x->is && (!worst || rank(x->gap.least) >= rank(worst->gap.least))) worst = x; }
+        if (!worst || worst->gap.least < 0.025f * k) continue;
+        const char *name = parts->p[lay.p[p]].name;
+        moved(r, "comes_off", 30.f + (float)measure_cm(worst->gap.least) * 4.f, name, SAY("%s hangs %s cm clear of what it lay on, in %s at %s s", name, measure_text(r->m, measure_cm(worst->gap.least)), review_clip(b, worst->clip), deci(r, worst->time, 100.)),
+            SAY("bone= the bone that moves what is under it: f.add(%s, .., bone=..)", name), worst, 0.15f * k);
+    }
+}
+
 /// How long things of a name are, in metres: the longest side, generously. The last word of a name says what it is.
 static const struct { const char *name; float a, z; } SIZES[] = {
     {"cup", 0.05f, 0.22f}, {"mug", 0.06f, 0.2f}, {"glass", 0.05f, 0.3f}, {"goblet", 0.08f, 0.4f}, {"chalice", 0.1f, 0.5f}, {"bottle", 0.08f, 0.6f}, {"plate", 0.1f, 0.6f}, {"bowl", 0.06f, 0.7f}, {"spoon", 0.08f, 0.6f}, {"fork", 0.1f, 0.4f},
@@ -362,6 +589,7 @@ static BodyNames words(Mem *m, const char *name) {
 }
 /// A cup half a metre tall, and a thing that turns about a place outside itself.
 static void sized(Round *r) {
+    if (review_joints(r->b) >= 2) return;
     Box3 b = {0};
     float size = review_size(r->b->mesh), by = 0.f;
     mesh_box(r->s, &b);
@@ -526,20 +754,22 @@ static Doc *cost(Round *r, const FaultOn *on) {
     stuff_doc_set(r->m, d, "draw_calls", stuff_doc_whole(r->m, draws));
     if (mb > 0.f) stuff_doc_set(r->m, d, "texture_mb", stuff_doc_real(r->m, measure_near(mb, 10.)));
     if (!on) return d;
-    FaultMost o = on->prop;
+    const bool body = review_joints(b) > 1;
+    const FaultMost o = body ? on->figure : on->prop;
+    const char *kind = body ? "figure" : "prop";
     if (tris > o.tris) {
         const BodyPiece *p = NULL;
         for (size_t i = 0; i < b->parts.n; i++) if (!p || b->parts.p[i].tris.n >= p->tris.n) p = &b->parts.p[i];
         float by = (float)tris / (float)o.tris;
-        found(r, "platform", 25.f + 10.f * leastf(by, 5.f), "", SAY("%zu triangles%s; a prop on %s has %zu", tris, p ? SAY(", %zu of them %s", p->tris.n, p->name) : "", on->name, o.tris), "done(tris=) with that number, and lods")->stops = by > 1.5f;
+        found(r, "platform", 25.f + 10.f * leastf(by, 5.f), "", SAY("%zu triangles%s; a %s on %s has %zu", tris, p ? SAY(", %zu of them %s", p->tris.n, p->name) : "", kind, on->name, o.tris), "done(tris=) with that number, and lods")->stops = by > 1.5f;
     }
     if (draws > o.draws) {
         float by = (float)draws / (float)o.draws;
-        found(r, "platform", 25.f + 10.f * leastf(by, 5.f), "", SAY("%zu materials, each a draw call; a prop on %s has %zu", draws, on->name, o.draws), "texture() it: one picture holds them all")->stops = by > 1.5f;
+        found(r, "platform", 25.f + 10.f * leastf(by, 5.f), "", SAY("%zu materials, each a draw call; a %s on %s has %zu", draws, kind, on->name, o.draws), "texture() it: one picture holds them all")->stops = by > 1.5f;
     }
     if (mb > o.mb) {
         float by = mb / o.mb;
-        found(r, "platform", 25.f + 10.f * leastf(by, 5.f), "", SAY("%s MB of pictures; a prop on %s has %.0f", deci(r, mb, 10.), on->name, (double)o.mb), "texture(.., size=) half as large is a quarter of it")->stops = by > 1.5f;
+        found(r, "platform", 25.f + 10.f * leastf(by, 5.f), "", SAY("%s MB of pictures; a %s on %s has %.0f", deci(r, mb, 10.), kind, on->name, (double)o.mb), "texture(.., size=) half as large is a quarter of it")->stops = by > 1.5f;
     }
     return d;
 }
@@ -554,21 +784,25 @@ Faults fault_look(Mem *m, const BodyOf *b, const Mesh *lods, size_t n, const Fau
     texels(&r);
     flat(&r);
     hidden(&r);
+    buried(&r);
     sized(&r);
     sparser(&r, lods, n);
+    moving(&r);
     told_apart(&r);
     mirrored(&r);
     *cost_ = cost(&r, on);
     return r.out;
 }
-bool fault_close(Mem *m, const BodyOf *b, const Fault *f, size_t w, unsigned threads, SeePhoto *out, V2 *on) {
-    if (!f->at.is) return false;
+bool fault_close(Mem *m, Star *s, const BodyOf *b, const Fault *f, size_t w, unsigned threads, SeePhoto *out, V2 *on) {
+    ReviewStand st;
+    const char *why;
+    if (!f->at.is || !review_stand(m, s, b, (ReviewWhen){f->clip, f->time}, threads, &st, &why)) return false;
     float size = review_size(b->mesh), r = withinf(f->near * 1.5f, size * 0.06f, size * 0.45f);
     V3 at = f->at.at, corners[8];
     size_t most_ = 0;
     View v = eye_view();
     // From the side it can be seen best: the way there most of it is free.
-    Bvh tree = bvh_new(m, mesh_tri3s(m, b->mesh->at, b->mesh->corners), threads);
+    Bvh tree = bvh_new(m, mesh_tri3s(m, st.mesh->at, st.mesh->corners), threads);
     const V3 round_[6] = {{{0.f, 0.f, 0.f}}, {{r * 0.2f, 0.f, 0.f}}, {{-r * 0.2f, 0.f, 0.f}}, {{0.f, r * 0.2f, 0.f}}, {{0.f, 0.f, r * 0.2f}}, {{0.f, 0.f, -r * 0.2f}}};
     for (size_t i = 0; i < ABOVE; i++) {
         float t = to_radians(SIDES[i][0]), p = to_radians(SIDES[i][1]);
@@ -582,7 +816,7 @@ bool fault_close(Mem *m, const BodyOf *b, const Fault *f, size_t w, unsigned thr
     v.flat = true;
     v.fill = 1.f;
     SeeCam cam = see_around(m, corners, 8, &v, (size_t[2]){w, w});
-    *out = see_photo(m, b, b->mesh, &cam, (size_t[2]){w, w}, 2, SEE_LIGHT, threads);
+    *out = see_photo(m, b, st.mesh, &cam, (size_t[2]){w, w}, 2, SEE_LIGHT, threads);
     *on = see_at(&cam, at);
     return true;
 }

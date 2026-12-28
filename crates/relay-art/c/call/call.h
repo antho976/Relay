@@ -5,8 +5,8 @@
 //   CallStore said; CallWrong wrong;                                    // the file's name is in `rules`
 //   if (!call_eval(&mem, &rules, text, n, &help, &said, &wrong)) .. wrong.at.line, wrong.message ..; else said.recipe
 //
-// What is not here yet: a call whose C is still to come ends the recipe with CALL_LATER and its name. What a call asks of parts whose
-// C is made elsewhere is handed in (`CallHelp`); one that is NULL ends the recipe the same way.
+// What a call asks of parts whose C is made elsewhere is handed in (`CallHelp`); one that is NULL ends the recipe with CALL_LATER and the call's
+// name. Only tests of a part by itself leave one out: make/help.c and place/help.c have them all, so the whole program never says it.
 #pragma once
 #include "recipe/recipe.h"
 

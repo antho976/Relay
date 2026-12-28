@@ -1,14 +1,29 @@
 // See match_in.h.
 #include "review/match_in.h"
 #include "review/measure.h"
+#include <strings.h>
 
 static const char *cm(Mem *m, float x) { return measure_text(m, measure_cm(x)); }
 static const char *whole_cm(Mem *m, float x) { return measure_text(m, round(measure_cm(x))); }
-/// One with few parts is not taken for whole along a part's length.
-static bool parts_whole(const void *of, uint32_t part, ApartWay way) { (void)part; (void)way; return *(const bool *)of; }
+/// One with few parts is not taken for whole along a part's length; of a figure a garment is by its hem, and its skin never.
+typedef struct { const BodyOf *b; bool many; } Whole;
+static bool parts_whole(const void *of, uint32_t part, ApartWay way) {
+    const Whole *w = of;
+    if (!w->b->figure) return w->many;
+    const BodyKind k = AT(w->b->parts, part).kind;
+    return k == BODY_SOLID || (k == BODY_CLOTH && (way == WAY_UP || way == WAY_DOWN));
+}
 static const char *named(Mem *m, const BodyOf *b, uint32_t part, uint32_t region) {
     const char *p = AT(b->parts, part).name;
+    if (b->figure && region != UINT32_MAX && b->parts.p[part].kind == BODY_OWN && !strcasestr(p, "hair")) return AT(b->regions, region);
     return region == UINT32_MAX ? p : ask_say(m, "%s at %s", p, AT(b->regions, region));
+}
+/// Whose arm a place is of a figure's: 1 its left, 2 its right; 0 for none.
+static int arm_of(const BodyOf *b, uint32_t region) {
+    if (!b->figure || region >= b->regions.n) return 0;
+    const char *n = b->regions.p[region];
+    const size_t k = strlen(n);
+    return strncmp(n, "upperarm", 8) && strncmp(n, "forearm", 7) && strncmp(n, "hand", 4) ? 0 : k > 1 && !strcmp(n + k - 2, "_l") ? 1 : 2;
 }
 static bool one_place(const ApartOff *a, const ApartOff *b) { return a->part == b->part && a->region == b->region; }
 static bool before(const MatchFault *a, const MatchFault *b) { return rank(a->weight) != rank(b->weight) ? rank(a->weight) > rank(b->weight) : strcmp(a->key, b->key) < 0; }
@@ -19,10 +34,10 @@ MatchFaults match_faults(Mem *m, const ApartGround *g, const ApartKnown *k, cons
     const char *const *sides = SIDES[fabsf(right.c[0]) >= fabsf(right.c[1]) ? (right.c[0] > 0.f ? 0 : 1) : right.c[1] > 0.f ? 2 : 3];
     size_t used = 0;
     for (size_t i = 0; i < b->parts.n; i++) used += b->parts.p[i].tris.n > 0;
-    bool many = used >= 4;
+    const Whole whole_ = {b, used >= 4};
     Flags apart = {0};
     ApartOnlys only = sides_only(m, g, k, metre, &apart);
-    ApartOffs off = sides_outline(m, g, k, &apart, parts_whole, &many), by = {0};
+    ApartOffs off = sides_outline(m, g, k, &apart, parts_whole, &whole_), by = {0};
     float high = sides_high(g);
     MatchFaults all = {0}, out = {0};
     // By part, then by region, each in the order it came.
@@ -64,9 +79,27 @@ MatchFaults match_faults(Mem *m, const ApartGround *g, const ApartKnown *k, cons
     }
 #undef NEW
 #undef WEIGHT
+    // An arm held another way is one thing, not the ten its outline would say.
+    bool held[3] = {false};
     for (size_t i = 0; i < only.n; i++) {
         const ApartOnly *o = &only.p[i];
-        const char *part = o->part < b->parts.n ? b->parts.p[o->part].name : "", *at = o->region == UINT32_MAX || o->part >= b->parts.n ? "the model" : part;
+        const int arm = o->want ? 0 : arm_of(b, o->region);
+        if (!arm || held[arm]) continue;
+        held[arm] = true;
+        size_t left = 0;
+        for (size_t k_ = 0; k_ < all.n; k_++) {
+            const size_t at = place((double)all.p[k_].at.c[1]) * g->w + place((double)all.p[k_].at.c[0]);
+            if (at >= k->region.n || arm_of(b, k->region.p[at]) != arm) all.p[left++] = all.p[k_];
+        }
+        all.n = left;
+        const char *side = arm == 1 ? "left" : "right";
+        PUSH(m, all, ((MatchFault){ask_say(m, "arm %s", side), o->part_of * 60.f, ask_say(m, "its %s arm is not held as in the reference: clip and time of a nearer pose, or a clip that has it", side), o->at}));
+    }
+    for (size_t i = 0; i < only.n; i++) {
+        const ApartOnly *o = &only.p[i];
+        const char *part = o->part < b->parts.n ? b->parts.p[o->part].name : "", *at = o->region == UINT32_MAX ? "the model" : b->figure ? AT(b->regions, o->region) : o->part >= b->parts.n ? "the model" : part;
+        const int arm = arm_of(b, o->region);
+        if (arm && held[arm]) continue;
         const char *size = ask_say(m, "%s x %s cm", whole_cm(m, o->size.c[0]), whole_cm(m, o->size.c[1]));
         // A part's end that is long past the reference's is said as that, once.
         PUSH(m, all, ((MatchFault){o->want ? ask_say(m, "missing %s %s", at, o->colour) : ask_say(m, "extra %s %s", part, at), o->part_of * 100.f * 1.2f,

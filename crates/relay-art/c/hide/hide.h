@@ -6,7 +6,7 @@
 //   if (!hide_made(m, &ask, all, key, &marks, &span, &why)) ..
 //   Marked say = hide_marked(&marks);
 //
-// Handed in, as they are not in C yet or are another part's: the face of a head (`HideFace`, src/rig/human/head.rs), what a human() body has
+// Handed in, as they are another part's: the face of a head (`HideFace`, src/rig/human/head.rs), what a human() body has
 // (`HidePerson`), places on bones (`PlaceAsk`, src/star_lines.rs), outlines made one, letters and SVG paths (`HidePen`, src/model/text.rs).
 // Everything made lies in the call's Mem and is only read once it is made.
 #pragma once

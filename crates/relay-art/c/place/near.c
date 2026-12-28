@@ -52,7 +52,7 @@ static Text swap(Near *n, Text t, const char *word, Text with) {
 }
 static Text bare(Text name) { while (place_starts(name, "SM_")) { name.p += 3; name.n -= 3; } return name; }
 
-/// These words run as a recipe. False where it cannot be: the Rust goes on without it, but not where C is still to come.
+/// These words run as a recipe. False where it cannot be: the Rust goes on without it, but not where a help is left out (CALL_LATER).
 static bool run(Near *n, Text words, RRecipe *out) {
     CallStore said; CallWrong wrong = {0};
     StarRules rules = star_rules();

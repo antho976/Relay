@@ -1,5 +1,6 @@
 // See snap.h.
 #include "review/snap.h"
+#include "review/bones.h"
 #include "review/measure.h"
 #include "ask/look.h"
 #include "render/opts.h"
@@ -45,8 +46,18 @@ SnapPrint snap_print(Mem *m, const BodyOf *b, const char *key, unsigned threads)
     stuff_doc_set(m, d, "lo", three(m, all.lo.c));
     stuff_doc_set(m, d, "hi", three(m, all.hi.c));
     stuff_doc_set(m, d, "parts", parts);
-    // Of a figure, where some of its bones are in each of its clips: once there is one.
-    stuff_doc_set(m, d, "clips", stuff_doc_list(m));
+    // A clip as where some of the bones are at five moments of it.
+    Doc *clips = stuff_doc_list(m);
+    for (size_t i = 0; i < review_clips(b); i++) {
+        Doc *l = stuff_doc_list(m);
+        float long_;
+        const char *is = review_prints(m, b, i, &long_);
+        stuff_doc_add(m, l, stuff_doc_text(m, review_clip(b, i)));
+        stuff_doc_add(m, l, stuff_doc_real(m, short_(long_)));
+        stuff_doc_add(m, l, stuff_doc_text(m, is));
+        stuff_doc_add(m, clips, l);
+    }
+    stuff_doc_set(m, d, "clips", clips);
     SeeCam cam = see_eye(m, b->mesh, 35.f, 14.f, SIZE, 0.9f);
     return (SnapPrint){b->name, d, see_photo(m, b, b->mesh, &cam, SIZE, 2, SEE_LIGHT, threads)};
 }

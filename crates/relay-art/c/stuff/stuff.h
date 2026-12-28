@@ -45,5 +45,7 @@ void stuff_dressed(Mem *m, const uint8_t *glb, size_t n, const RStuffs *of, cons
 RStuffs stuff_worn(Mem *m, Text model, const RTexture *t, const RStuffs *all);
 /// Gives every asset and figure what it is made of, once the whole recipe is read; false with where and why.
 bool stuff_settle(Mem *m, RRecipe *r, const RStuffs *all, const StuffHelp *h, RSpan *at, Text *why);
+/// The one colour that a scan is nearest to, as it is tinted.
+D3 stuff_scan_plain(const RPaintScan *s);
 /// A painted material as one colour, one roughness and one metal; false when it has no colour.
 bool stuff_plainly(Text name, const RMat *mat, RStuff *out);

@@ -417,7 +417,7 @@ static Why girth(Mem *m, const RGirth *e, const RowOn *on, const Ground *g, cons
         }
         PUSH(m, lines, ((ClothStrap){line, ways, at, r->closed}));
     }
-    if (!a->strap) return "not in C yet: a strap's leather, buckle and thread";
+    if (!a->strap) return "not in C yet: a strap's leather, buckle and thread";       // handed in by fig/fallen.c, always
     PLACED(a->strap(a->of, m, e, lines.p, lines.n, out));
     *out = mesh_copy(m, out);                               // whoever made it may hold it
     if (!faces_of(out)) return "the strap is too short for its width";

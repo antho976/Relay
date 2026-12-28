@@ -122,6 +122,7 @@ Tree *service_strands(Mem *m, const Figure *f, unsigned threads, FigFiles *out) 
 size_t service_moves(Mem *m, const Figure *f, bool *held) { *held |= sense_in_hand(m, f).n != 0; return f->clips.n; }
 FigNotes service_there(Mem *m, const Figure *f, const FigNotes *bones) { FigNotes o = {0}; for (size_t i = 0; i < bones->n; i++) if (rig_joint(f, bones->p[i]) != NO_BONE) PUSH(m, o, bones->p[i]); return o; }
 FigureMesh service_mesh(const Figure *f) { return (FigureMesh){&f->mesh, f->mats.p, f->mats.n, f->hairy.p, f->hairy.n}; }
+const Mesh *service_far(const FigAll *b, size_t i) { return &b->lods[i].mesh; }
 Tree *service_budget(Mem *m, const Figure *f, const char *class_, size_t most_) {
     RigFinding x;
     if (!pieces_budget(m, f, class_, most_, &x)) return NULL;

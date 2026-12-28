@@ -18,6 +18,11 @@ typedef struct { DrawModel *whole, *combed; bool hairy; Look look; Notes grips; 
 bool shown_figure(Mem *m, const struct Figure *made, const FigMaps *maps, const char *name, unsigned threads, ShownFigure *out, const char **why);
 /// Of a file, .glb or .fbx; `bytes` stay as long as it.
 bool shown_file(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, ShownFigure *out, const char **why);
+/// A bone of a thing that c/ask read by itself: what it is called, which it hangs on (SIZE_MAX: none), and where it is.
+typedef struct { const char *name; size_t up; V3 at; float turn[4]; V3 size; } ShownBone;
+LIST(ShownBone, ShownBones);
+/// A place on one of them as a recipe says one: `SM_Jug+0,0,.1`, `SM_Jug:.5@90`. `which`: the one it goes with. False: why there is none.
+bool shown_spot(Mem *m, const ShownBones *bones, const Mesh *mesh, Text name, uint32_t which, V3 *out, const char **why);
 /// What stands round one in its clip, as things beside it: plain and grey, where the picture has none there already. `there`: the boxes of
 /// those (around_box). The materials are made ready by who asked.
 Givens shown_round(Mem *m, const Given *g, int clip, const Box3s *there, unsigned threads);

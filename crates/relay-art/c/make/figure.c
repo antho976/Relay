@@ -6,6 +6,7 @@
 #include "make/forged.h"
 #include "fig/cloths.h"
 #include "fig/kept.h"
+bool groom_hairy(const char *mat);                               // groom/in.h
 
 const struct HeadLore *skull_lore(Mem *m, unsigned threads);     // human/skull.h, whose names and all.h's do not go together
 const Pelt *beast_pelt(const void *bodies, const RBeast *of);   // beast/pelt.h, the same
@@ -62,9 +63,71 @@ static bool paint(void *of, Mem *m, const char *name, Mesh *mesh, FigNotes *mats
     for (size_t i = 0; i < maps.others.n; i++) taken(m, &maps.others.p[i], out, tool->threads);
     return true;
 }
-static void sized(void *of, Mem *m, RTexture *t, const Mesh *mesh, const FigNotes *mats) {
+/// The names a recipe gives to the materials of what it puts on a body, each emptied in `r`, a copy.
+static void unnamed(Mem *m, RFigureRecipe *r, RTexts *names) {
+#define TAKEN(t) do { Text *t_ = &(t); PUSH(m, *names, *t_); *t_ = recipe_words(""); } while (0)
+#define MAYBE_TAKEN(o) do { if ((o).is) TAKEN((o).v); } while (0)
+#define OWN(list) do { typeof(list) l_ = {0}; for (size_t i_ = 0; i_ < (list).n; i_++) PUSH(m, l_, (list).p[i_]); (list) = l_; } while (0)
+    OWN(r->clothes); OWN(r->panels); OWN(r->plates); OWN(r->parts); OWN(r->gloves); OWN(r->shoes);
+    for (size_t i = 0; i < r->clothes.n; i++) TAKEN(r->clothes.p[i].mat);
+    // What a panel lies on is named by what that is of.
+    for (size_t i = 0; i < r->panels.n; i++) { RPanelRecipe *p = &r->panels.p[i]; TAKEN(p->mat); MAYBE_TAKEN(p->trim); p->on.is = false; }
+    for (size_t i = 0; i < r->plates.n; i++) {
+        RPlateRecipe *p = &r->plates.p[i];
+        TAKEN(p->mat); MAYBE_TAKEN(p->trim);
+        if (p->straps) { RStrapped *s = NEW(m, RStrapped, *p->straps); TAKEN(s->mat); p->straps = s; }
+    }
+    for (size_t i = 0; i < r->parts.n; i++) { RPart *p = &r->parts.p[i].part; TAKEN(p->mat); MAYBE_TAKEN(p->inside); }
+    for (size_t i = 0; i < r->gloves.n; i++) { RGlovesRecipe *g = &r->gloves.p[i]; TAKEN(g->mat); MAYBE_TAKEN(g->trim); MAYBE_TAKEN(g->lining); MAYBE_TAKEN(g->metal); MAYBE_TAKEN(g->thread); }
+    for (size_t i = 0; i < r->shoes.n; i++) { RShoesRecipe *s = &r->shoes.p[i]; TAKEN(s->mat); MAYBE_TAKEN(s->trim); MAYBE_TAKEN(s->under); MAYBE_TAKEN(s->lining); MAYBE_TAKEN(s->lace); MAYBE_TAKEN(s->metal); MAYBE_TAKEN(s->thread); MAYBE_TAKEN(s->post); }
+#undef TAKEN
+#undef MAYBE_TAKEN
+#undef OWN
+}
+static bool among(const RTexts *l, Text n) { for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i], n)) return true; return false; }
+/// The names the Rust has stand-ins for while it makes a body (`without` of src/rig/names.rs), so that how fine `dense=` wants them is not
+/// known where it is settled how large a picture's paint is: those that nothing else in the recipe says, and nothing of it knows.
+static RTexts stood_for(Mem *m, const Ask *a, const RFigureRecipe *r) {
+    RTexts names = {0}, out = {0};
+    if (r->base || r->sim) return out;
+    RFigureRecipe rest = *r;
+    unnamed(m, &rest, &names);
+    rest.texture = NULL;
+    rest.stuffs = (RStuffs){0};
+    JsonOut said = json_out(m, false);
+    recipe_json(&said, recipe_way_RFigureRecipe(), &rest);
+    for (size_t i = 0; i < r->clips.n; i++) recipe_json(&said, recipe_way_RClipRecipe(), &r->clips.p[i]);
+    for (size_t i = 0; i < r->grooms.n; i++) recipe_json(&said, recipe_way_RGroomRecipe(), &r->grooms.p[i]);
+    for (size_t i = 0; i < r->hung.n; i++) recipe_json(&said, recipe_way_RHung(), &r->hung.p[i]);
+    for (size_t i = 0; i < names.n; i++) {
+        const Text n = names.p[i];
+        const char *word = make_word(m, n);
+        if (among(&out, n) || recipe_is(n, "Skin") || recipe_is(n, "Head") || recipe_is(n, "Hoof") || groom_hairy(word)) continue;
+        JsonOut q = json_out(m, false);
+        json_say_n(&q, n.p, n.n);
+        bool known = q.to.n < 3 || memmem(said.to.p, said.to.n, q.to.p + 1, q.to.n - 2);
+        // Bones are called after what swings.
+        for (size_t k = 0; k < r->parts.n && !known; k++) {
+            const RWorn *w = &r->parts.p[k];
+            const RShape *s = &w->part.shape;
+            const RCloth *c = s->is == R_SHAPE_SOLID && s->solid->is == SOLID_CLOTH ? s->solid->cloth : NULL;
+            known = recipe_alike(w->part.mat, n) && (w->swing || (c && (c->cord.is || c->extra)));
+        }
+        for (size_t k = 0; k < a->needs->files.n && !known; k++) for (size_t j = 0; j < a->needs->files.p[k].n; j++) known |= recipe_is(n, a->needs->files.p[k].mats[j]);
+        // And what hangs on it is of the same names as it is by itself.
+        for (size_t h = 0; h < r->hung.n && !known; h++) for (size_t k = 0; k < a->assets->n; k++) {
+            const RAssetRecipe *o = &a->assets->p[k]; const RHung *g = &r->hung.p[h];
+            if (!(g->load.is && recipe_alike(g->load.v, o->name)) && !(g->of.is == LINKS_ASSET && recipe_alike(g->of.asset, o->name))) continue;
+            for (size_t j = 0; j < o->parts.n; j++) known |= recipe_alike(o->parts.p[j].mat, n) || (o->parts.p[j].inside.is && recipe_alike(o->parts.p[j].inside.v, n));
+        }
+        if (!known) PUSH(m, out, n);
+    }
+    return out;
+}
+static void sized(void *of, Mem *m, RTexture *t, const RFigureRecipe *r, const Mesh *mesh, const FigNotes *mats) {
     const Ask *a = of; const Sheet s = make_sheet(m, t, &a->kit); Sheet less; Words names = {0};
-    for (size_t i = 0; i < mats->n; i++) PUSH(m, names, mats->p[i]);
+    const RTexts stood = stood_for(m, a, r);
+    for (size_t i = 0; i < mats->n; i++) PUSH(m, names, among(&stood, recipe_words(mats->p[i])) ? "" : mats->p[i]);
     const bool is = sheet_small(m, &s, &less) || sheet_enough(m, &s, mesh, names, &less);
     // Seen whole on a small picture half of a draft's usual pixels are as many as can be told apart.
     const uint32_t px = t->rough && t->shown.is && t->shown.v <= 640 ? 512 : UINT32_MAX;
@@ -197,7 +260,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
 void make_cloths_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, ClothTolds *out) { for (size_t i = 0; n->cloth && i < a->parts.n; i++) fig_cloth_told(n->cloth->with.cloths, m, &a->parts.p[i].shape, i, out); }
 void make_cloths_done(MakeNeeds *n) { if (n->cloth) fig_cloths_done(n->cloth->with.cloths); n->cloth = NULL; }
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
-    if (!n->cloth) return CALL_LATER "cloth here";
+    if (!n->cloth) return CALL_LATER "cloth here";             // who asks for an asset by itself, without its recipe (ask/made.c), has no figures to lay it on
     if (s->is == SHAPE_CLOTH) return fig_cloth_mesh(n->cloth->with.cloths, m, s->other, out);
     Mesh all; Why why = fig_body_mesh(n->cloth->with.cloths, m, s->other, &all);
     if (!why) *out = solid_plain(m, &all, n->tool->threads);

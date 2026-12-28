@@ -41,3 +41,19 @@ float groom_maps_mb(const Maps *all, Words hairy) {
     for (size_t i = 0; all && i <= all->others.n; i++) { const Maps *one = i ? &AT(all->others, i - 1) : all; if (is_of(one, hairy)) mb += one->said.memory_mb; }
     return mb;
 }
+const Maps *groom_maps_drawn(Mem *m, const FigMaps *l) {
+    const Maps *all = NULL;
+    for (size_t i = 0; i < l->n; i++) {
+        const FigMap *x = &l->p[i];
+        Maps one;
+        if (x->made) { one = *x->made; one.material = x->material; one.others = (MapsList){0}; }
+        else {
+            GroomPics pics = {0};
+            static const PicIs IS[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
+            for (int k = 0; k < FIG_KINDS; k++) if (x->file[k].n) PUSH(m, pics, ((GroomPic){(uint32_t)IS[k], x->file[k]}));
+            one = groom_maps(m, x->material, pics, x->size, x->drawings);
+        }
+        all = groom_maps_with(m, all, &one);
+    }
+    return all;
+}

@@ -22,7 +22,7 @@ type Json = [u64; 5];
 #[repr(C)] #[derive(Clone, Copy)] struct CLayer { name: *const c_char, by: u32, data: CData }
 #[repr(C)] #[derive(Clone, Copy)] struct CMesh { at: L<[f32; 3]>, from: L<u32>, corners: L<u32>, layers: L<CLayer> }
 #[repr(C)] struct CPiece { name: *const c_char, mat: *const c_char, kind: u32, line: u32, col: u32, tris: L<u32>, bone: i64 }
-#[repr(C)] struct CBody { name: *const c_char, mesh: *const CMesh, parts: L<CPiece>, part: L<u32>, region: L<u8>, regions: L<*const c_char>, mats: L<*const c_char>, looks: L<c_void8>, painted: bool }
+#[repr(C)] struct CBody { name: *const c_char, mesh: *const CMesh, parts: L<CPiece>, part: L<u32>, region: L<u8>, regions: L<*const c_char>, mats: L<*const c_char>, looks: L<c_void8>, painted: bool, figure: *const c_void }
 #[allow(non_camel_case_types)] type c_void8 = u8;
 #[repr(C)] #[derive(Clone, Copy)] struct CEye { at: [f32; 3], right: [f32; 3], up: [f32; 3], back: [f32; 3], half: [f32; 2], off: [f32; 2], flat: bool, lens: f32, focus: f32, goes: bool, go: [f32; 9] }
 #[repr(C)] #[derive(Clone, Copy)] struct CCam { eye: CEye, off: [f32; 2] }
@@ -32,7 +32,7 @@ type Json = [u64; 5];
 #[repr(C)] struct Text { p: *const u8, n: usize }
 #[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 7] }
 #[repr(C)] struct COut { m: *mut Mem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
-#[repr(C)] #[derive(Clone, Copy)] struct CFault { check: *const c_char, worth: f32, stops: bool, part: *const c_char, text: *const c_char, fix: *const c_char, at_is: bool, at: [f32; 3], near: f32, sided: bool, way: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] struct CFault { check: *const c_char, worth: f32, stops: bool, part: *const c_char, text: *const c_char, fix: *const c_char, at_is: bool, at: [f32; 3], near: f32, sided: bool, way: [f32; 2], clip: *const c_char, time: f32 }
 #[repr(C)] struct CPrint { name: *const c_char, said: *const c_void, w: usize, h: usize, px: L<[u8; 4]> }
 type Thing = extern "C" fn(*const Snapper, *mut Mem, *const c_char, *const c_char, *mut (*const CBody, *const c_char), *mut *const c_void) -> bool;
 #[repr(C)] struct BriefMaker { of: *const Snapper, thing: Thing }
@@ -54,7 +54,7 @@ extern "C" {
     fn measure_ask(m: *mut Mem, star: *mut c_void, b: *const CBody, q: *const Json, threads: u32, why: *mut *const c_char) -> *const c_void;
     fn fault_look(m: *mut Mem, b: *const CBody, lods: *const CMesh, n: usize, on: *const c_void, threads: u32, cost: *mut *const c_void) -> L<CFault>;
     fn fault_on(m: *mut Mem, star: *mut c_void, name: *const c_char, why: *mut *const c_char) -> *const c_void;
-    fn fault_close(m: *mut Mem, b: *const CBody, f: *const CFault, w: usize, threads: u32, out: *mut CPhoto, on: *mut [f32; 2]) -> bool;
+    fn fault_close(m: *mut Mem, star: *mut c_void, b: *const CBody, f: *const CFault, w: usize, threads: u32, out: *mut CPhoto, on: *mut [f32; 2]) -> bool;
     fn stuff_doc(m: *mut Mem, j: *const Json) -> *const c_void;
     static TOPIC_REVIEW: c_char;
     fn match_call(m: *mut Mem, star: *mut c_void, root: *const c_char, req: *const Json, k: *const BriefMaker, threads: u32) -> *const c_void;
@@ -62,7 +62,7 @@ extern "C" {
     fn folder_fail(m: *mut Mem, why: *const c_char) -> *const c_void;
     fn snap_print(m: *mut Mem, b: *const CBody, key: *const c_char, threads: u32) -> CPrint;
     fn snap_call(m: *mut Mem, star: *mut c_void, root: *const c_char, req: *const Json, k: *const SnapMaker) -> *const c_void;
-    fn verdict_known(m: *mut Mem, found: *const Json, out: *mut L<CFault>);
+    fn verdict_known(m: *mut Mem, found: *const Json, clip: *const c_char, out: *mut L<CFault>);
     fn verdict_of(m: *mut Mem, root: *const c_char, rel: *const c_char, file: bool, all: *const CSaid, n: usize, leaves: *const [u64; 3], brief: *const c_void, inline: bool, threads: u32) -> *const c_void;
     fn leave_read(m: *mut Mem, star: *mut c_void, req: *const Json, out: *mut [u64; 3], why: *mut *const c_char) -> bool;
     fn stuff_doc_put(o: *mut COut, d: *const c_void);
@@ -492,7 +492,7 @@ fn faults_found() {
                         *kinds.entry(f.check.clone()).or_default() += 1;
                         if i > 3 { continue }
                         let (mut p, mut on) = (CPhoto { w: 0, h: 0, px: L::none() }, [0.; 2]);
-                        let is = fault_close(&mut m, &c, &y.get()[i], 96, 3, &mut p, &mut on);
+                        let is = fault_close(&mut m, star, &c, &y.get()[i], 96, 3, &mut p, &mut on);
                         let q = model::close_up(&body, f, 96);
                         assert_eq!(q.is_some(), is, "{what}");
                         if let Some((q, at)) = q { assert_eq!(bits(&at), bits(&on), "{what} {}", f.check); assert!(q.rgba == p.px.get(), "{what} {}", f.check); close += 1 }
@@ -585,7 +585,7 @@ fn verdicts_given() {
                     let checked = serde_json::to_string(&relay_art::check::check(b, of, &Default::default()).findings).unwrap();
                     let mut k = [0u64; 5];
                     assert!(json_read(&mut m, checked.as_ptr(), checked.len(), &mut k, &mut [0; 22]));
-                    verdict_known(&mut m, &k, &mut found);
+                    verdict_known(&mut m, &k, std::ptr::null(), &mut found);
                     all.push(CSaid { body: &*c, found, cost });
                     words.push((name, mats, checked));
                     held_all.push((mesh, c));

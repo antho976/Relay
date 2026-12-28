@@ -244,10 +244,10 @@ static void dressed(Star *s) {
 // ---- what is said by how a thing is painted
 static const RPaint *first_color(const RLayers *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].color) return l->p[i].color; return NULL; }
 /// `Mat::tone`.
-static RD3Opt tone(Star *s, const RLayers *l) {
+static RD3Opt tone(const RLayers *l) {
     const RPaint *c = first_color(l);
     if (!c) return (RD3Opt){0};
-    if (c->is == PAINT_SCAN) { call_later(s, "the colour of a scan"); return (RD3Opt){0}; }
+    if (c->is == PAINT_SCAN) return (RD3Opt){true, stuff_scan_plain(&c->scan)};
     return (RD3Opt){true, c->is == PAINT_ONE ? c->one : AT(c->ramp.b, c->ramp.b.n / 2)};
 }
 static void by_paint(Star *s) {
@@ -266,7 +266,7 @@ static void by_paint(Star *s) {
     for (size_t i = 0; i < n; i++) for (size_t k = 0; of[i]->grain > 0. && k < of[i]->mats.n; k++) {
         const RTexture *t = of[i]; const RTextMat *m = &t->mats.p[k]; bool is = false;
         for (size_t j = 0; j < m->b.layers.n; j++) is |= m->b.layers.p[j].grain.is && m->b.layers.p[j].grain.v.a == skin;
-        if (is && !stuff_of(s, m->a)) say(s, (RStuff){.name = m->a, .span = t->span, .color = tone(s, &m->b.layers), .soft = 0.0025, .soft_on = {true, skin}});
+        if (is && !stuff_of(s, m->a)) say(s, (RStuff){.name = m->a, .span = t->span, .color = tone(&m->b.layers), .soft = 0.0025, .soft_on = {true, skin}});
     }
 }
 
