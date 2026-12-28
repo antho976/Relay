@@ -16,7 +16,7 @@ type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] pub struct Rind { pub at: List<V3>, pub tris: List<[u32; 3]> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct RindRoom { at: V3, axes: [V3; 3], size: V3, cell: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Number { at: extern "C" fn(*const c_void, V3f) -> f32, of: *const c_void }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Stays { is: extern "C" fn(*const c_void, V3f, V3f) -> bool, of: *const c_void }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Stays { is: extern "C" fn(*const c_void, V3f, V3f) -> bool, of: *const c_void } // c: EdgeStays
 #[repr(C)] #[derive(Clone, Copy)] pub struct Map3 { pub slots: List<[u32; 4]>, pub n: usize }
 type R = *mut Rind;
 type FF = *const FleshField;
@@ -30,7 +30,7 @@ extern "C" {
     fn rind_sew(m: M, r: R, o: R, s: Number, near: f32) -> Text;
     fn rind_count(r: R, size: Number) -> f32;
     fn rind_even(m: M, r: R, f: FF, size: Number, rounds: usize, held: *const Map3, quick: bool, threads: u32);
-    fn rind_unfold(m: M, r: R, f: FF, e: f32, fixed: Stays, threads: u32);
+    fn rind_unfold(r: R, f: FF, e: f32, fixed: Stays, threads: u32);
     fn rind_mirror(m: M, r: R) -> List<u32>;
     fn rind_mirror_apart(m: M, r: R) -> List<u32>;
     fn rind_largest(m: M, r: R, near: V3f);
@@ -133,7 +133,7 @@ pub fn made(what: &str, h: &HumanRecipe, r: &mut Rng, threads: u32) -> usize {
     for i in (0..body.at.len()).step_by(37) { let w = r.v(); let p = add(body.at[i], mul(w, 0.012 * s)); if body.at[i][0] > 0.01 { body.at[i] = p; unsafe { *whole.at.p.add(i) = p } } }
     let fixed: &dyn Fn(V3, V3) -> bool = &|a, b| cut(a).abs() < 1e-4 && cut(b).abs() < 1e-4;
     body.unfold(&f, 0.0006 * s, fixed);
-    unsafe { rind_unfold(m, &mut whole, &cf, 0.0006 * s, Stays { is: ask_stays, of: std::ptr::from_ref(&fixed).cast() }, threads) };
+    unsafe { rind_unfold(&mut whole, &cf, 0.0006 * s, Stays { is: ask_stays, of: std::ptr::from_ref(&fixed).cast() }, threads) };
     same("unfolded", body, &whole);
     let (mut x, mut y) = (body.clone(), unsafe { rind_copy(m, &whole) });
     assert!(human::mirror_apart(&mut x) == unsafe { rind_mirror_apart(m, &mut y) }.get());
