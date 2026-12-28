@@ -1,0 +1,91 @@
+// What of a step's memory is kept: base/safe.h `mem_keep`.
+// run: 1
+// run: 7
+// threads: 3
+#include "base/safe.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct Node { struct Node *next; const char *word; uint32_t *in; size_t n; float salt[5]; } Node;
+LIST(Node *, Nodes);
+LIST(char, Chars);
+LIST(uint32_t, Counts);
+static _Thread_local uint64_t roll;
+static uint32_t dice(uint32_t n) { roll = roll * 6364136223846793005u + 1442695040888963407u; return (uint32_t)(roll >> 33) % n; }
+static void want(bool is, const char *what) { if (!is) { printf("not so: %s\n", what); exit(1); } }
+
+static const char *word(Mem *m, uint32_t i) { Chars c = {0}; do PUSH(m, c, (char)('a' + i % 26)); while (i /= 26); PUSH(m, c, 0); return c.p; }
+/// A chain of `n`, each with a word, and a place in the midst of a long list; and as much again that nobody is to have.
+static Node *chain(Mem *m, uint32_t n) {
+    Node *head = NULL; Counts all = {0};
+    for (uint32_t i = 0; i < n * 4; i++) PUSH(m, all, i);
+    for (uint32_t i = 0; i < n; i++) {
+        size_t cap = 0, waste = 0; Node *x = mem_grow(m, NULL, &cap, 1, sizeof *x);
+        *x = (Node){head, word(m, i), all.p + i * 4, 4, {(float)i, .5f, -1.f, 0.f, 3e30f}};
+        head = x;
+        char *w = mem_grow(m, NULL, &waste, 1 + dice(5000), 1);
+        w[0] = 1;
+    }
+    return head;
+}
+static void look(const Node *x, uint32_t n) {
+    Mem m; mem_open(&m);
+    uint32_t many = 0;
+    for (; x; x = x->next, many++) {
+        const uint32_t i = n - 1 - many;
+        want(!strcmp(x->word, word(&m, i)), "a word");
+        want(x->in[0] == i * 4 && x->in[3] == i * 4 + 3 && x->salt[0] == (float)i, "what it points at");
+    }
+    want(many == n, "all of the chain");
+    mem_close(&m);
+}
+typedef struct { Mem *m; Node *made[64]; } Many;
+static void one(void *of, size_t from, size_t to) {
+    Many *o = of;
+    for (size_t i = from; i < to; i++) { Mem own; mem_open(&own); Node *x = chain(&own, 20); MEM_KEEP(o->m, &own, MEM_ROOT(x)); o->made[i] = x; }
+}
+
+int main(int many, char **words) {
+    roll = many > 1 ? strtoull(words[1], NULL, 10) : 1;
+    Mem m, own; mem_open(&m);
+    Nodes all = {0}; Counts sizes = {0};
+    for (int round = 0; round < 40; round++) {
+        mem_open(&own);
+        const uint32_t n = 1 + dice(round < 3 ? 3000 : 60); const char *why = word(&own, n); Node *x = chain(&own, n);
+        const size_t was = mem_held(&m), had = mem_held(&own);
+        MEM_KEEP(&m, &own, MEM_ROOT(x), MEM_ROOT(why));
+        want(!strcmp(why, word(&m, n)), "the second root");
+        want(mem_held(&m) - was < had || n < 2, "something goes");
+        want(mem_held(&m) - was < (size_t)n * 300 + 700, "and all that nobody has");
+        PUSH(&m, all, x);
+        PUSH(&m, sizes, n);
+        for (size_t i = 0; i < all.n; i++) look(all.p[i], sizes.p[i]);
+    }
+    // What was kept is the other's own: it grows there.
+    mem_open(&own);
+    Counts c = {0};
+    for (uint32_t i = 0; i < 100; i++) PUSH(&own, c, i);
+    MEM_KEEP(&m, &own, MEM_ROOT(c));
+    for (uint32_t i = 100; i < 1000; i++) PUSH(&m, c, i);
+    for (uint32_t i = 0; i < 1000; i++) want(AT(c, i) == i, "a list goes on");
+    // In the midst of work: what is there still grows, by the one it began in.
+    mem_open(&own);
+    Counts d = {0};
+    for (uint32_t round = 0; round < 30; round++) { for (uint32_t i = 0; i < 50; i++) PUSH(&own, d, round * 50 + i); chain(&own, 30); MEM_SIFT(&own, MEM_ROOT(d)); }
+    for (uint32_t i = 0; i < 1500; i++) want(AT(d, i) == i, "a list goes on after");
+    want(mem_held(&own) <= 4 * 1500 * 2, "and nothing else is there");
+    mem_close(&own);
+    // Nothing made, nothing kept, and a place just past the end.
+    mem_open(&own); MEM_KEEP(&m, &own, MEM_ROOT(c));
+    size_t had = mem_held(&m), cap = 0; uint32_t *end; const void *none = NULL;
+    mem_open(&own); mem_grow(&own, NULL, &cap, 9, 4); MEM_KEEP(&m, &own, MEM_ROOT(none));
+    want(mem_held(&m) == had, "nothing kept");
+    mem_open(&own); cap = 0; end = mem_grow(&own, NULL, &cap, 8, 4); end += cap; MEM_KEEP(&m, &own, MEM_ROOT(end));
+    want(end[-1] == 0, "the end of a list");
+    Many o = {.m = &m};
+    share(64, 1, 4, one, &o);
+    for (int i = 0; i < 64; i++) look(o.made[i], 20);
+    mem_close(&m);
+    puts("base: what is reached stays, the rest goes");
+    return 0;
+}

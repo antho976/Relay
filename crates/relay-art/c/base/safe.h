@@ -18,6 +18,20 @@ void mem_close(Mem *m);
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size);
 /// All that is `from`'s goes over to `to`, where it stays as it lies; `from` is left open and empty. While nobody else is at `from`.
 void mem_over(Mem *to, Mem *from);
+/// The end of a step that worked in a `Mem` of its own: what the roots reach of it goes over to `to`, where it stays as it lies; all else of it is
+/// freed and it is closed. Whatever in there looks like a place in it is taken for one, so nothing that is reached can go. The roots are ALL that
+/// outlives the step: each thing it handed back, `why` too. A list that is older than the step and not a root may hold nothing of it.
+typedef struct { const void *p; size_t bytes; } MemRoot;
+void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n);
+/// The same in the midst of long work: what the roots do not reach of `m` is freed, all else stays its own. While nobody else is at `m`.
+void mem_sift(Mem *m, const MemRoot *roots, size_t n);
+/// How many bytes are its own now.
+size_t mem_held(Mem *m);
+/// The most that all of them of the program ever held at once, to a megabyte or so a thread; from here on it is counted anew.
+size_t mem_most(void);
+#define MEM_ROOT(thing) ((MemRoot){&(thing), sizeof(thing)})
+#define MEM_SIFT(m, ...) do { const MemRoot r_[] = {__VA_ARGS__}; mem_sift(m, r_, sizeof r_ / sizeof *r_); } while (0)
+#define MEM_KEEP(to, from, ...) do { const MemRoot r_[] = {__VA_ARGS__}; mem_keep(to, from, r_, sizeof r_ / sizeof *r_); } while (0)
 
 _Noreturn void out_of_list(const char *file, int line, size_t at, size_t n);
 _Noreturn void give_up(const char *why);
