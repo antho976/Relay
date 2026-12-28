@@ -507,6 +507,9 @@ def card_asks():
     return [(t, a) for a in o]
 CARD_RECIPES = [("home", ["SM_Kitchen", "SM_Radiator", "SM_Tap"]), ("textures", ["SM_Crate", "SM_Axe"]), ("sculpt", ["SM_Candles", "SM_Slab", "SM_Pot"]), ("modelling", ["SM_ChainLamp", "SM_RuneStone", "SM_Horn"]), ("physics", ["SM_Chandelier", "SM_Goblet"]), ("validate", ["SM_Jug"]), ("rooms", None),
     ("saint", None), ("brook", None), ("dawn", None), ("dusk", None), ("street", None), ("valley", None), ("wood", None)]
+# Hair and skin: strips from afar, strands near by, as it moves, and each hair for itself, which no card draws.
+SAINT = [{"of": "SK_Saint", "size": [96, 128]}, {"of": {"of": "SK_Saint", "clip": "Stand", "time": 1.6}, "shutter": .5, "light": "hero", "size": [96, 128]}, {"of": "SK_Saint", "camera": {"on": "head", "near": .4}, "size": [160, 120], "floor": "shadow"},
+    {"of": "SK_Saint", "camera": {"on": "head", "near": .3}, "size": [160, 120], "meter": .5, "light": "studio"}, {"of": "SK_Saint", "camera": {"on": "head", "near": .4}, "size": [64, 48], "samples": 2, "exact": True}, {"of": "SK_Saint", "sheet": {"clip": "Stand", "frames": 3}, "size": 64}]
 def faults():
     """What the kernel has told of the card since this began. None: it is not to be read."""
     r = subprocess.run(["journalctl", "-k", "--no-pager", "-o", "cat", "--since", "@%d" % int(BEGAN)], capture_output=True)
@@ -518,7 +521,7 @@ def well():
     if f: raise SystemExit(f"card: STOPPED, the card has a fault: {f}")
 def resident(pid): return int(re.search(r"VmRSS:\s+(\d+)", open(f"/proc/{pid}/status").read())[1]) >> 10
 def card():
-    """The pictures that the graphics card of this machine draws, one program after the other: ONLY=<text> of an ask; MANY=<n> times each; ROW=<n> of one in a row; CARD_RECIPES=1 the repository's recipes too, small."""
+    """The pictures that the graphics card of this machine draws, one program after the other: ONLY=<text> of an ask; MANY=<n> times each; ROW=<n> of one in a row; CARD_RECIPES=1 (or some of their names) the repository's recipes, small."""
     things()
     well()
     only, many = os.environ.get("ONLY", ""), int(os.environ.get("MANY", 1))
@@ -530,7 +533,8 @@ def card():
     open_ = [s.serve("card.sock", **env) for s in sides]
     if os.environ.get("CARD_RECIPES"):
         for s in sides: shutil.copytree(CRATE + "/recipes", s.root + "/recipes", dirs_exist_ok=True)
-        asks = [(f"recipes/{r}.star", a) for r, of in CARD_RECIPES for a in ([{"of": [x], "size": [160, 120]} for x in of] if of else [{"name": n, "size": [192, 108], "draft": True} for n in {"rooms": ["Chairs", "Corner"], "saint": ["Mist"], "wood": ["floor"]}.get(r, [r])])]
+        asks = [(f"recipes/{r}.star", a) for r, of in CARD_RECIPES for a in ([{"of": [x], "size": [160, 120]} for x in of] if of else [{"name": n, "size": [192, 108], "draft": True} for n in {"rooms": ["Chairs", "Corner"], "saint": ["Mist"], "wood": ["floor"]}.get(r, [r])] + (SAINT if r == "saint" else []))
+            if os.environ["CARD_RECIPES"] == "1" or r in os.environ["CARD_RECIPES"].split(",")]
     else: asks = card_asks()
     files = other = by_card = by_hand = steps = 0
     seen_ = [{}, {}]
