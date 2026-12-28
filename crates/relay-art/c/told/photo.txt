@@ -11,6 +11,7 @@ art_match(reference=[{"path": "refs/1.jpg", "turn": 0}, {"path": "refs/2.jpg", "
 It answers: photos (each camera, kept by the photo's name; pixel_mm: a pixel at the thing's middle), points (metres), look_again (read wrong: where the
 rest has it), unsure (what these points cannot tell: name it in one more photo, or say x, y, z). In the picture: yellow what you read, blue rings what was
 found, also of points you did not see in that photo. Ask again with mended points as often as you like; 3 px of error do little.
+outline=True gives the thing's edges too, row by row in each photo's pixels: "700: 463-650" is a limb there with its middle at 556 and r 93.
 One photo: the same, and all there is of depth is pairs, x, z and rings: give 2 pairs or more, the ground, all sizes you know.
 Then clay in the photo's own pixels, right under them however near and tilted it was taken:
   c = solid.clay(seen="photo:2")      kept in art.photos.json, for git

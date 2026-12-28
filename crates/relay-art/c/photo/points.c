@@ -350,6 +350,32 @@ static void ends(Mem *m, const Asked *a, const Solved *is, unsigned threads, Cut
     }
     for (int k = 0; k < 2; k++) if (over[k] > .03 && over[k] < 1.5) PUSH(m, *unsure, SAY("height is from %s to %s, the lowest and the highest you named, but in %s the thing goes on %.0f%% %s: name its %s", a->points.p[lo].name, a->points.p[hi].name, a->shots.p[in[k]].name, over[k] * 100., k ? "below" : "above", k ? "lowest place" : "top"));
 }
+/// The outline of the thing in a photograph, in the file's own pixels, row by row: "700: 315-500 640-900". A limb's middle and its thickness are read off it.
+static const char *rows(Mem *m, const Taken *s, unsigned threads, CutNotes *unsure) {
+    enum { ROWS = 24, RUNS = 5 };
+    const Json none = {0};
+    const char *why = "", *o = "";
+    const double by = (double)s->plate.by;
+    CutOf cut;
+    if (!subject_of(m, &s->plate, &none, NULL, 0, threads, &cut, &why)) { PUSH(m, *unsure, SAY("%s: no outline, %s", s->name, why)); return NULL; }
+    if (cut.sure < .5f) PUSH(m, *unsure, SAY("%s: the thing is not clearly told from what is behind it, so its outline may be wrong", s->name));
+    size_t b[4];
+    subject_bounds(&cut, b);
+    for (size_t r = 0; r < ROWS && b[3] > b[1]; r++) {
+        // The first and the last a little within, so that a tip is there.
+        const size_t y = b[1] + place(((double)r + .1) / ((double)ROWS - .8) * (double)(b[3] - b[1]));
+        const char *row = "";
+        size_t many = 0;
+        for (size_t x = 0; y < cut.h && x < cut.w; x++) {
+            if (!AT(cut.mask, y * cut.w + x)) continue;
+            const size_t from = x;
+            while (x < cut.w && AT(cut.mask, y * cut.w + x)) x++;
+            if (x - from >= 3 && many++ < RUNS) row = SAY("%s %.0f-%.0f", row, (double)from * by, (double)x * by);
+        }
+        if (many) o = SAY("%s%s%.0f:%s", o, *o ? "; " : "", ((double)y + .5) * by, row);
+    }
+    return o;
+}
 Doc *photo_points(Mem *m, const char *root, const Json *req, unsigned threads) {
     static const char *const NOT[] = {"near", "across", "box", "polygon", "mask", "against", "asset", "camera"};
     Asked a = {0};
@@ -462,6 +488,11 @@ Doc *photo_points(Mem *m, const char *root, const Json *req, unsigned threads) {
     stuff_doc_set(m, said, "points", points);
     add_all(m, said, "look_again", &again);
     stuff_doc_set(m, said, "worst_px", stuff_doc_text(m, worst));
+    if (json_get(req, "outline")->kind == JSON_TRUE) {
+        Doc *l = stuff_doc_object(m);
+        for (size_t i = 0; i < a.shots.n; i++) { const char *o = rows(m, &a.shots.p[i], threads, &unsure); if (o) stuff_doc_set(m, l, a.shots.p[i].name, stuff_doc_text(m, o)); }
+        stuff_doc_set(m, said, "outlines", l);
+    }
     add_all(m, said, "unsure", &unsure);
     const SeePaper paper = drawn(m, &a, &is);
     const Bytes png = see_png(m, &paper);
