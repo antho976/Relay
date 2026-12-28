@@ -502,6 +502,16 @@ fn tangents() {
         let uv: Vec<[f32; 2]> = m.corner_verts.iter().map(|v| { let p = m.positions[*v as usize]; [p[0] + p[2] * 0.3, p[1] + p[2]] }).collect();
         ("books".to_string(), format!("book {i}"), both::tangents(&m, &uv))
     }).collect::<Vec<_>>());
+    // The one corner whose angle is another number when its cosine is not made an f64 first, beside a second face so that it counts.
+    done.extend((0..4000u32).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) | 1);
+        let x = f32::from_bits(0x3982_6222 - 4 + i % 9);
+        let mut m = Mesh::from_triangles(vec![[0.; 3], [1., 0., 0.], [x, 1., 0.], [-g.f() - 0.1, g.f() - 0.5, 0.]], &[[0, 1, 2], [0, 2, 3]]);
+        m.set_layer("normal", Domain::Corner, Data::V3(Arc::new(vec![[0., 0., 1.]; 6])));
+        let own = [[0., 0.], [1., g.f()], [g.f() * 0.5, 1.], [-1., g.f() - 0.5]];
+        let uv: Vec<[f32; 2]> = m.corner_verts.iter().map(|v| own[*v as usize]).collect();
+        ("angles".to_string(), format!("angle {i}"), both::tangents(&m, &uv))
+    }).collect::<Vec<_>>());
     tell(done);
 }
 

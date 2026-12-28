@@ -195,7 +195,7 @@ static V3 together(const Model *g, const Faces_ *faces, const Ids *corners, cons
         uint32_t k = corner_in(corners, f, v), own = AT(*corners, f * 3 + k);
         V3 n = way_of(g, own), p = at_of(g, own);
         V3 to = unit_or(on_plane(n, sub(at_of(g, AT(*corners, f * 3 + after(k, 1))), p))), back = unit_or(on_plane(n, sub(at_of(g, AT(*corners, f * 3 + after(k, 2))), p)));
-        float c = dot(to, back), angle = acosf(c < -1.f ? -1.f : c > 1.f ? 1.f : c);
+        float c = dot(to, back), angle = (float)acos((double)(c < -1.f ? -1.f : c > 1.f ? 1.f : c));      // as the Rust: by an f64, which is rounded twice
         sum = add(sum, scaled(unit_or(on_plane(n, a->s)), angle));
     }
     return unit_or(sum);
