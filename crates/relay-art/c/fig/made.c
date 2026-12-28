@@ -15,6 +15,7 @@
 #include "dress/harness.h"
 #include "over/over.h"
 #include "fig/fallen.h"
+#include "fig/mends.h"
 #include "fig/copy.h"
 #include "other/blake3/blake3.h"
 
@@ -251,6 +252,84 @@ static void crossed(Mem *m, const RFigureRecipe *r, Figure *f, unsigned threads)
     if (cross_hung(m, f, all.p, all.n, &said, threads)) PUSH(m, f->cloth, ((struct FallSaid){said}));
 }
 
+// ---- what its clothes were given, for a draft
+static void key_with(const RFigureRecipe *r, const Bytes *more, uint8_t key[32]) {
+    const uint8_t light = r->texture ? 1 + r->texture->light : 0; blake3_hasher h;
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, &light, 1);
+    if (more) blake3_hasher_update(&h, more->p, more->n);
+    blake3_hasher_finalize(&h, key, 32);
+}
+void fig_mends_key(const RFigureRecipe *r, uint8_t key[32]) { key_with(r, NULL, key); }
+void fig_size_key(const RFigureRecipe *r, uint8_t key[32]) {
+    Mem own; RTexture t = *r->texture; blake3_hasher h;
+    mem_open(&own);
+    t.mats = (typeof(t.mats)){0};
+    t.over = (typeof(t.over)){0};
+    t.sets = COPY_OF(&own, t.sets);
+    for (size_t i = 0; i < t.sets.n; i++) t.sets.p[i].size = 0;
+    const Text said = recipe_texture_text(&own, &t);
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, said.p, said.n);
+    blake3_hasher_finalize(&h, key, 32);
+    mem_close(&own);
+}
+/// In these clips, and with this hanging on it.
+static void mended_key(const RFigureRecipe *r, Flags on, uint8_t key[32]) {
+    Mem own; Bytes b = {0};
+    mem_open(&own);
+    recipe_say_whole(&own, &b, recipe_way_RClipRecipes(), &r->clips);
+    recipe_say_whole(&own, &b, recipe_way_RHungs(), &r->hung);
+    bytes_put(&own, &b, on.p, on.n);
+    key_with(r, &b, key);
+    mem_close(&own);
+}
+static void laid_of(Mem *m, const Figure *lods, size_t many, uint8_t key[32]) {
+    blake3_hasher h; (void)m;
+    memset(key, 0, 32);
+    if (!many) return;
+    blake3_hasher_init(&h);
+    for (size_t i = 0; i < many; i++) {
+        const Mesh *x = &lods[i].mesh; const uint64_t n = x->at.n;
+        blake3_hasher_update(&h, &n, sizeof n);
+        blake3_hasher_update(&h, x->at.p, x->at.n * sizeof *x->at.p);
+        blake3_hasher_update(&h, x->corners.p, x->corners.n * sizeof *x->corners.p);
+    }
+    blake3_hasher_finalize(&h, key, 32);
+}
+static bool mended_fill(Mem *m, Bytes *to, const void *of) { fig_mended_keep(m, to, of); return true; }
+static bool mark_fill(Mem *m, Bytes *to, const void *of) { bytes_put(m, to, of, 32); return true; }
+/// Whatever it took: the Rust has it in memory where it took less than is written down.
+static void mended_keep(const RFigureRecipe *r, const FigNeeds *n, Flags on, const Mended *d, const FigMade *made) {
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; Mem own; FigMended is = {.is = *d}; uint8_t key[32], any[32], mark[32]; Bytes was;
+    if (!l || !d->gone.n) return;
+    mem_open(&own);
+    laid_of(&own, made->lods, made->many, is.laid);
+    mended_key(r, on, key);
+    fig_mends_key(r, any);
+    l->keep(n->ask->of, r, "mended", key, -HUGE_VAL, mended_fill, &is);
+    l->keep(n->ask->of, r, "mends", any, -HUGE_VAL, mended_fill, &is);
+    blake3_hasher h;
+    blake3_hasher_init(&h);
+    if (l->had(n->ask->of, &own, r, "mark", any, &was)) blake3_hasher_update(&h, was.p, was.n);
+    blake3_hasher_update(&h, key, 32);
+    blake3_hasher_finalize(&h, mark, 32);
+    l->keep(n->ask->of, r, "mark", any, -HUGE_VAL, mark_fill, mark);
+    mem_close(&own);
+}
+/// What the last whole one of this body needed serves a quick look, by whatever clips that was found; none where it was never whole.
+static void mended_before(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Flags on, Figure *f, FigMade *made) {
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; FigMended is; uint8_t key[32], laid[32]; Bytes there;
+    if (!l) return;
+    mended_key(r, on, key);
+    bool ok = l->had(n->ask->of, m, r, "mended", key, &there) && fig_mended_kept(m, there.p, there.n, f->mesh.at.n, &is);
+    if (!ok) { fig_mends_key(r, key); ok = l->had(n->ask->of, m, r, "mends", key, &there) && fig_mended_kept(m, there.p, there.n, f->mesh.at.n, &is); }
+    if (!ok) return;
+    laid_of(m, made->lods, made->many, laid);
+    if (memcmp(laid, is.laid, sizeof laid)) { FlexWith by = {.threads = n->threads}; const MendAsk ask = flex_ask(&by); is.is = mend_for(m, &is.is, f, made->lods, made->many, &ask); }
+    mend_onto(m, &is.is, f, made->lods, made->many);
+}
+
 /// All of it in `m`, which is this figure's alone: after each step what nothing holds any more is let go. `again`: all clips are wanted after all.
 static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, bool *again, RSpan *at, const char **why) {
     const bool still = want->still; Figure f = {0}; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on = {0}; FollowSims sims = {0}; struct FigHair *hair = NULL;
@@ -259,7 +338,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     *out = (FigMade){0};
     if (!soon(m, r, n, at, why) || !fig_body_once(m, r, n, &f, at, why)) return false;
     STEP_DONE();
-    if (r->texture && !fig_painted(m, r, n, &f, &out->maps, at, why)) return false;
+    if (r->texture && !fig_painted(m, r, n, &f, &out->maps, &out->px, at, why)) return false;
     STEP_DONE();
     out->many = shares;
     out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
@@ -317,8 +396,9 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     // as all else of it.
     if (r->draft == DRAFT_NO) {
         FlexWith by = {.sims = sims, .threads = n->threads}; const MendAsk ask = flex_ask(&by); const Mended d = mend_of(m, &f, out->lods, shares, &ask);
+        mended_keep(r, n, on, &d, out);
         mend_onto(m, &d, &f, out->lods, shares);
-    }
+    } else if (r->draft == DRAFT_MAY) mended_before(m, r, n, on, &f, out);
     STEP_DONE();
     if (!none) crossed(m, r, &f, n->threads);
     // Hair last of all: it grows on what is there, and nothing there asks after it. No more triangles than were asked for, its strips counted.
@@ -440,7 +520,7 @@ bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWa
     *is = made.figure;
     looked(m, is, &made.worn, ask->stuffs);
     for (size_t i = 0; i < made.many; i++) looked(m, &made.lods[i], &made.worn, ask->stuffs);
-    out->is = is; out->lods = made.lods; out->many = made.many; out->maps = made.maps; out->lent = made.lent; out->worn = made.worn; out->alike = made.alike;
+    out->is = is; out->lods = made.lods; out->many = made.many; out->maps = made.maps; out->lent = made.lent; out->worn = made.worn; out->alike = made.alike; out->px = made.px;
     for (size_t i = 0; unmade && i < made.unmade.n; i++) PUSH(m, *unmade, made.unmade.p[i]);
     return true;
 }

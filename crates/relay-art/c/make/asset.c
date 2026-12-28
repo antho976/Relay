@@ -13,6 +13,7 @@ typedef struct {
     Shapes shapes;                          // of its parts, as they are made
     unsigned threads;
     MakeBuilt *built;                       // where it goes when it is no files that are wanted
+    const MakeReads *reads;                 // the files it was read from
 } Making;
 /// What went wrong with each of several things done side by side: the first by its place is told.
 typedef struct { Why why; RSpan at; } Fault;
@@ -426,6 +427,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     Words mats = words(w->m, &w->mats);
     if (a->texture) { Fault wrong; if (!painted_mesh(w, m, &parts, &whole, sculpted, &done, hulls.p, hulls.n, &f, &mats, &maps, &wrong)) return wrong; }
     else { Mesh one = join(w->m, &parts); f = finish_asset(w->m, w->name, &one, &done.as, hulls.p, hulls.n, w->t->hollows, w->threads); }
+    if (a->texture) make_sized_put(&w->t->shelf, a, w->reads);
     if (w->t->seen) w->t->seen(w->t->seen_of, &f.mesh, a);
     Why why = NULL;
     if (w->built) {
@@ -440,7 +442,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     return (Fault){why, a->span};
 }
 static Making making(MakeTool *t, Mem *own, const RAssetRecipe *a, MakeNeeds *needs) {
-    Making w = {.t = t, .m = own, .a = a, .by = &needs->by, .threads = needs->by.threads};
+    Making w = {.t = t, .m = own, .a = a, .reads = &needs->files, .by = &needs->by, .threads = needs->by.threads};
     w.name = make_word(own, a->name);
     for (size_t i = 0; i < a->parts.n; i++) {
         slot_for(own, &w.mats, a->parts.p[i].mat);

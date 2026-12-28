@@ -7,7 +7,7 @@ static uint32_t slot(Words *mats, Mem *m, Text name) {
     PUSH(m, *mats, make_word(m, name));
     return (uint32_t)mats->n - 1;
 }
-ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read) {
+static ShelfKey key_of(Mem *m, const RAssetRecipe *a, const MakeReads *read, bool high) {
     LIST(RecipeKey, Keys);
     LIST(RecipeFile, Files);
     Keys parts = {0};
@@ -22,8 +22,46 @@ ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read) {
     }
     RecipeKey key = recipe_asset_key(m, a, parts.p, parts.n);
     bytes_put(m, &all, key.c, sizeof key.c);
-    for (uint32_t i = 0; a->texture && i < a->texture->high.n; i++) { RecipeKey k = recipe_part_key(m, a->name, i, 0, 0, &a->texture->high.p[i], files.p, files.n); bytes_put(m, &all, k.c, sizeof k.c); }
+    for (uint32_t i = 0; high && a->texture && i < a->texture->high.n; i++) { RecipeKey k = recipe_part_key(m, a->name, i, 0, 0, &a->texture->high.p[i], files.p, files.n); bytes_put(m, &all, k.c, sizeof k.c); }
     return shelf_key(all.p, all.n);
+}
+ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read) { return key_of(m, a, read, true); }
+/// Which pictures its shape was laid out for, whatever is painted in them.
+static ShelfKey laid_key(Mem *m, const RAssetRecipe *a, const MakeReads *read) {
+    RAssetRecipe bare = *a;
+    RTexture t = *a->texture;
+    t.mats = (typeof(t.mats)){0};
+    t.over = (typeof(t.over)){0};
+    t.quick.is = t.shown.is = false;
+    bare.texture = &t;
+    bare.stuffs = (RStuffs){0};
+    return key_of(m, &bare, read, false);
+}
+bool make_as_painted(const RTexture *t, uint32_t px) {
+    if (!t) return true;
+    bool is = px && t->size <= px && !t->auto_;
+    for (size_t i = 0; i < t->sets.n; i++) is &= t->sets.p[i].size <= px && t->sets.p[i].margin <= 4;
+    return is;
+}
+bool make_sized(const Shelf *s, const RAssetRecipe *a, const MakeReads *read) {
+    Mem own;
+    Bytes b;
+    if (!a->texture || !s->dir) return false;
+    mem_open(&own);
+    const ShelfKey key = laid_key(&own, a, read);
+    const bool is = shelf_get(&own, s, "size", &key, &b);
+    mem_close(&own);
+    return is;
+}
+void make_sized_put(Shelf *s, const RAssetRecipe *a, const MakeReads *read) {
+    Mem own;
+    Bytes b = {0};
+    if (!s->dir || make_as_painted(a->texture, MAKE_QUICK) || make_sized(s, a, read)) return;
+    mem_open(&own);
+    const ShelfKey key = laid_key(&own, a, read);
+    bytes_put(&own, &b, &a->texture->size, sizeof a->texture->size);
+    shelf_put(s, "size", &key, &b);
+    mem_close(&own);
 }
 bool make_had(Mem *m, const Shelf *s, const ShelfKey *key, MakeFiles *out) {
     Bytes b;

@@ -49,7 +49,6 @@ static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uin
     if (a->texture) {
         painted = *a->texture;
         painted.out = TEX_OUT_GLB;
-        if (quick) shrunk(m, &painted, quick);
         one.texture = &painted;
     }
     if (a->done) { done = *a->done; done.lods = (Reals){0}; if (whole) done.shatter = NULL; one.done = &done; }
@@ -57,11 +56,14 @@ static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uin
     MakeFiles files = {0};
     RSpan at = {0};
     make_needs(&needs, t, t->threads);
+    // What was made whole is painted over as large as it is: laid out again on small pictures it would be another one.
+    if (quick && a->texture && !make_sized(&t->shelf, a, &needs.files)) shrunk(m, &painted, quick);
     Keeping keep = {m, own};
     if (own) { *own = (Mesh){0}; t->seen = kept; t->seen_of = &keep; }
     Why why = make_asset(t, m, &one, &needs, &files, &at);
     t->seen = NULL;
     t->seen_of = NULL;
+    if (!why && !quick) make_sized_put(&t->shelf, a, &needs.files);
     make_needs_done(&needs);
     if (why) { *wrong = (AskWrong){at.line, at.col, why, NULL}; return false; }
     const char *file = make_say(m, "%s.glb", name);

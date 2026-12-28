@@ -98,6 +98,13 @@ Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Mes
 ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read);
 bool make_had(Mem *m, const Shelf *s, const ShelfKey *key, MakeFiles *out);
 void make_keep(Mem *m, Shelf *s, const ShelfKey *key, const MakeFiles *files);
+/// How large a quick look paints what was not painted yet.
+enum { MAKE_QUICK = 1024 };
+/// Whether pictures so large are painted for a quick look just as they are (`Texture::small`); so is what has none.
+bool make_as_painted(const RTexture *t, uint32_t px);
+/// Whether it was laid out whole before, in whatever colours: a quick look then paints over the pictures there are, however large. And that it was.
+bool make_sized(const Shelf *s, const RAssetRecipe *a, const MakeReads *read);
+void make_sized_put(Shelf *s, const RAssetRecipe *a, const MakeReads *read);
 
 double make_now(void);                   // seconds since something (room.c)
 

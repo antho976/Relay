@@ -46,7 +46,7 @@ struct FigAsk;
 bool fig_needs(Mem *m, const RFigureRecipe *r, const struct FigAsk *ask, FigNeeds *out, const char **why);
 // ---- made.c: src/engine.rs, `figure_of`
 /// A figure with its clips, its sparser versions and what its materials are of, as it goes into files.
-typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent; Words unmade; unsigned alike;     // clips left out, for none asked for them; alike: as FigAll has it
+typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent; Words unmade; unsigned alike; uint32_t px;     // clips left out, for none asked for them; alike: as FigAll has it
 } FigMade;         // maps: the model's own, of its hair; lent: what a sparser one has, of what hangs on it; NULL: nothing
 /// `want`: which clips.
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why);
@@ -62,8 +62,8 @@ bool fig_fallen(Mem *m, const Figure *f, Clip *c, const RRagdoll *want, NearAsk 
 /// `physics.sim()`: assets let go and made a clip.
 bool fig_let_go(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why);
 // ---- skin.c
-/// The same figure painted by its recipe's texture(): its mesh laid out, `maps` its pictures.
-bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why);
+/// The same figure painted by its recipe's texture(): its mesh laid out, `maps` its pictures, `px` how large.
+bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, RSpan *at, const char **why);
 void fig_untinted(Mem *m, Mesh *mesh);
 
 // ---- thin.c: a figure with less of it

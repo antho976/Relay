@@ -106,7 +106,7 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
     mem_open(&c.out);
     mem_open(&in.own);
     if (pthread_mutex_init(&c.lock, NULL)) give_up("no lock to be had");
-    Making w = {.t = t, .m = &in.own, .a = a, .by = &needs->by, .threads = needs->by.threads};
+    Making w = {.t = t, .m = &in.own, .a = a, .reads = &needs->files, .by = &needs->by, .threads = needs->by.threads};
     b->name = make_word(m, a->name);
     w.name = b->name;
     for (size_t i = 0; i < a->parts.n; i++) {
