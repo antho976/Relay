@@ -69,7 +69,8 @@ static Why first_laid(Mem *m, const ClothFalls *o, const RClothFall *f, ClothWal
     if (c->is == CUT_PILLOW) { w = c->pillow.w; h = c->pillow.h; }
     if (c->is == CUT_CURTAIN) { w = c->curtain.w; h = c->curtain.h; }
     if (c->is == CUT_CUSHION) { w = most(c->cushion.w, c->cushion.h); h = most(c->cushion.d, c->cushion.h); }
-    if (c->is == CUT_SHEET) for (size_t i = 0; i < c->sheet.outer.n; i++) for (size_t k = 0; k < 2; k++) { const double x = fabs(AT(c->sheet.outer, i).c[k] - AT(c->sheet.outer, 0).c[k]); if (!(x <= 1e4)) return "an outline of cloth is within a few metres"; if (k) h = most(h, x * 2.); else w = most(w, x * 2.); }
+    // Its holes too: threads are laid over all that is drawn, and one far larger than the sheet had no end.
+    if (c->is == CUT_SHEET) for (size_t l = 0; l <= c->sheet.holes.n; l++) { const D2s line = l ? AT(c->sheet.holes, l - 1) : c->sheet.outer; for (size_t i = 0; i < line.n; i++) for (size_t k = 0; k < 2; k++) { const double x = fabs(AT(line, i).c[k] - AT(c->sheet.outer, 0).c[k]); if (!(x <= 1e4)) return "an outline of cloth is within a few metres"; if (k) h = most(h, x * 2.); else w = most(w, x * 2.); } }
     Why why = cloth_too_large(m, w, h, f->step);
     if (why) return why;
     switch (c->is) {
@@ -507,6 +508,14 @@ static bool same_place(D3s a, D3s b) {
     return same;
 }
 
+/// What holds a garment lies on the body, not in it.
+static void held_out(const RClothFall *f, ClothWalls walls, ClothPattern *p) {
+    for (size_t i = 0; i < p->held.n; i++) {
+        D3 *q = &AT(p->at, AT(p->held, i)), at, way;
+        double d;
+        for (size_t k = 0; k < walls.n; k++) if (cloth_wall_look(walls.p[k], *q, 0.03f, &d, &at, &way) && d < f->least) *q = dadd(*q, dmul(way, f->least - d));
+    }
+}
 /// `on`: what of all it falls on is in its reach, `within_` (NULL: all of it).
 static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_, ClothFallen *out) {
     const RClothFall *f = o->f;
@@ -556,18 +565,37 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
             if (d < -0.03) { why = cloth_why(m, "the cloth starts %.1f cm inside what it falls on, at (%.3f, %.3f, %.3f): start it higher, or leave `at` out", -d * 100., q.c[0], q.c[1], q.c[2]); goto done; }
         }
     }
-    // What holds it lies on the body, not in it.
-    if (w) for (size_t i = 0; i < p.held.n; i++) {
-        D3 *q = &AT(p.at, AT(p.held, i)), at, way;
-        double d;
-        for (size_t k = 0; k < walls.n; k++) if (cloth_wall_look(walls.p[k], *q, 0.03f, &d, &at, &way) && d < f->least) *q = dadd(*q, dmul(way, f->least - d));
-    }
+    if (w) held_out(f, walls, &p);
     ClothSewn b = cloth_body(m, &p, &f->fabric, f->step, 1.);
     ClothRule r = cloth_rules_of(f, walls, threads);
     (void)cloth_freed(&b, &r.on);
-    // The Rust means to level a skirt's hem here, but asks for the body of what is hung or wound, and a garment has none there: it never does.
     ClothRings way, none = {0};
-    if (coarse(m, o, f, walls, &p, &way) && taken(m, &b, way, &r.on, NULL)) settle(&r);
+    bool fewer = coarse(m, o, f, walls, &p, &way);
+    // Cloth cut across its threads draws out as it hangs: a hem that comes lower than it was asked for is levelled, as a dressmaker does once the
+    // dress has hung.
+    if (w && fewer && way.n) {
+        Reals low = {0};
+        RWear less = *w;
+        double want, more;
+        const D3s hung = AT(way, way.n - 1);
+        for (size_t i = 0; i < p.lines.n; i++) if (!strcmp(AT(p.lines, i).name, "hem")) for (size_t k = 0; k < AT(p.lines, i).v.n; k++) PUSH(m, low, AT(hung, AT(AT(p.lines, i).v, k)).c[2]);
+        if (low.n > 1) qsort(low.p, low.n, sizeof *low.p, by_real);
+        less.leg = w->leg - 0.05;
+        if (low.n && cloth_hem_of(m, w, o->body, &o->ask, &want) && cloth_hem_of(m, &less, o->body, &o->ask, &more)) {
+            const double over = want - AT(low, low.n / 20);
+            if (over > 0.015 && more > want) {
+                RClothFall g = *f;
+                less.leg = w->leg - least(over / (more - want) * 0.05, w->leg * 0.3);
+                g.cut.wear = &less;
+                if ((why = cut_as(m, o, &g, walls, &p))) goto done;
+                held_out(f, walls, &p);
+                b = cloth_body(m, &p, &f->fabric, f->step, 1.);
+                (void)cloth_freed(&b, &r.on);
+                fewer = coarse(m, o, &g, walls, &p, &way);
+            }
+        }
+    }
+    if (fewer && taken(m, &b, way, &r.on, NULL)) settle(&r);
     ClothFell fell;
     if ((why = cloth_falls(m, o, &b, &r, 0, &none, &fell))) goto done;
     // How far its threads are pulled, before the last touch: that slides the points of an uneven grid along the cloth.
