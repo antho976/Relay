@@ -508,8 +508,8 @@ GaugeSkins gauge_skin(Mem *m, const GaugeFile *f, const GaugeForm *s, unsigned t
             if (first && !l.tiles && o.charts > 500 && l.tris.n / o.charts < 40) tell(m, out, "uv_pieces", false, F("%s%zu UV pieces for %zu triangles, %s of seams: each shows in the light and bleeds from far away", of, o.charts, l.tris.n, gauge_mm(m, o.seams)), "fewer and larger pieces, cut where nobody looks or where an edge is hard anyway", none, NULL);
             if (l.maps[GAUGE_COLOR] && !l.maps[GAUGE_ROUGH] && !mat->clear) tell(m, out, "rough_none", false, F("%sno roughness picture: %.2g all over", of, (double)mat->rough), "one that has rubbed places smoother and hollows rougher", none, NULL);
         }
-        // What is wrong with a stuff that is hardly there is told to who asks.
-        if (o.area < .02 * s->area) for (size_t i = told; i < out->n; i++) if (!out->p[i].error) out->p[i].quiet = true;
+        // What is wrong with a stuff that is hardly there is told to who asks; and that of UVs no picture lies on.
+        if (o.area < .02 * s->area || !first) for (size_t i = told; i < out->n; i++) if (!out->p[i].error) out->p[i].quiet = true;
         PUSH(m, all, o);
     }
     if (bare && bare == used) tell(m, out, "bare", false, "nothing is painted on it: no pictures and no colour at its points", "unwrap it and paint it, if it is to be more than a raw shape", none, NULL);

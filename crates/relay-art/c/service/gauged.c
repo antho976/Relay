@@ -206,9 +206,19 @@ Tree *duty_gauged(Duty *a, const char *rel) {
     }
     for (size_t i = 0; i < more.n; i++) {
         bool is = !strcmp(more.p[i], "all") || !strcmp(more.p[i], "parts") || !strcmp(more.p[i], "skins");
+        // What there is none of is said so, and is no wrong call.
+        static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "foot",
+            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_pieces", "uv_waste", "texels_uneven", "normal_mirrored"};
         const char *names = "all, parts, skins";
-        for (size_t k = 0; k < g.finds.n; k++) { is |= !strcmp(more.p[i], g.finds.p[k].check); if (g.finds.p[k].at.n) names = jot_fmt(m, "%s, %s", names, g.finds.p[k].check); }
-        if (!is) return WRONG(a, "more has no `%s` here; it takes %s", more.p[i], names);
+        bool found = is;
+        for (size_t k = 0; k < g.finds.n; k++) found |= !strcmp(more.p[i], g.finds.p[k].check);
+        is = found;
+        for (size_t k = 0; k < sizeof CHECKS / sizeof *CHECKS; k++) { is |= !strcmp(more.p[i], CHECKS[k]); names = jot_fmt(m, "%s, %s", names, CHECKS[k]); }
+        if (is && !found) {
+            if (!places) jot_set(m, of, "places", places = jot_object(m));
+            jot_set(m, places, more.p[i], line(m, "none"));
+        }
+        if (!is) return WRONG(a, "more has no `%s`; it takes %s", more.p[i], names);
     }
     if (failed) jot_set(m, of, "failed", jot_whole(m, (int64_t)failed));
     if (moves) jot_set(m, v, "shape", of);
@@ -226,7 +236,7 @@ bool duty_gauge_found(Duty *a, const char *rel, Tree **out) {
         if (f->quiet) continue;
         Tree *o = jot_object(m);
         jot_set(m, o, "check", jot_words(m, jot_t(f->check)));
-        jot_set(m, o, "severity", jot_words(m, jot_t(f->error ? "error" : "warning")));
+        jot_set(m, o, "severity", jot_words(m, jot_t(f->error || !strcmp(f->check, "bare") ? "error" : "warning")));
         jot_set(m, o, "message", jot_words(m, jot_t(f->message)));
         jot_set(m, o, "fix", jot_words(m, jot_t(f->fix)));
         jot_push(m, *out, o);

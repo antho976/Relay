@@ -330,7 +330,7 @@ static void spikes(Work *w) {
         for (int k = 0; k < 2; k++) {
             const uint32_t v = x.v[k];
             const float high = len(sub(AT(s->at, v), sum.p[v]));
-            if (told.p[v] || many.p[v] < 3 || high < 4.f * far.p[v] || high < 0.01f * o->big || (double)high < 6. * usual) continue;
+            if (told.p[v] || many.p[v] < 3 || high < 2.5f * far.p[v] || high < 0.01f * o->big || (double)high < 4. * usual) continue;
             told.p[v] = 1;
             PUSH(m, at, ((GaugeSpot){AT(s->at, v), high, 1, part_of(w, t), NULL}));
         }
