@@ -7,7 +7,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     mem_open(&m);
     const char *why = NULL;
     Figure f = {0};
-    if (fig_read(&m, p, n, "x", 1, &f, &why)) { Bytes b = fig_write(&m, &f, NULL, true); LOOK(b); }
+    if (fig_read(&m, p, n, "x", 1, &f, &why)) { const FigMaps none = {0}; Bytes b = fig_write(&m, &f, &none, true); LOOK(b); }
     else if (!why || !*why) give_up("refused without a reason");
     if (n > 4 && !memcmp(p, "glTF", 4)) {
         Bytes one = {0}, whole = {0};

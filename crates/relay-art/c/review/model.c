@@ -387,7 +387,7 @@ static void sized(Round *r) {
 static void sparser(Round *r, const Mesh *lods, size_t n) {
     static const float TURNS[] = {0.f, 45.f, 90.f, 180.f};
     for (size_t i = 0; i < n; i++) {
-        size_t px = i + 1 < 64 && (512u >> (i + 1)) > 48 ? 512u >> (i + 1) : 48, size[2] = {px, px};
+        size_t px = i + 1 < 64 && ((size_t)512 >> (i + 1)) > 48 ? (size_t)512 >> (i + 1) : 48, size[2] = {px, px};
         float far = 0.f, odd = 0.f;
         bool lost = false;
         uint32_t tri = SEE_NONE;
