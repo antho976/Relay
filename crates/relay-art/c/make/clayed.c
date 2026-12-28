@@ -22,7 +22,7 @@ static V3 turned3(const Xf *x, V3 v) { return sub(xf_point(x, v), xf_point(x, v3
 static void lain(const Xf *x, ClayStep *s) {
     bool ways = s->is == CLAY_STROKES || s->is == CLAY_LOCKS;
     for (size_t i = 0; i < s->at.n; i++) s->at.p[i] = xf_point(x, s->at.p[i]);
-    for (size_t i = 0; i < s->more.n; i++) s->more.p[i] = xf_point(x, s->more.p[i]);
+    if (s->is != CLAY_PULL) for (size_t i = 0; i < s->more.n; i++) s->more.p[i] = xf_point(x, s->more.p[i]);
     if (ways || s->is == CLAY_PULL) for (size_t i = 0; i < s->by.n; i++) s->by.p[i] = ways ? turned3(x, s->by.p[i]) : xf_point(x, s->by.p[i]);
     if (s->is == CLAY_LIMB && xf_size(x) < 0.) for (size_t i = 0; i < s->by.n; i++) s->by.p[i].c[2] = -s->by.p[i].c[2];
     for (int k = 0; k < 3; k++) s->ways[k] = turned3(x, s->ways[k]);

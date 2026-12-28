@@ -235,9 +235,11 @@ static Val strewn(Bound *b, Val self, bool tufts) {
     if (numeric(l) && !tufts && num(s, l, "long") == 0.) o.long_ = (RD2Opt){true, {{0., 0.}}}; else o.long_ = ranged(b, &c, "long", 0., 0., u, 0.);
     if (!BAD && !tufts && most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) > 0.9 * least(o.wide.v.c[0], o.wide.v.c[1])) star_fail(s, "strokes() %g high on %g wide to each side: at most 0.9 of their width; tufts() stand out", o.high.v.c[1] / u, o.wide.v.c[0] / u);
     if (has(b, "n")) { double many = real(b, "n", 1.); if (!among(many, 1., 400000.) || floor(many) != many) star_fail(s, "%s should be a whole number from 1 to 400000, not %g", call_what(b, "n"), many); else o.n = (uint32_t)many; }
+    // On a picture down is more, as for places.
+    #define WAY(y) (c.seen ? dsub(dadd(dmul(way(&c, 0), y[0]), dmul(way(&c, 2), y[2])), dmul(way(&c, 1), y[1])) : d3(y[0], y[1], y[2]))
     if (has(b, "along")) {
         Val a = got(b, "along"); double z[3];
-        if (call_tried(s, a, z, 3)) { ADD(o.at, d3(0., 0., 0.)); ADD(o.by, d3(z[0], z[1], z[2])); }
+        if (call_tried(s, a, z, 3)) { ADD(o.at, d3(0., 0., 0.)); ADD(o.by, WAY(z)); }
         else {
             if (!star_items(s, a, &p, &n)) return WRONG_;
             for (size_t i = 0; i < n && !BAD; i++) {
@@ -248,8 +250,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
                 row(s, q[0], "along: a place", "(x, y, z)", c.seen ? 2 : 3, 3, x);
                 size_t k = row(s, q[1], "along: a way", "(x, y, z)", c.seen ? 2 : 3, 3, y);
                 (void)k;
-                // On a picture down is more, as for places.
-                D3 to = c.seen ? dsub(dadd(dmul(way(&c, 0), y[0]), dmul(way(&c, 2), y[2])), dmul(way(&c, 1), y[1])) : d3(y[0], y[1], y[2]);
+                D3 to = WAY(y);
                 if (!BAD && !(dlen(to) > 0.)) star_fail(s, "along: way %d is none", (int)i + 1);
                 ADD(o.at, placed(&c, x)); ADD(o.by, to);
             }
@@ -301,10 +302,13 @@ Val call_on_pull(CALL_ARGS) {
     if (!star_items(s, got(&b, "pairs"), &p, &n)) return WRONG_;
     if (!n || n > 1000) STOP("pull() takes 1 to 1000 pairs of places: [((x, y, z), (where it goes)), ..]; a pair of the same place holds it still");
     for (size_t i = 0; i < n && !BAD; i++) {
-        D3s two = spots(s, &c, p[i], "pull(): a pair", NULL);
+        bool flat = false;
+        D3s two = spots(s, &c, p[i], "pull(): a pair", &flat);
         if (!BAD && two.n != 2) star_fail(s, "pull() pair %d has %d places, not 2", (int)i + 1, (int)two.n);
         if (BAD) break;
-        ADD(o.at, two.p[0]); ADD(o.by, two.p[1]);
+        ADD(o.at, two.p[0]); ADD(o.by, two.p[1]); ADD(o.more, d3(flat, 0., 0.));
+        o.cast |= flat;
     }
+    if (o.cast) o.ways = ways(s, &c); else o.more = (D3s){0};
     return done(s, &c, &o, 1);
 }

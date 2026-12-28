@@ -463,6 +463,26 @@ static void pulling(void *of, size_t from, size_t to) {
         w->to.p[v] = add(p, v3((float)d[0], (float)d[1], (float)d[2]));
     }
 }
+/// Where a pull that is seen on a picture takes hold: the skin that lies foremost there, or beside the form the nearest of its outline. It goes as far as
+/// was drawn, as deep as it was.
+typedef struct { const Net *n; const ClayStep *s; float near; V3s at, by; } Taken;
+static void taking(void *of, size_t from, size_t to) {
+    Taken *t = of;
+    const ClayStep *s = t->s;
+    for (size_t i = from; i < to; i++) {
+        V3 a = s->at.p[i], best = a;
+        if (s->cast && i < s->more.n && s->more.p[i].c[0] > 0.f) {
+            float off = 1e30f, deep = -1e30f;
+            for (size_t k = 0; k < t->n->p.n; k++) {
+                V3 d = sub(t->n->p.p[k], a);
+                float x = dot(d, s->ways[0]), y = dot(d, s->ways[1]), z = dot(d, s->ways[2]), r = mostf(sqrtf(x * x + y * y), t->near);
+                if (r < off || (r == off && z > deep)) { off = r; deep = z; best = t->n->p.p[k]; }
+            }
+        }
+        t->at.p[i] = best;
+        t->by.p[i] = add(best, sub(s->by.p[i], a));
+    }
+}
 static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     Net *n = &w->frozen;
     // Several such steps after one another are done on one skin.
@@ -487,13 +507,22 @@ static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         Reals a = {0};
         SIZED(own, a, (many + 1) * row);
         FILL(a, 0.);
+        Taken held = {.n = n, .s = s, .near = w->h * 1.5f};
+        SIZED(own, held.at, many);
+        SIZED(own, held.by, many);
+        share(many, 1, threads, taking, &held);
+        ClayStep there = *s;
+        there.at = held.at;
+        there.by = held.by;
+        s = m.s = &there;
         for (size_t i = 0; i < many; i++) {
             for (size_t k = 0; k < many; k++) a.p[i * row + k] = near_of(s, s->at.p[i], s->at.p[k]);
             a.p[i * row + many] = a.p[many * row + i] = s->reach > 0.f ? 0. : 1.;
             for (size_t k = 0; k < 3; k++) a.p[i * row + many + 1 + k] = (double)(s->by.p[i].c[k] - s->at.p[i].c[k]);
         }
         if (s->reach > 0.f) a.p[many * row + many] = 1.;
-        if (!solved(a.p, many + 1, 3)) return "pull: two of its places are the same one";
+        for (size_t i = 0; i < many; i++) for (size_t k = 0; k < i; k++) if (!(len(sub(s->at.p[i], s->at.p[k])) > w->h * 0.01f)) return solid_why(w->say, "pull: its pairs %zu and %zu take hold of the same place, (%.4f, %.4f, %.4f): one is enough; many such say that the form is not where the picture has it", k + 1, i + 1, (double)s->at.p[i].c[0], (double)s->at.p[i].c[1], (double)s->at.p[i].c[2]);
+        if (!solved(a.p, many + 1, 3)) return "pull: its places say no one answer: some lie on one another";
         m.by = a.p;
         SIZED(own, m.to, n->p.n);
         share(n->p.n, 4096, threads, pulling, &m);
