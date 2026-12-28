@@ -17,6 +17,6 @@ apps/tally
 # and the bars it keeps are checked by hand
 # (apps/relay-desktop/CLAUDE.md).
 apps/relay-desktop
-# The art tool: its own Cargo workspace (docs/ART.md) and its own CI job (relay-art.yml). The
-# root reads relay-mesh and relay-solid, which it builds on, so those stay checked.
+# The art tool: C (docs/ART.md) with its own CI job (relay-art.yml). relay-mesh and relay-solid,
+# which its Rust was built on, are crates of the root and stay checked.
 crates/relay-art

@@ -1,26 +1,9 @@
-name: relay-art
+name: relay-art (Rust)
 
-# The agent-first 3D art tool (docs/ART.md). relay-art is its own Cargo workspace (Starlark turns
-# on serde_json's arbitrary_precision, which must not reach the engine's crates), so the root CI
-# never builds it. It runs here for changes to it and to the two crates it builds on by path:
-# relay-mesh (also tested by the root CI) and relay-solid (its pictures).
+# The art tool as it was in Rust, at its tag relay-art-rust (docs/ART.md, crates/relay-art/c/SWITCH.md). Nothing of it changes any
+# more, so nothing starts this but a person: before the Rust is gone back to, or when a newer rustc is to build it.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "crates/relay-art/**"
-      - "crates/relay-mesh/**"
-      - "crates/relay-solid/**"
-      - "scripts/art/**"
-      - ".github/workflows/relay-art.yml"
-  pull_request:
-    paths:
-      - "crates/relay-art/**"
-      - "crates/relay-mesh/**"
-      - "crates/relay-solid/**"
-      - "scripts/art/**"
-      - ".github/workflows/relay-art.yml"
   workflow_dispatch:
 
 permissions:
@@ -49,6 +32,8 @@ jobs:
         working-directory: crates/relay-art
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: relay-art-rust
       - name: Toolchain (the root CI's)
         run: rustup toolchain install 1.99 --profile minimal && rustup default 1.99
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -73,6 +58,8 @@ jobs:
         working-directory: crates/relay-art
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: relay-art-rust
       - name: Toolchain (the root CI's)
         run: rustup toolchain install 1.99 --profile minimal -c clippy && rustup default 1.99
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
