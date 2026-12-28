@@ -129,6 +129,27 @@ static FigAll entire(Run *k, size_t i, Bytes *is) {
     if (!fig_keep(&k->m, is, &all, &unmade)) SAY("a figure that cannot be kept\n");
     return all;
 }
+/// What is worn has its say in how large a figure is painted for a small picture.
+static void own(void) {
+    static const char OF[] = "f = Figure(\"SK_Own\")\nf.bone(\"root\")\nf.bone(\"head\", \"root\", (0, 0, .4))\nf.cap(\"root\", \"head\", .08, .07)\nf.grow(.03, tris=300)\n"
+        "f.add(solid.box((.3, .3, .3)), \"Iron\", at=\"head\", bone=\"head\")\nf.texture({\"Skin\": tex.like(\"leather\"), \"Iron\": tex.like(\"iron\")}, size=2048, dense={\"Iron\": .3})\nf.done()\n";
+    size_t side[2];
+    for (int as = 0; as < 2; as++) {
+        Run k; Bytes is = {0}; MakeTool *t = make_open(&(MakeSet){.threads = 2});
+        run(&k, t, OF);
+        RFigureRecipe *r = (RFigureRecipe *)(uintptr_t)&k.said.recipe.figures.p[0];
+        RTexture small = *r->texture;
+        small.shown = (typeof(small.shown)){true, 300};
+        if (as) small.dense = (typeof(small.dense)){0};
+        r->texture = &small;
+        (void)entire(&k, 0, &is);
+        side[as] = is.n;
+        ran(&k);
+        make_close(t);
+    }
+    if (getenv("SAID")) printf("  %zu %zu\n", side[0], side[1]);
+    if (side[0] < side[1] * 2) SAY("dense= of what is worn is not asked for a small picture\n");
+}
 static size_t lying(bool gone) {
     char path[600]; size_t is = 0;
     snprintf(path, sizeof path, "%s/shelf", folder);
@@ -252,6 +273,7 @@ int main(int n, char **a) {
     put("body.glb", kinds[0]);
     made = bytes = 0;
     if (!strcmp(a[1], "all")) {
+        own();
         uint64_t h = every(1, &made, &bytes); size_t f = 0, b = 0;
         if (every(8, &f, &b) != h || every(8, &f, &b) != h) SAY("not the same on eight threads\n");
         printf("%zu recipes, %zu files, %zu bytes, %016llx\n", many, made, bytes, (unsigned long long)h);
