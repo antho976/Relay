@@ -372,6 +372,10 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     enum { PIXEL = 80, LARGE = 1 << 30 };
     size_t takes = (is_high || all * PIXEL > LARGE ? one_ : all) * PIXEL;
     make_turn(&w->t->turns, w->by, takes, make_left, 90.);
+    // Paint puts layers of its own on, in its own memory: so the list of them is that memory's too.
+    Layers own = {0};
+    for (size_t i = 0; i < f->mesh.layers.n; i++) PUSH(m, own, f->mesh.layers.p[i]);
+    f->mesh.layers = own;
     const char *why = sheet_apply(m, w->name, &f->mesh, mats, is_high ? &high : NULL, (SheetPaint){.t = &s}, done->as.ao > 0. ? done->as.ao : 0.1, &with, maps);
     make_turn_over(&w->t->turns, w->by, takes);
     if (why) { *bad = (Fault){why, t->span}; return false; }

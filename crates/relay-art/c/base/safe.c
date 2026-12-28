@@ -114,7 +114,6 @@ void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n) {
     mem_close(from);
 }
 
-void mem_owned(const Mem *m, const void *list) { if (list && ((const Block *)((const unsigned char *)list - offsetof(Block, room)))->of != m) give_up("a list grown in another memory than its own"); }
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     // Most lists are short and there are millions: a few to begin with, one of what is large.
     size_t more = *cap ? *cap * 2 : size <= 1024 ? 4 : 1, bytes;
@@ -219,3 +218,11 @@ void share(size_t n, size_t grain, unsigned threads, Job job, void *of) {
     pthread_mutex_unlock(&lock);
     pthread_mutex_unlock(&turn);
 }
+
+#ifdef MEM_STRICT
+void mem_whose(const Mem *m, const void *p, const char *file, int line) {
+    if (((const Block *)((const unsigned char *)p - offsetof(Block, room)))->of == m) return;
+    fprintf(stderr, "%s:%d: ", file, line);
+    give_up("a list of another memory than the one it is grown in");
+}
+#endif

@@ -351,7 +351,7 @@ def mcp_seen(name, calls):
     if not sent: raise SystemExit(name + ": no picture was sent, so nothing was compared")
     for s in sides: s.run(["stop", "force=true"])
 
-MOVES = ["SK_Man", "SK_Worm", "SK_Girl", "SK_Knight", "SK_Bot", "SK_Still", "Ball_Falls"]
+MOVES = ["SK_Man", "SK_Worm", "SK_Girl", "SK_Knight", "SK_Bot", "SK_Still", "SK_Gown", "SK_Slacks", "Ball_Falls"]
 FFMPEG = '#!/bin/sh\n# Stands for ffmpeg: its film is the words it was given, but for the file\'s name, and a sum of all the frames.\nfor last; do :; done\nif [ -n "$SAYS" ]; then /usr/bin/cat > /dev/null; echo "$SAYS" >&2; exit 1; fi\n{ n=$#; i=0; for w; do i=$((i+1)); [ $i = $n ] || echo "$w"; done; /usr/bin/sha256sum; } > "$last"\n'
 def moved_ready():
     """The bodies as files, made by the Rust once and kept beside its program: what is compared is what is asked of them. Spoilt ones are made of those."""
@@ -427,6 +427,8 @@ def moved():
     video = ["film", man, cut, "video=true", "size=100"]
     fake, none = {"PATH": "{TOP}/fake"}, {"PATH": "{TOP}/none"}
     held([video, video + ["shutter=true"], video + ["out=a.mp4"], video + ["out=a.png"], video + ["views=side,top,front,back"], ["film", man, "clip=Walk", "video=true", "size=2000", "follow=true"], ["film", "SK_Worm.glb", "video=true", "size=97"], ["film", "body.fbx", "video=true", "size=3", "paint=bones"], video + ["out=../a.mp4"]], **fake)
+    # Longer than eight seconds; no whole number of thirtieths; and so many frames that a picture is smaller than was asked.
+    held([["film", "SK_Bot.glb", "clip=Long", "video=true", "size=100", "shutter=true"], ["film", "SK_Gown.glb", "clip=Walk", "video=true", "size=100", "shutter=2"], ["film", "SK_Bot.glb", "clip=Long", "video=true", "size=720", "views=side,front,top"]], **fake)
     held([video[:4] + ["size=60"], video + ["out=b.mp4", "views=side"], video + ["out=b.png", "size=96", "views=side"], video + ["out=b.webm"]], **none)
     held([video + ["views=side"]], SAYS="this one can not: €uro", **fake)
     held([["convert", man, "o/man.glb"], ["convert", man, "o/turned.glb", "turn=90"], ["convert", man, "o/large.glb", "scale=2.5", "turn=-33.3"], ["convert", man, "o/two.glb", "clips=[\"Walk\",\"Cut\"]"], ["convert", man, "o/one.glb", "clips=Odd"], ["convert", man, "o/none.glb", "clips=[\"Run\"]"], ["convert", man, "o/twice.glb", "clips=Cut, Cut"],
@@ -438,7 +440,7 @@ def bodies():
     want = [w for w in os.environ.get("FIGURES", "").split(",") if w]
     moved_ready()
     # On one shelf from one call to the next, as those who work with it have it.
-    of = {"SK_Man": ("Cut", ["pelvis", "head", "hand_r"]), "SK_Worm": ("Nod", ["a", "c"]), "SK_Girl": ("Walk", ["head", "foot_l"]), "SK_Knight": ("Again", ["pelvis", "hand_l"]), "SK_Bot": ("Fly", ["root"]), "SK_Still": (None, ["head"]), "Ball_Falls": ("Ball_Falls", ["root"])}
+    of = {"SK_Man": ("Cut", ["pelvis", "head", "hand_r"]), "SK_Worm": ("Nod", ["a", "c"]), "SK_Girl": ("Walk", ["head", "foot_l"]), "SK_Knight": ("Again", ["pelvis", "hand_l"]), "SK_Bot": ("Fly", ["root"]), "SK_Still": (None, ["head"]), "SK_Gown": ("Sit", ["pelvis", "calf_l"]), "SK_Slacks": ("Sit", ["pelvis", "foot_l"]), "Ball_Falls": ("Ball_Falls", ["root"])}
     for n in MOVES:
         if want and n not in want: continue
         c, b = of[n]
