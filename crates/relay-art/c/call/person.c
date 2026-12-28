@@ -51,7 +51,7 @@ void call_human(Bound *b, RHumanRecipe *out) {
         } else { star_fail(s, "human() `face` is a few words (\"old, gaunt, broken nose\"), or sliders: {\"nose_long\": .5}"); return; }
         if (given(words)) {
             bool aged = false; const char *why = NULL;
-            if (!human_say(store(s)->m, &h, call_ended(s, said(words)), call_near(s), &aged, &why)) { star_fail(s, "%s", why); return; }
+            if (!human_say(store(s)->m, &h, call_ended(s, star_lower(s, said(words))), call_near(s), &aged, &why)) { star_fail(s, "%s", why); return; }
             ages |= aged;
         }
     }

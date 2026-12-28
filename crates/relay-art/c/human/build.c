@@ -154,7 +154,15 @@ static const char *instead(Mem *m, const char *text, const char *from, const cha
     bytes_put(m, &o, "", 1);
     return (const char *)o.p;
 }
-static bool blank(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+/// How many bytes the blank here takes, 0 if none is: a word may be set off by any blank there is (char::is_whitespace), a no-break space too.
+static size_t blank(const char *s, size_t n) {
+    const unsigned char *u = (const unsigned char *)s;
+    if (n && (u[0] == ' ' || (u[0] >= 9 && u[0] <= 13))) return 1;
+    if (n > 1 && u[0] == 0xc2 && (u[1] == 0x85 || u[1] == 0xa0)) return 2;
+    if (n < 3 || u[0] < 0xe1 || u[0] > 0xe3) return 0;
+    unsigned c = (u[0] & 15u) << 12 | (u[1] & 63u) << 6 | (u[2] & 63u);
+    return c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 ? 3 : 0;
+}
 static const char *joined(Mem *m, Words w, size_t from, size_t n) {
     const char *o = "";
     for (size_t i = 0; i < n; i++) o = rig_words(m, "%s%s%s", o, i ? " " : "", AT(w, from + i));
@@ -212,15 +220,15 @@ bool human_say(Mem *m, HumanRecipe *h, const char *text, NearAsk near, bool *age
         size_t end = strcspn(text, ",");
         Words w = {0};
         for (size_t i = 0; i < end;) {
-            size_t k = i;
-            while (k < end && !blank(text[k])) k++;
+            size_t k = i, gap = 0;
+            while (k < end && !(gap = blank(text + k, end - k))) k++;
             if (k > i) {
                 const char *word = rig_words(m, "%.*s", (int)(k - i), text + i);
                 bool is = true;
                 for (size_t x = 0; x < sizeof NOTHING / sizeof *NOTHING; x++) is &= !same(word, NOTHING[x]);       // an article says nothing
                 if (is) PUSH(m, w, word);
             }
-            i = k + 1;
+            i = k + gap;
         }
         text += end + (text[end] == ',');
         double much = 1.;
