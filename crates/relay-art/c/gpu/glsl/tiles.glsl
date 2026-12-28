@@ -1,4 +1,4 @@
-// Tile by tile (shoot.rs, `Tile::more`): what each pixel still wants, guessed from what its samples brought and those
+// Tile by tile (render/shoot.c): what each pixel still wants, guessed from what its samples brought and those
 // round it; and at the end what was found, as the cleaning takes it.
 
 const uint FIRST_FEW = 16u;

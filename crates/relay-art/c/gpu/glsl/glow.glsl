@@ -1,4 +1,4 @@
-// Light that hangs in the air by itself, in shapes (src/fx/glow.rs): strokes and sparks, balls with something going on in
+// Light that hangs in the air by itself, in shapes (fx/glow.c): strokes and sparks, balls with something going on in
 // them, and glowing mist. What a ray finds of it is worked out, not sampled. A path that aimed for it counts what lies on
 // its way from the boxes that light was put in (`Cast`), so that the two share it.
 
@@ -10,7 +10,7 @@ struct Glowing { vec3 light; float lets; };
 
 /// What the air lets through is asked for at a few places of a way, once.
 float[9] glow_dims = {};
-vec2 glow_span = {};
+vec2 glow_span = vec2(0.);
 float glow_seen(float x) {
     if (!(AIRY && has(HAZE))) { return 1.; }
     float q = clamp((x - glow_span.x) / max(glow_span.y - glow_span.x, 1e-9) * 8., 0., 7.999);
@@ -48,7 +48,7 @@ float erf(float x) {
 
 /// What a ray sees of a line, and how far off that is.
 /// How much of what is behind the last one looked at it hides.
-float stroke_hides = {};
+float stroke_hides = 0.;
 vec4 stroke_seen(Stroke l, vec3 o, vec3 d, float far) {
     vec3 va = l.a - o;
     vec3 vb = l.b - o;
@@ -67,7 +67,7 @@ vec4 stroke_seen(Stroke l, vec3 o, vec3 d, float far) {
     float side = dot(q, q);
     if (side > wide_ * wide_ * STROKE_REACH * STROKE_REACH) { return vec4(0.); }
     float long_ = sqrt(l2);
-    float k = {};
+    float k = 0.;
     if (l.spark && long_ < wide_ * 0.05) {
         vec3 m = pa + e * 0.5;
         k = exp(-dot(m, m) / (wide_ * wide_));
@@ -89,7 +89,7 @@ vec4 stroke_seen(Stroke l, vec3 o, vec3 d, float far) {
 
 // ------------------------------------------------------------------ what balls are painted with
 
-/// Noise that moves (src/fx/noise.rs), as it is in this picture: where its slopes lie, and its seed.
+/// Noise that moves (fx/noise.c), as it is in this picture: where its slopes lie, and its seed.
 vec3 fx_slope(uvec2 n, ivec3 i) {
     uvec3 q = uvec3(i & ivec3(15));
     uint h = (q.x * 0x9e3779b1u) ^ (q.y * 0x85ebca77u) ^ (q.z * 0xc2b2ae3du) ^ n.y;
@@ -196,7 +196,7 @@ vec2 orb_tongues(uvec2 slow, uvec2 fast, vec3 q, float rise, float climbs, float
     return vec2(eased(from_, from_ + 0.26, sum / all_) * (1. - eased(0.8, 1.45, x)), x);
 }
 
-/// A burning ball (src/fx/orb.rs): what it shows a ray, and how much of what is behind it it hides.
+/// A burning ball (fx/orb.c): what it shows a ray, and how much of what is behind it it hides.
 vec4 paint_orb(uint b, By q) {
     float px = f(b + 9u);
     float wild = f(b + 10u);
@@ -315,7 +315,7 @@ vec2 shield_cell(uint b, vec3 q) {
     return vec2(atan(su * v - u * sv, u * v + su * sv) * float(heap[b + 12u]) * 0.9, f(cells + who * 4u + 3u));
 }
 
-/// A ball of cells round a place (src/fx/ring.rs, `shield`): all but clear where one looks straight through it, there at its
+/// A ball of cells round a place (fx/ring.c, `fx_shield`): all but clear where one looks straight through it, there at its
 /// rim and where it is struck.
 vec4 paint_shield(uint b, By q) {
     uint ramp = b + 14u;
@@ -377,7 +377,7 @@ vec4 paint_shield(uint b, By q) {
     return vec4(o * f(b + 13u), 0.);
 }
 
-// A flame, or smoke off one (src/fx/flame.rs), in its own height from its foot. The ball's word 9 is where it lies: its box
+// A flame, or smoke off one (fx/flame.c), in its own height from its foot. The ball's word 9 is where it lies: its box
 // (lo 3, how wide a place in it, none when it is worked out; hi 3, how much a metre of it is), its middle (3) and how far
 // round it goes, places each way (3) and where they lie, its blue (3) and how much of that, how wide it is, its axis (33 times 3).
 vec3 fire_axis(uint k, float v) {
@@ -489,7 +489,7 @@ vec4 paint_flame(uint b, By q) {
     return vec4(sum * f(b + 13u), 1. - lets);
 }
 
-// The coals under a flame (src/fx/bed.rs): one table.
+// The coals under a flame (fx/bed.c): one table.
 const float BED_COALS = 0.5;
 vec4 bed_at(uint b, float x, float y) {
     float u = clamp(x, -1., 1.) * 0.5;
@@ -629,7 +629,7 @@ Glowing glow_along(vec3 o, vec3 d, float far, bool pins) {
         float off_ = sqrt(max(dot(q, q) - near_ * near_, 0.));
         if (off_ >= reach || near_ < -reach || (near_ - reach) * wide_ > far) { continue; }
         By by = By(q, d, near_, off_, min(far, 1e30) / wide_);
-        vec4 c = {};
+        vec4 c = vec4(0.);
         switch (heap[b + 8u]) {
             case 0u: { c = paint_orb(b, by); break; }
             case 1u: { c = paint_shield(b, by); break; }
@@ -736,7 +736,7 @@ vec3 glow_share(vec3 o, vec3 d, float far, bool dims) {
 /// The chance of a way gone from which on a surface is as good as a mirror to light with a shape.
 const float CLEAR = 60.;
 
-/// How much of a fire's own image in clear glass is shown (trace.rs).
+/// How much of a fire's own image in clear glass is shown (render/trace.c).
 const float GLANCED = 0.25;
 /// Adds what the light with a shape on a path's way gives it; how much of what is behind that lets through.
 float glow_met(vec3 o, vec3 d, float far) {

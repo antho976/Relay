@@ -1,5 +1,5 @@
-// What hangs in the air (volume.rs): haze in a ball about the subject, clouds in boxes of their own, and fire as a
-// light (flame.rs). Surfaces know nothing of it: a path asks `air_met` what is on its way and `air_lets` how much of
+// What hangs in the air (render/volume.c): haze in a ball about the subject, clouds in boxes of their own, and fire as a
+// light (render/flame.c). Surfaces know nothing of it: a path asks `air_met` what is on its way and `air_lets` how much of
 // a light gets through. The light in it is found once a picture, by `mist.glsl`, and lies in `rooms`.
 
 /// Even places in the world, each with some light: where in `rooms` they begin, and how many each way.
@@ -256,10 +256,10 @@ struct Along { float lets; vec3 light; vec3 fire; };
 /// The chance of each part of a cloud's fire being aimed for from where the path last was.
 float[8][8] picks = {};
 
-void weigh_last();
-float fire_deep(uint at);
-float[8] fire_picks(uint at, vec3 p);
 float fire_chance(uint at, uint h, vec3 q);
+float fire_deep(uint at);
+void weigh_last();
+float[8] fire_picks(uint at, vec3 p);
 /// Along a ray: what gets through, and the light the air sends along it. `u` shifts where it looks.
 Along along(vec3 o, vec3 d, float far, uint who, float u) {
     Along out_ = Along(1., vec3(0.), vec3(0.));
@@ -340,7 +340,7 @@ Along along(vec3 o, vec3 d, float far, uint who, float u) {
         for (uint h = 0u; h < air.hung && inside_ != 0u; h++) {
             if ((inside_ & (1u << h)) == 0u) { continue; }
             vec3 q = own_place(h, p_);
-            float thick = {};
+            float thick = 0.;
             if (eye) { thick = finely(h, q); } else { thick = softly(h, p_); }
             if (thick <= 1e-5) { continue; }
             float s_ = thick * air.cloud[h].much;

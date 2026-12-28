@@ -1,5 +1,5 @@
-// What else is asked of the scene once a picture is drawn: which motes the eye sees and what light hangs there (mood.rs,
-// `Scene::mote`), and what shape a flat picture had (relief.rs).
+// What else is asked of the scene once a picture is drawn: which motes the eye sees and what light hangs there (render/mood.c,
+// `mood_mote`), and what shape a flat picture had (render/print.c, `sprite_of`).
 
 /// Of the `most` motes that lie in `rooms`, four places each (where, and how far off; from where it is looked for, and which
 /// it is; which way, and its seed; the way on to the eye, and whether it is lit): the light there and what the air lets

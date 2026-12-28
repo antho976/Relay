@@ -60,7 +60,7 @@ struct Seen {
     vec3 glow; vec2 shade;
     /// And how dull it is: its roughness.
     vec3 air; float dull;
-    /// Of hair the way it goes in the picture, twice as far round (eye.rs, `Eye::along`).
+    /// Of hair the way it goes in the picture, twice as far round (render/eye.c, `eye_along`).
     vec2 hair;
 };
 
@@ -74,7 +74,7 @@ const uint COMB = 5u;
 Way t = {};
 Seen brought = {};
 /// What the path is doing.
-uint what = {};
+uint what = 0u;
 
 bool is(uint flag) { return (t.flags & flag) != 0u; }
 

@@ -1,4 +1,4 @@
-// The light in the air, found once before a picture is drawn (volume.rs, `Scene::light_air`): what lamps give each
+// The light in the air, found once before a picture is drawn (render/volume_light.c): what lamps give each
 // place, what each place sees all round it, that thrown on round after round, and what of it goes on to the eye.
 
 /// How much light goes on from one way to another, the cosine between them given (Henyey and Greenstein), with a fifth
@@ -152,7 +152,7 @@ vec3 net_place(uvec3 q);
 void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint i = C.first + id.x;
-    vec3 p = {};
+    vec3 p = vec3(0.);
     float g = air.ahead;
     uint seed = 0x6579u;
     if (C.mode == 0u) {

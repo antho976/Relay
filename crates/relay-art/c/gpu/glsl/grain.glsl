@@ -1,4 +1,4 @@
-// The last millimetre of what is painted: fine tiles laid over a set by true metres (tex/grain.rs).
+// The last millimetre of what is painted: fine tiles laid over a set by true metres (render/fine.c).
 
 struct Fine { bool ok; vec2 lean; float tone; float rough; uint one; uint two_; float over; float near_; };
 

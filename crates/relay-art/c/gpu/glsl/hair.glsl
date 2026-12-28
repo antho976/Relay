@@ -1,4 +1,4 @@
-// Hair as strands (hair.rs): parts of them in a tree of their own, met as slim cylinders, and what light does there. What
+// Hair as strands (render/hair.c): parts of them in a tree of their own, met as slim cylinders, and what light does there. What
 // has gone through other hairs first is reckoned, by how dense the hair is on the way.
 
 const uint MASK_HAIR = 16u;
@@ -343,7 +343,7 @@ vec3 lobes_from(vec3 i, float more) {
     return sum;
 }
 
-/// The scales' three degrees as an angle, and what light through others is reckoned by: hair.rs has the same.
+/// The scales' three degrees as an angle, and what light through others is reckoned by: render/hair.c has the same.
 const float HAIR_SCALES = 0.05235988;
 const float HAIR_ROUND = 1.3;
 const float HAIR_LEAN = 0.65;
@@ -368,7 +368,7 @@ vec3 strand_answer(vec3 way, float n, float u) {
     // How many it met is luck: the mean over it, less what met none.
     vec3 scattered = max(exp(-n * (1. - on_) - HAIR_LOST * n * n / (n + 6.)) - clear, vec3(0.));
     if (most(scattered) > 1e-4) {
-        // Nearly straight on through each, or thrown anywhere by one of them (hair.rs, `answer`).
+        // Nearly straight on through each, or thrown anywhere by one of them (render/hair.c, `hair_answer`).
         float many = met_of(n * s1.x);
         float thrown = many * s1.z;
         float some = 1. - exp(-thrown);

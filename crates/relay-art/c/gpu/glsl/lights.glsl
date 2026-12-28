@@ -1,4 +1,4 @@
-// What lights a picture, and how it is aimed for (light.rs).
+// What lights a picture, and how it is aimed for (render/light.c).
 
 struct Lamp {
     vec3 at; uint kind;
@@ -52,7 +52,7 @@ float beam(Lamp l, vec3 way) {
     return t * gobo(l.gobo, -dot(way, l.a) / wide, -dot(way, l.b) / wide);
 }
 
-/// How bright a place `q` from its middle is over how bright it is on the whole (light.rs, `Light::face`).
+/// How bright a place `q` from its middle is over how bright it is on the whole (render/light.c).
 float fall(float x) { return clamp((1. - abs(x)) / 0.65, 0., 1.); }
 /// A place from -1 to 1 made one that lies as often anywhere as a lamp is bright there.
 float fallen(float x) {
@@ -144,7 +144,7 @@ Aim aim_lamp(Lamp l, vec3 p, vec2 u) {
     o.sole = (l.flags & GHOST) != 0u;
     switch (l.kind) {
         case RECT: case DISC: {
-            vec3 q = {};
+            vec3 q = vec3(0.);
             if (l.kind == RECT) {
                 // More often where it is brighter, so that what it lights is no noisier for that.
                 vec2 k = u * 2. - 1.;
@@ -304,7 +304,7 @@ void weigh_lights(vec3 p, vec4 n) {
 }
 
 /// What hangs in the air is lit by what glows as if all of its picture were its mean.
-bool by_mean = {};
+bool by_mean = false;
 
 float shrunk(uint inst, uint face, Tri now);
 /// One of the lights by `odds`, and a place on it.

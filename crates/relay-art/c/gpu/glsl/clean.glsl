@@ -1,4 +1,4 @@
-// Noise taken out by looking wider and wider round each pixel (shoot.rs, `Film::cleaned`), and what is given back.
+// Noise taken out by looking wider and wider round each pixel (render/clean.c), and what is given back.
 // `C.mode`: how far apart the pixels looked at are, or for the last whether it was cleaned; `C.first`: the row begun at.
 
 layout(std430, set = 1, binding = 0) buffer Sums_ { Sum sums[]; };
@@ -54,7 +54,7 @@ float apart(uint i, uint j) {
     return d.y * 24. + d.x * 60. + d.z * 60. + dot(h, h) * 4.;
 }
 
-/// Whether there is nothing at a pixel, which then has no part in the cleaning (shoot.rs, `Film::none`).
+/// Whether there is nothing at a pixel, which then has no part in the cleaning (render/clean.c).
 bool none(uint i) { return unsure[i].w > 0.5; }
 
 vec2 hair_at(uint i) { return sums[i].hair / float(max(sums[i].n, 1u)); }
@@ -84,7 +84,7 @@ void main() {
     tint[a.px] = vec4(sums[a.px].color * k, 0.);
     // A pixel that by luck never saw what those round it saw now and then is no surer than they
     // are. More than a straight edge's three must say so, or a solid thing by glass would lose its edge.
-    vec3 own = {};
+    vec3 own = vec3(0.);
     vec3 sum = vec3(0.);
     vec3 count = vec3(0.);
     for (int y = -1; y <= 1; y++) {
@@ -211,7 +211,7 @@ void main() {
 }
 #endif
 
-/// Sixty places in a round of nine pixels, on no lattice that threads could fall in step with (shoot.rs, `Film::graven`).
+/// Sixty places in a round of nine pixels, on no lattice that threads could fall in step with (render/clean.c, `graven`).
 const ivec2[60] ROUND = ivec2[60](ivec2(-1, 1), ivec2(0, -2), ivec2(1, 2), ivec2(-2, 0), ivec2(2, -1), ivec2(-1, 3), ivec2(-1, -3), ivec2(3, 1), ivec2(-3, 1), ivec2(2, -3), ivec2(1, 4), ivec2(-3, -2), ivec2(4, -1), ivec2(-3, 4), ivec2(-1, -4), ivec2(4, 3), ivec2(-5, 0), ivec2(3, -3), ivec2(0, 5), ivec2(-3, -4), ivec2(5, 1), ivec2(-4, 3), ivec2(1, -5), ivec2(3, 5), ivec2(-6, -2), ivec2(5, -2), ivec2(-2, 6), ivec2(-2, -6), ivec2(6, 3), ivec2(-6, 2), ivec2(3, -5), ivec2(1, 6), ivec2(-5, -4), ivec2(7, -1), ivec2(-5, 5), ivec2(0, -7), ivec2(5, 5), ivec2(-7, -1), ivec2(6, -4), ivec2(-1, 7), ivec2(-4, -6), ivec2(7, 2), ivec2(-7, 3), ivec2(3, -7), ivec2(3, 7), ivec2(-7, -3), ivec2(8, -2), ivec2(-4, 7), ivec2(-2, -8), ivec2(7, 5), ivec2(-8, 1), ivec2(5, -6), ivec2(0, 8), ivec2(-6, -6), ivec2(9, 0), ivec2(-7, 6), ivec2(1, -9), ivec2(5, 7), ivec2(-9, -2), ivec2(8, -4));
 
 vec4 leans(uint i) { return vec4(ways[i].xyz, sums[i].dull / float(max(sums[i].n, 1u)) * 0.5); }
@@ -365,7 +365,7 @@ void main() {
     float all_ = 0.;
     vec2 dark = vec2(0.);
     float darks = 0.;
-    // Of hair only the pixels along it (shoot.rs, `Film::along`).
+    // Of hair only the pixels along it (render/clean.c).
     vec2 way = strand_of(i);
     bool comb = any(notEqual(way, vec2(0.)));
     if (comb && C.mode > 8u) { light2[i] = light[i]; dim2[i] = own; return; }

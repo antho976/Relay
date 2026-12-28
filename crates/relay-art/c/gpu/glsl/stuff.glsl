@@ -1,4 +1,4 @@
-// What a ray meets: the triangle, and what it is made of there (scene.rs, material.rs).
+// What a ray meets: the triangle, and what it is made of there (render/scene.c, render/material.c).
 
 struct Met { bool ok; float t; float u; float v; uint inst; uint face; uint mat; };
 
@@ -125,7 +125,7 @@ float slant(uint inst, uint face, vec3 d) {
 
 /// Where a triangle is at the path's moment.
 
-// What goes about while the lens is open (scene.rs, `Goes`): the same mesh at an odd number of moments, straight on
+// What goes about while the lens is open (render/scene.h, `SceneGoes`): the same mesh at an odd number of moments, straight on
 // from each to the next. In `heap` a moment of it is three rows of its place, its points, its corners' ways, and two of
 // nothing.
 const uint MOMENT = 16u;

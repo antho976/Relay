@@ -1,4 +1,4 @@
-// Light kept and shared between pixels (pool.rs): how much falls on each small patch of what is matte. Summed in
+// Light kept and shared between pixels (render/pool.c): how much falls on each small patch of what is matte. Summed in
 // whole numbers, so that the order paths come in changes nothing; read from what the rounds before left.
 
 /// A slot is eight words: the patch's name, how many paths met it, and three sums of two words each.
@@ -90,7 +90,7 @@ void main() {
     uvec3 light = uvec3(0xffffffffu);
     uint n = loaded(pool_sums[at + 1u]);
     if (n >= ENOUGH) {
-        vec3 l = {};
+        vec3 l = vec3(0.);
         for (uint c = 0u; c < 3u; c++) { l[c] = (float(loaded(pool_sums[at + 3u + c * 2u])) * 4096. + float(loaded(pool_sums[at + 2u + c * 2u])) / 1048576.) / float(n); }
         light = floatBitsToUint(l);
     }

@@ -1,4 +1,4 @@
-// What is laid on a surface by the world's metres (cover.rs), and water (water.rs): tiles, each with its copies half as
+// What is laid on a surface by the world's metres (render/cover.c), and water (render/water.c): tiles, each with its copies half as
 // large, and what is made of them at a place.
 
 struct Lay { vec3 color; vec2 lean; float rough; float open; };
@@ -44,7 +44,7 @@ float noise_end(uint h, vec3 p) {
     return mix(-a, a, (g & 1u) == 0u) + mix(-b, b, (g & 2u) == 0u);
 }
 
-/// Smooth noise, about -1 to 1 (tex/noise.rs, `smooth`).
+/// Smooth noise, about -1 to 1 (tex/noise.c).
 float smooth_noise(vec3 p, uint seed) {
     vec3 i = floor(p);
     vec3 t = p - i;
@@ -145,9 +145,9 @@ vec3 aged(vec3 color, float much, float age) {
     return mix(straw, straw * vec3(0.42, 0.66, 0.62), d.y * 0.75);
 }
 
+vec3 ringed(vec3 p, uint seed);
 float streak(vec3 p, float a, float wide_, uint seed);
 vec2 f2(uint i);
-vec3 ringed(vec3 p, uint seed);
 /// What lies at `p` facing `n`; `marks`: how worn and how dirty the mesh is there, how wet a land is and how much of a
 /// path; `piece`: the number of its piece; `foot`: how many metres one look at it covers; `far`: only its colours on the whole, for light that comes by.
 Lies lies_at(uint c, vec3 p, vec3 n, vec4 marks, float piece, float foot, bool far, Own own) {

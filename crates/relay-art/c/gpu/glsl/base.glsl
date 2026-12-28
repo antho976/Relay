@@ -1,5 +1,5 @@
 // What all kernels that follow light share: the scene as it lies on the card, and the numbers paths are drawn by.
-// The words are those of the processor's tracer (sample.rs, scene.rs), which this is held to.
+// The words are those of the processor's tracer (render/sample.h, render/scene.c), which this is held to.
 
 struct Setup {
     uvec2 size;
@@ -272,7 +272,7 @@ vec3 turned(vec3 v, vec3 axis, float a) {
 
 /// The ray from the middle of the lens to what the eye's own is to show, until that has met something.
 Ray pin = {};
-bool pinned = {};
+bool pinned = false;
 
 /// Through a place of the picture, 0 to 1 across and down.
 Ray eye_ray(vec2 q) {

@@ -3,7 +3,7 @@
 # the tool: what it makes is kept in git. After a shader is changed it is run once, and both are committed.
 #   check   writes nothing: are the kept programs those of these shaders? By their hashes; and word for word too where glslc is the one that made them.
 # Without optimising (-O): the driver does that, and spirv-opt would order sums anew. AT_ONCE=<n>: that many at a time, else one a core.
-set -e
+set -e; export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")"
 of=$(python3 -c 'import pack; print(*(" ".join(a[:2]) for a in pack.ALL), sep="\n")')
 version=$(command -v glslc > /dev/null && glslc --version | grep -E '^(shaderc|spirv-tools|glslang)' | cut -d' ' -f1,2 | paste -sd, | sed 's/,/, /g') || true
@@ -19,7 +19,6 @@ t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir "$t/made" "$t/to"
 xargs -P "${AT_ONCE:-$(nproc)}" -L1 bash -c 'glslc --target-env=vulkan1.3 -fshader-stage=compute -Werror "-DIS_${2^^}" "$1.comp" -o "$0/$2.spv"' "$t/made" <<< "$of" || { echo "glsl: a shader does not build"; exit 1; }
 python3 pack.py "$t/made" "$t/to" "$version"
-rm -rf __pycache__
 if [ "$1" = check ]; then diff -rq "$t/to" spirv || { echo "glsl: the programs are not what the shaders make: c/gpu/glsl/build.sh"; exit 1; }
 else rm -rf spirv; mv "$t/to" spirv; fi
 echo "glsl: $(wc -l <<< "$of") files, $(cat spirv/* | wc -c) bytes, $(awk 'NR > 1 { n += $3 } END { print n }' spirv/from.txt) programs"

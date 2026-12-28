@@ -1,4 +1,4 @@
-// What lies behind a wide view as finely as it is drawn (sky.rs, `Plate`), and the air of one (far.rs): worked out once
+// What lies behind a wide view as finely as it is drawn (render/sky.h, `Plate`), and the air of one (render/far.c): worked out once
 // on a net of the eye's own, whose depths lie farther apart the farther off they are, and then only read.
 
 /// What an eye sees behind all else.

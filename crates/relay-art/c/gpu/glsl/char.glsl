@@ -1,4 +1,4 @@
-// What a fire makes of what stands in it (src/fx/char.rs, which says what each number is for).
+// What a fire makes of what stands in it (fx/char.c, which says what each number is for).
 
 struct Made { bool some; vec3 color; float rough; float metal; vec3 glow; vec3 n; float dull; };
 const uint CHAR_WORDS = 20u;

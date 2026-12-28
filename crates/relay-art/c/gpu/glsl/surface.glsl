@@ -1,4 +1,4 @@
-// What light does where it meets a surface (surface.rs): a coat over metal, plastic, matte or glass.
+// What light does where it meets a surface (render/surface.c): a coat over metal, plastic, matte or glass.
 
 const float MIRROR = 0.0009;
 
@@ -248,7 +248,7 @@ Bounce bounce(Surface s, Shares h, vec3 v, float pick0, vec2 u, float side) {
         o.ok = o.way.z != 0.;
         return o;
     }
-    vec3 way = {};
+    vec3 way = vec3(0.);
     if (layer == 3u) {
         way = cosine(u);
         if (s.over > 0. && side < s.over) { way.z = -way.z; }

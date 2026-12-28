@@ -1,4 +1,4 @@
-// What goes about (scene.rs, `Goes`), made ready for its trees: a box for each triangle over each part of its time.
+// What goes about (render/scene.h, `SceneGoes`), made ready for its trees: a box for each triangle over each part of its time.
 
 /// The things `first` on of thing `mode`, from moment `round` to the next; their boxes go to `rooms` from `most` on, a box
 /// two places: its low end and then its high one, one number after another.

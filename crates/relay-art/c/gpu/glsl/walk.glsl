@@ -1,4 +1,4 @@
-// One path of light, from the eye back to what lit it (trace.rs), as steps of one loop: each step follows one ray,
+// One path of light, from the eye back to what lit it (render/trace.c), as steps of one loop: each step follows one ray,
 // deals with what it met, aims for one light and chooses the way on. So all that a path can be doing (going on,
 // wandering under skin, looking what light falls on the shadow floor) shares one place where rays are followed and
 // one where lights are aimed for, and a new kind of thing to meet is a case here and no loop of its own.
@@ -25,7 +25,7 @@ Met asked(uint inst, uint geo_part, uint prim, float far, vec2 bary) {
 
 /// Whether a ray stops at a triangle it meets.
 /// Strips of hair let by what comes from a hair: how much there is on its way is reckoned.
-bool past_hair = {};
+bool past_hair = false;
 
 float breadth(float on);
 bool stops(Met m, vec3 d, uint kind, uint only, float pick) {
@@ -85,7 +85,7 @@ struct Open { vec3 left; bool glass; };
 
 Open open = {};
 /// What glass on the way takes, by how far light goes in it.
-vec3 in_glass = {};
+vec3 in_glass = vec3(0.);
 
 /// A light's way through a triangle it meets; false when nothing of it is left.
 bool passes(Met m, vec3 d, bool caustics) {
@@ -153,8 +153,6 @@ Open unblocked(vec3 o, vec3 d, float far, bool caustics) {
     return Open(open.left * exp(-max(in_glass, vec3(0.))), open.glass);
 }
 
-// ------------------------------------------------------------------ a path on its way
-
 /// The most one find may bring that is not the eye's own. What a dark hair gets by way of something bright beside it is
 /// little: one path in many with much of it is a speck.
 float limit() { if (HAIRY && is(SHORT)) { return S.clamp_ * 0.1; } return S.clamp_; }
@@ -175,7 +173,7 @@ Way eye_way(Ray q) {
 struct Later { vec3 o; uint seed; vec3 d; uint pair; vec3 keep; uint flags; uvec2 inside; float veil; float tells; uint depth; uint bounced; uint splits; float gone; };
 const uint ROOM = 8u;
 Later[8] later = {};
-uint laters = {};
+uint laters = 0u;
 
 void put_off(Way w, Sampler s) {
     if (laters >= ROOM) { atomicAdd(counts[DROPPED], 1u); return; }
@@ -447,29 +445,29 @@ void behind() {
 // ------------------------------------------------------------------ one step
 
 /// Of a path under a surface: what is left, how far each colour goes, what each turn leaves, and what its matte part gives back.
-vec3 under_keep = {};
-vec3 under_color = {};
-vec3 under_back = {};
-uint under_mat = {};
-float under_soft = {};
+vec3 under_keep = vec3(0.);
+vec3 under_color = vec3(0.);
+vec3 under_back = vec3(0.);
+uint under_mat = 0u;
+float under_soft = 0.;
 /// Where it went in, and how far a picture bends the surface there.
-vec3 under_from = {};
-vec3 under_lean = {};
-uint under_step = {};
+vec3 under_from = vec3(0.);
+vec3 under_lean = vec3(0.);
+uint under_step = 0u;
 /// Whether it went in at the front, and how many more sheets of its own it is under than the one it came by.
-bool under_front = {};
-uint under_more = {};
+bool under_front = false;
+uint under_more = 0u;
 /// Which of the shadow floor's lights is looked for.
-uint shade_of = {};
+uint shade_of = 0u;
 /// Of a strand: which of its lights is looked for, how many are aimed for, and whether what they bring has its limit.
-uint comb_turn = {};
-uint comb_aims = {};
-bool comb_dims = {};
+uint comb_turn = 0u;
+uint comb_aims = 0u;
+bool comb_dims = false;
 /// Matte places a scout tells of.
 struct Place { vec3 at; vec3 n; vec3 lift; uvec2 inside; };
 Place[4] places = {};
-uint told = {};
-bool scouts = {};
+uint told = 0u;
+bool scouts = false;
 
 /// The light others found to fall on a matte place, when the pool has it and this path is not so near that a patch
 /// of it would show; tells of the place where places are asked for.
