@@ -12,8 +12,10 @@ cd "$(dirname "$0")" || exit 1
 fuzz=; [[ " $* " = *" fuzz "* ]] && { fuzz=$(cd fuzz && ls fuzz_*.c | sed 's/^fuzz_//;s/\.c$//' | grep -v '^play$'); set -- $(printf '%s\n' "$@" | grep -vx fuzz); }
 o=$(mktemp -d); trap 'rm -rf "$o"' EXIT; bad=0
 base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
+# gcc 15 finds in sound code what gcc 16 does not: its analyzer is not asked.
+[ "$(gcc -dumpversion | cut -d. -f1)" -ge 16 ] && analyzer=-fanalyzer || { analyzer=; echo "without the analyzer: it wants gcc 16"; }
 declare -A how=(
-  [gcc]="gcc $base -O2 -fanalyzer"
+  [gcc]="gcc $base -O2 $analyzer"
   [clang]="clang $base -O2"
   [mem]="clang $base -O1 -g -DMEM_STRICT -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
   [new]="clang $base -O1 -g -fsanitize=memory -fno-sanitize-recover=all"

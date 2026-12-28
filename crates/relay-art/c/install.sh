@@ -4,7 +4,7 @@
 #   install.sh --checked   also puts relay-art-checked beside it, which answers in its place with RELAY_ART_CHECKED=1: a strange answer is asked again with that
 #   install.sh --back      the Rust program that was there is relay-art again, and this one relay-art-c; install.sh alone turns it round once more
 # What was there is kept: the Rust as relay-art-rust, an earlier build of the C as relay-art-before.
-# Needed: Linux on x86-64, bash, git's checkout; clang and clang++ of version 19 or later (22 and 23 are tried), or with CC=gcc gcc and g++ of 15 or later
+# Needed: Linux on x86-64, bash, git's checkout; clang and clang++ of version 19 or later (21 and 23 are tried), or with CC=gcc gcc and g++ of 15 or later
 # (15 and 16 are tried): older ones have no #embed; binutils (nm). No library but the C library's own.
 set -e
 cd "$(dirname "$0")"
