@@ -17,6 +17,7 @@ closed = true
 [room]                # for layout checks
 min = [0, 0, 0]
 max = [7, 5.3, 2.7]
+[generate]            # a program of yours that makes a model of a picture: art_spec("adopt")
 Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side

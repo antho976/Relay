@@ -9,6 +9,7 @@
 #define PAINT_ONE RPAINT_ONE
 #define PAINT_RAMP RPAINT_RAMP
 #define PAINT_SCAN RPAINT_SCAN
+#define PAINT_ADOPT RPAINT_ADOPT
 #define GREEN_UNREAL RGREEN_UNREAL
 #define GREEN_GODOT RGREEN_GODOT
 #include "recipe/recipe.h"
@@ -20,5 +21,6 @@
 #undef PAINT_ONE
 #undef PAINT_RAMP
 #undef PAINT_SCAN
+#undef PAINT_ADOPT
 #undef GREEN_UNREAL
 #undef GREEN_GODOT

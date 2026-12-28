@@ -153,11 +153,14 @@ static bool bounds(Star *s, const RShape *of, D3 corners[2]) {
     mem_open(&own);
     make_needs(&n, t, t->threads);
     make_cloths(&n, STORE(s));
-    Shape shape = make_shape(&own, of, &t->kit);
+    Shape shape = make_shape(&own, of, &n.kit);
     Mesh m;
     Why why = shape_mesh(&own, &shape, &n.by, &m);
     Box3 box = {0};
-    if (why) star_fail(s, "%s", why);
+    RTexts files = {0};
+    recipe_adopted(&own, of, &files);
+    if (why && files.n) star_fail(s, "bounds(): %t is read after the recipe has run; build it once and ask art_query {\"bbox\": \"SM_X\"}, or art_adopt, which says size_m", files.p[0]);
+    else if (why) star_fail(s, "%s", why);
     else if (mesh_box(&m, &box)) for (int k = 0; k < 3; k++) { corners[0].c[k] = (double)box.lo.c[k]; corners[1].c[k] = (double)box.hi.c[k]; }
     else { corners[0] = corners[1] = (D3){{0., 0., 0.}}; }
     make_needs_done(&n);

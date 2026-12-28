@@ -14,3 +14,5 @@ typedef struct { What what; const StuffKit *kit; const RBeast *of; uint32_t is; 
 typedef struct { What what; const StuffKit *kit; const ROrnSet *of; GildIs is; const char *set; const PaintWay *along; } OrnAsk;
 /// `number` -1: there is no such scan. `is`: for a field; a colour has `tint`.
 typedef struct { What what; const StuffKit *kit; int number; double scale; ScanIs is; ScanTint tint; } ScanAsk;
+/// `path`: the file. `flat`, `swap`, `glow`: for a colour; `is`, `to`: for a field. Over `by` a colour is no longer like another.
+typedef struct { What what; const StuffKit *kit; const char *path; RAdoptIs is; RD3Opt to; float by, flat; RAdoptSwaps swap; bool glow, color; } AdoptedAsk;

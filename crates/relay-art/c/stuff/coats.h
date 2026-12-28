@@ -8,6 +8,7 @@
 #pragma once
 #include "stuff/said.h"
 #include "paint/paint.h"
+#include "adopt/adopt.h"
 #include "stuff/gild.h"
 #include "stuff/grain.h"
 #include "stuff/marked.h"
@@ -25,10 +26,12 @@ typedef struct StuffKit {
     /// Its locks, scales or short hair laid on these triangles of a model (Beast::strew, Beast::nap): what `Pelt.lock` and the like are told.
     /// `px`: for PELT_NAP alone, how wide a pixel is on each.
     const void *(*strew)(const void *bodies, Mem *m, const RBeast *of, PeltRow row, V3s at, Tris tris, Floats px, unsigned threads);
+    /// The models from outside that the recipe reads, or NULL.
+    Adopts *adopts;
 } StuffKit;
 
 /// What is asked, by `what.is`.
-enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT };
+enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT };
 
 /// They hold on to `of` and to `kit`, which are to last as long as they do.
 Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit);

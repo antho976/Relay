@@ -8,6 +8,7 @@ typedef struct {
     Mem *m;                                 // of this asset alone
     const RAssetRecipe *a;
     const Makers *by;
+    MakeNeeds *needs;
     Words mats;                             // the slots, by first use
     const char *name;
     Shapes shapes;                          // of its parts, as they are made
@@ -159,7 +160,7 @@ static const Fault *detailed(const Making *w, const MeshRefs *parts, const RText
         slot_for(w->m, mats, p.mat);
         p.inside = (RTextOpt){0};                       // it has one slot
         PUSH(w->m, over, p);
-        PUSH(w->m, shapes, make_shape(w->m, &p.shape, &w->t->kit));
+        PUSH(w->m, shapes, make_shape(w->m, &p.shape, &w->needs->kit));
     }
     const Fault *bad = make_parts(w, &over, &shapes, NULL, mats, all.n, &more);
     if (bad) return bad;
@@ -192,7 +193,7 @@ static const Fault *detailed(const Making *w, const MeshRefs *parts, const RText
 }
 
 Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) {
-    const Making w = {.t = t, .m = m, .by = &needs->by, .threads = needs->by.threads, .name = name, .mats = *mats}; const MeshRefs none = {0};
+    const Making w = {.t = t, .m = m, .by = &needs->by, .needs = needs, .threads = needs->by.threads, .name = name, .mats = *mats}; const MeshRefs none = {0};
     const Fault *bad = detailed(&w, &none, tex, sharp, out, names);
     if (bad) *at = bad->at;
     return bad ? bad->why : NULL;
@@ -346,7 +347,7 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
         MeshRefs made = {0};
         mats_lighter(w->m, w->a, &light);
         static const RShape BOX = {.is = R_SHAPE_BOX, .box = {.size = {{1., 1., 1.}}, .seg = 1}};
-        for (size_t i = 0; i < light.parts.n; i++) { if (whole->p[i]) light.parts.p[i].shape = BOX; PUSH(w->m, shapes, make_shape(w->m, &light.parts.p[i].shape, &w->t->kit)); }
+        for (size_t i = 0; i < light.parts.n; i++) { if (whole->p[i]) light.parts.p[i].shape = BOX; PUSH(w->m, shapes, make_shape(w->m, &light.parts.p[i].shape, &w->needs->kit)); }
         const Fault *wrong = make_parts(w, &light.parts, &shapes, NULL, &w->mats, 0, &made);
         if (wrong) { *bad = (Fault){wrong->why, w->a->span}; return false; }
         for (size_t i = 0; i < made.n; i++) if (whole->p[i]) made.p[i] = parts->p[i];
@@ -364,9 +365,9 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
         if (wrong) { *bad = *wrong; return false; }
         high.mesh = &fine_;
     }
-    Sheet s = make_sheet(w->m, t, &w->t->kit);
+    Sheet s = make_sheet(w->m, t, &w->needs->kit);
     if (s.is_auto && baked) s = sheet_sized(&s, &f->mesh);
-    SheetWith with = {.stuffs = &w->t->stuffs, .kept = w->t->kept, .threads = w->threads};
+    SheetWith with = {.stuffs = &w->needs->stuffs, .kept = w->t->kept, .threads = w->threads};
     // What painting takes: its sets one at a time where all at once would be too much, and after another call's where both would.
     size_t all = (size_t)s.size * s.size, one_ = all;
     for (size_t i = 0; i < t->sets.n; i++) { size_t px = (size_t)t->sets.p[i].size * t->sets.p[i].size; all += px; if (px > one_) one_ = px; }
@@ -409,9 +410,28 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
             if (!fine.p[i].is) continue;
             const RPart *p = &a->parts.p[i];
             Mesh own = mesh_copy(w->m, parts.p[i]);
+            // A model from outside may have few faces, or many small ones with a box's few beside them: what is within its number stays as it is, and
+            // the rest is thinned and painted well only when all of them are small. One of flat sides (few faces for its size) keeps its edges.
+            RTexts files = {0};
+            recipe_adopted(w->m, &p->shape, &files);
+            Box3 box;
+            Mesh flat = {0};
+            const size_t had = faces_of(&own);
+            const bool few = files.n && !p->inside.is && faces_of(&own) <= AT(counts, i);
+            if (files.n && !few && !p->inside.is && mesh_box(&own, &box)) {
+                Net even = net_of(w->m, &own, w->threads);
+                net_split(w->m, &even, len(sub(box.hi, box.lo)) / 150.f, w->threads);
+                if (even.tris.n > had * 3 && solid_fewer(w->m, &own, AT(counts, i), 0.f, &flat)) flat = (Mesh){0};
+                own = net_mesh(w->m, &even);
+                Floats inner = {0};
+                SIZED(w->m, inner, faces_of(&own));
+                FILL(inner, 0.f);
+                const Data laid = {.kind = OF_F32, .f32 = inner};
+                (void)mesh_set(w->m, &own, "inner", BY_FACE, &laid);
+            }
             // Which faces a cut made matters only where they are of another stuff.
             if (!p->inside.is) bare_of(&own, INNER, 1);
-            Mesh low = net_thin(w->m, &own, AT(counts, i), fine.p[i].asked || done.has_tris, w->threads);
+            Mesh low = few ? mesh_copy(w->m, &own) : faces_of(&flat) ? flat : net_thin(w->m, &own, AT(counts, i), fine.p[i].asked || done.has_tris, w->threads);
             placed(w, &low, p, i, &w->mats);
             placed(w, &own, p, i, &w->mats);
             bare_of(&own, LAID, 3);
@@ -442,12 +462,12 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     return (Fault){why, a->span};
 }
 static Making making(MakeTool *t, Mem *own, const RAssetRecipe *a, MakeNeeds *needs) {
-    Making w = {.t = t, .m = own, .a = a, .reads = &needs->files, .by = &needs->by, .threads = needs->by.threads};
+    Making w = {.t = t, .m = own, .a = a, .reads = &needs->files, .by = &needs->by, .needs = needs, .threads = needs->by.threads};
     w.name = make_word(own, a->name);
     for (size_t i = 0; i < a->parts.n; i++) {
         slot_for(own, &w.mats, a->parts.p[i].mat);
         if (a->parts.p[i].inside.is) slot_for(own, &w.mats, a->parts.p[i].inside.v);
-        PUSH(own, w.shapes, make_shape(own, &a->parts.p[i].shape, &t->kit));
+        PUSH(own, w.shapes, make_shape(own, &a->parts.p[i].shape, &w.needs->kit));
     }
     return w;
 }

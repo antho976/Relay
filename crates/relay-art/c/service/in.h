@@ -117,6 +117,9 @@ Tree *duty_do_view(Duty *a);
 Tree *duty_do_film(Duty *a);
 Tree *duty_do_render(Duty *a);
 Tree *duty_do_effect(Duty *a);
+// adopt.c
+Tree *duty_do_adopt(Duty *a);
+Tree *duty_origin(Duty *a, const char *rel);                               // what is kept of where a file came from; NULL
 Tree *duty_do_grain(Duty *a);
 /// Two versions of a model beside each other, written: what `diff` says of it. NULL with `wrong`.
 Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size);

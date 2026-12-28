@@ -827,14 +827,15 @@ static RTexSets sets_of(Star *s, Val v, const RTextMats *mats, uint32_t size, ui
     }
     return o;
 }
-RTexture *call_texture(Star *s, const Val *a) {
+static RTexture *call_texture_of(Star *s, const Val *a, bool named) {
     static const char *const N[] = {"mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap", "sets", "grain"};
     static const Out WAYS[] = {{"glb", TEX_OUT_GLB, "in the file"}, {"png", TEX_OUT_PNG, "beside it"}, {"both", TEX_OUT_BOTH, "in it and beside it"}, {"png16", TEX_OUT_PNG16, "beside it, normals in 16 bits"}, {"dds", TEX_OUT_DDS, "beside it, packed for the graphics card"}};
     // tex.body()'s own: a face is looked at closest.
     static const struct { const char *name; double by; } PELT[] = {{"Whisker", 0.2}, {"Head", 2.0}, {"Eye", 5.}, {"Teeth", 0.8}, {"Mouth", 0.6}, {"Fur", 0.75}, {"Hair", 0.9}, {"Membrane", 0.45}, {"Horn", 1.2}, {"Claw", 2.0}}, SKIN[] = {{"Head", 3.6}, {"Eye", 5.}, {"Hair", 1.2}, {"Teeth", 0.8}, {"Mouth", 0.5}};
     BOUND(b);
-    if (!star_bind(s, &b, "texture", N, COUNT(N), 1, a[0], a[1])) return NULL;
+    if (!star_bind(s, &b, "texture", N, COUNT(N), named, a[0], a[1])) return NULL;
     RTexture *t = NEW(RTexture, (RTexture){.span = here(s)}); Val v = got(&b, "mats"); const Val *p; size_t n = 0;
+    if (!named) v = star_dict(s);
     if (v.kind != V_DICT) { star_fail(s, "texture() `mats` is what each material looks like: {\"Steel\": tex.like(\"steel\")}, not %y", v); return NULL; }
     if (star_items(s, v, &p, &n)) for (size_t i = 0; i < n && !BAD; i++) {
         if (!is_text(p[i])) { star_fail(s, "texture() `mats` names materials by text"); return NULL; }
@@ -892,9 +893,66 @@ RTexture *call_texture(Star *s, const Val *a) {
     return BAD ? NULL : t;
 }
 
+RTexture *call_texture(Star *s, const Val *a) { return call_texture_of(s, a, true); }
+
 #define REACH(call, field, word, metres) {call, tex_reach, PARAMS(IN_##field), &(const Reach){FIELD_##field, call "()", call "() `" word "`", metres}, NULL}
 static const Param IN_AO[] = {{"reach", P_ANY | P_OPT}}, IN_THIN[] = {{"reach", P_ANY | P_OPT}}, IN_EDGE[] = {{"w", P_ANY | P_OPT}}, IN_RIM[] = {{"w", P_ANY | P_OPT}}, IN_CREASE[] = {{"w", P_ANY | P_OPT}}, IN_CAVITY[] = {{"w", P_ANY | P_OPT}}, IN_PROUD[] = {{"size", P_ANY | P_OPT}},
     WIDE[] = {{"wide", P_ANY}, {"by", P_ANY}}, NAME[] = {{"name", P_TEXT}}, WAY[] = {{"way", P_ANY}}, BALL[] = {{"at", P_ANY}, {"r", P_ANY}}, ARGS[] = {{"args", P_REST}}, RAMPED[] = {{"by", P_ANY}, {"colors", P_ANY}};
+// ---- a model from outside
+static RField *own_of(Star *s, Text of, RAdoptIs is) { return NEW(RField, (RField){.is = FIELD_ADOPT, .adopt = {.of = of, .is_ = is}}); }
+static RLayer own_layer(Star *s, Text of, double flat) {
+    RLayer l = {.color = NEW(RPaint, (RPaint){.is = PAINT_ADOPT, .adopt = {.of = of, .flat = flat, .by = .15}}), .rough = own_of(s, of, ADOPT_IS_ROUGH), .metal = own_of(s, of, ADOPT_IS_METAL)};
+    RField3 lean = {{*own_of(s, of, ADOPT_IS_X), *own_of(s, of, ADOPT_IS_Y), *own_of(s, of, ADOPT_IS_Z)}};
+    l.lean = NEW(RField3, lean);
+    return l;
+}
+RLayers call_adopted(Star *s, const RTexts *files) {
+    RLayers o = {0};
+    // Of several in one part each has its own skin.
+    for (size_t i = 0; i < files->n; i++) { RLayer l = own_layer(s, files->p[i], 1.); if (i) l.mask = own_of(s, files->p[i], ADOPT_IS_OWN); ADD(o, l); }
+    return o;
+}
+RTexture *call_texture_usual(Star *s, RSpan span) {
+    const Val none[2] = {star_tuple(s, NULL, 0), star_dict(s)};
+    RTexture *t = call_texture_of(s, none, false);
+    if (t) t->span = span;
+    return t;
+}
+CALL(tex_adopt) {
+    UNUSED_;
+    OPTIONS(b, "tex.adopt", 1, "path", "unlit", "swap", "by", "glow");
+    const Text path = text(&b, "path", "");
+    if (!call_reads(s, path)) return WRONG_;
+    const Val lit = got(&b, "unlit");
+    RLayer l = own_layer(s, path, lit.kind == V_BOOL ? (double)lit.b : call_share(&b, "unlit", 1.));
+    const Val v = got(&b, "swap"), *p; size_t n = 0;
+    l.color->adopt.by = real(&b, "by", .15);
+    if (!among(l.color->adopt.by, .01, 1.)) star_fail(s, "tex.adopt() `by` is how unlike a colour may be and still be swapped, .01 to 1, not %g", l.color->adopt.by);
+    if (given(v)) {
+        if (v.kind != V_DICT) { star_fail(s, "tex.adopt() `swap` is {\"#7a3b20\": \"#30281f\"}: a colour of the model's and the one to put there, not %y", v); return WRONG_; }
+        if (star_items(s, v, &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(l.color->adopt.swap, ((RAdoptSwap){call_color(s, p[i], "tex.adopt() `swap`"), call_color(s, star_get(s, v, p[i]), "tex.adopt() `swap`")}));
+    }
+    if (flag(&b, "glow", false)) l.glow = NEW(RPaint, (RPaint){.is = PAINT_ADOPT, .adopt = {.of = path, .by = .15, .glow = true}});
+    if (BAD) return WRONG_;
+    RLayers o = {0};
+    ADD(o, l);
+    return call_mat(s, o);
+}
+CALL(tex_adopted) {
+    UNUSED_;
+    OPTIONS(b, "tex.adopted", 2, "path", "what", "by");
+    const Text path = text(&b, "path", ""), what = text(&b, "what", "own");
+    RFieldAdopt f = {.of = path, .by = real(&b, "by", .15)};
+    if (!call_reads(s, path)) return WRONG_;
+    if (what.n && what.p[0] == '#') { f.is_ = ADOPT_IS_NEAR; f.to = call_color(s, star_text(s, what), "tex.adopted() `what`"); }
+    else if (recipe_is(what, "own")) f.is_ = ADOPT_IS_OWN;
+    else if (recipe_is(what, "rough")) f.is_ = ADOPT_IS_ROUGH;
+    else if (recipe_is(what, "metal")) f.is_ = ADOPT_IS_METAL;
+    else star_fail(s, "tex.adopted() `what` is \"own\" (1 on the model's own skin, 0 on what is new), \"rough\", \"metal\", or a colour of it such as \"#7a3b20\", not %q", what);
+    if (!among(f.by, .01, 1.)) star_fail(s, "tex.adopted() `by` is how unlike a colour may be and still count, .01 to 1, not %g", f.by);
+    return new_field(s, (RField){.is = FIELD_ADOPT, .adopt = f});
+}
+
 /// Those that lay one stuff on another are above this part (star_cover.rs).
 CALL(tex_over) { return help(s)->tex_over ? help(s)->tex_over(s, self, a, of) : call_later(s, "tex.over"); }
 CALL(tex_water) { return help(s)->tex_water ? help(s)->tex_water(s, self, a, of) : call_later(s, "tex.water"); }
@@ -903,5 +961,5 @@ const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 
     {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
     {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
-    TAKES("tile", tex_tile), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover)};
+    TAKES("tile", tex_tile), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted)};
 const size_t call_N_TEXS = COUNT(call_TEXS);

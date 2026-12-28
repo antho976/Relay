@@ -106,13 +106,13 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
     mem_open(&c.out);
     mem_open(&in.own);
     if (pthread_mutex_init(&c.lock, NULL)) give_up("no lock to be had");
-    Making w = {.t = t, .m = &in.own, .a = a, .reads = &needs->files, .by = &needs->by, .threads = needs->by.threads};
+    Making w = {.t = t, .m = &in.own, .a = a, .reads = &needs->files, .by = &needs->by, .needs = needs, .threads = needs->by.threads};
     b->name = make_word(m, a->name);
     w.name = b->name;
     for (size_t i = 0; i < a->parts.n; i++) {
         slot_for(&in.own, &w.mats, a->parts.p[i].mat);
         if (a->parts.p[i].inside.is) slot_for(&in.own, &w.mats, a->parts.p[i].inside.v);
-        PUSH(&in.own, w.shapes, make_shape(&in.own, &a->parts.p[i].shape, &t->kit));
+        PUSH(&in.own, w.shapes, make_shape(&in.own, &a->parts.p[i].shape, &needs->kit));
     }
     MakeFiles files = {0};
     Fault f = made(&w, &c.out, &files);

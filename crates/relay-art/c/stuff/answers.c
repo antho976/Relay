@@ -1,4 +1,5 @@
 #include "stuff/asks.h"
+#include "stuff/adopted.h"
 #include "stuff/course.h"
 #include "stuff/face.h"
 #include "stuff/plank.h"
@@ -190,9 +191,13 @@ static void ready_scan(const StuffFound *o, const ScanAsk *a) {
     ScanLaid l;
     if (a->number >= 0 && scan_lay(o->kit->scans, a->number, a->scale, 0.f, o->p->px, o->p->threads, &l)) scan_let_go(&l);
 }
+static void ready_paint(const StuffFound *o, const Paint *p) {
+    if (p->is != PAINT_SCAN) return;
+    if (((const What *)p->scan)->is == STUFF_ADOPT) adopted_ready(p->scan, o->p->threads); else ready_scan(o, p->scan);
+}
 static void ready_scans(const StuffFound *o) {
     for (size_t i = 0; i < o->p->named.n; i++) if (kind_of(o->p->named.p[i]) == STUFF_SCAN) ready_scan(o, o->p->named.p[i]->what);
-    for (size_t i = 0; i < o->p->coats.n; i++) { const Coat *c = o->p->coats.p[i]; if (c->color.is == PAINT_SCAN) ready_scan(o, c->color.scan); if (c->glow.is == PAINT_SCAN) ready_scan(o, c->glow.scan); }
+    for (size_t i = 0; i < o->p->coats.n; i++) { const Coat *c = o->p->coats.p[i]; ready_paint(o, &c->color); ready_paint(o, &c->glow); }
 }
 
 static void *find_all(void *of, const Painting *p, Words *notes) {
@@ -323,8 +328,13 @@ static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, cons
     scan_read(&l, a->is, b->p, b->n, out);
     scan_let_go(&l);
 }
-static bool color_scan(void *of, const void *scan, const Batch *b, const Scene *s, V3s out) {
+static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s out) {
     (void)of;
+    if (((const What *)scan)->is == STUFF_ADOPT) {
+        // Only what a field asks reaches what was found on the model: three numbers a place.
+        if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else adopted_color(NULL, scan, b, s, out);
+        return true;
+    }
     const ScanAsk *a = scan;
     ScanLaid l;
     if (a->number < 0 || !scan_lay(a->kit->scans, a->number, a->scale, s->tiled ? s->tile : 0.f, b->px, 1, &l)) return false;
@@ -345,6 +355,11 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_VISAGE: run_visage(o, what, b, s, out); return;
         case STUFF_HIDE: { const HideAsk *a = what; marked_run(a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL, a->is, b, out); return; }
         case STUFF_PELT: run_pelt(o, what, b, out); return;
+        case STUFF_ADOPT: {
+            const Mesh *body = o ? o->p->body : NULL;
+            if (((const AdoptedAsk *)what)->color) adopted_color(body, what, b, s, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else adopted_run(body, what, b, s, out);
+            return;
+        }
         default: give_up("a surface nobody here knows");
     }
 }
@@ -387,6 +402,11 @@ static const PaintWay *along_of(void *of, const What *what) { (void)of; return w
 static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
     (void)of;
     if (what->is == STUFF_VISAGE) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);
+    if (what->is == STUFF_ADOPT) {
+        const AdoptMarks names = adopt_marks(((const AdoptedAsk *)(const void *)what)->path);
+        for (int k = 0; k < 4; k++) PUSH(m, *add_, lasting(m, names.is[k]));
+        return true;
+    }
     return what->is == STUFF_HIDE && ((const HideAsk *)(const void *)what)->of;
 }
 static FineMark mark_of(const FineOf *all, size_t n) {
