@@ -11,7 +11,7 @@ CheckRules check_usual(void) {
     return (CheckRules){.name = "default", .budget = 120000, .max_materials = 12, .max_hull_verts = 255, .size_min = {0.0005f, 0.0005f, 0.0005f}, .size_max = {50.f, 50.f, 20.f}, .pivot = "any", .name_prefix = "SM_",
         .collision = "optional", .texel = 1.f, .texels = {150.f, 40000.f}, .texture_max = 4096, .texture_mb = 90.f};
 }
-CheckConfig check_plain(void) { return (CheckConfig){.defaults = check_usual()}; }
+CheckConfig check_plain(void) { return (CheckConfig){.defaults = check_usual(), .generate = {.seconds = 900.f, .seeds = 1}}; }
 bool check_glob(const char *pattern, const char *text) {
     const char *star = strchr(pattern, '*');
     if (!star) return !strcmp(pattern, text);

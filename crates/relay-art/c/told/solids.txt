@@ -3,7 +3,7 @@ Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, se
   solid.ball(r or (x, y, z), at, rot, seg=24)   solid.sheet(outer, holes, t)   solid.lathe(prof)   solid.tube(pts, r)
   solid.loft(loops)   (these as on an Asset, without mat)   solid.mesh(points, tris)
   solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: give it .thicken(t) before cutting
-  solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it
+  solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it, bare; with its look and mended: solid.adopt, art_spec("adopt")
 Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, only what both hold
   .add(b, ...)   beside it, as they are, no cut where they meet: beads, links, ornament; quick for dozens
   .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, after any cut

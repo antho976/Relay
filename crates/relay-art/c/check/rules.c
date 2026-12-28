@@ -102,6 +102,17 @@ static bool rule(To *to, void *of, size_t i, const Toml *t) {
 static bool rules(To *to, const Toml *t, CheckRules *r) { uint32_t seen = 0; return fields(to, t, "Rules", RULES, 16, rule, r, &seen); }
 static bool room(To *to, void *of, size_t i, const Toml *t) { return row(to, t, ((V3 *)of)[i].c, 3); }
 static bool layout(To *to, void *of, size_t i, const Toml *t) { CheckConfig *c = of; if (!i) return texts(to, t, &c->embed); c->has_gap = true; return number(to, t, &c->gap); }
+static bool generate(To *to, void *of, size_t i, const Toml *t) {
+    CheckGenerate *g = of;
+    uint64_t n = 0;
+    switch (i) {
+        case 0: return text(to, t, &g->command);
+        case 1: return text(to, t, &g->name);
+        case 2: return text(to, t, &g->licence);
+        case 3: return number(to, t, &g->seconds);
+        default: if (!count(to, t, &n, 16, "from 1 to 16")) return false; g->seeds = n ? (uint32_t)n : 1; return true;
+    }
+}
 static bool part(To *to, void *of, size_t i, const Toml *t) {
     CheckConfig *c = of;
     uint32_t seen = 0;
@@ -117,6 +128,7 @@ static bool part(To *to, void *of, size_t i, const Toml *t) {
             if (seen == 3) return true;
             if (t->kind == TOML_LIST) return no(to, t, jot_fmt(to->m, "invalid length %d, expected struct Room with 2 elements", (int)(seen & 1)));
             return no(to, t, jot_fmt(to->m, "missing field `%s`", seen & 1 ? "max" : "min"));
+        case 4: return fields(to, t, "Generate", (const char *const[]){"command", "name", "licence", "seconds", "seeds"}, 5, generate, &c->generate, &seen);
         default: return fields(to, t, "LayoutRules", (const char *const[]){"embed", "gap"}, 2, layout, c, &seen);
     }
 }
@@ -128,7 +140,7 @@ const char *check_config(Mem *m, Text in, CheckConfig *out) {
     uint32_t seen = 0;
     *out = check_plain();
     Toml *t = toml_read(m, in, &w);
-    if (!w.is) fields(&to, t, "Config", (const char *const[]){"defaults", "class", "room", "layout"}, 4, part, out, &seen);
+    if (!w.is) fields(&to, t, "Config", (const char *const[]){"defaults", "class", "room", "layout", "generate"}, 5, part, out, &seen);
     if (w.is) return jot_fmt(m, "art.toml: %s", toml_said(m, in, &w));
     // A class starts from [defaults] for what it leaves out.
     for (size_t i = 0; i < t->pairs.n; i++) if (jot_alike(t->pairs.p[i].key, jot_t("class"))) for (size_t k = 0; k < t->pairs.p[i].is->list.n; k++) {

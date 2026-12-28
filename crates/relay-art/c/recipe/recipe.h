@@ -171,6 +171,8 @@ bool recipe_large(const RShape *s);                             // world::large
 double recipe_shade(const RShape *s);                           // world::shade
 RUv recipe_uv(const RShape *s);                                 // model::uv_of
 bool recipe_is_fine(const RShape *s);                           // sculpt::is_fine
+const RAdopt *recipe_adopt(const RShape *s);                    // a model taken in from outside, moved or not; NULL
+void recipe_adopted(Mem *m, const RShape *s, RTexts *out);      // the files of all such in it, each once
 RU32Opt recipe_usual(const RShape *s);                         // how many triangles a stone wants which nobody asked a number of
 bool recipe_said(const RShape *s);                              // sculpt::said
 bool recipe_fine(const RShape *s, RU32Opt *tris);               // sculpt::fine, whether there is one and its triangles

@@ -26,6 +26,7 @@ static void of_model(Mem *m, const ROp *o, RTexts *out) {
         case OP_MEND: recipe_files(m, &o->mend.of, out); break;
         case OP_FIT: recipe_files(m, &o->fit.of, out); break;
         case OP_TRIM: recipe_files(m, &o->trim.of, out); break;
+        case OP_ADOPT: one_file(m, out, o->adopt.path); break;
         case OP_HAT: if (o->hat->with.is) recipe_files(m, &o->hat->with.v.a, out); break;
         default: break;                                    // the rest are made of numbers alone
     }

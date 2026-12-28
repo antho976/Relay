@@ -77,6 +77,9 @@ static const char robots_[] = {
 static const char rooms_[] = {
 #embed "rooms.txt"
 };
+static const char adopt_[] = {
+#embed "adopt.txt"
+};
 static const char layout_[] = {
 #embed "layout.txt"
 };
@@ -149,6 +152,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
     {"robots", {robots_, sizeof robots_}}, {"robot", {robots_, sizeof robots_}}, {"drone", {robots_, sizeof robots_}}, {"mech", {robots_, sizeof robots_}},
     {"rooms", {rooms_, sizeof rooms_}}, {"room", {rooms_, sizeof rooms_}}, {"furniture", {rooms_, sizeof rooms_}}, {"chair", {rooms_, sizeof rooms_}}, {"table", {rooms_, sizeof rooms_}}, {"interior", {rooms_, sizeof rooms_}},
+    {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},
     {"layout", {layout_, sizeof layout_}},
     {"render", {render_, sizeof render_}},
     {"review", {review_, sizeof review_}},

@@ -9,6 +9,7 @@
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
+//   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
 //   test asks ..         what the daemon starts for each
 // run: calls 350
 // run: more 350
@@ -21,6 +22,7 @@
 // run: sweep 60
 // run: spoilt 1
 // run: tiles 4
+// run: adopts 1
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
@@ -103,7 +105,7 @@ static const char *const ASKED[] = {
     "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"parts\":\"SM_Pole\"},\"root\":\"@\"}", "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"set\":{\"must\":[\"a round top\"],\"size\":[0.04,0.04,0.3]},\"root\":\"@\"}",
     "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"met\":{\"a round top\":{\"part\":\"Steel\"}},\"root\":\"@\"}", "{\"op\":\"review\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"platform\":\"mobile\",\"root\":\"@\"}",
     "{\"op\":\"snap\",\"path\":\"crate.star\",\"label\":\"one\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"snap\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"more.star\",\"picture\":true,\"size\":64,\"root\":\"@\"}",
-    "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"bad.star\",\"root\":\"@\"}", "{\"op\":\"spec\",\"topic\":\"show\"}", "{\"op\":\"stats\"}", "{\"op\":\"now\",\"recipe\":\"crate.star\"}", "{\"op\":\"ping\",\"id\":[1]}", "{\"op\":\"rig\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"match\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"reference\":\"ref.png\",\"root\":\"@\"}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"again\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"HEAD\",\"root\":\"@\"}",
+    "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"bad.star\",\"root\":\"@\"}", "{\"op\":\"spec\",\"topic\":\"show\"}", "{\"op\":\"stats\"}", "{\"op\":\"now\",\"recipe\":\"crate.star\"}", "{\"op\":\"ping\",\"id\":[1]}", "{\"op\":\"rig\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"match\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"reference\":\"ref.png\",\"root\":\"@\"}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"again\",\"root\":\"@\"}", "{\"op\":\"adopt\",\"path\":\"crate.glb\",\"recipe\":\"got.star\",\"tris\":200,\"front\":\"x\",\"origin\":{\"by\":\"a\"},\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"HEAD\",\"root\":\"@\"}",
 };
 enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 27 };
 /// One of them with its folder in it, and spoilt `k` times.
@@ -163,6 +165,68 @@ static void calls(int many, uint32_t s) {
     walk(dir, true);
     mem_close(&m);
     printf("%zu answered, %zu refused, %zu no JSON or of another folder\n", told, refused, none);
+}
+/// One call and its answer; `of`: a word its refusal has to have, NULL when it is to be well.
+static const Tree *adopting(Service *v, Mem *m, const char *root, const char *said, const char *of) {
+    JsonWrong w;
+    const Tree *q = jot_read(m, jot_t(jot_fmt(m, "{\"root\":\"%s\",%s}", root, said)), &w), *a = q ? service_handle(v, m, q, -1) : NULL;
+    if (!a) SAY("%s: no JSON\n", said);
+    Text is = {0};
+    const bool well = jot_yes(jot_get(a, "ok"));
+    if (!of && !well) SAY("%s: %.*s\n", said, TREE_T(jot_text(m, a, false)));
+    if (of && (well || !jot_word(jot_get(jot_get(a, "error"), "message"), &is) || jot_find(is, of) == SIZE_MAX)) SAY("%s: not refused for %s: %.*s\n", said, of, TREE_T(jot_text(m, a, false)));
+    return a;
+}
+static void adopts(void) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Bytes b = {0};
+    Wrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    // The recipe beside it is somebody's own: it is not written over. Under another name it is made, and made again until somebody works on it.
+    static const char MADE_[] = "\"op\":\"adopt\",\"path\":\"crate.glb\",\"recipe\":\"got.star\",\"tris\":300,\"height\":0.5,\"unlit\":0,\"origin\":{\"by\":\"a smith\",\"licence\":\"CC0\"}";
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"crate.glb\"", "crate.star");
+    for (int i = 0; i < 2; i++) {
+        const Tree *a = adopting(v, &m, root, MADE_, NULL);
+        double z = 0.;
+        if (!jot_f64(jot_at(jot_get(a, "size_m"), 2), &z) || fabs(z - .5) > 1e-3 || jot_none(jot_get(a, "picture"))) SAY("not half a metre high: %.*s\n", TREE_T(jot_text(&m, a, false)));
+    }
+    if (!file_load(&m, fmt3(&m, root, "SM_Crate/manifest.json"), 1 << 20, &b, &w) || jot_find((Text){(const char *)b.p, b.n}, "a smith") == SIZE_MAX) SAY("the export does not say who made it\n");
+    // Cut, joined to something else, finer in one place and painted by rules of its own look.
+    static const char ON_[] = "d = solid.adopt(\"crate.glb\", height=.5)\na = Asset(\"SM_On\")\n"
+        "a.add(d.cut(solid.box((.2, .2, 1), at=(.3, .2, .3))).join(solid.box((.7, .1, .1), at=(0, 0, .05))).mark(\"fine\", tex.ball((.3, 0, .1), .2).invert(), fine=.02), \"A\")\n"
+        "a.texture({\"A\": tex.mat(tex.adopt(\"crate.glb\", swap={\"#808080\": \"#2040a0\"}), tex.layer(rough=.2, mask=tex.adopted(\"crate.glb\", \"own\").invert()))}, size=64)\na.done(tris=500)\n";
+    put(fmt3(&m, root, "on.star"), ON_, sizeof ON_ - 1);
+    adopting(v, &m, root, "\"op\":\"build\",\"recipe\":\"on.star\"", NULL);
+    if (!file_load(&m, fmt3(&m, root, "got.star"), 1 << 20, &b, &w)) SAY("no recipe\n");
+    bytes_put(&m, &b, "\n# mine\n", 8);
+    put(fmt3(&m, root, "got.star"), b.p, b.n);
+    adopting(v, &m, root, MADE_, "got.star");
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"../else/x.glb\"", "");
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"crate.glb\",\"only\":\"Cheese\"", "Cheese");
+    // A picture, and a program that makes a model of one: seed 2 fails, seed 4 never ends.
+    put(fmt3(&m, root, "a b.png"), "x", 1);
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\"", "[generate]");
+    const char *gen = jot_fmt(&m, "[ $3 = 2 ] && { echo no more room; exit 1; }\n[ $3 = 4 ] && { sleep 50 & sleep 50; }\ncp '%s/crate.glb' \"$2\"\n", root);
+    put(fmt3(&m, root, "gen.sh"), gen, strlen(gen));
+    const char *toml = jot_fmt(&m, "[generate]\ncommand = \"/bin/sh '%s/gen.sh' {picture} {out} {seed}\"\nname = \"cp\"\nlicence = \"MIT\"\nseconds = 1\n", root);
+    put(fmt3(&m, root, "art.toml"), toml, strlen(toml));
+    const Tree *a = adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"tris\":300", NULL);
+    Text of;
+    if (!jot_word(jot_get(jot_get(a, "origin"), "licence"), &of) || !jot_alike(of, T("MIT"))) SAY("its licence is not kept: %.*s\n", TREE_T(jot_text(&m, a, false)));
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":2", "no more room");
+    const double begun = service_clock();
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":4", "stopped after 1 s");
+    if (service_clock() - begun > 20.) SAY("a generator that never ends was waited for\n");
+    static const char NONE_[] = "[generate]\ncommand = \"cp {picture}\"\n";
+    put(fmt3(&m, root, "art.toml"), NONE_, sizeof NONE_ - 1);
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":5", "{out}");
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    printf("taken in\n");
 }
 typedef struct { Service *v; const char *root; int which; bool ok; } One;
 static void *one(void *of) {
@@ -651,6 +715,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
+    else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;

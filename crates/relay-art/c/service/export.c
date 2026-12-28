@@ -448,6 +448,18 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_push(m, assets, v);
     }
     jot_set(m, manifest, "assets", assets);
+    // Where models that were not made here came from.
+    Tree *origins = jot_list(m);
+    for (size_t i = 0; i < r->files.n; i++) {
+        const char *file = jot_word_of(m, r->files.p[i].a);
+        const Tree *of = duty_origin(a, file);
+        if (!of) continue;
+        Tree *one = jot_object(m);
+        jot_set(m, one, "file", jot_words(m, jot_t(file)));
+        for (size_t k = 0; k < of->n; k++) if (!jot_alike(of->p[k].key, T("file"))) jot_set_text(m, one, of->p[k].key, jot_copy(m, of->p[k].is));
+        jot_push(m, origins, one);
+    }
+    if (origins->n) jot_set(m, manifest, "origins", origins);
     Tree *figures = jot_list(m);
     for (size_t i = 0; i < x->bodies.n; i++) {
         const DutyBody *b = &x->bodies.p[i];

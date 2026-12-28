@@ -54,7 +54,7 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; } MakeRead;       // name: the file's own, for a body in it
 LIST(MakeRead, MakeReads);
 struct MakeCrafts; struct FigCloths; struct MakeCloth;
-typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; } MakeNeeds;
+typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; StuffKit kit; Stuffs stuffs; } MakeNeeds;   // kit: the tool's, and what this recipe's files are
 /// `n` stays where it is as long as anything is made by it.
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);

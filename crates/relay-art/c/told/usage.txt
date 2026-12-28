@@ -6,6 +6,7 @@ relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [ass
 [--accept '[{"check", "of", "why"}]']
 relay-art rig <file|recipe> [more ..]       relay-art film <file|recipe> [more ..]      more: clip=Walk size=400, or one JSON object
 relay-art convert <file|recipe> <out.glb> [more ..]
+relay-art adopt <file.glb|picture> [more ..] a model no recipe made becomes an asset (relay-art spec adopt)
 relay-art render <recipe|file> [more ..]    finished pictures (relay-art spec render)
 relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> [more ..]
 relay-art show <recipe|file> [more ..]      into the window's Viewport tab (relay-art spec show)

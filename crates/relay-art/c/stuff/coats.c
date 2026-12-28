@@ -55,6 +55,16 @@ static Field ornament(Mem *m, const RFieldOrnament *o, const char *said, const S
 }
 static const Field *may(Mem *m, const RField *of, const StuffKit *kit) { return of ? kept(m, stuff_field(m, of, kit)) : NULL; }
 
+/// What is said of a file, and the file's own sum: another by that name is painted anew.
+static const char *keyed(Mem *m, const char *said, const char *path, const StuffKit *kit) {
+    char key[17] = "";
+    if (kit->adopts) adopt_key(kit->adopts, path, key);
+    const size_t n = strlen(said), k = strlen(key);
+    char *o = room(m, n + k + 1);
+    copy(o, said, n); copy(o + n, key, k + 1);
+    return o;
+}
+
 Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
 #define SAID word_of(m, call_json_text(m, recipe_way_RField(), f))
 #define ONE_IN(of_) Fields in = {0}; Field one = stuff_field(m, of_, kit); PUSH(m, in, one)
@@ -102,6 +112,11 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_CURVE: return field_curve(m, stuff_field(m, f->curve.of, kit), f->curve.points);
         case FIELD_WAVE: { ONE_IN(f->wave.of); return (Field){.is = F_WAVE, .a = f->wave.period, .of = in}; }
         case FIELD_POW: return field_pow(m, stuff_field(m, f->pow.of, kit), f->pow.by);
+        case FIELD_ADOPT: {
+            const char *path = word_of(m, f->adopt.of);
+            const bool near = f->adopt.is_ == ADOPT_IS_NEAR;
+            return above(&NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, SAID, path, kit)}, .kit = kit, .path = path, .is = f->adopt.is_, .to = {near, f->adopt.to}, .by = (float)f->adopt.by})->what, 12);
+        }
         default: give_up("a field of a kind there is not");
     }
 }
@@ -111,6 +126,11 @@ static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
     switch (p->is) {
         case RPAINT_ONE: return (Paint){.is = PAINT_ONE, .one = p->one};
         case RPAINT_RAMP: return (Paint){.is = PAINT_RAMP, .field = stuff_field(m, &p->ramp.a, kit), .colours = p->ramp.b};
+        case RPAINT_ADOPT: {
+            const RPaintAdopt *a = &p->adopt;
+            const char *path = word_of(m, a->of);
+            return (Paint){.is = PAINT_SCAN, .scan = NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), path, kit)}, .kit = kit, .path = path, .by = (float)a->by, .flat = (float)a->flat, .swap = a->swap, .glow = a->glow, .color = true})};
+        }
         default: break;
     }
     const RPaintScan *s = &p->scan;
