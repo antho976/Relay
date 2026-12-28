@@ -294,13 +294,21 @@ static void run_visage(const StuffFound *o, const VisageAsk *a, const Batch *b, 
 }
 
 static void run_pelt(const StuffFound *o, const PeltAsk *a, Batch *b, Floats out) {
-    static const char ROWS[8];                  // by the row alone, as in the Rust: of two beasts in one stuff the first is asked
+    // By the row and the beast: with two beasts in one stuff the second had the first one's hide. (More than four in one are asked each time anew.)
+    enum { BEASTS = 4 };
+    static const char ROWS[8][BEASTS + 1];
     const Pelt *h = a->kit->pelt ? a->kit->pelt(a->kit->bodies, a->of) : NULL;
     if (!h) { FILL(out, 0.f); return; }
     uint32_t which;
     PeltRow row = pelt_row(a->is, &which);
-    bool fresh;
-    PeltSaid *had = batch_kept(b, &ROWS[row], sizeof *had, &fresh);
+    bool fresh = false;
+    PeltSaid *had = NULL;
+    for (size_t k = 0; k < BEASTS && !had; k++) {
+        const char **whose = batch_kept(b, &ROWS[row][k], sizeof(PeltSaid) + sizeof *whose, &fresh);
+        if (fresh) *whose = a->beast;
+        if (!strcmp(*whose, a->beast)) had = (PeltSaid *)(void *)(whose + 1);
+    }
+    if (!had) { had = batch_kept(b, &ROWS[row][BEASTS], sizeof *had, &fresh); fresh = true; }
     if (fresh) {
         const void *laid = NULL;
         for (size_t i = 0; o && i < o->laid.n && !laid; i++) if (o->laid.p[i].row == row && !strcmp(o->laid.p[i].beast, a->beast)) laid = o->laid.p[i].laid;
