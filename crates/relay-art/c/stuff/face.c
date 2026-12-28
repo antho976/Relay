@@ -143,7 +143,7 @@ float facial_is(const RHumanFace *f, RFaceIs is, V3 p) {
         case FACE_IS_UNDER: {
             V3 e = facial_at_eye(f, q);
             V2 rims = facial_rims(f, e.c[0]);
-            float over = ease((e.c[1] - rims.c[0] + 0.46f) / 0.46f), below = 0.55f * ease((rims.c[1] - e.c[1] + 0.16f) / 0.16f), side = 0.75f * ease((fabsf(e.c[0]) / f->open.c[2] - 0.62f) / 0.36f);
+            float over = ease((e.c[1] - rims.c[0] + 0.62f) / 0.62f), below = 0.55f * ease((rims.c[1] - e.c[1] + 0.16f) / 0.16f), side = 0.75f * ease((fabsf(e.c[0]) / f->open.c[2] - 0.62f) / 0.36f);
             return 1.f - (1.f - over) * (1.f - below) * (1.f - side);
         }
         case FACE_IS_INNER: return ease((-facial_at_eye(f, q).c[0] - f->open.c[2] * 0.66f) / (f->open.c[2] * 0.26f));

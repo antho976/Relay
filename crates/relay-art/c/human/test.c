@@ -3,6 +3,7 @@
 //
 // run: words
 // run: stand 1
+// run: throat 6
 // run: toon 6
 // run: troll 6
 // run: goblin 6
@@ -12,6 +13,7 @@
 // threads: stand 6
 // threads: toon 6
 // threads: troll 6
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "human/beside.h"
@@ -177,7 +179,7 @@ static void stand(unsigned threads) {
     Flags fine = {0};
     Sixes shares = {0};
     for (int j = 0; j <= UP; j++) for (int i = 0; i < ROUND_; i++) {
-        const float a = (float)i / ROUND_ * 6.2831853f, b = ((float)j / UP - 0.5f) * 3.1415927f;
+        const float a = (float)i / (float)ROUND_ * 6.2831853f, b = ((float)j / (float)UP - 0.5f) * 3.1415927f;
         PUSH(m, at, v3(0.1f * cosf(b) * cosf(a), 0.1f * cosf(b) * sinf(a), 0.1f * sinf(b)));
     }
     for (uint32_t j = 0; j < UP; j++) for (uint32_t i = 0; i < ROUND_; i++) {
@@ -217,10 +219,42 @@ static void stand(unsigned threads) {
     if (!asked) { puts("nowhere was asked"); exit(1); }
     printf("%zu places, %016llx\n", asked, (unsigned long long)sum);
 }
+/// Under the chin a throat goes in once and comes down: no fold there, and no step where head and body meet.
+static void throats(unsigned threads) {
+    static const struct { double masc, age, weight, seed; } OF[5] = {{.9, 38., .5, 4.}, {.5, 30., .5, 3.}, {0., 28., .5, 5.}, {1., 62., .65, 21.}, {1., 30., .3, 8.}};
+    for (int k = 0; k < 5; k++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        HumanRecipe h = of_kind("human", 20000);
+        h.masc = OF[k].masc; h.age = OF[k].age; h.weight = OF[k].weight; h.seed = (uint32_t)OF[k].seed;
+        Human o;
+        SkelBones b;
+        const char *why = NULL;
+        if (!whole_make(m, skull_lore(m, threads), &h, (HumanMores){0}, threads, &o, &why) || !human_bones(m, &h, &b, &why)) { puts(why); exit(1); }
+        float top = body_bone(b, "head").c[2] + 0.01f, front[64];
+        size_t deep = 0;
+        for (size_t i = 0; i < 64; i++) SPOT(front, i) = FLT_MAX;
+        // Where the middle's cut stands foremost, every 2 mm down.
+        for (size_t i = 0; i < o.parts.n; i++) for (size_t t = 0; t < AT(o.parts, i).tris.n; t++) for (int e = 0; e < 3; e++) for (int s = 0; s < 64; s++) {
+            const HumanGroup *g = &AT(o.parts, i);
+            V3 p = AT(g->at, AT(g->tris, t).v[e]), q = AT(g->at, AT(g->tris, t).v[(e + 1) % 3]);
+            float z = top - 0.002f * (float)s;
+            if (fabsf(p.c[0]) > 0.006f || fabsf(q.c[0]) > 0.006f || (p.c[2] > z) == (q.c[2] > z)) continue;
+            SPOT(front, s) = leastf(SPOT(front, s), p.c[1] + (q.c[1] - p.c[1]) * (z - p.c[2]) / (q.c[2] - p.c[2]));
+        }
+        for (size_t i = 0; i < 40; i++) if (SPOT(front, i) < 1.f && (SPOT(front, deep) > 1.f || SPOT(front, i) > SPOT(front, deep))) deep = i;
+        float most_ = 0.f;
+        for (size_t i = deep; i + 4 < 64; i++) if (SPOT(front, i + 4) < 1.f && SPOT(front, i) < 1.f) most_ = mostf(most_, SPOT(front, i) - SPOT(front, i + 4));
+        printf("a throat comes forward %.1f mm at most in 8 mm down\n", (double)most_ * 1e3);
+        if (most_ > 0.0065f) { puts("that is a fold"); exit(1); }
+        mem_close(m);
+    }
+}
 int main(int n, char **a) {
     unsigned threads = n > 2 ? (unsigned)atoi(a[2]) : 1;
     if (n < 2) return 1;
     if (!strcmp(a[1], "words")) { words(); return 0; }
+    if (!strcmp(a[1], "throat")) { throats(threads); return 0; }
     if (!strcmp(a[1], "stand")) { stand(threads); return 0; }
     if (!strcmp(a[1], "odd")) { odd(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
     Mem own, *m = &own;
