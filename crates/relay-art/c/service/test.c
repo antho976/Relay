@@ -11,6 +11,9 @@
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
+//   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
+//                        there and cannot be opened is not taken for none; a file's stuffs are counted as its model has them
+//   test starts <n>      n daemons started at once, again and again: one serves, and the end of one takes nobody else's socket away
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
 //   test asks ..         what the daemon starts for each
 // run: calls 350
@@ -27,11 +30,14 @@
 // run: adopts 1
 // run: clay 2
 // run: lean 1
+// run: alone 4
+// run: starts 16
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
 // threads: turns 5
 // threads: tiles 4
+// threads: alone 4
 #define _GNU_SOURCE
 #include "service/daemon.h"
 #include "service/in.h"
@@ -690,6 +696,150 @@ static void together(Service *s, Mem *m, const char *root) {
     if (!file_load(m, first, 1 << 20, &b, &no)) SAY("%s\n", no.why);
     for (int i = 0; i < 2; i++) if (jot_find((Text){(const char *)b.p, b.n}, jot_fmt(m, "SM_Into%d", i)) == SIZE_MAX) SAY("of two exports at once into a folder one is not in its manifest\n");
 }
+// ---- one at a time
+typedef struct { Service *v; const char *said; bool ok; Text is; Mem m; } Asker;
+static void *asker(void *of) {
+    Asker *x = of;
+    JsonWrong w;
+    mem_open(&x->m);
+    const Tree *a = service_handle(x->v, &x->m, jot_read(&x->m, jot_t(x->said), &w), -1);
+    x->ok = jot_yes(jot_get(a, "ok"));
+    x->is = jot_text(&x->m, a, false);
+    return NULL;
+}
+/// Another has the folder and keeps it: `said` is told to end, and does so by itself.
+static void waited(Service *v, Mem *m, const char *root, const char *folder, const char *said, const char *none) {
+    const char *why;
+    int held;
+    pthread_t t;
+    Asker x = {.v = v, .said = said};
+    if (!folder_hold(m, root, jot_fmt(m, "%s/x", folder), &held, &why)) SAY("%s\n", why);
+    if (pthread_create(&t, NULL, asker, &x)) SAY("no thread\n");
+    nanosleep(&(struct timespec){.tv_nsec = 900000000}, NULL);
+    const double begun = service_clock();
+    service_end_of(v, m, root, "told to");
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 20;
+    if (pthread_timedjoin_np(t, NULL, &until)) SAY("%s: it waits for the folder, whoever tells it to end\n", said);
+    folder_let(held);
+    if (x.ok || jot_find(x.is, "told to") == SIZE_MAX) SAY("%s: it waited %.1f s and says %.*s\n", said, service_clock() - begun, TREE_T(x.is));
+    if (!access(fmt3(m, root, none), F_OK)) SAY("%s is written, though another had the folder\n", none);
+    mem_close(&x.m);
+}
+static void alone(int many) {
+    enum { MANY = 16 };
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Wrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20, .left = lots});
+    waited(v, &m, root, "one", jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"one\",\"root\":\"%s\"}", root), "one/manifest.json");
+    waited(v, &m, root, ".relay-art/viewport", jot_fmt(&m, "{\"op\":\"show\",\"path\":\"crate.star\",\"root\":\"%s\"}", root), ".relay-art/viewport/state.json");
+    // A program that makes a model of a picture, slowly, and writes down that it was asked.
+    const char *gen = jot_fmt(&m, "echo x >> '%s/asked'\nhead -c 100 '%s/crate.glb' > \"$2\"\nsleep 1\ncp '%s/crate.glb' \"$2\"\n", root, root, root), *toml = jot_fmt(&m, "[generate]\ncommand = \"/bin/sh '%s/gen.sh' {picture} {out} {seed}\"\n", root);
+    put(fmt3(&m, root, "gen.sh"), gen, strlen(gen));
+    put(fmt3(&m, root, "art.toml"), toml, strlen(toml));
+    put(fmt3(&m, root, "pot.png"), "x", 1);
+    pthread_t t[MANY];
+    Asker x[MANY];
+    for (int i = 0; i < many; i++) {
+        x[i] = (Asker){.v = v, .said = jot_fmt(&m, "{\"op\":\"adopt\",\"path\":\"pot.png\",\"tris\":300,\"recipe\":\"pot%d.star\",\"dir\":\"pot%d\",\"root\":\"%s\"}", i, i, root)};
+        if (pthread_create(&t[i], NULL, asker, &x[i])) SAY("no thread\n");
+    }
+    for (int i = 0; i < many; i++) { pthread_join(t[i], NULL); if (!x[i].ok) SAY("of %d that want one model one has none: %.*s\n", many, TREE_T(x[i].is)); mem_close(&x[i].m); }
+    Bytes b = {0}, whole_ = {0};
+    if (!file_load(&m, fmt3(&m, root, "asked"), 1 << 20, &b, &w) || b.n != 2) SAY("%d at once want one model, and it is made %zu times\n", many, b.n / 2);
+    if (!file_load(&m, fmt3(&m, root, "pot_1.glb"), 1 << 24, &b, &w) || !file_load(&m, fmt3(&m, root, "crate.glb"), 1 << 24, &whole_, &w) || b.n != whole_.n) SAY("the model is not whole\n");
+    unlink(fmt3(&m, root, "art.toml"));
+    // A name that leads round to itself: it is there, and nobody can open it. To take it for none is to write over it, or to pass by rules nobody asked for.
+    static const struct { const char *file, *ask; } SHUT[] = {
+        {"shut/manifest.json", "\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"shut\""}, {"art.brief.json", "\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"shut\""},
+        {"art.toml", "\"op\":\"build\",\"recipe\":\"crate.star\""}, {".relay-art/accepted.json", "\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"shut\""},
+    };
+    if (mkdir(fmt3(&m, root, "shut"), 0777)) SAY("no folder\n");
+    for (size_t i = 0; i < sizeof SHUT / sizeof *SHUT; i++) {
+        const char *at = fmt3(&m, root, SHUT[i].file), *name = strrchr(at, '/') + 1;
+        char to[64];
+        if (symlink(name, at)) SAY("no link\n");
+        Asker y = {.v = v, .said = jot_fmt(&m, "{%s,\"root\":\"%s\"}", SHUT[i].ask, root)};
+        asker(&y);
+        // The last is written after all else, whose files are there by then.
+        if ((i < 3 && y.ok) || jot_find(y.is, name) == SIZE_MAX) SAY("%s cannot be opened, and that is not told: %.*s\n", SHUT[i].file, TREE_T(y.is));
+        if (readlink(at, to, sizeof to) != (ssize_t)strlen(name)) SAY("%s was written over\n", SHUT[i].file);
+        if (i < 3 && walk(fmt3(&m, root, "shut"), false) != (i == 0)) SAY("%s: something was written all the same\n", SHUT[i].file);
+        mem_close(&y.m);
+        unlink(at);
+    }
+    service_close(v);
+    // Three stuffs, of which the last alone is worn, and a part with none.
+    static const char JS[] = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"materials\":[{\"name\":\"A\"},{\"name\":\"B\"},{\"name\":\"C\"}],\"meshes\":[{\"primitives\":[{\"material\":2,\"attributes\":{\"POSITION\":0}},{\"attributes\":{\"POSITION\":0}}]}],"
+        "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],\"buffers\":[{\"byteLength\":36}]}";
+    const float at[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    const uint32_t n = (uint32_t)(sizeof JS - 1), pad = (4 - n % 4) % 4, head[] = {0x46546C67, 2, 28 + n + pad + 36, n + pad, 0x4E4F534A}, bin[] = {36, 0x004E4942};
+    Bytes out = {0};
+    bytes_put(&m, &out, head, sizeof head); bytes_put(&m, &out, JS, n); bytes_put(&m, &out, "   ", pad); bytes_put(&m, &out, bin, sizeof bin); bytes_put(&m, &out, at, sizeof at);
+    put(fmt3(&m, root, "stuffs.glb"), out.p, out.n);
+    MakeTool *tool = make_open(&(MakeSet){.threads = 1});
+    Duty a = {.m = &m, .root = root, .tool = tool, .req = jot_object(&m)};
+    Made made;
+    Words only = {0};
+    PUSH(&m, only, "all");
+    if (!duty_probe_made(&a, "stuffs.glb", &only, &made) || made.ones.n != 1) SAY("the file is not read\n");
+    const Built *is = made.ones.p[0].built;
+    const Layer *l = mesh_layer(&is->mesh, "mat");
+    if (is->mats.n != 1 || strcmp(is->mats.p[0], "C") || !l || l->data.u32.n != 2 || l->data.u32.p[0] != 0 || l->data.u32.p[1] != 1) SAY("its stuffs are counted otherwise than they are named: %zu names, a face is of number %u, one with none %u\n", is->mats.n, l ? l->data.u32.p[0] : 0, l ? l->data.u32.p[1] : 0);
+    make_close(tool);
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d at once, one after another where they must be\n", many);
+}
+static void starts(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Text last;
+    mem_open(&m);
+    if (!mkdtemp(dir)) SAY("no folder\n");
+    const char *path = fmt3(&m, dir, "run/a.sock");
+    for (int round_ = 0; round_ < 12; round_++) {
+        LIST(pid_t, Ones);
+        Ones all = {0};
+        int go[2], status;
+        if (pipe(go)) SAY("no pipe\n");
+        // One that was killed left its socket there.
+        for (int i = 0; i < many; i++) {
+            fflush(stdout);
+            const pid_t p = fork();
+            if (!p) {
+                char c;
+                prctl(PR_SET_PDEATHSIG, SIGKILL);
+                close(go[1]);
+                (void)!read(go[0], &c, 1);
+                nanosleep(&(struct timespec){.tv_nsec = i * 17 % 16 * 20000}, NULL);
+                serve_start(&m, &(ServeSet){.socket = path, .idle = 60., .program = OURS, .left = lots});
+                _exit(3);
+            }
+            PUSH(&m, all, p);
+        }
+        close(go[0]);
+        close(go[1]);
+        nanosleep(&(struct timespec){.tv_nsec = 300000000}, NULL);
+        size_t left = 0;
+        for (size_t i = 0; i < all.n; i++) if (!waitpid(all.p[i], &status, WNOHANG)) all.p[left++] = all.p[i];
+        const int fd = line_to(path);
+        tell(fd, jot_t("{\"op\":\"ping\",\"id\":\"p\"}\n"));
+        if (until(&m, fd, "\"p\"", &last) != 1) SAY("nobody answers\n");
+        if (left != 1) SAY("%d started at once, and %zu serve, all but one where nobody finds them\n", many, left);
+        close(fd);
+        kill(all.p[0], round_ % 2 ? SIGTERM : SIGKILL);
+        while (waitpid(all.p[0], &status, 0) < 0 && errno == EINTR) { }
+        if ((access(path, F_OK) == 0) == (round_ % 2 != 0)) SAY("its socket is %s\n", round_ % 2 ? "left there" : "gone, and it was killed");
+    }
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d started at once, one of them serves\n", many);
+}
 static void clay(unsigned threads) {
     static const struct { const char *tris; bool few; } OF[] = {{"tris=300", true}, {"tris=20000", false}};
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -834,6 +984,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "lean")) lean();
+    else if (!strcmp(argv[1], "alone")) alone(atoi(argv[2]));
+    else if (!strcmp(argv[1], "starts")) starts(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;

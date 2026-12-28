@@ -94,6 +94,8 @@ const char *service_inside(Mem *m, const char *root, Text rel, Tree **wrong);
 Tree *service_write_roots(Mem *m);
 /// A whole file. Why not, or NULL; `text`: it has to be one.
 const char *service_read(Mem *m, const char *path, bool text, Bytes *out);
+/// The same of a file that need not be there: then `*is` is false, and that is no fault. One that is there and cannot be read is.
+const char *service_read_if(Mem *m, const char *path, bool text, Bytes *out, bool *is);
 const char *service_folder(Mem *m, const char *path);                   // it and all it lies in; why not, or NULL
 /// Written whole, then moved into place, its folder made first. Why not, or NULL.
 const char *service_write(Mem *m, const char *path, const void *p, size_t n);

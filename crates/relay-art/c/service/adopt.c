@@ -5,6 +5,7 @@
 #include "service/in.h"
 #include "adopt/adopt.h"
 #include "paint/paint.h"
+#include "view/folder.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -107,7 +108,7 @@ static const char *last_said(Mem *m, const char *log) {
     for (char *p = t; *p; p++) if ((unsigned char)*p < ' ' || (unsigned char)*p > '~') *p = ' ';
     return t;
 }
-static bool generated(Duty *a, const CheckGenerate *g, const char *picture, const char *out, const char *seed) {
+static bool generated(Duty *a, const CheckGenerate *g, const char *picture, const char *out, const char *seed, const char *log_) {
     Mem *m = a->m;
     Words words = {0};
     if (!words_in(a, g->command, picture, out, seed, &words)) return false;
@@ -115,7 +116,7 @@ static bool generated(Duty *a, const CheckGenerate *g, const char *picture, cons
     Args args = {0};
     for (size_t i = 0; i < words.n; i++) PUSH(m, args, (char *)(uintptr_t)words.p[i]);
     PUSH(m, args, NULL);
-    const char *log = service_inside(m, a->root, T(".relay-art/generate.log"), &a->wrong), *why;
+    const char *log = service_inside(m, a->root, jot_t(log_), &a->wrong), *why;
     if (!log) return false;
     if ((why = service_write(m, log, "", 0))) { a->wrong = service_fail(m, "%s", why); return false; }
     posix_spawn_file_actions_t files;
@@ -177,6 +178,48 @@ static double judged(Duty *a, const char *glb, const char *picture, const char *
     *said = jot_fmt(m, "%s%.0f of 100 like the picture's outline, %zu open edges%s", seen ? "" : "not measured: ", shape, told.open, told.left ? ", some past mending" : "");
     return most(shape - torn, 0.);                      // below 0 is one that cannot be used, and this can
 }
+/// Whoever waits for a model that another call is at says so.
+typedef struct { Duty *a; const char *what; uint64_t id; } Waits;
+static bool waits(void *of) {
+    Waits *w = of;
+    if (!w->id) w->id = service_doing(w->a->s, w->a->job, w->a->job ? w->a->job->file : "", w->what);
+    return duty_goes_on(w->a);
+}
+/// Its model of this picture and seed at `rel`, made unless it lies there. Of calls that want the same one at once one makes it, and the others take that.
+static bool of_seed(Duty *a, const CheckGenerate *g, const char *picture, const char *from, const char *seed, const char *rel, const char *to, bool *had) {
+    Mem *m = a->m;
+    const ShelfKey of = shelf_key(rel, strlen(rel));
+    // A folder of its own: what it says, and the model until it is whole. Half a one would be taken for one that is there already.
+    const char *dir = jot_fmt(m, ".relay-art/generate/%s-%02x%02x%02x", stem_of(m, rel), of.b[0], of.b[1], of.b[2]), *log = jot_fmt(m, "%s/said.log", dir), *why;
+    Waits w = {a, jot_fmt(m, "waits: another call makes the model of seed %s", seed), 0};
+    int held;
+    // One that is there was paid for already.
+    if ((*had = !access(to, F_OK))) return true;
+    const bool got = folder_hold_while(m, a->root, log, waits, &w, &held, &why);
+    if (w.id) service_done(a->s, w.id);
+    if (!got) return WRONG(a, "%s", why ? why : "it was stopped");
+    bool ok = (*had = !access(to, F_OK));
+    if (!ok) {
+        const char *part = service_inside(m, a->root, jot_t(jot_fmt(m, "%s/model.part-%s.glb", dir, service_unlike(m))), &a->wrong);
+        // Of one that was ended in the middle.
+        const char *at = part ? service_inside(m, a->root, jot_t(dir), &a->wrong) : NULL;
+        if (at) service_swept(m, at, 0, 0);
+        ok = at && generated(a, g, from, part, seed, log);
+        // Where it came from is kept before the model lies there: one that is there is asked for it no more.
+        if (ok) {
+            Tree *o = jot_object(m);
+            jot_set(m, o, "by", jot_words(m, jot_t(g->name ? g->name : "art.toml's generator")));
+            jot_set(m, o, "from", jot_words(m, jot_t(picture)));
+            jot_set(m, o, "seed", jot_words(m, jot_t(seed)));
+            if (g->licence) jot_set(m, o, "licence", jot_words(m, jot_t(g->licence)));
+            ok = origin_keep(a, rel, o);
+        }
+        if (ok && rename(part, to)) { a->wrong = service_fail(m, "%s: %s", rel, service_os(m, errno)); ok = false; }
+        if (!ok && part) unlink(part);
+    }
+    folder_let(held);
+    return ok;
+}
 /// The model made of a picture: the best of its seeds. What was made is said in `v`.
 static const char *of_picture(Duty *a, const char *picture, Tree *v) {
     Mem *m = a->m;
@@ -197,27 +240,8 @@ static const char *of_picture(Duty *a, const char *picture, Tree *v) {
         const char *seed = jot_fmt(m, "%lld", (long long)first + (long long)i), *rel = beside(m, picture, jot_fmt(m, "_%s.glb", seed)), *said = "";
         const char *to = service_inside(m, a->root, jot_t(rel), &a->wrong);
         if (!to) return NULL;
-        // One that is there was paid for already.
-        const bool had = !access(to, F_OK);
-        // It writes under another name, and only what it finished gets this one: half a model would be taken for one that is there already.
-        const char *part = service_inside(m, a->root, jot_t(beside(m, picture, jot_fmt(m, "_%s.part.glb", seed))), &a->wrong);
-        if (!part) return NULL;
-        bool made = had;
-        if (!had) {
-            unlink(part);
-            made = generated(a, g, from, part, seed);
-            if (made && rename(part, to)) { a->wrong = service_fail(m, "%s: %s", rel, service_os(m, errno)); made = false; }
-            if (!made) unlink(part);
-        }
-        if (!made) { if (best && a->wrong && duty_goes_on(a)) { a->wrong = NULL; continue; } return NULL; }
-        if (!had) {
-            Tree *o = jot_object(m);
-            jot_set(m, o, "by", jot_words(m, jot_t(g->name ? g->name : "art.toml's generator")));
-            jot_set(m, o, "from", jot_words(m, jot_t(picture)));
-            jot_set(m, o, "seed", jot_words(m, jot_t(seed)));
-            if (g->licence) jot_set(m, o, "licence", jot_words(m, jot_t(g->licence)));
-            if (!origin_keep(a, rel, o)) return NULL;
-        }
+        bool had;
+        if (!of_seed(a, g, picture, from, seed, rel, to, &had)) { if (best && a->wrong && duty_goes_on(a)) { a->wrong = NULL; continue; } return NULL; }
         const double is = n > 1. ? judged(a, rel, picture, &said) : 0.;
         jot_push(m, tried, jot_say(m, "%s%s%s%s", rel, had ? " (was there)" : "", *said ? ": " : "", said));
         if (is >= 0. && is > most_) { most_ = is; best = rel; }
