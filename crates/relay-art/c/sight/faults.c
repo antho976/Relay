@@ -524,7 +524,7 @@ Doc *sight_faults(Mem *m, Star *s, const char *root, const Json *req, const Body
         SightPanel p = {.is = sight_draw(m, &kit, LOOK_CLAY, &cam, size, SEE_LIGHT, &none)};
         const size_t seen = marked(&k, o, t->mesh, &cam, &p.is, &far);
         // A ring where there is little or nothing to colour.
-        if (far < 0.12f * (float)side || seen * 300 < side * side) ringed(&p.is, see_at(&cam, o->at), withinf(far * 1.4f, 0.09f * (float)side, 0.3f * (float)side));
+        if (far < 0.12f * (float)side || (seen && seen * 900 < side * side)) ringed(&p.is, see_at(&cam, o->at), withinf(far * 1.4f, 0.09f * (float)side, 0.3f * (float)side));
         if (o->gap > 0.f) {
             const float y = see_at(&cam, sub(o->at, v3(0.f, 0.f, o->gap))).c[1] * (float)side;
             for (size_t x = 0; x < side; x++) dab(&p.is, (float)x + .5f, y, 0.6f, MARK, 1.f);
