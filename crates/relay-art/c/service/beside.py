@@ -66,12 +66,12 @@ def alike(what, a, b):
         x, y = str(a), str(b)
         at = max(0, next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y))) - 200)
         bad.append(f"{what}\n    {x[at:at + 900]}\n  C {y[at:at + 900]}")
-LATER, SAID, REFUSED = [0], [0], []
+LATER, SAID, REFUSED, HEARD = [0], [0], [], []
 def both(what, f):
     a, b = f(sides[0]), f(sides[1])
     # Where the Rust itself stops there is nothing to be alike with; the C is to say no in words.
     if '"panic":true' in str(a) and '"ok":false' in str(b): print(f"the Rust stops, the C refuses: {what}"); return a, b
-    if '"ok":true' in str(a): SAID[0] += 1
+    if '"ok":true' in str(a): SAID[0] += 1; HEARD.append(str(a))
     elif '"ok":false' in str(a): REFUSED.append(what)
     if "not in C yet" in str(b): LATER[0] += 1; print(f"not in C yet: {what}"); return a, b
     alike(what, a, b)
@@ -305,8 +305,10 @@ def recipes():
         all_ = re.findall(r'"asset":"([^"]+)"', a[1])
         asks = [["view", r, x, "--size", "160"] for x in all_[:12]] + [["view", r, x, "--size", "160", "--overlay", "parts"] for x in all_[:3]] + [["render", r, json.dumps({"of": [x], "size": 64, "samples": 2})] for x in all_[:3]]
         asks += [["review", r, "asset=" + x] for x in all_[:3]] + [["snap", r, "label=a"], ["snap", r, "label=b"], ["query", r, '{"parts": "all"}'], ["film", r, "size=64", "frames=2"]]
+        # Every picture the recipe itself asks for, small: what it says of all that is in it with them.
+        asks += [["render", r, json.dumps({"name": x, "size": [48, 27], "samples": 2, "draft": True})] for x in re.findall(r'^render\("([^"]+)"', open(CRATE + "/" + r).read(), re.M)]
         for x in asks: both(" ".join(x), lambda s: s.run(["--local", *x], timeout=900))
-        print(f"{f}: {len(all_)} things, {len(told) - n} held, {LATER[0] - late} not in C yet", flush=True)
+        print(f"{f}: {len(all_)} things, {len(told) - n} held, {LATER[0] - late} not in C yet; {len(re.findall("with nothing that holds it", "".join(HEARD)))} notes of what nothing holds", flush=True); HEARD.clear()
     same_files("recipes")
 
 def seen():
