@@ -41,7 +41,7 @@ k.clip("Again").use(clip="Walk")
 b = Figure("SK_Bot")
 b.robot("drone")
 b.clip("Fly", loop=True).robot("fly")
-b.clip("Long", 9.1).key(4, "root", rot=(0, 0, 80))
+b.clip("Long", 9.1).key(.3, "root", rot=(0, 0, 170)).key(.6, "root", rot=(0, 0, 20)).key(4, "root", rot=(0, 0, 80))
 b.done()
 
 s = Figure("SK_Still")
