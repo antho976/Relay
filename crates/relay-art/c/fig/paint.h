@@ -13,7 +13,7 @@ typedef struct { const Mesh *mesh; const FigNotes *mats; uint32_t own; } FigHigh
 typedef struct {
     void *of;
     /// For a quick look, or a picture that shows less of it: how large it is painted, by the figure as it was made.
-    void (*sized)(void *of, Mem *m, RTexture *t, const RFigureRecipe *r, const Mesh *mesh, const FigNotes *mats);
+    void (*sized)(void *of, Mem *m, RTexture *t, const Mesh *mesh, const FigNotes *mats);
     bool (*paint)(void *of, Mem *m, const char *name, Mesh *mesh, FigNotes *mats, const RTexture *t, const FigHigh *high, double shade, FigMaps *out, const char **why);
     bool (*tones)(void *of, Mem *m, const RMat *mat, const Mesh *mesh, V3s at, V3s up, V3s *out);
     bool (*tone)(void *of, const RMat *mat, D3 *out);

@@ -159,26 +159,42 @@ Rings glove_keep(Mem *m, Sheet *s, Cut g) {
     for (size_t t = 0; t < on.n; t++) if (AT(on, t)) { AT(s->tris, n) = AT(s->tris, t); AT(s->of, n) = AT(s->of, t); n++; }
     s->tris.n = s->of.n = n;
     Map3 there = {0};
-    Ids next = {0};
+    LIST(Ids, Ways);
+    Ways next = {0};
+    Ids stands = {0};                                                    // where in the ring that is gone along a point stands
     SIZED(&own, next, s->at.n);
-    FILL(next, UINT32_MAX);
+    FILL(next, ((Ids){0}));
+    SIZED(&own, stands, s->at.n);
+    FILL(stands, UINT32_MAX);
     for (int back = 0; back < 2; back++) for (size_t t = 0; t < n; t++) for (int k = 0; k < 3; k++) {
         const uint32_t a = AT(s->tris, t).v[k], b = AT(s->tris, t).v[(k + 1) % 3];
         if (!back) map_set(&own, &there, a, b, 0, 1);
-        else if (map_get(&there, b, a, 0) == UINT32_MAX) AT(next, a) = b;
+        else if (map_get(&there, b, a, 0) == UINT32_MAX) PUSH(&own, AT(next, a), b);
     }
+    // Where an edge touches itself two ways go on from one point. Each is gone along once, and a point that is come to again ends a ring there: so all of
+    // the edge is in some ring, and no ring crosses itself.
     Rings rings = {0};
-    for (uint32_t a = 0; a < next.n; a++) while (AT(next, a) != UINT32_MAX) {
-        Ids ring = {0};
-        PUSH(m, ring, a);
-        for (uint32_t at = a; AT(next, at) != UINT32_MAX;) {
-            const uint32_t b = AT(next, at);
-            AT(next, at) = UINT32_MAX;
-            if (b == a) break;
-            PUSH(m, ring, b);
+    for (uint32_t a = 0; a < next.n; a++) while (AT(next, a).n) {
+        Ids way = {0};
+        PUSH(&own, way, a);
+        AT(stands, a) = 0;
+        for (uint32_t at = a; AT(next, at).n;) {
+            const uint32_t b = AT(AT(next, at), AT(next, at).n - 1);
+            AT(next, at).n--;
+            if (AT(stands, b) == UINT32_MAX) { AT(stands, b) = (uint32_t)way.n; PUSH(&own, way, b); at = b; continue; }
+            const uint32_t from = AT(stands, b);
+            Ids ring = {0};
+            for (size_t i = from; i < way.n; i++) { PUSH(m, ring, AT(way, i)); AT(stands, AT(way, i)) = UINT32_MAX; }
+            if (ring.n > 5) PUSH(m, rings, ring);
+            way.n = from;
+            if (!from) break;
+            PUSH(&own, way, b);
+            AT(stands, b) = from;
             at = b;
         }
-        if (ring.n > 5) PUSH(m, rings, ring);
+        for (size_t i = 0; i < way.n; i++) AT(stands, AT(way, i)) = UINT32_MAX;
+        // One that comes to no end where it began is of a sheet with an edge three triangles share.
+        if (way.n > 5) { Ids ring = {0}; for (size_t i = 0; i < way.n; i++) PUSH(m, ring, AT(way, i)); PUSH(m, rings, ring); }
     }
     mem_close(&own);
     return rings;

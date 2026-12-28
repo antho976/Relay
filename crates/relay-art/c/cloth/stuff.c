@@ -14,9 +14,8 @@ Why trim_put(Mem *m, const Mesh *shape, V3 at, V3 x, V3 y, V3 z, Mesh *out) {
 /// else it would get the grime of a corner all round it, and look like an eyelet.
 Mesh trim_plainly(const TrimSheet *s, const Mesh *mesh) {
     Mem *m = s->m;
-    // As src/cloth/trim.rs has it: every three corners in a row are a triangle, though a button's faces have four and more. It scrambles
-    // the buttons a shirt has of its own, and is kept until the Rust is put right.
-    const Mesh flat = *mesh;
+    // A button's faces have four corners and more: read three by three they were a shirt's own buttons scrambled.
+    const Mesh flat = mesh_triangulate(m, mesh);
     Tris tris = {0};
     V2s uv = {0};
     float off = s->off + 2.f;

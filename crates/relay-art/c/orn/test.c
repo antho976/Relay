@@ -47,6 +47,12 @@ static uint64_t all_true(void) {
         if (a != b || sum_drawn(&x) != sum_drawn(&y) || sum_strokes(&one) != sum_strokes(&many)) give_up("eight threads draw something else than one");
         h = h * 31 ^ sum_drawn(&x) ^ sum_strokes(&one);
     }
+    // A band next to nothing wide would be repeated without end: it is none.
+    for (size_t i = 0; i < sizeof ORN_BANDS / sizeof *ORN_BANDS; i++) {
+        Strokes none = {0};
+        motif_band(&mem, ORN_BANDS[i], (V2s){(V2[2]){v2_at(0.f, 0.f), v2_at(1.f, 0.f)}, 2, 2}, false, 1e-9f, 0.0008f, 1, &none);
+        if (none.n) give_up("a band of no width has lines");
+    }
     mem_close(&mem);
     return h;
 }

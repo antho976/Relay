@@ -38,12 +38,43 @@ static void one(const Figure *f, const RGlovesRecipe *r, unsigned threads, bool 
     mem_close(&own);
 }
 
+// glove/in.h, whose words do not go with human/make.h's.
+typedef struct { V3s at; Tris tris; FittedOfs of; Floats up; } Sheet;
+typedef struct { const void *of; float (*at)(const void *of, V3 p); } Cut;
+LIST(Ids, Rings);
+Rings glove_keep(Mem *m, Sheet *s, Cut g);
+/// Where two pieces of leather hang together in one point the edge of each is a ring of its own, whole and closed.
+static float all_of(const void *of, V3 p) { (void)of; (void)p; return 1.f; }
+static void pinched(void) {
+    enum { N = 4 };
+    Mem mem, *m = &mem;
+    mem_open(m);
+    Sheet s = {0};
+    // Two squares of N by N, the last corner of the one the first of the other.
+    for (uint32_t q = 0; q < 2; q++) for (uint32_t y = 0; y <= N; y++) for (uint32_t x = 0; x <= N; x++) if (!q || x || y) { PUSH(m, s.at, v3((float)(x + q * N), (float)(y + q * N), 0.f)); PUSH(m, s.up, 0.f); }
+    for (uint32_t q = 0; q < 2; q++) for (uint32_t y = 0; y < N; y++) for (uint32_t x = 0; x < N; x++) {
+        const uint32_t a = y * (N + 1) + x + q * ((N + 1) * (N + 1) - 1), b = a + 1, c = a + N + 1, d = c + 1;
+        PUSH(m, s.tris, ((Tri){{a, b, d}})); PUSH(m, s.tris, ((Tri){{a, d, c}}));
+        PUSH(m, s.of, FIT_UPPER); PUSH(m, s.of, FIT_UPPER);
+    }
+    const Rings rings = glove_keep(m, &s, (Cut){NULL, all_of});
+    size_t n = 0;
+    for (size_t i = 0; i < rings.n; i++) {
+        const Ids r = AT(rings, i);
+        n += r.n;
+        for (size_t k = 0; k < r.n; k++) if (len(sub(AT(s.at, AT(r, k)), AT(s.at, AT(r, (k + 1) % r.n)))) > 1.01f) bad("a ring that is not closed");
+    }
+    if (rings.n != 2 || n != 2 * 4 * N) bad("an edge that touches itself is not all in rings");
+    mem_close(m);
+}
+
 static RGlovesRecipe usual(const char *kind) { return (RGlovesRecipe){.kind = text_of(kind), .mat = text_of("Leather"), .stitch = true, .hide = true, .fine = 0.4}; }
 static double past(double x) { return die(4) ? (double)chance() * x : die(2) ? x * 40. : 0.; }
 #define MAYBE(field, value) do { if (!die(3)) { r.field.is = true; r.field.v = value; } } while (0)
 int main(int n, char **a) {
     if (n < 2) return 1;
     const unsigned threads = n > 2 ? (unsigned)atoi(a[2]) : 1;
+    pinched();
     Mem mem, *m = &mem;
     mem_open(m);
     const HeadLore *l = skull_lore(m, threads);

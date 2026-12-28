@@ -106,7 +106,6 @@ Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req) {
     if (!effect_read(s, &j, &ask, &path)) { Text no = star_wrong(s)->why; return folder_fail(m, ask_say(m, "%.*s", (int)no.n, no.p)); }
     const char *out = ask_say(m, "%.*s", (int)path.n, path.p);
     if (!folder_inside(m, t->root, out, &real, &why)) return folder_fail(m, why);
-    if (!effect_draw(m, &ask, t->threads, &made, &w)) return folder_fail(m, w.why);
     // All of its endings come off, as `trim_end_matches` has it.
     size_t n = path.n;
     while (n >= 4 && !memcmp(path.p + n - 4, ".png", 4)) n -= 4;
@@ -116,6 +115,8 @@ Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req) {
     size_t from = to;
     while (from && stem[from - 1] != '/') from--;
     if (to > from && !(to - from == 2 && !memcmp(stem + from, "..", 2))) name = ask_say(m, "%.*s", (int)(to - from), stem + from);
+    if (!folder_ours(m, t->root, ask_say(m, "%s.json", stem), "images", &why)) return folder_fail(m, why);
+    if (!effect_draw(m, &ask, t->threads, &made, &w)) return folder_fail(m, w.why);
     Doc *told = parsed(m, made.told.p, made.told.n), *all = stuff_doc_copy(m, told), *images = stuff_doc_object(m), *files = stuff_doc_list(m), *v = stuff_doc_object(m);
     typedef struct { const char *path; Bytes b; } File;
     LIST(File, Files);

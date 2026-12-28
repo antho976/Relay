@@ -3,6 +3,7 @@
 #include "godot/godot.h"
 #include "service/effect.h"
 #include "service/guard.h"
+#include "view/folder.h"
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -99,13 +100,16 @@ static bool own(const Tree *e, const char *whose, const char *rel) { Text t; ret
 static void sign(Mem *m, Tree *e, const char *rel) { if (jot_none(jot_get(e, "recipe"))) jot_set(m, e, "recipe", jot_words(m, jot_t(rel))); }
 /// What this folder held: what other recipes put there stays, each saying whose it is; of this one a partial export keeps the entries it did not
 /// make, and a whole one removes the files it made last time and not now.
-static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree *manifest, Words *removed) {
+/// False: there is one that cannot be read, in which other recipes' entries may stand, so nothing is written over it.
+static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree *manifest, Words *removed) {
+    Mem *m = a->m;
     Bytes b;
     JsonWrong w;
     Text t;
-    if (service_read(m, jot_fmt(m, "%s/manifest.json", target), false, &b)) return;
+    if (service_read(m, jot_fmt(m, "%s/manifest.json", target), false, &b)) return true;
     Tree *before = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
-    if (!before || (!jot_same(jot_get(before, "for"), jot_get(manifest, "for")) && !jot_is(jot_get(before, "recipe"), rel))) return;
+    if (!before) return WRONG(a, "%s/manifest.json cannot be read any more, and what other recipes put into this folder stands in it, so nothing is written: mend it, take it from git, or delete it to begin a new one", target);
+    if ((!jot_same(jot_get(before, "for"), jot_get(manifest, "for")) && !jot_is(jot_get(before, "recipe"), rel))) return true;
     const char *whose = jot_word(jot_get(before, "recipe"), &t) ? jot_word_of(m, t) : "";
     bool shared = strcmp(whose, rel) != 0;
     for (int k = 0; k < 8; k++) { const Tree *l = list_of(before, LISTS[k][0]); for (size_t i = 0; i < l->n; i++) shared |= !own(l->p[i].is, whose, rel); }
@@ -140,7 +144,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         jot_set_text(m, fresh, was->p[i].key, c);
     }
     if (fresh->n) jot_set(m, manifest, "textures", fresh);
-    if (!whole) return;
+    if (!whole) return true;
     for (int k = 0; k < 9; k++) {
         Tree *l = jot_there(before, k < 8 ? LISTS[k][0] : "textures");
         if (!l || l->kind != (k < 8 ? JSON_LIST : JSON_OBJECT)) continue;
@@ -150,6 +154,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
     }
     Words now = made_files(m, manifest), then = made_files(m, before);
     for (size_t i = 0; i < then.n; i++) if (!duty_among(&now, then.p[i]) && !duty_among(removed, then.p[i]) && plain_file(then.p[i]) && !access(jot_fmt(m, "%s/%s", target, then.p[i]), F_OK)) PUSH(m, *removed, then.p[i]);
+    return true;
 }
 
 static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
@@ -211,9 +216,13 @@ Tree *duty_do_export(Duty *a) {
     service_swept(m, jot_fmt(m, "%s/.relay-art", a->root), 4, 0);
     if (why) return WRONG(a, "%s: %s", x.dir, why);
     Staged s = {a, x.target, {0}};
+    // One export at a time into a folder: the manifest of the second is made of the first's, and not of the one before both.
+    int held;
+    if (!folder_hold(m, x.target, "manifest.json", &held, &why)) return WRONG(a, "%s", why);
     Tree *v = NULL;
     bool ok = written(a, &x, &s, &v);
     clear(&s);
+    folder_let(held);
     return ok ? v : NULL;
 }
 
@@ -486,7 +495,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     if (r->place && whole && !x->godot && !scene(a, x, level, &ground, manifest)) return false;
     for (size_t i = 0; i < ground.n; i++) if (!stage(s, ground.p[i].name, ground.p[i].b.p, ground.p[i].b.n)) return false;
     Words removed = {0}, beside = {0};
-    merge(m, x->target, rel, whole, manifest, &removed);
+    if (!merge(a, x->target, rel, whole, manifest, &removed)) return false;
     if (kit) {
         GodotFiles write = {0};
         Words gone = {0};

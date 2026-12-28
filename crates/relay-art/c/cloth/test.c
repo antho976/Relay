@@ -4,8 +4,10 @@
 //   test race <n>     n falls at once from as many threads
 //   test wear <n>     clothes on a made-up body on n threads: each kind cut, let fall, trimmed with all there is, and swaying
 //   test spoilt <n>   the same coarse and in a hurry, with numbers and words no recipe would let through: each is made or told what is wrong
+//   test whole        buttons of faces with four corners, a hole of kilometres, a hem that comes down too low
 //   test sewn         cloth in every fold there is, and rows, ribbons and straps along it
 // run: falls
+// run: whole
 // run: fuzz 600
 // run: wear 1
 // run: spoilt 24
@@ -308,6 +310,50 @@ static int wear(unsigned threads) {
     printf("%zu of 13 clothes fell, %zu things put on them, %016llx\n", fell, good, (unsigned long long)sum);
     return fell < 10 || good < 100;
 }
+/// What the garment is drawn with is put on whole, a hem hangs where it was asked for, and a hole is within reach.
+static int hangs(void) {
+    Mem mem;
+    int bad = 0;
+    mem_open(&mem);
+    Mem *m = &mem;
+    // A block of six faces with four corners each is as large afterwards.
+    static const uint32_t FACES[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    V3s at = {0}; Ids from = {0}, corners = {0};
+    for (int i = 0; i < 8; i++) PUSH(m, at, v3((float)(i & 1), (float)(i >> 1 & 1), (float)(i >> 2)));
+    PUSH(m, from, 0u);
+    for (int f = 0; f < 6; f++) { for (int k = 0; k < 4; k++) PUSH(m, corners, FACES[f][k]); PUSH(m, from, (uint32_t)corners.n); }
+    const Mesh block = mesh_of_faces(m, at, from, corners);
+    const TrimSheet s = {.m = m};
+    const Mesh on_ = trim_plainly(&s, &block);
+    float all = 0.f;
+    for (size_t f = 0; f < faces_of(&on_); f++) { const uint32_t c = AT(on_.from, f); const V3 a = AT(on_.at, AT(on_.corners, c)); all += len(cross(sub(AT(on_.at, AT(on_.corners, c + 1)), a), sub(AT(on_.at, AT(on_.corners, c + 2)), a))) / 2.f; }
+    if (faces_of(&on_) != 12 || fabsf(all - 6.f) > 1e-3f) { printf("a button is scrambled: %zu faces, %g\n", faces_of(&on_), (double)all); bad = 1; }
+    // A hole far larger than its cloth.
+    const Figure f = person(m, 16);
+    const uint8_t worn = 1;
+    ClothFallen out;
+    RCut cut = {.is = CUT_SHEET};
+    D2s hole = {0};
+    static const double Q[4][2] = {{0., 0.}, {0.4, 0.}, {0.4, 0.3}, {0., 0.3}};
+    for (int i = 0; i < 4; i++) { PUSH(m, cut.sheet.outer, d2(Q[i][0], Q[i][1])); PUSH(m, hole, d2(Q[i][0] * 3e5, Q[i][1] * 3e5)); }
+    PUSH(m, cut.sheet.holes, hole);
+    const RClothFall holed = fall_of(cut, 0.05);
+    ClothFalls o = {.f = &holed, .on = &f.mesh, .worn = &worn, .n = 1, .whole = &f.mesh, .ask = {.place = at_bone, .spot = at_bone, .threads = 2}};
+    if (!cloth_fallen(m, &o, &out)) { printf("a hole of kilometres\n"); bad = 1; }
+    // Cloth that gives across its threads comes down lower than it was cut.
+    RWear w = wear_of(m, "skirt");
+    cut = (RCut){.is = CUT_WEAR, .wear = &w};
+    RClothFall fall = fall_of(cut, 0.014);
+    fall.quick = false; fall.time = 1.; fall.fabric.stretch = 60.; fall.fabric.shear = 4.;
+    o = (ClothFalls){.f = &fall, .on = &f.mesh, .worn = &worn, .body = &f, .whole = &f.mesh, .ask = {.place = at_bone, .spot = at_bone, .threads = 2}};
+    const Why why = cloth_fallen(m, &o, &out);
+    double want = 0., low = 1e9;
+    if (why || !cloth_hem_of(m, &w, &f, &o.ask, &want)) { printf("no skirt: %s\n", why ? why : "no hem"); return 1; }
+    for (size_t i = 0; i < out.pattern.lines.n; i++) if (!strcmp(AT(out.pattern.lines, i).name, "hem")) for (size_t k = 0; k < AT(out.pattern.lines, i).v.n; k++) low = least(low, AT(out.pattern.at, AT(AT(out.pattern.lines, i).v, k)).c[2]);
+    printf("a hem asked for at %.3f hangs at %.3f, of %zu points\n", want, low, out.pattern.at.n);
+    mem_close(&mem);
+    return bad || low < want - 0.03;
+}
 static int spoilt(unsigned n) {
     size_t fell = 0, good = 0;
     uint64_t sum = 7;
@@ -433,6 +479,7 @@ static int sewn(void) {
 
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
+    if (n > 1 && !strcmp(arg[1], "whole")) return hangs();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "wear")) return wear((unsigned)atoi(arg[2]));

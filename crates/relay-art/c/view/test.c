@@ -9,6 +9,8 @@
 // threads: shapes 8
 // threads: films 20
 #include <dirent.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -158,8 +160,50 @@ static int paths(int n) {
     printf("%d written, %d refused, %016llx\n", good, bad, (unsigned long long)h);
     return 0;
 }
+typedef struct { const char *root; _Atomic int *in; bool good; } Holder;
+static void *holds(void *of) {
+    Holder *h = of;
+    h->good = true;
+    for (int i = 0; i < 40; i++) {
+        Mem m;
+        mem_open(&m);
+        int held;
+        const char *why;
+        if (!folder_hold(&m, h->root, "kept/one.json", &held, &why)) h->good = false;
+        else { h->good &= atomic_fetch_add(h->in, 1) == 0; usleep(200); atomic_fetch_sub(h->in, 1); folder_let(held); }
+        mem_close(&m);
+    }
+    return NULL;
+}
+/// What is kept for the next call: one that is not there is none, one that cannot be read is told of, and one call at a time is at it.
+static void kept(void) {
+    char top[] = "/tmp/art-view-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    Json j;
+    bool is;
+    const char *why = NULL;
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    if (!folder_json(&m, top, "k/a.json", true, &j, &is, &why) || is) SAY("a file that is not there is none\n");
+    if (!folder_write(&m, top, "k/a.json", "[1]", 3, &why) || !folder_json(&m, top, "k/a.json", true, &j, &is, &why) || !is || j.n != 1) SAY("a list is read\n");
+    if (folder_json(&m, top, "k/a.json", false, &j, &is, &why) || !strstr(why, "nothing is written over it")) SAY("a list taken for an object\n");
+    if (!folder_write(&m, top, "k/a.json", "[1, ", 4, &why) || folder_json(&m, top, "k/a.json", true, &j, &is, &why)) SAY("half a file is taken for none\n");
+    if (folder_json(&m, top, "k", true, &j, &is, &why)) SAY("a folder is taken for no file\n");
+    if (!folder_ours(&m, top, "k/b.json", "image", &why)) SAY("what is not there may be written\n");
+    if (folder_ours(&m, top, "k/a.json", "image", &why)) SAY("half a file is taken for the tool's own\n");
+    if (!folder_write(&m, top, "k/b.json", "{\"level\": 3}", 12, &why) || folder_ours(&m, top, "k/b.json", "image", &why)) SAY("somebody's own file is taken for the tool's\n");
+    if (!folder_write(&m, top, "k/b.json", "{\"image\": \"b.png\"}", 18, &why) || !folder_ours(&m, top, "k/b.json", "image", &why)) SAY("the tool's own file is not known again\n");
+    _Atomic int in = 0;
+    Holder h[4];
+    pthread_t t[4];
+    for (int i = 0; i < 4; i++) { h[i] = (Holder){top, &in, false}; if (pthread_create(&t[i], NULL, holds, &h[i])) SAY("no thread\n"); }
+    for (int i = 0; i < 4; i++) { pthread_join(t[i], NULL); if (!h[i].good) SAY("two held one folder at once\n"); }
+    gone(top);
+    mem_close(&m);
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
+    if (!strcmp(argv[1], "paths")) kept();
     int n = atoi(argv[2]);
     return !strcmp(argv[1], "shapes") ? shapes(n) : !strcmp(argv[1], "films") ? films(n) : !strcmp(argv[1], "paths") ? paths(n) : 2;
 }

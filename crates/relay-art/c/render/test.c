@@ -517,6 +517,11 @@ static uint64_t fires(uint32_t n) {
         Flame *f = flame_new(&m, some(&s, 2.f), .1f, wide, burns);
         if (f) {
             if (f->parts > most) most = f->parts;
+            // Each place that burns is in a part that can be aimed for, and all the chances of a point in it come to one.
+            FlamePicks picks = flame_picks(f, some(&s, 9.f));
+            double chances = 0.;
+            for (size_t k = 0; k < all; k++) chances += (double)flame_chance(f, &picks, add(f->lo, mul(v3((float)(k % wide[0]) + .5f, (float)(k / wide[0] % wide[1]) + .5f, (float)(k / (wide[0] * wide[1])) + .5f), f->wide)));
+            if (fabs(chances * pow((double)f->wide, 3.) - 1.) > 1e-3) give_up("the chances of a fire's places are not one together");
             take(&sum, f->parts);
             for (int k = 0; k < 20; k++) {
                 V3 p = some(&s, 4.f);
@@ -530,7 +535,7 @@ static uint64_t fires(uint32_t n) {
         }
         mem_close(&m);
     }
-    if (n >= 100 && most <= FLAME_PARTS) give_up("no fire of more parts than are aimed for");
+    if (n >= 100 && most != FLAME_PARTS) give_up("no fire of as many parts as there may be");
     return sum.h;
 }
 

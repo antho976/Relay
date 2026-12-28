@@ -10,6 +10,14 @@ bool folder_inside(Mem *m, const char *root, const char *rel, const char **real,
 bool folder_read(Mem *m, const char *root, const char *rel, Bytes *out, const char **why);
 /// The folders it lies in are made too; an old file is whole until the new one is. `why` says which file.
 bool folder_write(Mem *m, const char *root, const char *rel, const void *bytes, size_t n, const char **why);
+/// A file of JSON the tool keeps for the next call. One that is not there is no fault (`is` false); one that is there and cannot be read, or is no list
+/// or object as `list` says, is: `why` says so, and whoever asks writes nothing over it, for somebody's work is in it.
+bool folder_json(Mem *m, const char *root, const char *rel, bool list, Json *out, bool *is, const char **why);
+/// Whether `rel` may be written as a file of the tool's own: nothing lies there, or a JSON object with `key` in it, as the tool writes them.
+bool folder_ours(Mem *m, const char *root, const char *rel, const char *key, const char **why);
+/// The folder `rel` lies in, for one call at a time, of whatever process: nobody else comes past this before folder_let, or the process's end. No file is made for it.
+bool folder_hold(Mem *m, const char *root, const char *rel, int *held, const char **why);
+void folder_let(int held);
 /// The folder a file lies in, made if it is not there.
 bool folder_make(Mem *m, const char *root, const char *rel, const char **dir, const char **why);
 

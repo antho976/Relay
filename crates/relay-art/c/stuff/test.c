@@ -102,7 +102,8 @@ static void lock(const void *laid, V3 p, V3 n, float long_, float out[5]) { cons
 static void scale(const void *laid, V3 p, V3 n, float out[4]) { const float *k = laid; for (int i = 0; i < 4; i++) out[i] = p.c[i % 3] * n.c[2] * k[i]; }
 static const Pelt PELT = {.lie = lie, .of_place = as_it_is, .leather = leather, .ear_deep = across, .in_ear = across, .at_eye = as_it_is, .in_eye = across, .coat_at = coat_at, .between = across, .lock = lock, .scale = scale, .nap = scale,
     .size = 0.8f, .ear_out = {{0.f, 0.f, 1.f}}, .ball = 0.02f, .fang = 0.03f, .ear = 0.1f, .eye = 0.02f, .lids = 0.03f, .toed = true, .toe = 0.02f, .kind = "wolf"};
-static const Pelt *pelt_of(const void *b, const RBeast *of) { (void)b; (void)of; return &PELT; }
+static Pelt second;
+static const Pelt *pelt_of(const void *b, const RBeast *of) { (void)b; return of->of && recipe_is(of->of->kind, "cat") ? &second : &PELT; }
 static const void *strewn(const void *b, Mem *m, const RBeast *of, PeltRow row, V3s at, Tris tris, Floats px, unsigned threads) {
     (void)b; (void)of; (void)threads;
     float *k = room(m, 5 * sizeof *k);
@@ -119,6 +120,8 @@ static void kit_up(Kit *k) {
     memset(k, 0, sizeof *k);
     mem_open(&k->mem);
     Mem *m = &k->mem;
+    second = PELT;
+    second.size = 0.3f;
     k->tiles = room(m, sizeof *k->tiles);
     grain_open(k->tiles);
     k->scans = scan_open(m);
@@ -511,8 +514,61 @@ static int torn(void) {
     return !good;
 }
 
+/// Two beasts in one stuff each have their own hide, however many there are.
+static int hides(void) {
+    Kit k;
+    kit_up(&k);
+    Mem m;
+    mem_open(&m);
+    const Shape_ *s = shape(&m);
+    uint64_t h[4];
+    static RBeastRecipe all[4][6];
+    for (int two = 0; two < 4; two++) {
+        const int beasts = two < 2 ? 2 : 6;
+        RLayers l = {0};
+        for (int i = 0; i < beasts; i++) {
+            RField *is = room(&m, sizeof *is);
+            memset(is, 0, sizeof *is);
+            is->is = FIELD_PELT;
+            all[two][i] = (RBeastRecipe){.kind = recipe_words(two % 2 && i == beasts - 1 ? "cat" : "wolf"), .seed = (uint32_t)i};
+            is->pelt.of = (RBeast){.of = &all[two][i]};
+            is->pelt.is_ = PELT_IS_ALONG;
+            RLayer x;
+            memset(&x, 0, sizeof x);
+            x.rough = is;
+            PUSH(&m, l, x);
+        }
+        const RLayers *of[SLOTS] = {&l, &l, &l, &l};
+        h[two] = both(s, of, NULL, &k, "hides", two);
+    }
+    mem_close(&m);
+    kit_down(&k);
+    const bool same = h[0] == h[1] || h[2] == h[3];
+    if (same) printf("a second beast has the first one's hide\n");
+    return same;
+}
+/// A cut that goes on for ever, or lies nowhere, ends.
+static int cuts(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    enum { WIDE = 16 };
+    GrainMarks marks = {0}; Ids faces = {0}, piece = {0}, slot = {0}; Floats large = {0};
+    for (int i = 0; i < WIDE * WIDE; i++) PUSH(m, faces, 0u);
+    for (int i = 0; i < WIDE * WIDE / 4; i++) PUSH(m, marks, ((GrainMark){{1, 1}, 255}));
+    PUSH(m, piece, 0u); PUSH(m, slot, 0u); PUSH(m, large, 1.f);
+    GrainRuns runs = {0};
+    PUSH(m, runs.across, 0); PUSH(m, runs.end, 0.f); PUSH(m, runs.close, 1.f); PUSH(m, runs.turn, ((GrainTurn){{0, 0, 0}}));
+    static const float FAR[] = {1e30f, INFINITY, NAN};
+    for (int i = 0; i < 3; i++) PUSH(m, runs.cuts, ((GrainCut){{{0.f, 0.f}}, {{FAR[i], 0.f}}, {{0.f, 1.f}}}));
+    Bytes out = {0};
+    Wrong w;
+    const bool good = grain_compose(m, marks, faces, WIDE, &runs, piece, slot, large, 4, false, 1, &out, &w);
+    mem_close(m);
+    if (!good) printf("no small picture: %s\n", w.why);
+    return !good;
+}
 int main(int n, char **arg) {
-    if (n > 1 && !strcmp(arg[1], "all")) return torn() || all();
+    if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || all();
     if (n > 2 && !strcmp(arg[1], "fields")) return fields((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoil((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

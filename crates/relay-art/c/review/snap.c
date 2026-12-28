@@ -221,13 +221,11 @@ static bool says_no(const Doc *d) { return stuff_doc_is(stuff_doc_get(d, "ok"), 
 static const char *folder_of(Mem *m, const char *rel) { return ask_say(m, ".relay-art/snap/%s", of_recipe(m, rel)); }
 /// The snapshots there are of a recipe, oldest first; none where the file is none.
 static bool snaps(Mem *m, const char *root, const char *rel, Doc **out, const char **why) {
-    const char *real_;
-    Bytes b;
     Json j;
-    JsonWrong w;
+    bool is;
     *out = stuff_doc_list(m);
-    if (!folder_inside(m, root, folder_of(m, rel), &real_, why)) return false;
-    if (folder_read(m, root, ask_say(m, "%s/snaps.json", folder_of(m, rel)), &b, why) && json_read(m, b.p, b.n, &j, &w) && j.kind == JSON_LIST) *out = stuff_doc(m, &j);
+    if (!folder_json(m, root, ask_say(m, "%s/snaps.json", folder_of(m, rel)), true, &j, &is, why)) return false;
+    if (is) *out = stuff_doc(m, &j);
     return true;
 }
 static const char *thumb_of(Mem *m, const char *rel, const Doc *id, const Doc *name) { const char *n = word(m, name); return ask_say(m, "%s/%s-%s.png", folder_of(m, rel), written(m, id), plain(m, n, strlen(n))); }
@@ -289,6 +287,7 @@ Doc *snap_since(Mem *m, Star *s, const char *root, const char *rel, const char *
     return v;
 }
 static const char *text_at(Mem *m, const Json *req, const char *k) { const Json *j = json_get(req, k); return j && j->kind == JSON_TEXT ? ask_say(m, "%.*s", (int)j->n, j->text) : NULL; }
+static Doc *keep_(Mem *m, const char *root, const char *rel, const char *label, SnapPrints now, Doc *v);
 Doc *snap_call(Mem *m, Star *s, const char *root, const Json *req, const SnapMaker *k) {
     const char *rel = text_at(m, req, "path"), *with = text_at(m, req, "against"), *label = text_at(m, req, "label"), *why;
     const Json *names = json_get(req, "meant"), *keep = json_get(req, "keep");
@@ -296,6 +295,7 @@ Doc *snap_call(Mem *m, Star *s, const char *root, const Json *req, const SnapMak
     SnapPrints now = {0};
     Bytes text;
     Doc *all, *bad = NULL, *v;
+    int held;
     if (!rel) rel = text_at(m, req, "recipe");
     if (!rel) return folder_fail(m, "snap needs path: a recipe");
     if (folder_figure(rel)) return folder_fail(m, "snap keeps what a recipe makes; a file is its own copy");
@@ -307,7 +307,16 @@ Doc *snap_call(Mem *m, Star *s, const char *root, const Json *req, const SnapMak
     if (keep && keep->kind == JSON_FALSE) return v;
     if (!now_(m, root, rel, k, &now, &bad)) return bad;
     if (!now.n) return folder_fail(m, ask_say(m, "%s makes nothing to keep: no asset has done()", rel));
-    Doc *things = stuff_doc_list(m), *was = NULL, *one = stuff_doc_object(m);
+    // Two at once: the second reads what the first wrote.
+    if (!folder_hold(m, root, ask_say(m, "%s/snaps.json", folder_of(m, rel)), &held, &why)) return folder_fail(m, why);
+    v = keep_(m, root, rel, label, now, v);
+    folder_let(held);
+    return v;
+}
+static Doc *keep_(Mem *m, const char *root, const char *rel, const char *label, SnapPrints now, Doc *v) {
+    const char *why;
+    Doc *all, *things = stuff_doc_list(m), *was = NULL, *one = stuff_doc_object(m);
+    if (!snaps(m, root, rel, &all, &why)) return folder_fail(m, why);
     for (size_t i = 0; i < now.n; i++) stuff_doc_add(m, things, now.p[i].said);
     // Nothing is another: the last one stays, and its label may change.
     uint64_t id = 0, last;

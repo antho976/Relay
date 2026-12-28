@@ -6,6 +6,7 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <strings.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -95,6 +96,46 @@ bool folder_write(Mem *m, const char *root, const char *rel, const void *bytes, 
     if (!file_save(path, bytes, n, &w)) { *why = ask_say(m, "%s: %s", rel, errno ? error(m, errno) : w.why); return false; }
     return true;
 }
+
+bool folder_json(Mem *m, const char *root, const char *rel, bool list, Json *out, bool *is, const char **why) {
+    const char *path;
+    Bytes b;
+    JsonWrong w;
+    struct stat s;
+    *is = false;
+    if (!folder_inside(m, root, rel, &path, why)) return false;
+    if (stat(path, &s) && (errno == ENOENT || errno == ENOTDIR)) return true;
+    if (!folder_read(m, root, rel, &b, why)) return false;
+    if (!json_read(m, b.p, b.n, out, &w) || out->kind != (list ? JSON_LIST : JSON_OBJECT)) {
+        *why = ask_say(m, "%s cannot be read any more, so nothing is written over it: mend it by hand, or move it away to begin a new one", rel);
+        return false;
+    }
+    *is = true;
+    return true;
+}
+bool folder_ours(Mem *m, const char *root, const char *rel, const char *key, const char **why) {
+    const char *path;
+    Bytes b;
+    Json j;
+    JsonWrong w;
+    struct stat s;
+    if (!folder_inside(m, root, rel, &path, why)) return false;
+    if (stat(path, &s) || (folder_read(m, root, rel, &b, why) && json_read(m, b.p, b.n, &j, &w) && j.kind == JSON_OBJECT && json_get(&j, key)->kind != JSON_NULL)) return true;
+    *why = ask_say(m, "%s is there already and is not one this call wrote: it would be written over. Say another out", rel);
+    return false;
+}
+bool folder_hold(Mem *m, const char *root, const char *rel, int *held, const char **why) {
+    const char *dir;
+    *held = -1;
+    if (!folder_make(m, root, rel, &dir, why)) return false;
+    int f = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC), e = f < 0 ? errno : 0;
+    while (f >= 0 && flock(f, LOCK_EX) && (e = errno) == EINTR) e = 0;
+    // A drive that knows no locks (some of a network's) is written to as before.
+    if (f < 0) { *why = ask_say(m, "%s: %s", rel, error(m, e)); return false; }
+    *held = f;
+    return true;
+}
+void folder_let(int held) { if (held >= 0) close(held); }
 
 Doc *folder_fail(Mem *m, const char *why) {
     Doc *d = stuff_doc_object(m), *e = stuff_doc_object(m);

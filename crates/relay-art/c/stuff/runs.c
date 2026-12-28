@@ -387,6 +387,8 @@ static void fade(Mem *own, Composing *c) {
         float along = hypotf(b[0] - a[0], b[1] - a[1]), into[2] = {d[0] - (a[0] + b[0]) / 2.f, d[1] - (a[1] + b[1]) / 2.f}, l = fmost(hypotf(into[0], into[1]), 1e-6f);
         for (int k = 0; k < 2; k++) into[k] = into[k] * 0.45f / l;
         float steps = fmost(ceilf(along * 2.f), 1.f);
+        // One that lies nowhere, or goes on for ever, is on no picture.
+        if (!(steps < 1e7f)) continue;
         for (size_t k = 0, last = place((double)steps); k <= last; k++) {
             size_t p[2];
             for (int j = 0; j < 2; j++) p[j] = place((double)fmost(a[j] + (b[j] - a[j]) * (float)k / steps + into[j], 0.f));

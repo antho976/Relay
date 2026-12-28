@@ -322,6 +322,44 @@ static int calls(int n) {
     printf("%d of %d answered, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }
+/// Every match kept has a number of its own, though one is asked again; and what is kept and cannot be read is told of and left as it is.
+static void numbered(const char *top) {
+    static const char *const OF = "nmnk";
+    static const char KEPT[] = ".relay-art/match/mine.json", HALF[] = "{\"looks\": [{\"id\": 1";
+    Mem m;
+    mem_open(&m);
+    Star *star = star_open(&m, NULL);
+    const char *why;
+    Bytes b;
+    Json j;
+    JsonWrong w;
+    for (int i = 0; i < 4; i++) {
+        Rgbas px = {0};
+        Bytes file;
+        Wrong bad;
+        PngAsk ask = {.wide = 32, .high = 32, .kind = PNG_RGBA, .bits = 8};
+        for (int p = 0; p < 32 * 32; p++) PUSH(&m, px, ((Rgba){{(uint8_t)(i == 3 ? 200 : 20 * OF[i] % 251), 90, 30, (uint8_t)(abs(p % 32 - 16) < 6 + i && abs(p / 32 - 16) < 9 ? 255 : 0)}}));
+        if (!png_write(&m, &ask, px.p, 32 * 32 * 4, &file, &bad)) SAY("%s\n", bad.why);
+        if (i != 2 && !folder_write(&m, top, ask_say(&m, "%c.png", OF[i]), file.p, file.n, &why)) SAY("%s\n", why);
+        if (!i && !folder_write(&m, top, "mine.png", file.p, file.n, &why)) SAY("%s\n", why);
+    }
+    const MatchMaker k = {NULL, thing};
+    for (int i = 0; i < 5; i++) {
+        const char *a = ask_say(&m, "{\"reference\":\"%c.png\",\"mine\":\"mine.png\"}", OF[i % 4]);
+        if (i == 4 && !folder_write(&m, top, KEPT, HALF, sizeof HALF - 1, &why)) SAY("%s\n", why);
+        if (!json_read(&m, a, strlen(a), &j, &w)) SAY("%s\n", a);
+        if (stuff_doc_is(stuff_doc_get(match_call(&m, star, top, &j, &k, 2), "ok"), JSON_FALSE) != (i == 4)) SAY("match %d: %s\n", i, i == 4 ? "what cannot be read is no matter" : "refused");
+        if (!folder_read(&m, top, KEPT, &b, &why)) SAY("%s\n", why);
+        if (i == 4) { if (b.n != sizeof HALF - 1 || memcmp(b.p, HALF, b.n)) SAY("what could not be read was written over\n"); break; }
+        if (!json_read(&m, b.p, b.n, &j, &w)) SAY("what is kept cannot be read\n");
+        const Doc *all = stuff_doc_get(stuff_doc(&m, &j), "looks");
+        for (size_t x = 0; x < all->of.n; x++) for (size_t y = 0; y < x; y++) {
+            uint64_t p = 0, q = 0;
+            if (!stuff_doc_u64(stuff_doc_get(all->of.p[x].is, "id"), &p) || !stuff_doc_u64(stuff_doc_get(all->of.p[y].is, "id"), &q) || p == q) SAY("two matches of one number\n");
+        }
+    }
+    mem_close(&m);
+}
 static int matches(int n) {
     static const char *const ASKS[] = {"{\"reference\":\"a.png\",\"path\":\"a.star\",\"asset\":\"SM_A\"}", "{\"reference\":\"b.png\",\"path\":\"a.star\",\"asset\":\"SM_AB\",\"turn\":20,\"against\":1}", "{\"reference\":\"a.png\",\"mine\":\"b.png\",\"mine_says\":{\"box\":[0.1,0.1,0.9,0.9]}}",
         "{\"reference\":\"a.png\",\"path\":\"a.star\",\"asset\":\"SM_ABC\",\"landmarks\":{\"Gold\":[0.4,0.3],\"Glass\":[0.6,0.7],\"logo_hair\":[0.5,0.5]},\"tilt\":3}", "{\"reference\":\"b.png\",\"path\":\"a.star\",\"asset\":\"SM_NONE\",\"lens\":35}", "{\"reference\":\"b.png\",\"mine\":\"b.png\",\"mask\":\"a.png\",\"against\":false}"};
@@ -330,6 +368,7 @@ static int matches(int n) {
     uint64_t h = 1;
     int good = 0;
     if (!mkdtemp(top)) SAY("no folder to be had\n");
+    numbered(top);
     for (int i = 0; i < n; i++) {
         Mem m;
         mem_open(&m);

@@ -167,7 +167,12 @@ Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, co
     JsonWrong w;
     // Two exports of one daemon at once: the second reads what the first wrote.
     service_lock(a->s, SERVICE_RECORDS);
-    if (!service_read(m, path, false, &b)) { const Tree *v = jot_read(m, (Text){(const char *)b.p, b.n}, &w); if (v && jot_get(v, "accepted")->kind == JSON_LIST) before = jot_get(v, "accepted"); }
+    if (!service_read(m, path, false, &b)) {
+        const Tree *v = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
+        // One that cannot be read holds the reasons somebody gave: it is not written over.
+        if (!v || v->kind != JSON_OBJECT) { service_unlock(a->s, SERVICE_RECORDS); return WRONG(a, "%s cannot be read any more, so nothing is written over it: mend it by hand, or move it away to begin a new one", RECORD); }
+        if (jot_get(v, "accepted")->kind == JSON_LIST) before = jot_get(v, "accepted");
+    }
     for (size_t i = 0; i < now->taken.n; i++) { Tree *e = entry(m, &now->taken.p[i]); jot_set(m, e, "recipe", jot_words(m, jot_t(recipe))); jot_push(m, fresh, e); }
     for (size_t i = 0; i < before->n; i++) {
         const Tree *e = before->p[i].is;
