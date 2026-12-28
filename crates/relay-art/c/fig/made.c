@@ -303,7 +303,7 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *
     struct FigHair *hair = NULL; size_t strips = 0;
     if (fig_hairy(r) && !fig_hair(m, r, n, &f, out->lods, shares, &hair, &strips, at, why)) return false;
     // So is hair, and whether it swings is known now that it has grown.
-    if (out->unmade.n && f.clips.n) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) return fig_made(m, r, n, &(FigWant){0}, out, at, why);
+    if (out->unmade.n && f.clips.n && r->draft != DRAFT_IS) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) return fig_made(m, r, n, &(FigWant){0}, out, at, why);
     if (r->done && r->done->tris.is) {
         size_t many = r->done->tris.v > strips + 100 ? r->done->tris.v - strips : 100;
         *at = r->span;
