@@ -68,6 +68,7 @@ const GARMENTS: &[&str] = &[
     "cloth.wear('tshirt', on=f, step=.018, pieces={'front': [(0, 0), (.5, 0), (.45, .6), (.05, .6)], 'sleeve': [(0, 0), (.4, 0), (.4, .2), (0, .2)]})", "cloth.wear('tshirt', on=f, step=.02, cuts=[('hem', (0, 0, 1.0), (0, .1, -1))])", "cloth.wear('shirt', on=f, step=.02, cuts=[('cuff', 'lowerarm_l', (1, 0, 0))])",
     "cloth.wear('apron', on=f)", "cloth.wear('shawl', on=f)", "cloth.wear('neckcloth', on=f)", "cloth.wear('neckerchief', on=f)",
     "cloth.hang(.42, along=['upperarm_l:.5+0,-.06,0', 'upperarm_l:.1', 'spine_05@150', 'neck_01@180', 'spine_05@-150', 'upperarm_r:.1', 'upperarm_r:.5+0,-.06,0'], on=f, w=1.5, fabric='wool')",
+    "cloth.hang(.4, along=['head+0,-.12,.05', 'spine_03+0,-.1,0'], on=f, step=.03)",
     "cloth.hang(.9, along=['clavicle_l:.6', 'neck_01@180', 'clavicle_r:.6'], on=f, step=.03)", "cloth.scarf(on=f, h=.3, step=.02)", "cloth.scarf(on=f, h=.2, step=.02, folds=2)",
 ];
 /// GARMENTS=coat,hood for those with one of these words in them; BODY=2 for one body.

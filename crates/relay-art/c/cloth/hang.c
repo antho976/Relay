@@ -165,7 +165,7 @@ static Why top(Mem *m, const RHang *h, const Figure *body, const Things *things,
         AT(line, i).c[2] = z;
         for (int k = 0; k < 120; k++) if (deep(things, dadd(AT(line, i), dmul(AT(away, i), k * 0.0025))) >= gap) { AT(aside, i) = k * 0.0025; break; }
     }
-    aside = slant(m, round, aside, 0.7);
+    aside = slant(m, along, aside, 0.7);
     for (size_t i = 0; i < line.n; i++) AT(line, i) = dadd(AT(line, i), dmul(AT(away, i), AT(aside, i)));
     Reals far = run_of(m, line, false);
     double whole_ = AT(far, far.n - 1);
