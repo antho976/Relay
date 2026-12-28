@@ -383,15 +383,15 @@ static void touches(void *of, size_t from, size_t to) {
         }
     }
 }
-/// Points along the edges of each piece but the largest, no further apart than `step`.
-static Spots strewn(Work *w, float step, uint32_t most_) {
+/// Points along the edges of each piece but the largest, or of that alone, no further apart than `step`.
+static Spots strewn(Work *w, float step, uint32_t most_, bool alone_) {
     Mem *m = w->m;
     const ProbeForm *o = w->o;
     Spots l = {0};
     for (size_t e = 0; e < w->e.ends.n; e++) {
         const Edge x = w->e.ends.p[e];
         const uint32_t p = AT(o->piece, edge_face(w, e, 0));
-        if (p == most_) continue;
+        if ((p == most_) != alone_) continue;
         const V3 a = AT(o->mesh.at, x.v[0]), b = AT(o->mesh.at, x.v[1]);
         const size_t n = place((double)leastf(ceilf(len(sub(a, b)) / step), 40.f));
         for (size_t i = 0; i < (n ? n : 1); i++) PUSH(m, l, ((Spot){lerp(a, b, n ? (float)i / (float)n : 0.f), p}));
@@ -415,7 +415,7 @@ static void loose(Work *w) {
     if (n < 2) return;
     for (size_t i = 1; i < n; i++) if (o->pieces.p[i].area > o->pieces.p[largest].area) largest = (uint32_t)i;
     Touch t = {.w = w, .reach = mostf(0.002f * o->big, 0.001f)};
-    t.at = strewn(w, mostf(0.004f * o->big, 0.001f), largest);
+    t.at = strewn(w, mostf(0.004f * o->big, 0.001f), largest, false);
     SIZED(m, t.own, t.at.n / TOUCHES + 1);
     for (size_t i = 0; i < t.own.n; i++) { t.own.p[i] = (Own){0}; mem_open(&t.own.p[i].mem); }
     share(t.at.n, TOUCHES, w->threads, touches, &t);
@@ -459,10 +459,18 @@ static void loose(Work *w) {
     FILL(asked, 0);
     SIZED(m, points, groups.n);
     FILL(points, 0);
-    if (groups.n > 1) for (size_t i = 0; i < t.at.n; i++) AT(points, AT(slot, AT(group, t.at.p[i].piece)))++;
-    for (size_t i = 0; groups.n > 1 && i < t.at.n; i++) {
+    // The largest piece is mostly in the main group, of which nothing is asked. Where it is not, its points are wanted too.
+    Spots asks = t.at;
+    if (AT(slot, AT(group, largest)) != main_) {
+        const Spots more = strewn(w, mostf(0.004f * o->big, 0.001f), largest, true);
+        asks = (Spots){0};
+        for (size_t i = 0; i < t.at.n; i++) PUSH(m, asks, t.at.p[i]);
+        for (size_t i = 0; i < more.n; i++) PUSH(m, asks, more.p[i]);
+    }
+    if (groups.n > 1) for (size_t i = 0; i < asks.n; i++) AT(points, AT(slot, AT(group, asks.p[i].piece)))++;
+    for (size_t i = 0; groups.n > 1 && i < asks.n; i++) {
         enum { ASKS = 300 };
-        const Spot s = t.at.p[i];
+        const Spot s = asks.p[i];
         const uint32_t g = AT(group, s.piece), k = AT(slot, g);
         if (k == main_ || groups.p[k].low <= w->floor + 0.002f || AT(asked, k)++ % (points.p[k] / ASKS + 1)) continue;
         const Others x = {w, &group, g};

@@ -271,6 +271,17 @@ static void again(unsigned threads) {
       const Bytes b = written(m, &l, NULL, false, NULL);
       told(m, &b, threads, &o);
       hold(o.s.pieces.n == 5202 && !found(&o, "inside_out"), "the inner wall of a hollow ball is told of as inside out when there are thousands of pieces"); }
+    // The largest piece by itself, 1 cm from two that are more together.
+    { Parts l = {0}; Part p = {.name = "a"};
+      box(m, &p, v3(0.f, 0.f, .1f), v3(.3f, .3f, .4f), 4, false, .02f);
+      box(m, &p, v3(.31f, 0.f, 0.f), v3(.59f, .28f, .28f), 4, false, .2f);
+      box(m, &p, v3(.5901f, 0.f, 0.f), v3(.87f, .28f, .28f), 4, false, .4f);
+      PUSH(m, l, p);
+      const Bytes b = written(m, &l, NULL, false, NULL);
+      told(m, &b, threads, &o);
+      const ProbeFind *f = found(&o, "in_air");
+      printf("the largest in the air: %s\n", f ? f->message : "nothing");
+      hold(f && fabsf(AT(f->at, 0).much - .01f) < 1e-4f, "how far the largest piece hangs from the others is not so"); }
     mem_close(m);
 }
 static void spoilt(uint32_t many, unsigned threads) {
