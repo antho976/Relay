@@ -4,14 +4,14 @@ name: relay-art
 # as errors, every part's own test under the checkers for memory, unwritten memory, undefined arithmetic and threads, what the
 # fuzzer ever found, and whole recipes against what they gave before.
 #
-# ubuntu-latest is 26.04: clang 21 and gcc 15, and no older image will do (#embed). Its glibc 2.43 works out cosh, sinh, tanh,
-# exp2 and hypot otherwise in the last bit than the developer machine's 2.44, where c/answers was written, so exact answers are
-# asked for only where c/answers/libm.sh finds the same maths. Elsewhere the program is held against the one of the commit before it,
+# ubuntu-latest is 26.04: clang 21 and gcc 15, and no older image will do (#embed). Its glibc 2.43 works out cosh, sinh
+# and tanh otherwise in the last bit than the developer machine's 2.44, where c/answers was written, so exact answers bind
+# only where c/answers/libm.sh finds the same maths. Everywhere else the program is held against the one of the commit before it,
 # built and asked on the same machine (c/SWITCH.md, "What CI can judge").
 
 on:
   push:
-    branches: [main, art-c-switch]
+    branches: [main]
     paths:
       - "crates/relay-art/**"
       - "scripts/art/**"
@@ -92,6 +92,32 @@ jobs:
       - name: Build
         run: BUILD=gcc c/check.sh
 
+  # Arch has the developer machine's glibc, but built for any x86-64: two functions round otherwise (libm.sh names them), and most files are the same all the
+  # same. So what differs here is told, and is a fault only where libm.sh finds nothing that does.
+  answers:
+    name: What the Rust answered
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: archlinux:base-devel
+    steps:
+      - name: git, clang and python
+        run: pacman -Syu --noconfirm --needed git clang python && clang --version | head -1 && ldd --version | head -1
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: crates/relay-art/target/kept
+          key: relay-art-c-arch-${{ hashFiles('crates/relay-art/c/**/*.[ch]') }}
+          restore-keys: relay-art-c-arch-
+      - name: Hold
+        run: |
+          c/art/build.sh $PWD/target/relay-art
+          same=0; c/answers/libm.sh || same=$?
+          MINUTES=30 c/answers/answers.py hold target/relay-art textures.star validate.star home.star sculpt.star modelling.star && exit
+          [ $same = 1 ] && echo "::warning::files differ from the written answers, and so does this machine's maths: hold it on the machine of c/answers/libm.txt"
+
   # The parts are shared out over the machines by turns, so that a new folder of c/ is in one of them by itself; the last one plays what the fuzzer found.
   check:
     name: Checks, ${{ matrix.part }}
@@ -147,10 +173,6 @@ jobs:
           node ../../../../scripts/art/validate-glb.mjs ../glb/unreal ../glb/godot
       - name: gcc's program and clang's say the same
         run: c/answers/two.sh target/by-clang/relay-art target/by-gcc/relay-art textures.star validate.star
-      - name: What the Rust answered, where the maths is the same
-        run: |
-          if c/answers/libm.sh; then MINUTES=20 c/answers/answers.py hold target/by-clang/relay-art textures.star validate.star home.star sculpt.star modelling.star
-          else [ $? = 1 ]; fi
       # A change that is meant to change files says so in its message, in a line that begins "Other files:"; what differs is told all the same.
       - name: What the commit before it answers
         env:
@@ -160,5 +182,5 @@ jobs:
           git cat-file -e "$base:crates/relay-art/c/art/build.sh" 2> /dev/null || { echo "no C in $base: nothing to hold it against"; exit; }
           mkdir -p target/base && git -C ../.. archive "$base" crates/relay-art/c crates/relay-art/src crates/relay-art/assets | tar x -C target/base
           KEPT=$PWD/target/kept target/base/crates/relay-art/c/art/build.sh "$PWD/target/base/relay-art"
-          MINUTES=15 c/answers/two.sh target/base/relay-art target/by-clang/relay-art textures.star validate.star home.star sculpt.star modelling.star && exit
+          MINUTES=12 c/answers/two.sh target/base/relay-art target/by-clang/relay-art textures.star validate.star home.star sculpt.star modelling.star && exit
           git log --format=%B "$base..HEAD" | grep '^Other files:' || exit 1
