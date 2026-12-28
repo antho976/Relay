@@ -1,4 +1,4 @@
-Pleats, gathers, ruffles, tiers, puffed sleeves. Not dropped but folded as cut: a third of a second each, no fold through another.
+Pleats, gathers, ruffles, tiers, puffed sleeves: quick, folded as cut.
 cloth.skirt(h=.45, on=f)              pleated, from the waist under a band; along="hips" "bust" "thigh:.3" ..: from there
 cloth.frill(along, h=.05, on=f)       a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
 garment.frill("cuff", h=.05)          the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front

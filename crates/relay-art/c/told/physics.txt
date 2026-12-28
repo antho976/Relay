@@ -1,4 +1,4 @@
-Things that weigh what they are made of. Mass comes from volume and material name (steel, gold, oak, stone,
+Mass comes from volume and material name (steel, gold, oak, stone,
 brick, glass, wax, cloth, flesh, ..; WroughtIron and OakPlanks are understood); say made_of="oak" or mass=3.2 when it is not.
 Metres, kilograms, seconds, newtons; +Z up.
 

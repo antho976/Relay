@@ -1,4 +1,4 @@
-Textures by code. No UVs to lay, no picture to draw: say what each material is.
+Say what each material is; UVs lay themselves.
 
 a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ...)   # before .done(); f.texture(...) on a Figure
   mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.

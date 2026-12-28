@@ -1,4 +1,4 @@
-Furniture and rooms, each piece one call: joined board by board, painted, with wear where hands and feet go.
+Furniture and rooms, painted and worn, each piece one call.
 A piece: room.<thing>(style, kind, ...)   style: medieval modern worn scifi
   room.chair     chair armchair stool bench office            room.sofa     n= seats
   room.table     dining round side coffee counter             room.desk     writing work (pedestals of drawers)

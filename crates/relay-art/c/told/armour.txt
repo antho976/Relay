@@ -1,4 +1,4 @@
-Plates that fit the body they are made on, and ornament that fits what it is drawn on. Order matters: body, then
+Plates and ornament. Order matters: body, then
 what is worn under, then armour, then cloth over it (cloth.tabard(.8, on=f) falls on the plates).
 ```
 f = Figure("SK_Knight")
