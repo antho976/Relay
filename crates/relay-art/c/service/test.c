@@ -179,7 +179,7 @@ static const Tree *adopting(Service *v, Mem *m, const char *root, const char *sa
 static void adopts(void) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
-    Bytes b;
+    Bytes b = {0};
     Wrong w;
     mem_open(&m);
     const char *root = work_in(&m, dir);
