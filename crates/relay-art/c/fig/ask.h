@@ -18,6 +18,7 @@ typedef struct FigAsk {
     bool (*part)(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why);
     bool (*shape)(void *of, Mem *m, const RShape *s, Mesh *out, const char **why);
     bool (*bytes)(void *of, Text path, Bytes *out, const char **name);      // a file that was read and its name without its end; may be NULL
+    void (*files)(void *of, uint8_t key[32]);                               // of every model file the recipe reads; may be NULL
     struct Hollows *hollows;
     const FigPaint *paint;
     const StuffHelp *stuffs;
@@ -38,7 +39,7 @@ struct Figure *fig_room(Mem *m);                                        // where
 /// `ask` keeps. `unmade`: the clips left out, by name. Those two may be NULL.
 bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why);
 /// The same with its sparser versions, `many` of them in `lods`, `lent` what each has of the pictures of what hangs on it (NULL: nothing), and what its
-/// materials are beyond their pictures. `key`: the same only for a figure made of the same.
+/// materials are beyond their pictures. `key`: the same only for a figure made of the same, as who asks for it puts there (make/figure.c).
 typedef struct { struct Figure *is, *lods; size_t many; FigMaps maps, *lent; RStuffs worn; uint8_t key[32]; } FigAll;
 bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why);
 bool fig_whole_file(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Bytes *glb, FigNotes *unmade, RSpan *at, const char **why);

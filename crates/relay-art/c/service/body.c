@@ -1,6 +1,7 @@
 // See body.h.
 //
-// Not the Rust, on purpose: figures are made one after another, each on all threads, and none is kept from one call to the next.
+// Not the Rust, on purpose: figures are made one after another, each on all threads. What took long is kept whole on the shelf (make/figure.c),
+// for the Rust keeps its body, its clips and what swings each by itself.
 #include "service/body.h"
 #include "groom/maps.h"
 #include <dirent.h>
@@ -88,9 +89,21 @@ bool duty_bodies(Duty *a, const char *rel, const Made *of, const Words *only, bo
     return true;
 }
 Tree *duty_measured(Duty *a, const DutyBody *b) {
+    // What was found of it once is found of it again in whatever process: for a clip of many frames that takes longer than all else.
+    Shelf *shelf = &a->tool->shelf;
+    ShelfKey key;
+    Bytes there;
+    JsonWrong w;
+    memcpy(key.b, b->all.key, sizeof key.b);
+    if (shelf->dir && shelf_get(a->m, shelf, "said", &key, &there)) { Tree *had = jot_read(a->m, (Text){(const char *)there.p, there.n}, &w); if (had) return had; }
+    const double begun = service_clock();
     const uint64_t id = service_doing(a->s, a->job, "", jot_fmt(a->m, "%s: its checks and its clips measured", b->name));
     Tree *v = service_measured(&more(a)->call, &b->all, b->hair_mb);
     service_done(a->s, id);
+    if (shelf->dir && (service_clock() - begun) * 1e3 >= shelf->worth) {
+        const Text t = jot_text(a->m, v, false);
+        shelf_put(shelf, "said", &key, &(Bytes){(uint8_t *)(uintptr_t)t.p, t.n, t.n});
+    }
     return v;
 }
 bool duty_sound(const Tree *v) {

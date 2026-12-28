@@ -48,8 +48,12 @@ static void painted(Mem *m, Tree *v, const DutyBody *b, const CheckRules *rules)
     RStuffs told = {0};
     for (size_t i = 0; i < b->all.worn.n; i++) PUSH(m, told, b->all.worn.p[i]);
     for (size_t i = 0; i <= b->bare->others.n; i++) {
-        const char *n = i ? b->bare->others.p[i - 1].material : b->bare->material;
-        if (jot_find(text, jot_fmt(m, "\"%s\"", n)) == SIZE_MAX) PUSH(m, told, ((RStuff){.name = jot_t(n)}));
+        const Maps *x = i ? &b->bare->others.p[i - 1] : b->bare;
+        // Nor do those left without paint, a mouth or teeth that no line names.
+        for (size_t k = 0; k <= x->said.unpainted.n; k++) {
+            const char *n = k ? x->said.unpainted.p[k - 1] : x->material;
+            if (jot_find(text, jot_fmt(m, "\"%s\"", n)) == SIZE_MAX) PUSH(m, told, ((RStuff){.name = jot_t(n)}));
+        }
     }
     const CheckFindings l = check_maps(m, b->bare, rules, false, &told);
     if (l.n) jot_set(m, v, "texture_findings", check_findings(m, &l));

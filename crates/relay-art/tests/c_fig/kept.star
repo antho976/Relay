@@ -1,0 +1,28 @@
+# One figure with a little of all that one is made from, for `kept` of c/fig/test.c, which changes a word of it at a time;
+# `body.glb`, which it reads, is the one before it.
+# ---
+f = Figure("SK_Worm")
+f.bone("root")
+f.bone("head", "root", (0, 0, .4))
+f.cap("root", "head", .08, .07)
+f.grow(.03, tris=300)
+f.done()
+# ---
+a = Asset("SM_Weight")
+a.add(solid.ball(.04, seg=8), "Gold")
+weight = a.done()
+f = Figure("SK_Kept")
+f.bone("root")
+f.bone("spine_01", "root", (0, 0, .3))
+f.bone("head", "spine_01", (0, 0, .7))
+f.cap("spine_01", "head", .08, .07)
+f.grow(.03, tris=600)
+f.add(solid.ball(.05, seg=8), "Iron", at="head", bone="head")
+f.add(solid.file("body.glb"), "Steel", at="head", bone="head")
+f.skin("scar", at="spine_01:.5@0", long=.12, size=.02, on="Skin")
+f.ink("sun", at="spine_01:.6@0", size=.12, on="Skin")
+f.stain("blood", at="spine_01:.4@0", size=2)
+f.texture({"Skin": tex.like("leather"), "Iron": tex.like("iron")}, size=128)
+f.clip("Sway", 1).keys("spine_01", [(0, (0, 0, 0)), (.5, (20, 0, 0)), (1, (0, 0, 0))])
+f.chain("spine_01+.1,0,0", holds=weight, long=.2, link=.04, mat="Gold")
+f.done(lods=[.5])

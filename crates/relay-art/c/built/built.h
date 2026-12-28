@@ -80,5 +80,7 @@ void built_write(Mem *m, Bytes *to, const Built *b);
 /// The pictures of a tile alone.
 void built_maps_write(Mem *m, Bytes *to, const Maps *x);
 bool built_maps_back(Mem *m, const uint8_t *p, size_t n, Maps *out);
+const struct Maps *built_maps_new(Mem *m, const uint8_t *p, size_t n);          // for fig/kept.c, which has no words for one: NULL when it is none
+bool built_maps_pic(const struct Maps *x, int fig_kind, Bytes *out);            // one of its pictures by fig/maps.h's numbers
 /// False: it is not whole, or not of a mesh that can be.
 bool built_back(Mem *m, const uint8_t *p, size_t n, const RStuffs *stuffs, unsigned threads, Built *out);

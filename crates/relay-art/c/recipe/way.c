@@ -18,7 +18,7 @@ static void hexed(const void *key, char out[65]) { const uint8_t *k = key; for (
 static size_t name_long(const char *name) { size_t n = strlen(name); return n && name[n - 1] == '_' ? n - 1 : n; }
 
 // ---- as {:?} prints it
-typedef struct { Mem *m; Bytes *to; } Say;
+typedef struct { Mem *m; Bytes *to; bool whole; } Say;      // whole: for a key, see recipe_say_whole
 static void say(Say *s, const char *t) { bytes_put(s->m, s->to, t, strlen(t)); }
 static void say_n(Say *s, const char *t, size_t n) { bytes_put(s->m, s->to, t, n); }
 static void say_uint(Say *s, uint64_t x) { char t[24]; size_t n = sizeof t; do t[--n] = (char)('0' + x % 10); while (x /= 10); say_n(s, t + n, sizeof t - n); }
@@ -95,6 +95,7 @@ static void say_json_pairs(Say *s, const Json *j) {
     say(s, "}");
 }
 static void walk(Say *s, const Way *w, const void *of) {
+    if (s->whole && w == recipe_way_RSpan()) return;
     switch (w->is) {
         case WAY_F64: say_real(s, real_of(of), false); break;
         case WAY_F32: say_real(s, (double)real32_of(of), true); break;
@@ -141,11 +142,12 @@ static void walk(Say *s, const Way *w, const void *of) {
         // All that was made from its key would be printed there; two are one when their keys are.
         case WAY_KEYED: { char hex[65]; hexed(of, hex); say(s, w->name); say(s, "("); say(s, hex); say(s, ")"); break; }
         // Told by its kind alone, the first part of what it is of.
-        case WAY_MADE: { const Way *in = w->of(); const void *p = pointed(of); say(s, w->name); say(s, "("); if (p) { Text t; memcpy(&t, inside(p, in->parts[0].at), sizeof t); say_n(s, t.p, t.n); } else say(s, "?"); say(s, ")"); break; }
+        case WAY_MADE: { const Way *in = w->of(); const void *p = pointed(of); if (s->whole && p) { walk(s, in, p); break; } say(s, w->name); say(s, "("); if (p) { Text t; memcpy(&t, inside(p, in->parts[0].at), sizeof t); say_n(s, t.p, t.n); } else say(s, "?"); say(s, ")"); break; }
         case WAY_LATER: say(s, "?"); break;
     }
 }
-void recipe_say(Mem *m, Bytes *to, const Way *w, const void *of) { Say s = {m, to}; walk(&s, w, of); }
+void recipe_say(Mem *m, Bytes *to, const Way *w, const void *of) { Say s = {m, to, false}; walk(&s, w, of); }
+void recipe_say_whole(Mem *m, Bytes *to, const Way *w, const void *of) { Say s = {m, to, true}; walk(&s, w, of); }
 Text recipe_debug(Mem *m, const Way *w, const void *of) { Bytes b = {0}; recipe_say(m, &b, w, of); return (Text){(const char *)b.p, b.n}; }
 
 // ---- nothing in it

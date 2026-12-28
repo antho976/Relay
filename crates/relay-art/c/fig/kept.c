@@ -1,0 +1,387 @@
+// See kept.h. One walk writes and reads (paint/walk.h). What more than one thing of a figure points at, as clips at a hand, a scene or a thing of
+// it, or two materials at one picture, is written once and is one again after.
+//
+// Left out: `sways`, which only the making asks for: what came of them is in `swung`, `chains` and the clips.
+#include "dress/harness.h"
+#include "dress/moves.h"
+#include "dress/swung.h"
+#include "fig/fallen.h"
+#include "fig/kept.h"
+#include "motion/move.h"
+#include "paint/walk.h"
+#include "physics/physics.h"
+#include "rig/rig.h"
+#include "shoe/shoe.h"
+
+// Of built/said.c and groom/near.h, a set of pictures and a head of hair: their words do not go with a figure's.
+void built_maps_write(Mem *m, Bytes *to, const struct Maps *x);
+const struct Maps *built_maps_new(Mem *m, const uint8_t *p, size_t n);
+bool built_maps_pic(const struct Maps *x, int fig_kind, Bytes *out);
+void groom_near_pack(Mem *m, Bytes *to, const struct Groom *g);
+bool groom_near_unpack(Mem *m, const Bytes *from, struct Groom **out);
+
+typedef enum { OF_BYTES, OF_CLIPS, OF_MESH, OF_HAND, OF_HOLD, OF_THING, OF_STAGE, OF_LAPS, OF_MAPS, OF_GROOM } SharedOf;
+typedef struct { SharedOf is; const void *p; size_t n; } Shared;
+LIST(Shared, Shareds);
+typedef struct { Io io; Shareds seen; } Keep;
+
+#define ROOM(k, T) ({ size_t cap_ = 0; T *new_ = mem_grow((k)->io.m, NULL, &cap_, 1, sizeof(T)); *new_ = (T){0}; new_; })
+#define ONE(k, x) ONE_IO(&(k)->io, x)
+#define NUMBERS(k, list) LIST_IO(&(k)->io, list)
+/// A list walked thing by thing, each as `x`.
+#define EACH(k, list, x, ...) do { \
+    __auto_type l_ = &(list); const bool in_ = !(k)->io.to; const size_t many_ = many_io(&(k)->io, l_->n); __typeof__(*l_) new_ = {0}; \
+    for (size_t e_ = 0; e_ < many_ && (k)->io.ok; e_++) { \
+        __typeof__(*l_->p) x; \
+        memset(&x, 0, sizeof x); \
+        if (!in_) x = l_->p[e_]; \
+        __VA_ARGS__ \
+        if (in_ && (k)->io.ok) PUSH((k)->io.m, new_, x); \
+    } \
+    if (in_) *l_ = new_; \
+} while (0)
+static void word(Keep *k, const char **w) { word_io(&k->io, w); }
+static void must(Keep *k, const char **w) { word_io(&k->io, w); if (!*w) k->io.ok = false; }
+static void flag(Keep *k, bool *b) { flag_io(&k->io, b); }
+static void size(Keep *k, size_t *n) { size_io(&k->io, n); }
+#define ENUM_IO(k, x, most_) do { uint32_t e = (uint32_t)(x); ONE(k, e); if (e >= (uint32_t)(most_)) (k)->io.ok = false; else (x) = (__typeof__(x))e; } while (0)
+#define WORDS_IO(k, list) EACH(k, list, w_, { must(k, &w_); })
+/// What a recipe says, as its own words.
+static void said(Keep *k, const Way *w, void *of) {
+    Io *o = &k->io; Bytes b = {0};
+    if (o->to) { const Text t = recipe_debug(o->m, w, of); shelf_list(o->m, o->to, t.p, t.n, 1); return; }
+    LIST_IO(o, b);
+    if (o->ok) o->ok = recipe_read(o->m, w, (Text){(const char *)b.p, b.n}, of);
+}
+static void json(Keep *k, Json *j) {
+    Io *o = &k->io; Bytes b = {0}; JsonWrong w;
+    if (o->to) { JsonOut to = json_out(o->m, false); json_put(&to, j); shelf_list(o->m, o->to, to.to.p, to.to.n, 1); return; }
+    LIST_IO(o, b);
+    if (o->ok) o->ok = json_read(o->m, b.p, b.n, j, &w);
+}
+#define JSONS_IO(k, list) EACH(k, list, j_, { json(k, &j_); })
+/// Something pointed at. True: it was not met before, and is to be walked now; `at` is then where it goes when it is read (`met`).
+static bool first(Keep *k, SharedOf is, const void **p, size_t n, size_t *at) {
+    uint32_t which = 0;
+    if (k->io.to && *p) {
+        while (which < k->seen.n && !(k->seen.p[which].is == is && k->seen.p[which].p == *p && k->seen.p[which].n == n)) which++;
+        which++;
+    }
+    ONE(k, which);
+    if (!k->io.ok || !which) { *p = NULL; return false; }
+    *at = which - 1;
+    if (*at < k->seen.n) {
+        const Shared *s = &k->seen.p[*at];
+        if (s->is != is || !s->p) k->io.ok = false;
+        *p = s->p;
+        return false;
+    }
+    if (*at > k->seen.n) { k->io.ok = false; *p = NULL; return false; }
+    PUSH(k->io.m, k->seen, ((Shared){is, k->io.to ? *p : NULL, n}));
+    return true;
+}
+static void met(Keep *k, size_t at, const void *p, size_t n) { if (!k->io.to) { AT(k->seen, at).p = p; AT(k->seen, at).n = n; } }
+/// `T *x` pointed at by `at_`, NULL for none, walked by `walk`.
+#define POINTED(k, is, T, at_, walk) do { \
+    const void *p_ = (at_); size_t i_ = 0; \
+    if (first(k, is, &p_, 0, &i_)) { T *x_ = ROOM(k, T); if ((k)->io.to) *x_ = *(at_); walk(k, x_); met(k, i_, x_, 0); if (!(k)->io.to) (at_) = x_; } \
+    else if (!(k)->io.to) (at_) = p_; \
+} while (0)
+static void bytes(Keep *k, Bytes *b) {
+    const void *p = b->n ? b->p : NULL; size_t at = 0, n = b->n;
+    if (first(k, OF_BYTES, &p, n, &at)) { NUMBERS(k, *b); met(k, at, b->p, b->n); if (!b->n) k->io.ok = false; }
+    else if (!k->io.to) *b = p ? (Bytes){(uint8_t *)(uintptr_t)p, k->seen.p[at].n, k->seen.p[at].n} : (Bytes){0};
+}
+
+// ---- lists of what has gaps between its parts, part by part
+static void hangs(Keep *k, Hangs *h) {
+    LIST(uint16_t, Bones); Bones bone = {0}; Floats by = {0}; Mem *m = k->io.m;
+    if (k->io.to) {
+        SIZED(m, bone, h->n * HANGS);
+        SIZED(m, by, h->n * HANGS);
+        for (size_t i = 0; i < bone.n; i++) { const Share *s = &h->p[i / HANGS].c[i % HANGS]; bone.p[i] = s->bone; by.p[i] = s->by; }
+    }
+    NUMBERS(k, bone);
+    NUMBERS(k, by);
+    if (k->io.to) return;
+    *h = (Hangs){0};
+    if (bone.n != by.n || bone.n % HANGS) k->io.ok = false;
+    if (!k->io.ok) return;
+    SIZED(m, *h, bone.n / HANGS);
+    for (size_t i = 0; i < bone.n; i++) h->p[i / HANGS].c[i % HANGS] = (Share){bone.p[i], by.p[i]};
+}
+static void shares(Keep *k, Shares *l) { EACH(k, *l, s, { ONE(k, s.bone); ONE(k, s.by); }); }
+static void lap(Keep *k, Lap *l) { size(k, &l->up); size(k, &l->low); NUMBERS(k, l->over); NUMBERS(k, l->pts); ONE(k, l->give); flag(k, &l->has_from); ONE(k, l->from); }
+static void slide_more(Keep *k, struct SlideMore *x) {
+    EACH(k, x->laps, l, { lap(k, &l); });
+    EACH(k, x->soft, s, { ONE(k, s.at); ONE(k, s.out); ONE(k, s.room); shares(k, &s.on); });
+}
+static void hung(Keep *k, struct Hung *h) {
+    size(k, &h->base);
+    EACH(k, h->leaves, l, { size(k, &l.joint); ONE(k, l.axis); ONE(k, l.low); NUMBERS(k, l.inner); ONE(k, l.most); ONE(k, l.lap); });
+    flag(k, &h->over);
+    EACH(k, h->laps, l, { lap(k, &l.lap); ONE(k, l.at); });
+}
+
+// ---- hands and what they hold
+static void hand(Keep *k, Hand *h) {
+    size(k, &h->side); size(k, &h->joint);
+    if (h->side > 1) k->io.ok = false;
+    ONE(k, h->rest); ONE(k, h->ahead); ONE(k, h->palm); ONE(k, h->thumb); ONE(k, h->long_); ONE(k, h->wide); ONE(k, h->k);
+    for (int i = 0; i < 5; i++) {
+        Finger *f = &h->digits[i];
+        flag(k, &f->is);
+        NUMBERS(k, f->joints); NUMBERS(k, f->at); ONE(k, f->flex);
+        for (int j = 0; j < 3; j++) NUMBERS(k, f->skin[j]);
+        NUMBERS(k, f->pad); ONE(k, f->thick); ONE(k, f->rest);
+    }
+    EACH(k, h->skin, p, { ONE(k, p.p); ONE(k, p.out); for (int i = 0; i < 4; i++) { ONE(k, p.by[i].slot); ONE(k, p.by[i].by); if (p.by[i].slot >= SLOTS) k->io.ok = false; } });
+    NUMBERS(k, h->tris); NUMBERS(k, h->inside); flag(k, &h->together);
+}
+static void grip(Keep *k, Grip *g) {
+    ENUM_IO(k, g->kind, GRIP_FLAT + 1);
+    ONE(k, g->digits); ONE(k, g->open); ONE(k, g->held); ONE(k, g->shape.at); ONE(k, g->shape.ways); ONE(k, g->shape.half); flag(k, &g->shape.whole); ONE(k, g->shape.long_); ONE(k, g->shape.ends);
+    for (int i = 0; i < 5; i++) { flag(k, &g->off[i].is); ONE(k, g->off[i].near); ONE(k, g->off[i].deep); }
+}
+static void hold(Keep *k, Hold *h) {
+    POINTED(k, OF_HAND, Hand, h->hand, hand);
+    ONE(k, h->digits); flag(k, &h->has_on); grip(k, &h->grip); size(k, &h->joint); flag(k, &h->follows); word(k, &h->name); flag(k, &h->always);
+}
+
+// ---- clips
+static void thing(Keep *k, StageThing *t) {
+    must(k, &t->name); mesh_io(&k->io, &t->mesh); flag(k, &t->made);
+    if (k->io.to || !k->io.ok) return;
+    // Its walls and trees are found again from its mesh, as the scene found them.
+    Stage s = {0};
+    stage_put(k->io.m, &s, t->name, &t->mesh, t->made);
+    if (s.things.n) *t = *s.things.p[0]; else k->io.ok = false;
+}
+static void stage(Keep *k, Stage *s) {
+    flag(k, &s->floored); ONE(k, s->floor);
+    EACH(k, s->things, t, { POINTED(k, OF_THING, StageThing, t, thing); if (!t) k->io.ok = false; });
+    NUMBERS(k, s->loose);
+}
+static void baked(Keep *k, struct Baked *b) {
+    PhSaid s = {0};
+    bool more = b->more != NULL;
+    flag(k, &b->has_from); ONE(k, b->from); flag(k, &more);
+    if (!more || !k->io.ok) return;
+    if (k->io.to) s = *(const PhSaid *)b->more;
+    EACH(k, s.hits, h, { ONE(k, h.t); ONE(k, h.at); word(k, &h.bone); word(k, &h.on); word(k, &h.stuff[0]); word(k, &h.stuff[1]); ONE(k, h.speed); ONE(k, h.push); });
+    EACH(k, s.broke, h, { word(k, &h.name); ONE(k, h.t); size(k, &h.into); });
+    WORDS_IO(k, s.notes);
+    if (!k->io.to) { PhSaid *is = ROOM(k, PhSaid); *is = s; b->more = is; }
+}
+static void roamed(Keep *k, Roamed *r) {
+    ENUM_IO(k, r->under, UNDER_SCENE + 1);
+    ONE(k, r->slope); ONE(k, r->goes);
+    EACH(k, r->borne, b, { ONE(k, b.from); ONE(k, b.to); ENUM_IO(k, b.by, BORNE_BELLY + 1); });
+    EACH(k, r->grips, g, { size(k, &g.limb); ONE(k, g.from); ONE(k, g.to); if (g.limb > 3) k->io.ok = false; });
+    flag(k, &r->has_water); flag(k, &r->has_edge); flag(k, &r->has_stands); flag(k, &r->has_pit);
+    ONE(k, r->water); ONE(k, r->stands); ONE(k, r->pit); ONE(k, r->edge); NUMBERS(k, r->away);
+}
+static void clip(Keep *k, Clip *c) {
+    must(k, &c->name); ONE(k, c->fps); flag(k, &c->looped); flag(k, &c->thin);
+    EACH(k, c->frames, p, { NUMBERS(k, p); });
+    NUMBERS(k, c->before);
+    EACH(k, c->morphs, p, { NUMBERS(k, p); });
+    WORDS_IO(k, c->notes);
+    JSONS_IO(k, c->did);
+    EACH(k, c->expects, e, { said(k, recipe_way_RExpect(), &e); });
+    POINTED(k, OF_STAGE, Stage, c->stage, stage);
+    size(k, &c->things);
+    bool weighed = c->physics != NULL;
+    flag(k, &weighed);
+    if (weighed) { struct Baked *b = ROOM(k, struct Baked); if (k->io.to) *b = *c->physics; baked(k, b); c->physics = b; }
+    EACH(k, c->free, f, { size(k, &f.side); NUMBERS(k, f.by); if (f.side > 1) k->io.ok = false; });
+    NUMBERS(k, c->lap);
+    EACH(k, c->events, e, { must(k, &e.name); ONE(k, e.t); ONE(k, e.long_); word(k, &e.bone); });
+    NUMBERS(k, c->tossed);
+    EACH(k, c->props, p, {
+        word(k, &p.name); size(k, &p.thing); NUMBERS(k, p.at);
+        EACH(k, p.by, b, { POINTED(k, OF_HOLD, Hold, b.by, hold); ONE(k, b.from); ONE(k, b.to); });
+        EACH(k, p.led, l, { ONE(k, l.limb); NUMBERS(k, l.by); });
+    });
+    roamed(k, &c->roam);
+}
+static void clips(Keep *k, Clips *c) {
+    const void *p = c->n ? c->p : NULL; size_t at = 0;
+    if (first(k, OF_CLIPS, &p, c->n, &at)) { EACH(k, *c, x, { clip(k, &x); }); met(k, at, c->p, c->n); if (!c->n) k->io.ok = false; }
+    else if (!k->io.to) *c = p ? (Clips){(Clip *)(uintptr_t)p, k->seen.p[at].n, k->seen.p[at].n} : (Clips){0};
+}
+
+// ---- the figure
+static void mesh(Keep *k, Mesh *m) { mesh_io(&k->io, m); }
+static void groom(Keep *k, const struct Groom **g) {
+    const void *p = *g; size_t at = 0; Bytes b = {0};
+    if (!first(k, OF_GROOM, &p, 0, &at)) { *g = p; if (!p) k->io.ok = false; return; }
+    if (k->io.to) groom_near_pack(k->io.m, &b, *g);
+    NUMBERS(k, b);
+    if (k->io.to || !k->io.ok) return;
+    struct Groom *is = NULL;
+    if (!groom_near_unpack(k->io.m, &b, &is)) { k->io.ok = false; return; }
+    *g = is;
+    met(k, at, is, 0);
+}
+/// Whether all in it that says a place of another list says one that is there: what was read is asked no more after.
+/// `n`: how many bones it hangs on.
+static bool sound(const Figure *f, size_t n) {
+    const size_t points = f->mesh.at.n;
+    for (size_t i = 0; i < f->joints.n; i++) if (f->joints.p[i].parent != NO_BONE && f->joints.p[i].parent >= i) return false;
+    if (f->skin.n != points) return false;
+    for (size_t i = 0; i < f->skin.n; i++) for (int k = 0; k < HANGS; k++) if (f->skin.p[i].c[k].bone >= n && f->skin.p[i].c[k].by != 0.f) return false;
+    for (size_t i = 0; i < f->morphs.n; i++) for (size_t k = 0; k < f->morphs.p[i].moves.n; k++) if (f->morphs.p[i].moves.p[k].v >= points) return false;
+    for (size_t i = 0; i < f->clips.n; i++) for (size_t k = 0; k < f->clips.p[i].frames.n; k++) if (f->clips.p[i].frames.p[k].n != n) return false;
+    for (size_t i = 0; i < f->driven.n; i++) if (f->driven.p[i].joint >= n || f->driven.p[i].of >= n) return false;
+    return true;
+}
+/// `on`: whose bones it hangs on when it is the skin under another; NULL for a figure of its own.
+static void figure(Keep *k, Figure *f, const Figure *on) {
+    bool is;
+    if (k->io.to && (f->maps || f->bald)) { k->io.ok = false; return; }         // nobody makes one yet
+    word(k, &f->name);
+    EACH(k, f->joints, j, { must(k, &j.name); size(k, &j.parent); ONE(k, j.rest); });
+    mesh(k, &f->mesh);
+    hangs(k, &f->skin);
+    WORDS_IO(k, f->mats);
+    EACH(k, f->morphs, x, { must(k, &x.name); NUMBERS(k, x.moves); });
+    clips(k, &f->clips);
+    JSONS_IO(k, f->look.materials); JSONS_IO(k, f->look.textures); JSONS_IO(k, f->look.samplers);
+    EACH(k, f->look.images, i, { word(k, &i.kind); word(k, &i.name); bytes(k, &i.bytes); });
+    size(k, &f->loose);
+    WORDS_IO(k, f->notes);
+    EACH(k, f->cloth, c, {
+        ClothSaid *s = &c.said;
+        size(k, &s->points); ONE(k, s->seconds); flag(k, &s->settled); ONE(k, s->speed_mm); ONE(k, s->stretch); ONE(k, s->inside_mm); size(k, &s->crossings);
+        EACH(k, s->findings, x, { must(k, &x.message); word(k, &x.fix); flag(k, &x.bad); });
+    });
+    EACH(k, f->driven, d, { size(k, &d.joint); size(k, &d.of); ONE(k, d.line); ENUM_IO(k, d.how, HOW_KNUCKLE + 1); ONE(k, d.share); ONE(k, d.up); });
+    EACH(k, f->slides, s, { size(k, &s.joint); ONE(k, s.of); ONE(k, s.share); POINTED(k, OF_LAPS, struct SlideMore, s.more, slide_more); });
+    EACH(k, f->hung, h, { hung(k, &h); });
+    WORDS_IO(k, f->parts); WORDS_IO(k, f->named);
+    if (!k->io.to) f->sways = (Sways){0};
+    EACH(k, f->chains, c, {
+        WORDS_IO(k, c.bones);
+        is = c.chain != NULL;
+        flag(k, &is);
+        if (is) { struct Chain *x = ROOM(k, struct Chain); if (k->io.to) *x = *c.chain; word(k, &x->of); word(k, &x->parent); ONE(k, x->radius); c.chain = x; }
+    });
+    EACH(k, f->swung, s, {
+        word(k, &s.of); size(k, &s.bones); ONE(k, s.off_mm); flag(k, &s.limbs); ONE(k, s.on_limbs_mm); ONE(k, s.swings_mm); ONE(k, s.loop_mm); flag(k, &s.lined); ONE(k, s.line);
+        NUMBERS(k, s.in_clips); ONE(k, s.ms);
+    });
+    EACH(k, f->holds, h, { POINTED(k, OF_HOLD, Hold, h, hold); if (!h) k->io.ok = false; });
+    ONE(k, f->lift);
+    EACH(k, f->arches, a, { ONE(k, a.o); ONE(k, a.out); ONE(k, a.ahead); ONE(k, a.k); ONE(k, a.long_); ONE(k, a.ankle); ONE(k, a.tendon); NUMBERS(k, a.line); ONE(k, a.turn); });
+    ONE(k, f->pitch); ONE(k, f->high); ONE(k, f->fluff);
+    EACH(k, f->blend, b, { must(k, &b.name); EACH(k, b.of, s, { must(k, &s.clip); ONE(k, s.speed); ONE(k, s.direction); }); });
+    EACH(k, f->fine, p, { ONE(k, p.part); ONE(k, p.slot); POINTED(k, OF_MESH, Mesh, p.mesh, mesh); });
+    NUMBERS(k, f->keeps);
+    EACH(k, f->grooms, g, { groom(k, &g); });
+    WORDS_IO(k, f->hairy);
+    is = f->bare != NULL;
+    flag(k, &is);
+    if (is && on) k->io.ok = false;
+    if (is && k->io.ok) { Figure *b = ROOM(k, Figure); if (k->io.to) *b = *f->bare; figure(k, b, f); f->bare = b; }
+    ONE(k, f->dress); ONE(k, f->cut); ONE(k, f->sewn);
+    is = f->girth != NULL;
+    flag(k, &is);
+    if (is) {
+        struct Girth *g = ROOM(k, struct Girth);
+        if (k->io.to) *g = *f->girth;
+        for (int i = 0; i < 2; i++) { GirthHalf *h = &g->half[i]; size(k, &h->bone); ONE(k, h->low); ONE(k, h->step); ONE(k, h->y); NUMBERS(k, h->out); if (h->bone >= f->joints.n) k->io.ok = false; }
+        ONE(k, g->size);
+        f->girth = g;
+    }
+    ONE(k, f->stoop);
+    if (k->io.ok && !sound(f, on ? on->joints.n : f->joints.n)) k->io.ok = false;
+}
+static void maps(Keep *k, FigMaps *l) {
+    EACH(k, *l, x, {
+        must(k, &x.material); ONE(k, x.size); flag(k, &x.within);
+        const void *p = x.made; size_t at = 0; Bytes b = {0};
+        if (first(k, OF_MAPS, &p, 0, &at)) {
+            if (k->io.to) built_maps_write(k->io.m, &b, x.made);
+            NUMBERS(k, b);
+            if (!k->io.to && k->io.ok) { x.made = built_maps_new(k->io.m, b.p, b.n); if (x.made) met(k, at, x.made, 0); else k->io.ok = false; }
+        } else if (!k->io.to) x.made = p;
+        // Its pictures are mostly those of the set.
+        for (int i = 0; i < FIG_KINDS && k->io.ok; i++) {
+            Bytes own = {0};
+            const bool there = x.made && built_maps_pic(x.made, i, &own);
+            bool same = k->io.to && there && own.p == x.file[i].p && own.n == x.file[i].n;
+            flag(k, &same);
+            if (!same) bytes(k, &x.file[i]); else if (!there) k->io.ok = false; else x.file[i] = own;
+        }
+        flag(k, &x.grained); ONE(k, x.metres); ONE(k, x.strength);
+        EACH(k, x.beside, s, { must(k, &s.end); bytes(k, &s.b); });
+        size(k, &x.drawings);
+    });
+}
+static void all_of(Keep *k, FigAll *a, FigNotes *unmade) {
+    size_t many = many_io(&k->io, a->many), cap = 0;
+    bool lent = a->lent != NULL;
+    Figure *is = ROOM(k, Figure), *lods = mem_grow(k->io.m, NULL, &cap, many + 1, sizeof *lods);
+    if (k->io.to) *is = *a->is;
+    figure(k, is, NULL);
+    for (size_t i = 0; i < many && k->io.ok; i++) { if (k->io.to) lods[i] = a->lods[i]; figure(k, &lods[i], NULL); }
+    maps(k, &a->maps);
+    flag(k, &lent);
+    if (lent) {
+        cap = 0;
+        FigMaps *l = mem_grow(k->io.m, NULL, &cap, many + 1, sizeof *l);
+        for (size_t i = 0; i < many && k->io.ok; i++) { if (k->io.to) l[i] = a->lent[i]; maps(k, &l[i]); }
+        a->lent = l;
+    }
+    said(k, recipe_way_RStuffs(), &a->worn);
+    WORDS_IO(k, *unmade);
+    a->is = is; a->lods = lods; a->many = many;
+}
+bool fig_keep(Mem *m, Bytes *to, const FigAll *a, const FigNotes *unmade) {
+    Keep k = {.io = {.m = m, .to = to, .ok = true}}; FigAll one = *a; FigNotes notes = *unmade;       // the walk does not change what it writes
+    all_of(&k, &one, &notes);
+    return k.io.ok;
+}
+bool fig_kept(Mem *m, const uint8_t *p, size_t n, FigAll *out, FigNotes *unmade) {
+    Keep k = {.io = {.m = m, .from = {p, n}, .ok = true}}; FigAll one = {0}; FigNotes notes = {0};
+    all_of(&k, &one, &notes);
+    if (!k.io.ok || k.io.from.n) return false;
+    *out = one;
+    for (size_t i = 0; i < notes.n; i++) PUSH(m, *unmade, notes.p[i]);
+    return true;
+}
+
+/// Word by word: what was something is something, and what was nothing is nothing. A list with nothing in it may have room there and none here.
+static bool there(const void *was, const void *is, size_t n) {
+    for (size_t i = 0; i + 8 <= n; i += 8) {
+        uint64_t a[2] = {0}, b[2] = {0};
+        const size_t two = i + 16 <= n ? 16 : 8;
+        memcpy(a, (const char *)was + i, two);
+        memcpy(b, (const char *)is + i, two);
+        if (a[0] >> 32 && !b[0] && two == 16 && !a[1] && !b[1]) i += 16;
+        else if (!a[0] != !b[0]) return false;
+    }
+    return true;
+}
+static bool figure_there(Figure a, const Figure *b) {
+    a.sways = (Sways){0};
+    bool ok = there(&a, b, sizeof a) && a.clips.n == b->clips.n && a.slides.n == b->slides.n && a.hung.n == b->hung.n && a.driven.n == b->driven.n && a.swung.n == b->swung.n && a.arches.n == b->arches.n;
+    for (size_t i = 0; ok && i < a.clips.n; i++) { Clip x = a.clips.p[i]; ok = there(&x, &b->clips.p[i], sizeof x) && x.fps == b->clips.p[i].fps && (!x.stage || there(x.stage, b->clips.p[i].stage, sizeof *x.stage)); for (size_t k = 0; ok && k < x.props.n; k++) ok = there(&x.props.p[k], &b->clips.p[i].props.p[k], sizeof(struct Prop)); }
+    for (size_t i = 0; ok && i < a.clips.n; i++) for (size_t k = 0; ok && k < a.clips.p[i].props.n; k++) ok = there(&a.clips.p[i].props.p[k], &b->clips.p[i].props.p[k], sizeof(struct Prop));
+    for (size_t i = 0; ok && i < a.holds.n; i++) ok = there(a.holds.p[i], b->holds.p[i], sizeof(Hold)) && there(a.holds.p[i]->hand, b->holds.p[i]->hand, sizeof(Hand));
+    for (size_t i = 0; ok && i < a.slides.n; i++) ok = there(&a.slides.p[i], &b->slides.p[i], sizeof *a.slides.p);
+    for (size_t i = 0; ok && i < a.hung.n; i++) ok = there(&a.hung.p[i], &b->hung.p[i], sizeof *a.hung.p);
+    for (size_t i = 0; ok && i < a.arches.n; i++) ok = there(&a.arches.p[i], &b->arches.p[i], sizeof *a.arches.p);
+    return ok && !a.bare == !b->bare && (!a.bare || figure_there(*a.bare, b->bare)) && (!a.girth || there(a.girth, b->girth, sizeof *a.girth));
+}
+static bool maps_there(const FigMaps *a, const FigMaps *b) {
+    bool ok = a->n == b->n;
+    for (size_t i = 0; ok && i < a->n; i++) ok = there(&a->p[i], &b->p[i], sizeof *a->p);
+    return ok;
+}
+bool fig_kept_all(const FigAll *was, const FigAll *is) {
+    bool ok = was->many == is->many && !was->lent == !is->lent && was->worn.n == is->worn.n && figure_there(*was->is, is->is) && maps_there(&was->maps, &is->maps);
+    for (size_t i = 0; ok && i < was->many; i++) ok = figure_there(was->lods[i], &is->lods[i]) && (!was->lent || maps_there(&was->lent[i], &is->lent[i]));
+    return ok;
+}

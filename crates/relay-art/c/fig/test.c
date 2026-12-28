@@ -6,15 +6,22 @@
 //   test race <recipes> <n>     n threads that make them at once, each with a tool of its own
 //   test held <recipes> <n>     each on four threads: never more than n megabytes of ours at once. Two thirds of what it took is free to grow; before a
 //                               step let go of what it made on the way (mem_keep) each took several times as much
+//   test kept <recipes> <n>     each made, put on a shelf and taken from there again: the same. What lies there n times spoilt: refused, or read whole.
+//                               Then the first of them with a word of it changed: never the old one, nor its paint
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
 // run: fuzz ../tests/c_fig/light.star 300
 // run: files ../tests/c_fig/light.star 3000
-// run: held ../tests/c_fig/worn.star 430
+// run: held ../tests/c_fig/worn.star 270
+// run: kept ../tests/c_fig/light.star 40
+// run: kept ../tests/c_fig/kept.star 200
+// run: kept ../tests/c_fig/taken.star 20
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
-#include "make/make.h"
+#include "make/figure.h"
+#include "fig/kept.h"
 #include "fig/ask.h"
+#include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,6 +110,130 @@ static void files(const Bytes *of, size_t kinds, size_t times) {
     }
     printf("%zu files spoilt, %zu read all the same, %zu points\n", times, good, points);
 }
+// ---- what is kept
+Bytes fig_write(Mem *m, const struct Figure *f, const FigMaps *maps, bool skinned);      // fig/fig.h, whose words do not go with c/make's
+typedef struct { MakeNeeds needs; Mem m; CallStore said; } Run;
+static void run(Run *k, MakeTool *t, const char *of) {
+    CallWrong w = {0}; StarRules rules = star_rules(); RSpan at;
+    mem_open(&k->m);
+    make_needs(&k->needs, t, t->threads);
+    if (!call_eval(&k->m, &rules, of, strlen(of), &t->help, &k->said, &w)) SAY("%u: %.*s\nof%s\n", w.at.line, (int)w.message.n, w.message.p, of);
+    const Why no = make_files(&k->m, folder, &k->said.recipe.files, &k->needs.files, &at);
+    if (no) SAY("%s\n", no);
+    make_cloths(&k->needs, &k->said);
+}
+static void ran(Run *k) { make_needs_done(&k->needs); mem_close(&k->m); }
+static FigAll entire(Run *k, size_t i, Bytes *is) {
+    static const FigWant ALL; FigAll all; FigNotes unmade = {0}; MakeWrong wrong;
+    if (!make_figure_all(&k->needs, &k->m, &k->said.recipe.figures.p[i], &ALL, &all, &unmade, &wrong)) SAY("%s\n", wrong.message);
+    if (!fig_keep(&k->m, is, &all, &unmade)) SAY("a figure that cannot be kept\n");
+    return all;
+}
+static size_t lying(bool gone) {
+    char path[600]; size_t is = 0;
+    snprintf(path, sizeof path, "%s/shelf", folder);
+    DIR *d = opendir(path);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        char kind[300];
+        snprintf(kind, sizeof kind, "shelf/%.200s", e->d_name);
+        snprintf(path, sizeof path, "%s/%s", folder, kind);
+        DIR *in = opendir(path);
+        for (struct dirent *x; in && (x = readdir(in));) if (x->d_name[0] != '.') { is += !strcmp(e->d_name, "figure"); if (gone) unlinkat(dirfd(in), x->d_name, 0); }
+        if (in) closedir(in);
+        if (gone) rmdir(path);
+    }
+    if (d) closedir(d);
+    snprintf(path, sizeof path, "%s/shelf", folder);
+    if (gone) rmdir(path);
+    return is;
+}
+static uint64_t filed(MakeTool *t, const char *of) { size_t files = 0, bytes = 0; return make(t, of, &files, &bytes, true, NULL, NULL); }
+static void kept(size_t times) {
+    static const char *const OTHER[][2] = {{"long=.12", "long=.2"}, {"\"sun\"", "\"moon\""}, {"size=.12, on", "size=.2, on"}, {"\"blood\"", "\"mud\""}, {"size=2", "size=4"},
+        {"(20, 0, 0)", "(30, 0, 0)"}, {"ball(.04", "ball(.06"}, {"seg=8), \"Gold\"", "seg=8), \"Steel\""}, {"link=.04", "link=.05"}, {"ball(.05", "ball(.07"}, {"lods=[.5]", "lods=[.3]"}, {"like(\"leather\")", "like(\"bark\")"}, {"tris=600", "tris=700"}};
+    char path[64], *room = malloc(ROOM); size_t figures = 0, held = 0, good = 0, others = 0; uint32_t s = 3;
+    if (!room) exit(1);
+    snprintf(path, sizeof path, "%s/shelf", folder);
+    MakeTool *bare = make_open(&(MakeSet){.threads = 2}), *t = make_open(&(MakeSet){.threads = 2, .shelf = path});
+    t->shelf.worth = 0.;
+    for (size_t i = 0; i < many; i++) {
+        Run one, again; size_t before = lying(false);
+        run(&one, t, text[i]);
+        run(&again, t, text[i]);
+        for (size_t f = 0; f < one.said.recipe.figures.n; f++) {
+            Bytes is = {0}, same = {0}; const FigAll a = entire(&one, f, &is); const size_t had = lying(false); const FigAll b = entire(&again, f, &same);
+            if (had != ++before || lying(false) != had) SAY("not on the shelf, or put there twice\n");
+            if (memcmp(a.key, b.key, 32) || is.n != same.n || memcmp(is.p, same.p, is.n)) SAY("not the same from the shelf\nof%s\n", text[i]);
+            if (!fig_kept_all(&a, &b)) SAY("something of it was not kept\nof%s\n", text[i]);
+            figures++; held += is.n;
+            for (size_t x = 0; x < times; x++) {
+                Mem m; FigAll all; FigNotes notes = {0}; Bytes to = {0}, bad = {0};
+                mem_open(&m);
+                SIZED(&m, bad, is.n);
+                memcpy(bad.p, is.p, is.n);
+                for (uint32_t k = 0, n = 1 + next(&s) % 4; k < n; k++) bad.p[next(&s) % (next(&s) % 2 && bad.n > 4000 ? 4000 : bad.n)] = (uint8_t)(next(&s) % 3 ? next(&s) % 4 : next(&s));
+                if (next(&s) % 8 == 0) bad.n = next(&s) % bad.n;
+                if (fig_kept(&m, bad.p, bad.n, &all, &notes)) { good++; fig_keep(&m, &to, &all, &notes); (void)fig_write(&m, all.is, &all.maps, true); }
+                mem_close(&m);
+            }
+        }
+        ran(&again);
+        ran(&one);
+    }
+    // One thing of it said otherwise: another key, and nothing on it of what was painted before.
+    const char *of = text[many - 1];
+    if (strstr(of, "SK_Kept")) {
+        Run was; Bytes is = {0}; const uint64_t first = filed(bare, of);
+        run(&was, t, of);
+        const FigAll old = entire(&was, 0, &is);
+        if (filed(t, of) != first) SAY("not the same with a shelf\n");
+        for (size_t i = 0; i < sizeof OTHER / sizeof *OTHER; i++) {
+            const char *a = OTHER[i][0], *b = OTHER[i][1], *at = strstr(of, a);
+            if (!at || snprintf(room, ROOM, "%.*s%s%s", (int)(at - of), of, b, at + strlen(a)) >= ROOM) SAY("no %s in it\n", a);
+            Run now_; Bytes x = {0};
+            run(&now_, t, room);
+            const FigAll is_ = entire(&now_, 0, &x);
+            if (!memcmp(old.key, is_.key, 32)) SAY("%s for %s: the same key\n", b, a);
+            ran(&now_);
+            const uint64_t with = filed(t, room), without = filed(bare, room);
+            if (with != without) SAY("%s for %s: something of the old one was taken from the shelf\n", b, a);
+            if (without == first) SAY("%s for %s: no other figure, so no test\n", b, a);
+            others++;
+        }
+        Run now_; Bytes x = {0};
+        snprintf(room, ROOM, "\n# a line above%s", of);
+        run(&now_, t, room);
+        const FigAll is_ = entire(&now_, 0, &x);
+        if (memcmp(old.key, is_.key, 32)) SAY("another key for a line above\n");
+        x = (Bytes){0};
+        ran(&now_);
+        // The same words, and another model in the file they name.
+        const char *at = strstr(text[0], "tris=300"); Mem m; Bytes had, other = {0}; size_t files = 0, bytes = 0;
+        if (!at) SAY("no tris=300 in the first\n");
+        mem_open(&m);
+        snprintf(path, sizeof path, "%s/body.glb", folder);
+        had = got(&m, path);
+        snprintf(room, ROOM, "%.*stris=500%s", (int)(at - text[0]), text[0], at + 8);
+        make(bare, room, &files, &bytes, true, &other, &m);
+        put("body.glb", other);
+        run(&now_, t, of);
+        const FigAll read = entire(&now_, 0, &x);
+        if (!memcmp(old.key, read.key, 32)) SAY("the same key for another file\n");
+        ran(&now_);
+        const uint64_t with = filed(t, of);
+        if (with != filed(bare, of)) SAY("another file: something of the old one was taken from the shelf\n");
+        if (with == first) SAY("another file: no other figure, so no test\n");
+        put("body.glb", had);
+        mem_close(&m);
+        ran(&was);
+    }
+    make_close(t);
+    make_close(bare);
+    lying(true);
+    free(room);
+    printf("%zu figures kept, %zu bytes; %zu of %zu spoilt read all the same; %zu told otherwise\n", figures, held, good, figures * times, others);
+}
 int main(int n, char **a) {
     if (n < 3 || !mkdtemp(folder)) return 1;
     Mem m; mem_open(&m);
@@ -142,7 +273,8 @@ int main(int n, char **a) {
         printf("%zu files, %zu bytes, within %zu megabytes\n", made, bytes, times);
     } else if (!strcmp(a[1], "speed")) {
         for (unsigned k = 1; k <= 8; k += 7) { double best = 1e9; for (size_t i = 0; i < times; i++) { double from = now(); every(k, &made, &bytes); double d = now() - from; if (d < best) best = d; } printf("%u threads: %.1f ms\n", k, best * 1e3); }
-    } else if (!strcmp(a[1], "fuzz")) fuzz(times);
+    } else if (!strcmp(a[1], "kept")) kept(times);
+    else if (!strcmp(a[1], "fuzz")) fuzz(times);
     else files(kinds, 2, times);
     snprintf(path, sizeof path, "%s/body.glb", folder); unlink(path);
     snprintf(path, sizeof path, "%s/body.fbx", folder); unlink(path);

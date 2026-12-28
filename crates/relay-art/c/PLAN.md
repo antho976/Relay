@@ -359,10 +359,13 @@ Most held at once, in MB: what lies in memory and what the PC had put on its dis
 | an officer in uniform (w4) | 2,402 | 756 | refused by its own checks: 528 till then | |
 | a person, painted (p1) | 768 | 351 | refused by its own checks: 282 till then | |
 | shoes, gloves, a clip (clad) | 580 | 352 | 175 | twice the Rust, and still to be looked into |
+| a bare human(), built (28 Dec) | 453 | 212 | 210 | the same files |
+| flesh.star, built (28 Dec) | 2,466 | 1,191 | 2,089 | the same files; the marks on a skin are put in their boxes slab by slab |
+| physics.star, built (28 Dec) | 411 | 257 | 250 | the same files |
 
 Where it went: a figure kept all that its steps made on the way till it was done; a place built its assets for the level and once more for its picture, and a scene kept trees, files and
 unpacked pictures it was done with. Now a step has a `Mem` of its own and hands out what its result reaches (`MEM_KEEP`, `MEM_SIFT`). c/fig/test.c `held` makes a figure in plates under a
-limit: 348 MB of ours, 510 when nothing is let go, the limit 430.
+limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`, `rind_even`, the cuts of `whole_make`) keep what they worked with, the limit 270.
 
 ## Slower than the Rust, for later
 - Places, whole programs: their times 1.7 to 3.7 times the Rust's when first read (the two not at once, the PC full), exports of dusk and wood 2.2 times.
@@ -373,8 +376,9 @@ limit: 348 MB of ours, 510 when nothing is let go, the limit 430.
 - A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
-- service, an export after its build in another process (`--local`): figures and most assets are made anew, where the Rust takes them from its disk: acting.star 50 s for 1.2 s, rooms.star 308 s for
-  8.7 s, robots.star 50 s for 2.6 s. Figures are not kept by a daemon either. What comes out is the same, byte for byte. The first thing to mend for whoever works with the tool.
+- service, an export after its build in another process (`--local`): figures now lie on the disk as the Rust's do (fig/kept.h, `make_figure_all`), and what the clips are measured to be too
+  (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). `make_figure_of` (what a picture asks) does not ask the shelf,
+  `duty_tile` keeps its tiles in memory only.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
