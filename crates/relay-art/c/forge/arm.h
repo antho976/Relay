@@ -83,6 +83,7 @@ V3s stem_ring(Mem *m, const Stem *s, float z, float lift, size_t n);
 void stem_drawn(const Stem *s, ArmBody *o, Floats zs, size_t n, Floats lift);    // `lift`: at each height, all round; as STEM
 #define STEM(s, o, zs, many_, z, t, ...) do { Floats zs_ = (zs); size_t n_ = (many_); stem_drawn(s, o, zs_, n_, FLOATS(zs_.n * n_, i_, ({ float z = zs_.p[i_ / n_], t = ((float)(i_ % n_) + 0.5f) / (float)n_ * FTAU; (void)z; (void)t; (float)(__VA_ARGS__); }))); } while (0)
 void stem_collar(const Stem *s, ArmBody *o, float z, V2s prof, size_t n, ArmKind kind);
+void stem_lining(const Stem *s, ArmBody *o, float a, float b, float thick, size_t n);    // a thin skin that goes with it all the way
 void stem_sleeve(const Stem *s, ArmBody *o, float a, float b, float thick, size_t n);
 void stem_bead(const Stem *s, ArmBody *o, float z, float r, size_t n);
 void stem_pearls(const Stem *s, ArmBody *o, float z, float r, size_t many);

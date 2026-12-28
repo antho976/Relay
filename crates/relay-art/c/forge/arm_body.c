@@ -80,8 +80,37 @@ void arm_cap(ArmBody *o, V3s ring, V3 out, ArmKind kind) {
 /// Twice what is between an outline that runs up and its axis: below 0 when it runs down.
 static float under(V2s p) { float a = -0.f; for (size_t i = 1; i < p.n; i++) a += (X(p.p[i - 1]) + X(p.p[i])) * (Y(p.p[i]) - Y(p.p[i - 1])); return a; }
 
+/// An outline that is drawn as a curve, with places between those said where a straight line between two lies more than a tenth of a millimetre
+/// off it: held at arm's length a knob of seven places is a stack of cones. Where it turns by more than 50 degrees it has a corner, and goes
+/// straight to that. As it was for what is drawn coarse, `n` round.
+static V2s curved(Mem *m, V2s p, size_t n, ArmKind kind) {
+    if (n < 20 || kind == ALL_HARD || p.n < 4) return p;
+    for (int round = 0; round < 2; round++) {
+        V2s out = {0}; Floats turns = FLOATS(p.n, i, ({
+            // How far it turns at each place, radians, none at its ends.
+            float g = 0.f;
+            if (i && i + 1 < p.n) { V2 u = v2(X(p.p[i]) - X(p.p[i - 1]), Y(p.p[i]) - Y(p.p[i - 1])), w = v2(X(p.p[i + 1]) - X(p.p[i]), Y(p.p[i + 1]) - Y(p.p[i])); g = atan2f(X(u) * Y(w) - Y(u) * X(w), X(u) * X(w) + Y(u) * Y(w)); }
+            g; }));
+        for (size_t i = 0; i + 1 < p.n; i++) {
+            V2 a = p.p[i], b = p.p[i + 1]; float t0 = turns.p[i], t1 = turns.p[i + 1], l = hypotf(X(b) - X(a), Y(b) - Y(a));
+            PUSH(m, out, a);
+            // Both ends turn on the same way: an arc, as high in its middle as an eighth of what it turns by times its length.
+            if (t0 * t1 <= 0.f || fabsf(t0) > 0.87f || fabsf(t1) > 0.87f) continue;
+            float high = l * (t0 + t1) / 16.f;
+            if (fabsf(high) < 0.0001f) continue;
+            float r = mostf((X(a) + X(b)) / 2.f + (Y(b) - Y(a)) / l * high, 0.f);
+            PUSH(m, out, v2(r, (Y(a) + Y(b)) / 2.f - (X(b) - X(a)) / l * high));
+        }
+        PUSH(m, out, LAST(p));
+        if (out.n == p.n) break;
+        p = out;
+    }
+    return p;
+}
+
 void arm_turned(ArmBody *o, V3 at, V3 up, V3 side, V2s prof, size_t n, float flat, ArmKind kind) {
     Mem *m = o->m;
+    prof = curved(m, prof, n, kind);
     up = unit(up); side = unit(sub(side, mul(up, dot(side, up))));
     V3 fore = mul(cross(up, side), flat);
     Rows rows = ROWS(prof.n, j, ({ float r = X(prof.p[j]), z = Y(prof.p[j]); LINE(n, i, ({ float a = (float)i / (float)n * FTAU, s = sinf(a), c = cosf(a); add(at, add(mul(up, z), add(mul(side, c * r), mul(fore, s * r)))); })); }));
@@ -306,8 +335,14 @@ void stem_drawn(const Stem *s, ArmBody *o, Floats zs, size_t n, Floats lift) {
 }
 void stem_collar(const Stem *s, ArmBody *o, float z, V2s prof, size_t n, ArmKind kind) {
     Mem *m = o->m; V2 mid = arm_mid(s, z);
+    prof = curved(m, prof, n, kind);
     Rows rows = ROWS(prof.n, j, ({ float dz = Y(prof.p[j]), l = X(prof.p[j]); V2 at = arm_mid(s, z + dz); LINE(n, i, ({ V3 p = stem_at(s, z, turn_of(i, n), l); v3(X(p) + (X(at) - X(mid)), Y(p) + (Y(at) - Y(mid)), z + dz); })); }));
     sheet(o, rows, under(prof) > 0.f, kind);
+}
+void stem_lining(const Stem *s, ArmBody *o, float a, float b, float thick, size_t n) {
+    Mem *m = o->m; size_t many = spot(ceilf((b - a) / 0.005f)) + 2;
+    Rows rows = ROWS(many + 1, j, ({ float z = withinf(a + (b - a) * ((float)j - 1.f) / (float)(many - 2), a, b), l = j == 0 || j == many ? -0.0004f : thick; LINE(n, i, stem_at(s, z, turn_of(i, n), l)); }));
+    sheet(o, rows, true, SOFT(3));
 }
 void stem_sleeve(const Stem *s, ArmBody *o, float a, float b, float thick, size_t n) {
     float l = b - a, e = leastf(thick * 0.6f, l * 0.12f), r = leastf(thick * 0.55f, l * 0.1f);
@@ -318,7 +353,7 @@ void stem_pearls(const Stem *s, ArmBody *o, float z, float r, size_t many) {
     for (size_t i = 0; i < many; i++) {
         float a = (float)i / (float)many * FTAU; V3 p = stem_at(s, z, a, 0.f), out = sub(stem_at(s, z, a, 0.01f), p);
         // Too small for any row that would not be seen.
-        arm_turned(o, add(p, mul(unit(out), -r * 0.2f)), out, AXIS_Z, THE(V2s, v2(r, 0.f), v2(r * 0.90f, r * 0.74f), v2(r * 0.48f, r * 1.14f), v2(0.f, r * 1.26f)), 6, 1.f, SOFT(0));
+        arm_turned(o, add(p, mul(unit(out), -r * 0.2f)), out, AXIS_Z, THE(V2s, v2(r, 0.f), v2(r * 0.90f, r * 0.74f), v2(r * 0.48f, r * 1.14f), v2(0.f, r * 1.26f)), 8, 1.f, SOFT(0));
     }
 }
 void stem_wound(const Stem *s, ArmBody *o, V2 span, float pitch, size_t per, V2s section, float start, float way) {

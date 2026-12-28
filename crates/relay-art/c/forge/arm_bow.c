@@ -291,7 +291,8 @@ static void staved(const Bow *w) {
     if (!IS(wrap, "none")) {
         ArmBody *g = arm_of(o, "Grip");
         g->held = 0.8f;
-        stem_collar(&s, g, -grip - drop, THE(V2s, v2(-0.0004f, 0.f), v2(0.0006f, 0.001f), v2(0.0006f, grip * 2.f - 0.001f), v2(-0.0004f, grip * 2.f)), arm_many(a, 24, 10), SOFT(3));
+        // What is seen between its turns goes with the stave, which bends in the hand: one straight from end to end came out through them.
+        stem_lining(&s, g, -grip - drop, grip - drop, 0.0004f, arm_many(a, 24, 10));
         stem_grip(&s, g, v2(-grip - drop, grip - drop), wrap, arm_d(a));
     }
     // Of string: that is held by the hand, where thread goes with the limbs and would be drawn out between the two.

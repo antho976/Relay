@@ -131,6 +131,8 @@ bool forge_arm_paint(Mem *m, const RArm *a, const char *mat, const ForgePaints *
     if (MAT("Blade")) {
         // Black from the fire on a plain one, brown on a better one, bright under gold.
         MatsLook l = look_of(a, p, 1); l.color = COLOR(H(ONE_FINE((const char *)"#56524e", "#73716f", "#97999c"))); l.rough = REAL(ONE_FINE(0.46, 0.34, 0.27));
+        // Its dark is a skin on bright steel. Steel that is dark itself has a stain paler than it is, in patches with an edge.
+        if (fine < 2) l.kind = (RTextOpt){true, W("browned")};
         ready(m, "steel", &l, v);
         if (!fine) {
             // Hammer marks, and scale left in them.
@@ -144,6 +146,7 @@ bool forge_arm_paint(Mem *m, const RArm *a, const char *mat, const ForgePaints *
         ready(m, "steel", &l, v);
     } else if (MAT("Steel")) {
         MatsLook l = look_of(a, p, 3); l.color = COLOR(H(ONE_FINE((const char *)"#6b6865", "#8d8c8b", "#a3a4a6"))); l.rough = REAL(ONE_FINE(0.42, 0.33, 0.28));
+        if (!fine) l.kind = (RTextOpt){true, W("browned")};
         ready(m, "steel", &l, v);
         if (!fine && (IS_A("hammer") || IS_A("mace"))) {
             // As it left the anvil, and what it has met since.
@@ -184,7 +187,13 @@ bool forge_arm_paint(Mem *m, const RArm *a, const char *mat, const ForgePaints *
         #undef TONES
     } else if (MAT("Grip") || MAT("Strap")) {
         MatsLook l = look_of(a, p, 7); l.color = p->leather.is ? p->leather : COLOR(H(ONE_FINE((const char *)"#5a3a22", "#4a2417", "#33201c")));
+        // What a hand is round is an edge all over to what finds edges: worn as a bag is, half of it was bare hide. A hand greases leather
+        // dark and smooth where it closes on it; pale is only the lip of each turn, in lengths.
+        l.wear *= 0.12;
         ready(m, "leather", &l, v);
+        double w = p->wear; D3 c = l.color.v; RField held = STEPS(PLUS(FBM(0.030, 91), BY(STANDS(0.012), 0.35)), 0.46, 0.86);
+        ADD_COAT(.color = ONE(made_lit(c, 0.62)), .rough = SAID(0.30), .mask = MAYBE(BY(held, 0.20 + 0.45 * w)));
+        ADD_COAT(.color = ONE(made_to(c, H("#b98d5e"), 0.34)), .rough = SAID(0.58), .mask = MAYBE(BY(TIMES(STEPS(PLUS(TIMES(RIM(0.0011), STANDS(0.004)), BY(LESS(FBM(0.007, 92), NUM(0.5)), 0.9)), 0.62 - 0.25 * w, 0.95 - 0.25 * w), STEPS(FBM(0.040, 93), 0.42, 0.62)), 0.75)));
     } else if (MAT("Wire") && !IS_A("bow") && !IS_A("arrow")) {
         // Wire of another colour than the fittings it runs between, dark between its turns.
         MatsLook l = look_of(a, p, 8); l.color = COLOR(warm ? H("#9a978f") : made_dim(tone, 0.8)); l.rough = REAL(0.33); l.age = p->age * 0.8;

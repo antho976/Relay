@@ -58,7 +58,7 @@ static void flanged(const RArm *a, ArmMake *o, Head *w, float q, float foot, flo
     arm_turned(arm_of(o, fine == 2 ? "Brass" : "Steel"), at, AXIS_Z, AXIS_X, EACH_OF(V2s, p, k, v2(X(p) * core, tall + 0.002f + Y(p) * core / 0.0155f)), n, 1.f, BY_ANGLE);
     size_t many = spot(roundf(arm_n(a, "flanges")));
     w->z0 = foot + 0.012f; w->z1 = foot + tall - 0.008f;
-    ArmPlate p = {.at = flange_at, .half = flange_half, .of = w, .us = arm_steps(m, 0.f, 1.f, arm_many(a, 6, 2)), .vs = arm_steps(m, 0.f, 1.f, arm_many(a, 24, 6)), .sides = {NO_SIDE, {true, (r - core) * 0.40f, 0.0006f}, EASED(0.0014f), EASED(0.0014f)}};
+    ArmPlate p = {.at = flange_at, .half = flange_half, .of = w, .us = arm_steps(m, 0.f, 1.f, arm_many(a, 6, 2)), .vs = arm_steps(m, 0.f, 1.f, arm_many(a, 42, 6)), .sides = {NO_SIDE, {true, (r - core) * 0.40f, 0.0006f}, EASED(0.0014f), EASED(0.0014f)}};
     for (size_t i = 0; i < many; i++) { float g = (float)i / (float)many * FTAU; Round t = {sinf(g), cosf(g)}; arm_plate(&p, b, (ArmTo){round_it, &t}); }
     // Beads down between them.
     if (fine == 2) for (size_t i = 0; i < many; i++) {
