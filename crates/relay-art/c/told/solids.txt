@@ -1,27 +1,26 @@
-A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
-Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, seg=32)  along z, centred
-  solid.ball(r or (x, y, z), at, rot, seg=24)   solid.sheet(outer, holes, t)   solid.lathe(prof)   solid.tube(pts, r)
-  solid.loft(loops)   (these as on an Asset, without mat)   solid.mesh(points, tris)
-  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: give it .thicken(t) before cutting
-  solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it, bare; with its look and mended: solid.adopt, art_spec("adopt")
-Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, only what both hold
-  .add(b, ...)   beside it, as they are, no cut where they meet: beads, links, ornament; quick for dozens
-  .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, after any cut
-  .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
-  .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
-  .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
-  .rough(amount, size, seed=1)   lumps, for what is seen from afar     .move(at, rot, scale)   .mirror("x")
-More: copies, sweeps, rope, chain, bolts, gears, text, panels, melting, wrapping, remeshing, mending: art_spec("modelling")
-  .weather("stone") .worn() .chips() .snap() .drips() .push(field) ...   sculpting: art_spec("sculpt")
-a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
-a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
-a.spill("Blood", at=(x, y, z), runs=5, wide=.025, long=1, pool=1, seed=1)   something wet let go there on what the asset has so far: fills the hollow, runs down, pools. "Blood": tex.like("blood")
-a.done(lods="auto")   sparser versions, written as SM_X_LOD1.glb ...; lods=[.5, .2] says how sparse
-a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together.
+A solid is a shape to work on; a.add(solid, mat) puts it in an asset. Every call gives a new one. Metres, degrees.
+Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32) along z  .ball(r or (x, y, z), seg=24): middle at `at`
+  .sheet(outer, holes, t) .lathe(prof) .tube(pts, r) .loft(loops)   as an Asset's, without mat; at=, rot= go with all of these
+  solid.mesh(points, tris)   solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: .thicken(t) before a cut
+  solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx of the worktree or one material of it, bare; with its look: art_spec("adopt")
+Work: .cut(b, ..) .join(b, ..) .keep(b, ..)   out of it, one body with it, only what both hold
+  .add(b, ..)   beside it, no cut where they meet: beads, links; quick for dozens
+  .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, in that box; after any cut
+  .thicken(t)   a sheet t thick, behind its face; a closed body hollow, walls t inward: cut it open. -t: the other way
+  .smooth(steps=1, sharp=180)   .fewer(tris=N | error=metres)   .dense(edge)   split, so that a bend or rough has points to move
+  .bend(deg, axis="x")   x goes up, y up, z to y   .twist(deg, axis="z")   .taper(k, axis="z")   k: its size at the end
+    with start=, end=: only between these on the axis
+  .rough(amount, size, seed=1)   lumps, for what is seen from afar   .move(at, rot, scale)   .mirror("x")
+Copies, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling")
+.weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
+a.add(solid, mat, at, rot, inside="Pine")   inside: the faces a cut made
+a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")   pressed plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
+a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)   something wet let go there on what the asset has so far; long, pool: times the usual. tex.like("blood")
+a.done(lods="auto")   sparser versions, SM_X_LOD1.glb ..; or lods=[.5, .2]
+a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))   also in 8 pieces that fit together, here 3 times as long in x
 ```
 a = Asset("SM_Crate")
 body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
-body = body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004)
-a.add(body, "Pine", inside="PineCut")
+a.add(body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004), "Pine", inside="PineCut")
 a.done(lods=[.5], shatter=shatter(6))
 ```
