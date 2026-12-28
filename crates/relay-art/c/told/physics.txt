@@ -1,5 +1,5 @@
-Mass comes from volume and material name (WroughtIron and OakPlanks are understood); else made_of="oak" (steel stone glass cloth flesh ..;
-a wrong one is answered with all) or mass=3.2. Metres, kilograms, seconds, newtons; +Z up.
+Mass comes from volume and material name (WroughtIron and OakPlanks are understood); else made_of="wood" (steel stone glass cloth flesh ..: a wrong
+one is answered with all) or mass=3.2. Metres, kilograms, seconds, newtons; +Z up.
 
 PLACED BY WEIGHT, into the level beside put(); what comes out touches and does not float:
   physics.drop(asset, at=(x,y,z), rot=, push=(m/s), spin=(deg/s))  let go of there, left where it comes to rest

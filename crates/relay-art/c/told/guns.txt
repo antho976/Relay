@@ -22,7 +22,7 @@ is a whole one: painted, with bones, clips Fire, Reload and Inspect, sockets, lo
 Bones (the root is "gun"): trigger on all; pistol slide barrel hammer magazine; revolver crane cylinder shells hammer; western gate cylinder rod hammer; rifle, smg, sniper
   bolt magazine; shotgun barrel (it breaks open) lever shells; pump pump bolt shell round; flintlock hammer frizzen rod; scifi bolt vent magazine; a bipod is its own.
 Sockets: grip_main grip_off (the other hand) muzzle eject aim mount_sight mount_muzzle mount_under mount_side sling_front sling_back, those it has.
-More clips are keys on those bones: f.clip("Empty", .4).key("slide", 0).key("slide", .1, at=(0, .036, 0)); a part moves back along +Y.
+More clips are keys on those bones: f.clip("Empty", .4).key(0, "slide", at=(0, 0, 0)).key(.1, "slide", at=(0, .036, 0)); back is +Y.
 Its origin is where the right hand closes on the grip; muzzle to -Y, up +Z, its left to +X.
 
 g = forge.gun("revolver", grip="ivory")  a kit that does not move: a.add(g); a.texture(forge.paint(g)); a.done()

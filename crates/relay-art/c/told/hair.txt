@@ -1,7 +1,7 @@
 f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body; f.groom(kind, color, ...) the same on any head, for a second
 colour or place, and what is no head of hair. A picture from near draws strands; one from afar, a .glb and Unreal have strips.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
-  dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble mane, fur (on="Collar", way=(x, y, z) it lies).
+  dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble, fur and mane (on="Collar", way=(x, y, z) it lies).
 Colour, the second word: "#hex", or a name (a colour picked from a photo has the lamp's in it): black, dark brown,
   brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry, ginger, red, auburn, dark grey, grey, silver,
   white, pink, purple, blue, teal, green, salt and pepper. tex.body(hair=, brows=) knows them too. tip=, root=;
