@@ -189,6 +189,63 @@ def small_font(far):
     return out + body
 
 
+def binary_fbx(text, packed):
+    """The same .fbx as Blender and Unreal write it: numbers in their own bytes, lists of them packed or not."""
+    WHOLE = {"Indexes", "PolygonVertexIndex", "UVIndex", "Materials"}
+    lines = [l.strip() for l in text.decode().splitlines() if l.strip() and l.strip()[0] != ";"]
+    def props(name, said):
+        out, n = b"", 0
+        for word in re.findall(r'"[^"]*"|[^,\s]+', said):
+            n += 1
+            if word[0] == '"':
+                w = word[1:-1].encode()
+                if b"::" in w:
+                    kind, w = w.split(b"::", 1)
+                    w += b"\0\1" + kind
+                out += b"S" + struct.pack("<I", len(w)) + w
+            elif name in ("KeyTime",) or (re.fullmatch(r"-?\d+", word) and (n == 1 or name in ("C", "P"))):
+                out += b"L" + struct.pack("<q", int(word)) if name != "P" else b"D" + struct.pack("<d", float(word))
+            elif re.fullmatch(r"-?\d+", word):
+                out += b"I" + struct.pack("<i", int(word))
+            elif re.fullmatch(r"-?[\d.eE+-]+", word):
+                out += b"D" + struct.pack("<d", float(word))
+            else:
+                out += b"C" + word[:1].encode()
+        return out, n
+    def nodes(i, at):
+        out = b""
+        while i < len(lines) and lines[i] != "}":
+            name, said = lines[i].split(":", 1)
+            said, deep = said.strip(), lines[i].endswith("{")
+            i += 1
+            if deep:
+                said = said[:-1].strip()
+            head = 13 + len(name)
+            if said[:1] == "*":
+                v = lines[i][2:].strip()
+                i += 1
+                while lines[i] != "}":
+                    v += lines[i]
+                    i += 1
+                i += 1
+                v = [float(x) for x in v.split(",") if x.strip()]
+                kind = "l" if name == "KeyTime" else "i" if name in WHOLE or name.startswith("KeyAttrFlags") or name.startswith("KeyAttrRef") else "f" if name.startswith("Key") else "d"
+                raw = b"".join(struct.pack("<" + {"l": "q"}.get(kind, kind), x if kind in "fd" else int(x)) for x in v)
+                z = zlib.compress(raw) if packed else raw
+                body, n, inner = kind.encode() + struct.pack("<3I", len(v), packed, len(z)) + z, 1, b""
+            else:
+                body, n = props(name, said)
+                inner = b""
+                if deep:
+                    i, inner = nodes(i, at + len(out) + head + len(body))
+                    inner += bytes(13)
+                    i += 1
+            out += struct.pack("<3IB", at + len(out) + head + len(body) + len(inner), n, len(body), len(name)) + name.encode() + body + inner
+        return i, out
+    head = b"Kaydara FBX Binary  \0\x1a\0" + struct.pack("<I", 7400)
+    return head + nodes(0, len(head))[1] + bytes(13)
+
+
 def by_pil(kinds):
     try:
         from PIL import Image
@@ -351,7 +408,10 @@ elif of == "left":
 elif of == "figure":
     for b in list(glbs()) + list(glbs_more()):
         put(b)
-    put(read(os.path.join(top, "tests/c_fig/body.fbx")))
+    body = read(os.path.join(top, "tests/c_fig/body.fbx"))
+    put(body)
+    for packed in (0, 1):
+        put(binary_fbx(body, packed))
     names = re.findall(rb"[A-Z][A-Za-z]{3,24}", read(os.path.join(top, "tests/c_fig/body.fbx")))
     dict_of([x.decode() for x in names] + re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/fig/read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of == "lean":

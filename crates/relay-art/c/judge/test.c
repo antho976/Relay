@@ -137,8 +137,13 @@ static int small_ones(void) {
     size_t told_ = 0;
     for (size_t i = 0; i < f.notes.n; i++) told_ += !strncmp(AT(f.notes, i), "two bones", 9);
     if (told_ != 5) SAY_("five bones have new names, and it is told %zu times\n", told_);
+    // An .fbx of Blender's kind whose list of points says it has four thousand million numbers.
+    Wrong w;
+    Bytes b = {0};
+    if (!file_load(&m, "../tests/fuzz/figure/long-list.fbx", 1 << 20, &b, &w)) SAY_("%s\n", w.why);
+    if (fig_read(&m, b.p, b.n, "SK_X", 1, &f, &why) || !strstr(why, "Memory limit")) SAY_("a list of four thousand million numbers in ten thousand bytes: %s\n", why);
     mem_close(&m);
-    printf("four small files that ask for much\n");
+    printf("five small files that ask for much\n");
     return 0;
 }
 int main(int argc, char **argv) {

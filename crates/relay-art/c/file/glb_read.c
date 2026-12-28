@@ -49,6 +49,9 @@ static uint8_t to_srgb(float n) {
 
 // ---- what is said in the JSON
 
+/// A picture's bytes, and what came of them.
+typedef struct { const uint8_t *p; size_t n; uint32_t known; } Shown;
+LIST(Shown, Showns);
 typedef struct {
     Mem *m;
     Room room;
@@ -58,6 +61,7 @@ typedef struct {
     Decode decode;
     bool bare;
     uint32_t *picture;       // of each image: its texture and 1, 0 if not read yet, or NONE16 and 1
+    Showns shown;            // those looked at, each once however many images say it
     size_t n_nodes, n_images, parts;
     bool *walked;            // of each node: a node is in one place of the tree
     uint64_t read;           // numbers, in all
@@ -238,6 +242,7 @@ static uint32_t texture(In *in, uint64_t at) {
     *known = NONE16 + 1;
     View v;
     if (!view(in, json_get(json_at(json_get(&in->out->json, "images"), image), "bufferView"), &v)) return NONE16;
+    for (size_t i = 0; i < in->shown.n; i++) { const Shown *s = &in->shown.p[i]; if (s->p == v.p && s->n == v.n) { *known = s->known; return *known - 1; } }
     Mem own;
     mem_open(&own);
     uint32_t wide = 0, high = 0;
@@ -248,6 +253,7 @@ static uint32_t texture(In *in, uint64_t at) {
         PUSH(in->m, in->out->textures, made);
     }
     mem_close(&own);
+    PUSH(in->m, in->shown, ((Shown){v.p, v.n, *known}));
     return *known - 1;
 }
 
@@ -461,6 +467,7 @@ static bool node(In *in, uint64_t at, const Place3 *within, uint32_t parent, uns
         out->bone_of[at] = here;
         in->bone = here;
         in->skinned = json_u64(json_get(j, "skin"), &in->skin);
+        if (in->skinned && in->skin >= UINT16_MAX) return file_wrong(in->w, "the .glb's mesh hangs on a skin it does not have");
     }
     if (json_u64(json_get(j, "mesh"), &of) && !mesh(in, of, &place)) return false;
     const Json *children = json_get(j, "children");

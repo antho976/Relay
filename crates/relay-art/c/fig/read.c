@@ -243,7 +243,8 @@ static bool looks(In *in) {
             const uint8_t *p;
             Bytes own = {0};
             size_t n;
-            if (!view(f, v, &p, &n)) return false;
+            // Each image has its bytes to itself, and thousands may name the same ones.
+            if (!view(f, v, &p, &n) || !again(f, n / 4)) return false;
             bytes_put(m, &own, p, n);
             PUSH(m, look->images, (FileImage){text(f, json_get(im, "mimeType"), "image/png"), text(f, json_get(im, "name"), ""), own});
         } else if (json_is(json_get(listed(in, "asset"), "generator"), "relay-art")) away = true;       // ours for Godot, whose pictures lie beside it

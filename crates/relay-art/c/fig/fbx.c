@@ -208,7 +208,9 @@ static void clips_of(In *in, unsigned threads) {
     }
 }
 bool fig_fbx(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, Figure *out, const char **why) {
-    ufbx_allocator_opts ours = {.allocator = {.alloc_fn = more, .realloc_fn = longer, .free_fn = left, .user = m}};
+    // A list says how long it is, and room is made before a number of it is seen: no more than what is packed can hold, and a quarter of a gigabyte for all else.
+    const size_t most_ = ((size_t)1 << 28) + (n < (size_t)1 << 23 ? n : (size_t)1 << 23) * 1032;
+    ufbx_allocator_opts ours = {.allocator = {.alloc_fn = more, .realloc_fn = longer, .free_fn = left, .user = m}, .memory_limit = most_};
     ufbx_load_opts opts = {
         .temp_allocator = ours, .result_allocator = ours,
         .target_axes = ufbx_axes_right_handed_z_up,
