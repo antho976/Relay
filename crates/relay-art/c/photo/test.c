@@ -10,7 +10,9 @@
 //                     one point far wrong, a side said the wrong way round, left and right exchanged: how far off the cameras and the places are; then whole calls,
 //                     good, wrong and spoilt
 // run: cameras 5
+//   test set 1        three photographs by one long lens, somewhat from above, of a model that is a little wrong: their cameras have one lens and stand as high as they stood
 // run: points 40
+// run: set 1
 // run: gap 1
 // run: sides 3
 // run: calls 40
@@ -408,7 +410,7 @@ static int points(int n) {
         for (int i = 0; i < 3; i++) { const V2 at = photo_at(&eye[i], v3(AT_[p][0], AT_[p][1], AT_[p][2]), 360, 420); list = ask_say(&m, "%s%s\"%c\":[%.0f,%.0f]", list, i ? "," : "", 'a' + i, (double)at.c[0] + (p == 4 && i == 2 ? 45. : 0.), (double)at.c[1]); }
         list = ask_say(&m, "%s}", list);
     }
-    const char *ask = ask_say(&m, "{\"reference\":[{\"path\":\"a.png\",\"turn\":0},{\"path\":\"b.png\",\"turn\":-90},{\"path\":\"c.png\",\"turn\":-45}],\"size\":0.3,\"points\":{%s}}", list);
+    const char *ask = ask_say(&m, "{\"reference\":[{\"path\":\"a.png\",\"turn\":0},{\"path\":\"b.png\",\"turn\":-90},{\"path\":\"c.png\",\"turn\":-45}],\"size\":0.3,\"outline\":true,\"points\":{%s}}", list);
     const Doc *d = asked(&m, top, ask, 2);
     PhotoKept k;
     for (int i = 0; i < 3; i++) {
@@ -443,8 +445,34 @@ static int points(int n) {
     printf("%d things and their cameras, %016llx\n", n, (unsigned long long)h);
     return 0;
 }
+static int set(void) {
+    static const float FROM[3][2] = {{0.f, 14.f}, {-80.f, 9.f}, {30.f, 13.f}};
+    char top[] = "/tmp/art-photo-XXXXXX";
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    Mem m;
+    mem_open(&m);
+    const BodyOf *b = board(&m, "SM_BF", 'F', .09f);
+    float lens[3], least_ = 1e9f, most_ = 0.f;
+    for (int i = 0; i < 3; i++) (void)picture_of(&m, b, SEE_LIGHT, top, ((const char *const[]){"a.png", "b.png", "c.png"})[i], FROM[i][0], FROM[i][1], 0.f, 85.f, (size_t[2]){360, 420});
+    const Doc *d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BFw\",\"reference\":[{\"path\":\"a.png\",\"turn\":0},{\"path\":\"b.png\",\"turn\":-90},{\"path\":\"c.png\",\"turn\":30}]}", 2);
+    for (int i = 0; i < 3; i++) {
+        PhotoKept k;
+        const char *why;
+        if (!photo_named(&m, top, ((const char *const[]){"a", "b", "c"})[i], &k, &why)) SAY("%s: %s\n", why, text(&m, d));
+        const AimShape shape = photo_shape(&k.cam);
+        lens[i] = aim_lens(&k.cam.aim, &shape, k.wide);
+        least_ = leastf(least_, lens[i]);
+        most_ = mostf(most_, lens[i]);
+        if (fabsf(k.cam.aim.tilt - FROM[i][1]) > 7.f) SAY("photograph %d was taken from %.0f above, not from %.1f: %s\n", i, (double)FROM[i][1], (double)k.cam.aim.tilt, text(&m, d));
+    }
+    if (most_ > 1.1f * least_) SAY("three lenses for one set, %.0f, %.0f and %.0f: %s\n", (double)lens[0], (double)lens[1], (double)lens[2], text(&m, d));
+    mem_close(&m);
+    gone(top);
+    printf("one lens for three, and as high as they were\n");
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "points") ? points(n) : !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "points") ? points(n) : !strcmp(argv[1], "set") ? set() : !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }

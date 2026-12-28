@@ -27,7 +27,7 @@ typedef struct {
     PhotoToned toned;
     MatchInside inside;
     SeeLight light;
-    bool kept;
+    bool kept, held;
 } Photo;
 LIST(Photo, Photos);
 
@@ -126,6 +126,9 @@ const char *photo_name(Mem *m, const char *root, const PhotoNamed *all, size_t i
     }
     return name;
 }
+/// How much better a photograph has to like a lens of its own to be let have it, and how close two cameras of it are that nobody should choose between.
+#define APART 0.08f
+#define CLOSE_ 0.008f
 /// The camera of one: the kept one while it fits, or found anew.
 static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, const Photos *all, size_t i, const char *said, unsigned threads, BodyNames *unsure, const char **why) {
     Photo *s = &all->p[i];
@@ -138,7 +141,7 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
     const PhotoAsk ask = {&s->pairs, s->hint, 0.f};
     const char *tag = all->n > 1 ? SAY("%s: ", s->name) : "";
     // One that was found by points before there was a model holds, however rough the model still is.
-    if (is && was.held && !anew && !s->pairs.n) { s->found = photo_fits(mesh, &s->cut, &was.cam, threads); s->kept = true; }
+    if (is && was.held && !anew && !s->pairs.n) { s->found = photo_fits(mesh, &s->cut, &was.cam, threads); s->kept = s->held = true; }
     else if (is && !anew && !s->pairs.n && !ask.hint.turn.is && !ask.hint.tilt.is && !ask.hint.lens.is) {
         s->found = photo_fits(mesh, &s->cut, &was.cam, threads);
         const PhotoFound now = photo_near(mesh, &s->cut, &ask, &was.cam, threads);
@@ -149,6 +152,84 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
         if (!s->kept) PUSH(m, *unsure, SAY("%sthe kept camera %s: a new one was found", tag, behind ? "showed the model from its other side" : "did not show the model where the photograph has it"));
     }
     if (!s->kept && !photo_find(b, mesh, &s->cut, &s->plate.px, &ask, threads, &s->found)) { *why = SAY("%s: no camera was found that shows the model where the photograph has its subject: give points, four or more", s->path); return false; }
+    return true;
+}
+static float lens_of(const Photo *s) { const AimShape shape = photo_shape(&s->found.cam); return aim_lens(&s->found.cam.aim, &shape, (float)s->plate.w / (float)s->plate.h); }
+/// The top of three places a step apart, in steps from the middle one.
+static float top_of(float l, float mid, float r) { const float bend = l + r - 2.f * mid; return bend < -1e-6f ? withinf(0.5f * (l - r) / bend, -0.5f, 0.5f) : 0.f; }
+/// Near by with a wide lens and level, or from afar with a long one and from above: one photograph's outline is nearly the same. Photographs given together are most
+/// likely of one lens, so all of them are asked at each, and those that have a camera already say theirs. Where it stays close it is said to be open.
+static void one_set(Mem *m, const BodyOf *b, const Mesh *mesh, Photos *all, unsigned threads, BodyNames *unsure) {
+    enum { L = PHOTO_LENSES, T = PHOTO_TILTS };
+    size_t of[MANY], n = 0, known = 0, lost[MANY], none = 0;
+    double said = 0.;
+    for (size_t i = 0; i < all->n; i++) {
+        const Photo *s = &all->p[i];
+        if (s->found.weak && s->found.open && !s->hint.lens.is) SPOT(lost, none++) = i;
+        if (s->found.open || s->found.weak) continue;
+        if (s->kept || s->pairs.n >= 4 || s->hint.lens.is) { said += log2((double)mostf(lens_of(s), 1.f)); known++; } else SPOT(of, n++) = i;
+    }
+    if (!n) return;
+    PhotoWays *w = mem_grow(m, NULL, &(size_t){0}, n + 1, sizeof *w);
+    float best[MANY][L], sum[L];
+    for (size_t l = 0; l < L; l++) {
+        const float usual = log2f(photo_ladder(l) / 80.f), theirs = known ? log2f(photo_ladder(l)) - (float)(said / (double)known) : 0.f;
+        // Hardly anything speaks for a lens that is neither: then the usual one.
+        sum[l] = known ? -0.1f * (float)n * theirs * theirs : -0.004f * (float)n * usual * usual;
+    }
+    for (size_t k = 0; k < n; k++) {
+        Photo *s = &all->p[of[k]];
+        photo_ways(b, mesh, &s->cut, &s->plate.px, &(PhotoAsk){&s->pairs, s->hint, 0.f}, &s->found.cam, threads, &w[k]);
+        for (size_t l = 0; l < L; l++) { best[k][l] = -9.f; for (size_t t = 0; t < T; t++) best[k][l] = mostf(best[k][l], w[k].worth[l * T + t]); sum[l] += best[k][l]; }
+    }
+    size_t top = 0;
+    for (size_t l = 1; l < L; l++) if (sum[l] > sum[top]) top = l;
+    const float lens = photo_ladder(top) * powf(2.f, 0.5f * (top && top + 1 < L ? top_of(sum[top - 1], sum[top], sum[top + 1]) : 0.f));
+    for (size_t k = 0; k < n; k++) {
+        Photo *s = &all->p[of[k]];
+        const float *worth = w[k].worth;
+        float own = -9.f;
+        size_t t = 0;
+        for (size_t l = 0; l < L; l++) own = mostf(own, best[k][l]);
+        for (size_t q = 1; q < T; q++) if (worth[top * T + q] > worth[top * T + t]) t = q;
+        // A model that is right to the hair says its lens itself, and a picture may say clearly that it is of another.
+        if (s->found.off < w[k].hair && s->found.off * 1.2f < w[k].off[top * T + t]) continue;
+        if (own > best[k][top] + APART) { if (n + known > 1) PUSH(m, *unsure, SAY("%s: %.0f mm, a lens unlike the others' (%.0f), fits it clearly better: is it of the same set?", s->name, near_(lens_of(s), 1.), near_(lens, 1.))); continue; }
+        const float *row = &worth[top * T], tilt = w[k].cam[top * T + t].tilt + PHOTO_PACE * (t && t + 1 < T ? top_of(row[t - 1], row[t], row[t + 1]) : 0.f);
+        PhotoCam from = s->found.cam;
+        from.aim = w[k].cam[top * T + t];
+        const PhotoFound was = s->found, now = photo_near(mesh, &s->cut, &(PhotoAsk){&s->pairs, {{true, from.aim.turn}, {true, tilt}, {true, lens}}, 2.f}, &from, threads);
+        s->found.cam = now.cam; s->found.meets = now.meets; s->found.off = now.off;
+        s->found.cam.aim.turn = aim_wrap(now.cam.aim.turn);
+        // What else would be as good: of all lenses that the set bears.
+        size_t far = SIZE_MAX;
+        for (size_t q = 0; q < (size_t)(L * T); q++) {
+            const float less = sum[top] - best[k][top] + row[t] - (sum[q / T] - best[k][q / T] + worth[q]), aside = fabsf(w[k].cam[q].tilt - tilt);
+            if (less < CLOSE_ && aside >= 10.f && (far == SIZE_MAX || worth[q] > worth[far])) far = q;
+        }
+        if (far != SIZE_MAX && !s->hint.tilt.is) { s->found.open = s->found.level = true; s->found.other = was.cam; s->found.other.aim = w[k].cam[far]; }
+    }
+    // One that no camera fitted, asked once more by the lens of the others.
+    for (size_t k = 0; k < none && n + known > 1; k++) {
+        Photo *s = &all->p[lost[k]];
+        photo_ways(b, mesh, &s->cut, &s->plate.px, &(PhotoAsk){&s->pairs, {s->hint.turn, s->hint.tilt, {true, lens}}, 0.f}, &s->found.cam, threads, &w[n]);
+        size_t t = 0;
+        for (size_t q = 1; q < T; q++) if (w[n].worth[top * T + q] > w[n].worth[top * T + t]) t = q;
+        // Its lens is not guessed at any more, so a little less will do.
+        if (w[n].worth[top * T + t] < 0.7f * PHOTO_FITS) continue;
+        PhotoCam from = s->found.cam;
+        from.aim = w[n].cam[top * T + t];
+        const PhotoFound now = photo_near(mesh, &s->cut, &(PhotoAsk){&s->pairs, {{true, from.aim.turn}, {true, from.aim.tilt}, {true, lens}}, 2.f}, &from, threads);
+        s->found = now;
+        s->found.clear = 1.f;
+        s->found.cam.aim.turn = aim_wrap(now.cam.aim.turn);
+        PUSH(m, *unsure, SAY("%s: a camera fits it only by the lens of the others: look at the picture before counting on it", s->name));
+    }
+}
+/// What is to be said of a camera, and it is kept.
+static bool aim_done(Mem *m, const char *root, const Photos *all, size_t i, BodyNames *unsure, const char **why) {
+    Photo *s = &all->p[i];
+    const char *tag = all->n > 1 ? SAY("%s: ", s->name) : "";
     const AimShape shape = photo_shape(&s->found.cam);
     const float wide_ = (float)s->plate.w / (float)s->plate.h;
     s->eye = aim_eye(&s->found.cam.aim, &shape, wide_);
@@ -166,10 +247,10 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
         if (off.p[k] > 3.f * rest + 0.008f * (float)s->plate.h) PUSH(m, *unsure, SAY("%spoint %zu%s%s is %.0f pixels from where the camera of the others has it: read wrong, or the model is wrong there", tag, k + 1, s->pairs.p[k].name ? " " : "", s->pairs.p[k].name ? s->pairs.p[k].name : "", (double)(off.p[k] * s->plate.by)));
     }
     if (s->found.weak && s->found.meets >= 0.8f) PUSH(m, *unsure, SAY("%sno camera fits this one well: look at the picture before counting on its numbers", tag));
-    if (s->found.meets < 0.8f && s->kept && was.held) PUSH(m, *unsure, SAY("%sby the camera your points gave, the outlines share %.0f%%", tag, (double)(s->found.meets * 100.f)));
+    if (s->found.meets < 0.8f && s->held) PUSH(m, *unsure, SAY("%sby the camera your points gave, the outlines share %.0f%%", tag, (double)(s->found.meets * 100.f)));
     else if (s->found.meets < 0.8f) PUSH(m, *unsure, SAY("%sthe outlines share only %.0f%%: a wrong camera or cut makes every number wrong; look at the picture, and give points or box", tag, (double)(s->found.meets * 100.f)));
     if (s->kept) return true;
-    return photo_put(m, root, &(PhotoKept){.name = s->name, .photo = s->path, .hash = s->hash, .cam = s->found.cam, .eye = s->eye, .wide = wide_, .said = ask.hint.turn.is || s->pairs.n >= 4}, s->high, why);
+    return photo_put(m, root, &(PhotoKept){.name = s->name, .photo = s->path, .hash = s->hash, .cam = s->found.cam, .eye = s->eye, .wide = wide_, .said = s->hint.turn.is || s->pairs.n >= 4}, s->high, why);
 }
 
 // ---- in words
@@ -320,10 +401,14 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     if (!review_stand(m, star, b, review_when(m, b, req), threads, &st, &why) || !shots_of(m, root, req, threads, &all, &why)) return folder_fail(m, why);
     Worsts worst = {0};
     for (size_t i = 0; i < all.n; i++) {
-        Photo *s = &all.p[i];
-        const char *said = text_at(m, s->says, "camera");
+        const char *said = text_at(m, all.p[i].says, "camera");
         if (!said && cam->kind == JSON_TEXT && (all.n == 1 || json_is(cam, "new"))) said = SAY("%.*s", (int)cam->n, cam->text);
         if (!aimed(m, root, b, st.mesh, &all, i, said, threads, &unsure, &why)) return folder_fail(m, why);
+    }
+    one_set(m, b, st.mesh, &all, threads, &unsure);
+    for (size_t i = 0; i < all.n; i++) {
+        Photo *s = &all.p[i];
+        if (!aim_done(m, root, &all, i, &unsure, &why)) return folder_fail(m, why);
         const bool open = s->found.open;
         // The part of the picture both are in.
         size_t c[4];
@@ -377,7 +462,11 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
             const AimCam *a = &s->found.cam.aim, *b_ = &s->found.other.aim;
             const char *again = SAY("{\"path\": \"%s\", \"turn\": %.0f}", s->path, near_(aim_wrap(a->turn), 1.));
             if (s->found.weak) PUSH(m, open, SAY("%sno camera fits well, the best (turn %.0f, tilt %.0f) neither: nothing is said of it and no camera is kept. Is the yellow line in the picture round the thing? If not, give box, polygon or mask; if so, say about which side it shows: %s in `reference` (0 front, 90 its left, 180 back)", tag, near_(aim_wrap(a->turn), 1.), near_(a->tilt, 1.), again));
-            else PUSH(m, open, SAY("%staken from turn %.0f, tilt %.0f (A) or from turn %.0f, tilt %.0f (B)? Both fit, so nothing is said of it and no camera is kept. See A and B in the picture beside the photo, then ask again with %s or %.0f in `reference`", tag,
+            else if (s->found.level) {
+                const AimShape o_ = photo_shape(&s->found.other);
+                PUSH(m, open, SAY("%staken from tilt %.0f with a %.0f mm lens (A) or from tilt %.0f with %.0f mm (B)? Both fit alike, so nothing is said of it and no camera is kept. See A and B in the picture beside the photo, then ask again with {\"path\": \"%s\", \"tilt\": %.0f} or %.0f in `reference`; points by name in this photo and another tell it too (art_spec topic photo)", tag,
+                    near_(a->tilt, 1.), near_(lens_of(s), 1.), near_(b_->tilt, 1.), near_(aim_lens(b_, &o_, (float)s->plate.w / (float)s->plate.h), 1.), s->path, near_(a->tilt, 1.), near_(b_->tilt, 1.)));
+            } else PUSH(m, open, SAY("%staken from turn %.0f, tilt %.0f (A) or from turn %.0f, tilt %.0f (B)? Both fit, so nothing is said of it and no camera is kept. See A and B in the picture beside the photo, then ask again with %s or %.0f in `reference`", tag,
                 near_(aim_wrap(a->turn), 1.), near_(a->tilt, 1.), near_(aim_wrap(b_->turn), 1.), near_(b_->tilt, 1.), again, near_(aim_wrap(b_->turn), 1.)));
             continue;
         }
@@ -431,7 +520,8 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     else for (size_t i = 0; i < all.n; i++) {
         PhotoRow r = {.head = tagged ? SAY("PHOTO %s", all.p[i].name) : "PHOTO", .stage = &all.p[i].stage};
         if (all.p[i].found.open && !all.p[i].found.weak) r.across = &all.p[i].across;
-        for (int q = 0; q < 2; q++) r.turn[q] = (float)near_(aim_wrap(q ? all.p[i].found.other.aim.turn : all.p[i].found.cam.aim.turn), 1.);
+        r.level = all.p[i].found.level;
+        for (int q = 0; q < 2; q++) { const AimCam *a = q ? &all.p[i].found.other.aim : &all.p[i].found.cam.aim; r.turn[q] = (float)near_(r.level ? a->tilt : aim_wrap(a->turn), 1.); }
         sized(all.p[i].stage.box, all.n < 2 ? 440 : all.n < 4 ? 360 : 280, false, r.to);
         for (size_t q = 0; q < worst.n; q++) if (worst.p[q].shot == i) { PUSH(m, r.marks, worst.p[q].is->seen); PUSH(m, r.numbers, (uint32_t)q + 1); }
         PUSH(m, rows, r);

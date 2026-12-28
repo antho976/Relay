@@ -127,7 +127,7 @@ static void drawn(Mem *m, SeePaper *p, const PhotoRow *r, size_t left, size_t to
         const Rgbas two = snap_shrink(m, g->w, g->h, &AT(r->across->shot.px, 0), r->to, threads);
         for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) for (int k = 0; k < 3; k++) see_dot(p, l + (int64_t)x + k * next, t + (int64_t)y, AT(*(k == 2 ? &two : k ? &mine : &want), y * w + x));
         see_say(p, r->head, l + 1, (int64_t)top + 1, 1, pale);
-        for (int k = 0; k < 2; k++) see_say(p, ask_say(m, "%c: TURN %.0f", 'A' + k, (double)r->turn[k]), l + (k + 1) * next + 1, (int64_t)top + 1, 1, pale);
+        for (int k = 0; k < 2; k++) see_say(p, ask_say(m, "%c: %s %.0f", 'A' + k, r->level ? "TILT" : "TURN", (double)r->turn[k]), l + (k + 1) * next + 1, (int64_t)top + 1, 1, pale);
         return;
     }
 #define IN(k, i) (AT(on[k], i).c[0] >= 128)
