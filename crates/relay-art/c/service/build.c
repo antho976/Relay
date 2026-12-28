@@ -41,15 +41,16 @@ static void painted(Mem *m, Tree *v, const DutyBody *b, const CheckRules *rules)
     if (much && found && found->kind == JSON_LIST) jot_push(m, found, much);
     if (!b->bare) return;
     jot_set(m, v, "texture", duty_maps_told(m, b->bare));
-    // Its own skin's name is nobody's in the recipe, and needs none to say what it is.
+    // Its own skin's name is nobody's in the recipe, and needs none to say what it is; nor do the head, the eyes and what else of its own stays without paint.
     JsonOut o = json_out(m, false);
     recipe_json(&o, recipe_way_RFigureRecipe(), b->recipe);
     const Text text = {(const char *)o.to.p, o.to.n};
     RStuffs told = {0};
     for (size_t i = 0; i < b->all.worn.n; i++) PUSH(m, told, b->all.worn.p[i]);
     for (size_t i = 0; i <= b->bare->others.n; i++) {
-        const char *n = i ? b->bare->others.p[i - 1].material : b->bare->material;
-        if (jot_find(text, jot_fmt(m, "\"%s\"", n)) == SIZE_MAX) PUSH(m, told, ((RStuff){.name = jot_t(n)}));
+        const Words *left = i ? &b->bare->others.p[i - 1].said.unpainted : &b->bare->said.unpainted;
+        for (size_t k = 0; k < left->n; k++)
+            if (jot_find(text, jot_fmt(m, "\"%s\"", left->p[k])) == SIZE_MAX) PUSH(m, told, ((RStuff){.name = jot_t(left->p[k])}));
     }
     const CheckFindings l = check_maps(m, b->bare, rules, false, &told);
     if (l.n) jot_set(m, v, "texture_findings", check_findings(m, &l));
