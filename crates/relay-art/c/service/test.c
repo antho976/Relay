@@ -33,6 +33,7 @@
 #include "service/in.h"
 #include "service/trial.h"
 #include "view/folder.h"
+#include "file/png.h"
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -243,6 +244,18 @@ static void adopts(void) {
     // Beside one that has no surface nothing is told of how near it is.
     strewn_glb(&m, fmt3(&m, root, "points.glb"), 4, true);
     a = adopting(v, &m, root, "\"op\":\"check\",\"path\":\"crate.glb\",\"beside\":\"points.glb\"", "no surface");
+    // Of several the best is taken, however torn all of them are and little like the picture.
+    strewn_glb(&m, fmt3(&m, root, "torn.glb"), 400, false);
+    Rgbas px = {0};
+    Bytes png = {0};
+    SIZED(&m, px, 64 * 64);
+    for (int i = 0; i < 64 * 64; i++) { const uint8_t dark = abs(i / 64 - 32) < 16 && abs(i % 64 - 32) < 20 ? 20 : 255; px.p[i] = (Rgba){{dark, dark, dark, 255}}; }
+    if (!png_write(&m, &(PngAsk){.wide = 64, .high = 64, .kind = PNG_RGBA, .bits = 8, .how = PNG_QUICK}, (const uint8_t *)px.p, px.n * 4, &png, &w)) SAY("no picture\n");
+    put(fmt3(&m, root, "bar.png"), png.p, png.n);
+    const char *torn = jot_fmt(&m, "[generate]\ncommand = \"cp '%s/torn.glb' {out}\"\n", root);
+    put(fmt3(&m, root, "art.toml"), torn, strlen(torn));
+    a = adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"bar.png\",\"seeds\":2", NULL);
+    printf("two torn ones: %.*s\n", TREE_T(jot_text(&m, jot_get(a, "seeds"), false)));
     static const char NONE_[] = "[generate]\ncommand = \"cp {picture}\"\n";
     put(fmt3(&m, root, "art.toml"), NONE_, sizeof NONE_ - 1);
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":5", "{out}");
