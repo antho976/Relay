@@ -1,4 +1,5 @@
 #include "groom/sway.h"
+#include "dress/swung.h"
 #include "groom/abc.h"
 #include "groom/cards.h"
 #include "groom/in.h"
@@ -560,4 +561,5 @@ void groom_swayed_onto(Mem *m, const GroomSwayed *s, Figure *f) {
     }
     f->grooms = grooms;
     for (size_t i = 0; i < s->chains.n; i++) PUSH(m, f->chains, AT(s->chains, i));
+    for (size_t i = 0; i < s->swung.n; i++) PUSH(m, f->swung, AT(s->swung, i));
 }
