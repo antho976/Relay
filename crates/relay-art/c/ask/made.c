@@ -153,7 +153,7 @@ Doc *ask_view_made(Mem *m, const char *root, MakeTool *t, const void *asked, con
         const FigWant still = {.still = true};
         MakeNeeds needs;
         FigAll all;
-        FigNotes unmade;
+        FigNotes unmade = {0};
         RSpan at = {0};
         if (!recipe_is(r->figures.p[i].name, name)) continue;
         make_needs(&needs, t, t->threads);
