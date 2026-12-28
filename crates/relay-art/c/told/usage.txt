@@ -17,4 +17,4 @@ relay-art serve [--idle-secs N]             relay-art mcp
 
 `--root DIR` (default: the current folder) is the worktree every path is inside. `--local`
 runs the call in this process instead of the daemon. Answers are one line of JSON; `--pretty`
-spreads them out. It exits 1 when the call failed, or a model it built failed a check.
+spreads them out, `--full` tells programs all there is (RELAY_ART_FULL=1 too). It exits 1 when the call failed, or a model it built failed a check.

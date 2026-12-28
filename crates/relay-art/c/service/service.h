@@ -29,6 +29,9 @@ Service *service_open(const ServiceSet *set);
 void service_close(Service *s);             // no call is at work any more
 /// `line`: the connection it came over, whose end ends it; -1 for none. The answer is of `m`, and so may be the request.
 Tree *service_handle(Service *s, Mem *m, const Tree *req, int line);
+/// lean.c: an answer as an agent gets it, the same facts in fewer words. `seen`: its picture goes along; `mcp`: whether it went well is told beside it.
+Tree *service_lean(Mem *m, const Tree *req, const Tree *answer, bool seen, bool mcp);
+bool service_in_full(void);                 // RELAY_ART_FULL=1: not so, for programs that read answers
 Tree *service_fail(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
 
 // ---- jobs.c: the calls that are being answered, and what is being made
