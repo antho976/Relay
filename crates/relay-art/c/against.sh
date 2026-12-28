@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # against.sh <part> [words for the test]: tests/c_<part>.rs, which holds the C against the Rust, run on the answer key (key/make.sh)
 # with the C as it is now. No cargo, and no Rust built but the test. CC=gcc for the other compiler, O=-O3; CHECK=1 adds the address and
-# undefined checkers to the C. KEY= where the key is. Several parts may run at once; each has its own folder in target/against.
+# undefined checkers to the C. KEY= where the key is (target/key). Several parts may run at once; each has its own folder in target/against.
 set -e
 cd "$(dirname "$0")/.."; part=$1; shift
-key=${KEY:-/home/anthony/dev/Relay/.claude/worktrees/agent-ad9447a23642557c6/crates/relay-art/target/key}; cc=${CC:-clang}
+key=${KEY:-$PWD/target/key}; cc=${CC:-clang}
+[ -e "$key/line" ] || { echo "no answer key at $key: make it with c/key/make.sh (cargo, once), or say KEY="; exit 1; }
 o=$PWD/target/against/$part-$cc${CHECK:+-check}; mkdir -p "$o"
 f="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror ${O:--O3} -ffp-contract=off -fno-math-errno -fPIC -pthread -I. -isystem other/webp"
 [ -n "$CHECK" ] && { cc=clang; f="$f -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; link="-Clinker=clang -Clink-arg=-fsanitize=address,undefined"; }

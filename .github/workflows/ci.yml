@@ -6,8 +6,8 @@ name: CI
 
 # Avex (apps/avex) and Tally (apps/tally) have their own workflows, avex.yml and tally.yml; a change
 # only there runs nothing here. tally.yml also runs for crates/relay-money, which Tally builds on.
-# relay-art (crates/relay-art) is its own workspace with relay-art.yml; relay-mesh and relay-solid,
-# which it builds on, are root members and stay here.
+# relay-art (crates/relay-art) is C and has relay-art.yml; relay-mesh and relay-solid, which it
+# was once built on and the design tools are, are root members and stay here.
 on:
   push:
     branches: [main]
@@ -17,7 +17,7 @@ on:
       - "apps/tally/**"
       - ".github/workflows/tally.yml"
       - "crates/relay-art/**"
-      - ".github/workflows/relay-art.yml"
+      - ".github/workflows/relay-art*.yml"
   pull_request:
     paths-ignore:
       - "apps/avex/**"
@@ -25,7 +25,7 @@ on:
       - "apps/tally/**"
       - ".github/workflows/tally.yml"
       - "crates/relay-art/**"
-      - ".github/workflows/relay-art.yml"
+      - ".github/workflows/relay-art*.yml"
   workflow_call:
 
 # A newer push to a pull request supersedes its running check; a push to main does not, so

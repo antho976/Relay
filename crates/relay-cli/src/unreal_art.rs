@@ -620,7 +620,7 @@ fn export(project: &Project, recipe: &Path, args: &Value) -> Result<(PathBuf, Va
     let mut words = vec!["--root".to_string(), root.display().to_string(), "export".into(), recipe.strip_prefix(root)?.display().to_string(), folder.strip_prefix(root)?.display().to_string()];
     words.extend(texts(&args["assets"]));
     if args["accept"].is_array() { words.extend(["--accept".into(), args["accept"].to_string()]); }
-    let output = relay_core::proc::output_with_timeout(&mut crate::art_command(&words), LONGEST).context("running relay-art; install it from the Relay repository with cargo install --locked --path crates/relay-art")?
+    let output = relay_core::proc::output_with_timeout(&mut crate::art_command(&words), LONGEST).context("running relay-art; install it from the Relay repository with crates/relay-art/c/install.sh")?
         .ok_or_else(|| anyhow!("relay-art was still exporting {} after an hour", recipe.display()))?;
     let said = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if !output.status.success() { bail!("the export stopped, so nothing was imported: {said}{}", String::from_utf8_lossy(&output.stderr).trim()); }
@@ -658,7 +658,7 @@ fn grain(project: &Project, plan: &Value) -> Value {
             for key in ["file", "none"] { said[key] = json!(folder.join(said[key].as_str().unwrap_or_default())); }
             said
         }
-        (_, _) => json!({"why": "the fine tiles of the painted materials (scratches, threads, pores) were not made: relay-art is not installed or is older than this file. Install it from the Relay repository (cargo install --locked --path crates/relay-art) and bring it again with all: true"}),
+        (_, _) => json!({"why": "the fine tiles of the painted materials (scratches, threads, pores) were not made: relay-art is not installed or is older than this file. Install it from the Relay repository (crates/relay-art/c/install.sh) and bring it again with all: true"}),
     }
 }
 

@@ -1,27 +1,31 @@
 name: relay-art
 
-# The agent-first 3D art tool (docs/ART.md). relay-art is its own Cargo workspace (Starlark turns
-# on serde_json's arbitrary_precision, which must not reach the engine's crates), so the root CI
-# never builds it. It runs here for changes to it and to the two crates it builds on by path:
-# relay-mesh (also tested by the root CI) and relay-solid (its pictures).
+# The agent-first 3D art tool (docs/ART.md), in C (crates/relay-art/c). The root CI never builds it. Two compilers with warnings
+# as errors, every part's own test under the checkers for memory, unwritten memory, undefined arithmetic and threads, what the
+# fuzzer ever found, and whole recipes against what they gave before.
+#
+# ubuntu-latest is 26.04: clang 21 and gcc 15, and no older image will do (#embed). Its glibc 2.43 works out cosh, sinh
+# and tanh otherwise in the last bit than the developer machine's 2.44, where c/answers was written, so exact answers bind
+# only where c/answers/libm.sh finds the same maths. Everywhere else the program is held against the one of the commit before it,
+# built and asked on the same machine (c/SWITCH.md, "What CI can judge").
 
 on:
   push:
     branches: [main]
     paths:
       - "crates/relay-art/**"
-      - "crates/relay-mesh/**"
-      - "crates/relay-solid/**"
       - "scripts/art/**"
       - ".github/workflows/relay-art.yml"
   pull_request:
     paths:
       - "crates/relay-art/**"
-      - "crates/relay-mesh/**"
-      - "crates/relay-solid/**"
       - "scripts/art/**"
       - ".github/workflows/relay-art.yml"
   workflow_dispatch:
+    inputs:
+      against:
+        description: "The commit whose program this one is held against (else the one before)"
+        required: false
 
 permissions:
   contents: read
@@ -31,65 +35,156 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CARGO_TERM_COLOR: always
+  JOBS: 4
+
+defaults:
+  run:
+    shell: bash
+    working-directory: crates/relay-art
 
 jobs:
-  # The test files are shared out over eight machines, which come out about even: over four, a slow day at GitHub took a part past its hour. A new file under
-  # tests/ is in one of the parts by itself.
-  test:
-    name: Tests, part ${{ matrix.part }}
+  # Everything of c/ for each of the five builds that check.sh makes, once; the machines below take the objects from here.
+  objects:
+    name: Objects, ${{ matrix.kind }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7]
-    defaults:
-      run:
-        working-directory: crates/relay-art
+        kind: [gcc, clang, mem, new, thr]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Toolchain (the root CI's)
-        run: rustup toolchain install 1.99 --profile minimal && rustup default 1.99
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: crates/relay-art
-          shared-key: relay-art-tests
-          save-if: ${{ matrix.part == 0 }}
-      - name: Tests
-        run: |
-          files=$(ls tests/*.rs | awk 'NR % 8 == ${{ matrix.part }} { sub("tests/", ""); sub("[.]rs$", ""); print "--test " $0 }')
-          if [ ${{ matrix.part }} = 0 ]; then files="--lib --bins $files"; fi
-          echo $files
-          # The library and the program are the same source: with their tests too, cargo compiles it twice at once and runs out of memory.
-          if [ ${{ matrix.part }} = 0 ]; then cargo build --locked --bins; fi
-          cargo test --locked --no-fail-fast $files
-  lint:
-    name: Lint and files
+          persist-credentials: false
+      - name: The compilers
+        run: clang --version | sed -n 1p; gcc --version | sed -n 1p; ldd --version | sed -n 1p; grep -m1 'model name' /proc/cpuinfo; free -g | sed -n 2p; for c in gcc clang; do echo $c $($c -dM -E -x c /dev/null | grep -oE '__(SSE4_1|AVX|AVX2|FMA|AVX512F)__'); done
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: crates/relay-art/target/kept
+          key: relay-art-c-${{ matrix.kind }}-${{ hashFiles('crates/relay-art/c/**/*.[ch]') }}
+          restore-keys: relay-art-c-${{ matrix.kind }}-
+      - name: Build
+        run: BUILD=${{ matrix.kind }} c/check.sh && du -sh target/kept
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kept-${{ matrix.kind }}
+          path: crates/relay-art/target/kept
+          retention-days: 1
+
+  # gcc's analyzer, which reads the ways through a function: Ubuntu's gcc 15 takes sound code for wrong, Arch's 16 does not.
+  analyzer:
+    name: gcc's analyzer
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: crates/relay-art
+    timeout-minutes: 60
+    container: archlinux:base-devel
+    steps:
+      - name: git
+        run: pacman -Syu --noconfirm --needed git gcc && gcc --version | sed -n 1p
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: crates/relay-art/target/kept
+          key: relay-art-c-analyzer-${{ hashFiles('crates/relay-art/c/**/*.[ch]') }}
+          restore-keys: relay-art-c-analyzer-
+      - name: Build
+        run: BUILD=gcc c/check.sh
+
+  # Arch has the developer machine's glibc, but built for any x86-64: two functions round otherwise (libm.sh names them), and most files are the same all the
+  # same. So what differs here is told, and is a fault only where libm.sh finds nothing that does.
+  answers:
+    name: What the Rust answered
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: archlinux:base-devel
+    steps:
+      - name: git, clang and python
+        run: pacman -Syu --noconfirm --needed git clang python && clang --version | sed -n 1p && ldd --version | sed -n 1p
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: crates/relay-art/target/kept
+          key: relay-art-c-arch-${{ hashFiles('crates/relay-art/c/**/*.[ch]') }}
+          restore-keys: relay-art-c-arch-
+      - name: Hold
+        run: |
+          c/art/build.sh $PWD/target/relay-art
+          same=0; c/answers/libm.sh || same=$?
+          held=0; MINUTES=30 python3 -I c/answers/answers.py hold $PWD/target/relay-art | tee target/held || held=$?
+          # Nothing asked, or a program that stopped, is a fault with any maths.
+          grep -qE '^[1-9][0-9]* of [0-9]+ recipes' target/held
+          if grep '^BAD' target/held; then exit 1; fi
+          [ $held = 0 ] && exit
+          [ $same = 1 ] && echo "::warning::files differ from the written answers, and so does this machine's maths: hold it on the machine of c/answers/libm.txt"
+
+  # The parts are shared out over the machines by turns, so that a new folder of c/ is in one of them by itself; the last one plays what the fuzzer found.
+  check:
+    name: Checks, ${{ matrix.part }}
+    needs: objects
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, fuzz]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Toolchain (the root CI's)
-        run: rustup toolchain install 1.99 --profile minimal -c clippy && rustup default 1.99
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: crates/relay-art
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Examples in the docs
-        run: cargo test --locked --doc
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: kept-*
+          merge-multiple: true
+          path: crates/relay-art/target/kept
+      - name: Checks
+        run: |
+          if [ ${{ matrix.part }} = fuzz ]; then parts=fuzz; else parts=$(cd c && ls */test.c | awk -F/ 'NR % 10 == ${{ matrix.part }} { print $1 }'); fi
+          echo $parts
+          AT_ONCE=2 LONG=1500 c/check.sh $parts
+
+  program:
+    name: The program and its answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: crates/relay-art/target/kept
+          key: relay-art-c-program-${{ hashFiles('crates/relay-art/c/**/*.[ch]') }}
+          restore-keys: relay-art-c-program-
+      - name: Installed as anybody does it, by both compilers
+        run: |
+          TO=$PWD/target/by-clang c/install.sh
+          TO=$PWD/target/by-gcc CC=gcc c/install.sh
       # Every kind of file it writes (props, LODs, broken pieces, painted models, a figure with
       # bones and a clip, Godot's names), read by the Khronos validator, as an engine will read them.
       - name: Files as glTF says
         run: |
-          cargo build --locked --bin relay-art
           for r in home textures validate; do
-            ./target/debug/relay-art --local --root . export recipes/$r.star target/glb/unreal
-            ./target/debug/relay-art --local --root . export recipes/$r.star target/glb/godot --godot
+            target/by-clang/relay-art --local --root . export recipes/$r.star target/glb/unreal
+            target/by-clang/relay-art --local --root . export recipes/$r.star target/glb/godot --godot
           done
           mkdir -p target/validator && cd target/validator && npm init -y > /dev/null && npm install --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
           node ../../../../scripts/art/validate-glb.mjs ../glb/unreal ../glb/godot
+      - name: gcc's program and clang's say the same
+        run: c/answers/two.sh target/by-clang/relay-art target/by-gcc/relay-art textures.star validate.star
+      # A change that is meant to change files says so in its message, in a line that begins "Other files:"; what differs is told all the same.
+      - name: What the commit before it answers
+        env:
+          BASE: ${{ inputs.against || github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base=$(git rev-parse -q --verify "$BASE^{commit}" || git rev-parse HEAD^1)
+          git cat-file -e "$base:crates/relay-art/c/art/build.sh" 2> /dev/null || { echo "no C in $base: nothing to hold it against"; exit; }
+          mkdir -p target/base && git -C ../.. archive "$base" crates/relay-art/c crates/relay-art/src crates/relay-art/assets | tar x -C target/base
+          KEPT=$PWD/target/kept target/base/crates/relay-art/c/art/build.sh "$PWD/target/base/relay-art"
+          MINUTES=12 c/answers/two.sh target/base/relay-art target/by-clang/relay-art textures.star validate.star home.star sculpt.star modelling.star && exit
+          git log --format=%B "$base..HEAD" | grep '^Other files:' || exit 1

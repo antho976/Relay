@@ -262,7 +262,9 @@ static void one(const char *name, Text t, bool show) {
     if (w->wrong) stopped++; else ran++;
     if (show) printf("%s: %.*s\n", name, (int)(w->wrong ? w->why.n < 120 ? w->why.n : 120 : 2), w->wrong ? w->why.p : "ok");
     const double took = (double)(clock() - from) / CLOCKS_PER_SEC;
-    if (took > 15.) { printf("%s took %.1f s\n", name, took); exit(1); }
+    const char *slow = getenv("LONG");                  // check.sh's word for a slow machine: seconds a run may take, 300 on this PC
+    const double most_ = 15. * (slow && atof(slow) > 300. ? atof(slow) / 300. : 1.);
+    if (took > most_) { printf("%s took %.1f s\n", name, took); exit(1); }
     mem_close(&m); free(own);
 }
 static void deep(void) {

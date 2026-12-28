@@ -1,0 +1,82 @@
+name: relay-art (Rust)
+
+# The art tool as it was in Rust, at its tag relay-art-rust (docs/ART.md, crates/relay-art/c/SWITCH.md). Nothing of it changes any
+# more, so nothing starts this but a person: before the Rust is gone back to, or when a newer rustc is to build it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The test files are shared out over eight machines, which come out about even: over four, a slow day at GitHub took a part past its hour. A new file under
+  # tests/ is in one of the parts by itself.
+  test:
+    name: Tests, part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    defaults:
+      run:
+        working-directory: crates/relay-art
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: relay-art-rust
+      - name: Toolchain (the root CI's)
+        run: rustup toolchain install 1.99 --profile minimal && rustup default 1.99
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: crates/relay-art
+          shared-key: relay-art-tests
+          save-if: ${{ matrix.part == 0 }}
+      - name: Tests
+        run: |
+          files=$(ls tests/*.rs | awk 'NR % 8 == ${{ matrix.part }} { sub("tests/", ""); sub("[.]rs$", ""); print "--test " $0 }')
+          if [ ${{ matrix.part }} = 0 ]; then files="--lib --bins $files"; fi
+          echo $files
+          # The library and the program are the same source: with their tests too, cargo compiles it twice at once and runs out of memory.
+          if [ ${{ matrix.part }} = 0 ]; then cargo build --locked --bins; fi
+          cargo test --locked --no-fail-fast $files
+  lint:
+    name: Lint and files
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: crates/relay-art
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: relay-art-rust
+      - name: Toolchain (the root CI's)
+        run: rustup toolchain install 1.99 --profile minimal -c clippy && rustup default 1.99
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: crates/relay-art
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Examples in the docs
+        run: cargo test --locked --doc
+      # Every kind of file it writes (props, LODs, broken pieces, painted models, a figure with
+      # bones and a clip, Godot's names), read by the Khronos validator, as an engine will read them.
+      - name: Files as glTF says
+        run: |
+          cargo build --locked --bin relay-art
+          for r in home textures validate; do
+            ./target/debug/relay-art --local --root . export recipes/$r.star target/glb/unreal
+            ./target/debug/relay-art --local --root . export recipes/$r.star target/glb/godot --godot
+          done
+          mkdir -p target/validator && cd target/validator && npm init -y > /dev/null && npm install --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
+          node ../../../../scripts/art/validate-glb.mjs ../glb/unreal ../glb/godot

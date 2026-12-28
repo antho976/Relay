@@ -69,7 +69,7 @@ const FAR: f32 = 2.5;
 
 /// Turned, scaled and moved: three columns and an offset.
 #[derive(Clone, Copy)]
-pub struct Place {
+pub(crate) struct Place {
     pub x: V3,
     pub y: V3,
     pub z: V3,

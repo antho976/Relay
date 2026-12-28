@@ -4,8 +4,10 @@
 # is spoken to: every socket, cache and home lies in a folder made for the run. `card` alone asks the graphics card for pictures; it is not among
 # what is run when nothing is named, for the card belongs to who works at this PC. RUST=<program>: that one in place of the one made here.
 cd "$(dirname "$0")/.." || exit 1
-key=${KEY:-/home/anthony/dev/Relay/.claude/worktrees/agent-ad9447a23642557c6/crates/relay-art/target/key}; here=$PWD; o=$here/../target/against/beside
+key=${KEY:-$(realpath -m ../target/key)}; here=$PWD; o=$here/../target/against/beside
 mkdir -p "$o/rust" "$o/in_c"
+[ "$ANSWERS" = hold ] && RUST=${RUST:-$o/in_c/relay-art}          # it is not asked: what it said is written down
+[ -n "$RUST" ] || [ -e "$key/line" ] || { echo "no answer key at $key: make it with c/key/make.sh (cargo, once), or say KEY= or RUST="; exit 1; }
 art/build.sh "$o/in_c/relay-art" ${CC:-clang -O2} || exit 1
 art/build.sh --trials "$o/in_c/trials" ${CC:-clang -O2} || exit 1       # for falls
 if [ -z "$RUST" ] && { [ ! -e "$o/rust/relay-art" ] || [ "$key/line" -nt "$o/rust/relay-art" ]; }; then

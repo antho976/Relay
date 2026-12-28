@@ -4,15 +4,18 @@
 # threads that clash. `fuzz` is a part too: what c/fuzz/run.sh ever found (tests/fuzz), played again under the first two. A test.c says its own runs in lines `// run: <words>` (memory and both compilers), `// threads: <words>`.
 # `mem` also looks at every list that grows whether it is in its own memory (base/safe.h, MEM_STRICT).
 # (Where unwritten memory came from: build it once by hand with -fsanitize-memory-track-origins, three times as slow.)
-# LONG=<seconds> each run may take, 300 if not said: more of them on a PC that is busy.
+# LONG=<seconds> each run may take, 300 if not said: more of them on a PC that is busy. AT_ONCE=<n> folders at a time, all if not said: some runs take 6 GB.
+# BUILD="<kinds>" (gcc clang mem new thr): builds what those need and tries nothing, so that several machines can share the work (.github/workflows/relay-art.yml).
 # Every file of c/ is built for each of the five every time, but what has not changed is taken as it was (kept.sh).
 cd "$(dirname "$0")" || exit 1
 [ $# = 0 ] && set -- $(for t in */test.c; do dirname "$t"; done) fuzz
 fuzz=; [[ " $* " = *" fuzz "* ]] && { fuzz=$(cd fuzz && ls fuzz_*.c | sed 's/^fuzz_//;s/\.c$//' | grep -v '^play$'); set -- $(printf '%s\n' "$@" | grep -vx fuzz); }
 o=$(mktemp -d); trap 'rm -rf "$o"' EXIT; bad=0
 base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
+# gcc 15 finds in sound code what gcc 16 does not: its analyzer is not asked.
+[ "$(gcc -dumpversion | cut -d. -f1)" -ge 16 ] && analyzer=-fanalyzer || { analyzer=; echo "without the analyzer: it wants gcc 16"; }
 declare -A how=(
-  [gcc]="gcc $base -O2 -fanalyzer"
+  [gcc]="gcc $base -O2 $analyzer"
   [clang]="clang $base -O2"
   [mem]="clang $base -O1 -g -DMEM_STRICT -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
   [new]="clang $base -O1 -g -fsanitize=memory -fno-sanitize-recover=all"
@@ -22,19 +25,21 @@ cpp() { [ -x other/build.sh ] || return 0; case $1 in gcc) other/build.sh g++ -O
   mem) other/build.sh clang++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all;; new) other/build.sh clang++ -O1 -g -fsanitize=memory -fno-sanitize-recover=all;;
   thr) other/build.sh clang++ -O1 -g -fsanitize=thread;; esac; }
 ls */*.c | grep -vE '/(test|fuzz)' > "$o/all"
-./names.sh || bad=1
-for k in gcc clang mem new thr; do
+[ -n "$BUILD" ] || ./names.sh || bad=1
+for k in ${BUILD:-gcc clang mem new thr}; do
   ./kept.sh ${how[$k]} < "$o/all" > "$o/$k.list" 2> "$o/$k.err" && x=$(cpp $k 2>> "$o/$k.err") || { echo "BAD  $k does not build"; grep -m5 -A3 -E 'error|warning' "$o/$k.err"; echo "NOT CLEAN"; exit 1; }
+  [ -z "$BUILD" ] || { echo "ok   $k is built"; continue; }
   ar rcsT "$o/$k.a" $(cat "$o/$k.list") $x
   for d in "$@"; do ${how[$k]/-fanalyzer/} "$d/test.c" "$o/$k.a" -o "$o/$d.$k" -lm || { echo "BAD  $d/test.c, $k"; echo "NOT CLEAN"; exit 1; }; done
   # A target may stand in for a function of the library: the first of two is taken.
   [ $k = mem ] || [ $k = new ] && for t in $fuzz; do ${how[$k]} "fuzz/fuzz_$t.c" fuzz/fuzz_play.c "$o/$k.a" -Wl,--allow-multiple-definition -o "$o/fuzz_$t.$k" -lm || { echo "BAD  fuzz/fuzz_$t.c, $k"; echo "NOT CLEAN"; exit 1; }; done
 done
+[ -z "$BUILD" ] || exit 0
 one() { # one <name> <program> <words>: its last line, or its head if it fails, and its seconds if they are many
   local t=$SECONDS end; timeout "${LONG:-300}" "$2" $3 > "$o/$1" 2>&1; end=$?; t=$((SECONDS-t)); [ $t -lt 60 ] && t= || t=" ($t s: make it less)"
   if [ $end = 0 ]; then echo "ok   $1 $3: $(tail -1 "$o/$1" | cut -c1-140)$t"; return; fi
   touch "$o/bad"; if [ $end = 124 ]; then echo "BAD  $1 $3: not done in ${LONG:-300} s, so not known"; else echo "BAD  $1 $3"; head -24 "$o/$1"; [ "$(wc -l < "$o/$1")" -le 24 ] || { echo "..."; tail -n +25 "$o/$1" | tail -6; }; fi; }
-for d in "$@"; do (
+for d in "$@"; do while [ "$(jobs -rp | wc -l)" -ge "${AT_ONCE:-999}" ]; do wait -n; done; (
   n=0; while read -r w; do n=$((n+1)); for c in gcc clang mem new; do one "$d.$n.$c" "$o/$d.$c" "$w" & done; wait
     cmp -s "$o/$d.$n.gcc" "$o/$d.$n.clang" || { echo "BAD  $d $w: gcc and clang do not say the same"; touch "$o/bad"; }
   done < <(sed -n 's|^// run: ||p' "$d/test.c")

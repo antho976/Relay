@@ -3,10 +3,8 @@ resolver = "2"
 members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "apps/relay-native", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh", "crates/relay-coding"]
 # Its own workspace, with its own Cargo.lock, so root builds it from that folder alone
 # (scripts/key-proxy/install.sh). Check it with `--manifest-path crates/relay-key-proxy/Cargo.toml`.
-# relay-art is its own workspace too: Starlark turns on serde_json's arbitrary_precision, which
-# would change every number the bus reads if it were unified with the engine's crates. Check it
-# with `cargo test --locked --manifest-path crates/relay-art/Cargo.toml`.
-exclude = ["crates/relay-key-proxy", "crates/relay-art"]
+# (crates/relay-art, the art tool, is C and no crate: crates/relay-art/c/PLAN.md.)
+exclude = ["crates/relay-key-proxy"]
 # Engine checks stay headless; build the GTK client with `-p relay-native`. relay-board and
 # relay-client are the client's GTK-free logic (the board; the Git panel and the device mirror),
 # here so plain `cargo test` (and CI) runs their tests. relay-money is Tally's money rules;

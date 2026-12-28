@@ -4,6 +4,8 @@ __ctype_tolower_loc
 __ctype_toupper_loc
 __environ
 __errno_location
+__fgets_chk
+__fprintf_chk
 __isoc23_fscanf
 __isoc23_strtol
 __isoc23_strtoul
@@ -17,9 +19,12 @@ __memset_chk
 __open_2
 __poll_chk
 __pread_chk
+__printf_chk
 __read_chk
 __readlink_chk
 __realpath_chk
+__recv_chk
+__snprintf_chk
 __stack_chk_fail
 __vfprintf_chk
 __vprintf_chk
