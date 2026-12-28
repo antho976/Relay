@@ -11,7 +11,7 @@ name: relay-art
 
 on:
   push:
-    branches: [main]
+    branches: [main, art-c-switch]
     paths:
       - "crates/relay-art/**"
       - "scripts/art/**"
