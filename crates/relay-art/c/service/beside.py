@@ -640,6 +640,28 @@ def falls():
         if not any(os.path.exists(f"/proc/{c}") for c in were): break
         time.sleep(.01)
     alike("a daemon that was killed leaves no process", (True, []), (len(were) > 0, [c for c in were if os.path.exists(f"/proc/{c}")]))
+    # What one was writing on the shelf goes with it: of one that is told to end, of all when the daemon ends, and of a daemon that was killed.
+    cache = s.top + "/cache/relay-art"
+    def begun(pids):
+        for c in pids: open(f"{cache}/{'0' * 16}-{'0' * 40}.part-{c}-0", "w").write("half")
+    def soon(what):
+        for _ in range(500):
+            if what(): return True
+            time.sleep(.01)
+        return False
+    begun(were)
+    p, path, l = s.serve("falls.sock")
+    alike("a killed daemon's are gone when the next one begins", True, soon(lambda: not halves(cache)))
+    q = Line(path)
+    q.put(json.dumps({**export, "trial": "forever@move"}).encode() + b"\n")
+    time.sleep(.3)
+    were = children(p.pid)
+    begun(were)
+    q.close()
+    alike("and of one that nobody waits for", True, soon(lambda: len(halves(cache)) == len(were) - 1))
+    begun(were)
+    p.send_signal(signal.SIGTERM); p.wait(20)
+    alike("and of all when it ends", [], halves(cache))
     # A kept file that is spoilt or cut is found out and made again, by the next daemon too. What is painted is kept.
     open(s.root + "/painted.star", "w").write('p = Asset("SM_Painted")\np.box((.3, .3, .3), (0, 0, .15), "Stone")\np.texture({"Stone": tex.like("stone")}, size=1024)\np.done()\n')
     export = {"op": "export", "recipe": "painted.star", "dir": "painted", "root": s.root}

@@ -373,6 +373,11 @@ static const char *kept(Guard *g, Mem *m, const Fall *f, const char *at, const c
     }
     return name;
 }
+/// What a process that has ended was writing.
+static void swept(const Guard *g, Mem *m, const char *root, long pid) {
+    if (root && root[0] == '/') service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, pid);
+    if (g->set.shelf) service_swept(m, g->set.shelf, 2, pid);
+}
 static Tree *told(Guard *g, Mem *m, const Fall *f, const char *call, const char *at, const char *root, int line) {
     const int sig = WIFSIGNALED(f->status) ? WTERMSIG(f->status) : 0;
     const char *how = sig ? jot_fmt(m, "it was ended by signal %d (%s)", sig, strsignal(sig)) : jot_fmt(m, "it ended with %d and no answer", WEXITSTATUS(f->status));
@@ -384,8 +389,7 @@ static Tree *told(Guard *g, Mem *m, const Fall *f, const char *call, const char 
         for (size_t k = 0; k < n && !words.n && !jot_starts((Text){p, n}, "signal ") && !jot_starts((Text){p, n}, "where, "); k++) if ((p[k] | 32) >= 'a' && (p[k] | 32) <= 'z') words = (Text){p, n > 300 ? 300 : n};
     }
     const char *where = kept(g, m, f, at ? at : "-", how, line);
-    if (root && root[0] == '/') service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, f->pid);
-    if (g->set.shelf) service_swept(m, g->set.shelf, 2, f->pid);
+    swept(g, m, root, f->pid);
     Tree *v = service_fail(m, "`%s` stopped the program that worked on it%s%s after %.0f s (%s%s%.*s). %s, and cost nothing but this call: whatever else was asked goes on, and no file was left half written%s%s%s", call, at ? ", at: " : "", at ? at : "", f->secs, how, words.n ? ": " : "", TREE_T(words),
         sig == SIGKILL ? "relay-art does not do that itself, so it was a memory limit or a kill -9" : "This is a fault in relay-art, not in the recipe",
         where ? jot_fmt(m, ". What is known of it is kept as %s.txt", where) : "", where && f->recipe.n ? ", the recipe beside it" : "",
@@ -546,7 +550,7 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
         give(g, p, &key);
         // It was told to end and did: why, this knows.
         if (h.what & GUARD_ENDED && !service_goes_on(g->s, &j)) { close(file); came = LEFT; } else out->fd = file;
-    } else if (came == LEFT && f.pid && root[0] == '/') service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, f.pid);
+    } else if (came == LEFT && f.pid) swept(g, m, root, f.pid);
     if (came == LEFT) answer(m, service_ended(m, service_why(g->s, m, &j)), none, out);
     else if (came != CAME) {
         Tree *v = came == FELL ? told(g, m, &f, call, service_at(g->s, m, &j), root, line) : service_fail(m, "%s", why);

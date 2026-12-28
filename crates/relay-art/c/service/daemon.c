@@ -150,7 +150,15 @@ static void farewell(void *of, int fd, const Tree *t) {
     say(fd, t);
 }
 /// Ends the program, whatever its other threads are in the middle of.
-static _Noreturn void quit(Server *v) { service_over(v->s, farewell, v); guard_end(v->g); _exit(0); }
+/// What programs that have ended left half written there.
+static void halves(const char *dir) {
+    if (!dir) return;
+    Mem m;
+    mem_open(&m);
+    service_swept(&m, dir, 2, 0);
+    mem_close(&m);
+}
+static _Noreturn void quit(Server *v) { service_over(v->s, farewell, v); guard_end(v->g); halves(v->keeps); _exit(0); }
 
 static const char *text_of(Mem *m, const Tree *t, const char *key) { Text x; return jot_word(jot_get(t, key), &x) ? jot_word_of(m, x) : NULL; }
 static Tree *stop(Server *v, Mem *m, const GuardSaid *asked, int fd) {
@@ -271,6 +279,8 @@ static void *told_to_end(void *of) {
 }
 static void *trims(void *of) {
     Server *v = of;
+    // Of a daemon too that was killed before it could.
+    halves(v->keeps);
     for (;;) { size_t gone; uint64_t freed; serve_trim(v->keeps, serve_cap(), &gone, &freed); wait_for(600.); }
     return NULL;
 }
