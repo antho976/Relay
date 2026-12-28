@@ -29,19 +29,44 @@ HOT F8 ball8(const ClayPiece *q, const Clay8 *p) {
     const F8 d[3] = {p->c[0] - q->c.c[0], p->c[1] - q->c.c[1], p->c[2] - q->c.c[2]};
     return egg8(along8(d, q->ways[0]), along8(d, q->ways[1]), along8(d, q->ways[2]), ALL8(q->r.c[0]), ALL8(q->r.c[1]), ALL8(q->r.c[2]));
 }
+/// Between two numbers in a bend, by where it goes at both.
+HOT F8 bend8(float a, float pa, float b, float pb, F8 u) { return a + u * (pa + u * ((3.f * (b - a) - 2.f * pa - pb) + u * (2.f * (a - b) + pa + pb))); }
+HOT F8 bend_way8(float a, float pa, float b, float pb, F8 u) { return pa + u * (2.f * (3.f * (b - a) - 2.f * pa - pb) + u * (3.f * (2.f * (a - b) + pa + pb))); }
+HOT F8 bend_bent8(float a, float pa, float b, float pb, F8 u) { return 2.f * (3.f * (b - a) - 2.f * pa - pb) + u * (6.f * (2.f * (a - b) + pa + pb)); }
 HOT F8 limb8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Clay8 *p) {
     F8 best = ALL8(WIDE_OUT), px = ALL8(0.f), py = px, run = px, thick_ = px;
     for (uint32_t s = t->from; s < t->to; s++) {
         const ClaySeg *g = &f->segs.p[s];
         const V3 e = sub(g->b, g->a);
-        const F8 d[3] = {p->c[0] - g->a.c[0], p->c[1] - g->a.c[1], p->c[2] - g->a.c[2]};
-        F8 u = along8(d, e) * g->over;
-        u = min8(max8(u, ALL8(0.f)), ALL8(1.f));
         F8 r[3], x[3], y[3];
-        for (int k = 0; k < 3; k++) { r[k] = d[k] - u * e.c[k]; x[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; y[k] = g->y[0].c[k] + (g->y[1].c[k] - g->y[0].c[k]) * u; }
-        F8 a = g->rx[0] + (g->rx[1] - g->rx[0]) * u, b = g->ry[0] + (g->ry[1] - g->ry[0]) * u, rx = dot8(r, x), ry = dot8(r, y);
-        // What is left goes along it, past an end.
-        F8 rest = dot8(r, r) - rx * rx - ry * ry, z = root8(max8(rest, ALL8(0.f))), here = egg8(rx, ry, z, a, b, min8(a, b));
+        for (int k = 0; k < 3; k++) r[k] = p->c[k] - g->a.c[k];
+        F8 u = min8(max8(along8(r, e) * g->over, ALL8(0.f)), ALL8(1.f));
+        // Another piece of it may be nearer to all eight already.
+        F8 d2 = ALL8(0.f), limit = best + ((g->rx[0] > g->rx[1] ? g->rx[0] : g->rx[1]) + (g->ry[0] > g->ry[1] ? g->ry[0] : g->ry[1])) * 1.1f + g->off;
+        for (int k = 0; k < 3; k++) { F8 d = r[k] - u * e.c[k]; d2 += d * d; }
+        I8 near = (limit < 0.f) | (d2 < limit * limit);
+        bool any = false;
+        for (int i = 0; i < LANES; i++) any |= near[i] != 0;
+        if (!any) continue;
+        // From the nearest place of the straight way to that of the bent one: else it would show where one piece ends.
+        if (g->off > 0.f) for (int go = 0; go < 3; go++) {
+            F8 w[3], c[3];
+            for (int k = 0; k < 3; k++) { r[k] = p->c[k] - bend8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); w[k] = bend_way8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); c[k] = bend_bent8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); }
+            F8 fast = dot8(w, w);
+            u = min8(max8(u + dot8(r, w) / (max8(fast - dot8(r, c), fast * 0.2f) + 1e-20f), ALL8(0.f)), ALL8(1.f));
+        }
+        for (int k = 0; k < 3; k++) { r[k] = p->c[k] - bend8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); x[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; y[k] = g->y[0].c[k] + (g->y[1].c[k] - g->y[0].c[k]) * u; }
+        // A bend may run past both its ends: never to nothing.
+        F8 a = max8(bend8(g->rx[0], g->sx[0], g->rx[1], g->sx[1], u), ALL8(0.6f * (g->rx[0] < g->rx[1] ? g->rx[0] : g->rx[1]))), b = max8(bend8(g->ry[0], g->sy[0], g->ry[1], g->sy[1], u), ALL8(0.6f * (g->ry[0] < g->ry[1] ? g->ry[0] : g->ry[1]))), rx = dot8(r, x) / root8(dot8(x, x) + 1e-20f), ry = dot8(r, y) / root8(dot8(y, y) + 1e-20f);
+        // What goes along it is past an end; the rest is all across, whichever way the section's own two ways lean between two rounds.
+        F8 w[3];
+        for (int k = 0; k < 3; k++) w[k] = bend_way8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u);
+        F8 z = dot8(r, w) / root8(dot8(w, w) + 1e-30f), across = root8(max8(dot8(r, r) - z * z, ALL8(0.f)) / (rx * rx + ry * ry + 1e-20f));
+        rx *= across; ry *= across;
+        F8 here = egg8(rx, ry, z, a, b, min8(a, b));
+        // Only the first and the last are round at their ends: elsewhere that would stand out as a ring.
+        if (s > q->from) here += max8(-z, ALL8(0.f)) * 2.f;
+        if (s + 1 < q->to) here += max8(z, ALL8(0.f)) * 2.f;
         U8 m = (U8)(here < best);
         best = PICK(m, here, best);
         if (q->strands) { px = PICK(m, rx / a, px); py = PICK(m, ry / b, py); run = PICK(m, g->run[0] + (g->run[1] - g->run[0]) * u, run); thick_ = PICK(m, min8(a, b), thick_); }
@@ -55,8 +80,9 @@ HOT F8 limb8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Cl
     }
     return best - cord * q->deep;
 }
-/// How far the clay is moved by a stroke: rounded across, one height along.
-HOT F8 dab8(const ClayField *f, const ClayTold *t, const Clay8 *p, F8 *on) {
+/// How far the clay is moved by a stroke: rounded across, one height along. It is felt up and down from the skin it was laid on, as other strokes
+/// have moved that; `k` past its width, no farther, or a thin ear would have it on both sides.
+HOT F8 dab8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Clay8 *p, F8 *on) {
     F8 best = ALL8(0.f), high = best;
     for (uint32_t s = t->from; s < t->to; s++) {
         const ClaySeg *g = &f->segs.p[s];
@@ -64,9 +90,11 @@ HOT F8 dab8(const ClayField *f, const ClayTold *t, const Clay8 *p, F8 *on) {
         const F8 d[3] = {p->c[0] - g->a.c[0], p->c[1] - g->a.c[1], p->c[2] - g->a.c[2]};
         F8 u = along8(d, e) * g->over;
         u = min8(max8(u, ALL8(0.f)), ALL8(1.f));
-        F8 r[3];
-        for (int k = 0; k < 3; k++) r[k] = d[k] - u * e.c[k];
-        F8 w = g->rx[0] + (g->rx[1] - g->rx[0]) * u, in = max8(1.f - dot8(r, r) / (w * w), ALL8(0.f));
+        F8 r[3], n[3];
+        for (int k = 0; k < 3; k++) { r[k] = d[k] - u * e.c[k]; n[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; }
+        F8 up = dot8(r, n), w = g->rx[0] + (g->rx[1] - g->rx[0]) * u, far = w + q->k;
+        F8 in = max8(1.f - max8(dot8(r, r) - up * up, ALL8(0.f)) / (w * w), ALL8(0.f)), fade = up * up / (far * far);
+        in *= max8(1.f - fade * fade, ALL8(0.f));
         U8 m = (U8)(in > best);
         best = PICK(m, in, best);
         high = PICK(m, g->ry[0] + (g->ry[1] - g->ry[0]) * u, high);
@@ -144,7 +172,7 @@ static void body8(const ClayPiece *q, const Clay8 *p, F8 *d, F8 *marks, int many
         (*d)[i] = in ? -r : r;
         for (int k = 0; k < many; k++) {
             float v = 0.f;
-            if (near && b->marks[k]) { Tri t = AT(b->tris, n.tri); V3 s = net_shares(n.at, &AT(b->tree.tris, n.tri)); for (int e = 0; e < 3; e++) v += AT(*b->marks[k], t.v[e]) * s.c[e]; }
+            if (near && b->marks[k]) { Tri t = AT(b->tris, AT(b->from, n.tri)); V3 s = net_shares(n.at, &(Tri3){{AT(b->p, t.v[0]), AT(b->p, t.v[1]), AT(b->p, t.v[2])}}); for (int e = 0; e < 3; e++) v += AT(*b->marks[k], t.v[e]) * s.c[e]; }
             marks[k][i] = v;
         }
         was = at;
@@ -172,7 +200,7 @@ HOT void clay_eight_body(const ClayField *f, const ClayTold *told, size_t n, con
                 continue;
             case PIECE_DAB: {
                 F8 share_;
-                on[top] -= dab8(f, t, p, &share_);
+                on[top] -= dab8(f, q, t, p, &share_);
                 if (many && q->mark >= 0 && q->mark < many) got[top][q->mark] = max8(got[top][q->mark], share_);
                 continue;
             }
@@ -220,6 +248,32 @@ void clay_binned(ClayField *f, Box3 all, float slack) {
         for (int z = lo[2]; z <= hi[2]; z++) for (int y = lo[1]; y <= hi[1]; y++) for (int x = lo[0]; x <= hi[0]; x++) PUSH(f->mem, b->cell[((size_t)z * (size_t)b->n[1] + (size_t)y) * (size_t)b->n[0] + (size_t)x], b->done);
     }
 }
+/// Puts a piece on the list if it is felt there, with the segments that are.
+static void felt(const ClayField *f, Mem *mem, uint32_t id, V3 at, float r, ClayTolds *out) {
+    const ClayPiece *q = &AT(f->pieces, id);
+    ClayTold t = {id, q->from, q->to};
+    if (q->is == PIECE_OPEN || q->is == PIECE_CLOSE) {
+        // A body of its own with nothing here is not opened at all.
+        if (q->is == PIECE_CLOSE && out->n && f->pieces.p[out->p[out->n - 1].piece].is == PIECE_OPEN && q->how != CLAY_KEEP) { out->n--; return; }
+        PUSH(mem, *out, t);
+        return;
+    }
+    if (q->how != CLAY_KEEP && off_box(at, q->box) > r) return;
+    if (q->is == PIECE_LIMB || q->is == PIECE_DAB) {
+        uint32_t a = q->to, z = q->from;
+        for (uint32_t s = q->from; s < q->to; s++) {
+            const ClaySeg *g = &f->segs.p[s];
+            V3 e = sub(g->b, g->a), d = sub(at, g->a);
+            float u = withinf(dot(d, e) * g->over, 0.f, 1.f), far = len(sub(d, mul(e, u))) - (q->is == PIECE_DAB ? mostf(g->rx[0], g->rx[1]) * 1.42f + q->k : mostf(mostf(g->rx[0], g->rx[1]), mostf(g->ry[0], g->ry[1])) * 1.1f + q->k + q->deep + g->off);
+            if (far > r) continue;
+            if (s < a) a = s;
+            z = s + 1;
+        }
+        if (a >= z) return;
+        t.from = a; t.to = z;
+    }
+    PUSH(mem, *out, t);
+}
 void clay_felt(const ClayField *f, Mem *mem, V3 at, float r, uint32_t first, bool bare, ClayTolds *out) {
     const ClayBins *b = &f->bins;
     size_t c = 0;
@@ -227,32 +281,13 @@ void clay_felt(const ClayField *f, Mem *mem, V3 at, float r, uint32_t first, boo
     for (int k = 2; k >= 0; k--) c = c * (size_t)b->n[k] + (size_t)withinf((at.c[k] - b->lo.c[k]) / b->size, 0.f, (float)b->n[k] - 0.5f);
     const Ids *l = &b->cell[c];
     for (size_t i = 0; i < l->n; i++) {
-        uint32_t id = l->p[i];
-        const ClayPiece *q = &AT(f->pieces, id);
-        ClayTold t = {id, q->from, q->to};
-        if (id < first || q->is == PIECE_GONE || (bare && q->is == PIECE_DAB)) continue;
-        if (q->is == PIECE_OPEN || q->is == PIECE_CLOSE) {
-            // A body of its own with nothing here is not opened at all.
-            if (q->is == PIECE_CLOSE && out->n && f->pieces.p[out->p[out->n - 1].piece].is == PIECE_OPEN && q->how != CLAY_KEEP) { out->n--; continue; }
-            PUSH(mem, *out, t);
-            continue;
-        }
-        if (q->how != CLAY_KEEP && off_box(at, q->box) > r) continue;
-        if (q->is == PIECE_LIMB || q->is == PIECE_DAB) {
-            uint32_t a = q->to, z = q->from;
-            for (uint32_t s = q->from; s < q->to; s++) {
-                const ClaySeg *g = &f->segs.p[s];
-                V3 e = sub(g->b, g->a), d = sub(at, g->a);
-                float u = withinf(dot(d, e) * g->over, 0.f, 1.f), far = len(sub(d, mul(e, u))) - (q->is == PIECE_DAB ? mostf(g->rx[0], g->rx[1]) : mostf(mostf(g->rx[0], g->rx[1]), mostf(g->ry[0], g->ry[1])) + q->k + q->deep);
-                if (far > r) continue;
-                if (s < a) a = s;
-                z = s + 1;
-            }
-            if (a >= z) continue;
-            t.from = a; t.to = z;
-        }
-        PUSH(mem, *out, t);
+        PieceIs is = AT(f->pieces, l->p[i]).is;
+        if (l->p[i] >= first && is != PIECE_GONE && !(bare && is == PIECE_DAB)) felt(f, mem, l->p[i], at, r, out);
     }
+}
+void clay_fewer(const ClayField *f, Mem *mem, const ClayTolds *of, V3 at, float r, ClayTolds *out) {
+    out->n = 0;
+    for (size_t i = 0; i < of->n; i++) felt(f, mem, of->p[i].piece, at, r, out);
 }
 float clay_at(const ClayField *f, Mem *own, ClayTolds *room, V3 p, uint32_t first, float r, float step, V3 *way) {
     clay_felt(f, own, p, r, first, true, room);
@@ -263,15 +298,32 @@ float clay_at(const ClayField *f, Mem *own, ClayTolds *room, V3 p, uint32_t firs
     if (way) *way = v3((d[1] - d[2]) / (2.f * step), (d[3] - d[4]) / (2.f * step), (d[5] - d[6]) / (2.f * step));
     return d[0];
 }
+/// A triangle, or the pieces of a long thin one: what is nearest on such a one is lost in the last bits of its numbers. Without width it says nothing
+/// that those beside it do not.
+static void cut_up(Mem *mem, const Tri3 *of, uint32_t which, int deep, Tri3s *out, Ids *from) {
+    float l[3];
+    int k = 0;
+    for (int e = 0; e < 3; e++) { V3 d = sub(of->p[(e + 1) % 3], of->p[e]); l[e] = dot(d, d); if (l[e] > l[k]) k = e; }
+    float area = len(cross(sub(of->p[1], of->p[0]), sub(of->p[2], of->p[0])));
+    if (!(area > 1e-5f * l[k])) return;
+    if (deep == 9 || area > 0.1f * l[k]) { PUSH(mem, *out, *of); PUSH(mem, *from, which); return; }
+    V3 a = of->p[k], b = of->p[(k + 1) % 3], c = of->p[(k + 2) % 3], mid = mul(add(a, b), 0.5f);
+    cut_up(mem, &(Tri3){{a, mid, c}}, which, deep + 1, out, from);
+    cut_up(mem, &(Tri3){{mid, b, c}}, which, deep + 1, out, from);
+}
 ClayBody *clay_body(Mem *mem, V3s p, Tris tris, unsigned threads) {
     size_t cap = 0;
     ClayBody *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
     Tri3s t = {0};
-    SIZED(mem, t, tris.n);
-    for (size_t i = 0; i < tris.n; i++) for (int k = 0; k < 3; k++) t.p[i].p[k] = AT(p, tris.p[i].v[k]);
+    for (size_t i = 0; i < tris.n; i++) {
+        Tri3 one;
+        for (int k = 0; k < 3; k++) one.p[k] = AT(p, tris.p[i].v[k]);
+        cut_up(mem, &one, (uint32_t)i, 0, &t, &b->from);
+    }
     b->tree = bvh_new(mem, t, threads);
     b->wide = bvh_wide(mem, &b->tree, threads);
     b->tris = tris;
+    b->p = p;
     Box3 box = bvh_box(&b->tree);
     b->lo = box.lo; b->hi = box.hi;
     return b;

@@ -87,7 +87,7 @@ static Val put_in(Bound *b, const RClay *c, const RClayStep *o) {
     if (axis < 0) STOP("%s is \"x\", \"y\" or \"z\": which way its mirror image lies, over the middle", call_what(b, "both"));
     RClayStep two[2] = {*o, *o}; RClayStep *m = &two[1];
     D3s w = {0};
-    for (size_t k = 0; k < 3; k++) ADD(w, over(way(c, k), axis));
+    for (size_t k = 0; k < 3; k++) ADD(w, over(o->ways.n == 3 ? o->ways.p[k] : way(c, k), axis));
     m->ways = w;
     #define OVER(list) do { D3s l = {0}; for (size_t i = 0; i < o->list.n; i++) ADD(l, over(o->list.p[i], axis)); m->list = l; } while (0)
     OVER(at); OVER(more);
@@ -141,15 +141,7 @@ Val call_on_ball(CALL_ARGS) {
         for (size_t k = 0; k < 3; k++) ADD(o.ways, w[k]);
     }
     common(&b, &c, &o, true, true);
-    if (BAD) return WRONG_;
-    if (has(&b, "both") && o.ways.n) {
-        // `put_in` mirrors the clay's own ways; a turned ball has others.
-        RClay turned = c; turned.ways = o.ways;
-        Val v2 = got(&b, "both");
-        if (v2.kind == V_BOOL && v2.i && has(&b, "rot")) STOP("ball() with rot= and both=True: say over which way, both=\"y\"");
-        if (has(&b, "rot")) { Val out = put_in(&b, &turned, &o); if (BAD) return WRONG_; ROp *made = ((const RShape *)out.host->of)->solid->model; made->clay.ways = c.ways; return out; }
-    }
-    return put_in(&b, &c, &o);
+    return BAD ? WRONG_ : put_in(&b, &c, &o);
 }
 Val call_on_limb(CALL_ARGS) {
     UNUSED_;
@@ -188,16 +180,6 @@ Val call_on_flap(CALL_ARGS) {
         if (!(dlen(n) > 0.)) STOP("flap() `outline` has no inside: its places lie on one line");
         n = dmul(n, 1. / dlen(n)); x = dcross(fabs(n.c[2]) < 0.9 ? d3(0., 0., 1.) : d3(0., 1., 0.), n); x = dmul(x, 1. / dlen(x));
         o.ways = (D3s){0}; ADD(o.ways, x); ADD(o.ways, dcross(n, x)); ADD(o.ways, n);
-        RClay own = c; own.ways = o.ways;
-        common(&b, &c, &o, true, true);
-        if (BAD) return WRONG_;
-        if (!has(&b, "both")) return done(s, &c, &o, 1);
-        Val v = got(&b, "both");
-        if (!is_text(v)) STOP("flap() `both` is \"x\", \"y\" or \"z\": which way its mirror image lies");
-        Val out = put_in(&b, &own, &o);
-        if (BAD) return WRONG_;
-        ((const RShape *)out.host->of)->solid->model->clay.ways = (D3s){0};
-        return out;
     }
     common(&b, &c, &o, true, true);
     return BAD ? WRONG_ : put_in(&b, &c, &o);
@@ -206,7 +188,9 @@ Val call_on_meld(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "meld", 1, "of", "at", "rot", "m", "join", "cut", "keep", "mark");
     RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_MELD, .of = call_some(s, got(&b, "of"), "meld() `of`")};
-    Xf xf = call_place(&b), none = xf_none();
+    // `at` as places are written in this clay; `rot` about the solid's own (0, 0, 0).
+    Xf xf, none = xf_none();
+    if (has(&b, "m")) xf = call_place(&b); else { D3 rot = three(&b, "rot", (D3){0}); xf = xf_at(has(&b, "at") ? one_spot(&b, &c, "at") : (D3){0}, rot); }
     common(&b, &c, &o, true, true);
     if (flag(&b, "keep", false)) o.how = 2;
     if (BAD) return WRONG_;
@@ -250,8 +234,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
     o.wide = ranged(b, &c, "wide", 0., 0., u, 0.); o.high = ranged(b, &c, "high", 0., 0., u, tufts ? 0. : -1e30);
     if (numeric(l) && !tufts && num(s, l, "long") == 0.) o.long_ = (RD2Opt){true, {{0., 0.}}}; else o.long_ = ranged(b, &c, "long", 0., 0., u, 0.);
     if (!BAD && !tufts && most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) > 0.9 * least(o.wide.v.c[0], o.wide.v.c[1])) star_fail(s, "strokes() %g high on %g wide to each side: at most 0.9 of their width; tufts() stand out", o.high.v.c[1] / u, o.wide.v.c[0] / u);
-    o.n = has(b, "n") ? count(b, "n", 0, 1) : 0;
-    if (o.n > 400000) star_fail(s, "%s is 400000 at most, not %d", call_what(b, "n"), (int)o.n);
+    if (has(b, "n")) { double many = real(b, "n", 1.); if (!among(many, 1., 400000.) || floor(many) != many) star_fail(s, "%s should be a whole number from 1 to 400000, not %g", call_what(b, "n"), many); else o.n = (uint32_t)many; }
     if (has(b, "along")) {
         Val a = got(b, "along"); double z[3];
         if (call_tried(s, a, z, 3)) { ADD(o.at, d3(0., 0., 0.)); ADD(o.by, d3(z[0], z[1], z[2])); }

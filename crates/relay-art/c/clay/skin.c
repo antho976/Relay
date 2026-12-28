@@ -12,7 +12,7 @@ static int32_t held(const Laid *w, int i, int j, int k) { return i < 0 || j < 0 
 static V3 middle(const Laid *w, int i, int j, int k) { float s = (float)SIDE * w->h, o = 0.5f * (float)(SIDE - 1) * w->h; return v3(w->lo.c[0] + (float)i * s + o, w->lo.c[1] + (float)j * s + o, w->lo.c[2] + (float)k * s + o); }
 
 /// Works out a block; false when the skin does not come near it, and then which side of it that is.
-static bool worked(const Laid *w, Mem *own, ClayTolds *told, int i, int j, int k, bool sure, Slab *out, int32_t *side) {
+static bool worked(const Laid *w, Mem *own, ClayTolds told[2], int i, int j, int k, bool sure, Slab *out, int32_t *side) {
     V3 mid = middle(w, i, j, k);
     float h = w->h, half = (float)(SIDE - 1) * 0.5f * 1.7321f * h;
     *side = OUTSIDE;
@@ -32,12 +32,18 @@ static bool worked(const Laid *w, Mem *own, ClayTolds *told, int i, int j, int k
     SIZED(w->mem, all, MANY);
     float least_ = 1e9f;
     bool low = false, high = false;
-    for (int c = 0; c < SIDE * SIDE; c++) {
-        float at[2] = {(float)(c % SIDE), (float)(c / SIDE)};
+    // Rows in four lots of 4 x 4: where many strokes lie, each lot feels fewer of them.
+    for (int o = 0; o < SIDE * SIDE; o++) {
+        int row = (o >> 2 & 3) + (o >> 5 << 2), in = (o & 3) + (o >> 4 & 1) * 4, c = row * SIDE + in;
+        float at[2] = {(float)in, (float)row};
+        if (!(o & 15)) {
+            if (told->n > 10) clay_fewer(w->f, own, told, v3(mid.c[0], mid.c[1] + (in < 4 ? -2.f : 2.f) * h, mid.c[2] + (row < 4 ? -2.f : 2.f) * h), h * 6.1f, &told[1]);
+        }
+        const ClayTolds *here = told->n > 10 ? &told[1] : told;
         for (int e = 0; e < LANES; e++) p.c[0][e] = w->lo.c[0] + (float)(i * SIDE + e) * h;
         p.c[1] = ALL8(w->lo.c[1] + ((float)(j * SIDE) + at[0]) * h);
         p.c[2] = ALL8(w->lo.c[2] + ((float)(k * SIDE) + at[1]) * h);
-        clay_eight(w->f, told->p, told->n, &p, &d, NULL, 0);
+        clay_eight(w->f, here->p, here->n, &p, &d, NULL, 0);
         memcpy(all.p + c * LANES, &d, sizeof d);
         for (int e = 0; e < LANES; e++) { least_ = leastf(least_, fabsf(d[e])); if (d[e] < 0.f) low = true; else high = true; }
     }
@@ -50,12 +56,12 @@ static void rows(void *of, size_t from, size_t to) {
     Laid *w = of;
     Mem own;
     mem_open(&own);
-    ClayTolds told = {0};
+    ClayTolds told[2] = {{0}};
     for (size_t r = from; r < to; r++) for (int i = 0; i < w->n[0]; i++) {
         int j = (int)(r % (size_t)w->n[1]), k = (int)(r / (size_t)w->n[1]);
         Slab b;
         int32_t side;
-        if (worked(w, &own, &told, i, j, k, false, &b, &side)) PUSH(w->mem, w->rows[r], b);
+        if (worked(w, &own, told, i, j, k, false, &b, &side)) PUSH(w->mem, w->rows[r], b);
         else w->slot[slot_at(w, i, j, k)] = side;
     }
     mem_close(&own);
@@ -64,7 +70,7 @@ static void rows(void *of, size_t from, size_t to) {
 static bool grown(Laid *w) {
     Mem own;
     mem_open(&own);
-    ClayTolds told = {0};
+    ClayTolds told[2] = {{0}};
     size_t was = w->all.n;
     for (size_t b = 0; b < w->all.n; b++) {
         const Slab s = w->all.p[b];
@@ -80,7 +86,7 @@ static bool grown(Laid *w) {
             if (!open) continue;
             Slab more;
             int32_t side;
-            worked(w, &own, &told, at[0], at[1], at[2], true, &more, &side);
+            worked(w, &own, told, at[0], at[1], at[2], true, &more, &side);
             w->slot[slot_at(w, at[0], at[1], at[2])] = (int32_t)w->all.n;
             PUSH(w->mem, w->all, more);
         }
@@ -185,8 +191,27 @@ static V3 corner(const Cross *met, size_t n, V3 mid) {
     for (int k = 0; k < 3; k++) x.c[k] = withinf(x.c[k], 1e-3f, 0.999f);
     return x;
 }
+/// At an edge the places round it say too little of its two sides: there each is asked itself where it is and which way it faces.
+static void asked(const Laid *w, Mem *own, const ClayTolds *of, ClayTolds *told, V3 corner_, Cross *met, size_t n) {
+    float step = w->h * 0.04f;
+    clay_fewer(w->f, own, of, add(corner_, mul(v3(0.5f, 0.5f, 0.5f), w->h)), w->h, told);
+    for (size_t i = 0; i < n; i++) {
+        Clay8 p;
+        F8 d;
+        for (int c = 0; c < 3; c++) { p.c[c] = ALL8(corner_.c[c] + met[i].p.c[c] * w->h); p.c[c][1 + 2 * c] += step; p.c[c][2 + 2 * c] -= step; }
+        clay_eight(w->f, told->p, told->n, &p, &d, NULL, 0);
+        V3 g = v3(d[1] - d[2], d[3] - d[4], d[5] - d[6]);
+        float l = len(g) / (2.f * step);
+        if (!(l > 0.2f)) continue;
+        met[i].n = unit(g);
+        met[i].p = sub(met[i].p, mul(met[i].n, withinf(d[0] / (l * w->h), -0.5f, 0.5f)));
+    }
+}
 static void pointing(void *of, size_t from, size_t to) {
     Laid *w = of;
+    Mem own;
+    mem_open(&own);
+    ClayTolds told = {0}, here = {0};
     float d[WIDE_][WIDE_][WIDE_];
     for (size_t b = from; b < to; b++) {
         Slab *s = &w->all.p[b];
@@ -194,6 +219,7 @@ static void pointing(void *of, size_t from, size_t to) {
         gathered(w, s, d);
         for (int c = 0; c < MANY && !s->cell; c++) { int i = c % SIDE + 1, j = c / SIDE % SIDE + 1, k = c / SIDE / SIDE + 1; unsigned in = signs(d, i, j, k); if (in && in != 255) s->cell = mem_grow(w->mem, NULL, &cap, MANY, sizeof *s->cell); }
         if (!s->cell) continue;
+        bool felt = false;
         memset(s->cell, 255, MANY * sizeof *s->cell);
         EACH_CELL(i, j, k) {
             unsigned in = signs(d, i, j, k);
@@ -214,11 +240,19 @@ static void pointing(void *of, size_t from, size_t to) {
                 met[n++] = (Cross){p, unit(lerp(gu, gv, t))};
                 mid = add(mid, p);
             }
+            float alike = 1.f;
+            for (size_t e = 1; e < n; e++) alike = leastf(alike, dot(met[e].n, met[0].n));
+            if (alike < 0.94f) {
+                if (!felt) clay_felt(w->f, &own, middle(w, s->at[0], s->at[1], s->at[2]), w->h * (float)SIDE * 0.95f, w->first, w->bare, &told);
+                felt = true;
+                asked(w, &own, &told, &here, v3(w->lo.c[0] + (float)(s->at[0] * SIDE + i - 1) * w->h, w->lo.c[1] + (float)(s->at[1] * SIDE + j - 1) * w->h, w->lo.c[2] + (float)(s->at[2] * SIDE + k - 1) * w->h), met, n);
+            }
             V3 p = corner(met, n, mul(mid, 1.f / (float)n));
             s->cell[((k - 1) * SIDE + j - 1) * SIDE + i - 1] = (uint16_t)s->p.n;
             PUSH(w->mem, s->p, v3(w->lo.c[0] + ((float)(s->at[0] * SIDE + i - 1) + p.c[0]) * w->h, w->lo.c[1] + ((float)(s->at[1] * SIDE + j - 1) + p.c[1]) * w->h, w->lo.c[2] + ((float)(s->at[2] * SIDE + k - 1) + p.c[2]) * w->h));
         }
     }
+    mem_close(&own);
 }
 /// A cell's point, by where the cell is from block `s` on: -1 to 7 each way.
 static uint32_t point_of(const Laid *w, const Slab *s, int i, int j, int k) {
@@ -262,7 +296,7 @@ static void facing(void *of, size_t from, size_t to) {
             if (!all) continue;
             // Points of blocks others are copying: read where they were made.
             for (int e = 0; e < 4; e++) { const int *o = ROUND[q][a || !(e & 1) ? e : 4 - e]; int at[3] = {i - 1 + o[0], j - 1 + o[1], k - 1 + o[2]}; const Slab *t = s; if (at[0] < 0 || at[1] < 0 || at[2] < 0) t = &w->all.p[held(w, s->at[0] - (at[0] < 0), s->at[1] - (at[1] < 0), s->at[2] - (at[2] < 0))]; p[e] = AT(t->p, v[e] - t->first); }
-            bool short_ = len(sub(p[0], p[2])) <= len(sub(p[1], p[3]));
+            bool short_ = len(sub(p[0], p[2])) <= len(sub(p[1], p[3])) * 1.002f;      // of two alike always the same: along an edge the last bit would tell, now so, now so
             PUSH(w->mem, s->tris, short_ ? (Tri){{v[0], v[1], v[2]}} : (Tri){{v[0], v[1], v[3]}});
             PUSH(w->mem, s->tris, short_ ? (Tri){{v[0], v[2], v[3]}} : (Tri){{v[1], v[2], v[3]}});
         }

@@ -4,7 +4,7 @@
 //   test known       what is known beforehand: a ball's size, a limb's, a cut, a mirror image, a groove as deep as asked, a pull that goes where it was told
 //   test fuzz <n>    the same with numbers that are none, endless, nothing or huge: made or refused with a reason
 //   test race <n>    n threads that each make clay at once
-//   test time        one with thirty thousand strokes, how long each part of it takes
+//   test time        one with thirty thousand strokes, the processor time each part of it takes
 // run: made 40
 // run: known
 // run: fuzz 150
@@ -175,7 +175,7 @@ static void known(void) {
     near_("and that is still pulled", -reach_(&m, v3(-1.f, 0.f, 0.f)), -0.08f, 8e-4f);
     mem_close(&mem);
 }
-static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
+static double now(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static void timed(void) {
     Mem mem;
     mem_open(&mem);
@@ -192,16 +192,16 @@ static void timed(void) {
     Mesh m;
     double t = now();
     Why why = clay_made(&mem, &c, &by, &m);
-    printf("forms alone: %.2f s, %zu triangles%s\n", now() - t, m.corners.n / 3, why ? why : "");
+    printf("forms alone: %.2f s of processor time, %zu triangles%s\n", now() - t, m.corners.n / 3, why ? why : "");
     ClayStep s = {.is = CLAY_STROKES, .n = 30000, .wide = {0.0008f, 0.0012f}, .high = {-0.0007f, -0.0004f}, .length = {0.008f, 0.014f}, .spread = 20.f, .mark = "fur"};
     PUSH(&mem, s.at, v3(0.f, 0.f, 0.1f)); PUSH(&mem, s.by, v3(0.f, 1.f, -0.3f));
     PUSH(&mem, c.steps, s);
     t = now(); why = clay_made(&mem, &c, &by, &m);
-    printf("and 30000 strokes: %.2f s, %zu triangles%s\n", now() - t, m.corners.n / 3, why ? why : "");
+    printf("and 30000 strokes: %.2f s of processor time, %zu triangles%s\n", now() - t, m.corners.n / 3, why ? why : "");
     s.is = CLAY_LOCKS; s.n = 2000; s.wide = (ClaySpan){0.003f, 0.004f}; s.high = (ClaySpan){0.0015f, 0.002f}; s.length = (ClaySpan){0.02f, 0.03f}; s.lift = 0.2f; s.strands = 5;
     PUSH(&mem, c.steps, s);
     t = now(); why = clay_made(&mem, &c, &by, &m);
-    printf("and 2000 tufts: %.2f s, %zu triangles%s\n", now() - t, m.corners.n / 3, why ? why : "");
+    printf("and 2000 tufts: %.2f s of processor time, %zu triangles%s\n", now() - t, m.corners.n / 3, why ? why : "");
     mem_close(&mem);
 }
 static void *racing(void *of) { for (uint32_t i = 0; i < 2; i++) one(*(uint32_t *)of * 2 + i, false, false); return NULL; }

@@ -3,7 +3,7 @@
 #include "model/skin.h"
 #include "tex/noise.h"
 
-enum { PER_SPAN = 6, STROKES_MOST = 400000 };
+enum { PER_SPAN = 3, STROKES_MOST = 400000 };
 /// The forms so far in triangles, not fine: what strokes are strewn on and lines are cast at.
 typedef struct { uint32_t forms, first; float h; Net net; V3s ways; Bvh tree; Wide wide; } Rough;
 typedef struct { Mem *mem, *say; const Makers *by; ClayField f; float fine, h, narrow;               // `narrow`: half as wide as the narrowest stroke
@@ -37,7 +37,8 @@ static void ball(Works *w, const ClayStep *s) {
 }
 /// A smooth way from the second of four numbers to the third.
 static float bent(float a, float b, float c, float d, float t) { return b + 0.5f * t * (c - a + t * (2.f * a - 5.f * b + 4.f * c - d + t * (3.f * (b - c) + d - a))); }
-typedef struct { V3 p, by; } Round;
+static float bent_way(float a, float b, float c, float d, float t) { return 0.5f * (c - a + t * (2.f * (2.f * a - 5.f * b + 4.f * c - d) + t * 3.f * (3.f * (b - c) + d - a))); }
+typedef struct { V3 p, by, pp, pby; } Round;      // and which way both go, over one piece
 LIST(Round, Rounds);
 /// Rounds down a line through places, `each` between two; straight between two alone.
 static Rounds rounds(Mem *mem, const V3s *at, const V3s *by, int each) {
@@ -45,14 +46,19 @@ static Rounds rounds(Mem *mem, const V3s *at, const V3s *by, int each) {
     size_t n = at->n;
     if (n < 3) each = 1;
     for (size_t i = 0; i + 1 < n; i++) for (int e = 0; e < each; e++) {
-        const V3 *p[4] = {&at->p[i ? i - 1 : 0], &at->p[i], &at->p[i + 1], &at->p[i + 2 < n ? i + 2 : n - 1]}, *r[4] = {&by->p[i ? i - 1 : 0], &by->p[i], &by->p[i + 1], &by->p[i + 2 < n ? i + 2 : n - 1]};
+        const V3 *p[4] = {&at->p[i ? i - 1 : 0], &at->p[i], &at->p[i + 1], &at->p[i + 2 < n ? i + 2 : n - 1]}, *r[4] = {&by->p[i ? i - 1 : 1], &by->p[i], &by->p[i + 1], &by->p[i + 2 < n ? i + 2 : n - 2]};       // as thick a little way on from its ends: no edge where they begin to be round
         float t = (float)e / (float)each;
         Round x;
         for (int k = 0; k < 3; k++) { x.p.c[k] = bent(p[0]->c[k], p[1]->c[k], p[2]->c[k], p[3]->c[k], t); x.by.c[k] = bent(r[0]->c[k], r[1]->c[k], r[2]->c[k], r[3]->c[k], t); }
+        for (int k = 0; k < 3; k++) { x.pp.c[k] = bent_way(p[0]->c[k], p[1]->c[k], p[2]->c[k], p[3]->c[k], t) / (float)each; x.pby.c[k] = bent_way(r[0]->c[k], r[1]->c[k], r[2]->c[k], r[3]->c[k], t) / (float)each; }
         for (int k = 0; k < 2; k++) x.by.c[k] = mostf(x.by.c[k], leastf(r[1]->c[k], r[2]->c[k]) * 0.7f);
         PUSH(mem, o, x);
     }
-    PUSH(mem, o, (Round){at->p[n - 1], by->p[n - 1]});
+    Round end = {.p = at->p[n - 1], .by = by->p[n - 1]};
+    for (int k = 0; k < 3 && n > 1; k++) { end.pp.c[k] = 0.5f * (at->p[n - 1].c[k] - at->p[n - 2].c[k]) / (float)each; }
+    PUSH(mem, o, end);
+    // Straight between two: as fast at its ends as on its way.
+    if (n == 2) { V3 d = sub(at->p[1], at->p[0]), e = sub(by->p[1], by->p[0]); for (size_t i = 0; i < 2; i++) { o.p[i].pp = d; o.p[i].pby = e; } }
     return o;
 }
 /// The segments between rounds, their flat side towards `to`; puts in the piece that has them.
@@ -65,9 +71,9 @@ static void bar(Works *w, const Rounds *l, V3 to, ClayPiece q) {
     ClaySeg g = {0};
     for (size_t i = 0; i < l->n; i++) {
         const Round *r = &l->p[i];
-        V3 t = unit(sub(l->p[i + 1 < l->n ? i + 1 : i].p, l->p[i ? i - 1 : 0].p)), up = sub(to, mul(t, dot(to, t)));
+        V3 on = i + 1 < l->n ? sub(l->p[i + 1].p, r->p) : sub(r->p, l->p[i - 1].p), t = unit(len(r->pp) > len(on) * 0.02f ? r->pp : on), up = sub(to, mul(t, dot(to, t)));
         // Where it goes straight at who looks, its flat side stays as it was.
-        if (len(up) < 0.25f) { V3 on = sub(was, mul(t, dot(was, t))); up = len(on) > 1e-3f ? on : len(up) > 1e-3f ? up : cross(t, fabsf(t.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f)); }
+        if (len(up) < 0.25f) { V3 left = sub(was, mul(t, dot(was, t))); up = len(left) > 1e-3f ? left : len(up) > 1e-3f ? up : cross(t, fabsf(t.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f)); }
         up = unit(up);
         was = up;
         float a = turned_deg(r->by.c[2]), c = cosf(a), s = sinf(a);
@@ -82,10 +88,14 @@ static void bar(Works *w, const Rounds *l, V3 to, ClayPiece q) {
             g.over = 1.f / mostf(long_ * long_, 1e-16f);
             g.run[1] = run + long_ / mostf(big * 2.f, 1e-6f);
             run = g.run[1];
+            const Round *o = &l->p[i - 1];
+            g.pa = o->pp; g.pb = r->pp;
+            g.sx[0] = o->pby.c[0]; g.sx[1] = r->pby.c[0]; g.sy[0] = o->pby.c[1]; g.sy[1] = r->pby.c[1];
+            g.off = 0.15f * (len(sub(g.pa, e)) + len(sub(g.pb, e)));
             PUSH(w->mem, w->f.segs, g);
         }
         g.a = r->p; g.x[0] = x; g.y[0] = y; g.rx[0] = r->by.c[0]; g.ry[0] = r->by.c[1]; g.run[0] = run;
-        over(&q.box, r->p, big + q.deep);
+        over(&q.box, r->p, big * 1.1f + q.deep + g.off);
     }
     q.to = (uint32_t)w->f.segs.n;
     put_in(w, q);
@@ -214,7 +224,7 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     float long_ = 0.f, size = len(sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo)), thin = leastf(s->wide.lo, s->wide.hi);
     for (size_t i = 1; i < l.n; i++) long_ += len(sub(l.p[i].p, l.p[i - 1].p));
     size_t n = l.n < 2 ? 1 : (size_t)withinf(ceilf(long_ / mostf(thin * 0.8f, size * 0.003f)), 2.f, 2000.f), at = 0;
-    ClayPiece q = {.is = PIECE_DAB, .mark = marked(w, s->mark), .from = (uint32_t)w->f.segs.n, .box = none_yet()};
+    ClayPiece q = {.is = PIECE_DAB, .k = w->f.raised * 2.f, .mark = marked(w, s->mark), .from = (uint32_t)w->f.segs.n, .box = none_yet()};
     ClayTolds room = {0};
     ClaySeg g = {0};
     float before = 0.f;
@@ -231,17 +241,17 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
             if (!wide_ray(&w->rough.wide, from, mul(s->ways[2], -1.f), size * 8.f, &hit)) { have = false; continue; }
             p = sub(from, mul(s->ways[2], hit.t));
         } else if (bvh_nearest(&w->rough.tree, p, 1e9f, &near)) p = near.at;
-        settled(w, own, &room, &p, 4);
+        V3 up = settled(w, own, &room, &p, 4);
         // Its ends run out thin.
         float in = s->taper > 0.f ? withinf(leastf(t, 1.f - t) / s->taper, 0.f, 1.f) : 1.f, by = sqrtf(in * (2.f - in));
         float wide_ = (s->wide.lo + (s->wide.hi - s->wide.lo) * t) * (0.4f + 0.6f * by), high = (s->high.lo + (s->high.hi - s->high.lo) * t) * by;
         // Two sides of a fold are not one line: where it jumps in depth it is broken off.
         if (have && len(sub(p, g.a)) > mostf(long_ / (float)n * 5.f, thin * 3.f)) have = false;
-        g.b = p; g.rx[1] = wide_; g.ry[1] = high;
-        if (have || n == 1) { if (!have) { g.a = p; g.rx[0] = wide_; g.ry[0] = high; } V3 e = sub(g.b, g.a); g.over = 1.f / mostf(dot(e, e), 1e-16f); PUSH(w->mem, w->f.segs, g); }
-        over(&q.box, p, wide_);
+        g.b = p; g.x[1] = up; g.rx[1] = wide_; g.ry[1] = high;
+        if (have || n == 1) { if (!have) { g.a = p; g.x[0] = up; g.rx[0] = wide_; g.ry[0] = high; } V3 e = sub(g.b, g.a); g.over = 1.f / mostf(dot(e, e), 1e-16f); PUSH(w->mem, w->f.segs, g); }
+        over(&q.box, p, wide_ * 1.42f);
         w->f.raised = mostf(w->f.raised, fabsf(high));
-        g.a = p; g.rx[0] = wide_; g.ry[0] = high;
+        g.a = p; g.x[0] = up; g.rx[0] = wide_; g.ry[0] = high;
         have = true;
         if (n == 1) break;
     }
@@ -343,6 +353,7 @@ static Why strokes(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     SIZED(own, t.out, place(n));
     share(t.out.n, 64, w->by->threads, strewing, &t);
     int mark = marked(w, s->mark);
+    float raised = w->f.raised;             // by those before
     for (size_t i = 0; i < t.out.n; i++) {
         const Stroke *o = &t.out.p[i];
         if (!o->many) continue;
@@ -353,22 +364,23 @@ static Why strokes(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
             for (int k = 0; k < o->many; k++) {
                 float u = (float)k / (float)(o->many - 1), thick = 1.f - 0.8f * u * u * u;
                 up = s->lift * long_ * u * u + o->high * 0.35f;
-                PUSH(own, l, (Round){add(o->p[k], mul(o->n[k], up)), v3(o->wide * thick * (0.7f + 0.3f * sinf(PI32 * leastf(u * 1.4f, 1.f))), o->high * thick, 0.f)});
+                PUSH(own, l, (Round){.p = add(o->p[k], mul(o->n[k], up)), .by = v3(o->wide * thick * (0.7f + 0.3f * sinf(PI32 * leastf(u * 1.4f, 1.f))), o->high * thick, 0.f)});
             }
+            for (size_t k = 0; k < l.n; k++) { const Round *a = &l.p[k ? k - 1 : 0], *b = &l.p[k + 1 < l.n ? k + 1 : k]; float s = k && k + 1 < l.n ? 0.5f : 1.f; l.p[k].pp = mul(sub(b->p, a->p), s); l.p[k].pby = mul(sub(b->by, a->by), s); }
             bar(w, &l, o->n[0], (ClayPiece){.how = CLAY_JOIN, .k = s->join < 0.f ? o->high * 0.4f : s->join, .mark = mark, .strands = s->strands, .deep = s->strands ? s->deep > 0.f ? s->deep : o->high * 0.2f : 0.f, .turn = (float)(i % 97)});
             continue;
         }
-        ClayPiece q = {.is = PIECE_DAB, .mark = mark, .from = (uint32_t)w->f.segs.n, .box = none_yet()};
+        ClayPiece q = {.is = PIECE_DAB, .k = raised * 2.f, .mark = mark, .from = (uint32_t)w->f.segs.n, .box = none_yet()};
         float rx[STEPS], ry[STEPS];
         for (int k = 0; k < o->many; k++) {
             float u = o->many > 1 ? (float)k / (float)(o->many - 1) : 0.5f, by = sinf(PI32 * (0.08f + 0.84f * u));
             rx[k] = o->wide * (0.35f + 0.65f * by); ry[k] = o->high * by;
-            over(&q.box, o->p[k], rx[k]);
+            over(&q.box, o->p[k], rx[k] * 1.42f);
         }
         for (int k = 0; k + 1 < o->many || !k; k++) {
             int e = o->many > 1 ? k + 1 : k;
             V3 d = sub(o->p[e], o->p[k]);
-            PUSH(w->mem, w->f.segs, (ClaySeg){.a = o->p[k], .b = o->p[e], .rx = {rx[k], rx[e]}, .ry = {ry[k], ry[e]}, .over = 1.f / mostf(dot(d, d), 1e-16f)});
+            PUSH(w->mem, w->f.segs, (ClaySeg){.a = o->p[k], .b = o->p[e], .x = {o->n[k], o->n[e]}, .rx = {rx[k], rx[e]}, .ry = {ry[k], ry[e]}, .over = 1.f / mostf(dot(d, d), 1e-16f)});
         }
         q.to = (uint32_t)w->f.segs.n;
         w->f.raised = mostf(w->f.raised, fabsf(o->high));
@@ -533,6 +545,7 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
                 Net n = net_of(&work, s->body, by->threads);
                 if (!n.tris.n) { bad = "a body melted into clay has no triangles"; break; }
                 ClayPiece q = bodied(&w, kept_net(&work, n));
+                if (!q.body->tree.tris.n) { bad = "a body melted into clay has no triangle with any width"; break; }
                 V3 d = sub(q.box.hi, q.box.lo);
                 q.how = s->how;
                 q.k = s->join < 0.f ? leastf(d.c[0], leastf(d.c[1], d.c[2])) * (s->how == CLAY_JOIN ? 0.1f : 0.02f) : s->join;

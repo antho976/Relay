@@ -4,8 +4,30 @@
 
 static V3 of3(D3 p) { return v3((float)p.c[0], (float)p.c[1], (float)p.c[2]); }
 static ClaySpan span(const RD2Opt *o) { return o->is ? (ClaySpan){(float)o->v.c[0], (float)o->v.c[1]} : (ClaySpan){0.f, 0.f}; }
-static const RClay *plain_clay(const RShape *s) { return s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MODEL && s->solid->model->is == R_OP_CLAY ? &s->solid->model->clay : NULL; }
-static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, int deep, ClaySteps *out) {
+/// The clay a shape is, and how it lies; none where it was turned and has what goes by the world's own ways.
+static const RClay *plain_clay(const RShape *s, Xf *lies) {
+    *lies = xf_none();
+    bool moved = false;
+    while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) { *lies = xf_after(lies, &s->solid->moved.xf); s = &s->solid->moved.of; moved = true; }
+    if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL || s->solid->model->is != R_OP_CLAY) return NULL;
+    const RClay *c = &s->solid->model->clay;
+    if (!moved) return c;
+    // Turned, mirrored or moved it is the same clay; made larger it is another.
+    for (int a = 0; a < 3; a++) for (int b = a; b < 3; b++) { double d = 0.; for (int k = 0; k < 3; k++) d += lies->m[k][a] * lies->m[k][b]; if (fabs(d - (a == b ? 1. : 0.)) > 1e-6) return NULL; }
+    for (size_t i = 0; i < c->steps.n; i++) if (c->steps.p[i].where.n || c->steps.p[i].within.n) return NULL;
+    return c;
+}
+static V3 turned3(const Xf *x, V3 v) { return sub(xf_point(x, v), xf_point(x, v3(0.f, 0.f, 0.f))); }
+/// A step as it is once its clay lies so.
+static void lain(const Xf *x, ClayStep *s) {
+    bool ways = s->is == CLAY_STROKES || s->is == CLAY_LOCKS;
+    for (size_t i = 0; i < s->at.n; i++) s->at.p[i] = xf_point(x, s->at.p[i]);
+    for (size_t i = 0; i < s->more.n; i++) s->more.p[i] = xf_point(x, s->more.p[i]);
+    if (ways || s->is == CLAY_PULL) for (size_t i = 0; i < s->by.n; i++) s->by.p[i] = ways ? turned3(x, s->by.p[i]) : xf_point(x, s->by.p[i]);
+    if (s->is == CLAY_LIMB && xf_size(x) < 0.) for (size_t i = 0; i < s->by.n; i++) s->by.p[i].c[2] = -s->by.p[i].c[2];
+    for (int k = 0; k < 3; k++) s->ways[k] = turned3(x, s->ways[k]);
+}
+static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf *lies, int deep, ClaySteps *out) {
     static const ClayIs IS[] = {[CLAY_IS_BALL] = CLAY_BALL, [CLAY_IS_LIMB] = CLAY_LIMB, [CLAY_IS_FLAP] = CLAY_FLAP, [CLAY_IS_MELD] = CLAY_BODY, [CLAY_IS_DRAW] = CLAY_LINE, [CLAY_IS_STROKES] = CLAY_STROKES,
         [CLAY_IS_TUFTS] = CLAY_LOCKS, [CLAY_IS_SOFTEN] = CLAY_SOFTEN, [CLAY_IS_PULL] = CLAY_PULL};
     for (size_t i = 0; i < c->steps.n; i++) {
@@ -20,12 +42,15 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, int deep
         if (s->within.n == 2) { o.boxed = true; o.within = (Box3){of3(s->within.p[0]), of3(s->within.p[1])}; }
         if (s->mark.n) o.mark = make_word(m, s->mark);
         if (s->where.n) { Field f = stuff_field(m, &s->where.p[0], &n->tool->kit); o.where = NEW(m, Field, f); }
+        if (lies) lain(lies, &o);
         if (s->is != CLAY_IS_MELD) { PUSH(m, *out, o); continue; }
         for (size_t k = 0; k < s->of.n; k++) {
-            const RClay *in = plain_clay(&s->of.p[k]);
+            Xf on;
+            const RClay *in = plain_clay(&s->of.p[k], &on);
+            if (lies) on = xf_after(lies, &on);
             if (in && deep < 4) {
                 PUSH(m, *out, (ClayStep){.is = CLAY_OPEN});
-                Why bad = laid(n, m, in, by, deep + 1, out);
+                Why bad = laid(n, m, in, by, &on, deep + 1, out);
                 if (bad) return bad;
                 ClayStep end = o;
                 end.is = CLAY_CLOSE;
@@ -36,6 +61,7 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, int deep
             Mesh *body = NEW(m, Mesh, (Mesh){0});
             Why bad = shape_mesh(m, &shape, by, body);
             if (bad) return bad;
+            if (lies) { *body = mesh_copy(m, body); mesh_move(m, body, lies); }
             o.body = body;
             PUSH(m, *out, o);
         }
@@ -44,6 +70,6 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, int deep
 }
 Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out) {
     Clay clay = {.fine = (float)c->fine};
-    Why bad = laid(n, m, c, by, 0, &clay.steps);
+    Why bad = laid(n, m, c, by, NULL, 0, &clay.steps);
     return bad ? bad : clay_made(m, &clay, by, out);
 }

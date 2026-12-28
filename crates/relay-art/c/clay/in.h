@@ -4,18 +4,19 @@
 #include "solid/in.h"
 #include "tex/eight.h"
 
-/// A piece of a limb between two rounds of it: where, how far on a point is, its two ways across, and how far out it goes along each.
-typedef struct { V3 a, b, x[2], y[2]; float rx[2], ry[2], over, run[2]; } ClaySeg;      // over: 1 over its length squared
+/// A piece of a limb between two rounds of it: where, how far on a point is, its two ways across, and how far out it goes along each. A limb's
+/// goes from `a` to `b` in a bend, as `pa` and `pb` point at its ends, and so do its radii; `off` at most beside the straight way. A stroke's is straight.
+typedef struct { V3 a, b, x[2], y[2]; float rx[2], ry[2], over, run[2]; V3 pa, pb; float sx[2], sy[2], off; } ClaySeg;      // over: 1 over its length squared
 LIST(ClaySeg, ClaySegs);
-/// A body that was read or frozen: its trees, and its points' marks.
-typedef struct { Bvh tree; Wide wide; Tris tris; V3 lo, hi; const Floats *marks[CLAY_MARKS]; } ClayBody;
+/// A body that was read or frozen: its trees, which of its triangles each of theirs is `from`, and its points' marks.
+typedef struct { Bvh tree; Wide wide; V3s p; Tris tris; Ids from; V3 lo, hi; const Floats *marks[CLAY_MARKS]; } ClayBody;
 /// A flap: its outline on the flat, and how deep it lies there: weights of the distances to `knots`, and a plane.
 typedef struct { V2s line, knots; Floats weight; float plane[3], thick; } ClayFlap;
 typedef enum { PIECE_BALL, PIECE_LIMB, PIECE_FLAP, PIECE_BODY, PIECE_OPEN, PIECE_CLOSE, PIECE_DAB, PIECE_GONE } PieceIs;
 typedef struct {
     PieceIs is;
     ClayHow how;
-    float k;                                // how wide it joins
+    float k;                                // how wide it joins; a stroke: how far off the skin it is still felt
     int mark;                               // below 0: none
     V3 c, ways[3], r;                       // a ball
     uint32_t from, to;                      // a limb's and a dab's pieces in `segs`
@@ -43,6 +44,8 @@ void clay_eight(const ClayField *f, const ClayTold *told, size_t n, const Clay8 
 /// The pieces felt within `r` of a place, from `first` on; `r` no more than the bins' slack. `bare`: without strokes.
 void clay_felt(const ClayField *f, Mem *mem, V3 at, float r, uint32_t first, bool bare, ClayTolds *out);
 void clay_binned(ClayField *f, Box3 all, float slack);     // sorts in the pieces that came since
+/// Those of a list that are felt within a smaller `r` of a place inside its own.
+void clay_fewer(const ClayField *f, Mem *mem, const ClayTolds *of, V3 at, float r, ClayTolds *out);
 /// The distance at one place from the forms without strokes, felt `r` far, and which way it grows. `room` is used again from call to call.
 float clay_at(const ClayField *f, Mem *own, ClayTolds *room, V3 p, uint32_t first, float r, float step, V3 *way);
 
