@@ -504,14 +504,34 @@ ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned t
             // Far past one picture on purpose: a stuff that is laid again and again.
             o.uv = true;
             o.tiles = l.tiles = hi[0] - lo[0] > 1.5f || hi[1] - lo[1] > 1.5f;
+            // A picture begins again past its edge: UVs that all lie one or more of them further on are the same as in the first (some write v from -1 to 0).
+            for (int c = 0; c < 2 && !l.tiles; c++) {
+                const float by = floorf((lo[c] + hi[c]) / 2.f);
+                if (!isfinite(by) || by == 0.f || lo[c] < by - 1e-4f || hi[c] > by + 1.f + 1e-4f) continue;
+                for (size_t i = 0; i < l.uv.n; i++) for (int k = 0; k < 3; k++) l.uv.p[i].p[k].c[c] -= by;
+            }
             const Picture *grid = l.maps[PROBE_NORMAL] ? l.maps[PROBE_NORMAL] : l.maps[PROBE_COLOR] ? l.maps[PROBE_COLOR] : l.maps[PROBE_ROUGH];
             l.w = l.h = 1024;
             if (grid) { l.w = grid->wide; l.h = grid->high; while (l.w > MOST_SIDE || l.h > MOST_SIDE) { l.w = l.w > 1 ? l.w / 2 : 1; l.h = l.h > 1 ? l.h / 2 : 1; } }
             if (!o.wide) o.wide = o.high = 1024;
+            // Thousands of faces that each show most of one picture are looked at more coarsely, or it would take minutes.
+            double boxes = 0.;
+            for (size_t i = 0; i < l.uv.n && !l.tiles; i++) {
+                double side[2];
+                for (int c = 0; c < 2; c++) { const V2 *p = l.uv.p[i].p; side[c] = within((double)mostf(p[0].c[c], mostf(p[1].c[c], p[2].c[c])), 0., 1.) - within((double)leastf(p[0].c[c], leastf(p[1].c[c], p[2].c[c])), 0., 1.); }
+                boxes += side[0] * side[1];
+            }
+            while (boxes * (double)l.w * (double)l.h > 5e8 && l.w > 64 && l.h > 64) { l.w /= 2; l.h /= 2; }
             o.seams = pieces(&l, &mine);
             o.charts = l.charts;
             spread(&l, of, &o, out);
-            if (l.tiles) { l.charts = 0; l.chart.n = 0; }
+            // What is laid again and again is judged as the picture it is: no piece of it is a mirrored one, unless the file's tangents turn all of it over.
+            if (l.tiles) {
+                bool back = l.turned.n > 0;
+                for (size_t i = 0; i < l.turned.n; i++) back = back && l.turned.p[i] < 0.;
+                l.charts = 0; l.chart.n = 0; l.mirrored.n = 0;
+                if (!back) l.turned.n = 0;
+            }
             Grid g = {.l = &l};
             SIZED(m, g.bands, (l.h + BAND - 1) / BAND);
             for (size_t i = 0; i < g.bands.n; i++) g.bands.p[i] = (Band){0};

@@ -120,14 +120,22 @@ static void drawn(Mem *m, SeePaper *p, const PhotoRow *r, size_t left, size_t to
         for (size_t i = 0; i < f->n; i++) { const uint8_t x = f->p[i] ? 255 : 0; on[k].p[i] = (Rgba){{x, x, x, 255}}; }
         on[k] = snap_shrink(m, g->w, g->h, &AT(on[k], 0), r->to, threads);
     }
+    const int64_t next = (int64_t)w + 3, l = (int64_t)left, t = (int64_t)top + HEAD;
+    const Rgba pale = {{230, 232, 236, 255}};
     const Rgbas want = snap_shrink(m, g->w, g->h, &AT(g->want.px, 0), r->to, threads), mine = snap_shrink(m, g->w, g->h, &AT(r->stage->shot.px, 0), r->to, threads);
+    if (r->across) {
+        const Rgbas two = snap_shrink(m, g->w, g->h, &AT(r->across->shot.px, 0), r->to, threads);
+        for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) for (int k = 0; k < 3; k++) see_dot(p, l + (int64_t)x + k * next, t + (int64_t)y, AT(*(k == 2 ? &two : k ? &mine : &want), y * w + x));
+        see_say(p, r->head, l + 1, (int64_t)top + 1, 1, pale);
+        for (int k = 0; k < 2; k++) see_say(p, ask_say(m, "%c: TURN %.0f", 'A' + k, (double)r->turn[k]), l + (k + 1) * next + 1, (int64_t)top + 1, 1, pale);
+        return;
+    }
 #define IN(k, i) (AT(on[k], i).c[0] >= 128)
 #define EDGE(k, i) (IN(k, i) && ((x && !IN(k, i - 1)) || (x + 1 < w && !IN(k, i + 1)) || (y && !IN(k, i - w)) || (y + 1 < h && !IN(k, i + w))))
     // Both as light as each other on the whole, so that one does not hide the other.
     double sum[2] = {0., 0.}, n = 1.;
     for (size_t i = 0; i < w * h; i++) if (IN(0, i) && IN(1, i)) { sum[0] += grey(want.p[i]); sum[1] += grey(mine.p[i]); n += 1.; }
     const float by = withinf((float)((sum[0] + n) / (sum[1] + n)), 0.4f, 3.f);
-    const int64_t next = (int64_t)w + 3, l = (int64_t)left, t = (int64_t)top + HEAD;
     for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
         const size_t i = y * w + x;
         const int64_t px = l + (int64_t)x, py = (int64_t)y + t;
@@ -144,9 +152,9 @@ static void drawn(Mem *m, SeePaper *p, const PhotoRow *r, size_t left, size_t to
     }
 #undef IN
 #undef EDGE
-    see_say(p, r->head, l + 1, (int64_t)top + 1, 1, (Rgba){{230, 232, 236, 255}});
-    see_say(p, "YOURS", l + next + 1, (int64_t)top + 1, 1, (Rgba){{230, 232, 236, 255}});
-    see_say(p, w > 150 ? "BOTH: RED MISSING, BLUE TOO MUCH" : "RED MISSING", l + 2 * next + 1, (int64_t)top + 1, 1, (Rgba){{230, 232, 236, 255}});
+    see_say(p, r->head, l + 1, (int64_t)top + 1, 1, pale);
+    see_say(p, "YOURS", l + next + 1, (int64_t)top + 1, 1, pale);
+    see_say(p, w > 150 ? "BOTH: RED MISSING, BLUE TOO MUCH" : "RED MISSING", l + 2 * next + 1, (int64_t)top + 1, 1, pale);
     for (size_t i = r->marks.n; i; i--) for (int k = 0; k < 3; k += 2) {
         const float kx = (float)w / (float)g->w, ky = (float)h / (float)g->h;
         const int64_t x = whole((double)(r->marks.p[i - 1].c[0] * kx)) + l + k * next, y = whole((double)(r->marks.p[i - 1].c[1] * ky)) + t, right = l + (int64_t)w - 10 + k * next, end = t + (int64_t)h - 14;

@@ -2,10 +2,12 @@
 // materials and one picture, a hole in it and a smaller ball inside.
 //   test body             what is mended and said, how it stands, and that every place of the body finds its own look again; one thread and eight alike
 //   test light            light painted into a picture is found and goes; a pattern with none is left
+//   test full             a picture that thousands of faces show whole
 //   test spoilt <n>       n such files with bytes spoilt: refused with a reason or taken in, and no memory touched but their own
 //   test race <n>         n threads that ask one file for its light
 // run: body
 // run: light
+// run: full
 // run: spoilt 150
 // threads: race 4
 #include "adopt/in.h"
@@ -238,12 +240,43 @@ static void spoilt(int n) {
     printf("%d of %d taken in\n", taken, n);
     mem_close(&all);
 }
+/// A wall whose every brick shows all of one picture: what its faces show is known long before all of them are looked at.
+static void full(void) {
+    enum { MANY = 4000, SIDE = 1024 };
+    Mem m;
+    mem_open(&m);
+    Mesh wall = {0};
+    V3s at = {0};
+    Tris tris = {0};
+    V2s uv = {0};
+    Ids mat = {0};
+    Flags uses = {0};
+    Rgbas px = {0};
+    for (uint32_t i = 0; i < MANY; i++) {
+        static const V2 ON[2][3] = {{{{0.f, 0.f}}, {{1.f, 0.f}}, {{1.f, 1.f}}}, {{{0.f, 0.f}}, {{1.f, 1.f}}, {{0.f, 1.f}}}};
+        for (int k = 0; k < 3; k++) { PUSH(&m, at, v3((float)i, ON[i % 2][k].c[0], ON[i % 2][k].c[1])); PUSH(&m, uv, ON[i % 2][k]); }
+        PUSH(&m, tris, ((Tri){{i * 3, i * 3 + 1, i * 3 + 2}}));
+        PUSH(&m, mat, 0);
+    }
+    wall = mesh_of_tris(&m, at, tris);
+    PUSH(&m, uses, 1);
+    SIZED(&m, px, SIDE * SIDE);
+    FILL(px, ((Rgba){{90, 120, 30, 255}}));
+    static const float BY[2][3] = {{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}};
+    const Picture p = {SIDE, SIDE, px.p};
+    const AdoptSteps *o = adopt_steps(&m, &p, false, &(AdoptUses){.mesh = &wall, .uv = &uv, .mat = &mat, .by = BY, .uses = &uses}, 1);
+    const AdoptPic last = AT(o->of, o->of.n - 1);
+    if (last.wide != 1 || last.px[0].c[1] != 120) SAY("another picture than it was\n");
+    mem_close(&m);
+    printf("a wall of one picture\n");
+}
 static void *ask_lit(void *f) { static _Thread_local float is; is = adopt_lit(f, 2); return is > .5f ? f : NULL; }
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 1;
     if (argc < 2) SAY("test body|light|spoilt <n>|race <n>\n");
     if (!strcmp(argv[1], "body")) { const uint64_t a = body(1), b = body(8); if (a != b) SAY("eight threads make another\n"); printf("%016llx\n", (unsigned long long)a); }
     else if (!strcmp(argv[1], "light")) { light(); dark(); }
+    else if (!strcmp(argv[1], "full")) full();
     else if (!strcmp(argv[1], "spoilt")) spoilt(n);
     else {
         Mem m;

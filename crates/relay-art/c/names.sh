@@ -3,6 +3,7 @@
 # other parts see are called `word_rest`, and no two parts use the same first word (base/ and other/ have their own names, which nobody takes).
 # One word alone is a clash to come: `room` was, twice. What a file has for itself is `static` and may be called anything.
 cd "$(dirname "$0")" || exit 1
+python3 -I words.py || exit 1
 # What the Rust brings along itself is taken from it when both are linked into one program, so against.sh cannot show where glibc's differs:
 # cube roots (base/vec.h has them), and the least and most of NaN and of the two zeros (least, most, leastf, mostf there).
 grep -nE '\b(f(min|max|dim)f?|fminimum[a-z_]*|fmaximum[a-z_]*|__builtin_cbrtf?)\(' */*.[ch] | grep -vE '^other/' && { echo "not as the Rust has it: least, most, leastf, mostf, cbrt of base/vec.h"; exit 1; }

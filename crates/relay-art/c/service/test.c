@@ -37,6 +37,7 @@
 #include "service/in.h"
 #include "service/trial.h"
 #include "view/folder.h"
+#include "file/png.h"
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -196,6 +197,22 @@ static const Tree *adopting(Service *v, Mem *m, const char *root, const char *sa
     if (of && (well || !jot_word(jot_get(jot_get(a, "error"), "message"), &is) || jot_find(is, of) == SIZE_MAX)) SAY("%s: not refused for %s: %.*s\n", said, of, TREE_T(jot_text(m, a, false)));
     return a;
 }
+/// A file of single triangles strewn about, each by itself; `none`: each of them only a point.
+static void strewn_glb(Mem *m, const char *to, int many, bool none) {
+    Bytes data = {0}, out = {0};
+    uint32_t s = 11;
+    for (int i = 0; i < many; i++) {
+        float at[3];
+        for (int k = 0; k < 3; k++) at[k] = (float)(next(&s) % 1000) / 1000.f;
+        for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) { const float x = at[k] + (none ? 0.f : (float)(next(&s) % 100) / 1000.f); bytes_put(m, &data, &x, 4); }
+    }
+    const char *js = jot_fmt(m, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+        "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%d,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[2,2,2]}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":%zu}],\"buffers\":[{\"byteLength\":%zu}]}", many * 3, data.n, data.n);
+    while (strlen(js) % 4) js = jot_fmt(m, "%s ", js);
+    const uint32_t n = (uint32_t)strlen(js), head[] = {0x46546C67, 2, (uint32_t)(28 + n + data.n), n, 0x4E4F534A}, bin[] = {(uint32_t)data.n, 0x004E4942};
+    bytes_put(m, &out, head, sizeof head); bytes_put(m, &out, js, n); bytes_put(m, &out, bin, sizeof bin); bytes_put(m, &out, data.p, data.n);
+    put(to, out.p, out.n);
+}
 static void adopts(void) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -228,7 +245,7 @@ static void adopts(void) {
     // A picture, and a program that makes a model of one: seed 2 fails, seed 4 never ends.
     put(fmt3(&m, root, "a b.png"), "x", 1);
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\"", "[generate]");
-    const char *gen = jot_fmt(&m, "[ $3 = 2 ] && { echo no more room; exit 1; }\n[ $3 = 4 ] && { sleep 50 & sleep 50; }\ncp '%s/crate.glb' \"$2\"\n", root);
+    const char *gen = jot_fmt(&m, "[ $3 = 2 ] && { echo no more room; exit 1; }\n[ $3 = 4 ] && { echo half > \"$2\"; sleep 50 & sleep 50; }\n[ $3 = 6 ] && { echo half > \"$2\"; exit 1; }\ncp '%s/crate.glb' \"$2\"\n", root);
     put(fmt3(&m, root, "gen.sh"), gen, strlen(gen));
     const char *toml = jot_fmt(&m, "[generate]\ncommand = \"/bin/sh '%s/gen.sh' {picture} {out} {seed}\"\nname = \"cp\"\nlicence = \"MIT\"\nseconds = 1\n", root);
     put(fmt3(&m, root, "art.toml"), toml, strlen(toml));
@@ -239,6 +256,25 @@ static void adopts(void) {
     const double begun = service_clock();
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":4", "stopped after 1 s");
     if (service_clock() - begun > 20.) SAY("a generator that never ends was waited for\n");
+    // What it had written of it by then is no model: it is not taken for one that is there already.
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":6", "made no model");
+    static const char *const HALF[] = {"a b_4.glb", "a b_6.glb", "a b_4.part.glb", "a b_6.part.glb"};
+    for (int i = 0; i < 4; i++) if (!access(fmt3(&m, root, HALF[i]), F_OK)) SAY("%s is left, half written\n", HALF[i]);
+    // Beside one that has no surface nothing is told of how near it is.
+    strewn_glb(&m, fmt3(&m, root, "points.glb"), 4, true);
+    a = adopting(v, &m, root, "\"op\":\"check\",\"path\":\"crate.glb\",\"beside\":\"points.glb\"", "no surface");
+    // Of several the best is taken, however torn all of them are and little like the picture.
+    strewn_glb(&m, fmt3(&m, root, "torn.glb"), 400, false);
+    Rgbas px = {0};
+    Bytes png = {0};
+    SIZED(&m, px, 64 * 64);
+    for (int i = 0; i < 64 * 64; i++) { const uint8_t dark = abs(i / 64 - 32) < 16 && abs(i % 64 - 32) < 20 ? 20 : 255; px.p[i] = (Rgba){{dark, dark, dark, 255}}; }
+    if (!png_write(&m, &(PngAsk){.wide = 64, .high = 64, .kind = PNG_RGBA, .bits = 8, .how = PNG_QUICK}, (const uint8_t *)px.p, px.n * 4, &png, &w)) SAY("no picture\n");
+    put(fmt3(&m, root, "bar.png"), png.p, png.n);
+    const char *torn = jot_fmt(&m, "[generate]\ncommand = \"cp '%s/torn.glb' {out}\"\n", root);
+    put(fmt3(&m, root, "art.toml"), torn, strlen(torn));
+    a = adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"bar.png\",\"seeds\":2", NULL);
+    printf("two torn ones: %.*s\n", TREE_T(jot_text(&m, jot_get(a, "seeds"), false)));
     static const char NONE_[] = "[generate]\ncommand = \"cp {picture}\"\n";
     put(fmt3(&m, root, "art.toml"), NONE_, sizeof NONE_ - 1);
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":5", "{out}");
@@ -412,7 +448,8 @@ static pid_t daemon_of(Mem *m, const char *path, const char *shelf) {
     const pid_t pid = fork();
     if (pid) return pid;
     prctl(PR_SET_PDEATHSIG, SIGKILL);
-    printf("it does not serve: %s\n", serve_start(m, &(ServeSet){.socket = path, .idle = 60., .shelf = shelf, .program = OURS}));
+    // Side by side however little there is: one that goes on for ever would hold the only turn, and those beside it are waited for (under 5 GB `falls` never ended).
+    printf("it does not serve: %s\n", serve_start(m, &(ServeSet){.socket = path, .idle = 60., .shelf = shelf, .program = OURS, .left = lots}));
     _exit(3);
 }
 static void daemon_(int many) {

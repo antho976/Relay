@@ -2,8 +2,8 @@
 #include "adopt/in.h"
 
 static size_t turned_in(int64_t x, size_t n) { int64_t k = x % (int64_t)n; return (size_t)(k < 0 ? k + (int64_t)n : k); }
-/// Marks the pixels a triangle covers, and those its edge runs through.
-static void cover(Flags *shown, size_t wide_, size_t high, const V2 at[3]) {
+/// Marks the pixels a triangle covers, and those its edge runs through. `left`: how many more are looked at of all faces together.
+static void cover(Flags *shown, size_t wide_, size_t high, const V2 at[3], double *left) {
     double x[3], y[3], lo[2] = {DBL_MAX, DBL_MAX}, hi[2] = {-DBL_MAX, -DBL_MAX};
     for (int k = 0; k < 3; k++) {
         x[k] = (double)at[k].c[0] * (double)wide_ - .5; y[k] = (double)at[k].c[1] * (double)high - .5;
@@ -11,6 +11,8 @@ static void cover(Flags *shown, size_t wide_, size_t high, const V2 at[3]) {
         lo[0] = least(lo[0], x[k]); hi[0] = most(hi[0], x[k]); lo[1] = least(lo[1], y[k]); hi[1] = most(hi[1], y[k]);
     }
     if (hi[0] - lo[0] > (double)wide_ * 2. || hi[1] - lo[1] > (double)high * 2.) return;
+    *left -= (hi[0] - lo[0] + 2.) * (hi[1] - lo[1] + 2.);
+    if (*left < 0.) return;
     double e[3][3], turn = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]), s = turn < 0. ? -1. : 1.;
     for (int k = 0; k < 3; k++) {
         const int j = (k + 1) % 3;
@@ -59,13 +61,16 @@ const AdoptSteps *adopt_steps(Mem *m, const Picture *p, bool light, const AdoptU
     SIZED(&own, first, w * h);
     memset(first.p, uses->mesh ? 0 : 1, first.n);
     size_t n = uses->mesh ? faces_of(uses->mesh) : 0, on = 0;
-    for (size_t f = 0; f < n; f++) {
+    // Where the faces lie on it so many times over (each brick of a wall shows the whole picture), all of it is shown, and looking at each took minutes.
+    double left = 64. * (double)w * (double)h + 1e7;
+    for (size_t f = 0; f < n && left >= 0.; f++) {
         const uint32_t s = AT(*uses->mat, f);
         if (s >= uses->uses->n || !uses->uses->p[s]) continue;
         V2 at[3];
         for (size_t k = 0; k < 3; k++) { const V2 t = AT(*uses->uv, f * 3 + k); const float u = t.c[0], v = 1.f - t.c[1]; for (int c = 0; c < 2; c++) at[k].c[c] = uses->by[c][0] * u + uses->by[c][1] * v + uses->by[c][2]; }
-        cover(&first, w, h, at);
+        cover(&first, w, h, at, &left);
     }
+    if (left < 0.) memset(first.p, 1, first.n);
     for (size_t i = 0; i < first.n; i++) on += first.p[i];
     if (!on) memset(first.p, 1, first.n);
     SIZED(m, all, w * h);

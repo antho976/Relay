@@ -109,6 +109,7 @@ LIST(Frame, Frames);
 typedef struct { size_t side; Floats v; } Small;
 /// Between its four nearest pixels, at a place of the picture (0 to 1, down).
 float small_at(const Small *s, float u, float v);
+void small_row(const Small *s, V2s at, Floats out);
 /// What was found out by rays: the field it answers, and its picture.
 typedef struct { Field f; Small small; } Probe;
 LIST(Probe, Probes);

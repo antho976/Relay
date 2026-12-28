@@ -175,7 +175,7 @@ static double judged(Duty *a, const char *glb, const char *picture, const char *
     a->wrong = NULL;
     const double open = (double)told.open / (double)(told.tris * 3 / 2 + 1), torn = least(open * 400., 30.) + least((double)told.left * .5, 20.) + least((double)told.crumbs * .5, 5.);
     *said = jot_fmt(m, "%s%.0f of 100 like the picture's outline, %zu open edges%s", seen ? "" : "not measured: ", shape, told.open, told.left ? ", some past mending" : "");
-    return shape - torn;
+    return most(shape - torn, 0.);                      // below 0 is one that cannot be used, and this can
 }
 /// The model made of a picture: the best of its seeds. What was made is said in `v`.
 static const char *of_picture(Duty *a, const char *picture, Tree *v) {
@@ -199,7 +199,17 @@ static const char *of_picture(Duty *a, const char *picture, Tree *v) {
         if (!to) return NULL;
         // One that is there was paid for already.
         const bool had = !access(to, F_OK);
-        if (!had && !generated(a, g, from, to, seed)) { if (best && a->wrong && duty_goes_on(a)) { a->wrong = NULL; continue; } return NULL; }
+        // It writes under another name, and only what it finished gets this one: half a model would be taken for one that is there already.
+        const char *part = service_inside(m, a->root, jot_t(beside(m, picture, jot_fmt(m, "_%s.part.glb", seed))), &a->wrong);
+        if (!part) return NULL;
+        bool made = had;
+        if (!had) {
+            unlink(part);
+            made = generated(a, g, from, part, seed);
+            if (made && rename(part, to)) { a->wrong = service_fail(m, "%s: %s", rel, service_os(m, errno)); made = false; }
+            if (!made) unlink(part);
+        }
+        if (!made) { if (best && a->wrong && duty_goes_on(a)) { a->wrong = NULL; continue; } return NULL; }
         if (!had) {
             Tree *o = jot_object(m);
             jot_set(m, o, "by", jot_words(m, jot_t(g->name ? g->name : "art.toml's generator")));

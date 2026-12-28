@@ -259,6 +259,7 @@ static void *watch(void *of) {
         if (none && ((quiet >= 3 && at != given) || (quiet >= 100 && at != late))) {
 #ifdef __GLIBC__
             malloc_trim(0);
+            mem_rest();
 #endif
             given = at;
             if (quiet >= 100) late = at;
@@ -320,7 +321,7 @@ const char *serve_start(Mem *m, const ServeSet *set) {
     sigemptyset(&term);
     sigaddset(&term, SIGTERM);
     pthread_sigmask(SIG_BLOCK, &term, NULL);
-    v->g = guard_open(&(GuardSet){.program = set->program, .shelf = set->shelf, .keep = set->keep, .most = AT_ONCE});
+    v->g = guard_open(&(GuardSet){.program = set->program, .shelf = set->shelf, .keep = set->keep, .left = set->left, .most = AT_ONCE});
     v->s = guard_calls(v->g);
     pthread_t t;
     if (pthread_create(&t, &v->apart, told_to_end, v) || pthread_create(&t, &v->apart, watch, v) || (v->keeps && pthread_create(&t, &v->apart, trims, v))) give_up("no thread to be had");

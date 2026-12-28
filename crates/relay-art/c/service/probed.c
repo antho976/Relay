@@ -103,6 +103,9 @@ static Tree *beside(Duty *a, const Probed *g, const char *rel) {
     if (!opened(a, rel, &o)) return NULL;
     if (!o.file.tris.n) return WRONG(a, "%s holds no triangles", rel);
     o.form = probe_shape(m, &o.file, a->tool->threads);
+    // Triangles that are all no more than a line or a point: to measure to them told that all fits to the hair.
+    if (!faces_of(&o.form.mesh)) return WRONG(a, "%s has no surface: each of its triangles is only a line or a point", rel);
+    if (!faces_of(&g->form.mesh)) return WRONG(a, "it has no surface to hold beside another: each of its triangles is only a line or a point");
     const ProbeBeside b = probe_beside(m, &g->form, &o.form, a->tool->threads);
     Tree *l = jot_list(m);
     jot_push(m, l, line(m, jot_fmt(m, "%.2f mm apart on average, %.2f %% of its longest side; it is %s, yours %s", b.both * 1e3, b.both / (double)o.form.big * 100., box_of(m, b.lo, b.hi), box_of(m, g->form.lo, g->form.hi))));

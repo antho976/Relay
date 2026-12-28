@@ -29,7 +29,8 @@ static Maps maps(Mem *m) {
     return o;
 }
 static Built finished(Mem *m) {
-    Built o = {.name = "SM_A", .mesh = square(m), .glb = some(m, "glTF"), .painted = true, .maps = maps(m)};
+    Built o = {.name = "SM_A", .mesh = square(m), .glb = some(m, "glTF"), .painted = true, .maps = maps(m), .told = true, .report = {.points = 4, .faces = 2, .tris = 2, .edges = 5, .open = 4, .area = 1.}};
+    PUSH(m, o.looks, ((BuiltLook){"open", "it is open", "close it", 1}));
     PUSH(m, o.mats, "Clay");
     PUSH(m, o.collision, square(m));
     PUSH(m, o.notes, "a note");
@@ -68,6 +69,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     else if (built_back(&m, p + 1, n - 1, &none, 1, &b)) {
         LOOK(b.mesh.at); LOOK(b.mesh.from); LOOK(b.mesh.corners); LOOK(b.glb);
         look_maps(&b.maps);
+        for (size_t i = 0; i < b.looks.n; i++) { const BuiltLook *l = &b.looks.p[i]; fuzz_look(l->check, strlen(l->check)); fuzz_look(l->message, strlen(l->message)); fuzz_look(l->fix, strlen(l->fix)); }
         for (size_t i = 0; i < b.mats.n; i++) fuzz_look(b.mats.p[i], strlen(b.mats.p[i]));
     }
     mem_close(&m);

@@ -1,4 +1,5 @@
 #include "stuff/scan.h"
+#include "base/eight.h"
 #include <string.h>
 #include "src/webp/decode.h"
 
@@ -68,24 +69,37 @@ static size_t backward(size_t i, unsigned bits) {
     for (unsigned b = 0; b < bits; b++) o |= (i >> b & 1) << (bits - 1 - b);
     return o;
 }
-typedef struct { V2 *f, *to; const V2 *turn; size_t side; unsigned bits; } Rows;
-static void rows(void *of, size_t from, size_t to) {
-    Rows *w = of;
-    size_t side = w->side;
-    for (size_t y = from; y < to; y++) {
-        V2 *r = w->f + y * side;
-        for (size_t i = 0; i < side; i++) {
-            size_t j = backward(i, w->bits);
-            if (i < j) { V2 a = r[i]; r[i] = r[j]; r[j] = a; }
+/// `turn`: of the steps of each length one after another, from two on. `swap`: the pairs of places that change over first.
+typedef struct { V2 *f, *to; const V2 *turn; const Edge *swap; size_t swaps, side; } Rows;
+HOT void scan_waves_body(const Rows *w, V2 *r) {
+    const size_t side = w->side;
+    for (size_t i = 0; i < w->swaps; i++) { const uint32_t *v = w->swap[i].v; V2 a = r[v[0]]; r[v[0]] = r[v[1]]; r[v[1]] = a; }
+    const V2 *turn = w->turn;
+    for (size_t n = 2; n <= side; turn += n / 2, n *= 2) for (size_t g = 0; g < side; g += n) {
+        V2 *a = r + g, *b = a + n / 2;
+        if (n < 8) {
+            for (size_t k = 0; k < n / 2; k++) {
+                V2 t = turn[k], p = a[k], q = b[k];
+                float x = q.c[0] * t.c[0] - q.c[1] * t.c[1], y = q.c[0] * t.c[1] + q.c[1] * t.c[0];
+                b[k] = (V2){{p.c[0] - x, p.c[1] - y}};
+                a[k] = (V2){{p.c[0] + x, p.c[1] + y}};
+            }
+            continue;
         }
-        for (size_t n = 2; n <= side; n *= 2) for (size_t g = 0; g < side; g += n) for (size_t k = 0; k < n / 2; k++) {
-            V2 *a = r + g + k, *b = a + n / 2, t = w->turn[k * (side / n)];
-            float x = b->c[0] * t.c[0] - b->c[1] * t.c[1], y_ = b->c[0] * t.c[1] + b->c[1] * t.c[0];
-            *b = (V2){{a->c[0] - x, a->c[1] - y_}};
-            *a = (V2){{a->c[0] + x, a->c[1] + y_}};
+        // Four at once, each by the same sums.
+        for (size_t k = 0; k < n / 2; k += 4) {
+            F8 t, p, q;
+            memcpy(&t, turn + k, sizeof t); memcpy(&p, a + k, sizeof p); memcpy(&q, b + k, sizeof q);
+            const F8 on = __builtin_shufflevector(t, t, 0, 0, 2, 2, 4, 4, 6, 6), up = __builtin_shufflevector(t, t, 1, 1, 3, 3, 5, 5, 7, 7), over = __builtin_shufflevector(q, q, 1, 0, 3, 2, 5, 4, 7, 6);
+            const U8 less = {1u << 31, 0, 1u << 31, 0, 1u << 31, 0, 1u << 31, 0};
+            const F8 x = q * on + (F8)((U8)(over * up) ^ less), lo = p - x, hi = p + x;
+            memcpy(b + k, &lo, sizeof lo);
+            memcpy(a + k, &hi, sizeof hi);
         }
     }
 }
+TWICE(scan_waves, (const Rows *w, V2 *r), (w, r))
+static void rows(void *of, size_t from, size_t to) { Rows *w = of; for (size_t y = from; y < to; y++) scan_waves(w, w->f + y * w->side); }
 static void turned(void *of, size_t from, size_t to) {
     Rows *w = of;
     for (size_t x0 = 0; x0 < w->side; x0 += 32) for (size_t y = from; y < to; y++) for (size_t x = x0; x < x0 + 32 && x < w->side; x++) w->to[y * w->side + x] = w->f[x * w->side + y];
@@ -99,11 +113,22 @@ static void both(Rows *w, unsigned threads) {
         w->to = f;
     }
 }
-typedef struct { const V2 *f; V2 *h; size_t side; } Heights;
+typedef struct { const V2 *f; V2 *h; float *k; size_t side; } Heights;
 static float wave(size_t k, size_t side) { return TAU * (k > side / 2 ? (float)k - (float)side : (float)k) / (float)side; }
+/// What a wave of so many turns across and down is taken by; those of as many the other way are of the same.
+static void much(void *of, size_t from, size_t to) {
+    Heights *w = of;
+    const size_t side = w->side, half = side / 2 + 1;
+    for (size_t y = from; y < to; y++) for (size_t x = 0; x < half; x++) {
+        float u = wave(x, side), v = wave(y, side), d = u * u + v * v;
+        // A slope read off two neighbours loses the finest: that much is given back.
+        float r = at_most(sqrtf(d), 2.2f);
+        w->k[y * half + x] = d == 0.f ? 0.f : at_most(r / sinf(r), 1.5f) / d;
+    }
+}
 static void heights(void *of, size_t from, size_t to) {
     Heights *w = of;
-    size_t side = w->side;
+    size_t side = w->side, half = side / 2 + 1;
     for (size_t y = from; y < to; y++) for (size_t x = 0; x < side; x++) {
         size_t i = y * side + x, j = (side - y) % side * side + (side - x) % side;
         float u = wave(x, side), v = wave(y, side), d = u * u + v * v;
@@ -112,19 +137,25 @@ static void heights(void *of, size_t from, size_t to) {
         float a0 = w->f[i].c[0], a1 = w->f[i].c[1], b0 = w->f[j].c[0], b1 = -w->f[j].c[1];
         // Of the slope to the right, and of the one down.
         float p0 = (a0 + b0) / 2.f, p1 = (a1 + b1) / 2.f, q0 = (a1 - b1) / 2.f, q1 = (b0 - a0) / 2.f;
-        // A slope read off two neighbours loses the finest: that much is given back.
-        float r = at_most(sqrtf(d), 2.2f), k = at_most(r / sinf(r), 1.5f) / d;
+        float k = w->k[(y < half ? y : side - y) * half + (x < half ? x : side - x)];
         // Back again goes by the same way: the other way round of a transform is that of the number turned over.
         w->h[i] = (V2){{(p1 * u + q1 * v) * k, -(-(p0 * u + q0 * v) * k)}};
     }
 }
 static void risen(Mem *m, V2 *f, V2 *spare, size_t side, unsigned threads, float *out) {
     size_t cap = 0;
-    V2 *turn = mem_grow(m, NULL, &cap, side / 2 + 1, sizeof *turn);
-    for (size_t k = 0; k < side / 2; k++) { float a = -TAU * (float)k / (float)side; turn[k] = (V2){{cosf(a), sinf(a)}}; }
-    Rows w = {f, spare, turn, side, (unsigned)__builtin_ctzll(side)};
+    V2s turn = {0};
+    Edges swap = {0};
+    SIZED(m, turn, side);
+    for (size_t n = side, step = 1; n >= 2; n /= 2, step *= 2) for (size_t k = 0; k < n / 2; k++) {
+        const float a = -TAU * (float)k / (float)side;
+        AT(turn, n / 2 - 1 + k) = step == 1 ? (V2){{cosf(a), sinf(a)}} : AT(turn, side / 2 - 1 + k * step);
+    }
+    for (size_t i = 0; i < side; i++) { size_t j = backward(i, (unsigned)__builtin_ctzll(side)); if (i < j) PUSH(m, swap, ((Edge){{(uint32_t)i, (uint32_t)j}})); }
+    Rows w = {f, spare, turn.p, swap.p, swap.n, side};
     both(&w, threads);
-    Heights h = {w.f, w.to, side};
+    Heights h = {w.f, w.to, mem_grow(m, NULL, &cap, (side / 2 + 1) * (side / 2 + 1), sizeof(float)), side};
+    share(side / 2 + 1, 16, threads, much, &h);
     share(side, 16, threads, heights, &h);
     V2 *had = w.f;
     w.f = w.to;

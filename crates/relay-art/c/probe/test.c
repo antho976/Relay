@@ -1,9 +1,11 @@
 // What is told of a model's file by itself, with no program round it (check.sh): models with one fault each, which has to be found where it was put, and
 // nothing else; pictures of normals the right way round and not; two models a known way apart; a .gltf in pieces; and files with some bytes wrong.
 //   test planted        each fault, and the sound one
+//   test again          what a second reader found
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
 //   test race <n>       the same on n threads
 // run: planted
+// run: again
 // run: spoilt 60
 // threads: race 4
 #include <stdio.h>
@@ -259,6 +261,86 @@ static void planted(unsigned threads) {
       hold(!probe_pack(m, (const uint8_t *)in, strlen(in), (ProbeFrom){NULL, NULL}, &twice) && twice.n && twice.p[twice.n - 2] == 2, "data: is not read"); }
     mem_close(m);
 }
+/// What the second reader found (28 Dec 2026).
+static void again(unsigned threads) {
+    Mem own, *m = &own;
+    const V3 none = v3(0.f, 0.f, 0.f);
+    Told o;
+    mem_open(m);
+    // A ring that stands on the ground, open above and below: its upper rim is a hole whichever of the two comes first in the file.
+    for (int up = 0; up < 2; up++) {
+        Parts l = {0};
+        Part p = {.name = "ring"};
+        for (int k = 0; k < 2; k++) for (int i = 0; i < 32; i++) { const float a = 6.2831853f * (float)i / 32.f; point(m, &p, v3(.2f * cosf(a), .2f * sinf(a), k == up ? 0.f : .1f), (float)i / 32.f, (float)k * .1f); }
+        for (uint32_t i = 0; i < 32; i++) { const uint32_t j = (i + 1) % 32, a = up ? 32 + i : i, b = up ? 32 + j : j, c = up ? i : 32 + i, d = up ? j : 32 + j; face(m, &p, a, b, d); face(m, &p, a, d, c); }
+        PUSH(m, l, p);
+        put(m, up ? "a ring, its upper rim first" : "a ring, its lower rim first", &l, NULL, "hole", v3(0.f, 0.f, .1f), .01f, threads);
+    }
+    // One hollow ball among thousands of rivets: its inner wall is right as it is.
+    { Parts l = {0}; Part p = {.name = "a"};
+      ball(m, &p, v3(0.f, 0.f, .3f), .3f);
+      const size_t from = p.tris.n;
+      ball(m, &p, v3(0.f, 0.f, .3f), .28f);
+      for (size_t i = from; i < p.tris.n; i++) { uint32_t *v = p.tris.p[i].v, a = v[1]; v[1] = v[2]; v[2] = a; }
+      for (int i = 0; i < 5200; i++) { const V3 at = v3(.4f + (float)(i % 80) * .02f, (float)(i / 80) * .02f, 0.f); box(m, &p, at, add(at, v3(.005f, .005f, .005f)), 1, false, .1f); }
+      PUSH(m, l, p);
+      const Bytes b = written(m, &l, NULL, false, NULL);
+      told(m, &b, threads, &o);
+      hold(o.s.pieces.n == 5202 && !found(&o, "inside_out"), "the inner wall of a hollow ball is told of as inside out when there are thousands of pieces"); }
+    // The largest piece by itself, 1 cm from two that are more together.
+    { Parts l = {0}; Part p = {.name = "a"};
+      box(m, &p, v3(0.f, 0.f, .1f), v3(.3f, .3f, .4f), 4, false, .02f);
+      box(m, &p, v3(.31f, 0.f, 0.f), v3(.59f, .28f, .28f), 4, false, .2f);
+      box(m, &p, v3(.5901f, 0.f, 0.f), v3(.87f, .28f, .28f), 4, false, .4f);
+      PUSH(m, l, p);
+      const Bytes b = written(m, &l, NULL, false, NULL);
+      told(m, &b, threads, &o);
+      const ProbeFind *f = found(&o, "in_air");
+      printf("the largest in the air: %s\n", f ? f->message : "nothing");
+      hold(f && fabsf(AT(f->at, 0).much - .01f) < 1e-4f, "how far the largest piece hangs from the others is not so"); }
+    // Laid again and again there are no pieces to be mirrored: green down is all that is wrong.
+    { Parts l = sound(m);
+      const Bytes green = bumps(m, 512, true, false);
+      for (size_t i = 0; i < l.p[0].uv.n; i++) { V2 *u = &l.p[0].uv.p[i]; *u = (V2){{-3.f * u->c[0], 3.f * u->c[1]}}; }
+      put(m, "green down, tiled, mirrored", &l, &green, "normal_green", none, 0.f, threads); }
+    // A picture begins again past its edge: all of it one further is the same.
+    { Parts l = sound(m);
+      const Bytes right = bumps(m, 512, false, false);
+      Bytes b = written(m, &l, &right, false, NULL);
+      told(m, &b, threads, &o);
+      const double used = AT(o.skins, 0).used;
+      for (size_t i = 0; i < l.p[0].uv.n; i++) { l.p[0].uv.p[i].c[0] += 1.f; l.p[0].uv.p[i].c[1] -= 2.f; }
+      b = written(m, &l, &right, false, NULL);
+      told(m, &b, threads, &o);
+      hold(!found(&o, "uv_outside") && fabs(AT(o.skins, 0).used - used) < .01, "UVs that all lie one picture further are told of as outside"); }
+    // Bricks that each show all of one picture.
+    { Parts l = {0}; Part p = {.name = "wall"};
+      for (uint32_t i = 0; i < 4000; i++) {
+          const float x = (float)(i % 80) * .1f, z = (float)(i / 80) * .1f;
+          const uint32_t q = point(m, &p, v3(x, 0.f, z), 0.f, 1.f);
+          point(m, &p, v3(x + .1f, 0.f, z), 1.f, 1.f); point(m, &p, v3(x + .1f, 0.f, z + .1f), 1.f, 0.f); point(m, &p, v3(x, 0.f, z + .1f), 0.f, 0.f);
+          face(m, &p, q, q + 1, q + 2); face(m, &p, q, q + 2, q + 3);
+      }
+      PUSH(m, l, p);
+      const Bytes b = written(m, &l, NULL, false, NULL);
+      told(m, &b, threads, &o);
+      hold(AT(o.skins, 0).used > .95 && found(&o, "uv_overlap"), "bricks on one picture are not seen to be so"); }
+    // A small file whose nodes all hang on one skin of many bones.
+    { const char *joints = "0", *t;
+      Bytes nodes = {0}, all = {0}, out = {0};
+      for (int i = 1; i < 3000; i++) bytes_put(m, &nodes, ",0", 2);
+      joints = F("0%.*s", (int)nodes.n, (const char *)nodes.p);
+      for (int i = 0; i < 3000; i++) { const char *n = i ? ",{\"mesh\":0,\"skin\":0}" : "{\"mesh\":0,\"skin\":0}"; bytes_put(m, &all, n, strlen(n)); }
+      t = F("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[%.*s],\"meshes\":[{\"primitives\":[]}],\"skins\":[{\"joints\":[%s]}]}", (int)all.n, (const char *)all.p, joints);
+      const uint32_t head[] = {0x46546C67, 2, (uint32_t)(20 + strlen(t)), (uint32_t)strlen(t), 0x4E4F534A};
+      bytes_put(m, &out, head, sizeof head); bytes_put(m, &out, t, strlen(t));
+      ProbeFile f;
+      const size_t before = mem_held(m);
+      const char *why = probe_read(m, out.p, out.n, &f);
+      printf("many bones: %s\n", why ? why : "read");
+      hold(why && mem_held(m) - before < (size_t)700 << 20, "a file of 100 KB takes a gigabyte"); }
+    mem_close(m);
+}
 static void spoilt(uint32_t many, unsigned threads) {
     uint32_t s = 7, read_ = 0;
     for (uint32_t i = 0; i < many; i++) {
@@ -286,6 +368,7 @@ int main(int argc, char **argv) {
     const char *how = argc > 1 ? argv[1] : "planted";
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
     if (!strcmp(how, "planted")) planted(4);
+    else if (!strcmp(how, "again")) again(4);
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
     else if (!strcmp(how, "race")) planted(n);
     else return 2;

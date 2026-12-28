@@ -117,7 +117,7 @@ PhotoOffs photo_offs(Mem *m, const ApartGround *g, const PhotoRim *rim, const Se
     o.mean = (float)sum;
     o.within = (float)close;
     o.side = side * deep;
-    const float least_ = mostf(2.2f, 0.005f * side), about = mostf(0.05f * side, 8.f);
+    const float least_ = mostf(3.f, 0.005f * side), about = mostf(0.05f * side, 8.f);
     while (o.places.n < most_) {
         size_t best = SIZE_MAX;
         for (size_t i = 0; i < all.n; i++) if (all.p[i].far > least_ && (best == SIZE_MAX || all.p[i].far > all.p[best].far)) best = i;

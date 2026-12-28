@@ -137,6 +137,9 @@ static bool skin_of(File *f, uint64_t which, const Stoods *all, const Ids *where
     Floats b = {0};
     size_t each;
     if (!many(joints)) return NO(f, "a skin has no bones");
+    // Each node that hangs on it has them anew: a small file could ask for more than there is memory.
+    if (many(joints) > f->left / 24) return NO(f, "it has more numbers than are read (100 million)");
+    f->left -= many(joints) * 24;
     if (back->kind == JSON_NUMBER && !numbers(f, back, 16, 16, &each, &b, NULL)) return false;
     for (size_t k = 0; k < many(joints); k++) {
         const uint64_t n = json_u64_or(json_at(joints, k), UINT64_MAX);

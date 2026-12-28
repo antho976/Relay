@@ -1,6 +1,8 @@
 // What is broken to the eye in a posed body: skin in shards, cloth drawn out between two legs, a layer that shows through a hole in the one
 // over it, a seam come open, a piece that hangs in the air. The body is drawn from round it, a face's number a pixel, in the poses of a clip
 // that differ, and what is counted is the area those pictures show. src/rig/broken.rs in C.
+#include <emmintrin.h>
+#include "base/eight.h"
 #include "over/in.h"
 #define rank64 move_rank64                                   // cloth/in.h has one too
 #include "motion/move.h"
@@ -125,39 +127,77 @@ static BrokenPicture picture_of(Mem *m, Tris tris, V3s at, size_t view, float px
     // Where the eye is, to its right, and up.
     Eye e = eye_of(view);
     V3 up = cross(e.eye, e.right);
-    V3s q = {0};
+    // Four floats a place, the fourth nothing: most faces of a figure are smaller than a pixel, and which of them have none is seen at once.
+    LIST(__m128, Wides);
+    Wides q = {0};
     SIZED(m, q, at.n);
-    for (size_t i = 0; i < at.n; i++) q.p[i] = v3(dot(at.p[i], e.right) / px, dot(at.p[i], up) / px, dot(at.p[i], e.eye));
-    float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
-    for (size_t t = 0; t < tris.n; t++) for (int c = 0; c < 3; c++) for (int k = 0; k < 2; k++) { float x = AT(q, tris.p[t].v[c]).c[k]; lo[k] = leastf(lo[k], x); hi[k] = mostf(hi[k], x); }
+    for (size_t i = 0; i < at.n; i++) q.p[i] = _mm_setr_ps(dot(at.p[i], e.right) / px, dot(at.p[i], up) / px, dot(at.p[i], e.eye), 0.f);
+    __m128 low = _mm_set1_ps(FLT_MAX), high = _mm_set1_ps(-FLT_MAX);
+    for (size_t t = 0; t < tris.n; t++) for (int c = 0; c < 3; c++) { const __m128 x = AT(q, tris.p[t].v[c]); low = _mm_min_ps(x, low); high = _mm_max_ps(x, high); }
+    float lo[4], hi[4];
+    _mm_storeu_ps(lo, low);
+    _mm_storeu_ps(hi, high);
     size_t w = place((double)withinf(ceilf(hi[0] - lo[0]), 1.f, 4000.f)) + 3, h = place((double)withinf(ceilf(hi[1] - lo[1]), 1.f, 4000.f)) + 3;
     BrokenPicture out = {.w = w, .h = h, .px = px};
     ZEROES(m, out.id, w * h);
     SIZED(m, out.z, w * h);
     FILL(out.z, -FLT_MAX);
+    const __m128 by = _mm_setr_ps(lo[0], lo[1], 0.f, 0.f), one_on = _mm_setr_ps(1.f, 1.f, 0.f, 0.f), half = _mm_set1_ps(0.5f), past = _mm_set1_ps(8000.f);
+    for (size_t i = 0; i < at.n; i++) q.p[i] = _mm_add_ps(_mm_sub_ps(q.p[i], by), one_on);
     for (size_t n = 0; n < tris.n; n++) {
-        V3 p[3];
-        for (int c = 0; c < 3; c++) { V3 s = q.p[tris.p[n].v[c]]; p[c] = v3(s.c[0] - lo[0] + 1.f, s.c[1] - lo[1] + 1.f, s.c[2]); }
-        const float *a = p[0].c, *b = p[1].c, *c = p[2].c;
+        const uint32_t *v3_ = tris.p[n].v;
+        const __m128 A = q.p[v3_[0]], B = q.p[v3_[1]], C = q.p[v3_[2]];
+        // The first pixel whose middle is not before it, and the last not past it: no place is below 1, so what is cut off is rounded down.
+        const __m128 l_ = _mm_min_ps(_mm_sub_ps(_mm_min_ps(_mm_min_ps(A, B), C), half), past), g_ = _mm_min_ps(_mm_sub_ps(_mm_max_ps(_mm_max_ps(A, B), C), half), past);
+        const __m128i a_ = _mm_cvttps_epi32(l_), first = _mm_sub_epi32(a_, _mm_castps_si128(_mm_cmplt_ps(_mm_cvtepi32_ps(a_), l_))), last = _mm_cvttps_epi32(g_);
+        if (_mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(first, last))) & 3) continue;
+        float p[3][4];
+        _mm_storeu_ps(p[0], A);
+        _mm_storeu_ps(p[1], B);
+        _mm_storeu_ps(p[2], C);
+        const float *a = p[0], *b = p[1], *c = p[2];
         float area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         if (fabsf(area) < 1e-9f || (part && (area < 0.f || AT(*part, n) != of))) continue;
         float one = 1.f / area;
-        size_t from[2], to[2];
+        int32_t from[4], to[4];
+        _mm_storeu_si128((__m128i *)from, first);
+        _mm_storeu_si128((__m128i *)to, last);
         for (int k = 0; k < 2; k++) {
-            float l = leastf(leastf(a[k], b[k]), c[k]), g = mostf(mostf(a[k], b[k]), c[k]);
-            size_t most = k ? h : w;
-            from[k] = place((double)mostf(ceilf(l - 0.5f), 0.f));
-            to[k] = place((double)(mostf(floorf(g - 0.5f), -1.f) + 1.f));
-            if (to[k] > most) to[k] = most;
+            const int32_t most = (int32_t)(k ? h : w);
+            from[k] = from[k] < 0 ? 0 : from[k];
+            to[k] = to[k] < most ? to[k] + 1 : most;
         }
-        for (size_t y = from[1]; y < to[1]; y++) for (size_t x = from[0]; x < to[0]; x++) {
-            float sx = (float)x + 0.5f, sy = (float)y + 0.5f;
-            float u = ((sx - a[0]) * (c[1] - a[1]) - (sy - a[1]) * (c[0] - a[0])) * one;
-            float v = ((b[0] - a[0]) * (sy - a[1]) - (b[1] - a[1]) * (sx - a[0])) * one;
-            if (u < 0.f || v < 0.f || u + v > 1.f) continue;
-            float z = a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v;
-            size_t i = y * w + x;
-            if (z > AT(out.z, i)) { out.z.p[i] = z; AT(out.id, i) = (uint32_t)(n + 1) * 2 + (area < 0.f); }
+        const uint32_t name = (uint32_t)(n + 1) * 2 + (area < 0.f);
+        const V3 by_u = v3(c[1] - a[1], c[0] - a[0], 0.f), by_v = v3(b[0] - a[0], b[1] - a[1], 0.f);
+        const float zu = b[2] - a[2], zv = c[2] - a[2];
+        for (size_t y = (size_t)from[1]; y < (size_t)to[1]; y++) {
+            const float sy = (float)y + 0.5f, up_u = (sy - a[1]) * by_u.c[1], up_v = by_v.c[0] * (sy - a[1]);
+            // Eight pixels side by side while the row has so many.
+            size_t x = (size_t)from[0];
+            for (; x < (size_t)to[0] && x + LANES <= w; x += LANES) {
+                const F8 sx = (F8){0.f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f} + (float)x + 0.5f;
+                const F8 u = ((sx - a[0]) * by_u.c[0] - up_u) * one, v = (up_v - by_v.c[1] * (sx - a[0])) * one;
+                U8 in = ~((U8)(u < 0.f) | (U8)(v < 0.f) | (U8)(u + v > 1.f)) & (U8)((U8){0, 1, 2, 3, 4, 5, 6, 7} < (uint32_t)(to[0] - (int32_t)x));
+                const F8 z = a[2] + zu * u + zv * v;
+                float *zs = SPAN(out.z, y * w + x, LANES);
+                uint32_t *ids = SPAN(out.id, y * w + x, LANES);
+                F8 had;
+                U8 id;
+                memcpy(&had, zs, sizeof had);
+                memcpy(&id, ids, sizeof id);
+                in &= (U8)(z > had);
+                had = PICK(in, z, had);
+                id = (in & name) | (~in & id);
+                memcpy(zs, &had, sizeof had);
+                memcpy(ids, &id, sizeof id);
+            }
+            for (; x < (size_t)to[0]; x++) {
+                const float sx = (float)x + 0.5f, u = ((sx - a[0]) * by_u.c[0] - up_u) * one, v = (up_v - by_v.c[1] * (sx - a[0])) * one;
+                if (u < 0.f || v < 0.f || u + v > 1.f) continue;
+                const float z = a[2] + zu * u + zv * v;
+                const size_t i = y * w + x;
+                if (z > AT(out.z, i)) { out.z.p[i] = z; AT(out.id, i) = name; }
+            }
         }
     }
     return out;

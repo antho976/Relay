@@ -63,7 +63,7 @@ static Tree *stats(Service *s, Mem *m) {
     jot_set(m, v, "memory_mb", jot_whole(m, (int64_t)(service_resident() >> 20)));
     struct mallinfo2 i = mallinfo2();
     jot_set(m, kept, "things", jot_whole(m, (int64_t)n[0]));
-    jot_set(m, kept, "in_use_mb", jot_whole(m, (int64_t)((i.hblkhd + i.uordblks + s->beside) >> 20)));
+    jot_set(m, kept, "in_use_mb", jot_whole(m, (int64_t)((i.hblkhd + i.uordblks + mem_large() + s->beside) >> 20)));
     jot_set(m, v, "kept", kept);
     jot_set(m, v, "calls", service_calls(s, m));
     // Parts are not kept by themselves here: an asset is kept whole.

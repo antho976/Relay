@@ -14,6 +14,7 @@ a.texture({"Bronze": [tex.layer(color="#4d3520", metal=1, rough=.36), tex.layer(
 ```
 solid.clay(unit=1, seen=None, at=(0, 0), tilt=0, fine)   seen="front" (its face to -Y) "back" "left" "right" "top": places are (x right,
   y down, depth to who looks) in `unit` metres, `at` the pixel that is the origin (bottom middle), tilt: degrees the camera looked down.
+  fine: metres between its points; left out it is chosen for the narrowest stroke, down to a 1300th of the size.
   Without seen: (x, y, z). Written along a photograph, a form's places are read off the photograph.
 Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock; to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
   .ball(at, r or (rx, ry, rz), rot)
@@ -22,7 +23,7 @@ Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock; to draw on
   .meld(solid or list, at, rot, m, keep=False)   another body, a head made straight and turned here; keep: only what both have
     these take join= (how wide they melt together; 0 hard; left out: as suits them), cut=True (taken away instead), mark="ear",
     both=True (its mirror image too: near and far side in a picture, left and right without)
-  .draw([(wide, high, places), ..], taper=.5)   wide to each side, high above 0 a ridge, below 0 a groove; (x, y) places lie on the skin seen there
+  .draw([(wide, high, places), ..], taper=.5)   wide to each side, high above 0 a ridge, below 0 a groove, at most .9 of wide; (x, y) places lie on the skin seen there
   .strokes(wide, high, long, n, along, spread=20, curl, patchy, within=(corner, corner), where=field, seed)   (lo, hi) pairs; thousands take
     a second; n left out covers it; along=(way) or [(place, way), ..]; long=0: pits
   .tufts(.. as strokes, lift=.25, strands, deep, join)   locks that stand out: fur, moss, straw, bark fibre
