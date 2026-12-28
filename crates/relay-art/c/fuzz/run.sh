@@ -24,13 +24,19 @@ for t in $of; do
   slow=25; case $t in make|recipe|service|left) slow=60;; esac      # a rock's cover alone takes 30 s under the checkers on a busy PC
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
-  ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 "$to/$t.run" -max_total_time="$long" -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 -max_len=$len \
+  left=$long; runs=0; begun=$SECONDS; while :; do
+  ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 "$to/$t.run" -max_total_time="$left" -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 -max_len=$len \
     -print_final_stats=1 -artifact_prefix="$to/found/$t-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$to/$t.log" 2>&1
   end=$?
-  if [ $end = 0 ]; then echo "ok   $t: $(grep -oE 'number_of_executed_units: [0-9]+' "$to/$t.log" | grep -oE '[0-9]+$') runs, $(grep -oE 'cov: [0-9]+' "$to/$t.log" | tail -1)"; continue; fi
+  n=$(grep -oE 'number_of_executed_units: [0-9]+' "$to/$t.log" | grep -oE '[0-9]+$'); runs=$((runs + ${n:-0}))
+  if [ $end = 0 ]; then echo "ok   $t: $runs runs, $(grep -oE 'cov: [0-9]+' "$to/$t.log" | tail -1)"; continue 2; fi
   f=$(grep -oE 'Test unit written to .*' "$to/$t.log" | tail -1 | sed 's/Test unit written to //')
   # On a busy PC a run may stand still for longer than it may take: what does not do it again was not it.
-  if [ -n "$f" ] && "$to/$t.run" -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 "$f" > /dev/null 2>&1; then echo "ok   $t: stopped at what is well when it is asked again ($f)"; continue; fi
+  if [ -n "$f" ] && "$to/$t.run" -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 "$f" > /dev/null 2>&1; then
+    left=$((long - SECONDS + begun)); [ $left -gt 20 ] && continue      # and the rest of its time is still its own
+    echo "ok   $t: $runs runs, the last stopped at what is well when it is asked again ($f)"; continue 2
+  fi
+  break; done
   bad=1
   echo "FOUND $t: $(grep -m1 -E 'ERROR: |runtime error|relay-art, C|place [0-9]+ of a list' "$to/$t.log")"
   [ -n "$f" ] || { echo "     see $to/$t.log"; continue; }
