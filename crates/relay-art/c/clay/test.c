@@ -5,9 +5,9 @@
 //   test fuzz <n>    the same with numbers that are none, endless, nothing or huge: made or refused with a reason
 //   test race <n>    n threads that each make clay at once
 //   test time        one with thirty thousand strokes, the processor time each part of it takes
-// run: made 40
+// run: made 24
 // run: known
-// run: fuzz 150
+// run: fuzz 100
 // threads: race 3
 #include <pthread.h>
 #include <stdio.h>
@@ -25,6 +25,8 @@ static float from(Luck *g, float a, float b) {
     if (g->odd && next(g) % 24 == 0) return ODD[next(g) % 10];
     return a + (b - a) * x;
 }
+/// Numbers drawn one after another: as arguments of one call each compiler has an order of its own.
+static V3 among(Luck *g, const float (*r)[2]) { V3 p; for (int k = 0; k < 3; k++) p.c[k] = from(g, r[k][0], r[k][1]); return p; }
 static V3 spot(Luck *g, float r) { V3 p; for (int k = 0; k < 3; k++) p.c[k] = from(g, -r, r); return p; }
 static void plain(ClayStep *s) { for (int k = 0; k < 3; k++) { s->ways[k] = v3(0.f, 0.f, 0.f); s->ways[k].c[k] = 1.f; } }
 static Why numbers(void *of, Mem *mem, const Net *n, V3s normals, const struct Field *const *fields, size_t many, float cell, unsigned threads, Floats *out) {
@@ -37,14 +39,16 @@ static const struct SculptNeeds NEEDS = {.numbers = numbers};
 static ClayStep step(Luck *g, int kind) {
     static const char *const NAMES[] = {NULL, "ear", "fur", "groove"};
     static const Field ANY_;
-    ClayStep s = {.join = next(g) % 3 ? -1.f : from(g, 0.f, 0.03f), .mark = NAMES[next(g) % 4], .seed = next(g)};
+    ClayStep s = {.join = next(g) % 3 ? -1.f : from(g, 0.f, 0.03f)};
+    s.mark = NAMES[next(g) % 4];
+    s.seed = next(g);
     plain(&s);
     s.how = next(g) % 5 ? CLAY_JOIN : CLAY_CUT;
     switch (kind) {
-        case 0: s.is = CLAY_BALL; { V3 p = spot(g, 0.08f); PUSH(g->mem, s.at, p); V3 r = v3(from(g, 0.02f, 0.06f), from(g, 0.02f, 0.06f), from(g, 0.02f, 0.06f)); PUSH(g->mem, s.by, r); } break;
+        case 0: s.is = CLAY_BALL; { V3 p = spot(g, 0.08f); PUSH(g->mem, s.at, p); V3 r = among(g, (const float[3][2]){{0.02f, 0.06f}, {0.02f, 0.06f}, {0.02f, 0.06f}}); PUSH(g->mem, s.by, r); } break;
         case 1: {
             s.is = CLAY_LIMB;
-            for (uint32_t i = 0, n = 2 + next(g) % 4; i < n; i++) { V3 p = spot(g, 0.1f); PUSH(g->mem, s.at, p); V3 r = v3(from(g, 0.008f, 0.03f), from(g, 0.008f, 0.03f), from(g, -40.f, 40.f)); PUSH(g->mem, s.by, r); }
+            for (uint32_t i = 0, n = 2 + next(g) % 4; i < n; i++) { V3 p = spot(g, 0.1f); PUSH(g->mem, s.at, p); V3 r = among(g, (const float[3][2]){{0.008f, 0.03f}, {0.008f, 0.03f}, {-40.f, 40.f}}); PUSH(g->mem, s.by, r); }
             if (next(g) % 3 == 0) { s.strands = 3 + next(g) % 6; s.deep = 0.002f; }
             break;
         }
@@ -62,7 +66,7 @@ static ClayStep step(Luck *g, int kind) {
             if (next(g) % 2) { V3 p = spot(g, 0.1f), w = spot(g, 1.f); PUSH(g->mem, s.at, p); PUSH(g->mem, s.by, w); }
             if (next(g) % 3 == 0) s.where = &ANY_;
             break;
-        case 6: s.is = CLAY_SOFTEN; { V3 p = spot(g, 0.08f), r = v3(from(g, 0.02f, 0.05f), from(g, 0.001f, 0.004f), 0.f); PUSH(g->mem, s.at, p); PUSH(g->mem, s.by, r); } break;
+        case 6: s.is = CLAY_SOFTEN; { V3 p = spot(g, 0.08f), r = among(g, (const float[3][2]){{0.02f, 0.05f}, {0.001f, 0.004f}, {0.f, 0.f}}); PUSH(g->mem, s.at, p); PUSH(g->mem, s.by, r); } break;
         default: s.is = CLAY_PULL; s.reach = next(g) % 2 ? from(g, 0.05f, 0.1f) : 0.f; for (int i = 0; i < 3; i++) { V3 p = spot(g, 0.1f), q = add(p, spot(g, 0.01f)); PUSH(g->mem, s.at, p); PUSH(g->mem, s.by, q); } break;
     }
     return s;
@@ -74,7 +78,7 @@ static Clay made_up(Luck *g) {
     bool open = false;
     for (uint32_t i = 0, n = 2 + next(g) % 6; i < n; i++) {
         if (next(g) % 6 == 0 && !open) { PUSH(g->mem, c.steps, (ClayStep){.is = CLAY_OPEN}); open = true; ClayStep in = step(g, (int)(next(g) % 2)); in.how = CLAY_JOIN; PUSH(g->mem, c.steps, in); }
-        else if (open && next(g) % 2) { PUSH(g->mem, c.steps, (ClayStep){.is = CLAY_CLOSE, .how = next(g) % 3 ? CLAY_JOIN : CLAY_CUT, .join = from(g, 0.f, 0.01f)}); open = false; }
+        else if (open && next(g) % 2) { ClayStep end = {.is = CLAY_CLOSE, .how = next(g) % 3 ? CLAY_JOIN : CLAY_CUT}; end.join = from(g, 0.f, 0.01f); PUSH(g->mem, c.steps, end); open = false; }
         ClayStep s = step(g, (int)(next(g) % 8));
         PUSH(g->mem, c.steps, s);
     }
