@@ -131,14 +131,13 @@ static Doc *since(Mem *m, const Doc *now, const Doc *then) {
     return out;
 }
 
-/// The looks kept of a thing, or none.
-static Doc *looks_of(Mem *m, const char *root, const char *file, Doc **all) {
-    Bytes b;
+/// The looks kept of a thing, or none; NULL where there are some that cannot be read.
+static Doc *looks_of(Mem *m, const char *root, const char *file, Doc **all, const char **why) {
     Json j;
-    JsonWrong w;
-    const char *why;
+    bool is;
     *all = NULL;
-    if (folder_read(m, root, file, &b, &why) && json_read(m, b.p, b.n, &j, &w)) *all = stuff_doc(m, &j);
+    if (!folder_json(m, root, file, false, &j, &is, why)) return NULL;
+    if (is) *all = stuff_doc(m, &j);
     const Doc *l = under(*all, "looks");
     if (list_of(l)) for (size_t i = 0; i < (*all)->of.n; i++) if ((*all)->of.p[i].is == l) return (*all)->of.p[i].is;
     Doc *none = stuff_doc_list(m);
@@ -146,9 +145,10 @@ static Doc *looks_of(Mem *m, const char *root, const char *file, Doc **all) {
     stuff_doc_set(m, *all, "looks", none);
     return none;
 }
+static Doc *beside_last(Mem *m, const char *root, const Json *req, const char *rel, const char *name, const char *kept, MatchOf o, const Doc *own, const Doc *with);
 Doc *match_call(Mem *m, Star *s, const char *root, const Json *req, const MatchMaker *k, unsigned threads) {
     static const char *const HANGS[9] = {"box", "polygon", "mask", "landmarks", "turn", "tilt", "lens", "clip", "time"};
-    const char *rel = text_at(m, req, "reference"), *mask = text_at(m, req, "mask"), *mine = text_at(m, req, "mine"), *why, *name, *of, *real_;
+    const char *rel = text_at(m, req, "reference"), *mask = text_at(m, req, "mask"), *mine = text_at(m, req, "mine"), *why, *name, *of;
     Bytes file, masked;
     PlateOf plate;
     CutOf cut;
@@ -185,7 +185,8 @@ Doc *match_call(Mem *m, Star *s, const char *root, const Json *req, const MatchM
         name = b.body->name;
         of = ask_say(m, "%.12s", b.key);
         // Another look at the same reference, asked the same: with the same camera, as far as may be.
-        const Doc *last = looks_of(m, root, ask_say(m, ".relay-art/match/%s.json", for_file(m, name)), &all), *own = stuff_doc_text(m, of);
+        const Doc *last = looks_of(m, root, ask_say(m, ".relay-art/match/%s.json", for_file(m, name)), &all, &why), *own = stuff_doc_text(m, of);
+        if (!last) return folder_fail(m, why);
         bool first = true;
         for (size_t i = last->of.n; i; i--) {
             const Doc *x = last->of.p[i - 1].is, *kept = under(x, "kept"), *two = under(kept, "other");
@@ -205,13 +206,22 @@ Doc *match_call(Mem *m, Star *s, const char *root, const Json *req, const MatchM
     Doc *own = stuff_doc_text(m, of);
     stuff_doc_set(m, o.said, "of", own);
     stuff_doc_set(m, o.said, "reference", with);
-    // ---- beside the last ones
     const char *kept = ask_say(m, ".relay-art/match/%s.json", for_file(m, name));
-    if (!folder_inside(m, root, kept, &real_, &why)) return folder_fail(m, why);
-    Doc *looks = looks_of(m, root, kept, &all);
+    // Two at once: the second reads what the first wrote.
+    int held;
+    if (!folder_hold(m, root, kept, &held, &why)) return folder_fail(m, why);
+    Doc *v = beside_last(m, root, req, rel, name, kept, o, own, with);
+    folder_let(held);
+    return v;
+}
+static Doc *beside_last(Mem *m, const char *root, const Json *req, const char *rel, const char *name, const char *kept, MatchOf o, const Doc *own, const Doc *with) {
+    const char *why;
+    Doc *all, *looks = looks_of(m, root, kept, &all, &why);
+    if (!looks) return folder_fail(m, why);
     const Doc *then = NULL, *against = NULL;
     uint64_t id = 0;
-    if (looks->of.n && !stuff_doc_u64(under(looks->of.p[looks->of.n - 1].is, "id"), &id)) id = 0;
+    // The highest there is, not the last one's: a look asked again goes to the end with its old number, and the next would get one that is taken.
+    for (size_t i = 0; i < looks->of.n; i++) { uint64_t x; if (stuff_doc_u64(under(looks->of.p[i].is, "id"), &x) && x > id) id = x; }
     const Json *asks = json_get(req, "against");
     if (asks) against = stuff_doc(m, asks);
     if (against && stuff_doc_u64(against, &(uint64_t){0})) {

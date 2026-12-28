@@ -28,6 +28,7 @@
 #include "service/daemon.h"
 #include "service/in.h"
 #include "service/trial.h"
+#include "view/folder.h"
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -508,6 +509,35 @@ static void sweep(int many) {
     printf("%d files, %zu halves taken away\n", many, halves_);
 }
 /// Each is (what lies where, an ask): an answer comes, good or not, and none of them ends the program.
+/// Two recipes put into one folder at once: its manifest holds what both did.
+typedef struct { Service *s; const char *root; int which, round; } Into;
+static void *into(void *of) {
+    const Into *x = of;
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const Tree *a = service_handle(x->s, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"into%d.star\",\"dir\":\"both%d\",\"root\":\"%s\"}", x->which, x->round, x->root)), &w), -1);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    mem_close(&m);
+    return NULL;
+}
+static void together(Service *s, Mem *m, const char *root) {
+    for (int i = 0; i < 2; i++) { const char *t = jot_fmt(m, "a = Asset(\"SM_Into%d\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\n", i), *at = jot_fmt(m, "%s/into%d.star", root, i); put(at, t, strlen(t)); }
+    // Whoever is at the folder is waited for.
+    const char *why, *first = jot_fmt(m, "%s/both0/manifest.json", root);
+    int held;
+    pthread_t t[2];
+    Into x[2] = {{s, root, 0, 0}, {s, root, 1, 0}};
+    if (!folder_hold(m, root, "both0/manifest.json", &held, &why)) SAY("%s\n", why);
+    for (int i = 0; i < 2; i++) if (pthread_create(&t[i], NULL, into, &x[i])) SAY("no thread\n");
+    nanosleep(&(struct timespec){.tv_nsec = 700000000}, NULL);
+    if (!access(first, F_OK)) SAY("an export into a folder that another is at\n");
+    folder_let(held);
+    for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);
+    Bytes b = {0}; Wrong no;
+    if (!file_load(m, first, 1 << 20, &b, &no)) SAY("%s\n", no.why);
+    for (int i = 0; i < 2; i++) if (jot_find((Text){(const char *)b.p, b.n}, jot_fmt(m, "SM_Into%d", i)) == SIZE_MAX) SAY("of two exports at once into a folder one is not in its manifest\n");
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -543,6 +573,30 @@ static void spoilt(void) {
         if (!good(a)) SAY("%s: no answer\n", OF[i].ask);
         printf("%zu: %s\n", i, jot_yes(jot_get(a, "ok")) ? "answered" : "refused");      // not what: in it stand its folder's name and how long it took
     }
+    // What cannot be read any more is somebody's work: it is told of, and lies there afterwards as it did.
+    static const struct { const char *file, *is, *ask; } HALF[] = {
+        {"half/manifest.json", "{\"assets\": [{\"asset\": \"SM_Mine\"", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"half\",\"root\":\"@\"}"},
+        {".relay-art/accepted.json", "{\"accepted\": [{\"name\": \"SM_Mine\"", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"judged\",\"accept\":[{\"check\":\"budget\",\"of\":\"SM_Pole\",\"why\":\"it is seen from afar, over a wall\"}],\"root\":\"@\"}"},
+        {".relay-art/snap/crate/snaps.json", "[{\"id\": 1, ", "{\"op\":\"snap\",\"path\":\"crate.star\",\"root\":\"@\"}"},
+        {"mine/smoke.json", "{\"level\": 3}", "{\"op\":\"effect\",\"kind\":\"smoke\",\"out\":\"mine/smoke.png\",\"frames\":4,\"size\":128,\"root\":\"@\"}"},
+        {"mine/sheet.json", "{\"level\": 3}", "{\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"size\":16,\"samples\":1,\"sheet\":{\"turns\":2},\"out\":\"mine/sheet.png\",\"root\":\"@\"}"},
+    };
+    static const char *const FOLDERS[] = {"half", "mine", ".relay-art", ".relay-art/snap", ".relay-art/snap/crate"};
+    for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) if (mkdir(fmt3(&m, root, FOLDERS[i]), 0777) && errno != EEXIST) SAY("no folder\n");
+    for (size_t i = 0; i < sizeof HALF / sizeof *HALF; i++) {
+        const char *at = strchr(HALF[i].ask, '@'), *path = fmt3(&m, root, HALF[i].file);
+        JsonWrong w;
+        Wrong no;
+        Bytes b = {0};
+        put(path, HALF[i].is, strlen(HALF[i].is));
+        // The second is for a model that fails a check, and has a reason why it may.
+        static const char RULE[] = "[[class]]\nname = \"few\"\nmatch = [\"SM_Pole\"]\nbudget = 1\n";
+        if (i == 1) put(fmt3(&m, root, "art.toml"), RULE, sizeof RULE - 1); else unlink(fmt3(&m, root, "art.toml"));
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "%.*s%s%s", (int)(at - HALF[i].ask), HALF[i].ask, root, at + 1)), &w), -1);
+        if (!good(a) || (i != 1 && jot_yes(jot_get(a, "ok"))) || jot_find(jot_text(&m, a, false), strrchr(HALF[i].file, '/') + 1) == SIZE_MAX) SAY("%s: %.*s\n", HALF[i].ask, TREE_T(jot_text(&m, a, false)));
+        if (!file_load(&m, path, 1 << 20, &b, &no) || b.n != strlen(HALF[i].is) || memcmp(b.p, HALF[i].is, b.n)) SAY("%s was written over\n", HALF[i].file);
+    }
+    together(v, &m, root);
     service_close(v);
     walk(dir, true);
     mem_close(&m);

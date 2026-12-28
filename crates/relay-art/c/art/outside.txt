@@ -70,6 +70,7 @@ fclose
 fcntl
 fflush
 fgets
+flock
 floor
 floorf
 fma

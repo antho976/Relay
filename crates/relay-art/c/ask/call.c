@@ -14,7 +14,7 @@
 #include <stdlib.h>
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-#define DRAWN_BY "render in C 2"
+#define DRAWN_BY "render in C 3"
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 enum { SHOWN = 768 };
 
@@ -755,6 +755,8 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     if (ask->beside && !bytes_of(r, ask->beside, &with, &why)) { fail(r, why); return NULL; }
     const char *out = ask->out ? ask->out : ask_say(m, ".relay-art/renders/%s.%s", name, ask->has_video ? "mp4" : "png"), *kept = ask_say(m, ".relay-art/renders/%s.last.json", name), *real;
     if (!folder_inside(m, r->t->root, out, &real, &why)) { fail(r, why); return NULL; }
+    // A sheet's cells go beside it into a .json: no file of another kind is written over for that.
+    if (ask->has_sheet && ask->out && !folder_ours(m, r->t->root, folder_beside(m, out, ".json"), "image", &why)) { fail(r, why); return NULL; }
     World world;
     bool lit;
     if (!surround(r, ask, &world, &lit)) return NULL;
