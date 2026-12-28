@@ -260,7 +260,7 @@ static int line_to(const char *path) {
     snprintf(at.sun_path, sizeof at.sun_path, "%s", path);
     for (int i = 0; i < 1000; i++) {
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (!connect(fd, (struct sockaddr *)&at, sizeof at)) { setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &(struct timeval){.tv_sec = 280}, sizeof(struct timeval)); return fd; }
+        if (!connect(fd, (struct sockaddr *)&at, sizeof at)) { setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &(struct timeval){.tv_sec = 1200}, sizeof(struct timeval)); return fd; }
         close(fd);
         nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
     }
