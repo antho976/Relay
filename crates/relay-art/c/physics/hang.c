@@ -142,11 +142,18 @@ static D3s grips(Mem *m, const RHung *h, const PhAsset *b) {
     }
     return out;
 }
-static bool spot(Mem *m, const Figure *f, Pose rest, const RSpot *s, const char *what, NearAsk near, size_t *bone, D3 *at, const char **why) {
+static bool spot(Mem *m, const Figure *f, Pose rest, const RSpot *s, const char *what, const PhShop *shop, size_t *bone, D3 *at, const char **why) {
     if (s->is == SPOT_ON) {
-        const char *n = plain_text(m, s->on); V3 p;
-        if (!member_place(m, f, rest, rest, n, near, &p, why)) return false;
-        const char *only = rig_words(m, "%.*s", (int)strcspn(n, "+"), n);
+        const char *n = plain_text(m, s->on); V3 p; const bool mounted = strchr(n, '@') != NULL;
+        if (mounted) {
+            // On the outermost of what is worn there, a wire's width off it.
+            OnSkin on;
+            if (!shop->places) { *why = rig_words(m, "%s: nothing here knows what is worn at %s", what, n); return false; }
+            const Bvh tree = bvh_new(m, mesh_tri3s(m, f->mesh.at, f->mesh.corners), 1);
+            if (!mount_point(m, shop->places, &tree, n, NULL, &on, why)) return false;
+            p = add(on.at, mul(on.out, 0.003f));
+        } else if (!member_place(m, f, rest, rest, n, shop->near, &p, why)) return false;
+        const char *only = rig_words(m, "%.*s", (int)strcspn(n, mounted ? "+:@" : "+"), n);
         *bone = rig_joint(f, only);
         if (*bone == NO_BONE) { *why = rig_words(m, "%s: no bone %s", what, only); return false; }
         *at = wide(p);
@@ -506,7 +513,7 @@ static bool asked(const Job1 *j, Ready *r, const RHung *h) {
     Mem *m = j->m; Asked *q = &r->ask; const char *why = NULL;
     *q = (Asked){.h = h, .name = plain_text(m, h->name), .made = phys_made(m, &h->made), .two = h->to != NULL};
     if (h->load.is && !(q->load = asset(j, r, h->load.v))) return false;
-    if (!spot(m, j->f, j->rest, &h->at, "at", j->shop->near, &q->bone, &q->at, &why) || (q->two && !spot(m, j->f, j->rest, h->to, "to", j->shop->near, &q->bone_to, &q->to, &why))) {
+    if (!spot(m, j->f, j->rest, &h->at, "at", j->shop, &q->bone, &q->at, &why) || (q->two && !spot(m, j->f, j->rest, h->to, "to", j->shop, &q->bone_to, &q->to, &why))) {
         refuse(m, r, why, "a bone of the figure, or one with an offset: \"hand_l+0,0,-0.05\"");
         return false;
     }
