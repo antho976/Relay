@@ -1,4 +1,5 @@
 // A body as numbers on a grid: src/sculpt/grid.rs in C.
+#include "mesh/close.h"
 #include "solid/in.h"
 #include "tex/noise.h"
 
@@ -47,7 +48,7 @@ Grid grid_filled(const size_t n[3], V3 lo, float cell, Floats d) { return (Grid)
 enum { SLAB = 8, UNTOLD = 9 };              // `UNTOLD`: with so many lines no side can be told of, all is given up
 typedef struct { size_t n, line[UNTOLD]; } Bad;     // lines of a slab, each j + k ny
 LIST(Bad, Bads);
-typedef struct { const Bvh *tree; const Wide *wide; Grid *g; float band; Bads bad; } Laying;
+typedef struct { const Bvh *tree; const Wide *wide; Grid *g; float band; Bads bad; CloseLeafs leaves; Ids leaf; } Laying;
 typedef struct { const Bvh *tree; Mem *mem; Longs met; float cell; } Crossed;
 static bool crossing(void *of, const Met *m) {
     Crossed *c = of;
@@ -67,6 +68,7 @@ static void slabs(void *of, size_t from, size_t to) {
     Mem own;
     mem_open(&own);
     Crossed met = {.tree = w->tree, .mem = &own, .cell = cell};
+    CloseRoom room = {0};
     for (size_t s = from; s < to; s++) {
         size_t k0 = s * SLAB, k1 = k0 + SLAB < nz ? k0 + SLAB : nz;
         float *d = SPAN(g->d, k0 * nx * ny, (k1 - k0) * nx * ny);
@@ -76,11 +78,21 @@ static void slabs(void *of, size_t from, size_t to) {
             Near h;
             if (!bvh_nearest(w->tree, add(SPOT_AT(i0, j0, k0), v3(half, half, half)), band + half * 1.75f, &h)) continue;
             size_t j1 = j0 + SLAB < ny ? j0 + SLAB : ny, i1 = i0 + SLAB < nx ? i0 + SLAB : nx;
+            // No place of the block is farther than its middle is and half the block besides.
+            float axis[3][SLAB], far = leastf(h.d + half * 1.75f, band);
+            for (size_t i = i0; i < i1; i++) SPOT(axis[0], i - i0) = SPOT_AT(i, 0, 0).c[0];
+            for (size_t j = j0; j < j1; j++) SPOT(axis[1], j - j0) = SPOT_AT(0, j, 0).c[1];
+            for (size_t k = k0; k < k1; k++) SPOT(axis[2], k - k0) = SPOT_AT(0, 0, k).c[2];
+            close_find(&own, w->tree, &w->leaf, v3(axis[0][0], axis[1][0], axis[2][0]), v3(SPOT(axis[0], i1 - i0 - 1), SPOT(axis[1], j1 - j0 - 1), SPOT(axis[2], k1 - k0 - 1)), far, &room.near);
+            close_lattice(&own, w->leaves, (CloseAt){axis[0], axis[1], axis[2], i1 - i0, j1 - j0, k1 - k0}, far, CLOSE_ON, &room);
+            size_t at = 0;
             for (size_t k = k0; k < k1; k++) for (size_t j = j0; j < j1; j++) {
                 float last = band;
-                for (size_t i = i0; i < i1; i++) {
-                    float most_ = leastf(last + cell * 1.001f, band);
-                    last = bvh_nearest(w->tree, SPOT_AT(i, j, k), most_, &h) ? h.d : most_;
+                for (size_t i = i0; i < i1; i++, at++) {
+                    float most_ = leastf(last + cell * 1.001f, band), far2 = AT(room.out, at);
+                    // Where the short list has nothing though there is more room than it was made for, the tree is asked too.
+                    if (AT(room.odd, at) || (far2 > far * far && far < band)) last = bvh_nearest(w->tree, SPOT_AT(i, j, k), most_, &h) ? h.d : most_;
+                    else last = far2 <= most_ * most_ ? sqrtf(far2) : most_;
                     d[((k - k0) * ny + j) * nx + i] = last;
                 }
             }
@@ -136,6 +148,7 @@ Why grid_laid(Mem *mem, const Net *n, float cell, V3 lo, const size_t many[3], f
     Laying w = {.tree = &tree, .wide = &wide_, .g = out, .band = band};
     size_t slabs_ = (many[2] + SLAB - 1) / SLAB, bad = 0, nx = many[0];
     SIZED(&own, w.bad, slabs_);
+    close_of(&own, &tree, &w.leaves, &w.leaf);
     share(slabs_, 1, threads, slabs, &w);
     for (size_t s = 0; s < slabs_; s++) bad += w.bad.p[s].n;
     // A line no try got through whole takes its neighbour's sides.
