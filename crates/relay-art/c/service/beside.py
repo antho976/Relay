@@ -110,7 +110,7 @@ def words():
     ]
     for w in local: both("--local " + " ".join(w), lambda s: s.run(["--local", *w]))
     both("--local stats", lambda s: s.run(["--local", "stats"]))
-    files = lambda s: sorted((os.path.relpath(os.path.join(d, f), s.root), open(os.path.join(d, f), "rb").read() if "state.json" not in f else b"") for d, _, fs in os.walk(s.root) for f in fs)
+    files = lambda s: sorted(files_of(s).items())             # as for every group: without git's own, times and keys
     a, b = files(sides[0]), files(sides[1])
     alike(f"the {len(a)} files of --local", [x[0] for x in a], [x[0] for x in b])
     for x, y in zip(a, b): alike(x[0], x[1], y[1])
