@@ -153,10 +153,10 @@ Val call_on_limb(CALL_ARGS) {
         double x[6] = {0.};
         size_t k = row(s, p[i], "limb() `pts`", c.seen ? "(x, y, depth, r) or (x, y, depth, r across, r in depth, degrees turned)" : "(x, y, z, r) or (x, y, z, r across, r towards up=, degrees turned)", 4, 6, x);
         if (k == 4) x[4] = x[3];
-        if (!BAD && !(x[3] > 0. && x[4] > 0.)) star_fail(s, "limb() place %d is %g thick: above zero", (int)i + 1, least(x[3], x[4]));
+        if (!BAD && !(x[3] > 0. && x[4] > 0.)) star_fail(s, "limb() place %i is %g thick: above zero", (int64_t)i + 1, least(x[3], x[4]));
         ADD(o.at, placed(&c, x)); ADD(o.by, d3(x[3] * c.unit, x[4] * c.unit, x[5]));
     }
-    for (size_t i = 1; i < o.at.n && !BAD; i++) if (dlen(dsub(o.at.p[i], o.at.p[i - 1])) < 1e-9) star_fail(s, "limb() places %d and %d are the same", (int)i, (int)i + 1);
+    for (size_t i = 1; i < o.at.n && !BAD; i++) if (dlen(dsub(o.at.p[i], o.at.p[i - 1])) < 1e-9) star_fail(s, "limb() places %i and %i are the same", (int64_t)i, (int64_t)i + 1);
     o.ways = ways(s, &c);
     if (has(&b, "up")) { D3 up = three(&b, "up", d3(0., 0., 1.)); if (!(dlen(up) > 0.)) star_fail(s, "limb() `up` is no way"); o.ways = (D3s){0}; ADD(o.ways, way(&c, 0)); ADD(o.ways, way(&c, 1)); ADD(o.ways, dmul(up, 1. / most(dlen(up), 1e-30))); }
     o.strands = has(&b, "strands") ? count(&b, "strands", 0, 2) : 0; if (o.strands > 400) star_fail(s, "limb() `strands` are 400 at most");
@@ -216,9 +216,9 @@ Val call_on_draw(CALL_ARGS) {
         if (has(&b, "wide")) { double x = real(&b, "wide", 0.); if (!(w > 0.)) w = x; }
         if (has(&b, "high")) { double x = real(&b, "high", 0.); if (h == 0.) h = x; }
         if (!BAD && !(w > 0.)) star_fail(s, "draw() `wide` should be above zero, is %g", w);
-        if (!BAD && fabs(h) > w * 0.9) star_fail(s, "draw() line %d is %g wide to each side and %g high: at most 0.9 of its width; a limb() stands out farther", (int)i + 1, w, h);
+        if (!BAD && fabs(h) > w * 0.9) star_fail(s, "draw() line %i is %g wide to each side and %g high: at most 0.9 of its width; a limb() stands out farther", (int64_t)i + 1, w, h);
         o.at = spots(s, &c, at, "draw() places", &flat);
-        if (!BAD && !o.at.n) star_fail(s, "draw() line %d has no places", (int)i + 1);
+        if (!BAD && !o.at.n) star_fail(s, "draw() line %i has no places", (int64_t)i + 1);
         o.cast = flat;
         o.wide = (RD2Opt){true, {{w * c.unit, w * c.unit}}}; o.high = (RD2Opt){true, {{h * c.unit, h * c.unit}}};
         if (BAD) return WRONG_;
@@ -232,7 +232,10 @@ static Val strewn(Bound *b, Val self, bool tufts) {
     Star *s = b->s; RClay c = clay_of(s, self); RClayStep o = {.is = tufts ? CLAY_IS_TUFTS : CLAY_IS_STROKES}; const Val *p; size_t n = 0;
     double u = c.unit; Val l = got(b, "long");
     o.wide = ranged(b, &c, "wide", 0., 0., u, 0.); o.high = ranged(b, &c, "high", 0., 0., u, tufts ? 0. : -1e30);
-    if (numeric(l) && !tufts && num(s, l, "long") == 0.) o.long_ = (RD2Opt){true, {{0., 0.}}}; else o.long_ = ranged(b, &c, "long", 0., 0., u, 0.);
+    // Pits: 0, or 0 to 0.
+    const Val *two; size_t both = 0;
+    if (!tufts && !numeric(l) && has(b, "long") && (!star_items(s, l, &two, &both) || both != 2 || !numeric(two[0]) || !numeric(two[1]) || num(s, two[0], "long") != 0. || num(s, two[1], "long") != 0.)) both = 0;
+    if (both || (numeric(l) && !tufts && num(s, l, "long") == 0.)) o.long_ = (RD2Opt){true, {{0., 0.}}}; else o.long_ = ranged(b, &c, "long", 0., 0., u, 0.);
     if (!BAD && !tufts && most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) > 0.9 * least(o.wide.v.c[0], o.wide.v.c[1])) star_fail(s, "strokes() up to %g high or deep and as narrow as %g to each side: at most 0.9 of the narrowest; tufts() stand out", most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) / u, least(o.wide.v.c[0], o.wide.v.c[1]) / u);
     if (has(b, "n")) { double many = real(b, "n", 1.); if (!among(many, 1., 400000.) || floor(many) != many) star_fail(s, "%s should be a whole number from 1 to 400000, not %g", call_what(b, "n"), many); else o.n = (uint32_t)many; }
     // On a picture down is more, as for places.
@@ -251,7 +254,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
                 size_t k = row(s, q[1], "along: a way", "(x, y, z)", c.seen ? 2 : 3, 3, y);
                 (void)k;
                 D3 to = WAY(y);
-                if (!BAD && !(dlen(to) > 0.)) star_fail(s, "along: way %d is none", (int)i + 1);
+                if (!BAD && !(dlen(to) > 0.)) star_fail(s, "along: way %i is none", (int64_t)i + 1);
                 ADD(o.at, placed(&c, x)); ADD(o.by, to);
             }
         }
@@ -290,7 +293,7 @@ Val call_on_soften(CALL_ARGS) {
     for (size_t i = 0; i < n && !BAD; i++) {
         double x[4] = {0.};
         row(s, p[i], "soften() `at`", c.seen ? "(x, y, depth, r)" : "(x, y, z, r)", 4, 4, x);
-        if (!BAD && !(x[3] > 0.)) star_fail(s, "soften() place %d reaches %g: above zero", (int)i + 1, x[3]);
+        if (!BAD && !(x[3] > 0.)) star_fail(s, "soften() place %i reaches %g: above zero", (int64_t)i + 1, x[3]);
         ADD(o.at, placed(&c, x)); ADD(o.by, d3(x[3] * c.unit, by, 0.));
     }
     return done(s, &c, &o, 1);
@@ -304,7 +307,7 @@ Val call_on_pull(CALL_ARGS) {
     for (size_t i = 0; i < n && !BAD; i++) {
         bool flat = false;
         D3s two = spots(s, &c, p[i], "pull(): a pair", &flat);
-        if (!BAD && two.n != 2) star_fail(s, "pull() pair %d has %d places, not 2", (int)i + 1, (int)two.n);
+        if (!BAD && two.n != 2) star_fail(s, "pull() pair %i has %i places, not 2", (int64_t)i + 1, (int64_t)two.n);
         if (BAD || !two.p) break;
         ADD(o.at, two.p[0]); ADD(o.by, two.p[1]); ADD(o.more, d3(flat, 0., 0.));
         o.cast |= flat;
