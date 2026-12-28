@@ -342,11 +342,11 @@ Most held at once, in MB: what lies in memory and what the PC had put on its dis
 | wood | 11,544 | 4,520 | 5,979 | the same picture |
 | valley | stopped at a limit of 9 GB | 5,540 | 6,406 | the same picture |
 | saint, its picture Mist | over 10 GB | 3,663 | 4,506 | the same picture |
-| saint, built | stopped at 9 GB | 1,689 (without swap) | 4,942 | the 7 models the same |
-| all sorts at once (m1) | 1,397 | 592 | refused by its own checks | |
-| an officer in uniform (w4) | 2,402 | 800 | | |
-| a person, painted (p1) | 768 | 350 | | |
-| shoes, gloves, a clip (clad) | 580 | 352 | | |
+| saint, built | stopped at 9 GB | 4,185 | 4,942 | the 7 models the same |
+| all sorts at once (m1) | 1,397 | 593 | refused by its own checks | |
+| an officer in uniform (w4) | 2,402 | 756 | refused by its own checks: 528 till then | |
+| a person, painted (p1) | 768 | 351 | refused by its own checks: 282 till then | |
+| shoes, gloves, a clip (clad) | 580 | 352 | 175 | twice the Rust, and still to be looked into |
 
 Where it went: a figure kept all that its steps made on the way till it was done; a place built its assets for the level and once more for its picture, and a scene kept trees, files and
 unpacked pictures it was done with. Now a step has a `Mem` of its own and hands out what its result reaches (`MEM_KEEP`, `MEM_SIFT`). c/fig/test.c `held` makes a clothed figure under a
