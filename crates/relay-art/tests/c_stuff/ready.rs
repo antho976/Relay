@@ -330,7 +330,7 @@ fn every_cover_is_laid_the_same() {
     println!("{many} recipes, {said} covers");
     assert!(said > 200);
 }
-#[repr(C, align(16))] struct Out { m: *mut CMem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
+#[repr(C, align(16))] struct Out { m: *mut CMem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }      // c: JsonOut, and more
 fn written(m: &mut CMem, f: impl FnOnce(*mut c_void)) -> String { let mut o = Out { m, to: L::default(), pretty: false, first: true, keyed: false, deep: 0 }; f((&raw mut o).cast()); String::from_utf8(o.to.get().to_vec()).unwrap() }
 fn doc(m: &mut CMem, v: &Value) -> *mut c_void {
     let text = serde_json::to_string(v).unwrap().leak();

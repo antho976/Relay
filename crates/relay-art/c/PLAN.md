@@ -69,6 +69,10 @@ Waves follow each other without waiting for a word; what the user is asked is on
 ## Comparing (against.sh, key/)
 `c/against.sh <part>` runs tests/c_<part>.rs on a Rust built once with everything in it public (`key/make.sh`): seconds, no cargo. Private
 functions and fields can be called from the test. The Rust's sources are never changed for a comparison.
+What a test hands the C are copies of its structs, and a copy that is behind is a write or a read past somebody's memory, or a test that says nothing. So before a test that was built anew runs,
+`c/sizes.sh <part>` holds every `#[repr(C)]` struct of it against the C's own by size and by where each number and pointer lies, down through what they point to, and refuses it when one differs.
+It reads both sides out of what the compilers leave for a debugger. A struct no function of the test is called with says whose copy it is: `// c: HideNail`, `// c: Op.halves` (`, its head`: only ever
+seen through the C's pointer; `, and more`: the test's own words lie behind it). Not seen by it: two of one sort and size that changed places; what is hidden behind a `*const c_void`; the order of an enum.
 
 ## When there is no Rust to hold it against
 The Rust finds wrong results; memory bugs are found without it, and all of that stays:

@@ -8,7 +8,7 @@ use rust::render::scene::Thing;
 use relay_mesh::math::V3;
 use std::ffi::{c_char, c_void};
 
-#[repr(C)] struct Plate { n: [usize; 2], px: List<V3> }
+#[repr(C)] struct Plate { n: [usize; 2], px: List<V3>, eye: c::Eye }
 #[repr(C)] struct Hangs { at: V3, far: f32, from: V3, way: V3, to: V3, which: u32, seed: u32, lit: bool }
 #[repr(C)] struct Stop { stop: extern "C" fn(P) -> bool, of: P }
 #[repr(C)] pub struct CJob {
@@ -39,7 +39,7 @@ pub fn c(job: &Job, mem: &mut Mem, k: &mut Keep, q: &mut lists::Keep) -> Result<
     if let Some(u) = job.shot.until { shot.until = unsafe { shoot_now() } + u.saturating_duration_since(std::time::Instant::now()).as_secs_f64().max(1e-9) }
     let j = CJob {
         moments: List { p: moments.p.cast_mut(), n: moments.n, cap: moments.n }, least: job.least, tables: scenes::tables(), opens: k.put(Opens { of: of.cast(), cover: lists::cover, water: lists::water, grain: lists::grain, tile: lists::fine }), air: lists::air(q, job.air), hair: job.hair.map_or(std::ptr::null(), |h| lists::hair(q, h)),
-        plate: job.sky.map_or(std::ptr::null(), |s| { let (n, px) = s.0.parts(); k.put(Plate { n, px: List::of(px) }) }), far: job.sky.and_then(|s| s.1).map_or(std::ptr::null(), |f| lists::far(q, f)), glows: job.glows.map_or(std::ptr::null(), |g| lists::glows(q, g)),
+        plate: job.sky.map_or(std::ptr::null(), |s| { let (n, px) = s.0.parts(); k.put(Plate { n, px: List::of(px), eye: parts::eye(&s.0.eye) }) }), far: job.sky.and_then(|s| s.1).map_or(std::ptr::null(), |f| lists::far(q, f)), glows: job.glows.map_or(std::ptr::null(), |g| lists::glows(q, g)),
         lights: lights.p, n: lights.n, world: k.put(parts::world(job.world)), catch: job.catch.map_or(Catch::default(), |c| Catch { is: true, z: c.z, color: c.color }), eye: k.put(parts::eye(job.eye)), shot: k.put(shot),
         pooled: job.pool.is_some(), mid: job.pool.unwrap_or_default().0, reach: job.pool.unwrap_or_default().1, glow: job.glow, motes: motes.p, n_motes: motes.n, relief: job.relief.is_some(), span: job.relief.unwrap_or_default(), most: job.most.unwrap_or(0), pieces: job.pieces,
         stop: std::ptr::null(), threads: 2,

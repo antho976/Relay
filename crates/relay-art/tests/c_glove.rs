@@ -23,7 +23,7 @@ fn said(call: &str) -> Option<GlovesRecipe> { Engine::default().recipe("t.star",
 fn many(n: usize) -> usize { std::env::var("MANY").ok().and_then(|x| x.parse().ok()).unwrap_or(n) }
 fn seed(n: u32) -> Rng { Rng(std::env::var("SEED").ok().and_then(|x| x.parse().ok()).unwrap_or(n)) }
 
-#[repr(C)] struct CKind { name: rigs::Text, also: [rigs::Text; 3], thick: f32, cuff: f32, flare: f32, fingers: f32, end: u32, mitt: bool, pads: bool, straps: u32 }
+#[repr(C)] struct CKind { name: rigs::Text, also: [rigs::Text; 3], thick: f32, cuff: f32, flare: f32, fingers: f32, end: u32, mitt: bool, pads: bool, straps: u32 }      // c: GloveKind
 extern "C" { static glove_KINDS: [CKind; 5]; }
 #[test]
 fn the_kinds_and_their_measures() {

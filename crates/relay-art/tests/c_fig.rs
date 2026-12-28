@@ -16,7 +16,7 @@ use std::ptr::null;
 
 type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] struct CJson { kind: u8, log: u8, n: usize, p: *const u8 }
-#[repr(C)] #[derive(Clone, Copy)] struct CImage { kind: Text, name: Text, bytes: List<u8> }
+#[repr(C)] #[derive(Clone, Copy)] struct CImage { kind: Text, name: Text, bytes: List<u8> }      // c: FileImage
 #[repr(C)] #[derive(Clone, Copy)] struct CMap { material: Text, size: u32, within: bool, file: [List<u8>; 5], grained: bool, metres: f32, strength: f32, beside: List<[usize; 4]>, made: *const u8, drawings: usize }
 extern "C" {
     fn json_read(m: M, text: *const u8, n: usize, out: *mut CJson, wrong: *mut [u8; 176]) -> bool;

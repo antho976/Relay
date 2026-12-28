@@ -374,7 +374,7 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
 }
 
 // ---- hands that take things
-#[repr(C)] #[derive(Clone, Copy)] pub struct CPropBy { by: *const CHold, from: f32, to: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPropBy { by: *const CHold, from: f32, to: f32 }      // c: PropHold
 #[repr(C)] #[derive(Clone, Copy)] pub struct Moved1 { of: usize, at: CTrs }
 extern "C" {
     fn grab_take(m: M, f: *const CFigure, c: *mut CClip, g: *const c_void, near: NearAsk, threads: u32, why: *mut Text) -> bool;
@@ -476,7 +476,7 @@ pub fn grabs(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
 use relay_art::recipe::{Act, KeyAt, NoSpan, Spot};
 #[repr(C)] #[derive(Clone, Copy)] pub struct ActHelp { pub near: NearAsk, pub threads: u32, pub of: *mut c_void, pub fall: *const c_void, pub face: *const c_void, pub stand: StandAsk }
 extern "C" {
-    fn act_work(m: M, f: *const CFigure, c: *mut CClip, nth: usize, acts: List<[u64; 1]>, done: List<CClip>, help: *const ActHelp, why: *mut Text) -> bool;
+    fn act_work(m: M, f: *const CFigure, c: *mut CClip, nth: usize, acts: List<u8>, done: List<CClip>, help: *const ActHelp, why: *mut Text) -> bool;
     fn recipe_way_RActNoSpans() -> *const c_void;
 }
 pub const FACE: [f64; 3] = [0., 0., 0.];
@@ -549,7 +549,7 @@ pub fn works(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
         let h = helped.help(1);
         let help = ActHelp { near: h.near, threads: 1 + (i % 2) as u32, of: null_mut(), fall: null(), face: null(), stand: h.stand };
         let acts: Vec<(Act, NoSpan)> = (0..1 + r.below(5)).map(|k| (any_act(f, r, c.length() as f64, k), NoSpan::default())).collect();
-        let ways = read(m, &mut keep, unsafe { recipe_way_RActNoSpans() }, &acts).cast::<List<[u64; 1]>>();
+        let ways = read(m, &mut keep, unsafe { recipe_way_RActNoSpans() }, &acts).cast::<List<u8>>();
         for nth in 0..acts.len() {
             if c.frames.len() < 3 { break }
             let label = format!("{what}: {i}, {nth} of {acts:?}");

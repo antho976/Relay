@@ -14,7 +14,7 @@ pub type M = *mut Mem;
 pub type P = List<CTrs>;
 #[repr(C)] #[derive(Clone, Copy)] pub struct RText { pub p: *const c_char, pub n: usize }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Opt<T> { pub is: bool, pub v: T }
-#[repr(C)] #[derive(Clone, Copy)] pub struct D3o(pub [f64; 3]);
+#[repr(C)] #[derive(Clone, Copy)] pub struct D3o(pub [f64; 3]);      // c: D3
 #[repr(C)] #[derive(Clone, Copy)] pub struct Key { pub t: f64, pub ease: u32, pub c: [f32; 7] }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CManner {
     long: f64, stand: Opt<f64>, a: [f64; 8], narrow: Opt<f64>, b: [f64; 3], lands: Opt<f64>, c: [f64; 14], has_arms: bool, arms: [[f32; 4]; 2], palms: bool, load: f64, before: bool,
@@ -410,10 +410,10 @@ pub fn slips(r: &mut Rng, times: usize) -> usize {
 }
 
 // ---- whole walks
-#[repr(C)] #[derive(Clone, Copy)] pub struct CShape { pub at: V3, pub ways: [V3; 3], pub half: [f32; 3], pub whole: bool, pub long: f32, pub ends: [f32; 2] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct COff { pub is: bool, pub off: [f32; 2] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CGrip { pub kind: u32, pub digits: Digits, pub open: Digits, pub held: CTrs, pub shape: CShape, pub off: [COff; 5] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CHold { pub hand: *const CHand, pub digits: Digits, pub has_on: bool, pub grip: CGrip, pub joint: usize, pub follows: bool, pub name: Text, pub always: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CShape { pub at: V3, pub ways: [V3; 3], pub half: [f32; 3], pub whole: bool, pub long: f32, pub ends: [f32; 2] }      // c: GripShape
+#[repr(C)] #[derive(Clone, Copy)] pub struct COff { pub is: bool, pub off: [f32; 2] }      // c: GripOff
+#[repr(C)] #[derive(Clone, Copy)] pub struct CGrip { pub kind: u32, pub digits: Digits, pub open: Digits, pub held: CTrs, pub shape: CShape, pub off: [COff; 5] }      // c: Grip
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHold { pub hand: *const CHand, pub digits: Digits, pub has_on: bool, pub grip: CGrip, pub joint: usize, pub follows: bool, pub name: Text, pub always: bool }      // c: Hold
 #[repr(C)] #[derive(Clone, Copy)] pub struct StandAsk { pub of: *mut c_void, pub stand: extern "C" fn(*mut c_void, M, *const CFigure, Text, *mut P, *mut Text) -> bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct WalkHelp { pub near: NearAsk, pub stand: StandAsk, pub threads: u32 }
 extern "C" {
@@ -725,8 +725,8 @@ pub fn feet(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
 }
 
 // ---- what is told of a clip
-#[repr(C)] #[derive(Clone, Copy)] pub struct CJson { pub kind: u8, pub log: u8, pub n: usize, pub p: *const c_void }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CJsonPair { pub key: *const u8, pub len: usize, pub is: CJson }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CJson { pub kind: u8, pub log: u8, pub n: usize, pub p: *const c_void }      // c: Json
+#[repr(C)] #[derive(Clone, Copy)] pub struct CJsonPair { pub key: *const u8, pub len: usize, pub is: CJson }      // c: JsonPair
 pub fn json(j: &CJson) -> serde_json::Value {
     use serde_json::Value as V;
     unsafe {
@@ -830,8 +830,8 @@ pub fn turns(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
 }
 
 // ---- a clip with all that is said of it
-#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub more: *const c_void }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CFree { pub side: usize, pub by: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub more: *const c_void }      // c: Baked
+#[repr(C)] #[derive(Clone, Copy)] pub struct CFree { pub side: usize, pub by: List<f32> }      // c: Free
 pub fn full(m: M, keep: &mut Keep, a: &Clip) -> CClip {
     let mut c = keep.clip(a);
     let s = CStage { floored: a.stage.floor.is_some(), floor: a.stage.floor.unwrap_or(0.), things: none(), loose: keep.list(a.stage.loose.clone()) };
@@ -903,8 +903,8 @@ pub fn loose(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
 #[repr(C)] #[derive(Clone, Copy)] pub struct EarlierAsk { pub of: *const c_void, pub get: extern "C" fn(*const c_void, M, Text, *mut Text) -> *const CClip }
 #[repr(C)] #[derive(Clone, Copy)] pub struct PolishHelp { pub near: NearAsk, pub earlier: EarlierAsk, pub threads: u32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct AgainAsk { pub of: *const c_void, pub at: extern "C" fn(*const c_void, f64) -> f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CProp { pub name: Text, pub thing: usize, pub at: P, pub by: List<u64>, pub led: List<CLed> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLed { pub limb: [usize; 3], pub by: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CProp { pub name: Text, pub thing: usize, pub at: P, pub by: List<u8>, pub led: List<CLed> }      // c: Prop
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLed { pub limb: [usize; 3], pub by: List<f32> }      // c: PropLed
 #[repr(C)] #[derive(Clone, Copy)] pub struct CWaves([[f32; 3]; 4]);
 extern "C" {
     pub fn recipe_way_RPolish() -> *const c_void;
@@ -942,7 +942,7 @@ pub fn same_whole(what: &str, a: &Clip, k: &CClip) {
     let things = unsafe { std::slice::from_raw_parts(if s.things.n == 0 { std::ptr::NonNull::dangling().as_ptr() } else { s.things.p }, s.things.n) };
     for (t, k) in a.stage.things.iter().zip(things) { let (name, mesh, made) = unsafe { let p = k.cast::<(Text, super::mesh::c::CMesh)>(); let p: *const CThing = p.cast(); (text((*p).name), super::mesh::take(&(*p).mesh), (*p).made) }; assert_eq!((t.name.as_str(), t.made), (name.as_str(), made), "{what}"); super::mesh::same(&format!("{what}: {name}"), &t.mesh, &mesh) }
 }
-#[repr(C)] pub struct CThing { pub name: Text, pub mesh: super::mesh::c::CMesh, pub made: bool }
+#[repr(C)] pub struct CThing { pub name: Text, pub mesh: super::mesh::c::CMesh, pub made: bool }      // c: StageThing, its head
 /// A clip with every kind of thing said of it.
 pub fn said_clip(f: &Figure, r: &mut Rng) -> Clip {
     use rig::roam::{ground::Under, Borne};

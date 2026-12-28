@@ -40,7 +40,7 @@ impl Text { pub fn s<'a>(&self) -> &'a str { if self.n == 0 { "" } else { unsafe
 #[repr(C)] pub struct Out { m: *mut Mem, to: List<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
 type RecipeFn = extern "C" fn(P, *mut Mem, *const c_char, *const c_char, usize, *mut P, *mut MakeWrong) -> bool;
 #[repr(C)] struct Maker { of: P, shelf: P, recipe: RecipeFn, more: [P; 7] }
-#[repr(C)] pub struct Built { pub mesh: [u64; 0] }
+#[repr(C)] pub struct Built { pub mesh: [u64; 0] }      // c: LevelBuilt, its head
 extern "C" {
     fn mem_open(m: *mut Mem);
     fn mem_close(m: *mut Mem);

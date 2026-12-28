@@ -7,24 +7,24 @@ use relay_mesh::math::V3;
 use std::ffi::{c_char, c_void, CString};
 
 #[repr(C)] #[derive(Clone, Copy)]
-struct Maybe { has: bool, x: f64 }
+struct Maybe { has: bool, x: f64 }      // c: Maybe
 #[repr(C)] #[derive(Clone, Copy)]
-struct CMark { name: *const c_char, by: *const Field }
+struct CMark { name: *const c_char, by: *const Field }      // c: StepMark
 #[repr(C)] #[derive(Clone, Copy)]
 struct CStep {
     is: u32, seed: u32, by: *const Field, marks: List<CMark>, name: *const c_char,
     r: Maybe, size: Maybe, deep: Maybe, wide: Maybe, rough: Maybe,
     uneven: f64, share: f64, length: f64, pool: f64, age: f64, scale: f64,
     has_n: bool, has_grain: bool, n: u32, grain: u32, at: [f64; 3], way: [f64; 3], what: u32,
-}
+}      // c: Step
 #[repr(C)]
-struct CSculpt { fine: Maybe, share: u32, steps: List<CStep> }
+struct CSculpt { fine: Maybe, share: u32, steps: List<CStep> }      // c: Sculpt
 #[repr(C)] #[derive(Clone, Copy)]
 pub struct CNetMark { pub name: *const c_char, pub v: List<f32> }
 #[repr(C)] #[derive(Clone, Copy)]
 pub struct CNet { pub p: List<V3>, pub tris: List<[u32; 3]>, pub marks: List<CNetMark> }
 #[repr(C)]
-struct CNeeds { of: *const c_void, numbers: extern "C" fn(*const c_void, *mut Mem, *const CNet, List<V3>, *const *const Field, usize, f32, u32, *mut List<f32>) -> Why }
+struct CNeeds { of: *const c_void, numbers: extern "C" fn(*const c_void, *mut Mem, *const CNet, List<V3>, *const *const Field, usize, f32, u32, *mut List<f32>) -> Why }      // c: SculptNeeds
 unsafe impl Sync for CNeeds {}
 
 fn keep<T>(x: T) -> &'static T { Box::leak(Box::new(x)) }

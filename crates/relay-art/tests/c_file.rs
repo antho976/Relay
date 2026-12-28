@@ -34,7 +34,7 @@ struct JsonWrong { why: [c_char; 160], line: usize, column: usize }
 #[derive(Clone, Copy)]
 struct Json { kind: u8, log: u8, n: usize, p: *const c_void }
 #[repr(C)]
-struct JsonPair { key: *const u8, len: usize, is: Json }
+struct JsonPair { key: *const u8, len: usize, is: Json }      // c: JsonPair
 #[repr(C)]
 struct JsonOut { m: *mut Mem, to: Bytes, pretty: bool, first: bool, keyed: bool, deep: u32 }
 #[repr(C)]

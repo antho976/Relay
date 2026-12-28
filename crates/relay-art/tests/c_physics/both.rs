@@ -26,7 +26,7 @@ pub type Mp = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] pub struct CNode { pub lo: V, pub hi: V, pub from: u32, pub count: u32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Over { pub is: [bool; 3], pub way: [V; 3] }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CGround { pub tris: List<CConvex>, pub over: List<Over>, pub nodes: List<CNode>, pub order: List<u32>, pub lo: V, pub hi: V }
-#[repr(C)] #[derive(Clone, Copy, Default, Debug)] pub struct CGap { pub d: f64, pub n: V, pub a: V, pub b: V }
+#[repr(C)] #[derive(Clone, Copy, Default, Debug)] pub struct CGap { pub d: f64, pub n: V, pub a: V, pub b: V }      // c: PhGap
 #[repr(C)] #[derive(Clone, Copy, Default, Debug)] pub struct CHint { pub n: V, pub a: u16, pub b: u16 }
 #[repr(C)] #[derive(Clone, Copy, Default, Debug)] pub struct CPoint { pub at: V, pub d: f64 }
 #[repr(C)] #[derive(Clone, Copy, Default, Debug)] pub struct CMeeting { pub n: V, pub p: [CPoint; 4], pub count: usize }
@@ -385,15 +385,15 @@ use relay_art::rig::{Clip, Figure};
 #[repr(C)] #[derive(Clone, Copy)] pub struct SJoint { pub bone: Text, pub on: Text, pub frame: Q, pub ang: [[f64; 2]; 3] }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSaid { pub bodies: List<SBody>, pub joints: List<SJoint>, pub pass: List<[Text; 2]> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CStage { pub has_floor: bool, pub floor: f32, pub things: List<*const u8>, pub loose: List<usize> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CStruck { pub t: f64, pub at: V, pub bone: Text, pub on: Text, pub stuff: [Text; 2], pub speed: f64, pub push: f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct BrokeUp { pub name: Text, pub t: f64, pub into: usize }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub more: *const CSaidOf }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CSaidOf { pub hits: List<CStruck>, pub broke: List<BrokeUp>, pub notes: List<Text> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStruck { pub t: f64, pub at: V, pub bone: Text, pub on: Text, pub stuff: [Text; 2], pub speed: f64, pub push: f64 }      // c: Struck
+#[repr(C)] #[derive(Clone, Copy)] pub struct BrokeUp { pub name: Text, pub t: f64, pub into: usize }      // c: BrokeUp
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub more: *const CSaidOf }      // c: Baked
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSaidOf { pub hits: List<CStruck>, pub broke: List<BrokeUp>, pub notes: List<Text> }      // c: PhSaid
 #[repr(C)] #[derive(Clone, Copy)] pub struct RText { pub p: *const u8, pub n: usize }
 #[repr(C)] #[derive(Clone, Copy)] pub struct ROpt<T> { pub is: bool, pub v: T }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CRagdoll { pub start: f64, pub push: V, pub at: ROpt<RText>, pub fade: f64, pub only: ROpt<RText>, pub back: ROpt<f64>, pub seconds: ROpt<f64>, pub strong: f64 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CJson { pub kind: u8, pub log: u8, pub n: usize, pub p: *const u8 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CPair { pub key: *const u8, pub len: usize, pub is: CJson }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPair { pub key: *const u8, pub len: usize, pub is: CJson }      // c: JsonPair
 extern "C" {
     pub fn stage_put(m: Mp, s: *mut CStage, name: Text, mesh: *const CMesh, made: bool);
     pub fn flop_limbs(m: Mp, f: *const CFigure) -> List<CLimb>;
@@ -494,14 +494,14 @@ use std::ffi::c_void;
 #[repr(C)] #[derive(Clone, Copy)] pub struct LinkTube { pub pts: List<V>, pub r: f64, pub seg: u32, pub closed: bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CShop {
     pub of: *mut c_void, pub built: extern "C" fn(*mut c_void, Text) -> *const CAsset, pub link: extern "C" fn(*mut c_void, *const c_void, *const LinkTube, *mut CWrong) -> *const CAsset,
-    pub same: extern "C" fn(*mut c_void, *const CFigure, Text, *const CAsset, Text) -> bool, pub joined: extern "C" fn(*mut c_void, Mp, *mut CFigure, Text, *const CAsset, Text), pub onto: extern "C" fn(*mut c_void, Mp, *const CAsset, Text, *mut CJson) -> bool, pub near: NearAsk,
+    pub same: extern "C" fn(*mut c_void, *const CFigure, Text, *const CAsset, Text) -> bool, pub joined: extern "C" fn(*mut c_void, Mp, *mut CFigure, Text, *const CAsset, Text), pub onto: extern "C" fn(*mut c_void, Mp, *const CAsset, Text, *mut CJson) -> bool, pub near: NearAsk, pub places: *const super::rig::PlaceAsk,
 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CDress { pub mesh: CMesh, pub hangs: List<super::rig::CHang>, pub built: *const CAsset }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSwung { pub of: Text, pub bones: usize, pub off: [f32; 2], pub limbs: bool, pub on: [f32; 2], pub swings: f32, pub loops: f32, pub lined: bool, pub line: f32, pub inn: List<f32>, pub ms: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CChain { pub of: Text, pub parent: Text, pub radius: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CChain { pub of: Text, pub parent: Text, pub radius: f32 }      // c: Chain
 #[repr(C)] #[derive(Clone, Copy)] pub struct CHanged { pub joints: List<super::rig::CJoint>, pub clips: List<List<List<super::rig::CTrs>>>, pub notes: List<List<Text>>, pub looks: List<CDress>, pub chains: List<super::rig::ChainOf>, pub said: List<CSwung> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CLevel { pub placed: List<u8>, pub said: List<CJson> }
-#[repr(C)] pub struct RWay { name: Text, is: u32, how: u32, pub size: usize }
+#[repr(C)] pub struct RWay { name: Text, is: u32, how: u32, pub size: usize, rest: [usize; 4] }
 extern "C" {
     pub fn recipe_read(m: Mp, way: *const RWay, from: RText, out: *mut c_void) -> bool;
     pub fn recipe_debug(m: Mp, way: *const RWay, of: *const c_void) -> RText;
@@ -526,7 +526,7 @@ pub fn read_in(m: Mp, way: *const RWay, t: &str) -> Vec<u64> {
     assert!(unsafe { recipe_read(m, way, rtext(Box::leak(t.to_string().into_boxed_str())), v.as_mut_ptr().cast()) }, "the C cannot read {t}");
     v
 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CPlaced { pub mesh: RText, pub at: V, pub rot: V, pub kind: RText, pub props: CJson, pub span: CSpan }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPlaced { pub mesh: RText, pub at: V, pub rot: V, pub kind: RText, pub props: CJson, pub span: CSpan }      // c: RPlaced
 /// What stands in a level; its properties are JSON, which `recipe_read` does not read out of the Rust's writing.
 pub fn give_placed(m: Mp, k: &mut Keep, all: &[relay_art::recipe::Placed]) -> List<u8> {
     let own = |s: &str| rtext(Box::leak(s.to_string().into_boxed_str()));
@@ -586,7 +586,7 @@ impl Shop {
     }
     pub fn give(&mut self) -> CShop {
         let near = NearAsk { of: (&raw mut self.keep).cast(), near: Some(super::rig::near) };
-        CShop { of: (self as *mut Shop).cast(), built: shop_built, link: shop_link, same: shop_same, joined: shop_joined, onto: shop_onto, near }
+        CShop { of: (self as *mut Shop).cast(), built: shop_built, link: shop_link, same: shop_same, joined: shop_joined, onto: shop_onto, near, places: null() }
     }
     pub fn asset(&self, n: &str) -> *const CAsset { self.assets[n] }
 }

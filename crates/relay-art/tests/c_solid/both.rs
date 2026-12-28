@@ -17,37 +17,37 @@ pub type Why = *const c_char;
 pub fn said(w: Why) -> Option<String> { (!w.is_null()).then(|| unsafe { CStr::from_ptr(w) }.to_str().unwrap().into()) }
 
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CBox { pub size: [f64; 3], pub bev: f64, pub seg: u32 }
+pub struct CBox { pub size: [f64; 3], pub bev: f64, pub seg: u32 }      // c: ShapeBox
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CSheet { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>>, t: f64, bev: f64, seg: u32 }
+pub struct CSheet { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>>, t: f64, bev: f64, seg: u32 }      // c: ShapeSheet
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CLathe { prof: List<[f64; 2]>, seg: u32, rim: List<u32>, inside: bool }
+pub struct CLathe { prof: List<[f64; 2]>, seg: u32, rim: List<u32>, inside: bool }      // c: ShapeLathe
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CTube { pts: List<[f64; 3]>, radii: List<f64>, seg: u32, cap: bool, closed: bool }
+pub struct CTube { pts: List<[f64; 3]>, radii: List<f64>, seg: u32, cap: bool, closed: bool }      // c: ShapeTube
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CLoft { loops: List<List<[f64; 3]>>, cap: [bool; 2], wear: List<u32> }
+pub struct CLoft { loops: List<List<[f64; 3]>>, cap: [bool; 2], wear: List<u32> }      // c: ShapeLoft
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CTris { at: List<V3>, tris: List<[u32; 3]>, uvs: List<[f32; 2]>, has: bool }
+pub struct CTris { at: List<V3>, tris: List<[u32; 3]>, uvs: List<[f32; 2]>, has: bool }      // c: ShapeMesh
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CMix { how: u32, with: List<CShape> }
+pub struct CMix { how: u32, with: List<CShape> }      // c: ShapeMix
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CBevel { r: f64, seg: u32, sharp: f64, boxed: bool, lo: [f64; 3], hi: [f64; 3] }
+pub struct CBevel { r: f64, seg: u32, sharp: f64, boxed: bool, lo: [f64; 3], hi: [f64; 3] }      // c: ShapeBevel
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CSmooth { steps: u32, sharp: f64 }
+pub struct CSmooth { steps: u32, sharp: f64 }      // c: ShapeSmooth
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CFewer { tris: u32, error: f64 }
+pub struct CFewer { tris: u32, error: f64 }      // c: ShapeFewer
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CWarp { how: u32, amount: f64, axis: u32, has_from: bool, has_to: bool, from: f64, to: f64 }
+pub struct CWarp { how: u32, amount: f64, axis: u32, has_from: bool, has_to: bool, from: f64, to: f64 }      // c: ShapeWarp
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CRough { amount: f64, size: f64, seed: u64 }
+pub struct CRough { amount: f64, size: f64, seed: u64 }      // c: ShapeRough
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CTorn { pub open: f64, pub petals: u32, pub start: f64, pub seed: u32, pub piece: u32 }
+pub struct CTorn { pub open: f64, pub petals: u32, pub start: f64, pub seed: u32, pub piece: u32 }      // c: Torn
 #[repr(C)] #[derive(Clone, Copy)]
 pub struct CSpill { pub at: [f64; 3], pub runs: u32, pub wide: f64, pub length: f64, pub pool: f64, pub seed: u32 }
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CSpilled { on: List<CShape>, how: CSpill }
+pub struct CSpilled { on: List<CShape>, how: CSpill }      // c: ShapeSpill
 #[repr(C)] #[derive(Clone, Copy)]
-pub struct CFile { path: *const c_char, only: *const c_char }
+pub struct CFile { path: *const c_char, only: *const c_char }      // c: ShapeFile
 #[repr(C)] #[derive(Clone, Copy)]
 pub union Of { cube: CBox, sheet: CSheet, lathe: CLathe, tube: CTube, loft: CLoft, mesh: CTris, mix: CMix, moved: [[f64; 4]; 3], bevel: CBevel, one: f64, smooth: CSmooth, fewer: CFewer, warp: CWarp, rough: CRough, burst: CTorn, spill: CSpilled, file: CFile, other: *const c_void }
 #[repr(C)] #[derive(Clone, Copy)]

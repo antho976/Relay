@@ -32,8 +32,8 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::ffi::{c_char, c_void, CStr};
 
 #[repr(C)] #[derive(Clone, Copy)] struct Text { p: *const u8, n: usize }
-#[repr(C)] struct Way { name: *const c_char, is: u32, how: u32, size: usize }
-#[repr(C)] struct Writer { fonts: *const Fonts, flat: *const c_void }
+#[repr(C)] struct Way { name: *const c_char, is: u32, how: u32, size: usize, rest: [usize; 4] }
+#[repr(C)] struct Writer { fonts: *const Fonts, flat: *const c_void }      // c: ForgeWriter
 unsafe impl Sync for Writer {}
 unsafe impl Send for Writer {}
 #[repr(C)] struct Needs { threads: u32, of: *const c_void, written: unsafe extern "C" fn() }

@@ -57,10 +57,10 @@ pub fn pattern_c(p: &Pattern) -> CPattern {
 }
 pub const ABOVE: u32 = 28;
 /// What a thing of the parts above begins with, here with the Rust's own behind it; and an edge.
-#[repr(C)] pub struct CWhat { pub is: u32, pub said: *const c_char, pub of: *const c_void }
-#[repr(C)] pub struct CRim { pub is: u32, pub said: *const c_char, pub r: f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct COn { pub out: bool, pub at: [f64; 3], pub dir: [f64; 3] }
-#[repr(C)] pub struct CWay { pub of: L<L<COn>> }
+#[repr(C)] pub struct CWhat { pub is: u32, pub said: *const c_char, pub of: *const c_void }      // c: What, and more
+#[repr(C)] pub struct CRim { pub is: u32, pub said: *const c_char, pub r: f64 }      // c: RimAsk
+#[repr(C)] #[derive(Clone, Copy)] pub struct COn { pub out: bool, pub at: [f64; 3], pub dir: [f64; 3] }      // c: On
+#[repr(C)] pub struct CWay { pub of: L<L<COn>> }      // c: PaintWay
 pub fn way_c(w: &way::Way, k: &mut Kept) -> *const c_void {
     let of: Vec<L<COn>> = w.0.iter().map(|s| k.list(s.iter().map(|o| match o { way::On::Near(p) => COn { out: false, at: *p, dir: [0.; 3] }, way::On::Out(p, d) => COn { out: true, at: *p, dir: *d } }).collect())).collect();
     let of = k.list(of);

@@ -29,7 +29,7 @@ struct CFlow { mem: *mut Mem, threads: u32, n: [usize; 3], v: List<Cell>, other:
 #[repr(C)] #[derive(Clone, Copy)]
 struct CGate { n: [usize; 3], side: [List<f32>; 6], over: List<f32>, air: List<u8>, plain: List<u8> }
 #[repr(C)]
-struct CWalls { n: [usize; 3], gates: usize, gate: [CGate; 9], near: List<u8>, free: List<f32>, clear: List<u8> }
+struct CWalls { n: [usize; 3], gates: usize, gate: [CGate; 9], near: List<u8>, free: List<f32>, clear: List<u8>, trees: [u64; 21] }
 #[repr(C)]
 struct CPush { rise: f32, curl: f32, cool: f32, drag: f32, wind: V3 }
 #[repr(C)] #[derive(Clone, Copy)]

@@ -9,8 +9,8 @@ impl Text { pub fn get<'a>(self) -> &'a str { if self.n == 0 { "" } else { std::
 type WayOf = Option<extern "C" fn() -> *const Way>;
 #[repr(C)] pub struct Part { name: *const c_char, at: usize, of: WayOf, how: u32 }
 #[repr(C)] pub struct Way { name: *const c_char, is: u32, how: u32, pub size: usize, n: usize, v: usize, parts: *const Part, of: WayOf }
-#[repr(C)] struct Json { kind: u8, log: u8, n: usize, p: *const c_void }
-#[repr(C)] struct Pair { key: *const c_char, len: usize, is: Json }
+#[repr(C)] struct Json { kind: u8, log: u8, n: usize, p: *const c_void }      // c: Json
+#[repr(C)] struct Pair { key: *const c_char, len: usize, is: Json }      // c: JsonPair
 #[allow(improper_ctypes)]
 extern "C" {
     fn mem_grow(m: *mut CMem, old: *mut c_void, cap: *mut usize, want: usize, size: usize) -> *mut c_void;

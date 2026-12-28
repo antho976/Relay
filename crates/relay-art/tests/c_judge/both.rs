@@ -22,8 +22,8 @@ type F = *const CFigure;
     clip: Text, seconds: f32, fps: f32, looped: bool, ok: bool, feet: List<CFoot>, travel: V3, has_speed: bool, has_goes: bool, has_rate: bool, has_turns: bool, has_went: bool,
     ground_speed: f32, goes: V3, turn_rate: f32, root_turns: f32, root_went: f32, did: List<CJson>, busiest: List<Busy>, still: List<Text>, findings: List<RigFinding>,
 }
-#[repr(C)] #[derive(Clone, Copy)] struct PhSaid { hits: List<u8>, broke: List<u8>, notes: List<Text> }
-#[repr(C)] #[derive(Clone, Copy)] struct JudgeFiles { near: NearAsk, of: *const c_void, figure: Option<extern "C" fn(*const c_void, RText) -> F> }
+#[repr(C)] #[derive(Clone, Copy)] struct PhSaid { hits: List<u8>, broke: List<u8>, notes: List<Text> }      // c: PhSaid
+#[repr(C)] #[derive(Clone, Copy)] struct JudgeFiles { near: NearAsk, of: *const c_void, figure: Option<extern "C" fn(*const c_void, RText) -> F> }      // c: JudgeFiles
 #[repr(C)] #[derive(Clone, Copy)] struct Name { stands: Text, name: Text }
 extern "C" {
     fn judge_figure(m: M, f: F, cloth: List<RigFinding>, threads: u32) -> List<RigFinding>;

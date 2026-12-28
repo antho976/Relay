@@ -17,30 +17,30 @@ pub fn rtext(s: &str) -> RText { RText { p: s.as_ptr(), n: s.len() } }
 /// Bytes of a thing of the recipe's, as large as its table says.
 pub struct Thing(pub Vec<u64>);
 impl Thing { pub fn at(&self) -> *const c_void { self.0.as_ptr().cast() } }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CStroke { pub line: u32, pub at: List<V3>, pub wide: List<f32>, pub deep: List<f32>, pub seed: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CDot { pub spot: u32, pub at: V3, pub up: V3, pub way: V3, pub long: f32, pub r: f32, pub tall: f32, pub seed: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CBit { pub line: u32, pub whole: u32, pub a: V3, pub b: V3, pub wide: [f32; 2], pub deep: [f32; 2], pub from: f32, pub long: f32, pub seed: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CBox { pub at: u64, pub from: u32, pub to: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CSheet { pub from: [f32; 2], pub step: f32, pub size: [usize; 2], pub far: List<f32> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CChart { pub uv: List<[f32; 2]>, pub round: f32, pub every: f32, pub soft: f32, pub sheet: CSheet }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CHere { pub is: [f32; 8], pub way: V3 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CMarks { pub key: [u8; 32], pub bits: List<CBit>, pub dots: List<CDot>, pub side: f32, pub boxes: List<CBox>, pub held: List<u32>, pub skin: List<CHere>, pub s: f32, pub charts: List<CChart> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStroke { pub line: u32, pub at: List<V3>, pub wide: List<f32>, pub deep: List<f32>, pub seed: u32 }      // c: HideStroke
+#[repr(C)] #[derive(Clone, Copy)] pub struct CDot { pub spot: u32, pub at: V3, pub up: V3, pub way: V3, pub long: f32, pub r: f32, pub tall: f32, pub seed: u32 }      // c: HideDot
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBit { pub line: u32, pub whole: u32, pub a: V3, pub b: V3, pub wide: [f32; 2], pub deep: [f32; 2], pub from: f32, pub long: f32, pub seed: u32 }      // c: HideBit
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBox { pub at: u64, pub from: u32, pub to: u32 }      // c: HideBox
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSheet { pub from: [f32; 2], pub step: f32, pub size: [usize; 2], pub far: List<f32> }      // c: HideSheet
+#[repr(C)] #[derive(Clone, Copy)] pub struct CChart { pub uv: List<[f32; 2]>, pub round: f32, pub every: f32, pub soft: f32, pub sheet: CSheet }      // c: HideChart
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHere { pub is: [f32; 8], pub way: V3 }      // c: MarkedHere
+#[repr(C)] #[derive(Clone, Copy)] pub struct CMarks { pub key: [u8; 32], pub bits: List<CBit>, pub dots: List<CDot>, pub side: f32, pub boxes: List<CBox>, pub held: List<u32>, pub skin: List<CHere>, pub s: f32, pub charts: List<CChart> }      // c: HideMarks
 #[repr(C)] #[derive(Clone, Copy)] pub struct CRims { pub lids: [List<[f32; 2]>; 2], pub red: [List<[f32; 2]>; 2], pub line: List<[f32; 2]> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CFace {
     pub at: V3, pub cm: f32, pub eye: V3, pub ball: f32, pub lid: f32, pub open: [f32; 3], pub tilt: f32, pub mouth: [V3; 2], pub lips: [f32; 2], pub nose: V3, pub nose_wide: f32, pub cheek: V3, pub ear: V3, pub ear_size: f32,
     pub chin: V3, pub brow: List<V3>, pub hinge: V3, pub jaw: f32, pub iris: f32, pub lines: *const CRims,
 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CBone { pub name: Text, pub at: V3, pub to: V3, pub axis: V3 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CGround { pub mesh: *const CMesh, pub faces: List<u32>, pub tree: CBvh, pub normals: List<V3>, pub sums: List<f32>, pub bones: List<CBone>, pub names: List<Text>, pub hangs: List<CHang>, pub face: *const CFace, pub s: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct COwn { pub kind: Text, pub at: Text, pub much: f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CNail { pub at: V3, pub way: V3, pub up: V3, pub wide: f32, pub long: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CPerson { pub brute: bool, pub own: List<COwn>, pub age: f64, pub weight: f64, pub muscle: f64, pub masc: f64, pub boned: bool, pub toes: List<[V3; 4]>, pub nails: List<CNail> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBone { pub name: Text, pub at: V3, pub to: V3, pub axis: V3 }      // c: HideBoneOf
+#[repr(C)] #[derive(Clone, Copy)] pub struct CGround { pub mesh: *const CMesh, pub faces: List<u32>, pub tree: CBvh, pub normals: List<V3>, pub sums: List<f32>, pub bones: List<CBone>, pub names: List<Text>, pub hangs: List<CHang>, pub face: *const CFace, pub s: f32 }      // c: HideGround
+#[repr(C)] #[derive(Clone, Copy)] pub struct COwn { pub kind: Text, pub at: Text, pub much: f64 }      // c: HideOwn
+#[repr(C)] #[derive(Clone, Copy)] pub struct CNail { pub at: V3, pub way: V3, pub up: V3, pub wide: f32, pub long: f32 }      // c: HideNail
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPerson { pub brute: bool, pub own: List<COwn>, pub age: f64, pub weight: f64, pub muscle: f64, pub masc: f64, pub boned: bool, pub toes: List<[V3; 4]>, pub nails: List<CNail> }      // c: HidePerson
 type Loop = List<[f64; 2]>;
 #[repr(C)] #[derive(Clone, Copy)] pub struct Pen {
     pub of: *mut c_void, pub regions: extern "C" fn(*mut c_void, M, List<Loop>, *mut List<Loop>) -> bool, pub svg: extern "C" fn(*mut c_void, M, Text, *mut List<Loop>, *mut Text) -> bool,
     pub text: extern "C" fn(*mut c_void, M, Text, Text, *mut List<Loop>, *mut Text) -> bool,
-}
-#[repr(C)] #[derive(Clone, Copy)] pub struct COver { pub f: *const CFigure, pub mesh: *const CMesh, pub hangs: List<CHang>, pub person: *const CPerson, pub face: *const CFace, pub is: List<u8>, pub places: *const PlaceAsk, pub pen: *const Pen, pub threads: u32 }
+}      // c: HidePen
+#[repr(C)] #[derive(Clone, Copy)] pub struct COver { pub f: *const CFigure, pub mesh: *const CMesh, pub hangs: List<CHang>, pub person: *const CPerson, pub face: *const CFace, pub is: List<u8>, pub places: *const PlaceAsk, pub pen: *const Pen, pub threads: u32 }      // c: HideOver
 
 /// Kept till the test ends: what the C was answered.
 fn left<T: Clone>(v: &[T]) -> List<T> { if v.is_empty() { none() } else { List::of(Box::leak(v.to_vec().into_boxed_slice())) } }

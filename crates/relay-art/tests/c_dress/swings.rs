@@ -18,7 +18,7 @@ type Goes = List<List<(u32, f32)>>;
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSway { pub name: Text, pub swing: CSwing, pub rope: bool, pub s: CSheet, pub nodes: List<V3>, pub thick: List<f32>, pub holder: u16, pub wall: CFigure }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSim { pub is: bool, pub rest: List<V3>, pub tris: List<[u32; 3]>, pub at: List<List<List<V3>>>, pub whole: CMesh, pub with: Goes, pub new: List<f32>, pub thick: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSkin { mesh: CMesh, skin: List<CHang>, new: List<f32>, thick: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CChain { of: Text, parent: Text, radius: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CChain { of: Text, parent: Text, radius: f32 }      // c: Chain
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSwung { of: Text, bones: usize, off_mm: [f32; 2], limbs: bool, on_limbs_mm: [f32; 2], swings_mm: f32, loop_mm: f32, lined: bool, line: f32, in_clips: List<f32>, ms: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSwings { pub joints: List<CJoint>, pub clips: List<List<List<CTrs>>>, skins: List<CSkin>, chains: List<ChainOf>, pub sims: List<CSim>, said: List<CSwung>, pub gone: List<List<u32>>, pub laid: bool }
 #[repr(C)] #[derive(Clone, Copy)] struct CPlace { v: u32, by: List<(u32, f32)>, much: f32 }
