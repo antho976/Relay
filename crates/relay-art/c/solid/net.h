@@ -40,6 +40,9 @@ bool net_marked(const Mesh *m);                      // whether anything was scu
 void net_carry(Mem *mem, const Mesh *const *from, size_t n, Mesh *to, float near, unsigned threads);
 V3 net_shares(V3 p, const Tri3 *of);                 // how much of a place on a triangle each corner has
 void net_needs(Mem *mem, const Mesh *m, float off, unsigned threads, size_t out[6]);
+/// Takes from `m`, which is `was` thinned, what `was` had not: edges that more than two faces share, and faces back to back. Two sheets that came to
+/// share an edge or a point get their own. Whether there was any; a mesh with none is not touched. All triangles.
+bool net_unpinched(Mem *mem, const Mesh *was, Mesh *m, unsigned threads);
 /// A sculpted body for the game, `most` triangles at most; `exact`: as many as that.
 Mesh net_thin(Mem *mem, const Mesh *m, size_t most, bool exact, unsigned threads);
 

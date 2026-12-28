@@ -252,7 +252,7 @@ static void seams(Mem *mem, const Mesh *t, Ids from, Flags held) {
 
 static size_t corners_for(size_t tris) { return tris < SIZE_MAX / 3 ? tris * 3 : SIZE_MAX; }
 
-static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, bool loose, const V3s *poses, size_t n, Mesh *out) {
+static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, bool loose, const V3s *poses, size_t n, size_t *more, Mesh *out) {
     Mem own;
     mem_open(&own);
     Why bad = NULL;
@@ -280,9 +280,23 @@ static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, bool loose
             if (n) unsplintered(&own, kept, at);
             *out = picked(mem, &t, p.from, kept);
             if (loose) on_one_piece(&own, &t, p, kept, 8, out);
+            const size_t had = faces_of(out);
+            // Its collapses let two sheets of a skin come to share an edge. Not of what moves, or whose corners say which point each was: there every
+            // point has to stay one it had.
+            bool same = n > 0;
+            for (size_t l = 0; l < t.layers.n; l++) same |= AT(t.layers, l).by == BY_CORNER && AT(t.layers, l).data.kind == OF_U32;
+            if (!same && net_unpinched(mem, &t, out, 8) && faces_of(out) > had) *more = faces_of(out) - had;
         }
     }
     mem_close(&own);
+    return bad;
+}
+
+static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, bool loose, const V3s *poses, size_t n, Mesh *out) {
+    size_t more = 0;
+    Why bad = thinned_to(mem, m, tris, error, loose, poses, n, &more, out);
+    // What parting two sheets added is taken away elsewhere: as many as were asked for is the most.
+    if (!bad && more && faces_of(out) > tris && tris > more * 4 && error <= 0.f) { size_t again = 0; bad = thinned_to(mem, m, tris - more * 2, error, loose, poses, n, &again, out); }
     return bad;
 }
 

@@ -589,8 +589,9 @@ static V3 mean_way(const Net *n, const uint32_t *c, size_t many) {
     for (size_t i = 0; i < many; i++) s = add(s, unit(raw(n, AT(n->tris, c[i] / 3))));
     return unit(s);
 }
-/// Where two sheets of the skin came to share an edge or a point, each gets its own, `by` apart. Whether there was any.
-static bool part(Mem *mem, Net *n, float by, unsigned threads) {
+/// Where two sheets of the skin came to share an edge or a point, each gets its own, `by` apart. Whether there was any. `halves`: NULL, or where the points
+/// go that faces are to be cut at, three each as `cut_at` has them, for who cuts them.
+static bool part(Mem *mem, Net *n, float by, unsigned threads, Ids *halves) {
     Mem room;
     mem_open(&room);
     size_t had = n->p.n;
@@ -645,7 +646,7 @@ static bool part(Mem *mem, Net *n, float by, unsigned threads) {
     }
     if (mids.n) {
         Ids mid = {0};
-        SIZED(&room, mid, n->tris.n * 3);
+        SIZED(halves ? mem : &room, mid, n->tris.n * 3);
         FILL(mid, NONE);
         for (size_t i = 0; i < mids.n; i++) {
             Edge pair = mids.p[i];
@@ -655,10 +656,123 @@ static bool part(Mem *mem, Net *n, float by, unsigned threads) {
             for (size_t m = 0; m < n->marks.n; m++) { Floats *x = &n->marks.p[m].v; float half = (AT(*x, a) + AT(*x, b)) / 2.f; PUSH(mem, *x, half); }
             for (int k = 0; k < 2; k++) AT(mid, pair.v[k]) = fresh;
         }
-        cut_at(mem, n, mid);
+        if (halves) *halves = mid; else cut_at(mem, n, mid);
     }
     mem_close(&room);
     return n->p.n > had;
+}
+
+/// The triangles of a mesh on its places: points that lie in one are one, and what is no triangle then is left out. `from`: the face each was,
+/// `first`: a point of the mesh at each place.
+static Net placed(Mem *mem, const Mesh *m, Ids *from, Ids *first) {
+    Net n = {0};
+    Words there;
+    Ids to = {0};
+    words_open(&there, mem, 3, m->at.n);
+    for (size_t i = 0; i < m->at.n; i++) {
+        V3 p = m->at.p[i];
+        uint32_t k = words_place(&there, (uint32_t[3]){bits(p.c[0] + 0.f), bits(p.c[1] + 0.f), bits(p.c[2] + 0.f)});
+        if (k == n.p.n) { PUSH(mem, n.p, p); PUSH(mem, *first, (uint32_t)i); }
+        PUSH(mem, to, k);
+    }
+    for (size_t f = 0; f < faces_of(m); f++) {
+        Tri t = tri_at(m, f);
+        for (int k = 0; k < 3; k++) t.v[k] = AT(to, t.v[k]);
+        if (t.v[0] == t.v[1] || t.v[1] == t.v[2] || t.v[2] == t.v[0]) continue;
+        PUSH(mem, n.tris, t);
+        PUSH(mem, *from, (uint32_t)f);
+    }
+    return n;
+}
+/// How many edges have more than two faces, or two that are turned over against each other.
+static size_t pinches(Mem *mem, const Net *n, unsigned threads) {
+    const Keyeds e = edges(mem, n, threads);
+    size_t bad = 0;
+    for (size_t i = 0, j; i < e.n; i = j) { j = same_edge(e, i); bad += j - i > 2 || (j - i == 2 && corner(n, e.p[i].v) == corner(n, e.p[i + 1].v)); }
+    return bad;
+}
+/// A layer's values, each halfway between two.
+static Data between(Mem *mem, const Data *d, Ids a, Ids b) {
+    Data x = data_pick(mem, d, a), y = data_pick(mem, d, b);
+    for (size_t i = 0; i < a.n; i++) {
+        if (AT(a, i) == AT(b, i)) continue;
+        switch (d->kind) {
+            case OF_F32: AT(x.f32, i) = (AT(x.f32, i) + AT(y.f32, i)) / 2.f; break;
+            case OF_V2: for (int k = 0; k < 2; k++) AT(x.v2, i).c[k] = (AT(x.v2, i).c[k] + AT(y.v2, i).c[k]) / 2.f; break;
+            case OF_V3: AT(x.v3, i) = lerp(AT(x.v3, i), AT(y.v3, i), .5f); break;
+            case OF_RGBA8: for (int k = 0; k < 4; k++) AT(x.rgba, i).c[k] = (uint8_t)((AT(x.rgba, i).c[k] + AT(y.rgba, i).c[k]) / 2); break;
+            default: break;
+        }
+    }
+    return x;
+}
+bool net_unpinched(Mem *mem, const Mesh *was, Mesh *m, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    bool any = false;
+    // Sheets apart by more than they were may meet anew where they were let apart: a few times round, as a sculpted body has it.
+    for (int turn = 0; turn < 4; turn++) {
+        Ids from = {0}, first = {0};
+        Net n = placed(&own, m, &from, &first);
+        const size_t bad = pinches(&own, &n, threads);
+        if (!bad) break;
+        if (!turn) {
+            Ids f = {0}, i = {0};
+            const Net old = placed(&own, was, &f, &i);
+            if (bad <= pinches(&own, &old, threads)) break;
+        }
+        // Which of its faces are left once those back to back are gone: they stay in order.
+        Tris before = {0};
+        SIZED(&own, before, n.tris.n);
+        copy(before.p, n.tris.p, n.tris.n * sizeof *before.p);
+        unfold(&n, threads);
+        Ids face = {0};
+        for (size_t f = 0; f < before.n && face.n < n.tris.n; f++) if (!memcmp(&before.p[f], &AT(n.tris, face.n), sizeof(Tri))) PUSH(&own, face, AT(from, f));
+        if (!n.tris.n || face.n != n.tris.n) break;
+        const size_t had = n.p.n;
+        copy(before.p, n.tris.p, n.tris.n * sizeof *before.p);
+        const Box3 box = net_box(&n);
+        Ids mid = {0};
+        (void)part(&own, &n, mostf(len(sub(box.hi, box.lo)) * 4e-5f, 4e-6f), threads, &mid);
+        // Every new point is one there was, or lies between two; and so is every corner.
+        Ids pa = {0}, pb = {0}, ca = {0}, cb = {0}, of = {0};
+        SIZED(&own, pa, n.p.n);
+        SIZED(&own, pb, n.p.n);
+        for (size_t i = 0; i < n.p.n; i++) pa.p[i] = pb.p[i] = AT(first, i < had ? i : 0);
+        Tris tris = {0};
+        for (size_t f = 0; f < n.tris.n; f++) {
+            const Tri t = n.tris.p[f];
+            uint32_t h[3] = {NONE, NONE, NONE};
+            for (size_t k = 0; k < 3; k++) {
+                const uint32_t a = AT(first, before.p[f].v[k]), b = AT(first, before.p[f].v[(k + 1) % 3]);
+                if (mid.n) h[k] = AT(mid, f * 3 + k);
+                if (t.v[k] >= had) AT(pa, t.v[k]) = AT(pb, t.v[k]) = a;
+                if (h[k] != NONE) { AT(pa, h[k]) = a; AT(pb, h[k]) = b; }
+            }
+            Tri out[4];
+            const int many = halved(n.p, t, h, out);
+            for (int o = 0; o < many; o++) {
+                PUSH(&own, tris, out[o]);
+                PUSH(&own, of, face.p[f]);
+                for (int c = 0; c < 3; c++) {
+                    uint32_t a = 0, b = 0;
+                    for (uint32_t k = 0; k < 3; k++) if (out[o].v[c] == t.v[k]) a = b = k; else if (out[o].v[c] == h[k]) { a = k; b = (k + 1) % 3; }
+                    PUSH(&own, ca, face.p[f] * 3 + a);
+                    PUSH(&own, cb, face.p[f] * 3 + b);
+                }
+            }
+        }
+        Mesh next = mesh_of_tris(&own, n.p, tris);
+        for (size_t l = 0; l < m->layers.n; l++) {
+            const Layer *y = &AT(m->layers, l);
+            Data d = y->by == BY_POINT ? between(&own, &y->data, pa, pb) : y->by == BY_FACE ? data_pick(&own, &y->data, of) : between(&own, &y->data, ca, cb);
+            if (!mesh_set(&own, &next, y->name, y->by, &d)) give_up("a layer that does not fit its mesh");
+        }
+        *m = mesh_compact(mem, &next);
+        any = true;
+    }
+    mem_close(&own);
+    return any;
 }
 
 /// Faces that still lie folded on their neighbours are eased flat.
@@ -801,7 +915,7 @@ Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned thread
         PUSH(&own, n.marks, (NetMark){"", one});
     }
     // Parting one place may bring another beside it to light.
-    for (int turns = 0; part(&own, &n, mostf(size * 4e-5f, 4e-6f), threads) && turns < 4;) turns++;
+    for (int turns = 0; part(&own, &n, mostf(size * 4e-5f, 4e-6f), threads, NULL) && turns < 4;) turns++;
     compact(&own, &n);
     net_drop_crumbs(&own, &n, 40);
     net_drop_hollows(&own, &n, 0.01f);
