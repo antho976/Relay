@@ -224,8 +224,7 @@ a review). A broken PNG, JPEG or WebP is refused in words of the C's
 own; of spoilt JPEGs the Rust mends about half (a stretch it cannot read is grey) where the C refuses them, and a progressive one spoilt within its
 numbers, yet readable, may differ in its pixels. Letters that are not ASCII stay in the names of files as they are, and in the capitals of a sheet. Where
 the Rust stops there is an answer: a trail on a thing with one place, a match so narrow that its numbers find no room, a match kept with an empty
-`other`. A recipe's figure is made anew for each call (the Rust has it on its shelf: 0.3 s
-where the C needs the 7 s it takes to make). How large a body is painted for a small picture goes by names the Rust has stand-ins for at that
+`other`. A recipe's figure lies on the shelf from one call to the next, as the Rust's does (`make_figure_all`). How large a body is painted for a small picture goes by names the Rust has stand-ins for at that
 moment, so `dense=` does not count there for most of what is put on it; the C does the same (`stood_for`, make/figure.c). Handed in: whoever makes a recipe's bodies (`SnapMaker`, `BriefMaker`, `MatchMaker`), a review's findings of a check.
 
 Where fx is not the Rust, on purpose: what is kept on the shelf goes by the C's own words for it, so neither reads the other's files, and it is
@@ -256,7 +255,7 @@ written is taken away by its number: when it ends, when the daemon ends, and whe
 
 Where the service is not the Rust, on purpose: the above, and an id of more than 64 KB is refused. Nothing the Rust answers is refused as
 not in C yet: the words that are still there are said only where a part is tested without what is handed in to it (each place says why). Figures and a level are made
-one after another, and let go of when the call is over (service/body.c). A draft's cloth that fell before is not known to fall as it did, so all of it falls coarser. view, render, effect, grain,
+one after another, and let go of when the call is over (service/body.c). A draft of a figure takes what lies whole on the shelf, or else its body, and is then none, as the Rust's (but the Rust also mends it by whatever clips it was mended for last; here a body taken so is not mended). Where neither lies there all its cloth falls coarser. view, render, effect, grain,
 match, review, brief, snap and a diff's picture are joined in service/join.c, pictures.c and judge.c: a render's `scene_mb` and key are the C's own. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
 one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A kept asset whose part numbers go past a million is taken for spoilt and made anew. A date in an
 art.toml that is no date is told of in fewer words. A daemon that is started is always this very program (the Rust looks for `relay-art` beside it first). `now`'s file, the socket's place and rights, `stop`, idling and a
@@ -312,8 +311,8 @@ What two moments of a clip leave of a garment is added up in their order (`flex_
 Handed in: the figure without its hair (`Figure::unhaired`) to broken_*, seem_*, judge_clip and judge_figure; names near a misspelt one (`NearAsk`); what a cloth's fall
 said (`judge_figure`); the figures of files (`JudgeFiles`); the body `judge_bare` asks for (fig/) and its clips (`made_clip`), of which `judge_soon` says what is told at once.
 The seam at a neck is human/seam.c's; what starts ffmpeg is view/film.c's. src/rig/calls.rs, whose `rig`, `film` and `convert` put these together, is
-service/figure.c (what is answered) and service/moves.c (where a recipe's figure comes from). On purpose there: no figure is kept from one call to the next (the Rust keeps four of
-files, and a recipe's in its cache), so `figure` asked for twice is made twice.
+service/figure.c (what is answered) and service/moves.c (where a recipe's figure comes from). On purpose there: a figure of a file is read anew for each
+call (the Rust keeps four of them in memory); a recipe's comes from the shelf.
 
 Where groom, shoe and glove are not the Rust, on purpose: nothing made is kept from one call to the next; the ground hair grows on (`GrowthGround`, by
 `skull_lore`) and a pair already measured are the caller's to keep. What hair is known again by (`near.h`) is the same keys, but the words that go into one,
@@ -383,8 +382,10 @@ limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
 - service, an export after its build in another process (`--local`): figures now lie on the disk as the Rust's do (fig/kept.h, `make_figure_all`), and what the clips are measured to be too
-  (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). `make_figure_of`, `make_figure` and `make_figure_file`
-  (pictures, `film`, `rig`, `convert`) do not ask the shelf yet: of a gown just built, `convert` takes 65 s (the Rust 3.9) and `film` 61 s (1.1). `duty_tile` keeps its tiles in memory only.
+  (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). Pictures, `film`,
+  `rig` and `convert` ask there too since 28 Dec, through `make_figure_all`, the one door to a recipe's figure. What asks for some of the clips, or none, gets no part cut out of
+  the whole figure, for clothes are fitted to all clips at once: it is made from the body and the hair, which lie there by themselves (kinds "body", "hair"), and then lies there itself; where
+  the whole one is the same all the same (things that swing, a base file's clips, no clips), kind "alike" says so. `test parts` of fig holds it. `duty_tile` keeps its tiles in memory only.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

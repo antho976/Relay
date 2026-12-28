@@ -1,6 +1,6 @@
 // A figure for a quick look: `drafted` of src/cloth/mod.rs, and what src/engine.rs and `build_small` of src/service.rs change of its recipe.
 // Cloth in it falls as a sheet of half as many threads each way, an eighth of the work, and less of everything after it. The Rust takes what
-// fell already as it is; nothing that fell is kept from one call to the next here, so all of it falls so.
+// fell already as it is; here that goes by the whole body, which lies on the shelf or does not (`lies`).
 #include "shown/draft.h"
 
 #define NEW(m, T, ...) ({ size_t cap_ = 0; T *new_ = mem_grow(m, NULL, &cap_, 1, sizeof(T)); *new_ = (T)__VA_ARGS__; new_; })
@@ -72,7 +72,7 @@ static bool drafted(Mem *m, const RShape *s, RShape *out) {
     *out->solid = now;
     return true;
 }
-const RFigureRecipe *shown_told(Mem *m, const RFigureRecipe *r, bool small, uint32_t shown, bool *draft) {
+const RFigureRecipe *shown_told(Mem *m, const RFigureRecipe *r, bool small, uint32_t shown, bool lies, bool *draft) {
     RFigureRecipe *o = NEW(m, RFigureRecipe, {0});
     RTexture *t = NULL;
     *o = *r;
@@ -87,7 +87,7 @@ const RFigureRecipe *shown_told(Mem *m, const RFigureRecipe *r, bool small, uint
     if (!small) return o;
     o->draft = DRAFT_MAY;
     RFigureRecipe less;
-    if (!figure(m, o, &less)) return o;
+    if (lies || !figure(m, o, &less)) return o;
     *o = less;
     o->draft = DRAFT_IS;
     *draft = true;

@@ -123,7 +123,9 @@ static bool figure(void *of, Mem *m, const char *root, void **keep, const RRecip
     }
     out->is = fig_room(m);
     if (is->texture) out->asked = is->texture->size;
-    if (make_figure_of(needs, m, shown_told(m, is, ask->small, ask->shown, &out->draft), &ask->want, out->is, &out->maps, &out->unmade, &w)) return true;
+    // For a quick look what was made whole is there to be taken: no coarser one is made then, which some cuts do not go into.
+    if (ask->small && make_figure_lies(needs, m, is, &ask->want, out->is, &out->maps, &out->unmade)) return true;
+    if (make_figure_of(needs, m, shown_told(m, is, ask->small, ask->shown, ask->small && make_figure_begun(needs, is), &out->draft), &ask->want, out->is, &out->maps, &out->unmade, &w)) return true;
     *wrong = (AskWrong){w.line, w.col, w.message, w.fix};
     return false;
 }
@@ -153,7 +155,7 @@ Doc *ask_view_made(Mem *m, const char *root, MakeTool *t, const void *asked, con
         const FigWant still = {.still = true};
         MakeNeeds needs;
         FigAll all;
-        FigNotes unmade;
+        FigNotes unmade = {0};
         RSpan at = {0};
         if (!recipe_is(r->figures.p[i].name, name)) continue;
         make_needs(&needs, t, t->threads);

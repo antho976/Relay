@@ -1,7 +1,7 @@
 // `rig`, `film` of a figure and `convert`, as calls: figure.c answers them, here is where a recipe's figure comes from (`made` of src/service.rs).
 //
-// Not the Rust, on purpose: no figure is kept from one call to the next, neither a file's nor a recipe's. Each is made in this program, not in one
-// of its own.
+// Not the Rust, on purpose: a file's figure is read anew for each call. A recipe's lies on the shelf (make_figure_all). Each is made in this program,
+// not in one of its own.
 #include "service/in.h"
 #include "make/figure.h"
 #include "service/figure.h"
