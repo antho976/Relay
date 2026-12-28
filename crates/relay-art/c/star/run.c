@@ -68,9 +68,41 @@ static Val wrong_type(Star *s, const Type *t, Val v, Str *name) {
     if (name) return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for argument `%t`", star_str(s, v), v, buf_text(&b), text_of(name));
     return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for return type", star_str(s, v), v, buf_text(&b));
 }
+static const Type *type_at(Star *s, const Node *n, Val *f);
+/// What stands in a type is read by rules of its own: `|` joins types whatever stands beside it, as `[int, str]` does, and each place of
+/// a tuple is a type.
+static Val in_type(Star *s, const Node *n, Val *f) {
+    const Type *t = NULL;
+    if (n->kind == N_OP && n->op == OP_BOR) {
+        const Type *a = type_at(s, n->a, f), *b = a ? type_at(s, n->b, f) : NULL;
+        if (b) t = type_either(s, a, b);
+    } else if (n->kind == N_LIST && n->n > 1) {
+        t = type_at(s, n->kids[0], f);
+        for (uint32_t i = 1; t && i < n->n; i++) { const Type *b = type_at(s, n->kids[i], f); t = b ? type_either(s, t, b) : NULL; }
+    } else if (n->kind == N_TUPLE) {
+        Type *o = star_in_room(s, sizeof *o); const Type **of = star_in_room(s, (n->n + 1) * sizeof(const Type *));
+        o->what = TY_TUPLE; o->n = n->n; o->of = of; t = o;
+        for (uint32_t i = 0; t && i < n->n; i++) if (!(of[i] = type_at(s, n->kids[i], f))) t = NULL;
+    } else if (n->kind == N_INDEX) {
+        Val a = ev(s, n->a, f), v;
+        if (wrong(a) || !(t = type_at(s, n->b, f))) return WRONG;
+        v = get_at(s, a, val_of(V_TYPE, (void *)(uintptr_t)t));
+        return wrong(v) ? told(s, n) : v;
+    } else if (n->kind == N_INDEX2) {
+        Val a = ev(s, n->a, f), b, c;
+        if (wrong(a)) return a;
+        const char *of = a.kind == V_NATIVE ? ((const Native *)a.any)->type : NULL;
+        if (!of || (strcmp(of, "dict") && strcmp(of, "tuple"))) { star_fail(s, "[,] can only be applied to dict or tuple functions in type expression"); return told(s, n); }
+        if (wrong(b = in_type(s, n->b, f)) || wrong(c = in_type(s, n->c, f))) return WRONG;
+        Val v = type_index(s, a, b, c);
+        return wrong(v) ? told(s, n) : v;
+    } else return ev(s, n, f);
+    return !t || s->failed ? WRONG : val_of(V_TYPE, (void *)(uintptr_t)t);
+}
 /// The type that a text's `: list[int]` says.
 static const Type *type_at(Star *s, const Node *n, Val *f) {
-    Val v = ev(s, n, f);
+    if (low(s)) return NULL;
+    Val v = in_type(s, n, f);
     const Type *t = wrong(v) ? NULL : type_new(s, v);
     if (!t) told(s, n);
     return t;

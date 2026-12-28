@@ -119,8 +119,12 @@ FN(b_elems) {
 
 // ---- types
 static const Type ANY = {.what = TY_ANY}, BOOL = {.what = TY_BOOL}, INT = {.what = TY_INT}, FLOAT = {.what = TY_FLOAT}, STR = {.what = TY_STR}, NONE = {.what = TY_NONE}, STRUCT = {.what = TY_STRUCT}, TYPE = {.what = TY_TYPE},
-    LISTS = {.what = TY_LIST, .n = 1, .of = {&ANY}}, DICTS = {.what = TY_DICT, .n = 2, .of = {&ANY, &ANY}}, TUPLES = {.what = TY_TUPLE_OF, .n = 1, .of = {&ANY}};
-static const Type *type_try(Star *s, Val v) {
+    LISTS = {.what = TY_LIST, .n = 1, .of = (const Type *const[]){&ANY}}, DICTS = {.what = TY_DICT, .n = 2, .of = (const Type *const[]){&ANY, &ANY}}, TUPLES = {.what = TY_TUPLE_OF, .n = 1, .of = (const Type *const[]){&ANY}};
+/// Room for so many types.
+static const Type **types(Star *s, size_t n) { return star_in_room(s, (n + 1) * sizeof(const Type *)); }
+/// What a value is as a type. NULL: told.
+const Type *type_new(Star *s, Val v) {
+    if (low(s)) return NULL;
     if (v.kind == V_TYPE) return v.any;
     if (v.kind == V_NONE) return &NONE;
     if (v.kind == V_NATIVE && ((const Native *)v.any)->type) {
@@ -131,23 +135,29 @@ static const Type *type_try(Star *s, Val v) {
         o->what = TY_OTHER; o->name = t;
         return o;
     }
-    if (v.kind == V_TUPLE && tuple_of(v)->n <= 8) {
-        Type *o = star_in_room(s, sizeof *o);
-        o->what = TY_TUPLE; o->n = tuple_of(v)->n;
-        for (size_t i = 0; i < o->n; i++) { o->of[i] = type_try(s, tuple_of(v)->p[i]); if (!o->of[i]) return NULL; }
+    if (v.kind == V_TUPLE) {
+        Type *o = star_in_room(s, sizeof *o); const Type **of = types(s, tuple_of(v)->n);
+        o->what = TY_TUPLE; o->n = tuple_of(v)->n; o->of = of;
+        for (size_t i = 0; i < o->n; i++) { of[i] = type_new(s, tuple_of(v)->p[i]); if (!of[i]) return NULL; }
         return o;
     }
-    return NULL;
-}
-const Type *type_new(Star *s, Val v) {
-    const Type *t = low(s) ? NULL : type_try(s, v);
-    if (t || s->failed) return t;
+    // `[A, B]` is `A | B`.
+    if (v.kind == V_LIST && v.list->n > 1) {
+        const Type *t = type_new(s, v.list->p[0]);
+        for (size_t i = 1; t && i < v.list->n; i++) { const Type *b = type_new(s, v.list->p[i]); t = b ? type_either(s, t, b) : NULL; }
+        return s->failed ? NULL : t;
+    }
     if (v.kind == V_TEXT) star_fail(s, "String literals are not allowed in type expressions: `%v`", v);
     else if (v.kind == V_LIST) star_fail(s, "`[X]` cannot be used as type, perhaps you meant `list[X]`");
     else if (v.kind == V_DICT) star_fail(s, "`{A: B}` cannot be used as type, perhaps you meant `dict[A, B]`");
-    else star_fail(s, "Type `%v` is not a valid type annotation", v);
+    else {
+        const Native *m = NULL; Val said = v.kind == V_STRUCT || v.kind == V_SPACE ? get_attr(s, v, star_text(s, (Text){"type", 4}).text, &m) : UNSET;
+        if (said.kind == V_TEXT) star_fail(s, "Found `%v` instead of a valid type annotation. Perhaps you meant `\"%t\"`?", v, text_of(said.text));
+        else star_fail(s, "Type `%v` is not a valid type annotation", v);
+    }
     return NULL;
 }
+static bool is_type(Val v) { return v.kind == V_TYPE || (v.kind == V_NATIVE && ((const Native *)v.any)->type); }
 bool type_check(Star *s, const Type *t, Val v) {
     if (low(s) || !tick(s)) return false;
     switch (t->what) {
@@ -158,7 +168,7 @@ bool type_check(Star *s, const Type *t, Val v) {
         case TY_STR: return v.kind == V_TEXT;
         case TY_NONE: return v.kind == V_NONE;
         case TY_STRUCT: return v.kind == V_STRUCT;
-        case TY_TYPE: return type_try(s, v) != NULL;
+        case TY_TYPE: return v.kind == V_NONE || v.kind == V_TYPE || v.kind == V_NATIVE;
         case TY_FN: return v.kind == V_DEF || v.kind == V_NATIVE || v.kind == V_BOUND || v.kind == V_PARTIAL;
         case TY_OTHER: return !strcmp(star_type(v), t->name);
         case TY_UNION: for (size_t i = 0; i < t->n; i++) if (type_check(s, t->of[i], v)) return true; return false;
@@ -186,40 +196,72 @@ void put_type(Buf *b, const Type *t) {
 }
 /// Where a type stands in `A | B`, which is always told in the same order.
 static int rank(const Type *t) { static const int AT[] = {[TY_ANY] = 0, [TY_NONE] = 1, [TY_BOOL] = 1, [TY_FLOAT] = 1, [TY_INT] = 1, [TY_STR] = 1, [TY_OTHER] = 1, [TY_FN] = 7, [TY_TYPE] = 8, [TY_LIST] = 9, [TY_TUPLE_OF] = 10, [TY_TUPLE] = 10, [TY_DICT] = 11, [TY_STRUCT] = 12, [TY_UNION] = 13}; return AT[t->what]; }
-static bool after(const Type *a, const Type *b) {
+static int in_order(const Type *a, const Type *b);
+/// Lists of types, one beside the other: `cmp` of two slices.
+static int all_in_order(const Type *const *a, size_t n, const Type *const *b, size_t m) {
+    for (size_t i = 0; i < n && i < m; i++) { int is = in_order(a[i], b[i]); if (is) return is; }
+    return (n > m) - (n < m);
+}
+/// Within a list, a dict or a tuple of any length some come before all others.
+static int within(const Type *t) { static const int AT[] = {[TY_ANY] = 1, [TY_STR] = 2, [TY_INT] = 3, [TY_BOOL] = 4, [TY_NONE] = 5}; int at = (size_t)t->what < sizeof AT / sizeof *AT ? AT[t->what] : 0; return at ? at : 6; }
+/// Which of two types is told first; 0: they are the same.
+static int in_order(const Type *a, const Type *b) {
     static const char *const NAME[] = {[TY_NONE] = "NoneType", [TY_BOOL] = "bool", [TY_FLOAT] = "float", [TY_INT] = "int", [TY_STR] = "string", [TY_OTHER] = NULL};
-    if (rank(a) != rank(b) || rank(a) != 1) return rank(a) > rank(b);
-    return strcmp(a->what == TY_OTHER ? a->name : NAME[a->what], b->what == TY_OTHER ? b->name : NAME[b->what]) > 0;
+    if (a == b) return 0;
+    if (a->what == TY_UNION || b->what == TY_UNION) return all_in_order(a->what == TY_UNION ? a->of : &a, a->what == TY_UNION ? a->n : 1, b->what == TY_UNION ? b->of : &b, b->what == TY_UNION ? b->n : 1);
+    if (rank(a) != rank(b)) return rank(a) - rank(b);
+    if (rank(a) == 1) return strcmp(a->what == TY_OTHER ? a->name : NAME[a->what], b->what == TY_OTHER ? b->name : NAME[b->what]);
+    if (a->what != b->what) return a->what == TY_TUPLE ? -1 : 1;
+    for (size_t i = 0; a->what != TY_TUPLE && i < a->n; i++) {
+        int is = within(a->of[i]) - within(b->of[i]);
+        if (is || (is = in_order(a->of[i], b->of[i]))) return is;
+    }
+    return a->what == TY_TUPLE ? all_in_order(a->of, a->n, b->of, b->n) : 0;
 }
-static bool alike(const Type *a, const Type *b) { if (a == b) return true; if (a->what != b->what || a->n != b->n || a->name != b->name) return false; for (size_t i = 0; i < a->n; i++) if (!alike(a->of[i], b->of[i])) return false; return true; }
-static void joins(Type *u, const Type *t) {
-    if (t->what == TY_UNION) { for (size_t i = 0; i < t->n; i++) joins(u, t->of[i]); return; }
-    if (t->what == TY_ANY || (u->n && u->of[0]->what == TY_ANY) || u->n == 8) { u->of[0] = &ANY; u->n = 1; return; }
-    size_t at = u->n;
-    for (size_t i = 0; i < u->n; i++) if (alike(u->of[i], t)) return;
-    u->n++;
-    for (; at && after(u->of[at - 1], t); at--) u->of[at] = u->of[at - 1];
-    u->of[at] = t;
+/// `A | B`: each kind once, in order; two lists, and two dicts, are one of what either holds.
+const Type *type_either(Star *s, const Type *x, const Type *y) {
+    if (low(s) || !tick(s)) return &ANY;
+    if (x->what == TY_ANY || y->what == TY_ANY) return &ANY;
+    if (!in_order(x, y)) return x;
+    const Type *const by[] = {x, y}; size_t n = 0, k = 0;
+    const Type **all = types(s, (x->what == TY_UNION ? x->n : 1) + (y->what == TY_UNION ? y->n : 1));
+    for (size_t j = 0; j < 2; j++) for (size_t i = 0; i < (by[j]->what == TY_UNION ? by[j]->n : 1); i++) {
+        const Type *t = by[j]->what == TY_UNION ? by[j]->of[i] : by[j]; size_t at = n; int is = 1;
+        while (at && (is = in_order(all[at - 1], t)) > 0) at--;
+        if (at && !is) continue;
+        for (size_t m = n; m > at; m--) all[m] = all[m - 1];
+        all[at] = t; n++;
+    }
+    for (size_t i = 0; i < n; i++) {
+        const Type *t = all[i], *had = k ? all[k - 1] : NULL;
+        if (!had || had->what != t->what || (t->what != TY_LIST && t->what != TY_DICT)) { all[k++] = t; continue; }
+        Type *o = star_in_room(s, sizeof *o); const Type **of = types(s, t->n);
+        *o = (Type){.what = t->what, .n = t->n, .of = of};
+        for (size_t j = 0; j < t->n; j++) of[j] = type_either(s, had->of[j], t->of[j]);
+        all[k - 1] = o;
+    }
+    if (k == 1) return all[0];
+    Type *u = star_in_room(s, sizeof *u);
+    *u = (Type){.what = TY_UNION, .n = k, .of = all};
+    return u;
 }
-static bool is_type(Val v) { return v.kind == V_TYPE || (v.kind == V_NATIVE && ((const Native *)v.any)->type); }
 Val type_or(Star *s, Val a, Val b) {
     if (!is_type(a) && a.kind != V_NONE) return UNSET;
     const Type *x = type_new(s, a), *y = x ? type_new(s, b) : NULL;
     if (!y) return WRONG;
-    Type *u = star_in_room(s, sizeof *u);
-    u->what = TY_UNION;
-    joins(u, x); joins(u, y);
-    return val_of(V_TYPE, u->n == 1 ? (void *)(uintptr_t)u->of[0] : u);
+    const Type *u = type_either(s, x, y);
+    return s->failed ? WRONG : val_of(V_TYPE, (void *)(uintptr_t)u);
 }
 Val type_index(Star *s, Val of, Val a, Val b) {
     if (of.kind != V_NATIVE || !((const Native *)of.any)->type) return UNSET;
     const char *n = ((const Native *)of.any)->type;
-    Type *o = star_in_room(s, sizeof *o);
-    if (!strcmp(n, "list") && !given(b)) { o->what = TY_LIST; o->n = 1; o->of[0] = type_new(s, a); }
-    else if (!strcmp(n, "dict") && given(b)) { o->what = TY_DICT; o->n = 2; o->of[0] = type_new(s, a); o->of[1] = o->of[0] ? type_new(s, b) : NULL; }
+    Type *o = star_in_room(s, sizeof *o); const Type **of_ = types(s, 2);
+    o->of = of_;
+    if (!strcmp(n, "list") && !given(b)) { o->what = TY_LIST; o->n = 1; of_[0] = type_new(s, a); }
+    else if (!strcmp(n, "dict") && given(b)) { o->what = TY_DICT; o->n = 2; of_[0] = type_new(s, a); of_[1] = of_[0] ? type_new(s, b) : NULL; }
     else if (!strcmp(n, "tuple") && given(b)) {
         if (b.kind != V_ELLIPSIS) return star_fail(s, "`tuple[]` is implemented only for `tuple[T, ...]`");
-        o->what = TY_TUPLE_OF; o->n = 1; o->of[0] = type_new(s, a);
+        o->what = TY_TUPLE_OF; o->n = 1; of_[0] = type_new(s, a);
     } else return UNSET;
     return s->failed ? WRONG : val_of(V_TYPE, o);
 }
@@ -457,9 +499,14 @@ FN(f_bytes) {
 FN(f_partial) { UNUSED; Partial *p = star_in_room(s, sizeof *p); p->f = a[0]; p->pos = tuple_of(a[1]); p->named = a[2].dict; return val_of(V_PARTIAL, p); }
 
 // ---- json
-static bool put_json(Buf *b, Val v) {
+typedef struct Above { const void *of; const struct Above *up; size_t deep; } Above;
+/// `up`: what this one stands in, so that what holds itself is told. A round of more than a thousand ends where the stack does.
+static bool put_json(Buf *b, Val v, const Above *up) {
     Star *s = b->s;
     if (low(s) || !tick(s)) return false;
+    const bool holds = v.kind == V_LIST || v.kind == V_TUPLE || v.kind == V_DICT || v.kind == V_STRUCT;
+    const Above me = {holds ? v.any : NULL, up, up ? up->deep + 1 : 0};
+    if (holds && me.deep <= 1000) for (const Above *a = up; a; a = a->up) if (a->of == v.any) { star_fail(s, "Cycle detected when serializing value of type `%y` to JSON", v); return false; }
     switch (v.kind) {
         case V_NONE: put_s(b, "null"); return true;
         case V_BOOL: put_s(b, v.b ? "true" : "false"); return true;
@@ -496,7 +543,7 @@ static bool put_json(Buf *b, Val v) {
             const Val *p; size_t n;
             if (!star_items(s, v, &p, &n)) return false;
             put_c(b, '[');
-            for (size_t i = 0; i < n; i++) { if (i) put_c(b, ','); if (!put_json(b, p[i])) return false; }
+            for (size_t i = 0; i < n; i++) { if (i) put_c(b, ','); if (!put_json(b, p[i], &me)) return false; }
             put_c(b, ']'); return true;
         }
         case V_DICT: case V_STRUCT: case V_SPACE: {
@@ -508,10 +555,10 @@ static bool put_json(Buf *b, Val v) {
                 bool bare = is_num(p[i].key) || p[i].key.kind == V_BOOL;
                 if (p[i].key.kind != V_TEXT && !bare) { star_fail(s, "key must be a string"); return false; }
                 if (bare) put_c(b, '"');
-                if (!put_json(b, p[i].key)) return false;
+                if (!put_json(b, p[i].key, &me)) return false;
                 if (bare) put_c(b, '"');
                 put_c(b, ':');
-                if (!put_json(b, p[i].value)) return false;
+                if (!put_json(b, p[i].value, &me)) return false;
             }
             put_c(b, '}'); return true;
         }
@@ -519,8 +566,8 @@ static bool put_json(Buf *b, Val v) {
         default: star_fail(s, "Operation `serde::serialize` not supported on type `%y`", v); return false;
     }
 }
-bool star_json(Star *s, Val v, Text *out) { Buf b = {.s = s}; if (!put_json(&b, v) || s->failed) return false; *out = buf_text(&b); return true; }
-FN(f_encode) { UNUSED; Buf b = {.s = s}; return put_json(&b, a[0]) && !s->failed ? star_text(s, buf_text(&b)) : WRONG; }
+bool star_json(Star *s, Val v, Text *out) { Buf b = {.s = s}; if (!put_json(&b, v, NULL) || s->failed) return false; *out = buf_text(&b); return true; }
+FN(f_encode) { UNUSED; Buf b = {.s = s}; return put_json(&b, a[0], NULL) && !s->failed ? star_text(s, buf_text(&b)) : WRONG; }
 typedef struct { Star *s; Text t; size_t at; uint32_t deep; } Json;
 static Val json_wrong(Json *j, const char *why, size_t at) {
     int64_t line = 1, col = 0;
