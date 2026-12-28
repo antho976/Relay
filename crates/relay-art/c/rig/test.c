@@ -191,7 +191,10 @@ static void far_out(void) {
         PUSH(&m, o.from, 0);
         for (uint32_t b = 0; b < 2; b++) {
             float half = b ? 1.f : 3.f;
-            for (int c = 0; c < 8; c++) PUSH(&m, o.at, v3((c & 1 ? half : -half) + both(&s) * .3f + 3000.f, (c & 2 ? half : -half) + both(&s) * .3f - 5000.f, (c & 4 ? half : -half) + both(&s) * .3f + 9000.f));
+            for (int c = 0; c < 8; c++) {
+                float x = both(&s) * .3f, y = both(&s) * .3f, z = both(&s) * .3f;                   // by turns: among a call's arguments two compilers take them in another order
+                PUSH(&m, o.at, v3((c & 1 ? half : -half) + x + 3000.f, (c & 2 ? half : -half) + y - 5000.f, (c & 4 ? half : -half) + z + 9000.f));
+            }
             for (int f = 0; f < 12; f++) { for (int k = 0; k < 3; k++) PUSH(&m, o.corners, b * 8 + SIDE[f][k]); PUSH(&m, o.from, (uint32_t)o.corners.n); PUSH(&m, part, b); }
         }
         Pieces p = pieces_new(&m, &o, part, 2);
