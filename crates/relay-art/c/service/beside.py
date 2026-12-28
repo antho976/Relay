@@ -575,6 +575,7 @@ def card():
                 if d and d[1] <= 1 and d[0] * 100 <= d[2]: steps += 1; print(f"{what}: {k}: {d[0]} of {d[2]} numbers are one step apart")
                 else: other += 1; bad.append(f"{what}: {k}: {d or 'other files'} (how many numbers, by how much at most, of how many)")
         if many > 1: print(f"{what}: {len(said[0])} answers of the Rust in {many}, {len(said[1])} of the C, {'the same' if said[0] == said[1] else 'NOT THE SAME'}")
+        if os.environ.get("CARD_RECIPES"): time.sleep(7); print(f"{what[:120]}: held by the Rust {resident(open_[0][0].pid)} MB, by the C {resident(open_[1][0].pid)} MB")
         well()
     print(f"card: {by_card} answers of the card, {by_hand} of the processor; {files} files, {steps} of them a step apart in a few places, {other} otherwise")
     row = int(os.environ.get("ROW", 60))
@@ -601,6 +602,8 @@ def card():
             for (k, d), at in others.items(): print(f"{s.name}: {k} of many in a row: {d} (how many numbers, by how much at most, of how many) in {len(at)} of {row}")
             b = resident(open_[i][0].pid)
             print(f"{s.name}: {a} MB after 15 pictures, {b} MB after {15 + row}")
+            time.sleep(7)
+            print(f"{s.name}: {resident(open_[i][0].pid)} MB when it was left alone for a while")
             alike(f"{s.name}: holds no more after many", True, b <= a + 40)
             # Two at once, over one card.
             xs = [Line(open_[i][1]) for _ in range(2)]
