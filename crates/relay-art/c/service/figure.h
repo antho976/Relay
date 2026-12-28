@@ -32,7 +32,7 @@ Tree *service_traced(FigureCall *k, const FigWant *want, FigNotes *unmade, const
 bool service_figure(FigureCall *k, const char *rel, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade);             // the last two may be NULL
 /// A figure in a few lines: its size, its faults, a line a clip. `tree`: its bones too, however many.
 Tree *service_figure_said(FigureCall *k, const struct Figure *f, bool tree);
-/// A file (.glb, .fbx) in the same lines.
+/// A file (.glb, .fbx) in the same lines. NULL without `wrong` when it is one still thing: a .glb with neither bones nor clips.
 Tree *service_file_said(FigureCall *k, const char *rel);
 /// What a clip tells a game, a list; NULL for nothing.
 Tree *service_events(Mem *m, const struct Figure *f, size_t clip);

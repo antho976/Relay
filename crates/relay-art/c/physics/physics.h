@@ -13,6 +13,7 @@
 #include "physics/stuff.h"
 #include "recipe/recipe.h"
 #include "motion/move.h"
+#include "rig/mount.h"
 #include "dress/swung.h"
 
 // ---- world.c
@@ -243,6 +244,7 @@ typedef struct {
     /// Whether the asset has a stuff of its own for `mat` (glass on a lamp), and, unless `to` is NULL, that put on a material.
     bool (*onto)(void *of, Mem *m, const PhAsset *a, const char *mat, Json *to);
     NearAsk near;                                                        // starlib::nearest
+    const PlaceAsk *places;                                              // a place on what is worn, `upperarm_r:.27@76`; NULL: a chain hung there is refused
 } PhShop;
 /// Faces to be put on a figure, the asset they are of, and the bones they hang on by their place among the new ones.
 typedef struct { Mesh mesh; Hangs hangs; const PhAsset *built; } PhDress;

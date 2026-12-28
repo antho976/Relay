@@ -171,39 +171,6 @@ static Tree *build(Duty *a, const char *rel) {
 }
 Tree *duty_do_build(Duty *a) { const char *rel = duty_said(a, a->req, "recipe"); return rel ? build(a, rel) : WRONG(a, "build needs recipe"); }
 
-/// What src/rig/glb.rs refuses of a .glb before its mesh is read, and whether it has more than that mesh: bones, clips, or several things, which make
-/// it a figure. NULL: it is one still thing.
-static const char *still(Mem *m, const Bytes *b, bool *moves) {
-    *moves = false;
-    if (b->n < 20 || memcmp(b->p, "glTF", 4)) return "not a .glb";
-    uint32_t n = (uint32_t)b->p[12] | (uint32_t)b->p[13] << 8 | (uint32_t)b->p[14] << 16 | (uint32_t)b->p[15] << 24;
-    if (n > b->n - 20) return "cut short";
-    Json d;
-    JsonWrong w;
-    if (!json_read(m, b->p + 20, n, &d, &w)) return jot_word_of(m, jot_t(w.why));
-    const Json *l = json_get(&d, "extensionsRequired");
-    for (size_t i = 0; l && l->kind == JSON_LIST && i < l->n; i++) {
-        const Json *x = &l->list[i];
-        Text t = {x->text, x->n};
-        if (x->kind == JSON_TEXT && (jot_find(t, "draco") != SIZE_MAX || jot_find(t, "meshopt") != SIZE_MAX)) return jot_fmt(m, "it is packed with %.*s: export it without mesh compression", TREE_T(t));
-    }
-    const Json *own = json_get(&d, "asset"), *made = own ? json_get(own, "generator") : NULL;
-    l = json_get(&d, "images");
-    for (size_t i = 0; l && l->kind == JSON_LIST && i < l->n; i++) { const Json *v = json_get(&l->list[i], "bufferView"); uint64_t k; if ((!v || !json_u64(v, &k)) && !(made && json_is(made, "relay-art"))) return "its pictures are in other files: export it as one .glb"; }
-    const Json *skins = json_get(&d, "skins"), *clips = json_get(&d, "animations"), *nodes = json_get(&d, "nodes"), *meshes = json_get(&d, "meshes");
-    size_t many = 0;
-    for (size_t i = 0; nodes && nodes->kind == JSON_LIST && i < nodes->n; i++) {
-        const Json *k = json_get(&nodes->list[i], "mesh"), *mesh, *name;
-        uint64_t at;
-        if (!k || !json_u64(k, &at)) continue;
-        mesh = meshes ? json_at(meshes, at) : NULL;
-        name = mesh ? json_get(mesh, "name") : NULL;
-        if (!name || name->kind != JSON_TEXT) name = json_get(&nodes->list[i], "name");
-        many += !(name && name->kind == JSON_TEXT && jot_starts((Text){name->text, name->n}, "UCX_"));
-    }
-    *moves = (skins && skins->kind == JSON_LIST && skins->n) || (clips && clips->kind == JSON_LIST && clips->n) || many > 1;
-    return NULL;
-}
 /// A .glb from elsewhere, by the rules of its name.
 static Tree *glb(Duty *a, const char *rel) {
     Mem *m = a->m;
@@ -212,16 +179,12 @@ static Tree *glb(Duty *a, const char *rel) {
     Imported f;
     const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return NULL;
-    size_t n = strlen(rel);
     if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
-    bool moves = !strcasecmp(rel + n - 4, ".fbx");
-    if (!moves && (why = still(m, &b, &moves))) return WRONG(a, "%s: %s", rel, why);
-    if (moves) {
-        FigureCall *k = duty_figures(a);
-        Tree *v = service_file_said(k, rel);
-        if (!v) a->wrong = k->wrong;
-        return v;
-    }
+    // Read as a figure first, as the Rust does: that says what is wrong with the file, and whether it has bones or moves.
+    FigureCall *k = duty_figures(a);
+    Tree *moves = service_file_said(k, rel);
+    if (moves) return moves;
+    if (k->wrong) { a->wrong = k->wrong; return NULL; }
     const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
     why = import_glb(m, b.p, b.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &f);
     if (why) return WRONG(a, "%s", why);

@@ -337,9 +337,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         if (!bytes_of(r, t->of, &b, &why)) return fail(r, why);
         file = file ? file + 1 : t->of;
         name = ask_say(r->m, "%.*s", (int)(strlen(file) - 4), file);
-        if (strcasestr(file, ".fbx")) return a_file(r, t, name, &b, to, notes);
-        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return strncmp(why, "not in C yet", 12) ? fail(r, ask_say(r->m, "%s: %s", t->of, why)) : a_file(r, t, name, &b, to, notes);
-        to->model = out;
+        return a_file(r, t, name, &b, to, notes);
     } else {
         size_t n = strlen(t->of);
         if (n > 5 && !strcmp(t->of + n - 5, ".star")) {
@@ -370,8 +368,6 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         for (size_t i = 0; i < loose.n; i++) PUSH(r->m, *notes, ask_say(r->m, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
         return true;
     }
-    *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
-    return true;
 }
 /// What an ask says of materials, laid over what they are: `"*"` first, then each by its name.
 static bool dress(Reader *r, LookMats *mats, const NamedMats *says, Flags *used) {
@@ -696,7 +692,8 @@ static Notes broken_in(const Set *s, const Ask *ask) {
     for (size_t i = 0; i < s->given.n; i++) {
         const Given *g = &s->given.p[i];
         int clip = -1;
-        if (g->beside || !g->ask.seen || !g->model->body || !draw_clip(m, NULL, g, ask, &clip, &why)) continue;
+        // Only a figure's: a thing that stands still has a body too, of another kind.
+        if (g->beside || !g->ask.seen || !AT(s->bodies, i) || !draw_clip(m, NULL, g, ask, &clip, &why)) continue;
         Notes l;
         if (ask->has_sheet || ask->has_video) {
             const struct Figure *f = AT(s->bodies, i);

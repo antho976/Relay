@@ -76,7 +76,8 @@ static bool told(const struct FigHangs *h, const PhWrong *w, bool ok, RSpan *at,
 }
 
 bool fig_hung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMade *made, RSpan *at, const char **why) {
-    struct FigHangs h = {.m = m, .n = n, .maps = &made->maps}; PhShop shop = shop_of(&h); PhHanged out; PhWrong w = {0}; size_t cap = 0;
+    struct FigHangs h = {.m = m, .n = n, .maps = &made->maps}; PhShop shop = shop_of(&h); const PlaceAsk places = fig_places(m, f, n->near); PhHanged out; PhWrong w = {0}; size_t cap = 0;
+    shop.places = &places;
     // Hair has not grown yet, so nothing of it is in the way.
     if (!told(&h, &w, phys_hanged(m, f, f, r->hung, &shop, n->threads, &out, &w), at, why)) return false;
     phys_onto(m, &out, f, &shop);

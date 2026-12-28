@@ -26,7 +26,7 @@ static const char *opened(Mem *m, const Bytes *b, Tree **doc, const uint8_t **bi
     size_t long_ = word_at(b->p + 12), left;
     if (long_ > b->n - 20) return BAD "cut short";
     *doc = jot_read(m, (Text){(const char *)b->p + 20, long_}, &w);
-    if (!*doc) return jot_fmt(m, BAD "%s", w.why);
+    if (!*doc) return w.line ? jot_fmt(m, BAD "%s at line %zu column %zu", w.why, w.line, w.column) : jot_fmt(m, BAD "%s", w.why);
     if (b->n < 28 + long_) return NULL;
     left = b->n - 28 - long_;
     *n = word_at(b->p + 20 + long_);
