@@ -282,9 +282,9 @@ As with a build script, whoever writes `art.toml` says what runs.
 
 | Model | Raw | What was mended | Processor time |
 |---|---|---|---|
-| Beagle (TripoSG) | 30,000 | nothing | 11 s |
-| Griffin's head | 30,000 | 469 open edges | 10 s |
-| Rubber boots (TRELLIS) | 30,000 | 1,671 open edges, 2 shut hollows | 12 s |
+| Beagle (TripoSG) | 30,000 | nothing | 13 s |
+| Griffin's head | 30,000 | 469 open edges | 15 s |
+| Rubber boots (TRELLIS) | 30,000 | 1,671 open edges, 2 shut hollows | 18 s |
 | Lantern (TRELLIS) | 30,000 | 3,144 open edges, 2 inner pieces | 27 s |
 
 ## Characters

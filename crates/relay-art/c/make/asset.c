@@ -411,7 +411,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
             const RPart *p = &a->parts.p[i];
             Mesh own = mesh_copy(w->m, parts.p[i]);
             // A model from outside may have few faces, or many small ones with a box's few beside them: what is within its number stays as it is, and
-            // the rest is thinned and painted well only when all of them are small. One of flat sides (few faces for its size) keeps its edges.
+            // the rest is thinned and painted well only when all of them are small. One of flat sides (few faces, and long ones) keeps its edges.
             RTexts files = {0};
             recipe_adopted(w->m, &p->shape, &files);
             Box3 box;
@@ -421,7 +421,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
             if (files.n && !few && !p->inside.is && mesh_box(&own, &box)) {
                 Net even = net_of(w->m, &own, w->threads);
                 net_split(w->m, &even, len(sub(box.hi, box.lo)) / 150.f, w->threads);
-                if (even.tris.n > had * 3 && solid_fewer(w->m, &own, AT(counts, i), 0.f, &flat)) flat = (Mesh){0};
+                if (had <= 5000 && even.tris.n > had * 3 && solid_fewer(w->m, &own, AT(counts, i), 0.f, &flat)) flat = (Mesh){0};
                 own = net_mesh(w->m, &even);
                 Floats inner = {0};
                 SIZED(w->m, inner, faces_of(&own));

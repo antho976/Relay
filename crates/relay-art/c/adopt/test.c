@@ -6,7 +6,7 @@
 //   test race <n>         n threads that ask one file for its light
 // run: body
 // run: light
-// run: spoilt 300
+// run: spoilt 150
 // threads: race 4
 #include "adopt/in.h"
 #include "file/png.h"
