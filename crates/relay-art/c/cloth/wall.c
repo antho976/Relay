@@ -2,6 +2,9 @@
 #include <stdatomic.h>
 #include "cloth/in.h"
 
+/// How deep the nearest face is taken at its word, metres.
+static const double SINKS = 0.004;
+
 typedef struct { V3 n[7]; } Ways;                     // a triangle's face, its edges ab, bc, ca and its corners a, b, c: the way out at each
 LIST(Ways, WayList);
 struct ClothWall {
@@ -167,9 +170,10 @@ bool cloth_wall_look(const ClothWall *w, D3 p, float far, double *d, D3 *at, D3 
     D3 q = wide(near.at), off = dsub(p, q);
     double l = dlen(off);
     D3 n = wide(AT(w->ways, near.tri).n[feature(&AT(w->tree.tris, near.tri), narrow(q))]);
-    // By the nearest face alone a place beside a hole, as in the skin left out under armour, may be told it is deep inside where there
-    // is only air: that far in, all of it must go round the place.
-    bool inside = w->closed && ddot(off, n) < 0. && (l < 0.02 || in_all(w, narrow(p)));
+    // By the nearest face alone a place beside a hole, as in the skin left out under armour, or out over a face that a skin wrapped round the hem
+    // of a mail shirt has folded over there, may be told it is deep inside where there is only air: further in than cloth sinks as it falls, all of
+    // it must go round the place.
+    bool inside = w->closed && ddot(off, n) < 0. && (l < SINKS || in_all(w, narrow(p)));
     *way = l > 1e-6 ? dmul(off, (inside ? -1. : 1.) / l) : n;
     *d = inside ? -l : l;
     *at = q;

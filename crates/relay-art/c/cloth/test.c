@@ -5,6 +5,8 @@
 //   test wear <n>     clothes on a made-up body on n threads: each kind cut, let fall, trimmed with all there is, and swaying
 //   test spoilt <n>   the same coarse and in a hurry, with numbers and words no recipe would let through: each is made or told what is wrong
 //   test whole        buttons of faces with four corners, a hole of kilometres, a hem that comes down too low
+//   test fork         what is kept free between two legs ends under the body, and the skin round a body stays round it, whichever faces it has;
+//                     and one face folded over does not say what is in the flesh
 //   test sewn         cloth in every fold there is, and rows, ribbons and straps along it
 // run: falls
 // run: whole
@@ -12,6 +14,7 @@
 // run: wear 1
 // run: spoilt 24
 // run: sewn
+// run: fork
 // threads: race 4
 // threads: wear 8
 #include <stdio.h>
@@ -477,6 +480,75 @@ static int sewn(void) {
     return made < 25;
 }
 
+/// The underside of two thighs that meet in a crease, lowest at the front; `flat`: a few faces of the crease look straight down further back.
+static double under_at(double x, double y, bool flat) {
+    const double crease = 0.87 + 0.3 * fabs(y + 0.04), off = fabs(x);
+    return flat && y > 0.025 && y < 0.055 && off < 0.012 ? crease - 0.4 * off : crease - least(4. * off, 0.45);
+}
+/// Over a face that looks the wrong way, as one of a skin wrapped round a hem that is folded over, cloth in the air was told it was in the flesh, and
+/// drawn in there: how far a place is in a block tells the block, not that one face.
+static int folded(Mem *m) {
+    enum { SIDE = 10 };
+    V3s at = {0}; Tris tris = {0};
+    // A block 20 cm wide, each side in squares, its points put together by their places.
+    for (int axis = 0; axis < 3; axis++) for (int far = 0; far < 2; far++) for (int i = 0; i < SIDE; i++) for (int j = 0; j < SIDE; j++) {
+        const uint32_t a = (uint32_t)at.n;
+        for (int k = 0; k < 4; k++) { V3 p; p.c[axis] = far ? 0.1f : -0.1f; p.c[(axis + 1) % 3] = 0.02f * (float)(i + (k == 1 || k == 2)) - 0.1f; p.c[(axis + 2) % 3] = 0.02f * (float)(j + (k > 1)) - 0.1f; PUSH(m, at, p); }
+        for (uint32_t k = 1; k < 3; k++) PUSH(m, tris, far ? ((Tri){{a, a + k, a + k + 1}}) : ((Tri){{a, a + k + 1, a + k}}));
+    }
+    const uint32_t a = (uint32_t)at.n;
+    PUSH(m, at, v3(-0.01f, -0.01f, 0.1015f)); PUSH(m, at, v3(0.f, 0.012f, 0.1015f)); PUSH(m, at, v3(0.01f, -0.01f, 0.1015f));
+    PUSH(m, tris, ((Tri){{a, a + 1, a + 2}}));
+    const Mesh block = mesh_of_tris(m, at, tris);
+    const ClothWall *w = cloth_wall(m, &block, 1);
+    int bad = !cloth_wall_closed(w);
+    static const double UP[] = {0.007, 0.012, 0.018, -0.006, -0.012, -0.03};
+    for (size_t i = 0; i < sizeof UP / sizeof *UP; i++) {
+        double d = 0.; D3 on_, way;
+        if (!cloth_wall_look(w, d3(0., 0., 0.1 + UP[i]), 0.06f, &d, &on_, &way) || (d < 0.) != (UP[i] < 0.) || !(way.c[2] > 0.)) { printf("%.0f mm over a block is told to be %.1f mm off it\n", UP[i] * 1e3, d * 1e3); bad = 1; }
+    }
+    return bad;
+}
+/// A body made with few triangles has whichever faces its thinning left it. By one that chanced to look down, well above the lowest of the body, the
+/// skin before it was taken for something between the legs and cut away: the inside of the body was outside then, and trousers were cut within it.
+static int fork_(void) {
+    Mem first;
+    mem_open(&first);
+    int bad = folded(&first);
+    mem_close(&first);
+    for (int flat = 0; flat < 2; flat++) for (int by = 1; by < 4; by++) {
+        const int nx = 32 / by, ny = 20 / by;
+        const uint32_t row = (uint32_t)nx + 1, many = row * ((uint32_t)ny + 1);
+        Mem mem;
+        mem_open(&mem);
+        Mem *m = &mem;
+        V3s at = {0}; Tris tris = {0};
+        for (int top = 0; top < 2; top++) for (int j = 0; j <= ny; j++) for (int i = 0; i <= nx; i++) {
+            const double x = 0.32 * i / nx - 0.16, y = 0.2 * j / ny - 0.1;
+            PUSH(m, at, v3((float)x, (float)y, top ? 1.1f : (float)under_at(x, y, flat)));
+        }
+        #define QUAD(a, b, c, d) do { PUSH(m, tris, ((Tri){{a, b, c}})); PUSH(m, tris, ((Tri){{a, c, d}})); } while (0)
+        for (uint32_t j = 0; j < (uint32_t)ny; j++) for (uint32_t i = 0; i < (uint32_t)nx; i++) { const uint32_t a = j * row + i, t = a + many; QUAD(a, a + row, a + row + 1, a + 1); QUAD(t, t + 1, t + row + 1, t + row); }
+        for (uint32_t i = 0; i < (uint32_t)nx; i++) { const uint32_t a = i, b = (uint32_t)ny * row + i; QUAD(a, a + 1, a + 1 + many, a + many); QUAD(b + 1, b, b + many, b + 1 + many); }
+        for (uint32_t j = 0; j < (uint32_t)ny; j++) { const uint32_t a = j * row, b = a + (uint32_t)nx; QUAD(a + row, a, a + many, a + row + many); QUAD(b, b + row, b + row + many, b + many); }
+        #undef QUAD
+        Tri3s faces = {0}; Flags keep = {0}; LegsBetween legs; Mesh skin;
+        const D3 hips[2] = {{{-0.09, 0., 0.96}}, {{0.09, 0., 0.96}}};
+        for (size_t t = 0; t < tris.n; t++) { const uint32_t *v = tris.p[t].v; PUSH(m, faces, ((Tri3){{AT(at, v[0]), AT(at, v[1]), AT(at, v[2])}})); }
+        if (!cloth_between(hips, faces, &legs)) return 1;
+        for (size_t t = 0; t < faces.n; t++) PUSH(m, keep, !cloth_across(&legs, &faces.p[t]));
+        const Mesh whole_ = mesh_of_tris(m, at, tris), left = mesh_keep(m, &whole_, keep);
+        if (cloth_wrapped(m, &left, 0., NULL, &legs, 2, &skin)) return 1;
+        size_t within_ = 0;
+        for (size_t v = 0; v < skin.at.n; v++) { const D3 p = wide(skin.at.p[v]); within_ += fabs(p.c[0]) > 0.03 && fabs(p.c[0]) < 0.13 && fabs(p.c[1]) < 0.07 && p.c[2] < 1.07 && p.c[2] > under_at(p.c[0], p.c[1], flat) + 0.04; }
+        printf("%d x %d faces%s: free up to %.3f, %zu of %zu points of its skin in the flesh\n", nx, ny, flat ? ", some flat" : "", legs.top, within_, skin.at.n);
+        // Lowest in the middle at 0.87, or between the two rows of a coarse one that are next to that.
+        if (legs.top > 0.8755 || within_) { printf("into the body\n"); bad = 1; }
+        mem_close(&mem);
+    }
+    return bad;
+}
+
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
     if (n > 1 && !strcmp(arg[1], "whole")) return hangs();
@@ -485,5 +557,6 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "wear")) return wear((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoilt((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "sewn")) return sewn();
+    if (n > 1 && !strcmp(arg[1], "fork")) return fork_();
     return 2;
 }

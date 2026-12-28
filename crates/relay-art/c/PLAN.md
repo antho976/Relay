@@ -168,6 +168,8 @@ were read as triangles before they were cut into them and came out scrambled (`p
 asked the wrong body for its height (mod.rs). Handed in: where a name is on a body and a spot of a recipe (`ClothAsk`), the lines cloth is sewn along
 and the frill's garment (`ClothSewing`: star_lines.rs, star_panel.rs), a row's solid as a mesh, a strap's leather with its buckle (`ClothMake.strap`: forge/join.rs).
 Not here: what the recipe calls (star_cloth, _sew, _suit, _fitted), which want a figure in call/, and src/rig's dress and harness.
+What is kept free between two legs never goes up into the body, whichever few faces it has there (`under_side`): the Rust cuts the body's underside away and lays
+trousers within it; and further than 4 mm in (the Rust: 20) a place is in a body only where all of it goes round it, not by its nearest face alone.
 
 Where vehicle is not the Rust, on purpose: the last three made are not kept (whoever calls keeps them); `f.vehicle` and `forge.vehicle` belong to
 call/. Handed in: fewer triangles (`solid_fewer`) and the ready materials with their grain (`VehicleMats`). delaunay: points of 1e75 and
