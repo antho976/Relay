@@ -14,6 +14,7 @@ static Tree *line(Mem *m, const BuiltOne *o, const CheckSaid *c) {
     jot_set(m, v, "cached", jot_bool(m, o->cached));
     jot_set(m, v, "ms", jot_real(m, duty_round2(o->ms)));
     if (o->built->far.n) { Tree *l = jot_list(m); for (size_t i = 0; i < o->built->far.n; i++) jot_push(m, l, jot_whole(m, (int64_t)o->built->far.p[i].tris)); jot_set(m, v, "lods", l); }
+    if (o->built->cloth.n) { Tree *l = jot_list(m); for (size_t i = 0; i < o->built->cloth.n; i++) { const ClothTold *c = &o->built->cloth.p[i]; jot_push(m, l, service_cloth_said(m, c->points, c->seconds, c->settled, c->speed_mm, c->stretch, c->inside_mm, c->crossings)); } jot_set(m, v, "cloth", l); }
     if (o->built->painted) jot_set(m, v, "texture", duty_maps_told(m, &o->built->maps));
     if (c->findings.n) jot_set(m, v, "findings", check_findings(m, &c->findings));
     return v;

@@ -1,5 +1,6 @@
 // What the files of c/make share.
 #pragma once
+#include "cloth/told.h"
 #include "make/all.h"
 #include "make/make.h"
 #include "room/room.h"
@@ -61,6 +62,8 @@ WorldNeeds make_world(MakeNeeds *n, unsigned threads);           // what a world
 /// Cloth, and bodies it falls on, for `said`'s assets and figures (figure.c); not before `n` has its files.
 void make_cloths(MakeNeeds *n, const CallStore *said);
 void make_cloths_done(MakeNeeds *n);
+/// Of each cloth in the asset, once it is made. `out` lies in `m`, its words as long as `n`.
+void make_cloths_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, ClothTolds *out);
 /// What `texture(high=)` lays over a figure, one mesh of all of it (asset.c). `names`: the slots, those of `mats` first.
 Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at);
 /// A hat, made to the head of the body it is for.

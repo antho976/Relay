@@ -177,6 +177,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     c->with.cloths = fig_cloths(&c->with);
     needs->cloth = c;
 }
+void make_cloths_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, ClothTolds *out) { for (size_t i = 0; n->cloth && i < a->parts.n; i++) fig_cloth_told(n->cloth->with.cloths, m, &a->parts.p[i].shape, i, out); }
 void make_cloths_done(MakeNeeds *n) { if (n->cloth) fig_cloths_done(n->cloth->with.cloths); n->cloth = NULL; }
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
     if (!n->cloth) return CALL_LATER "cloth here";

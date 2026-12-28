@@ -36,6 +36,7 @@ struct Built {
     Bytes glb;
     BuiltFars far;              // sparser versions, the nearest first
     BuiltPieces pieces;         // what it breaks in, each with where it stood
+    ClothTolds cloth;           // how each in it fell; none of a piece
     RStuffs stuffs;             // what its materials are beyond their pictures
     Report report;
     BuiltLooks looks;
