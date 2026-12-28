@@ -330,11 +330,30 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
   glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
   A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.
 
+## Memory, before and after (27 Dec)
+Most held at once, in MB: what lies in memory and what the PC had put on its disk (swap) together, looked at all the time; memory alone says too little on a full PC. Pictures:
+`--local render`, 2 samples, by the processor, one reading each. Every picture and file is the same before and after.
+
+| | C before | C now | the Rust | |
+|---|---|---|---|---|
+| street, its picture | 7,594 | 4,396 | 4,076 | the same picture |
+| dawn | 11,673 | 5,331 | 5,755 | the same picture |
+| dusk | 9,405 | 4,413 | 4,307 | 89 of 1,440,000 points differ, by 4 of 255 at most: not looked into; its land is one of those left to chance in the Rust (above) |
+| wood | 11,544 | 4,520 | 5,979 | the same picture |
+| valley | stopped at a limit of 9 GB | 5,540 | 6,406 | the same picture |
+| saint, its picture Mist | over 10 GB | 3,663 | 4,506 | the same picture |
+| saint, built | stopped at 9 GB | 1,689 (without swap) | 4,942 | the 7 models the same |
+| all sorts at once (m1) | 1,397 | 592 | refused by its own checks | |
+| an officer in uniform (w4) | 2,402 | 800 | | |
+| a person, painted (p1) | 768 | 350 | | |
+| shoes, gloves, a clip (clad) | 580 | 352 | | |
+
+Where it went: a figure kept all that its steps made on the way till it was done; a place built its assets for the level and once more for its picture, and a scene kept trees, files and
+unpacked pictures it was done with. Now a step has a `Mem` of its own and hands out what its result reaches (`MEM_KEEP`, `MEM_SIFT`). c/fig/test.c `held` makes a clothed figure under a
+limit: 349 MB of ours, 634 when nothing is let go, the limit 490.
+
 ## Slower than the Rust, for later
-- memory (`--local render`, a recipe's own picture at 96 x 54, draft, by the processor; most at once, the Rust and the C): wood 3.2 and 6.7 GB, dawn 2.8 and 6.4, dusk 2.3 and 4.7,
-  valley 4.0 and 7.6, street 3.2 and 5.7, brook 1.3 and 1.5, rooms the same; saint's Mist 3.5 and over 10. Not the card's: it was not asked. Where it goes was not looked into.
-- Places, whole programs: dawn's picture takes 6.6 GB where the Rust takes 3.9, valley 6.4 (3.8), wood 5.1 (3.0): assets are built for the level and once more, painted, for the
-  picture, where the Rust's cache has one mesh for both. Their times 1.7 to 3.7 times the Rust's (the two not at once, the PC full), exports of dusk and wood 2.2 times.
+- Places, whole programs: their times 1.7 to 3.7 times the Rust's when first read (the two not at once, the PC full), exports of dusk and wood 2.2 times.
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
 - figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
@@ -342,7 +361,6 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
 - A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
-- figure, memory: recipes/saint.star takes over 9 GB in the C where the Rust says about 2 (what is made on the way is kept until the figure is done), so it was stopped and is not held against the Rust.
 - service, an export after its build in another process (`--local`): figures and most assets are made anew, where the Rust takes them from its disk: acting.star 50 s for 1.2 s, rooms.star 308 s for
   8.7 s, robots.star 50 s for 2.6 s. Figures are not kept by a daemon either. What comes out is the same, byte for byte. The first thing to mend for whoever works with the tool.
 
