@@ -343,13 +343,13 @@ def recipes():
     for s in sides: shutil.copytree(CRATE + "/recipes", s.root + "/recipes", dirs_exist_ok=True)
     for f in names:
         r, n, late = "recipes/" + f, len(told), LATER[0]
-        a, _ = both(f"build {f}", lambda s: (lambda r: (r[0], re.sub(r'"(cached|unfinished)":(true|false),', "", r[1]), r[2]))(s.run(["--local", "build", r], timeout=900)))
+        a, _ = both(f"build {f}", lambda s: (lambda r: (r[0], re.sub(r'"(cached|unfinished)":(true|false),', "", r[1]), r[2]))(s.run(["--local", "build", r], timeout=int(os.environ.get("LONG", 900)))))
         all_ = re.findall(r'"asset":"([^"]+)"', a[1])
         asks = [["view", r, x, "--size", "160"] for x in all_[:12]] + [["view", r, x, "--size", "160", "--overlay", "parts"] for x in all_[:3]] + [["render", r, json.dumps({"of": [x], "size": 64, "samples": 2})] for x in all_[:3]]
         asks += [["review", r, "asset=" + x] for x in all_[:3]] + [["snap", r, "label=a"], ["snap", r, "label=b"], ["query", r, '{"parts": "all"}'], ["film", r, "size=64", "frames=2"]]
         # Every picture the recipe itself asks for, small: what it says of all that is in it with them.
         asks += [["render", r, json.dumps({"name": x, "size": [48, 27], "samples": 2, "draft": True})] for x in re.findall(r'^render\("([^"]+)"', open(CRATE + "/" + r).read(), re.M)]
-        for x in asks: both(" ".join(x), lambda s: s.run(["--local", *x], timeout=900))
+        for x in asks: both(" ".join(x), lambda s: s.run(["--local", *x], timeout=int(os.environ.get("LONG", 900))))
         print(f"{f}: {len(all_)} things, {len(told) - n} held, {LATER[0] - late} not in C yet; {len(re.findall("with nothing that holds it", "".join(HEARD)))} notes of what nothing holds", flush=True); HEARD.clear()
     same_files("recipes")
 
@@ -399,7 +399,7 @@ def moved_ready():
     r = sides[0]
     for n in MOVES:
         if not os.path.exists(f"{kept}/{n}.glb"):
-            c, o, e = r.run(["--local", "convert", "moves.star", "made.glb", "figure=" + n], timeout=900)
+            c, o, e = r.run(["--local", "convert", "moves.star", "made.glb", "figure=" + n], timeout=int(os.environ.get("LONG", 900)))
             if c: raise SystemExit(f"{n} was not made: {o} {e}")
             os.replace(r.root + "/made.glb", f"{kept}/{n}.new"); os.replace(f"{kept}/{n}.new", f"{kept}/{n}.glb")
     for s in sides: shutil.rmtree(s.root + "/.relay-art", ignore_errors=True)
@@ -435,7 +435,7 @@ def held(asks, **env):
     # ASK=a|b: only those with one of these in them.
     only = [a for a in os.environ.get("ASK", "").split("|") if a]
     for w in asks:
-        if not only or any(a in " ".join(w) for a in only): both(" ".join(w), lambda s: s.run(["--local", *w], timeout=900, **env))
+        if not only or any(a in " ".join(w) for a in only): both(" ".join(w), lambda s: s.run(["--local", *w], timeout=int(os.environ.get("LONG", 900)), **env))
 def moved():
     """What moves: `rig`, `film` of a figure, `convert`, of files. The real ffmpeg, one that hands back what it is given, one that fails, and none."""
     odd = moved_ready()
@@ -480,7 +480,7 @@ def bodies():
     same_files("bodies")
 def weighed_asks(path, own, clip, bone, odd=True):
     """What is asked of one body with bones as a thing to judge: a file, or a recipe's figure by the words that name it. Its parts are asked for first, for the questions about two of them."""
-    said = json.loads(re.sub(r'(": ?)([,}])', r"\1 0\2", sides[0].run(["--local", "query", path, j({"parts": True, **own})], timeout=900)[1]))
+    said = json.loads(re.sub(r'(": ?)([,}])', r"\1 0\2", sides[0].run(["--local", "query", path, j({"parts": True, **own})], timeout=int(os.environ.get("LONG", 900)))[1]))
     names = [r[0] for r in said.get("parts", [])] or ["skin"]
     a, b, c = names[0], names[-1], names[len(names) // 2]
     q = lambda **v: ["query", path, j({**v, **own})]
