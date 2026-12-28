@@ -172,7 +172,7 @@ static int bodies(int n) {
             SeePhoto p;
             V2 on;
             h = hashed(floats(h, &f.p[k].worth, 1), f.p[k].text, strlen(f.p[k].text));
-            if (k < 3 && fault_close(&m, s, &b, &f.p[k], 24, 2, &p, &on)) h = floats(hashed(h, p.px.p, p.px.n * 4), on.c, 2);
+            if (k < 3 && fault_close(&m, star, &b, &f.p[k], 24, 2, &p, &on)) h = floats(hashed(h, p.px.p, p.px.n * 4), on.c, 2);
         }
         faults += f.n;
         h = said(&m, h, cost[0]);

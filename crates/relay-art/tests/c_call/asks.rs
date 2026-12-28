@@ -45,6 +45,7 @@ const FX: &str = "effect(\"Orb\", \"orb\", size=.3)\neffect(\"Ring\", \"ring\")\
 const BODY: &str = r#"
 t = Asset("SM_Burst")
 t.box((.4, .4, .4), (0, 0, .2), "Oak")
+t.texture({"Oak": tex.like("wood")}, size=64)
 t.done(shatter=shatter(3))
 w = Figure("SK_Worm")
 w.bone("root", at=(0, 0, 0))

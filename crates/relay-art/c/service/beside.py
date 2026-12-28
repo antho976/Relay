@@ -36,6 +36,7 @@ class Side:
     def plain(self, s):
         s = s.replace(self.top, "{TOP}").replace(os.path.basename(self.program) + "-", "relay-art-")
         # Where a clip's seconds and all other numbers are to be the same, only how long the call took is not.
+        if self.exact: s = re.sub(r',\s*"time": ?"\d+ s: [^"]*"', "", s)          # told only of what took long
         if self.exact: return re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", re.sub(r'("(?:ms|scene_mb|render_ms)": ?)[-0-9.e+]+', r"\1", s))
         s = re.sub(r'("(?:ms|eval_ms|paint_ms|uptime_s|draw_ms|encode_ms|render_ms|memory_mb|in_use_mb|gb|pid|seconds|things)": ?)[-0-9.e+]+', r"\1", s)
         s = re.sub(r'("(?:parts|assets)": ?\{"entries": ?)\d+(, ?"bytes": ?)\d+(, ?"hits": ?)\d+(, ?"misses": ?)\d+', r"\1\2\3\4", s)
@@ -537,6 +538,7 @@ def weighed_real():
         rel, who, clip = (w.split(":") + [None, None])[:3]
         for s in sides: shutil.copytree(os.path.join(CRATE, os.path.dirname(rel)), os.path.join(s.root, os.path.dirname(rel)), dirs_exist_ok=True)
         held(weighed_asks(rel, {"figure": who}, clip or None, "head", False) + [["snap", rel]])
+        print(f"{w}: so far {len(told)} held, {len(bad)} unlike", flush=True)
     same_files("weighed real")
 def reached():
     """What was once said to be not in C yet, or is the nearest to it: places on a bone of a thing that stands still, skin over what is scanned, one piece of what was burst, figures beside things and files, and what is asked of a recipe's figure where an asset is meant."""
@@ -548,11 +550,13 @@ def reached():
     spots = ("SM_A+0,0,.1", "SM_A:.5", "SM_A@90", "SM_Burst_S01+0,.1,.1", "SM_Burst_S01@30", "root+0,0,.1", "hand_r+0,0,.1", "c:.5@20", "c+0,.1,0", "Nod")
     held([["check", "odd.star"]] + [look([o, "crate.glb"], w) for o in ("SM_A", "SM_Burst_S01", "SM_Hat", "SK_W", {"of": "SK_W", "clip": "Nod", "time": .2}, {"of": "even.star", "figure": "SM_A"}, {"of": "even.star", "figure": "SK_W"}, "SK_Man.glb") for w in spots]
         + [look([{"of": "SK_Man.glb", "clip": "Walk", "time": .3}, "body.fbx"]), look(["SM_Hat"], light="night"), look(["SM_Belt"]), look([{"of": "SM_A", "rest": True}]), look([{"of": "SM_A", "clip": "Nod"}])]
-        + [["view", "odd.star", n, "--size", "128"] for n in ("SM_A", "SM_Burst", "SM_Burst_S01", "SM_Hat", "SM_Belt", "SK_W")] + [["view", "odd.star", "SK_W", "--size", "128", "--overlay", o] for o in ("textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow", "parts")]
+        + [["view", "odd.star", n, "--size", "128"] for n in ("SM_A", "SM_Burst", "SM_Burst_S01", "SM_Hat", "SM_Belt", "SK_W")] + [["view", "odd.star", n, "--size", "128", "--overlay", o] for n in ("SK_W", "SM_Painted", "SM_Painted_S01") for o in ("textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow", "parts", "materials", "wear")]
         + [["query", "odd.star", j({**q, "asset": n})] for n in ("SK_W", "SM_Burst_S01") for q in ({"bbox": True}, {"at": [0, 0, .5]}, {"section": .5}, {"ray": [[0, -3, .5], [0, 1, 0]]}, {"layout": True}, {"physics": True}, {"parts": True}, {"sizes": True}, {"sym": True})]
         + [["film", "odd.star", "figure=SM_A"], ["rig", "odd.star", "figure=SM_A"], ["rig", "odd.star", "figure=SK_W"], ["diff", "odd.star", "even.star", "--picture"], ["diff", "odd.star", "things.star"], ["match", "odd.star", "reference=x.png", "asset=SM_Burst_S01"], ["review", "odd.star"], ["review", "odd.star", "asset=SM_Burst_S01"], ["snap", "odd.star"], ["export", "odd.star", "out", "--force"], ["export", "odd.star", "god", "engine=godot"], ["export", "odd.star", "out"]])
     same_files("reached")
 ODD = '''
+material("Lamp", glow="#ffb860", power=12)
+material("Pine", like="wood", color="#c8782c")
 a = Asset("SM_A")
 a.box((.4, .4, .4), (0, 0, .2), "Moss")
 a.box((.1, .1, .4), (0, 0, .6), "Pine")
@@ -561,6 +565,10 @@ a.done()
 b = Asset("SM_Burst")
 b.box((.4, .4, .4), (0, 0, .2), "Oak")
 b.done(shatter=shatter(3))
+t = Asset("SM_Painted")
+t.box((.4, .4, .4), (0, 0, .2), "Oak")
+t.texture({"Oak": tex.like("wood")}, size=64)
+t.done(shatter=shatter(3))
 h = Asset("SM_Hat")
 h.add(cloth.rect(.2, .15, on=[solid.ball(.04, at=(0, 0, .15))], floor=0, time=.3), "Linen")
 h.done()
@@ -575,6 +583,7 @@ w.bone("c", parent="b", at=(0, .1, 1.3))
 w.cap("a", "b", .12)
 w.cap("b", "c", .09)
 w.add(solid.box((.2, .2, .1), bev=.01), "Hat", at="c")
+w.add(solid.ball(.05, at=(0, 0, 0)), "Lamp", at="a+0,-.2,.2")
 w.texture({"Skin": tex.mat(tex.like("turf"), tex.layer(grain="skin")), "Hat": tex.like("iron")}, size=128)
 w.done()
 w.clip("Nod", .5).key(.25, "c", rot=(30, 0, 0))
