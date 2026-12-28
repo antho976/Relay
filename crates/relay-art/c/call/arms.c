@@ -305,7 +305,7 @@ void call_rig(Bound *b, CallFigure figure) {
         keyed(s, &acts, &c->turns, false, at);
         keyed(s, &acts, &c->slides, true, at);
         for (size_t k = 0; k < acts.n; k++) { RKeyAts *l = &acts.p[k].a.key.keys; for (size_t x = 1; x < l->n; x++) for (size_t y = x; y && in_order(l->p[y].t) < in_order(l->p[y - 1].t); y--) { RKeyAt was = l->p[y]; l->p[y] = l->p[y - 1]; l->p[y - 1] = was; } }
-        ADD(r->clips, (RClipRecipe){.name = recipe_words(c->name), .seconds = {true, c->seconds}, .fps = 30., .looped = !strcmp(c->name, "Turn"), .acts = acts, .span = at});
+        ADD(r->clips, (RClipRecipe){.name = recipe_words(c->name), .seconds = {true, c->seconds}, .fps = c->fps > 0. ? c->fps : 30., .looped = !strcmp(c->name, "Turn"), .acts = acts, .span = at});
     }
 }
 
