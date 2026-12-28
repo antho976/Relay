@@ -92,7 +92,9 @@ static LevelMade *all_of(void *of, Mem *m, const char *root, void **keep, const 
 static bool level(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *wrong) {
     LevelWrong w;
     LevelMade *b = all_of(of, m, root, keep, r, wrong);
-    return b && (level_make(m, b, r, out, &w) || wrongly(m, &w, wrong));
+    if (!b || !level_make(m, b, r, out, &w)) return b && wrongly(m, &w, wrong);
+    level_rest(b);
+    return true;
 }
 static bool mesh(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *wrong) {
     LevelWrong w;

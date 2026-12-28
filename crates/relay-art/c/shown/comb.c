@@ -27,12 +27,11 @@ const Figure *shown_plain(Mem *m, const Figure *f) {
     o->grooms = (Grooms){0};
     return o;
 }
-const Figure *shown_combed(Mem *m, const Figure *whole, const Figure *made) {
+const Figure *shown_combed(Mem *m, const Figure *made) {
     if (!made->grooms.n) return NULL;
     size_t cap = 0;
     Figure *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
-    *o = groom_in_strands(m, whole);
-    o->grooms = made->grooms;                    // its bones and face shapes stand in the order they had
+    *o = groom_in_strands(m, made);
     return o;
 }
 size_t shown_grooms(const Figure *f) { return f->grooms.n; }

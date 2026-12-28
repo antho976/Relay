@@ -187,8 +187,9 @@ void fig_owned(Mem *m, Figure *f) {
 }
 /// The body as it is before anything is made of what it is of.
 /// What of a figure would only ever come through in these clips, as cloth swung in them.
-static Ids through(Mem *m, const Figure *f, const Swings *s, Clips clips, unsigned threads) {
-    Figure x = *f; Clips with = {0};
+static Ids through(Mem *to, const Figure *f, const Swings *s, Clips clips, unsigned threads) {
+    Mem own, *m = &own; Figure x = *f; Clips with = {0};
+    mem_open(&own);
     for (size_t i = 0; i < clips.n && i < s->clips.n; i++) {
         Clip c = clips.p[i]; Poses frames = {0};
         for (size_t t = 0; t < c.frames.n && t < s->clips.p[i].n; t++) { Pose p = {0}; const Pose *a = &c.frames.p[t], *b = &s->clips.p[i].p[t]; for (size_t j = 0; j < a->n; j++) PUSH(m, p, a->p[j]); for (size_t j = 0; j < b->n; j++) PUSH(m, p, b->p[j]); PUSH(m, frames, p); }
@@ -199,7 +200,9 @@ static Ids through(Mem *m, const Figure *f, const Swings *s, Clips clips, unsign
     fig_owned(m, &x);
     x.skin = COPY_OF(m, f->skin);
     swing_onto(m, s, &x, threads);
-    return poke_buried(m, &x, with.p, with.n, threads);
+    const Ids o = poke_buried(m, &x, with.p, with.n, threads);
+    MEM_KEEP(to, &own, MEM_ROOT(o));
+    return o;
 }
 static bool swung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, FollowSims *sims, RSpan *at, const char **why) {
     Swings s; IdsList gone = {0}; const Figure bare = {.mesh = f->mesh, .skin = f->skin, .joints = f->joints};
@@ -239,11 +242,16 @@ static void crossed(Mem *m, const RFigureRecipe *r, Figure *f, unsigned threads)
     if (cross_hung(m, f, all.p, all.n, &said, threads)) PUSH(m, f->cloth, ((struct FallSaid){said}));
 }
 
-bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why) {
-    const bool still = want->still; Figure f; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on;
+/// All of it in `m`, which is this figure's alone: after each step what nothing holds any more is let go. `again`: all clips are wanted after all.
+static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, bool *again, RSpan *at, const char **why) {
+    const bool still = want->still; Figure f = {0}; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on = {0}; FollowSims sims = {0}; struct FigHair *hair = NULL;
+    // Everything here that points anywhere and is used after a step: one more of these variables is one more root.
+#define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(made), MEM_ROOT(all), MEM_ROOT(on), MEM_ROOT(sims), MEM_ROOT(hair), MEM_ROOT(*out))
     *out = (FigMade){0};
     if (!soon(m, r, n, at, why) || !fig_body(m, r, n, &f, at, why)) return false;
+    STEP_DONE();
     if (r->texture && !fig_painted(m, r, n, &f, &out->maps, at, why)) return false;
+    STEP_DONE();
     out->many = shares;
     out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
     *at = r->texture ? r->texture->span : r->span;
@@ -252,6 +260,7 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *
         if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
         out->lods[i].clips = (Clips){0};
         if (r->texture) { out->lods[i].mesh = fig_lent(m, &out->lods[i].mesh); fig_untinted(m, &out->lods[i].mesh); }
+        STEP_DONE();
     }
     if (!r->texture && (r->hides.n || r->stains.n || r->inks.n)) PUSH(m, f.notes, "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there");
     // In its shoes it stands higher: only now, for all that was fitted was so barefoot.
@@ -260,6 +269,7 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *
     on = wanted(m, &r->clips, want);
     if (want->many && !still && ((r->draft != DRAFT_IS && f.sways.n) || f.clips.n)) FILL(on, 1);
     if (!clips(m, &f, &r->clips, on, n, &made, at, why)) return false;
+    STEP_DONE();
     f.blend = (Blends){0};
     for (size_t i = 0; i < r->blend.n; i++) {
         Blend b = {fig_word(m, r->blend.p[i].a), {0}};
@@ -284,8 +294,8 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *
         if (!had) PUSH(m, out->unmade, is);
     }
     const bool none = still && out->unmade.n;
-    FollowSims sims = {0};
     if (f.sways.n && !none && !swung(m, r, n, &f, out->lods, shares, &sims, at, why)) return false;
+    STEP_DONE();
     // Hands on a lap lie on the coat as it fell, not as it would hang.
     if (!none && lap_lies(&f)) { const LapLaids laid = lap_swung(m, &f, n->threads); lap_onto(&laid, &f); }
     pends(m, &f, n->threads);
@@ -298,12 +308,14 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *
         FlexWith by = {.sims = sims, .threads = n->threads}; const MendAsk ask = flex_ask(&by); const Mended d = mend_of(m, &f, out->lods, shares, &ask);
         mend_onto(m, &d, &f, out->lods, shares);
     }
+    STEP_DONE();
     if (!none) crossed(m, r, &f, n->threads);
     // Hair last of all: it grows on what is there, and nothing there asks after it. No more triangles than were asked for, its strips counted.
-    struct FigHair *hair = NULL; size_t strips = 0;
+    size_t strips = 0;
     if (fig_hairy(r) && !fig_hair(m, r, n, &f, out->lods, shares, &hair, &strips, at, why)) return false;
     // So is hair, and whether it swings is known now that it has grown.
-    if (out->unmade.n && f.clips.n && r->draft != DRAFT_IS) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) return fig_made(m, r, n, &(FigWant){0}, out, at, why);
+    if (out->unmade.n && f.clips.n && r->draft != DRAFT_IS) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) { *again = true; return true; }
+    STEP_DONE();
     if (r->done && r->done->tris.is) {
         size_t many = r->done->tris.v > strips + 100 ? r->done->tris.v - strips : 100;
         *at = r->span;
@@ -319,6 +331,15 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *
     out->worn = stuff_worn(m, r->name, r->texture, &r->stuffs);
     for (size_t i = 0; i < out->worn.n; i++) { RStuff *s = &out->worn.p[i]; if (s->two_sided.is && s->two_sided.v && lining_all(&f, fig_word(m, s->name))) s->two_sided.v = false; }
     return true;
+#undef STEP_DONE
+}
+bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why) {
+    Mem own; bool again = false;
+    mem_open(&own);
+    const bool ok = made_in(&own, r, n, want, out, &again, at, why);
+    if (again) { mem_close(&own); return fig_made(m, r, n, &(FigWant){0}, out, at, why); }
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
+    return ok;
 }
 
 // ---- its files

@@ -36,7 +36,7 @@ static const struct { const char *of; uint32_t color; } COLORS[] = {
 static void is_hex(uint32_t c, V3 *out) { for (int k = 0; k < 3; k++) out->c[k] = material_to_linear((float)(c >> (16 - 8 * k) & 255) / 255.f); }
 
 // ---- pictures
-bool look_picture(Mem *m, const void *file, size_t n, Picture *out, const char **why) {
+static bool picture_in(Mem *m, const void *file, size_t n, Picture *out, const char **why) {
     const uint8_t *p = file;
     *out = (Picture){0};
     if (n >= 2 && p[0] == 0xff && p[1] == 0xd8) return look_jpeg(m, p, n, out, why);
@@ -55,6 +55,14 @@ bool look_picture(Mem *m, const void *file, size_t n, Picture *out, const char *
     if (!png_rgba(m, p, n, &png, &w)) { *why = ask_say(m, "a broken PNG: %s", w.why); return false; }
     *out = (Picture){png.wide, png.high, (const Rgba *)png.px.p};
     return true;
+}
+/// Only the picture stays, and not what it was unpacked with.
+bool look_picture(Mem *m, const void *file, size_t n, Picture *out, const char **why) {
+    Mem own;
+    mem_open(&own);
+    const bool ok = picture_in(&own, file, n, out, why);
+    if (ok) MEM_KEEP(m, &own, MEM_ROOT(*out)); else MEM_KEEP(m, &own, MEM_ROOT(*why));
+    return ok;
 }
 /// Darker where the red of another as large is, by so much of it.
 static Picture deeper(Mem *m, const Picture *a, const Picture *by, float much) {

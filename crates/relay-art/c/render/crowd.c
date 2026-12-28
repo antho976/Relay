@@ -109,8 +109,7 @@ Crowd crowd_new(Mem *m, CrowdManys of, size_t more, unsigned threads) {
     Box3s boxes = {0};
     for (size_t j = 0; j < of.n; j++) {
         const CrowdMany *a = &AT(of, j);
-        Bvh b = bvh_new(m, a->tris, threads);
-        CrowdKind kind = {bvh_wide(m, &b, threads), a->first, (uint32_t)j};
+        CrowdKind kind = {bvh_wide_over(m, a->tris, threads), a->first, (uint32_t)j};
         Box3 all;
         if (!wide_box(&kind.tree, &all)) continue;
         Make w = {.places = &a->places, .kind = (uint32_t)c.kinds.n};

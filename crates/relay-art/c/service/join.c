@@ -1,5 +1,6 @@
 // See join.h.
 #include "service/join.h"
+#include "level/made.h"
 #include "view/folder.h"
 
 const Json *duty_json(Mem *m, const Tree *t) {
@@ -55,17 +56,24 @@ static bool recipe(void *of, Mem *m, const char *rel, const char *text, size_t n
     *out = r->r.recipe;
     return true;
 }
+/// The run an asset is of; NULL: of none that was run here.
+static const Made *run_of(const DutyAsk *k, const RAssetRecipe *x) {
+    for (size_t i = 0; i < k->runs.n; i++) { const RRecipe *r = k->runs.p[i]->r.recipe; for (size_t j = 0; j < r->assets.n; j++) if (&r->assets.p[j] == x) return k->runs.p[i]; }
+    return NULL;
+}
 /// The same model an export has; only one painted smaller than it will be, or whose pictures lie beside it, is made for this picture alone.
 static bool asset(void *of, Mem *m, const RAssetRecipe *x, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *w) {
     DutyAsk *k = of;
-    Made *from = NULL;
-    for (size_t i = 0; i < k->runs.n; i++) { const RRecipe *r = k->runs.p[i]->r.recipe; for (size_t j = 0; j < r->assets.n; j++) if (&r->assets.p[j] == x) from = k->runs.p[i]; }
+    const Made *from = run_of(k, x);
     if (!from || (x->texture && (quick || x->texture->out != TEX_OUT_GLB))) return k->plain.asset(k->plain.of, m, x, name, quick, glb, own, w);
     Words only = {0};
     Made made = *from;
     made.ones = (BuiltOnes){0};                  // a list of its own: the run is kept for the next asset
-    PUSH(k->a->m, only, name);
-    if (!duty_make(k->a, from->r.file, &only, &made)) { blamed(k, w); return false; }
+    PUSH(m, only, name);
+    // Who asks says how long it stays: a place has more assets than there is room for all their files at once.
+    Duty in = *k->a;
+    in.m = m;
+    if (!duty_make(&in, from->r.file, &only, &made)) { k->a->wrong = in.wrong; blamed(k, w); return false; }
     const BuiltOne *o = duty_one(&made.ones, name);
     *glb = o ? o->built->glb : (Bytes){0};
     if (own) *own = o ? o->built->mesh : (Mesh){0};
@@ -78,14 +86,40 @@ static bool tile(void *of, Mem *m, const RTile *t, uint32_t most_, AskTile *out)
     Maps maps;
     bool cached;
     *out = (AskTile){0};
-    if (!duty_tile(k->a, t, &maps, &cached)) { k->a->wrong = NULL; return false; }
+    Duty in = *k->a;
+    in.m = m;
+    if (!duty_tile(&in, t, &maps, &cached)) return false;
     for (int i = 0; i < 4; i++) { const Bytes *b = sheet_pic(&maps, IS[i]); if (b) out->maps[i] = *b; }
     const Bytes *g = maps.grained ? sheet_pic(&maps, PIC_GRAIN) : NULL;
     if (g) { out->grain = *g; out->strength = maps.strength; }
     return true;
 }
-static bool level(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *w) { const DutyAsk *k = of; return k->plain.level(k->plain.of, m, root, keep, r, out, w); }
-static bool mesh(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *w) { const DutyAsk *k = of; return k->plain.mesh(k->plain.of, m, root, keep, r, name, out, w); }
+static RTexts texts(Mem *m, const Words *w) { RTexts t = {0}; for (size_t i = 0; i < w->n; i++) PUSH(m, t, recipe_words(w->p[i])); return t; }
+/// A place is laid with the same models that its picture is of: each is built once and kept (`kept_put`), and not once for either.
+static bool same(void *of, Mem *m, const RAssetRecipe *x, LevelBuilt *out) {
+    DutyAsk *k = of;
+    const Made *from = run_of(k, x);
+    if (!from) return false;
+    Made made = *from;
+    Words only = {0};
+    Duty in = *k->a;
+    made.ones = (BuiltOnes){0};
+    in.m = m;
+    PUSH(m, only, jot_word_of(m, x->name));
+    if (!duty_make(&in, from->r.file, &only, &made)) return false;
+    const BuiltOne *o = duty_one(&made.ones, only.p[0]);
+    if (!o) return false;
+    *out = (LevelBuilt){.mesh = o->built->mesh, .mats = texts(m, &o->built->mats)};
+    for (size_t i = 0; i < o->built->pieces.n; i++) { const BuiltPiece *p = &o->built->pieces.p[i]; PUSH(m, out->pieces, ((LevelPiece){p->is->mesh, texts(m, &p->is->mats), p->at})); }
+    return true;
+}
+static void with_same(DutyAsk *k, Mem *m, const char *root, void **keep, const RRecipe *r) {
+    LevelWrong no;
+    // What is wrong with it is said when it is asked for in the plain way.
+    if (!*keep && (*keep = level_made(m, k->a->tool, root, r, &no))) level_from(*keep, same, k);
+}
+static bool level(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *w) { DutyAsk *k = of; with_same(k, m, root, keep, r); return k->plain.level(k->plain.of, m, root, keep, r, out, w); }
+static bool mesh(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *w) { DutyAsk *k = of; with_same(k, m, root, keep, r); return k->plain.mesh(k->plain.of, m, root, keep, r, name, out, w); }
 static bool figure(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, const AskBody *ask, AskFigure *out, AskWrong *w) { const DutyAsk *k = of; return k->plain.figure(k->plain.of, m, root, keep, r, ask, out, w); }
 /// ffmpeg writes in a folder of the worktree for a moment, made only once there is a film.
 static FilmCame film(void *of, Mem *m, const FilmOf *f, const char *codec, const char *const *how, const char *end, Bytes *out, const char **why) {

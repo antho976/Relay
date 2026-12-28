@@ -196,8 +196,11 @@ static void all_there(Mem *m, const Figure *f, const FigMeshes *l, const FigWhol
         // As it was before it was thinned: a thing hangs the same on few triangles as on all.
         const Mesh *is = k ? &l->p[k - 1] : &f->mesh;
         for (size_t w = 0; k && w < whole->n; w++) if (whole->p[w].k == k - 1) { is = &whole->p[w].mesh; break; }
-        const Mesh x = mesh_triangulate(m, is);
+        Mem own;
+        mem_open(&own);
+        const Mesh x = mesh_triangulate(&own, is);
         for (size_t t = 0; t < faces_of(&x); t++) { const uint32_t *v = &AT(x.corners, x.from.p[t]); PUSH(m, tris, ((Tri3){{AT(x.at, v[0]), AT(x.at, v[1]), AT(x.at, v[2])}})); }
+        mem_close(&own);
         PUSH(m, starts, tris.n);
     }
     *out = (OnAll){l->n, bvh_new(m, tris, threads), starts, garb};
@@ -230,7 +233,8 @@ static bool plumbed(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     *why = rig_words(m, "%s would have to stand %.0f mm off its belt to be clear of %s below it: hang it further round (at=\"pelvis@..\"), or leave less room under %s (out=)", fig_word(m, w->plumb.v), (double)(deep * 1000.f), of, of);
     return false;
 }
-static bool parted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Pose g, bool skinned, Slots *mats, FigMeshes *meshes, Holders *holders, FigWholes *whole, const FigPlates *armour, FigGarb *garb, Plumbs *plumbs, RSpan *at, const char **why) {
+/// `below`: a memory for what all there is on the body is, made anew each time there is more, and what hangs on that.
+static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Pose g, bool skinned, Slots *mats, FigMeshes *meshes, Holders *holders, FigWholes *whole, const FigPlates *armour, FigGarb *garb, Plumbs *plumbs, RSpan *at, const char **why) {
     OnAll on = {SIZE_MAX, {{0}, {0}, {0}}, {0}, NULL}; Ground stood = {0}; bool has = false;
     for (size_t i = 0; i < r->parts.n; i++) {
         const RWorn *w = &r->parts.p[i]; RPart p = w->part; uint32_t own = slot_of(mats, p.mat), inner = p.inside.is ? slot_of(mats, p.inside.v) : own; bool mounted = false; V3 here; Mesh made; Holder by = {0};
@@ -246,7 +250,7 @@ static bool parted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f,
         if (on_surface(w->on)) {
             mounted = true;
             if (!w->with) {
-                if (on.of != meshes->n) all_there(m, f, meshes, whole, garb, n->threads, &on);
+                if (on.of != meshes->n) { mem_close(below); mem_open(below); all_there(below, f, meshes, whole, garb, n->threads, &on); }
                 RBoneRecipes bones = fig_bones(m, f, g); CallRead read = {m, n->near, NULL}; PlaceAsk places = call_line_ask(&read, &bones); OnSkin skin; float half[2]; const FarAsk far = {&on, far_off};
                 if (!mount_point(m, &places, &on.tree, fig_word(m, w->on->on), &far, &skin, why)) return false;
                 if (w->plumb.is) { if (!plumbed(m, r, n, f, armour, holders, &on, skin, i, own, inner, &stood, why)) return false; }
@@ -326,11 +330,16 @@ Json fig_plain(Mem *m, const char *name) {
     return (Json){.kind = JSON_OBJECT, .n = leaf ? 2 : 1, .pairs = p};
 }
 
-bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
+/// All of it in `m`, which is this body's alone: after a step what nothing holds any more is let go.
+static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
     Figure f = {.name = fig_word(m, r->name)}; Slots mats = {m, {0}}; FigMeshes meshes = {0}; Holders holders = {0}; Lumps lumps = {0}; struct FigPerson *person = NULL; Figure under = {0}; Floats hidden = {0}; Fits fits = {0};
+    FigPlates armour = {0}; FigWholes whole = {0}; Plumbs plumbs = {0}; FigGarb garb = {0}; RBoneRecipes bones = {0}; CallRead read = {0}; PlaceAsk places = {0};
     if (r->base && !based(m, r, n, &f, at, why)) return false;
     if (!boned(m, r, n, &f, at, why)) return false;
     Pose g = rig_stands(m, &f); Flags not = bare(m, &f, &r->bones);
+    // Everything here that points anywhere and is used after a step: one more variable of this function that is, is one more root.
+#define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(mats), MEM_ROOT(meshes), MEM_ROOT(holders), MEM_ROOT(lumps), MEM_ROOT(person), MEM_ROOT(under), MEM_ROOT(hidden), MEM_ROOT(fits), \
+    MEM_ROOT(armour), MEM_ROOT(whole), MEM_ROOT(plumbs), MEM_ROOT(garb), MEM_ROOT(bones), MEM_ROOT(read), MEM_ROOT(places), MEM_ROOT(g), MEM_ROOT(not))
     // ---- what it is made of
     if (!lumped(m, r, n, &f, g, &mats, &lumps, at, why)) return false;
     if (r->human || r->beast) {
@@ -370,20 +379,28 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
         for (size_t t = 0; t < faces_of(x); t++) { bool all = true; for (uint32_t c = x->from.p[t]; c < x->from.p[t + 1]; c++) all &= AT(hidden, AT(x->corners, c)) > 0.25f; PUSH(m, keep, !all); }
         if (faces_of(&f.mesh)) f = fig_with(m, &f, keep); else meshes.p[0] = mesh_keep(m, x, keep);
     }
+    STEP_DONE();
     // ---- gloves and shoes
     if (!fig_fitted(m, r, n, &f, g, skinned ? &under : NULL, (FigSlot){&mats, slot_asked}, &fits, at, why)) return false;
     size_t shod = meshes.n;
     for (size_t i = 0; i < fits.on.n; i++) { fig_all(m, &fits.on.p[i].mesh, "part", (uint32_t)meshes.n); PUSH(m, meshes, fits.on.p[i].mesh); PUSH(m, holders, ((Holder){.by = BY_FIT, .which = i})); }
     // ---- plates: over the skin, the clothes and what was worn before each
-    FigPlates armour; FigWholes whole = {0}; Flags lies = {0};
+    Flags lies = {0};
     for (size_t k = 0; k < holders.n; k++) PUSH(m, lies, holders.p[k].by == BY_SKIN || holders.p[k].by == BY_FIT);
-    RBoneRecipes bones = fig_bones(m, &f, g); CallRead read = {m, n->near, NULL}; const PlaceAsk places = call_line_ask(&read, &bones);
+    bones = fig_bones(m, &f, g); read = (CallRead){m, n->near, NULL}; places = call_line_ask(&read, &bones);
     if (!fig_plated(m, r, n, &places, (float)call_size_of(r), &f, g, skinned ? &under : NULL, (FigSlot){&mats, slot_asked}, &meshes, lies, &whole, &armour, at, why)) return false;
     for (size_t i = 0; i < armour.n; i++) PUSH(m, holders, ((Holder){.by = BY_PLATE, .which = i}));
     // ---- its parts
-    size_t first = meshes.n; Plumbs plumbs = {0}; FigGarb garb = fig_garb(m, r, n, &f, g, &fits, &meshes, shod, armour.first);
+    STEP_DONE();
+    size_t first = meshes.n;
+    garb = fig_garb(m, r, n, &f, g, &fits, &meshes, shod, armour.first);
     f.sewn = (uint32_t)first;
-    if (!parted(m, r, n, &f, g, skinned, &mats, &meshes, &holders, &whole, &armour, &garb, &plumbs, at, why)) return false;
+    Mem below;
+    mem_open(&below);
+    const bool on = parted(m, &below, r, n, &f, g, skinned, &mats, &meshes, &holders, &whole, &armour, &garb, &plumbs, at, why);
+    mem_close(&below);
+    if (!on) return false;
+    STEP_DONE();
     if (whole.n) {
         // What is laid on the rest of a kit, stitches and wire, is in the pictures of that and nowhere else.
         Ids on = {0};
@@ -400,7 +417,10 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
         const Mesh **all = NULL; size_t cap = 0;
         all = mem_grow(m, NULL, &cap, meshes.n, sizeof *all);
         for (size_t i = 0; i < meshes.n; i++) all[i] = &meshes.p[i];
-        Mesh mesh = fig_finished(m, f.name, all, meshes.n, r->done ? r->done->ao : 0.1, r->done ? r->done->sharp : 60., n->hollows, n->threads);
+        Mem joined;
+        mem_open(&joined);
+        Mesh mesh = fig_finished(&joined, f.name, all, meshes.n, r->done ? r->done->ao : 0.1, r->done ? r->done->sharp : 60., n->hollows, n->threads);
+        MEM_KEEP(m, &joined, MEM_ROOT(mesh));
         Ids part = layer_of(&mesh, "part"), side = layer_of(&mesh, "worn"), of = {0}; Hangs skin = {0}; Flags hung = {0}, covered = {0};
         if (!side.n) { SIZED(m, side, faces_of(&mesh)); FILL(side, 0); }
         SIZED(m, of, mesh.at.n);
@@ -432,38 +452,42 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
         FILL(hung, 0);
         for (size_t x = 0; x < order.n; x++) {
             const size_t k = order.p[x], edge = fig_garb_edge(&garb, k); const Holder *h = &AT(holders, edge != NO_BONE ? edge : k); Ats own = {0}; V3s here = {0}; SharesList w = {0};
+            // Of this one mesh alone; what lasts of it is a number at each point. `m` is what stays: the seat, what swings.
+            Mem one_;
+            mem_open(&one_);
             // As it was made: it is known by where it stands on its sheet.
-            for (size_t v = 0; v < of.n; v++) if (of.p[v] == k) { PUSH(m, own, v); PUSH(m, here, was_at.p[v]); }
+            for (size_t v = 0; v < of.n; v++) if (of.p[v] == k) { PUSH(&one_, own, v); PUSH(&one_, here, was_at.p[v]); }
             bool garment = false;
             if (fig_garb_worn(&garb, k) && h->by != BY_BONE) {
-                const Mesh one = alone(m, &mesh, own, here); const char *bad = NULL;
+                const Mesh one = alone(&one_, &mesh, own, here); const char *bad = NULL;
                 garment = fig_garb_hang(&garb, m, &f, &mesh, skin, part, side, hung, k, &one, &w, &bad);
-                if (bad) return told(at, r->parts.p[k - first].part.span, why, bad);
+                if (bad) { mem_close(&one_); return told(at, r->parts.p[k - first].part.span, why, bad); }
             }
             if (garment) {}
-            else if (h->by == BY_SEAT && (!seat.n || memcmp(&seat_at, &h->seat, sizeof seat_at))) { Flags keep = {0}; for (size_t t = 0; t < part.n; t++) PUSH(m, keep, AT(hung, part.p[t])); const Figure b = fig_garb_bare(&garb, m, &f, &mesh, skin, part, keep); V3s one = {0}; PUSH(m, one, h->seat); seat = grow_copied(m, one, &b, own_, (Flags){0}, n->threads); seat_at = h->seat; }
+            else if (h->by == BY_SEAT && (!seat.n || memcmp(&seat_at, &h->seat, sizeof seat_at))) { Flags keep = {0}; for (size_t t = 0; t < part.n; t++) PUSH(&one_, keep, AT(hung, part.p[t])); const Figure b = fig_garb_bare(&garb, &one_, &f, &mesh, skin, part, keep); V3s one = {0}; PUSH(&one_, one, h->seat); seat = grow_copied(m, one, &b, own_, (Flags){0}, n->threads); seat_at = h->seat; }
             if (garment) {}
-            else if ((h->by == BY_SKIN || h->by == BY_NEAREST) && from) w = grow_copied(m, here, from, to, (Flags){0}, n->threads);
-            else if (h->by == BY_SKIN) w = grow_copied(m, here, &under, own_, (Flags){0}, n->threads);
-            else if (h->by == BY_GROWN) { Mesh one = alone(m, &mesh, own, here); w = grow_soften(m, &one, grow_held(m, lumps, here, n->threads), 3, (Ids){0}, n->threads); }
-            else if (h->by == BY_NEAREST) { Mesh one = alone(m, &mesh, own, here); w = grow_auto(m, &one, lines_, n->threads); }
-            else if (h->by == BY_FIT) w = fig_fit_held(m, &fits, h->which, &mesh, own);
-            else if (h->by == BY_PLATE) w = fig_plate_held(m, &armour, h->which, &mesh, own);
+            else if ((h->by == BY_SKIN || h->by == BY_NEAREST) && from) w = grow_copied(&one_, here, from, to, (Flags){0}, n->threads);
+            else if (h->by == BY_SKIN) w = grow_copied(&one_, here, &under, own_, (Flags){0}, n->threads);
+            else if (h->by == BY_GROWN) { Mesh one = alone(&one_, &mesh, own, here); w = grow_soften(&one_, &one, grow_held(&one_, lumps, here, n->threads), 3, (Ids){0}, n->threads); }
+            else if (h->by == BY_NEAREST) { Mesh one = alone(&one_, &mesh, own, here); w = grow_auto(&one_, &one, lines_, n->threads); }
+            else if (h->by == BY_FIT) w = fig_fit_held(&one_, &fits, h->which, &mesh, own);
+            else if (h->by == BY_PLATE) w = fig_plate_held(&one_, &armour, h->which, &mesh, own);
             Hangs held = {0};
             for (size_t i = 0; i < own.n; i++) {
                 Shares had = {0}, s = {0};
                 if (garment) had = AT(w, i);
-                else if (h->by == BY_BONE) PUSH(m, had, ((Share){(uint16_t)h->bone, 1.f}));
-                else if (h->by == BY_WHOLE) { Hang y = fig_person_held(m, person, here.p[i]); for (int c = 0; c < HANGS; c++) if (y.c[c].by > 0.f) PUSH(m, had, y.c[c]); }
+                else if (h->by == BY_BONE) PUSH(&one_, had, ((Share){(uint16_t)h->bone, 1.f}));
+                else if (h->by == BY_WHOLE) { Hang y = fig_person_held(&one_, person, here.p[i]); for (int c = 0; c < HANGS; c++) if (y.c[c].by > 0.f) PUSH(&one_, had, y.c[c]); }
                 else had = h->by == BY_SEAT ? AT(seat, 0) : AT(w, i);
-                for (size_t c = 0; c < had.n; c++) if (had.p[c].by > 0.004f) PUSH(m, s, had.p[c]);
-                PUSH(m, held, rig_hang_on(dress_few(m, s, 4, back), 4));
+                for (size_t c = 0; c < had.n; c++) if (had.p[c].by > 0.004f) PUSH(&one_, s, had.p[c]);
+                PUSH(&one_, held, rig_hang_on(dress_few(&one_, s, 4, back), 4));
             }
             if (k >= first && AT(garb.swing, k - first)) {
-                const Mesh one = alone(m, &mesh, own, here); const char *bad = NULL; const GarbHolder by = {h->by == BY_BONE ? GARB_BONE : GARB_OTHER, h->by == BY_BONE ? h->bone : 0};
-                if (!fig_garb_sways(&garb, m, &f, g, &mesh, skin, part, side, hung, k, &one, by, &bad)) return told(at, r->parts.p[k - first].part.span, why, bad);
+                const Mesh one = alone(&one_, &mesh, own, here); const char *bad = NULL; const GarbHolder by = {h->by == BY_BONE ? GARB_BONE : GARB_OTHER, h->by == BY_BONE ? h->bone : 0};
+                if (!fig_garb_sways(&garb, m, &f, g, &mesh, skin, part, side, hung, k, &one, by, &bad)) { mem_close(&one_); return told(at, r->parts.p[k - first].part.span, why, bad); }
             }
             for (size_t i = 0; i < own.n; i++) AT(skin, own.p[i]) = held.p[i];
+            mem_close(&one_);
             hung.p[k] = 1;
         }
         fig_garb_whole(&garb, m, &mesh, &skin, part, side, of);
@@ -485,6 +509,8 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
         for (size_t i = 0; i < r->parts.n; i++) {
             if (!r->parts.p[i].hide || AT(garb.worn, i)) continue;
             Tri3s tris = {0}; Flags on = {0}, gone = {0}; bool any = false; uint32_t k = (uint32_t)(first + i);
+            Mem own, *m = &own;
+            mem_open(&own);
             for (size_t t = 0; t < faces_of(&mesh); t++) {
                 const uint32_t *v = &AT(mesh.corners, mesh.from.p[t]); HeldBy by = AT(holders, AT(part, t)).by;
                 if (part.p[t] == k) PUSH(m, tris, ((Tri3){{AT(mesh.at, v[0]), AT(mesh.at, v[1]), AT(mesh.at, v[2])}}));
@@ -494,6 +520,7 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
             inside(m, &f.mesh, &tree, (Flags){0}, &gone);
             inside(m, &mesh, &tree, on, &gone);
             for (size_t t = 0; t < gone.n; t++) if (gone.p[t]) { AT(covered, t) = 1; any = true; }
+            mem_close(&own);
             if (!any) return told(at, r->parts.p[i].part.span, why, "hide= leaves out what is inside a closed solid, and nothing is inside this one");
         }
         fig_garb_tails(&garb, m, &f, &mesh, skin, part, &covered);
@@ -556,6 +583,7 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
         f = fig_with(m, &f, covered);
         f.loose = any ? 0 : loose;
     }
+    STEP_DONE();
     if (!fig_garb_fine(&garb, m, &mats.names, &fits.fine, at, why)) return false;
     for (size_t i = 0; i < fits.fine.n; i++) {
         FinePart x = fits.fine.p[i]; size_t s = 0, cap = 0; const char *mat = AT(mats.names, x.slot); Mesh *own;
@@ -592,4 +620,13 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
     fig_plate_stiff(m, r, &f);
     *out = f;
     return true;
+#undef STEP_DONE
+}
+bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
+    Mem own;
+    mem_open(&own);
+    *out = (Figure){0};
+    const bool ok = bodied(&own, r, n, out, at, why);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
+    return ok;
 }

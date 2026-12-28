@@ -121,6 +121,14 @@ Wide bvh_wide(Mem *mem, const Bvh *b, unsigned threads) {
     } else put_wide(mem, &w, b, kids, n, 0, NULL);
     return w;
 }
+Wide bvh_wide_over(Mem *mem, Tri3s tris, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Bvh b = bvh_new(&own, tris, threads);
+    Wide w = bvh_wide(mem, &b, threads);
+    mem_close(&own);
+    return w;
+}
 
 size_t wide_bytes(const Wide *w) { return w->nodes.n * sizeof(Node4) + w->leaves.n * sizeof(Leaf4); }
 
