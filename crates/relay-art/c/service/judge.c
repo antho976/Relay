@@ -5,8 +5,10 @@
 #include "model/model.h"
 #include "review/bones.h"
 #include "review/match.h"
+#include "photo/photo.h"
 #include "review/snap.h"
 #include "review/verdict.h"
+#include "sight/sight.h"
 #include "other/blake3/blake3.h"
 
 /// `rel`, `made`: the recipe that was run last, so that of one recipe each figure is made once a call and what was made of it before still lies there.
@@ -120,7 +122,32 @@ static void known(Mem *m, const Tree *said, Faults *out) {
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) verdict_known(m, duty_json(m, jot_get(l->p[i].is, "findings")), jot_word(jot_get(l->p[i].is, "clip"), &t) ? jot_word_of(m, t) : NULL, out);
 }
 
-Tree *duty_do_match(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, match_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(MatchMaker){&k, thing}, a->tool->threads)); }
+/// The one body of a match, made once for whichever part answers.
+typedef struct { Bodies k; bool is; const char *rel, *name; BriefBody made; } One;
+static bool once(const void *of, Mem *m, const char *rel, const char *name, BriefBody *out, Doc **bad) {
+    One *o = (One *)(uintptr_t)of;
+    if (!o->is || strcmp(o->rel, rel) || strcmp(o->name ? o->name : "", name ? name : "")) { if (!thing(&o->k, m, rel, name, &o->made, bad)) return false; o->is = true; o->rel = rel; o->name = name; }
+    *out = o->made;
+    return true;
+}
+Tree *duty_do_sight(Duty *a) {
+    One o = {.k = {.a = a}};
+    BriefBody made;
+    Doc *bad;
+    const char *rel = duty_said(a, a->req, "path");
+    if (!rel) rel = duty_said(a, a->req, "recipe");
+    if (!rel) return WRONG(a, "view needs path: a .glb, an .fbx or a recipe");
+    if (!once(&o, a->m, rel, duty_said(a, a->req, "asset"), &made, &bad)) return duty_answer(a, bad);
+    return duty_answer(a, sight_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), made.body, a->tool->threads));
+}
+Tree *duty_do_match(Duty *a) {
+    One o = {.k = {.a = a}};
+    const MatchMaker by = {&o, once};
+    Star *s = star_open(a->m, NULL);
+    const Json *req = duty_json(a->m, a->req);
+    Doc *d = photo_call(a->m, s, a->root, req, &by, a->tool->threads);
+    return duty_answer(a, d ? d : match_call(a->m, s, a->root, req, &by, a->tool->threads));
+}
 Tree *duty_do_brief(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, brief_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(BriefMaker){&k, thing}, a->tool->threads)); }
 Tree *duty_do_snap(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, snap_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(SnapMaker){&k, prints})); }
 Tree *duty_since(Duty *a, const char *rel, const char *with) {
@@ -151,7 +178,10 @@ Tree *duty_do_review(Duty *a) {
         Doc *cost;
         if (!file_of(a, rel, &f, &one, &b)) return NULL;
         Faults found = fault_look(m, &b, NULL, 0, on, threads, &cost);
+        Tree *probed;
+        if (!duty_probe_found(a, rel, &probed)) return NULL;
         known(m, service_figure_said(duty_figures(a), f, false), &found);
+        verdict_known(m, duty_json(m, probed), NULL, &found);
         return duty_answer(a, verdict_of(m, a->root, rel, true, &(VerdictOf){&b, found, cost}, 1, &leaves, NULL, jot_yes(jot_get(a->req, "inline")), threads));
     }
     if (!duty_config(a, &cfg) || !duty_made(a, rel, &only, &made)) return NULL;

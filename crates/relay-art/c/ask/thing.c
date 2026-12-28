@@ -415,7 +415,12 @@ static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Loo
     Data mat = {.kind = OF_U32}, uv = {.kind = OF_V2}, normal = {.kind = OF_V3}, color = {.kind = OF_RGBA8};
     mat.u32 = (Ids){0}; uv.v2 = (V2s){0}; normal.v3 = (V3s){0}; color.rgba = (Rgbas){0};
     bool any_color = false, flat = false;
-    for (size_t i = 0; i < pieces->n; i++) any_color |= pieces->p[i].color.n > 0;
+    size_t faces = 0, points = 0;
+    for (size_t i = 0; i < pieces->n; i++) { any_color |= pieces->p[i].color.n > 0; faces += pieces->p[i].mat.n; points += pieces->p[i].at.n; }
+    // Room for all at once, that none of them is copied from a shorter one on its way.
+    SIZED(own, at, points); SIZED(own, tris, faces); SIZED(own, mat.u32, faces); SIZED(own, normal.v3, faces * 3); SIZED(own, uv.v2, faces * 3);
+    if (any_color) SIZED(own, color.rgba, faces * 3);
+    at.n = tris.n = mat.u32.n = normal.v3.n = uv.v2.n = color.rgba.n = 0;
     for (size_t i = 0; i < pieces->n; i++) {
         const Piece *p = &pieces->p[i];
         uint32_t held = 0;

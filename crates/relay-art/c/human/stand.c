@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "human/four.h"
 #include "human/flesh.h"
+#include "mesh/close.h"
 
 /// Steps across a block: where the skin is plain, and on a hand or a foot.
 static const uint32_t STEPS[2] = {6, 15};
@@ -293,12 +294,12 @@ static void through(Mem *m, const StandTree *tree, float x, float y, Passes *out
 }
 
 LIST(Best, Bests);
-typedef struct { Mem *m; SkinStand *s; const StandTree *tree; Bests corner; } Fill;
+typedef struct { Mem *m; SkinStand *s; const StandTree *tree; Bests corner; CloseLeafs leaves; } Fill;
 /// A column of places one over another: how far each is, less than 0 inside.
-static void column(const Fill *w, float x, float y, float z0, float step, float shift, size_t many, size_t *last, Passes *hits, Best *out, size_t stride) {
+static void column(const Fill *w, Mem *m, float x, float y, float z0, float step, float shift, size_t many, size_t *last, Passes *hits, Best *out, size_t stride) {
     float b = w->s->block;
     x = fabsf(x);
-    through(w->m, w->tree, mostf(x, 0.f) + b * 1.7e-4f, y + b * 1.3e-4f, hits);
+    through(m, w->tree, mostf(x, 0.f) + b * 1.7e-4f, y + b * 1.3e-4f, hits);
     for (size_t k = 0; k < many; k++) {
         float z = z0 + ((float)k - shift) * step;
         Best t = tree_nearest(w->tree, v3(x, y, z), *last);
@@ -309,6 +310,17 @@ static void column(const Fill *w, float x, float y, float z0, float step, float 
     }
 }
 static inline float line(const SkinStand *s, int k, size_t i) { return s->lo.c[k] + (float)i * s->block; }
+/// The same where how far they are is known, squared.
+static void signed_column(const Fill *w, Mem *m, float x, float y, const float *z, size_t many, Passes *hits, const float *far2, size_t stride, float *out) {
+    float b = w->s->block;
+    through(m, w->tree, mostf(x, 0.f) + b * 1.7e-4f, y + b * 1.3e-4f, hits);
+    size_t h = 0;
+    int32_t in = 0;
+    for (size_t k = 0; k < many; k++) {
+        for (; h < hits->n && hits->p[h].z < z[k]; h++) in += hits->p[h].goes;
+        out[k * stride] = in > 0 ? -sqrtf(far2[k * stride]) : sqrtf(far2[k * stride]);
+    }
+}
 static void fill_columns(void *of, size_t from, size_t to) {
     const Fill *w = of;
     const size_t *n = w->s->n;
@@ -316,7 +328,7 @@ static void fill_columns(void *of, size_t from, size_t to) {
     for (size_t c = from; c < to; c++) {
         size_t last = 0;
         AT(w->corner, c + (n[2] - 1) * n[0] * n[1]).tri = 0;
-        column(w, line(w->s, 0, c % n[0]), line(w->s, 1, c / n[0]), w->s->lo.c[2], w->s->block, 0.f, n[2], &last, &hits, &AT(w->corner, c), n[0] * n[1]);
+        column(w, w->m, line(w->s, 0, c % n[0]), line(w->s, 1, c / n[0]), w->s->lo.c[2], w->s->block, 0.f, n[2], &last, &hits, &AT(w->corner, c), n[0] * n[1]);
     }
 }
 /// The eight corners of a block, and which of them is nearest the skin.
@@ -343,24 +355,64 @@ static void find_steps(void *of, size_t from, size_t to) {
         AT(w->s->fine, i).steps = STEPS[fine];
     }
 }
+/// The leaves as near to a box as `far`.
+static void leaves_by(Mem *m, const StandTree *t, V3 lo, V3 hi, float far, Ids *near) {
+    uint32_t stack[48];
+    size_t n = 1;
+    float far2 = far * far * 1.00001f;
+    near->n = 0;
+    stack[0] = 0;
+    while (n) {
+        n--;
+        uint32_t i = SPOT(stack, n);
+        const StandBox *b = &AT(t->boxes, i);
+        float off = 0.f;
+        for (int k = 0; k < 3; k++) { float g = mostf(mostf(lo.c[k] - b->hi.c[k], b->lo.c[k] - hi.c[k]), 0.f); off += g * g; }
+        if (off > far2) continue;
+        if (b->many) { PUSH(m, *near, AT(t->leaf, i)); continue; }
+        SPOT(stack, n) = b->at; n++;
+        SPOT(stack, n) = i + 1; n++;
+    }
+}
 static void fill_blocks(void *of, size_t from, size_t to) {
     const Fill *w = of;
     const size_t *n = w->s->n;
     Passes hits = {0};
     Bests col = {0};
+    CloseRoom room = {0};
+    Mem own;
+    mem_open(&own);
     for (size_t i = from; i < to; i++) {
         StandBlock b = AT(w->s->fine, i);
         if (!b.steps) continue;
         Best at[8];
         size_t c[3] = {i % n[0], i / n[0] % n[1], i / n[0] / n[1]}, m = b.steps + 3, last = corners(w, i, at).tri;
         // One more all round, for the curve through them.
-        float h = w->s->block / (float)b.steps, *out = SPAN(w->s->far, b.at, m * m * m);
-        SIZED(w->m, col, m);
+        float h = w->s->block / (float)b.steps, *out = SPAN(w->s->far, b.at, m * m * m), axis[3][32];
+        for (size_t x = 0; x < m; x++) {
+            SPOT(axis[0], x) = fabsf(line(w->s, 0, c[0]) + ((float)x - 1.f) * h);
+            SPOT(axis[1], x) = line(w->s, 1, c[1]) + ((float)x - 1.f) * h;
+            SPOT(axis[2], x) = line(w->s, 2, c[2]) + ((float)x - 1.f) * h;
+        }
+        V3 lo = v3(axis[0][0], axis[1][0], axis[2][0]), hi = lo;
+        for (size_t x = 1; x < m; x++) { V3 p = v3(axis[0][x], axis[1][x], axis[2][x]); lo = lower(lo, p); hi = upper(hi, p); }
+        // No place is farther from the skin than the middle is and half the block besides.
+        V3 mid = mul(add(lo, hi), 0.5f);
+        float far = (sqrtf(tree_nearest(w->tree, mid, last).d) + len(sub(hi, lo)) * 0.5f) * 1.0001f;
+        leaves_by(&own, w->tree, lo, hi, far, &room.near);
+        bool plain = !close_lattice(&own, w->leaves, (CloseAt){axis[0], axis[1], axis[2], m, m, m}, far, CLOSE_OFF, &room);
+        for (size_t k = 0; k < room.out.n && plain; k++) plain = AT(room.out, k) < FLT_MAX;
+        SIZED(&own, col, m);
         for (size_t y = 0; y < m; y++) for (size_t x = 0; x < m; x++) {
-            column(w, line(w->s, 0, c[0]) + ((float)x - 1.f) * h, line(w->s, 1, c[1]) + ((float)y - 1.f) * h, line(w->s, 2, c[2]), h, 1.f, m, &last, &hits, col.p, 1);
-            for (size_t k = 0; k < m; k++) out[(k * m + y) * m + x] = AT(col, k).d;
+            // A last bit that hangs on the order they are looked at in: the whole block is asked place by place.
+            if (plain) signed_column(w, &own, axis[0][x], axis[1][y], axis[2], m, &hits, &AT(room.out, y * m + x), m * m, &out[y * m + x]);
+            else {
+                column(w, &own, line(w->s, 0, c[0]) + ((float)x - 1.f) * h, line(w->s, 1, c[1]) + ((float)y - 1.f) * h, line(w->s, 2, c[2]), h, 1.f, m, &last, &hits, col.p, 1);
+                for (size_t k = 0; k < m; k++) out[(k * m + y) * m + x] = AT(col, k).d;
+            }
         }
     }
+    mem_close(&own);
 }
 const SkinStand *flesh_stand_new(Mem *to, V3s at, Tris tris, Flags fine, float block, unsigned threads) {
     Mem own, *m = &own;                                             // the tree it is measured by goes with it
@@ -377,7 +429,7 @@ const SkinStand *flesh_stand_new(Mem *to, V3s at, Tris tris, Flags fine, float b
     for (int k = 0; k < 3; k++) s->n[k] = place((double)ceilf((hi.c[k] - s->lo.c[k]) / block)) + 3;
     if ((double)s->n[0] * (double)s->n[1] * (double)s->n[2] > 2e8) give_up("a skin in too many blocks");
     size_t all = s->n[0] * s->n[1] * s->n[2], far = 0;
-    Fill w = {m, s, &tree, {0}};
+    Fill w = {.m = m, .s = s, .tree = &tree};
     SIZED(m, w.corner, all);
     SIZED(m, s->coarse, all);
     SIZED(m, s->fine, all);
@@ -392,6 +444,8 @@ const SkinStand *flesh_stand_new(Mem *to, V3s at, Tris tris, Flags fine, float b
     }
     if (far > UINT32_MAX) give_up("a skin in too many blocks");
     SIZED(m, s->far, far);
+    SIZED(m, w.leaves, tree.fours.n);
+    for (size_t i = 0; i < tree.boxes.n; i++) { const StandBox *b = &tree.boxes.p[i]; if (b->many) close_leaf(&AT(w.leaves, AT(tree.leaf, i)), SPAN(tree.tri, b->at, b->many), b->many, b->lo, b->hi); }
     share(all, 64, threads, fill_blocks, &w);
     MEM_KEEP(to, m, MEM_ROOT(s));
     return s;

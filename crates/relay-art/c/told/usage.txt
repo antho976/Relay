@@ -1,11 +1,13 @@
-relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb>
+relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|file.gltf> [beside=file.glb size=[w,d,h] more=[all]]
 relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
 relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
 [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
+relay-art view <file|recipe> [more ..]      any model: overlay=clay from=below, or '{"overlay": ["lit", "uv"], "near": [0, 0, 1]}'
 relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--godot]
 [--accept '[{"check", "of", "why"}]']
 relay-art rig <file|recipe> [more ..]       relay-art film <file|recipe> [more ..]      more: clip=Walk size=400, or one JSON object
 relay-art convert <file|recipe> <out.glb> [more ..]
+relay-art adopt <file.glb|picture> [more ..] a model no recipe made becomes an asset (relay-art spec adopt)
 relay-art render <recipe|file> [more ..]    finished pictures (relay-art spec render)
 relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> [more ..]
 relay-art show <recipe|file> [more ..]      into the window's Viewport tab (relay-art spec show)
@@ -16,4 +18,4 @@ relay-art serve [--idle-secs N]             relay-art mcp
 
 `--root DIR` (default: the current folder) is the worktree every path is inside. `--local`
 runs the call in this process instead of the daemon. Answers are one line of JSON; `--pretty`
-spreads them out. It exits 1 when the call failed, or a model it built failed a check.
+spreads them out, `--full` tells programs all there is (RELAY_ART_FULL=1 too). It exits 1 when the call failed, or a model it built failed a check.

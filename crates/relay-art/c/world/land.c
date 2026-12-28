@@ -1,6 +1,7 @@
 // Land: raised by a map of uplift, cut by its own rivers (the stream-power law, solved downstream to up, so valleys branch and all of it
 // drains), its slopes let slide, from a coarse map to a fine one. What comes out is a height for each place and where water runs, soil
 // lies and rock is bare. The first half of src/world/land.rs; its model is made in terrain.c.
+#include <time.h>
 #include "base/sort.h"
 #include "world/course.h"
 #include "world/raise.h"
@@ -535,6 +536,69 @@ static Why raise_land(Mem *m, const RLand *l, unsigned threads, Ground *g) {
     return why;
 }
 
+// ---- on the disk: each call is a process of its own, and a place asks for its land in every one
+void terra_pack(Mem *m, Bytes *to, const Ground *g) {
+    const uint32_t lake = g->lake;
+    const uint64_t n = g->n, lines = g->lines.n, stills = g->stills.n;
+    SHELF_ONE(m, to, n); SHELF_ONE(m, to, g->step); SHELF_ONE(m, to, lake); SHELF_ONE(m, to, g->level); SHELF_ONE(m, to, lines); SHELF_ONE(m, to, stills);
+    const Floats all[] = {g->h, g->flow, g->soil, g->rock, g->wet, g->way};
+    for (int i = 0; i < 6; i++) SHELF_LIST(m, to, all[i]);
+    for (size_t i = 0; i < g->lines.n; i++) {
+        const Course *c = &g->lines.p[i];
+        SHELF_LIST(m, to, c->p); SHELF_LIST(m, to, c->z); SHELF_LIST(m, to, c->half); SHELF_LIST(m, to, c->leaps);
+        SHELF_ONE(m, to, c->step); SHELF_ONE(m, to, c->ragged); SHELF_ONE(m, to, c->seed); SHELF_ONE(m, to, c->first); SHELF_ONE(m, to, c->gentle); SHELF_ONE(m, to, c->width);
+    }
+    for (size_t i = 0; i < g->stills.n; i++) { SHELF_ONE(m, to, g->stills.p[i].at); SHELF_LIST(m, to, g->stills.p[i].rim); }
+    SHELF_LIST(m, to, g->feet);
+    // By their parts: what lies between them in memory is nothing's.
+    const uint64_t stones = g->stones.n;
+    SHELF_ONE(m, to, stones);
+    for (size_t i = 0; i < g->stones.n; i++) { const Boulder *b = &g->stones.p[i]; SHELF_ONE(m, to, b->at); SHELF_ONE(m, to, b->half); SHELF_ONE(m, to, b->yaw); SHELF_ONE(m, to, b->wet); SHELF_ONE(m, to, b->kind); }
+}
+bool terra_unpack(Mem *m, ShelfRead *r, Ground *g) {
+    uint32_t lake;
+    uint64_t n, lines, stills, stones;
+    *g = (Ground){0};
+    if (!SHELF_THAT(r, n) || !SHELF_THAT(r, g->step) || !SHELF_THAT(r, lake) || !SHELF_THAT(r, g->level) || !SHELF_THAT(r, lines) || !SHELF_THAT(r, stills) || n < 2 || n > 8193) return false;
+    g->n = n;
+    g->lake = lake != 0;
+    Floats *all[] = {&g->h, &g->flow, &g->soil, &g->rock, &g->wet, &g->way};
+    for (int i = 0; i < 6; i++) if (!SHELF_NEXT(m, r, *all[i]) || !(all[i]->n == n * n || (i > 3 && !all[i]->n))) return false;
+    for (uint64_t i = 0; i < lines; i++) {
+        Course c = {0};
+        if (!SHELF_NEXT(m, r, c.p) || !SHELF_NEXT(m, r, c.z) || !SHELF_NEXT(m, r, c.half) || !SHELF_NEXT(m, r, c.leaps) || c.p.n < 2 || c.z.n != c.p.n || c.half.n != c.p.n) return false;
+        if (!SHELF_THAT(r, c.step) || !SHELF_THAT(r, c.ragged) || !SHELF_THAT(r, c.seed) || !SHELF_THAT(r, c.first) || !SHELF_THAT(r, c.gentle) || !SHELF_THAT(r, c.width)) return false;
+        PUSH(m, g->lines, c);
+    }
+    for (uint64_t i = 0; i < stills; i++) { Still w = {0}; if (!SHELF_THAT(r, w.at) || !SHELF_NEXT(m, r, w.rim)) return false; PUSH(m, g->stills, w); }
+    if (!SHELF_NEXT(m, r, g->feet) || !SHELF_THAT(r, stones)) return false;
+    for (uint64_t i = 0; i < stones; i++) { Boulder b = {0}; if (!SHELF_THAT(r, b.at) || !SHELF_THAT(r, b.half) || !SHELF_THAT(r, b.yaw) || !SHELF_THAT(r, b.wet) || !SHELF_THAT(r, b.kind)) return false; PUSH(m, g->stones, b); }
+    return !r->n;
+}
+/// Raised, or as an earlier call left it.
+static Why land_had(Mem *m, const RLand *l, Text name, Shelf *shelf, unsigned threads, Ground *g) {
+    if (!shelf || !shelf->dir) return raise_land(m, l, threads, g);
+    Mem own;
+    Bytes b = {0};
+    mem_open(&own);
+    const ShelfKey key = shelf_key(name.p, name.n);
+    const bool is = shelf_get(&own, shelf, "land", &key, &b) && terra_unpack(m, &(ShelfRead){b.p, b.n}, g);
+    Why why = NULL;
+    if (!is) {
+        struct timespec a, z;
+        clock_gettime(CLOCK_MONOTONIC, &a);
+        why = raise_land(m, l, threads, g);
+        clock_gettime(CLOCK_MONOTONIC, &z);
+        if (!why && (double)(z.tv_sec - a.tv_sec) * 1e3 + (double)(z.tv_nsec - a.tv_nsec) * 1e-6 >= shelf->worth / 5. && g->n * g->n * 6 * sizeof(float) < SHELF_MOST) {
+            b = (Bytes){0};
+            terra_pack(&own, &b, g);
+            shelf_put(shelf, "land", &key, &b);
+        }
+    }
+    mem_close(&own);
+    return why;
+}
+
 // ---- the last ones, kept: a thing's parts are asked for one by one
 Why terra_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **out, int *held) {
     WorldKept *k = needs->kept; Ground *g = NULL; size_t cap = 0; RLand key = *l; int at = -1; Why why;
@@ -553,7 +617,7 @@ Why terra_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **out
         k->had[at].open = true;
         k->had[at].land = NULL;
         g = mem_grow(&k->had[at].mem, NULL, &cap, 1, sizeof *g);
-        if ((why = raise_land(&k->had[at].mem, l, needs->threads, g))) { why = wild_why(m, "%s", why); pthread_mutex_unlock(&k->lock); return why; }
+        if ((why = land_had(&k->had[at].mem, l, name, k->shelf, needs->threads, g))) { why = wild_why(m, "%s", why); pthread_mutex_unlock(&k->lock); return why; }
         cap = 0;
         char *text = mem_grow(&k->had[at].mem, NULL, &cap, name.n + 1, 1);
         copy(text, name.p, name.n);

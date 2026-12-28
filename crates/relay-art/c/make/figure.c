@@ -18,7 +18,7 @@ static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lor
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {
     const Ask *a = of; Mem own;
     mem_open(&own);
-    const Shape is = make_shape(&own, s, &a->needs->tool->kit); const Why bad = shape_mesh(&own, &is, &a->needs->by, out);
+    const Shape is = make_shape(&own, s, &a->needs->kit); const Why bad = shape_mesh(&own, &is, &a->needs->by, out);
     if (bad) *why = make_say(m, "%s", bad), *out = (Mesh){0};
     MEM_KEEP(m, &own, MEM_ROOT(*out));
     return !bad;
@@ -94,6 +94,7 @@ static bool tone(void *of, const RMat *mat, D3 *out) {
         const Paint *p = &coats.p[i].color;
         if (p->is == PAINT_ONE) { *out = p->one; is = true; }
         else if (p->is == PAINT_RAMP) { *out = AT(p->colours, p->colours.n / 2); is = true; }
+        else if (p->is == PAINT_SCAN && ((const What *)p->scan)->is == STUFF_ADOPT) { Why why; const AdoptFile *f = adopt_find(a->kit.adopts, ((const AdoptedAsk *)p->scan)->path, &why); if (f) { const V3 c = adopt_look(f).color; *out = d3((double)c.c[0], (double)c.c[1], (double)c.c[2]); is = true; } }
         else if (p->is == PAINT_SCAN) { const ScanAsk *k = p->scan; *out = scan_plain(&k->tint, k->number); is = true; }
     }
     mem_close(&own);
@@ -184,7 +185,7 @@ static bool high(void *of, Mem *m, const char *name, const RTexture *t, const Fi
 /// Who asks for figures, for as long as a recipe is made: its assets ask for bodies too, for what falls on them.
 struct MakeCloth { Ask a; FigPaint painting; FigShop shop; FigAsk with; };
 void make_cloths(MakeNeeds *needs, const CallStore *said) {
-    struct MakeCloth *c = NEW(&needs->mem, struct MakeCloth, {.a = {.needs = needs, .assets = &said->recipe.assets, .figures = &said->recipe.figures, .lore = said->lore, .m = &needs->mem, .kit = needs->tool->kit}});
+    struct MakeCloth *c = NEW(&needs->mem, struct MakeCloth, {.a = {.needs = needs, .assets = &said->recipe.assets, .figures = &said->recipe.figures, .lore = said->lore, .m = &needs->mem, .kit = needs->kit}});
     Ask *a = &c->a;
     a->kit.marked = marked;
     a->kit.pelt = beast_pelt;
@@ -212,7 +213,7 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
     if (!h->with.is) return make_hatted(m, h, pts, neck, NULL, threads, out);
     // Nothing is made for a head that is none.
     if ((why = make_hatted(m, &(RHat){.kind = h->kind}, pts, neck, NULL, threads, NULL))) return why;
-    const Shape of = make_shape(m, &h->with.v.a, &n->tool->kit);
+    const Shape of = make_shape(m, &h->with.v.a, &n->kit);
     why = shape_mesh(m, &of, &n->by, &with);
     return why ? why : make_hatted(m, h, pts, neck, &with, threads, out);
 }

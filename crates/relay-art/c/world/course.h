@@ -59,6 +59,9 @@ float terra_at(const Ground *g, double x, double y);            // how high it i
 Ids terra_drains(Mem *m, const Ground *g, unsigned threads);    // where water goes from each place
 /// The land, raised or as it is kept; `held`: hand it back to `terra_done` when `out` is not looked at any more.
 Why terra_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **out, int *held);
+/// A land as bytes, and back; false when they are none.
+void terra_pack(Mem *m, Bytes *to, const Ground *g);
+bool terra_unpack(Mem *m, ShelfRead *r, Ground *out);
 void terra_done(const WorldNeeds *needs, int held);
 Why land_mesh(Mem *m, const RLand *l, uint8_t level, const WorldNeeds *needs, Mesh *out);
 

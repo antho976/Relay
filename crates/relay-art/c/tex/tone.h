@@ -21,7 +21,7 @@ typedef struct {
 LIST(Coat, Coats);
 
 /// The colours of a scan at each place of a batch; false when there is no such scan.
-typedef struct { void *of; bool (*color)(void *of, const void *scan, const Batch *b, const Scene *s, V3s out); } Scans;
+typedef struct { void *of; bool (*color)(void *of, const void *scan, Batch *b, const Scene *s, V3s out); } Scans;
 
 /// How much of a coat there is at each place, 0 to 1; false where it is nowhere to be seen.
 bool coat_cover(const Coat *l, Batch *b, const Scene *s, Floats out);

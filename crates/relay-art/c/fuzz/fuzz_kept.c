@@ -7,6 +7,7 @@
 #include "paint/again.h"
 // As make/in.h has it, which has words that paint/again.h has too.
 bool make_had(Mem *m, const Shelf *s, const ShelfKey *key, MakeFiles *out);
+bool make_fine_had(Mem *m, const Shelf *s, const ShelfKey *key, Mesh *out);
 static Bytes lies;
 /// In place of paint/shelf.c's (run.sh lets the first of two be the one).
 bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, Bytes *out) { (void)s; (void)kind; (void)key; *out = (Bytes){0}; bytes_put(m, out, lies.p, lies.n); return true; }
@@ -17,10 +18,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Shelf shelf = {.dir = "nowhere"};
     ShelfKey key = {{0}};
     lies = (Bytes){(uint8_t *)(uintptr_t)(p + 1), n - 1, n - 1};
-    if (p[0] % 3 == 0) {
+    if (p[0] % 4 == 3) {
+        Mesh k;
+        if (make_fine_had(&m, &shelf, &key, &k)) { LOOK(k.at); LOOK(k.corners); LOOK(k.from); }
+    } else if (p[0] % 4 == 0) {
         MakeFiles f;
         if (make_had(&m, &shelf, &key, &f)) for (size_t i = 0; i < f.n; i++) { fuzz_look(f.p[i].name, strlen(f.p[i].name)); LOOK(f.p[i].b); }
-    } else if (p[0] % 3 == 1) {
+    } else if (p[0] % 4 == 1) {
         EffectKeep k;
         effect_keep_open(&k, &shelf, 1 << 20);
         PlumeKeep keep = effect_keep(&k);

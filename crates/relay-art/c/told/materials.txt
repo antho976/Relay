@@ -16,8 +16,7 @@ Any word of tex.like() works here too (material("Rug", like="wool")): its colour
 Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
 Holes: tex.layer(alpha=field), 1 there and 0 gone; the colour picture then has an alpha.
 In the game: a .glb says all of it in glTF's own words, and manifest.json lists what each needs under "materials". ue_model {art}
-makes it so by itself: seen through and lit at each pixel with no dither (no speckles in stills), subsurface profile, clear coat,
-cloth, glow at its strength. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
+makes it so by itself. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
 For Godot, art_export(engine="godot") writes each as a .tres, which its model has on after the import: nothing to set there.
 
 ```

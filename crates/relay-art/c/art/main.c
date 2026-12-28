@@ -21,6 +21,20 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(__AVX512BW__) || defined(__AVX2__)
+/// Before all else, and in words any x86-64 knows: a program for a newer processor would only end with SIGILL, wherever it came to it first.
+__attribute__((constructor(101), target("no-avx,no-avx2,no-avx512f"))) static void fits(void) {
+    static const char NO[] = "relay-art was built for a newer processor than this one: c/install.sh here builds it anew, or FOR=any c/art/build.sh for every one\n";
+    __builtin_cpu_init();
+#ifdef __AVX512BW__
+    if (__builtin_cpu_supports("x86-64-v4")) return;
+#else
+    if (__builtin_cpu_supports("x86-64-v3")) return;
+#endif
+    if (write(2, NO, sizeof NO - 1) < 0) _exit(127);
+    _exit(126);
+}
+#endif
 static int usage(void) {
     fputs("art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>] [--root <folder>]\n", stderr);
     return 2;

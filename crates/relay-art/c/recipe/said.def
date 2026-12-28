@@ -1078,6 +1078,23 @@ FIELDS(RFieldPow,
     F(RFieldBox, of, 0)
     F(double, by, 0))
 
+// What a model from a file (`solid.adopt`) has at the place of it that is painted: c/adopt. No Rust has these.
+WORDS(RAdoptIs, "Adopted", LOWER,
+    U(ADOPT_IS_ROUGH, "Rough")
+    U(ADOPT_IS_METAL, "Metal")
+    U(ADOPT_IS_X, "X")
+    U(ADOPT_IS_Y, "Y")
+    U(ADOPT_IS_Z, "Z")
+    // 1 on its own skin, 0 on what is new.
+    U(ADOPT_IS_OWN, "Own")
+    // How near its colour is to `to`: 0 at `by`.
+    U(ADOPT_IS_NEAR, "Near"))
+FIELDS(RFieldAdopt,
+    F(Text, of, 0)
+    F(RAdoptIs, is_, 0)
+    F(D3, to, 0)
+    F(double, by, 0))
+
 // src/tex/field.rs
 ENUM(RField, "Field", LOWER,
     V(FIELD_NUM, "Num", double, num)
@@ -1150,7 +1167,8 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_CURVE, "Curve", RFieldCurve, curve)
     // A sine of that many metres, 0 to 1.
     V(FIELD_WAVE, "Wave", RFieldWave, wave)
-    V(FIELD_POW, "Pow", RFieldPow, pow))
+    V(FIELD_POW, "Pow", RFieldPow, pow)
+    V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt))
 
 // src/recipe.rs
 // A body from a file, to add to.
@@ -2539,13 +2557,26 @@ FIELDS(RPaintScan,
     F(RScanTint, tint, 0)
     F(double, scale, 0))
 
+// One colour of a model's own put for another, its lights and darks kept.
+TUPLE(RAdoptSwap, F(D3, a, 0) F(D3, b, 0))
+MANY(RAdoptSwaps, RAdoptSwap)
+FIELDS(RPaintAdopt,
+    F(Text, of, 0)
+    // How much of the light painted into it is taken out.
+    F(double, flat, 0)
+    F(RAdoptSwaps, swap, ANY)
+    F(double, by, 0)
+    // What glows of it, and not its colour.
+    F(bool, glow, ANY))
+
 // src/tex.rs
 ENUM(RPaint, "Paint", LOWER,
     V(PAINT_ONE, "One", D3, one)
     // Along the colours, evenly spread, as the field goes from 0 to 1.
     V(PAINT_RAMP, "Ramp", RPaintRamp, ramp)
     // A real one, scanned ([`scan`]), so many times its true size.
-    V(PAINT_SCAN, "Scan", RPaintScan, scan))
+    V(PAINT_SCAN, "Scan", RPaintScan, scan)
+    V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt))
 MANY(RSteps, RStep)
 
 // src/recipe.rs
@@ -3376,6 +3407,72 @@ STRUCT(RVehiclePiece, "Piece",
     F(RVehicleSpec, of, 0)
     F(uint16_t, part, 0))
 
+// A model from outside made sound (c/adopt). No Rust has it.
+STRUCT(RAdopt, "Adopt",
+    F(Text, path, 0)
+    F(double, height, ANY)
+    F(double, size, ANY)
+    F(Text, up, 0)
+    F(Text, front, 0)
+    F(RTextOpt, only, ANY)
+    F(double, loose, 0)
+    // Made one skin anew: 1 yes, 0 no, -1 where it cannot be closed otherwise.
+    F(double, skin, 0)
+    F(double, cell, ANY))
+
+// A body put together and drawn on as a sculptor does: c/clay/clay.h, which says what each number is.
+WORDS(RClayIs, "ClayIs", LOWER,
+    U(CLAY_IS_BALL, "Ball")
+    U(CLAY_IS_LIMB, "Limb")
+    U(CLAY_IS_FLAP, "Flap")
+    // `of`, melted in.
+    U(CLAY_IS_MELD, "Meld")
+    U(CLAY_IS_DRAW, "Draw")
+    U(CLAY_IS_STROKES, "Strokes")
+    U(CLAY_IS_TUFTS, "Tufts")
+    U(CLAY_IS_SOFTEN, "Soften")
+    U(CLAY_IS_PULL, "Pull"))
+STRUCT(RClayStep, "ClayStep",
+    F(RClayIs, is, 0)
+    // 0 joined, 1 cut out, 2 only what is in both is kept.
+    F(uint8_t, how, ANY)
+    F(RRealOpt, join, ANY)
+    F(D3s, at, ANY)
+    F(D3s, by, ANY)
+    F(D3s, more, ANY)
+    F(D3s, ways, ANY)
+    F(RShapes, of, ANY)
+    F(bool, cast, ANY)
+    F(double, thick, ANY)
+    F(double, reach, ANY)
+    F(uint32_t, n, ANY)
+    F(uint32_t, seed, ANY)
+    F(uint32_t, strands, ANY)
+    F(double, deep, ANY)
+    F(double, patchy, ANY)
+    F(double, spread, ANY)
+    F(double, lift, ANY)
+    F(double, curl, ANY)
+    F(double, taper, ANY)
+    F(RD2Opt, wide, ANY)
+    F(RD2Opt, high, ANY)
+    F(RD2Opt, long_, ANY)
+    // Two corners of the box it stays in, or none.
+    F(D3s, within, ANY)
+    // One field, or none.
+    F(RFields, where, ANY)
+    F(Text, mark, ANY))
+MANY(RClaySteps, RClayStep)
+STRUCT(RClay, "Clay",
+    // Metres between points, 0 for what suits it.
+    F(double, fine, ANY)
+    // What a number and a place in its calls are: metres to one, where the picture's (0, 0, 0) is, and right, up and towards who looks.
+    F(double, unit, ANY)
+    F(bool, seen, ANY)
+    F(D3, at, ANY)
+    F(D3s, ways, ANY)
+    F(RClaySteps, steps, 0))
+
 // src/model.rs
 // One step of a solid that this module makes.
 ENUM(ROp, "Op", AS_IS,
@@ -3408,7 +3505,9 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_TIED, "Tied", RTie, tied)
     V(OP_FASTEN, "Fasten", RFasten, fasten)
     V(OP_HAT, "Hat", RHatBox, hat)
-    V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle))
+    V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle)
+    V(OP_ADOPT, "Adopt", RAdopt, adopt)
+    V(OP_CLAY, "Clay", RClay, clay))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

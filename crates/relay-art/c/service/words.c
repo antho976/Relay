@@ -117,8 +117,8 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
     return a;
 }
 static int run(Mem *m, Args a) {
-    static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", NULL};
-    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot");
+    static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", "adopt", NULL};
+    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot");
     const char *root = opt(&a, "--root"), *overlay = opt(&a, "--overlay"), *views = opt(&a, "--views"), *size = opt(&a, "--size"), *idle = opt(&a, "--idle-secs"), *acc = opt(&a, "--accept"), *eye[4];
     static const char *const EYE[] = {"turn", "tilt", "zoom", "at"};
     JsonWrong w;
@@ -150,7 +150,7 @@ static int run(Mem *m, Args a) {
         if (force) jot_set(m, req, "force", jot_bool(m, true));
         say(m, req, "op", "shutdown");
     } else if (!strcmp(cmd, "build") && n) { req = op(m, cmd); say(m, req, "recipe", rest[0]); jot_set(m, req, "assets", said(m, rest + 1, n - 1)); }
-    else if (!strcmp(cmd, "check") && n) { req = op(m, cmd); say(m, req, "path", rest[0]); }
+    else if (!strcmp(cmd, "check") && n) { if (!(req = more(m, rest + 1, n - 1))) return usage(); jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
     else if (!strcmp(cmd, "query") && n == 2) {
         Tree *q = jot_read(m, jot_t(rest[1]), &w);
         if (!q) { fprintf(stderr, "the query is JSON, such as '{\"bbox\": \"SM_Knob\"}': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }
@@ -163,6 +163,14 @@ static int run(Mem *m, Args a) {
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
         jot_set(m, req, "point", l);
+    } else if (!strcmp(cmd, "view") && n && (n == 1 || strpbrk(rest[1], "={"))) {
+        // A file, or what more is asked as the tool has it.
+        req = more(m, rest + 1, n - 1);
+        if (!req) { fputs("what follows the file is words such as overlay=clay from=below, or one JSON object, such as '{\"near\": [0, 0, 1]}'\n", stderr); return 2; }
+        say(m, req, "op", cmd);
+        say(m, req, "path", rest[0]);
+        if (overlay) say(m, req, "overlay", overlay);
+        if (count(size, &u)) jot_set(m, req, "size", jot_whole(m, (int64_t)u));
     } else if (!strcmp(cmd, "view") && n >= 2) {
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
@@ -220,7 +228,7 @@ static int run(Mem *m, Args a) {
         if (!v) { fprintf(stderr, "relay-art: %s\n", why); return 1; }
     }
     Text t;
-    if (pretty || !jot_word(jot_get(v, "text"), &t)) t = jot_text(m, v, pretty);
+    if (pretty || !jot_word(jot_get(v, "text"), &t)) t = jot_text(m, pretty || full || service_in_full() ? v : service_lean(m, req, v, false, false), pretty);
     fwrite(t.p, 1, t.n, stdout);
     putchar('\n');
     if (fflush(stdout)) return 1;

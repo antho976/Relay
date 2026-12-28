@@ -70,6 +70,29 @@ static void meets(void *of, size_t from, size_t to) {
 }
 static void last_long(void *of, size_t from, size_t to) { (void)of; (void)to; if (from != 1) return; Meet q = {0}; share(2, 1, 2, meets, &q); }
 
+/// A list that is new to a large block holds nothing but zeroes, and one that grows into it what it had and then zeroes. Under the checkers no block waits;
+/// this very part under them: `clang -std=gnu11 -DMEM_WAITS -O1 -g -fsanitize=thread -I. base/test.c base/safe.c -lm -pthread`, and address,undefined.
+static void large(void *none, size_t from, size_t to) {
+    (void)none;
+    uint32_t x = (uint32_t)from * 7919 + 3;
+    for (size_t round = from; round < to; round++) {
+        Mem m;
+        mem_open(&m);
+        Counts new_ = {0}, grows = {0};
+        const size_t n = (200000 + (x = x * 1664525u + 1013904223u) % 900000) * (round % 3 + 1);
+        SIZED(&m, new_, n);
+        for (size_t i = 0; i < n; i++) want(new_.p[i] == 0, "a large list begins with nothing in it");
+        FILL(new_, UINT32_MAX);
+        for (uint32_t i = 0; i < 300000; i++) PUSH(&m, grows, ~i);
+        for (uint32_t i = 0; i < 300000; i++) want(AT(grows, i) == ~i, "a large list keeps what it had");
+        const size_t had = grows.n;
+        SIZED(&m, grows, had + n);
+        for (size_t i = had; i < grows.n; i++) want(grows.p[i] == 0, "and has nothing beyond it");
+        FILL(grows, UINT32_MAX);
+        mem_close(&m);
+        if (round % 8 == 7) mem_rest();
+    }
+}
 int main(int many, char **words) {
     roll = many > 1 ? strtoull(words[1], NULL, 10) : 1;
     Mem m, own; mem_open(&m);
@@ -93,6 +116,9 @@ int main(int many, char **words) {
     MEM_KEEP(&m, &own, MEM_ROOT(c));
     for (uint32_t i = 100; i < 1000; i++) PUSH(&m, c, i);
     for (uint32_t i = 0; i < 1000; i++) want(AT(c, i) == i, "a list goes on");
+    // Large blocks are used again, by one thread after another too.
+    large(NULL, 0, 24);
+    share(16, 1, 4, large, NULL);
     // In the midst of work: what is there still grows, by the one it began in.
     mem_open(&own);
     Counts d = {0};

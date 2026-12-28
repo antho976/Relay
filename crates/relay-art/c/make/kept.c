@@ -1,6 +1,7 @@
 // An asset that took long to make, kept whole: its files, on the shelf that painted sheets lie on (paint/shelf.h), by a key of all it was made
 // from. The keys are src/cache.rs's; what lies there is told whole or not at all, by its own hash.
 #include "make/in.h"
+#include "paint/walk.h"
 
 static uint32_t slot(Words *mats, Mem *m, Text name) {
     for (size_t i = 0; i < mats->n; i++) if (recipe_is(name, mats->p[i])) return (uint32_t)i;
@@ -23,6 +24,11 @@ static ShelfKey key_of(Mem *m, const RAssetRecipe *a, const MakeReads *read, boo
     RecipeKey key = recipe_asset_key(m, a, parts.p, parts.n);
     bytes_put(m, &all, key.c, sizeof key.c);
     for (uint32_t i = 0; high && a->texture && i < a->texture->high.n; i++) { RecipeKey k = recipe_part_key(m, a->name, i, 0, 0, &a->texture->high.p[i], files.p, files.n); bytes_put(m, &all, k.c, sizeof k.c); }
+    // A paint out of a file says its path alone.
+    if (high && a->texture) {
+        const Text said = recipe_texture_text(m, a->texture);
+        if (memmem(said.p, said.n, "\"Adopt\"", 7)) for (size_t i = 0; i < read->n; i++) bytes_put(m, &all, read->p[i].key.c, sizeof read->p[i].key.c);
+    }
     return shelf_key(all.p, all.n);
 }
 ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read) { return key_of(m, a, read, true); }
@@ -86,4 +92,39 @@ void make_keep(Mem *m, Shelf *s, const ShelfKey *key, const MakeFiles *files) {
     SHELF_ONE(m, &b, many);
     for (size_t i = 0; i < files->n; i++) { shelf_list(m, &b, files->p[i].name, strlen(files->p[i].name) + 1, 1); SHELF_LIST(m, &b, files->p[i].b); }
     shelf_put(s, "asset", key, &b);
+}
+
+// ---- sculpted parts
+bool make_fine_key(Mem *m, const RShape *s, const MakeReads *read, ShelfKey *key) {
+    LIST(RecipeFile, Files);
+    Files files = {0};
+    RPart part = {.shape = *s};
+    JsonOut o = json_out(m, false);
+    recipe_json_unplaced(&o, recipe_way_RPart(), &part);
+    static const char *const OTHERS[] = {"\"Cloth\"", "\"Body\"", "\"Hat\""};
+    for (size_t i = 0; i < 3; i++) if (o.to.n && memmem(o.to.p, o.to.n, OTHERS[i], strlen(OTHERS[i]))) return false;
+    for (size_t i = 0; i < read->n; i++) { RecipeFile f = {read->p[i].path, read->p[i].key}; PUSH(m, files, f); }
+    RecipeKey k = recipe_part_key(m, (Text){"", 0}, 0, 0, 0, &part, files.p, files.n);
+    *key = shelf_key(k.c, sizeof k.c);
+    return true;
+}
+bool make_fine_had(Mem *m, const Shelf *s, const ShelfKey *key, Mesh *out) {
+    Bytes b;
+    if (!shelf_get(m, s, "sculpted", key, &b)) return false;
+    Io o = {.m = m, .from = {b.p, b.n}, .ok = true};
+    *out = (Mesh){0};
+    mesh_io(&o, out);
+    return o.ok && !o.from.n;
+}
+void make_fine_keep(Shelf *s, const ShelfKey *key, const Mesh *of) {
+    Mem own;
+    Mesh one = *of;
+    if (!s->dir || mesh_bytes(of) > SHELF_MOST / 2) return;
+    mem_open(&own);
+    Bytes b = {0};
+    shelf_begin(&own, &b, mesh_bytes(of) + 4096);
+    Io o = {.m = &own, .to = &b, .ok = true};
+    mesh_io(&o, &one);
+    shelf_end(&own, s, "sculpted", key, &b);
+    mem_close(&own);
 }

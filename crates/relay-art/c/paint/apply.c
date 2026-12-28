@@ -384,6 +384,13 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
     }
     Floats by_face = {0};
     for (size_t i = 0; i < c->slot.n; i++) PUSH(&own, by_face, c->slot.p[i] < dense.n ? dense.p[c->slot.p[i]] : 1.f);
+    // Where it is marked fine it has twice the pixels each way, as it has more triangles there.
+    const Layer *finer = mesh_layer(c->mesh, "mark:fine");
+    if (finer && finer->by == BY_POINT && finer->data.kind == OF_F32) for (size_t i = 0; i < by_face.n; i++) {
+        float is = 0.f;
+        for (uint32_t k = AT(c->mesh->from, i); k < AT(c->mesh->from, i + 1); k++) is = mostf(is, AT(finer->data.f32, AT(c->mesh->corners, k)));
+        if (is > .1f) by_face.p[i] *= 2.f;
+    }
     b = baked_new();
     if (t->keep) {
         Wrong w;

@@ -156,7 +156,7 @@ bool ask_view(Star *s, const Json *v, Text what, EyeAsk *out) {
     if (star_failed(s)) return false;
     if (v->kind == JSON_TEXT) {
         bool front = json_is(v, "front"), side = json_is(v, "side"), back = json_is(v, "back"), top = json_is(v, "top");
-        if (!front && !side && !back && !top) { star_fail(s, "%t is front, side, back, top, or a dict, not %q", what, (Text){v->text, v->n}); return false; }
+        if (!front && !side && !back && !top) { star_fail(s, "%t is front, side, back, top, \"photo:<name>\" (one that match keeps), or a dict, not %q", what, (Text){v->text, v->n}); return false; }
         w->turn = side ? 90.f : back ? 180.f : 0.f; w->tilt = top ? 90.f : 0.f; w->flat = true;
         *out = e;
         return true;

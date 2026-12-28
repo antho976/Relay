@@ -11,9 +11,15 @@ elif [ "$1" = --trials ]; then shift; own=-DART_TRIALS; fi
 # The program in use is guarded: a place outside a list, a null, a division by zero or a spoilt stack stops that one call (service/guard.h) and writes over
 # nothing. 0 to 8 % slower (28 Dec: validate 99, textures 106, modelling 108), the same bytes. ART_PLAIN=1 leaves the guards out.
 guards="-ftrivial-auto-var-init=zero -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all"
+# For the processor it is built on, which is the one that will run it: sixteen numbers at once where that has AVX-512 as Zen 4 and Ice Lake have it, eight where
+# it has AVX2 (28 Dec: a painted prop 7 % and 20 % fewer instructions than for any x86-64), the same bytes. FOR=any builds for every x86-64, FOR=v3 and FOR=v4 for
+# those levels; one that is started on less than it was built for says so (art/main.c).
+level=${FOR:-$(m=$(grep -m1 '^flags' /proc/cpuinfo) || true; has() { for x; do [[ " $m " = *" $x "* ]] || return 1; done; }
+  has avx2 bmi1 bmi2 fma f16c movbe abm || { echo any; exit; }; has avx512f avx512bw avx512cd avx512dq avx512vl avx512_vbmi2 && echo v4 || echo v3)}
+case $level in v4) for="-march=x86-64-v4 -mprefer-vector-width=512";; v3) for=-march=x86-64-v3;; any) for=;; *) echo "build: FOR=$level: any, v3 or v4"; exit 1;; esac
 to=$(realpath -m "$1"); shift
 # Warnings are check.sh's business: whoever installs it may have a compiler that warns of other things (gcc 15 and 16 do, wrongly, with these flags).
-strict=-Werror; [ $# = 0 ] && strict=-w && set -- ${CC:-clang} -O3 -g1 -gdwarf-4 $([ -n "$ART_PLAIN" ] || echo "$guards")
+strict=-Werror; [ $# = 0 ] && strict=-w && set -- ${CC:-clang} -O3 $for -g1 -gdwarf-4 $([ -n "$ART_PLAIN" ] || echo "$guards")
 cd "$(dirname "$0")/.."
 f="$* -std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion $strict -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
 cxx=clang++; [ "$1" = gcc ] && cxx=g++; cc=$1; shift

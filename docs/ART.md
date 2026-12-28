@@ -20,6 +20,7 @@ relay-solid, the drawing the v5 window already uses.
 | Finishing | `model/`, `built/` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
 | Cache | `recipe/key.c`, `paint/`, `service/` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (4 GB) |
 | glTF | `file/`, `make/` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
+| Models from outside | `adopt/`, `stuff/adopted.c`, `service/adopt.c` | A model no recipe made becomes an asset, and a recipe to go on in (see Models from outside) |
 | Checks | `check/`, `mats/`, `judge/` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query/` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
 | Reviewing | `review/`, `service/` | Against a reference picture (`cut.rs`, `aim.rs`, `compare.rs`, `matching.rs`), the gate before done (`model.rs`, `verdict.rs`), briefs (`brief.rs`), what an edit moved (`snap.rs`), parts measured (`measure.rs`) (see Reviewing) |
@@ -29,7 +30,7 @@ relay-solid, the drawing the v5 window already uses.
 | Air and effects | `fluid/`, `fx/`, `effect/`, `render/` | Smoke and fire from a small simulation, light in haze, moods; flipbooks for the game; films through ffmpeg (see Atmosphere) |
 | Showing | `service/show.c` | What the person sees in the Viewport tab of Relay's window: the last eight steps and their `.glb` files, kept up with builds (see Showing it) |
 | Daemon | `service/daemon.c`, `service/guard.c` | One per user and cache folder at `$XDG_RUNTIME_DIR/relay-art.sock` (with another `$XDG_CACHE_HOME` than the usual one: `relay-art-<8 letters of it>.sock`), JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
-| Faces | `art/main.c`, `service/words.c`, `service/mcp.c`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_effect, art_match, art_trace, art_review, art_brief, art_snap, art_show |
+| Faces | `art/main.c`, `service/words.c`, `service/mcp.c`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_adopt, art_render, art_effect, art_match, art_trace, art_review, art_brief, art_snap, art_show |
 
 relay-art is C since the switch of December 2026, with nothing of Relay's Rust in it: `crates/relay-art/c`, whose rules and
 what each folder is are in its `PLAN.md`. It was written in Rust before, and gives the same files to the byte; that Rust is at
@@ -66,6 +67,7 @@ relay-art export art/home.star Content/Art/Home     # .glb files + manifest.json
 relay-art rig art/guard.star clip=Walk              # a clip measured: feet, joints, loop, ground speed
 relay-art film art/guard.star clip=Walk 'views=["front", "side"]'   # a strip of its frames; or all of it as one JSON object
 relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
+relay-art adopt art/in/dog.glb height=0.4           # a model no recipe made: mended, laid out, painted, checked, exported
 relay-art render art/home.star of=SM_Tap light=studio floor=shadow  # a finished picture
 relay-art match art/guard.star '{"reference": "refs/guard.png"}'   # what is not like the picture
 relay-art review art/guard.star                     # every check, one verdict, one sheet
@@ -245,6 +247,45 @@ All eight in one run: 45 to 55 s, 3.9 GB. Not as good yet: splinters are coarse 
 light that grazes it; wax, skin and marble let no light in, which is the game material's to do.
 
 Once built, a changed colour paints again in under a second at 2048; the sculpted body stays in the memory cache.
+
+## Models from outside
+
+`art_adopt` takes a model that no recipe made (AI-made from a photo, sculpted, scanned, bought) and makes an asset of it in one call. `art_spec("adopt")`
+is the whole API. It writes a recipe of three lines beside the file, so whoever goes on works on a recipe; one that somebody edited is not written over.
+
+- **The form** (`adopt/body.c`): read whole as the viewer reads it, welded, closed (`solid.mend`'s way), pieces inside others and the walls of shut
+  hollows left out by winding number, one new skin (`form_fuse`) only where it cannot be closed or `skin=True` asks; then up, front, size, ground.
+- **How it finds its look again** (`stuff/adopted.c`): each point of the body has four marks, whether it is the file's skin and where in the file it
+  was. Marks go along with every step on a solid, so the look follows cuts, joins, bends and sculpting; a pixel of the new layout asks for its place and reads the
+  file's pictures there, with their own smaller steps and what no face shows filled in. New skin takes the mean look near it. No second bake.
+- **Light painted in** (`adopt/light.c`): pairs of near places of one hue and different ways to face are fitted with eight direction terms and depth; the
+  fit is held against parts it was not made on, and what it explains there is the share taken out. Under 6 % nothing is touched. It cannot tell light from
+  paint that goes with the way a face looks (snow on top of things): `unlit=0` keeps all of it. Shadows with an edge stay.
+- **Few triangles**: a model within `tris` keeps its triangles; one of flat sides is thinned with its edges kept; the rest as a sculpted body.
+  `.mark("fine", field)` gives a place about four times the triangles and twice the pixels each way, on any sculpted body.
+- **What is lost**: bones and clips (`art_convert` keeps them), cut-outs (leaves on cards come out as sheets).
+
+A generator is a program of the project's own, named in `art.toml`, never part of relay-art:
+
+```toml
+[generate]
+command = "~/bin/gen {picture} {out} {seed}"   # no shell reads it; {out} is the .glb it has to write
+name = "TripoSG"
+licence = "MIT"
+seconds = 900                                  # then it is stopped, with all it started
+seeds = 1                                      # how many models a picture gets, 1 to 16
+```
+
+`art_adopt("dog.jpg", seeds=3)` makes three, one after another, and takes the one whose outline is nearest the picture less what is torn about it. A model
+that is there already is not made again. By whom, from what, which seed and what licence are kept in `<file>.origin.json` and in the export's manifest.
+As with a build script, whoever writes `art.toml` says what runs.
+
+| Model | Raw | What was mended | Processor time |
+|---|---|---|---|
+| Beagle (TripoSG) | 30,000 | nothing | 13 s |
+| Griffin's head | 30,000 | 469 open edges | 15 s |
+| Rubber boots (TRELLIS) | 30,000 | 1,671 open edges, 2 shut hollows | 18 s |
+| Lantern (TRELLIS) | 30,000 | 3,144 open edges, 2 inner pieces | 27 s |
 
 ## Characters
 
@@ -1905,6 +1946,13 @@ calls; the loop is a brief, the build, the match, the review, the export. How th
   meets, on the body as it is posed, and comes back as places (`"spine_04:.57@50"`), so `f.line`, `f.cord`, `f.panel`, `pulls=` and `at=` draw it
   on the body at rest and it bends with it. `on=["Helm"]` looks only at that; `from="upperarm_l"` answers in metres from that joint too, to cut
   a solid to an outline. Trace on the body and its suit, before what hangs over them.
+- **Photographs.** `c/photo` answers `art_match` for what has no bones to pose: it finds each photograph's camera from the outline (or from
+  point pairs), keeps it by name in `.relay-art/cameras.json`, and says the worst places of the outline with the move in metres that mends each.
+  From behind most things have the outline they have from the front, so every camera is judged by the lines within too (`c/photo/within.h`), and each good one is tried
+  against its mirrored twin. Where two sides fit alike, or none does, the answer says so under `undecided` and nothing else of that photograph, until `turn` is said.
+  `art_view(from="photo:<name>")` and `art_render(camera="photo:<name>")` stand there again.
+- **Looks.** `c/sight` answers `art_view` for any file: lit, clay, each picture on the model and flat with the layout over it, stretch, texel
+  density, faces turned wrong, close to a place or a part, by grazing light, or as large as a game shows it from so many metres.
 - **The review.** `model.rs` draws the model from 14 sides with an id per triangle, and asks what a player
   can see: a back face, two parts in one place, a triangle whose shading does not fit it. A plate that has
   the robe above it in one place and beneath it in another is `buried`. Parts are measured against each

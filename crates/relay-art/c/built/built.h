@@ -38,6 +38,7 @@ struct Built {
     BuiltPieces pieces;         // what it breaks in, each with where it stood
     ClothTolds cloth;           // how each in it fell; none of a piece
     RStuffs stuffs;             // what its materials are beyond their pictures
+    bool told;                  // the two below are known: they go into its bytes with it
     Report report;
     BuiltLooks looks;
 };

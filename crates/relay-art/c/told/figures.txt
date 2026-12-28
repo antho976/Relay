@@ -53,8 +53,7 @@ Bodies that are no men (two whole ones: recipes/flesh.star): f.human(without=["h
   f.crust(["shoulders", "forearms", "brow"], much=.5, spikes=.3)     cracked bone growing out of the skin and running out into it, each plate stiff
     as it bends; places as skin()'s, reach=.1 round one on a bone. "plates", "scutes" (small, close) or "knobs"; size across one, thick, long
     (the longest spike), color. From size=2048 on it is seen as it should
-f.hair("short", "#4a3020", beard=.6)     thousands of strands, and light strips of them for a game: art_spec("hair") has 22 cuts,
-  curls, wind, brows, lashes, beards, stubble, fur. Every person has brows and lashes.
+f.hair("short", "#4a3020", beard=.6)     art_spec("hair") has 22 cuts, wind, beards, fur. Every person has brows and lashes.
 f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, hair="strands", tris=36000, seed=1)
   an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) lion horse deer boar bear rat dragon; on two legs raptor wyvern. height: at the withers, in metres.
   bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings.
@@ -92,8 +91,8 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
   puts it on the outermost there, its z out of the surface and its y up; bend=True bends it to the surface, sink= sets it in.
   hide=True on a closed solid held by a bone (a helmet): the head and clothes inside it are left out.
   A medallion, a gem, a buckle, a badge: no offsets to guess. f.chain(at="spine_04@0") hangs from there too.
-f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
-  both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
+f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin. "upperarm" is
+  both sides, "spine" the whole back, "calf:0.75" the first three quarters. Not for dressed imports.
   Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True).
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
 f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
@@ -114,7 +113,7 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
 f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too (120000 for a person in clothes, unless said). done() alone gives lods=[.5, .2]; lods=[] none.
-  With a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
+  With a texture(), the fine shape of armour and kits goes into the pictures; full=True keeps it in the mesh
 ```
 f = Figure("SK_Guard")
 f.skeleton("biped", height=1.8, fingers=False)

@@ -60,6 +60,12 @@ bool wide_box(const Wide *w, Box3 *out);
 /// The nearest hit of each of up to FAN rays from `o` into the half above `up`, FLT_MAX where none; false when more than `most`
 /// triangles lie that near, and one ray after another costs less. `near` is room kept between calls, of `mem`.
 bool wide_fan(Mem *mem, const Wide *w, V3 o, V3 up, const V3 *dirs, size_t n, float reach, size_t most, Ids *near, float out[FAN]);
+/// Up to FAN rays from one point, their ways of length one, all together: what `wide_ray` says of each, FLT_MAX for none. BUNCH_FAR: only how far;
+/// BUNCH_WHICH: of which triangle too; BUNCH_ANY: whether there is one, at 0.
+typedef enum { BUNCH_FAR, BUNCH_WHICH, BUNCH_ANY } BunchHow;
+void wide_bunch(const Wide *w, V3 o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]);
+/// The same of rays that each have their own point, `o` as many as `dirs`: worth it when they lie near one another and go much the same way.
+void wide_near(const Wide *w, const V3 *o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]);
 size_t wide_bytes(const Wide *w);
 
 // ---- boxes

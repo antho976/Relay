@@ -63,4 +63,6 @@ static void work_ask(Mem *m, const Tree *ask) {
     if (a->kind != JSON_OBJECT || !(jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT)) give_up("no answer");
     Text t = jot_text(m, a, false);
     fuzz_look(t.p, t.n);
+    t = jot_text(m, service_lean(m, ask, a, false, false), false);
+    fuzz_look(t.p, t.n);
 }

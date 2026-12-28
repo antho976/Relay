@@ -1,4 +1,3 @@
-Water: a land holds it, and it is laid so that the two meet.
 land = world.terrain(400, 60, "valley", streams=[(x, y)], pools=[(x, y, r)], lake=4, paths=[[(x, y), (x, y)]])
   streams  each a place where one springs (it finds its own way down), or [(x, y), (x, y), ..] down its course, or
            {"at": the same, "width": 5, "depth": .6, "falls": 4, "stones": 1}: cut into the land with its banks, down in
