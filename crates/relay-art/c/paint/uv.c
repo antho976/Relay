@@ -1460,7 +1460,8 @@ static void stand_some(void *of, size_t from, size_t to) {
     Standing *w = of;
     for (size_t i = from; i < to; i++) { stand(w->sh->m, &w->flats.p[i]); w->shapes.p[i] = uv_shape(w->mem, w->flats.p[i].at, w->times.p[i]); }
 }
-/// How many times finer a piece is laid: a piece is of one material, and its faces all as fine; but how much of it is ever seen is the mean
+/// How many times finer a piece is laid: a piece is of one material, and its faces all as fine but where some are marked so, and then two
+/// fifths of it are enough for all; how much of it is ever seen is the mean
 /// of its own.
 static float finer(const Sheeted *sh, const Flat *f, Floats dense) {
     static const float FINER[4] = {1.f, 2.f, 0.5f, 1.5f};
@@ -1472,7 +1473,14 @@ static float finer(const Sheeted *sh, const Flat *f, Floats dense) {
         if (b > 0.f) shown = a / b;
     }
     uint32_t c = sh->close ? sh->close[first] : 0;
-    return (first < dense.n ? dense.p[first] : 1.f) * FINER[c < 3 ? c : 3] * shown;
+    float each = first < dense.n ? dense.p[first] : 1.f, low = each;
+    if (first < dense.n) for (size_t i = 0; i < f->piece.faces.n; i++) { const float d = AT(dense, f->piece.faces.p[i]); each = mostf(each, d); low = leastf(low, d); }
+    if (each > low) {
+        float all = 0.f, much = 0.f;
+        for (size_t i = 0; i < f->piece.faces.n; i++) { const uint32_t t = f->piece.faces.p[i]; const float w = area_of(sh->m, t); all += w; if (AT(dense, t) == each) much += w; }
+        if (much < all * .4f) each = low;
+    }
+    return each * FINER[c < 3 ? c : 3] * shown;
 }
 
 Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, unsigned threads) {

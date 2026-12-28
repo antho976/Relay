@@ -186,6 +186,7 @@ typedef struct {
     const SeeCam *lamp;
     V3 key, rim;
     float reach, power;
+    bool clean;
     V2 ring[12];
     size_t w, h, bw, bh, fine;
     float (*lit)[4];
@@ -229,13 +230,15 @@ static V3 leaning(const Shot *s, size_t k, const Tri3 *q, V3 n, V3 bump) {
     V3 bit = mul(cross(n, tan), copysignf(1.f, det));
     return unit(add(add(mul(tan, bump.c[0]), mul(bit, bump.c[1])), mul(n, bump.c[2])));
 }
-static float shadow(const Shot *s, V3 q) {
+static float shadow(const Shot *s, V3 q, V3 n) {
     static const float J[4][2] = {{-0.7f, -0.7f}, {0.7f, -0.7f}, {-0.7f, 0.7f}, {0.7f, 0.7f}};
     V2 l = see_at(s->lamp, q);
-    float zl = see_far(s->lamp, q), open = 0.f;
+    float zl = see_far(s->lamp, q), open = 0.f, off = s->reach * 0.004f;
+    // A dot of the shadow is as deep as the surface leans under it.
+    if (s->clean) { const float c = mostf(fabsf(dot(n, s->lamp->eye.back)), 0.12f); off += s->reach * 0.0045f * sqrtf(1.f - c * c) / c; }
     for (int i = 0; i < 4; i++) {
         int64_t x = whole((double)(l.c[0] * 512.f + J[i][0])), y = whole((double)(l.c[1] * 512.f + J[i][1]));
-        bool hid = x >= 0 && x < LAMP && y >= 0 && y < LAMP && s->shade->z.p[y * LAMP + x] < zl - s->reach * 0.004f;
+        bool hid = x >= 0 && x < LAMP && y >= 0 && y < LAMP && s->shade->z.p[y * LAMP + x] < zl - off;
         open += hid ? 0.f : 0.25f;
     }
     return open;
@@ -245,7 +248,8 @@ static float crease(const Shot *s, size_t i, V3 n) {
     const Eye *e = &s->cam->eye;
     size_t x = i % s->bw, y = i / s->bw;
     float z = s->g->z.p[i], near = mostf(see_pixel(s->cam, s->bw, z), 1e-9f), rad = withinf(s->reach * 0.03f / near, 2.f, (float)s->bh * 0.08f);
-    float turn = DITHER[y % 4 * 4 + x % 4] * 6.28318530717958647692528676655900577f, ts = sinf(turn), tc = cosf(turn), slope = rad * near, hid = 0.f;
+    // Clean, the same four ways in each pixel of the picture: no weave of its own.
+    float turn = (s->clean ? (float)(y % 2 * 2 + x % 2) * 0.25f : DITHER[y % 4 * 4 + x % 4]) * 6.28318530717958647692528676655900577f, ts = sinf(turn), tc = cosf(turn), slope = rad * near, hid = 0.f;
     // Where the surface itself would be there, by how it faces.
     V3 nf = v3(dot(n, e->right), dot(n, e->up), mostf(dot(n, e->back), 0.15f));
     for (int k = 0; k < 12; k++) {
@@ -278,8 +282,9 @@ static void light_pixel(const Shot *s, size_t i, float out[4]) {
     }
     const Material *m = mat_of(s, t);
     if (!m) { out[0] = out[1] = out[2] = 0.5f; return; }
-    // What a figure was given no paint for is neither worn nor dirty; a painted one's own layer says wear and dirt, which its pictures already show.
-    if (m->tint && s->b->painted) tint = v3(1.f, 1.f, 1.f);
+    // What a figure was given no paint for is neither worn nor dirty; a painted one's own layer says wear and dirt, which its pictures already show;
+    // a file with no colour on its corners has none to lay over its pictures.
+    if (m->tint && (s->b->painted || !s->color)) tint = v3(1.f, 1.f, 1.f);
     else if (!(m->tint || m->wear.is || m->dirt.is)) tint = v3(0.f, 0.f, 0.f);
     Read r;
     material_read(m, &s->line, uv_at(s, t, c), tint, m->ior, 0.02f, FLT_MAX, &r);
@@ -288,7 +293,7 @@ static void light_pixel(const Shot *s, size_t i, float out[4]) {
     // The far side of a thin thing is lit as what is seen.
     bool behind = dot(flat, v) < 0.f;
     if (behind) n = mul(n, -1.f);
-    float nv = mostf(dot(n, v), 0.02f), lit = shadow(s, add(p, mul(flat, s->reach * 0.002f * (behind ? -1.f : 1.f)))), dark = crease(s, i, n);
+    float nv = mostf(dot(n, v), 0.02f), lit = shadow(s, add(p, mul(flat, s->reach * 0.002f * (behind ? -1.f : 1.f))), flat), dark = crease(s, i, n);
     const Surface *f = &r.surface;
     V3 key = s->key, rim = s->rim;
     float rough = sqrtf(f->alpha);
@@ -333,7 +338,7 @@ SeePhoto see_photo(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, co
     mem_open(&own);
     fine = fine < 1 ? 1 : fine > 4 ? 4 : fine;
     SeePhoto out = {.w = size[0], .h = size[1]};
-    Shot t = {.b = b, .s = s, .cam = cam, .w = size[0], .h = size[1], .bw = size[0] * fine, .bh = size[1] * fine, .fine = fine, .power = light.key};
+    Shot t = {.b = b, .s = s, .cam = cam, .w = size[0], .h = size[1], .bw = size[0] * fine, .bh = size[1] * fine, .fine = fine, .power = light.key, .clean = light.clean};
     const Data *l;
     if ((l = layer(s, "mat", OF_U32))) t.slot = &l->u32;
     if ((l = layer(s, "uv", OF_V2))) t.uv = &l->v2;

@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "service/guard.h"
 #include "service/in.h"
+#include "probe/pack.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -115,7 +116,7 @@ const char *service_read(Mem *m, const char *path, bool text, Bytes *out) {
         if (out->p[at] < 0x80) { n = 1; continue; }
         if (jot_letter((Text){(const char *)out->p, out->n}, at, &n) == 0xFFFD && n == 1) return "stream did not contain valid UTF-8";
     }
-    return NULL;
+    return text ? NULL : probe_whole(m, path, out);
 }
 const char *service_folder(Mem *m, const char *path) {
     struct stat s;

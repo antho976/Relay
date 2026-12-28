@@ -5,6 +5,7 @@
 //   test race <recipe> <n>   n threads that make it at once with one tool and one shelf
 //   test room <n>            turns at memory: n threads, never more at once than there is room for
 // run: all ../tests/whole/small.star
+// run: all ../tests/whole/clay.star
 // run: fuzz ../tests/whole/small.star 120
 // run: room 6
 // threads: race ../tests/whole/small.star 3

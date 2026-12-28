@@ -11,6 +11,7 @@ typedef struct {
     const char *shelf;                      // where what took long is kept; NULL for nowhere
     const char *const *program;             // as GuardSet has it
     size_t keep;
+    size_t (*left)(void);                   // as ServiceSet has it
 } ServeSet;
 /// `$RELAY_ART_SOCKET`, else one in `$XDG_RUNTIME_DIR`, else in the temporary folder; another for each folder things are kept in.
 const char *serve_socket(Mem *m);

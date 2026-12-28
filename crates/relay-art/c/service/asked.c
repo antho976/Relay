@@ -4,7 +4,7 @@
 /// What each call reads beside what its tool says of it.
 static const struct { const char *op, *more[5]; } MORE[] = {
     {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh"}}, {"export", {"force"}},
-    {"diff", {"size"}}, {"rig", {NULL}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}},
+    {"diff", {"size"}}, {"rig", {NULL}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}},
 };
 /// What another call has, or another word for it: what to do instead.
 static const char *const INSTEAD[][3] = {
@@ -15,7 +15,8 @@ static const char *const INSTEAD[][3] = {
     {"film", "strip", "film is a strip as it is: frames= how many, times= which"},
     {"film", "asset", "figure= is which of the recipe's figures"},
     {"rig", "time", "times=[..], with bones=[..]"},
-    {"view", "path", "recipe= is the file; a .glb or a figure is seen with film, or render"},
+    {"view", "camera", "from= is where it is seen from: \"front\", \"below\", [turn, tilt], \"photo:<name>\""},
+    {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
     {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
 };
 Tree *duty_wrong(Duty *a, const char *op) {

@@ -78,7 +78,7 @@ double call_eye_ahead(const RPlaceEye *e);
 D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
-typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; } CallStore;      // lore: what every head is made of, once tex.body() has asked
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
 /// The run a recipe is of: `r` is that run's own, no copy.
 static inline const CallStore *call_store_of(const RRecipe *r) { return (const CallStore *)((const char *)r - offsetof(CallStore, recipe)); }
 
@@ -99,6 +99,7 @@ Text call_json_text(Mem *m, const Way *w, const void *of);          // as serde 
 typedef struct { const char *name; const char *const *of; size_t n; } CallNames;
 extern const CallNames call_SPACES[], call_KINDS[]; extern const size_t call_N_SPACES, call_N_KINDS;
 extern const CallNames call_ALONE;
+const char *call_unnamed(void);                                     // a call there is that stands in no list, so that no recipe finds it; NULL: none
 /// The words there are for things: every paint, fine tile, weave, mark of a tool, and what ornament is made of.
 extern const CallNames call_PAINTS, call_GRAINS, call_WEAVES, call_MARKS, call_BANDS, call_FILLS, call_ROUNDS, call_FAMILIES;
 extern const CallNames call_SORTS[]; extern const size_t call_N_SORTS;                   // the kinds a material has: mats::KINDS

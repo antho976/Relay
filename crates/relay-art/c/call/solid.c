@@ -237,13 +237,13 @@ CALL(do_dents) {
     RStepDents o; o.size = sized(&b, "size"); o.deep = sized(&b, "deep"); o.share = call_share(&b, "share", 0.35); o.seed = call_seeded(&b);
     return sculpted(&b, self, (RStep){.is = STEP_DENTS, .dents = o});
 }
-static const char *const MARKS[] = {"broken", "edge", "low", "run"};
+static const char *const MARKS[] = {"broken", "edge", "low", "run", "fine"};         // the last no push has: there it is how near its points lie
 CALL(do_push) {
     UNUSED_;
     OPTIONS(b, "push", 1, "by", "low", "edge", "broken", "run", "fine");
     RStepPush o = {.by = call_on_skin(s, got(&b, "by"), "push() `by`")};
     if (o.by.is == FIELD_NUM && fabs(o.by.num) > 0.2) star_fail(s, "push() `by` is in metres: %g is %g cm", o.by.num, o.by.num * 100.);
-    for (size_t i = 0; i < COUNT(MARKS); i++) if (has(&b, MARKS[i])) ADD(o.marks, (RTextField){recipe_words(MARKS[i]), call_on_skin(s, got(&b, MARKS[i]), call_what(&b, MARKS[i]))});
+    for (size_t i = 0; i + 1 < COUNT(MARKS); i++) if (has(&b, MARKS[i])) ADD(o.marks, (RTextField){recipe_words(MARKS[i]), call_on_skin(s, got(&b, MARKS[i]), call_what(&b, MARKS[i]))});
     return sculpted(&b, self, (RStep){.is = STEP_PUSH, .push = o});
 }
 CALL(do_mark) {
@@ -388,12 +388,29 @@ CALL(do_file) {
     o.only = maybe_text(&b, "only");
     return call_set(s, solid_of(s, (RSolid){.is = SOLID_FILE, .file = o}), &b);
 }
+CALL(do_adopt) {
+    UNUSED_;
+    OPTIONS(b, "solid.adopt", 1, "path", "height", "size", "up", "front", "only", "loose", "skin", "cell", "at", "rot", "m");
+    static const char *const UPS[] = {"z", "y", "-y", "x", "-x", "-z"}, *const FRONTS[] = {"-y", "y", "x", "-x"};
+    RAdopt o = {.path = text(&b, "path", "")};
+    if (!call_reads(s, o.path)) return WRONG_;
+    if (has(&b, "height")) o.height = call_above(&b, "height", 1.);
+    if (has(&b, "size")) o.size = call_above(&b, "size", 1.);
+    if (o.height > 0. && o.size > 0.) star_fail(s, "solid.adopt() takes `height` or `size` (its longest side), not both");
+    o.up = call_one_of(&b, "up", "z", UPS, COUNT(UPS)); o.front = call_one_of(&b, "front", "-y", FRONTS, COUNT(FRONTS));
+    o.only = maybe_text(&b, "only"); o.loose = call_share(&b, "loose", .01);
+    o.skin = !has(&b, "skin") ? -1. : flag(&b, "skin", true);
+    if (has(&b, "cell")) o.cell = call_above(&b, "cell", 1.);
+    if (BAD) return WRONG_;
+    return call_set(s, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_ADOPT, .adopt = o})}), &b);
+}
 static const Param EDGE[] = {{"edge", P_ANY}}, THICK[] = {{"t", P_ANY}}, NR[] = {{"n", P_INT | P_OPT}, {"r", P_ANY | P_OPT}}, W[] = {{"w", P_ANY | P_OPT}}, WT[] = {{"w", P_ANY | P_OPT}, {"t", P_ANY | P_OPT}}, LINE[] = {{"line", P_ANY}, {"r", P_ANY}},
     MESH[] = {{"points", P_ANY}, {"tris", P_ANY}}, WITH[] = {{"with", P_REST}};
 const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"join", do_join, PARAMS(WITH), NULL, NULL}, {"keep", do_keep, PARAMS(WITH), NULL, NULL}, TAKES("move", do_move), {"buttons", do_buttons, PARAMS(NR), NULL, NULL},
     {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("row", call_on_row), TAKES("ribbon", call_on_ribbon), TAKES("frill", call_on_frill), TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),
     {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
     TAKES("rough", do_rough), TAKES("weather", do_weather), TAKES("worn", do_worn), TAKES("chips", do_chips), TAKES("snap", do_snap), TAKES("drips", do_drips), TAKES("tooled", do_tooled), TAKES("pits", do_pits), TAKES("cracks", do_cracks),
+    TAKES("ball", call_on_ball), TAKES("limb", call_on_limb), TAKES("flap", call_on_flap), TAKES("meld", call_on_meld), TAKES("draw", call_on_draw), TAKES("strokes", call_on_strokes), TAKES("tufts", call_on_tufts), TAKES("soften", call_on_soften), TAKES("pull", call_on_pull),
     TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark),
     TAKES("array", call_on_array), TAKES("around", call_on_around), TAKES("along", call_on_along), TAKES("scatter", call_on_scatter), TAKES("rivets", call_on_rivets), TAKES("lattice", call_on_lattice), TAKES("follow", call_on_follow), TAKES("wrap", call_on_wrap), TAKES("inset", call_on_inset), TAKES("extrude", call_on_extrude), TAKES("grooves", call_on_grooves), TAKES("greeble", call_on_greeble), TAKES("offset", call_on_offset), TAKES("remesh", call_on_remesh), TAKES("mend", call_on_mend), TAKES("fit", call_on_fit), TAKES("trim", call_on_trim),
     {"add", call_on_add, PARAMS(WITH), NULL, NULL}, {"blend", call_on_blend, call_OPTIONS, 2, NULL, NULL}, {"bounds", call_on_bounds, NULL, 0, NULL, NULL}};
@@ -433,6 +450,6 @@ CALL(do_openwork) {
     o->tris = (uint32_t)tris;
     return call_set(s, solid_of(s, (RSolid){.is = SOLID_OPENWORK, .openwork = o}), &b);
 }
-const Native call_SOLIDS[] = {TAKES("openwork", do_openwork), TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface),
-    {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file)};
+const Native call_SOLIDS[] = {TAKES("openwork", do_openwork), TAKES("clay", call_clay), TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface),
+    {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file), TAKES("adopt", do_adopt)};
 const size_t call_N_SOLIDS = COUNT(call_SOLIDS);

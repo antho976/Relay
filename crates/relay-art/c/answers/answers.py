@@ -38,7 +38,7 @@ def ask(program,name):
     for d in ("home","cache","run","tmp","work"): os.makedirs(f"{t}/{d}")
     if name in QUOTED: open(f"{w}/{name}","w").write(QUOTED[name])
     else: shutil.copy(f"{CRATE}/recipes/{name}",w)
-    env={"PATH":"/usr/bin:/bin","HOME":t+"/home","XDG_CACHE_HOME":t+"/cache","XDG_RUNTIME_DIR":t+"/run","TMPDIR":t+"/tmp","RELAY_ART_THREADS":"1","RELAY_ART_GPU":"0"}
+    env={"PATH":"/usr/bin:/bin","HOME":t+"/home","XDG_CACHE_HOME":t+"/cache","XDG_RUNTIME_DIR":t+"/run","TMPDIR":t+"/tmp","RELAY_ART_THREADS":"1","RELAY_ART_FULL":"1","RELAY_ART_GPU":"0"}
     said,todo=[],asks_of(name); s=time.time()
     while todo:
         a=todo.pop(0)
