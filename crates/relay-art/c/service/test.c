@@ -379,6 +379,8 @@ static void spoilt(void) {
         {"art.brief.json", "{\"crate.star\":{\"SM_Pole\":{\"must\":[\"a round top\"]}}}", "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"drop\":{\"1\":\"the owner cut the round top from the design\"},\"root\":\"@\"}"},
         // A key that means a number to who reads JSON, first in what `render` is handed.
         {"art.brief.json", "{}", "{\"cache\":null,\"$serde_json::private::Number\":2,\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"size\":16,\"samples\":1,\"root\":\"@\"}"},
+        // More sparser versions than a number of 32 bits can be halved.
+        {"lods.star", "a = Asset(\"SM_L\")\na.add(solid.ball(.5), \"Clay\")\na.done(lods=[.3 - i * .008 for i in range(34)])\n", "{\"op\":\"review\",\"path\":\"lods.star\",\"asset\":\"SM_L\",\"root\":\"@\"}"},
     };
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
