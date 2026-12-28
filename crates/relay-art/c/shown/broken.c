@@ -24,8 +24,9 @@ Figure groom_in_strands(Mem *m, const Figure *f);            // groom/cards.h
 static Figure unhaired(Mem *m, const Figure *f) { return f->hairy.n ? groom_in_strands(m, f) : *f; }
 Notes shown_broken(Mem *m, const DrawModel *a, int clip, float time, unsigned threads) {
     Notes o = {0};
-    if (!a->body) return o;
-    const Figure *f = ((const ShownBody *)a->of)->f, bare = unhaired(m, f);
+    const ShownBody *of = shown_of(a);
+    if (!of) return o;
+    const Figure *f = of->f, bare = unhaired(m, f);
     const Words w = broken_posed(m, &bare, clip >= 0 ? &AT(f->clips, (size_t)clip) : NULL, time, threads);
     for (size_t i = 0; i < w.n; i++) PUSH(m, o, w.p[i]);
     return o;

@@ -20,7 +20,7 @@ for t in $of; do
   mkdir -p "$to/$t" "$to/seeds/$t" "$to/found" "../tests/fuzz/$t"
   python3 fuzz/seeds.py "$t" "$to/seeds/$t" || exit 2
   dict=; [ -e "$to/seeds/$t.dict" ] && dict=-dict=$to/seeds/$t.dict
-  case $t in png|picture|exr|glb|model) len=20000;; font) len=70000;; make|recipe) len=600;; *) len=4000;; esac
+  case $t in png|picture|exr|glb|model|figure|left) len=20000;; font) len=70000;; make|recipe) len=600;; *) len=4000;; esac
   slow=25; case $t in make|recipe) slow=60;; esac      # a rock's cover alone takes 30 s under the checkers on a busy PC
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null

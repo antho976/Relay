@@ -89,6 +89,7 @@ static void points(const void *of, Mem *m, DrawPose at, const uint32_t *some, si
 }
 static Floats moments(const void *of, Mem *m, int clip, uint32_t most_) { const Figure *f = ((const ShownBody *)of)->f; return watch_moments(m, f, &AT(f->clips, (size_t)clip), most_); }
 
+const ShownBody *shown_of(const DrawModel *a) { return a->body && a->body->mesh == mesh ? a->of : NULL; }
 static DrawNames names(Mem *m, const Words *w) { DrawNames o = {0}; for (size_t i = 0; i < w->n; i++) PUSH(m, o, w->p[i]); return o; }
 static DrawModel *model(Mem *m, const Figure *f, unsigned threads) {
     size_t cap = 0, one = 0, two = 0;
@@ -137,7 +138,9 @@ bool shown_file(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsign
 
 // ---- what its clip has round it
 Givens shown_round(Mem *m, const Given *g, int clip, const Box3s *there, unsigned threads) {
-    const Figure *f = ((const ShownBody *)g->model->of)->f;
+    const ShownBody *of = shown_of(g->model);
+    if (!of) return (Givens){0};
+    const Figure *f = of->f;
     const Xf put = draw_place(g, &(DrawCell){0});
     const LevelRounds l = level_round(m, &AT(f->clips, (size_t)clip), &put, g->ask.time, there, threads);
     Givens out = {0};
