@@ -51,8 +51,8 @@ static bool held(Held *h) {
 }
 static void let_go(Held *h) { if (h->is) { client_close(&h->c); mem_close(&h->m); } h->is = false; }
 
-/// What its picture shows, of a call that made one.
-static void shown(Mem *m, Text name, const Tree *a, const char *root, Tree *content) {
+/// What its picture shows, of a call that made one; whether there is any.
+static bool shown(Mem *m, Text name, const Tree *a, const char *root, Tree *content) {
     static const char *const OF[] = {"art_view", "art_film", "art_render", "art_effect", "art_match", "art_trace", "art_review", "art_snap"};
     enum { SIDE = 2048 };                   // MCP_SIDE
     bool is = false;
@@ -60,8 +60,8 @@ static void shown(Mem *m, Text name, const Tree *a, const char *root, Tree *cont
     Text p;
     uint32_t size[2];
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) is |= recipe_is(name, OF[i]);
-    if (!is || !jot_yes(jot_get(a, "ok")) || (!jot_word(jot_get(a, "preview"), &p) && !jot_word(jot_get(a, "path"), &p))) return;
-    if (service_read(m, p.n && p.p[0] == '/' ? jot_word_of(m, p) : jot_fmt(m, "%s/%.*s", root, TREE_T(p)), false, &b)) return;
+    if (!is || !jot_yes(jot_get(a, "ok")) || (!jot_word(jot_get(a, "preview"), &p) && !jot_word(jot_get(a, "path"), &p))) return false;
+    if (service_read(m, p.n && p.p[0] == '/' ? jot_word_of(m, p) : jot_fmt(m, "%s/%.*s", root, TREE_T(p)), false, &b)) return false;
     if (view_fit(m, b.p, b.n, SIDE, 1, &small, size)) {
         Tree *line = with(m, jot_object(m), "type", "text");
         jot_set(m, line, "text", jot_say(m, "The picture is shown here at %u x %u; %.*s has it at full size.", size[0], size[1], TREE_T(p)));
@@ -71,10 +71,23 @@ static void shown(Mem *m, Text name, const Tree *a, const char *root, Tree *cont
     Tree *is_ = with(m, with(m, jot_object(m), "type", "image"), "mimeType", "image/png");
     jot_set(m, is_, "data", jot_words(m, service_base64(m, b.p, b.n)));
     jot_push(m, content, is_);
+    return true;
+}
+/// The first topic without its list of calls: whoever reads it here has them from tools/list, and there with all they take.
+static Text unlisted(Mem *m, Text t) {
+    const size_t from = jot_find(t, "\nTools (MCP and "), to = jot_find(t, "\nLoop: ");
+    return from == SIZE_MAX || to == SIZE_MAX || to < from ? t : jot_t(jot_fmt(m, "%.*s%.*s", (int)from, t.p, (int)(t.n - to), t.p + to));
+}
+/// The words of an answer: a topic as it is, all else as JSON an agent reads (lean.c).
+static Text worded(Mem *m, const Tree *req, const Tree *a, bool seen) {
+    Text t;
+    if (service_in_full()) return jot_text(m, a, false);
+    if (jot_is(jot_get(req, "op"), "spec") && jot_word(jot_get(a, "text"), &t)) return unlisted(m, t);
+    return jot_text(m, service_lean(m, req, a, seen, true), false);
 }
 static Tree *call(Held *h, Mem *m, const Tree *msg, const char *root) {
     const Tree *params = jot_get(msg, "params"), *args = jot_get(params, "arguments"), *token = jot_get(jot_get(params, "_meta"), "progressToken");
-    Text name = {"", 0}, t;
+    Text name = {"", 0};
     jot_word(jot_get(params, "name"), &name);
     Tree *out = jot_object(m), *content = jot_list(m), *req = mcp_request(m, name, args, root), *a = NULL;
     if (!req) {
@@ -91,11 +104,11 @@ static Tree *call(Held *h, Mem *m, const Tree *msg, const char *root) {
     // One that has gone when idle is started again, once; ended in the middle of its work, it would be again.
     for (int i = 0; i < 2 && !a && !ended; i++) if (held(h) && !(a = client_call(&h->c, m, jot_copy(m, req), progress, of, &why, &ended))) let_go(h);
     if (!a) a = service_fail(m, "%s", ended ? why : "relay-art daemon not reachable");
-    t = jot_text(m, a, false);
-    Tree *line = with(m, jot_object(m), "type", "text");
-    jot_set(m, line, "text", jot_words(m, t));
+    Tree *line = with(m, jot_object(m), "type", "text"), *pictures = jot_list(m);
+    const bool seen = shown(m, name, a, root, pictures);
+    jot_set(m, line, "text", jot_words(m, worded(m, req, a, seen)));
     jot_push(m, content, line);
-    shown(m, name, a, root, content);
+    for (size_t i = 0; i < pictures->n; i++) jot_push(m, content, pictures->p[i].is);
     jot_set(m, out, "content", content);
     jot_set(m, out, "isError", jot_bool(m, !jot_yes(jot_get(a, "ok"))));
     return out;
@@ -108,7 +121,7 @@ static Tree *hello(Mem *m, const Tree *msg) {
     jot_set(m, can, "tools", jot_object(m));
     jot_set(m, o, "capabilities", can);
     jot_set(m, o, "serverInfo", with(m, with(m, with(m, me, "name", "relay-art"), "title", "Relay art"), "version", TOLD_VERSION));
-    return with(m, o, "instructions", "Read art_spec once (topics solids, figures and clips before that work), then build, query and check before you look.");
+    return with(m, o, "instructions", "Read art_spec once (topics solids, figures and clips before that work), then build, query and check before you look. Every path is inside the worktree.");
 }
 const Tree *mcp_read(Mem *m, Text line, Text *of, Text *id) {
     JsonWrong w;
@@ -146,7 +159,7 @@ Text mcp_failed(Mem *m, const Tree *answer, const char *of, Text id) {
     Tree *v = with(m, jot_object(m), "jsonrpc", "2.0"), *o = jot_object(m);
     if (jot_starts(jot_t(of), "art_")) {
         Tree *content = jot_list(m), *line = with(m, jot_object(m), "type", "text");
-        jot_set(m, line, "text", jot_words(m, jot_text(m, answer, false)));
+        jot_set(m, line, "text", jot_words(m, worded(m, jot_object(m), answer, false)));
         jot_push(m, content, line);
         jot_set(m, o, "content", content);
         jot_set(m, o, "isError", jot_bool(m, true));

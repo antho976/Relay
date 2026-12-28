@@ -22,7 +22,7 @@ math.pow (there is no **) sin cos tan atan2 sqrt hypot radians degrees floor cei
 put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the level.
 
 Tools (MCP and `relay-art <cmd>` are the same calls; paths are inside your worktree):
-art_build(recipe, assets?)   builds through the cache; one line per asset: ok, tris, cached, ms, failures
+art_build(recipe, assets?)   builds what changed; a line per asset, what fails first
 art_check(path, beside?, size?, more?)  the same checks on a recipe; of any .glb or .gltf all it is and where it is wrong
 art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}

@@ -11,6 +11,7 @@
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
+//   test lean 1          answers as an agent reads them: every fact there in fewer words
 //   test asks ..         what the daemon starts for each
 // run: calls 350
 // run: more 350
@@ -25,6 +26,7 @@
 // run: tiles 4
 // run: adopts 1
 // run: clay 2
+// run: lean 1
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
@@ -138,6 +140,16 @@ static Text asked(Mem *m, uint32_t *s, size_t which, const char *root, uint32_t 
     return (Text){(const char *)b.p, b.n};
 }
 static bool good(const Tree *a) { return a->kind == JSON_OBJECT && (jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT); }
+/// Asked of a folder that is always called the same, and then of this one: what mkdtemp calls it is chance, and one in sixty names made two asks other ones.
+static Text asked_here(Mem *m, uint32_t *s, size_t which, const char *dir, uint32_t k) {
+    static const char SAME[] = "/tmp/art-service-______";
+    const Text t = asked(m, s, which, jot_fmt(m, "%s/work", SAME), k);
+    const size_t n = sizeof SAME - 1;
+    Bytes o = {0};
+    for (size_t i = 0; i < t.n; i++) PUSH(m, o, (uint8_t)t.p[i]);
+    for (size_t i = 0; i + n <= o.n; i++) if (!memcmp(o.p + i, SAME, n)) memcpy(o.p + i, dir, n);
+    return (Text){(const char *)o.p, o.n};
+}
 static void calls(int many, uint32_t s) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -150,7 +162,7 @@ static void calls(int many, uint32_t s) {
         JsonWrong w;
         mem_open(&own);
         const size_t which = i < 0 ? (size_t)(i + ALL) : next(&s) % ALL;
-        const Text t = asked(&own, &s, which, root, i < 0 ? 0 : 1 + next(&s) % 3);
+        const Text t = asked_here(&own, &s, which, dir, i < 0 ? 0 : 1 + next(&s) % 3);
         const Tree *q = jot_read(&own, t, &w);
         // Roots of its own making are for the comparison (tests/c_service.rs); here nothing is to be touched but this folder.
         Text r;
@@ -726,6 +738,47 @@ static void spoilt(void) {
     mem_close(&m);
     printf("%zu that ended it once, each answered\n", sizeof OF / sizeof *OF);
 }
+/// Answers as they are made and as an agent reads them.
+static void lean(void) {
+    static const struct { const char *req, *is, *said; } OF[] = {
+        // What is well goes in one line, what fails is said first, whole and once, a long fix once.
+        {"{\"op\":\"build\",\"recipe\":\"a.star\"}", "{\"recipe\":\"a.star\",\"eval_ms\":0.3,\"failed\":1,\"fails\":[\"Lamp: inside_out: faces inward\"],\"assets\":[{\"asset\":\"SM_A\",\"ok\":true,\"tris\":216,\"cached\":true,\"ms\":7200.4,\"lods\":[108,54]},"
+            "{\"asset\":\"Lamp\",\"ok\":false,\"tris\":160,\"cached\":false,\"ms\":1.5,\"findings\":[{\"check\":\"inside_out\",\"severity\":\"error\",\"message\":\"faces inward\",\"fix\":\"turn the part over (inside=False on a lathe)\",\"at\":{\"file\":\"a.star\",\"line\":5,\"col\":1}},"
+            "{\"check\":\"coarse\",\"severity\":\"warning\",\"message\":\"a corner shows\",\"fix\":\"turn the part over (inside=False on a lathe)\",\"at\":{\"file\":\"kit.star\",\"line\":7,\"col\":1}}]}],\"ok\":true,\"ms\":9.5,\"id\":3}",
+            "{\"failed\":1,\"fails\":[\"Lamp: inside_out, line 5: faces inward. Fix: turn the part over (inside=False on a lathe)\"],\"assets\":[\"SM_A 216 tris, LODs 108 54, took 7 s\",{\"asset\":\"Lamp 160 tris, FAILS\",\"findings\":[\"coarse, kit.star:7: a corner shows. Fix: as above\"]}]}"},
+        // A mistake: where, what, what to write, and not twice.
+        {"{\"op\":\"build\",\"recipe\":\"b.star\"}", "{\"ok\":false,\"error\":{\"at\":{\"file\":\"b.star\",\"line\":2,\"col\":4},\"message\":\"no option `bevel`; did you mean `bev`?\",\"fix\":\"use `bev`\"},\"ms\":0.4}", "{\"ok\":false,\"error\":\"b.star:2:4: no option `bevel`; did you mean `bev`?\"}"},
+        {"{\"op\":\"build\"}", "{\"ok\":false,\"error\":{\"message\":\"c.star: No such file or directory (os error 2)\",\"fix\":\"write it\"}}", "{\"ok\":false,\"error\":\"c.star: No such file or directory. Fix: write it\"}"},
+        // Another failure keeps what it says beside its words.
+        {"{\"op\":\"build\"}", "{\"ok\":false,\"error\":{\"message\":\"stopped\",\"log\":\"x.txt\"}}", "{\"ok\":false,\"error\":{\"message\":\"stopped\",\"log\":\"x.txt\"}}"},
+        // Numbers: a tenth of a millimetre, and of small ones three digits. Nothing found is an answer, and so is an empty list that was asked for.
+        {"{\"op\":\"query\",\"recipe\":\"a.star\"}", "{\"where\":{\"asset\":\"SM_A\",\"item\":\"SM_A@0,0,1\",\"point\":[1.23456,-0.0,123.456789,2.2e-10,0.00479732,12345678,98765.4321],\"line\":{\"file\":\"a.star\",\"line\":3,\"col\":1}},\"hits\":[],\"why\":null,\"ok\":true,\"ms\":0.7}",
+            "{\"where\":{\"item\":\"SM_A@0,0,1\",\"point\":[1.235,0,123.46,0,0.0048,12345678,98765],\"line\":3},\"hits\":[],\"why\":null}"},
+        // A review: which stops, of what, where else; a finding's own words that no other has.
+        {"{\"op\":\"review\",\"path\":\"a.star\"}", "{\"done\":false,\"findings\":[{\"n\":1,\"check\":\"buried\",\"of\":\"SM_A\",\"part\":\"plate\",\"sees\":\"it is under the robe\",\"fix\":\"out\",\"stops\":true,\"also\":\"SM_B\",\"cm\":2.0}],\"path\":\".relay-art/review/a.png\",\"tokens\":496,\"ok\":true}",
+            "{\"done\":false,\"findings\":[\"1. stops: buried SM_A plate: it is under the robe; cm 2.0. Fix: out. Also: SM_B\"],\"path\":\".relay-art/review/a.png\"}"},
+        // Bones: a line for both sides only where they are each other's mirror.
+        {"{\"op\":\"rig\",\"path\":\"a.glb\"}", "{\"rig_ok\":false,\"findings\":[],\"clips\":[{\"clip\":\"Walk\",\"seconds\":1.2,\"fps\":24.0,\"ok\":false,\"looped\":true,\"ground_speed\":1.4}],\"tree\":[\"root < - [0.00 0.00 0.00]\",\"hand_l < arm_l [0.57 -0.00 1.00]\",\"hand_r < arm_r [-0.57 0.00 1.00]\",\"foot_l < root [0.10 0.00 0.00]\",\"foot_r < root [-0.20 0.00 0.00]\"],\"ok\":true}",
+            "{\"rig_ok\":false,\"clips\":[\"Walk 1.2 s, 24 fps, loop, 1.4 m/s, FAILS\"],\"tree\":[\"root < - [0 0 0]\",\"hand_l|_r < arm [+-0.57 0 1]\",\"foot_l < root [0.1 0 0]\",\"foot_r < root [-0.2 0 0]\"],\"findings\":[]}"},
+        // What the daemon says of itself is for programs.
+        {"{\"op\":\"stats\"}", "{\"memory_mb\":3,\"ok\":true,\"ms\":0.1}", "{\"memory_mb\":3,\"ok\":true,\"ms\":0.1}"},
+        // Every file that was written is named.
+        {"{\"op\":\"export\",\"recipe\":\"a.star\",\"dir\":\"out\"}", "{\"strands\":{\"file\":\"SK_A_Groom.abc\",\"guides\":{\"file\":\"SK_A_Guides.glb\"}},\"hair\":{\"strands\":9000,\"guides\":300},\"ok\":true}", "{\"strands\":{\"file\":\"SK_A_Groom.abc\",\"guides\":{\"file\":\"SK_A_Guides.glb\"}},\"hair\":{\"strands\":9000}}"},
+        {"{\"op\":\"snap\",\"path\":\"a.star\"}", "{\"ok\":true,\"ms\":1.5,\"id\":2}", "{\"ok\":true}"},
+    };
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        const Tree *req = jot_read(&m, jot_t(OF[i].req), &w), *is = jot_read(&m, jot_t(OF[i].is), &w);
+        if (!req || !is) SAY("answer %zu is no JSON\n", i);
+        const Text said = jot_text(&m, service_lean(&m, req, is, false, true), false);
+        if (!jot_alike(said, jot_t(OF[i].said))) SAY("answer %zu is\n%.*s\nnot\n%s\n", i, TREE_T(said), OF[i].said);
+    }
+    printf("%zu answers\n", sizeof OF / sizeof *OF);
+    mem_close(&m);
+}
+
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
@@ -743,6 +796,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
+    else if (!strcmp(argv[1], "lean")) lean();
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;

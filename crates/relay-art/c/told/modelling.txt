@@ -1,4 +1,4 @@
-What a solid can do beyond cuts and bevels (art_spec("solids")). Each call gives a new solid; every one is good with no options.
+What a solid can do beyond cuts and bevels (art_spec("solids")). Each call gives a new solid.
 
 Copies. s.array(n, step, rot, scale)   n a number, or (nx, ny, nz) with step=(dx, dy, dz) for a grid
   s.around(n, axis="z", r=0, turn=360, rise=0)   r moves each out first; rise= climbs, as a spiral stair does
