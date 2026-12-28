@@ -1,9 +1,11 @@
 // Horns, maws, eyes and crusts put on bodies of tubes, with no Rust round them, for the tools check.sh has.
 //   test all <threads> <seed>   test bad <threads> <seed>: bodies with numbers that are none, recipes past their ends
+//   test far <threads> <seed>: a crust on bodies so far off that no number of boxes says where
 // run: all 1 1
 // run: all 3 2
 // run: bad 1 3
 // run: bad 2 4
+// run: far 1 1
 // threads: all 4 1
 #include "graft/graft.h"
 #include "hide/tubes.h"
@@ -12,7 +14,7 @@ static double odd(bool bad, double which, double x) { static const double BAD[4]
 #define ODD(x) odd(bad, PART, x)
 int main(int n, char **a) {
     if (n < 4) return 1;
-    bool bad = !strcmp(a[1], "bad");
+    bool bad = !strcmp(a[1], "bad"), far = !strcmp(a[1], "far");
     unsigned threads = (unsigned)atoi(a[2]);
     dice = (uint32_t)atoi(a[3]);
     static const char *const AT_[8] = {"spine_02:.5@30", "thigh_l:.4@90", "upperarm_l:.5@90", "head:.6@0", "brow", "crown", "spine_01:.3@180", "calf_r:.5@10"};
@@ -21,6 +23,7 @@ int main(int n, char **a) {
         Mem own, *m = &own;
         mem_open(m);
         Figure f = tubes(m, bad, bad);
+        if (far) for (size_t i = 0; i < f.mesh.at.n; i++) AT(f.mesh.at, i).c[0] = 1e10f;
         HideFace own_face = face(head_of(m, &f));
         V3s was = {0};
         SIZED(m, was, f.mesh.at.n);
@@ -30,7 +33,7 @@ int main(int n, char **a) {
         for (uint32_t j = 1 + die(3); j; j--) {
             throw_all();
             RGraft g = {.at = said(AT_[PICK(8)]), .both = PICK(2), .seed = PICK(99)};
-            switch (die(4)) {
+            switch (far ? 3 : die(4)) {
                 case 0: throw_all(); g.what.is = GRAFT_WHAT_MAW; g.what.maw = (RMaw){.wide = ODD(.03 + PART * .1), .high = ODD(.02 + PART * .06), .deep = ODD(.02 + PART * .06), .turn = PART * 360., .lip = ODD(PART * .02), .teeth = 1 + PICK(20), .rows = 1 + PICK(3), .long_ = ODD(PART * .02), .bend = PART, .uneven = PART, .missing = PART * .5, .tongue = PART, .flesh = said("Flesh"), .fang = said("Fang")}; break;
                 case 1: throw_all(); g.what.is = GRAFT_WHAT_EYE; g.what.eye = (RGraftEye){.size = ODD(PICK(3) ? .02 + PART * .05 : 0.), .open = PART, .sunk = PART, .turn = PART * 360., .ball = said("Eye"), .flesh = said("Flesh")}; break;
                 case 2: throw_all(); { const GraftKind *k = &graft_KINDS[PICK(GRAFT_KINDS)]; g.what.is = GRAFT_WHAT_HORN; g.what.horn = (RGraftHorn){.kind = said(k->name), .long_ = ODD(k->long_), .thick = ODD(k->thick), .bend = k->bend, .turn = PART * 360., .lean = k->lean, .to = {!PICK(3), said(AT_[PICK(8)])}, .many = 1 + PICK(4), .uneven = PART, .mat = said("Horn")}; break; }

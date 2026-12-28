@@ -291,11 +291,12 @@ static bool boxes_there(Mem *m, const HideGround *g, float wide_, BoxAts *out, c
         }
         float half = 0.5f * wide_;
         BoxAt a = boxed(sub(lo, v3(half, half, half)), wide_), b = boxed(add(hi, v3(half, half, half)), wide_);
-        int64_t many = 1;
-        for (int k = 0; k < 3; k++) many *= (int64_t)(int32_t)((uint32_t)b.c[k] - (uint32_t)a.c[k]) + 1;
-        if (many > 512) continue;
-        for (int32_t x = a.c[0]; x <= b.c[0]; x++) for (int32_t y = a.c[1]; y <= b.c[1]; y++) for (int32_t z = a.c[2]; z <= b.c[2]; z++) {
-            BoxAt k = {{x, y, z}};
+        uint64_t many = 1;
+        for (int k = 0; k < 3; k++) many *= (uint64_t)((int64_t)(int32_t)((uint32_t)b.c[k] - (uint32_t)a.c[k]) + 1);
+        if ((int64_t)many > 512) continue;
+        // Counted in 64 bits: the last box may be the last there is a number for.
+        for (int64_t x = a.c[0]; x <= b.c[0]; x++) for (int64_t y = a.c[1]; y <= b.c[1]; y++) for (int64_t z = a.c[2]; z <= b.c[2]; z++) {
+            BoxAt k = {{(int32_t)x, (int32_t)y, (int32_t)z}};
             size_t i = mixed_up(k) & (size - 1);
             while (AT(used, i) && memcmp(&AT(at, i), &k, sizeof k)) i = (i + 1) & (size - 1);
             if (AT(used, i)) continue;
