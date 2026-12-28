@@ -3637,3 +3637,114 @@ json.decode('"\\u12')
 json.decode('"\\u1234')
 =====
 json.decode('"\\')
+=====
+# Two lists, and two dicts, in one type are one of what either holds.
+def f(x: list[int] | list[str]): return x
+print(f([1, "a"]), f)
+def g(x: dict[int, str] | None | dict[str, int]): return x
+print(g({1: 1, "a": "b"}))
+def h(x: int | list[int | list[int]] | list[list[str]]): return x
+h([1, [2, "b"], [[3]]])
+=====
+def f(x: (str, int) | tuple[int, ...] | (int, int) | (int,) | tuple[float, ...] | list[str] | list[int]): return x
+print(f((1, 2, 3)), f(("a", 1)))
+f("a")
+=====
+# As many as are said, and a tuple as long.
+def f(x: None | int | float | str | bool | list[int] | dict[str, int] | (int,) | (int, int) | (int, int, int)): return x
+print(f(1), f((1, 2, 3)))
+def g(x: (int, int, int, int, int, int, int, int, str)): return x
+print(g((1, 2, 3, 4, 5, 6, 7, 8, "a")))
+f((1, 2, 3, 4))
+=====
+def nest(n):
+    x = int
+    for i in range(n): x = x | list[x]
+    return x
+T = nest(9)
+def f(x: T): return x
+print(f([[[1]]]))
+f("a")
+=====
+# In a type `|` joins what stands beside it, and so does a list; elsewhere a tuple has no `|`.
+def f(x: [int, (str, [int, None]), list[(int,) | (str,)]]): return x
+print(f(1), f(("a", None)), f([(1,), ("a",)]))
+def g(x: dict[(int,) | (str,), [int, str]]): return x
+print(g({(1,): "b"}))
+f(("a", "b"))
+=====
+def f(x: ((int, str) | None, list[int])) -> (int,) | (str,): return (x[0][1],)
+print(f(((1, "a"), [2])))
+f((None, ["a"]))
+=====
+print((int,) | (str,))
+=====
+print((int,) | int)
+=====
+D = {}
+def f(x: D | D): return x
+=====
+def f(x: (int, 1)): return x
+=====
+L = [int, str]
+def f(x: (int, L)): return x
+f((1, 2))
+=====
+L = [int]
+def f(x: int | L): return x
+=====
+def f(x: int[str]): return x
+=====
+def f(x: int[int, str]): return x
+=====
+def f(x: list[[int, str]]): return x
+print(f([1, "a"]))
+f([1.])
+=====
+def f(x: dict[[int, str], int]): return x
+f({})
+=====
+def f(x: dict[[int], int]): return x
+f({})
+=====
+def f(x: tuple[int | str, ...] | dict[int, tuple[str, ...] | None] | dict[str, (int,)]): return x
+print(f((1, "a")), f({1: ("a",), "b": None}))
+f({1: 1})
+=====
+def f(x: type): return x
+print(f(int), f(list[int]), f(int | None))
+f(None)
+=====
+def f(x: type): return x
+f((int, str))
+=====
+T = (int, "a")
+def f(x: T): return x
+=====
+def f(x: list[None] | tuple[None, ...] | tuple[str, ...] | tuple[bool, ...] | tuple[list, ...] | tuple[float, ...]): return x
+f(1)
+=====
+S = struct(type = "x", a = 1)
+def f(x: S): return x
+=====
+def f(x: type): return x
+print(f(len), f(struct), f(type))
+f([].append)
+=====
+def f(x: type): return x
+f(f)
+=====
+# What holds itself has no JSON; what stands there twice has.
+y = [1, (2,)]
+print(json.encode([y, y, {"a": y, "b": [y]}, struct(c = y)]))
+x = [1]
+x.append((3, x))
+json.encode({"a": x})
+=====
+d = {"b": []}
+d["b"].append(d)
+json.encode(struct(a = d))
+=====
+x = [1]
+x.append(struct(a = x))
+json.encode(x[1])

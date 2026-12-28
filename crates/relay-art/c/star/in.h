@@ -17,7 +17,7 @@ typedef struct { const Native *of; Val self; } BoundTo;
 typedef struct { Val f; Tuple *pos; Dict *named; } Partial;
 typedef struct { Str *of; bool chars; } Chars;                       // what "ab".elems() gives
 typedef struct Type Type;
-struct Type { enum { TY_ANY, TY_BOOL, TY_INT, TY_FLOAT, TY_STR, TY_NONE, TY_LIST, TY_DICT, TY_TUPLE, TY_TUPLE_OF, TY_FN, TY_OTHER, TY_UNION, TY_STRUCT, TY_TYPE } what; size_t n; const Type *of[8]; const char *name; };
+struct Type { enum { TY_ANY, TY_BOOL, TY_INT, TY_FLOAT, TY_STR, TY_NONE, TY_LIST, TY_DICT, TY_TUPLE, TY_TUPLE_OF, TY_FN, TY_OTHER, TY_UNION, TY_STRUCT, TY_TYPE } what; size_t n; const Type *const *of; const char *name; };
 static inline Tuple *tuple_of(Val v) { return v.any; }
 static inline bool is_num(Val v) { return v.kind == V_INT || v.kind == V_NUM || v.kind == V_BIG; }
 static inline bool is_int(Val v) { return v.kind == V_INT || v.kind == V_BIG; }
@@ -194,5 +194,6 @@ Val fail_at(Star *s, uint32_t from, uint32_t to, const char *how, ...);
 int64_t range_len(const Range *r);                                     // -1: more than an int has
 Val type_index(Star *s, Val of, Val a, Val b);                         // list[int], dict[str, int]; V_UNSET: it is no type
 Val type_or(Star *s, Val a, Val b);
+const Type *type_either(Star *s, const Type *a, const Type *b);         // A | B
 Val no_op(Star *s, const char *op, Val a, Val b);                      // "Operation `op` not supported .."; b may be V_UNSET
 const char *op_name(uint32_t op);

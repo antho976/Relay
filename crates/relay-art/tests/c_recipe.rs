@@ -307,6 +307,7 @@ fn hold(all: Vec<(String, String)>, what: &str) {
     let left: usize = later.values().sum();
     println!("{what}: {many}, the same {}, not in C yet {left}, apart {}; read back from their words so far {}", many - left - bad.len(), bad.len(), READ.load(std::sync::atomic::Ordering::Relaxed));
     if std::env::var("RECIPE_WANTS").is_ok() { let mut l: Vec<_> = later.into_iter().collect(); l.sort_by_key(|x| std::cmp::Reverse(x.1)); println!("  wanted: {}", l.iter().map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", ")) }
+    if what == "written" { assert_eq!(left, 0, "a recipe of written.txt ends with \"not in C yet\"") }
     bad.sort();
     assert!(bad.is_empty(), "{} apart, such as\n{}", bad.len(), bad.iter().take(std::env::var("RECIPE_SHOW").ok().and_then(|n| n.parse().ok()).unwrap_or(12)).cloned().collect::<Vec<_>>().join("\n"));
 }
