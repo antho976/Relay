@@ -361,8 +361,8 @@ Most held at once, in MB: what lies in memory and what the PC had put on its dis
 | shoes, gloves, a clip (clad) | 580 | 352 | 175 | twice the Rust, and still to be looked into |
 
 Where it went: a figure kept all that its steps made on the way till it was done; a place built its assets for the level and once more for its picture, and a scene kept trees, files and
-unpacked pictures it was done with. Now a step has a `Mem` of its own and hands out what its result reaches (`MEM_KEEP`, `MEM_SIFT`). c/fig/test.c `held` makes a clothed figure under a
-limit: 349 MB of ours, 634 when nothing is let go, the limit 490.
+unpacked pictures it was done with. Now a step has a `Mem` of its own and hands out what its result reaches (`MEM_KEEP`, `MEM_SIFT`). c/fig/test.c `held` makes a figure in plates under a
+limit: 348 MB of ours, 510 when nothing is let go, the limit 430.
 
 ## Slower than the Rust, for later
 - Places, whole programs: their times 1.7 to 3.7 times the Rust's when first read (the two not at once, the PC full), exports of dusk and wood 2.2 times.
