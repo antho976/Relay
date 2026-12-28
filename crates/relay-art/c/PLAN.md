@@ -39,6 +39,8 @@ a change is built in about a second, with the same models, pictures and files as
 - C has one name for one thing in the whole program: what others see is called `word_rest`, no two parts share a first word, the rest is `static`
   (`names.sh`, part of check.sh; two parts both had a `room`, and only linking them together told).
 - Threads only through `share`, each piece writing only its own; the result is the same on one thread and on many.
+  A piece may share out work of its own: whoever is free helps with what was opened last. So a job never counts on its inner work being one thread's, and
+  who waits for the last pieces does only what those shared out: hold no lock over a `share` whose pieces ask for it.
 - Every part passes: two compilers with warnings as errors, gcc's analyzer, the address, unwritten, undefined and thread checkers, and spoilt input.
 
 ## Numbers
@@ -374,7 +376,9 @@ unpacked pictures it was done with. Now a step has a `Mem` of its own and hands 
 limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`, `rind_even`, the cuts of `whole_make`) keep what they worked with, the limit 270.
 
 ## Slower than the Rust, for later
-- Places, whole programs: their times 1.7 to 3.7 times the Rust's when first read (the two not at once, the PC full), exports of dusk and wood 2.2 times.
+- Places, whole programs: were 1.7 to 3.7 times the Rust's time when first read; 28 Dec, by turns on four threads, they take 55 to 67 % (building)
+  and 40 to 80 % (exporting) of its instructions (the key, built without the last link step: the tool in use may be somewhat faster; not read, the one installed is older than places). What it was: a piece's own `share` ran on
+  one thread while the work round it was open, so the last large asset was one thread's; tiles were painted anew by every process; checks, pictures and lamps of an export one by one.
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
 - figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
@@ -384,7 +388,7 @@ limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
 - service, an export after its build in another process (`--local`): figures now lie on the disk as the Rust's do (fig/kept.h, `make_figure_all`), and what the clips are measured to be too
   (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). `make_figure_of`, `make_figure` and `make_figure_file`
-  (pictures, `film`, `rig`, `convert`) do not ask the shelf yet: of a gown just built, `convert` takes 65 s (the Rust 3.9) and `film` 61 s (1.1). `duty_tile` keeps its tiles in memory only.
+  (pictures, `film`, `rig`, `convert`) do not ask the shelf yet: of a gown just built, `convert` takes 65 s (the Rust 3.9) and `film` 61 s (1.1). Tiles lie on the disk too since then (kind "tile").
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
