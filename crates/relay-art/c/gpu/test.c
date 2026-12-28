@@ -15,6 +15,7 @@
 // run: card
 // threads: many 4
 // threads: spoilt 6
+#define _GNU_SOURCE
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -638,8 +638,14 @@ def falls():
         if not any(os.path.exists(f"/proc/{c}") for c in were): break
         time.sleep(.01)
     alike("a daemon that was killed leaves no process", (True, []), (len(were) > 0, [c for c in were if os.path.exists(f"/proc/{c}")]))
-    # A kept file that is spoilt or cut is found out and made again, by the next daemon too.
-    spoilt = 0
+    # A kept file that is spoilt or cut is found out and made again, by the next daemon too. What is painted is kept.
+    open(s.root + "/painted.star", "w").write('p = Asset("SM_Painted")\np.box((.3, .3, .3), (0, 0, .15), "Stone")\np.texture({"Stone": tex.like("stone")}, size=256)\np.done()\n')
+    export = {"op": "export", "recipe": "painted.star", "dir": "painted", "root": s.root}
+    out = s.root + "/painted"
+    p, path, l = s.serve("falls.sock")
+    assert json.loads(l.ask(export))["ok"]
+    good, spoilt = whole(), 0
+    p.send_signal(signal.SIGTERM); p.wait(20)
     for d, _, l_ in os.walk(s.top + "/cache/relay-art"):
         for f in l_:
             if "/stopped" in d: continue
@@ -651,15 +657,15 @@ def falls():
     p, path, l = s.serve("falls.sock")
     a = json.loads(l.ask(export))
     alike("spoilt kept files are not believed", (True, True, good), (spoilt > 0, a["ok"], {k: v for k, v in whole().items() if k in good}))
-    alike("nor is a half left of the killed one", [], halves(s.root))
+    alike("nor is a half left of the killed one", [], halves(s.root) if json.loads(l.ask({**export, "recipe": "art/crate.star", "dir": "out"}))["ok"] else None)
     p.send_signal(signal.SIGTERM); p.wait(20)
     # With no daemon, and by MCP: words, and the next line is answered.
     for how in ("crash", "kill", "memory"):
-        q = subprocess.run([s.program, "--local", "export", "art/crate.star", "dir=out", f"trial={how}@start"], cwd=s.root, env=s.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30)))
+        q = subprocess.run([s.program, "--local", "brief", "art/crate.star", f"trial={how}@start"], cwd=s.root, env=s.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30)))
         alike(f"--local {how}", (1, True), (q.returncode, b"stopped the program that worked on it" in q.stdout + q.stderr))
     m = subprocess.Popen([s.program, "mcp"], cwd=s.root, env=s.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     def tell(v): m.stdin.write(json.dumps(v).encode() + b"\n"); m.stdin.flush(); return json.loads(m.stdout.readline())
-    call = lambda i, **a: {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_build", "arguments": {"path": "art/crate.star", **a}}}
+    call = lambda i, **a: {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_build", "arguments": {"recipe": "art/crate.star", **a}}}
     alike("mcp", "2.0", tell({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})["jsonrpc"])
     for i, how in enumerate(("crash", "exit", "kill")):
         a = tell(call(how, trial=f"{how}@line"))

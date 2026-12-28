@@ -20,7 +20,7 @@
 // run: sweep 60
 // threads: side 8
 // threads: falls 8
-// threads: daemon 60
+// threads: daemon 25
 // threads: turns 5
 #define _GNU_SOURCE
 #include "service/daemon.h"
