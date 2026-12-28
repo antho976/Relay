@@ -1120,7 +1120,7 @@ static ufbxi_forceinline int32_t ufbxi_f64_to_i32(double value)
 
 static ufbxi_forceinline int64_t ufbxi_f64_to_i64(double value)
 {
-	if (ufbx_fabs(value) <= (double)INT64_MAX) {
+	if (ufbx_fabs(value) < (double)INT64_MAX) { // relay-art: was <=, but as a double it is 2^63, one too many
 		return (int64_t)value;
 	} else {
 		return value >= 0.0 ? INT64_MAX : INT64_MIN;
