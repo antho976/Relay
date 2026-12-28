@@ -237,13 +237,13 @@ CALL(do_dents) {
     RStepDents o; o.size = sized(&b, "size"); o.deep = sized(&b, "deep"); o.share = call_share(&b, "share", 0.35); o.seed = call_seeded(&b);
     return sculpted(&b, self, (RStep){.is = STEP_DENTS, .dents = o});
 }
-static const char *const MARKS[] = {"broken", "edge", "low", "run"};
+static const char *const MARKS[] = {"broken", "edge", "low", "run", "fine"};         // the last no push has: there it is how near its points lie
 CALL(do_push) {
     UNUSED_;
     OPTIONS(b, "push", 1, "by", "low", "edge", "broken", "run", "fine");
     RStepPush o = {.by = call_on_skin(s, got(&b, "by"), "push() `by`")};
     if (o.by.is == FIELD_NUM && fabs(o.by.num) > 0.2) star_fail(s, "push() `by` is in metres: %g is %g cm", o.by.num, o.by.num * 100.);
-    for (size_t i = 0; i < COUNT(MARKS); i++) if (has(&b, MARKS[i])) ADD(o.marks, (RTextField){recipe_words(MARKS[i]), call_on_skin(s, got(&b, MARKS[i]), call_what(&b, MARKS[i]))});
+    for (size_t i = 0; i + 1 < COUNT(MARKS); i++) if (has(&b, MARKS[i])) ADD(o.marks, (RTextField){recipe_words(MARKS[i]), call_on_skin(s, got(&b, MARKS[i]), call_what(&b, MARKS[i]))});
     return sculpted(&b, self, (RStep){.is = STEP_PUSH, .push = o});
 }
 CALL(do_mark) {

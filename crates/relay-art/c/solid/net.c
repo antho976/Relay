@@ -710,6 +710,35 @@ void net_needs(Mem *mem, const Mesh *m, float off_, unsigned threads, size_t out
     mem_close(&own);
 }
 
+enum { REGULAR = 16 };
+/// As `fewer`, but where the body has the mark "fine" it gets four times the triangles for its size. Each side is thinned with the other held.
+static Ids fewer_but(Mem *mem, Ids index, V3s at, const Net *n, size_t many) {
+    const Floats *fine = net_mark(n, "fine");
+    Flags held[2] = {flags(mem, at.n), flags(mem, at.n)};
+    float area[2] = {0.f, 0.f};
+    size_t have[2] = {0, 0};
+    for (size_t i = 0; i < at.n; i++) { const bool is = AT(*fine, i) > .1f; AT(held[0], i) = is ? 0 : THIN_LOCK; AT(held[1], i) = is ? THIN_LOCK : 0; }
+    for (size_t f = 0; f < index.n / 3; f++) {
+        const uint32_t *t = index.p + f * 3;
+        const int side = AT(held[1], t[0]) && AT(held[1], t[1]) && AT(held[1], t[2]) ? 0 : 1;
+        area[side] += len(cross(sub(AT(at, t[1]), AT(at, t[0])), sub(AT(at, t[2]), AT(at, t[0]))));
+        have[side]++;
+    }
+    const float all = area[0] * 4.f + area[1];
+    size_t want[2];
+    want[0] = all > 0.f ? (size_t)((float)many * area[0] * 4.f / all) : 0;
+    want[1] = many - (want[0] < many ? want[0] : many);
+    for (int side = 0; side < 2; side++) {
+        const size_t rest = index.n / 3 - have[side], aim = (rest + want[side]) * 3;
+        if (have[side] <= want[side]) continue;
+        const size_t was = index.n / 3;
+        index = thin_checked(mem, index, at, (Floats){0}, (Floats){0}, held[side], (rest + want[side] * 5 / 2) * 3, FLT_MAX, THIN_ABSOLUTE | REGULAR);
+        index = thin_checked(mem, index, at, (Floats){0}, (Floats){0}, held[side], aim, FLT_MAX, THIN_ABSOLUTE);
+        have[side] -= was - index.n / 3;
+    }
+    return index;
+}
+
 static bool of_two(const Mesh *m, const char *name) {
     const Floats *v = f32s(m, name);
     if (v) for (size_t i = 0; i < v->n; i++) if (v->p[i] != v->p[0]) return true;
@@ -726,7 +755,6 @@ Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned thread
         mem_close(&own);
         return o;
     }
-    enum { REGULAR = 16 };
     Mem own;
     mem_open(&own);
     Mesh o;
@@ -756,11 +784,14 @@ Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned thread
     }
     // Evenly down to some more than that, and the rest where they are missed least: a hole's rim and a thin edge are small, and even
     // ones alone would cut them to a few corners.
-    Ids kept = fewer(&own, m->corners, n.p, few * 5 / 2 * 3, FLT_MAX, REGULAR);
-    kept = fewer(&own, kept, n.p, few * 3, FLT_MAX, 0);
+    n.marks = net_marks_of(&own, m);
+    const Floats *finer = net_mark(&n, "fine");
+    bool any = false;
+    for (size_t i = 0; finer && !any && i < finer->n; i++) any = finer->p[i] > .1f;
+    Ids kept = any ? fewer_but(&own, m->corners, n.p, &n, few) : fewer(&own, m->corners, n.p, few * 5 / 2 * 3, FLT_MAX, REGULAR);
+    if (!any) kept = fewer(&own, kept, n.p, few * 3, FLT_MAX, 0);
     n.tris = (Tris){0};
     for (size_t f = 0; f < kept.n / 3; f++) PUSH(&own, n.tris, (Tri){{AT(kept, f * 3), AT(kept, f * 3 + 1), AT(kept, f * 3 + 2)}});
-    n.marks = net_marks_of(&own, m);
     unfold(&n, threads);
     // A corner's UV is that of any corner its point had: carried as if it were two marks.
     const V2s *had = v2s(m, "uv");

@@ -3,15 +3,18 @@
 //                     bit; it prints a number of what came out, which has to be the same for every compiler
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
+//   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
+// run: finer 1
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
 #include "solid/body.h"
 #include "solid/hull.h"
 #include "solid/sculpt.h"
+#include "solid/in.h"
 
 typedef struct { uint32_t s; bool odd; Mem *mem; } Luck;
 static uint32_t next(Luck *g) { g->s = g->s * 1664525u + 1013904223u; return g->s >> 8; }
@@ -229,7 +232,43 @@ static int race(unsigned n) {
     return !same;
 }
 
+static int finer(void) {
+    enum { ROUND = 200, HIGH = 100 };
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Floats is = {0};
+    for (int j = 0; j <= HIGH; j++) for (int i = 0; i < (j % HIGH ? ROUND : 1); i++) {
+        const float a = (float)i * TAU32 / (float)ROUND, b = (float)j * TAU32 / 2.f / (float)HIGH;
+        PUSH(&m, at, v3(sinf(b) * cosf(a), sinf(b) * sinf(a), cosf(b)));
+        PUSH(&m, is, j < 25 ? 1.f : 0.f);
+    }
+    for (uint32_t j = 0; j < HIGH; j++) for (uint32_t i = 0; i < ROUND; i++) {
+        const uint32_t top = j ? 1 + (j - 1) * ROUND : 0, low = 1 + j * ROUND, k = (i + 1) % ROUND;
+        if (j < HIGH - 1) PUSH(&m, tris, (Tri){{j ? top + i : 0, low + i, low + k}});
+        if (j) PUSH(&m, tris, (Tri){{top + i, j < HIGH - 1 ? low + k : low, top + k}});
+    }
+    Mesh ball = mesh_of_tris(&m, at, tris);
+    const Data mark = {.kind = OF_F32, .f32 = is};
+    (void)mesh_set(&m, &ball, "mark:fine", BY_POINT, &mark);
+    const Mesh thin = net_thin(&m, &ball, 2000, true, 2);
+    double area[2] = {0., 0.}, many[2] = {0., 0.};
+    for (size_t t = 0; t < faces_of(&thin); t++) {
+        const Tri v = tri_at(&thin, t);
+        const int side = (AT(thin.at, v.v[0]).c[2] + AT(thin.at, v.v[1]).c[2] + AT(thin.at, v.v[2]).c[2]) / 3.f > .7071f;
+        area[side] += (double)len(face_way(&thin, t)) / 2.;
+        many[side] += 1.;
+    }
+    const double by = many[1] / area[1] / (many[0] / area[0]);
+    const Report r = mesh_report(&thin, 2);
+    const size_t all = faces_of(&thin);
+    printf("%zu triangles, %.1f times as many where it is fine\n", all, by);
+    mem_close(&m);
+    return all < 1800 || all > 2100 || by < 3. || by > 7. || r.open || r.crowded;
+}
 int main(int n, char **arg) {
+    if (n > 2 && !strcmp(arg[1], "finer")) return finer();
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
