@@ -206,6 +206,20 @@ static bool fit(Mem *m, RTexture *t, const RStuff *s, RSpan *at, Text *why) {
     return true;
 }
 
+/// Lists of its own: what an effect tears a thing into (`bursts=`) was copied from it with the same ones, and one that grew here was gone there.
+static void own_lists(Mem *m, RTexture *t) {
+    RTextMats mats = {0};
+    RTexSets sets = {0};
+    for (size_t i = 0; i < t->mats.n; i++) {
+        RTextMat x = AT(t->mats, i);
+        x.b.layers = (RLayers){0};
+        for (size_t k = 0; k < AT(t->mats, i).b.layers.n; k++) PUSH(m, x.b.layers, AT(AT(t->mats, i).b.layers, k));
+        PUSH(m, mats, x);
+    }
+    for (size_t i = 0; i < t->sets.n; i++) PUSH(m, sets, AT(t->sets, i));
+    t->mats = mats;
+    t->sets = sets;
+}
 /// Those whose names stand in the text of a thing as JSON has it.
 static bool give(Mem *m, const JsonOut *text, RTexture *t, const RStuffs *all, bool *used, RStuffs *own, RSpan *at, Text *why) {
     *own = (RStuffs){0};
@@ -217,6 +231,7 @@ static bool give(Mem *m, const JsonOut *text, RTexture *t, const RStuffs *all, b
         PUSH(m, *own, AT(*all, i));
     }
     if (!t) return true;
+    own_lists(m, t);
     // The nap of a painted cloth is of its paint's colour: grey, it lay on velvet as a film of dust.
     for (size_t i = 0; i < own->n; i++) {
         RStuff *s = &AT(*own, i);

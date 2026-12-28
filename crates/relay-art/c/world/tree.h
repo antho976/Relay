@@ -9,6 +9,7 @@ typedef struct { Skin k; V3s ways; Floats own; } Leaves;
 typedef struct { D3 at, dir, up, lit; V2 wind; float own; } Laid;
 void grove_leaf(Mem *m, Leaves *l, const Laid *on, D2 size, double bend, bool lobes, bool plain);
 void grove_spray(Mem *m, Leaves *l, const Laid *on, D2 size, double droop, double fold, size_t segs, LeafTile tile, bool flip);
+double grove_out(double roll, bool spread);
 double grove_ribs(double x, double y, double along, double r, uint32_t seed);
 void grove_tri(Mem *m, Leaves *l, const uint32_t v[3], const V2 uv[3], float own);
 Mesh grove_leaves_mesh(Mem *m, Leaves *l);
