@@ -195,7 +195,7 @@ Tree *duty_do_export(Duty *a) {
     }
     if (!duty_bodies(a, x.rel, &x.made, &x.only, false, &x.bodies)) return NULL;
     for (size_t i = 0; i < x.bodies.n; i++) duty_figure_faults(a, duty_measured(a, &x.bodies.p[i]), &faults);
-    if (!duty_brief(a, x.rel, &x.only, &faults)) return NULL;
+    if (!duty_brief(a, x.rel, &x.made, &x.only, &faults)) return NULL;
     x.sifted = flaw_sift(m, faults, &accepted);
     if (x.sifted.left.n) { a->wrong = flaw_refusal(m, &x.sifted, x.force); return NULL; }
     if (!(x.target = service_inside(m, a->root, jot_t(x.dir), &a->wrong))) return NULL;

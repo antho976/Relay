@@ -6,7 +6,7 @@
 //   Tree *answer = service_handle(s, &mem, request, -1);
 //   service_close(s);
 //
-// Any number of calls at once, each from a thread of its own. What is not in C yet is one table (later.c), and its call says so.
+// Any number of calls at once, each from a thread of its own.
 #pragma once
 #include "check/check.h"
 #include "query/query.h"

@@ -1,5 +1,6 @@
 # beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|haired|judged|seen|moved|films|bodies|recipes|lines|mcp|ends|stop|falls ..]: beside.sh says what this is.
 # moved: rig, film and convert of files (20 minutes). bodies: of moves.star's own figures (an hour; FIGURES=a,b for some), only when asked for by name.
+# weighed: figures' files under review, match and query (10 minutes); weighed_bodies, weighed_real: recipes' figures; reached: what was refused last.
 # Every program that is
 # started here gets a home, a cache and a socket in a folder made with mkdtemp, and is ended by its own number.
 import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, struct, subprocess, sys, tempfile, time, zlib
@@ -35,7 +36,7 @@ class Side:
     def plain(self, s):
         s = s.replace(self.top, "{TOP}").replace(os.path.basename(self.program) + "-", "relay-art-")
         # Where a clip's seconds and all other numbers are to be the same, only how long the call took is not.
-        if self.exact: return re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", re.sub(r'("ms": ?)[-0-9.e+]+', r"\1", s))
+        if self.exact: return re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", re.sub(r'("(?:ms|scene_mb|render_ms)": ?)[-0-9.e+]+', r"\1", s))
         s = re.sub(r'("(?:ms|eval_ms|paint_ms|uptime_s|draw_ms|encode_ms|render_ms|memory_mb|in_use_mb|gb|pid|seconds|things)": ?)[-0-9.e+]+', r"\1", s)
         s = re.sub(r'("(?:parts|assets)": ?\{"entries": ?)\d+(, ?"bytes": ?)\d+(, ?"hits": ?)\d+(, ?"misses": ?)\d+', r"\1\2\3\4", s)
         # How much memory its scene takes is each program's own, and how long it is at a thing the machine's.
@@ -147,6 +148,8 @@ def files_of(s):
             b = open(p, "rb").read()
             # What a build is called by, and a picture's key, are each program's own; what is made is not.
             if f.endswith(".json"): b = re.sub(r'("(?:key|build|of_build|drawn_as)": ?)"[0-9a-f]{12,64}"', r'\1K', s.plain(b.decode()))
+            # So is what a figure is known by where a match or a brief was kept of it.
+            if f.endswith(".json"): b = re.sub(r'("of": ?)"[0-9a-f]{12}"', r'\1K', b)
             k = os.path.relpath(p, s.root)
             out[re.sub(r"[0-9a-f]{32}", hashlib.md5(b).hexdigest(), k) if "/viewport/" in k else k] = b
     return out
@@ -462,6 +465,120 @@ def bodies():
         c, b = of[n]
         held(moved_asked(["moves.star", "figure=" + n], c, b, False) + [["film", "moves.star", "figure=" + n, "size=64", "rest=true"], ["film", "moves.star", "figure=" + n, "clip=Run", "size=64"], ["convert", "moves.star", f"o/{n}.glb", "figure=" + n]])
     same_files("bodies")
+def weighed_asks(path, own, clip, bone, odd=True):
+    """What is asked of one body with bones as a thing to judge: a file, or a recipe's figure by the words that name it. Its parts are asked for first, for the questions about two of them."""
+    said = json.loads(re.sub(r'(": ?)([,}])', r"\1 0\2", sides[0].run(["--local", "query", path, j({"parts": True, **own})], timeout=900)[1]))
+    names = [r[0] for r in said.get("parts", [])] or ["skin"]
+    a, b, c = names[0], names[-1], names[len(names) // 2]
+    q = lambda **v: ["query", path, j({**v, **own})]
+    of = [f"{k}={v}" for k, v in own.items()]
+    out = [["review", path, *of], q(parts=True), q(sizes=True), q(sym=True), q(fit=[a, b]), q(fit=["body", c]), q(see=c), q(see="body"), q(see=[90, 0, 0])]
+    if clip: out += [q(sweep=[a, b]), q(sweep=[c, a], clip=clip), q(sweep=[b, "body"]), q(fit=[a, b], clip=clip, time=.2), q(see=b, clip=clip, time=.3)]
+    if odd: out += [["review", path, *of, "platform=mobile"], q(sweep=[a, b], clip="Nothing"), q(sweep=[a]), q(fit=[a, b], clip="Wlak"), q(fit=[a, "Never"]), q(fit=[a, b], time=.4), q(sym=b), q(sym=a, x=.05), q(see=3), q(see=c, camera={"turn": 140}, time=0.1), q(see="hand"), q(sizes=True, clip=clip or "x"), q(parts="all"), q(fit=[a, a])]
+    look = {"path": path, "size": [200, 260], "samples": 4, "light": "product", "background": "#c8c8c8", "camera": {"turn": 25, "tilt": 8, "lens": 60}}
+    who = own.get("figure")
+    pic = f"ref-{who or path}.png"
+    if who or path.endswith(".glb"):
+        out += [["render", path, j({**({"of": [{"of": who, **({"clip": clip, "time": .3} if clip else {})}]} if who else {}), **{k: v for k, v in look.items() if k != "path"}, "out": pic})]]
+        m = lambda **v: ["match", path, j({"reference": pic, **own, **v})]
+        out += [m(), m(landmarks={"head_top": [.5, .1], "pelvis": [.5, .5], "sole_l": [.55, .93]})]
+        if clip: out += [m(clip=clip, time=.3), m(clip=clip, landmarks={"head": [.5, .15], "hand_l": [.7, .5], "wrist_r": [.3, .5]}), m(clip="Nothing")]
+        if odd: out += [m(landmarks={"nose": [.5, .1]}), m(landmarks={bone: [.5, .5], a: [.5, .4]}), m(time=.5, box=[.1, .1, .9, .9])]
+    if who:
+        b_ = lambda **v: ["brief", path, j({**own, **v})]
+        out += [b_(set={"must": ["a body with its bones", "it moves", "a head on it"], "clips": [clip or "Walk", "Never"], "tris": 90000}), b_(met={"a body with its bones": {"bone": bone}}), b_(met={"it moves": {"clip": clip or "Walk"}}), b_(met={"it moves": {"clip": "Never"}}), b_(met={"a body with its bones": {"bone": "tail_99"}}), b_(met={"a head on it": {"part": a}}), b_(), ["review", path, *of], ["export", path, "out", who]]
+    return out
+WEIGHED = {"SK_Man": ("Walk", "head"), "SK_Worm": ("Nod", "a"), "SK_Girl": ("Walk", "head"), "SK_Knight": ("Walk", "pelvis"), "SK_Bot": ("Fly", "root"), "SK_Still": (None, "head"), "SK_Gown": ("Sit", "head"), "SK_Slacks": ("Sit", "head"), "Ball_Falls": ("Ball_Falls", "root")}
+def few(all):
+    want = [w for w in os.environ.get("FIGURES", "").split(",") if w]
+    return [n for n in all if not want or n in want]
+def weighed():
+    """Bodies with bones judged, from their files: `review`, `match`, `query` of parts, and what says no to them."""
+    odd = moved_ready()
+    for n in few(MOVES): held(weighed_asks(n + ".glb", {}, *WEIGHED[n]))
+    if few(["body.fbx"]):
+        held(weighed_asks("body.fbx", {}, "Walk", "Hips"))
+        held([[*w] for f in odd for w in (["review", f], ["query", f, '{"parts": true}'])] + [["snap", "SK_Man.glb"], ["brief", "SK_Man.glb"], ["review", "crate.glb"], ["query", "crate.glb", '{"parts": true}'], ["query", "crate.glb", '{"sweep": ["Oak", "Iron"]}'], ["query", "SK_Man.glb", '{"at": [0, 0, 1]}'], ["query", "SK_Man.glb", '{"bbox": true}']])
+    same_files("weighed")
+def weighed_bodies():
+    """The same of a recipe's own figures (FIGURES=a,b: only those), with `brief`, `export` and `snap`. Slow, so asked for by name."""
+    moved_ready()
+    for n in few(MOVES): held(weighed_asks("moves.star", {"figure": n}, *WEIGHED[n], odd=n in ("SK_Worm", "SK_Man")))
+    for s in sides: open(s.root + "/two.star", "w").write(TWO)
+    held([["review", "two.star"], ["snap", "two.star"], ["snap", "two.star"], ["query", "two.star", '{"parts": true}'], ["query", "two.star", '{"sizes": "SK_A"}'], ["query", "two.star", '{"parts": "SK_B"}'], ["query", "two.star", '{"parts": "Hat"}'],
+        ["brief", "two.star", '{"asset": "SK_A", "set": {"must": ["a hat"], "clips": ["Nod"]}}'], ["brief", "two.star", '{"asset": "SK_B", "set": {"must": ["a hat"], "clips": ["Nod", "Still"]}}'], ["brief", "two.star", '{"asset": "SM_C", "set": {"must": ["a lid"]}}'], ["brief", "two.star"], ["export", "two.star", "out"], ["review", "two.star"]])
+    for s in sides:
+        for g in (["init", "-q"], ["add", "two.star"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"]): subprocess.run(["git", *g], cwd=s.root, env=s.env, check=True, capture_output=True)
+        open(s.root + "/two.star", "w").write(TWO.replace("rot=(30, 0, 0)", "rot=(50, 0, 0)").replace("(.2, .2, .1)", "(.24, .2, .1)"))
+    held([["snap", "two.star"], ["snap", "two.star", "against=HEAD"], ["diff", "two.star", "HEAD"], ["review", "two.star"]])
+    same_files("weighed bodies")
+TWO = "".join('''
+w = Figure("%s")
+w.bone("root", at=(0, 0, 0))
+w.bone("a", parent="root", at=(0, 0, .3))
+w.bone("b", parent="a", at=(0, 0, .8))
+w.bone("c", parent="b", at=(0, .1, 1.3))
+w.cap("a", "b", .12)
+w.cap("b", "c", %s)
+w.add(solid.box((.2, .2, .1), bev=.01), "Hat", at="c")
+w.add(solid.box((.1, .1, .3)), "Oak", at="b", bone="b")
+w.done()
+w.clip("Nod", .5).key(.25, "c", rot=(30, 0, 0))
+w.clip("Still", .5).key(.25, "c", rot=(0, 0, 0))
+''' % x for x in (("SK_A", ".09"), ("SK_B", ".07"))) + '''
+c = Asset("SM_C")
+c.box((.2, .2, .2), (0, 0, .1), "Oak")
+c.done()
+'''
+def weighed_real():
+    """Figures of real recipes (RECIPES=recipes/hero.star:SK_Hero:Walk,.. from the crate's folder)."""
+    moved_ready()
+    for w in os.environ["RECIPES"].split(","):
+        rel, who, clip = (w.split(":") + [None, None])[:3]
+        for s in sides: shutil.copytree(os.path.join(CRATE, os.path.dirname(rel)), os.path.join(s.root, os.path.dirname(rel)), dirs_exist_ok=True)
+        held(weighed_asks(rel, {"figure": who}, clip or None, "head", False) + [["snap", rel]])
+    same_files("weighed real")
+def reached():
+    """What was once said to be not in C yet, or is the nearest to it: places on a bone of a thing that stands still, skin over what is scanned, one piece of what was burst, figures beside things and files, and what is asked of a recipe's figure where an asset is meant."""
+    moved_ready()
+    for s in sides:
+        s.exact = False
+        for n in ("odd.star", "even.star"): open(f"{s.root}/{n}", "w").write(ODD)
+    look = lambda of, on=None, **v: ["render", "odd.star", j({"of": of, "size": 64, "samples": 2, **({"camera": {"on": on, "near": .3}} if on else {}), "out": "x.png", **v})]
+    spots = ("SM_A+0,0,.1", "SM_A:.5", "SM_A@90", "SM_Burst_S01+0,.1,.1", "SM_Burst_S01@30", "root+0,0,.1", "hand_r+0,0,.1", "c:.5@20", "c+0,.1,0", "Nod")
+    held([["check", "odd.star"]] + [look([o, "crate.glb"], w) for o in ("SM_A", "SM_Burst_S01", "SM_Hat", "SK_W", {"of": "SK_W", "clip": "Nod", "time": .2}, {"of": "even.star", "figure": "SM_A"}, {"of": "even.star", "figure": "SK_W"}, "SK_Man.glb") for w in spots]
+        + [look([{"of": "SK_Man.glb", "clip": "Walk", "time": .3}, "body.fbx"]), look(["SM_Hat"], light="night"), look(["SM_Belt"]), look([{"of": "SM_A", "rest": True}]), look([{"of": "SM_A", "clip": "Nod"}])]
+        + [["view", "odd.star", n, "--size", "128"] for n in ("SM_A", "SM_Burst", "SM_Burst_S01", "SM_Hat", "SM_Belt", "SK_W")] + [["view", "odd.star", "SK_W", "--size", "128", "--overlay", o] for o in ("textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow", "parts")]
+        + [["query", "odd.star", j({**q, "asset": n})] for n in ("SK_W", "SM_Burst_S01") for q in ({"bbox": True}, {"at": [0, 0, .5]}, {"section": .5}, {"ray": [[0, -3, .5], [0, 1, 0]]}, {"layout": True}, {"physics": True}, {"parts": True}, {"sizes": True}, {"sym": True})]
+        + [["film", "odd.star", "figure=SM_A"], ["rig", "odd.star", "figure=SM_A"], ["rig", "odd.star", "figure=SK_W"], ["diff", "odd.star", "even.star", "--picture"], ["diff", "odd.star", "things.star"], ["match", "odd.star", "reference=x.png", "asset=SM_Burst_S01"], ["review", "odd.star"], ["review", "odd.star", "asset=SM_Burst_S01"], ["snap", "odd.star"], ["export", "odd.star", "out", "--force"], ["export", "odd.star", "god", "engine=godot"], ["export", "odd.star", "out"]])
+    same_files("reached")
+ODD = '''
+a = Asset("SM_A")
+a.box((.4, .4, .4), (0, 0, .2), "Moss")
+a.box((.1, .1, .4), (0, 0, .6), "Pine")
+a.texture({"Moss": tex.mat(tex.like("turf"), tex.layer(grain="skin"))}, size=128)
+a.done()
+b = Asset("SM_Burst")
+b.box((.4, .4, .4), (0, 0, .2), "Oak")
+b.done(shatter=shatter(3))
+h = Asset("SM_Hat")
+h.add(cloth.rect(.2, .15, on=[solid.ball(.04, at=(0, 0, .15))], floor=0, time=.3), "Linen")
+h.done()
+g = Asset("SM_Belt")
+g.add(forge.sword("arming"))
+g.done()
+w = Figure("SK_W")
+w.bone("root", at=(0, 0, 0))
+w.bone("a", parent="root", at=(0, 0, .3))
+w.bone("b", parent="a", at=(0, 0, .8))
+w.bone("c", parent="b", at=(0, .1, 1.3))
+w.cap("a", "b", .12)
+w.cap("b", "c", .09)
+w.add(solid.box((.2, .2, .1), bev=.01), "Hat", at="c")
+w.texture({"Skin": tex.mat(tex.like("turf"), tex.layer(grain="skin")), "Hat": tex.like("iron")}, size=128)
+w.done()
+w.clip("Nod", .5).key(.25, "c", rot=(30, 0, 0))
+'''
 def films():
     """What MCP sends of a film, and that a bad ask sends none."""
     moved_ready()
@@ -955,4 +1072,4 @@ finally:
 if bad and os.environ.get("THREADS") != "1": print("Before a mistake is looked for in the C: once more with THREADS=1. The Rust has sums of floats cut among its threads (c/PLAN.md, Left to chance).")
 print(f"{len(told)} held side by side, {LATER[0]} not in C yet, {len(bad)} unlike")
 for b in bad[:int(os.environ.get("SAY", 12))]: print(b)
-sys.exit(bool(bad))
+sys.exit(bool(bad or LATER[0]))

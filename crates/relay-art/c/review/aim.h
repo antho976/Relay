@@ -1,6 +1,6 @@
 // Finding the camera a reference was seen from: many small silhouettes of the model tried against the reference's own, coarse to fine, and
 // the few that fit about as well told apart by what is inside them (a body seen from behind has the outline it has from the front,
-// mirrored). The C of src/review/aim.rs, for a body without bones: which of a figure's triangles are its arms' (`loose`) waits for one.
+// mirrored). The C of src/review/aim.rs.
 #pragma once
 #include "review/cut.h"
 #include "review/see.h"
@@ -17,7 +17,8 @@ typedef struct { const char *name; V3 at; float seen[2], holds; } AimPin;
 LIST(AimPin, AimPins);
 /// The model made light: few triangles, for hundreds of silhouettes. `loose`: of the arms, which a reference seldom holds as the model does.
 typedef struct { V3 mid; float reach; V3s at; Tris tris; Flags loose; } AimShape;
-AimShape aim_shape(Mem *m, const Mesh *s);
+/// `s`: the body as it stands.
+AimShape aim_shape(Mem *m, const BodyOf *b, const Mesh *s);
 /// The camera, for a picture of this shape (wide over high).
 Eye aim_eye(const AimCam *a, const AimShape *s, float wide);
 float aim_lens(const AimCam *a, const AimShape *s, float wide);     // millimetres on a 36 mm picture
@@ -27,4 +28,4 @@ float aim_wrap(float d);                                         // an angle fro
 typedef struct { AimCam aim; float meets, inner; bool is; AimCam other; float worse; } Aimed;
 /// `px`: the reference in the size `cut` was made at; `before`: a camera found earlier, which is stayed with when nothing is much better,
 /// so that two looks can be compared; or NULL.
-Aimed aim_find(Mem *m, const BodyOf *b, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads);
+Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads);

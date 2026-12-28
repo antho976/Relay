@@ -7,8 +7,8 @@
 #include "review/leave.h"
 #include "review/model.h"
 
-/// Findings as `check` has them in an answer (check, severity, message, fix, of), as faults added to `out`.
-void verdict_known(Mem *m, const Json *found, Faults *out);
+/// Findings as `check` has them in an answer (check, severity, message, fix, of, time), as faults added to `out`. `clip`: whose they are, or NULL.
+void verdict_known(Mem *m, const Json *found, const char *clip, Faults *out);
 typedef struct { const BodyOf *body; Faults found; const Doc *cost; } VerdictOf;
 /// How a brief stands: what of it is not met, and the words of an answer for it.
 typedef struct { size_t unmet; Doc *said; } VerdictBrief;

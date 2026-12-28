@@ -59,7 +59,7 @@ static const char *side_of(Box3 b) {
     return fabsf(mid) < 0.15f * mostf(b.hi.c[0] - b.lo.c[0], 0.02f) ? "" : mid > 0.f ? "_l" : "_r";
 }
 static size_t same(const BodyOf *b, const BodyNames *names, size_t upto, const char *n) { size_t k = 0; for (size_t i = 0; i < upto; i++) k += AT(b->parts, i).tris.n && !strcmp(names->p[i], n); return k; }
-static void name_them(Mem *m, BodyOf *b, Text text) {
+void review_names(Mem *m, BodyOf *b, Text text) {
     static const char *const KIT[] = {"box", "span", "sheet", "ring", "band", "rod", "bar", "pipe", "disc", "curve", "path", "lathe", "tube", "cyl", "cylinder", "ball", "sphere", "wear", "shape", "part", "prism", "extrude", "union", "mesh",
         "join", "hull", "torus", "wedge", "cone", "loft", "sweep"};
     BodyNames plain_ = {0}, sided = {0};
@@ -128,7 +128,7 @@ BodyOf review_asset(Mem *m, const char *name, const Mesh *mesh, const char *cons
         BodyPiece *p = &b.parts.p[i];
         if (!*p->mat && p->tris.n && slot && p->tris.p[0] < slot->n && slot->p[p->tris.p[0]] < many) p->mat = mats[slot->p[p->tris.p[0]]];
     }
-    name_them(m, &b, text);
+    review_names(m, &b, text);
     thirds(m, &b);
     return b;
 }

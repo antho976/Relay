@@ -1,6 +1,6 @@
 // See match.h.
 #include "review/match_in.h"
-#include "review/measure.h"
+#include "review/bones.h"
 #include "render/opts.h"
 
 enum { MEASURED = 720, SHOWN = 440 };                       // the longest side the two are measured at, and shown at, in pixels
@@ -127,9 +127,23 @@ static ApartSide part_of(Mem *m, const PlateOf *p, const CutOf *c, const size_t 
 
 // ---- the places the agent named in the reference, and where they are on the model
 static const char *quoted(Mem *m, Star *s, const char *t) { Text q = opts_quoted(s, (Text){t, strlen(t)}); return ask_say(m, "%.*s", (int)q.n, q.p); }
-static bool pins_of(Mem *m, Star *s, const BodyOf *b, const PlateOf *p, const Json *says, AimPins *out, const char **why) {
+/// Where a landmark is on the model: a place of a body, a bone, or the middle of a part. False: there is none.
+static bool mark_of(Mem *m, Star *s, const BodyOf *b, const ReviewStand *st, const ReviewMarks *marks, const char *name, V3 *out) {
+    Ids parts = {0}, tris = {0};
+    const char *why;
+    for (size_t i = 0; i < marks->n; i++) if (!strcmp(marks->p[i].name, name)) { *out = marks->p[i].at; return true; }
+    for (size_t i = 0; i < review_joints(b); i++) if (!strcmp(review_joint(b, i), name)) { *out = AT(st->bones, i); return true; }
+    if (!review_find(m, s, b, name, &parts, &why)) return false;
+    for (size_t k = 0; k < parts.n; k++) { const Ids *t = &AT(b->parts, parts.p[k]).tris; for (size_t j = 0; j < t->n; j++) PUSH(m, tris, t->p[j]); }
+    const Box3 box = measure_box(st->mesh, &tris);
+    *out = mul(add(box.lo, box.hi), 0.5f);
+    return true;
+}
+static bool pins_of(Mem *m, Star *s, const BodyOf *b, const ReviewStand *st, const PlateOf *p, const Json *says, AimPins *out, const char **why) {
     static const char *const LIMBS[] = {"elbow", "wrist", "hand", "knee", "ankle", "sole", "foot", "ball", "lowerarm", "calf"};
-    const Json *o = json_get(says, "landmarks");
+    const Json *o = json_get(says, "landmarks"), *clip = json_get(says, "clip");
+    // In a clip named for it the limbs are where the reference has them.
+    const bool posed = clip && clip->kind == JSON_TEXT;
     if (!o || o->kind == JSON_NULL) return true;
     if (o->kind != JSON_OBJECT) { *why = "landmarks is {\"head_top\": [x, y], \"chin\": [x, y], \"sole_l\": [x, y], ...}"; return false; }
     V2s raw = {0};
@@ -143,17 +157,18 @@ static bool pins_of(Mem *m, Star *s, const BodyOf *b, const PlateOf *p, const Js
         PUSH(m, raw, at);
     }
     bool shares = subject_shares(&raw);
+    const ReviewMarks marks = review_marks(m, b, st);
+    const char *has = marks.n ? "" : "none";
+    for (size_t i = 0; i < marks.n; i++) has = ask_say(m, "%s%s%s", has, i ? " " : "", marks.p[i].name);
     for (size_t i = 0; i < raw.n; i++) {
-        const char *name = names.p[i], *not_;
+        const char *name = names.p[i];
+        V3 at;
         V2 q = snap_place(p, raw.p[i], shares);
-        Ids parts = {0}, tris = {0};
         if (!isfinite(q.c[0]) || !isfinite(q.c[1]) || q.c[0] < 0.f || q.c[1] < 0.f || q.c[0] > (float)p->w || q.c[1] > (float)p->h) { *why = ask_say(m, "landmark %s is outside the reference: say it in the file's pixels, or in shares of it from 0 to 1", name); return false; }
-        if (!review_find(m, s, b, name, &parts, &not_)) { *why = ask_say(m, "no landmark %s: a body has none; a bone or a part of the model does too", quoted(m, s, name)); return false; }
-        for (size_t k = 0; k < parts.n; k++) { const Ids *t = &AT(b->parts, parts.p[k]).tris; for (size_t j = 0; j < t->n; j++) PUSH(m, tris, t->p[j]); }
-        Box3 box = measure_box(b->mesh, &tris);
+        if (!mark_of(m, s, b, st, &marks, name, &at)) { *why = ask_say(m, "no landmark %s: a body has %s; a bone or a part of the model does too", quoted(m, s, name), has); return false; }
         bool limb = false;
         for (size_t k = 0; k < sizeof LIMBS / sizeof *LIMBS; k++) limb |= !strncmp(name, LIMBS[k], strlen(LIMBS[k]));
-        PUSH(m, *out, ((AimPin){name, mul(add(box.lo, box.hi), 0.5f), {q.c[0] / (float)p->h, q.c[1] / (float)p->h}, limb ? 0.12f : 1.f}));
+        PUSH(m, *out, ((AimPin){name, at, {q.c[0] / (float)p->h, q.c[1] / (float)p->h}, limb && !posed ? 0.12f : 1.f}));
     }
     return true;
 }
@@ -194,19 +209,19 @@ static MaybeF number(const Json *says, const char *k) { double x; const Json *j 
 static Doc *say_place(Mem *m, V3 p) { Doc *l = stuff_doc_list(m); for (int k = 0; k < 3; k++) stuff_doc_add(m, l, stuff_doc_real(m, measure_near(p.c[k], 1e3))); return l; }
 
 bool match_body(Mem *m, Star *s, const BodyOf *b, const PlateOf *plate, const CutOf *cut, const MatchAsked *ask, unsigned threads, MatchOf *out, const char **why) {
-    const Json *clip = json_get(ask->says, "clip");
-    if (clip && clip->kind == JSON_TEXT) { *why = ask_say(m, "%s has no bones, so no clip", b->name); return false; }
-    AimShape shape = aim_shape(m, b->mesh);
+    ReviewStand st;
+    if (!review_stand(m, s, b, review_when(m, b, ask->says), threads, &st, why)) return false;
+    AimShape shape = aim_shape(m, b, st.mesh);
     AimPins pins = {0};
-    if (!pins_of(m, s, b, plate, ask->says, &pins, why)) return false;
+    if (!pins_of(m, s, b, &st, plate, ask->says, &pins, why)) return false;
     AimHint hint = {number(ask->says, "turn"), number(ask->says, "tilt"), number(ask->says, "lens")};
     if (!(hint.lens.x > 1.f)) hint.lens.is = false;
-    Aimed found = ask->known ? *ask->known : aim_find(m, b, &shape, cut, &plate->px, &pins, hint, ask->before, threads);
+    Aimed found = ask->known ? *ask->known : aim_find(m, b, st.mesh, &shape, cut, &plate->px, &pins, hint, ask->before, threads);
     float cw = (float)cut->w, ch = (float)cut->h, wide_ = cw / ch, lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
     SeeCam all = {aim_eye(&found.aim, &shape, wide_), {0.f, 0.f}};
     // The part of the picture both are in.
-    for (size_t i = 0; i < b->mesh->at.n; i++) {
-        V3 p = b->mesh->at.p[i];
+    for (size_t i = 0; i < st.mesh->at.n; i++) {
+        V3 p = st.mesh->at.p[i];
         if (!isfinite(p.c[0]) || !isfinite(p.c[1]) || !isfinite(p.c[2])) continue;
         V2 q = see_at(&all, p);
         for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], q.c[k]); hi[k] = mostf(hi[k], q.c[k]); }
@@ -224,8 +239,8 @@ bool match_body(Mem *m, Star *s, const BodyOf *b, const PlateOf *plate, const Cu
     for (int i = 0; i < 2; i++) if (to[i] < 8) to[i] = 8;
     ApartGround g = {.w = to[0], .h = to[1], .want = part_of(m, plate, cut, crop, to, threads), .threads = threads};
     SeeCam cam = see_crop(&all, (float[4]){(float)crop[0] / cw, (float)crop[1] / ch, (float)crop[2] / cw, (float)crop[3] / ch});
-    SeeSeen seen = see_seen(m, b->mesh, &cam, to, NULL, threads);
-    V3s face = see_facing(m, b->mesh, &cam, &seen, threads);
+    SeeSeen seen = see_seen(m, st.mesh, &cam, to, NULL, threads);
+    V3s face = see_facing(m, st.mesh, &cam, &seen, threads);
     Flags on = {0}, both = {0};
     Floats l = {0};
     ApartKnown known = {0};
@@ -251,7 +266,7 @@ bool match_body(Mem *m, Star *s, const BodyOf *b, const PlateOf *plate, const Cu
     SeeLight light = SEE_LIGHT;
     l = sides_blur(m, &l, &g.want.on, to[0], to[1], (float)to[1] / 90.f, threads);
     if (sides_lit(&l, &face, &both, lit) && lit[2] > 0.1f) light = (SeeLight){withinf(lit[0], -80.f, 80.f), withinf(lit[1], -10.f, 75.f), 1.f};
-    SeePhoto shot = see_photo(m, b, b->mesh, &cam, to, 2, light, threads);
+    SeePhoto shot = see_photo(m, b, st.mesh, &cam, to, 2, light, threads);
     Rgbas px = {0};
     SIZED(m, px, shot.px.n);
     copy(px.p, shot.px.p, px.n * sizeof *px.p);
@@ -294,7 +309,7 @@ bool match_body(Mem *m, Star *s, const BodyOf *b, const PlateOf *plate, const Cu
         double turn = (double)aim_wrap(found.other.turn), tilt = (double)found.other.tilt;
         PUSH(m, unsure, ask_say(m, "turn %.0f tilt %.0f fits the outline nearly as well: if that is the view, say turn=%.0f, tilt=%.0f", turn, tilt, turn, tilt));
     }
-    if (meets < 0.84f) PUSH(m, unsure, ask_say(m, "the outlines share %.0f%%: the cut or the proportions are another, so cm by the arms and edges are rough%s", (double)roundf(meets * 100.f), pins.n ? "" : "; clip and time nearer to its pose, or landmarks, hold the camera"));
+    if (meets < 0.84f) PUSH(m, unsure, ask_say(m, "the outlines share %.0f%%: %s are another, so cm by the arms and edges are rough%s", (double)roundf(meets * 100.f), review_joints(b) > 1 ? "the pose, the cut or the proportions" : "the cut or the proportions", pins.n ? "" : "; clip and time nearer to its pose, or landmarks, hold the camera"));
     float high = sides_high(&g);
     if (high < 260.f) PUSH(m, unsure, ask_say(m, "the reference shows its subject %zu px high: finer detail cannot be told", place((double)high)));
     Doc *said = stuff_doc_object(m), *at = stuff_doc_object(m), *line = stuff_doc_object(m), *kept = stuff_doc_object(m), *other = stuff_doc_none(m);

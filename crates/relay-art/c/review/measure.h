@@ -1,6 +1,6 @@
-// Questions about the parts of a body: the gap between two of them (`fit`), what it is made of (`parts`), what differs left and right
-// (`sym`) and what a camera sees of a part (`see`). In and out are told by winding numbers. The C of src/review/measure.rs, for a body
-// without bones: `sweep` and `sizes` are refused of it as the Rust refuses them, and its girth, light, marks and swept wait for a figure.
+// Questions about the parts of a body: the gap between two of them (`fit`), the same over a clip (`sweep`), what it is made of (`parts`), a
+// body's own measures (`sizes`), what differs left and right (`sym`) and what a camera sees of a part (`see`). In and out are told by winding
+// numbers. The C of src/review/measure.rs; what of it is about bones is in bones.c.
 #pragma once
 #include "review/see.h"
 #include "mesh/bvh.h"

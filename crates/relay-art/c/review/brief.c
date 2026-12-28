@@ -1,5 +1,6 @@
 // See brief.h.
 #include "review/brief.h"
+#include "review/bones.h"
 #include "review/leave.h"
 #include "review/measure.h"
 #include "ask/look.h"
@@ -142,6 +143,16 @@ static const char *there(Mem *m, const BodyOf *b, bool part) {
     }
     return out;
 }
+/// Why it has no such clip, or one that is a name only; NULL: it has it.
+static const char *no_clip(Mem *m, Star *s, const BodyOf *b, const char *name) {
+    const char *has = "";
+    if (!b->figure) return ask_say(m, "%s has no clips", b->name);
+    for (size_t i = 0; i < review_clips(b); i++) {
+        if (!strcmp(review_clip(b, i), name)) return review_still(b, i) ? ask_say(m, "clip %s is there and nothing moves in it", name) : NULL;
+        has = ask_say(m, "%s%s%s", has, i ? ", " : "", review_clip(b, i));
+    }
+    return ask_say(m, "no clip %s: %s", quoted(m, s, name), has);
+}
 /// Whether a proof is there in what was built: NULL, or what is wrong with it.
 static const char *unproven(Mem *m, Star *s, const char *root, const BriefBody *of, const Doc *proof, const char *reference, unsigned threads) {
     const BodyOf *b = of->body;
@@ -172,8 +183,11 @@ static const char *unproven(Mem *m, Star *s, const char *root, const BriefBody *
         }
         return ask_say(m, "%s %s is there and cannot be seen from any side", k, name);
     }
-    if (!strcmp(k, "bone")) return ask_say(m, "%s has no bone %s", b->name, quoted(m, s, name));
-    if (!strcmp(k, "clip")) return ask_say(m, "%s has no clips", b->name);
+    if (!strcmp(k, "bone")) {
+        for (size_t i = 0; i < review_joints(b); i++) if (!strcmp(review_joint(b, i), name)) return NULL;
+        return ask_say(m, "%s has no bone %s", b->name, quoted(m, s, name));
+    }
+    if (!strcmp(k, "clip")) return no_clip(m, s, b, name);
     if (!strcmp(k, "region")) {
         const Doc *all = last_match(m, root, of, reference);
         if (!all) return "there is no match of this build yet: art_match(path, asset, reference)";
@@ -231,7 +245,8 @@ bool brief_of(Mem *m, Star *s, const char *root, const char *rel, const BriefBod
         }
         for (size_t k = 0; k < many(clips); k++) if (stuff_doc_is(clips->of.p[k].is, JSON_TEXT)) {
             const char *c = word(m, clips->of.p[k].is);
-            STANDS(false, ask_say(m, "clip %s: %s", c, *c ? ask_say(m, "%s has no clips", b->name) : "the clip is named, as {\"clip\": \"...\"}"), "f.clip(\"name\")");
+            const char *no = *c ? no_clip(m, s, b, c) : "the clip is named, as {\"clip\": \"...\"}";
+            STANDS(!no, ask_say(m, "clip %s: %s", c, no), "f.clip(\"name\")");
         }
         if (stuff_doc_is(score, JSON_OBJECT)) {
             const Doc *is = last_match(m, root, &made->p[i], reference);
