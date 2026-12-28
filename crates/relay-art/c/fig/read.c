@@ -183,10 +183,9 @@ static bool nodes_of(In *in) {
         for (size_t j = 0; j < many(kids); j++) { uint64_t c; if (json_u64(json_at(kids, j), &c)) PUSH(m, in->order, c); }
         if (in->order.n > n) return no(f, "its nodes hang in a ring");
     }
-    // A ring that hangs from nothing is never come to: its nodes have no place, and a skin may still name them.
-    FILL(in->place, NO_BONE);
+    // What hangs in a ring from nothing is never come to: whoever names it gets the first there is (skins_of), as in the Rust.
+    FILL(in->place, 0);
     for (size_t k = 0; k < in->order.n; k++) AT(in->place, AT(in->order, k)) = k;
-    for (size_t i = 0; i < n; i++) if (AT(in->place, i) == NO_BONE) return no(f, "its nodes hang in a ring");
     // One that two hang comes twice, and may come before what it hangs on.
     for (size_t k = 0; k < in->order.n; k++) { size_t p = AT(in->up, AT(in->order, k)); if (p != NO_BONE && AT(in->place, p) >= k) return no(f, "its nodes hang in a ring"); }
     for (size_t k = 0; k < in->order.n; k++) {
@@ -270,6 +269,7 @@ static bool skins_of(In *in) {
             for (size_t k = 0; k < v.v.n; k += 16) PUSH(m, back, matrix(SPAN(v.v, k, 16)));
         }
         if (back.n < o.joints.n || !o.joints.n) return no(f, "a skin without its bones' places");
+        if (!in->raw.nodes.n) return no(f, "its nodes hang in a ring");
         // From the bone nearest the root: the one least likely to have been posed.
         size_t first = 0, known = 0;
         for (size_t k = 1; k < o.joints.n; k++) if (AT(o.joints, k) < AT(o.joints, first)) first = k;
