@@ -7,7 +7,7 @@
 static bool scene(Duty *a, const char *rel, Made *made, QueryItems *out) {
     Mem *m = a->m;
     *out = (QueryItems){0};
-    if (!(duty_figure_file(rel) ? duty_gauge_made(a, rel, NULL, made) : duty_made(a, rel, NULL, made))) return false;
+    if (!(duty_figure_file(rel) ? duty_probe_made(a, rel, NULL, made) : duty_made(a, rel, NULL, made))) return false;
     const RRecipe *r = made->r.recipe;
     const LevelAll *level;
     static const RPlaceds UNPLACED;
@@ -29,7 +29,7 @@ static bool scene(Duty *a, const char *rel, Made *made, QueryItems *out) {
 static const BuiltOne *one(Duty *a, const char *rel, const char *name, Made *made) {
     Words only = {0};
     PUSH(a->m, only, name);
-    if (!(duty_figure_file(rel) ? duty_gauge_made(a, rel, &only, made) : duty_made(a, rel, &only, made))) return NULL;
+    if (!(duty_figure_file(rel) ? duty_probe_made(a, rel, &only, made) : duty_made(a, rel, &only, made))) return NULL;
     return made->ones.n ? &made->ones.p[0] : WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
 }
 static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = jot_object(m); jot_set(m, v, key, is); return v; }

@@ -9,8 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "file/png.h"
-#include "gauge/gauge.h"
-#include "gauge/pack.h"
+#include "probe/probe.h"
+#include "probe/pack.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
 static unsigned bad;
@@ -105,23 +105,23 @@ static Bytes written(Mem *m, const Parts *l, const Bytes *picture, bool split, B
     bytes_put(m, &out, o.bin.p, o.bin.n);
     return out;
 }
-typedef struct { GaugeFile f; GaugeForm s; GaugeSkins skins; GaugeFinds l; } Told;
+typedef struct { ProbeFile f; ProbeForm s; ProbeSkins skins; ProbeFinds l; } Told;
 static const char *told(Mem *m, const Bytes *b, unsigned threads, Told *o) {
     *o = (Told){0};
-    const char *why = gauge_read(m, b->p, b->n, &o->f);
+    const char *why = probe_read(m, b->p, b->n, &o->f);
     if (why) return why;
-    o->s = gauge_form(m, &o->f, threads, &o->l);
-    o->skins = gauge_skin(m, &o->f, &o->s, threads, &o->l);
+    o->s = probe_form(m, &o->f, threads, &o->l);
+    o->skins = probe_skin(m, &o->f, &o->s, threads, &o->l);
     return NULL;
 }
-static const GaugeFind *found(const Told *o, const char *check) { for (size_t i = 0; i < o->l.n; i++) if (!strcmp(o->l.p[i].check, check)) return &o->l.p[i]; return NULL; }
+static const ProbeFind *found(const Told *o, const char *check) { for (size_t i = 0; i < o->l.n; i++) if (!strcmp(o->l.p[i].check, check)) return &o->l.p[i]; return NULL; }
 /// That it was found, and within `near` of where it was put; and what else was.
 static void put(Mem *m, const char *name, const Parts *l, const Bytes *picture, const char *check, V3 at, float near, unsigned threads) {
     const Bytes b = written(m, l, picture, false, NULL);
     Told o;
     const char *why = told(m, &b, threads, &o), *others = "";
     if (why) { hold(false, F("%s: %s", name, why)); return; }
-    const GaugeFind *f = check ? found(&o, check) : NULL;
+    const ProbeFind *f = check ? found(&o, check) : NULL;
     if (check) {
         hold(f != NULL, F("%s: no %s", name, check));
         if (f && near > 0.f) { float d = 1e9f; for (size_t i = 0; i < f->at.n; i++) d = leastf(d, len(sub(f->at.p[i].at, at))); hold(d <= near, F("%s: %s is %g m from where it was put", name, check, (double)d)); }
@@ -210,7 +210,7 @@ static void planted(unsigned threads) {
 
     l = sound(m);
     for (int i = 0; i < 3; i++) box(m, &l.p[0], v3(i ? -.5f : .5f, i == 2 ? .4f : -.4f, i ? 0.f : .005f), v3(i ? -.45f : .55f, i == 2 ? .45f : -.35f, .1f), 1, false, .3f + .17f * (float)i);
-    { Told o; const Bytes b = written(m, &l, NULL, false, NULL); told(m, &b, threads, &o); const GaugeFind *f = found(&o, "foot"); hold(f && fabsf(AT(f->at, 0).much - .005f) < 1e-4f, "a short leg is not told of"); }
+    { Told o; const Bytes b = written(m, &l, NULL, false, NULL); told(m, &b, threads, &o); const ProbeFind *f = found(&o, "foot"); hold(f && fabsf(AT(f->at, 0).much - .005f) < 1e-4f, "a short leg is not told of"); }
 
     const Bytes right = bumps(m, 512, false, false), green = bumps(m, 512, true, false), both = bumps(m, 512, false, true);
     l = sound(m);
@@ -228,20 +228,20 @@ static void planted(unsigned threads) {
     { Parts x = {0}, y = {0}; Part p = {.name = "a"}, q = {.name = "b"}; ball(m, &p, v3(0.f, 0.f, .5f), .3f); ball(m, &q, v3(0.f, 0.f, .5f), .31f); PUSH(m, x, p); PUSH(m, y, q);
       const Bytes a = written(m, &x, NULL, false, NULL), b = written(m, &y, NULL, false, NULL);
       Told o, u; hold(!told(m, &a, threads, &o) && !told(m, &b, threads, &u), "a ball is not read");
-      const GaugeBeside g = gauge_beside(m, &o.s, &u.s, threads), self = gauge_beside(m, &o.s, &o.s, threads);
+      const ProbeBeside g = probe_beside(m, &o.s, &u.s, threads), self = probe_beside(m, &o.s, &o.s, threads);
       printf("beside: %.3f mm, itself %.4f mm\n", g.both * 1e3, self.both * 1e3);
       hold(fabs(g.both - .01) < 2e-4 && fabs(g.mine.worst - .01) < 3e-4, "two balls 10 mm apart are not 10 mm apart"); hold(self.both < 1e-6, "a ball is apart from itself");
       for (size_t i = 0; i < 1225; i++) if (q.at.p[i].c[0] > .25f) q.at.p[i].c[0] += .05f;
       y.n = 0; PUSH(m, y, q); const Bytes c = written(m, &y, NULL, false, NULL); told(m, &c, threads, &u);
-      const GaugeBeside h = gauge_beside(m, &u.s, &o.s, threads); hold(h.mine.at.n && len(sub(h.mine.at.p[0].at, v3(.34f, 0.f, .5f))) < .12f && !strcmp(h.mine.at.p[0].also, "too far out"), "a bulge is not where it was put"); }
+      const ProbeBeside h = probe_beside(m, &u.s, &o.s, threads); hold(h.mine.at.n && len(sub(h.mine.at.p[0].at, v3(.34f, 0.f, .5f))) < .12f && !strcmp(h.mine.at.p[0].also, "too far out"), "a bulge is not where it was put"); }
 
     // The same in pieces, as a .gltf.
     l = sound(m);
     { Bytes bin = {0}, all = {0}, twice = {0}; const Bytes t = written(m, &l, NULL, true, &bin); Told o;
-      const char *why = gauge_pack(m, t.p, t.n, (GaugeFrom){&bin, beside_}, &all); hold(!why, why ? why : ""); hold(!why && !told(m, &all, threads, &o) && o.f.tris.n == 1728, "a .gltf is not what it was");
+      const char *why = probe_pack(m, t.p, t.n, (ProbeFrom){&bin, beside_}, &all); hold(!why, why ? why : ""); hold(!why && !told(m, &all, threads, &o) && o.f.tris.n == 1728, "a .gltf is not what it was");
       const char *up = "{\"buffers\":[{\"uri\":\"../a%20b.bin\"}]}", *at = "{\"buffers\":[{\"uri\":\"%2e%2e/a\"}]}", *in = "{\"buffers\":[{\"uri\":\"data:x;base64,AAEC\"}]}";
-      hold(gauge_pack(m, (const uint8_t *)up, strlen(up), (GaugeFrom){&bin, beside_}, &twice) && gauge_pack(m, (const uint8_t *)at, strlen(at), (GaugeFrom){&bin, beside_}, &twice), "a file outside its folder is read");
-      hold(!gauge_pack(m, (const uint8_t *)in, strlen(in), (GaugeFrom){NULL, NULL}, &twice) && twice.n && twice.p[twice.n - 2] == 2, "data: is not read"); }
+      hold(probe_pack(m, (const uint8_t *)up, strlen(up), (ProbeFrom){&bin, beside_}, &twice) && probe_pack(m, (const uint8_t *)at, strlen(at), (ProbeFrom){&bin, beside_}, &twice), "a file outside its folder is read");
+      hold(!probe_pack(m, (const uint8_t *)in, strlen(in), (ProbeFrom){NULL, NULL}, &twice) && twice.n && twice.p[twice.n - 2] == 2, "data: is not read"); }
     mem_close(m);
 }
 static void spoilt(uint32_t many, unsigned threads) {
@@ -261,8 +261,8 @@ static void spoilt(uint32_t many, unsigned threads) {
         if (i % 11 == 0) b.n = next(&s) % b.n;
         Told o;
         const char *why = told(m, &b, threads, &o);
-        if (!why) { read_++; gauge_beside(m, &o.s, &o.s, threads); } else hold(*why, "refused without a reason");
-        if (b.n > 20) (void)gauge_pack(m, b.p + 20, b.n - 20, (GaugeFrom){NULL, NULL}, &out);
+        if (!why) { read_++; probe_beside(m, &o.s, &o.s, threads); } else hold(*why, "refused without a reason");
+        if (b.n > 20) (void)probe_pack(m, b.p + 20, b.n - 20, (ProbeFrom){NULL, NULL}, &out);
         mem_close(m);
     }
     printf("%u of %u spoilt files were read all the same\n", read_, many);

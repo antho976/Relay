@@ -149,7 +149,7 @@ elif of in ("glb", "model"):
         dict_of(["solid", "facet", "vertex", "nan", "inf", "endsolid", "1e99", "POSITION", "indices", "\"count\":", "\"byteStride\":", "4294967295", "18446744073709551615"])
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
-elif of == "gauge":
+elif of == "probe":
     for b in glbs():
         put(b)
         # And the same as a .gltf, its numbers in its text.
@@ -157,7 +157,7 @@ elif of == "gauge":
         j = json.loads(b[20:20 + long])
         j["buffers"] = [{"byteLength": len(b) - 28 - long, "uri": "data:application/octet-stream;base64," + base64.b64encode(b[28 + long:]).decode()}]
         put(json.dumps(j).encode())
-    dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/gauge/{p}.c")).decode() for p in ("read", "pack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+    dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/probe/{p}.c")).decode() for p in ("read", "pack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of == "exr":
     for p in files("tests/exr/*.exr"):
         put(read(p))

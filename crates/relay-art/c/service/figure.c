@@ -7,7 +7,7 @@
 #include "judge/judge.h"
 #include "over/over.h"
 #include "reel/reel.h"
-#include "gauge/pack.h"
+#include "probe/pack.h"
 #include <strings.h>
 
 // service/service.h and view/folder.h, whose words do not stand beside those of a figure.
@@ -57,7 +57,7 @@ static uint64_t count(const FigureCall *k, const char *key, uint64_t or_, uint64
 // ---- where it comes from
 static bool is_file(const char *p) {
     const size_t n = strlen(p);
-    return gauge_gltf(p) || (n >= 4 && (!strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx")));
+    return probe_gltf(p) || (n >= 4 && (!strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx")));
 }
 /// `Path::file_stem`.
 static const char *stem(Mem *m, const char *path) {

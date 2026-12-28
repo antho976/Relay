@@ -1,6 +1,6 @@
 // A .glb, all of it, as numbers of one kind: each node's triangles where they stand. Nothing in the file is trusted.
 #include <stdio.h>
-#include "gauge/gauge.h"
+#include "probe/probe.h"
 
 enum { MOST_TRIS = 8000000, MOST_NODES = 1000000, MOST_BYTES = 1 << 30 };
 typedef struct { Mem *m; Json doc; const uint8_t *bin; size_t n; const char *why; const Json *accessors, *views, *nodes, *meshes; size_t left; } File;
@@ -111,7 +111,7 @@ static bool stand(File *f, Stoods *out, Ids *where) {
     SIZED(f->m, under, n);
     FILL(under, 0);
     SIZED(f->m, *where, n);
-    FILL(*where, GAUGE_NONE);
+    FILL(*where, PROBE_NONE);
     for (size_t i = 0; i < n; i++) {
         const Json *kids = json_get(json_at(f->nodes, i), "children");
         for (size_t k = 0; k < many(kids); k++) { uint64_t c = json_u64_or(json_at(kids, k), UINT64_MAX); if (c >= n) return NO(f, "a node hangs a node it has not"); under.p[c] = 1; }
@@ -124,7 +124,7 @@ static bool stand(File *f, Stoods *out, Ids *where) {
         const Json *is = json_at(f->nodes, s->node), *kids = json_get(is, "children");
         const Xf own = node_xf(is), at = xf_after(&s->at, &own);
         s->at = at;
-        if (AT(*where, s->node) != GAUGE_NONE) return NO(f, "a node hangs in two places, or its nodes hang in a ring");
+        if (AT(*where, s->node) != PROBE_NONE) return NO(f, "a node hangs in two places, or its nodes hang in a ring");
         AT(*where, s->node) = (uint32_t)k;
         for (size_t c = 0; c < many(kids); c++) PUSH(f->m, *out, ((Stood){(uint32_t)json_u64_or(json_at(kids, c), 0), at}));
     }
@@ -140,7 +140,7 @@ static bool skin_of(File *f, uint64_t which, const Stoods *all, const Ids *where
     if (back->kind == JSON_NUMBER && !numbers(f, back, 16, 16, &each, &b, NULL)) return false;
     for (size_t k = 0; k < many(joints); k++) {
         const uint64_t n = json_u64_or(json_at(joints, k), UINT64_MAX);
-        if (n >= where->n || where->p[n] == GAUGE_NONE) return NO(f, "a bone of a skin is not in the scene");
+        if (n >= where->n || where->p[n] == PROBE_NONE) return NO(f, "a bone of a skin is not in the scene");
         Xf at = AT(*all, where->p[n]).at;
         if (b.n) { if ((k + 1) * 16 > b.n) return NO(f, "a skin has more bones than matrices"); const Xf first = xf_of(b.p + k * 16); at = xf_after(&at, &first); }
         PUSH(f->m, *out, at);
@@ -151,11 +151,11 @@ static bool skin_of(File *f, uint64_t which, const Stoods *all, const Ids *where
 // ---- its surfaces
 static V3 z_up(V3 p) { return v3(p.c[0], -p.c[2], p.c[1]); }
 static V3 three(const Floats *l, size_t i) { const float *p = SPAN(*l, i * 3, 3); return v3(p[0], p[1], p[2]); }
-static unsigned set_of(const GaugeMats *l, uint32_t mat) {
-    if (mat < l->n) for (int k = 0; k < GAUGE_KINDS; k++) if (l->p[mat].tex[k].image != GAUGE_NONE) return l->p[mat].tex[k].set;
+static unsigned set_of(const ProbeMats *l, uint32_t mat) {
+    if (mat < l->n) for (int k = 0; k < PROBE_KINDS; k++) if (l->p[mat].tex[k].image != PROBE_NONE) return l->p[mat].tex[k].set;
     return 0;
 }
-static bool surface(File *f, GaugeFile *o, const Json *p, const Xf *stood, const Xfs *skin, const char *name, bool hull) {
+static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const Xfs *skin, const char *name, bool hull) {
     Mem *m = f->m;
     const Json *is = json_get(p, "attributes"), *more = json_get(p, "extensions"), *which = json_get(p, "indices");
     const uint64_t mode = json_u64_or(json_get(p, "mode"), 4), mat = json_u64_or(json_get(p, "material"), UINT64_MAX);
@@ -169,7 +169,7 @@ static bool surface(File *f, GaugeFile *o, const Json *p, const Xf *stood, const
     const size_t n = at.n / 3;
     if (!hull) {
         char set[24];
-        snprintf(set, sizeof set, "TEXCOORD_%u", set_of(&o->mats, mat < o->mats.n ? (uint32_t)mat : GAUGE_NONE));
+        snprintf(set, sizeof set, "TEXCOORD_%u", set_of(&o->mats, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE));
         const Json *w = json_get(is, "NORMAL"), *t = json_get(is, set), *g = json_get(is, "TANGENT");
         if (w->kind == JSON_NUMBER && !numbers(f, w, 3, 3, &each, &way, NULL)) return false;
         if (t->kind == JSON_NUMBER && !numbers(f, t, 2, 2, &each, &uv, NULL)) return false;
@@ -240,14 +240,14 @@ static bool surface(File *f, GaugeFile *o, const Json *p, const Xf *stood, const
     const size_t from = o->tris.n;
     if (!count) return true;
     for (size_t t = 0; t < count; t++) { PUSH(m, o->tris, tris.p[t]); PUSH(m, o->part, (uint32_t)o->parts.n); }
-    PUSH(m, o->parts, ((GaugePart){name, mat < o->mats.n ? (uint32_t)mat : GAUGE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0 && !skin->n}));
+    PUSH(m, o->parts, ((ProbePart){name, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0 && !skin->n}));
     return true;
 }
 
 // ---- its materials and pictures
-static void texture(File *f, const Json *t, GaugeTex *o) {
+static void texture(File *f, const Json *t, ProbeTex *o) {
     uint64_t which, image;
-    *o = (GaugeTex){.image = GAUGE_NONE, .size = {1., 1.}};
+    *o = (ProbeTex){.image = PROBE_NONE, .size = {1., 1.}};
     if (!json_u64(json_get(t, "index"), &which)) return;
     const Json *x = json_at(json_get(&f->doc, "textures"), which), *more = json_get(x, "extensions"), *laid = deep(t, "extensions", "KHR_texture_transform");
     if (!json_u64(deep(more, "EXT_texture_webp", "source"), &image) && !json_u64(json_get(x, "source"), &image) && !json_u64(deep(more, "KHR_texture_basisu", "source"), &image)) return;
@@ -256,32 +256,32 @@ static void texture(File *f, const Json *t, GaugeTex *o) {
     for (size_t k = 0; k < 2; k++) { o->by[k] = real(json_at(json_get(laid, "offset"), k), 0.); o->size[k] = real(json_at(json_get(laid, "scale"), k), 1.); }
     o->turn = real(json_get(laid, "rotation"), 0.);
 }
-static void materials(File *f, GaugeFile *o) {
+static void materials(File *f, ProbeFile *o) {
     const Json *l = json_get(&f->doc, "materials"), *pictures = json_get(&f->doc, "images");
     for (size_t i = 0; i < many(l); i++) {
         const Json *j = json_at(l, i), *b = json_get(j, "pbrMetallicRoughness"), *c = json_get(b, "baseColorFactor"), *mode = json_get(j, "alphaMode"), *name = json_get(j, "name");
-        GaugeMat x = {.name = name->kind == JSON_TEXT && name->n ? word(f, name) : jot_fmt(f->m, "material %zu", i), .metal = (float)real(json_get(b, "metallicFactor"), 1.), .rough = (float)real(json_get(b, "roughnessFactor"), 1.),
+        ProbeMat x = {.name = name->kind == JSON_TEXT && name->n ? word(f, name) : jot_fmt(f->m, "material %zu", i), .metal = (float)real(json_get(b, "metallicFactor"), 1.), .rough = (float)real(json_get(b, "roughnessFactor"), 1.),
             .bump = (float)real(deep(j, "normalTexture", "scale"), 1.), .cut = json_is(mode, "MASK"), .both = json_get(j, "doubleSided")->kind == JSON_TRUE};
         for (size_t k = 0; k < 4; k++) x.color[k] = (float)real(json_at(c, k), 1.);
         x.clear = json_is(mode, "BLEND") || real(json_get(deep(j, "extensions", "KHR_materials_transmission"), "transmissionFactor"), 0.) > .5;
-        texture(f, json_get(b, "baseColorTexture"), &x.tex[GAUGE_COLOR]);
-        texture(f, json_get(b, "metallicRoughnessTexture"), &x.tex[GAUGE_ROUGH]);
-        texture(f, json_get(j, "normalTexture"), &x.tex[GAUGE_NORMAL]);
-        texture(f, json_get(j, "occlusionTexture"), &x.tex[GAUGE_DARK]);
-        texture(f, json_get(j, "emissiveTexture"), &x.tex[GAUGE_GLOW]);
+        texture(f, json_get(b, "baseColorTexture"), &x.tex[PROBE_COLOR]);
+        texture(f, json_get(b, "metallicRoughnessTexture"), &x.tex[PROBE_ROUGH]);
+        texture(f, json_get(j, "normalTexture"), &x.tex[PROBE_NORMAL]);
+        texture(f, json_get(j, "occlusionTexture"), &x.tex[PROBE_DARK]);
+        texture(f, json_get(j, "emissiveTexture"), &x.tex[PROBE_GLOW]);
         PUSH(f->m, o->mats, x);
     }
     for (size_t i = 0; i < many(pictures); i++) {
         uint64_t v;
-        GaugeImage x = {0};
+        ProbeImage x = {0};
         if (!json_u64(json_get(json_at(pictures, i), "bufferView"), &v)) x.why = "it is not in the file";
-        else if (!view_of(f, v, &x.p, &x.n, NULL)) { x = (GaugeImage){.why = f->why}; f->why = NULL; }
+        else if (!view_of(f, v, &x.p, &x.n, NULL)) { x = (ProbeImage){.why = f->why}; f->why = NULL; }
         PUSH(f->m, o->images, x);
     }
 }
 
 static uint32_t u32_at(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static bool read(File *f, const uint8_t *b, size_t n, GaugeFile *o) {
+static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
     Mem *m = f->m;
     JsonWrong w;
     size_t text = 0;
@@ -340,9 +340,9 @@ static bool read(File *f, const uint8_t *b, size_t n, GaugeFile *o) {
     for (size_t i = 0; i < o->parts.n; i++) o->parts.p[i].name += cut;
     return o->tris.n ? true : NO(f, o->lines ? "it has only points and lines, no triangles" : "there is no mesh in its scene");
 }
-const char *gauge_read(Mem *m, const uint8_t *file, size_t n, GaugeFile *out) {
+const char *probe_read(Mem *m, const uint8_t *file, size_t n, ProbeFile *out) {
     File f = {.m = m, .left = 100000000};
-    *out = (GaugeFile){0};
+    *out = (ProbeFile){0};
     if (n > MOST_BYTES) return "it is larger than 1 GB";
     return read(&f, file, n, out) ? NULL : f.why;
 }

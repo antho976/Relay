@@ -1,10 +1,10 @@
 // How far two models are from each other, as they stand: points strewn evenly over the one, and the nearest place of the other to each.
 #include <float.h>
 #include "base/sort.h"
-#include "gauge/gauge.h"
+#include "probe/probe.h"
 
 enum { POINTS = 40000 };
-typedef struct { const GaugeForm *a, *b; Reals until; double all; size_t n; Floats d; V3s at; Flags out, left; } Strewn;
+typedef struct { const ProbeForm *a, *b; Reals until; double all; size_t n; Floats d; V3s at; Flags out, left; } Strewn;
 static float chance(uint32_t *s) { *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5; return (float)(*s >> 8) / 16777216.f; }
 static void measure(void *of, size_t from, size_t to) {
     Strewn *w = of;
@@ -26,8 +26,8 @@ static void measure(void *of, size_t from, size_t to) {
         AT(w->out, i) = dot(sub(p, n.at), face_way(&w->b->mesh, n.tri)) >= 0.f;
     }
 }
-static GaugeApart one(Mem *m, const GaugeForm *a, const GaugeForm *b, bool mine, unsigned threads) {
-    GaugeApart o = {0};
+static ProbeApart one(Mem *m, const ProbeForm *a, const ProbeForm *b, bool mine, unsigned threads) {
+    ProbeApart o = {0};
     Strewn w = {.a = a, .b = b, .n = POINTS};
     const size_t n = faces_of(&a->mesh);
     if (!n || !faces_of(&b->mesh)) return o;
@@ -82,12 +82,12 @@ static GaugeApart one(Mem *m, const GaugeForm *a, const GaugeForm *b, bool mine,
         const Cell *c = &cells.p[best];
         const double d = c->d / (double)c->n, out = (double)c->out / (double)c->n;
         if (d < most(o.mean * 1.3, .0003)) break;
-        PUSH(m, o.at, ((GaugeSpot){mul(c->sum, 1.f / (float)c->n), (float)d, (uint32_t)c->n, GAUGE_NONE, mine ? out > .7 ? "too far out" : out < .3 ? "too far in" : "off" : out > .7 ? "missing in yours" : out < .3 ? "filled in yours: a hollow there" : "off"}));
+        PUSH(m, o.at, ((ProbeSpot){mul(c->sum, 1.f / (float)c->n), (float)d, (uint32_t)c->n, PROBE_NONE, mine ? out > .7 ? "too far out" : out < .3 ? "too far in" : "off" : out > .7 ? "missing in yours" : out < .3 ? "filled in yours: a hollow there" : "off"}));
     }
     return o;
 }
-GaugeBeside gauge_beside(Mem *m, const GaugeForm *mine, const GaugeForm *other, unsigned threads) {
-    GaugeBeside o = {.lo = other->lo, .hi = other->hi};
+ProbeBeside probe_beside(Mem *m, const ProbeForm *mine, const ProbeForm *other, unsigned threads) {
+    ProbeBeside o = {.lo = other->lo, .hi = other->hi};
     o.mine = one(m, mine, other, true, threads);
     o.other = one(m, other, mine, false, threads);
     o.both = (o.mine.mean + o.other.mean) / 2.;

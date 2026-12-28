@@ -2,12 +2,12 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <strings.h>
-#include "gauge/pack.h"
+#include "probe/pack.h"
 
 enum { MOST = 1 << 30 };
 static int sixty_four(uint8_t c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' || c == '-' ? 62 : c == '/' || c == '_' ? 63 : -1; }
 static int sixteen(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-static const char *get(Mem *m, Text uri, GaugeFrom from, Bytes *out) {
+static const char *get(Mem *m, Text uri, ProbeFrom from, Bytes *out) {
     if (jot_starts(uri, "data:")) {
         const size_t at = jot_find(uri, ";base64,");
         if (at == SIZE_MAX) return "its data: is not in base64";
@@ -36,7 +36,7 @@ static const char *get(Mem *m, Text uri, GaugeFrom from, Bytes *out) {
 }
 static bool pad(Mem *m, Bytes *b, uint8_t with) { while (b->n % 4) PUSH(m, *b, with); return b->n <= MOST; }
 
-const char *gauge_pack(Mem *m, const uint8_t *gltf, size_t n, GaugeFrom from, Bytes *out) {
+const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, Bytes *out) {
     JsonWrong w;
     Tree *doc = jot_read(m, (Text){(const char *)gltf, n}, &w);
     if (!doc) return jot_fmt(m, "its JSON is broken: %s", w.why);
@@ -104,7 +104,7 @@ const char *gauge_pack(Mem *m, const uint8_t *gltf, size_t n, GaugeFrom from, By
     return NULL;
 }
 
-bool gauge_gltf(const char *path) { const size_t n = strlen(path); return n >= 5 && !strcasecmp(path + n - 5, ".gltf"); }
+bool probe_gltf(const char *path) { const size_t n = strlen(path); return n >= 5 && !strcasecmp(path + n - 5, ".gltf"); }
 /// Of the folder it lies in, and nowhere else, whatever a link there says.
 static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {
     char is[PATH_MAX];
@@ -115,15 +115,15 @@ static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {
     if (strncmp(is, dir, n) || is[n] != '/') return "it lies outside its folder";
     return file_load(m, is, MOST, out, &w) ? NULL : jot_fmt(m, "%s", w.why);
 }
-const char *gauge_whole(Mem *m, const char *path, Bytes *b) {
+const char *probe_whole(Mem *m, const char *path, Bytes *b) {
     char is[PATH_MAX];
-    if (!gauge_gltf(path)) return NULL;
+    if (!probe_gltf(path)) return NULL;
     if (!realpath(path, is)) return "there is no such file";
     char *cut = strrchr(is, '/');
     if (!cut) return "it lies in no folder";
     *cut = 0;
     Bytes out;
-    const char *why = gauge_pack(m, b->p, b->n, (GaugeFrom){is, beside}, &out);
+    const char *why = probe_pack(m, b->p, b->n, (ProbeFrom){is, beside}, &out);
     if (!why) *b = out;
     return why;
 }

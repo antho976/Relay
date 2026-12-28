@@ -1,37 +1,37 @@
-// `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/gauge, as answers.
+// `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
 #include "service/body.h"
-#include "gauge/gauge.h"
+#include "probe/probe.h"
 #include <string.h>
 
-typedef struct { const char *name; GaugeFile file; GaugeForm form; GaugeSkins skins; GaugeFinds finds; Bytes bytes; } Gauged;
+typedef struct { const char *name; ProbeFile file; ProbeForm form; ProbeSkins skins; ProbeFinds finds; Bytes bytes; } Probed;
 
-static bool opened(Duty *a, const char *rel, Gauged *o) {
+static bool opened(Duty *a, const char *rel, Probed *o) {
     Mem *m = a->m;
     const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(m, p, false, &o->bytes)) || (why = gauge_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = service_read(m, p, false, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, why);
     const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
     o->name = jot_word_of(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
     return true;
 }
 /// Its triangles from one part to before another, as one of the tool's own models.
-static Built *built(Duty *a, const Gauged *g, const char *name, const Flags *parts) {
+static Built *built(Duty *a, const Probed *g, const char *name, const Flags *parts) {
     Mem *m = a->m;
-    const GaugeFile *f = &g->file;
+    const ProbeFile *f = &g->file;
     Built *o = NEW(m, Built, {.name = name});
     Tris tris = {0};
     V3s at = {0};
     Ids to = {0};
     Data mat = {.kind = OF_U32, .u32 = {0}}, part = {.kind = OF_U32, .u32 = {0}};
     SIZED(m, to, f->at.n);
-    FILL(to, GAUGE_NONE);
+    FILL(to, PROBE_NONE);
     for (size_t i = 0; i < f->parts.n; i++) {
         if (parts && !AT(*parts, i)) continue;
         for (size_t t = f->parts.p[i].from; t < f->parts.p[i].to; t++) {
             Tri x;
             for (size_t k = 0; k < 3; k++) {
                 const uint32_t v = AT(f->tris, t).v[k];
-                if (AT(to, v) == GAUGE_NONE) { to.p[v] = (uint32_t)at.n; PUSH(m, at, AT(f->at, v)); }
+                if (AT(to, v) == PROBE_NONE) { to.p[v] = (uint32_t)at.n; PUSH(m, at, AT(f->at, v)); }
                 x.v[k] = to.p[v];
             }
             PUSH(m, tris, x);
@@ -47,11 +47,11 @@ static Built *built(Duty *a, const Gauged *g, const char *name, const Flags *par
     return o;
 }
 /// What a project's art.toml asks of a file of this name; of the tool's own rules only what holds for any model.
-static bool ruled(Duty *a, Gauged *g) {
+static bool ruled(Duty *a, Probed *g) {
     static const char *const OTHERS[] = {"uv", "texel", "color", "degenerate", "flipped", "inside_out", "non_manifold", NULL};
     Mem *m = a->m;
     CheckConfig cfg;
-    const GaugeSpots none = {0};
+    const ProbeSpots none = {0};
     if (!duty_config(a, &cfg)) return false;
     const CheckRules *rules = check_rules(&cfg, g->name);
     Built *b = built(a, g, g->name, NULL);
@@ -63,78 +63,78 @@ static bool ruled(Duty *a, Gauged *g) {
         const CheckFinding *f = &l.p[i];
         bool told = !strcmp(f->check, "name") && !g->file.ours;
         for (size_t k = 0; OTHERS[k]; k++) told |= !strcmp(f->check, OTHERS[k]);
-        if (!told) PUSH(m, g->finds, ((GaugeFind){f->check, f->error, f->message, f->fix, none, NULL, false}));
+        if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error, f->message, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false}));
     }
     return true;
 }
-static bool looked(Duty *a, const char *rel, Gauged *g) {
+static bool looked(Duty *a, const char *rel, Probed *g) {
     Mem *m = a->m;
     if (!opened(a, rel, g)) return false;
     if (!g->file.tris.n) return WRONG(a, "%s holds no triangles%s", rel, g->file.lines ? ", only points or lines" : "");
-    g->form = gauge_form(m, &g->file, a->tool->threads, &g->finds);
+    g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
-    g->skins = gauge_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
     return ruled(a, g);
 }
 
 static const char *number(Mem *m, double x) { return x >= 100. ? jot_fmt(m, "%.0f", x) : jot_fmt(m, "%.3g", x); }
 static const char *box_of(Mem *m, V3 lo, V3 hi) { const V3 s = sub(hi, lo); return jot_fmt(m, "%.3f x %.3f x %.3f m", (double)s.c[0], (double)s.c[1], (double)s.c[2]); }
 static const char *many(Mem *m, size_t n, const char *one) { return jot_fmt(m, "%zu %s%s", n, one, n == 1 ? "" : "s"); }
-static const char *skin_said(Mem *m, const GaugeSkin *s) {
+static const char *skin_said(Mem *m, const ProbeSkin *s) {
     const char *t = jot_fmt(m, "%s: %zu tris", s->name, s->tris);
     if (*s->maps) t = jot_fmt(m, "%s; %s", t, s->maps);
     if (!s->uv) return jot_fmt(m, "%s; no UVs", t);
     if (!*s->maps) return jot_fmt(m, "%s; no pictures; %s", t, many(m, s->charts, "UV piece"));
     t = jot_fmt(m, "%s; %s px/m (%s to %s)", t, number(m, s->texel[1]), number(m, s->texel[0]), number(m, s->texel[2]));
     if (!s->tiles) t = jot_fmt(m, "%s; %.0f %% used", t, s->used * 100.);
-    return jot_fmt(m, "%s; %s, %s of seams%s", t, many(m, s->charts, "UV piece"), gauge_mm(m, s->seams), s->tiles ? "; tiled" : "");
+    return jot_fmt(m, "%s; %s, %s of seams%s", t, many(m, s->charts, "UV piece"), probe_mm(m, s->seams), s->tiles ? "; tiled" : "");
 }
 static Tree *line(Mem *m, const char *t) { return jot_words(m, jot_t(t)); }
-static Tree *finding(Mem *m, const GaugeFind *f) { return line(m, jot_fmt(m, "%s%s: %s%s%s", f->error ? "ERROR " : "", f->check, f->message, *f->fix ? ". Fix: " : "", f->fix)); }
+static Tree *finding(Mem *m, const ProbeFind *f) { return line(m, jot_fmt(m, "%s%s: %s%s%s", f->error ? "ERROR " : "", f->check, f->message, *f->fix ? ". Fix: " : "", f->fix)); }
 static bool asks(const Words *l, const char *w) { return duty_among(l, w) || duty_among(l, "all"); }
 
-static Tree *beside(Duty *a, const Gauged *g, const char *rel) {
+static Tree *beside(Duty *a, const Probed *g, const char *rel) {
     Mem *m = a->m;
-    Gauged o = {0};
+    Probed o = {0};
     if (!duty_figure_file(rel)) return WRONG(a, "beside is a model's file (.glb, .gltf): export the recipe first, or art_diff for two recipes");
     if (!opened(a, rel, &o)) return NULL;
     if (!o.file.tris.n) return WRONG(a, "%s holds no triangles", rel);
-    o.form = gauge_shape(m, &o.file, a->tool->threads);
-    const GaugeBeside b = gauge_beside(m, &g->form, &o.form, a->tool->threads);
+    o.form = probe_shape(m, &o.file, a->tool->threads);
+    const ProbeBeside b = probe_beside(m, &g->form, &o.form, a->tool->threads);
     Tree *l = jot_list(m);
     jot_push(m, l, line(m, jot_fmt(m, "%.2f mm apart on average, %.2f %% of its longest side; it is %s, yours %s", b.both * 1e3, b.both / (double)o.form.big * 100., box_of(m, b.lo, b.hi), box_of(m, g->form.lo, g->form.hi))));
     for (int k = 0; k < 2; k++) {
-        const GaugeApart *x = k ? &b.other : &b.mine;
+        const ProbeApart *x = k ? &b.other : &b.mine;
         const char *t = jot_fmt(m, "%s: mean %.2f, middle %.2f, 95 in 100 under %.2f, most %.2f mm", k ? "it to yours" : "yours to it", x->mean * 1e3, x->middle * 1e3, x->most95 * 1e3, x->worst * 1e3);
-        for (size_t i = 0; i < x->at.n; i++) t = jot_fmt(m, "%s%s%s %s %s", t, i ? "; " : ". Worst: ", gauge_at(m, x->at.p[i].at), gauge_mm(m, (double)x->at.p[i].much), x->at.p[i].also);
+        for (size_t i = 0; i < x->at.n; i++) t = jot_fmt(m, "%s%s%s %s %s", t, i ? "; " : ". Worst: ", probe_at(m, x->at.p[i].at), probe_mm(m, (double)x->at.p[i].much), x->at.p[i].also);
         jot_push(m, l, line(m, t));
     }
     // Two that stand in different places are far apart whatever their shape.
     const V3 off = sub(mul(add(b.lo, b.hi), .5f), mul(add(g->form.lo, g->form.hi), .5f));
-    if (len(off) > 0.05f * o.form.big) jot_push(m, l, line(m, jot_fmt(m, "their middles are %s apart, by %s: both are measured as they stand", gauge_mm(m, (double)len(off)), gauge_at(m, off))));
+    if (len(off) > 0.05f * o.form.big) jot_push(m, l, line(m, jot_fmt(m, "their middles are %s apart, by %s: both are measured as they stand", probe_mm(m, (double)len(off)), probe_at(m, off))));
     return l;
 }
-static bool sized(Duty *a, Gauged *g, const Tree *v) {
+static bool sized(Duty *a, Probed *g, const Tree *v) {
     Mem *m = a->m;
-    const GaugeSpots none = {0};
+    const ProbeSpots none = {0};
     V3 want;
     if (!duty_place(v, &want) || !(want.c[0] >= 0.f && want.c[1] >= 0.f && want.c[2] >= 0.f)) return WRONG(a, "size is [wide, deep, high] in metres, 0 for one that does not matter");
     const V3 is = sub(g->form.hi, g->form.lo);
     const char *t = "";
     for (int k = 0; k < 3; k++) if (want.c[k] > 0.f && fabsf(is.c[k] / want.c[k] - 1.f) > 0.02f) t = jot_fmt(m, "%s%s%.3f m on %c, asked %.3f (%+.0f %%)", t, *t ? "; " : "", (double)is.c[k], "xyz"[k], (double)want.c[k], (double)(is.c[k] / want.c[k] - 1.f) * 100.);
-    if (*t) PUSH(m, g->finds, ((GaugeFind){"size", true, t, "scale it", none, NULL, false}));
+    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, "scale it", none, NULL, false}));
     return true;
 }
 /// What is wrong comes first, then what has places, in the order it was found.
-static void ordered(Mem *m, GaugeFinds *l) {
-    GaugeFinds o = {0};
+static void ordered(Mem *m, ProbeFinds *l) {
+    ProbeFinds o = {0};
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < l->n; i++) if (l->p[i].error == !k) PUSH(m, o, l->p[i]);
     *l = o;
 }
 
-Tree *duty_gauged(Duty *a, const char *rel) {
+Tree *duty_probed(Duty *a, const char *rel) {
     Mem *m = a->m;
-    Gauged g = {0};
+    Probed g = {0};
     const Words more = duty_names(a, "more");
     const char *with = duty_said(a, a->req, "beside");
     const Tree *size = jot_get(a->req, "size");
@@ -150,14 +150,14 @@ Tree *duty_gauged(Duty *a, const char *rel) {
         if (!moves) { if (k->wrong) a->wrong = k->wrong; else if (!(g.form.big > 0.f)) return WRONG(a, "%s: nothing in it to look at", rel); if (k->wrong) return NULL; }
         if (!(g.form.big > 0.f)) return moves;
     }
-    const GaugeFile *f = &g.file;
-    const GaugeForm *s = &g.form;
+    const ProbeFile *f = &g.file;
+    const ProbeForm *s = &g.form;
     ordered(m, &g.finds);
     Tree *v = moves ? moves : jot_object(m), *l = jot_list(m), *of = moves ? jot_object(m) : v, *skins = jot_list(m);
     if (!moves) jot_set(m, v, "path", jot_words(m, jot_t(rel)));
     size_t failed = 0, quiet = 0;
     const char *t = jot_fmt(m, "%zu tris, %s, %s, %s; %s, %.3g m2, low at z %.3f; %s", f->tris.n, many(m, f->parts.n, "part"), many(m, s->pieces.n, "loose piece"), many(m, g.skins.n, "material"), box_of(m, s->lo, s->hi), s->area, fabsf(s->lo.c[2]) < 5e-4f ? 0. : (double)s->lo.c[2],
-        !s->open ? "closed" : s->under > 0. ? jot_fmt(m, "%zu open edges, %s of them on the ground", s->open, gauge_mm(m, s->under)) : jot_fmt(m, "%zu open edges", s->open));
+        !s->open ? "closed" : s->under > 0. ? jot_fmt(m, "%zu open edges, %s of them on the ground", s->open, probe_mm(m, s->under)) : jot_fmt(m, "%zu open edges", s->open));
     if (f->hulls.n) t = jot_fmt(m, "%s; %s to bump into", t, many(m, f->hulls.n, "hull"));
     if (f->lines) t = jot_fmt(m, "%s; %s of points or lines not looked at", t, many(m, f->lines, "surface"));
     jot_set(m, of, "is", line(m, t));
@@ -166,7 +166,7 @@ Tree *duty_gauged(Duty *a, const char *rel) {
     jot_set(m, of, "skins", skins);
     const char *hushed = "";
     for (size_t i = 0; i < g.finds.n; i++) {
-        const GaugeFind *x = &g.finds.p[i];
+        const ProbeFind *x = &g.finds.p[i];
         failed += x->error;
         if (x->quiet && !asks(&more, x->check)) { hushed = jot_fmt(m, "%s%s%s", hushed, quiet++ ? ", " : "", x->check); continue; }
         jot_push(m, l, finding(m, x));
@@ -177,12 +177,12 @@ Tree *duty_gauged(Duty *a, const char *rel) {
     // For who asks: every place, of what is named.
     Tree *places = NULL;
     for (size_t i = 0; i < g.finds.n; i++) {
-        const GaugeFind *x = &g.finds.p[i];
+        const ProbeFind *x = &g.finds.p[i];
         if (!x->at.n || !asks(&more, x->check)) continue;
         Tree *all = jot_list(m);
         for (size_t k = 0; k < x->at.n && k < 60; k++) {
-            const GaugeSpot *p = &x->at.p[k];
-            jot_push(m, all, line(m, jot_fmt(m, "%s %s %s x%u%s%s", gauge_at(m, p->at), p->part < f->parts.n ? f->parts.p[p->part].name : "", number(m, (double)p->much), p->many, p->also ? " " : "", p->also ? p->also : "")));
+            const ProbeSpot *p = &x->at.p[k];
+            jot_push(m, all, line(m, jot_fmt(m, "%s %s %s x%u%s%s", probe_at(m, p->at), p->part < f->parts.n ? f->parts.p[p->part].name : "", number(m, (double)p->much), p->many, p->also ? " " : "", p->also ? p->also : "")));
         }
         if (!places) places = jot_object(m);
         jot_set(m, places, jot_fmt(m, "%s%s%s", x->check, x->unit ? ", " : "", x->unit ? x->unit : ""), all);
@@ -194,13 +194,13 @@ Tree *duty_gauged(Duty *a, const char *rel) {
         Boxes boxes = {0};
         SIZED(m, boxes, f->parts.n);
         for (size_t i = 0; i < f->parts.n && i < 200; i++) {
-            const GaugePart *p = &f->parts.p[i];
+            const ProbePart *p = &f->parts.p[i];
             if (p->from == p->to) continue;
             Box3 b = {AT(f->at, AT(f->tris, p->from).v[0]), AT(f->at, AT(f->tris, p->from).v[0])};
             for (size_t k = p->from; k < p->to; k++) for (size_t c = 0; c < 3; c++) { b.lo = lower(b.lo, AT(f->at, AT(f->tris, k).v[c])); b.hi = upper(b.hi, AT(f->at, AT(f->tris, k).v[c])); }
             size_t pieces = 0;
             for (size_t k = 0; k < s->pieces.n; k++) pieces += s->pieces.p[k].part == i;
-            jot_push(m, all, line(m, jot_fmt(m, "%s: %zu tris, %s, %s to %s, %s", p->name, p->to - p->from, p->mat < f->mats.n ? f->mats.p[p->mat].name : "no material", gauge_at(m, b.lo), gauge_at(m, b.hi), many(m, pieces, "piece"))));
+            jot_push(m, all, line(m, jot_fmt(m, "%s: %zu tris, %s, %s to %s, %s", p->name, p->to - p->from, p->mat < f->mats.n ? f->mats.p[p->mat].name : "no material", probe_at(m, b.lo), probe_at(m, b.hi), many(m, pieces, "piece"))));
         }
         jot_set(m, of, "parts", all);
     }
@@ -224,15 +224,15 @@ Tree *duty_gauged(Duty *a, const char *rel) {
     if (moves) jot_set(m, v, "shape", of);
     return v;
 }
-bool duty_gauge_found(Duty *a, const char *rel, Tree **out) {
+bool duty_probe_found(Duty *a, const char *rel, Tree **out) {
     Mem *m = a->m;
-    Gauged g = {0};
+    Probed g = {0};
     const size_t n = strlen(rel);
     *out = jot_list(m);
     if (n >= 4 && !strcasecmp(rel + n - 4, ".fbx")) return true;
     if (!looked(a, rel, &g)) return false;
     for (size_t i = 0; i < g.finds.n; i++) {
-        const GaugeFind *f = &g.finds.p[i];
+        const ProbeFind *f = &g.finds.p[i];
         if (f->quiet) continue;
         Tree *o = jot_object(m);
         jot_set(m, o, "check", jot_words(m, jot_t(f->check)));
@@ -243,11 +243,11 @@ bool duty_gauge_found(Duty *a, const char *rel, Tree **out) {
     }
     return true;
 }
-bool duty_gauge_made(Duty *a, const char *rel, const Words *only, Made *out) {
+bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out) {
     Mem *m = a->m;
-    Gauged g = {0};
+    Probed g = {0};
     if (!opened(a, rel, &g)) return false;
-    const GaugeFile *f = &g.file;
+    const ProbeFile *f = &g.file;
     *out = (Made){0};
     out->r.recipe = NEW(m, RRecipe, {0});
     Words names = {0};
