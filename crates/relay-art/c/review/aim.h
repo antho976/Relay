@@ -29,3 +29,9 @@ typedef struct { AimCam aim; float meets, inner; bool is; AimCam other; float wo
 /// `px`: the reference in the size `cut` was made at; `before`: a camera found earlier, which is stayed with when nothing is much better,
 /// so that two looks can be compared; or NULL.
 Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads);
+/// The first look alone, for who looks closer in a way of their own (c/photo): cameras of up to 14 directions, the best first; `c`: how badly each fits.
+typedef struct { float c; AimCam a; } AimFound;
+LIST(AimFound, AimFounds);
+AimFounds aim_ways(Mem *m, const AimShape *shape, const CutOf *cut, const AimPins *pins, AimHint hint, unsigned threads);
+/// How alike the insides are from a camera: light and colour as laid out over both, 0 to 1.
+float aim_inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads);

@@ -10,15 +10,16 @@
 /// A picture on a surface, whatever file it is in. False: what is wrong with it, as `Picture::read` says it.
 bool look_picture(Mem *m, const void *file, size_t n, Picture *out, const char **why);
 
-/// Of a material of a file: which are a guess, for they are a name and nothing more, is told beside it.
-typedef struct { Material mat; bool guessed; } LookMat;
+typedef struct { const uint8_t *p; size_t n; } LookImage;
+LIST(LookImage, LookImages);
+/// Of a material of a file: which are a guess, for they are a name and nothing more, is told beside it. `ao`: its picture of what lies in the shade of
+/// itself, in the red, which the light here does not go by; in a file that no other picture lies in it is `ao_file`, not read. `both`: seen from both sides.
+typedef struct { Material mat; bool guessed, both; MatLaid ao; LookImage ao_file; } LookMat;
 LIST(LookMat, LookMats);
 LookMat look_by_name(Mem *m, const char *name);
 bool look_named(const char *word, V3 *out);              // a colour by its word, in linear light
 void look_hex(V3 c, char out[8]);                        // a colour of light as one writes it
 
-typedef struct { const uint8_t *p; size_t n; } LookImage;
-LIST(LookImage, LookImages);
 /// Materials and pictures as the file has them. `materials` and `textures`: lists of its JSON, or null.
 typedef struct { const Json *materials, *textures; LookImages images; } Look;
 typedef struct { Mem *m; void *shelf; uint64_t coats[4]; unsigned threads; } LookKit;        // `shelf`: a GrainShelf; `coats`: fx_tiles

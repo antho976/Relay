@@ -1011,7 +1011,7 @@ static bool rounded(Reader *r, const Ask *ask, Givens *given, Flags *used) {
     for (size_t i = 0; i < round.n; i++) {
         Given g = round.p[i];
         LookMats mats = {0};
-        for (size_t k = 0; k < g.mats.n; k++) PUSH(m, mats, ((LookMat){g.mats.p[k], false}));
+        for (size_t k = 0; k < g.mats.n; k++) PUSH(m, mats, ((LookMat){.mat = g.mats.p[k]}));
         if (!dress(r, &mats, &ask->mats, used)) return false;
         for (size_t k = 0; k < mats.n; k++) { g.mats.p[k] = mats.p[k].mat; material_ready(m, &g.mats.p[k], r->t->threads); }
         PUSH(m, *given, g);
@@ -1205,7 +1205,7 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     if (ask.floor.kind == FLOOR_SOLID) {
         // The name of a tile of the recipe is that tile: it was taken for a stuff nothing is known of, and gave a white floor.
         MatAsk a = ask.floor.mat;
-        LookMat was = {material_plain(), false};
+        LookMat was = {.mat = material_plain()};
         LookFrom from = {r, picture, tile};
         was.mat.name = "floor";
         if (a.like && !a.tile && (!strncmp(a.like, "T_", 2) || tile_named(r->recipe, a.like))) { a.tile = a.like; a.like = NULL; }

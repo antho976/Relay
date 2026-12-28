@@ -189,8 +189,8 @@ static float cost(const Try *t, const Goal *g, const AimCam *a, AimRoom *r) {
     return c;
 }
 typedef struct { float x[7], c; } Spot;
-typedef struct { float c; AimCam a; } Found;
-LIST(Found, Founds);
+typedef AimFound Found;
+typedef AimFounds Founds;
 static AimCam put(const Try *t, const AimCam *from, const float x[7]) {
     float r = t->shape->reach;
     return (AimCam){x[0] * 40.f, withinf(x[1] * 40.f, -89.f, 89.f), withinf(x[2] * 40.f, -25.f, 25.f), t->hint.lens.is ? from->deep : withinf(x[3], 0.02f, 0.7f), expf(x[4]), {x[5] * r, x[6] * r}};
@@ -328,7 +328,7 @@ static float inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const 
     Mem own = {0};
     size_t size[2] = {across(cut, 112), 112}, w = size[0], h = size[1];
     SeeCam cam = {aim_eye(a, shape, (float)w / (float)h), {0.f, 0.f}};
-    SeePhoto mine = see_photo(&own, b, s, &cam, size, 1, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f}, threads);
+    SeePhoto mine = see_photo(&own, b, s, &cam, size, 1, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f, false}, threads);
     Rgbas mask = as_picture(&own, &cut->mask), theirs = snap_shrink(&own, cut->w, cut->h, &AT(*px, 0), size, threads);
     mask = snap_shrink(&own, cut->w, cut->h, &AT(mask, 0), size, threads);
     Ids on = {0};
@@ -414,14 +414,14 @@ static bool round_(const AimShape *s, const Goal *g, const AimCam *a, AimRoom *r
     }
     return true;
 }
-Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads) {
-    static const float TILTS[5] = {-18.f, 0.f, 14.f, 32.f, 58.f}, STEPS3[3] = {-8.f, 0.f, 8.f}, DEEPS[4] = {0.06f, 0.12f, 0.2f, 0.32f};
-    Try t = {shape, pins, hint, false};
-    Goal g = goal_of(m, cut, 72, threads);
+/// The first look: every way there is, on a small picture; the best of each direction, the best first, so that the few looked at closer are not all one.
+static Founds first_look(Mem *m, const Try *t, const Goal *g, const CutOf *cut, unsigned threads) {
+    static const float TILTS[5] = {-18.f, 0.f, 14.f, 32.f, 58.f}, STEPS3[3] = {-8.f, 0.f, 8.f};
+    const AimHint hint = t->hint;
     size_t box[4], jobs = 0;
     const bool *runs = cut->runs;
     subject_bounds(cut, box);
-    First f = {.t = &t, .g = &g, .cut = cut, .wide = (float)g.w / (float)g.h};
+    First f = {.t = t, .g = g, .cut = cut, .wide = (float)g->w / (float)g->h};
     for (int k = 0; k < 4; k++) f.bounds[k] = (float)box[k] / (float)cut->h;
     f.goal[0] = f.bounds[2] - f.bounds[0];
     f.goal[1] = f.bounds[3] - f.bounds[1];
@@ -432,8 +432,8 @@ Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, co
     if (hint.lens.is) deeps[0] = withinf(mostf(f.goal[1], f.goal[0]) * 18.f * 1.1f / hint.lens.x / mostf(f.wide, 1.f), 0.02f, 0.7f);
     AimCam from[24 * 5 * 2];
     for (int i = 0; i < (hint.turn.is ? 3 : 24); i++) for (int j = 0; j < (hint.tilt.is ? 3 : 5); j++) for (int k = 0; k < (hint.lens.is ? 1 : 2); k++)
-        from[jobs++] = (AimCam){hint.turn.is ? hint.turn.x + STEPS3[i] : (float)i * 15.f, hint.tilt.is ? hint.tilt.x + (float)(j - 1) * 5.f : TILTS[j], 0.f, deeps[k], 0.2f / shape->reach, {0.f, 0.f}};
-    Founds all = {0}, few = {0}, near = {0}, kept = {0}, last = {0}, along = {0}, ends = {0};
+        from[jobs++] = (AimCam){hint.turn.is ? hint.turn.x + STEPS3[i] : (float)i * 15.f, hint.tilt.is ? hint.tilt.x + (float)(j - 1) * 5.f : TILTS[j], 0.f, deeps[k], 0.2f / t->shape->reach, {0.f, 0.f}};
+    Founds all = {0}, few = {0};
     size_t many[24 * 5 * 2] = {0};
     SIZED(m, all, jobs * WAYS_);
     f.from = from;
@@ -443,13 +443,25 @@ Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, co
     Founds ways = {0};
     for (size_t i = 0; i < jobs; i++) for (size_t k = 0; k < many[i]; k++) PUSH(m, ways, f.out[i][k]);
     sorted(m, &ways, true);
-    // The best of each direction, so that the few looked at closer are not all one.
     for (size_t i = 0; i < ways.n && few.n < 14; i++) {
         const AimCam *a = &ways.p[i].a;
         size_t k = 0;
         while (k < few.n && (fabsf(aim_wrap(few.p[k].a.turn - a->turn)) > 20.f || fabsf(few.p[k].a.tilt - a->tilt) > 15.f || fabsf(logf(few.p[k].a.size / a->size)) > 0.25f)) k++;
         if (k == few.n) PUSH(m, few, ways.p[i]);
     }
+    return few;
+}
+AimFounds aim_ways(Mem *m, const AimShape *shape, const CutOf *cut, const AimPins *pins, AimHint hint, unsigned threads) {
+    const Try t = {shape, pins, hint, false};
+    const Goal g = goal_of(m, cut, 72, threads);
+    return first_look(m, &t, &g, cut, threads);
+}
+float aim_inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads) { return inner(b, s, shape, a, cut, px, threads); }
+Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads) {
+    static const float STEPS3[3] = {-8.f, 0.f, 8.f}, DEEPS[4] = {0.06f, 0.12f, 0.2f, 0.32f};
+    Try t = {shape, pins, hint, false};
+    Goal g = goal_of(m, cut, 72, threads);
+    Founds few = first_look(m, &t, &g, cut, threads), near = {0}, kept = {0}, last = {0}, along = {0}, ends = {0};
     SIZED(m, near, few.n);
     share(few.n, 1, threads, closer_some, &(Closer){.t = &t, .g = &g, .steps = 110, .wide = 1.f, .from = &few, .out = near.p});
     sorted(m, &near, false);

@@ -15,7 +15,7 @@ static Doc *say_real(Mem *m, float x) {
 }
 static Doc *say_names(Mem *m, const BodyNames *n) { Doc *l = stuff_doc_list(m); for (size_t i = 0; i < n->n; i++) stuff_doc_add(m, l, stuff_doc_text(m, n->p[i])); return l; }
 static float unit_(float x) { return withinf(x, 0.f, 1.f); }
-static Doc *say_scores(Mem *m, const float of[4]) {
+Doc *match_scores(Mem *m, const float of[4]) {
     static const char *const NAMES[5] = {"all", "shape", "colour", "detail", "light"};
     float s[5];
     Doc *d = stuff_doc_object(m);
@@ -265,7 +265,7 @@ bool match_body(Mem *m, Star *s, const BodyOf *b, const PlateOf *plate, const Cu
     float lit[3];
     SeeLight light = SEE_LIGHT;
     l = sides_blur(m, &l, &g.want.on, to[0], to[1], (float)to[1] / 90.f, threads);
-    if (sides_lit(&l, &face, &both, lit) && lit[2] > 0.1f) light = (SeeLight){withinf(lit[0], -80.f, 80.f), withinf(lit[1], -10.f, 75.f), 1.f};
+    if (sides_lit(&l, &face, &both, lit) && lit[2] > 0.1f) light = (SeeLight){withinf(lit[0], -80.f, 80.f), withinf(lit[1], -10.f, 75.f), 1.f, false};
     SeePhoto shot = see_photo(m, b, st.mesh, &cam, to, 2, light, threads);
     Rgbas px = {0};
     SIZED(m, px, shot.px.n);
@@ -314,7 +314,7 @@ bool match_body(Mem *m, Star *s, const BodyOf *b, const PlateOf *plate, const Cu
     if (high < 260.f) PUSH(m, unsure, ask_say(m, "the reference shows its subject %zu px high: finer detail cannot be told", place((double)high)));
     Doc *said = stuff_doc_object(m), *at = stuff_doc_object(m), *line = stuff_doc_object(m), *kept = stuff_doc_object(m), *other = stuff_doc_none(m);
     stuff_doc_set(m, said, "asset", stuff_doc_text(m, b->name));
-    stuff_doc_set(m, said, "score", say_scores(m, in.of));
+    stuff_doc_set(m, said, "score", match_scores(m, in.of));
     stuff_doc_set(m, at, "turn", stuff_doc_real(m, measure_near(aim_wrap(found.aim.turn), 1.)));
     stuff_doc_set(m, at, "tilt", stuff_doc_real(m, measure_near(found.aim.tilt, 1.)));
     stuff_doc_set(m, at, "roll", stuff_doc_real(m, measure_near(found.aim.roll, 1.)));
@@ -424,7 +424,7 @@ MatchOf match_pictures(Mem *m, const PlateOf *mine, const CutOf *at, const Plate
     in.of[0] = 1.f - (1.f - meets) * 2.2f;
     Doc *said = stuff_doc_object(m), *line = stuff_doc_object(m), *kept = stuff_doc_object(m);
     BodyNames unsure = {0};
-    stuff_doc_set(m, said, "score", say_scores(m, in.of));
+    stuff_doc_set(m, said, "score", match_scores(m, in.of));
     stuff_doc_set(m, line, "shared", stuff_doc_real(m, measure_near(meets, 100.)));
     stuff_doc_set(m, line, "cut", stuff_doc_text(m, cut->how));
     stuff_doc_set(m, line, "sure", stuff_doc_real(m, measure_near(leastf(cut->sure, at->sure), 100.)));

@@ -1905,6 +1905,11 @@ calls; the loop is a brief, the build, the match, the review, the export. How th
   meets, on the body as it is posed, and comes back as places (`"spine_04:.57@50"`), so `f.line`, `f.cord`, `f.panel`, `pulls=` and `at=` draw it
   on the body at rest and it bends with it. `on=["Helm"]` looks only at that; `from="upperarm_l"` answers in metres from that joint too, to cut
   a solid to an outline. Trace on the body and its suit, before what hangs over them.
+- **Photographs.** `c/photo` answers `art_match` for what has no bones to pose: it finds each photograph's camera from the outline (or from
+  point pairs), keeps it by name in `.relay-art/cameras.json`, and says the worst places of the outline with the move in metres that mends each.
+  `art_view(from="photo:<name>")` and `art_render(camera="photo:<name>")` stand there again.
+- **Looks.** `c/sight` answers `art_view` for any file: lit, clay, each picture on the model and flat with the layout over it, stretch, texel
+  density, faces turned wrong, close to a place or a part, by grazing light, or as large as a game shows it from so many metres.
 - **The review.** `model.rs` draws the model from 14 sides with an id per triangle, and asks what a player
   can see: a back face, two parts in one place, a triangle whose shading does not fit it. A plate that has
   the robe above it in one place and beneath it in another is `buried`. Parts are measured against each
