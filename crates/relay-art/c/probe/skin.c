@@ -501,6 +501,14 @@ ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned t
             l.w = l.h = 1024;
             if (grid) { l.w = grid->wide; l.h = grid->high; while (l.w > MOST_SIDE || l.h > MOST_SIDE) { l.w = l.w > 1 ? l.w / 2 : 1; l.h = l.h > 1 ? l.h / 2 : 1; } }
             if (!o.wide) o.wide = o.high = 1024;
+            // Thousands of faces that each show most of one picture are looked at more coarsely, or it would take minutes.
+            double boxes = 0.;
+            for (size_t i = 0; i < l.uv.n && !l.tiles; i++) {
+                double side[2];
+                for (int c = 0; c < 2; c++) { const V2 *p = l.uv.p[i].p; side[c] = within((double)mostf(p[0].c[c], mostf(p[1].c[c], p[2].c[c])), 0., 1.) - within((double)leastf(p[0].c[c], leastf(p[1].c[c], p[2].c[c])), 0., 1.); }
+                boxes += side[0] * side[1];
+            }
+            while (boxes * (double)l.w * (double)l.h > 5e8 && l.w > 64 && l.h > 64) { l.w /= 2; l.h /= 2; }
             o.seams = pieces(&l, &mine);
             o.charts = l.charts;
             spread(&l, of, &o, out);

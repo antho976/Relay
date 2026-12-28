@@ -298,6 +298,18 @@ static void again(unsigned threads) {
       b = written(m, &l, &right, false, NULL);
       told(m, &b, threads, &o);
       hold(!found(&o, "uv_outside") && fabs(AT(o.skins, 0).used - used) < .01, "UVs that all lie one picture further are told of as outside"); }
+    // Bricks that each show all of one picture.
+    { Parts l = {0}; Part p = {.name = "wall"};
+      for (uint32_t i = 0; i < 4000; i++) {
+          const float x = (float)(i % 80) * .1f, z = (float)(i / 80) * .1f;
+          const uint32_t q = point(m, &p, v3(x, 0.f, z), 0.f, 1.f);
+          point(m, &p, v3(x + .1f, 0.f, z), 1.f, 1.f); point(m, &p, v3(x + .1f, 0.f, z + .1f), 1.f, 0.f); point(m, &p, v3(x, 0.f, z + .1f), 0.f, 0.f);
+          face(m, &p, q, q + 1, q + 2); face(m, &p, q, q + 2, q + 3);
+      }
+      PUSH(m, l, p);
+      const Bytes b = written(m, &l, NULL, false, NULL);
+      told(m, &b, threads, &o);
+      hold(AT(o.skins, 0).used > .95 && found(&o, "uv_overlap"), "bricks on one picture are not seen to be so"); }
     mem_close(m);
 }
 static void spoilt(uint32_t many, unsigned threads) {
