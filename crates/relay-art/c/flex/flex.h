@@ -12,6 +12,10 @@ Ids flex_never(Mem *m, const Figure *f, Clips clips, unsigned threads);
 /// The shapes the clothes of a figure have in its clips, by number, and how much of each every frame has (flex::flexed). `sims`: what swings on
 /// it, as it was simulated, in the order of its sways.
 void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Morphs *shapes, MendAmounts *amounts);
+/// Where a point of a cloth's other side is, `p` before, once the place it is across from went from `was`, whose way out is `way`, to `to` with `out`:
+/// `off` along its way out. A small face in a tight roll, a lapel's, may turn over as the cloth is settled and would have it on the wrong side:
+/// there (`turned`) it goes along and no more.
+V3 flex_other_side(V3 p, V3 was, V3 way, V3 to, V3 out, float off, bool *turned);
 /// Both as c/dress/mend.h asks for them: `with` has to last as long as they are asked.
 typedef struct { FollowSims sims; unsigned threads; } FlexWith;
 MendAsk flex_ask(FlexWith *with);

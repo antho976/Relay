@@ -1,6 +1,8 @@
 // What clothes need for a body's clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies with garments that lie and swing, sound and spoilt        test shared   the same from many threads at once
+//   test over         the other side of cloth whose faces turn over as it is settled
 // run: bodies 8
+// run: over
 // threads: shared
 #include "flex/flex.h"
 #include "over/dressed.h"
@@ -52,7 +54,20 @@ static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
 }
 typedef struct { uint64_t sum[6]; size_t found[6]; } Shared;
 static void some(void *of, size_t from, size_t to) { Shared *s = of; for (size_t i = from; i < to; i++) s->sum[i] = body((uint32_t)i, &s->found[i], 1); }
+/// A point 15 mm behind a face that goes 2 mm out, leans, or is turned over: it is never put through to the far side.
+static int over(void) {
+    const V3 up = v3(0.f, 0.f, 1.f), p = v3(0.f, 0.f, -.015f), was = v3(0.f, 0.f, 0.f), to = v3(0.f, 0.f, .002f);
+    for (int i = 0; i < 3; i++) {
+        const V3 out = quat_turn(quat_axis(v3(1.f, 0.f, 0.f), i == 0 ? 0.f : i == 1 ? .5f : 3.f), up);
+        bool turned;
+        const V3 is = flex_other_side(p, was, up, to, out, -.015f, &turned), want = i == 2 ? v3(0.f, 0.f, -.013f) : add(to, mul(out, -.015f));
+        if (turned != (i == 2) || len(sub(is, want)) > 1e-6f) { printf("case %d: put at %g %g %g\n", i, (double)is.c[0], (double)is.c[1], (double)is.c[2]); return 1; }
+    }
+    printf("on its own side\n");
+    return 0;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "over")) return over();
     if (argc > 1 && !strcmp(argv[1], "shared")) {
         Shared a = {0};
         share(6, 1, 3, some, &a);

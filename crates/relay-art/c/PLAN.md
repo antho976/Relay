@@ -416,6 +416,12 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - A cloak (`flare` 1 and up) is part of a round and cut so that its foot hangs level. What hangs from a line swings without being told.
 - A body and a fall lie on the shelf by all they are made from: a garment changed makes neither its wearer nor the others anew.
 - The vertex colour's alpha of what swings says how free it is, for an engine's own cloth.
+- What counts threads counts metres now: weights are evened out as far, and a tear is as long, on a fine sheet as on a coarse one (dress/weigh.c, `THREAD`).
+- A small face in a lapel's roll may turn over as a coat is settled for a clip, and put its lining on the wrong side, 3 cm into the chest: there the
+  other side goes along and no more (`flex_other_side`).
+- Not cured: a cloak worn over a shirt and trousers still turns its wide folds in the air at some 7 cm a second when its fall ends (told as `speed_mm`; a
+  finding from 10 cm a second only). A coat over a breastplate lets the trousers show in a long stride, 12 cm2 at the thigh: it is settled on what is
+  under it for each frame, evened out, and settled once more (flex/shapes.c, `swung_some`), and that is not enough there.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

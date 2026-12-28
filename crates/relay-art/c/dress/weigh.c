@@ -14,6 +14,7 @@ static const float HOLE[3] = {0.12f, 0.05f, 0.13f};
 #define FORK 0.26f
 enum { TURNS = 16, POSES = 256 };                            // how often at most a garment's weights are tried in the poses a body takes; and room for those
 #define TORN 0.015f                                          // a thread drawn out by more than this in a pose, metres on a grown body, is a tear
+#define THREAD 0.014f                                        // how long a thread is, metres on a grown body, that all of these numbers of turns and rings go by
 #define TRACE 0.02f                                          // less than this of a bone is what evening out left of it far from where it holds the cloth
 #define CLEAR 0.004f                                         // two layers of cloth keep this far apart in every pose, unless they lay closer
 
@@ -552,6 +553,11 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
     // A thread is not asked more than how far it is drawn at first: where one trouser leg lies on the other it would take that one's bones,
     // and be a web between them.
     drawn_out(m, &t, &w, threads, &was);
+    // What is evened out goes as far in a fine sheet as in a coarse one, in more turns, and a tear is as much longer for a short thread as for a long one.
+    float long_ = 0.f;
+    for (size_t i = 0; i < t.lines.n; i++) long_ += len(sub(AT(sewn->at, t.lines.p[i].v[0]), AT(sewn->at, t.lines.p[i].v[1]))) / (float)t.lines.n;
+    const float fine = withinf(THREAD * dress_size(m, f) / mostf(long_, 1e-6f), 1.f, 2.f), fine2 = fine * fine, fades = 1.f - 0.3f / fine;
+    const int rings = (int)(3.f * fine + 0.5f);
     SIZED(m, t.next, n);
     ZEROES(m, t.clear, n * t.poses.n * 2);
     for (int turn = 0; turn < (quick ? 2 : sleeved ? TURNS : 6); turn++) {
@@ -572,16 +578,16 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
         // What changed is evened out into what is round it, and held to by the rest: less each time, or a sleeve's hem would come to rest
         // between what its arm asks and what the side beside it has.
         float hold = sleeved ? leastf(0.3f * raised_to(1.3f, (unsigned)turn), 4.f) : 0.3f;
-        for (int k = 0; k < 3; k++) {
-            for (size_t v = 0; v < n; v++) { float h = hot.p[v]; for (size_t i = 0; i < near.p[v].n; i++) h = mostf(h, AT(hot, near.p[v].p[i]) * 0.7f); hot2.p[v] = h; }
+        for (int k = 0; k < rings; k++) {
+            for (size_t v = 0; v < n; v++) { float h = hot.p[v]; for (size_t i = 0; i < near.p[v].n; i++) h = mostf(h, AT(hot, near.p[v].p[i]) * fades); hot2.p[v] = h; }
             Floats x = hot; hot = hot2; hot2 = x;
         }
-        for (size_t v = 0; v < n; v++) keep.p[v] = hold + 3.f * (1.f - hot.p[v]);
-        w = dress_held(m, &near, w, keep, 20, threads);
+        for (size_t v = 0; v < n; v++) keep.p[v] = (hold + 3.f * (1.f - hot.p[v])) / fine2;
+        w = dress_held(m, &near, w, keep, (size_t)(20.f * fine2 + 0.5f), threads);
     }
     // Two threads side by side may have found each its own way out, the one by the forearm and the other by the upper arm, and what is between
     // them tears as the elbow bends. That is evened out, no farther round than it takes, though it lies nearer the skin for it.
-    float tear = TORN * dress_size(m, f);
+    float tear = TORN * dress_size(m, f) / fine;
     Flags warm = {0}, torn = {0}, next = {0};
     ZEROES(m, warm, n);
     SIZED(m, torn, n);
@@ -597,7 +603,7 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
             for (size_t v = 0; v < n; v++) { bool h = torn.p[v]; for (size_t i = 0; i < near.p[v].n && !h; i++) h = AT(torn, near.p[v].p[i]); next.p[v] = h; }
             Flags x = torn; torn = next; next = x;
         }
-        for (size_t v = 0; v < n; v++) { warm.p[v] |= torn.p[v]; keep.p[v] = warm.p[v] ? 0.1f : 1e4f; }
+        for (size_t v = 0; v < n; v++) { warm.p[v] |= torn.p[v]; keep.p[v] = warm.p[v] ? 0.1f / fine2 : 1e4f; }
         w = dress_held(m, &near, w, keep, 4, threads);
     }
     return w;
