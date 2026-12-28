@@ -124,7 +124,7 @@ static bool text(Star *s, Text t, double size, Text font, double spacing, double
     Mem *m = STORE(s)->m;
     Letters l = {0};
     Flatwork flat = flatwork();
-    if (!well(s, letter_written(m, make_word(m, t), size, make_word(m, font), spacing, align, wide, &make_fonts, &flat, &l))) return false;
+    if (!well(s, letter_written_n(m, t.p, t.n, size, make_word(m, font), spacing, align, wide, &make_fonts, &flat, &l))) return false;
     *out = regions_of(s, &l);
     return true;
 }
@@ -132,7 +132,7 @@ static bool svg(Star *s, Text d, RRealOpt size, RD2sList *out) {
     Mem *m = STORE(s)->m;
     Flats l = {0};
     Maybe large = {size.is, size.v};
-    if (!well(s, letter_svg(m, make_word(m, d), size.is ? &large : NULL, &l))) return false;
+    if (!well(s, letter_svg_n(m, d.p, d.n, size.is ? &large : NULL, &l))) return false;
     *out = (RD2sList){0};
     for (size_t i = 0; i < l.n; i++) PUSH(m, *out, l.p[i]);
     return true;
