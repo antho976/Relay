@@ -137,6 +137,7 @@ const char *service_unlike(Mem *m) {
     static _Atomic uint64_t many;           // counts what this program wrote, and nothing hangs on it but a name
     return jot_fmt(m, "%d-%llu", (int)getpid(), (unsigned long long)atomic_fetch_add(&many, 1));
 }
+/// A new file, on the drive when this ends and not only on its way there: else a name given to it could outlast what is in it when the power goes.
 const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n) {
     int f = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
     if (f < 0) return service_os(m, errno);
@@ -151,8 +152,14 @@ const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n) {
         b += k;
         n -= (size_t)k;
     }
+    // Some file systems have no such thing; there is nothing more to be had of those.
+    if (fsync(f) && errno != EINVAL && errno != ENOTSUP) { int e = errno; close(f); unlink(path); return service_os(m, e); }
     if (close(f)) { int e = errno; unlink(path); return service_os(m, e); }
     return NULL;
+}
+void duty_names_kept(const char *dir) {
+    int d = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (d >= 0) { fsync(d); close(d); }
 }
 const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
     const char *cut = strrchr(path, '/'), *why = cut && cut > path ? service_folder(m, jot_word_of(m, (Text){path, (size_t)(cut - path)})) : NULL;
@@ -162,6 +169,7 @@ const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
     if (why) return why;
     if (guard_trial) guard_trial("move", NULL);
     if (rename(tmp, path)) { int e = errno; unlink(tmp); return service_os(m, e); }
+    duty_names_kept(cut ? cut > path ? jot_word_of(m, (Text){path, (size_t)(cut - path)}) : "/" : ".");
     return NULL;
 }
 /// The program that was writing a file of this name; 0: it is no such name. `X.tmp<pid>-<n>` and `.X.<pid>-<n>.tmp` are of here, `X.part-<pid>-<n>` of file/save.c.

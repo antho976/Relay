@@ -485,6 +485,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         s->l.n--;
     }
     if (guard_trial) guard_trial("export", NULL);
+    duty_names_kept(x->target);                                          // before a manifest speaks of them
     Text t = jot_text(m, manifest, true);
     if ((why = service_write(m, jot_fmt(m, "%s/manifest.json", x->target), t.p, t.n))) return WRONG(a, "%s", why);
     // What nobody makes any more goes last: whatever ends this before, each file that a manifest names is there.
