@@ -1,10 +1,12 @@
-// What of a step's memory is kept: base/safe.h `mem_keep`.
+// What of a step's memory is kept: base/safe.h `mem_keep`; and work shared out within work that is shared out: `share`.
 // run: 1
 // run: 7
 // threads: 3
 #include "base/safe.h"
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdlib.h>
+#include <time.h>
 
 typedef struct Node { struct Node *next; const char *word; uint32_t *in; size_t n; float salt[5]; } Node;
 LIST(Node *, Nodes);
@@ -44,6 +46,29 @@ static void one(void *of, size_t from, size_t to) {
     Many *o = of;
     for (size_t i = from; i < to; i++) { Mem own; mem_open(&own); Node *x = chain(&own, 20); MEM_KEEP(o->m, &own, MEM_ROOT(x)); o->made[i] = x; }
 }
+/// Work within work: each piece adds what it is to its own place, `deep` levels down, on so many threads.
+typedef struct { unsigned deep, threads; uint64_t sum[24]; } Level;
+static void level(void *of, size_t from, size_t to) {
+    Level *l = of;
+    for (size_t i = from; i < to; i++) {
+        l->sum[i] += i + 1;
+        if (!l->deep || i % 3 == 1) continue;
+        Level in = {.deep = l->deep - 1, .threads = l->threads};
+        const size_t n = 5 + i % 19;
+        share(n, 1 + i % 3, l->threads, level, &in);
+        for (size_t k = 0; k < n; k++) l->sum[i] += in.sum[k];
+    }
+}
+/// Two that wait for each other, so two threads have to be at them; shared out by the last of the work, when whoever did the rest has nothing to do.
+typedef struct { atomic_int here; } Meet;
+static void meets(void *of, size_t from, size_t to) {
+    (void)from; (void)to;
+    Meet *q = of;
+    const time_t start = time(NULL);
+    atomic_fetch_add(&q->here, 1);
+    while (atomic_load(&q->here) < 2) want(time(NULL) - start < 60, "what a piece shares out is helped with");
+}
+static void last_long(void *of, size_t from, size_t to) { (void)of; (void)to; if (from != 1) return; Meet q = {0}; share(2, 1, 2, meets, &q); }
 
 int main(int many, char **words) {
     roll = many > 1 ? strtoull(words[1], NULL, 10) : 1;
@@ -90,6 +115,14 @@ int main(int many, char **words) {
     share(64, 1, 4, one, &o);
     for (int i = 0; i < 64; i++) look(o.made[i], 20);
     mem_close(&m);
-    puts("base: what is reached stays, the rest goes");
+    Level sums = {.deep = 3, .threads = 1};
+    share(24, 1, 1, level, &sums);
+    for (int round = 0; round < 20; round++) {
+        Level l = {.deep = 3, .threads = 2 + dice(6)};
+        share(24, 1, l.threads, level, &l);
+        for (int i = 0; i < 24; i++) want(l.sum[i] == sums.sum[i], "each piece once, however deep");
+        share(2, 1, 2, last_long, NULL);
+    }
+    puts("base: what is reached stays, the rest goes; work within work is done once, and helped with");
     return 0;
 }
