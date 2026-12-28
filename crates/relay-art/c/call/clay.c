@@ -200,7 +200,7 @@ Val call_on_meld(CALL_ARGS) {
 Val call_on_draw(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "draw", 1, "lines", "wide", "high", "taper", "mark", "both");
-    RClay c = clay_of(s, self); const Val *p; size_t n = 0; double taper = call_share(&b, "taper", 0.35);
+    RClay c = clay_of(s, self); const Val *p; size_t n = 0; double taper = call_share(&b, "taper", 0.5);
     if (!star_items(s, got(&b, "lines"), &p, &n)) return WRONG_;
     if (!n) STOP("draw() takes places a line goes through, or a list of (wide, high, places)");
     bool one = false;

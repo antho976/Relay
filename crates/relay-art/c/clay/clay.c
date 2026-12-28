@@ -46,7 +46,7 @@ static Rounds rounds(Mem *mem, const V3s *at, const V3s *by, int each) {
     size_t n = at->n;
     if (n < 3) each = 1;
     for (size_t i = 0; i + 1 < n; i++) for (int e = 0; e < each; e++) {
-        const V3 *p[4] = {&at->p[i ? i - 1 : 0], &at->p[i], &at->p[i + 1], &at->p[i + 2 < n ? i + 2 : n - 1]}, *r[4] = {&by->p[i ? i - 1 : 1], &by->p[i], &by->p[i + 1], &by->p[i + 2 < n ? i + 2 : n - 2]};       // as thick a little way on from its ends: no edge where they begin to be round
+        const V3 *p[4] = {&at->p[i ? i - 1 : 0], &at->p[i], &at->p[i + 1], &at->p[i + 2 < n ? i + 2 : n - 1]}, *r[4] = {&by->p[i ? i - 1 : 0], &by->p[i], &by->p[i + 1], &by->p[i + 2 < n ? i + 2 : n - 1]};
         float t = (float)e / (float)each;
         Round x;
         for (int k = 0; k < 3; k++) { x.p.c[k] = bent(p[0]->c[k], p[1]->c[k], p[2]->c[k], p[3]->c[k], t); x.by.c[k] = bent(r[0]->c[k], r[1]->c[k], r[2]->c[k], r[3]->c[k], t); }
@@ -55,7 +55,7 @@ static Rounds rounds(Mem *mem, const V3s *at, const V3s *by, int each) {
         PUSH(mem, o, x);
     }
     Round end = {.p = at->p[n - 1], .by = by->p[n - 1]};
-    for (int k = 0; k < 3 && n > 1; k++) { end.pp.c[k] = 0.5f * (at->p[n - 1].c[k] - at->p[n - 2].c[k]) / (float)each; }
+    for (int k = 0; k < 3 && n > 1; k++) { end.pp.c[k] = 0.5f * (at->p[n - 1].c[k] - at->p[n - 2].c[k]) / (float)each; end.pby.c[k] = 0.5f * (by->p[n - 1].c[k] - by->p[n - 2].c[k]) / (float)each; }
     PUSH(mem, o, end);
     // Straight between two: as fast at its ends as on its way.
     if (n == 2) { V3 d = sub(at->p[1], at->p[0]), e = sub(by->p[1], by->p[0]); for (size_t i = 0; i < 2; i++) { o.p[i].pp = d; o.p[i].pby = e; } }
@@ -220,11 +220,11 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     if (bad) return bad;
     V3s flat = {0};
     for (size_t i = 0; i < s->at.n; i++) PUSH(own, flat, v3(1.f, 1.f, 0.f));
-    Rounds l = rounds(own, &s->at, &flat, s->at.n < 3 ? 1 : PER_SPAN);
+    Rounds l = rounds(own, &s->at, &flat, s->at.n < 3 ? 1 : PER_SPAN * 4);
     float long_ = 0.f, size = len(sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo)), thin = leastf(s->wide.lo, s->wide.hi);
     for (size_t i = 1; i < l.n; i++) long_ += len(sub(l.p[i].p, l.p[i - 1].p));
-    size_t n = l.n < 2 ? 1 : (size_t)withinf(ceilf(long_ / mostf(thin * 0.8f, size * 0.003f)), 2.f, 2000.f), at = 0;
-    ClayPiece q = {.is = PIECE_DAB, .k = w->f.raised * 2.f, .mark = marked(w, s->mark), .from = (uint32_t)w->f.segs.n, .box = none_yet()};
+    size_t n = l.n < 2 ? 1 : (size_t)withinf(ceilf(long_ / mostf(thin * 0.25f, size * 0.002f)), 2.f, 2000.f), at = 0;
+    ClayPiece q = {.is = PIECE_DAB, .k = (w->f.raised + mostf(fabsf(s->high.lo), fabsf(s->high.hi))) * 2.f, .mark = marked(w, s->mark), .from = (uint32_t)w->f.segs.n, .box = none_yet()};
     ClayTolds room = {0};
     ClaySeg g = {0};
     float before = 0.f;
@@ -242,9 +242,9 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
             p = sub(from, mul(s->ways[2], hit.t));
         } else if (bvh_nearest(&w->rough.tree, p, 1e9f, &near)) p = near.at;
         V3 up = settled(w, own, &room, &p, 4);
-        // Its ends run out thin.
+        // Its ends run out thin, and level: what falls off steeply there leaves a crescent.
         float in = s->taper > 0.f ? withinf(leastf(t, 1.f - t) / s->taper, 0.f, 1.f) : 1.f, by = sqrtf(in * (2.f - in));
-        float wide_ = (s->wide.lo + (s->wide.hi - s->wide.lo) * t) * (0.4f + 0.6f * by), high = (s->high.lo + (s->high.hi - s->high.lo) * t) * by;
+        float wide_ = (s->wide.lo + (s->wide.hi - s->wide.lo) * t) * (0.4f + 0.6f * by), high = (s->high.lo + (s->high.hi - s->high.lo) * t) * in * in * (3.f - 2.f * in);
         // Two sides of a fold are not one line: where it jumps in depth it is broken off.
         if (have && len(sub(p, g.a)) > mostf(long_ / (float)n * 5.f, thin * 3.f)) have = false;
         g.b = p; g.x[1] = up; g.rx[1] = wide_; g.ry[1] = high;
@@ -255,7 +255,17 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         have = true;
         if (n == 1) break;
     }
+    // How both go over from one piece to the next; flat where it is broken off.
     q.to = (uint32_t)w->f.segs.n;
+    for (uint32_t i = q.from; i < q.to; i++) {
+        ClaySeg *o = &w->f.segs.p[i];
+        const ClaySeg *p = i > q.from && len(sub(o[-1].b, o->a)) == 0.f ? o - 1 : NULL, *z = i + 1 < q.to && len(sub(o[1].a, o->b)) == 0.f ? o + 1 : NULL;
+        const V3 e = unit(sub(o->b, o->a)), a = p ? add(e, unit(sub(p->b, p->a))) : e, b = z ? add(e, unit(sub(z->b, z->a))) : e;
+        o->bent = true;
+        o->pa = unit(sub(a, mul(o->x[0], dot(a, o->x[0])))); o->pb = unit(sub(b, mul(o->x[1], dot(b, o->x[1]))));
+        o->sx[0] = p ? 0.5f * (o->rx[1] - p->rx[0]) : o->rx[1] - o->rx[0]; o->sx[1] = z ? 0.5f * (z->rx[1] - o->rx[0]) : o->rx[1] - o->rx[0];
+        o->sy[0] = p ? 0.5f * (o->ry[1] - p->ry[0]) : 0.f; o->sy[1] = z ? 0.5f * (z->ry[1] - o->ry[0]) : 0.f;
+    }
     if (q.to == q.from) return solid_why(w->say, "a line drawn from (%.3f, %.3f, %.3f) meets nothing: seen that way the form is not behind it", (double)s->at.p[0].c[0], (double)s->at.p[0].c[1], (double)s->at.p[0].c[2]);
     put_in(w, q);
     return NULL;

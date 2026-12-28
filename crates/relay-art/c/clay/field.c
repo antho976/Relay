@@ -48,12 +48,26 @@ HOT F8 limb8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Cl
         bool any = false;
         for (int i = 0; i < LANES; i++) any |= near[i] != 0;
         if (!any) continue;
-        // From the nearest place of the straight way to that of the bent one: else it would show where one piece ends.
-        if (g->off > 0.f) for (int go = 0; go < 3; go++) {
+        // From the nearest place of the straight way to that of the bent one: else it would show where one piece ends. And as if balls of its thickness
+        // lay along it, side by side: the ball that is nearest where it grows thinner is a little farther on, and its last one goes over into the rest without a ring.
+        F8 mx = ALL8(0.f), my = mx;
+        for (int k = 0; k < 3; k++) { F8 d = r[k] - u * e.c[k]; mx += d * g->x[0].c[k]; my += d * g->y[0].c[k]; }
+        const F8 flat = mx * mx / (mx * mx + my * my + 1e-20f);
+        for (int go = 0; go < 10; go++) {
             F8 w[3], c[3];
             for (int k = 0; k < 3; k++) { r[k] = p->c[k] - bend8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); w[k] = bend_way8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); c[k] = bend_bent8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); }
-            F8 fast = dot8(w, w);
-            u = min8(max8(u + dot8(r, w) / (max8(fast - dot8(r, c), fast * 0.2f) + 1e-20f), ALL8(0.f)), ALL8(1.f));
+            F8 fast = dot8(w, w), far = root8(dot8(r, r) + 1e-20f), most_ = 0.8f * root8(fast);
+            // How fast it widens the way this place lies: 1 / c2 is flat / a2 + (1 - flat) / b2.
+            F8 ax = 1.f / max8(bend8(g->rx[0], g->sx[0], g->rx[1], g->sx[1], u), ALL8(0.6f * leastf(g->rx[0], g->rx[1]))), ay = 1.f / max8(bend8(g->ry[0], g->sy[0], g->ry[1], g->sy[1], u), ALL8(0.6f * leastf(g->ry[0], g->ry[1])));
+            F8 fx = flat * ax * ax, fy = (1.f - flat) * ay * ay, over = 1.f / (fx + fy);
+            F8 wide = root8(over) * over * (fx * ax * bend_way8(g->rx[0], g->sx[0], g->rx[1], g->sx[1], u) + fy * ay * bend_way8(g->ry[0], g->sy[0], g->ry[1], g->sy[1], u));
+            wide = min8(max8(wide, -most_), most_);
+            F8 was = u;
+            u = min8(max8(u + (dot8(r, w) + wide * far) / (max8(fast - dot8(r, c), fast * 0.3f) + 1e-20f), ALL8(0.f)), ALL8(1.f));
+            I8 on = ABS8(u - was) > 1e-4f;
+            bool more = false;
+            for (int i = 0; i < LANES; i++) more |= on[i] != 0;
+            if (!more) break;
         }
         for (int k = 0; k < 3; k++) { r[k] = p->c[k] - bend8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u); x[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; y[k] = g->y[0].c[k] + (g->y[1].c[k] - g->y[0].c[k]) * u; }
         // A bend may run past both its ends: never to nothing.
@@ -63,10 +77,10 @@ HOT F8 limb8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Cl
         for (int k = 0; k < 3; k++) w[k] = bend_way8(g->a.c[k], g->pa.c[k], g->b.c[k], g->pb.c[k], u);
         F8 z = dot8(r, w) / root8(dot8(w, w) + 1e-30f), across = root8(max8(dot8(r, r) - z * z, ALL8(0.f)) / (rx * rx + ry * ry + 1e-20f));
         rx *= across; ry *= across;
-        F8 here = egg8(rx, ry, z, a, b, min8(a, b));
-        // Only the first and the last are round at their ends: elsewhere that would stand out as a ring.
-        if (s > q->from) here += max8(-z, ALL8(0.f)) * 2.f;
-        if (s + 1 < q->to) here += max8(z, ALL8(0.f)) * 2.f;
+        // As round lengthwise as it is thick there; at its very tip half way between its two.
+        F8 tip = z * z / (dot8(r, r) + 1e-20f), even = 0.5f * (a + b), thick = a * b / root8(max8((b * b * rx * rx + a * a * ry * ry) / (rx * rx + ry * ry + 1e-20f), ALL8(0.f)) + 1e-20f);
+        thick = min8(thick, max8(a, b));
+        F8 here = egg8(rx, ry, z, a, b, thick + (even - thick) * tip);
         U8 m = (U8)(here < best);
         best = PICK(m, here, best);
         if (q->strands) { px = PICK(m, rx / a, px); py = PICK(m, ry / b, py); run = PICK(m, g->run[0] + (g->run[1] - g->run[0]) * u, run); thick_ = PICK(m, min8(a, b), thick_); }
@@ -83,25 +97,38 @@ HOT F8 limb8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Cl
 /// How far the clay is moved by a stroke: rounded across, one height along. It is felt up and down from the skin it was laid on, as other strokes
 /// have moved that; `k` past its width, no farther, or a thin ear would have it on both sides.
 HOT F8 dab8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Clay8 *p, F8 *on) {
-    F8 best = ALL8(0.f), high = best;
+    F8 best = ALL8(0.f), high = best, near = ALL8(WIDE_OUT);
     for (uint32_t s = t->from; s < t->to; s++) {
         const ClaySeg *g = &f->segs.p[s];
         const V3 e = sub(g->b, g->a);
         const F8 d[3] = {p->c[0] - g->a.c[0], p->c[1] - g->a.c[1], p->c[2] - g->a.c[2]};
-        F8 u = along8(d, e) * g->over;
-        u = min8(max8(u, ALL8(0.f)), ALL8(1.f));
-        F8 r[3], n[3];
-        for (int k = 0; k < 3; k++) { r[k] = d[k] - u * e.c[k]; n[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; }
-        F8 up = dot8(r, n), w = g->rx[0] + (g->rx[1] - g->rx[0]) * u, far = w + q->k;
-        F8 in = max8(1.f - max8(dot8(r, r) - up * up, ALL8(0.f)) / (w * w), ALL8(0.f)), fade = up * up / (far * far);
+        F8 u = min8(max8(along8(d, e) * g->over, ALL8(0.f)), ALL8(1.f)), r[3], n[3], up, past = ALL8(0.f);
+        for (int go = 0;; go++) {
+            for (int k = 0; k < 3; k++) { r[k] = d[k] - u * e.c[k]; n[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; }
+            up = dot8(r, n);
+            if (!g->bent) break;
+            // A line's pieces part where the planes across it lie, halfway between one's way and the next's: a place in between belongs to one of them,
+            // and goes over into the other. By the nearest place alone they lay over one another within a bend and left a gap outside it, a ridge at each.
+            F8 way[3];
+            for (int k = 0; k < 3; k++) way[k] = g->pa.c[k] + (g->pb.c[k] - g->pa.c[k]) * u;
+            if (go == 3) { past = dot8(r, way); break; }
+            u = min8(max8(dot8(d, way) / max8(along8(way, e), ALL8(1e-20f)), ALL8(0.f)), ALL8(1.f));
+        }
+        // Along a line drawn it grows in a bend, or each of its pieces would be a facet of its own.
+        F8 w = g->bent ? bend8(g->rx[0], g->sx[0], g->rx[1], g->sx[1], u) : g->rx[0] + (g->rx[1] - g->rx[0]) * u, tall = g->bent ? bend8(g->ry[0], g->sy[0], g->ry[1], g->sy[1], u) : g->ry[0] + (g->ry[1] - g->ry[0]) * u, far = w + q->k;
+        // The nearest piece counts, by plain distance: one picked by how much it raises, or by how far in its own width it is, changes over in a step.
+        F8 off = max8(dot8(r, r) - up * up, ALL8(0.f)), in = max8(1.f - off / (w * w), ALL8(0.f)), fade = up * up / (far * far);
         in *= max8(1.f - fade * fade, ALL8(0.f));
-        U8 m = (U8)(in > best);
+        in *= in;
+        // One on the far side of a thin ear is not near, nor one whose end it lies beyond.
+        off += max8(up * up - far * far, ALL8(0.f)) + 8.f * past * past;
+        U8 m = (U8)(off < near);
+        near = PICK(m, off, near);
         best = PICK(m, in, best);
-        high = PICK(m, g->ry[0] + (g->ry[1] - g->ry[0]) * u, high);
+        high = PICK(m, in * tall, high);
     }
-    best = best * best;
     *on = best;
-    return best * high;
+    return high;
 }
 HOT F8 flap8(const ClayPiece *q, const Clay8 *p) {
     const ClayFlap *l = q->flap;

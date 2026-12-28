@@ -120,6 +120,53 @@ static Mesh sure(Mem *mem, const Clay *c) { Makers by = {.threads = 4, .sculpt =
 static void near_(const char *what, float is, float want, float by) { if (!(fabsf(is - want) <= by)) { printf("%s is %.6f, not %.6f\n", what, (double)is, (double)want); exit(1); } }
 static ClayStep round_(Mem *mem, V3 at, V3 r) { ClayStep s = {.is = CLAY_BALL, .join = 0.f}; plain(&s); PUSH(mem, s.at, at); PUSH(mem, s.by, r); return s; }
 static float reach_(const Mesh *m, V3 way) { float far = -1e9f; for (size_t i = 0; i < m->at.n; i++) far = mostf(far, dot(m->at.p[i], way)); return far; }
+/// The most two faces beside each other turn, in degrees.
+static float turns(Mem *mem, const Mesh *m) {
+    Net n = net_bare(mem, m);
+    Around a = net_round(mem, &n);
+    V3s ways = net_normals(mem, &n, &a, 1);
+    float most_ = 0.f;
+    for (size_t f = 0; f < n.tris.n; f++) for (int k = 0; k < 3; k++) most_ = mostf(most_, 1.f - dot(ways.p[n.tris.p[f].v[k]], ways.p[n.tris.p[f].v[(k + 1) % 3]]));
+    return acosf(1.f - most_) * 57.29578f;
+}
+/// Rings on a limb that bends and grows thinner; ridges across a line drawn deep on it, round a bend, its ends and where strokes lie over it: each was
+/// there once. And a body with needles for triangles, whose edges came out in dashes.
+static void level(Mem *mem) {
+    Clay c = {.fine = 0.0004f};
+    ClayStep limb = {.is = CLAY_LIMB, .join = -1.f}, line = {.is = CLAY_LINE, .cast = true, .taper = 0.5f, .wide = {0.012f, 0.012f}, .high = {-0.002f, -0.002f}};
+    plain(&limb);
+    plain(&line);
+    static const float AT_[4][4] = {{-0.07f, -0.05f, 0.016f, 0.018f}, {-0.03f, -0.015f, 0.031f, 0.027f}, {0.034f, 0.004f, 0.037f, 0.03f}, {0.082f, 0.014f, 0.028f, 0.02f}}, ON[5][2] = {{0.008f, 0.026f}, {-0.002f, 0.015f}, {-0.01f, 0.003f}, {-0.017f, -0.008f}, {-0.0175f, -0.018f}};
+    for (int i = 0; i < 4; i++) { PUSH(mem, limb.at, v3(AT_[i][0], AT_[i][1], 0.f)); PUSH(mem, limb.by, v3(AT_[i][2], AT_[i][3], 0.f)); }
+    for (int i = 0; i < 5; i++) PUSH(mem, line.at, v3(ON[i][0], ON[i][1], 0.f));
+    PUSH(mem, c.steps, limb);
+    Mesh m = sure(mem, &c);
+    if (turns(mem, &m) > 4.f) stop("a limb is not smooth", (int)turns(mem, &m));
+    PUSH(mem, c.steps, line);
+    m = sure(mem, &c);
+    if (turns(mem, &m) > 6.f) stop("a line drawn is not smooth", (int)turns(mem, &m));
+    // A bar of twelve sides, long and cut in needles.
+    V3s p = {0};
+    Tris t = {0};
+    enum { SIDES = 12 };
+    for (int e = 0; e < 2; e++) for (int i = 0; i < SIDES; i++) { float a = (float)i * TAU32 / (float)SIDES + 0.1f; PUSH(mem, p, v3(cosf(a) * 0.01f, e ? 0.15f : -0.15f, sinf(a) * 0.01f)); }
+    PUSH(mem, p, v3(0.f, -0.15f, 0.f));
+    PUSH(mem, p, v3(0.f, 0.15f, 0.f));
+    for (uint32_t i = 0; i < SIDES; i++) {
+        uint32_t j = (i + 1) % SIDES;
+        PUSH(mem, t, ((Tri){{i, i + SIDES, j}})); PUSH(mem, t, ((Tri){{j, i + SIDES, j + SIDES}})); PUSH(mem, t, ((Tri){{2 * SIDES, i, j}})); PUSH(mem, t, ((Tri){{2 * SIDES + 1, j + SIDES, i + SIDES}}));
+    }
+    Mesh bar = mesh_of_tris(mem, p, t);
+    Clay b = {.fine = 0.0005f};
+    PUSH(mem, b.steps, ((ClayStep){.is = CLAY_BODY, .body = &bar}));
+    m = sure(mem, &b);
+    for (size_t i = 0; i < m.at.n; i++) {
+        V3 q = m.at.p[i];
+        float far = -1.f;
+        for (int k = 0; k < SIDES; k++) { float a = ((float)k + 0.5f) * TAU32 / (float)SIDES + 0.1f; far = mostf(far, q.c[0] * cosf(a) + q.c[2] * sinf(a)); }
+        if (fabsf(q.c[1]) < 0.148f) near_("a point on a bar's sides", far, 0.01f * cosf(TAU32 / 24.f), 5e-5f);
+    }
+}
 static void known(void) {
     Mem mem;
     mem_open(&mem);
@@ -156,7 +203,8 @@ static void known(void) {
     m = sure(&mem, &l);
     near_("a limb across", reach_(&m, v3(0.f, 1.f, 0.f)), 0.02f, 2e-4f);
     near_("a limb through", reach_(&m, v3(0.f, 0.f, 1.f)), 0.01f, 2e-4f);
-    near_("a limb's end", reach_(&m, v3(1.f, 0.f, 0.f)), 0.06f, 3e-4f);
+    near_("a limb's end", reach_(&m, v3(1.f, 0.f, 0.f)), 0.065f, 3e-4f);
+    level(&mem);
     // Cut, and a pull of one end that leaves the other.
     ClayStep cut = round_(&mem, v3(0.06f, 0.f, 0.f), v3(0.02f, 0.03f, 0.03f));
     cut.how = CLAY_CUT;
@@ -164,7 +212,7 @@ static void known(void) {
     m = sure(&mem, &l);
     near_("what a cut leaves", reach_(&m, v3(1.f, 0.f, 0.f)), 0.0435f, 0.002f);
     ClayStep pull = {.is = CLAY_PULL};
-    PUSH(&mem, pull.at, v3(-0.06f, 0.f, 0.f)); PUSH(&mem, pull.by, v3(-0.08f, 0.f, 0.f)); PUSH(&mem, pull.at, v3(0.04f, 0.f, 0.f)); PUSH(&mem, pull.by, v3(0.04f, 0.f, 0.f));
+    PUSH(&mem, pull.at, v3(-0.065f, 0.f, 0.f)); PUSH(&mem, pull.by, v3(-0.08f, 0.f, 0.f)); PUSH(&mem, pull.at, v3(0.04f, 0.f, 0.f)); PUSH(&mem, pull.by, v3(0.04f, 0.f, 0.f));
     PUSH(&mem, l.steps, pull);
     m = sure(&mem, &l);
     near_("where a pull goes", -reach_(&m, v3(-1.f, 0.f, 0.f)), -0.08f, 6e-4f);
