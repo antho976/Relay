@@ -799,7 +799,7 @@ def well():
     if f: raise SystemExit(f"card: STOPPED, the card has a fault: {f}")
 def resident(pid): return int(re.search(r"VmRSS:\s+(\d+)", open(f"/proc/{pid}/status").read())[1]) >> 10
 def card():
-    """The pictures that the graphics card of this machine draws, one program after the other: ONLY=<text> of an ask; MANY=<n> times each; ROW=<n> of one in a row; CARD_RECIPES=1 (or some of their names) the repository's recipes, small."""
+    """The pictures that the graphics card of this machine draws, one program after the other: ONLY=<text> of an ask; MANY=<n> times each; ROW=<n> of one in a row; RUST_THREADS=<n> for the Rust; CARD_RECIPES=1 (or some of their names) the repository's recipes, small."""
     things()
     well()
     only, many = os.environ.get("ONLY", ""), int(os.environ.get("MANY", 1))
@@ -808,7 +808,8 @@ def card():
         s.kept = os.path.join(CRATE, "target/against/beside/programs-" + s.name)
         if os.path.isdir(s.kept): shutil.copytree(s.kept, s.top + "/cache/relay-art/gpu", dirs_exist_ok=True)
     env = {"RELAY_ART_GPU": "", "RELAY_ART_THREADS": "6", **({"VK_DRIVER_FILES": os.environ["VK_DRIVER_FILES"]} if "VK_DRIVER_FILES" in os.environ else {})}
-    open_ = [s.serve("card.sock", **env) for s in sides]
+    # dusk's land has four triangles more by the Rust on several threads than on one (a sum over them, world/land.rs): RUST_THREADS=1 for it.
+    open_ = [s.serve("card.sock", **{**env, **({"RELAY_ART_THREADS": os.environ["RUST_THREADS"]} if s is sides[0] and "RUST_THREADS" in os.environ else {})}) for s in sides]
     if os.environ.get("CARD_RECIPES"):
         for s in sides: shutil.copytree(CRATE + "/recipes", s.root + "/recipes", dirs_exist_ok=True)
         asks = [(f"recipes/{r}.star", a) for r, of in CARD_RECIPES for a in ([{"of": [x], "size": [160, 120]} for x in of] if of else [{"name": n, "size": [192, 108], "draft": True} for n in {"rooms": ["Chairs", "Corner"], "saint": ["Mist"], "wood": ["floor"]}.get(r, [r])] + (SAINT if r == "saint" else []))
