@@ -92,6 +92,10 @@ static double out_in(const Crowned *q, D3 p) {
 typedef struct { double r; uint32_t i; } Nearest;
 LIST(Nearest, Nearests);
 
+/// How far out in a flat crown a roll lies. The Rust asks `pow` for the root too (its compiler does not know which of the two it is), and
+/// that is another number than `sqrt` once in a thousand: the half is hidden from the compiler here, which would make it `sqrt`.
+double grove_out(double roll, bool spread) { volatile double by = spread ? 0.75 : 0.5; return pow(roll, by); }
+
 static Wood wood_of(Mem *m, const RTree *s, const Habit *h) {
     Rolls d = rolls_new(s->seed, 0x7EE);
     double high = s->high / h->tall, wide_ = s->wide / 2., step = most(high, wide_ * 1.2) * 0.027, base = h->clear * high;
@@ -137,7 +141,7 @@ static Wood wood_of(Mem *m, const RTree *s, const Habit *h) {
         if (h->crown == CROWN_UMBRELLA || h->crown == CROWN_SPREAD) {
             // Nearly all of them right under the dome's skin: what carries it is bare below.
             bool spread = h->crown == CROWN_SPREAD; double a = FROM(d, 0., TAU64), r = NEXT(d);
-            r = spread ? pow(r, 0.75) : sqrt(r);
+            r = grove_out(r, spread);
             double bulge = 1. + 0.22 * wild(&q, cos(a) * 1.2, sin(a) * 1.2, 0.3, 3), top = sqrt(most(1. - r * r, 0.)) * (high - base) * least(0.82 + 0.18 * wild(&q, cos(a) * r * 2.2, sin(a) * r * 2.2, 0.7, 4), 1.);
             double z = base + top * (spread ? 1. - 0.85 * square(NEXT(d)) : 1. - 0.45 * square(NEXT(d))); D3 c = leans(&q, z);
             PUSH(m, pull, d3(cos(a) * r * wide_ * bulge + c.c[0], sin(a) * r * wide_ * bulge + c.c[1], z));

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include "world/tree.h"
 #include "world/world.h"
 
 static const char *const SAID[] = {
@@ -93,8 +94,14 @@ static void race(int n) {
     wild_forget(&kept);
     printf("%d threads alike: %016llx\n", n, (unsigned long long)r[0].h);
 }
+/// The roots of a flat crown's rolls are those `pow` gives, as in the Rust: these three are not what `sqrt` gives.
+static void rooted(void) {
+    static const double ROLLS[] = {0x1.1eaeec862c1b5p-1, 0x1.e6830444a3a82p-1, 0x1.5e00f754e59ap-3};
+    volatile double half = 0.5;
+    for (size_t i = 0; i < COUNT(ROLLS); i++) if (grove_out(ROLLS[i], false) != pow(ROLLS[i], half)) give_up("a flat crown's roll is not rooted as the Rust roots it");
+}
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "kinds"; int n = argc > 2 ? atoi(argv[2]) : 100;
-    if (!strcmp(what, "kinds")) kinds(); else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
+    if (!strcmp(what, "kinds")) { rooted(); kinds(); } else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
     return 0;
 }
