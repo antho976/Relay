@@ -9,6 +9,7 @@
 #include "fig/fallen.h"
 #include "fig/kept.h"
 #include "fig/mends.h"
+#include "cloth/sew.h"
 #include "motion/move.h"
 #include "paint/walk.h"
 #include "physics/physics.h"
@@ -458,4 +459,61 @@ bool fig_body_kept_all(const Figure *was, const Figure *is) {
     bool ok = figure_there(*was, &less) && was->sways.n == is->sways.n;
     for (size_t i = 0; ok && i < was->sways.n; i++) ok = there(&was->sways.p[i], &is->sways.p[i], sizeof(struct Sway));
     return ok;
+}
+
+// ---- a cloth that fell
+static bool lines_ok(const ClothFallen *f) {
+    const ClothPattern *p = &f->pattern; const size_t n = p->at.n; bool ok = p->flat.n == p->tris.n && (!p->sides.n || p->sides.n == p->tris.n);
+    for (size_t t = 0; ok && t < p->tris.n; t++) for (int k = 0; k < 3; k++) ok = ok && p->tris.p[t].v[k] < n;
+    for (size_t i = 0; ok && i < p->held.n; i++) ok = p->held.p[i] < n;
+    for (size_t i = 0; ok && i < p->arms.n; i++) ok = p->arms.p[i] < n;
+    for (size_t l = 0; ok && l < p->lines.n; l++) { ok = p->lines.p[l].v.n > 0; for (size_t i = 0; ok && i < p->lines.p[l].v.n; i++) ok = p->lines.p[l].v.p[i] < n; }
+    for (size_t i = 0; ok && p->slack && i < p->slack->creases.n; i++) ok = p->slack->creases.p[i].on == SIZE_MAX || p->slack->creases.p[i].on < p->slack->limbs.n;
+    if (ok && p->ride) {
+        const ClothRide *r = p->ride; const size_t many = r->at.n;
+        ok = r->on.n == n && (many || !n);
+        for (size_t t = 0; ok && t < r->tris.n; t++) for (int k = 0; k < 3; k++) ok = ok && r->tris.p[t].v[k] < many;
+        for (size_t i = 0; ok && i < r->held.n; i++) ok = r->held.p[i] < many;
+        for (size_t i = 0; ok && i < r->grids.n; i++) { const RideGrid *g = &r->grids.p[i]; ok = g->n[0] && ((uint64_t)g->n[0] + 1) * ((uint64_t)g->n[1] + 1) < 1u << 31 && (uint64_t)g->from + ((uint64_t)g->n[0] + !g->closed) * ((uint64_t)g->n[1] + 1) <= many; }
+        for (size_t i = 0; ok && i < r->on.n; i++) ok = r->on.p[i].grid < r->grids.n && isfinite(r->on.p[i].at[0]) && isfinite(r->on.p[i].at[1]);
+    }
+    return ok;
+}
+static void fall(Keep *k, ClothFallen *f) {
+    ClothPattern *p = &f->pattern; ClothSaid *s = &f->said;
+    NUMBERS(k, p->at); NUMBERS(k, p->tris); NUMBERS(k, p->flat); NUMBERS(k, p->sides); NUMBERS(k, p->held); NUMBERS(k, p->arms); NUMBERS(k, p->faces);
+    flag(k, &p->sided); flag(k, &p->aired); flag(k, &p->woven);
+    ONE(k, p->air);
+    EACH(k, p->lines, l, { must(k, &l.name); NUMBERS(k, l.v); flag(k, &l.closed); });
+    bool slack = p->slack != NULL, ride = p->ride != NULL;
+    flag(k, &slack); flag(k, &ride);
+    if (slack && k->io.ok) {
+        ClothSlack *o = ROOM(k, ClothSlack);
+        if (k->io.to) *o = *p->slack;
+        EACH(k, o->limbs, x, { ONE(k, x.at); flag(k, &x.leg); });
+        ONE(k, o->ends); flag(k, &o->has_trunk); ONE(k, o->trunk); ONE(k, o->folds); ONE(k, o->seed); flag(k, &o->apron);
+        EACH(k, o->creases, x, { size(k, &x.on); ONE(k, x.from); ONE(k, x.way); ONE(k, x.long_); ONE(k, x.bend); ONE(k, x.wide); ONE(k, x.high); ONE(k, x.lean); flag(k, &x.grows); flag(k, &x.fine); });
+        p->slack = o;
+    }
+    if (ride && k->io.ok) {
+        ClothRide *o = ROOM(k, ClothRide);
+        if (k->io.to) *o = *p->ride;
+        NUMBERS(k, o->at); NUMBERS(k, o->tris); NUMBERS(k, o->held);
+        flag(k, &o->arm); flag(k, &o->round);
+        EACH(k, o->grids, x, { ONE(k, x.from); ONE(k, x.n); flag(k, &x.closed); });
+        NUMBERS(k, o->on);
+        p->ride = o;
+    }
+    size(k, &s->points); size(k, &s->crossings);
+    ONE(k, s->seconds); ONE(k, s->speed_mm); ONE(k, s->stretch); ONE(k, s->inside_mm);
+    flag(k, &s->settled);
+    EACH(k, s->findings, x, { must(k, &x.message); must(k, &x.fix); flag(k, &x.bad); });
+}
+bool fig_fall_keep(Mem *m, Bytes *to, const ClothFallen *f) { Keep k = {.io = {.m = m, .to = to, .ok = true}}; ClothFallen one = *f; fall(&k, &one); return k.io.ok; }
+bool fig_fall_kept(Mem *m, const uint8_t *p, size_t n, ClothFallen *out) {
+    Keep k = {.io = {.m = m, .from = {p, n}, .ok = true}}; ClothFallen one = {0};
+    fall(&k, &one);
+    if (!k.io.ok || k.io.from.n || !lines_ok(&one)) return false;
+    *out = one;
+    return true;
 }

@@ -21,3 +21,6 @@ bool fig_cloth_girt(FigCloths *c, Mem *m, const RShape *of, V3s *at, Tris *tris)
 bool fig_cloth_loosened(FigCloths *c, Mem *m, const RClothFall *of, V3s at, Flags under, V3s *out);
 /// What its falls say of themselves, in order.
 void fig_cloth_said(FigCloths *c, Mem *m, const RShape *of, FallSaids *out);
+/// On the shelf (kept.c): how a cloth fell. What is read may be anything: every place in it is one there is, or it is refused.
+bool fig_fall_keep(Mem *m, Bytes *to, const ClothFallen *f);
+bool fig_fall_kept(Mem *m, const uint8_t *p, size_t n, ClothFallen *out);
