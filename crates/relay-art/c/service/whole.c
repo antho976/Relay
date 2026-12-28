@@ -63,7 +63,8 @@ Tree *service_measured(FigureCall *k, const FigAll *b, float hair_mb) {
 Tree *service_file_said(FigureCall *k, const char *rel) {
     static const FigWant ALL;
     Figure f;
-    return service_figure(k, rel, NULL, &ALL, &f, NULL, NULL) ? service_figure_said(k, &f, false) : NULL;
+    if (!service_figure(k, rel, NULL, &ALL, &f, NULL, NULL)) return NULL;
+    return f.joints.n > 1 || f.clips.n || !strcasecmp(rel + strlen(rel) - 4, ".fbx") ? service_figure_said(k, &f, false) : NULL;
 }
 /// What most of a figure's part is of.
 static const char *stuff_of(Mem *m, const Figure *f, uint32_t k) {
