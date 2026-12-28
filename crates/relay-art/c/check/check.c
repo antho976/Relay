@@ -94,6 +94,10 @@ static bool own_sides(const RShape *s) {
         default: return false;
     }
 }
+static bool is_clay(const RShape *s) {
+    while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    return s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MODEL && s->solid->model->is == R_OP_CLAY;
+}
 /// world::whole: a thing the tool built, or copies of such, and nothing else; `goods`: of its props alone.
 static bool whole_thing(const RShape *s, bool goods) {
     while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
@@ -149,9 +153,16 @@ static V3 inward(const Mesh *of, size_t *face, bool *hidden) {
 }
 static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
 
+static V3 middle_of(const Mesh *w, size_t face) {
+    V3 p = v3(0.f, 0.f, 0.f);
+    if (face == SIZE_MAX) return p;
+    uint32_t from = AT(w->from, face), to = AT(w->from, face + 1);
+    for (int k = 0; k < 3; k++) { float sum = -0.f; for (uint32_t c = from; c < to; c++) sum += AT(w->at, AT(w->corners, c)).c[k]; p.c[k] = sum / (float)(to - from); }
+    return p;
+}
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched. `pixel`: how large one of its pictures is on it,
 /// metres; 0 where it has none.
-static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags *own_, float pixel, unsigned threads) {
+static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags *own_, const Flags *clay, float pixel, unsigned threads) {
     BuiltLooks out = {0};
     const Data *normals = layer_of(of, "normal", OF_V3);
     if (!normals) return out;
@@ -175,8 +186,8 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
     const Data *part = layer_of(&w, "part", OF_U32);
     // An edge the light runs over as if it were round, whose corner stands out by more than half a millimetre: at arm's length that is most of a
     // pixel. What has finer pictures is made to be seen from nearer, where a pixel of them is one of the screen's.
-    float shows = pixel > 0.f ? withinf(pixel * 0.6f, 1.2e-4f, 5e-4f) : 5e-4f, long_ = 0.f, worst = 0.f, most_ = 0.f;
-    size_t at = SIZE_MAX;
+    float shows = pixel > 0.f ? withinf(pixel * 0.6f, 1.2e-4f, 5e-4f) : 5e-4f, long_ = 0.f, worst = 0.f, most_ = 0.f, rough = 0.f, off = 0.f;
+    size_t at = SIZE_MAX, there = SIZE_MAX;
     for (size_t i = 0; i < e.ends.n; i++) {
         uint32_t two[2];
         if (!edge_twins(&e, i, two)) continue;
@@ -186,20 +197,24 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
         bool smooth = dot(AT(normals->v3, c), AT(ways, two[0])) < 0.9995f;
         // What a generator made has as many sides as it gives it.
         if (sculpted || !smooth || !(turn >= 0.26f && turn < 1.f)) continue;
-        if (part) { uint32_t p = AT(part->u32, two[0]); if (p < own_->n && own_->p[p]) continue; }
+        bool thinned = false;
+        if (part) { uint32_t p = AT(part->u32, two[0]); if (p < own_->n && own_->p[p]) continue; thinned = p < clay->n && clay->p[p]; }
         Edge v = e.ends.p[i];
         float l = len(sub(AT(w.at, v.v[1]), AT(w.at, v.v[0])));
         // The faces' width across it.
         float wide_ = leastf(leastf(AT(area, two[0]), AT(area, two[1])) * 2.f / mostf(l, 1e-6f), l * 40.f), by = wide_ / 2.f * tanf(turn / 4.f);
+        if (thinned) { if (by > shows) { rough += l; if (by > off) { off = by; there = two[0]; } } continue; }
         if (by > shows) { long_ += l; most_ = mostf(most_, by); if (turn > worst) { worst = turn; at = two[0]; } }
+    }
+    // Clay has creases of its own, round an eye or under a lip, about its length of them; that it was left too few triangles shows all over it.
+    if (rough > size * 5.f) {
+        V3 p = middle_of(&w, there);
+        PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "%zu triangles are few for this clay: its corners show, by up to %s mm at (%s, %s, %s)", faces, jot_fix(m, (double)(off * 1000.f), 1), jot_fix(m, (double)p.c[0], 2), jot_fix(m, (double)p.c[1], 2), jot_fix(m, (double)p.c[2], 2)),
+            jot_fmt(m, "done(tris=%zu)", (faces * (rough > size * 12.f ? 4 : 2) + 999) / 1000 * 1000), there});
     }
     if (long_ > size * (pixel > 0.f ? 0.25f : 1.f)) {
         float sides = roundf(6.28318530717958647692528676655900577f / worst);
-        V3 p = v3(0.f, 0.f, 0.f);
-        if (at != SIZE_MAX) {
-            uint32_t from = AT(w.from, at), to = AT(w.from, at + 1);
-            for (int k = 0; k < 3; k++) { float sum = -0.f; for (uint32_t c = from; c < to; c++) sum += AT(w.at, AT(w.corners, c)).c[k]; p.c[k] = sum / (float)(to - from); }
-        }
+        V3 p = middle_of(&w, at);
         PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "a surface shaded round turns by a corner of %s degrees, at (%s, %s, %s), as something of %s sides does, and stands out by %s mm there: seen close, it shows",
             jot_fix(m, (double)(worst * 57.2957795130823208767981548141051703f), 0), jot_fix(m, (double)p.c[0], 2), jot_fix(m, (double)p.c[1], 2), jot_fix(m, (double)p.c[2], 2), jot_f32(m, sides), jot_fix(m, (double)mostf(most_ * 1000.f, 0.1f), 1)),
             "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", at});
@@ -405,9 +420,9 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if (recipe && !(rules->has_close && !rules->close)) {
-        Flags own = {0};
-        for (size_t i = 0; i < recipe->parts.n; i++) PUSH(m, own, own_sides(&recipe->parts.p[i].shape) || turned_well(&recipe->parts.p[i].shape));
-        BuiltLooks l = unfinished(m, of, sculpted, &own, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
+        Flags own = {0}, clay = {0};
+        for (size_t i = 0; i < recipe->parts.n; i++) { const RShape *s = &recipe->parts.p[i].shape; PUSH(m, own, own_sides(s) || turned_well(s)); PUSH(m, clay, is_clay(s)); }
+        BuiltLooks l = unfinished(m, of, sculpted, &own, &clay, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
         for (size_t i = 0; i < l.n; i++) {
             bool coarse = !strcmp(l.p[i].check, "coarse");
             if (!itself && (!coarse || !whole_all) && (close || (coarse && !scenic))) tell(&t, l.p[i].check, false, l.p[i].message, l.p[i].fix, l.p[i].face);

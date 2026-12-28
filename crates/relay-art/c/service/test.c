@@ -8,6 +8,7 @@
 //   test sweep <n>       of n files the halves of programs that are no more go, and no other
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
+//   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test asks ..         what the daemon starts for each
 // run: calls 350
@@ -21,6 +22,7 @@
 // run: sweep 60
 // run: spoilt 1
 // run: tiles 4
+// run: clay 2
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
@@ -571,6 +573,27 @@ static void together(Service *s, Mem *m, const char *root) {
     if (!file_load(m, first, 1 << 20, &b, &no)) SAY("%s\n", no.why);
     for (int i = 0; i < 2; i++) if (jot_find((Text){(const char *)b.p, b.n}, jot_fmt(m, "SM_Into%d", i)) == SIZE_MAX) SAY("of two exports at once into a folder one is not in its manifest\n");
 }
+static void clay(unsigned threads) {
+    static const struct { const char *tris; bool few; } OF[] = {{"tris=300", true}, {"tris=20000", false}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        // An eye on it: a crease that is meant.
+        const char *is = jot_fmt(&m, "a = Asset(\"SM_Clay\")\na.add(solid.clay(fine=.006).ball((0, 0, .2), .2).ball((0, -.19, .25), .04, join=0), \"Clay\")\na.done(%s)\n", OF[i].tris);
+        JsonWrong w;
+        put(fmt3(&m, root, "clay.star"), is, strlen(is));
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"build\",\"recipe\":\"clay.star\",\"root\":\"%s\"}", root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!jot_yes(jot_get(a, "ok")) || !strstr(said, "are few for this clay") != !OF[i].few || !strstr(said, "done(tris=") != !OF[i].few || strstr(said, "seg=")) SAY("clay with %s: %s\n", OF[i].tris, said);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("clay: told of its triangles where they are few");
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -649,6 +672,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
