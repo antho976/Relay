@@ -572,9 +572,9 @@ static void evened(Making *k, Rind *s, float want, bool hoofed) {
     for (size_t i = 0; i < s->at.n; i++) { V3 *p = &AT(s->at, i); if (p->c[2] < 0.002f) p->c[2] = mostf(p->c[2], 0.f); }
 }
 
-bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads, Human *out, const char **why) {
-    Making k = {.m = m, .threads = threads, .r = r};
-    if (!beast_plan(m, r, &k.p, why)) return false;
+/// bare: without hair that has a shape of its own.
+static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, HumanMores more, unsigned threads, Human *out, const char **why) {
+    Making k = {.m = m, .threads = threads, .r = r, .p = plan};
     const BeastPlan *p = &k.p;
     k.h = beast_head(p);
     const BeastHead *h = &k.h;
@@ -595,8 +595,8 @@ bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads
     float tris = (float)r->tris, hard = 0.f, locks[2] = {0.f, 0.f};
     bool hairy = false, hoofed = p->foot.is == FOOT_HOOF || p->foot.is == FOOT_CLOVEN;
     for (size_t i = 0; i < p->coat.n; i++) hairy = hairy || AT(p->coat, i).thick > 0.011f;
-    hairy = hairy && !r->strands && r->height > 0.25;
-    if (!r->strands) tufts_of_mane(p, tris * MANES, locks);
+    hairy = hairy && !r->strands && !bare && r->height > 0.25;
+    if (!r->strands && !bare) tufts_of_mane(p, tris * MANES, locks);
     // Horns and wings are as fine as the rest is.
     float fine = withinf(sqrtf(tris / 36000.f), 0.45f, 1.5f);
     k.fine = fine;
@@ -634,7 +634,7 @@ bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads
     put_claws(&k, claws);
     put_horns(&k);
     // ---- hair long enough to have a shape
-    if (!r->strands) {
+    if (!r->strands && !bare) {
         BeastHide hide;
         if (!beast_hide(m, r, &hide, why)) return false;
         BeastLocks fur = {0};
@@ -644,7 +644,7 @@ bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads
         BeastLocks mane = tufts_mane(m, &k.f, h, p, &k.bones, locks[0], r->seed);
         put_locks(&k, &mane, "Hair");
     }
-    put_whiskers(&k, whiskers, roots);
+    if (!bare) put_whiskers(&k, whiskers, roots);
     put_crest(&k);
     put_wings(&k);
     // ---- to its size
@@ -657,4 +657,11 @@ bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads
     k.out.names = k.names;
     *out = k.out;
     return true;
+}
+bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads, Human *out, const char **why) {
+    BeastPlan p;
+    return beast_plan(m, r, &p, why) && made(m, r, p, false, more, threads, out, why);
+}
+bool beast_make_as(Mem *m, const BeastKind *kind, const RBeastRecipe *r, unsigned threads, Human *out, const char **why) {
+    return made(m, r, beast_plan_as(m, kind, r), true, (HumanMores){0}, threads, out, why);
 }

@@ -83,7 +83,7 @@ static Row5s limbs(Mem *m, Table5 of, float size, float round, float fat) {
     }
     return out;
 }
-static BeastPlan planned(Mem *m, const BeastKind *k, const RBeastRecipe *r) {
+BeastPlan beast_plan_as(Mem *m, const BeastKind *k, const RBeastRecipe *r) {
     float age = (float)r->age, old = withinf((age - 0.6f) / 0.4f, 0.f, 1.f), young = withinf((0.35f - age) / 0.35f, 0.f, 1.f);
     float fat = ((float)r->bulk - 0.5f) * 2.f, strong = (float)r->muscle, fur = (float)r->fur;
     Legs l = {.elbow = k->stands == STANDS_FOUR ? k->fore[2].c[1] : k->hind[1].c[1], .legs = (float)r->legs * (1.f + 0.10f * young)};
@@ -163,7 +163,7 @@ static BeastPlan planned(Mem *m, const BeastKind *k, const RBeastRecipe *r) {
 bool beast_plan(Mem *m, const RBeastRecipe *r, BeastPlan *out, const char **why) {
     const BeastKind *k = beast_kind(r->kind);
     if (!k) { *why = rig_words(m, "there is no beast %s", rig_quoted(m, rig_words(m, "%.*s", (int)leastf((float)r->kind.n, 200.f), r->kind.p ? r->kind.p : ""))); return false; }
-    *out = planned(m, k, r);
+    *out = beast_plan_as(m, k, r);
     return true;
 }
 

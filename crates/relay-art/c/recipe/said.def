@@ -3473,6 +3473,22 @@ STRUCT(RClay, "Clay",
     F(D3s, ways, ANY)
     F(RClaySteps, steps, 0))
 
+// A form to begin from in clay (c/rough): an animal, a person, a skull. `sets`: its sliders; `turns`: bones, in degrees.
+TUPLE(RFormSet, F(Text, a, 0) F(double, b, 0))
+MANY(RFormSets, RFormSet)
+TUPLE(RFormTurn, F(Text, a, 0) F(D3, b, 0))
+MANY(RFormTurns, RFormTurn)
+STRUCT(RForm, "Form",
+    F(Text, kind, 0)
+    F(Text, part, ANY)
+    F(Text, pose, 0)
+    F(Text, like, ANY)
+    F(double, height, ANY)
+    F(double, jaw, ANY)
+    F(uint32_t, seed, ANY)
+    F(RFormSets, sets, ANY)
+    F(RFormTurns, turns, ANY))
+
 // src/model.rs
 // One step of a solid that this module makes.
 ENUM(ROp, "Op", AS_IS,
@@ -3507,7 +3523,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_HAT, "Hat", RHatBox, hat)
     V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle)
     V(OP_ADOPT, "Adopt", RAdopt, adopt)
-    V(OP_CLAY, "Clay", RClay, clay))
+    V(OP_CLAY, "Clay", RClay, clay)
+    V(OP_FORM, "Form", RForm, form))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,
