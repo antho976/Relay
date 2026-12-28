@@ -12,11 +12,10 @@ elif [ "$1" = --trials ]; then shift; own=-DART_TRIALS; fi
 # nothing. 0 to 8 % slower (28 Dec: validate 99, textures 106, modelling 108), the same bytes. ART_PLAIN=1 leaves the guards out.
 guards="-ftrivial-auto-var-init=zero -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all"
 to=$(realpath -m "$1"); shift
-# gcc takes what is set to zero of itself for not set at all; check.sh asks it without.
-[ "${CC:-clang}" = gcc ] && guards="$guards -Wno-maybe-uninitialized"
-[ $# = 0 ] && set -- ${CC:-clang} -O3 -g1 -gdwarf-4 $([ -n "$ART_PLAIN" ] || echo "$guards")
+# Warnings are check.sh's business: whoever installs it may have a compiler that warns of other things (gcc 15 and 16 do, wrongly, with these flags).
+strict=-Werror; [ $# = 0 ] && strict=-w && set -- ${CC:-clang} -O3 -g1 -gdwarf-4 $([ -n "$ART_PLAIN" ] || echo "$guards")
 cd "$(dirname "$0")/.."
-f="$* -std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
+f="$* -std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion $strict -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
 cxx=clang++; [ "$1" = gcc ] && cxx=g++; cc=$1; shift
 objs=$(ls */*.c | grep -vE '/(test|fuzz)|^art/' | ./kept.sh $f)
 more=$(other/build.sh $cxx "$@")

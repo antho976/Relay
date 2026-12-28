@@ -57,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The compilers
-        run: clang --version | head -1; gcc --version | head -1; ldd --version | head -1; grep -m1 'model name' /proc/cpuinfo; free -g | sed -n 2p
+        run: clang --version | head -1; gcc --version | head -1; ldd --version | head -1; grep -m1 'model name' /proc/cpuinfo; free -g | sed -n 2p; for c in gcc clang; do echo $c $($c -dM -E -x c /dev/null | grep -oE '__(SSE4_1|AVX|AVX2|FMA|AVX512F)__'); done
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: crates/relay-art/target/kept
