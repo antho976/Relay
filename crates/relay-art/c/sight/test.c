@@ -92,6 +92,19 @@ static void gone(const char *path) {
     closedir(d);
     rmdir(path);
 }
+/// What was drawn of faults: how many pixels are of the colour that marks them.
+static size_t pink(Mem *m, const char *top, const Doc *d) {
+    const Doc *path = stuff_doc_get(d, "path");
+    Bytes b = {0};
+    Png p;
+    Wrong w;
+    const char *why;
+    if (!path || !folder_read(m, top, ask_say(m, "%.*s", (int)path->n, path->text), &b, &why) || !png_read(m, b.p, b.n, true, &p, &w)) return 0;
+    size_t n = 0;
+    const unsigned each = png_channels(p.kind);
+    for (size_t i = 0; i + 2 < p.px.n; i += each) n += p.px.p[i] > p.px.p[i + 1] + 50 && p.px.p[i + 2] > p.px.p[i + 1] + 30;
+    return n;
+}
 static int truths(void) {
     char top[] = "/tmp/art-sight-XXXXXX";
     if (!mkdtemp(top)) SAY("no folder to be had\n");
@@ -151,6 +164,26 @@ static int truths(void) {
     const char *all = text(&m, asked(&m, top, &b, "{\"overlay\":[\"faces\",\"stretch\"]}", 2)), *close = text(&m, asked(&m, top, &b, "{\"near\":[0.5,0,0]}", 2));
     if (!strstr(all, "1 triangles") || !strstr(all, "over 2") || !strstr(all, "4.5")) SAY("%s\n", all);
     if (!strstr(close, "from [90, 0]")) SAY("%s\n", close);
+    // A fault on its front, one on its back, and one like the first beside it; one inside of it that nothing outside shows; one with no place.
+    Tri3s front = {0}, back = {0};
+    const Tri3 of = review_tri(&a, 1), at_back = review_tri(&a, 4);
+    PUSH(&m, front, of);
+    PUSH(&m, back, at_back);
+    SightFaults l = {0};
+    const Doc *none = NULL;
+    Json j;
+    JsonWrong w;
+    if (!json_read(&m, "{\"overlay\":\"faults\",\"size\":100}", 31, &j, &w) || !sight_for_faults(&j)) SAY("faults is no overlay\n");
+    none = sight_faults(&m, star_open(&m, NULL), top, &j, &b, &l, NULL, 2);
+    if (stuff_doc_get(none, "path") || !strstr(text(&m, none), "nothing to draw")) SAY("%s\n", text(&m, none));
+    PUSH(&m, l, ((SightFault){.check = "turned", .says = "one", .at = v3(.2f, -.5f, .2f), .reach = 1.f, .faces = &front}));
+    PUSH(&m, l, ((SightFault){.check = "turned", .says = "two", .at = v3(.22f, -.5f, .2f), .nth = 1, .reach = 1.f, .faces = &front}));
+    PUSH(&m, l, ((SightFault){.check = "hole", .says = "three", .error = true, .at = v3(0.f, .5f, 0.f), .reach = 1.f, .faces = &back}));
+    PUSH(&m, l, ((SightFault){.check = "floats", .says = "four", .at = v3(NAN, .5f, 0.f)}));
+    const Doc *is = sight_faults(&m, star_open(&m, NULL), top, &j, &b, &l, "budget", 2);
+    const char *said = text(&m, is);
+    if (!strstr(said, "1 hole (0.000, 0.500, 0.000): three") || !strstr(said, "2 turned (0.200, -0.500, 0.200): one; 1 more beside it") || !strstr(said, "budget") || strstr(said, "four")) SAY("%s\n", said);
+    if (pink(&m, top, is) < 500) SAY("%zu pixels show what is wrong\n", pink(&m, top, is));
     mem_close(&m);
     gone(top);
     printf("as it is\n");
@@ -200,6 +233,26 @@ static int calls(int n) {
         bytes_put(&m, &t, ask, strlen(ask));
         spoil(&m, &s, &t, i / 8 % 2 ? (int)(next(&s) % 3) : 0);
         const Doc *d = asked(&m, top, &b, ask_say(&m, "%.*s", (int)t.n, t.p), 1 + (unsigned)i % 4);
+        // And made-up faults on it, in its faces and beside them, with odd places.
+        static const char *const CHECKS[] = {"hole", "foot", "uv_overlap", "in_air", "open"};
+        static const char *const TIMES[] = {"{\"overlay\":\"faults\",\"size\":64}", "{\"overlay\":\"faults\",\"size\":70,\"more\":[\"hole\"],\"inline\":true}"};
+        SightFaults l = {0};
+        Tri3s faces = {0};
+        V3s lines = {0};
+        for (uint32_t k = next(&s) % 9; k && a.corners.n; k--) { const Tri3 t = review_tri(&a, next(&s) % (a.corners.n / 3)); PUSH(&m, faces, t); PUSH(&m, lines, t.p[0]); PUSH(&m, lines, t.p[1]); }
+        for (uint32_t k = next(&s) % 12; k; k--) {
+            SightFault f = {.check = SPOT(CHECKS, next(&s) % 5), .says = "it", .how = (SightHow)(next(&s) % 7), .nth = next(&s) % 3, .reach = next(&s) % 3 ? real(&s) : 0.f};
+            f.error = next(&s) % 2;
+            for (int c = 0; c < 3; c++) f.at.c[c] = next(&s) % 40 ? real(&s) * 1.4f - .7f : next(&s) % 2 ? NAN : 1e30f;
+            if (next(&s) % 2) f.faces = &faces;
+            if (next(&s) % 2) f.lines = &lines;
+            if (next(&s) % 4 == 0) f.of = "Steel";
+            PUSH(&m, l, f);
+        }
+        Json j;
+        JsonWrong w;
+        const char *q = TIMES[i % 2];
+        if (json_read(&m, q, strlen(q), &j, &w)) { const char *is = text(&m, sight_faults(&m, star_open(&m, NULL), top, &j, &b, &l, i % 3 ? NULL : "x", 1 + (unsigned)i % 4)); if (!strstr(is, top)) h = hashed(h, is, strlen(is)); }
         if (d) { const char *is = text(&m, d); good += !stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE); if (!strstr(is, top)) h = hashed(h, is, strlen(is)); }
         mem_close(&m);
     }

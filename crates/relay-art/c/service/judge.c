@@ -2,6 +2,7 @@
 // snap.rs, matching.rs). They are answered by c/review; here is where the bodies it looks at come from.
 #include "service/body.h"
 #include "service/join.h"
+#include "service/faults.h"
 #include "model/model.h"
 #include "review/bones.h"
 #include "review/match.h"
@@ -130,7 +131,9 @@ static bool once(const void *of, Mem *m, const char *rel, const char *name, Brie
     *out = o->made;
     return true;
 }
+bool duty_body(Duty *a, const char *rel, const char *name, BodyOf *out) { Bodies k = {.a = a}; const char *key; return one_of(&k, rel, name, &key, out); }
 Tree *duty_do_sight(Duty *a) {
+    if (sight_for_faults(duty_json(a->m, a->req))) return duty_do_faults(a);
     One o = {.k = {.a = a}};
     BriefBody made;
     Doc *bad;

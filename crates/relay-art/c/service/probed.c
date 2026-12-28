@@ -1,6 +1,7 @@
 // `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
 #include "service/body.h"
 #include "probe/probe.h"
+#include "service/faults.h"
 #include <string.h>
 
 typedef struct { const char *name; ProbeFile file; ProbeForm form; ProbeSkins skins; ProbeFinds finds; Bytes bytes; } Probed;
@@ -65,7 +66,7 @@ static bool ruled(Duty *a, Probed *g) {
         const CheckFinding *f = &l.p[i];
         bool told = !strcmp(f->check, "name") && (!g->file.ours || g->file.bones || g->file.clips);
         for (size_t k = 0; OTHERS[k]; k++) told |= !strcmp(f->check, OTHERS[k]);
-        if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error, f->message, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false}));
+        if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error, f->message, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false, {{0}, {0}, 0.f}}));
     }
     return true;
 }
@@ -124,7 +125,7 @@ static bool sized(Duty *a, Probed *g, const Tree *v) {
     const V3 is = sub(g->form.hi, g->form.lo);
     const char *t = "";
     for (int k = 0; k < 3; k++) if (want.c[k] > 0.f && fabsf(is.c[k] / want.c[k] - 1.f) > 0.02f) t = jot_fmt(m, "%s%s%.3f m on %c, asked %.3f (%+.0f %%)", t, *t ? "; " : "", (double)is.c[k], "xyz"[k], (double)want.c[k], (double)(is.c[k] / want.c[k] - 1.f) * 100.);
-    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, "scale it", none, NULL, false}));
+    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, "scale it", none, NULL, false, {{0}, {0}, 0.f}}));
     return true;
 }
 /// What is wrong comes first, then what has places, in the order it was found.
@@ -242,6 +243,64 @@ bool duty_probe_found(Duty *a, const char *rel, Tree **out) {
         jot_set(m, o, "message", jot_words(m, jot_t(f->message)));
         jot_set(m, o, "fix", jot_words(m, jot_t(f->fix)));
         jot_push(m, *out, o);
+    }
+    return true;
+}
+/// How much there is at one place, by what its finding counts.
+static const char *much_said(Mem *m, const ProbeFind *f, const ProbeSpot *s) {
+    const char *u = f->unit ? f->unit : "", *t = "";
+    if (!strcmp(u, "count")) t = s->many > 1 ? jot_fmt(m, "%u %s", s->many, f->marks.lines.n && strcmp(f->check, "flat") ? "edges" : "faces") : "";
+    else if (!strcmp(u, "m2")) t = jot_fmt(m, "%s cm2", number(m, (double)s->much * 1e4));
+    else if (!strcmp(u, "pixels")) t = jot_fmt(m, "%s pixels", number(m, (double)s->much));
+    else if (!strcmp(u, "m") || !strncmp(u, "m ", 2)) t = u[1] && strncmp(u, "m2", 2) ? jot_fmt(m, "%s%s", probe_mm(m, (double)s->much), u + 1) : probe_mm(m, (double)s->much);
+    return s->also && strncmp(u, "m to", 4) ? jot_fmt(m, "%s%s%s", t, *t ? ", " : "", s->also) : t;
+}
+/// And of its worst place what the finding is, as its words have it before they come to the places.
+static const char *told_first(Mem *m, const ProbeFind *f, const ProbeSpot *s) {
+    const char *much = much_said(m, f, s), *end = f->message + strlen(f->message);
+    for (const char *p = f->message; *p && p < end; p++) if ((!strncmp(p, ": ", 2) && (p[2] == '(' || (p[2] >= '0' && p[2] <= '9'))) || !strncmp(p, " at (", 5)) end = p;
+    const char *t = jot_word_of(m, (Text){f->message, (size_t)(end - f->message)});
+    return *much && f->at.n > 1 ? jot_fmt(m, "%s; here %s", t, much) : t;
+}
+bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckFindings *checks, struct SightFaultsOf *out) {
+    // What the checks of a recipe's model call what these call otherwise.
+    static const char *const SAME[][2] = {{"non_manifold", "crowded"}, {"flipped", "turned"}, {"open", "hole"}, {"degenerate", "flat"}};
+    Mem *m = a->m;
+    Probed *g = NEW(m, Probed, {0});
+    const char *why;
+    if (file) { g->bytes = *file; if ((why = probe_read(m, file->p, file->n, &g->file))) return WRONG(a, "%s: %s", rel, why); }
+    else if (!opened(a, rel, g)) return false;
+    if (!g->file.tris.n) return true;
+    g->file.marked = true;
+    g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
+    if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
+    g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    if (!checks && !ruled(a, g)) return false;
+    for (size_t c = 0; c < (checks ? checks->n : 1); c++) {
+        const CheckFinding *is = checks ? &checks->p[c] : NULL;
+        const char *name = is ? is->check : NULL;
+        bool has = false;
+        if (is && !faults_wanted(out, is->check)) continue;
+        for (size_t k = 0; is && k < sizeof SAME / sizeof *SAME; k++) if (!strcmp(SAME[k][0], name)) name = SAME[k][1];
+        for (size_t i = 0; i < g->finds.n; i++) {
+            const ProbeFind *f = &g->finds.p[i];
+            if (is ? strcmp(f->check, name) != 0 : !faults_wanted(out, f->check) || (f->quiet && !out->only.n)) continue;
+            if (!f->at.n) { if (!is) faults_beside(m, out, f->check); continue; }
+            has = true;
+            for (size_t k = 0; k < f->at.n && k < SIGHT_PLACES; k++) {
+                const ProbeSpot *s = &f->at.p[k];
+                // A piece is as large as it is.
+                const float reach = f->marks.reach > 0.f ? f->marks.reach : f->marks.lines.n ? s->much * 1.5f : g->form.big * 2.f;
+                PUSH(m, out->l, ((SightFault){.check = is ? is->check : f->check, .says = k ? much_said(m, f, s) : told_first(m, f, s), .error = is ? is->error : f->error, .nth = k, .at = s->at, .reach = reach, .faces = f->marks.faces.n ? &f->marks.faces : NULL, .lines = f->marks.lines.n ? &f->marks.lines : NULL, .how = f->unit && !strcmp(f->unit, "m round") ? SIGHT_RIM : SIGHT_HERE}));
+            }
+        }
+        if (!is || has) continue;
+        if (!is->has_put) { faults_beside(m, out, is->check); continue; }
+        static const char *const PIECE[] = {"floats", "unfastened", "loose_end", "off_centre", "inside_out", NULL}, *const SIDE_[] = {"coarse", "untouched", NULL};
+        SightHow how = SIGHT_HERE;
+        for (int k = 0; PIECE[k]; k++) if (!strcmp(is->check, PIECE[k])) how = SIGHT_PIECE;
+        for (int k = 0; SIDE_[k]; k++) if (!strcmp(is->check, SIDE_[k])) how = SIGHT_SIDE;
+        PUSH(m, out->l, ((SightFault){.check = is->check, .says = duty_placeless(m, is->message), .error = is->error, .at = is->put, .how = how}));
     }
     return true;
 }
