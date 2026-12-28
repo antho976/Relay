@@ -74,13 +74,19 @@ static bool same(Mem *m, Star *s, const Doc *a, Text b) {
     Text x = plain(m, s, (Text){a->text, a->n}), y = plain(m, s, b);
     return x.n == y.n && (!x.n || !memcmp(x.p, y.p, x.n));
 }
-/// Which of the must-haves is meant: all of it, its number, or words only it has.
+/// Which of the must-haves is meant: all of it, its number, or words only it has. One written by hand may be no object, and then nothing can be
+/// noted beside it.
 static bool which(Mem *m, Star *s, const Doc *list, Text say, size_t *out, Doc **bad) {
     for (size_t i = 0; i < many(list); i++) if (same(m, s, under(list->of.p[i].is, "what"), say)) { *out = i; return true; }
     size_t n = 0, at = say.n && say.p[0] == '+', got = 0;
     bool number = at < say.n;
     for (; at < say.n && number; at++) { unsigned c = (unsigned)say.p[at] - '0'; number = c <= 9 && n < 100000000; n = n * 10 + (number ? c : 0); }
-    if (number && n >= 1 && n <= many(list)) { *out = n - 1; return true; }
+    if (number && n >= 1 && n <= many(list)) {
+        *out = n - 1;
+        if (stuff_doc_is(list->of.p[n - 1].is, JSON_OBJECT)) return true;
+        *bad = folder_fail(m, ask_say(m, "must-have %zu in %s is not as art_brief writes it, {\"what\": \"..\"}: mend it by hand", n, KEPT_IN));
+        return false;
+    }
     Text low = star_lower(s, say);
     for (size_t i = 0; i < many(list); i++) {
         const Doc *w = under(list->of.p[i].is, "what");

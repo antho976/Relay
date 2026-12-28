@@ -93,6 +93,7 @@ const char *packed_add(Packed *to, const PackedPiece *p) {
     for (int i = 0; i < LISTS_; i++) first[i] = to->all[i]->n;
     bytes_put(m, &to->bin, bin, n);
     l = under(doc, "bufferViews");
+    for (size_t i = 0; i < many_of(l); i++) if (l->p[i].is->kind != JSON_OBJECT) return BAD "a part of its numbers is not said as one";
     for (size_t i = 0; i < many_of(l); i++) { Tree *v = l->p[i].is; jot_set(m, v, "byteOffset", number_(m, whole_of(jot_get(v, "byteOffset"), 0) + bytes)); jot_push(m, to->views, v); }
     l = under(doc, "accessors");
     for (size_t i = 0; i < many_of(l); i++) {

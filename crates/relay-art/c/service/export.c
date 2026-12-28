@@ -114,6 +114,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         for (size_t i = 0; shared && i < fresh->n; i++) sign(m, fresh->p[i].is, rel);
         for (size_t i = 0; i < was->n; i++) {
             const Tree *e = was->p[i].is;
+            if (e->kind != JSON_OBJECT) continue;                    // of a manifest somebody spoilt: it is nobody's
             bool stays = !own(e, whose, rel) || (*key && !whole);
             for (size_t n = 0; *key && stays && n < fresh->n; n++) stays = !jot_same(jot_get(fresh->p[n].is, key), jot_get(e, key));
             if (!stays) continue;
@@ -131,7 +132,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         const Tree *e = was->p[i].is;
         bool there_ = false;
         for (size_t n = 0; n < fresh->n; n++) there_ |= jot_alike(fresh->p[n].key, was->p[i].key);
-        if ((own(e, whose, rel) && whole) || there_) continue;
+        if (e->kind != JSON_OBJECT || (own(e, whose, rel) && whole) || there_) continue;
         Tree *c = jot_copy(m, e);
         if (strcmp(whose, rel)) sign(m, c, whose);
         jot_set_text(m, fresh, was->p[i].key, c);

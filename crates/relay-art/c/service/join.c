@@ -3,6 +3,9 @@
 #include "view/folder.h"
 
 const Json *duty_json(Mem *m, const Tree *t) {
+    // A key that a JSON may have anywhere but first, where it says a number (file/json.c): it comes first once the daemon has taken `cache` out.
+    static const char NUMBER[] = "$serde_json::private::Number";
+    if (t->kind == JSON_OBJECT && t->n && jot_alike(t->p[0].key, jot_t(NUMBER))) { Tree *c = jot_copy(m, t); jot_drop(c, NUMBER); jot_set(m, c, NUMBER, jot_null(m)); t = c; }
     Text x = jot_text(m, t, false);
     Json *j = NEW(m, Json, {0});
     JsonWrong w;

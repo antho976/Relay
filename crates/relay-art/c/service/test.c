@@ -5,6 +5,7 @@
 //   test daemon <n>      a daemon, n spoilt lines over several connections, then it is told to end; a program it starts for an asset is stopped
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
+//   test spoilt 1       files and asks that ended the whole daemon once: an answer each
 //   test worker | bang   what makes one asset for it; the same, but the second asset of a recipe stops it
 // run: calls 350
 // run: more 350
@@ -12,6 +13,7 @@
 // run: daemon 300
 // run: trim 60
 // run: turns 5
+// run: spoilt 1
 // threads: side 8
 // threads: daemon 60
 // threads: turns 5
@@ -366,6 +368,45 @@ static void trim(int many) {
     printf("%d files, the ten newest left\n", many);
 }
 /// What makes assets, and stops at the second of a recipe as a mistake in it would.
+/// Each is (what lies where, an ask): an answer comes, good or not, and none of them ends the program.
+static void spoilt(void) {
+    static const struct { const char *file, *is, *ask; } OF[] = {
+        // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
+        {"view.glb", "{\"asset\":{\"version\":\"2.0\"},\"meshes\":[{\"primitives\":[{\"attributes\":{}}]}],\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}],\"buffers\":[{\"byteLength\":0}],\"bufferViews\":[1]}", "{\"op\":\"show\",\"path\":\"view.glb\",\"root\":\"@\"}"},
+        {"out/manifest.json", "{\"assets\":[1],\"textures\":{\"T_x\":1}}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"root\":\"@\"}"},
+        {"out/manifest.json", "{\"assets\":{\"SM_X\":1},\"textures\":[1]}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"root\":\"@\"}"},
+        {"art.brief.json", "{\"crate.star\":{\"SM_Pole\":{\"must\":[\"a round top\"]}}}", "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"met\":{\"1\":{\"part\":\"Steel\"}},\"root\":\"@\"}"},
+        {"art.brief.json", "{\"crate.star\":{\"SM_Pole\":{\"must\":[\"a round top\"]}}}", "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"drop\":{\"1\":\"the owner cut the round top from the design\"},\"root\":\"@\"}"},
+        // A key that means a number to who reads JSON, first in what `render` is handed.
+        {"art.brief.json", "{}", "{\"cache\":null,\"$serde_json::private::Number\":2,\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"size\":16,\"samples\":1,\"root\":\"@\"}"},
+    };
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    if (mkdir(fmt3(&m, root, "out"), 0777)) SAY("no folder\n");
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        const char *at = strchr(OF[i].ask, '@');
+        JsonWrong w;
+        Bytes b = {0};
+        if (jot_ends(jot_t(OF[i].file), ".glb")) {
+            // Its one chunk is the JSON.
+            uint32_t n = (uint32_t)strlen(OF[i].is), pad = (4 - n % 4) % 4, head[5] = {0x46546c67, 2, 20 + n + pad, n + pad, 0x4e4f534a};
+            bytes_put(&m, &b, head, sizeof head);
+            bytes_put(&m, &b, OF[i].is, n);
+            bytes_put(&m, &b, "   ", pad);
+        } else bytes_put(&m, &b, OF[i].is, strlen(OF[i].is));
+        put(fmt3(&m, root, OF[i].file), b.p, b.n);
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "%.*s%s%s", (int)(at - OF[i].ask), OF[i].ask, root, at + 1)), &w), -1);
+        if (!good(a)) SAY("%s: no answer\n", OF[i].ask);
+        const Text t = jot_text(&m, a, false);
+        printf("%.*s\n", (int)(t.n < 160 ? t.n : 160), t.p);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+}
 static int bang(void) {
     int in = memfd_create("in", 0);
     uint8_t last[12] = {0}, b[65536];
@@ -393,6 +434,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "side")) side(atoi(argv[2]));
     else if (!strcmp(argv[1], "daemon")) daemon_(atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
+    else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;
