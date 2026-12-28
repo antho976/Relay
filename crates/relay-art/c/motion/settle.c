@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <float.h>
 #include "motion/move.h"
+#include "tex/eight.h"
 
 /// `a` of the way from hardly to wholly, on a scale of how hard it pulls.
 static float tight(float a, float loose, float whole_) { return expf(logf(loose) + (logf(whole_) - logf(loose)) * clamp01f(a)); }
@@ -22,7 +23,7 @@ static V3 lead_of(V3 v, V3 d) {
 
 // ---- the joints of a body and what they give
 typedef struct { Mem *m; Settling *o; Words names; } Laying;
-static void put(Laying *l, size_t j, const V3 *axes, size_t n, const float *eases, const float (*ends)[2]) {
+static void may_turn(Laying *l, size_t j, const V3 *axes, size_t n, const float *eases, const float (*ends)[2]) {
     size_t up = AT(l->o->f->joints, j).parent;
     Quat back = quat_inv(up == NO_BONE ? STILL : AT(l->o->rest, up).r);
     SettleGive g = {.joint = j, .from = l->o->ease.n, .n = n};
@@ -63,18 +64,18 @@ static void arm_gives(Laying *l, int side) {
     Settling *o = l->o;
     const Figure *f = o->f;
     size_t blade = sided(l, "clavicle", side), a = sided(l, "upperarm", side), b = sided(l, "lowerarm", side), c = sided(l, "hand", side);
-    if (blade != NO_BONE) put(l, blade, OWN, 3, EASES(4.f, 5.f, 5.f), LOOSE);
+    if (blade != NO_BONE) may_turn(l, blade, OWN, 3, EASES(4.f, 5.f, 5.f), LOOSE);
     if (a == NO_BONE || b == NO_BONE || c == NO_BONE) return;
-    put(l, a, OWN, 3, EASES(18.f, 16.f, 16.f), LOOSE);
+    may_turn(l, a, OWN, 3, EASES(18.f, 16.f, 16.f), LOOSE);
     V3 d = toward(l, b, c), axes[3], palm;
     hinged(cross(d, v3(0.f, -1.f, 0.f)), d, axes);
-    put(l, b, axes, 3, EASES(24.f, 8.f, 1.2f), ENDS({-3.f, 148.f}, {-85.f, 85.f}, {-8.f, 8.f}));
+    may_turn(l, b, axes, 3, EASES(24.f, 8.f, 1.2f), ENDS({-3.f, 148.f}, {-85.f, 85.f}, {-8.f, 8.f}));
     bool has = rest_palm(l->m, f, o->rest, c, &palm);
     size_t middle = child(l, c, "middle");
     V3 ahead = middle == NO_BONE ? d : toward(l, c, middle);
     // Palm toward the forearm above zero, the back of the hand below.
     hinged(has ? cross(ahead, palm) : XWAY, ahead, axes);
-    put(l, c, axes, 3, EASES(22.f, 8.f, 9.f), ENDS({-78.f, 80.f}, {-40.f, 40.f}, {-25.f, 35.f}));
+    may_turn(l, c, axes, 3, EASES(22.f, 8.f, 9.f), ENDS({-78.f, 80.f}, {-40.f, 40.f}, {-25.f, 35.f}));
     SettleHand *hand = &SPOT(o->hands, o->many++);
     hand->bone = c;
     for (size_t j = 0; has && j < f->joints.n; j++) {
@@ -89,7 +90,7 @@ static void arm_gives(Laying *l, int side) {
         bool first = strstr(name, "_01"), thumb = is == 0;
         // A thumb folds across the palm more than into it.
         V3 about = unit(cross(on, palm));
-        put(l, j, &about, 1, (const float[1]){thumb ? 12.f : 26.f}, (const float[1][2]){{first && !thumb ? -45.f : -14.f, thumb ? 50.f : 95.f}});
+        may_turn(l, j, &about, 1, (const float[1]){thumb ? 12.f : 26.f}, (const float[1][2]){{first && !thumb ? -45.f : -14.f, thumb ? 50.f : 95.f}});
         o->finger.p[o->finger.n - 1] = 1;
         PUSH(l->m, hand->fingers, j);
     }
@@ -99,14 +100,14 @@ static void leg_gives(Laying *l, int side) {
     const Figure *f = o->f;
     size_t a = sided(l, "thigh", side), b = sided(l, "calf", side), c = sided(l, "foot", side);
     if (a == NO_BONE || b == NO_BONE || c == NO_BONE) return;
-    put(l, a, OWN, 3, EASES(15.f, 10.f, 9.f), ENDS({-138.f, 28.f}, {-48.f, 48.f}, {-50.f, 50.f}));
+    may_turn(l, a, OWN, 3, EASES(15.f, 10.f, 9.f), ENDS({-138.f, 28.f}, {-48.f, 48.f}, {-50.f, 50.f}));
     // A leg that bends the other way, as a beast's does, bends that way here too.
     V3 axes[3];
     hinged(v3(member_knee_back((const size_t[3]){a, b, c}, o->rest) ? -1.f : 1.f, 0.f, 0.f), toward(l, b, c), axes);
-    put(l, b, axes, 3, EASES(22.f, 5.f, 0.8f), ENDS({-2.f, 158.f}, {-28.f, 28.f}, {-4.f, 4.f}));
-    put(l, c, OWN, 3, EASES(16.f, 8.f, 8.f), ENDS({-42.f - f->pitch, 68.f - f->pitch}, {-28.f, 28.f}, {-30.f, 30.f}));
+    may_turn(l, b, axes, 3, EASES(22.f, 5.f, 0.8f), ENDS({-2.f, 158.f}, {-28.f, 28.f}, {-4.f, 4.f}));
+    may_turn(l, c, OWN, 3, EASES(16.f, 8.f, 8.f), ENDS({-42.f - f->pitch, 68.f - f->pitch}, {-28.f, 28.f}, {-30.f, 30.f}));
     size_t ball = child(l, c, "ball");
-    if (ball != NO_BONE) put(l, ball, OWN, 1, EASES(11.f), ENDS({-68.f + f->pitch, 32.f + f->pitch}));
+    if (ball != NO_BONE) may_turn(l, ball, OWN, 1, EASES(11.f), ENDS({-68.f + f->pitch, 32.f + f->pitch}));
 }
 static size_t place_of(const Settling *o, size_t j) { for (size_t i = 0; i < o->gives.n; i++) if (o->gives.p[i].joint == j) return i; return NO_BONE; }
 /// A place of the skin by its bits, with how far from the bone it is and at which end.
@@ -158,12 +159,12 @@ bool settle_new(Mem *m, const Figure *f, RestParts parts, Settling *out, const c
     o.head = member_find(l.names, "head");
     o.size = motion_scale(o.rest);
     for (int k = 0; k < 3; k++) { PUSH(m, o.ease, 0.07f * o.size); PUSH(m, o.finger, 0); }
-    put(&l, o.pelvis, OWN, 3, EASES(12.f, 7.f, 8.f), LOOSE);
+    may_turn(&l, o.pelvis, OWN, 3, EASES(12.f, 7.f, 8.f), LOOSE);
     Ats spine = {0};
     for (size_t j = 0; j < many; j++) { const char *n = l.names.p[j]; if (starts_with(n, "spine_") && strlen(n) == 8 && rig_under(f, j, o.pelvis)) PUSH(m, spine, j); }
     float k = sqrtf((float)(spine.n ? spine.n : 1));
-    for (size_t i = 0; i < spine.n; i++) put(&l, spine.p[i], OWN, 3, EASES(13.f / k, 6.f / k, 7.f / k), ENDS({-14.f, 24.f}, {-10.f, 10.f}, {-14.f, 14.f}));
-    for (int i = 0; i < 2; i++) { size_t j = i ? o.head : member_find(l.names, "neck_01"); if (j != NO_BONE) put(&l, j, OWN, 3, EASES(9.f, 5.f, 6.f), ENDS({-40.f, 45.f}, {-30.f, 30.f}, {-50.f, 50.f})); }
+    for (size_t i = 0; i < spine.n; i++) may_turn(&l, spine.p[i], OWN, 3, EASES(13.f / k, 6.f / k, 7.f / k), ENDS({-14.f, 24.f}, {-10.f, 10.f}, {-14.f, 14.f}));
+    for (int i = 0; i < 2; i++) { size_t j = i ? o.head : member_find(l.names, "neck_01"); if (j != NO_BONE) may_turn(&l, j, OWN, 3, EASES(9.f, 5.f, 6.f), ENDS({-40.f, 45.f}, {-30.f, 30.f}, {-50.f, 50.f})); }
     for (int side = 0; side < 2; side++) { arm_gives(&l, side); leg_gives(&l, side); }
     o.n = o.ease.n;
     for (size_t j = 0; j < many; j++) {
@@ -468,28 +469,38 @@ static double summed(Search *s, const float *x, bool lead) {
     for (size_t i = 0; i < s->ask->near.n; i++) part_kept(s, s->ask->near.p[i]);
     return s->cost;
 }
+/// The lower half of `n` by `n` numbers, row under row in `u` as its columns, into its Cholesky factor the same way; `y` through that once. Of each
+/// number the same is taken away in the same order as one by one, many beside each other.
+static inline __attribute__((always_inline)) void settle_factored_body(double *restrict u, double *restrict y, size_t n) {
+    for (size_t j = 0; j < n; j++) {
+        double *restrict to = u + j * n;
+        for (size_t k = 0; k < j; k++) { const double *of = u + k * n, by = of[j]; for (size_t i = j; i < n; i++) to[i] -= of[i] * by; }
+        const double own = sqrt(most(to[j], 1e-12));
+        to[j] = own;
+        for (size_t i = j + 1; i < n; i++) to[i] /= own;
+        const double at = y[j] / own;
+        y[j] = at;
+        for (size_t i = j + 1; i < n; i++) y[i] -= to[i] * at;
+    }
+}
+TWICE(settle_factored, (double *restrict u, double *restrict y, size_t n), (u, y, n))
 /// The step, by Cholesky; each number damped by how readily it is given.
 static void solve(const Normal *s, double damp, const float *ease, const uint8_t *stuck, Reals *room, double *y) {
     size_t n = s->n;
-    double *l = SPAN(*room, 0, n * n);
+    double *u = SPAN(*room, 0, n * n);
     const double *a = SPAN(s->a, 0, n * n);
-    copy(l, a, n * n * sizeof *l);
     copy(y, SPAN(s->b, 0, n), n * sizeof *y);
-    for (size_t i = 0; i < n; i++) { double e = (double)ease[i]; l[i * n + i] += damp * a[i * n + i] + damp / (e * e); }
+    for (size_t i = 0; i < n; i++) for (size_t k = 0; k <= i; k++) u[k * n + i] = a[i * n + k];
+    for (size_t i = 0; i < n; i++) { double e = (double)ease[i]; u[i * n + i] += damp * a[i * n + i] + damp / (e * e); }
     for (size_t i = 0; stuck && i < n; i++) {
         if (!stuck[i]) continue;
-        for (size_t k = 0; k < i; k++) l[i * n + k] = 0.;
-        for (size_t k = i + 1; k < n; k++) l[k * n + i] = 0.;
-        l[i * n + i] = 1.;
+        for (size_t k = 0; k < i; k++) u[k * n + i] = 0.;
+        for (size_t k = i + 1; k < n; k++) u[i * n + k] = 0.;
+        u[i * n + i] = 1.;
         y[i] = 0.;
     }
-    for (size_t i = 0; i < n; i++) for (size_t j = 0; j <= i; j++) {
-        double v = l[i * n + j];
-        for (size_t k = 0; k < j; k++) v -= l[i * n + k] * l[j * n + k];
-        l[i * n + j] = i == j ? sqrt(most(v, 1e-12)) : v / l[j * n + j];
-    }
-    for (size_t i = 0; i < n; i++) { for (size_t k = 0; k < i; k++) y[i] -= l[i * n + k] * y[k]; y[i] /= l[i * n + i]; }
-    for (size_t i = n; i-- > 0;) { for (size_t k = i + 1; k < n; k++) y[i] -= l[k * n + i] * y[k]; y[i] /= l[i * n + i]; }
+    settle_factored(u, y, n);
+    for (size_t i = n; i-- > 0;) { for (size_t k = i + 1; k < n; k++) y[i] -= u[i * n + k] * y[k]; y[i] /= u[i * n + i]; }
 }
 /// The numbers that do what is asked of the pose `from`, starting at `x`. `near`: those of the frames round it, `hard` how much they count.
 void settle_least(const Settling *j, Pose from, float *x, RestParts parts, const Stage *stage, const SettleAsk *ask, const float *near, float hard, int steps) {
