@@ -25,6 +25,7 @@ static void of_model(Mem *m, const ROp *o, RTexts *out) {
         case OP_FLAT: recipe_files(m, &o->flat, out); break;
         case OP_MEND: recipe_files(m, &o->mend.of, out); break;
         case OP_FIT: recipe_files(m, &o->fit.of, out); break;
+        case OP_CLAY: for (size_t i = 0; i < o->clay.steps.n; i++) every(m, &o->clay.steps.p[i].of, out); break;
         case OP_TRIM: recipe_files(m, &o->trim.of, out); break;
         case OP_HAT: if (o->hat->with.is) recipe_files(m, &o->hat->with.v.a, out); break;
         default: break;                                    // the rest are made of numbers alone

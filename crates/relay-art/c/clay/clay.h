@@ -1,0 +1,49 @@
+// Clay: a body put together of balls, limbs, flaps and other bodies that run into one another, then drawn on, stroke by stroke, as a sculptor
+// does. All of it is one distance, worked out only near the skin: a third of a millimetre over a thing half a metre large, tens of thousands of
+// strokes, in seconds. What comes out is a fine closed skin with its marks, which is thinned and baked like any sculpted body.
+//
+// Steps go in their order. A stroke lies on the forms that were there before it, not on other strokes. What stands between CLAY_OPEN and CLAY_CLOSE is a body of its own, which the
+// closing one joins to the rest, or cuts out of it. Metres; what cannot be made is answered with why.
+#pragma once
+#include "solid/solid.h"
+#include "solid/sculpt.h"
+
+typedef enum {
+    CLAY_BALL,                              // at[0] its middle, by[0] its three radii, along `ways`
+    CLAY_LIMB,                              // a round bar through `at`, by[i]: how far out it goes across, and along `ways[2]`, and degrees it is turned
+    CLAY_FLAP,                              // a leaf `thick` thick with the outline `at` as seen along ways[2], as deep as the outline and `more` lie
+    CLAY_BODY,                              // `body`
+    CLAY_OPEN, CLAY_CLOSE,
+    CLAY_LINE,                              // drawn on the skin through `at`, `wide.lo` to each side at its start and `wide.hi` at its end, standing out by `high` (below 0: in)
+    CLAY_STROKES,                           // `n` strokes strewn on the skin, the way `by` goes round the places `at`
+    CLAY_LOCKS,                             // the same as `n` tufts that stand on it
+    CLAY_SOFTEN,                            // at[i], by[i]: how large a place, over how wide it is evened out
+    CLAY_PULL                               // what is at `at` goes to `by`, all else with it, by how near it is
+} ClayIs;
+typedef enum { CLAY_JOIN, CLAY_CUT, CLAY_KEEP } ClayHow;
+typedef struct { float lo, hi; } ClaySpan;
+/// What a kind does not name is not read.
+typedef struct {
+    ClayIs is;
+    ClayHow how;
+    float join;                             // over how wide it runs into what is there; below 0: as suits it
+    V3s at, by, more;
+    V3 ways[3];                             // right, up, and towards who looks at it, each one long
+    bool cast;                              // a line: its places are seen along ways[2], and lie on the first skin there; else on the nearest
+    float thick, reach;                     // `reach`, a pull: nothing farther off than this moves (0: all does)
+    uint32_t n, seed, strands;              // `n` 0: as many as cover it; `strands`: cords a limb or a tuft is laid of, `deep` between them
+    float deep, patchy, spread, lift, curl; // strokes: how much of it is left bare 0 to 1, degrees they stray; tufts: how far up their ends stand, S-bends
+    ClaySpan wide, high, length;
+    float taper;                            // a line: which share of it each end takes to run out
+    bool boxed;                             // only in `within`
+    Box3 within;
+    const struct Field *where;              // strokes only where this is, 0 to 1; NULL: everywhere
+    const char *mark;                       // the paint finds what this step made under this name; NULL: none
+    const Mesh *body;
+} ClayStep;
+LIST(ClayStep, ClaySteps);
+typedef struct { float fine; ClaySteps steps; } Clay;      // `fine`: metres between points, 0 for what suits it
+enum { CLAY_MARKS = 12 };                   // the most names a body's marks have
+
+/// The body, closed, in triangles, with its marks. `by` is asked for `where`'s fields.
+Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out);
