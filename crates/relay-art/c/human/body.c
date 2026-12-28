@@ -94,7 +94,7 @@ static void shows(BodyMake *m, const HumanRecipe *h, SkelBones b) {
         body_raise(m, CV(0.72f, -0.030f), V(0.024f, 0.03f, 0.022f), ROT(0., 0., 0.), -0.0032f * (1.f - 0.8f * heavy), true);
         body_raise(m, on_body(&on, add(neck, V(0.f, -0.060f, -0.040f))), V(0.019f, 0.03f, 0.027f), ROT(0., 0., 0.), -0.0030f * (1.f - 0.6f * heavy), false);
         // Between chin and collar the throat goes in, less on a man: his larynx stands there.
-        if (human_has(h, "head")) body_raise(m, on_body(&on, add(lerp(neck, body_bone(b, "head"), 0.65f), V(0.f, -0.060f, 0.f))), V(0.050f, 0.05f, 0.045f), ROT(0., 0., 0.), -0.0095f * (1.f - 0.3f * f.masc) * (1.f - 0.5f * heavy), false);
+        if (human_has(h, "head")) body_raise(m, on_body(&on, add(lerp(neck, body_bone(b, "head"), 0.65f), V(0.f, -0.060f, 0.f))), V(0.050f, 0.05f, 0.045f), ROT(0., 0., 0.), -0.0095f * (1.f - 0.3f * f.masc), false);
         body_raise(m, on_body(&on, add(arm, V(-0.004f, -0.002f, 0.05f))), V(0.020f, 0.020f, 0.018f), ROT(0., 20., 0.), bone * 0.6f, true);
 #undef CV
     }

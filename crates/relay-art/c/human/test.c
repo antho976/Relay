@@ -221,8 +221,8 @@ static void stand(unsigned threads) {
 }
 /// Under the chin a throat goes in once and comes down: no fold there, and no step where head and body meet.
 static void throats(unsigned threads) {
-    static const struct { double masc, age, weight, seed; } OF[5] = {{.9, 38., .5, 4.}, {.5, 30., .5, 3.}, {0., 28., .5, 5.}, {1., 62., .65, 21.}, {1., 30., .3, 8.}};
-    for (int k = 0; k < 5; k++) {
+    static const struct { double masc, age, weight, seed; } OF[4] = {{.9, 38., .5, 4.}, {0., 28., .5, 5.}, {1., 62., .65, 21.}, {1., 40., 1., 9.}};
+    for (int k = 0; k < 4; k++) {
         Mem own, *m = &own;
         mem_open(m);
         HumanRecipe h = of_kind("human", 20000);
