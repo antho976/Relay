@@ -8,7 +8,7 @@
 /// Eights as they lie in a list: a list's room begins at sixteen, not at thirty-two.
 typedef float L8 __attribute__((vector_size(32), aligned(4)));
 /// Points `n` to `n + 7` are nobody's: they fill the last eight of a group, held fast.
-typedef struct { uint32_t v[2][LANES]; L8 rest, a, slack; } Tie8;
+typedef struct { uint32_t v[2][LANES]; L8 rest, a; } Tie8;
 typedef struct { uint32_t v[4][LANES]; L8 w[4], a, s; } Bend8;
 typedef struct { float c[4]; } P4;                                          // x y z, and one over its mass
 LIST(Tie8, Tie8s);
@@ -18,7 +18,7 @@ struct ClothPull { Tie8s ties; Bend8s bends; P4s x, was, v, down; size_t n, turn
 
 /// Each thing's group, of which no two touch one point; what finds none within 64 goes alone, and so does what has one point twice.
 enum { ALONE = 64 };
-static size_t grouped(Mem *m, const uint32_t *v, size_t n, size_t stride, size_t points, size_t cloth, Ids *order, size_t count[ALONE + 2]) {
+static void grouped(Mem *m, const uint32_t *v, size_t n, size_t stride, size_t points, size_t cloth, Ids *order, size_t count[ALONE + 2]) {
     LIST(uint64_t, Masks);
     Masks used = {0};
     Flags group = {0};
@@ -41,10 +41,9 @@ static size_t grouped(Mem *m, const uint32_t *v, size_t n, size_t stride, size_t
     memcpy(at, count, sizeof at);
     SIZED(m, *order, n);
     for (size_t i = 0; i < n; i++) AT(*order, at[AT(group, i)]++) = (uint32_t)i;
-    return n;
 }
 
-ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double gravity, double dt, size_t turns, double slack) {
+ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double gravity, double dt, size_t turns) {
     size_t cap = 0, count[ALONE + 2];
     ClothPull *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
     *o = (ClothPull){.n = b->n, .turns = turns, .dt = (float)dt};
@@ -64,7 +63,7 @@ ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double 
         } } while (0)
     if (b->n_ties) {
         grouped(&own, b->ties->v, b->n_ties, sizeof(Tie) / 4, 2, b->n, &order, count);
-        FILLED(o->ties, Tie8, 2, { const Tie *q = &b->ties[e]; t.v[0][l] = q->v[0]; t.v[1][l] = q->v[1]; t.rest[l] = (float)q->rest; t.a[l] = (float)(1. / (q->k * dt * dt)); t.slack[l] = (float)(1. / (q->k * slack * dt * dt)); });
+        FILLED(o->ties, Tie8, 2, { const Tie *q = &b->ties[e]; t.v[0][l] = q->v[0]; t.v[1][l] = q->v[1]; t.rest[l] = (float)q->rest; t.a[l] = (float)(1. / (q->k * dt * dt)); });
     }
     if (b->n_bends) {
         grouped(&own, b->bends->v, b->n_bends, sizeof(Bend) / 4, 4, b->n, &order, count);
@@ -126,10 +125,8 @@ HOT void cloth_turns_body(ClothPull *o, float slow, float most_) {
             take8(x, t->v[1], b);
             const F8 dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2], s = a[3] + b[3], d2 = dx * dx + dy * dy + dz * dz;
             root8(&d2, &l);
-            // A thread that is pushed together gives way sideways, finer than any grid shows: it holds back less than one that is drawn.
-            const F8 own = PICK(l < t->rest, t->slack, t->a);
             const I8 is = (s > 0.f) & (l > 1e-9f);
-            const F8 k = PICK(is, (t->rest - l) / ((s + own) * l), ALL8(0.f)), ka = k * a[3], kb = k * b[3];
+            const F8 k = PICK(is, (t->rest - l) / ((s + t->a) * l), ALL8(0.f)), ka = k * a[3], kb = k * b[3];
             a[0] += dx * ka; a[1] += dy * ka; a[2] += dz * ka;
             b[0] -= dx * kb; b[1] -= dy * kb; b[2] -= dz * kb;
             give8(x, t->v[0], a);

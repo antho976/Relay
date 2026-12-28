@@ -7,6 +7,7 @@
 //   test whole        buttons of faces with four corners, a hole of kilometres, a hem that comes down too low
 //   test sewn         cloth in every fold there is, and rows, ribbons and straps along it
 // run: falls
+// run: pulls
 // run: whole
 // run: fuzz 600
 // run: wear 1
@@ -88,6 +89,33 @@ static int falls(void) {
         if (!same || f.what != FELL) return 1;
     }
     return 0;
+}
+
+/// What hangs by its upper edge is as long as its weight draws it, comes to rest, and is one round thing with another off it.
+static int pulls(void) {
+    int bad = 0;
+    for (int kind = 0; kind < 3; kind++) {
+        Case c;
+        const size_t m = 16;
+        const double k = kind == 1 ? 20. : 4000., step = 0.5 / (double)m;
+        lay(&c, m, 1, 7, 2, false);
+        for (size_t i = 0; i <= m; i++) AT(c.held, m * (m + 1) + i) = 1;
+        for (size_t v = 0; v < c.at.n; v++) { const double y = AT(c.at, v).c[1]; AT(c.at, v) = d3(AT(c.at, v).c[0], kind == 2 ? -0.16 : 0.5, 0.3 + y); }
+        for (size_t i = 0; i < c.ties.n; i++) AT(c.ties, i).k = AT(c.ties, i).k > 1000. ? k : k * 0.01;
+        c.r.rate = 3000.; c.r.time = 6.; c.r.floor = -9.; c.r.air = 1.;
+        const ClothFell f = cloth_fall(&c.b, &c.r);
+        double longer = 0., off = 1e9;
+        for (size_t i = 0; i <= m; i++) longer += dlen(dsub(AT(c.at, m * (m + 1) + i), AT(c.at, i))) / 0.5 - 1.;
+        for (size_t v = 0; v < c.at.n; v++) off = least(off, dlen(AT(c.at, v)) - 0.15);
+        longer /= (double)(m + 1);
+        // Of all that hangs under it each thread carries its part: half of the whole on the mean.
+        const double want = 0.2 * step * 9.81 * 0.25 / k;
+        printf("hung %d: %.2f %% longer, %.2f %% wanted, %.1f mm/s, %.1f mm off a ball\n", kind, longer * 100., want * 100. * (double)m * 2., f.speed[0] * 1e3, off * 1e3);
+        bad |= f.what != FELL || f.speed[0] > 0.004 || off < 0.0019;
+        bad |= kind < 2 && fabs(longer - want * (double)m * 2.) > (kind ? 0.012 : 0.004);
+        mem_close(&c.mem);
+    }
+    return bad;
 }
 
 static double odd(uint32_t *s) {
@@ -351,8 +379,26 @@ static int hangs(void) {
     if (why || !cloth_hem_of(m, &w, &f, &o.ask, &want)) { printf("no skirt: %s\n", why ? why : "no hem"); return 1; }
     for (size_t i = 0; i < out.pattern.lines.n; i++) if (!strcmp(AT(out.pattern.lines, i).name, "hem")) for (size_t k = 0; k < AT(out.pattern.lines, i).v.n; k++) low = least(low, AT(out.pattern.at, AT(AT(out.pattern.lines, i).v, k)).c[2]);
     printf("a hem asked for at %.3f hangs at %.3f, of %zu points\n", want, low, out.pattern.at.n);
+    // A cloak is cut so that its foot hangs level all round, however far out its line begins.
+    RHang h = {.h = 1.1, .flare = 4.};
+    PUSH(m, h.along, said("upperarm_l")); PUSH(m, h.along, said("neck_01")); PUSH(m, h.along, said("upperarm_r"));
+    h.face = (RD3Opt){true, d3(0., 1., 0.)};
+    cut = (RCut){.is = CUT_HANG, .hang = &h};
+    fall = fall_of(cut, 0.03);
+    fall.quick = false; fall.time = 2.5;
+    PUSH(m, fall.pin, ((RPin){.is = PIN_LINE, .line = said("top")}));
+    o.n = 1;
+    double foot[2] = {1e9, -1e9};
+    const Why loose = cloth_fallen(m, &o, &out);
+    if (loose) { printf("no cloak: %s\n", loose); return 1; }
+    for (size_t i = 0; i < out.pattern.lines.n; i++) if (!strcmp(AT(out.pattern.lines, i).name, "bottom")) for (size_t k = 0; k < AT(out.pattern.lines, i).v.n; k++) {
+        const double z = AT(out.pattern.at, AT(AT(out.pattern.lines, i).v, k)).c[2];
+        foot[0] = least(foot[0], z); foot[1] = most(foot[1], z);
+    }
+    printf("a cloak's foot hangs from %.3f to %.3f; ", foot[0], foot[1]);
+    printf("a hem asked for at %.3f at %.3f\n", want, low);
     mem_close(&mem);
-    return bad || low < want - 0.03;
+    return bad || low < want - 0.03 || !(foot[1] - foot[0] < 0.12);
 }
 static int spoilt(unsigned n) {
     size_t fell = 0, good = 0;
@@ -479,6 +525,7 @@ static int sewn(void) {
 
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
+    if (n > 1 && !strcmp(arg[1], "pulls")) return pulls();
     if (n > 1 && !strcmp(arg[1], "whole")) return hangs();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

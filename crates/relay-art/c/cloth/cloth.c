@@ -217,7 +217,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
     SIZED(&mem, marked, n);
     SIZED(&mem, speeds, n);
     memcpy(marked.p, x.p, n * sizeof(D3));
-    ClothPull *held = cloth_pull_new(&mem, b, w, pull, r->gravity, dt / (double)turns, turns, 1.);
+    ClothPull *held = cloth_pull_new(&mem, b, w, pull, r->gravity, dt / (double)turns, turns);
     Fall f = {.r = r, .x = x, .was = was, .w = w, .ties = ties};
     SIZED(&mem, f.near, n * k);
     SIZED(&mem, f.mid, ties.n * k * 3);

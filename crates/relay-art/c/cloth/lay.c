@@ -642,7 +642,10 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     p.at = b.at;
     if (w && w->vee) cloth_vee(m, &p);
     ClothSaid said = {.points = p.at.n, .seconds = told(fell.seconds, 100.), .settled = fell.speed[1] < 0.03, .speed_mm = told(fell.speed[1] * 1e3, 10.), .stretch = told(stretch, 10.), .inside_mm = told(inside * 1e3, 10.), .crossings = crossings};
-    if (fell.speed[1] >= 0.03 && !f->quick && f->wind.c[0] == 0. && f->wind.c[1] == 0. && f->wind.c[2] == 0.)
+    // The wide folds of a cloak turn in the air for a long while yet, a few cm a second, and no fall is long enough: it is said with its speed, and
+    // is a finding only when it still falls.
+    const double slow = f->cut.is == CUT_HANG && f->cut.hang->flare >= 1. ? 0.1 : 0.03;
+    if (fell.speed[1] >= slow && !f->quick && f->wind.c[0] == 0. && f->wind.c[1] == 0. && f->wind.c[2] == 0.)
         find(mem, &said, false, cloth_why(mem, "the cloth still moves at %.0f mm a second after %.1f s", fell.speed[1] * 1e3, fell.seconds), cloth_why(mem, "give it more time: time=%s", solid_real(m, f->time * 2.)));
     // What is blown up is meant to be tight.
     if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%", stretch), "it is held too far apart, or pulled over something larger than it: cut it larger");
