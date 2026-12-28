@@ -48,22 +48,28 @@ static Rind foot_of(Mem *m, const FleshField *f, const Cuts *c, V3 j, V3 tip, fl
     float nc = FOOT_CELL, long_ = mostf(tip.c[0] - j.c[0], 0.05f);
     V3 at = aside(j.c[0], 0.f, j.c[2]);
     RindRoom r = room_of(v3(0.f, at.c[1] - long_ * 1.9f, -0.01f), v3(at.c[0] + 0.13f, at.c[1] + back + long_ * 1.3f, top + 4.f * nc), nc);
-    Rind s = rind_of(m, f, &r, threads);
+    Mem step;
+    mem_open(&step);
+    Rind s = rind_of(&step, f, &r, threads);
     Cut k = {c, f, nc * 0.6f};
-    rind_keep(m, &s, (PlaceNumber){cut_middle, NULL}, nc * 0.3f, threads);
-    rind_keep(m, &s, (PlaceNumber){fore ? cut_fore : cut_hind, &k}, nc * 0.25f, threads);
-    rind_largest(m, &s, joint(j));
+    rind_keep(&step, &s, (PlaceNumber){cut_middle, NULL}, nc * 0.3f, threads);
+    rind_keep(&step, &s, (PlaceNumber){fore ? cut_fore : cut_hind, &k}, nc * 0.25f, threads);
+    rind_largest(&step, &s, joint(j));
+    MEM_KEEP(m, &step, MEM_ROOT(s));
     return s;
 }
 /// The head's, and as much more round the neck as a thick one needs.
 static Rind crown_of(Mem *m, const FleshField *f, const Cuts *c, const BeastHead *h, Box3 round_, float hc, float more, unsigned threads) {
     RindRoom r = room_of(v3(0.f, round_.lo.c[1] - 2.f * hc, leastf(c->neck.c[2] - 0.30f - more, round_.lo.c[2])),
         v3(mostf(round_.hi.c[0], 0.f) + 3.f * hc + more, c->neck.c[1] + 0.30f + more, round_.hi.c[2] + 3.f * hc + more), hc);
-    Rind s = rind_of(m, f, &r, threads);
+    Mem step;
+    mem_open(&step);
+    Rind s = rind_of(&step, f, &r, threads);
     Cut k = {c, f, hc * 0.6f};
-    rind_keep(m, &s, (PlaceNumber){cut_middle, NULL}, hc * 0.3f, threads);
-    rind_keep(m, &s, (PlaceNumber){cut_head, &k}, hc * 0.25f, threads);
-    rind_largest(m, &s, beast_head_p(h, 0.f, 1.f, 0.f));
+    rind_keep(&step, &s, (PlaceNumber){cut_middle, NULL}, hc * 0.3f, threads);
+    rind_keep(&step, &s, (PlaceNumber){cut_head, &k}, hc * 0.25f, threads);
+    rind_largest(&step, &s, beast_head_p(h, 0.f, 1.f, 0.f));
+    MEM_KEEP(m, &step, MEM_ROOT(s));
     return s;
 }
 /// Each part of the left half in its own grid, sewn together. Without a share its neck is not cut: head and body in one grid, fine enough for the
@@ -77,12 +83,15 @@ static const char *joined(Mem *m, const FleshField *f, const BeastPlan *p, const
     c.hangs = flesh_round(f, PART_BIT(PART_TAIL)).lo.c[2] < c.hind;
     for (size_t i = 0; i < p->tail.n; i++) tail = leastf(tail, AT(p->tail, i).c[1] - 1.5f * AT(p->tail, i).c[2]);
     RindRoom r = room_of(v3(0.f, all.lo.c[1], leastf(c.fore > 0.f ? leastf(c.fore, c.hind) : c.hind, tail) - 4.f * cell), all.hi, cell);
-    Rind s = rind_of(m, f, &r, threads);
+    Mem step;
+    mem_open(&step);
+    Rind s = rind_of(&step, f, &r, threads);
     Cut whole_ = {&c, f, 0.f}, body = {&c, f, cell * 0.6f}, legs = {&c, f, cell * 0.5f};
-    rind_keep(m, &s, (PlaceNumber){cut_middle, NULL}, cell * 0.3f, threads);
-    if (parted) rind_keep(m, &s, (PlaceNumber){cut_body, &body}, cell * 0.25f, threads);
-    rind_keep(m, &s, (PlaceNumber){cut_legs, &legs}, cell * 0.25f, threads);
-    rind_largest(m, &s, beast_back(p, "spine_02"));
+    rind_keep(&step, &s, (PlaceNumber){cut_middle, NULL}, cell * 0.3f, threads);
+    if (parted) rind_keep(&step, &s, (PlaceNumber){cut_body, &body}, cell * 0.25f, threads);
+    rind_keep(&step, &s, (PlaceNumber){cut_legs, &legs}, cell * 0.25f, threads);
+    rind_largest(&step, &s, beast_back(p, "spine_02"));
+    MEM_KEEP(m, &step, MEM_ROOT(s));
     if (parted) {
         PlaceNumber cut = {cut_neck, &whole_};
         Rind top = crown_of(m, f, &c, h, round_, hc, 0.f, threads);

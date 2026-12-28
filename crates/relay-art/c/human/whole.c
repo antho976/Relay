@@ -430,36 +430,45 @@ bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more
     float under = -0.01f * s - withinf(ceilf((-0.01f * s - lo.c[2]) / nc + 3.f), 0.f, 60.f) * nc, feet = (float)h->feet;
     o.f = &f; o.bare = bare; o.hand_at = hand_at; o.long_ = long_; o.wrist = wrist; o.foot_z = foot_z; o.reach = 0.16f * mostf(k, s);
     o.cell = cell; o.fc = fc; o.nc = nc; o.hc = hc;
-#define KEEP(rind, ask, snap) rind_keep(m, rind, (PlaceNumber){ask, &o}, snap, threads)
+#define KEEP(rind, ask, snap) rind_keep(&step, rind, (PlaceNumber){ask, &o}, snap, threads)
+    Mem step;                                                       // the grid each is cut of, and what it was before each cut, go with it
     Rind skin, hand = {0}, foot, field_top = {0};
     {
         RindRoom r = room_of(v3(0.f, lo.c[1], foot_z - 4.f * cell), v3(hi.c[0], hi.c[1], headed ? leastf(neck_z + (brute ? 0.30f : 0.16f) * s, hi.c[2]) : hi.c[2] + 2.f * cell), cell);
-        skin = rind_of(m, bare, &r, threads);
+        mem_open(&step);
+        skin = rind_of(&step, bare, &r, threads);
         KEEP(&skin, own_side, cell * 0.3f);
         if (headed) KEEP(&skin, under_neck, cell * 0.25f);
         KEEP(&skin, over_foot, cell * 0.25f);
         if (armed) KEEP(&skin, before_hand, cell * 0.25f);
-        rind_largest(m, &skin, body_bone(b, "pelvis"));
+        rind_largest(&step, &skin, body_bone(b, "pelvis"));
+        MEM_KEEP(m, &step, MEM_ROOT(skin));
     }
     if (headed && !caged) {
         RindRoom r = room_of(v3(0.f, fat ? lo.c[1] : hlo.c[1] - 2.f * hc, neck_z - 4.f * hc - drop), v3(mostf(hhi.c[0], 0.f) + 3.f * hc, hhi.c[1] + 2.f * hc, hhi.c[2] + 3.f * hc), hc);
-        field_top = rind_of(m, bare, &r, threads);
+        mem_open(&step);
+        field_top = rind_of(&step, bare, &r, threads);
         KEEP(&field_top, own_side, hc * 0.3f);
         KEEP(&field_top, over_neck, hc * 0.25f);
-        rind_largest(m, &field_top, face.nose);
+        rind_largest(&step, &field_top, face.nose);
+        MEM_KEEP(m, &step, MEM_ROOT(field_top));
     }
     if (armed) {
         RindRoom r = {add(hand_at, add(mul(long_, -4.f * fc), add(mul(side, -0.075f * k), mul(ahead, -0.05f * k)))), {long_, side, ahead}, v3(0.25f * k, 0.17f * k, 0.12f * k), fc};
-        hand = rind_of(m, bare, &r, threads);
+        mem_open(&step);
+        hand = rind_of(&step, bare, &r, threads);
         KEEP(&hand, on_hand, fc * 0.25f);
-        rind_largest(m, &hand, body_bone(b, "middle_02_l"));
+        rind_largest(&step, &hand, body_bone(b, "middle_02_l"));
+        MEM_KEEP(m, &step, MEM_ROOT(hand));
     }
     {
         RindRoom r = room_of(v3(0.f, ankle.c[1] - 0.26f * s * feet, under), v3(ankle.c[0] + 0.12f * s * feet, ankle.c[1] + 0.16f * s * feet, foot_z + 4.f * nc), nc);
-        foot = rind_of(m, bare, &r, threads);
+        mem_open(&step);
+        foot = rind_of(&step, bare, &r, threads);
         KEEP(&foot, own_side, nc * 0.3f);
         KEEP(&foot, on_foot, nc * 0.25f);
-        rind_largest(m, &foot, body_bone(b, "ball_l"));
+        rind_largest(&step, &foot, body_bone(b, "ball_l"));
+        MEM_KEEP(m, &step, MEM_ROOT(foot));
     }
     // ---- even triangles, as many as were asked for
     small_spots(m, &o, h, b, &face, k, threads);
@@ -549,7 +558,7 @@ bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more
     PlaceNumber size = {seam_size, &o};
     rind_even(m, &skin, bare, size, 9, &held, quick, threads);
     if (headed && !caged) { Flags over = {0}, on = {0}; rind_score(m, &skin, (PlaceNumber){neck_line, &o}, 0.35f * number_at(size, v3(0.f, 0.f, neck_z)), &over, &on, threads); }
-    rind_unfold(m, &skin, bare, 0.0006f * s, (EdgeStays){stays, &o}, threads);
+    rind_unfold(&skin, bare, 0.0006f * s, (EdgeStays){stays, &o}, threads);
     rind_compact(m, &skin);
     // The sole lies on the floor.
     for (size_t v = 0; v < skin.at.n; v++) { float *z = &AT(skin.at, v).c[2]; if (*z < 0.0015f * s) *z = mostf(*z, 0.f); }
