@@ -1,5 +1,6 @@
 // The trees of four branches, for rays in bulk: `Wide`, `Boxes` and `Moving` of crates/relay-mesh (src/bvh.rs, src/bvh/).
 #include <float.h>
+#include <stddef.h>
 #include <xmmintrin.h>
 #include "mesh/bvh.h"
 
@@ -176,30 +177,51 @@ static inline F4 dot4(F43 a, F43 b) { return PLUS(PLUS(TIMES(a.c[0], b.c[0]), TI
 
 /// Moeller and Trumbore's on all four: what the way and each triangle span, how far along each one's plane is, and where on it.
 typedef struct { F4 det, t, u, v; } Meet4;
-static inline Meet4 meet(const Leaf4 *x, V3 o, V3 d) {
-    F43 a, e, f, dd, s;
-    for (int k = 0; k < 3; k++) { a.c[k] = of(&x->corner[k]); e.c[k] = of(&x->edges[0][k]); f.c[k] = of(&x->edges[1][k]); dd.c[k] = ALL(d.c[k]); s.c[k] = LESS(ALL(o.c[k]), a.c[k]); }
+static inline Meet4 meet(const Leaf4 *x, const F43 *o, const F43 *d) {
+    const F43 dd = *d;
+    F43 e, f, s;
+    for (int k = 0; k < 3; k++) { e.c[k] = of(&x->edges[0][k]); f.c[k] = of(&x->edges[1][k]); s.c[k] = LESS(o->c[k], of(&x->corner[k])); }
     F43 p = cross4(dd, f), q = cross4(s, e);
     F4 det = dot4(e, p), inv = _mm_div_ps(ALL(1.f), det);
     return (Meet4){det, TIMES(dot4(f, q), inv), TIMES(dot4(s, p), inv), TIMES(dot4(dd, q), inv)};
 }
 #define BOTH _mm_and_ps
 
-/// The boxes a ray comes into before its limit, the farthest first.
-static inline size_t into_boxes(const Node4 *x, V3 o, V3 per, float far, Way out[4]) {
-    F4 t0 = ALL(0.f), t1 = ALL(far);
+/// A list for one walk that is written before it is read: the builds in use set all else to nothing first, 1,500 bytes for each ray.
+#define UNSET __attribute__((uninitialized))
+/// A ray as four boxes at once are asked with it. Which side of a box comes first is the same for all of them, and is found once: `near` and
+/// `far` are where that side lies in a node.
+typedef struct { F43 o, d, per, from; size_t near[3], far[3]; } Ray4;
+static inline Ray4 ray4(V3 o, V3 d, float least_, float most_) {
+    Ray4 r;
     for (int k = 0; k < 3; k++) {
-        // Which side of a box comes first is the same for all four.
-        const Lanes *a = per.c[k] < 0.f ? &x->hi[k] : &x->lo[k], *b = per.c[k] < 0.f ? &x->lo[k] : &x->hi[k];
-        F4 from = ALL(o.c[k]), by = ALL(per.c[k]);
-        t0 = _mm_max_ps(TIMES(LESS(of(a), from), by), t0);
-        t1 = _mm_min_ps(TIMES(LESS(of(b), from), by), t1);
+        const float per = turned(d.c[k], least_, most_);
+        const size_t lo = offsetof(Node4, lo) + (size_t)k * sizeof(Lanes), hi = offsetof(Node4, hi) + (size_t)k * sizeof(Lanes);
+        r.o.c[k] = ALL(o.c[k]); r.d.c[k] = ALL(d.c[k]); r.per.c[k] = ALL(per); r.from.c[k] = ALL(o.c[k] * per);
+        r.near[k] = per < 0.f ? hi : lo;
+        r.far[k] = per < 0.f ? lo : hi;
+    }
+    return r;
+}
+static inline F4 side(const Node4 *x, size_t at) { F4 o; memcpy(&o, (const char *)x + at, sizeof o); return o; }
+
+/// Which of a node's four boxes a ray comes into before its limit, how far on each is come into, and which of those lie past the limit after all.
+typedef struct { F4 at; unsigned in, past; } Into;
+static inline Into into(const Node4 *x, const Ray4 *r, float far) {
+    const F4 end = ALL(far);
+    F4 t0 = ALL(0.f), t1 = end;
+    for (int k = 0; k < 3; k++) {
+        t0 = _mm_max_ps(TIMES(LESS(side(x, r->near[k]), r->o.c[k]), r->per.c[k]), t0);
+        t1 = _mm_min_ps(TIMES(LESS(side(x, r->far[k]), r->o.c[k]), r->per.c[k]), t1);
     }
     // A hair wide, so a ray along an edge two boxes share misses neither.
-    unsigned in = (unsigned)_mm_movemask_ps(_mm_cmple_ps(t0, TIMES(t1, ALL(1.0000005f))));
-    Lanes at = lanes(t0);
+    return (Into){t0, (unsigned)_mm_movemask_ps(_mm_cmple_ps(t0, TIMES(t1, ALL(1.0000005f)))), (unsigned)_mm_movemask_ps(_mm_cmpgt_ps(t0, end))};
+}
+/// Those of them there are, the farthest first.
+static inline size_t in_turn(const Node4 *x, const Into *i, Way out[4]) {
+    const Lanes at = lanes(i->at);
     size_t n = 0;
-    for (; in; in &= in - 1) {
+    for (unsigned in = i->in; in; in &= in - 1) {
         int l = __builtin_ctz(in);
         if (x->child[l] == NO_CHILD) continue;
         size_t j = n++;
@@ -217,40 +239,54 @@ typedef float (*Told)(void *to, const Met *m);
 /// Has what a child is looked at by brought near, while others are still at work: in a large tree half of a ray's time is waiting for memory.
 typedef void (*Soon)(const void *tree, uint32_t child);
 static inline __attribute__((always_inline)) void walk(const void *tree, NodeAt node, LeafAt leaf, Soon soon, uint32_t from, V3 o, V3 d, float far, Told met, void *to) {
-    V3 per = v3(turned(d.c[0], 1e-20f, 1e20f), turned(d.c[1], 1e-20f, 1e20f), turned(d.c[2], 1e-20f, 1e20f));
-    Way stack[STACK];
+    const Ray4 r = ray4(o, d, 1e-20f, 1e20f);
+    UNSET Way stack[STACK];
     stack[0] = (Way){from, 0.f};
     size_t sp = 1;
     while (sp) {
-        Way at = SPOT(stack, --sp);
+        const Way at = SPOT(stack, --sp);
         if (at.at > far) continue;
-        Node4 room;
-        Way hits[4];
-        size_t n = into_boxes(node(tree, at.child, &room), o, per, far, hits);
-        for (size_t h = 0; h < n; h++) soon(tree, hits[h].child);
-        // Leaves first, the nearest first, so the limit is lower before the rest is put by.
-        bool leaves = false;
-        for (size_t h = n; h--;) {
-            if (!(hits[h].child & LEAF_BIT) || hits[h].at > far) continue;
-            leaves = true;
-            Leaf4 own;
-            const Leaf4 *x = leaf(tree, hits[h].child & WHICH_LEAF, &own);
-            Meet4 m = meet(x, o, d);
-            // A hair wide, so a ray at an edge two triangles share is not let through between them. An empty lane has no number here.
-            F4 least_ = ALL(-HAIR);
-            F4 on = BOTH(BOTH(_mm_cmpge_ps(m.u, least_), _mm_cmpge_ps(m.v, least_)), BOTH(_mm_cmple_ps(PLUS(m.u, m.v), ALL(1.f + HAIR)), BOTH(_mm_cmpgt_ps(m.t, ALL(0.f)), _mm_cmplt_ps(m.t, ALL(far)))));
-            unsigned bits = (unsigned)_mm_movemask_ps(on);
-            if (!bits) continue;
-            Lanes t = lanes(m.t), u = lanes(m.u), v = lanes(m.v);
-            for (; bits; bits &= bits - 1) {
-                int l = __builtin_ctz(bits);
-                if (!(t.c[l] < far)) continue;
-                Met one = {t.c[l], u.c[l], v.c[l], x->ids[l]};
-                far = leastf(far, met(to, &one));
-                if (far < 0.f) return;
+        for (uint32_t here = at.child;;) {
+            UNSET Node4 room;
+            UNSET Way hits[4];
+            size_t n;
+            const Node4 *x = node(tree, here, &room);
+            const Into i = into(x, &r, far);
+            if (!i.in) break;
+            if (!(i.in & (i.in - 1))) {
+                // One alone, as at two of three nodes: straight on to it, with nothing put by.
+                const uint32_t child = x->child[__builtin_ctz(i.in)];
+                if (i.in & i.past || child == NO_CHILD) break;
+                if (!(child & LEAF_BIT)) { here = child; continue; }
+                hits[0] = (Way){child, 0.f};
+                n = 1;
+            } else {
+                n = in_turn(x, &i, hits);
+                for (size_t h = 0; h < n; h++) soon(tree, hits[h].child);
             }
+            // Leaves first, the nearest first, so the limit is lower before the rest is put by.
+            for (size_t h = n; h--;) {
+                if (!(hits[h].child & LEAF_BIT) || hits[h].at > far) continue;
+                UNSET Leaf4 own;
+                const Leaf4 *y = leaf(tree, hits[h].child & WHICH_LEAF, &own);
+                Meet4 m = meet(y, &r.o, &r.d);
+                // A hair wide, so a ray at an edge two triangles share is not let through between them. An empty lane has no number here.
+                F4 least_ = ALL(-HAIR);
+                F4 on = BOTH(BOTH(_mm_cmpge_ps(m.u, least_), _mm_cmpge_ps(m.v, least_)), BOTH(_mm_cmple_ps(PLUS(m.u, m.v), ALL(1.f + HAIR)), BOTH(_mm_cmpgt_ps(m.t, ALL(0.f)), _mm_cmplt_ps(m.t, ALL(far)))));
+                unsigned bits = (unsigned)_mm_movemask_ps(on);
+                if (!bits) continue;
+                Lanes t = lanes(m.t), u = lanes(m.u), v = lanes(m.v);
+                for (; bits; bits &= bits - 1) {
+                    int l = __builtin_ctz(bits);
+                    if (!(t.c[l] < far)) continue;
+                    Met one = {t.c[l], u.c[l], v.c[l], y->ids[l]};
+                    far = leastf(far, met(to, &one));
+                    if (far < 0.f) return;
+                }
+            }
+            for (size_t h = 0; h < n; h++) if (!(hits[h].child & LEAF_BIT) && !(hits[h].at > far)) { SPOT(stack, sp) = hits[h]; sp++; }
+            break;
         }
-        for (size_t h = 0; h < n; h++) if (!(hits[h].child & LEAF_BIT) && !(leaves && hits[h].at > far)) { SPOT(stack, sp) = hits[h]; sp++; }
     }
 }
 
@@ -283,45 +319,58 @@ bool wide_passes(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees lets
 
 bool wide_ray(const Wide *w, V3 o, V3 d, float far, Hit *out) {
     if (!w->leaves.n) return false;
-    F4 per[3], from[3];
-    for (int k = 0; k < 3; k++) { float x = turned(d.c[k], 1e-30f, 1e30f); per[k] = ALL(x); from[k] = ALL(o.c[k] * x); }
+    const Ray4 r = ray4(o, d, 1e-30f, 1e30f);
     bool any = false;
-    Way stack[STACK];
+    UNSET Way stack[STACK];
     stack[0] = (Way){0, 0.f};
     size_t sp = 1;
     while (sp) {
-        Way at = SPOT(stack, --sp);
+        const Way at = SPOT(stack, --sp);
         if (at.at > far) continue;
-        const Node4 *x = &AT(w->nodes, at.child);
-        F4 t0 = ALL(0.f), t1 = ALL(far);
-        for (int k = 0; k < 3; k++) {
-            F4 a = LESS(TIMES(of(&x->lo[k]), per[k]), from[k]), b = LESS(TIMES(of(&x->hi[k]), per[k]), from[k]);
-            t0 = _mm_max_ps(_mm_min_ps(a, b), t0);
-            t1 = _mm_min_ps(_mm_max_ps(a, b), t1);
+        for (uint32_t here = at.child;;) {
+            const Node4 *x = &AT(w->nodes, here);
+            F4 t0 = ALL(0.f), t1 = ALL(far);
+            for (int k = 0; k < 3; k++) {
+                t0 = _mm_max_ps(LESS(TIMES(side(x, r.near[k]), r.per.c[k]), r.from.c[k]), t0);
+                t1 = _mm_min_ps(LESS(TIMES(side(x, r.far[k]), r.per.c[k]), r.from.c[k]), t1);
+            }
+            unsigned in = (unsigned)_mm_movemask_ps(_mm_cmple_ps(t0, t1));
+            if (!in) break;
+            UNSET Way hits[4], inner[4];
+            size_t n = 0, m = 0;
+            if (!(in & (in - 1))) {
+                // One alone: straight on to it, with nothing put by.
+                const uint32_t child = x->child[__builtin_ctz(in)];
+                if (child == NO_CHILD) break;
+                if (!(child & LEAF_BIT)) { here = child; continue; }
+                hits[n++] = (Way){child, 0.f};
+            } else {
+                // Those the ray comes into, the nearest first.
+                const Lanes near = lanes(t0);
+                for (; in; in &= in - 1) {
+                    int l = __builtin_ctz(in);
+                    if (x->child[l] == NO_CHILD) continue;
+                    size_t j = n++;
+                    for (; j && hits[j - 1].at > near.c[l]; j--) hits[j] = hits[j - 1];
+                    hits[j] = (Way){x->child[l], near.c[l]};
+                }
+            }
+            for (size_t h = 0; h < n && !(hits[h].at > far); h++) {
+                if (!(hits[h].child & LEAF_BIT)) { inner[m++] = hits[h]; continue; }
+                const Leaf4 *y = &AT(w->leaves, hits[h].child & WHICH_LEAF);
+                Meet4 q = meet(y, &r.o, &r.d);
+                F4 zero = ALL(0.f), size = _mm_andnot_ps(ALL(-0.f), q.det);
+                F4 on = BOTH(BOTH(_mm_cmpge_ps(size, ALL(1e-14f)), BOTH(_mm_cmpge_ps(q.u, zero), _mm_cmpge_ps(q.v, zero))), BOTH(_mm_cmple_ps(PLUS(q.u, q.v), ALL(1.f)), BOTH(_mm_cmpgt_ps(q.t, zero), _mm_cmplt_ps(q.t, ALL(far)))));
+                unsigned bits = (unsigned)_mm_movemask_ps(on);
+                if (!bits) continue;
+                Lanes t = lanes(q.t);
+                for (; bits; bits &= bits - 1) { int l = __builtin_ctz(bits); if (t.c[l] < far) { far = t.c[l]; *out = (Hit){far, y->ids[l]}; any = true; } }
+            }
+            // The nearest of the rest is gone into at once, the others are put by.
+            while (m > 1) { SPOT(stack, sp) = inner[--m]; sp++; }
+            if (!m || inner[0].at > far) break;
+            here = inner[0].child;
         }
-        Lanes near = lanes(t0);
-        // Those the ray comes into, the nearest first.
-        Way hits[4], inner[4];
-        size_t n = 0, m = 0;
-        for (unsigned in = (unsigned)_mm_movemask_ps(_mm_cmple_ps(t0, t1)); in; in &= in - 1) {
-            int l = __builtin_ctz(in);
-            if (x->child[l] == NO_CHILD) continue;
-            size_t j = n++;
-            for (; j && hits[j - 1].at > near.c[l]; j--) hits[j] = hits[j - 1];
-            hits[j] = (Way){x->child[l], near.c[l]};
-        }
-        for (size_t h = 0; h < n && !(hits[h].at > far); h++) {
-            if (!(hits[h].child & LEAF_BIT)) { inner[m++] = hits[h]; continue; }
-            const Leaf4 *y = &AT(w->leaves, hits[h].child & WHICH_LEAF);
-            Meet4 q = meet(y, o, d);
-            F4 zero = ALL(0.f), size = _mm_andnot_ps(ALL(-0.f), q.det);
-            F4 on = BOTH(BOTH(_mm_cmpge_ps(size, ALL(1e-14f)), BOTH(_mm_cmpge_ps(q.u, zero), _mm_cmpge_ps(q.v, zero))), BOTH(_mm_cmple_ps(PLUS(q.u, q.v), ALL(1.f)), BOTH(_mm_cmpgt_ps(q.t, zero), _mm_cmplt_ps(q.t, ALL(far)))));
-            unsigned bits = (unsigned)_mm_movemask_ps(on);
-            if (!bits) continue;
-            Lanes t = lanes(q.t);
-            for (; bits; bits &= bits - 1) { int l = __builtin_ctz(bits); if (t.c[l] < far) { far = t.c[l]; *out = (Hit){far, y->ids[l]}; any = true; } }
-        }
-        while (m) { SPOT(stack, sp) = inner[--m]; sp++; }
     }
     return any;
 }
@@ -427,8 +476,8 @@ Boxes boxes_new(Mem *mem, Box3s of_, unsigned threads) {
 
 void boxes_walk(const Boxes *b, V3 o, V3 d, float far, Reached met, void *to) {
     if (!b->nodes.n) return;
-    V3 per = v3(turned(d.c[0], 1e-20f, 1e20f), turned(d.c[1], 1e-20f, 1e20f), turned(d.c[2], 1e-20f, 1e20f));
-    Way stack[STACK];
+    const Ray4 r = ray4(o, d, 1e-20f, 1e20f);
+    UNSET Way stack[STACK];
     stack[0] = (Way){0, 0.f};
     size_t sp = 1;
     while (sp) {
@@ -440,8 +489,10 @@ void boxes_walk(const Boxes *b, V3 o, V3 d, float far, Reached met, void *to) {
             continue;
         }
         // The farthest are put by first, so the nearest is looked at next.
-        Way hits[4];
-        size_t n = into_boxes(&AT(b->nodes, at.child), o, per, far, hits);
+        UNSET Way hits[4];
+        const Node4 *x = &AT(b->nodes, at.child);
+        const Into i = into(x, &r, far);
+        size_t n = in_turn(x, &i, hits);
         for (size_t h = 0; h < n; h++) { SPOT(stack, sp) = hits[h]; sp++; }
     }
 }
