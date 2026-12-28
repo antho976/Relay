@@ -42,13 +42,20 @@ static void gaps(ApartGround *g) {
         if (!g->want.on.p[i] && !g->mine.on.p[i]) { ground.p[i / w] = add(ground.p[i / w], g->want.lab.p[i]); many.p[i / w] += 1.f; }
         if (g->want.on.p[i] && g->mine.on.p[i]) { body.p[i / w] = add(body.p[i / w], g->want.lab.p[i]); whole_.p[i / w] += 1.f; }
     }
-    for (int turn = 0; turn < 2; turn++) {
+    // Of what only the photograph has, first what looks like the ground by itself: a gap and the limb beside it are one patch, and neither on the whole.
+    for (int turn = -1; turn < 2; turn++) {
+        const size_t least_ = turn < 0 ? h / 60 * (h / 60) + 6 : 6;
         Flags odd = {0};
         Ids of;
         CutLumps lumps;
         V3s mean = {0};
         SIZED(&own, odd, w * h);
-        for (size_t i = 0; i < w * h; i++) odd.p[i] = turn ? !g->want.on.p[i] && g->mine.on.p[i] : g->want.on.p[i] && !g->mine.on.p[i];
+        for (size_t i = 0; i < w * h; i++) {
+            odd.p[i] = turn > 0 ? !g->want.on.p[i] && g->mine.on.p[i] : g->want.on.p[i] && !g->mine.on.p[i];
+            if (turn >= 0 || !odd.p[i]) continue;
+            const float n = many.p[i / w], c = whole_.p[i / w];
+            odd.p[i] = n > 0.f && c > 0.f && len(sub(g->want.lab.p[i], mul(ground.p[i / w], 1.f / n))) < 0.5f * len(sub(g->want.lab.p[i], mul(body.p[i / w], 1.f / c)));
+        }
         subject_pieces(&own, odd.p, w, h, false, &of, &lumps);
         SIZED(&own, mean, lumps.n);
         FILL(mean, ((V3){{0.f}}));
@@ -62,11 +69,11 @@ static void gaps(ApartGround *g) {
             float n = 0.f, c = 0.f;
             for (size_t y = from; y < to; y++) { a = add(a, ground.p[y]); n += many.p[y]; b = add(b, body.p[y]); c += whole_.p[y]; }
             flip.p[k] = 0;
-            if (n < 20.f || c < 20.f || l->n < 6) continue;
+            if (n < 20.f || c < 20.f || l->n < least_) continue;
             const float out = len(sub(mean.p[k], mul(a, 1.f / n))), in = len(sub(mean.p[k], mul(b, 1.f / c)));
-            flip.p[k] = turn ? in < 0.4f * out && out > 0.12f : out < 0.4f * in && in > 0.12f;
+            flip.p[k] = turn > 0 ? in < 0.4f * out && out > 0.12f : out < 0.4f * in && in > 0.12f;
         }
-        for (size_t i = 0; i < w * h; i++) if (odd.p[i] && flip.p[of.p[i]]) g->want.on.p[i] = turn != 0;
+        for (size_t i = 0; i < w * h; i++) if (odd.p[i] && flip.p[of.p[i]]) g->want.on.p[i] = turn > 0;
     }
     mem_close(&own);
 }

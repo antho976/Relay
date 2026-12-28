@@ -425,6 +425,8 @@ bool photo_find(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *p
             if (f.off < out->off * 1.05f + 0.0002f) { *out = told(&f, &at); out->is = false; }
         }
         out->cam.aim.turn = aim_wrap(out->cam.aim.turn);
+        // Going on downhill it may have come to where the other one is.
+        out->is = out->is && apart(&out->cam.aim, &out->other);
 #undef WORTH
     }
     mem_close(&own);

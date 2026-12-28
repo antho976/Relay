@@ -2,7 +2,9 @@
 //   test cameras <n>  n pictures of a made-up thing from known places: is the camera found, is nothing found wrong where nothing is, and is what is
 //                     wrong found where it is
 //   test calls <n>    n matches of a picture or several, asked and kept with odd things in them
+//   test gap <n>      a handle whose hole the cut has shut, beside a model without the handle: the hole is ground again, the handle is not
 // run: cameras 5
+// run: gap 1
 // run: calls 40
 // threads: cameras 1
 // threads: calls 6
@@ -11,9 +13,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include "file/png.h"
-#include "photo/off.h"
-#include "photo/photo.h"
-#include "view/folder.h"
+#include "photo/in.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -56,6 +56,41 @@ static BodyOf *body(Mem *m, const char *name, float ear) {
     material_ready(m, &x, 1);
     PUSH(m, b->looks, x);
     return b;
+}
+/// The photograph's pixels are the ground's and the thing's by what lies there; its cut has the hole in it, as cuts do that shut small ones.
+static int gap(void) {
+    enum { W = 200, H = 260 };
+    Mem m;
+    mem_open(&m);
+    const BodyOf *b = body(&m, "SM_K", .07f);
+    View v = eye_view();
+    v.turn = 90.f; v.fill = .8f;
+    const SeeCam cam = see_around(&m, b->mesh->at.p, b->mesh->at.n, &v, (size_t[2]){W, H});
+    PlateOf p = {.w = W, .h = H, .by = 1.f};
+    CutOf c = {.w = W, .h = H, .how = "colour"};
+    Flags hole = {0}, bar = {0};
+    // Behind the neck, clear of it and of the foot.
+    const V2 lo = photo_at(&cam.eye, v3(0.f, .036f, .175f), W, H), hi = photo_at(&cam.eye, v3(0.f, .1f, .07f), W, H);
+    const SeeSeen seen = see_seen(&m, b->mesh, &cam, (size_t[2]){W, H}, NULL, 1);
+    const float wide = 7.f;
+    for (size_t i = 0; i < W * H; i++) {
+        const float x = (float)(i % W) + .5f, y = (float)(i / W) + .5f;
+        const bool on = seen.tri.p[i] != SEE_NONE, in = !on && x > lo.c[0] - 8.f && x < hi.c[0] && y > lo.c[1] && y < hi.c[1], open = in && x < hi.c[0] - wide && y > lo.c[1] + wide && y < hi.c[1] - wide;
+        const uint8_t g = (uint8_t)(200 + i / W % 5), d = (uint8_t)(70 + i % 7);
+        PUSH(&m, p.px, ((on || in) && !open ? (Rgba){{d, (uint8_t)(d - 20), 40, 255}} : (Rgba){{g, g, g, 255}}));
+        PUSH(&m, c.mask, on || in);
+        PUSH(&m, hole, open);
+        PUSH(&m, bar, in && !open);
+    }
+    SeeLight lit;
+    const PhotoStage s = photo_stage(&m, b, b->mesh, &p, &c, &cam.eye, (float[4]){0.f, 0.f, W, H}, (size_t[2]){W, H}, true, &lit, false, 2);
+    size_t holes = 0, shut = 0, bars = 0, lost = 0;
+    for (size_t i = 0; i < W * H; i++) { holes += hole.p[i]; shut += hole.p[i] && s.g.want.on.p[i]; bars += bar.p[i]; lost += bar.p[i] && !s.g.want.on.p[i]; }
+    if (holes < 200 || bars < 200) SAY("the test's own handle is none: %zu and %zu pixels\n", holes, bars);
+    if (shut * 10 > holes || lost * 10 > bars) SAY("of a hole of %zu pixels %zu are still shut, of a handle of %zu %zu are gone\n", holes, shut, bars, lost);
+    mem_close(&m);
+    printf("a hole and its handle told apart\n");
+    return 0;
 }
 static bool thing(const void *of, Mem *m, const char *rel, const char *name, BriefBody *out, Doc **bad) {
     (void)of;
@@ -205,5 +240,5 @@ static int calls(int n) {
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }

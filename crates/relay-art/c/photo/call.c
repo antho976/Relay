@@ -33,7 +33,7 @@ LIST(Photo, Photos);
 /// Lengths as one says them of a thing so large.
 typedef struct { const char *unit; float by; int digits; } Unit;
 static Unit unit_of(float side) { return side < 3.f ? (Unit){"mm", 1e3f, side < 0.6f} : side < 60.f ? (Unit){"cm", 1e2f, 0} : (Unit){"m", 1.f, 1}; }
-static const char *length(Mem *m, Unit u, float x) { return SAY("%.*f", u.digits, (double)(x * u.by)); }
+static const char *length(Mem *m, Unit u, float x) { const double by = u.digits ? 10. : 1.; return SAY("%.*f", u.digits, round((double)(x * u.by) * by) / by + 0.); }
 static double near_(float x, double by) { return round((double)x * by) / by + 0.; }
 static const char *place_said(Mem *m, V3 p, float side) { const int d = side < 0.6f ? 4 : side < 30.f ? 3 : 2; return SAY("[%.*f, %.*f, %.*f]", d, near_(p.c[0], 1e4), d, near_(p.c[1], 1e4), d, near_(p.c[2], 1e4)); }
 
@@ -239,15 +239,20 @@ static bool close_rows(Mem *m, const char *root, const BodyOf *b, const Mesh *me
         // As fine as the file has it, not as the numbers were taken.
         if (!fine[of].is) {
             fine[of].is = true;
-            if (s->plate.by <= 1.f) { fine[of].plate = s->plate; fine[of].cut = s->cut; }
-            else {
-                if (!snap_read(m, s->file.p, s->file.n, CLOSE, threads, &fine[of].plate, why)) return false;
-                PlateOf *p = &fine[of].plate;
-                CutOf c = {.w = p->w, .h = p->h, .how = s->cut.how};
-                SIZED(m, c.mask, p->w * p->h);
-                for (size_t k = 0; k < c.mask.n; k++) { const size_t u = (k % p->w) * s->plate.w / p->w, v = (k / p->w) * s->plate.h / p->h; c.mask.p[k] = AT(s->cut.mask, v * s->plate.w + u); }
-                fine[of].cut = c;
+            fine[of].plate = s->plate;
+            if (s->plate.by > 1.f && !snap_read(m, s->file.p, s->file.n, CLOSE, threads, &fine[of].plate, why)) return false;
+            const PlateOf *p = &fine[of].plate;
+            const PhotoStage *t = &s->stage;
+            CutOf c = {.w = p->w, .h = p->h, .how = s->cut.how};
+            SIZED(m, c.mask, p->w * p->h);
+            // Where the numbers were taken, the outline they were taken of: with its gaps.
+            for (size_t k = 0; k < c.mask.n; k++) {
+                const float x_ = ((float)(k % p->w) + 0.5f) * (float)s->plate.w / (float)p->w, y_ = ((float)(k / p->w) + 0.5f) * (float)s->plate.h / (float)p->h;
+                const float u = (x_ - t->box[0]) / (t->box[2] - t->box[0]), v = (y_ - t->box[1]) / (t->box[3] - t->box[1]);
+                c.mask.p[k] = u >= 0.f && v >= 0.f && u < 1.f && v < 1.f ? AT(t->g.want.on, place((double)(v * (float)t->g.h)) * t->g.w + place((double)(u * (float)t->g.w)))
+                    : AT(s->cut.mask, place((double)y_) * s->plate.w + place((double)x_));
             }
+            fine[of].cut = c;
         }
         const PlateOf *p = &fine[of].plate;
         size_t sub_[4];
