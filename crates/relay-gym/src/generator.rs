@@ -81,6 +81,9 @@ pub struct GenerationParams {
     /// without the legs it keeps lower-back and core work, and no day is left thin. `false` is
     /// Kotlin's week, and what a plan stored before 2026-12-06 reads as.
     pub adapt: bool,
+    /// New in Avex RS (2026-12-28): the week is one of the fixed plans ([`crate::plans`]), nothing
+    /// drawn. `false` is Kotlin's draw, and what a plan stored before then reads as.
+    pub premade: bool,
 }
 
 impl GenerationParams {
@@ -90,7 +93,7 @@ impl GenerationParams {
             days_per_week, emphasis: "balanced".into(), goal: "build_muscle".into(), experience: "intermediate".into(),
             problem_areas: Vec::new(), priority_muscles: BTreeSet::new(), skip_muscles: BTreeSet::new(), light_muscles: BTreeSet::new(),
             pinned: BTreeSet::new(), deload: false, volume_bias: BTreeMap::new(), personal_caps: BTreeMap::new(),
-            avoid: BTreeSet::new(), session_minutes: None, max_lifts: None, adapt: false,
+            avoid: BTreeSet::new(), session_minutes: None, max_lifts: None, adapt: false, premade: false,
         }
     }
 
@@ -104,7 +107,7 @@ impl GenerationParams {
 
     /// Whether the week may carry lower-back slots: asked for, the legs out as a whole, and no
     /// lower back flagged as a problem.
-    fn keeps_lower_back(&self) -> bool {
+    pub(crate) fn keeps_lower_back(&self) -> bool {
         self.adapt && self.body_parts().no_legs() && !self.problem_areas.contains(&ProblemArea::LowerBack)
     }
 
@@ -126,7 +129,7 @@ impl GenerationParams {
     /// does not turn into a leg curl, nor the extension on the floor into a pulldown.
     pub fn swap_pool(&self, d: &ExerciseDef) -> Vec<&'static ExerciseDef> {
         let lower_back = self.keeps_lower_back() && library::trains_lower_back(d.id);
-        library::POOL.iter().filter(|c| if lower_back { library::trains_lower_back(c.id) } else { c.muscle == d.muscle }).collect()
+        library::all().filter(|c| if lower_back { library::trains_lower_back(c.id) } else { c.muscle == d.muscle }).collect()
     }
 
     /// The week's days and slots: Kotlin's split for the body parts, made whole when
@@ -202,6 +205,7 @@ pub fn generate(params: &GenerationParams, gear: &Gear, prefs: &Preferences, see
 
 /// [`generate`], or one day of it re-rolled.
 pub fn generate_with(params: &GenerationParams, gear: &Gear, prefs: &Preferences, seed: i64, reroll: Option<Reroll>) -> Vec<GeneratedDay> {
+    if params.premade { return crate::plans::week(params, prefs); }
     let mut rng = KotlinRandom::new(seed);
     let template = params.template();
     let sets_by_day = volume::allocate(&template, &params.allocation(params.volume_bias.clone()));

@@ -211,19 +211,24 @@ pub const LOWER_BACK_IDS: [&str; 3] = ["db-romanian-deadlift", "bw-good-morning"
 
 pub fn trains_lower_back(id: &str) -> bool { LOWER_BACK_IDS.contains(&id) }
 
-/// Kotlin `byId` over the pool.
-pub fn by_id(id: &str) -> Option<&'static ExerciseDef> { POOL.iter().find(|d| d.id == id) }
+/// Every lift Avex RS can plan, swap to or log: Kotlin's pool, then [`EXTRA`]. The Kotlin
+/// generator's port draws from [`POOL`] alone, so its picks stay Kotlin's.
+pub fn all() -> impl Iterator<Item = &'static ExerciseDef> { POOL.iter().chain(EXTRA) }
 
-/// Kotlin `byName` over the pool.
-pub fn by_name(name: &str) -> Option<&'static ExerciseDef> { POOL.iter().find(|d| d.name == name) }
+/// Kotlin `byId`, over [`all`].
+pub fn by_id(id: &str) -> Option<&'static ExerciseDef> { all().find(|d| d.id == id) }
+
+/// Kotlin `byName`, over [`all`].
+pub fn by_name(name: &str) -> Option<&'static ExerciseDef> { all().find(|d| d.name == name) }
 
 /// Kotlin `forMuscle`, in library order.
 pub fn for_muscle(muscle: MuscleGroup) -> impl Iterator<Item = &'static ExerciseDef> {
-    POOL.iter().filter(move |d| d.muscle == muscle)
+    all().filter(move |d| d.muscle == muscle)
 }
 
 /// Kotlin `patternOf`: an id the map does not list is [`MovementPattern::Isolation`].
 pub fn pattern_of(id: &str) -> MovementPattern {
+    if id == LOW_ROW { return MovementPattern::HorizontalPull; }
     PATTERNS.iter().find(|(k, _)| *k == id).map_or(MovementPattern::Isolation, |(_, p)| *p)
 }
 
@@ -339,6 +344,26 @@ pub const CONTRAINDICATIONS: &[(&str, &[ProblemArea])] = &[
     ("standing-calf-raise", &[ProblemArea::Ankles]),
     ("seated-calf-raise", &[ProblemArea::Ankles]),
     ("single-leg-calf-raise", &[ProblemArea::Ankles]),
+];
+
+/// [`EXTRA`]'s row on the machine.
+pub const LOW_ROW: &str = "mwm-low-row";
+
+/// Lifts the owner's gear does that Kotlin's frozen pool lacks (new, 2026-12-28). The pool had one
+/// horizontal pull, the one-arm row, which stops at the heaviest dumbbell: 20 lb is light for a back
+/// within weeks. The machine's low pulley rows with the lat bar, sitting on the floor (Marcy's own
+/// guide to its stack gyms lists it), a plate at a time.
+pub static EXTRA: &[ExerciseDef] = &[
+    ExerciseDef {
+        id: LOW_ROW, name: "Seated Low Row", muscle: MuscleGroup::Back,
+        equipment: &[Equipment::Cable], unit: ExerciseUnit::Plates,
+        tags: &[ExerciseTag::Compound, ExerciseTag::Machine], difficulty: Difficulty::Beginner,
+        default_sets: 3, default_reps: "8-12", form_cue: Some("Sit on the floor, back straight, pull to your stomach"), note: "",
+        muscle_target: Some("Middle of the back (between the shoulder blades) and lats"),
+        why: Some("Lat bar on the MWM-989 low pulley. Sit on the floor facing the machine, knees bent, and pull the bar to your stomach. The stack goes up a plate at a time, so your back never runs out of weight."),
+        when_to_use: Some("Your main row."),
+        fallback_only: false, pick_bias: 1.0, timed: false, fixed_reps: false,
+    },
 ];
 
 /// The pool, in Kotlin's `ExerciseLibrary.all` order.
@@ -1245,7 +1270,7 @@ mod tests {
     #[test]
     fn swap_candidates_with_freeze_stay_inside_the_pool() {
         for m in MuscleGroup::ALL {
-            assert!(swap_candidates(m, &[]).all(|d| DEVELOPER_FROZEN_IDS.contains(&d.id)));
+            assert!(swap_candidates(m, &[]).all(|d| DEVELOPER_FROZEN_IDS.contains(&d.id) || EXTRA.iter().any(|x| x.id == d.id)));
         }
     }
 

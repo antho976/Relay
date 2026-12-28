@@ -22,6 +22,7 @@ pub mod records;
 pub mod units;
 // The second slice: "Build me a plan".
 pub mod generator;
+pub mod plans;
 pub mod program;
 pub mod recovery;
 pub mod rng;
