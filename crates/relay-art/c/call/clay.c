@@ -35,7 +35,7 @@ static size_t row(Star *s, Val v, const char *what, const char *like, size_t lea
     const Val *p; size_t n = 0;
     bool list = v.kind == V_TUPLE || v.kind == V_LIST;
     if (!list || !star_items(s, v, &p, &n) || n < least_ || n > most_) { star_fail(s, "%s should be %s, not `%v`", what, like, v); return 0; }
-    for (size_t i = 0; i < n; i++) out[i] = num(s, p[i], what);
+    for (size_t i = 0; i < n && i < most_; i++) out[i] = num(s, p[i], what);
     return BAD ? 0 : n;
 }
 static D3s spots(Star *s, const RClay *c, Val v, const char *what, bool *flat) {
@@ -233,7 +233,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
     double u = c.unit; Val l = got(b, "long");
     o.wide = ranged(b, &c, "wide", 0., 0., u, 0.); o.high = ranged(b, &c, "high", 0., 0., u, tufts ? 0. : -1e30);
     if (numeric(l) && !tufts && num(s, l, "long") == 0.) o.long_ = (RD2Opt){true, {{0., 0.}}}; else o.long_ = ranged(b, &c, "long", 0., 0., u, 0.);
-    if (!BAD && !tufts && most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) > 0.9 * least(o.wide.v.c[0], o.wide.v.c[1])) star_fail(s, "strokes() %g high on %g wide to each side: at most 0.9 of their width; tufts() stand out", o.high.v.c[1] / u, o.wide.v.c[0] / u);
+    if (!BAD && !tufts && most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) > 0.9 * least(o.wide.v.c[0], o.wide.v.c[1])) star_fail(s, "strokes() up to %g high or deep and as narrow as %g to each side: at most 0.9 of the narrowest; tufts() stand out", most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) / u, least(o.wide.v.c[0], o.wide.v.c[1]) / u);
     if (has(b, "n")) { double many = real(b, "n", 1.); if (!among(many, 1., 400000.) || floor(many) != many) star_fail(s, "%s should be a whole number from 1 to 400000, not %g", call_what(b, "n"), many); else o.n = (uint32_t)many; }
     // On a picture down is more, as for places.
     #define WAY(y) (c.seen ? dsub(dadd(dmul(way(&c, 0), y[0]), dmul(way(&c, 2), y[2])), dmul(way(&c, 1), y[1])) : d3(y[0], y[1], y[2]))
@@ -305,7 +305,7 @@ Val call_on_pull(CALL_ARGS) {
         bool flat = false;
         D3s two = spots(s, &c, p[i], "pull(): a pair", &flat);
         if (!BAD && two.n != 2) star_fail(s, "pull() pair %d has %d places, not 2", (int)i + 1, (int)two.n);
-        if (BAD) break;
+        if (BAD || !two.p) break;
         ADD(o.at, two.p[0]); ADD(o.by, two.p[1]); ADD(o.more, d3(flat, 0., 0.));
         o.cast |= flat;
     }

@@ -30,4 +30,5 @@ Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock; to draw on
     has it: an AI-made .glb over its photograph by twenty pairs of outline and joints; a pair of one place holds still
 Order: big forms, limbs, flaps, then draw, strokes last. Form before detail: look at overlay="clay" from two sides before you paint.
 Paint: tex.mark("ear") is where a part with that mark is, 0 to 1; tex.cavity, proud, edge, facing, noise as on anything (topic textures).
+Litter: c.meld(solid.scatter([leaf, twig], on=ground, n=70, scale=(.8, 1.3)), join=.0004, mark="leaf"), baked in with the rest.
 It is thinned, unwrapped and baked by done(). About 15 s the first time; another colour a second.
