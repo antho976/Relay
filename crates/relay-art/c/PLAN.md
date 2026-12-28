@@ -340,6 +340,9 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
 - A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
+- figure, memory: recipes/saint.star takes over 9 GB in the C where the Rust says about 2 (what is made on the way is kept until the figure is done), so it was stopped and is not held against the Rust.
+- service, an export after its build in another process (`--local`): figures and most assets are made anew, where the Rust takes them from its disk: acting.star 50 s for 1.2 s, rooms.star 308 s for
+  8.7 s, robots.star 50 s for 2.6 s. Figures are not kept by a daemon either. What comes out is the same, byte for byte. The first thing to mend for whoever works with the tool.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
