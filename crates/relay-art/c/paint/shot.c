@@ -180,8 +180,7 @@ static Stage stage_of(Mem *m, const ShotOf *f, ShotShow show, unsigned threads) 
     }
     Box3 box = {0};
     if (!mesh_box(mesh, &box)) box = (Box3){0};
-    Bvh tree = bvh_new(m, mesh_tri3s(m, mesh->at, mesh->corners), threads);
-    s.tree = bvh_wide(m, &tree, threads);
+    s.tree = bvh_wide_over(m, mesh_tri3s(m, mesh->at, mesh->corners), threads);
     s.lift = len(sub(box.hi, box.lo)) * 2e-5f + 1e-5f;
     return s;
 }

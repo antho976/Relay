@@ -152,8 +152,7 @@ static Why falls_start(Mem *m, const RWaterFalls *f, const WorldNeeds *needs, Re
     if (why) return why;
     s = mesh_weld(m, &s, 1e-6f, needs->threads);
     q->of = mesh_triangulate(m, &s);
-    Bvh tree = bvh_new(m, mesh_tri3s(m, q->of.at, q->of.corners), needs->threads);
-    q->tree = bvh_wide(m, &tree, needs->threads);
+    q->tree = bvh_wide_over(m, mesh_tri3s(m, q->of.at, q->of.corners), needs->threads);
     if (!mesh_box(&q->of, &q->box)) return "world.falls(on=) is of nothing";
     const float *lo = q->box.lo.c, *hi = q->box.hi.c;
     q->far = (double)(hi[0] - lo[0]) + (double)(hi[1] - lo[1]) + f->wide;

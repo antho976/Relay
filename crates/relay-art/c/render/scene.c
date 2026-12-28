@@ -198,7 +198,7 @@ static void stirs(void *of, size_t from, size_t to) {
 }
 /// Of a thing at each moment, the triangles of which any point ever gets `least` from where it is in the middle. A point that does not
 /// is held there for all it is a corner of, so that no gap opens between what moves and what stands still. `f`: the faces taken.
-static void going_of(Mem *m, const Moments *moments, size_t ti, V3s mid, float least_, Ids f, uint32_t start, Going *out, unsigned threads) {
+static void going_of(Mem *m, Mem *own, const Moments *moments, size_t ti, V3s mid, float least_, Ids f, uint32_t start, Going *out, unsigned threads) {
     size_t many = moments->n, half = many / 2;
     LIST(V3s, V3Lists); LIST(Turn, Turns); LIST(Skin, Skins);
     V3Lists points = {0}; Turns ways = {0}; Skins skins = {0};
@@ -206,11 +206,11 @@ static void going_of(Mem *m, const Moments *moments, size_t ti, V3s mid, float l
     for (size_t k = 0; k < many; k++) {
         const Thing *t = &AT(AT(*moments, k), ti);
         if (t->mesh->at.n != mid.n || t->mesh->corners.n != t0->mesh->corners.n) give_up("one mesh, at different moments");
-        PUSH(m, points, k == half ? mid : points_of(m, t->mesh, &t->xf, threads));
-        PUSH(m, ways, turn_of(&t->xf)); PUSH(m, skins, skin_of(t->mesh));
+        PUSH(own, points, k == half ? mid : points_of(own, t->mesh, &t->xf, threads));
+        PUSH(own, ways, turn_of(&t->xf)); PUSH(own, skins, skin_of(t->mesh));
     }
     Flags moves = {0};
-    SIZED(m, moves, mid.n); FILL(moves, 0);
+    SIZED(own, moves, mid.n); FILL(moves, 0);
     share(mid.n, 4096, threads, stirs, &(Stirs){many, points.p, mid, least_, &moves});
     bool flip = xf_size(&th->xf) < 0.;
     const uint32_t *mat = AT(skins, 0).mat;
@@ -254,6 +254,11 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
     RenderScene s = {.tables = tables, .catch_ = catch_};
     Going going = {0}; Glowing glows = {0}; Kinds kinds = {0};
     const Xf stays = xf_none();
+    // Room for all of them at once: lists of millions that grow lie there twice.
+    size_t count = 0;
+    for (size_t i = 0; i < things.n; i++) count += AT(things, i).mesh->corners.n / 3;
+    SIZED(m, s.tris, count); SIZED(m, s.faces, count);
+    s.tris.n = s.faces.n = 0;
     // What is there many times comes after all that is there once, in its own space.
     for (int pass = 0; pass < 2; pass++) for (size_t ti = 0; ti < things.n; ti++) {
         const Thing *t = &AT(things, ti);
@@ -267,14 +272,17 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
         // How dense the hair is of what is there many times nothing tells.
         if (!once) for (size_t i = first; i < s.mats.n; i++) AT(s.mats, i).hair = false;
         const Xf *xf = once ? &t->xf : &stays;
-        V3s points = points_of(m, t->mesh, xf, threads);
+        Mem made;
+        mem_open(&made);
+        V3s points = points_of(&made, t->mesh, xf, threads);
         Make w = {.t = t, .skin = skin_of(t->mesh), .points = &points, .way = turn_of(xf), .flip = xf_size(xf) < 0., .bare = !own, .first = (uint32_t)first, .mats = &s.mats};
-        SIZED(m, w.out, t->mesh->corners.n / 3);
+        SIZED(&made, w.out, t->mesh->corners.n / 3);
         share(w.out.n, 1024, threads, make, &w);
         size_t start = s.tris.n;
         Ids taken = {0};
-        for (size_t i = 0; i < w.out.n; i++) if (w.out.p[i].is) { PUSH(m, s.tris, w.out.p[i].tri); PUSH(m, s.faces, w.out.p[i].face); PUSH(m, taken, (uint32_t)i); }
-        if (moments.n > 1 && once) going_of(m, &moments, ti, points, least_, taken, (uint32_t)start, &going, threads);
+        for (size_t i = 0; i < w.out.n; i++) if (w.out.p[i].is) { PUSH(m, s.tris, w.out.p[i].tri); PUSH(m, s.faces, w.out.p[i].face); PUSH(&made, taken, (uint32_t)i); }
+        if (moments.n > 1 && once) going_of(m, &made, &moments, ti, points, least_, taken, (uint32_t)start, &going, threads);
+        mem_close(&made);
         // Nothing painted: no stain, no wear.
         if (!w.skin.color) for (size_t i = first; i < s.mats.n; i++) { Material *a = &AT(s.mats, i); a->tint = a->wear.is = a->dirt.is = false; }
         for (size_t k = first; k < s.mats.n; k++) {
@@ -285,10 +293,14 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
             if (a->glass > 0.f && !a->thin && !a->water) {
                 LIST(bool, Bools);
                 Bools mine = {0};
-                SIZED(m, mine, n);
+                Mem own_;
+                mem_open(&own_);
+                SIZED(&own_, mine, n);
                 float reach = 0.f;
                 for (size_t i = 0; i < n; i++) { mine.p[i] = faces[i].mat == k; for (int c = 0; c < 9; c++) reach = mostf(reach, fabsf(tris[i].p[c / 3].c[c % 3])); }
-                if (!scene_closes(m, tris, mine.p, n, reach)) {
+                const bool closes = scene_closes(&own_, tris, mine.p, n, reach);
+                mem_close(&own_);
+                if (!closes) {
                     PUSH(m, s.notes, say(m, a->name, " is glass on a surface that does not close, so it is drawn as a thin pane; close it, or say thin=True"));
                     material_as_pane(a);
                     continue;
@@ -389,8 +401,7 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
     s.lights = light_all(m, list, sorted, world, begin, of);
     for (size_t i = 0; i < s.faces.n; i++) s.asks |= !s.faces.p[i].seen;
     for (size_t i = 0; i < s.mats.n; i++) s.asks |= s.mats.p[i].holes != HOLES_NONE || s.mats.p[i].glass > 0.f;
-    Bvh b = bvh_new(m, (Tri3s){s.tris.p, first, first}, threads);
-    s.tree = bvh_wide(m, &b, threads);
+    s.tree = bvh_wide_over(m, (Tri3s){s.tris.p, first, first}, threads);
     return s;
 }
 
