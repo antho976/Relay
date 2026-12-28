@@ -29,11 +29,13 @@ def read(p):
         return f.read()
 
 
-def dict_of(words):
+def dict_of(words, plain=()):
     with open(to + ".dict", "w") as f:
         for w in sorted(set(words)):
             if 0 < len(w) <= 60:
                 f.write('"' + "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "".join(f"\\x{b:02x}" for b in c.encode()) for c in w) + '"\n')
+        for b in plain:         # that are no text
+            f.write('"' + "".join(f"\\x{c:02x}" for c in b) + '"\n')
 
 
 def png(kind, bits, laced, wide=13, high=9):
@@ -99,6 +101,39 @@ def glbs():
         "animations": [{"name": "Walk", "samplers": [{"input": times, "output": turns}, {"input": times, "output": moves, "interpolation": "STEP"}], "channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}, {"sampler": 1, "target": {"node": 2, "path": "translation"}}]}]}, data)
 
 
+def looked_glbs():
+    """Each with one more of what a surface can say of its look, and the rarer ways to say a mesh."""
+    data, views, acc = b"", [], []
+    def view(b):
+        nonlocal data
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(b)})
+        data += b + b"\0" * (-len(b) % 4)
+        return len(views) - 1
+    def add(b, kind, comp, count, **more):
+        acc.append({"bufferView": view(b), "componentType": comp, "count": count, "type": kind, **more})
+        return len(acc) - 1
+    at = add(struct.pack("<15f", 0, 0, 0, 1, 0, 0, 1, 1, .2, 0, 1, 0, .5, .5, .6), "VEC3", 5126, 5)
+    uv = add(struct.pack("<10H", 0, 0, 65535, 0, 65535, 65535, 0, 65535, 32768, 32768), "VEC2", 5123, 5, normalized=True)
+    col = add(struct.pack("<15f", *[.5, 1, .25] * 5), "VEC3", 5126, 5)
+    wide = add(struct.pack("<9I", 0, 1, 4, 1, 2, 4, 2, 3, 4), "SCALAR", 5125, 9)
+    small = add(bytes([0, 1, 4, 2, 3, 0]), "SCALAR", 5121, 6)
+    pics = [view(b) for b in (png(6, 8, 0), png(2, 8, 1), png(3, 4, 0), png(0, 16, 0, 16, 16))]
+    images = [{"bufferView": v, "mimeType": "image/png"} for v in pics]
+    attributes = {"POSITION": at, "TEXCOORD_0": uv, "COLOR_0": col}
+    base = {"asset": {"version": "2.0"}, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}], "textures": [{"source": i} for i in range(3)] + [{"extensions": {"EXT_texture_webp": {"source": 3}}}], "images": images, "scene": 0}
+    moved = {"extensions": {"KHR_texture_transform": {"offset": [.25, -.5], "scale": [2, 3], "rotation": .5}}}
+    whole = {"name": "Skin", "doubleSided": True, "alphaMode": "MASK", "alphaCutoff": .3, "emissiveFactor": [1, .5, 0], "normalTexture": {"index": 1, "scale": .5, **moved}, "emissiveTexture": {"index": 2}, "occlusionTexture": {"index": 3},
+        "pbrMetallicRoughness": {"baseColorFactor": [.5, .6, .7, .8], "metallicFactor": .5, "roughnessFactor": .4, "baseColorTexture": {"index": 0, **moved}, "metallicRoughnessTexture": {"index": 3}}}
+    for m in (whole, {**whole, "alphaMode": "BLEND", "extras": {"relay": {"soft": .0025, "soft_on": 2, "other": [1, 0, 0], "hair": {"coat": True}}, "relay_grain": {"library": 1, "texture": 0, "metres": .2, "strength": 1}}},
+              {**whole, "extras": {"relay": {"fur": {}, "hair": {"dense": 2, "shine": 1, "wet": .5, "thin": .1}}}},
+              {"name": "Glass", "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1}, "KHR_materials_ior": {"ior": 1.4}, "KHR_materials_volume": {"thicknessFactor": .1, "attenuationDistance": .5, "attenuationColor": [1, .5, .5]}, "KHR_materials_clearcoat": {"clearcoatFactor": 1, "clearcoatRoughnessFactor": .1},
+                  "KHR_materials_sheen": {"sheenColorFactor": [.1, .2, .3]}, "KHR_materials_specular": {"specularFactor": .5}, "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": .5}, "KHR_materials_emissive_strength": {"emissiveStrength": 4},
+                  "KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [1, 1, 1, 1], "diffuseTexture": {"index": 0}}}}, {"name": "Head"}):
+        yield glb({**base, "materials": [m, {"name": "Rusty steel"}], "meshes": [{"name": "SM_A", "primitives": [{"attributes": attributes, "indices": wide, "material": 0}, {"attributes": attributes, "indices": small, "material": 1}]}], "nodes": [{"mesh": 0, "matrix": [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]}], "scenes": [{"nodes": [0]}]}, data)
+    for mode in (5, 6):
+        yield glb({**base, "materials": [whole], "meshes": [{"primitives": [{"attributes": attributes, "mode": mode, "material": 0}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}]}, data)
+
+
 def by_pil(kinds):
     try:
         from PIL import Image
@@ -138,11 +173,14 @@ elif of == "picture":
     for b in pngs():
         put(b)
     by_pil([("WEBP", {"quality": 60}), ("WEBP", {"lossless": True}), ("JPEG", {"quality": 60}), ("JPEG", {"progressive": True}), ("JPEG", {"subsampling": 2, "restart_marker_blocks": 2})])
-    dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT", "\\xff\\xda"])
+    dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT"], [b"\xff\xda", b"\xff\xc0", b"\xff\xc2", b"\xff\xc4", b"\xff\xdb", b"\xff\xdd", b"\xff\xd0", b"\xff\xd9", b"\xff\xee\0\x0eAdobe"])
 elif of in ("glb", "model"):
     for b in glbs():
         put(b)
     if of == "model":
+        for b in looked_glbs():
+            put(b)
+        put(read(os.path.join(top, "tests/c_fig/body.fbx")))
         tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
         put(bytes(80) + struct.pack("<I", 3) + tri * 3)
         put("solid a\n" + "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1e0 .5\nendloop\nendfacet\n" * 2 + "endsolid a\n")

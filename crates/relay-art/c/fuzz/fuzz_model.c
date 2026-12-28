@@ -1,7 +1,9 @@
 // A model a recipe reads: `solid.file`'s .glb, and an .stl (model/import.c), and `solid.adopt`'s with its pictures (c/adopt).
-#include "fuzz/fuzz.h"
+#define OWN_CHANGES
+#include "fuzz/fuzz_file.h"
 #include "model/model.h"
 #include "adopt/in.h"
+size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most_, unsigned seed) { return file_changed(p, n, most_, seed); }
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Mem m;
     mem_open(&m);
@@ -21,7 +23,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         Mesh body;
         why = adopt_body(&m, a, &(AdoptAsk){.path = "x", .up = "z", .front = "-y", .loose = .01}, 1, &body, NULL);
         if (why && !*why) give_up("refused without a reason");
-        (void)adopt_lit(a, 1);
+        // Its light takes seconds whatever the file: of a few only.
+        uint8_t few = 0;
+        for (size_t i = 0; i < n; i++) few = (uint8_t)(few * 31 + p[i]);
+        if (few < 6) (void)adopt_lit(a, 1);
         for (int k = 0; k < 9; k++) {
             AdoptSpot s;
             adopt_spot(a, v3((float)(k % 3) / 2.f, (float)(k / 3) / 2.f, .5f), 1.f, v3(0.f, 0.f, 0.f), &s);

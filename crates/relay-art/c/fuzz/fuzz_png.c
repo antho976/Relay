@@ -1,6 +1,8 @@
 // PNG, as the file has it and as four bytes a pixel.
-#include "fuzz/fuzz.h"
+#define OWN_CHANGES
+#include "fuzz/fuzz_file.h"
 #include "file/png.h"
+size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most_, unsigned seed) { return file_changed(p, n, most_, seed); }
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Mem m;
     mem_open(&m);

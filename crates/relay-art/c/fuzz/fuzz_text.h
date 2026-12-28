@@ -6,7 +6,7 @@
 __attribute__((weak)) size_t LLVMFuzzerMutate(uint8_t *p, size_t n, size_t most);        // not there when a find is played
 #endif
 static bool part_of_word(uint8_t c) { return (c >= '0' && c <= '9') || c == '.' || c == '_' || (c | 32) - 'a' < 26u; }
-size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most, unsigned seed) {
+static size_t text_changed(uint8_t *p, size_t n, size_t most, unsigned seed) {
     static const char *const ODD[] = {"0", "-0.0", "-1", "1", "2", "3", ".5", "1e-9", "1e-300", "1e300", "1e18", "1e9", "4294967295", "4294967296", "2147483647", "2147483648", "-2147483649", "9223372036854775807", "9223372036854775808", "65535", "65536",
         "100000", "float(\"nan\")", "float(\"inf\")", "-float(\"inf\")", "None", "True", "[]", "()", "{}", "\"\"", "\"x\"", "(0, 0, 0)", "(1, 1, 1)", "[0] * 100000", "[(0, 0, 0)] * 3", "(0, 0)"};
     if (seed % 3 || !n) return LLVMFuzzerMutate(p, n, most);
@@ -23,3 +23,6 @@ size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most, unsigned seed)
     memcpy(p + from, with, k);
     return n - (to - from) + k;
 }
+#ifndef OWN_CHANGES         // a target that says itself how its bytes are changed
+size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most, unsigned seed) { return text_changed(p, n, most, seed); }
+#endif
