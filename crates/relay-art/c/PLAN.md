@@ -274,6 +274,7 @@ rooms, skies and places for a recipe's calls, and `room_grow` is `ModelNeeds.oth
   picture, where the Rust's cache has one mesh for both. Their times 1.7 to 3.7 times the Rust's (the two not at once, the PC full), exports of dusk and wood 2.2 times.
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
+- figure, memory: recipes/saint.star takes over 9 GB in the C where the Rust says about 2 (what is made on the way is kept until the figure is done), so it was stopped and is not held against the Rust.
 - figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
 Where hide, graft and beast are not the Rust, on purpose: marks on a skin are printed as their key (the Rust prints all of them); graft_add on a
 figure that is not of triangles stops; more than 2^32 marks on a skin stop. As in the Rust, a mark as wide as a hand among fine ones is held by
