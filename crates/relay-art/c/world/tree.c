@@ -157,8 +157,8 @@ static Wood wood_of(Mem *m, const RTree *s, const Habit *h) {
         if (r < 1. && NEXT(d) < 0.25 + 0.75 * r * r) PUSH(m, pull, p);
     }
     for (size_t i = 0; i < h->stems; i++) {
-        // Up through the bare part, wandering.
-        double a = TAU64 * (double)i / (double)h->stems + FROM(d, -0.4, 0.4), out = h->stems > 1 ? wide_ * 0.10 : 0., top = high * h->leader; D3 foot = d3(cos(a) * out, sin(a) * out, 0.), up = h->stems > 1 ? dway(d3(cos(a) * 0.6, sin(a) * 0.6, 1.)) : d3(0., 0., 1.);
+        // Up through the bare part, wandering. With no bare part at all a flat crown has a trunk of one step still, or its places are 0 / 0.
+        double a = TAU64 * (double)i / (double)h->stems + FROM(d, -0.4, 0.4), out = h->stems > 1 ? wide_ * 0.10 : 0., top = h->leader > 0. ? high * h->leader : step; D3 foot = d3(cos(a) * out, sin(a) * out, 0.), up = h->stems > 1 ? dway(d3(cos(a) * 0.6, sin(a) * 0.6, 1.)) : d3(0., 0., 1.);
         size_t at = wood_put(m, &w, foot, w.p.n), n = many_of(most(ceil(top / step), 2.));
         for (size_t j = 1; j <= n; j++) {
             double z = top * (double)j / (double)n, sway = h->gnarl * high * 0.05 * pow(z / top, 0.8) * (h->twist > 0. ? 1.9 : 1.), x = z / high * 3.1 + (double)i * 7.3; D3 c = leans(&q, z * up.c[2]);

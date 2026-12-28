@@ -1,15 +1,15 @@
 // Fire as a light: how much burns in each place of it, so that a path aims for where it burns and a wall right beside a flame is lit
 // by that flame's own shape. The C of src/render/flame.rs.
 //
-// Its places are few (some thirty up its height, each with the mean of what burns there) and lie in FLAME_PARTS parts or so that give as much
+// Its places are few (some thirty up its height, each with the mean of what burns there) and lie in FLAME_PARTS parts at most that give as much
 // each. From a point a part is chosen by what it could give there, then a place in it by what it gives, then a point in the place. Near
 // by, where one point of a fire is nearly all there is to see, that is a poor way; there what a path finds by itself along its line
 // through the fire counts (volume.c), and the two share by the chance each had.
 #pragma once
 #include "render/aim.h"
 
-/// Halved until there are FLAME_PARTS or more: seven that all can be halved once more are FLAME_MOST. Only the first FLAME_PARTS are aimed for.
-enum { FLAME_PARTS = 8, FLAME_MOST = 14 };
+/// Halved until there are FLAME_PARTS, or none can be halved.
+enum { FLAME_PARTS = 8 };
 typedef struct { V3 at; float r2, gives; size_t from, to; } FlamePart;      // what it gives each way; its places among all of them
 typedef struct { V3 lo, glow; float sum; } FlamePlace;                      // what a metre of it gives; what its part gives up to here, of all it does
 typedef struct { float odds; uint8_t part; } FlameOdds;
@@ -20,7 +20,7 @@ typedef struct {
     float wide;                  // how wide a place is
     size_t n[3];
     FlamePlaces places;
-    FlamePart part[FLAME_MOST];
+    FlamePart part[FLAME_PARTS];
     size_t parts;
     FlameOddss odds;             // of each place of its box, the chance of a point there once its part is chosen, and that part
     float deep;                  // how far through it a way goes, about

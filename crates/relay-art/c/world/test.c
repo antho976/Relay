@@ -100,8 +100,22 @@ static void rooted(void) {
     volatile double half = 0.5;
     for (size_t i = 0; i < COUNT(ROLLS); i++) if (grove_out(ROLLS[i], false) != pow(ROLLS[i], half)) give_up("a flat crown's roll is not rooted as the Rust roots it");
 }
+/// A flat crown with no bare trunk under it had a trunk of no height, and places that were 0 / 0.
+static void bare(void) {
+    static const char *const FLAT[] = {"umbrella", "giant"};
+    for (size_t i = 0; i < COUNT(FLAT); i++) for (uint8_t part = 0; part < (i ? 1 : 2); part++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        const RGrown g = {.what = {.is = GROWN_KIND_TREE, .tree = {.kind = recipe_words(FLAT[i]), .high = 14., .wide = 18.9, .seed = 6, .leaves = 1., .own.clear = {true, 0.}}}, .part = part, .level = 1};
+        const WorldNeeds needs = {NULL, 2, NULL, thinned};
+        Mesh out = {0};
+        if (wild_grow(m, &g, &needs, &out)) give_up("no tree without a bare trunk");
+        for (size_t p = 0; p < out.at.n; p++) if (!(len(AT(out.at, p)) < 100.f)) give_up("a tree has places that are none");
+        mem_close(m);
+    }
+}
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "kinds"; int n = argc > 2 ? atoi(argv[2]) : 100;
-    if (!strcmp(what, "kinds")) { rooted(); kinds(); } else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
+    if (!strcmp(what, "kinds")) { rooted(); bare(); kinds(); } else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
     return 0;
 }

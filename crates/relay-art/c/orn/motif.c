@@ -147,7 +147,8 @@ static void plait(Mem *m, const Laid *l, float count, float half, float r, size_
 
 void motif_band(Mem *mem, const char *kind, V2s line, bool shut, float wide, float half, uint32_t seed, Strokes *out) {
     float r = wide / 2.f, all = line2_long(line, shut);
-    if (!line.n || all < wide) return;
+    // Narrower than a quarter of the lines it is drawn with it is no band, and next to nothing wide it would be repeated without end.
+    if (!line.n || all < wide || !(wide >= half * 0.25f)) return;
     size_t fine = within_n(at_f(ceilf(all / mostf(r * 0.12f, half * 0.8f))), 16, 60000);
     Mem own;
     mem_open(&own);

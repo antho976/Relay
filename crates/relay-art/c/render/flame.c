@@ -44,7 +44,8 @@ Flame *flame_new(Mem *mem, V3 lo, float wide_, const size_t n[3], V3s burns) {
         for (size_t c = 0; c + 1 < many; c++) {
             size_t from = SPOT(cuts, c), len_ = SPOT(cuts, c + 1) - from;
             Some *part = SPAN(some, from, len_);
-            if (len_ > 1) {
+            // Never more parts than can be aimed for: a fire that burns mostly in one place, which cannot be halved, came to 9 and more.
+            if (len_ > 1 && more + (many - 1 - c) <= FLAME_PARTS) {
                 V3 a = v3(FLT_MAX, FLT_MAX, FLT_MAX), b = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
                 for (size_t i = 0; i < len_; i++) { V3 q = at(&box, part[i].i); a = lower(a, q); b = upper(b, q); }
                 int k = 0;

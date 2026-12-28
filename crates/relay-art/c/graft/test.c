@@ -1,6 +1,6 @@
 // Horns, maws, eyes and crusts put on bodies of tubes, with no Rust round them, for the tools check.sh has.
 //   test all <threads> <seed>   test bad <threads> <seed>: bodies with numbers that are none, recipes past their ends
-//   test far <threads> <seed>: a crust on bodies so far off that no number of boxes says where
+//   test far <threads> <seed>: a crust on bodies so far off that no number of boxes says where, or with one point there
 // run: all 1 1
 // run: all 3 2
 // run: bad 1 3
@@ -23,7 +23,7 @@ int main(int n, char **a) {
         Mem own, *m = &own;
         mem_open(m);
         Figure f = tubes(m, bad, bad);
-        if (far) for (size_t i = 0; i < f.mesh.at.n; i++) AT(f.mesh.at, i).c[0] = 1e10f;
+        if (far) for (size_t i = 0; i < f.mesh.at.n; i++) if (body % 2 || !i) AT(f.mesh.at, i).c[0] = 1e10f;
         HideFace own_face = face(head_of(m, &f));
         V3s was = {0};
         SIZED(m, was, f.mesh.at.n);
