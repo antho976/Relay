@@ -3,6 +3,7 @@
 // word for each thing that is well, what is said twice. A finding is one line: what is wrong, where, what to do. `--full` or RELAY_ART_FULL=1: all of it.
 #include "base/vec.h"
 #include "service/in.h"
+#include "check/check.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -277,6 +278,24 @@ static Tree *fails(Lean *l, const Tree *v) {
     }
     return o;
 }
+/// Whether something found has a place, and whose it is: the first that stops an export, of a file any at all.
+static bool placed(Mem *m, const Tree *t, bool any, const char **whose_) {
+    static const char *const NAMES[] = {"asset", "figure", "name"};
+    V3 at;
+    Text w;
+    // Of a file each finding is a line already.
+    if (any && jot_word(t, &w)) return check_place(jot_word_of(m, w), &at);
+    if (is_finding(t)) {
+        const char *said = text_at(m, t, "message");
+        const Tree *is = jot_get(t, "at");
+        return (any || jot_is(jot_get(t, "severity"), "error")) && ((said && check_place(said, &at)) || (is->kind == JSON_LIST && is->n));
+    }
+    for (size_t i = 0; (t->kind == JSON_LIST || t->kind == JSON_OBJECT) && i < t->n; i++) if (placed(m, t->p[i].is, any, whose_)) {
+        for (size_t k = 0; !*whose_ && k < 3; k++) *whose_ = text_at(m, t, NAMES[k]);
+        return true;
+    }
+    return false;
+}
 static bool echoed(const Lean *l, const char *key, Text w) {
     static const char *const FILES[] = {"path", "recipe"};
     if (jot_is(jot_get(l->req, key), jot_word_of(l->m, w))) return true;
@@ -318,6 +337,11 @@ Tree *service_lean(Mem *m, const Tree *req, const Tree *v, bool seen, bool mcp) 
     if (jot_no(jot_get(v, "ok")) || !mcp) jot_set(m, o, "ok", jot_copy(m, jot_get(v, "ok")));
     for (size_t i = 0; i < thin->n; i++) jot_set_text(m, o, thin->p[i].key, thin->p[i].is);
     if (found->kind == JSON_LIST && !found->n) jot_set(m, o, "findings", jot_list(m));
+    // How to see where, when something is wrong: no picture is made unasked.
+    const bool file = l.file && duty_figure_file(l.file), checks = !strcmp(l.op, "check") || !strcmp(l.op, "build");
+    const char *whose_ = NULL;
+    uint64_t failed = 0;
+    if (checks && (file || jot_no(jot_get(v, "ok")) || (jot_u64(jot_get(v, "failed"), &failed) && failed)) && placed(m, file && jot_get(v, "findings")->n ? jot_get(v, "findings") : v, file, &whose_)) jot_set(m, o, "see_where", !file && whose_ ? jot_say(m, "art_view asset=\"%s\" overlay=\"faults\"", whose_) : jot_say(m, "art_view overlay=\"faults\""));
     if (!o->n) jot_set(m, o, "ok", jot_bool(m, true));
     return o;
 }

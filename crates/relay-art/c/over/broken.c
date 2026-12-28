@@ -910,7 +910,9 @@ RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, con
         case BROKEN_LIMB: what = rig_words(m, "%s hangs on a bone of the other limb, %s of it", name, cm2); fix = "bone= on that part, or more room between the limbs where it is made"; break;
         default: give_up("a kind of what is broken");
     }
-    const char *place_ = rig_words(m, "near %s at (%.2f, %.2f, %.2f)", bone, (double)p.c[0], (double)p.c[1], (double)p.c[2]), *when = c ? rig_words(m, "at %.2f s", (double)((float)s->frame / c->fps)) : "standing";
+    // To a millimetre of what is no larger than a helmet.
+    const int fine = w->k < 0.35f ? 3 : 2;
+    const char *place_ = rig_words(m, "near %s at (%.*f, %.*f, %.*f)", bone, fine, (double)p.c[0], fine, (double)p.c[1], fine, (double)p.c[2]), *when = c ? rig_words(m, "at %.2f s", (double)((float)s->frame / c->fps)) : "standing";
     bool still = s->kind == BROKEN_LOOSE || s->kind == BROKEN_END || s->kind == BROKEN_LIMB, seen = s->view < BROKEN_VIEWS;
     RigFinding o = {.check = s->kind == BROKEN_THROUGH ? "shows" : s->kind == BROKEN_LOOSE || s->kind == BROKEN_END ? "loose" : "torn", .error = bad(w, s), .fix = fix};
     o.message = still ? rig_words(m, "%s, %s", what, place_) : rig_words(m, "%s, %s, %s%s%s%s", what, place_, when, poses > 1 && s->often * 2 >= poses ? ", and most of the time" : "", seen ? ", seen from " : "", seen ? FROM[s->view].name : "");

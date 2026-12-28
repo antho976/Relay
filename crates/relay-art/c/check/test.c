@@ -1,6 +1,8 @@
 // A project's rules and a .glb from elsewhere, by themselves and spoilt, for the tools that find memory errors (check.sh).
 //   test rules <n>             n spoilt art.toml: read, or refused in words
 //   test file <n> <glb ..>     each file, whole and n times spoilt: checked, or its findings say it is none
+//   test places 1              where a finding says it is: read out of its words, and put into them
+// run: places 1
 // run: rules 25000
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
@@ -74,8 +76,50 @@ static void file(int many, const char *path) {
     mem_close(&m);
     printf("%s: %d times, %zu findings\n", path, many + 1, found);
 }
+static void places(void) {
+    static const struct { const char *said; bool is; float at[3]; } OF[] = {
+        {"a hole at (-0.1, 0.02, 3)", true, {-.1f, .02f, 3.f}}, {"the most at [1, 2, -3e-2] of it", true, {1.f, 2.f, -.03f}}, {"walls (down to 5e-07 mm), thin: (0.065, -0.05, 0.203); (1, 1, 1)", true, {.065f, -.05f, .203f}},
+        {"no place (of the whole)", false, {0}}, {"(1, 2)", false, {0}}, {"(1, 2, 3", false, {0}}, {"(1, 2, 3]", false, {0}}, {"(nan, 0, 0)", false, {0}}, {"(1e40, 0, 0)", false, {0}}, {"(1, 2, 3, 4)", false, {0}}, {"((0x1, 1, 1)", false, {0}}, {"(", false, {0}}, {"", false, {0}},
+    };
+    Mem m;
+    mem_open(&m);
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        V3 at = v3(0.f, 0.f, 0.f);
+        const bool is = check_place(OF[i].said, &at);
+        if (is != OF[i].is) SAY("`%s`: %s\n", OF[i].said, is ? "a place" : "no place");
+        for (int k = 0; k < 3; k++) if (is && fabsf(at.c[k] - OF[i].at[k]) > 1e-6f) SAY("`%s`: %g\n", OF[i].said, (double)at.c[k]);
+    }
+    // Two squares, one at x 5, that share one place of their picture: the place is on one of them, and in the words.
+    V3s at = {0};
+    V2s uv = {0};
+    Tris t = {0};
+    static const float ON[4][2] = {{0.f, 0.f}, {1.f, 0.f}, {1.f, 1.f}, {0.f, 1.f}};
+    for (uint32_t q = 0; q < 2; q++) {
+        for (int k = 0; k < 4; k++) PUSH(&m, at, v3(5.f * (float)q + ON[k][0], ON[k][1], 2.f));
+        for (uint32_t k = 0; k < 2; k++) {
+            const uint32_t v[3] = {0, k + 1, k + 2};
+            PUSH(&m, t, ((Tri){{q * 4 + v[0], q * 4 + v[1], q * 4 + v[2]}}));
+            for (int c = 0; c < 3; c++) PUSH(&m, uv, ((V2){{ON[v[c]][0] * .8f + .1f, ON[v[c]][1] * .8f + .1f}}));
+        }
+    }
+    Mesh a = mesh_of_tris(&m, at, t);
+    mesh_set(&m, &a, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = uv});
+    CheckFindings f = {0};
+    PUSH(&m, f, ((CheckFinding){.check = "uv_overlap", .message = "two faces share a place"}));
+    PUSH(&m, f, ((CheckFinding){.check = "budget", .message = "too many"}));
+    Words mats = {0};
+    Maps maps = {0};
+    PUSH(&m, mats, "");
+    check_drawn(&m, &f, &a, &mats, &maps);
+    V3 said;
+    if (!AT(f, 0).has_put || !check_place(f.p[0].message, &said) || fabsf(said.c[2] - 2.f) > 1e-3f) SAY("%s\n", f.p[0].message);
+    if (AT(f, 1).has_put || strcmp(f.p[1].message, "too many")) SAY("%s\n", f.p[1].message);
+    mem_close(&m);
+    printf("%zu places\n", sizeof OF / sizeof *OF);
+}
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "rules")) rules(atoi(argv[2]));
+    else if (argc == 3 && !strcmp(argv[1], "places")) places();
     else if (argc > 3 && !strcmp(argv[1], "file")) for (int i = 3; i < argc; i++) file(atoi(argv[2]), argv[i]);
     else return 2;
     return 0;

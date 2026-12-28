@@ -52,9 +52,16 @@ static void painted(Mem *m, Tree *v, const DutyBody *b, const CheckRules *rules)
         for (size_t k = 0; k < left->n; k++)
             if (jot_find(text, jot_fmt(m, "\"%s\"", left->p[k])) == SIZE_MAX) PUSH(m, told, ((RStuff){.name = jot_t(left->p[k])}));
     }
-    const CheckFindings l = check_maps(m, b->bare, rules, false, &told);
+    CheckFindings l = check_maps(m, b->bare, rules, false, &told);
+    if (l.n) {
+        const FigureMesh is = service_mesh(b->all.is);
+        Words mats = {0};
+        for (size_t i = 0; i < is.many; i++) PUSH(m, mats, is.mats[i]);
+        check_drawn(m, &l, is.mesh, &mats, b->bare);
+    }
     if (l.n) jot_set(m, v, "texture_findings", check_findings(m, &l));
 }
+Tree *duty_figure_said(Duty *a, const DutyBody *b, const CheckRules *rules) { Tree *v = duty_measured(a, b); painted(a->m, v, b, rules); return v; }
 static Tree *build(Duty *a, const char *rel) {
     Mem *m = a->m;
     CheckConfig cfg;

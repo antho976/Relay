@@ -14,3 +14,4 @@ solid.box((1, 1, 1)).soften([(0, 0, .5, .2)], by=.01).pull([((0, 0, .5), (0, 0, 
 solid.clay(seen="right").meld(solid.box((1, 1, 1)), join=0).pull([((0, 0), (.1, 0)), ((.3, .3, .5), (.3, .3, .5))])
 solid.clay().ball((0, 0, 0), 1).move((1, 0, 0)).strokes(.02, .01, .1, n=5)
 solid.clay().ball((0, 0, 0), 1).add(solid.box((1, 1, 1))).bevel(.01)
+solid.clay(unit=.001, fine=.0009).ball((0, 0, 0), 40).strokes((1, 2), .3, (0, 0), n=20)

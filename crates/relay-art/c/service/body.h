@@ -14,6 +14,7 @@ LIST(DutyBody, DutyBodies);
 bool duty_bodies(Duty *a, const char *rel, const Made *of, const Words *only, bool still, DutyBodies *out);
 /// What a build says of one, but for its pictures: made once, and a copy of it.
 Tree *duty_measured(Duty *a, const DutyBody *b);
+Tree *duty_figure_said(Duty *a, const DutyBody *b, const CheckRules *rules);      // build.c: that, and what is wrong with its pictures
 bool duty_sound(const Tree *measured);
 void duty_figure_faults(Duty *a, const Tree *measured, Flaws *out);
 /// Once a recipe: where an Unreal project's agent reads how a body moves and a hand holds. NULL: there is no need to say it.

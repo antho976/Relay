@@ -600,7 +600,16 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     if ((why = cloth_falls(m, o, &b, &r, 0, &none, &fell))) goto done;
     // How far its threads are pulled, before the last touch: that slides the points of an uneven grid along the cloth.
     Reals long_ = {0};
-    for (size_t i = 0; i < b.ties.n; i++) { const Tie *t = &AT(b.ties, i); if (t->k >= f->fabric.stretch * (p.woven ? 0.8 : 0.4)) PUSH(m, long_, dlen(dsub(AT(b.at, t->v[0]), AT(b.at, t->v[1]))) / t->rest - 1.); }
+    D3 tight = {{0., 0., 0.}}, cut_at = tight;
+    double longest = -1.;
+    for (size_t i = 0; i < b.ties.n; i++) {
+        const Tie *t = &AT(b.ties, i);
+        if (!(t->k >= f->fabric.stretch * (p.woven ? 0.8 : 0.4))) continue;
+        const D3 a = AT(b.at, t->v[0]), z = AT(b.at, t->v[1]);
+        const double by = dlen(dsub(a, z)) / t->rest - 1.;
+        PUSH(m, long_, by);
+        if (by > longest) { longest = by; tight = dmul(dadd(a, z), 0.5); }
+    }
     if (long_.n > 1) qsort(long_.p, long_.n, sizeof *long_.p, by_real);
     double stretch = (long_.n ? AT(long_, long_.n * 19 / 20) : 0.) * 100.;
     // ---- a last touch: creases too narrow for its grid faired out, then clear of everything, and never through itself on the way
@@ -639,7 +648,9 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     }
     D3 deep;
     double inside = cloth_put_back(&b, laid, &r.on, self, cloth_inside(&b, b.at, &r.on, &deep, 0., NULL), &deep);
-    size_t crossings = apart_through(m, apart_new(m, n, b.tris, b.seams, 1e-3, f->step, threads), b.at).n;
+    const Pierceds cuts = apart_through(m, apart_new(m, n, b.tris, b.seams, 1e-3, f->step, threads), b.at);
+    size_t crossings = cuts.n;
+    if (crossings) { const Tri c = AT(b.tris, cuts.p[crossings / 2].tri); cut_at = dmul(dadd(dadd(AT(b.at, c.v[0]), AT(b.at, c.v[1])), AT(b.at, c.v[2])), 1. / 3.); }
     p.at = b.at;
     if (w && w->vee) cloth_vee(m, &p);
     ClothSaid said = {.points = p.at.n, .seconds = told(fell.seconds, 100.), .settled = fell.speed[1] < 0.03, .speed_mm = told(fell.speed[1] * 1e3, 10.), .stretch = told(stretch, 10.), .inside_mm = told(inside * 1e3, 10.), .crossings = crossings};
@@ -649,12 +660,12 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     if (fell.speed[1] >= slow && !f->quick && f->wind.c[0] == 0. && f->wind.c[1] == 0. && f->wind.c[2] == 0.)
         find(mem, &said, false, cloth_why(mem, "the cloth still moves at %.0f mm a second after %.1f s", fell.speed[1] * 1e3, fell.seconds), cloth_why(mem, "give it more time: time=%s", solid_real(m, f->time * 2.)));
     // What is blown up is meant to be tight.
-    if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%", stretch), "it is held too far apart, or pulled over something larger than it: cut it larger");
+    if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%, the most at (%.2f, %.2f, %.2f)", stretch, tight.c[0], tight.c[1], tight.c[2]), "it is held too far apart, or pulled over something larger than it: cut it larger");
     if (inside > TOO_DEEP) find(mem, &said, true, cloth_why(mem, "the cloth goes %.1f mm inside what it lies on, at (%.2f, %.2f, %.2f)", inside * 1e3, deep.c[0], deep.c[1], deep.c[2]), cloth_why(mem, "%s, or bevel the sharp edge under it", by_step(m, f)));
     if (crossings > p.tris.n / 100) {
         const RScarf *s = f->cut.is == CUT_SCARF ? f->cut.scarf : NULL;
         uint32_t folds = s ? high_of(high_of(s->folds, 2) - 1, 1) : 0;
-        find(mem, &said, false, cloth_why(mem, "the cloth passes through itself in %zu places", crossings), s ? cloth_why(mem, "more room (w=%.2f) or fewer folds (folds=%u)", most(s->w, 0.6) * 1.15, folds) : cloth_why(mem, "lay it with more room, or %s", by_step(m, f)));
+        find(mem, &said, false, cloth_why(mem, "the cloth passes through itself in %zu places, one at (%.2f, %.2f, %.2f)", crossings, cut_at.c[0], cut_at.c[1], cut_at.c[2]), s ? cloth_why(mem, "more room (w=%.2f) or fewer folds (folds=%u)", most(s->w, 0.6) * 1.15, folds) : cloth_why(mem, "lay it with more room, or %s", by_step(m, f)));
     }
     // As exact as the file it is kept in, so what is read again makes the same bytes.
     for (size_t t = 0; t < p.flat.n; t++) for (int c = 0; c < 3; c++) for (int k = 0; k < 2; k++) { double *x = &AT(p.flat, t).p[c].c[k]; *x = (double)(float)*x; }

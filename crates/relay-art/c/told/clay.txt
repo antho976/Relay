@@ -14,6 +14,7 @@ a.texture({"Bronze": [tex.layer(color="#4d3520", metal=1, rough=.36), tex.layer(
 ```
 solid.clay(unit=1, seen=None, at=(0, 0), tilt=0, fine)   seen="front" (its face to -Y) "back" "left" "right" "top": places are (x right,
   y down, depth to who looks) in `unit` metres, `at` the pixel that is the origin (bottom middle), tilt: degrees the camera looked down.
+  fine: metres between its points; left out it is chosen for the narrowest stroke, down to a 1300th of the size.
   Without seen: (x, y, z). Written along a photograph, a form's places are read off the photograph.
 Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock; to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
   .ball(at, r or (rx, ry, rz), rot)
