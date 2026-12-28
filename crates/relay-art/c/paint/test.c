@@ -237,7 +237,7 @@ static void spoil(const char *path, uint32_t *r) {
     if (next(r) % 2) { if (truncate(path, next(r) % (s.st_size + 1))) SAY("no cut\n"); return; }
     FILE *f = fopen(path, "r+b");
     if (!f) SAY("no file\n");
-    fseek(f, (long)(next(r) % s.st_size), SEEK_SET);
+    fseek(f, (long)(next(r) % (s.st_size ? s.st_size : 1)), SEEK_SET);    // a round before may have cut it to nothing
     fputc((int)next(r) & 255, f);
     fclose(f);
 }
