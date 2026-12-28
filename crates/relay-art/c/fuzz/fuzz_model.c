@@ -20,17 +20,26 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     const AdoptFile *a = adopt_read(&m, p, n, "x", 1, &why);
     if (!a && (!why || !*why)) give_up("refused without a reason");
     if (a) {
-        Mesh body;
-        why = adopt_body(&m, a, &(AdoptAsk){.path = "x", .up = "z", .front = "-y", .loose = .01}, 1, &body, NULL);
-        if (why && !*why) give_up("refused without a reason");
-        // Its light takes seconds whatever the file: of a few only.
+        // Asked in one of many ways, by what the file is; its light takes seconds and a skin made anew long, whatever the file: of a few only.
         uint8_t few = 0;
         for (size_t i = 0; i < n; i++) few = (uint8_t)(few * 31 + p[i]);
+        static const char *const WAYS[] = {"z", "y", "x", "-y", "-x", "-z"};
+        const AdoptAsk ask = {.path = "x", .up = WAYS[few % 6], .front = WAYS[few % 5], .loose = few % 3 ? .01 : 0., .height = few % 4 ? 0. : 1.8, .size = few % 7 ? 0. : .3, .skin = few < 12 ? 1 : 0, .cell = few % 2 ? .25 : 0., .only = few % 9 ? NULL : "Wood"};
+        Mesh body;
+        why = adopt_body(&m, a, &ask, 1, &body, NULL);
+        if (why && !*why) give_up("refused without a reason");
+        if (!why && (why = mesh_wrong(&body))) give_up(why);
         if (few < 6) (void)adopt_lit(a, 1);
+        V3 has[ADOPT_COLOURS];
+        float shares[ADOPT_COLOURS];
+        const size_t many = adopt_colours(a, few < 6 ? 1.f : 0.f, has, shares);
+        for (size_t i = 0; i < many; i++) if (!isfinite(dot(has[i], has[i])) || !isfinite(shares[i])) give_up("a colour that is no number");
+        const AdoptLook look = adopt_look(a);
+        if (!isfinite(dot(look.color, look.color)) || !isfinite(look.rough) || !isfinite(look.metal)) give_up("a mean look that is no number");
         for (int k = 0; k < 9; k++) {
             AdoptSpot s;
             adopt_spot(a, v3((float)(k % 3) / 2.f, (float)(k / 3) / 2.f, .5f), 1.f, v3(0.f, 0.f, 0.f), &s);
-            const V3 c = add(add(adopt_color(a, &s, .01f, 1.f), adopt_lean(a, &s, 0.f)), add(adopt_glow(a, &s, 0.f), adopt_orm(a, &s, 0.f)));
+            const V3 c = add(add(adopt_color(a, &s, .01f, 1.f), adopt_lean(a, &s, .1f)), add(adopt_glow(a, &s, 3.f), adopt_orm(a, &s, 0.f)));
             if (!isfinite(dot(c, c))) give_up("a look that is no number");
         }
         pthread_mutex_destroy(a->lock);

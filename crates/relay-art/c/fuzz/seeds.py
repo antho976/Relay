@@ -38,7 +38,7 @@ def dict_of(words, plain=()):
             f.write('"' + "".join(f"\\x{c:02x}" for c in b) + '"\n')
 
 
-def png(kind, bits, laced, wide=13, high=9):
+def png(kind, bits, laced, wide=13, high=9, before=(), after=()):
     ch = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[kind]
     def rows(w, h):
         out = b""
@@ -52,6 +52,7 @@ def png(kind, bits, laced, wide=13, high=9):
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     more = chunk(b"PLTE", bytes(range(48))) + chunk(b"tRNS", b"\0\x80\xff") if kind == 3 else chunk(b"tRNS", bytes(2 * ch)) if kind in (0, 2) else b""
+    more = b"".join(chunk(t, d) for t, d in before) + more + b"".join(chunk(t, d) for t, d in after)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wide, high, bits, kind, 0, 0, laced)) + more + chunk(b"IDAT", zlib.compress(raw, rng.randrange(10))) + chunk(b"IEND", b"")
 
 
@@ -60,6 +61,10 @@ def pngs():
         for bits in all_bits:
             for laced in (0, 1):
                 yield png(kind, bits, laced)
+    # What may lie before the pixels: words, a background, colours told, a film's first step.
+    yield png(6, 8, 0, before=((b"tEXt", b"key\0words"), (b"zTXt", b"key\0\0" + zlib.compress(b"words")), (b"iTXt", b"key\0\0\0\0\0words"), (b"cICP", bytes((9, 16, 0, 1))), (b"bKGD", bytes(6)), (b"eXIf", b"MM\0*"), (b"gAMA", struct.pack(">I", 45455))))
+    yield png(2, 8, 0, before=((b"acTL", struct.pack(">II", 1, 0)), (b"fcTL", struct.pack(">IIIIIHHBB", 0, 13, 9, 0, 0, 1, 10, 0, 0))))
+    yield png(3, 8, 0, after=((b"bKGD", b"\1"),))
 
 
 def glb(doc, data):
@@ -130,6 +135,18 @@ def looked_glbs():
                   "KHR_materials_sheen": {"sheenColorFactor": [.1, .2, .3]}, "KHR_materials_specular": {"specularFactor": .5}, "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": .5}, "KHR_materials_emissive_strength": {"emissiveStrength": 4},
                   "KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [1, 1, 1, 1], "diffuseTexture": {"index": 0}}}}, {"name": "Head"}):
         yield glb({**base, "materials": [m, {"name": "Rusty steel"}], "meshes": [{"name": "SM_A", "primitives": [{"attributes": attributes, "indices": wide, "material": 0}, {"attributes": attributes, "indices": small, "material": 1}]}], "nodes": [{"mesh": 0, "matrix": [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]}], "scenes": [{"nodes": [0]}]}, data)
+    # Changes to an accessor, a morph, moves along a curve, bones that size, and pictures that lie beside it.
+    rarer = [*acc, {**acc[at], "sparse": {"count": 2, "indices": {"bufferView": len(views), "componentType": 5121}, "values": {"bufferView": len(views) + 1}}}, {"componentType": 5126, "count": 5, "type": "VEC3", "sparse": {"count": 2, "indices": {"bufferView": len(views), "componentType": 5121}, "values": {"bufferView": len(views) + 1}}},
+             {"bufferView": len(views) + 2, "componentType": 5126, "count": 2, "type": "SCALAR"}, {"bufferView": len(views) + 2, "componentType": 5126, "count": 6, "type": "VEC3"}, {"bufferView": len(views) + 2, "componentType": 5126, "count": 2, "type": "SCALAR"}, {"bufferView": len(views) + 2, "componentType": 5120, "count": 5, "type": "VEC4", "normalized": True}]
+    more = bytes([1, 3, 0, 0]) + struct.pack("<6f", 1, 0, .5, 0, 1, .5) + struct.pack("<18f", *[i / 9 for i in range(18)])
+    held = [*views, *({"buffer": 0, "byteOffset": len(data) + a, "byteLength": n} for a, n in ((0, 2), (4, 24), (28, 72)))]
+    k, long = len(acc), len(data) + len(more)
+    moving = {**base, "accessors": rarer, "bufferViews": held, "buffers": [{"byteLength": long}], "materials": [whole]}
+    turned = {"nodes": [{"mesh": 0, "weights": [.5]}, {"children": [0]}], "scenes": [{"nodes": [1]}], "animations": [{"name": "A", "samplers": [{"input": k + 2, "output": k + 3, "interpolation": "CUBICSPLINE"}, {"input": k + 2, "output": k + 4}],
+        "channels": [{"sampler": 0, "target": {"node": 1, "path": "scale"}}, {"sampler": 0, "target": {"node": 0, "path": "translation"}}, {"sampler": 1, "target": {"node": 0, "path": "weights"}}]}]}
+    for where in (k, k + 1):
+        yield glb({**moving, **turned, "meshes": [{"extras": {"targetNames": ["smile"]}, "primitives": [{"attributes": {**attributes, "POSITION": where, "COLOR_1": k + 5}, "indices": wide, "material": 0, "targets": [{"POSITION": k + 1}]}]}]}, data + more)
+    yield glb({**base, "images": [{"uri": "a.png"}] * 4, "materials": [whole], "meshes": [{"primitives": [{"attributes": attributes, "indices": wide, "material": 0}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}]}, data)
     for mode in (5, 6):
         yield glb({**base, "materials": [whole], "meshes": [{"primitives": [{"attributes": attributes, "mode": mode, "material": 0}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}]}, data)
 
@@ -260,6 +277,12 @@ elif of == "kept":
     put(b"\0" + struct.pack("<Q", 2) + lst(b"SM_A.glb\0") + lst(b"glTFabc") + lst(b"B.png\0") + lst(b""))
     put(b"\1" + struct.pack("<6Q4fQ", 2, 2, 2, 1, 1, 1, 0, 0, 0, .1, 0) + lst(bytes(32), 4) + lst(bytes(32), 4) + lst(bytes(4), 4))
     put(b"\2" + struct.pack("<4Qf", 8, 4, 0, 0, 1) + struct.pack("<Q", 1) + lst(b"ab") + struct.pack("<Q", 1) + lst(b"cd") + lst(b"") + lst(b"x") + lst(png(0, 8, 0, 8, 8)) + struct.pack("<Q", 1) + bytes(10) + lst(bytes(32), 32) + b"\0\xff" + struct.pack("<Q", 1) + lst(b"PNG") + struct.pack("<Q", 1) + lst(b"note\0"))
+    # A sculpted mesh of two faces, with a layer of each kind.
+    floats, ids = (lambda *a: struct.pack(f"<{len(a)}f", *a)), (lambda *a: struct.pack(f"<{len(a)}I", *a))
+    layers = [(b"normal", 2, 2, lst(floats(*[0, 0, 1] * 6), 12)), (b"uv", 2, 1, lst(floats(*[.5] * 12), 8)), (b"color", 0, 3, lst(bytes(range(16)), 4)), (b"mat", 1, 4, lst(ids(0, 1), 4)), (b"wear", 0, 0, lst(floats(0, .5, 1, 2), 4))]
+    whole = b"\3" + lst(floats(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1), 12) + lst(ids(0, 3, 6), 4) + lst(ids(0, 1, 2, 0, 2, 3), 4)
+    for some in (layers, layers[:1], []):
+        put(whole + struct.pack("<Q", len(some)) + b"".join(b"\1" + lst(name + b"\0") + struct.pack("<II", by, kind) + rest for name, by, kind, rest in some))
 elif of in ("whole", "hair", "baked", "land"):
     put(b"\0")        # the target writes itself the ones that are well
     put(b"\1")
