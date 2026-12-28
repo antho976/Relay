@@ -228,6 +228,15 @@ static Bytes figure(Mem *m) {
     return b;
 }
 
+/// A .glb that is only what it says: numbers no view holds are zeros.
+static Bytes only_said(Mem *m, const char *json) {
+    Bytes b = {0};
+    uint32_t n = (uint32_t)strlen(json), pad = -n & 3;
+    bytes_put(m, &b, "glTF", 4); bytes_u32(m, &b, 2); bytes_u32(m, &b, 20 + n + pad); bytes_u32(m, &b, n + pad);
+    bytes_put(m, &b, "JSON", 4); bytes_put(m, &b, json, n); bytes_put(m, &b, "   ", pad);
+    return b;
+}
+
 // ---- spoiling
 
 /// The file with one to four things done to it.
@@ -327,6 +336,12 @@ static void all(void) {
     for (int look = 0; look < 5; look++) { Bytes b = model(&m, 9, (GlbLook)look); CHECK(try_glb(b.p, b.n)); }
     Bytes b = figure(&m);
     CHECK(try_glb(b.p, b.n));
+    // Without a scene there are no bones, and a skin of none hung on them all the same: read bare its corners were put by a bone past the end of the list.
+    static const char NO_BONES[] = "{\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"skins\":[{}],\"accessors\":[{\"count\":3,\"type\":\"VEC3\"}]}";
+    b = only_said(&m, NO_BONES);
+    Glb g;
+    Wrong w;
+    CHECK(try_glb(b.p, b.n) && !glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w));
     // A deep one is refused, a small one that says it is large too.
     Bytes deep = {0};
     for (int i = 0; i < 100000; i++) PUSH(&m, deep, '[');

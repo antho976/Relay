@@ -682,6 +682,8 @@ static bool read_in(In *in, const uint8_t *p, size_t n) {
         r->is = (in->bare || r->clips.n) && r->at.n == out->at.n;
         // A skin is where its bones are, whatever node it is in.
         if (r->is && r->skins.n) {
+            // Without a scene there is no bone, and what hangs on none has no place.
+            if (r->at.n && !r->bones.n) return file_wrong(in->w, "the .glb's mesh hangs on a bone it does not have");
             Mem own;
             mem_open(&own);
             at_rest(in, &own);
