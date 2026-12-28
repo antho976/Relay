@@ -1705,7 +1705,7 @@ fn art(args: &[String]) -> Result<u8> {
     match command.status() {
         Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
         Err(e) => {
-            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `cargo install --locked --path crates/relay-art` (it is a workspace of its own)", command.get_program().display());
+            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `crates/relay-art/c/install.sh`", command.get_program().display());
             Ok(1)
         }
     }
