@@ -249,6 +249,7 @@ static void planted(unsigned threads) {
 /// What the second reader found (28 Dec 2026).
 static void again(unsigned threads) {
     Mem own, *m = &own;
+    Told o;
     mem_open(m);
     // A ring that stands on the ground, open above and below: its upper rim is a hole whichever of the two comes first in the file.
     for (int up = 0; up < 2; up++) {
@@ -259,6 +260,17 @@ static void again(unsigned threads) {
         PUSH(m, l, p);
         put(m, up ? "a ring, its upper rim first" : "a ring, its lower rim first", &l, NULL, "hole", v3(0.f, 0.f, .1f), .01f, threads);
     }
+    // One hollow ball among thousands of rivets: its inner wall is right as it is.
+    { Parts l = {0}; Part p = {.name = "a"};
+      ball(m, &p, v3(0.f, 0.f, .3f), .3f);
+      const size_t from = p.tris.n;
+      ball(m, &p, v3(0.f, 0.f, .3f), .28f);
+      for (size_t i = from; i < p.tris.n; i++) { uint32_t *v = p.tris.p[i].v, a = v[1]; v[1] = v[2]; v[2] = a; }
+      for (int i = 0; i < 5200; i++) { const V3 at = v3(.4f + (float)(i % 80) * .02f, (float)(i / 80) * .02f, 0.f); box(m, &p, at, add(at, v3(.005f, .005f, .005f)), 1, false, .1f); }
+      PUSH(m, l, p);
+      const Bytes b = written(m, &l, NULL, false, NULL);
+      told(m, &b, threads, &o);
+      hold(o.s.pieces.n == 5202 && !found(&o, "inside_out"), "the inner wall of a hollow ball is told of as inside out when there are thousands of pieces"); }
     mem_close(m);
 }
 static void spoilt(uint32_t many, unsigned threads) {

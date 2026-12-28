@@ -189,12 +189,13 @@ static void inward(Work *w) {
     Mem *m = w->m;
     const ProbePieces *l = &w->o->pieces;
     ProbeSpots at = {0};
+    size_t looks = 400000000;                           // a second's worth: one of thousands of pieces is looked for in all of them, thousands of them not
     for (size_t i = 0; i < l->n; i++) {
         const ProbePiece *p = &l->p[i];
         if (!p->closed || !(p->volume < 0.)) continue;
         // The inner wall of something hollow is right so: it lies within a closed piece that looks outward.
         bool within_ = false;
-        for (size_t k = 0; k < l->n && !within_ && l->n < 5000; k++) {
+        for (size_t k = 0; k < l->n && !within_ && looks; k++, looks--) {
             const ProbePiece *q = &l->p[k];
             within_ = q->closed && q->volume > -p->volume;
             for (int a = 0; a < 3; a++) within_ = within_ && q->lo.c[a] <= p->lo.c[a] && q->hi.c[a] >= p->hi.c[a];
