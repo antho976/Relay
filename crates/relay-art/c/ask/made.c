@@ -39,7 +39,7 @@ static void shrunk(Mem *m, RTexture *t, uint32_t most_) {
 }
 typedef struct { Mem *m; Mesh *to; } Keeping;
 static void kept(void *of, const Mesh *finished, const RAssetRecipe *a) { const Keeping *k = of; (void)a; *k->to = mesh_copy(k->m, finished); }
-static bool asset(void *of, Mem *m, const char *root, const RTextSpans *read, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
+static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
     MakeTool *t = of;
     RAssetRecipe one = *a;
     RTexture painted;
@@ -50,9 +50,12 @@ static bool asset(void *of, Mem *m, const char *root, const RTextSpans *read, co
     MakeFiles files = {0};
     RSpan at = {0};
     make_needs(&needs, t, t->threads);
-    Why why = make_files(&needs.mem, root, read, &needs.files, &at);
+    Why why = make_files(&needs.mem, root, &r->files, &needs.files, &at);
+    if (!why) why = make_own(t, &needs.mem, root, r, &one, &needs.files, &at);
     if (why) { *wrong = (AskWrong){at.line, at.col, make_say(m, "%s", why), NULL}; make_needs_done(&needs); return false; }
     // Its pictures go in the file, whatever the game gets; and nothing is made that no picture is of.
+    const RAssetRecipe owned = one;
+    a = &owned;
     if (a->texture) {
         painted = *a->texture;
         painted.out = TEX_OUT_GLB;

@@ -33,6 +33,7 @@ struct Built {
     Maps maps;
     Words worn;                 // the materials that have pictures
     Words notes;                // what could not be made of its collision
+    Words came;                 // what was wrong with the files it is made of (make/own.c)
     Bytes glb;
     BuiltFars far;              // sparser versions, the nearest first
     BuiltPieces pieces;         // what it breaks in, each with where it stood

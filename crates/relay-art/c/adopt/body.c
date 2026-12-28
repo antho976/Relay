@@ -102,8 +102,14 @@ static Why bodied(Mem *m, Mem *own, const AdoptFile *f, const AdoptAsk *a, unsig
     told->open = was.open; told->crowded = was.crowded; told->turned = was.flipped + was.inside_out;
     const size_t pieces = pieces_of(own, &welded);
     Mesh whole_, now;
-    const Mend mend = {.loose = a->loose, .close = true, .weld = (double)mostf(size * 2e-5f, 1e-9f)};
+    Mend mend = {.loose = a->loose, .close = true, .weld = (double)mostf(size * 2e-5f, 1e-9f)};
     if ((why = order_mend(own, &welded, &mend, threads, &whole_))) return why;
+    if (a->own && was.open) {
+        // A hole is small beside what it is in. A sheet that is closed from rim to rim is a bag.
+        const Net first = net_bare(own, &welded), after = net_bare(own, &whole_);
+        mend.close = net_area(&after, threads) <= net_area(&first, threads) * 1.15f;
+        if (!mend.close && (why = order_mend(own, &welded, &mend, threads, &whole_))) return why;
+    }
     V3 at;
     const Net first_ = net_bare(own, &whole_);
     const bool closed = net_closed(&first_, threads, &at);
@@ -118,6 +124,7 @@ static Why bodied(Mem *m, Mem *own, const AdoptFile *f, const AdoptAsk *a, unsig
     }
     const Report done = mesh_report(&whole_, threads);
     told->left = closed ? 0 : done.open + done.crowded;
+    if (a->whole && !closed) return solid_why(own, "it is not closed, and its class in art.toml has to be: %zu open edges, the first at [%.4g, %.4g, %.4g]", done.open, (double)done.leak.c[0], (double)done.leak.c[1], (double)done.leak.c[2]);
     // Where in the file each point is, for its look.
     whole_.layers = (Layers){0};
     const AdoptMarks names = adopt_marks(a->path);
@@ -134,6 +141,7 @@ static Why bodied(Mem *m, Mem *own, const AdoptFile *f, const AdoptAsk *a, unsig
     FILL(uv, uv2(0.f, 0.f));
     set_v2(own, &whole_, "uv", BY_CORNER, uv);
     set_f32(own, &whole_, "wear", BY_FACE, zeroes(own, faces_of(&whole_)));
+    if (a->own) { told->now = wide_; *out = mesh_copy(m, &whole_); return NULL; }
     // Up, then its front to where a front is, and then its size.
     Fit fit = {.pivot = "keep", .up = a->up};
     if ((why = order_fit(own, &whole_, &fit))) return why;

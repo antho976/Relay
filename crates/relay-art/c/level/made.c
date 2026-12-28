@@ -16,6 +16,7 @@ LevelMade *level_made(Mem *m, MakeTool *t, const char *root, const RRecipe *r, L
     *wrong = (LevelWrong){0};
     make_needs(&b->needs, t, t->threads);
     Why why = make_files(m, root, &r->files, &b->needs.files, &at);
+    if (!why) why = make_own(t, call_store_of(r)->m, root, r, NULL, &b->needs.files, &at);
     if (why) { *wrong = (LevelWrong){at, recipe_words(why), {0}}; level_made_done(b); return NULL; }
     make_cloths(&b->needs, call_store_of(r));
     b->world = make_world(&b->needs, t->threads);

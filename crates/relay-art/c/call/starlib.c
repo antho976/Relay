@@ -467,7 +467,10 @@ CALL(do_done) {
     }
     if (fine > 1) for (size_t i = 0; i < to->parts.n; i++) to->parts.p[i].shape = recipe_shared(store(s)->m, &to->parts.p[i].shape, fine);
     settled(s, &to->parts, d.tris);
-    if (d.tris.is && !fine) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
+    // Whether a file is so fine that it is thinned is known once it is read (make/own.c), and said then.
+    bool filed = false;
+    for (size_t i = 0; i < to->parts.n; i++) filed |= recipe_filed(&to->parts.p[i].shape);
+    if (d.tris.is && !fine && !filed) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
         grown && tree ? "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away"
         : grown ? "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part"
         : "leave tris= out: a prop keeps what its solids are made with; .fewer(tris=) thins one solid, done(lods=\"auto\") makes sparser ones for far away (ground says it to world.terrain(tris=))");

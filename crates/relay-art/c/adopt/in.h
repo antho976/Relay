@@ -22,7 +22,7 @@ struct AdoptFile {
     Mesh mesh;                           // triangles, z up, in the file's metres
     V3s normal;                          // by corner, each one long
     V2s uv;                              // v up, as the file's reader has them
-    Rgbas tint; bool tinted;             // by corner
+    Rgbas tint; bool tinted, coded;             // by corner
     Ids mat;
     AdoptMats mats;
     Bvh tree;

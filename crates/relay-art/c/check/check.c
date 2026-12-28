@@ -433,6 +433,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
                 sculpted ? "a.texture({\"Mat\": tex.like(..)}) bakes them" : "a.texture({\"Mat\": tex.like(..)}) paints it", WHERE_NONE);
     }
     for (size_t i = 0; i < b->notes.n; i++) tell(&t, "collision", false, b->notes.p[i], "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
+    for (size_t i = 0; i < b->came.n; i++) tell(&t, "file", false, b->came.p[i], !strncmp(b->came.p[i], "done(", 5) ? ".fewer(tris=) thins one solid, or leave tris= out" : r->closed ? "mended: every edge has its two faces now" : "what could be mended is; the rest is to be closed where the file is made", WHERE_NONE);
     if (b->painted) { CheckFindings f = check_maps(m, &b->maps, rules, false, &b->stuffs); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
     bool ok = true;
     for (size_t i = 0; i < t.out.n; i++) ok = ok && !t.out.p[i].error;

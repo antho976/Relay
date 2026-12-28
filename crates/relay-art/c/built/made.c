@@ -125,6 +125,7 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
         Bytes held = {0};
         b->stuffs = stuff_worn(m, a->name, a->texture, &a->stuffs);
         make_cloths_said(needs, m, a, &b->cloth);
+        make_own_said(needs, m, a, &b->came);
         for (size_t i = 0; i < b->pieces.n; i++) if (i < middles.n) b->pieces.p[i].at = middles.p[i];
         built_write(&c.out, &held, b);
         Built *whole_one = NEW(m, Built, {0});

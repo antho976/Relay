@@ -13,6 +13,8 @@ a.hull(size, at, rot)                     # a collision box, for done("boxes")
 a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
   # with a texture() what forge makes comes out light, its fine shape in the pictures; full=True keeps every triangle
   # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
+Your own sculpt, by any program, millions of triangles: np.savez("raw.npz", v=V, f=F, c=RGB) (metres, Z up; c by point, optional) or a .glb, then
+  a.add(solid.file("raw.npz"), "Bronze"); a.done(tris=56000): mended, thinned, unwrapped, its fine form and colours baked; texture() paints it
 Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
 Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
 

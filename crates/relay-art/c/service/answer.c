@@ -34,13 +34,27 @@ void service_close(Service *s) {
     Mem said = s->said;                     // it stands in that itself
     mem_close(&said);
 }
+/// What an asset may have, known before it is made: c/make has no art.toml of its own.
+static void limits(const char *root, const char *asset, uint64_t *budget, bool *closed) {
+    Mem own;
+    mem_open(&own);
+    Bytes text;
+    CheckConfig cfg = check_plain();
+    if (service_read(&own, jot_fmt(&own, "%s/art.toml", root), true, &text) || !check_config(&own, (Text){(const char *)text.p, text.n}, &cfg)) {
+        const CheckRules *rules = check_rules(&cfg, asset);
+        *budget = rules->budget;
+        *closed = rules->closed;
+    }
+    mem_close(&own);
+}
 /// A tool makes one recipe at a time, so each call has its own; a few that nobody works with are kept.
 static MakeTool *take(Service *s, unsigned threads) {
     MakeTool *t = NULL;
     pthread_mutex_lock(&s->lock);
     for (size_t i = 0; i < IDLE_TOOLS && !t; i++) if (s->idle[i].t && s->idle[i].threads == threads) { t = s->idle[i].t; s->idle[i].t = NULL; }
     pthread_mutex_unlock(&s->lock);
-    return t ? t : make_open(&(MakeSet){.threads = threads, .shelf = s->shelf});
+    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf}); t->limits = limits; }
+    return t;
 }
 static void give(Service *s, MakeTool *t, unsigned threads) {
     pthread_mutex_lock(&s->lock);

@@ -67,7 +67,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             const RAdopt *a = &o->adopt;
             const AdoptFile *f = adopt_find(n->kit.adopts, make_word(mem, a->path), &why);
             if (!f) return why ? make_say(mem, "%s: %s", make_word(mem, a->path), why) : "the model it is of was not read";
-            const AdoptAsk ask = {.path = make_word(mem, a->path), .height = a->height, .size = a->size, .up = make_word(mem, a->up), .front = make_word(mem, a->front), .only = a->only.is ? make_word(mem, a->only.v) : NULL, .loose = a->loose, .skin = (int)a->skin, .cell = a->cell};
+            const AdoptAsk ask = {.path = make_word(mem, a->path), .height = a->height, .size = a->size, .up = make_word(mem, a->up), .front = make_word(mem, a->front), .only = a->only.is ? make_word(mem, a->only.v) : NULL, .loose = a->loose, .skin = (int)a->skin, .cell = a->cell, .own = a->own, .whole = a->whole};
             why = adopt_body(mem, f, &ask, by->threads, out, NULL);
             return why ? make_say(mem, "%s: %s", ask.path, why) : NULL;
         }

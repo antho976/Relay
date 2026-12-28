@@ -177,6 +177,11 @@ RU32Opt recipe_usual(const RShape *s);                         // how many trian
 bool recipe_said(const RShape *s);                              // sculpt::said
 bool recipe_fine(const RShape *s, RU32Opt *tris);               // sculpt::fine, whether there is one and its triangles
 RShape recipe_shared(Mem *m, const RShape *s, uint32_t by);     // sculpt::shared, as a new shape
+/// The same shape with what `by` answers for each model of `solid.file()` in it; not of one that a `.fewer()` thins which is not its last step, nor
+/// under what is sculpted where `sculpted` is not said. `top`: true of a whole part.
+typedef RShape (*RecipeRefile)(void *of, const RSolidFile *f, const RShape *as);
+RShape recipe_refiled(Mem *m, const RShape *s, bool top, bool sculpted, RecipeRefile by, void *of);
+bool recipe_filed(const RShape *s);                             // whether there is a model of `solid.file()` in it
 const char *recipe_shape_name(const RShape *s);                 // Shape::name
 
 // ---- the keys of what is kept (key.c)
