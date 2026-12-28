@@ -73,6 +73,11 @@ const char *duty_key(Duty *a, const Built *b);                            // wha
 const BuiltOne *duty_one(const BuiltOnes *l, const char *name);           // NULL
 Tree *duty_told(Mem *m, const char *file, const MakeWrong *w);           // what is wrong with a recipe, as an answer
 bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached);
+typedef struct { const RTile *t; const char *name; Maps *maps; bool cached; } TileOne;
+LIST(TileOne, TileOnes);
+bool duty_tiles(Duty *a, const RRecipe *r, const Words *only, TileOnes *out);   // those of these names, all if there are none; side by side
+LIST(CheckSaid, CheckSaids);
+CheckSaids duty_checked(Duty *a, const Made *of, const CheckConfig *cfg);       // what check_asset says of each of its `ones`; side by side
 bool duty_figure_file(const char *path);
 Tree *duty_maps_told(Mem *m, const Maps *maps);
 const RAssetRecipe *duty_asset(const RRecipe *r, const char *name);       // the first of that name; NULL

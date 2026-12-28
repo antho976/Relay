@@ -167,6 +167,16 @@ static bool same_files(const Maps *a, const Maps *b) {
     return same;
 }
 
+/// The first with the same name.
+static size_t first_of(const Pictureds *l, size_t i) { size_t k = 0; while (k < i && strcmp(AT(*l, k).stem, AT(*l, i).stem)) k++; return k; }
+LIST(SheetFiles, SheetFiless);
+/// The files of each that is the first of its name.
+typedef struct { Mem *m; const Pictureds *of; bool godot; unsigned threads; SheetFiless out; } Besides;
+static void beside_some(void *of, size_t from, size_t to) {
+    Besides *q = of;
+    for (size_t i = from; i < to; i++) if (first_of(q->of, i) == i) AT(q->out, i) = sheet_beside(q->m, AT(*q->of, i).of, q->godot, grain_file, q->threads);
+}
+
 typedef struct { Made made; DutyBodies bodies; Words only; const char *rel, *dir, *target; bool godot, force; Sifted sifted; GodotKit *kit; } Export;
 static bool written(Duty *a, Export *x, Staged *s, Tree **answer);
 Tree *duty_do_export(Duty *a) {
@@ -186,13 +196,9 @@ Tree *duty_do_export(Duty *a) {
     if (!duty_config(a, &cfg) || !service_inside(m, a->root, jot_t(x.dir), &a->wrong)) return NULL;
     x.only = duty_names(a, "assets");
     if (!duty_made(a, x.rel, &x.only, &x.made)) return NULL;
-    const RRecipe *r = x.made.r.recipe;
     Flaws faults = {0};
-    for (size_t i = 0; i < x.made.ones.n; i++) {
-        const BuiltOne *o = &x.made.ones.p[i];
-        CheckSaid c = check_asset(m, o->built, duty_asset(r, o->name), check_rules(&cfg, o->name), a->tool->threads);
-        flaw_in(m, o->name, NULL, check_findings(m, &c.findings), &faults);
-    }
+    const CheckSaids said = duty_checked(a, &x.made, &cfg);
+    for (size_t i = 0; i < said.n; i++) flaw_in(m, x.made.ones.p[i].name, NULL, check_findings(m, &said.p[i].findings), &faults);
     if (!duty_bodies(a, x.rel, &x.made, &x.only, false, &x.bodies)) return NULL;
     for (size_t i = 0; i < x.bodies.n; i++) duty_figure_faults(a, duty_measured(a, &x.bodies.p[i]), &faults);
     if (!duty_brief(a, x.rel, &x.made, &x.only, &faults)) return NULL;
@@ -253,6 +259,20 @@ static bool effects(Duty *a, const Export *x, Staged *s, Tree *out) {
     }
     return true;
 }
+/// The lamps of each asset that shines.
+LIST(PlaceLamps, LampsOf);
+typedef struct { Mem *m; const BuiltOnes *of; unsigned threads; LampsOf out; Flags lit; } Shining;
+static void shining_some(void *of, size_t from, size_t to) {
+    Shining *q = of;
+    for (size_t i = from; i < to; i++) {
+        const Built *b = AT(*q->of, i).built;
+        const PlaceGlows g = level_glows(q->m, &b->glb);
+        bool lit = false;
+        for (size_t k = 0; k < g.n; k++) for (int c = 0; c < 3; c++) lit |= g.p[k].light.c[c] != 0.f;
+        AT(q->lit, i) = lit;
+        if (lit) AT(q->out, i) = stead_lamps(q->m, &b->mesh, &g, q->threads);
+    }
+}
 /// The place itself: where each copy stands, its lights, and its sky. That is left as it was where the same one was written before.
 static bool scene(Duty *a, const Export *x, const LevelAll *level, LevelFiles *files, Tree *manifest) {
     Mem *m = a->m;
@@ -260,12 +280,13 @@ static bool scene(Duty *a, const Export *x, const LevelAll *level, LevelFiles *f
     const char *name = level_scene_name(m, x->rel);
     float low = 0.f;
     PlaceShines shines = {0};
+    Shining s = {.m = m, .of = &x->made.ones, .threads = a->tool->threads};
+    SIZED(m, s.out, x->made.ones.n);
+    SIZED(m, s.lit, x->made.ones.n);
+    share(s.out.n, 1, a->tool->threads, shining_some, &s);
     for (size_t i = 0; i < x->made.ones.n; i++) {
         const BuiltOne *o = &x->made.ones.p[i];
-        const PlaceGlows g = level_glows(m, &o->built->glb);
-        bool lit = false;
-        for (size_t k = 0; k < g.n; k++) for (int c = 0; c < 3; c++) lit |= g.p[k].light.c[c] != 0.f;
-        if (lit) PUSH(m, shines, ((PlaceShine){jot_t(o->name), stead_lamps(m, &o->built->mesh, &g, a->tool->threads)}));
+        if (s.lit.p[i]) PUSH(m, shines, ((PlaceShine){jot_t(o->name), s.out.p[i]}));
         if (recipe_is(r->place->land, o->name)) low = level_low(&o->built->mesh);
     }
     Bytes b;
@@ -293,15 +314,12 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     // For Godot, what its importer does not read goes beside the models (c/godot).
     GodotKit *kit = x->godot ? godot_kit(m, x->target, rel) : NULL;
     Pictureds tiles = {0}, pictures = {0};
-    for (size_t i = 0; i < r->tiles.n; i++) {
-        const RTile *t = &r->tiles.p[i];
-        const char *name = jot_word_of(m, t->name);
-        bool cached;
-        if (!whole && !duty_among(&x->only, name)) continue;
-        Maps *maps = NEW(m, Maps, {0});
-        if (!duty_tile(a, t, maps, &cached)) return false;
-        if (kit) godot_tile(kit, name, maps, t->metres);
-        PUSH(m, tiles, (Pictured){name, maps});
+    TileOnes painted = {0};
+    if (!duty_tiles(a, r, &x->only, &painted)) return false;
+    for (size_t i = 0; i < painted.n; i++) {
+        const TileOne *t = &painted.p[i];
+        if (kit) godot_tile(kit, t->name, t->maps, t->t->metres);
+        PUSH(m, tiles, (Pictured){t->name, t->maps});
     }
     Tree *wears = jot_object(m), *assets = jot_list(m), *pictured = jot_object(m), *manifest = jot_object(m), *fx = jot_list(m);
     for (size_t i = 0; i < out->n; i++) {
@@ -345,16 +363,18 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted) pictures_of(m, &out->p[i].built->maps, x->godot, &pictures);
     for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, x->godot, &pictures);
     for (size_t i = 0; i < tiles.n; i++) PUSH(m, pictures, tiles.p[i]);
+    Besides by = {.m = m, .of = &pictures, .godot = x->godot, .threads = a->tool->threads};
+    SIZED(m, by.out, pictures.n);
+    share(pictures.n, 1, a->tool->threads, beside_some, &by);
     for (size_t i = 0; i < pictures.n; i++) {
         const Pictured *p = &pictures.p[i];
-        size_t k = 0;
-        while (k < i && strcmp(pictures.p[k].stem, p->stem)) k++;
+        size_t k = first_of(&pictures, i);
         // A lamp hung on a body has the pictures of the lamp by itself.
         if (k < i) {
             if (same_files(pictures.p[k].of, p->of)) continue;
             return WRONG(a, "two models would both write %s_*.png with other pictures in them: give one another name, SM_X and SK_X are both X to a picture", p->stem);
         }
-        SheetFiles l = sheet_beside(m, p->of, x->godot, grain_file, a->tool->threads);
+        const SheetFiles l = by.out.p[i];
         Tree *all = jot_list(m), *v = jot_object(m);
         for (k = 0; k < l.n; k++) {
             const char *name = jot_fmt(m, "%s_%s", p->stem, l.p[k].end);
