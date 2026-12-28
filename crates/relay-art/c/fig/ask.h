@@ -10,7 +10,15 @@
 #include "stuff/stuff.h"
 #include "fig/built.h"
 
-struct Hollows; struct HeadLore;
+struct Hollows; struct HeadLore; struct Figure;
+/// What took long to make of a figure, kept for the next time this program starts (paint/shelf.h, by make/figure.c). A thing is known by its kind, by
+/// all that a body is made from in `r`, and by `more`, 32 bytes, of what else it was made from; NULL: of nothing else.
+typedef struct {
+    bool (*had)(void *of, Mem *m, const RFigureRecipe *r, const char *kind, const uint8_t *more, Bytes *out);
+    /// Made since `begun`; written by `fill` if that was long enough ago.
+    void (*keep)(void *of, const RFigureRecipe *r, const char *kind, const uint8_t *more, double begun, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what);
+    double (*now)(void);
+} FigShelf;
 /// What is made elsewhere; fig/body.h has the words for it. `run`: whose recipe it is, for "did you mean".
 typedef struct FigAsk {
     void *of; unsigned threads; Star *run;
@@ -24,6 +32,7 @@ typedef struct FigAsk {
     const StuffHelp *stuffs;
     const FigShop *shop;
     struct FigCloths *cloths;                                               // what falls on its bodies (fig/fallen.h, made of this very ask)
+    const FigShelf *shelf;                                                  // may be NULL: all is made each time
 } FigAsk;
 /// The model in a file of any kind, for who asks for no more of it, and its materials.
 bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out, FigNotes *mats, const char **why);
@@ -33,14 +42,19 @@ LIST(FigFile, FigFiles);
 /// What an answer needs of a figure (src/want.rs). {0}: all its clips; still: none; clips, `many` of them: those with those they start from, or all
 /// when one is not there. Where cloth or hair swings all are made, for how it does in one hangs on the others.
 typedef struct { bool still; const char *const *clips; size_t many; } FigWant;
-struct Figure;
+enum { FIG_ANY_CLIP = 1, FIG_STILL = 2 };
+/// Whether these clips, with those they start from, are all it has.
+bool fig_wants_all(const RFigureRecipe *r, const FigWant *want);
 struct Figure *fig_room(Mem *m);                                        // where one can be put by who does not know what it is
 /// The figure `fig_files` writes as <name>.glb, with its look and all its lists, and its pictures for fig_write. It points into `m` and into what
-/// `ask` keeps. `unmade`: the clips left out, by name. Those two may be NULL.
-bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why);
-/// The same with its sparser versions, `many` of them in `lods`, `lent` what each has of the pictures of what hangs on it (NULL: nothing), and what its
-/// materials are beyond their pictures. `key`: the same only for a figure made of the same, as who asks for it puts there (make/figure.c).
-typedef struct { struct Figure *is, *lods; size_t many; FigMaps maps, *lent; RStuffs worn; uint8_t key[32]; } FigAll;
+/// `ask` keeps; with its sparser versions, `many` of them in `lods`, `lent` what each has of the pictures of what hangs on it (NULL: nothing), and what its
+/// materials are beyond their pictures. `alike`: of one made with all its clips, which less than that comes to the very same. `key`: the same only for a figure made of the same, as who asks for it puts there (make/figure.c).
+typedef struct { struct Figure *is, *lods; size_t many; FigMaps maps, *lent; RStuffs worn; uint8_t key[32]; unsigned alike; } FigAll;
 bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why);
-bool fig_whole_file(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Bytes *glb, FigNotes *unmade, RSpan *at, const char **why);
+/// It alone, where there is room for one (fig_room); one of its sparser versions; it as a .glb.
+void fig_put(struct Figure *out, const FigAll *all);
+const struct Figure *fig_far(const FigAll *all, size_t lod);
+Bytes fig_all_glb(Mem *m, const FigAll *all);
+/// Its body alone, before it has clips and paint.
+bool fig_body_alone(Mem *m, const RFigureRecipe *r, const FigAsk *ask, struct Figure *out, const char **why);
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why);

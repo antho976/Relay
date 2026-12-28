@@ -1,9 +1,10 @@
 // See kept.h. One walk writes and reads (paint/walk.h). What more than one thing of a figure points at, as clips at a hand, a scene or a thing of
 // it, or two materials at one picture, is written once and is one again after.
 //
-// Left out: `sways`, which only the making asks for: what came of them is in `swung`, `chains` and the clips.
+// Left out of a finished one: `sways`, which only the making asks for: what came of them is in `swung`, `chains` and the clips. A body has them.
 #include "dress/harness.h"
 #include "dress/moves.h"
+#include "dress/swing.h"
 #include "dress/swung.h"
 #include "fig/fallen.h"
 #include "fig/kept.h"
@@ -106,7 +107,7 @@ static void hangs(Keep *k, Hangs *h) {
     if (k->io.to) return;
     *h = (Hangs){0};
     if (bone.n != by.n || bone.n % HANGS) k->io.ok = false;
-    if (!k->io.ok) return;
+    if (!k->io.ok || !bone.n) return;
     SIZED(m, *h, bone.n / HANGS);
     for (size_t i = 0; i < bone.n; i++) h->p[i / HANGS].c[i % HANGS] = (Share){bone.p[i], by.p[i]};
 }
@@ -213,12 +214,15 @@ static void clips(Keep *k, Clips *c) {
 
 // ---- the figure
 static void mesh(Keep *k, Mesh *m) { mesh_io(&k->io, m); }
+/// What another part writes, as NUMBERS has a list of bytes, but written where it is to lie: hair is half of all a beast is kept as.
+static size_t part_from(Keep *k) { const uint64_t none = 0; bytes_put(k->io.m, k->io.to, &none, sizeof none); return k->io.to->n; }
+static void part_to(Keep *k, size_t from) { const uint64_t n = k->io.to->n - from; memcpy(&AT(*k->io.to, from - sizeof n), &n, sizeof n); }
 static void groom(Keep *k, const struct Groom **g) {
     const void *p = *g; size_t at = 0; Bytes b = {0};
     if (!first(k, OF_GROOM, &p, 0, &at)) { *g = p; if (!p) k->io.ok = false; return; }
-    if (k->io.to) groom_near_pack(k->io.m, &b, *g);
+    if (k->io.to) { const size_t from = part_from(k); groom_near_pack(k->io.m, k->io.to, *g); part_to(k, from); return; }
     NUMBERS(k, b);
-    if (k->io.to || !k->io.ok) return;
+    if (!k->io.ok) return;
     struct Groom *is = NULL;
     if (!groom_near_unpack(k->io.m, &b, &is)) { k->io.ok = false; return; }
     *g = is;
@@ -297,13 +301,36 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     ONE(k, f->stoop);
     if (k->io.ok && !sound(f, on ? on->joints.n : f->joints.n)) k->io.ok = false;
 }
+/// What stands round a thing that swings, or its sheet: a mesh and what that hangs on, and nothing else. `n`: how many bones there are.
+static void hanging(Keep *k, Figure *f, size_t n) {
+    if (k->io.to && (f->name || f->joints.n || f->mats.n || f->morphs.n || f->clips.n || f->look.materials.n || f->notes.n || f->bare || f->grooms.n || f->fine.n || f->sways.n)) k->io.ok = false;
+    mesh(k, &f->mesh);
+    hangs(k, &f->skin);
+    if (f->skin.n && f->skin.n != f->mesh.at.n) k->io.ok = false;
+    for (size_t i = 0; k->io.ok && i < f->skin.n; i++) for (int c = 0; c < HANGS; c++) if (f->skin.p[i].c[c].bone >= n && f->skin.p[i].c[c].by != 0.f) k->io.ok = false;
+}
+static void sway(Keep *k, struct Sway *s, size_t bones) {
+    SwingSheet *c = &s->s;
+    word(k, &s->name); ONE(k, s->swing.amount); ONE(k, s->swing.bones); flag(k, &s->rope);
+    ONE(k, c->fabric.weight); ONE(k, c->fabric.stretch); ONE(k, c->fabric.shear); ONE(k, c->fabric.bend); ONE(k, c->fabric.air);
+    hanging(k, &c->sheet, bones);
+    mesh(k, &c->whole);
+    ONE(k, c->thick);
+    EACH(k, c->with, l, { NUMBERS(k, l); });
+    NUMBERS(k, c->free); NUMBERS(k, c->place); flag(k, &c->round); flag(k, &c->open); ONE(k, c->size); flag(k, &c->folded);
+    NUMBERS(k, s->nodes); NUMBERS(k, s->thick); ONE(k, s->holder);
+    hanging(k, &s->wall, bones);
+    if (k->io.to || !k->io.ok) return;
+    const size_t points = c->sheet.mesh.at.n;
+    if (c->free.n != points || c->place.n != points || c->with.n != c->whole.at.n || s->thick.n != s->nodes.n || s->holder >= bones) k->io.ok = false;
+    for (size_t i = 0; i < c->with.n; i++) for (size_t j = 0; j < c->with.p[i].n; j++) if (c->with.p[i].p[j].v >= points) k->io.ok = false;
+}
 static void maps(Keep *k, FigMaps *l) {
     EACH(k, *l, x, {
         must(k, &x.material); ONE(k, x.size); flag(k, &x.within);
         const void *p = x.made; size_t at = 0; Bytes b = {0};
         if (first(k, OF_MAPS, &p, 0, &at)) {
-            if (k->io.to) built_maps_write(k->io.m, &b, x.made);
-            NUMBERS(k, b);
+            if (k->io.to) { const size_t from = part_from(k); built_maps_write(k->io.m, k->io.to, x.made); part_to(k, from); } else NUMBERS(k, b);
             if (!k->io.to && k->io.ok) { x.made = built_maps_new(k->io.m, b.p, b.n); if (x.made) met(k, at, x.made, 0); else k->io.ok = false; }
         } else if (!k->io.to) x.made = p;
         // Its pictures are mostly those of the set.
@@ -352,6 +379,25 @@ bool fig_kept(Mem *m, const uint8_t *p, size_t n, FigAll *out, FigNotes *unmade)
     return true;
 }
 
+static void body(Keep *k, Figure *f) {
+    Sways all = f->sways;
+    figure(k, f, NULL);
+    EACH(k, all, s, { sway(k, &s, f->joints.n); });
+    f->sways = all;
+}
+bool fig_body_keep(Mem *m, Bytes *to, const Figure *f) {
+    Keep k = {.io = {.m = m, .to = to, .ok = true}}; Figure one = *f;
+    body(&k, &one);
+    return k.io.ok;
+}
+bool fig_body_kept(Mem *m, const uint8_t *p, size_t n, Figure *out) {
+    Keep k = {.io = {.m = m, .from = {p, n}, .ok = true}}; Figure one = {0};
+    body(&k, &one);
+    if (!k.io.ok || k.io.from.n) return false;
+    *out = one;
+    return true;
+}
+
 /// Word by word: what was something is something, and what was nothing is nothing. A list with nothing in it may have room there and none here.
 static bool there(const void *was, const void *is, size_t n) {
     for (size_t i = 0; i + 8 <= n; i += 8) {
@@ -383,5 +429,12 @@ static bool maps_there(const FigMaps *a, const FigMaps *b) {
 bool fig_kept_all(const FigAll *was, const FigAll *is) {
     bool ok = was->many == is->many && !was->lent == !is->lent && was->worn.n == is->worn.n && figure_there(*was->is, is->is) && maps_there(&was->maps, &is->maps);
     for (size_t i = 0; ok && i < was->many; i++) ok = figure_there(was->lods[i], &is->lods[i]) && (!was->lent || maps_there(&was->lent[i], &is->lent[i]));
+    return ok;
+}
+bool fig_body_kept_all(const Figure *was, const Figure *is) {
+    Figure less = *is;
+    less.sways = (Sways){0};
+    bool ok = figure_there(*was, &less) && was->sways.n == is->sways.n;
+    for (size_t i = 0; ok && i < was->sways.n; i++) ok = there(&was->sways.p[i], &is->sways.p[i], sizeof(struct Sway));
     return ok;
 }

@@ -7,5 +7,9 @@
 bool fig_keep(Mem *m, Bytes *to, const FigAll *a, const FigNotes *unmade);
 /// The same again, all of it in `m`, but for its key. False: they are no figure.
 bool fig_kept(Mem *m, const uint8_t *p, size_t n, FigAll *out, FigNotes *unmade);
+/// A body before it has clips and paint (`fig_body`), with what swings on it.
+bool fig_body_keep(Mem *m, Bytes *to, const struct Figure *f);
+bool fig_body_kept(Mem *m, const uint8_t *p, size_t n, struct Figure *out);
+bool fig_body_kept_all(const struct Figure *was, const struct Figure *is);
 /// Whether nothing of one is missing in the other: for the test, which a part that is neither written nor read would get past otherwise.
 bool fig_kept_all(const FigAll *was, const FigAll *is);

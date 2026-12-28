@@ -1,5 +1,6 @@
 // The body of a figure: src/rig/make.rs `body`, from top to bottom. What cloth does on it is in garb.c.
 #include "fig/body.h"
+#include "fig/kept.h"
 #include "call/figure.h"
 #include "call/worn.h"
 #include "human/grow.h"
@@ -628,5 +629,18 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
     *out = (Figure){0};
     const bool ok = bodied(&own, r, n, out, at, why);
     MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
+    return ok;
+}
+static bool filled(Mem *m, Bytes *to, const void *of) { return fig_body_keep(m, to, of); }
+bool fig_body_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; Mem own; Bytes there;
+    if (!l) return fig_body(m, r, n, out, at, why);
+    mem_open(&own);
+    bool ok = l->had(n->ask->of, &own, r, "body", NULL, &there) && fig_body_kept(m, there.p, there.n, out);
+    mem_close(&own);
+    if (ok) { *at = r->span; return true; }
+    const double begun = l->now();
+    ok = fig_body(m, r, n, out, at, why);
+    if (ok) l->keep(n->ask->of, r, "body", NULL, begun, filled, out);
     return ok;
 }

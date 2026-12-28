@@ -30,12 +30,15 @@ typedef struct {
     const StuffHelp *stuffs;
     uint8_t key[32];                     // of all the figure is made from
     struct FigCloths *cloths;
+    const struct FigAsk *ask;            // whose needs they are; NULL: nobody's, and nothing is kept
 } FigNeeds;
 /// Said where what a figure needs was not handed in, as in a test of c/fig by itself. make/figure.c hands in all of it.
 #define FIG_LATER "not in C yet: "
 
 // ---- body.c
 bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why);
+/// The same, or what an earlier run wrote down of it (FigAsk.shelf).
+bool fig_body_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why);
 /// What hangs plumb from a belt, all of it there: put among what hangs on the figure (hang.c).
 void fig_plumb(Mem *m, Figure *f, size_t joint, size_t up, V3 at, V3 side, V3s pts);
 /// `ask`s way of making the bodies a figure is on: what it needs, before any of it is made. False with what a file is wrong in.
@@ -43,7 +46,7 @@ struct FigAsk;
 bool fig_needs(Mem *m, const RFigureRecipe *r, const struct FigAsk *ask, FigNeeds *out, const char **why);
 // ---- made.c: src/engine.rs, `figure_of`
 /// A figure with its clips, its sparser versions and what its materials are of, as it goes into files.
-typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent; Words unmade;     // clips left out, for none asked for them
+typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent; Words unmade; unsigned alike;     // clips left out, for none asked for them; alike: as FigAll has it
 } FigMade;         // maps: the model's own, of its hair; lent: what a sparser one has, of what hangs on it; NULL: nothing
 /// `want`: which clips.
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why);

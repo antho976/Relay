@@ -130,6 +130,15 @@ static Flags wanted(Mem *m, const RClipRecipes *all, const FigWant *want) {
     }
     return on;
 }
+bool fig_wants_all(const RFigureRecipe *r, const FigWant *want) {
+    Mem own; bool all = true;
+    if (want->still) return false;
+    mem_open(&own);
+    const Flags on = wanted(&own, &r->clips, want);
+    for (size_t i = 0; i < on.n; i++) all &= on.p[i];
+    mem_close(&own);
+    return all;
+}
 static bool clips(Mem *m, const Figure *f, const RClipRecipes *all, Flags on, const FigNeeds *n, Clips *out, RSpan *at, const char **why) {
     Clips made = {0}; Flags is = {0}; size_t left = 0; bool first = true;
     for (size_t i = 0; i < all->n; i++) left += AT(on, i);
@@ -165,7 +174,7 @@ static bool soon(Mem *m, const RFigureRecipe *r, const FigNeeds *n, RSpan *at, c
     RFigureRecipe bare; Ats some; Figure f; RSpan where; const char *bad; bool ok = true; Mem own;
     if (!judge_bare(m, r, &bare, &some)) return true;
     mem_open(&own);
-    if (fig_body(&own, &bare, n, &f, &where, &bad)) for (size_t i = 0; ok && i < some.n; i++) {
+    if (fig_body_once(&own, &bare, n, &f, &where, &bad)) for (size_t i = 0; ok && i < some.n; i++) {
         Clip c;
         if (clipped(&own, &f, &AT(r->clips, some.p[i]), (Clips){0}, n, &c, &where, &bad) || !judge_soon(bad)) continue;
         *at = where; *why = rig_words(m, "%s", bad); ok = false;
@@ -248,7 +257,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     // Everything here that points anywhere and is used after a step: one more of these variables is one more root.
 #define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(made), MEM_ROOT(all), MEM_ROOT(on), MEM_ROOT(sims), MEM_ROOT(hair), MEM_ROOT(*out))
     *out = (FigMade){0};
-    if (!soon(m, r, n, at, why) || !fig_body(m, r, n, &f, at, why)) return false;
+    if (!soon(m, r, n, at, why) || !fig_body_once(m, r, n, &f, at, why)) return false;
     STEP_DONE();
     if (r->texture && !fig_painted(m, r, n, &f, &out->maps, at, why)) return false;
     STEP_DONE();
@@ -266,8 +275,9 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     // In its shoes it stands higher: only now, for all that was fitted was so barefoot.
     if (f.lift != 0.f) { fig_raised(m, &f); for (size_t i = 0; i < shares; i++) fig_raised(m, &out->lods[i]); }
     // Where cloth swings, how it does in one is worked out with all the others.
+    if ((r->draft != DRAFT_IS && f.sways.n) || f.clips.n) out->alike |= FIG_ANY_CLIP;
     on = wanted(m, &r->clips, want);
-    if (want->many && !still && ((r->draft != DRAFT_IS && f.sways.n) || f.clips.n)) FILL(on, 1);
+    if (want->many && !still && out->alike & FIG_ANY_CLIP) FILL(on, 1);
     if (!clips(m, &f, &r->clips, on, n, &made, at, why)) return false;
     STEP_DONE();
     f.blend = (Blends){0};
@@ -285,6 +295,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
         PUSH(m, all, made.p[i]);
     }
     f.clips = all;
+    if (!all.n) out->alike |= FIG_STILL;
     // Of one that stands, not the body's own either.
     if (still) { for (size_t i = 0; i < f.clips.n; i++) PUSH(m, out->unmade, f.clips.p[i].name); f.clips = (Clips){0}; }
     const size_t own = out->unmade.n;
@@ -314,7 +325,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     size_t strips = 0;
     if (fig_hairy(r) && !fig_hair(m, r, n, &f, out->lods, shares, &hair, &strips, at, why)) return false;
     // So is hair, and whether it swings is known now that it has grown.
-    if (out->unmade.n && f.clips.n && r->draft != DRAFT_IS) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) { *again = true; return true; }
+    if (f.clips.n && r->draft != DRAFT_IS) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) { out->alike |= FIG_ANY_CLIP; if (out->unmade.n) { *again = true; return true; } }
     STEP_DONE();
     if (r->done && r->done->tris.is) {
         size_t many = r->done->tris.v > strips + 100 ? r->done->tris.v - strips : 100;
@@ -382,13 +393,14 @@ static bool read_in(Mem *m, Asking *a, Text path, const char **why) {
 /// `a` and what is asked by it, with the bodies that the figure is made on read.
 static bool asking(Mem *m, Asking *a, const RFigureRecipe *r, const FigAsk *ask, FigNeeds *out, const char **why) {
     *a = (Asking){.ask = ask};
-    *out = (FigNeeds){.of = a, .cloths = ask->cloths, .threads = ask->threads, .near = ask->run ? call_near(ask->run) : (NearAsk){0}, .lore = lore, .part = part, .shape = shape, .file = file, .hollows = ask->hollows, .paint = ask->paint, .shop = ask->shop, .stuffs = ask->stuffs};
+    *out = (FigNeeds){.of = a, .ask = ask, .cloths = ask->cloths, .threads = ask->threads, .near = ask->run ? call_near(ask->run) : (NearAsk){0}, .lore = lore, .part = part, .shape = shape, .file = file, .hollows = ask->hollows, .paint = ask->paint, .shop = ask->shop, .stuffs = ask->stuffs};
     return (!r->base || read_in(m, a, r->base->path, why)) && (!r->weights.is || read_in(m, a, r->weights.v, why));
 }
 bool fig_needs(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigNeeds *out, const char **why) {
     size_t cap = 0; Asking *a = mem_grow(m, NULL, &cap, 1, sizeof *a);
     return asking(m, a, r, ask, out, why);
 }
+bool fig_body_alone(Mem *m, const RFigureRecipe *r, const FigAsk *ask, Figure *out, const char **why) { FigNeeds n; RSpan at; return fig_needs(m, r, ask, &n, why) && fig_body_once(m, r, &n, out, &at, why); }
 /// A material's name without what says what it is of (paint/sheet.h, `sheet_bare`).
 static const char *bare_of(const char *name) { static const char *const OF[] = {"SM_", "SK_", "S_", "M_"}; for (size_t i = 0; i < 4; i++) if (!strncmp(name, OF[i], strlen(OF[i]))) return name + strlen(OF[i]); return name; }
 /// All that is asked for of a figure, made.
@@ -415,21 +427,12 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
     blake3_hasher_update(&h, o.to.p, o.to.n);
     blake3_hasher_finalize(&h, n.key, 32);
     if (r->sim) {
-        *made = (FigMade){.worn = r->stuffs};
+        *made = (FigMade){.worn = r->stuffs, .alike = FIG_ANY_CLIP | FIG_STILL};        // all of it, whatever is asked for
         if (!fig_let_go(m, r, &n, &made->figure, &made->maps, at, why)) return false;
     } else if (!fig_made(m, r, &n, want, made, at, why)) return false;
     return true;
 }
 struct Figure *fig_room(Mem *m) { size_t cap = 0; return mem_grow(m, NULL, &cap, 1, sizeof(Figure)); }
-bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why) {
-    FigMade made;
-    if (!all_of(m, r, ask, want, &made, at, why)) return false;
-    looked(m, &made.figure, &made.worn, ask->stuffs);
-    *out = made.figure;
-    if (maps) *maps = made.maps;
-    for (size_t i = 0; unmade && i < made.unmade.n; i++) PUSH(m, *unmade, made.unmade.p[i]);
-    return true;
-}
 bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why) {
     FigMade made; size_t cap = 0; Figure *is;
     if (!all_of(m, r, ask, want, &made, at, why)) return false;
@@ -437,16 +440,13 @@ bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWa
     *is = made.figure;
     looked(m, is, &made.worn, ask->stuffs);
     for (size_t i = 0; i < made.many; i++) looked(m, &made.lods[i], &made.worn, ask->stuffs);
-    out->is = is; out->lods = made.lods; out->many = made.many; out->maps = made.maps; out->lent = made.lent; out->worn = made.worn;
+    out->is = is; out->lods = made.lods; out->many = made.many; out->maps = made.maps; out->lent = made.lent; out->worn = made.worn; out->alike = made.alike;
     for (size_t i = 0; unmade && i < made.unmade.n; i++) PUSH(m, *unmade, made.unmade.p[i]);
     return true;
 }
-bool fig_whole_file(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Bytes *glb, FigNotes *unmade, RSpan *at, const char **why) {
-    Figure f; FigMaps maps;
-    if (!fig_whole(m, r, ask, want, &f, &maps, unmade, at, why)) return false;
-    *glb = fig_write(m, &f, &maps, true);
-    return true;
-}
+void fig_put(Figure *out, const FigAll *all) { *out = *all->is; }
+const Figure *fig_far(const FigAll *all, size_t lod) { return &all->lods[lod]; }
+Bytes fig_all_glb(Mem *m, const FigAll *all) { return fig_write(m, all->is, &all->maps, true); }
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why) {
     const FigMaps none = {0}; const FigWant want = {0}; FigMade made; const char *name = fig_word(m, r->name);
     if (!all_of(m, r, ask, &want, &made, at, why)) return false;

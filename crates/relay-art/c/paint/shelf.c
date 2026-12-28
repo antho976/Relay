@@ -77,26 +77,37 @@ static bool folder(Mem *m, const char *path) {
     }
     return true;
 }
-void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b) {
-    if (!s || !s->dir || b->n > SHELF_MOST) return;
+void shelf_begin(Mem *m, Bytes *all, size_t most) {
+    *all = (Bytes){0};
+    SIZED(m, *all, 8 + most + 32);
+    all->n = 0;
+    bytes_put(m, all, HEAD, 8);
+}
+void shelf_end(Mem *b, Shelf *s, const char *kind, const ShelfKey *key, Bytes *all) {
+    if (!s || !s->dir || all->n > 8 + SHELF_MOST) return;
     Mem m;
     mem_open(&m);
-    Bytes all = {0};
     Wrong w;
-    SIZED(&m, all, 8 + b->n + 32);
-    all.n = 0;
-    bytes_put(&m, &all, HEAD, 8);
-    bytes_put(&m, &all, b->p, b->n);
-    ShelfKey tag = shelf_key(all.p, all.n);
-    bytes_put(&m, &all, tag.b, 32);
-    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path_of(&m, s, kind, key), all.p, all.n, &w)) {
+    const ShelfKey tag = shelf_key(all->p, all->n);
+    bytes_put(b, all, tag.b, 32);
+    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path_of(&m, s, kind, key), all->p, all->n, &w)) {
         // The first of a run always: a call with no daemon has no other time to.
-        if (atomic_fetch_add_explicit(&s->since, all.n, memory_order_relaxed) == 0 || atomic_load_explicit(&s->since, memory_order_relaxed) > s->cap / 16) {
+        if (atomic_fetch_add_explicit(&s->since, all->n, memory_order_relaxed) == 0 || atomic_load_explicit(&s->since, memory_order_relaxed) > s->cap / 16) {
             atomic_store_explicit(&s->since, 1, memory_order_relaxed);
             uint64_t freed;
             shelf_trim(s->dir, s->cap, &freed);
         }
     }
+    mem_close(&m);
+}
+void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b) {
+    if (!s || !s->dir || b->n > SHELF_MOST) return;
+    Mem m;
+    Bytes all;
+    mem_open(&m);
+    shelf_begin(&m, &all, b->n);
+    bytes_put(&m, &all, b->p, b->n);
+    shelf_end(&m, s, kind, key, &all);
     mem_close(&m);
 }
 

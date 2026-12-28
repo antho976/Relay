@@ -143,7 +143,7 @@ static bool muscled_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const 
     if (f->pitch == 0.f) b.shoes.n = 0;
     if (h.tris < FIG_FINE) h.tris = FIG_FINE;
     b.human = &h;
-    if (!fig_body(m, &b, n, &fine, at, why)) return false;
+    if (!fig_body_once(m, &b, n, &fine, at, why)) return false;
     // The skin is the first part of either; what grew on it comes in the same order in both, after what else is there.
     RTexts grown = graft_mats(m, &b.grafts); GrownParts a = parts_of(m, &fine, &grown), c = parts_of(m, f, &grown); bool same = a.n == c.n; uint32_t most_ = 0;
     for (size_t i = 0; same && i < a.n; i++) same = !strcmp(a.p[i].mat, c.p[i].mat);
@@ -219,7 +219,7 @@ static bool wholly_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, High *o
     RWorns parts = {0};
     for (size_t i = 0; i < w.parts.n; i++) { RShape s; PUSH(m, parts, w.parts.p[i]); if (fine_of(m, &w.parts.p[i].part.shape, &s)) parts.p[i].part.shape = s; }
     w.parts = parts;
-    if (!fig_body(m, &w, n, &f, at, why)) return false;
+    if (!fig_body_once(m, &w, n, &f, at, why)) return false;
     *out = (High){f.mesh, f.skin, f.mats, true};
     return true;
 }
@@ -279,7 +279,7 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
         RFigureRecipe less = *r;
         less.parts = (typeof(less.parts)){0};
         for (size_t i = 0; i < r->parts.n; i++) { PUSH(m, less.parts, r->parts.p[i]); less.parts.p[i].part.shape = mats_plainer(m, &r->parts.p[i].part.shape); }
-        if (!fig_body(m, &less, n, f, at, why) || !wholly(m, r, n, &high, at, why)) return false;
+        if (!fig_body_once(m, &less, n, f, at, why) || !wholly(m, r, n, &high, at, why)) return false;
     } else if (is_person) { if (!muscled(m, r, n, f, &high, at, why)) return false; }
     else if (sculpted && !wholly(m, r, n, &high, at, why)) return false;
     if (f->fine.n) finer(m, f, &high);

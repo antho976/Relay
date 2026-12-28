@@ -8,6 +8,9 @@
 //                               step let go of what it made on the way (mem_keep) each took several times as much
 //   test kept <recipes> <n>     each made, put on a shelf and taken from there again: the same. What lies there n times spoilt: refused, or read whole.
 //                               Then the first of them with a word of it changed: never the old one, nor its paint
+//   test parts <recipes> <n>    a figure of which only some clips are asked for, or none, with nothing kept, after all of it was put on a shelf, and before:
+//                               the same each time, and all of it the same after. Its body by itself put there and taken from there: nothing of it is
+//                               missing, and n times spoilt it is refused, or read whole. Then with a word of it changed
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
 // run: fuzz ../tests/c_fig/light.star 300
@@ -16,6 +19,8 @@
 // run: kept ../tests/c_fig/light.star 40
 // run: kept ../tests/c_fig/kept.star 200
 // run: kept ../tests/c_fig/taken.star 20
+// run: parts ../tests/c_fig/light.star 40
+// run: parts ../tests/c_fig/swung.star 10
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 #include "make/figure.h"
@@ -234,6 +239,113 @@ static void kept(size_t times) {
     free(room);
     printf("%zu figures kept, %zu bytes; %zu of %zu spoilt read all the same; %zu told otherwise\n", figures, held, good, figures * times, others);
 }
+static const char *own_word(Mem *m, Text t) { Bytes b = {0}; bytes_put(m, &b, t.p, t.n); PUSH(m, b, 0); return (const char *)b.p; }
+/// Of figure `f` of a recipe so much as is asked for, as bytes with what was left out.
+static Bytes wanted_of(MakeTool *t, Mem *m, const char *of, size_t f, const FigWant *want, bool both) {
+    Run k; FigAll all; FigNotes unmade = {0}; MakeWrong wrong; Bytes is = {0}; struct Figure *own = NULL; FigMaps maps = {0}; FigNotes again = {0};
+    run(&k, t, of);
+    if (!make_figure_all(&k.needs, &k.m, &k.said.recipe.figures.p[f], want, &all, &unmade, &wrong)) SAY("%s\n", wrong.message);
+    // What is said of its paint has how long that took: so its pictures as its files have them.
+    FigAll bald = all;
+    bald.maps = (FigMaps){0};
+    bald.lent = NULL;
+    if (!fig_keep(m, &is, &bald, &unmade)) SAY("a figure that cannot be kept\n");
+    for (size_t i = 0; i < all.maps.n; i++) for (size_t j = 0; j < all.maps.p[i].beside.n; j++) bytes_put(m, &is, all.maps.p[i].beside.p[j].b.p, all.maps.p[i].beside.p[j].b.n);
+    for (size_t i = 0; i < all.many; i++) { const Bytes x = fig_write(&k.m, fig_far(&all, i), all.lent ? &all.lent[i] : &(FigMaps){0}, true); bytes_put(m, &is, x.p, x.n); }
+    if (!both) { ran(&k); return is; }
+    // As pictures and films ask for it.
+    own = fig_room(&k.m);
+    if (!make_figure_of(&k.needs, &k.m, &k.said.recipe.figures.p[f], want, own, &maps, &again, &wrong)) SAY("%s\n", wrong.message);
+    const Bytes a = fig_write(&k.m, all.is, &all.maps, true), b = fig_write(&k.m, own, &maps, true);
+    if (a.n != b.n || memcmp(a.p, b.p, a.n) || again.n != unmade.n) SAY("two askers get two figures\nof%s\n", of);
+    bytes_put(m, &is, a.p, a.n);
+    ran(&k);
+    return is;
+}
+static bool alike(const Bytes *a, const Bytes *b) { return a->n == b->n && !memcmp(a->p, b->p, a->n); }
+static size_t body_of(MakeTool *bare, MakeTool *t, const char *of, size_t f, size_t times, uint32_t *s) {
+    Run k[3]; struct Figure *is[3]; Bytes b[3] = {{0}, {0}, {0}}; size_t good = 0;
+    for (int i = 0; i < 3; i++) {
+        const char *why = NULL;
+        run(&k[i], i ? t : bare, of);
+        is[i] = fig_room(&k[i].m);
+        if (!make_figure_body(&k[i].needs, &k[i].m, &k[i].said.recipe.figures.p[f], is[i], &why)) SAY("%s\n", why);
+        if (!fig_body_keep(&k[i].m, &b[i], is[i])) SAY("a body that cannot be kept\nof%s\n", of);
+        if (!alike(&b[i], &b[0])) SAY("another body from the shelf\nof%s\n", of);
+        if (!fig_body_kept_all(is[0], is[i])) SAY("something of a body was not kept\nof%s\n", of);
+    }
+    for (size_t x = 0; x < times; x++) {
+        Mem m; Bytes bad = {0}, to = {0}; struct Figure *read;
+        mem_open(&m);
+        SIZED(&m, bad, b[0].n);
+        memcpy(bad.p, b[0].p, b[0].n);
+        for (uint32_t i = 0, n = 1 + next(s) % 4; i < n; i++) bad.p[next(s) % (next(s) % 2 && bad.n > 4000 ? 4000 : bad.n)] = (uint8_t)(next(s) % 3 ? next(s) % 4 : next(s));
+        if (next(s) % 8 == 0) bad.n = next(s) % bad.n;
+        read = fig_room(&m);
+        if (fig_body_kept(&m, bad.p, bad.n, read)) { good++; fig_body_keep(&m, &to, read); }
+        mem_close(&m);
+    }
+    for (int i = 0; i < 3; i++) ran(&k[i]);
+    return good;
+}
+static void parts(size_t times) {
+    static const char *const OTHER[][2] = {{"(20, 0, 0)", "(30, 0, 0)"}, {"thick=.02", "thick=.6"}, {"tris=400)", "tris=500)"}, {"tris=600", "tris=700"}, {"ao=.2", "ao=.5"}, {"lods=[.5]", "lods=[.3]"}, {"like(\"leather\")", "like(\"bark\")"},
+        {"size=64", "size=128"}, {"f.texture(", "#f.texture("}, {"\"fur\", on", "\"fur\", \"#803010\", on"}, {"\"Belt\"", "\"Band\""}, {"(.02, .02, .3)", "(.02, .02, .2)"}, {"time=.1", "time=.2"}, {".09, 0, .5)", ".12, 0, .5)"}};
+    char path[64], *room = malloc(ROOM); size_t figures = 0, asked = 0, good = 0, others = 0; uint32_t s = 5; Run k; Mem m;
+    if (!room) exit(1);
+    snprintf(path, sizeof path, "%s/shelf", folder);
+    MakeTool *bare = make_open(&(MakeSet){.threads = 2}), *t = make_open(&(MakeSet){.threads = 2, .shelf = path});
+    t->shelf.worth = 0.;
+    for (size_t i = 0; i < many; i++) for (size_t f = 0, n = 1; f < n; f++) {
+        Bytes is[MOST]; FigWant want[MOST] = {{0}, {.still = true}}; const char *names[MOST] = {"None such"}; size_t w = 2;
+        mem_open(&m);
+        run(&k, bare, text[i]);
+        const RFigureRecipe *r = &k.said.recipe.figures.p[f];
+        n = k.said.recipe.figures.n;
+        want[w++] = (FigWant){.clips = names, .many = 1};
+        for (size_t c = 0; c < r->clips.n && w + 2 < MOST; c++) { names[c + 1] = own_word(&m, r->clips.p[c].name); want[w++] = (FigWant){.clips = names + c + 1, .many = 1}; }
+        for (size_t x = 0; x < w; x++) is[x] = wanted_of(bare, &m, text[i], f, &want[x], true);
+        // All of it is there first, then each part of it; and the other way round.
+        for (int turn = 0; turn < 2; turn++) {
+            for (size_t x = 0; x < w; x++) {
+                const size_t which = turn ? w - 1 - x : x; Mem one; mem_open(&one); const Bytes now_ = wanted_of(t, &one, text[i], f, &want[which], true);
+                if (!alike(&now_, &is[which])) SAY("not what it is with nothing kept: %s, %s\nof%s\n", turn ? "parts first" : "all first", want[which].still ? "none of its clips" : want[which].many ? want[which].clips[0] : "all of it", text[i]);
+                asked++;
+                mem_close(&one);
+            }
+            lying(true);
+        }
+        if (!r->sim) { good += body_of(bare, t, text[i], f, times, &s); figures++; }
+        // One thing said otherwise, with all of the old one there: its body, its hair and its clips are not the old ones where they are others.
+        for (size_t x = 0; x < w; x += 3) { Mem one; mem_open(&one); wanted_of(t, &one, text[i], f, &want[x], false); mem_close(&one); }
+        for (size_t o = 0; o < sizeof OTHER / sizeof *OTHER; o++) {
+            const char *a = OTHER[o][0], *b = OTHER[o][1], *at = text[i], *end;
+            // In what is said of this figure alone.
+            for (size_t g = 0; at && g <= f; g++) at = strstr(at + (g > 0), "Figure(");
+            end = at ? strstr(at + 1, "Figure(") : NULL;
+            at = at ? strstr(at, a) : NULL;
+            if (!at || (end && at > end)) continue;
+            if (snprintf(room, ROOM, "%.*s%s%s", (int)(at - text[i]), text[i], b, at + strlen(a)) >= ROOM) SAY("too long\n");
+            bool other = false;
+            // All of it, and one clip.
+            for (size_t x = 0; x < w; x += 3) {
+                Mem one; mem_open(&one); const Bytes now_ = wanted_of(t, &one, room, f, &want[x], false), anew = wanted_of(bare, &one, room, f, &want[x], false);
+                if (!alike(&now_, &anew)) SAY("%s for %s: something of the old one was taken from the shelf\nof%s\n", b, a, text[i]);
+                other |= !alike(&anew, &is[x]);
+                mem_close(&one);
+            }
+            if (!other) SAY("%s for %s: no other figure, so no test\nof%s\n", b, a, text[i]);
+            others++;
+        }
+        lying(true);
+        ran(&k);
+        mem_close(&m);
+    }
+    make_close(t);
+    make_close(bare);
+    free(room);
+    printf("%zu figures, asked for %zu times; %zu of %zu spoilt bodies read all the same; %zu told otherwise\n", figures, asked, good, figures * times, others);
+}
 int main(int n, char **a) {
     if (n < 3 || !mkdtemp(folder)) return 1;
     Mem m; mem_open(&m);
@@ -274,6 +386,7 @@ int main(int n, char **a) {
     } else if (!strcmp(a[1], "speed")) {
         for (unsigned k = 1; k <= 8; k += 7) { double best = 1e9; for (size_t i = 0; i < times; i++) { double from = now(); every(k, &made, &bytes); double d = now() - from; if (d < best) best = d; } printf("%u threads: %.1f ms\n", k, best * 1e3); }
     } else if (!strcmp(a[1], "kept")) kept(times);
+    else if (!strcmp(a[1], "parts")) parts(times);
     else if (!strcmp(a[1], "fuzz")) fuzz(times);
     else files(kinds, 2, times);
     snprintf(path, sizeof path, "%s/body.glb", folder); unlink(path);
