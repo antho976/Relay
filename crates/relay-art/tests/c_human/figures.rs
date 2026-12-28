@@ -96,6 +96,8 @@ fn recipes() -> Vec<(String, String)> {
             if s.contains("Figure(") { out.push((format!("{name}\"{n}"), s)) }
         }
     }
+    // A file of small ones, a line between each: they are read one by one, for they use the same names.
+    out = out.into_iter().flat_map(|(n, s)| if s.contains("\n# --- ") { s.split("\n# --- ").enumerate().map(|(i, x)| (format!("{n}\"{i}"), if i > 0 { format!("# --- {x}") } else { x.to_string() })).collect() } else { vec![(n, s)] }).collect();
     let art = std::fs::read_to_string(here.join("../../docs/ART.md")).unwrap();
     for (i, s) in art.split("```").skip(1).step_by(2).enumerate() { if s.contains("Figure(") { out.push((format!("ART.md\"{i}"), s.split_once('\n').map_or("", |s| s.1).to_string())) } }
     out
