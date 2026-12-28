@@ -139,7 +139,9 @@ static void put(Mem *m, const char *name, const Parts *l, const Bytes *picture, 
         for (size_t i = 0; g && i < g->marks.faces.n; i++) d = leastf(d, len(sub(nearest_on(at, &g->marks.faces.p[i]), at)));
         for (size_t i = 0; g && i < g->marks.lines.n; i++) d = leastf(d, len(sub(g->marks.lines.p[i], at)));
         const bool any = g && (g->marks.faces.n || g->marks.lines.n);
-        if (any && near > 0.f) hold(d <= near + .1f, F("%s: its faces are %g m from where it was put", name, (double)d));
+        // A hole is told of at its middle, and its rim is what is marked: so far off as it is wide.
+        const float wide = !strcmp(check, "hole") && f->at.n ? f->at.p[0].much / 6.2831853f : 0.f;
+        if (any && near > 0.f) hold(d <= near + .1f + wide, F("%s: its faces are %g m from where it was put", name, (double)d));
         static const char *const NAMED[] = {"hole", "crowded", "turned", "in_air", "thin", "slot", "spike", "uv_overlap", "uv_stretch", "uv_lost"};
         for (size_t i = 0; i < sizeof NAMED / sizeof *NAMED; i++) if (!strcmp(NAMED[i], check)) hold(any, F("%s: which faces is not known", name));
     }
@@ -265,7 +267,7 @@ static void planted(unsigned threads) {
 static void again(unsigned threads) {
     Mem own, *m = &own;
     const V3 none = v3(0.f, 0.f, 0.f);
-    Told o;
+    Told o = {0};
     mem_open(m);
     // A ring that stands on the ground, open above and below: its upper rim is a hole whichever of the two comes first in the file.
     for (int up = 0; up < 2; up++) {
