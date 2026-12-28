@@ -726,6 +726,8 @@ static void lean(void) {
             "{\"rig_ok\":false,\"clips\":[\"Walk 1.2 s, 24 fps, loop, 1.4 m/s, FAILS\"],\"tree\":[\"root < - [0 0 0]\",\"hand_l|_r < arm [+-0.57 0 1]\",\"foot_l < root [0.1 0 0]\",\"foot_r < root [-0.2 0 0]\"],\"findings\":[]}"},
         // What the daemon says of itself is for programs.
         {"{\"op\":\"stats\"}", "{\"memory_mb\":3,\"ok\":true,\"ms\":0.1}", "{\"memory_mb\":3,\"ok\":true,\"ms\":0.1}"},
+        // Every file that was written is named.
+        {"{\"op\":\"export\",\"recipe\":\"a.star\",\"dir\":\"out\"}", "{\"strands\":{\"file\":\"SK_A_Groom.abc\",\"guides\":{\"file\":\"SK_A_Guides.glb\"}},\"hair\":{\"strands\":9000,\"guides\":300},\"ok\":true}", "{\"strands\":{\"file\":\"SK_A_Groom.abc\",\"guides\":{\"file\":\"SK_A_Guides.glb\"}},\"hair\":{\"strands\":9000}}"},
         {"{\"op\":\"snap\",\"path\":\"a.star\"}", "{\"ok\":true,\"ms\":1.5,\"id\":2}", "{\"ok\":true}"},
     };
     Mem m;

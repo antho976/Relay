@@ -201,7 +201,7 @@ static Tree *headed(Lean *l, const Tree *t, const char *key, const char *head, c
     return o;
 }
 static Tree *object(Lean *l, const char *key, const Tree *t) {
-    static const char *const NEVER[] = {"ms", "eval_ms", "paint_ms", "draw_ms", "render_ms", "encode_ms", "cached", "scene_mb", "tokens", "memory_mb", "memory_mb_all", "coverage", "worst_stretch", "missed", "guides", NULL};
+    static const char *const NEVER[] = {"ms", "eval_ms", "paint_ms", "draw_ms", "render_ms", "encode_ms", "cached", "scene_mb", "tokens", "memory_mb", "memory_mb_all", "coverage", "worst_stretch", "missed", NULL};
     static const char *const WELL[] = {"ok", "rig_ok", "clip_ok", NULL};
     static const char *const CLIP[] = {"clip", "seconds", "fps", "ok", "looped", "ground_speed", "goes", "turn_rate", NULL}, *const ASSET[] = {"asset", "ok", "tris", "lods", "cached", "ms", NULL};
     static const char *const PANE[] = {"view", "across", "up", "area", NULL}, *const WARNED[] = {"at", "message", "fix", NULL}, *const PICTURED[] = {"samples", "noise", "noise_worst", NULL};
@@ -221,6 +221,8 @@ static Tree *object(Lean *l, const char *key, const Tree *t) {
         const Text k = t->p[i].key;
         const Tree *is = t->p[i].is;
         Text w;
+        // How many strands lead the others; where it is no number it names the file that holds them.
+        if (jot_alike(k, jot_t("guides")) && is->kind == JSON_NUMBER) continue;
         if (among(k, NEVER) || (among(k, WELL) && is->kind == JSON_TRUE) || (clean && among(k, PICTURED))) continue;
         if (is->kind == JSON_NULL && strcmp(l->op, "query")) continue;
         if (jot_word(is, &w) && !w.n) continue;
