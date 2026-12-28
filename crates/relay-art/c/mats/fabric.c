@@ -17,13 +17,20 @@ const MatsFabric mats_fabrics[MATS_FABRICS] = {
     {"gauze", {0.05, 1800., 15., 1.5e-6, 2.4}, 0.0006},
     {"suede", {0.6, 5000., 500., 4.5e-4, 0.8}, 0.002},
     {"leather", {0.85, 7000., 900., 1.1e-3, 0.8}, 0.003},
+    {"chiffon", {0.04, 1500., 8., 6e-7, 2.6}, 0.0004},
+    {"taffeta", {0.1, 4000., 90., 3.5e-5, 1.6}, 0.0008},
+    {"jersey", {0.16, 350., 25., 6e-6, 1.3}, 0.0014},
+    {"tweed", {0.45, 1800., 90., 1.3e-4, 1.1}, 0.004},
+    {"burlap", {0.35, 6000., 60., 2.2e-4, 1.2}, 0.003},
+    // Rings, not threads: it has no stiffness of its own and all its weight.
+    {"mail", {9., 40000., 60., 1e-6, 0.1}, 0.004},
 };
 static const MatsFabric *known(Text low) {
     for (int i = 0; i < MATS_FABRICS; i++) if (recipe_is(low, mats_fabrics[i].name)) return &mats_fabrics[i];
     return NULL;
 }
 const MatsFabric *mats_fabric(Mem *m, Text name) {
-    static const char *const OTHER[][2] = {{"cloth", "cotton"}, {"plain", "cotton"}, {"fabric", "cotton"}, {"hide", "leather"}, {"fur", "leather"}, {"lace", "gauze"}, {"veil", "gauze"}, {"hemp", "canvas"}};
+    static const char *const OTHER[][2] = {{"cloth", "cotton"}, {"plain", "cotton"}, {"fabric", "cotton"}, {"hide", "leather"}, {"fur", "leather"}, {"lace", "gauze"}, {"veil", "gauze"}, {"hemp", "canvas"}, {"chainmail", "mail"}, {"chain mail", "mail"}, {"chain", "mail"}, {"sackcloth", "burlap"}, {"hessian", "burlap"}, {"sack", "burlap"}, {"corduroy", "twill"}, {"flannel", "wool"}, {"tulle", "gauze"}, {"organza", "taffeta"}, {"brocade", "taffeta"}, {"muslin", "cotton"}, {"spandex", "jersey"}, {"lycra", "jersey"}, {"nylon", "taffeta"}, {"polyester", "satin"}};
     Text low = mats_low(m, name);
     const MatsFabric *f = known(low);
     for (size_t i = 0; !f && i < sizeof OTHER / sizeof *OTHER; i++) if (recipe_is(low, OTHER[i][0])) f = known(recipe_words(OTHER[i][1]));
@@ -46,7 +53,7 @@ Text mats_no_fabric(Star *s, Mem *m, Text name, const char *what) {
     else {
         PUT(paint ? " is no cloth; there is " : "; there is ");
         for (int i = 0; i < MATS_FABRICS; i++) { if (i) PUT(", "); PUT(names[i]); }
-        PUT(", each made stiffer or heavier with stiff= and heavy=");
+        PUT(", each made otherwise with stiff= heavy= stretch= t=");
     }
     #undef PUT
     return (Text){(const char *)to.p, to.n};

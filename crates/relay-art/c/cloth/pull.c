@@ -1,0 +1,160 @@
+// What holds a cloth together, eight at a time: its threads' lengths and how it bends (XPBD: Macklin and others 2016, "Small Steps" 2019; the bend of
+// Bergou and others 2006). All of a step's turns happen here, on places in single precision about the cloth's own middle.
+#include <stdlib.h>
+#include <string.h>
+#include "cloth/cloth.h"
+#include "tex/eight.h"
+
+/// Eights as they lie in a list: a list's room begins at sixteen, not at thirty-two.
+typedef float L8 __attribute__((vector_size(32), aligned(4)));
+/// Points `n` to `n + 7` are nobody's: they fill the last eight of a group, held fast.
+typedef struct { uint32_t v[2][LANES]; L8 rest, a; } Tie8;
+typedef struct { uint32_t v[4][LANES]; L8 w[4], a, s; } Bend8;
+typedef struct { float c[4]; } P4;                                          // x y z, and one over its mass
+LIST(Tie8, Tie8s);
+LIST(Bend8, Bend8s);
+LIST(P4, P4s);
+struct ClothPull { Tie8s ties; Bend8s bends; P4s x, was, v, down; size_t n, turns; float dt; };
+
+/// Each thing's group, of which no two touch one point; what finds none within 64 goes alone, and so does what has one point twice.
+enum { ALONE = 64 };
+static void grouped(Mem *m, const uint32_t *v, size_t n, size_t stride, size_t points, size_t cloth, Ids *order, size_t count[ALONE + 2]) {
+    LIST(uint64_t, Masks);
+    Masks used = {0};
+    Flags group = {0};
+    SIZED(m, used, cloth);
+    memset(used.p, 0, cloth * sizeof *used.p);
+    SIZED(m, group, n);
+    memset(count, 0, (ALONE + 2) * sizeof *count);
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t *p = v + i * stride;
+        uint64_t taken = 0;
+        bool twice = false;
+        for (size_t k = 0; k < points; k++) { taken |= AT(used, p[k]); for (size_t j = 0; j < k; j++) twice |= p[j] == p[k]; }
+        const int g = twice || !~taken ? ALONE : __builtin_ctzll(~taken);
+        if (g < ALONE) for (size_t k = 0; k < points; k++) AT(used, p[k]) |= (uint64_t)1 << g;
+        AT(group, i) = (uint8_t)g;
+        count[g + 1]++;
+    }
+    for (int g = 1; g < ALONE + 2; g++) count[g] += count[g - 1];
+    size_t at[ALONE + 2];
+    memcpy(at, count, sizeof at);
+    SIZED(m, *order, n);
+    for (size_t i = 0; i < n; i++) AT(*order, at[AT(group, i)]++) = (uint32_t)i;
+}
+
+ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double gravity, double dt, size_t turns) {
+    size_t cap = 0, count[ALONE + 2];
+    ClothPull *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
+    *o = (ClothPull){.n = b->n, .turns = turns, .dt = (float)dt};
+    Mem own;
+    mem_open(&own);
+    Ids order = {0};
+    SIZED(m, o->x, b->n + LANES);
+    for (size_t i = 0; i < o->x.n; i++) AT(o->x, i) = (P4){{0.f, 0.f, 0.f, i < b->n ? (float)AT(w, i) : 0.f}};
+    #define FILLED(eights, T, points, set) do { \
+        for (int g = 0; g <= ALONE; g++) for (size_t i = count[g]; i < count[g + 1]; ) { \
+            T t = {0}; \
+            const size_t left = count[g + 1] - i, many = g == ALONE ? 1 : left < LANES ? left : LANES; \
+            t.a = ALL8(1.f); \
+            for (size_t l = 0; l < LANES; l++) for (int k = 0; k < points; k++) t.v[k][l] = (uint32_t)(b->n + l); \
+            for (size_t l = 0; l < many; l++, i++) { const size_t e = AT(order, i); set } \
+            PUSH(m, eights, t); \
+        } } while (0)
+    if (b->n_ties) {
+        grouped(&own, b->ties->v, b->n_ties, sizeof(Tie) / 4, 2, b->n, &order, count);
+        FILLED(o->ties, Tie8, 2, { const Tie *q = &b->ties[e]; t.v[0][l] = q->v[0]; t.v[1][l] = q->v[1]; t.rest[l] = (float)q->rest; t.a[l] = (float)(1. / (q->k * dt * dt)); });
+    }
+    if (b->n_bends) {
+        grouped(&own, b->bends->v, b->n_bends, sizeof(Bend) / 4, 4, b->n, &order, count);
+        FILLED(o->bends, Bend8, 4, {
+            const Bend *q = &b->bends[e];
+            double s = 0.;
+            for (int k = 0; k < 4; k++) { t.v[k][l] = q->v[k]; t.w[k][l] = (float)q->w[k]; s += q->w[k] * q->w[k] * AT(w, q->v[k]); }
+            t.a[l] = (float)(1. / (q->k * dt * dt)); t.s[l] = (float)s; });
+    }
+    #undef FILLED
+    mem_close(&own);
+    SIZED(m, o->was, o->x.n);
+    SIZED(m, o->v, o->x.n);
+    SIZED(m, o->down, o->x.n);
+    for (size_t i = 0; i < b->n; i++) if (AT(w, i) > 0.) for (int k = 0; k < 3; k++) AT(o->down, i).c[k] = (float)(i < pull.n ? AT(pull, i).c[k] * gravity * dt : k == 2 ? -gravity * dt : 0.);
+    return o;
+}
+
+HOT void take8(const P4 *x, const uint32_t *v, F8 out[4]) {
+    F8 r[4];
+    for (int k = 0; k < 4; k++) { memcpy(&r[k], x[v[k]].c, 16); memcpy((char *)&r[k] + 16, x[v[k + 4]].c, 16); }
+    const F8 a = __builtin_shufflevector(r[0], r[1], 0, 8, 1, 9, 4, 12, 5, 13), b = __builtin_shufflevector(r[2], r[3], 0, 8, 1, 9, 4, 12, 5, 13);
+    const F8 c = __builtin_shufflevector(r[0], r[1], 2, 10, 3, 11, 6, 14, 7, 15), d = __builtin_shufflevector(r[2], r[3], 2, 10, 3, 11, 6, 14, 7, 15);
+    out[0] = __builtin_shufflevector(a, b, 0, 1, 8, 9, 4, 5, 12, 13); out[1] = __builtin_shufflevector(a, b, 2, 3, 10, 11, 6, 7, 14, 15);
+    out[2] = __builtin_shufflevector(c, d, 0, 1, 8, 9, 4, 5, 12, 13); out[3] = __builtin_shufflevector(c, d, 2, 3, 10, 11, 6, 7, 14, 15);
+}
+HOT void give8(P4 *x, const uint32_t *v, const F8 in[4]) {
+    const F8 a = __builtin_shufflevector(in[0], in[1], 0, 8, 1, 9, 4, 12, 5, 13), b = __builtin_shufflevector(in[2], in[3], 0, 8, 1, 9, 4, 12, 5, 13);
+    const F8 c = __builtin_shufflevector(in[0], in[1], 2, 10, 3, 11, 6, 14, 7, 15), d = __builtin_shufflevector(in[2], in[3], 2, 10, 3, 11, 6, 14, 7, 15);
+    const F8 r[4] = {__builtin_shufflevector(a, b, 0, 1, 8, 9, 4, 5, 12, 13), __builtin_shufflevector(a, b, 2, 3, 10, 11, 6, 7, 14, 15),
+        __builtin_shufflevector(c, d, 0, 1, 8, 9, 4, 5, 12, 13), __builtin_shufflevector(c, d, 2, 3, 10, 11, 6, 7, 14, 15)};
+    for (int k = 0; k < 4; k++) { memcpy(x[v[k]].c, &r[k], 16); memcpy(x[v[k + 4]].c, (const char *)&r[k] + 16, 16); }
+}
+/// The roots of eight.
+HOT void root8(const F8 *x, F8 *out) { for (int l = 0; l < LANES; l++) (*out)[l] = __builtin_sqrtf((*x)[l]); }
+
+typedef float F4 __attribute__((vector_size(16)));
+HOT void cloth_turns_body(ClothPull *o, float slow, float most_) {
+    P4 *x = o->x.p, *was = o->was.p, *v = o->v.p;
+    const float dt = o->dt, over_dt = 1.f / dt;
+    // Every place in `v` was looked at when the eights were made (cloth.c, `sound`).
+    for (size_t turn = 0; turn < o->turns; turn++) {
+        for (size_t i = 0; i < o->n; i++) {
+            F4 at, m, d;
+            memcpy(&at, x[i].c, 16); memcpy(&m, v[i].c, 16); memcpy(&d, o->down.p[i].c, 16);
+            memcpy(was[i].c, &at, 16);
+            m = (m + d) * slow;
+            m[3] = 0.f;
+            const F4 q = m * m;
+            const float l2 = q[0] + q[1] + q[2];
+            if (l2 > most_ * most_) m *= most_ / __builtin_sqrtf(l2);
+            at += m * dt;
+            memcpy(x[i].c, &at, 16);
+        }
+        for (size_t i = 0; i < o->ties.n; i++) {
+            const Tie8 *t = &o->ties.p[i];
+            F8 a[4], b[4], l = ALL8(0.f);
+            take8(x, t->v[0], a);
+            take8(x, t->v[1], b);
+            const F8 dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2], s = a[3] + b[3], d2 = dx * dx + dy * dy + dz * dz;
+            root8(&d2, &l);
+            const I8 is = (s > 0.f) & (l > 1e-9f);
+            const F8 k = PICK(is, (t->rest - l) / ((s + t->a) * l), ALL8(0.f)), ka = k * a[3], kb = k * b[3];
+            a[0] += dx * ka; a[1] += dy * ka; a[2] += dz * ka;
+            b[0] -= dx * kb; b[1] -= dy * kb; b[2] -= dz * kb;
+            give8(x, t->v[0], a);
+            give8(x, t->v[1], b);
+        }
+        for (size_t i = 0; i < o->bends.n; i++) {
+            const Bend8 *t = &o->bends.p[i];
+            F8 p[4][4], by[3];
+            for (int k = 0; k < 4; k++) take8(x, t->v[k], p[k]);
+            const F8 over = PICK(t->s > 0.f, -1.f / (t->s + t->a), ALL8(0.f));
+            for (int c = 0; c < 3; c++) by[c] = (p[0][c] * t->w[0] + p[1][c] * t->w[1] + p[2][c] * t->w[2] + p[3][c] * t->w[3]) * over;
+            for (int k = 0; k < 4; k++) {
+                const F8 w = t->w[k] * p[k][3];
+                for (int c = 0; c < 3; c++) p[k][c] += by[c] * w;
+                give8(x, t->v[k], p[k]);
+            }
+        }
+        for (size_t i = 0; i < o->n; i++) for (int k = 0; k < 3; k++) v[i].c[k] = (x[i].c[k] - was[i].c[k]) * over_dt;
+    }
+}
+TWICE(cloth_turns, (ClothPull *o, float slow, float most_), (o, slow, most_))
+
+void cloth_pulled(ClothPull *o, D3s x, D3s v, double slow, double fastest) {
+    D3 mid = d3(0., 0., 0.);
+    for (size_t i = 0; i < x.n; i++) mid = dadd(mid, AT(x, i));
+    mid = dmul(mid, 1. / (double)x.n);
+    for (size_t i = 0; i < x.n; i++) for (int k = 0; k < 3; k++) { AT(o->x, i).c[k] = (float)(AT(x, i).c[k] - mid.c[k]); AT(o->v, i).c[k] = (float)AT(v, i).c[k]; }
+    cloth_turns(o, (float)slow, (float)fastest);
+    // What is held stays to the last bit where it was.
+    for (size_t i = 0; i < x.n; i++) if (AT(o->x, i).c[3] > 0.f) for (int k = 0; k < 3; k++) AT(x, i).c[k] = (double)AT(o->x, i).c[k] + mid.c[k];
+}

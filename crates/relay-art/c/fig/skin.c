@@ -264,6 +264,20 @@ static RHideMarks *ready(Mem *m, const HideMarks *is, const uint8_t key[32]) {
     return KEPT(m, RHideMarks, o);
 }
 
+/// The lines and pores of a skin, or what an earlier run found of the very same: painted in another colour, or in another clip, none is another.
+static bool hides_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const HideOver *over, const uint8_t key[32], HideMarks *out, RSpan *at, const char **why) {
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; Mem own; Bytes there;
+    if (!l) return hide_made(m, over, &r->hides, key, out, at, why);
+    mem_open(&own);
+    bool ok = l->had(n->ask->of, &own, r, "hide", key, &there) && hide_marks_unpack(m, &there, over->mesh->at.n, out);
+    mem_close(&own);
+    if (ok) return true;
+    const double begun = l->now();
+    ok = hide_made(m, over, &r->hides, key, out, at, why);
+    if (ok) l->keep(n->ask->of, r, "hide", key, begun, hide_marks_pack, out);
+    return ok;
+}
+
 bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, RSpan *at, const char **why) {
     RTexture small = *r->texture; const RTexture *t = &small; High high = {0}; uint32_t own = 1;
     if ((t->quick.is || t->shown.is) && n->paint) { FigNotes had = {0}; for (size_t i = 0; i < f->mats.n; i++) PUSH(m, had, f->mats.p[i]); n->paint->sized(n->paint->of, m, &small, &f->mesh, &had); }
@@ -283,6 +297,7 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
         if (!fig_body_once(m, &less, n, f, at, why) || !wholly(m, r, n, &high, at, why)) return false;
     } else if (is_person) { if (!muscled(m, r, n, f, &high, at, why)) return false; }
     else if (sculpted && !wholly(m, r, n, &high, at, why)) return false;
+    if (n->kept) flesh_stand_drop(n->kept);        // no more bodies are made of it
     if (f->fine.n) finer(m, f, &high);
     if (t->high.n) {
         // Laid over the figure itself, where nothing finer is there to be laid over.
@@ -327,7 +342,7 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     if (skin.n) {
         key_of(m, n, "hide", recipe_way_RHideRecipes(), &r->hides, lay.skins, high.is, key);
         FACES(on_skin(&lay, t_));
-        if (!hide_made(m, &over, &r->hides, key, &marks, at, why)) return false;
+        if (!hides_once(m, r, n, &over, key, &marks, at, why)) return false;
         paint = filled(m, &paint, ready(m, &marks, key), lay.skins);
     }
     for (size_t i = 0; i < r->inks.n; i++) {

@@ -129,7 +129,7 @@ Why cloth_cut(Mem *m, const ClothFalls *o, ClothWalls walls, ClothPattern *out) 
 
 ClothRule cloth_rules_of(const RClothFall *f, ClothWalls walls, unsigned threads) {
     return (ClothRule){.on = {.walls = walls, .floored = f->floor.is, .floor = f->floor.is ? f->floor.v : 0., .gap = f->gap, .least = f->least, .apart = f->layers ? least(f->gap * 1.3, f->step * 0.6) : 0., .threads = threads},
-        .friction = f->friction, .gravity = 9.81 * f->gravity, .wind = f->wind, .air = f->fabric.air, .time = f->time, .rate = within(24. / f->step, 1000., 3000.) * (f->cut.is == CUT_WEAR ? 1.5 : 1.), .easy = f->quick ? 5. : 1.};
+        .friction = f->friction, .gravity = 9.81 * f->gravity, .wind = f->wind, .air = f->fabric.air, .time = f->time, .rate = f->cut.is == CUT_WEAR ? 3000. : within(24. / f->step, 1000., 3000.), .easy = f->quick ? 5. : 1.};
 }
 /// Only its end, with a little longer to come to rest: for a cloth that has fallen as a coarser one.
 static void settle(ClothRule *r) {
@@ -600,16 +600,27 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     if ((why = cloth_falls(m, o, &b, &r, 0, &none, &fell))) goto done;
     // How far its threads are pulled, before the last touch: that slides the points of an uneven grid along the cloth.
     Reals long_ = {0};
-    for (size_t i = 0; i < b.ties.n; i++) { const Tie *t = &AT(b.ties, i); if (t->k >= f->fabric.stretch * (p.woven ? 0.8 : 0.4)) PUSH(m, long_, dlen(dsub(AT(b.at, t->v[0]), AT(b.at, t->v[1]))) / t->rest - 1.); }
+    D3 tight = {{0., 0., 0.}}, cut_at = tight;
+    double longest = -1.;
+    for (size_t i = 0; i < b.ties.n; i++) {
+        const Tie *t = &AT(b.ties, i);
+        if (!(t->k >= f->fabric.stretch * (p.woven ? 0.8 : 0.4))) continue;
+        const D3 a = AT(b.at, t->v[0]), z = AT(b.at, t->v[1]);
+        const double by = dlen(dsub(a, z)) / t->rest - 1.;
+        PUSH(m, long_, by);
+        if (by > longest) { longest = by; tight = dmul(dadd(a, z), 0.5); }
+    }
     if (long_.n > 1) qsort(long_.p, long_.n, sizeof *long_.p, by_real);
     double stretch = (long_.n ? AT(long_, long_.n * 19 / 20) : 0.) * 100.;
     // ---- a last touch: creases too narrow for its grid faired out, then clear of everything, and never through itself on the way
     size_t n = b.at.n;
     Apart *self = r.on.apart > 0. ? apart_new(m, n, b.tris, b.seams, r.on.apart, f->step, threads) : NULL;
+    const D3s laid = COPY_OF(m, b.at);
     D3s was = {0}, to = {0};
     SIZED(m, was, n);
     SIZED(m, to, n);
-    if (p.aired || w) {
+    // A garment keeps the folds it fell in: they are its look.
+    if (p.aired) {
         Flags free_ = {0};
         for (size_t i = 0; i < n; i++) {
             bool is = true;
@@ -618,9 +629,8 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         }
         copy(was.p, b.at.p, n * sizeof(D3));
         b.at = cloth_even(m, &b, 0.35, free_);
-        if (p.slack) cloth_folded(&b, p.slack, p.arms, f->fabric.bend);
         cloth_gone(b.at, was, self, 40);
-    } else cloth_fair(b.at, &p, b.held, FAIR, self);
+    } else if (!w) cloth_fair(b.at, &p, b.held, FAIR, self);
     // What lies on a body is moved off it and what lies on that off that, by turns.
     for (int turn = 0; turn < 4; turn++) {
         copy(was.p, b.at.p, n * sizeof(D3));
@@ -637,20 +647,25 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         }
     }
     D3 deep;
-    double inside = cloth_inside(&b, b.at, &r.on, &deep);
-    size_t crossings = apart_through(m, apart_new(m, n, b.tris, b.seams, 1e-3, f->step, threads), b.at).n;
+    double inside = cloth_put_back(&b, laid, &r.on, self, cloth_inside(&b, b.at, &r.on, &deep, 0., NULL), &deep);
+    const Pierceds cuts = apart_through(m, apart_new(m, n, b.tris, b.seams, 1e-3, f->step, threads), b.at);
+    size_t crossings = cuts.n;
+    if (crossings) { const Tri c = AT(b.tris, cuts.p[crossings / 2].tri); cut_at = dmul(dadd(dadd(AT(b.at, c.v[0]), AT(b.at, c.v[1])), AT(b.at, c.v[2])), 1. / 3.); }
     p.at = b.at;
     if (w && w->vee) cloth_vee(m, &p);
     ClothSaid said = {.points = p.at.n, .seconds = told(fell.seconds, 100.), .settled = fell.speed[1] < 0.03, .speed_mm = told(fell.speed[1] * 1e3, 10.), .stretch = told(stretch, 10.), .inside_mm = told(inside * 1e3, 10.), .crossings = crossings};
-    if (fell.speed[1] >= 0.03 && !f->quick && f->wind.c[0] == 0. && f->wind.c[1] == 0. && f->wind.c[2] == 0.)
+    // The wide folds of a cloak turn in the air for a long while yet, a few cm a second, and no fall is long enough: it is said with its speed, and
+    // is a finding only when it still falls.
+    const double slow = f->cut.is == CUT_HANG && f->cut.hang->flare >= 1. ? 0.1 : 0.03;
+    if (fell.speed[1] >= slow && !f->quick && f->wind.c[0] == 0. && f->wind.c[1] == 0. && f->wind.c[2] == 0.)
         find(mem, &said, false, cloth_why(mem, "the cloth still moves at %.0f mm a second after %.1f s", fell.speed[1] * 1e3, fell.seconds), cloth_why(mem, "give it more time: time=%s", solid_real(m, f->time * 2.)));
     // What is blown up is meant to be tight.
-    if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%", stretch), "it is held too far apart, or pulled over something larger than it: cut it larger");
-    if (inside > 0.002) find(mem, &said, true, cloth_why(mem, "the cloth goes %.1f mm inside what it lies on, at (%.2f, %.2f, %.2f)", inside * 1e3, deep.c[0], deep.c[1], deep.c[2]), cloth_why(mem, "%s, or bevel the sharp edge under it", by_step(m, f)));
+    if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%, the most at (%.2f, %.2f, %.2f)", stretch, tight.c[0], tight.c[1], tight.c[2]), "it is held too far apart, or pulled over something larger than it: cut it larger");
+    if (inside > TOO_DEEP) find(mem, &said, true, cloth_why(mem, "the cloth goes %.1f mm inside what it lies on, at (%.2f, %.2f, %.2f)", inside * 1e3, deep.c[0], deep.c[1], deep.c[2]), cloth_why(mem, "%s, or bevel the sharp edge under it", by_step(m, f)));
     if (crossings > p.tris.n / 100) {
         const RScarf *s = f->cut.is == CUT_SCARF ? f->cut.scarf : NULL;
         uint32_t folds = s ? high_of(high_of(s->folds, 2) - 1, 1) : 0;
-        find(mem, &said, false, cloth_why(mem, "the cloth passes through itself in %zu places", crossings), s ? cloth_why(mem, "more room (w=%.2f) or fewer folds (folds=%u)", most(s->w, 0.6) * 1.15, folds) : cloth_why(mem, "lay it with more room, or %s", by_step(m, f)));
+        find(mem, &said, false, cloth_why(mem, "the cloth passes through itself in %zu places, one at (%.2f, %.2f, %.2f)", crossings, cut_at.c[0], cut_at.c[1], cut_at.c[2]), s ? cloth_why(mem, "more room (w=%.2f) or fewer folds (folds=%u)", most(s->w, 0.6) * 1.15, folds) : cloth_why(mem, "lay it with more room, or %s", by_step(m, f)));
     }
     // As exact as the file it is kept in, so what is read again makes the same bytes.
     for (size_t t = 0; t < p.flat.n; t++) for (int c = 0; c < 3; c++) for (int k = 0; k < 2; k++) { double *x = &AT(p.flat, t).p[c].c[k]; *x = (double)(float)*x; }
@@ -658,7 +673,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     ClothLines lines = {0};
     for (size_t i = 0; i < p.lines.n; i++) { ClothLine l = AT(p.lines, i); l.v = COPY_OF(mem, l.v); PUSH(mem, lines, l); }
     ClothSlack *slack = NULL;
-    if (p.slack) { slack = ONE(mem, ClothSlack); *slack = *p.slack; slack->limbs = COPY_OF(mem, p.slack->limbs); slack->creases = COPY_OF(mem, p.slack->creases); }
+    if (p.slack) { slack = ONE(mem, ClothSlack); *slack = *p.slack; slack->limbs = COPY_OF(mem, p.slack->limbs); }
     // What only the fall needed is not told on: how long its sides were cut, how much air it holds, which way its threads run.
     *out = (ClothFallen){.pattern = {.at = COPY_OF(mem, p.at), .tris = COPY_OF(mem, p.tris), .flat = COPY_OF(mem, p.flat), .held = COPY_OF(mem, p.held), .aired = p.aired,
         .lines = lines, .arms = COPY_OF(mem, p.arms), .slack = slack, .faces = COPY_OF(mem, p.faces)}, .said = said};

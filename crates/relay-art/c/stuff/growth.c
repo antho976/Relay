@@ -86,7 +86,7 @@ V3 growth_brow_at(const GrowthGround *g, float t, float masc) {
     return lerp(her, his, fwithin(masc, 0.f, 1.f));
 }
 float growth_brow_wide(float t, float masc) {
-    return (0.13f + 0.19f * ease(t / 0.28f)) * (1.f - (0.72f - 0.08f * masc) * ease((t - 0.36f) / 0.60f)) * (0.92f + 0.40f * masc);
+    return (0.13f + 0.19f * ease(t / 0.28f)) * (1.f - (0.72f - 0.08f * masc) * ease((t - 0.36f) / 0.60f)) * (0.92f + 0.75f * masc);
 }
 float growth_off_brow(const GrowthGround *g, V3 at_, float masc, float *along) {
     float m = fwithin(masc, 0.f, 1.f), best = FLT_MAX, at = 0.f;
@@ -105,7 +105,7 @@ float growth_brow(const GrowthGround *g, V3 at_, float masc) {
     if (at_.c[1] > -5.f || at_.c[2] < 0.4f || at_.c[2] > 4.f) return 0.f;
     float at, best = growth_off_brow(g, at_, masc, &at);
     // Closest along its middle, thinning out to its edges and more so at the nose: no edge is drawn.
-    return ease((1.25f - best / growth_brow_wide(at, masc)) / 0.85f) * (0.14f + 0.86f * ease(at / 0.30f)) * (1.f - 0.45f * ease((at - 0.72f) / 0.28f));
+    return ease((1.25f - best / growth_brow_wide(at, masc)) / 1.25f) * (0.14f + 0.86f * ease(at / 0.30f)) * (1.f - 0.45f * ease((at - 0.72f) / 0.28f));
 }
 
 // ---- scalp and beard

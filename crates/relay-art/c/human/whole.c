@@ -327,14 +327,15 @@ static void small_spots(Mem *m, Body *o, const HumanRecipe *h, SkelBones b, cons
     for (size_t i = 0; i < all->n; i++) { SizeSpot *x = &AT(*all, i); if (x->at.c[2] < ankle.c[2] + 0.03f * s || (o->armed && x->at.c[0] > o->wrist.c[0] - 0.04f * s)) x->size *= far; }
 }
 
-bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, unsigned threads, Human *out, const char **why) {
+bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, unsigned threads, Human *out, const char **why) { return whole_make_of(m, l, h, more, NULL, threads, out, why); }
+bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, StandKept *kept, unsigned threads, Human *out, const char **why) {
     SkelBones b;
     *out = (Human){0};
     if (!human_bones(m, h, &b, why)) return false;
     float s = body_scale(b);
     Words names = {0};
     for (size_t i = 0; i < b.n; i++) PUSH(m, names, AT(b, i).name);
-    BodyMake make = {.m = m, .threads = threads, .pieces = body_pieces(m, h, b, threads), .part = part_of(PART_HEAD)};
+    BodyMake make = {.m = m, .threads = threads, .pieces = body_pieces_of(m, h, b, kept, threads), .part = part_of(PART_HEAD)};
     Body o = {.s = s, .headed = human_has(h, "head"), .armed = human_has(h, "arms")};
     bool headed = o.headed, armed = o.armed, fat = h->weight > 1. || h->fat.n;
     // A head from the cage takes the neck's upper half with it: its rim runs round it nearly level, clear of the shoulders.

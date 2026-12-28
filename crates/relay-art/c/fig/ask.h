@@ -17,6 +17,9 @@ typedef struct {
     bool (*had)(void *of, Mem *m, const RFigureRecipe *r, const char *kind, const uint8_t *more, Bytes *out);
     /// Made since `begun`; written by `fill` if that was long enough ago.
     void (*keep)(void *of, const RFigureRecipe *r, const char *kind, const uint8_t *more, double begun, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what);
+    /// The same of what is no figure's own, known by all that is said of it (`is`).
+    bool (*had_said)(void *of, Mem *m, const char *kind, Bytes is, Bytes *out);
+    void (*keep_said)(void *of, const char *kind, Bytes is, double begun, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what);
     double (*now)(void);
 } FigShelf;
 /// What is made elsewhere; fig/body.h has the words for it. `run`: whose recipe it is, for "did you mean".

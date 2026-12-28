@@ -138,7 +138,7 @@ static bool limb_new(Mem *m, const D3 line[3], double from, double to, double en
     for (int i = 0; i <= STEPS; i++) {
         double u = (double)i / (double)STEPS, v = within((u - 0.5) / 0.4, 0., 1.);
         // Over the thigh there is cloth to step out in, however narrow it ends: with less it tears at the fork in a kneel.
-        double foot = foot0 + most(shod + end - foot0, 0.) * (1. - v * v * (3. - 2. * v)), less = taper == 2 ? (1. - u) * (1. - u) : 1. - u;
+        double foot = foot0 + most(shod + end - foot0, 0.) * (1. - v * v * (3. - 2. * v)), less = taper == 2 ? (1. - u) * (1. - u) : parted ? (1. - u) * sqrt(1. - u) : 1. - u;
         PUSH(m, out->wide, most(foot + (top - foot) * less, own[i].r + (!parted ? end * 0.5 * least(4. * u, 1.) : 0.)));
         PUSH(m, out->mid, own[i].mid);
     }
@@ -161,6 +161,38 @@ static double limb_off(const FitLimb *l, D3 p) {
 }
 
 // ---- between two legs: the plane, and how high it goes, to where the body itself starts
+/// How low the body comes in the plane between its legs: straight down from the hips, where one first comes out of it, at the lowest of some places
+/// from front to back. Told by its surface and not by its faces, of which a body made with few has any there.
+static double under_side(D3 mid, double half, Tri3s faces) {
+    enum { ROWS = 41 };
+    double low = MOST;
+    for (int side = 0; side < 2; side++) {
+        const double x = mid.c[0] + (side ? 0.0001 : -0.0001);       // a body has a row of edges in the plane itself
+        double first[ROWS];
+        bool out[ROWS] = {false};
+        for (int k = 0; k < ROWS; k++) first[k] = -MOST;
+        for (size_t i = 0; i < faces.n; i++) {
+            const Tri3 *t = &AT(faces, i);
+            D3 p[3], a = {{0., 0., 0.}}, b = a;
+            int over = 0, n = 0;
+            for (int k = 0; k < 3; k++) { p[k] = wide(t->p[k]); over += p[k].c[0] > x; }
+            if (over % 3 == 0) continue;
+            for (int k = 0; k < 3; k++) {
+                const D3 q = p[k], r = p[(k + 1) % 3];
+                if ((q.c[0] > x) != (r.c[0] > x)) { const D3 on = dadd(q, dmul(dsub(r, q), (x - q.c[0]) / (r.c[0] - q.c[0]))); if (n++) b = on; else a = on; }
+            }
+            const double wide_ = b.c[1] - a.c[1];
+            for (int k = 0; k < ROWS; k++) {
+                const double y = mid.c[1] + half * ((double)k / (ROWS / 2) - 1.);
+                if (!((a.c[1] <= y) != (b.c[1] <= y))) continue;
+                const double z = a.c[2] + (b.c[2] - a.c[2]) * (y - a.c[1]) / wide_;
+                if (z < mid.c[2] && z > first[k]) { first[k] = z; out[k] = dcross(dsub(p[1], p[0]), dsub(p[2], p[0])).c[2] < 0.; }
+            }
+        }
+        for (int k = 0; k < ROWS; k++) if (out[k]) low = least(low, first[k]);
+    }
+    return low;
+}
 bool cloth_between(const D3 hips[2], Tri3s faces, LegsBetween *out) {
     D3 mid = dmul(dadd(hips[0], hips[1]), 0.5);
     double half = fabs(hips[0].c[0] - hips[1].c[0]) / 2., top = MOST;
@@ -171,7 +203,8 @@ bool cloth_between(const D3 hips[2], Tri3s faces, LegsBetween *out) {
         if (!(fabs(q.c[0] - mid.c[0]) < half * 0.35 && fabs(q.c[1] - mid.c[1]) < half * 0.7 && q.c[2] < mid.c[2] && q.c[2] > mid.c[2] - half * 2.6)) continue;
         if (dunit(dcross(dsub(b, a), dsub(c, a))).c[2] < -0.6) top = least(top, q.c[2]);
     }
-    *out = (LegsBetween){mid.c[0], top < MOST ? top : mid.c[2] - half * 1.1};
+    // Never up into it: what goes from leg to leg below there is cut away, and through a hole in its underside all within a body was its outside.
+    *out = (LegsBetween){mid.c[0], least(top < MOST ? top : mid.c[2] - half * 1.1, under_side(mid, half, faces))};
     return true;
 }
 /// How far a place is within what is kept free, metres; `from` where the cloth's fork is under the body.
@@ -326,7 +359,7 @@ ClothSlack *cloth_cutting_slack(Mem *m, const ClothCutting *c, double folds) {
         if (f->parted == (leg == 1)) PUSH(m, l, (SlackLimb){{f->line[0], f->line[1], f->line[2]}, leg == 1});
     }
     double trunk[2] = {c->top - 0.42 * (c->top / 1.45), c->top};
-    return cloth_slack(m, &l, c->ends, c->has_top ? trunk : NULL, folds * c->fit.spare, 5, false);
+    return cloth_slack(m, &l, c->ends, c->has_top ? trunk : NULL, folds * c->fit.spare, 5);
 }
 
 /// Room off the body itself at a place.

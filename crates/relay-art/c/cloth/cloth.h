@@ -1,4 +1,4 @@
-// The cloth solver of src/cloth/solve.rs, in C: the same steps in the same order, to the last bit.
+// The cloth solver: threads and bends in many small steps, what cloth touches once in a few of them (PLAN.md, "Cloth").
 #pragma once
 #include "base/vec.h"
 
@@ -13,8 +13,8 @@ typedef bool (*Look)(void *of, size_t wall, const D3 *p, float far, double *d, D
 typedef struct {
     size_t n; D3 *at;                      // in and out
     size_t n_tris; const Tri *tris;
-    size_t n_ties; Tie *ties;             // put in another order
-    size_t n_bends; Bend *bends;          // the same
+    size_t n_ties; const Tie *ties;
+    size_t n_bends; const Bend *bends;
     const double *mass; const uint8_t *held;
     size_t n_seams; const Edge *seams;
     size_t n_tethers; const Tether *tethers;
@@ -39,6 +39,12 @@ enum { FELL = 0, BURST = 1, TORN = 2, STOPPED = 3, NOT_CLOTH = 4 };
 typedef struct { uint32_t what; double seconds, t, by; double speed[2]; D3 where; size_t steps; } ClothFell;
 
 ClothFell cloth_fall(const ClothBody *b, const ClothRules *r);
+
+// ---- pull.c: threads and bends, eight at a time
+typedef struct ClothPull ClothPull;
+/// `w`: one over each point's mass. `turns` steps of `dt` are one call of cloth_pulled.
+ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double gravity, double dt, size_t turns);
+void cloth_pulled(ClothPull *o, D3s x, D3s v, double slow, double fastest);
 
 // ---- apart.c: cloth that cannot go through itself
 typedef struct Apart Apart;

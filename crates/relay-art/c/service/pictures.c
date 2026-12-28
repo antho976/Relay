@@ -14,6 +14,7 @@ Tree *duty_do_view(Duty *a) {
     Mem *m = a->m;
     const char *rel = duty_said(a, a->req, "recipe"), *name = duty_said(a, a->req, "asset"), *why;
     const Json *req = duty_json(m, a->req);
+    if (json_get(req, "more")->kind != JSON_NULL && !sight_for_faults(req)) return WRONG(a, "more names checks to see, such as [\"hole\"]; it goes with overlay=\"faults\"");
     if (sight_is(req) || (rel && duty_figure_file(rel))) return duty_do_sight(a);
     if (!rel) return WRONG(a, "view needs path (a .glb, an .fbx), or recipe and asset");
     if (!name) return WRONG(a, "view needs asset");

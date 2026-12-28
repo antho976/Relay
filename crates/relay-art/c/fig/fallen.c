@@ -17,7 +17,9 @@ typedef struct { const void *of; FallKey key; ClothFallen fell; Why why; } Fell;
 typedef struct { const void *of; FallKey key; Figure f; Why why; } Stood;
 typedef struct { Fell **p; size_t n, cap; } Fells;
 typedef struct { Stood **p; size_t n, cap; } Stoods;
-struct FigCloths { const FigAsk *ask; Mem mem; pthread_mutex_t lock; Fells fells; Stoods stoods; };
+enum { HELD_MOST = 6 };
+typedef struct { uint8_t key[32]; Mem mem; const void *of; } HeldThing;
+struct FigCloths { const FigAsk *ask; Mem mem; pthread_mutex_t lock; Fells fells; Stoods stoods; HeldThing held[HELD_MOST]; size_t holds; };
 
 FigCloths *fig_cloths(const FigAsk *ask) {
     Mem mem; size_t cap = 0; pthread_mutexattr_t again;
@@ -29,7 +31,21 @@ FigCloths *fig_cloths(const FigAsk *ask) {
     pthread_mutexattr_destroy(&again);
     return c;
 }
-void fig_cloths_done(FigCloths *c) { if (!c) return; pthread_mutex_destroy(&c->lock); Mem mem = c->mem; mem_close(&mem); }
+const void *fig_cloths_had(FigCloths *c, const uint8_t key[32]) {
+    const void *of = NULL;
+    pthread_mutex_lock(&c->lock);
+    for (size_t i = 0; i < c->holds && !of; i++) if (!memcmp(SPOT(c->held, i).key, key, 32)) of = SPOT(c->held, i).of;
+    pthread_mutex_unlock(&c->lock);
+    return of;
+}
+bool fig_cloths_hold(FigCloths *c, Mem *own, const uint8_t key[32], const void *of) {
+    pthread_mutex_lock(&c->lock);
+    const bool room = c->holds < HELD_MOST;
+    if (room) { HeldThing *h = &SPOT(c->held, c->holds); memcpy(h->key, key, 32); h->mem = *own; h->of = of; c->holds++; }
+    pthread_mutex_unlock(&c->lock);
+    return room;
+}
+void fig_cloths_done(FigCloths *c) { if (!c) return; for (size_t i = 0; i < c->holds; i++) mem_close(&SPOT(c->held, i).mem); pthread_mutex_destroy(&c->lock); Mem mem = c->mem; mem_close(&mem); }
 
 static FallKey key_of(const Way *way, const void *of) {
     Mem own; FallKey k; blake3_hasher h;
@@ -61,7 +77,7 @@ static Why stood(FigCloths *c, const RFigureRecipe *r, bool lasts, const Figure 
     Mem own; FigNeeds needs; Figure f; RSpan at; const char *why = NULL; Stood *is = KEPT(&c->mem, Stood);
     *is = (Stood){.of = lasts ? r : NULL, .key = key};
     mem_open(&own);
-    if (fig_needs(&own, r, c->ask, &needs, &why) && fig_body(&own, r, &needs, &f, &at, &why)) is->f = lasting(&c->mem, &f);
+    if (fig_needs(&own, r, c->ask, &needs, &why) && fig_body_once(&own, r, &needs, &f, &at, &why)) is->f = lasting(&c->mem, &f);
     else is->why = rig_words(&c->mem, "%s", why);
     mem_close(&own);
     PUSH(&c->mem, c->stoods, is);
@@ -225,16 +241,22 @@ static Why asked(FigCloths *c, Mem *m, const RClothFall *f, ClothFalls *o) {
     }
     return NULL;
 }
+static bool fall_filled(Mem *m, Bytes *to, const void *of) { return fig_fall_keep(m, to, of); }
 static Why fell(FigCloths *c, const RClothFall *f, const ClothFallen **out) {
     for (size_t i = 0; i < c->fells.n; i++) if (c->fells.p[i]->of == f) { *out = &c->fells.p[i]->fell; return c->fells.p[i]->why; }
     const FallKey key = key_of(recipe_way_RClothFall(), f);
     for (size_t i = 0; i < c->fells.n; i++) if (!memcmp(&c->fells.p[i]->key, &key, sizeof key)) { *out = &c->fells.p[i]->fell; return c->fells.p[i]->why; }
     // Where the recipe says it is not kept: it may be a copy that goes sooner.
-    Mem own; Fell *is = KEPT(&c->mem, Fell); ClothFalls o; Why why;
+    Mem own; Fell *is = KEPT(&c->mem, Fell); ClothFalls o; Why why = NULL; const FigShelf *l = c->ask->shelf; Bytes said = {0}, there;
     is->key = key;
     mem_open(&own);
-    if (f->cut.is == CUT_SEWN) why = sewn_on(c, &own, f, &is->fell);
+    const double begun = l ? l->now() : 0.;
+    if (l) recipe_say_whole(&own, &said, recipe_way_RClothFall(), f);
+    const bool lay = l && l->had_said(c->ask->of, &own, "fall", said, &there) && fig_fall_kept(&own, there.p, there.n, &is->fell);
+    if (lay) (void)0;
+    else if (f->cut.is == CUT_SEWN) why = sewn_on(c, &own, f, &is->fell);
     else { why = asked(c, &own, f, &o); if (!why) why = cloth_fallen(&own, &o, &is->fell); }
+    if (!lay && !why && l) l->keep_said(c->ask->of, "fall", said, begun, fall_filled, &is->fell);
     if (why) is->why = rig_words(&c->mem, "%s", why);
     MEM_KEEP(&c->mem, &own, MEM_ROOT(is->fell));
     PUSH(&c->mem, c->fells, is);

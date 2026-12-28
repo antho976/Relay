@@ -129,6 +129,7 @@ void tress_hang(V3 p, const V3 bones[4], float out[4]);
 
 // ---- whole.c: src/rig/human/mod.rs, a body made whole
 /// Only the bodies' own part of the making: that the last few are kept is the caller's (its key: `h` and `more` told as text).
+bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, StandKept *kept, unsigned threads, Human *out, const char **why);      // kept: may be NULL (kept.h)
 bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, unsigned threads, Human *out, const char **why);
 RHumanFace whole_face(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, unsigned threads);  // where the parts of a face are, without making the body
 uint32_t whole_fringe(uint32_t tris);                               // triangles for the strips its brows are in a game, and as many for its lashes

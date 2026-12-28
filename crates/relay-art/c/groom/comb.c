@@ -230,7 +230,7 @@ static float long_of(const GroomCombing *c, V3 l, const GroomSeed *seed) {
         // What is cut short is cut shorter toward its edge: on the brow it ends in no shelf, and beside the ears and at the nape it runs out in
         // the skin.
         long_ *= s->long_ > 12.f ? 0.35f + 0.65f * ease(above / 1.3f + 0.25f)
-            : s->fade < 0.7f ? mix(0.24f, 1.f, ease(above / 3.8f)) * mix(0.62f, 1.f, ease((l.c[2] + 3.f) / 6.f))
+            : s->fade < 0.7f ? mix(0.20f, 1.f, ease(above / 5.f)) * mix(0.62f, 1.f, ease((l.c[2] + 3.f) / 6.f))
             : mix(0.32f, 1.f, ease(above / 2.4f));
     } else if (c->beard) {
         // Fuller at the chin, short up the cheeks.

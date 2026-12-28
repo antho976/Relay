@@ -212,6 +212,22 @@ static size_t indices(Buf *b, const Ids *idx, size_t points) {
     says(b, at, points <= UINT16_MAX ? SHORT : 5125, false, idx->n, "SCALAR");
     return last_of(b);
 }
+/// How freely each point swings: 0 on the body, 1 at the free end of its chain of bones.
+static Floats freely(Mem *m, const Figure *f, const Verts *vs) {
+    Floats bone = {0}, o = {0};
+    SIZED(m, bone, f->joints.n);
+    FILL(bone, 0.f);
+    for (size_t c = 0; c < f->chains.n; c++) {
+        const Words *of = &AT(f->chains, c).bones;
+        for (size_t i = 0; i < of->n; i++) for (size_t j = 0; j < f->joints.n; j++) if (!strcmp(AT(f->joints, j).name, AT(*of, i))) AT(bone, j) = (float)(i + 1) / (float)of->n;
+    }
+    for (size_t i = 0; i < vs->n; i++) {
+        float by = 0.f;
+        if (AT(*vs, i).v < f->skin.n) for (int h = 0; h < HANGS; h++) { const Share *s = &AT(f->skin, AT(*vs, i).v).c[h]; if (s->by > 0.f && s->bone < bone.n) by += s->by * AT(bone, s->bone); }
+        PUSH(m, o, leastf(by, 1.f));
+    }
+    return o;
+}
 static Doc *mesh_doc(Buf *b, const Figure *f, const FigMaps *maps, const Doc *look) {
     Mem *m = b->m;
     const Mesh *x = &f->mesh;
@@ -220,13 +236,30 @@ static Doc *mesh_doc(Buf *b, const Figure *f, const FigMaps *maps, const Doc *lo
     Cut cut = cut_up(m, x, layer(x, "normal", OF_V3), layer(x, "uv", OF_V2), color, tan, hand, uv2);
     size_t open;
     Doc *attrs = attributes(b, f, &cut, color, tan != NULL, uv2 != NULL, look, &open), *targets = targets_of(b, f, &cut.verts), *prims = stuff_doc_list(m);
+    // For an engine that lets cloth fall itself: what of it is held and what is free, white with that as its alpha.
+    const Floats free_ = f->chains.n && color ? freely(m, f, &cut.verts) : (Floats){0};
+    size_t swings = SIZE_MAX;
     for (size_t s = 0; s < (f->mats.n ? f->mats.n : 1); s++) {
         Ids idx = {0};
         for (size_t t = 0; t < faces_of(x); t++) if ((mat ? AT(mat->u32, t) : 0) == s) for (size_t k = 0; k < 3; k++) PUSH(m, idx, AT(cut.corner, t * 3 + k));
         if (!idx.n) continue;
         Doc *own = stuff_doc_copy(m, attrs);
         // As in an asset: the vertex colour would be multiplied into the picture.
-        if (s < f->mats.n && within_file(maps, AT(f->mats, s)) && !pelt(material_at(look, s))) stuff_doc_take(own, "COLOR_0");
+        if (s < f->mats.n && within_file(maps, AT(f->mats, s)) && !pelt(material_at(look, s))) {
+            stuff_doc_take(own, "COLOR_0");
+            bool any = false;
+            for (size_t i = 0; free_.n && i < idx.n && !any; i++) any = AT(free_, AT(idx, i)) > 0.f;
+            if (any && !stuff_doc_get(material_at(look, s), "alphaMode")) {
+                if (swings == SIZE_MAX) {
+                    Rgbas c = {0};
+                    for (size_t i = 0; i < free_.n; i++) PUSH(m, c, ((Rgba){{255, 255, 255, (uint8_t)(AT(free_, i) * 255.f + 0.5f)}}));
+                    const size_t at = view(b, c.p, c.n * sizeof *c.p, VERTEX);
+                    says(b, at, 5121, true, c.n, "VEC4");
+                    swings = last_of(b);
+                }
+                SET(own, "COLOR_0", WHOLE(swings));
+            }
+        }
         if (open != SIZE_MAX && open_hair(material_at(look, s))) SET(own, "TEXCOORD_1", WHOLE(open));
         Doc *p = stuff_doc_object(m);
         SET(p, "attributes", own);

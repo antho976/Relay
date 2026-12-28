@@ -225,6 +225,8 @@ static double free_way(const Things *t, D3 p, D3 way, double far, double gap) {
     return last;
 }
 
+/// How much longer than its middle a cloak's side is at most.
+static const double MORE = 1.4;
 /// The cloth cut and put where it starts.
 Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, double step, double gap, const ClothAsk *ask, ClothPattern *out) {
     if (!body) return "cloth.hang() finds its places by bones: on= is a Figure, or a list with the Figure first (a tent is world.prop(\"tent\"))";
@@ -233,10 +235,14 @@ Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, dou
     Why why = top(m, h, body, &things, 2, gap, h->w, ask, &t);
     if (why) return why;
     double line = t.used, w = h->w > 0. ? h->w : line * 1.12;
+    // A cloak is part of a round, not a sheet: it is cut so that its foot hangs level, and has threads enough for that foot.
+    const bool round_ = h->flare >= 1.;
+    const double broad_ = round_ ? 1. + h->flare * 0.6 : 1.;
     size_t many[2];
-    Why large = cloth_too_large(m, w, h->h, step);
+    Why large = cloth_too_large(m, w * broad_, h->h, step);
     if (large) return large;
-    ClothPattern p = cloth_rect(m, w, h->h, step, many);
+    ClothPattern p = cloth_rect(m, w * broad_, h->h, step, many);
+    for (size_t i = 0; round_ && i < p.flat.n; i++) for (int k = 0; k < 3; k++) AT(p.flat, i).p[k].c[0] /= broad_;
     size_t nx = many[0], ny = many[1];
     if ((why = top(m, h, body, &things, nx, gap, h->w, ask, &t))) return why;
     // Its right side is out, whichever end was said first.
@@ -245,7 +251,7 @@ Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, dou
     // What is wider than its line stands in folds, wider ones lower down.
     double folds = most(round(line / 0.085), 2.);
     double fine = step * 0.5;
-    size_t rows = place(h->h / fine) + 2;
+    size_t rows = place((round_ ? MORE : 1.) * h->h / fine) + 2;
     Outward o = {.things = &things, .top = &t, .rows = rows, .fine = fine, .gap = gap};
     SIZED(m, o.far, (nx + 1) * rows);
     share(nx + 1, 1, ask->threads, outward, &o);
@@ -267,10 +273,28 @@ Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, dou
     double slope = line / (double)nx * 0.5;
     for (size_t i = 1; i <= nx; i++) for (size_t k = 1; k < rows; k++) FAR(i, k) = most(FAR(i, k), FAR(i - 1, k) - slope);
     for (size_t i = nx; i-- > 0;) for (size_t k = 1; k < rows; k++) FAR(i, k) = most(FAR(i, k), FAR(i + 1, k) - slope);
+    #define DOWN(k) dadd(dadd(from, dmul(way, FAR(i, k))), d3(0., 0., -(double)(k) * fine))
+    Reals long_ = {0};
+    for (size_t i = 0; i <= nx; i++) PUSH(m, long_, h->h);
+    if (round_) {
+        double foot = 0.;
+        for (int turn = 0; turn < 2; turn++) for (size_t i = turn ? 0 : mid; i <= (turn ? nx : mid); i++) {
+            const D3 from = AT(t.at, i), way = AT(t.out, i);
+            double past = 0.;
+            size_t k = 1;
+            for (; k < rows && (turn ? DOWN(k).c[2] > foot : past < h->h); k++) past += dlen(dsub(DOWN(k), DOWN(k - 1)));
+            if (turn) AT(long_, i) = within(past, h->h / MORE, h->h * MORE); else foot = DOWN(k - 1).c[2];
+        }
+        long_ = slant(m, run_of(m, t.at, true), long_, 1.5);
+        for (int turn = 0; turn < 8; turn++) {
+            Reals old = COPY_OF(m, long_);
+            for (size_t i = 0; i <= nx; i++) AT(long_, i) = (AT(old, i ? i - 1 : 0) + AT(old, i) * 2. + AT(old, i < nx ? i + 1 : nx)) / 4.;
+        }
+    }
     D3s thread = {0};
     for (size_t i = 0; i <= nx; i++) {
         D3 from = AT(t.at, i), way = AT(t.out, i);
-        #define DOWN(k) dadd(dadd(from, dmul(way, FAR(i, k))), d3(0., 0., -(double)(k) * fine))
+        const double tall = AT(long_, i);
         thread.n = 0;
         PUSH(m, thread, from);
         double past = 0.;
@@ -278,11 +302,10 @@ Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, dou
         for (size_t k = 1; k < rows; k++) {
             D3 a = DOWN(k - 1), b = DOWN(k);
             double l = dlen(dsub(b, a));
-            while (row <= ny && past + l >= h->h * (double)row / (double)ny) { PUSH(m, thread, dadd(a, dmul(dsub(b, a), (h->h * (double)row / (double)ny - past) / l))); row++; }
+            while (row <= ny && past + l >= tall * (double)row / (double)ny) { PUSH(m, thread, dadd(a, dmul(dsub(b, a), (tall * (double)row / (double)ny - past) / l))); row++; }
             past += l;
         }
         while (thread.n <= ny) PUSH(m, thread, DOWN(rows - 1));
-        #undef DOWN
         double wave = 0.5 - 0.5 * cos((double)i / (double)nx * folds * TAU);
         for (size_t j = 0; j <= ny; j++) {
             double down = 1. - (double)j / (double)ny, broad = w * (1. + h->flare * down);
@@ -292,8 +315,19 @@ Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, dou
             AT(p.at, j * (nx + 1) + i) = dadd(AT(thread, ny - j), dmul(way, fold));
         }
     }
+    #undef DOWN
     #undef FAR
-    for (size_t i = 0; i < p.flat.n; i++) for (int k = 0; k < 3; k++) { D2 *q = &AT(p.flat, i).p[k]; q->c[0] = (q->c[0] - w / 2.) * (1. + h->flare * (1. - q->c[1] / h->h)); }
+    // The middle of the round it is part of is so far over its top.
+    const double over = h->h / h->flare;
+    for (size_t i = 0; i < p.flat.n; i++) for (int k = 0; k < 3; k++) {
+        D2 *q = &AT(p.flat, i).p[k];
+        if (round_ && w / over < 5.5) {
+            const double x = q->c[0] / w * (double)nx, a = (q->c[0] - w / 2.) / over;
+            const size_t i0 = place(x) < nx ? place(x) : nx - 1;
+            const double tall = AT(long_, i0) + (AT(long_, i0 + 1) - AT(long_, i0)) * (x - (double)i0), r = over + tall * (1. - q->c[1] / h->h);
+            *q = d2(r * sin(a), h->h + over - r * cos(a));
+        } else q->c[0] = (q->c[0] - w / 2.) * (1. + h->flare * (1. - q->c[1] / h->h));
+    }
     Ids ends = {0};
     for (size_t i = 0; i < p.lines.n; i++) if (!strcmp(AT(p.lines, i).name, "top")) {
         Ids l = AT(p.lines, i).v;

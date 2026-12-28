@@ -11,6 +11,7 @@ Flags harness_lames(Mem *m, const Figure *f);               // dress/harness.h, 
 #define GIVES 1.6f                                           // cloth gives by this much before it draws what is beside it along
 #define EVEN 0.3f                                            // how much each point goes with those round it
 #define DEEP 0.06f                                           // what has a garment over it by no more than this has come through it
+#define TURNS_BY 0.5f                                        // cloth whose way out is further round than this once it is settled was turned over
 #define LEAST 3e-4f                                          // under this it is not worth a move
 #define LEFT 4e-4f                                           // how far off on average is near enough for fewer shapes
 enum { HIPS = 6, RAISES = 2, KNEES = 4, TIMES = 60, LOOK = 5, LAST = 8, POSES = 200, SHAPES = 32, SETS = 47 };
@@ -233,6 +234,10 @@ static void draw_in(const Garment *l, V3s x, float k) {
         x.p[t->b] = sub(x.p[t->b], d);
     }
 }
+V3 flex_other_side(V3 p, V3 was, V3 way, V3 to, V3 out, float off, bool *turned) {
+    *turned = !(dot(out, way) > TURNS_BY);
+    return *turned ? add(p, sub(to, was)) : add(to, mul(out, off));
+}
 /// The garments that swing, or the others, settled where the body stands at `at`, each on those under it as they went. `goes`: how much of
 /// each point may go.
 static void settled(Mem *m, const Figure *f, const Tris *tris, const Garments *all, bool swing, V3s at, Floats goes, float k, unsigned threads) {
@@ -292,8 +297,10 @@ static void settled(Mem *m, const Figure *f, const Tris *tris, const Garments *a
             at.p[o->point] = along;
             if (o->goes) continue;
             float so = -0.f;
+            bool turned;
+            const V3 there = flex_other_side(at.p[o->point], way_at(w.was, o->on, o->part), unit(way_at(way, o->on, o->part)), to, unit(way_at(out, o->on, o->part)), o->off, &turned);
             for (int c = 0; c < 3; c++) so += w.free.p[o->on.v[c]] * o->part.c[c];
-            at.p[o->point] = add(along, mul(sub(add(to, mul(unit(way_at(out, o->on, o->part)), o->off)), along), so));
+            at.p[o->point] = add(along, mul(sub(there, along), so));
         }
         Flags mine = {0};
         ZEROES(m, mine, at.n);
@@ -490,15 +497,19 @@ static void swung_some(void *of, size_t from, size_t to) {
                 *x = add(*x, mul(sub(add(was.p[p->v], mul(d, 1.f / mostf(sum, 1e-9f))), *x), p->much));
             }
         }
+        // Evened out it is in a leg again here and there, by little: clear of that once more.
+        if (w->hung.n) settled(m, f, &w->tris, &w->layers, true, at, goes, w->k, 1);
         // Its other side as far off as it lay: moved by itself it would come through where the cloth turns sharply.
         for (size_t g = 0; g < w->layers.n; g++) {
             const Garment *l = &w->layers.p[g];
             if (!l->swings) continue;
-            V3s x = {0};
+            V3s x = {0}, had = {0};
             SIZED(m, x, l->points.n);
-            for (size_t v = 0; v < x.n; v++) x.p[v] = at.p[l->points.p[v]];
-            const V3s out = flex_outs(m, x, l->tris);
-            for (size_t q = 0; q < l->with.n; q++) { const With *o = &l->with.p[q]; if (!o->goes) at.p[o->point] = add(way_at(x, o->on, o->part), mul(unit(way_at(out, o->on, o->part)), o->off)); }
+            SIZED(m, had, l->points.n);
+            for (size_t v = 0; v < x.n; v++) { x.p[v] = at.p[l->points.p[v]]; had.p[v] = was.p[l->points.p[v]]; }
+            const V3s out = flex_outs(m, x, l->tris), way = flex_outs(m, had, l->tris);
+            bool turned;
+            for (size_t q = 0; q < l->with.n; q++) { const With *o = &l->with.p[q]; if (!o->goes) at.p[o->point] = flex_other_side(was.p[o->point], way_at(had, o->on, o->part), unit(way_at(way, o->on, o->part)), way_at(x, o->on, o->part), unit(way_at(out, o->on, o->part)), o->off, &turned); }
         }
         went(w->m, w, each, at, was, &w->found[i]);
         mem_close(m);

@@ -16,7 +16,9 @@
 #include "over/over.h"
 #include "fig/fallen.h"
 #include "fig/mends.h"
+#include "human/kept.h"
 #include "fig/copy.h"
+#include "fig/kept.h"
 #include "other/blake3/blake3.h"
 
 bool groom_swings(const struct Groom *g);                                // groom/abc.h, the same
@@ -100,14 +102,30 @@ static bool staged(Mem *m, const RClipRecipe *r, const FigNeeds *n, Stage *out, 
     }
     return true;
 }
-static bool clipped(Mem *m, const Figure *f, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
+/// Kept when it took a quarter of a second, less so much: a clip is small, and all of them are asked for whenever one is another.
+#define CLIP_SOONER 0.19
+/// `body`: what names `f` (`fig_known`), NULL: nothing is kept of it. `whose`: the recipe of it.
+static bool clipped(Mem *m, const Figure *f, const RFigureRecipe *whose, const uint8_t *body, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
     Clipping k = {n}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
     const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth, .harness = armoured};
     *at = r->span;
     if (!staged(m, r, n, &stage, at, why)) return false;
+    // One an earlier run made is there. What is taken out of a file is not kept: the file may be another by now.
+    const FigShelf *l = body && n->ask ? n->ask->shelf : NULL; uint8_t key[32];
+    for (size_t i = 0; l && i < r->acts.n; i++) if (r->acts.p[i].a.is == ACT_USE) l = NULL;
+    if (l && !fig_clip_known(body, f, r, &stage, &done, key)) l = NULL;
+    if (l) {
+        Mem own; Bytes there;
+        mem_open(&own);
+        const bool had = l->had(n->ask->of, &own, whose, "clip", key, &there) && fig_clip_kept(m, &there, f, out);
+        mem_close(&own);
+        if (had) return true;
+    }
+    const double begun = l ? l->now() : 0.;
     bool ok = made_clip(m, f, r, &stage, done, &help, out, &which, why);
     if (!ok && which < r->acts.n) *at = r->acts.p[which].b.a;
     if (ok) mech_rams(m, f, out);
+    if (ok && l) l->keep(n->ask->of, whose, "clip", key, begun - CLIP_SOONER, fig_clip_keep, &(FigClipOf){f, out});
     return ok;
 }
 /// Those that need no other first, then the rest as soon as what they start from is there; every one knows only those before it.
@@ -140,9 +158,10 @@ bool fig_wants_all(const RFigureRecipe *r, const FigWant *want) {
     mem_close(&own);
     return all;
 }
-static bool clips(Mem *m, const Figure *f, const RClipRecipes *all, Flags on, const FigNeeds *n, Clips *out, RSpan *at, const char **why) {
-    Clips made = {0}; Flags is = {0}; size_t left = 0; bool first = true;
+static bool clips(Mem *m, const Figure *f, const RFigureRecipe *r, const RClipRecipes *all, Flags on, const FigNeeds *n, Clips *out, RSpan *at, const char **why) {
+    Clips made = {0}; Flags is = {0}; size_t left = 0; bool first = true; uint8_t body[32];
     for (size_t i = 0; i < all->n; i++) left += AT(on, i);
+    const bool known = left && n->ask && n->ask->shelf && fig_known(f, body);
     SIZED(m, made, all->n);
     SIZED(m, is, all->n);
     FILL(is, 0);
@@ -161,7 +180,7 @@ static bool clips(Mem *m, const Figure *f, const RClipRecipes *all, Flags on, co
             if (!now.p[i]) continue;
             // The very list, as far as those that come before it.
             Clips done = {before.p, first ? 0 : from.p[i], first ? 0 : from.p[i]};
-            if (!clipped(m, f, &all->p[i], done, n, &made.p[i], at, why)) return false;
+            if (!clipped(m, f, r, known ? body : NULL, &all->p[i], done, n, &made.p[i], at, why)) return false;
             left--;
         }
         for (size_t i = 0; i < all->n; i++) is.p[i] |= now.p[i];
@@ -177,7 +196,7 @@ static bool soon(Mem *m, const RFigureRecipe *r, const FigNeeds *n, RSpan *at, c
     mem_open(&own);
     if (fig_body_once(&own, &bare, n, &f, &where, &bad)) for (size_t i = 0; ok && i < some.n; i++) {
         Clip c;
-        if (clipped(&own, &f, &AT(r->clips, some.p[i]), (Clips){0}, n, &c, &where, &bad) || !judge_soon(bad)) continue;
+        if (clipped(&own, &f, r, NULL, &AT(r->clips, some.p[i]), (Clips){0}, n, &c, &where, &bad) || !judge_soon(bad)) continue;
         *at = where; *why = rig_words(m, "%s", bad); ok = false;
     }
     mem_close(&own);
@@ -357,7 +376,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     if ((r->draft != DRAFT_IS && f.sways.n) || f.clips.n) out->alike |= FIG_ANY_CLIP;
     on = wanted(m, &r->clips, want);
     if (want->many && !still && out->alike & FIG_ANY_CLIP) FILL(on, 1);
-    if (!clips(m, &f, &r->clips, on, n, &made, at, why)) return false;
+    if (!clips(m, &f, r, &r->clips, on, n, &made, at, why)) return false;
     STEP_DONE();
     f.blend = (Blends){0};
     for (size_t i = 0; i < r->blend.n; i++) {
@@ -494,11 +513,13 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
         if (x->is == ACT_USE && x->use.path.is && !read_in(m, a, x->use.path.v, why)) return false;
     }
     // All its body is made from but the lines it stands on: no two bodies one tool paints may have marks of one key. JSON leaves out what is no part of a
-    // body, its clips and hair and what is painted on it: marks say that themselves (skin.c).
+    // body, its clips and hair and what is painted on it: marks say that themselves (skin.c). What its materials are and look like is left out here:
+    // with it every mark was another's as soon as a colour was, and the whole skin was painted anew for another colour of hair.
     blake3_hasher h; JsonOut o = json_out(m, false); RFigureRecipe is = *r; uint8_t files[32] = {0};
     is.parts = COPY_OF(m, r->parts);
     for (size_t i = 0; i < is.parts.n; i++) is.parts.p[i].part.span = (RSpan){0};
-    if (r->texture) { RTexture *t = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *t); *t = *r->texture; t->high = COPY_OF(m, t->high); for (size_t i = 0; i < t->high.n; i++) t->high.p[i].span = (RSpan){0}; is.texture = t; }
+    is.stuffs = (typeof(is.stuffs)){0};
+    if (r->texture) { RTexture *t = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *t); *t = *r->texture; t->high = COPY_OF(m, t->high); for (size_t i = 0; i < t->high.n; i++) t->high.p[i].span = (RSpan){0}; t->mats = (typeof(t->mats)){0}; t->over = (typeof(t->over)){0}; is.texture = t; }
     recipe_json(&o, recipe_way_RFigureRecipe(), &is);
     if (ask->files) ask->files(ask->of, files);
     blake3_hasher_init(&h);
@@ -506,11 +527,15 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
     blake3_hasher_update(&h, files, 32);
     blake3_hasher_update(&h, o.to.p, o.to.n);
     blake3_hasher_finalize(&h, n.key, 32);
+    StandKept kept; bool ok = true;
+    flesh_stand_open(&kept);
+    n.kept = &kept;
     if (r->sim) {
         *made = (FigMade){.worn = r->stuffs, .alike = FIG_ANY_CLIP | FIG_STILL};        // all of it, whatever is asked for
-        if (!fig_let_go(m, r, &n, &made->figure, &made->maps, at, why)) return false;
-    } else if (!fig_made(m, r, &n, want, made, at, why)) return false;
-    return true;
+        ok = fig_let_go(m, r, &n, &made->figure, &made->maps, at, why);
+    } else ok = fig_made(m, r, &n, want, made, at, why);
+    mem_close(&kept.mem);
+    return ok;
 }
 struct Figure *fig_room(Mem *m) { size_t cap = 0; return mem_grow(m, NULL, &cap, 1, sizeof(Figure)); }
 bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why) {

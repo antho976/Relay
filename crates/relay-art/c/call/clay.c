@@ -197,6 +197,11 @@ Val call_on_meld(CALL_ARGS) {
     if (!recipe_same(recipe_way_Xf(), &xf, &none)) for (size_t i = 0; i < o.of.n; i++) o.of.p[i] = solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {o.of.p[i], xf}});
     return done(s, &c, &o, 1);
 }
+// What is narrower than the points stand apart comes out as blocks, and nothing else would tell.
+static void shows(Star *s, const RClay *c, const char *what, double narrow) {
+    if (!BAD && c->fine > 0. && narrow < 0.9 * c->fine)
+        star_fail(s, "%s %g m to each side at its narrowest, and solid.clay(fine=%g) sets points %g m apart: it would come out as blocks. fine=%g shows it; without fine= it is chosen for the narrowest stroke", what, narrow, c->fine, c->fine, most(floor(narrow / 1.8 * 1e5) / 1e5, 1e-5));
+}
 Val call_on_draw(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "draw", 1, "lines", "wide", "high", "taper", "mark", "both");
@@ -217,6 +222,7 @@ Val call_on_draw(CALL_ARGS) {
         if (has(&b, "high")) { double x = real(&b, "high", 0.); if (h == 0.) h = x; }
         if (!BAD && !(w > 0.)) star_fail(s, "draw() `wide` should be above zero, is %g", w);
         if (!BAD && fabs(h) > w * 0.9) star_fail(s, "draw() line %i is %g wide to each side and %g high: at most 0.9 of its width; a limb() stands out farther", (int64_t)i + 1, w, h);
+        shows(s, &c, "draw() is", w * c.unit);
         o.at = spots(s, &c, at, "draw() places", &flat);
         if (!BAD && !o.at.n) star_fail(s, "draw() line %i has no places", (int64_t)i + 1);
         o.cast = flat;
@@ -237,6 +243,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
     if (!tufts && !numeric(l) && has(b, "long") && (!star_items(s, l, &two, &both) || both != 2 || !numeric(two[0]) || !numeric(two[1]) || num(s, two[0], "long") != 0. || num(s, two[1], "long") != 0.)) both = 0;
     if (both || (numeric(l) && !tufts && num(s, l, "long") == 0.)) o.long_ = (RD2Opt){true, {{0., 0.}}}; else o.long_ = ranged(b, &c, "long", 0., 0., u, 0.);
     if (!BAD && !tufts && most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) > 0.9 * least(o.wide.v.c[0], o.wide.v.c[1])) star_fail(s, "strokes() up to %g high or deep and as narrow as %g to each side: at most 0.9 of the narrowest; tufts() stand out", most(fabs(o.high.v.c[0]), fabs(o.high.v.c[1])) / u, least(o.wide.v.c[0], o.wide.v.c[1]) / u);
+    shows(s, &c, tufts ? "tufts() are" : "strokes() are", least(o.wide.v.c[0], o.wide.v.c[1]));
     if (has(b, "n")) { double many = real(b, "n", 1.); if (!among(many, 1., 400000.) || floor(many) != many) star_fail(s, "%s should be a whole number from 1 to 400000, not %g", call_what(b, "n"), many); else o.n = (uint32_t)many; }
     // On a picture down is more, as for places.
     #define WAY(y) (c.seen ? dsub(dadd(dmul(way(&c, 0), y[0]), dmul(way(&c, 2), y[2])), dmul(way(&c, 1), y[1])) : d3(y[0], y[1], y[2]))

@@ -34,6 +34,12 @@ const char *const cloth_EDGES[5] = {"neck", "waist", "cuff", "hem", "front"};
 
 const ClothKind *cloth_kind(Text name) { for (int i = 0; i < 15; i++) if (recipe_is(name, cloth_KINDS[i].name)) return &cloth_KINDS[i]; return NULL; }
 
+/// How far a full skirt's cone stands out for a start, a share: the rest of its cloth is in folds (`waved`).
+static const double CONE = 0.5;
+static bool full(const RWear *w) { return w->skirt.is && w->skirt.v >= 0.2 && !w->open.is; }
+/// How it leans out where it is cut off, a metre down.
+static double lean(const RWear *w) { return full(w) ? w->skirt.v * (CONE + 0.1) : w->skirt.v; }
+
 /// Where a body's own bones say a garment ends, and the seams at its shoulders.
 typedef struct { size_t cut; Limb3 limb; } LimbAt;
 LIST(LimbAt, LimbAts);
@@ -180,7 +186,7 @@ static Why by_bones(Mem *m, const RWear *w, const ClothKind *k, const Bones *b, 
         }
     }
     if (w->skirt.is) {
-        double flare = w->skirt.v, top = mid.c[2] + 0.04;
+        double flare = lean(w), top = mid.c[2] + 0.04;
         D3 a = along(legs[0].p, w->leg, &way);
         // It is made standing out as a cone and hangs down from there: as long as its side is, not as high as it stands.
         double z = top - (top - a.c[2]) / sqrt(1. + flare * flare);
@@ -271,7 +277,7 @@ bool cloth_hem_of(Mem *m, const RWear *w, const Figure *body, const ClothAsk *as
     if (plan_of(m, w, body, ask, &p) || !p.skirted) return false;
     const CutRing *hem = cut_named(&p, "hem");
     if (!hem) return false;
-    double flare = w->skirt.v;
+    double flare = lean(w);
     *out = p.skirt - (p.skirt - hem->at.c[2]) * sqrt(1. + flare * flare);
     return true;
 }
@@ -441,12 +447,19 @@ Mesh cloth_worn_on(Mem *m, const RWear *w, const Figure *f, const Mesh *whole_, 
 }
 
 typedef struct { const ClothWall *wall; const LegsBetween *legs; double off, far, cell; D3s at; } Wrap;
-static double wrap_far(void *of, size_t row, D3 p) {
+/// How far off a wall is, up to `far`: asked eight steps further, so that what is far from it is not asked for again.
+static bool look_far(const ClothWall *w, D3 p, double far, double step, double *d, double *clear) {
+    D3 at, way;
+    if (*clear > far) return false;
+    if (!cloth_wall_look(w, p, (float)(far + 8. * step), d, &at, &way)) { *clear = far + 8. * step; return false; }
+    *clear = fabs(*d);
+    return *clear <= far;
+}
+static double wrap_far(void *of, size_t row, D3 p, double *clear) {
     (void)row;
     const Wrap *w = of;
     double d;
-    D3 at, way;
-    bool any = cloth_wall_look(w->wall, p, (float)w->far, &d, &at, &way);
+    bool any = look_far(w->wall, p, w->far, w->cell, &d, clear);
     // Beside what is taken off between two legs it is flesh all through, or that would open into the hollow of them.
     if (w->legs) { double s = cloth_slot(w->legs, p); if (s > -w->far) return most(any ? d : w->far, s + w->off) - w->off; }
     return (any ? fabs(d) : w->far) - w->off;
@@ -530,7 +543,8 @@ static bool cutting(Mem *m, const RWear *w, const Plan *plan, const Figure *body
 
 typedef struct {
     const ClothWall *wall; const Plan *plan; const ClothCutting *cut; const ClothGaps *gaps;
-    double ease, step, reach, flare;
+    double ease, step, reach, flare, wide;
+    D2 middle; size_t waves;                        // of a full skirt: what its folds go round, and how many
     ClothLoops rounds;
 } Round;
 /// How far it stands off the body: a hood stands off the head and the neck.
@@ -541,17 +555,24 @@ static double room(const Round *r, D3 p) {
     double more = r->plan->more, x = within((p.c[2] - c.c[2]) / (more * 2.5), 0., 1.);
     return fabs(p.c[0] - c.c[0]) > more * 7. ? ease : ease + more * x * x * (3. - 2. * x);
 }
-static double round_far(void *of, size_t z, D3 p) {
+/// A full skirt stands in folds all round from the start, as much round at every height as the cone it is cut as. Let fall from that cone it had them at
+/// its sides alone, where it gave way first, and was a board in front.
+static double waved(const Round *r, D3 p, double down) {
+    const double x = p.c[0] - r->middle.c[0], y = p.c[1] - r->middle.c[1], round_ = r->wide + down * CONE, a = atan2(y, x), n = (double)r->waves;
+    const double high = 2. * round_ / n * sqrt(down * (1. - CONE) / round_);
+    return least(high, down * CONE) * cos(n * a + 0.7 * sin(2. * a + 1.) + 0.5 * sin(3. * a));
+}
+static double round_far(void *of, size_t z, D3 p, double *clear) {
     const Round *r = of;
     // One that lies closer than the grid is wide is all of the body's skin and what is under it, or the grid would see through it.
     double near = room(r, p), l, d = r->reach;
-    D3 at, way;
-    if (cloth_wall_look(r->wall, p, (float)r->reach, &l, &at, &way)) d = near < r->step ? l : fabs(l);
+    if (look_far(r->wall, p, r->reach, r->step, &l, clear)) d = near < r->step ? l : fabs(l);
     d -= near;
     if (r->cut) d = least(d, most(cloth_off(r->cut, p), -r->reach));
     if (AT(r->rounds, z).n < 3) return d;
     double top = r->plan->skirted ? r->plan->skirt : 0.;
-    return least(d, cloth_from_loop(d2(p.c[0], p.c[1]), AT(r->rounds, z)) - r->ease - most(top - p.c[2], 0.) * r->flare);
+    const double out = cloth_from_loop(d2(p.c[0], p.c[1]), AT(r->rounds, z)) - r->ease, down = most(top - p.c[2], 0.) * r->flare;
+    return least(d, r->waves ? out - down * CONE - waved(r, p, down) : out - down);
 }
 static bool round_shut(void *of, D3 a, D3 b) { const Round *r = of; return cloth_wall_between(r->wall, a, b); }
 static double round_then(void *of, D3 p, double d) { const Round *r = of; return cloth_gaps_open(r->gaps, p, d, r->ease, r->step); }
@@ -586,6 +607,14 @@ static Why round_body(Mem *m, const ClothWall *wall, const Plan *plan, const RWe
             for (size_t i = 0; i < plan->round.n; i++) { D3 p = AT(plan->round, i); if (fabs(p.c[2] - h) <= step) PUSH(m, have, d2(p.c[0], p.c[1])); }
             have = cloth_hull(m, have);
             AT(r.rounds, z) = COPY_OF(m, have);
+        }
+        if (full(w) && have.n > 2) {
+            D2 a = AT(have, 0), b = a;
+            for (size_t i = 0; i < have.n; i++) for (int k = 0; k < 2; k++) { a.c[k] = least(a.c[k], AT(have, i).c[k]); b.c[k] = most(b.c[k], AT(have, i).c[k]); }
+            r.middle = d2((a.c[0] + b.c[0]) / 2., (a.c[1] + b.c[1]) / 2.);
+            r.wide = (b.c[0] - a.c[0] + b.c[1] - a.c[1]) / 4.;
+            // A fold every 14 cm of hip, none finer than eight cells.
+            r.waves = place(within(round(r.wide * TAU / 0.14), 5., r.wide * TAU / (8. * step)));
         }
     }
     Quad4s quads = {0};
