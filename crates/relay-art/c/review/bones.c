@@ -139,13 +139,14 @@ void review_figure_looks(Mem *m, BodyOf *b, const FigMaps *maps, void *shelf, un
     look.textures = &pics;
     for (size_t i = 0; i < l->images.n; i++) PUSH(m, look.images, ((LookImage){l->images.p[i].bytes.p, l->images.p[i].bytes.n}));
     const LookMats all = look_of(&kit, &look, read->mats.p, read->mats.n, &notes);
-    b->looks.n = 0;
+    b->looks.n = b->more.n = 0;
     for (size_t i = 0; i < b->mats.n; i++) {
         size_t k = 0;
         while (k < all.n && strcmp(all.p[k].mat.name, b->mats.p[i])) k++;
         Material x = k < all.n ? all.p[k].mat : look_by_name(m, b->mats.p[i]).mat;
         material_ready(m, &x, threads);
         PUSH(m, b->looks, x);
+        PUSH(m, b->more, k < all.n ? ((BodyMore){all.p[k].ao, all.p[k].ao_file.p, all.p[k].ao_file.n, all.p[k].both}) : (BodyMore){0});
     }
 }
 

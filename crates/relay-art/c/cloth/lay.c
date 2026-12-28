@@ -129,7 +129,7 @@ Why cloth_cut(Mem *m, const ClothFalls *o, ClothWalls walls, ClothPattern *out) 
 
 ClothRule cloth_rules_of(const RClothFall *f, ClothWalls walls, unsigned threads) {
     return (ClothRule){.on = {.walls = walls, .floored = f->floor.is, .floor = f->floor.is ? f->floor.v : 0., .gap = f->gap, .least = f->least, .apart = f->layers ? least(f->gap * 1.3, f->step * 0.6) : 0., .threads = threads},
-        .friction = f->friction, .gravity = 9.81 * f->gravity, .wind = f->wind, .air = f->fabric.air, .time = f->time, .rate = within(24. / f->step, 1000., 3000.) * (f->cut.is == CUT_WEAR ? 1.5 : 1.), .easy = f->quick ? 5. : 1.};
+        .friction = f->friction, .gravity = 9.81 * f->gravity, .wind = f->wind, .air = f->fabric.air, .time = f->time, .rate = f->cut.is == CUT_WEAR ? 3000. : within(24. / f->step, 1000., 3000.), .easy = f->quick ? 5. : 1.};
 }
 /// Only its end, with a little longer to come to rest: for a cloth that has fallen as a coarser one.
 static void settle(ClothRule *r) {
@@ -610,7 +610,8 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     D3s was = {0}, to = {0};
     SIZED(m, was, n);
     SIZED(m, to, n);
-    if (p.aired || w) {
+    // A garment keeps the folds it fell in: they are its look.
+    if (p.aired) {
         Flags free_ = {0};
         for (size_t i = 0; i < n; i++) {
             bool is = true;
@@ -619,9 +620,8 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         }
         copy(was.p, b.at.p, n * sizeof(D3));
         b.at = cloth_even(m, &b, 0.35, free_);
-        if (p.slack) cloth_folded(&b, p.slack, p.arms, f->fabric.bend);
         cloth_gone(b.at, was, self, 40);
-    } else cloth_fair(b.at, &p, b.held, FAIR, self);
+    } else if (!w) cloth_fair(b.at, &p, b.held, FAIR, self);
     // What lies on a body is moved off it and what lies on that off that, by turns.
     for (int turn = 0; turn < 4; turn++) {
         copy(was.p, b.at.p, n * sizeof(D3));
@@ -643,7 +643,10 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     p.at = b.at;
     if (w && w->vee) cloth_vee(m, &p);
     ClothSaid said = {.points = p.at.n, .seconds = told(fell.seconds, 100.), .settled = fell.speed[1] < 0.03, .speed_mm = told(fell.speed[1] * 1e3, 10.), .stretch = told(stretch, 10.), .inside_mm = told(inside * 1e3, 10.), .crossings = crossings};
-    if (fell.speed[1] >= 0.03 && !f->quick && f->wind.c[0] == 0. && f->wind.c[1] == 0. && f->wind.c[2] == 0.)
+    // The wide folds of a cloak turn in the air for a long while yet, a few cm a second, and no fall is long enough: it is said with its speed, and
+    // is a finding only when it still falls.
+    const double slow = f->cut.is == CUT_HANG && f->cut.hang->flare >= 1. ? 0.1 : 0.03;
+    if (fell.speed[1] >= slow && !f->quick && f->wind.c[0] == 0. && f->wind.c[1] == 0. && f->wind.c[2] == 0.)
         find(mem, &said, false, cloth_why(mem, "the cloth still moves at %.0f mm a second after %.1f s", fell.speed[1] * 1e3, fell.seconds), cloth_why(mem, "give it more time: time=%s", solid_real(m, f->time * 2.)));
     // What is blown up is meant to be tight.
     if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%", stretch), "it is held too far apart, or pulled over something larger than it: cut it larger");
@@ -659,7 +662,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     ClothLines lines = {0};
     for (size_t i = 0; i < p.lines.n; i++) { ClothLine l = AT(p.lines, i); l.v = COPY_OF(mem, l.v); PUSH(mem, lines, l); }
     ClothSlack *slack = NULL;
-    if (p.slack) { slack = ONE(mem, ClothSlack); *slack = *p.slack; slack->limbs = COPY_OF(mem, p.slack->limbs); slack->creases = COPY_OF(mem, p.slack->creases); }
+    if (p.slack) { slack = ONE(mem, ClothSlack); *slack = *p.slack; slack->limbs = COPY_OF(mem, p.slack->limbs); }
     // What only the fall needed is not told on: how long its sides were cut, how much air it holds, which way its threads run.
     *out = (ClothFallen){.pattern = {.at = COPY_OF(mem, p.at), .tris = COPY_OF(mem, p.tris), .flat = COPY_OF(mem, p.flat), .held = COPY_OF(mem, p.held), .aired = p.aired,
         .lines = lines, .arms = COPY_OF(mem, p.arms), .slack = slack, .faces = COPY_OF(mem, p.faces)}, .said = said};

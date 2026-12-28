@@ -18,7 +18,9 @@ typedef struct {
     bool has_close, close;
 } CheckRules;
 LIST(CheckRules, CheckClasses);
-typedef struct { CheckRules defaults; CheckClasses classes; bool has_room; V3 room[2]; Words embed; bool has_gap; float gap; } CheckConfig;
+/// A project's own program that makes a model of a picture (service/adopt.c); no `command`: it has none.
+typedef struct { const char *command, *name, *licence; float seconds; uint32_t seeds; } CheckGenerate;
+typedef struct { CheckRules defaults; CheckClasses classes; bool has_room; V3 room[2]; Words embed; bool has_gap; float gap; CheckGenerate generate; } CheckConfig;
 CheckRules check_usual(void);
 CheckConfig check_plain(void);
 /// A project's art.toml (rules.c); why it is none, or NULL.

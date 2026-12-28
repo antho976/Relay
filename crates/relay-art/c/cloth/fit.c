@@ -138,7 +138,7 @@ static bool limb_new(Mem *m, const D3 line[3], double from, double to, double en
     for (int i = 0; i <= STEPS; i++) {
         double u = (double)i / (double)STEPS, v = within((u - 0.5) / 0.4, 0., 1.);
         // Over the thigh there is cloth to step out in, however narrow it ends: with less it tears at the fork in a kneel.
-        double foot = foot0 + most(shod + end - foot0, 0.) * (1. - v * v * (3. - 2. * v)), less = taper == 2 ? (1. - u) * (1. - u) : 1. - u;
+        double foot = foot0 + most(shod + end - foot0, 0.) * (1. - v * v * (3. - 2. * v)), less = taper == 2 ? (1. - u) * (1. - u) : parted ? (1. - u) * sqrt(1. - u) : 1. - u;
         PUSH(m, out->wide, most(foot + (top - foot) * less, own[i].r + (!parted ? end * 0.5 * least(4. * u, 1.) : 0.)));
         PUSH(m, out->mid, own[i].mid);
     }
@@ -359,7 +359,7 @@ ClothSlack *cloth_cutting_slack(Mem *m, const ClothCutting *c, double folds) {
         if (f->parted == (leg == 1)) PUSH(m, l, (SlackLimb){{f->line[0], f->line[1], f->line[2]}, leg == 1});
     }
     double trunk[2] = {c->top - 0.42 * (c->top / 1.45), c->top};
-    return cloth_slack(m, &l, c->ends, c->has_top ? trunk : NULL, folds * c->fit.spare, 5, false);
+    return cloth_slack(m, &l, c->ends, c->has_top ? trunk : NULL, folds * c->fit.spare, 5);
 }
 
 /// Room off the body itself at a place.

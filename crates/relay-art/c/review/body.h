@@ -14,9 +14,12 @@ typedef struct { const char *name, *mat; BodyKind kind; uint32_t line, col; Ids 
 LIST(BodyPiece, BodyPieces);
 LIST(const char *, BodyNames);
 struct Figure;
-/// `part`, `region`: of each triangle. `looks`: its materials, ready; `painted`: its recipe painted it, so its colour layer is no colour. `figure`: whose
+/// What else a material's file says: its picture of shade (red), or the file that lies in; whether it is seen from both sides.
+typedef struct { MatLaid ao; const uint8_t *ao_file; size_t ao_long; bool both; } BodyMore;
+LIST(BodyMore, BodyMores);
+/// `part`, `region`: of each triangle. `looks`: its materials, ready; `more`: of each of those, or none; `painted`: its recipe painted it, so its colour layer is no colour. `figure`: whose
 /// it is, or NULL for a thing without bones; `mesh` is it at rest.
-typedef struct { const char *name; const Mesh *mesh; BodyPieces parts; Ids part; Flags region; BodyNames regions, mats; Materials looks; bool painted; const struct Figure *figure; } BodyOf;
+typedef struct { const char *name; const Mesh *mesh; BodyPieces parts; Ids part; Flags region; BodyNames regions, mats; Materials looks; BodyMores more; bool painted; const struct Figure *figure; } BodyOf;
 /// `r`: its recipe, or NULL for a model of a file; `text`: the recipe's.
 BodyOf review_asset(Mem *m, const char *name, const Mesh *mesh, const char *const *mats, size_t n, const RAssetRecipe *r, Text text);
 /// Its looks, off the .glb it is made into, whose pictures lie in it: that file has to live as long. `shelf`: a GrainShelf.

@@ -121,6 +121,8 @@ memmove
 memset
 mkdir
 mkostemps
+mmap
+munmap
 nanosleep
 nextafterf
 open

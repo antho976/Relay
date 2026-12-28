@@ -11,11 +11,13 @@
 // run: all ../tests/c_recipe/clip.txt
 // run: all ../tests/c_recipe/robots.txt
 // run: all ../tests/c_recipe/cloth.txt
+// run: all ../tests/c_recipe/clay.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
 // run: spoil ../tests/c_recipe/robots.txt 300
 // run: spoil ../tests/c_recipe/cloth.txt 3000
+// run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000
@@ -160,6 +162,7 @@ int main(int n, char **a) {
         for (size_t i = 0; i < many; i++) { clock_gettime(CLOCK_MONOTONIC, &from); good = run(all.text, len, false, &HELP); clock_gettime(CLOCK_MONOTONIC, &to); best = least(best, (double)(to.tv_sec - from.tv_sec) + (double)(to.tv_nsec - from.tv_nsec) * 1e-9); }
         printf("%.3f ms%s\n", best * 1e3, good ? "" : ", refused");
     } else if (!strcmp(a[1], "all")) {
+        if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }
         every(&all, &good, &bytes);
         // With nobody to ask, what asks says that it cannot.
         for (size_t i = 0; i < all.n; i++) { static const CallHelp NONE; char *room = malloc(ROOM); if (!room) return 1; int k = snprintf(room, ROOM, "%s%skeep(%.*s)\n", BEFORE, before(all.line[i]), (int)all.line[i].n, all.line[i].p); run(room, (size_t)k < ROOM ? (size_t)k : ROOM - 1, false, &NONE); free(room); }

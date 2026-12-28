@@ -92,7 +92,7 @@ static const char *low(Mem *m, const char *s) {
 }
 LookMat look_by_name(Mem *m, const char *name) {
     const char *of = low(m, name);
-    LookMat o = {material_plain(), true};
+    LookMat o = {.mat = material_plain(), .guessed = true};
     Material *a = &o.mat;
     V3 shade = {{0}};
     bool shaded = false;
@@ -171,6 +171,16 @@ static MatLaid laid(Reading *r, const char *name, const Json *t) {
     float turn = num(json_get(x, "rotation"), 0.f), s = sinf(turn), c = cosf(turn);
     float wide_ = num(json_at(by, 0), 1.f), high = num(json_at(by, 1), 1.f);
     return (MatLaid){r->had.p[at].is, {{c * wide_, s * high, num(json_at(to, 0), 0.f)}, {-s * wide_, c * high, num(json_at(to, 1), 0.f)}}};
+}
+/// What the light here does not go by, and a look asks for by itself.
+static void beside(Reading *r, const char *name, const Json *m, LookMat *o) {
+    const Json *t = json_get(m, "occlusionTexture");
+    uint64_t i, at;
+    o->both = json_get(m, "doubleSided")->kind == JSON_TRUE;
+    if (!json_u64(json_get(t, "index"), &i)) return;
+    const Json *tex = json_at(r->look->textures, i);
+    if ((!json_u64(json_get(tex, "source"), &at) && !json_u64(json_get(json_get(json_get(tex, "extensions"), "EXT_texture_webp"), "source"), &at)) || at >= r->had.n) return;
+    if (r->had.p[at].is) o->ao = laid(r, name, t); else o->ao_file = AT(r->look->images, at);
 }
 static bool only_a_name(const Json *m) {
     if (m->kind != JSON_OBJECT) return true;
@@ -264,7 +274,7 @@ LookMats look_of(const LookKit *k, const Look *look, const char *const *names, s
         LookMat o = {.guessed = only_a_name(m)};
         // A figure's head is of the skin its body is of: drawn as another stuff, a line would run round its neck.
         if (o.guessed) o = look_by_name(k->m, skin && !strcmp(names[i], "Head") ? "Skin" : names[i]);
-        else o.mat = of_file(&r, names[i], m);
+        else { o.mat = of_file(&r, names[i], m); beside(&r, names[i], m, &o); }
         o.mat.name = names[i];
         o.mat.burns = (uint8_t)fx_of_name((Text){names[i], strlen(names[i])});
         PUSH(k->m, out, o);

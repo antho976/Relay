@@ -18,6 +18,7 @@ MakeTool *make_open(const MakeSet *set) {
     t->fonts = make_fonts;
     make_turns(&t->turns);
     wild_keep(&t->grown);
+    t->grown.shelf = &t->shelf;
     t->levels = level_kept_new(&t->mem);
     t->help = make_help;
     stead_help(&t->help);

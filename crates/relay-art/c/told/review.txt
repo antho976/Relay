@@ -3,15 +3,21 @@ Judging work before it is called done. With a reference picture the loop is:
   (it says what got better or worse) -> art_review (all that a player would see wrong) -> art_brief met={..} -> art_export.
 Without one: art_brief, build, art_review. After any later edit: art_snap says what else moved.
 
-art_match(path, asset?, reference="refs/knight.png")     PNG, JPEG or WebP; a sketch or painting on any ground
-  Finds the subject, the camera (turn, tilt, roll, lens, from, to: art_render's camera takes them) and answers
-  score     {all, shape, colour, detail, light} of 100. The same thing beside itself on a painted ground scores about 90.
-  shape     "2. plate_r: its right side is 2.3 cm too far in"; "the reference has something 40 x 42 cm, mostly gold, by head"
-  colour    by place: "chest: the reference 38% gold, yours 9%"     detail  "chest: the reference has 3.4 times the fine detail"
-  widths_cm down the figure   since: what got better or worse than the last match of another build (against=id picks one, false none)
-  unsure    read it first: a wrong cut or camera makes every number wrong. The picture's blue-green line is the cut.
-  Say more when it is unsure: box=[x0,y0,x1,y1], polygon=[[x,y],..] or mask="m.png" for the subject; turn=, tilt=, lens= for the view;
-  landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: places in the reference (its pixels, or shares of 0 to 1).
+art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path": "refs/side.jpg", "turn": 90}])     PNG, JPEG or WebP
+  Cuts the thing out, finds each picture's own camera (direction, distance, lens) and keeps it by the photo's name, so the next match stands
+  where this one stood. The model may be a .glb of any origin. It answers
+  outline   the five worst places of all photos, the worst first: where on the photo (px), where on the model (metres), what is wrong and
+            the move that mends it: "2. right, a tip, photo [814, 780], model [0, -0.034, 0.152]: lies 4.1 mm too low; move by [0, 0, 4.1] mm";
+            or missing, too much, a gap to close. The numbers are on the picture: photo, yours, both (red missing, blue too much)
+  photos    each one's camera, how far the outline is off on the whole, and what it `was` last time     score  of 100: all, shape, colour, detail, light
+  colour    on the whole, then by place beside the rest     unsure  read it first: a wrong cut or camera makes every number wrong
+  undecided  photos taken from one of two sides, A or B in the picture: nothing is said of those until you say `turn`, about (0 front, 90 its left, 180 back)
+  points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off; one read wrong is told. camera="new" finds it again, when much of the model has changed.
+  near=1 | [x, y] | [..]: that place close up, across= px. The subject: box=[x0,y0,x1,y1], polygon=[[x,y],..], mask="m.png"; the view: turn=, tilt=, lens=.
+  The camera anywhere else: art_view(from="photo:side"), art_render(camera="photo:side"); its numbers in .relay-art/cameras.json.
+  A body that stands otherwise than the picture has it: one reference, clip= time= and
+  landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: places in the reference (its pixels, or shares of 0 to 1); it answers shape by part,
+  widths_cm and `since`.
   In a painted scene give these first: the subject is grown from them, and they hold the camera when the pose differs. Five or six do
   (head_top chin shoulder_l shoulder_r pelvis, and the wrists). They give proportions too ("neck 15% too long"). A body has head_top chin neck shoulder elbow
   wrist pelvis hip knee ankle sole (_l is ITS left, on your right from the front); any bone or part name does too.

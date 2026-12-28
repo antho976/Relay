@@ -24,11 +24,13 @@ bool built_is_piece(const char *name, const char *of) {
 
 typedef struct { const RAssetRecipe *a; const Built *b; bool cached; double ms; Why why; RSpan at; } One;
 LIST(One, Ones);
-typedef struct { MakeTool *t; Mem *m; MakeNeeds *needs; const BuiltHow *how; Ones *all; const Ids *which; } Job1;
+/// `kept`: only those that were kept are taken, the rest are left for a second time round, where nobody looks for them again.
+typedef struct { MakeTool *t; Mem *m; MakeNeeds *needs; const BuiltHow *how; Ones *all; const Ids *which; bool kept; } Job1;
 static void make_some(void *of, size_t from, size_t to) {
     Job1 *w = of;
     for (size_t k = from; k < to; k++) {
         One *o = &AT(*w->all, AT(*w->which, k));
+        if (o->b) continue;
         if (w->how && w->how->go_on && !w->how->go_on(w->how->of)) { o->why = "it was stopped"; o->at = o->a->span; continue; }
         double begun = make_now();
         ShelfKey key = {{0}};
@@ -43,18 +45,19 @@ static void make_some(void *of, size_t from, size_t to) {
             built_key(&own, o->a, &w->needs->files, key.b);
             key = shelf_key_with(&key, stuffs.n ? "stuffs" : "", stuffs.n ? 6 : 0);
             for (size_t i = 0; i < stuffs.n; i++) { JsonOut j = json_out(&own, false); recipe_json(&j, recipe_way_RStuff(), &stuffs.p[i]); key = shelf_key_with(&key, j.to.p, j.to.n); }
-            bool had = how && how->had && how->had(how->of, &own, key.b, &there);
-            if ((had || (w->t->shelf.dir && shelf_get(&own, &w->t->shelf, "whole", &key, &there))) && built_back(w->m, there.p, there.n, &stuffs, w->t->threads, b)) {
+            bool had = w->kept && how && how->had && how->had(how->of, &own, key.b, &there);
+            if (w->kept && (had || (w->t->shelf.dir && shelf_get(&own, &w->t->shelf, "whole", &key, &there))) && built_back(w->m, there.p, there.n, &stuffs, w->t->threads, b)) {
                 o->b = b;
                 o->cached = true;
                 if (!had && how && how->keep) how->keep(how->of, key.b, &there);
             }
         }
-        if (!o->b) {
+        if (!o->b && !w->kept) {
             uint64_t said = how && how->begins ? how->begins(how->of, jot_word_of(w->m, o->a->name)) : 0;
             o->b = built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
             if (how && how->ends) how->ends(how->of, said);
-            bool worth = w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth;
+            // Every call on the recipe wants it whole, a picture as well as a build: worth keeping sooner than a step of it.
+            bool worth = w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth / 5.;
             if (o->b && (worth || (how && how->keep))) {
                 Bytes b = {0};
                 built_write(&own, &b, o->b);
@@ -63,7 +66,7 @@ static void make_some(void *of, size_t from, size_t to) {
             }
         }
         mem_close(&own);
-        o->ms = (make_now() - begun) * 1e3;
+        o->ms += (make_now() - begun) * 1e3;
     }
 }
 static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
@@ -88,7 +91,15 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
     if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
     make_cloths(&needs, &r->said);
-    Job1 job = {t, m, &needs, how, &all, &plain};
+    Job1 job = {t, m, &needs, how, &all, &plain, true};
+    if (t->shelf.dir || (how && how->had)) {
+        Ids every = {0};
+        for (size_t i = 0; i < all.n; i++) PUSH(m, every, (uint32_t)i);
+        job.which = &every;
+        share(every.n, 1, t->threads, make_some, &job);
+        job.which = &plain;
+    }
+    job.kept = false;
     // Side by side where there are more of them than threads; a few are made one after another, each on all threads.
     if (plain.n > t->threads) share(plain.n, 1, t->threads, make_some, &job);
     else for (size_t i = 0; i < plain.n && !bad(&all); i++) make_some(&job, i, i + 1);

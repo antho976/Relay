@@ -4,8 +4,7 @@ a = Asset("SM_Block")
 a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
 a.texture({"Stone": tex.like("limestone")}).done()
 ```
-The sculpted body has a million triangles. done() keeps it, thins a copy for the game and bakes all of it, colour, normals, shade
-and marks, into that copy's pictures (their size too is chosen: a block of 1 m gets 2048). A few seconds a prop; colours after that are quick.
+done() thins a copy of the sculpted body for the game and bakes the rest into its pictures, whose size it chooses (a block of 1 m gets 2048).
 
 solid.weather("stone" | "wood" | "metal" | "clay", age=.6, seed=1, scale=1, grain=None)   all that years do, in the right order
 Or piece by piece; every size is metres and suits the body when left out:
@@ -16,6 +15,7 @@ Or piece by piece; every size is metres and suits the body when left out:
   .tooled(deep, wide)  .pits(size, deep, share=.4)  .cracks(size, deep, share=.4, grain)  .dents(size, deep, share=.35)  .burst(open=95, petals=7, start=.35) a drum blown open from within: lid gone, side torn into strips
   .push(field, low=, edge=, broken=, run=)   the surface moved out by any tex field, metres; a second field marks where
   .mark("low", field)          a mark alone. seed= and fine= (metres between points) go with all of them
+  .mark("fine", tex.ball(at, r).invert())   here four times the triangles for its size and twice the pixels each way: a face, a lock
 Order: cut and join first, worn, chips, snap, drips, then push and pits. A cut after sculpting leaves a sharp new edge.
 Marks: broken (fresh break) edge (rubbed) low (pit, crack, tool mark) run (melted), 0 to 1. Every ready material reads them;
 your own coats do with tex.mark("low").

@@ -112,7 +112,8 @@ ClothLines cloth_borders(Mem *m, Tris tris, RimNames rim);
 /// The outermost surface where `far` goes above zero (see wear.rs): `shut` may be NULL.
 typedef struct {
     void *of;
-    double (*far)(void *of, size_t row, D3 p);
+    /// `clear`: how far off the wall is at the least, as known from the place before; and as it is from here on.
+    double (*far)(void *of, size_t row, D3 p, double *clear);
     bool (*shut)(void *of, D3 a, D3 b);
     double (*then)(void *of, D3 p, double d);
 } OuterAsk;

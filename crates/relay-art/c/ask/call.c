@@ -130,6 +130,15 @@ static bool unpacked(Mem *m, const Bytes *b, const Picture **out, const char **w
     *out = p;
     return true;
 }
+/// The pictures of a tile side by side; the first that will not is told of.
+typedef struct { Mem *m; const Bytes *maps; const Picture **out; const char *why[4]; bool bad[4]; } Unpacking;
+static void unpack_some(void *of, size_t from, size_t to) { Unpacking *w = of; for (size_t k = from; k < to; k++) SPOT(w->bad, k) = !unpacked(w->m, &w->maps[k], &w->out[k], &SPOT(w->why, k)); }
+static bool unpacked_all(Mem *m, unsigned threads, const Bytes *maps, const Picture **out, size_t n, const char **why) {
+    Unpacking w = {.m = m, .maps = maps, .out = out};
+    share(n, 1, threads, unpack_some, &w);
+    for (size_t k = 0; k < n; k++) if (SPOT(w.bad, k)) { *why = SPOT(w.why, k); return false; }
+    return true;
+}
 static const RTile *tile_named(const RRecipe *r, const char *name) { for (size_t i = 0; r && i < r->tiles.n; i++) if (recipe_is(r->tiles.p[i].name, name)) return &r->tiles.p[i]; return NULL; }
 static bool tile_in(Reader *r, const RTile *t, LookTile *out, const char **why) {
     for (size_t i = 0; i < r->tiles.n; i++) if (r->tiles.p[i].of == t) { *out = r->tiles.p[i].is; return true; }
@@ -139,7 +148,7 @@ static bool tile_in(Reader *r, const RTile *t, LookTile *out, const char **why) 
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, 0, &a);
     if (!ok) *why = "it was stopped";
     *out = (LookTile){.metres = (float)t->metres};
-    for (int k = 0; k < 4 && ok; k++) ok = unpacked(r->m, &a.maps[k], &out->maps[k], why);
+    if (ok) ok = unpacked_all(r->m, r->t->threads, a.maps, out->maps, 4, why);
     if (ok && a.grain.n) look_grain(&r->look, a.grain.p, a.grain.n, out->metres, a.strength, &out->grain);
     mem_close(&own);
     if (!ok) return false;
@@ -170,9 +179,9 @@ static bool wide_tile(Reader *r, const RRecipe *of, Text name, bool holes, const
     mem_open(&own);
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, r->small ? 256 : 0, &a);
     if (!ok) *why = "it was stopped";
-    for (int k = 0; k < 3 && ok; k++) ok = unpacked(&own, &a.maps[k], &p[k], why);
+    if (ok) ok = unpacked_all(&own, r->t->threads, a.maps, p, 3, why);
     if (ok && !p[0]) { *why = "a tile without colour"; ok = false; }
-    if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes);
+    if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes, r->t->threads);
     else *why = ask_say(r->m, "%s", *why);
     mem_close(&own);
     if (!ok) return false;
@@ -1011,7 +1020,7 @@ static bool rounded(Reader *r, const Ask *ask, Givens *given, Flags *used) {
     for (size_t i = 0; i < round.n; i++) {
         Given g = round.p[i];
         LookMats mats = {0};
-        for (size_t k = 0; k < g.mats.n; k++) PUSH(m, mats, ((LookMat){g.mats.p[k], false}));
+        for (size_t k = 0; k < g.mats.n; k++) PUSH(m, mats, ((LookMat){.mat = g.mats.p[k]}));
         if (!dress(r, &mats, &ask->mats, used)) return false;
         for (size_t k = 0; k < mats.n; k++) { g.mats.p[k] = mats.p[k].mat; material_ready(m, &g.mats.p[k], r->t->threads); }
         PUSH(m, *given, g);
@@ -1205,7 +1214,7 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     if (ask.floor.kind == FLOOR_SOLID) {
         // The name of a tile of the recipe is that tile: it was taken for a stuff nothing is known of, and gave a white floor.
         MatAsk a = ask.floor.mat;
-        LookMat was = {material_plain(), false};
+        LookMat was = {.mat = material_plain()};
         LookFrom from = {r, picture, tile};
         was.mat.name = "floor";
         if (a.like && !a.tile && (!strncmp(a.like, "T_", 2) || tile_named(r->recipe, a.like))) { a.tile = a.like; a.like = NULL; }

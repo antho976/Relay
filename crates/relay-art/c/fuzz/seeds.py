@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """seeds.py <target> <folder>: what a target of c/fuzz begins with, from the repository's own files and a few made here; and beside the folder,
 <target>.dict, the words its texts are written in. The same every time."""
-import glob, io, json, os, random, re, struct, sys, zlib
+import base64, glob, io, json, os, random, re, struct, sys, zlib
 
 of, to = sys.argv[1:3]
 top = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
@@ -149,6 +149,15 @@ elif of in ("glb", "model"):
         dict_of(["solid", "facet", "vertex", "nan", "inf", "endsolid", "1e99", "POSITION", "indices", "\"count\":", "\"byteStride\":", "4294967295", "18446744073709551615"])
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+elif of == "probe":
+    for b in glbs():
+        put(b)
+        # And the same as a .gltf, its numbers in its text.
+        long = struct.unpack("<I", b[12:16])[0]
+        j = json.loads(b[20:20 + long])
+        j["buffers"] = [{"byteLength": len(b) - 28 - long, "uri": "data:application/octet-stream;base64," + base64.b64encode(b[28 + long:]).decode()}]
+        put(json.dumps(j).encode())
+    dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/probe/{p}.c")).decode() for p in ("read", "pack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of == "exr":
     for p in files("tests/exr/*.exr"):
         put(read(p))
@@ -213,7 +222,7 @@ elif of == "kept":
     put(b"\0" + struct.pack("<Q", 2) + lst(b"SM_A.glb\0") + lst(b"glTFabc") + lst(b"B.png\0") + lst(b""))
     put(b"\1" + struct.pack("<6Q4fQ", 2, 2, 2, 1, 1, 1, 0, 0, 0, .1, 0) + lst(bytes(32), 4) + lst(bytes(32), 4) + lst(bytes(4), 4))
     put(b"\2" + struct.pack("<4Qf", 8, 4, 0, 0, 1) + struct.pack("<Q", 1) + lst(b"ab") + struct.pack("<Q", 1) + lst(b"cd") + lst(b"") + lst(b"x") + lst(png(0, 8, 0, 8, 8)) + struct.pack("<Q", 1) + bytes(10) + lst(bytes(32), 32) + b"\0\xff" + struct.pack("<Q", 1) + lst(b"PNG") + struct.pack("<Q", 1) + lst(b"note\0"))
-elif of in ("whole", "hair", "baked", "once", "strips"):
+elif of in ("whole", "hair", "baked", "once", "strips", "fallen", "land"):
     put(b"\0")        # the target writes itself the ones that are well
     put(b"\1")
     if of == "once":
@@ -255,6 +264,10 @@ elif of == "figure":
     put(read(os.path.join(top, "tests/c_fig/body.fbx")))
     names = re.findall(rb"[A-Z][A-Za-z]{3,24}", read(os.path.join(top, "tests/c_fig/body.fbx")))
     dict_of([x.decode() for x in names] + re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/fig/read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+elif of == "lean":
+    # What lies in tests/fuzz/lean are real answers; these are the words it looks for.
+    put(b'[{"op":"build","recipe":"a.star"},{"assets":[{"asset":"SM_A","tris":1,"ms":6000.5}],"fails":["SM_A: x: y"],"findings":[{"check":"x","severity":"error","message":"y","fix":"z"}]}]')
+    dict_of([f'"{w}"' for w in sorted(set(re.findall(r'"([a-z_]{1,16})"', read(os.path.join(top, "c/service/lean.c")).decode())))] + ["1e-300", "-0.0", "1e300", "[]", "{}", "null", '"a_l < b_l [0.10 -0.00 1.00]"', '"a_r < b_r [-0.10 0.00 1.00]"'])
 else:
     sys.exit(f"no seeds for {of}")
 print(f"{of}: {n} seeds")

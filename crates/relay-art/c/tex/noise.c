@@ -1,40 +1,13 @@
 // Patterns by code: src/tex/noise.rs in C, where it is told what each is and why it is done so.
 #include <string.h>
 #include "tex/eight.h"
-#include "tex/noise.h"
+#include "tex/layers.h"
 
-HOT int32_t around(int32_t x, int32_t n) {
-    if (n <= 0) return x;
-    int32_t r = x % n;
-    return r < 0 ? r + n : r;
-}
 HOT int32_t steps_in(float x, float *part) {
     int32_t i = to_i32(x);
     i = plus(i, -((float)i > x));
     *part = x - (float)i;
     return i;
-}
-/// `whole` of eight.
-HOT void whole8(const F8 *x, U8 *i, F8 *part) {
-    U8 in = (U8)(*x >= -2147483648.f) & (U8)(*x < 2147483648.f);
-    U8 w = (U8)__builtin_convertvector((F8)((U8)*x & in), I8) | ((U8)(*x >= 2147483648.f) & 0x7fffffffu) | ((U8)(*x < -2147483648.f) & 0x80000000u);
-    w += (U8)(__builtin_convertvector((I8)w, F8) > *x);
-    *i = w;
-    *part = *x - __builtin_convertvector((I8)w, F8);
-}
-/// The same for places within four million cells, sooner.
-HOT void down8(const F8 *x, U8 *i, F8 *part) {
-    const float BIG = 12582912.f;
-    U8 w = (U8)(*x + BIG) - 0x4b400000u;
-    w += (U8)(__builtin_convertvector((I8)w, F8) > *x);
-    *i = w;
-    *part = *x - __builtin_convertvector((I8)w, F8);
-}
-HOT void mix8(U8 *h) {
-    U8 a = *h;
-    a ^= a >> 15; a *= 0x2c1b3c6du;
-    a ^= a >> 12; a *= 0x297a2d39u;
-    *h = a ^ a >> 15;
 }
 HOT float fade(float t) { return t * t * t * (t * (t * 6.f - 15.f) + 10.f); }
 HOT float between(float a, float b, float t) { return a + (b - a) * t; }
@@ -58,184 +31,11 @@ float noise_smooth(V3 p, uint32_t seed, Wrap w) {
     return between(a, b, ease[2]);
 }
 
-/// Between eight corners' numbers.
-HOT void blend(const F8 g[8], const F8 e[3], F8 *out) {
-    F8 a = g[0] + (g[1] - g[0]) * e[0], b = g[2] + (g[3] - g[2]) * e[0], c = g[4] + (g[5] - g[4]) * e[0], d = g[6] + (g[7] - g[6]) * e[0];
-    F8 u = a + (b - a) * e[1], v = c + (d - c) * e[1];
-    *out = u + (v - u) * e[2];
-}
-/// The twelve ways of Perlin's: x or y, then y, x or z, each with a sign of its own. Picked by bits, with no branch.
-HOT void corner8(const U8 *hash, const F8 *x, const F8 *y, const F8 *z, F8 *out) {
-    U8 h = *hash & 15;
-    F8 a = PICK(h < 8, *x, *y), b = PICK(h < 4, *y, PICK((h & 13) == 12, *x, *z));
-    *out = (F8)((U8)a ^ (h & 1) << 31) + (F8)((U8)b ^ (h & 2) << 30);
-}
-static const uint32_t BY[3] = {0x8da6b343u, 0xd8163841u, 0xcb1ab31fu};
-
-/// `noise_smooth` at eight places.
-HOT void smooth8(const P8 *p, uint32_t seed, Wrap w, F8 *out) {
-    F8 t[3], ease[3], g[8];
-    U8 ends[3][2];
-    for (int k = 0; k < 3; k++) {
-        U8 at;
-        whole8(&p->c[k], &at, &t[k]);
-        F8 f = t[k];
-        ease[k] = f * f * f * (f * (f * 6.f - 15.f) + 10.f);
-        if (w.n[k] > 0) {
-            for (uint32_t e = 0; e < 2; e++) for (int l = 0; l < LANES; l++) ends[k][e][l] = (uint32_t)around((int32_t)(at[l] + e), w.n[k]) * BY[k];
-        } else {
-            ends[k][0] = at * BY[k];
-            ends[k][1] = ends[k][0] + BY[k];
-        }
-    }
-    seed *= 0x9e3779b9u;
-    for (int c = 0; c < 8; c++) {
-        int i = c & 1, j = c >> 1 & 1, k = c >> 2;
-        U8 h = ends[0][i] ^ ends[1][j] ^ ends[2][k] ^ seed;
-        mix8(&h);
-        F8 x = t[0] - (float)i, y = t[1] - (float)j, z = t[2] - (float)k;
-        corner8(&h, &x, &y, &z, &g[c]);
-    }
-    blend(g, ease, out);
-}
-
-HOT void noise_smooth_all_body(V3s p, uint32_t seed, Wrap w, Floats out) {
-    float *o = SPAN(out, 0, p.n);
-    for (size_t i = 0; i < p.n; i += LANES) { P8 q; F8 v; eight(p.p, i, p.n, &q); smooth8(&q, seed, w, &v); put(&v, o, i, p.n); }
-}
-TWICE(noise_smooth_all, (V3s p, uint32_t seed, Wrap w, Floats out), (p, seed, w, out))
-
-HOT void noise_fbm_body(V3s p, uint32_t octaves, uint32_t seed, Wrap wrap, Floats out) {
-    float *o = SPAN(out, 0, p.n);
-    if (!octaves) octaves = 1;
-    for (size_t i = 0; i < p.n; i += LANES) {
-        P8 q;
-        eight(p.p, i, p.n, &q);
-        F8 sum = {0};
-        float all = 0.f, by = 1.f, size = 1.f;
-        Wrap w = wrap;
-        for (uint32_t k = 0; k < octaves; k++) {
-            P8 at = {{q.c[0] * size, q.c[1] * size, q.c[2] * size}};
-            F8 v;
-            smooth8(&at, seed + k * 131, w, &v);
-            sum += by * v;
-            all += by;
-            by *= 0.5f;
-            size *= 2.f;
-            for (int a = 0; a < 3; a++) w.n[a] = times(w.n[a], 2);
-        }
-        // Layers seldom peak together: made as strong as one.
-        F8 v = sum / all * 1.5f;
-        put(&v, o, i, p.n);
-    }
-}
-TWICE(noise_fbm, (V3s p, uint32_t octaves, uint32_t seed, Wrap w, Floats out), (p, octaves, seed, w, out))
-
-// ------------------------------------------------------------------ noise with no grid in it
-
-static const int32_t TURNS[NOISE_MOST][2] = {{1, 0}, {2, 1}, {2, -3}, {7, 4}, {9, 13}, {31, -9}, {41, 49}, {120, -45}, {200, 160}, {500, -110}, {700, 747}, {1990, 480}};
-static const float WAYS[4][3][3] = {
-    {{0.733398f, -0.514974f, -0.443766f}, {0.319900f, 0.837438f, -0.443127f}, {0.599826f, 0.183028f, 0.778916f}},
-    {{0.822165f, -0.035041f, 0.568169f}, {0.477324f, 0.586281f, -0.654550f}, {-0.310171f, 0.809350f, 0.498746f}},
-    {{-0.278824f, -0.838829f, 0.467571f}, {0.152213f, 0.442124f, 0.883944f}, {-0.948203f, 0.317635f, 0.004406f}},
-    {{-0.565291f, -0.545112f, 0.619112f}, {0.114298f, -0.795058f, -0.595666f}, {0.816935f, -0.265962f, 0.511744f}},
-};
-static const float RMS = 0.27f;
-
-/// What is left of `k` over whole `n`s, with no division; `by` is 1 / n.
-HOT void left8(U8 *k, int32_t n, float by) {
-    F8 q = __builtin_convertvector((I8)*k, F8) * by, none;
-    U8 d, m = ALL8U((uint32_t)n);
-    down8(&q, &d, &none);
-    U8 r = *k - d * m;
-    r += m & (U8)((I8)r >> 31);
-    *k = r - (m & (U8)((I8)(m - 1u - r) >> 31));
-}
-
-/// One layer of `noise_rich` at eight places, or `many` of them that share their grid: turned and moved, so that neither the
-/// grid nor its flat places lie over another layer's.
-HOT void layer8(const P8 *p, uint32_t k, uint32_t seed, Wrap w, int many, F8 *out) {
-    seed += k * 131;
-    float off[3], by = (float)(1u << k);
-    for (uint32_t a = 0; a < 3; a++) off[a] = 0.11f + 0.78f * noise_unit(noise_mix(seed ^ (a + 1) * 0x9e3779b9u));
-    bool tile = w.n[0] > 0 || w.n[1] > 0;
-    int32_t a = TURNS[k][0], b = TURNS[k][1];
-    float m[3][3] = {{(float)a, -(float)b, 0.f}, {(float)b, (float)a, 0.f}, {0.f, 0.f, by}};
-    if (!tile) for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) m[r][c] = WAYS[k % 4][r][c] * by;
-    U8 at[3];
-    F8 t[3], ease[3], g[3][8];
-    for (int c = 0; c < 3; c++) {
-        F8 q = p->c[0] * m[c][0] + p->c[1] * m[c][1] + p->c[2] * m[c][2] + off[c], f;
-        down8(&q, &at[c], &f);
-        t[c] = f;
-        ease[c] = f * f * f * (f * (f * 6.f - 15.f) + 10.f);
-    }
-    int32_t all = a * a + b * b, nx = times(all, w.n[0] > 1 ? w.n[0] : 1), ny = times(all, w.n[1] > 1 ? w.n[1] : 1);
-    float bx = 1.f / (float)nx, bz = 1.f / (float)ny;
-    seed *= 0x9e3779b9u;
-    for (uint32_t c = 0; c < 4; c++) {
-        uint32_t i = c & 1, j = c >> 1;
-        U8 x = at[0] + i, y = at[1] + j;
-        if (tile) {
-            U8 u = (uint32_t)a * x + (uint32_t)b * y, v = (uint32_t)a * y - (uint32_t)b * x;
-            left8(&u, nx, bx);
-            left8(&v, ny, bz);
-            x = u; y = v;
-        }
-        U8 h = x * BY[0] ^ y * BY[1] ^ seed;
-        for (uint32_t d = 0; d < 2; d++) {
-            U8 n = h ^ (at[2] + d) * BY[2];
-            mix8(&n);
-            F8 dx = t[0] - (float)i, dy = t[1] - (float)j, dz = t[2] - (float)d;
-            for (int o = 0; o < many; o++) { U8 own = n >> (5 * o); corner8(&own, &dx, &dy, &dz, &g[o][c + 4 * d]); }
-        }
-    }
-    for (int o = 0; o < many; o++) blend(g[o], ease, &out[o]);
-}
-
-/// Places moved about by the warp.
-HOT void moved(const Rich *r, P8 *p, Wrap w) {
-    if (r->warp <= 0.f) return;
-    uint32_t seed = r->seed ^ 0x5bd1e995u;
-    F8 a[3], b[3];
-    layer8(p, 0, seed, w, 3, a);
-    layer8(p, 1, seed, w, 3, b);
-    for (int k = 0; k < 3; k++) p->c[k] += (a[k] + 0.5f * b[k]) * r->warp;
-}
-HOT void noise_places_body(V3s p, Rich r, Wrap w, V3s out) {
-    V3 *o = SPAN(out, 0, p.n);
-    for (size_t i = 0; i < p.n; i += LANES) {
-        P8 q;
-        eight(p.p, i, p.n, &q);
-        moved(&r, &q, w);
-        for (size_t l = 0; l < LANES && i + l < p.n; l++) o[i + l] = v3(q.c[0][l], q.c[1][l], q.c[2][l]);
-    }
-}
-TWICE(noise_places, (V3s p, Rich r, Wrap w, V3s out), (p, r, w, out))
-
-HOT void noise_rich_body(V3s p, Rich r, Wrap w, Floats out) {
-    float *o = SPAN(out, 0, p.n);
-    // Layers' strengths; what is too fine to show is its own middle, 0, and does not make the rest louder.
-    uint32_t n = r.octaves < 1 ? 1 : r.octaves > NOISE_MOST ? NOISE_MOST : r.octaves;
-    float by[NOISE_MOST], all = -0.f;
-    for (uint32_t k = 0; k < n; k++) {
-        float v = 1.f, x = r.gain;
-        for (uint32_t e = k; ; x *= x) { if (e & 1) v *= x; e >>= 1; if (!e) break; }
-        by[k] = v;
-        all += v * v;
-    }
-    all = sqrtf(all) * RMS;
-    for (uint32_t k = 0; k < n; k++) by[k] = by[k] * fwithin(1.f / ((float)(1u << k) * at_least(r.px, 1e-9f)) - 1.6f, 0.f, 1.f) / all;
-    for (size_t i = 0; i < p.n; i += LANES) {
-        P8 q;
-        eight(p.p, i, p.n, &q);
-        moved(&r, &q, w);
-        F8 sum = {0};
-        for (uint32_t k = 0; k < n; k++) if (by[k] > 0.f) { F8 v; layer8(&q, k, r.seed, w, 1, &v); sum += by[k] * v; }
-        put(&sum, o, i, p.n);
-    }
-}
-TWICE(noise_rich, (V3s p, Rich r, Wrap w, Floats out), (p, r, w, out))
+// ------------------------------------------------------------------ noise by the many: tex/layers.h, for eight places at once and, in tex/broad.c, for sixteen
+THRICE(noise_smooth_all, (V3s p, uint32_t seed, Wrap w, Floats out), (p, seed, w, out))
+THRICE(noise_fbm, (V3s p, uint32_t octaves, uint32_t seed, Wrap w, Floats out), (p, octaves, seed, w, out))
+THRICE(noise_places, (V3s p, Rich r, Wrap w, V3s out), (p, r, w, out))
+THRICE(noise_rich, (V3s p, Rich r, Wrap w, Floats out), (p, r, w, out))
 
 // ------------------------------------------------------------------ things strewn about, a few to a cell
 
@@ -297,23 +97,60 @@ HOT void noise_grit_body(V3s p, float share, float px, uint32_t seed, Wrap w, Fl
 }
 TWICE(noise_grit, (V3s p, float share, float px, uint32_t seed, Wrap w, Floats out), (p, share, px, seed, w, out))
 
+/// The scattered points of a cell and the 26 round it, which every place in it asks about: their hashes, which cell each is of, counted from it, and
+/// eight tenths of how far into its cell it lies. `first`: the order the steps of each axis are gone through in.
+enum { ROUND = 27, ROUND8 = (ROUND + LANES - 1) / LANES };       // the cells round one, and how many eights hold them
+typedef struct { bool is; int32_t at[3]; F8 step[3][ROUND8], in[3][ROUND8]; uint32_t hash[ROUND8 * LANES]; } Points;
+HOT void points_of(Points *all, const Cell *c, const int first[3], uint32_t seed, Wrap w) {
+    if (all->is && all->at[0] == c->i[0] && all->at[1] == c->i[1] && all->at[2] == c->i[2]) return;
+    all->is = true;
+    for (int k = 0; k < 3; k++) all->at[k] = c->i[k];
+    // As lists first: eight numbers written one by one are slow to be read as one.
+    float step[3][ROUND8 * LANES] = {{0.f}};
+    uint32_t end[3][3];
+    for (int k = 0; k < 3; k++) for (int e = 0; e < 3; e++) end[k][e] = (uint32_t)around(plus(c->i[k], first[e]), w.n[k]) * BY[k];
+    for (int m = 0; m < ROUND8 * LANES; m++) {
+        const int at[3] = {m % 3, m / 3 % 3, m / 9 % 3};
+        for (int k = 0; k < 3; k++) step[k][m] = (float)first[at[k]];
+        all->hash[m] = end[0][at[0]] ^ end[1][at[1]] ^ end[2][at[2]] ^ seed * 0x9e3779b9u;
+    }
+    for (int g = 0; g < ROUND8; g++) {
+        U8 h;
+        memcpy(&h, all->hash + g * LANES, sizeof h);
+        mix8(&h);
+        memcpy(all->hash + g * LANES, &h, sizeof h);
+        for (int k = 0; k < 3; k++) {
+            memcpy(&all->step[k][g], step[k] + g * LANES, sizeof(F8));
+            all->in[k][g] = 0.8f * (__builtin_convertvector((I8)(h >> (uint32_t)(k * 10) & 1023), F8) / 1023.f);
+        }
+    }
+}
 /// The two nearest scattered points: how far, squared, and the hash of each.
 typedef struct { float a, b; uint32_t ha, hb; } Two;
-HOT Two two_near(V3 p, uint32_t seed, Wrap w) {
-    Cell c = cell_of(p);
+HOT Two two_near(V3 p, uint32_t seed, Wrap w, Points *all) {
+    static const int IN_ORDER[3] = {-1, 0, 1};
+    const Cell c = cell_of(p);
+    points_of(all, &c, IN_ORDER, seed, w);
     Two t = {9.f, 9.f, 0, 0};
-    for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-        uint32_t h = hash_at(&c, i, j, k, w, seed);
-        float d = square((float)i + 0.1f + 0.8f * part(h, 0) - c.f[0]) + square((float)j + 0.1f + 0.8f * part(h, 1) - c.f[1]) + square((float)k + 0.1f + 0.8f * part(h, 2) - c.f[2]);
-        if (d < t.a) t = (Two){d, t.a, h, t.ha};
-        else if (d < t.b) { t.b = d; t.hb = h; }
+    float far[ROUND8 * LANES];
+    for (int g = 0; g < ROUND8; g++) {
+        F8 d[3];
+        for (int k = 0; k < 3; k++) { d[k] = all->step[k][g] + 0.1f + all->in[k][g] - c.f[k]; d[k] *= d[k]; }
+        d[0] = d[0] + d[1] + d[2];
+        memcpy(far + g * LANES, d, sizeof *d);
+    }
+    for (int m = 0; m < ROUND; m++) {
+        if (far[m] < t.a) t = (Two){far[m], t.a, all->hash[m], t.ha};
+        else if (far[m] < t.b) { t.b = far[m]; t.hb = all->hash[m]; }
     }
     return t;
 }
 HOT void noise_crystals_body(V3s p, float px, uint32_t seed, Wrap w, Floats out) {
     float *o = SPAN(out, 0, p.n);
+    Points near;
+    near.is = false;
     for (size_t i = 0; i < p.n; i++) {
-        Two t = two_near(p.p[i], seed, w);
+        Two t = two_near(p.p[i], seed, w, &near);
         float a = noise_unit(noise_mix(t.ha ^ 0x77)), b = noise_unit(noise_mix(t.hb ^ 0x77));
         float half = 0.5f + 0.5f * fwithin((sqrtf(t.b) - sqrtf(t.a)) / at_least(px, 1e-6f), 0.f, 1.f);
         o[i] = a * half + b * (1.f - half);
@@ -324,8 +161,10 @@ TWICE(noise_crystals, (V3s p, float px, uint32_t seed, Wrap w, Floats out), (p, 
 HOT void noise_cells_body(V3s p, uint32_t seed, Wrap w, Floats out, Floats second, Numbers own) {
     float *o = SPAN(out, 0, p.n), *s = second.n ? SPAN(second, 0, p.n) : NULL;
     uint32_t *id = own.n ? SPAN(own, 0, p.n) : NULL;
+    Points near;
+    near.is = false;
     for (size_t i = 0; i < p.n; i++) {
-        Two t = two_near(p.p[i], seed, w);
+        Two t = two_near(p.p[i], seed, w, &near);
         o[i] = sqrtf(t.a);
         if (s) s[i] = sqrtf(t.b);
         if (id) id[i] = noise_mix(t.ha);
@@ -334,20 +173,25 @@ HOT void noise_cells_body(V3s p, uint32_t seed, Wrap w, Floats out, Floats secon
 TWICE(noise_cells, (V3s p, uint32_t seed, Wrap w, Floats out, Floats second, Numbers own), (p, seed, w, out, second, own))
 
 HOT float outside_cell(float x, int i) { return square(at_least(fmost((float)i + 0.1f - x, x - (float)i - 0.9f), 0.f)); }
-HOT float facets(V3 p, uint32_t seed, Wrap w) {
+HOT float facets(V3 p, uint32_t seed, Wrap w, Points *all) {
     static const int NEAR_FIRST[3] = {0, 1, -1};
-    Cell c = cell_of(p);
+    const Cell c = cell_of(p);
+    points_of(all, &c, NEAR_FIRST, seed, w);
+    F8 off[3][ROUND8];
+    float to[ROUND8 * LANES];
+    for (int g = 0; g < ROUND8; g++) {
+        for (int k = 0; k < 3; k++) off[k][g] = c.f[k] - all->step[k][g] - 0.1f - all->in[k][g];
+        const F8 far = off[0][g] * off[0][g] + off[1][g] * off[1][g] + off[2][g] * off[2][g];
+        memcpy(to + g * LANES, &far, sizeof far);
+    }
     // The two nearest, so that a piece breaks off along a slope and not a wall.
     float a = 9.f, va = 0.f, b = 9.f, vb = 0.f;
-    for (int kk = 0; kk < 3; kk++) for (int jj = 0; jj < 3; jj++) for (int ii = 0; ii < 3; ii++) {
-        int i = NEAR_FIRST[ii], j = NEAR_FIRST[jj], k = NEAR_FIRST[kk];
-        // A cell whose points are all farther off than the two that were found is not asked: most are not.
-        if (outside_cell(c.f[0], i) + outside_cell(c.f[1], j) + outside_cell(c.f[2], k) >= b) continue;
-        uint32_t h = hash_at(&c, i, j, k, w, seed);
-        float d[3] = {c.f[0] - (float)i - 0.1f - 0.8f * part(h, 0), c.f[1] - (float)j - 0.1f - 0.8f * part(h, 1), c.f[2] - (float)k - 0.1f - 0.8f * part(h, 2)};
-        float far = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-        if (far >= b) continue;
-        uint32_t t = noise_mix(h ^ 0x77);
+    for (int m = 0; m < ROUND; m++) {
+        const float far = to[m];
+        if (far >= b || outside_cell(c.f[0], NEAR_FIRST[m % 3]) + outside_cell(c.f[1], NEAR_FIRST[m / 3 % 3]) + outside_cell(c.f[2], NEAR_FIRST[m / 9]) >= b) continue;
+        float d[3];
+        for (int k = 0; k < 3; k++) d[k] = off[k][m / LANES][m % LANES];
+        uint32_t t = noise_mix(all->hash[m] ^ 0x77);
         float lean = (part(t, 0) - 0.5f) * 1.1f * d[0] + (part(t, 1) - 0.5f) * 1.1f * d[1] + (part(t, 2) - 0.5f) * 1.1f * d[2];
         float v = (noise_unit(noise_mix(t ^ 0x99)) - 0.5f) * 0.7f + lean;
         if (far < a) { b = a; vb = va; a = far; va = v; } else { b = far; vb = v; }
@@ -357,21 +201,42 @@ HOT float facets(V3 p, uint32_t seed, Wrap w) {
 }
 HOT void noise_facets_body(V3s p, uint32_t seed, Wrap w, Floats out) {
     float *o = SPAN(out, 0, p.n);
-    for (size_t i = 0; i < p.n; i++) o[i] = facets(p.p[i], seed, w);
+    Points near;
+    near.is = false;
+    for (size_t i = 0; i < p.n; i++) o[i] = facets(p.p[i], seed, w, &near);
 }
 TWICE(noise_facets, (V3s p, uint32_t seed, Wrap w, Floats out), (p, seed, w, out))
 
+/// A hash's upper bits, 0 to 1.
+HOT void unit8(const U8 *h, F8 *out) { *out = __builtin_convertvector((I8)(*h >> 8), F8) / 16777216.f; }
 HOT float spots(V3 p, float share, uint32_t seed, Wrap w) {
-    Cell c = cell_of(p);
+    _Static_assert(LANES == 8, "two cells each way");
+    const Cell c = cell_of(p);
+    int first[3];
+    uint32_t end[3][2];
+    for (int k = 0; k < 3; k++) { first[k] = nearer(c.f[k]); for (int e = 0; e < 2; e++) end[k][e] = (uint32_t)around(plus(c.i[k], first[k] + e), w.n[k]) * BY[k]; }
+    U8 h = ((U8){0, 1, 0, 1, 0, 1, 0, 1} * (end[0][1] ^ end[0][0]) ^ end[0][0]) ^ ((U8){0, 0, 1, 1, 0, 0, 1, 1} * (end[1][1] ^ end[1][0]) ^ end[1][0])
+         ^ ((U8){0, 0, 0, 0, 1, 1, 1, 1} * (end[2][1] ^ end[2][0]) ^ end[2][0]) ^ seed * 0x9e3779b9u, a, b;
+    mix8(&h);
+    a = h ^ 0x55;
+    b = h ^ 0xaa;
+    mix8(&a);
+    mix8(&b);
+    F8 is, big;
+    unit8(&a, &is);
+    unit8(&b, &big);
+    const F8 r = 0.15f + 0.35f * (big * big);
+    F8 d[3];
+    const F8 on[3] = {{0.f, 1.f, 0.f, 1.f, 0.f, 1.f, 0.f, 1.f}, {0.f, 0.f, 1.f, 1.f, 0.f, 0.f, 1.f, 1.f}, {0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f}};
+    for (int k = 0; k < 3; k++) { d[k] = (float)first[k] + on[k] + __builtin_convertvector((I8)(h >> (uint32_t)(k * 10) & 1023), F8) / 1023.f - c.f[k]; d[k] *= d[k]; }
+    const F8 far2 = d[0] + d[1] + d[2];
+    // What is no nearer than it is large shows nothing: most.
+    const U8 in = ~(U8)(is >= share) & (U8)(far2 < r * r * 1.0001f);
+    uint64_t some[4];
+    memcpy(some, &in, sizeof some);
+    if (!(some[0] | some[1] | some[2] | some[3])) return 0.f;
     float most = 0.f;
-    int x0 = nearer(c.f[0]), y0 = nearer(c.f[1]), z0 = nearer(c.f[2]);
-    for (int k = z0; k < z0 + 2; k++) for (int j = y0; j < y0 + 2; j++) for (int i = x0; i < x0 + 2; i++) {
-        uint32_t h = hash_at(&c, i, j, k, w, seed);
-        if (noise_unit(noise_mix(h ^ 0x55)) >= share) continue;
-        float r = 0.15f + 0.35f * square(noise_unit(noise_mix(h ^ 0xaa)));
-        float d = sqrtf(square((float)i + part(h, 0) - c.f[0]) + square((float)j + part(h, 1) - c.f[1]) + square((float)k + part(h, 2) - c.f[2]));
-        most = fmost(most, fwithin((r - d) / (r * 0.4f), 0.f, 1.f));
-    }
+    for (int l = 0; l < LANES; l++) if (in[l]) most = fmost(most, fwithin((r[l] - sqrtf(far2[l])) / (r[l] * 0.4f), 0.f, 1.f));
     return most;
 }
 HOT void noise_spots_body(V3s p, float share, uint32_t seed, Wrap w, Floats out) {
@@ -380,36 +245,65 @@ HOT void noise_spots_body(V3s p, float share, uint32_t seed, Wrap w, Floats out)
 }
 TWICE(noise_spots, (V3s p, float share, uint32_t seed, Wrap w, Floats out), (p, share, seed, w, out))
 
-HOT float scratches(V2 p, float wide, float px, float share, uint32_t seed, Wrap w) {
-    float x, y, most = 0.f;
-    int32_t xi = steps_in(p.c[0], &x), yi = steps_in(p.c[1], &y);
+/// The scratches of a cell and those round it, which every place in it asks about: where each is, which way it runs, how far to either end, how it
+/// bends, which end is the broad one, how broad it is and how deep.
+enum { NEAR = 9, NEAR8 = (NEAR + LANES - 1) / LANES };
+typedef struct { bool is; int32_t x, y; F8 cx[NEAR8], cy[NEAR8], s[NEAR8], c[NEAR8], half[NEAR8]; float bend[NEAR8 * LANES], end[NEAR8 * LANES], broad[NEAR8 * LANES], deep[NEAR8 * LANES]; } Scratches;
+HOT void scratched(Scratches *all, int32_t xi, int32_t yi, float share, uint32_t seed, Wrap w) {
+    *all = (Scratches){.is = true, .x = xi, .y = yi};
+    int at = 0;
     for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
         uint32_t h = noise_hash(around(plus(xi, i), w.n[0]), around(plus(yi, j), w.n[1]), 0, seed);
         if (noise_unit(h) >= share) continue;
-        float r4 = nth(h, 4), cx = (float)i + nth(h, 1), cy = (float)j + nth(h, 2), way = nth(h, 3) * 3.14159265358979323846f, half = 0.10f + 0.85f * r4 * r4 * r4;
-        float s = sinf(way), c = cosf(way), dx = x - cx, dy = y - cy;
-        float along = dx * c + dy * s;
-        // Not quite straight, begun hard and let go: broad near its one end and a hair at the other.
-        float across = -dx * s + dy * c + (nth(h, 5) - 0.5f) * 0.5f * along * along;
-        float t = fabsf(along) / half;
-        if (t < 1.f) {
-            float e = along / half * (nth(h, 8) < 0.5f ? 1.f : -1.f), r6 = nth(h, 6);
-            float broad = wide * (1.f - t * t) * (1.f - 0.65f * e) * (0.35f + 1.1f * r6 * r6);
-            float seen = at_least(fmost(broad, px * 1.1f), 1e-6f);
-            most = fmost(most, fwithin(1.f - fabsf(across) / seen, 0.f, 1.f) * sqrtf(broad / seen) * (0.35f + 0.65f * nth(h, 7)));
+        const float r4 = nth(h, 4), r6 = nth(h, 6), way = nth(h, 3) * 3.14159265358979323846f;
+        const int e = at / LANES, l = at % LANES;
+        all->cx[e][l] = (float)i + nth(h, 1);
+        all->cy[e][l] = (float)j + nth(h, 2);
+        all->s[e][l] = sinf(way);
+        all->c[e][l] = cosf(way);
+        all->half[e][l] = 0.10f + 0.85f * r4 * r4 * r4;
+        all->bend[at] = (nth(h, 5) - 0.5f) * 0.5f;
+        all->end[at] = nth(h, 8) < 0.5f ? 1.f : -1.f;
+        all->broad[at] = 0.35f + 1.1f * r6 * r6;
+        all->deep[at] = 0.35f + 0.65f * nth(h, 7);
+        at++;
+    }
+}
+HOT float scratches(V2 p, float wide, float px, float share, uint32_t seed, Wrap w, Scratches *all) {
+    float x, y, most = 0.f;
+    int32_t xi = steps_in(p.c[0], &x), yi = steps_in(p.c[1], &y);
+    if (!all->is || all->x != xi || all->y != yi) scratched(all, xi, yi, share, seed, w);
+    for (int g = 0; g < NEAR8; g++) {
+        const F8 dx = x - all->cx[g], dy = y - all->cy[g], along8 = dx * all->c[g] + dy * all->s[g], t8 = ABS8(along8) / all->half[g];
+        // Where there is none it is no number.
+        const U8 in = (U8)(t8 < 1.f);
+        uint64_t some[sizeof in / 8], any = 0;
+        memcpy(some, &in, sizeof in);
+        for (size_t i = 0; i < sizeof in / 8; i++) any |= some[i];
+        if (!any) continue;
+        for (int l = 0; l < LANES; l++) {
+            if (!in[l]) continue;
+            const int k = g * LANES + l;
+            const float along = along8[l], t = t8[l];
+            // Not quite straight, begun hard and let go: broad near its one end and a hair at the other.
+            const float across = -dx[l] * all->s[g][l] + dy[l] * all->c[g][l] + all->bend[k] * along * along;
+            const float e = along / all->half[g][l] * all->end[k], broad = wide * (1.f - t * t) * (1.f - 0.65f * e) * all->broad[k];
+            const float seen = at_least(fmost(broad, px * 1.1f), 1e-6f);
+            most = fmost(most, fwithin(1.f - fabsf(across) / seen, 0.f, 1.f) * sqrtf(broad / seen) * all->deep[k]);
         }
     }
     return most;
 }
 HOT void noise_scratches_body(V2s p, float wide, float px, float share, uint32_t seed, Wrap w, Floats out) {
     float *o = SPAN(out, 0, p.n);
-    for (size_t i = 0; i < p.n; i++) o[i] = scratches(p.p[i], wide, px, share, seed, w);
+    Scratches near;
+    near.is = false;
+    for (size_t i = 0; i < p.n; i++) o[i] = scratches(p.p[i], wide, px, share, seed, w, &near);
 }
 TWICE(noise_scratches, (V2s p, float wide, float px, float share, uint32_t seed, Wrap w, Floats out), (p, wide, px, share, seed, w, out))
 
 // ------------------------------------------------------------------ rubbed one way for a cell, then another
 
-enum { ROUND = 27, ROUND8 = 4 };       // the cells round one, and how many eights hold them
 /// Places wait here until eight can be worked out side by side; each one's sum is made in its own order whatever its neighbours are.
 typedef struct { P8 at; size_t of[LANES]; float by[LANES]; int had; } Waiting;
 HOT void done_waiting(Waiting *q, uint32_t seed, float *out) {

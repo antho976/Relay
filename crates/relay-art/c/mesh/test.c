@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "mesh/bvh.h"
+#include "mesh/close.h"
 #include "mesh/winding.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -156,6 +157,61 @@ static uint64_t whole_of(const Mesh *m, float dist, size_t asks, unsigned thread
     return o.h;
 }
 
+/// A lattice at once against each of its places by itself: the same bits, or it says that it does not know.
+static int lattices(Mem *mem, uint32_t *s, const Mesh *of, size_t *odds) {
+    enum { N = 7 };
+    const Mesh t = mesh_triangulate(mem, of);
+    const Bvh b = bvh_new(mem, mesh_tri3s(mem, t.at, t.corners), 4);
+    CloseLeafs leaves = {0}; Ids leaf = {0}; CloseRoom room = {0};
+    close_of(mem, &b, &leaves, &leaf);
+    for (int i = 0; i < 60; i++) {
+        float at[3][N];
+        const V3 from = some(s, 3.f);
+        const float step = 0.002f + 0.2f * real(s), far = i % 3 ? 0.05f + real(s) : 9.f;
+        const size_t nx = 1 + next(s) % N, ny = 1 + next(s) % N, nz = 1 + next(s) % N;
+        for (int k = 0; k < 3; k++) for (int j = 0; j < N; j++) at[k][j] = from.c[k] + step * (float)j;
+        close_find(mem, &b, &leaf, from, v3(at[0][nx - 1], at[1][ny - 1], at[2][nz - 1]), far, &room.near);
+        close_lattice(mem, leaves, (CloseAt){at[0], at[1], at[2], nx, ny, nz}, far, CLOSE_ON, &room);
+        for (size_t at_ = 0; at_ < nx * ny * nz; at_++) {
+            Near n;
+            const bool is = bvh_nearest(&b, v3(at[0][at_ % nx], at[1][at_ / nx % ny], at[2][at_ / nx / ny]), far, &n);
+            if (AT(room.odd, at_)) { ++*odds; continue; }
+            const float d = AT(room.out, at_);
+            if (is ? sqrtf(d) != n.d : d < far * far) return printf("of a lattice %a, by itself %a\n", (double)sqrtf(d), is ? (double)n.d : -1.), 1;
+        }
+    }
+    return 0;
+}
+/// Rays from one point together against each by itself.
+static int bunches(Mem *mem, uint32_t *s, const Mesh *of) {
+    const Mesh t = mesh_triangulate(mem, of);
+    const Bvh b = bvh_new(mem, mesh_tri3s(mem, t.at, t.corners), 4);
+    const Wide w = bvh_wide(mem, &b, 4);
+    for (int i = 0; i < 3000; i++) {
+        const V3 o = i % 5 ? some(s, 2.5f) : AT(t.at, next(s) % t.at.n);
+        const float reach = i % 3 ? 0.05f + 2.f * real(s) : 9.f;
+        const size_t n = 1 + next(s) % FAN;
+        V3 d[FAN], from[FAN];
+        Hit far[FAN], which[FAN], any[FAN];
+        for (size_t k = 0; k < n; k++) d[k] = i % 7 ? unit(some(s, 2.f)) : (V3){{(float)(k % 3 == 0), (float)(k % 3 == 1), k % 3 == 2 ? -1.f : 0.f}};
+        wide_bunch(&w, o, d, n, reach, BUNCH_FAR, far);
+        wide_bunch(&w, o, d, n, reach, BUNCH_WHICH, which);
+        wide_bunch(&w, o, d, n, reach, BUNCH_ANY, any);
+        for (size_t k = 0; k < n; k++) {
+            Hit h = {0};
+            if (!wide_ray(&w, o, d[k], reach, &h)) h = (Hit){FLT_MAX, 0};
+            if (far[k].t != h.t || which[k].t != h.t || (h.t < FLT_MAX && which[k].tri != h.tri) || (any[k].t < FLT_MAX) != (h.t < FLT_MAX)) return printf("ray %zu of %d together %a, by itself %a\n", k, i, (double)far[k].t, (double)h.t), 1;
+        }
+        for (size_t k = 0; k < n; k++) { from[k] = add(o, some(s, 0.1f)); if (i % 2) d[k] = unit(add(d[0], some(s, 0.3f))); }
+        wide_near(&w, from, d, n, reach, BUNCH_WHICH, which);
+        for (size_t k = 0; k < n; k++) {
+            Hit h = {0};
+            if (!wide_ray(&w, from[k], d[k], reach, &h)) h = (Hit){FLT_MAX, 0};
+            if (which[k].t != h.t || (h.t < FLT_MAX && which[k].tri != h.tri)) return printf("ray %zu of %d beside others %a, by itself %a\n", k, i, (double)which[k].t, (double)h.t), 1;
+        }
+    }
+    return 0;
+}
 static int truths(void) {
     Mem mem;
     mem_open(&mem);
@@ -187,7 +243,11 @@ static int truths(void) {
         if (a != c || (a && fabsf(x.t - y.t) > 1e-3f * (1.f + x.t))) return printf("two trees, two answers: %g and %g\n", (double)x.t, (double)y.t), 1;
         met += a;
     }
-    printf("a ball, and 3000 questions, %zu rays met; ", met);
+    size_t odds = 0;
+    const Mesh round = ball(&mem, 40, 1.f), few = soup(&mem, &s, 5, 3);
+    if (lattices(&mem, &s, &round, &odds) || lattices(&mem, &s, &t, &odds) || lattices(&mem, &s, &few, &odds)) return 1;
+    if (bunches(&mem, &s, &round) || bunches(&mem, &s, &t) || bunches(&mem, &s, &few)) return 1;
+    printf("a ball, and 3000 questions, %zu rays met, %zu places of lattices left open; ", met, odds);
     // One thread and eight.
     uint64_t all = 0;
     for (int kind = 0; kind < 4; kind++) {

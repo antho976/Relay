@@ -3,8 +3,7 @@ Guns for games: how they look outside and how they visibly move. No brands, noth
 f = Figure("SK_Rifle")
 f.gun("rifle", stock="skeleton", finish="tan", fit=["reddot", "foregrip"], wear="worn", still="SM_Rifle")
 
-is a whole one: painted, every moving part on its own bone, clips Fire, Reload and Inspect, named points, levels of
-detail; still= adds the same gun at rest as an asset with box collision. All words may be left out.
+is a whole one: painted, with bones, clips Fire, Reload and Inspect, sockets, lods; still= adds the same gun at rest as an asset with box collision. All words may be left out.
   kind     pistol revolver rifle shotgun smg sniper flintlock scifi western pump
            a shotgun breaks open, two barrels side by side; a pump is the one with a tube under its barrel and a fore-end that slides
            (f.gun("pump"), or f.gun("shotgun", action="pump"))

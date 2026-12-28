@@ -1,4 +1,4 @@
-Getting about where the floor is not flat, or not there. One line each, sized to the body (a child, a giant, in boots), on any two legs with hands.
+Getting about where the floor is not flat, or not there: any body with two legs and hands.
 What it goes on (stairs, ladder, ledge, wall, pier) is made with it and stands in that clip's scene: seen in art_film, checked, in no file.
 loop=True: round and round ON ITS SPOT; the game moves it by `goes` (metres a loop, art_rig and manifest.json), or travel=True and its own root does.
 Else once, root and all, from standing to standing; start="Idle", stop="Idle": as those clips begin. One after another on a clip they go on from each other.

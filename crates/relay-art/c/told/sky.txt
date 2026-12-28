@@ -1,4 +1,4 @@
-A sky with weather: the air's own light for where the sun is, clouds with volume, and what lies between near and far.
+A sky with weather.
 p.sky("cumulus", sun=(40, 25))      of a place: every picture of it has this
 render(.., sky="dusk") or sky={"kind": "dusk", "sun": [30, 4], ..}      of one picture. It takes the place of light, env and background
 kind     fair (small clouds) cumulus (large lit heaps) towering dawn dusk torn (layers in shreds) overcast storm clear night

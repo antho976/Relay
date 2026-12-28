@@ -1,4 +1,6 @@
 // A body as numbers on a grid: src/sculpt/grid.rs in C.
+#include "base/eight.h"
+#include "mesh/close.h"
 #include "solid/in.h"
 #include "tex/noise.h"
 
@@ -47,7 +49,7 @@ Grid grid_filled(const size_t n[3], V3 lo, float cell, Floats d) { return (Grid)
 enum { SLAB = 8, UNTOLD = 9 };              // `UNTOLD`: with so many lines no side can be told of, all is given up
 typedef struct { size_t n, line[UNTOLD]; } Bad;     // lines of a slab, each j + k ny
 LIST(Bad, Bads);
-typedef struct { const Bvh *tree; const Wide *wide; Grid *g; float band; Bads bad; } Laying;
+typedef struct { const Bvh *tree; const Wide *wide; Grid *g; float band; Bads bad; CloseLeafs leaves; Ids leaf; } Laying;
 typedef struct { const Bvh *tree; Mem *mem; Longs met; float cell; } Crossed;
 static bool crossing(void *of, const Met *m) {
     Crossed *c = of;
@@ -67,6 +69,7 @@ static void slabs(void *of, size_t from, size_t to) {
     Mem own;
     mem_open(&own);
     Crossed met = {.tree = w->tree, .mem = &own, .cell = cell};
+    CloseRoom room = {0};
     for (size_t s = from; s < to; s++) {
         size_t k0 = s * SLAB, k1 = k0 + SLAB < nz ? k0 + SLAB : nz;
         float *d = SPAN(g->d, k0 * nx * ny, (k1 - k0) * nx * ny);
@@ -76,11 +79,21 @@ static void slabs(void *of, size_t from, size_t to) {
             Near h;
             if (!bvh_nearest(w->tree, add(SPOT_AT(i0, j0, k0), v3(half, half, half)), band + half * 1.75f, &h)) continue;
             size_t j1 = j0 + SLAB < ny ? j0 + SLAB : ny, i1 = i0 + SLAB < nx ? i0 + SLAB : nx;
+            // No place of the block is farther than its middle is and half the block besides.
+            float axis[3][SLAB], far = leastf(h.d + half * 1.75f, band);
+            for (size_t i = i0; i < i1; i++) SPOT(axis[0], i - i0) = SPOT_AT(i, 0, 0).c[0];
+            for (size_t j = j0; j < j1; j++) SPOT(axis[1], j - j0) = SPOT_AT(0, j, 0).c[1];
+            for (size_t k = k0; k < k1; k++) SPOT(axis[2], k - k0) = SPOT_AT(0, 0, k).c[2];
+            close_find(&own, w->tree, &w->leaf, v3(axis[0][0], axis[1][0], axis[2][0]), v3(SPOT(axis[0], i1 - i0 - 1), SPOT(axis[1], j1 - j0 - 1), SPOT(axis[2], k1 - k0 - 1)), far, &room.near);
+            close_lattice(&own, w->leaves, (CloseAt){axis[0], axis[1], axis[2], i1 - i0, j1 - j0, k1 - k0}, far, CLOSE_ON, &room);
+            size_t at = 0;
             for (size_t k = k0; k < k1; k++) for (size_t j = j0; j < j1; j++) {
                 float last = band;
-                for (size_t i = i0; i < i1; i++) {
-                    float most_ = leastf(last + cell * 1.001f, band);
-                    last = bvh_nearest(w->tree, SPOT_AT(i, j, k), most_, &h) ? h.d : most_;
+                for (size_t i = i0; i < i1; i++, at++) {
+                    float most_ = leastf(last + cell * 1.001f, band), far2 = AT(room.out, at);
+                    // Where the short list has nothing though there is more room than it was made for, the tree is asked too.
+                    if (AT(room.odd, at) || (far2 > far * far && far < band)) last = bvh_nearest(w->tree, SPOT_AT(i, j, k), most_, &h) ? h.d : most_;
+                    else last = far2 <= most_ * most_ ? sqrtf(far2) : most_;
                     d[((k - k0) * ny + j) * nx + i] = last;
                 }
             }
@@ -136,6 +149,7 @@ Why grid_laid(Mem *mem, const Net *n, float cell, V3 lo, const size_t many[3], f
     Laying w = {.tree = &tree, .wide = &wide_, .g = out, .band = band};
     size_t slabs_ = (many[2] + SLAB - 1) / SLAB, bad = 0, nx = many[0];
     SIZED(&own, w.bad, slabs_);
+    close_of(&own, &tree, &w.leaves, &w.leaf);
     share(slabs_, 1, threads, slabs, &w);
     for (size_t s = 0; s < slabs_; s++) bad += w.bad.p[s].n;
     // A line no try got through whole takes its neighbour's sides.
@@ -351,12 +365,44 @@ static float bite_bumps(const Bite *b, V3 p) {
     float size = b->rough * 6.5f, bend = smooth(mul(q, 0.32f / size), b->seed + 5);
     return b->rough * (1.1f * bend + 0.95f * scoop(q, size, b->seed) + 0.38f * scoop(q, size * 0.37f, b->seed + 1) + 0.16f * smooth(mul(q, 7.f / size), b->seed + 2));
 }
+/// Which of the `n` places in a row from `x0` on, `cell` apart, a bite may change: those where no less than what `bite_flat` says, a hair over, reaches what is
+/// there. Without its powers, for they are above their tangents.
+HOT void grid_near_body(const Bite *b, V3 first, float x0, size_t i0, float cell, const float *d, size_t n, float least_, float bumps, uint8_t *out) {
+    const float y = first.c[1] - b->at.c[1], z = first.c[2] - b->at.c[2];
+    size_t i = 0;
+    for (; i + LANES <= n; i += LANES) {
+        F8 step = {0.f}, had;
+        for (int l = 0; l < LANES; l++) step[l] = (float)(i0 + i + (size_t)l);
+        memcpy(&had, d + i, sizeof had);
+        const F8 x = x0 + step * cell - b->at.c[0], h = x * b->n.c[0] + y * b->n.c[1] + z * b->n.c[2], high = ABS8(h);
+        F8 top = h + high * 1e-4f;
+        if (b->wide[0] > 0.f) {
+            const F8 u = x * b->along.c[0] + y * b->along.c[1] + z * b->along.c[2], far = u / b->wide[0];
+            const F8 p = x - b->n.c[0] * h - b->along.c[0] * u, q = y - b->n.c[1] * h - b->along.c[1] * u, r = z - b->n.c[2] * h - b->along.c[2] * u;
+            const F8 off2 = far * far + (p * p + q * q + r * r) / (b->wide[1] * b->wide[1]);
+            F8 off = {0.f};
+            for (int l = 0; l < LANES; l++) off[l] = sqrtf(off2[l]);
+            off = off * 0.999f - 0.45f;
+            const F8 power = MOST8(MOST8(1.6f * off - 0.6f, 0.5f * off - 0.06f), ALL8(0.f));
+            top = h + b->deep - 1.5f * b->deep * power * 0.999f + (high + b->deep) * 1e-4f;
+        }
+        const U8 no = (U8)(had > cell * 2.f) | (U8)(top < MOST8(ALL8(least_), had - bumps));
+        for (int l = 0; l < LANES; l++) out[i + (size_t)l] = !no[l];
+    }
+    for (; i < n; i++) out[i] = 1;
+}
+TWICE(grid_near, (const Bite *b, V3 first, float x0, size_t i0, float cell, const float *d, size_t n, float least_, float bumps, uint8_t *out), (b, first, x0, i0, cell, d, n, least_, bumps, out))
+/// Nor less than `bite_bumps`: its noises go a hair beyond 1, and what is taken from them never below nothing.
+static float bite_bumps_most(const Bite *b) { return b->rough * (b->splinter > 0.f ? 0.85f : 1.2f + 0.42f * (0.95f + 0.38f) + 0.2f); }
 typedef struct { Grid *g; Flags mark; const Bites *bites; } Biting;
 static void biting(void *of, size_t from, size_t to) {
     Biting *w = of;
     Grid *g = w->g;
     size_t nx = g->n[0], layer = layer_of(g);
     float cell = g->cell;
+    Mem own;
+    mem_open(&own);
+    Flags near = flags(&own, nx);
     for (size_t k = from; k < to; k++) {
         float *d = SPAN(g->d, k * layer, layer), z = g->lo.c[2] + (float)k * cell;
         uint8_t *broken = SPAN(w->mark, k * layer, layer);
@@ -364,30 +410,36 @@ static void biting(void *of, size_t from, size_t to) {
             const Bite *b = &w->bites->p[c];
             float h = z - b->at.c[2];
             if (fabsf(h) > b->far) continue;
-            float wide_ = sqrtf(b->far * b->far - h * h) / cell;
+            const float wide_ = sqrtf(b->far * b->far - h * h) / cell, least_ = -b->rough * 2.6f - cell * 4.f, bumps = bite_bumps_most(b);
             size_t a[2], e[2];
             for (int i = 0; i < 2; i++) {
                 float mid = (b->at.c[i] - g->lo.c[i]) / cell;
                 a[i] = place((double)mostf(ceilf(mid - wide_), 0.f));
                 e[i] = place((double)withinf(floorf(mid + wide_) + 1.f, 0.f, (float)g->n[i]));
             }
-            for (size_t j = a[1]; j < e[1]; j++) for (size_t i = a[0]; i < e[0]; i++) {
-                size_t o = j * nx + i;
-                if (o >= layer) break;
-                if (d[o] > cell * 2.f) continue;
+            if (a[0] >= e[0]) continue;
+            for (size_t j = a[1]; j < e[1]; j++) {
+              const size_t row = j * nx, wide = e[0] - a[0];
+              grid_near(b, v3(0.f, g->lo.c[1] + (float)j * cell, z), g->lo.c[0], a[0], cell, SPAN(g->d, k * layer + row + a[0], wide), wide, least_, bumps, SPAN(near, 0, wide));
+              for (size_t i = a[0]; i < e[0]; i++) {
+                size_t o = row + i;
+                // Most of what lies near is not reached at all.
+                if (!near.p[i - a[0]] || d[o] > cell * 2.f) continue;
                 V3 p = v3(g->lo.c[0] + (float)i * cell, g->lo.c[1] + (float)j * cell, z);
                 // Rough only near where it breaks: the rest is known without.
                 float cut = bite_flat(b, p);
-                if (cut < -b->rough * 2.6f - cell * 4.f) continue;
+                if (cut < mostf(least_, d[o] - bumps)) continue;
                 cut = cut + bite_bumps(b, p);
                 if (cut > d[o]) {
                     uint8_t m = u8_of(grid_smoothstep(0.f, cell * 1.2f, cut - d[o]) * 255.f);
                     if (m > broken[o]) broken[o] = m;
                     d[o] = cut;
                 }
+              }
             }
         }
     }
+    mem_close(&own);
 }
 void grid_broken(Mem *mem, Grid *g, Bites bites, unsigned threads) {
     Biting w = {g, taken(mem, g, "broken"), &bites};

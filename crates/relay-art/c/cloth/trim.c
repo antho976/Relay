@@ -730,6 +730,40 @@ static Why collar(const TrimSheet *s, float w, float hood, float lapel, Mesh *ou
             grid[i][k] = q;
         }
     }
+    // Between its points too: a fold under it came through it from crest to crest, and its edge was a saw's.
+    for (int turn = 0; turn < 4; turn++) {
+        memcpy(was, grid, sizeof grid);
+        for (size_t i = 0; i <= N; i++) for (size_t k = 7; k < WIDE; k++) for (int way = 0; way < 2; way++) {
+            const size_t j = i + (way == 0), h = k + (way == 1);
+            if (j > N || h >= WIDE) continue;
+            const V3 q = mul(add(was[i][k], was[j][h]), 0.5f);
+            Near c;
+            if (!bvh_nearest(&s->tree, q, 0.03f, &c)) continue;
+            Spot at_ = trim_place(s, c.tri, c.at);
+            float half;
+            const V3 o = trim_out(s, &at_, &half);
+            const float deep = lies + half - dot(sub(q, c.at), o);
+            if (deep <= 0.f) continue;
+            grid[i][k] = add(grid[i][k], mul(o, deep * 0.7f));
+            grid[j][h] = add(grid[j][h], mul(o, deep * 0.7f));
+        }
+    }
+    // It is stiff: from one fold of the garment to the next it goes straight over, and never down between them.
+    V3 out_[N + 1][WIDE];
+    for (size_t i = 0; i <= N; i++) for (size_t k = 7; k < WIDE; k++) {
+        Near c;
+        Spot at_;
+        float half;
+        out_[i][k] = bvh_nearest(&s->tree, grid[i][k], 0.03f, &c) ? (at_ = trim_place(s, c.tri, c.at), trim_out(s, &at_, &half)) : v3(0.f, 0.f, 0.f);
+    }
+    for (int turn = 0; turn < 30; turn++) {
+        memcpy(was, grid, sizeof grid);
+        for (size_t i = 1; i < N; i++) for (size_t k = 7; k < WIDE; k++) {
+            const float up = dot(sub(mul(add(was[i - 1][k], was[i + 1][k]), 0.5f), was[i][k]), out_[i][k]);
+            // Round the neck it curves, and is let.
+            if (up > 0.0002f) grid[i][k] = add(grid[i][k], mul(out_[i][k], up * 0.7f));
+        }
+    }
     float off = s->off + 0.03f, run[WIDE] = {0.f};
     for (size_t k = 1; k < WIDE; k++) run[k] = run[k - 1] + len(sub(grid[N / 2][k], grid[N / 2][k - 1]));
     V3s pts_ = {0};

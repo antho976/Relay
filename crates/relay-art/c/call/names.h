@@ -1,4 +1,6 @@
-// The names a recipe can call, as the Rust's own list has them. Written by tests/c_recipe.rs (RECIPE_NAMES=): not to be changed by hand.
+// The names a recipe can call. Written by tests/c_recipe.rs from the Rust's own list; what came since is put in by hand, in its order.
+// A list is counted by the compiler: a count by hand that two branches each made one more stays one short when they are joined.
+#define N(of) (sizeof (of) / sizeof *(of))
 static const char *const IN_cloth[] = {"tabard", "curtain", "rect", "hang", "veil", "cape", "scarf", "sheet", "pillow", "cushion", "wear", "band", "skirt", "frill", "puff", "drape"};
 static const char *const IN_forge[] = {"cage", "typebars", "keyhole", "flask", "handle", "wire", "hinge", "pouch", "scabbard", "chest", "quiver", "chimney", "knob", "sword", "burner", "boards", "strap", "hasp", "clock", "dial", "switch", "column", "nameplate", "fasten", "wing", "tassel", "blade", "ornament", "medallion", "carving", "gun", "moving", "mace", "dagger", "halberd", "spear", "hold", "arrow", "grips", "axe", "paint", "hammer", "shield", "rig", "crossbow", "bow", "staff", "robot", "vehicle"};
 static const char *const IN_json[] = {"encode", "decode"};
@@ -6,43 +8,44 @@ static const char *const IN_math[] = {"atan2", "cos", "degrees", "tan", "copysig
 static const char *const IN_path[] = {"length", "circle", "spline", "arc", "round", "helix", "hang", "svg", "even"};
 static const char *const IN_physics[] = {"drop", "settle", "sim", "pile", "scatter"};
 static const char *const IN_room[] = {"lamp", "wall", "cupboard", "desk", "corner", "shelf", "chair", "table", "floor", "door", "rug", "window", "whole", "build", "bed", "ceiling", "things", "kitchen", "sofa"};
-static const char *const IN_solid[] = {"openwork", "loft", "tube", "lathe", "ball", "box", "sheet", "cyl", "surface", "mesh", "file", "thread", "blend", "sweep", "bolt", "spring", "rivet", "braid", "scatter", "text", "nut", "svg", "rope", "chain", "gear", "grille"};
-static const char *const IN_tex[] = {"proud", "crease", "sunk", "inlay", "raised", "line", "seam", "room", "tile", "mark", "ao", "engrave", "mat", "rim", "ramp", "ball", "noise", "part", "age", "thin", "stitch", "like", "cavity", "min", "layer", "edge", "axis", "toward", "body", "ornament", "facing", "max", "stamp", "water", "over", "cover", "suit"};
+static const char *const IN_solid[] = {"clay", "openwork", "loft", "tube", "lathe", "ball", "box", "sheet", "cyl", "surface", "mesh", "file", "thread", "blend", "sweep", "bolt", "spring", "rivet", "braid", "scatter", "text", "nut", "svg", "rope", "chain", "gear", "grille", "adopt"};
+static const char *const IN_tex[] = {"proud", "crease", "sunk", "inlay", "raised", "line", "seam", "room", "tile", "mark", "ao", "engrave", "mat", "rim", "ramp", "ball", "noise", "part", "age", "thin", "stitch", "like", "cavity", "min", "layer", "edge", "axis", "toward", "body", "ornament", "facing", "max", "stamp", "water", "over", "cover", "suit", "adopt", "adopted"};
 static const char *const IN_vec[] = {"length", "lerp", "mul", "add", "norm", "dot", "sub", "cross"};
 static const char *const IN_world[] = {"sign", "wall", "rock", "falls", "tower", "plant", "kit", "prop", "ivy", "arch", "aqueduct", "roof", "terraces", "castle", "paving", "column", "temple", "fence", "house", "ruin", "tree", "stairs", "portal", "floor", "window", "water", "pier", "terrain", "goods", "place"};
 static const char *const ON_Asset[] = {"add", "bolt", "box", "clear_hulls", "done", "hull", "lathe", "loft", "ply", "sheet", "span", "spill", "texture", "tube", "used"};
 static const char *const ON_Figure[] = {"add", "armor", "at", "base", "beast", "body", "bone", "cap", "chain", "clip", "cord", "crust", "done", "egg", "eye", "eyes", "face", "fat", "gloves", "grip", "groom", "grow", "gun", "hair", "hand", "hat", "helmet", "horn", "human", "ink", "line", "locomotion", "maw", "necklace", "panel", "plate", "ring", "robot", "seams", "shoes", "skeleton", "skin", "socket", "stain", "strap", "texture", "twist", "vehicle", "wear", "weights"};
 static const char *const ON_Sim[] = {"add", "ball", "blast", "ground", "hinge", "push", "rope", "slide", "thrust", "weld"};
 static const char *const ON_clip[] = {"aim", "alive", "arcs", "beat", "blend", "blink", "block", "clean", "climb", "copy", "cue", "dodge", "ease", "exaggerate", "expect", "express", "eyes", "face", "fall", "fly", "gesture", "go", "grip", "hand", "hurt", "idle", "in_place", "jump", "key", "keys", "layer", "look", "loop", "mirror", "overlap", "plant", "pose", "ragdoll", "reach", "reverse", "robot", "root_motion", "say", "scene", "speed", "spring", "stairs", "stance", "strike", "swim", "then", "touch", "trim", "turn", "use", "walk"};
-static const char *const ON_solid[] = {"add", "along", "around", "array", "belt", "bend", "bevel", "blend", "bounds", "buckle", "burst", "buttons", "chips", "cord", "cracks", "cut", "dense", "dents", "drips", "extrude", "fewer", "fit", "follow", "frill", "greeble", "grooves", "inset", "join", "keep", "lattice", "mark", "mend", "mirror", "move", "offset", "pits", "push", "remesh", "ribbon", "rivets", "rough", "row", "scatter", "smooth", "snap", "taper", "thicken", "tooled", "trim", "twist", "weather", "worn", "wrap", "zip"};
+static const char *const ON_solid[] = {"add", "along", "around", "array", "ball", "belt", "bend", "bevel", "blend", "bounds", "buckle", "burst", "buttons", "chips", "cord", "cracks", "cut", "dense", "dents", "draw", "drips", "extrude", "fewer", "fit", "flap", "follow", "frill", "greeble", "grooves", "inset", "join", "keep", "lattice", "limb", "mark", "meld", "mend", "mirror", "move", "offset", "pits", "pull", "push", "remesh", "ribbon", "rivets", "rough", "row", "scatter", "smooth", "snap", "soften", "strokes", "taper", "thicken", "tooled", "trim", "tufts", "twist", "weather", "worn", "wrap", "zip"};
 static const char *const BY_ITSELF[] = {"Asset", "Figure", "Rng", "arc", "effect", "flat", "material", "print", "put", "rect", "render", "rr", "shatter", "xf"};
-const CallNames call_SPACES[] = {{"cloth", IN_cloth, 16}, {"forge", IN_forge, 49}, {"json", IN_json, 2}, {"math", IN_math, 20}, {"path", IN_path, 9}, {"physics", IN_physics, 5}, {"room", IN_room, 19}, {"solid", IN_solid, 26}, {"tex", IN_tex, 37}, {"vec", IN_vec, 8}, {"world", IN_world, 30}, };
-const CallNames call_KINDS[] = {{"Asset", ON_Asset, 15}, {"Figure", ON_Figure, 50}, {"Sim", ON_Sim, 10}, {"clip", ON_clip, 56}, {"solid", ON_solid, 54}, };
-const CallNames call_ALONE = {"", BY_ITSELF, 14};
-const size_t call_N_SPACES = 11, call_N_KINDS = 5;
+const CallNames call_SPACES[] = {{"cloth", IN_cloth, N(IN_cloth)}, {"forge", IN_forge, N(IN_forge)}, {"json", IN_json, N(IN_json)}, {"math", IN_math, N(IN_math)}, {"path", IN_path, N(IN_path)}, {"physics", IN_physics, N(IN_physics)}, {"room", IN_room, N(IN_room)}, {"solid", IN_solid, N(IN_solid)}, {"tex", IN_tex, N(IN_tex)}, {"vec", IN_vec, N(IN_vec)}, {"world", IN_world, N(IN_world)}, };
+const CallNames call_KINDS[] = {{"Asset", ON_Asset, N(ON_Asset)}, {"Figure", ON_Figure, N(ON_Figure)}, {"Sim", ON_Sim, N(ON_Sim)}, {"clip", ON_clip, N(ON_clip)}, {"solid", ON_solid, N(ON_solid)}, };
+const CallNames call_ALONE = {"", BY_ITSELF, N(BY_ITSELF)};
+const size_t call_N_SPACES = N(call_SPACES), call_N_KINDS = N(call_KINDS);
 static const char *const OF_PAINTS[] = {"stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "webbing", "silk", "satin", "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth", "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land", "flesh", "fang", "horn", "eyeball", "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "cobbles", "paper", "glass", "bread", "lava", "blood", "oak", "pine", "walnut", "ash", "mahogany", "linen", "cotton", "wool", "felt", "velvet", "denim", "canvas", "twill", "knit", "fabric", "suede", "hide", "chrome", "silver", "aluminium", "aluminum", "titanium", "tin", "lead", "gunmetal", "metal", "brushed", "machined", "polished", "forged", "cast", "tarnish", "verdigris", "finewood", "weathered", "endgrain", "shingle", "planks", "terracotta", "glaze", "tile", "cork", "asphalt", "sprayed", "dirt", "soil", "rock", "gravel", "veil", "gauze", "lace", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "optic", "frosted", "water", "ice", "gem", "jade", "varnish", "pearl", "ember", "neon", "lamp", "bakelite", "enamel", "ink", "feather", "wet"};
-const CallNames call_PAINTS = {"", OF_PAINTS, 138};
+const CallNames call_PAINTS = {"", OF_PAINTS, N(OF_PAINTS)};
 static const char *const OF_GRAINS[] = {"oak", "finewood", "pine", "weathered", "endgrain", "bark", "brushed", "polished", "forged", "cast", "tarnish", "rust", "verdigris", "leather", "suede", "linen", "cotton", "canvas", "twill", "denim", "wool", "felt", "satin", "velvet", "knit", "rope", "hair", "skin", "bone", "leaf", "moss", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "earth", "clay", "snow", "paint", "plastic", "rubber", "wax", "glaze", "dirt", "mail", "matted", "sprayed", "silk", "machined", "none"};
-const CallNames call_GRAINS = {"", OF_GRAINS, 54};
+const CallNames call_GRAINS = {"", OF_GRAINS, N(OF_GRAINS)};
 static const char *const OF_WEAVES[] = {"plain", "twill", "denim", "knit", "wool", "canvas", "cotton", "felt", "velvet"};
-const CallNames call_WEAVES = {"", OF_WEAVES, 9};
+const CallNames call_WEAVES = {"", OF_WEAVES, N(OF_WEAVES)};
 static const char *const OF_MARKS[] = {"broken", "edge", "low", "run", "use", "beaten", "held", "ground", "bend", "sweat", "struck"};
-const CallNames call_MARKS = {"", OF_MARKS, 11};
+const CallNames call_MARKS = {"", OF_MARKS, N(OF_MARKS)};
 static const char *const OF_BANDS[] = {"line", "beads", "rope", "key", "wave", "vine", "knot", "leaves", "chevron", "lozenge", "arches", "runes", "dots"};
-const CallNames call_BANDS = {"", OF_BANDS, 13};
+const CallNames call_BANDS = {"", OF_BANDS, N(OF_BANDS)};
 static const char *const OF_FILLS[] = {"filigree", "vine", "scales", "lattice", "rays", "knot", "damask", "flutes", "plain"};
-const CallNames call_FILLS = {"", OF_FILLS, 9};
+const CallNames call_FILLS = {"", OF_FILLS, N(OF_FILLS)};
 static const char *const OF_ROUNDS[] = {"sun", "rose", "cross", "star", "lily", "eye", "moon", "knot"};
-const CallNames call_ROUNDS = {"", OF_ROUNDS, 8};
+const CallNames call_ROUNDS = {"", OF_ROUNDS, N(OF_ROUNDS)};
 static const char *const OF_FAMILIES[] = {"acanthus", "sun", "lily", "rose", "knot", "star", "moon", "cross"};
-const CallNames call_FAMILIES = {"", OF_FAMILIES, 8};
+const CallNames call_FAMILIES = {"", OF_FAMILIES, N(OF_FAMILIES)};
 static const char *const SORT_steel[] = {"polished", "plate", "brushed", "black", "blued", "browned", "parkerized"};
 static const char *const SORT_bark[] = {"oak", "birch", "pine", "palm", "dead"};
 static const char *const SORT_leaf[] = {"summer", "spring", "autumn", "dry", "needle", "willow"};
 static const char *const SORT_land[] = {"temperate", "alpine", "desert", "coast", "volcanic"};
 static const char *const SORT_stone[] = {"limestone", "sandstone", "granite", "marble", "slate", "concrete"};
 static const char *const SORT_wood[] = {"oak", "pine", "walnut", "ash", "mahogany", "weathered"};
-const CallNames call_SORTS[] = {{"steel", SORT_steel, 7}, {"bark", SORT_bark, 5}, {"leaf", SORT_leaf, 6}, {"land", SORT_land, 5}, {"stone", SORT_stone, 6}, {"wood", SORT_wood, 6}};
-const size_t call_N_SORTS = 6;
+const CallNames call_SORTS[] = {{"steel", SORT_steel, N(SORT_steel)}, {"bark", SORT_bark, N(SORT_bark)}, {"leaf", SORT_leaf, N(SORT_leaf)}, {"land", SORT_land, N(SORT_land)}, {"stone", SORT_stone, N(SORT_stone)}, {"wood", SORT_wood, N(SORT_wood)}};
+const size_t call_N_SORTS = N(call_SORTS);
 const char *const call_COLORS[][2] = {{"white", "#f0f0ee"}, {"black", "#141416"}, {"grey", "#808284"}, {"gray", "#808284"}, {"red", "#c8242c"}, {"orange", "#f07a1e"}, {"yellow", "#f5c518"}, {"green", "#3f9a4a"}, {"teal", "#1f9a94"}, {"cyan", "#28c4dc"}, {"blue", "#2a5fd0"}, {"purple", "#7a45c8"}, {"violet", "#7a45c8"}, {"pink", "#f26aa8"}, {"brown", "#6e4a2e"}, {"cream", "#f1e6cc"}, {"beige", "#d8c8a8"}};
-const size_t call_N_COLORS = 17;
+const size_t call_N_COLORS = N(call_COLORS);
+#undef N

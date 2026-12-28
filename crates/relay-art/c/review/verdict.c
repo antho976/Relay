@@ -202,6 +202,8 @@ Doc *verdict_of(Mem *m, const char *root, const char *rel, bool file, const Verd
     }
     const char *verdict = first ? (first == 1 ? "not done: 1 thing to put right first" : ask_say(m, "not done: %zu things to put right first", first))
         : better ? ask_say(m, "fit to use; %zu thing%s would make it better", better, better == 1 ? "" : "s") : "nothing found: look at the sheet, and it is done";
+    // Of a file nobody knows what it was to be: a raw shape has no fault either.
+    if (file && !first) verdict = better ? ask_say(m, "nothing broken; %zu thing%s would make it better; whether it looks finished only the sheet shows", better, better == 1 ? "" : "s") : "nothing broken; whether it looks finished only the sheet shows";
     stuff_doc_set(m, v, "verdict", stuff_doc_text(m, verdict));
     stuff_doc_set(m, v, "done", stuff_doc_true(m, !first));
     stuff_doc_set(m, v, "findings", list);

@@ -27,7 +27,7 @@ class Side:
         for f, t in (("art/crate.star", CRATE_STAR), ("fails.star", FAILS), ("hangs.star", HANGS), ("bad.star", 'a = Asset("SM_X")\na.box((1, 1), (0, 0, 0), "Oak")\n')): open(os.path.join(self.root, f), "w").write(t)
         shutil.copy(os.path.join(CRATE, "tests/whole/crate.glb"), self.root)
         shutil.copytree(os.path.join(self.root, "art"), os.path.join(self.top, "other/art"))
-        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": os.environ.get("THREADS", "2"), "RELAY_ART_GPU": "0", "USER": "somebody"}
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": os.environ.get("THREADS", "2"), "RELAY_ART_FULL": "1", "RELAY_ART_GPU": "0", "USER": "somebody"}
         self.daemons = []
     def run(self, args, root=None, timeout=120, **env):
         env = {k: v.replace("{TOP}", self.top) for k, v in env.items()}

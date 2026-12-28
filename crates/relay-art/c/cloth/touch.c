@@ -118,42 +118,6 @@ void cloth_fair(D3s at, const ClothPattern *p, Flags held, size_t times, Apart *
     mem_close(&scratch);
 }
 
-/// The folds of what hangs from the shoulders, out along the cloth's own way out: see slack.c.
-void cloth_folded(ClothSewn *b, const ClothSlack *s, Ids arms, double bend) {
-    Mem own;
-    mem_open(&own);
-    Mem *m = &own;
-    size_t n = b->at.n;
-    D3s out = {0};
-    Reals much = {0}, was = {0};
-    Flags arm = {0};
-    ZEROED(m, out, n);
-    ZEROED(m, arm, n);
-    for (size_t t = 0; t < b->tris.n; t++) {
-        Tri v = AT(b->tris, t);
-        D3 p = AT(b->at, v.v[0]), way = dcross(dsub(AT(b->at, v.v[1]), p), dsub(AT(b->at, v.v[2]), p));
-        for (int k = 0; k < 3; k++) AT(out, v.v[k]) = dadd(AT(out, v.v[k]), way);
-    }
-    for (size_t i = 0; i < n; i++) PUSH(m, much, AT(b->held, i) ? 0. : 1.);
-    for (size_t i = 0; i < arms.n; i++) { AT(arm, AT(arms, i)) = 1; if (!cloth_slack_short(s)) AT(much, AT(arms, i)) = 0.; }
-    // It comes in from nothing beside a sleeve and what is held.
-    SIZED(m, was, n);
-    for (int turn = 0; turn < 3; turn++) {
-        copy(was.p, much.p, n * sizeof *much.p);
-        for (size_t i = 0; i < b->ties.n; i++) {
-            const uint32_t *v = AT(b->ties, i).v;
-            AT(much, v[0]) = least(AT(much, v[0]), AT(was, v[1]) + 0.34);
-            AT(much, v[1]) = least(AT(much, v[1]), AT(was, v[0]) + 0.34);
-        }
-    }
-    double heavy = cloth_heavy(bend);
-    for (size_t i = 0; i < n; i++) if (AT(much, i) > 0. && dlen(AT(out, i)) > 1e-12) {
-        D3 *p = &AT(b->at, i);
-        *p = dadd(*p, dmul(dunit(AT(out, i)), AT(much, i) * cloth_slack_stands(s, *p, heavy, AT(arm, i), false)));
-    }
-    mem_close(&own);
-}
-
 /// Each point that is `free_` moved toward the middle of those round it.
 D3s cloth_even(Mem *mem, const ClothSewn *b, double by, Flags free_) {
     Mem own;
@@ -221,6 +185,8 @@ static void looked_at(void *of, size_t from, size_t to) {
         for (int k = 0; k < 3; k++) wide_ = most(wide_, dlen(dsub(AT(x, t.v[k]), mid)));
         *clear = nearest_wall(o->walls, mid, (float)FAR, FAR) - wide_ - o->least_;
         if (*clear > 0.) continue;
+        // One that is found clear has as far to go as the nearest of these is clear.
+        double free_ = FAR;
         for (size_t w = 0; w < o->walls.n; w++) {
             const ClothWall *wall = o->walls.p[w];
             size_t first = b->all.n;
@@ -228,7 +194,9 @@ static void looked_at(void *of, size_t from, size_t to) {
             for (int g = 0; g < 10; g++) {
                 double d;
                 D3 at, way;
-                if (!cloth_wall_look(wall, spot_of(x, t, LOOKED[g]), (float)FAR, &d, &at, &way) || !(d < o->least_)) continue;
+                if (!cloth_wall_look(wall, spot_of(x, t, LOOKED[g]), (float)FAR, &d, &at, &way)) continue;
+                free_ = least(free_, d - o->least_);
+                if (!(d < o->least_)) continue;
                 if (d < 0.) deep[g] = any = true;
                 PUSH(&b->mem, b->all, (Nudge){(uint32_t)i, {LOOKED[g][0], LOOKED[g][1], LOOKED[g][2]}, dmul(way, o->least_ - d)});
             }
@@ -245,6 +213,7 @@ static void looked_at(void *of, size_t from, size_t to) {
             b->all.n = first;
             for (int g = 0; g < 10; g++) if (deep[g]) PUSH(&b->mem, b->all, (Nudge){(uint32_t)i, {LOOKED[g][0], LOOKED[g][1], LOOKED[g][2]}, dmul(over ? n : dmul(n, -1.), (over ? up[g] : down[g]) + o->least_)});
         }
+        if (free_ > 0.) *clear = free_;
     }
 }
 typedef struct { ClothSewn *b; const ClothOn *r; double gap; } Lift;
@@ -314,6 +283,11 @@ static void deepest(void *of, size_t from, size_t to) {
     for (size_t t = from; t < to; t++) {
         Tri v = AT(o->b->tris, t);
         Deep a = {0., {{0., 0., 0.}}};
+        // All of it is no nearer than its middle is, but for how wide it is.
+        const D3 mid = spot_of(o->x, v, LOOKED[9]);
+        double wide_ = 0.;
+        for (int k = 0; k < 3; k++) wide_ = most(wide_, dlen(dsub(AT(o->x, v.v[k]), mid)));
+        if (nearest_wall(o->r->walls, mid, 0.1f, 0.1) > wide_ && (!o->r->floored || mid.c[2] - o->r->floor > wide_)) { AT(o->of, t) = a; continue; }
         for (int k = 0; k < 13; k++) {
             D3 q = k < 10 ? spot_of(o->x, v, LOOKED[k]) : AT(o->x, v.v[k - 10]);
             double skin = nearest_wall(o->r->walls, q, 0.1f, MOST);

@@ -51,7 +51,11 @@ static D3 grid_place(const Filled *f, size_t i) {
 static void fill_grid(void *of, size_t from, size_t to) {
     const Filled *f = of;
     float *g = SPAN(f->grid, from, to - from);
-    for (size_t i = from; i < to; i++) g[i - from] = (float)f->ask->far(f->ask->of, i / f->n[0] / f->n[1], grid_place(f, i));
+    double clear = 0.;
+    for (size_t i = from; i < to; i++) {
+        clear = i % f->n[0] ? clear - f->step * 1.000001 : 0.;
+        g[i - from] = (float)f->ask->far(f->ask->of, i / f->n[0] / f->n[1], grid_place(f, i), &clear);
+    }
 }
 static void then_grid(void *of, size_t from, size_t to) {
     const Filled *f = of;

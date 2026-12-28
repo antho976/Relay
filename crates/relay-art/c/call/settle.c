@@ -175,6 +175,16 @@ static void also_painted(Star *s, RTexture **on, RTextMat one) {
     ADD(mats, one);
     t->mats = mats; *on = t;
 }
+/// What came with a look of its own has it, where a recipe says no other.
+static void adopted(Star *s) {
+    EVERY_PART(a, p) {
+        RTexts of = {0};
+        recipe_adopted(store(s)->m, &p->shape, &of);
+        if (!of.n || painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || covered(s, p->mat)) continue;
+        if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
+        also_painted(s, &a->texture, (RTextMat){p->mat, {call_adopted(s, &of)}});
+    }
+}
 /// A strap on a painted thing is woven, or a hide, and its thread and rivets are painted too: left bare it is a stiff ribbon of one colour.
 static void strapped(Star *s) {
     EVERY_PART(a, p) {
@@ -247,6 +257,7 @@ static const RPaint *first_color(const RLayers *l) { for (size_t i = 0; i < l->n
 static RD3Opt tone(const RLayers *l) {
     const RPaint *c = first_color(l);
     if (!c) return (RD3Opt){0};
+    if (c->is == PAINT_ADOPT) return (RD3Opt){0};
     if (c->is == PAINT_SCAN) return (RD3Opt){true, stuff_scan_plain(&c->scan)};
     return (RD3Opt){true, c->is == PAINT_ONE ? c->one : AT(c->ramp.b, c->ramp.b.n / 2)};
 }
@@ -412,6 +423,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
         o.name = p->mat; o.span = p->span;
         say(s, o);
     }
+    adopted(s);
     parted(s);
     lit(s);
     signs(s);

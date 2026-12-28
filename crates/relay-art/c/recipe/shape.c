@@ -142,15 +142,29 @@ static const RShape *under(const RSolid *o) {
         default: return NULL;
     }
 }
+const RAdopt *recipe_adopt(const RShape *s) {
+    const RSolid *o = solid(s);
+    if (o && op(o)) return op(o)->is == OP_ADOPT ? &op(o)->adopt : NULL;
+    return o && o->is == SOLID_MOVED ? recipe_adopt(&o->moved.of) : NULL;
+}
+void recipe_adopted(Mem *m, const RShape *s, RTexts *out) {
+    const RSolid *o = solid(s);
+    if (!o) return;
+    const RAdopt *a = recipe_adopt(s);
+    if (a) { for (size_t i = 0; i < out->n; i++) if (recipe_alike(out->p[i], a->path)) return; PUSH(m, *out, a->path); return; }
+    if (under(o)) recipe_adopted(m, under(o), out);
+    if (o->is == SOLID_MIX) for (size_t i = 0; i < o->mix.with.n; i++) recipe_adopted(m, &o->mix.with.p[i], out);
+}
 bool recipe_is_fine(const RShape *s) {
     const RSolid *o = solid(s);
     if (!o) return false;
     if (o->is == SOLID_SCULPT) return true;
-    if (o->is == SOLID_MODEL) return o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF);
+    if (o->is == SOLID_MODEL) return o->model->is == OP_ADOPT || o->model->is == OP_CLAY || (o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF));
     if (o->is == SOLID_MIX) for (size_t i = 0; i < o->mix.with.n; i++) if (recipe_is_fine(&o->mix.with.p[i])) return true;
     return o->is != SOLID_FEWER && under(o) && recipe_is_fine(under(o));
 }
 RU32Opt recipe_usual(const RShape *s) {
+    if (recipe_adopt(s)) return (RU32Opt){true, 20000};
     const RGrown *g = recipe_grown(s);
     if (!g) return (RU32Opt){0};
     if (g->what.is == GROWN_KIND_MASSIF) return (RU32Opt){true, 160000};

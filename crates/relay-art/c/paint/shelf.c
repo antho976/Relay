@@ -29,6 +29,9 @@ ShelfKey shelf_key_with(const ShelfKey *with, const void *of, size_t n) {
     return k;
 }
 uint64_t shelf_build(void) {
+#ifdef SHELF_BUILD
+    return SHELF_BUILD;                                              // whoever works on one part and knows that all else on the shelf is as it was
+#endif
     struct stat s;
     if (stat("/proc/self/exe", &s)) return 0;
     uint64_t at = (uint64_t)s.st_mtim.tv_sec * 1000000000u + (uint64_t)s.st_mtim.tv_nsec, n = (uint64_t)s.st_size;

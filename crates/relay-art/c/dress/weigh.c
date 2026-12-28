@@ -14,6 +14,7 @@ static const float HOLE[3] = {0.12f, 0.05f, 0.13f};
 #define FORK 0.26f
 enum { TURNS = 16, POSES = 256 };                            // how often at most a garment's weights are tried in the poses a body takes; and room for those
 #define TORN 0.015f                                          // a thread drawn out by more than this in a pose, metres on a grown body, is a tear
+#define THREAD 0.014f                                        // how long a thread is, metres on a grown body, that all of these numbers of turns and rings go by
 #define TRACE 0.02f                                          // less than this of a bone is what evening out left of it far from where it holds the cloth
 #define CLEAR 0.004f                                         // two layers of cloth keep this far apart in every pose, unless they lay closer
 
@@ -358,7 +359,9 @@ static Skin skin_in(Mem *m, const Figure *f, Tris tris, Xfs by, unsigned threads
 /// How far outside of it a point is, below zero inside, and the way out.
 static bool skin_off(const Skin *s, V3 p, float reach, float *far, V3 *out) {
     Near h;
-    if (!bvh_nearest(&s->tree, p, reach, &h) || (h.tri < s->edge.n && s->edge.p[h.tri])) return false;
+    *far = reach;
+    if (!bvh_nearest(&s->tree, p, reach, &h)) return false;
+    if (h.tri < s->edge.n && s->edge.p[h.tri]) { *far = 0.f; return false; }
     const Tri3 *c = &AT(s->tree.tris, h.tri), *up = &AT(s->normal, h.tri);
     float all = mostf(len(side_out(c)), 1e-12f);
     V3 part = corner_parts(c, h.at), n = v3(0.f, 0.f, 0.f);
@@ -402,10 +405,14 @@ typedef struct { Xfs by; Skin wall, arm; } Tried;               // arm: its arms
 LIST(Tried, Trieds);
 typedef struct { bool is; size_t n; Share c[WISH_MOST]; } Better;
 LIST(Better, Betters);
+/// Where a point was when a wall was asked how far it is, and how far that was at the least: until it has gone that way it need not be asked again.
+typedef struct { V3 at; float clear; } Clear;
+LIST(Clear, Clears);
+static bool still_clear(const Clear *c, V3 at, float gap) { return c->clear > gap && len(sub(at, c->at)) < (c->clear - gap) * 0.999f; }
 typedef struct {
     const DressSewn *sewn; const SharesList *w; Trieds poses; Floats gap; IdsList on; Edges lines;
     Flags far_leg;                                              // of each point, bone by bone
-    size_t bones; Betters next; const Skin *rest; V3s at; size_t pose;
+    size_t bones; Betters next; Clears clear; const Skin *rest; V3s at; size_t pose;
 } Trying;
 static void gap_some(void *of, size_t from, size_t to) { Trying *t = of; for (size_t v = from; v < to; v++) { float d; V3 n; AT(t->gap, v) = skin_off(t->rest, AT(t->sewn->at, v), 0.05f, &d, &n) ? withinf(d, 0.0005f, CLEAR) : CLEAR; } }
 static void place_some(void *of, size_t from, size_t to) { Trying *t = of; for (size_t v = from; v < to; v++) AT(t->at, v) = placed(AT(t->poses, t->pose).by, &AT(*t->w, v), AT(t->sewn->at, v)); }
@@ -439,8 +446,13 @@ static void better_some(void *of, size_t from, size_t to) {
             const Tried *q = &t->poses.p[k];
             V3 at = placed(q->by, w, p), n;
             float d;
-            bool is = AT(t->sewn->arm, v) && skin_off(&q->arm, at, 0.03f, &d, &n) && d < gap;
-            if (!is) is = skin_off(&q->wall, at, 0.06f, &d, &n) && d < gap;
+            bool is = false;
+            for (int wall = AT(t->sewn->arm, v) ? 0 : 1; wall < 2 && !is; wall++) {
+                Clear *c = &AT(t->clear, (v * t->poses.n + k) * 2 + (size_t)wall);
+                if (still_clear(c, at, gap)) continue;
+                is = skin_off(wall ? &q->wall : &q->arm, at, wall ? 0.06f : 0.03f, &d, &n) && d < gap;
+                *c = (Clear){at, d};
+            }
             SPOT(goal, k) = is ? add(at, mul(n, gap - d)) : at;
             SPOT(moved, k) = is;
             any |= is;
@@ -541,7 +553,13 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
     // A thread is not asked more than how far it is drawn at first: where one trouser leg lies on the other it would take that one's bones,
     // and be a web between them.
     drawn_out(m, &t, &w, threads, &was);
+    // What is evened out goes as far in a fine sheet as in a coarse one, in more turns, and a tear is as much longer for a short thread as for a long one.
+    float long_ = 0.f;
+    for (size_t i = 0; i < t.lines.n; i++) long_ += len(sub(AT(sewn->at, t.lines.p[i].v[0]), AT(sewn->at, t.lines.p[i].v[1]))) / (float)t.lines.n;
+    const float fine = withinf(THREAD * dress_size(m, f) / mostf(long_, 1e-6f), 1.f, 2.f), fine2 = fine * fine, fades = 1.f - 0.3f / fine;
+    const int rings = (int)(3.f * fine + 0.5f);
     SIZED(m, t.next, n);
+    ZEROES(m, t.clear, n * t.poses.n * 2);
     for (int turn = 0; turn < (quick ? 2 : sleeved ? TURNS : 6); turn++) {
         for (size_t v = 0; v < n; v++) w.p[v] = dress_few(m, w.p[v], 4, back);
         t.w = &w;
@@ -560,16 +578,16 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
         // What changed is evened out into what is round it, and held to by the rest: less each time, or a sleeve's hem would come to rest
         // between what its arm asks and what the side beside it has.
         float hold = sleeved ? leastf(0.3f * raised_to(1.3f, (unsigned)turn), 4.f) : 0.3f;
-        for (int k = 0; k < 3; k++) {
-            for (size_t v = 0; v < n; v++) { float h = hot.p[v]; for (size_t i = 0; i < near.p[v].n; i++) h = mostf(h, AT(hot, near.p[v].p[i]) * 0.7f); hot2.p[v] = h; }
+        for (int k = 0; k < rings; k++) {
+            for (size_t v = 0; v < n; v++) { float h = hot.p[v]; for (size_t i = 0; i < near.p[v].n; i++) h = mostf(h, AT(hot, near.p[v].p[i]) * fades); hot2.p[v] = h; }
             Floats x = hot; hot = hot2; hot2 = x;
         }
-        for (size_t v = 0; v < n; v++) keep.p[v] = hold + 3.f * (1.f - hot.p[v]);
-        w = dress_held(m, &near, w, keep, 20, threads);
+        for (size_t v = 0; v < n; v++) keep.p[v] = (hold + 3.f * (1.f - hot.p[v])) / fine2;
+        w = dress_held(m, &near, w, keep, (size_t)(20.f * fine2 + 0.5f), threads);
     }
     // Two threads side by side may have found each its own way out, the one by the forearm and the other by the upper arm, and what is between
     // them tears as the elbow bends. That is evened out, no farther round than it takes, though it lies nearer the skin for it.
-    float tear = TORN * dress_size(m, f);
+    float tear = TORN * dress_size(m, f) / fine;
     Flags warm = {0}, torn = {0}, next = {0};
     ZEROES(m, warm, n);
     SIZED(m, torn, n);
@@ -585,7 +603,7 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
             for (size_t v = 0; v < n; v++) { bool h = torn.p[v]; for (size_t i = 0; i < near.p[v].n && !h; i++) h = AT(torn, near.p[v].p[i]); next.p[v] = h; }
             Flags x = torn; torn = next; next = x;
         }
-        for (size_t v = 0; v < n; v++) { warm.p[v] |= torn.p[v]; keep.p[v] = warm.p[v] ? 0.1f : 1e4f; }
+        for (size_t v = 0; v < n; v++) { warm.p[v] |= torn.p[v]; keep.p[v] = warm.p[v] ? 0.1f / fine2 : 1e4f; }
         w = dress_held(m, &near, w, keep, 4, threads);
     }
     return w;

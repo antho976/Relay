@@ -1,0 +1,625 @@
+// From the steps of a clay to its pieces, strokes laid on what is there, and to its skin.
+#include "clay/in.h"
+#include "model/skin.h"
+#include "tex/noise.h"
+
+enum { PER_SPAN = 3, STROKES_MOST = 400000 };
+/// The forms so far in triangles, not fine: what strokes are strewn on and lines are cast at.
+typedef struct { uint32_t forms, first; float h; Net net; V3s ways; Bvh tree; Wide wide; } Rough;
+typedef struct { Mem *mem, *say; const Makers *by; ClayField f; float fine, h, narrow;               // `narrow`: half as wide as the narrowest stroke
+    const char *names[CLAY_MARKS]; int marks; uint32_t forms; Rough rough; Net frozen; uint32_t frozen_at; } Works;
+
+static int marked(Works *w, const char *name) {
+    if (!name) return -1;
+    for (int i = 0; i < w->marks; i++) if (!strcmp(w->names[i], name)) return i;
+    if (w->marks == CLAY_MARKS) return -1;
+    w->names[w->marks] = name;
+    return w->marks++;
+}
+static Box3 none_yet(void) { return (Box3){v3(1e30f, 1e30f, 1e30f), v3(-1e30f, -1e30f, -1e30f)}; }
+static void over(Box3 *b, V3 p, float r) { V3 a = v3(r, r, r); b->lo = lower(b->lo, sub(p, a)); b->hi = upper(b->hi, add(p, a)); }
+static void put_in(Works *w, ClayPiece q) {
+    for (int k = 0; k < 3; k++) { q.box.lo.c[k] -= q.k; q.box.hi.c[k] += q.k; }
+    PUSH(w->mem, w->f.pieces, q);
+    if (q.is != PIECE_DAB) w->forms++;
+}
+
+// ---- forms
+static void ball(Works *w, const ClayStep *s) {
+    V3 r = AT(s->by, 0);
+    float least_ = leastf(r.c[0], leastf(r.c[1], r.c[2]));
+    ClayPiece q = {.is = PIECE_BALL, .how = s->how, .k = s->join < 0.f ? least_ * (s->how == CLAY_JOIN ? 0.6f : 0.15f) : s->join, .mark = marked(w, s->mark), .c = AT(s->at, 0), .r = r, .box = none_yet()};
+    V3 far = v3(0.f, 0.f, 0.f);
+    for (int k = 0; k < 3; k++) { q.ways[k] = s->ways[k]; for (int c = 0; c < 3; c++) far.c[c] += r.c[k] * r.c[k] * s->ways[k].c[c] * s->ways[k].c[c]; }
+    for (int c = 0; c < 3; c++) far.c[c] = sqrtf(far.c[c]);
+    q.box = (Box3){sub(q.c, far), add(q.c, far)};
+    put_in(w, q);
+}
+/// A smooth way from the second of four numbers to the third.
+static float bent(float a, float b, float c, float d, float t) { return b + 0.5f * t * (c - a + t * (2.f * a - 5.f * b + 4.f * c - d + t * (3.f * (b - c) + d - a))); }
+static float bent_way(float a, float b, float c, float d, float t) { return 0.5f * (c - a + t * (2.f * (2.f * a - 5.f * b + 4.f * c - d) + t * 3.f * (3.f * (b - c) + d - a))); }
+typedef struct { V3 p, by, pp, pby; } Round;      // and which way both go, over one piece
+LIST(Round, Rounds);
+/// Rounds down a line through places, `each` between two; straight between two alone.
+static Rounds rounds(Mem *mem, const V3s *at, const V3s *by, int each) {
+    Rounds o = {0};
+    size_t n = at->n;
+    if (n < 3) each = 1;
+    for (size_t i = 0; i + 1 < n; i++) for (int e = 0; e < each; e++) {
+        const V3 *p[4] = {&at->p[i ? i - 1 : 0], &at->p[i], &at->p[i + 1], &at->p[i + 2 < n ? i + 2 : n - 1]}, *r[4] = {&by->p[i ? i - 1 : 0], &by->p[i], &by->p[i + 1], &by->p[i + 2 < n ? i + 2 : n - 1]};
+        float t = (float)e / (float)each;
+        Round x;
+        for (int k = 0; k < 3; k++) { x.p.c[k] = bent(p[0]->c[k], p[1]->c[k], p[2]->c[k], p[3]->c[k], t); x.by.c[k] = bent(r[0]->c[k], r[1]->c[k], r[2]->c[k], r[3]->c[k], t); }
+        for (int k = 0; k < 3; k++) { x.pp.c[k] = bent_way(p[0]->c[k], p[1]->c[k], p[2]->c[k], p[3]->c[k], t) / (float)each; x.pby.c[k] = bent_way(r[0]->c[k], r[1]->c[k], r[2]->c[k], r[3]->c[k], t) / (float)each; }
+        for (int k = 0; k < 2; k++) x.by.c[k] = mostf(x.by.c[k], leastf(r[1]->c[k], r[2]->c[k]) * 0.7f);
+        PUSH(mem, o, x);
+    }
+    Round end = {.p = at->p[n - 1], .by = by->p[n - 1]};
+    for (int k = 0; k < 3 && n > 1; k++) { end.pp.c[k] = 0.5f * (at->p[n - 1].c[k] - at->p[n - 2].c[k]) / (float)each; end.pby.c[k] = 0.5f * (by->p[n - 1].c[k] - by->p[n - 2].c[k]) / (float)each; }
+    PUSH(mem, o, end);
+    // Straight between two: as fast at its ends as on its way.
+    if (n == 2) { V3 d = sub(at->p[1], at->p[0]), e = sub(by->p[1], by->p[0]); for (size_t i = 0; i < 2; i++) { o.p[i].pp = d; o.p[i].pby = e; } }
+    return o;
+}
+/// The segments between rounds, their flat side towards `to`; puts in the piece that has them.
+static void bar(Works *w, const Rounds *l, V3 to, ClayPiece q) {
+    q.is = PIECE_LIMB;
+    q.box = none_yet();
+    q.from = (uint32_t)w->f.segs.n;
+    V3 was = v3(0.f, 0.f, 0.f), x = was, y = was;
+    float run = 0.f;
+    ClaySeg g = {0};
+    for (size_t i = 0; i < l->n; i++) {
+        const Round *r = &l->p[i];
+        V3 on = i + 1 < l->n ? sub(l->p[i + 1].p, r->p) : sub(r->p, l->p[i - 1].p), t = unit(len(r->pp) > len(on) * 0.02f ? r->pp : on), up = sub(to, mul(t, dot(to, t)));
+        // Where it goes straight at who looks, its flat side stays as it was.
+        if (len(up) < 0.25f) { V3 left = sub(was, mul(t, dot(was, t))); up = len(left) > 1e-3f ? left : len(up) > 1e-3f ? up : cross(t, fabsf(t.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f)); }
+        up = unit(up);
+        was = up;
+        float a = turned_deg(r->by.c[2]), c = cosf(a), s = sinf(a);
+        V3 side = cross(up, t);
+        x = add(mul(side, c), mul(up, s));
+        y = sub(mul(up, c), mul(side, s));
+        float big = mostf(r->by.c[0], r->by.c[1]);
+        if (i) {
+            V3 e = sub(r->p, g.a);
+            float long_ = len(e);
+            g.b = r->p; g.x[1] = x; g.y[1] = y; g.rx[1] = r->by.c[0]; g.ry[1] = r->by.c[1];
+            g.over = 1.f / mostf(long_ * long_, 1e-16f);
+            g.run[1] = run + long_ / mostf(big * 2.f, 1e-6f);
+            run = g.run[1];
+            const Round *o = &l->p[i - 1];
+            g.pa = o->pp; g.pb = r->pp;
+            g.sx[0] = o->pby.c[0]; g.sx[1] = r->pby.c[0]; g.sy[0] = o->pby.c[1]; g.sy[1] = r->pby.c[1];
+            g.off = 0.15f * (len(sub(g.pa, e)) + len(sub(g.pb, e)));
+            PUSH(w->mem, w->f.segs, g);
+        }
+        g.a = r->p; g.x[0] = x; g.y[0] = y; g.rx[0] = r->by.c[0]; g.ry[0] = r->by.c[1]; g.run[0] = run;
+        over(&q.box, r->p, big * 1.1f + q.deep + g.off);
+    }
+    q.to = (uint32_t)w->f.segs.n;
+    put_in(w, q);
+}
+static void limb(Works *w, Mem *own, const ClayStep *s) {
+    float r = 0.f, thin = 1e30f;
+    for (size_t i = 0; i < s->by.n; i++) { float a = leastf(s->by.p[i].c[0], s->by.p[i].c[1]); r += a / (float)s->by.n; thin = leastf(thin, a); }
+    Rounds l = rounds(own, &s->at, &s->by, PER_SPAN);
+    bar(w, &l, s->ways[2], (ClayPiece){.how = s->how, .k = s->join < 0.f ? r * (s->how == CLAY_JOIN ? 0.6f : 0.15f) : s->join, .mark = marked(w, s->mark), .strands = s->strands, .deep = s->strands ? s->deep > 0.f ? s->deep : r * 0.12f : 0.f, .turn = (float)(s->seed % 97)});
+}
+/// `n` unknowns, `m` right sides: rows of n + m numbers. False where they do not say one answer.
+static bool solved(double *a, size_t n, size_t m) {
+    size_t wide_ = n + m;
+    for (size_t i = 0; i < n; i++) {
+        size_t best = i;
+        for (size_t r = i + 1; r < n; r++) if (fabs(a[r * wide_ + i]) > fabs(a[best * wide_ + i])) best = r;
+        if (!(fabs(a[best * wide_ + i]) > 1e-12)) return false;
+        if (best != i) for (size_t c = i; c < wide_; c++) { double t = a[i * wide_ + c]; a[i * wide_ + c] = a[best * wide_ + c]; a[best * wide_ + c] = t; }
+        for (size_t r = i + 1; r < n; r++) { double k = a[r * wide_ + i] / a[i * wide_ + i]; if (k != 0.) for (size_t c = i; c < wide_; c++) a[r * wide_ + c] -= k * a[i * wide_ + c]; }
+    }
+    for (size_t i = n; i-- > 0;) for (size_t c = n; c < wide_; c++) { double x = a[i * wide_ + c]; for (size_t k = i + 1; k < n; k++) x -= a[i * wide_ + k] * a[k * wide_ + c]; a[i * wide_ + c] = x / a[i * wide_ + i]; }
+    return true;
+}
+static Why flap(Works *w, Mem *own, const ClayStep *s) {
+    size_t cap = 0, n = s->at.n, all = n + s->more.n;
+    ClayFlap *l = mem_grow(w->mem, NULL, &cap, 1, sizeof *l);
+    ClayPiece q = {.is = PIECE_FLAP, .how = s->how, .k = s->join < 0.f ? s->thick * 0.8f : s->join, .mark = marked(w, s->mark), .c = AT(s->at, 0), .flap = l, .box = none_yet()};
+    for (int k = 0; k < 3; k++) q.ways[k] = s->ways[k];
+    l->thick = s->thick;
+    D3s line = {0};
+    double size = 0.;
+    Reals deep = {0}, a = {0};
+    for (size_t i = 0; i < all; i++) {
+        V3 d = sub(i < n ? s->at.p[i] : s->more.p[i - n], q.c);
+        V2 f = {{dot(d, q.ways[0]), dot(d, q.ways[1])}};
+        PUSH(w->mem, l->knots, f);
+        PUSH(own, deep, (double)dot(d, q.ways[2]));
+        if (i < n) PUSH(own, line, d3((double)f.c[0], (double)f.c[1], 0.));
+        size = most(size, (double)len(d));
+    }
+    D3s smooth = curve_spline(own, line, true, 4);
+    for (size_t i = 0; i < smooth.n; i++) PUSH(w->mem, l->line, (V2){{(float)smooth.p[i].c[0], (float)smooth.p[i].c[1]}});
+    if (l->line.n < 3 || !(size > 0.)) return "a flap's outline has no inside";
+    // Weights of distances and a plane that go through every depth; in shares of its size, so that the numbers are alike.
+    size_t m = all + 3, row = m + 1;
+    SIZED(own, a, m * row);
+    FILL(a, 0.);
+    for (size_t i = 0; i < all; i++) {
+        for (size_t k = 0; k < all; k++) { double x = (double)(l->knots.p[i].c[0] - l->knots.p[k].c[0]) / size, y = (double)(l->knots.p[i].c[1] - l->knots.p[k].c[1]) / size; a.p[i * row + k] = sqrt(x * x + y * y) + (i == k ? -1e-5 : 0.); }
+        const double on[3] = {1., (double)l->knots.p[i].c[0] / size, (double)l->knots.p[i].c[1] / size};
+        for (size_t k = 0; k < 3; k++) { a.p[i * row + all + k] = on[k]; a.p[(all + k) * row + i] = on[k]; }
+        a.p[i * row + m] = deep.p[i] / size;
+    }
+    if (!solved(a.p, m, 1)) return "a flap's outline has no inside: its places lie on one line";
+    for (size_t i = 0; i < all; i++) PUSH(w->mem, l->weight, (float)a.p[i * row + m]);
+    l->plane[0] = (float)(a.p[all * row + m] * size);
+    for (size_t k = 1; k < 3; k++) l->plane[k] = (float)a.p[(all + k) * row + m];
+    for (size_t i = 0; i < l->line.n; i++) {
+        float x = l->line.p[i].c[0], y = l->line.p[i].c[1], z = l->plane[0] + l->plane[1] * x + l->plane[2] * y;
+        for (size_t k = 0; k < all; k++) z += l->weight.p[k] * hypotf(x - l->knots.p[k].c[0], y - l->knots.p[k].c[1]);
+        over(&q.box, add(q.c, add(add(mul(q.ways[0], x), mul(q.ways[1], y)), mul(q.ways[2], z))), s->thick);
+    }
+    for (size_t i = 0; i < s->more.n; i++) over(&q.box, s->more.p[i], s->thick);
+    // It may stand out past every place that was said.
+    float past = len(sub(q.box.hi, q.box.lo)) * 0.08f;
+    for (int k = 0; k < 3; k++) { q.box.lo.c[k] -= past; q.box.hi.c[k] += past; }
+    put_in(w, q);
+    return NULL;
+}
+static ClayPiece bodied(Works *w, const Net *n) {
+    ClayPiece q = {.is = PIECE_BODY, .mark = -1};
+    ClayBody *b = clay_body(w->mem, n->p, n->tris, w->by->threads);
+    for (size_t i = 0; i < n->marks.n; i++) { int k = marked(w, n->marks.p[i].name); if (k >= 0) b->marks[k] = &n->marks.p[i].v; }
+    q.body = b;
+    q.box = (Box3){b->lo, b->hi};
+    return q;
+}
+static Net *kept_net(Mem *mem, Net n) { size_t cap = 0; Net *o = mem_grow(mem, NULL, &cap, 1, sizeof *o); *o = n; return o; }
+
+// ---- where strokes lie
+static Why rough_of(Works *w, uint32_t first) {
+    Rough *r = &w->rough;
+    if (r->tree.nodes.n && r->forms == w->forms && r->first == first) return NULL;
+    Box3 box = none_yet();
+    for (size_t i = first; i < w->f.pieces.n; i++) { const ClayPiece *q = &w->f.pieces.p[i]; if (q->is <= PIECE_BODY && q->how == CLAY_JOIN) { box.lo = lower(box.lo, q->box.lo); box.hi = upper(box.hi, q->box.hi); } }
+    if (!(box.hi.c[0] > box.lo.c[0])) return "nothing is there yet to work on: a ball, a limb, a flap or a body comes first";
+    V3 d = sub(box.hi, box.lo);
+    r->h = mostf(d.c[0], mostf(d.c[1], d.c[2])) / 150.f;
+    ClaySkin k;
+    Why bad = clay_skin(w->mem, &w->f, first, box, r->h, 0, true, &k);
+    if (bad) return bad;
+    if (!k.tris.n) return "nothing is left of it";
+    r->net = (Net){.p = k.p, .tris = k.tris};
+    Around a = net_round(w->mem, &r->net);
+    r->ways = net_normals(w->mem, &r->net, &a, w->by->threads);
+    Tri3s t = {0};
+    SIZED(w->mem, t, k.tris.n);
+    for (size_t i = 0; i < t.n; i++) for (int c = 0; c < 3; c++) t.p[i].p[c] = AT(k.p, k.tris.p[i].v[c]);
+    r->tree = bvh_new(w->mem, t, w->by->threads);
+    r->wide = bvh_wide(w->mem, &r->tree, w->by->threads);
+    r->forms = w->forms;
+    r->first = first;
+    w->f.bins = (ClayBins){0};
+    clay_binned(&w->f, box, r->h * 4.f);
+    return NULL;
+}
+/// Drawn to the forms' skin from a place near it; which way that faces.
+static V3 settled(const Works *w, Mem *own, ClayTolds *room, V3 *p, int times) {
+    V3 n = v3(0.f, 0.f, 0.f);
+    float h = w->rough.h;
+    for (int i = 0; i < times; i++) {
+        V3 g;
+        float d = clay_at(&w->f, own, room, *p, w->rough.first, h * 3.5f, h * 0.1f, &g), l = len(g);
+        if (!(l > 1e-3f) || !(fabsf(d) < 1e8f)) return n;
+        n = mul(g, 1.f / l);
+        *p = sub(*p, mul(n, withinf(d / mostf(l, 0.5f), -h * 2.f, h * 2.f)));
+    }
+    return n;
+}
+static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
+    Why bad = rough_of(w, first);
+    if (bad) return bad;
+    V3s flat = {0};
+    for (size_t i = 0; i < s->at.n; i++) PUSH(own, flat, v3(1.f, 1.f, 0.f));
+    Rounds l = rounds(own, &s->at, &flat, s->at.n < 3 ? 1 : PER_SPAN * 20);
+    // Its pieces are short beside its width, and shorter where it bends: `far`, how long it is up to each place; `go`, with what it has turned.
+    float size = len(sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo)), thin = leastf(s->wide.lo, s->wide.hi);
+    Floats far = {0}, go = {0};
+    SIZED(own, far, l.n);
+    SIZED(own, go, l.n);
+    far.p[0] = go.p[0] = 0.f;
+    for (size_t i = 1; i < l.n; i++) {
+        V3 e = sub(l.p[i].p, l.p[i - 1].p), a = i > 1 ? sub(l.p[i - 1].p, l.p[i - 2].p) : e, b = i + 1 < l.n ? sub(l.p[i + 1].p, l.p[i].p) : e;
+        float turn = acosf(withinf(dot(unit(a), unit(e)), -1.f, 1.f)) + acosf(withinf(dot(unit(e), unit(b)), -1.f, 1.f));
+        far.p[i] = far.p[i - 1] + len(e);
+        go.p[i] = go.p[i - 1] + len(e) + thin * 0.75f * turn;
+    }
+    float long_ = far.p[l.n - 1], all = go.p[l.n - 1];
+    size_t n = l.n < 2 ? 1 : (size_t)withinf(ceilf(all / mostf(thin * 0.25f, size * 0.002f)), 2.f, 2000.f), at = 0;
+    ClayPiece q = {.is = PIECE_DAB, .k = (w->f.raised + mostf(fabsf(s->high.lo), fabsf(s->high.hi))) * 2.f, .mark = marked(w, s->mark), .from = (uint32_t)w->f.segs.n, .box = none_yet()};
+    ClayTolds room = {0};
+    ClaySeg g = {0};
+    bool have = false;
+    for (size_t i = 0; i <= n; i++) {
+        float want = (float)i / (float)n * all, t = (float)i / (float)n;
+        while (at + 2 < l.n && go.p[at + 1] < want) at++;
+        V3 p = l.p[at].p;
+        if (l.n > 1) {
+            float on = withinf((want - go.p[at]) / mostf(go.p[at + 1] - go.p[at], 1e-12f), 0.f, 1.f);
+            p = lerp(p, l.p[at + 1].p, on);
+            t = (far.p[at] + (far.p[at + 1] - far.p[at]) * on) / mostf(long_, 1e-12f);
+        }
+        Hit hit;
+        Near near;
+        if (s->cast) {
+            V3 from = add(p, mul(s->ways[2], size * 2.f + fabsf(dot(sub(p, bvh_box(&w->rough.tree).lo), s->ways[2]))));
+            if (!wide_ray(&w->rough.wide, from, mul(s->ways[2], -1.f), size * 8.f, &hit)) { have = false; continue; }
+            p = sub(from, mul(s->ways[2], hit.t));
+        } else if (bvh_nearest(&w->rough.tree, p, 1e9f, &near)) p = near.at;
+        V3 up = settled(w, own, &room, &p, 4);
+        // Its ends run out thin, and level: what falls off steeply there leaves a crescent.
+        float in = s->taper > 0.f ? withinf(leastf(t, 1.f - t) / s->taper, 0.f, 1.f) : 1.f, by = sqrtf(in * (2.f - in));
+        float wide_ = (s->wide.lo + (s->wide.hi - s->wide.lo) * t) * (0.4f + 0.6f * by), high = (s->high.lo + (s->high.hi - s->high.lo) * t) * in * in * (3.f - 2.f * in);
+        // Two sides of a fold are not one line: where it jumps in depth it is broken off.
+        if (have && len(sub(p, g.a)) > mostf(all / (float)n * 5.f, thin * 3.f)) have = false;
+        g.b = p; g.x[1] = up; g.rx[1] = wide_; g.ry[1] = high;
+        if (have || n == 1) { if (!have) { g.a = p; g.x[0] = up; g.rx[0] = wide_; g.ry[0] = high; } V3 e = sub(g.b, g.a); g.over = 1.f / mostf(dot(e, e), 1e-16f); PUSH(w->mem, w->f.segs, g); }
+        over(&q.box, p, wide_ * 1.42f);
+        w->f.raised = mostf(w->f.raised, fabsf(high));
+        g.a = p; g.x[0] = up; g.rx[0] = wide_; g.ry[0] = high;
+        have = true;
+        if (n == 1) break;
+    }
+    // How both go over from one piece to the next; flat where it is broken off.
+    q.to = (uint32_t)w->f.segs.n;
+    for (uint32_t i = q.from; i < q.to; i++) {
+        ClaySeg *o = &w->f.segs.p[i];
+        const ClaySeg *p = i > q.from && len(sub(o[-1].b, o->a)) == 0.f ? o - 1 : NULL, *z = i + 1 < q.to && len(sub(o[1].a, o->b)) == 0.f ? o + 1 : NULL;
+        const V3 e = unit(sub(o->b, o->a)), a = p ? add(e, unit(sub(p->b, p->a))) : e, b = z ? add(e, unit(sub(z->b, z->a))) : e;
+        o->bent = true; o->end[0] = !p; o->end[1] = !z;
+        o->pa = unit(sub(a, mul(o->x[0], dot(a, o->x[0])))); o->pb = unit(sub(b, mul(o->x[1], dot(b, o->x[1]))));
+        o->sx[0] = p ? 0.5f * (o->rx[1] - p->rx[0]) : o->rx[1] - o->rx[0]; o->sx[1] = z ? 0.5f * (z->rx[1] - o->rx[0]) : o->rx[1] - o->rx[0];
+        o->sy[0] = p ? 0.5f * (o->ry[1] - p->ry[0]) : 0.f; o->sy[1] = z ? 0.5f * (z->ry[1] - o->ry[0]) : 0.f;
+    }
+    if (q.to == q.from) return solid_why(w->say, "a line drawn from (%.3f, %.3f, %.3f) meets nothing: seen that way the form is not behind it", (double)s->at.p[0].c[0], (double)s->at.p[0].c[1], (double)s->at.p[0].c[2]);
+    put_in(w, q);
+    return NULL;
+}
+enum { STEPS = 9 };
+typedef struct { V3 p[STEPS], n[STEPS]; float wide, high; int many; } Stroke;
+LIST(Stroke, Strokes);
+typedef struct { const Works *w; const ClayStep *s; Reals sums; const Floats *where; V3 long_way; Strokes out; } Strewn;
+static V3 way_at(const Strewn *t, V3 p, V3 n, float turn) {
+    const ClayStep *s = t->s;
+    V3 way = s->at.n ? v3(0.f, 0.f, 0.f) : t->long_way;
+    for (size_t i = 0; i < s->at.n; i++) { V3 d = sub(p, s->at.p[i]); way = add(way, mul(unit(s->by.p[i]), 1.f / (dot(d, d) + 1e-10f))); }
+    way = unit(way);
+    way = sub(way, mul(n, dot(way, n)));
+    if (len(way) < 1e-3f) way = cross(n, fabsf(n.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f));
+    way = unit(way);
+    return add(mul(way, cosf(turn)), mul(cross(n, way), sinf(turn)));
+}
+static void strewing(void *of, size_t from, size_t to) {
+    Strewn *t = of;
+    const Works *w = t->w;
+    const ClayStep *s = t->s;
+    const Net *net = &w->rough.net;
+    Mem own;
+    mem_open(&own);
+    ClayTolds room = {0};
+    float scale = 1.f / mostf(s->length.hi * 5.f, w->rough.h * 6.f);
+    for (size_t i = from; i < to; i++) {
+        Stroke *o = &t->out.p[i];
+        *o = (Stroke){0};
+        Rolls r = rolls_new(s->seed, i);
+        for (int go = 0; go < 12 && !o->many; go++) {
+            size_t f = rolls_pick(&r, t->sums);
+            float a = (float)rolls_next(&r), b = (float)rolls_next(&r), over_ = (float)rolls_next(&r), bare = (float)rolls_next(&r);
+            if (a + b > 1.f) { a = 1.f - a; b = 1.f - b; }
+            const uint32_t *v = AT(net->tris, f).v;
+            const float c[3] = {1.f - a - b, a, b};
+            V3 p = v3(0.f, 0.f, 0.f);
+            float where = 0.f;
+            for (int k = 0; k < 3; k++) { p = add(p, mul(AT(net->p, v[k]), c[k])); where += t->where ? AT(*t->where, v[k]) * c[k] : c[k]; }
+            if (over_ > where) continue;
+            if (s->boxed) { bool in = true; for (int k = 0; k < 3; k++) in &= p.c[k] >= s->within.lo.c[k] && p.c[k] <= s->within.hi.c[k]; if (!in) continue; }
+            if (s->patchy > 0.f) { float x = noise_smooth(mul(p, scale), s->seed + 7u, (Wrap){0}) * 0.5f + 0.5f; if (bare < withinf((s->patchy - x) * 4.f + 0.5f, 0.f, 1.f)) continue; }
+            float long_ = s->length.lo + (s->length.hi - s->length.lo) * (float)rolls_next(&r);
+            o->wide = s->wide.lo + (s->wide.hi - s->wide.lo) * (float)rolls_next(&r);
+            o->high = s->high.lo + (s->high.hi - s->high.lo) * (float)rolls_next(&r);
+            float stray = (float)rolls_from(&r, -1., 1.), phase = (float)rolls_next(&r) * TAU32, turn = turned_deg(s->spread) * (0.6f * noise_smooth(mul(p, scale), s->seed + 3u, (Wrap){0}) + 0.4f * stray);
+            int many = long_ > 0.f ? (int)withinf(ceilf(long_ / mostf(o->wide * 1.2f, 1e-9f)) + 1.f, 3.f, (float)STEPS) : 1;
+            V3 n = settled(w, &own, &room, &p, 3);
+            for (int k = 0; k < many; k++) {
+                o->p[k] = p;
+                o->n[k] = n;
+                if (k + 1 == many) break;
+                V3 way = way_at(t, p, n, turn + turned_deg(s->curl) * sinf(phase + TAU32 * (float)k / (float)(many - 1)));
+                p = add(p, mul(way, long_ / (float)(many - 1)));
+                V3 m = settled(w, &own, &room, &p, 2);
+                if (len(m) > 0.5f) n = m;
+            }
+            o->many = many;
+        }
+    }
+    mem_close(&own);
+}
+static Why strokes(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
+    Why bad = rough_of(w, first);
+    if (bad) return bad;
+    const Net *net = &w->rough.net;
+    Strewn t = {.w = w, .s = s};
+    Floats where = {0};
+    if (s->where) {
+        const struct Field *one = s->where;
+        bad = w->by->sculpt->numbers(w->by->sculpt->of, own, net, w->rough.ways, &one, 1, w->rough.h, w->by->threads, &where);
+        if (bad) return bad;
+        for (size_t i = 0; i < where.n; i++) where.p[i] = withinf(where.p[i], 0.f, 1.f);
+        t.where = &where;
+    }
+    // Which way it is longest: strokes go so when nothing is said.
+    V3 size = sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo);
+    int axis = size.c[2] >= size.c[0] && size.c[2] >= size.c[1] ? 2 : size.c[0] >= size.c[1] ? 0 : 1;
+    t.long_way = v3(0.f, 0.f, 0.f);
+    t.long_way.c[axis] = axis == 2 ? -1.f : 1.f;
+    double all = 0., sum = 0.;
+    for (size_t f = 0; f < net->tris.n; f++) {
+        const uint32_t *v = net->tris.p[f].v;
+        V3 a = AT(net->p, v[0]), b = AT(net->p, v[1]), c = AT(net->p, v[2]);
+        double area = 0.5 * (double)len(cross(sub(b, a), sub(c, a))), part = area;
+        if (s->boxed) { V3 lo = lower(a, lower(b, c)), hi = upper(a, upper(b, c)); for (int k = 0; k < 3; k++) if (hi.c[k] < s->within.lo.c[k] || lo.c[k] > s->within.hi.c[k]) part = 0.; }
+        if (t.where) { float most_ = mostf(AT(where, v[0]), mostf(AT(where, v[1]), AT(where, v[2]))); sum += part * (double)((AT(where, v[0]) + AT(where, v[1]) + AT(where, v[2])) / 3.f); if (most_ <= 0.f) part = 0.; } else sum += part;
+        all += part;
+        PUSH(own, t.sums, all);
+    }
+    if (!(sum > 0.)) return "strokes find no skin to lie on: within= or where= leaves none";
+    double one = (double)(s->wide.lo + s->wide.hi) * mostf((s->length.lo + s->length.hi) * 0.5f, s->wide.lo + s->wide.hi) * 0.7, n = s->n ? s->n : ceil(sum / most(one, 1e-12));
+    if (n > (double)STROKES_MOST) return solid_why(w->say, "%.0f strokes would cover it, %d is the most: larger ones, or fewer by n=", n, (int)STROKES_MOST);
+    SIZED(own, t.out, place(n));
+    share(t.out.n, 64, w->by->threads, strewing, &t);
+    int mark = marked(w, s->mark);
+    float raised = w->f.raised;             // by those before
+    for (size_t i = 0; i < t.out.n; i++) {
+        const Stroke *o = &t.out.p[i];
+        if (!o->many) continue;
+        if (s->is == CLAY_LOCKS && o->many > 1) {
+            Rounds l = {0};
+            float up = 0.f, long_ = 0.f;
+            for (int k = 1; k < o->many; k++) long_ += len(sub(o->p[k], o->p[k - 1]));
+            for (int k = 0; k < o->many; k++) {
+                float u = (float)k / (float)(o->many - 1), thick = 1.f - 0.8f * u * u * u;
+                up = s->lift * long_ * u * u + o->high * 0.35f;
+                PUSH(own, l, (Round){.p = add(o->p[k], mul(o->n[k], up)), .by = v3(o->wide * thick * (0.7f + 0.3f * sinf(PI32 * leastf(u * 1.4f, 1.f))), o->high * thick, 0.f)});
+            }
+            for (size_t k = 0; k < l.n; k++) { const Round *a = &l.p[k ? k - 1 : 0], *b = &l.p[k + 1 < l.n ? k + 1 : k]; float s = k && k + 1 < l.n ? 0.5f : 1.f; l.p[k].pp = mul(sub(b->p, a->p), s); l.p[k].pby = mul(sub(b->by, a->by), s); }
+            bar(w, &l, o->n[0], (ClayPiece){.how = CLAY_JOIN, .k = s->join < 0.f ? o->high * 0.4f : s->join, .mark = mark, .strands = s->strands, .deep = s->strands ? s->deep > 0.f ? s->deep : o->high * 0.2f : 0.f, .turn = (float)(i % 97)});
+            continue;
+        }
+        ClayPiece q = {.is = PIECE_DAB, .k = raised * 2.f, .mark = mark, .from = (uint32_t)w->f.segs.n, .box = none_yet()};
+        float rx[STEPS], ry[STEPS];
+        for (int k = 0; k < o->many; k++) {
+            float u = o->many > 1 ? (float)k / (float)(o->many - 1) : 0.5f, by = sinf(PI32 * (0.08f + 0.84f * u));
+            rx[k] = o->wide * (0.35f + 0.65f * by); ry[k] = o->high * by;
+            over(&q.box, o->p[k], rx[k] * 1.42f);
+        }
+        for (int k = 0; k + 1 < o->many || !k; k++) {
+            int e = o->many > 1 ? k + 1 : k;
+            V3 d = sub(o->p[e], o->p[k]);
+            PUSH(w->mem, w->f.segs, (ClaySeg){.a = o->p[k], .b = o->p[e], .x = {o->n[k], o->n[e]}, .rx = {rx[k], rx[e]}, .ry = {ry[k], ry[e]}, .over = 1.f / mostf(dot(d, d), 1e-16f)});
+        }
+        q.to = (uint32_t)w->f.segs.n;
+        w->f.raised = mostf(w->f.raised, fabsf(o->high));
+        put_in(w, q);
+    }
+    return NULL;
+}
+
+// ---- its skin
+static float suits(Works *w) {
+    if (w->fine > 0.f) return w->fine;
+    // About a million triangles; more where strokes are finer than that shows, up to what pictures of it show.
+    float size = sqrtf(net_area(&w->rough.net, w->by->threads));
+    return mostf(leastf(size / 650.f, w->narrow / 1.8f), size / 1300.f);
+}
+static Why skinned(Works *w, uint32_t first, Net *out) {
+    Why bad = rough_of(w, first);
+    if (bad) return bad;
+    if (!(w->h > 0.f)) w->h = suits(w);
+    double area = (double)net_area(&w->rough.net, w->by->threads), many = area / ((double)w->h * (double)w->h);
+    if (many > 1.2e7) return solid_why(w->say, "fine=%s makes %.0f million points; %.5f fits", solid_real32(w->say, w->h), many / 1e6, sqrt(area / 1.1e7));
+    Box3 box = none_yet();
+    for (size_t i = first; i < w->f.pieces.n; i++) { const ClayPiece *q = &w->f.pieces.p[i]; if ((q->is <= PIECE_BODY && q->how == CLAY_JOIN) || q->is == PIECE_DAB) { box.lo = lower(box.lo, q->box.lo); box.hi = upper(box.hi, q->box.hi); } }
+    ClaySkin k;
+    bad = clay_skin(w->mem, &w->f, first, box, w->h, w->marks, false, &k);
+    if (bad) return bad;
+    *out = (Net){.p = k.p, .tris = k.tris};
+    for (int i = 0; i < w->marks; i++) PUSH(w->mem, out->marks, (NetMark){w->names[i], k.marks[i]});
+    // Crumbs a cut leaves are nobody's work.
+    net_drop_crumbs(w->mem, out, 64);
+    return out->tris.n ? NULL : "nothing is left of it";
+}
+
+// ---- what only moves the skin
+typedef struct { const Net *n; const Around *a; const ClayStep *s; V3s to; Floats weight; const double *by; } Moving_;
+static void weighing(void *of, size_t from, size_t to) {
+    Moving_ *w = of;
+    for (size_t v = from; v < to; v++) {
+        float best = 0.f;
+        for (size_t i = 0; i < w->s->at.n; i++) { float d = len(sub(w->n->p.p[v], w->s->at.p[i])) / w->s->by.p[i].c[0], t = withinf(1.5f - 1.5f * d, 0.f, 1.f); best = mostf(best, t * t * (3.f - 2.f * t)); }
+        w->weight.p[v] = best;
+    }
+}
+static void evening(void *of, size_t from, size_t to) {
+    Moving_ *w = of;
+    for (size_t v = from; v < to; v++) {
+        V3 p = w->n->p.p[v], mid = v3(0.f, 0.f, 0.f);
+        w->to.p[v] = p;
+        if (!(w->weight.p[v] > 0.f)) continue;
+        uint32_t a = AT(w->a->start, v), z = AT(w->a->start, v + 1);
+        if (a == z) continue;
+        for (uint32_t i = a; i < z; i++) { uint32_t c = AT(w->a->corners, i); mid = add(mid, w->n->p.p[AT(w->n->tris, c / 3).v[(c + 1) % 3]]); }
+        w->to.p[v] = lerp(p, mul(mid, 1.f / (float)(z - a)), 0.6f * w->weight.p[v]);
+    }
+}
+static double near_of(const ClayStep *s, V3 a, V3 b) {
+    double d = (double)len(sub(a, b)), r = (double)s->reach;
+    if (!(r > 0.)) return -d;
+    d = most(1. - d / r, 0.);
+    return d * d * d * d * (4. * (double)len(sub(a, b)) / r + 1.);
+}
+static void pulling(void *of, size_t from, size_t to) {
+    Moving_ *w = of;
+    size_t n = w->s->at.n, row = n + 4;
+    for (size_t v = from; v < to; v++) {
+        V3 p = w->n->p.p[v];
+        double d[3];
+        for (size_t k = 0; k < 3; k++) d[k] = w->s->reach > 0.f ? 0. : w->by[n * row + n + 1 + k];
+        for (size_t i = 0; i < n; i++) { double b = near_of(w->s, p, w->s->at.p[i]); for (size_t k = 0; k < 3; k++) d[k] += b * w->by[i * row + n + 1 + k]; }
+        w->to.p[v] = add(p, v3((float)d[0], (float)d[1], (float)d[2]));
+    }
+}
+/// Where a pull that is seen on a picture takes hold: the skin that lies foremost there, or beside the form the nearest of its outline. It goes as far as
+/// was drawn, as deep as it was.
+typedef struct { const Net *n; const ClayStep *s; float near; V3s at, by; } Taken;
+static void taking(void *of, size_t from, size_t to) {
+    Taken *t = of;
+    const ClayStep *s = t->s;
+    for (size_t i = from; i < to; i++) {
+        V3 a = s->at.p[i], best = a;
+        if (s->cast && i < s->more.n && s->more.p[i].c[0] > 0.f) {
+            float off = 1e30f, deep = -1e30f;
+            for (size_t k = 0; k < t->n->p.n; k++) {
+                V3 d = sub(t->n->p.p[k], a);
+                float x = dot(d, s->ways[0]), y = dot(d, s->ways[1]), z = dot(d, s->ways[2]), r = mostf(sqrtf(x * x + y * y), t->near);
+                if (r < off || (r == off && z > deep)) { off = r; deep = z; best = t->n->p.p[k]; }
+            }
+        }
+        t->at.p[i] = best;
+        t->by.p[i] = add(best, sub(s->by.p[i], a));
+    }
+}
+static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
+    Net *n = &w->frozen;
+    // Several such steps after one another are done on one skin.
+    if (!(n->tris.n && w->frozen_at == w->f.pieces.n)) { Why bad = skinned(w, first, n); if (bad) return bad; }
+    Moving_ m = {.n = n, .s = s};
+    unsigned threads = w->by->threads;
+    if (s->is == CLAY_SOFTEN) {
+        Around a = net_round(own, n);
+        float by = 0.f;
+        for (size_t i = 0; i < s->by.n; i++) by = mostf(by, s->by.p[i].c[1]);
+        m.a = &a;
+        SIZED(own, m.weight, n->p.n);
+        share(n->p.n, 4096, threads, weighing, &m);
+        int times = (int)withinf(ceilf(by * by / (w->h * w->h) * 1.7f), 1.f, 400.f);
+        for (int t = 0; t < times; t++) {
+            if (!t) SIZED(own, m.to, n->p.n);
+            share(n->p.n, 4096, threads, evening, &m);
+            copy(n->p.p, m.to.p, n->p.n * sizeof *n->p.p);
+        }
+    } else {
+        size_t many = s->at.n, row = many + 4;
+        Reals a = {0};
+        SIZED(own, a, (many + 1) * row);
+        FILL(a, 0.);
+        Taken held = {.n = n, .s = s, .near = w->h * 1.5f};
+        SIZED(own, held.at, many);
+        SIZED(own, held.by, many);
+        share(many, 1, threads, taking, &held);
+        ClayStep there = *s;
+        there.at = held.at;
+        there.by = held.by;
+        s = m.s = &there;
+        for (size_t i = 0; i < many; i++) {
+            for (size_t k = 0; k < many; k++) a.p[i * row + k] = near_of(s, s->at.p[i], s->at.p[k]);
+            a.p[i * row + many] = a.p[many * row + i] = s->reach > 0.f ? 0. : 1.;
+            for (size_t k = 0; k < 3; k++) a.p[i * row + many + 1 + k] = (double)(s->by.p[i].c[k] - s->at.p[i].c[k]);
+        }
+        if (s->reach > 0.f) a.p[many * row + many] = 1.;
+        for (size_t i = 0; i < many; i++) for (size_t k = 0; k < i; k++) if (!(len(sub(s->at.p[i], s->at.p[k])) > w->h * 0.01f)) return solid_why(w->say, "pull: its pairs %zu and %zu take hold of the same place, (%.4f, %.4f, %.4f): one is enough; many such say that the form is not where the picture has it", k + 1, i + 1, (double)s->at.p[i].c[0], (double)s->at.p[i].c[1], (double)s->at.p[i].c[2]);
+        if (!solved(a.p, many + 1, 3)) return "pull: its places say no one answer: some lie on one another";
+        m.by = a.p;
+        SIZED(own, m.to, n->p.n);
+        share(n->p.n, 4096, threads, pulling, &m);
+        copy(n->p.p, m.to.p, n->p.n * sizeof *n->p.p);
+    }
+    for (size_t i = first; i < w->f.pieces.n; i++) w->f.pieces.p[i].is = PIECE_GONE;
+    w->frozen_at = (uint32_t)w->f.pieces.n;
+    w->rough.forms = UINT32_MAX;
+    return NULL;
+}
+/// What was frozen is a body again, for what comes after.
+static void thawed(Works *w) {
+    if (!w->frozen.tris.n || w->frozen_at != w->f.pieces.n) return;
+    put_in(w, bodied(w, kept_net(w->mem, w->frozen)));
+    w->frozen = (Net){0};
+}
+/// Numbers a body can be made of: 100 km at most, and nothing without a size.
+static bool fits(float x) { return x > -1e5f && x < 1e5f; }
+static bool sized(float x) { return x > 1e-7f && x < 1e5f; }
+static Why sane(const ClayStep *s) {
+    bool ok = fits(s->join) && fits(s->reach) && fits(s->deep) && fits(s->patchy) && fits(s->spread) && fits(s->lift) && fits(s->curl) && s->taper >= 0.f && s->taper < 1e5f;
+    for (size_t i = 0; i < s->at.n; i++) for (int k = 0; k < 3; k++) ok = ok && fits(s->at.p[i].c[k]);
+    for (size_t i = 0; i < s->more.n; i++) for (int k = 0; k < 3; k++) ok = ok && fits(s->more.p[i].c[k]);
+    for (size_t i = 0; i < s->by.n; i++) for (int k = 0; k < 3; k++) ok = ok && fits(s->by.p[i].c[k]);
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) ok = ok && fits(s->ways[i].c[k]);
+    switch (s->is) {
+        case CLAY_BALL: ok = ok && s->at.n && s->by.n; for (int k = 0; k < 3; k++) ok = ok && sized(s->by.p[0].c[k]); break;
+        case CLAY_LIMB: ok = ok && s->at.n > 1 && s->by.n == s->at.n; for (size_t i = 0; ok && i < s->by.n; i++) ok = sized(s->by.p[i].c[0]) && sized(s->by.p[i].c[1]); break;
+        case CLAY_FLAP: ok = ok && s->at.n > 2 && sized(s->thick); break;
+        case CLAY_BODY: ok = ok && s->body; break;
+        case CLAY_LINE: ok = ok && s->at.n && sized(s->wide.lo) && sized(s->wide.hi) && fits(s->high.lo) && fits(s->high.hi); break;
+        case CLAY_STROKES: case CLAY_LOCKS: ok = ok && s->by.n == s->at.n && sized(s->wide.lo) && sized(s->wide.hi) && fits(s->high.lo) && fits(s->high.hi) && s->length.lo >= 0.f && fits(s->length.hi) && s->length.hi >= 0.f && fits(s->length.lo) && (s->is == CLAY_STROKES || (sized(s->high.lo) && sized(s->high.hi))); break;
+        case CLAY_SOFTEN: ok = ok && s->at.n && s->by.n == s->at.n; for (size_t i = 0; ok && i < s->by.n; i++) ok = sized(s->by.p[i].c[0]) && s->by.p[i].c[1] >= 0.f; break;
+        case CLAY_PULL: ok = ok && s->at.n && s->by.n == s->at.n; break;
+        default: break;
+    }
+    return ok ? NULL : "clay is made of sizes above a ten thousandth of a millimetre and below 100 km";
+}
+Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
+    Mem work;
+    mem_open(&work);
+    Works w = {.mem = &work, .say = mem, .by = by, .fine = c->fine, .h = c->fine, .narrow = 1e30f, .f = {.mem = &work, .threads = by->threads}};
+    Ids firsts = {0};
+    Why bad = c->fine == 0.f || sized(c->fine) ? NULL : "fine= is metres between points, above zero";
+    uint32_t first = 0;
+    for (size_t i = 0; i < c->steps.n && !bad; i++) {
+        const ClayStep *s = &c->steps.p[i];
+        Mem own;
+        if ((bad = sane(s))) break;
+        if (s->is >= CLAY_LINE && s->is <= CLAY_LOCKS) w.narrow = leastf(w.narrow, leastf(s->wide.lo, s->wide.hi));
+        if (by->go_on && !by->go_on(by->of)) { bad = SOLID_LEFT; break; }
+        mem_open(&own);
+        if (s->is != CLAY_SOFTEN && s->is != CLAY_PULL) thawed(&w);
+        switch (s->is) {
+            case CLAY_BALL: ball(&w, s); break;
+            case CLAY_LIMB: limb(&w, &own, s); break;
+            case CLAY_FLAP: bad = flap(&w, &own, s); break;
+            case CLAY_BODY: {
+                Net n = net_of(&work, s->body, by->threads);
+                if (!n.tris.n) { bad = "a body melted into clay has no triangles"; break; }
+                ClayPiece q = bodied(&w, kept_net(&work, n));
+                if (!q.body->tree.tris.n) { bad = "a body melted into clay has no triangle with any width"; break; }
+                V3 d = sub(q.box.hi, q.box.lo);
+                q.how = s->how;
+                q.k = s->join < 0.f ? leastf(d.c[0], leastf(d.c[1], d.c[2])) * (s->how == CLAY_JOIN ? 0.1f : 0.02f) : s->join;
+                q.mark = marked(&w, s->mark);
+                put_in(&w, q);
+                break;
+            }
+            case CLAY_OPEN: put_in(&w, (ClayPiece){.is = PIECE_OPEN, .mark = -1}); PUSH(&work, firsts, first); first = (uint32_t)w.f.pieces.n; break;
+            case CLAY_CLOSE:
+                if (!firsts.n) break;
+                first = firsts.p[--firsts.n];
+                put_in(&w, (ClayPiece){.is = PIECE_CLOSE, .how = s->how, .k = mostf(s->join, 0.f), .mark = marked(&w, s->mark)});
+                break;
+            case CLAY_LINE: bad = line(&w, &own, s, first); break;
+            case CLAY_STROKES: case CLAY_LOCKS: bad = strokes(&w, &own, s, first); break;
+            default: bad = moved(&w, &own, s, first); break;
+        }
+        mem_close(&own);
+    }
+    if (!bad && !(w.frozen.tris.n && w.frozen_at == w.f.pieces.n)) bad = skinned(&w, 0, &w.frozen);
+    if (!bad) { Mesh m = net_mesh(&work, &w.frozen); *out = mesh_copy(mem, &m); }
+    mem_close(&work);
+    return bad;
+}

@@ -2,6 +2,7 @@
 #include <float.h>
 #include <string.h>
 #include "tex/field.h"
+#include "base/eight.h"
 
 // ------------------------------------------------------------------ to write them down
 
@@ -81,6 +82,32 @@ float small_at(const Small *s, float u, float v) {
     float a = AT(s->v, j * s->side + i), b = AT(s->v, j * s->side + i1), c = AT(s->v, j1 * s->side + i), d = AT(s->v, j1 * s->side + i1);
     return (a * (1.f - fx) + b * fx) * (1.f - fy) + (c * (1.f - fx) + d * fx) * fy;
 }
+
+/// `small_at` of each of some places, eight at a time.
+HOT void small_row_body(const Small *s, V2s at, Floats out) {
+    const size_t side = s->side;
+    const float *v = SPAN(s->v, 0, side * side), n = (float)side;
+    const V2 *p = SPAN(at, 0, at.n);
+    float *o = SPAN(out, 0, at.n);
+    const uint32_t row = (uint32_t)side, last = row - 1;
+    size_t from = 0;
+    for (; from + LANES <= at.n; from += LANES) {
+        F8 u, w;
+        for (int l = 0; l < LANES; l++) { u[l] = p[from + (size_t)l].c[0]; w[l] = p[from + (size_t)l].c[1]; }
+        const F8 x = WITHIN8(u * n - 0.5f, 0.f, n - 1.f), y = WITHIN8(w * n - 0.5f, 0.f, n - 1.f);
+        // What is no number is looked for at 0, and comes to none.
+        const U8 i = (U8)__builtin_convertvector((F8)((U8)x & (U8)(x == x)), I8), j = (U8)__builtin_convertvector((F8)((U8)y & (U8)(y == y)), I8);
+        const U8 i1 = i + ((U8)(i < last) & 1), a = j * row, b = (j + ((U8)(j < last) & 1)) * row;
+        const F8 fx = x - __builtin_convertvector((I8)i, F8), fy = y - __builtin_convertvector((I8)j, F8);
+        const U8 at4[4] = {a + i, a + i1, b + i, b + i1};
+        F8 g[4];
+        for (int k = 0; k < 4; k++) g[k] = (F8){v[at4[k][0]], v[at4[k][1]], v[at4[k][2]], v[at4[k][3]], v[at4[k][4]], v[at4[k][5]], v[at4[k][6]], v[at4[k][7]]};
+        const F8 all = (g[0] * (1.f - fx) + g[1] * fx) * (1.f - fy) + (g[2] * (1.f - fx) + g[3] * fx) * fy;
+        memcpy(o + from, &all, sizeof all);
+    }
+    for (; from < at.n; from++) o[from] = small_at(s, p[from].c[0], p[from].c[1]);
+}
+TWICE(small_row, (const Small *s, V2s at, Floats out), (s, at, out))
 
 /// One row's batches: each by its first pixel, with its numbers.
 typedef struct { uint32_t first; Floats v; } Lot;
@@ -321,7 +348,7 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
             const Small *p = NULL;
             for (size_t i = 0; i < s->probes.n && !p; i++) if (field_same(&AT(s->probes, i).f, f)) p = &AT(s->probes, i).small;
             if (!p) { row_fill(out, f->is == F_AO ? 1.f : 0.f); break; }
-            for (size_t i = 0; i < n; i++) { V2 at = AT(b->uv, i); o[i] = small_at(p, at.c[0], at.c[1]); }
+            small_row(p, (V2s){SPAN(b->uv, 0, n), n, n}, out);
             break;
         }
         case F_RAISED: case F_SUNK: {

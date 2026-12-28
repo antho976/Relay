@@ -29,7 +29,7 @@ static Why climbed(void *of, Mem *m, const RShape *s, size_t most_, Mesh *out) {
     const MakeNeeds *n = of;
     Makers by = n->by;
     by.file = no_file;
-    Shape shape = make_shape(m, s, &n->tool->kit);
+    Shape shape = make_shape(m, s, &n->kit);
     return model_thinned(m, &shape, &by, most_, out);
 }
 WorldNeeds make_world(MakeNeeds *n, unsigned threads) { return (WorldNeeds){.of = n, .threads = threads, .kept = &n->tool->grown, .thinned = climbed}; }
@@ -51,17 +51,27 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
         case R_OP_FORGED: return make_forged(&writer, mem, &o->forged, &n->crafts->robots, &n->crafts->mem, &n->crafts->lock, by->threads, out);
         case R_OP_TIED: {
             Mesh on;
-            Shape of_ = make_shape(mem, &o->tied.on, &n->tool->kit);
+            Shape of_ = make_shape(mem, &o->tied.on, &n->kit);
             Why why = model_thinned(mem, &of_, by, 0, &on);
             return why ? why : make_tied(&writer, mem, &o->tied, &on, by->threads, out);
         }
         case R_OP_FASTEN: {
             Mesh a, b;
-            Shape of_[2] = {make_shape(mem, &o->fasten.a, &n->tool->kit), make_shape(mem, &o->fasten.b, &n->tool->kit)};
+            Shape of_[2] = {make_shape(mem, &o->fasten.a, &n->kit), make_shape(mem, &o->fasten.b, &n->kit)};
             Why why = model_thinned(mem, &of_[0], by, 0, &a);
             if (!why) why = model_thinned(mem, &of_[1], by, 0, &b);
             return why ? why : make_fastened(&writer, mem, &o->fasten, &a, &b, by->threads, out);
         }
+        case OP_ADOPT: {
+            Why why;
+            const RAdopt *a = &o->adopt;
+            const AdoptFile *f = adopt_find(n->kit.adopts, make_word(mem, a->path), &why);
+            if (!f) return why ? make_say(mem, "%s: %s", make_word(mem, a->path), why) : "the model it is of was not read";
+            const AdoptAsk ask = {.path = make_word(mem, a->path), .height = a->height, .size = a->size, .up = make_word(mem, a->up), .front = make_word(mem, a->front), .only = a->only.is ? make_word(mem, a->only.v) : NULL, .loose = a->loose, .skin = (int)a->skin, .cell = a->cell};
+            why = adopt_body(mem, f, &ask, by->threads, out, NULL);
+            return why ? make_say(mem, "%s: %s", ask.path, why) : NULL;
+        }
+        case R_OP_CLAY: return make_clay(n, mem, &o->clay, by, out);
         case R_OP_HAT: return make_hat(n, mem, o->hat, by->threads, out);
         default: return not_yet(mem, "a step of a solid");
     }
@@ -139,7 +149,6 @@ static void even_some(void *of, size_t from, size_t to) {
     }
 }
 static Why numbers(void *of, Mem *mem, const Net *n, V3s normals, const struct Field *const *fields, size_t many, float cell, unsigned threads, Floats *out) {
-    const MakeTool *t = ((const MakeNeeds *)of)->tool;
     Mem own;
     mem_open(&own);
     Mesh body = net_mesh(&own, n);
@@ -161,11 +170,16 @@ static Why numbers(void *of, Mem *mem, const Net *n, V3s normals, const struct F
     LIST(const Field *, Runs_);
     Runs_ run = {0};
     for (size_t i = 0; i < many; i++) PUSH(&own, run, NEW(&own, Field, read_back(&own, fields[i], &rays)));
-    paint_numbers(mem, &body, marks, normals, run.p, many, cell, &t->stuffs, threads, out);
+    paint_numbers(mem, &body, marks, normals, run.p, many, cell, &((const MakeNeeds *)of)->stuffs, threads, out);
     mem_close(&own);
     return NULL;
 }
 
+static bool file_bytes(void *of, const char *path, const void **p, size_t *n, uint8_t key[32]) {
+    const MakeReads *l = &((const MakeNeeds *)of)->files;
+    for (size_t i = 0; i < l->n; i++) if (recipe_is(l->p[i].path, path)) { *p = l->p[i].bytes.p; *n = l->p[i].bytes.n; memcpy(key, l->p[i].key.c, 32); return true; }
+    return false;
+}
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     *n = (MakeNeeds){.tool = t};
     mem_open(&n->mem);
@@ -174,8 +188,11 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     n->crafts->robots = (MakeRobots){0};
     mem_open(&n->crafts->mem);
     if (pthread_mutex_init(&n->crafts->lock, NULL)) give_up("no lock to be had");
+    n->kit = t->kit;
+    n->kit.adopts = adopt_open(&n->mem, file_bytes, n, threads);
+    n->stuffs = stuff_ways(&n->kit);
     n->model = (ModelNeeds){.flat = &t->flat, .of = n, .other = other};
     n->sculpt = (struct SculptNeeds){.of = n, .numbers = numbers};
     n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt};
 }
-void make_needs_done(MakeNeeds *n) { make_cloths_done(n); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }
+void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }

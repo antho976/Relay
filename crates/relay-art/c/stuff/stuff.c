@@ -57,6 +57,7 @@ static double usual(const RField *f) {
         case FIELD_NOISE: return f->noise.kind == PATTERN_KIND_SPOTS || f->noise.kind == PATTERN_KIND_SCRATCHES ? 0. : 0.5;
         case FIELD_PART: case FIELD_TALL: case FIELD_WAVE: return 0.5;
         case FIELD_AO: return 1.;
+        case FIELD_ADOPT: return f->adopt.is_ == ADOPT_IS_ROUGH ? .6 : f->adopt.is_ == ADOPT_IS_OWN ? 1. : 0.;
         case FIELD_OP: {
             if (!f->op.of.n) return 0.;
             double a = usual(&AT(f->op.of, 0));
@@ -96,6 +97,7 @@ bool stuff_plainly(Text name, const RMat *mat, RStuff *out) {
             D3 c;
             if (l->color->is == PAINT_ONE) c = l->color->one;
             else if (l->color->is == PAINT_SCAN) c = stuff_scan_plain(&l->color->scan);
+            else if (l->color->is == PAINT_ADOPT) c = d3(.5, .5, .5);           // its file is not read yet
             else {
                 const D3s *of = &l->color->ramp.b;
                 if (!of->n) give_up("a ramp of no colours");

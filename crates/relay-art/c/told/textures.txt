@@ -1,4 +1,4 @@
-Textures by code. No UVs to lay, no picture to draw: say what each material is.
+Say what each material is; UVs lay themselves.
 
 a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ...)   # before .done(); f.texture(...) on a Figure
   mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
@@ -67,7 +67,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
   tex.rim(w) the same to a hair: a line along the edge itself, .0005 to .002  tex.crease(w) along edges that lie in, for dirt
   tex.proud(size) outer corners alone, those a hand or holster so large meets first: tex.edge(.003) * tex.proud(.012)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
-  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
+  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r (.invert() picks a place)  tex.room(a, b)
   tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.stamp(at, size, shape, up, ring=0): 1 inside a disc square diamond triangle hexagon star gear cross shield
     heart arrow chevron bolt, or your own outline

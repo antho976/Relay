@@ -9,6 +9,10 @@ typedef struct FigCloths FigCloths;
 /// `ask` stays where it is as long as this is asked. By several threads at once: they take turns.
 FigCloths *fig_cloths(const FigAsk *ask);
 void fig_cloths_done(FigCloths *c);
+/// What else is asked for again while a recipe is made, as a bare body for each garment that falls on it: found by its key; NULL: it is not here.
+const void *fig_cloths_had(FigCloths *c, const uint8_t key[32]);
+/// `of`, which lies in `own`, kept as long as `c`: true, and `own` is no longer the caller's; false: there are enough, all is as it was.
+bool fig_cloths_hold(FigCloths *c, Mem *own, const uint8_t key[32], const void *of);
 /// The mesh of a cloth, and of a body with all it wears.
 const char *fig_cloth_mesh(FigCloths *c, Mem *m, const RCloth *of, Mesh *out);
 /// The skin of a head and what hangs from it, and where that bone is, for what is made to it.
