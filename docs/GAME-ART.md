@@ -8,8 +8,8 @@ true. It went further than this plan: game art is written as Starlark recipes an
 one resident daemon per user, with no Blender call.
 
 - **Faces.** `relay art-mcp` (the Art plugin's `art_*` tools) and `relay art <call>`; both run the
-  `relay-art` program, installed with `cargo install --locked --path crates/relay-art` (it is a
-  Cargo workspace of its own). A daemon of an older build stops by itself once a new one is installed.
+  `relay-art` program, installed with `crates/relay-art/c/install.sh` (it is C, and no part of
+  the Cargo workspace). A daemon of an older build stops by itself once a new one is installed.
 - **What it makes.** Props and rooms (shapes, cuts, bevels, hulls, LODs, breaking), characters
   (`human()`, bones, weights, clips that walk, turn, reach and retarget, motion capture put right),
   cloth that falls and is worn, painted textures and their maps, and path-traced pictures. `.glb`

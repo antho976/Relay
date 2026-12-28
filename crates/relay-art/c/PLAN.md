@@ -67,7 +67,7 @@ Waves follow each other without waiting for a word; what the user is asked is on
 | 6 | the whole tool against the whole tool: every recipe, every test; then the switch, on the user's word | |
 
 ## Comparing (against.sh, key/)
-`c/against.sh <part>` runs tests/c_<part>.rs on a Rust built once with everything in it public (`key/make.sh`): seconds, no cargo. Private
+`c/against.sh <part>` runs tests/c_<part>.rs on a Rust built once with everything in it public (`key/make.sh`, from the tag relay-art-rust, into target/key; KEY= another place): seconds, no cargo. Private
 functions and fields can be called from the test. The Rust's sources are never changed for a comparison.
 
 ## When there is no Rust to hold it against
@@ -80,7 +80,7 @@ The Rust finds wrong results; memory bugs are found without it, and all of that 
    -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.
 4. **A stop costs one call**: each runs in a process of its own (service/guard.h); the one that holds the sockets says what happened, keeps the recipe that did it as a test, and goes on. Files are only ever replaced whole (saving, file/save.c).
 5. **Every bug found becomes a test** that fails without its mending, and if it is a kind, a rule here or a line in check.sh.
-6. **Answers kept** (c/answers/answers.py for whole recipes and files, ANSWERS=write|hold for beside.py's asks): before the switch the Rust's answers for every recipe and test are written down (hashes, and the numbers for small ones), so later changes are still held against them. The last Rust stays in git under a tag and can always be built.
+6. **Answers kept** (c/answers/answers.py for whole recipes and files, ANSWERS=write|hold for beside.py's asks): before the switch the Rust's answers for every recipe and test are written down (hashes, and the numbers for small ones), so later changes are still held against them. The last Rust stays in git under a tag and can always be built. Exact answers hold only with the C library's maths they were written with: `answers/libm.sh` says whether it is that, `answers/two.sh` holds two programs against each other where it is not (SWITCH.md, What CI can judge).
 What planted bugs showed (27 Dec): reading a freed list and reading leftovers in a list used again are caught by the checkers only, not by the guards in use: hence 1 and 2 are never skipped, and all memory of a call goes at once.
 
 ## State

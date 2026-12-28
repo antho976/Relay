@@ -30,18 +30,20 @@ own `Cargo.lock`, so root can build it alone: check it with
 
 ## The 3D art tool: `crates/relay-art`
 
-relay-art (`docs/ART.md`) is its own Cargo workspace with its own `Cargo.lock`: Starlark turns on
-serde_json's `arbitrary_precision`, which would change how every crate of the root workspace reads
-numbers if it were built with them. Check it with
+relay-art (`docs/ART.md`) is C, in `crates/relay-art/c`, and no part of the Cargo workspace. Read `c/PLAN.md` before
+changing anything there: its memory rules bind every change. Check it with
 
 ```fish
-cargo test --locked --manifest-path crates/relay-art/Cargo.toml
-cargo clippy --locked --manifest-path crates/relay-art/Cargo.toml --all-targets -- -D warnings
+cd crates/relay-art
+c/check.sh <the folders of c/ you changed> fuzz     # both compilers, warnings as errors, all checkers; no name: everything, hours
+c/art/build.sh $PWD/target/relay-art; and c/answers/answers.py hold target/relay-art validate.star textures.star
 ```
 
-Its CI is `.github/workflows/relay-art.yml`. It builds on `crates/relay-mesh` (a root member,
-tested by plain `cargo test` too) and `crates/relay-solid` by path, so a change to either is a
-change to relay-art: run its tests with it. Speed readings: `scripts/perf/art-bench.fish`.
+It needs clang 19 or gcc 15 at least (`#embed`). A recipe's files stay the same to the byte unless the change is meant to change
+them, which its commit message then says in a line that begins `Other files:`. The answers in `c/answers` hold only where
+`c/answers/libm.sh` finds the C library's maths they were written with; elsewhere hold the program against the one before the change
+with `c/answers/two.sh`. Its CI is `.github/workflows/relay-art.yml`. `c/install.sh` puts it on PATH; the Rust it was before is at the
+tag `relay-art-rust`. Speed readings: `scripts/perf/art-bench.fish`.
 
 ## The check before a push
 

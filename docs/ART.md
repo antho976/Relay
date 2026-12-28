@@ -5,40 +5,56 @@ relay-art builds a game's 3D props, rooms, characters and their animation from S
 agent-first 3D tool for game dev" (briefs R to Y and AA), without its viewport: pictures come from
 relay-solid, the drawing the v5 window already uses.
 
-| Piece | Where | What it does |
+| Piece | Where in `crates/relay-art/c` | What it does |
 | --- | --- | --- |
-| Mesh kernel | `crates/relay-mesh` (root workspace) | Flat arrays (positions, face offsets, corner vertices), typed layers by domain behind `Arc`, edges from sorted `u64` keys, the report (open, flipped, non-manifold edges, shells, genus, volume, first leak), weld, triangulation with holes, a BVH for rays and nearest points |
-| Recipes | `crates/relay-art/src/starlib.rs`, `recipe.rs` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
-| Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
-| Sculpting | `sculpt/` | Props seen close: worn, chipped, snapped, dripping, pitted, cracked, any field pushed, at a million triangles; marks; thinned and baked by `done()` |
-| Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
-| Modelling | `star_model.rs`, `model/` | More to do with a solid: `place.rs` (copies in rows, rings and along paths, scattering, rivets), `curve.rs` (paths, sweeps, rope, braid, chain, springs, threads), `form.rs` (lattice, bending along a path, wrapping, panels, grooves, greebles, melting), `order.rs` (mirror with weld, remeshing, mending, fitting, trim UVs, LOD shares, convex pieces, simple collision), `text.rs` (letters, runes, SVG paths) |
-| Generators | `star_world.rs`, `world/` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
-| Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
-| Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
-| Vehicles | `star_vehicle.rs`, `vehicle/` | `f.vehicle()`, `forge.vehicle()`: `shell.rs` (surfaces unrolled to metres, panels cut out of them, sweeps), `rig.rs` (parts, bones, points), `gear.rs` (wheels, seats, steering), one file a kind, `wreck.rs`, `coat.rs` (paint, mud, rust), `moves.rs` (clips) |
-| Finishing | `finish.rs`, `round.rs`, `hollows.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
-| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (4 GB) |
-| glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
-| Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
-| Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
-| Reviewing | `review/` | Against a reference picture (`cut.rs`, `aim.rs`, `compare.rs`, `matching.rs`), the gate before done (`model.rs`, `verdict.rs`), briefs (`brief.rs`), what an edit moved (`snap.rs`), parts measured (`measure.rs`) (see Reviewing) |
-| Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
-| Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
-| Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
-| Air and effects | `fluid/`, `render/volume.rs`, `render/mood.rs`, `effect/`, `video.rs` | Smoke and fire from a small simulation, light in haze, moods; flipbooks for the game; films through ffmpeg (see Atmosphere) |
-| Showing | `show.rs` | What the person sees in the Viewport tab of Relay's window: the last eight steps and their `.glb` files, kept up with builds (see Showing it) |
-| Daemon | `daemon.rs`, `service.rs` | One per user and cache folder at `$XDG_RUNTIME_DIR/relay-art.sock` (with another `$XDG_CACHE_HOME` than the usual one: `relay-art-<8 letters of it>.sock`), JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_effect, art_match, art_trace, art_review, art_brief, art_snap, art_show |
+| Mesh kernel | `mesh/`, `base/vec.h` | Flat arrays (positions, face offsets, corner vertices), typed layers by domain behind `Arc`, edges from sorted `u64` keys, the report (open, flipped, non-manifold edges, shells, genus, volume, first leak), weld, triangulation with holes, a BVH for rays and nearest points |
+| Recipes | `star/` (the language), `call/` (what it can call), `recipe/` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
+| Shapes | `solid/`, `make/` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
+| Sculpting | `solid/` | Props seen close: worn, chipped, snapped, dripping, pitted, cracked, any field pushed, at a million triangles; marks; thinned and baked by `done()` |
+| Solids | `solid/`, `flat/`, `call/solid.c` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
+| Modelling | `model/`, `call/model.c` | More to do with a solid: `place.rs` (copies in rows, rings and along paths, scattering, rivets), `curve.rs` (paths, sweeps, rope, braid, chain, springs, threads), `form.rs` (lattice, bending along a path, wrapping, panels, grooves, greebles, melting), `order.rs` (mirror with weld, remeshing, mending, fitting, trim UVs, LOD shares, convex pieces, simple collision), `text.rs` (letters, runes, SVG paths) |
+| Generators | `world/`, `place/`, `call/world.c` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
+| Figures | `rig/`, `human/`, `beast/`, `motion/`, `roam/`, `act/`, `fig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
+| Cloth | `cloth/`, `dress/`, `flex/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
+| Vehicles | `vehicle/`, `call/` | `f.vehicle()`, `forge.vehicle()`: `shell.rs` (surfaces unrolled to metres, panels cut out of them, sweeps), `rig.rs` (parts, bones, points), `gear.rs` (wheels, seats, steering), one file a kind, `wreck.rs`, `coat.rs` (paint, mud, rust), `moves.rs` (clips) |
+| Finishing | `model/`, `built/` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
+| Cache | `recipe/key.c`, `paint/`, `service/` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (4 GB) |
+| glTF | `file/`, `make/` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
+| Checks | `check/`, `mats/`, `judge/` | Rules per asset class from the worktree's `art.toml` |
+| Queries | `query/` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
+| Reviewing | `review/`, `service/` | Against a reference picture (`cut.rs`, `aim.rs`, `compare.rs`, `matching.rs`), the gate before done (`model.rs`, `verdict.rs`), briefs (`brief.rs`), what an edit moved (`snap.rs`), parts measured (`measure.rs`) (see Reviewing) |
+| Textures | `tex/`, `paint/`, `mats/`, `stuff/` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
+| Pictures | `view/`, `paint/`, `reel/` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
+| Renders | `render/`, `ask/`, `gpu/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
+| Air and effects | `fluid/`, `fx/`, `effect/`, `render/` | Smoke and fire from a small simulation, light in haze, moods; flipbooks for the game; films through ffmpeg (see Atmosphere) |
+| Showing | `service/show.c` | What the person sees in the Viewport tab of Relay's window: the last eight steps and their `.glb` files, kept up with builds (see Showing it) |
+| Daemon | `service/daemon.c`, `service/guard.c` | One per user and cache folder at `$XDG_RUNTIME_DIR/relay-art.sock` (with another `$XDG_CACHE_HOME` than the usual one: `relay-art-<8 letters of it>.sock`), JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
+| Faces | `art/main.c`, `service/words.c`, `service/mcp.c`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_effect, art_match, art_trace, art_review, art_brief, art_snap, art_show |
 
-relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
-changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
-broke 14 of their tests). CI: `.github/workflows/relay-art.yml`.
+relay-art is C since the switch of December 2026, with nothing of Relay's Rust in it: `crates/relay-art/c`, whose rules and
+what each folder is are in its `PLAN.md`. It was written in Rust before, and gives the same files to the byte; that Rust is at
+the tag `relay-art-rust`, and where this page names a `.rs` file it is one of those: `PLAN.md` says which folder is the C of it.
+CI: `.github/workflows/relay-art.yml`; `relay-art-rust.yml` tries the old one, when somebody asks for it.
+
+**Building and testing it** needs Linux on x86-64, bash, binutils, and clang with clang++ (19 or later; 21 and 23 are tried) or
+gcc with g++ (15 or later). There is no library to install. In `crates/relay-art`:
+
+```fish
+c/install.sh                        # builds it, tries it, puts it in ~/.cargo/bin; three minutes the first time, then seconds
+c/install.sh --back                 # the Rust program that was there is in use again; c/install.sh turns it round once more
+c/art/build.sh $PWD/target/relay-art   # the program alone
+c/check.sh cloth fuzz               # these parts' tests under every checker; with no name all of them, which takes hours
+c/names.sh                          # one name for one thing: some seconds
+c/answers/answers.py hold target/relay-art home.star   # are the files still those the Rust made (PLAN.md, SWITCH.md)
+```
+
+What is built is kept in `crates/relay-art/target/kept`, each file under a hash of all that went into it, so a second build takes
+what has not changed. Several worktrees may share one: `KEPT=<folder>`.
 
 ## Using it
 
 ```fish
-cargo install --path crates/relay-art --locked     # puts relay-art on PATH; `relay art` finds it there
+crates/relay-art/c/install.sh                      # puts relay-art on PATH; `relay art` finds it there
 cd <your worktree>
 relay-art spec                                     # the recipe API, for an agent to read once
 relay-art spec start                               # a first person and a first prop, whole: read this one first
@@ -98,7 +114,7 @@ What keeps a call safe to make:
   that says so, and the daemon goes on. A picture over 2,048 px a side goes to the agent as a smaller
   copy; `art_film` draws its frames smaller rather than make a strip over 8 million pixels.
 - **Versions.** `ping` answers the build's `version` and `engine`. A daemon whose program file is
-  replaced (a new `cargo install`) stops once no call is running, and the next call starts the new one.
+  replaced (`c/install.sh`) stops once no call is running, and the next call starts the new one.
 - **Calls that end** (`jobs.rs`). A call whose client went away ends at the next part, step, tile or sample it comes to, and what
   is finished by then is kept. One that comes to none for 10 s takes a daemon with it that works for nobody else. `stop` ends what its own folder
   (`--root`) has being made; while calls of other folders are at work it is refused, says whose they are, and the daemon goes once
@@ -2000,7 +2016,8 @@ Proof: `RELAY_GODOT=/path/to/godot cargo test --test godot -- --ignored` exports
 
 ## Measuring
 
-`scripts/perf/art-bench.fish` builds in release and writes one JSON line per step to
+`scripts/perf/art-bench.fish` measures the program itself: a recipe made cold, again from the disk, a warm call to the daemon and a
+small picture, one JSON line each in `docs/perf/art-runs/`. Until the switch to C it built in release and wrote one JSON line per step to
 `docs/perf/art-runs/<date>-<host>.jsonl`: the kernel at 1M triangles, every Home asset step by
 step (assemble, weld, normals, AO, collision, glTF), the cache (cold, warm, one edit), and warm
 calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`; what each edit of a dressed character costs: `docs/perf/ART-EDITS-2026-12-23.md`; the dev upgrade and the new parts (`art-features`): `docs/perf/ART-2026-12-21.md`.
