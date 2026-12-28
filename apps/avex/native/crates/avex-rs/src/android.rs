@@ -678,7 +678,6 @@ fn android_main(android: AndroidApp) {
     // `App::new`'s.
     let mut was_front = false;
     let mut fronted = false;
-    let mut arrow: (i32, i32) = (0, 0);
     let mut quit = false;
     let mut insets_api: Option<InsetsApi> = None;
     let mut last_insets = (0.0, 0.0, 0.0);
@@ -868,19 +867,6 @@ fn android_main(android: AndroidApp) {
                         }
                         InputStatus::Handled
                     }
-                    InputEvent::KeyEvent(key)
-                        if matches!(key.key_code(), Keycode::DpadLeft | Keycode::DpadRight | Keycode::DpadUp | Keycode::DpadDown) =>
-                    {
-                        if key.action() == KeyAction::Down {
-                            arrow = match key.key_code() {
-                                Keycode::DpadLeft => (-1, 0),
-                                Keycode::DpadRight => (1, 0),
-                                Keycode::DpadUp => (0, -1),
-                                _ => (0, 1),
-                            };
-                        }
-                        InputStatus::Handled
-                    }
                     InputEvent::KeyEvent(key) if key.key_code() == Keycode::Back => {
                         if key.action() == KeyAction::Up {
                             go_back = true;
@@ -936,11 +922,6 @@ fn android_main(android: AndroidApp) {
             dirty = true;
         }
         was_front = foreground;
-        if arrow != (0, 0) {
-            app.arrow(arrow.0, arrow.1);
-            arrow = (0, 0);
-            dirty = true;
-        }
         if go_back {
             dirty = true;
             if !app.back() {

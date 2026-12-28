@@ -283,7 +283,7 @@ fn coach_loop() -> Sketch {
     s.add(figure(14.0, 0, left.0 - 7.0, left.1 - 4.0, End));
     s.add(label("days watched", left.0 - 7.0, left.1 + 8.0, End));
     s.all([stroke(arc(180.0 + gap, 270.0 - gap), Inked), stroke(head(270.0 - gap), Inked)]);
-    s.add(label("every monday", cx, cy, Center));
+    s.add(label("each workout", cx, cy, Center));
     s
 }
 
@@ -312,8 +312,8 @@ fn readiness() -> Sketch {
     s
 }
 
-/// RS_SPEC 1.3's block: five weeks, build, build, heavier, test, deload (Kotlin drew four phases
-/// over six weeks). The curves are Kotlin's; the phases are spread over the same width.
+/// The block: eight weeks, five that build, then heavier, test and deload, the last three drawn
+/// wider than they are so their names fit (Kotlin drew four phases over six weeks). The curves are Kotlin's; the phases are spread over the same width.
 fn block() -> Sketch {
     let mut s = Sketch::new("Across a block, fatigue climbs faster than fitness, so what you can show stays flat. The deload week clears the fatigue, and what you built shows.");
     let x = |w: f32| 16.0 + w * 22.3;
@@ -329,7 +329,7 @@ fn block() -> Sketch {
     }
     s.add(stroke(axis_x(94.0, 16.0, 150.0, &(0..=5).map(|w| x(w as f32 * 1.2)).collect::<Vec<_>>()), Guide));
     s.add(band(x(4.8), 32.0, x(6.0), 94.0, Accent));
-    s.all([label("week 1", x(0.6), 102.0, Center), label("week 5", x(5.4), 102.0, Center)]);
+    s.all([label("week 1", x(0.6), 102.0, Center), label("week 8", x(5.4), 102.0, Center)]);
     s.add(dashed(fatigue, Guide, 1.6));
     s.add(stroke(fitness, Inked));
     s.add(label("fatigue", x(3.4), 36.0, Center));
@@ -341,7 +341,7 @@ fn block() -> Sketch {
     s
 }
 
-/// The block's five weeks on the drawings' six-unit axis: two build weeks, then one each.
+/// The block's phases on the drawings' six-unit axis.
 pub const PHASES: [(f32, f32, &str); 4] = [(0.0, 2.4, "build"), (2.4, 3.6, "heavier"), (3.6, 4.8, "test"), (4.8, 6.0, "deload")];
 
 fn zones() -> Sketch {

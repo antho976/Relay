@@ -355,8 +355,8 @@ pub fn week_line(week: &[String; 7]) -> String {
 pub fn summary(d: &Done, first_ms: Option<i64>) -> Summary {
     let r = &d.report;
     let mut lines = vec![format!(
-        "Program: {} days, {} lifts. {} body weights, {} cardio sessions, {} check-ins.",
-        r.program_days, r.program_slots, r.bodyweights, r.cardio, r.checkins
+        "Program: {} days, {} lifts. {} body weights.",
+        r.program_days, r.program_slots, r.bodyweights
     )];
     lines.push(format!(
         "{} of {} photos copied{}.",

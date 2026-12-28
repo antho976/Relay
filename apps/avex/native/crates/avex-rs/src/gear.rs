@@ -2,7 +2,7 @@
 //! what you own first, the dumbbell pairs on a drawn rack (the sizes sold between them as empty
 //! slots, so the gaps read) and the stack as a row of plates, each set in place (a pair added, the
 //! plates counted); then what the coach advises next, its lifts' readings, "Bought them" in red and
-//! "Not now". Opened from Profile, Train's advice row, the Coach page or Settings; Back returns
+//! "Not now". Opened from Profile, the notifications or Settings; Back returns
 //! there. Every write goes through the store (`add_dumbbells`, `set_stack_plates`, `gear_bought`,
 //! `quiet_gear_advice`).
 

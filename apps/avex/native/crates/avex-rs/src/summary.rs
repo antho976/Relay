@@ -1,6 +1,6 @@
 //! The finish summary (Kotlin `SessionSummarySheet`): "WORKOUT COMPLETE", the day's name, the
-//! figures two by two, WHAT YOU WORKED (the body map and a row per lift), COACH, and Complete, the
-//! only way out. It cannot be swiped or tapped away, and Back does nothing, as in Kotlin.
+//! figures two by two, COACH and NEXT TIME, WHAT YOU WORKED (the body map and a row per lift), and
+//! Complete, the only way out. It cannot be swiped or tapped away, and Back does nothing, as in Kotlin.
 //!
 //! COACH is what the app did with the workout (`Avex::after_workout`): the one-line read, what it
 //! changed, each lift's target for next time, and whether anything needs him. It asks nothing:
@@ -247,41 +247,6 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
     }
     y += 16.0;
 
-    // What you worked.
-    if !s.muscles.is_empty() || !s.highlights.is_empty() {
-        y += 12.0;
-        cx.c.text("WHAT YOU WORKED", x, y, label);
-        y += label.lh() + 16.0;
-        if !s.muscles.is_empty() {
-            y += crate::body::map(cx, x, y, w, &s.muscles) + 16.0;
-        }
-        let rt = Text::new(15.0, t::INK).semi().line(20.0 / 15.0);
-        for (i, h) in s.highlights.iter().enumerate() {
-            if i > 0 {
-                y += 16.0;
-            }
-            let ry = y + 6.0;
-            let tag_w = if h.pr { 30.0 } else { 0.0 };
-            cx.c.text_fit(&h.name, x, ry, w - tag_w - 12.0, rt);
-            // A lift with no load (bodyweight) moved no pounds: its reps are its reading.
-            let moved = if h.volume_lb > 0.0 || h.reps == 0 {
-                format_volume(h.volume_lb)
-            } else {
-                format!("{} rep{}", h.reps, if h.reps == 1 { "" } else { "s" })
-            };
-            let line = format!("{} {} · {moved}", h.sets, if h.sets == 1 { "set" } else { "sets" });
-            cx.c.text(&upper(&line), x, ry + rt.lh() + 3.0, xs);
-            let rh = rt.lh() + 3.0 + xs.lh();
-            if h.pr {
-                let (tw, th) = crate::kit::tag_size(cx.c, "PR");
-                crate::kit::tag(cx.c, x + w - tw, ry + (rh - th) / 2.0, "PR");
-            }
-            cx.mark(format!("lift:{}", h.name), x, ry, w, rh);
-            y = ry + rh + 6.0;
-        }
-        y += 16.0;
-    }
-
     // Coach: its read, what it changed, next time's targets, and whether anything needs him.
     y += 4.0;
     cx.c.text("COACH", x, y, label);
@@ -321,6 +286,41 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
         cx.c.text_fit(&upper(&format!("Next workout: {u}")), x, y, w, xs);
         cx.mark("upcoming", x, y, w, xs.lh());
         y += xs.lh() + 12.0;
+    }
+
+    // What you worked.
+    if !s.muscles.is_empty() || !s.highlights.is_empty() {
+        y += 12.0;
+        cx.c.text("WHAT YOU WORKED", x, y, label);
+        y += label.lh() + 16.0;
+        if !s.muscles.is_empty() {
+            y += crate::body::map(cx, x, y, w, &s.muscles) + 16.0;
+        }
+        let rt = Text::new(15.0, t::INK).semi().line(20.0 / 15.0);
+        for (i, h) in s.highlights.iter().enumerate() {
+            if i > 0 {
+                y += 16.0;
+            }
+            let ry = y + 6.0;
+            let tag_w = if h.pr { 30.0 } else { 0.0 };
+            cx.c.text_fit(&h.name, x, ry, w - tag_w - 12.0, rt);
+            // A lift with no load (bodyweight) moved no pounds: its reps are its reading.
+            let moved = if h.volume_lb > 0.0 || h.reps == 0 {
+                format_volume(h.volume_lb)
+            } else {
+                format!("{} rep{}", h.reps, if h.reps == 1 { "" } else { "s" })
+            };
+            let line = format!("{} {} · {moved}", h.sets, if h.sets == 1 { "set" } else { "sets" });
+            cx.c.text(&upper(&line), x, ry + rt.lh() + 3.0, xs);
+            let rh = rt.lh() + 3.0 + xs.lh();
+            if h.pr {
+                let (tw, th) = crate::kit::tag_size(cx.c, "PR");
+                crate::kit::tag(cx.c, x + w - tw, ry + (rh - th) / 2.0, "PR");
+            }
+            cx.mark(format!("lift:{}", h.name), x, ry, w, rh);
+            y = ry + rh + 6.0;
+        }
+        y += 16.0;
     }
 
     // Complete (`OpenPrimaryButton`, emphasised): 56 tall, the words left, a tick at the right.

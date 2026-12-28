@@ -881,8 +881,8 @@ impl App {
                     },
                     crate::store::Said::Replaced(from, to) => Snack {
                         text: match to {
-                            Some(to) => format!("{from} is out of your plan. {to} takes its place."),
-                            None => format!("{from} is out of your plan. Nothing else here trains it without the same strain."),
+                            Some(to) => format!("Now {to}, every week"),
+                            None => format!("{from} is out of your plan"),
                         },
                         redo: None,
                         undo_profile: None,

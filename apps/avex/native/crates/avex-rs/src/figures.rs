@@ -2,7 +2,7 @@
 //! instruments, each named by its key in the lesson's content. The drawings are Kotlin's, mark for
 //! mark; the instruments draw from a value a slider sets (`academy.rs`), which stops on whole
 //! values. Where Avex RS works otherwise the labels say what it does: the coach's changes apply
-//! themselves (`fig.one_change`, `fig.trust`), the block is five weeks (`fig.volume_vs_weight`), and
+//! themselves (`fig.one_change`, `fig.trust`), the block is eight weeks (`fig.volume_vs_weight`), and
 //! the warm-up calculator works in plates on the stack, the owner's heaviest lifts.
 
 use crate::sketch::*;
@@ -441,7 +441,7 @@ fn readiness_sum() -> Sketch {
     s.all([label("your normal", 150.0, y(0) - 7.0, End), label("readiness points", 14.0, 8.0, Start)]);
     s.add(dashed(line(&[14.0, y(-3), 150.0, y(-3)]), Guide, 1.0));
     s.add(label("cap", 14.0, y(-3) - 5.0, Start));
-    let names = ["sleep", "check-in", "rest HR", "HRV", "training", "today"];
+    let names = ["sleep", "movement", "rest HR", "HRV", "training", "today"];
     for (i, n) in names.iter().enumerate() {
         s.add(text(n, xs[i], if i % 2 == 0 { 96.0 } else { 104.0 }, Center, if i == 5 { Inked } else { Guide }));
     }

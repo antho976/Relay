@@ -245,7 +245,7 @@ impl Avex {
         super::coach::set_in(&tx, WRITTEN_PLAN_KEY, "1", now)?;
         let d = Decision {
             kind: "plan".into(), target_key: "plan".into(), target_name: "Your plan".into(), summary: format!("A new {}-day plan", made.len()),
-            reason: "The old plan was drawn at random and could leave a week without rowing. This one trains every big muscle twice a week, with as much pulling as pushing.".into(),
+            reason: "The old plan was drawn at random and could miss rowing. This one trains each big muscle twice a week.".into(),
             day_key: String::new(), payload: None,
         };
         let undo = json!({"program_uid": old.uid, "schedule": week.map(|w| super::encode_schedule(&w))}).to_string();

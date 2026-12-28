@@ -1117,7 +1117,7 @@ fn only_the_last_set_asks_for_every_clean_rep() {
 #[test]
 fn a_lift_that_hurts_is_replaced_in_the_plan_and_said() {
     let mut t = T::lifting();
-    let (was, name) = (t.w().day.slots[0].exercise_id.clone(), t.w().day.slots[0].name.clone());
+    let was = t.w().day.slots[0].exercise_id.clone();
     t.press("swap");
     t.press("swap-hurts");
     t.settle();
@@ -1126,7 +1126,7 @@ fn a_lift_that_hurts_is_replaced_in_the_plan_and_said() {
     assert_ne!(s.exercise_id, was);
     assert!(!s.locked, "the app's pick: its own to work on");
     let said = t.a.wk.snack.as_ref().map(|s| s.text.clone()).unwrap_or_default();
-    assert!(said.contains(&format!("{name} is out of your plan. {} takes its place.", s.name)), "{said}");
+    assert!(said.contains(&format!("Now {}, every week", s.name)), "{said}");
     // Asked back, it is his plan's lift again and no longer hidden from swaps.
     t.press("swap");
     t.press("swap-back");

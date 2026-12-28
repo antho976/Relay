@@ -1,6 +1,8 @@
 # Avex RS: what is in it and how it works
 
 Written 2026-12-01 for the design step that follows (section 10 records what that step settled).
+**Changed 2026-12-28: `RS_HANDS_OFF.md` says what the app now decides alone and what left it (cardio,
+the check-in, the effort rating, the Coach page), and wins where the two disagree.**
 `RS_PLAN.md` says in what order it is built;
 this says what each part is, how it behaves, and what the Kotlin app has that Avex RS leaves out.
 Numbers quoted as "today" are the Kotlin app's, read from its code on that day, with the file they
