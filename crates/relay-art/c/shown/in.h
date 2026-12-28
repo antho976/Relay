@@ -4,6 +4,8 @@
 
 /// What a DrawModel's `of` is. `clips`: its poses are its figure's.
 typedef struct { const struct Figure *f; unsigned threads; } ShownBody;
+/// body.c: whose it is, or NULL where it is a thing that ask/thing.c read, whose `of` is another.
+const ShownBody *shown_of(const DrawModel *a);
 /// filed.c: `f` painted with `maps`, as it is once it was written and read. NULL: why not.
 const struct Figure *shown_filed(Mem *m, const struct Figure *f, const FigMaps *maps, const char *name, unsigned threads, const char **why);
 /// comb.c: a figure read back (or as it is) with no hair; and the same without strips, with the hair of `made`. NULL: it has none.
