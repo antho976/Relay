@@ -117,6 +117,7 @@ Val star_fail(Star *s, const char *how, ...) {
     put_how(&b, how, with);
     va_end(with);
     if (s->used < used) s->used = used;
+    if (s->failed && !b.n) return WRONG;         // a text too long to be told: that there is no room for it was told in its place
     s->failed = true;
     s->wrong = (StarWrong){.wrong = true, .why = buf_text(&b)};
     return WRONG;
@@ -145,6 +146,7 @@ Val fail_at(Star *s, uint32_t from, uint32_t to, const char *how, ...) {
     va_start(with, how);
     put_how(&b, how, with);
     va_end(with);
+    if (s->failed && !b.n) { tell_at(s, from, to); return WRONG; }
     s->failed = true;
     s->wrong = (StarWrong){.wrong = true, .at = true, .from = from, .to = to, .why = buf_text(&b)};
     return WRONG;
