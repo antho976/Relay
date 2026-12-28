@@ -4,7 +4,8 @@
 #include "level/made.h"
 #include "make/figure.h"
 #include "shown/draft.h"
-#include "view/asset.h"
+#include "ask/viewed.h"
+#include "groom/maps.h"
 #include "view/folder.h"
 
 static bool recipe(void *of, Mem *m, const char *rel, const char *text, size_t n, const RRecipe **out, AskWrong *wrong) {
@@ -134,16 +135,36 @@ const char *ask_viewed(Mem *m, const Json *req, void **asked) {
     *asked = a;
     return view_ask(req, a);
 }
-Doc *ask_view_tile(Mem *m, const char *root, MakeTool *t, const void *asked, const RTile *x) {
-    Maps maps;
-    if (!painted(t, m, x, 0, &maps)) return folder_fail(m, "it was stopped");
-    return view_tile(m, root, t->threads, asked, make_word(m, x->name), x->metres, &maps);
-}
-Doc *ask_view_model(Mem *m, const char *root, MakeTool *t, const void *asked, const char *name, const Mesh *mesh, const char *const *mats, size_t n, bool painted_, bool stuffs) {
-    const ViewAsk *a = asked;
-    Words w = {0};
-    // Its pictures are not kept by who makes it, only its files.
-    if ((painted_ || stuffs) && (a->show != SHOT_KINDS || !a->said)) return folder_fail(m, "not in C yet: a view of what texture() paints on an asset: say overlay materials, wear, dirt or parts, or ask for a render");
-    for (size_t i = 0; i < n; i++) PUSH(m, w, mats[i]);
-    return view_model(m, root, t->threads, a, name, &(ShotOf){.mesh = mesh, .mats = w}, mesh_tris(mesh));
+Doc *ask_view_made(Mem *m, const char *root, MakeTool *t, const void *asked, const char *rel, Text text, const char *name) {
+    BuiltRecipe run;
+    BuiltOnes ones;
+    MakeWrong w = {0};
+#define NO folder_wrong(m, rel, w.line, w.col, w.message, w.fix)
+    if (!built_read(t, m, rel, text.p, text.n, &run, &w)) return NO;
+    const RRecipe *r = run.recipe;
+    for (size_t i = 0; i < r->tiles.n; i++) {
+        const RTile *x = &r->tiles.p[i];
+        Maps maps;
+        if (!recipe_is(x->name, name)) continue;
+        if (!painted(t, m, x, 0, &maps)) return folder_fail(m, "it was stopped");
+        return view_tile(m, root, t->threads, asked, name, x->metres, &maps);
+    }
+    for (size_t i = 0; i < r->figures.n; i++) {
+        const FigWant still = {.still = true};
+        MakeNeeds needs;
+        FigAll all;
+        FigNotes unmade;
+        RSpan at = {0};
+        if (!recipe_is(r->figures.p[i].name, name)) continue;
+        make_needs(&needs, t, t->threads);
+        Why why = make_files(&needs.mem, root, &r->files, &needs.files, &at);
+        if (why) w = (MakeWrong){at.line, at.col, why, NULL}; else make_cloths(&needs, &run.said);
+        Doc *d = why || !make_figure_all(&needs, m, &r->figures.p[i], &still, &all, &unmade, &w) ? NO : ask_view_body(m, root, t->threads, asked, rel, name, &all, groom_maps_drawn(m, &all.maps), &unmade);
+        make_needs_done(&needs);
+        return d;
+    }
+    const BuiltHow plain = {0};
+    if (!built_make(t, m, &run, root, &name, 1, &plain, &ones, &w)) return NO;
+#undef NO
+    return ones.n ? ask_view_built(m, root, t->threads, asked, name, ones.p[0].built) : folder_fail(m, make_say(m, "%s is not an asset of %s", name, rel));
 }

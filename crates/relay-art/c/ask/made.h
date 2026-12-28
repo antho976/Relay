@@ -37,9 +37,7 @@ typedef struct {
 _Static_assert(sizeof(AskMaker) == 10 * sizeof(void *), "tests/c_level.rs, c_call.rs and c_review.rs have a copy of AskMaker: `struct Maker`, as many pointers");
 AskMaker ask_maker(MakeTool *t);
 
-// The `view` call's own part (c/view/asset.h), whose names of c/paint others here have too: what is asked for, read (NULL, or why not); and a
-// tile of it drawn, written and told of.
+// The `view` call's own part (c/view/asset.h), whose names of c/paint others here have too: what is asked for, read (NULL, or why not); and what
+// has that name in the recipe made, drawn, written and told of. `text`: the recipe.
 const char *ask_viewed(Mem *m, const Json *req, void **asked);
-Doc *ask_view_tile(Mem *m, const char *root, MakeTool *t, const void *asked, const RTile *x);
-/// The same of an asset: `mats` by the numbers of its faces.
-Doc *ask_view_model(Mem *m, const char *root, MakeTool *t, const void *asked, const char *name, const Mesh *mesh, const char *const *mats, size_t n, bool painted, bool stuffs);
+Doc *ask_view_made(Mem *m, const char *root, MakeTool *t, const void *asked, const char *rel, Text text, const char *name);

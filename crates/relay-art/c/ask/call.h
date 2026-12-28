@@ -43,5 +43,5 @@ Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req);
 bool ask_named(Mem *m, const AskTool *t, Star *s, const char *rel, const char *name, bool *is, FxAsk *out, Doc **no);
 /// Moments of its loop, or a film of one, and what it costs a game. src/fx/look.rs.
 Doc *ask_look(Mem *m, const AskTool *t, const char *rel, const FxAsk *a, const Json *req, bool film);
-/// `view`: one asset, tile or effect of a recipe, quickly. What texture() painted on an asset is not in C yet: its pictures are not kept.
+/// `view`: one asset, tile or effect of a recipe, quickly. For who has c/make alone: `maker` is ask_maker's.
 Doc *ask_viewing(Mem *m, const AskTool *t, const Json *req);

@@ -26,22 +26,6 @@ void duty_over(Duty *a) {
 FigureCall *duty_figures(Duty *a) { return &more(a)->call; }
 
 // ---- figures
-static const Maps *maps_of(Mem *m, const FigMaps *l) {
-    const Maps *all = NULL;
-    for (size_t i = 0; i < l->n; i++) {
-        const FigMap *x = &l->p[i];
-        Maps one;
-        if (x->made) { one = *x->made; one.material = x->material; one.others = (MapsList){0}; }
-        else {
-            GroomPics pics = {0};
-            static const PicIs IS[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
-            for (int k = 0; k < FIG_KINDS; k++) if (x->file[k].n) PUSH(m, pics, ((GroomPic){(uint32_t)IS[k], x->file[k]}));
-            one = groom_maps(m, x->material, pics, x->size, x->drawings);
-        }
-        all = groom_maps_with(m, all, &one);
-    }
-    return all;
-}
 bool duty_bodies(Duty *a, const char *rel, const Made *of, const Words *only, bool still, DutyBodies *out) {
     Mem *m = a->m;
     const RRecipe *r = of->r.recipe;
@@ -78,7 +62,7 @@ bool duty_bodies(Duty *a, const char *rel, const Made *of, const Words *only, bo
         const FigureMesh is = service_mesh(b.all.is);
         Words hairy = {0};
         for (size_t h = 0; h < is.hair; h++) PUSH(m, hairy, is.hairy[h]);
-        b.maps = maps_of(&k->own, &b.all.maps);
+        b.maps = groom_maps_drawn(&k->own, &b.all.maps);
         b.bare = groom_maps_bare(&k->own, b.maps, hairy);
         b.hair_mb = groom_maps_mb(b.maps, hairy);
         b.ms = (service_clock() - begun) * 1e3;
