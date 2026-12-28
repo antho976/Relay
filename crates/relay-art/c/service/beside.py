@@ -554,6 +554,7 @@ def stop():
         d = s.top + "/cache/relay-art/stopped"
         alike("its recipe is kept", [text], [open(f"{d}/{f}").read() for f in os.listdir(d) if f.endswith(".star")])
     alike("the daemon goes on", True, json.loads(l.ask({"op": "build", "recipe": "bang.star", "assets": ["SM_Crate"], "root": s.root}))["ok"])
+    os.remove(s.root + "/bang.star")
     print(f"stop: {stopped} stopped on purpose: {said[0].replace(s.top, '{TOP}')}")
     p.send_signal(signal.SIGTERM); p.wait(20)
 
@@ -563,9 +564,9 @@ def falls():
     """New in C: a program that makes mistakes when it is told to (trial.h). Whoever asked is told, nobody else has it, and nothing is left over."""
     s = sides[1]
     was, s.program = s.program, os.path.join(os.path.dirname(C), "trials")
-    export = {"op": "export", "recipe": "art/crate.star", "dir": "out", "root": s.root}
+    export = {"op": "export", "recipe": "art/crate.star", "dir": "falls", "root": s.root}
     query = {"op": "query", "recipe": "art/crate.star", "q": {"bbox": "SM_Crate"}, "root": s.root}
-    out = s.root + "/out"
+    out = s.root + "/falls"
     def whole():
         files = {f: open(f"{out}/{f}", "rb").read() for f in os.listdir(out)}
         json.loads(files["manifest.json"])
@@ -658,7 +659,7 @@ def falls():
     p, path, l = s.serve("falls.sock")
     a = json.loads(l.ask(export))
     alike("spoilt kept files are not believed", (True, True, good), (spoilt > 0, a["ok"], {k: v for k, v in whole().items() if k in good}))
-    alike("nor is a half left of the killed one", [], halves(s.root) if json.loads(l.ask({**export, "recipe": "art/crate.star", "dir": "out"}))["ok"] else None)
+    alike("nor is a half left of the killed one", [], halves(s.root) if json.loads(l.ask({**export, "recipe": "art/crate.star", "dir": "falls"}))["ok"] else None)
     p.send_signal(signal.SIGTERM); p.wait(20)
     # What a recipe makes no more goes only when the new manifest is there: stopped before that, all that the old one names is there still.
     p, path, l = s.serve("falls.sock")
@@ -693,6 +694,9 @@ def falls():
     time.sleep(.2)
     alike("with its process", [], [c for c in were if os.path.exists(f"/proc/{c}")])
     print(f"falls: {hits} killed while they wrote, {spoilt} kept files spoilt")
+    # What the other parts look at is as it was.
+    for d in ("falls", "painted", "fewer"): shutil.rmtree(f"{s.root}/{d}")
+    for f in ("painted.star", "fewer.star"): os.remove(f"{s.root}/{f}")
     s.program = was
 # ---- the graphics card
 def pixels(b):

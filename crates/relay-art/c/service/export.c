@@ -480,11 +480,11 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     while (s->l.n) {
         // Those that are left are cleared away by whoever began this.
         const Staging *v = &s->l.p[0];
-        if (guard_trial) guard_trial("export", NULL);
         if (rename(v->from, v->to)) return WRONG(a, "%s: %s", v->to, service_os(m, errno));
         s->l.p++;
         s->l.n--;
     }
+    if (guard_trial) guard_trial("export", NULL);
     Text t = jot_text(m, manifest, true);
     if ((why = service_write(m, jot_fmt(m, "%s/manifest.json", x->target), t.p, t.n))) return WRONG(a, "%s", why);
     // What nobody makes any more goes last: whatever ends this before, each file that a manifest names is there.

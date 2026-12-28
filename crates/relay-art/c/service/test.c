@@ -540,11 +540,13 @@ static void spoilt(void) {
         const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "%.*s%s%s", (int)(at - OF[i].ask), OF[i].ask, root, at + 1)), &w), -1);
         if (!good(a)) SAY("%s: no answer\n", OF[i].ask);
         const Text t = jot_text(&m, a, false);
-        printf("%.*s\n", (int)(t.n < 160 ? t.n : 160), t.p);
+        // How long it took is each time another.
+        if (getenv("SAY")) fprintf(stderr, "%.*s\n", TREE_T(t));
     }
     service_close(v);
     walk(dir, true);
     mem_close(&m);
+    printf("%zu that ended it once, each answered\n", sizeof OF / sizeof *OF);
 }
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
