@@ -83,6 +83,8 @@ void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b) 
     mem_open(&m);
     Bytes all = {0};
     Wrong w;
+    SIZED(&m, all, 8 + b->n + 32);
+    all.n = 0;
     bytes_put(&m, &all, HEAD, 8);
     bytes_put(&m, &all, b->p, b->n);
     ShelfKey tag = shelf_key(all.p, all.n);

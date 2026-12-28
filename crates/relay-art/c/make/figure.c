@@ -5,12 +5,13 @@
 #include "make/figure.h"
 #include "make/forged.h"
 #include "fig/cloths.h"
+#include "fig/kept.h"
 
 const struct HeadLore *skull_lore(Mem *m, unsigned threads);     // human/skull.h, whose names and all.h's do not go together
 const Pelt *beast_pelt(const void *bodies, const RBeast *of);   // beast/pelt.h, the same
 const void *beast_strew(const void *bodies, Mem *m, const RBeast *of, PeltRow row, V3s at, Tris tris, Floats px, unsigned threads);
 const GrowthGround *fig_ground(const struct HeadLore *l);       // fig/people.c
-typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; } Ask;
+typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; } Ask;
 
 static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lore = skull_lore(a->m, a->needs->tool->threads); return a->lore; }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {
@@ -123,6 +124,11 @@ static bool bytes(void *of, Text path, Bytes *out, const char **name) {
     for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].path, path)) { *out = l->p[i].bytes; *name = l->p[i].name; return true; }
     return false;
 }
+static ShelfKey files_key(const MakeReads *l, ShelfKey key) {
+    for (size_t i = 0; i < l->n; i++) { key = shelf_key_with(&key, l->p[i].path.p, l->p[i].path.n); key = shelf_key_with(&key, l->p[i].key.c, sizeof l->p[i].key.c); }
+    return key;
+}
+static void files(void *of, uint8_t key[32]) { const ShelfKey k = files_key(&((const Ask *)of)->needs->files, shelf_key("", 0)); memcpy(key, k.b, sizeof k.b); }
 // ---- the recipe's own assets, for what hangs and what falls
 static void handed(Mem *m, const MakeBuilt *b, const char *name, FigBuilt *out, unsigned threads) {
     *out = (FigBuilt){.name = name, .mesh = b->mesh, .worn = b->worn};
@@ -176,7 +182,7 @@ static bool high(void *of, Mem *m, const char *name, const RTexture *t, const Fi
 /// Who asks for figures, for as long as a recipe is made: its assets ask for bodies too, for what falls on them.
 struct MakeCloth { Ask a; FigPaint painting; FigShop shop; FigAsk with; };
 void make_cloths(MakeNeeds *needs, const CallStore *said) {
-    struct MakeCloth *c = NEW(&needs->mem, struct MakeCloth, {.a = {.needs = needs, .assets = &said->recipe.assets, .lore = said->lore, .m = &needs->mem, .kit = needs->tool->kit}});
+    struct MakeCloth *c = NEW(&needs->mem, struct MakeCloth, {.a = {.needs = needs, .assets = &said->recipe.assets, .figures = &said->recipe.figures, .lore = said->lore, .m = &needs->mem, .kit = needs->tool->kit}});
     Ask *a = &c->a;
     a->kit.marked = marked;
     a->kit.pelt = beast_pelt;
@@ -184,7 +190,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     a->stuffs = stuff_ways(&a->kit);
     c->painting = (FigPaint){a, sized, paint, tones, tone, regions, svg, text, high};
     c->shop = (FigShop){a, built, linked};
-    c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop};
+    c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .files = files, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop};
     c->with.cloths = fig_cloths(&c->with);
     needs->cloth = c;
 }
@@ -215,11 +221,59 @@ bool make_figure_of(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigW
     return false;
 }
 void make_figure_maps(Mem *m, const Maps *of, FigMaps *out, unsigned threads) { for (size_t i = 0; i <= of->others.n; i++) taken(m, i ? &of->others.p[i - 1] : of, out, threads); }
+// ---- on the shelf
+typedef struct { Bytes name, says; bool in; } Told;
+LIST(Told, Tolds);
+static void tell(Mem *m, Tolds *all, const Text *name, const Way *w, const void *of) {
+    Told x = {0};
+    recipe_say_whole(m, &x.name, recipe_way_Text(), name);
+    recipe_say_whole(m, &x.says, w, of);
+    PUSH(m, *all, x);
+}
+/// A name as it stands in what is said, without its two quotes.
+static bool names(const Bytes *in, const Told *x) { return x->name.n > 2 && memmem(in->p, in->n, x->name.p + 1, x->name.n - 2); }
+/// Of all a figure is made from: what is said of it and of every asset and figure of the recipe that it names, or that one of those names (what hangs
+/// on it, falls on it, lies round it), of every model file the recipe reads, and of how much of it is asked for. Too much rather than too little:
+/// what is not in here would be answered from the shelf when it is another. A name is looked for in all that is said, wherever it stands.
+static ShelfKey figure_key(Mem *m, const Ask *a, const RFigureRecipe *r, const FigWant *want) {
+    Bytes is = {0}; Tolds all = {0};
+    recipe_say_whole(m, &is, recipe_way_RFigureRecipe(), r);
+    ShelfKey key = shelf_key(is.p, is.n);
+    for (size_t i = 0; i < a->assets->n; i++) tell(m, &all, &a->assets->p[i].name, recipe_way_RAssetRecipe(), &a->assets->p[i]);
+    for (size_t i = 0; i < a->figures->n; i++) if (&a->figures->p[i] != r) tell(m, &all, &a->figures->p[i].name, recipe_way_RFigureRecipe(), &a->figures->p[i]);
+    Ids look = {0};
+    for (size_t at = 0; at <= look.n; at++) {
+        const Bytes *in = at ? &all.p[look.p[at - 1]].says : &is;
+        for (size_t i = 0; i < all.n; i++) if (!all.p[i].in && names(in, &all.p[i])) { all.p[i].in = true; PUSH(m, look, (uint32_t)i); }
+    }
+    for (size_t i = 0; i < all.n; i++) if (all.p[i].in) key = shelf_key_with(&key, all.p[i].says.p, all.p[i].says.n);
+    key = files_key(&a->needs->files, key);
+    const uint8_t still = want->still;
+    key = shelf_key_with(&key, &still, 1);
+    for (size_t i = 0; i < want->many; i++) key = shelf_key_with(&key, want->clips[i], strlen(want->clips[i]) + 1);
+    return key;
+}
 bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, MakeWrong *wrong) {
     RSpan at = {0}; const char *why = NULL;
-    if (fig_complete(m, r, &needs->cloth->with, want, out, unmade, &at, &why)) return true;
-    *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
-    return false;
+    Shelf *shelf = &needs->tool->shelf; ShelfKey key; Mem own;
+    mem_open(&own);
+    key = figure_key(&own, &needs->cloth->a, r, want);
+    if (shelf->dir) {
+        Bytes there;
+        if (shelf_get(&own, shelf, "figure", &key, &there) && fig_kept(m, there.p, there.n, out, unmade)) { memcpy(out->key, key.b, sizeof key.b); mem_close(&own); return true; }
+    }
+    const double begun = make_now();
+    const bool ok = fig_complete(m, r, &needs->cloth->with, want, out, unmade, &at, &why);
+    if (!ok) *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
+    else if (shelf->dir && (make_now() - begun) * 1e3 >= shelf->worth) {
+        Bytes b = {0};                                              // room for the most there may be: what is not written to is not taken
+        SIZED(&own, b, SHELF_MOST);
+        b.n = 0;
+        if (fig_keep(&own, &b, out, unmade) && b.n <= SHELF_MOST) shelf_put(shelf, "figure", &key, &b);
+    }
+    if (ok) memcpy(out->key, key.b, sizeof key.b);
+    mem_close(&own);
+    return ok;
 }
 bool make_figure(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong) {
     for (size_t i = 0; i < said->recipe.figures.n; i++) {

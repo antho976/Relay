@@ -26,8 +26,9 @@ static float dot_reach(const HideDot *d) {
 }
 
 // ---- made into boxes
-/// How many of the marks `from` to `to` are held by a box, or with `all` put there from `at` on: box by box of each mark in turn.
-typedef struct { const HideMarks *h; size_t part; Ats at; Keyeds *all; } Hold;
+/// How many of the marks `from` to `to` are held by a box, or with `all` put there from `at` on: box by box of each mark in turn. Only boxes
+/// from `x[0]` to before `x[1]` across.
+typedef struct { const HideMarks *h; size_t part; Ats at; Keyeds *all; int32_t x[2]; } Hold;
 static void hold(void *data, size_t from, size_t to) {
     const Hold *o = data;
     const HideMarks *h = o->h;
@@ -41,6 +42,8 @@ static void hold(void *data, size_t from, size_t to) {
                 lo = lower(b->a, b->b), hi = upper(b->a, b->b), r = bit_reach(b);
             } else { const HideDot *d = &AT(h->dots, i - h->bits.n); lo = hi = d->at, r = dot_reach(d); }
             BoxAt a = boxed(sub(lo, v3(r, r, r)), h->side), b = boxed(add(hi, v3(r, r, r)), h->side);
+            if (a.c[0] < o->x[0]) a.c[0] = o->x[0];
+            if (b.c[0] >= o->x[1]) b.c[0] = o->x[1] - 1;
             if (!o->all) {
                 size_t many = 1;
                 for (int k = 0; k < 3; k++) many *= b.c[k] < a.c[k] ? 0 : (size_t)((int64_t)b.c[k] - a.c[k] + 1);
@@ -103,24 +106,49 @@ HideMarks hide_marks(Mem *m, const uint8_t key[32], HideStrokes strokes, HideDot
     if (many >= UINT32_MAX) give_up("more marks on a skin than a number can tell");
     // Boxes about as large as the usual mark reaches.
     if (many) h.side = withinf(nth_reach(&own, &h, many * 3 / 4) * 1.6f, 0.002f, 0.03f);
+    enum { EDGE = 1 << 20, FEW = 1 << 20 };                         // as far as a box's number tells its place; so many are put in order at once
     Keyeds all = {0}, spare = {0};
-    Hold o = {&h, 4096, {0}, NULL};
+    Hold o = {&h, 4096, {0}, NULL, {INT32_MIN, INT32_MAX}};
     SIZED(&own, o.at, (many + o.part - 1) / o.part);
     share(o.at.n, 1, threads, hold, &o);
     size_t sum = 0;
-    for (size_t i = 0; i < o.at.n; i++) { size_t n = AT(o.at, i); AT(o.at, i) = sum; sum += n; }
-    SIZED(&own, all, sum);
-    o.all = &all;
-    share(o.at.n, 1, threads, hold, &o);
-    // Those of one box stay in the order they were put in, which is that of their numbers.
-    sort_keyed(&own, &all, &spare, threads);
-    SIZED(m, h.held, all.n);
-    for (size_t i = 0; i < all.n; i++) {
-        Keyed k = AT(all, i);
-        AT(h.held, i) = k.v;
-        if (h.boxes.n && AT(h.boxes, h.boxes.n - 1).box == k.key) AT(h.boxes, h.boxes.n - 1).to = (uint32_t)i + 1;
-        else PUSH(m, h.boxes, (HideBox){k.key, (uint32_t)i, (uint32_t)i + 1});
+    for (size_t i = 0; i < o.at.n; i++) sum += AT(o.at, i);
+    SIZED(m, h.held, sum);
+    // There can be sixty millions: slab by slab across, which is what a box's number begins with.
+    float low = 0.f, high = 0.f;
+    for (size_t i = 0; i < many; i++) {
+        const bool bit = i < h.bits.n;
+        const HideBit *b = bit ? &AT(h.bits, i) : NULL;
+        const HideDot *d = bit ? NULL : &AT(h.dots, i - h.bits.n);
+        const float r = bit ? bit_reach(b) : dot_reach(d);
+        const float from = (bit ? leastf(b->a.c[0], b->b.c[0]) : d->at.c[0]) - r, to = (bit ? mostf(b->a.c[0], b->b.c[0]) : d->at.c[0]) + r;
+        low = i ? leastf(low, from) : from;
+        high = i ? mostf(high, to) : to;
     }
+    const int32_t first = boxed(v3(low, 0.f, 0.f), h.side).c[0], last = boxed(v3(high, 0.f, 0.f), h.side).c[0];
+    const bool slabs = sum > FEW && first > -EDGE && last < EDGE && first < last;
+    const int32_t wide = slabs ? (last - first) / 16 + 1 : 0;
+    size_t done = 0;
+    for (int32_t x = first; slabs ? x <= last : x == first; x += slabs ? wide : 1) {
+        if (slabs) { o.x[0] = x; o.x[1] = x + wide; }
+        o.all = NULL;
+        share(o.at.n, 1, threads, hold, &o);
+        size_t n = 0;
+        for (size_t i = 0; i < o.at.n; i++) { const size_t k = AT(o.at, i); AT(o.at, i) = n; n += k; }
+        SIZED(&own, all, n);
+        o.all = &all;
+        share(o.at.n, 1, threads, hold, &o);
+        // Those of one box stay in the order they were put in, which is that of their numbers.
+        sort_keyed(&own, &all, &spare, threads);
+        for (size_t i = 0; i < n; i++, done++) {
+            const Keyed k = AT(all, i);
+            AT(h.held, done) = k.v;
+            if (h.boxes.n && AT(h.boxes, h.boxes.n - 1).box == k.key) AT(h.boxes, h.boxes.n - 1).to = (uint32_t)done + 1;
+            else if (h.boxes.n && AT(h.boxes, h.boxes.n - 1).box > k.key) give_up("boxes of marks out of their order");
+            else PUSH(m, h.boxes, (HideBox){k.key, (uint32_t)done, (uint32_t)done + 1});
+        }
+    }
+    if (done != sum) give_up("marks that are in no slab");
     mem_close(&own);
     return h;
 }

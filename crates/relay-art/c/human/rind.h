@@ -28,7 +28,7 @@ float rind_count(const Rind *r, PlaceNumber size);                  // how many 
 float rind_count_on(Mem *m, const Rind *r, PlaceNumber size, unsigned threads);  // the same by several threads
 /// Triangles made even. Points at x = 0 stay there, and those that lie at the very places of `held` where they are.
 void rind_even(Mem *m, Rind *r, const FleshField *f, PlaceNumber size, size_t rounds, const Map3 *held, bool quick, unsigned threads);
-void rind_unfold(Mem *m, Rind *r, const FleshField *f, float e, EdgeStays fixed, unsigned threads);
+void rind_unfold(Rind *r, const FleshField *f, float e, EdgeStays fixed, unsigned threads);
 Ids rind_mirror(Mem *m, Rind *r);                                   // the other half added; for each point the one it is the mirror of
 Ids rind_mirror_apart(Mem *m, Rind *r);                             // the mirror of a thing that is on one side alone
 void rind_largest(Mem *m, Rind *r, V3 near);                        // only the piece that has the point nearest `near`

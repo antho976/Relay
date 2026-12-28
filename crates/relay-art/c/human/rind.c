@@ -666,14 +666,32 @@ static Flags held_of(Mem *m, const Rind *r, const Map3 *held) {
     for (size_t i = 0; i < r->at.n; i++) AT(k, i) = held && held->n && map_get3(held, AT(r->at, i)) != UINT32_MAX;
     return k;
 }
-void rind_even(Mem *m, Rind *r, const FleshField *f, PlaceNumber size, size_t rounds, const Map3 *held, bool quick, unsigned threads) {
+void rind_even(Mem *to, Rind *r, const FleshField *f, PlaceNumber size, size_t rounds, const Map3 *held, bool quick, unsigned threads) {
+    // Each round leaves several times the skin behind; what it was before belongs to who gave it.
+    Mem own, *m = &own;
+    mem_open(m);
+    Rind o = {0};
+    SIZED(m, o.at, r->at.n);
+    for (size_t i = 0; i < r->at.n; i++) AT(o.at, i) = AT(r->at, i);
+    SIZED(m, o.tris, r->tris.n);
+    for (size_t i = 0; i < r->tris.n; i++) AT(o.tris, i) = AT(r->tris, i);
+    *r = o;
     for (size_t i = 0; i < rounds; i++) {
         Floats want = asked(m, r->at, size, threads);
         // While it is much too fine there is nothing to split.
         if (i > 1) split(m, r, &want, held_of(m, r, held), threads);
         Flags stay = held_of(m, r, held);
-        for (int k = 0; k < (i < 2 ? 6 : 2); k++) if (!close_up(m, r, want, stay, threads)) break;
-        turn(m, r, i + 2 >= rounds, stay, threads);
+        for (int k = 0; k < (i < 2 ? 6 : 2); k++) {
+            Mem step;
+            mem_open(&step);
+            const bool more = close_up(&step, r, want, stay, threads);
+            mem_close(&step);
+            if (!more) break;
+        }
+        Mem step;
+        mem_open(&step);
+        turn(&step, r, i + 2 >= rounds, stay, threads);
+        mem_close(&step);
         // Each point slid toward the middle of its triangles, along the skin; `quick`: by the sizes its points already have, and set on the
         // skin roughly where there is another round.
         Relax x = {.r = r, .f = f, .size = size, .stay = stay, .quick = quick, .rough = quick && i + 2 < rounds, .want = want, .fans = fans(m, r)};
@@ -683,8 +701,10 @@ void rind_even(Mem *m, Rind *r, const FleshField *f, PlaceNumber size, size_t ro
         share(r->at.n, 64, threads, relax_some, &x);
         r->at = x.out;
         if (i < 3) rind_compact(m, r);
+        MEM_SIFT(m, MEM_ROOT(*r));
     }
     rind_compact(m, r);
+    MEM_KEEP(to, m, MEM_ROOT(*r));
 }
 
 // ---- what lies folded back on its neighbours
@@ -873,7 +893,9 @@ static bool shed(Mem *m, Rind *r, V3s up, EdgeStays fixed) {
 typedef struct { const FleshField *f; const V3 *at; V3 *out; float e; } Facing;
 static void face_some(void *of, size_t from, size_t to) { const Facing *x = of; for (size_t i = from; i < to; i++) x->out[i] = unit(flesh_slope(x->f, x->at[i], x->e)); }
 /// Turns over what lies folded back on its neighbours. `fixed`: edges that stay. Those wholly in the middle go: their mirror lies on them.
-void rind_unfold(Mem *m, Rind *r, const FleshField *f, float e, EdgeStays fixed, unsigned threads) {
+void rind_unfold(Rind *r, const FleshField *f, float e, EdgeStays fixed, unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
     V3s up = {0};
     SIZED(m, up, r->at.n);
     share(up.n, 64, threads, face_some, &(Facing){f, r->at.p, up.p, e});
@@ -882,6 +904,7 @@ void rind_unfold(Mem *m, Rind *r, const FleshField *f, float e, EdgeStays fixed,
     r->tris.n = k;
     for (int i = 0; i < 6 && turn_over(m, r, up, fixed); i++) {}
     for (int i = 0; i < 4 && shed(m, r, up, fixed); i++) {}
+    mem_close(m);
 }
 
 // ---- its other half

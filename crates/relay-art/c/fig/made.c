@@ -392,7 +392,7 @@ bool fig_needs(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigNeeds *out,
 /// A material's name without what says what it is of (paint/sheet.h, `sheet_bare`).
 static const char *bare_of(const char *name) { static const char *const OF[] = {"SM_", "SK_", "S_", "M_"}; for (size_t i = 0; i < 4; i++) if (!strncmp(name, OF[i], strlen(OF[i]))) return name + strlen(OF[i]); return name; }
 /// All that is asked for of a figure, made.
-static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigMade *made, uint8_t key[32], RSpan *at, const char **why) {
+static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigMade *made, RSpan *at, const char **why) {
     size_t cap = 0; Asking *a = mem_grow(m, NULL, &cap, 1, sizeof *a); FigNeeds n;
     *at = r->base ? r->base->span : r->span;
     if (!asking(m, a, r, ask, &n, why)) return false;
@@ -401,14 +401,19 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
         *at = r->clips.p[i].acts.p[k].b.a;
         if (x->is == ACT_USE && x->use.path.is && !read_in(m, a, x->use.path.v, why)) return false;
     }
-    // All it is made from: no two figures one tool paints may have marks of one key.
-    blake3_hasher h; JsonOut o = json_out(m, false);
-    recipe_json(&o, recipe_way_RFigureRecipe(), r);
+    // All its body is made from but the lines it stands on: no two bodies one tool paints may have marks of one key. JSON leaves out what is no part of a
+    // body, its clips and hair and what is painted on it: marks say that themselves (skin.c).
+    blake3_hasher h; JsonOut o = json_out(m, false); RFigureRecipe is = *r; uint8_t files[32] = {0};
+    is.parts = COPY_OF(m, r->parts);
+    for (size_t i = 0; i < is.parts.n; i++) is.parts.p[i].part.span = (RSpan){0};
+    if (r->texture) { RTexture *t = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *t); *t = *r->texture; t->high = COPY_OF(m, t->high); for (size_t i = 0; i < t->high.n; i++) t->high.p[i].span = (RSpan){0}; is.texture = t; }
+    recipe_json(&o, recipe_way_RFigureRecipe(), &is);
+    if (ask->files) ask->files(ask->of, files);
     blake3_hasher_init(&h);
     blake3_hasher_update(&h, a->sum, 32);
+    blake3_hasher_update(&h, files, 32);
     blake3_hasher_update(&h, o.to.p, o.to.n);
     blake3_hasher_finalize(&h, n.key, 32);
-    if (key) memcpy(key, n.key, 32);
     if (r->sim) {
         *made = (FigMade){.worn = r->stuffs};
         if (!fig_let_go(m, r, &n, &made->figure, &made->maps, at, why)) return false;
@@ -418,7 +423,7 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
 struct Figure *fig_room(Mem *m) { size_t cap = 0; return mem_grow(m, NULL, &cap, 1, sizeof(Figure)); }
 bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why) {
     FigMade made;
-    if (!all_of(m, r, ask, want, &made, NULL, at, why)) return false;
+    if (!all_of(m, r, ask, want, &made, at, why)) return false;
     looked(m, &made.figure, &made.worn, ask->stuffs);
     *out = made.figure;
     if (maps) *maps = made.maps;
@@ -427,7 +432,7 @@ bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant 
 }
 bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why) {
     FigMade made; size_t cap = 0; Figure *is;
-    if (!all_of(m, r, ask, want, &made, out->key, at, why)) return false;
+    if (!all_of(m, r, ask, want, &made, at, why)) return false;
     is = mem_grow(m, NULL, &cap, 1, sizeof *is);
     *is = made.figure;
     looked(m, is, &made.worn, ask->stuffs);
@@ -444,7 +449,7 @@ bool fig_whole_file(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const Fig
 }
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why) {
     const FigMaps none = {0}; const FigWant want = {0}; FigMade made; const char *name = fig_word(m, r->name);
-    if (!all_of(m, r, ask, &want, &made, NULL, at, why)) return false;
+    if (!all_of(m, r, ask, &want, &made, at, why)) return false;
     for (size_t i = 0; i <= made.many; i++) {
         Figure *f = i ? &made.lods[i - 1] : &made.figure; const FigMaps *own = !i ? &made.maps : made.lent ? &made.lent[i - 1] : &none;
         looked(m, f, &made.worn, ask->stuffs);

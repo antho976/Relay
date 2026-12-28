@@ -362,7 +362,9 @@ static void fill_blocks(void *of, size_t from, size_t to) {
         }
     }
 }
-const SkinStand *flesh_stand_new(Mem *m, V3s at, Tris tris, Flags fine, float block, unsigned threads) {
+const SkinStand *flesh_stand_new(Mem *to, V3s at, Tris tris, Flags fine, float block, unsigned threads) {
+    Mem own, *m = &own;                                             // the tree it is measured by goes with it
+    mem_open(m);
     LIST(SkinStand, One);
     One one = {0};
     SIZED(m, one, 1);
@@ -391,6 +393,7 @@ const SkinStand *flesh_stand_new(Mem *m, V3s at, Tris tris, Flags fine, float bl
     if (far > UINT32_MAX) give_up("a skin in too many blocks");
     SIZED(m, s->far, far);
     share(all, 64, threads, fill_blocks, &w);
+    MEM_KEEP(to, m, MEM_ROOT(s));
     return s;
 }
 const SkinStand *flesh_stand_with(Mem *m, const SkinStand *s, V3s at, Tris tris, Sixes shares) {

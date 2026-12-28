@@ -140,6 +140,9 @@ const Way *recipe_way_double(void); const Way *recipe_way_D2(void); const Way *r
 /// As the Rust's `{:?}` prints it.
 void recipe_say(Mem *m, Bytes *to, const Way *w, const void *of);
 Text recipe_debug(Mem *m, const Way *w, const void *of);
+/// All it says but the lines it was written on, for a key of what is made from it. `recipe_json` is none for a figure: it leaves out what has a key
+/// of its own in the Rust (its clips, its skin, what is drawn on it, what hangs on it, its hair).
+void recipe_say_whole(Mem *m, Bytes *to, const Way *w, const void *of);
 /// The thing again from what `{:?}` printed of it: how a part whose C is not there yet can be answered by the Rust. False: it is no such
 /// text, or holds JSON that says something.
 bool recipe_read(Mem *m, const Way *w, Text from, void *out);

@@ -438,7 +438,9 @@ Mould mould_rounder(Mem *m, const Mould *o) {
     return r;
 }
 /// The body as a shape of the field.
-const SkinStand *mould_stand(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads) {
+const SkinStand *mould_stand(Mem *to, const HumanRecipe *h, SkelBones b, unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
     Mould o = mould_new(m, h, b, threads);
     o = mould_rounder(m, &o);
     o = mould_rounder(m, &o);
@@ -448,5 +450,7 @@ const SkinStand *mould_stand(Mem *m, const HumanRecipe *h, SkelBones b, unsigned
         PUSH(m, tris, (Tri){{f[0], f[1], f[2]}});
         PUSH(m, tris, (Tri){{f[0], f[2], f[3]}});
     }
-    return flesh_stand_with(m, flesh_stand_new(m, o.at, tris, o.fine, 0.024f * body_scale(b), threads), o.at, tris, o.fingers);
+    const SkinStand *s = flesh_stand_with(m, flesh_stand_new(m, o.at, tris, o.fine, 0.024f * body_scale(b), threads), o.at, tris, o.fingers);
+    MEM_KEEP(to, m, MEM_ROOT(s));
+    return s;
 }
