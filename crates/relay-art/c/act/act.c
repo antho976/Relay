@@ -601,10 +601,12 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
     }
     case ACT_LOOP: meet_ends(mem, c, a->loop.blend); return true;
     case ACT_SPEED: polish_again(mem, c, whole_ / a->speed.by, (AgainAsk){&a->speed.by, faster}); return true;
-    case ACT_TRIM:
-        if (a->trim.end <= a->trim.start || a->trim.end > whole_ + 1e-3) { *why = rig_words(m, "trim() is from %s to %s, the clip %.2f s long", member_num(m, a->trim.start), member_num(m, a->trim.end), whole_); return false; }
-        polish_again(mem, c, a->trim.end - a->trim.start, (AgainAsk){&a->trim.start, later});
+    case ACT_TRIM: {
+        const double unit_ = a->trim.share ? whole_ : 1., from = a->trim.start * unit_, to = a->trim.end * unit_;
+        if (to <= from || to > whole_ + 1e-3) { *why = rig_words(m, "trim() is from %s to %s, the clip %.2f s long", member_num(m, from), member_num(m, to), whole_); return false; }
+        polish_again(mem, c, to - from, (AgainAsk){&from, later});
         return true;
+    }
     case ACT_EXPECT: ADDED(mem, c->expects, a->expect); return true;
     case ACT_RAGDOLL: if (!help->fall) { *why = "ragdoll(): nothing here knows weight"; return false; } return help->fall(help->of, mem, f, c, &a->ragdoll, why);
     case ACT_FACE2: if (!help->face) { *why = "nothing here moves a face"; return false; } return help->face(help->of, mem, f, c, a->face2, why);

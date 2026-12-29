@@ -284,50 +284,55 @@ DO(capture, "capture", 1, "path", "start", "end", "much", "head", "fps", "fade")
     return faced(&b, self, o, 0.15);
 }
 
-// ---- a whole set of clips for a character that is moved by a player (rig/set.rs)
-typedef struct { Star *s; RSpan span; Text name; double walk; RRealOpt run; uint32_t ways; bool starts, turns, jump, root; CallManner how; uint32_t seed; RClipRecipes clips; RBlendSamples at; } Set;
-static Text in_set(Set *w, const char *n) { Star *s = w->s; return SAY("%.*s%s", TX(w->name), n); }
-static void clip_of(Set *w, Text name, bool looped, const RAct *acts, size_t n) {
+// ---- a whole set of clips for a character that is moved by a player (rig/set.rs); `f.moves()` (moves.c) makes its walks of these too
+Text call_set_name(CallMoves *w, const char *n) { Star *s = w->s; return SAY("%.*s%s", TX(w->name), n); }
+void call_set_clip(CallMoves *w, Text name, bool looped, const RAct *acts, size_t n) {
     Star *s = w->s; RClipRecipe o = {.name = name, .fps = 30., .looped = looped, .span = w->span};
     for (size_t i = 0; i < n; i++) ADD(o.acts, (RActNoSpan){acts[i], {w->span}});
     ADD(w->clips, o);
 }
-static RAct set_play(Set *w, RPlayWhat what, RRealOpt seconds, const char *kind) { Star *s = w->s; RPlay o = played(what); o.kind = recipe_words(kind); o.seconds = seconds; o.stance = w->how.stance; o.style = w->how.style; o.seed = w->seed; return (RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}; }
-static RWalk set_walk(Set *w, double speed, double way) { return (RWalk){.speed = speed, .cycles = 1, .narrow = 0.75, .way = way, .style = w->how.style, .stance = w->how.stance}; }
-static void sampled(Set *w, Text clip, double speed, double way) { Star *s = w->s; ADD(w->at, (RBlendSample){clip, speed, way}); }
+RAct call_set_play(CallMoves *w, RPlayWhat what, RRealOpt seconds, const char *kind) { Star *s = w->s; RPlay o = played(what); o.kind = recipe_words(kind); o.seconds = seconds; o.stance = w->how.stance; o.style = w->how.style; o.seed = w->seed; return (RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}; }
+RWalk call_set_walk(CallMoves *w, double speed, double way) { return (RWalk){.speed = speed, .cycles = 1, .narrow = 0.75, .way = way, .style = w->how.style, .stance = w->how.stance}; }
+void call_set_sample(CallMoves *w, Text clip, double speed, double way) { Star *s = w->s; ADD(w->at, (RBlendSample){clip, speed, way}); }
 /// People go slower sideways, and slower still back.
-static double pace(double way, bool run) { double a = fabs(way); return run ? (a < 60. ? 0.92 : a < 100. ? 0.8 : 0.68) : a < 60. ? 1. : a < 100. ? 0.9 : 0.85; }
+double call_set_pace(double way, bool run) { double a = fabs(way); return run ? (a < 60. ? 0.92 : a < 100. ? 0.8 : 0.68) : a < 60. ? 1. : a < 100. ? 0.9 : 0.85; }
+const CallWay call_set_WAYS[8] = {{"F", 0.}, {"FL", 45.}, {"L", 90.}, {"BL", 135.}, {"B", 180.}, {"BR", -135.}, {"R", -90.}, {"FR", -45.}}, call_set_TURNS[4] = {{"Turn_L90", 90.}, {"Turn_R90", -90.}, {"Turn_L180", 180.}, {"Turn_R180", -180.}};
 #define WALK(w) ((RAct){.is = ACT_WALK, .walk = NEW(RWalk, w)})
 #define ROOT(turned) ((RAct){.is = ACT_ROOT_MOTION, .root_motion = {turned}})
-static void set_made(Set *w) {
-    static const struct { const char *n; double way; } WAYS[] = {{"F", 0.}, {"FL", 45.}, {"L", 90.}, {"BL", 135.}, {"B", 180.}, {"BR", -135.}, {"R", -90.}, {"FR", -45.}};
-    static const struct { const char *n; double by; } TURNS[] = {{"Turn_L90", 90.}, {"Turn_R90", -90.}, {"Turn_L180", 180.}, {"Turn_R180", -180.}};
+static void set_made(CallMoves *w) {
     static const struct { const char *n, *part; bool looped; } JUMPS[] = {{"Jump_Start", "start", false}, {"Jump_Loop", "loop", true}, {"Jump_Land", "land", false}};
-    Star *s = w->s; Text idle = in_set(w, "Idle"); RAct acts[2] = {set_play(w, PLAY_WHAT_IDLE, (RRealOpt){true, 6.}, "")};
-    clip_of(w, idle, true, acts, 1); sampled(w, idle, 0., 0.);
+    Star *s = w->s; Text idle = call_set_name(w, "Idle"); RAct acts[2] = {call_set_play(w, PLAY_WHAT_IDLE, (RRealOpt){true, 6.}, "")};
+    call_set_clip(w, idle, true, acts, 1); call_set_sample(w, idle, 0., 0.);
     for (int run = 0; run < 1 + w->run.is; run++) {
         const char *gait = run ? "Run" : "Walk"; double speed = run ? w->run.v : w->walk;
         for (size_t i = 0; i < (w->ways == 1 ? 1 : 8); i += w->ways == 4 ? 2 : 1) {
-            double way = WAYS[i].way, fast = speed * (i ? pace(way, run) : 1.), told_ = round(fast * 100.) / 100.; Text clip = in_set(w, i ? call_say(s, "%s_%s", gait, WAYS[i].n) : gait); RWalk go = set_walk(w, fast, way);
+            double way = call_set_WAYS[i].by, fast = speed * (i ? call_set_pace(way, run) : 1.), told_ = round(fast * 100.) / 100.; Text clip = call_set_name(w, i ? call_say(s, "%s_%s", gait, call_set_WAYS[i].n) : gait); RWalk go = call_set_walk(w, fast, way);
             go.travel = w->root; acts[0] = WALK(go); acts[1] = ROOT(false);
-            clip_of(w, clip, true, acts, 1 + w->root); sampled(w, clip, told_, way == 180. ? 180. : 0. - way);
+            call_set_clip(w, clip, true, acts, 1 + w->root); call_set_sample(w, clip, told_, way == 180. ? 180. : 0. - way);
             // Straight back is at both ends of the way round.
-            if (way == 180.) sampled(w, clip, told_, -180.);
+            if (way == 180.) call_set_sample(w, clip, told_, -180.);
         }
         for (int stop = 0; w->starts && stop < 2; stop++) {
-            RWalk go = set_walk(w, speed, 0.); go.cycles = run ? 2 : 1; go.travel = true;
+            RWalk go = call_set_walk(w, speed, 0.); go.cycles = run ? 2 : 1; go.travel = true;
             *(stop ? &go.stop : &go.start) = (RTextOpt){true, idle};
             acts[0] = WALK(go); acts[1] = ROOT(false);
-            clip_of(w, in_set(w, call_say(s, "%s_%s", gait, stop ? "Stop" : "Start")), false, acts, 2);
+            call_set_clip(w, call_set_name(w, call_say(s, "%s_%s", gait, stop ? "Stop" : "Start")), false, acts, 2);
         }
     }
-    for (size_t i = 0; w->turns && i < COUNT(TURNS); i++) { acts[0] = (RAct){.is = ACT_TURN, .turn = {TURNS[i].by, idle}}; acts[1] = ROOT(true); clip_of(w, in_set(w, TURNS[i].n), false, acts, 2); }
-    for (size_t i = 0; w->jump && i < COUNT(JUMPS); i++) { acts[0] = set_play(w, PLAY_WHAT_JUMP, (RRealOpt){0}, JUMPS[i].part); clip_of(w, in_set(w, JUMPS[i].n), JUMPS[i].looped, acts, 1); }
+    for (size_t i = 0; w->turns && i < COUNT(call_set_TURNS); i++) { acts[0] = (RAct){.is = ACT_TURN, .turn = {call_set_TURNS[i].by, idle}}; acts[1] = ROOT(true); call_set_clip(w, call_set_name(w, call_set_TURNS[i].n), false, acts, 2); }
+    for (size_t i = 0; w->jump && i < COUNT(JUMPS); i++) { acts[0] = call_set_play(w, PLAY_WHAT_JUMP, (RRealOpt){0}, JUMPS[i].part); call_set_clip(w, call_set_name(w, JUMPS[i].n), JUMPS[i].looped, acts, 1); }
+}
+/// All of it on the figure; false: a mistake is told.
+bool call_set_given(CallMoves *w, RFigureRecipe *f) {
+    Star *s = w->s;
+    for (size_t i = 0; i < w->clips.n; i++) for (size_t k = 0; k < f->clips.n; k++) if (recipe_alike(AT(w->clips, i).name, f->clips.p[k].name)) { star_fail(s, "%t already has a clip named %t: give the set a name=\"Sword_\"", f->name, AT(w->clips, i).name); return false; }
+    for (size_t i = 0; i < w->clips.n; i++) ADD(f->clips, AT(w->clips, i));
+    return true;
 }
 Val call_locomotion(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "locomotion", 0, "walk", "run", "ways", "starts", "turns", "jump", "stance", "style", "name", "root", "seed");
-    RFigureRecipe *f = call_figure(s, self); Set w = {.s = s, .span = here(s)}; Val run = star_get(s, a[1], star_text(s, T("run")));
+    RFigureRecipe *f = call_figure(s, self); CallMoves w = {.s = s, .span = here(s)}; Val run = star_get(s, a[1], star_text(s, T("run")));
     w.how = call_manner(&b); w.name = text(&b, "name", ""); w.walk = call_over_none(s, real(&b, "walk", 1.4), "locomotion() `walk`");
     if (!given(run) || run.kind != V_NONE) w.run = (RRealOpt){true, call_over_none(s, real(&b, "run", 4.), "locomotion() `run`")};
     w.ways = count(&b, "ways", 8, 1); w.starts = flag(&b, "starts", true); w.turns = flag(&b, "turns", true); w.jump = flag(&b, "jump", true); w.root = flag(&b, "root", false); w.seed = count(&b, "seed", 1, 0);
@@ -335,8 +340,7 @@ Val call_locomotion(CALL_ARGS) {
     if (w.ways != 1 && w.ways != 4 && w.ways != 8) STOP("locomotion() `ways` is 8, 4 or 1");
     if (w.run.is && w.run.v <= w.walk) STOP("locomotion() `run` is faster than its `walk`; run=None leaves it out");
     set_made(&w);
-    for (size_t i = 0; i < w.clips.n; i++) for (size_t k = 0; k < f->clips.n; k++) if (recipe_alike(AT(w.clips, i).name, f->clips.p[k].name)) STOP("%t already has a clip named %t: give the set a name=\"Sword_\"", f->name, AT(w.clips, i).name);
-    for (size_t i = 0; i < w.clips.n; i++) ADD(f->clips, AT(w.clips, i));
+    if (!call_set_given(&w, f)) return WRONG_;
     ADD(f->blend, (RTextBlendSamples){w.name, w.at});
     return self;
 }

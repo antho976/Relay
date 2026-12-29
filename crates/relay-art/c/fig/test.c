@@ -24,6 +24,7 @@
 // run: kept ../tests/c_fig/light.star 40
 // run: kept ../tests/c_fig/kept.star 200
 // run: kept ../tests/c_fig/taken.star 20
+// run: kept ../tests/c_fig/moved.star 60
 // run: parts ../tests/c_fig/light.star 40
 // run: parts ../tests/c_fig/swung.star 10
 // run: all ../tests/c_fig/rows.star

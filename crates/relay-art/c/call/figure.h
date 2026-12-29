@@ -35,8 +35,8 @@ bool call_split(Text *t, char c, Text *after);                              // `
 typedef struct { double way; RTextOpt style, stance; } CallManner;
 CallManner call_manner(Bound *b);
 /// Of c/motion/move.h and c/act/act.h, whose types have names that those of c/human have too, so both cannot be read at once.
-extern const char *const stance_ALL[13], *const manner_STYLES[19], *const show_STRIKES[13], *const show_BLOCKS[6], *const show_DODGES[5], *const show_FALLS[4], *const show_GESTURES[28],
-    *const creature_STRIKES[3], *const creature_GESTURES[6], *const grip_KINDS[7], *const fingers_READY[12];
+extern const char *const stance_ALL[15], *const manner_STYLES[19], *const show_STRIKES[13], *const show_BLOCKS[6], *const show_DODGES[5], *const show_FALLS[4], *const show_GESTURES[28],
+    *const creature_STRIKES[3], *const creature_GESTURES[6], *const grip_KINDS[7], *const fingers_READY[12], *const wield_ACTS[21];
 int fingers_side(const char *name);                                            // 0 left, 1 right, -1 neither
 bool palm_way(const char *word, bool fingers, bool left, D3 *out);
 
@@ -93,10 +93,21 @@ Text call_garb_kind(const RShape *of);                                      // e
 // ---- what each gives a clip
 /// The calls of acts.c and roams.c on a clip, which clip.c lists.
 #define CALL_ON_CLIP(X) X(stance) X(idle) X(look) X(strike) X(block) X(dodge) X(jump) X(hurt) X(fall) X(gesture) X(overlap) X(arcs) X(exaggerate) X(alive) X(beat) X(ease) X(jerk) X(copy) X(blend) X(then) X(grip) X(hand) \
-    X(express) X(say) X(hears) X(capture) X(blink) X(eyes) X(cue) X(stairs) X(climb) X(swim) X(fly)
+    X(express) X(say) X(hears) X(capture) X(blink) X(eyes) X(cue) X(stairs) X(climb) X(swim) X(fly) X(wield) X(crouch)
 #define X(name) Val call_act_##name(CALL_ARGS);
 CALL_ON_CLIP(X)
 #undef X
-Val call_hold_grip(CALL_ARGS), call_hold_hand(CALL_ARGS), call_locomotion(CALL_ARGS);       // of a figure
+// ---- acts.c: a set of clips by name, which locomotion() and moves() put together
+typedef struct { Star *s; RSpan span; Text name; double walk; RRealOpt run; uint32_t ways; bool starts, turns, jump, root; CallManner how; uint32_t seed; RClipRecipes clips; RBlendSamples at; } CallMoves;
+typedef struct { const char *n; double by; } CallWay;
+extern const CallWay call_set_WAYS[8], call_set_TURNS[4];
+Text call_set_name(CallMoves *w, const char *n);
+void call_set_clip(CallMoves *w, Text name, bool looped, const RAct *acts, size_t n);
+RAct call_set_play(CallMoves *w, RPlayWhat what, RRealOpt seconds, const char *kind);
+RWalk call_set_walk(CallMoves *w, double speed, double way);
+void call_set_sample(CallMoves *w, Text clip, double speed, double way);
+double call_set_pace(double way, bool run);
+bool call_set_given(CallMoves *w, RFigureRecipe *f);
+Val call_hold_grip(CALL_ARGS), call_hold_hand(CALL_ARGS), call_locomotion(CALL_ARGS), call_moves(CALL_ARGS);       // of a figure
 RRagdoll call_said_ragdoll(Star *s, const Val *a);                          // physics.c
 void call_said_hung(Star *s, RFigureRecipe *f, bool worn, const Val *a);

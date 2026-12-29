@@ -408,6 +408,13 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
         for (size_t k = 0; k < r->blend.p[i].b.n; k++) { const RBlendSample *s = &r->blend.p[i].b.p[k]; PUSH(m, b.of, ((Sample){fig_word(m, s->clip), s->speed, s->direction})); }
         PUSH(m, f.blend, b);
     }
+    f.sets = (MoveSets){0};
+    for (size_t i = 0; i < r->sets.n; i++) {
+        const RMoveSet *q = &r->sets.p[i];
+        MoveSet b = {fig_word(m, q->name), fig_word(m, q->kind), q->first, {0}};
+        for (size_t k = 0; k < q->moves.n; k++) { const RMove *x = &q->moves.p[k]; PUSH(m, b.of, ((SetMove){fig_word(m, x->clip), fig_word(m, x->group), fig_word(m, x->from), fig_word(m, x->to), x->speed, x->direction, x->aim.is, x->aim.v})); }
+        PUSH(m, f.sets, b);
+    }
     for (size_t i = 0; i < f.clips.n; i++) PUSH(m, all, f.clips.p[i]);
     for (size_t i = 0; i < made.n; i++) {
         // One named as the body's own takes its place.

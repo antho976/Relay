@@ -71,6 +71,7 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
 void fig_untinted(Mem *m, Mesh *mesh);
 
 // ---- thin.c: a figure with less of it
+bool fig_arms_alone(Mem *m, Figure *f, const char **why);                   // arms.c: all but its arms left out
 Figure fig_with(Mem *m, const Figure *f, Flags keep);                       // only these faces, with the points they use (with_faces)
 /// With about `tris` triangles, by how it goes in clips of the same bones. Points kept are points there were.
 bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why);

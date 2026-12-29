@@ -45,7 +45,7 @@ POLISH  on any clip so far; the first four also take start=, end=, fade=.15, bon
   c.cue("whoosh", .3, long=, bone=)  told to the game  c.copy("Guard", at=0, bones=["spine_01"], start, end, fade=.15, much=1)  a pose of an earlier clip
   f.clip("Jog", loop=True).blend("Walk", "Run", .5)  feet in step  c.then("Idle", fade=.3)  led over; a foot that must stand elsewhere steps
     A loop on its spot is only led into; whole=True plays it through
-A SET  f.locomotion(walk=1.4, run=4 (None: none), ways=8 | 4 | 1, stance=, style=, name="Sword_", root=False, starts=True, turns=True, jump=True, seed=)
+A SET  of everything for any weapon: f.moves(), topic moves. Only the walks: f.locomotion(walk=1.4, run=4 (None: none), ways=8 | 4 | 1, stance=, style=, name="Sword_", root=False, starts=True, turns=True, jump=True, seed=)
   Idle, Walk and Run and _FL _L _BL _B _BR _R _FR in step, _Start _Stop, Turn_L90 .. R180, Jump_Start _Loop _Land; manifest.json
   `blend_spaces` has each one's speed and direction
 IN THE GAME  manifest.json and the .glb have `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues

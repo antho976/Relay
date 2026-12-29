@@ -112,7 +112,11 @@ static Mark line_get(const Line *l, double s) {
 /// How long after its last step a body that stops takes to come to rest, as a share of a cycle: the faster it came, the longer.
 static double settles(const RWalk *w) { return 0.35 + 0.5 * clamp01(w->speed / 4.); }
 bool turning_needed(const RWalk *w) { return w->turn != 0. || w->path.n || w->start.is || w->stop.is || w->over.is; }
-double turning_beats(const RWalk *w) { return (double)w->cycles + (w->start.is ? LEAD_ : 0.) + (w->stop.is ? settles(w) : 0.); }
+/// To its left the left foot goes first and the right one closes up last, and no foot crosses the other: that is half a cycle on from how a plain
+/// walk begins and ends.
+static bool leads_left(const RWalk *w) { double way = remd(w->way, 360.); return way > 20. && way < 160.; }
+static double steps_of(const RWalk *w) { return (double)w->cycles + (leads_left(w) && w->start.is != w->stop.is ? 0.5 : 0.); }
+double turning_beats(const RWalk *w) { return steps_of(w) + (w->start.is ? LEAD_ : 0.) + (w->stop.is ? settles(w) : 0.); }
 bool turning_length(D2s path, double *out, const char **why) {
     Mem m;
     Line l;
@@ -130,6 +134,7 @@ bool turning_standing(Mem *mem, const Figure *f, const RWalk *w, const WalkHelp 
     Clip c = {.fps = 30.f, .looped = true, .frames = member_still(m, f, 2)};
     RWalk still = *w;
     still.speed = 0.02;
+    still.way = 0.;
     still.cycles = 1;
     still.stand = real_(0.62);
     still.lift = still.bob = still.sway = still.twist = still.lean = real_(0.);
@@ -183,6 +188,12 @@ typedef struct { float gone; double tip, with; float high; } Flown;
 /// A foot in the air: how much of its way it has gone, how it is tipped, its toes with that, and how high over what its sole needs.
 static Flown flown(const WalkSteps *s, const Leg *l, const Print *p, const Print *n, double much, double x) {
     double tip, with, plain_tip, plain_with;
+    if (s->way.back) {
+        // A walk ahead, the other way round in time.
+        tread_swung(1. - x, p->push * much, n->strike * much, &tip, &with);
+        float part = (float)(much * (0.6 + 0.4 * least(n->strike / most(s->push, 1e-6), 1.)));
+        return (Flown){(float)soft01(x), tip, with, (float)s->lift * part * 4.55f * powf((float)(1. - x), 1.2f) * (float)x};
+    }
     tread_swung(x, n->strike * much, p->push * much, &tip, &with);
     // How much of its height a step has by how fast it goes.
     float part = (float)(much * (0.6 + 0.4 * least(p->push / most(s->push, 1e-6), 1.)));
@@ -277,7 +288,7 @@ static Put foot_at(const WalkSteps *s, const Leg *l, Prints prints, double t, co
         double at = p->to == DBL_MAX ? least((t - p->from) / long_, 0.5) : 1. - (p->to - t) / long_;
         if (p->from == -DBL_MAX) at = 0.5 + 0.5 * clamp01(1. - (p->to - t) / (0.25 * s->cycle));
         double next = k + 1 < prints.n ? lifted(p, p + 1, s->long_) : 0., last = k ? lifted(p - 1, p, s->long_) : 1.;
-        double tip = tread_tip(s, clamp01(at), p->strike * last, p->push * next);
+        double tip = s->way.back ? tread_tip(s, 1. - clamp01(at), p->push * next, p->strike * last) : tread_tip(s, clamp01(at), p->strike * last, p->push * next);
         return (Put){rolled(l, p, tip, flat), tip, 0., p->yaw, p->tilt};
     }
     const Print *n = p + 1;
@@ -324,7 +335,11 @@ static double read_far(const Going *g, double t) {
 static double gone_at(const Going *g, double t) { return read_far(g, t) - g->zero; }
 static Mark place_at(const Going *g, double t) {
     if (g->on_spot) return (Mark){{{0., 0.}}, g->turns * soft01(clamp01((t - 0.06 * g->cycle) / (g->end - 0.06 * g->cycle)))};
-    return line_get(&g->line, gone_at(g, t) * g->scale);
+    Mark p = line_get(&g->line, gone_at(g, t) * g->scale);
+    if (g->w->way == 0.) return p;
+    // Sideways and back it faces as it did, and only goes there.
+    double a = dto_radians(g->w->way), s = sin(a), c = cos(a);
+    return (Mark){{{p.at.c[0] * c - p.at.c[1] * s, p.at.c[0] * s + p.at.c[1] * c}}, p.way};
 }
 static double way_at(const Going *g, double t) { return place_at(g, t).way; }
 static Trs flat_root(const Going *g, double t) { Mark p = place_at(g, t); return (Trs){v3((float)p.at.c[0], (float)p.at.c[1], 0.f), yaw_(p.way), v3(1.f, 1.f, 1.f)}; }
@@ -353,7 +368,7 @@ static Trs root_at(const Going *g, double t) {
 /// How steep it goes up just now, in degrees.
 static double steep_at(const Going *g, double t) {
     if (g->flat || g->on_spot) return 0.;
-    if (!g->ground->scene) return ground_grade(&(RWalk){.way = dto_degrees(way_at(g, t)), .slope = g->w->slope});
+    if (!g->ground->scene) return ground_grade(&(RWalk){.way = dto_degrees(way_at(g, t)) + g->w->way, .slope = g->w->slope});
     double d = 0.3 * g->cycle;
     return within(dto_degrees(atan((level_at(g, t + d) - level_at(g, t - d)) / most(gone_at(g, t + d) - gone_at(g, t - d), 0.15 * g->long_))), -35., 35.);
 }
@@ -390,11 +405,13 @@ static Prints put_down(Mem *m, const Going *g, const WalkSteps *s, const Leg *l,
     size_t ankle = l->limb[2];
     double stands = s->stand * g->cycle, cycle = g->cycle;
     Prints out = {0};
-    for (int64_t k = -2; k < (int64_t)g->w->cycles + 3; k++) {
+    for (int64_t k = -2; k < (int64_t)ceil(steps_of(g->w)) + 3; k++) {
         double from = ((double)k + l->phase) * cycle, to = from + stands;
         bool first = g->starts && from <= 1e-6, last = g->stops && to >= g->end - 1e-6;
         // One that runs has a foot in the air just then: it stands till the start, and from the end.
         if (last) from = least(from, g->end);
+        // Aside and back it takes its time to close up all the same.
+        if (last && g->w->way != 0. && out.n && out.p[out.n - 1].to < DBL_MAX) from = most(from, least(out.p[out.n - 1].to + 0.32 * cycle, g->whole - 0.1 * cycle));
         if (first) to = most(to, 0.);
         double mid = (from + to) / 2., turned;
         V3 at;
@@ -404,6 +421,13 @@ static Prints put_down(Mem *m, const Going *g, const WalkSteps *s, const Leg *l,
             Mark p = set_down(&root, poses[first ? 0 : 1], rest, ankle, way_at(g, t));
             at = v3((float)p.at.c[0], (float)p.at.c[1], 0.f);
             turned = p.way;
+        } else if (!gait_ahead(&s->way)) {
+            Mark p = place_at(g, mid);
+            float much = (float)pace_at(g, mid), own = AT(rest, ankle).t.c[0];
+            GaitWay way = {s->way.feet, s->way.hips * much, s->way.toes * much, s->way.back};
+            V2 q = gait_place(&way, v3(own + (l->home.c[0] - own) * much, l->home.c[1], 0.f), 0.f, 0.f);
+            at = add(v3((float)p.at.c[0], (float)p.at.c[1], 0.f), quat_turn(yaw_(p.way), v3(q.c[0], q.c[1], 0.f)));
+            turned = p.way + dto_radians((double)way.toes) + (double)(l->toes * much);
         } else {
             // A leg before or behind the middle of the body goes the way its own part of it does. One that runs has it behind its hips by the
             // middle of its stand.
@@ -414,7 +438,7 @@ static Prints put_down(Mem *m, const Going *g, const WalkSteps *s, const Leg *l,
             turned = p.way + (double)(l->toes * much);
         }
         double hard[2] = {g->on_spot ? 0.3 : most(pace_at(g, from), 0.3), g->on_spot ? 0.3 : most(pace_at(g, to), 0.3)};
-        PUSH(m, out, (Print){.at = at, .yaw = turned, .from = first ? -DBL_MAX : from, .to = last ? DBL_MAX : to, .strike = s->strike * hard[0], .push = s->push * hard[1], .tilt = STILL, .due = {from, to}});
+        PUSH(m, out, (Print){.at = at, .yaw = turned, .from = first ? -DBL_MAX : from, .to = last ? DBL_MAX : to, .strike = (s->way.back ? s->push : s->strike) * hard[0], .push = (s->way.back ? s->strike : s->push) * hard[1], .tilt = STILL, .due = {from, to}});
         if (last) break;
     }
     // Of stands before the first step only the last counts.
@@ -492,7 +516,7 @@ static void turn_it(Quat *q, Quat by) { *q = quat_norm(quat_mul(by, *q)); }
 static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPlan *plan, const WalkHelp *help, const char **why) {
     const RWalk *w = plan->walk;
     Pose rest = rig_stands(m, f);
-    double fps = (double)c->fps, cycles = (double)w->cycles, long_whole = (double)clip_length(c), cycle = long_whole / turning_beats(w);
+    double fps = (double)c->fps, cycles = steps_of(w), long_whole = (double)clip_length(c), cycle = long_whole / turning_beats(w);
     Going g = {.w = w, .plan = plan, .ground = plan->ground, .cycle = cycle, .starts = plan->start.n > 0, .stops = plan->stop.n > 0, .on_spot = w->speed <= 0., .scale = 1.};
     // The walk's own time: its first step is at zero, the clip begins a little before.
     g.begin = g.starts ? -LEAD_ * cycle : 0.;
@@ -512,6 +536,8 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     size_t legs = s.legs.n;
     // The foot on the side it turns to goes first.
     if (on_spot && plan->turn > 0.) for (size_t i = 0; i < legs; i++) s.legs.p[i].phase = fractd(s.legs.p[i].phase + 0.5);
+    double shift = !on_spot && w->start.is && leads_left(w) ? 0.5 : 0.;
+    for (size_t i = 0; shift > 0. && i < legs; i++) s.legs.p[i].phase = fractd(s.legs.p[i].phase + shift);
     // One cycle of the plain walk for how the body goes, frame by frame what the walk's own loop is: one leads into the other.
     size_t fine = place(round(cycle * fps));
     if (fine < 12) fine = 12;
@@ -618,7 +644,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     Pose pose = {0}, globe = {0};
     for (size_t i = 0; i < n; i++) {
         double t = first + (double)i / fps, much = on_spot ? 0. : smoothed(&g, pace_at, t, 0.1 * cycle);
-        clip_at(m, &stride, (float)(remd(t / cycle, 1.) * cycle), &pose);
+        clip_at(m, &stride, (float)(remd(t / cycle + shift, 1.) * cycle), &pose);
         // Between standing and walking by how fast it goes.
         const Pose *near = (t < whole_ / 2. && g.starts) || !g.stops ? &plan->start : &plan->stop;
         if (on_spot) near = t < end / 2. ? &plan->start : &plan->stop;
@@ -631,6 +657,8 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
         Trs now = root_at(&g, t);
         double here = way_at(&g, t), speed = most(w->speed, 0.) * much, lean = atan(speed * smoothed(&g, turning_at, t, 0.15) / 9.81);
         double ahead = within(smoothed(&g, way_at, t + 0.4, 0.1) - here, -0.6, 0.6);
+        // Turning on the spot it begins just as it stood.
+        if (on_spot) ahead *= 1. - still_at(&g, t);
         // A body that starts, stops or turns on the spot is over the foot that stays before the other leaves.
         double over = -0.;
         for (size_t k = 0; person && k < legs; k++) {
@@ -645,9 +673,12 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
         over = over * 0.45 * (1. - much) * (1. - still_at(&g, t));
         Trs q = member_at(f, pose, pelvis);
         double brace = braced_at(&g, t);
-        turn_it(&q.r, x_turn((float)brace * 0.4f));
-        // Its hips go that way too, and its knees give when it has to be held.
-        q.t = add(q.t, v3(0.f, (float)-(sin(brace) * 0.28) * hip.c[2], (float)-(sin(most(-brace, 0.)) * 0.24) * hip.c[2]));
+        // Over the way it goes.
+        V3 over_way = w->way == 0. ? XWAY : quat_turn(yaw_(dto_radians(w->way)), XWAY), back_way = w->way == 0. ? v3(0.f, -1.f, 0.f) : quat_turn(yaw_(dto_radians(w->way)), v3(0.f, -1.f, 0.f));
+        #define BRACE(a) quat_axis(over_way, a)
+        turn_it(&q.r, BRACE((float)brace * 0.4f));
+        // Its hips go that way too, and its knees give when it has to be held: no deeper than the leg that trails can follow.
+        q.t = add(q.t, add(mul(back_way, (float)(sin(brace) * 0.28) * hip.c[2]), v3(0.f, 0.f, (float)-least(sin(most(-brace, 0.)) * 0.24, 0.045) * hip.c[2])));
         double bends = person || on_spot ? 0. : turning_at(&g, t) / most(speed, 0.1);
         q.r = quat_norm(quat_mul(quat_axis(YWAY, (float)lean * 0.85f), quat_mul(yaw_(-bends * (double)hip.c[1]), q.r)));
         q.t = add(q.t, v3((float)(sin(lean) * (double)hip.c[2] + over + bends * (double)(hip.c[1] * hip.c[1]) / 2.), 0.f, (float)-((1. - cos(lean)) * (double)hip.c[2])));
@@ -657,13 +688,14 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
             // The back bends round the curve, straightens a little out of the lean, and leads the turn.
             float a = (float)(person ? ahead * 0.3 : bends * (double)back);
             Quat turned = quat_mul(quat_axis(ZWAY, a * each), quat_axis(YWAY, -(float)lean * 0.2f * each));
-            member_give(rest, pose, spine.p[k], quat_mul(x_turn((float)brace * 0.6f * each), turned));
+            member_give(rest, pose, spine.p[k], quat_mul(BRACE((float)brace * 0.6f * each), turned));
         }
         for (size_t k = 0; k < head.n; k++) {
             // Its eyes stay on where it goes.
             Quat turned = quat_mul(quat_axis(ZWAY, (float)ahead * 0.45f * top), quat_axis(YWAY, -(float)lean * 0.5f * top));
-            member_give(rest, pose, head.p[k], quat_mul(x_turn(-(float)brace * 0.65f * top), turned));
+            member_give(rest, pose, head.p[k], quat_mul(BRACE(-(float)brace * 0.65f * top), turned));
         }
+        #undef BRACE
         // Up a hill it is bent into it from the hips, and its hips are behind its feet; down it, it stays upright.
         double hill = steep_at(&g, t) * much;
         if (hill != 0.) {
@@ -733,8 +765,11 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
             Put q = put.p[i * legs + k];
             V3 up = member_at(f, p, l->limb[0]).t;
             // The knee points between the way the hips face and the way the foot does.
-            V3 out = quat_turn(yaw_(q.yaw * 0.5), v3(0.f, member_knee_back(l->limb, rest) ? 9.f : -9.f, 0.f));
+            V3 out = quat_turn(yaw_(gait_ahead(&s.way) ? q.yaw * 0.5 : q.yaw), v3(0.f, member_knee_back(l->limb, rest) ? 9.f : -9.f, 0.f));
             Pose own = poses[t > whole_ / 2.];
+            // One that stands on its toes, as in a crouch, goes back onto them.
+            const bool toes = flat && own.n && still > 0. && AT(own, l->limb[2]).t.c[2] - q.at.c[2] > 0.01f * s.long_;
+            if (toes) q.at = lerp(q.at, AT(own, l->limb[2]).t, (float)still);
             if (own.n) {
                 // Standing, just where the pose has it.
                 V3 a = AT(own, l->limb[0]).t, mid = AT(own, l->limb[1]).t, along = unit(sub(AT(own, l->limb[2]).t, a)), off = sub(sub(mid, a), mul(along, dot(sub(mid, a), along)));
@@ -752,6 +787,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
                 Quat tipped = quat_mul(yaw_(q.yaw), turn_by(XWAY, (float)(toe && q.tip > 0. ? q.tip * q.with : q.tip)));
                 if (!flat) tipped = quat_mul(q.tilt, tipped);
                 member_turned(f, p, j, quat_mul(tipped, AT(rest, j).r), 1.f);
+                if (toes) member_turned(f, p, j, AT(own, j).r, (float)still);
             }
         }
         if (w->travel || on_spot || g.starts || g.stops || path) { Trs r = root_at(&g, t); AT(p, 0) = trs_then(&r, &f->joints.p[0].rest); }
@@ -795,6 +831,7 @@ bool turning_go(Mem *mem, const Figure *f, Clip *c, const TurnPlan *plan, const 
 }
 
 // ---- the way it faces, given to the root or taken out
+static double yaw_of(Quat q) { q = quat_yaw(q); return 2. * atan2((double)q.c[2], (double)q.c[3]); }
 static double faces(Pose g, Pose rest, size_t pelvis, size_t chest) {
     Quat a = quat_yaw(quat_mul(AT(g, pelvis).r, quat_inv(AT(rest, pelvis).r))), b = quat_yaw(quat_mul(AT(g, chest).r, quat_inv(AT(rest, chest).r))), q = quat_slerp(a, b, 0.5f);
     return 2. * atan2((double)q.c[2], (double)q.c[3]);
@@ -812,11 +849,16 @@ bool turning_heading(Mem *mem, const Figure *f, Clip *c, bool take_out, const ch
     // Which way the trunk faces: hips and chest together, so that a twist of either is not a turn.
     size_t chest = pelvis;
     for (size_t j = 0; j < names.n; j++) if (starts_with(names.p[j], "spine_")) chest = j;
-    Reals way = {0};
+    // `own_`: how far the root has turned already (turn(), a walk that turns): only what the trunk does beside that is left to give.
+    Reals way = {0}, own_ = {0};
     for (size_t i = 0; i < n; i++) {
-        double a = faces(g.p[i], rest, pelvis, chest), last = i ? way.p[i - 1] : a;
+        double a = faces(g.p[i], rest, pelvis, chest), last = i ? way.p[i - 1] : a, b = yaw_of(quat_mul(AT(g.p[i], 0).r, quat_inv(AT(rest, 0).r))), was = i ? own_.p[i - 1] : 0.;
         PUSH(m, way, last + remd(a - last + PId, TAUd) - PId);
+        PUSH(m, own_, was + remd(b - (i ? yaw_of(quat_mul(AT(g.p[i - 1], 0).r, quat_inv(AT(rest, 0).r))) : b) + PId, TAUd) - PId);
     }
+    bool turns = false;
+    for (size_t i = 0; i < n; i++) turns |= fabs(own_.p[i]) > 1e-4;
+    for (size_t i = 0; i < n; i++) if (turns) way.p[i] -= own_.p[i]; else own_.p[i] = 0.;
     double from = n ? way.p[0] : 0.;
     for (size_t i = 0; i < n; i++) way.p[i] = way.p[i] - from;
     if (c->looped && n) {
@@ -826,15 +868,19 @@ bool turning_heading(Mem *mem, const Figure *f, Clip *c, bool take_out, const ch
         V3s v = {0};
         for (size_t i = 0; i < n; i++) PUSH(m, v, v3((float)way.p[i], 0.f, 0.f));
         v = sole_eased(m, v, place((double)roundf(c->fps * 0.2f)));
-        for (size_t i = 0; i < n; i++) way.p[i] = (double)v.p[i].c[0];
+        // A root that turns by itself ends just where it was meant to, if the trunk stands as good as straight on it: there another clip goes on.
+        const bool still = turns && n && fabs(way.p[n - 1]) < 0.2;
+        const double at = still ? -(double)v.p[0].c[0] : 0., off = still ? -(double)v.p[n - 1].c[0] : 0.;
+        for (size_t i = 0; i < n; i++) way.p[i] = (double)v.p[i].c[0] + (still ? at + (off - at) * (double)i / (double)(n > 1 ? n - 1 : 1) : 0.);
     }
     for (size_t i = 0; i < n; i++) {
         Pose now = g.p[i], p = c->frames.p[i];
-        Quat q = yaw_(way.p[i]), back = quat_inv(q);
+        Quat q = yaw_(way.p[i]), back = quat_inv(turns ? yaw_(way.p[i] + own_.p[i]) : q);
         V3 about = AT(now, 0).t;
         // The whole body turned back about its root.
         if (take_out) for (size_t j = 1; j < now.n; j++) now.p[j] = (Trs){add(about, quat_turn(back, sub(now.p[j].t, about))), quat_norm(quat_mul(back, now.p[j].r)), now.p[j].s};
         else now.p[0].r = quat_norm(quat_mul(q, now.p[0].r));
+        if (take_out && turns) now.p[0].r = quat_norm(quat_mul(quat_inv(yaw_(own_.p[i])), now.p[0].r));
         rig_locals(m, &f->joints, now, &local);
         for (size_t j = 0; j < now.n; j++) if (j == 0 || f->joints.p[j].parent == 0) p.p[j] = local.p[j];
     }

@@ -208,7 +208,7 @@ DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway"
     CallManner m = call_manner(&b);
     if (BAD) return WRONG_;
     o.way = m.way; o.style = m.style; o.stance = m.stance;
-    if (o.way != 0. && (o.path.n || o.start.is || o.stop.is || has(&b, "turn"))) STOP("walk() goes another `way` in a loop alone: leave out `path`, `turn`, `start` and `stop`");
+    if (o.way != 0. && (o.path.n || has(&b, "turn"))) STOP("walk() goes another `way` straight on: leave out `path` and `turn`");
     // One number up it, or how far it rises ahead and to its left.
     v = got(&b, "slope");
     if (given(v)) { if (numeric(v)) o.slope.c[0] = num(s, v, "walk() `slope`"); else o.slope = vec2(s, v, "walk() `slope`"); }
@@ -273,7 +273,7 @@ DO(do_expect, "expect", 1, "bone", "near", "still", "above", "below", "within", 
 }
 CALL(do_ragdoll) { UNUSED_; RRagdoll r = call_said_ragdoll(s, a); return ACT(ACT_RAGDOLL, ragdoll, r); }
 CALL(do_speed) { UNUSED_; double by = within(call_over_none(s, num(s, a[0], "speed()"), "speed()"), 0.02, 50.); return ACT(ACT_SPEED, speed, {by}); }
-CALL(do_trim) { UNUSED_; double from = num(s, a[0], "trim() start"), to = BAD ? 0. : num(s, a[1], "trim() end"); return ACT(ACT_TRIM, trim, {from, to}); }
+CALL(do_trim) { UNUSED_; double from = num(s, a[0], "trim() start"), to = BAD ? 0. : num(s, a[1], "trim() end"); return ACT(ACT_TRIM, trim, {.start = from, .end = to}); }
 CALL(do_reverse) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_REVERSE}) ? self : WRONG_; }
 CALL(do_mirror) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_MIRROR}) ? self : WRONG_; }
 CALL(do_root_motion) { UNUSED_; return ACT(ACT_ROOT_MOTION, root_motion, {given(a[0]) && a[0].b}); }

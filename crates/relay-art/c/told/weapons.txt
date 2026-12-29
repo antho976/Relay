@@ -37,7 +37,7 @@ forge.paint(kit, wear=.5, dirt=.45, age=.4, trim=, wood=, leather=, ...)  all of
   engrave= acanthus sun lily rose knot star moon cross False (ornate has one)  gem="#3f9ed8", glow="#60c8ff", power=2.5: the stone, its light (the first painted sets it for all)
 forge.grips(kit)  {"grip_r": ((x, y, z), (rx, ry, rz)), "grip_l": .., "tip": ..}: where hands hold it, z along what
   they close on; also nock rest muzzle strike edge cast forearm_l
-forge.hold(f, kit)  in a Figure's hand, once it has a body: a socket there, the grip in its palm, the edge or the point to the front, a second hand too
+forge.hold(f, kit)  (a forge.sword() and a forge.gun() too)  in a Figure's hand, once it has a body: a socket there, the grip in its palm, the edge or the point to the front, a second hand too
   on what takes two; a forge.sword too. hand="right"|"left" (a bow and a shield: left), both=False one hand alone, mats= as add(). The kit not moved; no arrow. Painted in f.texture(...)
   A solid of your own too, a bat, a racket, an oar, its handle along z, striking to +X: forge.hold(f, bat, mats="Ash", at=(0, 0, .12) where it is held, both=(0, 0, .02) and by the other hand)
   Of more than one stuff, a racket and its strings: {"Frame": a, "String": b} in place of bat, and no mats=

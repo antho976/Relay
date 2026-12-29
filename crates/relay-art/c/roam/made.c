@@ -152,6 +152,30 @@ static void breathes(Making *k) {
     else { k->c = still(m, k->f, k->r, seconds); stage_give(m, &k->c, &k->stage); }
     k->is = true;
 }
+/// What hands do with a weapon where nothing else is told: the rest of it stands ready, and once it is over as it stood before.
+static bool stands(Making *k, const RWield *w, const char **why) {
+    Mem *m = k->m;
+    const bool long_ = k->is;
+    const double seconds = long_ ? (double)clip_length(&k->c) : wield_long(w);
+    if (!fits(k->r, seconds, why)) return false;
+    if (w->first) { if (!k->is) k->c = still(m, k->f, k->r, seconds); k->is = true; return true; }
+    Clip own = taken(k);
+    const char *stance = wield_stance(w);
+    const RPlay idle = {.what = PLAY_WHAT_IDLE, .seconds = {true, seconds}, .power = 1., .seed = 1, .count = 1, .stance = {true, stance ? recipe_words(stance) : w->stance}};
+    const PlayHelp help = play_help(k->help);
+    if (!show_play(m, k->f, &own, &idle, 1, true, long_, (Pose){0}, &help, why)) return false;
+    const size_t n = own.frames.n;
+    if (!own.looped && n > 1) {
+        own.frames = member_copies(m, own.frames);
+        const Pose first = member_copy(m, own.frames.p[0]);
+        for (size_t i = 0; i < n; i++) {
+            const float t = (float)i / own.fps, far = leastf(t, (float)(n - 1 - i) / own.fps), by = soft01f(clamp01f(far / 0.35f));
+            for (size_t j = 0; j < first.n; j++) AT(own.frames.p[i], j) = trs_mix(&first.p[j], &AT(own.frames.p[i], j), by);
+        }
+    }
+    keep(k, &own);
+    return true;
+}
 static Floats face_copy(Mem *m, Floats was) { Floats o = {0}; SIZED(m, o, was.n); copy(o.p, was.p, was.n * sizeof(float)); return o; }
 /// A row of bones: its first act makes the clip, one more on the same row goes on from there, and on another row, or with a time of its own, it is laid over what there is.
 static bool serpents(Making *k, size_t nth, const char **why) {
@@ -218,6 +242,13 @@ static bool making(Making *k, size_t nth, const char **why) {
     if (a->is == ACT_PLAY) return (nth && acts.p[nth - 1].a.is == ACT_PLAY) || plays(k, nth, why);
     if (a->is == ACT_SERPENT) return serpents(k, nth, why);
     if (a->is == ACT_GRAB && before_all(acts, nth)) breathes(k);
+    if (a->is == ACT_WIELD) {
+        const RWield *w = a->wield;
+        if (before_all(acts, nth) && !stands(k, w, why)) return false;
+        stage_give(m, &k->c, &k->stage);
+        return wield_lay(m, f, &k->c, w, why);
+    }
+    if (a->is == ACT_LOW && k->is) return low_lay(m, f, &k->c, &a->low, why);
     if (a->is == ACT_POLISH && a->polish->how == POLISH_HOW_BLEND) {
         if (k->is) { *why = "blend() makes the whole clip: give the clip no length, and let nothing come before"; return false; }
         const Clip *of[2];
@@ -272,7 +303,7 @@ bool made_clip(Mem *m, const Figure *f, const RClipRecipe *r, const Stage *stage
     stage_give(m, &c, &k.stage);
     float fist = 0.f;
     bool acted = false;
-    for (size_t i = 0; i < r->acts.n; i++) acted |= r->acts.p[i].a.is == ACT_PLAY;
+    for (size_t i = 0; i < r->acts.n; i++) acted |= r->acts.p[i].a.is == ACT_PLAY || r->acts.p[i].a.is == ACT_WIELD;
     for (size_t i = 0; i < r->acts.n; i++) {
         if (r->acts.p[i].a.is != ACT_WALK) continue;
         Beats legs;

@@ -215,6 +215,50 @@ static bool renamed(Bound *b, const CallKit *k, Text *to) {
     }
     return true;
 }
+/// A gun in a hand as it is on its own: its bones under a socket that lies as it does (its muzzle to -Y, up +Z), so that all that moves on it
+/// moves there too; the other hand goes where it is held besides.
+static void holds_gun(Bound *b, CallFigure figure, const RGun *g) {
+    Star *s = b->s; Mem *m = store(s)->m; const CallKit *kit = held(got(b, "weapon"), &call_KIT); Text *to = star_room(s, (kit->parts.n + 1) * sizeof *to);
+    bool one = has(b, "both") && !flag(b, "both", true);
+    if (has(b, "hand") && !IS(text(b, "hand", ""), "right")) star_fail(s, "hold(): a gun is held by the right hand, the left one goes under it");
+    if (BAD || !renamed(b, kit, to)) return;
+    RFigureRecipe *r = figure(s, got(b, "figure")); RSpan at = here(s);
+    if (!r) return;
+    RBoneRecipes bones = forge_gun_bones(m, g, at); ForgeStuffs of = forge_gun_stuffs(m, g); D3 off, butt;
+    const Text socket = T("grip_r");
+    ADD(r->bones, (RBoneRecipe){.name = socket, .at = {.is = SPOT_ON, .on = T("hand_r")}, .parent = {true, T("hand_r")}, .socket = true, .span = at});
+    for (size_t i = 0; i < bones.n; i++) {
+        RBoneRecipe x = bones.p[i]; D3 a = x.at.at;
+        if (!x.parent.is) continue;                                          // the gun's own root is the socket
+        if (IS(x.parent.v, "gun")) x.parent.v = socket;
+        if (x.at.is == SPOT_AT) { x.at.is = SPOT_ON; x.at.on = SAY("grip_r+%.*s,%.*s,%.*s", TX(forge_real(m, a.c[0])), TX(forge_real(m, a.c[1])), TX(forge_real(m, a.c[2]))); }
+        else if (x.at.on.n > 4 && !memcmp(x.at.on.p, "gun+", 4)) x.at.on = SAY("grip_r+%.*s", (int)x.at.on.n - 4, x.at.on.p + 4);
+        ADD(r->bones, x);
+    }
+    for (size_t i = 0; i < of.n; i++) {
+        RGun own = *g; Text joint = recipe_words(of.p[i].joint), mat = recipe_words(of.p[i].mat);
+        own.only = (RTextOpt){true, joint};
+        RShape shape = solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_FORGED, .forged = {{.is = FORGED_THING_GUN, .gun = NEW(RGun, own)}, of.p[i].part}})});
+        for (size_t k = 0; k < kit->parts.n; k++) if (recipe_alike(kit->parts.p[k].name, mat)) { mat = to[k]; break; }
+        ADD(r->parts, (RWorn){.part = {.shape = shape, .mat = mat, .xf = xf_none(), .uv = recipe_uv(&shape), .uvscale = 1., .span = at}, .on = NEW(RSpot, (RSpot){.is = SPOT_ON, .on = socket}), .bone = {true, IS(joint, "gun") ? socket : joint}, .with = i > 0});
+    }
+    RD3Opt trigger = {0};
+    for (size_t i = 0; i < bones.n; i++) if (IS(bones.p[i].name, "trigger") && bones.p[i].at.is == SPOT_AT) { const D3 a = bones.p[i].at.at; trigger = (RD3Opt){true, d3(a.c[0], a.c[1] - .003, a.c[2] - .012)}; }
+    // A straight stock is taken behind the trigger and not where its middle is.
+    const bool back = trigger.is && trigger.v.c[1] < -.070;
+    ADD(r->holds, (RHoldRecipe){.at = {back, d3(0., trigger.v.c[1] + .090, trigger.v.c[2] - .004)}, .hand = T("hand_r"), .what = {true, socket}, .kind = {true, GRIP_KIND_PISTOL}, .axis = {true, back ? d3(0., -.18, .98) : d3(0., .3, .95)}, .ahead = {true, d3(0., -1., 0.)}, .trigger = trigger, .roll = back ? 41. : 32., .seat = true, .span = at});
+    if (forge_gun_spot(m, g, "butt", &butt, NULL)) ADD(r->bones, (RBoneRecipe){.name = T("butt"), .at = {.is = SPOT_ON, .on = SAY("grip_r+0,%.*s,%.*s", TX(forge_real(m, butt.c[1])), TX(forge_real(m, butt.c[2])))}, .parent = {true, socket}, .socket = true, .span = at});
+    const char *bone = NULL;
+    if (one || !forge_gun_spot(m, g, "grip_off", &off, &bone)) return;
+    RHoldRecipe h = {.hand = T("hand_l"), .what = {true, socket}, .at = {true, off}, .kind = {true, GRIP_KIND_POWER}, .axis = {true, d3(0., -1., 0.)}, .ahead = {true, d3(-1., 0., 0.)}, .roll = 37., .seat = true, .span = at};
+    // One short enough for a hand is held by the same grip, the fingers of the left over those of the right.
+    if (off.c[1] > -.12) { h.at.v = d3(0., -.03, -.045); h.axis.v = d3(0., .3, .95); h.roll = -90.; }
+    // On a pump, or a barrel that tips, it goes along with that.
+    else for (size_t i = 0; i < bones.n; i++) if (bones.p[i].at.is == SPOT_AT && bones.p[i].parent.is && !IS(bones.p[i].name, "gun") && recipe_is(bones.p[i].name, bone)) { h.what.v = bones.p[i].name; h.at.v = dsub(off, bones.p[i].at.at); }
+    // By the near end of a fore end that is far out: no arm is longer.
+    if (off.c[1] < -.40) h.at.v.c[1] += .050;
+    ADD(r->holds, h);
+}
 const char *const call_HOLD[6] = {"figure", "weapon", "hand", "both", "mats", "at"};
 static V3 single(D3 a) { return v3((float)a.c[0], (float)a.c[1], (float)a.c[2]); }
 /// A solid of the recipe's own, a bat, a racket, an oar, or some by what each is of, {"Frame": a, "String": b}, as a kit: held at `at`, its handle along z there,
@@ -241,7 +285,10 @@ static Val own_thing(Bound *b, Val v, ForgeWeapon *w) {
 }
 void call_hold(Bound *b, CallFigure figure) {
     static const char *const HANDS[] = {"right", "left"};
-    Star *s = b->s; Val f = got(b, "figure"), v = got(b, "weapon"); Xf xf = xf_none(); ForgeWeapon w = {0}; const bool plain = held(v, &call_SOLID) || v.kind == V_DICT; if (plain) v = own_thing(b, v, &w);
+    Star *s = b->s; Val f = got(b, "figure"), v = got(b, "weapon"); Xf xf = xf_none(); ForgeWeapon w = {0};
+    const RForgedThing *gun = forged_in(v, FORGED_THING_GUN);
+    if (gun) { holds_gun(b, figure, gun->gun); return; }
+    const bool plain = held(v, &call_SOLID) || v.kind == V_DICT; if (plain) v = own_thing(b, v, &w);
     if (BAD) return;
     const RArm own_ = {.weapon = T("thing")}, *arm = plain ? &own_ : weapon(b, "hold()", &xf);
     if (!arm) return;
@@ -279,7 +326,7 @@ void call_hold(Bound *b, CallFigure figure) {
     RFigureRecipe *r = figure(s, f); RSpan at = here(s);
     if (!r) return;
     // What is brought into the palm comes from its own side, and a shield is on the other: it is put where the palm is.
-    Mem *m = store(s)->m; Text x = forge_real(m, shield ? strapped ? 0.020 : 0.035 * side : 0.), z = forge_real(m, shield ? -0.077 : 0.);
+    Mem *m = store(s)->m; Text x = forge_real(m, shield ? strapped ? 0.037 : 0.035 * side : 0.), z = forge_real(m, shield ? strapped ? -0.076 : -0.077 : 0.);
     ADD(r->bones, (RBoneRecipe){.name = recipe_words(socket), .at = {.is = SPOT_ON, .on = SAY("%s+%.*s,0,%.*s", hand, TX(x), TX(z))}, .parent = {true, recipe_words(hand)}, .socket = true, .span = at});
     for (size_t i = 0; i < kit->parts.n; i++) {
         const RShape *shape = &kit->parts.p[i].shape;
