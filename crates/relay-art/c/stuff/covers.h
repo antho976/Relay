@@ -31,5 +31,9 @@ static const CoverReady READY[] = {
     {"pine bark", "pine bark", NULL, 2., 1, {{"moss", "#4d5a22", 1.3, {{0.35, 0.85}}, 0.25, 1.2, 0.35, 0., 0.}}, {0., 5., 0., 0.35, 0.25, 0.8}, "#4a453d"},
     {"mossy bark", "oak bark", NULL, 2.15, 1, {{"moss", "#4d5a22", 1.3, {{-0.16, 0.55}}, 0.62, 1.5, 0.7, 0., 0.}}, {0., 5., 0., 0.4, 0.3, 0.85}, "#4a453d"},
     {"dark bark", "oak bark", "#4a423b", 2.15, 1, {{"moss", "#4d5a22", 1.3, {{0.3, 0.9}}, 0.3, 2., 0.3, 0., 0.}}, {0., 5., 0., 0.4, 0.4, 0.8}, "#4a453d"},
+    {"bare mud", "bare mud", NULL, 1.5, 0, {{0}}, {0., 5., 0., 0.55, 0.1, 0.35}, "#33281d"},
+    {"bare sand", "bare sand", NULL, 1.2, 0, {{0}}, {0., 5., 0., 0.35, 0.05, 0.25}, "#8d7a5c"},
+    {"fresh snow", "fresh snow", NULL, 1.6, 0, {{0}}, {0., 5., 0., 0.25, 0., 0.}, "#b9c2cc"},
+    {"bare earth", "bare earth", NULL, 1.5, 0, {{0}}, {0., 5., 0., 0.65, 0.2, 0.45}, "#33281d"},
 };
-const char *const cover_names[COVER_KINDS] = {"pine bark", "cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark"};
+const char *const cover_names[COVER_KINDS] = {"pine bark", "cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark", "bare mud", "bare sand", "fresh snow", "bare earth"};

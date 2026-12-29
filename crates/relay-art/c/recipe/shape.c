@@ -75,6 +75,7 @@ static const char *water_part(const RGrownWater *w, uint8_t part, bool round) {
 }
 bool recipe_watery(const RShape *s, bool *falls) {
     const RGrown *g = recipe_grown(s);
+    if (g && g->what.is == GROWN_KIND_GROUND && g->part == 1) { *falls = false; return true; }
     if (!g || g->what.is != GROWN_KIND_WATER) return false;
     const char *n = water_part(g->what.water, g->part, true);
     *falls = !strcmp(n, "Falls");
@@ -82,6 +83,7 @@ bool recipe_watery(const RShape *s, bool *falls) {
 }
 const char *recipe_stony(const RShape *s) {
     const RGrown *g = recipe_grown(s);
+    if (g && g->what.is == GROWN_KIND_GROUND && !g->part) { Text k = g->what.ground->kind; return recipe_is(k, "mud") ? "bare mud" : recipe_is(k, "sand") ? "bare sand" : recipe_is(k, "snow") ? "fresh snow" : "bare earth"; }
     if (!g || g->what.is != GROWN_KIND_WATER || strcmp(water_part(g->what.water, g->part, false), "Stone") != 0) return NULL;
     return g->what.water->is == GROWN_WATER_OF ? "river rock" : "travertine";
 }
@@ -90,7 +92,7 @@ bool recipe_large(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     if (!g) return false;
     switch (g->what.is) {
-        case GROWN_KIND_LAND: case GROWN_KIND_WATER: case GROWN_KIND_MASSIF: case GROWN_KIND_HOUSE: case GROWN_KIND_GOTHIC: return true;
+        case GROWN_KIND_LAND: case GROWN_KIND_WATER: case GROWN_KIND_GROUND: case GROWN_KIND_MASSIF: case GROWN_KIND_HOUSE: case GROWN_KIND_GOTHIC: return true;
         case GROWN_KIND_TREE: return g->what.tree.high > 20.;
         case GROWN_KIND_CASTLE: return most(g->what.castle->size.c[2], g->what.castle->size.c[0]) > 20.;
         case GROWN_KIND_RUIN: for (size_t i = 0; i < g->what.ruin.of.n; i++) if (recipe_large(&g->what.ruin.of.p[i])) return true; return false;
@@ -111,7 +113,7 @@ static bool keeps(const ROp *o) {
         case OP_FOLLOW: return kept(&o->follow.of);
         case OP_WRAP: return kept(&o->wrap.of);
         case OP_FIT: return kept(&o->fit.of);
-        case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF;
+        case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF && !(o->grown.what.is == GROWN_KIND_GROUND && o->grown.what.ground->fine);
         default: return false;
     }
 }
@@ -159,7 +161,7 @@ bool recipe_is_fine(const RShape *s) {
     const RSolid *o = solid(s);
     if (!o) return false;
     if (o->is == SOLID_SCULPT) return true;
-    if (o->is == SOLID_MODEL) return o->model->is == OP_ADOPT || o->model->is == OP_CLAY || o->model->is == OP_FORM || (o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF));
+    if (o->is == SOLID_MODEL) return o->model->is == OP_ADOPT || o->model->is == OP_CLAY || o->model->is == OP_FORM || (o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF || (o->model->grown.what.is == GROWN_KIND_GROUND && o->model->grown.what.ground->fine)));
     if (o->is == SOLID_MIX) for (size_t i = 0; i < o->mix.with.n; i++) if (recipe_is_fine(&o->mix.with.p[i])) return true;
     return o->is != SOLID_FEWER && under(o) && recipe_is_fine(under(o));
 }
@@ -169,6 +171,7 @@ RU32Opt recipe_usual(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     if (!g) return (RU32Opt){0};
     if (g->what.is == GROWN_KIND_MASSIF) return (RU32Opt){true, 160000};
+    if (g->what.is == GROWN_KIND_GROUND) return g->what.ground->fine ? (RU32Opt){true, g->what.ground->tris} : (RU32Opt){0};
     if (g->what.is != GROWN_KIND_ROCK) return (RU32Opt){0};
     Text k = g->what.rock.kind;
     return (RU32Opt){true, recipe_is(k, "pebble") ? 1200 : recipe_is(k, "cliff") ? 18000 : recipe_is(k, "layered") ? 8000 : recipe_is(k, "boulder") ? 12000 : 6000};

@@ -3,7 +3,7 @@
 #pragma once
 #include "recipe/recipe.h"
 
-enum { COVER_KINDS = 31, COVER_LAID = 3, COVER_MOST = 4 };      // the most stuffs one cover has
+enum { COVER_KINDS = 35, COVER_LAID = 3, COVER_MOST = 4 };      // the most stuffs one cover has
 extern const char *const cover_names[COVER_KINDS];
 typedef struct { const char *of, *color; double metres; D2 up; double share, patch, low, bed, path; } CoverOver;
 /// A ready one: what it is of, in which colour (NULL: its own) and how large; what lies on it; bands, band, streaks, uneven, wear, dirt.

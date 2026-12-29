@@ -46,7 +46,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             RGrown g = o->grown;
             if (op->other.level) g.level = op->other.level;
             WorldNeeds world = make_world(n, by->threads);
-            return room_grow(mem, &g, &world, out);
+            return g.what.is == GROWN_KIND_GROUND ? trod_grow(mem, &g, &world, out) : room_grow(mem, &g, &world, out);
         }
         case R_OP_FORGED: return make_forged(&writer, mem, &o->forged, &n->crafts->robots, &n->crafts->mem, &n->crafts->lock, by->threads, out);
         case R_OP_TIED: {

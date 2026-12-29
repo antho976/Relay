@@ -24,6 +24,9 @@ p.strew({pine: 3, bush: 1}, n=900) over the ground: an asset, a list, or shares.
   on=, near=, off= name what was put or strewn before: moss on strewn boulders, leaves near={oak: 5}  sight=tower: none hides it from the eye
   tint=.15 how much one differs from the next  tumble=True lies any way up  seed=
 p.sky("cumulus", sun=(40, 25), air="valley")  its sky, light and air: art_spec("sky")
+Soft ground that gives way (footprints, tracks, ruts, puddles, things half sunk):
+world.ground("mud"|"sand"|"snow"|"earth", size=(3, 3), wet=.7, pressed=[{"boot": [(-1, 0), (1, .2)], "deep": 1}, {"cart": [..]}, stone], water=-.03, on=land, at=, tris=, seed=)
+  a line walked, or steps (x, y, degrees); stride width size out; a solid presses as it lies; on=: its at= is there, p.put(it)
 render("valley", size=(1920, 1080))  sees the place by its eye under its sky, unless it says of=, camera= or light=
 render("oak", camera={"on": "SM_Oak", "near": 9, "tilt": 4, "lens": 32})  {"from": (x, y), "to": (x, y), "up": 1.7} stands on the ground
 Strewn things are copies: a hundred thousand cost little more than one. Grass by per_m2 with far= and thin=.

@@ -472,24 +472,35 @@ CALL(do_done) {
     RAssetRecipe *to = call_asset(s, self); RSpan span = here(s);
     // A building nothing is said of is one that can be walked into.
     for (size_t i = 0; i < to->parts.n && !told; i++) if (recipe_open(&to->parts.p[i].shape)) { d.collide.is = COLLIDE_MESH; break; }
+    // Soft ground is walked on as if it were even; on a land, that is what is walked on.
+    for (size_t i = 0; i < to->parts.n && !told && !to->hulls.n; i++) {
+        const RGrown *g = recipe_grown(&to->parts.p[i].shape);
+        if (!g || g->what.is != GROWN_KIND_GROUND) { d.collide.is = COLLIDE_HULL; break; }
+        d.collide.is = g->what.ground->on ? COLLIDE_NO : COLLIDE_BOXES;
+    }
+    if (d.collide.is == COLLIDE_BOXES && !told && !to->hulls.n) for (size_t i = 0; i < to->parts.n; i++) {
+        const RGrown *g = recipe_grown(&to->parts.p[i].shape); const Xf low = xf_at(d3(0., 0., -0.1), d3(0., 0., 0.));
+        if (!g->part) ADD(to->hulls, (RHullBox){d3(g->what.ground->size.c[0], g->what.ground->size.c[1], 0.2), xf_after(&to->parts.p[i].xf, &low)});
+    }
     if (to->done) STOP("%t is already done()", to->name);
     if (d.collide.is == COLLIDE_BOXES && !to->hulls.n) warn(s, span, joined(s, to->name, " has collide=\"boxes\" but no hull() boxes, so it gets no collision"), "add a.hull(size, at) before done(), or use collide=\"hull\"");
     if (!has(&b, "ao")) for (size_t i = 0; i < to->parts.n; i++) d.ao = most(d.ao, recipe_shade(&to->parts.p[i].shape));
     if (!to->parts.n) warn(s, span, joined(s, to->name, " has no parts"), "add shapes before done()");
     // What is sculpted shares out how fine it is.
-    uint32_t fine = 0; RU32Opt own; bool grown = to->parts.n > 0, tree = false;
+    uint32_t fine = 0; RU32Opt own; bool grown = to->parts.n > 0, tree = false, ground = false;
     for (size_t i = 0; i < to->parts.n; i++) {
         const RShape *p_ = &to->parts.p[i].shape;
         fine += recipe_fine(p_, &own);
         grown = grown && recipe_grown(p_);
         tree = tree || recipe_leafy(p_);
+        const RGrown *g = recipe_grown(p_); ground = ground || (g && g->what.is == GROWN_KIND_GROUND);
     }
     if (fine > 1) for (size_t i = 0; i < to->parts.n; i++) to->parts.p[i].shape = recipe_shared(store(s)->m, &to->parts.p[i].shape, fine);
     settled(s, &to->parts, d.tris);
     // Whether a file is so fine that it is thinned is known once it is read (make/own.c), and said then.
     bool filed = false;
     for (size_t i = 0; i < to->parts.n; i++) filed |= recipe_filed(&to->parts.p[i].shape);
-    if (d.tris.is && !fine && !filed) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
+    if (d.tris.is && !fine && !filed && !ground) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
         grown && tree ? "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away"
         : grown ? "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part"
         : "leave tris= out: a prop keeps what its solids are made with; .fewer(tris=) thins one solid, done(lods=\"auto\") makes sparser ones for far away (ground says it to world.terrain(tris=))");

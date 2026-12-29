@@ -4,6 +4,7 @@
 #include "make/all.h"
 #include "make/make.h"
 #include "room/room.h"
+#include "trod/trod.h"
 #include "solid/hull.h"
 #include "paint/bake.h"
 #include <stdio.h>
