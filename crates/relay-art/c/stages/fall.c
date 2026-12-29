@@ -112,6 +112,8 @@ static void fallen(Mem *m, const StagesOf *of, const StagesHow *how, const Stage
     Reals born = {0};
     for (size_t i = 0; i < of->mats.n; i++) PUSH(&own, mats, of->mats.p[i]);
     const D3 heart = dmul(dadd(wide(bits->lo), wide(bits->hi)), 0.5);
+    // The world keeps where it lies: one made in the loop would be gone with its round.
+    static const Convexes none = {0};
     for (size_t i = 0; i < bits->all.n; i++) {
         const StagesBit *b = &bits->all.p[i];
         PUSH(&own, now, b->dust || shaped(how, b) ? NONE : HERE);
@@ -121,7 +123,7 @@ static void fallen(Mem *m, const StagesOf *of, const StagesHow *how, const Stage
             const Mesh less = smaller(&own, b, least(bits->size * 0.004, 0.02));
             f.t = thing_new(&own, "bit", &less, mats, &(PhMade){0}, b->when > how->steps ? 3 : 1, of->threads);
         }
-        PhBody body = f.t && f.t->heft.mass > 0. && f.t->shapes.n ? thing_body(&own, f.t, "bit", DPOSE_HERE) : phbody_fixed(&own, "none", &(const Convexes){0}, DPOSE_HERE);
+        PhBody body = f.t && f.t->heft.mass > 0. && f.t->shapes.n ? thing_body(&own, f.t, "bit", DPOSE_HERE) : phbody_fixed(&own, "none", &none, DPOSE_HERE);
         f.free = body.mass > 0.;
         f.mass = body.mass;
         body.mass = 0.;

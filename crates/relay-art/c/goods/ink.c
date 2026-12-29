@@ -212,11 +212,15 @@ void litho_ink_lines(Ink *k, int which, size_t from, double x0, double y0, doubl
 }
 void litho_ink_hand(Ink *k, int which, size_t from, double x0, double y0, double x1, double y1, double size, D3 c, double cover) {
     // Joined up: each letter a few strokes of a wave whose height goes by the letter, so that it is somebody's hand and no print.
+    // Each word's strokes go when it is written: on a thing a thousand times as wide as high there are tens of thousands.
+    Mem word, *const all = k->m;
     size_t at = from;
     for (double y = y0 + size; y <= y1; y += size * 2.3) {
         const double lean = NEXT_(k->d) * .012 - .006; double x = x0 + NEXT_(k->d) * size * .6;
         while (x < x1 - size * 2.) {
             const LithoWord w = nth(which, at++); D2s l = {0};
+            mem_open(&word);
+            k->m = &word;
             for (size_t i = 0; i < w.n; i++) {
                 const char ch = w.p[i]; const bool tall = strchr("bdfhklt", ch) || (ch >= 'A' && ch <= 'Z'), deep = strchr("gjpqyf", ch); const double s = size * .5, wob = NEXT_(k->d) * .12;
                 if (ch == ',' || ch == '.') break;
@@ -236,6 +240,8 @@ void litho_ink_hand(Ink *k, int which, size_t from, double x0, double y0, double
                 for (size_t i = 0; i < fine.n; i++) PUSH(k->m, q, d2(fine.p[i].c[0], fine.p[i].c[1]));
                 litho_ink_path(k, q.p, q.n, most(size * .075, 1.1 / (double)k->h), false, c, cover);
             }
+            mem_close(&word);
+            k->m = all;
             x += size * .55;
         }
     }
