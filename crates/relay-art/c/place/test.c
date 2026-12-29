@@ -59,8 +59,14 @@ static Came lain(Mem *m, const CallHelp *help, const char *text, unsigned thread
         PUSH(m, glows, (PlaceGlow){v3(i % 3 ? 0.f : 20.f, 3.f, 1.f), false});
         if (o->mesh.at.n < 4000) PUSH(m, shine, (PlaceShine){a->name, stead_lamps(m, &o->mesh, &glows, threads)});
     }
-    PlaceNeeds needs = {&mades, built, &SKY, &world, threads}; PlaceLaid out; PlaceWrong bad;
-    if (!stead_lay(m, r, &needs, &out, &bad)) c.h = more(c.h, bad.message.p, bad.message.n);
+    PlaceNeeds needs = {&mades, built, &SKY, &world, threads}; PlaceLaid out; PlaceWrong bad; Mem laid;
+    mem_open(&laid);
+    const bool lies = stead_lay(&laid, r, &needs, &out, &bad);
+    // What is left of the laying is where everything stands: not the trees of all that stands there, ten times as large as it.
+    size_t rows = 0;
+    for (size_t i = 0; lies && i < out.strewn.n; i++) rows += out.strewn.p[i].twins.cap * sizeof *out.strewn.p[i].twins.p;
+    if (mem_held(&laid) > rows + (1 << 20)) { printf("%s\n%zu bytes are held, %zu of them copies\n", text, mem_held(&laid), rows); give_up("a place that is laid holds what it was laid with"); }
+    if (!lies) c.h = more(c.h, bad.message.p, bad.message.n);
     else {
         // The sky is held elsewhere: here a place is written without one.
         PlaceFiles files; JsonOut o = json_out(m, false);
@@ -72,6 +78,7 @@ static Came lain(Mem *m, const CallHelp *help, const char *text, unsigned thread
         for (size_t i = 0; i < out.placed.n; i++) c.h = more(more(c.h, &out.placed.p[i].at, sizeof(D3)), &out.placed.p[i].rot, sizeof(D3));
         for (size_t i = 0; i < out.strewn.n; i++) c.twins += out.strewn.p[i].twins.n;
     }
+    mem_close(&laid);
     return c;
 }
 /// What lies on stones and boughs by itself takes a picture of each stuff: c/make's test has that.

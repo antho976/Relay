@@ -265,10 +265,10 @@ static bool named(Laying *l, const RStrew *s, const RTextReals *list, const char
     }
     return true;
 }
-bool stead_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *turf, const LieList *things, size_t left, TwinRows *out) {
-    Mem *m = l->m;
+/// `m`: what it works with, which goes when it is done.
+static bool strewn_in(Laying *l, Mem *m, const RStrew *s, const Nameds *copies, const RCover *turf, const LieList *things, size_t left, TwinRows *out) {
     Strewing w = {.l = l, .s = s, .turf = turf, .things = things, .shares = -0.};
-    SIZED(m, *out, s->things.n);
+    SIZED(l->m, *out, s->things.n);
     for (size_t i = 0; i < l->there.n; i++) {
         const Stood *t = &l->there.p[i]; bool land = recipe_alike(t->mesh, l->place->land);
         if ((land && !s->on.n) || lie_in(&s->on, t->mesh)) PUSH(m, w.on, *t);
@@ -287,7 +287,7 @@ bool stead_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover 
         Stoods some = all_of(l, s->sight.p[i]);
         if (!some.n) return stead_bad(l, &s->span, "put() it first: sight= is what is put and must be seen", "strew() sight=%.*s, which was not put there", (int)s->sight.p[i].n, s->sight.p[i].p);
         for (size_t k = 0; k < some.n; k++) {
-            size_t many = some.p[k].own->tris.n, step = many ? (many - 1) / 4000 + 1 : 1;
+            size_t many = some.p[k].own->many, step = many ? (many - 1) / 4000 + 1 : 1;
             V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = mul(lo, -1.f);
             for (size_t j = 0; j < many; j += step) { V3 q = stead_tri(&some.p[k], j).p[0]; lo = lower(lo, q); hi = upper(hi, q); }
             double x = (double)(lo.c[0] + hi.c[0]) / 2. - w.eye->at.c[0], y = (double)(lo.c[1] + hi.c[1]) / 2. - w.eye->at.c[1];
@@ -303,7 +303,7 @@ bool stead_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover 
         PUSH(m, w.round, b);
     }
     for (size_t k = 0; k < w.on.n; k++) {
-        size_t many = w.on.p[k].own->tris.n; Reals area = {0};
+        size_t many = w.on.p[k].own->many; Reals area = {0};
         SIZED(m, area, many);
         w.g = &w.on.p[k]; w.area = area.p;
         share(many, 4096, l->needs->threads, bearing, &w);
@@ -315,7 +315,7 @@ bool stead_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover 
         const Many *c = copies_of(copies, s->on.p[i]);
         if (!c) continue;
         Reals sums = {0}; double all = 0.;
-        for (size_t k = 0; k < c->own->tris.n; k++) { all += (double)len(side_of(&c->own->tris.p[k])) / 2.; PUSH(m, sums, all); }
+        for (size_t k = 0; k < c->own->many; k++) { const Tri3 t = own_tri(c->own, k); all += (double)len(side_of(&t)) / 2.; PUSH(m, sums, all); }
         for (size_t k = 0; k < c->xfs.n; k++) {
             bool in = !s->far.is;
             for (size_t e = 0; e < w.eyes.n && !in; e++) in = hypot((double)c->balls.p[k].at.c[0] - w.eyes.p[e].at.c[0], (double)c->balls.p[k].at.c[1] - w.eyes.p[e].at.c[1]) < s->far.v.c[1] + (double)c->balls.p[k].r;
@@ -376,10 +376,17 @@ bool stead_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover 
                 stead_net_put(m, &net, at);
                 PUSH(m, taken, (Ball){p, g});
             }
-            PUSH(m, AT(*out, f->kind), f->twin);
+            PUSH(l->m, AT(*out, f->kind), f->twin);
             if (++n >= want) return true;
         }
         if (!s->n.is && n >= most_) return stead_bad(l, &s->span, "a smaller per_m2, or far= and thin=", "strew() comes to more than the %d million copies a place holds", PLACE_MOST / 1000000);
     }
     return true;
+}
+bool stead_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *turf, const LieList *things, size_t left, TwinRows *out) {
+    Mem own;
+    mem_open(&own);
+    const bool fine = strewn_in(l, &own, s, copies, turf, things, left, out);
+    mem_close(&own);
+    return fine;
 }

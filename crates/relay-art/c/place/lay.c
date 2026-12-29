@@ -39,16 +39,28 @@ const Own *stead_own(Laying *l, Text mesh, const PlaceBuilt *b) {
     Flags out = {0}; bool any = false;
     for (size_t i = 0; i < b->mats.n; i++) { uint8_t w = lie_in(&l->wet, b->mats.p[i]); PUSH(l->m, out, w); any |= w; }
     if (slot && slot->data.kind != OF_U32) slot = NULL;
-    Own o = {0};
-    for (size_t t = 0; t + 2 < of->corners.n; t += 3) {
-        if (any && slot && t / 3 < slot->data.u32.n && slot->data.u32.p[t / 3] < out.n && out.p[slot->data.u32.p[t / 3]]) continue;
-        PUSH(l->m, o.tris, (Tri3){{AT(of->at, of->corners.p[t]), AT(of->at, of->corners.p[t + 1]), AT(of->at, of->corners.p[t + 2])}});
+    Own o = {.mesh = of, .many = of->corners.n / 3};
+    if (any && slot) {
+        Ids left = {0};
+        for (size_t t = 0; t < o.many; t++) if (!(t < slot->data.u32.n && slot->data.u32.p[t] < out.n && out.p[slot->data.u32.p[t]])) PUSH(l->m, left, (uint32_t)t);
+        if (left.n < o.many) { o.which = left; o.many = left.n; }
     }
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = mul(lo, -1.f);
     for (size_t i = 0; i < of->at.n; i++) { lo = lower(lo, of->at.p[i]); hi = upper(hi, of->at.p[i]); }
     o.mid = mul(add(lo, hi), 0.5f);
     for (size_t i = 0; i < of->at.n; i++) o.far = mostf(o.far, len(sub(of->at.p[i], o.mid)));
-    o.tree = bvh_wide_over(l->m, o.tris, l->needs->threads);
+    // A place asks for all its trees at once, so each is kept as large as it is and no larger.
+    Mem own;
+    mem_open(&own);
+    Tri3s tris = {0};
+    SIZED(&own, tris, o.many);
+    for (size_t i = 0; i < o.many; i++) tris.p[i] = own_tri(&o, i);
+    const Wide tree = bvh_wide_over(&own, tris, l->needs->threads);
+    SIZED(l->m, o.tree.nodes, tree.nodes.n);
+    copy(o.tree.nodes.p, tree.nodes.p, tree.nodes.n * sizeof *tree.nodes.p);
+    SIZED(l->m, o.tree.leaves, tree.leaves.n);
+    copy(o.tree.leaves.p, tree.leaves.p, tree.leaves.n * sizeof *tree.leaves.p);
+    mem_close(&own);
     Owns box = {0};
     PUSH(l->m, box, o);
     PUSH(l->m, l->owns, (Stood){mesh, box.p, xf_none()});
@@ -217,8 +229,8 @@ static const Stood *stood_there(const Laying *l, Text n, bool last) {
 static bool put_under(Laying *l, const RPlacePut *p, const PlaceBuilt *b, double *z) {
     Text of = p->high.under; const Stood *o = stood_there(l, of, false);
     if (!o) return stead_bad(l, &p->span, "put() it first", "%.*s is not there", SAID(of));
-    float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX}, least_ = FLT_MAX; const Tri3s *t = &o->own->tris;
-#define CORNERS(q) for (size_t i_ = 0; i_ < t->n * 3; i_++) for (const V3 *q = &t->p[i_ / 3].p[i_ % 3]; q; q = NULL)
+    float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX}, least_ = FLT_MAX; const Own *t = o->own;
+#define CORNERS(q) for (size_t i_ = 0; i_ < t->many * 3; i_++) for (const Tri3 q_ = own_tri(t, i_ / 3), *w_ = &q_; w_; w_ = NULL) for (const V3 *q = &q_.p[i_ % 3]; q; q = NULL)
     CORNERS(q) { for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], q->c[k]); hi[k] = mostf(hi[k], q->c[k]); } least_ = leastf(least_, q->c[2]); }
     float near = (hi[0] - lo[0]) * 0.02f, mid = 0.f, best = 0.f; Floats rim = {0};
     CORNERS(q) if (q->c[0] < lo[0] + near || q->c[0] > hi[0] - near || q->c[1] < lo[1] + near || q->c[1] > hi[1] - near) PUSH(l->m, rim, q->c[2]);
@@ -364,7 +376,7 @@ static bool strewn(Laying *l, const RStrew *s, size_t *all) {
     for (size_t i = 0; land && !s->height.is && i < land->parts.n && !high; i++) { const RGrownKind *k = place_kind(&land->parts.p[i], GROWN_KIND_LAND); if (k && k->land.high > 120. && !recipe_is(k->land.kind, "canyon")) high = &k->land; }
     if (high) {
         float low = FLT_MAX; const Stood *t = &l->there.p[0];
-        for (size_t i = 0; i < t->own->tris.n; i++) low = leastf(low, t->own->tris.p[i].p[0].c[2]);
+        for (size_t i = 0; i < t->own->many; i++) low = leastf(low, own_tri(t->own, i).p[0].c[2]);
         line = low + (float)t->xf.m[2][3] + 0.42f * (float)high->high;
     }
     for (size_t i = 0; i < things.n; i++) {
@@ -577,7 +589,7 @@ static void tell_put(Laying *l, Text put_, Text note) {
     json_close(&o, '}');
     PUSH(l->m, l->out->said, (Text){(const char *)o.to.p, o.to.n});
 }
-bool stead_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong) {
+static bool laid_in(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong) {
     const RPlace *p = r->place;
     if (!p) give_up("a recipe without a place is to be laid");
     *out = (PlaceLaid){0}; *wrong = (PlaceWrong){0};
@@ -622,4 +634,12 @@ bool stead_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out
     out->open = open_(l);
     stead_told(l);
     return true;
+}
+/// The trees of all that stands there go when it is laid.
+bool stead_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong) {
+    Mem own;
+    mem_open(&own);
+    const bool fine = laid_in(&own, r, needs, out, wrong);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*wrong));
+    return fine;
 }
