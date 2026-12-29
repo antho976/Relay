@@ -57,7 +57,7 @@ static bool herded(Mem *m, const RoughAsk *a, Herded *o, const char **why) {
 }
 
 // ---- where things are
-typedef struct { Mem *m; const Herded *k; RoughSpots *out; } Naming;
+typedef struct { Mem *m; const Herded *k; RoughSpots *out; FleshField flesh; } Naming;
 static V3 there(const Herded *k, const char *bone, V3 at) { size_t b = limber_bone(&k->b, bone); return b == NO_BONE ? at : limber_at(&k->b, b, at); }
 static void spot(const Naming *n, const char *name, const char *bone, V3 at) { rough_spot(n->m, n->out, name, there(n->k, bone, at), false); }
 /// On both sides, each with its own bone.
@@ -68,6 +68,17 @@ static void spots(const Naming *n, const char *name, const char *bone, V3 at) {
         snprintf(a[1], sizeof a[1], strchr(bone, '*') ? "%.*s%c" : "%.*s", (int)strcspn(bone, "*"), bone, i ? 'r' : 'l');
         rough_spot(n->m, n->out, rig_words(n->m, "%s", a[0]), there(n->k, a[1], i ? mirrored(at) : at), false);
     }
+}
+/// From a place out that way until the skin is there; from outside it, back until it is.
+static V3 out_to(const Naming *n, V3 at, V3 way) {
+    const float STEP = 0.004f;
+    bool in = flesh_at(&n->flesh, at) < 0.f;
+    V3 p = at;
+    for (int i = 0; i < 90; i++) {
+        p = add(p, mul(way, in ? STEP : -STEP));
+        if ((flesh_at(&n->flesh, p) < 0.f) != in) return p;
+    }
+    return at;
 }
 static float between(float a, float b, float t) { return a + (b - a) * t; }
 typedef struct { float up, over, under, half; } Slice;
@@ -88,15 +99,16 @@ static void on_trunk(const Naming *n, const char *name, float ahead, float up, f
     const BeastPlan *p = &n->k->p;
     Slice s = trunk_slice(p, ahead);
     V3 at = aside(ahead, s.up + (up > 0.f ? up * s.over : up * s.under), out * s.half);
+    at = out_to(n, at, out > 0.f ? v3(1.f, 0.f, 0.f) : v3(0.f, 0.f, up > 0.f ? 1.f : -1.f));
     if (out > 0.f) spots(n, name, spine_of(p, ahead), at); else spot(n, name, spine_of(p, ahead), at);
 }
 /// Out from a joint of a leg to its skin.
-static V3 beside(V3 j, const Row5s *r, float at) {
+static V3 beside(const Naming *n, V3 j, const Row5s *r, float at) {
     float best = 1e9f, out = 0.f;
     for (size_t i = 0; i < r->n; i++) if (fabsf(AT(*r, i).c[0] - at) < best) best = fabsf(AT(*r, i).c[0] - at), out = AT(*r, i).c[1];
     V3 p = joint(j);
     p.c[0] += out;
-    return p;
+    return out_to(n, p, v3(1.f, 0.f, 0.f));
 }
 static V3 ear_from(const Herded *k) {
     const BeastHead *h = &k->h;
@@ -146,16 +158,16 @@ static void named(const Naming *n) {
     const float *r = AT(p->neck, p->neck.n / 2).c;
     V3 half = beast_back(p, "neck_02");
     if (len(half) < 1e-6f) half = lerp(n0, n1, 0.5f);
-    spot(n, "nape", "neck_02", add(half, mul(over, r[1])));
-    spot(n, "throat", "neck_02", sub(half, mul(over, r[2])));
-    spots(n, "neck", "neck_02", add(half, v3(r[3], 0.f, 0.f)));
+    spot(n, "nape", "neck_02", out_to(n, add(half, mul(over, r[1])), over));
+    spot(n, "throat", "neck_02", out_to(n, sub(half, mul(over, r[2])), mul(over, -1.f)));
+    spots(n, "neck", "neck_02", out_to(n, add(half, v3(r[3], 0.f, 0.f)), v3(1.f, 0.f, 0.f)));
     // ---- the trunk
-    float last = AT(p->trunk, p->trunk.n - 1).c[0], first = AT(p->trunk, 0).c[0], blade = p->fore[0].c[0], hip = p->hind[0].c[0], flank = between(hip, blade, 0.42f);
+    float blade = p->fore[0].c[0], hip = p->hind[0].c[0], flank = between(hip, blade, 0.42f);
     if (plan_four(p)) on_trunk(n, "withers", blade, 1.f, 0.f);
     on_trunk(n, "back", (blade + hip) * 0.5f, 1.f, 0.f);
     on_trunk(n, "croup", hip, 1.f, 0.f);
-    on_trunk(n, "rump", first + 0.01f, 0.f, 0.f);
-    on_trunk(n, "chest", last, 0.f, 0.f);
+    // Ahead and down from between the shoulders: a head carried low has its neck straight ahead.
+    spot(n, "chest", spine_of(p, blade), out_to(n, aside(blade, plan_arms(p) ? p->fore[1].c[1] : trunk_slice(p, blade).up, 0.f), v3(0.f, -0.8f, -0.6f)));
     on_trunk(n, "breast", blade, -1.f, 0.f);
     on_trunk(n, "belly", flank, -1.f, 0.f);
     on_trunk(n, "ribs", between(hip, blade, 0.68f), 0.f, 1.f);
@@ -163,14 +175,14 @@ static void named(const Naming *n) {
     // ---- the legs
     bool four = plan_four(p), hoof = p->foot.is == FOOT_HOOF || p->foot.is == FOOT_CLOVEN;
     if (plan_arms(p)) {
-        spots(n, "shoulder", four ? "foreleg_upper_*" : "upperarm_*", beside(p->fore[1], &p->fore_r, 0.f));
-        spots(n, "elbow", four ? "foreleg_lower_*" : "lowerarm_*", beside(p->fore[2], &p->fore_r, 1.f));
-        spots(n, four ? "wrist" : "hand", four ? "forefoot_*" : "hand_*", beside(p->fore[3], &p->fore_r, 2.f));
+        spots(n, "shoulder", four ? "foreleg_upper_*" : "upperarm_*", beside(n, p->fore[1], &p->fore_r, 0.f));
+        spots(n, "elbow", four ? "foreleg_lower_*" : "lowerarm_*", beside(n, p->fore[2], &p->fore_r, 1.f));
+        spots(n, four ? "wrist" : "hand", four ? "forefoot_*" : "hand_*", beside(n, p->fore[3], &p->fore_r, 2.f));
         if (four) spots(n, hoof ? "hoof" : "paw", "foretoe_*", joint(p->fore[5]));
     }
-    spots(n, "hip", "thigh_*", beside(p->hind[0], &p->hind_r, 0.f));
-    spots(n, "knee", "calf_*", beside(p->hind[1], &p->hind_r, 1.f));
-    spots(n, "hock", "foot_*", beside(p->hind[2], &p->hind_r, 2.f));
+    spots(n, "hip", "thigh_*", beside(n, p->hind[0], &p->hind_r, 0.f));
+    spots(n, "knee", "calf_*", beside(n, p->hind[1], &p->hind_r, 1.f));
+    spots(n, "hock", "foot_*", beside(n, p->hind[2], &p->hind_r, 2.f));
     spots(n, hoof ? "hindhoof" : "hindpaw", "ball_*", joint(p->hind[4]));
     if (p->has_wing) {
         spots(n, "wing", "wing_01_*", joint(p->wing.root));
@@ -223,12 +235,18 @@ static void fold_put(Mem *m, const Herded *k, const char *pose, RoughSteps *out)
     float round_ = AT(k->p.hind_r, 0).c[1] * 0.95f;
     V3 a = add(mul(hip, 0.45f), add(mul(knee, 0.30f), mul(hock, 0.25f))), to = add(mul(hip, 0.12f), add(mul(knee, 0.62f), mul(hock, 0.26f)));
     float deep = 0.5f * len(sub(hip, hock)) + 0.35f * round_;
-    V3 at[2] = {a, to}, by[2] = {v3(round_, deep, 0.f), v3(round_ * 0.80f, deep * 0.95f, 0.f)}, along = unit(sub(to, a)), side = v3(1.f, 0.f, 0.f);
+    // None of it under the floor.
+    a.c[2] = mostf(a.c[2], 0.06f), to.c[2] = mostf(to.c[2], 0.06f);
+    deep = leastf(deep, leastf(a.c[2], to.c[2]) - 0.01f);
+    V3 at[2] = {a, to}, by[2] = {v3(round_, deep, 0.f), v3(round_ * 0.92f, deep * 0.98f, 0.f)}, along = unit(sub(to, a)), side = v3(1.f, 0.f, 0.f);
     knead_limb(m, out, at, by, 2, cross(side, along), 0.05f, true);
     if (sits) {
-        V3 low = lerp(AT(b->at, limber_bone(b, "foreleg_lower_l")), AT(b->at, limber_bone(b, "foreleg_upper_l")), 0.45f);
-        low.c[0] = 0.f;
-        knead_ball(m, out, low, v3(k->p.fore[1].c[2] * 0.8f, 0.075f, 0.085f), 0.05f, false);
+        // The keel of the chest, from between the points of the shoulders down to between the elbows.
+        V3 top = AT(b->at, limber_bone(b, "foreleg_upper_l")), low = AT(b->at, limber_bone(b, "foreleg_lower_l"));
+        float wide = k->p.fore[1].c[2];
+        V3 keel[3] = {v3(0.f, top.c[1] + 0.035f, top.c[2] + 0.02f), v3(0.f, lerp(top, low, 0.55f).c[1] - 0.005f, lerp(top, low, 0.55f).c[2] - 0.01f), v3(0.f, low.c[1] + 0.02f, low.c[2] - 0.01f)};
+        V3 thick[3] = {v3(wide * 0.75f, 0.075f, 0.f), v3(wide * 1.0f, 0.088f, 0.f), v3(wide * 1.05f, 0.082f, 0.f)};
+        knead_limb(m, out, keel, thick, 3, v3(0.f, -1.f, 0.f), 0.06f, false);
     }
 }
 /// Lips that hang over the lower jaw, and the loose skin of the throat that goes with them.
@@ -282,7 +300,8 @@ static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps,
     size_t on = limber_bone(&k.b, "neck_02") == NO_BONE ? limber_bone(&k.b, "neck_01") : limber_bone(&k.b, "neck_02");
     V3 cut = limber_at(&k.b, on, lerp(n0, n1, 0.05f)), way = quat_turn(AT(k.b.turn, on), unit(sub(n1, n0))), off = head ? mul(cut, -1.f) : v3(0.f, 0.f, 0.f);
     if (out) {
-        Naming n = {m, &k, out};
+        Naming n = {.m = m, .k = &k, .out = out};
+        if (!beast_flesh_as(m, &k.p, &k.r, threads, &n.flesh, why)) return false;
         named(&n);
         if (head) {
             // Only what is on it.

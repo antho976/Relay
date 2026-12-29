@@ -6,6 +6,8 @@
 #define SLIDERS "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "fur", "horns", "wings", "broad", "stop", "hang", "lips", "masc", "weight", "arms", "shoulders", "hips", "hands", "feet", "hunch", "beak", "crest", "fins"
 static const char *const SETS[] = {SLIDERS};
 static Text joined(Star *s, RoughNames w) { return call_listed(s, w.p, w.n); }
+/// A float as it was written.
+static double plain(float x) { return round((double)x * 1e4) / 1e4; }
 /// One of these words, else told, with the nearest.
 static bool one_of(Star *s, const char *what, Text said, RoughNames all, const char *kind) {
     for (size_t i = 0; i < all.n; i++) if (recipe_is(said, AT(all, i))) return true;
@@ -59,14 +61,19 @@ Val call_form(CALL_ARGS) {
             STOP("solid.form() a %s has no %s=; it has %s", kind, SETS[i], t);
         }
         const RoughSlider *l = &AT(all, k); double v = real(&b, SETS[i], 0.);
-        if (!BAD && !among(v, (double)l->least, (double)l->most)) star_fail(s, "solid.form() `%s` of a %s is from %g to %g, not %g; left out it is %g", l->name, kind, (double)l->least, (double)l->most, v, (double)l->usual);
+        if (!BAD && !((float)v >= l->least && (float)v <= l->most)) star_fail(s, "solid.form() `%s` of a %s is from %g to %g, not %g; left out it is %g", l->name, kind, plain(l->least), plain(l->most), v, plain(l->usual));
         ADD(f.sets, ((RFormSet){recipe_words(l->name), v}));
     }
     if (f.like.n) {
         const char *why = NULL;
         if (strcmp(kind, "human") != 0) STOP("solid.form() `like` is a person in words; a %s takes numbers", kind);
         f.like = star_lower(s, f.like);
-        if (!rough_like(m, call_ended(s, f.like), (RoughNear){call_near(s).of, call_near(s).near}, &why)) STOP("%s", why);
+        if (!rough_like(m, call_ended(s, f.like), (RoughNear){call_near(s).of, call_near(s).near}, &why)) {
+            // Told of a figure, where these words are its `face`.
+            static const char FACE[] = "human() `face`";
+            const bool face = !strncmp(why, FACE, sizeof FACE - 1);
+            STOP("%s%s", face ? "solid.form() `like`" : "", face ? why + sizeof FACE - 1 : why);
+        }
     }
     turns(&b, kind, &f);
     if (BAD) return WRONG_;

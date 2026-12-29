@@ -38,6 +38,10 @@ Claws trunk_pieces(const BeastPlan *p, const BeastHead *h, BodyMake *b);
 OverLines trunk_top(Mem *m, const BeastPlan *p);                    // the middle line from the back of the head to the tail's end, and which way is over it
 void trunk_coat(const BeastPlan *p, const BeastHead *h, BodyMake *b);
 
+// ---- beast.c
+/// What the skin of a plan would be, without making it: for who asks where on it a place is (c/rough).
+bool beast_flesh_as(Mem *m, const BeastPlan *p, const RBeastRecipe *r, unsigned threads, FleshField *out, const char **why);
+
 // ---- bits.c: what is hard and has no skin
 Rind bits_tube(Mem *m, const V3 *line, const Row2 *r, size_t n, V3 over, size_t sides);
 Rind bits_spike(Mem *m, V3 at, V3 way, V3 bend, float long_, Row2 r, size_t rows, size_t sides);

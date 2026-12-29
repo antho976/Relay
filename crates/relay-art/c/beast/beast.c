@@ -665,3 +665,11 @@ bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads
 bool beast_make_as(Mem *m, const BeastKind *kind, const RBeastRecipe *r, unsigned threads, Human *out, const char **why) {
     return made(m, r, beast_plan_as(m, kind, r), true, (HumanMores){0}, threads, out, why);
 }
+bool beast_flesh_as(Mem *m, const BeastPlan *p, const RBeastRecipe *r, unsigned threads, FleshField *out, const char **why) {
+    Making k = {.m = m, .threads = threads, .r = r, .p = *p, .h = beast_head(p)};
+    Claws claws = {0};
+    Stuffs stuff = {0};
+    *why = laid(&k, (HumanMores){0}, &claws, &stuff);
+    *out = k.f;
+    return !*why;
+}

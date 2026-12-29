@@ -124,7 +124,7 @@ static void wings(const Making *k, bool open) {
         const V3 elbow = winged(p, v3(0.275f, -0.055f, 0.700f)), wrist = winged(p, v3(0.505f, -0.160f, 0.710f)), hand = winged(p, v3(0.665f, -0.140f, 0.706f)), root = winged(p, SHOULDER);
         const V3 arm[4] = {root, elbow, wrist, hand}, by[4] = {v3(0.050f, 0.034f, 0.f), v3(0.036f, 0.026f, 0.f), v3(0.026f, 0.019f, 0.f), v3(0.013f, 0.010f, 0.f)};
         limb(k, arm, by, 4, UP, 0.02f, true);
-        spot(k, "wing_*", root, true); spot(k, "elbow_*", elbow, true); spot(k, "wrist_*", wrist, true); spot(k, "wing_tip_*", quill(hand, 17.f, 0.58f * w * b->hand, 0.04f), true);
+        spot(k, "wing_*", root, true); spot(k, "elbow_*", elbow, true); spot(k, "wrist_*", wrist, true); spot(k, "wing_tip_*", quill(hand, 9.f, 0.54f * w * b->hand, 0.04f), true);
         if (!k->s) return;
         // Outer feathers one by one, each a leaf of its own; the inner ones as a sheet with a scalloped edge.
         for (int i = 0; i < 7; i++) {
@@ -133,14 +133,16 @@ static void wings(const Making *k, bool open) {
             const V3 rim[6] = {add(sub(at, mul(side, wide * 0.4f)), lift), add(sub(lerp(at, end, 0.55f), mul(side, wide * 0.6f)), lift), add(sub(lerp(at, end, 0.92f), mul(side, wide * 0.42f)), lift), add(end, lift), add(add(lerp(at, end, 0.88f), mul(side, wide * 0.85f)), lift), add(add(lerp(at, end, 0.45f), mul(side, wide)), lift)};
             knead_flap(k->m, k->s, rim, 6, NULL, 0, UP, 0.011f, 0.004f, true);
         }
-        V3 rim[24];
+        V3 rim[32];
         size_t n = 0;
         rim[n++] = add(wrist, v3(0.02f * w, 0.f, 0.f)), rim[n++] = elbow, rim[n++] = root;
         for (int i = 8; i >= 0; i--) {
             float t = (float)i / 8.f;
-            V3 at = i > 4 ? lerp(elbow, root, (t - 0.5f) * 1.7f) : lerp(wrist, elbow, t * 2.f), end = quill(at, 73.f + 30.f * t, (0.400f - 0.09f * t) * w * b->broad, 0.05f);
-            rim[n++] = end;
-            if (i) rim[n++] = add(quill(lerp(at, wrist, 0.10f), 73.f + 30.f * (t - 0.06f), (0.375f - 0.09f * t) * w * b->broad, 0.05f), v3(0.f, 0.f, 0.f));
+            V3 at = i > 4 ? lerp(elbow, root, (t - 0.5f) * 1.7f) : lerp(wrist, elbow, t * 2.f);
+            float long_ = (0.400f - 0.09f * t) * w * b->broad;
+            // Each feather's end is round; between two of them the edge steps in.
+            rim[n++] = quill(at, 75.f + 30.f * t, 0.985f * long_, 0.05f), rim[n++] = quill(at, 70.f + 30.f * t, long_, 0.05f);
+            if (i) rim[n++] = quill(lerp(at, i > 4 ? elbow : wrist, i > 4 ? 0.18f : 0.24f), 71.f + 30.f * t, 0.94f * long_, 0.05f);
         }
         const V3 in[2] = {add(lerp(elbow, wrist, 0.5f), v3(0.f, 0.10f * w, 0.012f * w)), add(lerp(elbow, root, 0.5f), v3(0.f, 0.12f * w, 0.012f * w))};
         knead_flap(k->m, k->s, rim, n, in, 2, UP, 0.013f, 0.010f, true);

@@ -110,7 +110,7 @@ static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps,
         n.w *= b * h, n.o *= b * h, n.u *= b * h;
         p.n[i] = n;
     }
-    p.mid = p.shark ? mostf(0.085f + 0.078f * p.bulk, 0.094f * p.tail) : mostf(0.085f * p.fins + 0.118f * p.bulk, 0.045f + 0.157f * p.tail);
+    p.mid = p.shark ? mostf(mostf(0.080f * p.bulk, 0.095f), 0.092f * p.tail) + 0.002f : mostf(0.085f * p.fins + 0.118f * p.bulk, 0.045f + 0.157f * p.tail);
     for (int i = 0; i < 11; i++) { const Node *n = &p.n[i]; line[i] = v3(0.f, n->y, p.mid + n->z + (n->o - n->u) * 0.5f), by[i] = v3(n->w, (n->o + n->u) * 0.5f, 0.f); }
     if (steps) knead_limb(m, steps, line, by, 11, UP, 0.01f, false);
     float ey = p.shark ? -0.392f : -0.382f, ez = p.shark ? 0.022f : 0.020f;

@@ -46,6 +46,10 @@ void knead_line(Mem *m, RoughSteps *s, const V3 *at, size_t n, float wide, float
     twice(m, s, both);
 }
 void knead_mesh(Mem *m, RoughSteps *s, V3s at, Tris tris, const char *mark) {
+    // A piece that was made to be seen from within, as a mouth is, faces out here.
+    float holds = 0.f;
+    for (size_t i = 0; i < tris.n; i++) { const uint32_t *v = AT(tris, i).v; holds += dot(sub(AT(at, v[0]), AT(at, 0)), cross(sub(AT(at, v[1]), AT(at, 0)), sub(AT(at, v[2]), AT(at, 0)))); }
+    if (holds < 0.f) for (size_t i = 0; i < tris.n; i++) { uint32_t *v = AT(tris, i).v, was = v[1]; v[1] = v[2], v[2] = was; }
     if (!tris.n) return;
     struct { Mesh *p; size_t n, cap; } one = {0};
     PUSH(m, one, mesh_of_tris(m, at, tris));
