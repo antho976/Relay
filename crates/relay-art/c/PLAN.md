@@ -427,7 +427,11 @@ Under the checkers no block waits for a next user, so that they see what is used
 - service: a layout is worked out anew by every call that asks of it (the Rust keeps the last). One asset with a 1024 px texture, `--local`, one thread: 1.36 s, the Rust 3.0 s.
 - A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
-- view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
+- view: 21 views of an urn of 60 192 triangles with 2048 pictures took 3.20 s on four threads and take 1.65; a lit one 0.48 and 0.20 (view/lit.c). What is left of a view is mostly
+  its pictures unpacked (40 ms each at 2048, file/png) and the kept asset copied twice on its way (30 ms of each call: `kept_get`, then `built_back`).
+- render, a close picture of the same: 6.4 s, now 5.9, by the rays alone. Of those 4.4 are drawing, of which the rays are about a quarter and the shading of render/ the rest, 0.8 cleaning,
+  0.3 light and air; ask/draw.c itself is 20 ms. Before all that ask/call.c takes 0.25 s to have the asset and unpack its pictures: a fifth of a draft.
+- `shot_lit` and `shot_maps` of paint/shot.c are asked by tests alone since view/lit.c: they are what view/test.c holds that against.
 - service, an export after its build in another process (`--local`): figures now lie on the disk as the Rust's do (fig/kept.h, `make_figure_all`), and what the clips are measured to be too
   (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). Pictures, `film`,
   `rig` and `convert` ask there too since 28 Dec, through `make_figure_all`, the one door to a recipe's figure. What asks for some of the clips, or none, gets no part cut out of
