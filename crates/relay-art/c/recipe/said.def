@@ -3437,7 +3437,8 @@ WORDS(RClayIs, "ClayIs", LOWER,
     U(CLAY_IS_STROKES, "Strokes")
     U(CLAY_IS_TUFTS, "Tufts")
     U(CLAY_IS_SOFTEN, "Soften")
-    U(CLAY_IS_PULL, "Pull"))
+    U(CLAY_IS_PULL, "Pull")
+    U(CLAY_IS_SWELL, "Swell"))
 STRUCT(RClayStep, "ClayStep",
     F(RClayIs, is, 0)
     // 0 joined, 1 cut out, 2 only what is in both is kept.

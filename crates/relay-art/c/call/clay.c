@@ -34,6 +34,8 @@ static size_t middle(const RClay *c) { return photo(c) && c->ways.p[4].c[1] > 0.
 /// How much wider a pixel is at a place than in the plane the depth begins at.
 static double nearer(const RClay *c, D3 at) { return photo(c) ? most(ddot(dsub(c->ways.p[3], at), c->ways.p[2]), 1e-3 * c->at.c[2]) / c->at.c[2] : 1.; }
 static D3 way(const RClay *c, size_t k) { return c->ways.n >= 3 ? c->ways.p[k] : d3(k == 0 ? 1. : 0., k == 1 ? 1. : 0., k == 2 ? 1. : 0.); }
+/// Which way the thing's upright middle plane faces, where depths count from that (upright=True): a fourth way, or the sign in a photograph's fifth.
+static bool upright(const RClay *c) { return photo(c) ? c->ways.p[4].c[2] != 0. : c->ways.n == 4; }
 /// Of a photograph the fourth is where its lens was.
 static D3s ways(Star *s, const RClay *c) { D3s o = {0}; if (c->ways.n >= 3) for (size_t k = 0; k < (photo(c) ? 4 : 3); k++) ADD(o, c->ways.p[k]); return o; }
 /// A place as it was written: on a picture right, down and towards who looks, else x, y, z. On a photograph it lies under its pixel however near the lens was.
@@ -42,6 +44,17 @@ static D3 placed(const RClay *c, const double *p) {
     if (photo(c)) { const double far = c->at.c[2] - p[2] * c->unit; return dadd(c->ways.p[3], dmul(sight(c, p), far)); }
     D3 a = dmul(way(c, 0), (p[0] - c->at.c[0]) * c->unit), b = dmul(way(c, 1), (c->at.c[1] - p[1]) * c->unit), d = dmul(way(c, 2), (p[2] - c->at.c[2]) * c->unit);
     return dadd(dadd(a, b), d);
+}
+/// The same under upright=True, with its depth: as far as it says before the middle plane, and still under its pixel.
+static D3 deep_placed(Star *s, const RClay *c, const double *p, const char *what) {
+    if (!upright(c)) return placed(c, p);
+    if (!photo(c)) {
+        const double q[3] = {p[0], p[1], c->at.c[2]}; const D3 on = placed(c, q), n = c->ways.p[3];
+        return dadd(on, dmul(way(c, 2), ((p[2] - c->at.c[2]) * c->unit - ddot(on, n)) / ddot(way(c, 2), n)));
+    }
+    const size_t k = middle(c); const D3 to = sight(c, p); const double from = c->ways.p[3].c[k];
+    if (!(fabs(to.c[k]) > .15)) { star_fail(s, "%s: from there nobody sees how deep the middle plane is: this photograph is no side view, leave upright= out", what); return (D3){0}; }
+    return dadd(c->ways.p[3], dmul(to, ((from < 0. ? -p[2] : p[2]) * c->unit - from) / to.c[k]));
 }
 // ---- the photographs whose cameras match found by points
 /// What is kept of a photograph: NULL told.
@@ -126,8 +139,8 @@ static size_t row_of(Star *s, const RClay *c, Val v, const char *what, const cha
     return BAD ? 0 : n;
 }
 static size_t row(Star *s, Val v, const char *what, const char *like, size_t least_, size_t most_, double *out) { return row_of(s, NULL, v, what, like, least_, most_, out); }
-/// One place, with the numbers behind it (`more` at most) where it takes some: written out, or a point's name alone.
-static size_t spot(Star *s, const RClay *c, Val v, const char *what, const char *like, size_t least_, size_t most_, double *x, D3 *at) {
+/// One place, with the numbers behind it (`more` at most) where it takes some: written out, or a point's name alone. `flat`: with no depth it is only a pixel.
+static size_t spot(Star *s, const RClay *c, Val v, const char *what, const char *like, size_t least_, size_t most_, bool flat, double *x, D3 *at) {
     const Val *p; size_t n = 0;
     if (c->seen && photo(c) && is_text(v) && least_ <= 3) { x[2] = 0.; return named(s, c, said(v), what, at) ? 3 : 0; }
     // A name in the place of x, y and depth: ("ear_l", 12).
@@ -138,16 +151,19 @@ static size_t spot(Star *s, const RClay *c, Val v, const char *what, const char 
         return BAD ? 0 : n + 2;
     }
     n = row_of(s, c, v, what, like, least_, most_, x);
-    *at = placed(c, x);
+    // A word for its depth has said it from the middle already.
+    const bool word = photo(c) && n > 2 && star_items(s, v, &p, &n) && is_text(p[2]);
+    *at = BAD ? (D3){0} : flat || word ? placed(c, x) : deep_placed(s, c, x, what);
     return n;
 }
+static bool has_no_depth(Star *s, Val v) { const Val *p; size_t n = 0; return (v.kind == V_TUPLE || v.kind == V_LIST) && star_items(s, v, &p, &n) && n == 2; }
 static D3s spots(Star *s, const RClay *c, Val v, const char *what, bool *flat) {
     D3s o = {0}; const Val *p; size_t n = 0;
     if (!star_items(s, v, &p, &n)) return o;
     for (size_t i = 0; i < n && !BAD; i++) {
         double x[3] = {0., 0., 0.};
         D3 at = {0};
-        size_t got_ = spot(s, c, p[i], what, c->seen ? "places (x, y) or (x, y, depth)" : "places (x, y, z)", c->seen ? 2 : 3, 3, x, &at);
+        size_t got_ = spot(s, c, p[i], what, c->seen ? "places (x, y) or (x, y, depth)" : "places (x, y, z)", c->seen ? 2 : 3, 3, flat && has_no_depth(s, p[i]), x, &at);
         if (got_ == 2 && flat) *flat = true;
         ADD(o, at);
     }
@@ -156,7 +172,7 @@ static D3s spots(Star *s, const RClay *c, Val v, const char *what, bool *flat) {
 static D3 one_spot(Bound *b, const RClay *c, const char *n) {
     double x[3] = {0., 0., 0.};
     D3 at = {0};
-    spot(b->s, c, got(b, n), call_what(b, n), c->seen ? "a place (x, y) or (x, y, depth)" : "a place (x, y, z)", c->seen ? 2 : 3, 3, x, &at);
+    spot(b->s, c, got(b, n), call_what(b, n), c->seen ? "a place (x, y) or (x, y, depth)" : "a place (x, y, z)", c->seen ? 2 : 3, 3, false, x, &at);
     return at;
 }
 /// A number, or two it lies between.
@@ -182,20 +198,41 @@ static void common(Bound *b, const RClay *c, RClayStep *o, bool joins, bool cuts
         if (many >= 12) star_fail(s, "one body has at most 12 marks: %q is one more", o->mark);
     }
 }
-static D3 over(D3 p, int axis) { p.c[axis] = -p.c[axis]; return p; }
+/// What both= says: an axis its mirror image lies over the middle along, or a plane halfway between two places that are each other's image.
+typedef struct { bool is; int axis; D3 at, n; } Mirror;
+static D3 over(const Mirror *m, D3 p, bool way_) {
+    if (m->axis >= 0) { p.c[m->axis] = -p.c[m->axis]; return p; }
+    return dsub(p, dmul(m->n, 2. * ddot(way_ ? p : dsub(p, m->at), m->n)));
+}
+static Mirror mirror_of(Bound *b, const RClay *c) {
+    Star *s = b->s; Val v = got(b, "both"); Mirror m = {.axis = -1}; const char *what = call_what(b, "both");
+    if (!given(v) || (v.kind == V_BOOL && !v.i)) return m;
+    m.is = true;
+    if (v.kind == V_BOOL) { D3 to = way(c, 2); m.axis = !c->seen || photo(c) ? (int)middle(c) : fabs(to.c[0]) > 0.9 ? 0 : fabs(to.c[1]) > 0.9 ? 1 : fabs(to.c[2]) > 0.9 ? 2 : -1; }
+    else if (is_text(v)) { for (int k = 0; k < 3; k++) if (recipe_is(said(v), (const char *const[]){"x", "y", "z"}[k])) m.axis = k; }
+    else if (v.kind == V_TUPLE || v.kind == V_LIST) {
+        D3s two = spots(s, c, v, what, NULL);
+        if (BAD) return m;
+        if (two.n != 2) { star_fail(s, "%s takes two places that are each other's mirror image, both eyes, not %i", what, (int64_t)two.n); return m; }
+        const D3 d = dsub(two.p[1], two.p[0]);
+        if (!(dlen(d) > 1e-9)) { star_fail(s, "%s: its two places are the same", what); return m; }
+        m.n = dmul(d, 1. / dlen(d)); m.at = dmul(dadd(two.p[0], two.p[1]), .5);
+        return m;
+    }
+    if (m.axis < 0) star_fail(s, "%s is True, \"x\", \"y\" or \"z\", which way its mirror image lies over the middle, or for a turned head two places that are each other's image: both=((x, y, depth), (x, y, depth))", what);
+    return m;
+}
 /// Puts it in, and with `both` its mirror image too.
 static Val put_in(Bound *b, const RClay *c, const RClayStep *o) {
-    Star *s = b->s; Val v = got(b, "both"); int axis = -1;
-    if (!given(v) || (v.kind == V_BOOL && !v.i)) return done(s, c, o, 1);
-    if (v.kind == V_BOOL) { D3 to = way(c, 2); axis = !c->seen || photo(c) ? (int)middle(c) : fabs(to.c[0]) > 0.9 ? 0 : fabs(to.c[1]) > 0.9 ? 1 : fabs(to.c[2]) > 0.9 ? 2 : -1; }
-    else for (int k = 0; k < 3; k++) if (is_text(v) && recipe_is(said(v), (const char *const[]){"x", "y", "z"}[k])) axis = k;
-    if (axis < 0) STOP("%s is \"x\", \"y\" or \"z\": which way its mirror image lies, over the middle", call_what(b, "both"));
+    Star *s = b->s; const Mirror by = mirror_of(b, c);
+    if (BAD) return WRONG_;
+    if (!by.is) return done(s, c, o, 1);
     RClayStep two[2] = {*o, *o}; RClayStep *m = &two[1];
     D3s w = {0};
-    for (size_t k = 0; k < 3; k++) ADD(w, over(o->ways.n >= 3 ? o->ways.p[k] : way(c, k), axis));
-    if (o->ways.n == 4) ADD(w, over(o->ways.p[3], axis));
+    for (size_t k = 0; k < 3; k++) ADD(w, over(&by, o->ways.n >= 3 ? o->ways.p[k] : way(c, k), true));
+    if (o->ways.n == 4) ADD(w, over(&by, o->ways.p[3], false));
     m->ways = w;
-    #define OVER(list) do { D3s l = {0}; for (size_t i = 0; i < o->list.n; i++) ADD(l, over(o->list.p[i], axis)); m->list = l; } while (0)
+    #define OVER(list) do { D3s l = {0}; for (size_t i = 0; i < o->list.n; i++) ADD(l, over(&by, o->list.p[i], false)); m->list = l; } while (0)
     OVER(at); OVER(more);
     #undef OVER
     // A turned section turns the other way.
@@ -205,7 +242,7 @@ static Val put_in(Bound *b, const RClay *c, const RClayStep *o) {
 
 Val call_clay(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "solid.clay", 0, "unit", "seen", "at", "tilt", "fine");
+    OPTIONS(b, "solid.clay", 0, "unit", "seen", "at", "tilt", "fine", "upright");
     static const char *const SEEN[] = {"front", "back", "left", "right", "top"};
     RClay c = {.unit = call_above(&b, "unit", 1.), .fine = has(&b, "fine") ? call_above(&b, "fine", 1.) : 0.};
     if (has(&b, "seen") && is_text(got(&b, "seen")) && said(got(&b, "seen")).n > 6 && !memcmp(said(got(&b, "seen")).p, "photo:", 6)) {
@@ -232,6 +269,11 @@ Val call_clay(CALL_ARGS) {
         if (has(&b, "at")) row(s, got(&b, "at"), "solid.clay() `at`", "(x, y) or (x, y, depth): the place on the picture that is (0, 0, 0)", 2, 3, p);
         c.at = d3(p[0], p[1], p[2]);
     } else if (has(&b, "at") || has(&b, "tilt")) star_fail(s, "solid.clay() `at` and `tilt` are of a picture: say which side it shows, seen=\"front\"");
+    if (flag(&b, "upright", false) && !BAD) {
+        // A word of the picture's three has its plane by itself; a photograph has it where match found it.
+        if (!c.seen) STOP("solid.clay() `upright` is of a picture: depths count from the thing's middle plane however the camera was tilted; say which side it shows, seen=\"right\"");
+        if (photo(&c)) c.ways.p[4].c[2] = 1.; else { D3 n = {0}; size_t k = 0; for (size_t i = 1; i < 3; i++) if (fabs(c.ways.p[2].c[i]) > fabs(c.ways.p[2].c[k])) k = i; n.c[k] = c.ways.p[2].c[k] < 0. ? -1. : 1.; ADD(c.ways, n); }
+    }
     return done(s, &c, NULL, 0);
 }
 Val call_on_ball(CALL_ARGS) {
@@ -265,7 +307,7 @@ Val call_on_limb(CALL_ARGS) {
     for (size_t i = 0; i < n && !BAD; i++) {
         double x[6] = {0.};
         D3 at = {0};
-        size_t k = spot(s, &c, p[i], "limb() `pts`", c.seen ? "(x, y, depth, r) or (x, y, depth, r across, r in depth, degrees turned)" : "(x, y, z, r) or (x, y, z, r across, r towards up=, degrees turned)", 4, 6, x, &at);
+        size_t k = spot(s, &c, p[i], "limb() `pts`", c.seen ? "(x, y, depth, r) or (x, y, depth, r across, r in depth, degrees turned)" : "(x, y, z, r) or (x, y, z, r across, r towards up=, degrees turned)", 4, 6, false, x, &at);
         if (k == 4) x[4] = x[3];
         if (!BAD && !(x[3] > 0. && x[4] > 0.)) star_fail(s, "limb() place %i is %g thick: above zero", (int64_t)i + 1, least(x[3], x[4]));
         const double by = c.unit * nearer(&c, at);
@@ -317,37 +359,57 @@ static void shows(Star *s, const RClay *c, const char *what, double narrow) {
     if (!BAD && c->fine > 0. && narrow < 0.9 * c->fine)
         star_fail(s, "%s %g m to each side at its narrowest, and solid.clay(fine=%g) sets points %g m apart: it would come out as blocks. fine=%g shows it; without fine= it is chosen for the narrowest stroke", what, narrow, c->fine, c->fine, most(floor(narrow / 1.8 * 1e5) / 1e5, 1e-5));
 }
-Val call_on_draw(CALL_ARGS) {
-    UNUSED_;
-    OPTIONS(b, "draw", 1, "lines", "wide", "high", "taper", "mark", "both");
-    RClay c = clay_of(s, self); const Val *p; size_t n = 0; double taper = call_share(&b, "taper", 0.5);
-    if (!star_items(s, got(&b, "lines"), &p, &n)) return WRONG_;
-    if (!n) STOP("draw() takes places a line goes through, or a list of (wide, high, places)");
+/// draw() and swell(): lines on the skin, thin ones or broad soft forms.
+static Val drawn(Bound *b, Val self, bool soft) {
+    Star *s = b->s; RClay c = clay_of(s, self); const Val *p; size_t n = 0; const double taper = call_share(b, "taper", soft ? 0.35 : 0.5); const char *me = soft ? "swell()" : "draw()";
+    if (!star_items(s, got(b, "lines"), &p, &n)) return WRONG_;
+    if (!n) STOP("%s takes places a line goes through, or a list of (wide, high, places)", me);
     bool one = false;
-    { const Val *q; size_t m = 0; if ((p[0].kind == V_TUPLE || p[0].kind == V_LIST) && star_items(s, p[0], &q, &m) && m && numeric(q[0]) && !(m == 3 && !numeric(q[2]))) one = true; }
-    Val whole = got(&b, "lines"); const Val *l = one ? &whole : p; Val out = self;
-    RClayStep base = {.is = CLAY_IS_DRAW, .taper = taper, .ways = ways(s, &c)};
-    common(&b, &c, &base, false, false);
+    { const Val *q; size_t m = 0; if ((p[0].kind == V_TUPLE || p[0].kind == V_LIST) && star_items(s, p[0], &q, &m) && m && numeric(q[0]) && !(m >= 3 && !numeric(q[2]) && !is_text(q[2]))) one = true; }
+    // One of them alone, not in a list.
+    if (n >= 3 && numeric(p[0]) && !numeric(p[2])) one = true;
+    Val whole = got(b, "lines"); const Val *l = one ? &whole : p; Val out = self;
+    RClayStep base = {.is = soft ? CLAY_IS_SWELL : CLAY_IS_DRAW, .taper = taper, .ways = ways(s, &c)};
+    common(b, &c, &base, false, false);
     for (size_t i = 0; i < (one ? 1 : n) && !BAD; i++) {
-        RClayStep o = base; double w = 0., h = 0.; Val at = l[i]; const Val *q; size_t m = 0; bool flat = false;
+        RClayStep o = base; double w = 0., h = 0.; Val at = l[i], side = {0}; const Val *q; size_t m = 0; bool flat = false, deep = false;
         if (!star_items(s, at, &q, &m)) return WRONG_;
-        if (m == 3 && numeric(q[0]) && !numeric(q[2])) { w = num(s, q[0], "draw() wide"); h = num(s, q[1], "draw() high"); at = q[2]; }
-        else { if (!has(&b, "wide") || !has(&b, "high")) STOP("draw() needs how wide a line is to each side and how high it stands out, below 0 for a groove: draw(places, wide=.004, high=-.002)"); }
-        if (has(&b, "wide")) { double x = real(&b, "wide", 0.); if (!(w > 0.)) w = x; }
-        if (has(&b, "high")) { double x = real(&b, "high", 0.); if (h == 0.) h = x; }
-        if (!BAD && !(w > 0.)) star_fail(s, "draw() `wide` should be above zero, is %g", w);
-        if (!BAD && fabs(h) > w * 0.9) star_fail(s, "draw() line %i is %g wide to each side and %g high: at most 0.9 of its width; a limb() stands out farther", (int64_t)i + 1, w, h);
-        shows(s, &c, "draw() is", w * c.unit);
-        o.at = spots(s, &c, at, "draw() places", &flat);
-        if (!BAD && !o.at.n) star_fail(s, "draw() line %i has no places", (int64_t)i + 1);
+        if (m > 3 && numeric(q[0]) && !numeric(q[2]) && !soft) STOP("draw() line %i has %i items, not (wide, high, places): a step, one side of a line higher, is swell()", (int64_t)i + 1, (int64_t)m);
+        if ((m == 3 || m == 4) && numeric(q[0]) && !numeric(q[2])) { if (m == 4) side = q[3]; w = num(s, q[0], soft ? "swell() wide" : "draw() wide"); h = num(s, q[1], soft ? "swell() high" : "draw() high"); at = q[2]; }
+        else { if (!has(b, "wide") || !has(b, "high")) STOP(soft ? "swell() takes [(wide, high, places), ..]: how far to each side it fades out, how high its middle stands, below 0 for a hollow, and where it runs; a fourth, a place beside the line, makes a step of it whose higher side that is" : "draw() needs how wide a line is to each side and how high it stands out, below 0 for a groove: draw(places, wide=.004, high=-.002)"); }
+        if (has(b, "wide")) { double x = real(b, "wide", 0.); if (!(w > 0.)) w = x; }
+        if (has(b, "high")) { double x = real(b, "high", 0.); if (h == 0.) h = x; }
+        if (!BAD && !(w > 0.)) star_fail(s, "%s `wide` should be above zero, is %g", me, w);
+        if (!BAD && fabs(h) > w * 0.9) star_fail(s, "%s line %i is %g wide to each side and %g high: at most 0.9 of its width; a limb() stands out farther", me, (int64_t)i + 1, w, h);
+        shows(s, &c, soft ? "swell() is" : "draw() is", w * c.unit);
+        o.at = spots(s, &c, at, soft ? "swell() places" : "draw() places", &flat);
+        if (!BAD && !o.at.n) star_fail(s, "%s line %i has no places", me, (int64_t)i + 1);
         o.cast = flat;
+        if (soft && m == 4) {
+            const D3s to = spots(s, &c, star_tuple(s, &side, 1), "swell(): the place on a step's higher side", &deep);
+            if (BAD) return WRONG_;
+            // A place is found as the line is: with its depth said, or as it is seen.
+            if (deep != flat) STOP("swell() line %i has %s, and the place on its higher side %s: write both alike", (int64_t)i + 1, flat ? "places (x, y)" : "depths", deep ? "is (x, y)" : "has a depth");
+            o.more = to;
+        }
         o.wide = (RD2Opt){true, {{w * c.unit, w * c.unit}}}; o.high = (RD2Opt){true, {{h * c.unit, h * c.unit}}};
+        o.n = (uint32_t)i + 1;
         if (BAD) return WRONG_;
-        out = put_in(&b, &c, &o);
+        out = put_in(b, &c, &o);
         if (BAD) return WRONG_;
         c = ((const RShape *)out.host->of)->solid->model->clay;
     }
     return BAD ? WRONG_ : out;
+}
+Val call_on_draw(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "draw", 1, "lines", "wide", "high", "taper", "mark", "both");
+    return drawn(&b, self, false);
+}
+Val call_on_swell(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "swell", 1, "lines", "wide", "high", "taper", "mark", "both");
+    return drawn(&b, self, true);
 }
 static Val strewn(Bound *b, Val self, bool tufts) {
     Star *s = b->s; RClay c = clay_of(s, self); RClayStep o = {.is = tufts ? CLAY_IS_TUFTS : CLAY_IS_STROKES}; const Val *p; size_t n = 0;
@@ -373,7 +435,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
                 if (m != 2) STOP("%s is one way (x, y, z), or [(place, way or the place it goes to), ..] with ways as places are written", call_what(b, "along"));
                 double x[3] = {0.}, y[3] = {0.};
                 D3 at = {0};
-                spot(s, &c, q[0], "along: a place", "(x, y, z)", c.seen ? 2 : 3, 3, x, &at);
+                spot(s, &c, q[0], "along: a place", "(x, y, z)", c.seen ? 2 : 3, 3, false, x, &at);
                 size_t k = row(s, q[1], "along: a way", "(x, y, z)", c.seen ? 2 : 3, 3, y);
                 (void)k;
                 D3 to = WAY(y);
@@ -408,24 +470,42 @@ Val call_on_tufts(CALL_ARGS) {
     OPTIONS(b, "tufts", 3, "wide", "high", "long", "n", "along", "spread", "curl", "patchy", "within", "where", "seed", "mark", "lift", "strands", "deep", "join");
     return strewn(&b, self, true);
 }
+/// soften() and pull() with both=: the mirror image of every place too, in one step, or the second would undo what the first held still. What is seen on
+/// a picture is looked for there as in a mirror: its plane stands in `within`, and 2 in `more`.
+static Val moving(Bound *b, const RClay *c, RClayStep *o) {
+    Star *s = b->s; const Mirror by = mirror_of(b, c); const size_t n = o->at.n; const bool pull = o->is == CLAY_IS_PULL;
+    if (BAD) return WRONG_;
+    if (by.is) for (size_t i = 0; i < n; i++) {
+        const D3 at = over(&by, o->at.p[i], false); const bool flat = o->cast && o->more.p[i].c[0] > 0.;
+        if (!flat && dlen(dsub(at, o->at.p[i])) < 1e-6) continue;
+        ADD(o->at, at); ADD(o->by, pull ? over(&by, o->by.p[i], false) : o->by.p[i]); ADD(o->more, d3(flat ? 2. : 0., 0., 0.));
+    }
+    if (o->cast) o->ways = ways(s, c); else o->more = (D3s){0};
+    if (by.is && o->cast) { D3 n_ = by.n; if (by.axis >= 0) n_.c[by.axis] = 1.; ADD(o->within, by.at); ADD(o->within, n_); }
+    return done(s, c, o, 1);
+}
 Val call_on_soften(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "soften", 2, "at", "by");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_SOFTEN}; const Val *p; size_t n = 0; double by = call_above(&b, "by", 1.) * c.unit;
+    OPTIONS(b, "soften", 1, "at", "by", "both");
+    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_SOFTEN}; const Val *p; size_t n = 0; const double by = has(&b, "by") ? call_above(&b, "by", 1.) * c.unit : 0.;
     if (!star_items(s, got(&b, "at"), &p, &n)) return WRONG_;
     if (!n) STOP("soften() takes places with how far round each: [(x, y, z, r), ..]");
     for (size_t i = 0; i < n && !BAD; i++) {
-        double x[4] = {0.};
-        D3 at = {0};
-        spot(s, &c, p[i], "soften() `at`", c.seen ? "(x, y, depth, r)" : "(x, y, z, r)", 4, 4, x, &at);
+        double x[4] = {0.}; D3 at = {0}; const Val *q; size_t m = 0;
+        // (x, y, r): on the skin seen there.
+        const bool flat = c.seen && (p[i].kind == V_TUPLE || p[i].kind == V_LIST) && star_items(s, p[i], &q, &m) && m == 3 && !is_text(q[0]);
+        if (flat) { row(s, p[i], "soften() `at`", "(x, y, r)", 3, 3, x); x[3] = x[2]; x[2] = 0.; at = placed(&c, x); }
+        else spot(s, &c, p[i], "soften() `at`", c.seen ? "(x, y, r) or (x, y, depth, r)" : "(x, y, z, r)", 4, 4, false, x, &at);
         if (!BAD && !(x[3] > 0.)) star_fail(s, "soften() place %i reaches %g: above zero", (int64_t)i + 1, x[3]);
-        ADD(o.at, at); ADD(o.by, d3(x[3] * c.unit * nearer(&c, at), by, 0.));
+        const double r = x[3] * c.unit * nearer(&c, at);
+        ADD(o.at, at); ADD(o.by, d3(r, by > 0. ? by : r / 3., 0.)); ADD(o.more, d3(flat, 0., 0.));
+        o.cast |= flat;
     }
-    return done(s, &c, &o, 1);
+    return moving(&b, &c, &o);
 }
 Val call_on_pull(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "pull", 1, "pairs", "reach");
+    OPTIONS(b, "pull", 1, "pairs", "reach", "both");
     RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_PULL, .reach = has(&b, "reach") ? call_above(&b, "reach", 1.) * c.unit : 0.}; const Val *p; size_t n = 0;
     if (!star_items(s, got(&b, "pairs"), &p, &n)) return WRONG_;
     if (!n || n > 1000) STOP("pull() takes 1 to 1000 pairs of places: [((x, y, z), (where it goes)), ..]; a pair of the same place holds it still");
@@ -437,6 +517,5 @@ Val call_on_pull(CALL_ARGS) {
         ADD(o.at, two.p[0]); ADD(o.by, two.p[1]); ADD(o.more, d3(flat, 0., 0.));
         o.cast |= flat;
     }
-    if (o.cast) o.ways = ways(s, &c); else o.more = (D3s){0};
-    return done(s, &c, &o, 1);
+    return moving(&b, &c, &o);
 }

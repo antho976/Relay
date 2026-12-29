@@ -309,6 +309,7 @@ Why clay_skin(Mem *mem, const ClayField *of, uint32_t first, Box3 all, float h, 
     f.mem = &own;
     f.bins = (ClayBins){0};
     if (bare) f.raised = 0.f;
+    f.lift = f.soft ? f.raised : 0.f;
     clay_binned(&f, all, h * (float)SIDE * 1.2f);
     Laid w = {.mem = &own, .f = &f, .first = first, .h = h, .marks = marks, .bare = bare, .out = out};
     double blocks = 1.;

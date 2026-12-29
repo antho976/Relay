@@ -22,7 +22,7 @@ static V3 turned3(const Xf *x, V3 v) { return sub(xf_point(x, v), xf_point(x, v3
 static void lain(const Xf *x, ClayStep *s) {
     bool ways = s->is == CLAY_STROKES || s->is == CLAY_LOCKS;
     for (size_t i = 0; i < s->at.n; i++) s->at.p[i] = xf_point(x, s->at.p[i]);
-    if (s->is != CLAY_PULL) for (size_t i = 0; i < s->more.n; i++) s->more.p[i] = xf_point(x, s->more.p[i]);
+    if (s->is != CLAY_PULL && s->is != CLAY_SOFTEN) for (size_t i = 0; i < s->more.n; i++) s->more.p[i] = xf_point(x, s->more.p[i]);
     if (ways || s->is == CLAY_PULL) for (size_t i = 0; i < s->by.n; i++) s->by.p[i] = ways ? turned3(x, s->by.p[i]) : xf_point(x, s->by.p[i]);
     if (s->is == CLAY_LIMB && xf_size(x) < 0.) for (size_t i = 0; i < s->by.n; i++) s->by.p[i].c[2] = -s->by.p[i].c[2];
     for (int k = 0; k < 3; k++) s->ways[k] = turned3(x, s->ways[k]);
@@ -30,7 +30,7 @@ static void lain(const Xf *x, ClayStep *s) {
 }
 static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf *lies, int deep, ClaySteps *out) {
     static const ClayIs IS[] = {[CLAY_IS_BALL] = CLAY_BALL, [CLAY_IS_LIMB] = CLAY_LIMB, [CLAY_IS_FLAP] = CLAY_FLAP, [CLAY_IS_MELD] = CLAY_BODY, [CLAY_IS_DRAW] = CLAY_LINE, [CLAY_IS_STROKES] = CLAY_STROKES,
-        [CLAY_IS_TUFTS] = CLAY_LOCKS, [CLAY_IS_SOFTEN] = CLAY_SOFTEN, [CLAY_IS_PULL] = CLAY_PULL};
+        [CLAY_IS_TUFTS] = CLAY_LOCKS, [CLAY_IS_SOFTEN] = CLAY_SOFTEN, [CLAY_IS_PULL] = CLAY_PULL, [CLAY_IS_SWELL] = CLAY_SWELL};
     for (size_t i = 0; i < c->steps.n; i++) {
         const RClayStep *s = &c->steps.p[i];
         ClayStep o = {.is = IS[s->is], .how = s->how == 1 ? CLAY_CUT : s->how == 2 ? CLAY_KEEP : CLAY_JOIN, .join = s->join.is ? (float)s->join.v : -1.f, .cast = s->cast, .thick = (float)s->thick, .reach = (float)s->reach,

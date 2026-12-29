@@ -11,7 +11,7 @@ LIST(ClaySeg, ClaySegs);
 /// A body that was read or frozen: its trees, which of its triangles each of theirs is `from`, and its points' marks.
 typedef struct { Bvh tree; Wide wide; V3s p; Tris tris; Ids from; V3 lo, hi; const Floats *marks[CLAY_MARKS]; } ClayBody;
 /// A flap: its outline on the flat, and how deep it lies there: weights of the distances to `knots`, and a plane.
-typedef struct { V2s line, knots; Floats weight; float plane[3], thick; } ClayFlap;
+typedef struct { V2s line, knots; Floats weight; float plane[3], thick; bool round; } ClayFlap;      // round: weights of the distances' cubes, without a corner at any knot
 typedef enum { PIECE_BALL, PIECE_LIMB, PIECE_FLAP, PIECE_BODY, PIECE_OPEN, PIECE_CLOSE, PIECE_DAB, PIECE_GONE } PieceIs;
 typedef struct {
     PieceIs is;
@@ -23,6 +23,7 @@ typedef struct {
     uint32_t strands; float deep, turn;
     const ClayFlap *flap;
     const ClayBody *body;
+    bool soft, step; float high;            // a dab that is a swelling: its pieces are places, `x` which way the skin faces there, `y` to its higher side, `rx` how far it goes, `ry` its share
     Box3 box;                               // of all it changes
 } ClayPiece;
 LIST(ClayPiece, ClayPieces);
@@ -35,12 +36,15 @@ typedef struct {
     ClaySegs segs;
     ClayBins bins;
     float raised;                           // the most a stroke lifts the skin
+    bool soft;                              // there are swellings: the distance without strokes is kept beside the other
+    float lift;                             // and they may carry the skin so far from the forms it is reckoned from, which are felt from as far (0 until the skin is made)
     unsigned threads;
 } ClayField;
 
 /// Eight places, how far each is from the skin, and how much of each mark is there (`marks` 0: not asked).
 typedef struct { F8 c[3]; } Clay8;
 void clay_eight(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *d, F8 *marks, int many);
+void clay_hard(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *d, F8 *marks, int many), clay_soft(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *d, F8 *marks, int many);      // the same without swellings, and with
 /// The pieces felt within `r` of a place, from `first` on; `r` no more than the bins' slack. `bare`: without strokes.
 void clay_felt(const ClayField *f, Mem *mem, V3 at, float r, uint32_t first, bool bare, ClayTolds *out);
 void clay_binned(ClayField *f, Box3 all, float slack);     // sorts in the pieces that came since

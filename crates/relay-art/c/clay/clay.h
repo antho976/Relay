@@ -17,8 +17,9 @@ typedef enum {
     CLAY_LINE,                              // drawn on the skin through `at`, `wide.lo` to each side at its start and `wide.hi` at its end, standing out by `high` (below 0: in)
     CLAY_STROKES,                           // `n` strokes strewn on the skin, the way `by` goes round the places `at`
     CLAY_LOCKS,                             // the same as `n` tufts that stand on it
-    CLAY_SOFTEN,                            // at[i], by[i]: how large a place, over how wide it is evened out
-    CLAY_PULL                               // what is at `at` goes to `by`, all else with it, by how near it is
+    CLAY_SOFTEN,                            // at[i], by[i]: how large a place, over how wide it is evened out; `cast` as a pull has it
+    CLAY_PULL,                              // what is at `at` goes to `by`, all else with it, by how near it is
+    CLAY_SWELL                              // a soft form laid on along `at` as a line is: `high` at its middle, gone `wide.lo` from it; with a place in `more` a step, the side of that place `high` above the other
 } ClayIs;
 typedef enum { CLAY_JOIN, CLAY_CUT, CLAY_KEEP } ClayHow;
 typedef struct { float lo, hi; } ClaySpan;
@@ -32,11 +33,11 @@ typedef struct {
     bool cast;                              // a line: its places are seen along ways[2], and lie on the first skin there; else on the nearest. A pull: those pairs whose `more` begins above 0
     bool near; V3 eye;                      // with `cast`: seen from a lens at `eye`, not from far off
     float thick, reach;                     // `reach`, a pull: nothing farther off than this moves (0: all does)
-    uint32_t n, seed, strands;              // `n` 0: as many as cover it; `strands`: cords a limb or a tuft is laid of, `deep` between them
+    uint32_t n, seed, strands;              // `n` 0: as many as cover it; a line or a swelling: which it is of its call, from 1 on, for what is told of it; `strands`: cords a limb or a tuft is laid of, `deep` between them
     float deep, patchy, spread, lift, curl; // strokes: how much of it is left bare 0 to 1, degrees they stray; tufts: how far up their ends stand, S-bends
     ClaySpan wide, high, length;
     float taper;                            // a line: which share of it each end takes to run out
-    bool boxed;                             // only in `within`
+    bool boxed;                             // only in `within`. A pull or a softening with `cast`: places whose `more` begins with 2 are seen in a mirror, which stands at `within.lo` and faces along `within.hi`
     Box3 within;
     const struct Field *where;              // strokes only where this is, 0 to 1; NULL: everywhere
     const char *mark;                       // the paint finds what this step made under this name; NULL: none

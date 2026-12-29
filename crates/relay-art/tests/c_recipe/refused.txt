@@ -6,3 +6,11 @@ solid.clay().ball((0, 0, 0), 1).strokes(.02, .01, .1, along=[((0, 0, 0), (0, 0, 
 solid.clay().ball((0, 0, 0), 1).tufts(.02, .01, .2, strands=900) # `strands` are 400 at most
 solid.clay(fine=.01).ball((0, 0, 0), 1).strokes((.005, .02), .003, .1) # strokes() are 0.005 m to each side at its narrowest, and solid.clay(fine=0.01) sets points 0.01 m apart: it would come out as blocks. fine=0.00277 shows it
 solid.clay(unit=.001, fine=.01).ball((0, 0, 0), 900).draw([(5, 2, [(0, 0, 900), (200, 0, 880)])]) # draw() is 0.005 m to each side
+solid.clay().ball((0, 0, 0), 1).swell([(.1, .02, [(0, 0, 1), (.2, 0, 1)]), (.1, .2, [(0, 0, 1)])]) # swell() line 2 is 0.1 wide to each side and 0.2 high
+solid.clay().ball((0, 0, 0), 1).swell([(0, 0, 1)]) # swell() takes [(wide, high, places), ..]
+solid.clay().ball((0, 0, 0), 1).draw([(.1, .02, [(0, 0, 1), (.2, 0, 1)], (0, .2, 1))]) # a step, one side of a line higher, is swell()
+solid.clay(seen="front").ball((0, 0), 1).swell([(.1, .02, [(0, 0), (.2, 0)], (0, .2, 1))]) # line 1 has places (x, y), and the place on its higher side has a depth: write both alike
+solid.clay(upright=True) # `upright` is of a picture
+solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1),)) # takes two places that are each other's mirror image
+solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places are the same
+solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle

@@ -160,6 +160,33 @@ HOT F8 dab8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Cla
     *on = best;
     return high;
 }
+/// A swelling: what each of its places gives by how near it is runs together, so there is no rim and no ridge. `bare`: how far off the skin is without
+/// strokes, by which a place is known to lie on the side that was drawn on: on a leaf's other side the skin faces away from it, and nothing is moved.
+HOT F8 swell8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Clay8 *p, F8 bare, F8 *on) {
+    const F8 none = ALL8(0.f), one = ALL8(1.f);
+    F8 tall = none, sum = none, mid[3] = {none, none, none}, face[3] = {none, none, none}, side[3] = {none, none, none};
+    const float wide = q->r.c[0], over = 1.f / (wide * wide), least_ = wide * wide * 0.0064f;
+    for (uint32_t s = t->from; s < t->to; s++) {
+        const ClaySeg *g = &f->segs.p[s];
+        const F8 d[3] = {p->c[0] - g->a.c[0], p->c[1] - g->a.c[1], p->c[2] - g->a.c[2]};
+        const F8 high = along8(d, g->x[0]), up = high - bare, k = max8(1.f - (dot8(d, d) - high * high + up * up) * over, none), k3 = k * k * k, w = k3 * k3;
+        tall += k3 * g->ry[0];
+        sum += w;
+        for (int i = 0; i < 3; i++) { mid[i] += w * d[i]; face[i] += w * g->x[0].c[i]; side[i] += w * g->y[0].c[i]; }
+    }
+    const F8 less = 1.f / (sum + 1e-20f), long_ = 1.f / root8(dot8(face, face) + 1e-30f);
+    for (int i = 0; i < 3; i++) { mid[i] *= less; face[i] *= long_; }
+    const F8 high = dot8(mid, face), up = high - bare, flat = max8(dot8(mid, mid) - high * high, none);
+    F8 fits_ = min8(max8(((flat - up * up + least_) / (flat + up * up + least_) - 0.05f) / 0.4f, none), one);
+    F8 much = min8(tall, one) * fits_ * fits_ * (3.f - 2.f * fits_);
+    *on = much;
+    // Half way through a leaf its other side is the nearer one: there a hollow is measured from the side it is drawn on, or it would go right through.
+    const F8 through = min8(up, none) * (4.f * up * up / (flat + 4.f * up * up + 1e-20f)) * fits_;
+    if (!q->step) return q->high < 0.f ? min8(much * q->high - through * min8(much * 4.f, one), none) : much * q->high;
+    // Up to the edge from the higher side, and a crease along its foot.
+    const F8 a = dot8(mid, side) / root8(dot8(side, side) + 1e-30f), x = a / (wide * 0.45f), in = max8(1.f - x * x, none), v = in * in;
+    return PICK(a > 0.f, much * (1.f - v), none) * (q->high * 1.84f) - v * much * (0.6f * fabsf(q->high));       // so that it stands as high as asked at its highest
+}
 HOT F8 flap8(const ClayPiece *q, const Clay8 *p) {
     const ClayFlap *l = q->flap;
     const F8 d[3] = {p->c[0] - q->c.c[0], p->c[1] - q->c.c[1], p->c[2] - q->c.c[2]};
@@ -176,6 +203,7 @@ HOT F8 flap8(const ClayPiece *q, const Clay8 *p) {
     F8 deep = l->plane[0] + l->plane[1] * x + l->plane[2] * y, gx = ALL8(l->plane[1]), gy = ALL8(l->plane[2]);
     for (size_t i = 0; i < l->knots.n; i++) {
         F8 u = x - l->knots.p[i].c[0], v = y - l->knots.p[i].c[1], r = root8(u * u + v * v) + 1e-9f;
+        if (l->round) { r *= l->weight.p[i]; deep += r * (u * u + v * v); gx += 3.f * r * u; gy += 3.f * r * v; continue; }
         deep += l->weight.p[i] * r;
         gx += l->weight.p[i] * u / r;
         gy += l->weight.p[i] * v / r;
@@ -239,36 +267,45 @@ static void body8(const ClayPiece *q, const Clay8 *p, F8 *d, F8 *marks, int many
 
 // ---- all of them, one after another
 enum { DEEP = 8 };                          // bodies within bodies
-HOT void clay_eight_body(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many) {
+/// `soft`: with swellings among them, which ask for the distance without strokes too. Built twice, so that clay without them pays nothing.
+HOT void all_eight(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many, bool soft) {
     F8 on[DEEP], got[DEEP][CLAY_MARKS];
+    F8 bare[DEEP];
     int top = 0;
     on[0] = ALL8(WIDE_OUT);
+    if (soft) bare[0] = on[0];
     for (int k = 0; k < many; k++) got[0][k] = ALL8(0.f);
     for (size_t i = 0; i < n; i++) {
         const ClayTold *t = &told[i];
         const ClayPiece *q = &f->pieces.p[t->piece];
-        F8 d, own[CLAY_MARKS];
+        F8 d, own[CLAY_MARKS], under = ALL8(0.f);
         const F8 *of = NULL;
         switch (q->is) {
             case PIECE_OPEN:
                 if (top + 1 == DEEP) give_up("clay in clay in clay, eight times over");
-                on[++top] = ALL8(WIDE_OUT);
+                top++;
+                on[top] = ALL8(WIDE_OUT);
+                if (soft) bare[top] = on[top];
                 for (int k = 0; k < many; k++) got[top][k] = ALL8(0.f);
                 continue;
             case PIECE_DAB: {
                 F8 share_;
-                on[top] -= dab8(f, q, t, p, &share_);
+                on[top] -= soft && q->soft ? swell8(f, q, t, p, bare[top], &share_) : dab8(f, q, t, p, &share_);
                 if (many && q->mark >= 0 && q->mark < many) got[top][q->mark] = max8(got[top][q->mark], share_);
                 continue;
             }
-            case PIECE_CLOSE: if (!top) continue; d = on[top]; of = got[top]; top--; break;
+            case PIECE_CLOSE: if (!top) continue; d = on[top]; if (soft) under = bare[top]; of = got[top]; top--; break;
             case PIECE_BALL: d = ball8(q, p); break;
             case PIECE_LIMB: d = limb8(f, q, t, p); break;
             case PIECE_FLAP: d = flap8(q, p); break;
-            default: d = ALL8(0.f); body8(q, p, &d, own, many, q->k + f->bins.slack * 2.f); of = own; break;
+            default: d = ALL8(0.f); body8(q, p, &d, own, many, q->k + f->bins.slack * 2.f + f->lift); of = own; break;
         }
         F8 was = on[top], d2 = q->how == CLAY_JOIN ? d : q->how == CLAY_CUT ? -d : d;
         on[top] = q->how == CLAY_JOIN ? melt8(was, d2, q->k) : -melt8(-was, q->how == CLAY_CUT ? d : -d, q->k);
+        if (soft) {
+            if (q->is != PIECE_CLOSE) under = d;
+            bare[top] = q->how == CLAY_JOIN ? melt8(bare[top], under, q->k) : -melt8(-bare[top], q->how == CLAY_CUT ? under : -under, q->k);
+        }
         if (!many) continue;
         // How much of the skin here is this piece's.
         float k = mostf(q->k * 0.5f, 1e-5f);
@@ -279,7 +316,11 @@ HOT void clay_eight_body(const ClayField *f, const ClayTold *told, size_t n, con
     *out = on[0];
     for (int k = 0; k < many; k++) marks[k] = got[0][k];
 }
-TWICE(clay_eight, (const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many), (f, told, n, p, out, marks, many))
+HOT void clay_hard_body(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many) { all_eight(f, told, n, p, out, marks, many, false); }
+HOT void clay_soft_body(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many) { all_eight(f, told, n, p, out, marks, many, true); }
+TWICE(clay_hard, (const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many), (f, told, n, p, out, marks, many))
+TWICE(clay_soft, (const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many), (f, told, n, p, out, marks, many))
+void clay_eight(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *p, F8 *out, F8 *marks, int many) { (f->soft ? clay_soft : clay_hard)(f, told, n, p, out, marks, many); }
 
 // ---- which are felt where
 static float off_box(V3 p, Box3 b) { V3 d = v3(0.f, 0.f, 0.f); for (int k = 0; k < 3; k++) d.c[k] = mostf(mostf(b.lo.c[k] - p.c[k], p.c[k] - b.hi.c[k]), 0.f); return len(d); }
@@ -298,9 +339,10 @@ void clay_binned(ClayField *f, Box3 all, float slack) {
         const ClayPiece *q = &f->pieces.p[b->done];
         int lo[3], hi[3];
         bool every = q->is == PIECE_OPEN || q->is == PIECE_CLOSE || q->how == CLAY_KEEP;
+        const float off = b->slack + (q->is == PIECE_DAB ? 0.f : f->lift);
         for (int k = 0; k < 3; k++) {
-            lo[k] = every ? 0 : (int)withinf((q->box.lo.c[k] - b->slack - b->lo.c[k]) / b->size, 0.f, (float)b->n[k] - 0.5f);
-            hi[k] = every ? b->n[k] - 1 : (int)withinf((q->box.hi.c[k] + b->slack - b->lo.c[k]) / b->size, 0.f, (float)b->n[k] - 0.5f);
+            lo[k] = every ? 0 : (int)withinf((q->box.lo.c[k] - off - b->lo.c[k]) / b->size, 0.f, (float)b->n[k] - 0.5f);
+            hi[k] = every ? b->n[k] - 1 : (int)withinf((q->box.hi.c[k] + off - b->lo.c[k]) / b->size, 0.f, (float)b->n[k] - 0.5f);
         }
         for (int z = lo[2]; z <= hi[2]; z++) for (int y = lo[1]; y <= hi[1]; y++) for (int x = lo[0]; x <= hi[0]; x++) PUSH(f->mem, b->cell[((size_t)z * (size_t)b->n[1] + (size_t)y) * (size_t)b->n[0] + (size_t)x], b->done);
     }
@@ -315,6 +357,7 @@ static void felt(const ClayField *f, Mem *mem, uint32_t id, V3 at, float r, Clay
         PUSH(mem, *out, t);
         return;
     }
+    if (q->is != PIECE_DAB) r += f->lift;
     if (q->how != CLAY_KEEP && off_box(at, q->box) > r) return;
     if (q->is == PIECE_LIMB || q->is == PIECE_DAB) {
         uint32_t a = q->to, z = q->from;

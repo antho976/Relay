@@ -8,6 +8,7 @@
 // run: own 1
 // run: all ../tests/whole/small.star
 // run: all ../tests/whole/clay.star
+// run: all ../tests/whole/swell.star
 // run: fuzz ../tests/whole/small.star 120
 // run: room 6
 // threads: race ../tests/whole/small.star 3
