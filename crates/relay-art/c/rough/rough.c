@@ -35,10 +35,25 @@ static bool fits(Mem *m, const RoughAsk *a, const char **why) {
         if (!ok) { *why = rig_words(m, "%s= is no slider of a %s, or past what it may be", s->name, a->kind); return false; }
     }
     for (size_t i = 0; i < a->turns.n; i++) { V3 b = AT(a->turns, i).by; if (!(fabsf(b.c[0]) + fabsf(b.c[1]) + fabsf(b.c[2]) < 1e4f)) { *why = "turn= is in degrees"; return false; } }
+    if (a->pulls.n && !(a->reach > 0.f && a->reach < 1e3f)) { *why = "a form's pulls reach nowhere"; return false; }
+    for (size_t i = 0; i < a->pulls.n; i++) { const RoughPull *p = &AT(a->pulls, i); if (!(len(p->at) < 1e4f) || !(len(p->to) < 1e4f)) { *why = "a form is pulled to no place"; return false; } }
     return true;
 }
-bool rough_spots(Mem *m, const RoughAsk *a, RoughSpots *out, const char **why) { return fits(m, a, why) && way_of(a->kind)->make(m, a, 1, NULL, out, why); }
-bool rough_steps(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *out, const char **why) { return fits(m, a, why) && way_of(a->kind)->make(m, a, threads, out, NULL, why); }
+bool rough_posed(Mem *m, const RoughAsk *a, RoughSpots *out, RoughPose *pose, const char **why) {
+    if (!fits(m, a, why) || !way_of(a->kind)->make(m, a, 1, NULL, out, pose, why)) return false;
+    if (!a->pulls.n) return true;
+    const KneadPull p = knead_pull(m, a);
+    for (size_t i = 0; i < out->n; i++) AT(*out, i).at = knead_drawn(&p, AT(*out, i).at);
+    return true;
+}
+bool rough_spots(Mem *m, const RoughAsk *a, RoughSpots *out, const char **why) { return rough_posed(m, a, out, NULL, why); }
+bool rough_steps(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *out, const char **why) {
+    if (!fits(m, a, why) || !way_of(a->kind)->make(m, a, threads, out, NULL, NULL, why)) return false;
+    if (!a->pulls.n) return true;
+    const KneadPull p = knead_pull(m, a);
+    knead_pulled(&p, out, threads);
+    return true;
+}
 bool rough_like(Mem *m, const char *like, RoughNear near, const char **why) {
     HumanRecipe h;
     bool aged = false;

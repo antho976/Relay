@@ -3,6 +3,8 @@
 //   test all <threads> <from> <to>    those kinds: shut bodies, on the floor, each named place at the skin
 //   test one <threads> <kind> <pose>    one, by its number
 //   test odd <threads> <n>            n of them with sliders anywhere they may be, bones turned any way, words that are none
+//   test fit <threads> <from> <to>    forms bent in a way that is known, seen by made up photographs, one point of some read wrong: whether they are found again
+//   test blind <threads> <n>          points and cameras that make no sense: told or fitted, never spoilt
 // Every kind: all 2 0 26, some four minutes for each six of them under the checkers. Here one of each maker.
 // run: say
 // run: all 2 0 1
@@ -11,7 +13,10 @@
 // run: one 2 24 sit
 // run: all 1 25 26
 // run: odd 1 3
+// run: fit 2 0 8
+// run: blind 2 6
 // threads: all 4 0 1
+// threads: fit 4 0 2
 #include <stdio.h>
 #include <stdlib.h>
 #include "rough/in.h"
@@ -97,6 +102,109 @@ static void say(Mem *m) {
         puts("");
     }
 }
+/// A photograph from so far round, 8 degrees from above, of a thing `h` high.
+static RoughEye eye_at(double turn, double h) {
+    const double a = turn * 0.017453292519943295, e = 0.14;
+    RoughEye y = {.name = "p", .right = d3(cos(a), sin(a), 0.), .back = d3(sin(a) * cos(e), -cos(a) * cos(e), sin(e)), .f = 3000., .c = {800., 600.}, .away = 4. * h};
+    y.up = dcross(y.back, y.right);
+    y.from = dadd(d3(0., 0., .5 * h), dmul(y.back, y.away));
+    return y;
+}
+static void onto(const RoughEye *e, D3 p, double at[2]) { const D3 d = dsub(p, e->from); const double far = -ddot(d, e->back); at[0] = e->c[0] + e->f * ddot(d, e->right) / far, at[1] = e->c[1] - e->f * ddot(d, e->up) / far; }
+static void doubt(bool is, const RoughAsk *a, const char *what, double x) { if (is) return; char t[120]; snprintf(t, sizeof t, "%s: %g", what, x); wrong(a, t); }
+/// One bent form, two thirds of its places seen from one side.
+static void found(size_t i, unsigned threads) {
+    static const struct { const char *kind, *pose; float height, turn; int eyes; bool spoilt; } ALL[] = {{"hound", "sit", .6f, -90.f, 1, false}, {"hound", "sit", .12f, -80.f, 1, true}, {"horse", "stand", 1.6f, -90.f, 1, true}, {"hound", "walk", .6f, -70.f, 2, false},
+        {"human", "stand", 1.7f, -40.f, 1, false}, {"human", "open", 1.7f, 10.f, 2, false}, {"cat", "lie", .25f, 60.f, 1, true}, {"eagle", "open", .7f, -50.f, 2, false}};
+    if (i >= sizeof ALL / sizeof *ALL) return;
+    Mem own, *m = &own;
+    mem_open(m);
+    dice = (uint32_t)i * 7u + 3u;
+    RoughAsk a = {.kind = ALL[i].kind, .part = "", .pose = ALL[i].pose, .like = "", .height = ALL[i].height};
+    const char *why = "", *hidden = ALL[i].turn < 0.f ? "_l" : "_r";
+    #define ANY(x) ((part() * 2.f - 1.f) * (x))
+    if (!strcmp(a.kind, "human")) {
+        PUSH(m, a.turns, ((RoughTurn){"upperarm_r", v3(-40.f + ANY(20.f), ANY(20.f), ANY(20.f))})); PUSH(m, a.turns, ((RoughTurn){"lowerarm_r", v3(-50.f, 0.f, 0.f)}));
+        PUSH(m, a.turns, ((RoughTurn){"head", v3(10.f, 0.f, ANY(30.f))})); PUSH(m, a.sets, ((RoughSet){"legs", 1.f + ANY(.12f)}));
+    } else if (strcmp(a.kind, "eagle") != 0) {
+        PUSH(m, a.turns, ((RoughTurn){"neck_01", v3(15.f + ANY(12.f), 0.f, ANY(20.f))})); PUSH(m, a.turns, ((RoughTurn){"head", v3(ANY(15.f), 0.f, ANY(25.f))})); PUSH(m, a.turns, ((RoughTurn){"calf_r", v3(ANY(12.f), 0.f, 0.f)}));
+        PUSH(m, a.sets, ((RoughSet){"legs", .9f + ANY(.1f)})); PUSH(m, a.sets, ((RoughSet){"muzzle", 1.f + ANY(.2f)}));
+    }
+    RoughSpots is = {0}, got = {0};
+    RoughEyes eyes = {0};
+    RoughSeens seen = {0};
+    RoughFit fit;
+    if (!rough_spots(m, &a, &is, &why)) { wrong(&a, why); mem_close(m); return; }
+    for (int e = 0; e < ALL[i].eyes; e++) {
+        PUSH(m, eyes, eye_at((double)ALL[i].turn + 60. * e, (double)a.height));
+        for (size_t k = 0; k < is.n; k++) {
+            const char *name = AT(is, k).name;
+            const size_t l = strlen(name);
+            double at[2];
+            if ((l > 2 && !strcmp(name + l - 2, hidden) && !strstr(name, "paw") && !strstr(name, "wrist") && !strstr(name, "ankle")) || !die(3)) continue;
+            onto(&AT(eyes, (size_t)e), wide(AT(is, k).at), at);
+            PUSH(m, seen, ((RoughSeen){name, (size_t)e, {at[0] + (double)ANY(2.f), at[1] + (double)ANY(2.f)}}));
+        }
+    }
+    const size_t spoilt = ALL[i].spoilt ? die((uint32_t)seen.n) : SIZE_MAX;
+    if (spoilt < seen.n) AT(seen, spoilt).at[0] += 130., AT(seen, spoilt).at[1] -= 70.;
+    const RoughAsk ask = {.kind = a.kind, .part = "", .pose = "stand", .like = ""};
+    if (!rough_fit(m, &ask, true, &eyes, &seen, threads, &fit, &why)) { wrong(&a, why); mem_close(m); return; }
+    if (strcmp(a.kind, "human") != 0 && strcmp(fit.ask.pose, a.pose) != 0) wrong(&a, "found in another stance");
+    doubt(fit.mean < 2.5, &a, "pixels off before the pull", fit.mean);
+    doubt(fabs((double)(fit.ask.height / a.height) - 1.) < .12, &a, "as high", (double)fit.ask.height);
+    for (size_t k = 0; k < fit.offs.n; k++) {
+        const RoughOff *o = &AT(fit.offs, k);
+        if (o->odd != (o->seen == spoilt)) wrong(&a, o->odd ? "a good point is taken for misread" : "a misread point is not found");
+        if (!o->odd) doubt(o->left < 3., &a, AT(seen, o->seen).name, o->left);
+        nums((const float[]){(float)o->px, (float)o->left}, 2);
+    }
+    // All of it, what nobody saw too, against the truth; which place it stands at as a whole one photograph hardly tells.
+    if (!rough_spots(m, &fit.ask, &got, &why)) { wrong(&fit.ask, why); mem_close(m); return; }
+    const Xf lies = xf_at(fit.at, fit.turn);
+    D3 mean = {0};
+    double off_ = 0.;
+    for (size_t k = 0; k < is.n; k++) mean = dadd(mean, dmul(dsub(wide(xf_point(&lies, AT(got, k).at)), wide(AT(is, k).at)), 1. / (double)is.n));
+    for (size_t k = 0; k < is.n; k++) off_ += dlen(dsub(dsub(wide(xf_point(&lies, AT(got, k).at)), mean), wide(AT(is, k).at))) / (double)is.n / (double)a.height;
+    doubt(off_ < .08, &a, "of its height off the truth", off_);
+    // The pull folds nothing: a small step anywhere stays one the same way round.
+    const KneadPull pull = knead_pull(m, &fit.ask);
+    float least_ = 1.f;
+    for (int k = 0; k < 4000; k++) {
+        const V3 p = add(AT(fit.ask.pulls, die((uint32_t)fit.ask.pulls.n)).at, mul(v3(ANY(1.f), ANY(1.f), ANY(1.f)), fit.ask.reach)), o = knead_drawn(&pull, p);
+        const float e = fit.ask.reach * .01f;
+        V3 by[3];
+        for (int q = 0; q < 3; q++) { V3 x = p; x.c[q] += e; by[q] = mul(sub(knead_drawn(&pull, x), o), 1.f / e); }
+        least_ = leastf(least_, dot(by[0], cross(by[1], by[2])));
+    }
+    doubt(least_ > .02f, &a, "the pull folds it", (double)least_);
+    if (i % 3 == 0) made(&fit.ask, threads, false);
+    if (getenv("SAY")) printf("%s %s: %.2f px, %.3f of its height off, least %.2f\n", a.kind, a.pose, fit.mean, off_, (double)least_);
+    mem_close(m);
+}
+static void blind(unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
+    const char *k = rough_KINDS[die((uint32_t)rough_MANY)], *why = "";
+    const RoughAsk a = {.kind = k, .part = "", .pose = "stand", .like = ""};
+    RoughSpots is = {0};
+    RoughEyes eyes = {0};
+    RoughSeens seen = {0};
+    RoughFit fit;
+    if (!rough_spots(m, &a, &is, &why)) { wrong(&a, why); mem_close(m); return; }
+    PUSH(m, eyes, eye_at((double)ANY(180.f), (double)part() * 3. + 1e-4));
+    if (die(2)) PUSH(m, eyes, eye_at((double)ANY(180.f), 1.));
+    for (size_t i = 0; i < is.n; i++) if (die(2)) PUSH(m, seen, ((RoughSeen){AT(is, i).name, die((uint32_t)eyes.n), {die(9) ? (double)ANY(2000.f) : 0., die(9) ? (double)ANY(2000.f) : 1e5}}));
+    if (rough_fit(m, &a, die(2), &eyes, &seen, threads, &fit, &why)) {
+        for (size_t i = 0; i < fit.ask.pulls.n; i++) { const RoughPull *p = &AT(fit.ask.pulls, i); if (!(len(p->at) < 1e4f && len(p->to) < 1e6f)) wrong(&fit.ask, "a pull that is none"); nums(p->to.c, 3); }
+        RoughSteps s = {0};
+        if (!rough_steps(m, &fit.ask, threads, &s, &why)) wrong(&fit.ask, why);
+        for (size_t i = 0; i < s.n; i++) if (AT(s, i).body && mesh_wrong(AT(s, i).body)) wrong(&fit.ask, mesh_wrong(AT(s, i).body));
+    } else if (!why[0]) wrong(&a, "refused without a word");
+    RoughFit no;
+    if (seen.n) { AT(seen, 0).name = "nostrum"; if (rough_fit(m, &a, true, &eyes, &seen, threads, &no, &why)) wrong(&a, "a place it has not is taken"); AT(seen, 0).name = AT(is, 0).name; AT(seen, 0).at[0] = 0. / (double)(eyes.n - eyes.n); if (rough_fit(m, &a, true, &eyes, &seen, threads, &no, &why)) wrong(&a, "no number is taken"); }
+    mem_close(m);
+}
 int main(int n, char **v) {
     if (n < 2) return 2;
     Mem own, *m = &own;
@@ -127,6 +235,8 @@ int main(int n, char **v) {
         no[6].sets = (RoughSets){0}; PUSH(m, no[6].sets, ((RoughSet){"bulk", 1e9f}));
         for (int j = 0; j < 7; j++) { RoughSpots at = {0}; const char *why = NULL; if (rough_spots(m, &no[j], &at, &why) || !why) wrong(&no[j], "taken, though it is no form"); }
     }
+    else if (!strcmp(v[1], "fit") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) found((size_t)i, threads);
+    else if (!strcmp(v[1], "blind") && n > 3) for (; many < atoi(v[3]); many++) blind(threads);
     mem_close(m);
     printf("%d made, %d wrong, %016llx\n", many, bad, (unsigned long long)sum);
     return bad != 0;

@@ -180,8 +180,8 @@ static void tail(const Making *k) {
         knead_line(k->m, k->s, line, 3, 0.005f, -0.003f, i > 0);
     }
 }
-static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, const char **why) {
-    (void)threads; (void)why;
+static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, RoughPose *pose, const char **why) {
+    (void)pose; (void)threads; (void)why;
     const Breed *b = breed_of(a->kind);
     #define S(name) rough_set(a, name, 1.f)
     Plan p = {.of = b, .bulk = S("bulk"), .neck = mostf(b->neck * S("neck"), 0.55f), .head = b->head * S("head"), .beak = S("beak"), .wings = b->wings * S("wings"), .tail = b->tail * S("tail"), .claws = S("claws"),

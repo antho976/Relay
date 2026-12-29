@@ -14,6 +14,7 @@ void limber_settle(RoughPose *p);                                             //
 void limber_turn(RoughPose *p, size_t b, Quat q);
 void limber_turned(RoughPose *p, const RoughTurns *by);                       // what a recipe turns, on top of the stance
 void limber_shift(RoughPose *p, V3 by);
+RoughPose limber_laid(Mem *m, const RoughPose *p, Quat q, V3 by, float size);  // a copy turned, moved, then made so large
 V3 limber_at(const RoughPose *p, size_t b, V3 rest);                          // where a place that stood there is now, on that bone
 void limber_skin(const RoughPose *p, HumanGroup *g, unsigned threads);
 void limber_point(RoughPose *p, size_t b, size_t next, V3 to);                // turned so that `next` lies that way from it
@@ -34,11 +35,22 @@ void knead_turn(RoughSteps *s, Quat q);                                      // 
 void knead_size(RoughSteps *s, float by);
 float rough_set(const RoughAsk *a, const char *name, float usual);
 void rough_spot(Mem *m, RoughSpots *s, const char *name, V3 at, bool both); // `name` with * for its side
+void rough_spot_on(Mem *m, RoughSpots *s, const char *name, V3 at, const RoughPose *p, size_t bone);
+/// What pulls do to a place: soft bells round them, wide ones first; how steep they are together stays below 1, so nothing folds over.
+enum { KNEAD_BELLS = 4 };
+typedef struct { const RoughPulls *pulls; float wide[KNEAD_BELLS]; V3s by[KNEAD_BELLS]; } KneadPull;
+KneadPull knead_pull(Mem *m, const RoughAsk *a);
+V3 knead_drawn(const KneadPull *p, V3 at);
+void knead_pulled(const KneadPull *p, RoughSteps *steps, unsigned threads);
+/// a x = b for as many right sides, a symmetric and above 0, row by row; spoils a, leaves x in b. False: it is not.
+bool knead_solved(double *a, double *b, size_t n, size_t sides);
 void rough_moved(RoughSpots *s, Quat q, V3 by, float size);
 
 /// What of a body's group is had, as a body of its own that is shut: with its mouth closed, nothing of its inside; and only what is in `within`, where
 /// that is said.
 void knead_group(Mem *m, RoughSteps *s, const HumanGroup *g, bool open, const Box3 *within);
+
+bool rough_posed(Mem *m, const RoughAsk *a, RoughSpots *out, RoughPose *pose, const char **why);       // rough_spots, and its bones there, where it has some
 
 // ---- by what they are: beast.c, person.c, bird.c, fish.c, skull.c
 typedef struct {
@@ -46,7 +58,7 @@ typedef struct {
     RoughNames (*poses)(Mem *m, const char *kind);
     const char *const *parts;                                               // ended by NULL
     RoughNames (*bones)(Mem *m, const char *kind);
-    /// `steps` NULL: only the places.
-    bool (*make)(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *spots, const char **why);
+    /// `steps` NULL: only the places. `pose`, where not NULL: its bones as they are where the places are, if it has any.
+    bool (*make)(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *spots, RoughPose *pose, const char **why);
 } RoughWay;
 extern const RoughWay rough_BEAST, rough_PERSON, rough_BIRD, rough_FISH, rough_SKULL;

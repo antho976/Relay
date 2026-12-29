@@ -83,7 +83,7 @@ static void tail(const BeastPlan *p, RoughPose *b, float fall, float curl) {
     float round_ = 0.f;
     for (size_t i = 0; i + 1 < p->tail.n; i++) {
         char n[24];
-        snprintf(n, sizeof n, "tail_%02zu", i + 1);
+        snprintf(n, sizeof n, "tail_%02u", (unsigned)(i + 1) % 100u);
         size_t k = limber_bone(b, n);
         if (k == NO_BONE) return;
         V3 t0 = AT(p->tail, i), t1 = AT(p->tail, i + 1), d = sub(aside(t1.c[0], t1.c[1], 0.f), aside(t0.c[0], t0.c[1], 0.f));
