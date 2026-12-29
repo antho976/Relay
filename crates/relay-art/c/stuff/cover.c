@@ -39,7 +39,7 @@ void cover_settle(Mem *m, RRecipe *r, const RCover *of, const CoverStuff *stuffs
         const RTile *had = NULL;
         for (size_t k = 0; k < r->tiles.n && !had; k++) {
             const RTile *t = &AT(r->tiles, k);
-            if (t->metres == metres && t->size == size && recipe_same(recipe_way_RLayers(), &t->layers, &s->layers)) had = t;
+            if (!t->decal && t->metres == metres && t->size == size && recipe_same(recipe_way_RLayers(), &t->layers, &s->layers)) had = t;
         }
         Text name = had ? had->name : free_name(m, r, s->word);
         if (!had) PUSH(m, r->tiles, (RTile){.name = name, .size = size, .metres = metres, .layers = s->layers, .green = GREEN_UNREAL, .out = TEX_OUT_PNG, .span = c.span});

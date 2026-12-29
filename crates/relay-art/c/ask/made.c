@@ -78,9 +78,7 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     return true;
 }
 static bool painted(MakeTool *t, Mem *m, const RTile *x, uint32_t most_, Maps *maps) {
-    TileAsk a = {.name = make_word(m, x->name), .size = most_ ? least_(x->size, most_) : x->size, .metres = x->metres, .coats = stuff_coats(m, &x->layers, &t->kit), .green = x->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL, .out = (OutTo)x->out};
-    SheetWith with = {.stuffs = &t->stuffs, .kept = t->kept, .threads = t->threads};
-    return sheet_tile(m, &a, &with, maps);
+    return make_tile(t, m, m, x, make_word(m, x->name), most_, maps);
 }
 static bool tile(void *of, Mem *m, const RTile *x, uint32_t most_, AskTile *out) {
     static const PicIs IS[4] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};

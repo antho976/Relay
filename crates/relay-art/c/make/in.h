@@ -81,6 +81,10 @@ SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose 
 Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out);
 Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out);
 
+// ---- tile.c
+/// A tile painted, or a sheet of marks drawn: `own` goes when it is done. `most_`: no larger than that, 0 for its own size. False: it was stopped.
+bool make_tile(MakeTool *t, Mem *m, Mem *own, const RTile *x, const char *name, uint32_t most_, Maps *out);
+
 // ---- files.c: the models a recipe reads, from under `root` alone
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
 

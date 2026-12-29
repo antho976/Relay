@@ -29,7 +29,7 @@ static RD2Opt span(Bound *b, const char *name, const char *what) {
     if (!BAD && (!isfinite(o.c[0]) || !isfinite(o.c[1]) || o.c[0] > o.c[1])) star_fail(s, "%s is %s, (from, to), not %v", call_what(b, name), what, v);
     return (RD2Opt){true, o};
 }
-static RTexts some(Bound *b, const char *name) {
+RTexts call_assets(Bound *b, const char *name) {
     Star *s = b->s;
     RTexts o = {0};
     Val v = got(b, name);
@@ -47,7 +47,7 @@ static bool two(Star *s, Val v, Val out[2]) {
     return true;
 }
 /// What it is near to or kept off, each within so many metres: `"water"`, an asset, a list of them, or a dict with the metres.
-static RTextReals reaches(Bound *b, const char *name, double usual) {
+RTextReals call_reaches(Bound *b, const char *name, double usual) {
     static const char METRES[] = "metres, by what they are from";
     Star *s = b->s;
     RTextReals o = {0};
@@ -60,7 +60,7 @@ static RTextReals reaches(Bound *b, const char *name, double usual) {
         return o;
     }
     if (v.kind != V_DICT) {
-        RTexts all = some(b, name);
+        RTexts all = call_assets(b, name);
         for (size_t i = 0; i < all.n; i++) ADD(o, (RTextReal){all.p[i], usual});
         return o;
     }
@@ -158,7 +158,7 @@ CALL(place_put) {
         p.high = (RPlaceHigh){.is = PLACE_HIGH_AT, .at = ranged(&b, num(s, got(&b, "z"), "p.put() `z`"), -1e5, 1e5, "z", "a height in metres")};
     } else {
         double sink = read_(&b, "sink", 0., -1e4, 1e4, INTO);
-        p.high = (RPlaceHigh){.is = PLACE_HIGH_ON, .on = {sink, some(&b, "on")}};
+        p.high = (RPlaceHigh){.is = PLACE_HIGH_ON, .on = {sink, call_assets(&b, "on")}};
     }
     if (BAD) return WRONG_;
     if (has(&b, "rot") && has(&b, "yaw")) STOP("p.put() takes rot= or yaw=, not both");
@@ -295,7 +295,7 @@ CALL(place_strew) {
             ADD(t.things, (RTextReal){k, x});
         }
     } else {
-        RTexts all = some(&b, "things");
+        RTexts all = call_assets(&b, "things");
         for (size_t i = 0; i < all.n; i++) ADD(t.things, (RTextReal){all.p[i], 1.});
     }
     if (BAD) return WRONG_;
@@ -322,11 +322,11 @@ CALL(place_strew) {
     if (t.scale.c[0] <= 0. || t.scale.c[1] > 1000.) STOP("p.strew() `scale` is times its own size, above 0, not %t", show(s, recipe_way_D2(), &t.scale));
     t.n = (RU32Opt){many, (uint32_t)n};
     t.per = above(&b, "per_m2", "how many on a square metre").v;
-    t.on = some(&b, "on");
+    t.on = call_assets(&b, "on");
     t.height = span(&b, "height", "metres");
-    t.near = reaches(&b, "near", 3.);
-    t.off = reaches(&b, "off", 1.);
-    t.sight = some(&b, "sight");
+    t.near = call_reaches(&b, "near", 3.);
+    t.off = call_reaches(&b, "off", 1.);
+    t.sight = call_assets(&b, "sight");
     t.clump = read_(&b, "clump", 0., 0., 1., "how much they stand in groups");
     t.patch = above(&b, "patch", "how wide a group is, in metres");
     if (!(t.patch.v > 0.)) t.patch = (RRealOpt){0};

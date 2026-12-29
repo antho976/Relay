@@ -582,7 +582,7 @@ def grown_mesh(mesh, facts):
                     n.set_editor_property(key, value())
                     by.set_nanite_settings(mesh, n, True)
                     break
-    if kinds & {"Water", "Falls"}:
+    if kinds & {"Water", "Falls", "Decal", "DecalGlow"}:
         build = by.get_lod_build_settings(mesh, 0)
         build.set_editor_property("use_full_precision_u_vs", True)
         by.set_lod_build_settings(mesh, 0, build)

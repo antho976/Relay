@@ -11,8 +11,9 @@ LIST(GodotFile, GodotFiles);
 typedef struct GodotKit GodotKit;
 /// `dir`: the folder it is all for, whose manifest says what was put there before. `recipe`: which one this is.
 GodotKit *godot_kit(Mem *m, const char *dir, const char *recipe);
-/// A repeating picture as a material of its own, for walls and floors and for every slot of that name.
-void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres);
+/// A repeating picture as a material of its own, for walls and floors and for every slot of that name. A sheet of marks (`over`) is drawn over what it
+/// lies on, the `nth` of a recipe over those before it.
+void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres, size_t nth);
 /// `far`: its sparser versions by the names of their files. `whole`: of a broken piece, the whole, whose pictures it wears. `body`: of a
 /// figure, what is on its bones; NULL for what stands still. `front`: what its pictures' files are called by before the rest, T_SK_Pistol_BC for SK_, where
 /// another model's are T_Pistol_BC already; NULL for nothing.

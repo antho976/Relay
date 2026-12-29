@@ -217,7 +217,7 @@ LIST(Shown1, Things);
 /// A part as the window names it, with the line that made it ("" for none).
 typedef struct { const char *name, *from; } PartSaid;
 LIST(PartSaid, PartsSaid);
-typedef struct { const char *key; Things things; Made made; const RPlaceds *placed; } Shown;
+typedef struct { const char *key; Things things; Made made; const RPlaceds *placed; const DecalLots *marks; } Shown;
 static const char *file_of(Mem *m, const Shown *s) { return jot_fmt(m, "%s.glb", s->key); }
 
 static void box_of(const Shown *s, const Shown1 *t, V3 *lo, V3 *hi) {
@@ -347,13 +347,23 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
         const BuiltOnes *ones = &out->made.ones;
         JsonOut j = json_out(m, false);
         // A recipe that places things is shown as it places them.
-        if (!from->of.n && (r->placed.n || r->falls.n || r->place)) {
+        if (!from->of.n && (r->placed.n || !level_plain(r))) {
             const LevelAll *level;
             if (!duty_level(a, rel, &out->made, &level, NULL)) return false;
             out->placed = &level->placed;
+            out->marks = &level->marks;
             for (size_t i = 0; i < ones->n; i++) bytes_put(m, &told, ones->p[i].built->key, 32);
             recipe_json(&j, recipe_way_RPlaceds(), out->placed);
             bytes_put(m, &told, j.to.p, j.to.n);
+            for (size_t i = 0; i < level->marks.n; i++) for (size_t k = 0; k < r->tiles.n; k++) {
+                const DecalLot *l = &level->marks.p[i];
+                if (!recipe_alike(r->tiles.p[k].name, l->sheet)) continue;
+                j = json_out(m, false);
+                recipe_json(&j, recipe_way_RTile(), &r->tiles.p[k]);
+                bytes_put(m, &told, j.to.p, j.to.n);
+                bytes_put(m, &told, l->at.p, l->at.n * sizeof *l->at.p);
+                bytes_put(m, &told, l->uv.p, l->uv.n * sizeof *l->uv.p);
+            }
             PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_SCENE});
         } else for (size_t i = 0; i < ones->n; i++) {
             const BuiltOne *o = &ones->p[i];
@@ -525,6 +535,26 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
                 PUSH(m, by.p[n].stands, (PackedStand){.placed = true, .by = xf_after(&by_, &stands), .part = part});
             }
             for (size_t n = 0; n < by.n && !why; n++) why = packed_add(into, &by.p[n]);
+            for (size_t n = 0; s->marks && n < s->marks->n && !why; n++) {
+                const DecalLot *l = &s->marks->p[n];
+                const RTile *tile = NULL;
+                for (size_t k = 0; k < r->tiles.n; k++) if (recipe_alike(r->tiles.p[k].name, l->sheet)) tile = &r->tiles.p[k];
+                Maps made, in;
+                bool cached;
+                if (!tile || !l->at.n) continue;
+                if (!duty_tile(a, tile, &made, &cached)) return false;
+                in = within_file(m, &made);
+                PackedPiece q = {.name = jot_word_of(m, l->sheet), .many = many};
+                Words mats = {0};
+                Meshes none = {0};
+                static const RStuffs NOTHING;
+                const Mesh skin = decal_skin(m, l, tile->metres, .001f);
+                in.material = decal_mat(m, l->sheet);
+                PUSH(m, mats, in.material);
+                if (!(q.glb = make_glb(m, q.name, &skin, mats, &none, &in, &NOTHING, &why)).n) break;
+                PUSH(m, q.stands, ((PackedStand){.placed = true, .by = xf_move(wide(t->put)), .part = whole_part(m, table, q.name, "", at)}));
+                why = packed_add(into, &q);
+            }
         }
     }
     if (why) return WRONG(a, "%s", why);

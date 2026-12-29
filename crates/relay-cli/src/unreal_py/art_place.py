@@ -97,6 +97,7 @@ def shows_again(part, mesh):
 def put_all(ours, puts):
     """Each thing where the recipe has it."""
     nth = {}
+    marks_ = set(facts["name"] for facts in ARGS["models"] if any((m.get("special") or {}).get("kind") in DECALS for m in facts["materials"]))
     for put in puts:
         nth[put["asset"]] = nth.get(put["asset"], 0) + 1
         key = "%s#%d" % (put["asset"], nth[put["asset"]])
@@ -117,6 +118,10 @@ def put_all(ours, puts):
             ours.count("unchanged")
             continue
         put_at(actor, *where)
+        if new and put["asset"] in marks_:
+            # A shot is to hit the wall, and not the blood on it.
+            for part in actor.get_components_by_class(unreal.StaticMeshComponent):
+                part.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
         ours.said(actor, {"asked": where, "at": stands_at(actor)})
         ours.count("new" if new else "renewed")
 

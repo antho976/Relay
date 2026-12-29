@@ -16,7 +16,7 @@ static RStuff *stuff_is(Star *s, const char *n) { return stuff_of(s, recipe_word
 static void say(Star *s, RStuff one) { ADD(store(s)->stuffs, one); }
 static bool covered(Star *s, Text n) { const RCovers *l = &recipe(s)->covers; for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].name, n)) return true; return false; }
 static bool watered(Star *s, Text n) { const RWaters *l = &recipe(s)->waters; for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].name, n)) return true; return false; }
-static bool tiled(Star *s, Text n) { const RTiles *l = &recipe(s)->tiles; for (size_t i = 0; i < l->n; i++) if (ends(l->p[i].name, n)) return true; return false; }
+static bool tiled(Star *s, Text n) { const RTiles *l = &recipe(s)->tiles; for (size_t i = 0; i < l->n; i++) if (!l->p[i].decal && ends(l->p[i].name, n)) return true; return false; }
 static RTextMat *painted(const RTexture *t, Text n) { if (t) for (size_t i = 0; i < t->mats.n; i++) if (recipe_alike(t->mats.p[i].a, n)) return &t->mats.p[i]; return NULL; }
 static RD3Opt rgb(double r, double g, double b) { return (RD3Opt){true, d3(r, g, b)}; }
 static RRealOpt some(double x) { return (RRealOpt){true, x}; }

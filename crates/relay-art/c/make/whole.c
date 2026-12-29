@@ -89,7 +89,7 @@ static bool place_(Whole *w, JsonOut *o) {
     return true;
 }
 bool make_whole(MakeTool *t, Mem *m, Mem *own, const RRecipe *r, const MakeAsk *ask, const MakeFiles *glbs, MakeFiles *out, MakeWrong *wrong) {
-    if (!r->lands.n && !r->effects.n && !r->placed.n && !r->falls.n && !r->place) return true;
+    if (!r->lands.n && !r->effects.n && !r->placed.n && !r->falls.n && !r->marks.n && !r->place) return true;
     Whole w = {.m = m, .own = own, .r = r, .ask = ask, .glbs = glbs, .wrong = wrong};
     LevelWrong no;
     JsonOut o = json_out(m, true);

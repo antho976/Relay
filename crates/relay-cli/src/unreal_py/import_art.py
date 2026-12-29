@@ -501,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -527,6 +527,7 @@ float Wide = ResolvedView.ViewSizeAndInvSize.x * ResolvedView.ResolutionFraction
 return Thick > 0 ? (To - From) / (0.00023 * Wide * ResolvedView.ViewToClip[0][0]) : 0;"""
 
 
+DECALS = ("Decal", "DecalGlow")  # what is laid on what is there, by a mesh of its skin or by a DecalActor
 SPECKS = "return frac(sin(dot(floor(UV * 2048), float2(12.9898, 78.233))) * 43758.5453) < Casts ? Seen : 0;"
 
 
@@ -554,7 +555,7 @@ def our_parent(way=""):
     or one of art_grown.py's."""
     path = PARENT + ("_" + way if way else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") and way not in GROWS and way not in FURS and way not in GROOMS and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
@@ -597,6 +598,14 @@ def our_parent(way=""):
     tiled = new(unreal.MaterialExpressionMultiply, -1300, 0)
     link(uv, "", tiled, "A")
     link(new(unreal.MaterialExpressionScalarParameter, -1500, 120, parameter_name="Tiling", default_value=1.0), "", tiled, "B")
+    if way in DECALS:
+        # One mark of the sheet, or all of it: left, top, width and height.
+        cell, corner, size, part, whole = [new(cls, x, y, **have) for cls, x, y, have in (
+            (unreal.MaterialExpressionVectorParameter, -1700, 250, {"parameter_name": "Cell", "default_value": unreal.LinearColor(0, 0, 1, 1)}), (unreal.MaterialExpressionAppendVector, -1450, 250, {}),
+            (unreal.MaterialExpressionAppendVector, -1450, 350, {}), (unreal.MaterialExpressionMultiply, -1200, 150, {}), (unreal.MaterialExpressionAdd, -1050, 150, {}))]
+        for a, pin, b, onto in ((cell, "R", corner, "A"), (cell, "G", corner, "B"), (cell, "B", size, "A"), (cell, "A", size, "B"), (tiled, "", part, "A"), (size, "", part, "B"), (part, "", whole, "A"), (corner, "", whole, "B")):
+            link(a, pin, b, onto)
+        tiled = whole
 
     def picture(name, path, sampler, y):
         e = new(unreal.MaterialExpressionTextureSampleParameter2D, -900, y, parameter_name=name, texture=load(path, "engine texture"), sampler_type=sampler)
@@ -636,12 +645,13 @@ def our_parent(way=""):
         last = product(used, "", number(called, value, y), "", y)
         if called == "Roughness":
             rough = last
-        else:
+        elif called != "Occlusion" or way not in DECALS:  # a decal that says how dark its corners are is drawn once more for that alone
             edit.connect_material_property(last, "", onto)
-    glow = new(unreal.MaterialExpressionVectorParameter, -900, 1500, parameter_name="Emissive", default_value=unreal.LinearColor(0, 0, 0, 1))
-    edit.connect_material_property(product(picture("EmissiveMap", white, S.SAMPLERTYPE_COLOR, 1250), "RGB", glow, "", 1350), "", P.MP_EMISSIVE_COLOR)
+    if way != "Decal":  # and so is one that glows
+        glow = new(unreal.MaterialExpressionVectorParameter, -900, 1500, parameter_name="Emissive", default_value=unreal.LinearColor(0, 0, 0, 1))
+        edit.connect_material_property(product(picture("EmissiveMap", white, S.SAMPLERTYPE_COLOR, 1250), "RGB", glow, "", 1350), "", P.MP_EMISSIVE_COLOR)
     # What is seen through is lit at each pixel by the engine's own rules, and shows no pores.
-    if way not in ("Sheer", "Glass", "Hair"):
+    if way not in ("Sheer", "Glass", "Hair") + DECALS:
         face, normal, rough = with_grain(new, link, number, tiled, face, normal, rough)
     edit.connect_material_property(normal[0], normal[1], P.MP_NORMAL)
     edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
@@ -725,6 +735,10 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
             link(a, "", out, onto)
         return out
 
+    if way in DECALS:
+        m.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
+        m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        return face
     if way in ("Sheer", "Glass"):
         # Translucent and lit at each pixel. A dithered mask would need many frames to settle: speckles in a still.
         m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
@@ -968,7 +982,11 @@ def looks(material, folder):
         values["Emissive"] = [1.0, 1.0, 1.0, 1.0]
     for name, value in (material.get("special") or {}).items():
         if name not in ("kind", "scatter_cm", "under", "maps"):
-            values[name] = value + [1.0] if isinstance(value, list) else value
+            values[name] = value + [1.0] * (4 - len(value)) if isinstance(value, list) else value
+    if (material.get("special") or {}).get("kind") in DECALS:
+        del values["UseOcclusionMap"]
+        if material["special"]["kind"] == "Decal":
+            del values["Emissive"]
     if (material.get("special") or {}).get("kind") == "Hair":
         values["Cut"] = material["cutoff"]
     if (material.get("special") or {}).get("SkinTile"):
@@ -1007,7 +1025,7 @@ def instance(material, folder, body, path=None):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
-            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth", "Decal": "a decal", "DecalGlow": "a decal that glows"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     # So with a picture that was gone while it was loaded: it shows the engine's own white, also once the picture is back.
@@ -1061,6 +1079,15 @@ def instance(material, folder, body, path=None):
     tag(mi, "RelayLooks", json.dumps(shown_by(mi, {"numbers": values, "maps": maps})))
     touch(mi)
     return mi
+
+
+def marks():
+    """The sheets of marks as materials: MI_Marks_Blood is all of a sheet, for the mesh of a level's marks, and MI_Marks_Blood_1 and on
+    one mark each, for a DecalActor or for a game that throws them."""
+    for sheet in ARGS.get("marks") or []:
+        one = {"name": sheet["name"], "bare": True, "color": [1.0] * 4, "rough": 1.0, "metal": 1.0, "glows": [0.0] * 3, "pictures": sheet["pictures"], "dark": False, "two_sided": False, "alpha": "BLEND", "cutoff": 0.5}
+        for n, cell in enumerate([sheet["special"]["Cell"]] + sheet["cells"]):
+            instance(dict(one, special=dict(sheet["special"], Cell=cell)), into, sheet["name"], "%s/MI_%s%s" % (into, sheet["name"], "_%d" % n if n else ""))
 
 
 def shown_by(mi, looks):
@@ -1133,7 +1160,7 @@ def dress(mesh, facts, folder, had):
                 made = instance(said[slot], folder, facts["name"])
                 if made is not None:
                     wanted[slot] = made
-                    if said[slot]["bare"] and looks(said[slot], folder)[1]:
+                    if said[slot]["bare"] and looks(said[slot], folder)[1] and (said[slot].get("special") or {}).get("kind") not in DECALS:
                         say("notes", "%s is painted with the pictures beside the model, once a metre; a tile of another size wants that in its Tiling" % made.get_name())
                     if said[slot]["bare"] and not looks(said[slot], folder)[1]:
                         say("notes", "%s has only a name in the file, no picture and no colour: it is plain white. Name the project's own in materials" % slot)
@@ -1141,7 +1168,7 @@ def dress(mesh, facts, folder, had):
         put_on(mesh, wanted)
         touch(mesh)
     clear = [m["name"] for m in facts["materials"] if see_through(m)]
-    sheets = [m["name"] for m in facts["materials"] if m["alpha"] == "BLEND"]
+    sheets = [m["name"] for m in facts["materials"] if m["alpha"] == "BLEND" and (m.get("special") or {}).get("kind") not in DECALS]
     if sheets and not had:
         # Of the component, not of the mesh: only who places it can say so.
         say("notes", "%s: %s is seen through and lies over itself. Tick Sort Triangles on the component that shows it in the game, or its far folds are drawn over the near ones" % (short(package(mesh)), ", ".join(sheets)))
@@ -1509,6 +1536,7 @@ for facts in models:
     why = model(facts, founds[facts["name"]])
     if why:
         say("failed", "%s: %s" % (facts["name"], why))
+marks()
 lands()
 places()
 effects()
