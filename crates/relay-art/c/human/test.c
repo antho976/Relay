@@ -5,6 +5,7 @@
 // run: stand 1
 // run: throat 6
 // run: nape 6
+// run: collar 6
 // run: toon 6
 // run: troll 6
 // run: goblin 6
@@ -308,12 +309,52 @@ static void napes(unsigned threads) {
     }
     if (bad) { puts("a nape lies over itself at 107 degrees and more, a head hangs on neck and head"); exit(1); }
 }
+/// Along a collar bone the skin's faces are small enough for it: a point's own way is about that of the faces round it. On faces wider than the
+/// bone each point beside it stood in a dent of its own.
+static void collars(unsigned threads) {
+    static const char *const OF[3] = {"elf", "human", "dwarf"};
+    bool bad = false;
+    for (int k = 0; k < 3; k++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        HumanRecipe h = of_kind(OF[k], 36000);
+        Human o;
+        SkelBones b;
+        const char *why = NULL;
+        if (!whole_make(m, skull_lore(m, threads), &h, (HumanMores){0}, threads, &o, &why) || !human_bones(m, &h, &b, &why)) { puts(why); exit(1); }
+        const HumanGroup *g = &AT(o.parts, 0);
+        const float s = body_scale(b);
+        V3s lie = {0};
+        SIZED(m, lie, g->at.n);
+        FILL(lie, v3(0.f, 0.f, 0.f));
+        for (size_t t = 0; t < g->tris.n; t++) {
+            const uint32_t *v = AT(g->tris, t).v;
+            const V3 n = cross(sub(AT(g->at, v[1]), AT(g->at, v[0])), sub(AT(g->at, v[2]), AT(g->at, v[0])));
+            for (int e = 0; e < 3; e++) AT(lie, v[e]) = add(AT(lie, v[e]), n);
+        }
+        float worst = 1.f;
+        for (size_t v = 0; v < g->at.n; v++) {
+            const V3 p = AT(g->at, v);
+            if (p.c[1] > body_collar(b, 0.9f).c[1] || len(AT(g->up, v)) < 0.5f) continue;
+            for (int i = 1; i < 10; i++) {
+                const V3 q = body_collar(b, 0.1f * (float)i);
+                if (hypotf(p.c[0] - q.c[0], p.c[2] - q.c[2]) < 0.025f * s) { worst = leastf(worst, dot(unit(AT(lie, v)), unit(AT(g->up, v)))); break; }
+            }
+        }
+        const float turned = acosf(withinf(worst, -1.f, 1.f)) * 57.29578f;
+        printf("%s: a point at the collar bone faces %.0f degrees off its faces at most\n", h.kind, (double)turned);
+        bad |= turned > 15.f;
+        mem_close(m);
+    }
+    if (bad) { puts("the skin at a collar bone is a row of dents at 20 degrees and more"); exit(1); }
+}
 int main(int n, char **a) {
     unsigned threads = n > 2 ? (unsigned)atoi(a[2]) : 1;
     if (n < 2) return 1;
     if (!strcmp(a[1], "words")) { words(); return 0; }
     if (!strcmp(a[1], "throat")) { throats(threads); return 0; }
     if (!strcmp(a[1], "nape")) { napes(threads); return 0; }
+    if (!strcmp(a[1], "collar")) { collars(threads); return 0; }
     if (!strcmp(a[1], "stand")) { stand(threads); return 0; }
     if (!strcmp(a[1], "odd")) { odd(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
     Mem own, *m = &own;

@@ -12,6 +12,7 @@ void body_raise(BodyMake *b, V3 at, V3 r, D3 rot, float h, bool both);
 void body_ridge(BodyMake *b, const V3 *points, size_t n, float wide, float h, bool both);
 V3 body_bone(SkelBones b, const char *name);
 float body_scale(SkelBones b);                                      // the size a trunk's flesh is made at
+V3 body_collar(SkelBones b, float t);                               // along the left collar bone of a modelled body, a little under its skin
 Fleshes body_pieces_of(Mem *m, const HumanRecipe *h, SkelBones b, StandKept *kept, unsigned threads);        // kept: may be NULL (kept.h)
 Fleshes body_pieces(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads);
 bool body_moulded(const HumanRecipe *h);

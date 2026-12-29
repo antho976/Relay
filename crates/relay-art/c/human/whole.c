@@ -307,6 +307,8 @@ static void small_spots(Mem *m, Body *o, const HumanRecipe *h, SkelBones b, cons
     if (h->tris > 25000) SPOT_AT(elbow, 0.045f * s, 0.0088f * s); else SPOT_AT(elbow, 0.03f * s, 0.0125f * s);
     SPOT_AT(body_bone(b, "calf_l"), 0.04f * s, 0.015f * s);
     SPOT_AT(body_bone(b, "upperarm_l"), 0.05f * s, 0.017f * s);
+    // A collar bone is a ridge of a centimetre: on triangles of two it was a row of dents.
+    if (o->armed && body_moulded(h) && h->tris > 25000) for (int i = 0; i < 5; i++) SPOT_AT(flesh_onto(o->bare, body_collar(b, 0.1f + 0.2f * (float)i), 0.002f * s, 0.06f * s, 6), 0.018f * s, 0.0085f * s);
     if (!o->caged) for (int i = 0; i < 4; i++) {
         static const float T[4] = {0.f, 0.35f, 0.7f, 1.f};
         SPOT_AT(P(facial_cm(face, face->ear).c[0] + 0.9f, 2.2f, (-2.6f + 5.4f * T[i]) * face->ear_size), 0.9f * cm * face->ear_size, 0.34f * cm);

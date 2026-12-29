@@ -71,6 +71,8 @@ static V3 collar_at(const Collar *c, float t, float up) {
     float s = c->s;
     return add(lerp(c->from, c->to, t), V(0.f, -0.016f * sinf(t * 3.14159265358979323846f * 1.25f), up));
 }
+static Collar collar_of(SkelBones b, float s) { return (Collar){add(body_bone(b, "neck_01"), V(0.020f, -0.060f, -0.052f)), add(body_bone(b, "upperarm_l"), V(-0.010f, -0.020f, 0.045f)), s}; }
+V3 body_collar(SkelBones b, float t) { Collar c = collar_of(b, body_scale(b)); return collar_at(&c, t, 0.f); }
 /// What stands out of a modelled skin the more for its build: the bones that lie right under it and its muscles' edges, which a mean of
 /// many people has lost.
 static void shows(BodyMake *m, const HumanRecipe *h, SkelBones b) {
@@ -85,11 +87,11 @@ static void shows(BodyMake *m, const HumanRecipe *h, SkelBones b) {
     if (!human_lacks(h, "trunk") && human_has(h, "arms")) {
         // Collar bones, bent forward by the neck and back by the shoulder, and the pits over and between them.
         V3 neck = body_bone(b, "neck_01"), arm = body_bone(b, "upperarm_l");
-        Collar c = {add(neck, V(0.020f, -0.060f, -0.052f)), add(arm, V(-0.010f, -0.020f, 0.045f)), s};
+        Collar c = collar_of(b, s);
         float bone = 0.0052f * (1.f - 0.85f * heavy) * (1.f - 0.5f * young) * (1.f + 0.5f * lean + 0.2f * f.old);
 #define CV(t, up) on_body(&on, collar_at(&c, t, up))
         V3 line[6] = {CV(0.f, 0.f), CV(0.2f, 0.001f), CV(0.4f, 0.002f), CV(0.6f, 0.002f), CV(0.8f, 0.001f), CV(0.98f, 0.f)}, over[3] = {CV(0.14f, 0.022f), CV(0.4f, 0.024f), CV(0.70f, 0.022f)};
-        body_ridge(m, line, 6, 0.012f * s, bone, true);
+        body_ridge(m, line, 6, 0.018f * s, bone, true);
         body_ridge(m, over, 3, 0.019f * s, -bone * 0.85f, true);
         body_raise(m, CV(0.72f, -0.030f), V(0.024f, 0.03f, 0.022f), ROT(0., 0., 0.), -0.0032f * (1.f - 0.8f * heavy), true);
         body_raise(m, on_body(&on, add(neck, V(0.f, -0.060f, -0.040f))), V(0.019f, 0.03f, 0.027f), ROT(0., 0., 0.), -0.0030f * (1.f - 0.6f * heavy), false);
