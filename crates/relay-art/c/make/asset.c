@@ -286,7 +286,7 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
         last = faces_of(&mesh);
         // The nearest one's pictures serve them all: only their material's name is here.
         Why why = NULL;
-        Bytes b = make_glb(m, w->name, &mesh, *mats, NULL, NULL, &plain, &why);
+        Bytes b = make_glb(m, w->name, &mesh, *mats, NULL, NULL, &plain, NULL, &why);
         if (why) return why;
         file(m, out, make_say(m, "%s_LOD%zu.glb", w->name, ++made_), b);
     }
@@ -304,7 +304,7 @@ static void piece_some(void *of, size_t from, size_t to) {
         if (p->w->built) { AT(p->w->built->pieces, i) = (MakePiece){f.mesh, *p->mats, AT(*p->middles, i)}; continue; }
         Why why = NULL;
         p->out[i] = (MakeFile){make_say(p->m, "%s.glb", name), {0}};
-        p->out[i].b = make_glb(p->m, name, &f.mesh, *p->mats, &f.collision, NULL, p->worn, &why);
+        p->out[i].b = make_glb(p->m, name, &f.mesh, *p->mats, &f.collision, NULL, p->worn, NULL, &why);
         AT(*p->wrong, i) = (Fault){why, p->w->a->span};
     }
 }
@@ -484,7 +484,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
         if (done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out);
         return (Fault){why, a->span};
     }
-    Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, a->texture ? &maps : NULL, &worn, &why);
+    Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, a->texture ? &maps : NULL, &worn, &a->sockets, &why);
     if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = lods(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out); }
     if (!why && a->texture) why = pictures(w, m, &maps, out);
     if (!why && done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out);

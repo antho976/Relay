@@ -248,7 +248,7 @@ static void bare_file(void) {
     PUSH(&own, worn, ((RStuff){.name = recipe_words("Other")}));
     const Meshes none = {0};
     Why why = NULL;
-    const Bytes b = make_glb(&m, "SM_Bare", &mesh, mats, &none, NULL, &worn, &why);
+    const Bytes b = make_glb(&m, "SM_Bare", &mesh, mats, &none, NULL, &worn, NULL, &why);
     if (why || b.n < 1000) SAY("no file: %s\n", why ? why : "");
     if (b.cap != b.n || mem_held(&m) > b.n + 1024) SAY("a file of %zu bytes in a room of %zu, and %zu are held\n", b.n, b.cap, mem_held(&m));
     mem_close(&own); mem_close(&m);

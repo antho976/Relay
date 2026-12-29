@@ -25,6 +25,8 @@ typedef struct {
     float metres, strength;          // of its grain
 } GlbMaps;
 
+/// A place on it with a name, where a game puts something: an empty node, SOCKET_<name>. `turn`: a quaternion, x y z w.
+typedef struct { const char *name; float at[3], turn[4]; } GlbSocket;
 typedef enum { GLB_GAME, GLB_MATERIALS, GLB_WEAR, GLB_DIRT, GLB_PARTS } GlbLook;   // all but the first: for a picture
 typedef struct {
     const char *name;
@@ -35,6 +37,8 @@ typedef struct {
     size_t n_collision;
     const GlbMaps *maps;
     size_t n_maps;
+    const GlbSocket *sockets;
+    size_t n_sockets;
 } GlbAsk;
 bool glb_write(Mem *m, const GlbAsk *ask, GlbLook look, Bytes *out, Wrong *w);
 

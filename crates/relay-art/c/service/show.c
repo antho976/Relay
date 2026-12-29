@@ -426,7 +426,7 @@ bool duty_file(Duty *a, const Built *b, Bytes *out) {
     *out = b->glb;
     if (!b->painted || b->maps.out == OUT_GLB || b->maps.out == OUT_BOTH) return true;
     Maps in = within_file(m, &b->maps);
-    *out = make_glb(m, b->name, &b->mesh, b->mats, &b->collision, &in, &b->stuffs, &why);
+    *out = make_glb(m, b->name, &b->mesh, b->mats, &b->collision, &in, &b->stuffs, NULL, &why);
     return !why || WRONG(a, "%s", why);
 }
 /// Of each surface, how many triangles in a row are of which part.
@@ -500,7 +500,7 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
             Meshes none = {0};
             static const RStuffs NOTHING;
             PUSH(m, mats, t->maps->material);
-            p.glb = make_glb(m, t->maps->material, &t->slab, mats, &none, &in, &NOTHING, &why);
+            p.glb = make_glb(m, t->maps->material, &t->slab, mats, &none, &in, &NOTHING, NULL, &why);
             if (!why) why = packed_add(into, &p);
         } else if (t->kind == SHOWN_FILE) {
             if ((why = packed_gathered(m, a->root, &t->file, t->path, &p.glb))) break;

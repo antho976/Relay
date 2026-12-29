@@ -18,7 +18,7 @@ static void put(Mem *m, const Maps *of, GlbMaps *to) {
     *to = (GlbMaps){.material = of->material, .within = of->out == OUT_GLB || of->out == OUT_BOTH, .grained = of->grained, .metres = of->metres, .strength = of->strength};
     for (int k = 0; k < MAP_KINDS; k++) { const Bytes *b = sheet_pic(of, IS[k]); if (b) { to->file[k].p = b->p; to->file[k].n = b->n; } }
 }
-Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why) {
+Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, const RSockets *sockets, Why *why) {
     Mem own;
     mem_open(&own);
     LIST(GlbMesh, GlbMeshes);
@@ -39,6 +39,18 @@ Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Mes
     for (size_t i = 0; maps && i < 1 + maps->others.n; i++) { GlbMaps x; put(&own, i ? &maps->others.p[i - 1] : maps, &x); PUSH(&own, pics, x); }
     ask.collision = hulls.p; ask.n_collision = hulls.n;
     ask.maps = pics.p; ask.n_maps = pics.n;
+    LIST(GlbSocket, GlbSockets);
+    GlbSockets marks = {0};
+    for (size_t i = 0; sockets && i < sockets->n; i++) {
+        const RSocket *o = &sockets->p[i]; GlbSocket x = {.name = make_say(&own, "%.*s", (int)o->name.n, o->name.p)};
+        // About x, then y, then z, as xf_at has it.
+        double c[3], n[3];
+        for (int k = 0; k < 3; k++) { const double a = o->rot.c[k] * (3.14159265358979323846264338327950288 / 360.); c[k] = cos(a); n[k] = sin(a); x.at[k] = (float)o->at.c[k]; }
+        x.turn[0] = (float)(n[0] * c[1] * c[2] - c[0] * n[1] * n[2]); x.turn[1] = (float)(c[0] * n[1] * c[2] + n[0] * c[1] * n[2]);
+        x.turn[2] = (float)(c[0] * c[1] * n[2] - n[0] * n[1] * c[2]); x.turn[3] = (float)(c[0] * c[1] * c[2] + n[0] * n[1] * n[2]);
+        PUSH(&own, marks, x);
+    }
+    ask.sockets = marks.p; ask.n_sockets = marks.n;
     // A place's assets are held as files all at once: each is as large as it is, and what it was put together from is let go of.
     Bytes bare = {0}, whole = {0}, out = {0};
     Wrong w = {{0}};

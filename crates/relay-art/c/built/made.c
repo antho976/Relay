@@ -8,7 +8,7 @@
 /// What is caught of one asset. `out` and `own` come first in what the makers are handed, so that they are found again by it.
 typedef struct { Mem out; Built *b; Mem *m; unsigned threads; pthread_mutex_t lock; } Caught;
 typedef struct { Mem own; V3s *middles; Mem *m; } Inner;
-static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why);
+static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, const RSockets *sockets, Why *why);
 static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
 #define make_glb caught_glb
 #define solid_shatter caught_shatter
@@ -30,9 +30,9 @@ static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, c
 
 static const char *word(Mem *m, const char *w) { return w ? jot_word_of(m, jot_t(w)) : NULL; }
 static Words words_kept(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, word(m, of->p[i])); return o; }
-static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why) {
+static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, const RSockets *sockets, Why *why) {
     Caught *c = (Caught *)(void *)m;
-    Bytes b = make_glb(c->m, name, mesh, mats, collision, maps, worn, why);
+    Bytes b = make_glb(c->m, name, mesh, mats, collision, maps, worn, sockets, why);
     if (*why) return b;
     if (!collision) { pthread_mutex_lock(&c->lock); PUSH(c->m, c->b->far, (BuiltFar){faces_of(mesh), b}); pthread_mutex_unlock(&c->lock); return b; }
     // Each is handed the collision of a `Finished`, where a word on it stands beside.

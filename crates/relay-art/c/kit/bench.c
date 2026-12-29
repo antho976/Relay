@@ -39,8 +39,8 @@ void snap_block(Bench *b, size_t mat, D3 lo, D3 hi, Hew h, Map at) {
         double off[4], ja[4], jb[4];
         for (int c = 0; c < 4; c++) {                                                          // the corners +A+B, -A+B, -A-B, +A-B
             bool shut = gone[c] || gone[(c + 1) % 4];
-            double e = bevel * FROM(w->cut, 0.7, 1.4), chip = NEXT(w->cut), more = FROM(w->cut, 1.5, 3.5);
-            if (h.rough > 0. && chip < 0.12 && steps > 1) e = least(e * more, small_ * 0.6);
+            double e = h.rough > 0. ? bevel * FROM(w->cut, 0.7, 1.4) : bevel, chip = NEXT(w->cut), more = FROM(w->cut, 1.5, 3.5);
+            if (h.rough > 0. && chip < 0.12 && steps > 1) e = least(e * more, least(bevel + 0.022, small_ * 0.6));
             off[c] = shut ? 0. : e;
             ja[c] = FROM(w->cut, -rough, rough); jb[c] = FROM(w->cut, -rough, rough);
             if (gone[c % 2 ? 2 : 0] && (c == 0 || c == 3)) ja[c] = 0.;
@@ -138,7 +138,7 @@ void snap_draw(Bench *b, size_t mat, D2s line, double x0, double x1, bool closed
     for (size_t i = 0; i < n; i++) for (int e = 0; e < 2; e++) skin_point(m, k, small(map_at(at, d3(e ? x1 : x0, line.p[i].c[0], line.p[i].c[1]))));
     for (size_t i = 0; i + !closed < n; i++) {
         size_t j = (i + 1) % n; double far = hypot(line.p[j].c[0] - line.p[i].c[0], line.p[j].c[1] - line.p[i].c[1]); float v0 = (float)run + sv, v1 = (float)(run + far) + sv; uint32_t a = first + (uint32_t)i * 2, c = first + (uint32_t)j * 2;
-        skin_quad(m, k, (uint32_t[]){a, c, c + 1, a + 1}, (V2[]){uv2((float)x0, v0), uv2((float)x0, v1), uv2((float)x1, v1), uv2((float)x1, v0)});
+        skin_quad(m, k, (uint32_t[]){a, c, c + 1, a + 1}, (V2[]){uv2(0.f, v0), uv2(0.f, v1), uv2((float)(x1 - x0), v1), uv2((float)(x1 - x0), v0)});
         run += far;
     }
     D3 mid = d3((x0 + x1) / 2., line.p[0].c[0], line.p[0].c[1]);
@@ -157,6 +157,10 @@ void snap_draw(Bench *b, size_t mat, D2s line, double x0, double x1, bool closed
     }
     mason_settle(w, mat, from, mid, at);
 }
+/// A plate laid flat, or a column of that outline over x and y: from z0 up to z1, its top bevelled.
+typedef struct { double top; } Standing;
+static D3 stood(const void *of, D3 p) { return d3(p.c[0], p.c[2], ((const Standing *)of)->top - p.c[1]); }
+void snap_prism(Bench *b, size_t mat, D2s o, double z0, double z1, double bevel) { Standing at = {z1}; snap_plate(b, mat, o, 0., z1 - z0, bevel, MAP(stood, at)); }
 static double same(const void *of, double t) { (void)t; return *(const double *)of; }
 void snap_bar(Bench *b, size_t mat, D3s line, double r, size_t seg) { wares_cord(&b->w, mat, line, same, &r, upper_n(seg >> b->w.level, 3), true); }
 void snap_face(Bench *b, size_t mat, const D3 p[4], V2 from, V2 to) {
@@ -220,6 +224,27 @@ static void cut(Bench *b, size_t part, size_t from, D3 n, double far, bool below
         PUSH(m, k->wear, new.wear.p[t]); PUSH(m, k->softs, new.softs.p[t]); PUSH(m, *own, new_own.p[t]);
     }
 }
+/// What stands out from a wall lies a hair lower the farther it does: where two walls meet in a corner their ledges cross on its diagonal, and lie in no one plane.
+static D3 aslant(const void *of, D3 p) {
+    const Bench *b = of; double t = b->t, out = most(p.c[1] - t, -p.c[1]);
+    if (b->is == P_CORNER_OUT || b->is == P_BASE_OUT) out = most(out, p.c[0] - t);
+    p.c[2] -= out > 0. ? out * (IS(b->s->style, "station") ? 0.045 : 0.11) : 0.;
+    return p;
+}
+void snap_aslant(Bench *b) { snap_move(b, NULL, aslant, b); }
+void snap_tidy(Bench *b) {
+    // The points of what was cut off are of nothing any more: they would count for how large the piece is.
+    for (size_t i = 0; i < b->w.n; i++) {
+        Skin *k = &b->w.parts[i]; Ids to = {0}; V3s p = {0};
+        for (size_t j = 0; j < k->p.n; j++) PUSH(b->w.m, to, UINT32_MAX);
+        for (size_t t = 0; t < k->tris.n; t++) for (int c = 0; c < 3; c++) {
+            uint32_t *v = &k->tris.p[t].v[c];
+            if (AT(to, *v) == UINT32_MAX) { to.p[*v] = (uint32_t)p.n; PUSH(b->w.m, p, k->p.p[*v]); }
+            *v = to.p[*v];
+        }
+        k->p = p;
+    }
+}
 static void cut_all(Bench *b, const Mark *from, D3 n, double far, bool below, bool above) { for (size_t i = 0; i < b->w.n; i++) cut(b, i, from ? from->tris[i] : 0, n, far, below, above); }
 void snap_cut(Bench *b, const Mark *from, D3 n, double far) { cut_all(b, from, n, far, true, false); }
 void snap_between(Bench *b, const Mark *from, int axis, double lo, double hi) {
@@ -238,11 +263,14 @@ void snap_move(Bench *b, const Mark *from, Move f, const void *of) {
 }
 static D3 shifted(const void *of, D3 p) { return dadd(p, *(const D3 *)of); }
 void snap_shift(Bench *b, const Mark *from, D3 by) { snap_move(b, from, shifted, &by); }
+D3 snap_by_xf(const void *of, D3 p) { const Xf *x = of; D3 o; for (int k = 0; k < 3; k++) o.c[k] = x->m[k][0] * p.c[0] + x->m[k][1] * p.c[1] + x->m[k][2] * p.c[2] + x->m[k][3]; return o; }
+D3 snap_lying(const void *of, D3 p) { (void)of; return d3(p.c[0], p.c[2], -p.c[1]); }
+/// What was laid face up on z = 0 as it is seen in a mirror at the floor, and moved: a ceiling at `z`.
+static D3 under(const void *of, D3 p) { return d3(p.c[0], p.c[1], *(const double *)of - p.c[2]); }
+static void flipped(Bench *b, const Mark *from) { for (size_t i = 0; i < b->w.n; i++) { Skin *k = &b->w.parts[i]; for (size_t t = from ? from->tris[i] : 0; t < k->tris.n; t++) { uint32_t v = k->tris.p[t].v[1]; k->tris.p[t].v[1] = k->tris.p[t].v[2]; k->tris.p[t].v[2] = v; V2 u = k->uv.p[t * 3 + 1]; k->uv.p[t * 3 + 1] = k->uv.p[t * 3 + 2]; k->uv.p[t * 3 + 2] = u; } } }
+void snap_under(Bench *b, const Mark *from, double z) { snap_move(b, from, under, &z); flipped(b, from); }
 static D3 swapped(const void *of, D3 p) { (void)of; return d3(p.c[1], p.c[0], p.c[2]); }
-void snap_swap(Bench *b, const Mark *from) {
-    snap_move(b, from, swapped, NULL);
-    for (size_t i = 0; i < b->w.n; i++) { Skin *k = &b->w.parts[i]; for (size_t t = from ? from->tris[i] : 0; t < k->tris.n; t++) { uint32_t v = k->tris.p[t].v[1]; k->tris.p[t].v[1] = k->tris.p[t].v[2]; k->tris.p[t].v[2] = v; V2 u = k->uv.p[t * 3 + 1]; k->uv.p[t * 3 + 1] = k->uv.p[t * 3 + 2]; k->uv.p[t * 3 + 2] = u; } }
-}
+void snap_swap(Bench *b, const Mark *from) { snap_move(b, from, swapped, NULL); flipped(b, from); }
 void snap_hipped(Bench *b, size_t mat, D2 lo, D2 hi, double z, double rim, double high) {
     Mem *m = b->w.m; double dx = (hi.c[0] - lo.c[0]) / 2., dy = (hi.c[1] - lo.c[1]) / 2., tip = least(dx, dy) - 0.03; Skin *k = mason_part(&b->w, mat); size_t from = k->tris.n; uint32_t id[4][4];
     const double in[4] = {0.02, 0., 0., tip}, at[4] = {z, z + 0.02, z + rim, z + high};

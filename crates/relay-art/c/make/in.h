@@ -105,7 +105,7 @@ bool make_guess_water(Text name);                               // whether the g
 Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);
 
 // ---- glb.c
-Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why);
+Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, const RSockets *sockets, Why *why);
 
 // ---- kept.c: whole assets on the shelf
 ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read);

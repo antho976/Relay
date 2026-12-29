@@ -9,12 +9,14 @@ typedef struct { double g, cos_, sin_, lift, end, side; size_t rows, across; } L
 static Lie lie_of(const Bench *b, const Slope *s) {
     Lie o = {.g = b->rise / b->c, .lift = slope_lift(b)}; double l = hypot(1., o.g), row = s->kind == 1 ? 0.33 : s->kind == 2 ? 0.20 : 0.235, wide = s->kind == 1 ? 0.25 : s->kind == 2 ? 0.20 : 0.30;
     o.cos_ = 1. / l; o.sin_ = o.g / l;
-    o.rows = upper_n(many_of(round(b->c * l / row)), 2); o.across = upper_n(many_of(round(b->c / wide)), 2);
+    o.rows = upper_n(many_of(round(b->c * l / row / 2.)), 1) * 2; o.across = upper_n(many_of(round(b->c / wide)), 2);
     double by = b->c / (double)o.rows;
-    o.end = -by * ceil((b->t + s->over) / by - 0.25); o.side = -(b->t + s->over * 0.62);
+    o.end = -by * ceil((b->t + s->over) / by - 0.25); o.side = -slope_side(b);
     return o;
 }
 double slope_lift(const Bench *b) { return b->t * b->rise / b->c + 0.075; }
+
+double slope_side(const Bench *b) { return b->t + 0.21; }
 
 /// On the slope: x across, y up it from the wall's inner face, z off it. `tilt`: how much higher what lies there is at its lower end.
 typedef struct { const Lie *l; double from, long_, tilt; } On;
@@ -23,6 +25,8 @@ static D3 on(const void *of, D3 p) { const On *o = of; double n = p.c[2] + (o->l
 /// One tile: `k` its row, `j` its place in it; what it is like depends on both alone, counted round a cell.
 static void tile(Bench *b, const Slope *s, const Lie *l, long k, long j) {
     Works *w = &b->w; long rows = (long)l->rows, many = (long)l->across; double wide = b->c / (double)many, row = b->c / (double)rows / l->cos_, half = s->kind != 1 && k & 1 ? 0.5 : 0.; long at = ((j % many) + many) % many;
+    // The other way round it is the same: a hip has half its slope mirrored.
+    long back = half > 0. ? (many - at) % many : many - 1 - at; if (back < at) at = back;
     // Whatever lies across a cell's rim, or ends there, is the same in all of them.
     snap_seed(b, 0x10000 + (uint64_t)(((k % rows) + rows) % rows) * 512 + (uint64_t)at, SHARED);
     double off = FROM(w->d, 0., s->kind == 2 ? 0.006 : 0.004), down = s->kind == 1 ? 0. : FROM(w->d, -0.012, 0.012), x0 = wide * ((double)j - half), y0 = row * (double)k + down, long_ = row * 1.12 - down; On o = {l, y0, long_, s->kind == 1 ? 0.030 : s->kind == 2 ? 0.026 : 0.017};
@@ -35,11 +39,11 @@ static void tile(Bench *b, const Slope *s, const Lie *l, long k, long j) {
     enum { N = 8 };
     Mem *m = w->m; Skin *q = mason_part(w, s->tile); size_t from = q->tris.n; uint32_t id[3][N + 1]; double high = 0.062; float su = (float)(NEXT(w->cut) * 7.), sv = (float)(NEXT(w->cut) * 7.);
     for (int i = 0; i <= N; i++) {
-        double u = (double)i / N, z = high * (0.5 - 0.5 * cos(TAU64 * u)); z = high * pow(z / high, 0.72);
+        double u = (double)i / (double)N, z = high * (0.5 - 0.5 * cos(TAU64 * u)); z = high * pow(z / high, 0.72);
         for (int e = 0; e < 3; e++) id[e][i] = skin_point(m, q, small(on(&o, d3(x0 + wide * u, e == 2 ? y0 + long_ : y0, z + off + (e ? 0.014 : -0.004)))));
     }
     for (int i = 0; i < N; i++) {
-        float u0 = su + (float)(wide * i / N), u1 = su + (float)(wide * (i + 1) / N);
+        float u0 = su + (float)(wide * i / (double)N), u1 = su + (float)(wide * (i + 1) / (double)N);
         skin_quad(m, q, (uint32_t[]){id[0][i], id[0][i + 1], id[1][i + 1], id[1][i]}, (V2[]){uv2(u0, sv - 0.02f), uv2(u1, sv - 0.02f), uv2(u1, sv), uv2(u0, sv)});
         for (size_t t = q->tris.n - 2; t < q->tris.n; t++) q->wear.p[t] = 1.f;
         skin_quad(m, q, (uint32_t[]){id[1][i], id[1][i + 1], id[2][i + 1], id[2][i]}, (V2[]){uv2(u0, sv), uv2(u1, sv), uv2(u1, sv + (float)long_), uv2(u0, sv + (float)long_)});
@@ -71,11 +75,13 @@ static void field(Bench *b, const Slope *s, const Lie *l, double x0, double x1, 
     // Boards, seen from below, and the rafters that carry them.
     size_t n = upper_n(many_of(round(b->c / l->cos_ / 0.24)), 1); double by = b->c / l->cos_ / (double)n;
     for (long i = lround(floor(s0 / by)); (double)i * by < s1; i++) { snap_seed(b, 0x300 + (uint64_t)(((i % (long)n) + (long)n) % (long)n), SHARED); snap_block(b, s->wood, d3(x0 - 0.01, by * (double)i + 0.003, -0.028), d3(x1 + 0.01, by * (double)(i + 1) - 0.003, -0.002), (Hew){.bare = Z1 | X0 | X1, .along = 0}, MAP(on, flat)); }
+    snap_seed(b, 0x2ff, SHARED);
+    snap_block(b, s->wood, d3(x0 - 0.01, s0 - 0.05, -0.012), d3(x1 + 0.01, s1 + 0.05, -0.004), (Hew){.bare = 63 & ~Z0, .along = 0}, MAP(on, flat));     // no light between them
     size_t r = upper_n(many_of(round(b->c / 0.8)), 1);
     for (long i = lround(floor(x0 / b->c * (double)r)); i < lround(ceil(x1 / b->c * (double)r)); i++) {
         double x = b->c * ((double)i + 0.5) / (double)r;
         snap_seed(b, 0x380 + (uint64_t)(((i % (long)r) + (long)r) % (long)r), SHARED);
-        snap_block(b, s->wood, d3(x - 0.05, (l->end + 0.09) / l->cos_, -0.17), d3(x + 0.05, 2. * b->c / l->cos_, -0.025), (Hew){0.006, 0.002, 0., 6, Z1 | Y1, 1}, MAP(on, flat));
+        snap_block(b, s->wood, d3(x - 0.05, (l->end + 0.09) / l->cos_, -0.17), d3(x + 0.05, 2. * b->c / l->cos_, -0.025), (Hew){0.006, 0., 0., 1, Z1 | Y1, 1}, MAP(on, flat));
     }
     snap_between(b, &from, 0, x0, x1); snap_between(b, &from, 1, y0, y1);
 }
@@ -99,13 +105,13 @@ static void raked(Bench *b, const Slope *s, const Lie *l, double x0, double x1, 
 static void barge(Bench *b, const Slope *s, const Lie *l, double x, double y0, double y1) {
     On flat = {l, 0., 0., 0.}; const Mark from = snap_mark(b);
     snap_seed(b, 0x31, SHARED);
-    snap_block(b, s->wood, d3(x - 0.032, (y0 < 0. ? y0 - 0.02 : -b->c) / l->cos_, -0.20), d3(x + 0.004, 2. * b->c / l->cos_, s->kind == 1 ? 0.085 : 0.045), (Hew){0.005, 0.0015, 0., 6, 0, 1}, MAP(on, flat));
+    snap_block(b, s->wood, d3(x - 0.032, (y0 < 0. ? y0 - 0.02 : -b->c) / l->cos_, -0.20), d3(x + 0.004, 2. * b->c / l->cos_, s->kind == 1 ? 0.085 : 0.045), (Hew){0.005, 0., 0., 1, 0, 1}, MAP(on, flat));
     snap_between(b, &from, 1, y0 < 0. ? y0 - 0.3 : y0, y1);
 }
 static void foot(Bench *b, const Slope *s, const Lie *l, double x0, double x1) {
     On flat = {l, 0., 0., 0.}; const Mark from = snap_mark(b); Mem *m = b->w.m;
     snap_seed(b, 0x32, SHARED);
-    snap_block(b, s->wood, d3(x0 - b->c * 0.25, l->end / l->cos_ + 0.018, -0.085), d3(x1 + b->c * 0.25, l->end / l->cos_ + 0.044, -0.004), (Hew){0.003, 0.001, 0., 2, 0, 0}, MAP(on, flat));
+    snap_block(b, s->wood, d3(x0 - b->c * 0.25, l->end / l->cos_ + 0.018, -0.085), d3(x1 + b->c * 0.25, l->end / l->cos_ + 0.044, -0.004), (Hew){0.003, 0., 0., 1, 0, 0}, MAP(on, flat));
     if (s->kind == 1 && b->w.level < 2) {
         // A gutter: half a pipe.
         double r = 0.062, y = l->end - 0.045, z = l->lift + l->end * l->g - 0.035; D2s v = {0}; size_t n = b->w.level ? 4 : 8;
@@ -117,17 +123,24 @@ static void foot(Bench *b, const Slope *s, const Lie *l, double x0, double x1) {
     snap_between(b, &from, 0, x0, x1);
 }
 
+static double cap_wide(const Slope *s) { return s->kind == 1 ? 0.135 : 0.115; }
+static double cap_off(const Slope *s) { return s->kind == 1 ? 0.060 : 0.020; }
+static const double ROOT = 0.70710678118654752;
 /// Half round caps along a line, each over the foot of the next; the same number to a cell. `ends`: cut upright where the line's ends are.
-static void capped(Bench *b, const Slope *s, D3 a, D3 e, double wide, uint64_t id) {
-    Works *w = &b->w; Mem *m = w->m; D3 way = dsub(e, a); double far = dlen(way); D3 t = dmul(way, 1. / far), x = dway(dcross(t, d3(0., 0., 1.))), up = dcross(x, t); size_t n = upper_n(many_of(round(far / 0.38)), 1), seg = w->level ? 3 : 7;
+/// `on_by`: how far the last goes on under what comes after it.
+static void capped(Bench *b, const Slope *s, D3 a, D3 e, double wide, uint64_t id, double on_by) {
+    Works *w = &b->w; Mem *m = w->m; D3 way = dsub(e, a); double far = dlen(way); D3 t = dmul(way, 1. / far), x = dway(dcross(t, d3(0., 0., 1.))), up = dcross(x, t); size_t n = upper_n(many_of(round(far / 0.38)), 1), seg = w->level ? 4 : 9;
+    // Its sides go down to the slates, however steep those are.
+    double fall = b->rise / b->c * (fabs(way.c[2]) > 1e-6 ? ROOT : 1.) * 1.06, over = cap_off(s);
     if (w->level >= 2) n = 1;
     for (size_t i = 0; i < n; i++) {
-        double p = far * (double)i / (double)n, q = far * (double)(i + 1) / (double)n + (i + 1 < n ? 0.03 : 0.); Skin *k = mason_part(w, s->tile); size_t from = k->tris.n;
+        double p = far * (double)i / (double)n, q = far * (double)(i + 1) / (double)n + (i + 1 < n ? 0.03 : on_by); Skin *k = mason_part(w, s->tile); size_t from = k->tris.n;
         snap_seed(b, id + i, SHARED);
-        LIST(uint32_t, Row_); uint32_t ring[4][9]; float su = (float)(NEXT(w->cut) * 7.), sv = (float)(NEXT(w->cut) * 7.);
+        uint32_t ring[4][10]; float su = (float)(NEXT(w->cut) * 7.), sv = (float)(NEXT(w->cut) * 7.);
         for (int r = 0; r < 4; r++) for (size_t j = 0; j <= seg; j++) {
-            double an = PI64 * ((double)j / (double)seg * 1.06 - 0.03), big = wide * (r < 2 ? 1.07 : 0.96) - (r == 0 || r == 3 ? 0.016 : 0.); D3 at = dadd(a, dmul(t, r < 2 ? p : q));
-            at = dadd(at, dadd(dmul(x, big * cos(an)), dmul(up, big * 0.82 * sin(an) - 0.004)));
+            bool foot = j == 0 || j == seg; double an = PI64 * (double)(j ? j - 1 : 0) / (double)(seg - 2), big = wide * (r < 2 ? 1.07 : 0.96) - (r == 0 || r == 3 ? 0.016 : 0.); D3 at = dadd(a, dmul(t, r < 2 ? p : q));
+            if (j == seg) an = PI64;
+            at = dadd(at, dadd(dmul(x, big * cos(an)), dmul(up, foot ? -big * fall - over + 0.016 : big * 0.82 * sin(an) - 0.004)));
             ring[r][j] = skin_point(m, k, small(at));
         }
         for (int r = 0; r < 3; r++) for (size_t j = 0; j < seg; j++) {
@@ -140,9 +153,6 @@ static void capped(Bench *b, const Slope *s, D3 a, D3 e, double wide, uint64_t i
         mason_one(w, s->tile);
     }
 }
-static double cap_wide(const Slope *s) { return s->kind == 1 ? 0.135 : 0.115; }
-static double cap_off(const Slope *s) { return s->kind == 1 ? 0.060 : 0.020; }
-static const double ROOT = 0.70710678118654752;
 /// Both slopes of a corner: each up to the line between them. `out`: a hip, else a valley.
 static void corner(Bench *b, const Slope *s, const Lie *l, double from, double to, bool out, bool shut) {
     for (int e = 0; e < 2; e++) {
@@ -153,7 +163,6 @@ static void corner(Bench *b, const Slope *s, const Lie *l, double from, double t
         if (e) snap_swap(b, &a);
     }
 }
-static void to_far_side(Bench *b, const Mark *from);
 static D3 round_about(const void *of, D3 p) { double c = *(const double *)of; return d3(c - p.c[0], c - p.c[1], p.c[2]); }
 static void to_far_side(Bench *b, const Mark *from) { snap_move(b, from, round_about, &b->c); }
 
@@ -204,7 +213,7 @@ static void cone(Bench *b, const Slope *s) {
 
 /// Its end, at the left: `far` is up to where it goes, a cell or half of one.
 static void ended(Bench *b, const Slope *s, const Lie *l, double x0, double x1, double y0, double y1) {
-    bool left = x0 < 0.; double wall0 = left ? -b->t + 0.004 : b->c + 0.004, wall1 = left ? -0.004 : b->c + b->t - 0.004;
+    bool left = x0 < 0.; double rim = y0 < 0. ? -0.004 : 0.034, wall0 = left ? -b->t - rim : b->c - rim, wall1 = left ? rim : b->c + b->t + rim;
     field(b, s, l, x0, x1, y0, y1);
     if (y0 < 0.) { band(b, s, l, wall0, wall1); foot(b, s, l, x0, x1); } else raked(b, s, l, wall0, wall1, y0, y1);
     if (left) barge(b, s, l, x0, y0, y1); else { const Mark a = snap_mark(b); barge(b, s, l, x1 + 0.028, y0, y1); (void)a; }
@@ -216,18 +225,35 @@ static void finial(Bench *b, const Slope *s, double x, double y, double z) {
     mason_turned(&b->w, s->metal, D2S(d2(0.07, -0.05), d2(0.075, 0.04), d2(0.035, 0.08), d2(0.04, 0.16), d2(0.07, 0.21), d2(0.07, 0.27), d2(0.02, 0.33), d2(0., 0.55)), 12, (Swell){0}, FLAT_);
     snap_shift(b, &a, by);
 }
+/// One more cap, a little larger, over the place where a ridge meets its end: it is the same from both sides.
+static void collar(Bench *b, const Slope *s, D3 at, double wide) { capped(b, s, at, dadd(at, d3(0.22, 0., 0.)), wide * 1.13, 0x50400, 0.); }
+/// Where hips meet: a quarter of a round head over all their ends, each its own.
+static void boss(Bench *b, const Slope *s, D3 at, double wide) {
+    if (b->w.level >= 2) return;
+    double r = wide * 1.32; const Mark a = snap_mark(b); Mem *m = b->w.m; D2s v = {0};
+    for (int i = 0; i <= 5; i++) { double t = HALF_PI * i / 5.; PUSH(m, v, d2(r * cos(t), r * 0.86 * sin(t) - 0.03)); }
+    snap_seed(b, 0x50500, SHARED);
+    mason_turned(&b->w, s->tile, D2S(d2(r, -r * b->rise / b->c - 0.03), v.p[0], v.p[1], v.p[2], v.p[3], v.p[4], d2(0., v.p[5].c[1])), 16, (Swell){0}, FLAT_);
+    snap_cut(b, &a, d3(1., 0., 0.), 0.); snap_cut(b, &a, d3(0., 1., 0.), 0.);
+    snap_shift(b, &a, at);
+}
 bool slope_make(Bench *b, const Slope *s) {
     if (b->rise <= 0.) return false;
     const Lie l = lie_of(b, s); double c = b->c, r = b->rise, wide = cap_wide(s), off = cap_off(s), k = l.g / hypot(l.g, 1.);
     switch (b->is) {
         case P_ROOF: field(b, s, &l, 0., c, 0., c); return true;
         case P_EAVE: field(b, s, &l, 0., c, l.end, 0.); band(b, s, &l, 0., c); foot(b, s, &l, 0., c); return true;
+        case P_EAVE_IN_LEFT: case P_EAVE_IN_RIGHT: case P_EAVE_IN_BOTH:
+            field(b, s, &l, 0., c, l.end, 0.); band(b, s, &l, 0., c); foot(b, s, &l, 0., c);
+            if (b->is != P_EAVE_IN_RIGHT) snap_cut(b, NULL, d3(-ROOT, -ROOT, 0.), 0.);
+            if (b->is != P_EAVE_IN_LEFT) snap_cut(b, NULL, d3(ROOT, -ROOT, 0.), c * ROOT);
+            return true;
         case P_VERGE_LEFT: ended(b, s, &l, l.side, 0., 0., c); return true;
         case P_VERGE_RIGHT: ended(b, s, &l, c, c - l.side, 0., c); return true;
         case P_EAVE_LEFT: ended(b, s, &l, l.side, 0., l.end, 0.); return true;
         case P_EAVE_RIGHT: ended(b, s, &l, c, c - l.side, l.end, 0.); return true;
-        case P_RIDGE: capped(b, s, d3(0., c, l.lift + r + off), d3(c, c, l.lift + r + off), wide, 0x50000); return true;
-        case P_RIDGE_END: capped(b, s, d3(l.side - 0.04, c, l.lift + r + off), d3(0., c, l.lift + r + off), wide, 0x50100); finial(b, s, l.side + 0.06, c, l.lift + r + off + wide * 0.7); return true;
+        case P_RIDGE: capped(b, s, d3(0., c, l.lift + r + off), d3(c, c, l.lift + r + off), wide, 0x50000, 0.07); return true;
+        case P_RIDGE_END: capped(b, s, d3(l.side - 0.04, c, l.lift + r + off), d3(0., c, l.lift + r + off), wide, 0x50100, 0.); collar(b, s, d3(-0.11, c, l.lift + r + off), wide); finial(b, s, l.side + 0.06, c, l.lift + r + off + wide * 0.7); return true;
         case P_ROOF_PEAK: case P_VERGE_PEAK: {
             bool end = b->is == P_VERGE_PEAK; double x0 = end ? l.side : 0., x1 = end ? 0. : c;
             for (int e = 0; e < 2; e++) {
@@ -236,7 +262,8 @@ bool slope_make(Bench *b, const Slope *s) {
                 if (!end) field(b, s, &l, 0., c, 0., c / 2.); else ended(b, s, &l, e ? c : x0, e ? c - l.side : x1, 0., c / 2.);
                 if (e) to_far_side(b, &a);
             }
-            capped(b, s, d3(end ? x0 - 0.04 : 0., c / 2., l.lift + r / 2. + off), d3(x1, c / 2., l.lift + r / 2. + off), wide, end ? 0x50100 : 0x50000);
+            capped(b, s, d3(end ? x0 - 0.04 : 0., c / 2., l.lift + r / 2. + off), d3(x1, c / 2., l.lift + r / 2. + off), wide, end ? 0x50100 : 0x50000, end ? 0. : 0.07);
+            if (end) collar(b, s, d3(-0.11, c / 2., l.lift + r / 2. + off), wide);
             if (end) finial(b, s, l.side + 0.06, c / 2., l.lift + r / 2. + off + wide * 0.7);
             return true;
         }
@@ -244,7 +271,8 @@ bool slope_make(Bench *b, const Slope *s) {
             bool eave = b->is == P_EAVE_HIP; double from = eave ? l.end : 0., to = eave ? 0. : c;
             corner(b, s, &l, from, to, true, eave);
             double lift = off + 0.012;
-            capped(b, s, d3(from - (eave ? 0.04 : 0.), from - (eave ? 0.04 : 0.), l.lift + (from - (eave ? 0.04 : 0.)) * l.g + lift), d3(to, to, l.lift + to * l.g + lift), wide, eave ? 0x50200 : 0x50300);
+            capped(b, s, d3(from - (eave ? 0.04 : 0.), from - (eave ? 0.04 : 0.), l.lift + (from - (eave ? 0.04 : 0.)) * l.g + lift), d3(to, to, l.lift + to * l.g + lift), wide, eave ? 0x50200 : 0x50300, eave ? 0.05 : 0.);
+            if (!eave) boss(b, s, d3(c, c, l.lift + c * l.g + lift), wide);
             (void)k;
             return true;
         }

@@ -1,5 +1,6 @@
 // A castle: laid stone, oak, iron and slate.
 #include "kit/in.h"
+#include "world/props.h"
 
 enum { STONE, MORTAR, SLATE, WOOD, IRON, GLASS };
 static const Laid WALL = {.stone = STONE, .mortar = MORTAR, .course = 0.335, .longest = 0.92, .skirt = 0.20};
@@ -9,8 +10,13 @@ static double parapet(const Bench *b) { return least(b->t * 0.58, 0.42); }
 static Hole window(Bench *b) { return stone_hole(b, &WALL, (Hole){b->c / 2., least(1.05, b->c * 0.3), b->h * 0.27, b->h * 0.50, true}, b->h); }
 static Hole slit(Bench *b, double x) { return stone_hole(b, &WALL, (Hole){x, 0.17, b->h * 0.30, b->h * 0.37, false}, b->h); }
 static Hole door(Bench *b) { return stone_hole(b, &WALL, (Hole){b->c / 2., least(1.45, b->c * 0.42), 0., least(2.55, b->h * 0.72), true}, b->h); }
-static Hole arch(Bench *b) { double w = b->c * 0.64; return stone_hole(b, &WALL, (Hole){b->c / 2., w, 0., most(b->h * 0.84, w / 2. + 0.6), true}, b->h); }
+static Hole arch(Bench *b) { double w = least(b->c * 0.64, b->c - 2. * b->t - 0.16); return stone_hole(b, &WALL, (Hole){b->c / 2., w, 0., most(b->h * 0.84, w / 2. + 0.6), true}, b->h); }
 static void walled(Bench *b, double long_, const Hole *o) { Stretch s = {0., long_, b->h, {0}, true, true}; if (o) PUSH(b->w.m, s.holes, *o); stone_wall(b, &WALL, &s); }
+
+bool snap_castle_hinge(Bench *b, D3 *at) { Hole o = door(b); *at = d3(o.x - o.w / 2. + 0.015, b->t * 0.42, 0.012); return true; }
+bool snap_castle_hole(Bench *b, Hole *o) {
+    switch (b->is) { case P_WINDOW: case P_PANE: *o = window(b); return true; case P_WINDOW2: *o = slit(b, b->c / 2.); return true; case P_DOOR: *o = door(b); return true; case P_ARCH: *o = arch(b); return true; default: return false; }
+}
 
 /// Lead and glass between a mullion and the jambs, and two bars before them.
 static void glazed(Bench *b, const Hole *o) {
@@ -18,7 +24,7 @@ static void glazed(Bench *b, const Hole *o) {
     D2s v = D2S(d2(o->x - half, o->z), d2(o->x + half, o->z));
     for (size_t i = 0; i <= seg; i++) { double t = PI64 * (double)i / (double)seg; PUSH(m, v, d2(o->x + half * cos(t), spring + half * sin(t))); }
     snap_seed(b, 0x20, ITS_OWN);
-    mason_slab(w, GLASS, &v, 1, y, y + 0.006, FLAT_);
+    if (b->is == P_PANE) { mason_slab(w, GLASS, &v, 1, y, y + 0.006, FLAT_); return; }
     if (w->level >= 2) return;
     Hew k = {0.022, 0.002, 0., 2, 0, 2};
     snap_block(b, STONE, d3(o->x - 0.055, y - 0.07, o->z), d3(o->x + 0.055, y + 0.075, spring + half + 0.02), k, FLAT_);
@@ -46,7 +52,7 @@ static void glazed(Bench *b, const Hole *o) {
 // ---- a string of dressed stone along the wall's outer face. Nothing of it lies level: at an inner corner two of them pass through each other.
 static D2s string(Bench *b, double y, double out, double z0, double high) { Mem *m = b->w.m; return D2S(d2(y - 0.05, z0 + 0.01), d2(y + out * 0.35, z0), d2(y + out * 0.55, z0 + high * 0.30), d2(y + out, z0 + high * 0.42), d2(y + out - 0.006, z0 + high * 0.72), d2(y - 0.05, z0 + high)); }
 static void strung(Bench *b, D2s line, double x0, double x1, double by, double first) {
-    for (double x = x0 + first; x < x1; x += by) { uint64_t k = (uint64_t)llround((x - x0) / by + 1.) % (uint64_t)most(round((x1 - x0) / by), 1.); snap_seed(b, 0x900 + k, SHARED); snap_draw(b, STONE, line, x + 0.0025, x + by - 0.0025, true, FLAT_); }
+    for (double x = x0 + first; x < x1; x += by) { uint64_t k = (uint64_t)round((x - x0) / by + 1.) % (uint64_t)most(round((x1 - x0) / by), 1.); snap_seed(b, 0x900 + k, SHARED); snap_draw(b, STONE, line, x + 0.0025, x + by - 0.0025, true, FLAT_); }
 }
 static D3 crossed(const void *of, D3 p) { (void)of; return d3(p.c[1], p.c[0], p.c[2]); }
 /// The same line round an outer corner, mitred.
@@ -126,8 +132,8 @@ static void floored(Bench *b) {
     const Mark from = snap_mark(b); double d = snap_deep(b->s); size_t rows = upper_n(many_of(round(b->c / 0.62)), 1), beams = upper_n(many_of(round(b->c / 0.95)), 1);
     if (b->w.level >= 2) { snap_slab(b, STONE, -d * 0.55, 0.); snap_slab(b, WOOD, -d, -d * 0.55 - 0.002); return; }
     snap_slab(b, MORTAR, -0.10, -0.012);
-    snap_boards(b, STONE, 0, rows, -0.05, 0., 0.010, (Hew){0.007 + 0.006 * b->age, 0.0022, 0., 2, Z0, 0}, 0x40);
-    snap_boards(b, WOOD, 0, upper_n(many_of(round(b->c / 0.26)), 1), -0.135, -0.10, 0.006, (Hew){0.004, 0.0015, 0., 1, Z1, 0}, 0x41);
+    snap_boards(b, STONE, 0, rows, -0.05, 0., 0.010, 1.15, (Hew){0.007 + 0.006 * b->age, 0.0022, 0., 2, Z0, 0}, 0x40);
+    snap_boards(b, WOOD, 0, upper_n(many_of(round(b->c / 0.26)), 1), -0.135, -0.10, 0.006, b->c, (Hew){0.004, 0.0015, 0., 1, Z1, 0}, 0x41);
     snap_beams(b, WOOD, 1, beams, 0.20, -d, -0.13, (Hew){0.016, 0.004, 0., 5, Z1, 0}, 0x42);
     snap_between(b, &from, 0, 0., b->c); snap_between(b, &from, 1, 0., b->c);
 }
@@ -135,7 +141,7 @@ static void stairs(Bench *b) {
     Mem *m = b->w.m; size_t n = snap_steps(b->s), many = upper_n(many_of(round(b->c / 1.3)), 1); double run = (double)snap_run(b->s) * b->c, tread = run / (double)n, rise = b->h / (double)n, thick = 0.30, x0 = 0.30, x1 = b->c - 0.30, slope = rise / tread;
     // What carries them, seen from below and from its sides.
     snap_seed(b, 1, ITS_OWN);
-    snap_draw(b, STONE, D2S(d2(0., 0.), d2(thick / slope, 0.), d2(run, b->h - thick), d2(run, b->h - 0.02), d2(run - 0.02, b->h - rise - 0.01), d2(tread, 0.002)), 0.02, b->c - 0.02, true, FLAT_);
+    snap_draw(b, STONE, D2S(d2(0., -0.03), d2((thick - 0.03) / slope, -0.03), d2(run, b->h - thick), d2(run, b->h - 0.02), d2(run - 0.02, b->h - rise - 0.01), d2(tread, -0.01)), 0.02, b->c - 0.02, true, FLAT_);
     for (size_t i = 0; i < n; i++) {
         double z = rise * (double)i, y = tread * (double)i, a = x0; size_t of = b->w.level ? 1 : many;
         for (size_t k = 0; k < of; k++) {
@@ -164,6 +170,7 @@ static void stairs(Bench *b) {
             mason_settle(&b->w, STONE, from, d3(mid, y0, y0 * slope + z), FLAT_);
         }
     }
+    snap_fascia(b, STONE, run, b->h, true);
 }
 /// A stone rail along the rim of a floor: its top is a low ridge.
 static void rail(Bench *b) {
@@ -181,6 +188,7 @@ static void rail(Bench *b) {
         mason_turned(w, STONE, p, 12, (Swell){0}, FLAT_);
         snap_shift(b, &a, by);
     }
+    snap_fascia(b, STONE, 0., 0., false);
 }
 /// The leaf of a door, its hinge at the origin: oak boards, iron straps, a ring.
 static void leaf(Bench *b) {
@@ -214,7 +222,7 @@ static void leaf(Bench *b) {
 static void gable(Bench *b, double high, int side) { (void)side; stone_wall(b, &WALL, &(Stretch){0., b->c, high, {0}, true, true}); }
 static const Slope ROOF = {.tile = SLATE, .wood = WOOD, .wall = STONE, .metal = IRON, .kind = 0, .over = 0.34, .gable = gable};
 
-bool castle_make(Bench *b) {
+bool snap_castle_make(Bench *b) {
     double arc = snap_arc(b); Hole o;
     switch (b->is) {
         case P_WALL: case P_WALL2: walled(b, b->c, NULL); return true;
@@ -222,13 +230,13 @@ bool castle_make(Bench *b) {
         case P_WINDOW2: o = slit(b, b->c / 2.); walled(b, b->c, &o); return true;
         case P_DOOR: o = door(b); walled(b, b->c, &o); return true;
         case P_ARCH: o = arch(b); walled(b, b->c, &o); return true;
-        case P_ROUND: { o = slit(b, arc / 2.); const Mark a = snap_mark(b); walled(b, arc, &o); snap_round(b, &a); return true; }
+        case P_ROUND: { o = slit(b, arc / 2.); const Mark a = snap_mark(b); walled(b, arc, &o); snap_aslant(b); snap_round(b, &a); return true; }
         case P_CORNER_OUT: stone_out(b, &WALL, b->h); return true;
         case P_CORNER_IN: stone_in(b, &WALL, b->h); return true;
         case P_END_LEFT: case P_END_RIGHT: stone_end(b, &WALL, b->is == P_END_LEFT); return true;
         case P_PILLAR: pillar(b); return true;
         case P_FLOOR: case P_FLOOR2: floored(b); return true;
-        case P_FLOOR_ROUND: floored(b); snap_quarter(b, NULL); return true;
+        case P_FLOOR_ROUND: case P_FLOOR_ROUND_E: case P_FLOOR_ROUND_S: case P_FLOOR_ROUND_W: floored(b); snap_quarter(b, NULL); return true;
         case P_STAIRS: stairs(b); return true;
         case P_RAIL: rail(b); return true;
         case P_TRIM: case P_TRIM_ROUND: {
@@ -242,13 +250,15 @@ bool castle_make(Bench *b) {
         case P_TOP_ROUND: { const Mark a = snap_mark(b); battlement(b, arc); snap_round(b, &a); return true; }
         case P_TOP_OUT: case P_TOP_IN: {
             double t = b->t, top = low_(b) + 1.16; bool out = b->is == P_TOP_OUT;
-            pier(b, d2(-0.03, -0.03), d2(t + 0.02, t + 0.02), out ? 0.10 : -0.03, top, 0.30, 0x700);
+            pier(b, d2(-0.05, -0.05), d2(t + 0.05, t + 0.05), out ? 0.10 : -0.03, top, 0.30, 0x700);
             snap_seed(b, 0x7f0, ITS_OWN);
-            snap_hipped(b, STONE, d2(-0.07, -0.07), d2(t + 0.06, t + 0.06), top, 0.09, 0.42);
+            snap_hipped(b, STONE, d2(-0.09, -0.09), d2(t + 0.09, t + 0.09), top, 0.09, 0.42);
+            if (!out) { snap_seed(b, 0x7f1, ITS_OWN); snap_block(b, STONE, d3(-0.055, -0.055, -0.125), d3(t + 0.135, t + 0.135, 0.13), (Hew){0.014, 0.003, 0., 2, 0, 0}, FLAT_); }
             if (out) { strung_round(b, string(b, t, 0.11, -0.10, 0.22), t + 0.11); snap_block(b, STONE, d3(0.004, 0.004, -0.035), d3(t - 0.01, t - 0.01, 0.11), (Hew){.along = 0}, FLAT_); }
             return true;
         }
         case P_LEAF: leaf(b); return true;
+        case P_PANE: o = window(b); glazed(b, &o); return true;
         default: return slope_make(b, &ROOF);
     }
 }

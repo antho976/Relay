@@ -5,7 +5,7 @@ static const double DEEP = 0.13, JOINT = 0.0045;                                
 
 /// The heights a wall's courses lie at, from 0 up to `high`: the same for each piece as high.
 Reals stone_courses(Bench *b, const Laid *l, double high) {
-    Mem *m = b->w.m; Reals z = {0}; size_t n = within_n(many_of(round(high / l->course)), 1, 64); Rolls d = rolls_new(b->set, 0x51 + (uint64_t)llround(high * 1000.) * 64);
+    Mem *m = b->w.m; Reals z = {0}; size_t n = within_n(many_of(round(high / l->course)), 1, 64); Rolls d = rolls_new(b->set, 0x51 + (uint64_t)round(high * 1000.) * 64);
     PUSH(m, z, 0.);
     for (size_t i = 0; i < n; i++) { double by = l->rubble ? FROM(d, 0.72, 1.28) : FROM(d, 0.88, 1.12); PUSH(m, z, LAST(z) + by); }
     double by = high / LAST(z);
@@ -21,7 +21,7 @@ static void across(Bench *b, size_t j, int face, double *left, double *right) {
 }
 static Hew hew(const Bench *b, const Laid *l, unsigned bare) {
     double a = b->age;
-    return l->rubble ? (Hew){0.022 + 0.012 * a, 0.012 + 0.008 * a, 0.022, 3, bare, 0} : (Hew){0.010 + 0.010 * a, 0.0035 + 0.005 * a, 0.007 + 0.006 * a, 3, bare, 0};
+    return l->rubble ? (Hew){0.020 + 0.012 * a, 0.007 + 0.006 * a, 0.018, 3, bare, 0} : (Hew){0.010 + 0.010 * a, 0.0035 + 0.005 * a, 0.007 + 0.006 * a, 3, bare, 0};
 }
 typedef enum { INSIDE, OUTSIDE } Face;
 /// One stone of a wall's face.
@@ -106,13 +106,13 @@ void stone_wall(Bench *b, const Laid *l, const Stretch *s) {
                 PUSH(m, at, x);
             }
             D2s runs = D2S(d2(s->x0 + right, end));
-            for (size_t i = 0; i < holes.n; i++) { D2 gone; if (takes(b, &holes.p[i], j, z0, z1, &gone)) runs = wild_split(m, runs, gone.c[0], gone.c[1], 0.02); }
+            for (size_t i = 0; i < holes.n; i++) { D2 gone; if (takes(b, &holes.p[i], j, z0, z1, &gone)) runs = wild_split(m, runs, gone.c[0], gone.c[1], l->rubble ? 0.09 : 0.05); }
             size_t n = 0;
             for (size_t r = 0; r < runs.n; r++) {
                 double a = runs.p[r].c[0], e = runs.p[r].c[1], u = a;
                 for (size_t i = 0; i <= at.n; i++) {
                     double v = i < at.n ? at.p[i] : e;
-                    if (i < at.n && (v < u + 0.15 || v > e - 0.15)) continue;
+                    if (i < at.n && (v < u + (l->rubble ? 0.19 : 0.15) || v > e - (l->rubble ? 0.19 : 0.15))) continue;
                     snap_seed(b, 0x4000 + j * 256 + n * 4 + (size_t)f, ITS_OWN); n++;
                     faced(b, l, (Face)f, u, v, z0, z1, FLAT_);
                     u = v;
@@ -146,12 +146,12 @@ void stone_frame(Bench *b, const Laid *l, const Hole *o, double high) {
         if (z1 - z0 < 0.03) continue;
         for (int e = 0; e < 2; e++) {
             double out = jamb_of(b, j) + 0.004;
-            snap_seed(b, 0x8000 + j * 2 + (size_t)e + (uint64_t)llround(o->x * 100.) * 4096, ITS_OWN);
+            snap_seed(b, 0x8000 + j * 2 + (size_t)e + (uint64_t)round(o->x * 100.) * 4096, ITS_OWN);
             h.along = 1;
             snap_block(b, l->stone, d3(e ? o->x + half : o->x - half - out, y0, z0 + 0.003), d3(e ? o->x + half + out : o->x - half, y1, z1 - 0.003), h, FLAT_);
         }
     }
-    snap_seed(b, 0x9000 + (uint64_t)llround(o->x * 100.) * 64, ITS_OWN);
+    snap_seed(b, 0x9000 + (uint64_t)round(o->x * 100.) * 64, ITS_OWN);
     if (o->arch) {
         size_t many = upper_n(many_of(round(PI64 * (half + ring / 2.) / 0.30)) | 1, 5); Bow at = {o->x, spring, half + ring / 2.};
         for (size_t i = 0; i < many; i++) {
@@ -162,7 +162,7 @@ void stone_frame(Bench *b, const Laid *l, const Hole *o, double high) {
     } else { h.along = 0; snap_block(b, l->stone, d3(o->x - half - b->t * 0.33 - 0.004, y0, spring), d3(o->x + half + b->t * 0.33 + 0.004, y1, least(spring + ring + 0.04, high - 0.004)), h, FLAT_); }
     h.along = 0; h.steps = 2;
     if (o->z >= 0.02) snap_block(b, l->stone, d3(o->x - half - 0.10, y0 - 0.045, o->z - 0.12), d3(o->x + half + 0.10, y1 + 0.045, o->z), h, FLAT_);
-    else snap_block(b, l->stone, d3(o->x - half - 0.01, y0 - 0.02, -0.14), d3(o->x + half + 0.01, y1 + 0.02, 0.006), h, FLAT_);
+    else snap_block(b, l->stone, d3(o->x - half - 0.01, y0 - 0.030, -0.14), d3(o->x + half + 0.01, y1 + 0.030, 0.013), h, FLAT_);
 }
 
 static D3 to_east(const void *of, D3 p) { (void)of; return d3(p.c[1], -p.c[0], p.c[2]); }
@@ -189,6 +189,7 @@ void stone_out(Bench *b, const Laid *l, double high) {
 void stone_in(Bench *b, const Laid *l, double high) {
     Reals z = stone_courses(b, l, high); Hew h = {0.012 + 0.008 * b->age, 0.003, 0., 1, 0, 2};
     if (b->w.level >= 2) { core(b, l, d3(-0.03, -0.03, 0.), d3(b->t * 0.4, b->t * 0.4, high - 0.004)); return; }
+    core(b, l, d3(-0.018, -0.018, 0.), d3(b->t * 0.36, b->t * 0.36, high - 0.006));
     for (size_t j = 0; j + 1 < z.n; j++) {
         double a = b->t * (j % 2 ? 0.60 : 0.38), c = b->t * (j % 2 ? 0.38 : 0.60);
         snap_seed(b, 0x5000 + j, ITS_OWN);
