@@ -1,16 +1,16 @@
 land = world.terrain(400, 60, "valley", streams=[(x, y)], pools=[(x, y, r)], lake=4, paths=[[(x, y), (x, y)]])
-  streams  each a place where one springs (it finds its own way down), or [(x, y), (x, y), ..] down its course, or
+  streams  each a place where one springs (it finds its way down), or [(x, y), (x, y), ..] down its course, or
            {"at": the same, "width": 5, "depth": .6, "falls": 4, "stones": 1}: cut into the land, down in level
            stretches and falls between stones. falls: how many, by the land if left out; stones: 0 none, to 3 times as many
   pools    (x, y, r, depth) still water   lake= a height all lower land is under   paths  trodden level, {"at": [..], "width": 2.5}
-  The land's colour holds where it is wet (B) and trodden (A): tex.cover("Land", "valley") lays gravel and earth there
-world.water(land)          the top of all of it: Water, and for a stream Falls and Stone (wet river rock by itself). An asset of its own;
-  p.put(water) lies where the land does
+  tex.cover("Land", "valley") lays gravel where it is wet and earth where it is trodden (the land's colour, B and A)
+world.water(land)          the top of it all: Water, and for a stream Falls and Stone (wet river rock). An asset of its
+  own; p.put(water) lies where the land does
 world.falls(height=20, width=2, seed, out=1.2)   Falls: from that height down to 0, thrown to -y, out metres a second
-world.falls(on=rock, face=20, top=.86, width=6)  down a rock you made, off its ledges. face degrees round from -y, top the share of its height it
-  starts at, low=0 metres where it ends. An asset of its own, then p.put(falls, same=tower), with its spray
-world.falls(on=steps)      down world.stairs(), a sheet from step to step, foam at the foot of each, the stone wet: Water, Wet.
-  width= at= (how far along the steps) pool=.25 how deep it stands at their foot. p.put(falls, same=steps)
+world.falls(on=rock, face=20, top=.86, width=6)  down a rock, off its ledges. face degrees round from -y, top the share of its height it
+  starts at, low=0 metres where it ends. An asset of its own, then p.put(falls, same=tower)
+world.falls(on=steps)      down world.stairs(), from step to step, foam at the foot of each, the stone wet: Water, Wet.
+  width= at= metres along them, else their middle   pool= how deep it stands at their foot   low= how far it falls on under them. p.put(falls, same=steps)
 world.terraces(width=20, run=16, drop=4.5, n, size, seed)   Stone, Water, Falls: n round pools with a brim, `size` wide, down to the origin from
   +y. Its Stone (travertine by itself) goes on far under them, to sink into a slope
 tex.water("Water", like="turquoise")   nothing said, streams are clear and falls white. like: stream turquoise milky sea dark swamp falls

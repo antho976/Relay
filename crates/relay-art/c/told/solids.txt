@@ -1,23 +1,24 @@
-A solid is a shape to work on; a.add(solid, mat) puts it in an asset. Every call gives a new one. Metres, degrees.
+A solid is a shape to work on; a.add(solid, mat) puts it in an asset. Every call gives a new one.
 Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32) along z  .ball(r or (x, y, z), seg=24): middle at `at`
   .sheet(outer, holes, t) .lathe(prof) .tube(pts, r) .loft(loops)   as an Asset's, without mat; at=, rot= go with all of these
   solid.mesh(points, tris)   solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: .thicken(t) before a cut
   solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx of the worktree or one material of it, bare; with its look: art_spec("adopt")
 Work: .cut(b, ..) .join(b, ..) .keep(b, ..)   out of it, one body with it, only what both hold
   .add(b, ..)   beside it, no cut where they meet: beads, links; quick for dozens
-  .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, in that box; after any cut
+  .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, in that box; after cuts, dense() and thicken()
   .thicken(t)   a sheet t thick, behind its face; a closed body hollow, walls t inward: cut it open. -t: the other way
-  .smooth(steps=1, sharp=180)   .fewer(tris=N | error=metres)   .dense(edge)   split, so that a bend or rough has points to move
+  .dense(edge)   split till no side is longer: points for a bend or rough to move
+  .smooth(steps=1, sharp=180)   each step 4 times the triangles   .fewer(tris=N | error=metres)
   .bend(deg, axis="x")   x goes up, y up, z to y   .twist(deg, axis="z")   .taper(k, axis="z")   k: its size at the end
     with start=, end=: only between these on the axis
   .rough(amount, size, seed=1)   lumps, for what is seen from afar   .move(at, rot, scale)   .mirror("x")
 Copies, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling")
 .weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
 a.add(solid, mat, at, rot, inside="Pine")   inside: the faces a cut made
-a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")   pressed plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
-a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)   something wet let go there on what the asset has so far; long, pool: times the usual. tex.like("blood")
+a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")   plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
+a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)   something wet let go on what the asset has so far; long, pool: times the usual. tex.like("blood")
 a.done(lods="auto")   sparser versions, SM_X_LOD1.glb ..; or lods=[.5, .2]
-a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))   also in 8 pieces that fit together, here 3 times as long in x
+a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))   also in 8 pieces that fit, 3 times as long in x
 ```
 a = Asset("SM_Crate")
 body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
