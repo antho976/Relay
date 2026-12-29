@@ -2,12 +2,12 @@
 #include "rough/in.h"
 
 const char *const rough_KINDS[] = {"hound", "dog", "wolf", "fox", "cat", "panther", "lion", "bear", "boar", "pig", "rat", "horse", "cow", "goat", "deer", "dragon", "wyvern", "raptor",
-    "bird", "eagle", "gull", "parrot", "fish", "shark", "human", "skull"};
+    "bird", "eagle", "gull", "parrot", "fish", "shark", "human", "skull", "skeleton"};
 const size_t rough_MANY = sizeof rough_KINDS / sizeof *rough_KINDS;
 enum { BEASTS = 18, BIRDS = 4, FISHES = 2 };
 static const RoughWay *way_of(const char *kind) {
     for (size_t i = 0; i < rough_MANY; i++) if (!strcmp(rough_KINDS[i], kind))
-        return i < BEASTS ? &rough_BEAST : i < BEASTS + BIRDS ? &rough_BIRD : i < BEASTS + BIRDS + FISHES ? &rough_FISH : i + 1 < rough_MANY ? &rough_PERSON : &rough_SKULL;
+        return i < BEASTS ? &rough_BEAST : i < BEASTS + BIRDS ? &rough_BIRD : i < BEASTS + BIRDS + FISHES ? &rough_FISH : i + 2 < rough_MANY ? &rough_PERSON : i + 1 < rough_MANY ? &rough_SKULL : &rough_BONES;
     return NULL;
 }
 bool rough_is(const char *kind) { return way_of(kind) != NULL; }

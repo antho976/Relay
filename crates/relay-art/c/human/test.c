@@ -14,6 +14,7 @@
 // run: speak 6 0
 // run: speak 6 1
 // run: speak 6 2
+// run: tail 6
 // run: odd 6 0
 // run: odd 6 1
 // run: odd 6 2
@@ -137,8 +138,8 @@ static void words(void) {
 static void odd(unsigned threads, int third) {
     Mem own, *m = &own;
     mem_open(m);
-    static const char *const KIND[4] = {"toon", "orc", "troll", "ogre"}, *const PLACES[8] = {"all", "belly", "chins", "jowls", "neck", "thighs", "hump", "knees"}, *const LESS[3] = {"head", "arms", "trunk"};
-    for (int i = 0; i < 9; i++) {
+    static const char *const KIND[4] = {"toon", "orc", "troll", "ogre"}, *const PLACES[8] = {"all", "belly", "chins", "jowls", "neck", "thighs", "hump", "knees"}, *const LESS[4] = {"head", "arms", "trunk", "legs"};
+    for (int i = 0; i < 10; i++) {
         dice = 7 + (uint32_t)i;
         if (i % 3 != third) continue;
         HumanRecipe h = of_kind(KIND[i % 4], (uint32_t[]){600, 3000, 9000}[i % 3]);
@@ -162,6 +163,43 @@ static void odd(unsigned threads, int third) {
         if (i == 7) more.n--;
         made(&h, more, threads, true);
     }
+    mem_close(m);
+}
+/// A tail in place of legs, down to the floor: to its very end, on its own bones alone, and each hands over to the next.
+static void tails(unsigned threads) {
+    static const char *const BONE[8] = {"tail_1", "tail_2", "tail_3", "tail_4", "tail_5", "tail_6", "tail_7", "tail_8"};
+    Mem own, *m = &own;
+    mem_open(m);
+    HumanRecipe h = of_kind("human", 12000);
+    PUSH(m, h.without, "legs");
+    HumanMores more = {0};
+    for (int k = 0; k < 8; k++) {
+        const float a = 0.84f - 0.1f * (float)k, b = a - 0.1f, wide = 0.12f - 0.012f * (float)k;
+        PUSH(m, more, ((HumanMore){.is_bar = true, .bar = {{{0.f, 0.03f, a}}, {{0.f, 0.03f, b}}}, .at = {{0.f, 0.03f, a}}, .r = {{wide, wide - 0.012f, 0.f}}, .bone = BONE[k], .melt = 0.03f, .mat = "Skin"}));
+    }
+    Human o;
+    const char *why = NULL;
+    if (!whole_make(m, skull_lore(m, threads), &h, more, threads, &o, &why)) { printf("tail: %s\n", why); exit(1); }
+    const HumanGroup *g = &AT(o.parts, 0);
+    float low = 9.f;
+    size_t under = 0, two = 0;
+    for (size_t v = 0; v < g->at.n; v++) {
+        const V3 p = AT(g->at, v);
+        low = leastf(low, p.c[2]);
+        if (p.c[2] > 0.6f || fabsf(p.c[0]) > 0.2f) continue;
+        under++;
+        size_t held = 0;
+        for (size_t k = 0; k < AT(g->hang, v).n; k++) {
+            const Share s = AT(AT(g->hang, v), k);
+            if (s.by < 0.05f) continue;
+            held++;
+            if (strncmp(AT(o.names, s.bone), "tail_", 5)) { printf("%.2f %.2f %.2f of a tail hangs on %s\n", (double)p.c[0], (double)p.c[1], (double)p.c[2], AT(o.names, s.bone)); exit(1); }
+        }
+        two += held > 1;
+    }
+    if (low > 0.03f) { printf("the tail ends at %.3f\n", (double)low); exit(1); }
+    if (two * 4 < under * 3) { printf("%zu of %zu places of a tail go with more than one bone\n", two, under); exit(1); }
+    printf("a tail of %zu places down to %.3f, %zu of them between two bones\n", under, (double)low, two);
     mem_close(m);
 }
 /// How far a place is from a triangle the plain way: from its plane where it is over it, else from the nearest of its sides.
@@ -458,6 +496,7 @@ int main(int n, char **a) {
     if (!strcmp(a[1], "collar")) { collars(threads); return 0; }
     if (!strcmp(a[1], "stand")) { stand(threads); return 0; }
     if (!strcmp(a[1], "speak")) { speaks(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
+    if (!strcmp(a[1], "tail")) { tails(threads); return 0; }
     if (!strcmp(a[1], "odd")) { odd(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
     Mem own, *m = &own;
     mem_open(m);

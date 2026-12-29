@@ -313,6 +313,32 @@ static void piece_some(void *of, size_t from, size_t to) {
         AT(*p->wrong, i) = (Fault){why, p->w->a->span};
     }
 }
+/// A part with holes, its holes closed: what a hand does not see of a plank, its back or its foot, is often left open, and only a body that
+/// is closed can be broken. As it was where that does not close it, for solid_shatter to say why.
+static const Mesh *shut(Mem *m, const Mesh *part, unsigned threads) {
+    const Report was = mesh_report(part, threads);
+    if (!was.leaks || !was.open) return part;
+    static const char *const OF[] = {"mat", "part"};
+    const Layer *l[2]; uint32_t one[2] = {0};
+    for (int k = 0; k < 2; k++) {
+        l[k] = mesh_layer(part, OF[k]);
+        if (!l[k]) continue;
+        if (l[k]->data.kind != OF_U32 || !l[k]->data.u32.n) return part;
+        one[k] = AT(l[k]->data.u32, 0);
+        if (l[k]->data.u32.n != faces_of(part)) return part;
+        for (size_t f = 0; f < l[k]->data.u32.n; f++) if (AT(l[k]->data.u32, f) != one[k]) return part;
+    }
+    Mesh out;
+    if (order_mend(m, part, &(Mend){1e-5, 0., true}, threads, &out)) return part;
+    const Report now = mesh_report(&out, threads);
+    if (now.leaks && now.open) return part;
+    for (int k = 0; k < 2; k++) if (l[k]) {
+        Data d = {.kind = OF_U32};
+        for (size_t f = 0; f < faces_of(&out); f++) PUSH(m, d.u32, one[k]);
+        if (!mesh_set(m, &out, OF[k], BY_FACE, &d)) give_up("a layer of another length");
+    }
+    return NEW(m, Mesh, out);
+}
 static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish *done, const Finished *f, const Words *finished, bool painted, const RStuffs *worn, MakeFiles *out) {
     const RShatter *s = done->shatter;
     MeshRefs parts = {0};
@@ -331,6 +357,7 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
             if (faces_of(&one)) PUSH(w->m, parts, NEW(w->m, Mesh, one));
         }
     } else for (size_t i = 0; i < was->n; i++) PUSH(w->m, parts, was->p[i]);
+    for (size_t i = 0; i < parts.n; i++) AT(parts, i) = shut(w->m, AT(parts, i), w->threads);
     slot_for(w->m, &mats, s->mat);
     Meshes pieces = {0};
     V3s middles = {0};

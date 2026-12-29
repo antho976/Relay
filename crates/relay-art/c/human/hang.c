@@ -23,6 +23,7 @@ typedef struct {
     Flags skull;                // which of the points are the head's alone, over any neck; none if nothing says so
     Ids own;                    // the bones of what the recipe added, each once, in order
     bool fat;
+    float ends;                 // how far down a body without legs goes; far below anything for one that has them
 } Hanging;
 
 static uint16_t id_of(Words names, const char *n) { for (size_t i = 0; i < names.n; i++) if (!strcmp(AT(names, i), n)) return (uint16_t)i; return 0; }
@@ -40,8 +41,21 @@ static Shares held_by(const Hanging *g, V3 p, bool skull) {
 #define GIVE(b, w) give(g->m, &out, b, w)
     // What the recipe added goes with its own bone where it is all there is.
     if (g->own.n) {
-        float all = flesh_from_part(f, p, PART_ALL & ~PART_BIT(PART_OWN));
-        for (size_t i = 0; i < g->own.n; i++) {
+        // The legs of a body that has none are cut away from it, and still there to be asked for.
+        float all = mostf(flesh_from_part(f, p, PART_ALL & ~PART_BIT(PART_OWN)), g->ends - p.c[2]);
+        // Along a tail that takes the place of legs one bone hands over to the next; what is added to a whole body goes with the first of them.
+        const bool tail = g->ends > -1e8f;
+        float near = 1.f, sum = 0.f;
+        #define BESIDE(i) expf((near - flesh_from_own(f, p, (uint16_t)AT(g->own, i))) / (0.03f * s))
+        if (tail) {
+            for (size_t i = 0; i < g->own.n; i++) near = leastf(near, flesh_from_own(f, p, (uint16_t)AT(g->own, i)));
+            for (size_t i = 0; i < g->own.n; i++) { const float x = BESIDE(i); if (x > 0.02f) sum += x; }
+            all = ease_mid((all - near) / (0.02f * s) - 0.3f);
+            for (size_t i = 0; i < g->own.n; i++) { const float x = BESIDE(i); if (x > 0.02f) GIVE((uint16_t)AT(g->own, i), all * x / sum); }
+            left -= all;
+        }
+        #undef BESIDE
+        else for (size_t i = 0; i < g->own.n; i++) {
             float w = ease_mid((all - flesh_from_own(f, p, (uint16_t)AT(g->own, i))) / (0.02f * s) - 0.3f) * left;
             GIVE((uint16_t)AT(g->own, i), w);
             left -= w;
@@ -132,6 +146,7 @@ SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones
     V3 arm = J("upperarm_l"), elbow = J("lowerarm_l"), wrist = J("hand_l"), thigh = J("thigh_l"), knee = J("calf_l"), ankle = J("foot_l"), ball = J("ball_l");
     g.arm = arm;
     g.thigh = thigh;
+    g.ends = human_lacks(h, "legs") ? thigh.c[2] - 0.055f * s : -1e9f;
     g.shoulder = GATE(add(arm, mul(v3(0.4f, 0.f, 0.25f), 0.004f * s)), v3(0.90f, 0.f, -0.42f), 0.095f);
     // Over as much as an arm is thick and half as much again: over less, a bent one is a step.
     g.bend = GATE(elbow, add(ALONG(arm, elbow), ALONG(elbow, wrist)), 0.125f);

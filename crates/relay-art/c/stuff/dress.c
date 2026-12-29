@@ -185,6 +185,8 @@ Doc *stuff_over(Mem *m, Doc *said, Doc *painted) {
         Doc *four = reals(m, (double[]){1., 1., 1.}, 3);
         stuff_doc_add(m, four, stuff_doc_copy(m, there));
         SET(stuff_doc_in(m, out, "pbrMetallicRoughness"), "baseColorFactor", four);
+        // A picture with alpha says that it is cut out. What is seen through fades by it.
+        SET(out, "alphaMode", stuff_doc_text(m, "BLEND"));
     }
     if (pelt(said)) {
         SET(out, "doubleSided", or_none(m, stuff_doc_get(said, "doubleSided")));

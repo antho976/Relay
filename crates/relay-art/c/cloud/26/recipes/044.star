@@ -1,0 +1,12 @@
+# 44. A wizard's staff with a crystal that floats above it
+s = forge.staff("gnarled", dress="fine")
+f = Figure("SK_Staff")
+f.bone("root"); f.bone("crystal", "root", at=(0, 0, 1.25))
+f.add(s, bone="root")
+f.add(world.plant("crystal", height=.16, width=.07, n=1), at="crystal", bone="crystal")
+f.texture(forge.paint(s), size=2048)
+material("Crystal", like="gem", color="#5ac8ff", glow="#3aa0ff", power=2)
+f.done()
+c = f.clip("Float", 3, loop=True)
+c.keys("crystal", [(0, (0, 0, 0)), (1, (0, 0, 120)), (2, (0, 0, 240)), (3, (0, 0, 360))])
+render("r", of={"of": "SK_Staff", "clip": "Float", "time": .5}, light="crypt", bloom=.3, background="#15161a", size=[600, 1200], camera=[{"name": "whole"}, {"name": "top", "on": "Crystal", "near": .25}])

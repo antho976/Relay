@@ -1,0 +1,10 @@
+# 37. A unicorn with a horn that shines
+f = Figure("SK_Unicorn")
+f.beast("horse", height=1.55, muscle=.5)
+horn = solid.sweep("round", [(0, 0, 0), (0, 0, .45)], size=.045, scale=lambda t: 1.03 - t, twist=0).add(solid.tube(path.helix(.021, .42, 7, r2=.002), .004, seg=8))
+f.add(horn, "Horn2", at="head+0,-.20,.17", rot=(28, 0, 0), bone="head")
+f.texture(tex.body(f, coat="white", mane="#efe6f5"), size=2048)
+material("Horn2", like="pearl", glow="#ffe9c0", power=1.5)
+f.done()
+f.clip("Idle", loop=True).idle(5)
+render("r", of={"of": "SK_Unicorn", "clip": "Idle"}, light="moon", background="#1b2030", floor="#2b3328", size=[1000, 900], camera={"turn": -50, "tilt": 5}, motes="dust")

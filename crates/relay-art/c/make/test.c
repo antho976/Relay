@@ -13,6 +13,7 @@
 // run: all ../tests/whole/parts.star
 // run: all ../tests/whole/swell.star
 // run: all ../tests/whole/stages.star
+// run: all ../tests/whole/broken.star
 // run: fuzz ../tests/whole/small.star 120
 // run: room 6
 // run: sound 200

@@ -1,0 +1,13 @@
+# 10. A necromancer: hood, no face to be seen, two glowing eyes
+f = Figure("SK_Necro")
+f.human(height=1.85, weight=.2, muscle=.3, age=60, face="very gaunt")
+f.twist()
+f.shoes("turnshoe", "Boot")
+f.add(cloth.wear("dress", on=f, fabric="wool", leg=1, sleeve=1, skirt=.3, torn=.5), "Robe")
+f.add(cloth.wear("cowl", on=f, fabric="wool", hood="up", sleeve=.35), "Cowl")
+f.add(solid.ball(.012, at=(0, 0, 0)), "Glow", at="head+.032,-.1,.07", both=True)
+f.texture(tex.body(f, skin="#0a0a0a", eyes="#a01818") | {"Boot": tex.like("leather", color="#141212"), "Robe": tex.like("wool", color="#1d1a20", wear=.7), "Cowl": tex.like("wool", color="#17141a")}, size=2048)
+material("Glow", glow="#7dff5a", power=12)
+f.done()
+f.clip("Idle", loop=True).idle(4)
+render("r", of={"of": "SK_Necro", "clip": "Idle"}, light="crypt", background="#15161a", size=[600, 900], camera=[{"name": "whole", "turn": -10}, {"name": "face", "on": "head", "near": .3, "turn": -10}])

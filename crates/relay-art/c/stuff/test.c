@@ -760,9 +760,25 @@ static int marks(void) {
     mem_close(m);
     return bad;
 }
+/// What is seen through and has a picture with alpha fades by it: it is not cut out.
+static int faded(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    #define TOLD(text) ({ Json j_; JsonWrong w_; const char *t_ = (text); json_read(m, t_, strlen(t_), &j_, &w_) ? stuff_doc(m, &j_) : stuff_doc_none(m); })
+    const char *was = "";
+    for (int i = 0; i < 2; i++) {
+        Doc *said = TOLD(i ? "{\"extras\": {\"relay\": {}}, \"alphaMode\": \"BLEND\", \"pbrMetallicRoughness\": {\"baseColorFactor\": [1, 1, 1, 0.4]}}" : "{\"extras\": {\"relay\": {}}, \"pbrMetallicRoughness\": {\"baseColorFactor\": [1, 1, 1, 1]}}");
+        Doc *painted = TOLD("{\"alphaMode\": \"MASK\", \"pbrMetallicRoughness\": {}}");
+        const Doc *mode = stuff_doc_get(stuff_over(m, said, painted), "alphaMode");
+        if (!stuff_doc_is(mode, JSON_TEXT) || mode->n != (i ? 5 : 4) || memcmp(mode->text, i ? "BLEND" : "MASK", mode->n)) was = i ? "what fades is cut out" : "what is cut out fades";
+    }
+    if (*was) puts(was);
+    mem_close(m);
+    return *was != 0;
+}
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "marks")) return marks() || own();
-    if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || marks() || own() || all();
+    if (n > 1 && !strcmp(arg[1], "all")) return faded() || torn() || hides() || cuts() || marks() || own() || all();
     if (n > 2 && !strcmp(arg[1], "fields")) return fields((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "moved")) return moved();
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoil((unsigned)atoi(arg[2]));

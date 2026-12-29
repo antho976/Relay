@@ -16,6 +16,7 @@
 //   test mouth <recipes>        what goes out of a close face while it is painted goes in whole pieces
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
+// run: all ../tests/c_fig/bones.star
 // run: fuzz ../tests/c_fig/light.star 300
 // run: files ../tests/c_fig/light.star 3000
 // run: held ../tests/c_fig/worn.star 270

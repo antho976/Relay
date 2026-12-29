@@ -30,7 +30,7 @@ typedef struct {
     bool has_hair; HumanHair hair;
     Words shapes;                   // face shapes ready made, by name
     HumanFats fat;
-    Words without;                  // head, arms, trunk (which takes both along)
+    Words without;                  // head, arms, legs, trunk (which takes head and arms along)
 } HumanRecipe;
 
 /// Something the recipe adds to the body, melted into its skin: a bar from bar[0] to bar[1], or an egg.

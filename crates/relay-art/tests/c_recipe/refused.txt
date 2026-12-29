@@ -532,3 +532,10 @@ a.box((1, 1, 1), mat="Oak").done().stages("season", clip=True) # stages("season"
 a.box((1, 1, 1), mat="Oak").done().stages("build", steps=10) # stages() `steps` is at most 9
 a.box((1, 1, 1), mat="Oak").done().stages()["Hurt"].stages("fire") # SM_A_Hurt is a stage itself: ask the whole one
 [a.box((1, 1, 1), mat="Oak").done().stages("damage"), a.stages("damage")] # there is an asset named "SM_A_Hurt" already
+f.human(without=["trunk", "legs"]) # nothing is left
+f.bones() # bones() are hung on a skeleton
+b.bones() # bones() are a person's
+h.bones(without="femur") # there is no "femur"
+h.bones(tris=20) # is of all of them together
+forge.rig(f, forge.sword("arming")) # a sword is stiff
+forge.hold(f, forge.sword("arming"), both=True) # is held in one hand

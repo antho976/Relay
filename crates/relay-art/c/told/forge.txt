@@ -11,7 +11,7 @@ forge.sword(kind)  arming .78 m longsword .92 greatsword 1.18 falchion .7 sabre 
 forge.scabbard(sword, hang="hanger")  to that sword's own shape, the sword in it (holds=False: empty; Scabbard Brass Strap Thread)
   hang= hanger (two straps to the belt) frog none  tilt=40 (a frog 22)  belt=.045 the belt's height  drop=.075 below it
   f.add(forge.scabbard(s), at="pelvis@95") hangs it from the belt there, plumb in every clip
-forge.pouch(wide=.13, tall=, deep=, shut="buckle"|"button"|"none")  forge.flask(r=.052, tall=)  forge.quiver(arrows=12, long=.56, r=.055, tilt=24, seed=)  belt=.045
+forge.pouch(wide=.13, tall=, deep=, shut="buckle"|"button"|"none")  forge.flask(r=.052, tall=)  forge.quiver(arrows=12, long=.56, r=.055, tilt=24, seed=), on the back tilt=-30 and at="spine_05:.4@180"  belt=.045
   leather, hung over the belt the same way (Leather Brass Thread; Wood Feather)
 Ornament in the round, bevelled, sharp at its edge (Metal, Gem): x right, y up, z out, so f.add(it, "Bronze", at="spine_04@0", both=, sink=) sets it on what is worn.
   Ornament and wing also take high= times as thick; all, fine= times as many triangles (.3 to 4)

@@ -1,0 +1,10 @@
+# 63. An alchemist's table: glass things, herbs, candles, a skull
+room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
+room.build("Glass", room.things("medieval", "glassware"), at=(.1, 0, .78, 0))
+room.build("Papers", room.things("medieval", "papers"), at=(-.35, -.1, .78, 10))
+room.build("Candle", room.lamp("medieval", "candle"), at=(.55, .1, .78, 0))
+s = Asset("SM_Skull"); s.add(solid.form("skull", jaw=.1), "Bone"); s.texture({"Bone": tex.like("bone", age=.7, dirt=.6)}, size=1024).done(tris=9000)
+put(s, (-.6, .1, .78), yaw=20)
+h = Asset("SM_Herbs"); h.add(world.plant("fern", height=.25, width=.2)); h.texture({"Leaves": tex.like("leaf")}, size=512).done()
+put(h, (.75, -.1, .78))
+render("r", light="soft", background="#1c1a1a", size=[1000, 700], camera={"turn": -20, "tilt": 18})

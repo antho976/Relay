@@ -1,0 +1,11 @@
+# 17. A paladin whose armour glows with golden runes (a cape over full plate is not done in ten minutes, so he has none)
+f = Figure("SK_Paladin")
+f.human(height=1.88, masc=.95, muscle=.7, face="noble")
+f.hair("short", "blonde")
+f.wear("Mail", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "neck", "thigh", "calf"], out=.004)
+f.armor("full", "Plate", trim="Gold", without=["helm"])
+f.texture(tex.body(f) | {"Mail": tex.like("mail"), "Strap": tex.like("leather"), "Gold": tex.like("gold"),
+  "Plate": tex.like("steel", kind="polished").add(tex.engrave(border=["runes"], how="cut", metal="gold", size=.06, wide=.016, line=.003, glow="#ffb73a"))}, size=1024)
+f.done()
+f.clip("Idle", loop=True).idle(4, style="proud")
+render("r", of={"of": "SK_Paladin", "clip": "Idle"}, light="crypt", bloom=.4, floor="#3b332c", background="#1a1c22", size=[800, 1000])

@@ -1,0 +1,10 @@
+# 60. A letter sealed with wax
+a = Asset("SM_Letter")
+a.add(solid.box((.15, .10, .003), at=(0, 0, .0015), bev=.0008), "Paper")
+a.add(solid.sheet([(-.075, .05), (.075, .05), (0, -.012)], [], .0007, at=(0, 0, .003)).rough(.0002, .03), "Paper")
+wax = solid.cyl(.015, .003, at=(0, 0, 0), seg=64).join(solid.ball((.006, .005, .0014), at=(.014, .004, 0))).join(solid.ball((.005, .006, .0013), at=(-.010, -.012, 0))).remesh(voxel=.0004).smooth(1)
+w2 = wax.cut(solid.cyl(.0105, .003, at=(0, 0, .0022), seg=64))
+a.add(w2.add(forge.ornament("star", size=.016).solid("Metal").move(rot=(-90, 0, 0), at=(0, 0, .0006))), "Wax", at=(0, -.004, .0045))
+a.texture({"Paper": tex.like("paper", color="#dccaa0", age=.6), "Wax": tex.like("wax", color="#8a0f16")}, size=2048).done()
+material("Wax", like="wax")
+render("r", of="SM_Letter", light="soft", background="#2a2622", floor="#4a3a2a", size=[900, 700], camera={"turn": -15, "tilt": 45})
