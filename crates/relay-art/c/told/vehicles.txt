@@ -3,13 +3,13 @@ A vehicle whole in one call: what moves on bones, painted, with clips and lods.
 f = Figure("SK_Apc")
 f.vehicle("armoured", state="dirty", color="#4b5320")
 ```
-f.vehicle(kind="car", state="clean", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure: it makes the bones
+f.vehicle(kind="car", state="clean", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure: it makes the bones; forge.vehicle(..) the same but clips=, still, a kit
   kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship  state: clean, dirty, wrecked
   color: its paint; second: stripes, box, underwater body; untold, the kind's own. seed: how it was wrecked, where the dirt lies
   tris: about how many triangles, 4000 to 400000 (untold 46000 to 130000)
-  texture: its pictures' pixels (256 to 8192), or False for plain colours; f.texture(...) or material(...) after it say something else
+  texture: its pictures' pixels (256 to 8192), or False for plain colours; f.texture(...) or material(...) after it wins
   clips=False: without the ready ones; a wreck has none. It does f.done(lods=[.5, .2, .06]) by itself
-a.add(forge.vehicle("car", state="wrecked", tris=60000))  the same standing still in an Asset, then a.done(collide="hull")
+a.add(forge.vehicle("car", state="wrecked", tris=60000)); a.done(collide="hull")  in an Asset
 It faces -y, stands on z = 0, its left is +x. All its names, bones and points: art_query(recipe, {"figure": "SK_Apc"}).
 Bones, *_l and *_r for left and right:
   car, pickup: chassis bonnet tailgate steering door_front_* door_rear_* hub_front_* wheel_front_* hub_rear_* wheel_rear_*
