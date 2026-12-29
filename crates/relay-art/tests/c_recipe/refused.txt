@@ -458,7 +458,12 @@ c.swim("freestyle") # swim() is tread, crawl, breast, under, dive, not "freestyl
 c.swim() # swim() needs `how` || such as c.swim("crawl")
 c.fly("up") # fly() is hover, forward, glide, flap, fall, skydive, parachute, take_off, land, not "up" || use "take_off"
 # what agents asked for in the recipes of earlier rounds
-r.beast("cow") # beast() has no kind "cow" || use "deer"
+r.beast("bull") # beast() has no kind "bull" || use "ox"
+r.beast("moose") # beast() has no kind "moose"
+r.saddle("riding") # has no back to lay a saddle on: f.beast("horse")
+Figure("SK_Tack").beast("horse").saddle("sofa") # saddle()
+Figure("SK_Tack").beast("frog").saddle("riding") # no girth goes round a frog
+Figure("SK_Tack").beast("wolf").saddle("riding", bags=False) # a riding saddle has none
 r.beast("spider") # beast() has no kind "spider" || f.bone("root")
 r.beast("bird", height=1) # beast() has no kind "bird" || f.egg("body", .1)
 r.beast("wolf", fangs=1) # beast() has no option `fangs` || its teeth are the kind's own
