@@ -6,6 +6,7 @@
 #include "render/opts.h"
 #include "other/blake3/blake3.h"
 #include <float.h>
+#include <stdlib.h>
 #include <strings.h>
 
 const Figure *shown_filed(Mem *m, const Figure *f, const Figure **bare, const FigMaps *maps, const char *name, unsigned threads, const char **why);      // shown/in.h
@@ -310,10 +311,33 @@ static int by_place(const void *a, const void *b) {
     return 0;
 }
 static float turn(V2 o, V2 a, V2 b) { return (a.c[0] - o.c[0]) * (b.c[1] - o.c[1]) - (a.c[1] - o.c[1]) * (b.c[0] - o.c[0]); }
+/// The convex outline of some points, once round against the clock; empty of fewer than three. Puts them in order.
+static V2s outline(Mem *m, V2s pts) {
+    V2s hull = {0};
+    if (pts.n) qsort(pts.p, pts.n, sizeof *pts.p, by_place);
+    size_t many = 0;
+    for (size_t i = 0; i < pts.n; i++) if (!many || !(pts.p[i].c[0] == pts.p[many - 1].c[0] && pts.p[i].c[1] == pts.p[many - 1].c[1])) pts.p[many++] = pts.p[i];
+    if (many < 3) return hull;
+    for (int half = 0; half < 2; half++) {
+        const size_t from = hull.n;
+        for (size_t i = 0; i < many; i++) {
+            const V2 p = pts.p[half ? many - 1 - i : i];
+            while (hull.n >= from + 2 && turn(hull.p[hull.n - 2], hull.p[hull.n - 1], p) <= 0.f) hull.n--;
+            PUSH(m, hull, p);
+        }
+        hull.n--;
+    }
+    return hull;
+}
+static float once_round(const V2s *hull) {
+    float all = -0.f;
+    for (size_t i = 0; i < hull->n; i++) { const V2 a = hull->p[i], b = hull->p[(i + 1) % hull->n]; all += hypotf(a.c[0] - b.c[0], a.c[1] - b.c[1]); }
+    return all;
+}
 /// The tape round some triangles where a plane cuts them: metres round their convex outline.
 static float girth(Mem *m, const Tri3s *tris, V3 at, V3 way) {
     const V3 n = unit(way), u = unit(cross(n, fabsf(n.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), v = cross(n, u);
-    V2s pts = {0}, hull = {0};
+    V2s pts = {0};
     for (size_t t = 0; t < tris->n; t++) {
         const V3 *p = tris->p[t].p;
         float d[3];
@@ -325,23 +349,127 @@ static float girth(Mem *m, const Tri3s *tris, V3 at, V3 way) {
             PUSH(m, pts, ((V2){{dot(q, u), dot(q, v)}}));
         }
     }
-    if (pts.n) qsort(pts.p, pts.n, sizeof *pts.p, by_place);
-    size_t many = 0;
-    for (size_t i = 0; i < pts.n; i++) if (!many || !(pts.p[i].c[0] == pts.p[many - 1].c[0] && pts.p[i].c[1] == pts.p[many - 1].c[1])) pts.p[many++] = pts.p[i];
-    if (many < 3) return 0.f;
-    for (int half = 0; half < 2; half++) {
-        const size_t from = hull.n;
-        for (size_t i = 0; i < many; i++) {
-            const V2 p = pts.p[half ? many - 1 - i : i];
-            while (hull.n >= from + 2 && turn(hull.p[hull.n - 2], hull.p[hull.n - 1], p) <= 0.f) hull.n--;
-            PUSH(m, hull, p);
-        }
-        hull.n--;
-    }
-    float all = -0.f;
-    for (size_t i = 0; i < hull.n; i++) { const V2 a = hull.p[i], b = hull.p[(i + 1) % hull.n]; all += hypotf(a.c[0] - b.c[0], a.c[1] - b.c[1]); }
-    return all;
+    const V2s hull = outline(m, pts);
+    return hull.n ? once_round(&hull) : 0.f;
 }
+
+// ---- a line right round it, to lay a strap or a collar on
+bool review_place(Mem *m, const BodyOf *b, const ReviewStand *s, const char *said, V3 *at, V3 *way, const char **why) {
+    const Figure *f = b->figure;
+    const char *colon = strrchr(said, ':'), *name = colon ? ask_say(m, "%.*s", (int)(colon - said), said) : said;
+    char *end = NULL;
+    const float share_ = colon ? strtof(colon + 1, &end) : 0.f;
+    if (!f) { *why = ask_say(m, "%s has no bones: round is a place [x, y, z] of it, and way=[x, y, z] what it goes round", b->name); return false; }
+    size_t j = rig_joint(f, name), next = NO_BONE;
+    if (j == NO_BONE) j = moved_find(moved_plains(m, f), name);
+    if (j == NO_BONE || (colon && (end == colon + 1 || *end || !isfinite(share_)))) { *why = ask_say(m, "round is a bone, \"neck_01\" or \"neck_01:.3\" for that share along it, or a place [x, y, z]; %s", j == NO_BONE ? ask_say(m, "%s has no bone %s", b->name, name) : "after the colon goes a number"); return false; }
+    // Along the bone is to the one on it that goes on the straightest, or as it came; from the middle no ear and no eye.
+    const size_t up = f->joints.p[j].parent;
+    const V3 here = AT(s->bones, j), came = up == NO_BONE ? v3(0.f, 0.f, 1.f) : unit(sub(here, AT(s->bones, up)));
+    float best = -FLT_MAX;
+    for (size_t i = j + 1; i < f->joints.n; i++) {
+        const V3 to = sub(AT(s->bones, i), here);
+        if (f->joints.p[i].parent != j || !(len(to) > 1e-4f) || (fabsf(here.c[0]) < 1e-3f && fabsf(to.c[0]) > 0.1f * len(to)) || dot(unit(to), came) <= best) continue;
+        best = dot(unit(to), came);
+        next = i;
+    }
+    *way = next == NO_BONE ? came : sub(AT(s->bones, next), here);
+    *at = next == NO_BONE ? here : add(here, mul(*way, share_));
+    return true;
+}
+/// Where the plane goes through an edge, by the edge alone, so that both its faces have the same place; and which face.
+typedef struct { V3 at; uint32_t face; } Cut;
+LIST(Cut, Cuts);
+static int by_cut(const void *a, const void *b) {
+    const Cut *x = a, *y = b;
+    for (int k = 0; k < 3; k++) { const int32_t p = rank(x->at.c[k]), q = rank(y->at.c[k]); if (p != q) return p < q ? -1 : 1; }
+    return (x->face > y->face) - (x->face < y->face);
+}
+static uint32_t root_of(Ids up, uint32_t x) { while (AT(up, x) != x) { up.p[x] = AT(up, up.p[x]); x = up.p[x]; } return x; }
+static bool inside(const V2s *hull) { for (size_t i = 0; i < hull->n; i++) if (!(turn(hull->p[i], hull->p[(i + 1) % hull->n], (V2){{0.f, 0.f}}) > 0.f)) return false; return hull->n > 2; }
+bool review_round(Mem *m, const BodyOf *b, const ReviewStand *s, const Ids *parts, V3 at, V3 way, size_t n, float off, V3s *out, float *tape) {
+    Mem own;
+    mem_open(&own);
+    // Up in the plane, or ahead where it lies level; and from there to its left.
+    const V3 w = unit(way), rough = fabsf(w.c[2]) < 0.99f ? v3(0.f, 0.f, 1.f) : v3(0.f, -1.f, 0.f), v = unit(sub(rough, mul(w, dot(rough, w))));
+    V3 u = cross(v, w);
+    if (u.c[0] < 0.f || (u.c[0] == 0.f && u.c[1] > 0.f)) u = mul(u, -1.f);
+    Cuts cuts = {0};
+    Ids up = {0}, roots = {0};
+    for (size_t i = 0; i < parts->n; i++) {
+        const Ids *tris = &AT(b->parts, parts->p[i]).tris;
+        for (size_t t = 0; t < tris->n; t++) {
+            const Tri3 x = review_tri(s->mesh, tris->p[t]);
+            if (!isfinite(len(x.p[0]) + len(x.p[1]) + len(x.p[2]))) continue;
+            bool any = false;
+            for (int k = 0; k < 3; k++) {
+                V3 p = x.p[k], q = x.p[(k + 1) % 3];
+                if ((dot(sub(p, at), w) > 0.f) == (dot(sub(q, at), w) > 0.f)) continue;
+                for (int c = 0; c < 3; c++) if (p.c[c] != q.c[c]) { if (p.c[c] > q.c[c]) { const V3 z = p; p = q; q = z; } break; }
+                const float d = dot(sub(p, at), w), e = dot(sub(q, at), w);
+                PUSH(&own, cuts, ((Cut){add(p, mul(sub(q, p), d / (d - e))), (uint32_t)up.n}));
+                any = true;
+            }
+            if (any) PUSH(&own, up, (uint32_t)up.n);
+        }
+    }
+    if (cuts.n) qsort(cuts.p, cuts.n, sizeof *cuts.p, by_cut);
+    for (size_t i = 1; i < cuts.n; i++) {
+        const Cut *a = &cuts.p[i - 1], *c = &cuts.p[i];
+        if (rank(a->at.c[0]) != rank(c->at.c[0]) || rank(a->at.c[1]) != rank(c->at.c[1]) || rank(a->at.c[2]) != rank(c->at.c[2])) continue;
+        const uint32_t x = root_of(up, a->face), y = root_of(up, c->face);
+        up.p[x < y ? y : x] = x < y ? x : y;
+    }
+    // Of the lines the plane cuts, those that go round the place: a leg beside it, or a sleeve, does not.
+    LIST(V2s, Lines);
+    Lines lines = {0};
+    V2s round_ = {0};
+    SIZED(&own, roots, up.n);
+    if (up.n) memset(roots.p, 0, up.n * sizeof *roots.p);
+    for (size_t i = 0; i < cuts.n; i++) {
+        const uint32_t r = root_of(up, cuts.p[i].face);
+        if (!roots.p[r]) { PUSH(&own, lines, (V2s){0}); roots.p[r] = (uint32_t)lines.n; }
+        const V3 q = sub(cuts.p[i].at, at);
+        PUSH(&own, AT(lines, roots.p[r] - 1), ((V2){{dot(q, u), dot(q, v)}}));
+    }
+    for (size_t i = 0; i < lines.n; i++) {
+        const V2s hull = outline(&own, lines.p[i]);
+        if (inside(&hull)) for (size_t k = 0; k < hull.n; k++) PUSH(&own, round_, hull.p[k]);
+    }
+    const V2s hull = outline(&own, round_);
+    // From the top, with the clock.
+    size_t first = 0;
+    while (first < hull.n && !(hull.p[first].c[0] > 0.f && hull.p[(first + 1) % hull.n].c[0] <= 0.f)) first++;
+    const bool is = inside(&hull) && first < hull.n;
+    if (is) {
+        *tape = once_round(&hull);
+        const V2 a = AT(hull, first), c = hull.p[(first + 1) % hull.n];
+        V2s line = {0}, even = {0};
+        const V2 top = {{0.f, a.c[1] + (c.c[1] - a.c[1]) * (a.c[0] / (a.c[0] - c.c[0]))}};
+        PUSH(&own, line, top);
+        for (size_t i = 0; i < hull.n; i++) PUSH(&own, line, hull.p[(first + hull.n - i) % hull.n]);
+        PUSH(&own, line, top);
+        float gone = 0.f;
+        for (size_t i = 1; i < line.n; i++) {
+            const V2 p = line.p[i - 1], q = line.p[i];
+            const float long_ = hypotf(q.c[0] - p.c[0], q.c[1] - p.c[1]);
+            while (even.n < n && (float)even.n * *tape / (float)n <= gone + long_) {
+                const float x = long_ > 0.f ? withinf(((float)even.n * *tape / (float)n - gone) / long_, 0.f, 1.f) : 0.f;
+                PUSH(&own, even, ((V2){{p.c[0] + (q.c[0] - p.c[0]) * x, p.c[1] + (q.c[1] - p.c[1]) * x}}));
+            }
+            gone += long_;
+        }
+        while (even.n < n) PUSH(&own, even, top);
+        for (size_t i = 0; i < n; i++) {
+            const V2 p = even.p[(i + n - 1) % n], q = even.p[(i + 1) % n];
+            const float x = p.c[1] - q.c[1], y = q.c[0] - p.c[0], l = hypotf(x, y), by = l > 0.f ? off / l : 0.f;
+            PUSH(m, *out, add(at, add(mul(u, even.p[i].c[0] + x * by), mul(v, even.p[i].c[1] + y * by))));
+        }
+    }
+    mem_close(&own);
+    return is;
+}
+bool review_hair(const BodyPiece *p) { return hairy(p) || strcasestr(p->mat, "fur") || strcasestr(p->mat, "mane") || strcasestr(p->mat, "whisker"); }
 static const V3 *mark(const ReviewMarks *l, const char *name) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, name)) return &l->p[i].at; return NULL; }
 static void put(Mem *m, Doc *d, const char *k, bool is, float x) { if (is && isfinite(x) && x > 0.f) stuff_doc_set(m, d, k, stuff_doc_real(m, measure_cm(x))); }
 static void far(Mem *m, Doc *d, const char *k, const ReviewMarks *l, const char *a, const char *b) { const V3 *p = mark(l, a), *q = mark(l, b); put(m, d, k, p && q, p && q ? len(sub(*p, *q)) : 0.f); }

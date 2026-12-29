@@ -326,12 +326,42 @@ static Doc *look(const Asked *a) {
     }
     return out;
 }
+/// `{"sizes": "SK_X", "round": place, "way": [x, y, z], "points": 24, "off": .005, "of": "body"}`: a line right round it, to lay things on.
+static Doc *all_round(const Asked *a) {
+    ReviewStand s;
+    if (!stands(a, &s)) return NULL;
+    const char *said = text_at(a, "round"), *of = text_at(a, "of");
+    const MaybeV3 p = point(a, "round"), w = point(a, "way");
+    const float many = num(a, "points", 24.f), off = num(a, "off", 0.f);
+    V3 at = p.at, way = w.at;
+    Ids parts = {0};
+    if (!said && !p.is) return no(a, "round is a bone, \"neck_01\" or \"neck_01:.3\" for that share along it, or a place [x, y, z]");
+    if (said) { V3 along; if (!review_place(a->m, a->b, &s, said, &at, &along, a->why)) return NULL; if (!w.is) way = along; }
+    else if (!w.is) return no(a, "round a place [x, y, z] wants way=[x, y, z], what the line goes round: [0, 1, 0] for a girth, [0, 0, 1] for a belt");
+    if (!(len(way) > 1e-6f) || !isfinite(len(way)) || !isfinite(len(at))) return no(a, "way is a direction, and this one has no length");
+    if (!(many >= 4.f && many <= 200.f)) return no(a, "points is how many, 4 to 200");
+    if (!(fabsf(off) <= 1.f)) return no(a, "off is in metres, how far outside the line lies: .005");
+    if (of) { if (!find(a, of, &parts)) return NULL; }
+    else for (size_t i = 0; i < a->b->parts.n; i++) if (!review_hair(&a->b->parts.p[i])) PUSH(a->m, parts, (uint32_t)i);
+    V3s line = {0};
+    float tape = 0.f;
+    if (!review_round(a->m, a->b, &s, &parts, at, way, place((double)many), off, &line, &tape))
+        return no(a, ask_say(a->m, "nothing%s goes round (%.3f, %.3f, %.3f) there: put the place inside the body, or turn way", of ? ask_say(a->m, " of %s", of) : "", (double)at.c[0], (double)at.c[1], (double)at.c[2]));
+    Doc *out = stuff_doc_object(a->m), *d = stuff_doc_in(a->m, out, "round"), *l = stuff_doc_list(a->m);
+    stuff_doc_set(a->m, d, "at", at3(a, at));
+    stuff_doc_set(a->m, d, "way", at3(a, unit(way)));
+    stuff_doc_set(a->m, d, "cm", real(a, measure_cm(tape)));
+    for (size_t i = 0; i < line.n; i++) stuff_doc_add(a->m, l, at3(a, line.p[i]));
+    stuff_doc_set(a->m, d, "points", l);
+    return out;
+}
 Doc *measure_ask(Mem *m, Star *star, const BodyOf *b, const Json *q, unsigned threads, const char **why) {
     Asked a = {m, star, b, q, threads, why};
     *why = NULL;
     if (has(&a, "fit")) return fit(&a);
     if (has(&a, "sweep")) return sweep(&a);
     if (has(&a, "parts")) return parts(&a);
+    if (has(&a, "sizes") && has(&a, "round")) return all_round(&a);
     if (has(&a, "sizes")) return b->figure ? review_sizes(m, star, b, threads) : no(&a, ask_say(m, "%s is no body: {\"bbox\": \"%s\"} or {\"parts\": true} say its sizes", b->name, b->name));
     if (has(&a, "sym")) return sym(&a);
     if (has(&a, "see")) return look(&a);

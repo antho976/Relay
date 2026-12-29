@@ -1,0 +1,113 @@
+23:36:38    0.0s exit0   5607B spec
+23:36:38    0.0s exit0   5607B spec
+23:36:40    0.0s exit0   2778B spec start
+23:36:40    0.0s exit0  14605B spec figures
+23:36:40    0.0s exit0   7699B spec cloth
+23:36:40    0.0s exit0   2816B spec hair
+23:36:40    0.0s exit0   6384B spec review
+23:36:40    0.0s exit0   2254B spec checks
+23:36:43    0.0s exit0  10511B spec textures
+23:36:43    0.0s exit0   7158B spec render
+23:36:43    0.0s exit0   7834B spec clips
+23:36:43    0.0s exit0   6524B spec acting
+23:36:43    0.0s exit2   1959B --help
+23:36:53    0.0s exit1    150B build fisher.star
+23:36:53    0.0s exit1    150B render fisher.star name=fisher draft=true
+23:36:55    0.0s exit1    120B build fisher.star
+23:38:09   71.5s exit0   1676B build fisher.star
+23:38:13    0.0s exit0   9399B spec armour
+23:38:13    0.0s exit0   7980B spec forge
+23:38:13    0.0s exit0   3956B spec moving
+23:38:13    0.0s exit0   4593B spec weapons
+23:38:13    0.0s exit0   3045B spec materials
+23:38:21    8.8s exit0    985B render fisher.star name=fisher draft=true
+23:38:24    0.0s exit0   3060B spec sewing
+23:38:34    3.5s exit0    362B view fisher.star SK_Fisher
+23:38:36    1.4s exit0    268B review fisher.star asset=SK_Fisher
+23:39:21   44.7s exit0   2155B render fisher.star {"name":"fisher","camera":[{"name":"head","on":"head","near":0.17,"turn":-30,"tilt":10},{"name":"knee","on":"calf_l","near":0.3,"turn":-30},{"name":"shoulder","on":"clavicle_l","near":0.2,"turn":20,"tilt":30}],"size":[700,700]}
+23:42:18  164.6s exit0   1567B render t1.star name=t
+23:42:21    0.0s exit0    210B stats
+23:42:21    0.0s exit0    487B spec perf
+23:42:21    0.0s exit0   1802B spec show
+23:42:31    0.0s exit0   4069B spec modelling
+23:42:31    0.0s exit0   2514B spec solids
+23:42:32    0.0s exit1     69B render t2.star name=t2
+23:43:43   69.2s exit0   2018B render t2.star name=t2
+23:44:01    0.0s exit1    137B render fisher.star name=fisher draft=true
+23:44:47   38.3s exit0   2777B render fisher.star name=fisher draft=true
+23:45:12    0.0s exit0   3847B spec physics
+23:45:12    0.0s exit0   5992B spec generators
+23:45:49   36.8s exit0   1997B render horse.star name=horse draft=true
+23:46:13   60.5s exit0   2943B render girl.star name=girl draft=true
+23:46:28   75.2s exit0   3214B render thief.star name=thief draft=true
+23:46:47    0.2s exit1    217B render guard.star name=guard draft=true
+23:46:47    0.0s exit0   4069B spec modelling
+23:47:32   34.3s exit0   1995B render horse.star name=horse draft=true
+23:47:36    3.3s exit0   1213B rig horse.star {"tree":true}
+23:48:01   62.4s exit0   2947B render girl.star name=girl draft=true
+23:48:12   73.4s exit0   2141B render guard.star name=guard draft=true
+23:48:43    0.0s exit1    115B render guard.star name=guard draft=true
+23:48:43    0.0s exit1     92B render horse.star name=horse draft=true
+23:48:57   13.8s exit0   2889B render girl.star name=girl draft=true
+23:49:04    0.0s exit1     93B render horse.star name=horse draft=true
+23:49:53   49.6s exit0   2044B render guard.star name=guard draft=true
+23:50:38   35.5s exit0   2147B render horse.star name=horse draft=true
+23:51:55  111.9s exit0   2030B render girl.star name=girl size=[500,750]
+23:52:32    9.5s exit1    258B render horse.star name=horse draft=true
+23:55:04  162.4s exit0   3283B render guard.star name=guard size=[500,750]
+23:55:17  174.6s exit0   2610B render thief.star name=thief size=[500,750]
+23:55:35   10.9s exit1    251B render horse.star name=horse draft=true
+23:57:06  101.4s exit0   2592B render fisher.star name=fisher size=[500,750]
+23:57:21    7.6s exit1    251B render horse.star name=horse draft=true
+23:57:21    0.1s exit1     81B query horse.star {"section":["SK_Horse",1.2]}
+23:58:14   39.7s exit1    309B render horse.star name=horse draft=true
+23:58:29   54.6s exit0   3079B render girl.star name=girl draft=true
+23:58:39   64.7s exit0   2921B render fisher.star name=fisher draft=true
+23:59:26   38.8s exit1    347B render horse.star name=horse draft=true
+00:01:32  164.0s exit0   3309B render guard.star name=guard size=[500,750]
+00:01:53  185.3s exit0   3249B render thief.star name=thief size=[500,750]
+00:02:24   25.0s exit0   2105B render horse.star name=horse draft=true
+00:02:30    0.1s exit0    151B query horse.star {"ray":{"from":[2,0,1.3],"dir":[-1,0,0]}}
+00:02:36    5.4s exit0    390B query horse.star {"sizes":"SK_Horse"}
+00:02:36    0.1s exit1     81B query horse.star {"bbox":"SK_Horse"}
+00:02:37    1.3s exit0   3156B query horse.star {"parts":"SK_Horse"}
+00:02:48    1.3s exit0    766B convert bare.star bare.glb
+00:03:34    0.0s exit1     87B render horse.star name=horse draft=true
+00:04:02   24.9s exit0   1840B render horse.star name=horse draft=true
+00:04:46   26.4s exit0   2366B render thief.star name=thief draft=true
+00:04:54    7.5s exit0   2899B rig thief.star clip=Climb
+00:07:03  162.5s exit0   2261B render girl.star name=girl size=[500,750]
+00:07:38  198.2s exit0   3269B render fisher.star name=fisher size=[500,750]
+00:09:31   95.8s exit0   3237B render thief.star name=thief draft=true
+00:10:37   66.1s exit0   2156B render horse.star name=horse draft=true
+00:11:12  196.5s exit0   2460B render girl.star name=girl size=[500,750]
+00:11:44  228.5s exit0   3397B render fisher.star name=fisher size=[500,750]
+00:13:38  100.3s exit1   3184B build girl.star
+00:13:52  115.2s exit1   3726B build fisher.star
+00:13:58   20.2s exit0   1358B build horse.star
+00:14:11  133.9s exit1   3956B build guard.star
+00:15:29   96.9s exit1   4878B build thief.star
+00:16:05    0.6s exit1   2953B build guard.star
+00:18:11  126.6s exit1   3729B build girl.star
+00:18:32  146.9s exit1   4306B build thief.star
+00:19:27  201.9s exit1   4020B build fisher.star
+00:22:25  151.1s exit0   2800B build girl.star
+00:22:32  158.8s exit1   3734B build guard.star
+00:22:55  181.6s exit1   3856B build fisher.star
+00:24:02   97.0s exit1   3473B build thief.star
+00:24:23   14.0s exit0   1062B render guard.star {"name":"guard","of":{"of":"SK_Guard","clip":"Rest","time":2.4},"camera":[{"name":"front","from":[0.3,-3,1.0],"to":[0.05,0,0.95],"lens":85}],"size":[500,700]}
+00:24:23   14.6s exit0    846B render fisher.star {"name":"fisher","camera":[{"name":"left","from":[2.2,-0.6,1.2],"to":[0.1,0,1.15],"lens":85}],"size":[600,600]}
+00:26:18   99.8s exit1    810B build fisher.star
+00:26:57  139.6s exit0   3647B build guard.star
+00:27:02  143.9s exit1   3887B build thief.star
+00:28:21   60.6s exit1   3376B build thief.star
+00:29:10  109.7s exit1   2860B build fisher.star
+00:30:40   81.3s exit1   3784B build thief.star
+00:31:52  153.7s exit1   3435B build fisher.star
+00:33:34   93.8s exit0   2751B render thief.star name=thief size=[700,1050]
+00:33:54  114.5s exit0   2347B render guard.star name=guard size=[700,1050]
+00:35:45  225.7s exit0   3513B build fisher.star
+00:36:14  139.4s exit0   2196B render girl.star name=girl size=[700,1050]
+00:36:25  171.8s exit0   2740B render horse.star name=horse size=[1050,875]
+00:36:51   65.8s exit0   1891B render fisher.star name=fisher size=[700,1050]
+00:37:50   37.6s exit0   2531B render thief.star name=thief size=[700,1050]
