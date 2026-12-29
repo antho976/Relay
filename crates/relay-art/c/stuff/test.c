@@ -216,7 +216,8 @@ static void any(uint32_t *s, Mem *m, const Way *w, void *to, int deep, const cha
         return;
     }
     switch (w->is) {
-        case WAY_F64: { double x = some(s); memcpy(to, &x, sizeof x); return; }
+        // No hair is longer than the call that asks for it lets it be.
+        case WAY_F64: { double x = some(s); if (!strncmp(name, "long", 4)) x = least(x, 30.); memcpy(to, &x, sizeof x); return; }
         case WAY_F32: { float x = (float)some(s); memcpy(to, &x, sizeof x); return; }
         case WAY_UINT: case WAY_INT: { uint32_t x = next(s); at[0] = (uint8_t)(!strcmp(name, "axis") ? x % 3 : !strcmp(name, "flat") ? x % 2 : !strcmp(name, "octaves") ? 1 + x % 6 : x % 50); return; }
         case WAY_BOOL: at[0] = next(s) % 2 == 1; return;
