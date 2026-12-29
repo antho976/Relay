@@ -191,6 +191,15 @@ RHullBoxs forge_gun_hulls(Mem *m, const RGun *of) {
     Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g);
     return EACH_OF(RHullBoxs, b, f.boxes, (RHullBox){.size = d3(b.size.c[1] * 0.001, b.size.c[0] * 0.001, b.size.c[2] * 0.001), .xf = xf_at(gun_place(b.at, f.hold), d3(b.lean, 0., 0.))});
 }
+bool forge_gun_spot(Mem *m, const RGun *of, const char *name, D3 *out, const char **bone) {
+    Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g);
+    for (size_t i = 0; i < f.points.n; i++) if (like(f.points.p[i].name, name)) { *out = gun_place(f.points.p[i].at, f.hold); if (bone) *bone = f.points.p[i].bone; return true; }
+    if (!like(name, "butt") || like(g.stock, "none")) return false;
+    // The box that reaches furthest back, at its end.
+    double far = 0.;
+    for (size_t i = 0; i < f.boxes.n; i++) { const GunBox *b = &f.boxes.p[i]; D3 at = gun_place(b->at, f.hold); double end = at.c[1] + b->size.c[0] * 0.0005; if (end > far) { far = end; *out = d3(0., end, at.c[2]); } }
+    return far > 0.12;
+}
 /// Its stuffs, those there is anything of, in the order they are numbered.
 static size_t has(Mem *m, const RGun *of, const char *out[COUNT(GUN_MATS)]) {
     RForgedThing t = {.is = FORGED_THING_GUN, .gun = (void *)of};

@@ -62,6 +62,8 @@ RBoneRecipes forge_gun_bones(Mem *m, const RGun *g, RSpan span);
 ForgeStuffs forge_gun_stuffs(Mem *m, const RGun *g);
 RClipRecipe forge_gun_clip(Mem *m, const RGun *g, const char *which, RSpan span);
 RHullBoxs forge_gun_hulls(Mem *m, const RGun *g);
+/// A place of it by its name (`grip_off`, `muzzle`, `aim`, or `butt`: what goes to the shoulder), from where the right hand closes. False: it has none.
+bool forge_gun_spot(Mem *m, const RGun *g, const char *name, D3 *out, const char **bone);
 RTextMats forge_gun_paint(Mem *m, const RGun *g);
 RTexture forge_gun_texture(Mem *m, const RGun *g, uint32_t size, RSpan span);
 /// For the test: one of the above as the Rust prints it: a clip for 0 to 2, the pictures for 3, bones, boxes and stuffs for 4.

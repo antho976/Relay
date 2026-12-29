@@ -291,6 +291,7 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     EACH(k, f->arches, a, { ONE(k, a.o); ONE(k, a.out); ONE(k, a.ahead); ONE(k, a.k); ONE(k, a.long_); ONE(k, a.ankle); ONE(k, a.tendon); NUMBERS(k, a.line); ONE(k, a.turn); });
     ONE(k, f->pitch); ONE(k, f->high); ONE(k, f->fluff);
     EACH(k, f->blend, b, { must(k, &b.name); EACH(k, b.of, s, { must(k, &s.clip); ONE(k, s.speed); ONE(k, s.direction); }); });
+    EACH(k, f->sets, b, { must(k, &b.name); must(k, &b.kind); flag(k, &b.first); EACH(k, b.of, s, { must(k, &s.clip); must(k, &s.group); must(k, &s.from); must(k, &s.to); ONE(k, s.speed); ONE(k, s.direction); flag(k, &s.aims); ONE(k, s.aim); }); });
     EACH(k, f->fine, p, { ONE(k, p.part); ONE(k, p.slot); POINTED(k, OF_MESH, Mesh, p.mesh, mesh); });
     NUMBERS(k, f->keeps); NUMBERS(k, f->hid);
     EACH(k, f->grooms, g, { groom(k, &g); });

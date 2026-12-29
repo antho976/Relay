@@ -17,7 +17,7 @@ static const char *const SKINS[] = {"pores", "wrinkles", "veins", "sag", "drawn"
 static const char *const STAINS[] = {"blood", "spatter", "runs", "smear", "soaked", "wet", "sweat", "mud", "grime", "dust", "dead"};
 static const char *const INKS[] = {"tattoo", "paint", "brand"};
 static const char *const FATS[] = {"belly", "waist", "chest", "back", "chins", "jowls", "neck", "hump", "shoulders", "arms", "forearms", "seat", "hips", "thighs", "knees", "ankles", "cheeks", "brow"};
-static const char *const PARTS[] = {"head", "arms", "trunk"};
+static const char *const PARTS[] = {"head", "arms", "trunk", "body"};
 
 static bool in(Text t, const char *const *all, size_t n) { for (size_t i = 0; i < n; i++) if (recipe_is(t, all[i])) return true; return false; }
 #define IN(t, list) in(t, list, COUNT(list))
@@ -66,7 +66,7 @@ RTexts call_without(Bound *b) {
     if (!has(b, "without")) return (RTexts){0};
     RTexts all = names(b, "without", ""), out = {0};
     for (size_t i = 0; i < all.n && !BAD; i++) if (!IN(AT(all, i), PARTS))
-        star_fail(s, "human() can be made without %t, not without %q: \"trunk\" leaves its legs alone, for another body to stand on", call_listed(s, PARTS, COUNT(PARTS)), AT(all, i));
+        star_fail(s, "human() can be made without %t, not without %q: \"trunk\" leaves its legs alone, for another body to stand on; \"body\" its arms, as seen through its own eyes", call_listed(s, PARTS, COUNT(PARTS)), AT(all, i));
     if (BAD) return out;
     if (all.n) qsort(all.p, all.n, sizeof *all.p, by_letters);
     for (size_t i = 0; i < all.n; i++) if (!i || !recipe_alike(AT(all, i), AT(all, i - 1))) ADD(out, AT(all, i));
