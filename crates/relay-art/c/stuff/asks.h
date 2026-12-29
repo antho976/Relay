@@ -10,6 +10,8 @@ typedef struct { What what; const StuffKit *kit; const RVisage *of; } VisageAsk;
 typedef struct { What what; const StuffKit *kit; const RHideMarks *of; uint32_t is; } HideAsk;
 /// `beast`: which one it is, in words.
 typedef struct { What what; const StuffKit *kit; const RBeast *of; uint32_t is; const char *beast; } PeltAsk;
+/// `bird`: which one it is and how it is marked, in words.
+typedef struct { What what; const StuffKit *kit; const RFieldPlume *of; const char *bird; } PlumeAsk;
 /// `set`: the ornament alone, in words; `along`: where it is one along a line.
 typedef struct { What what; const StuffKit *kit; const ROrnSet *of; GildIs is; const char *set; const PaintWay *along; } OrnAsk;
 /// `number` -1: there is no such scan. `is`: for a field; a colour has `tint`.
