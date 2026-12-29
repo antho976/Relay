@@ -8,6 +8,7 @@
 //                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
 //   test soft 1      a cushion by itself, asked for quickly (render draft=True) before anything of its recipe was made
 //   test laid <n>    a model asked for quickly n times before and after it was made whole: painted small, and then over the pictures it has
+//   test looks <n>    what was once wrong to look at: gold brown in an icon's light, a fire's smoke pink
 // The real card is asked for nothing here.
 // run: words 6000
 // run: files 1500
@@ -17,6 +18,7 @@
 // run: read 3000
 // run: laid 2
 // run: soft 1
+// run: looks 1
 // threads: calls 8
 // threads: card 1
 #include <dirent.h>
@@ -526,10 +528,45 @@ static void with_card(int n) {
     if (getenv("SAY")) fprintf(stderr, "%d of %d went to the processor, %d were stopped\n", wrong, n * PICTURES, stopped);        // by how fast it went
     printf("%d pictures: the card, one that goes wrong, none, and two at once\n", PICTURES);
 }
+// ---- how it looks
+/// The bytes of a small picture of a block with a torch's smoke on it, `more` said too.
+static Bytes smoked(Mem *m, const char *root, const char *more) {
+    char text[300];
+    const char *why;
+    snprintf(text, sizeof text, "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"size\":24,\"samples\":1,\"light\":\"night\",\"out\":\"a.png\",\"smoke\":{\"from\":\"SM_Block\",\"kind\":\"torch\",\"size\":0.5}%s}", more);
+    const Bytes ask = {(uint8_t *)text, strlen(text), 0};
+    bool good;
+    asked_(root, 3, &ask, 0, &good);
+    Bytes b = {0};
+    if (!good || !folder_read(m, root, "a.png", &b, &why)) SAY("no picture of smoke\n");
+    return b;
+}
+static int looks(void) {
+    Mem m;
+    mem_open(&m);
+    // What lies flat, seen from above, mirrors what is over and behind it: gold there has to have something to show.
+    Lamps lamps = {0};
+    World world;
+    ask_lights(&m, &(RigAsk){.preset = "icon", .power = 1.f}, v3(0.f, 0.f, 0.f), 1.f, v3(0.f, -1.f, 0.f), &lamps, &world);
+    for (int tilt = 30; tilt <= 60; tilt += 10) {
+        float a = to_radians((float)tilt), is = world_see(&world, v3(0.f, cosf(a), sinf(a))).c[1];
+        if (!(is > .5f && is < 4.f)) SAY("from %d degrees over it a coin in an icon's light shows %.2f\n", tilt, (double)is);
+    }
+    // Fire is orange in smoke as it is in a flame, unless another tone is said.
+    char dir[] = "/tmp/art-looks-XXXXXX";
+    const char *why;
+    if (!mkdtemp(dir) || !folder_write(&m, dir, "a.star", RECIPE, sizeof RECIPE - 1, &why)) SAY("no folder\n");
+    Bytes none = smoked(&m, dir, ""), plain = smoked(&m, dir, ",\"tone\":\"neutral\"");
+    folder(dir, true);
+    if (same_bytes(&none, &plain)) SAY("a fire's smoke is shown in the tone of a product, that makes it pink\n");
+    mem_close(&m);
+    printf("gold is gold and fire is orange\n");
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
 }

@@ -48,6 +48,14 @@ bool effect_read(Star *s, const Json *v, EffectAsk *ask, Text *out) {
     a.wind = opts_part(&o, "wind", 0.f, -1.f, 1.f);
     a.seed = to_u32(opts_part(&o, "seed", 1.f, 0.f, 1e6f));
     a.pace = opts_part(&o, "speed", 1.f, 0.1f, 4.f) * a.pace;
+    // What goes off once is on its sheet from its flash to its last smoke, however few frames it has: they lie farther apart, and go by as much slower.
+    if (!a.looped && a.frames < 64) {
+        uint32_t n = 1;
+        while (n < a.frames) n *= 2;
+        float apart = 64.f / (float)n;
+        a.pace *= apart;
+        if (!at(&o, "fps")) a.fps = mostf(a.fps / apart, 1.f);
+    }
     a.sixway = opts_flag(&o, "sixway", true);
     a.vectors = opts_flag(&o, "vectors", true);
     a.normal = opts_flag(&o, "normal", false);

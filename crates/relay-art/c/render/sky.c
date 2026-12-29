@@ -611,11 +611,14 @@ static V3 ranged(const Weather *w, V3 d, float fine, V3 behind) {
 }
 V3 sky_disc(const Weather *w) {
     static const float to[3] = {.75f, .66f, .50f};
-    if (w->moon) return mul(w->sun, 2.2f);
+    // Behind a sky that is shut no disc is seen, only where it is lighter: a sharp white one there is a hole in the cloud.
+    float shows = 1.f - sky_hid(w);
+    shows *= shows;
+    if (w->moon) return mul(w->sun, 2.2f * shows);
     // So bright that its colour is lost to an eye: kept as strong as what it lights, a low sun is an orange hole in its own glow.
     float l = lum(w->sun);
     V3 o;
-    EACH(c) o.c[c] = (w->sun.c[c] * .35f + l * to[c]) * 40.f;
+    EACH(c) o.c[c] = (w->sun.c[c] * .35f + l * to[c]) * 40.f * shows;
     return o;
 }
 float sky_hid(const Weather *w) { return ease(.78f, 1.f, w->layered ? w->layer.much : 0.f) * .94f; }

@@ -168,7 +168,7 @@ static void layer(Mem *mem, const FxNow *n, const float *offs, size_t m, float f
             V3 corner = net_at(&f.net, v3((float)x, (float)y, (float)z)), p = add(sub(mid, home), corner), q = sub(p, eye->at);
             float deep = -dot(q, eye->back), k = eye->flat ? 1.f : deep;
             // Not in the lens, nor so large in the picture that there is nothing else.
-            if (deep < mostf(f.size * 6.f, far * 0.05f) || deep > far) continue;
+            if (deep < mostf(f.size * 6.f, far * (a->kind == FX_RAIN ? 0.13f : 0.05f)) || deep > far) continue;
             if (fabsf(dot(q, eye->right)) > eye->half[0] * k + reach || fabsf(dot(q, eye->up)) > eye->half[1] * k + reach) continue;
             if (a->has_at && len(sub(p, c)) > a->wide * (0.75f + 0.25f * u21)) continue;
             for (size_t e = 0; e < m; e++) {
@@ -392,7 +392,7 @@ FxMoments fx_flecks(Mem *mem, const FxNow *n) {
     const FxAsk *a = n->ask;
     bool rain = a->kind == FX_RAIN;
     // Snow is white and thick; a drop of rain is a lens, and shows the sky; dust is seen where light is behind it.
-    float hides = a->kind == FX_SNOW ? 0.92f : rain ? 0.10f : 0.12f, gives = a->kind == FX_SNOW ? 2.6f : rain ? 0.9f : 5.f;
+    float hides = a->kind == FX_SNOW ? 0.92f : rain ? 0.05f : 0.12f, gives = a->kind == FX_SNOW ? 2.6f : rain ? 0.42f : 5.f;
     FxMoments out = {0};
     Mem own;
     mem_open(&own);
@@ -406,9 +406,9 @@ FxMoments fx_flecks(Mem *mem, const FxNow *n) {
             float u = luck(0x666c6563, o->own, 1);
             V3 c;
             for (int j = 0; j < 3; j++) c.c[j] = (a->ramp[0].c[j] + (a->ramp[2].c[j] - a->ramp[0].c[j]) * u) * gives * a->glow;
-            // Rain is a streak in every picture: what an eye makes of a hundredth of a second.
-            V3 tail = rain ? mul(o->speed, -0.011f) : NOUGHT;
-            PUSH(mem, lines, (FxLine){{o->at, add(o->at, tail)}, {o->size * 0.5f, o->size * 0.5f}, {c, c}, !rain, hides});
+            // Rain is a streak in every picture: what an eye makes of a thirtieth of a second.
+            V3 tail = rain ? mul(o->speed, -0.028f) : NOUGHT;
+            PUSH(mem, lines, (FxLine){{o->at, add(o->at, tail)}, {o->size * 0.5f, o->size * (rain ? 0.3f : 0.5f)}, {c, rain ? mul(c, 0.2f) : c}, !rain, hides});
         }
         PUSH(mem, out, lines);
     }
@@ -418,7 +418,9 @@ FxMoments fx_flecks(Mem *mem, const FxNow *n) {
 float fx_lens(const FxAsk *a, const Eye *eye, uint32_t across) {
     // What is at a third of the way is spread over a thirtieth of the picture's height.
     float near = leastf(far_of(a, eye, across), eye->focus) / 3.f;
-    return eye->flat ? 0.f : eye->half[1] * near / 60.f / (1.f - near / eye->focus);
+    float open = eye->flat ? 0.f : eye->half[1] * near / 60.f / (1.f - near / eye->focus);
+    // Thin streaks thrown so far out of focus are rods; near ones of rain are hardly softer than the rest.
+    return a->kind == FX_RAIN ? open * 0.04f : open;
 }
 
 // ---- for a game

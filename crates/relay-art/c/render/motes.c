@@ -47,7 +47,7 @@ static bool dot_of(const Motes *a, uint32_t i, Dot *out) {
     const MotesAsk *m = a->a;
     float r = a->r, t = a->t, depth = a->depth;
     // Evenly over the picture and through the air round the subject, not evenly in the world: near ones are few.
-    float z = depth + r * (luck(a, i, 3) * 3.2f - (eye->flat ? 1.6f : 1.9f));
+    float z = depth + r * (luck(a, i, 3) * 3.2f - (eye->flat ? 1.6f : a->kind == DUST ? .9f : 1.9f));
     if (z <= r * .08f) return false;
     float k = eye->flat ? 1.f : z, life = luck(a, i, 9);
     V3 p = add(add(eye->at, mul(eye->back, -z)), add(mul(eye->right, (luck(a, i, 1) * 2.2f - 1.1f) * eye->half[0] * k), mul(eye->up, (luck(a, i, 2) * 2.2f - 1.1f) * eye->half[1] * k)));
@@ -79,7 +79,7 @@ static bool dot_of(const Motes *a, uint32_t i, Dot *out) {
     Hangs h = {.at = p, .far = eye->flat ? z : len(to), .from = eye->flat ? add(p, mul(eye->back, z)) : eye->at, .way = eye->flat ? mul(eye->back, -1.f) : unit(to), .to = unit(sub(eye->at, p)), .which = i, .seed = m->seed, .lit = !a->gives};
     Mote met;
     if (!a->sees(a->of, &h, &met)) return false;
-    static const float sizes[5][2] = {{.0010f, .0020f}, {.0016f, .0050f}, {.0014f, .0022f}, {.0030f, .0050f}, {.0022f, .0060f}};
+    static const float sizes[5][2] = {{.0008f, .0017f}, {.0016f, .0050f}, {.0014f, .0022f}, {.0030f, .0050f}, {.0022f, .0060f}};
     float grow = luck(a, i, 5) * luck(a, i, 5), size = m->size * r * (sizes[a->kind][0] + sizes[a->kind][1] * grow);
     if (fire) size = fire->tall * (.0022f + .0034f * grow) * m->size * (1.f - .6f * life);
     float near = eye->flat ? 1.f : depth / mostf(z, 1e-6f), mine = mostf(size / a->pixel * near, .35f);
@@ -93,10 +93,11 @@ static bool dot_of(const Motes *a, uint32_t i, Dot *out) {
     } else {
         // Lit as it hangs: brightest against the light.
         c = m->color.is ? m->color.at : a->kind == ASH ? v3(.42f, .40f, .38f) : v3(1.f, .98f, .95f);
-        for (int e = 0; e < 3; e++) light.c[e] = (met.light.c[e] * 9.f + (a->kind == SNOW ? .16f : .02f)) * c.c[e] * m->glow;
+        for (int e = 0; e < 3; e++) light.c[e] = (met.light.c[e] * (a->kind == DUST ? 2.6f : 9.f) + (a->kind == SNOW ? .16f : .02f)) * c.c[e] * m->glow;
     }
     // As much light over more pixels; what is very soft is let shine a little more than it would.
-    float part = powf(mine * mine / (wide_ * wide_), .8f), way[2] = {dot(v, eye->right), -dot(v, eye->up)}, speed = mostf(hypotf(way[0], way[1]), 1e-9f);
+    // Dust is not: a speck that is no light and still is a white disc on a face is a spot on it.
+    float part = powf(mine * mine / (wide_ * wide_), a->kind == DUST ? 1.f : .8f), way[2] = {dot(v, eye->right), -dot(v, eye->up)}, speed = mostf(hypotf(way[0], way[1]), 1e-9f);
     float longs = a->kind == SPARKS ? speed / a->pixel * near * .045f : a->kind == EMBERS ? speed / a->pixel * near * .010f : 0.f;
     // Out of focus it is a disc, however it moves.
     if (blur > mine) longs = 0.f;

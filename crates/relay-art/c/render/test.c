@@ -8,6 +8,7 @@
 //   test hair <n>       n lots of hair, strands and strips, some with points that are no numbers, in a picture
 //   test cover <n>      n covers on things, laid from outside and along, in pictures
 //   test rest <n>       n things put down, and what stands beside a body, and times told by several threads
+//   test looks          what each was once wrong at to look at, measured: dust like lamps, haze that is none, a sun through a shut sky
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
@@ -19,6 +20,7 @@
 // run: cover 40
 // run: rest 200
 // run: fires 300
+// run: looks
 // threads: cover 6
 // threads: rest 20
 // threads: hair 6
@@ -40,6 +42,7 @@
 #include "render/mood.h"
 #include "render/pool.h"
 #include "render/sky.h"
+#include "render/volume_in.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
@@ -541,6 +544,57 @@ static uint64_t fires(uint32_t n) {
 
 static void *racer(void *of) { uint64_t *h = of; *h = drawn((uint32_t)*h, false, 3); return NULL; }
 
+// ---- how it looks
+static void held(Sum *sum, const char *what, float is, float least, float most) {
+    take_f(sum, is);
+    if (is >= least && is <= most) return;
+    char why[160];
+    snprintf(why, sizeof why, "%s: %.4f, not %.4f to %.4f", what, (double)is, (double)least, (double)most);
+    give_up(why);
+}
+static bool sees_all(const void *of, const Hangs *h, Mote *out) { (void)of; (void)h; *out = (Mote){1.f, v3(1.f, 1.f, 1.f)}; return true; }
+static uint64_t looks(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    Sum sum = {4};
+    View v = eye_view();
+    V3 box[2] = {v3(-1.f, -1.f, -1.f), v3(1.f, 1.f, 1.f)};
+    uint32_t px[2] = {320, 240};
+    Eye eye = eye_fit(&v, px, box, 2, v3(0.f, 0.f, 0.f), 1.5f);
+    // Dust in light that makes paper white is hardly lighter than paper where it is brightest, and next to nothing on the whole: no white dots on a face.
+    size_t n = 320 * 240;
+    Film f = {.size = {320, 240}};
+    SIZED(m, f.light, n); SIZED(m, f.clear, n); SIZED(m, f.shade, n); SIZED(m, f.subject, n);
+    MotesAsk q = {.kind = "dust", .many = 240, .size = 1.f, .glow = 1.f, .blur = 1.f, .seed = 1};
+    float all[4] = {0.f, 0.f, 1.f, 1.f}, most = 0.f, whole_ = 0.f;
+    mood_over(&q, &f, sees_all, NULL, &eye, all, 1.5f, 0.f, 0.f, 2);
+    for (size_t i = 0; i < n; i++) { most = mostf(most, f.light.p[i].c[1]); whole_ += f.light.p[i].c[1] / (float)n; }
+    held(&sum, "the brightest of dust", most, .1f, 3.f);
+    held(&sum, "all of dust, of a white picture", whole_, 1e-5f, .005f);
+    // Haze hides as much as was said of what an eye looks at that stands in a wood of forty metres, and hardly any of a thing it stands before.
+    HazeAsk h = {.much = .5f};
+    h.color = v3(.8f, .8f, .8f);
+    Haze haze;
+    if (!mood_thin(m, &h, NULL, v3(0.f, 0.f, 0.f), 40.f, -1.f, &eye, &haze)) give_up("no haze where some is asked for");
+    held(&sum, "what haze lets through in a wood", haze_lets(&haze, eye.at, mul(eye.back, -1.f), eye.focus), .35f, .65f);
+    if (!mood_thin(m, &h, NULL, v3(0.f, 0.f, 0.f), 1.5f, -1.f, &eye, &haze)) give_up("no haze where some is asked for");
+    held(&sum, "what it lets through before a thing", haze_lets(&haze, eye.at, mul(eye.back, -1.f), eye.focus), .6f, 1.f);
+    // The sun is no dot of white in a sky that is shut, and is one in a clear one.
+    SkyGrain grain;
+    sky_grain(m, 3, &grain);
+    static const char *const kinds[2] = {"clear", "overcast"};
+    for (int i = 0; i < 2; i++) {
+        SkyAsk a = {.kind = kinds[i], .size = 1.f, .wind = 65.f, .power = 1.f, .sun = {30.f, 40.f}, .clouds = 1.f};
+        Weather w;
+        sky_weather(m, &a, &grain, 2, &w);
+        float lit = 0.f, on = 0.f;
+        V3 at = sky_seen(&w, w.way, .001f, .5f, false, true), by = sky_seen(&w, w.way, .001f, .5f, false, false);
+        lit = at.c[1]; on = by.c[1];
+        held(&sum, kinds[i], lit / on, i ? .8f : 5.f, i ? 2.f : 1e6f);
+    }
+    mem_close(m);
+    return sum.h;
+}
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "true";
     uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
@@ -558,6 +612,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "cover")) take(&sum, covers(n));
     else if (!strcmp(what, "rest")) take(&sum, rests(n));
     else if (!strcmp(what, "fires")) take(&sum, fires(n));
+    else if (!strcmp(what, "looks")) take(&sum, looks());
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];

@@ -1,6 +1,7 @@
 // Sheets of frames by themselves, small ones, and ones asked for that are none.
 // run: sheets
 // run: spoilt
+// run: looks
 // threads: sheets
 #include <stdio.h>
 #include "effect/effect.h"
@@ -30,6 +31,97 @@ static bool drawn(const EffectAsk *a) {
     mem_close(&m);
     return is;
 }
+static void held(const char *what, float is, float least, float most) {
+    more(&is, sizeof is);
+    if (is >= least && is <= most) return;
+    printf("%s: %.4f, not %.4f to %.4f\n", what, (double)is, (double)least, (double)most);
+    bad++;
+}
+static EffectAsk said(Mem *m, const char *text) {
+    Json j;
+    JsonWrong w;
+    EffectAsk a = {0};
+    Text to;
+    if (!json_read(m, text, strlen(text), &j, &w) || !effect_read(star_open(m, NULL), &j, &a, &to)) bad++;
+    return a;
+}
+/// How far to a side it is, from its middle, over so much of a cloud's height: the usual distance.
+static float spread(const Cloud *c, float from, float to) {
+    double all = 0., off = 0.;
+    for (size_t k = 0; k < c->n[2]; k++) {
+        float z = c->lo.c[2] + (float)k * c->step;
+        if (z < from || z > to) continue;
+        for (size_t j = 0; j < c->n[1]; j++) for (size_t i = 0; i < c->n[0]; i++) {
+            float x = c->lo.c[0] + (float)i * c->step, y = c->lo.c[1] + (float)j * c->step, much = AT(c->thick, (k * c->n[1] + j) * c->n[0] + i);
+            all += (double)much;
+            off += (double)(much * hypotf(x, y));
+        }
+    }
+    return all > 0. ? (float)(off / all) : 0.f;
+}
+/// How much it changes from one place to the next, for how much there is of it: lace changes everywhere.
+static float torn(const Cloud *c) {
+    double all = 0., change = 0.;
+    for (size_t k = 0; k + 1 < c->n[2]; k++) for (size_t j = 0; j + 1 < c->n[1]; j++) for (size_t i = 0; i + 1 < c->n[0]; i++) {
+        size_t at = (k * c->n[1] + j) * c->n[0] + i;
+        float much = AT(c->thick, at);
+        all += (double)much;
+        change += (double)(fabsf(AT(c->thick, at + 1) - much) + fabsf(AT(c->thick, at + c->n[0]) - much));
+    }
+    return all > 0. ? (float)(change / all) : 0.f;
+}
+static void measured(void *of, size_t i, const Cloud *c, const PlumeMoved *moved) {
+    (void)i;
+    (void)moved;
+    float *out = of;
+    out[0] = spread(c, -1.f, .02f) / spread(c, .06f, .2f);
+    out[1] = torn(c);
+}
+static bool has(Text t, const char *what) {
+    size_t n = strlen(what);
+    for (size_t i = 0; i + n <= t.n; i++) if (!memcmp(t.p + i, what, n)) return true;
+    return false;
+}
+static void looks(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    // What goes off once is on its sheet whole, however few frames it has, and goes by as fast as it did.
+    static const char *const once[2] = {"explosion", "dust"};
+    for (int i = 0; i < 2; i++) {
+        char text[100];
+        EffectAsk of[2];
+        for (int k = 0; k < 2; k++) {
+            snprintf(text, sizeof text, "{\"kind\": \"%s\", \"out\": \"a.png\", \"frames\": %d}", once[i], k ? 16 : 64);
+            of[k] = said(m, text);
+        }
+        held("steps of the air on a sheet of 16, of one of 64", of[1].pace * 16.f / (of[0].pace * 64.f), .99f, 1.01f);
+        held("seconds of it, of the same", 16.f / of[1].fps / (64.f / of[0].fps), .99f, 1.01f);
+        // And has all of it within its frames, asked for as it comes. An explosion's takes too long here.
+        if (!i) continue;
+        EffectAsk a = said(m, text);
+        a.size = 128;
+        EffectMade out;
+        Wrong w = {{0}};
+        if (!effect_draw(m, &a, 4, &out, &w)) { bad++; continue; }
+        more(out.told.p, out.told.n);
+        held(once[i], has(out.told, "goes out at the side") ? 1.f : 0.f, 0.f, 0.f);
+    }
+    held("a speed of its own that was said", said(m, "{\"kind\": \"dust\", \"out\": \"a.png\", \"frames\": 16, \"fps\": 24}").fps, 24.f, 24.f);
+    held("what goes round is as it was", said(m, "{\"kind\": \"smoke\", \"out\": \"a.png\", \"frames\": 16}").fps, 30.f, 30.f);
+    // A fire stands wide on its bed, and is no ball; smoke has billows, and is no lace.
+    static const char *const kinds[2] = {"fire", "smoke"};
+    for (int i = 0; i < 2; i++) {
+        Plume p;
+        if (!plume_named((Text){kinds[i], strlen(kinds[i])}, &p)) bad++;
+        p.points /= 16;
+        size_t step = 90;
+        float is[2];
+        plume_blow(&p, (PlumeSteps){&step, 1, 1}, (PlumeStands){0}, 4, measured, is);
+        if (i) held("how torn smoke is", is[1], .3f, .565f);
+        else held("a fire's foot, of what is over it", is[0], 1.2f, 2.f);
+    }
+    mem_close(m);
+}
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     if (!strcmp(argv[1], "sheets")) {
@@ -48,6 +140,8 @@ int main(int argc, char **argv) {
         bad += !effect_numbers(&m, &a, (PlumeSteps){steps, 2, 2}, 2, 16, 0.16f, on, &all, 4, out);
         for (int i = 0; i < 3; i++) more(out[i].p, out[i].n);
         mem_close(&m);
+    } else if (!strcmp(argv[1], "looks")) {
+        looks();
     } else {
         for (int i = 0; i < 12; i++) {
             EffectAsk a = asked(i == 0 ? "" : i == 1 ? "dus" : "dust");

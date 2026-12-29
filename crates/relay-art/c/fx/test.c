@@ -8,6 +8,7 @@
 //   test cover <n>     tiles, covers and water, some of numbers that are none
 //   test far           what flies, so far off that no number of cubes says where
 //   test keep          smoke that is kept: in memory with little room, and on the disk
+//   test looks         what each was once wrong at to look at, measured: rain of rods, an explosion before it is one, a candle that lights nothing
 // run: made 3
 // run: asked 6000
 // run: game
@@ -16,6 +17,7 @@
 // run: cover 40
 // run: far
 // run: keep
+// run: looks
 // threads: made 1
 // threads: game
 // threads: air 1
@@ -338,6 +340,95 @@ static void kept(void) {
     rmdir(sub);
     rmdir(dir);
 }
+
+// ---- how it looks
+static void held(const char *what, float is, float least, float most) {
+    take_f(is);
+    if (is >= least && is <= most) return;
+    printf("%s: %.4f, not %.4f to %.4f\n", what, (double)is, (double)least, (double)most);
+    bad++;
+}
+static float light_of(V3 c) { return .2126f * c.c[0] + .7152f * c.c[1] + .0722f * c.c[2]; }
+/// One by itself, alone in the middle of its picture.
+static FxNow alone(Mem *m, const char *text, FxAsk *a, Eye *eye, FxHere *here, V3 *at) {
+    if (!ask_of(m, text, a)) bad++;
+    View v = eye_view();
+    V3 round[2] = {v3(-1.f, -1.f, -1.f), v3(1.f, 1.f, 2.f)};
+    *eye = eye_fit(&v, (const uint32_t[2]){640, 480}, round, 2, v3(0.f, 0.f, .5f), 1.5f);
+    *at = v3(0.f, 0.f, 0.f);
+    *here = (FxHere){.at = {at, 1, 1}};
+    return (FxNow){.ask = a, .time = 0.f, .here = here, .moments = 1, .eye = eye, .across = 640, .exposure = 1.f, .threads = 4};
+}
+static void looks(void) {
+    Mem mem, *m = &mem;
+    FxAsk a;
+    Eye eye;
+    FxHere here;
+    V3 at;
+    // Rain is thin streaks that go out upward, sharp where the subject is.
+    mem_open(m);
+    FxNow n = alone(m, "{\"kind\": \"rain\"}", &a, &eye, &here, &at);
+    FxGlow g = fx_made(m, &n);
+    float slim = 0.f, up = 0.f;
+    const FxLines *drops = &AT(g.lines, 0);
+    for (size_t i = 0; i < drops->n; i++) {
+        const FxLine *l = &drops->p[i];
+        slim += len(sub(l->at[1], l->at[0])) / (l->r[0] + l->r[1]) / (float)drops->n;
+        up += light_of(l->c[1]) / light_of(l->c[0]) / (float)drops->n;
+    }
+    held("a streak of rain, so many times as long as wide", slim, 120.f, 400.f);
+    held("its upper end, of its lower", up, 0.f, .5f);
+    held("a lens for rain, in the picture's half", fx_lens(&a, &eye, 640) / eye.half[1], 0.f, .003f);
+    mem_close(m);
+    // An explosion is shown when it is one: some of it still burns, and there is smoke. What it blows off the ground is no star, and has no bright line round it.
+    mem_open(m);
+    n = alone(m, "{\"kind\": \"explosion\", \"size\": 3}", &a, &eye, &here, &at);
+    held("an explosion's cloud, seconds after it went off", fx_blast_cloud(&a, at).time.x, .5f, .9f);
+    g = fx_made(m, &n);
+    size_t rings = 0;
+    for (size_t b = 0; b < g.balls.n; b++) {
+        const FxBall *ball = &AT(g.balls, b);
+        if (!ball->smoke) continue;
+        rings++;
+        float edge = 0.f, body = 0.f, edges = 0.f, bodies = 0.f;
+        for (int i = 0; i < 64; i++) for (int k = 0; k < 200; k++) {
+            float turn = (float)i / 64.f * 6.2831853f, far = (float)k / 200.f * ball->reach, out[4] = {0};
+            FxPass p = {.o = v3(cosf(turn) * far, sinf(turn) * far, 3.f), .d = v3(0.f, 0.f, -1.f), .near = 3.f, .off = far, .far = FLT_MAX};
+            ball->paint(ball->of, &p, out);
+            float light = light_of(v3(out[0], out[1], out[2]));
+            if (out[3] > .02f && out[3] < .25f) { edge += light / out[3]; edges += 1.f; }
+            if (out[3] > .6f) { body += light / out[3]; bodies += 1.f; }
+        }
+        held("the edge of its dust, of its middle", edge / mostf(edges, 1.f) / (body / mostf(bodies, 1.f)), 0.f, 1.15f);
+    }
+    bad += !rings;
+    mem_close(m);
+    // A splash stays in the picture that is made for its size.
+    mem_open(m);
+    n = alone(m, "{\"kind\": \"splash\", \"size\": 1}", &a, &eye, &here, &at);
+    float top = 0.f;
+    for (int i = 0; i < 12; i++) {
+        FxSolid solid;
+        float off = 0.f;
+        n.time = (float)i / 12.f * a.round;
+        if (!fx_solid(m, &n, &off, 1, &solid)) continue;
+        const Mesh *w = &AT(solid.meshes, 0);
+        for (size_t k = 0; k < w->at.n; k++) top = mostf(top, AT(w->at, k).c[2]);
+    }
+    held("the top of a splash, of its size", top, .4f, .95f);
+    mem_close(m);
+    // What stands a hand's breadth from a candle is lit by it.
+    static const char *const small[2] = {"candle", "lantern"};
+    for (int i = 0; i < 2; i++) {
+        char text[80];
+        snprintf(text, sizeof text, "{\"kind\": \"flame\", \"like\": \"%s\"}", small[i]);
+        mem_open(m);
+        n = alone(m, text, &a, &eye, &here, &at);
+        g = fx_made(m, &n);
+        held(small[i], light_of(fx_lights(&g)), .05f, 1.f);
+        mem_close(m);
+    }
+}
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     uint32_t n = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 1;
@@ -356,6 +447,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "cover")) cover(n);
     else if (!strcmp(what, "far")) far_off();
     else if (!strcmp(what, "keep")) kept();
+    else if (!strcmp(what, "looks")) looks();
     else return 2;
     printf("%zu numbers, %zu bad, %016llx\n", many, bad, (unsigned long long)sum);
     return bad != 0;

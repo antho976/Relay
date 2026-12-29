@@ -108,7 +108,7 @@ static MotesAsk motes_of(Star *s, const Json *v, size_t i) {
     Text kind = v->kind == JSON_TEXT ? (Text){v->text, v->n} : word(&o, "kind", "embers");
     if (!ONE_OF(s, "motes", kind, MOTES)) return k;
     k.kind = opts_zero(s, kind);
-    float many = !strcmp(k.kind, "embers") ? 110.f : !strcmp(k.kind, "sparks") ? 90.f : !strcmp(k.kind, "dust") ? 150.f : !strcmp(k.kind, "ash") ? 120.f : 420.f;
+    float many = !strcmp(k.kind, "embers") ? 110.f : !strcmp(k.kind, "sparks") ? 90.f : !strcmp(k.kind, "dust") ? 240.f : !strcmp(k.kind, "ash") ? 120.f : 420.f;
     k.many = (uint32_t)opts_part(&o, "many", many, 0.f, 20000.f);
     k.size = opts_part(&o, "size", 1.f, .01f, 100.f);
     k.color.is = opts_color(&o, "color", &k.color.at);
