@@ -10,6 +10,10 @@
 // run: made 2 10 12
 // run: odd 1 5
 // run: fly 1 60
+// run: gape 6 0 3
+// run: gape 6 3 6
+// run: gape 6 6 9
+// run: gape 6 9 12
 // threads: made 4 4 6
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +49,44 @@ static void coat(Mem *m, const RBeastRecipe *r, V3s at, Tris tris, unsigned thre
         for (size_t i = 0; i < p.n; i++) nums(AT(out, i).v, 8);
     }
 }
+// A face wholly in the middle has its mirror's in its own place: together they are a ribbon with no inside, as the ends of tails were.
+static void no_ribbon(const RBeastRecipe *r, const HumanGroup *g) {
+    double flat = 0.;
+    for (size_t t = 0; t < g->tris.n; t++) {
+        const uint32_t *v = AT(g->tris, t).v;
+        V3 a = AT(g->at, v[0]), b = AT(g->at, v[1]), c = AT(g->at, v[2]);
+        if (fabsf(a.c[0]) + fabsf(b.c[0]) + fabsf(c.c[0]) < 1e-6f) flat += .5 * len(cross(sub(b, a), sub(c, a)));
+    }
+    // Nor is a tail pinched toward its end: an edge from the middle over it to the middle under it, where all of it meets in a line.
+    Mem own;
+    mem_open(&own);
+    Map3 met = {0};
+    int pinched = 0;
+    float back = 0.f;
+    for (size_t v = 0; v < g->at.n; v++) back = mostf(back, AT(g->at, v).c[1]);
+    for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) {
+        const uint32_t *v = AT(g->tris, t).v, a = v[e], b = v[(e + 1) % 3];
+        if (!strcmp(AT(g->mats, t), "Mouth") || AT(g->at, a).c[1] < .8f * back || AT(g->at, AT(g->tris, t).v[(e + 2) % 3]).c[0] > .04f * (float)r->height || len(sub(AT(g->at, a), AT(g->at, b))) < .004f * (float)r->height || fabsf(AT(g->at, a).c[1] - AT(g->at, b).c[1]) > fabsf(AT(g->at, a).c[2] - AT(g->at, b).c[2])) continue;
+        if (fabsf(AT(g->at, a).c[0]) + fabsf(AT(g->at, b).c[0]) < 1e-6f && AT(g->at, v[(e + 2) % 3]).c[0] > 1e-6f) pinched += map_set(&own, &met, a < b ? a : b, a < b ? b : a, 0, 1) != UINT32_MAX;
+    }
+    mem_close(&own);
+    if (pinched && !strcmp(AT(g->mats, 0), "Skin")) { printf("%.*s: its skin is pinched to the middle in %d places\n", (int)r->kind.n, r->kind.p, pinched); exit(1); }
+    if (flat > 1e-6 * r->height * r->height) { printf("%.*s: %.2f cm2 of %s is a ribbon\n", (int)r->kind.n, r->kind.p, flat * 1e4, AT(g->mats, 0)); exit(1); }
+}
+// A claw goes with the skin it comes out of, whatever the toe does: what part of its root hangs as the nearest place of the skin does.
+static void rooted(const RBeastRecipe *r, const HumanGroup *skin, const HumanGroup *claws) {
+    float least_ = 1.f;
+    for (size_t v = 0; v < claws->at.n; v++) {
+        size_t at = 0;
+        float near = 1e9f, same = 0.f;
+        for (size_t k = 0; k < skin->at.n; k++) { float d = len(sub(AT(skin->at, k), AT(claws->at, v))); if (d < near) near = d, at = k; }
+        if (near > .06f * (float)r->height) continue;
+        Shares a = AT(claws->hang, v), b = AT(skin->hang, at);
+        for (size_t i = 0; i < a.n; i++) for (size_t j = 0; j < b.n; j++) if (AT(a, i).bone == AT(b, j).bone) same += leastf(AT(a, i).by, AT(b, j).by);
+        least_ = leastf(least_, same);
+    }
+    if (least_ < .6f) { printf("%.*s: a claw hangs as its skin does by %.2f only\n", (int)r->kind.n, r->kind.p, (double)least_); exit(1); }
+}
 static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool may_fail) {
     Mem own, *m = &own;
     mem_open(m);
@@ -60,10 +102,19 @@ static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool 
     for (size_t i = 0; i < o.parts.n; i++) {
         const HumanGroup *g = &AT(o.parts, i);
         tris += g->tris.n;
+        if (!may_fail && g->tris.n) no_ribbon(r, g);
+        if (!may_fail && g->mats.n && !strcmp(AT(g->mats, 0), "Claw")) rooted(r, &AT(o.parts, 0), g);
         for (size_t v = 0; v < g->at.n; v++) nums(AT(g->at, v).c, 3);
         put(g->tris.p, g->tris.n * sizeof *g->tris.p);
         if (g->hang.n != g->at.n || g->mats.n != g->tris.n || g->moves.n != r->shapes.n) { puts("a group that lacks some"); exit(1); }
         for (size_t v = 0; v < g->hang.n; v++) for (size_t k = 0; k < AT(g->hang, v).n; k++) if (AT(AT(g->hang, v), k).bone >= o.names.n) { puts("a bone that is not there"); exit(1); }
+    }
+    // What it has of horn, its back's spines too, is painted as horn.
+    RBeast b;
+    LooksBeast looks;
+    if (!may_fail && beast_painted(m, r, &b, &why) && beast_looks(&b, &looks)) for (size_t i = 0; i < o.parts.n; i++) {
+        const HumanGroup *g = &AT(o.parts, i);
+        if (g->mats.n && !strcmp(AT(g->mats, 0), "Horn") && !looks.horned) { printf("%.*s: horn that nothing paints\n", (int)r->kind.n, r->kind.p); exit(1); }
     }
     if (o.parts.n) coat(m, r, AT(o.parts, 0).at, AT(o.parts, 0).tris, threads);
     printf("%.*s: %zu triangles in %zu groups, %016llx\n", (int)r->kind.n, r->kind.p, tris, o.parts.n, (unsigned long long)sum);
@@ -108,9 +159,48 @@ static void fly(int many) {
     mem_close(m);
     printf("%zu of %d flown, %016llx\n", good, many, (unsigned long long)sum);
 }
+/// A jaw that opens opens a mouth: no face of the skin goes half with it, or the lips were not parted there and it is a rag from one to the other.
+static void gape(unsigned threads, int from, int to) {
+    static const double OF[6][3] = {{1., 1., 36000.}, {0., 1., 36000.}, {1., 1., 6000.}, {0., .6, 14000.}, {0., 1.5, 60000.}, {.5, 1.2, 24000.}};     // fur, muzzle, tris
+    int bad = 0;
+    for (int k = from; k < to; k++) for (int i = 0; i < 6; i++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        RBeastRecipe r;
+        Human o;
+        const char *why = "";
+        if (!beast_of(beast_KINDS[k].name, &r)) exit(1);
+        r.fur = OF[i][0], r.muzzle = OF[i][1], r.tris = (uint32_t)OF[i][2];
+        PUSH(m, r.shapes, ((Text){"jaw_open", 8}));
+        if (!beast_make(m, &r, (HumanMores){0}, threads, &o, &why)) { printf("%s fur %g muzzle %g tris %u: %s\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, why); bad++; mem_close(m); continue; }
+        const HumanGroup *g = &AT(o.parts, 0);
+        const V3s by = AT(g->moves, 0).by;
+        float wide = 0.f, drawn = 0.f;
+        for (size_t v = 0; v < by.n; v++) wide = mostf(wide, len(AT(by, v)));
+        for (size_t t = 0; t < g->tris.n; t++) if (strcmp(AT(g->mats, t), "Mouth")) for (int e = 0; e < 3; e++) { const uint32_t *v = AT(g->tris, t).v; drawn = mostf(drawn, len(sub(AT(by, v[e]), AT(by, v[(e + 1) % 3])))); }
+        if (drawn > .45f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
+        // Nor does the floor of a mouth go down through the skin under it: right over that it goes as far as that does.
+        Flags skin = {0};
+        SIZED(m, skin, g->at.n);
+        FILL(skin, 0);
+        for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) AT(skin, AT(g->tris, t).v[e]) |= strcmp(AT(g->mats, t), "Mouth") ? 1 : 2;
+        int through = 0;
+        for (size_t v = 0; v < g->at.n; v++) if (AT(skin, v) == 2 && len(AT(by, v)) > .5f * wide) {
+            float near = .006f * (float)r.height;
+            size_t on = SIZE_MAX;
+            for (size_t w = 0; w < g->at.n; w++) if (AT(skin, w) & 1) { float d = len(sub(AT(g->at, w), AT(g->at, v))); if (d < near) near = d, on = w; }
+            through += on != SIZE_MAX && len(AT(by, v)) > 1.1f * len(AT(by, on));
+        }
+        if (through > 12) { printf("%s fur %g muzzle %g tris %u: %d places of its mouth go through its chin\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, through); bad++; }
+        mem_close(m);
+    }
+    printf("%d mouths of %d are not whole\n", bad, 6 * (to - from));
+    if (bad) exit(1);
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     unsigned threads = (unsigned)atoi(a[2]);
+    if (!strcmp(a[1], "gape")) { gape(threads, atoi(a[3]), n > 4 ? atoi(a[4]) : 12); return 0; }
     if (!strcmp(a[1], "fly")) { fly(atoi(a[3])); return 0; }
     Mem own, *m = &own;
     mem_open(m);

@@ -12,6 +12,7 @@
 // run: odd 6 1
 // run: odd 6 2
 // run: odd 6 3
+// run: many 6 0
 // threads: kinds 6 0
 #include "groom/person.h"
 #include "groom/abc.h"
@@ -190,6 +191,39 @@ static void odd(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     g.joints.n = 0;
     one(&g, h, &r, with, true, false);
 }
+/// Asked for more strands than there may be, it says how much thinner would do: and so much thinner does.
+static void many(Mem *m, const GroomWith *with) {
+    static const struct { const char *kind, *body; float thick; double height; } OF[4] = {{"fur", "goblin", 1.f, 0.}, {"fur", "goblin", .4f, 0.}, {"fur", "human", .5f, 0.}, {"bob", "human", 4.f, 0.}};
+    for (int i = 0; i < 4; i++) {
+        HumanRecipe h = of_kind(OF[i].body, 5000);
+        const char *why = NULL;
+        const Figure *f = person(m, with->lore, &h, with->threads, &why);
+        if (!f) bad(why);
+        float thick = OF[i].thick;
+        for (int again = 0; again < 2; again++) {
+            RGroomRecipe r;
+            if (!groom_usual(m, OF[i].kind, &r)) bad("a kind there is");
+            // As the recipe's groom() has it.
+            r.style.strands = to_u32((float)r.style.strands * thick);
+            if (r.style.strands == 0) { r.style.wide /= mostf(sqrtf(thick), 0.3f); r.on = (RTextOpt){true, text_of("Skin")}; }
+            Mem own;
+            mem_open(&own);
+            Groom *g = NULL;
+            why = NULL;
+            const bool good = groom_grow(&own, &r, f, f, &h, with, &g, &why);
+            if (good) printf("%s on a %s at %.2f: grown\n", OF[i].kind, OF[i].body, (double)thick);
+            else {
+                printf("%s on a %s at %.2f: %s\n", OF[i].kind, OF[i].body, (double)thick, why);
+                const char *at = strstr(why, "thick=");
+                if (strstr(why, "m2 at most")) { mem_close(&own); break; }
+                if (again || !at) { puts("what it says does not do"); exit(1); }
+                thick = strtof(at + 6, NULL);
+            }
+            mem_close(&own);
+            if (good) break;
+        }
+    }
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     const unsigned threads = (unsigned)atoi(a[2]);
@@ -204,6 +238,7 @@ int main(int n, char **a) {
     PUSH(m, h.shapes, "blink");
     const Figure *f = person(m, l, &h, threads, &why);
     if (!f) bad(why);
+    if (!strcmp(a[1], "many")) { many(m, &with); mem_close(m); return 0; }
     if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, part);
     else for (int i = part; i < 30; i += 6) { const RGroomRecipe r = usual(m, i < 22 ? groom_HAIR[i] : groom_OTHER[i - 22], 0.03f);            /* a mane is a beast's */ one(f, &h, &r, &with, i == 29, i / 6 % 3 == part % 3); }
     printf("%zu made of %zu strands, %zu refused, %016llx\n", made, strands, refused, (unsigned long long)sum);

@@ -802,7 +802,14 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
         else if (s->strands) many = (double)s->strands * least(a.area / a.full, 1.3) * (s->comb.is == COMB_BROW ? (0.30 + 0.46 * (double)a.head.brows) * (double)a.head.full : 1.);
         else many = a.area * 1e4 * 95. / ((double)s->wide / 40.);
         if (many > (double)GROOM_MOST) {
-            *why = rig_words(m, "%.0f strands is more than a figure is given (%d): thick=%.2f, or on= a smaller part of it", many, GROOM_MOST, (double)GROOM_MOST / many * 0.95);
+            // What to say in place of what was said. Of a coat, thick= makes half as many of a quarter: the rest is in how wide each is. And under
+            // a tenth they grow no wider, so that its strands are as many as at that.
+            RGroomRecipe u;
+            const bool known = groom_usual(m, a.kind, &u), coated = !s->strands;
+            const double said = !known ? 1. : coated ? (double)sq(u.style.wide / s->wide) : (double)s->strands / (double)(u.style.strands ? u.style.strands : 1), less = (double)GROOM_MOST / many * 0.95;
+            const double thick = said * (coated ? less * less : less);
+            if (coated && thick < 0.09) *why = rig_words(m, "%.0f strands is more than a figure is given (%d), and it is too large to have it all over: thick=.1 and on= a part of %.1f m2 at most", many, GROOM_MOST, (double)GROOM_MOST / (many / a.area * sqrt(0.1 / said)) * 0.95);
+            else *why = rig_words(m, "%.0f strands is more than a figure is given (%d): thick=%.2f, or on= a smaller part of it", many, GROOM_MOST, thick);
             good = false;
         }
     }

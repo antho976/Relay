@@ -20,6 +20,7 @@ typedef struct {
     Gate spine[SPINE], neck, neck2, head, shoulder, bend, hand, hip, kneel, step, toes;
     Limbs sides[2];
     uint16_t trunk[TRUNK_IDS];
+    Flags skull;                // which of the points are the head's alone, over any neck; none if nothing says so
     Ids own;                    // the bones of what the recipe added, each once, in order
     bool fat;
 } Hanging;
@@ -32,7 +33,7 @@ static void give(Mem *m, Shares *out, uint16_t b, float w) {
     PUSH(m, *out, ((Share){b, w}));
 }
 #define LIMB_PARTS (PART_BIT(PART_ARM) | PART_BIT(PART_FINGER))
-static Shares held_by(const Hanging *g, V3 p) {
+static Shares held_by(const Hanging *g, V3 p, bool skull) {
     const FleshField *f = g->f;
     float s = g->s, left = 1.f;
     Shares out = {0};
@@ -52,8 +53,10 @@ static Shares held_by(const Hanging *g, V3 p) {
     q.c[0] = fabsf(q.c[0]);
     // A modelled skin says for itself what of it is the arm's; beside the neck none is, whose collar bone does not go along here. What flesh
     // is laid on it says nothing: there it goes by what is nearer.
+    // A head as wide as its shoulders has its ears over the arms: nearest to those, and still none of theirs.
     float of_arm;
-    if (g->holds.skin && !g->fat) of_arm = leastf(flesh_stand_whose(g->holds.skin, at).c[5], 1.f) * ease_mid((q.c[0] / g->arm.c[0] - 0.57f) / 0.38f);
+    if (skull) of_arm = 0.f;
+    else if (g->holds.skin && !g->fat) of_arm = leastf(flesh_stand_whose(g->holds.skin, at).c[5], 1.f) * ease_mid((q.c[0] / g->arm.c[0] - 0.57f) / 0.38f);
     else {
         float limb = flesh_from_part(f, q, LIMB_PARTS), body = flesh_from_part(f, q, PART_BIT(PART_TRUNK) | PART_BIT(PART_FLESH) | PART_BIT(PART_LEG) | PART_BIT(PART_HEAD));
         of_arm = past(&g->shoulder, q) * ease_mid((body - limb) / (0.035f * s) + 0.12f);
@@ -92,7 +95,7 @@ static Shares held_by(const Hanging *g, V3 p) {
     }
     // The shoulder's top goes with the collar bone. A modelled one's hood muscle stands higher: were it the neck's too, it would hang on five
     // bones, and one is always lost.
-    float slope = g->holds.skin ? 1.9f : 0.9f;
+    float slope = skull ? 0.f : g->holds.skin ? 1.9f : 0.9f;
     float nape = past(&g->neck, v3(q.c[0], q.c[1], q.c[2] - mostf(q.c[0] - 0.045f * s, 0.f) * slope));
     float cl = 0.8f * ease_mid((q.c[0] - 0.095f * s) / (0.12f * s)) * ease_mid((q.c[2] - (g->arm.c[2] - 0.075f * s)) / (0.13f * s)) * (1.f - nape);
     GIVE(side->clavicle, left * cl);
@@ -108,13 +111,13 @@ static Shares held_by(const Hanging *g, V3 p) {
 #undef GIVE
     return out;
 }
-static void hang_some(void *of, size_t a, size_t to) { Hanging *g = of; for (size_t i = a; i < to; i++) AT(g->out, i) = held_by(g, AT(g->points, i)); }
-/// Weights by bone, each a place in `names`.
-SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones b, Words names, V3s points, unsigned threads) {
+static void hang_some(void *of, size_t a, size_t to) { Hanging *g = of; for (size_t i = a; i < to; i++) AT(g->out, i) = held_by(g, AT(g->points, i), i < g->skull.n && AT(g->skull, i)); }
+/// Weights by bone, each a place in `names`. skull: which points are the head's alone, by their number; empty: none is known to be.
+SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones b, Words names, V3s points, Flags skull, unsigned threads) {
     static const char *const LINE[TRUNK_IDS] = {"pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head"};
     static const char *const ARM[3] = {"upperarm", "lowerarm", "hand"}, *const LEG[4] = {"thigh", "calf", "foot", "ball"};
     float s = body_scale(b);
-    Hanging g = {.m = m, .f = f, .points = points, .s = s, .holds = hand_holds(h, b, f)};
+    Hanging g = {.m = m, .f = f, .points = points, .skull = skull, .s = s, .holds = hand_holds(h, b, f)};
 #define J(n) body_bone(b, n)
 #define GATE(at, way, wide) (Gate){at, unit(way), (wide) * s}
 #define ALONG(a, b) unit(sub(b, a))

@@ -111,6 +111,12 @@ static void parted(Mem *m, Rind *s, const BeastHead *h, Flags *up, Flags *on, un
         for (int k = 0; k < 3; k++) for (uint32_t j = beside_of_edge(&b, v[k], v[(k + 1) % 3]); j != UINT32_MAX; j = AT(b.before, j)) if (AT(b.face, j) != t) other += AT(*up, AT(b.face, j)) ? 1 : -1;
         if (other) AT(*up, t) = other > 0;
     }
+    // Each side is one piece. The line runs along a flat snout's under side as it likes: what it cuts off there, or between itself and the
+    // middle, is not a lip. Left as it was, the two lips stayed one there, and it was drawn out into a rag as the jaw opened.
+    one_piece(s->tris, *up);
+    for (size_t t = 0; t < s->tris.n; t++) AT(*up, t) = !AT(*up, t);
+    one_piece(s->tris, *up);
+    for (size_t t = 0; t < s->tris.n; t++) AT(*up, t) = !AT(*up, t);
 }
 /// The points along the line between the lips, from the front to the corner. NULL, or why not.
 static const char *lips_line(Mem *m, const Rind *s, const BeastHead *h, Flags up, Flags on, Ids *out) {
@@ -133,30 +139,32 @@ static const char *lips_line(Mem *m, const Rind *s, const BeastHead *h, Flags up
         PUSH(m, AT(next, e.a), e.b);
         PUSH(m, AT(next, e.b), e.a);
     }
-    uint32_t first = UINT32_MAX, last;
+    uint32_t first = UINT32_MAX, last = UINT32_MAX;
     for (uint32_t v = 0; v < s->at.n; v++) {
         if (!AT(next, v).n || !(AT(s->at, v).c[0] < 1e-6f)) continue;
         if (first == UINT32_MAX || rank(along_head(h, s, v)) >= rank(along_head(h, s, first))) first = v;
     }
     if (first == UINT32_MAX) return "the lips' line does not meet the middle of the face";
-    // The shortest way along it to the place furthest back.
-    Ids from = {0}, todo = {0}, back = {0};
-    SIZED(m, from, s->at.n);
-    FILL(from, UINT32_MAX);
-    AT(from, first) = first;
-    PUSH(m, todo, first);
-    for (size_t i = 0; i < todo.n; i++) {
-        uint32_t v = AT(todo, i);
-        for (size_t k = 0; k < AT(next, v).n; k++) {
-            uint32_t w = AT(AT(next, v), k);
-            if (AT(from, w) == UINT32_MAX) { AT(from, w) = v; PUSH(m, todo, w); }
+    // The shortest way along it from the place furthest back to its other end: under a flat snout the line comes to the middle more than once.
+    Ids from = {0}, todo = {0};
+    for (int way = 0; way < 2; way++) {
+        const uint32_t begin = way ? last : first;
+        SIZED(m, from, s->at.n);
+        FILL(from, UINT32_MAX);
+        AT(from, begin) = begin;
+        todo.n = 0;
+        PUSH(m, todo, begin);
+        for (size_t i = 0; i < todo.n; i++) {
+            uint32_t v = AT(todo, i);
+            for (size_t k = 0; k < AT(next, v).n; k++) {
+                uint32_t w = AT(AT(next, v), k);
+                if (AT(from, w) == UINT32_MAX) { AT(from, w) = v; PUSH(m, todo, w); }
+            }
         }
+        if (way) { for (size_t i = todo.n; i-- > 0;) if (AT(s->at, AT(todo, i)).c[0] < 1e-6f) { first = AT(todo, i); break; } }
+        else for (uint32_t v = 0; v < s->at.n; v++) if (AT(from, v) != UINT32_MAX && (last == UINT32_MAX || rank(along_head(h, s, v)) < rank(along_head(h, s, last)))) last = v;
     }
-    last = UINT32_MAX;
-    for (uint32_t v = 0; v < s->at.n; v++) if (AT(from, v) != UINT32_MAX && (last == UINT32_MAX || rank(along_head(h, s, v)) < rank(along_head(h, s, last)))) last = v;
-    PUSH(m, back, last);
-    for (uint32_t v = last; AT(from, v) != v; v = AT(from, v)) PUSH(m, back, AT(from, v));
-    for (size_t i = back.n; i-- > 0;) PUSH(m, *out, AT(back, i));
+    for (uint32_t v = first; ; v = AT(from, v)) { PUSH(m, *out, v); if (AT(from, v) == v) break; }
     if (out->n < 8 || along_head(h, s, last) > beast_corner(h) + 0.1f)
         return rig_words(m, "the lips could not be parted: %zu places along them, the last %.2f of the head's length from its back", out->n, (double)along_head(h, s, last));
     return NULL;
@@ -179,9 +187,9 @@ static float rooted(const Inside *o, float s, bool low) {
     for (int j = 0; j < 5; j++) front = mostf(front, at_root(s, cheek(j, low), 0.054f));
     return front;
 }
+/// How far in each row is, in shares of the head, or of the way to the middle when over 1; how far from the line, of the room there is.
+static const float IN[ROWS][2] = {{0.012f, 0.03f}, {0.028f, 0.12f}, {0.034f, 0.62f}, {0.052f, 0.24f}, {0.070f, 0.70f}, {1.5f, 0.95f}, {2.f, 1.f}};
 static V3 inside_at(const Inside *o, size_t i, int k, bool low) {
-    // (how far in, in shares of the head, or of the way to the middle when over 1; how far from the line, of the room there is)
-    static const float IN[ROWS][2] = {{0.012f, 0.03f}, {0.028f, 0.12f}, {0.034f, 0.62f}, {0.052f, 0.24f}, {0.070f, 0.70f}, {1.5f, 0.95f}, {2.f, 1.f}};
     const BeastHead *h = o->h;
     float share_ = AT(o->share, i), front = beast_front(h), corner = beast_corner(h), t = front - 0.10f + (corner - 0.05f - (front - 0.10f)) * share_;
     V3 p = AT(o->at, i), d = sub(v3(0.f, t, beast_lips_at(h, t)), p);
@@ -195,10 +203,13 @@ static V3 inside_at(const Inside *o, size_t i, int k, bool low) {
     room = room * (0.35f + 0.65f * ease((1.f - share_) / 0.25f));
     return v3(q.c[0], q.c[1], m + (low ? -1.f : 1.f) * room * (IN[k][1] + (o->hunts && k == 3 ? 0.20f * root : 0.f)));
 }
-/// How much each goes with the jaw: as the skin beside it does.
-static float inside_goes(const Inside *o, size_t i, bool low) {
-    float on = 0.5f * ease((AT(o->at, i).c[1] - beast_corner(o->h)) / 0.14f);
-    return i + 1 == o->at.n ? 0.5f : low ? 0.5f + on : 0.5f - on;
+/// How much each goes with the jaw: as the skin beside it does, and the deeper it lies over the chin the more as the skin under it, which
+/// further back stays with the throat: a horse's opened jaw came down through that.
+static float inside_goes(const Inside *o, size_t i, int k, bool low, V3 q) {
+    float on = 0.5f * ease((AT(o->at, i).c[1] - beast_corner(o->h)) / 0.14f), own = i + 1 == o->at.n ? 0.5f : low ? 0.5f + on : 0.5f - on;
+    if (!low) return own;
+    float under = beast_of_jaw(o->h, beast_head_p(o->h, q.c[0], q.c[1], beast_outline(o->h, q.c[1]).bottom));
+    return own + (leastf(own, under) - own) * leastf(1.6f * SPOT(IN, k)[1], 1.f);
 }
 static uint32_t inside_put(Mem *m, Rind *s, MienMarks *marks, const BeastHead *h, V3 q, float jaw) {
     PUSH(m, s->at, beast_head_p(h, q.c[0], q.c[1], q.c[2]));
@@ -208,8 +219,9 @@ static uint32_t inside_put(Mem *m, Rind *s, MienMarks *marks, const BeastHead *h
 static void tri(Mem *m, Rind *s, uint32_t a, uint32_t b, uint32_t c) { PUSH(m, s->tris, (Tri){{a, b, c}}); }
 static bool thin(const Rind *s, Tri t) {
     if (t.v[0] == t.v[1] || t.v[1] == t.v[2] || t.v[0] == t.v[2]) return true;
-    V3 a = AT(s->at, t.v[0]);
-    return len(cross(sub(AT(s->at, t.v[1]), a), sub(AT(s->at, t.v[2]), a))) < 1e-12f;
+    V3 a = AT(s->at, t.v[0]), b = AT(s->at, t.v[1]), c = AT(s->at, t.v[2]);
+    // One wholly in the middle has its mirror's lying on it.
+    return (a.c[0] == 0.f && b.c[0] == 0.f && c.c[0] == 0.f) || len(cross(sub(b, a), sub(c, a))) < 1e-12f;
 }
 
 /// The skin parted along the lips' line, and the mouth behind it. A mark's `inside` then says how much a place goes with the jaw, its `lip`
@@ -267,7 +279,7 @@ const char *mouth_open(Mem *m, Rind *s, const BeastHead *h, MienCut *cut, Gums *
             for (size_t i = 0; i <= n; i++) {
                 V3 q = inside_at(&in, i, k, under);
                 if (i == 0 || k + 1 == ROWS) q.c[0] = 0.f;
-                uint32_t v = inside_put(m, s, marks, h, q, inside_goes(&in, i, under));
+                uint32_t v = inside_put(m, s, marks, h, q, inside_goes(&in, i, k, under, q));
                 PUSH(m, row, v);
             }
             if (k == 3) for (size_t i = 0; i <= n; i++) PUSH(m, *(under ? &out->low : &out->up), AT(s->at, AT(row, i)));

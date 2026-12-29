@@ -12,6 +12,7 @@ void body_raise(BodyMake *b, V3 at, V3 r, D3 rot, float h, bool both);
 void body_ridge(BodyMake *b, const V3 *points, size_t n, float wide, float h, bool both);
 V3 body_bone(SkelBones b, const char *name);
 float body_scale(SkelBones b);                                      // the size a trunk's flesh is made at
+V3 body_collar(SkelBones b, float t);                               // along the left collar bone of a modelled body, a little under its skin
 Fleshes body_pieces_of(Mem *m, const HumanRecipe *h, SkelBones b, StandKept *kept, unsigned threads);        // kept: may be NULL (kept.h)
 Fleshes body_pieces(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads);
 bool body_moulded(const HumanRecipe *h);
@@ -89,7 +90,7 @@ Spine spine_new(SkelBones b);
 V3 spine_height(const Spine *o, float z);                           // its middle at a height
 
 // ---- hang.c: which bones hold each point
-SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones b, Words names, V3s points, unsigned threads);
+SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones b, Words names, V3s points, Flags skull, unsigned threads);
 extern const char *const hang_HAND[6];                              // a hand's bones, by how their names begin
 void hang_even(Mem *m, SharesList hang, Tris tris, Words names, const char *const *bones, size_t many, int rounds, unsigned threads);
 typedef struct { V3 at; float r, wide; } HangRound;
