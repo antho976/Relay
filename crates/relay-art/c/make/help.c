@@ -177,6 +177,20 @@ static bool box_of(Star *s, const Mesh *m, void *to) {
 }
 static bool bounds(Star *s, const RShape *of, D3 corners[2]) { return made_now(s, of, "bounds", "art_query {\"bbox\": \"SM_X\"}, or art_adopt, which says size_m", box_of, corners); }
 
+static bool tris_of(Star *s, const Mesh *m, void *to) {
+    Tri3s *out = to; Mem own; mem_open(&own);
+    const Mesh cut = mesh_triangulate(&own, m);
+    for (size_t i = 0; i + 2 < cut.corners.n; i += 3) PUSH(STORE(s)->m, *out, (Tri3){{AT(cut.at, AT(cut.corners, i)), AT(cut.at, AT(cut.corners, i + 1)), AT(cut.at, AT(cut.corners, i + 2))}});
+    mem_close(&own);
+    return true;
+}
+static bool tops(Star *s, const RShapes *of, GoodsTops *out) {
+    Tri3s all = {0};
+    for (size_t i = 0; i < of->n; i++) if (!made_now(s, &of->p[i], "room.stock", "art_query {\"bbox\": \"SM_X\"}", tris_of, &all)) return false;
+    goods_tops(STORE(s)->m, &all, out);
+    return true;
+}
+
 typedef struct { D3 from, way; Xf *out; } Ray;
 static bool met_by(Star *s, const Mesh *of, void *to) {
     const Ray *r = to;
@@ -262,5 +276,5 @@ bool make_made(Star *s, RSpan *at, Text *why) {
 }
 Val make_over(Star *, Val, const Val *, const Native *), make_watery(Star *, Val, const Val *, const Native *), make_covering(Star *, Val, const Val *, const Native *);     // cover.c
 void make_laid(Star *s, Text name, Text like, RSpan span), make_covered(Star *s);
-const CallHelp make_help = {.render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

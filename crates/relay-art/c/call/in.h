@@ -128,6 +128,17 @@ Val call_kit(Star *s, CallKit k);
 Text call_kit_names(Star *s, const CallKit *k);               // of what it is, for a mistake
 const Text *call_kit_named(Star *s, const CallKit *k, Val mats);      // what each part is of, `mats` asked. NULL: told
 int call_piece_added(Star *s, Val self, Val first, const Val *a);   // star_room `added`
+
+// ---- what is built and put down with one call (room.c), and goods (goods.c)
+/// One asset of it, where it stands in the whole.
+typedef struct { Text mesh; Xf xf; const char *kind; Json props; } CallStood;
+typedef struct { CallStood *p; size_t n, cap; } CallSet;
+Text call_built_name(Bound *b);                                // "Table" is SM_Table
+Val call_built(Bound *b, const Val *a, size_t nth, CallSet made);     // put down where its `at`, the nth by place, says, and handed back
+const D3 *call_piece_bare(Star *s, Text name, Val v, uint32_t size, GoodsTops *tops, CallSet *made);
+int call_goods_added(Star *s, Val self, Val first, const Val *a);
+bool call_goods_built(Bound *b, Text name, Val v, CallSet *made);     // false: it is none
+Val call_ware(CALL_ARGS), call_stock(CALL_ARGS);
 RLayers call_adopted(Star *s, const RTexts *files);             // the look of models taken in from outside
 RTexture *call_texture_usual(Star *s, RSpan span);              // a.texture() with nothing said
 Val call_mat(Star *s, RLayers l);                              // a material of these coats

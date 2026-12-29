@@ -16,7 +16,7 @@ def like(o, name, color=None, kind=None, more=0, **k):
     w, d, a = years(o)
     if color != None: k["color"] = color
     if kind != None: k["kind"] = kind
-    return [tex.like(name, wear=min(1, w + more), dirt=min(1, d + more), age=min(1, a + more), seed=1 + (o["seed"] if seed == None else seed) % 50, **k)]
+    return [tex.like(name, wear=min(1, w + more), dirt=min(1, d + more), age=min(1, a + more), seed=1 + o["seed"] % 50, **k)]
 def pick(o, list_): return list_[int(o["rng"].random() * 7919) % len(list_)]
 def own(o, usual): return o["color"] if o["color"] != None else usual
 def words(o, *usual):
