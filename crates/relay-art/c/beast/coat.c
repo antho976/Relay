@@ -253,7 +253,7 @@ float beast_bare(const BeastHide *h, V3 p) {
     V3 q = mul(p, 1.f / h->size), e = beast_at_eye(d, q);
     float ball = beast_ball(d), lid = e.c[2] < 0.f || len(e) > 3.f * ball ? 0.f : ease(1.4f + beast_in_eye(d, q) / (ball * (d->of.ball < 0.045f ? 0.09f : 0.16f)));
     Row2 l = beast_leather(h, q);
-    return mostf(mostf(mostf(l.c[0], l.c[1]), lid), ease((0.009f - q.c[2]) / 0.006f));
+    return mostf(h->worn ? h->worn(h->tack, p) : 0.f, mostf(mostf(mostf(l.c[0], l.c[1]), lid), ease((0.009f - q.c[2]) / 0.006f)));
 }
 
 // ---- hair that hangs

@@ -4,6 +4,7 @@
 #include "make/forged.h"
 #include "forge/forge.h"
 #include "mech/mech.h"
+#include "beast/back.h"
 const char *forge_written(void *of, Mem *m, const char *text, double size, const char *font, double spacing, double align, double wide, void *out);     // forge/write.h
 
 const char *make_forged(void *writer, Mem *m, const RForged *f, MakeRobots *kept, Mem *long_, pthread_mutex_t *lock, unsigned threads, Mesh *out) {
@@ -20,6 +21,12 @@ const char *make_hatted(Mem *m, const RHat *h, V3s pts, V3 neck, const Mesh *wit
     Skull s;
     if (helm_skull(m, pts, neck, &s)) return "a hat needs a head: skin that hangs on the bone `head`";
     return !out ? NULL : hat_make(m, h, &s, pts, with, threads, out);
+}
+const char *make_saddled(Mem *m, const RSaddle *s, unsigned threads, Mesh *out) {
+    size_t cap = 0;
+    TackBack *back = mem_grow(m, NULL, &cap, 1, sizeof *back);
+    const char *why = NULL;
+    return beast_back_of(m, &s->on, threads, back, &why) ? tack_make(m, s, back, threads, out) : why;
 }
 const char *make_tied(void *writer, Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out) {
     return forge_tied(m, t, on, &(ForgeNeeds){.threads = threads, .of = writer, .written = forge_written}, out);

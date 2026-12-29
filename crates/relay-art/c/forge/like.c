@@ -37,6 +37,10 @@ static const char *of_name(const char *n) {
     return "leather";
 }
 const char *forge_like(Mem *m, const RShape *s, ForgeRobotLike *robot) {
+    if (s->is == SHAPE_SOLID && s->solid->is == SOLID_MODEL && s->solid->model->is == OP_SADDLE) {
+        static const char *const AS[9] = {"leather", "wool", "wool", "leather", "brass", "linen", "wood", "canvas", "leather"};
+        return s->solid->model->saddle->part < 9 ? AS[s->solid->model->saddle->part] : NULL;
+    }
     // A hat's part is what it is wherever `with` goes; one that was moved is not asked.
     while (s->is == SHAPE_SOLID && s->solid->is == SOLID_MODEL && s->solid->model->is == OP_HAT) {
         const RHat *h = s->solid->model->hat;

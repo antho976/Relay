@@ -215,7 +215,8 @@ LIST(HideLine, HideLines);
 /// A place of a line, and which way is over it.
 typedef struct { V3 at, over; } OverLine;
 LIST(OverLine, OverLines);
-typedef struct { BeastPlan plan; BeastHead head; float size; HideLines lines; OverLines crest; } BeastHide;     // size: metres at the withers; crest: what a mane grows along
+/// size: metres at the withers; crest: what a mane grows along; worn: how much of a place in metres lies under a saddle, 0 to 1 (back.h), NULL for none.
+typedef struct { BeastPlan plan; BeastHead head; float size; HideLines lines; OverLines crest; float (*worn)(const void *of, V3 p); const void *tack; } BeastHide;
 bool beast_hide(Mem *m, const RBeastRecipe *r, BeastHide *out, const char **why);
 float beast_fluff(const BeastHide *h, V3s at, Tris tris);            // how much of what lies under this skin is its coat
 BeastLie beast_lie(const BeastHide *h, V3 q, V3 n);                  // `q` in heights at the withers, as in all that say `q`

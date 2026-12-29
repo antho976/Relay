@@ -4,10 +4,11 @@
 #pragma once
 #include "call/forged.h"
 
-extern const char *const call_PLATE[45], *const call_ARMOR[23], *const call_HELMET[13], *const call_HAT[17], *const call_GUN[15], *const call_HOLD[5], *const call_RIG[3];
+extern const char *const call_PLATE[45], *const call_ARMOR[23], *const call_HELMET[13], *const call_HAT[17], *const call_SADDLE[12], *const call_GUN[15], *const call_HOLD[5], *const call_RIG[3];
 void call_plate(RFigureRecipe *f, Bound *b, RSpan at), call_armor(RFigureRecipe *f, Bound *b, RSpan at), call_helmet(RFigureRecipe *f, Bound *b, RSpan at);
 /// `on`: the body as cloth lies on it (star_figure `body_of`); NULL: there is none.
 void call_hat(RFigureRecipe *f, Bound *b, const RShape *on, RSpan at);
+void call_saddle(RFigureRecipe *f, Bound *b, RSpan at);
 void call_gun(RFigureRecipe *f, Bound *b, RSpan at);
 /// `hold(figure, weapon, ..)`: false when what it was given as a figure is none, before which its other mistakes are told.
 typedef RFigureRecipe *(*CallFigure)(Star *s, Val v);
