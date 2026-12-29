@@ -161,7 +161,7 @@ static void *hears(void *of) {
         pthread_mutex_unlock(&in->lock);
     }
 }
-/// The next one. What the last ones used goes back to the machine once nothing is asked for a while, and once more after a longer one.
+/// The next one. What the last ones used goes back to the machine once nothing is asked for a while, and after a longer one what is held for the next too.
 static int next_of(Post *in, GuardHead *h) {
     static const int PAUSES[] = {3, 100};
     pthread_mutex_lock(&in->lock);
@@ -172,7 +172,7 @@ static int next_of(Post *in, GuardHead *h) {
         until.tv_sec += PAUSES[i];
         int e = 0;
         while (!in->has && e != ETIMEDOUT) e = pthread_cond_timedwait(&in->more, &in->lock, &until);
-        if (!in->has) { mem_rest(); malloc_trim(0); }
+        if (!in->has) { if (i && in->s) service_light(in->s, true); else { mem_rest(); malloc_trim(0); } }
     }
     in->has = false;
     *h = in->h;
@@ -261,6 +261,7 @@ static void calls(Post *in, const char *shelf) {
         }
         close(file);
         mem_close(&m);
+        service_light(in->s, false);
     }
 }
 static void lines(Post *in, const char *root) {

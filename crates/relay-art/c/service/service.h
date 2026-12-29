@@ -79,6 +79,9 @@ bool service_is_stale(Service *s);
 Tree *service_ended(Mem *m, const char *why);
 const char *service_file_of(const Tree *req);                           // which recipe a request is of; NULL
 unsigned service_threads(Service *s);       // how many a call may have now
+/// Between two calls: gives back what is held for the next one, where that is more than HELD_MOST; `all`: whatever it is, for nobody has asked for long.
+void service_light(Service *s, bool all);
+#define HELD_MOST ((uint64_t)2 << 30)
 uint64_t service_resident(void);            // what this program has in the machine's memory and what those it started have, in bytes
 uint64_t service_resident_of(long pid);     // one process alone
 /// One at a time in this process and in those beside it, for what is read, changed and written again.

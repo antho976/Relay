@@ -14,6 +14,7 @@
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
 //                        there and cannot be opened is not taken for none; a file's stuffs are counted as its model has them
 //   test starts <n>      n daemons started at once, again and again: one serves, and the end of one takes nobody else's socket away
+//   test rests 1         what is held for the next call is given back, and the next has the same from the shelf
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
 //   test asks ..         what the daemon starts for each
 // run: calls 350
@@ -32,6 +33,7 @@
 // run: lean 1
 // run: alone 4
 // run: starts 16
+// run: rests 1
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
@@ -840,6 +842,43 @@ static void starts(int many) {
     mem_close(&m);
     printf("%d started at once, one of them serves\n", many);
 }
+static void rests(void) {
+    static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=1024)\na.done()\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 28});
+    put(fmt3(&m, root, "pot.star"), OF, sizeof OF - 1);
+    const Tree *ask = jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"build\",\"recipe\":\"pot.star\",\"root\":\"%s\"}", root)), &w);
+    Text said[2];
+    size_t held[2];
+    for (int i = 0; i < 2; i++) {
+        Mem own;
+        mem_open(&own);
+        Tree *a = service_handle(v, &own, ask, -1);
+        if (!jot_yes(jot_get(a, "ok"))) SAY("not made: %.*s\n", TREE_T(jot_text(&m, a, false)));
+        // How long it took is another each time.
+        static const char *const TIMES[] = {"ms", "eval_ms", "took_s", "cached"};
+        for (size_t k = 0; k < sizeof TIMES / sizeof *TIMES; k++) jot_drop(a, TIMES[k]);
+        const Tree *assets = jot_get(a, "assets");
+        for (size_t k = 0; assets->kind == JSON_LIST && k < assets->n; k++) for (size_t j = 0; j < sizeof TIMES / sizeof *TIMES; j++) jot_drop(assets->p[k].is, TIMES[j]);
+        said[i] = jot_text(&m, a, false);
+        mem_close(&own);
+        mem_most();
+        held[0] = mem_most();
+        service_light(v, true);
+        mem_most();
+        held[1] = mem_most();
+        if (held[1] > held[0] / 2) SAY("of %zu bytes that are held for the next call %zu are left\n", held[0], held[1]);
+    }
+    if (said[0].n != said[1].n || memcmp(said[0].p, said[1].p, said[0].n)) SAY("made again it is another:\n%.*s\n%.*s\n", TREE_T(said[0]), TREE_T(said[1]));
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    printf("nothing is held, and the same is made\n");
+}
 static void clay(unsigned threads) {
     static const struct { const char *tris; bool few; } OF[] = {{"tris=300", true}, {"tris=20000", false}};
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -986,6 +1025,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "lean")) lean();
     else if (!strcmp(argv[1], "alone")) alone(atoi(argv[2]));
     else if (!strcmp(argv[1], "starts")) starts(atoi(argv[2]));
+    else if (!strcmp(argv[1], "rests")) rests();
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;
