@@ -178,7 +178,9 @@ static Why hipped(Site *t) {
                 // Where the plan turns inward at one of its ends another eave comes to meet it.
                 bool left = in_(t, a + DX[(k + 1) % 4], b + DY[(k + 1) % 4]), right = in_(t, a + DX[(k + 3) % 4], b + DY[(k + 3) % 4]);
                 put_at(t, left && right ? P_EAVE_IN_BOTH : left ? P_EAVE_IN_LEFT : right ? P_EAVE_IN_RIGHT : P_EAVE, x, y, top, k + 2);
-                if (!in_(t, x + DX[(k + 1) % 4], y + DY[(k + 1) % 4])) put_at(t, P_EAVE_HIP, x, y, top, k + 2); continue; }
+                if (!in_(t, x + DX[(k + 1) % 4], y + DY[(k + 1) % 4])) put_at(t, P_EAVE_HIP, x, y, top, k + 2);
+                continue;
+            }
             // Both slopes end at that side, as high as each other.
             int32_t p = at[(k + 1) % 4], q = at[(k + 2) % 4], other = p;
             if (p != q || p == lo || k >= 2) continue;
