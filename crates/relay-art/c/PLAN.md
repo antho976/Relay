@@ -474,8 +474,8 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   -fshader-stage=compute`, which is on this PC (package shaderc) and is a tool of whoever builds, as the compiler is; what is built is kept beside its hash as now. File by file: a
   shader's pictures by the old words against those by the new. The bits will not all stay: another compiler orders sums otherwise, and naga
   puts checks round each list and each loop that GLSL leaves out (the card's robustBufferAccess2 stays on).
-- VK_LAYER_KHRONOS_validation is not installed here. With it, `RELAY_ART_GPU_CHECK=1 c/against.sh gpu` has all that is asked of Vulkan looked at; until
-  then gpu/test.c's own card, which is not there, looks at barriers, ends of lists and what is let go of.
+- Vulkan's own checker found nothing in 111 pictures by lavapipe (cloud/11.md; `c/gpu/checked.py <program>` does it again, 10 to 15 minutes); on a real
+  card it was never on: `pacman -S vulkan-validation-layers`, then the same. A barrier for all stages before every step is wider than needed: not measured.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
   "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.
 - A land of few points (`res` of 50 and less) with crags stops the Rust: `clamp(step * 6, (n - 1) * step * 0.12)` has its least over its most

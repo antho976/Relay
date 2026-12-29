@@ -44,6 +44,7 @@ typedef struct {
     Mem mem;
     void *lib;
     VkInstance all;
+    VkDebugUtilsMessengerEXT checker;            // null but with RELAY_ART_GPU_CHECK=1
     VkPhysicalDevice card;
     VkDevice own;
     VkQueue queue;
@@ -54,6 +55,7 @@ typedef struct {
     uint64_t most_room, most_bound, step;        // the largest buffer, the largest one a program reads, and what scratch begins at a multiple of
     uint32_t most_trees, most_faces;
     bool budgets;                                // the driver says how much memory is left
+    bool soft;                                   // it is all processor: nobody's desktop waits for it, and it takes its time
     VkSemaphore line;
     uint64_t sent, done;                         // numbers of pieces of work
     struct { VkCommandPool pool; VkCommandBuffer it; uint64_t after; } turn[VK_TURNS];
@@ -80,6 +82,8 @@ typedef enum { VK_LISTS, VK_TREES, VK_BACK } VkFor;    // what programs read and
 /// all processor too. `start`: null for the system's library, else another way in (the tests'). False: why there is none; nothing is left open.
 bool vk_open(Vk *v, bool any, PFN_vkGetInstanceProcAddr start, Wrong *w);
 void vk_close(Vk *v);
+/// How often Vulkan's own checker found fault since this program began: always 0 without RELAY_ART_GPU_CHECK=1, which turns it on.
+uint32_t vk_checked(void);
 bool vk_well(const Vk *v);
 void vk_fault(Vk *v, const char *how, ...) __attribute__((format(printf, 2, 3)));
 /// How much of its own memory the driver lets this program have, other programs' share off, and how much of that it has.
