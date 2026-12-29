@@ -7,8 +7,8 @@ a.add(axe)
 a.texture(forge.paint(axe, wear=.4), size=2048)
 a.done(lods=[.4, .12])
 ```
-Every one takes dress="plain"|"fine"|"ornate" (iron, bare wood; collars, langets, brass; gold let into steel, carving, stones), detail=1 times its
-triangles (.3 to 2), and what is named here, metres: after a kind its own long=, after an option what the kinds have. One too large
+Every one takes kind=, long= (after each kind its own), dress="plain"|"fine"|"ornate" (iron, bare wood; collars, langets, brass; gold let into steel, carving, stones), detail=1 times its
+triangles (.1 to 4), and what is named here, metres: after an option what the kinds have. One too large
 or small is answered with its limits.
 forge.axe  hatchet .4 bearded .72 francisca .44 broad 1.25 double .92 felling .84  edge, its height .09 to .27
   reach, haft to edge .1 to .19  thick, the haft .03  ground, its bevel .011 to .016  poll= flat hammer spike none  top= none cap spike
@@ -18,7 +18,7 @@ forge.hammer  war .68 maul 1.12 lucerne 1.75 mallet .95  head, its length .08, m
 forge.spear  leaf 2.05 winged 1.95 pike 3.4 javelin 1.3 trident 1.85  blade .13 to .34  wide .03 to .2  thick .03
 forge.halberd  halberd 2.05 poleaxe 1.75 glaive 2.1 partisan 2.05 bill 2  blade .19 to .52  wide .07 to .18
   spike .24 to .36, glaive, partisan 0  thick .032
-  both: foot= spike cap  all of these: haft= wood iron  wrap= leather cord wire none
+  spear, halberd: foot= spike cap  axe to halberd: haft= wood iron  wrap= leather cord wire none
 forge.dagger  rondel .285 stiletto .255 parrying .33 kris .34 bowie .25 karambit .115 (the blade)  wide .013 to .042
   thick .006 to .01  across, its guard .04 to .15  grip .11  wrap= wood leather cord wire
 forge.bow  longbow 1.82 flatbow 1.55 recurve 1.45 horse 1.18  brace, string to grip .18 to .2  wide .032 to .062
@@ -50,4 +50,4 @@ forge.rig(f, bow)
 f.texture(forge.paint(bow, trim="silver"), size=2048)
 f.done(lods=[.4])
 ```
-5,000 to 25,000 triangles; collide="hull" (one simple body) is usual.
+5,000 to 25,000 triangles; collide="hull" is usual.

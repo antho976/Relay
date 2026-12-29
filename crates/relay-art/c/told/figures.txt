@@ -11,7 +11,7 @@ f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)  from a .gl
 A place is a point, a bone's name, or a bone and how far from it as the body stands: "head+0,-0.1,0.05" goes and turns with the bone.
   In clips, pictures and effects "middle_01_l^0,0,.15" is that far off in the world's axes however the hand turns. f.at("hand_l") gives it as (x, y, z).
 
-A person ready made, skeleton and skin:
+A person, skeleton and skin:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet, hunch,
   face="", seed=0, tris=40000, brows=True)
   kind: human 1.75 child 1.28 elf 1.86 dwarf 1.32 goblin 1.15 orc 1.98 ogre 2.7 troll 3 giant 3.4 toon 1.6, its height untold (younger than 18: by age)
@@ -35,6 +35,7 @@ f.skin(age=62)  what a skin has on it, painted by texture(): pores, lines and ve
   turn= from across), drawn (skin tight round a hole size= wide). size, reach, long: metres.
   Places: all head face brow eyes nose cheeks lips chin ears scalp neck nape shoulders chest belly back flanks trunk arms elbows forearms hands knuckles
   palms seat legs thighs knees shins feet toes soles joints, or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].
+  All from skin() to crust() take both=True, the other side too, and seed=, another.
 f.stain("blood", at=["face", "chest"], much=.5)  what lies on skin and clothes, one call over another: blood spatter runs smear soaked
   wet sweat mud (the feet untold) grime dust; dead: the skin itself grey, marbled and waxy. reach= round a place on a bone. dry=.35 from 0 fresh
   to 1, turn= the way it flew or was wiped, from up; size=1 times (.2 to 8); color= is any other liquid; on=["Shirt"] these materials alone. At a maw(): round its rim.
@@ -42,12 +43,12 @@ f.ink("skull", at="spine_05:.4@25", size=.13)  a drawing laid on the skin at a p
   spiral wings flames tree cross; round the limb, size= its height: rings band zigzag wave thorns knot; an SVG path ("M0 0L..." filled), or
   text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
   its features, no at=: half eyes stripes tears hand brow bone. turn= as a clock's hand, color, much=1, worn=.25 (0 fresh 1 old),
-  glow=0 (to 5), both=True, on="Shirt" on that instead. Fine lines want size=4096
+  glow=0 (to 5), on="Shirt" on that instead. Fine lines want size=4096
 Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
-  put on them. On any skin, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn Bone):
+  put on them. On any skin, painted by themselves (or in texture(): Flesh Fang Eyeball Horn Bone; flesh= fang= ball= mat= call them otherwise):
   f.maw("spine_03:.35@0", teeth=26)  a mouth cut there with lip, gums, throat; as wide= high= deep= as fits, or metres; a slit by high=,
     turn=90 stands it up; long= bend=48 uneven=.5 missing=.06 rows=1 (to 4) are its teeth, tongue= metres, lip= its thickness, drawn=.6 how creased the skin round it is
-  f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, turn=0, both=False)  with lids
+  f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, turn=0)  with lids
   f.horn("temples", "horn", long, thick, bend, turn=0, lean, uneven=0)  horn .24 claw .032 spike .07 tusk .13 thorn .028 long; at brow temples crown (a pair), hands or feet
     (one on every finger or toe), or a place (one; both=True); bend=75 (300: a ring); turn: where it curves to, 0 up 180 down; lean=25 off upright; to="spine_05:.5@180", many=7 a row
   f.crust(["shoulders", "forearms", "brow"], "plates", much=.5, spikes=.3)  cracked bone growing out of the skin, each plate stiff as it bends;
@@ -97,8 +98,8 @@ f.wear(mat, bones, out=.008, soft=2, hide=True)  clothes cut from the body's own
   "spine" the whole back, "calf:0.75" the first three quarters. Not for dressed imports.
   Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True).
   Close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
-f.hat(kind, mat, trim=, tall, brim, band, tilt=0, lean=0, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)  on this head: toque fez top brimmed
-  witch beret beanie cap boater, of metal crown (points=3 to 40, gems=) circlet; kerchief, tied behind. trim: its band, cords and edges;
+f.hat(kind, mat, trim=, tall, brim, band, tilt=0, lean=0, swags=0, beads=, points, gems, gem=, front=, sides=, mats=, fine=1)  on this head: toque fez top brimmed
+  witch beret beanie cap boater, of metal crown (points=3 to 40, gems=) circlet; kerchief, tied behind. trim: its band, cords and edges; fine: times the triangles (.3 to 3), of shoes and gloves too;
   swags=6: strings of beads round it; front= and sides= kits:
   f.hat("toque", "Satin", trim="Red", beads="Gold", swags=6, front=forge.ornament("crest", size=.12), sides=forge.tassel(), mats={"Metal": "Bronze"})
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)

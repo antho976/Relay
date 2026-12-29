@@ -1,37 +1,37 @@
 More for a solid (art_spec("solids")). On many: at=, rot=, seg= its sides, closed=True a ring, bev= edges rounded, metres.
-Copies. s.array(n, step, rot, scale)   rot, scale add up; n=(nx, ny, nz), step=(dx, dy, dz): a grid
-  s.around(n, axis="z", r=0, turn=360, rise=0, face=True)   r moves each out first; rise climbs
-  s.along(path, n | every, twist, scale, up)   x along it, z up; twist, scale: numbers or lambda t: (t 0 to 1); face=False: not turned
-  s.mirror("x", weld=True, keep="+")   that half and its image as one
-  s.scatter(on, n | density, gap, by, seed, turn=360, lean=0, scale=(.8, 1.2), sink=0, slope=(0, 180), align=1, overlap=False)   density: a square metre;
-    gap: metres between; by: a field, where; slope: how steep; align=0 upright   solid.scatter([a, b], on, ..)   several kinds
-  s.rivets(every=.05, r=.006, inset, side="all", how="dome", head=solid, within)   only the rivets, along the rims of flat faces; corners=True: just there,
-    fill=True: all over   how: dome flat cone pyramid nail hex screw
+Copies. s.array(n, step, rot, scale)  rot, scale add up; n=(nx, ny, nz), step=(dx, dy, dz): a grid
+  s.around(n, axis="z", r=0, turn=360, rise=0, face=True)  r moves each out first; rise climbs
+  s.along(path, n | every, twist, scale, up)  x along it, z up; twist, scale: numbers or lambda t: (t 0 to 1); face=False: not turned
+  s.mirror("x", weld=True, keep="+")  that half and its image as one
+  s.scatter(on, n | density, gap, by, seed, turn=360, lean=0, scale=(.8, 1.2), sink=0, slope=(0, 180), align=1, overlap=False)  density: a square metre;
+    gap: metres between; by: a field, where; slope: how steep; align=0 upright  solid.scatter([a, b], on, ..)  several kinds
+  s.rivets(every=.05, r=.006, inset, side="all", how="dome", head=solid, within)  only the rivets, along the rims of flat faces; corners=True: just there,
+    fill=True: all over  how: dome flat cone pyramid nail hex screw
 Paths (lists of points): path.spline(pts, closed) .even(pts, n | every) .round(pts, r) .length(pts) .hang(a, b, slack=.1) .svg(d, size)
-  .arc(r, a0, a1) .circle(r, n=48) .helix(r, h, turns, r2)   n=: points
+  .arc(r, a0, a1) .circle(r, n=48) .helix(r, h, turns, r2)  n=: points
   Glass wants path.spline(pts, 48, fair=True) and seg=128, or its shine has corners
-Along a path. solid.sweep(section, path, size, scale, twist, cap=True, up, bend)   section: points (x right, y up) or a name; scale=lambda t: 1 - t: a horn
-  round square diamond hexagon half_round blade strap angle channel tee i_beam rail gutter   to its left, foot on it: ogee cove ovolo bead crown
+Along a path. solid.sweep(section, path, size, scale, twist, cap=True, up, bend)  section: points (x right, y up) or a name; scale=lambda t: 1 - t: a horn
+  round square diamond hexagon half_round blade strap angle channel tee i_beam rail gutter  to its left, foot on it: ogee cove ovolo bead crown
   skirting architrave step
-  solid.rope(path, r, strands=3, pitch, bound=False) .braid(path, r, strands=3, pitch)   pitch: metres a turn
-  solid.chain(path, wire, how="oval", length, width, turn=90)   or round square stud; a link: 5 by 3.5 wires
-Parts, up from z = 0. solid.bolt(r, l, head="hex", thread, pitch)   or square round socket eye; its head under that; thread: metres cut
+  solid.rope(path, r, strands=3, pitch, bound=False) .braid(path, r, strands=3, pitch)  pitch: metres a turn
+  solid.chain(path, wire, how="oval", length, width, turn=90)  or round square stud; a link: 5 by 3.5 wires
+Parts, up from z = 0. solid.bolt(r, l, head="hex", thread, pitch)  or square round socket eye; its head under that; thread: metres cut
   .nut(r, h, sides=6, pitch) .thread(r, h, pitch, deep) .spring(r, h, turns=8, wire, r2) .rivet(r, how)
-  .gear(teeth, module, t, hole, spokes, helix, ring=False)   two of one module run (teeth1 + teeth2) * module / 2 apart; ring: teeth inside
-  .grille(w, h, cell, wall, t, how="hex", rim)   or square round diamond slots   .svg(d, size, t)   size: longest side
-  .text("Inn", size=.1, t=.012, font="serif"|"sans"|"runes", align="centre", spacing=1)   to add or to cut; stands on y = 0; mid=True:
+  .gear(teeth, module, t, hole, spokes, helix, ring=False)  two of one module run (teeth1 + teeth2) * module / 2 apart; ring: teeth inside
+  .grille(w, h, cell, wall, t, how="hex", rim)  or square round diamond slots  .svg(d, size, t)  size: longest side
+  .text("Inn", size=.1, t=.012, font="serif"|"sans"|"runes", align="centre", spacing=1)  to add or to cut; stands on y = 0; mid=True:
     round it, as one letter is; wide=.11: runes' strokes; tube=.012: neon along its outlines
-Faces. s.inset(by, deep, side="all") s.extrude(by, side="top", inset)   side: top bottom front back x -x sides all, or a direction
-  s.greeble(size, side, share=.85, high, inset, seed)   only the parts   within=[corner, corner]
+Faces. s.inset(by, deep, side="all") s.extrude(by, side="top", inset)  side: top bottom front back x -x sides all, or a direction
+  s.greeble(size, side, share=.85, high, inset, seed)  only the parts  within=[corner, corner]
   s.grooves(every | at=[..], axis="z", w=.004, deep)
-Form. a.blend(b, r=.05, fine)   melted together, edges kept elsewhere   s.offset(by, fine)   fine: metres a cell; tris=
-  s.follow(path, axis="x", fit, up)   bent along it, fit=True: as long as it   s.wrap(on, offset=0, way=(0, 0, -1))   laid on another's skin
-  s.lattice(lambda x, y, z: (dx, dy, dz), n=4)   x y z 0 to 1 across it
-Mesh. s.remesh(edge, sharp=35)   even triangles   s.remesh(voxel=.01, tris)   one closed skin over anything
-  s.mend(weld, loose=.02, close=True)   a file's holes, turned faces, bits under a share of it
-  s.fit(size | height, pivot="base"|"centre"|"corner"|"keep", up="z")   up: what is up in it now
-  s.trim(v0, v1, along="x")   UVs in a band of a trim sheet   s.bounds()   ((x, y, z), (x, y, z))
-a.done(collide="convex", hulls=8)   "box" "ball" "capsule" cost a game least
+Form. a.blend(b, r=.05, fine)  melted together, edges kept elsewhere  s.offset(by, fine)  fine: metres a cell; tris=
+  s.follow(path, axis="x", fit, up)  bent along it, fit=True: as long as it  s.wrap(on, offset=0, way=(0, 0, -1))  laid on another's skin
+  s.lattice(lambda x, y, z: (dx, dy, dz), n=4)  x y z 0 to 1 across it
+Mesh. s.remesh(edge, sharp=35)  even triangles  s.remesh(voxel=.01, tris)  one closed skin over anything
+  s.mend(weld, loose=.02, close=True)  a file's holes, turned faces, bits under a share of it
+  s.fit(size | height, pivot="base"|"centre"|"corner"|"keep", up="z")  up: what is up in it now
+  s.trim(v0, v1, along="x")  UVs in a band of a trim sheet  s.bounds()  ((x, y, z), (x, y, z))
+a.done(collide="convex", hulls=8)  "box" "ball" "capsule" cost a game least
 ```
 a = Asset("SM_WellHead")
 a.add(solid.cyl(.5, .7, at=(0, 0, .35), seg=48).grooves(every=.14, w=.01).cut(solid.cyl(.38, 2, seg=48)), "Stone")

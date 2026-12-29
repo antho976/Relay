@@ -1,4 +1,4 @@
-Plates and ornament. In this order: body, what is worn under, armour, then cloth over it (cloth.tabard(.8, on=f) falls on the plates).
+In this order: body, what is worn under, armour, then cloth over it (cloth.tabard(.8, on=f) falls on the plates).
 ```
 f = Figure("SK_Knight")
 f.human(height=1.8)
@@ -9,7 +9,7 @@ f.texture(tex.body(f) | {"Mail": tex.like("mail"), "Strap": tex.like("leather"),
   "Plate": tex.like("steel").add(tex.engrave(border=["line", "beads"], size=.08, line=.0035))}, size=2048)
 f.done(tris=120000)
 ```
-f.armor(pieces, mat, trim=, strap="Strap", without=[..], every=, under=, and any number of plate() below, for all of them)
+f.armor(pieces, mat, trim=, strap="Strap", without=[..], every=, under=, and plate()'s out thick rim roped border step cusp straps rivets head stiff keel flutes flute fine hide, for all)
   sets: full (no belt, helm, mask) torso arms legs light (breastplate backplate belt vambrace greave). Pieces: gorget breastplate backplate plackart faulds belt
   tasset rerebrace vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim: rolled edges, rivets, buckles.
   Of lames the great one and the outermost are trimmed; every=True: all.
@@ -22,7 +22,7 @@ f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold=
   along: places its line runs through, inside the limb, upper end first: "bone", "bone:0.4" (that far along it), "bone+x,y,z".
     One place alone is the middle of a ball (a helm), up= its pole. over: bones whose skin it goes over. above: plates under it.
   hold: a bone, {bone: share}, or (first lame's, last lame's). Lames never bend; each hangs by its own share.
-  Untold, of your own (the pieces have theirs); metres, degrees; one too large or small is answered with its limits:
+  Untold, of your own (the pieces have theirs); metres, degrees:
   face=(0, -1, 0) the way its middle looks  arc=180 round (360 meets itself)  reach=(0, 1) shares of the line it covers, past 0 or 1 too;
     on a ball degrees from the pole  out=.008 off the SKIN, not the cloth: over clothes add theirs (f.wear(out=) and thickness)  thick=.0022
   rim=.003 rolled edge (0: none), roped=0 (.35: twisted)  border=0 (.01) a band along its edges beaten down by step=.0012 (ornament keeps to it)
@@ -44,7 +44,7 @@ f.wear(name, bones, folds=1, fabric="cotton", seams=, crease=, fine=1)  folds: 0
 f.panel(name, mat, outline, trim=, layers=1, step=.012, thick=.0025, rim=.004 (0 without trim), out=.0005, inset=0, both=, stiff=.5, fine=.007)  a raised piece
   inside a closed line of places, "bone:along@degrees from the front", "!" after one for a sharp corner; layers (to 8): smaller ones on it, step in.
   Two rings, f.ring("lowerarm_l:.6") + f.ring("lowerarm_l:.9"), are a band all the way round. rim: a rolled edge of trim.
-f.cord(mat, lines, wide=.005, high=.0025, both=)  raised piping: f.seams(..), f.line(..), f.ring(..) or places
+f.cord(mat, lines, wide=.005, high=.0025, both=, fine=)  raised piping: f.seams(..), f.line(..), f.ring(..) or places
   f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"],
     trim="Gold", layers=2)
 Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
@@ -65,6 +65,7 @@ tex.engrave(family="acanthus", how="etched", metal="gold")  layers for .add() on
   how: etched (its ground sunk and matted, the drawing level with the plate) raised cut (grooves in the metal itself, black in the bottom; metal= lines them)
     inlaid (flush) pierced (through: the material is a mask)  deep= metres, else by line
 tex.engrave(fill="filigree", border=["line"], centre=None, size=.05, line=.0016, wide=.012, gap=.004, round=0, high=, seed, rise=, rough, shade, glow)  metres; how="raised"
+  round: the centre's radius, 0 by the panel; high: where on the panel it sits, 0 its foot, 1 its top
   the same on every panel; on a blade it keeps to the field by the guard, and of line + beads small plates have the line (every=True: all)
   fill: filigree vine scales lattice rays knot damask flutes plain  centre: sun rose cross star lily eye moon knot
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
@@ -79,6 +80,6 @@ f.seams(names...)  on both sides: suit bodice sleeves legs head, or centre_front
 f.line(["spine_05@50", "spine_02@34!", "pelvis+0,0,-.05@10"], both=True)  your own: bone, :how far along it, @degrees round it; "!" a corner
   (0 front, 90 outside, 180 behind, less than 0 inside)  f.ring("calf_l:.3", tilt=.02, turn=0, both=True)  right round
   All of them go wherever a line does: tex.line, tex.seam, tex.stitch, tex.engrave(along=). + joins them.
-solid.openwork(across or outline, t, hole=, fill=, border=["line"], centre=, size, line, tris=48000)  cut right through: a halo, a grille, a crown band
+solid.openwork(across or outline, t, hole=, fill=, border=["line"], centre=, size, line, wide, gap, round, high, seed, tris=48000)  cut right through: a halo, a grille, a crown band
   halo = solid.openwork(.5, .006, hole=.36, border=["line"], size=.05, line=.003, rot=(90, 0, 0)); f.add(halo, "Gold", at="head+0,.1,.12")
 A line needs two pixels: finer than line=.0035 on a whole body needs size=4096; the build's notes say when it is too fine.

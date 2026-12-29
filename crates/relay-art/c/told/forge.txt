@@ -1,4 +1,4 @@
-Swords, scabbards, hinges, hasps, handles, keyhole plates, and what holds one part to another. Each is a kit: a.add(kit)
+Swords, scabbards, hinges, hasps, handles, keyhole plates, and what holds parts together. Each is a kit: a.add(kit)
 or f.add(kit, at=...) puts in all its materials; mats={"Iron": "Black"} renames them, kit.move(at=, rot=, scale=) moves it whole. Unpainted
 it looks like its stuff. Fittings lie on a wall that looks to -Y, their back at y=0: .move(rot=(0,0,180)) for the
 other side, rot=(-90,0,0) for one lying on top. Metres and degrees; a number too large or small is answered with its limits.
@@ -23,14 +23,14 @@ forge.blade(kind, long=.15)  one of them: horn thorn leaf flame sickle feather c
 forge.medallion(size=.06, chains=3, drop=.09, crescent=True, gem="round")  a star in a disc, a crescent under it, chains: at="pelvis@75" hangs it (Metal Gem)
 forge.tassel(size=.08)  under its bead; hangs the same way, or f.hat(sides=forge.tassel()) (Thread Bead)
 forge.hinge(kind)  strap (a spade end) .22 by .042, butt .035 by .07, leaf .07 by .055: long= wide= thick= open=0 knuckles=5. The pin along X at z=0.
-forge.hasp(long=.075, wide=)  its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it (lock none)
+forge.hasp(long=.075, wide=, thick=)  its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it (lock none)
 forge.handle(kind)  drop ring bail (stands up: a lantern, a pail) bar (fixed) leather (padded, on brackets: a case; Steel Leather Thread); wide=.13 from eye to eye
   (ring .08), bar= its radius, open=0
-forge.keyhole(wide=.055, tall=)  a shield with a raised rim and a hole a key goes through. These fittings: Iron, and Brass for pins and trim
+forge.keyhole(wide=.055, tall=, thick=)  a shield with a raised rim and a hole a key goes through. These fittings: Iron, and Brass for pins and trim
   head= of what holds them: beaten (a round hammered nail) dome rose square slot (a screw) hex flat
 forge.dial(r=.04, name="", scale=(0, 100, 10), reads=63)  strokes and numbers behind glass, a needle (Case Face Ink Needle Glass); minor=5 strokes between, sweep=270, deep=
 forge.clock(r=.08, time=(10, 9))  bezel, ring of hours (numbers="roman"|"plain"), hands, domed glass, name=, deep= (Brass Face Ink Needle Glass)
-forge.knob(kind, r=.014, name, scale=(0, 10, 1), reads=3)  fluted knurled pointer wing, high=; scale and name printed on the panel (Knob White)
+forge.knob(kind, r=.014, name, scale=(0, 10, 1), reads=3, minor=, sweep=)  fluted knurled pointer wing, high=; scale and name printed on the panel (Knob White)
 forge.switch(name, up=True, r=.005)  a toggle (Steel White)  dials, knobs and switches look to -Y from a panel at y=0; font= sans serif runes
 forge.chimney("onion", r=.055, high=.13)  a lamp's glass (tube globe), its lips beads, in a gallery at z=0 with prongs=4 springs and a ring over it (cap=False: none; Glass Brass)  thick=
 forge.burner(r=.03, flame=.033, knob=.06)  what that stands on: collar, cup, wick, flame, the knob that turns the wick (-Y) (Brass Wick Flame)

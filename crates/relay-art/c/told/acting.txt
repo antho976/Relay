@@ -1,5 +1,5 @@
-Hands that hold, and a body that acts: sized to the body and its weight, wind-up and settle in it. Acts one after another on a
-clip are one performance; it needs no length; c.reach(), c.layer(), c.keys(add=True) lie on top.
+Hands that hold, and a body that acts, sized to it and its weight, wind-up and settle in it. Acts one after another on a
+clip are one performance, which needs no length; c.reach(), c.layer(), c.keys(add=True) lie on top.
 
 HANDS  f.grip("hand_r")  closed on what hangs at that hand (f.add(sword, "Steel", at="grip_r")) in EVERY clip: its handle brought into
     the palm, fingers closed on it. f.grip("hand_l", "grip_r"): the other hand on the same thing.
@@ -16,7 +16,7 @@ ACTS  all take seconds= hold=0 (s its last pose stays) power=1 stance= style= se
   c.look(way=60, up=10) or look(at=(x, y, z))  eyes, head, chest in turn. way=, here and below: front left back_right .. or degrees to the left
   c.strike("slash")  slash backhand overhead thrust rising | jab punch hook uppercut kick roundhouse knee bash. at=(x, y, z) is hit there:
     it steps, turns and bends as it must; hand="hand_l"; several in a row are a combo
-  c.block()  high right left low arms shield: the stance's own untold  c.dodge("hop", way="left", far=2)  hop step roll duck slip; far=, high= metres
+  c.block("high")  right left low arms shield; untold the stance's own  c.dodge("hop", way="left", far=2)  hop step roll duck slip; far=, high= metres
   c.jump(high=.5, far=2, way=)  real gravity; part="start" | "loop" | "land"  c.hurt("left", power=1, far=)  where from; below .7 a flinch, 2 thrown back; kind="head"
   c.fall("back", side="hand_l")  back front side knees
   c.gesture("wave")  wave point bow nod shake shrug cheer clap beckon salute pray talk think laugh cast throw pick place lift set_down push pull drink
@@ -29,16 +29,16 @@ ACTS  all take seconds= hold=0 (s its last pose stays) power=1 stance= style= se
   c.walk(1.4, way="left", style="tired", stance="sword")  feet that way, face ahead
   On four legs: idle look hurt fall, strike("bite" | "claw"), strike("pounce", far=, high=), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff");
     walk() trots, and gallops above about 1.6 * sqrt(9.81 * leg) m/s
-FACE  f.eyes()  before done(): eye bones, and all face shapes on a human(). Acts then blink, wince and look. much=1 (0 to 5)
-  c.express("anger", start, end, much=, fade=.25)  joy smile smirk sad anger fear surprise disgust pain effort doubt tired
-  c.say("Hold the GATE!", start)  or say(sounds=[(0, "HH"), (.08, "AH"), ..]) (ARPAbet)  c.eyes(at="hand_r", start, end)  c.blink(start, end)
-POLISH  on the clip so far, or start=, end=, fade=.15, bones=[..], any clip
-  c.overlap(1)  nothing arrives at once (to 5)  c.exaggerate(1.3)  1 as it is, to 3  c.arcs()  kinks out of a hand's way (to 8)  c.alive()  holds breathe (to 5)
-  c.beat(at=, stop=.07)  hit-stop at its hit: .05 a slap, .12 a hammer  c.ease("in" | "out" | "both", 0, .4)  slow start, end in the same time
+FACE  f.eyes()  before done(): eye bones, and all face shapes on a human(). Acts then blink, wince and look. These take start, end, much=1 (0 to 5), seed= (say: none)
+  c.express("anger", fade=.25)  joy smile smirk sad anger fear surprise disgust pain effort doubt tired
+  c.say("Hold the GATE!", start)  or say(sounds=[(0, "HH"), (.08, "AH"), ..]) (ARPAbet)  c.eyes(at="hand_r", fade=.1)  c.blink()
+POLISH  on any clip as it is so far, or from start= to end=, fade=.15; bones=[..]: those alone (alive, ease: all)
+  c.overlap(1)  nothing arrives at once (to 5)  c.exaggerate(1.3)  1 as it is, to 3  c.arcs()  kinks out of a hand's way (to 8)  c.alive(1)  holds breathe (to 5; seed=)
+  c.beat(at=, stop=.07)  hit-stop at its hit: .05 a slap, .12 a hammer  c.ease("in" | "out" | "both", 0, .4, much=1)  slow start, end in the same time, no fade
   c.cue("whoosh", .3, long=, bone=)  told to the game  c.copy("Guard", at=0, bones=["spine_01"], start, end, much=1)  a pose of an earlier clip
   f.clip("Jog", loop=True).blend("Walk", "Run", .5)  feet in step  c.then("Idle", fade=.3)  led over; a foot that must stand elsewhere steps
     A loop on its spot (idle, guard) is only led into; whole=True plays it through
-A SET  f.locomotion(walk=1.4, run=4 (None: none), ways=8 | 4 | 1, stance=, style=, name="Sword_", root=False, starts=True, turns=True, jump=True)
+A SET  f.locomotion(walk=1.4, run=4 (None: none), ways=8 | 4 | 1, stance=, style=, name="Sword_", root=False, starts=True, turns=True, jump=True, seed=)
   Idle, Walk and Run and _FL _L _BL _B _BR _R _FR in step, _Start _Stop, Turn_L90 .. R180, Jump_Start _Loop _Land; manifest.json
   `blend_spaces` has each one's speed and direction
 IN THE GAME  manifest.json and the .glb have `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues

@@ -6,7 +6,7 @@ ask/, fx/, effect/)? names.sh runs it. Said, and an end of 1:
   no longer: ..              a line of LEFT or LATER that is not so any more: take it out (told only, no wrong end)
 `asked.py tree rock` shows what world.tree(), world.rock() and every other of those names takes, with what is usual where that stands in the code as a number or a word;
 `asked.py usual` lists where a topic's signature says another one. An option counts as told where a line names its call, or in the lines set in under
-it, or in a line for all calls of a topic ("All take ..", ".. go with all of them", "On many: .."). Words that are English too (at, on, by) count only as `at=` or inside the call's brackets."""
+it, or in a line for all calls of a topic ("All take ..", ".. go with all of them", "On many: .."), in a line EVERY gives to several calls, or beside the call AS says it is like. Words that are English too (at, on, by) count only as `at=` or inside the call's brackets."""
 import glob, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 C = os.path.dirname(HERE)
@@ -125,6 +125,8 @@ def named(whose, name):
     if whose == "": return re.compile(rf"(?<![\w.]){name}\b(?=\(|\b)" if len(name) > 4 else rf"(?<![\w.]){name}\(")
     if whose in SPACES: return re.compile(rf"\b{whose}\.(?:\w+, \.|)?{name}\b|(?<=[ (]) ?\.{name}\(")
     if whose in ("a", "f", "p"): return re.compile(rf"\b{whose}\.{name}\b|(?<![\w)])\.{name}\(")
+    # strike("bite") alone too, where what goes before it is said once.
+    if whose == "a_clip": return re.compile(rf"(?<!\b[apf])\.{name}\b|(?<![\w.]){name}\(")
     return re.compile(rf"(?<!\bsolid)(?<!\btex)(?<!\bworld)(?<!\broom)(?<!\bforge)(?<!\bcloth)(?<!\bpath)(?<!\ba)(?<!\bf)\.{name}\b")
 def deep(line): return len(line) - len(line.lstrip())
 def entries(text, name, how):
@@ -146,9 +148,22 @@ def for_all(text):
             if deep(lines[k]) <= deep(l): break
             out.append(lines[k])
     return "\n".join(out)
+def shared(topic, text, whose, name):
+    """The lines a topic has for several calls at once (EVERY), where this is one of them."""
+    out = []
+    for t, line, names in EVERY:
+        if t != topic or not {name, whose + "." + name} & set(names.split()): continue
+        lines = text.split("\n")
+        for i, l in enumerate(lines):
+            if line not in l: continue
+            out.append(l)
+            for k in range(i + 1, len(lines)):
+                if deep(lines[k]) <= deep(l): break
+                out.append(lines[k])
+    return "\n".join(out)
 def said(option, where):
     if option not in ENGLISH: return re.search(rf"(?<![\w.]){option}(?!\w)", where) is not None
-    return re.search(rf"(?<![\w.]){option}=|[(,\[|] ?{option}(?= ?[,)|\]])|^ *{option}\b|(?<= ){option} \d|\b{option}(?=  )", where, re.M) is not None
+    return re.search(rf"(?<![\w.]){option}=|[(,\[|;] ?{option}(?= ?[,)|\]]| \()|[,;] {option} (?=-?\.?\d)|^ *{option}\b|(?<= ){option} \.?\d|(?<=  ){option}, |\b{option}(?=  )", where, re.M) is not None
 def brackets(text):
     """Every call in a text with what stands in its brackets: (who it is of, name, parts)."""
     last, was = "", 0
@@ -214,9 +229,13 @@ def main():
             k = 0
             while k < len(ps) and ps[k] and not re.match(r"\w+ ?=(?!=)", ps[k]): k += 1
             for w in fits(all_, of, dot, n): shown[w, n] = max(shown.get((w, n), 0), k)
+    bad += [f"no such line: {t}.txt has none with {line!r}, which EVERY says it has for {names}" for t, line, names in EVERY if line not in text[t]]
+    for a, b in AS.items(): shown[a] = max(shown.get(a, 0), shown.get(b, 0)) if a[0] == "a_sim" else shown.get(a, 0)
     untold, every = {}, {t: for_all(x) for t, x in text.items()}
     for (w, n), c in all_.items():
         how = named(w, n); where = "\n".join(entries(x, n, how) + "\n" + (every[t] if how.search(x) else "") + (x if n in ABOUT.get(t, "").split() else "") for t, x in text.items() if n in x)
+        where += "\n" + "\n".join(shared(t, x, w, n) for t, x in text.items())
+        if (w, n) in AS: where += "\n" + "\n".join(entries(x, AS[w, n][1], named(*AS[w, n])) for x in text.values())
         for o in c["takes"][shown.get((w, n), 0):]:
             if not said(o, where): untold.setdefault((w, n), []).append(o)
     for who, names in keys.items():
@@ -253,7 +272,24 @@ def main():
     print(f"asked: {len(all_)} calls, {sum(len(c['takes']) for c in all_.values())} options, {len(left)} of them left out on purpose or not looked at yet") if not bad else None
     return bool(bad)
 # A topic that is all about a call or two: what stands anywhere in it is told of them.
-ABOUT = {"materials": "material", "sky": "sky", "covers": "cover"}
+ABOUT = {"materials": "material", "sky": "sky", "covers": "cover", "hair": "hair groom", "guns": "gun"}
+# (topic, words of a line in it, the calls that line and what is set in under it is for). A line that goes is named.
+EVERY = [
+    ("acting", "ACTS  all take", "idle look strike block dodge jump hurt fall gesture stance"),
+    ("acting", "FACE  ", "express say eyes blink"), ("acting", "POLISH  ", "overlap exaggerate arcs alive ease copy"),
+    ("moving", "loop=True: ", "stairs climb swim fly"), ("moving", "Else once, ", "stairs climb swim fly"), ("moving", "CLIMB  ", "climb"),
+    ("clay", "these take join=", "ball limb flap meld"), ("clay", "both=True (its", "ball limb flap"), ("sculpt", "On clay too", "limb draw strokes tufts"), ("adopt", "skin=True", "adopt"),
+    ("figures", "both=True, the other side too", "skin stain ink maw eye horn crust"), ("figures", "Eyeball Horn Bone;", "maw eye horn crust"),
+    ("armour", 'on="Helm"', "panel cord"),
+    ("weapons", "Every one takes", "axe mace hammer spear halberd dagger bow arrow crossbow staff shield"), ("weapons", "axe to halberd:", "axe mace hammer spear halberd"),
+    ("weapons", "spear, halberd:", "spear halberd"),
+    ("forge", "high= times", "ornament wing medallion tassel blade"), ("forge", "head= of", "hinge hasp handle keyhole"), ("forge", "font= sans", "dial clock knob switch nameplate"),
+    ("physics", "Mass comes", "add drop pile physics.scatter settle chain necklace"), ("physics", "  all: ", "drop pile physics.scatter settle"), ("physics", "  all but settle: ", "drop pile physics.scatter"),
+    ("physics", "holds_at=", "chain necklace"),
+]
+# What is told of the second is so of the first, and the topic says so.
+AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid", "tufts"): ("a_solid", "strokes"), ("tex", "ornament"): ("tex", "engrave"), ("solid", "openwork"): ("tex", "engrave"),
+    ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge")}
 # Words before = that are no option of a call.
 WORDS = set("x y z slides turns stones v f c".split())        # v, f, c: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
@@ -272,120 +308,21 @@ solid.tube: bend cap closed  # as an Asset's
 solid.scatter: density by seed turn lean sink overlap  # as a solid's own scatter, one line above it
 solid.blend: of r fine tris  # a.blend(b, ..) with all of them in one list
 a.*: grain uv wear_all offset uvscale  # core.txt: every shape takes them
+an_rng.uniform: a b  # Python's own, core.txt
+an_rng.randint: a b
+an_rng.gauss: mu sigma
+an_rng.choice: items
+a_sim.ground: breaks push spin start mass made_of  # refused: it does not move
+cloth.tabard: from  # another word for top
+f.add: uv uvscale wear_all  # as every shape, core.txt
+f.fat: both  # a human()'s skin is one half and its mirror: False is refused
+forge.paint: gun  # what is painted, the first
+f.cap: rot  # taken and not read: a bar has its two ends
+an_xf.then_after: inner  # shapes and kits have at, rot and .move()
+physics.settle: n at on wide rot tumble spin kind  # taken and not read: it lets go of what stands there
 a.sheet: back  # refused by every sheet: the call looks at it for none
 """
-# Not told and not looked at yet: a gap to close, of the topics from figures on. Take a line out when its topic has it.
+# Not told and not looked at yet: a gap to close. Take a line out when its topic has it.
 LATER = """
-a_clip.alive: much seed start end fade
-a_clip.arcs: much bones start end fade
-a_clip.blink: seed much
-a_clip.block: seconds hold power style seed start kind
-a_clip.climb: wide travel
-a_clip.copy: fade
-a_clip.dodge: seconds hold power style seed start
-a_clip.ease: much
-a_clip.exaggerate: bones start end fade
-a_clip.express: seed
-a_clip.eyes: fade seed much
-a_clip.fall: seconds hold power stance style seed start
-a_clip.fly: start stop travel
-a_clip.gesture: seconds seed start
-a_clip.hurt: seconds hold stance style seed start
-a_clip.idle: hold power style start seed
-a_clip.jump: seconds hold stance style seed start
-a_clip.look: seconds hold power stance style seed start
-a_clip.overlap: bones start end fade
-a_clip.say: much
-a_clip.stairs: start stop travel
-a_clip.stance: seconds hold style start
-a_clip.strike: far high seconds hold power stance style seed
-a_clip.swim: start stop travel
-a_clip.touch: fade
-a_sim.add: mass made_of
-a_sim.ball: motor snaps until
-a_sim.ground: name breaks push spin start mass made_of
-a_sim.rope: snaps until name
-a_sim.slide: body at to motor snaps until
-a_sim.weld: body at to motor snaps until
-a_solid.ball: mark
-a_solid.draw: mark
-a_solid.flap: join cut mark both
-a_solid.frill: tris
-a_solid.limb: mark seed
-a_solid.row: turn
-a_solid.strokes: mark
-a_solid.tufts: high long n along spread curl patchy within where seed mark
-an_rng.choice: items
-an_rng.gauss: mu sigma
-an_rng.randint: a b
-an_rng.uniform: a b
-an_xf.then_after: inner
-cloth.band: floor tris
-cloth.cape: at
-cloth.curtain: at
-cloth.cushion: at
-cloth.drape: floor tris
-cloth.frill: floor tris
-cloth.pillow: at
-cloth.puff: along tris
-cloth.scarf: at
-cloth.skirt: floor tris
-cloth.tabard: from at
-cloth.veil: at
-cloth.wear: ease long open cuts hold collar placket torn flaps lapels fly yoke loops pieces fit plain at
-f.add: wear_all uv uvscale wear_all
-f.armor: thick rim stiff keel flutes flute fine hide out head border step roped cusp
-f.cap: rot
-f.chain: mat holds_at bones mass made_of name swing mat spread holds_at bones mass made_of name swing
-f.cord: fine on
-f.crust: both seed mat
-f.eye: seed ball flesh
-f.fat: both
-f.groom: root streaks gray glow wet shine vary high part back wave curl clump frizz layers fringe wisps stand knot tied under lines reach way wind float swing bones mat seed
-f.gun: length barrel grip seed detail clips size lods action
-f.hair: mat tris streaks gray wet shine vary high part back wave curl clump frizz layers fringe wisps stand knot tied under where lines reach float swing bones
-f.hat: fine
-f.horn: seed mat
-f.ink: seed
-f.locomotion: seed
-f.maw: both seed flesh fang
-f.necklace: rope mat holds_at bones mass made_of at name swing at to rope mat strands spread holds_at bones mass made_of name swing
-f.panel: on
-f.plate: every strap under
-f.skin: both seed
-f.stain: both seed
-forge.arrow: dress detail long kind
-forge.axe: detail long wrap
-forge.blade: fine
-forge.bow: detail long wide
-forge.clock: font
-forge.crossbow: dress detail long kind
-forge.dagger: dress detail long wide kind
-forge.dial: font
-forge.gun: length barrel stock finish wear seed fit detail action
-forge.halberd: dress detail long wide kind
-forge.hammer: dress detail long head face haft wrap kind
-forge.handle: head
-forge.hasp: thick head
-forge.hinge: head
-forge.keyhole: thick
-forge.knob: minor sweep font
-forge.mace: dress detail long head haft wrap kind
-forge.medallion: fine
-forge.ornament: high fine
-forge.paint: gun
-forge.shield: dress detail wide kind
-forge.spear: dress detail long wide haft wrap kind foot
-forge.staff: dress detail long kind
-forge.tassel: fine
-forge.vehicle: color second seed texture clips
-forge.wing: high fine
-physics.drop: n on wide tumble floor mass made_of seed kind
-physics.pile: rot tumble push spin floor mass made_of seed kind
-physics.scatter: rot push spin floor mass made_of seed kind
-physics.settle: n at on wide rot tumble spin floor mass made_of seed kind
-solid.adopt: loose skin cell
-solid.openwork: wide gap round high seed
-tex.ornament: border centre line size wide gap round high seed at across up dir along family
 """
 if __name__ == "__main__": sys.exit(main())

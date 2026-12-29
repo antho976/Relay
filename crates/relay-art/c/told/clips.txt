@@ -1,5 +1,5 @@
 c = f.clip(name, seconds, fps=30 (1 to 240), loop=False)  with no seconds it is as long as the walk or clip it starts with; to 600.
-In the order written, each on what is there so far. start=, end=, fade= are seconds.
+In the order written, each on what is there. start=, end=, fade=: seconds.
 Turns are degrees from rest about the MODEL's axes (X its left, -Y ahead, +Z up), the same for every bone and rig:
   +X  the back leans forward; a hanging arm or leg swings BACK (thigh forward -X, knee bends calf +X, elbow -X)
   +Y  the left arm goes down, the right arm up (arms rest at 45 degrees: 38 hangs the left one, -38 the right)
@@ -34,7 +34,7 @@ c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)  what stan
   figure's space: reached over, touched, never passed through, in no file.
 c.touch()  every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it, nothing
   sliding, fingers flat, the body making up the difference. For motion brought in: after c.use(..., feet=False) and
-  c.clean(). c.touch(["hands"], start=1, end=3) names what rests when: feet knees hands elbows seat back head, or hand_l. After a
+  c.clean(). c.touch(["hands"], start=1, end=3, fade=.25) names what rests when: feet knees hands elbows seat back head, or hand_l. After a
   reach() to a table it lays the palm down
 c.expect("hand_r", near="grip_r", within=.03, start, end)  what the finished clip must keep, checked with its findings;
   or still=True, above=z, below=z. Moves nothing: a miss is a finding with how far and when

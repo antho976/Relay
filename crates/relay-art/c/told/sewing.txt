@@ -1,26 +1,26 @@
 Pleats, gathers, ruffles, tiers, puffed sleeves: quick, folded as cut.
-cloth.skirt(h=.45, on=f)              pleated, from the waist under a band; along="hips" "bust" "thigh:.3" ..: from there
-cloth.frill(along, h=.05, on=f)       a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
-garment.frill("cuff", h=.05)          the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
-cloth.puff(on=f, to="upperarm:.62")   a puffed sleeve from the armhole to there, gathered at both ends; bulge= how far it stands off, m
-cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next; to see
+cloth.skirt(h=.45, on=f)  pleated, from the waist under a band; along="hips" "bust" "thigh:.3" ..: from there
+cloth.frill(along, h=.05, on=f)  a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
+garment.frill("cuff", h=.05)  the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
+cloth.puff(on=f, to="upperarm:.62")  a puffed sleeve from the armhole (along=) to there, gathered at both ends; bulge= how far it stands off, m
+cloth.drape(along, h=.8, on=f, tiers=3)  light cloth hung from a line, its hems cut in points, one tier over the next; to see
     through it: material("Veil", like="veil", sheer=.55) and leave Veil out of texture()
-cloth.band(along, h=.03, on=f)        a flat strip: a waistband, a strap across the chest ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
-f.strap(along, mat, w=.028, metal="Metal", thread="Thread", buckle=True, turn=, thick=, sewn=True)   a strap drawn tight over all that is worn there, with its
+cloth.band(along, h=.03, on=f)  a flat strip: a waistband, a strap across the chest ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
+f.strap(along, mat, w=.028, metal="Metal", thread="Thread", buckle=True, turn=, thick=, sewn=True)  a strap drawn tight over all that is worn there, with its
     buckle, holes, keeper, free end and stitches: "thigh:.3" (both legs) "upperarm_l:.5" "neck" "waist", or places it goes through. turn: degrees from
     the front to its outer side the buckle is. buckle=False: a choker (along "throat"), a garter. On it: f.add(forge.pouch(), at="thigh_l:.3@90")
 All take:
-  folds   gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
-  full=2  cloth to its line's length   wide=  one fold, m   sewn=  how far down pleats are stitched shut   uneven=0..1
-  flare=  wider by this a metre down   stand=  degrees it stands off its line at first (a ruffle 35, a ruff 90)   out=  m off the body   up=True  goes up
-  cut="straight"|"points"|"scallops", points=8 round, deep=.1   tiers=3, lap=.3   train=.5  longer behind   slant=.3  longer at its left
-  band=.03  a flat band over its seam   head=.01  a gathered edge standing past it   fabric= t= seed= as cloth.* (art_spec("cloth"))
+  folds  gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
+  full=2  cloth to its line's length  wide=  one fold, m  sewn=  how far down pleats are stitched shut  uneven=0..1
+  flare=  wider by this a metre down  stand=  degrees it stands off its line at first (a ruffle 35, a ruff 90)  out=  m off the body  up=True  goes up
+  cut="straight"|"points"|"scallops", points=8 round, deep=.1  tiers=3, lap=.3  train=.5  longer behind  slant=.3  longer at its left
+  band=.03  a flat band over its seam  head=.01  a gathered edge standing past it  fabric= t= seed= tris= as cloth.* (art_spec("cloth"))  floor=0  the height it comes to lie on
 Put on with f.add(piece, mat); swing=1 for skirts and drapes. Each lies on what was put on before it.
 Sewn on, for any of these and cloth.wear; add each beside its cloth, in its own material:
-  c.row("star4", "hem", size=.03, up=.012)   flat shapes that go over the folds: one for each pleat, else n= or every=
+  c.row("star4", "hem", size=.03, up=.012, turn=0)  flat shapes that go over the folds: one for each pleat, else n= or every=
      star4 petal leaf scale drop disc star diamond heart cross shield chevron .., an outline [(x, y), ..] from -1 to 1,
      or a solid (a stud, a bead, a tassel): its z out of the cloth, its y up it
-  c.ribbon("hem", w=.012, up=.006)   c.cord("hem", .003) piping   edges: hem band (a skirt's) neck cuff waist front
+  c.ribbon("hem", w=.012, up=.006)  c.cord("hem", .003) piping  edges: hem band (a skirt's) neck cuff waist front
 ```
 f = Figure("SK_Dancer")
 f.human(masc=.1, tris=30000)

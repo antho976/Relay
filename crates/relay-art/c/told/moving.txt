@@ -1,4 +1,4 @@
-Getting about where the floor is not flat, or not there: any body with two legs and hands. Numbers here are a person's; untold, the body's own.
+Getting about where the floor is not flat or not there: any body with two legs and hands. Numbers here are a person's; untold, the body's own.
 What it goes on (stairs, ladder, ledge, wall, pier) is made with it and stands in that clip's scene, in no file (art_film shows a climb from behind: views=["140"]).
 loop=True: round and round ON ITS SPOT; the game moves it by `goes` (metres a loop, art_rig and manifest.json), or travel=True and its own root does.
 Else once, root and all, from standing to standing; start="Idle", stop="Idle": as those clips begin. One after another they go on.
