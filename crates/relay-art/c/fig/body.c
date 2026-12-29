@@ -70,6 +70,17 @@ static GrowBones lines(Mem *m, const Figure *f, Flags not) {
     }
     return o;
 }
+/// A file does not say of a clip that it goes round: one that ends as it began, and in the midst of moving, does.
+static void rounds(Clip *c) {
+    const size_t n = c->frames.n; float fast = 0.f;
+    if (c->looped || n < 8) return;
+    const Pose *a = &c->frames.p[0], *b = &c->frames.p[1], *y = &c->frames.p[n - 2], *z = &c->frames.p[n - 1];
+    for (size_t j = 0; j < a->n && j < b->n && j < y->n && j < z->n; j++) {
+        if (quat_degrees(quat_mul(quat_inv(a->p[j].r), z->p[j].r)) > 1.f) return;
+        fast = mostf(fast, leastf(quat_degrees(quat_mul(quat_inv(y->p[j].r), z->p[j].r)), quat_degrees(quat_mul(quat_inv(a->p[j].r), b->p[j].r))));
+    }
+    c->looped = fast > 2.f;
+}
 static bool based(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, RSpan *at, const char **why) {
     const RFigureBase *b = r->base; const Figure *is = n->file ? n->file(n->of, b->path) : NULL; Ids drop = {0};
     if (!is) return told(at, b->span, why, rig_words(m, "%s was not read", fig_word(m, b->path)));
@@ -77,6 +88,8 @@ static bool based(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, 
     f->mesh = fig_lent(m, &is->mesh);
     if (b->turn != 0. || b->scale != 1.) *f = judge_turned(m, is, (float)b->turn, (float)b->scale);
     if (!b->clips) f->clips = (Clips){0};
+    f->clips = COPY_OF(m, f->clips);
+    for (size_t i = 0; i < f->clips.n; i++) rounds(&f->clips.p[i]);
     for (size_t i = 0; i < b->drop.n; i++) {
         size_t s = 0; const char *all = "";
         while (s < f->mats.n && !recipe_is(b->drop.p[i], f->mats.p[s])) s++;
@@ -100,6 +113,17 @@ static bool based(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, 
     for (size_t i = 0; i < f->look.materials.n; i++) PUSH(m, look, f->look.materials.p[i]);
     f->joints = joints; f->mats = mats; f->notes = notes; f->skin = skin; f->morphs = morphs; f->look.materials = look;
     return true;
+}
+/// The clips a file brought know nothing of a bone put in since: there it stands as it does at rest.
+static void caught_up(Mem *m, Figure *f) {
+    f->clips = COPY_OF(m, f->clips);
+    for (size_t c = 0; c < f->clips.n; c++) {
+        Clip *clip = &f->clips.p[c]; Poses frames = {0}; bool all = true;
+        for (size_t i = 0; i < clip->frames.n; i++) all &= clip->frames.p[i].n >= f->joints.n;
+        if (all) continue;
+        for (size_t i = 0; i < clip->frames.n; i++) { Pose p = COPY_OF(m, clip->frames.p[i]); while (p.n < f->joints.n) PUSH(m, p, f->joints.p[p.n].rest); PUSH(m, frames, p); }
+        clip->frames = frames;
+    }
 }
 static bool boned(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, RSpan *at, const char **why) {
     for (size_t i = 0; i < r->bones.n; i++) {
@@ -337,6 +361,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     FigPlates armour = {0}; FigWholes whole = {0}; Plumbs plumbs = {0}; FigGarb garb = {0}; RBoneRecipes bones = {0}; CallRead read = {0}; PlaceAsk places = {0};
     if (r->base && !based(m, r, n, &f, at, why)) return false;
     if (!boned(m, r, n, &f, at, why)) return false;
+    caught_up(m, &f);
     Pose g = rig_stands(m, &f); Flags not = bare(m, &f, &r->bones);
     // Everything here that points anywhere and is used after a step: one more variable of this function that is, is one more root.
 #define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(mats), MEM_ROOT(meshes), MEM_ROOT(holders), MEM_ROOT(lumps), MEM_ROOT(person), MEM_ROOT(under), MEM_ROOT(hidden), MEM_ROOT(fits), \
@@ -413,7 +438,8 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         for (size_t k = p->from; k < to; k++) for (size_t v = 0; v < AT(meshes, k).at.n; v++) PUSH(m, pts, meshes.p[k].at.p[v]);
         fig_plumb(m, &f, p->joint, p->up, p->at, p->side, pts);
     }
-    if (skinned) { size_t cap = 0; Figure *b = mem_grow(m, NULL, &cap, 1, sizeof *b); *b = (Figure){.mesh = under.mesh, .skin = under.skin, .mats = f.mats.n ? f.mats : mats.names}; f.bare = b; }
+    // Lists of its own: a file's body has its own put on further down, and a list that grows is freed where it was.
+    if (skinned) { size_t cap = 0; Figure *b = mem_grow(m, NULL, &cap, 1, sizeof *b); *b = (Figure){.mesh = under.mesh, .skin = COPY_OF(m, under.skin), .mats = COPY_OF(m, f.mats.n ? f.mats : mats.names)}; b->mesh.layers = COPY_OF(m, under.mesh.layers); f.bare = b; }
     if (meshes.n) {
         const Mesh **all = NULL; size_t cap = 0;
         all = mem_grow(m, NULL, &cap, meshes.n, sizeof *all);
@@ -542,12 +568,12 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
             f.sways = garb.sways;
         }
         // ---- onto what was there
+        // The body itself is of its own materials, unless it has one.
+        bool own_mat = false;
+        for (size_t i = 0; i < lumps.n; i++) own_mat |= lumps.p[i].mat != UINT32_MAX;
+        f.parts = (Words){0};
+        for (size_t k = 0; k < holders.n; k++) PUSH(m, f.parts, k >= first ? fig_word(m, r->parts.p[k - first].part.mat) : holders.p[k].by == BY_PLATE ? fig_word(m, r->plates.p[holders.p[k].which].name) : holders.p[k].by == BY_FIT ? fits.on.p[holders.p[k].which].name : k >= f.dress && k - f.dress < r->clothes.n ? fig_word(m, r->clothes.p[k - f.dress].mat) : k >= f.dress + r->clothes.n && k - f.dress - r->clothes.n < r->panels.n ? fig_word(m, r->panels.p[k - f.dress - r->clothes.n].name) : holders.p[k].by == BY_GROWN && !own_mat && mats.names.n ? mats.names.p[0] : "");
         if (!was) {
-            // The body itself is of its own materials, unless it has one.
-            bool any = false;
-            for (size_t i = 0; i < lumps.n; i++) any |= lumps.p[i].mat != UINT32_MAX;
-            f.parts = (Words){0};
-            for (size_t k = 0; k < holders.n; k++) PUSH(m, f.parts, k >= first ? fig_word(m, r->parts.p[k - first].part.mat) : holders.p[k].by == BY_PLATE ? fig_word(m, r->plates.p[holders.p[k].which].name) : holders.p[k].by == BY_FIT ? fits.on.p[holders.p[k].which].name : k >= f.dress && k - f.dress < r->clothes.n ? fig_word(m, r->clothes.p[k - f.dress].mat) : k >= f.dress + r->clothes.n && k - f.dress - r->clothes.n < r->panels.n ? fig_word(m, r->panels.p[k - f.dress - r->clothes.n].name) : holders.p[k].by == BY_GROWN && !any && mats.names.n ? mats.names.p[0] : "");
             f.mesh = mesh;
             f.skin = skin;
             f.mats = mats.names;
@@ -574,6 +600,9 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
             d.u32 = now;
             if (!mesh_set(m, &mesh, "mat", BY_FACE, &d)) give_up("a layer of another length");
             Mesh whole_ = mesh_copy(m, &f.mesh);
+            // The file's own body is a part too, after all that was put on it: as none it was taken for the first of those.
+            PUSH(m, f.parts, "");
+            fig_all(m, &whole_, "part", (uint32_t)holders.n);
             mesh_add(m, &whole_, &mesh);
             f.mesh = whole_;
             for (size_t v = 0; v < skin.n; v++) PUSH(m, f.skin, skin.p[v]);
@@ -618,6 +647,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     if (r->eyes.is && !fig_eyes(m, &f, fig_word(m, r->eyes.v), why)) return false;
     if (!fig_holds_on(m, &f, r, n, at, why)) return false;
     // Last, so nothing above need know of them.
+    caught_up(m, &f);
     if (r->twist) { *at = r->twist->span; if (!rig_add_helpers(m, &f, (Twist){r->twist->count, r->twist->bend, r->twist->fingers}, r->human && fig_moulded(r->human) ? 0.15f : 0.38f, n->threads, why)) return false; }
     fig_plate_stiff(m, r, &f);
     *out = f;
