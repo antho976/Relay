@@ -1,6 +1,7 @@
 // What is wrong with rigs and clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
+//   test wheel        what turns by as much as its shape repeats has met its beginning; what has no spine need not breathe
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 //   test kept <n>     what was found of a body and its clips is written down and read again: the same as looked at anew, and so with anything of
 //                     the body or of one clip changed after it was written;
@@ -11,6 +12,7 @@
 // run: kept 0
 // run: kept 1
 // run: kept 2
+// run: wheel
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -320,7 +322,44 @@ static int kept(uint32_t which) {
     printf("%zu bodies kept, %zu changes, %zu of them seen\n", read, tried, other);
     return !read || other * 4 < tried;
 }
+/// What is said of a box on a wheel's bone that has turned so far when its loop begins again, or stands for two seconds.
+static bool wheel(float turned, bool body, const char *check) {
+    static const uint32_t OF[36] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
+    Mem m;
+    mem_open(&m);
+    Figure f = {.name = "SK_Wheel"};
+    const char *names[2] = {"root", body ? "spine_01" : "wheel"};
+    for (size_t j = 0; j < 2; j++) PUSH(&m, f.joints, ((Joint){names[j], j ? 0 : NO_BONE, {.t = v3(0.f, 0.f, j ? 1.f : 0.f), .r = {{0.f, 0.f, 0.f, 1.f}}, .s = {{1.f, 1.f, 1.f}}}}));
+    V3s at = {0}; Tris tris = {0}; Ids of = {0};
+    PUSH(&m, f.parts, "Wood"); PUSH(&m, f.mats, "Wood");
+    for (int i = 0; i < 8; i++) { PUSH(&m, at, v3(i & 1 ? .3f : -.3f, i & 2 ? .05f : -.05f, i & 4 ? 1.3f : .7f)); PUSH(&m, f.skin, ((Hang){.c = {{1, 1.f}}})); }
+    for (int i = 0; i < 12; i++) { PUSH(&m, tris, ((Tri){{OF[i * 3], OF[i * 3 + 1], OF[i * 3 + 2]}})); PUSH(&m, of, 0); }
+    f.mesh = mesh_of_tris(&m, at, tris);
+    if (!mesh_set(&m, &f.mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = of}) || !mesh_set(&m, &f.mesh, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = of})) give_up("no such layer");
+    Clip c = {.name = "Run", .fps = 30.f, .looped = true};
+    for (int i = 0; i <= 60; i++) {
+        Pose p = {0}; const float a = turned * (float)i / 60.f * 0.5f * 0.017453293f;
+        PUSH(&m, p, f.joints.p[0].rest); PUSH(&m, p, f.joints.p[1].rest);
+        p.p[1].r = (Quat){{0.f, sinf(a), 0.f, cosf(a)}};
+        PUSH(&m, c.frames, p);
+    }
+    PUSH(&m, f.clips, c);
+    const NearAsk near = {NULL, near_any};
+    const JudgeMotion o = judge_clip(&m, &f, &c, near, 1);
+    bool is = false;
+    for (size_t i = 0; i < o.findings.n; i++) is |= !strcmp(o.findings.p[i].check, check);
+    mem_close(&m);
+    return is;
+}
+static int wheels(void) {
+    const struct { float turned; bool body; const char *check; bool want; } ALL[] = {{360.f, false, "loop", false}, {90.f, false, "loop", false}, {180.f, false, "loop", false}, {45.f, false, "loop", true}, {120.f, false, "loop", true}, {0.f, false, "lifeless", false}, {0.f, true, "lifeless", true}};
+    int bad = 0;
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (wheel(ALL[i].turned, ALL[i].body, ALL[i].check) != ALL[i].want) { printf("turned %g%s: %s is %ssaid\n", (double)ALL[i].turned, ALL[i].body ? ", a body" : "", ALL[i].check, ALL[i].want ? "not " : ""); bad = 1; }
+    if (!bad) printf("a square wheel comes round every 90 degrees, a door need not breathe\n");
+    return bad;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "wheel")) return wheels();
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
     if (argc > 1 && !strcmp(argv[1], "kept")) return kept(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);

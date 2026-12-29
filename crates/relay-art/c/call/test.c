@@ -23,6 +23,7 @@
 // run: all ../tests/c_recipe/far.txt
 // run: all ../tests/c_recipe/goods.txt
 // run: all ../tests/c_recipe/stages_written.txt
+// run: asked
 // run: refused ../tests/c_recipe/refused.txt
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
@@ -258,7 +259,32 @@ static int shown(void) {
 static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
 
+/// Recipes that must run, and what must stand in what was read of them.
+static int asked(void) {
+    #define BODY "f = Figure(\"SK_F\").human()\n"
+    static const char *const OF[][2] = {
+        {BODY "s = forge.sword(\"arming\")\nforge.hold(f, s)\nf.texture(tex.body(f) | forge.paint(s, trim=\"gold\"))\nf.done()", "grip_r"}, {BODY "forge.hold(f, forge.sword(\"longsword\"))\nf.done()", "hand_l"}, {BODY "forge.hold(f, forge.sword(\"longsword\"), both=False, hand=\"left\")\nf.done()", "grip_l"},
+        {BODY "forge.hold(f, solid.cyl(.016, .9, at=(0, 0, .4)), mats=\"Ash\", at=(0, 0, .12), both=(0, 0, .02))\nf.done()", "hand_l"}, {BODY "forge.hold(f, solid.cyl(.016, .9), mats=\"Ash\", hand=\"left\")\nf.done()", "Ash"},
+        {BODY "forge.hold(f, {\"Frame\": solid.cyl(.016, .9), \"String\": solid.ball(.1, at=(0, 0, .5))}, at=(0, 0, .1))\nf.done()", "\"String\""},
+        {"f = Figure(\"SK_Flag\")\nf.flag(\"Silk\", at=(0, 0, 3))\nf.flag(\"Red\", at=(2, 0, 3), shape=\"pennant\", name=\"other\", wind=2, way=30)\nf.flag(\"Gold\", hang=\"top\", shape=\"swallowtail\", name=\"hung\", clip=\"\")\nf.done()", "other_09"},
+        {BODY "f.flag(\"Silk\", at=(0, .2, 1.6), on=\"spine_04\")\nf.done()", "flag_01"}, {BODY "f.done()\nput(f, at=(1, 0, 0), yaw=30)", "SK_F"},
+        {"a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Wood\")\na.done()\nrender(\"r\", of=[a, {\"of\": a, \"at\": (1, 0, 0)}])", "Object {\"of\": String(\"SM_A\")"}, {BODY "f.done()\nrender(\"r\", of={\"of\": f})", "render"}},
+        *const NOT[][2] = {{"f = Figure(\"SK_F\")\nf.flag(\"Silk\", wind=0)", "0.1 (it stirs)"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\")\nf.flag(\"Silk\")", "say name="}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", bones=99)", "3 to 24"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", size=(0, 1))", "0.05 to 40"},
+        {BODY "forge.hold(f, solid.cyl(.016, .9))", "mats="}, {BODY "forge.hold(f, {})", "nothing in it"}, {BODY "forge.hold(f, {\"A\": solid.ball(1)}, mats=\"B\")", "leave out mats="}, {BODY "forge.hold(f, {\"A\": 3})", "`weapon`"}, {BODY "forge.hold(f, solid.cyl(.016, .9), mats=\"Ash\", both=(0, 0, .01))", "no room"}, {BODY "forge.hold(f, forge.axe(\"bearded\"), at=(0, 0, 1))", "knows where"}, {BODY "forge.hold(f, forge.handle(\"drop\"))", "forge.sword"}};
+    int bad = 0;
+    for (size_t i = 0; i < COUNT(OF) + COUNT(NOT); i++) {
+        const bool good = i < COUNT(OF); const char *const *is = good ? OF[i] : NOT[i - COUNT(OF)];
+        Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said_; CallWrong wrong = {0};
+        const bool ran = call_run(&m, &rules, is[0], strlen(is[0]), &HELP, &said_, &wrong); Text t = ran ? recipe_debug(&m, recipe_way_RRecipe(), &said_.recipe) : wrong.message;
+        if (ran != good || !memmem(t.p, t.n, is[1], strlen(is[1]))) { bad = 1; printf("%s\n  should %s with %s, %s%.*s\n", is[0], good ? "run" : "be refused", is[1], ran ? "it says " : "is told ", (int)least((double)t.n, 6000.), t.p); }
+        mem_close(&m);
+    }
+    if (!bad) printf("%zu asked and made, %zu refused\n", COUNT(OF), COUNT(NOT));
+    return bad;
+}
+
 int main(int n, char **a) {
+    if (n > 1 && !strcmp(a[1], "asked")) return asked();
     static const char *const ODD[] = {"None", "-1", "1e300", "\"x\"", "()", "[]", "{}", "a", "s", "lambda x: x", "\xc3\xa9", "\"", ")", "(", "=", ",", "*", "9999999999999", "\n", "\\", "[a] * 3", "m", "solid", "float(\"nan\")"};
     if (n < 3) return 1;
     All all = load(a[2]); size_t many = n > 3 ? (size_t)atoi(a[3]) : 0, good = 0, bytes = 0;

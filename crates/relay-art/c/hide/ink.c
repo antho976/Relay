@@ -136,6 +136,24 @@ static V2 stepped(V3 x, V3 n, V3 d) {
     float k = len(d) / mostf(len(f), 1e-9f);
     return (V2){{dot(f, x) * k, dot(f, y) * k}};
 }
+/// How far it is to `q` straight over a face of `v` and `q`, both past the drawing, by the edge of `v` it lies over: on a drum's side or a car's door
+/// the ways along edges are far too long. FLT_MAX: none of its edges comes within `r`.
+static float straight(const HideGround *g, const Beside *near, V2s uv, Flags done, size_t v, size_t q, float r) {
+    const V3s *pos = &g->mesh->at;
+    float best = FLT_MAX;
+    for (size_t i = AT(near->from, v); i < AT(near->to, v); i++) {
+        size_t w = AT(near->all, i);
+        if (w == q || !AT(done, w) || !(hypotf(AT(uv, w).c[0], AT(uv, w).c[1]) > r)) continue;
+        V2 a = AT(uv, v), b = AT(uv, w);
+        float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], t = withinf(-(a.c[0] * x + a.c[1] * y) / mostf(x * x + y * y, 1e-12f), 0.f, 1.f), off = hypotf(a.c[0] + x * t, a.c[1] + y * t);
+        if (off > r) continue;
+        for (size_t k = AT(near->from, w); k < AT(near->to, w); k++) if (AT(near->all, k) == q) {
+            V3 p = AT(*pos, v);
+            best = leastf(best, off + len(sub(AT(*pos, q), add(p, mul(sub(AT(*pos, w), p), t)))));
+        }
+    }
+    return best;
+}
 /// Each point where the steps over the skin from `foot` lead, averaged over those before it. None farther than `r`.
 static V2s spread(Mem *m, const HideGround *g, const Beside *near, const HideFoot *foot, V3 right, float r) {
     static const V2 NONE = {{NAN, NAN}};
@@ -179,11 +197,12 @@ static V2s spread(Mem *m, const HideGround *g, const Beside *near, const HideFoo
         // Round the far side of a limb the ways about it meet, and say nothing there.
         float own = hypotf(AT(uv, v).c[0], AT(uv, v).c[1]);
         bool meets = own < 0.6f * AT(far, v) - 0.004f;
-        if (meets) { AT(uv, v) = NONE; AT(done, v) = 0; }
-        if (own > r || AT(far, v) > r * 1.2f || meets) continue;
+        if (meets) { AT(uv, v) = NONE; AT(done, v) = 0; continue; }
+        bool past = own > r || AT(far, v) > r * 1.2f;
         for (size_t i = AT(near->from, v); i < AT(near->to, v); i++) {
             size_t q = AT(near->all, i);
-            float d = AT(far, v) + len(sub(AT(*pos, q), AT(*pos, v)));
+            if (AT(done, q) || (past && !(own > r))) continue;
+            float d = past ? straight(g, near, uv, done, v, q, r) : AT(far, v) + len(sub(AT(*pos, q), AT(*pos, v)));
             if (!AT(done, q) && d < AT(far, q)) { AT(far, q) = d; heap_put(m, &heap, key_of(d, q)); }
         }
     }
@@ -334,10 +353,10 @@ static const char *at_place(const Inks *k, const HideFoot *foot, const HideFoot 
     // Up on a trunk is up; on a limb it is toward the body, as on one that hangs.
     HideHung hang;
     hide_hang(g, foot, &hang);
-    if (!hang.n) return NULL;
     size_t top = 0;
     for (size_t i = 1; i < hang.n; i++) if (rank(hang.c[i].by) >= rank(hang.c[top].by)) top = i;
-    const char *bone = cut(m, hang.c[top].bone, untwisted(hang.c[top].bone));
+    // Cloth that fell has not been hung on bones yet when it is painted: the bone is the one the place was told by.
+    const char *held = hang.n ? hang.c[top].bone : hide_plain(m, h->at), *bone = cut(m, held, hang.n ? untwisted(held) : strcspn(held, ":@+! "));
     size_t n = strlen(bone);
     while (ends(bone, n, "_l")) n -= 2;
     while (ends(bone, n, "_r")) n -= 2;
@@ -346,7 +365,9 @@ static const char *at_place(const Inks *k, const HideFoot *foot, const HideFoot 
     bool middle = begins_any(base, MIDDLE, 6), both = h->both, text = h->what.is == INK_WHAT_TEXT;
     const HideBone *b = hide_bone(g, bone);
     if (!b) b = hide_bone_of(g, bone, "_l");
-    V3 up = flat(b && !middle ? mul(b->axis, -1.f) : v3(0.f, 0.f, 1.f), foot->up);
+    // What has no limbs, a car, stands as it stands whatever way its doors' bones go.
+    bool limbed = hide_bone(g, "thigh_l") || hide_bone(g, "upperarm_l");
+    V3 up = flat(b && limbed && !middle ? mul(b->axis, -1.f) : v3(0.f, 0.f, 1.f), foot->up);
     if (!(len(up) > 0.2f)) up = flat(v3(0.f, -1.f, 0.f), foot->up);
     // The other side's is this one's image, but for what is read.
     Lies l = {*foot, up, cross(up, foot->up), other && both && !text && foot->at.c[0] * first->at.c[0] < 0.f, (float)dto_radians(h->turn) * (both && foot->at.c[0] < 0.f ? -1.f : 1.f)};

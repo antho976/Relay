@@ -1,5 +1,6 @@
 // Marks, stains and drawings on bodies of tubes, with no Rust round them, for the tools check.sh has: everything asked of them, in one number.
 //   test all <threads> <seed>   test bad <threads> <seed>: bodies that hang by numbers that are none, recipes past their ends
+// run: drum 1 1
 // run: all 1 1
 // run: all 3 2
 // run: bad 1 3
@@ -32,7 +33,32 @@ static void marks(Mem *m, const HideMarks *h, const Figure *f, unsigned threads)
         num(say.cover(say.of, c, say.within(say.of, c, &at), .0005f));
     }
 }
+/// A drawing on a drum of 32 tall faces, whose bone lies along Y: how many of its points are said a place, and whether up on it is up. `hung`: its points hang on the bone already.
+static bool from_y(void *of, Mem *m, const char *s, D3 *from, D3 *way, const char **why) { (void)of; (void)m; (void)s; (void)why; *from = d3(0., 0., 1.); *way = d3(0., -1., 0.); return true; }
+static int drum(void) {
+    int bad = 0;
+    for (int hung = 0; hung < 2; hung++) {
+        Mem own, *m = &own; mem_open(m);
+        Figure f = {.name = "SK_Drum"}; V3s at = {0}; Tris t = {0};
+        PUSH(m, f.joints, ((Joint){"door", NO_BONE, {.t = v3(0.f, 0.f, 1.f), .r = {{0.f, 0.f, 0.f, 1.f}}, .s = {{1.f, 1.f, 1.f}}}}));
+        PUSH(m, f.joints, ((Joint){"latch", 0, {.t = v3(0.f, 1.f, 0.f), .r = {{0.f, 0.f, 0.f, 1.f}}, .s = {{1.f, 1.f, 1.f}}}}));
+        for (uint32_t k = 0; k < 32; k++) for (int z = 0; z < 2; z++) { const float w = (float)k * 0.19634954f; PUSH(m, at, v3(.3f * sinf(w), -.3f * cosf(w), z ? 1.3f : .7f)); if (hung) PUSH(m, f.skin, ((Hang){.c = {{0, 1.f}}})); }
+        for (uint32_t k = 0; k < 32; k++) { const uint32_t e = (k + 1) % 32; PUSH(m, t, ((Tri){{k * 2, e * 2, e * 2 + 1}})); PUSH(m, t, ((Tri){{k * 2, e * 2 + 1, k * 2 + 1}})); }
+        f.mesh = mesh_of_tris(m, at, t);
+        HidePen pen = {NULL, pen_regions, pen_drawn, pen_text}; PlaceAsk places = {NULL, from_y}; uint8_t key[32] = {0}; HideMarks h; RSpan span; const char *why = "";
+        const HideOver o = {.f = &f, .mesh = &f.mesh, .hangs = f.skin, .places = &places, .pen = &pen, .threads = 1};
+        const RInkRecipe ink = {.at = said("door"), .kind = said("paint"), .size = {true, .3}, .much = 1., .seed = 1, .what = {.is = INK_WHAT_TEXT, .text = {said("7"), said("sans")}}};
+        size_t placed = 0; bool upright = true;
+        if (!hide_inked(m, &o, &ink, key, &h, &span, &why)) printf("refused: %s\n", why);
+        else if (h.charts.n == 1) for (size_t v = 0; v < h.charts.p[0].uv.n; v++) { const V2 p = h.charts.p[0].uv.p[v]; if (p.c[0] == p.c[0]) { placed++; upright &= p.c[1] * (at.p[v].c[2] - 1.f) > 0.f; } }
+        if (placed < 16 || placed > 40 || !upright) { printf("%s: %zu of 64 points have a place in the drawing%s\n", hung ? "hung" : "not hung yet", placed, upright ? "" : ", and it lies on its side"); bad = 1; }
+        mem_close(m);
+    }
+    if (!bad) puts("a number stands upright on a drum, whole");
+    return bad;
+}
 int main(int n, char **a) {
+    if (n > 1 && !strcmp(a[1], "drum")) return drum();
     if (n < 4) return 1;
     bool bad = !strcmp(a[1], "bad");
     unsigned threads = (unsigned)atoi(a[2]);

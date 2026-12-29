@@ -4,11 +4,13 @@
 //   test spoil <n>            n recipes spoilt at random: each runs, or is refused with a reason
 //   test deep                 things within things, loops that never end, ranges and texts of any size: each is stopped with a reason
 //   test led                  each call knows its own line, and the one outside every def that led there
+//   test fill                 numbers and words written so wide and so fine into a text
 //   test race <n>             n threads, each with recipes of its own
 //   test speed <file> <n> [names]   the best of n runs
 // run: spoil 4000
 // run: deep
 // run: led
+// run: fill
 // threads: race 4
 #include <math.h>
 #include <pthread.h>
@@ -320,6 +322,28 @@ static int led(void) {
     return !same;
 }
 
+// ---- a text filled in, by both ways of saying it
+static int fill(void) {
+    static const char *const OF[][2] = {
+        {"\"Wall_%02d %03d|%5d|%-5d|%+d|%05d\" % (3, 12, 7, 7, 7, -42)", "Wall_03 012|    7|7    |+7|-0042"}, {"\"%.2f %.0f %8.3f|%-8.1f|%08.2f\" % (3.14159, 2.5, 1.5, 2.25, -3.14159)", "3.14 2    1.500|2.2     |-0003.14"},
+        {"\"%.1e %.3g %4x|%5s|%-5s|%.2s\" % (12345.678, 0.00012345, 255, \"ab\", \"ab\", \"abcdef\")", "1.2e+04 0.000123   ff|   ab|ab   |ab"}, {"\"\u00e9%4s|%d%% %s %f\" % (\"\u00e9\", 50, 1.5, 1.5)", "\u00e9   \u00e9|50% 1.5 1.500000"},
+        {"\"{:02d} {:>5} {:<5}| {:^7} {:.1f} {:+.2f}\".format(7, \"ab\", \"cd\", \"mid\", 2.25, 1.0)", "07    ab cd   |   mid   2.2 +1.00"}, {"\"{0:03d}-{n:*^9} {:}\".replace(\" {:}\", \"\").format(5, n=\"hi\")", "005-***hi****"},
+        {"\"{:.0%} {:.3} {:06.2f} {:x} {!r} {}\".format(0.256, \"abcdef\", -1.5, 255, \"q\", 2.5)", "26% abc -01.50 ff \"q\" 2.5"}, {"\"{:=+7d}|{:,<4}\".format(12, 3)", "+    12|3,,,"},
+        {"\"%500d\" % 3", "at most 400 letters"}, {"\"{:.99f}\".format(3)", "at most 400 letters"}, {"\"{:q}\".format(1)", "Unknown format `q`"}, {"\"{:.f}\".format(1)", "no number after it"}, {"\"{:d}\".format(\"x\")", "for a whole number"},
+        {"\"{:.2f}\".format(\"x\")", "for a number"}, {"\"%0\" % 3", "Incomplete format"}, {"\"%2q\" % 3", "Unsupported format character: 'q'"}, {"\"%999999999999999999999999d\" % 3", "at most 400"}, {"\"{:300}{:.60f}\".format(\"a\", 1e308) and \"ran\"", "ran"}};
+    size_t bad = 0;
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        Mem m; mem_open(&m);
+        Star *s = open(&m, NULL, (Text){0}); Buf b = {.s = s};
+        put_s(&b, "print("); put_s(&b, OF[i][0]); put_s(&b, ")");
+        const Text o = answer(s, buf_text(&b)), all = {o.p, o.n}; size_t at;
+        if (!text_find(all, (Text){OF[i][1], strlen(OF[i][1])}, &at) || (i < 8 && (at || all.p[strlen(OF[i][1])] != '\n'))) { bad++; printf("%s: %.*s", OF[i][0], (int)o.n, o.p); }
+        mem_close(&m);
+    }
+    if (!bad) printf("%zu texts filled in\n", sizeof OF / sizeof *OF);
+    return bad != 0;
+}
+
 // ---- threads
 static void *racer(void *at) { size_t ok = 0, told = 0; *(uint64_t *)at = spoil(0, 60, &ok, &told); return NULL; }
 static int race(int n) {
@@ -343,6 +367,7 @@ int main(int n, char **a) {
         return 0;
     }
     if (!strcmp(what, "led")) return led();
+    if (!strcmp(what, "fill")) return fill();
     if (!strcmp(what, "deep")) { deep(); return 0; }
     if (!strcmp(what, "race") && n > 2) return race(atoi(a[2]));
     if ((!strcmp(what, "run") || !strcmp(what, "speed")) && n > 2) {

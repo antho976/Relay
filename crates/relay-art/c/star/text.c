@@ -475,7 +475,7 @@ FN(t_format) {
         }
         if (t.n > 1 && t.p[1] == '{') { put_c(&b, '{'); t.p += 2; t.n -= 2; continue; }
         for (i = 1; i < t.n && t.p[i] != '}' && t.p[i] != '!' && t.p[i] != '{';) i++;
-        Text name = {t.p + 1, i - 1}; bool repr = false;
+        Text name = {t.p + 1, i - 1}, as = {0}; bool repr = false;
         if (i == t.n || t.p[i] == '{') return star_fail(s, "Unmatched '{' in format string `%t`", all);
         if (t.p[i] == '!') {
             char c = i + 1 < t.n ? t.p[i + 1] : 0;
@@ -485,6 +485,8 @@ FN(t_format) {
             if (i >= t.n || t.p[i] != '}') return star_fail(s, "Unmatched '{' in format string `%t`", all);
         }
         t.p += i + 1; t.n -= i + 1;
+        const char *colon = memchr(name.p, ':', name.n);
+        if (colon) { as = (Text){colon + 1, name.n - (size_t)(colon + 1 - name.p)}; name.n = (size_t)(colon - name.p); }
         Val v; bool digits = true; char odd = 0; uint64_t k = 0; bool big = false;
         for (i = 0; i < name.n; i++) {
             char c = name.p[i];
@@ -511,7 +513,8 @@ FN(t_format) {
             if (!p) return star_fail(s, "Key `%t` was not found", name);
             v = p->value;
         }
-        if (repr) put_val(&b, v); else put_str(&b, v);
+        if (as.n && !fill_new(&b, v, as)) return WRONG;
+        if (as.n) {} else if (repr) put_val(&b, v); else put_str(&b, v);
         if (s->failed) return WRONG;
     }
     return done(&b);
@@ -528,6 +531,10 @@ Val text_percent(Star *s, Str *how, Val with) {
         if (t.n == 1) return star_fail(s, "Incomplete format");
         char c = t.p[1];
         if (c == '%') { put_c(&b, '%'); t.p += 2; t.n -= 2; continue; }
+        // How wide and how fine, if it is said: what is written next goes by itself first.
+        FillHow how; size_t took; Buf own = {.s = s}, *to = &b;
+        if (!fill_read(s, (Text){t.p + 1, t.n - 1}, true, &how, &took)) return WRONG;
+        if (took) { t.p += took; t.n -= took; to = &own; if (t.n < 2) return star_fail(s, "Incomplete format"); c = t.p[1]; }
         if (!strchr("srdoxXeEfFgG", c) || !c) {
             Buf o = {.s = s}; const char *p = t.p + 1;
             put_debug_letter(&o, star_in_letter(&p, t.p + t.n), '\'');
@@ -537,25 +544,27 @@ Val text_percent(Star *s, Str *how, Val with) {
         if (at == n) return star_fail(s, "Not enough arguments for format string");
         Val x = v[at++]; double d; int32_t w;
         switch (c) {
-            case 's': if (x.kind == V_TEXT) put_str(&b, x); else put_val(&b, x); break;
-            case 'r': put_val(&b, x); break;
+            case 's': if (x.kind == V_TEXT) put_str(to, x); else put_val(to, x); break;
+            case 'r': put_val(to, x); break;
             case 'd':
-                if (is_int(x)) put_int(&b, x, 10, false);
-                else if (x.kind == V_NUM && num_32(trunc(x.d), &w)) put_int(&b, star_int(w), 10, false);
+                if (is_int(x)) put_int(to, x, 10, false);
+                else if (x.kind == V_NUM && num_32(trunc(x.d), &w)) put_int(to, star_int(w), 10, false);
                 else return star_fail(s, "Operation `format(%%d)` not supported on type `%y`", x);
                 break;
             case 'o': case 'x': case 'X':
                 if (!is_int(x)) return star_fail(s, "Operation `format(%%%t)` not supported on type `%y`", ((Text){&c, 1}), x);
-                if (x.kind == V_INT ? x.i < 0 : x.big->minus) put_c(&b, '-');
-                put_int(&b, x, c == 'o' ? 8 : 16, c == 'X');
+                if (x.kind == V_INT ? x.i < 0 : x.big->minus) put_c(to, '-');
+                put_int(to, x, c == 'o' ? 8 : 16, c == 'X');
                 break;
             default:
                 if (!num_of(x, &d)) return star_fail(s, "Type of parameters mismatch, expected `float | int`, actual `%e`", x);
-                if (c == 'e' || c == 'E') put_sci(&b, d, c, false);
-                else if (c == 'f' || c == 'F') put_fixed(&b, d);
-                else put_num(&b, d, c == 'G' ? 'E' : 'e');
+                if (how.places >= 0) fill_real(to, d, c, how.places);
+                else if (c == 'e' || c == 'E') put_sci(to, d, c, false);
+                else if (c == 'f' || c == 'F') put_fixed(to, d);
+                else put_num(to, d, c == 'G' ? 'E' : 'e');
         }
         if (s->failed) return WRONG;
+        if (took) { const bool word = c == 's' || c == 'r'; if (word && !how.to) how.to = '>'; fill_put(&b, word && how.places >= 0 ? fill_letters(buf_text(&own), how.places) : buf_text(&own), &how, !word); }
     }
     return at < n ? star_fail(s, "Too many arguments for format string") : done(&b);
 }

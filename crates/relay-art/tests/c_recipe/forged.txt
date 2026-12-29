@@ -73,3 +73,7 @@ forge.fitting(kind="scope", on="sniper", finish="olive", wear=.3, detail=1, seed
 forge.paint(weapon=forge.sword("arming"), trim="gold", engrave="sun", wear=.1, leather="#7a1a1a")
 forge.paint(forge.sword("rapier"))
 forge.boards((1.2, 1.4), crooked=.6, seed=3)
+forge.hold(f, forge.sword("longsword"), both=True)
+forge.hold(f, solid.cyl(.016, .9), hand="left", mats="Ash", at=(0, 0, .12), both=(0, 0, .02))
+forge.paint(weapon=forge.sword("arming"), trim="gold")
+forge.hold(f, {"Frame": solid.cyl(.016, .9), "String": solid.ball(.1)}, at=(0, 0, .1))
