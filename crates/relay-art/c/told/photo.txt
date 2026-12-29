@@ -20,4 +20,5 @@ Then clay in the photo's own pixels, right under them however near and tilted it
   number alone counts from a plane through the thing's middle straight across the view, not x = 0 where the photo has a tilt. "ear_l" alone is that point.
   Radii are pixels too. both=True mirrors over x = 0. For a second photo: solid.clay(seen="photo:1").meld(c, join=0)..
 With a model: art_match(path, reference=..) lays its outline over the photos, by these cameras, shows the head and the worst places large beside them and
-says in mm what to move where: in each round. art_view(path, from="photo:2") looks through one.
+says in mm what to move where: in each round. art_view(path, photo="photo:2"): the outline on it,
+the clay beside, in seconds; near=[[x, y], "ear"]: close up. from="photo:2" looks through one.

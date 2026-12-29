@@ -132,6 +132,49 @@ static bool once(const void *of, Mem *m, const char *rel, const char *name, Brie
     return true;
 }
 bool duty_body(Duty *a, const char *rel, const char *name, BodyOf *out) { Bodies k = {.a = a}; const char *key; return one_of(&k, rel, name, &key, out); }
+/// The asset a look is of, to be made once more for its close-ups.
+typedef struct { Duty *a; Made made; const RAssetRecipe *of; } Drafted;
+enum { WHOLE = 220, FIND = 130, REST = 200, CLOSE = 500 };      // how many times finer than the asset is long: whole; to find what near names; what a close look sees none of; close up without frames
+static bool closer(void *of, const SolidClose *close, const Mesh **out) {
+    Drafted *d = of;
+    Mesh *mesh = NEW(d->a->m, Mesh, {0});
+    Words mats;
+    MakeWrong w;
+    *out = mesh;
+    return built_draft(d->a->tool, d->a->m, &d->made.r, d->a->root, d->of, REST, close, mesh, &mats, &w) && mesh->corners.n;
+}
+/// What a look at the form alone wants of a recipe's asset, made in a second and not in minutes. False with nothing wrong: it is another kind of thing, and is made as ever.
+static bool draft_of(Duty *a, const char *rel, BodyOf *out, Drafted *all) {
+    Mem *m = a->m;
+    #define made all->made
+    const char *name = duty_said(a, a->req, "asset");
+    if (duty_figure_file(rel) || !duty_recipe(a, rel, &made)) return false;
+    const RRecipe *r = made.r.recipe;
+    const RAssetRecipe *is = NULL;
+    size_t n = 0;
+    for (size_t i = 0; i < r->assets.n; i++) if (r->assets.p[i].done && (!name || recipe_is(r->assets.p[i].name, name))) { is = &r->assets.p[i]; n++; }
+    if (n != 1 || !is->parts.n || (!name && r->figures.n)) return false;
+    Mesh *mesh = NEW(m, Mesh, {0});
+    Words mats;
+    MakeWrong w;
+    const bool close = jot_get(a->req, "near")->kind != JSON_NULL, traced = sight_on_photo(duty_json(m, a->req));
+    if (!built_draft(a->tool, m, &made.r, a->root, is, !close ? WHOLE : traced ? FIND : CLOSE, NULL, mesh, &mats, &w)) { a->wrong = duty_told(m, rel, &w); return false; }
+    *out = review_asset(m, jot_word_of(m, is->name), mesh, mats.p, mats.n, is, made.r.text);
+    for (size_t i = 0; i < mats.n; i++) { Material g = material_plain(); g.name = mats.p[i]; PUSH(m, out->looks, g); }
+    all->of = is;
+    #undef made
+    return true;
+}
+bool duty_do_form(Duty *a, const char *rel, Tree **out) {
+    const Json *req = duty_json(a->m, a->req);
+    Drafted of = {.a = a};
+    BodyOf form;
+    *out = NULL;
+    if (!sight_only_form(req) || !draft_of(a, rel, &form, &of)) return a->wrong != NULL;
+    Star *s = star_open(a->m, NULL);
+    *out = duty_answer(a, sight_on_photo(req) ? sight_traced(a->m, s, a->root, req, &form, of.of, &(SightFiner){&of, closer}, a->tool->threads) : sight_call(a->m, s, a->root, req, &form, a->tool->threads));
+    return true;
+}
 Tree *duty_do_sight(Duty *a) {
     if (sight_for_faults(duty_json(a->m, a->req))) return duty_do_faults(a);
     One o = {.k = {.a = a}};
@@ -140,7 +183,16 @@ Tree *duty_do_sight(Duty *a) {
     const char *rel = duty_said(a, a->req, "path");
     if (!rel) rel = duty_said(a, a->req, "recipe");
     if (!rel) return WRONG(a, "view needs path: a .glb, an .fbx or a recipe");
+    const Json *req = duty_json(a->m, a->req);
+    const bool traced = sight_on_photo(req);
+    const RAssetRecipe *of = NULL;
+    Tree *form;
+    if (duty_do_form(a, rel, &form)) return form;
     if (!once(&o, a->m, rel, duty_said(a, a->req, "asset"), &made, &bad)) return duty_answer(a, bad);
+    if (traced) {
+        if (o.k.rel && made.body && made.body->name) of = duty_asset(o.k.made.r.recipe, made.body->name);
+        return duty_answer(a, sight_traced(a->m, star_open(a->m, NULL), a->root, req, made.body, of, NULL, a->tool->threads));
+    }
     return duty_answer(a, sight_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), made.body, a->tool->threads));
 }
 Tree *duty_do_match(Duty *a) {

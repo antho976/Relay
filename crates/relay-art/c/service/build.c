@@ -4,6 +4,7 @@
 #include "model/model.h"
 #include "service/effect.h"
 #include "solid/sculpt.h"
+#include "photo/photo.h"
 
 /// A recipe's checks, one line per asset that passes.
 static Tree *line(Mem *m, const BuiltOne *o, const CheckSaid *c) {
@@ -178,6 +179,11 @@ static Tree *build(Duty *a, const char *rel) {
         }
         if (r->falls.n) jot_set(m, v, "physics", physics);
         if (place->n) jot_set(m, v, "place", place);
+    }
+    // Where one works after a photograph, how to see it there without a build.
+    for (size_t i = 0; i < made.ones.n; i++) if (photo_by_clay(duty_asset(r, made.ones.p[i].name), 1e9, 1e9, NULL, &(PhotoClay){0})) {
+        jot_set(m, v, "on_photo", jot_say(m, "art_view asset=\"%s\" photo=\"<its photo>\": the outline on it, in seconds, no build needed", made.ones.p[i].name));
+        break;
     }
     duty_warned(m, r, v);
     if (r->printed.n) { Tree *l = jot_list(m); for (size_t i = 0; i < r->printed.n; i++) jot_push(m, l, jot_words(m, r->printed.p[i])); jot_set(m, v, "printed", l); }

@@ -4,6 +4,7 @@
 #pragma once
 #include "photo/find.h"
 #include "review/match.h"
+#include "recipe/recipe.h"
 
 /// A camera kept by its name: `eye` as it is on a picture `wide` times as wide as high; `photo`: the picture it is of; `said`: the agent said which side that shows; `held`: found by points without a model, so no model moves it.
 typedef struct { const char *name, *photo, *hash; PhotoCam cam; Eye eye; float wide; bool said, held; } PhotoKept;
@@ -16,5 +17,10 @@ bool photo_named(Mem *m, const char *root, const char *name, PhotoKept *out, con
 /// A request in which a camera is `"photo:<name>"`, with that camera as a picture takes one, and the photograph's shape where no `size` is said; `req`
 /// itself when it has none. NULL: `why`.
 const Json *photo_stood(Mem *m, const char *root, const Json *req, const char **why);
+/// The camera of a photograph `wide` by `high` of its own pixels whose places a clay of the asset is written in (solid.clay(seen="right", unit, at)): of several the one most of
+/// whose places lie on it. False: none is. `unit`: metres a pixel; `on`: how many of its places are on the photograph, of how many `all`.
+typedef struct { Eye eye; double unit; size_t on, all; } PhotoClay;
+/// `toward`: only those that look at it from about there; NULL: from anywhere.
+bool photo_by_clay(const RAssetRecipe *a, double wide, double high, const V3 *toward, PhotoClay *out);
 /// The whole call. NULL: this is one for match_call, asked the same.
 Doc *photo_call(Mem *m, Star *s, const char *root, const Json *req, const MatchMaker *k, unsigned threads);

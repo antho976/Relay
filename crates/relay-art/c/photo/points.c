@@ -518,7 +518,7 @@ Doc *photo_points(Mem *m, const char *root, const Json *req, unsigned threads) {
     if (!folder_write(m, root, out, png.p, png.n, &why)) return folder_fail(m, why);
     stuff_doc_set(m, said, "path", stuff_doc_text(m, out));
     stuff_doc_set(m, said, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
-    stuff_doc_set(m, said, "clay", stuff_doc_text(m, SAY("solid.clay(seen=\"photo:%s\") takes that photo's pixels and these names; view and render know the cameras", a.shots.p[0].name)));
+    stuff_doc_set(m, said, "clay", stuff_doc_text(m, SAY("solid.clay(seen=\"photo:%s\") takes that photo's pixels and these names; view photo=\"photo:%s\" has a model's outline on it", a.shots.p[0].name, a.shots.p[0].name)));
     if (json_get(req, "inline")->kind == JSON_TRUE) stuff_doc_set(m, said, "png_base64", view_base64(m, &png));
     stuff_doc_set(m, said, "next", stuff_doc_text(m, then(m, &a)));
     return said;

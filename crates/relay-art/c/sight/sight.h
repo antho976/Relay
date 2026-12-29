@@ -3,6 +3,7 @@
 // which light, and as large as a game shows it from so many metres; several of each in one sheet, packed tight, each with its name; and in words
 // what is amiss and where. All on the processor, tens of milliseconds a picture.
 #pragma once
+#include "solid/close.h"
 #include "file/json.h"
 #include "review/match.h"
 
@@ -10,6 +11,18 @@
 bool sight_is(const Json *req);
 /// The whole call, of a body made already.
 Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, unsigned threads);
+
+// ---- traced.c: a model on the photograph it is made after
+/// Whether a request names a photograph to lay it on (`photo`).
+bool sight_on_photo(const Json *req);
+/// The photograph with the model's outline and main inner edges on it, and beside it the model as clay in the same frame; with `near` such pairs close up. By the camera the recipe's own
+/// clay was written for (`a`, NULL for a file), or the one `match` keeps.
+/// `finer` (NULL: none) makes the same model for a close look; false: it stays as it is.
+struct RAssetRecipe;
+typedef struct { void *of; bool (*make)(void *of, const SolidClose *close, const Mesh **out); } SightFiner;
+Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const struct RAssetRecipe *a, const SightFiner *finer, unsigned threads);
+/// Whether nothing is asked for that a form alone does not show: the body may then be a draft (make/in.h).
+bool sight_only_form(const Json *req);
 
 // ---- faults.c: what a check found, where it is
 bool sight_for_faults(const Json *req);
