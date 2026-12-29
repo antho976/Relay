@@ -7,9 +7,11 @@
 // behind and one in wind leans.
 #include "fx/in.h"
 
+// The light of a small one is all there is in its picture, and its own body is a few pixels: it lights by far more than it is drawn, as in a photograph the
+// table by a candle is seen and the flame is far past white.
 const FxLike fx_likes[FX_LIKES] = {
-    {.name = "candle", .size = 0.035f, .base = 0.f, .slim = 0.145f, .tongues = 1, .churn = 0.f, .blue = 0.4f, .flicker = 0.05f, .embers = 0.f, .sunk = 0.17f, .casts = 40.f, .gives = 2.1f},
-    {.name = "lantern", .size = 0.045f, .base = 0.f, .slim = 0.2f, .tongues = 1, .churn = 0.f, .blue = 0.4f, .flicker = 0.04f, .embers = 0.f, .sunk = 0.15f, .casts = 40.f, .gives = 2.1f},
+    {.name = "candle", .size = 0.035f, .base = 0.f, .slim = 0.145f, .tongues = 1, .churn = 0.f, .blue = 0.4f, .flicker = 0.05f, .embers = 0.f, .sunk = 0.17f, .casts = 500.f, .gives = 2.1f},
+    {.name = "lantern", .size = 0.045f, .base = 0.f, .slim = 0.2f, .tongues = 1, .churn = 0.f, .blue = 0.4f, .flicker = 0.04f, .embers = 0.f, .sunk = 0.15f, .casts = 200.f, .gives = 2.1f},
     {.name = "torch", .size = 0.56f, .base = 0.13f, .slim = 0.125f, .tongues = 12, .churn = 1.f, .blue = 0.1f, .flicker = 0.16f, .embers = 0.35f, .sunk = 0.24f, .casts = 14.f, .gives = 2.2f},
     {.name = "campfire", .size = 0.75f, .base = 0.3f, .slim = 0.088f, .tongues = 19, .churn = 1.f, .blue = 0.05f, .flicker = 0.14f, .embers = 1.f, .sunk = 0.05f, .casts = 42.f, .gives = 1.8f},
     {.name = "brazier", .size = 0.5f, .base = 0.42f, .slim = 0.13f, .tongues = 26, .churn = 1.f, .blue = 0.05f, .flicker = 0.12f, .embers = 0.7f, .sunk = 0.1f, .casts = 34.f, .gives = 1.8f},

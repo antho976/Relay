@@ -84,7 +84,7 @@ static Mesh mesh_of(Mem *mem, const Wet *w) {
 /// How fast its crown is thrown up and out, how long it is being thrown, when the jet starts, and how fast.
 typedef struct { float up, out, feeds, jet, leaps; } Goes;
 static Goes goes_of(float size) {
-    float up = sqrtf(2.f * G * size * 0.62f), flies = 2.f * up / G;
+    float up = sqrtf(2.f * G * size * 0.42f), flies = 2.f * up / G;
     return (Goes){up, size * 0.5f / flies * 0.72f, flies * 0.62f, flies * 0.62f, up * 0.95f};
 }
 float fx_water_lasts(float size) {

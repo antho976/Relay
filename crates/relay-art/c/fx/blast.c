@@ -6,7 +6,7 @@
 #include "fx/in.h"
 
 #define USUAL 3.f                // as wide as this, its clock is a clock
-#define PRIME 0.36f              // when it is at its best: what a still shows
+#define PRIME 0.62f              // when it is at its best: what a still shows
 #define CELLS 50.f               // how many cells of the air its width is, and how high over its place it goes off
 #define OVER 0.13f
 #define FALLS (0.5f * 9.81f / USUAL)     // what falls has fallen so much of its size after a second
@@ -231,7 +231,7 @@ static void pieces(const Out *w) {
 }
 
 // ---- dust
-typedef struct { const FxNoise *still; uint32_t seed; float t, there, go, tube, far3, far7; FxBoxes *to; } Dust;
+typedef struct { const FxNoise *still; uint32_t seed; float t, there, go, tube, far3; FxBoxes *to; } Dust;
 static void dust_some(void *of, size_t from, size_t to) {
     const Dust *w = of;
     const FxNoise *still = w->still;
@@ -241,23 +241,29 @@ static void dust_some(void *of, size_t from, size_t to) {
         float z = ((float)k + 0.5f) * w->to->wide;
         V3 *out = SPAN(w->to->v, k * layer, layer);
         for (size_t i = 0; i < layer; i++) {
-            float x = w->to->lo.c[0] + ((float)(i % n0) + 0.5f) * w->to->wide, y = w->to->lo.c[1] + ((float)(i / n0) + 0.5f) * w->to->wide, rho = hypotf(x, y), turn = atan2f(y, x);
-            // It gets further some ways than others.
-            float on = go * (1.f + 0.13f * sinf(turn * 3.f + w->far3) + 0.09f * sinf(turn * 7.f + w->far7));
+            float x = w->to->lo.c[0] + ((float)(i % n0) + 0.5f) * w->to->wide, y = w->to->lo.c[1] + ((float)(i / n0) + 0.5f) * w->to->wide, rho = hypotf(x, y);
+            // It gets further some ways than others, and is round all the same: lobes even in size make a star of it.
+            V3 way = v3(x / mostf(rho, 1e-4f), y / mostf(rho, 1e-4f), 0.f);
+            float on = go * (1.f + 0.10f * fx_noise_cloudy(still, v3(way.c[0] * 1.3f + w->far3, way.c[1] * 1.3f, 2.2f), 3));
+            // How deep it is counts at its very edge too, where a place that has none lies beside one that has: or that is a bright line all round.
+            out[i] = v3(0.f, 1.5f, 0.f);
             if (rho > on + 1.7f * tube) continue;
             // Its billows go out with it and roll forward over themselves.
-            float rx = x / mostf(rho, 1e-4f), ry = y / mostf(rho, 1e-4f);
+            float rx = way.c[0], ry = way.c[1];
             V3 q = v3(rx * 11.f + (rho - on) * 1.6f / tube * rx, ry * 11.f + (rho - on) * 1.6f / tube * ry, (z / tube) * 1.6f + 1.3f * t);
             q = add(q, mul(fx_noise_push(still, v3(q.c[0] * 0.7f, q.c[1] * 0.7f, q.c[2] * 0.7f)), 0.45f));
             float head = 0.6f * (1.f - leastf(plume_balls(q, w->seed), 1.f)) + 0.4f * (1.f - leastf(plume_balls(mul(q, 2.4f), w->seed ^ 9), 1.f));
             // Higher here, lower there, and nowhere gone.
             float tall = tube * (0.8f + 0.55f * withinf(fx_noise_cloudy(still, v3(rx * 2.3f, ry * 2.3f, 4.4f), 2), -1.f, 1.f));
-            float ring = 1.f - hypotf((rho - on) / (1.5f * tube), (z - 0.55f * tall) / (1.25f * tall));
-            ring = step(0.f, 0.3f, ring - 0.85f * (0.62f - head));
-            float veil = step(on, on * 0.75f, rho) * step(0.05f, 0.35f, rho) * expf(-z / (0.022f + 0.03f * t)) * mostf(0.55f + 0.6f * fx_noise_cloudy(still, v3(x * 5.f, y * 5.f, 1.1f), 3), 0.f);
+            // Steep where it goes, and drawn out behind it.
+            float ring = 1.f - hypotf((rho - on) / ((rho < on ? 3.4f : 1.5f) * tube), (z - 0.55f * tall) / (1.25f * tall));
+            ring = p2(step(-0.1f, 0.75f, ring - 0.6f * (0.62f - head)));
+            // What it stirred up hangs within the ring, highest in the middle: the cloud goes up out of it, or it would float over the bare ground.
+            float mid = 1.f - step(0.15f, 0.75f, rho);
+            float veil = step(on, on * 0.75f, rho) * expf(-z / (0.03f + 0.03f * t + 0.09f * mid)) * mostf(0.55f + 0.6f * fx_noise_cloudy(still, v3(x * 5.f, y * 5.f, 1.1f), 3), 0.f);
             // Its upper side is lit, and the side to the fire; what is under that and in its clefts is not.
-            float lit = withinf(0.1f + 0.5f * z / (tall * 1.6f) + 0.22f * (on - rho) / tube + 2.2f * (head - 0.38f), 0.f, 1.f);
-            out[i] = v3((ring + 0.07f * veil) * w->there, 0.7f + 1.5f * (1.f - lit), 0.f);
+            float lit = withinf(0.25f + 0.5f * z / (tall * 1.6f) + 0.22f * (on - rho) / tube + 1.1f * (head - 0.38f), 0.f, 1.f);
+            out[i] = v3((ring + (0.20f + 0.45f * mid) * veil) * w->there, 0.7f + 1.5f * (1.f - lit), 0.f);
         }
     }
 }
@@ -269,10 +275,9 @@ static bool dust(Mem *mem, const FxNow *n, float t, V3 foot, FxBall *ball) {
     w.go = 0.16f + 0.92f * (1.f - expf(-2.7f * t));
     w.tube = 0.035f + 0.085f * (1.f - expf(-2.2f * t));
     w.far3 = luck(w.seed, 1, 90) * TAU_F;
-    w.far7 = luck(w.seed, 1, 91) * TAU_F;
     w.still = fx_noise(mem, w.seed, 0.f, 1.f);
     float out = w.go * 1.22f + w.tube * 1.7f;
-    V3 lo = v3(-out, -out, 0.f), hi = v3(out, out, w.tube * 3.1f);
+    V3 lo = v3(-out, -out, 0.f), hi = v3(out, out, mostf(w.tube * 3.1f, 0.4f));
     w.to = fx_boxes(mem, lo, hi, mostf(cbrtf((hi.c[0] - lo.c[0]) * (hi.c[1] - lo.c[1]) * hi.c[2] / 1.8e6f), 0.004f));
     share(w.to->n[2], 1, n->threads, dust_some, &w);
     // The fire it is lit by goes out.

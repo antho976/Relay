@@ -197,8 +197,8 @@ void draw_reach(Mem *m, const FxAsk *a, const FxHere *h, bool alone, V3s *out) {
     if (k == FX_EXPLOSION || k == FX_SPLASH || k == FX_FLAME) {
         // From something that blows up the picture steps back; alone it has all of its cloud in it. A flame stands on its place.
         float z = a->size * .72f;
-        if (k == FX_EXPLOSION) { r = a->size * .5f; z = a->size * (alone ? 1.15f : .8f); }
-        if (k == FX_SPLASH) r = a->size * .8f;
+        if (k == FX_EXPLOSION) { r = a->size * .58f; z = a->size * (alone ? 1.15f : .8f); }
+        if (k == FX_SPLASH) { r = a->size * .8f; z = a->size * .95f; }        // its highest fingers and what they let go
         if (k == FX_FLAME) { r = (a->like.base + a->like.slim) * a->wide * a->size * 1.2f; z = a->size * (a->smoke > 0.f && alone ? 2.6f : 1.12f); }
         const V3 o[6] = {v3(r, 0.f, 0.f), v3(-r, 0.f, 0.f), v3(0.f, r, 0.f), v3(0.f, -r, 0.f), v3(0.f, 0.f, z), v3(0.f, 0.f, -.1f * a->size)};
         for (size_t i = 0; i < h->at.n; i++) for (size_t j = 0; j < (k == FX_FLAME ? 6u : 5u); j++) PUSH(m, *out, add(h->at.p[i], o[j]));
