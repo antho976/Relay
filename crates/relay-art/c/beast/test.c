@@ -91,6 +91,13 @@ static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool 
         if (g->hang.n != g->at.n || g->mats.n != g->tris.n || g->moves.n != r->shapes.n) { puts("a group that lacks some"); exit(1); }
         for (size_t v = 0; v < g->hang.n; v++) for (size_t k = 0; k < AT(g->hang, v).n; k++) if (AT(AT(g->hang, v), k).bone >= o.names.n) { puts("a bone that is not there"); exit(1); }
     }
+    // What it has of horn, its back's spines too, is painted as horn.
+    RBeast b;
+    LooksBeast looks;
+    if (!may_fail && beast_painted(m, r, &b, &why) && beast_looks(&b, &looks)) for (size_t i = 0; i < o.parts.n; i++) {
+        const HumanGroup *g = &AT(o.parts, i);
+        if (g->mats.n && !strcmp(AT(g->mats, 0), "Horn") && !looks.horned) { printf("%.*s: horn that nothing paints\n", (int)r->kind.n, r->kind.p); exit(1); }
+    }
     if (o.parts.n) coat(m, r, AT(o.parts, 0).at, AT(o.parts, 0).tris, threads);
     printf("%.*s: %zu triangles in %zu groups, %016llx\n", (int)r->kind.n, r->kind.p, tris, o.parts.n, (unsigned long long)sum);
     mem_close(m);

@@ -81,6 +81,6 @@ bool beast_looks(const RBeast *of, LooksBeast *out) {
     const BeastPlan *n = &p->hide.plan;
     *out = (LooksBeast){.of = *of, .kind = of->of->kind, .height = of->of->height, .fur = of->of->fur, .ear = n->skull.ear_size[0], .old = n->old, .ball = beast_ball(&p->hide.head), .whisk = n->skull.whisk, .claws = n->claws,
         .horns = n->horns, .mane = n->mane, .foot = n->foot.is == FOOT_PAW ? LOOKS_PAW : n->foot.is == FOOT_TALON ? LOOKS_TALON : n->foot.is == FOOT_HOOF ? LOOKS_HOOF : LOOKS_CLOVEN,
-        .horned = n->kind->horns.n > 0, .winged = n->has_wing, .brush = n->brush.n > 0};
+        .horned = n->kind->horns.n > 0 || n->kind->has_crest, .winged = n->has_wing, .brush = n->brush.n > 0};
     return true;
 }
