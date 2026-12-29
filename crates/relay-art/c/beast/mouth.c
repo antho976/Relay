@@ -334,6 +334,8 @@ static Rind row_of(Mem *m, const BeastHead *h, V3s of, bool low) {
     Rind s = {0};
     Gum g = {.of = of, .down = mul(h->up, low ? 1.f : -1.f), .l = l};
     if (of.n < 2) give_up("teeth on no gum");
+    // A beak or a frog's mouth has none.
+    if (h->of.fang < 0.f) return s;
     PUSH(m, g.far, 0.f);
     for (size_t i = 0; i + 1 < of.n; i++) PUSH(m, g.far, AT(g.far, i) + len(sub(AT(of, i + 1), AT(of, i))));
     if (fang < 0.01f * l) {

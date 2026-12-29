@@ -44,10 +44,10 @@ static RindRoom room_of(V3 lo, V3 hi, float cell) {
     return (RindRoom){.at = v3(-2.f * cell, lo.c[1], lo.c[2]), .axes = {v3(1.f, 0.f, 0.f), v3(0.f, 1.f, 0.f), v3(0.f, 0.f, 1.f)}, .size = v3(hi.c[0] + 2.f * cell, hi.c[1] - lo.c[1], hi.c[2] - lo.c[2]), .cell = cell};
 }
 #define FOOT_CELL 0.0026f
-static Rind foot_of(Mem *m, const FleshField *f, const Cuts *c, V3 j, V3 tip, float top, float back, bool fore, unsigned threads) {
+static Rind foot_of(Mem *m, const FleshField *f, const Cuts *c, V3 j, V3 tip, float top, float back, float reach, bool fore, unsigned threads) {
     float nc = FOOT_CELL, long_ = mostf(tip.c[0] - j.c[0], 0.05f);
     V3 at = aside(j.c[0], 0.f, j.c[2]);
-    RindRoom r = room_of(v3(0.f, at.c[1] - long_ * 1.9f, -0.01f), v3(at.c[0] + 0.13f, at.c[1] + back + long_ * 1.3f, top + 4.f * nc), nc);
+    RindRoom r = room_of(v3(0.f, at.c[1] - mostf(long_ * 1.9f, reach), -0.01f), v3(at.c[0] + mostf(0.13f, reach), at.c[1] + back + mostf(long_ * 1.3f, 0.75f * reach), top + 4.f * nc), nc);
     Mem step;
     mem_open(&step);
     Rind s = rind_of(&step, f, &r, threads);
@@ -101,12 +101,14 @@ static const char *joined(Mem *m, const FleshField *f, const BeastPlan *p, const
             if (why) return rig_words(m, "neck: %s", why);
         }
     }
+    // A foot set out to the side, or a broad one, reaches further out than its joint.
+    float reach = p->foot.is == FOOT_WEB ? 1.25f * len(sub(joint(p->hind[4]), joint(p->hind[3]))) : foot_new(p) || p->kind->cover == HIDE_PLATED ? 2.6f * p->foot.wide : 0.f;
     if (plan_four(p)) {
-        Rind fore = foot_of(m, f, &c, p->fore[4], p->fore[5], c.fore, 0.f, true, threads);
+        Rind fore = foot_of(m, f, &c, p->fore[4], p->fore[5], c.fore, 0.f, reach, true, threads);
         const char *why = rind_sew(m, &s, &fore, (PlaceNumber){cut_fore, &whole_}, cell * 1.5f);
         if (why) return rig_words(m, "foreleg: %s", why);
     }
-    Rind hind = foot_of(m, f, &c, p->hind[3], p->hind[4], c.hind, plan_flat(p) ? p->hind[3].c[0] - p->hind[2].c[0] : plan_four(p) ? 0.f : 0.10f, false, threads);
+    Rind hind = foot_of(m, f, &c, p->hind[3], p->hind[4], c.hind, plan_flat(p) ? p->hind[3].c[0] - p->hind[2].c[0] : plan_four(p) ? 0.f : 0.10f, reach, false, threads);
     const char *why = rind_sew(m, &s, &hind, (PlaceNumber){cut_hind, &whole_}, cell * 1.5f);
     if (why) return rig_words(m, "hind leg: %s", why);
     // Whole but for the middle, where its other half goes on.
@@ -296,7 +298,7 @@ static Rind eyeball(Mem *m, const BeastHead *h) {
 }
 static void put_claws(Making *k, Claws claws) {
     const BeastPlan *p = &k->p;
-    if (!(p->foot.is == FOOT_PAW || p->foot.is == FOOT_TALON) || !(p->claws > 0.f)) return;
+    if (p->foot.is == FOOT_HOOF || p->foot.is == FOOT_CLOVEN || p->foot.is == FOOT_WEB || !(p->claws > 0.f)) return;
     // What draws its claws in shows no more than their points.
     bool furred = p->skull.ear_size[0] > 0.f;
     float claw = p->foot.claw, drawn = p->foot.toe * withinf(claw / 0.020f, 0.35f, 1.f);
@@ -308,12 +310,14 @@ static void put_claws(Making *k, Claws claws) {
             const Claw *x = &AT(claws, c);
             if (x->fore != fore) continue;
             V3 way = unit(x->way);
+            const bool flat = foot_new(p);
             // One that digs has claws as thick as a finger.
             float long_ = claw * p->claws * x->long_ + (furred ? 0.32f * drawn : 0.f), toe = furred ? mostf(drawn, 0.52f * claw) : drawn;
             // Up and over, its point just off the floor.
             float fall = -mostf(way.c[2] + (x->at.c[2] - 0.004f) / long_, 0.05f);
             V3 bend = fore && !plan_four(p) ? v3(0.f, 0.45f, -0.25f) : v3(0.f, 0.f, x->long_ > 1.2f ? fall * 0.62f : fall);
-            Rind one = bits_spike(k->m, x->at, way, bend, long_, (Row2){{toe * 0.36f * x->thick, toe * 0.52f * x->thick}}, some(k, 7.f, 4), some(k, 10.f, 6));
+            Rind one = flat ? extra_nail(k->m, x, p->foot.toe * x->thick, claw * p->claws * x->long_, p->foot.toe * 0.30f, some(k, 12.f, 8))
+                : bits_spike(k->m, x->at, way, bend, long_, (Row2){{toe * 0.36f * x->thick, toe * 0.52f * x->thick}}, some(k, 7.f, 4), some(k, 10.f, 6));
             bits_join(k->m, &s, &one);
             // All of it goes with the skin its root is in: a toe behind the foot does not go with those before.
             V3s root = {0};
@@ -345,7 +349,7 @@ static void put_horns(Making *k) {
         size_t g = 0;
         while (g < all.n && !(AT(all, g).middle == middle && AT(all, g).chin == chin)) g++;
         if (g == all.n) PUSH(m, all, (Horned){middle, chin, {{0}, {0}}});
-        Rind s = bits_spike(m, at, way, bend, long_, (Row2){{r, r}}, some(k, 12.f, 5), some(k, 10.f, 6));
+        Rind s = x->coil != 0.f ? extra_coil(m, h, x, at, long_, r, some(k, 34.f, 14), some(k, 14.f, 8)) : bits_spike(m, at, way, bend, long_, (Row2){{r, r}}, some(k, 12.f, 5), some(k, 10.f, 6));
         bits_join(m, &AT(all, g).s, &s);
         for (size_t j = 0; j < x->tines.n; j++) {
             const Tine *t = &AT(x->tines, j);
@@ -446,6 +450,10 @@ static SharesList gathered(Mem *m, SharesList of) {
         PUSH(m, out, w);
     }
     return out;
+}
+static void put_shell(Making *k) {
+    if (k->p.kind->cover != HIDE_SHELLED) return;
+    put_aside(k, extra_shell(k->m, &k->p, k->fine), "Shell", false, alone(k->m, id_of(k, "spine_02")), 0.f);
 }
 static void put_wings(Making *k) {
     const BeastWing *w = &k->p.wing;
@@ -636,17 +644,18 @@ static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, Human
     float tris = (float)r->tris, hard = 0.f, locks[2] = {0.f, 0.f};
     bool hairy = false, hoofed = p->foot.is == FOOT_HOOF || p->foot.is == FOOT_CLOVEN;
     for (size_t i = 0; i < p->coat.n; i++) hairy = hairy || AT(p->coat, i).thick > 0.011f;
-    hairy = hairy && !r->strands && !bare && r->height > 0.25;
+    hairy = hairy && !r->strands && !bare && r->height > 0.25 && beast_haired(p->kind);
     if (!r->strands && !bare) tufts_of_mane(p, tris * MANES, locks);
     // Horns and wings are as fine as the rest is.
     float fine = withinf(sqrtf(tris / 36000.f), 0.45f, 1.5f);
     k.fine = fine;
     if (p->horns > 0.f) {
         hard = -0.f;
-        for (size_t i = 0; i < p->kind->horns.n; i++) { const BeastHorn *x = &AT(p->kind->horns, i); hard += 280.f * fine * fine * (1.f + 0.4f * (float)x->tines.n) * (x->root.c[2] < 1e-4f ? 1.f : 2.f); }
+        for (size_t i = 0; i < p->kind->horns.n; i++) { const BeastHorn *x = &AT(p->kind->horns, i); hard += 280.f * fine * fine * (1.f + 0.4f * (float)x->tines.n) * (x->root.c[2] < 1e-4f ? 1.f : 2.f) * (x->coil != 0.f ? 3.f : 1.f); }
         hard = hard + (p->kind->has_crest ? (float)p->kind->crest.many * 60.f : 0.f);
     }
     hard = hard + (p->has_wing ? 7300.f * fine * fine : 0.f);
+    if (p->kind->cover == HIDE_SHELLED) hard += 6000.f * fine * fine;
     float want = mostf(mostf(tris * (hairy ? 1.f - FUR : 1.f) - (p->foot.is == FOOT_PAW ? 3800.f : 2850.f) - locks[1] - hard, 0.3f * tris), 3000.f) / 2.f;
     evened(&k, &s, want, hoofed);
     MienCut cut = {.at = mouth_eyes(m, &s, h, threads)};
@@ -688,6 +697,7 @@ static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, Human
     if (!bare) put_whiskers(&k, whiskers, roots);
     put_crest(&k);
     put_wings(&k);
+    put_shell(&k);
     // ---- to its size
     float high = (float)r->height;
     for (size_t g = 0; g < k.out.parts.n; g++) {

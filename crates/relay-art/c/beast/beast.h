@@ -31,7 +31,9 @@ LIST(Row6, Row6s);
 
 /// What it stands on. PAW: toes with pads and claws; TALON: three long toes spread out, the inner one's claw held up, and a small one behind;
 /// HOOF: one; CLOVEN: two, side by side. `wide` the foot, `toe` how thick one is, `claw` how long.
-typedef enum { FOOT_PAW, FOOT_TALON, FOOT_HOOF, FOOT_CLOVEN } FootIs;
+/// PAD: a round sole with nails along its front (`toe` of them, `claw` how high); FIST: before, a hand that stands on the backs of its fingers,
+/// behind, a foot whose great toe stands off; WEB: long toes in a fan, before four of them bare, behind five with skin between.
+typedef enum { FOOT_PAW, FOOT_TALON, FOOT_HOOF, FOOT_CLOVEN, FOOT_PAD, FOOT_FIST, FOOT_WEB } FootIs;
 typedef struct { FootIs is; float wide, toe, claw; } BeastFoot;
 /// Before its hind legs it has two more to stand on, arms with hands off the ground, or wings alone.
 typedef enum { STANDS_FOUR, STANDS_ARMS, STANDS_WINGS } BeastStands;
@@ -42,9 +44,16 @@ typedef struct { const char *name; Row2 at; } BackAt;
 TABLE(BackAt, TableBack);
 typedef struct { float at; V3 way; float long_; } Tine;
 TABLE(Tine, TableTine);
+/// Flesh that only some have, a hump, an udder, a dewlap: an egg at a place (ahead, up, out) of such half sizes, tipped nose down by so many degrees,
+/// and melted in; or, with `raise`, no flesh of its own but the skin raised by so much (less than 0: a hollow). One off the middle has a twin.
+/// lean: how much of it is gone from one that is starved, and comes to one that is fat.
+typedef struct { V3 at, r; float tip, melt, raise, lean; } BeastLump;
+TABLE(BeastLump, TableLump);
+LIST(BeastLump, BeastLumps);
 /// A horn on a head, in the head's own shares: its root (t, u, x), the way it goes and the way it bends (x, t, u), how long it is and half as
 /// thick at its root. One off the middle has a twin. tines: how far along it each starts, the way it goes, how long beside the whole.
-typedef struct { V3 root, way, bend; float long_, thick; TableTine tines; } BeastHorn;
+/// coil: a horn that goes on turning, by so many turns from `way` toward `bend`, tighter toward its tip, `bend`'s own x drawing it out as it goes; 0: none.
+typedef struct { V3 root, way, bend; float long_, thick; TableTine tines; float coil; } BeastHorn;
 TABLE(BeastHorn, TableHorn);
 /// Spines along the back from the head to the tail's end: how many, how high, and how much of the way there they start and end.
 typedef struct { size_t many; float high, from, to; } BeastCrest;
@@ -64,7 +73,15 @@ typedef struct {
     Table7 lumps;                   // (t, u, x), half sizes, how far out
     float fang, whisk;              // none under 0.01, and its cheek teeth are then flat
     Table5 coat;                    // (t, u, x), how far round, how thick it stands
+    TableV3 snout;                  // a nose that goes on as a trunk: (t, u, half as thick), from inside the head to its tip
+    float ear_thin;                 // of how much the thickness of others' an ear is; 0: like others'
+    float beard;                    // how long the hair under its chin hangs
 } BeastSkull;
+/// What covers it. COAT: hair, or scales on one with no ears; BARE: thick skin in wrinkles with hardly a hair; SLICK: thin wet skin; WOOL: a fleece that is
+/// one body; PLATED: scales, and over its back rows of bony shields; SHELLED: scales, and over its body a shell.
+typedef enum { HIDE_COAT, HIDE_BARE, HIDE_SLICK, HIDE_WOOL, HIDE_PLATED, HIDE_SHELLED } BeastCover;
+/// A shell: its middle (ahead, up its rim), half as long, half as wide, how high its dome is, how deep the plate under it lies, how thick it is.
+typedef struct { float ahead, up, long_, wide, high, deep, thick; } BeastShell;
 typedef struct BeastKind BeastKind;
 struct BeastKind {
     const char *name;
@@ -86,15 +103,27 @@ struct BeastKind {
     Table5 coat;                    // fur: (ahead, up, out), how far round, how thick it stands
     float mane, brush, bushy, shows;        // shows: how much of its muscles the coat lets show
     BeastSkull skull;
+    // ---- of the kinds of flock.c, wild.c and low.c only: none of it, 0, for the others
+    TableLump lumps;
+    const char *gait;               // whose way of going it has, by a word of `walk(gait=)` (motion/gaits.c); NULL: a dog's or a horse's
+    BeastCover cover;
+    BeastShell shell;               // of one that is SHELLED
+    float tail_flat;                // how wide a tail is beside its height; 0: round
+    float melt;                     // how softly its legs run into its body; 0: as the others' do
 };
-enum { BEAST_KINDS = 12, BEAST_BODY = 13, BEAST_SHAPES = 7 };
+enum { BEAST_KINDS = 12, BEAST_MORE = 15, BEAST_ALL = BEAST_KINDS + BEAST_MORE, BEAST_BODY = 13, BEAST_SHAPES = 7 };
 extern const BeastKind beast_KINDS[BEAST_KINDS];
+extern const BeastKind beast_COW, beast_OX, beast_SHEEP, beast_RAM, beast_GOAT, beast_PIG;             // flock.c
+extern const BeastKind beast_RABBIT, beast_FOX, beast_ELEPHANT, beast_CAMEL, beast_BACTRIAN;           // wild.c
+extern const BeastKind beast_CROCODILE, beast_TURTLE, beast_FROG, beast_APE;                           // low.c
+extern const BeastKind *const beast_EVERY[BEAST_ALL];
 const BeastKind *beast_kind(Text name);                              // NULL for none
 
 // ---- build.c
 extern const BodySlider beast_BODY[BEAST_BODY];                      // its sliders, with what each may be
 bool beast_of(const char *kind, RBeastRecipe *out);                  // a kind's usual body; false: there is no such kind
 bool beast_has_mane(const RBeastRecipe *r);                          // hair that hangs: a mane, a tail of long hair
+static inline bool beast_haired(const BeastKind *k) { return k->skull.ear_size[0] > 0.f && k->cover == HIDE_COAT; }      // whether a hair of its coat is seen for itself
 bool beast_furred(const RBeastRecipe *r);                            // whether hair grows on it as strands once it is painted
 bool beast_winged(const RBeastRecipe *r);
 bool beast_bones(Mem *m, const RBeastRecipe *r, SkelBones *out, const char **why);
@@ -123,6 +152,7 @@ typedef struct {
     float horns;
     BeastSkull skull;
     float long_, muscle, fat, old, young, claws, fur, ears, muzzle;     // long_: the head's length
+    BeastLumps lumps;
 } BeastPlan;
 bool beast_plan(Mem *m, const RBeastRecipe *r, BeastPlan *out, const char **why);
 BeastPlan beast_plan_as(Mem *m, const BeastKind *k, const RBeastRecipe *r);      // of a kind that is in no table; `r->kind` is not read

@@ -250,6 +250,7 @@ static void feet(const BeastPlan *p, BodyMake *b, V3 hock, Claws *claws) {
                 for (int i = -1; i < 2; i += 2) body_egg(b, add(back, v3((float)i * w * 0.50f, w * 0.95f, -w * 0.25f)), v3(w * 0.28f, w * 0.30f, w * 0.48f), LEVEL, w * 0.25f, true);
             }
             break;
+        default: break;
     }
 }
 
@@ -264,9 +265,9 @@ Claws trunk_pieces(const BeastPlan *p, const BeastHead *h, BodyMake *b) {
     neck(p, h, b);
     // ---- legs
     b->part = part_of(PART_ARM);
-    if (plan_arms(p)) leg(b, p->fore + 1, 5, p->fore_r, 0.05f, plan_four(p) ? 0.045f : 0.028f);
+    if (plan_arms(p)) leg(b, p->fore + 1, 5, p->fore_r, 0.05f, p->kind->melt > 0.f ? p->kind->melt : plan_four(p) ? 0.045f : 0.028f);
     b->part = part_of(PART_LEG);
-    leg(b, p->hind, 5, p->hind_r, 0.08f, 0.055f);
+    leg(b, p->hind, 5, p->hind_r, 0.08f, p->kind->melt > 0.f ? p->kind->melt : 0.055f);
     // The point of the hock and the tendon to it, the point of the elbow, the knee's small bone.
     V3 stifle = joint(p->hind[1]), hock = joint(p->hind[2]);
     float r = ring_at_2(p->hind_r, 0.03f), shin = len(sub(stifle, hock));
@@ -280,12 +281,14 @@ Claws trunk_pieces(const BeastPlan *p, const BeastHead *h, BodyMake *b) {
     b->part = part_of(PART_ARM);
     V3 elbow = joint(p->fore[2]);
     if (plan_four(p)) body_bar(b, add(elbow, v3(0.f, 0.012f, -0.01f)), add(elbow, v3(0.f, 0.050f, 0.028f)), 0.024f, 0.021f, 0.03f, true);
-    feet(p, b, hock, &claws);
+    if (foot_new(p)) extra_feet(p, b, hock, &claws);
+    else feet(p, b, hock, &claws);
     // ---- tail
     if (p->tail.n > 2) {
         b->part = part_of(PART_TAIL);
         nodes = (PathNodes){0};
         for (size_t i = 0; i < p->tail.n; i++) { V3 t = AT(p->tail, i); PUSH(m, nodes, round_node(aside(t.c[0], t.c[1], 0.f), t.c[2])); }
+        if (p->kind->tail_flat > 0.f) for (size_t i = 0; i < nodes.n; i++) for (int c = 0; c < 2; c++) AT(nodes, i).r[c] *= p->kind->tail_flat;
         laid(b, nodes, v3(0.f, 0.7f, 1.f), 0.03f, 0.02f, 0.04f, false);
     }
     // ---- a wing's arm, and the flesh that carries it on the back and before the shoulder
@@ -306,6 +309,7 @@ Claws trunk_pieces(const BeastPlan *p, const BeastHead *h, BodyMake *b) {
     }
     // ---- what shows through
     b->part = part_of(PART_TRUNK);
+    extra_lumps(p, b);
     for (size_t i = 0; i < p->straps.n; i++) { const PlanStrap *s = &AT(p->straps, i); strap(b, s->line, s->wide, s->high * p->muscle * p->kind->shows); }
     if (p->old > 0.f || p->fat < 0.f) {
         // Ribs, and hips' points: on the lean and the old.
