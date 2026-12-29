@@ -1,12 +1,25 @@
 // run: car pickup truck
 // run: motorbike armoured rowboat
 // run: ship hovercraft spaceship
+// run: biplane fighter
+// run: jet transport
+// run: helicopter airship
+// run: balloon drone
 // run: spoilt
 // run: shut car motorbike rowboat
 // run: shut pickup armoured
 // run: shut truck hovercraft
 // run: shut ship spaceship
+// run: shut biplane drone
+// run: shut helicopter
+// run: shut fighter
+// run: shut airship
+// run: shut jet
+// run: shut balloon
+// run: shut transport
 // run: right car pickup truck motorbike armoured rowboat ship hovercraft spaceship
+// run: right biplane fighter jet transport
+// run: right helicopter airship balloon drone
 // run: tank digger
 // run: tractor bus bicycle
 // run: carriage cart minecart wagon
@@ -29,6 +42,7 @@
 #include <stdlib.h>
 #include "over/over.h"
 #include "vehicle/craft.h"
+#include "vehicle/fly.h"
 #include "vehicle/parts.h"
 #include "vehicle/vehicle.h"
 
@@ -95,10 +109,20 @@ static void told_of(Text kind, RVehicleState state, uint64_t seed, uint32_t many
 }
 // ---- shut
 static size_t bone_at(const Craft *b, const char *n) { for (size_t i = 0; n && i < b->bones.n; i++) if (!strcmp(AT(b->bones, i).name, n)) return i; return NO_BONE; }
+const char *solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out);   // solid/solid.h and recipe/ both have a SHAPE_BOX
+static bool fewest(void *of, Mem *mem, const Mesh *a, size_t n, Mesh *out) { (void)of; return !solid_fewer(mem, a, n, 0.f, out); }
+static bool flying(Mem *m, const Craft *b, Text kind) {
+    RClipRecipes clips = vehicle_clips(m, b, kind, (RSpan){0});
+    EACH(RClipRecipe, r, clips) if (r.name.n == 3 && !memcmp(r.name.p, "fly", 3) && !recipe_is(kind, "spaceship")) return true;
+    return false;
+}
 static void is_shut(Text kind, bool wrecked) {
     Mem mem, *m = &mem;
     mem_open(m);
     RVehicleSpec s = {.kind = kind, .wrecked = wrecked, .seed = 3, .tris = 150000};
+    // The wreck of what flies is looked at as thinned as it is made: its skin's two sides came through each other once.
+    bool thinned = wrecked && flying(m, vehicle_drawn(m, kind, 2.), kind);
+    if (thinned) s.tris = vehicle_usual(kind);
     Craft *b = vehicle_built(m, &s);
     Figure f = {.name = "it"};
     EACH(VehicleBone, x, b->bones) {
@@ -113,6 +137,13 @@ static void is_shut(Text kind, bool wrecked) {
         const Part *part = AT(b->parts, i);
         uint32_t first = (uint32_t)at.n;
         PUSH(m, f.mats, craft_stuff(part->of));
+        Mesh thin = {0};
+        if (thinned && !vehicle_mesh(m, b, i, fewest, NULL, &thin)) {
+            thin = mesh_triangulate(m, &thin);
+            EACH(V3, p, thin.at) { PUSH(m, at, p); PUSH(m, f.skin, ((Hang){.c = {{(uint16_t)bone_at(b, part->bone), 1.f}}})); }
+            for (size_t t = 0; t + 2 < thin.corners.n; t += 3) { PUSH(m, all, ((Tri){{AT(thin.corners, t) + first, AT(thin.corners, t + 1) + first, AT(thin.corners, t + 2) + first}})); PUSH(m, mat, (uint32_t)i); }
+            continue;
+        }
         EACH(D3, p, part->s.p) {
             PUSH(m, at, v3((float)p.c[0], (float)p.c[1], (float)p.c[2]));
             PUSH(m, f.skin, ((Hang){.c = {{(uint16_t)bone_at(b, part->bone), 1.f}}}));
@@ -163,6 +194,10 @@ static void is_right(Text kind) {
     Mem mem, *m = &mem;
     mem_open(m);
     const char *say = rig_words(m, "%.*s", (int)kind.n, kind.p);
+    // Of what flies no face lies turned over against the next one: such a model is refused in a level.
+    Craft *drawn = vehicle_drawn(m, kind, 1.);
+    size_t turned = flying(m, drawn, kind) ? fly_sewn(drawn) : 0;
+    if (turned) WRONG("%s: %zu faces lie turned over", say, turned);
     VehicleMats mats = {NULL, made, grain};
     for (int dirty = 0; dirty < 2; dirty++) {
         RVehicleSpec s = {.kind = kind, .seed = 5, .tris = 24000, .look = {.state = dirty ? VEHICLE_STATE_DIRTY : VEHICLE_STATE_CLEAN, .pixels = 1024}};

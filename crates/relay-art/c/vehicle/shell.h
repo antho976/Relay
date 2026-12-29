@@ -110,7 +110,8 @@ D3 surf_way(Surf s, D2 q);
 /// radius its rim is rolled by, how far that goes in; so far out of the surface, less than 0 for in; whether it has an inside too,
 /// `deep` behind its face, with as many points as that; whether the surface is drawn the other way round, its outside where it is
 /// clockwise; whether it lies on something shut, so that nobody sees its inside and it has none.
-typedef struct { double step, gap, r, deep, out; bool back, flip, shut; } Lay;
+/// So many of its last holes lie flush with what fills them (`flush`): no gap, no rim.
+typedef struct { double step, gap, r, deep, out; bool back, flip, shut; size_t flush; } Lay;
 #define LAY ((Lay){.step = 0.07, .gap = 0.0022, .r = 0.0025, .deep = 0.018})
 
 /// Triangles of one stuff. A point's own way out is nought where its faces' angles say it.

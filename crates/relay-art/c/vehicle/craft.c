@@ -80,16 +80,19 @@ D3 craft_at(const Craft *k, const char *bone) {
 size_t craft_tris(const Craft *k) { size_t n = 0; EACH(PartAt, p, k->parts) n += p->s.t.n; return n; }
 size_t craft_count(const Craft *k) {
     double n = -0.;
-    EACH(PartAt, p, k->parts) n += (double)p->s.t.n * craft_share_of(k, p->of);
+    EACH(PartAt, p, k->parts) n += (double)p->s.t.n * craft_share_of(k, p);
     return place(n);
 }
 static bool smooth(Stuff m) { return m == PAINT || m == SECOND || m == GLASS || m == SAIL; }
 /// Light runs over painted panels, where every triangle that goes shows, so they lose theirs last; so does a sail, whose two sides lie
 /// so near each other that they would go through one another.
-double craft_share_of(const Craft *k, Stuff m) {
+double craft_share_of(const Craft *k, const Part *of_) {
+    // Of what flies the thin blades that turn have nothing to spare.
+    if (k->whole >> of_->of & 1) return 1.;
+    if (k->whole && (!strncmp(of_->bone, "propeller", 9) || !strncmp(of_->bone, "rotor", 5))) return 1.;
     size_t of = 0;
     EACH(PartAt, p, k->parts) if (smooth(p->of)) of += p->s.t.n;
     double kept = (double)of, all = (double)craft_tris(k), rest = (all * k->share - kept) / most(all - kept, 1.);
     if (k->share > 0.97 || rest < 0.45) return k->share;
-    return smooth(m) ? 1. : rest;
+    return smooth(of_->of) ? 1. : rest;
 }

@@ -1,4 +1,6 @@
 #include "vehicle/coat.h"
+#include "vehicle/fly.h"
+#include "vehicle/parts.h"
 #include "vehicle/roll.h"
 
 static const VehicleKind KINDS[] = {
@@ -11,6 +13,14 @@ static const VehicleKind KINDS[] = {
     {"ship", {"sailing ship"}},
     {"hovercraft", {NULL}},
     {"spaceship", {"starfighter"}},
+    {"biplane", {NULL}},
+    {"fighter", {"warplane"}},
+    {"jet", {"jet fighter", "fighter jet"}},
+    {"transport", {"transport plane", "cargo plane"}},
+    {"helicopter", {"chopper"}},
+    {"airship", {"blimp", "zeppelin"}},
+    {"balloon", {"hot air balloon"}},
+    {"drone", {"quadcopter"}},
     {"tank", {"battle tank"}},
     {"digger", {"excavator", "power shovel"}},
     {"tractor", {"farm tractor"}},
@@ -28,6 +38,7 @@ static const VehicleKind KINDS[] = {
 enum { MANY = sizeof KINDS / sizeof *KINDS };
 /// How many triangles each has as it is meant, and what draws it.
 static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole},
+    {100000, plane_biplane}, {116000, plane_fighter}, {166000, jet_whole}, {201000, plane_transport}, {94000, copter_whole}, {124000, lighter_airship}, {109000, lighter_balloon}, {18000, drone_whole},
     {170000, tank_whole}, {110000, digger_whole}, {69000, tractor_whole}, {174000, bus_whole}, {34000, cycle_bicycle}, {54000, wain_carriage}, {16000, wain_cart}, {113000, steam_engine}, {117000, wagon_coach}, {71000, wagon_goods}, {176000, train_front},
     {165000, train_middle}, {18000, wagon_mine}};
 
@@ -75,7 +86,10 @@ Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
     double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., 2.2);
     Craft *b = drawn(mem, s, coarse);
     while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = drawn(mem, s, coarse); }
-    if (s->wrecked && !rails) wreck_of(b, word(s->kind), s->seed);
+    bool flies = s->wrecked && !rails && wreck_of(b, word(s->kind), s->seed);
+    // A wreck of what flies is skin seen from both sides, which thins badly: with too much of it it is drawn again with fewer points.
+    double over = (double)craft_tris(b) / (want * 1.15);
+    if (flies && over > 1. && coarse < 2.2) { b = drawn(mem, s, least(coarse * sqrt(over), 2.2)); wreck_of(b, word(s->kind), s->seed); }
     size_t n = craft_tris(b);
     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
     return b;
@@ -96,7 +110,7 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
     if (!n) return "there is nothing of it in that stuff";
     *out = shell_mesh(mem, &p->s);
     // Little things keep all they have: there is nothing in them to spare.
-    double share = craft_share_of(b, p->of);
+    double share = craft_share_of(b, p);
     if (share <= 0.97 && n >= 40) {
         size_t want = place((double)n * share), whole = 0;
         Mesh thin, plain = {0};

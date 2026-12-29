@@ -126,7 +126,8 @@ void shell_panel(Shell *k, Surf s, D2s outer, Outlines holes, Lay l) {
     for (size_t i = 0; i < holes.n; i++) PUSH(&own, loops, drawn_walked(&own, drawn_uncrossed(&own, AT(holes, i)), l.step));
     for (size_t i = 0; i < loops.n; i++) { double a = drawn_area(AT(loops, i)); if (i ? a > 0. : a < 0.) TURNED_ROUND(AT(loops, i)); }
     double up = l.flip ? -1. : 1., in = l.gap + l.r;
-    if (in > 0.) for (size_t i = 0; i < loops.n; i++) {
+    size_t rims = loops.n - (l.flush < holes.n ? l.flush : holes.n);
+    if (in > 0.) for (size_t i = 0; i < rims; i++) {
         D2s o = AT(loops, i);
         Rims r = rim_of(&own, s, &l, o);
         for (size_t j = 0; j < o.n; j++) AT(o, j) = over(s, AT(o, j), dmul(AT(r, j).out, -in));
@@ -144,7 +145,7 @@ void shell_panel(Shell *k, Surf s, D2s outer, Outlines holes, Lay l) {
     for (size_t i = 0; i < tris.n; i++) { Tri t = AT(tris, i); tri(k, t.v[0] + first, t.v[l.flip ? 2 : 1] + first, t.v[l.flip ? 1 : 2] + first, true); }
     if (l.deep > 0.) {
         uint32_t from = first;
-        for (size_t i = 0; i < loops.n; i++) {
+        for (size_t i = 0; i < rims; i++) {
             Rims r = rim_of(&own, s, &l, AT(loops, i));
             Ids last = {0};
             for (size_t j = 0; j < r.n; j++) PUSH(&own, last, from++);

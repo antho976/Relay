@@ -2,7 +2,10 @@
 // tyres flat, doors hanging, planks stove in, sails in rags. The C of src/vehicle/wreck.rs.
 #include <stdlib.h>
 #include <float.h>
+#include "vehicle/fly.h"
 #include "vehicle/keel.h"
+#include "vehicle/parts.h"
+#include "vehicle/crash.h"
 #include "vehicle/roll.h"
 
 typedef const char *Name;
@@ -153,7 +156,6 @@ static void none_of(Shell *s) { *s = (Shell){.mem = s->mem}; }
 /// `of`: NO_STUFF for all that is on it.
 static void gone(Craft *b, const char *bone, Stuff of) { EACH(PartAt, p, b->parts) if (craft_is(p->bone, bone) && (of == NO_STUFF || of == p->of)) none_of(&p->s); }
 
-enum { ON_PAINT = 1u << PAINT, ON_SECOND = 1u << SECOND, ON_WOOD = 1u << WOOD, ON_TRIM = 1u << TRIM, ON_STEEL = 1u << STEEL, ON_DECK = 1u << DECK, ON_LAMP = 1u << LAMP, ON_RUBBER = 1u << RUBBER };
 typedef struct { D3 at; double r; uint64_t seed; } Hole;
 static bool past_hole(const void *of, D3 p) { const Hole *k = of; return dlen(dsub(p, k->at)) > k->r * (1. + 0.42 * rags(p, k->r * 0.6, k->seed)); }
 /// Broken through: nothing of those stuffs left within about `r` of a place.
@@ -215,8 +217,39 @@ Fires wreck_burnt(const char *kind) {
         {"motorbike", 1, {{{{0., 0.0, 0.55}}, 0.55}}}, {"ship", 2, {{{{-3.0, -5.0, 6.8}}, 3.6}, {{{2.0, 8.0, 7.5}}, 3.0}}},
         {"hovercraft", 2, {{{{-0.5, 1.9, 1.3}}, 1.7}, {{{0.9, 3.0, 1.9}}, 0.9}}}, {"spaceship", 2, {{{{1.6, 2.6, 1.4}}, 1.9}, {{{-0.6, -3.8, 1.7}}, 1.0}}}};
     for (size_t i = 0; i < sizeof FIRES / sizeof *FIRES; i++) if (craft_is(FIRES[i].kind, kind)) return (Fires){FIRES[i].at, FIRES[i].n};
-    return wreck_scorched(kind);
+    Fires f = fly_burnt(kind);
+    return f.n ? f : wreck_scorched(kind);
 }
+
+// ---- the same for others
+double crash_noise(D3 p, double size, uint64_t seed) { return noise(p, size, seed); }
+void crash_hit(Craft *b, uint64_t seed, Knocks all) {
+    Blows blows = {0};
+    EACH(Knock, k, all) PUSH(b->mem, blows, ((Blow){k.at, k.r, k.push}));
+    hit(b, seed, blows);
+}
+void crash_turn(Craft *b, const char *bone, const D3 *about, double deg) { turn(b, bone, about, deg); }
+void crash_gone(Craft *b, const char *bone, Stuff of) { gone(b, bone, of); }
+void crash_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) { hole(b, seed, stuffs, at, r); }
+void crash_glass(Craft *b, uint64_t seed, double share) { glass(b, seed, share); }
+void crash_lay(Craft *b, double over, double fore) { lay(b, over, fore); }
+void crash_bent(Craft *b, const char *const *bones, size_t n, Bend3 f) {
+    Names only = {0};
+    for (size_t i = 0; i < n; i++) PUSH(b->mem, only, bones[i]);
+    moved(b, n ? &only : NULL, f);
+}
+typedef struct { D3 at, way; double rag; uint64_t seed; double near, reach; } Snapped;
+static bool by_snap(const void *of, D3 p) { const Snapped *k = of; return fabs(ddot(dsub(p, k->at), k->way)) < k->near; }
+static bool this_side(const void *of, D3 p) { const Snapped *k = of; return (k->reach > 0. && dlen(dsub(p, k->at)) > k->reach) || ddot(dsub(p, k->at), k->way) < k->rag * rags(p, k->rag * 2.4, k->seed); }
+void crash_off(Craft *b, uint64_t seed, const char *bone, D3 at, D3 way, double rag, double reach) {
+    Snapped of = {at, dunit(way), rag, seed, 0., reach};
+    EACH(PartAt, p, b->parts) if (!bone || craft_is(p->bone, bone)) {
+        // Long triangles first, whose middles lie far from the break though they cross it.
+        FOR(D2, by, {{16., 40.}}, {{4., 10.}}, {{0.8, 3.}}) { of.near = rag * by.c[1]; finer(&p->s, rag * by.c[0], (Which){by_snap, &of}); }
+        keep(&p->s, (Which){this_side, &of});
+    }
+}
+void crash_finer(Craft *b, const char *bone, double longest) { EACH(PartAt, p, b->parts) if (craft_is(p->bone, bone)) finer(&p->s, longest, (Which){anywhere, NULL}); }
 
 // ---- each kind
 static void car(Craft *b, uint64_t seed) {
@@ -401,6 +434,18 @@ static void drawn_in(Picture *to, const D3 *at, uint32_t which) {
         }
     }
 }
+Ids crash_foremost(Mem *mem, const D3s *at, double pixels, double finest) {
+    double lo[2] = {DBL_MAX, DBL_MAX}, hi[2] = {-DBL_MAX, -DBL_MAX};
+    EACH(D3, q, *at) for (int k = 0; k < 2; k++) { lo[k] = least(lo[k], q.c[k]); hi[k] = most(hi[k], q.c[k]); }
+    Picture pic = {.lo = {lo[0], lo[1]}, .pixel = most(most(hi[0] - lo[0], hi[1] - lo[1]) / pixels, finest)};
+    pic.w = place((hi[0] - lo[0]) / pic.pixel) + 1; pic.h = place((hi[1] - lo[1]) / pic.pixel) + 1;
+    SIZED(mem, pic.near, pic.w * pic.h);
+    SIZED(mem, pic.of, pic.w * pic.h);
+    FILL(pic.near, -FLT_MAX);
+    FILL(pic.of, UINT32_MAX);
+    for (size_t i = 0; i < at->n / 3; i++) drawn_in(&pic, &AT(*at, i * 3), (uint32_t)i);
+    return pic.of;
+}
 /// Which corners of triangles lie at one place: a number for each corner, the same for those in one cell, `fine` of them to a metre.
 typedef struct { int64_t at[3]; size_t of; } Corner;
 LIST(Corner, Corners);
@@ -492,13 +537,15 @@ static void backs(Craft *b, size_t views, bool wide) {
     mem_close(&own);
 }
 
-void wreck_of(Craft *b, const char *kind, uint64_t seed) {
+bool wreck_of(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
+    if (fly_wreck(b, kind, seed)) { fly_backs(b); return true; }
     bool rolls = wreck_rolling(b, kind, seed);
     b->torn = rolls;
     backs(b, rolls ? 16 : 10, rolls);
+    return false;
 }
 
 static uint32_t root(Ids of, uint32_t i) { while (AT(of, i) != i) i = AT(of, i) = AT(of, AT(of, i)); return i; }

@@ -18,6 +18,7 @@ struct Craft {
     VehiclePoints points;
     double coarse;        // how coarse it is made: 1 as it is meant, 2 with points twice as far apart
     double share;         // which share of its triangles is kept in the end
+    unsigned whole;       // stuffs that keep all they have, a bit for each
     bool rolls;           // of the later kinds, whose plain boxes are never thinned (wreck_boxes)
     bool torn;            // a wreck of what rolls: its sheets have holes and linings, which thinning may turn over (wreck_sound)
 };
@@ -39,4 +40,4 @@ void craft_pair(Craft *k, const Craft *half);
 D3 craft_at(const Craft *k, const char *bone);
 size_t craft_tris(const Craft *k);
 size_t craft_count(const Craft *k);                                            // how many it has in the end
-double craft_share_of(const Craft *k, Stuff m);
+double craft_share_of(const Craft *k, const Part *of);

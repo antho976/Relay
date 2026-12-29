@@ -525,13 +525,14 @@ void call_vehicle(Bound *b, RVehicleSpec *out) {
     Star *s = b->s;
     #define TOLD(...) do { star_fail(s, __VA_ARGS__); return; } while (0)
     static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000},
+        {"biplane", 100000}, {"fighter", 116000}, {"jet", 166000}, {"transport", 201000}, {"helicopter", 94000}, {"airship", 124000}, {"balloon", 109000}, {"drone", 18000},
         {"tank", 112000}, {"digger", 110000}, {"tractor", 69000}, {"bus", 112000}, {"bicycle", 34000}, {"carriage", 54000}, {"cart", 16000}, {"locomotive", 112000}, {"coach", 112000}, {"wagon", 71000}, {"train", 112000}, {"railcar", 112000}, {"minecart", 18000}};
     // Every name there is, and whose it is.
     static const char *const ALL[] = {"car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "motorcycle", "bike", "armoured", "armored", "carrier", "apc", "rowboat", "rowing boat", "ship", "sailing ship", "hovercraft", "spaceship", "starfighter",
+        "biplane", "fighter", "warplane", "jet", "jet fighter", "fighter jet", "transport", "transport plane", "cargo plane", "helicopter", "chopper", "airship", "blimp", "zeppelin", "balloon", "hot air balloon", "drone", "quadcopter",
         "tank", "battle tank", "digger", "excavator", "power shovel", "tractor", "farm tractor", "bus", "city bus", "omnibus", "bicycle", "push bike", "cycle", "carriage", "horse carriage", "horse-drawn carriage", "stagecoach", "cart", "horse cart", "farm cart",
         "locomotive", "steam engine", "steam locomotive", "steam train", "coach", "passenger coach", "passenger wagon", "wagon", "goods wagon", "freight car", "boxcar", "train", "modern train", "electric train", "railcar", "train car", "middle car", "minecart", "mine cart", "mine wagon"};
-    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8,
-        9, 9, 10, 10, 10, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 20, 20, 20, 21, 21, 21};
+    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 12, 12, 13, 13, 14, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 18, 19, 19, 20, 20, 20, 21, 21, 21, 22, 22, 22, 22, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25, 26, 26, 26, 26, 27, 27, 27, 28, 28, 28, 29, 29, 29};
     _Static_assert(sizeof WHOSE / sizeof *WHOSE == sizeof ALL / sizeof *ALL, "each name is somebody's");
     static const char *const STATES[] = {"clean", "dirty", "wrecked"}; static const uint32_t IS[] = {VEHICLE_STATE_CLEAN, VEHICLE_STATE_DIRTY, VEHICLE_STATE_WRECKED};
     Text name = text(b, "kind", "car"); size_t at = SPOT_IN(name, ALL); RVehicleSpec v = {0}; const uint32_t top = 130000;
