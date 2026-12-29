@@ -1,10 +1,10 @@
 Mass comes from volume and material name (WroughtIron and OakPlanks are understood); else made_of="wood" (steel stone glass cloth flesh ..: a wrong
-one is answered with all) or mass=3.2. Metres, kilograms, seconds, newtons; +Z up.
+one is answered with all) or mass=3.2. Metres, kilograms, seconds, newtons.
 
 PLACED BY WEIGHT, into the level beside put(); what comes out touches and does not float:
   physics.drop(asset, at=(x,y,z), rot=, push=(m/s), spin=(deg/s))  let go of there, left where it comes to rest
   physics.pile(asset or [assets], n=24, at=, on=table, wide=)  a heap
-  physics.scatter(assets, n=12, at= or on=table, wide=2 or (x,y), tumble=False)  strewn, standing as they do
+  physics.scatter(assets, n=12, at= or on=table, wide=2 or (x,y), tumble=False)  strewn, standing
   physics.settle([assets], push={crate: (2,0,0)})  what put() placed let go of; push= knocks some over first
   all: n= to 2000, seed=, floor=0 (None: no floor), mass=, made_of=. The build's "physics" says how it went.
 
@@ -26,10 +26,10 @@ HANGING FROM A FIGURE: bones of its own, swung in every clip, off the body, loop
   holds_at=(x,y,z) where it is held (else its top), swing=1 (.05 calm to 3 wild), spread= metres strands (to 8) are apart, bones= (to 128), mass=, mat=
 
 A BODY LET GO, in a clip, after what moves it; it lies on the floor or on scene() things:
-  c.ragdoll(start=.5, push=(0, 2, .3), at="spine_03", fade=.45)  push: m/s the blow has the body going, 1 a shove, 5 a horse, to 40
+  c.ragdoll(start=.5, push=(0, 2, .3), at="spine_03", fade=.45)  push: m/s the blow has the body going, 1 a shove, 5 a horse
     fade: s its muscles last (over 1: it throws its arms out), strong=1: how hard (to 20). It lasts until it lies still, or seconds=
   c.ragdoll(start=.1, push=(0, 1.2, 0), back=.7)  in the clip again .7 s later (.1 to 10): a hit
-  c.ragdoll(.1, (0, 1.5, 0), only="spine_01", back=.6)  the upper body alone; the legs go on
+  c.ragdoll(.1, (0, 1.5, 0), only="spine_01", back=.6)  the upper body alone
   The manifest's figure has "ragdoll": bodies, joint limits and what passes through what; ue_model {art} makes Unreal's own of it.
 
 ASKED: art_query {"physics": "SM_X"}: mass, what of, how many degrees tip it over, how hard a push. {"physics": true}: does the level hold.

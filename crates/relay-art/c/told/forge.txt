@@ -50,9 +50,9 @@ forge.chest((w, d, h)=(.84, .5, .34))  of such boards, bound in iron, on runners
 forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a guard, a rail (Iron), its ends joined to the surface of `on`: an eye with the wire hooked through,
   "collars", "solder" or "plain". Drawn roughly to there, within .1 m
 forge.fasten(a, b, kind)  the fasteners that hold solid a on solid b, both already where they are: one in each corner of a's face, a little in
-  from its edge, the rest evenly between; one row down a narrow band; where a only crosses b (laths, a fence), there; none where it would hold nothing.
+  from its edge, the rest evenly between; one row down a narrow band; where a only crosses b, there; none where it would hold nothing.
   kind= rivets nails screws bolts roses studs stitches, or weld: a bead all along where a stands on b or comes out of it
-  every= apart  r= a head's radius  inset= in from the edge  at=[(x,y,z), ..] only there. An error says how far apart they are if they do not touch.
+  every= apart  r= a head's radius  inset= in from the edge  at=[(x,y,z), ..] only there.
 ```
 wood = solid.box((.8, .45, .4), at=(0, 0, .2), bev=.004)
 band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bev=.001)

@@ -1,5 +1,5 @@
 Weapons (swords: art_spec("forge")), each a kit: a.add(kit) puts in all its materials, mats={"Wood": "Oak"} renames them,
-kit.move(at=, rot=, scale=) moves it whole. The hand that holds it is at the origin; up +Z; it strikes and shoots to +X, its broad side to -Y.
+kit.move(at=, rot=, scale=) moves it. The hand that holds it is at the origin; up +Z; it strikes and shoots to +X, its broad side to -Y.
 ```
 axe = forge.axe("bearded", dress="fine")
 a = Asset("SM_Axe")
@@ -7,8 +7,8 @@ a.add(axe)
 a.texture(forge.paint(axe, wear=.4), size=2048)
 a.done(lods=[.4, .12])
 ```
-Every one takes dress="plain"|"fine"|"ornate" (iron and bare wood; collars, langets, brass; gold let into steel, carving, stones), detail=1 times its
-triangles (.3 far off, 2 close), and what is named here, metres: after a kind its own long=, after an option what the kinds have. One too large
+Every one takes dress="plain"|"fine"|"ornate" (iron, bare wood; collars, langets, brass; gold let into steel, carving, stones), detail=1 times its
+triangles (.3 to 2), and what is named here, metres: after a kind its own long=, after an option what the kinds have. One too large
 or small is answered with its limits.
 forge.axe  hatchet .4 bearded .72 francisca .44 broad 1.25 double .92 felling .84  edge, its height .09 to .27
   reach, haft to edge .1 to .19  thick, the haft .03  ground, its bevel .011 to .016  poll= flat hammer spike none  top= none cap spike
@@ -30,24 +30,24 @@ forge.shield  wide, tall: round .84 heater .58 .72 kite .6 1.16 tower .66 1.04 b
   thick .011, buckler .003  boss .06 to .085, heater 0  face= wood steel  rim= iron leather none
   its middle at the origin, its face to -Y
 Materials, those it has: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth Block (a mallet's
-head, a wooden prod, a pistol grip); a shield: Face Back Wood Strap.
+head, a prod, a pistol grip); a shield: Face Back Wood Strap.
 
 forge.paint(kit, wear=.5, dirt=.45, age=.4, trim=, wood=, leather=, ...)  all of it painted by kind and dress, a dict for texture(), so | {"Grip": ...} goes over it.
    trim= brass gold silver bronze copper iron steel  wood= oak pine walnut ash mahogany weathered or "#hex"  leather="#hex"  seed=
   a shield: color="#641714", second="#bfac82", field= plain halves quarters cross chevron bands rays (with color=)
-  engrave= acanthus sun lily rose knot star moon cross False (ornate has one)  gem="#3f9ed8", glow="#60c8ff", power=2.5: the stone and its light
+  engrave= acanthus sun lily rose knot star moon cross False (ornate has one)  gem="#3f9ed8", glow="#60c8ff", power=2.5: the stone, its light (the first painted sets it for all)
 forge.grips(kit)  {"grip_r": ((x, y, z), (rx, ry, rz)), "grip_l": .., "tip": ..}: where hands hold it, z along what
   they close on; also nock rest muzzle strike edge cast forearm_l
 forge.hold(f, kit)  in a Figure's hand, once it has a body: a socket there, the grip in its palm, the edge or the point to the front, a second hand too
   on what takes two. hand="right"|"left" (a bow and a shield: left), both=False one hand alone, mats= as add(). The kit not moved; no arrow. Painted in f.texture(...)
 forge.moving(kit)  {"string_up": (x, y, z), ..}: its moving parts, where they turn; forge.moving(kit, "trigger"): that part alone, its pivot at the origin
-forge.rig(f, kit)  on a Figure of its own: a bone for each moving part, limbs that bend, those sockets, clips: a bow's Draw and Loose, a
+forge.rig(f, kit)  on a Figure of its own: a bone for each moving part, those sockets, clips: a bow's Draw and Loose, a
   crossbow's Shoot and Wind, a crescent staff's Turn (clips=False: none).
 ```
-bow = forge.bow("recurve", dress="ornate", arrow="broadhead")
+bow = forge.bow("longbow", dress="ornate", arrow="broadhead")
 f = Figure("SK_Bow")
 forge.rig(f, bow)
 f.texture(forge.paint(bow, trim="silver"), size=2048)
 f.done(lods=[.4])
 ```
-In a game: 5,000 to 25,000 triangles as they come; collide="hull" (one simple body) is the usual.
+5,000 to 25,000 triangles; collide="hull" (one simple body) is usual.
