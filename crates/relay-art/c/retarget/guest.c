@@ -17,8 +17,8 @@ static Figure arranged(Mem *m, const Figure *f, Ats order, Ats up, Words names) 
     for (size_t i = 0; i < n; i++) PUSH(m, g, AT(was, order.p[i]));
     rig_locals(m, &o.joints, g, &l);
     // One that hangs as it did is as it was: only the others are reckoned anew.
-    #define AS_IT_WAS(i) ({ const size_t a_ = AT(f->joints, order.p[i]).parent; a_ == NO_BONE ? up.p[i] == NO_BONE : up.p[i] != NO_BONE && order.p[up.p[i]] == a_; })
-    for (size_t i = 0; i < n; i++) if (!AS_IT_WAS(i)) o.joints.p[i].rest = l.p[i];
+    #define AS_IT_WAS(i) ({ const size_t a_ = AT(f->joints, order.p[i]).parent; a_ == NO_BONE ? AT(up, i) == NO_BONE : AT(up, i) != NO_BONE && AT(order, AT(up, i)) == a_; })
+    for (size_t i = 0; i < n; i++) if (!AS_IT_WAS(i)) AT(o.joints, i).rest = AT(l, i);
     o.clips = (Clips){0};
     for (size_t c = 0; c < f->clips.n; c++) {
         Clip k = f->clips.p[c];
