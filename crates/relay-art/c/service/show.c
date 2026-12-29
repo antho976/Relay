@@ -549,6 +549,7 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
                 Meshes none = {0};
                 static const RStuffs NOTHING;
                 const Mesh skin = decal_skin(m, l, tile->metres, .001f);
+                in.material = decal_mat(m, l->sheet);
                 PUSH(m, mats, in.material);
                 if (!(q.glb = make_glb(m, q.name, &skin, mats, &none, &in, &NOTHING, &why)).n) break;
                 PUSH(m, q.stands, ((PackedStand){.placed = true, .by = xf_move(wide(t->put)), .part = whole_part(m, table, q.name, "", at)}));

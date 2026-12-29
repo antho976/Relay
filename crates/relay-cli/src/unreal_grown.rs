@@ -17,7 +17,7 @@ fn color(value: &Value) -> Vec<f64> { (0..3).map(|n| near(&value[n], 0.)).collec
 /// and M_Art_Falls have them; None for any other material.
 pub(super) fn laid(manifest: &Value, name: &str) -> Option<Value> {
     let of = |list: &str| manifest[list].as_array().into_iter().flatten().find(|one| one["name"] == name);
-    if let Some((_, sheet)) = manifest["textures"].as_object().into_iter().flatten().find(|(called, one)| one["marks"].is_object() && bare(called) == name) { return Some(decal(sheet)); }
+    if let Some((_, sheet)) = manifest["textures"].as_object().into_iter().flatten().find(|(called, one)| one["marks"].is_object() && mark(called) == name) { return Some(decal(sheet)); }
     if let Some(cover) = of("covers") {
         let mut out = json!({
             "kind": "Cover", "Along": f64::from(u8::from(cover["along"] == true)), "Bands": near(&cover["bands"], 0.), "Band": near(&cover["band"], 6.), "Streaks": near(&cover["streaks"], 0.), "Stain": color(&cover["stain"]),
@@ -68,13 +68,20 @@ pub(super) fn laid(manifest: &Value, name: &str) -> Option<Value> {
     Some(out)
 }
 
-/// A sheet of marks is called `T_Blood`, and its material Blood.
-fn bare(sheet: &str) -> &str { sheet.strip_prefix("T_").unwrap_or(sheet) }
+/// A sheet of marks is called `T_Rust`, and its material Marks_Rust: a wall may be of Rust.
+fn mark(sheet: &str) -> String { format!("Marks_{}", sheet.strip_prefix("T_").unwrap_or(sheet)) }
 
 /// What M_Art_Decal is given for a sheet: all of it. Only one with a picture of its light is of the material that has a pass more for that.
 fn decal(sheet: &Value) -> Value {
     let glows = sheet["files"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|file| file.contains("_E."));
     json!({"kind": if glows { "DecalGlow" } else { "Decal" }, "Cell": [0., 0., 1., 1.]})
+}
+
+/// The pictures of a sheet of marks by what each is, of the material of that name; Null for any other.
+pub(super) fn drawn(manifest: &Value, name: &str) -> Value {
+    let Some((_, sheet)) = manifest["textures"].as_object().into_iter().flatten().find(|(called, one)| one["marks"].is_object() && mark(called) == name) else { return Value::Null };
+    let of = |end: &str| sheet["files"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|file| file.rsplit_once('.')).find(|(stem, _)| stem.ends_with(end)).map(|(stem, _)| sane(stem));
+    json!({"color": of("_BC"), "normal": of("_N"), "orm": of("_ORM"), "glow": of("_E")})
 }
 
 /// The sheets of marks whose pictures are among these files, with where each of their marks is: left, top, width and height, as a share of the sheet.
@@ -87,7 +94,7 @@ pub(super) fn marks(files: &[PathBuf]) -> Vec<Value> {
             if !sheet["marks"].is_object() || !sheet["files"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|file| files.contains(&folder.join(file))) { continue; }
             let cells: Vec<Value> = sheet["marks"]["cells"].as_array().into_iter().flatten()
                 .map(|cell| { let at = |n: usize| cell[n].as_f64().unwrap_or(0.); json!([near(&cell[0], 0.), near(&cell[1], 0.), near(&json!(at(2) - at(0)), 1.), near(&json!(at(3) - at(1)), 1.)]) }).collect();
-            out.push(json!({"name": sane(bare(name)), "special": decal(sheet), "cells": cells}));
+            out.push(json!({"name": sane(&mark(name)), "special": decal(sheet), "pictures": drawn(&manifest, &mark(name)), "cells": cells}));
         }
     }
     out

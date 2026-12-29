@@ -367,7 +367,7 @@ fn vale(dir: &Path, name: &str, whole: bool) {
 fn wall(dir: &Path) {
     let (at, folder) = (dir.join("wall"), dir.join("walls"));
     for path in [&at, &folder] { std::fs::create_dir_all(path).unwrap(); }
-    let blood = Draw { hulls: 0, slots: vec!["Blood"], stuffs: vec![json!({"name": "Blood"})], ..Draw::door() };
+    let blood = Draw { hulls: 0, slots: vec!["Marks_Blood"], stuffs: vec![json!({"name": "Marks_Blood"})], ..Draw::door() };
     let files = [("SM_Wall.glb", Draw::door().glb()), ("SM_Wall_Marks_Blood.glb", blood.glb()), ("T_Blood_BC.png", Draw::door().png(0)), ("T_Blood_N.png", Draw::door().png(1)), ("T_Blood_ORM.png", Draw::door().png(2))];
     let stands = |asset: &str| json!({"asset": asset, "unreal": {"location": [0., 0., 0.], "quat": [0., 0., 0., 1.]}});
     let manifest = json!({"recipe": "wall.star", "placed": [stands("SM_Wall"), stands("SM_Wall_Marks_Blood")], "scenes": [{"scene": "Wall"}],
@@ -376,7 +376,7 @@ fn wall(dir: &Path) {
     std::fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
     let sources: Vec<PathBuf> = files.iter().map(|(file, _)| folder.join(file)).collect();
     let mut told = plan(&sources, "/Game/Wall", &json!({"place": true})).unwrap();
-    assert_eq!((&told["marks"][0]["name"], &told["marks"][0]["cells"]), (&json!("Blood"), &json!([[0., 0., 0.5, 1.], [0.5, 0., 0.5, 1.]])));
+    assert_eq!((&told["marks"][0]["name"], &told["marks"][0]["cells"]), (&json!("Marks_Blood"), &json!([[0., 0., 0.5, 1.], [0.5, 0., 0.5, 1.]])));
     told["step"] = files.iter().map(|(file, _)| json!([at.join(file), folder.join(file)])).collect();
     std::fs::write(at.join("plan.json"), told.to_string()).unwrap();
 }

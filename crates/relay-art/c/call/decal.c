@@ -83,7 +83,7 @@ static const RTile *sheet_named(Star *s, Text name) { const RTiles *l = &store(s
 bool call_is_decal(Star *s, Val v) { return is_text(v) && sheet_named(s, said(v)); }
 static const char *const WHERE[] = {"any", "floor", "wall", "ceiling", "foot", "under"};
 Val call_marked(Star *s, const Val *a) {
-    static const char *const NAMES[] = {"sheet", "at", "way", "turn", "wide", "pick", "on", "n", "per_m2", "where", "near", "off", "along", "every", "seed"};
+    static const char *const NAMES[] = {"sheet", "at", "way", "turn", "wide", "pick", "on", "n", "per_m2", "where", "near", "off", "along", "every", "seed", "round"};
     BOUND(b);
     const Val by_place[2] = {a[0], a[1]};
     if (!star_bind(s, &b, "put", NAMES, COUNT(NAMES), 1, star_tuple(s, by_place, given(a[1]) && a[1].kind != V_NONE ? 2 : 1), a[5])) return WRONG_;
@@ -95,7 +95,8 @@ Val call_marked(Star *s, const Val *a) {
     if (given(a[3]) && a[3].kind != V_NONE) STOP("put() of a mark has no `kind`");
     RMark m = {.sheet = t->name, .where = recipe_words(as.lies == DECAL_FLOOR ? "floor" : as.lies == DECAL_WALL ? "wall" : "any"), .span = here(s)};
     const bool at = has(&b, "at"), along = has(&b, "along"), many = has(&b, "n") || has(&b, "per_m2");
-    if (at + along + many != 1) STOP("put() of a mark says where: at=(x, y, z) for one, n= or per_m2= to strew it by where=, near= and off=, or along=[points]; one of these");
+    const bool around = at && has(&b, "n") && !has(&b, "per_m2");
+    if (at + along + many != 1 && !(around && !along)) STOP("put() of a mark says where: at=(x, y, z) for one, and n= and round= for more about it; n= or per_m2= to strew it by where=, near= and off=; or along=[points]");
     if (at) {
         double p[3];
         if (call_tried(s, got(&b, "at"), p, 3)) m.at = (RD3Opt){true, d3(p[0], p[1], p[2])};
@@ -105,7 +106,7 @@ Val call_marked(Star *s, const Val *a) {
     if (has(&b, "way")) {
         m.way = (RD3Opt){true, three(&b, "way", (D3){0})};
         if (!BAD && !(dlen(m.way.v) > 1e-9)) star_fail(s, "%s is a direction, (0, 1, 0), and this has no length", call_what(&b, "way"));
-        if (many) star_fail(s, "%s goes with at= or along=", call_what(&b, "way"));
+        if (many && !at) star_fail(s, "%s goes with at= or along=", call_what(&b, "way"));
         m.above = false;
     }
     m.turn = maybe(&b, "turn");
@@ -115,7 +116,13 @@ Val call_marked(Star *s, const Val *a) {
     if (m.wide.is && !BAD && !among(m.wide.v, .005, 100.)) star_fail(s, "%s is how wide it lies there, .005 to 100 metres, not %g", call_what(&b, "wide"), m.wide.v);
     if (has(&b, "pick")) { m.pick = (RU32Opt){true, count(&b, "pick", 0, 0)}; if (!BAD && m.pick.v >= d->n) star_fail(s, "%s is which of the sheet's %i, from 0, not %i", call_what(&b, "pick"), (int64_t)d->n, (int64_t)m.pick.v); }
     m.on = call_assets(&b, "on");
-    if (many) {
+    if (has(&b, "round") && !around) star_fail(s, "%s is how far from at= the n= of them go, in metres: with both", call_what(&b, "round"));
+    if (around) {
+        m.n = (RU32Opt){true, count(&b, "n", 1, 1)};
+        m.round = (RRealOpt){true, has(&b, "round") ? call_above(&b, "round", 1.) : 1.};
+        if (m.n.v > 512) star_fail(s, "%s is at most 512 about one place, not %i", call_what(&b, "n"), (int64_t)m.n.v);
+    }
+    if (many && !around) {
         if (has(&b, "n") && has(&b, "per_m2")) STOP("put() takes n= how many in all, or per_m2= how many on a square metre: one of them");
         if (has(&b, "n")) m.n = (RU32Opt){true, count(&b, "n", 1, 1)}; else m.per_m2 = (RRealOpt){true, call_above(&b, "per_m2", 1.)};
         if (m.n.is && m.n.v > 4096) star_fail(s, "%s is at most 4096, not %i: an engine draws each", call_what(&b, "n"), (int64_t)m.n.v);

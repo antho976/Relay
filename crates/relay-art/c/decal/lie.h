@@ -23,6 +23,8 @@ bool decal_lie(Mem *m, const RRecipe *r, const DecalOns *there, unsigned threads
 
 // ---- skin.c
 LIST(Mesh, DecalSkins);
+/// What the material of a sheet is called: T_Rust is Marks_Rust, for a wall may be of Rust.
+const char *decal_mat(Mem *m, Text sheet);
 /// A sheet's marks as a mesh of one material, raised by `lift` metres. `metres`: how wide the sheet is, for UVs of 0 to 1 over it; 0 leaves them in metres.
 Mesh decal_skin(Mem *m, const DecalLot *l, double metres, float lift);
 /// The same in pieces where the level is large, as an engine is to have it.

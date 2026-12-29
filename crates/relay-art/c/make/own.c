@@ -66,7 +66,7 @@ static bool ends(Text name, Text with) { return name.n >= with.n && recipe_alike
 static bool said_of(const RRecipe *r, const RAssetRecipe *a, Text mat) {
     if (painted(a->texture, mat)) return true;
     for (size_t i = 0; i < a->stuffs.n; i++) if (recipe_alike(a->stuffs.p[i].name, mat)) return true;
-    for (size_t i = 0; i < r->tiles.n; i++) if (ends(r->tiles.p[i].name, mat)) return true;
+    for (size_t i = 0; i < r->tiles.n; i++) if (!r->tiles.p[i].decal && ends(r->tiles.p[i].name, mat)) return true;
     for (size_t i = 0; i < r->covers.n; i++) if (recipe_alike(r->covers.p[i].name, mat)) return true;
     return false;
 }

@@ -362,10 +362,10 @@ static bool marks(Duty *a, const Export *x, GodotKit *kit, Staged *s, LevelAll *
         static const RStuffs NOTHING;
         double metres = 1.;
         for (size_t k = 0; k < r->tiles.n; k++) if (recipe_alike(r->tiles.p[k].name, l->sheet)) metres = r->tiles.p[k].metres;
-        PUSH(m, mats, strncmp(sheet, "T_", 2) ? sheet : sheet + 2);
+        PUSH(m, mats, decal_mat(m, l->sheet));
         const DecalSkins skins = decal_skins(m, l, metres, (float)UNDER * .001f);
         for (size_t k = 0; k < skins.n; k++) {
-            const char *name = jot_fmt(m, "SM_%s_Marks_%s%s", level_scene_name(m, x->rel), mats.p[0], skins.n > 1 ? jot_fmt(m, "_%zu", k + 1) : ""), *why = NULL;
+            const char *name = jot_fmt(m, "SM_%s_%s%s", level_scene_name(m, x->rel), mats.p[0], skins.n > 1 ? jot_fmt(m, "_%zu", k + 1) : ""), *why = NULL;
             PUSH(m, all, ((RPlaced){.mesh = recipe_words(name), .kind = recipe_words("marks")}));
             // Where each lies hangs on the whole level, so a few assets alone leave them as they are.
             if (x->only.n) continue;

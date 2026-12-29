@@ -4,7 +4,7 @@
 /// Of each: thin, thick, both when old, how it shines fresh and old, how thick it lies in metres, how much shows through where it is thin.
 typedef struct { const char *kind, *thin, *thick, *old_thin, *old_thick; float rough, old, high, clear; } Fluid;
 static const Fluid FLUIDS[] = {
-    {"blood", "#7a0906", "#3d0403", "#4a1a10", "#1d0b07", .13f, .62f, .0012f, .22f},
+    {"blood", "#7a0906", "#3d0403", "#4a1a10", "#1d0b07", .27f, .62f, .0012f, .22f},
     {"oil", "#2a2014", "#090807", "#2c2821", "#141210", .07f, .55f, .0006f, .45f},
     {"paint", "#b8b2a4", "#d8d2c4", "#a39d90", "#c4beb1", .22f, .58f, .0014f, .08f},
     {"slime", "#66771f", "#364a12", "#5d6430", "#38421a", .06f, .45f, .0035f, .45f},

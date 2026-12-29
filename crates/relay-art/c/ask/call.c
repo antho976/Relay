@@ -222,6 +222,8 @@ static bool covered(Reader *r, const RRecipe *of, LookMats *mats, const char **w
         } else if (!a->color_map.of && a->glass <= 0.f) {
             // A tile called T_Bark is what Bark is of, here as in a game.
             const RTile *t = tile_named(of, ask_say(r->m, "T_%s", a->name));
+            if (t && t->decal) t = NULL;
+            for (size_t k = 0; !t && k < of->tiles.n; k++) if (of->tiles.p[k].decal && !strcmp(decal_mat(r->m, of->tiles.p[k].name), a->name)) t = &of->tiles.p[k];
             LookTile l;
             if (!t) continue;
             if (!tile_in(r, t, &l, why)) return false;
@@ -1039,7 +1041,7 @@ static bool rounded(Reader *r, const Ask *ask, Givens *given, Flags *used) {
 static DrawModel *marks_of(Mem *m, const DecalLot *l, LookMats *mats) {
     size_t cap = 0;
     DrawModel *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
-    const char *name = word(m, l->sheet), *bare = strncmp(name, "T_", 2) ? name : name + 2;
+    const char *name = word(m, l->sheet), *bare = decal_mat(m, l->sheet);
     *o = (DrawModel){.name = name, .mesh = decal_skin(m, l, 0., 0.f), .thing = true};
     PUSH(m, o->mats, bare);
     PUSH(m, *mats, ((LookMat){.mat = material_plain()}));

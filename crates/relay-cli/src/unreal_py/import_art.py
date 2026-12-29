@@ -1082,12 +1082,12 @@ def instance(material, folder, body, path=None):
 
 
 def marks():
-    """The sheets of marks as materials: MI_Blood is all of a sheet, for the mesh of a level's marks, and MI_Blood_1 and on
+    """The sheets of marks as materials: MI_Marks_Blood is all of a sheet, for the mesh of a level's marks, and MI_Marks_Blood_1 and on
     one mark each, for a DecalActor or for a game that throws them."""
     for sheet in ARGS.get("marks") or []:
-        one = {"name": sheet["name"], "bare": True, "color": [1.0] * 4, "rough": 1.0, "metal": 1.0, "glows": [0.0] * 3, "pictures": {}, "dark": False, "two_sided": False, "alpha": "BLEND", "cutoff": 0.5}
+        one = {"name": sheet["name"], "bare": True, "color": [1.0] * 4, "rough": 1.0, "metal": 1.0, "glows": [0.0] * 3, "pictures": sheet["pictures"], "dark": False, "two_sided": False, "alpha": "BLEND", "cutoff": 0.5}
         for n, cell in enumerate([sheet["special"]["Cell"]] + sheet["cells"]):
-            instance(dict(one, special=dict(sheet["special"], Cell=cell)), into, "T_" + sheet["name"], "%s/MI_%s%s" % (into, sheet["name"], "_%d" % n if n else ""))
+            instance(dict(one, special=dict(sheet["special"], Cell=cell)), into, sheet["name"], "%s/MI_%s%s" % (into, sheet["name"], "_%d" % n if n else ""))
 
 
 def shown_by(mi, looks):

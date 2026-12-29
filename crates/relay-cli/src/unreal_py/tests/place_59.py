@@ -313,10 +313,10 @@ def look(g):
     fake.get_editor_subsystem("level").new_level("/Game/Maps/Wall")
     state["dirty"].clear()
     wall = run("wall", place=True)
-    check(wall["ok"] and sorted(labels()) == ["SM_Wall", "SM_Wall_Marks_Blood"] and set(("M_Art_Decal", "MI_Blood", "MI_Blood_1", "MI_Blood_2")) <= set(wall["new"]) and "Sort Triangles" not in " ".join(wall.get("notes", [])), wall)
+    check(wall["ok"] and sorted(labels()) == ["SM_Wall", "SM_Wall_Marks_Blood"] and set(("M_Art_Decal", "MI_Marks_Blood", "MI_Marks_Blood_1", "MI_Marks_Blood_2")) <= set(wall["new"]) and "Sort Triangles" not in " ".join(wall.get("notes", [])), wall)
     (blood,), (stone,) = called("SM_Wall_Marks_Blood"), called("SM_Wall")
     check(blood.parts[0].said.get("collision") == ("NO_COLLISION",) and "collision" not in stone.parts[0].said, "what is hit is the wall")
-    whole, second, parent = [world[p] for p in ("/Game/Wall/MI_Blood", "/Game/Wall/MI_Blood_2", "/Game/Relay/M_Art_Decal")]
+    whole, second, parent = [world[p] for p in ("/Game/Wall/MI_Marks_Blood", "/Game/Wall/MI_Marks_Blood_2", "/Game/Relay/M_Art_Decal")]
     cell = lambda mi: [getattr(mi.values["Cell"], k) for k in "rgba"]
     check(world["/Game/Wall/SM_Wall_Marks_Blood"].static_materials[0].material_interface is whole and (cell(whole), cell(second)) == ([0.0, 0.0, 1.0, 1.0], [0.5, 0.0, 0.5, 1.0]), "all of a sheet on the mesh, one mark in each of the others")
     check(whole.values["BaseColorMap"] is world["/Game/Wall/T_Blood_BC"] and whole.values["UseRoughnessMap"] == 1.0 and "Emissive" not in whole.values, sorted(whole.values))

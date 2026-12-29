@@ -145,7 +145,7 @@ void decal_bullet(Canvas *c) {
     }
     // Stone, plaster, brick: a crater with broken faces, a shaft in its middle, hair cracks out of it.
     const bool brick = like(c, "brick"), plaster = like(c, "plaster");
-    const V3 raw = dye(c, brick ? "#b2694a" : plaster ? "#d9d3c6" : "#b3ada2"), under = decal_hex(plaster ? "#8d8578" : brick ? "#7a3f2a" : "#7d776d");
+    const V3 raw = dye(c, brick ? "#a0624a" : plaster ? "#d9d3c6" : "#b3ada2"), under = decal_hex(plaster ? "#8d8578" : brick ? "#5f3424" : "#7d776d"), powder = brick ? decal_hex("#c1a78f") : mul(raw, 1.05f);
     Strokes s = {0};
     const int n = 4 + (int)(luck(&l) * 4.f);
     for (int i = 0; i < n; i++) { const float a = luck_to(&l, 0.f, TAU); go_on(c, &l, &s, ox + cosf(a) * w * .16f, oy + sinf(a) * w * .16f, a, w * luck_to(&l, .10f, .27f), w * .0042f, 1); }
@@ -159,11 +159,13 @@ void decal_bullet(Canvas *c) {
         const Cells2 q = decal_cells(x + (fine - .5f) * w * .02f, y + (fine - .5f) * w * .02f, w * .085f, c->seed + 4u), z = decal_cells(x, y, w * .034f, c->seed + 5u);
         const float round_ = flat_noise(cosf(a) * .83f + nx, sinf(a) * .83f + ny, c->seed + 2u), spike = flat_noise(cosf(a) * 2.9f + ny, sinf(a) * 2.9f + nx, c->seed + 3u);
         const float rim = size * (.13f + .20f * round_ + .09f * spike + .045f * cosf(a - lean)) + (q.own - .5f) * .055f + (fine - .5f) * .012f, in = rise(rim + px, rim - px, r), t = withinf(r / rim, 0.f, 1.f), hole = .042f + .016f * (spike - .5f);
-        const float plane = (q.dx * (q.own - .5f) + q.dy * (.5f - noise_unit(noise_hash((int32_t)(q.own * 9999.f), 1, 1, 3)))) * 1.6f, facet = plane * .5f + (z.own - .5f) * .25f;
-        const float dust = expf(-mostf(r - rim, 0.f) / .06f) * (brick ? .30f : .45f) * (.35f + .9f * decal_fbm(x, y, w * .09f, 4, c->seed + 6u));
-        if (in < 1.f) put_on(c, k, dust * (1.f - in) * rise(.5f, .38f, r), mul(raw, 1.05f), .97f);
+        const float plane = (q.dx * (q.own - .5f) + q.dy * (.5f - noise_unit(noise_hash((int32_t)(q.own * 9999.f), 1, 1, 3)))) * 1.6f, facet = plane * .5f + (z.own - .5f) * (brick ? .14f : .25f);
+        const float dust = expf(-mostf(r - rim, 0.f) / .06f) * (brick ? .62f : .45f) * (.35f + .9f * decal_fbm(x, y, w * .09f, 4, c->seed + 6u));
+        if (in < 1.f) put_on(c, k, dust * (1.f - in) * rise(.5f, .38f, r), powder, .97f);
         const float depth = powf(1.f - t, .62f);
         put_on(c, k, in, mul(lerp(raw, under, withinf(depth * .75f + facet * .5f, 0.f, 1.f)), (.70f + .55f * fine) * (1.f + facet * .75f) * (1.f - .50f * depth)), .97f);
+        // Dust of it lies on the broken faces near the rim.
+        if (brick) put_on(c, k, in * rise(.45f, 1.f, t) * (.25f + .5f * fine), powder, .97f);
         const float shaft = rise(hole + px * 2.f, hole - px * 2.f, r);
         put_on(c, k, shaft, decal_hex("#0d0b0a"), .97f);
         if (in > 0.f) c->high.p[k] = in * w * (-.012f - .17f * depth + facet * .075f + (fine - .5f) * .009f) - shaft * w * .10f;

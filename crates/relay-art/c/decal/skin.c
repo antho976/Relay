@@ -5,6 +5,14 @@
 /// A level wider than this goes into pieces of half of it.
 enum { WIDE = 64 };
 
+const char *decal_mat(Mem *m, Text sheet) {
+    const bool front = sheet.n > 2 && !memcmp(sheet.p, "T_", 2);
+    Bytes o = {0};
+    bytes_put(m, &o, "Marks_", 6);
+    bytes_put(m, &o, sheet.p + (front ? 2 : 0), sheet.n - (front ? 2 : 0));
+    bytes_put(m, &o, "", 1);
+    return (const char *)o.p;
+}
 static Mesh of_these(Mem *m, const DecalLot *l, const Ids *tris, double metres, float lift) {
     V3s at = {0}, normal = {0};
     V2s uv = {0};

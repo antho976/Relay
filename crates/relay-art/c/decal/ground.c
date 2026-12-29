@@ -11,11 +11,12 @@ void decal_dirt(Canvas *c) {
         // Stones are no balls: where each ends is pushed about.
         const float jx = (decal_fbm(x, y, w * .022f, 3, c->seed + 6u) - .5f) * w * .022f, jy = (decal_fbm(x, y, w * .022f, 3, c->seed + 7u) - .5f) * w * .022f;
         const Cells2 q = decal_cells(x + jx * .5f, y + jy * .5f, w * .011f, c->seed + 4u), big = decal_cells(x + jx, y + jy, w * .034f, c->seed + 5u);
-        const float up = (y + tall * .5f) / tall, r = hypotf(x / w, foot ? 0.f : y / tall) * 2.f, edge = 1.f - rise(foot ? .45f + .5f * broad - .25f * up : .72f, .97f, r);
+        const float up = (y + tall * .5f) / tall, r = hypotf(x / w, foot ? 0.f : y / tall) * 2.f, edge = 1.f - rise(foot ? .60f + .3f * broad : .72f, .97f, r);
         float t;
         if (foot) {
             // Splashed up from the ground: thick below, in spots above.
-            const float line = .16f + .42f * broad;
+            // Less of it towards its ends, so that one goes over into the next.
+            const float line = (.18f + .46f * broad) * (1.f - powf(withinf(r, 0.f, 1.f), 1.6f)) - .10f * rise(.3f, 1.f, r) * (.3f + cloud);
             t = rise(line + .20f, line - .22f, up) * (.45f + .75f * cloud) + rise(.40f, .24f, q.near + up * .22f) * rise(.95f, .15f, up) * .55f * (q.own > .74f);
         } else t = rise(.36f, .80f, broad * .62f + cloud * .5f + .10f - .34f * rise(.25f, .95f, r)) * (.35f + .85f * cloud);
         t = withinf(t * edge * (.50f + 1.05f * grain), 0.f, 1.f);

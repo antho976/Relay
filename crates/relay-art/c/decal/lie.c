@@ -87,6 +87,21 @@ static bool strike(Lying *l, V3 o, V3 d, float far, bool on, Struck *out) {
     }
     return is;
 }
+/// The floor somewhere, met from above: the lowest somebody could stand on there, inside a room and not on its roof, on a table and not under it.
+/// Where nobody has room, what lies highest.
+static bool floor_at(Lying *l, V3 from, Struck *out) {
+    const float ROOM = 1.2f;
+    bool is = false;
+    for (int i = 0; i < 64; i++) {
+        Struck h, over;
+        if (!strike(l, from, v3(0.f, 0.f, -1.f), 1e5f, true, &h)) break;
+        from.c[2] = h.at.c[2] - .002f;
+        const bool room = h.out.c[2] > .3f && !strike(l, add(h.at, v3(0.f, 0.f, .02f)), v3(0.f, 0.f, 1.f), ROOM, false, &over);
+        if (room || !is) *out = h;
+        is = true;
+    }
+    return is;
+}
 static bool nearest(Lying *l, V3 p, float far, Struck *out) {
     bool is = false;
     for (size_t i = 0; i < l->all.n; i++) {
@@ -166,9 +181,14 @@ typedef struct { uint32_t thing, tri; } Bit;
 LIST(Bit, Bits);
 /// A place on a wall moved to where that wall meets the ground, or what juts out over it.
 static bool to_foot(Lying *l, Struck *s, float wide, float tall, bool on_floor, float r) {
-    Struck low;
+    Struck low, past;
     const V3 flat = unit(v3(s->out.c[0], s->out.c[1], 0.f));
     if (!strike(l, add(s->at, mul(flat, .04f)), v3(0.f, 0.f, -1.f), 40.f, false, &low) || low.out.c[2] < .5f) return false;
+    // A plinth or a sill is no ground: what meets the ground is what stands out below it.
+    if (strike(l, add(low.at, add(mul(flat, .30f), v3(0.f, 0.f, .02f))), v3(0.f, 0.f, -1.f), 40.f, false, &past) && past.at.c[2] < low.at.c[2] - .06f) {
+        if (past.out.c[2] < .5f || !strike(l, add(past.at, v3(0.f, 0.f, leastf(tall * .5f, (low.at.c[2] - past.at.c[2]) * .5f))), mul(flat, -1.f), .6f, false, s) || fabsf(s->out.c[2]) > .35f) return false;
+        if (!strike(l, add(s->at, mul(flat, .04f)), v3(0.f, 0.f, -1.f), 40.f, false, &low) || low.out.c[2] < .5f) return false;
+    }
     if (on_floor) {
         // On the floor beside it, more of them close to it.
         const V3 p = add(low.at, mul(flat, wide * (.30f + .55f * r * r)));
@@ -215,6 +235,18 @@ static uint32_t picked(const Lying *l, uint32_t i) {
 }
 /// `lies`: whether its middle would come to lie upon one that is there.
 static bool upon(const DecalLaids *had, size_t from, V3 at, float r) { for (size_t i = from; i < had->n; i++) if (len(sub(had->p[i].at, at)) < r) return true; return false; }
+/// Said, and no fault: there was less room than was asked for.
+static void short_of(Lying *l, uint32_t goal, size_t got, const char *wider, RTexts *said) {
+    const RMark *k = l->mark;
+    JsonOut j = json_out(l->m, false);
+    char t[200];
+    const int n = snprintf(t, sizeof t, "put(\"%.*s\", n=%u) found room for %zu: wide= smaller, more surface, or a %s", (int)(k->sheet.n < 60 ? k->sheet.n : 60), k->sheet.p, goal, got, wider);
+    json_open(&j, '{');
+    json_key(&j, "put"); json_say_n(&j, k->sheet.p, k->sheet.n);
+    json_key(&j, "note"); json_say_n(&j, t, (size_t)(n < 0 ? 0 : n < 199 ? n : 199));
+    json_close(&j, '}');
+    PUSH(l->m, *said, ((Text){(const char *)j.to.p, j.to.n}));
+}
 static bool strewn(Lying *l, DecalLaids *out, RTexts *said) {
     const RMark *k = l->mark;
     const bool foot = recipe_is(k->where, "foot"), beneath = recipe_is(k->where, "under"), floors = foot && l->as.lies != DECAL_WALL && !(l->as.lies == DECAL_ANY && l->decal->tall < .8);
@@ -262,6 +294,9 @@ static bool strewn(Lying *l, DecalLaids *out, RTexts *said) {
         const uint32_t nth = (uint32_t)(out->n - from);
         const float wide = k->wide.is ? (float)k->wide.v : (float)l->decal->wide * (l->as.says || l->as.runs ? 1.f : .75f + .5f * chance(l, i, 4)), tall = wide * (float)l->decal->tall;
         if (!open_at(l, h.at, h.out, .12f)) continue;
+        // A roof is no floor: nothing over it, and a floor under it.
+        Struck low;
+        if (want == ON_FLOOR && !strike(l, add(h.at, v3(0.f, 0.f, .02f)), v3(0.f, 0.f, 1.f), 40.f, false, &low) && floor_at(l, add(h.at, v3(0.f, 0.f, .01f)), &low) && low.at.c[2] < h.at.c[2] - 1.f) continue;
         if (foot && !to_foot(l, &h, wide, tall, floors, chance(l, i, 6))) continue;
         if (beneath && !to_under(l, &h, tall)) continue;
         if ((k->near.n || k->off.n) && !kept_to(l, h.at)) continue;
@@ -274,16 +309,7 @@ static bool strewn(Lying *l, DecalLaids *out, RTexts *said) {
     const size_t got = out->n - from;
     if (!got) return bad(l, "wide= smaller, or another where=, near= or on=", "put() %.*s found no place on any %s%s where one of %.3g by %.3g metres would lie", SAID(k->sheet), what, foot ? " at its foot" : beneath ? " under what juts out" : "",
         k->wide.is ? k->wide.v : l->decal->wide, (k->wide.is ? k->wide.v : l->decal->wide) * l->decal->tall);
-    if (many && got < goal) {
-        JsonOut j = json_out(l->m, false);
-        char t[200];
-        const int n = snprintf(t, sizeof t, "put(\"%.*s\", n=%u) found room for %zu: wide= smaller, more surface, or a wider near=", (int)(k->sheet.n < 60 ? k->sheet.n : 60), k->sheet.p, goal, got);
-        json_open(&j, '{');
-        json_key(&j, "put"); json_say_n(&j, k->sheet.p, k->sheet.n);
-        json_key(&j, "note"); json_say_n(&j, t, (size_t)(n < 0 ? 0 : n < 199 ? n : 199));
-        json_close(&j, '}');
-        PUSH(l->m, *said, ((Text){(const char *)j.to.p, j.to.n}));
-    }
+    if (many && got < goal) short_of(l, goal, got, "wider near=", said);
     return true;
 }
 
@@ -296,20 +322,40 @@ static bool thrown_at(Lying *l, D3 at, Struck *h) {
     if (k->above) {
         float top = -INFINITY;
         for (size_t i = 0; i < l->all.n; i++) top = mostf(top, l->all.p[i].box.hi.c[2]);
-        return strike(l, v3((float)at.c[0], (float)at.c[1], top + 1.f), v3(0.f, 0.f, -1.f), 1e5f, true, h);
+        return floor_at(l, v3((float)at.c[0], (float)at.c[1], top + 1.f), h);
     }
     return nearest(l, slim(at), 1.f, h);
 }
-static bool one(Lying *l, DecalLaids *out) {
+static V3 upward(V3 out) { return fabsf(out.c[2]) > .7f ? v3(0.f, 1.f, 0.f) : v3(0.f, 0.f, 1.f); }
+/// Many about one place, on whatever faces nearly the same way, more of them close to it.
+static bool about(Lying *l, const Struck *mid, DecalLaids *out, RTexts *said) {
+    const RMark *k = l->mark;
+    const float far = (float)k->round.v;
+    const V3 side = unit(cross(upward(mid->out), mid->out)), up = cross(mid->out, side);
+    const size_t from = out->n;
+    for (uint32_t i = 0; i < k->n.v * 60 + 200 && out->n - from < k->n.v; i++) {
+        const float a = 6.2831853f * chance(l, i, 1), r = far * powf(chance(l, i, 2), .7f), wide = k->wide.is ? (float)k->wide.v : (float)l->decal->wide * (l->as.says || l->as.runs ? 1.f : .8f + .4f * chance(l, i, 4)), tall = wide * (float)l->decal->tall;
+        const V3 p = add(mid->at, add(mul(side, cosf(a) * r), mul(up, sinf(a) * r)));
+        Struck h;
+        if (!strike(l, add(p, mul(mid->out, .5f * far + .1f)), mul(mid->out, -1.f), far + .2f, true, &h) || dot(h.out, mid->out) < .3f || upon(out, from, h.at, .45f * leastf(wide, tall))) continue;
+        DecalLaid o = boxed(l, h.at, h.out, upward(h.out), k->turn.is ? k->turn.v : l->as.turns ? 360. * (double)chance(l, i, 5) : 6. * (double)(chance(l, i, 5) - .5f), wide, picked(l, (uint32_t)(out->n - from)));
+        if (under(l, &o) + 1e-4f < (float)l->as.whole) continue;
+        PUSH(l->m, *out, o);
+    }
+    if (out->n - from < k->n.v) short_of(l, k->n.v, out->n - from, "wider round=", said);
+    return out->n > from || bad(l, "round= farther, or wide= smaller", "put() %.*s: none of %u finds room within %.4g metres of there", SAID(k->sheet), k->n.v, k->round.v);
+}
+static bool one(Lying *l, DecalLaids *out, RTexts *said) {
     const RMark *k = l->mark;
     Struck h;
-    if (!thrown_at(l, k->at.v, &h)) return bad(l, k->way.is ? "way= points from at= to what it is to hit" : k->above ? "at=(x, y) where something stands" : "at= on a surface, or way= which way it is thrown from there", k->way.is ? "put() %.*s hits nothing on its way" : "put() %.*s: nothing is within a metre of there for it to lie on", SAID(k->sheet));
-    // Thrown at a back it lies on that side all the same.
-    if (k->way.is && dot(h.out, slim(k->way.v)) > 0.f) h.out = mul(h.out, -1.f);
+    if (!thrown_at(l, k->at.v, &h)) return bad(l, k->way.is ? "way= points from at= to what it is to hit" : k->above ? "at=(x, y) where there is a floor" : "at= on a surface, or way= which way it is thrown from there", k->way.is ? "put() %.*s hits nothing on its way" : "put() %.*s: nothing is within a metre of there for it to lie on", SAID(k->sheet));
+    // Thrown at a back it lies on that side all the same; but from a surface off it is meant for its front.
+    if (k->way.is && dot(h.out, slim(k->way.v)) > 0.f && h.t > .02f) h.out = mul(h.out, -1.f);
+    if (k->n.is) return about(l, &h, out, said);
     const uint32_t i = (uint32_t)out->n;
     const float wide = k->wide.is ? (float)k->wide.v : (float)l->decal->wide;
     const uint32_t pick = k->pick.is ? k->pick.v : noise_hash((int32_t)i, 9, 1, (uint32_t)k->seed) % l->decal->n;
-    DecalLaid o = boxed(l, h.at, h.out, fabsf(h.out.c[2]) > .7f ? v3(0.f, 1.f, 0.f) : v3(0.f, 0.f, 1.f), k->turn.is ? k->turn.v : 0., wide, pick);
+    DecalLaid o = boxed(l, h.at, h.out, upward(h.out), k->turn.is ? k->turn.v : 0., wide, pick);
     under(l, &o);
     PUSH(l->m, *out, o);
     return true;
@@ -343,6 +389,9 @@ static bool lined(Lying *l, DecalLaids *out) {
     double step = k->every.is ? k->every.v : l->as.runs ? 1. : feet ? (double)tall * (paws ? 4. : 2.3) : (double)tall * 1.05;
     const float part = l->as.runs ? 1.f / ceilf(whole_ * (way_.n > 2 ? 2.5f : 1.f)) : 1.f;           // of the sheet's height, each piece of what runs has
     if (l->as.runs) step = all / most(round(all / (double)(whole_ * part)), 1.);
+    // A lane's dashes are three metres and the gaps between them half as long again; narrower ones shorter, as a park's are.
+    const bool dashed = recipe_is(l->decal->kind, "line") && l->decal->like.is && recipe_is(l->decal->like.v, "dashed");
+    const double dash = most(round(3. * (double)wide / .15 / step), 1.), lap = dash + most(round(dash * 1.5), 1.);
     if (all / step > 4096.) return bad(l, "every= more metres", "put() `along` is %.4g metres long: %.0f marks, more than 4096", all, all / step);
     const uint32_t pick = k->pick.is ? k->pick.v : noise_hash(3, 9, 1, (uint32_t)k->seed) % l->decal->n;
     const size_t from = out->n;
@@ -367,6 +416,7 @@ static bool lined(Lying *l, DecalLaids *out) {
             if (!k->pick.is) which = (uint32_t)(which / 2 * 2 + (right ? 1 : 0)) % l->decal->n;
         }
         const double turn = (k->turn.is ? k->turn.v : 0.) + (feet ? (i % 2 ? -5. : 5.) + 6. * (double)(chance(l, i, 8) - .5f) : l->as.turns && !k->turn.is && !l->as.runs ? 360. * (double)chance(l, i, 5) : 0.);
+        if (dashed && fmod((double)i, lap) >= dash) continue;
         DecalLaid o = boxed(l, h.at, h.out, way, turn, wide, which);
         if (l->as.runs) {
             // Its part of the sheet, which goes on where the last ended.
@@ -474,7 +524,7 @@ bool decal_lie(Mem *m, const RRecipe *r, const DecalOns *there, unsigned threads
         if (at == lots.n) PUSH(&own, lots, (DecalLot){.sheet = t->name});
         DecalLot *lot = &AT(lots, at);
         const size_t from = lot->laid.n;
-        ok = k->at.is ? one(&l, &lot->laid) : k->along.n ? lined(&l, &lot->laid) : strewn(&l, &lot->laid, &words);
+        ok = k->at.is ? one(&l, &lot->laid, &words) : k->along.n ? lined(&l, &lot->laid) : strewn(&l, &lot->laid, &words);
         // What is thrown later lies on what was thrown before it.
         for (size_t j = from; ok && j < lot->laid.n; j++) cut_out(&l, &lot->laid.p[j], .0010f + .0004f * (float)at + .00004f * (float)(j % 9), lot, t->metres);
     }

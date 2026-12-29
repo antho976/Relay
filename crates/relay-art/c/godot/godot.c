@@ -1,4 +1,5 @@
 #include "godot/godot.h"
+#include "decal/lie.h"
 #include "stuff/scan.h"
 #include <sys/stat.h>
 
@@ -428,6 +429,7 @@ static const char *put(GodotKit *k, Text slot, const char *model, const char *te
 }
 void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres, size_t nth) {
     const char *slot = !strncmp(name, "T_", 2) ? name + 2 : name;
+    if (maps->over) slot = decal_mat(k->m, jot_t(name));
     Worn w = worn_of(k->m, name, maps, maps->over ? 0. : metres);
     // Godot counts from -128 to 127; what else is seen through is at 0.
     if (maps->over) w.over = nth < 120 ? (int)nth - 121 : -1;

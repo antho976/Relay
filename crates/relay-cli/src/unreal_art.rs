@@ -455,7 +455,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
         // Marks melt into what they lie on and have one side, whatever a file with only their name says.
-        if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"]) = (json!("BLEND"), json!(false)); }
+        if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"], one["pictures"]) = (json!("BLEND"), json!(false), grown::drawn(&manifest, material["name"].as_str().unwrap_or_default())); }
         // A leaf's own picture goes into the material that moves leaves in the wind.
         if pictured && one["special"]["kind"] == "Plant" { one["special"]["maps"] = json!({"LeafMap": color, "LeafWay": normal}); }
         if let (true, "MASK", Some(picture)) = (pictured, one["alpha"].as_str().unwrap_or_default(), &color) { holed.insert(picture.clone(), number(&material["alphaCutoff"], 0.5)); }

@@ -30,15 +30,16 @@ static float tread(const Canvas *c, float u, float t, float in) {
     return mostf(edge, mid);
 }
 static void press(Canvas *c, const Field2 *foot, const Field2 *deep, bool pressed) {
-    const V3 col = dye(c, pressed ? "#4b3a28" : "#4e3d2b");
+    const V3 col = dye(c, pressed ? "#5a4733" : "#8a7458");
     const float w = c->tall, age = (float)c->ask->age;
     if (!pressed) {
         for (size_t j = 0; j < c->h; j++) for (size_t i = 0; i < c->w; i++) {
             const size_t k = j * c->w + i;
-            if (foot->p[k] <= 0.f) continue;
+            if (mostf(foot->p[k], deep->p[k]) <= 0.f) continue;
             // It came off the sole in patches, more where the weight was.
             const float x = at_x(c, i), y = at_y(c, j), bald = decal_fbm(x, y, w * .16f, 5, c->seed + 1u), grain = decal_fbm(x, y, w * .012f, 3, c->seed + 2u);
-            const float there = foot->p[k] * rise(.20f + age * .30f, .44f + age * .30f, bald * .8f + grain * .28f) * (.70f + .3f * grain);
+            // Between the treads a film of it, so that a print still is one from across a street.
+            const float hold = rise(.20f + age * .30f, .44f + age * .30f, bald * .8f + grain * .28f) * (.70f + .3f * grain), there = mostf(foot->p[k], deep->p[k] * (.30f + .35f * bald)) * hold;
             put_on(c, k, there * .95f, mul(col, .65f + .6f * grain + .15f * bald), wet_of(c, .88f));
             c->high.p[k] = there * w * .0022f * (.4f + grain);
         }
@@ -135,7 +136,7 @@ void decal_tyre(Canvas *c) {
         deep.p[k] = rise(1.f, 1.f - cut, au);
     }
     if (skid) return;
-    const V3 col = dye(c, pressed ? "#4b3a28" : "#4a3c2c");
+    const V3 col = dye(c, pressed ? "#5a4733" : "#857055");
     for (size_t j = 0; j < c->h; j++) for (size_t i = 0; i < c->w; i++) {
         const size_t k = j * c->w + i;
         const float x = at_x(c, i), y = at_y(c, j), u = fabsf(x) / w * 2.f, grain = decal_round(c, x, y, w * .03f, 1.f, 4, c->seed + 5u), cloud = decal_round(c, x, y, w * .3f, 1.f, 5, c->seed + 6u);

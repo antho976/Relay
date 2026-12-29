@@ -888,11 +888,13 @@ MANY(RTextReals, RTextReal)
 // One `put()` of a sheet of marks: one of it, or many by a rule, or along a line.
 STRUCT(RMark, "Mark",
     F(Text, sheet, 0)
-    // Where, and that only x and y were said: then it is what lies highest there.
+    // Where, and that only x and y were said: then it is the floor there.
     F(RD3Opt, at, ANY)
     F(bool, above, ANY)
     // Thrown that way from there; else it lies on what is nearest.
     F(RD3Opt, way, ANY)
+    // Many of them no farther from there.
+    F(RRealOpt, round, ANY)
     F(RRealOpt, turn, ANY)
     F(RRealOpt, wide, ANY)
     F(RU32Opt, pick, ANY)

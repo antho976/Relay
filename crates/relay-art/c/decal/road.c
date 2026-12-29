@@ -89,7 +89,6 @@ void decal_line(Canvas *c) {
     const bool hazard = like(c, "hazard");
     Loops2 l = {0};
     if (like(c, "double")) { bar(c, &l, -w * .40f, -all, -w * .14f, all); bar(c, &l, w * .14f, -all, w * .40f, all); }
-    else if (like(c, "dashed")) bar(c, &l, -w * .40f, -all * .30f, w * .40f, all * .30f);
     else bar(c, &l, -w * .40f, -all, w * .40f, all);
     Field2 a = decal_none(c, 0.f);
     decal_fill(c, &l, &a);
