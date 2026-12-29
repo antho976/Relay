@@ -15,7 +15,21 @@ Bench gun_bench(Mem *m, const Gun *g, const GunWriter *by, D3 *hold) {
     bench_joint(&b, "gun", "", Q(0., 0., 0.));
     Mounts on = make(g, &b);
     gun_points(&on, &b);
+    const size_t was[2] = {b.pieces.n, b.boxes.n};
     gun_fit(g, &on, &b);
+    if (g->only && like(g->only, GUN_FITTING)) {
+        // What goes on a gun and not the gun, its origin where a gun has it.
+        static const char *const AT_[][2] = {{"scope", "mount_sight"}, {"reddot", "mount_sight"}, {"silencer", "mount_muzzle"}, {"foregrip", "mount_under"}, {"bipod", "mount_under"}, {"torch", "mount_side"}};
+        size_t n = 0;
+        for (size_t i = was[0]; i < b.pieces.n; i++) { b.pieces.p[i].bone = GUN_FITTING; b.pieces.p[n++] = b.pieces.p[i]; }
+        b.pieces.n = n;
+        n = 0;
+        for (size_t i = was[1]; i < b.boxes.n; i++) b.boxes.p[n++] = b.boxes.p[i];
+        b.boxes.n = n;
+        for (size_t i = 0; i < COUNT(AT_); i++) if (gun_has(g, AT_[i][0])) for (size_t k = 0; k < b.points.n; k++) if (like(b.points.p[k].name, AT_[i][1])) on.hold = b.points.p[k].at;
+        b.joints.n = 1; b.points.n = 0;
+        AT(b.joints, 0).name = GUN_FITTING;
+    }
     // Where the hand closes on it is of its own, painted with something to hold by.
     for (size_t i = 0; i < b.pieces.n; i++) if (b.pieces.p[i].used >= 0.8f && like(b.pieces.p[i].mat, gun_hand(g))) b.pieces.p[i].mat = "Grip";
     AT(b.joints, 0).at = on.hold;

@@ -109,6 +109,7 @@ D3 bench_stock(Bench *b, const Gun *g, double x, double z, double h, double leng
 GunRings bench_handle(Bench *b, const Gun *g, D2 top, double lean, double length);
 
 // ---- gun_fit.c: what goes on a gun, and where
+#define GUN_FITTING "fitting"                                            // Gun.only: what is put on it, without the gun
 typedef struct {
     D3 hold;                                                                // where the hand closes on the grip: the model's origin
     struct { bool is; const char *bone; D2 at[2]; } sight;                  // from where to where along the top there is room; how high and how far aside that is

@@ -103,6 +103,25 @@ Val forged_gun(CALL_ARGS) {
     if (!star_bind(s, &b, "gun", N, COUNT(N), 0, a[0], a[1]) || !gun(&b, &g)) return WRONG_;
     return forged_kit(s, (RForgedThing){.is = FORGED_THING_GUN, .gun = NEW(RGun, g)});
 }
+/// The gun a fitting is made on.
+static bool under(Star *s, Val args, Val more, RGun *g) { Bound whole; return star_bind(s, &whole, "fitting", N, COUNT(N), 0, args, more) && gun(&whole, g); }
+/// What goes on a gun by itself, to pick up or to lie on a bench: as it is on the gun it is made for.
+Val forged_fitting(CALL_ARGS) {
+    UNUSED_;
+    static const char *const FIT[] = {"scope", "reddot", "silencer", "foregrip", "bipod", "torch"}, *const WORDS_[] = {"kind", "on", "finish", "wear", "detail", "seed"};
+    BOUND(b); RGun g;
+    if (!star_bind(s, &b, "fitting", WORDS_, COUNT(WORDS_), 1, a[0], a[1])) return WRONG_;
+    const Text what = forged_word(&b, "kind", T("scope"), FIT, COUNT(FIT)), on = forged_word(&b, "on", T("rifle"), KINDS, COUNT(KINDS));
+    if (!BAD && IS(what, "bipod") && IS(on, "sniper")) star_fail(s, "%s: a sniper's bipod is a part of it: on=\"rifle\" is one that comes off", call_what(&b, "on"));
+    if (BAD) return WRONG_;
+    // The gun is made as any other, with that on it, and then left out.
+    const Val one = star_text(s, what), args = star_tuple(s, NULL, 0); Val more = star_dict(s);
+    star_put(s, more, star_text(s, T("kind")), star_text(s, on)); star_put(s, more, star_text(s, T("fit")), star_list(s, &one, 1));
+    for (size_t i = 2; i < COUNT(WORDS_); i++) if (has(&b, WORDS_[i])) star_put(s, more, star_text(s, recipe_words(WORDS_[i])), got(&b, WORDS_[i]));
+    if (BAD || !under(s, args, more, &g)) return WRONG_;
+    g.only = (RTextOpt){true, T("fitting")};
+    return forged_kit(s, (RForgedThing){.is = FORGED_THING_GUN, .gun = NEW(RGun, g)});
+}
 bool forged_gun_paint(Star *s, const Val *a, Val *out) {
     const Val *p; size_t n; static const char *const names[] = {"gun"};
     if (!star_items(s, a[0], &p, &n)) return false;

@@ -637,5 +637,5 @@ CALL(forge_medallion) {
 const Native call_FORGED[] = {TAKES("sword", forge_sword), TAKES("scabbard", forge_scabbard), TAKES("pouch", forge_pouch), TAKES("flask", forge_flask), TAKES("quiver", forge_quiver), TAKES("boards", forge_boards), TAKES("chest", forge_chest),
     TAKES("chimney", forge_chimney), TAKES("burner", forge_burner), TAKES("cage", forge_cage), TAKES("typebars", forge_typebars), TAKES("column", forge_column), TAKES("hinge", forge_hinge), TAKES("hasp", forge_hasp), TAKES("handle", forge_handle),
     TAKES("keyhole", forge_keyhole), TAKES("dial", forge_dial), TAKES("clock", forge_clock), TAKES("knob", forge_knob), TAKES("switch", forge_switch), TAKES("nameplate", forge_nameplate), TAKES("strap", forge_strap), TAKES("wire", forge_wire), TAKES("fasten", forge_fasten),
-    TAKES("blade", forge_blade), TAKES("carving", forge_carving), TAKES("ornament", forge_ornament), TAKES("wing", forge_wing), TAKES("tassel", forge_tassel), TAKES("medallion", forge_medallion), TAKES("gun", forged_gun)};
+    TAKES("blade", forge_blade), TAKES("carving", forge_carving), TAKES("ornament", forge_ornament), TAKES("wing", forge_wing), TAKES("tassel", forge_tassel), TAKES("medallion", forge_medallion), TAKES("gun", forged_gun), TAKES("fitting", forged_fitting)};
 const size_t call_N_FORGED = COUNT(call_FORGED);

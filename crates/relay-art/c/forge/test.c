@@ -175,6 +175,8 @@ static void kinds(Tally *t) {
         mem_close(&m);
     }
     for (size_t g = 0; g < COUNT(GUNS); g += 2) { int n = snprintf(text, sizeof text, "forge.gun(\"%s\"%s)", GUNS[g], MORE[g / 2 % COUNT(MORE)]); line(t, text, (size_t)n, &by); }
+    static const char *const FIT[] = {"scope", "reddot", "silencer", "foregrip", "bipod", "torch"}, *const ON[] = {"rifle", "pistol"};
+    for (size_t k = 0; k < COUNT(FIT); k++) { int n = snprintf(text, sizeof text, "forge.fitting(\"%s\", on=\"%s\")", FIT[k], ON[k == 2 || k == 5]); line(t, text, (size_t)n, &by); }
 }
 
 // ---- what is worn, and sheets
@@ -195,7 +197,7 @@ static void worn(Tally *t, uint32_t i) {
     }
     V3s pts = head(&m, i); Skull s; const char *plates[4];
     if ((why = helm_skull(&m, pts, v3(0.f, .02f, 1.5f), &s))) { refused(t, why); mem_close(&m); return; }
-    const char *kind = HELM_KINDS[i % 5]; size_t n = helm_plates(kind, plates);
+    const char *kind = HELM_KINDS[(size_t)i % COUNT(HELM_KINDS)]; size_t n = helm_plates(kind, plates);
     for (size_t p = 0; p < n; p++) {
         HelmAsk a = {.kind = kind, .plate = plates[p], .open = helm_turns(kind, plates[p]) ? some(0.f, 60.f) : 0.f, .thick = some(.001f, .004f), .roll = some(0.f, .004f), .roped = roll(2) ? .3f : 0.f, .border = some(0.f, .012f), .step = .001f, .rivets = roll(12), .head = (SheetHead)roll(3), .fine = some(.006f, .012f), .trim = 1, .few = i % 2};
         HelmMade o = {0};
