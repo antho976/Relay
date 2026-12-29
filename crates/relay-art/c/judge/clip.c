@@ -169,7 +169,8 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
         for (size_t i = 0; i < many; i++) {
             // A loop's last frame leads to its first: what moves fast through the seam does not jump there.
             float round = 0.f;
-            for (int64_t k = -2; k <= 2; k++) {
+            const int64_t wide = c->held > 1.f && c->held < 64.f ? 2 * (int64_t)ceilf(c->held) : 2;
+            for (int64_t k = -wide; k <= wide; k++) {
                 int64_t at = (int64_t)i + k, l = (int64_t)many;
                 if (!k) continue;
                 if (c->looped) at = ((at % l) + l) % l;
@@ -181,7 +182,7 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             if (blow) continue;
             // One cut out of a loop may begin as a heel comes down: a calf at 13 degrees a frame stops in the next, and was at 10 before it.
             if (j < c->before.n && i < 2 && !c->looped) round = mostf(round, turn_between(c->before.p[j].r, AT(c->frames.p[0], j).r));
-            if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
+            if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f * mostf(c->held, 1.f) && steps.p[i] > round * 3.5f + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
         }
         if (AT(swings, j) || AT(lames, j) || b->parent == NO_BONE || AT(f->joints, b->parent).parent == NO_BONE) continue;
         float own = len(b->rest.t), off = 0.f;

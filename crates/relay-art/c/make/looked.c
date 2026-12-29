@@ -23,6 +23,9 @@ static Maps map_of(Mem *m, const GuiseSheet *s, const Maps *was, Green green, Ou
     float mb = 0.f;
     for (int k = 0; k < GUISE_PICS; k++) if (s->pic[k].n) { PUSH(m, o.files, ((Pic){SPOT(IS, k), s->pic[k]})); mb += (float)s->size * (float)s->size * 4.f / 3.f / 1048576.f; }
     o.said.memory_mb = mb;
+    // What was said of how fine it is painted was of what is real; how light it is, is told anew.
+    o.said.notes = (Words){0};
+    guise_light(&s->pic[GUISE_COLOR], &o.said.mean, &o.said.dark, &o.said.light);
     return o;
 }
 static Maps maps_of(Mem *m, const GuiseSheets *s, const Maps *was, Green green, OutTo out) {

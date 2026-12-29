@@ -175,7 +175,7 @@ static MatLaid laid(Reading *r, const char *name, const Json *t) {
     const Json *x = json_get(json_get(t, "extensions"), "KHR_texture_transform"), *by = json_get(x, "scale"), *to = json_get(x, "offset");
     float turn = num(json_get(x, "rotation"), 0.f), s = sinf(turn), c = cosf(turn);
     float wide_ = num(json_at(by, 0), 1.f), high = num(json_at(by, 1), 1.f);
-    return (MatLaid){r->had.p[at].is, {{c * wide_, s * high, num(json_at(to, 0), 0.f)}, {-s * wide_, c * high, num(json_at(to, 1), 0.f)}}};
+    return (MatLaid){r->had.p[at].is, {{c * wide_, s * high, num(json_at(to, 0), 0.f)}, {-s * wide_, c * high, num(json_at(to, 1), 0.f)}}, false};
 }
 /// What the light here does not go by, and a look asks for by itself.
 static void beside(Reading *r, const char *name, const Json *m, LookMat *o) {

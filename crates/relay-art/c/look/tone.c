@@ -24,6 +24,26 @@ Bytes guise_tone_png(Mem *m, const uint8_t *px, size_t side, unsigned channels, 
     return out;
 }
 
+void guise_light(const Bytes *png, float *mean, float *dark, float *light) {
+    Mem own;
+    mem_open(&own);
+    Png p = {0};
+    Wrong w;
+    *mean = .5f; *dark = *light = 0.f;
+    if (png->n && png_rgba(&own, png->p, png->n, &p, &w) && p.px.n) {
+        double sum = 0.;
+        size_t low = 0, high = 0;
+        const size_t n = p.px.n / 4;
+        for (size_t i = 0; i < n; i++) {
+            const uint8_t *c = SPAN(p.px, i * 4, 4);
+            const float a = (.2126f * (float)c[0] + .7152f * (float)c[1] + .0722f * (float)c[2]) / 255.f;
+            sum += (double)a; low += a < .02f; high += a > .98f;
+        }
+        *mean = (float)(sum / (double)n); *dark = (float)low / (float)n; *light = (float)high / (float)n;
+    }
+    mem_close(&own);
+}
+
 /// A picture and its half-size copies, colours halved in linear light; none of one that cannot be read or is not square.
 static Mips mips_of(Mem *m, const Bytes *png, bool color) {
     Mips o = {0};

@@ -50,7 +50,9 @@ typedef struct { const void *of; void (*tint)(const void *of, const RStuffs *wor
 
 /// Tufts of a coat that hardly stand out of the skin they grow from are left away: in few colours they are patches with a rim.
 void guise_shorn(Mem *m, Guised *io);
-/// That, by what is said of it and by its name; `of` is a StuffHelp.
+/// Of a picture of colours how light it is all in all, and the share of it that is nearly black and nearly white.
+void guise_light(const Bytes *png, float *mean, float *dark, float *light);
+/// What GuiseHelp asks, by what is said of a material and by its name; `of` is a StuffHelp.
 void guise_tint(const void *of, const RStuffs *worn, const char *mat, V3 *color, float *rough, float *metal, V3 *glow);
 
 /// Gives `from` the look: `share` 1 for the thing itself, less for a sparser version of it, made anew from the same. What comes back lies in `m`.

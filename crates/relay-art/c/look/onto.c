@@ -364,6 +364,40 @@ static void paint_rows(void *of, size_t from, size_t to) {
         }
     }
 }
+/// A face so thin that it has the middle of no pixel has those it goes through, or it would have the colour of nothing.
+static void slivers(const Mesh *of, const Layout *l, size_t side, const Flags *on, Ids faces) {
+    for (uint32_t f = 0; f < faces_of(of); f++) {
+        if (!AT(*on, f)) continue;
+        const V2 *t = SPAN(l->uv, (size_t)f * 3, 3);
+        float long_ = 0.f;
+        for (int k = 0; k < 3; k++) long_ = mostf(long_, hypotf(t[k].c[0] - t[(k + 1) % 3].c[0], t[k].c[1] - t[(k + 1) % 3].c[1]));
+        const int n = (int)withinf(ceilf(long_ * (float)side * 2.f), 1.f, 512.f);
+        // Its border is enough: what is wide has the middles inside.
+        for (int k = 0; k < 3; k++) for (int i = 0; i <= n; i++) {
+            const float by = (float)i / (float)n, u = t[k].c[0] * (1.f - by) + t[(k + 1) % 3].c[0] * by, v = t[k].c[1] * (1.f - by) + t[(k + 1) % 3].c[1] * by;
+            const size_t x = (size_t)withinf(u * (float)side, 0.f, (float)side - 1.f), y = (size_t)withinf((1.f - v) * (float)side, 0.f, (float)side - 1.f);
+            uint32_t *is = &AT(faces, y * side + x);
+            if (*is == UINT32_MAX) *is = f;
+        }
+    }
+}
+/// What no face has takes the colour beside it, over and over: seen from far off, or by a hair past a border, there is no grey.
+static void spread(Mem *m, uint8_t *px, const Ids *faces, size_t side) {
+    Ids now = {0}, then = {0};
+    Flags has = {0};
+    SIZED(m, has, side * side);
+    for (size_t at = 0; at < side * side; at++) { has.p[at] = AT(*faces, at) != UINT32_MAX; if (has.p[at]) PUSH(m, now, (uint32_t)at); }
+    while (now.n) {
+        then.n = 0;
+        for (size_t i = 0; i < now.n; i++) {
+            const size_t at = now.p[i], x = at % side, y = at / side;
+            const size_t by[4] = {x ? at - 1 : at, x + 1 < side ? at + 1 : at, y ? at - side : at, y + 1 < side ? at + side : at};
+            for (int k = 0; k < 4; k++) { const size_t to = by[k]; if (AT(has, to)) continue; has.p[to] = 1; memcpy(px + to * 3, px + at * 3, 3); PUSH(m, then, (uint32_t)to); }
+        }
+        const Ids was = now;
+        now = then; then = was;
+    }
+}
 static V2s uv_of(const Mesh *m) { const Layer *l = mesh_layer(m, "uv"); if (!l || l->data.kind != OF_V2) give_up("pictures on what has no place in them"); return l->data.v2; }
 void guise_onto_tangents(Mem *m, Mesh *io, V4s *out) {
     V4s t = bake_tangents(m, io, uv_of(io));
@@ -405,7 +439,8 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     guise_onto_tangents(m, to, &tangent);
     const Model model = bake_model(&own, to, &l, tangent);
     size_t twice;
-    const Ids faces = bake_raster(&own, &l, side, is == GUISE_RETRO ? 1 : 4, threads, &twice);
+    Ids faces = bake_raster(&own, &l, side, is == GUISE_RETRO ? 1 : 4, threads, &twice);
+    slivers(to, &l, side, &on, faces);
     Fields want = {0};
     PUSH(&own, want, ((Field){.is = F_AO, .a = (double)large * .16}));
     PUSH(&own, want, ((Field){.is = F_EDGE, .a = (double)large * .012}));
@@ -434,6 +469,7 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     V3s lump = {0};
     if (is == GUISE_CLAY && !g->hangs.n) { lump = lumps_of(&own, s); q.lump = &lump; }
     share(side, 8, threads, paint_rows, &q);
+    for (int k = 0; k < 4; k++) if (px[k].n) spread(&own, px[k].p, &faces, side);
     GuiseSheet o = {.material = material, .size = side};
     o.pic[GUISE_COLOR] = guise_tone_png(m, px[0].p, side, 3, true);
     if (px[1].n) o.pic[GUISE_NORMAL] = guise_tone_png(m, px[1].p, side, 3, false);

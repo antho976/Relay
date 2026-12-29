@@ -147,6 +147,7 @@ typedef struct {
     V2s tossed;                     // seconds from and to in which it is not on its feet by intent
     Props props;
     Roamed roam;
+    float held;                     // so many frames each pose stands still, as in a film shot by hand (look("clay")); 0: it moves on in each
 } Clip;
 LIST(Clip, Clips);
 
@@ -208,6 +209,7 @@ struct Figure {
     uint32_t dress, cut, sewn;
     const struct Girth *girth;
     float stoop;
+    bool blocks;                    // of stiff pieces that only meet (look("voxel")): its joints gape as a toy's do
 };
 
 // ---- rig.c

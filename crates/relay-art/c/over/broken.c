@@ -577,7 +577,7 @@ static void opened(Mem *out_m, Mem *m, const BrokenWhole *w, V3s at, size_t fram
         if (i == sum.n) PUSH(m, sum, g);
         sum.p[i].area += gap * len(sub(at.p[a[0]], at.p[a[1]]));
     }
-    if (!sum.n) return;
+    if (!sum.n || w->f->blocks) return;
     qsort(sum.p, sum.n, sizeof *sum.p, by_cell);
     for (size_t i = 0; i < sum.n; i++) {
         // The last face that has it.

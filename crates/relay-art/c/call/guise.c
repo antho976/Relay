@@ -66,8 +66,8 @@ void call_guise_human(Bound *b, RHumanRecipe *h) {
     const double c = l->chunky;
     double *const to[] = {&h->head, &h->hands, &h->feet, &h->neck};
     static const char *const NAMES[] = {"head", "hands", "feet", "neck"};
-    static const double BY[] = {.62, .42, .40, -.12};
-    for (size_t i = 0; i < COUNT(NAMES); i++) if (!has(b, NAMES[i])) *to[i] = within(*to[i] * (1. + BY[i] * c), .5, 2.);
+    static const double BY[] = {.62, .42, .40, -.12}, MOST[] = {2., .6, 2., 2.};     // larger, hands catch on the hips they hang beside
+    for (size_t i = 0; i < COUNT(NAMES); i++) if (!has(b, NAMES[i])) *to[i] = within(*to[i] * (1. + BY[i] * least(c, MOST[i])), .5, 2.);
     if (has(b, "face")) return;
     static const struct { const char *name; double by; } FACE_[] = {{"eye_size", 1.35}, {"eye_open", .7}, {"nose_long", -.6}, {"nose_wide", -.3}, {"cheeks", .5}, {"chin_long", -.4}, {"brow", -.3}};
     Reals face = {0};

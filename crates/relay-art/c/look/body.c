@@ -86,6 +86,7 @@ static void held(Mem *m, Clips *all, double fps) {
         // The last is the first again of one that goes round.
         if (c->looped) { frames.p[frames.n - 1] = c->frames.p[c->frames.n - 1]; if (morphs.n) morphs.p[morphs.n - 1] = c->morphs.p[c->morphs.n - 1]; }
         c->frames = frames; c->morphs = morphs;
+        c->held = (float)each;
     }
 }
 bool guise_body(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigMade *made, const char **why) {
@@ -128,6 +129,7 @@ bool guise_body(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigMade *made
     guise_dressed(m, look, &o);
     guise_inked(m, look, &o, ask->threads);
     back(m, &o, f);
+    f->blocks = is == GUISE_VOXEL;
     if (guise_held(look) > 0.) held(m, &f->clips, guise_held(look));
     made->worn = (RStuffs){0};
     for (size_t i = 0; i < o.worn.n; i++) PUSH(m, made->worn, o.worn.p[i]);

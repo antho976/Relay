@@ -182,7 +182,7 @@ void guise_shorn(Mem *m, Guised *io) {
 }
 /// The inside of a shirt drawn away from its outside: with few faces each lies a little beside the other, and moving, one would come through. Only
 /// where nobody sees it: at a hem and a cuff the two meet as they were.
-static void lining(Mem *m, Mesh *io) {
+static void lining(Mesh *io) {
     Mem own;
     mem_open(&own);
     Tri3s all = {0};
@@ -211,6 +211,83 @@ static void lining(Mem *m, Mesh *io) {
         AT(by, i) = leastf(.014f, .5f * room) * withinf(((float)in / 24.f - .80f) / .15f, 0.f, 1.f);
     }
     for (size_t i = 0; i < io->at.n; i++) io->at.p[i] = add(io->at.p[i], mul(AT(way, i), AT(by, i)));
+    mem_close(&own);
+}
+/// Where one sees the back of a face, up a sleeve or down a collar, it is given a face of its own there: with few faces an edge that was tucked in
+/// lies open, and an engine draws no backs.
+static void backed(Mem *m, Guised *io) {
+    Mem own;
+    mem_open(&own);
+    const size_t n = faces_of(&io->mesh), points = io->mesh.at.n;
+    Tri3s all = {0};
+    for (uint32_t f = 0; f < n; f++) PUSH(&own, all, guise_tone_tri(&io->mesh, f));
+    const Bvh tree = bvh_new(&own, all, 1);
+    Box3 box;
+    if (!mesh_box(&io->mesh, &box)) { mem_close(&own); return; }
+    const float far = 2.f * len(sub(box.hi, box.lo));
+    // Where it ends, the neck of a skin whose rest was left out under the clothes: what is tucked in there comes to light as it moves.
+    V3s rim = {0};
+    Mesh bare = mesh_of_tris(&own, io->mesh.at, (Tris){0});
+    bare.from = io->mesh.from; bare.corners = io->mesh.corners;
+    bare = mesh_weld(&own, &bare, 1e-5f, 1);
+    const EdgeMap e = edges_of(&own, &bare, 1);
+    for (size_t i = 0; i < e.ends.n; i++) if (AT(e.start, i + 1) - AT(e.start, i) == 1) PUSH(&own, rim, mul(add(AT(bare.at, e.ends.p[i].v[0]), AT(bare.at, e.ends.p[i].v[1])), .5f));
+    Flags open = {0};
+    size_t some = 0;
+    for (uint32_t f = 0; f < n; f++) {
+        const Tri3 *t = &all.p[f];
+        const V3 w = mul(unit(face_way(&io->mesh, f)), -1.f), u = unit(cross(w, fabsf(w.c[2]) < .8f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), v = cross(w, u);
+        bool out = false;
+        const V3 middle = mul(add(add(t->p[0], t->p[1]), t->p[2]), 1.f / 3.f);
+        for (int c = 0; c < 7 && !out; c++) {
+            const V3 p = c < 3 ? SPOT(t->p, c) : c < 6 ? mul(add(SPOT(t->p, c - 3), SPOT(t->p, (c - 2) % 3)), .5f) : middle;
+            for (size_t i = 0; i < rim.n && !out; i++) out = len(sub(rim.p[i], p)) < .08f;
+        }
+        for (int c = 0; c < 7 && !out; c++) {
+            // From its middle, near each of its corners and near each of its sides.
+            const V3 mid = middle, p = add(mul(mid, c < 6 ? .15f : 1.f), mul(c < 3 ? SPOT(t->p, c) : c < 6 ? mul(add(SPOT(t->p, c - 3), SPOT(t->p, (c - 2) % 3)), .5f) : mid, c < 6 ? .85f : 0.f));
+            for (int k = 0; k < 32 && !out; k++) {
+                const float up = 1.f - ((float)k + .5f) / 32.f * .94f, side = sqrtf(1.f - up * up), turn = 2.3999632f * (float)k;
+                Hit h;
+                out = !bvh_ray(&tree, add(p, mul(w, 2e-4f)), add(mul(w, up), add(mul(u, side * cosf(turn)), mul(v, side * sinf(turn)))), far, &h);
+            }
+            // And to where those stand who look at it: all round, level and from a little above.
+            for (int k = 0; k < 24 && !out; k++) {
+                const float turn = .2617994f * (float)k, tilt = k & 1 ? .44f : .14f;
+                const V3 d = v3(cosf(turn) * cosf(tilt), sinf(turn) * cosf(tilt), sinf(tilt));
+                Hit h;
+                out = dot(d, w) > .02f && !bvh_ray(&tree, add(p, mul(w, 2e-4f)), d, far, &h);
+            }
+        }
+        PUSH(&own, open, out);
+        some += out;
+    }
+    if (some) {
+        Data from = {.kind = OF_U32};
+        from.u32 = (Ids){0};
+        for (uint32_t i = 0; i < points; i++) PUSH(&own, from.u32, i);
+        Mesh with = mesh_copy(&own, &io->mesh);
+        if (!mesh_set(&own, &with, "was", BY_POINT, &from)) give_up("points that do not know themselves");
+        Mesh back = mesh_keep(&own, &with, open);
+        const Ids was = mesh_layer(&back, "was")->data.u32;
+        Ids to = {0};
+        SIZED(&own, to, points);
+        FILL(to, UINT32_MAX);
+        for (uint32_t i = 0; i < was.n; i++) { AT(to, was.p[i]) = (uint32_t)points + i; if (io->hangs.n) PUSH(m, io->hangs, AT(io->hangs, was.p[i])); }
+        for (size_t k = 0; k < io->morphs.n; k++) {
+            GuiseMoves *l = &io->morphs.p[k];
+            const size_t many = l->n;
+            for (size_t i = 0; i < many; i++) { const GuiseMove x = l->p[i]; if (AT(to, x.v) != UINT32_MAX) PUSH(m, *l, ((GuiseMove){AT(to, x.v), x.by})); }
+        }
+        // Behind the face it is the back of, by less than is seen.
+        const V3s way = guise_form_ways(&own, &back);
+        for (size_t i = 0; i < back.at.n; i++) back.at.p[i] = add(back.at.p[i], mul(AT(way, i), -6e-4f));
+        mesh_flip(&own, &back);
+        size_t left = 0;
+        for (size_t i = 0; i < back.layers.n; i++) if (strcmp(back.layers.p[i].name, "was")) back.layers.p[left++] = back.layers.p[i];
+        back.layers.n = left;
+        mesh_add(m, &io->mesh, &back);
+    }
     mem_close(&own);
 }
 /// Closed pieces that face inward turned over: shade, lines and new forms all go by which side is out.
@@ -278,7 +355,7 @@ const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_
             guise_onto_normals(m, &out->mesh, is == GUISE_CLAY ? 75.f : is == GUISE_RETRO ? 40.f : 0.f);
             guise_onto_hangs(m, g, &s, out, threads);
             if (is == GUISE_LOWPOLY) guise_onto_swatches(m, look, g, &s, &h, out, threads); else guise_onto_pictures(m, look, g, &s, &h, out, threads);
-            if (body) { lining(m, &out->mesh); guise_onto_normals(m, &out->mesh, is == GUISE_RETRO ? 40.f : 0.f); }
+            if (body) { lining(&out->mesh); backed(m, out); guise_onto_normals(m, &out->mesh, is == GUISE_RETRO ? 75.f : 0.f); }
         }
     } else {
         *out = copied(m, g);
