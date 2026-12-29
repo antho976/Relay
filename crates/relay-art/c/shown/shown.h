@@ -8,7 +8,6 @@
 #include "ask/draw.h"
 #include "ask/look.h"
 #include "fig/maps.h"
-#include "recipe/recipe.h"
 
 struct Figure;
 /// `whole`: with the strips a game has for its hair; `combed`: with the hair itself, or NULL. `hairy`: it has such strips. `look`: what its
@@ -20,7 +19,7 @@ bool shown_figure(Mem *m, const struct Figure *made, const FigMaps *maps, const 
 /// without.c: a figure that wears less, by the names of what it has on; NULL: it has none of one. Made of `shown_whole`, the recipe with its
 /// skin whole, or there are holes where that was.
 const struct Figure *shown_without(Mem *m, const struct Figure *f, const Notes *names, const char **why);
-const RRecipe *shown_whole(Mem *m, const RRecipe *r, const char *name);
+const struct RRecipe *shown_whole(Mem *m, const struct RRecipe *r, const char *name);
 /// Of a file, .glb or .fbx; `bytes` stay as long as it.
 bool shown_file(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, ShownFigure *out, const char **why);
 /// A bone of a thing that c/ask read by itself: what it is called, which it hangs on (SIZE_MAX: none), and where it is.
