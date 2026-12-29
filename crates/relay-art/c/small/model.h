@@ -48,6 +48,8 @@ typedef struct {
 const char *slim_model(Mem *m, const char *name, const uint8_t *file, size_t n, SlimModel *out);
 /// Points that are alike made one, and none that no triangle has.
 void slim_met(Mem *m, SlimPoints *points, Ids *corners, SlimMorphs *morphs);
+/// Ropes and wires as tubes, the strands of a rope as one; true where there was one (cord.c).
+bool slim_corded(Mem *m, SlimPoints *points, Ids *corners);
 
 // ---- sheet.c: what many materials wear on one set of pictures
 /// A material's own place on a sheet: which part of its pictures (`lo` to `hi` of its UVs), and where that lies there in pixels, with `edge` round it of the same once more.

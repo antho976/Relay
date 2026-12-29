@@ -34,7 +34,82 @@ static float wide_of(const SlimPoints *p, V3 *lo, V3 *hi) {
     const V3 d = sub(*hi, *lo);
     return mostf(mostf(d.c[0], d.c[1]), mostf(d.c[2], 1e-6f));
 }
-static Ids thinned(Mem *m, const SlimModel *t, const SlimPoints *points, const Ids *corners, size_t tris) {
+/// What a mesh is thinned with: the points and what they wear, and which of them stand in one spot.
+typedef struct { V3s at; Floats wears, weights; Flags held; Ids spot; size_t spots; float large; } Thinning;
+static uint32_t root_of(Ids up, uint32_t i) { while (AT(up, i) != i) { AT(up, i) = AT(up, AT(up, i)); i = AT(up, i); } return i; }
+/// The corners sorted by how thick the piece is that they are of, a list for each thickness, and how far a list may be off before its
+/// pieces are no more what they were. By how far off alone a rope goes before the plank it holds, as it is thin everywhere.
+enum { THICKS = 24 };
+typedef struct { Ids of[THICKS]; float may[THICKS]; int n; } Thicks;
+static void by_thickness(Mem *m, const Thinning *t, const Ids *corners, Thicks *out) {
+    Mem own;
+    mem_open(&own);
+    Ids up = {0};
+    Reals room = {0}, skin = {0};
+    V3s lean = {0};
+    SIZED(&own, up, t->spots); SIZED(&own, room, t->spots); SIZED(&own, skin, t->spots); SIZED(&own, lean, t->spots);
+    for (size_t i = 0; i < up.n; i++) up.p[i] = (uint32_t)i;
+    for (size_t c = 0; c + 2 < corners->n; c += 3) {
+        const uint32_t a = root_of(up, AT(t->spot, corners->p[c]));
+        for (int k = 1; k < 3; k++) AT(up, root_of(up, AT(t->spot, corners->p[c + (size_t)k]))) = a;
+    }
+    const V3 middle = t->at.p[corners->p[0]];
+    for (size_t c = 0; c + 2 < corners->n; c += 3) {
+        const uint32_t a = root_of(up, AT(t->spot, corners->p[c]));
+        const V3 x = sub(AT(t->at, corners->p[c]), middle), y = sub(AT(t->at, corners->p[c + 1]), middle), z = sub(AT(t->at, corners->p[c + 2]), middle), n = cross(sub(y, x), sub(z, x));
+        room.p[a] += (double)dot(x, cross(y, z)) / 6.;
+        skin.p[a] += (double)sqrtf(dot(n, n)) * .5;
+        lean.p[a] = add(lean.p[a], n);
+    }
+    *out = (Thicks){.n = THICKS};
+    for (int i = 0; i < THICKS; i++) out->may[i] = t->large * exp2f(-(float)i * .5f - 1.f);
+    for (size_t c = 0; c + 2 < corners->n; c += 3) {
+        const uint32_t a = root_of(up, AT(t->spot, corners->p[c]));
+        // A round bar is twice its room to its skin thick from the middle. What is open has no room: there it is how wide it is.
+        const V3 q = lean.p[a];
+        const bool open = (double)sqrtf(dot(q, q)) * .5 > skin.p[a] * .02 || room.p[a] <= 0.;
+        const float may = open ? .15f * sqrtf((float)skin.p[a]) : (float)(.9 * room.p[a] / fmax(skin.p[a], 1e-30));
+        const int i = (int)withinf(ceilf(-2.f * (log2f(mostf(may, 1e-12f) / t->large) + 1.f)), 0.f, (float)(THICKS - 1));
+        for (int k = 0; k < 3; k++) PUSH(m, out->of[i], corners->p[c + (size_t)k]);
+    }
+    mem_close(&own);
+}
+/// As few triangles as `tris` or fewer with every piece still there, as evenly off as it goes; false where that cannot be had.
+/// `most`: as many it may be before a piece is let go further off than it should.
+static bool pieces_kept(Mem *m, const Thinning *t, const Thicks *by, size_t least, size_t most, Ids *out) {
+    static const float LOOSER[] = {1.f, 1.f, 1.4f, 2.f, 2.8f, 4.f, 6.f};
+    Mem own;
+    mem_open(&own);
+    Floats weights = {0};
+    SIZED(&own, weights, t->weights.n);
+    bool good = false;
+    for (int l = 0; l < 7 && !good; l++) {
+        const size_t tris = l ? most : least;
+        Ids got[THICKS] = {0};
+        float was[THICKS];
+        for (int i = 0; i < THICKS; i++) was[i] = -1.f;
+        float lo = log2f(t->large) - 20.f, hi = log2f(t->large);
+        for (int step = 0; step < 10; step++) {
+            const float off = step ? exp2f((lo + hi) * .5f) : FLT_MAX;
+            size_t all = 0;
+            for (int i = 0; i < THICKS; i++) if (by->of[i].n) {
+                const float own_ = leastf(by->may[i], .004f * t->large), may = leastf(off, own_ * LOOSER[l]);
+                // How a face leans counts by how thick its piece is, or no thin round thing would lose a side.
+                const float less = 120.f * own_ / t->large;
+                if (may == was[i]) { all += got[i].n / 3; continue; }
+                for (size_t k = 0; k < weights.n; k++) weights.p[k] = t->weights.p[k] * less;
+                got[i] = thin_checked(&own, by->of[i], t->at, t->wears, weights, t->held, 0, may, THIN_PERMISSIVE | THIN_ABSOLUTE);
+                was[i] = may;
+                all += got[i].n / 3;
+            }
+            if (all <= tris) { good = true; out->n = 0; for (int i = 0; i < THICKS; i++) for (size_t c = 0; c < got[i].n; c++) PUSH(m, *out, got[i].p[c]); if (step) hi = (lo + hi) * .5f; if (all * 20 >= tris * 19) break; }
+            else { if (!step) break; lo = (lo + hi) * .5f; }
+        }
+    }
+    mem_close(&own);
+    return good;
+}
+static Ids thinned(Mem *m, const SlimModel *t, const SlimPoints *points, const Ids *corners, size_t tris, size_t most) {
     Ids out = {0};
     if (corners->n <= tris * 3) { SIZED(m, out, corners->n); copy(out.p, corners->p, corners->n * sizeof *out.p); return out; }
     Mem own;
@@ -61,7 +136,7 @@ static Ids thinned(Mem *m, const SlimModel *t, const SlimPoints *points, const I
         float *w = SPAN(wears, i * weights.n, weights.n);
         const SlimPoint *p = &points->p[i];
         for (int k = 0; k < 3; k++) w[k] = p->way.c[k];
-        w[3] = p->uv.c[0]; w[4] = p->uv.c[1]; w[5] = (float)p->color[1] / 255.f;
+        w[3] = p->uv.c[0]; w[4] = p->uv.c[1]; w[5] = t->ours ? 0.f : (float)p->color[1] / 255.f;
         for (int q = 0; q < poses; q++) for (int k = 0; k < 3; k++) w[6 + q * 3 + k] = posed[q].p[i].c[k] / large;
     }
     // Where pictures are cut or two sheets meet, the seam stays.
@@ -81,9 +156,15 @@ static Ids thinned(Mem *m, const SlimModel *t, const SlimPoints *points, const I
         PUSH(&own, spot, k);
     }
     for (size_t i = 0; i < at.n; i++) held.p[i] = cut.p[spot.p[i]] ? THIN_PROTECT : 0;
-    out = thin_checked(m, *corners, at, wears, weights, held, tris * 3, FLT_MAX, THIN_PERMISSIVE);
+    const Thinning all = {at, wears, weights, held, spot, first.n, large};
+    Thicks by;
+    by_thickness(&own, &all, corners, &by);
+    size_t kinds = 0;
+    for (int i = 0; i < THICKS; i++) kinds += by.of[i].n > 0;
+    const bool kept = kinds > 1 && pieces_kept(m, &all, &by, tris, most, &out);
+    if (!kept) out = thin_checked(m, *corners, at, wears, weights, held, tris * 3, FLT_MAX, THIN_PERMISSIVE);
     // Where the seams alone are more than that, they go too.
-    if (out.n > tris * 3 + tris) { FILL(held, 0); out = thin_checked(m, *corners, at, wears, weights, held, tris * 3, FLT_MAX, THIN_PERMISSIVE); }
+    if (!kept && out.n > tris * 3 + tris) { FILL(held, 0); out = thin_checked(m, *corners, at, wears, weights, held, tris * 3, FLT_MAX, THIN_PERMISSIVE); }
     // No triangle of two sheets.
     size_t to = 0;
     for (size_t f = 0; f + 2 < out.n; f += 3) {
@@ -111,14 +192,9 @@ static void dressed(Work *w, size_t i, const SlimWheres *sheet, const SlimWheres
         SlimPoint *p = &t->points.p[v];
         const size_t s = sheet_at(w, sheet, i, p->mat);
         if (s == SIZE_MAX) continue;
-        const SlimMat *a = &AT(t->mats, p->mat);
         p->uv = slim_put_on(&AT(w->sheets, s), &AT(AT(w->sheets, s).cells, sheet_at(w, cell, i, p->mat)), p->uv);
-        // Our own files say in a point's colour how worn and how dirty it is there: paler at the edges, darker in the hollows. What is painted has that in its pictures.
-        if (t->ours) {
-            const float rubbed = (float)p->color[0] / 255.f, dirt = (float)p->color[1] / 255.f, k = (.84f + .16f * rubbed) * (1.f - .5f * dirt);
-            const uint8_t x = a->map[SLIM_BASE].p || !t->colors ? 255 : (uint8_t)(k * 255.f + .5f);
-            p->color[0] = p->color[1] = p->color[2] = x; p->color[3] = 255;
-        }
+        // Our own files say in a point's colour how worn and how dirty it is there, for a game's material to use. A plain reader would take it for a colour.
+        if (t->ours) memset(p->color, 255, sizeof p->color);
         if (!w->sheets.p[s].has[SLIM_WAYS]) { p->tan = v3(0.f, 0.f, 0.f); p->hand = 1.f; }
         p->mat = (uint32_t)s;
         w->sheets.p[s].tinted |= p->color[0] != 255 || p->color[1] != 255 || p->color[2] != 255 || p->color[3] != 255;
@@ -153,10 +229,11 @@ static Made made_of(Work *w, size_t i) {
     }
     corners.n = kept;
     slim_met(m, &points, &corners, &morphs);
-    Ids lod[3] = {thinned(m, t, &points, &corners, w->may.tris)};
+    if (corners.n > w->may.tris * 3 && slim_corded(m, &points, &corners)) slim_met(m, &points, &corners, &morphs);
+    Ids lod[3] = {thinned(m, t, &points, &corners, w->may.tris, w->want->tris ? w->may.tris : w->may.tris * 8 / 5)};
     const size_t left = lod[0].n / 3;
-    lod[1] = left > 300 ? thinned(m, t, &points, &lod[0], left * 2 / 5) : (Ids){0};
-    lod[2] = lod[1].n / 3 > 300 ? thinned(m, t, &points, &lod[1], left * 3 / 25) : (Ids){0};
+    lod[1] = left > 300 ? thinned(m, t, &points, &lod[0], left * 2 / 5, left * 2 / 5) : (Ids){0};
+    lod[2] = lod[1].n / 3 > 300 ? thinned(m, t, &points, &lod[1], left * 3 / 25, left * 3 / 25) : (Ids){0};
     // One that is hardly any sparser is none.
     if (lod[1].n * 4 > lod[0].n * 3) lod[1].n = lod[2].n = 0;
     if (lod[2].n * 4 > lod[1].n * 3) lod[2].n = 0;
@@ -568,7 +645,7 @@ static size_t model_in(File *f, size_t which, const Made *o, int version, const 
                 if (b->size[0] != 1.f || b->size[1] != 1.f || b->size[2] != 1.f) SET(f, x, "scale", reals(m, b->size, 3));
                 for (size_t k = i + 1; k < t->bones.n; k++) if (t->bones.p[k].parent == i) jot_push(m, kids, WHOLE(f, first_bone + k));
                 if (kids->n) SET(f, x, "children", kids);
-                if (b->parent == UINT32_MAX) jot_push(m, under, WHOLE(f, first_bone + i));
+                if (b->parent == UINT32_MAX) jot_push(m, f->packs ? under : scene, WHOLE(f, first_bone + i));
                 (void)node_in(f, x);
             }
             Tree *s = jot_object(m), *joints = jot_list(m);
@@ -586,10 +663,13 @@ static size_t model_in(File *f, size_t which, const Made *o, int version, const 
             SET(f, n, "skin", WHOLE(f, skin));
             SET(f, n, "name", jot_say(m, "%s_mesh", bare_name(t->name)));
         } else brought(f, n, &e);
-        SET(f, n, "mesh", WHOLE(f, mesh[version]));
-        drawn = node_in(f, n);
-        jot_push(m, under, WHOLE(f, drawn));
-        SET(f, jot_at(jot_get(f->doc, "nodes"), top_at)->kind == JSON_OBJECT ? jot_there(f->doc, "nodes")->p[top_at].is : top, "children", under);
+        Tree *stands = jot_there(f->doc, "nodes")->p[top_at].is;
+        if (f->packs) {
+            SET(f, n, "mesh", WHOLE(f, mesh[version]));
+            drawn = node_in(f, n);
+            jot_push(m, under, WHOLE(f, drawn));
+            SET(f, stands, "children", under);
+        } else { SET(f, stands, "mesh", WHOLE(f, mesh[version])); SET(f, stands, "skin", WHOLE(f, skin)); drawn = top_at; }
     }
     // Sparser versions and what a game bumps into: nodes outside the scene, so that nobody draws them who does not ask for them.
     if (f->packs) {
@@ -617,7 +697,13 @@ static size_t model_in(File *f, size_t which, const Made *o, int version, const 
         SET(f, a, "POSITION", WHOLE(f, places_of(f, &h->at, &own)));
         SET(f, p, "attributes", a);
         SET(f, p, "indices", WHOLE(f, corners_in(f, &h->corners, h->at.n)));
-        if (!f->packs) SET(f, p, "material", WHOLE(f, 0));
+        if (!f->packs) {
+            // With a material and a UV, as this tool's other hulls have them: Unreal wants the one, and that one the other.
+            Floats none = {0};
+            for (size_t k = 0; k < h->at.n * 2; k++) PUSH(m, none, 0.f);
+            SET(f, a, "TEXCOORD_0", WHOLE(f, says(f, view(f, (const uint8_t *)none.p, h->at.n, 8, "ATTRIBUTES", "NONE", POINTS), 0, FLOAT, false, h->at.n, "VEC2")));
+            SET(f, p, "material", WHOLE(f, 0));
+        }
         jot_push(m, l, p);
         SET(f, q, "primitives", l);
         SET(f, n, "mesh", WHOLE(f, meshes->n));
@@ -790,7 +876,18 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
     }
     if (mine) slim_tiles_gone(mine);
     if ((why = file_of(&w, &made, &wears, NULL, 0, &files[0]))) goto end;
-    const size_t mesh = files[0].n, all = w.may.kb * 1024;
+    const size_t all = w.may.kb * 1024;
+    // Where the mesh leaves the pictures too little, there are fewer triangles, not more bytes than were given. Clips stay what they are.
+    for (int k = 0; k < 4 && !want->plain && !want->tris && files[0].n > all * 6 / 10 && w.may.tris > 200; k++) {
+        const double room = fmax((double)all * .55 - (double)report.clips, (double)all * .2);
+        const size_t fewer = (size_t)((double)w.may.tris * room / (double)(files[0].n - report.clips));
+        if (fewer >= w.may.tris) break;
+        w.may.tris = fewer > 200 ? fewer : 200;
+        for (size_t i = 0; i < n; i++) made.p[i] = made_of(&w, i);
+        if ((why = file_of(&w, &made, &wears, NULL, 0, &files[0]))) goto end;
+    }
+    if (w.may.tris < slim_BUDGETS[w.class].tris && !want->tris) PUSH(m, report.notes, jot_fmt(m, "its mesh was more than %zu KB leave it, so each has %zu triangles at most: kb= gives it more", w.may.kb, w.may.tris * 8 / 5));
+    const size_t mesh = files[0].n;
     const Packeds pics = packed_in(&w, &wears, all > mesh ? all - mesh : 0);
     if ((why = file_of(&w, &made, &wears, &pics, 0, &files[0]))) goto end;
     const size_t card = report.card;
@@ -815,7 +912,7 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
         if (corners) t.worked /= (double)corners;
         report.draws += t.draws;
         PUSH(m, report.things, t);
-        if (t.tris > w.may.tris + w.may.tris / 20) PUSH(m, report.notes, jot_fmt(m, "%s keeps %zu triangles, not %zu: its seams and holes hold them", t.name, t.tris, w.may.tris));
+        if (t.tris > (want->tris ? w.may.tris : w.may.tris * 8 / 5) + w.may.tris / 20) PUSH(m, report.notes, jot_fmt(m, "%s keeps %zu triangles, not %zu: its seams and holes hold them", t.name, t.tris, w.may.tris));
     }
     for (size_t i = 0; i < w.sheets.n; i++) {
         const SlimSheet *s = &w.sheets.p[i];

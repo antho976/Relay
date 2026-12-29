@@ -10,11 +10,12 @@ small= is what it is for, and what each model may have. figure for what has bone
   prop   2500 triangles, sheet 1024,  250 KB   one thing among many
   hero   8000 triangles, sheet 2048,  700 KB   held, turned, looked at
   figure 12000 triangles, sheet 2048, 1200 KB  bones, clips and face shapes stay
+A thing of many thin pieces gets up to 1.6 times those triangles, so that none is lost. Braided ropes become tubes.
 kb=, tris= and side= (of the colour, 128 to 4096; the rest is half as wide) say otherwise. kb is kept to: pictures are made less fine, the normal map first, till all fits; several
 together may have less than each alone. The answer tells kb, of_kb, card_kb (memory on the graphics card: what a phone runs out of), draws, tris, each picture.
 A page: 1 to 3 MB for the first look; a scene on a phone: under 100 draws, 150000 triangles, 100 MB on the card.
 
-One draw needs one material: paint with a.texture(..), and all is one sheet. Unpainted parts become swatches, shaded by the asset's own wear and dirt.
+One draw needs one material: paint with a.texture(..), and all is one sheet. Unpainted parts become swatches of their colours.
 Two things cost a draw more, and notes= says so: glass (you see through it), and a picture laid many times over (UVs beyond 0..1).
 The fine grain of its materials is painted into the sheet. A figure's hair in strips is a second draw: hair as a solid cap is lighter.
 Look at it as it will be: art_view("web/SM_X.glb"), art_render, beside the whole one. Lost letters or seams: hero, or more side.
