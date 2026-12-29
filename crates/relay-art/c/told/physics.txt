@@ -16,7 +16,7 @@ MADE A CLIP: a figure of its own with a bone a body
   s.ground(asset, at=, rot=, name=)  does not move, met by its own triangles; in pictures, not in the file
   s.push(n, (m/s), at=point, start=0)  s.blast(at, speed=9, reach=3, start=.3)  s.thrust(n, (newtons), own=True (turns with it), start=, end=)
   s.hinge(n, axis="z", limits=(0,100))  s.slide(n, axis="x", limits= metres)  s.ball(n, limits=40)  s.weld(n)
-    All take at=, to=other, motor=(deg/s, Nm) (hinge, ball), snaps=newtons (a man: 800), until=seconds
+    All take at=, to=other, motor=(deg/s, Nm), a slide (m/s, N), snaps=newtons (a man: 800), until=seconds
   s.rope(n, at_on_it, to_place, on=other, long=, snaps=, until=, name=, link=.05 or rope=.012 (its radius), mat=)  unseen without these three
   The manifest's clip has "hits" [{t, at, bone, on, stuff, speed, push}] for sounds and dust, and "broke".
 

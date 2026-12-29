@@ -47,6 +47,10 @@ static Val falls(Star *s, const Val *a, RFallHow how, const char *fname) {
     BOUND(b);
     if (!star_bind(s, &b, fname, FALLS, COUNT(FALLS), how != FALL_HOW_SETTLE, a[0], a[1])) return WRONG_;
     RFall f = {.how = how}; const Val *p; size_t n;
+    // What put() placed stands already where it stands: these would be taken and do nothing.
+    static const char *const PLACED[] = {"n", "at", "on", "wide", "rot", "tumble", "spin", "kind"};
+    if (how == FALL_HOW_SETTLE) for (size_t i = 0; i < COUNT(PLACED); i++)
+        if (has(&b, PLACED[i])) STOP("%s() lets go of what put() placed, as it stands: `%s` is for drop(), pile() and scatter(); push={asset: (x, y, z)} knocks one over", fname, PLACED[i]);
     if (has(&b, "things")) f.things = assets(s, got(&b, "things"), call_say(s, "%s() `things`", fname));
     Val push = got(&b, "push");
     if (push.kind == V_DICT && star_items(s, push, &p, &n)) {
@@ -162,7 +166,7 @@ static Val joined(Star *s, Val self, const Val *a, const char *kind, D3 axis) {
     j.a = text(&b, "body", "");
     j.b = maybe_text(&b, "to");
     j.at = spot3(&b, "at", NOWHERE);
-    if (has(&b, "motor")) j.motor = (RD2Opt){true, place2(s, vec2(s, got(&b, "motor"), call_say(s, "%s() `motor`, (speed, strength),", kind)), "motor")};
+    if (has(&b, "motor")) j.motor = (RD2Opt){true, place2(s, vec2(s, got(&b, "motor"), call_say(s, "%s() `motor`, (degrees a second, newton metres), of a slide (metres a second, newtons),", kind)), "motor")};
     j.until = maybe(&b, "until");
     j.span = here(s);
     if (BAD) return WRONG_;

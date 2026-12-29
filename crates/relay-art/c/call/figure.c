@@ -229,6 +229,7 @@ static void lump(RFigureRecipe *f, Bound *b, RSpot a, const RSpot *end, D3 r, RS
 }
 NAMES(CAP, "a", "b", "r", "r2", "bone", "melt", "mat", "hollow", "both", "rot")
 METHOD(do_cap, "cap", CAP, 3,
+    if (has(&b, "rot")) star_fail(s, "cap() goes from `a` to `b`, which say how it lies: no `rot`; an egg() has one");
     double r = call_over_none(s, real(&b, "r", 0.), "cap() `r`"); double r2 = call_over_none(s, real(&b, "r2", r), "cap() `r2`");
     RSpot from = call_spot(s, or_none(&b, "a"), "cap() `a`"); RSpot to = call_spot(s, or_none(&b, "b"), "cap() `b`");
     lump(f, &b, from, &to, d3(r, r2, 0.), at);)

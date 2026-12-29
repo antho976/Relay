@@ -2,7 +2,9 @@
 //   test worlds <threads>   heaps, chains, joints of each kind, wind and water, stepped: every place at every step, in one number
 //   test asked <threads>    what a recipe asks: levels let go of, clips of what falls and breaks, what hangs on a body, a body let go
 //   test bad <n>            n of all that spoilt: numbers that are none, sizes of nothing, names nobody has, meshes of one point
+//   test motors 1           a motor lifts what it has the strength for, as fast as it is told, along a slide and about a hinge; too weak a one does not
 // run: worlds 1
+// run: motors 1
 // run: asked 1
 // run: bad 48
 // threads: worlds 8
@@ -91,7 +93,7 @@ static void world(uint32_t *s, size_t n, int many, unsigned threads) {
     if (n > 5) {
         PhJoint j = phworld_joint(&w, 0, 1, posed(s, d3(0., 0., 1.))); j.is_rope = true; j.rope = (D2){{0., sp(s, .5)}}; PUSH(m, w.joints, j);
         j = phworld_joint(&w, 2, 3, posed(s, AT(w.bodies, 2).at.x)); for (int k = 0; k < 3; k++) j.ang[k] = k ? PH_LOCK : PH_FREE;
-        j.motor = (PhMotor){true, 0, sp(s, 3.), 20.}; PUSH(m, w.joints, j);
+        j.motor = (PhMotor){.is = true, .speed = sp(s, 3.), .most = 20.}; PUSH(m, w.joints, j);
         j = phworld_joint(&w, 4, 5, posed(s, AT(w.bodies, 4).at.x)); for (int k = 0; k < 3; k++) j.ang[k] = PH_FREE;
         j.drive = (PhDrive){true, dq_exp(d3(sp(s, .4), 0., 0.)), 3., 1., 50.}; PUSH(m, w.joints, j);
     }
@@ -251,9 +253,36 @@ static void worn(uint32_t *s, unsigned threads) {
     mem_close(m);
 }
 
+/// A box of 8 dm3 half a metre beside a post, held to it by a slide that goes up or by a hinge across; its motor has `much` times what holds the box.
+static bool motor_is(bool hinge, double much, bool goes) {
+    Mem own, *m = &own; mem_open(m);
+    World w = phworld_new(m, 1);
+    w.has_floor = false;
+    Convexes *c = FRESH(m, Convexes); *c = (Convexes){0};
+    PUSH(m, *c, convex_block(m, DUP(-.1), DUP(.1)));
+    const Heft h = weighed(*c, 500.);
+    const size_t post = phworld_add(&w, phbody_fixed(m, "post", FRESH(m, Convexes), (DPose){D0, DQ_STILL}));
+    const size_t box = phworld_add(&w, phbody_new(m, "box", c, &h, (DPose){d3(.5, 0., 0.), DQ_STILL}));
+    PhJoint j = phworld_joint(&w, post, box, (DPose){D0, hinge ? dq_between(DUP(1.), d3(0., -1., 0.)) : DQ_STILL});
+    j.ang[0] = j.ang[1] = PH_LOCK;
+    const double need = h.mass * 9.81;
+    if (hinge) { j.ang[2] = PH_FREE; j.motor = (PhMotor){.is = true, .axis = 2, .speed = .5, .most = need * .5 * much}; }
+    else { j.ang[2] = j.lin[0] = j.lin[1] = PH_LOCK; j.lin[2] = PH_FREE; j.motor = (PhMotor){.is = true, .along = true, .axis = 2, .speed = .5, .most = need * much}; }
+    PUSH(m, w.joints, j);
+    for (int i = 0; i < 120; i++) phworld_step(&w);
+    const double high = AT(w.bodies, box).at.x.c[2], want = hinge ? sin(.5) * .5 : .5;
+    const bool good_ = goes ? fabs(high - want) < .03 : high < -.2;
+    printf("%s with %.1f of its load: %.3f m after a second%s\n", hinge ? "a hinge" : "a slide", much, high, good_ ? "" : goes ? ", and should be as far as its speed says" : ", and should sink");
+    mem_close(m);
+    return good_;
+}
 int main(int n, char **a) {
     if (n < 3) return 1;
     unsigned threads = (unsigned)atoi(a[2]); uint32_t s = 7;
+    if (!strcmp(a[1], "motors")) {
+        const bool all[] = {motor_is(false, 1.5, true), motor_is(false, .5, false), motor_is(true, 1.5, true), motor_is(true, .5, false)};
+        return !(all[0] && all[1] && all[2] && all[3]);
+    }
     if (!strcmp(a[1], "worlds")) for (size_t i = 0; i < 6; i++) world(&s, 6 + i * 3, 60, threads);
     else if (!strcmp(a[1], "asked")) { level(&s, threads); for (int i = 0; i < 2; i++) clip_of(&s, threads); worn(&s, threads); }
     else if (!strcmp(a[1], "bad")) {
