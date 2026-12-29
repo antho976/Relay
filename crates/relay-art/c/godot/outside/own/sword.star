@@ -1,0 +1,5 @@
+a = Asset("SM_Axe")
+s = forge.axe("bearded")
+a.add(s)
+a.texture(forge.paint(s), size=512)
+a.done(lods=[.5])

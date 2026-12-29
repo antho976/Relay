@@ -1,0 +1,7 @@
+f = Figure("SK_Crate")
+f.bone("base", at=(0, 0, 0))
+f.bone("lid", at=(0, .25, .4), parent="base")
+f.add(solid.box((.6, .5, .4), at=(0, 0, .2)), "Oak", at="base")
+f.add(solid.box((.62, .52, .05), at=(0, -.25, .025)), "Iron", at="lid")
+f.done()
+f.clip("Open", .5).key(0, "lid", rot=(0, 0, 0)).key(.5, "lid", rot=(-100, 0, 0))
