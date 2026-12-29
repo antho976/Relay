@@ -55,6 +55,20 @@ static void no_ribbon(const RBeastRecipe *r, const HumanGroup *g) {
     }
     if (flat > 1e-6 * r->height * r->height) { printf("%.*s: %.2f cm2 of %s is a ribbon\n", (int)r->kind.n, r->kind.p, flat * 1e4, AT(g->mats, 0)); exit(1); }
 }
+// A claw goes with the skin it comes out of, whatever the toe does: what part of its root hangs as the nearest place of the skin does.
+static void rooted(const RBeastRecipe *r, const HumanGroup *skin, const HumanGroup *claws) {
+    float least_ = 1.f;
+    for (size_t v = 0; v < claws->at.n; v++) {
+        size_t at = 0;
+        float near = 1e9f, same = 0.f;
+        for (size_t k = 0; k < skin->at.n; k++) { float d = len(sub(AT(skin->at, k), AT(claws->at, v))); if (d < near) near = d, at = k; }
+        if (near > .06f * (float)r->height) continue;
+        Shares a = AT(claws->hang, v), b = AT(skin->hang, at);
+        for (size_t i = 0; i < a.n; i++) for (size_t j = 0; j < b.n; j++) if (AT(a, i).bone == AT(b, j).bone) same += leastf(AT(a, i).by, AT(b, j).by);
+        least_ = leastf(least_, same);
+    }
+    if (least_ < .6f) { printf("%.*s: a claw hangs as its skin does by %.2f only\n", (int)r->kind.n, r->kind.p, (double)least_); exit(1); }
+}
 static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool may_fail) {
     Mem own, *m = &own;
     mem_open(m);
@@ -71,6 +85,7 @@ static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool 
         const HumanGroup *g = &AT(o.parts, i);
         tris += g->tris.n;
         if (!may_fail && g->tris.n) no_ribbon(r, g);
+        if (!may_fail && g->mats.n && !strcmp(AT(g->mats, 0), "Claw")) rooted(r, &AT(o.parts, 0), g);
         for (size_t v = 0; v < g->at.n; v++) nums(AT(g->at, v).c, 3);
         put(g->tris.p, g->tris.n * sizeof *g->tris.p);
         if (g->hang.n != g->at.n || g->mats.n != g->tris.n || g->moves.n != r->shapes.n) { puts("a group that lacks some"); exit(1); }

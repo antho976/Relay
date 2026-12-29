@@ -303,6 +303,7 @@ static void put_claws(Making *k, Claws claws) {
     for (int i = 0; i < 2; i++) {
         bool fore = !i;
         Rind s = {0};
+        SharesList hang = {0};
         for (size_t c = 0; c < claws.n; c++) {
             const Claw *x = &AT(claws, c);
             if (x->fore != fore) continue;
@@ -314,8 +315,13 @@ static void put_claws(Making *k, Claws claws) {
             V3 bend = fore && !plan_four(p) ? v3(0.f, 0.45f, -0.25f) : v3(0.f, 0.f, x->long_ > 1.2f ? fall * 0.62f : fall);
             Rind one = bits_spike(k->m, x->at, way, bend, long_, (Row2){{toe * 0.36f * x->thick, toe * 0.52f * x->thick}}, some(k, 7.f, 4), some(k, 10.f, 6));
             bits_join(k->m, &s, &one);
+            // All of it goes with the skin its root is in: a toe behind the foot does not go with those before.
+            V3s root = {0};
+            PUSH(k->m, root, x->at);
+            SharesList on = holds_hang(k->m, &k->f, p, &k->h, &k->bones, root, 1);
+            while (hang.n < s.at.n) PUSH(k->m, hang, AT(on, 0));
         }
-        if (s.at.n) put_aside(k, s, "Claw", true, alone(k->m, id_of(k, fore ? plan_four(p) ? "foretoe_l" : "middle_01_l" : "ball_l")), 0.f);
+        if (s.at.n) put_group(k, s, "Claw", true, hang, 0.f);
     }
 }
 static void put_horns(Making *k) {
