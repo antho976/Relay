@@ -1,0 +1,104 @@
+# SMALL AND PUZZLE GAMES
+1. Make eight chess sets, each with its own theme, all 32 pieces and the board
+2. A set of dominoes, all 28, with the right dots
+3. A pair of dice with rounded corners and pips that are sunk in
+4. A deck of 52 playing cards I can hold as a fan in a hand
+5. A wooden jigsaw puzzle, 48 pieces that really fit in each other
+6. A Rubik's style cube where every layer can turn
+7. A marble run with ramps, loops and a marble that rolls down it
+8. A puzzle box that opens in three steps
+9. A set of 12 match three gems, each a different shape and color, shiny and see-through
+10. An isometric tile set for a farm game, 12 tiles, drawn as 2D pictures from the 3D
+11. Pipes for a pipe puzzle, straight, corner, T, cross, that line up on a grid
+12. A light puzzle, a mirror on a stand that turns, a laser emitter and a crystal that catches the beam
+13. A pressure plate that goes down when you stand on it and a door that slides open
+14. A cute hero for a phone game, big head, under 2000 triangles and one small texture
+15. A row of gears that turn each other at the right speed
+16. A combination lock with 4 wheels with numbers that turn
+17. A pinball table with flippers, bumpers, a plunger and a ball
+18. A tiny island diorama with a house, a tree and a dock that fits in your hand
+19. A snow globe with a little village in it
+20. A bobble head cat that wobbles when you tap it
+21. A set of 26 letter blocks, A to Z, wood, for a word game
+22. Bowling pins and a ball, and the pins fall over
+23. A cute slime with a happy, sad and angry face that bounces
+24. A claw machine full of plush toys, the claw opens and closes
+25. A board game board with a path of 40 squares, 4 pawns and a stack of cards
+26. A balance scale that tips depending on what's on it
+27. Candy pieces to match, 6 kinds, plus the striped and the wrapped special ones
+28. A coin that spins, a heart, a star and a key as pickups, with the same look
+29. An hourglass where the sand runs down
+30. A wind up toy robot that walks and has a key turning on its back
+# RACING
+31. A race track with tyre walls, curbs, a start line and a pit lane
+32. A formula style race car with open wheels, wings and a driver in it
+33. A go kart with a driver who turns the wheel
+34. A rally car covered in mud with number stickers
+35. The same car in 10 paint jobs with different numbers and stripes
+36. A wheel change, car on jacks, wheel off, wheel on
+37. A grandstand full of people that cheer
+38. A start gantry with five red lights that go on one by one
+39. A pit garage with tools, tyres stacked, a fuel rig and screens on the wall
+40. A motorbike that leans in corners with a rider hanging off
+41. A looping and a corkscrew piece for a toy car track
+42. Track pieces that snap together, straight, corner, hill, jump, banked corner
+43. A cartoon kart with big wheels and an exhaust that shakes
+44. A car with damage in four levels, clean, scratched, dented, wrecked
+45. A hover racer with glowing engines, wipeout style
+46. A finish line banner with a checkered flag that waves
+47. A podium with three steps, a trophy and a champagne bottle
+48. A speed boat and buoys for a water race
+49. A horse with a jockey galloping
+50. A low poly city street circuit with barriers and street lamps
+51. A dashboard with a speedometer where the needle moves
+52. Skid marks and rubber marbles on the road in a corner
+53. A drag strip with a christmas tree light and a dragster with a parachute out behind
+# SPORT
+54. A football stadium with goals, nets, stands and floodlights
+55. A football, a basketball, a tennis ball, a baseball and a rugby ball with the right seams
+56. A goal net that moves when the ball hits it
+57. A football player kicking a ball
+58. A goalkeeper diving to the left
+59. Two teams of players with different kits and numbers 1 to 11 on the back
+60. A basketball hoop, the net swings when the ball goes in
+61. A basketball player doing a dunk
+62. A boxing ring with ropes and two boxers in guard
+63. A boxer that throws a jab, a hook and an uppercut and gets knocked out
+64. A tennis player serving, with racket
+65. A golf course hole with bunker, green, flag and a pond
+66. A golf bag with 8 different clubs
+67. A hockey rink with boards, glass and the lines on the ice
+68. A goalie in full hockey gear with mask, pads and stick
+69. A skateboard park with half pipe, rails and stairs
+70. A skateboarder doing an ollie
+71. A skier going down with poles, bending his knees
+72. A swimming pool with 8 lanes and a diving board that bends
+73. A bow for archery with target and arrows stuck in it
+74. A gym with a bench press, squat rack, dumbbells from 5 to 50 and a cable machine
+75. A guy doing a bench press rep, the bar moves with his hands
+76. A sprite sheet of a little knight walking and hitting in 8 directions for a 2D game
+77. A pool table with 15 balls racked, numbered, and a cue
+78. A dart board with the numbers and three darts
+# STRATEGY, TYCOON, TOWER DEFENCE
+79. A tower in five building stages, from pegs in the ground to finished
+80. A tower defence set, arrow, cannon, ice and fire tower, each in 3 upgrade levels
+81. Hex tiles for a strategy map, grass, forest, mountain, water, desert, that fit together
+82. An army of 50 little soldiers in formation, cheap enough to draw 1000 of them
+83. A castle that can be broken wall by wall
+84. A catapult that fires
+85. A farm that goes from seeds to ready to harvest in 5 stages
+86. A windmill that turns and a water mill with a river
+87. A worker that chops a tree, one that mines and one that carries a sack
+88. A gold mine, a lumber camp, a barracks and a farm seen from above, easy to tell apart
+89. The same village for 3 factions, humans, orcs and elves
+90. Round player portraits for 8 characters, same light and same frame, for the menu
+91. A factory with conveyor belts, a machine arm that moves and boxes on the belt
+92. An app icon for my phone game, a happy fox face
+93. A train with tracks that curve and a station for a tycoon game
+94. A theme park with a ferris wheel and a roller coaster that run
+95. A space station made of modules I can add to each other
+96. A world map as a table with little mountains and cities on it, like a war room
+97. A battleship, a submarine and an aircraft carrier for a sea battle on a grid
+98. Resource icons, wood, stone, gold, food, all in the same style, with see-through background
+99. A house that upgrades from tent to hut to house to mansion on the same plot
+100. A night version and a winter version of the same little town
