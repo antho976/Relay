@@ -8,3 +8,5 @@ forge.on_rails([(9, 0, 0), (0, 9, 0), (-9, 0, 0), (0, -9, 0), (9, 0, 0)], at=-40
 forge.vehicle("tank", state="dirty", color="#5a5b3c", tris=60000)
 forge.vehicle("steam engine", second="#7a1410")
 forge.vehicle("horse carriage", state="wrecked", seed=9)
+forge.rails([(0, 0, 0), (0, 40, 0), (12, 80, 0)], part=(40, 60), texture=False)
+forge.rails([(9, 0, 0), (0, 9, 0), (-9, 0, 0), (0, -9, 0), (9, 0, 0)], kind="mine", part=(50, 60), texture=False)

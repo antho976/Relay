@@ -272,7 +272,7 @@ void wain_carriage(Craft *b) {
     shell_rod(craft_on(b, "shafts", WOOD), d3(-0.43, front - 0.62, 0.725), d3(0.43, front - 0.62, 0.725), 0.026, 12);
     shell_rod(craft_on(b, "shafts", WOOD), d3(-0.33, front - 0.69, 0.735), d3(0.33, front - 0.69, 0.735), 0.019, 12);
     FOR(double, s, -0.30, 0., 0.30) shell_rod(craft_on(b, "shafts", BRASS), d3(s - 0.018, front - 0.69, 0.735), d3(s + 0.018, front - 0.69, 0.735), 0.024, 12);
-    craft_point(b, "horse", "shafts", d3(0., front - 1.72, 0.), d3(0., 0., 0.));
+    craft_point(b, "horse", "shafts", d3(0., front - 2.2, 0.), d3(0., 0., 0.));
 }
 
 // ---- the cart
@@ -338,6 +338,6 @@ void wain_cart(Craft *b) {
         shell_rod(craft_on(b, "prop", STEEL), d3(s * 0.985 - 0.05, y0 - 0.62, bed - 0.045), d3(s * 0.985 + 0.05, y0 - 0.62, bed - 0.045), 0.010, 8);
     }
     shell_rod(craft_on(b, "prop", WOOD), d3(-0.40, y0 - 0.665, 0.48), d3(0.40, y0 - 0.665, 0.48), 0.014, 10);
-    craft_point(b, "horse", "shafts", d3(0., y0 - 1.32, 0.), d3(0., 0., 0.));
+    craft_point(b, "horse", "shafts", d3(0., y0 - 1.8, 0.), d3(0., 0., 0.));
     craft_point(b, "cargo", C, d3(0., 0.2, bed + 0.01), d3(0., 0., 0.));
 }

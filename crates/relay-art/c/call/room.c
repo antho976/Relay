@@ -239,7 +239,7 @@ int call_piece_added(Star *s, Val self, Val first, const Val *a) {
     }
     for (size_t i = 0; i < r.mats.n + r.covers.n; i++) {
         bool cover = i >= r.mats.n; Text name = cover ? r.covers.p[i - r.mats.n].name : r.mats.p[i].stuff; size_t k = 0;
-        RShape shape = cover ? r.covers.p[i - r.mats.n].shape : shape_of(s, &p->piece, (RShopOnly){.is = SHOP_ONLY_ALL}, r.mats.p[i].part);
+        RShape shape = cover ? r.covers.p[i - r.mats.n].shape : shape_of(s, &p->piece, (RShopOnly){.is = SHOP_ONLY_ALL}, (uint8_t)r.mats.p[i].part);
         while (!recipe_alike(own.p[k], name)) k++;
         if (!call_add_part(s, self, &b, shape, to.p[k], xf, recipe_uv(&shape))) return -1;
     }
@@ -349,7 +349,7 @@ static Set raise(Star *s, Text name, const Piece *p, Finish f) {
         for (size_t k = 0; k < r.parts.n + (m ? 0 : r.covers.n) && !BAD; k++) {
             bool cover = k >= r.parts.n;
             if (!cover && moving && r.parts.p[k].mover != (int32_t)i - 1) continue;
-            RShape shape = cover ? r.covers.p[k - r.parts.n].shape : shape_of(s, &p->piece, only, r.parts.p[k].part); Text mat = called(s, &has_, &mats, cover ? r.covers.p[k - r.parts.n].name : r.parts.p[k].stuff, &p->looks);
+            RShape shape = cover ? r.covers.p[k - r.parts.n].shape : shape_of(s, &p->piece, only, (uint8_t)r.parts.p[k].part); Text mat = called(s, &has_, &mats, cover ? r.covers.p[k - r.parts.n].name : r.parts.p[k].stuff, &p->looks);
             ADD(one.parts, (RPart){.shape = shape, .mat = mat, .xf = xf_none(), .uv = recipe_uv(&shape), .uvscale = 1., .offset = true, .span = span});
         }
         // As fine as the rest of it: a drawer's pictures are smaller.
@@ -555,18 +555,30 @@ static bool laid(Bound *b, D3s *line, Railway *way) {
     for (size_t i = 0; i < n && !BAD; i++) ADD(*line, vec3(s, p[i], call_what(b, "path")));
     if (BAD) return false;
     if (line->n < 2 || line->n > RAILWAY_PLACES) { star_fail(s, "%s is 2 to %i places (x, y, z) that the rails go through, z the top of them, not %i", call_what(b, "path"), (int64_t)RAILWAY_PLACES, (int64_t)line->n); return false; }
-    if (!railway_laid(line->p, line->n, way)) { star_fail(s, "%s has two places that are one, or is longer than %g m: lay several pieces, each from where the last one ends", call_what(b, "path"), RAILWAY_LONG); return false; }
+    if (!railway_laid(line->p, line->n, way)) { star_fail(s, "%s has two places that are one, or is longer than %g m", call_what(b, "path"), RAILWAY_LONG); return false; }
     return true;
 }
 CALL(forge_rails) {
     UNUSED_;
     static const char *const KINDS[] = {"wood", "concrete", "mine"}, *const NAMES[] = {"rails", "rails_new", "rails_mine"}, *const STATES[] = {"clean", "dirty", "wrecked"};
     static const double TIGHT[] = {25., 25., 3.}, EACH_METRE[] = {3000., 3400., 2200.};
-    OPTIONS(b, "forge.rails", 1, "path", "kind", "state", "seed", "tris", "texture");
+    OPTIONS(b, "forge.rails", 1, "path", "kind", "state", "seed", "tris", "texture", "part");
     D3s line = {0}; Railway *way = star_room(s, sizeof *way);
     size_t kind = one_of(&b, "kind", "wood", KINDS, 3), at = one_of(&b, "state", "clean", STATES, 3);
     if (BAD || !laid(&b, &line, way)) return WRONG_;
-    if (way->all > 60.) STOP("rails of %g m are one piece too long for its pictures: 60 m at most, best 10 to 25; lay several, each from where the last one ends", round(way->all * 10.) / 10.);
+    // A stretch of a longer line, laid again through places of it so near each other that it lies on the same one: its pieces meet without a kink.
+    Val piece = got(&b, "part");
+    if (piece.kind != V_NONE) {
+        D2 of = vec2(s, piece, call_what(&b, "part"));
+        if (BAD) return WRONG_;
+        double from = of.c[0], to = of.c[1];
+        if (!(to - from >= 1.) || (!way->round && !(from >= 0. && to <= way->all + 0.01))) STOP("%s is (from, to), metres along the path, 1 apart at least and within 0 to %g, not (%g, %g)", call_what(&b, "part"), round(way->all * 100.) / 100., from, to);
+        size_t n = place(within(ceil((to - from) / 0.5), 3., RAILWAY_PLACES - 1.));
+        line.n = 0;
+        for (size_t i = 0; i <= n; i++) ADD(line, railway_at(way, from + (to - from) * (double)i / (double)n));
+        if (!railway_laid(line.p, line.n, way)) STOP("%s is no stretch of rails", call_what(&b, "part"));
+    }
+    if (way->all > 30.05) STOP("rails of %g m are one piece too long for its pictures: 30 m at most, best 10 to 25; lay several of the one path: part=(0, 20), part=(20, 40) ..", round(way->all * 10.) / 10.);
     if (way->tight < TIGHT[kind]) STOP("the rails bend round %g m somewhere, too tight for what runs on them: %g m at least for kind=\"%s\"; put the places of %s further out, or fewer of them", round(way->tight * 10.) / 10., TIGHT[kind], KINDS[kind], call_what(&b, "path"));
     RVehicleSpec v = {.kind = recipe_words(NAMES[kind]), .wrecked = at == 2, .way = line};
     v.look.state = (RVehicleState)at;

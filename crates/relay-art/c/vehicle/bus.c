@@ -230,6 +230,7 @@ static void within_it(Craft *b) {
     craft_point(b, "seat_driver", C, d3(dx, y, FLOOR_Z + 0.66), d3(0., 0., 0.));
     craft_bone(b, "gate", C, d3(0.12, y + 0.42, 1.0), d3(0., 0., 1.));
     bow_box(b, "gate", CABIN, d3(0.105, y - 0.30, FLOOR_Z + 0.20), d3(0.135, y + 0.41, FLOOR_Z + 0.98), 0.010);
+    FOR(double, z, 0.30, 0.80) bow_box(b, C, STEEL, d3(0.108, y + 0.40, FLOOR_Z + z), d3(0.132, y + 0.53, FLOOR_Z + z + 0.035), 0.004);
     bow_box(b, C, CABIN, d3(0.105, y + 0.52, FLOOR_Z), d3(W - 0.08, y + 0.56, 1.42), 0.006);
     bow_box(b, C, GLASS, d3(0.115, y + 0.535, 1.42), d3(W - 0.10, y + 0.543, 2.46), 0.);
     bow_rod(b, C, AMBER, d3(0.12, y + 0.54, FLOOR_Z), d3(0.12, y + 0.54, h), 0.0165);
@@ -256,7 +257,7 @@ void bus_whole(Craft *b) {
     gear_mouth(b, C, stand_along(d3(0.80, 5.80, 0.29), d3(0., 1., 0.), d3(1., 0., 0.)), 0.050, 0.08);
     craft_point(b, "exhaust", C, d3(0.80, 5.90, 0.29), d3(0., 0., 0.));
     Craft *h = craft_half(b);
-    Wheel w = {.r = R, .wide = 0.28, .rim = 0.29, .tread = TREAD_TRUCK, .kind = RIM_TRUCK, .disc = 0.17, .painted = true, .of = SECOND};
+    Wheel w = {.r = R, .wide = 0.28, .rim = 0.29, .tread = TREAD_TRUCK, .kind = RIM_TRUCK, .parted = true, .disc = 0., .painted = true, .of = SECOND};
     FOR(double, y, AXLE0, AXLE1) {
         const char *n = y_i ? "rear_l" : "front_l";
         craft_bone(h, craft_name(b->mem, "hub_%s", n), C, d3(1.085, y, R), d3(0., 0., 1.));

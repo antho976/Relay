@@ -401,7 +401,7 @@ static void drawn_in(Picture *to, const D3 *at, uint32_t which) {
         }
     }
 }
-/// Which corners of triangles lie at one place: a number for each corner, the same for those within a twentieth of a millimetre.
+/// Which corners of triangles lie at one place: a number for each corner, the same for those in one cell, `fine` of them to a metre.
 typedef struct { int64_t at[3]; size_t of; } Corner;
 LIST(Corner, Corners);
 static int by_place(const void *a, const void *b) {
@@ -409,9 +409,9 @@ static int by_place(const void *a, const void *b) {
     for (int k = 0; k < 3; k++) if (x->at[k] != y->at[k]) return x->at[k] < y->at[k] ? -1 : 1;
     return (x->of > y->of) - (x->of < y->of);
 }
-static Ids places(Mem *mem, const D3s *all) {
+static Ids places(Mem *mem, const D3s *all, double fine) {
     Corners c = {0};
-    for (size_t i = 0; i < all->n; i++) PUSH(mem, c, ((Corner){{(int64_t)round(AT(*all, i).c[0] * 2e4), (int64_t)round(AT(*all, i).c[1] * 2e4), (int64_t)round(AT(*all, i).c[2] * 2e4)}, i}));
+    for (size_t i = 0; i < all->n; i++) PUSH(mem, c, ((Corner){{(int64_t)round(AT(*all, i).c[0] * fine), (int64_t)round(AT(*all, i).c[1] * fine), (int64_t)round(AT(*all, i).c[2] * fine)}, i}));
     if (c.n) qsort(c.p, c.n, sizeof *c.p, by_place);
     Ids to = {0};
     SIZED(mem, to, all->n);
@@ -434,7 +434,7 @@ static void backs(Craft *b, size_t views, bool wide) {
     FILL(seen, false);
     Ids corner = {0};
     Flags near = {0};
-    if (wide) { corner = places(&own, &all); SIZED(&own, near, all.n); }
+    if (wide) { corner = places(&own, &all, 2e4); SIZED(&own, near, all.n); }
     for (size_t v = 0; v < views && all.n; v++) {
         Mem one;
         mem_open(&one);
@@ -497,7 +497,44 @@ void wreck_of(Craft *b, const char *kind, uint64_t seed) {
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
     bool rolls = wreck_rolling(b, kind, seed);
+    b->torn = rolls;
     backs(b, rolls ? 16 : 10, rolls);
+}
+
+/// Torn sheet that is thinned lies turned over on itself here and there: of two faces that go along their edge the same way, the later is left out.
+Mesh wreck_sound(Mem *mem, const Mesh *m) {
+    Mem own;
+    mem_open(&own);
+    D3s at = {0};
+    const size_t n = faces_of(m);
+    for (size_t f = 0; f < n; f++) for (uint32_t k = 0; k < 3; k++) { V3 p = AT(m->at, AT(m->corners, AT(m->from, f) + k)); PUSH(&own, at, d3((double)p.c[0], (double)p.c[1], (double)p.c[2])); }
+    Ids corner = places(&own, &at, 2e5);
+    // Each edge from its lower place to its higher, which way the face goes along it, and the face.
+    Corners edges = {0};
+    for (size_t f = 0; f < n; f++) for (size_t k = 0; k < 3; k++) {
+        int64_t a = AT(corner, f * 3 + k), c = AT(corner, f * 3 + (k + 1) % 3);
+        if (a != c) PUSH(&own, edges, ((Corner){{a < c ? a : c, a < c ? c : a, a < c}, f}));
+    }
+    if (edges.n) qsort(edges.p, edges.n, sizeof *edges.p, by_place);
+    Flags keep = {0};
+    SIZED(mem, keep, n);
+    FILL(keep, true);
+    // Of three at an edge one left out leaves two, so again until none is.
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t i = 0; i < edges.n;) {
+            size_t end = i, left = 0, last = 0;
+            int64_t same = 0;
+            for (; end < edges.n && AT(edges, end).at[0] == AT(edges, i).at[0] && AT(edges, end).at[1] == AT(edges, i).at[1]; end++) {
+                if (!AT(keep, AT(edges, end).of)) continue;
+                left++; same += AT(edges, end).at[2]; last = AT(edges, end).of;
+            }
+            if (left == 2 && same != 1) { AT(keep, last) = false; more = true; }
+            i = end;
+        }
+    }
+    mem_close(&own);
+    return mesh_keep(mem, m, keep);
 }
 
 // ---- for the vehicles of other files (clips.h)

@@ -134,7 +134,8 @@ static void bed(Craft *b, const Railway *way, const Ruin *ruin, const Track0 *t,
     for (size_t i = 0; i < (k.nu + 1) * (k.nv + 1); i++) PUSH(mem, k.up, (chance(&dice) - 0.5) * t->stone * 0.9);
     shell_grid(craft_on(b, "root", STONE), (Surf){bed_at, &k}, k.nu, k.nv, false);
     // Stones that lie on it by themselves.
-    size_t many = place(way->all * all * 2. * (t->gauge < 1. ? 44. : 27.) / (b->coarse * b->coarse));
+    // No more than a picture has room for: each is six little islands in it.
+    size_t many = place(least(way->all * all * 2. * (t->gauge < 1. ? 44. : 27.), 1400.) / (b->coarse * b->coarse));
     for (size_t i = 0; i < many; i++) {
         double u = chance(&dice), v = chance(&dice), size = t->stone;
         size *= 0.45 + 0.35 * chance(&dice);

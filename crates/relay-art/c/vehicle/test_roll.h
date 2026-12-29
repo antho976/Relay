@@ -121,6 +121,40 @@ static void tracks_run(Mem *m, const char *kind, double pitch) {
         if (same != n || stay) WRONG("%s, %.*s: %zu of %zu links end where another began, %zu where they were", kind, (int)r->name.n, r->name.p, same, n, stay);
     }
 }
+/// Of two faces at an edge one goes along it one way and one the other: how many edges of a part have two that go the same way. An export is
+/// refused for them.
+typedef struct { int64_t a[3], b[3]; int64_t up; } Sided;
+LIST(Sided, Sideds);
+static int by_edge(const void *a, const void *b) {
+    const int64_t *x = a, *y = b;
+    for (int k = 0; k < 7; k++) if (x[k] != y[k]) return x[k] < y[k] ? -1 : 1;
+    return 0;
+}
+static size_t turned_over(Mem *m, const Shell *s) {
+    Sideds all = {0};
+    EACH(Tri, t, s->t) for (int k = 0; k < 3; k++) {
+        D3 p = AT(s->p, t.v[k]), q = AT(s->p, t.v[(k + 1) % 3]);
+        int64_t a[3], b[3];
+        for (int c = 0; c < 3; c++) { a[c] = (int64_t)round(p.c[c] * 1e4); b[c] = (int64_t)round(q.c[c] * 1e4); }
+        int way = memcmp(a, b, sizeof a);
+        if (!way) continue;
+        PUSH(m, all, ((Sided){{way < 0 ? a[0] : b[0], way < 0 ? a[1] : b[1], way < 0 ? a[2] : b[2]}, {way < 0 ? b[0] : a[0], way < 0 ? b[1] : a[1], way < 0 ? b[2] : a[2]}, (int64_t)(way < 0)}));
+    }
+    if (all.n) qsort(all.p, all.n, sizeof *all.p, by_edge);
+    size_t bad_ = 0;
+    for (size_t i = 0, end; i < all.n; i = end) {
+        for (end = i + 1; end < all.n && !memcmp(&AT(all, end), &AT(all, i), 6 * sizeof(int64_t));) end++;
+        bad_ += end - i == 2 && AT(all, i).up == AT(all, i + 1).up;
+    }
+    return bad_;
+}
+static void one_side(Mem *m) {
+    static const char *const ROLLS[] = {"tank", "digger", "tractor", "bus", "bicycle", "carriage", "cart", "locomotive", "coach", "wagon", "train", "railcar", "minecart"};
+    for (size_t i = 0; i < sizeof ROLLS / sizeof *ROLLS; i++) {
+        Craft *b = vehicle_drawn(m, recipe_words(ROLLS[i]), 1.);
+        EACH(PartAt, p, b->parts) { size_t n = turned_over(m, &p->s); if (n) WRONG("%s: %zu edges of %s on %s have faces turned over", ROLLS[i], n, craft_stuff(p->of), p->bone); }
+    }
+}
 /// A figure's bones and points are one list of names.
 static void named_once(Mem *m) {
     size_t n;
@@ -145,6 +179,7 @@ static void rolls(void) {
     Mem mem, *m = &mem;
     mem_open(m);
     named_once(m);
+    one_side(m);
     steam_joined(m);
     digger_joined(m);
     tracks_run(m, "tank", 0.16);

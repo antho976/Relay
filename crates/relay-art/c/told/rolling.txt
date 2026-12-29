@@ -1,14 +1,14 @@
-What rolls on tracks, rails and wheels, whole: bones, clips, paint, lods; the calls, states and options of vehicles.
+What rolls on tracks, rails and wheels: calls, states and options as of vehicles.
 ```
 f = Figure("SK_Tank"); f.vehicle("tank", state="dirty", color="#5a5b3c")
 line = [(0, 0, 0), (0, 40, 0), (12, 80, 0)]              # places on the rails, smooth between them, z = top of the rails
-a = Asset("SM_Rails_1"); a.add(forge.rails(line[:2])); a.done(collide="none")
+a = Asset("SM_Rails_1"); a.add(forge.rails(line, part=(0, 20))); a.done(collide="none")   # and part=(20, 40) ..: they meet
 at, rot = forge.on_rails(line, at=52, apart=12)          # where a car 52 m along stands: put(coach, at, rot[2]), or moved(it, at, rot)
 ```
-forge.rails(path, kind="wood"|"concrete"|"mine", state="clean", seed=1, tris=, texture=)  rails on sleepers in broken stone. One piece is 60 m at most, best
-  10 to 25; bends of 25 m and wider (mine: 3). wrecked: blown up in its middle. Pieces that meet: end one where the next begins, the line straight there.
+forge.rails(path, kind="wood"|"concrete"|"mine", state="clean", seed=1, tris=, texture=, part=(from, to))  rails on sleepers in broken stone, in the path's own
+  places: put it at (0, 0, 0). A piece is 30 m at most, best 10 to 25. Bends of 25 m and wider (mine: 3). wrecked: blown up in its middle
 forge.on_rails(path, at, apart=12)  apart: from bogie to bogie: train 12.1, railcar 13.8, coach 11.8, wagon 8.6, locomotive 8, minecart .68
-Lengths over the couplers: train and railcar 20, coach 18.4, wagon 13.6: the next car stands that much further along. Points couple_front, couple_rear.
+Lengths over the couplers: train and railcar 20, coach 18.4, wagon 13.6: the next car stands that much less far along. Points couple_front, couple_rear.
 Kinds, their bones (*_l, *_r) and clips besides drive and steer (tank, digger: on the spot):
   tank: chassis turret gun sight machine_gun hatch_driver hatch_commander hatch_loader wheel_drive_* wheel_1_* .. arm_1_* .. track_00_* ..; aim fire open_hatches
   digger: house boom stick bucket rocker link boom_barrel_* boom_rod_* stick_barrel bucket_rod .. door_l track_00_* ..; dig swing open_door
@@ -19,5 +19,5 @@ Kinds, their bones (*_l, *_r) and clips besides drive and steer (tank, digger: o
   bicycle: steer cranks pedal_* wheel_front wheel_rear stand; raise_stand. Points seat hand_* foot_* for who rides it
   tractor: axle_front hub_front_* wheel_* lift shaft steering door_*; open_doors raise_lift work. Points hitch tool exhaust
   bus: hub_* wheel_* door_front_1 .. door_middle_2 hatch gate; open_doors open_hatch open_gate
-Tracks: each shoe is a bone, and a loop leaves it where another began. Play drive so that its metres are what the thing goes:
+Tracks: each shoe is a bone, and a loop leaves it where another began. Play drive so that its metres are gone:
   in a loop of 2 s tank 4.16, digger 2.28, tractor 10.56, bus 9.05, bicycle 10.5, carriage 14.5 (4 s), cart 4.15, locomotive 11.3, train, railcar, coach, wagon 11.56, minecart 4.27.

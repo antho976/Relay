@@ -154,6 +154,9 @@ static void lift(Craft *b) {
     bow_both(b, h);
     bow_rod(b, C, STEEL, d3(-0.31, 1.0, 1.11), d3(0.31, 1.0, 1.11), 0.045);
     craft_bone(b, "top_link", C, d3(0., 1.20, 0.92), d3(1., 0., 0.));
+    // Two ears behind the gearbox and a pin through them.
+    FOR(double, x, -0.036, 0.036) bow_box(b, C, STEEL, d3(x - 0.007, 1.04, 0.885), d3(x + 0.007, 1.235, 0.955), 0.003);
+    shell_rod(craft_on(b, C, METAL), d3(-0.052, 1.20, 0.92), d3(0.052, 1.20, 0.92), 0.011, 12);
     shell_rod(craft_on(b, "top_link", STEEL), d3(0., 1.20, 0.92), d3(0., 1.42, 0.945), 0.020, 12);
     shell_rod(craft_on(b, "top_link", PAINT), d3(0., 1.42, 0.945), d3(0., 1.70, 0.975), 0.030, 14);
     shell_rod(craft_on(b, "top_link", STEEL), d3(0., 1.70, 0.975), d3(0., 1.90, 0.997), 0.020, 12);

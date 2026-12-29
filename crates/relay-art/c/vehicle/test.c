@@ -26,6 +26,7 @@
 // for with one an export is refused. "right": what looked wrong once: rust on a clean one, wheels that sink into the road, that steer apart
 // or that something lies in, lumpy rims, side windows with corners, a plate written in blocks.
 #include <stdio.h>
+#include <stdlib.h>
 #include "over/over.h"
 #include "vehicle/craft.h"
 #include "vehicle/parts.h"

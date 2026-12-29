@@ -101,10 +101,13 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
         Mesh thin;
         if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) *out = thin;
     }
+    if (b->torn) *out = wreck_sound(mem, out);
     // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a
     // few thousandths of a millimetre from the rest.
     while (!craft_is(AT(b->parts, bone)->bone, p->bone)) bone++;
     for (size_t i = 0; i < out->at.n; i++) { V3 *at = &AT(out->at, i); at->c[0] += (float)bone * 4e-6f; at->c[1] += (float)bone * 3e-6f; }
+    // And in what is torn, stuffs lie edge on edge any way round: each stands as far from the others.
+    if (b->torn) for (size_t i = 0; i < out->at.n; i++) AT(out->at, i).c[2] += (float)p->of * 4e-6f;
     return NULL;
 }
 
