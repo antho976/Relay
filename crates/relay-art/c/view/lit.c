@@ -87,13 +87,13 @@ enum { LIGHTS = 512, SEENS = 4096 };
 /// `light`: of `paint_light`, its height and its slope at each step; `seen`: of the bent part of `paint_seen`, by the root of what is asked.
 typedef struct { double light[LIGHTS + 1][2]; float seen[SEENS + 2]; } Curves;
 static void curves_new(Curves *c) {
-    for (int i = 0; i <= LIGHTS; i++) { const double u = ((double)i / LIGHTS + 0.055) / 1.055, p = pow(u, 1.4); c->light[i][0] = p * u; c->light[i][1] = p * 2.4 / 1.055 / LIGHTS; }
+    for (int i = 0; i <= LIGHTS; i++) { const double u = ((double)i / (double)LIGHTS + 0.055) / 1.055, p = pow(u, 1.4); c->light[i][0] = p * u; c->light[i][1] = p * 2.4 / 1.055 / (double)LIGHTS; }
     for (int i = 0; i < SEENS + 2; i++) { const float t = (float)i / (float)SEENS; c->seen[i] = 1.055f * powf(t * t, 1.f / 2.4f) - 0.055f; }
 }
 /// `(float)paint_light((double)x)`
 static inline float to_light(const Curves *c, float x) {
     if (!(x > 0.04045f && x < 1.f)) return (float)paint_light((double)x);
-    const double at = (double)x * LIGHTS;
+    const double at = (double)x * (double)LIGHTS;
     const size_t i = (size_t)at;
     const double *a = SPOT(c->light, i), *b = SPOT(c->light, i + 1), t = at - (double)i, rise = b[0] - a[0];
     // A cubic by both ends and both slopes: within 1 part in 2 000 000 000.
