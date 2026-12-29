@@ -228,7 +228,7 @@ int main(int n, char **a) {
         }
         free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
-        return shown();
+        if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }
         every(&all, &good, &bytes);

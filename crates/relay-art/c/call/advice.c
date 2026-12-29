@@ -311,7 +311,7 @@ static bool option(Star *s, CallWrong *o) {
     else return false;
     for (int own = 1; own >= 0; own--) for (size_t i = 0; i < COUNT(OTHERS); i++) {
         const Other *x = &OTHERS[i];
-        if ((own ? !(recipe_is(call, x->of) || recipe_is(tail(call), x->of)) : *x->of) || !recipe_is(name, x->option)) continue;
+        if ((own ? !*x->of || !(recipe_is(call, x->of) || recipe_is(tail(call), x->of)) : *x->of) || !recipe_is(name, x->option)) continue;
         if (x->say && (!*x->is || !list.n || takes(list, x->is, strlen(x->is)))) { o->message.n = keep; fix(o, recipe_words(x->say)); return true; }
         if (x->say) continue;
         for (const char *w = x->is; *w; w += strspn(w, " ")) { const size_t n = strcspn(w, " "); if (takes(list, w, n) && !recipe_is(name, w)) { guess(s, o, keep, w, n); return true; } w += n; }
@@ -455,7 +455,7 @@ bool call_advised(Star *s, Text source, CallWrong *o) {
     }
     const bool attr = begins(m, "Object of type `") && seek(m, "` has no attribute `"), alone = begins(m, "Variable `") && seek(m, "` not found");
     if (attr || alone) {
-        Text of = attr ? ticked(m, 0) : (Text){0}, name = ticked(m, attr ? 1 : 0), who = {0}; size_t keep = (size_t)(name.p + name.n + 1 - m.p);
+        Text of = attr ? ticked(m, 0) : T(""), name = ticked(m, attr ? 1 : 0), who = {0}; size_t keep = (size_t)(name.p + name.n + 1 - m.p);
         const CallNames *space = NULL;
         if (alone) keep = (size_t)(seek(m, "` not found") + 11 - m.p);
         if (recipe_is(of, "namespace")) {
