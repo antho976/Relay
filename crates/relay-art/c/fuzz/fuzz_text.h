@@ -5,7 +5,7 @@
 #if __has_attribute(weak)
 __attribute__((weak)) size_t LLVMFuzzerMutate(uint8_t *p, size_t n, size_t most);        // not there when a find is played
 #endif
-static bool part_of_word(uint8_t c) { return (c >= '0' && c <= '9') || c == '.' || c == '_' || (c | 32) - 'a' < 26u; }
+static bool part_of_word(uint8_t c) { return (c >= '0' && c <= '9') || c == '.' || c == '_' || ((c | 32) >= 'a' && (c | 32) <= 'z'); }
 /// One word or number of it becomes another of `odd`; what no such change fits is changed as libFuzzer does it.
 static size_t text_odd(uint8_t *p, size_t n, size_t most, unsigned seed, const char *const *odd, size_t many) {
     if (!n) return LLVMFuzzerMutate(p, n, most);

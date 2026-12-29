@@ -14,7 +14,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         bytes_put(&m, &one, p, n);
         why = packed_gathered(&m, "/nowhere", &one, "/nowhere/x.glb", &whole);
         PackedPiece x = {.name = "x", .glb = why ? one : whole, .runs = PACKED_ALL};
-        PackedStand s = {{{0.f, 0.f, 0.f}}, false, {0}, 0};
+        PackedStand s = {0};
         PUSH(&m, x.stands, s);
         Packed *k = packed_open(&m);
         why = packed_add(k, &x);
