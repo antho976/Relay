@@ -122,14 +122,15 @@ void shell_panel(Shell *k, Surf s, D2s outer, Outlines holes, Lay l) {
     Mem own;
     mem_open(&own);
     Outlines loops = {0};
-    PUSH(&own, loops, drawn_walked(&own, outer, l.step));
-    for (size_t i = 0; i < holes.n; i++) PUSH(&own, loops, drawn_walked(&own, AT(holes, i), l.step));
+    PUSH(&own, loops, drawn_walked(&own, drawn_uncrossed(&own, outer), l.step));
+    for (size_t i = 0; i < holes.n; i++) PUSH(&own, loops, drawn_walked(&own, drawn_uncrossed(&own, AT(holes, i)), l.step));
     for (size_t i = 0; i < loops.n; i++) { double a = drawn_area(AT(loops, i)); if (i ? a > 0. : a < 0.) TURNED_ROUND(AT(loops, i)); }
     double up = l.flip ? -1. : 1., in = l.gap + l.r;
     if (in > 0.) for (size_t i = 0; i < loops.n; i++) {
         D2s o = AT(loops, i);
         Rims r = rim_of(&own, s, &l, o);
         for (size_t j = 0; j < o.n; j++) AT(o, j) = over(s, AT(o, j), dmul(AT(r, j).out, -in));
+        AT(loops, i) = drawn_uncrossed(&own, o);
     }
     D2s all = {0};
     Tris tris = drawn_parted(&own, &loops, l.step, &all);
@@ -152,9 +153,10 @@ void shell_panel(Shell *k, Surf s, D2s outer, Outlines holes, Lay l) {
             if (!l.shut) lip(k, r, last, 0., -l.r - l.deep, -1., 0., l.flip);   // back in to where its inside begins
         }
         if (l.shut) { mem_close(&own); return; }
-        // Its inside: seen where something is open, so it is there, with as few points as its curve lets it have.
+        // Its inside: seen where something is open, so it is there, with as few points as its curve lets it have: a chord over sheet
+        // bent to half a metre sinks no more than a fifth of how deep it lies.
         D2s within_ = {0};
-        Tris inner = drawn_parted(&own, &loops, l.back ? l.step : l.step * 3., &within_);
+        Tris inner = drawn_parted(&own, &loops, l.back ? l.step : within(sqrt(0.8 * (l.r + l.deep)), l.step, l.step * 3.), &within_);
         first = (uint32_t)k->p.n;
         for (size_t i = 0; i < within_.n; i++) { D3 w = dmul(surf_way(s, AT(within_, i)), up); shell_own(k, dmad(laid(s, &l, AT(within_, i)), w, -l.r - l.deep), dmul(w, -1.)); }
         for (size_t i = 0; i < inner.n; i++) { Tri t = AT(inner, i); tri(k, t.v[0] + first, t.v[l.flip ? 1 : 2] + first, t.v[l.flip ? 2 : 1] + first, true); }

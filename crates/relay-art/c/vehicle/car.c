@@ -249,7 +249,7 @@ D2s car_drawn_in(Mem *mem, Surf s, D2s o, double by) {
         double d = aa * bb - ab * ab;
         PUSH(mem, o2, d2(q.c[0] + (p * bb - r * ab) / d, q.c[1] + (r * aa - p * ab) / d));
     }
-    return o2;
+    return drawn_uncrossed(mem, o2);
 }
 
 static const double HATCH_R = 0.325;

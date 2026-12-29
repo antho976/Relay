@@ -431,9 +431,18 @@ static void sail(Craft *b, const char *bone, Surf s, Spots n, Reals reefs) {
     Shell *k = craft_on(b, bone, SAIL);
     SailE e = {s};
     SailSkin of_ = {s, &e};
-    shell_grid(k, (Surf){sail_skin, &of_}, AT(n, 0), AT(n, 1), true);
+    // Its other side is cut into the very same triangles: two that were cut otherwise would go through each other where it bellies.
     SailSkin2 of2 = {s, &e};
-    shell_grid(k, (Surf){sail_skin2, &of2}, AT(n, 0), AT(n, 1), true);
+    Shell front = {.mem = mem}, back = {.mem = mem};
+    shell_grid(&front, (Surf){sail_skin, &of_}, AT(n, 0), AT(n, 1), true);
+    shell_grid(&back, (Surf){sail_skin2, &of2}, AT(n, 0), AT(n, 1), true);
+    uint32_t w = (uint32_t)AT(n, 0);
+#define ACROSS(x) ((x) / (w + 1) * (w + 1) + w - (x) % (w + 1))
+    back.t.n = back.soft.n = 0;
+    for (size_t i = 0; i < front.t.n; i++) { Tri t = AT(front.t, i); PUSH(mem, back.t, ((Tri){{ACROSS(t.v[0]), ACROSS(t.v[2]), ACROSS(t.v[1])}})); PUSH(mem, back.soft, true); }
+#undef ACROSS
+    shell_add(k, &front);
+    shell_add(k, &back);
     D3s l = (D3s){0};
     for (size_t i = 0; i < AT(n, 0); i++) PUSH(mem, l, surf_at(s, d2((double)i / (double)AT(n, 0), 0.)));
     for (size_t i2 = 0; i2 < AT(n, 1); i2++) PUSH(mem, l, surf_at(s, d2(1., (double)i2 / (double)AT(n, 1))));

@@ -76,6 +76,7 @@ D2s drawn_boxed(Mem *mem, double x0, double y0, double x1, double y1, double r);
 D2s drawn_disc(Mem *mem, double x, double y, double r, size_t n);
 D2s drawn_arc(Mem *mem, double x, double y, double r, double a, double b, size_t n);   // from one angle to another in degrees
 D2s drawn_walked(Mem *mem, D2s o, double step);           // its long sides parted, each corner kept
+D2s drawn_uncrossed(Mem *mem, D2s o);                      // without the little loops it makes where it goes over itself
 bool drawn_within(D2 p, Outlines loops);
 D3s drawn_curve(Mem *mem, D3s p, size_t per);             // a line through places with no corners, `per` points between two
 D2s drawn_reversed(Mem *mem, D2s l);

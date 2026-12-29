@@ -112,8 +112,9 @@ static void hull(Kit *kit, const char *number) {
 #define S_(w_b, t_b, b_b, c_b) chassis_sect(m, w_b, t_b, b_b, c_b, 2)
     F5s form = THE(F5s, ((F5){{0.0f, 0.62f, 0.44f, 0.46f, 0.16f}}), ((F5){{0.22f, 0.86f, 0.72f, 0.70f, 0.22f}}), ((F5){{0.80f, 0.98f, 0.86f, 0.78f, 0.26f}}), ((F5){{1.60f, 0.98f, 0.86f, 0.80f, 0.26f}}), ((F5){{2.10f, 0.86f, 0.72f, 0.80f, 0.24f}}), ((F5){{2.70f, 0.62f, 0.34f, 0.74f, 0.18f}}), ((F5){{3.16f, 0.42f, 0.04f, 0.64f, 0.12f}}), ((F5){{3.34f, 0.32f, -0.08f, 0.54f, 0.09f}}));
     Secs core = EACH_OF(Secs, e2, form, ({ float z = e2.c[0]; float w = e2.c[1]; float t = e2.c[2]; float b = e2.c[3]; float c = e2.c[4]; ((Sec){z, S_((w * 0.94f), (t - 0.05f * (0.4f + mostf(t, 0.f))), (b * 0.95f), c)}); }));
-    // Cut out for the seat: its walls stand upright, its floor is level.
-#define HOLED_(z_d, on_d) ({ V2s o_d = chassis_across(m, core, z_d); float h_d = WELL.c[0] - (z_d - WELL.c[2]) * 0.05f; float top_d = Y(AT(o_d, 2)); float low_d = on_d ? WELL.c[1] : top_d; FOR(V2, p_d, {{h_d, top_d}}, {{h_d - 0.02f, low_d}}, {{0.02f - h_d, low_d}}, {{-h_d, top_d}}) { o_d = chassis_put_in(m, o_d, 3 + p_d_i, p_d); } ((Sec){z_d, o_d}); })
+    // Cut out for the seat: its walls stand upright, its floor is level. No wider than the hull is there, which its nose is not: it
+    // would lie folded over its own edge.
+#define HOLED_(z_d, on_d) ({ V2s o_d = chassis_across(m, core, z_d); float h_d = leastf(WELL.c[0] - (z_d - WELL.c[2]) * 0.05f, X(AT(o_d, 2)) - 0.012f); float top_d = Y(AT(o_d, 2)); float low_d = on_d ? WELL.c[1] : top_d; FOR(V2, p_d, {{h_d, top_d}}, {{h_d - 0.02f, low_d}}, {{0.02f - h_d, low_d}}, {{-h_d, top_d}}) { o_d = chassis_put_in(m, o_d, 3 + p_d_i, p_d); } ((Sec){z_d, o_d}); })
     Secs all = {0};
     for (size_t i = 0; i < core.n; i++) if (core.p[i].z < WELL.c[2] || core.p[i].z > WELL.c[3]) PUSH(m, all, HOLED_(core.p[i].z, false));
     FOR(SecOn, cut, {WELL.c[2] - 0.003f, false}, {WELL.c[2], true}, {2.10f, true}, {2.70f, true}, {WELL.c[3], true}, {WELL.c[3] + 0.003f, false}) PUSH(m, all, HOLED_(cut.z, cut.on));

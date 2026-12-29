@@ -67,6 +67,12 @@ static D3 lorry_wind(const void *of, D2 at) {
     return d3(x, NOSE + 0.95 + 0.82 * pow(v, 0.75) - 0.06 * bow, 2.86 + 0.56 * pow(v, 1.25) * (0.80 + 0.20 * bow));
 }
 
+/// The same from below, as thick as sheet but at its edges, where the two meet.
+static D3 lorry_wind_in(const void *of, D2 at) {
+    double u = at.c[0], v = at.c[1], in = within(least(least(u, 1. - u), least(v, 1. - v)) / 0.06, 0., 1.);
+    return dadd(lorry_wind(of, d2(1. - u, v)), d3(0., 0.006 * in, -0.012 * in));
+}
+
 typedef struct { Cab k; } LorryS;
 static D3 lorry_s(const void *of, D2 q) {
     const LorryS *me = of;
@@ -206,6 +212,7 @@ void truck_lorry(Craft *b) {
     shell_block(craft_on(b, "cab", RUBBER), lid, d3(-0.335, -0.185, -0.03), d3(0.335, 0.185, 0.012), 0.010);
     shell_block(craft_on(b, "cab", PAINT), lid, d3(-0.35, -0.20, 0.012), d3(0.35, 0.20, 0.036), 0.011);
     shell_grid(craft_on(b, "cab", PAINT), (Surf){lorry_wind, NULL}, 16, 8, true);
+    shell_grid(craft_on(b, "cab", PAINT), (Surf){lorry_wind_in, NULL}, 16, 8, true);
     FOR(double, s, -1., 1.) {
         Shell f = (Shell){.mem = mem};
         D2s o = {0};
@@ -520,6 +527,10 @@ static void cargo(Craft *b) {
     D2s l = cargo_ribs(&ribs, 10, 2. * x - 0.16);
     CargoRow2 row = {mem, l, x, y0};
     shell_loft(craft_on(b, c, m), THE(Rings, cargo_row2(&row, z0 + 0.08), cargo_row2(&row, z1 - 0.08)), false, false, false);
+    // Boards within, up its sides and its front, and the roof over them: seen when a door is open, or through a hole.
+    double in = x - 0.035, at_front = y0 + 0.035;
+    shell_loft(craft_on(b, c, WOOD), THE(Rings, KEPT(mem, D3s, {{in, y1 - 0.05, z0 + 0.04}}, {{in, at_front, z0 + 0.04}}, {{-in, at_front, z0 + 0.04}}, {{-in, y1 - 0.05, z0 + 0.04}}),
+        KEPT(mem, D3s, {{in, y1 - 0.05, z1 - 0.01}}, {{in, at_front, z1 - 0.01}}, {{-in, at_front, z1 - 0.01}}, {{-in, y1 - 0.05, z1 - 0.01}})), false, false, false);
     FOR(D2, q, {{-x + 0.04, y0 + 0.04}}, {{x - 0.04, y0 + 0.04}}, {{-x + 0.04, y1 - 0.04}}, {{x - 0.04, y1 - 0.04}}) {
         double px = q.c[0], py = q.c[1];
         shell_block(craft_on(b, c, METAL), HERE, d3(px - 0.055, py - 0.055, z0 - 0.03), d3(px + 0.055, py + 0.055, z1 + 0.02), 0.012);

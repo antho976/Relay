@@ -90,7 +90,6 @@ static void keep(Shell *s, Which f) {
     s->t.n = s->soft.n = n;
 }
 static bool anywhere(const void *of, D3 p) { (void)of; (void)p; return true; }
-
 // ---- what is done to it
 /// All that is on some bones, or on all when none are named, moved by one rule: sheets, bones and points alike.
 static bool among(const Names *only, const char *n) { if (!only) return true; EACH(Name, x, *only) if (craft_is(x, n)) return true; return false; }
@@ -131,9 +130,9 @@ static void hit(Craft *b, uint64_t seed, Blows blows) {
     moved(b, NULL, (Bend3){pushed, &of});
 }
 
-typedef struct { Stand from, to; } Turned;
-static D3 turned(const void *of, D3 p) {
-    const Turned *k = of;
+typedef struct { Stand from, to; } Swung;
+static D3 swung(const void *of, D3 p) {
+    const Swung *k = of;
     D3 d = dsub(p, k->from.o);
     return stand_of(k->to, d3(ddot(d, k->from.x), ddot(d, k->from.y), ddot(d, k->from.z)));
 }
@@ -146,8 +145,8 @@ static void turn(Craft *b, const char *bone, const D3 *about, double deg) {
     PUSH(b->mem, all, bone);
     for (size_t i = 0; i < all.n; i++) EACH(VehicleBone, x, b->bones) if (craft_is(x.parent, AT(all, i))) PUSH(b->mem, all, x.name);
     Stand f = stand_along(k->at, about ? *about : k->about, d3(0.31, 0.92, 0.23));
-    Turned of = {f, stand_turn(f, 2, deg)};
-    moved(b, &all, (Bend3){turned, &of});
+    Swung of = {f, stand_turn(f, 2, deg)};
+    moved(b, &all, (Bend3){swung, &of});
 }
 static void swing(Craft *b, const char *bone, double deg) { turn(b, bone, NULL, deg); }
 static void none_of(Shell *s) { *s = (Shell){.mem = s->mem}; }
@@ -179,7 +178,8 @@ static D3 sunk(const void *of, D3 p) {
     double z = p.c[2] - (k->wheel ? k->lower(k->wheel->c[0], k->wheel->c[1]) : k->lower(p.c[0], p.c[1]));
     if (!k->rubber || z > 0.05) return d3(p.c[0], p.c[1], z < 0.004 && p.c[2] > -0.001 ? 0.004 : z);
     double press = 0.05 - z;
-    return d3(p.c[0] + (p.c[0] - k->wheel->c[0]) * press * 5.5, p.c[1] + (p.c[1] - k->wheel->c[1]) * press * 0.6, most(0.05 - press * 0.45, 0.002));
+    // It bulges by a third, no more: rubber, not dough.
+    return d3(p.c[0] + (p.c[0] - k->wheel->c[0]) * 0.33 * ease(0., 0.10, press), p.c[1] + (p.c[1] - k->wheel->c[1]) * press * 0.6, most(0.05 - press * 0.45, 0.002));
 }
 /// It stands lower; tyres are pressed flat on the floor and bulge there.
 static void sink(Craft *b, Lower f) {
@@ -244,7 +244,7 @@ static void pickup(Craft *b, uint64_t seed) {
 static void truck(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{0.75, -3.65, 1.25}}, 1.35, {{-0.14, 0.42, 0.04}}}, {{{-1.2, 1.2, 2.3}}, 1.5, {{0.26, 0., 0.}}}, {{{1.25, 2.6, 1.7}}, 1.0, {{-0.20, 0., 0.05}}},
         {{{-0.3, -2.7, 2.95}}, 0.9, {{0., 0., -0.14}}}));
-    hole(b, seed, ON_SECOND | ON_PAINT, d3(-1.25, 0.9, 2.5), 0.42);
+    hole(b, seed, ON_SECOND | ON_PAINT | ON_WOOD, d3(-1.25, 0.9, 2.5), 0.42);
     swing(b, "door_l", -38.);
     swing(b, "cargo_door_l", 74.);
     gone(b, "wheel_front_r", NO_STUFF);
@@ -373,8 +373,87 @@ static void spaceship(Craft *b, uint64_t seed) {
     lay(b, 12.5, 0.);
 }
 
+// ---- backs
+/// What is seen of it from one place, as a picture: how near the nearest thing is at each of its pixels, which triangle that is.
+typedef struct { size_t w, h; double lo[2], pixel; Floats near; Ids of; } Picture;
+static void drawn_in(Picture *to, const D3 *at, uint32_t which) {
+    double x0 = DBL_MAX, x1 = -DBL_MAX, y0 = DBL_MAX, y1 = -DBL_MAX, x[3], y[3];
+    for (int k = 0; k < 3; k++) {
+        SPOT(x, k) = (at[k].c[0] - to->lo[0]) / to->pixel; SPOT(y, k) = (at[k].c[1] - to->lo[1]) / to->pixel;
+        x0 = least(x0, x[k]); x1 = most(x1, x[k]); y0 = least(y0, y[k]); y1 = most(y1, y[k]);
+    }
+    double all = (x[1] - x[0]) * (y[2] - y[0]) - (y[1] - y[0]) * (x[2] - x[0]);
+    if (fabs(all) < 1e-9) return;
+    for (size_t j = place(most(ceil(y0 - 0.5), 0.)); (double)j + 0.5 <= y1 && j < to->h; j++) for (size_t i = place(most(ceil(x0 - 0.5), 0.)); (double)i + 0.5 <= x1 && i < to->w; i++) {
+        double px = (double)i + 0.5, py = (double)j + 0.5;
+        double b = ((px - x[0]) * (y[2] - y[0]) - (py - y[0]) * (x[2] - x[0])) / all, c = ((x[1] - x[0]) * (py - y[0]) - (y[1] - y[0]) * (px - x[0])) / all;
+        if (b < -1e-9 || c < -1e-9 || b + c > 1. + 1e-9) continue;
+        float z = (float)(at[0].c[2] + b * (at[1].c[2] - at[0].c[2]) + c * (at[2].c[2] - at[0].c[2]));
+        float *near = &AT(to->near, j * to->w + i);
+        if (z > *near) { *near = z; AT(to->of, j * to->w + i) = which; }
+    }
+}
+/// Sheet that is bent over, holed or gone shows its other side. Every triangle whose back is seen from one of ten places round the thing
+/// gets one, a little behind it; no other does, for each costs triangles and room in the picture.
+static void backs(Craft *b) {
+    static const double FROM[10][2] = {{0., 8.}, {45., 25.}, {90., 8.}, {135., 25.}, {180., 8.}, {225., 25.}, {270., 8.}, {315., 25.}, {20., 62.}, {200., -20.}};
+    Mem own;
+    mem_open(&own);
+    D3s all = {0};
+    EACH(PartAt, p, b->parts) EACH(Tri, t, p->s.t) for (int k = 0; k < 3; k++) PUSH(&own, all, AT(p->s.p, t.v[k]));
+    Flags seen = {0};
+    SIZED(&own, seen, all.n / 3);
+    FILL(seen, false);
+    for (size_t v = 0; v < 10 && all.n; v++) {
+        Mem one;
+        mem_open(&one);
+        double t = radians(FROM[v][0]), up = radians(FROM[v][1]);
+        D3 to = d3(sin(t) * cos(up), -cos(t) * cos(up), sin(up)), x = dunit(dcross(d3(0., 0., 1.), to)), y = dcross(to, x);
+        D3s at = {0};
+        double lo[2] = {DBL_MAX, DBL_MAX}, hi[2] = {-DBL_MAX, -DBL_MAX};
+        EACH(D3, p, all) {
+            D3 q = d3(ddot(p, x), ddot(p, y), ddot(p, to));
+            PUSH(&one, at, q);
+            for (int k = 0; k < 2; k++) { lo[k] = least(lo[k], q.c[k]); hi[k] = most(hi[k], q.c[k]); }
+        }
+        Picture pic = {.lo = {lo[0], lo[1]}, .pixel = most(most(hi[0] - lo[0], hi[1] - lo[1]) / 2400., 0.002)};
+        pic.w = place((hi[0] - lo[0]) / pic.pixel) + 1; pic.h = place((hi[1] - lo[1]) / pic.pixel) + 1;
+        SIZED(&one, pic.near, pic.w * pic.h);
+        SIZED(&one, pic.of, pic.w * pic.h);
+        FILL(pic.near, -FLT_MAX);
+        FILL(pic.of, UINT32_MAX);
+        for (size_t i = 0; i < seen.n; i++) drawn_in(&pic, &AT(at, i * 3), (uint32_t)i);
+        EACH(uint32_t, i, pic.of) {
+            if (i == UINT32_MAX || AT(seen, i)) continue;
+            D3 a = AT(at, i * 3), n = dcross(dsub(AT(at, i * 3 + 1), a), dsub(AT(at, i * 3 + 2), a));
+            if (n.c[2] < 0.) AT(seen, i) = true;
+        }
+        mem_close(&one);
+    }
+    size_t which = 0;
+    EACH(PartAt, part, b->parts) {
+        Shell *s = &part->s;
+        size_t n = s->t.n, first = which;
+        which += n;
+        for (size_t i = 0; i < n; i++) {
+            if (!AT(seen, first + i)) continue;
+            Tri t = AT(s->t, i);
+            D3 a = AT(s->p, t.v[0]), w = dunit(dcross(dsub(AT(s->p, t.v[1]), a), dsub(AT(s->p, t.v[2]), a)));
+            uint32_t to[3];
+            for (int k = 0; k < 3; k++) {
+                D3 way = AT(s->n, t.v[k]);
+                to[k] = shell_own(s, dmad(AT(s->p, t.v[k]), w, -0.0015), dmul(dlen(way) < 1e-9 ? w : way, -1.));
+            }
+            PUSH(s->mem, s->t, ((Tri){{to[0], to[2], to[1]}}));
+            PUSH(s->mem, s->soft, AT(s->soft, i));
+        }
+    }
+    mem_close(&own);
+}
+
 void wreck_of(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
+    backs(b);
 }

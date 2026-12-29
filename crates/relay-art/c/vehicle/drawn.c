@@ -98,6 +98,31 @@ static double far_from(D2 p, Outlines loops) {
     return far;
 }
 
+static double turn_of(D2 a, D2 b, D2 c) { return (b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (c.c[0] - a.c[0]); }
+/// An outline without the little loops it makes where it goes over itself, as one drawn in by more than its corners are round does.
+D2s drawn_uncrossed(Mem *mem, D2s o) {
+    for (int round = 0; round < 32; round++) {
+        size_t n = o.n, i = 0, j = 0;
+        bool found = false;
+        for (i = 0; i < n && !found; i++) for (j = i + 2; j < n && !found; j++) {
+            if (!i && j == n - 1) continue;
+            D2 a = AT(o, i), b = AT(o, i + 1), c = AT(o, j), d = AT(o, (j + 1) % n);
+            if (most(a.c[0], b.c[0]) < least(c.c[0], d.c[0]) || most(c.c[0], d.c[0]) < least(a.c[0], b.c[0])) continue;
+            found = turn_of(a, b, c) * turn_of(a, b, d) < 0. && turn_of(c, d, a) * turn_of(c, d, b) < 0.;
+        }
+        if (!found) break;
+        i--, j--;
+        D2 a = AT(o, i), b = AT(o, i + 1), c = AT(o, j), d = AT(o, (j + 1) % n);
+        double t = turn_of(c, d, a) / (turn_of(c, d, a) - turn_of(c, d, b));
+        D2 at = d2(mix(a.c[0], b.c[0], t), mix(a.c[1], b.c[1], t));
+        D2s in = KEPT(mem, D2s, at), out = KEPT(mem, D2s, at);
+        for (size_t k = i + 1; k <= j; k++) PUSH(mem, in, AT(o, k));
+        for (size_t k = 0; k < n - (j - i); k++) PUSH(mem, out, AT(o, (j + 1 + k) % n));
+        o = fabs(drawn_area(in)) > fabs(drawn_area(out)) ? in : out;
+    }
+    return o;
+}
+
 /// For each point the higher points it shares a side of a triangle with: those of point v from `from[v]` on.
 typedef struct { Ids from, to; } Sides;
 static Sides sides_of(Mem *mem, Tris tris, size_t n) {

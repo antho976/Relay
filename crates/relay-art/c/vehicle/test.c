@@ -2,9 +2,15 @@
 // run: motorbike armoured rowboat
 // run: ship hovercraft spaceship
 // run: spoilt
+// run: shut car motorbike rowboat
+// run: shut pickup armoured
+// run: shut truck hovercraft
+// run: shut ship spaceship
 // Every vehicle by itself: drawn, wrecked, made into meshes, its clips and its paint, with a sum of all of it for the two compilers
-// to agree on; and what nobody ought to ask for.
+// to agree on; and what nobody ought to ask for. "shut": no back of anything is seen from round it, whole in every clip and wrecked,
+// for with one an export is refused.
 #include <stdio.h>
+#include "over/over.h"
 #include "vehicle/craft.h"
 #include "vehicle/vehicle.h"
 
@@ -67,6 +73,69 @@ static void told_of(Text kind, RVehicleState state, uint64_t seed, uint32_t many
     add_up(stuffs.p, stuffs.n);
     mem_close(&m);
 }
+// ---- shut
+static size_t bone_at(const Craft *b, const char *n) { for (size_t i = 0; n && i < b->bones.n; i++) if (!strcmp(AT(b->bones, i).name, n)) return i; return NO_BONE; }
+static void is_shut(Text kind, bool wrecked) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    RVehicleSpec s = {.kind = kind, .wrecked = wrecked, .seed = 3, .tris = 150000};
+    Craft *b = vehicle_built(m, &s);
+    Figure f = {.name = "it"};
+    EACH(VehicleBone, x, b->bones) {
+        size_t up = bone_at(b, x.parent);
+        D3 p = up == NO_BONE ? x.at : dsub(x.at, AT(b->bones, up).at);
+        PUSH(m, f.joints, ((Joint){x.name, up, trs_at(v3((float)p.c[0], (float)p.c[1], (float)p.c[2]))}));
+    }
+    V3s at = {0};
+    Tris all = {0};
+    Ids mat = {0};
+    for (size_t i = 0; i < b->parts.n; i++) {
+        const Part *part = AT(b->parts, i);
+        uint32_t first = (uint32_t)at.n;
+        PUSH(m, f.mats, craft_stuff(part->of));
+        EACH(D3, p, part->s.p) {
+            PUSH(m, at, v3((float)p.c[0], (float)p.c[1], (float)p.c[2]));
+            PUSH(m, f.skin, ((Hang){.c = {{(uint16_t)bone_at(b, part->bone), 1.f}}}));
+        }
+        EACH(Tri, t, part->s.t) { PUSH(m, all, ((Tri){{t.v[0] + first, t.v[1] + first, t.v[2] + first}})); PUSH(m, mat, (uint32_t)i); }
+    }
+    f.mesh = mesh_of_tris(m, at, all);
+    Data d = {.kind = OF_U32, .u32 = mat};
+    mesh_set(m, &f.mesh, "mat", BY_FACE, &d);
+    RClipRecipes clips = vehicle_clips(m, b, kind, (RSpan){0});
+    if (!wrecked) EACH(RClipRecipe, r, clips) {
+        Clip c = {.name = rig_words(m, "%.*s", (int)r.name.n, r.name.p), .fps = 2.f};
+        for (double t = 0.; t < r.seconds.v + 0.25; t += 0.5) {
+            Pose p = {0};
+            EACH(Joint, j, f.joints) PUSH(m, p, j.rest);
+            for (size_t i = 0; i < r.acts.n; i++) {
+                const RKeyAts keys = r.acts.p[i].a.key.keys;
+                size_t j = bone_at(b, rig_words(m, "%.*s", (int)r.acts.p[i].a.key.bone.n, r.acts.p[i].a.key.bone.p)), z = 0;
+                while (z + 1 < keys.n && keys.p[z + 1].t <= t) z++;
+                RKeyAt u = keys.p[z], v = keys.p[z + 1 < keys.n ? z + 1 : z];
+                double w = v.t > u.t ? within((t - u.t) / (v.t - u.t), 0., 1.) : 0.;
+                Trs *to = &AT(p, j);
+                if (u.rot.is) to->r = quat_norm(quat_slerp(quat_euler(u.rot.v), quat_euler(v.rot.v), (float)w));
+                if (u.at.is) for (int k = 0; k < 3; k++) to->t.c[k] += (float)mix(u.at.v.c[k], v.at.v.c[k], w);
+            }
+            PUSH(m, c.frames, p);
+        }
+        PUSH(m, f.clips, c);
+    }
+    BrokenWhole w = broken_whole(m, &f, 4);
+    for (size_t c = 0; c <= f.clips.n; c++) {
+        const Clip *clip = c ? &AT(f.clips, c - 1) : NULL;
+        BrokenSpots spots = broken_check(m, &w, clip, 4);
+        EACH(BrokenSpot, x, spots) {
+            RigFinding o = broken_finding(m, &w, &x, clip, 1);
+            if (!o.error) continue;
+            bad++;
+            printf("%.*s%s, %s: %s\n", (int)kind.n, kind.p, wrecked ? " wrecked" : "", clip ? clip->name : "standing", o.message);
+        }
+    }
+    tris += all.n;
+    mem_close(m);
+}
 int main(int n, char **words) {
     // A run's words come as one.
     char *w = n > 1 ? words[1] : (char[]){"rowboat"};
@@ -82,7 +151,8 @@ int main(int n, char **words) {
         // Drawn far coarser and finer than it ever is.
         for (double coarse = 0.3; coarse < 40.; coarse *= 5.) for (int i = 0; i < 2; i++) tris += craft_tris(vehicle_drawn(&m, recipe_words(i ? "motorbike" : "car"), coarse));
         mem_close(&m);
-    } else for (int i = 1; i < n; i++) {
+    } else if (!strcmp(w, "shut")) for (int i = 2; i < n; i++) { is_shut(recipe_words(words[i]), false); is_shut(recipe_words(words[i]), true); }
+    else for (int i = 1; i < n; i++) {
         told_of(recipe_words(words[i]), VEHICLE_STATE_CLEAN, 1, 24000, true);
         told_of(recipe_words(words[i]), VEHICLE_STATE_DIRTY, 5, 9000, false);
         told_of(recipe_words(words[i]), VEHICLE_STATE_WRECKED, 3, 20000, true);

@@ -3,10 +3,13 @@
 //   test bad <n>         n of them spoilt: numbers that are none, sizes of nothing, names nobody has, letters that cannot be written
 // run: all 1
 // run: bad 14
+// run: shut 4
+//   test shut <threads>  each as large as it is meant: no back of anything seen from round it, for with one an export is refused
 // threads: all 8
 #include <stdio.h>
 #include <stdlib.h>
 #include "mech/kit.h"
+#include "over/over.h"
 #include "rig/motion.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -76,6 +79,24 @@ static void one(uint32_t *s, const char *kind, double height, uint32_t tris, con
     mem_close(m);
 }
 
+static size_t is_shut(const char *kind, double height, unsigned threads) {
+    Mem mem, *m = &mem; mem_open(m); const char *why = NULL; bool mute = false; ForgeNeeds needs = {threads, &mute, written}; size_t bad = 0;
+    RRobot r = {.kind = recipe_words(kind), .height = height, .tris = 120000, .number = recipe_words("07"), .legs = 8}; const MechBuilt *b = mech_built(m, &r, &needs);
+    Figure f = {.name = kind}; PUSH(m, f.joints, ((Joint){.name = "root", .parent = NO_BONE, .rest = trs_at(v3(0.f, 0.f, 0.f))})); V3s at = {0}; Ids from = {0}, corners = {0}, mat = {0}; Data d = {.kind = OF_U32};
+    for (uint32_t i = 0; i < b->parts.n; i++) {
+        Mesh one_; if (!mech_make(m, i, b, threads, &one_, &why)) give_up(why);
+        uint32_t first = (uint32_t)at.n; RRobotPiece p = {r, i}; PUSH(m, f.mats, mech_made_of(&p, b));
+        for (size_t k = 0; k < one_.at.n; k++) { Hang h = {0}; h.c[0] = (Share){0, 1.f}; PUSH(m, f.skin, h); PUSH(m, at, one_.at.p[k]); }
+        for (size_t k = 0; k < faces_of(&one_); k++) { PUSH(m, from, (uint32_t)(corners.n + one_.from.p[k])); PUSH(m, mat, i); }
+        for (size_t k = 0; k < one_.corners.n; k++) PUSH(m, corners, one_.corners.p[k] + first);
+    }
+    PUSH(m, from, (uint32_t)corners.n); f.mesh = mesh_of_faces(m, at, from, corners); d.u32 = mat; mesh_set(m, &f.mesh, "mat", BY_FACE, &d);
+    BrokenWhole w = broken_whole(m, &f, threads); BrokenSpots spots = broken_check(m, &w, NULL, threads);
+    for (size_t i = 0; i < spots.n; i++) if (spots.p[i].kind == BROKEN_BACK && spots.p[i].cm2 >= 5.f) { bad++; printf("%s: %s\n", kind, broken_finding(m, &w, &spots.p[i], NULL, 1).message); }
+    mem_close(m);
+    return bad;
+}
+
 int main(int n, char **a) {
     if (n < 3) return 1;
     unsigned many = (unsigned)atoi(a[2]); uint32_t s = 7;
@@ -86,6 +107,11 @@ int main(int n, char **a) {
         static const char *const KINDS[] = {"drone", "spider", "humanoid", "mech", "", "Mech", "teapot"}, *const NUMBERS[] = {"", " ", "0123456789", "\xc3\xa9", "\x01"}; static const uint32_t LEGS_[] = {8, 4, 6, 0, 7, 1u << 31};
         spoil = true;
         for (unsigned i = 0; i < many; i++) { s = 1000u + i; double h = sp(&s, 1.); const char *said = NUMBERS[next(&s) % 5]; uint32_t legs = LEGS_[next(&s) % 6]; one(&s, KINDS[i % 7], h, 1, said, legs, 1); }
+    } else if (!strcmp(a[1], "shut")) {
+        size_t open = 0;
+        for (int i = 0; i < 4; i++) open += is_shut(mech_KINDS[i].name, mech_KINDS[i].height, many);
+        printf("%zu open\n", open);
+        return open != 0;
     } else return 1;
     printf("%zu robots, %zu meshes, %zu frames, %zu refused, %016llx\n", robots, meshes, frames, refused, (unsigned long long)sum);
     return 0;
