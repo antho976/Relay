@@ -204,8 +204,9 @@ tex.stamp((0, 0, 0), .1, "star", font="sans") # stamp() `font` is of its `text`,
 tex.stamp((0, 0, 0), .1, text="%s" % ("a" * 81)) # stamp() `text` is a line of up to 80 letters
 tex.stamp((0, 0, 0), .1, text="A", font="comic") # `font` is one of serif, sans, runes
 tex.hologram(line=.02, cells=.1) # tex.hologram() has `line` and `cells`: lines across it or a net, not both
-tex.picture("art/in/none.png", (0, 0, 1), .6) # art/in/none.png
 tex.picture("notes.txt", (0, 0, 1), .6) # "notes.txt" is not a .png, a .jpg or a .webp
+tex.picture("art/in/poster.png", (0, 0, 1), 0) # tex.picture() `size` should be above zero
+tex.picture("art/in/poster.png", (0, 0, 1)) # needs `size`
 tex.picture() # needs `path` || such as tex.picture("art/in/poster.png"
 material("Lamp", glow="red", live="wobble") # material() `live` is one of blink, strobe, pulse, flicker, or steps
 material("Lamp", glow="red", every=2) # material() `every` and `late` are of a light that changes
@@ -214,7 +215,7 @@ material("Lamp", glow="red", live=[(0, 1), (1, 0)]) # material() `live` has step
 material("Lamp", glow="red", live=[(0, 1), (3, 0)], every=2) # material() `every` is how many seconds a round takes, more than its last step's 3, not 2
 material("Lamp", glow="red", live=[(2, 1), (1, 0)], every=4) # material() `live` step 2 is (1, 0): seconds that go up from 0
 material("Lamp", glow="red", live=[(0, 11)], every=4) # material() `live` step 1 is (0, 11)
-material("Lamp", glow="red", pulse=2) # has no option named "pulse" || live="pulse", every=2
+material("Lamp", glow="red", pulse=2) # material() has no option `pulse`; it takes || live="pulse", every=2
 shatter(8, at=3) # shatter() at
 forge.fitting() # needs `kind` || such as forge.fitting("scope"
 forge.fitting("laser") # `kind` is one of scope, reddot, silencer, foregrip, bipod, torch, not "laser"
