@@ -64,6 +64,8 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
         if (quick && !make_sized(&t->shelf, a, &needs.files)) shrunk(m, &painted, quick);
         one.texture = &painted;
     }
+    RStand stand;
+    if (a->stand) { stand = *a->stand; stand.within = true; one.stand = &stand; }
     Keeping keep = {m, own};
     if (own) { *own = (Mesh){0}; t->seen = kept; t->seen_of = &keep; }
     why = make_asset(t, m, &one, &needs, &files, &at);

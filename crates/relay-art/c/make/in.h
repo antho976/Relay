@@ -25,6 +25,7 @@ void make_turns_done(MakeTurns *t);
 void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void), double most_);
 void make_turn_over(MakeTurns *t, const void *who, size_t bytes);
 
+struct MakeNeeds;
 struct MakeTool {
     Mem mem;
     unsigned threads;
@@ -46,6 +47,8 @@ struct MakeTool {
     // What an asset of that name may have by the art.toml of the worktree `root`; NULL: 120,000 triangles, and open as it likes.
     void (*limits)(const char *root, const char *asset, uint64_t *budget, bool *closed);
     CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it
+    // Makes what stands for others far away (far/far.h): its mesh, laid out and painted, its materials, and how bright they glow. NULL: nobody here can.
+    const char *(*stand)(struct MakeNeeds *n, Mem *m, const RAssetRecipe *a, Mesh *mesh, Words *mats, Maps *maps, RStuffs *worn);
 };
 
 // ---- walk.c: a recipe's shape as c/solid and c/model know it
@@ -56,7 +59,7 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; bool plain; } MakeRead;       // name: the file's own, for a body in it
 LIST(MakeRead, MakeReads);
 struct MakeCrafts; struct FigCloths; struct MakeCloth;
-typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; StuffKit kit; Stuffs stuffs; } MakeNeeds;   // kit: the tool's, and what this recipe's files are
+typedef struct MakeNeeds { MakeTool *tool; const CallStore *said; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; StuffKit kit; Stuffs stuffs; } MakeNeeds;   // said: all of the recipe, once make_cloths had it; kit: the tool's, and what this recipe's files are
 /// `n` stays where it is as long as anything is made by it.
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);

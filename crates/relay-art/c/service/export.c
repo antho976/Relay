@@ -3,6 +3,7 @@
 #include "godot/godot.h"
 #include "service/effect.h"
 #include "service/guard.h"
+#include "far/said.h"
 #include "view/folder.h"
 #include <errno.h>
 #include <sys/stat.h>
@@ -371,7 +372,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
             char *at = NULL;
             for (char *p = (char *)(uintptr_t)cut; p && (p = strstr(p, "_S")); p++) at = p;
             if (at) *at = 0;
-            jot_set(m, wears, o->name, godot_model(kit, &(GodotModel){.name = o->name, .glb = &b->glb, .far = far, .maps = b->painted ? &b->maps : NULL, .whole = at ? cut : NULL}, &files));
+            jot_set(m, wears, o->name, godot_model(kit, &(GodotModel){.name = o->name, .glb = &b->glb, .far = far, .maps = b->painted ? &b->maps : NULL, .whole = at ? cut : NULL, .stands = o->is_piece ? NULL : afar_said(m, duty_asset(r, o->name), &b->mesh)}, &files));
         } else {
             PUSH(m, files, (GodotFile){jot_fmt(m, "%s.glb", o->name), b->glb});
             for (size_t k = 0; k < far.n; k++) PUSH(m, files, far.p[k]);
@@ -470,6 +471,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         }
         if (l->n) jot_set(m, v, "lods", l);
         needed(m, v, &b->stuffs, &b->mats);
+        Tree *far = o->is_piece ? NULL : afar_said(m, duty_asset(r, o->name), &b->mesh);
+        if (far) jot_set(m, v, "far", far);
         if (kit) jot_set(m, v, "wears", jot_copy(m, jot_get(wears, o->name)));
         // Where a broken piece stood in the whole, to put it back there.
         if (o->is_piece) { float at[3]; for (int k = 0; k < 3; k++) at[k] = roundf(o->at.c[k] * 1e5f) / 1e5f; jot_set(m, v, "at", jot_reals32(m, at, 3)); }

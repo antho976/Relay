@@ -87,6 +87,8 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     if (!duty_make(&in, from->r.file, &only, &made)) { k->a->wrong = in.wrong; blamed(k, w); return false; }
     const BuiltOne *o = duty_one(&made.ones, name);
     *glb = o ? o->built->glb : (Bytes){0};
+    // Whose pictures lie beside it for the game: here they go in it.
+    if (o && x->stand && !duty_file(&in, o->built, glb)) { k->a->wrong = in.wrong; blamed(k, w); return false; }
     if (own) *own = o ? o->built->mesh : (Mesh){0};
     return true;
 }

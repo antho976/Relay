@@ -95,6 +95,7 @@ RecipeKey recipe_asset_key(Mem *m, const RAssetRecipe *a, const RecipeKey *parts
     put_json(m, &h, recipe_way_RDoneMay(), &a->done);
     put_json(m, &h, recipe_way_RHullBoxs(), &a->hulls);
     if (a->texture) { Text t = recipe_texture_text(m, a->texture); put(&h, "texture", 7); put(&h, t.p, t.n); }
+    if (a->stand) { put(&h, "stand 1", 7); put_json(m, &h, recipe_way_RStandMay(), &a->stand); }
     if (a->stuffs.n) { put(&h, "stuffs", 6); put_json(m, &h, recipe_way_RStuffs(), &a->stuffs); }
     return ended(&h);
 }

@@ -15,8 +15,9 @@ GodotKit *godot_kit(Mem *m, const char *dir, const char *recipe);
 void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres);
 /// `far`: its sparser versions by the names of their files. `whole`: of a broken piece, the whole, whose pictures it wears. `body`: of a
 /// figure, what is on its bones; NULL for what stands still. `front`: what its pictures' files are called by before the rest, T_SK_Pistol_BC for SK_, where
-/// another model's are T_Pistol_BC already; NULL for nothing.
-typedef struct { const char *name; const Bytes *glb; GodotFiles far; const Maps *maps; const char *whole; const GodotBody *body; const char *front; } GodotModel;
+/// another model's are T_Pistol_BC already; NULL for nothing. `stands`: what far/said.h tells of it, where
+/// it stands for others far away; or NULL.
+typedef struct { const char *name; const Bytes *glb; GodotFiles far; const Maps *maps; const char *whole; const GodotBody *body; const char *front; const Tree *stands; } GodotModel;
 /// Its files as Godot takes them, after those in `out`, and what its slots wear.
 Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out);
 void godot_picture(GodotKit *k, const char *file);              // how it is imported, where nobody said so yet

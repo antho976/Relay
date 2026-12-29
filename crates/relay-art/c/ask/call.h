@@ -36,6 +36,13 @@ bool ask_effect(Mem *m, Star *s, const RRecipe *r, const char *rel, const char *
 bool ask_known(Mem *m, Star *s, const RRecipe *of, const char *name, const RAssetRecipe **out, const char **why);
 Doc *ask_number32(Mem *m, float x);
 
+/// Things of a recipe that was run, as a picture has them: a mesh, and what it is made of with its tiles, covers and water laid on it. A figure
+/// comes with `clip` alone, or NULL and it only stands; its hair is the strips a game has. `bodies`: what its figures are made with (AskMaker), of who asks. All of `m`.
+typedef struct AskThings AskThings;
+AskThings *ask_things(Mem *m, const AskTool *t, const RRecipe *of, void *bodies);
+bool ask_thing(AskThings *a, const char *name, const char *clip, const DrawModel **model, Materials *mats, const char **why);
+const SceneTables *ask_tables(const AskThings *a);
+
 // ---- sheet.c: the calls beside it
 /// `effect`: a sheet of frames of smoke, fire or a blast, and what goes with it (c/effect). src/effect/mod.rs, `op_effect`.
 Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req);

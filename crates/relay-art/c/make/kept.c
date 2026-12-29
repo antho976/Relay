@@ -24,6 +24,8 @@ static ShelfKey key_of(Mem *m, const RAssetRecipe *a, const MakeReads *read, boo
     RecipeKey key = recipe_asset_key(m, a, parts.p, parts.n);
     bytes_put(m, &all, key.c, sizeof key.c);
     for (uint32_t i = 0; high && a->texture && i < a->texture->high.n; i++) { RecipeKey k = recipe_part_key(m, a->name, i, 0, 0, &a->texture->high.p[i], files.p, files.n); bytes_put(m, &all, k.c, sizeof k.c); }
+    // What stands for others says nothing of the files those read.
+    if (a->stand) for (size_t i = 0; i < read->n; i++) bytes_put(m, &all, read->p[i].key.c, sizeof read->p[i].key.c);
     // A paint out of a file says its path alone.
     if (high && a->texture) {
         const Text said = recipe_texture_text(m, a->texture);

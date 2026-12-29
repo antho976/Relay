@@ -448,6 +448,20 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     const RAssetRecipe *a = w->a;
     Finish done = finish_of(a->done);
     RStuffs worn = stuff_worn(w->m, a->name, a->texture, &a->stuffs);
+    if (a->stand) {
+        // It has no parts: what it is comes of the others it stands for, laid out and painted (c/far).
+        Finished f = {0};
+        Maps maps = {0};
+        Words mats = {0};
+        Why why = w->t->stand ? w->t->stand(w->needs, m, a, &f.mesh, &mats, &maps, &worn) : "what stands for others far away is not made here";
+        if (why) return (Fault){why, a->span};
+        if (a->stand->within) maps.out = OUT_GLB;
+        if (w->t->seen) w->t->seen(w->t->seen_of, &f.mesh, a);
+        if (w->built) { *w->built = (MakeBuilt){.mesh = f.mesh, .mats = mats, .painted = true, .maps = maps, .worn = worn}; return (Fault){NULL, a->span}; }
+        const Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, &maps, &worn, &why);
+        if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = pictures(w, m, &maps, out); }
+        return (Fault){why, a->span};
+    }
     Fines fine = {0};
     bool sculpted = false;
     for (size_t i = 0; i < a->parts.n; i++) {

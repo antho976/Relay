@@ -196,6 +196,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .files = files, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop, .shelf = needs->tool->shelf.dir ? &ON_SHELF : NULL};
     c->with.cloths = fig_cloths(&c->with);
     needs->cloth = c;
+    needs->said = said;
 }
 void make_cloths_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, ClothTolds *out) { for (size_t i = 0; n->cloth && i < a->parts.n; i++) fig_cloth_told(n->cloth->with.cloths, m, &a->parts.p[i].shape, i, out); }
 void make_cloths_done(MakeNeeds *n) { if (n->cloth) fig_cloths_done(n->cloth->with.cloths); n->cloth = NULL; }

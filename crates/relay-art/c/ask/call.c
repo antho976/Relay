@@ -2,6 +2,7 @@
 #include "ask/call.h"
 #include "gpu/gpu.h"
 #include "ask/thing.h"
+#include "far/see.h"
 #include "forge/forge.h"
 #include "other/blake3/blake3.h"
 #include "render/cover.h"
@@ -46,6 +47,7 @@ typedef struct {
     bool all;                            // all of each figure is made, whatever of it is seen
     Notes left;                          // the clips of its figures that were not made for it, and whether those would put cloth right
     bool folds;
+    bool plain;                          // only its look counts: nobody asks for a part of it by name (ask_thing)
     Doc *no;                             // why there is no picture
 } Reader;
 
@@ -371,12 +373,13 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         if (!run_of(r, rel, &of) || !known(r, of, name, &a)) return false;
         for (size_t i = 0; i < of->figures.n; i++) if (recipe_is(of->figures.p[i].name, name)) return a_figure(r, t, of, rel, name, want, to, notes);
         to->model = out;
-        bool again = a && a->texture && recipe_is(a->name, name);
+        bool again = !r->plain && a && a->texture && recipe_is(a->name, name);
+        const bool stands = a && a->stand && recipe_is(a->name, name);
         Mesh own = {0};
         // Of what it is made of only what is drawn stays: no file, no picture in its packed form.
         Mem made;
         mem_open(&made);
-        if (a && !r->t->maker->asset(r->t->maker->of, &made, r->t->root, of, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) {
+        if (a && !r->t->maker->asset(r->t->maker->of, &made, r->t->root, of, a, name, r->small ? 1024 : 0, &b, again || stands ? &own : NULL, &w)) {
             MEM_KEEP(r->m, &made, MEM_ROOT(w));
             r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message);
             return false;
@@ -392,6 +395,8 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         Notes said = {0};
         if (!viewed_read(&made, b.p, b.n, name, out, &look, &unsaid, &why)) { MEM_KEEP(r->m, &made, MEM_ROOT(why)); return fail(r, why); }
         if (again) named_again(&made, out, &own, a);
+        AfarFacts far;
+        if (stands && afar_facts(a, &own, &far)) { size_t one = 0; AfarFacts *f = mem_grow(&made, NULL, &one, 1, sizeof *f); *f = far; out->stand = f; }
         *mats = look_of(&kit, &look, out->mats.p, out->mats.n, &said);
         // What is laid on a painted thing with nothing to hold it is seen in no picture of it.
         ForgeLooks loose = {0};
@@ -1261,4 +1266,36 @@ Doc *ask_render(Mem *m, const AskTool *t, const Json *req) {
     bool again;
     Doc *v = rendered(m, t, req, asked, false, &again);
     return again ? rendered(m, t, req, asked, true, &again) : v;
+}
+
+// ---- things for who takes pictures of its own (c/far)
+struct AskThings { Reader r; };
+AskThings *ask_things(Mem *m, const AskTool *t, const RRecipe *of, void *bodies) {
+    size_t cap = 0;
+    AskThings *a = mem_grow(m, NULL, &cap, 1, sizeof *a);
+    a->r = (Reader){.m = m, .t = t, .all = false, .plain = true, .star = star_open(m, NULL), .rel = "the recipe", .recipe = of};
+    blake3_hasher_init(&a->r.seen);
+    look_kit(&a->r.look, m, t->maker->shelf, t->threads);
+    scene_tables(&a->r.tables);
+    PUSH(m, a->r.runs, (Run){a->r.rel, of, NULL, bodies});
+    return a;
+}
+const SceneTables *ask_tables(const AskThings *a) { return &a->r.tables; }
+bool ask_thing(AskThings *a, const char *name, const char *clip, const DrawModel **model, Materials *mats, const char **why) {
+    Reader *r = &a->r;
+    const ThingAsk t = {.of = name, .scale = 1.f, .seen = true, .cards = {true, true}};
+    const char *const clips[] = {clip};
+    const FigWant want = clip ? (FigWant){.clips = clips, .many = 1} : (FigWant){.still = true};
+    Dressed d = {.of = name};
+    Notes unsaid = {0};
+    r->no = NULL;
+    if (!model_of(r, &t, &want, &d, &unsaid) || !covered(r, r->recipe, &d.mats, why)) {
+        const Doc *e = r->no ? stuff_doc_get(r->no, "error") : NULL, *w = stuff_doc_get(e, "message");
+        if (w && w->kind == JSON_TEXT) *why = word(r->m, (Text){w->text, w->n}); else if (e && e->kind == JSON_TEXT) *why = word(r->m, (Text){e->text, e->n});
+        return false;
+    }
+    *model = d.model;
+    *mats = (Materials){0};
+    for (size_t i = 0; i < d.mats.n; i++) { Material x = d.mats.p[i].mat; material_ready(r->m, &x, r->t->threads); PUSH(r->m, *mats, x); }
+    return true;
 }

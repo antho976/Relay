@@ -485,6 +485,8 @@ MAY(RTextureMay, RTexture)
 MANY(RStuffs, RStuff)
 MANY(RFields, RField)
 
+MAY(RStandMay, RStand)
+
 // One asset: what `Asset(name)` collected until `done()`.
 STRUCT(RAssetRecipe, "AssetRecipe",
     F(Text, name, 0)
@@ -497,6 +499,8 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     F(RStuffs, stuffs, ANY)
     // Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
     F(bool, scenic, OUT)
+    // It is made of nothing itself, and stands for others far away.
+    F(RStandMay, stand, ANY)
     // Where it is handled, 0 to 1: in its materials once it is done.
     F(RFields, used, OUT)
     F(RSpan, span, 0))
@@ -715,6 +719,42 @@ STRUCT(RWater, "Water",
     F(D2, metres, 0)
     F(RSpan, span, OUT))
 OPT(RU32Opt, uint32_t)
+
+// What stands for others that are far away: `far.impostor`, `far.cards`, `far.turning`, `far.whole`.
+WORDS(RStandIs, "StandIs", LOWER,
+    U(RSTAND_IMPOSTOR, "Impostor")
+    U(RSTAND_CARDS, "Cards")
+    U(RSTAND_TURNING, "Turning")
+    U(RSTAND_WHOLE, "Whole"))
+// One of those it stands for, and where in it.
+STRUCT(RStandOf, "StandOf",
+    F(Text, name, 0)
+    F(D3, at, 0)
+    F(D3, rot, 0)
+    F(double, scale, 0))
+MANY(RStandOfs, RStandOf)
+STRUCT(RStand, "Stand",
+    F(RStandIs, is, 0)
+    F(RStandOfs, of, 0)
+    // Pictures a side of the sheet, cards crossed, or sides one goes round it by.
+    F(uint32_t, views, 0)
+    // The sheet, pixels a side.
+    F(uint32_t, size, 0)
+    // From below too: what flies, or is looked up at.
+    F(bool, all, ANY)
+    // A figure's clip, and how many moments of it.
+    F(RTextOpt, clip, ANY)
+    F(uint32_t, frames, 0)
+    // How many degrees from above it is drawn.
+    F(double, tilt, ANY)
+    // From how many metres off it takes over; none: where a pixel of it is one of the screen's.
+    F(RRealOpt, from, ANY)
+    F(RU32Opt, tris, ANY)
+    // All that those it stands for are made of, as one word: it is made again when they change.
+    F(Text, made, ANY)
+    // Its pictures go in its file: for a picture of it, never said by a recipe.
+    F(bool, within, OUT)
+    F(RSpan, span, OUT))
 
 // src/world/course.rs
 STRUCT(RStream, "Stream",
