@@ -128,6 +128,11 @@ static bool fitted(Star *s, RForm *f, Val v, bool poses, Xf *lies) {
         const RoughSeen *p = &AT(seen, q->seen);
         if (q->odd) MORE("%s %s%s%s (%.0f, %.0f), the rest has it at (%.0f, %.0f)", t, odd++ ? ";" : ". Misread, and left out:", p->name, eyes.n > 1 ? " in " : "", eyes.n > 1 ? AT(eyes, p->eye).name : "", p->at[0], p->at[1], q->by[0], q->by[1]);
     }
+    for (size_t i = 0; i < is.strained.n; i++) {
+        const RoughStrain *q = &AT(is.strained, i);
+        MORE("%s %s %.0f deg%s%s%s%s", t, i ? "," : ". Bent far by its points (are these read right, and _l and _r?):", q->bone, q->degrees, q->by[0] ? " by " : "", q->by[0] ? q->by[0] : "", q->by[1] ? " and " : "", q->by[1] ? q->by[1] : "");
+    }
+    if (is.lifted.n) MORE(". Off the ground: %.*s; the other feet stand on it", t, (int)joined(s, is.lifted).n, joined(s, is.lifted).p);
     if (is.far.n) MORE(". %.*s lie on the side that looks away: are _l and _r, the thing's own left and right, the wrong way round?", t, (int)joined(s, is.far).n, joined(s, is.far).p);
     if (none.n) MORE(". No places of a %s: %.*s", t, kind, (int)joined(s, none).n, joined(s, none).p);
     #undef MORE

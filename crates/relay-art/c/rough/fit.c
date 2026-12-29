@@ -14,7 +14,7 @@ enum { LAID = 7, SLID = 14, TRIES = 4 };                                       /
 /// it stands, below 0 its end goes ahead and up.
 typedef struct { const char *name; float bend, twist, aside, least_, most_; } Joint_;
 static const Joint_ JOINTS[] = {
-    {"pelvis", 14, 4, 5, -90, 90}, {"spine", 11, 4, 6, -30, 30}, {"neck", 20, 10, 18, -65, 65}, {"head", 25, 16, 25, -75, 75}, {"scapula", 6, 2, 3, -40, 40}, {"foreleg_upper", 20, 5, 6, -75, 75},
+    {"pelvis", 14, 4, 3, -90, 90}, {"spine", 11, 3, 4, -30, 30}, {"neck", 20, 10, 18, -65, 65}, {"head", 25, 16, 25, -75, 75}, {"scapula", 6, 2, 3, -40, 40}, {"foreleg_upper", 20, 5, 6, -75, 75},
     {"foreleg_lower", 24, 4, 4, -125, 32}, {"forefoot", 20, 4, 5, -40, 130}, {"foretoe", 12, 3, 4, -70, 70}, {"thigh", 24, 7, 9, -125, 60}, {"calf", 25, 4, 3, -40, 140}, {"foot", 20, 4, 5, -100, 55}, {"ball", 10, 3, 3, -70, 70},
     {"jaw", 1, 1, 1, 0, 0}, {"tail", 22, 4, 20, -75, 75}, {"ear", 20, 15, 20, -120, 120}, {"wing", 25, 15, 25, -110, 110}, {"clavicle", 8, 4, 8, -25, 35}, {"upperarm", 45, 25, 45, -170, 170}, {"lowerarm", 45, 25, 4, -15, 145}, {"hand", 25, 10, 12, -85, 85},
 };
@@ -40,6 +40,7 @@ typedef struct {
     const RoughEyes *eyes;
     unsigned threads;
     RoughSpots spots;                       // of the form as it was asked
+    RoughNames names;                       // of its bones
     Tree tree;
     Rig rig, by[SLID];                      // where the sliders are now, and what one of each changes
     float now[SLID], first[SLID], least_[SLID], most_[SLID], gives[SLID];
@@ -48,7 +49,10 @@ typedef struct {
     Seens seen;
     V3 mid;                                 // of the places, which it is laid round
     float tall;                             // how far its places reach
-    Floats low, side;                       // of a place that is on the floor how high it stood, and how far to its left; else NAN
+    Floats low, side;                       // of a place that is on the floor how high it stood, else NAN; and how far to the left of where its leg begins
+    Sizes limb;                             // the bone that begins there, NO_BONE for none
+    Flags foot;                             // of those the feet; the others are what it lies or sits on
+    Quats flat;                             // how the bone of a place stood
     Ids bones;                              // that bend, each by three numbers
     double px;                              // how well a pixel is read
     bool deep;                              // more than one photograph, from different sides
@@ -222,6 +226,8 @@ static void term(Sums *s, double off, double much, size_t from, size_t to) {
 }
 static void one(Sums *s, size_t i, double off, double by) { AT(s->a, i * s->n + i) += by * by; AT(s->b, i) -= by * off; s->cost += off * off; }
 typedef struct { double loose, firm; bool stiff; } How;                       // loose: from how many errors on a place is taken for misread; firm: how much gladlier than at last it stays as it was; stiff: only laid, nothing bends
+static const How LAST = {.loose = 6., .firm = 1.};
+static size_t lowest_foot(const Fit *f, const V3s *at);
 static size_t many(const Fit *f, const How *h) { return h->stiff ? LAID : LAID + f->sliders + 3 * f->bones.n; }
 /// Costs of a way; with `s` the sums for a step from there too.
 static double weighed(const Fit *f, const Way *w, const How *h, Sums *s, Mem *m) {
@@ -273,7 +279,7 @@ static double weighed(const Fit *f, const Way *w, const How *h, Sums *s, Mem *m)
     }
     // How it lies: level, facing as was said, as far off as the thing is.
     const V3 lean = turning(w->turn);
-    static const double TIPS[3] = {4., 4., 5.};
+    static const double TIPS[3] = {4., 3., 4.};
     for (size_t c = 0; c < 3; c++) { const double by = 1. / (TIPS[c] * DEG); if (sums) one(s, c, (double)lean.c[c] * by, by); else s->cost += sq_((double)lean.c[c] * by); }
     for (size_t i = 0; i < f->eyes->n; i++) {
         const RoughEye *e = &AT(*f->eyes, i);
@@ -282,19 +288,29 @@ static double weighed(const Fit *f, const Way *w, const How *h, Sums *s, Mem *m)
         if (sums) { for (size_t c = 0; c < 3; c++) ROW(3 + c) = -e->back.c[c] * by; term(s, off, 1., 0, LAID); }
     }
     if (h->stiff) return s->cost;
-    // Feet stand on one floor, as they did, and as far to the side: no leg goes through the other one.
-    size_t feet = 0;
-    double sunk = 0.;
-    for (size_t i = 0; i < t->places; i++) if (!isnan(AT(f->low, i))) feet++, sunk += (double)(AT(at, i).c[2] - AT(f->low, i));
-    for (size_t i = 0; i < t->places && feet > 1; i++) if (!isnan(AT(f->low, i))) for (int k = 0; k < 2; k++) {
-        const double by = 1. / ((k ? 0.03 : 0.05) * (double)f->tall), off = (k ? (double)(AT(at, i).c[0] - AT(f->side, i)) : (double)(AT(at, i).c[2] - AT(f->low, i)) - sunk / (double)feet) * by, r = off * off / 9., much = 1. / (1. + r);
-        s->cost += 9. * log1p(r);
+    // What stood on the floor does so still, on one floor, its soles flat, and as far to the side: no leg goes through the other one. A place far off it is lifted, and costs little more the farther it is.
+    const size_t foot = lowest_foot(f, &at);
+    const double let = h->loose > LAST.loose ? h->loose * .5 : 2.;
+    for (size_t i = 0; i < t->places && foot != SIZE_MAX; i++) if (!isnan(AT(f->low, i))) for (int k = 0; k < (AT(f->foot, i) ? 4 : 1); k++) {
+        if (k == 1 && AT(f->limb, i) == NO_BONE) continue;
+        const size_t on_ = AT(t->on, i);
+        const V3 tips = k > 1 && on_ != NO_BONE ? turning(quat_mul(AT(bones, on_).turn, quat_inv(AT(f->flat, i)))) : v3(0.f, 0.f, 0.f);
+        const double by = k > 1 ? 1. / (9. * DEG) : 1. / ((k ? 0.01 : AT(f->foot, i) ? 0.008 : 0.02) * (double)f->tall);
+        const double off = by * (double)(k > 1 ? tips.c[k - 2] : k ? AT(at, i).c[0] - AT(bones, AT(f->limb, i)).at.c[0] - AT(f->side, i) : AT(at, i).c[2] - AT(f->low, i) - (AT(at, foot).c[2] - AT(f->low, foot))), r = off * off / (let * let), much = 1. / (1. + r);
+        s->cost += let * let * log1p(r);
         if (!sums) continue;
         for (size_t c = 0; c < f->bones.n; c++) {
             const size_t b = AT(f->bones, c), up = AT(t->up, b);
-            bool hangs = false;
-            for (size_t j = AT(t->on, i); j != NO_BONE && !hangs; j = AT(t->up, j)) hangs = j == b;
-            if (hangs) for (size_t x = 0; x < 3; x++) ROW(LAID + f->sliders + 3 * c + x) = by * (double)cross(quat_turn(AT(bones, up).turn, AT(t->axes, 3 * b + x)), sub(AT(at, i), AT(bones, b).at)).c[k ? 0 : 2];
+            for (int q = 0; q < (k > 1 ? 1 : 2); q++) {
+                // The other end: the lowest foot, or the joint its leg begins with.
+                const size_t place = q ? foot : i, end = q && k ? AT(f->limb, i) : NO_BONE;
+                bool hangs = false;
+                for (size_t j = end != NO_BONE ? AT(t->up, end) : AT(t->on, place); j != NO_BONE && !hangs; j = AT(t->up, j)) hangs = j == b;
+                if (hangs) for (size_t x = 0; x < 3; x++) {
+                    const V3 way = quat_turn(AT(bones, up).turn, AT(t->axes, 3 * b + x));
+                    ROW(LAID + f->sliders + 3 * c + x) += (q ? -by : by) * (double)(k > 1 ? way.c[k - 2] : cross(way, sub(end != NO_BONE ? AT(bones, end).at : AT(at, place), AT(bones, b).at)).c[k ? 0 : 2]);
+                }
+            }
         }
         term(s, off, much, 0, n);
     }
@@ -407,12 +423,33 @@ static void downhill(const Fit *f, Way *w, const How *h, int times) {
 }
 
 // ---- a fit begun
-/// Feet that stand on the floor in this stance.
-static bool footed(const char *name) {
-    static const char *const FEET[] = {"paw", "hindpaw", "hoof", "hindhoof", "toe", "heel", "little_toe", "foot"};
+static bool named_so(const char *name, const char *const *all, size_t many_) {
     const size_t n = strlen(name) - (strlen(name) > 2 && name[strlen(name) - 2] == '_' ? 2 : 0);
-    for (size_t i = 0; i < sizeof FEET / sizeof *FEET; i++) if (strlen(FEET[i]) == n && !strncmp(FEET[i], name, n)) return true;
+    for (size_t i = 0; i < many_; i++) if (strlen(all[i]) == n && !strncmp(all[i], name, n)) return true;
     return false;
+}
+/// Which places are on the floor in this stance: its feet, and what else it lies or sits on.
+static void rests(Fit *f, const RoughPose *p) {
+    static const char *const FEET[] = {"paw", "hindpaw", "hoof", "hindhoof", "toe", "heel", "little_toe", "foot"}, *const LIES[] = {"elbow", "breast", "hock", "wrist"}, *const SITS[] = {"hock"};
+    const bool lies = !strcmp(f->a->pose, "lie"), sits = !strcmp(f->a->pose, "sit");
+    float low = 1e9f;
+    for (size_t i = 0; i < f->spots.n; i++) if (named_so(AT(f->spots, i).name, FEET, 8)) low = leastf(low, AT(f->spots, i).at.c[2]);
+    for (size_t i = 0; i < f->spots.n; i++) {
+        const RoughSpot *s = &AT(f->spots, i);
+        const float up = (s->at.c[2] - low) / f->tall;
+        const bool foot = named_so(s->name, FEET, 8) && up < (lies ? 0.05f : 0.025f), other = !foot && ((lies && named_so(s->name, LIES, 4)) || (sits && named_so(s->name, SITS, 1))) && fabsf(up) < 0.07f;
+        const size_t b = AT(f->tree.on, i);
+        size_t limb = b;
+        while (limb != NO_BONE && AT(f->tree.up, limb) != NO_BONE && AT(f->tree.twin, AT(f->tree.up, limb)) != AT(f->tree.up, limb)) limb = AT(f->tree.up, limb);
+        PUSH(f->m, f->limb, limb);
+        PUSH(f->m, f->low, foot || other ? s->at.c[2] : NAN); PUSH(f->m, f->side, s->at.c[0] - (limb == NO_BONE ? 0.f : AT(p->at, limb).c[0])); PUSH(f->m, f->foot, foot); PUSH(f->m, f->flat, b == NO_BONE ? STILL : AT(p->turn, b));
+    }
+}
+/// How far the floor is from where it was: the lowest foot stands on it. SIZE_MAX: it has none.
+static size_t lowest_foot(const Fit *f, const V3s *at) {
+    size_t is = SIZE_MAX;
+    for (size_t i = 0; i < f->tree.places; i++) if (AT(f->foot, i) && (is == SIZE_MAX || AT(*at, i).c[2] - AT(f->low, i) < AT(*at, is).c[2] - AT(f->low, is))) is = i;
+    return is;
 }
 static bool begun(Fit *f, Mem *m, const RoughAsk *a, const RoughEyes *eyes, const RoughSeens *seen, unsigned threads, const char **why) {
     RoughPose pose;
@@ -421,12 +458,13 @@ static bool begun(Fit *f, Mem *m, const RoughAsk *a, const RoughEyes *eyes, cons
     tree_of(f, &pose);
     static const char *const ARMS[2][2] = {{"lowerarm_l", "hand_l"}, {"lowerarm_r", "hand_r"}};
     for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) f->tree.arms[i][k] = limber_bone(&pose, ARMS[i][k]);
+    for (size_t i = 0; i < pose.bones.n; i++) PUSH(m, f->names, AT(pose.bones, i).name);
     f->tree.trunk[0] = limber_bone(&pose, "pelvis"), f->tree.trunk[1] = limber_bone(&pose, "neck_01");
     V3 lo = v3(1e9f, 1e9f, 1e9f), hi = v3(-1e9f, -1e9f, -1e9f), sum = v3(0.f, 0.f, 0.f);
     double box[4] = {1e30, 1e30, -1e30, -1e30}, wide_ = 0.;
     for (size_t i = 0; i < f->spots.n; i++) { V3 p = AT(f->spots, i).at; for (int k = 0; k < 3; k++) lo.c[k] = leastf(lo.c[k], p.c[k]), hi.c[k] = mostf(hi.c[k], p.c[k]); }
     f->tall = mostf(len(sub(hi, lo)), 1e-6f);
-    for (size_t i = 0; i < f->spots.n; i++) { const RoughSpot *s = &AT(f->spots, i); PUSH(m, f->low, footed(s->name) && s->at.c[2] - lo.c[2] < 0.07f * f->tall ? s->at.c[2] : NAN); PUSH(m, f->side, s->at.c[0]); }
+    rests(f, &pose);
     for (size_t i = 0; i < seen->n; i++) {
         const RoughSeen *s = &AT(*seen, i);
         PUSH(m, f->seen, ((Seen){.place = named(&f->spots, s->name), .eye = s->eye, .at = {s->at[0], s->at[1]}}));
@@ -530,7 +568,6 @@ static double off_of(const Fit *f, const Way *w, size_t i, double is[2]) {
 
 // ---- what was read wrong
 typedef struct { const Fit *f; const Way *w; Reals gain, off; } Doubting;
-static const How LAST = {.loose = 6., .firm = 1.};
 static void doubt_some(void *of, size_t from, size_t to) {
     Doubting *d = of;
     for (size_t i = from; i < to; i++) {
@@ -603,8 +640,8 @@ static RoughTurns told(Mem *m, const Fit *f, const Way *w, const RoughAsk *a) {
     mem_close(&own);
     return o;
 }
-/// Where a place has to go so that it lies on its pixels: as little as brings it there. False: no photograph that counts has it.
-static bool goal(const Fit *f, const Way *w, size_t place, V3 at, D3 *to) {
+/// Where a place has to go so that it lies on its pixels: as little as brings it there; a foot that stands (`floor_`, NAN for others: how far the floor is above it) to that floor. False: no photograph that counts has it.
+static bool goal(const Fit *f, const Way *w, size_t place, V3 at, float floor_, D3 *to) {
     double a[9] = {0.}, b[3] = {0.};
     const D3 p = laid(f, w, at);
     bool any = false;
@@ -617,7 +654,12 @@ static bool goal(const Fit *f, const Way *w, size_t place, V3 at, D3 *to) {
         for (int j = 0; j < 3; j++) { b[j] += o.c[j] - along * d.c[j]; for (int k = 0; k < 3; k++) a[j * 3 + k] += (j == k) - d.c[j] * d.c[k]; }
         any = true;
     }
-    for (int j = 0; j < 3; j++) a[j * 4] += 1e-3;
+    if (!isnan(floor_)) {
+        const D3 up = wide(quat_turn(w->turn, v3(0.f, 0.f, 1.f)));
+        for (int j = 0; j < 3; j++) { b[j] += 1e3 * up.c[j] * (double)floor_ * w->size; for (int k = 0; k < 3; k++) a[j * 3 + k] += 1e3 * up.c[j] * up.c[k]; }
+        any = true;
+    }
+    for (int j = 0; j < 3; j++) a[j * 4] += isnan(floor_) ? 1e-3 : .2;
     if (!any || !knead_solved(a, b, 3, 1)) return false;
     *to = dadd(p, d3(b[0], b[1], b[2]));
     return true;
@@ -643,6 +685,7 @@ static bool finished(Mem *m, const Fit *g, const Way *w, const RoughAsk *a, cons
     for (int i = 0; i < 2; i++) {
         if (!begun(&f, m, &ask, g->eyes, seen, g->threads, why)) return false;
         for (size_t k = 0; k < f.seen.n; k++) AT(f.seen, k).out = AT(g->seen, k).out;
+        for (size_t k = 0; k < f.low.n; k++) AT(f.low, k) = AT(g->low, k) * ask.height / g->a->height, AT(f.foot, k) = AT(g->foot, k);
         l = first_way(&f, 0);
         l.turn = w->turn;
         downhill(&f, &l, &(How){.loose = LAST.loose, .firm = 1., .stiff = true}, 30);
@@ -666,15 +709,27 @@ static bool finished(Mem *m, const Fit *g, const Way *w, const RoughAsk *a, cons
     ask.pulls = (RoughPulls){0};
     ask.reach = 0.07f * f.tall;
     const Quat back = quat_inv(l.turn);
+    // Feet that stand; one far off the floor is lifted.
+    Floats under = {0};
+    const size_t foot = lowest_foot(&f, &at);
+    for (size_t i = 0; i < f.tree.places; i++) {
+        const float up = AT(f.foot, i) ? AT(at, i).c[2] - AT(f.low, i) - (AT(at, foot).c[2] - AT(f.low, foot)) : NAN;
+        PUSH(m, under, up < 0.03f * f.tall ? -up : NAN);
+        if (up >= 0.03f * f.tall) PUSH(m, out->lifted, AT(f.spots, i).name);
+    }
+    // The floor is in the middle of those, not at the lowest.
+    float middle_ = 0.f, stand_ = 0.f;
+    for (size_t i = 0; i < under.n; i++) if (!isnan(AT(under, i))) middle_ += AT(under, i), stand_ += 1.f;
+    for (size_t i = 0; i < under.n; i++) AT(under, i) -= middle_ / mostf(stand_, 1.f);
     for (size_t i = 0; i < f.tree.places; i++) {
         D3 to;
-        if (!goal(&f, &l, i, AT(at, i), &to)) continue;
+        if (!goal(&f, &l, i, AT(at, i), AT(under, i), &to)) continue;
         const V3 by = quat_turn(back, v3((float)(to.c[0] - laid(&f, &l, AT(at, i)).c[0]), (float)(to.c[1] - laid(&f, &l, AT(at, i)).c[1]), (float)(to.c[2] - laid(&f, &l, AT(at, i)).c[2])));
         PUSH(m, ask.pulls, ((RoughPull){AT(at, i), add(AT(at, i), by)}));
         // Its mirror image the same, as its own bone has it, where nobody sees that.
         const size_t twin = AT(f.tree.other, i), b = AT(f.tree.on, i);
         D3 none;
-        if (twin == i || twin == SIZE_MAX || goal(&f, &l, twin, AT(at, twin), &none)) continue;
+        if (twin == i || twin == SIZE_MAX || goal(&f, &l, twin, AT(at, twin), AT(under, twin), &none)) continue;
         const size_t b2 = AT(f.tree.on, twin);
         const V3 in = b == NO_BONE ? by : quat_turn(quat_inv(AT(bones, b).turn), by), other = v3(-in.c[0], in.c[1], in.c[2]);
         PUSH(m, ask.pulls, ((RoughPull){AT(at, twin), add(AT(at, twin), b2 == NO_BONE ? other : quat_turn(AT(bones, b2).turn, other))}));
@@ -694,6 +749,32 @@ static bool finished(Mem *m, const Fit *g, const Way *w, const RoughAsk *a, cons
     }
     out->mean = sum / most(n, 1.), out->metres = metres / most(n, 1.);
     qsort(out->offs.p, out->offs.n, sizeof *out->offs.p, worse);
+    // Joints that these points bend far, and the points next to each: up to three, the farthest first.
+    for (int k = 0; k < 3; k++) {
+        double top = 5.5;
+        RoughStrain is = {0};
+        for (size_t c = 0; c < g->bones.n; c++) {
+            const size_t b = AT(g->bones, c);
+            const Joint_ *j = g->tree.joint[b];
+            const V3 bent = turning(AT(w->bent, b));
+            const double much = sq_((double)dot(bent, AT(g->tree.axes, 3 * b)) / DEG / (double)j->bend) + sq_((double)dot(bent, AT(g->tree.axes, 3 * b + 1)) / DEG / (double)j->twist) + sq_((double)dot(bent, AT(g->tree.axes, 3 * b + 2)) / DEG / (double)j->aside);
+            bool had = false;
+            for (size_t i = 0; i < out->strained.n; i++) had |= !strcmp(AT(out->strained, i).bone, AT(g->names, b));
+            if (much > top && !had) top = much, is = (RoughStrain){.bone = rig_words(m, "%s", AT(g->names, b)), .degrees = (double)len(bent) / DEG};
+        }
+        if (!is.bone) break;
+        size_t near_[2] = {SIZE_MAX, SIZE_MAX};
+        for (size_t i = 0; i < f.seen.n; i++) {
+            size_t hops = 0, j = AT(f.tree.on, AT(f.seen, i).place);
+            while (j != NO_BONE && strcmp(AT(g->names, j), is.bone) != 0) j = AT(f.tree.up, j), hops++;
+            if (j == NO_BONE || AT(f.seen, i).out) continue;
+            const char *name = AT(f.spots, AT(f.seen, i).place).name;
+            if (is.by[0] && !strcmp(is.by[0], name)) continue;
+            if (hops < near_[0]) near_[1] = near_[0], is.by[1] = is.by[0], near_[0] = hops, is.by[0] = name;
+            else if (hops < near_[1]) near_[1] = hops, is.by[1] = name;
+        }
+        PUSH(m, out->strained, is);
+    }
     // Named on the side that looks away.
     size_t sided = 0;
     for (size_t i = 0; i < f.seen.n; i++) {

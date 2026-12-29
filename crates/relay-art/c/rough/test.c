@@ -4,6 +4,7 @@
 //   test one <threads> <kind> <pose>    one, by its number
 //   test odd <threads> <n>            n of them with sliders anywhere they may be, bones turned any way, words that are none
 //   test fit <threads> <from> <to>    forms bent in a way that is known, seen by made up photographs, one point of some read wrong: whether they are found again
+//   test ground <threads> <from> <to> feet read a little wrong still stand on one floor, legs that nothing is said of as in the stance; one held up is told
 //   test blind <threads> <n>          points and cameras that make no sense: told or fitted, never spoilt
 // Every kind: all 2 0 26, some four minutes for each six of them under the checkers. Here one of each maker.
 // run: say
@@ -14,6 +15,7 @@
 // run: all 1 25 26
 // run: odd 1 3
 // run: fit 2 0 8
+// run: ground 2 0 3
 // run: blind 2 6
 // threads: all 4 0 1
 // threads: fit 4 0 2
@@ -156,7 +158,7 @@ static void found(size_t i, unsigned threads) {
     for (size_t k = 0; k < fit.offs.n; k++) {
         const RoughOff *o = &AT(fit.offs, k);
         if (o->odd != (o->seen == spoilt)) wrong(&a, o->odd ? "a good point is taken for misread" : "a misread point is not found");
-        if (!o->odd) doubt(o->left < 3., &a, AT(seen, o->seen).name, o->left);
+        if (!o->odd) doubt(o->left < (strstr(AT(seen, o->seen).name, "paw") ? 5. : 3.), &a, AT(seen, o->seen).name, o->left);
         nums((const float[]){(float)o->px, (float)o->left}, 2);
     }
     // All of it, what nobody saw too, against the truth; which place it stands at as a whole one photograph hardly tells.
@@ -180,6 +182,54 @@ static void found(size_t i, unsigned threads) {
     doubt(least_ > .02f, &a, "the pull folds it", (double)least_);
     if (i % 3 == 0) made(&fit.ask, threads, false);
     if (getenv("SAY")) printf("%s %s: %.2f px, %.3f of its height off, least %.2f\n", a.kind, a.pose, fit.mean, off_, (double)least_);
+    mem_close(m);
+}
+/// A dog whose feet are read a little wrong, each its own way, and nothing named of its forelegs but the paws: it stands on one floor all the same, its legs as in its stance; then with one paw held up.
+static void grounded(size_t i, unsigned threads) {
+    static const struct { const char *pose; bool lifted; float turn; } ALL[] = {{"sit", false, -90.f}, {"stand", false, -75.f}, {"stand", true, -90.f}};
+    static const char *const NAMES[] = {"nose", "crown", "eye_r", "withers", "back", "croup", "tail", "belly", "paw_l", "paw_r", "hindpaw_l", "hindpaw_r", "knee_r", "hock_r"}, *const PAWS[] = {"paw_l", "paw_r", "hindpaw_l", "hindpaw_r"};
+    static const double WRONG_[4] = {9., -8., -9., 7.};
+    if (i >= sizeof ALL / sizeof *ALL) return;
+    Mem own, *m = &own;
+    mem_open(m);
+    RoughAsk a = {.kind = "hound", .part = "", .pose = ALL[i].pose, .like = "", .height = .6f}, ask = {.kind = "hound", .part = "", .pose = "stand", .like = ""};
+    if (ALL[i].lifted) { PUSH(m, a.turns, ((RoughTurn){"foreleg_upper_r", v3(-20.f, 0.f, 0.f)})); PUSH(m, a.turns, ((RoughTurn){"foreleg_lower_r", v3(-75.f, 0.f, 0.f)})); a.free = true; }
+    RoughSpots is = {0}, got = {0};
+    RoughEyes eyes = {0};
+    RoughSeens seen = {0};
+    RoughFit fit;
+    const char *why = "";
+    if (!rough_spots(m, &a, &is, &why)) { wrong(&a, why); mem_close(m); return; }
+    PUSH(m, eyes, eye_at((double)ALL[i].turn, .6));
+    for (size_t k = 0; k < is.n; k++) {
+        const char *name = AT(is, k).name;
+        double at[2];
+        bool named_ = ALL[i].lifted && (!strcmp(name, "elbow_r") || !strcmp(name, "wrist_r"));
+        for (size_t q = 0; q < sizeof NAMES / sizeof *NAMES; q++) named_ |= !strcmp(name, NAMES[q]);
+        if (!named_) continue;
+        onto(&AT(eyes, 0), wide(AT(is, k).at), at);
+        for (int q = 0; q < 4; q++) if (!strcmp(name, PAWS[q])) at[1] += WRONG_[q];
+        PUSH(m, seen, ((RoughSeen){name, 0, {at[0], at[1]}}));
+    }
+    if (!rough_fit(m, &ask, true, &eyes, &seen, threads, &fit, &why) || !rough_spots(m, &fit.ask, &got, &why)) { wrong(&a, why); mem_close(m); return; }
+    // The feet as they are once it is pulled, in the photograph's metres.
+    const Xf lies = xf_at(fit.at, fit.turn);
+    float low = 1e9f, high = -1e9f;
+    for (size_t k = 0; k < got.n; k++) for (int q = 0; q < 4; q++) if (!strcmp(AT(got, k).name, PAWS[q]) && !(ALL[i].lifted && q == 1)) { const float z = AT(got, k).at.c[2]; low = leastf(low, z), high = mostf(high, z); }
+    doubt(high - low < .006f * fit.ask.height, &a, "of its height lie its feet apart", (double)((high - low) / fit.ask.height));
+    doubt(fabs(xf_point(&lies, v3(0.f, 0.f, 1.f)).c[2] - xf_point(&lies, v3(0.f, 0.f, 0.f)).c[2] - 1.f) < .02f, &a, "it leans", fit.turn.c[0]);
+    if (!ALL[i].lifted) for (size_t k = 0; k < fit.ask.turns.n; k++) { const RoughTurn *t = &AT(fit.ask.turns, k); if (strstr(t->bone, "foreleg") || strstr(t->bone, "forefoot") || strstr(t->bone, "foretoe")) doubt(len(t->by) < 16.f, &a, t->bone, (double)len(t->by)); }
+    if (fit.lifted.n != ALL[i].lifted || (fit.lifted.n && strcmp(AT(fit.lifted, 0), "paw_r") != 0)) wrong(&a, "the paw that is held up is not told, or another is");
+    nums(&low, 1); nums(&high, 1);
+    // A wrist named where it cannot be is told by its name, as misread or by the joint that it bends far.
+    if (!i) {
+        for (size_t k = 0; k < got.n; k++) if (!strcmp(AT(is, k).name, "wrist_r") || !strcmp(AT(is, k).name, "elbow_r")) { double at[2]; onto(&AT(eyes, 0), wide(AT(is, k).at), at); if (AT(is, k).name[0] == 'w') at[0] -= 150., at[1] -= 90.; PUSH(m, seen, ((RoughSeen){AT(is, k).name, 0, {at[0], at[1]}})); }
+        if (!rough_fit(m, &ask, true, &eyes, &seen, threads, &fit, &why)) wrong(&a, why);
+        bool told_ = false;
+        for (size_t k = 0; k < fit.offs.n; k++) told_ |= AT(fit.offs, k).odd && !strcmp(AT(seen, AT(fit.offs, k).seen).name, "wrist_r");
+        for (size_t k = 0; k < fit.strained.n; k++) for (int q = 0; q < 2; q++) told_ |= AT(fit.strained, k).by[q] && !strcmp(AT(fit.strained, k).by[q], "wrist_r");
+        if (!told_) wrong(&a, "a wrist that folds the leg is not told");
+    }
     mem_close(m);
 }
 static void blind(unsigned threads) {
@@ -236,6 +286,7 @@ int main(int n, char **v) {
         for (int j = 0; j < 7; j++) { RoughSpots at = {0}; const char *why = NULL; if (rough_spots(m, &no[j], &at, &why) || !why) wrong(&no[j], "taken, though it is no form"); }
     }
     else if (!strcmp(v[1], "fit") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) found((size_t)i, threads);
+    else if (!strcmp(v[1], "ground") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) grounded((size_t)i, threads);
     else if (!strcmp(v[1], "blind") && n > 3) for (; many < atoi(v[3]); many++) blind(threads);
     mem_close(m);
     printf("%d made, %d wrong, %016llx\n", many, bad, (unsigned long long)sum);
