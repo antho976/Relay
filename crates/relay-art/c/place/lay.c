@@ -164,7 +164,7 @@ static bool row_puts(Laying *l, const RPlaceRow *r, Doings *out) {
                 s += most(r->every.is ? r->every.v : w + r->gap, 0.05);
             }
             p.rot = d3(0., 0., yaw);
-            PUSH(m, *out, (Doing){{.is = PLACE_ITEM_PUT, .put = p}, false});
+            PUSH(m, *out, (Doing){{.is = PLACE_ITEM_PUT, .put = p}, false, false});
             count++;
             last = k;
         }
@@ -651,7 +651,7 @@ static bool laid_in(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid
         out->eye = d3(e->at.c[0], e->at.c[1], up);
         out->look = d3(e->look.c[0], e->look.c[1], e->look_z.is ? e->look_z.v : up);
     }
-    for (size_t i = 0; i < p->items.n; i++) if (p->items.p[i].is == PLACE_ITEM_ROW) { if (!row_puts(l, &p->items.p[i].row, &items)) return false; } else if (p->items.p[i].is == PLACE_ITEM_TOWN) { if (!town_puts(l, &p->items.p[i].town, &items)) return false; } else PUSH(m, items, (Doing){p->items.p[i], true});
+    for (size_t i = 0; i < p->items.n; i++) if (p->items.p[i].is == PLACE_ITEM_ROW) { if (!row_puts(l, &p->items.p[i].row, &items)) return false; } else if (p->items.p[i].is == PLACE_ITEM_TOWN) { if (!town_puts(l, &p->items.p[i].town, &items)) return false; } else PUSH(m, items, (Doing){p->items.p[i], true, false});
     for (size_t i = 0; i < items.n; i++) {
         const RPlaceItem *t = &items.p[i].is;
         if (t->is == PLACE_ITEM_PUT) {

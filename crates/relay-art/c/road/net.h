@@ -10,7 +10,8 @@ typedef enum { ROAD_NO_BRIDGE, ROAD_STONE, ROAD_WOOD, ROAD_BEAM, ROAD_TRUSS, ROA
 typedef struct { float from, to; } RoadSpan;
 LIST(RoadSpan, RoadSpans);
 /// A way from one knot to the next, or to where it ends (`knot` -1): a place each `step` metres, how high its middle lies there and how much
-/// it rises to its left a metre. Its own surface goes from `cut[0]` metres on to `cut[1]` before its end: what is left out there is the knot's.
+/// it rises to its left a metre. Its own surface goes from `cut[0]` metres on to `cut[1]` before its end: what is left out there is the knot's, or where
+/// there is none, as of a railway that branches off another, lies under that one.
 typedef struct {
     V2s p;
     Floats z, bank;

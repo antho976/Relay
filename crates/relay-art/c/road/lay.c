@@ -152,8 +152,11 @@ static Row barred(Lay *l, const RoadWay *w, float s) {
     return n;
 }
 static bool bare_over(const RoadWay *w) { return w->bridge == ROAD_WOOD || (w->is == ROAD_RAIL && w->bridge != ROAD_STONE); }     // its planks are what one goes on
+/// Where a way's own surface begins and ends. One of rails that branches off another has its own as soon as it is `by` of the way clear of that.
+static void own_of(const RoadWay *w, float by, float *a, float *b) { *a = w->cut[0] * (w->knot[0] >= 0 ? 1.f : by); *b = lane_long(w) - w->cut[1] * (w->knot[1] >= 0 ? 1.f : by); }
 static void lay_way(Lay *l, const RoadNet *net, const RoadWay *w) {
-    Mem *m = l->m; const float all = lane_long(w), a = w->knot[0] >= 0 ? w->cut[0] : 0.f, b = all - (w->knot[1] >= 0 ? w->cut[1] : 0.f); const bool rough = !road_paved(w->is) && w->is != ROAD_RAIL;
+    Mem *m = l->m; float a, b; const bool rough = !road_paved(w->is) && w->is != ROAD_RAIL;
+    own_of(w, 0.1f, &a, &b);
     if (b - a < 0.05f) return;
     // In pieces: on the ground, and on each bridge.
     typedef struct { float from, to; bool over; } Piece;
@@ -387,25 +390,17 @@ static void one_rail(Lay *l, const D3 *at, const V2 *on, size_t n, double x0) {
 }
 #define GAUGE 0.7535                        // half of what is between the middles of two rails
 static void rails(Lay *l, Site *q, const RoadWay *w) {
-    const float all = lane_long(w), a = w->knot[0] >= 0 ? w->cut[0] : 0.f, b = all - (w->knot[1] >= 0 ? w->cut[1] : 0.f); const Floats s = stops(l->m, w, a, b, l->level > 2 ? 12.f : l->level ? 6.f : 3.f); LIST(D3, Ats); Ats at = {0}; V2s on = {0}; const Cut old = {.bevel = l->level ? 0. : 0.012, .rough = 0.006, .grain = 1, .knock = 0.03};
+    float a, b;
+    own_of(w, 0.25f, &a, &b);
+    const Floats s = stops(l->m, w, a, b, l->level > 2 ? 12.f : l->level ? 6.f : 3.f); LIST(D3, Ats); Ats at = {0}; V2s on = {0}; const Cut old = {.bevel = l->level ? 0. : 0.012, .rough = 0.006, .grain = 1, .knock = 0.03};
     for (size_t i = 0; i < s.n; i++) { PUSH(l->m, at, lane_at(w, (double)s.p[i], 0., 0.)); PUSH(l->m, on, lane_on(w, s.p[i])); }
     for (int e = -1; e < 2; e += 2) one_rail(l, at.p, on.p, at.n, (double)e * GAUGE);
     // As many as there are of them, whatever is near: they are what tells a railway from afar.
+    own_of(w, 0.55f, &a, &b);
     const size_t n = place((double)((b - a) / 0.62f)), each = l->level > 2 ? 2 : 1;
     for (size_t i = 0; i < n; i += each) {
         const double x = (double)a + ((double)i + 0.5) * 0.62; const Along k = {w, x, false}; const double off = FROM(q->d, -0.03, 0.03), skew = FROM(q->d, -0.008, 0.008);
         site_block(q, R_SLEEPER, d3(-0.125 + skew, -1.28 + off, lane_over(w, (float)x) && bare_over(w) ? -0.42 : -0.36), d3(0.125 + skew, 1.28 + off, -0.152), &old, MAP(site_along, k));
-    }
-}
-/// Where two railways join: the rails of each pair that go on into one another.
-static void switched(Lay *l, const RoadNet *net, size_t at) {
-    const RoadKnot *k = &AT(net->knots, at);
-    for (size_t i = 0; i < k->arms.n; i++) for (size_t j = i + 1; j < k->arms.n; j++) {
-        const Arm a = lane_arm(net, k->arms.p[i]), b = lane_arm(net, k->arms.p[j]); D3 p[13]; V2 on[13];
-        if (!goes_on(&a, &b)) continue;
-        for (int t = 0; t < 13; t++) p[t] = lane_corner(lane_mouth(&a, 0., 0.), uv2(-a.on.c[0], -a.on.c[1]), lane_mouth(&b, 0., 0.), b.on, t / 12.);
-        for (int t = 0; t < 13; t++) { const D3 d = dsub(p[t < 12 ? t + 1 : 12], p[t ? t - 1 : 0]); const double n = most(hypot(d.c[0], d.c[1]), 1e-9); on[t] = t == 0 ? uv2(-a.on.c[0], -a.on.c[1]) : t == 12 ? b.on : uv2((float)(d.c[0] / n), (float)(d.c[1] / n)); }
-        for (int e = -1; e < 2; e += 2) one_rail(l, p, on, 13, (double)e * GAUGE);
     }
 }
 
@@ -421,7 +416,7 @@ Why road_mesh(Mem *m, const RRoadwork *of, uint8_t part, uint8_t level, const Wo
         if (w->is == ROAD_RAIL) rails(&l, &q, w);
         for (size_t k = 0; k < w->over.n; k++) road_bridge(&q, w, w->over.p[k]);
     }
-    for (size_t i = 0; i < net->knots.n; i++) { if (net->knots.p[i].rim.n) lay_square(&l, net, i); else { lay_knot(&l, net, i); if (net->knots.p[i].is == ROAD_RAIL) switched(&l, net, i); } }
+    for (size_t i = 0; i < net->knots.n; i++) { if (net->knots.p[i].rim.n) lay_square(&l, net, i); else lay_knot(&l, net, i); }
     *out = mason_lent(&q.w, part);
     if (l.tris.n) {
         sheet = mesh_of_tris(&own, l.p, l.tris);

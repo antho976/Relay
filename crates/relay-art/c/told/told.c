@@ -105,6 +105,9 @@ static const char covers_[] = {
 static const char water_[] = {
 #embed "water.txt"
 };
+static const char roads_[] = {
+#embed "roads.txt"
+};
 static const char buildings_[] = {
 #embed "buildings.txt"
 };
@@ -172,6 +175,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"materials", {materials_, sizeof materials_}}, {"material", {materials_, sizeof materials_}}, {"look", {materials_, sizeof materials_}}, {"looks", {materials_, sizeof materials_}},
     {"covers", {covers_, sizeof covers_}}, {"cover", {covers_, sizeof covers_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
+    {"roads", {roads_, sizeof roads_}}, {"road", {roads_, sizeof roads_}}, {"bridge", {roads_, sizeof roads_}}, {"bridges", {roads_, sizeof roads_}}, {"town", {roads_, sizeof roads_}}, {"towns", {roads_, sizeof roads_}}, {"railway", {roads_, sizeof roads_}},
     {"buildings", {buildings_, sizeof buildings_}}, {"building", {buildings_, sizeof buildings_}}, {"ruins", {buildings_, sizeof buildings_}}, {"gothic", {buildings_, sizeof buildings_}},
     {"places", {places_, sizeof places_}}, {"place", {places_, sizeof places_}}, {"scene", {places_, sizeof places_}}, {"scenery", {places_, sizeof places_}},
     {"sky", {sky_, sizeof sky_}}, {"skies", {sky_, sizeof sky_}}, {"air", {sky_, sizeof sky_}}, {"clouds", {sky_, sizeof sky_}},

@@ -4,11 +4,11 @@
 #include "road/road.h"
 
 /// One line of the recipe's, whole. `g`: how high the ground is under it; `need`: how high it must lie at least, over water.
-typedef struct { const RRoad *said; uint32_t is, of, seed; RoadBridge bridge; D2s raw; V2s p; Floats z, g, need; float step, half, walk, plots, high; bool closed; } Line;
+typedef struct { const RRoad *said; uint32_t is, of, seed; RoadBridge bridge; D2s raw; V2s p; Floats z, g, need; float step, half, walk, plots, high, trim[2]; bool closed; } Line;
 LIST(Line, Lines);
 typedef struct { size_t line; float s; } Entry;
 LIST(Entry, Entries);
-/// Where some of them meet. `cross`: a railway and a road, neither of which ends there.
+/// Where some of them meet. `cross`: one of them is a railway, and what lies there is laid through: a road over it, or its rails through those of another.
 typedef struct { V2 at; Entries in; float z; bool square, cross; V2s rim; uint32_t is; float half; } Meet;
 LIST(Meet, Meets);
 typedef struct { Mem *m; const Ground *g; Lines lines; Meets meets; float land; } Plan;      // `land`: half its width
@@ -119,7 +119,8 @@ static D2s found(Plan *q, const Line *l) {
     for (size_t i = 0; i < n * n; i++) {
         const V2 p = uv2((float)(i % n) * cell - half, (float)(i / n) * cell - half); float z, w;
         h.p[i] = terra_at(g, (double)p.c[0], (double)p.c[1]);
-        wet.p[i] = g->wet.n && watered(g, p, cell * 0.3f, &z, &w) ? 1.f : 0.f;
+        // It goes over water where that is soonest over, and else keeps off its banks.
+        wet.p[i] = !g->wet.n ? 1.f : watered(g, p, cell * 0.3f, &z, &w) ? 7.f : watered(g, p, l->half + 4.f, &z, &w) ? 2.5f : 1.f;
     }
     PUSH(q->m, out, l->raw.p[0]);
     for (size_t leg = 0; leg + 1 < l->raw.n; leg++) {
@@ -138,7 +139,7 @@ static D2s found(Plan *q, const Line *l) {
                 if (x < 1 || y < 1 || x >= (ptrdiff_t)n - 1 || y >= (ptrdiff_t)n - 1) continue;
                 const size_t j = (size_t)y * n + (size_t)x; const float far = cell * hypotf((float)GO[k][0], (float)GO[k][1]), up = fabsf(h.p[j] - h.p[i]) / far / steep;
                 // A little up is nothing; as steep as it may be costs three times the way, and what is steeper must be cut out of the hill.
-                const float c = cost.p[i] + far * (1.f + 2.f * up * up + (up > 1.f ? 14.f * (up - 1.f) : 0.f)) * (wet.p[j] > 0.f ? 7.f : 1.f);
+                const float c = cost.p[i] + far * (1.f + 2.f * up * up + (up > 1.f ? 14.f * (up - 1.f) : 0.f)) * wet.p[j];
                 if (c >= cost.p[j]) continue;
                 cost.p[j] = c; from.p[j] = (uint32_t)i;
                 memcpy(&bits, &c, 4);
@@ -183,7 +184,7 @@ static void enters(Plan *q, Meet *k, size_t line, float s) {
     if (!k->square) k->half = mostf(k->half, l->half);
 }
 static void meet_at(Plan *q, V2 at, size_t a, float sa, size_t b, float sb) {
-    const Line *x = &AT(q->lines, a), *y = &AT(q->lines, b); const bool cross = (x->is == ROAD_RAIL) != (y->is == ROAD_RAIL); Meet *to = NULL;
+    const Line *x = &AT(q->lines, a), *y = &AT(q->lines, b); const bool cross = x->is == ROAD_RAIL || y->is == ROAD_RAIL; Meet *to = NULL;
     for (size_t i = 0; i < q->meets.n && !to; i++) {
         Meet *k = &q->meets.p[i];
         if (k->cross == cross && (k->square ? lane_holds(k->rim, at.c[0], at.c[1]) : apart(k->at, at) < (mostf(k->half, mostf(x->half, y->half)) + leastf(x->half, y->half)) * 1.3f + 1.f)) to = k;
@@ -287,7 +288,7 @@ static void joined(Plan *q) {
     for (size_t i = 0; i < n; i++) if (q->lines.p[i].closed && meets(&q->lines.p[i])) {
         const Line *l = &q->lines.p[i]; bool there = false;
         for (size_t k = 0; k < q->meets.n && !there; k++) if (apart(q->meets.p[k].at, l->p.p[0]) < l->half * 2.f + 1.f && !q->meets.p[k].cross) { there = true; enters(q, &q->meets.p[k], i, 0.f); enters(q, &q->meets.p[k], i, long_of(l)); }
-        if (!there) { PUSH(q->m, q->meets, (Meet){.at = l->p.p[0], .is = l->is, .half = l->half}); PUSH(q->m, LAST(q->meets).in, (Entry){i, 0.f}); PUSH(q->m, LAST(q->meets).in, (Entry){i, long_of(l)}); }
+        if (!there) { PUSH(q->m, q->meets, (Meet){.at = l->p.p[0], .is = l->is, .half = l->half, .cross = l->is == ROAD_RAIL}); PUSH(q->m, LAST(q->meets).in, (Entry){i, 0.f}); PUSH(q->m, LAST(q->meets).in, (Entry){i, long_of(l)}); }
     }
 }
 
@@ -372,6 +373,29 @@ static void heights(Plan *q) {
             if (turn < 6) { const float most_ = (float)KIND(l).grade * 0.92f * l->step; smoothed(m, l->z, place((double)((float)KIND(l).ease * 0.12f / l->step)), 1); graded(m, l->z, most_); lifted(m, l, most_); }
         }
     }
+    // Over a railway it lies as the rails do, from one side of them to the other, and they stand out of it by a finger.
+    for (size_t k = 0; k < q->meets.n; k++) {
+        const Meet *x = &q->meets.p[k]; const Line *r = NULL; float at = 0.f;
+        if (!x->cross) continue;
+        for (size_t i = 0; i < x->in.n; i++) if (q->lines.p[x->in.p[i].line].is == ROAD_RAIL) { r = &q->lines.p[x->in.p[i].line]; at = x->in.p[i].s; }
+        if (!r) continue;
+        const V2 a = line_at(r, at - 1.f), b = line_at(r, at + 1.f); const float z = value_at(r, r->z, at), rise = (value_at(r, r->z, at + 1.f) - value_at(r, r->z, at - 1.f)) * 0.5f;
+        for (size_t i = 0; i < x->in.n; i++) {
+            Line *l = &q->lines.p[x->in.p[i].line]; const float s0 = x->in.p[i].s;
+            if (l == r) continue;
+            if (l->is == ROAD_RAIL) {
+                // So do those that branch off it, until they are clear of it.
+                for (int way = -1; way < 2; way += 2) for (ptrdiff_t j = (ptrdiff_t)lower_n(place((double)(s0 / l->step)), l->z.n - 1) + (way > 0); j >= 0 && j < (ptrdiff_t)l->z.n; j += way) {
+                    float d; const float on = nearest_on(r, l->p.p[j], &d), t = 1.f - grid_smoothstep(3.f, 14.f, d);
+                    if (t <= 0.f) break;
+                    l->z.p[j] += (value_at(r, r->z, on) - l->z.p[j]) * t;
+                }
+                continue;
+            }
+            const V2 c = line_at(l, s0 - 1.f), d = line_at(l, s0 + 1.f); const float n = mostf(apart(a, b) * apart(c, d), 1e-4f), along = ((b.c[0] - a.c[0]) * (d.c[0] - c.c[0]) + (b.c[1] - a.c[1]) * (d.c[1] - c.c[1])) / n, low = 0.02f + (road_paved(l->is) && l->is != ROAD_LANE ? 0.028f * l->half : 0.01f), flat = (r->half + 0.3f + l->half * fabsf(along)) / sqrtf(mostf(1.f - along * along, 0.1f));
+            for (size_t j = 0; j < l->z.n; j++) { const float s = (float)j * l->step - s0, t = 1.f - grid_smoothstep(flat, flat + 8.f, fabsf(s)); if (t > 0.f) l->z.p[j] += (z - low + rise * along * s - l->z.p[j]) * t; }
+        }
+    }
 }
 
 // ---- ways and knots
@@ -399,6 +423,7 @@ static void split(Plan *q, RoadNet *net) {
             const size_t n = upper_n(place((double)roundf((b - a) / l->step)), 2); const float step = (b - a) / (float)n;
             RoadWay w = {.step = step, .half = l->half, .walk = l->walk, .plots = l->plots, .high = l->high, .is = l->is, .bridge = l->bridge, .seed = l->seed + (uint32_t)j * 131, .of = l->of, .knot = {(int32_t)of.p[j], (int32_t)of.p[j + 1]}};
             for (size_t k = 0; k <= n; k++) PUSH(m, w.p, line_at(l, a + step * (float)k));
+            for (int e = 0; e < 2; e++) if (w.knot[e] < 0 && j + (e ? 2 : 0) == (e ? at.n : 0)) w.cut[e] = l->trim[e];
             w.z = cut_from(m, l, l->z, a, step, n + 1);
             floats_to(m, &w.bank, n + 1, 0.f);
             for (int e = 0; e < 2; e++) if (w.knot[e] >= 0) PUSH(m, AT(net->knots, w.knot[e]).arms, (uint32_t)net->ways.n * 2 + (uint32_t)e);
@@ -528,6 +553,34 @@ static Why inside(Plan *q, const Line *l) {
         return wild_why(q->m, "a %s at (%s, %s) is off the land, which goes %s metres each way from its middle", KIND(l).name, wild_shown(q->m, l->raw.p[i].c[0]), wild_shown(q->m, l->raw.p[i].c[1]), wild_shownf(q->m, q->land));
     return NULL;
 }
+/// A railway that begins or ends on another leaves it the way that one goes: nothing on rails turns a corner.
+static void branched(Plan *q, Line *l) {
+    for (int e = 0; e < 2; e++) {
+        const D2 p = e ? LAST(l->raw) : l->raw.p[0], to = l->raw.p[e ? l->raw.n - 2 : 1]; double best = 3.; D2 on = d2(0., 0.), at = p;
+        for (size_t i = 0; i < q->lines.n; i++) {
+            const Line *o = &q->lines.p[i];
+            if (o->is != ROAD_RAIL) continue;
+            for (size_t k = 0; k + 1 < o->p.n; k++) {
+                const V2 a = o->p.p[k], b = o->p.p[k + 1]; const double x = (double)(b.c[0] - a.c[0]), y = (double)(b.c[1] - a.c[1]), n = most(hypot(x, y), 1e-6), t = within(((p.c[0] - (double)a.c[0]) * x + (p.c[1] - (double)a.c[1]) * y) / (n * n), 0., 1.), far = hypot(p.c[0] - (double)a.c[0] - x * t, p.c[1] - (double)a.c[1] - y * t);
+                if (far < best) { best = far; on = d2(x / n, y / n); at = d2((double)a.c[0] + x * t, (double)a.c[1] + y * t); }
+            }
+        }
+        const double x = to.c[0] - p.c[0], y = to.c[1] - p.c[1], n = most(hypot(x, y), 1e-6), along = (on.c[0] * x + on.c[1] * y) / n, far = least(26., n * 0.4) * (along < 0. ? -1. : 1.);
+        if (best >= 3. || fabs(along) < 0.5) continue;
+        D2s raw = {0}; const D2 out = d2(at.c[0] + on.c[0] * far, at.c[1] + on.c[1] * far); const bool bent = fabs(along) < 0.995;
+        for (size_t i = 0; i < l->raw.n; i++) { const bool end = i == (e ? l->raw.n - 1 : 0); if (e && end && bent) PUSH(q->m, raw, out); PUSH(q->m, raw, end ? at : l->raw.p[i]); if (!e && end && bent) PUSH(q->m, raw, out); }
+        l->raw = raw;
+    }
+}
+/// How far along each end of a railway what lies under its rails is that of the one it branches from.
+static void trimmed(Plan *q) {
+    for (size_t k = 0; k < q->meets.n; k++) for (size_t i = 0; i < q->meets.p[k].in.n; i++) for (size_t j = 0; j < q->meets.p[k].in.n; j++) {
+        const Entry a = q->meets.p[k].in.p[i], b = q->meets.p[k].in.p[j]; Line *l = &q->lines.p[a.line]; const Line *o = &q->lines.p[b.line]; const float all = long_of(l); const bool end = a.s > all * 0.5f; float s = 0.f, d;
+        if (l == o || l->is != ROAD_RAIL || o->is != ROAD_RAIL || (end ? all - a.s : a.s) > 1.f || (b.s < 1.f || b.s > long_of(o) - 1.f)) continue;
+        for (; s < all * 0.8f; s += 0.5f) { nearest_on(o, line_at(l, end ? all - s : s), &d); if (d > 1.5f) break; }
+        l->trim[end] = s;
+    }
+}
 Why road_plan(Mem *m, const RRoads *said, const Ground *g, uint32_t seed, RoadNet *out) {
     Mem own; Why why = NULL; RoadNet net = {0};
     mem_open(&own);
@@ -543,12 +596,14 @@ Why road_plan(Mem *m, const RRoads *said, const Ground *g, uint32_t seed, RoadNe
         if (l.raw.n < 2) { why = wild_why(&own, "a %s goes through two places or more", road_kinds[l.is].name); break; }
         l.closed = l.raw.n > 3 && hypot(l.raw.p[0].c[0] - LAST(l.raw).c[0], l.raw.p[0].c[1] - LAST(l.raw).c[1]) < 0.5;
         if (r->find) l.raw = found(&q, &l);
+        if (l.is == ROAD_RAIL && !l.closed) branched(&q, &l);
         curved(&q, &l);
         if (long_of(&l) < 1.f) { why = wild_why(&own, "a %s only %.2f metres long", road_kinds[l.is].name, (double)long_of(&l)); break; }
         PUSH(&own, q.lines, l);
     }
     if (!why) {
         joined(&q);
+        trimmed(&q);
         heights(&q);
         split(&q, &net);
         for (size_t k = 0; k < net.knots.n; k++) turned(&own, &net, &net.knots.p[k]);

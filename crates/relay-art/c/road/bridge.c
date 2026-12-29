@@ -156,7 +156,7 @@ static void guard(const Span_ *s, double y, double a, double b) {
         site_block(s->q, R_IRON, d3(x - 0.04, at - 0.045, 0.1), d3(x + 0.04, at + 0.045, 1.08), &c, (Map){site_along, &s->on});
         if (s->level < 2) site_block(s->q, R_IRON, d3(x - 0.09, at - 0.09, 0.19), d3(x + 0.09, at + 0.09, 0.215), &c, (Map){site_along, &s->on});
         if (i == n) continue;
-        for (int k = 0; k < 3; k++) bar(s, R_IRON, d3(x, at, 1.06 - 0.33 * k), d3(next, at, 1.06 - 0.33 * k), k ? 0.05 : 0.09, k ? 0.05 : 0.06, &c);
+        for (int k = 0; k < 3; k++) bar(s, R_IRON, d3(x + 5e-4, at, 1.06 - 0.33 * k), d3(next - 5e-4, at, 1.06 - 0.33 * k), k ? 0.05 : 0.09, k ? 0.05 : 0.06, &c);
     }
 }
 static void slabbed(const Span_ *s) {
@@ -179,11 +179,11 @@ static void trussed(const Span_ *s) {
             const double y = e * side;
             for (size_t i = 0; i < panels; i++) {
                 const double x = a + p * (double)i;
-                bar(s, R_IRON, d3(x, y, bottom), d3(x + p, y, bottom), chord * 0.8, chord, &c);
+                bar(s, R_IRON, d3(x + 5e-4, y, bottom), d3(x + p - 5e-4, y, bottom), chord * 0.8, chord, &c);
                 // Up to the middle and down again: what leans out carries, and what stands holds it.
                 const bool up = i % 2 == 0;
                 bar(s, R_IRON, d3(x, y, up ? bottom : top), d3(x + p, y, up ? top : bottom), (i == 0 || i + 1 == panels ? chord : arm) * 0.8, i == 0 || i + 1 == panels ? chord : arm, &c);
-                if (i && i + 1 < panels) bar(s, R_IRON, d3(x, y, top), d3(x + p, y, top), chord * 0.8, chord, &c);
+                if (i && i + 1 < panels) bar(s, R_IRON, d3(x + 5e-4, y, top), d3(x + p - 5e-4, y, top), chord * 0.8, chord, &c);
                 if (i && s->level < 3) bar(s, R_IRON, d3(x, y, bottom), d3(x, y, top), arm * 0.5, arm * 0.7, &c);
             }
             // Plates where they meet, and their rivets.

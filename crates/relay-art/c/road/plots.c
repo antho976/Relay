@@ -99,7 +99,11 @@ static void housed(Plots *q, const Line *l, const RoadFeet *of, double gap) {
             const D2 mid = d2(a.c[0] + x.c[0] * w / 2., a.c[1] + x.c[1] * w / 2.); const Taken take = {d2(mid.c[0] + in.c[0] * (back + deep / 2.), mid.c[1] + in.c[1] * (back + deep / 2.)), x, d2(w / 2. - 0.02, deep / 2.)};
             if (fabs(a.c[2] - b.c[2]) > 1.1 || !sound(q, &take, z)) continue;
             const double shift = -(f->left + f->right) / 2., out = back + f->front;
-            PUSH(q->m, q->out, (RoadSpot){ROAD_HOUSES, (uint32_t)k, d3(mid.c[0] + in.c[0] * out + x.c[0] * shift, mid.c[1] + in.c[1] * out + x.c[1] * shift, least(least(a.c[2], b.c[2]) + 0.06, z)), atan2(x.c[1], x.c[0]) * 180. / PI64});
+            // Nowhere over the ground, but its doorstep no lower than a step under the street.
+            double foot = least(least(a.c[2], b.c[2]) + 0.06, z); const double lowest = foot - 0.3;
+            for (int e = 0; e < 9; e++) { const double p = take.half.c[0] * (e % 3 - 1), r = take.half.c[1] * (e / 3 - 1); foot = least(foot, (double)terra_at(q->g, take.mid.c[0] + x.c[0] * p - x.c[1] * r, take.mid.c[1] + x.c[1] * p + x.c[0] * r) + 0.02); }
+            foot = most(foot, lowest);
+            PUSH(q->m, q->out, (RoadSpot){ROAD_HOUSES, (uint32_t)k, d3(mid.c[0] + in.c[0] * out + x.c[0] * shift, mid.c[1] + in.c[1] * out + x.c[1] * shift, foot), atan2(x.c[1], x.c[0]) * 180. / PI64});
             PUSH(q->m, q->taken, take);
             last = k; s += u + gap; put = true;
         }

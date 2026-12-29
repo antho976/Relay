@@ -1,5 +1,5 @@
 // What stands along a line and is not gone on: a wall laid without mortar, a fence of posts and rails, and the wall that holds a bank. They follow
-// the ground as it lies, and leave off where a road goes through.
+// the ground as it lies, and leave off where a road or a stream goes through.
 #include "road/road.h"
 
 /// Whether a road, a square or what is beside them is there.
@@ -14,11 +14,16 @@ static bool taken(const RoadNet *net, V2 p, float by) {
     for (size_t i = 0; i < net->knots.n; i++) if (net->knots.p[i].rim.n && lane_holds(net->knots.p[i].rim, p.c[0], p.c[1])) return true;
     return false;
 }
+/// Whether it would stand in water.
+static bool in_water(const Ground *g, V2 p) {
+    const float half = g->step * (float)(g->n - 1) / 2.f; const size_t x = lower_n(place((double)((p.c[0] + half) / g->step + 0.5f)), g->n - 1), y = lower_n(place((double)((p.c[1] + half) / g->step + 0.5f)), g->n - 1);
+    return g->wet.n && AT(g->wet, y * g->n + x) > 0.6f;
+}
 /// What is left of it.
 static D2s left_of(Mem *m, const Site *q, const RoadWay *w, float by) {
     D2s o = {0}; const float all = lane_long(w); const size_t n = upper_n(place((double)(all / 0.3f)), 2); bool in = false;
     for (size_t i = 0; i <= n; i++) {
-        const float s = all * (float)i / (float)n; const bool free_ = !taken(q->net, lane_place(w, s), by);
+        const float s = all * (float)i / (float)n; const V2 p = lane_place(w, s); const bool free_ = !taken(q->net, p, by) && (w->is == ROAD_BANK || !in_water(q->g, p));
         if (free_ && !in) PUSH(m, o, d2((double)s, (double)s));
         if (free_) LAST(o).c[1] = (double)s;
         in = free_;
@@ -97,7 +102,7 @@ static void banked(Site *q, const RoadWay *w, const D2s *runs) {
             const double x0 = a + (b - a) * (double)k / (double)n, x1 = a + (b - a) * (double)(k + 1) / (double)n; double low = -high - 0.5;
             // As deep as the ground before it goes.
             for (int j = 0; j < 3; j++) { const D3 p = site_along(&on, d3(x0 + (x1 - x0) * j / 2., -t - 0.4, 0.)); low = least(low, (double)terra_at(q->g, p.c[0], p.c[1]) - p.c[2] - 0.4); }
-            const D2s side = D2S(d2(x0, low), d2(x1, low), d2(x1, -0.16), d2(x0, -0.16));
+            const double y0 = x0 + (k ? 5e-4 : 0.), y1 = x1 - (k + 1 < n ? 5e-4 : 0.); const D2s side = D2S(d2(y0, low), d2(y1, low), d2(y1, -0.16), d2(y0, -0.16));
             site_slab(q, R_MASONRY, &side, 1, -t, t * 0.6, at);
         }
         for (double x = a; x < b - 0.05;) {
