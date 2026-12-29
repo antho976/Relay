@@ -77,6 +77,7 @@ RTexts stead_asks(Mem *m, const RPlace *p) {
         if (t->is == PLACE_ITEM_PUT) PUSH(m, o, t->put.mesh);
         else if (t->is == PLACE_ITEM_ROW) for (size_t k = 0; k < t->row.things.n; k++) PUSH(m, o, t->row.things.p[k]);
         else if (t->is == PLACE_ITEM_STREW) for (size_t k = 0; k < t->strew.things.n; k++) PUSH(m, o, t->strew.things.p[k].a);
+        else if (t->is == PLACE_ITEM_TOWN) { const RTexts *all[4] = {&t->town.houses, &t->town.lamps, &t->town.trees, &t->town.signs}; for (int j = 0; j < 4; j++) for (size_t k = 0; k < all[j]->n; k++) PUSH(m, o, all[j]->p[k]); }
     }
     return o;
 }
@@ -614,7 +615,7 @@ void stead_grow(Star *s) {
         RStrew *t = &said.p[i];
         if (!t->n.is) t->per *= p->wild;
         t->span = span;
-        if (marks.paths.n) PUSH(n->m, t->off, (RTextReal){recipe_words("path"), 0.2});
+        if (marks.paths.n || marks.roads.n) PUSH(n->m, t->off, (RTextReal){recipe_words("path"), 0.2});
         // On the shore its own stones lie, and into the water; the turf stops short of it.
         if (wet(&marks) && i < dry) PUSH(n->m, t->off, (RTextReal){recipe_words("water"), shore(&marks) * (i == 0 ? 0.32 : 0.25)});
         for (size_t k = 0; k < t->things.n; k++) PUSH(n->m, used, t->things.p[k].a);

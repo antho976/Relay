@@ -90,12 +90,18 @@ const char *recipe_stony(const RShape *s) {
     if (!g || g->what.is != GROWN_KIND_WATER || strcmp(water_part(g->what.water, g->part, false), "Stone") != 0) return NULL;
     return g->what.water->is == GROWN_WATER_OF ? "river rock" : "travertine";
 }
+const char *const recipe_road_parts[ROAD_PARTS] = {"Asphalt", "Paint", "Kerb", "Slabs", "Setts", "Gravel", "Earth", "Ballast", "Sleeper", "Steel", "Stone", "Wood", "Concrete", "Iron", "Masonry"};
+const char *recipe_paved(const RShape *s) {
+    static const char *const LIKE[ROAD_PARTS] = {"asphalt", "road paint", "kerb", "slabs", "setts", "gravel road", "earth road", "ballast", "old beams", "rail", "bridge stone", "old wood", "concrete", "painted iron", "masonry"};
+    const RGrown *g = recipe_grown(s);
+    return g && g->what.is == GROWN_KIND_ROAD && g->part < ROAD_PARTS ? LIKE[g->part] : NULL;
+}
 bool recipe_shines(const RShape *s) { const RGrown *g = recipe_grown(s); return g && (g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE || (g->what.is == GROWN_KIND_TREE && g->part == 2)); }
 bool recipe_large(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     if (!g) return false;
     switch (g->what.is) {
-        case GROWN_KIND_LAND: case GROWN_KIND_WATER: case GROWN_KIND_GROUND: case GROWN_KIND_MASSIF: case GROWN_KIND_HOUSE: case GROWN_KIND_GOTHIC: case GROWN_KIND_CAVE: return true;
+        case GROWN_KIND_LAND: case GROWN_KIND_ROAD: case GROWN_KIND_WATER: case GROWN_KIND_GROUND: case GROWN_KIND_MASSIF: case GROWN_KIND_HOUSE: case GROWN_KIND_GOTHIC: case GROWN_KIND_CAVE: return true;
         case GROWN_KIND_CRYPT: return g->part == 5;
         case GROWN_KIND_TREE: return g->what.tree.high > 20.;
         case GROWN_KIND_CASTLE: return most(g->what.castle->size.c[2], g->what.castle->size.c[0]) > 20.;

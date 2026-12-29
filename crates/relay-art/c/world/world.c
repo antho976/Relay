@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "cave/cave.h"
+#include "road/road.h"
 #include "world/built.h"
 #include "world/course.h"
 #include "world/props.h"
@@ -28,6 +29,7 @@ Why wild_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out) {
         case GROWN_KIND_MASSIF: return massif_mesh(m, &g->what.massif, g->level, needs->threads, out);
         case GROWN_KIND_LAND: return land_mesh(m, &g->what.land, g->level, needs, out);
         case GROWN_KIND_WATER: return waters_mesh(m, g->what.water, g->part, g->level, needs, out);
+        case GROWN_KIND_ROAD: return road_mesh(m, g->what.road, g->part, g->level, needs, out);
         case GROWN_KIND_GOTHIC: *out = gothic_mesh(m, &g->what.gothic, g->part, g->level); return NULL;
         case GROWN_KIND_PAVING: *out = paving_mesh(m, &g->what.paving, g->part, g->level); return NULL;
         case GROWN_KIND_CASTLE: return castle_mesh(m, g->what.castle, g->part, g->level, needs, out);

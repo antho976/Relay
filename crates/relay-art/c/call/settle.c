@@ -449,7 +449,7 @@ static void near_stuffs(Star *s) {
         if (a->name.n < 7 || memcmp(a->name.p, "SM_Near", 7)) continue;
         for (size_t k = 0; k < a->stuffs.n; k++) {
             const RStuff *o = &a->stuffs.p[k]; bool made = false, falls;
-            EVERY_PART(b, p) if (recipe_alike(p->mat, o->name)) made |= recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || bare(&p->shape, p->mat);
+            EVERY_PART(b, p) if (recipe_alike(p->mat, o->name)) made |= recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || recipe_paved(&p->shape) || bare(&p->shape, p->mat);
             if (!made && !stuff_of(s, o->name) && !covered(s, o->name)) say(s, *o);
         }
     }
@@ -539,6 +539,8 @@ bool call_settled(Star *s, CallWrong *wrong) {
     if (help(s)->vehicles) help(s)->vehicles(s);
     // The stones water brings with it are stones, whether or not a recipe says so.
     EVERY_PART(a, p) if (recipe_stony(&p->shape)) ADD(bared, (Part){.name = p->mat, .like = recipe_stony(&p->shape), .span = p->span});
+    // And a road is of what roads are of.
+    EVERY_PART(a, p) if (recipe_paved(&p->shape)) ADD(bared, (Part){.name = p->mat, .like = recipe_paved(&p->shape), .span = p->span});
     // So has a place's tree its bark, and what was built there its stone: what a recipe paints is left as it is said.
     EVERY_PART(a, p) if ((r->place || hollow(&p->shape)) && !a->texture && bare(&p->shape, p->mat)) ADD(bared, (Part){.name = p->mat, .like = bare(&p->shape, p->mat), .span = p->span});
     for (size_t i = 0; i < bared.n; i++) {

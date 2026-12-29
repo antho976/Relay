@@ -2,7 +2,7 @@
 #include "stuff/made.h"
 #include "stuff/scans.h"
 
-const char *const nature_names[NATURE_KINDS] = {"oak bark", "pine bark", "hewn", "cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "bare mud", "bare sand", "fresh snow", "bare earth"};
+const char *const nature_names[NATURE_KINDS] = {"oak bark", "pine bark", "hewn", "cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "bare mud", "bare sand", "fresh snow", "bare earth", "asphalt", "setts", "slabs", "kerbs"};
 
 static D3 by(D3 c, double k) { return d3(least(c.c[0] * k, 0.95), least(c.c[1] * k, 0.95), least(c.c[2] * k, 0.95)); }
 
@@ -114,6 +114,35 @@ bool nature_layers(Mem *m, Text name, const NatureLook *l, RLayers *out) {
         STAIN(made_hex("#7d6646"), BY(SUNK(0.05, 0.010), 0.55));
 #undef RUN
 #undef ONE_WAY
+    } else if (recipe_is(name, "asphalt")) {
+        // Stones no larger than a nail in tar, polished pale where wheels go; mended in one place and cracked in the next.
+        D3 c = OWN("#4b4a49");
+        RField big = FBM(1.3, 0.55, 0.4, 111), mid = FBM(0.19, 0.6, 0.2, 112), stones = noise(l, PATTERN_KIND_CRYSTALS, 0.0075, 0.5, 0.35, 113), bits = noise(l, PATTERN_KIND_GRIT, 0.011, 0.5, 0., 114), fine = FBM(0.004, 0.7, 0., 115);
+        RField crack = noise(l, PATTERN_KIND_CRACKS, 0.62, 0.5, 0.55, 116), where = STEPS(FBM(0.9, 0.5, 0.3, 117), 0.50, 0.70), line = TIMES(STEPS(crack, 0.028, 0.006), where);
+        COAT(.grain = made_grain("concrete", l->scale), .color = RAMP(SUM({stones, 0.46}, {big, 0.30}, {mid, 0.26}, {fine, 0.20}), by(c, 0.55), by(c, 0.78), c, by(c, 1.22), by(made_to(c, made_hex("#8d8a84"), 0.5), 1.30)),
+            .rough = MAYBE(PLUS(NUM(ROUGH(0.88) - 0.06), BY(mid, 0.12))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(PLUS(BY(stones, 0.0021), BY(big, 0.003)), BY(fine, 0.0004))));
+        COAT(.color = ONE(by(made_to(c, made_hex("#b5afa4"), 0.7), 1.1)), .mask = MAYBE(BY(STEPS(bits, 0.70, 0.86), 0.50)));
+        COAT(.color = ONE(by(c, 0.30)), .height = MAYBE(NUM(-0.004)), .mask = MAYBE(BY(line, 0.9)));
+        STAIN(made_hex("#6e6a63"), BY(STEPS(FBM(0.55, 0.6, 0.5, 118), 0.55, 0.85), 0.35 + 0.4 * age));
+    } else if (recipe_is(name, "setts") || recipe_is(name, "slabs") || recipe_is(name, "kerbs")) {
+        // Laid by hand in rows across: hewn granite the size of a loaf, slabs one walks on, or the long stones along a street.
+        const bool setts = recipe_is(name, "setts"), slabs = recipe_is(name, "slabs"); D3 c = OWN(setts ? "#74706a" : slabs ? "#98938a" : "#8b8883");
+        const double size = setts ? 0.125 : slabs ? 0.45 : 1., joint = setts ? 0.0075 : slabs ? 0.0045 : 0.004, round_ = setts ? 0.026 : slabs ? 0.008 : 0.006;
+        RPattern wall = made_pattern(PATTERN_KIND_BRICK, size * l->scale);
+        wall.stretch = d3(setts ? 1.45 : slabs ? 1.45 : 0.95, 1., 1.);
+        wall.shift = 0.5;
+        wall.seed = l->seed;
+        RField one = made_noise(wall), big = FBM(0.8, 0.5, 0.2, 121), mid = FBM(0.10, 0.62, 0., 122), fine = FBM(0.02, 0.72, 0., 123), sand = noise(l, PATTERN_KIND_CRYSTALS, 0.0045, 0.5, 0.2, 124);
+        wall.kind = PATTERN_KIND_BRICKS;
+        RField edge = LESS(made_noise(wall), BY(PLUS(mid, NUM(-0.35)), setts ? 0.012 : 0.006)), on = STEPS(edge, joint * 0.5, joint * 1.5);
+        COAT(.grain = made_grain("earth", l->scale), .color = RAMP(PLUS(BY(mid, 0.6), BY(sand, 0.4)), made_hex("#3a342b"), made_hex("#564d40"), made_hex("#6f6555")), .rough = MAYBE(NUM(0.96)), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(fine, 0.0016), BY(sand, 0.0006))));
+        COAT(.grain = made_grain(slabs ? "sandstone" : "granite", l->scale), .color = RAMP(SUM({one, setts ? 0.62 : 0.42}, {big, 0.20}, {mid, 0.24}, {fine, 0.18}, {sand, 0.24}), by(c, 0.52), by(c, 0.78), c, by(c, 1.18), by(made_to(c, made_hex("#c9c3b6"), 0.5), 1.18)),
+            .rough = MAYBE(PLUS(NUM(ROUGH(setts ? 0.70 : 0.82) - 0.06), BY(mid, 0.14))),
+            .height = MAYBE(PLUS(PLUS(PLUS(BY(STEPS(edge, joint * 0.5, round_ + joint), setts ? 0.013 : 0.005), BY(one, setts ? 0.005 : 0.0025)), BY(mid, setts ? 0.004 : 0.002)), BY(sand, 0.0003))), .mask = MAYBE(on), .fill = 1.);
+        STAIN(made_hex("#5d574c"), BY(SUNK(0.05, 0.004), 0.7));
+        STAIN(made_hex("#76706a"), BY(STEPS(FBM(0.7, 0.65, 0.5, 125), 0.55, 0.85), 0.35 + 0.4 * age));
+        // Where many have trodden out what they chewed.
+        if (slabs) COAT(.color = ONE(by(c, 0.55)), .mask = MAYBE(BY(TIMES(STEPS(noise(l, PATTERN_KIND_SPOTS, 0.11, 0.5, 0., 126), 0.10, 0.06), on), 0.35)));
     } else if (recipe_is(name, "snowfield")) {
         D3 c = OWN("#dfe6ec");
         RField big = FBM(1.2, 0.55, 0.5, 71), fine = FBM(0.03, 0.7, 0., 72);

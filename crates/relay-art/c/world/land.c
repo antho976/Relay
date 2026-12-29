@@ -3,6 +3,7 @@
 // lies and rock is bare. The first half of src/world/land.rs; its model is made in terrain.c.
 #include <time.h>
 #include "base/sort.h"
+#include "road/road.h"
 #include "world/course.h"
 #include "world/raise.h"
 
@@ -613,6 +614,7 @@ static Why raise_land(Mem *m, const RLand *l, unsigned threads, Ground *g) {
     if (n != res) { q.h = land_grown(&own, q.h, n, res, threads); soil = land_grown(&own, soil, n, res, threads); q.n = n = res; q.step = size / (float)(n - 1); }
     *g = (Ground){.n = n, .step = q.step, .h = floats_like(m, q.h)};
     if (!brook_none(&l->marks)) why = brook_lay(m, g, &l->marks, q.seed, threads);
+    if (!why && l->marks.roads.n) why = road_lay(m, g, &l->marks.roads, q.seed ^ 0x40AD);
     if (!why) {
         // What water is there, on the ground as it now lies.
         Run r = runs(&own, g->h, n, g->step, rims(&own, n), false, threads); Floats a = drained(&own, &r, g->step);
@@ -645,6 +647,7 @@ void terra_pack(Mem *m, Bytes *to, const Ground *g) {
     const uint64_t stones = g->stones.n;
     SHELF_ONE(m, to, stones);
     for (size_t i = 0; i < g->stones.n; i++) { const Boulder *b = &g->stones.p[i]; SHELF_ONE(m, to, b->at); SHELF_ONE(m, to, b->half); SHELF_ONE(m, to, b->yaw); SHELF_ONE(m, to, b->wet); SHELF_ONE(m, to, b->kind); }
+    if (g->roads.ways.n || g->roads.knots.n) road_pack(m, to, &g->roads);
 }
 bool terra_unpack(Mem *m, ShelfRead *r, Ground *g) {
     uint32_t lake;
@@ -666,6 +669,7 @@ bool terra_unpack(Mem *m, ShelfRead *r, Ground *g) {
     for (uint64_t i = 0; i < stills; i++) { Still w = {0}; if (!SHELF_THAT(r, w.at) || !SHELF_NEXT(m, r, w.rim) || !w.rim.n) return false; PUSH(m, g->stills, w); }
     if (!SHELF_NEXT(m, r, g->feet) || !SHELF_THAT(r, stones)) return false;
     for (uint64_t i = 0; i < stones; i++) { Boulder b = {0}; if (!SHELF_THAT(r, b.at) || !SHELF_THAT(r, b.half) || !SHELF_THAT(r, b.yaw) || !SHELF_THAT(r, b.wet) || !SHELF_THAT(r, b.kind)) return false; PUSH(m, g->stones, b); }
+    if (r->n && !road_unpack(m, r, &g->roads)) return false;
     return !r->n;
 }
 /// Raised, or as an earlier call left it.

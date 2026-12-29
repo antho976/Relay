@@ -1,5 +1,6 @@
 // Land as heights, and the water and the ways on it: src/world/land.rs, course.rs, spill.rs, water.rs.
 #pragma once
+#include "road/net.h"
 #include "world/ground.h"
 
 /// One leap of a stream: how far down it, over how many metres its rock goes down there, and how high it is.
@@ -36,6 +37,7 @@ typedef struct {
     float level;                            // of the lake
     Splashes feet;
     Boulders stones;
+    RoadNet roads;
 } Ground;
 
 // ---- course.c
@@ -52,6 +54,10 @@ float brook_flat(const Course *c, float s, size_t k);           // how high its 
 float still_out(const Still *w, float a);
 bool brook_none(const RLandMarks *a);
 Why brook_lay(Mem *m, Ground *g, const RLandMarks *all, uint32_t seed, unsigned threads);
+/// How near a place of the map is to a line, where it is near at all: metres to it, and how far down it that is.
+typedef struct { size_t i; float d, at; } BrookNear;
+LIST(BrookNear, BrookNears);
+BrookNears brook_beside(Mem *m, const Ground *g, const Course *c, float reach);
 Floats brook_off(Mem *m, Floats mark, size_t n, float step);    // how far each place of the map is from where a mark is, in metres
 
 // ---- land.c

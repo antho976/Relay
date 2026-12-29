@@ -134,11 +134,11 @@ CALL(place_put) {
         if (with) STOP("p.put() into= is in the hollow of a rock, looking out of it; besides it only at= (so many metres from there), yaw= and sink=");
         if (!same) other = rock;
     }
-    // Water that is a land's lies where the land does.
+    // Water and roads that are a land's lie where the land does.
     bool lands = false;
     if (!at && !seen && !has(&b, "z") && !same && !into) {
         const RAssetRecipe *r = called(s, p.mesh);
-        if (r) for (size_t i = 0; i < r->parts.n; i++) { const RGrown *g = recipe_grown(&r->parts.p[i].shape); lands |= g && g->what.is == GROWN_KIND_WATER && g->what.water->is == GROWN_WATER_OF; }
+        if (r) for (size_t i = 0; i < r->parts.n; i++) { const RGrown *g = recipe_grown(&r->parts.p[i].shape); lands |= g && ((g->what.is == GROWN_KIND_WATER && g->what.water->is == GROWN_WATER_OF) || g->what.is == GROWN_KIND_ROAD); }
     }
     // Soft ground was pressed into one spot of its land, and lies there.
     const RAssetRecipe *soft = same || into ? NULL : called(s, p.mesh);
@@ -232,6 +232,18 @@ CALL(place_row) {
     if (has(&b, "bend")) r.bend = (RRealOpt){true, ranged(&b, num(s, got(&b, "bend"), "p.row() `bend`"), -80., 80., "bend", "degrees to the left")};
     if (BAD) return WRONG_;
     ADD(there(s)->items, (RPlaceItem){.is = PLACE_ITEM_ROW, .row = r});
+    return star_none();
+}
+
+/// Along the streets of the land's own roads: houses that face them, lamps, trees and signs.
+CALL(place_town) {
+    UNUSED_;
+    OPTIONS(b, "p.town", 1, "houses", "lamps", "trees", "signs", "every", "gap", "seed", "kind");
+    RPlaceTown t = {.houses = call_assets(&b, "houses"), .lamps = call_assets(&b, "lamps"), .trees = call_assets(&b, "trees"), .signs = call_assets(&b, "signs")};
+    t.every = read_(&b, "every", 24., 4., 1000., "metres from one lamp to the next"); t.gap = read_(&b, "gap", 0.15, -50., 200., "metres between two houses");
+    t.seed = count(&b, "seed", 1, 0); t.kind = text(&b, "kind", "Static"); t.span = here(s);
+    if (BAD) return WRONG_;
+    ADD(there(s)->items, (RPlaceItem){.is = PLACE_ITEM_TOWN, .town = t});
     return star_none();
 }
 
@@ -346,7 +358,7 @@ CALL(place_strew) {
 }
 
 static Text show_place(Star *s, Val v) { (void)s; (void)v; return T("world.place(..)"); }
-static const Native ON_PLACE[] = {TAKES("put", place_put), TAKES("rain", place_rain), TAKES("row", place_row), TAKES("mist", place_mist), TAKES("sky", place_sky), TAKES("strew", place_strew)};
+static const Native ON_PLACE[] = {TAKES("put", place_put), TAKES("rain", place_rain), TAKES("row", place_row), TAKES("town", place_town), TAKES("mist", place_mist), TAKES("sky", place_sky), TAKES("strew", place_strew)};
 static const HostType PLACE = {.name = "place", .methods = ON_PLACE, .n = COUNT(ON_PLACE), .show = show_place};
 
 static bool spot(Bound *b, const char *name, D2 *at, RRealOpt *z) {

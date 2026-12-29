@@ -47,6 +47,8 @@ static bool a_real(Read *r, double *x, float *half) {
 static bool a_way(Read *r, const Way *w, void *out);
 static bool parts(Read *r, const Way *w, void *out, bool named) {
     for (size_t i = 0; i < w->n; i++) {
+        // What came later, and says nothing where it is empty, is not in what was written before.
+        if (i && named && w->parts[i].how == ANY && !strncmp(r->p, " }", 2)) return true;
         if (i && !eat(r, ", ")) return false;
         if (named) { size_t n = name_long(w->parts[i].name); if (strncmp(r->p, w->parts[i].name, n) != 0) return false; r->p += n; if (!eat(r, ": ")) return false; }
         if (!a_way(r, w->parts[i].of(), part(out, w->parts[i].at))) return false;

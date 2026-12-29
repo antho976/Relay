@@ -4,7 +4,7 @@
 #include "recipe/recipe.h"
 
 /// Ready ones: what `tex.like()` and a cover may be of.
-enum { NATURE_KINDS = 18 };
+enum { NATURE_KINDS = 22 };
 extern const char *const nature_names[NATURE_KINDS];
 /// What of a `Look` (src/tex/mats.rs) counts here.
 typedef struct { RD3Opt color; RRealOpt rough; double age, scale; uint32_t seed; } NatureLook;

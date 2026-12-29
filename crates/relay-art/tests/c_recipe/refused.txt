@@ -576,3 +576,11 @@ cave.dungeon("K", high=9) # `high` is how high its vaults are in their middle
 cave.dungeon("K", drop=9) # `drop` is how far one stair goes down
 cave.dungeon("K", rooms=99) # a dungeon of its own has 1 to 20 rooms
 cave.dungeon("K", ["Ea"]).at("z") # the plan has no floor named "z"; there is
+world.terrain(200, 8, "hills", roads=[[(0, 0)]]) # goes through two places or more
+world.terrain(200, 8, "hills", roads=[{"at": [(0, 0), (9, 0)], "kind": "motorway"}]) # "kind" is one of asphalt, street, cobble
+world.terrain(200, 8, "hills", roads=[{"at": [(0, 0), (9, 0)], "wide": 4}]) # has no "wide"; it takes at, kind, width
+world.terrain(200, 8, "hills", roads=[{"at": [(0, 0), (9, 0)], "kind": "town"}]) # a town is at one place
+world.terrain(200, 8, "hills", roads=[{"at": [(0, 0), (9, 0)], "kind": "rail", "walk": 2}]) # has no pavement beside it
+world.terrain(200, 8, "hills", roads=[{"at": [(0, 0), (9, 0)], "width": 400}]) # "width" is metres, 0.6 to 60
+world.roads(world.terrain(200, 8, "hills")) # that land has none; world.terrain(roads=
+world.roads(solid.ball(1)) # is what world.terrain(roads=[..]) gave

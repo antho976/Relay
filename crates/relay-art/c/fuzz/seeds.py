@@ -466,6 +466,8 @@ def lines(name):
 KEYS = "and break continue def elif else for if in lambda load not or pass return None True False print len range list dict tuple str int float bool sorted reversed enumerate zip min max any all abs hash type repr dir getattr hasattr fail struct".split()
 OPS = "( ) [ ] { } : ; , . = == != < > <= >= + - * / // % ** << >> | & ^ ~ += -= *= //= %= |= -> ... \n \n\x20\x20 \t ''' \"\"\" r\" b\" f\" # \\ \\x41 \\u0041 \\N .format( %s %d %r %x 0x 0b 0o 1e9 1e999 .join( .append( .pop( .sort( .get( .items( .keys( .update( .extend( .insert( .remove( .split( .strip( .replace( .find( .elems( .codepoints(".split(" ")
 
+def lst(b, k=1):
+    return struct.pack("<Q", len(b) // k) + b
 if of == "json":
     for p in files("**/*.json", 4000):
         put(read(p))
@@ -620,8 +622,6 @@ elif of == "ask":
         put(json.dumps(a))
     asks_more()
 elif of == "kept":
-    def lst(b, k=1):
-        return struct.pack("<Q", len(b) // k) + b
     put(b"\0" + struct.pack("<Q", 2) + lst(b"SM_A.glb\0") + lst(b"glTFabc") + lst(b"B.png\0") + lst(b""))
     put(b"\1" + struct.pack("<6Q4fQ", 2, 2, 2, 1, 1, 1, 0, 0, 0, .1, 0) + lst(bytes(32), 4) + lst(bytes(32), 4) + lst(bytes(4), 4))
     put(b"\2" + struct.pack("<4Qf", 8, 4, 0, 0, 1) + struct.pack("<Q", 1) + lst(b"ab") + struct.pack("<Q", 1) + lst(b"cd") + lst(b"") + lst(b"x") + lst(png(0, 8, 0, 8, 8)) + struct.pack("<Q", 1) + bytes(10) + lst(bytes(32), 32) + b"\0\xff" + struct.pack("<Q", 1) + lst(b"PNG") + struct.pack("<Q", 1) + lst(b"note\0"))

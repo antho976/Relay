@@ -104,11 +104,8 @@ static V2s drawn(Mem *m, V2s at, float step) {
     return out;
 }
 
-/// How near a place of the map is to a line, where it is near at all: metres to it, and how far down it that is.
-typedef struct { size_t i; float d, at; } Beside;
-LIST(Beside, Besides);
-static Besides nearest(Mem *m, const Ground *g, const Course *c, float reach) {
-    float half = g->step * (float)(g->n - 1) / 2.f; Floats best = {0}, at = {0}; Besides out = {0}; size_t whole_[2][2] = {{SIZE_MAX, 0}, {SIZE_MAX, 0}}, wide_ = 0;
+BrookNears brook_beside(Mem *m, const Ground *g, const Course *c, float reach) {
+    float half = g->step * (float)(g->n - 1) / 2.f; Floats best = {0}, at = {0}; BrookNears out = {0}; size_t whole_[2][2] = {{SIZE_MAX, 0}, {SIZE_MAX, 0}}, wide_ = 0;
     // Long bits of it at once, for each is near to the same places.
     size_t hop = upper_n(place((double)(reach / c->step / 3.f)), 1), last = c->p.n - 1;
     for (int pass = 0; pass < 2; pass++) {
@@ -139,7 +136,7 @@ static Besides nearest(Mem *m, const Ground *g, const Course *c, float reach) {
         SIZED(m, best, wide_ * (whole_[1][1] - whole_[1][0] + 1)); SIZED(m, at, best.n);
         FILL(best, 3.40282347e38f);
     }
-    for (size_t i = 0; i < best.n; i++) if (best.p[i] < 3.40282347e38f) PUSH(m, out, (Beside){(i / wide_ + whole_[1][0]) * g->n + i % wide_ + whole_[0][0], best.p[i], at.p[i]});
+    for (size_t i = 0; i < best.n; i++) if (best.p[i] < 3.40282347e38f) PUSH(m, out, (BrookNear){(i / wide_ + whole_[1][0]) * g->n + i % wide_ + whole_[0][0], best.p[i], at.p[i]});
     return out;
 }
 
@@ -224,7 +221,7 @@ static Why own_way(Mem *m, const Ground *g, D2 from, float width, unsigned threa
     return NULL;
 }
 
-bool brook_none(const RLandMarks *a) { return !a->streams.n && !a->pools.n && !a->paths.n && !a->lake.is; }
+bool brook_none(const RLandMarks *a) { return !a->streams.n && !a->pools.n && !a->paths.n && !a->roads.n && !a->lake.is; }
 /// So near that a place `x`, `y` of the map lies in one of the pools.
 static bool in_still(Stills all, float x, float y) { for (size_t i = 0; i < all.n; i++) { float a = x - all.p[i].at.c[0], b = y - all.p[i].at.c[1]; if (hypotf(a, b) < still_out(&all.p[i], atan2f(b, a))) return true; } return false; }
 
@@ -273,7 +270,7 @@ static Why stream_lay(Mem *m, Ground *g, const RStream *w, uint32_t s, float hal
         end = mostf(sqrtf(leastf(d / (width * 1.5f), 1.f)), 0.25f);
         PUSH(m, c.half, width / 2.f * end * withinf(1.f + 0.35f * noise2(d / (width * 1.7f), 3.3f, 0.6f, s ^ 3) + near, 0.45f, 2.f));
     }
-    Besides beside = nearest(m, g, &c, width * 4.5f);
+    BrookNears beside = brook_beside(m, g, &c, width * 4.5f);
     for (size_t j = 0; j < beside.n; j++) {
         size_t i = beside.p[j].i; float at_ = beside.p[j].at, x = (float)(i % g->n) * g->step - half, y = (float)(i / g->n) * g->step - half, fx = x / width, fy = y / width;
         // Its shore is no line either.
@@ -299,11 +296,11 @@ static Why stream_lay(Mem *m, Ground *g, const RStream *w, uint32_t s, float hal
     return NULL;
 }
 static void path_lay(Mem *m, Ground *g, const RLandPath *w, uint32_t s, float half) {
-    float width = (float)w->width, step = mostf(width / 6.f, g->step * 0.5f); Course c = {.p = drawn(m, narrowed(m, w->at), step), .step = step, .seed = s, .width = width}; Besides beside;
+    float width = (float)w->width, step = mostf(width / 6.f, g->step * 0.5f); Course c = {.p = drawn(m, narrowed(m, w->at), step), .step = step, .seed = s, .width = width}; BrookNears beside;
     for (size_t i = 0; i < c.p.n; i++) { float d = (float)i * step; for (int k = 0; k < 2; k++) c.p.p[i].c[k] = withinf(c.p.p[i].c[k] + width * 0.45f * noise2(d / (width * 5.f), (float)k * 7.4f, 0.2f, s), -half, half); }
     for (size_t i = 0; i < c.p.n; i++) { PUSH(m, c.z, terra_at(g, (double)c.p.p[i].c[0], (double)c.p.p[i].c[1])); PUSH(m, c.half, width / 2.f); }
     smoothed(m, c.z, place((double)(width * 1.2f / step)));
-    beside = nearest(m, g, &c, width * 2.f);
+    beside = brook_beside(m, g, &c, width * 2.f);
     for (size_t j = 0; j < beside.n; j++) {
         size_t i = beside.p[j].i; float d = beside.p[j].d, dry = 1.f - AT(g->wet, i), x = (float)(i % g->n) * g->step - half, y = (float)(i / g->n) * g->step - half, e = d + width * 0.14f * noise2(x / width * 2.2f, y / width * 2.2f, 0.2f, s ^ 1), on = (1.f - grid_smoothstep(width * 0.45f, width * 1.6f, d)) * dry;
         AT(g->h, i) += (brook_high(&c, beside.p[j].at) - 0.03f * width - AT(g->h, i)) * on;

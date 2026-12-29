@@ -37,7 +37,7 @@ world.portal .window .temple .paving .ruin(any kit or solid): art_spec("building
 world.goods(width=2.4, depth=1.3, height=1.6)  barrels, crates, sacks, jars before a wall at y = 0: Wood, Iron, Sack, Rope, Clay
 world.prop(kind, size, style, age=.2)  barrel crate chest bucket book ladder sack cart tent (pitched, its door to -y: Canvas, Rope, Wood); bottle style wine potion flask jug;
   pot style jar amphora bowl vase urn;  lamp a cast-iron street lamp, 3.9 m, lit: Iron Glass Lamp
-world.sign("BAR", width, height=.62, depth=.12)  to 16 letters in glass tubes on both sides of a box, its middle the origin: Board Iron Neon
+world.sign("BAR", width, height=.62, depth=.12)  to 16 letters in glass tubes on both sides of a box, its middle the origin: Board Iron Neon; post=2.7 a signpost, an arm a line: roads
 
 Materials are named for what they are: wall Stone Mortar Brick Plaster Wood, roof Slate Wood Beams Clay, bottle Glass Cork, book Leather Paper; a wrong name is
 told the right ones. Paint small things with a.texture; for walls, trees and grass make tiles once: tex.tile("T_Bark", tex.like("bark", kind="oak")).

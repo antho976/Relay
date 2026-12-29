@@ -12,3 +12,4 @@ void yard_sack(Works *w, const RProp *s);
 void yard_cart(Works *w, const RProp *s);
 void tent_pitch(Works *w, const RProp *s);
 void sign_hang(Works *w, const RProp *s);
+void sign_post(Works *w, const RProp *s);

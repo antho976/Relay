@@ -1,6 +1,7 @@
 // A whole place put together from parts, each held as a few numbers. src/place/mod.rs `lay`.
 #include "place/lie.h"
 #include "base/sort.h"
+#include "road/road.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -27,6 +28,7 @@ static Text say(Mem *m, const char *how, ...) { va_list a; va_start(a, how); Tex
 #define SAID(t) (int)(t).n, (t).p
 static double rounded(double x) { return round(x * 1e4) / 1e4; }
 
+static void tell_put(Laying *l, Text mesh, Text note);
 bool stead_need(Laying *l, Text mesh, const RSpan *at, PlaceBuilt *out) {
     if (l->needs->built(l->needs->of, mesh, out)) return true;
     Text t = recipe_debug(l->m, recipe_way_Text(), &mesh);
@@ -120,7 +122,7 @@ static bool foot(Laying *l, Text mesh, const RSpan *at, double out[3]) {
     out[0] = (double)some[0]; out[1] = (double)some[1]; out[2] = (double)-some[2];
     return true;
 }
-typedef struct { RPlaceItem is; bool own; } Doing;           // own: it was put by itself, and not by a row
+typedef struct { RPlaceItem is; bool own, crowd; } Doing;    // own: it was put by itself, and not by a row; crowd: it is one of many alike, held as those that are strewn
 LIST(Doing, Doings);
 static bool row_puts(Laying *l, const RPlaceRow *r, Doings *out) {
     Mem *m = l->m; const double whole_ = stead_long(r); size_t count = 0;
@@ -162,11 +164,37 @@ static bool row_puts(Laying *l, const RPlaceRow *r, Doings *out) {
                 s += most(r->every.is ? r->every.v : w + r->gap, 0.05);
             }
             p.rot = d3(0., 0., yaw);
-            PUSH(m, *out, (Doing){{.is = PLACE_ITEM_PUT, .put = p}, false});
+            PUSH(m, *out, (Doing){{.is = PLACE_ITEM_PUT, .put = p}, false, false});
             count++;
             last = k;
         }
     }
+    return true;
+}
+
+// ---- a town
+/// What stands along the streets of the land, each put as if it had been told by itself.
+static bool town_puts(Laying *l, const RPlaceTown *t, Doings *out) {
+    const RAssetRecipe *a = place_asset(l->recipe, l->place->land); Mem *m = l->m; const RTexts *all[ROAD_GOODS] = {&t->houses, &t->lamps, &t->trees, &t->signs}; RoadFeet feet[ROAD_GOODS] = {{0}}; const RPart *p = place_part(a, GROWN_KIND_LAND); const Ground *g; int held;
+    if (!p || !place_kind(p, GROWN_KIND_LAND)->land.marks.roads.n) return stead_bad(l, &t->span, "land = world.terrain(300, 8, \"hills\", roads=[{\"at\": (0, 0), \"kind\": \"town\"}])", "p.town() stands along a land's roads, and %.*s has none", SAID(l->place->land));
+    for (int i = 0; i < ROAD_GOODS; i++) for (size_t k = 0; k < all[i]->n; k++) {
+        double f[3]; PlaceBuilt b;
+        if (!foot(l, all[i]->p[k], &t->span, f) || !stead_need(l, all[i]->p[k], &t->span, &b)) return false;
+        PUSH(m, feet[i], (RoadFoot){f[0], f[1], f[2], (double)b.hi.c[1]});
+    }
+    Why why = terra_of(m, &place_kind(p, GROWN_KIND_LAND)->land, l->needs->world, &g, &held);
+    if (why) return stead_bad(l, &t->span, "", "%s", why);
+    const RoadSpots spots = road_plots(m, g, feet, t->gap, t->every, t->seed); const V3 by = xf_point(&p->xf, v3(0.f, 0.f, 0.f)); size_t n[ROAD_GOODS] = {0};
+    terra_done(l->needs->world, held);
+    for (size_t i = 0; i < spots.n; i++) {
+        const RoadSpot *q = &spots.p[i];
+        size_t same = 0;
+        for (size_t k = 0; k < spots.n; k++) same += spots.p[k].of == q->of && spots.p[k].which == q->which;
+        n[q->of < ROAD_GOODS ? q->of : 0]++;
+        PUSH(m, *out, (Doing){{.is = PLACE_ITEM_PUT, .put = {.mesh = AT(*all[q->of], q->which), .at = d2(q->at.c[0] + (double)by.c[0], q->at.c[1] + (double)by.c[1]), .high = {.is = PLACE_HIGH_AT, .at = q->at.c[2] + (double)by.c[2]}, .rot = d3(0., 0., q->yaw), .kind = t->kind, .props = {.kind = JSON_OBJECT}, .span = t->span}}, false, q->of != ROAD_LAMPS && same > 3});
+    }
+    if (t->houses.n && !n[ROAD_HOUSES]) return stead_bad(l, &t->span, "roads=[{.., \"kind\": \"street\", \"plots\": 14}]", "p.town() found no room for a house: say \"plots\", metres of level ground beside a road, or a \"town\"");
+    tell_put(l, l->place->land, say(m, "p.town(): %zu houses, %zu lamps, %zu trees, %zu signs", n[ROAD_HOUSES], n[ROAD_LAMPS], n[ROAD_TREES], n[ROAD_SIGNS]));
     return true;
 }
 
@@ -596,6 +624,15 @@ static void tell_put(Laying *l, Text put_, Text note) {
     json_close(&o, '}');
     PUSH(l->m, l->out->said, (Text){(const char *)o.to.p, o.to.n});
 }
+/// What was put last is one of many alike: an engine draws a hundred houses at once where they are one thing in a hundred places.
+static void crowded(Laying *l) {
+    PlaceLaid *out = l->out; const PlacePlaced p = LAST(out->placed); const Xf xf = xf_at(p.at, p.rot); size_t i = 0; Twin one = {.tint = {{255, 255, 255, 255}}};
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) one.xf.m[r][c] = (float)xf.m[r][c];
+    out->placed.n--;
+    while (i < out->strewn.n && !recipe_alike(out->strewn.p[i].mesh, p.mesh)) i++;
+    if (i == out->strewn.n) PUSH(l->m, out->strewn, (PlaceStrewn){.mesh = p.mesh});
+    PUSH(l->m, out->strewn.p[i].twins, one);
+}
 static bool laid_in(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong) {
     const RPlace *p = r->place;
     if (!p) give_up("a recipe without a place is to be laid");
@@ -614,12 +651,13 @@ static bool laid_in(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid
         out->eye = d3(e->at.c[0], e->at.c[1], up);
         out->look = d3(e->look.c[0], e->look.c[1], e->look_z.is ? e->look_z.v : up);
     }
-    for (size_t i = 0; i < p->items.n; i++) if (p->items.p[i].is == PLACE_ITEM_ROW) { if (!row_puts(l, &p->items.p[i].row, &items)) return false; } else PUSH(m, items, (Doing){p->items.p[i], true});
+    for (size_t i = 0; i < p->items.n; i++) if (p->items.p[i].is == PLACE_ITEM_ROW) { if (!row_puts(l, &p->items.p[i].row, &items)) return false; } else if (p->items.p[i].is == PLACE_ITEM_TOWN) { if (!town_puts(l, &p->items.p[i].town, &items)) return false; } else PUSH(m, items, (Doing){p->items.p[i], true, false});
     for (size_t i = 0; i < items.n; i++) {
         const RPlaceItem *t = &items.p[i].is;
         if (t->is == PLACE_ITEM_PUT) {
             if (!put(l, &t->put)) return false;
             if (items.p[i].own) PUSH(m, named, (uint32_t)(out->placed.n - 1));
+            if (items.p[i].crowd) crowded(l);
         } else if (t->is == PLACE_ITEM_STREW) { if (!strewn(l, &t->strew, &all)) return false; }
         else if (t->is == PLACE_ITEM_MIST) {
             const RMist *a = &t->mist; double at = a->z.is ? a->z.v : -DBL_MAX;

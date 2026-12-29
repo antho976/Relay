@@ -146,3 +146,51 @@ void sign_hang(Works *w, const RProp *s) {
     for (int i = 0; i <= 12; i++) { double t = i / 12.; PUSH(m, wire, d3(x * (0.72 + 0.20 * t), 0.018 + 0.02 * sin(t * 3.1), z + 0.15 - 0.17 * sqrt(1. - square(2. * t - 1.)) * 0.55 - 0.15 * (1. - t))); }
     tube(w, FRAME_, wire, 0.005);
 }
+
+/// A board of a post, seen from its front: x the way it points from the post's middle, z up from its own middle, y from its middle to who reads it; `back`: the
+/// other side of it, where the word goes on the same way for who stands there.
+typedef struct { double z, sn, cs; bool back; } Pointed;
+static D3 point_at(const void *of, D3 p) { const Pointed *q = of; const double y = q->back ? p.c[1] : -p.c[1]; return d3(p.c[0] * q->cs - y * q->sn, p.c[0] * q->sn + y * q->cs, q->z + p.c[2]); }
+/// A stroke of a letter: x along it, z across it, y out of the board.
+typedef struct { const Pointed *on; D2 at, way; } Stroke;
+static D3 stroke_at(const void *of, D3 p) { const Stroke *q = of; return point_at(q->on, d3(q->at.c[0] + q->way.c[0] * p.c[0] - q->way.c[1] * p.c[2], p.c[1], q->at.c[1] + q->way.c[1] * p.c[0] + q->way.c[0] * p.c[2])); }
+/// It stands where ways part: a post with a board for each word, each pointing its own way, the word cut out of thin wood and painted on both its
+/// sides. The words have a | between them. Its foot is the origin.
+void sign_post(Works *w, const RProp *s) {
+    Mem *m = w->m; const double high = s->size.c[2], tall = s->size.c[1], t = 0.017, post = 0.062; const Cut wood = {.bevel = w->level ? 0. : 0.007, .rough = 0.003, .grain = 2, .knock = 0.05}, bar = {.bevel = 0., .rough = 0.}; const Text all = s->kind; size_t nth = 0; double z = high - 0.12 - tall / 2.;
+    mason_block(w, 0, d3(-post, -post, -0.6), d3(post, post, high), &wood, FLAT_);
+    // Cut to a point, so that rain runs off its end.
+    for (int k = 0; k < 3; k++) { const double a = post * (1.10 - 0.36 * k), h = high + 0.028 * k; mason_block(w, 0, d3(-a, -a, h - 0.002), d3(a, a, h + 0.028), &bar, FLAT_); }
+    for (size_t from = 0; from <= all.n; nth++) {
+        size_t to = from; double letters = 0.;
+        for (; to < all.n && all.p[to] != '|'; to++) letters += STARTS(all.p[to]);
+        const double letter = tall * 0.56, wide_ = letter * 0.52, step = wide_ * 1.45, long_ = letters * step + 0.22, turn = nth % 2 ? PI64 : 0., off = FROM(w->d, -0.32, 0.32) + (nth > 1 ? (nth % 2 ? 0.8 : -0.8) : 0.), a = turn + off, start = post * 0.2;
+        const Pointed on = {z, sin(a), cos(a), false}, back = {z, sin(a), cos(a), true}; const double x1 = start + long_ + post, x2 = x1 + tall * 0.42;
+        const D2s board = D2S(d2(-0.16, -tall / 2.), d2(x1, -tall / 2.), d2(x2, 0.), d2(x1, tall / 2.), d2(-0.16, tall / 2.)); const double y0 = post + 0.001 + 0.004 * (double)nth;
+        mason_slab(w, 0, &board, 1, y0, y0 + 2. * t, MAP(point_at, on));
+        for (int side = 0; side < 2; side++) {
+            size_t i = 0;
+            // On its back it reads towards the post, where the front reads away from it: there the letters begin at the point.
+            const double face = side ? -y0 : y0 + 2. * t; const bool away = !side;
+            const Pointed *q = side ? &back : &on;
+            for (size_t c = from; c < to; c++) {
+                if (!STARTS(all.p[c])) continue;
+                const char *g = strokes((uint8_t)all.p[c]); const double slot = (double)(away ? i : (size_t)letters - 1 - i) * step + start + post + 0.11; i++;
+                D2 was = {{0., 0.}}; bool any = false;
+                if (w->level > 2) continue;
+                for (; *g; g++) {
+                    if (*g == ' ') continue;
+                    if (*g == ';') { any = false; continue; }
+                    const double u = (double)(*g - '0') / 4. * wide_, v = ((double)(g[1] - '0') / 6. - 0.5) * letter; const D2 now = d2(slot + (away ? u : wide_ - u), v); g++;
+                    if (any) {
+                        const double l = hypot(now.c[0] - was.c[0], now.c[1] - was.c[1]); const Stroke k = {q, was, d2((now.c[0] - was.c[0]) / l, (now.c[1] - was.c[1]) / l)}; const double r = letter * 0.075;
+                        mason_block(w, 1, d3(-r * 0.8, face - 0.002, -r), d3(l + r * 0.8, face + 0.005, r), &bar, MAP(stroke_at, k));
+                    }
+                    was = now; any = true;
+                }
+            }
+        }
+        z -= tall + 0.05;
+        from = to + 1;
+    }
+}
