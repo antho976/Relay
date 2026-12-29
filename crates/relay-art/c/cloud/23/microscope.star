@@ -53,8 +53,8 @@ up(knurled(.0075, .0055).move(at=(0, .0565, .1965)), "Brass")
 
 tube = [(0, .172), (.0165, .172), (.0172, .1730), (.0172, .1770), (.0165, .1780), (.0146, .1785), (.0146, .2760), (.0158, .2768), (.0163, .2785), (.0163, .2825), (.0158, .2842), (.0132, .2850), (0, .2850)]
 body = solid.lathe(tube, seg=128)
-word = solid.text("H. Marlow\nLondon", size=.0036, t=.004, font="serif", mid=True).move(rot=(90, 0, 0)).move(at=(0, -.0143, .2440))
-up(body.cut(word), "Brass")
+word = solid.text("H. Marlow\nLondon", size=.0036, t=.0009, font="serif", mid=True).move(rot=(90, 0, 0)).move(at=(0, -.03, .2440))
+up(body.remesh(.004).cut(word.wrap(body, offset=-.0004, way=(0, 1, 0))), "Brass")
 draw = [(0, .283)]
 for i in range(5):                                 # a ring every 4 mm, to read how far it is out
     draw += [(.0120, .2835 + .004 * i), (.0120, .2870 + .004 * i), (.0117, .2872 + .004 * i), (.0117, .2874 + .004 * i)]
