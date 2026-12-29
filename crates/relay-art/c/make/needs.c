@@ -1,6 +1,7 @@
 // What a solid asks of the parts above it: a model's step, letters' flat work, openwork, a vehicle's part, a model that was read, and
 // fields worked out on a body that is being sculpted.
 #include "make/in.h"
+#include "stuff/own.h"
 #include "make/forged.h"
 #include "forge/write.h"
 
@@ -202,9 +203,10 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     if (pthread_mutex_init(&n->crafts->lock, NULL)) give_up("no lock to be had");
     n->kit = t->kit;
     n->kit.adopts = adopt_open(&n->mem, file_bytes, n, threads);
+    n->kit.owns = own_open(&n->mem, file_bytes, n, threads);
     n->stuffs = stuff_ways(&n->kit);
     n->model = (ModelNeeds){.flat = &t->flat, .of = n, .other = other};
     n->sculpt = (struct SculptNeeds){.of = n, .numbers = numbers};
     n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt};
 }
-void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }
+void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); own_close(n->kit.owns); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }

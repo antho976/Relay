@@ -1,4 +1,4 @@
-From an empty file to a picture. Copy one, build it, then change a line at a time: what did not change is not built again.
+From an empty file to a picture. Copy one, build it, then change a line at a time.
 
 A person: body, hair, clothes from the skin out, paint, a clip, a picture, in this order; each line is optional.
 ```
@@ -25,7 +25,7 @@ a.texture({"Oak": tex.like("oak", wear=.4, dirt=.3)}, size=2048).done()
 render("stool", of="SM_Stool", light="product", floor="#7d7a75")
 ```
 Then: relay-art build x.star  a line for each asset and clip; an error says line, column and what to write
-      relay-art render x.star name=mara draft=true  small and quick; without draft the finished one
+      relay-art render x.star name=mara draft=true  small and quick
       relay-art film x.star clip=Idle  the move in clay, before anything is painted
 A beast: f.beast("wolf") in place of human() and clothes; tex.body(f) paints its Fur too.
 What costs first-timers a round: metres everywhere (a lock of hair is .01, not 1); clothes in the order they are put on; a cape

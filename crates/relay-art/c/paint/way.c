@@ -26,7 +26,7 @@ bool way_same(const PaintWay *a, const PaintWay *b) {
         if (x->n != y->n) return false;
         for (size_t k = 0; k < x->n; k++) {
             const On *p = &x->p[k], *q = &y->p[k];
-            if (p->out != q->out || !same3(p->at, q->at) || (p->out && !same3(p->dir, q->dir))) return false;
+            if (p->out != q->out || p->seen != q->seen || !same3(p->at, q->at) || ((p->out || p->seen) && !same3(p->dir, q->dir))) return false;
         }
     }
     return true;
@@ -63,7 +63,29 @@ static Laying ground_out(const Ground *g, V3 o, V3 d) {
     Laying l = ground_through(g, o, d);
     return l.is ? l : ground_through(g, add(o, v3(3e-4f, 2e-4f, 3e-4f)), d);
 }
-static Laying put(const Ground *g, const On *o) { return o->out ? ground_out(g, narrow(o->at), unit(narrow(o->dir))) : ground_near(g, narrow(o->at)); }
+bool way_seen(const Bvh *tree, D3 eye, D3 dir, V3 *on, V3 *out) {
+    const V3 o = narrow(eye), d = unit(narrow(dir));
+    const Box3 box = bvh_box(tree);
+    Hit h;
+    if (!bvh_ray(tree, o, d, len(sub(box.hi, box.lo)) * 2.f + len(sub(o, box.lo)), &h)) return false;
+    *on = add(o, mul(d, h.t));
+    *out = faced(tree, h.tri);
+    if (dot(*out, d) > 0.f) *out = mul(*out, -1.f);
+    return true;
+}
+/// What a photograph shows there, if that is what wears the line. `far`: from the lens.
+static Laying ground_seen(const Ground *g, D3 eye, D3 dir) {
+    Laying l = {0};
+    if (!way_seen(g->all, eye, dir, &l.p, &l.n)) return l;
+    l.far = len(sub(l.p, narrow(eye)));
+    l.is = true;
+    if (!g->own) return l;
+    Near n;
+    if (!bvh_nearest(g->own, l.p, g->far * 1e-3f, &n)) return (Laying){0};
+    l.p = n.at;
+    return l;
+}
+static Laying put(const Ground *g, const On *o) { return o->seen ? ground_seen(g, o->at, o->dir) : o->out ? ground_out(g, narrow(o->at), unit(narrow(o->dir))) : ground_near(g, narrow(o->at)); }
 static bool turns_at(const Layings *at, size_t i, size_t j, size_t k) {
     const Laying *a = &AT(*at, i), *b = &AT(*at, j), *c = &AT(*at, k);
     return a->is && b->is && c->is && dot(unit(sub(b->p, a->p)), unit(sub(c->p, b->p))) < SHARP;
@@ -90,20 +112,37 @@ Laid way_laid(Mem *m, const PaintWay *way, const Bvh *all, const Bvh *own) {
             const On *a = &strand->p[w], *b = a + 1;
             Laying ends[2] = {put(&g, a), put(&g, b)};
             V3 pa = narrow(a->at), pb = narrow(b->at);
-            float apart = (a->out || b->out) && ends[0].is && ends[1].is ? len(sub(ends[1].p, ends[0].p)) : len(sub(pb, pa));
+            const bool seen = a->seen && b->seen;
+            float apart = (a->out || b->out || a->seen || b->seen) && ends[0].is && ends[1].is ? len(sub(ends[1].p, ends[0].p)) : len(sub(pb, pa));
+            // On a photograph every other pixel at most: where the surface goes round out of sight a step on it is many in the model.
+            const double pixels = seen ? hypot(b->px.c[0] - a->px.c[0], b->px.c[1] - a->px.c[1]) : 0.;
             size_t n = place((double)withinf(ceilf(apart / step), 1.f, 400.f));
+            if (seen) n = place(within(most(ceil(pixels / 2.), (double)n), 1., 400.));
             if (!told.n) PUSH(&mem, told, 0);
             PUSH(&mem, told, told.p[told.n - 1] + n);
             for (size_t i = at.n ? 1 : 0; i <= n; i++) {
                 float t = (float)i / (float)n;
                 Laying l = {0};
-                if (a->out && b->out) {
+                if (seen) {
+                    const double u = (double)i / (double)n;
+                    const D2 px = {{a->px.c[0] + (b->px.c[0] - a->px.c[0]) * u, a->px.c[1] + (b->px.c[1] - a->px.c[1]) * u}};
+                    l = ground_seen(&g, a->at, dadd(a->dir, dmul(dsub(b->dir, a->dir), u)));
+                    if (!o.looks++) o.off = o.leap = px;
+                    if (!l.is && !o.blind++) o.off = px;
+                    // From a near thing to one behind it: five times as far as the pixel goes across, and more than a line is wide.
+                    if (l.is && at.n && i && at.p[at.n - 1].is) {
+                        const Laying *was = &at.p[at.n - 1];
+                        const float across = len(sub(l.p, was->p)), deep = fabsf(l.far - was->far), side = sqrtf(mostf(across * across - deep * deep, 0.f));
+                        if (deep > mostf(side * 5.f, step * 2.f)) { if (!o.leaps++) o.leap = px; PUSH(&mem, at, ((Laying){0})); }
+                    }
+                } else if (a->out && b->out) {
                     l = ground_out(&g, lerp(pa, pb, t), unit(lerp(unit(narrow(a->dir)), unit(narrow(b->dir)), t)));
                     if (l.is) { PUSH(&mem, looked, at.n); PUSH(&mem, reach, (uint64_t)((uint32_t)rank(l.far) ^ 0x80000000u)); }
-                } else if (!a->out && !b->out) l = ground_near(&g, lerp(pa, pb, t));
+                } else if (!a->out && !b->out && !a->seen && !b->seen) l = ground_near(&g, lerp(pa, pb, t));
                 else if (ends[0].is && ends[1].is) l = ground_near(&g, lerp(ends[0].p, ends[1].p, t));
                 PUSH(&mem, at, l);
             }
+            if (seen) told.p[told.n - 1] = at.n - 1;         // where it was broken there is one more
         }
         // How far out each was found: a ring round an arm that meets the chest is off the arm there.
         if (reach.n) {
@@ -115,7 +154,7 @@ Laid way_laid(Mem *m, const PaintWay *way, const Bvh *all, const Bvh *own) {
             for (size_t i = 0; i < looked.n; i++) if (AT(at, looked.p[i]).far > usual * 3.f) at.p[looked.p[i]].is = false;
         }
         bool near = true;
-        for (size_t i = 0; i < strand->n; i++) near &= !strand->p[i].out;
+        for (size_t i = 0; i < strand->n; i++) near &= !strand->p[i].out && !strand->p[i].seen;
         for (size_t i = 0; i + 1 < at.n && near; i++) o.inside |= at.p[i].is && at.p[i + 1].is && dot(at.p[i].n, at.p[i + 1].n) < -0.5f && len(sub(at.p[i].p, at.p[i + 1].p)) > 1e-4f;
         every += at.n;
         for (size_t i = 0; i < at.n; i++) lost += !at.p[i].is;
@@ -146,7 +185,7 @@ Laid way_laid(Mem *m, const PaintWay *way, const Bvh *all, const Bvh *own) {
             }
             for (size_t i = 0; i + 1 < n; i++) {
                 float far = len(sub(run[i + 1].p, run[i].p));
-                if (far > 1e-7f) PUSH(m, o.segs, (Seg){run[i].p, run[i + 1].p, unit(add(run[i].n, run[i + 1].n)), from, far});
+                if (far > 1e-7f) PUSH(m, o.segs, (Seg){run[i].p, run[i + 1].p, unit(add(run[i].n, run[i + 1].n)), from, far, (uint32_t)s});
                 from += far;
             }
         }

@@ -1,5 +1,6 @@
 // A recipe's assets made, each with all that is said of it (built.h): `Engine::make` and `recipe` of src/engine.rs.
 #include "built/built.h"
+#include <unistd.h>
 
 static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, jot_word_of(m, jot_t(message)), NULL}; return false; }
 bool built_read(MakeTool *t, Mem *m, const char *file, const char *text, size_t n, BuiltRecipe *out, MakeWrong *wrong) {
@@ -30,7 +31,7 @@ static void make_some(void *of, size_t from, size_t to) {
     Job1 *w = of;
     for (size_t k = from; k < to; k++) {
         One *o = &AT(*w->all, AT(*w->which, k));
-        if (o->b) continue;
+        if (o->b || (w->kept && w->how && w->how->texels)) continue;
         if (w->how && w->how->go_on && !w->how->go_on(w->how->of)) { o->why = "it was stopped"; o->at = o->a->span; continue; }
         double begun = make_now();
         ShelfKey key = {{0}};
@@ -120,7 +121,15 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     *wrong = (MakeWrong){0};
     // Whether an asset is painted may hang on the files it is made of.
     make_needs(&needs, t, t->threads);
-    Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
+    needs.texels = how ? how->texels : NULL;
+    const RTextSpans *files = &r->recipe->files;
+    RTextSpans there = {0};
+    // The paint that is still to be made after these places need not be there yet.
+    if (needs.texels) {
+        for (size_t i = 0; i < files->n; i++) if (!root || !access(jot_fmt(m, "%s/%s", root, jot_word_of(m, files->p[i].a)), F_OK)) PUSH(m, there, files->p[i]);
+        files = &there;
+    }
+    Why unread = make_files(m, root, files, &needs.files, &at);
     if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
     for (size_t i = 0; i < r->recipe->assets.n; i++) {
         const RAssetRecipe *a = &r->recipe->assets.p[i];

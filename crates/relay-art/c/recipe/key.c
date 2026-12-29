@@ -86,6 +86,10 @@ RecipeKey recipe_part_key(Mem *m, Text asset, uint32_t index, uint32_t slot, uin
     return ended(&h);
 }
 Text recipe_texture_text(Mem *m, const RTexture *t) { JsonOut o = json_out(m, false); recipe_json_unplaced(&o, recipe_way_RTexture(), t); return (Text){(const char *)o.to.p, o.to.n}; }
+bool recipe_texture_reads(Mem *m, const RTexture *t) {
+    const Text said = recipe_texture_text(m, t);
+    return memmem(said.p, said.n, "\"adopt\"", 7) || memmem(said.p, said.n, "\"ownpaint\"", 10);
+}
 RecipeKey recipe_asset_key(Mem *m, const RAssetRecipe *a, const RecipeKey *parts, size_t n) {
     blake3_hasher h;
     blake3_hasher_init(&h);

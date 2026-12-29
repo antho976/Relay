@@ -102,6 +102,14 @@ D3 call_color(Star *s, Val v, const char *what);              // `color`, in lin
 RD2sList call_stamp_shape(Star *s, Text n, const char *who, const char *more);    // star_tex `shape`; what is wrong is told of `who`, and `more` after it
 RDesign call_design(Bound *b, RDesign usual);                // star_tex `design`
 RLines call_lines(Star *s, Val v, const char *what);          // `lines`
+/// `seen="photo:1"`: places are pixels of that photograph, laid on what its camera shows there; `both`: and in a mirror across this axis, from 1.
+typedef struct { bool is; RClay eye; uint8_t both; } CallLens;
+CallLens call_lens(Bound *b);
+RLineOn call_through(const CallLens *l, D2 px);
+RLines call_lines_seen(Star *s, Val v, const char *what, const CallLens *l);      // the lines, and with `both` those in the mirror after them
+RLineOn call_mirrored(RLineOn o, uint8_t both);
+Val call_new_field(Star *s, RField f), call_new_layers(Star *s, RLayers l);
+Val call_marks(CALL_ARGS), call_punch(CALL_ARGS), call_seen(CALL_ARGS), call_own(CALL_ARGS);          // marks.c: tex.marks, tex.punch, tex.seen; own.c: tex.own
 bool call_hex(Text t, D3 *out);                               // mats `hex`
 Text call_one_of(Bound *b, const char *n, const char *or, const char *const *all, size_t many);      // star_model `one_of`
 static inline Val call_model(Star *s, ROp op) { return BAD ? WRONG_ : call_solid(s, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, op)})); }

@@ -1,4 +1,5 @@
 #include "stuff/asks.h"
+#include "stuff/own.h"
 #include "stuff/scans.h"
 #include "call/call.h"
 
@@ -13,7 +14,7 @@ PaintWay stuff_way(Mem *m, const RLines *of) {
         Strand one = {0};
         for (size_t k = 0; k < of->a.p[i].n; k++) {
             const RLineOn *p = &of->a.p[i].p[k];
-            PUSH(m, one, p->is == LINE_ON_OUT ? (On){.out = true, .at = p->out.a, .dir = p->out.b} : (On){.at = p->near});
+            PUSH(m, one, p->is == LINE_ON_SEEN ? (On){.seen = true, .at = p->seen.from, .dir = p->seen.to, .px = p->seen.px} : p->is == LINE_ON_OUT ? (On){.out = true, .at = p->out.a, .dir = p->out.b} : (On){.at = p->near});
         }
         PUSH(m, out.of, one);
     }
@@ -53,7 +54,7 @@ static Field ornament(Mem *m, const RFieldOrnament *o, const char *said, const S
     if (o->of->place.is == ORN_PLACE_ALONG) { PaintWay w = stuff_way(m, &o->of->place.along); a.along = NEW(m, PaintWay, w); }
     return above(&NEW(m, OrnAsk, a)->what, 12);
 }
-static const Field *may(Mem *m, const RField *of, const StuffKit *kit) { return of ? kept(m, stuff_field(m, of, kit)) : NULL; }
+static const Field *may(Mem *m, const RField *of, const StuffKit *kit) { return of && !(of->is == FIELD_OWN && own_lacks(kit->owns, &of->own.of, of->own.is_)) ? kept(m, stuff_field(m, of, kit)) : NULL; }
 
 /// What is said of a file, and the file's own sum: another by that name is painted anew.
 static const char *keyed(Mem *m, const char *said, const char *path, const StuffKit *kit) {
@@ -63,6 +64,17 @@ static const char *keyed(Mem *m, const char *said, const char *path, const Stuff
     char *o = room(m, n + k + 1);
     copy(o, said, n); copy(o + n, key, k + 1);
     return o;
+}
+
+static Field own_field(Mem *m, const RFieldOwn *of, const char *said, const StuffKit *kit) {
+    OwnAsk a = {.what = {STUFF_OWN, NULL}, .of = NEW(m, ROwnPaint, of->of), .is = of->is_};
+    char key[17] = "";
+    a.file = own_find(kit->owns, &of->of, key, &a.why);
+    const size_t n = strlen(said);
+    char *o = room(m, n + 17);
+    copy(o, said, n); copy(o + n, key, 17);
+    a.what.said = o;
+    return above(&NEW(m, OwnAsk, a)->what, 12);
 }
 
 Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
@@ -112,6 +124,16 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_CURVE: return field_curve(m, stuff_field(m, f->curve.of, kit), f->curve.points);
         case FIELD_WAVE: { ONE_IN(f->wave.of); return (Field){.is = F_WAVE, .a = f->wave.period, .of = in}; }
         case FIELD_POW: return field_pow(m, stuff_field(m, f->pow.of, kit), f->pow.by);
+        case FIELD_PUNCH: {
+            PunchAsk a = {.what = {STUFF_PUNCH, SAID}, .of = f->punch.of, .is = f->punch.is_, .set = word_of(m, call_json_text(m, recipe_way_RPunches(), f->punch.of)), .on = may(m, f->punch.of->on, kit)};
+            if (f->punch.of->along.a.n) { PaintWay w = stuff_way(m, &f->punch.of->along); a.along = NEW(m, PaintWay, w); }
+            Field all = above(&NEW(m, PunchAsk, a)->what, 12);
+            // Where they lie is found as all other fields are, by those who look through a field for what is in it.
+            if (a.on) PUSH(m, all.of, *a.on);
+            return all;
+        }
+        case FIELD_OWN: return own_field(m, &f->own, SAID, kit);
+        case FIELD_SEEN: return above(&NEW(m, SeenAsk, {.what = {STUFF_SEEN, SAID}, .of = &f->seen})->what, 12);
         case FIELD_ADOPT: {
             const char *path = word_of(m, f->adopt.of);
             const bool near = f->adopt.is_ == ADOPT_IS_NEAR;
@@ -122,7 +144,8 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
 }
 
 static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
-    if (!p) return (Paint){.is = PAINT_NONE};
+    // What the maker's own paint has nothing of stays as what is under it has it.
+    if (!p || (p->is == PAINT_OWN && own_lacks(kit->owns, &p->own, OWN_IS_COLOR))) return (Paint){.is = PAINT_NONE};
     switch (p->is) {
         case RPAINT_ONE: return (Paint){.is = PAINT_ONE, .one = p->one};
         case RPAINT_RAMP: return (Paint){.is = PAINT_RAMP, .field = stuff_field(m, &p->ramp.a, kit), .colours = p->ramp.b};
@@ -131,6 +154,7 @@ static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
             const char *path = word_of(m, a->of);
             return (Paint){.is = PAINT_SCAN, .scan = NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), path, kit)}, .kit = kit, .path = path, .by = (float)a->by, .flat = (float)a->flat, .swap = a->swap, .glow = a->glow, .color = true})};
         }
+        case PAINT_OWN: return (Paint){.is = PAINT_SCAN, .scan = own_field(m, &(RFieldOwn){p->own, OWN_IS_COLOR}, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), kit).what};
         default: break;
     }
     const RPaintScan *s = &p->scan;

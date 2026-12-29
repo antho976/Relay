@@ -2,7 +2,9 @@
 #include "stuff/adopted.h"
 #include "stuff/course.h"
 #include "stuff/face.h"
+#include "stuff/own.h"
 #include "stuff/plank.h"
+#include "stuff/punch.h"
 #include "stuff/visage.h"
 #include "paint/again.h"
 #include <float.h>
@@ -16,9 +18,13 @@ typedef struct { const char *beast; PeltRow row; const void *laid; } Laid1;
 LIST(Laid1, Laid1s);
 typedef struct { const char *said; const VisageStrokes *of; } Drawn1;
 LIST(Drawn1, Drawn1s);
+typedef struct { const char *set; const PunchLaid *of; } Punched;
+LIST(Punched, Puncheds);
 typedef struct {
     const StuffKit *kit;
     const Painting *p;
+    Puncheds punched;
+    const Bvh *tree;               // of what a photograph is asked of
     OrnSets sets;
     GildSheets sheets;
     bool sheeted;                  // whether there are any: some design is wanted on every panel
@@ -125,6 +131,60 @@ static void find_panels(Mem *own, StuffFound *o, Words *notes) {
     }
 }
 
+// ---- small marks, thousands of them
+static bool of_punches(const void *of, const Field *f) { return kind_of(f) == STUFF_PUNCH && !strcmp(((const PunchAsk *)f->what)->set, of); }
+static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats out);
+static size_t line_of(void *of, const void *line) {
+    const Laids *l = &((const StuffFound *)of)->p->lines;
+    for (size_t i = 0; i < l->n; i++) if (l->p[i].way == line || way_same(l->p[i].way, line)) return i;
+    return SIZE_MAX;
+}
+static void off_of(void *of, size_t line, const Batch *b, Offs out) { way_at(&AT(((const StuffFound *)of)->p->lines, line), b, out); }
+typedef struct { StuffFound *o; const Field *on; Scene scene; } Asking;
+/// What a field is at places of the body that are no pixels.
+static void much_of(void *of, const PunchSpot *at, size_t n, float *out) {
+    const Asking *w = of;
+    const Mesh *body = w->o->p->body;
+    const uint32_t *part = by_face(body, "part");
+    Batch b;
+    batch_open(&b);
+    b.px = w->o->p->px;
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t *v = SPAN(body->corners, (size_t)at[i].tri * 3, 3);
+        PUSH(&b.mem, b.p, at[i].p);
+        PUSH(&b.mem, b.n, at[i].n);
+        PUSH(&b.mem, b.part, part ? part[at[i].tri] : 0);
+        PUSH(&b.mem, b.of, ((Round){{v[0], v[1], v[2]}, {at[i].w[0], at[i].w[1], at[i].w[2]}}));
+    }
+    field_run(w->on, &b, &w->scene, (Floats){out, n, n});
+    batch_close(&b);
+}
+static void find_punched(Mem *own, StuffFound *o, Words *notes) {
+    const Painting *p = o->p;
+    for (size_t i = 0; i < p->named.n; i++) if (kind_of(p->named.p[i]) == STUFF_SEEN || kind_of(p->named.p[i]) == STUFF_PUNCH) o->tree = paint_tree(p);
+    for (size_t i = 0; i < p->named.n; i++) {
+        if (kind_of(p->named.p[i]) != STUFF_PUNCH) continue;
+        const PunchAsk *a = p->named.p[i]->what;
+        bool had = false;
+        for (size_t k = 0; k < o->punched.n && !had; k++) had = !strcmp(o->punched.p[k].set, a->set);
+        if (had) continue;
+        Asking w = {o, a->on, *p->scene};
+        w.scene.above = (Above){.of = o, .run = run_any, .line = line_of, .off = off_of};
+        PunchOn on = {.p = p, .line = a->along ? paint_line(p, a->along) : NULL, .of = &w, .much = a->on ? much_of : NULL};
+        const uint32_t *slot = by_face(p->body, "mat");
+        if (!p->bare && slot) {
+            Flags uses = uses_of(own, p->ask, of_punches, a->set, true);
+            SIZED(own, on.uses, faces_of(p->body));
+            for (size_t f = 0; f < on.uses.n; f++) on.uses.p[f] = slot[f] < uses.n && uses.p[slot[f]];
+        }
+        PUSH(p->m, o->punched, ((Punched){lasting(p->m, a->set), punch_laid(p->m, a->of, &on, notes)}));
+    }
+}
+static void run_punched(const StuffFound *o, const PunchAsk *a, const Batch *b, Floats out) {
+    for (size_t i = 0; o && i < o->punched.n; i++) if (!strcmp(o->punched.p[i].set, a->set)) { punch_run(o->punched.p[i].of, a->is, b, out); return; }
+    FILL(out, 0.f);
+}
+
 // ---- a beast's locks, scales and short hair, strewn over the materials that show them
 typedef struct { const char *beast; PeltRow row; } Shows;
 static bool shows(const void *of, const Field *f) {
@@ -193,7 +253,7 @@ static void ready_scan(const StuffFound *o, const ScanAsk *a) {
 }
 static void ready_paint(const StuffFound *o, const Paint *p) {
     if (p->is != PAINT_SCAN) return;
-    if (((const What *)p->scan)->is == STUFF_ADOPT) adopted_ready(p->scan, o->p->threads); else ready_scan(o, p->scan);
+    if (((const What *)p->scan)->is == STUFF_ADOPT) adopted_ready(p->scan, o->p->threads); else if (((const What *)p->scan)->is == STUFF_SCAN) ready_scan(o, p->scan);
 }
 static void ready_scans(const StuffFound *o) {
     for (size_t i = 0; i < o->p->named.n; i++) if (kind_of(o->p->named.p[i]) == STUFF_SCAN) ready_scan(o, o->p->named.p[i]->what);
@@ -205,9 +265,10 @@ static void *find_all(void *of, const Painting *p, Words *notes) {
     StuffFound *o = mem_grow(p->m, NULL, &cap, 1, sizeof *o);
     o->kit = of;
     o->p = p;
-    if (p->bare) { find_placed(o); return o; }
     Mem own;
     mem_open(&own);
+    if (p->bare || !p->ask->tiled) find_punched(&own, o, notes);
+    if (p->bare) { find_placed(o); mem_close(&own); return o; }
     ready_scans(o);
     if (!p->ask->tiled) find_wood(&own, o);
     find_strewn(&own, o);
@@ -330,6 +391,7 @@ static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, cons
 }
 static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s out) {
     (void)of;
+    if (((const What *)scan)->is == STUFF_OWN) { const OwnAsk *a = scan; own_run(a->file, OWN_IS_COLOR, b, out.p->c, out.n * 3); return true; }
     if (((const What *)scan)->is == STUFF_ADOPT) {
         // Only what a field asks reaches what was found on the model: three numbers a place.
         if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else adopted_color(NULL, scan, b, s, out);
@@ -355,6 +417,9 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_VISAGE: run_visage(o, what, b, s, out); return;
         case STUFF_HIDE: { const HideAsk *a = what; marked_run(a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL, a->is, b, out); return; }
         case STUFF_PELT: run_pelt(o, what, b, out); return;
+        case STUFF_PUNCH: run_punched(o, what, b, out); return;
+        case STUFF_OWN: own_run(((const OwnAsk *)what)->file, ((const OwnAsk *)what)->is, b, out.p, out.n); return;
+        case STUFF_SEEN: punch_seen(((const SeenAsk *)what)->of, o ? o->tree : NULL, b, out); return;
         case STUFF_ADOPT: {
             const Mesh *body = o ? o->p->body : NULL;
             if (((const AdoptedAsk *)what)->color) adopted_color(body, what, b, s, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else adopted_run(body, what, b, s, out);
@@ -398,7 +463,7 @@ static bool grain_of(const void *found, uint32_t face, V3 at, V3 n, Grain *out) 
 
 // ------------------------------------------------------------------ what is told of it, and the fine tiles
 
-static const PaintWay *along_of(void *of, const What *what) { (void)of; return what->is == STUFF_ORNAMENT ? ((const OrnAsk *)(const void *)what)->along : NULL; }
+static const PaintWay *along_of(void *of, const What *what) { (void)of; return what->is == STUFF_ORNAMENT ? ((const OrnAsk *)(const void *)what)->along : what->is == STUFF_PUNCH ? ((const PunchAsk *)(const void *)what)->along : NULL; }
 static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
     (void)of;
     if (what->is == STUFF_VISAGE) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);

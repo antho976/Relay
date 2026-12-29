@@ -889,6 +889,7 @@ static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metre
     SIZED(p->m, p->metres, metres.n);
     copy(p->metres.p, metres.p, metres.n * sizeof *metres.p);
     s->frames = p->frames = paint_frames(p->m, p->body);
+    p->scene = s;
     Words marks = {0};
     Naming w = {.m = own, .st = st, .named = &p->named, .marks = &marks};
     for (size_t i = 0; i < coats.n; i++) again_coat(coats.p[i], name_one, &w);
@@ -911,6 +912,11 @@ static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metre
     found->marked = s->marks.n || w.points;
     lay(own, found, st, threads);
     for (size_t i = 0; i < p->lines.n; i++) if (p->lines.p[i].lost > 0.4f) { paint_say(m, notes, "a line has little of its material under it, and is mostly not there: put it on the material it runs over"); break; }
+    for (size_t i = 0; i < p->lines.n; i++) {
+        const Laid *l = &p->lines.p[i];
+        if (l->blind) paint_say(m, notes, "a line drawn on a photograph: %u of the %u places looked at show nothing of the model there, the first at pixel (%.0f, %.0f), and are left out: draw it nearer the middle of what it runs over, or match again if the model stands beside the photo", l->blind, l->looks, l->off.c[0], l->off.c[1]);
+        if (l->leaps) paint_say(m, notes, "a line drawn on a photograph goes from one thing to another behind it at pixel (%.0f, %.0f)%s: it is broken there, as what lies between is not seen from there; a line for each, or another photo", l->leap.c[0], l->leap.c[1], l->leaps > 1 ? " and more" : "");
+    }
     // Said in the memory of what is found: it is told in the painting's own.
     Words more = {0};
     if (st && st->find) found->above = st->find(st->of, p, &more);
@@ -1068,6 +1074,14 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         }
         tiled = stuffs->fine(stuffs->of, m, &f, &tiles);
     }
+    if (!ask->tiled) {
+        static const char SO[] = "reads as camouflage: ";
+        if (again) { size_t to = 0; for (size_t i = 0; i < out.notes.n; i++) if (!strstr(out.notes.p[i], SO)) out.notes.p[to++] = out.notes.p[i]; out.notes.n = to; }
+        for (size_t i = 0; i < many && i < NOTHING && i < ask->names.n; i++) {
+            const size_t wide = paint_camouflaged(c.color.p, c.kinds.p, (uint8_t)i, side, threads);
+            if (wide) paint_say(m, &out.notes, "%s %shard-edged patches, all about %.1f mm wide and nothing larger. Widen the .step() of its masks, add two larger scales (10 and 40 times), and let tex.cavity, tex.edge or tex.ao say where it lies", ask->names.p[i], SO, (double)((float)wide * px) * 1e3);
+        }
+    }
     Raws raw = {0};
     if (ask->high && !ask->tiled) raw = soften(&own, c.color.p, c.orm.p, c.kinds, ask, threads);
 
@@ -1164,6 +1178,8 @@ void paint_numbers(Mem *m, const Mesh *body, Marks marks, V3s n, const Field *co
     p->threads = threads;
     p->bare = true;
     found->scene.frames = p->frames = paint_frames(p->m, body);
+    found->scene.marks = marks;
+    p->scene = &found->scene;
     Words names = {0}, notes = {0};
     Naming w = {.m = &own, .st = stuffs, .named = &p->named, .marks = &names};
     for (size_t i = 0; i < many; i++) again_any(fields[i], name_one, &w);

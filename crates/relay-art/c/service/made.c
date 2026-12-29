@@ -186,6 +186,21 @@ static bool unknown(Duty *a, const RRecipe *r, const Words *only) {
     return true;
 }
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out) { return duty_recipe(a, rel, out) && duty_make(a, rel, only, out); }
+bool duty_texels(Duty *a, const char *rel, const char *name, SheetTexels *to) {
+    BuiltHow how = {.of = a, .go_on = duty_goes_on, .begins = begins, .ends = ends, .texels = to};
+    MakeWrong w;
+    Made made;
+    BuiltOnes ones;
+    Words only = {0};
+    PUSH(a->m, only, name);
+    if (!duty_recipe(a, rel, &made)) return false;
+    const bool all = built_make(a->tool, a->m, &made.r, a->root, only.p, only.n, &how, &ones, &w);
+    if (to->of.n) return true;
+    if (!all) { a->wrong = duty_told(a->m, rel, &w); return false; }
+    const RRecipe *all_ = made.r.recipe;
+    for (size_t i = 0; i < all_->figures.n; i++) if (recipe_is(all_->figures.p[i].name, name)) return WRONG(a, "%s is a figure: texels are of an Asset", name);
+    return unknown(a, made.r.recipe, &only) ? false : WRONG(a, "%s has no texture(): its places in a picture are of one, a.texture({\"Bronze\": tex.layer(color=\"#808080\")}, size=2048)", name);
+}
 bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
     BuiltHow how = {.of = a, .go_on = duty_goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends};
     MakeWrong w;

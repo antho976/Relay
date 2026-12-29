@@ -280,6 +280,7 @@ typedef struct {
     Detail *detail;                // NULL without
     double shade;
     const SheetWith *with;
+    const char *set;               // the name of the one that is laid, for `texels`
     uint64_t since;                // what is kept was used later than that by this call, or by one beside it
 } Call;
 
@@ -513,6 +514,46 @@ static void probe(Call *c, const Sheet *t, Baked *b, const Model *model, const F
     mem_close(&own);
 }
 
+// ---- the surface under each pixel, for a painter of the maker's own
+const char SHEET_TEXELS[] = "the surface was asked for, and no paint";
+typedef struct { SheetTexel *o; const Model *model; const High *high; const Ids *faces; const Unders *hits; } Taking;
+static void texel_rows(void *of, size_t from, size_t to) {
+    const Taking *w = of;
+    const size_t side = w->o->side;
+    for (size_t y = from; y < to; y++) for (size_t x = 0; x < side; x++) {
+        const size_t i = y * side + x;
+        const uint32_t face = AT(*w->faces, i);
+        AT(w->o->mat, i) = AT(w->o->part, i) = -1;
+        AT(w->o->p, i) = AT(w->o->n, i) = v3(0.f, 0.f, 0.f);
+        if (face == NONE) continue;
+        V3 out;
+        Spot s = bake_spot(w->model, face, side, (float)x + .5f, (float)y + .5f, false, w->high ? &out : NULL);
+        if (w->high) s = bake_moved(w->high, s, out, w->hits->n ? &AT(*w->hits, i) : &(Under){.face = NONE});
+        w->o->p.p[i] = s.p;
+        w->o->n.p[i] = unit(s.n);
+        w->o->part.p[i] = s.part < INT16_MAX ? (int16_t)s.part : INT16_MAX;
+        w->o->mat.p[i] = s.mat < INT16_MAX ? (int16_t)s.mat : INT16_MAX;
+    }
+}
+static void texels_of(const Call *c, const Sheet *t, const Set *s, const Model *model, const High *high, const Baked *b, Words names) {
+    SheetTexels *to = c->with->texels;
+    Mem *m = to->m;
+    SheetTexel o = {.side = t->size};
+    const size_t n = (size_t)t->size * t->size;
+    SIZED(m, o.p, n); SIZED(m, o.n, n); SIZED(m, o.part, n); SIZED(m, o.mat, n);
+    share(t->size, 16, c->with->threads, texel_rows, &(Taking){&o, model, high, &b->faces, &b->hits});
+    for (size_t i = 0; i < names.n; i++) paint_say(m, &o.names, "%s", names.p[i]);
+    Words set = {0};
+    if (s->k) { paint_say(m, &set, "%s", c->set); o.set = set.p[0]; }
+    for (size_t f = 0; f < b->layout.piece.n; f++) {
+        if (b->layout.piece.p[f] == NONE) continue;
+        Tri3 one;
+        for (size_t k = 0; k < 3; k++) { one.p[k] = AT(c->mesh->at, AT(c->mesh->corners, f * 3 + k)); PUSH(m, o.uv, AT(b->layout.uv, f * 3 + k)); }
+        PUSH(m, o.tri, one);
+    }
+    PUSH(m, to->of, o);
+}
+
 /// The faces `on` of a model laid out, baked and painted on one picture of the size `t` says.
 static const char *lay(Call *c, const Sheet *t, Set *s) {
     Detail *d = c->detail;
@@ -567,6 +608,12 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     if (!b) { mem_close(&own); return why; }
     if (d && !d->ready) ready(c, b->cage);
     Model model = bake_model(&own, c->mesh, &b->layout, b->tangent);
+    if (with->texels) {
+        texels_of(c, t, s, &model, d ? d->ready : NULL, b, names);
+        give(with->kept, KEEP_BAKED, &key, b, baked_bytes(b));
+        mem_close(&own);
+        return NULL;
+    }
 
     // What the paint asks of the shape, and how much sky each place sees, for the red of ORM.
     CoatRefs coats = {0}, over = {0};
@@ -816,7 +863,7 @@ static const char *apply(Call *c, Mesh *mesh, Words *mats, SheetPaint paint, Map
         Set s = {.k = k};
         Sheet one = sheet_for(t, k);
         for (size_t f = 0; f < faces; f++) PUSH(own, s.on, c->slot.p[f] < whose.n && whose.p[c->slot.p[f]] == k);
-        if (shelf) { s.key = set_key(c, c->detail ? &high : NULL, s.on, &one); set_read(m, own, shelf, &one, mesh->corners.n, &s); }
+        if (shelf && !c->with->texels) { s.key = set_key(c, c->detail ? &high : NULL, s.on, &one); set_read(m, own, shelf, &one, mesh->corners.n, &s); }
         all &= s.there;
         PUSH(own, done, s);
     }
@@ -829,8 +876,10 @@ static const char *apply(Call *c, Mesh *mesh, Words *mats, SheetPaint paint, Map
             if (s->k > t->sets.n) return "the paint that was made has other sets than was said";
             Sheet one = sheet_for(t, s->k);
             s->uv.n = s->tangent.n = 0;
+            c->set = s->k ? t->sets.p[s->k - 1].name : NULL;
             const char *why = lay(c, &one, s);
             if (why) return why;
+            if (c->with->texels) continue;
             set_write(shelf, s);
         }
         Bytes b = {0};
@@ -839,6 +888,7 @@ static const char *apply(Call *c, Mesh *mesh, Words *mats, SheetPaint paint, Map
         s->maps.material = end_s(m, &b);
         for (size_t k = 0; k < s->maps.said.notes.n; k++) s->maps.said.notes.p[k] = named(m, s->maps.said.notes.p[k], *mats);
     }
+    if (c->with->texels) return SHEET_TEXELS;
     for (size_t i = 0; i < mats->n; i++) if (whose.p[i] == NONE) PUSH(m, done.p[0].maps.said.unpainted, mats->p[i]);
 
     Words names = {0};

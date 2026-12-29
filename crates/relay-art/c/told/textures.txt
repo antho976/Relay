@@ -2,13 +2,12 @@ Say what each material is; UVs lay themselves.
 
 a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ..)  before .done(); f.texture(..) on a Figure
   mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
-  All become one, M_<Asset>, with one set of pictures. Those not named stay as they were.
+  All become one, M_<Asset>, one set of pictures. Those not named stay as they were.
   size 256 to 4096; left out, a sculpted prop's is chosen by how much of it there is. What is sculpted is baked by itself. light=True:
-  bevels are baked, not in the mesh (a figure: the skin before it was thinned; human() does so from size=2048). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage=: metres its rays start out.
+  bevels are baked, not in the mesh (a figure: its fine skin; human() so from size=2048). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage=: metres its rays start out.
   over: layers over all. dense={"Mat": 2}: more pixels there, .05 to 8 times. uv="keep": the file's own UVs. margin=: pixels between pieces.
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (normals in 16 bits) | "dds" (BC7, BC5 with smaller
   copies, for Godot); green="unreal" (down) | "godot" (up) for those beside it, a .glb's is always up. lightmap=True: a second UV set.
-  lods= and shatter= wear the same pictures.
   sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those get a material and pictures of their own,
   M_<Asset>_Head: a face sharper than the body. One more draw each.
 
@@ -23,35 +22,33 @@ tex.like(name, kind, color="#8a6b4f" or "brown", wear=.4, dirt=.4, age=.4, moss,
   skin that rubs through); bark oak|birch|pine|palm|dead; leaf summer|spring|autumn|dry|needle|willow; weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet.
   brick lies in level rows round corners and domes, 7.5 cm a row (scale=.5 on something small). wood runs along each piece, end
   grain where one is sawn off; a wide flat piece is of boards .16 m wide or as its grooves have them: boards=.1, 0 for one piece.
-  Each has tone, shine and height down to the grain, and finds by itself what is rubbed (wear), hidden (dirt), old (age: stains, streaks,
+  Each finds by itself what is rubbed (wear), hidden (dirt), old (age: stains, streaks,
   patina, cracks) and what the shape was marked with (tex.mark). 0 to 1: moss on stone; damp on anything: darker where it soaks in, water in the
   hollows, runs and drops; rust on iron and as patina on copper; heat colours steel; snow on land. .add(layer, ..) puts coats over it: small
-  broken masks, a wide soft one buries the grain. seed= for each of several.
+  broken masks, a wide soft one buries the grain.
 a.used(at, r=.04, much=1)  where it is handled, before .done(): a point, or points of a line (a grip, a rail, a step).
-  Each material wears there first, in its own way: blueing and paint to the metal, wood dark and smooth. Kits of forge say so themselves.
-tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color, scale, seed): those years alone, as layers over a material of your own.
+  Each material wears there first, in its own way. Kits of forge say so themselves.
+tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color, scale, seed): those years alone, over a material of your own.
 A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): all a body has.
-  It wears plain shorts and a top of colour `under`, no top under a shirt or dress put on before; top=False: a grown one's shorts
-  alone. Any "#hex" skin does; 2048 for a face seen close.
+  It wears shorts and a top of colour `under`, none under a shirt or dress put on before; top=False: a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
 A beast(): f.texture(tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"], rough, seed=1), size=2048).
   coat: wolf grey black white tan; horse bay chestnut black grey palomino dun white; bear brown black grizzled white; dog fawn black brindle brown
   white; cat tawny tiger leopard panther snow; lion tawny white; boar brown black red; deer red grey spotted white; dragon wyvern red green black
   blue gold white; rat brown black grey white; raptor green sand grey red; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes
   dapples patches brindle. marks: star blaze socks mask ridge. Light shows through a wing (material("Membrane", ..) says otherwise).
-Close up each ready material lays a fine tile over its pictures (scratches, pores, threads in true size, along the grain), here and in
-  Unreal, gone from some 5 m off. At arm's length 1000 to 2000 pixels a metre are enough. grain= on a.texture: 0 none, up to 3 stronger.
+Close up each ready material lays a fine tile over its pictures (scratches, pores, threads), gone from some 5 m off. grain= on a.texture: 0 none, up to 3 stronger.
   A coat of yours leaves the one under it, or names its own: tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"),
   any stuff above or finewood endgrain brushed polished matted forged cast tarnish verdigris mail glaze dirt sprayed machined (fine, off a machine)
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)  alpha: 0 cuts a hole
   color "#hex", a word (white black grey red orange yellow green teal cyan blue purple violet pink brown cream beige) or tex.ramp(field, [colours]),
-  glow too: hot coals are glow="#ff6a1a", mask=n("cells", .03).step(.5, .8). The rest numbers or fields. height is metres (grain .00003,
+  glow too. The rest numbers or fields. height is metres (grain .00003,
   plank gap -.002); mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was. level=.014: as even as what is
   14 mm round it, hollows filled: water, wax, thick varnish (with grain="none", rough=.05). multiply=True: color times what is there.
 Fields (numbers over the surface; + - * tex.min tex.max join them):
   tex.noise(kind, size, rough=.5, warp=0, stretch=1, octaves, seed=1, share=.5, wide)  0 to 1; size: metres of its largest feature
     smooth fbm ridge cells (dark in their middle) cracks (0 on a crack) spots grit crystals veins facets | fibres wood rings knots (along each part's
-    grain) end (its sawn ends) | strokes (rubbed by hand) | scratches weave warp knit | leaves leaf (fallen ones: height, a tone for each)
+    grain) end (its sawn ends) | strokes (rubbed by hand) | scratches weave warp knit | leaves leaf (fallen)
     bricks (metres in from the joint; level rows; stretch = length, shift = row offset .5, -1 random) brick (a number for each)
     veins are 1 in their middle: .step(.9, .98) is a thin line, warp= folds them. ridge.step(.97, 1): thin cracks
     share: of the places of spots, grit, scratches and leaves that have one; how wild wood, rings and knots are. wide: metres of a
@@ -61,14 +58,20 @@ Fields (numbers over the surface; + - * tex.min tex.max join them):
   tex.edge(w=.004) worn edges  tex.cavity(w=.01) corners  tex.ao(reach=.1)  tex.thin(reach=.02)
   tex.rim(w=.001) the same to a hair: a line along the edge itself  tex.crease(w=.002) along edges that lie in, for dirt
   tex.proud(size=.012) outer corners alone, those a hand or holster so large meets first: tex.edge(.003) * tex.proud(.012)
-  tex.raised(wide, by) tex.sunk(wide, by)  1 where the height painted so far stands `by` over, or lies under, what is `wide` round it
+  tex.raised(wide, by) tex.sunk(wide, by)  1 where the height so far stands `by` over, or under, what is `wide` round it
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1)) 1 to -1  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r  tex.room(a, b) metres
   outside that box  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
-  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011) its thread
+  tex.line(points, "off"|"side"|"along", seen, both) metres from a line on the surface  tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011, seen, both) its thread
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep): 1 inside a disc square diamond triangle hexagon star gear cross shield
-    heart arrow chevron bolt, or your own outline; dir: the way it looks; in metres size (its whole width), ring (only a rim so wide), soft (its edge), deep (how far from `at` it reaches)
+    heart arrow chevron bolt, or your own outline; dir: the way it looks; metres: size (its width), ring (only a rim so wide), soft (its edge), deep (how far it reaches)
+  tex.marks(at=[places] | along=line | on=field, shape="ring"|"scale"|"dot"|"cut" or as stamp, size=.003 or (long, wide), dir, turn, every, rows, wide (its groove),
+    gap (degrees open), soft, uneven=.3, seed, what="cut"|"in"|"rim"|"each"): punched scales, chisel cuts, pits, by the thousand
+  tex.punch(marks, deep=.0002, lip=.15, dirt=.5, color, shine=.3): layers that cut them in, dirt in the cut, its lip rubbed bright
+  seen="photo:1", both=True (mirrored) in marks, line, stitch, seam, inlay: points are that photo's pixels. tex.seen("photo:1", outline, soft=3, both): 1 on what it shows there
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n) (below 0 is 0: square by f * f)  .invert() 1 - it  .clamp(a, b)
-tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5): layers for a sewn seam. Points 2 to 5 cm apart.
+tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5, seen, both): a sewn seam. Points 2 to 5 cm apart.
+tex.own("w/paint.npz", color="w/c.png", rough, metal, height, mask, deep=.001, what): layers from pictures your own code painted (deep: black to
+  white of height=). First art_query(recipe, {"texels": "SM_X"}): position, normal, part, material under every pixel in w/texels.npz.
 tex.tile("T_Brick", material, size=1024, metres=1, out, green): a picture that repeats; patterns are fitted to meet themselves.
 
 A stuff that is not in the list: three scales, then the shape's own story.
@@ -79,8 +82,8 @@ old_bell = [
     tex.layer(color="#2a251d", rough=.9, metal=0, mask=(tex.cavity(.02) + tex.mark("low") + n("fbm", .02, rough=.7, seed=5) - .5).step(.1, .8)),
     tex.layer(color="#cfae78", rough=.3, mask=tex.max(tex.edge(.006), tex.mark("edge")) * n("fbm", .02, rough=.7, seed=6).step(.35, .6)),
 ]
-Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape. Blobs from afar or smooth paint at zoom=8:
-a scale is missing. Dirt is dark brown, never black; the brightest stone is about #c8c0b0; metal is 0 or 1, rust, dirt and paint on it 0.
+Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape. Blobs from afar, smooth paint at zoom=8,
+camouflage: a scale is missing. Dirt is dark brown, never black; the brightest stone is about #c8c0b0; metal is 0 or 1, rust, dirt and paint on it 0.
 
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
     tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()

@@ -78,9 +78,13 @@ void built_key(Mem *m, const RAssetRecipe *a, const MakeReads *read, uint8_t out
     }
     RecipeKey key = recipe_asset_key(m, a, parts.p, parts.n);
     memcpy(out, key.c, 32);
-    if (!a->texture || !a->texture->high.n) return;
+    if (!a->texture) return;
+    // A paint out of a file says its path alone.
+    const bool own = recipe_texture_reads(m, a->texture);
+    if (!a->texture->high.n && !own) return;
     Bytes all = {0};
     bytes_put(m, &all, key.c, sizeof key.c);
+    for (size_t i = 0; own && i < read->n; i++) bytes_put(m, &all, read->p[i].key.c, sizeof read->p[i].key.c);
     for (uint32_t i = 0; i < a->texture->high.n; i++) { RecipeKey k = recipe_part_key(m, a->name, i, 0, 0, &a->texture->high.p[i], files.p, files.n); bytes_put(m, &all, k.c, sizeof k.c); }
     ShelfKey k = shelf_key(all.p, all.n);
     memcpy(out, k.b, 32);

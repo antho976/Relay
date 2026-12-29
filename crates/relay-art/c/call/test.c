@@ -195,7 +195,7 @@ static int shown(void) {
     static char room[ROOM]; size_t asked = 0; int bad = 0;
     for (size_t i = 0; i < call_N_EXAMPLES; i++) {
         const char *e = call_EXAMPLES[i]; Mem m; CallWrong wrong = {0}; Text why;
-        if (strstr(e, "art/in/")) continue;                             // a file that is not there
+        if (strstr(e, "art/in/") || strstr(e, "\"photo:")) continue;                             // a file that is not there
         mem_open(&m);
         snprintf(room, ROOM, "%s%s%s\n", LETTERS, letter(e), e);
         // What only the whole program has is not said to be wrong.

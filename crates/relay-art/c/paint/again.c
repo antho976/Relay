@@ -53,7 +53,7 @@ static void put_field(const Pen *w, const Field *f) {
         put_u(w, way->of.n);
         for (size_t s = 0; s < way->of.n; s++) {
             put_u(w, way->of.p[s].n);
-            for (size_t i = 0; i < way->of.p[s].n; i++) { const On *o = &way->of.p[s].p[i]; put_u(w, o->out); put_3(w, o->at); if (o->out) put_3(w, o->dir); }
+            for (size_t i = 0; i < way->of.p[s].n; i++) { const On *o = &way->of.p[s].p[i]; put_u(w, o->seen ? 2 : o->out); put_3(w, o->at); if (o->out || o->seen) put_3(w, o->dir); }
         }
     }
     if (f->is == F_STAMP) {
