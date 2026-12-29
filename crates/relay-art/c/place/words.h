@@ -69,7 +69,7 @@ static const char SHORE[] =
     "p.strew(reed, per_m2=.9, slope=(0, 45), far=(0, 70), thin=20, near={\"water\": 1}, clump=.92, patch=4, scale=(.55, 1.15), tint=.3, seed=83)\n";
 static const char FEET[] =
     "\n"
-    "heap = one(\"SM_NearHeap\", solid.lathe([(1.12, -.12), (.97, -.03), (.84, .022), (.72, .062), (.6, .105), (.48, .145), (.34, .165), (0, .17)], seg=40).dense(.08).rough(.035, .3, seed=5), \"LAND\")\n"
+    "heap = one(\"SM_NearHeap\", solid.lathe([(1.12, -.12), (.97, -.03), (.84, .022), (.72, .062), (.6, .105), (.48, .145), (.34, .165), (0, .17)], seg=40).dense(.03).rough(.035, .3, seed=5), \"LAND\")\n"
     "p.strew(heap, n=1, slope=(0, 60), far=(0, 120), tint=0, seed=84)\n";
 static const char FOOT[] =
     "\n"
@@ -81,10 +81,10 @@ static const char FOOT[] =
     "    else: a.add(what)\n"
     "    a.done(collide=\"none\", lods=\"auto\")\n"
     "    return a\n"
-    "blocks = [one(\"SM_NearBlock%d_NAME\" % k, solid.box(s, bev=.035, seg=2).dense(.09).rough(.035, .22, seed=k), \"STONE\") for k, s in [(1, (.72, .44, .36)), (2, (.46, .40, .30))]]\n"
+    "blocks = [one(\"SM_NearBlock%d_NAME\" % k, solid.box(s, bev=.035, seg=2).dense(.025).rough(.035, .22, seed=k), \"STONE\") for k, s in [(1, (.72, .44, .36)), (2, (.46, .40, .30))]]\n"
     "crumbs = [one(\"SM_NearCrumb%d_NAME\" % k, world.rock(s, \"slab\" if k == 1 else \"boulder\", seed=60 + k), \"STONE\" if k == 1 else \"NearPebble\") for k, s in [(1, (.24, .19, .08)), (2, (.13, .09, .065))]]\n"
     "moss = one(\"SM_NearMoss\", world.plant(\"moss\", seed=61), \"NearMoss\")\n"
-    "bank = one(\"SM_NearBank_NAME\", solid.lathe([(1.0, -.22), (.93, -.05), (.80, .012), (.62, .05), (.42, .085), (.2, .11), (0, .118)], seg=36).dense(.07).rough(.03, .22, seed=8), \"LAND\")\n"
+    "bank = one(\"SM_NearBank_NAME\", solid.lathe([(1.0, -.22), (.93, -.05), (.80, .012), (.62, .05), (.42, .085), (.2, .11), (0, .118)], seg=36).dense(.025).rough(.03, .22, seed=8), \"LAND\")\n"
     "p = world.place(g, eye=(0, 0), look=(0, 1))\n"
     "p.strew({blocks[0]: 1, blocks[1]: 1.4}, per_m2=.32, slope=(0, 40), clump=.7, patch=3.5, keep=.5, scale=(.6, 1.5), tumble=True, sink=.11, tint=.12, seed=62)\n"
     "p.strew({crumbs[0]: 1, crumbs[1]: 2}, per_m2=6, slope=(0, 45), clump=.65, patch=1.8, scale=(.25, 1.2), sink=.032, tilt=1, tint=.2, seed=63)\n"
@@ -125,7 +125,7 @@ static const char STREET[] =
     "            a.add(solid.box((w - .014, .148, .2), at=(x, -.085 - i * .16, -.1 + l(k * 2 + i + j * 3, .012, .022) + i * .012), bev=.012, seg=2), \"NearKerb\")\n"
     "    # The joint of wall and pavement is no line: silt has washed into it, and what was dropped lies there.\n"
     "    y = .18 + WALK\n"
-    "    silt = solid.box((1.04, .30, .12), at=(0, 0, 0)).dense(.045).rough(.030, .19, seed=k + 20).move(rot=(38, 0, 0)).move(at=(0, y + .045, -.028 + l(k, -.012, .012)))\n"
+    "    silt = solid.box((1.04, .30, .12), at=(0, 0, 0)).dense(.02).rough(.030, .19, seed=k + 20).move(rot=(38, 0, 0)).move(at=(0, y + .045, -.028 + l(k, -.012, .012)))\n"
     "    a.add(silt, \"NearDirt\")\n"
     "    a.add(solid.box((1.0, .5, .1), at=(0, y + .24, -.05)), \"NearKerb\")\n"
     "    for i in range(7):\n"
@@ -203,7 +203,7 @@ static const char STREET[] =
     "    stuff.append(b)\n"
     "tub = Asset(\"SM_NearTub1_NAME\")\n"
     "tub.add(world.prop(\"bucket\", size=(.62, .62, .46), seed=51), mats={\"Wood\": \"NearWood\", \"Iron\": \"NearIron\"})\n"
-    "tub.add(solid.lathe([(0, .30), (.26, .30), (.27, .36), (.12, .40), (0, .405)], seg=24).dense(.05).rough(.02, .08, seed=3), \"NearDirt\")\n"
+    "tub.add(solid.lathe([(0, .30), (.26, .30), (.27, .36), (.12, .40), (0, .405)], seg=24).dense(.01).rough(.02, .08, seed=3), \"NearDirt\")\n"
     "tub.add(world.plant(\"fern\", height=.62, n=13, seed=52), at=(0, 0, .36), mats={\"Leaves\": \"NearTubFern\"})\n"
     "tub.add(world.prop(\"pot\", style=\"jar\", size=(.30, .30, .30), seed=53), at=(.52, -.06, 0), mats={\"Clay\": \"NearClay\"})\n"
     "tub.add(world.plant(\"flowers\", height=.24, width=.46, n=30, seed=54), at=(.52, -.06, .22), mats={\"Leaves\": \"NearHerbs\", \"Petals\": \"NearPetals\"})\n"
