@@ -285,7 +285,9 @@ static void blurring(void *of, size_t from, size_t to) {
 }
 /// The numbers spread by a bell curve `s` metres wide.
 static Floats blurred(Mem *own, const Grid *g, float s, unsigned threads) {
-    s /= g->cell;
+    // Past four times the grid all but its middle falls on the edges, however wide it is. Its strides are whole numbers of 64 bits: for one of 5e17 m
+    // their sum went round, and the rows were made shorter than what was written in them.
+    s = leastf(s / g->cell, 4.f * mostf((float)g->n[0], mostf((float)g->n[1], (float)g->n[2])));
     // A wide bell is felt by strides: the numbers change slowly.
     int64_t step = whole((double)mostf(floorf(s / 2.5f), 1.f)), r = whole((double)ceilf(s * 2.6f / (float)step));
     Blurring w = {.g = g};
