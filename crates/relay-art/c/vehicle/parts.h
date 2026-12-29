@@ -91,7 +91,7 @@ void ship_liner(Craft *b);
 void starship_whole(Craft *b);
 
 // ---- wreck.c
-void wreck_of(Craft *b, const char *kind, uint64_t seed);
+bool wreck_of(Craft *b, const char *kind, uint64_t seed);
 typedef struct { D3 at; double far; } Fire;
 typedef struct { const Fire *p; size_t n; } Fires;
 Fires wreck_burnt(const char *kind);          // where fire was, for the paint

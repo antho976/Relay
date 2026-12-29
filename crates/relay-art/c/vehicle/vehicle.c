@@ -55,7 +55,10 @@ Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
     double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., 2.2);
     Craft *b = vehicle_drawn(mem, s->kind, coarse);
     while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = vehicle_drawn(mem, s->kind, coarse); }
-    if (s->wrecked) wreck_of(b, word(s->kind), s->seed);
+    bool flies = s->wrecked && wreck_of(b, word(s->kind), s->seed);
+    // A wreck of what flies is skin seen from both sides, which thins badly: with too much of it it is drawn again with fewer points.
+    double over = (double)craft_tris(b) / (want * 1.15);
+    if (flies && over > 1. && coarse < 2.2) { b = vehicle_drawn(mem, s->kind, least(coarse * sqrt(over), 2.2)); wreck_of(b, word(s->kind), s->seed); }
     size_t n = craft_tris(b);
     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
     return b;

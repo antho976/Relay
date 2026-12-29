@@ -115,7 +115,7 @@ void copter_whole(Craft *whole_) {
     fly_pedals(half, c, d3(0.46, -2.42, -0.80));
     FOR(double, q, 0.24, 0.70) {
         shell_block(craft_on(half, c, SEAT), HERE, d3(q - 0.215, 0.42, -0.52), d3(q + 0.215, 0.90, -0.42), 0.03);
-        shell_block(craft_on(half, c, SEAT), stand_turn(stand_at(d3(q, 0.93, -0.42)), 0, -8.), d3(-0.21, -0.02, 0.), d3(0.21, 0.06, 0.66), 0.025);
+        shell_block(craft_on(half, c, SEAT), stand_turn(stand_at(d3(q, 0.90, -0.43)), 0, -8.), d3(-0.21, -0.02, 0.), d3(0.21, 0.06, 0.66), 0.025);
         shell_block(craft_on(half, c, SEAT), HERE, d3(q - 0.215, -0.92, -0.52), d3(q + 0.215, -0.48, -0.42), 0.03);
     }
     shell_rod(craft_on(half, c, STEEL), d3(0.02, 0.44, -0.54), d3(0.92, 0.44, -0.54), 0.016, 8);

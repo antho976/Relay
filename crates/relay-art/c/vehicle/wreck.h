@@ -13,6 +13,6 @@ void wreck_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r);
 void wreck_glass(Craft *b, uint64_t seed, double share);
 void wreck_lay(Craft *b, double over, double fore);                                     // by degrees about y and x, and down on the floor again
 void wreck_bent(Craft *b, const char *const *bones, size_t n, Bend3 f);                 // what is on some bones, or on all, moved by one rule
-void wreck_off(Craft *b, uint64_t seed, const char *bone, D3 at, D3 way, double rag);   // broken off: nothing left past there, on one bone or on all
+void wreck_off(Craft *b, uint64_t seed, const char *bone, D3 at, D3 way, double rag, double reach);   // broken off: nothing left past there as far as `reach` (0: at all), on one bone or on all
 void wreck_lined(Craft *b, const char *bone, unsigned stuffs, double behind);            // cloth: all of it given its other side
 void wreck_finer(Craft *b, const char *bone, double longest);

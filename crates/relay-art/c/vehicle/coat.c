@@ -296,7 +296,7 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
         l.rough = (RRealOpt){true, 0.5};
         l.rust = (RRealOpt){true, 0.};
         v = made(k, "steel", l);
-        rust(k, &v, pick(k, 0., 0.14, 0.85));
+        rust(k, &v, flies(k) ? pick(k, 0., 0., 0.36) : pick(k, 0., 0.14, 0.85));
         break;
     case RUBBER: v = made(k, "rubber", ready(k, 0x1c1c1d)); break;
     case CABIN:

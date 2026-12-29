@@ -201,13 +201,24 @@ static Stuff gore_of(size_t i, size_t j, size_t rows) {
     return k % 6 < 3 ? PAINT : k % 6 < 5 ? SECOND : SAIL;
 }
 
+static Skin skin_of(Mem *mem) {
+    return (Skin){KEPT(mem, D2s, {{1.45, 5.3}}, {{2.45, 6.75}}, {{3.55, 8.3}}, {{4.75, 9.95}}, {{5.95, 11.75}}, {{6.95, 13.7}}, {{7.55, 15.7}}, {{7.62, 17.7}}, {{7.10, 19.55}}, {{5.95, 21.1}}, {{4.25, 22.25}}, {{2.20, 22.90}}, {{0.55, 23.08}}), 24., 0.055};
+}
+/// Where one of its 24 tapes lies, from the mouth to the crown.
+D3s lighter_seam(Mem *mem, size_t i) {
+    Skin skin = skin_of(mem);
+    D3s l = {0};
+    for (size_t j = 0; j <= 30; j++) { D3 p = envelope(&skin, d2((double)i / 24., (double)j / 30.)); PUSH(mem, l, dmad(p, dunit(d3(p.c[0], p.c[1], (p.c[2] - 15.) * 0.6)), 0.004)); }
+    return l;
+}
+
 void lighter_balloon(Craft *b) {
     Mem *mem = b->mem;
     const char *c = "hull", *top = "envelope";
     craft_bone(b, c, "root", d3(0., 0., 1.2), d3(0., 0., 1.));
     craft_bone(b, top, c, d3(0., 0., 2.95), d3(1., 0., 0.));
     // ---- the envelope
-    Skin skin = {KEPT(mem, D2s, {{1.45, 5.3}}, {{2.45, 6.75}}, {{3.55, 8.3}}, {{4.75, 9.95}}, {{5.95, 11.75}}, {{6.95, 13.7}}, {{7.55, 15.7}}, {{7.62, 17.7}}, {{7.10, 19.55}}, {{5.95, 21.1}}, {{4.25, 22.25}}, {{2.20, 22.90}}, {{0.55, 23.08}}), 24., 0.055};
+    Skin skin = skin_of(mem);
     Surf s = {envelope, &skin};
     size_t gores = 24, rows = 24, nu = b->coarse > 1.5 ? 2 : 4;
     for (size_t j = 0; j < rows; j++) for (size_t i = 0; i < gores; i++)
@@ -222,9 +233,7 @@ void lighter_balloon(Craft *b) {
     }
     // Tapes over its seams, a ring at the crown with its line, the mouth's hem.
     for (size_t i = 0; i < gores; i++) {
-        D3s l = {0};
-        for (size_t j = 0; j <= 30; j++) { D3 p = surf_at(s, d2((double)i / 24., (double)j / 30.)); PUSH(mem, l, dmad(p, dunit(d3(p.c[0], p.c[1], (p.c[2] - 15.) * 0.6)), 0.004)); }
-        shell_swept(craft_on(b, top, TRIM), l, drawn_boxed(mem, -0.030, -0.014, 0.030, 0.016, 0.), d3(cos(TAU * (double)i / 24.), sin(TAU * (double)i / 24.), 0.05), false);
+        shell_swept(craft_on(b, top, TRIM), lighter_seam(mem, i), drawn_boxed(mem, -0.030, -0.014, 0.030, 0.016, 0.), d3(cos(TAU * (double)i / 24.), sin(TAU * (double)i / 24.), 0.05), false);
     }
     shell_turned(craft_on(b, top, METAL), stand_at(d3(0., 0., 23.05)), THE(D2s, {{0.62, -0.02}}, {{0.62, 0.03}}, {{0.55, 0.05}}, {{0.10, 0.06}}, {{0.08, 0.14}}, {{0., 0.15}}), 24);
     D3s hem = {0};

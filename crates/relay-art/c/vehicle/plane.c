@@ -226,7 +226,7 @@ void plane_biplane(Craft *whole_) {
     fly_cloth(b, c, s, d2(top, v0), d2(h, v1), nu, nv, PAINT);
     fly_cloth(b, c, s, d2(h, v0), d2(2. * h - top, v1), nu, nv, PAINT);
     shell_turned(craft_on(b, c, TRIM), FLY_BACK(d3(0., -2.262, 0.)), THE(D2s, {{0.324, -0.02}}, {{0.324, 0.}}, {{0., 0.004}}), 28);
-    fly_wall(b, c, &k, 4.15, 0.004, -0.01, (D2s){0}, PAINT);
+    fly_wall(b, c, &k, 4.15, -0.0085, -0.01, (D2s){0}, PAINT);
     // ---- the engine
     radial(b, c, FLY_BACK(d3(0., -2.47, 0.)), 0.60, 9);
     fly_propeller(b, "propeller", c, FLY_BACK(d3(0., -2.92, 0.)), 1.28, 2, FLY_WOOD, d2(0., 0.), STEEL);
@@ -321,7 +321,7 @@ static void nacelle(Craft *half, const char *c, D3 at) {
         {4.4, 0.42, 0.46, -0.36, 2.2, 2.3, 0.5}, {5.5, 0.22, 0.30, -0.10, 2., 2., 0.5}, {6.1, 0.04, 0.16, 0.06, 2., 2., 0.5}));
     fly_skin(k, c, &n, (FlyPlates){.u = THE(Reals, 0.22, 0.5, 0.80), .v = fly_lines(mem, &n, THE(Reals, -0.10, 0.18, 1.2, 2.2, 3.3, 4.5, 5.95)), .of = FLY_CHOSEN(pod_skin), .step = 0.24, .gap = 0.0035, .deep = 0.014, .shut = true, .seed = 8}, 0.018, 0.);
     shell_turned(craft_on(k, c, TRIM), FLY_BACK(d3(0., -0.08, -0.01)), THE(D2s, {{0.355, -0.03}}, {{0.355, 0.}}, {{0., 0.01}}), 28);
-    scoop(k, c, d3(0., 0.02, -0.52), 0.24, 0.12, 1.5, 0.03, PAINT);
+    scoop(k, c, d3(0., 0.08, -0.475), 0.24, 0.14, 1.5, 0.03, PAINT);
     // Fire goes out at its side, louvres above.
     D2 q = fly_side(&n, 3.0, 0.05);
     D3 p = surf_at(fly_on(&n), q);
