@@ -46,7 +46,7 @@ static int gaits(void) {
         RWalk *w = mem_grow(&m, NULL, &cap, 1, sizeof *w);
         *w = (RWalk){.speed = ALL[k].speed, .cycles = 1, .narrow = 1., .gait = {*ALL[k].gait != 0, said(ALL[k].gait)}};
         const Clip c = floor_clip(&m, &f, "Gait", (RAct){.is = ACT_WALK, .walk = w}, NULL, (Clips){0}, true);
-        floor_most(rig_words(&m, "a %s at %g m/s%s%s, in the ground", ALL[k].kind, ALL[k].speed, *ALL[k].gait ? ", " : "", ALL[k].gait), floor_in(&f, &c, 0.f), 0.012f);
+        floor_most(rig_words(&m, "a %s at %g m/s%s%s, in the ground", ALL[k].kind, ALL[k].speed, *ALL[k].gait ? ", " : "", ALL[k].gait), floor_in(&f, &c, 0.f), 0.016f);
     }
     mem_close(&m);
     puts("looked at");

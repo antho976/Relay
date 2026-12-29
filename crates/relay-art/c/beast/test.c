@@ -230,7 +230,16 @@ static void saddle(int from, int to) {
         for (int j = 0; j < TACK_KINDS; j++) {
             s.kind = (Text){TACK_KIND[j], strlen(TACK_KIND[j])};
             TackSpots at;
-            if ((why = tack_fits(m, &s, &b, &at))) { if (!*why || !i) { printf("%s, a %s saddle: %s\n", beast_EVERY[k]->name, TACK_KIND[j], why); bad += !*why || (!i && s.on.height > .6); } no++; continue; }
+            if ((why = tack_fits(m, &s, &b, &at))) {
+                if (!*why) { printf("%s, a %s saddle: refused without a word\n", beast_EVERY[k]->name, TACK_KIND[j]); bad++; }
+                // One of the size it names lies there.
+                const char *said_ = strstr(why, "size=0"), *second = NULL;
+                RSaddle o = s;
+                if (said_) o.size = (RRealOpt){true, atof(said_ + 5)};
+                if (said_ && (second = tack_fits(m, &o, &b, &at))) { printf("%s, a %s saddle: %s; and then: %s\n", beast_EVERY[k]->name, TACK_KIND[j], why, second); bad++; }
+                no++;
+                continue;
+            }
             for (uint8_t q = 0; q < TACK_PARTS; q++) {
                 s.part = q;
                 if (!tack_has(&s, q)) continue;

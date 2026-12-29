@@ -745,8 +745,8 @@ static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, Human
     if (*why) *why = joined(m, &k.f, p, h, false, 0.f, 1.f, size, threads, &k.c, &s);
     // Nor do its legs where they are short and stout: the cut across them goes nearer the ground, or over what is in its way.
     static const float LOWS[4] = {0.72f, 1.30f, 0.50f, 1.60f};
-    for (int i = 0; *why && i < 12; i++) *why = joined(m, &k.f, p, h, i < 8, i < 4 ? 0.35f : i < 8 ? 0.55f : 0.f, LOWS[i % 4], size, threads, &k.c, &s);
-    if (*why) return false;
+    for (int i = 0; *why && p->kind->gait && i < 8; i++) *why = joined(m, &k.f, p, h, i < 4, i < 4 ? 0.35f : 0.f, LOWS[i % 4], size, threads, &k.c, &s);
+    if (*why) { if (p->kind->gait && !strstr(*why, "legs=")) *why = rig_words(m, "%s: it is too stout for legs so short. Bring legs= or bulk= nearer to the kind's usual", *why); return false; }
     // Eyes, teeth, claws have their own triangles, whatever the skin is asked for. On a small one no lock is seen for itself.
     float tris = (float)r->tris, hard = 0.f, locks[2] = {0.f, 0.f};
     bool hairy = false, hoofed = p->foot.is == FOOT_HOOF || p->foot.is == FOOT_CLOVEN;

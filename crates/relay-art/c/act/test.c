@@ -18,7 +18,7 @@ static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe
 static void beasts(Mem *m) {
     static const struct { const char *kind; RPlayWhat what; const char *how; float slid; } ALL[14] = {{"wolf", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"wolf", PLAY_WHAT_HIT, "left", 0.01f}, {"wolf", PLAY_WHAT_FALL, "", 0.15f},
         {"horse", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"horse", PLAY_WHAT_FALL, "", 0.30f}, {"cat", PLAY_WHAT_GESTURE, "sit", 0.02f}, {"cat", PLAY_WHAT_GESTURE, "lie", 0.02f},
-        {"cow", PLAY_WHAT_STRIKE, "butt", 0.02f}, {"cow", PLAY_WHAT_GESTURE, "graze", 0.02f}, {"camel", PLAY_WHAT_GESTURE, "lie", 0.05f}, {"elephant", PLAY_WHAT_FALL, "", 0.30f}, {"turtle", PLAY_WHAT_GESTURE, "hide", 0.02f},
+        {"cow", PLAY_WHAT_STRIKE, "butt", 0.02f}, {"cow", PLAY_WHAT_GESTURE, "graze", 0.02f}, {"camel", PLAY_WHAT_GESTURE, "lie", 0.05f}, {"elephant", PLAY_WHAT_FALL, "", 0.30f}, {"crocodile", PLAY_WHAT_FALL, "", 0.30f},
         {"ape", PLAY_WHAT_GESTURE, "drum", 0.02f}, {"rabbit", PLAY_WHAT_FALL, "", 0.30f}};
     Figure f = {0};
     Clips done = {0};

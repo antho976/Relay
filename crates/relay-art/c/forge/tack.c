@@ -137,7 +137,7 @@ static const char *tack_of(Mem *m, const RSaddle *s, Back *b, Tack *o) {
     const TackBack *t = b->b;
     const float whole = t->step * (float)(TACK_LONG - 1);
     // A pack is as large as who carries it can bear, a saddle as large as who sits in it.
-    const float k = s->size.is ? (float)s->size.v : packed(s) ? withinf(broad(b, t->y0 + 0.45f * whole) / 0.27f, 0.12f, 1.60f) : 1.f;
+    const float k = s->size.is ? (float)s->size.v : packed(s) ? leastf(withinf(broad(b, t->y0 + 0.45f * whole) / 0.27f, 0.12f, 1.60f), 0.96f * whole / 0.62f) : 1.f;
     if (packed(s) && !s->size.is && k < 0.32f) return "it is too small to bear a pack: a larger beast, height= more, or size= for one no larger than a toy";
     *o = (Tack){.s = s, .b = b, .k = k, .half = (packed(s) ? 0.31f : 0.25f) * k};
     if (2.f * o->half > 0.97f * whole) return solid_why(m, "a %.*s saddle %.2f m long does not fit on a back of %.2f m: a smaller one, size=%.2f, or a larger beast", (int)s->kind.n, s->kind.p, (double)(2.f * o->half), (double)whole, floor(0.97 * (double)(whole * k / (2.f * o->half)) * 20.) / 20.);

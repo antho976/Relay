@@ -231,7 +231,6 @@ static void forelock(Maning *w) {
 }
 /// A tuft that hangs from the chin, its longest hairs in the middle.
 static void beard(Maning *w) {
-    const FleshField *f = w->u.f;
     const BeastHead *h = w->u.h;
     size_t many = locks_of(w, 3);
     for (size_t i = 0; i < many; i++) {
