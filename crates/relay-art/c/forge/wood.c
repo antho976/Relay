@@ -186,7 +186,34 @@ static void banded(Loft *iron, Outs line, float wide, float thick, Outs nails, T
 #define FITTED(o, f, p, ...) do { Loft two_[2] = {loft_new(m), loft_new(m)}; fit_parts(f, two_); ADD(&(o)->iron, &two_[0], p, __VA_ARGS__); ADD(&(o)->brass, &two_[1], p, __VA_ARGS__); } while (0)
 static void turn_if(Board *b, float to) { if (to < 0.f) b->x = neg(b->x); }
 
+/// Nailed up in a hurry over a hole so wide and tall: each past its sides by its own much, none level, gaps between, every third one across the others.
+/// They lie on a wall whose face is y = 0, before it.
+static void nailed_up(Mem *m, const RWoodBoards *w, Joined *o) {
+    const float t = (float)w->thick, how = (float)w->crooked, worn = (float)w->worn; const uint32_t s = w->seed; const bool up = w->upright; const float length = (float)(up ? w->tall : w->wide), across = (float)(up ? w->wide : w->tall);
+    const size_t over = w->many / 3, flat = w->many - over; const float row = across / (float)flat; size_t first = o->boards.n;
+    for (size_t i = 0; i < w->many; i++) {
+        const bool top = i >= flat; const int32_t n = (int32_t)i; const float side = lucky(n, 1, 41, s) - 0.5f, turn = lucky(n, 2, 41, s) - 0.5f, far = lucky(n, 3, 41, s), off = lucky(n, 4, 41, s) - 0.5f, wide = lucky(n, 5, 41, s);
+        const float a = (top ? (n % 2 ? 1.f : -1.f) * (0.18f + 0.30f * fabsf(turn) * 2.f) : 0.22f * turn) * how, c = cosf(a), q = sinf(a), b = leastf(top ? row * 0.55f : row * (0.62f + 0.26f * wide), 0.24f);
+        const float mid = top ? across * (0.30f + 0.40f * ((float)(i - flat) + 0.5f) / (float)over) - across / 2.f + 0.12f * row * side : ((float)i + 0.5f) * row - across / 2.f + 0.16f * row * side * how;
+        const float reach = length * 0.5f + 0.05f + 0.10f * far, l = 2.f * reach / c, y = -(top ? 1.5f : 0.5f) * t - (top ? 0.0008f : 0.0004f);
+        // Along it and across it, turned in the wall's own plane.
+        V3 x = up ? v3(q, 0.f, c) : v3(c, 0.f, q), z = up ? v3(c, 0.f, -q) : v3(-q, 0.f, c), at = up ? v3(mid, y, (float)w->tall / 2.f + 0.06f * off * how) : v3(0.06f * off * how, y, (float)w->tall / 2.f + mid);
+        if (Y(cross(x, z)) > 0.f) x = neg(x);
+        PUSH(m, o->boards, board(at, x, z, l, b, t, worn, hash(n, 3, 41, s)));
+    }
+    hurt(m, o->boards.p + first, flat, (float)w->broken, s);
+    // Two nails at each end, one of them gone now and then.
+    for (size_t i = first; i < o->boards.n; i++) {
+        const Board *b = &o->boards.p[i];
+        FOR(float, e, -1.f, 1.f) FOR(float, q, -0.24f, 0.24f) {
+            const int32_t k = (int32_t)(i - first) * 4 + (e > 0.f ? 2 : 0) + (q > 0.f ? 1 : 0); const float in = 0.028f + 0.022f * lucky(k, 6, 41, s), v = q * b->wide + 0.006f * (lucky(k, 7, 41, s) - 0.5f);
+            if (lucky(k, 8, 41, s) < 0.12f * how) continue;
+            fit_head(&o->iron, on(b, e * (b->length / 2.f - in), v, b->thick / 2.f + 0.0004f), TO_US, v3(1.f, 0.f, 0.4f), withinf(b->thick * 0.2f, 0.0032f, 0.006f), w->head);
+        }
+    }
+}
 static void boards_of(Mem *m, const RWoodBoards *w, Joined *o) {
+    if (w->crooked > 0.) { nailed_up(m, w, o); return; }
     float wd = (float)w->wide, h = (float)w->tall, t = (float)w->thick, worn = (float)w->worn; uint32_t s = w->seed; bool up = w->upright;
     float length = up ? h : wd, across = up ? wd : h;
     V2s list = rows_of(m, across, w->many, (float)w->gap, s);

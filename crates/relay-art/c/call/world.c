@@ -90,7 +90,9 @@ const Text *call_kit_named(Star *s, const CallKit *k, Val v) {
     Text *to = star_room(s, (k->parts.n + 1) * sizeof *to); const Val *p; size_t n = 0;
     if (BAD) return NULL;
     for (size_t i = 0; i < k->parts.n; i++) to[i] = k->parts.p[i].name;
-    if (is_text(v) && k->parts.n) to[0] = said(v);        // one name alone is of what most of it is
+    // One name alone is of what most of it is; boards of one wood are many parts of one name.
+#define OF_NAME(which, now) do { for (size_t j_ = 0; j_ < k->parts.n; j_++) if (recipe_alike(k->parts.p[j_].name, which)) to[j_] = now; } while (0)
+    if (is_text(v) && k->parts.n) OF_NAME(k->parts.p[0].name, said(v));
     else if (given(v)) {
         if (v.kind != V_DICT) { star_fail(s, "add() `mats` of a kit should be a dict from its own names (%t) to yours, not %v", call_kit_names(s, k), v); return NULL; }
         if (!star_items(s, v, &p, &n)) return NULL;
@@ -98,9 +100,10 @@ const Text *call_kit_named(Star *s, const CallKit *k, Val v) {
             Val now = star_get(s, v, p[i]); const CallPart *is = part_named(k, said(p[i]));
             if (!is_text(now)) { star_fail(s, "add() `mats`: a material's name is text"); return NULL; }
             if (!is) { star_fail(s, "add() `mats`: it has no %q; it is of %t", said(p[i]), call_kit_names(s, k)); return NULL; }
-            to[is - k->parts.p] = said(now);
+            OF_NAME(is->name, said(now));
         }
     }
+#undef OF_NAME
     return to;
 }
 /// `a.add(kit, at=, rot=, mats={"Bark": "OakBark"})`: each part of it in its material.
