@@ -82,12 +82,12 @@ static void people(Mem *m) {
     }
 
     // A sword as long as that: neither it nor its pommel in the floor, whatever the body does; and a roll steps in and out of it.
-    const V3 at = add(mul(h->ahead, 0.07f * size), mul(h->palm, 0.02f * size)), ends[2] = {add(at, mul(h->thumb, 0.9f * size)), sub(at, mul(h->thumb, 0.1f * size))};
+    const V3 at = add(mul(h->ahead, 0.07f * size), mul(h->palm, 0.02f * size)), ends[2] = {add(at, mul(h->thumb, 1.1f * size)), sub(at, mul(h->thumb, 0.1f * size))};
     cap = 0;
     Hold *sword = mem_grow(m, NULL, &cap, 1, sizeof *sword);
     *sword = (Hold){.hand = h, .has_on = true, .joint = hand, .name = "sword", .always = true};
     if (!fingers_ready("fist", &sword->digits)) exit(1);
-    sword->grip = (Grip){.kind = GRIP_POWER, .digits = sword->digits, .shape = {.at = add(rest.p[hand].t, at), .ways = {h->thumb, h->palm, h->ahead}, .half = {0.05f, 0.015f, 0.015f}, .long_ = 0.5f * size, .ends = {0.1f * size, 0.9f * size}}};
+    sword->grip = (Grip){.kind = GRIP_POWER, .digits = sword->digits, .shape = {.at = add(rest.p[hand].t, at), .ways = {h->thumb, h->palm, h->ahead}, .half = {0.05f, 0.015f, 0.015f}, .long_ = 0.6f * size, .ends = {0.1f * size, 1.1f * size}}};
     PUSH(m, f.holds, sword);
     static const struct { RPlayWhat what; const char *kind; } DOWN[3] = {{PLAY_WHAT_DODGE, "roll"}, {PLAY_WHAT_JUMP, ""}, {PLAY_WHAT_FALL, "knees"}};
     for (int k = 0; k < 3; k++) {
@@ -95,6 +95,11 @@ static void people(Mem *m) {
         floor_most(rig_words(m, "a sword in a %s, in the floor", k == 1 ? "leap" : DOWN[k].kind), blade_in(&f, &c, rest, hand, ends), 0.01f);
         if (!k) floor_most("a roll, a foot drawn along", floor_slid(&f, &c, 0, c.frames.n), 0.25f);
     }
+    cap = 0;
+    RWalk *w = mem_grow(m, NULL, &cap, 1, sizeof *w);
+    *w = (RWalk){.speed = 0.9, .cycles = 1, .narrow = 1., .style = {true, said("sneak")}};
+    const Clip c = floor_clip(m, &f, "Sneak", (RAct){.is = ACT_WALK, .walk = w}, NULL, (Clips){0}, true);
+    floor_most("a sword carried along low, in the floor", blade_in(&f, &c, rest, hand, ends), 0.01f);
 }
 int main(int argc, char **argv) {
     if (argc != 2) return trial_main(argc, argv, makes, 12);

@@ -306,8 +306,8 @@ static float in_time(const Floats *need, const Clip *c, size_t i, size_t reach) 
     }
     return o;
 }
-/// What is long in a hand, a sword and its pommel, does not go into the floor when the body goes down with it: the hand goes up a little and turns
-/// it the rest.
+/// What is long in a hand, a sword and its pommel, does not go into the floor when the body goes down with it or its arm swings low: the hand turns
+/// it up, and goes up itself where that is not enough.
 static void kept_over(Mem *m, const Figure *f, const Doll *d, Clip *c, int k) {
     const DollHand *h = &d->hands[k];
     size_t n = c->frames.n, line[3], reach = place(ceilf(0.22f * sqrtf(d->size) * c->fps));
@@ -334,8 +334,10 @@ static void kept_over(Mem *m, const Figure *f, const Doll *d, Clip *c, int k) {
     for (size_t i = 0; any && i < n; i++) {
         float up[3];
         for (int e = 0; e < 3; e++) up[e] = in_time(&in[e], c, i, reach);
-        float raise = mostf(0.45f * mostf(up[0], up[1]), up[2]);
-        if (raise <= 0.f) continue;
+        // A turn of some twenty degrees does it for most; only what is more than that lifts the hand, for an arm that hangs all but straight throws its
+        // elbow far out for a little of that.
+        float raise = mostf(mostf(mostf(up[0] - 0.36f * l[0], up[1] - 0.36f * l[1]), up[2]), 0.f);
+        if (up[0] <= 0.f && up[1] <= 0.f && raise <= 0.f) continue;
         Pose p = c->frames.p[i];
         Trs g = member_at(f, p, line[2]);
         V3 to = g.t;
