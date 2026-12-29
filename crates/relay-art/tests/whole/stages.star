@@ -1,0 +1,13 @@
+# One thing in its states: painted and not, broken, put up, opened, emptied and under snow, and as clips.
+a = Asset("SM_Hut")
+a.box((.06, .3, .3), at=(-.15, 0, .15), mat="Brick").box((.3, .06, .02), at=(0, 0, .32), mat="Oak").box((.1, .1, .15), at=(.1, 0, .075), mat="Steel")
+a.done(collide="mesh")
+a.stages("damage", rubble=.3, clip=True)
+a.stages("build", steps=2)
+a.stages("season")
+b = Asset("SM_Bin")
+b.box((.5, .4, .02), at=(0, 0, .01), mat="Oak").box((.5, .4, .02), at=(0, 0, .21), mat="Lid").box((.3, .3, .1), at=(0, 0, .1), mat="Grain")
+b.texture({"Oak": tex.like("oak"), "Lid": tex.like("pine")}, size=64)
+b.done(lods=[.5])
+b.stages("open", what="Lid", at=(0, .2, .2), axis=(1, 0, 0), turn=-100, clip=True)
+b.stages("fill", what="Grain")

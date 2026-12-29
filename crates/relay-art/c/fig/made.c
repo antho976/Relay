@@ -530,7 +530,7 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
     StandKept kept; bool ok = true;
     flesh_stand_open(&kept);
     n.kept = &kept;
-    if (r->sim) {
+    if (r->sim || r->stage) {
         *made = (FigMade){.worn = r->stuffs, .alike = FIG_ANY_CLIP | FIG_STILL};        // all of it, whatever is asked for
         ok = fig_let_go(m, r, &n, &made->figure, &made->maps, at, why);
     } else ok = fig_made(m, r, &n, want, made, at, why);

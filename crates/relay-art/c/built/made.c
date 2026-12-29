@@ -114,6 +114,7 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
     Making w = {.t = t, .m = &in.own, .a = a, .reads = &needs->files, .by = &needs->by, .needs = needs, .threads = needs->by.threads};
     b->name = make_word(m, a->name);
     w.name = b->name;
+    w.dress = make_word(&in.own, make_dressed_as(a));
     for (size_t i = 0; i < a->parts.n; i++) {
         slot_for(&in.own, &w.mats, a->parts.p[i].mat);
         if (a->parts.p[i].inside.is) slot_for(&in.own, &w.mats, a->parts.p[i].inside.v);
@@ -127,7 +128,7 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
         Mem writing;
         mem_open(&writing);
         Bytes held = {0};
-        b->stuffs = stuff_worn(m, a->name, a->texture, &a->stuffs);
+        b->stuffs = stuff_worn(m, make_dressed_as(a), a->texture, &a->stuffs);
         make_cloths_said(needs, &caught, a, &b->cloth);
         make_own_said(needs, &caught, a, &b->came);
         for (size_t i = 0; i < b->pieces.n; i++) if (i < middles.n) b->pieces.p[i].at = middles.p[i];

@@ -41,7 +41,7 @@ static void make_some(void *of, size_t from, size_t to) {
         if (w->t->shelf.dir || (how && how->had)) {
             Bytes there;
             Built *b = NEW(w->m, Built, {0});
-            RStuffs stuffs = stuff_worn(w->m, o->a->name, o->a->texture, &o->a->stuffs);
+            RStuffs stuffs = stuff_worn(w->m, make_dressed_as(o->a), o->a->texture, &o->a->stuffs);
             built_key(&own, o->a, &w->needs->files, key.b);
             key = shelf_key_with(&key, stuffs.n ? "stuffs" : "", stuffs.n ? 6 : 0);
             for (size_t i = 0; i < stuffs.n; i++) { JsonOut j = json_out(&own, false); recipe_json(&j, recipe_way_RStuff(), &stuffs.p[i]); key = shelf_key_with(&key, j.to.p, j.to.n); }

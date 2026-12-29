@@ -262,5 +262,10 @@ bool make_made(Star *s, RSpan *at, Text *why) {
 }
 Val make_over(Star *, Val, const Val *, const Native *), make_watery(Star *, Val, const Val *, const Native *), make_covering(Star *, Val, const Val *, const Native *);     // cover.c
 void make_laid(Star *s, Text name, Text like, RSpan span), make_covered(Star *s);
-const CallHelp make_help = {.render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+static bool sounds(Text name, D3 *out) {
+    const StuffGuess g = make_guess(NULL, name);
+    *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
+    return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
+}
+const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

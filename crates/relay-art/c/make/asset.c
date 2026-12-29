@@ -11,6 +11,7 @@ typedef struct {
     MakeNeeds *needs;
     Words mats;                             // the slots, by first use
     const char *name;
+    const char *dress;                      // by what it is laid out and painted: its name, but for a state of another
     Shapes shapes;                          // of its parts, as they are made
     unsigned threads;
     MakeBuilt *built;                       // where it goes when it is no files that are wanted
@@ -26,7 +27,7 @@ static void slot_for(Mem *m, Words *mats, Text name) { for (size_t i = 0; i < ma
 static Words words(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, of->p[i]); return o; }
 static void placed(const Making *w, Mesh *mesh, const RPart *p, size_t index, const Words *mats) {
     Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset};
-    solid_placed(w->m, mesh, &at, w->name, (uint32_t)index, slot_of(mats, p->mat), slot_of(mats, p->inside.is ? p->inside.v : p->mat));
+    solid_placed(w->m, mesh, &at, w->dress, (uint32_t)index, slot_of(mats, p->mat), slot_of(mats, p->inside.is ? p->inside.v : p->mat));
 }
 static Why part_mesh(const Making *w, const Shape *s, const RPart *p, size_t index, const Words *mats, Mesh **out) {
     Mesh one;
@@ -203,7 +204,7 @@ static const Fault *detailed(const Making *w, const MeshRefs *parts, const RText
 }
 
 Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) {
-    const Making w = {.t = t, .m = m, .by = &needs->by, .needs = needs, .threads = needs->by.threads, .name = name, .mats = *mats}; const MeshRefs none = {0};
+    const Making w = {.t = t, .m = m, .by = &needs->by, .needs = needs, .threads = needs->by.threads, .name = name, .dress = name, .mats = *mats}; const MeshRefs none = {0};
     const Fault *bad = detailed(&w, &none, tex, sharp, out, names);
     if (bad) *at = bad->at;
     return bad ? bad->why : NULL;
@@ -249,7 +250,7 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
     Flags grown = {0};
     Reals levels = {0};
     Shape far;
-    for (size_t i = 0; i < w->shapes.n; i++) { bool g = !painted && model_at_level(w->m, &w->shapes.p[i], 1, &far); any |= g; PUSH(w->m, grown, g); }
+    for (size_t i = 0; i < w->shapes.n; i++) { bool g = !painted && !w->a->stage && model_at_level(w->m, &w->shapes.p[i], 1, &far); any |= g; PUSH(w->m, grown, g); }
     if (!is_auto) levels = done->lods;
     else if (any) { for (int k = 0; k < 3; k++) if (LEVEL[k] * (double)faces >= 40.) PUSH(w->m, levels, LEVEL[k]); }
     else { double s[4]; size_t n = order_chain(faces, s); for (size_t k = 0; k < n; k++) PUSH(w->m, levels, SPOT(s, k)); }
@@ -388,7 +389,7 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     Layers own = {0};
     for (size_t i = 0; i < f->mesh.layers.n; i++) PUSH(m, own, f->mesh.layers.p[i]);
     f->mesh.layers = own;
-    const char *why = sheet_apply(m, w->name, &f->mesh, mats, is_high ? &high : NULL, (SheetPaint){.t = &s}, done->as.ao > 0. ? done->as.ao : 0.1, &with, maps);
+    const char *why = sheet_apply(m, w->dress, &f->mesh, mats, is_high ? &high : NULL, (SheetPaint){.t = &s}, done->as.ao > 0. ? done->as.ao : 0.1, &with, maps);
     make_turn_over(&w->t->turns, w->by, takes);
     if (why) { *bad = (Fault){why, t->span}; return false; }
     return true;
@@ -447,7 +448,7 @@ static void thin_some(void *of, size_t from, size_t to) {
 static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     const RAssetRecipe *a = w->a;
     Finish done = finish_of(a->done);
-    RStuffs worn = stuff_worn(w->m, a->name, a->texture, &a->stuffs);
+    RStuffs worn = stuff_worn(w->m, make_dressed_as(a), a->texture, &a->stuffs);
     Fines fine = {0};
     bool sculpted = false;
     for (size_t i = 0; i < a->parts.n; i++) {
@@ -476,6 +477,13 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     Words mats = words(w->m, &w->mats);
     if (a->texture) { Fault wrong; if (!painted_mesh(w, m, &parts, &whole, sculpted, &done, hulls.p, hulls.n, &f, &mats, &maps, &wrong)) return wrong; }
     else { Mesh one = join(w->m, &parts); f = finish_asset(w->m, w->name, &one, &done.as, hulls.p, hulls.n, w->t->hollows, w->threads); }
+    if (a->stage) {
+        Mesh one;
+        const Why bad_ = make_staged(w->m, a, &f.mesh, &mats, w->threads, &done.as.sharp, &one);
+        if (bad_) return (Fault){bad_, a->span};
+        f = finish_asset(w->m, w->name, &one, &done.as, NULL, 0, w->t->hollows, w->threads);
+        if (a->texture) untinted(w->m, &f.mesh);
+    }
     if (a->texture) make_sized_put(&w->t->shelf, a, w->reads);
     if (w->t->seen) w->t->seen(w->t->seen_of, &f.mesh, a);
     Why why = NULL;
@@ -493,6 +501,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
 static Making making(MakeTool *t, Mem *own, const RAssetRecipe *a, MakeNeeds *needs) {
     Making w = {.t = t, .m = own, .a = a, .reads = &needs->files, .by = &needs->by, .needs = needs, .threads = needs->by.threads};
     w.name = make_word(own, a->name);
+    w.dress = make_word(own, make_dressed_as(a));
     for (size_t i = 0; i < a->parts.n; i++) {
         slot_for(own, &w.mats, a->parts.p[i].mat);
         if (a->parts.p[i].inside.is) slot_for(own, &w.mats, a->parts.p[i].inside.v);
