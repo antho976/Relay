@@ -73,3 +73,16 @@ D3 site_along(const void *of, D3 p);
 double road_deck(const RoadWay *w);                              // half of what a bridge carries of it, between its parapets
 void road_bridge(Site *q, const RoadWay *way, RoadSpan span);
 void road_fence(Site *q, const RoadWay *way);
+
+// ---- plots.c
+/// How much ground a thing takes, seen from above as it was made: from one side to the other, how far its front is before its middle (it looks to
+/// -y) and its back behind it.
+typedef struct { double left, right, front, back; } RoadFoot;
+LIST(RoadFoot, RoadFeet);
+typedef enum { ROAD_HOUSES, ROAD_LAMPS, ROAD_TREES, ROAD_SIGNS, ROAD_GOODS } RoadGoods;
+/// One of them put: the `which`th of its list, its foot at `at`, turned by `yaw` degrees.
+typedef struct { uint32_t of, which; D3 at; double yaw; } RoadSpot;
+LIST(RoadSpot, RoadSpots);
+/// Along all that has ground laid out to build on: houses that face their street, lamps along the kerbs, trees round squares and along wide
+/// pavements, a sign where ways part. `every`: metres from one lamp to the next.
+RoadSpots road_plots(Mem *m, const Ground *g, const RoadFeet of[ROAD_GOODS], double gap, double every, uint32_t seed);

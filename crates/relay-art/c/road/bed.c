@@ -7,16 +7,17 @@
 static float softly_low(float a, float b, float k) { const float h = k > 1e-4f ? mostf(k - fabsf(a - b), 0.f) / k : 0.f; return leastf(a, b) - h * h * k * 0.25f; }
 static float softly_high(float a, float b, float k) { return -softly_low(-a, -b, k); }
 
-/// What is asked of each place of the map: to lie no lower and no higher, by how much round, and at a height of its own.
-typedef struct { Floats low, high, own, soft, dig; const Ground *g; float half; uint32_t seed; } Bed;
+/// What is asked of each place of the map: to lie no lower and no higher; at a height of its own; no higher than what is dug. `sum` and `all`: how high
+/// the edges about it lie, each counting for more the nearer it is, for between two streets the ground goes from the one to the other; `off`, `flat`
+/// and `ditch`: of the nearest, how far it is, how far the ground is level beside it, and how far out the slope begins.
+typedef struct { Floats low, high, own, dig, sum, all, off, flat, ditch; const Ground *g; float half; uint32_t seed; } Bed;
 static V2 place_of(const Bed *b, size_t i) { return uv2((float)(i % b->g->n) * b->g->step - b->half, (float)(i / b->g->n) * b->g->step - b->half); }
 static float uneven(const Bed *b, V2 p) { return 1.f + 0.3f * noise2(p.c[0] * 0.09f, p.c[1] * 0.09f, 0.5f, b->seed) + 0.14f * noise2(p.c[0] * 0.4f, p.c[1] * 0.4f, 0.1f, b->seed); }
-/// Outside an edge, `off` metres from it, that lies at `z`: level so far, then as steep as earth lies.
+/// Outside an edge, `off` metres from it, that lies at `z`.
 static void beside_(Bed *b, size_t i, float off, float z, float flat, float ditch) {
-    const float x = leastf(off, flat), over = off - x, by = uneven(b, place_of(b, i)), rise = 0.05f + x * 0.03f;
-    AT(b->low, i) = mostf(AT(b->low, i), z - rise - over * 0.62f * by);
-    AT(b->high, i) = leastf(AT(b->high, i), z + rise + mostf(over - ditch, 0.f) * 0.85f * by);
-    AT(b->soft, i) = leastf(AT(b->soft, i), leastf(off * 0.45f, 1.6f));
+    const float w = 1.f / raisedf(off + 0.3f, 4);
+    AT(b->sum, i) += z * w; AT(b->all, i) += w;
+    if (off < AT(b->off, i)) { AT(b->off, i) = off; AT(b->flat, i) = flat; AT(b->ditch, i) = ditch; }
 }
 static void way_bed(Mem *m, Bed *b, Ground *g, const RoadWay *w) {
     const RoadKind *k = &SPOT(road_kinds, w->is); const bool paved = road_paved(w->is); const float kerb = road_kerb(w), e = lane_edge(w), all = lane_long(w), sunk = w->is == ROAD_RAIL ? 0.62f : paved ? ROAD_SUNK : ROAD_SUNK * 0.7f, drop = w->is == ROAD_RAIL ? 0.52f : 0.f, trench = (float)k->ditch, broad = trench > 0.f ? mostf(trench * 4.6f, g->step * 2.6f) : 0.f, reach = e + w->plots + mostf(16.f, g->step * 3.f); const Course c = lane_course(w);
@@ -29,7 +30,7 @@ static void way_bed(Mem *m, Bed *b, Ground *g, const RoadWay *w) {
         if (w->is == ROAD_BANK) {
             // Level ground behind it, and before it a drop to the water that comes up again farther out.
             if ((s <= 0.f || s >= all) && d > w->half) continue;
-            if (side > 0.f) { if (d < 5.f) { AT(b->low, i) = mostf(AT(b->low, i), z - 0.12f - 0.04f * d); } AT(b->high, i) = leastf(AT(b->high, i), z - 0.02f + mostf(d - 4.f, 0.f) * 0.5f); AT(b->soft, i) = leastf(AT(b->soft, i), 0.3f); }
+            if (side > 0.f) { if (d < 5.f) { AT(b->low, i) = mostf(AT(b->low, i), z - 0.12f - 0.04f * d); } AT(b->high, i) = leastf(AT(b->high, i), z - 0.02f + mostf(d - 4.f, 0.f) * 0.5f); }
             else AT(b->dig, i) = leastf(AT(b->dig, i), z - w->high + mostf(d - 2.5f, 0.f) * 0.55f);
             continue;
         }
@@ -39,8 +40,12 @@ static void way_bed(Mem *m, Bed *b, Ground *g, const RoadWay *w) {
             if (wet < 0.3f && d < e + 6.f) AT(b->low, i) = mostf(AT(b->low, i), z - 0.35f + in * 1.15f - mostf(d - e, 0.f) * 0.75f);
             continue;
         }
+        // Past its end it is over; where others meet it there, their knot says how the ground lies.
+        const V2 end = lane_place(w, s <= 0.f ? 0.f : all), go = lane_on(w, s <= 0.f ? 0.f : all); const float past = s <= 0.f || s >= all ? fabsf(go.c[0] * (p.c[0] - end.c[0]) + go.c[1] * (p.c[1] - end.c[1])) : 0.f;
+        if (past > 0.02f && w->knot[s >= all] >= 0) { beside_(b, i, mostf(d - e, 0.05f), z - drop + kerb, w->plots, 0.f); continue; }
+        if (past > 0.02f) { beside_(b, i, mostf(past, d - e), z - drop + kerb, w->plots, 0.f); continue; }
         if (d < e) {
-            const float in_ = grid_smoothstep(0.f, mostf(0.5f, g->step * 0.8f), e - d), under = z - drop - (sunk - drop) * in_ + kerb * (1.f - in_) - 0.015f;
+            const float in_ = grid_smoothstep(0.f, mostf(0.7f, g->step * 1.5f), e - d), under = z - drop - (sunk - drop) * in_ + kerb * (1.f - in_) - 0.015f;
             AT(b->own, i) = leastf(AT(b->own, i), under);
             g->way.p[i] = mostf(g->way.p[i], 1.f);
             continue;
@@ -74,7 +79,7 @@ static void knot_bed(Mem *m, Bed *b, Ground *g, const RoadNet *net, size_t at) {
         const size_t i = y * g->n + x; const V2 p = place_of(b, i); const bool in = lane_holds(rim, p.c[0], p.c[1]); const float d = rim_from(rim, p);
         if (!in && d > reach) continue;
         const float off = in ? 0.f : d, l = mostf(hypotf(p.c[0] - k->at.c[0], p.c[1] - k->at.c[1]), 1e-3f), back = 1.f - off / l, z = k->at.c[2] + (k->lean.c[0] * (p.c[0] - k->at.c[0]) + k->lean.c[1] * (p.c[1] - k->at.c[1])) * back;
-        if (in) { const float deep = grid_smoothstep(0.f, mostf(0.5f, g->step * 0.8f), d); AT(b->own, i) = leastf(AT(b->own, i), z - drop - ROAD_SUNK * deep + kerb * (1.f - deep) - 0.015f); g->way.p[i] = 1.f; }
+        if (in) { const float deep = grid_smoothstep(0.f, mostf(0.7f, g->step * 1.5f), d); AT(b->own, i) = leastf(AT(b->own, i), z - drop - ROAD_SUNK * deep + kerb * (1.f - deep) - 0.015f); g->way.p[i] = 1.f; }
         else if (AT(g->wet, i) < 0.5f) { beside_(b, i, d, z + kerb, square_ ? k->half : 0.f, 0.f); }
     }
 }
@@ -82,15 +87,21 @@ void road_bed(Ground *g, const RoadNet *net, uint32_t seed) {
     Mem own; const size_t n = g->h.n;
     mem_open(&own);
     Bed b = {.g = g, .half = g->step * (float)(g->n - 1) / 2.f, .seed = seed ^ 0xBED};
-    floats_to(&own, &b.low, n, -1e9f); floats_to(&own, &b.high, n, 1e9f); floats_to(&own, &b.own, n, 1e9f); floats_to(&own, &b.soft, n, 1.6f); floats_to(&own, &b.dig, n, 1e9f);
+    floats_to(&own, &b.low, n, -1e9f); floats_to(&own, &b.high, n, 1e9f); floats_to(&own, &b.own, n, 1e9f); floats_to(&own, &b.dig, n, 1e9f);
+    floats_to(&own, &b.sum, n, 0.f); floats_to(&own, &b.all, n, 0.f); floats_to(&own, &b.off, n, 1e9f); floats_to(&own, &b.flat, n, 0.f); floats_to(&own, &b.ditch, n, 0.f);
     for (size_t i = 0; i < net->ways.n; i++) if (net->ways.p[i].is != ROAD_WALL && net->ways.p[i].is != ROAD_FENCE) way_bed(&own, &b, g, &net->ways.p[i]);
     for (size_t i = 0; i < net->knots.n; i++) knot_bed(&own, &b, g, net, i);
     for (size_t i = 0; i < n; i++) {
-        float z = g->h.p[i], lo = b.low.p[i], hi = b.high.p[i]; const float k = b.soft.p[i];
+        float z = g->h.p[i], lo = b.low.p[i], hi = b.high.p[i];
         if (b.own.p[i] < 1e8f) { g->h.p[i] = b.own.p[i]; g->wet.p[i] = 0.f; continue; }
+        if (b.all.p[i] > 0.f) {
+            const float off = b.off.p[i], x = leastf(off, b.flat.p[i]), over = off - x, by = uneven(&b, place_of(&b, i)), rise = 0.04f + x * 0.03f, to = b.sum.p[i] / b.all.p[i], k = leastf(off * 0.45f, 1.6f);
+            z = softly_high(z, to - rise - over * 0.62f * by, k);
+            z = softly_low(z, to + rise + mostf(over - b.ditch.p[i], 0.f) * 0.85f * by, k);
+        }
         if (lo > hi) lo = hi = (lo + hi) * 0.5f;
-        if (lo > -1e8f) z = softly_high(z, lo, k);
-        if (hi < 1e8f) z = softly_low(z, hi, k);
+        if (lo > -1e8f) z = softly_high(z, lo, 0.5f);
+        if (hi < 1e8f) z = softly_low(z, hi, 0.3f);
         g->h.p[i] = leastf(z, b.dig.p[i]);
     }
     mem_close(&own);

@@ -368,7 +368,7 @@ static void lamp(Works *w, const RProp *s) {
     mason_turned(w, 2, D2S(d2(0., lo + 0.121 * k), d2(0.016 * k, lo + 0.122 * k), d2(0.028 * k, lo + 0.145 * k), d2(0.030 * k, lo + 0.17 * k), d2(0.022 * k, lo + 0.215 * k), d2(0.010 * k, lo + 0.245 * k), d2(0., lo + 0.25 * k)), 20, NO, FLAT_);
 }
 
-static const struct { const char *what; size_t parts; void (*make)(Works *w, const RProp *s); } ALL[] = {{"barrel", 2, barrel}, {"bucket", 2, bucket}, {"crate", 2, crate}, {"chest", 2, chest}, {"book", 2, book}, {"bottle", 2, bottle}, {"pot", 1, pot}, {"sack", 2, yard_sack}, {"cart", 2, yard_cart}, {"tent", 3, tent_pitch}, {"lamp", 3, lamp}, {"sign", 3, sign_hang}, {"ladder", 1, ladder}};
+static const struct { const char *what; size_t parts; void (*make)(Works *w, const RProp *s); } ALL[] = {{"barrel", 2, barrel}, {"bucket", 2, bucket}, {"crate", 2, crate}, {"chest", 2, chest}, {"book", 2, book}, {"bottle", 2, bottle}, {"pot", 1, pot}, {"sack", 2, yard_sack}, {"cart", 2, yard_cart}, {"tent", 3, tent_pitch}, {"lamp", 3, lamp}, {"sign", 3, sign_hang}, {"signpost", 2, sign_post}, {"ladder", 1, ladder}};
 static size_t which(Text what) { for (size_t i = 0; i < COUNT(ALL); i++) if (IS(what, ALL[i].what)) return i; return COUNT(ALL); }
 size_t wares_parts(Text what) { size_t i = which(what); return i < COUNT(ALL) ? ALL[i].parts : 2; }
 Mesh wares_mesh(Mem *m, const RProp *s, uint8_t part, uint8_t level) {

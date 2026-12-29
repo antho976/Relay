@@ -120,8 +120,8 @@ static Row across(Lay *l, const RoadWay *w, float s, bool paint, bool over, floa
         col(&c, x, over && i == 6 ? k.up + 0.25f : k.up, k.a, k.b, k.of);
     }
     for (size_t i = 0; i < c.n; i++) {
-        const Col *k = &c.p[i]; const bool kerb = k->of == R_KERB || (i && c.p[i - 1].of == R_KERB && l->want == R_KERB);
-        PUSH(l->m, o.at, (Dot){lane_at(w, (double)s, (double)k->x, (double)(k->up - down)), k->a * (down > 0.f && rough ? 0.2f : 1.f), k->b, kerb ? uv2(s, fabsf(k->x) + k->up) : uv2(k->x, s)}); PUSH(l->m, o.of, k->of); PUSH(l->m, o.x, k->x);
+        const Col *k = &c.p[i];
+        PUSH(l->m, o.at, (Dot){lane_at(w, (double)s, (double)k->x, (double)(k->up - down)), k->a * (down > 0.f && rough ? 0.2f : 1.f), k->b, l->want == R_KERB ? uv2(s, fabsf(k->x) + k->up) : uv2(k->x, s)}); PUSH(l->m, o.of, k->of); PUSH(l->m, o.x, k->x);
     }
     return o;
 }
@@ -258,47 +258,55 @@ static Edges_ rim_walk(Mem *m, V2s rim, float from, float to, float step) {
     return o;
 }
 static float rim_long(V2s rim) { float all = 0.f; for (size_t i = 0; i < rim.n; i++) { const V2 a = rim.p[i], b = rim.p[(i + 1) % rim.n]; all += hypotf(b.c[0] - a.c[0], b.c[1] - a.c[1]); } return all; }
-static float rim_place(V2s rim, D3 p) {
-    float best = 3.40282347e38f, at = 0.f, run = 0.f;
+/// Which way is in, `s` metres round it.
+static V2 rim_in(V2s rim, float s) {
+    s = rest32(s, rim_long(rim));
+    for (size_t i = 0;; i++) { const V2 a = rim.p[i], b = rim.p[(i + 1) % rim.n]; const float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = mostf(hypotf(x, y), 1e-5f); if (s < l || i + 1 == rim.n) return uv2(-y / l, x / l); s -= l; }
+}
+/// Where who comes from `p` against the way `on` first meets it, or the nearest place of it to `p`: how far round that is too.
+static V2 rim_met(V2s rim, D3 p, V2 on, float *at) {
+    float best = 3.40282347e38f, near = best, run = 0.f; V2 o = rim.p[0]; bool met = false; const float px = (float)p.c[0], py = (float)p.c[1];
     for (size_t i = 0; i < rim.n; i++) {
-        const V2 a = rim.p[i], b = rim.p[(i + 1) % rim.n]; const float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = hypotf(x, y), qx = (float)p.c[0] - a.c[0], qy = (float)p.c[1] - a.c[1], t = withinf((qx * x + qy * y) / mostf(l * l, 1e-9f), 0.f, 1.f), d = squaref(qx - x * t) + squaref(qy - y * t);
-        if (d < best) { best = d; at = run + l * t; }
+        const V2 a = rim.p[i], b = rim.p[(i + 1) % rim.n]; const float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = hypotf(x, y), qx = px - a.c[0], qy = py - a.c[1], k = x * on.c[1] - y * on.c[0];
+        if (fabsf(k) > 1e-6f) { const float u = (qx * on.c[1] - qy * on.c[0]) / k, t = (qx * y - qy * x) / -k; if (u >= 0.f && u <= 1.f && t > -0.3f && t < best) { best = t; met = true; o = uv2(a.c[0] + x * u, a.c[1] + y * u); *at = run + l * u; } }
+        if (!met) { const float u = withinf((qx * x + qy * y) / mostf(l * l, 1e-9f), 0.f, 1.f), d = squaref(qx - x * u) + squaref(qy - y * u); if (d < near) { near = d; o = uv2(a.c[0] + x * u, a.c[1] + y * u); *at = run + l * u; } }
         run += l;
     }
-    return at;
+    return o;
 }
 static void lay_square(Lay *l, const RoadNet *net, size_t at) {
     const RoadKnot *k = &AT(net->knots, at); const Beside_ own = {0.10f, 2.6f, 2.6f, 1.f, R_SLABS}; const float all = rim_long(k->rim), step = l->level > 1 ? 8.f : 3.f; Dots floor_ = {0}; Mem *m = l->m; const size_t n = k->arms.n;
     const V2 r0 = AT(k->rim, 0), r1 = AT(k->rim, 1); const float rl = mostf(hypotf(r1.c[0] - r0.c[0], r1.c[1] - r0.c[1]), 1e-5f), cs = (r1.c[0] - r0.c[0]) / rl, sn = (r1.c[1] - r0.c[1]) / rl;
     for (size_t i = 0; i < upper_n(n, 1); i++) {
-        // The pavement between two ways that come in, or all the way round.
-        Arm a, b; Beside_ from = own, to = own; float s0 = 0.f, s1 = all + 1e-3f; Dots was = {0}; uint32_t of[BESIDE_COLS] = {0}; float run = 0.f; Edges_ e = {0};
+        // The pavement between two ways that come in, or all the way round. Beside a way it goes on straight to the side of the square, turns
+        // about the corner of the house there, and follows that side to the next.
+        Arm a, b; Beside_ from = own, to = own; float s0 = 0.f, s1 = all + 1e-3f, run = 0.f; Dots was = {0}; uint32_t of[BESIDE_COLS] = {0}; Edges_ e = {0}; V2 pa = {{0.f, 0.f}}, pb = pa;
         if (n) {
             a = lane_arm(net, k->arms.p[i]); b = lane_arm(net, k->arms.p[(i + 1) % n]); from = beside_of(a.w); to = beside_of(b.w);
             mouth(l, &a, &floor_, cs, sn, k);
-            s0 = rim_place(k->rim, lane_mouth(&a, (double)(a.w->half + mostf(from.side, from.walk)), 0.)); s1 = rim_place(k->rim, lane_mouth(&b, -(double)(b.w->half + mostf(to.side, to.walk)), 0.));
-            while (s1 <= s0) s1 += all;
-            if (s1 - s0 > all * 0.98f && n > 1) s1 = s0;
+            pa = rim_met(k->rim, lane_mouth(&a, (double)(a.w->half + mostf(from.side, from.walk)), 0.), a.on, &s0); pb = rim_met(k->rim, lane_mouth(&b, -(double)(b.w->half + mostf(to.side, to.walk)), 0.), b.on, &s1);
+            while (s1 < s0 - all * 0.02f || (n == 1 && s1 <= s0)) s1 += all;
         }
-        e = rim_walk(m, k->rim, s0 + 0.02f, s1 - 0.02f, step);
-        const float long_ = s1 - s0; const size_t turns = l->level > 1 ? 2 : 5, rows_ = e.n + (n ? 2 * turns + 2 : 1);
+        const float long_ = mostf(s1 - s0, 0.f); Beside_ wide_ = own;
+        if (n) { const float most_ = leastf(1.f, long_ / (2.3f * own.walk)); wide_.walk *= most_; wide_.side = wide_.walk; if (most_ < 0.2f) wide_.high *= most_ * 5.f; }
+        e = rim_walk(m, k->rim, s0 + wide_.walk, s1 - wide_.walk, step);
+        const size_t turns = l->level > 1 ? 2 : 6, rows_ = e.n + (n ? 2 * turns + 4 : 1);
         for (size_t j = 0; j < rows_; j++) {
-            V2 o, in; Beside_ s = own; double lift = 0.;
-            if (n && (j <= turns || j >= rows_ - turns - 1)) {
-                // Round the end of the houses: from across the way that comes in to along the side of the square.
-                const bool end = j > turns; const Arm *w = end ? &b : &a; const Beside_ *q = end ? &to : &from; const float out = w->w->half + mostf(q->side, q->walk), t = (float)(end ? rows_ - 1 - j : j) / (float)turns; const D3 p = lane_mouth(w, (double)out * (end ? -1. : 1.), 0.); const V2 way = end ? uv2(-w->on.c[1], w->on.c[0]) : uv2(w->on.c[1], -w->on.c[0]);
-                const V2 at_in = e.n ? (end ? LAST(e).in : e.p[0].in) : uv2(-w->on.c[0], -w->on.c[1]); const float il = mostf(hypotf(at_in.c[0], at_in.c[1]), 1e-5f); float x = way.c[0] * (1.f - t) + at_in.c[0] / il * t, y = way.c[1] * (1.f - t) + at_in.c[1] / il * t; const float xl = mostf(hypotf(x, y), 1e-5f);
-                o = uv2((float)p.c[0], (float)p.c[1]); in = uv2(x / xl, y / xl);
-                lift = p.c[2] - (double)plane_at(k, p.c[0], p.c[1]);
-                s = beside_mixed(*q, own, leastf(t * 0.999f, leastf(long_ / 9.f, 1.f)));
-                if (t <= 0.f) s = *q;
-            } else { const Edge_ *q = &AT(e, n ? j - turns - 1 : j % e.n); o = q->p; in = q->in; }
-            if (n && j > turns && j < rows_ - turns - 1) s = beside_mixed(own, own, 0.f);
+            V2 o, in = {{0.f, 0.f}}; Beside_ s = wide_; double lift = 0.;
+            const bool head = n && j < turns + 2, tail = n && j >= rows_ - turns - 2;
+            if (head || tail) {
+                const Arm *w = tail ? &b : &a; const Beside_ *q = tail ? &to : &from; const size_t t = tail ? rows_ - 1 - j : j; const V2 way = tail ? uv2(-w->on.c[1], w->on.c[0]) : uv2(w->on.c[1], -w->on.c[0]);
+                if (!t) { const D3 p = lane_mouth(w, (double)(w->w->half + mostf(q->side, q->walk)) * (tail ? -1. : 1.), 0.); o = uv2((float)p.c[0], (float)p.c[1]); in = way; s = *q; lift = p.c[2] - (double)plane_at(k, p.c[0], p.c[1]); }
+                else {
+                    const float u = (float)(t - 1) / (float)turns; const V2 side = rim_in(k->rim, tail ? s1 - 0.01f : s0 + 0.01f); float x = way.c[0] * (1.f - u) + side.c[0] * u, y = way.c[1] * (1.f - u) + side.c[1] * u; const float xl = mostf(hypotf(x, y), 1e-4f);
+                    o = tail ? pb : pa; in = uv2(x / xl, y / xl); s = beside_mixed(*q, wide_, u);
+                }
+            } else { const Edge_ *q = &AT(e, n ? j - turns - 2 : j % e.n); o = q->p; in = q->in; }
             Col c[BESIDE_COLS]; uint32_t ofs[BESIDE_COLS]; Dots now = {0}; const float out = mostf(s.side, s.walk);
             beside_cols(&s, c);
             for (int q = 0; q < BESIDE_COLS; q++) { const float x = out - c[q].x, px = o.c[0] + in.c[0] * x, py = o.c[1] + in.c[1] * x; ofs[q] = c[q].of; PUSH(m, now, spot_(d3((double)px, (double)py, (double)(plane_at(k, (double)px, (double)py) + c[q].up) + lift), c[q].a, 0.f, uv2(0.f, 0.f))); }
-            if (j) run += (float)hypot(now.p[4].p.c[0] - was.p[4].p.c[0], now.p[4].p.c[1] - was.p[4].p.c[1]);
-            for (int q = 0; q < BESIDE_COLS; q++) now.p[q].uv = q < 4 && l->want == R_KERB ? uv2(run, c[q].x + c[q].up) : uv2(c[q].x, run);
+            if (j) run += (float)hypot(now.p[4].p.c[0] - was.p[4].p.c[0], now.p[4].p.c[1] - was.p[4].p.c[1]) + 0.3f * (float)hypot(now.p[0].p.c[0] - was.p[0].p.c[0], now.p[0].p.c[1] - was.p[0].p.c[1]) * (head || tail ? 1.f : 0.f);
+            for (int q = 0; q < BESIDE_COLS; q++) now.p[q].uv = l->want == R_KERB ? uv2(run, c[q].x + c[q].up) : uv2(c[q].x, run);
             // It goes round with the ground of the square on its left, as a corner does.
             if (j) side_rows(l, &was, of, &now);
             if ((!n || (j && j + 1 < rows_)) && (n || j + 1 < rows_)) PUSH(m, floor_, now.p[0]);

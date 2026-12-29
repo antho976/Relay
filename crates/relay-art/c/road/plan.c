@@ -32,7 +32,7 @@ static D2s eased(Mem *m, D2s at, double round_) {
         const D2 u = d2((a.c[0] - b.c[0]) / la, (a.c[1] - b.c[1]) / la), v = d2((c.c[0] - b.c[0]) / lc, (c.c[1] - b.c[1]) / lc);
         const double turn = PI64 - acos(within(u.c[0] * v.c[0] + u.c[1] * v.c[1], -1., 1.));
         if (turn < 0.01 || turn > 3.1) { PUSH(m, o, b); continue; }
-        const double k = tan(turn / 2.), t = least(least(la * (i == 1 ? 0.92 : 0.5), lc * (i + 2 == at.n ? 0.92 : 0.5)), round_ * k), r = t / k, sx = u.c[0] + v.c[0], sy = u.c[1] + v.c[1], sl = hypot(sx, sy), far = hypot(r, t);
+        const double k = tan(turn / 2.), t = least(least(la * (i == 1 ? 0.92 : 0.5), lc * (i + 2 == at.n ? 0.92 : 0.5)), round_ * k * (1. + 30. * square(within(1.1 - turn, 0., 1.)))), r = t / k, sx = u.c[0] + v.c[0], sy = u.c[1] + v.c[1], sl = hypot(sx, sy), far = hypot(r, t);
         const D2 mid = d2(b.c[0] + sx / sl * far, b.c[1] + sy / sl * far), from = d2(b.c[0] + u.c[0] * t - mid.c[0], b.c[1] + u.c[1] * t - mid.c[1]); const double way = u.c[0] * v.c[1] - u.c[1] * v.c[0] > 0. ? -1. : 1.;
         const size_t n = many_of(ceil(within(turn * 14., 2., 48.)));
         for (size_t j = 0; j <= n; j++) { const double e = way * turn * (double)j / (double)n, sn = sin(e), cs = cos(e); PUSH(m, o, d2(mid.c[0] + from.c[0] * cs - from.c[1] * sn, mid.c[1] + from.c[0] * sn + from.c[1] * cs)); }
@@ -419,7 +419,11 @@ static void turned(Mem *m, RoadNet *n, RoadKnot *k) {
         const uint32_t arm = k->arms.p[i]; V2 d = leaves(n, k, arm, k->half * 2.f + 4.f);
         if (k->rim.n) {
             const RoadWay *w = &AT(n->ways, arm / 2); const float all = lane_long(w); float s = 0.f;
-            while (s < all && lane_holds(k->rim, lane_place(w, arm % 2 ? all - s : s).c[0], lane_place(w, arm % 2 ? all - s : s).c[1])) s += 0.1f;
+            // Until all of it is outside, the pavements beside it too.
+            for (bool in = true; s < all && in; s += 0.1f) {
+                in = false;
+                for (int j = -1; j < 2; j++) { const D3 q = lane_at(w, (double)(arm % 2 ? all - s : s), (double)(lane_edge(w) * (float)j), 0.); in |= lane_holds(k->rim, (float)q.c[0], (float)q.c[1]); }
+            }
             cut_put(n, arm, s);
             const V2 p = lane_place(w, arm % 2 ? all - s : s);
             d = uv2(p.c[0] - k->at.c[0], p.c[1] - k->at.c[1]);
@@ -449,6 +453,29 @@ static void corners(RoadNet *n, RoadKnot *k) {
 }
 /// How the ground of a knot leans: as its ways do, the one that counts most first; but nobody drives over a slope.
 static void leaned(RoadNet *n, RoadKnot *k) {
+    if (k->rim.n) {
+        // A square lies as the streets round it do, whether they come into it or go by.
+        double s[3][4] = {{0.}}; size_t many = 0;
+        for (size_t i = 0; i < n->ways.n; i++) {
+            const RoadWay *w = &n->ways.p[i];
+            if (road_line(w->is) || w->is == ROAD_RAIL) continue;
+            for (size_t j = 0; j < w->p.n; j++) {
+                const V2 p = w->p.p[j]; const float far = rim_far(k->rim, p) - lane_edge(w);
+                if (far > 6.f) continue;
+                const double q[4] = {1., (double)(p.c[0] - k->at.c[0]), (double)(p.c[1] - k->at.c[1]), (double)(w->z.p[j] - k->at.c[2])};
+                for (int a = 0; a < 3; a++) for (int b = 0; b < 4; b++) s[a][b] += q[a] * q[b];
+                many++;
+            }
+        }
+        if (many > 8) {
+            // Held to be level by a little, where all of them lie on one line.
+            s[1][1] += (double)many * 4.; s[2][2] += (double)many * 4.;
+            for (int a = 0; a < 3; a++) for (int b = a + 1; b < 3; b++) { const double f = s[b][a] / s[a][a]; for (int c = a; c < 4; c++) s[b][c] -= f * s[a][c]; }
+            const double y = s[2][3] / s[2][2], x = (s[1][3] - s[1][2] * y) / s[1][1], z = (s[0][3] - s[0][1] * x - s[0][2] * y) / s[0][0], l = hypot(x, y), by = l > 0.05 ? 0.05 / l : 1.;
+            k->at.c[2] += (float)z; k->lean = uv2((float)(x * by), (float)(y * by));
+            return;
+        }
+    }
     float a = 0.02f, b = 0.f, c = 0.02f, x = 0.f, y = 0.f; const bool paved = road_paved(k->is) || k->rim.n; const float most_ = paved ? 0.045f : 0.12f;
     for (size_t i = 0; i < k->arms.n; i++) {
         const uint32_t arm = k->arms.p[i]; const RoadWay *w = &AT(n->ways, arm / 2); const float all = lane_long(w), far = leastf(w->cut[arm % 2] + 8.f, all * 0.8f), g = (lane_high(w, arm % 2 ? all - far : far) - k->at.c[2]) / mostf(far, 0.5f), q = raisedf((float)road_kinds[w->is].rank / 10.f, 3); const V2 u = leaves(n, k, arm, far);

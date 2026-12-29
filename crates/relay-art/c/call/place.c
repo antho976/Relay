@@ -227,6 +227,18 @@ CALL(place_row) {
     return star_none();
 }
 
+/// Along the streets of the land's own roads: houses that face them, lamps, trees and signs.
+CALL(place_town) {
+    UNUSED_;
+    OPTIONS(b, "p.town", 1, "houses", "lamps", "trees", "signs", "every", "gap", "seed", "kind");
+    RPlaceTown t = {.houses = some(&b, "houses"), .lamps = some(&b, "lamps"), .trees = some(&b, "trees"), .signs = some(&b, "signs")};
+    t.every = read_(&b, "every", 24., 4., 1000., "metres from one lamp to the next"); t.gap = read_(&b, "gap", 0.15, -50., 200., "metres between two houses");
+    t.seed = count(&b, "seed", 1, 0); t.kind = text(&b, "kind", "Static"); t.span = here(s);
+    if (BAD) return WRONG_;
+    ADD(there(s)->items, (RPlaceItem){.is = PLACE_ITEM_TOWN, .town = t});
+    return star_none();
+}
+
 /// Mist that hangs at a place, `r` metres round: at the foot of a fall, in a hollow. Falls of water have their own.
 CALL(place_mist) {
     UNUSED_;
@@ -338,7 +350,7 @@ CALL(place_strew) {
 }
 
 static Text show_place(Star *s, Val v) { (void)s; (void)v; return T("world.place(..)"); }
-static const Native ON_PLACE[] = {TAKES("put", place_put), TAKES("rain", place_rain), TAKES("row", place_row), TAKES("mist", place_mist), TAKES("sky", place_sky), TAKES("strew", place_strew)};
+static const Native ON_PLACE[] = {TAKES("put", place_put), TAKES("rain", place_rain), TAKES("row", place_row), TAKES("town", place_town), TAKES("mist", place_mist), TAKES("sky", place_sky), TAKES("strew", place_strew)};
 static const HostType PLACE = {.name = "place", .methods = ON_PLACE, .n = COUNT(ON_PLACE), .show = show_place};
 
 static bool spot(Bound *b, const char *name, D2 *at, RRealOpt *z) {

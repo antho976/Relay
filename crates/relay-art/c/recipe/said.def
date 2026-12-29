@@ -2037,6 +2037,18 @@ STRUCT(RPlaceRow, "Row",
     F(RRealOpt, bend, ANY)
     F(RSpan, span, OUT))
 
+// Along the streets of a land with roads: what faces them, stands by them, and tells where they go.
+STRUCT(RPlaceTown, "Town",
+    F(RTexts, houses, 0)
+    F(RTexts, lamps, 0)
+    F(RTexts, trees, 0)
+    F(RTexts, signs, 0)
+    F(double, gap, 0)
+    F(double, every, 0)
+    F(uint32_t, seed, 0)
+    F(Text, kind, 0)
+    F(RSpan, span, OUT))
+
 // Strewn over a ground by rule.
 STRUCT(RStrew, "Strew",
     F(RTextReals, things, 0)
@@ -2078,7 +2090,8 @@ ENUM(RPlaceItem, "Item", LOWER,
     V(PLACE_ITEM_PUT, "Put", RPlacePut, put)
     V(PLACE_ITEM_ROW, "Row", RPlaceRow, row)
     V(PLACE_ITEM_STREW, "Strew", RStrew, strew)
-    V(PLACE_ITEM_MIST, "Mist", RMist, mist))
+    V(PLACE_ITEM_MIST, "Mist", RMist, mist)
+    V(PLACE_ITEM_TOWN, "Town", RPlaceTown, town))
 MAY(RPaintMay, RPaint)
 MAY(RFieldMay, RField)
 TUPLE(RU8Real, F(uint8_t, a, 0) F(double, b, 0))

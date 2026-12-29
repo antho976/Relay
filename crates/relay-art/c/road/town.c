@@ -66,7 +66,7 @@ static void squared(Town *t, Gates gates) {
     for (int way = 0; way < 2; way++) {
         const size_t n = way ? ny : nx;
         for (size_t i = 0; i <= n; i++) {
-            const double at = -r + (way ? by : bx) * (double)i, reach = i == 0 || i == n ? r : r + 9.; const bool main_ = i == (way ? sy + 1 : sx); D2s line = {0};
+            const double at = -r + (way ? by : bx) * (double)i, reach = i == 0 || i == n ? r : r + 15.; const bool main_ = i == (way ? sy + 1 : sx); D2s line = {0};
             for (int e = -1; e < 2; e += 2) PUSH(t->m, line, way ? PLACE(reach * e, at) : PLACE(at, reach * e));
             if (i && i < n) for (int e = 0; e < 2; e++) PUSH(t->m, ends, line.p[e]);
             street(t, "street", main_ ? 9. : 6.6, main_ ? 2.8 : 2.1, line);
@@ -94,10 +94,11 @@ static void strung(Town *t, Gates gates) {
     PUSH(t->m, main_, a); PUSH(t->m, main_, d2((a.c[0] + t->mid.c[0]) / 2. + nx * bow, (a.c[1] + t->mid.c[1]) / 2. + ny * bow)); PUSH(t->m, main_, t->mid); PUSH(t->m, main_, d2((b.c[0] + t->mid.c[0]) / 2. - nx * bow * 0.8, (b.c[1] + t->mid.c[1]) / 2. - ny * bow * 0.8)); PUSH(t->m, main_, b);
     street(t, "street", 6., 1.8, main_);
     const double sq = within(r * 0.3, 16., 26.), side = NEXT(t->d) < 0.5 ? -1. : 1., mean = atan2(b.c[1] - a.c[1], b.c[0] - a.c[0]);
-    square_at(t, d2(t->mid.c[0] - sin(mean) * side * sq * 0.34, t->mid.c[1] + cos(mean) * side * sq * 0.34), sq * 1.25, sq * 0.8, mean, "old");
+    square_at(t, t->mid, sq * 1.3, sq * 0.95, mean, "old");
     const size_t many = 2 + many_of(r / 45.); double way = -side;
     for (size_t i = 0; i < many; i++) {
         const double u = ((double)i + 0.8 + FROM(t->d, -0.15, 0.15)) / ((double)many + 0.6), s = u * 2. - 1., x = s < 0. ? a.c[0] + (t->mid.c[0] - a.c[0]) * (1. + s) : t->mid.c[0] + (b.c[0] - t->mid.c[0]) * s, y = s < 0. ? a.c[1] + (t->mid.c[1] - a.c[1]) * (1. + s) : t->mid.c[1] + (b.c[1] - t->mid.c[1]) * s, l = r * FROM(t->d, 0.45, 0.75), lean = mean + PI64 / 2. * way + FROM(t->d, -0.3, 0.3), curl = FROM(t->d, -0.4, 0.4); D2s line = {0};
+        if (fabs(s) * r < sq * 0.65 + 9.) { way = -way; continue; }
         // It begins across the street, so that they meet wherever that has bent to.
         PUSH(t->m, line, d2(x - cos(lean) * 14., y - sin(lean) * 14.)); PUSH(t->m, line, d2(x + cos(lean) * l * 0.5, y + sin(lean) * l * 0.5)); PUSH(t->m, line, d2(x + cos(lean) * l * 0.5 + cos(lean + curl) * l * 0.5, y + sin(lean) * l * 0.5 + sin(lean + curl) * l * 0.5));
         street(t, "gravel", 3.6, 0., line);

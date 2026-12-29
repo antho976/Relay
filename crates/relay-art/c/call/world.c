@@ -769,8 +769,8 @@ CALL(world_house) {
 /// src/world/prop.rs `mats`.
 static const char *const *prop_mats(Text what) {
     static const char *const BOOK[] = {"Leather", "Paper", NULL}, *const BOTTLE[] = {"Glass", "Cork", NULL}, *const POT[] = {"Clay", NULL}, *const LADDER[] = {"Wood", NULL}, *const SACK[] = {"Sack", "Rope", NULL}, *const TENT[] = {"Canvas", "Rope", "Wood", NULL},
-        *const LAMP[] = {"Iron", "Glass", "Lamp", NULL}, *const SIGN[] = {"Board", "Iron", "Neon", NULL}, *const REST[] = {"Wood", "Iron", NULL};
-    static const struct { const char *what; const char *const *of; } ALL[] = {{"book", BOOK}, {"bottle", BOTTLE}, {"pot", POT}, {"ladder", LADDER}, {"sack", SACK}, {"tent", TENT}, {"lamp", LAMP}, {"sign", SIGN}};
+        *const LAMP[] = {"Iron", "Glass", "Lamp", NULL}, *const SIGN[] = {"Board", "Iron", "Neon", NULL}, *const POST[] = {"Wood", "Paint", NULL}, *const REST[] = {"Wood", "Iron", NULL};
+    static const struct { const char *what; const char *const *of; } ALL[] = {{"book", BOOK}, {"bottle", BOTTLE}, {"pot", POT}, {"ladder", LADDER}, {"sack", SACK}, {"tent", TENT}, {"lamp", LAMP}, {"sign", SIGN}, {"signpost", POST}};
     for (size_t i = 0; i < COUNT(ALL); i++) if (recipe_is(what, ALL[i].what)) return ALL[i].of;
     return REST;
 }
@@ -790,10 +790,20 @@ CALL(world_goods) {
 }
 CALL(world_sign) {
     UNUSED_;
-    OPTIONS(b, "world.sign", 1, "word", "width", "height", "depth", "seed");
+    OPTIONS(b, "world.sign", 1, "word", "width", "height", "depth", "seed", "post");
     RProp p = {.what = T("sign"), .age = 0.2}; Text word = text(&b, "word", "BAR"); size_t n = 0; bool fine = true, some = false;
     if (BAD) return WRONG_;
     word = star_upper(s, word);
+    if (has(&b, "post")) {
+        // Boards on a post where ways part, a word on each.
+        size_t boards = 1, letters = 0, longest = 0; bool good = true;
+        for (size_t i = 0; i < word.n; i++) { const char c = word.p[i]; if (c == '|') { good &= letters > 0; boards++; letters = 0; continue; } letters++; longest = letters > longest ? letters : longest; good &= (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (c && strchr(" -.!", c)); }
+        if (!good || !letters || boards > 6 || longest > 16) STOP("%s of a sign on a post is 1 to 6 words with a | between them, each 1 to 16 letters A to Z, numbers, - . or !, not %q", call_what(&b, "word"), word);
+        if (has(&b, "width") || has(&b, "depth")) STOP("world.sign() post= stands on a post: its boards are as long as their words; height= is one board's");
+        p.what = T("signpost"); p.kind = word; p.size = d3(0., ranged(&b, "height", 0.2, 0.1, 0.6, "metres,"), ranged(&b, "post", 2.5, 1., 8., "metres high,")); p.seed = call_seeded(&b);
+        if (p.size.c[2] < (double)boards * (p.size.c[1] + 0.05) + 0.5) STOP("%s: %i boards need a higher post", call_what(&b, "post"), (int64_t)boards);
+        return kit(s, (RGrownKind){.is = GROWN_KIND_PROP, .prop = p}, prop_mats(p.what));
+    }
     for (size_t i = 0; i < word.n; i++) {
         char c = word.p[i];
         n += (c & 0xC0) != 0x80;                    // letters, not bytes
