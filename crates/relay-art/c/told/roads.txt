@@ -21,6 +21,6 @@ p = world.place(a, eye=(-60, -24), look=(0, 0))
 p.put(roads)  lies where the land lies
 p.town([house1, house2, house3], lamps=lamp, trees=tree, signs=post)  houses in rows that face every street with plots, square first; lamps at the
   kerb, trees round squares, signposts where ways part: an asset or a list of each. every=24 metres between lamps, gap=.15 between houses, seed=
-  world.house(kind, seed=k, front="eaves"|"gable") four or five of them; a hundred copies cost little more than one.
+  world.house(kind, seed=k, front="eaves"|"gable") four or five of them, done(lods="auto"); a hundred copies cost little more than one.
 world.sign("MILL|HARBOUR 3|CHURCH", post=2.7)  a signpost: an arm for each; done("mesh"). world.prop("lamp")
 Look along a street from one side of it, up=1.8; a town from {"from": (x, y, 95)}. Whole: crates/relay-art/recipes/town.star.

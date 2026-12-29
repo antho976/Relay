@@ -247,3 +247,5 @@
 "p.put(Rock, at=(3, 6))\n"
 "p.strew(Box, n=220, clump=.7, slope=(0, 70), thin=8, on=Rock)\n"
 "p.strew({Box: 3, Grass: 1}, per_m2=.9, patch=4, height=(0, 6), tint=.3, far=(0, 25), sight=Rock)\n",
+// A town: its houses and what stands along its streets, each many times.
+"tex.cover(\"Grass\", \"valley\")\nland = world.terrain(200, 5, \"hills\", seed=4, res=161, roads=[{\"at\": (0, 0), \"kind\": \"town\", \"size\": 90, \"seed\": 2}, {\"at\": [(-95, 0), (0, 0)], \"kind\": \"gravel\"}])\ng = Asset(\"SM_Land\"); g.add(land, \"Grass\"); g.done()\nr = Asset(\"SM_Roads\"); r.add(world.roads(land)); r.done()\nh = Asset(\"SM_House\"); h.add(solid.box((6, 8, 7)), \"Oak\"); h.done()\nl = Asset(\"SM_Lamp\"); l.add(solid.cyl(r=.1, h=3), \"Oak\"); l.done()\np = world.place(g, eye=(0, -20), look=(0, 0), up=1.7)\np.put(r)\np.town([h, h], lamps=l, trees=l, signs=l, every=20, gap=.3, seed=5)\n",

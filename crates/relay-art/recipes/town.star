@@ -20,7 +20,7 @@ river.done(collide="none")
 def house(k, kind, front):
     a = Asset("SM_House%d" % k)
     a.add(world.house(kind, seed=k, front=front, shop=k == 1))
-    a.done()
+    a.done(lods="auto")
     return a
 homes = [house(1, "timber", "gable"), house(2, "stone", "eaves"), house(3, "brick", "gable"), house(4, "plaster", "eaves"), house(5, "timber", "eaves")]
 lamp = Asset("SM_Lamp")
