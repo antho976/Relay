@@ -96,10 +96,12 @@ func _tell(scene: Node, player: AnimationPlayer, clips: Array, folder: String) -
 		var track := clip.add_track(Animation.TYPE_METHOD)
 		clip.track_set_path(track, player.get_node(player.root_node).get_path_to(ear))
 		clip.track_set_imported(track, true)
+		# Godot keeps one key a moment: of two feet that land together the second would take the first one's place.
+		var taken: Array[float] = []
 		for e: Dictionary in events:
 			var bone: String = e.get("bone", "")
 			var long: float = e.get("long", 0.0)
-			clip.track_insert_key(track, e.t, {"method": &"tell", "args": [StringName(e.name), StringName(bone), long]})
+			clip.track_insert_key(track, _free(taken, e.t, clip.length), {"method": &"tell", "args": [StringName(e.name), StringName(bone), long]})
 			var mark: String = "%s_%s" % [e.name, bone] if e.name == "footstep" and bone else e.name
 			_mark(clip, mark, e.t)
 			if long > 0.0:
@@ -107,6 +109,16 @@ func _tell(scene: Node, player: AnimationPlayer, clips: Array, folder: String) -
 		# One saved to a file of its own was saved before this ran.
 		if clip.resource_path != "" and not clip.resource_path.contains("::"):
 			ResourceSaver.save(clip, clip.resource_path)
+
+
+## A moment of its own for each, a thousandth of a second apart and none past the clip's end, where it would never come.
+func _free(taken: Array[float], at: float, end: float) -> float:
+	var t := minf(at, end)
+	var by := 0.001 if t + 0.001 * taken.size() <= end else -0.001
+	while taken.any(func(x: float) -> bool: return absf(x - t) < 0.0005):
+		t += by
+	taken.append(t)
+	return t
 
 
 ## No two markers of a clip have one name: hit, hit_2, hit_3.

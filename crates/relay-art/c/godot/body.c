@@ -145,7 +145,8 @@ GodotBody godot_body(Mem *m, const Figure *f, const FigNotes *sockets) {
                 jot_set(m, v, "box", box);
             }
             jot_set(m, v, "bone", jot_words(m, jot_t(b->bone)));
-            jot_set(m, v, "mass", jot_real(m, b->mass_kg));
+            // Told to 10 g, so a trigger or a small feather is told as nothing, which Godot refuses for a kilogram.
+            jot_set(m, v, "mass", jot_real(m, most(b->mass_kg, 0.002)));
             for (size_t k = 0; k < s.joints.n; k++) {
                 const FleshJoint *j = &s.joints.p[k];
                 if (strcmp(j->bone, b->bone)) continue;
