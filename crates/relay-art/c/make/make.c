@@ -8,7 +8,7 @@
 MakeTool *make_open(const MakeSet *set) {
     MakeTool *t = again_memory(sizeof *t, offsetof(MakeTool, mem));
     t->threads = set->threads ? set->threads : 1;
-    t->shelf = (Shelf){.dir = set->shelf, .worth = SHELF_WORTH, .cap = SHELF_CAP};
+    t->shelf = (Shelf){.dir = set->shelf, .worth = set->worth > 0. ? set->worth : SHELF_WORTH, .cap = SHELF_CAP};
     t->kept = sheet_kept_new(set->shelf ? &t->shelf : NULL);
     t->hollows = hollow_open(&t->mem);
     grain_open(&t->tiles);

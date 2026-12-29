@@ -2,8 +2,9 @@
 #include "level/level.h"
 #include "ask/ask.h"
 #include "level/fall.h"
-#include "other/blake3/blake3.h"
+#include "paint/walk.h"
 #include "place/in.h"
+#include <time.h>
 
 // ---- one again in another memory, with nothing in it that points out of there
 static Text text_of(Mem *m, Text t) { Bytes b = {0}; bytes_put(m, &b, t.p, t.n); bytes_put(m, &b, "", 1); return (Text){(const char *)b.p, t.n}; }
@@ -54,6 +55,74 @@ static void put(LevelKept *k, const uint8_t key[32], const LevelAll *l) {
     k->had[at].is = one;
     k->had[at].when = ++k->asked;
     pthread_mutex_unlock(&k->lock);
+}
+
+// ---- on the shelf: another process laid it again, seconds long where much falls, though nothing in it had changed
+static void text_io(Io *o, Text *t) {
+    Bytes b = {0};
+    if (o->to) { shelf_list(o->m, o->to, t->p, t->n, 1); return; }
+    LIST_IO(o, b);
+    PUSH(o->m, b, 0);                       // read to its end by some
+    *t = (Text){(const char *)b.p, b.n - 1};
+}
+static void json_io(Io *o, Json *j) {
+    Bytes b = {0};
+    JsonWrong w;
+    if (o->to) { JsonOut t = json_out(o->m, false); json_put(&t, j); shelf_list(o->m, o->to, t.to.p, t.to.n, 1); return; }
+    LIST_IO(o, b);
+    if (o->ok) o->ok = json_read(o->m, b.p, b.n, j, &w);
+}
+/// All that `again` copies.
+static void level_io(Io *o, LevelAll *l) {
+    PlaceLaid *p = &l->of;
+    const bool in = !o->to;
+    size_t n = many_io(o, l->placed.n);
+    for (size_t i = 0; i < n && o->ok; i++) {
+        RPlaced one = {0};
+        if (!in) one = AT(l->placed, i);
+        text_io(o, &one.mesh); text_io(o, &one.kind); text_io(o, &one.span.file);
+        ONE_IO(o, one.at); ONE_IO(o, one.rot); ONE_IO(o, one.span.line); ONE_IO(o, one.span.col);
+        json_io(o, &one.props);
+        if (in && o->ok) PUSH(o->m, l->placed, one);
+    }
+    n = many_io(o, p->strewn.n);
+    for (size_t i = 0; i < n && o->ok; i++) {
+        PlaceStrewn s = {0};
+        if (!in) s = AT(p->strewn, i);
+        text_io(o, &s.mesh);
+        LIST_IO(o, s.twins);
+        if (in && o->ok) PUSH(o->m, p->strewn, s);
+    }
+    n = many_io(o, p->said.n);
+    for (size_t i = 0; i < n && o->ok; i++) { Text t = {0}; if (!in) t = AT(p->said, i); text_io(o, &t); if (in && o->ok) PUSH(o->m, p->said, t); }
+    LIST_IO(o, p->spray);
+    flag_io(o, &p->seen); ONE_IO(o, p->eye); ONE_IO(o, p->look); ONE_IO(o, p->lens);
+    flag_io(o, &p->sun.is); ONE_IO(o, p->sun.v);
+    flag_io(o, &p->open.is); ONE_IO(o, p->open.v);
+}
+static bool lies(Mem *m, const Shelf *s, const uint8_t key[32], LevelAll *out) {
+    ShelfKey k;
+    Bytes b;
+    copy(k.b, key, 32);
+    if (!s || !s->dir || !shelf_get(m, s, "level", &k, &b)) return false;
+    Io o = {.m = m, .from = {b.p, b.n}, .ok = true};
+    level_io(&o, out);
+    if (!o.ok || o.from.n) { *out = (LevelAll){0}; return false; }
+    return true;
+}
+static double clock_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6; }
+static void lay_down(Shelf *s, const uint8_t key[32], const LevelAll *l, double began) {
+    if (!s || !s->dir || clock_ms() - began < s->worth) return;
+    Mem own;
+    Bytes b = {0};
+    ShelfKey k;
+    LevelAll one = *l;
+    mem_open(&own);
+    Io o = {.m = &own, .to = &b, .ok = true};
+    level_io(&o, &one);
+    copy(k.b, key, 32);
+    if (b.n <= SHELF_MOST / 2) shelf_put(s, "level", &k, &b);
+    mem_close(&own);
 }
 
 // ---- the level
@@ -156,7 +225,12 @@ bool level_of(Mem *m, const RRecipe *r, const LevelNeeds *n, LevelAll *out, Leve
     if (r->place) more = stead_asks(m, r->place);
     for (size_t i = 0; i < more.n; i++) once(m, &names, more.p[i]);
     uint8_t key[32];
-    if (n->kept) { key_of(m, r, &names, n, key); if (had(n->kept, key, m, out)) return true; }
+    if (n->kept) {
+        key_of(m, r, &names, n, key);
+        if (had(n->kept, key, m, out)) return true;
+        if (lies(m, n->shelf, key, out)) { put(n->kept, key, out); return true; }
+    }
+    const double began = clock_ms();
     SIZED(m, got, names.n);
     FILL(got, NULL);
     for (size_t i = 0; i < r->assets.n; i++) {
@@ -165,7 +239,7 @@ bool level_of(Mem *m, const RRecipe *r, const LevelNeeds *n, LevelAll *out, Leve
     }
     const Have h = {&names, &got};
     if (!level_in(m, r, n, &h, out, wrong)) return false;
-    if (n->kept) put(n->kept, key, out);
+    if (n->kept) { put(n->kept, key, out); lay_down(n->shelf, key, out, began); }
     return true;
 }
 
