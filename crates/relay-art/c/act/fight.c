@@ -896,9 +896,10 @@ void fight_jump(Show *s, const RPlay *p) {
         float z = whole ? (float)(v * q - pull * q * q / 2.) : 0.f, e = quick((float)least(x / 0.28, 1.)) * quick((float)least((1. - x) / 0.30, 1.));
         // Its arms go on from how it left.
         DollSet b = has_left ? doll_mix(&left, &top, quick((float)(x / 0.36))) : top;
-        // Straight as it leaves and as it comes down.
+        // Straight as it leaves; it comes down on knees that are bent a little already, to take it up.
+        float give = x > 0.5 ? 0.045f * (1.f - e) : 0.f;
         b.pelvis[0] = 3.f + 5.f * e;
-        PUTS(b.hips, 0.f, 0.f, 0.05f * (1.f - e) + z / leg - 0.02f * e);
+        PUTS(b.hips, 0.f, 0.f, 0.05f * (1.f - e) + z / leg - 0.02f * e - give);
         if (x > 0.7) { float down = quick((float)((x - 0.7) / 0.3)); b.chest[0] += 5.f * down; for (int k = 0; k < 2; k++) b.arm[k][1] -= 14.f * down; }
         s->base.at = add(from, mul(u, far * (float)x));
         double tt = t1 + q - x0 * air;
@@ -906,7 +907,7 @@ void fight_jump(Show *s, const RPlay *p) {
         KEY(tt, &b, &doll_TOGETHER);
         for (int k = 0; k < 2; k++) {
             // Hung under it, drawn up a little at the top.
-            float tuck = 0.02f + (0.10f + 0.05f * leastf(high_, 1.5f)) * e + (0.03f + 0.05f * odd) * e * SIDE_OF(k);
+            float tuck = 0.02f + (0.10f + 0.05f * leastf(high_, 1.5f)) * e + (0.03f + 0.05f * odd) * e * SIDE_OF(k) + give;
             if (i >= n && !start) continue;
             DollFoot o = hung(s, k, s->base.at, leg * b.hips[2] - z, tuck, ankle[k], stand);
             o.c[2] += z;
