@@ -92,29 +92,38 @@ static void lay(uint8_t *to, size_t wide, const uint8_t *from, size_t n, size_t 
     }
 }
 static float round4(float x) { return roundf(x * 1e4f) / 1e4f; }
-bool view_picture(Mem *m, const Mesh *mesh, const char *const *mats, size_t many, ViewOverlay overlay, ViewOf views, uint32_t size, float turn, float tilt, unsigned threads, ViewSheet *out) {
+typedef struct { Mem *m; const SolidMesh *s; const ViewSheet *out; ViewPane *panes; uint32_t cells, cell; ViewOf views; float turn, tilt; unsigned threads; } Cells;
+static const SolidSight SIGHTS[VIEW_VIEWS] = {SOLID_FRONT, SOLID_FRONT, SOLID_SIDE, SOLID_TOP, SOLID_DEPTH};
+static void draw_cells(void *of, size_t from, size_t to) {
     static const char *const NAMES[4] = {"front", "side", "top", "three-quarter"};
-    static const SolidSight IS[VIEW_VIEWS] = {SOLID_FRONT, SOLID_FRONT, SOLID_SIDE, SOLID_TOP, SOLID_DEPTH};
+    const Cells *w = of;
+    for (size_t at = from; at < to; at++) {
+        // The last first: it has shadows, which take the longest.
+        const uint32_t i = w->cells * w->cells - 1 - (uint32_t)at, cell = w->cell;
+        const SolidSight sight = w->cells == 2 ? (SolidSight)i : SIGHTS[w->views];
+        SolidShadows shade = {0};
+        if (sight == SOLID_DEPTH) view_shadows(w->m, w->s, w->threads, &shade);
+        ViewPane p = {.view = NAMES[sight], .flat = sight != SOLID_DEPTH, .area = {i % 2 * cell, i / 2 * cell, cell, cell}};
+        Bytes px = view_draw(w->m, w->s, &shade, sight, w->turn, w->tilt, cell, cell, w->threads, &p.across, &p.up);
+        lay(w->out->rgba.p, w->out->wide, px.p, cell, p.area[0], p.area[1]);
+        p.across = p.flat ? round4(p.across) : 0.f;
+        p.up = p.flat ? round4(p.up) : 0.f;
+        w->panes[i] = p;
+    }
+}
+bool view_picture(Mem *m, const Mesh *mesh, const char *const *mats, size_t many, ViewOverlay overlay, ViewOf views, uint32_t size, float turn, float tilt, unsigned threads, ViewSheet *out) {
     Mem t;
     SolidMesh s = {0};
-    SolidShadows shade = {0};
+    ViewPane panes[4];
     uint32_t cells = views == VIEW_SHEET ? 2 : 1, cell = (size < 64 ? 64 : size > 4096 ? 4096 : size) / cells, wide = cell * cells;
     *out = (ViewSheet){.wide = wide, .high = wide};
     mem_open(&t);
     if (!preview(&t, mesh, mats, many, overlay, &s)) { mem_close(&t); return false; }
     view_measure(&s);
-    if (views == VIEW_SHEET || views == VIEW_SOLID) view_shadows(&t, &s, threads, &shade);
     SIZED(m, out->rgba, (size_t)wide * wide * 4);
     for (size_t i = 0; i < out->rgba.n; i++) out->rgba.p[i] = GROUND[i % 4];
-    for (uint32_t i = 0; i < cells * cells; i++) {
-        SolidSight sight = cells == 2 ? (SolidSight)i : IS[views];
-        ViewPane p = {.view = NAMES[sight], .flat = sight != SOLID_DEPTH, .area = {i % 2 * cell, i / 2 * cell, cell, cell}};
-        Bytes px = view_draw(&t, &s, &shade, sight, turn, tilt, cell, cell, threads, &p.across, &p.up);
-        lay(out->rgba.p, wide, px.p, cell, p.area[0], p.area[1]);
-        p.across = p.flat ? round4(p.across) : 0.f;
-        p.up = p.flat ? round4(p.up) : 0.f;
-        PUSH(m, out->panes, p);
-    }
+    share(cells * cells, 1, threads, draw_cells, &(Cells){&t, &s, out, panes, cells, cell, views, turn, tilt, threads});
+    for (uint32_t i = 0; i < cells * cells; i++) PUSH(m, out->panes, panes[i]);
     for (uint32_t i = 0; cells == 2 && i < wide; i++) {
         copy(SPAN(out->rgba, ((size_t)cell * wide + i) * 4, 4), RULE, 4);
         copy(SPAN(out->rgba, ((size_t)i * wide + cell) * 4, 4), RULE, 4);
