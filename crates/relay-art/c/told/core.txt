@@ -10,6 +10,7 @@ What do you make? The topics for it, art_spec("<topic>"), with their tokens; eac
   A person, a creature, clothes: figures 4000, cloth 2100, sewing 900, hair 800, armour 2600 (ornament on anything too)
   Moving: clips 2200, acting 1800 (grips, fights, faces, walks), moving 1100 (slopes, stairs, water), physics 1100 (falls, breaking, ragdolls)
   Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, places 1000 (forests), covers 800 (moss, snow, grass), water 700, sky 400
+  Whole and broken, half built, burnt, overgrown, snowed on, open and shut, full and empty: stages 700
   Surface: textures 2900, materials 900
   Pictures of it: render 2000, atmosphere 1000, effects 1300, show 500
   Rules and cost: checks 600, layout 200, perf 200

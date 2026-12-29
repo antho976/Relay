@@ -16,6 +16,7 @@
 // run: all ../tests/c_recipe/clay.txt
 // run: all ../tests/c_recipe/form.txt
 // run: all ../tests/c_recipe/form_seen.txt
+// run: all ../tests/c_recipe/stages_written.txt
 // run: refused ../tests/c_recipe/refused.txt
 // run: shown ../tests/c_recipe/refused.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
@@ -26,6 +27,7 @@
 // run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/form.txt 600
 // run: spoil ../tests/c_recipe/form_seen.txt 300
+// run: spoil ../tests/c_recipe/stages_written.txt 1500
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000
@@ -180,6 +182,7 @@ static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
         {"x.", "x = xf()\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"},
         {"c.", "f = Figure(\"SK_F\").human()\nc = f.clip(\"C\", 2)\nc.scene({\"cup\": s})\n"}, {"m.", "m = physics.sim(\"AN_M\")\nm.add(a, at=(0, 0, 2), name=\"SM_A\")\n"}, {"p.", "p = world.place(a, eye=(0, -90), look=(0, 0))\n"},
+        {"a.stages", "a.done()\n"},
         // What a body is made by comes first on a figure.
         {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.robot", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
     for (size_t i = 0; i < COUNT(FIRST); i++) if (!strncmp(e, FIRST[i].of, strlen(FIRST[i].of))) return FIRST[i].is ? FIRST[i].is : "f = Figure(\"SK_F\")\n";
