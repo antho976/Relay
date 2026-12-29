@@ -4,8 +4,10 @@
 // run: words
 // run: stand 1
 // run: throat 6
-// run: nape 6
+// run: nape 6 0 3
+// run: nape 6 3 6
 // run: collar 6
+// run: fork 6
 // run: toon 6
 // run: troll 6
 // run: goblin 6
@@ -254,10 +256,10 @@ static void throats(unsigned threads) {
 }
 /// Behind, a neck goes from skull to shoulders without lying over itself, however low the head sits; and a head as wide as its shoulders moves
 /// with the neck and the head alone: a goblin's ears hung on its arms, and were drawn out into spikes by each step.
-static void napes(unsigned threads) {
+static void napes(unsigned threads, int from, int to) {
     static const struct { const char *kind; double head, neck; } OF[6] = {{"goblin", 0., 0.}, {"giant", 0., 0.}, {"child", 0., 0.}, {"dwarf", 0., 0.}, {"human", 1.4, 0.}, {"goblin", 1.4, 0.6}};
     bool bad = false;
-    for (int k = 0; k < 6; k++) {
+    for (int k = from; k < to; k++) {
         Mem own, *m = &own;
         mem_open(m);
         HumanRecipe h = of_kind(OF[k].kind, 20000);
@@ -309,6 +311,36 @@ static void napes(unsigned threads) {
     }
     if (bad) { puts("a nape lies over itself at 107 degrees and more, a head hangs on neck and head"); exit(1); }
 }
+/// Between a giant's thighs, which touch, a step goes one way with one and back with the other: no edge under the fork takes much of that alone.
+static void forks(unsigned threads) {
+    static const uint32_t MANY[4] = {36000, 36500, 38000, 42000};
+    bool bad = false;
+    for (int k = 0; k < 4; k++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        HumanRecipe h = of_kind("giant", MANY[k]);
+        Human o;
+        SkelBones b;
+        const char *why = NULL;
+        if (!whole_make(m, skull_lore(m, threads), &h, (HumanMores){0}, threads, &o, &why) || !human_bones(m, &h, &b, &why)) { puts(why); exit(1); }
+        const HumanGroup *g = &AT(o.parts, 0);
+        const float s = body_scale(b), hip = body_bone(b, "thigh_l").c[2];
+        Floats left = {0};
+        SIZED(m, left, g->at.n);
+        FILL(left, 0.f);
+        for (size_t v = 0; v < g->at.n; v++) for (size_t i = 0; i < AT(g->hang, v).n; i++) { const Share x = AT(AT(g->hang, v), i); if (!strcmp(AT(o.names, x.bone), "thigh_l")) AT(left, v) = x.by; }
+        float worst = 0.f;
+        for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) {
+            const uint32_t a = AT(g->tris, t).v[e], c = AT(g->tris, t).v[(e + 1) % 3];
+            const V3 p = AT(g->at, a);
+            if (fabsf(p.c[0]) < 0.03f * s && p.c[2] < hip - 0.03f * s && p.c[2] > hip - 0.12f * s) worst = mostf(worst, fabsf(AT(left, a) - AT(left, c)));
+        }
+        printf("giant of %u: an edge under the fork takes %.2f of a step at most\n", MANY[k], (double)worst);
+        bad |= worst > 0.26f;
+        mem_close(m);
+    }
+    if (bad) { puts("a giant's thighs share the skin between them too narrowly, so that it folds"); exit(1); }
+}
 /// Along a collar bone the skin's faces are small enough for it: a point's own way is about that of the faces round it. On faces wider than the
 /// bone each point beside it stood in a dent of its own.
 static void collars(unsigned threads) {
@@ -353,7 +385,8 @@ int main(int n, char **a) {
     if (n < 2) return 1;
     if (!strcmp(a[1], "words")) { words(); return 0; }
     if (!strcmp(a[1], "throat")) { throats(threads); return 0; }
-    if (!strcmp(a[1], "nape")) { napes(threads); return 0; }
+    if (!strcmp(a[1], "nape")) { napes(threads, n > 4 ? atoi(a[3]) : 0, n > 4 ? atoi(a[4]) : 6); return 0; }
+    if (!strcmp(a[1], "fork")) { forks(threads); return 0; }
     if (!strcmp(a[1], "collar")) { collars(threads); return 0; }
     if (!strcmp(a[1], "stand")) { stand(threads); return 0; }
     if (!strcmp(a[1], "odd")) { odd(threads, n > 3 ? atoi(a[3]) : 0); return 0; }

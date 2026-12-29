@@ -607,12 +607,16 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     if (cast) for (size_t v = 0; v < skin.at.n; v++) { uint32_t own = own_of(&w, of_left(&w, v)); PUSH(m, heads_own, own != UINT32_MAX && AT(cast->is, 4 * (size_t)own + 1) < 0.02f); }
     g.hang = hang_new(m, &f, h, b, names, skin.at, heads_own, threads);
     hang_even(m, g.hang, skin.tris, names, hang_HAND, 6, 4, threads);
-    HangRound round[4];
+    HangRound round[5];
     size_t rounds = 0;
     for (int i = armed ? 0 : 1; i < 2; i++) for (int j = 0; j < 2; j++) {
         V3 p = i ? thigh : body_bone(b, "upperarm_l");
         round[rounds++] = (HangRound){v3(p.c[0] * (j ? -1.f : 1.f), p.c[1], p.c[2]), (i ? 0.16f : 0.14f) * s, (i ? 0.028f : 0.034f) * s};
     }
+    // Under the fork each step goes one way with one thigh's skin and back with the other's, side by side: in blades, if a few triangles take it.
+    V3 fork = v3(0.f, thigh.c[1], thigh.c[2]);
+    while (fork.c[2] > 0.5f * thigh.c[2] && flesh_at(&f, fork) < 0.f) fork.c[2] -= 0.004f * s;
+    round[rounds++] = (HangRound){fork, 0.14f * s, 0.055f * s};
     hang_run_over(m, g.hang, skin.at, skin.tris, round, rounds, threads);
     for (size_t i = 0; i < f.pieces.n; i++) if (AT(f.pieces, i).part.is == PART_FLESH) { hang_even(m, g.hang, skin.tris, names, (const char *const[]){"upperarm_"}, 1, 14, threads); break; }
     uint16_t head_bone = 0;

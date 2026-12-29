@@ -238,7 +238,7 @@ int main(int n, char **a) {
     PUSH(m, h.shapes, "blink");
     const Figure *f = person(m, l, &h, threads, &why);
     if (!f) bad(why);
-    if (!strcmp(a[1], "many")) { many(m, &with); return 0; }
+    if (!strcmp(a[1], "many")) { many(m, &with); mem_close(m); return 0; }
     if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, part);
     else for (int i = part; i < 30; i += 6) { const RGroomRecipe r = usual(m, i < 22 ? groom_HAIR[i] : groom_OTHER[i - 22], 0.03f);            /* a mane is a beast's */ one(f, &h, &r, &with, i == 29, i / 6 % 3 == part % 3); }
     printf("%zu made of %zu strands, %zu refused, %016llx\n", made, strands, refused, (unsigned long long)sum);

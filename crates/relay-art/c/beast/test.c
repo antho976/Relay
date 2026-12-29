@@ -10,8 +10,10 @@
 // run: made 2 10 12
 // run: odd 1 5
 // run: fly 1 60
-// run: gape 6 0 6
-// run: gape 6 6 12
+// run: gape 6 0 3
+// run: gape 6 3 6
+// run: gape 6 6 9
+// run: gape 6 9 12
 // threads: made 4 4 6
 #include <stdio.h>
 #include <stdlib.h>
