@@ -333,7 +333,7 @@ static const char *bare(const RShape *s, Text mat) {
         return recipe_is(k, "birch") || recipe_is(k, "palm") ? NULL : recipe_is(k, "dead") ? "dark bark" : recipe_is(k, "spruce") || recipe_is(k, "pine") ? "pine bark" : "bark";
     }
     if (g->what.is == GROWN_KIND_CAVE) return recipe_is(mat, "Rock") ? recipe_is(g->what.cave->what, "mine") ? "mined rock" : "cave rock" : recipe_is(mat, "Dripstone") ? "flowstone" : recipe_is(mat, "Wood") ? "mine timber" : NULL;
-    if (g->what.is == GROWN_KIND_CRYPT) return recipe_is(mat, "Flags") ? "dungeon floor" : stone ? "dungeon wall" : recipe_is(mat, "Wood") ? "old beams" : NULL;
+    if (g->what.is == GROWN_KIND_CRYPT) return recipe_is(mat, "Flags") ? "dungeon floor" : stone ? "dungeon wall" : recipe_is(mat, "Mortar") ? "dungeon mortar" : recipe_is(mat, "Wood") ? "old beams" : NULL;
     if (g->what.is == GROWN_KIND_RUIN && (stone || carved)) return "mossy ruin";
     if ((g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE) && (stone || carved)) return carved ? "carved" : "masonry";
     if (built && (stone || recipe_is(mat, "Mortar"))) return "paving stone";

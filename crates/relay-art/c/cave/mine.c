@@ -54,7 +54,7 @@ static Works_ planned(Mem *m, const CavernPlan *p, const RCave *c) {
 
 // ---- how each is built
 typedef struct { double s; } Knot;
-static double knotted(const void *of, double a, size_t row) { const Knot *k = of; return 1. + 0.045 * noise3(cos(a) * 0.9 + k->s, sin(a) * 0.9, (double)row * 0.55, 31) + 0.025 * noise3(cos(a) * 5. + k->s, sin(a) * 5., (double)row * 0.2, 32); }
+static double knotted(const void *of, double a, size_t row) { const Knot *k = of; return 1. + 0.10 * noise3(cos(a) * 0.9 + k->s, sin(a) * 0.9, (double)row * 0.75, 31) + 0.05 * noise3(cos(a) * 3.2 + k->s, sin(a) * 3.2, (double)row * 0.2, 32); }
 /// A trunk with its bark off from one place to another, sawn at both ends.
 static void trunk(Works *w, D3 a, D3 b, double r, uint32_t seed) {
     Mem *m = w->m; const double l = dlen(dsub(b, a)); const size_t rows = (size_t[]){7, 4, 2, 1}[lower_n(w->level, 3)]; D2s prof = D2S(d2(0., 0.), d2(r * 1.03, 0.)); const Knot k = {(double)(seed & 1023) * 0.37}; const Seat_ s = between(a, b, (double)(seed & 63) * 0.1);

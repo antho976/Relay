@@ -259,12 +259,16 @@ static Mesh pool(Mem *m, const Bay *b) {
 Mesh crypt_mesh(Mem *m, const RCrypt *c, uint8_t part, uint8_t level) {
     Works w = mason_new(m, c->seed, 0xC497, level, CRYPT_PARTS); const double r = c->size.c[0] / 2.;
     Bay b = {.w = &w, .m = m, .half = r, .high = c->size.c[2], .spring = c->size.c[2] - r, .drop = c->drop, .age = c->age, .level = level};
-    b.cut = (Cut){.bevel = 0.016 + 0.014 * c->age, .rough = 0.006 + 0.006 * c->age, .bulge = 0.010, .grain = 0, .knock = 0.04 + 0.25 * c->age};
+    b.cut = (Cut){.bevel = 0.016 + 0.014 * c->age, .rough = 0.006 + 0.006 * c->age, .bulge = 0.010, .grain = 0, .knock = 0.03 + 0.14 * c->age};
     if (!(crypt_parts(c->what) >> part & 1)) return (Mesh){0};
     if (IS(c->what, "water")) return pool(m, &b);
-    if (IS(c->what, "floor")) { flagged(&b, -r, r, -r, r, 0.12); sheet(&b, 1, 1, flat_at, &(Flat){d3(-r - 0.1, -r - 0.1, -0.022), d3(2. * r + 0.2, 0., 0.), d3(0., 2. * r + 0.2, 0.)}, FLAT_); }
+    if (IS(c->what, "floor")) {
+        flagged(&b, -r, r, -r, r, 0.12); sheet(&b, 1, 1, flat_at, &(Flat){d3(-r - 0.1, -r - 0.1, -0.022), d3(2. * r + 0.2, 0., 0.), d3(0., 2. * r + 0.2, 0.)}, FLAT_);
+        // Its edges, down to under a channel's bed: beside a stair or a channel they are seen.
+        for (int t = 0; t < 4; t++) { const Sided q = {t, 0., FLAT_}; sheet(&b, 1, 1, flat_at, &(Flat){d3(-r, -r + 0.004, -0.95), d3(2. * r, 0., 0.), d3(0., 0., 0.93)}, MAP(sided, q)); }
+    }
     else if (IS(c->what, "vault")) vaulted(&b);
-    else if (IS(c->what, "wall")) { coursed(&b, -r, r, -0.03, b.high + 0.1, 0., 0.30, NULL, FLAT_); sheet(&b, 1, 1, flat_at, &(Flat){d3(-r, 0.03, -0.2), d3(2. * r, 0., 0.), d3(0., 0., b.high + 0.3)}, FLAT_); }
+    else if (IS(c->what, "wall")) { coursed(&b, -r, r, -0.03, b.high + 0.1, 0., 0.30, NULL, FLAT_); sheet(&b, 1, 1, flat_at, &(Flat){d3(-r, 0.03, -0.95), d3(2. * r, 0., 0.), d3(0., 0., b.high + 1.05)}, FLAT_); }
     else if (IS(c->what, "pier")) piered(&b);
     else if (IS(c->what, "doorway")) doorway(&b);
     else if (IS(c->what, "door")) leaf(&b);

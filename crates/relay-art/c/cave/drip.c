@@ -41,7 +41,7 @@ static Drips dripped(Mem *m, const CavernPlan *p, const RCave *c, V3 lo, V3 hi) 
             bool open = false;
             // Nothing hangs in a hole to the sky, nor in the light of a mouth.
             for (size_t h = 0; h < n.rooms.n; h++) { const CavernRoom *r = &n.rooms.p[h]; open |= r->sky > 0.f && hypotf(x - r->hole.c[0], y - r->hole.c[1]) < r->sky * 1.5f + 0.4f; }
-            for (size_t h = 0; h < n.mouths.n; h++) open |= hypotf(x - n.mouths.p[h].at.c[0], y - n.mouths.p[h].at.c[1]) < 4.f;
+            for (size_t h = 0; h < n.mouths.n; h++) open |= cavern_out(&n.mouths.p[h], v3(x, y, z[k])) > -3.5f;
             if (open) continue;
             const float span = top - floor_, size = LOT(4) * LOT(5), lane = 0.75f; const uint32_t own = noise_hash(i, j, 9, s);
             const bool walked = off[k] < lane + 0.25f;
@@ -57,6 +57,11 @@ static Drips dripped(Mem *m, const CavernPlan *p, const RCave *c, V3 lo, V3 hi) 
             const float under = LOT(13) < 0.62f && !walked ? long_ * (0.25f + 0.75f * LOT(14)) : 0.f;
             if (!walked && (long_ + under > span * 0.86f || (span < 4.5f && LOT(15) < 0.10f * much))) { PUSH(m, o, (Drip){COLUMN, v3(x, y, top), v3(x, y, floor_), 0.07f + span * (0.035f + 0.05f * LOT(16)), own}); continue; }
             PUSH(m, o, (Drip){HANGS, v3(x, y, top), v3(x, y, top - long_), thick, own});
+            // One that is old has younger ones round its root.
+            if (thick > 0.085f) for (uint32_t a = 0; a < 5; a++) {
+                const float w = 6.2832f * ((float)a + 0.8f * noise_unit(noise_hash(i, j, 20 + (int32_t)a, s))) / 5.f, far = thick * (1.0f + 1.1f * noise_unit(noise_hash(i, j, 30 + (int32_t)a, s))), l = long_ * (0.12f + 0.5f * squaref(noise_unit(noise_hash(i, j, 40 + (int32_t)a, s)))); const V3 e = v3(x + cosf(w) * far, y + sinf(w) * far, top - 0.35f); const float t = cavern_roof(&n, e, 1.2f);
+                if (noise_unit(noise_hash(i, j, 50 + (int32_t)a, s)) < 0.75f && t != FLT_MAX) PUSH(m, o, (Drip){HANGS, v3(e.c[0], e.c[1], t), v3(e.c[0], e.c[1], t - l), 0.022f + l * 0.10f, own + a + 1});
+            }
             if (under > 0.12f) PUSH(m, o, (Drip){STANDS, v3(x, y, floor_), v3(x, y, floor_ + under), thick * 1.15f + 0.05f, own ^ 77});
         }
         #undef LOT
@@ -68,13 +73,13 @@ static Drips dripped(Mem *m, const CavernPlan *p, const RCave *c, V3 lo, V3 hi) 
 typedef struct { Mem *m; Skin *k; const CavernNear *n; uint8_t level; } Made;
 /// A ring round an axis that is no circle: ribbed, and leaning where it grew.
 static V3 round_at(const Drip *d, float a, float r, float z, float t) {
-    const float s = (float)(d->seed & 1023) * 0.731f, rib = 0.13f * noise_smooth(v3(cosf(a) * 1.3f + s, sinf(a) * 1.3f, t * 1.6f), 7, (Wrap){0}) + 0.06f * noise_smooth(v3(cosf(a) * 4.f + s, sinf(a) * 4.f, t * 0.8f), 8, (Wrap){0}), rr = r * (1.f + 2.f * rib), bow = leastf(d->r, 0.12f) * 0.7f * t;
+    const float s = (float)(d->seed & 1023) * 0.731f, rib = 0.17f * noise_smooth(v3(cosf(a) * 1.3f + s, sinf(a) * 1.3f, t * 1.6f), 7, (Wrap){0}) + 0.09f * noise_smooth(v3(cosf(a) * 4.f + s, sinf(a) * 4.f, t * 0.8f), 8, (Wrap){0}), rr = r * (1.f + 2.f * rib), bow = leastf(d->r, 0.12f) * 0.7f * t;
     return v3(d->at.c[0] + cosf(a) * rr + bow * noise_smooth(v3(s, t * 1.4f, 0.f), 9, (Wrap){0}), d->at.c[1] + sinf(a) * rr + bow * noise_smooth(v3(s, 5.f + t * 1.4f, 0.f), 9, (Wrap){0}), z);
 }
-static float bead_of(const Drip *d, float along) { const float s = (float)(d->seed >> 10 & 1023) * 0.37f; return 1.f + 0.10f * noise_smooth(v3(s, along / 0.055f, 0.5f), 11, (Wrap){0}) + 0.13f * noise_smooth(v3(s, along / 0.21f, 1.5f), 12, (Wrap){0}); }
+static float bead_of(const Drip *d, float along) { const float s = (float)(d->seed >> 10 & 1023) * 0.37f; return 1.f + 0.12f * noise_smooth(v3(s, along / 0.055f, 0.5f), 11, (Wrap){0}) + 0.24f * noise_smooth(v3(s, along / 0.19f, 1.5f), 12, (Wrap){0}); }
 static void turned(Made *q, const Drip *d) {
-    static const size_t SEG[] = {12, 8, 5, 4}, ROWS[] = {13, 8, 5, 3}; Mem *m = q->m;
-    const float long_ = fabsf(d->to.c[2] - d->at.c[2]), way = d->to.c[2] < d->at.c[2] ? -1.f : 1.f; const uint8_t l = q->level < 3 ? q->level : 3; const size_t seg = d->r > 0.09f ? SEG[l] : upper_n(SEG[l] * 7 / 10, 4), rows = long_ > 0.7f ? ROWS[l] : upper_n(ROWS[l] * 6 / 10, 3);
+    static const size_t SEG[] = {16, 9, 6, 4}, ROWS[] = {18, 9, 5, 3}; Mem *m = q->m;
+    const float long_ = fabsf(d->to.c[2] - d->at.c[2]), way = d->to.c[2] < d->at.c[2] ? -1.f : 1.f; const uint8_t l = q->level < 3 ? q->level : 3; const size_t seg = d->r > 0.09f ? SEG[l] : upper_n(SEG[l] / 2, 4), rows = long_ > 0.7f ? ROWS[l] : upper_n(ROWS[l] / 2, 3);
     V3s *rings = (V3s *)mem_grow(m, NULL, &(size_t){0}, rows + 2, sizeof(V3s)); Floats us = {0}, vs = {0};
     const float foot = d->r * (d->kind == STANDS ? 1.55f : 2.0f);
     for (size_t i = 0; i < rows + 2; i++) {
@@ -82,7 +87,7 @@ static void turned(Made *q, const Drip *d) {
         const float even = i ? (float)(i - 1) / (float)rows : 0.f, t = d->kind == COLUMN ? even : d->kind == STANDS ? 1.f - powf(1.f - even, 2.2f) : 1.f - powf(1.f - even, 1.25f); float r, z = d->at.c[2] + way * long_ * t; V3s ring = {0};
         if (d->kind == COLUMN) { const float u = fabsf(t - 0.5f) * 2.f; r = d->r * (0.62f + 0.38f * u * u + 0.9f * powf(u, 7.f)); }
         else if (d->kind == STANDS) r = d->r * (powf(mostf(1.f - t, 0.f), 0.42f) * (1.05f - 0.35f * t) + 0.5f * expf(-t * 7.f));
-        else r = d->r * (powf(mostf(1.f - t, 0.f), 0.85f) + 1.0f * expf(-t * long_ / (d->r * 1.7f)));
+        else r = d->r * (0.92f * powf(mostf(1.f - t, 0.f), 0.72f) + 0.9f * expf(-t * long_ / (d->r * 1.1f)));
         r *= bead_of(d, t * long_);
         if (i == rows + 1 && d->kind != COLUMN) { V3 tip = round_at(d, 0.f, 0.f, d->to.c[2], 1.f); PUSH(m, ring, tip); }
         else for (size_t k = 0; k < seg; k++) {
@@ -166,7 +171,7 @@ static void lie(Mem *m, const CavernPlan *p, V2 lo, V2 hi, float z, float cell, 
     for (int by = 0; by <= ny; by += 16) for (int bx = 0; bx <= nx; bx += 16) {
         Mem mine; mem_open(&mine);
         const V3 a = v3(lo.c[0] + (float)bx * cell, lo.c[1] + (float)by * cell, z), b = v3(a.c[0] + 16.f * cell, a.c[1] + 16.f * cell, z); const CavernNear n = cavern_near(&mine, p, sub(a, v3(1.f, 1.f, 3.f)), add(b, v3(1.f, 1.f, 3.f)));
-        if (n.beads.n || n.rooms.n) for (int j = by; j < by + 16 && j <= ny; j++) for (int i = bx; i < bx + 16 && i <= nx; i++) { const V3 q = v3(lo.c[0] + (float)i * cell, lo.c[1] + (float)j * cell, z); AT(open, (size_t)j * (size_t)(nx + 1) + (size_t)i) = hypotf(q.c[0] - round_.c[0], q.c[1] - round_.c[1]) < far && cavern_deep(&n, q) < 0.f; }
+        if (n.beads.n || n.rooms.n) for (int j = by; j < by + 16 && j <= ny; j++) for (int i = bx; i < bx + 16 && i <= nx; i++) { const V3 q = v3(lo.c[0] + (float)i * cell, lo.c[1] + (float)j * cell, z); bool in = hypotf(q.c[0] - round_.c[0], q.c[1] - round_.c[1]) < far && cavern_deep(&n, q) < 0.f; for (size_t k = 0; k < n.mouths.n && in; k++) in = cavern_out(&n.mouths.p[k], q) < 0.5f; AT(open, (size_t)j * (size_t)(nx + 1) + (size_t)i) = in; }
         mem_close(&mine);
     }
     for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {

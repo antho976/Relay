@@ -20,6 +20,8 @@ LIST(CavernRoom, CavernRooms);
 /// An end in the open: where, and which way is out.
 typedef struct { V3 at; V2 out; float half, high; } CavernMouth;
 LIST(CavernMouth, CavernMouths);
+/// How far out of a mouth a place is, less than 0 within it; far off from it, far within.
+static inline float cavern_out(const CavernMouth *a, V3 q) { const float x = q.c[0] - a->at.c[0], y = q.c[1] - a->at.c[1]; return hypotf(x, y) < 16.f && fabsf(q.c[2] - a->at.c[2]) < 12.f ? x * a->out.c[0] + y * a->out.c[1] : -1e9f; }
 /// Which piece a place belongs to: the one whose seat is nearest, a room's by so much nearer as it is wide.
 typedef struct { V3 at; float r; } CavernSeat;
 LIST(CavernSeat, CavernSeats);
