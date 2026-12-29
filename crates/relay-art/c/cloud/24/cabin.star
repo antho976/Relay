@@ -126,15 +126,15 @@ def sheet(u, v):
 ct.add(solid.surface(sheet, nu=80, nv=30).thicken(.0008), "Chart")
 land = n("fbm", .34, rough=.62, warp=.3, seed=11)
 ink = "#2c2118"
-rh = [tex.line([(-.12, .02, .003), (-.12 + .7 * math.cos(math.radians(22.5 * i)), .02 + .7 * math.sin(math.radians(22.5 * i)), .003)]).step(.0011, .0004) * .55 for i in range(16)]
+rh = [tex.line([(-.12, .02, .003), (-.12 + .7 * math.cos(math.radians(22.5 * i)), .02 + .7 * math.sin(math.radians(22.5 * i)), .003)]).step(.0020, .0008) * .8 for i in range(16)]
 lines = rh[0]
 for r in rh[1:]:
     lines = tex.max(lines, r)
 top = tex.facing((0, 0, 1)).step(.3, .6)
 ct.texture({"Chart": tex.like("paper", color="#d8c193", wear=.4, dirt=.4, age=.7).add(
-    tex.layer(color="#b98f55", mask=land.step(.54, .56) * .55 * top),
-    tex.layer(color="#8aa39a", mask=land.step(.545, .47) * land.step(.38, .47) * .45 * top),
-    tex.layer(color=ink, mask=land.step(.530, .540) * land.step(.560, .550) * top * .9),
+    tex.layer(color="#9c6c34", mask=land.step(.54, .56) * .85 * top),
+    tex.layer(color="#5f8480", mask=land.step(.545, .47) * land.step(.38, .47) * .80 * top),
+    tex.layer(color=ink, mask=land.step(.522, .532) * land.step(.566, .556) * top),
     tex.layer(color="#7a2a1c", mask=lines * top),
     tex.layer(color=ink, mask=tex.stamp((-.12, .02, .003), .10, "star") * top),
     tex.layer(color="#a33a22", mask=tex.stamp((-.12, .02, .003), .05, "star") * top))}, size=2048)
