@@ -183,7 +183,7 @@ Val call_stages(CALL_ARGS) {
     if (BAD) return WRONG_;
     if (st.steps > STAGES_MOST) STOP("stages() `steps` is at most 9");
     if (has(&b, "what")) {
-        const Val v = got(&b, "what"), *p;
+        const Val v = got(&b, "what"), *p = NULL;
         size_t n = 0;
         if (is_text(v)) ADD(st.what, said(v)); else if (!star_items(s, v, &p, &n)) return WRONG_;
         for (size_t i = 0; i < n; i++) { if (!is_text(p[i])) STOP("stages() `what` names materials of parts, such as \"Lid\""); ADD(st.what, said(p[i])); }

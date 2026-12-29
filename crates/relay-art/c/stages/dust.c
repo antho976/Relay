@@ -39,7 +39,7 @@ void stages_dust(Mem *m, const StagesOf *of, const StagesHow *how, StagesBits *b
         for (uint32_t i = 0; i < had; i++) { const StagesBit *b = &bits->all.p[i]; if (b->when == s && b->is != STAGES_METAL && b->is != STAGES_SOFT && faces_of(&b->mesh)) PUSH(&own, lost, i); }
         const size_t many = lost.n ? place(least((10. + 26. * (double)s) * how->rubble * within(sqrt(bits->size), 1., 2.4), 400.)) : 0;
         enum { LOTS = 3 };
-        Mesh lot[LOTS] = {{0}};
+        Mesh lot[LOTS] = {0};
         for (size_t i = 0; i < many; i++) {
             const double pick = stages_toss(&d);
             const StagesBit *b = &AT(bits->all, AT(lost, place(pick * (double)lost.n)));

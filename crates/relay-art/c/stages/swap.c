@@ -5,7 +5,7 @@
 static void says(Mem *m, Bytes *to, const char *t) { bytes_put(m, to, t, strlen(t)); }
 Bytes stages_scene(Mem *m, const char *name, const char *const *of, size_t n) {
     Bytes b = {0};
-    char no[64];
+    char no[96];
     snprintf(no, sizeof no, "[gd_scene load_steps=%zu format=3]\n\n", n + 2);
     says(m, &b, no);
     for (size_t i = 0; i < n; i++) {

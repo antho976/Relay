@@ -150,13 +150,13 @@ static bool dressed(Mem *m, Shop *shop, Body b, const StagesOf *of, uint32_t par
     const Floats *inner = f32s(out, "inner");
     const bool other = part < of->inner.n && of->inner.p[part] != UINT32_MAX;
     const uint32_t slot = other ? of->inner.p[part] : own;
-    if (!inner) give_up("a body whose faces say not where they come from");
+    V2s *uv = v2s(out, "uv");
+    if (!inner || !uv) give_up("a body whose faces say not where they come from");
     Ids mat = {0}, who = {0};
     SIZED(m, mat, n);
     SIZED(m, who, n);
     FILL(who, part);
     for (size_t f = 0; f < n; f++) { const float x = inner->p[f]; mat.p[f] = x > 0.5f ? slot : u32_of((double)-x); }
-    V2s *uv = v2s(out, "uv");
     // The grain of what is broken runs on: along u, in metres.
     D3 side = fabs(along.c[2]) < 0.9 ? stages_long1(dcross(along, d3(0., 0., 1.))) : d3(0., 1., 0.), over = dcross(along, side);
     // What is the same all through has the colour of its skin there.
@@ -372,8 +372,9 @@ static double share_at(const StagesHow *how, uint32_t step) {
     if (how->kind == STAGES_BUILD) return (double)step / (double)(how->steps + 1);
     static const double BY[2][3] = {{0.07, 0.36, 0.76}, {0.10, 0.52, 0.52}};
     const double *GONE = BY[how->kind == STAGES_FIRE];
-    const double t = how->steps > 1 ? (double)(step - 1) / (double)(how->steps - 1) * 2. : 2., k = floor(least(t, 1.));
-    return within((GONE[place(k)] + (GONE[place(k) + 1] - GONE[place(k)]) * (t - k)) * how->much, 0., 0.96);
+    const double t = how->steps > 1 ? (double)(step - 1) / (double)(how->steps - 1) * 2. : 2.;
+    const int k = t < 1. ? 0 : 1;
+    return within((GONE[k] + (GONE[k + 1] - GONE[k]) * (t - k)) * how->much, 0., 0.96);
 }
 static void whens(Mem *m, const StagesOf *of, const StagesHow *how, Units *u, const Box3 *all, StagesDice *d) {
     const V3 wide_ = sub(all->hi, all->lo);

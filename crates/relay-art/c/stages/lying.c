@@ -44,9 +44,14 @@ static void caps(Mem *m, const Net_ *net, const Lying *l, StagesDice *d, uint64_
     Floats off = {0};
     const size_t nx = net->nx, ny = net->ny;
 #define EACH_NEAR(f, k, i, j) do { \
-        if ((i) > 0) *f = leastf(*f, f[-1] + 1.f); if ((i) + 1 < nx) *f = leastf(*f, f[1] + 1.f); if ((j) > 0) *f = leastf(*f, *(f - nx) + 1.f); if ((j) + 1 < ny) *f = leastf(*f, f[nx] + 1.f); \
-        if ((i) > 0 && (j) > 0) *f = leastf(*f, *(f - nx - 1) + 1.4142f); if ((i) + 1 < nx && (j) > 0) *f = leastf(*f, *(f - nx + 1) + 1.4142f); \
-        if ((i) > 0 && (j) + 1 < ny) *f = leastf(*f, f[nx - 1] + 1.4142f); if ((i) + 1 < nx && (j) + 1 < ny) *f = leastf(*f, f[nx + 1] + 1.4142f); } while (0)
+        if ((i) > 0) *f = leastf(*f, f[-1] + 1.f); \
+        if ((i) + 1 < nx) *f = leastf(*f, f[1] + 1.f); \
+        if ((j) > 0) *f = leastf(*f, *(f - nx) + 1.f); \
+        if ((j) + 1 < ny) *f = leastf(*f, f[nx] + 1.f); \
+        if ((i) > 0 && (j) > 0) *f = leastf(*f, *(f - nx - 1) + 1.4142f); \
+        if ((i) + 1 < nx && (j) > 0) *f = leastf(*f, *(f - nx + 1) + 1.4142f); \
+        if ((i) > 0 && (j) + 1 < ny) *f = leastf(*f, f[nx - 1] + 1.4142f); \
+        if ((i) + 1 < nx && (j) + 1 < ny) *f = leastf(*f, f[nx + 1] + 1.4142f); } while (0)
     // How far the ground is from what stands on it: there it lies thick, and thins out.
     for (size_t k = 0; k < net->at.n; k++) PUSH(&own, off, net->at.p[k].ground ? 1e6f : 0.f);
     for (int turn = 0; turn < 2; turn++) for (size_t q = 0; q < off.n; q++) { const size_t k = turn ? off.n - 1 - q : q; float *f = &off.p[k]; if (*f > 0.f) EACH_NEAR(f, k, k % nx, k / nx); }
