@@ -6,9 +6,9 @@
 /// Every bone stands where it stood, at rest and in every frame.
 static Figure arranged(Mem *m, const Figure *f, Ats order, Ats up, Words names) {
     Figure o = *f; const size_t n = order.n; Ats now = {0}; bool same = n == f->joints.n;
-    for (size_t i = 0; i < n && same; i++) same = order.p[i] == i && up.p[i] == f->joints.p[i].parent;
+    for (size_t i = 0; i < n && same; i++) same = order.p[i] == i && AT(up, i) == f->joints.p[i].parent;
     o.joints = (Joints){0};
-    for (size_t i = 0; i < n; i++) { Joint j = AT(f->joints, order.p[i]); j.name = names.p[i]; j.parent = up.p[i]; PUSH(m, o.joints, j); }
+    for (size_t i = 0; i < n; i++) { Joint j = AT(f->joints, order.p[i]); j.name = AT(names, i); j.parent = AT(up, i); PUSH(m, o.joints, j); }
     if (same) return o;                                     // to the last bit
     SIZED(m, now, f->joints.n);
     FILL(now, 0);
