@@ -321,9 +321,10 @@ static void turned_some(void *of, size_t from, size_t to) {
             for (int c = 0; c < fine * fine && !out; c++) {
                 float u = ((float)(c % fine) + .5f) / (float)fine, v = ((float)(c / fine) + .5f) / (float)fine;
                 if (u + v > 1.f) { u = 1.f - u; v = 1.f - v; }
+                u = .0133f + .96f * u; v = .0133f + .96f * v;           // never on a side of it, which is of the next one too
                 const V3 p = add(add(mul(t->p[0], 1.f - u - v), mul(t->p[1], u)), mul(t->p[2], v));
                 for (int k = 0; k < 24 && !out; k++) {
-                    const float turn = k < 8 ? .78539816f * (float)k : .39269908f * (float)k + .1f, tilt = k < 8 ? 0.f : k & 1 ? .44f : .15f;
+                    const float turn = k < 8 ? .78539816f * (float)k + .0137f : .39269908f * (float)k + .1f, tilt = k < 8 ? .0021f : k & 1 ? .44f : .15f;
                     const V3 d = v3(cosf(turn) * cosf(tilt), sinf(turn) * cosf(tilt), sinf(tilt));
                     Hit h;
                     out = dot(d, w) > .02f && !bvh_ray(&tree, add(p, mul(w, 2e-4f)), d, 50.f, &h);
