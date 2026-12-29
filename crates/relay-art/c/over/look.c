@@ -1,6 +1,6 @@
 // What a camera sees of a dressed body in a pose: from ten sides, drawn small, which face is in front at each point, and whether it came
 // through the cloth that covered it as it was made. src/rig/look.rs in C.
-#include <xmmintrin.h>
+#include <immintrin.h>
 #include "over/in.h"
 #include "tex/eight.h"
 
@@ -156,75 +156,192 @@ bool seem_worn(Mem *m, const Figure *f, LookWorn *o, unsigned threads) {
 }
 
 // ---- drawn from one side
-typedef struct { float z; uint32_t t; } Front;
-LIST(Front, Fronts);
 typedef struct {
-    const LookWorn *w; V3s at, flat; V3 way; float lo[2], px;      // flat: where each point lies in the picture, and how deep
-    size_t wide, high, garments;
-    Fronts front;
-    FloatsList cloth, back;                                  // by garment: how near its outside is at each point, and the nearest side that looks away
-    Floats deep;
-    size_t t, met;                                           // the face being drawn, and how much of it was counted
+    const LookWorn *w; V3s at; V3 way; float lo[2], px;
+    Floats flat[3];                                          // where each point lies in the picture, and how deep
+    size_t wide, high, garments, all;                        // all: the places of a picture, and some past its end, for blocks of sixteen reach over it
+    // The front face at each point and how deep it is there, what covers that face at rest, and how far it is through that.
+    Ids front, under;
+    Floats z, deep;
+    // By garment, a picture each, one after another: how near its outside is at each point (`cloth_of`), then the nearest side that looks away of it
+    // and of all that is under it (`back_of`).
+    Floats sides;
 } Drawn;
+static size_t cloth_of(const Drawn *d, uint32_t g) { return (size_t)(g - 1) * d->all; }
+static size_t back_of(const Drawn *d, uint32_t g) { return (d->garments + g - 1) * d->all; }
 /// Which of eight are all ones.
 HOT unsigned bits8(const I8 *x) { __m128 h[2]; memcpy(h, x, sizeof h); return (unsigned)_mm_movemask_ps(h[0]) | (unsigned)_mm_movemask_ps(h[1]) << 4; }
-typedef void (*OnPoint)(Drawn *d, size_t i, float z, bool away);
-/// The first whole number from `x` on, and the last up to it, as places in a picture: below 0 is 0.
-HOT size_t next_of(float x) { return !(x > 0.f) ? 0 : x < 1e6f ? (size_t)(int32_t)x + ((float)(int32_t)x < x) : place((double)ceilf(x)); }
-HOT size_t last_of(float x) { return !(x > 0.f) ? 0 : x < 1e6f ? (size_t)(int32_t)x : place((double)floorf(x)); }
-/// Each point of the picture a face lies on, how deep it is there, and whether the face looks away.
-HOT void draw(Drawn *d, size_t t, OnPoint on) {
-    const Tri v = AT(d->w->tris, t);
-    const V3 p[3] = {AT(d->flat, v.v[0]), AT(d->flat, v.v[1]), AT(d->flat, v.v[2])};
-    size_t from[2], to[2], side[2] = {d->wide - 1, d->high - 1};
-    for (int k = 0; k < 2; k++) {
-        from[k] = next_of(leastf(leastf(p[0].c[k], p[1].c[k]), p[2].c[k]));
-        to[k] = last_of(mostf(mostf(p[0].c[k], p[1].c[k]), p[2].c[k]));
-        if (to[k] > side[k]) to[k] = side[k];
-        if (from[k] > to[k]) return;
+// Sixteen points of the picture side by side: four of each of four rows, or eight of each of two.
+enum { POINTS = 16 };
+typedef float F16 __attribute__((vector_size(4 * POINTS)));
+typedef int32_t I16 __attribute__((vector_size(4 * POINTS)));
+typedef uint32_t U16 __attribute__((vector_size(4 * POINTS)));
+#define ALL16(x) ((x) - (F16){0})
+#define PICK16(m, a, b) ((F16)(((U16)(m) & (U16)(a)) | (~(U16)(m) & (U16)(b))))
+HOT unsigned bits16(const I16 *x) {
+#ifdef __AVX512DQ__
+    return _mm512_movepi32_mask((__m512i)*x);
+#else
+    __m128 h[4];
+    memcpy(h, x, sizeof h);
+    return (unsigned)_mm_movemask_ps(h[0]) | (unsigned)_mm_movemask_ps(h[1]) << 4 | (unsigned)_mm_movemask_ps(h[2]) << 8 | (unsigned)_mm_movemask_ps(h[3]) << 12;
+#endif
+}
+HOT void take16(const void *from, size_t wide, size_t each, void *out) { for (size_t r = 0; r < POINTS / each; r++) memcpy((float *)out + r * each, (const float *)from + r * wide, each * 4); }
+HOT void give16(const void *from, size_t wide, size_t each, void *out) { for (size_t r = 0; r < POINTS / each; r++) memcpy((float *)out + r * wide, (const float *)from + r * each, each * 4); }
+/// Eight faces at once as they are drawn: their box in the picture, and by corner and side what a point of it is told by.
+typedef struct { float x0[LANES], x1[LANES], y0[LANES], y1[LANES], ax[LANES], bx[LANES], up0[LANES], up1[LANES], all[LANES], z[3][LANES]; int32_t from[2][LANES], to[2][LANES]; } Eights;
+/// Each point of the picture face `l` of eight lies on, and how deep it is there. behind: counted where it is before its cover with another before it,
+/// for which it has to be under one; else it is the front where it is the nearest, and the nearest of its own `side` (NO_SIDE: it has none).
+/// each: how many points of a row are done at once, 4 for one no wider than that, or most of the sixteen would be past the face.
+#define NO_SIDE SIZE_MAX
+HOT size_t draw(Drawn *d, const Eights *e, size_t l, uint32_t t, size_t side, uint32_t g, size_t each, bool behind) {
+    const size_t x0 = (size_t)e->from[0][l], x1 = (size_t)e->to[0][l], y0 = (size_t)e->from[1][l], y1 = (size_t)e->to[1][l], wide = d->wide, rows = POINTS / each;
+    // All it can reach, looked at once: the rows of the last block, and as far to the right.
+    const size_t first = y0 * wide + x0, reach = (y1 - y0 + rows - 1) * wide + (x1 - x0) + each;
+    float *z = SPAN(d->z, first, reach);
+    uint32_t *front = SPAN(d->front, first, reach);
+    float *own = !behind && side != NO_SIDE ? SPAN(d->sides, side + first, reach) : NULL;
+    const float *cloth = behind ? SPAN(d->sides, cloth_of(d, g) + first, reach) : NULL, *back = behind ? SPAN(d->sides, back_of(d, g) + first, reach) : NULL;
+    const uint32_t *under = behind ? SPAN(d->under, first, reach) : NULL;
+    const F16 all = ALL16(e->all[l]), z0 = ALL16(e->z[0][l]), z1 = ALL16(e->z[1][l]), z2 = ALL16(e->z[2][l]), px0 = ALL16(e->x0[l]), px1 = ALL16(e->x1[l]);
+    const F16 up0 = ALL16(e->up0[l]), up1 = ALL16(e->up1[l]), ax = ALL16(e->ax[l]), bx = ALL16(e->bx[l]), py0 = ALL16(e->y0[l]), py1 = ALL16(e->y1[l]);
+    const F16 right = each == 4 ? (F16){0.f, 1.f, 2.f, 3.f, 0.f, 1.f, 2.f, 3.f, 0.f, 1.f, 2.f, 3.f, 0.f, 1.f, 2.f, 3.f} : (F16){0.f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 0.f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f};
+    const F16 down = each == 4 ? (F16){0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, 2.f, 2.f, 2.f, 2.f, 3.f, 3.f, 3.f, 3.f} : (F16){0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
+    const F16 last_x = ALL16((float)x1), last_y = ALL16((float)y1), far = ALL16(FAR * d->w->k);
+    const U16 self = t | (U16){0};
+    size_t met = 0;
+    for (size_t y = y0; y <= y1; y += rows) {
+        const F16 at_y = ALL16((float)y) + down, row0 = ax * (at_y - py0), row1 = bx * (at_y - py1);
+        const I16 in_y = at_y <= last_y;
+        for (size_t x = x0; x <= x1; x += each) {
+            const F16 at = ALL16((float)x) + right, c = (row0 - (at - px0) * up0) / all, a = (row1 - (at - px1) * up1) / all, b = 1.f - a - c;
+            const I16 in = ~((a < 0.f) | (b < 0.f) | (c < 0.f)) & (at <= last_x) & in_y;
+            if (each > 4 && !bits16(&in)) continue;
+            const F16 deep = a * z0 + b * z1 + c * z2;
+            const size_t i = (y - y0) * wide + (x - x0);
+            U16 f;
+            take16(front + i, wide, each, &f);
+            if (behind) {
+                F16 o, k;
+                U16 u;
+                take16(cloth + i, wide, each, &o);
+                take16(back + i, wide, each, &k);
+                take16(under + i, wide, each, &u);
+                const I16 is = in & (f != self) & (o - deep > THIN) & (o - deep < far) & ~((k > deep) & (k < o)) & (u > 0u);
+                met += (size_t)__builtin_popcount(bits16(&is));
+                continue;
+            }
+            F16 was;
+            take16(z + i, wide, each, &was);
+            const I16 nearer = in & ((deep < was) | ((deep == was) & (self < f)));
+            was = PICK16(nearer, deep, was);
+            f = ((U16)nearer & self) | (~(U16)nearer & f);
+            give16(&was, wide, each, z + i);
+            give16(&f, wide, each, front + i);
+            if (!own) continue;
+            take16(own + i, wide, each, &was);
+            was = PICK16(in & (deep < was), deep, was);
+            give16(&was, wide, each, own + i);
+        }
     }
-    float whole_ = (p[1].c[0] - p[0].c[0]) * (p[2].c[1] - p[0].c[1]) - (p[2].c[0] - p[0].c[0]) * (p[1].c[1] - p[0].c[1]);
-    // What faces away counts too: a lining whose outer side was cut away shows its back, in a picture and in cloth of two sides.
-    bool away = whole_ < 0.f;
-    if (fabsf(whole_) <= 1e-6f) return;
-    d->t = t;
-    // Eight points of a row at once, those past the face's box left out.
-    const F8 all = ALL8(whole_), z0 = ALL8(p[0].c[2]), z1 = ALL8(p[1].c[2]), z2 = ALL8(p[2].c[2]);
-    const F8 x0 = ALL8(p[0].c[0]), x1 = ALL8(p[1].c[0]), up0 = ALL8(p[1].c[1] - p[0].c[1]), up1 = ALL8(p[2].c[1] - p[1].c[1]);
-    for (size_t y = from[1]; y <= to[1]; y++) {
-        const F8 row0 = ALL8((p[1].c[0] - p[0].c[0]) * ((float)y - p[0].c[1])), row1 = ALL8((p[2].c[0] - p[1].c[0]) * ((float)y - p[1].c[1]));
-        for (size_t x = from[0]; x <= to[0]; x += LANES) {
-            const F8 at = ALL8((float)x) + (F8){0.f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f};
-            const F8 c = (row0 - (at - x0) * up0) / all, a = (row1 - (at - x1) * up1) / all, b = 1.f - a - c;
-            const I8 off = (a < 0.f) | (b < 0.f) | (c < 0.f);
-            unsigned in = ~bits8(&off) & 0xffu;
-            if (to[0] - x < LANES - 1) in &= (2u << (to[0] - x)) - 1u;
-            if (!in) continue;
-            const F8 z = a * z0 + b * z1 + c * z2;
-            for (; in; in &= in - 1) { int l = __builtin_ctz(in); on(d, y * d->wide + x + (size_t)l, z[l], away); }
+    return met;
+}
+/// Eight faces from `t` on made ready to be drawn. The bits of those with a point of the picture in their box, and in `away` of those that look away:
+/// what faces away counts too, for a lining whose outer side was cut away shows its back, in a picture and in cloth of two sides.
+HOT unsigned ready8(const Drawn *d, size_t t, size_t many, Eights *e, unsigned *away) {
+    const Tri *v = SPAN(d->w->tris, t, many);
+    F8 p[3][3];
+    for (int c = 0; c < 3; c++) {
+        U8 at = {0};
+        for (size_t l = 0; l < many; l++) at[l] = v[l].v[c];
+        const I8 past = at >= (uint32_t)d->at.n;
+        if (bits8(&past)) give_up("a face of what is worn has a corner that is not there");
+        for (int k = 0; k < 3; k++) { const float *from = d->flat[k].p; p[c][k] = (F8){from[at[0]], from[at[1]], from[at[2]], from[at[3]], from[at[4]], from[at[5]], from[at[6]], from[at[7]]}; }
+    }
+    const float side[2] = {(float)(d->wide - 1), (float)(d->high - 1)};
+    I8 none = {0};
+    for (int k = 0; k < 2; k++) {
+        // The first whole number from the least on and the last up to the most. What is no number is nowhere.
+        F8 lo = LEAST8(LEAST8(p[0][k], p[1][k]), p[2][k]), hi = MOST8(MOST8(p[0][k], p[1][k]), p[2][k]);
+        lo = PICK(lo > 0.f, lo, ALL8(0.f));
+        hi = PICK(hi > 0.f, PICK(hi < side[k], hi, ALL8(side[k])), ALL8(0.f));
+        lo = PICK(lo < side[k] + 1.f, lo, ALL8(side[k] + 1.f));
+        const I8 low = __builtin_convertvector(lo, I8), to = __builtin_convertvector(hi, I8), from = low - (__builtin_convertvector(low, F8) < lo);
+        none |= from > to;
+        memcpy(e->from[k], &from, sizeof from);
+        memcpy(e->to[k], &to, sizeof to);
+    }
+    const F8 ax = p[1][0] - p[0][0], up0 = p[1][1] - p[0][1], whole_ = ax * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * up0, bx = p[2][0] - p[1][0], up1 = p[2][1] - p[1][1];
+    const I8 is = ~none & (ABS8(whole_) > 1e-6f), turned = whole_ < 0.f;
+    store8(&p[0][0], e->x0); store8(&p[1][0], e->x1); store8(&p[0][1], e->y0); store8(&p[1][1], e->y1);
+    store8(&ax, e->ax); store8(&bx, e->bx); store8(&up0, e->up0); store8(&up1, e->up1); store8(&whole_, e->all);
+    for (int c = 0; c < 3; c++) store8(&p[c][2], e->z[c]);
+    *away = bits8(&turned);
+    return bits8(&is) & ((1u << many) - 1u);
+}
+HOT void seem_fronts_body(Drawn *d) {
+    const size_t n = d->w->tris.n;
+    const uint32_t *of = SPAN(d->w->of, 0, n);
+    const uint8_t *owned = SPAN(d->w->own, 0, n);
+    for (size_t t = 0; t < n; t += LANES) {
+        Eights e;
+        unsigned away;
+        for (unsigned is = ready8(d, t, n - t < LANES ? n - t : LANES, &e, &away); is; is &= is - 1) {
+            const size_t l = (size_t)__builtin_ctz(is);
+            const uint32_t g = of[t + l];
+            const bool turned = away >> l & 1;
+            const size_t side = !turned ? g ? cloth_of(d, g) : NO_SIDE : owned[t + l] && d->garments ? back_of(d, g ? g : 1) : NO_SIDE;
+            if (e.to[0][l] - e.from[0][l] < 4) draw(d, &e, l, (uint32_t)(t + l), side, 0, 4, false); else draw(d, &e, l, (uint32_t)(t + l), side, 0, 8, false);
+        }
+    }
+    // A side that looks away counts for all that is worn over it.
+    for (uint32_t g = 2; g <= d->garments; g++) {
+        const float *a = SPAN(d->sides, back_of(d, g - 1), d->all);
+        float *b = SPAN(d->sides, back_of(d, g), d->all);
+        for (size_t i = 0; i < d->all; i++) b[i] = a[i] < b[i] ? a[i] : b[i];
+    }
+}
+HOT void seem_behind_body(Drawn *d, Ids met) {
+    const size_t n = d->w->tris.n;
+    const uint32_t *under = SPAN(d->w->under, 0, n);
+    uint32_t *out = SPAN(met, 0, n);
+    for (size_t t = 0; t < n; t += LANES) {
+        const size_t many = n - t < LANES ? n - t : LANES;
+        unsigned any = 0, away;
+        for (size_t l = 0; l < many; l++) any |= (unsigned)(under[t + l] > 0) << l;
+        if (!any) continue;
+        Eights e;
+        for (unsigned is = ready8(d, t, many, &e, &away) & any; is; is &= is - 1) {
+            const size_t l = (size_t)__builtin_ctz(is);
+            out[t + l] = (uint32_t)(e.to[0][l] - e.from[0][l] < 4 ? draw(d, &e, l, (uint32_t)(t + l), NO_SIDE, under[t + l], 4, true) : draw(d, &e, l, (uint32_t)(t + l), NO_SIDE, under[t + l], 8, true));
         }
     }
 }
-HOT void first_on(Drawn *d, size_t i, float z, bool away) {
-    size_t g = d->w->of.p[d->t];
-    if (away && d->w->own.p[d->t]) for (size_t b = g ? g - 1 : 0; b < d->garments; b++) { float *x = &AT(d->back.p[b], i); if (z < *x) *x = z; }
-    if (g > 0 && !away) { float *x = &AT(AT(d->cloth, g - 1), i); if (z < *x) *x = z; }
-    Front *f = &AT(d->front, i);
-    if (z < f->z || (z == f->z && d->t < f->t)) *f = (Front){z, (uint32_t)d->t};
-}
-HOT void behind_on(Drawn *d, size_t i, float z, bool away) {
-    (void)away;
-    size_t g = d->w->under.p[d->t] - 1;
-    float c = AT(d->cloth.p[g], i), b = AT(d->back.p[g], i);
-    uint32_t f = AT(d->front, i).t;
-    if (f != d->t && c - z > THIN && c - z < FAR * d->w->k && !(b > z && b < c) && AT(d->w->under, f) > 0) d->met++;
-}
-HOT void seem_fronts_body(Drawn *d) { for (size_t t = 0; t < d->w->tris.n; t++) draw(d, t, first_on); }
-HOT void seem_behind_body(Drawn *d, Ids met) {
-    for (size_t t = 0; t < d->w->tris.n; t++) if (AT(d->w->under, t)) { d->met = 0; draw(d, t, behind_on); AT(met, t) = (uint32_t)d->met; }
+/// Where each point lies in the picture, but for where that begins and how large its points are, and the least and most of it.
+HOT void seem_flat_body(Drawn *d, const LookSide *s, float hi[2]) {
+    const V3 *at = SPAN(d->at, 0, d->at.n);
+    const V3 *const by[3] = {&s->right, &s->up, &s->way};
+    F8 lo8[2] = {ALL8(FLT_MAX), ALL8(FLT_MAX)}, hi8[2] = {ALL8(-FLT_MAX), ALL8(-FLT_MAX)};
+    for (size_t v = 0; v < d->at.n; v += LANES) {
+        P8 p;
+        const size_t many = d->at.n - v < LANES ? d->at.n - v : LANES;
+        eight(at, v, d->at.n, &p);
+        for (int k = 0; k < 3; k++) {
+            F8 x = p.c[0] * by[k]->c[0] + p.c[1] * by[k]->c[1] + p.c[2] * by[k]->c[2];
+            put(&x, SPAN(d->flat[k], v, many), 0, many);
+            if (k == 2) continue;
+            // Past the end there is nothing: the first of the eight again.
+            for (size_t l = many; l < LANES; l++) x[l] = x[0];
+            lo8[k] = LEAST8(lo8[k], x);
+            hi8[k] = MOST8(hi8[k], x);
+        }
+    }
+    for (int k = 0; k < 2; k++) for (int l = 0; l < LANES; l++) { d->lo[k] = leastf(d->lo[k], lo8[k][l]); hi[k] = mostf(hi[k], hi8[k][l]); }
 }
 TWICE(seem_fronts, (Drawn *d), (d))
 TWICE(seem_behind, (Drawn *d, Ids met), (d, met))
+TWICE(seem_flat, (Drawn *d, const LookSide *s, float hi[2]), (d, s, hi))
 static Tri3 face_at(const Drawn *d, uint32_t t) { return tri_at(d->at, AT(d->w->tris, t)); }
 /// The outside of a garment as one looks at it: of one sheet, at whose inner side one looks up a hem, one sees the back.
 static bool outside(const Drawn *d, uint32_t t, uint32_t g) {
@@ -233,16 +350,14 @@ static bool outside(const Drawn *d, uint32_t t, uint32_t g) {
     return dot(side_out(&f), d->way) < 0.f;
 }
 static float deep_of(const Drawn *d, size_t i) {
-    Front f = d->front.p[i];
-    if (f.t == NONE) return 0.f;
-    uint32_t g = AT(d->w->under, f.t);
+    const uint32_t g = d->under.p[i];
     if (!g) return 0.f;
-    float c = AT(d->cloth.p[g - 1], i), b = AT(d->back.p[g - 1], i), deep = c - f.z;
+    const float z = d->z.p[i], c = AT(d->sides, cloth_of(d, g) + i), b = AT(d->sides, back_of(d, g) + i), deep = c - z;
     // With the far side of the leg between them, as a shin before the toe of its own shoe, it is not through it; nor with that of the garment,
     // when one looks in at its hem.
-    if (b > f.z && b < c) return 0.f;
+    if (b > z && b < c) return 0.f;
     // Below nothing: through it by so little that it does not show, and yet no place where it shows of its own right.
-    if (deep > THIN && deep < FAR * d->w->k) { Tri3 t = face_at(d, f.t); return deep * mostf(fabsf(dot(unit(side_out(&t)), d->way)), 0.05f); }
+    if (deep > THIN && deep < FAR * d->w->k) { Tri3 t = face_at(d, d->front.p[i]); return deep * mostf(fabsf(dot(unit(side_out(&t)), d->way)), 0.05f); }
     return deep > 0.f && deep <= THIN ? -1.f : 0.f;
 }
 /// What hangs together from a point on: of what garment covers it (`deep`: only where it came through that), and how much of its edge is met
@@ -260,13 +375,14 @@ static void isle_of(Mem *m, Drawn *d, size_t i, uint32_t g, bool deep, Flags *do
         size_t by[4] = {i - 1, i + 1, i - d->wide, i + d->wide};
         for (int k = 0; k < 4; k++) {
             size_t j = by[k];
-            Front f = AT(d->front, j);
-            bool same = f.t != NONE && AT(d->w->under, f.t) == g;
+            const uint32_t f = AT(d->front, j);
+            const float z = d->z.p[j];
+            const bool same = d->under.p[j] == g;
             if (same && (!deep || AT(d->deep, j) > 0.f)) { if (!AT(*done, j)) { done->p[j] = 1; PUSH(m, *todo, j); } continue; }
             o->round++;
             if (deep && same && d->deep.p[j] < 0.f) { o->met++; continue; }
             // Where it comes out the cloth behind it goes on beside it; past a hem it does not.
-            if (outside(d, f.t, g) && (deep ? fabsf(f.z - AT(d->cloth.p[g - 1], i)) < 0.015f * d->w->k : fabsf(f.z - d->front.p[i].z) < 0.03f * d->w->k)) o->met++;
+            if (outside(d, f, g) && (deep ? fabsf(z - AT(d->sides, cloth_of(d, g) + i)) < 0.015f * d->w->k : fabsf(z - d->z.p[i]) < 0.03f * d->w->k)) o->met++;
         }
     }
 }
@@ -284,12 +400,8 @@ LookSight seem_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side,
     Drawn d = {.w = w, .at = at, .way = side->way, .garments = w->swings.n ? w->swings.n - 1 : 0};
     float hi[2] = {-FLT_MAX, -FLT_MAX};
     d.lo[0] = d.lo[1] = FLT_MAX;
-    SIZED(m, d.flat, at.n);
-    for (size_t v = 0; v < at.n; v++) {
-        V3 p = v3(dot(at.p[v], side->right), dot(at.p[v], side->up), dot(at.p[v], side->way));
-        d.flat.p[v] = p;
-        for (int k = 0; k < 2; k++) { d.lo[k] = leastf(d.lo[k], p.c[k]); hi[k] = mostf(hi[k], p.c[k]); }
-    }
+    for (int k = 0; k < 3; k++) SIZED(m, d.flat[k], at.n);
+    seem_flat(&d, side, hi);
     float wide_ = mostf(hi[0] - d.lo[0], hi[1] - d.lo[1]), k_ = w->k;
     if (!(isfinite(wide_) && wide_ > 0.f)) { mem_close(m); return o; }
     d.px = mostf(POINT * leastf(k_, 1.f), wide_ / ACROSS);
@@ -297,16 +409,19 @@ LookSight seem_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side,
     d.high = place((double)((hi[1] - d.lo[1]) / d.px)) + 3;
     size_t n = d.wide * d.high;
     float area = d.px;
-    SIZED(m, d.front, n);
-    FILL(d.front, ((Front){FLT_MAX, NONE}));
-    ZEROES(m, d.cloth, d.garments);
-    ZEROES(m, d.back, d.garments);
-    for (size_t g = 0; g < d.garments; g++) { SIZED(m, d.cloth.p[g], n); FILL(d.cloth.p[g], FLT_MAX); SIZED(m, d.back.p[g], n); FILL(d.back.p[g], FLT_MAX); }
-    for (size_t v = 0; v < at.n; v++) for (int k = 0; k < 2; k++) d.flat.p[v].c[k] = (d.flat.p[v].c[k] - d.lo[k]) / d.px + 1.f;
+    d.all = n + 3 * d.wide + 8;
+    SIZED(m, d.z, d.all);
+    FILL(d.z, FLT_MAX);
+    SIZED(m, d.front, d.all);
+    FILL(d.front, NONE);
+    SIZED(m, d.sides, 2 * d.garments * d.all);
+    FILL(d.sides, FLT_MAX);
+    for (int k = 0; k < 2; k++) for (size_t v = 0; v < at.n; v++) d.flat[k].p[v] = (d.flat[k].p[v] - d.lo[k]) / d.px + 1.f;
     seem_fronts(&d);
     // ---- what is in front of the cloth that was over it
-    SIZED(m, d.deep, n);
-    for (size_t i = 0; i < n; i++) d.deep.p[i] = deep_of(&d, i);
+    ZEROES(m, d.under, d.all);
+    ZEROES(m, d.deep, d.all);
+    for (size_t i = 0; i < n; i++) if (d.front.p[i] != NONE) { d.under.p[i] = AT(w->under, d.front.p[i]); d.deep.p[i] = deep_of(&d, i); }
     // What lies behind something else that came through shows as soon as that is cut away.
     if (peel) {
         Ids met = {0};
@@ -322,9 +437,8 @@ LookSight seem_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side,
     Ats todo = {0};
     Isle a = {0};
     for (size_t i = 0; i < n; i++) {
-        uint32_t t = d.front.p[i].t;
-        if (done.p[i] || t == NONE || AT(w->under, t) == 0) continue;
-        isle_of(m, &d, i, w->under.p[t], false, &done, &todo, &a);
+        if (!d.under.p[i] || done.p[i]) continue;
+        isle_of(m, &d, i, d.under.p[i], false, &done, &todo, &a);
         if (a.met * 2 > a.round) for (size_t k = 0; k < a.all.n; k++) island.p[a.all.p[k]] = 1;
     }
     FILL(done, 0);
@@ -332,12 +446,11 @@ LookSight seem_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side,
     ZEROES(m, trees, d.garments);
     Ids faces = {0};
     for (size_t i = 0; i < n; i++) {
-        uint32_t t = d.front.p[i].t;
-        if (t == NONE) continue;
+        if (d.front.p[i] == NONE) continue;
         if (d.deep.p[i] <= 0.f) { legal.p[i] = d.deep.p[i] == 0.f && !island.p[i]; continue; }
         if (done.p[i]) continue;
         // A patch, by what garment it came through.
-        uint32_t g = AT(w->under, t);
+        uint32_t g = d.under.p[i];
         isle_of(m, &d, i, g, true, &done, &todo, &a);
         float depth = 0.f;
         for (size_t k = 0; k < a.all.n; k++) depth = mostf(depth, d.deep.p[a.all.p[k]]);
@@ -351,13 +464,13 @@ LookSight seem_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side,
             size_t j = a.all.p[k];
             int32_t x = rank(d.deep.p[j]), y = rank(d.deep.p[worst]);
             if (x > y || (x == y && j < worst)) worst = j;
-            PUSH(m, faces, d.front.p[j].t);
+            PUSH(m, faces, d.front.p[j]);
         }
         qsort(faces.p, faces.n, sizeof *faces.p, by_id_);
         // An ankle that one sees by looking up a hem has its cloth over it all the same.
         Bvh *tree = &AT(trees, g - 1);
         if (!tree->nodes.n) { Tris own = {0}; for (size_t q = 0; q < w->tris.n; q++) if (w->of.p[q] == g) PUSH(m, own, w->tris.p[q]); *tree = tree_of(m, at, own, 1); }
-        LookPatch p = {.garment = g, .deep = depth, .area = (float)a.all.n * area * area, .worst = d.front.p[worst].t};
+        LookPatch p = {.garment = g, .deep = depth, .area = (float)a.all.n * area * area, .worst = d.front.p[worst]};
         float covered = -0.f, all = -0.f;
         for (size_t from = 0, to; from < faces.n; from = to) {
             for (to = from; to < faces.n && faces.p[to] == faces.p[from]; to++) {}
@@ -372,7 +485,7 @@ LookSight seem_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side,
     }
     Ids many = {0};
     ZEROES(m, many, w->tris.n);
-    for (size_t i = 0; i < n; i++) if (legal.p[i]) AT(many, d.front.p[i].t)++;
+    for (size_t i = 0; i < n; i++) if (legal.p[i]) AT(many, d.front.p[i])++;
     for (size_t t = 0; t < many.n; t++) if (many.p[t]) PUSH(out_m, o.shown, (SeenFace){(uint32_t)t, (float)many.p[t] * area * area});
     mem_close(m);
     return o;

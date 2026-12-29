@@ -1,5 +1,6 @@
 // Cloth on something that moves: the same lengths and bends as the fall's, in the same small steps, but what holds it and what it lies on is
 // in another place at each. src/cloth/sway.rs in C.
+#include <float.h>
 #include "cloth/sway.h"
 #include "cloth/in.h"
 
@@ -42,56 +43,159 @@ static Up3 looks_at(const Round *r, V3s at, uint32_t t) {
 }
 static D3 shared(const Up3 *up, const double by[3]) { D3 s = d3(0., 0., 0.); for (int k = 0; k < 3; k++) s = dadd(s, dmul(wide(up->p[k]), by[k])); return s; }
 
+// ------------------------------------------------------------------ what is asked of a wall
+
+/// A wall at one moment. `wide_`: the boxes of its tree hold all that is in them through SOME moments, so they are made again once in so many and not at
+/// each, and where its triangles are now is read off its points; else the tree is of this moment. What is asked of either is answered the same.
+typedef struct { const Bvh *tree; const Round *round; V3s at; bool wide_; } Walled;
+enum { SOME = 16 };
+static Tri3 face_of(const Walled *w, uint32_t t) {
+    if (!w->wide_) return AT(w->tree->tris, t);
+    const Tri v = AT(w->round->tris, t);
+    return (Tri3){{AT(w->at, v.v[0]), AT(w->at, v.v[1]), AT(w->at, v.v[2])}};
+}
+/// The boxes of a wall's tree over where its points are at all of these moments.
+static void widened(Bvh *tree, Tris tris, const ClothMoment *const *at, size_t many, V3s *lo, V3s *hi) {
+    const size_t points = at[0]->wall.n;
+    for (size_t v = 0; v < points; v++) lo->p[v] = hi->p[v] = at[0]->wall.p[v];
+    for (size_t i = 1; i < many; i++) {
+        const float *p = SPAN(at[i]->wall, 0, points)->c;
+        float *l = SPAN(*lo, 0, points)->c, *h = SPAN(*hi, 0, points)->c;
+        for (size_t k = 0; k < points * 3; k++) { l[k] = leastf(p[k], l[k]); h[k] = mostf(p[k], h[k]); }
+    }
+    for (size_t i = tree->nodes.n; i--;) {
+        BvhNode *n = &tree->nodes.p[i];
+        if (!n->count) { const BvhNode *a = &AT(tree->nodes, n->first), *b = &AT(tree->nodes, n->right); n->lo = lower(a->lo, b->lo); n->hi = upper(a->hi, b->hi); continue; }
+        n->lo = v3(FLT_MAX, FLT_MAX, FLT_MAX); n->hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+        for (uint32_t k = n->first; k < n->first + n->count; k++) { const Tri t = AT(tris, AT(tree->order, k)); for (int c = 0; c < 3; c++) { n->lo = lower(n->lo, AT(*lo, t.v[c])); n->hi = upper(n->hi, AT(*hi, t.v[c])); } }
+    }
+}
+/// How far a point is from a box, squared, as bvh_nearest has it.
+static float gap_of(V3 lo, V3 hi, V3 p) { float g[3]; for (int k = 0; k < 3; k++) { g[k] = mostf(p.c[k] - hi.c[k], mostf(lo.c[k] - p.c[k], 0.f)); g[k] *= g[k]; } return g[0] + g[1] + g[2]; }
+typedef struct { uint32_t node; float at; } Ahead;
+/// bvh_nearest, of a wall whose boxes are wide: of triangles just as near the one in the leftmost leaf, and in it the last.
+static bool nearest_in(const Walled *w, V3 p, float far, Near *out) {
+    if (!w->wide_) return bvh_nearest(w->tree, p, far, out);
+    const Bvh *b = w->tree;
+    if (!b->nodes.n) return false;
+    Ahead stack[128];
+    float far2 = far * far;
+    uint32_t leaf = 0, at = 0;
+    bool any = false;
+    stack[0] = (Ahead){0, gap_of(b->nodes.p[0].lo, b->nodes.p[0].hi, p)};
+    for (size_t n = 1; n;) {
+        const Ahead l = SPOT(stack, --n);
+        if (l.at > far2) continue;
+        const BvhNode *x = &AT(b->nodes, l.node);
+        if (x->count) {
+            // Of this moment's own box first, as it would have been.
+            Tri3 of[16];
+            const uint32_t many = x->count < 16 ? x->count : 16;
+            V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+            for (uint32_t k = 0; k < many; k++) { of[k] = face_of(w, AT(b->order, x->first + k)); for (int c = 0; c < 3; c++) { lo = lower(lo, of[k].p[c]); hi = upper(hi, of[k].p[c]); } }
+            if (x->count <= 16 && gap_of(lo, hi, p) > far2) continue;
+            for (uint32_t k = x->first; k < x->first + x->count; k++) {
+                const uint32_t t = AT(b->order, k);
+                const Tri3 f = k - x->first < many ? of[k - x->first] : face_of(w, t);
+                const V3 q = nearest_on(p, &f), d = sub(q, p);
+                const float d2 = dot(d, d);
+                if (!(d2 < far2 || (d2 == far2 && (!any || x->first < leaf || (x->first == leaf && k > at))))) continue;
+                far2 = d2; leaf = x->first; at = k; any = true;
+                *out = (Near){sqrtf(d2), q, t};
+            }
+            continue;
+        }
+        const BvhNode *f = &AT(b->nodes, x->first), *r = &AT(b->nodes, x->right);
+        const Ahead a = {x->first, gap_of(f->lo, f->hi, p)}, c = {x->right, gap_of(r->lo, r->hi, p)};
+        const bool left = a.at <= c.at;
+        const Ahead second = left ? c : a, first = left ? a : c;
+        if (second.at <= far2) { SPOT(stack, n) = second; n++; }
+        if (first.at <= far2) { SPOT(stack, n) = first; n++; }
+    }
+    return any;
+}
+/// The first triangle a ray meets within `far` of where it starts. In a wall whose boxes are wide: of all that are so near, by a tree of them alone.
+static bool ray_in(const Walled *w, V3 o, V3 d, float far, Hit *out) {
+    if (!w->wide_) return bvh_ray(w->tree, o, d, far, out);
+    const Bvh *b = w->tree;
+    if (!b->nodes.n) return false;
+    // The box round all of the ray: short as it is, that is as good as asking each box where the ray goes in.
+    V3 lo = lower(o, add(o, mul(d, far))), hi = upper(o, add(o, mul(d, far)));
+    for (int k = 0; k < 3; k++) { lo.c[k] -= 1e-4f; hi.c[k] += 1e-4f; }
+    uint32_t stack[128];
+    bool met = false;
+    stack[0] = 0;
+    for (size_t n = 1; n;) {
+        const BvhNode *x = &AT(b->nodes, SPOT(stack, --n));
+        if (x->lo.c[0] > hi.c[0] || x->hi.c[0] < lo.c[0] || x->lo.c[1] > hi.c[1] || x->hi.c[1] < lo.c[1] || x->lo.c[2] > hi.c[2] || x->hi.c[2] < lo.c[2]) continue;
+        if (!x->count) { SPOT(stack, n) = x->right; n++; SPOT(stack, n) = x->first; n++; continue; }
+        for (uint32_t k = x->first; k < x->first + x->count; k++) {
+            // One triangle is a tree too, and is met as any other.
+            const uint32_t t = AT(b->order, k);
+            Tri3 f = face_of(w, t);
+            uint32_t one = 0;
+            BvhNode node = {.lo = lower(lower(f.p[0], f.p[1]), f.p[2]), .hi = upper(upper(f.p[0], f.p[1]), f.p[2]), .count = 1};
+            const Bvh alone = {.nodes = {&node, 1, 1}, .order = {&one, 1, 1}, .tris = {&f, 1, 1}};
+            Hit h;
+            if (bvh_ray(&alone, o, d, far, &h)) { far = h.t; *out = (Hit){h.t, t}; met = true; }
+        }
+    }
+    return met;
+}
+
 // ------------------------------------------------------------------ what is near
 
 /// How far a point is off a wall whose nearest place to it is `q`, below zero inside, and the way out. On an edge or a corner the side is
 /// told by all the faces that meet there.
-static double off(const Bvh *tree, const Round *round, V3s wall, const Touch *h, D3 p, D3 q, D3 *way) {
+static double off(const Walled *w, const Touch *h, D3 p, D3 q, D3 *way) {
     bool inner = h->by[0] > 1e-3 && h->by[1] > 1e-3 && h->by[2] > 1e-3;
     D3 d = dsub(p, q), n;
     double far = dlen(d);
-    if (!inner || far < 1e-9) { Up3 up = looks_at(round, wall, h->t); n = dunit(shared(&up, h->by)); }
+    if (!inner || far < 1e-9) { Up3 up = looks_at(w->round, w->at, h->t); n = dunit(shared(&up, h->by)); }
     if (far < 1e-9) { *way = n; return 0.; }
-    if (inner) n = dunit(way_at(&AT(tree->tris, h->t)));
+    if (inner) { const Tri3 f = face_of(w, h->t); n = dunit(way_at(&f)); }
     if (ddot(d, n) > 0.) { *way = dmul(d, 1. / far); return far; }
     *way = dmul(d, -1. / far);
     return -far;
 }
 /// Where a body folds, a belly on the thighs of one who sits, its skin is inside of it: cloth there comes out where the body ends, and is
 /// not held in the fold between two walls that each push it into the other.
-static void out_of_fold(const Bvh *tree, V3 *q, uint32_t *t) {
-    D3 n = dunit(way_at(&AT(tree->tris, *t)));
+static void out_of_fold(const Walled *w, V3 *q, uint32_t *t) {
+    const Tri3 f = face_of(w, *t);
+    D3 n = dunit(way_at(&f));
     Hit h;
-    if (!bvh_ray(tree, thin3(dadd(wide(*q), dmul(n, 0.0005))), thin3(n), FOLD, &h)) return;
-    if (!(ddot(dunit(way_at(&AT(tree->tris, h.tri))), n) > 0.1)) return;
+    if (!ray_in(w, thin3(dadd(wide(*q), dmul(n, 0.0005))), thin3(n), FOLD, &h)) return;
+    const Tri3 g = face_of(w, h.tri);
+    if (!(ddot(dunit(way_at(&g)), n) > 0.1)) return;
     *q = thin3(dadd(wide(*q), dmul(n, 0.0005 + (double)h.t)));
     *t = h.tri;
 }
 /// A place on a wall's triangle by its corners' shares.
-static Touch share_of(const Bvh *tree, uint32_t v, uint32_t t, D3 q) {
-    const Tri3 *w = &AT(tree->tris, t);
-    D3 a = wide(w->p[0]), b = wide(w->p[1]), c = wide(w->p[2]);
+static Touch share_of(const Walled *w, uint32_t v, uint32_t t, D3 q) {
+    const Tri3 f = face_of(w, t);
+    D3 a = wide(f.p[0]), b = wide(f.p[1]), c = wide(f.p[2]);
     double whole_ = most(dlen(across(a, b, c)), 1e-14);
     return (Touch){.v = v, .t = t, .by = {dlen(across(q, b, c)) / whole_, dlen(across(q, c, a)) / whole_, dlen(across(q, a, b)) / whole_}};
 }
 /// `hint`: a triangle likely to be near, or NOT_ONE. Nothing further off than that one is looked at, and the answer is the same.
-static Beside touch(const Bvh *tree, const Round *round, V3s wall, uint32_t v, D3 p, float reach, uint32_t hint) {
+static Beside touch(const Walled *w, uint32_t v, D3 p, float reach, uint32_t hint) {
     Beside o = {0};
     V3 at = thin3(p);
     Near c;
-    float far = hint == NOT_ONE ? reach : len(sub(nearest_on(at, &AT(tree->tris, hint)), at)) * 1.0001f + 1e-6f;
-    if (!bvh_nearest(tree, at, leastf(far, reach), &c)) return o;
+    float far = reach;
+    if (hint != NOT_ONE) { const Tri3 f = face_of(w, hint); far = len(sub(nearest_on(at, &f), at)) * 1.0001f + 1e-6f; }
+    if (!nearest_in(w, at, leastf(far, reach), &c)) return o;
     V3 q = c.at;
     uint32_t t = c.tri;
-    if (c.d < CLEAR) out_of_fold(tree, &q, &t);
+    if (c.d < CLEAR) out_of_fold(w, &q, &t);
     o.is = true;
-    o.h = share_of(tree, v, t, wide(q));
-    o.d = off(tree, round, wall, &o.h, p, wide(q), &o.way);
+    o.h = share_of(w, v, t, wide(q));
+    o.d = off(w, &o.h, p, wide(q), &o.way);
     o.h.out = o.d > 1e-4;
     o.h.way = o.way;
     return o;
 }
-typedef struct { const ClothLoose *l; const double *free; const D3 *x; const Bvh *tree; const Round *round; V3s wall; const Besides *was; Besides out; bool line; } Looks;
+typedef struct { const ClothLoose *l; const double *free; const D3 *x; const Walled *wall; const Besides *was; Besides out; bool line; } Looks;
 static void look_in(void *of, size_t from, size_t to) {
     const Looks *o = of;
     for (size_t i = from; i < to; i++) {
@@ -99,15 +203,15 @@ static void look_in(void *of, size_t from, size_t to) {
         *out = (Beside){0};
         if (o->free[i] <= 0.) continue;
         const Beside *was = o->was && AT(*o->was, i).is ? &AT(*o->was, i) : NULL;
-        *out = touch(o->tree, o->round, o->wall, (uint32_t)i, o->x[i], REACH, was ? was->h.t : NOT_ONE);
+        *out = touch(o->wall, (uint32_t)i, o->x[i], REACH, was ? was->h.t : NOT_ONE);
         // Off the corner of a jaw or a collar's edge the faces that meet there may have a point in the air behind them. Nothing goes so far in
         // one moment past what pushes it: it is still outside.
         if (out->is && o->line && out->d < 0. && was && was->d > 0. && was->d - out->d > LEAP) { out->way = dmul(out->way, -1.); out->h.out = true; out->h.way = out->way; out->d = -out->d; }
     }
 }
 /// What each point that is free is near. `was`: what it was near a moment ago, which is not far from that; NULL at first.
-static Besides look(Mem *m, const ClothLoose *l, Reals free_, D3s x, const Bvh *tree, const Round *round, V3s wall, const Besides *was) {
-    Looks o = {.l = l, .free = free_.p, .x = x.p, .tree = tree, .round = round, .wall = wall, .was = was, .line = !l->body->tris.n};
+static Besides look(Mem *m, const ClothLoose *l, Reals free_, D3s x, const Walled *wall, const Besides *was) {
+    Looks o = {.l = l, .free = free_.p, .x = x.p, .wall = wall, .was = was, .line = !l->body->tris.n};
     SIZED(m, o.out, x.n);
     share(x.n, ALONE, l->threads, look_in, &o);
     return o.out;
@@ -233,15 +337,11 @@ static D3 up_of(const D3 *x, const Bend *e) { D3 a = x[e->v[0]], b = x[e->v[1]],
 typedef struct {
     const ClothLoose *l;
     const ClothSewn *b;
-    const Bvh *tree;
-    const Round *round;
-    const ClothMoment *from, *to;
+    Walled wall;
     const double *w;
     const D3 *x;
     const Besides *near;
     Besides out;
-    Tri3s stands;
-    V3s corners;
 } Middle;
 /// Half way along each thread the same as at its ends.
 static void mids_in(void *of, size_t from, size_t to) {
@@ -251,12 +351,12 @@ static void mids_in(void *of, size_t from, size_t to) {
         AT(o->out, i) = (Beside){0};
         if (!(o->w[t->v[0]] + o->w[t->v[1]] > 0.)) continue;
         const Beside *n = &AT(*o->near, t->v[0]);
-        AT(o->out, i) = touch(o->tree, o->round, o->from->wall, (uint32_t)i, dmul(dadd(o->x[t->v[0]], o->x[t->v[1]]), 0.5), REACH / 2.f, n->is ? n->h.t : NOT_ONE);
+        AT(o->out, i) = touch(&o->wall, (uint32_t)i, dmul(dadd(o->x[t->v[0]], o->x[t->v[1]]), 0.5), REACH / 2.f, n->is ? n->h.t : NOT_ONE);
     }
 }
 static void seats_in(void *of, size_t from, size_t to) {
     const Middle *o = of;
-    for (size_t i = from; i < to; i++) AT(o->out, i) = o->w[i] > 0. ? touch(o->tree, o->round, o->corners, (uint32_t)i, o->x[i], CLEAR, NOT_ONE) : (Beside){0};
+    for (size_t i = from; i < to; i++) AT(o->out, i) = o->w[i] > 0. ? touch(&o->wall, (uint32_t)i, o->x[i], CLEAR, NOT_ONE) : (Beside){0};
 }
 static Touches met_in(Mem *m, Middle *o, size_t n, Job job) {
     Touches all = {0};
@@ -266,11 +366,11 @@ static Touches met_in(Mem *m, Middle *o, size_t n, Job job) {
     return all;
 }
 /// On which side of a triangle a point is and how far from it.
-static double side_of(const Bvh *tree, uint32_t t, D3 p, D3 *q, double *far) {
-    const Tri3 *w = &AT(tree->tris, t);
-    *q = wide(nearest_on(thin3(p), w));
+static double side_of(const Walled *w, uint32_t t, D3 p, D3 *q, double *far) {
+    const Tri3 f = face_of(w, t);
+    *q = wide(nearest_on(thin3(p), &f));
     *far = dlen(dsub(p, *q));
-    return ddot(dsub(p, *q), dunit(way_at(w)));
+    return ddot(dsub(p, *q), dunit(way_at(&f)));
 }
 static void bends_of(const ClothSewn *b, const double *w, Reals *out) {
     for (size_t i = 0; i < b->bends.n; i++) { const Bend *e = &AT(b->bends, i); double s = -0.; for (int k = 0; k < 4; k++) s += e->w[k] * e->w[k] * w[e->v[k]]; AT(*out, i) = s; }
@@ -346,6 +446,10 @@ Why cloth_sway(Mem *mem, const ClothLoose *l, D3s x_, D3s v_, const ClothMoment 
     corners_of(&room, l->wall, first);
     Bvh wall = bvh_new(&own, room, l->threads), skin = {0};
     if (care) { skin = bvh_new(&own, room, l->threads); bared(&wall, &skin, l->wall, AT(within_, 0), room); }
+    // Where not all of it is asked of each moment, its boxes are made for some moments at once.
+    V3s lo = {0}, hi = {0};
+    if (!care) { SIZED(&own, lo, first.n); SIZED(&own, hi, first.n); widened(&wall, l->wall, moments, many < SOME ? many : SOME, &lo, &hi); }
+    Walled now_ = {&wall, &round, first, !care};
     // Its own layers keep their sides, as it folds between two legs or is blown against itself. Only what is free of it: a sleeve goes where its
     // arm does, through a coat's skirt as the hand in it.
     Tris folded = {0};
@@ -364,7 +468,7 @@ Why cloth_sway(Mem *mem, const ClothLoose *l, D3s x_, D3s v_, const ClothMoment 
     // What each point is near as a moment starts, which is as the one before it ended.
     for (int k = 0; k < 2; k++) SIZED(&own, free_[k], n);
     for (size_t i = 0; i < n; i++) AT(free_[0], i) = turned_by(l, care ? &AT(more, 0) : NULL, i);
-    Besides near = look(&own, l, free_[0], x_, &wall, &round, first, NULL);
+    Besides near = look(&own, l, free_[0], x_, &now_, NULL);
     PUSH(mem, *out, settled(mem, l, x_, &near));
     for (size_t k = 0; k + 1 < many; k++) {
         mem_close(&each);
@@ -379,19 +483,19 @@ Why cloth_sway(Mem *mem, const ClothLoose *l, D3s x_, D3s v_, const ClothMoment 
         Touches touches = {0}, mids = {0}, seats = {0};
         for (size_t i = 0; i < n; i++) if (AT(near, i).is) PUSH(&each, touches, AT(near, i).h);
         // Not of a line, whose few points are so far apart that what is between them lies in a neck at rest.
-        Middle o = {.l = l, .b = b, .tree = &wall, .round = &round, .from = from, .to = to, .w = w.p, .x = x, .near = &near};
+        Middle o = {.l = l, .b = b, .wall = now_, .w = w.p, .x = x, .near = &near};
         if (care) mids = met_in(&each, &o, b->ties.n, mids_in);
-        if (l->stands.n) { o.tree = &seat; o.round = &seat_round; o.corners = stands; o.out = (Besides){0}; seats = met_in(&each, &o, n, seats_in); }
+        if (l->stands.n) { o.wall = (Walled){&seat, &seat_round, stands, false}; o.out = (Besides){0}; seats = met_in(&each, &o, n, seats_in); }
         // The side each point was last on: a limb that went past it is behind it, not in front.
         if (l->care) for (size_t j = 0; j < touches.n; j++) {
             Touch *h = &AT(touches, j);
             uint32_t i = h->v, *t = &AT(last, i);
             D3 q;
-            double far, now = side_of(&wall, h->t, x[i], &q, &far);
+            double far, now = side_of(&now_, h->t, x[i], &q, &far);
             // Beside a face, off its corner, a lock is under its plane and yet outside.
-            if (*t != NOT_ONE && now < -0.006 && !(line && h->out) && isfinite(AT(wall.tris, *t).p[0].c[0])) {
-                (void)side_of(&wall, *t, x[i], &q, &far);
-                if (far < LAST) *h = share_of(&wall, i, *t, q);
+            if (*t != NOT_ONE && now < -0.006 && !(line && h->out) && isfinite(face_of(&now_, *t).p[0].c[0])) {
+                (void)side_of(&now_, *t, x[i], &q, &far);
+                if (far < LAST) *h = share_of(&now_, i, *t, q);
             } else *t = h->t;
         }
         // How the body as a whole goes: air drags on what goes otherwise. With no sides to blow on, it is carried along by the air itself.
@@ -547,10 +651,10 @@ Why cloth_sway(Mem *mem, const ClothLoose *l, D3s x_, D3s v_, const ClothMoment 
             for (size_t i = 0; i < loose.n; i++) AT(lies, i) = x[AT(loose, i)];
             if (cloth_kept_part(layers, lies, 1)) for (size_t i = 0; i < loose.n; i++) x[AT(loose, i)] = AT(lies, i);
         }
-        corners_of(&room, l->wall, to->wall);
-        bvh_moved(care ? &skin : &wall, room);
-        if (care) bared(&wall, &skin, l->wall, AT(within_, k + 1), room);
-        Besides now = look(&each, l, free_[1], x_, &wall, &round, to->wall, &near);
+        if (care) { corners_of(&room, l->wall, to->wall); bvh_moved(&skin, room); bared(&wall, &skin, l->wall, AT(within_, k + 1), room); }
+        else if ((k + 1) % SOME == 0) widened(&wall, l->wall, moments + k + 1, many - k - 1 < SOME ? many - k - 1 : SOME, &lo, &hi);
+        now_.at = to->wall;
+        Besides now = look(&each, l, free_[1], x_, &now_, &near);
         copy(near.p, now.p, n * sizeof *near.p);
         PUSH(mem, *out, settled(mem, l, x_, &near));
     }
@@ -585,7 +689,7 @@ bool cloth_swept_far(const ClothSwept *w, V3 p, float most_, float *out) { Near 
 typedef struct { const ClothSwept *w; D3s x; Reals out; Knowns was; } Sweep;
 static void off_in(void *of, size_t from, size_t to) {
     const Sweep *o = of;
-    for (size_t i = from; i < to; i++) { Beside n = touch(&o->w->tree, &o->w->round, o->w->at, (uint32_t)i, AT(o->x, i), CLEAR, NOT_ONE); AT(o->out, i) = n.is ? n.d : (double)CLEAR; }
+    for (size_t i = from; i < to; i++) { const Walled wall = {&o->w->tree, &o->w->round, o->w->at, false}; Beside n = touch(&wall, (uint32_t)i, AT(o->x, i), CLEAR, NOT_ONE); AT(o->out, i) = n.is ? n.d : (double)CLEAR; }
 }
 Reals cloth_swept_off(Mem *m, const ClothSwept *w, D3s x) {
     Sweep o = {.w = w, .x = x};
@@ -602,13 +706,14 @@ bool cloth_swept_pinched(const ClothSwept *w, V3 p) {
 }
 static void clear_in(void *of, size_t from, size_t to) {
     const Sweep *o = of;
+    const Walled wall = {&o->w->tree, &o->w->round, o->w->at, false};
     for (size_t i = from; i < to; i++) {
         double gap = AT(o->out, i);
         Known *was = &AT(o->was, i);
         D3 *p = &AT(o->x, i);
         // As far off as it was, less how far it went since, at the least.
         if (gap < 0. || (was->far > gap && was->far - dlen(dsub(*p, was->p)) > gap)) continue;
-        Beside n = touch(&o->w->tree, &o->w->round, o->w->at, (uint32_t)i, *p, CLEAR, was->t);
+        Beside n = touch(&wall, (uint32_t)i, *p, CLEAR, was->t);
         *was = (Known){*p, n.is ? n.d : (double)CLEAR, n.is ? n.h.t : NOT_ONE};
         if (n.is && gap > n.d) *p = dadd(*p, dmul(n.way, least(gap - n.d, 0.04)));
     }
