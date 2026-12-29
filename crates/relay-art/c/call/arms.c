@@ -204,10 +204,14 @@ static bool renamed(Bound *b, const CallKit *k, Text *to) {
 }
 const char *const call_HOLD[6] = {"figure", "weapon", "hand", "both", "mats", "at"};
 static V3 single(D3 a) { return v3((float)a.c[0], (float)a.c[1], (float)a.c[2]); }
-/// A solid of the recipe's own, a bat, a racket, an oar, as a kit of one part: held at `at`, its handle along z there, what it strikes with to +X.
+/// A solid of the recipe's own, a bat, a racket, an oar, or some by what each is of, {"Frame": a, "String": b}, as a kit: held at `at`, its handle along z there,
+/// what it strikes with to +X.
 static Val own_thing(Bound *b, Val v, ForgeWeapon *w) {
     Star *s = b->s; const D3 at = three(b, "at", NOWHERE); const Val both = got(b, "both"), mats = got(b, "mats"); CallKit k = {0};
-    if (!BAD && !is_text(mats)) star_fail(s, "hold() of a solid says what it is of: mats=\"Wood\"");
+    const Val *p = NULL; size_t n = 0; const bool some = v.kind == V_DICT;
+    if (!BAD && some && star_items(s, v, &p, &n) && !n) star_fail(s, "hold() `weapon` has nothing in it");
+    if (!BAD && some && given(mats)) star_fail(s, "hold(): {\"Frame\": a, \"String\": b} says what each is of; leave out mats=");
+    if (!BAD && !some && !is_text(mats)) star_fail(s, "hold() of a solid says what it is of: mats=\"Wood\"");
     if (BAD) return WRONG_;
     PUSH(store(s)->m, w->points, ((ArmPoint){.name = "grip_r", .at = single(at)}));
     if (given(both) && both.kind != V_BOOL) {
@@ -215,12 +219,16 @@ static Val own_thing(Bound *b, Val v, ForgeWeapon *w) {
         if (!BAD && dlen(dsub(far, at)) < 0.06) star_fail(s, "hold(): the two hands are %g m apart; there is no room for a second one under 0.06", dlen(dsub(far, at)));
         PUSH(store(s)->m, w->points, ((ArmPoint){.name = "grip_l", .at = single(far)}));
     } else if (given(both) && both.i) star_fail(s, "hold() of a solid: both= is where the other hand takes it, both=(0, 0, -.25)");
-    ADD(k.parts, (CallPart){said(mats), call_shape(s, v, "hold() `weapon`")});
+    for (size_t i = 0; i < n && !BAD; i++) {
+        if (!is_text(p[i])) { star_fail(s, "hold() `weapon` is a solid, or {\"Frame\": a, \"String\": b}, each by what it is of"); break; }
+        ADD(k.parts, (CallPart){said(p[i]), call_shape(s, star_get(s, v, p[i]), "hold() `weapon`")});
+    }
+    if (!some) ADD(k.parts, (CallPart){said(mats), call_shape(s, v, "hold() `weapon`")});
     return BAD ? WRONG_ : call_kit(s, k);
 }
 void call_hold(Bound *b, CallFigure figure) {
     static const char *const HANDS[] = {"right", "left"};
-    Star *s = b->s; Val f = got(b, "figure"), v = got(b, "weapon"); Xf xf = xf_none(); ForgeWeapon w = {0}; const bool plain = held(v, &call_SOLID) != NULL; if (plain) v = own_thing(b, v, &w);
+    Star *s = b->s; Val f = got(b, "figure"), v = got(b, "weapon"); Xf xf = xf_none(); ForgeWeapon w = {0}; const bool plain = held(v, &call_SOLID) || v.kind == V_DICT; if (plain) v = own_thing(b, v, &w);
     if (BAD) return;
     const RSword *sword = plain ? NULL : sword_in(v, &xf); const RArm blade = {.weapon = T("sword")}, *arm = sword || plain ? &blade : weapon(b, "hold()", &xf);
     if (!arm) return;
@@ -244,7 +252,8 @@ void call_hold(Bound *b, CallFigure figure) {
     if (both && !second) { star_fail(s, "hold(): %t is held in one hand", arm->weapon); return; }
     const char *hand = left ? "hand_l" : "hand_r", *far = left ? "hand_r" : "hand_l", *socket = left ? "grip_l" : "grip_r";
     const CallKit *kit = held(v, &call_KIT); Text *to = star_room(s, (kit->parts.n + 1) * sizeof *to);
-    if (plain) to[0] = kit->parts.p[0].name; else if (!renamed(b, kit, to)) return;
+    for (size_t i = 0; plain && i < kit->parts.n; i++) to[i] = kit->parts.p[i].name;
+    if (!plain && !renamed(b, kit, to)) return;
     bool strapped = K("heater") || K("kite");
     if (strapped && !left) { star_fail(s, "hold(): the straps of a %t are for a left arm", arm->kind); return; }
     // A fist's thumb is to the front as a body is made, and its knuckles go down and out: what strikes or shoots to +X goes the way the
