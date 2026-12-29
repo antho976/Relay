@@ -92,7 +92,7 @@ static size_t group(Shop *s, const char *mat) {
         if (SAYS(mat, "Books")) {
             Counts mine = {0};
             for (size_t i = 0; i < s->groups.n && i < SHOP_MOST; i++) if (s->groups.p[i].mover == s->now && SAYS(s->groups.p[i].mat, mat)) PUSH(s->w.m, mine, i);
-            if (mine.n) return mine.p[(++s->turn * 7 + s->turn / 5) % mine.n];
+            if (mine.n) { s->turn++; return mine.p[(s->turn * 7 + s->turn / 5) % mine.n]; }
         }
         for (size_t i = 0; i < s->held.n; i++) if (s->held.p[i].mover == s->now && SAYS(s->held.p[i].mat, mat)) return s->held.p[i].at;
     }

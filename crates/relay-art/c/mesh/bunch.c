@@ -96,7 +96,7 @@ HOT void wide_bunch_all_body(Asked *q) {
     if (q->apart) for (size_t i = 1; i < q->n; i++) { low = lower(low, q->o[i]); high = upper(high, q->o[i]); }
     UNMADE Best best[FAN];
     Side16 all = {0};
-    Goes goes[3];
+    Goes goes[3] = {GOES_BOTH, GOES_BOTH, GOES_BOTH};
     for (size_t i = 0; i < q->n; i++) {
         const V3 o = q->o[q->apart ? i : 0], d = q->dirs[i];
         float slack = 0.f;
