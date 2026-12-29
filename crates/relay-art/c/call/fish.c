@@ -76,7 +76,7 @@ void call_fish(RFigureRecipe *f, Bound *b, RSpan at) {
     for (uint32_t i = 0; i < FISH_STUFFS; i++) {
         if (!fish_has(k, (FishStuff)i)) continue;
         RWorn w = {.bone = {true, T("auto")}};
-        w.part = (RPart){.shape = piece(s, &r, i, NULL), .mat = recipe_words(fish_stuff_name((FishStuff)i)), .xf = xf_scale(d3(1., 1., 1.)), .uv = UV_BOX, .uvscale = 1., .span = at};
+        w.part = (RPart){.shape = piece(s, &r, i, NULL), .mat = recipe_words(fish_stuff_name(k, (FishStuff)i)), .xf = xf_scale(d3(1., 1., 1.)), .uv = UV_BOX, .uvscale = 1., .span = at};
         ADD(f->parts, w);
     }
     mem_close(m);
@@ -87,6 +87,10 @@ void call_fish(RFigureRecipe *f, Bound *b, RSpan at) {
 }
 
 static const RFish *fish_in(const RFigureRecipe *f) { const RFish *r = NULL; for (size_t i = 0; i < f->parts.n && !r; i++) r = fish_of(&f->parts.p[i].part.shape); return r; }
+bool call_is_shoal(const RShape *of) {
+    while (of->is == SHAPE_SOLID && of->solid->is == SOLID_MOVED) of = &of->solid->moved.of;
+    return fish_of(of) && of->solid->model->fish.shoal;
+}
 bool call_is_fish(const RFigureRecipe *f) { return fish_in(f) != NULL; }
 bool call_fish_act(RFigureRecipe *f, size_t clip, Bound *b, Val self) {
     Star *s = b->s; const Text word = text(b, "act", ""); const RFish *r = fish_in(f); const FishKind *k = r ? fish_kind(r->kind) : NULL;
@@ -118,7 +122,7 @@ bool call_fish_act(RFigureRecipe *f, size_t clip, Bound *b, Val self) {
 static Val kit(Star *s, const RFish *r, const RShoal *shoal) {
     CallKit k = {0}; const FishKind *is = fish_kind(r->kind);
     if (shoal) { ADD(k.parts, ((CallPart){T("Shoal"), piece(s, r, 0, shoal)})); return call_kit(s, k); }
-    for (uint32_t i = 0; i < FISH_STUFFS && is; i++) if (fish_has(is, (FishStuff)i)) ADD(k.parts, ((CallPart){recipe_words(fish_stuff_name((FishStuff)i)), piece(s, r, i, NULL)}));
+    for (uint32_t i = 0; i < FISH_STUFFS && is; i++) if (fish_has(is, (FishStuff)i)) ADD(k.parts, ((CallPart){recipe_words(fish_stuff_name(is, (FishStuff)i)), piece(s, r, i, NULL)}));
     return call_kit(s, k);
 }
 CALL(do_fish) {
@@ -135,9 +139,11 @@ CALL(do_shoal) {
     if (k && k->build != FISH_FINNED && k->build != FISH_DISC) STOP("world.shoal() is of what swims with its tail or its wings, not of a %s", k->name);
     o.form = recipe_is(form, "ball") ? SHOAL_FORM_BALL : recipe_is(form, "ring") ? SHOAL_FORM_RING : SHOAL_FORM_SCHOOL;
     if (o.many > 4000) STOP("%s is 4000 at most in one mesh: put several beside each other", call_what(&b, "many"));
-    if ((double)o.many * r.tris > 1.5e6) STOP("world.shoal(): %i fish of %i triangles are more than 1500000: fewer, or tris=", (int64_t)o.many, (int64_t)r.tris);
+    if (has(&b, "tris") && (double)o.many * r.tris > 1.5e6) STOP("world.shoal(): %i fish of %i triangles are more than 1500000: fewer, or tris=", (int64_t)o.many, (int64_t)r.tris);
+    // The more there are the plainer each is, or a great shoal costs more than all round it.
+    if (!has(&b, "tris")) r.tris = (uint32_t)within(100000. / (double)o.many, 90., 700.);
     // As far apart as such fish keep: about a length in a school, less in a ball.
-    const double each = o.form == SHOAL_FORM_SCHOOL ? 1.15 : 0.80; o.radius = forged_within(&b, "radius", r.long_ * each * cbrt((double)o.many) * 0.62, r.long_, r.long_ * 400.);
+    const double each = o.form == SHOAL_FORM_SCHOOL ? 1.15 : 0.80; o.radius = forged_within(&b, "radius", most(r.long_ * each * cbrt((double)o.many) * 0.62, r.long_), r.long_, r.long_ * 400.);
     o.vary = forged_within(&b, "vary", 0.5, 0., 1.);
     o.speed = forged_within(&b, "speed", 0., 0., 40. * r.long_);
     return BAD ? WRONG_ : kit(s, &r, &o);
@@ -150,9 +156,9 @@ bool call_fish_mat(Star *s, const RPart *p, RMat *paint, RStuff *stuff, bool *ap
     while (of->is == SHAPE_SOLID && of->solid->is == SOLID_MOVED) of = &of->solid->moved.of;
     const RFish *r = fish_of(of);
     if (!r) return false;
-    const RFishPiece *w = &of->solid->model->fish; const char *name = w->shoal ? "Shoal" : w->piece < FISH_STUFFS ? fish_stuff_name((FishStuff)w->piece) : "Skin"; Mem *m = store(s)->m;
+    const RFishPiece *w = &of->solid->model->fish; const char *name = w->shoal ? "Shoal" : fish_stuff_name(fish_kind(r->kind), w->piece < FISH_STUFFS ? (FishStuff)w->piece : FISH_SKIN); Mem *m = store(s)->m;
     const RTextMats mats = w->shoal ? shoal_mats(m, w) : fish_mats(m, r); const RStuffs stuffs = w->shoal ? shoal_stuffs(m, w, p->span) : fish_stuffs(m, r, p->span);
-    *stuff = (RStuff){0}; *apart = !strcmp(name, "Fin") || w->shoal;
+    *stuff = (RStuff){0}; *apart = w->shoal || w->piece == FISH_FIN;
     for (size_t i = 0; i < stuffs.n; i++) if (recipe_is(stuffs.p[i].name, name)) { *stuff = stuffs.p[i]; stuff->name = p->mat; }
     for (size_t i = 0; i < mats.n; i++) if (recipe_is(mats.p[i].a, name)) { *paint = mats.p[i].b; return true; }
     return false;

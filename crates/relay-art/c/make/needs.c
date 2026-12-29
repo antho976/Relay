@@ -74,7 +74,12 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
         }
         case R_OP_CLAY: return make_clay(n, mem, &o->clay, by, out);
         case OP_FORM: return make_form(n, mem, &o->form, by, out);
-        case OP_FISH: return fish_asked(mem, &o->fish, &n->crafts->fish, &n->crafts->mem, &n->crafts->lock, by->threads, out);
+        case OP_FISH: {
+            // Farther off a shoal is as many, each plainer; where a point of one is in the picture stays.
+            RFishPiece f = o->fish; static const double LEVEL[4] = {1., 0.4, 0.15, 0.045};
+            f.fish.tris = (uint32_t)((double)f.fish.tris * SPOT(LEVEL, op->other.level < 3 ? op->other.level : 3));
+            return fish_asked(mem, &f, &n->crafts->fish, &n->crafts->mem, &n->crafts->lock, by->threads, out);
+        }
         case R_OP_HAT: return make_hat(n, mem, o->hat, by->threads, out);
         default: return not_yet(mem, "a step of a solid");
     }

@@ -48,3 +48,5 @@ size_t body_other(const Fish *f, size_t j);                                     
 Hang body_mirrored(const Fish *f, Hang h);
 void body_finned(Fish *f), body_disc(Fish *f), body_armed(Fish *f), body_bell(Fish *f);
 const FishBuilt *body_plain(Mem *m, const RFish *r);                                 // one of a shoal
+float moves_beats(const FishKind *k, float size, bool crawl);                        // how often a second it swings when it takes its time
+RLayers coat_plain(Mem *m, const RFish *r);                                          // the paint of one of a shoal, all in one

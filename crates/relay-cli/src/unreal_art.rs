@@ -268,6 +268,12 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
     // A beast's coat, its layers or its strips: a graph of its own, that no hair of a head has.
     let cut = number(&material["alphaCutoff"], 0.5);
+    // Many fish in one mesh, which the material moves: metres and beats a second, as the shader of relay-art's own for Godot has them.
+    if own["swims"].is_object() {
+        let (of, wide) = (&own["swims"], |n: usize| number(&own["swims"]["out"][n], 0.));
+        return Some(json!({"kind": "Shoal", "Beat": number(&of["beat"], 2.), "Waves": number(&of["waves"], 1.), "Snout": wide(0), "Middle": wide(1), "Tail": wide(2), "Wing": number(&of["wing"], 0.),
+            "Long": number(&of["long"], 0.3), "Around": number(&of["around"], 0.), "Drift": number(&of["drift"], 0.), "Upright": f64::from(of["up"] == true)}))
+    }
     if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.1})) }
     Some(if own["hair"].is_object() {
         // Wet hair throws more back and lets less through.

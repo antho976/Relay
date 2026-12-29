@@ -4,6 +4,7 @@
 
 #define IMPORT "relay_art_import.gd"
 #define CLOTH "relay_art_cloth.gdshader"
+#define SHOAL "relay_art_shoal.gdshader"
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #else
@@ -15,9 +16,11 @@ static const uint8_t SCRIPT[] = {
 #embed "../../src/godot/relay_art_events.gd"
 }, SHADER[] = {
 #embed "../../src/godot/relay_art_cloth.gdshader"
+}, FISHES[] = {
+#embed "../../src/godot/relay_art_shoal.gdshader"
 };
 /// What each of them is, for every export the same.
-static const struct { const char *name; const uint8_t *p; size_t n; } OURS[3] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}};
+static const struct { const char *name; const uint8_t *p; size_t n; } OURS[4] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}, {SHOAL, FISHES, sizeof FISHES}};
 /// How much of the light a sheer cloth stops goes on through it: src/tex/stuff.rs.
 #define THROUGH 0.45
 
@@ -91,27 +94,42 @@ static const Tree *guessed(Mem *m, const Tree *of, Text name) {
     return back ? back : of;
 }
 
-/// Cloth with a nap, and nothing else that a small shader would have to do again.
-static const char *napped(Mem *m, const Tree *of, Text name, const Worn *worn, D3 base, D3 sheen, bool glows, D3 glow, double power, const char *scale) {
+/// A material that is a shader of ours, `kind`, with the pictures it wears; `more` says the rest.
+typedef struct { Res o; const char *top; size_t n; } Shaded;
+static Shaded shaded(Mem *m, const char *kind, const Tree *of, Text name, const Worn *worn, D3 base) {
     static const struct { PicIs is; const char *at; } PICS[] = {{PIC_COLOR, "albedo_texture"}, {PIC_ORM, "orm_texture"}, {PIC_NORMAL, "normal_texture"}, {PIC_GLOW, "emission_texture"}};
     const Tree *pbr = jot_get(of, "pbrMetallicRoughness");
-    Res o = {.m = m, .kind = "ShaderMaterial", .lines = ""};
-    SET(&o, "resource_name", "%s", jot_quoted(m, name));
     // The shader and four pictures are five files, one more than any other has.
-    const char *top = jot_fmt(m, "[gd_resource type=\"%s\" format=3]\n\n[ext_resource type=\"Shader\" path=\"%s\" id=\"1\"]\n", o.kind, CLOTH);
-    size_t n = 1;
-    SET(&o, "shader", "ExtResource(\"1\")");
-    SET(&o, "shader_parameter/albedo", "%s", color(m, base, 1.));
+    Shaded x = {.o = {.m = m, .kind = "ShaderMaterial", .lines = ""}, .n = 1}; Res *o = &x.o;
+    SET(o, "resource_name", "%s", jot_quoted(m, name));
+    x.top = jot_fmt(m, "[gd_resource type=\"%s\" format=3]\n\n[ext_resource type=\"Shader\" path=\"%s\" id=\"1\"]\n", o->kind, kind);
+    SET(o, "shader", "ExtResource(\"1\")");
+    SET(o, "shader_parameter/albedo", "%s", color(m, base, 1.));
     for (int i = 0; i < 4; i++) {
         const char *p = picture(worn, PICS[i].is);
         if (!p) continue;
-        n++;
-        top = jot_fmt(m, "%s[ext_resource type=\"Texture2D\" path=\"%s\" id=\"%zu\"]\n", top, p, n);
-        SET(&o, jot_fmt(m, "shader_parameter/%s", PICS[i].at), "ExtResource(\"%zu\")", n);
+        x.n++;
+        x.top = jot_fmt(m, "%s[ext_resource type=\"Texture2D\" path=\"%s\" id=\"%zu\"]\n", x.top, p, x.n);
+        SET(o, jot_fmt(m, "shader_parameter/%s", PICS[i].at), "ExtResource(\"%zu\")", x.n);
     }
     bool painted = picture(worn, PIC_ORM) != NULL;
-    SET(&o, "shader_parameter/roughness", "%s", num(m, painted ? 1. : real(jot_get(pbr, "roughnessFactor"), 1.)));
-    SET(&o, "shader_parameter/metallic", "%s", num(m, painted ? 1. : real(jot_get(pbr, "metallicFactor"), 0.)));
+    SET(o, "shader_parameter/roughness", "%s", num(m, painted ? 1. : real(jot_get(pbr, "roughnessFactor"), 1.)));
+    SET(o, "shader_parameter/metallic", "%s", num(m, painted ? 1. : real(jot_get(pbr, "metallicFactor"), 0.)));
+    return x;
+}
+/// A shoal: every fish of it is moved by the shader.
+static const char *shoal(Mem *m, const Tree *of, const Tree *w, Text name, const Worn *worn, D3 base) {
+    static const struct { const char *is, *at; } REALS[] = {{"beat", "beat"}, {"waves", "waves"}, {"wing", "wing"}, {"long", "body"}, {"around", "around"}, {"drift", "drift"}};
+    Shaded x = shaded(m, SHOAL, of, name, worn, base); Res *o = &x.o; D3 out = d3(0., 0., 0.);
+    for (int i = 0; i < 6; i++) SET(o, jot_fmt(m, "shader_parameter/%s", REALS[i].at), "%s", num(m, real(jot_get(w, REALS[i].is), 0.)));
+    (void)three(jot_get(w, "out"), &out);
+    SET(o, "shader_parameter/swing", "Vector3(%s, %s, %s)", num(m, out.c[0]), num(m, out.c[1]), num(m, out.c[2]));
+    SET(o, "shader_parameter/upright", "%s", num(m, jot_yes(jot_get(w, "up")) ? 1. : 0.));
+    return jot_fmt(m, "%s\n[resource]\n%s\n", x.top, o->lines);
+}
+/// Cloth with a nap, and nothing else that a small shader would have to do again.
+static const char *napped(Mem *m, const Tree *of, Text name, const Worn *worn, D3 base, D3 sheen, bool glows, D3 glow, double power, const char *scale) {
+    Shaded x = shaded(m, CLOTH, of, name, worn, base); Res o = x.o;
     SET(&o, "shader_parameter/sheen", "%s", color(m, sheen, 1.));
     SET(&o, "shader_parameter/sheen_roughness", "%s", num(m, real(jot_get(ext(of, "KHR_materials_sheen"), "sheenRoughnessFactor"), 0.4)));
     if (glows) {
@@ -119,7 +137,7 @@ static const char *napped(Mem *m, const Tree *of, Text name, const Worn *worn, D
         SET(&o, "shader_parameter/emission_energy", "%s", num(m, power));
     }
     if (scale) SET(&o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
-    return jot_fmt(m, "%s\n[resource]\n%s\n", top, o.lines);
+    return jot_fmt(m, "%s\n[resource]\n%s\n", x.top, o.lines);
 }
 
 /// What a slot of a model is, as a Godot material: `of` as the .glb has it, `worn` its pictures or NULL. NULL is for one Godot had better read
@@ -142,6 +160,7 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
     double power = real(jot_get(ext(of, "KHR_materials_emissive_strength"), "emissiveStrength"), 1.);
     // One picture goes over so many metres, and a UV over one.
     const char *scale = worn && worn->metres != 0. ? num(m, 1. / worn->metres) : NULL;
+    if (jot_get(own, "swims")->kind == JSON_OBJECT) return shoal(m, of, jot_get(own, "swims"), name, worn, base);
     if (napping && there == 1. && glass == 0. && soft == 0. && coat == 0. && !cut) return napped(m, of, name, worn, base, sheen, glows, glow, power, scale);
     Res o = {.m = m, .kind = picture(worn, PIC_ORM) ? "ORMMaterial3D" : "StandardMaterial3D", .lines = ""};
     SET(&o, "resource_name", "%s", jot_quoted(m, name));
@@ -539,9 +558,12 @@ void godot_picture(GodotKit *k, const char *of) {
 Tree *godot_done(GodotKit *k, bool whole, GodotFiles *write, Words *gone) {
     Mem *m = k->m;
     Bytes b;
-    bool cloth = false;
-    for (size_t i = 0; i < k->fresh.n; i++) cloth |= jot_ends(jot_t(k->fresh.p[i].name), ".tres") && jot_find((Text){(const char *)k->fresh.p[i].b.p, k->fresh.p[i].b.n}, CLOTH) != SIZE_MAX;
-    for (int i = 0; i < 3; i++) if (i == 2 ? cloth : k->models > 0) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
+    // Those that every export has, and the shaders where a material is one.
+    for (int i = 0; i < 4; i++) {
+        bool is = i < 2 && k->models > 0;
+        for (size_t j = 0; j < k->fresh.n && i > 1; j++) is |= jot_ends(jot_t(k->fresh.p[j].name), ".tres") && jot_find((Text){(const char *)k->fresh.p[j].b.p, k->fresh.p[j].b.n}, OURS[i].name) != SIZE_MAX;
+        if (is) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
+    }
     Mines all = {0};
     for (size_t i = 0; i < k->before.n; i++) {
         Mine x = k->before.p[i];

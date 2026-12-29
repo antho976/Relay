@@ -249,7 +249,10 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
     Flags grown = {0};
     Reals levels = {0};
     Shape far;
-    for (size_t i = 0; i < w->shapes.n; i++) { bool g = !painted && model_at_level(w->m, &w->shapes.p[i], 1, &far); any |= g; PUSH(w->m, grown, g); }
+    // What its material moves has its pictures by the piece: each version of it is made anew and wears them, marks and all.
+    bool moved = false;
+    for (size_t i = 0; i < worn->n; i++) moved |= worn->p[i].swims != NULL;
+    for (size_t i = 0; i < w->shapes.n; i++) { bool g = (!painted || moved) && model_at_level(w->m, &w->shapes.p[i], 1, &far); any |= g; PUSH(w->m, grown, g); }
     if (!is_auto) levels = done->lods;
     else if (any) { for (int k = 0; k < 3; k++) if (LEVEL[k] * (double)faces >= 40.) PUSH(w->m, levels, LEVEL[k]); }
     else { double s[4]; size_t n = order_chain(faces, s); for (size_t k = 0; k < n; k++) PUSH(w->m, levels, SPOT(s, k)); }
@@ -280,7 +283,7 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             Why why = solid_fewer(w->m, &f->mesh, n > 4 ? n : 4, 0.f, &mesh);
             if (why) return why;
         }
-        if (painted) untinted(w->m, &mesh);
+        if (painted && !moved) untinted(w->m, &mesh);
         // One that saves next to nothing is one more file to load.
         if (is_auto && last * 4 < faces_of(&mesh) * 5) continue;
         last = faces_of(&mesh);

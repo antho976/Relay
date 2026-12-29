@@ -35,7 +35,7 @@ static void wound(Mem *m, const char *kind, const FishPart *p, FishStuff s) {
     // What lines a mouth is seen from its inside.
     const bool in = s == FISH_MOUTH && strcmp(kind, "jellyfish") != 0; size_t wrong = 0;
     for (size_t i = 0; i < n; i++) wrong += size.p[i] > 0 && (in ? room.p[i] > 0.f : room.p[i] < 0.f);
-    WANT(!wrong, "%s: %zu things of its %s are wound the wrong way", kind, wrong, fish_stuff_name(s));
+    WANT(!wrong, "%s: %zu things of its %s are wound the wrong way", kind, wrong, fish_stuff_name(fish_kind(recipe_words(kind)), s));
 }
 static void one(const FishKind *k, const RFish *r, bool moves, unsigned threads) {
     Mem mem, *m = &mem; mem_open(m); const FishBuilt *b = fish_built(m, r); size_t faces = 0; const float far = (float)r->long_ * 3.f;
@@ -48,14 +48,14 @@ static void one(const FishKind *k, const RFish *r, bool moves, unsigned threads)
     }
     for (int s = 0; s < FISH_STUFFS; s++) {
         const FishPart *p = &b->part[s]; const char *why = NULL; Mesh mesh; const RFishPiece piece = {.fish = *r, .piece = (uint32_t)s};
-        WANT(fish_has(k, (FishStuff)s) == (p->tris.n > 0), "%s: %s is told wrongly", k->name, fish_stuff_name((FishStuff)s));
+        WANT(fish_has(k, (FishStuff)s) == (p->tris.n > 0), "%s: %s is told wrongly", k->name, fish_stuff_name(k, (FishStuff)s));
         if (!p->tris.n) { WANT(!fish_make(m, &piece, b, threads, &mesh, &why) && why, "%s: a mesh of nothing", k->name); continue; }
         faces += p->tris.n;
         for (size_t v = 0; v < p->at.n; v++) {
             float all = 0.f;
             for (int c = 0; c < 4; c++) { const Share h = p->hang.p[v].c[c]; all += h.by; WANT(h.bone < b->bones.n && h.by >= 0.f, "%s: held by no bone", k->name); }
             WANT(fabsf(all - 1.f) < 1e-3f, "%s: a point held by %g", k->name, (double)all);
-            for (int c = 0; c < 3; c++) if (!(fabsf(p->at.p[v].c[c]) < far)) { WANT(false, "%s: a point of its %s is nowhere", k->name, fish_stuff_name((FishStuff)s)); break; }
+            for (int c = 0; c < 3; c++) if (!(fabsf(p->at.p[v].c[c]) < far)) { WANT(false, "%s: a point of its %s is nowhere", k->name, fish_stuff_name(k, (FishStuff)s)); break; }
         }
         wound(m, k->name, p, (FishStuff)s);
         WANT(fish_make(m, &piece, b, threads, &mesh, &why) && faces_of(&mesh) == p->tris.n, "%s: %s", k->name, why ? why : "another mesh");
@@ -102,7 +102,7 @@ static void paint(void) {
     for (size_t i = 0; i < fish_coats(); i++) for (size_t j = 0; j < fish_MANY; j++) {
         Mem mem, *m = &mem; mem_open(m); RFish r = fish_usual(&fish_KINDS[j]); r.coat = recipe_words(fish_coat(i));
         const RTexture t = fish_texture(m, &r, 0, (RSpan){0}); const RStuffs of = fish_stuffs(m, &r, (RSpan){0}); const Text all_ = recipe_debug(m, recipe_way_RTexture(), &t);
-        for (int s = 0; s < FISH_STUFFS; s++) { bool is = false; for (size_t q = 0; q < t.mats.n; q++) is |= recipe_is(t.mats.p[q].a, fish_stuff_name((FishStuff)s)) && t.mats.p[q].b.layers.n; WANT(is == fish_has(&fish_KINDS[j], (FishStuff)s), "%s %s: its %s has no paint", fish_KINDS[j].name, fish_coat(i), fish_stuff_name((FishStuff)s)); }
+        for (int s = 0; s < FISH_STUFFS; s++) { bool is = false; for (size_t q = 0; q < t.mats.n; q++) is |= recipe_is(t.mats.p[q].a, fish_stuff_name(&fish_KINDS[j], (FishStuff)s)) && t.mats.p[q].b.layers.n; WANT(is == fish_has(&fish_KINDS[j], (FishStuff)s), "%s %s: its %s has no paint", fish_KINDS[j].name, fish_coat(i), fish_stuff_name(&fish_KINDS[j], (FishStuff)s)); }
         WANT(of.n, "%s: no stuff", fish_KINDS[j].name); put(all_.p, all_.n); made++;
         mem_close(m);
     }
@@ -112,7 +112,36 @@ static void paint(void) {
     for (int i = 0; i < 20000; i++) { const float a = (float)i * 0.0137f, b = (float)(i % 401) * 0.031f; const FishScale c = fish_scale(a, b, 0.f), d = fish_scale(a, b, 1.f); rise += (double)c.rise; WANT(c.rise >= 0.f && c.rise <= 1.f && c.each >= 0.f && c.each <= 1.f && c.edge >= 0.f && c.edge <= 1.f && fabsf(d.each - 0.5f) < 1e-6f, "a scale that is none at %g %g", (double)a, (double)b); }
     WANT(rise > 6000. && rise < 17000., "scales as high as %g", rise / 20000.);
 }
-static void shoals(size_t n) { (void)n; }
+static void shoals(size_t n) {
+    static const char *const KINDS[] = {"sardine", "manta", "dolphin", "trout", "eel", "shark"};
+    for (size_t i = 0; i < n; i++) {
+        Mem mem, *m = &mem; mem_open(m); const FishKind *k = fish_kind(recipe_words(SPOT(KINDS, i % COUNT(KINDS)))); const uint32_t many = 1 + (uint32_t)i * 17 % 60, wants[4] = {600, 240, 90, 27}; size_t was = SIZE_MAX;
+        RShoal w = {.many = many, .form = (RShoalForm)(i % 3), .radius = k->long_ * 3. + (double)many * 0.1 * k->long_, .speed = 0., .vary = (double)(i % 5) / 4., .seed = (uint32_t)i};
+        for (int level = 0; level < 4; level++) {
+            const RFishPiece p = {.fish = {.kind = recipe_words(k->name), .coat = T(""), .long_ = k->long_, .bulk = 1., .head = 1., .fins = 1., .tail = 1., .tris = SPOT(wants, level), .seed = (uint32_t)i}, .shoal = &w}; Mesh mesh = {0}; const char *why = NULL;
+            if (!shoal_make(m, &p, 1, &mesh, &why)) { WANT(false, "a shoal of %s: %s", k->name, why); break; }
+            made++;
+            const size_t faces = faces_of(&mesh); const Layer *uv = mesh_layer(&mesh, "uv"); const RSwims s = shoal_swims(&p); float lay[4][2]; const Floats *on[4]; static const char *const NAMES[4] = {"mark:own_r", "mark:own_g", "mark:own_b", "mark:wind"};
+            WANT(faces % many == 0 && faces <= was, "%s: %zu faces of %u fish, and %zu nearer", k->name, faces, many, was); was = faces;
+            for (size_t c = 0; uv && c < uv->data.v2.n; c++) for (int d = 0; d < 2; d++) if (!(uv->data.v2.p[c].c[d] >= 0.f && uv->data.v2.p[c].c[d] <= 1.f)) { WANT(false, "%s: outside its picture", k->name); break; }
+            for (int d = 0; d < 4; d++) {
+                const Layer *l = mesh_layer(&mesh, NAMES[d]); on[d] = l && l->data.kind == OF_F32 ? &l->data.f32 : NULL; lay[d][0] = 1e9f; lay[d][1] = -1e9f;
+                WANT(on[d] && on[d]->n == mesh.at.n, "%s: no %s", k->name, NAMES[d]);
+                for (size_t v = 0; on[d] && v < on[d]->n; v++) { lay[d][0] = leastf(lay[d][0], on[d]->p[v]); lay[d][1] = mostf(lay[d][1], on[d]->p[v]); }
+                WANT(lay[d][0] >= 0.f && lay[d][1] <= 1.f, "%s: %s is from %g to %g", k->name, NAMES[d], (double)lay[d][0], (double)lay[d][1]);
+            }
+            if (!uv || !on[0] || !on[1] || !on[2] || !on[3]) break;
+            // Wherever it is by then, no point is farther from the middle than its place, its swing and its wandering take it.
+            const double most_ = w.radius * 1.75 + k->long_ * 1.3 + s.wing + s.out.c[2] * 1.5 + s.drift * 1.5;
+            for (size_t v = 0; v < mesh.at.n; v += 1 + mesh.at.n / 500) for (int t = 0; t < 4; t++) {
+                const V3 at = shoal_point(&s, mesh.at.p[v], on[0]->p[v], on[1]->p[v], on[2]->p[v], on[3]->p[v], (double)t * 7.3);
+                if (!((double)len(at) <= most_)) { WANT(false, "%s: a point is %g m off, of %g at most", k->name, (double)len(at), most_); break; }
+                if (!level) for (int d = 0; d < 3; d++) num((double)roundf(at.c[d] * 1e3f));
+            }
+        }
+        mem_close(m);
+    }
+}
 int main(int n, char **a) {
     const size_t many = n > 2 ? strtoul(a[2], NULL, 10) : 1; const char *what = n > 1 ? a[1] : "all";
     if (!strcmp(what, "all")) all((unsigned)many); else if (!strcmp(what, "odd")) odd(many); else if (!strcmp(what, "paint")) paint(); else if (!strcmp(what, "shoal")) shoals(many); else return 2;

@@ -75,7 +75,7 @@ const char *fish_coat(size_t i) { return i < COUNT(COATS) ? COATS[i].name : NULL
 #define TINT(c, mask_) LAYER(.color = ONE(c), .multiply = true, .mask = MAYBE(mask_))
 #define OVER(c, mask_) LAYER(.color = ONE(c), .mask = MAYBE(mask_))
 /// What a coat is made with here. long_: metres; s: the same but no larger than keeps what is drawn on skin fine on a large one.
-typedef struct { Coat_ c; D3 back, side, belly, ink, fin, eye; double long_; uint32_t seed; const FishKind *k; } Wet;
+typedef struct { Coat_ c; D3 back, side, belly, ink, fin, eye; double long_; uint32_t seed; const FishKind *k; bool plain; } Wet;
 static RField fbm(const Wet *w, double size, uint32_t s) { RPattern p = made_pattern(PATTERN_KIND_FBM, size * w->long_); p.octaves = 5; p.rough = 0.5; p.warp = 0.12; p.seed = w->seed * 97u + s; return made_noise(p); }
 static RField of_kind(const Wet *w, RPatternKind kind, double size, uint32_t s) { RPattern p = made_pattern(kind, size * w->long_); p.seed = w->seed * 97u + s; return made_noise(p); }
 static RField ragged_spots(const Wet *w, double size, double share, uint32_t s) { RPattern p = made_pattern(PATTERN_KIND_SPOTS, size * w->long_); p.share = share; p.seed = w->seed * 97u + s; p.warp = 0.25; return made_noise(p); }
@@ -182,6 +182,8 @@ static RLayers skin(Mem *m, const Wet *w) {
     if (whale) TINT(d3(0.10, 0.09, 0.09), TIMES(oval(m, !strcmp(k->name, "whale") ? 0.165 : 0.135, 1., 0.0050, 0.050, 0.35), STEPS(OUT_, 0.03, 0.)));
     if (disc) TINT(d3(0.30, 0.20, 0.20), BY(STEPS(LIP_, 0.35, 0.75), 0.85));
     else if (!soft) TINT(whale ? d3(0.7, 0.7, 0.7) : d3(0.78, 0.66, 0.60), BY(TIMES(STEPS(LIP_, 0.3, 0.9), STEPS(ALONG_, 0.30, 0.20)), 0.6));
+    // One of a shoal shares its picture with all the rest, so no place among them may count.
+    if (w->plain) return v;
     if (k->slits > 0.f) TINT(d3(0.25, 0.18, 0.17), BY(STEPS(((RField){.is = FIELD_CAVITY, .cavity = 0.010 * w->long_}), 0.20, 0.65), 0.8));
     if (!strcmp(k->name, "whale") || !strcmp(k->name, "dolphin")) TINT(d3(0.6, 0.6, 0.6), BY(STEPS(EYE_, 0.1, 0.9), 0.6)); else if (!soft && !disc) TINT(d3(0.66, 0.62, 0.55), BY(STEPS(EYE_, 0.2, 0.9), 0.5));
     // Where a lid shuts on its flank, and wherever light does not come.
@@ -238,32 +240,43 @@ static bool wet(const RFish *r, Wet *w) {
     if (own.c[0] >= 0.) { w->side = own; w->back = made_dim(own, 0.45); w->belly = made_to(own, d3(0.85, 0.83, 0.79), 0.7); w->fin = made_dim(own, 0.8); w->ink = made_dim(own, 0.22); }
     return true;
 }
+RLayers coat_plain(Mem *m, const RFish *r) {
+    Wet w;
+    if (!wet(r, &w)) give_up("a fish: no such coat");
+    w.plain = true;
+    RLayers v = skin(m, &w); const RField eye = STEPS(LIP_, 0.5, 0.6); const bool dark = w.k->slits > 0.f || w.k->wave == WAVE_UP;
+    if (fish_has(w.k, FISH_FIN)) OVER(made_to(w.fin, w.side, 0.25), STEPS(OUT_, 0.02, 0.14));
+    LAYER(.color = ONE(dark ? made_dim(w.eye, 0.5) : w.eye), .rough = MAYBE(NUM(0.10)), .mask = MAYBE(eye), .fill = 0.);
+    OVER(d3(0.004, 0.004, 0.005), TIMES(eye, STEPS(EYE_, 0.50, 0.42)));
+    LAYER(.rough = MAYBE(NUM(0.26)), .mask = MAYBE(TIMES(TURNED(eye), STEPS(OUT_, 0.2, 0.05))), .fill = 0.);
+    return v;
+}
 RTextMats fish_mats(Mem *m, const RFish *r) {
     Wet w; RTextMats o = {0};
     if (!wet(r, &w)) give_up("a fish: no such coat");
     static RLayers (*const OF[FISH_STUFFS])(Mem *, const Wet *) = {skin, fins, eyes, mouth, teeth};
-    for (int s = 0; s < FISH_STUFFS; s++) if (fish_has(w.k, (FishStuff)s)) { const RLayers l = SPOT(OF, s)(m, &w); PUSH(m, o, ((RTextMat){recipe_words(fish_stuff_name((FishStuff)s)), {l}})); }
+    for (int s = 0; s < FISH_STUFFS; s++) if (fish_has(w.k, (FishStuff)s)) { const RLayers l = SPOT(OF, s)(m, &w); PUSH(m, o, ((RTextMat){recipe_words(fish_stuff_name(w.k, (FishStuff)s)), {l}})); }
     return o;
 }
 RTexture fish_texture(Mem *m, const RFish *r, uint32_t size, RSpan span) {
     const uint32_t px = size ? size : r->long_ > 6. ? 4096 : 2048; RTexture t = {.mats = fish_mats(m, r), .size = px, .margin = px / 512 > 2 ? px / 512 : 2, .grain = 1., .green = GREEN_UNREAL, .out = TEX_OUT_GLB, .span = span}; const FishKind *k = fish_kind(r->kind);
     // Its skin has a picture alone, for no other is wet as it is. Light goes through its fins and not through the rest; what is small shares one.
     RTexSet small = {.name = T("Parts"), .size = px / 4 > 256 ? px / 4 : 256, .margin = 2}, thin = {.name = T("Fins"), .size = px / 2 > 256 ? px / 2 : 256, .margin = px / 1024 > 2 ? px / 1024 : 2};
-    for (int s = FISH_EYE; k && s < FISH_STUFFS; s++) if (fish_has(k, (FishStuff)s)) PUSH(m, small.mats, recipe_words(fish_stuff_name((FishStuff)s)));
+    for (int s = FISH_EYE; k && s < FISH_STUFFS; s++) if (fish_has(k, (FishStuff)s)) PUSH(m, small.mats, recipe_words(fish_stuff_name(k, (FishStuff)s)));
     PUSH(m, t.dense, ((RTextReal){T("Eye"), 2.5})); PUSH(m, t.dense, ((RTextReal){T("Mouth"), 0.4})); PUSH(m, t.dense, ((RTextReal){T("Teeth"), 0.8}));
     if (small.mats.n) PUSH(m, t.sets, small);
-    if (k && fish_has(k, FISH_FIN) && k->build != FISH_BELL) { PUSH(m, thin.mats, T("Fin")); PUSH(m, t.sets, thin); }
+    if (k && fish_has(k, FISH_FIN) && k->build != FISH_BELL) { PUSH(m, thin.mats, recipe_words(fish_stuff_name(k, FISH_FIN))); PUSH(m, t.sets, thin); }
     return t;
 }
 RStuffs fish_stuffs(Mem *m, const RFish *r, RSpan span) {
     RStuffs all = {0}; const FishKind *k = fish_kind(r->kind); RStuff fin;
 #define REAL(x) ((RRealOpt){true, x})
     if (!k) give_up("a fish: no such kind");
-    if (k->build == FISH_BELL) { PUSH(m, all, ((RStuff){.name = T("Fin"), .sheer = 0.62, .through = 0.7, .rough = REAL(0.16), .span = span})); return all; }
+    if (k->build == FISH_BELL) { PUSH(m, all, ((RStuff){.name = recipe_words(fish_stuff_name(k, FISH_FIN)), .sheer = 0.62, .through = 0.7, .rough = REAL(0.16), .span = span})); return all; }
     // Wet: a clear film over all of it.
-    PUSH(m, all, ((RStuff){.name = T("Skin"), .coat = 0.7, .coat_rough = REAL(0.12), .span = span}));
+    PUSH(m, all, ((RStuff){.name = recipe_words(fish_stuff_name(k, FISH_SKIN)), .coat = 0.7, .coat_rough = REAL(0.12), .span = span}));
     if (!fish_has(k, FISH_FIN)) return all;
-    stuff_like(T("leaf"), &fin); fin.name = T("Fin"); fin.rough = REAL(0.34); fin.span = span;
+    stuff_like(T("leaf"), &fin); fin.name = recipe_words(fish_stuff_name(k, FISH_FIN)); fin.rough = REAL(0.34); fin.span = span;
     PUSH(m, all, fin);
 #undef REAL
     return all;

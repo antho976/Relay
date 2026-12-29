@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "call/in.h"
+#include "call/fish.h"
 
 const Param call_OPTIONS[2] = {{"args", P_REST}, {"kwargs", P_WORDS}};
 
@@ -472,6 +473,11 @@ CALL(do_done) {
     RAssetRecipe *to = call_asset(s, self); RSpan span = here(s);
     // A building nothing is said of is one that can be walked into.
     for (size_t i = 0; i < to->parts.n && !told; i++) if (recipe_open(&to->parts.p[i].shape)) { d.collide.is = COLLIDE_MESH; break; }
+    // Nobody bumps into a shoal.
+    for (size_t i = 0; i < to->parts.n && !told; i++) if (call_is_shoal(&to->parts.p[i].shape)) { d.collide.is = COLLIDE_NO; break; }
+    // So few triangles a fish are not to be counted.
+    for (size_t i = 0; i < to->parts.n && !has(&b, "sharp"); i++) if (call_is_shoal(&to->parts.p[i].shape)) d.sharp = 115.;
+    for (size_t i = 0; i < to->parts.n && !given(lods); i++) if (call_is_shoal(&to->parts.p[i].shape)) { ADD(d.lods, 0.); break; }
     if (to->done) STOP("%t is already done()", to->name);
     if (d.collide.is == COLLIDE_BOXES && !to->hulls.n) warn(s, span, joined(s, to->name, " has collide=\"boxes\" but no hull() boxes, so it gets no collision"), "add a.hull(size, at) before done(), or use collide=\"hull\"");
     if (!has(&b, "ao")) for (size_t i = 0; i < to->parts.n; i++) d.ao = most(d.ao, recipe_shade(&to->parts.p[i].shape));

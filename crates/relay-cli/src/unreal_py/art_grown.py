@@ -268,6 +268,66 @@ float Swing = sin(Time * 1.7 + dot(At, float2(0.61, 0.43)));
 float3 Shake = sin(Time * float3(5.3, 6.1, 7.7) + World * 0.043 + Own * 31.0);
 return Sway * Much * Wind * (float3(Way * (0.55 * Gust + 0.22 * Swing), -0.12 * Gust) + 0.13 * (0.3 + 0.7 * Gust) * Shake);"""
 
+# Many fish in one mesh, each point where its own fish has it by now: the same sum as shoal_point in relay-art's fish/shoal.c
+# and its shader for Godot. In relay-art's metres, x to the left of a fish, y behind it and z up; red of a point is how
+# far along its fish it is, green its fish's own moment, blue another number of that fish, alpha how far out on a wing.
+SWIMS = """float3 P = float3(Local.x, -Local.y, Local.z) * 0.01, N = float3(Way.x, -Way.y, Way.z);
+float S = Marks.x * 1.25, T = Time * Pace, Q = Beat * (0.85 + 0.3 * Marks.z) * T + Marks.y * 7.0, Turn = 6.2831853;
+float2 Out = P.xy / max(length(P.xy), 0.0001);
+bool Round = Around != 0.0;
+float3 Ahead = Round ? float3(-Out.y, Out.x, 0) : float3(0, -1, 0);
+float3 Side = Upright > 0.5 ? float3(0, 0, 1) : (Round ? float3(Out, 0) : float3(1, 0, 0));
+float2 At = float2(S, S + 0.02), Near = max(0.3 - At, 0.0) / 0.3, Far = min(pow(max(At - 0.3, 0.00001) / 0.7, 1.6), 1.5);
+float2 Bent = (Middle + (Snout - Middle) * Near * Near + (Tail - Middle) * Far) * sin(Turn * (Waves * At - Q));
+float A = Turn * Marks.y, X = T * (0.5 + 0.4 * Marks.z) / sqrt(max(Long, 0.05));
+float3 To = P + Side * Bent.x + float3(0, 0, Wing * pow(max(Marks.w, 0.00001), 1.2) * sin(Turn * (Q - Waves * S - 0.12 * Marks.w)));
+To += Ahead * Drift * sin(X * 0.9 + A) + float3(0, 0, 0.45 * Drift * sin(X * 0.7 + A * 3.0));
+float Lean = (Bent.y - Bent.x) / (0.02 * max(Long, 0.001));
+N = normalize(N + Ahead * Lean * dot(N, Side) - Side * Lean * dot(N, Ahead));
+float C = cos(Around * T), K = sin(Around * T);
+To = float3(To.x * C - To.y * K, To.x * K + To.y * C, To.z) - P;
+N = float3(N.x * C - N.y * K, N.x * K + N.y * C, N.z);
+Facing = float3(N.x, -N.y, N.z);
+return float3(To.x, -To.y, To.z) * 100.0;"""
+A_SHOAL = (("Beat", 2.0), ("Waves", 1.0), ("Snout", 0.01), ("Middle", 0.005), ("Tail", 0.03), ("Wing", 0.0), ("Long", 0.3), ("Around", 0.0), ("Drift", 0.05), ("Upright", 0.0), ("Pace", 1.0))
+
+
+def swim(g, normal):
+    """What moves a shoal, and the way its pixels face when it has. `normal`: a node and its pin, by the UVs."""
+    P = unreal.MaterialProperty
+    place, one, other = g.new(unreal.MaterialExpressionLocalPosition, -1500, g.down()), g.uvs(1), g.uvs(2)
+    # Where a point was before anything moved it: else the pixels would ask what the points were given.
+    offsets = getattr(unreal, "PositionIncludedOffsets", None)
+    if offsets is not None:
+        place.set_editor_property("included_offsets", offsets.EXCLUDE_OFFSETS)
+    marks = g.new(unreal.MaterialExpressionAppendVector, -1300, g.down())
+    g.link(one, "", marks, "A")
+    g.link(other, "", marks, "B")
+    V, S = unreal.MaterialVectorCoordTransform, unreal.MaterialVectorCoordTransformSource
+
+    def turned(node, pin, source, to):
+        out = g.new(unreal.MaterialExpressionTransform, -700, g.down(), transform_source_type=source, transform_type=to)
+        g.link(node, pin, out, "")
+        return out
+
+    numbers = dict((name, (g.number(name, value), "")) for name, value in A_SHOAL)
+    time = (g.new(unreal.MaterialExpressionTime, -1500, g.down()), "")
+    up = g.new(unreal.MaterialExpressionConstant3Vector, -1500, g.down(), constant=unreal.LinearColor(0, 0, 1, 1))
+    goes = g.hlsl(SWIMS, 3, "Where each fish has this point by now", (("Facing", 3),), Local=(place, ""), Marks=(marks, ""), Way=(up, ""), Time=time, **numbers)
+    g.onto(turned(goes, "", S.TRANSFORMSOURCE_LOCAL, V.TRANSFORM_WORLD), "", P.MP_WORLD_POSITION_OFFSET)
+    faces = g.hlsl(SWIMS, 3, "Which way its skin faces by now", (("Facing", 3),), Local=(place, ""), Marks=(marks, ""), Way=(turned(normal[0], normal[1], S.TRANSFORMSOURCE_TANGENT, V.TRANSFORM_LOCAL), ""), Time=time, **numbers)
+    g.m.set_editor_property("tangent_space_normal", False)
+    g.onto(turned(faces, "Facing", S.TRANSFORMSOURCE_LOCAL, V.TRANSFORM_WORLD), "", P.MP_NORMAL)
+    # How far it may take them: Nanite would else cut off what goes out of its box. Round and round is across all of it.
+    g.m.set_editor_property("max_world_position_offset_displacement", 6000.0)
+    # No two are of quite the same tone.
+    own = g.new(unreal.MaterialExpressionComponentMask, -1300, g.down(), r=True, g=False, b=False, a=False)
+    g.link(other, "", own, "")
+    tone = g.new(unreal.MaterialExpressionConstantBiasScale, -900, g.down(), bias=2.7333, scale=0.3)
+    g.link(own, "", tone, "")
+    return tone
+
+
 # The top of a stream at one moment of its flow. Two such, each fading in and out, hide that both start again.
 WATER = """struct FTop
 {

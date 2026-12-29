@@ -188,12 +188,26 @@ static void adopted(Star *s) {
 }
 /// What lives in the sea comes in its own colours. Its fins, which let light through, and a shoal, which moves, have pictures of their own.
 static void fished(Star *s) {
+    RTexts ours = {0};
     EVERY_PART(a, p) {
         RMat paint = {0}; RStuff stuff = {0}; bool apart = false;
-        if (painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || covered(s, p->mat) || !call_fish_mat(s, p, &paint, &stuff, &apart)) continue;
+        if (painted(a->texture, p->mat) || tiled(s, p->mat) || covered(s, p->mat) || !call_fish_mat(s, p, &paint, &stuff, &apart)) continue;
+        RStuff *had = stuff_of(s, p->mat); bool by_us = false;
+        for (size_t i = 0; i < ours.n; i++) by_us |= recipe_alike(ours.p[i], p->mat);
+        // What is said of it already may be by a figure of its kind; what a recipe says of it otherwise is the recipe's to paint.
+        if (had && stuff.name.n) { stuff.span = had->span; if (!recipe_same(recipe_way_RStuff(), had, &stuff)) { if (!by_us) continue; p->mat = stuff.name = recipe_words(call_say(s, "%.*s%zu", (int)p->mat.n, p->mat.p, ours.n + 1)); had = NULL; } }
+        else if (had) continue;
+        const bool usual = !a->texture;
         if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
         also_painted(s, &a->texture, (RTextMat){p->mat, paint});
-        if (stuff.name.n) { say(s, stuff); if (!apart) continue; }
+        if (stuff.name.n) { if (!had) { say(s, stuff); ADD(ours, stuff.name); } if (!apart) continue; }
+        if (stuff.swims) {
+            // Its material moves all of the mesh, and every fish wears the same small picture.
+            if (a->parts.n > 1) { star_fail(s, "a shoal is an asset by itself, for its material moves all of it: %t has more in it", a->name); return; }
+            if (usual) a->texture->size = 1024;
+            a->texture->keep = true;
+            continue;
+        }
         // What is small shares a small picture.
         RTexture *t = a->texture; RTexSets sets = {0};
         if (!apart) {

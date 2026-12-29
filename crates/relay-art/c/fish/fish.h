@@ -11,7 +11,6 @@
 #include "rig/rig.h"
 
 typedef enum { FISH_SKIN, FISH_FIN, FISH_EYE, FISH_MOUTH, FISH_TEETH, FISH_STUFFS } FishStuff;
-const char *fish_stuff_name(FishStuff s);
 
 /// Where on a fish a place is, for its paint: along it (0 snout, 1 tail), round it (0 belly, 1 back), out along a fin and across its rays, how far off the
 /// middle of an eye, how near a lip or a sucker's rim. Each a layer `mark:sea.<name>`, 0 to 1.
@@ -49,6 +48,7 @@ typedef struct {
 } FishKind;
 extern const FishKind fish_KINDS[];
 extern const size_t fish_MANY;
+const char *fish_stuff_name(const FishKind *k, FishStuff s);  // a jellyfish's bell is of another stuff than fins are
 const FishKind *fish_kind(Text name);                       // NULL for none
 RFish fish_usual(const FishKind *k);
 
@@ -79,3 +79,5 @@ RStuffs fish_stuffs(Mem *m, const RFish *r, RSpan span);                        
 bool shoal_make(Mem *m, const RFishPiece *p, unsigned threads, Mesh *out, const char **why);
 RTextMats shoal_mats(Mem *m, const RFishPiece *p);                                   // the paint of all of it, called "Shoal"
 RStuffs shoal_stuffs(Mem *m, const RFishPiece *p, RSpan span);
+RSwims shoal_swims(const RFishPiece *p);                                             // the numbers its material moves it by
+V3 shoal_point(const RSwims *w, V3 p, float place, float which, float own, float wing, double t);     // and where a point is then, for a test and a picture of it

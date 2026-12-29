@@ -181,7 +181,7 @@ static uint32_t skin_point(const Laying *l, float t, size_t column, bool lower, 
 /// Its rows from the lips' corner to the tail, close where something is to be seen.
 static Floats rows_behind(const Laying *l) {
     const Fish *f = l->f; const FishKind *k = f->k; Mem *m = f->m; Floats o = {0}; const float from = l->mouth ? k->mouth[0] : 0.f;
-    const size_t many = f->plain ? place((double)(7.f * f->fine)) + 5 : part_many(f, 44.f, 12);
+    const size_t many = f->plain ? place((double)(7.f * f->fine)) + (f->fine < 0.18f ? 3 : f->fine < 0.3f ? 4 : 5) : part_many(f, 44.f, 12);
     for (size_t i = 0; i <= many; i++) { const float s = (float)i / (float)many; PUSH(m, o, from + (1.f - from) * (0.62f * s + 0.38f * powf(s, 1.7f))); }
     float keep[24]; size_t n = 0;
     if (l->lids) { keep[n++] = k->gill - 0.078f; keep[n++] = k->gill - 0.012f; keep[n++] = k->gill; keep[n++] = k->gill + 0.0022f; keep[n++] = k->gill + 0.018f; }
@@ -247,7 +247,8 @@ static void toothed(const Laying *l, const V3s *lip, const Floats *high, bool lo
                 if (go == 25) { room_ = false; break; }
                 q = add(q, mul(back, 0.12f * k->tooth)); X(q) = mostf(X(q), 0.001f);
             }
-            if (!room_) break;
+            // The first pair always is, as small as it must be: a stuff that a kind has is never without a mesh.
+            if (!room_) { if (i || row) break; tall *= 0.3f; }
             const float over = X(q) / mostf(X(p), 1e-4f); rise = lower ? 0.f : AT(*high, at) * (1.f - over * over * over * over);
             Z(q) += lower ? -sunk : sunk;
             if (side) X(q) = -X(q), X(w) = -X(w), X(e) = -X(e);
@@ -338,7 +339,7 @@ static void mouthed(const Laying *l, const Ids *ring) {
     toothed(l, &lips[0], &highs, false); toothed(l, &lips[1], &highs, true); combed(l, &lips[0], &chin);
 }
 static void skinned(Fish *f) {
-    const FishKind *k = f->k; Laying l = {.f = f, .half = f->plain ? place((double)(1.f * f->fine)) + 4 : part_many(f, 28.f, 7), .mouth = !f->plain && k->mouth[0] > 0.f, .head = part_named(f, "head")};
+    const FishKind *k = f->k; Laying l = {.f = f, .half = f->plain ? place((double)(1.f * f->fine)) + (f->fine < 0.18f ? 2 : f->fine < 0.3f ? 3 : 4) : part_many(f, 28.f, 7), .mouth = !f->plain && k->mouth[0] > 0.f, .head = part_named(f, "head")};
     l.front = !(k->mouth[4] > 0.012f); l.lids = !f->plain && k->gill > 0.f && !(k->slits > 0.f);
     l.jm = l.mouth ? (size_t)roundf(0.36f * (float)l.half) : l.half / 2;
     if (l.mouth) l.jaw = part_named(f, "jaw");
@@ -436,7 +437,7 @@ static void finned(Fish *f, const FishFin *fin) {
     for (size_t i = 0; i < COUNT(fin->ray); i++) longest = mostf(longest, fin->ray[i].long_);
     const float wide_ = st.paired || !tail ? st.wide : 0.1f; const size_t rays = fin->many > 1 ? place((double)fin->many) : 0;
     // Two columns a ray where they show, so that its rim can be scalloped; a wing is as fine as its shape wants.
-    const bool shows = !fin->flesh && !f->plain && f->fine > 0.7f; const size_t across = f->plain ? (tail ? 4 : 2) : shows ? (rays * 2 < 120 ? rays * 2 : 120) : part_many(f, tail ? 16.f : wide_ > 0.4f ? 30.f : 11.f, 4), out = f->plain ? 1 : part_many(f, longest > 0.12f ? 11.f : 7.f, 2);
+    const bool shows = !fin->flesh && !f->plain && f->fine > 0.7f; const size_t across = f->plain ? (tail ? 4 : 2) / (f->fine < 0.3f ? 2 : 1) : shows ? (rays * 2 < 120 ? rays * 2 : 120) : part_many(f, tail ? 16.f : wide_ > 0.4f ? 30.f : 11.f, 4), out = f->plain ? 1 : part_many(f, longest > 0.12f ? 11.f : 7.f, 2);
     const float thick = fin->thick * (fin->flesh ? 1.f : 0.75f) * (f->plain ? 0.7f : 1.f); size_t low = 0, high = 0, first = 0, second = 0; const size_t wing = !st.paired ? 0 : part_named(f, fin_bone(f, fin, 0)), wrist = jointed(fin) ? part_named(f, fin_bone(f, fin, 1)) : wing; (void)low; (void)high;
     if (tail) first = part_named(f, "tail_01"), second = part_named(f, "tail_02");
     Leaves g = {0};

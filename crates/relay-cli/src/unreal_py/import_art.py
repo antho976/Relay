@@ -501,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -646,7 +646,7 @@ def our_parent(way=""):
     edit.connect_material_property(normal[0], normal[1], P.MP_NORMAL)
     edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
     edit.connect_material_property(face, "", P.MP_BASE_COLOR)
-    matte = special_ways(m, way, new, number, link, product, face, orm, tiled)
+    matte = special_ways(m, way, new, number, link, product, face, orm, tiled, normal)
     if matte is not face:
         edit.connect_material_property(matte, "", P.MP_BASE_COLOR)
     return compiled(m, name, way, make)
@@ -697,7 +697,7 @@ def custom_pins(m, new, link, *nodes):
     edit.connect_material_property(bundle, "", P.MP_MATERIAL_ATTRIBUTES)
 
 
-def special_ways(m, way, new, number, link, product, face, orm, uv):
+def special_ways(m, way, new, number, link, product, face, orm, uv, normal):
     """How the light is worked out for a material that is more than a surface, and the pins only it has. Gives the
     colour of its matte part: `face`, or that with what lies on it or goes through it."""
     M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
@@ -789,6 +789,8 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         custom_pins(m, new, link, number("Coat", 1.0, 1700), number("CoatRoughness", 0.04, 1850))
     elif way == "Cloth":
         return nap(face, [0.6] * 3)
+    elif way == "Shoal":
+        return product(face, "", swim(Graph(m, "M_Art_Shoal", new, link), normal), "", 1700)
     elif way == "Hair":
         # Strips with a picture of hairs on them: two shines along each hair, light through it. This way of shading reads
         # pins as other things: the normal is which way a hair runs, to its root, and metal is how light strays in it.
@@ -1007,7 +1009,7 @@ def instance(material, folder, body, path=None):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
-            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Shoal": "moved by its own material", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     # So with a picture that was gone while it was loaded: it shows the engine's own white, also once the picture is back.

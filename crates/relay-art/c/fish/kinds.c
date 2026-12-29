@@ -2,9 +2,9 @@
 // to where the tail fin begins, as such a fish lies on a measuring board.
 #include "fish/work.h"
 
-const char *fish_stuff_name(FishStuff s) {
+const char *fish_stuff_name(const FishKind *k, FishStuff s) {
     switch (s) {
-        case FISH_SKIN: return "Skin"; case FISH_FIN: return "Fin"; case FISH_EYE: return "Eye"; case FISH_MOUTH: return "Mouth"; case FISH_TEETH: return "Teeth"; case FISH_STUFFS: break;
+        case FISH_SKIN: return "FishSkin"; case FISH_FIN: return k->build == FISH_BELL ? "Bell" : "Fin"; case FISH_EYE: return "Eye"; case FISH_MOUTH: return "Mouth"; case FISH_TEETH: return "Teeth"; case FISH_STUFFS: break;
     }
     give_up("a fish: no such stuff");
 }

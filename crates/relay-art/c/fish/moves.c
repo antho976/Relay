@@ -275,15 +275,18 @@ static void framed(void *of, Mem *work, size_t i, Quat *r, V3 *t) {
     f.q = f.u * c->beats;
     switch (c->k->build) { case FISH_FINNED: finned(&f); break; case FISH_DISC: disced(&f); break; case FISH_ARMED: armed(&f); break; case FISH_BELL: belled(&f); break; }
 }
+/// What is small beats fast: about as those who counted them have it, over all sizes.
+float moves_beats(const FishKind *k, float size, bool crawl) {
+    if (k->build == FISH_DISC) return !strcmp(k->name, "manta") ? 0.75f * powf(size, -0.45f) : 1.35f * powf(size, -0.45f);
+    if (k->build == FISH_BELL) return 0.42f * powf(size, -0.5f);
+    if (k->build == FISH_ARMED) return crawl ? 0.45f : 0.7f * powf(size, -0.4f);
+    return 1.45f * powf(size, -0.62f);
+}
 MechMoved fish_moved(Mem *m, const RFish *r, const FishBuilt *b, const char *what, const MechAsk *ask, double turn, double fps) {
     const FishKind *k = fish_kind(r->kind); MechMoved out = {0};
     if (!k || !does(k, what)) give_up("a fish: it does no such thing");
     const float size = b->size; const bool idle = !strcmp(what, "idle"), fast = !strcmp(what, "fast"), cruise = !strcmp(what, "cruise"), crawl = !strcmp(what, "crawl"), once = !(idle || fast || cruise || crawl);
-    // What is small beats fast: about as those who counted them have it, over all sizes.
-    float often = 1.45f * powf(size, -0.62f);
-    if (k->build == FISH_DISC) often = !strcmp(k->name, "manta") ? 0.75f * powf(size, -0.45f) : 1.35f * powf(size, -0.45f);
-    if (k->build == FISH_BELL) often = 0.42f * powf(size, -0.5f);
-    if (k->build == FISH_ARMED) often = crawl ? 0.45f : 0.7f * powf(size, -0.4f);
+    const float often = moves_beats(k, size, crawl);
     const float usual = often * k->stride * size * (crawl ? 0.55f : 1.f), speed = ask->has_speed ? (float)ask->speed : usual * (fast ? 2.4f : idle ? 0.f : once ? 1.6f : 1.f);
     // Faster is above all more beats, and a little wider ones.
     const float rate = idle ? often * 0.45f : often * powf(mostf(speed / mostf(usual, 1e-6f), 0.05f), 0.85f), slow_ = sqrtf(size / (float)k->long_), own = powf((float)k->long_, 0.30f);

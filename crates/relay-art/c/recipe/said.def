@@ -904,6 +904,19 @@ OPT(RU8Opt, uint8_t)
 OPT(RBoolOpt, bool)
 OPT(RLeafageOpt, RLeafage)
 
+// What moves each fish of a shoal, no Rust has it (c/fish/shoal.c). Four marks of a point say where on its fish it is (along it, its fish's own moment,
+// another number of that fish, out on a wing). beat: a second; waves: along one; out: how far its line swings at the snout, in the middle and at the
+// tail, metres; wing: its wings' tips; long_: metres; around: radians a second they go round, 0 for straight on; drift: metres each wanders; up: it swings up and down.
+STRUCT(RSwims, "Swims",
+    F(double, beat, 0)
+    F(double, waves, 0)
+    F(D3, out, 0)
+    F(double, wing, 0)
+    F(double, long_, 0)
+    F(double, around, 0)
+    F(double, drift, 0)
+    F(bool, up, 0))
+MAY(RSwimsMay, RSwims)
 // src/tex/stuff.rs
 // `material("Veil", like="veil", sheer=.6)`.
 STRUCT(RStuff, "Stuff",
@@ -940,6 +953,8 @@ STRUCT(RStuff, "Stuff",
     F(bool, marks, ANY)
     // The leaves that wear it, whose picture it has.
     F(RLeafageOpt, leaf, ANY)
+    // Many fish in one mesh, which it moves.
+    F(RSwimsMay, swims, ANY)
     F(RSpan, span, OUT))
 
 // src/tex/field.rs

@@ -112,6 +112,8 @@ static bool keeps(const ROp *o) {
         case OP_WRAP: return kept(&o->wrap.of);
         case OP_FIT: return kept(&o->fit.of);
         case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF;
+        // All of a shoal wear one picture.
+        case OP_FISH: return o->fish.shoal != NULL;
         default: return false;
     }
 }

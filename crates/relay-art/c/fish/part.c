@@ -65,7 +65,7 @@ Hang part_chain(const size_t *bones, const float *starts, size_t n, float t) {
     }
     return part_hung(bones, by, n);
 }
-size_t part_many(const Fish *f, float n, size_t low) { size_t k = place((double)roundf(n * f->fine)); return k > low ? k : low; }
+size_t part_many(const Fish *f, float n, size_t low) { if (f->plain) low = low > 5 ? low * 3 / 5 : 3; size_t k = place((double)roundf(n * f->fine)); return k > low ? k : low; }
 
 void part_shell(Fish *f, FishStuff s, const Leaves *g, size_t n, size_t m) {
     const size_t w = m + 1; Ids id[2] = {{0}, {0}};
@@ -81,6 +81,8 @@ void part_shell(Fish *f, FishStuff s, const Leaves *g, size_t n, size_t m) {
         FOUR(ID(0, i, j), ID(0, i + 1, j), ID(0, i + 1, j + 1), ID(0, i, j + 1));
         FOUR(ID(1, i, j + 1), ID(1, i + 1, j + 1), ID(1, i + 1, j), ID(1, i, j));
     }
+    // A thin rim that nobody sees from where such a shoal is seen.
+    if (f->plain && f->fine < 0.3f) return;
     for (size_t i = 0; i < n; i++) { FOUR(ID(0, i + 1, 0), ID(0, i, 0), ID(1, i, 0), ID(1, i + 1, 0)); FOUR(ID(0, i, m), ID(0, i + 1, m), ID(1, i + 1, m), ID(1, i, m)); }
     for (size_t j = 0; j < m; j++) { FOUR(ID(0, n, j + 1), ID(0, n, j), ID(1, n, j), ID(1, n, j + 1)); FOUR(ID(0, 0, j), ID(0, 0, j + 1), ID(1, 0, j + 1), ID(1, 0, j)); }
 #undef ID
@@ -118,7 +120,9 @@ void part_tube(Fish *f, FishStuff s, const Knots *l, size_t sides, V3 up, float 
 }
 
 void part_eye(Fish *f, V3 at, V3 way, float r, float most_, const Hang *on) {
-    const size_t sides = f->plain ? 6 : part_many(f, 26.f, 12), rows = f->plain ? 2 : part_many(f, 8.f, 5);
+    // One of a thousand and more has none that anybody could see.
+    if (f->plain && f->fine < 0.18f) return;
+    const size_t sides = f->plain ? (f->fine < 0.3f ? 5 : 7) : part_many(f, 26.f, 12), rows = f->plain ? (f->fine < 0.3f ? 1 : 2) : part_many(f, 8.f, 5);
     V3 z = unit(way), x = unit(cross(v3(0.f, 0.f, 1.f), z)), y = cross(z, x);
     // From the middle of what it sees by to a little under the lids, where it is .8 off; what is under the skin is shut flat.
     const uint32_t pole = part_point(f, FISH_EYE, add(at, mul(z, r)), (Told){{[SEA_EYE] = 0.f}}, on);
