@@ -3,6 +3,7 @@
 #include "look/in.h"
 #include "paint/bake.h"
 #include "tex/noise.h"
+void guise_onto_tangents(Mem *m, Mesh *io, V4s *out);
 
 #define FLAT ((Wrap){{0, 0, 0}})
 LIST(Lab, Labs);
@@ -67,7 +68,7 @@ typedef struct {
     size_t side; const Labs *calm, *wide;
     const Mips *color, *normal, *orm, *glow; size_t lc, ln, lo, lg;       // which copy of each is as large as what is painted
     const Model *model; const Ids *faces; const Small *dark, *edge, *deep; const Flags *crease;      // NULL: a picture that repeats
-    float metres, large, low, high, ink; bool body;
+    float metres, large, low, high, ink; bool body, leaf;
     double across;
     uint8_t *c, *n, *o, *g; unsigned channels;
 } Redoing;
@@ -100,8 +101,14 @@ static void over_rows(void *of, size_t from, size_t to) {
             V3 fr[3];
             bake_frame(q->model, f, q->side, (float)x + .5f, (float)y + .5f, fr);
             p = s.p; plain = s.n;
-            n = unit(add(add(mul(fr[0], t.c[0]), mul(fr[1], t.c[1])), mul(fr[2], t.c[2])));
-            dark = small_at(q->dark, u, v); edge = small_at(q->edge, u, v); deep = small_at(q->deep, u, v);
+            n = !nm ? plain : unit(add(add(mul(fr[0], t.c[0]), mul(fr[1], t.c[1])), mul(fr[2], t.c[2])));
+            // A little of it lies on everything that has a neighbour: only what is more than that is shade.
+            dark = withinf((1.f - small_at(q->dark, u, v) - .45f) / .55f, 0.f, 1.f); edge = small_at(q->edge, u, v); deep = small_at(q->deep, u, v);
+            // What sees nothing but the inside of its own thing is never seen, or it is a sheet that lies the wrong way round: then it is the outside.
+            if (small_at(q->dark, u, v) < .06f) { dark = deep = 0.f; n = plain = mul(plain, -1.f); }
+            deep = withinf((deep - .35f) / .65f, 0.f, 1.f);
+            // A leaf's shade is its crown's, not that of the leaf beside it.
+            if (q->leaf) { dark = edge = deep = 0.f; n = plain; }
             up = (p.c[2] - q->low) / mostf(q->high - q->low, 1e-4f);
             if (q->is == GUISE_TOON) {
                 const Mesh *mesh = q->model->mesh;
@@ -125,7 +132,7 @@ static void over_rows(void *of, size_t from, size_t to) {
             if (metal > .5f) lab.l = lab.l * .9f + .05f + .10f * smoothstep((n.c[2] + .1f) * 3.f);
             lab.l = withinf(lab.l * 1.03f, 0.f, .97f);
             // Shade is laid flat too: there, or not.
-            const float in = smoothstep(((q->body ? .45f : .38f) - (1.f - mostf(dark, .8f * deep))) * -7.f);
+            const float in = smoothstep(((q->body ? .45f : .38f) - (1.f - mostf(dark, .8f * deep))) * 7.f);
             lab.l *= 1.f - .22f * in; lab.b -= .012f * in;
             if (line < HUGE_VALF) { const float w = q->ink * .5f, on = 1.f - smoothstep((line / mostf(w, q->metres) - .75f) / .5f); lab.l *= 1.f - .78f * on; lab.a *= 1.f - .6f * on; lab.b *= 1.f - .6f * on; }
             rough = .9f; metal = 0.f;
@@ -137,7 +144,8 @@ static void over_rows(void *of, size_t from, size_t to) {
             const V3 k = v3((dot(p, b) + .25f * s * .06f * bend) / (s * .013f), dot(p, w) / (s * .075f) + bend, dot(p, plain) / (s * .03f));
             const float stroke = noise_smooth(k, 62, FLAT) - .5f, broad = noise_smooth(mul(k, .36f), 63, FLAT) - .5f;
             lab = guise_hue_drawn(q->h, lab, .7f);
-            const float strong = 1.24f;
+            const float strong = q->leaf ? 1.5f : 1.24f;
+            if (q->leaf) lab.l = lab.l * .92f + .10f;
             lab.a *= strong; lab.b *= strong;
             lab.l += grain * (.050f * stroke + .055f * broad);
             lab.a += grain * .008f * broad; lab.b += grain * .014f * broad;
@@ -146,8 +154,8 @@ static void over_rows(void *of, size_t from, size_t to) {
             lab.l *= 1.f + (q->body ? .10f : .16f) * flat + .42f * withinf(lit - flat, -.6f, .6f);
             if (q->model) { lab.l *= .90f + .13f * withinf(up, 0.f, 1.f); lab.b += .010f * (up - .5f); }
             // Shade is a colour, not less light: cool and rich.
-            const float in = withinf(.85f * dark + .55f * (1.f - shade) + .60f * deep, 0.f, 1.f);
-            lab.l *= 1.f - .46f * in; lab.a = lab.a * (1.f + .12f * in) + .006f * in; lab.b = lab.b * (1.f - .10f * in) - .026f * in;
+            const float in = 1.f - (1.f - .65f * dark) * (1.f - .40f * (1.f - shade)) * (1.f - .35f * deep);
+            lab.l *= 1.f - .46f * in; lab.a = lab.a * (1.f + .06f * in) + .003f * in; lab.b = lab.b * (1.f - .10f * in) - .014f * in;
             // And edges are picked out by hand, so not everywhere as much.
             const float ragged = .55f + .9f * noise_smooth(mul(p, 1.f / (s * .035f)), 64, FLAT), on = smoothstep((edge * ragged - .28f) * 2.6f) * (q->body ? .25f : 1.f);
             lab.l += on * (metal > .5f ? .24f : .15f); lab.b += .012f * on;
@@ -156,7 +164,8 @@ static void over_rows(void *of, size_t from, size_t to) {
                 const float sky = smoothstep((n.c[2] - .05f) * 2.2f), foot = smoothstep((-n.c[2] - .35f) * 2.f);
                 lab.l = lab.l * (.72f + .42f * sky + .16f * foot) + .05f * sky; lab.b -= .012f * sky;
             }
-            lab.l = withinf(.045f + 1.06f * lab.l, .05f, .97f);
+            // Nothing in a painting is as dark as life: its depths still have a colour.
+            lab.l = withinf(.06f + 1.02f * lab.l, .08f, .97f);
             rough = rough + (.80f - rough) * (metal > .5f ? .55f : .70f); metal *= .35f;
         }
         const V3 c = guise_hue_light(lab);
@@ -213,6 +222,29 @@ static size_t wanted(const RGuise *look, GuiseIs is, size_t had) {
     return to < had ? to : had;
 }
 
+static bool own_color(const Mesh *m, uint32_t f) { const Layer *t = mesh_layer(m, "tint"); return t && t->data.kind == OF_V3 && len(AT(t->data.v3, f)) > 0.f; }
+// ---- what has no picture: most of a house, a bough, a rock is of one stuff a part. Here it is given one, to be painted like the others
+typedef struct { const Mesh *mesh; const Skin *s; const Model *model; const Ids *faces; const Layer *tint; size_t side; uint8_t *c, *o; } Plain;
+static void plain_rows(void *of, size_t from, size_t to) {
+    const Plain *q = of;
+    for (size_t y = from; y < to; y++) for (size_t x = 0; x < q->side; x++) {
+        const size_t at = y * q->side + x;
+        const uint32_t f = AT(*q->faces, at);
+        uint8_t *c = q->c + at * 4, *o = q->o + at * 4;
+        c[0] = c[1] = c[2] = 128; c[3] = 255;
+        o[0] = 255; o[1] = 200; o[2] = 0; o[3] = 255;
+        if (f == UINT32_MAX) continue;
+        const Spot spot = bake_spot(q->model, f, q->side, (float)x + .5f, (float)y + .5f, true, NULL);
+        const Tri3 t = guise_tone_tri(q->mesh, f);
+        Tone tone = {.rough = .8f, .shade = 1.f};
+        const V3 own = q->tint ? AT(q->tint->data.v3, f) : v3(0.f, 0.f, 0.f);
+        if (len(own) > 0.f) tone.color = own; else tone = guise_tone_at(q->s, f, guise_tone_share(spot.p, &t), 0.f);
+        for (int k = 0; k < 3; k++) c[k] = byte(guise_hue_srgb(SPOT(tone.color.c, k)));
+        o[0] = byte(tone.shade); o[1] = byte(tone.rough); o[2] = byte(tone.metal);
+    }
+}
+static void painted_plain(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, Redoing q, float large, unsigned threads);
+
 void guise_paint_over(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
     const GuiseIs is = guise_is(look);
     Mesh *mesh = &out->mesh;
@@ -229,7 +261,7 @@ void guise_paint_over(Mem *m, const RGuise *look, const Guised *g, const Skin *s
         SIZED(&own, on, n);
         FILL(on, 0);
         size_t any = 0;
-        for (uint32_t f = 0; f < n; f++) { const uint32_t k = guise_tone_slot(s, f); if (k < g->mats.n && !strcmp(g->mats.p[k], o.material)) { on.p[f] = 1; set = &s->slots.p[k]; any++; } }
+        for (uint32_t f = 0; f < n; f++) { const uint32_t k = guise_tone_slot(s, f); if (k < g->mats.n && !strcmp(g->mats.p[k], o.material) && !own_color(mesh, f)) { on.p[f] = 1; set = &s->slots.p[k]; any++; } }
         Layout l;
         Wrong w;
         if (!any || !set->pic[GUISE_COLOR].n) { PUSH(m, out->sheets, o); mem_close(&own); continue; }
@@ -267,11 +299,84 @@ void guise_paint_over(Mem *m, const RGuise *look, const Guised *g, const Skin *s
             }
         }
         q.model = &model; q.faces = &faces; q.dark = &seen.p[0].small; q.edge = &seen.p[1].small; q.deep = &seen.p[2].small; q.crease = &crease;
+        q.leaf = set->is == SLOT_LEAF;
         q.metres = 1.f / mostf(l.said.density, 1e-6f);
         painted_set(m, set, &o, side, q, holes, false, threads);
         PUSH(m, out->sheets, o);
         mem_close(&own);
     }
+    const Redoing q = {.is = is, .h = h, .large = hand, .low = box.lo.c[2], .high = box.hi.c[2], .ink = mostf((float)look->ink, .002f), .body = g->hangs.n > 0, .across = (double)hand};
+    painted_plain(m, look, g, s, h, out, q, large, threads);
+}
+static void painted_plain(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, Redoing q, float large, unsigned threads) {
+    (void)h;
+    Mesh *mesh = &out->mesh;
+    const size_t n = faces_of(mesh);
+    const Layer *mats = mesh_layer(mesh, "mat");
+    Mem own;
+    mem_open(&own);
+    Flags on = {0};
+    SIZED(&own, on, n);
+    size_t any = 0;
+    double area = 0.;
+    for (uint32_t f = 0; f < n; f++) {
+        const uint32_t k = mats ? AT(mats->data.u32, f) : 0;
+        const Slot *x = k < s->slots.n ? &s->slots.p[k] : NULL;
+        // What is seen through, glows or is water keeps its stuff: that is more than a colour.
+        on.p[f] = own_color(mesh, f) || (x && x->is == SLOT_SOLID && !x->pictured && !x->inked && !(x->stuff && x->stuff->cut.is) && len(x->plain.glow) < .05f);
+        any += on.p[f];
+        if (on.p[f]) area += (double)len(face_way(mesh, f)) * .5;
+    }
+    if (!any) { mem_close(&own); return; }
+    // About a hundred pixels a metre: strokes are broad.
+    size_t side = look->size;
+    if (!side) { side = 256; while (side < 2048 && (double)(side * side) * .55 < area * (large > 3.f ? 110. * 110. : 260. * 260.)) side *= 2; }
+    const Layout l = uv_unwrap(&own, mesh, on, (UvAsk){(uint32_t)side, 3}, (Floats){0}, threads);
+    Data uv = {.kind = OF_V2}, mat = {.kind = OF_U32};
+    uv.v2 = (V2s){0}; mat.u32 = (Ids){0};
+    const Layer *had = mesh_layer(mesh, "uv");
+    SIZED(m, uv.v2, n * 3);
+    SIZED(m, mat.u32, n);
+    const char *name = guise_say(m, "M_%s_Painted", !strncmp(g->name, "SM_", 3) || !strncmp(g->name, "SK_", 3) ? g->name + 3 : g->name);
+    for (size_t f = 0; f < n; f++) {
+        mat.u32.p[f] = on.p[f] ? (uint32_t)out->mats.n : mats ? AT(mats->data.u32, f) : 0;
+        for (size_t k = 0; k < 3; k++) uv.v2.p[f * 3 + k] = on.p[f] ? AT(l.uv, f * 3 + k) : had && had->data.kind == OF_V2 ? AT(had->data.v2, f * 3 + k) : (V2){{.5f, .5f}};
+    }
+    // Baked while the faces still are of what they were.
+    const V4s way = bake_tangents(&own, mesh, uv.v2);
+    const Model model = bake_model(&own, mesh, &l, way);
+    size_t twice;
+    const Ids faces = bake_raster(&own, &l, (uint32_t)side, 3, threads, &twice);
+    Bytes c = {0}, o = {0};
+    SIZED(&own, c, side * side * 4);
+    SIZED(&own, o, side * side * 4);
+    const Layer *tint = mesh_layer(mesh, "tint");
+    Plain p = {mesh, s, &model, &faces, tint, side, c.p, o.p};
+    share(side, 8, threads, plain_rows, &p);
+    Slot set = {.pictured = true};
+    set.pic[GUISE_COLOR] = (Mips){.c = {{side, c.p}}, .n = 1};
+    set.pic[GUISE_ORM] = (Mips){.c = {{side, o.p}}, .n = 1};
+    Fields want = {0};
+    PUSH(&own, want, ((Field){.is = F_AO, .a = (double)q.large * .20}));
+    PUSH(&own, want, ((Field){.is = F_EDGE, .a = (double)q.large * .012}));
+    PUSH(&own, want, ((Field){.is = F_CAVITY, .a = (double)q.large * .022}));
+    const Probes seen = bake_probes(&own, &model, NULL, want, side > 1024 ? 1024 : (uint32_t)side, threads);
+    Flags crease = {0};
+    SIZED(&own, crease, n * 3);
+    FILL(crease, 0);
+    q.model = &model; q.faces = &faces; q.dark = &seen.p[0].small; q.edge = &seen.p[1].small; q.deep = &seen.p[2].small; q.crease = &crease;
+    q.metres = 1.f / mostf(l.said.density, 1e-6f);
+    GuiseSheet sheet = {.material = name};
+    painted_set(m, &set, &sheet, side, q, false, false, threads);
+    if (!mesh_set(m, mesh, "uv", BY_CORNER, &uv) || !mesh_set(m, mesh, "mat", BY_FACE, &mat)) give_up("a place in a new picture");
+    PUSH(m, out->mats, name);
+    PUSH(m, out->sheets, sheet);
+    guise_onto_tangents(m, mesh, NULL);
+    // Its marks are in the picture now.
+    size_t left = 0;
+    for (size_t i = 0; i < mesh->layers.n; i++) if (strcmp(mesh->layers.p[i].name, "tint") && strcmp(mesh->layers.p[i].name, "bit")) mesh->layers.p[left++] = mesh->layers.p[i];
+    mesh->layers.n = left;
+    mem_close(&own);
 }
 
 const char *guise_tile(Mem *m, const RGuise *look, GuiseSheet *io, double metres, unsigned threads) {

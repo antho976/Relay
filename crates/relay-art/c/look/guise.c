@@ -82,6 +82,30 @@ static void slotted(Mem *m, const Skin *s, Mesh *io) {
     FILL(d.u32, to);
     if (!mesh_set(m, io, "mat", BY_FACE, &d)) give_up("a material for each face that is not");
 }
+/// Materials that no face has any more.
+static void unused(Mem *m, Guised *io) {
+    const Layer *l = mesh_layer(&io->mesh, "mat");
+    if (!l) return;
+    Ids to = {0};
+    GuiseWords mats = {0};
+    SIZED(m, to, io->mats.n);
+    FILL(to, UINT32_MAX);
+    for (size_t f = 0; f < l->data.u32.n; f++) {
+        const uint32_t k = l->data.u32.p[f];
+        if (k >= to.n) return;
+        if (to.p[k] == UINT32_MAX) to.p[k] = 0;
+    }
+    for (size_t k = 0; k < to.n; k++) if (!to.p[k]) { to.p[k] = (uint32_t)mats.n; PUSH(m, mats, io->mats.p[k]); }
+    if (mats.n == io->mats.n) return;
+    for (size_t f = 0; f < l->data.u32.n; f++) l->data.u32.p[f] = AT(to, l->data.u32.p[f]);
+    size_t n = 0;
+    for (size_t i = 0; i < io->sheets.n; i++) for (size_t k = 0; k < mats.n; k++) if (!strcmp(mats.p[k], io->sheets.p[i].material)) { io->sheets.p[n++] = io->sheets.p[i]; break; }
+    io->sheets.n = n;
+    n = 0;
+    for (size_t i = 0; i < io->worn.n; i++) for (size_t k = 0; k < mats.n; k++) if (recipe_is(io->worn.p[i].name, mats.p[k])) { io->worn.p[n++] = io->worn.p[i]; break; }
+    io->worn.n = n;
+    io->mats = mats;
+}
 void guise_dressed(Mem *m, const RGuise *look, Guised *io) {
     const GuiseIs is = guise_is(look);
     if (is != GUISE_TOON && is != GUISE_RETRO) return;
@@ -102,10 +126,42 @@ size_t guise_shares(GuiseIs is, size_t tris, float out[4], bool *again) {
     for (float s = first; n < 3 && (float)tris * s > (*again ? 80.f : 150.f); s *= .42f) out[n++] = s;
     return n;
 }
+/// Closed pieces that face inward turned over: shade, lines and new forms all go by which side is out.
+static bool outward(Mem *m, const Guised *g, Mesh *out) {
+    if (g->hangs.n) return false;
+    Ids piece = {0};
+    const size_t n = faces_of(&g->mesh), many = guise_form_pieces(m, &g->mesh, &piece);
+    V3s mid = {0}, way = {0};
+    Floats area = {0};
+    Reals room = {0};
+    SIZED(m, mid, many); SIZED(m, way, many); SIZED(m, area, many); SIZED(m, room, many);
+    FILL(mid, v3(0.f, 0.f, 0.f)); FILL(way, v3(0.f, 0.f, 0.f)); FILL(area, 0.f); FILL(room, 0.);
+    for (uint32_t f = 0; f < n; f++) {
+        const uint32_t p = AT(piece, f);
+        const Tri3 t = guise_tone_tri(&g->mesh, f);
+        const V3 w = face_way(&g->mesh, f);
+        AT(mid, p) = add(AT(mid, p), mul(add(add(t.p[0], t.p[1]), t.p[2]), len(w) / 3.f));
+        AT(way, p) = add(AT(way, p), w);
+        AT(area, p) += len(w);
+    }
+    for (uint32_t f = 0; f < n; f++) { const uint32_t p = AT(piece, f); const Tri3 t = guise_tone_tri(&g->mesh, f); AT(room, p) += (double)dot(face_way(&g->mesh, f), sub(t.p[0], mul(AT(mid, p), 1.f / mostf(AT(area, p), 1e-20f)))); }
+    Flags in = {0}, rest = {0};
+    SIZED(m, in, n); SIZED(m, rest, n);
+    bool any = false;
+    for (size_t f = 0; f < n; f++) { const uint32_t p = AT(piece, f); in.p[f] = AT(room, p) < 0. && len(AT(way, p)) < .02f * AT(area, p); rest.p[f] = !in.p[f]; any |= in.p[f]; }
+    if (!any) return false;
+    *out = mesh_keep(m, &g->mesh, rest);
+    Mesh turned_ = mesh_keep(m, &g->mesh, in);
+    mesh_flip(m, &turned_);
+    mesh_add(m, out, &turned_);
+    return true;
+}
 const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_, const GuiseHelp *help, unsigned threads, Guised *out) {
     const GuiseIs is = guise_is(look);
     Mem own;
     mem_open(&own);
+    Guised now = *g;
+    if (outward(&own, g, &now.mesh)) g = &now;
     Skin s = guise_tone_skin(&own, g, help, true, threads);
     const Hues h = guise_hue_all(look);
     Box3 box;
@@ -138,6 +194,21 @@ const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_
         }
     } else {
         *out = copied(m, g);
+        if (is == GUISE_TOON && slots_of(&s, SLOT_LEAF)) {
+            // Leaves drawn one by one would be a scribble: a crown is a few round lumps with a line round them.
+            Flags keep = {0};
+            SIZED(&own, keep, faces_of(&g->mesh));
+            for (uint32_t f = 0; f < keep.n; f++) keep.p[f] = AT(s.slots, guise_tone_slot(&s, f)).is != SLOT_LEAF;
+            Mesh of = mesh_keep(m, &out->mesh, keep), lumps;
+            guise_leaf_clumps(m, &s, 0, 3, .20f, &lumps);
+            guise_leaf_fewer(m, &lumps, 3000);
+            guise_onto_normals(m, &lumps, 80.f);
+            mesh_add(m, &of, &lumps);
+            out->mesh = of;
+            now.mesh = of;
+            s = guise_tone_skin(&own, &now, help, false, threads);
+            g = &now;
+        }
         if (is == GUISE_CLAY) {
             Mesh of = out->mesh;
             GuiseWords mats = {0};
@@ -145,6 +216,7 @@ const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_
             out->mesh = of;
             guise_onto_pictures(m, look, g, &s, &h, out, threads);
         } else guise_paint_over(m, look, g, &s, &h, out, threads);
+        unused(m, out);
         const Layer *leafy = mesh_layer(&out->mesh, "normal");
         if (leafy && slots_of(&s, SLOT_LEAF)) guise_leaf_round(m, &s, &out->mesh);
     }

@@ -164,7 +164,13 @@ static void numbered(Mem *m, Mesh *io, uint32_t number) {
     if (!mesh_set(m, io, "bit", BY_FACE, &d)) give_up("a number for each face that is not");
 }
 
-typedef struct { Mem *m; const Mesh *of; const Parted *all; const Flags *tile; float off, crumb; Mesh *out; } Fewer;
+typedef struct { Mem *m; const Mesh *of; const Parted *all; const Flags *tile; float off, crumb; Mesh *out; bool grow; } Fewer;
+static bool shut(Mem *m, const Mesh *of) {
+    const EdgeMap e = edges_of(m, of, 1);
+    uint32_t two[2];
+    for (size_t i = 0; i < e.ends.n; i++) if (!edge_twins(&e, i, two)) return false;
+    return true;
+}
 static void fewer_some(void *of, size_t from, size_t to) {
     const Fewer *q = of;
     for (size_t i = from; i < to; i++) {
@@ -175,8 +181,17 @@ static void fewer_some(void *of, size_t from, size_t to) {
         mem_open(&own);
         const Mesh a = one_of(&own, q->of, q->all, i);
         Mesh b;
-        // One that is small beside how far off its points may be would come to nothing: it stays nearer to what it is.
-        if (faces_of(&a) <= 12 || !guise_form_near(&own, &a, leastf(q->off, seen_of(p) * .05f), &b)) b = a;
+        // One that is small or thin beside how far off its points may be would come to nothing, or gape where it meets the next.
+        double room = 0.;
+        for (size_t f = 0; f < faces_of(&a); f++) { const Tri3 t = guise_tone_tri(&a, (uint32_t)f); room += (double)dot(t.p[0], cross(t.p[1], t.p[2])) / 6.; }
+        // A strip that lies on something and has no back is as thin as can be.
+        const float thick = shut(&own, &a) ? 2.f * (float)fabs(room) / mostf(p->area, 1e-12f) : 0.f;
+        if (faces_of(&a) <= 12 || !guise_form_near(&own, &a, leastf(q->off, mostf(leastf(seen_of(p) * .05f, .28f * thick), q->off * (thick > 0.f ? .12f : .45f))), &b)) b = a;
+        if (q->grow && thick < 1.6f * q->off && thick < .15f * p->area / mostf(long_of(p), 1e-9f)) {
+            // A hoop, a strap, a nail's head stands out by less than its neighbours may have moved: it is drawn thicker, or it would sink in.
+            const V3s way = guise_form_ways(&own, &b);
+            for (size_t k = 0; k < b.at.n; k++) b.at.p[k] = add(b.at.p[k], mul(AT(way, k), q->off * .55f - .3f * thick));
+        }
         MEM_KEEP(q->m, &own, MEM_ROOT(b));
         q->out[i] = b;
     }
@@ -233,7 +248,7 @@ const char *guise_form_low(Mem *m, Skin *s, float most_, float crumb, float swel
     float off = large * .0045f;
     size_t sum = 0;
     for (int turn = 0; turn < 7; turn++) {
-        Fewer q = {m, &one, &all, &tile, off, leastf(crumb, .3f * widest), made.p};
+        Fewer q = {m, &one, &all, &tile, off, leastf(crumb, .3f * widest), made.p, !s->g->hangs.n};
         share(n, 1, threads, fewer_some, &q);
         sum = 0;
         for (size_t i = 0; i < n; i++) sum += faces_of(&made.p[i]);

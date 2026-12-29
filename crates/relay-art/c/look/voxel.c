@@ -186,7 +186,8 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
         FILL(dark, 0.f);
         for (size_t at = 0; at < in.in.n; at++) if (AT(in.in, at)) part.is.p[at] = SOLID_AT;
         if (!g->hangs.n) {
-            // One cube that stands out alone, or a hole of one, is chance: it lay so on the net.
+            // One cube that stands out alone, or a hole or slit of one, is chance: it lay so on the net.
+            for (int turn = 0; turn < 3; turn++) {
             Ids was = {0};
             SIZED(&own, was, part.is.n);
             copy(was.p, part.is.p, part.is.n * sizeof *was.p);
@@ -194,9 +195,11 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
             for (size_t at = 0; at < was.n; at++) {
                 const int64_t x = (int64_t)(at % in.n[0]), y = (int64_t)(at / in.n[0] % in.n[1]), z = (int64_t)(at / in.n[0] / in.n[1]);
                 int by = 0;
-                for (int k = 0; k < 6; k++) by += is_at(&before, x + SIDE[k][0], y + SIDE[k][1], z + SIDE[k][2]) != EMPTY;
+                bool full[6];
+                for (int k = 0; k < 6; k++) by += full[k] = is_at(&before, x + SIDE[k][0], y + SIDE[k][1], z + SIDE[k][2]) != EMPTY;
                 if (was.p[at] && by <= 1) part.is.p[at] = EMPTY;
-                if (!was.p[at] && by >= 4) { part.is.p[at] = SOLID_AT; }
+                if (!was.p[at] && (by >= 4 || (by == 3 && ((full[0] && full[1]) || (full[2] && full[3]) || (full[4] && full[5]))))) part.is.p[at] = SOLID_AT;
+            }
             }
             for (size_t at = 0; at < in.in.n; at++) AT(in.in, at) = part.is.p[at] != EMPTY;
         }

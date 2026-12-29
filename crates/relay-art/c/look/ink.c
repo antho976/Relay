@@ -16,6 +16,20 @@ void guise_inked(Mem *m, const RGuise *look, Guised *io, unsigned threads) {
         keep.p[f] = 1;
         for (size_t k = 0; k < io->worn.n; k++) if (recipe_is(io->worn.p[k].name, name) && (io->worn.p[k].sheer > .15 || io->worn.p[k].glass > .3 || io->worn.p[k].leaf.is || io->worn.p[k].cut.is)) keep.p[f] = 0;
     }
+    if (!io->hangs.n) {
+        // Bricks, tiles, twigs by the hundred: the wall, the roof and the bough have a line, and each of them the one in its picture.
+        Ids piece = {0};
+        const size_t many = guise_form_pieces(&own, &io->mesh, &piece);
+        Box3 all;
+        if (many > 90 && mesh_box(&io->mesh, &all)) {
+            LIST(Box3, Boxes);
+            Boxes b = {0};
+            SIZED(&own, b, many);
+            for (size_t i = 0; i < many; i++) b.p[i] = (Box3){{{HUGE_VALF, HUGE_VALF, HUGE_VALF}}, {{-HUGE_VALF, -HUGE_VALF, -HUGE_VALF}}};
+            for (size_t f = 0; f < n; f++) for (size_t k = 0; k < 3; k++) { Box3 *x = &AT(b, AT(piece, f)); const V3 p = AT(io->mesh.at, AT(io->mesh.corners, f * 3 + k)); x->lo = lower(x->lo, p); x->hi = upper(x->hi, p); }
+            for (size_t f = 0; f < n; f++) { const Box3 *x = &AT(b, AT(piece, f)); if (len(sub(x->hi, x->lo)) < .09f * len(sub(all.hi, all.lo))) keep.p[f] = 0; }
+        }
+    }
     // Points at one place go one way, whatever each wears: else the line opens at every seam.
     Mesh bare = mesh_of_tris(&own, io->mesh.at, (Tris){0});
     bare.from = io->mesh.from; bare.corners = io->mesh.corners;
@@ -35,8 +49,8 @@ void guise_inked(Mem *m, const RGuise *look, Guised *io, unsigned threads) {
     Box3 box;
     if (!mesh_box(&bare, &box)) { mem_close(&own); return; }
     const V3 d = sub(box.hi, box.lo);
-    // A line is as wide on all things; on one that is hardly larger than it, narrower.
-    const float wide = leastf((float)look->ink, .035f * len(d));
+    // A line is as wide on all things a hand can hold; on one that is hardly larger than it, narrower, and wider on a house: that is seen from farther off.
+    const float wide = leastf(mostf((float)look->ink, (io->hangs.n ? 0.f : .30f) * (float)look->ink * len(d)), .035f * len(d));
     V3s out = {0};
     SIZED(&own, out, bare.at.n);
     FILL(out, v3(0.f, 0.f, 0.f));

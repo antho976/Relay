@@ -145,7 +145,8 @@ static void swatch_some(void *of, size_t from, size_t to) {
             else {
                 static const float AT_[7][3] = {{.3334f, .3333f, .3333f}, {.6f, .2f, .2f}, {.2f, .6f, .2f}, {.2f, .2f, .6f}, {.45f, .45f, .1f}, {.45f, .1f, .45f}, {.1f, .45f, .45f}};
                 const V3 across = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])), face = unit(across);
-                const float wide = sqrtf(len(across));
+                // A long thin one looks at no more than it covers: a hoop has not the colour of its staves.
+                const float wide = mostf(len(across) / mostf(len(sub(t.p[1], t.p[0])), mostf(len(sub(t.p[2], t.p[1])), mostf(len(sub(t.p[0], t.p[2])), 1e-9f))), .25f * sqrtf(len(across)));
                 Lab one[7]; float w[7]; Tone tone[7]; size_t n = 0;
                 for (int k = 0; k < 7; k++) {
                     const float *a = SPOT(AT_, k);
@@ -256,7 +257,7 @@ static float bumps(const Painting *q, V3 p) {
         const float patch = noise_smooth(a, 5, FLAT), turn = 9.f * noise_smooth(mul(a, .7f), 8, FLAT);
         const V3 w = v3(cosf(turn), sinf(turn), .6f * cosf(turn * 1.7f));
         const float ridge = sinf(6.2831853f * (dot(p, w) / (q->large * .0042f) + 2.2f * noise_smooth(mul(a, 2.1f), 3, FLAT)));
-        return q->large * (.0004f * ridge * smoothstep((patch - .56f) * 6.f) + .0040f * (noise_smooth(mul(a, 2.2f), 21, FLAT) - .5f) + .0012f * (noise_smooth(mul(a, 7.f), 22, FLAT) - .5f));
+        return q->large * (.0004f * ridge * smoothstep((patch - .56f) * 6.f) + .0034f * (noise_smooth(mul(a, 1.3f), 21, FLAT) - .5f) + .0006f * (noise_smooth(mul(a, 7.f), 22, FLAT) - .5f));
     }
     // Fibres that lie every way.
     const V3 a = mul(p, 1.f / (q->large * .02f));
@@ -287,18 +288,30 @@ static void paint_rows(void *of, size_t from, size_t to) {
             const Tri3 t = guise_tone_tri(&q->g->mesh, g);
             const float wide = q->is == GUISE_RETRO ? q->metres * 1.4f : q->large * (q->is == GUISE_CLAY ? .035f : .022f);
             tone = guise_tone_at(q->s, g, guise_tone_share(there, &t), wide);
+            if (q->is == GUISE_RETRO) {
+                // So wide a pixel has a brick and its joint in it: the mean of four places, not whichever it hit.
+                V3 fr[3];
+                bake_frame(q->model, f, q->side, px, py, fr);
+                for (int k = 0; k < 4; k++) {
+                    uint32_t j;
+                    if (!looked(q->s, add(spot.p, add(mul(unit(fr[0]), q->metres * (k & 1 ? .3f : -.3f)), mul(unit(fr[1]), q->metres * (k & 2 ? .3f : -.3f)))), unit(face_way(q->to, f)), &j, &there)) continue;
+                    const Tri3 on = guise_tone_tri(&q->g->mesh, j);
+                    tone.color = add(tone.color, guise_tone_at(q->s, j, guise_tone_share(there, &on), wide).color);
+                    if (k == 3) tone.color = mul(tone.color, .2f);
+                }
+            }
             if (q->lump) tone.color = add(mul(tone.color, .3f), mul(AT(*q->lump, g), .7f));
         }
         const float u = px / (float)q->side, v = py / (float)q->side;
-        const float dark = q->dark ? small_at(q->dark, u, v) : 0.f, edge = q->edge ? small_at(q->edge, u, v) : 0.f;
+        const float dark = q->dark ? 1.f - small_at(q->dark, u, v) : 0.f, edge = q->edge ? small_at(q->edge, u, v) : 0.f;
         Lab lab = guise_hue_lab(tone.color);
         lab = guise_hue_drawn(q->h, lab, 1.f);
         float rough = tone.rough, metal = tone.metal;
         if (q->is == GUISE_CLAY) {
             // Clay comes in a few strong colours; a lump is of one, with a little of another left in it.
             const float speck = noise_smooth(mul(spot.p, 1.f / (q->large * .010f)), 77, FLAT) - .5f, streak = noise_smooth(mul(spot.p, 1.f / (q->large * .10f)), 78, FLAT) - .5f;
-            lab.a *= 1.5f; lab.b *= 1.5f;
-            lab.l = withinf(lab.l * .84f + .17f + .035f * speck + .05f * streak - .10f * dark * dark, .10f, .95f);
+            lab.a *= 1.3f; lab.b *= 1.3f;
+            lab.l = withinf(lab.l * .86f + .16f + .035f * speck + .05f * streak - .10f * dark * dark, .10f, .95f);
             rough = .62f + .12f * speck; metal = 0.f;
         } else if (q->is == GUISE_PAPER) {
             const float fibre = noise_smooth(v3(spot.p.c[0] / (q->large * .003f), spot.p.c[1] / (q->large * .012f), spot.p.c[2] / (q->large * .010f)), 79, FLAT) - .5f;
