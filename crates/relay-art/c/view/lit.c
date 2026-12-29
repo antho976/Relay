@@ -61,17 +61,45 @@ static inline void two_places(float at, size_t n, size_t out[2]) {
         out[more] = (size_t)(x < 0 ? x + (int64_t)n : x);
     }
 }
-static V3 mips_at(const Mips *all, V2 uv, size_t level) {
+/// Where a place lies among a picture's pixels: the four round it and how near it is to each. The pictures of a set are of one size: it is found once.
+typedef struct { size_t n, col[2], row[2]; float fx, fy; } Among;
+static V3 mips_at(const Mips *all, V2 uv, size_t level, Among *at) {
     const Square *s = &SPOT(all->of, level < all->n ? level : all->n - 1);
     const size_t n = s->n, by = s->by;
-    const float x = uv.c[0] * (float)n - 0.5f, y = (1.f - uv.c[1]) * (float)n - 0.5f, i = floorf(x), j = floorf(y), fx = x - i, fy = y - j;
-    size_t col[2], row[2];
-    two_places(i, n, col);
-    two_places(j, n, row);
-    const uint8_t *a = SPAN(s->p, (row[0] * n + col[0]) * by, 3), *b = SPAN(s->p, (row[0] * n + col[1]) * by, 3), *c = SPAN(s->p, (row[1] * n + col[0]) * by, 3), *d = SPAN(s->p, (row[1] * n + col[1]) * by, 3);
+    if (at->n != n) {
+        const float x = uv.c[0] * (float)n - 0.5f, y = (1.f - uv.c[1]) * (float)n - 0.5f, i = floorf(x), j = floorf(y);
+        *at = (Among){.n = n, .fx = x - i, .fy = y - j};
+        two_places(i, n, at->col);
+        two_places(j, n, at->row);
+    }
+    const float fx = at->fx, fy = at->fy;
+    const uint8_t *a = SPAN(s->p, (at->row[0] * n + at->col[0]) * by, 3), *b = SPAN(s->p, (at->row[0] * n + at->col[1]) * by, 3);
+    const uint8_t *c = SPAN(s->p, (at->row[1] * n + at->col[0]) * by, 3), *d = SPAN(s->p, (at->row[1] * n + at->col[1]) * by, 3);
     V3 out;
     for (int k = 0; k < 3; k++) out.c[k] = (((float)a[k] * (1.f - fx) + (float)b[k] * fx) * (1.f - fy) + ((float)c[k] * (1.f - fx) + (float)d[k] * fx) * fy) / 255.f;
     return out;
+}
+
+// ---- two curves quicker
+// `pow` is a tenth of a picture. Both curves are read off a table instead, near enough to tell in all but a few cases which number `pow` gives; there
+// it is asked. So the bits are its own.
+enum { LIGHTS = 512, SEENS = 4096 };
+/// `light`: of `paint_light`, its height and its slope at each step; `seen`: of the bent part of `paint_seen`, by the root of what is asked.
+typedef struct { double light[LIGHTS + 1][2]; float seen[SEENS + 2]; } Curves;
+static void curves_new(Curves *c) {
+    for (int i = 0; i <= LIGHTS; i++) { const double u = ((double)i / LIGHTS + 0.055) / 1.055, p = pow(u, 1.4); c->light[i][0] = p * u; c->light[i][1] = p * 2.4 / 1.055 / LIGHTS; }
+    for (int i = 0; i < SEENS + 2; i++) { const float t = (float)i / (float)SEENS; c->seen[i] = 1.055f * powf(t * t, 1.f / 2.4f) - 0.055f; }
+}
+/// `(float)paint_light((double)x)`
+static inline float to_light(const Curves *c, float x) {
+    if (!(x > 0.04045f && x < 1.f)) return (float)paint_light((double)x);
+    const double at = (double)x * LIGHTS;
+    const size_t i = (size_t)at;
+    const double *a = SPOT(c->light, i), *b = SPOT(c->light, i + 1), t = at - (double)i, rise = b[0] - a[0];
+    // A cubic by both ends and both slopes: within 1 part in 2 000 000 000.
+    const double y = a[0] + t * (a[1] + t * (3. * rise - 2. * a[1] - b[1] + t * (a[1] + b[1] - 2. * rise)));
+    const float low = (float)(y * (1. - 1e-9)), high = (float)(y * (1. + 1e-9));
+    return low == high ? low : (float)paint_light((double)x);
 }
 
 // ---- the studio
@@ -81,8 +109,9 @@ LIST(Worn, Worns);
 /// One of its materials. `stuff`: what it is beyond its pictures, where that is asked for; `odd`: a ray may go on through it.
 typedef struct { const Worn *worn; const ShotStuff *stuff; V3 base; bool odd; } Wearer;
 LIST(Wearer, Wearers);
-/// A soft light: which way it is, and past which angles from that it is all there or not at all.
-typedef struct { V3 way; float size, power, whole; } Soft;
+/// A soft light: which way it is, and by the cosine of the angle from that, from where on it is all there, and for the roughest of things past where
+/// there is none.
+typedef struct { V3 way; float size, power, whole, none; } Soft;
 typedef struct {
     const ShotOf *f;
     Wide tree;
@@ -95,6 +124,7 @@ typedef struct {
     const float *side;
     const uint32_t *mat;
     ShotShow show;
+    const Curves *curves;
     float lift, reach;                           // no ray from it to the light goes farther than `reach`
     V3 sun;
     Soft key[3], behind;                         // `behind`: behind the eye, whose way each ray gives
@@ -102,11 +132,12 @@ typedef struct {
 static const V3 KEY = {{-0.46f, -0.62f, 0.64f}};
 
 static inline float smooth(float t) { t = withinf(t, 0.f, 1.f); return t * t * (3.f - 2.f * t); }
-static Soft soft_of(V3 at, float size, float power) { return (Soft){unit(at), size, power, cosf(size) + 1e-4f}; }
+static Soft soft_of(V3 at, float size, float power) { return (Soft){unit(at), size, power, cosf(size) + 1e-4f, cosf(size + 0.06f + 1.1f) - 1e-4f}; }
 static float boxed(V3 d, float rough, const Soft *s) {
     const float at = withinf(dot(d, s->way), -1.f, 1.f), size = s->size, soft = 0.06f + rough * 1.1f, end = size + soft;
-    // Most ways are well past its end: a cosine is never less than 1 - x * x / 2.
-    if (at < 1.f - end * end * 0.5f - 1e-4f) return 0.f;
+    // Most ways are well past its end: a cosine is never less than these four terms of it.
+    const float x = end * end, past = rough == 1.f ? s->none : 1.f - x * (0.5f - x * (1.f / 24.f - x * (1.f / 720.f))) - 1e-4f;
+    if (at < past) return 0.f;
     const float on = at > s->whole ? 1.f : smooth(1.f - (acosf(at) - size) / soft);
     return s->power * on * (size * size) / (size * size + rough * rough * 0.6f);
 }
@@ -155,7 +186,11 @@ static const char *not_ours(const ShotOf *f) {
     return NULL;
 }
 /// Which of a picture's copies a place is looked up in, whose pixels lie so dense, where one of the view is `px` metres.
-static inline size_t level_of(float px, float dense) { return place((double)roundf(log2f(mostf(px * dense / 1.4f, 1.f)))); }
+static inline size_t level_of(float px, float dense) {
+    const float x = mostf(px * dense / 1.4f, 1.f);
+    // Mostly the first two: up to the root of two, and up to that of eight.
+    return x < 1.4142f ? 0 : x > 1.4143f && x < 2.8284f ? 1 : place((double)roundf(log2f(x)));
+}
 
 /// Its pictures and its tree, which are made side by side.
 typedef struct { Mem *m; Stage *s; unsigned threads; } Making;
@@ -186,7 +221,10 @@ static void make_some(void *of, size_t from, size_t to) {
 /// `px`: how many metres a pixel is where the view is widest.
 static void stage_of(Mem *m, const ShotOf *f, ShotShow show, float px, unsigned threads, Stage *s) {
     const Mesh *mesh = f->mesh;
-    *s = (Stage){.f = f, .show = show, .normal = way_layer(mesh, "normal"), .tangent = way_layer(mesh, "tangent"), .mat = whole_layer(mesh, "mat", BY_FACE), .sun = unit(KEY),
+    size_t cap = 0;
+    Curves *curves = mem_grow(m, NULL, &cap, 1, sizeof *curves);
+    curves_new(curves);
+    *s = (Stage){.f = f, .show = show, .curves = curves, .normal = way_layer(mesh, "normal"), .tangent = way_layer(mesh, "tangent"), .mat = whole_layer(mesh, "mat", BY_FACE), .sun = unit(KEY),
         .key = {soft_of(KEY, 0.42f, 3.4f), soft_of(v3(0.85f, 0.3f, 0.32f), 0.24f, 2.6f), soft_of(v3(0.1f, 0.9f, 0.5f), 0.3f, 0.9f)}, .behind = soft_of(KEY, 0.55f, 0.42f), .none = {.base = base_of("")}};
     const Layer *side = mesh_layer(mesh, "tangent_w"), *uv = mesh_layer(mesh, "uv");
     if (side && side->data.kind == OF_F32 && side->by == BY_CORNER && side->data.f32.n == mesh->corners.n) s->side = side->data.f32.p;
@@ -275,22 +313,23 @@ static bool spot_at(const Stage *s, const Hit *h, V3 from, V3 way, float px, boo
     }
     if (worn) {
         const size_t level = level_of(px, AT(s->dense, t));
+        Among at = {0};
         if (worn->color.n) {
-            base = mips_at(&worn->color, uv, level);
-            for (int k = 0; k < 3; k++) base.c[k] = (float)paint_light((double)base.c[k]);
+            base = mips_at(&worn->color, uv, level, &at);
+            for (int k = 0; k < 3; k++) base.c[k] = to_light(s->curves, base.c[k]);
         }
         if (worn->orm.n) {
-            V3 x = mips_at(&worn->orm, uv, level);
+            V3 x = mips_at(&worn->orm, uv, level, &at);
             ao = x.c[0];
             rough = mostf(x.c[1], 0.05f);
             metal = x.c[2];
         }
         if (worn->glow.n) {
-            V3 x = mips_at(&worn->glow, uv, level);
-            for (int k = 0; k < 3; k++) lit.c[k] = (float)paint_light((double)x.c[k]) * 2.f;
+            V3 x = mips_at(&worn->glow, uv, level, &at);
+            for (int k = 0; k < 3; k++) lit.c[k] = to_light(s->curves, x.c[k]) * 2.f;
         }
         if (worn->normal.n && s->tangent && s->side) {
-            V3 x = mips_at(&worn->normal, uv, level), tan = blend(s->tangent, t, q), bit = mul(cross(n, tan), s->side[t * 3]);
+            V3 x = mips_at(&worn->normal, uv, level, &at), tan = blend(s->tangent, t, q), bit = mul(cross(n, tan), s->side[t * 3]);
             for (int k = 0; k < 3; k++) x.c[k] = x.c[k] * 2.f - 1.f;
             n = add(add(mul(tan, x.c[0]), mul(bit, x.c[1])), mul(n, x.c[2]));
         }
@@ -336,7 +375,8 @@ static V3 light_of(const Stage *s, const Struck *o, float shade, V3 *gleams) {
     float a004 = leastf(fit[0] * fit[0], exp2f(-9.28f * nv)) * fit[0] + fit[1], sa = -1.04f * a004 + fit[2], sb = 1.04f * a004 + fit[3];
     Soft own_ = s->behind;
     own_.way = unit(add(eye, v3(0.f, 0.f, -0.25f)));
-    V3 spec = room(s, r, rough, &own_), above = room(s, n, 1.f, &own_);
+    // A whole metal gives nothing of what falls on it all round.
+    V3 spec = room(s, r, rough, &own_), above = metal == 1.f ? v3(0.f, 0.f, 0.f) : room(s, n, 1.f, &own_);
     float seen_ao = withinf(ao + (ao - 1.f) * (1.f - rough) * 0.3f, 0.f, 1.f);
     // The key's own glint (GGX).
     V3 half = unit(add(sun, eye));
@@ -380,9 +420,35 @@ static bool light_past(const Stage *s, Hit h, V3 from, V3 way, float px, V3 soft
     return true;
 }
 /// Straight for what is dark and middling, bent over for what is bright.
-static float film(float x) {
-    x = x * 0.92f;
-    return paint_seen(x < 0.6f ? x : 0.6f + 0.4f * (1.f - expf(-(x - 0.6f) / 0.4f)));
+static inline float bent(float x) { x = x * 0.92f; return x < 0.6f ? x : 0.6f + 0.4f * (1.f - expf(-(x - 0.6f) / 0.4f)); }
+static float film(float x) { return paint_seen(bent(x)); }
+/// The same within a millionth.
+static inline float film_near(const Curves *c, float x) {
+    x = bent(x);
+    if (!(x > 0.0031308f && x < 1.f)) return paint_seen(x);
+    const float at = sqrtf(x) * (float)SEENS;
+    const size_t i = (size_t)at;
+    const float a = SPOT(c->seen, i), b = SPOT(c->seen, i + 1);
+    return a + (b - a) * (at - (float)i);
+}
+/// A pixel of the light its four rays bring back. By the nearly right numbers where those are clear of the next byte, by the right ones elsewhere:
+/// one pixel in two hundred.
+static void pixel(const Curves *c, const V3 *light, const bool *is, uint8_t *to) {
+    float hits = 0.f;
+    for (int i = 0; i < 4; i++) if (is[i]) hits += 1.f;
+    if (!(hits > 0.f)) return;
+    for (int k = 0; k < 3; k++) {
+        float sum = 0.f;
+        for (int i = 0; i < 4; i++) if (is[i]) sum = sum + film_near(c, light[i].c[k]);
+        float x = (sum * 255.f + (float)GROUND[k] * (4.f - hits)) / 4.f + 0.5f;
+        const float over = x - floorf(x);
+        if (!(over > 1e-3f && over < 1.f - 1e-3f)) {
+            sum = 0.f;
+            for (int i = 0; i < 4; i++) if (is[i]) sum = sum + film(light[i].c[k]);
+            x = (sum * 255.f + (float)GROUND[k] * (4.f - hits)) / 4.f + 0.5f;
+        }
+        to[k] = byte_of(x);
+    }
 }
 
 // ---- the eye
@@ -442,6 +508,13 @@ static void rays(const Rows *w, const V3 *from, const V3 *way, size_t n, float r
     if (w->reach > 0.f) { wide_near(&w->stage->tree, from, way, n, reach, how, out); return; }
     for (size_t i = 0; i < n; i++) if (!wide_ray(&w->stage->tree, from[i], way[i], FLT_MAX, &out[i])) out[i] = (Hit){FLT_MAX, 0};
 }
+/// Which way to the light the shadow of a pixel's ray `i` is asked: round its face, and otherwise at each pixel.
+static V3 soft_at(const Rows *w, uint32_t x, size_t y, uint32_t i) {
+    float in = 0.06711056f * (float)x + 0.00583715f * (float)y;
+    in = 52.982918f * (in - truncf(in));
+    const float a = (in - truncf(in)) * 6.28318548202514648438f, turn = a + (float)i * 1.57079637050628662109f, s = sinf(turn), c = cosf(turn), r = 0.02f + 0.012f * (float)i;
+    return unit(add(w->stage->sun, add(mul(w->across, c * r), mul(w->along, s * r))));
+}
 static void rows(void *of, size_t from, size_t to) {
     const Rows *w = of;
     static const float SUB[4][2] = {{0.375f, 0.125f}, {0.875f, 0.375f}, {0.625f, 0.875f}, {0.125f, 0.625f}};
@@ -468,17 +541,12 @@ static void rows(void *of, size_t from, size_t to) {
         for (uint32_t i = 0; i < pixels * 4; i++) {
             is[i] = hit[i].t < FLT_MAX;
             if (!is[i]) continue;
-            const uint32_t x = left + i / 4;
-            float in = 0.06711056f * (float)x + 0.00583715f * (float)y;
-            in = 52.982918f * (in - truncf(in));
-            const float a = (in - truncf(in)) * 6.28318548202514648438f, turn = a + (float)(i % 4) * 1.57079637050628662109f, sn = sinf(turn), c = cosf(turn), r = 0.02f + 0.012f * (float)(i % 4);
-            const V3 soft = unit(add(s->sun, add(mul(w->across, c * r), mul(w->along, sn * r))));
             spot[i].nl = 0.f;
-            if (wearer_of(s, hit[i].tri)->odd) { is[i] = light_past(s, hit[i], start[i], way[i], w->px, soft, 0, &light[i]); spot[i].is = NULL; continue; }
+            if (wearer_of(s, hit[i].tri)->odd) { is[i] = light_past(s, hit[i], start[i], way[i], w->px, soft_at(w, left + i / 4, y, i % 4), 0, &light[i]); spot[i].is = NULL; continue; }
             spot_at(s, &hit[i], start[i], way[i], w->px, false, &spot[i]);
             if (!(spot[i].nl > 0.f)) continue;
             dark_at[darks] = spot[i].start;
-            dark_way[darks] = soft;
+            dark_way[darks] = soft_at(w, left + i / 4, y, i % 4);
             whose[darks++] = i;
         }
         rays(w, dark_at, dark_way, darks, s->reach, BUNCH_ANY, dark);
@@ -486,20 +554,9 @@ static void rows(void *of, size_t from, size_t to) {
         float shade[TOGETHER];
         for (uint32_t i = 0; i < pixels * 4; i++) shade[i] = 0.f;
         for (size_t k = 0; k < darks; k++) if (!(dark[k].t < FLT_MAX)) SPOT(shade, whose[k]) = SPOT(spot, whose[k]).nl;
-        for (uint32_t i = 0; i < pixels; i++) {
-            V3 sum = {{0.f, 0.f, 0.f}}, spec;
-            float hits = 0.f;
-            for (uint32_t k = i * 4; k < i * 4 + 4; k++) {
-                if (!is[k]) continue;
-                if (spot[k].is) light[k] = light_of(s, &spot[k], shade[k], &spec);
-                sum = add(sum, v3(film(light[k].c[0]), film(light[k].c[1]), film(light[k].c[2])));
-                hits += 1.f;
-            }
-            if (hits > 0.f) {
-                uint8_t *d = w->rgba + ((w->cy * w->cell + y) * w->side + w->cx * w->cell + left + i) * 4;
-                for (int k = 0; k < 3; k++) d[k] = byte_of((sum.c[k] * 255.f + (float)GROUND[k] * (4.f - hits)) / 4.f + 0.5f);
-            }
-        }
+        V3 spec;
+        for (uint32_t i = 0; i < pixels * 4; i++) if (is[i] && spot[i].is) light[i] = light_of(s, &spot[i], shade[i], &spec);
+        for (uint32_t i = 0; i < pixels; i++) pixel(s->curves, light + i * 4, is + i * 4, w->rgba + ((w->cy * w->cell + y) * w->side + w->cx * w->cell + left + i) * 4);
     }
 }
 static ShotPicture empty(Mem *m, size_t wide, size_t high) {
