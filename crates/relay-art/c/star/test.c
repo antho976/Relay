@@ -246,7 +246,9 @@ static const char *const ENDLESS[] = {
     "x = []\nfor i in range(100000): x = [x]\nprint(x == [x])", "x = []\nfor i in range(100000): x = (x,)\nhash(x)", "x = ()\nfor i in range(100000): x = (x,)\n{x: 1}", "x = []\nx.append(x)\nprint(x, str(x), x == x, len(repr(x)))", "x = {}\nx[1] = x\nprint(x)\njson.encode(x)", "x = [1]\ny = [x]\nx.append(y)\nprint(x == y)",
     "list(range(1 << 31 - 1))", "sorted(range(100000000))", "\"%s\" % ((\"a\" * 1000000,) * 100)", "\",\".join([\"abc\" * 100000] * 100000)", "\"a\".replace(\"\", \"b\" * 1000000).replace(\"b\", \"c\" * 1000000)", "\"{0}{0}{0}{0}\".format(\"a\" * 3000000)", "str(1 << 3000000)", "int(\"9\" * 3000000)", "print(-(1 << 63) // -1, -(1 << 63) % -1, abs(-(1 << 63)), -(-(1 << 63)))",
     "x = [1, 2, 3]\nfor i in x: x.append(i)", "x = {1: 2}\nfor i in x: x[i + 1] = 1", "def f(*a): return f(*a, *a)\nf(1)", "def f(*a): return f(1, *a)\nf(1)", "any([1 // 0])", "sorted([3, 1, 2], key=lambda x: sorted([1], key=lambda y: x // 0))", "map(lambda x: map(lambda y: y, range(100000000)), range(100))", "zip(*([range(1000000)] * 1000))",
-    "max(range(1000000000))", "x = \"a\" * 100000\n[x.find(\"b\") for i in range(100000)]", "x = {i: i for i in range(100000000)}", "a = [[]] * 1000000\na == list(a)", "x = \"\\u00e9\" * 1000000\n[x[-1] for i in range(1000000)]", "partial(partial, partial)(partial)()", "x = [0]\nx[0] = x\nx[0][0][0] += [1]\nsorted([x, x])", "json.decode(\"[\" * 1000000)", "dir(1 << 80)", "\"x\".elems()[0]", "getattr([], \"append\")(getattr)"};
+    "max(range(1000000000))", "x = \"a\" * 100000\n[x.find(\"b\") for i in range(100000)]", "x = {i: i for i in range(100000000)}", "a = [[]] * 1000000\na == list(a)", "x = \"\\u00e9\" * 1000000\n[x[-1] for i in range(1000000)]", "partial(partial, partial)(partial)()", "x = [0]\nx[0] = x\nx[0][0][0] += [1]\nsorted([x, x])", "json.decode(\"[\" * 1000000)", "dir(1 << 80)", "\"x\".elems()[0]", "getattr([], \"append\")(getattr)",
+    "[1].index([\"\\u00e9\"] * 100000)",                    // the reason repeats it
+};
 static size_t stopped, ran;
 static void one(const char *name, Text t, bool show) {
     Mem m; mem_open(&m);
@@ -260,6 +262,7 @@ static void one(const char *name, Text t, bool show) {
     answer(s, (Text){own, t.n});
     const StarWrong *w = star_wrong(s);
     if (w->wrong) stopped++; else ran++;
+    if (w->wrong && w->why.n > 17000) { printf("%s: a reason of %zu letters\n", name, w->why.n); exit(1); }
     if (show) printf("%s: %.*s\n", name, (int)(w->wrong ? w->why.n < 120 ? w->why.n : 120 : 2), w->wrong ? w->why.p : "ok");
     const double took = (double)(clock() - from) / CLOCKS_PER_SEC;
     const char *slow = getenv("LONG");                  // check.sh's word for a slow machine: seconds a run may take, 300 on this PC

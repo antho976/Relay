@@ -57,7 +57,10 @@ Xf call_place(Bound *b) {
 }
 Json call_json(Star *s, Val v) {
     Text t; Json j = {0}; JsonWrong w;
-    if (star_json(s, v, &t) && !json_read(store(s)->m, t.p, t.n, &j, &w)) star_fail(s, "%s", call_say(s, "%s", w.why));
+    if (!star_json(s, v, &t)) return j;
+    // A list of ten million noughts for a picture's size was 4.6 GB by the time it was told that it is no size.
+    if (t.n > 1 << 22) star_fail(s, "that is %i MB of options; they are a dict of a few numbers and words", (int64_t)(t.n >> 20));
+    else if (!json_read(store(s)->m, t.p, t.n, &j, &w)) star_fail(s, "%s", call_say(s, "%s", w.why));
     return j;
 }
 uint64_t call_seed(Text t) { uint64_t h = 0xcbf29ce484222325; for (size_t i = 0; i < t.n; i++) h = (h ^ (uint8_t)t.p[i]) * 0x100000001b3; return h; }
