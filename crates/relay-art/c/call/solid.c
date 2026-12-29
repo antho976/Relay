@@ -3,7 +3,7 @@
 #include "call/clothes.h"
 
 static Text show_solid(Star *s, Val v) { return recipe_words(call_say(s, "solid(%s)", recipe_shape_name(v.host->of))); }
-Val call_solid(Star *s, RShape shape) { return BAD ? WRONG_ : star_host(s, &call_SOLID, NEW(RShape, shape)); }
+Val call_solid(Star *s, RShape shape) { return !call_bearable(s, recipe_way_RShape(), &shape) ? WRONG_ : star_host(s, &call_SOLID, NEW(RShape, shape)); }
 RShape call_shape(Star *s, Val v, const char *what) {
     const RShape *o = held(v, &call_SOLID);
     if (o) return *o;

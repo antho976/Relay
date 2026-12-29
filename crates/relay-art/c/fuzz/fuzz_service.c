@@ -22,8 +22,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     JsonWrong w;
     mem_open(&m);
     Tree *q = jot_read(&m, (Text){(const char *)p, n}, &w);
-    // A body looked at from every side takes seconds under the checkers: one of eight such asks is answered.
+    // A body looked at from every side takes seconds under the checkers: one of eight such asks is answered. To take a model in is a painted asset, a
+    // minute of work: one of 64, or a run is spent on nothing else.
     const Tree *op = q && q->kind == JSON_OBJECT ? jot_there(q, "op") : NULL;
+    if (op && n % 64 && jot_is(op, "adopt")) { mem_close(&m); return 0; }
     if (op && n % 8 && (jot_is(op, "convert") || jot_is(op, "rig") || jot_is(op, "film"))) { mem_close(&m); return 0; }
     if (q && q->kind == JSON_OBJECT && tame(q, 0)) {
         smaller(&m, q);

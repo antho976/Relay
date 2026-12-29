@@ -29,6 +29,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     StarRules r = star_rules();
     r.steps = 20000;
     r.bytes = (size_t)64 << 20;
+    r.seconds = 8.;                              // an endless loop is stopped by its own clock well before run.sh's
     r.file = "fuzz.star";
     Star *s = star_open(&m, &r);
     star_give(s, "print", star_native(s, &PRINT));

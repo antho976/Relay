@@ -1,0 +1,5 @@
+a = Asset("A")
+l = [solid.box((1, 1, 1))]
+[l.append(l[-1].join(l[-1])) for i in range(60)]
+a.add(l[-1], "Steel")
+a.done()
