@@ -174,9 +174,9 @@ static void laid(void) {
     if (room_split(&m, &p, &w)) give_up("a bookcase is refused");
     size_t parts = 0, all = 0, largest = 0; RGrown g = {.what = {.is = GROWN_KIND_ROOM, .room = &p}}; WorldNeeds needs = {NULL, 2, NULL, none};
     for (size_t i = 0; i < w.parts.n; i++) if (!strcmp(w.parts.p[i].mat, "Books")) {
-        Mesh one; g.part = w.parts.p[i].part;
-        if (room_grow(&m, &g, &needs, &one)) give_up("a bookcase is refused");
-        parts++; all += one.from.n - 1; largest = upper_n(largest, one.from.n - 1);
+        Mesh one; Mem own; mem_open(&own); g.part = w.parts.p[i].part;      // with nothing kept each part builds all of the case
+        if (room_grow(&own, &g, &needs, &one)) give_up("a bookcase is refused");
+        parts++; all += one.from.n - 1; largest = upper_n(largest, one.from.n - 1); mem_close(&own);
     }
     if (parts < 20 || largest * parts > all * 4) { fprintf(stderr, "%zu parts of books, %zu faces, the largest %zu\n", parts, all, largest); give_up("one part of a bookcase has most of its books"); }
     // What is drawn on paint must not cover all of it from afar.
@@ -242,7 +242,7 @@ static void stuffs(void) {
         n += room_coats(&m, recipe_words(NAMES[i]), &l, &c);
         n += room_sheen(recipe_words(NAMES[i]), &s);
     }
-    for (size_t i = 0; i < sizeof ROOMS / sizeof *ROOMS; i++) for (uint64_t s = 0; s < 6; s++) { RoomPlan p = {0}; room_whole(&m, recipe_words(ROOMS[i]), (D2){{3. + (double)s, 4.}}, s, &p); items += p.items.n; }
+    for (size_t i = 0; i < sizeof ROOMS / sizeof *ROOMS; i++) for (uint64_t s = 0; s < 6; s++) { RoomPlan p = {0}; Mem own; mem_open(&own); room_whole(&own, recipe_words(ROOMS[i]), (D2){{3. + (double)s, 4.}}, s, &p); items += p.items.n; mem_close(&own); }
     mem_close(&m);
     printf("%zu stuffs, %zu things in rooms\n", n, items);
 }
