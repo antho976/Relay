@@ -292,7 +292,7 @@ FN(f_dir) {
     for (size_t i = 0; i < n; i++) list_push(s, l, star_text(s, (Text){m[i].name, strlen(m[i].name)}));
     if (a[0].kind == V_STRUCT) for (size_t i = 0; i < ((const Struct *)a[0].any)->n; i++) list_push(s, l, ((const Struct *)a[0].any)->p[i].key);
     if (a[0].kind == V_SPACE) for (size_t i = 0; i < ((const Space *)a[0].any)->names.n; i++) list_push(s, l, ((const Space *)a[0].any)->names.p[i].key);
-    for (size_t i = 1; i < l->n; i++) { Val x = l->p[i]; size_t j = i; int is = 0; for (; j && star_in_order(s, l->p[j - 1], x, &is) && is > 0; j--) l->p[j] = l->p[j - 1]; l->p[j] = x; }
+    for (size_t i = 1; i < l->n; i++) { Val x = l->p[i]; size_t j = i; int is = 0; for (; j && star_in_order(s, l->p[j - 1], x, &is) && is > 0; j--) l->p[j] = l->p[j - 1]; l->p[j] = x; if (!star_in_tock(s, 1 + (i - j) / 4)) return WRONG; }
     return o;
 }
 FN(f_enumerate) {
