@@ -126,31 +126,41 @@ Ats poke_stops(Mem *m, size_t n) {
     return o;
 }
 
-float poke_bare(Mem *m, const Figure *f, const LookWorn *w, const LookSide *sides, size_t many, V3s at) {
-    Ids worn = dress_layer(&f->mesh, "worn"), swing = dress_layer(&f->mesh, "swing");
-    if (!worn.n) return 0.f;
-    float k = dress_size(m, f), sum = -0.f;
+PokeBare poke_begun(Mem *m, const Figure *f, const LookWorn *w) {
+    PokeBare o = {.w = w, .worn = dress_layer(&f->mesh, "worn"), .swing = dress_layer(&f->mesh, "swing"), .k = dress_size(m, f)};
     // By garment, and whether it is skin that came through it.
-    Floats most_ = {0}, here = {0};
-    ZEROES(m, most_, w->swings.n * 2);
-    SIZED(m, here, w->swings.n * 2);
+    ZEROES(m, o.most_, w->swings.n * 2);
+    SIZED(m, o.here, w->swings.n * 2);
+    return o;
+}
+void poke_side(PokeBare *b, const LookSight *o) {
+    FILL(b->here, 0.f);
+    for (size_t i = 0; i < o->through.n; i++) AT(b->here, o->through.p[i].garment * 2 + (AT(b->worn, o->through.p[i].worst) == 0)) += o->through.p[i].area;
+    for (size_t i = 0; i < b->here.n; i++) b->most_.p[i] = mostf(b->most_.p[i], b->here.p[i]);
+}
+float poke_much(const PokeBare *b) {
+    const float k = b->k;
+    float sum = -0.f;
+    for (size_t i = 0; i < b->most_.n; i++) {
+        // One that nothing came through is not among them.
+        if (!(b->most_.p[i] * 1e4f >= SEEN[i % 2] * k * k) || b->most_.p[i] == 0.f) continue;
+        const size_t first = seem_first(b->w, (uint32_t)(i / 2));
+        if (b->swing.n && first != NO_BONE && AT(b->swing, first) > 0) continue;
+        sum += b->most_.p[i];
+    }
+    return sum;
+}
+float poke_bare(Mem *m, const Figure *f, const LookWorn *w, const LookSide *sides, size_t many, V3s at) {
+    if (!dress_layer(&f->mesh, "worn").n) return 0.f;
+    PokeBare b = poke_begun(m, f, w);
     for (size_t s = 0; s < many; s++) {
         Mem own;
         mem_open(&own);
         LookSight o = seem_from(&own, w, at, &sides[s], false);
-        FILL(here, 0.f);
-        for (size_t i = 0; i < o.through.n; i++) AT(here, o.through.p[i].garment * 2 + (AT(worn, o.through.p[i].worst) == 0)) += o.through.p[i].area;
-        for (size_t i = 0; i < here.n; i++) most_.p[i] = mostf(most_.p[i], here.p[i]);
+        poke_side(&b, &o);
         mem_close(&own);
     }
-    for (size_t i = 0; i < most_.n; i++) {
-        // One that nothing came through is not among them.
-        if (!(most_.p[i] * 1e4f >= SEEN[i % 2] * k * k) || most_.p[i] == 0.f) continue;
-        size_t first = seem_first(w, (uint32_t)(i / 2));
-        if (swing.n && first != NO_BONE && AT(swing, first) > 0) continue;
-        sum += most_.p[i];
-    }
-    return sum;
+    return poke_much(&b);
 }
 
 // ---- armour

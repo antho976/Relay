@@ -25,6 +25,7 @@
 #include "dress/moves.h"
 #include "dress/press.h"
 #include "dress/strap.h"
+#include "dress/swept.h"
 #include "dress/swing.h"
 #include "dress/wear.h"
 #define COUNT(list) (sizeof(list) / sizeof *(list))
@@ -241,7 +242,7 @@ static void swaying(Mem *m, const Figure *body, const DressSewn *s, RSwing how, 
     f.clips = clips;
     Swings o = {0};
     const uint64_t dressed = body_sum(&f), hanging = sways_sum(&sways);
-    why = swing_all(m, &f, sways, clips, NULL, true, threads, &o);
+    why = swing_all(m, &f, sways, clips, NULL, true, threads, NULL, &o);
     as_it_was(dressed, body_sum(&f), "who a skirt swings on");
     as_it_was(hanging, sways_sum(&sways), "a skirt before it swings");
     if (why) { if (!may_fail) bad(why); no(why); return; }
@@ -308,6 +309,161 @@ static void mended(Mem *m, const Figure *body) {
     made++;
 }
 
+// ---- what lies in a hoard is only ever what would be made: each thing that a swing is made from is changed by itself, and with what lay there from
+// before it comes to the very same as with nothing; and it was made anew, for its key is another.
+typedef struct { Figure f; struct Sway s; Clip c; SweptDones over; V3 wind; float k; bool care, quick; } Going;
+static uint64_t went_sum(const SweptRun *r) {
+    uint64_t h = 1;
+    if (r->bad) bad(r->bad);
+    const float two[2] = {r->gap, r->swings};
+    const uint8_t is[2] = {r->looped, r->care};
+    h = mixed(mixed(h, two, sizeof two), is, sizeof is);
+    h = mixed(h, &r->at.n, sizeof r->at.n);
+    for (size_t i = 0; i < r->at.n; i++) h = MIXED(h, r->at.p[i]);
+    h = mixed(h, &r->counts.n, sizeof r->counts.n);
+    for (size_t i = 0; i < r->counts.n; i++) h = MIXED(h, r->counts.p[i]);
+    for (size_t i = 0; i < r->by.n; i++) h = MIXED(h, r->by.p[i]);
+    return h;
+}
+static uint64_t gone(const Going *g, unsigned threads, Hoard *h) {
+    Mem own;
+    mem_open(&own);
+    const SweptBase base = swept_base(&own, &g->f, &g->s);
+    const SweptRun r = swept_run(&own, &g->f, &g->s, &g->c, 0, &g->over, g->wind, g->k, g->care, g->quick, threads, h, &base);
+    const uint64_t sum = went_sum(&r);
+    mem_close(&own);
+    return sum;
+}
+static Clip clip_copy(Mem *m, const Clip *c) { Clip o = *c; o.frames = (Poses){0}; for (size_t i = 0; i < c->frames.n; i++) { Pose p = SAME_OF(m, c->frames.p[i]); PUSH(m, o.frames, p); } return o; }
+/// The `i`th thing changed, in lists of its own; false: there are no more.
+static bool changed(Mem *m, Going *g, size_t i, const char **what) {
+    static const char *const WHAT[] = {"a frame", "how fast it goes", "whether it loops", "how many frames", "a bone at rest", "what holds a bone", "how much it swings", "a point of the wall", "the wall's faces", "the wall's skin", "the wind", "a size",
+        "with care", "for a draft", "a point of what swings", "how far it goes", "its fabric", "its skin", "its faces", "how thick a rope is", "what holds a rope", "how far off what is under it lies", "where what is under it went", "what is under it at rest", "nothing under it", "what stands there"};
+    if (i >= COUNT(WHAT)) return false;
+    *what = WHAT[i];
+    struct Sway *s = &g->s;
+    // The bone that is over all others that count: the thigh of a skirt, the hips of a rope.
+    const size_t hips = bone_of(&g->f, "pelvis");
+    switch (i) {
+    case 0: g->c = clip_copy(m, &g->c); g->c.frames.p[3].p[hips].r = quat_norm(quat_mul(g->c.frames.p[3].p[hips].r, quat_axis(v3(0.f, 0.f, 1.f), 0.1f))); break;
+    case 1: g->c.fps *= 1.1f; break;
+    case 2: g->c = clip_copy(m, &g->c); g->c.looped = false; g->c.frames.p[g->c.frames.n - 1].p[hips].r = quat_norm(quat_mul(g->c.frames.p[0].p[hips].r, quat_axis(v3(0.f, 0.f, 1.f), 0.2f))); break;
+    case 3: g->c.frames.n--; break;
+    case 4: g->f.joints = SAME_OF(m, g->f.joints); g->f.joints.p[hips].rest.t.c[1] += 0.01f; break;
+    case 5: g->f.joints = SAME_OF(m, g->f.joints); g->f.joints.p[hips].parent = g->f.joints.p[hips].parent == NO_BONE ? NO_BONE : 0; g->f.joints.p[hips].rest.r = quat_norm(quat_mul(g->f.joints.p[hips].rest.r, quat_axis(v3(0.f, 0.f, 1.f), 0.1f))); break;
+    case 6: s->swing.amount *= 0.9; break;
+    case 7: s->wall.mesh.at = SAME_OF(m, s->wall.mesh.at); s->wall.mesh.at.p[s->wall.mesh.at.n / 2].c[0] += 0.004f; break;
+    case 8: s->wall.mesh = mesh_copy(m, &s->wall.mesh); s->wall.mesh.from.n--; s->wall.mesh.corners.n -= 3; s->wall.mesh.layers.n = 0; break;
+    case 9: { s->wall.skin = SAME_OF(m, s->wall.skin); Hang *h = &s->wall.skin.p[s->wall.skin.n / 2]; *h = rig_whole(h->c[0].bone ? 0 : hips); break; }
+    case 10: g->wind = v3(0.4f, -0.2f, 0.f); break;
+    case 11: g->k = 1.3f; break;
+    case 12: g->care = !g->care; break;
+    case 13: g->quick = !g->quick; break;
+    case 14: if (s->rope) { s->nodes = SAME_OF(m, s->nodes); s->nodes.p[2].c[1] += 0.01f; } else { s->s.sheet.mesh.at = SAME_OF(m, s->s.sheet.mesh.at); s->s.sheet.mesh.at.p[s->s.sheet.mesh.at.n - 1].c[1] += 0.01f; } break;
+    case 15: s->s.free = SAME_OF(m, s->s.free); for (size_t v = 0; v < s->s.free.n; v++) s->s.free.p[v] *= 0.8f; break;
+    case 16: s->s.fabric.weight *= 1.5; break;
+    case 17: s->s.sheet.skin = SAME_OF(m, s->s.sheet.skin); if (s->s.sheet.skin.n) s->s.sheet.skin.p[0] = rig_whole(s->s.sheet.skin.p[0].c[0].bone ? 0 : hips); break;
+    case 18: if (!s->rope) { s->s.sheet.mesh = mesh_copy(m, &s->s.sheet.mesh); s->s.sheet.mesh.from.n--; s->s.sheet.mesh.corners.n -= 3; s->s.sheet.mesh.layers.n = 0; } break;
+    case 19: s->thick = SAME_OF(m, s->thick); for (size_t v = 0; v < s->thick.n; v++) s->thick.p[v] *= 1.4f; break;
+    case 20: s->holder = s->holder ? 0 : (uint16_t)hips; break;
+    case 21: case 22: case 23: case 24: {
+        g->over = SAME_OF(m, g->over);
+        if (i == 24) { g->over.n = 0; break; }
+        SweptDone *o = &g->over.p[0];
+        if (i == 21) o->lift += 0.004f;
+        else if (i == 22) { o->at = SAME_OF(m, o->at); o->at.p[0] = SAME_OF(m, o->at.p[0]); o->at.p[0].p[2] = SAME_OF(m, o->at.p[0].p[2]); o->at.p[0].p[2].p[5].c[2] += 0.01f; }
+        else { o->rest = SAME_OF(m, o->rest); o->rest.p[5].c[2] += 0.01f; }
+        break;
+    }
+    default: { Stage *stage = room_of(m, sizeof *stage); const Mesh box = mesh_of_tris(m, round_sheet(m, 0.5f, 0.4f, 0.3f, 0.f, 6, 1).at, round_sheet(m, 0.5f, 0.4f, 0.3f, 0.f, 6, 1).tris); stage->floored = true; stage_put(m, stage, "box", &box, false); g->c.stage = stage; g->c.things = 1; }
+    }
+    return true;
+}
+static void hoarded(Mem *m, const Figure *f, const DressSewn *skirt, unsigned threads) {
+    const Mesh sheet = mesh_of_tris(m, skirt->at, skirt->tris);
+    const DressHangs w = dress_weights(m, &sheet, skirt, f, f, true, threads);
+    const Figure still = {0};
+    const RSwing how = {0.8, 0};
+    Going all[2] = {0};
+    Why why = swing_garment(m, "skirt", how, &skirt->fabric, skirt, &w.sheet, f, &still, f, threads, &all[0].s);
+    if (why) bad(why);
+    const DressSewn t = round_sheet(m, 0.9f, 0.4f, 0.008f, 0.f, 6, 9);
+    V3s at = SAME_OF(m, t.at);
+    for (size_t i = 0; i < at.n; i++) at.p[i] = add(at.p[i], v3(0.f, 0.25f, 0.f));
+    const Mesh rope = mesh_of_tris(m, at, t.tris);
+    why = swing_rope(m, "tail", how, &rope, (uint16_t)bone_of(f, "pelvis"), v3(0.f, 0.25f, 0.9f), f, f, threads, &all[1].s);
+    if (why) bad(why);
+    const Clip c = walk(m, f, 5, 0.3f);
+    for (int i = 0; i < 2; i++) { all[i].f = *f; all[i].c = c; all[i].k = 1.f; all[i].quick = true; }
+    // Both over a sheet that swung before them.
+    const SweptRun under = swept_run(m, f, &all[0].s, &c, 0, &(SweptDones){0}, v3(0.f, 0.f, 0.f), 1.f, false, true, threads, NULL, NULL);
+    if (under.bad) bad(under.bad);
+    SweptDone done = {.rest = all[0].s.s.sheet.mesh.at, .tris = dress_tris(m, &all[0].s.s.sheet.mesh), .lift = 0.004f};
+    PUSH(m, done.at, under.at);
+    for (int i = 0; i < 2; i++) PUSH(m, all[i].over, done);
+    for (int i = 0; i < 2; i++) {
+        Hoard first;
+        Bytes there = {0};
+        hoard_open(&first, (Bytes){0});
+        const uint64_t was = gone(&all[i], threads, &first);
+        if (was != gone(&all[i], threads, NULL)) bad("made another way where it is kept");
+        hoard_fill(m, &there, &first);
+        hoard_close(&first);
+        hoard_open(&first, there);
+        if (was != gone(&all[i], threads, &first)) bad("what was kept is another");
+        if (hoard_grew(&first)) bad("what was kept is not found");
+        hoard_close(&first);
+        const char *what;
+        for (size_t k = 0;; k++) {
+            Mem own;
+            mem_open(&own);
+            Going g = all[i];
+            const bool is = changed(&own, &g, k, &what);
+            // What a rope has not a sheet has, and the other way round: a change of that is none.
+            const bool none = all[i].s.rope ? k >= 15 && k <= 18 : k == 19 || k == 20;
+            // Without a draft it takes long: once is enough.
+            if (is && (k != 13 || i)) {
+                Hoard h;
+                hoard_open(&h, there);
+                const uint64_t now = gone(&g, threads, &h);
+                if (now != gone(&g, threads, NULL)) { printf("%s was changed, and what was kept is told\n", what); exit(1); }
+                if (hoard_grew(&h) == none) { printf("%s was changed: %s\n", what, none ? "made anew for nothing" : "its key was not"); exit(1); }
+                hoard_close(&h);
+            }
+            mem_close(&own);
+            if (!is) break;
+        }
+        told(&was, sizeof was);
+        made++;
+    }
+}
+/// A hoard by itself: what was asked for stays when there is no room for all, and what is cut short is left out.
+static void hoard_alone(Mem *m) {
+    Hoard h;
+    Bytes b = {0}, all = {0}, again = {0};
+    HoardKey keys[5];
+    ShelfRead r;
+    SIZED(m, b, HOARD_CAP / 4);
+    FILL(b, 7);
+    hoard_open(&h, (Bytes){0});
+    for (uint32_t i = 0; i < 5; i++) { HoardAsk a = hoard_ask("one"); HOARD_ONE(&a, i); keys[i] = hoard_key(&a); b.p[0] = (uint8_t)i; hoard_keep(&h, &keys[i], &b); }
+    hoard_fill(m, &all, &h);
+    hoard_close(&h);
+    if (all.n > HOARD_CAP) bad("a hoard over its size");
+    hoard_open(&h, all);
+    if (h.all.n != 3 || !hoard_had(&h, &keys[2], &r) || r.n != b.n || r.p[0] != 2 || hoard_had(&h, &keys[4], &r)) bad("a hoard that holds something else");
+    b.p[0] = 4;
+    hoard_keep(&h, &keys[4], &b);
+    if (!hoard_grew(&h)) bad("a hoard that did not grow");
+    hoard_fill(m, &again, &h);
+    hoard_close(&h);
+    again.n -= 5;
+    hoard_open(&h, again);
+    if (h.all.n != 2 || !hoard_had(&h, &keys[2], &r) || !hoard_had(&h, &keys[4], &r)) bad("what was asked for is not what stays");
+    hoard_close(&h);
+    if (hoard_had(NULL, &keys[0], &r) || hoard_grew(NULL)) bad("something in no hoard");
+}
+
 static double past(double x) { static const double ODD[] = {0., -1., 1e300, -1e300, 1e-300, INFINITY, NAN}; return die(3) ? ((double)chance() * 2. - 0.5) * x : ODD[die(7)]; }
 static Words names(Mem *m, const char *const *of, size_t n) { Words w = {0}; for (size_t i = 0; i < n; i++) PUSH(m, w, of[i]); return w; }
 int main(int n, char **a) {
@@ -336,6 +492,8 @@ int main(int n, char **a) {
         pressed(m, f, 0.24f, -0.02f, threads);
         swaying(m, f, &skirt, (RSwing){1., 0}, 8, 0.35f, threads, false);
         mended(m, f);
+        if (threads == 1) hoard_alone(m);
+        hoarded(m, f, &skirt, threads);
         Figure g = *f;
         g.joints = SAME_OF(m, f->joints);
         armour(m, &g, suit, threads, false);

@@ -1,5 +1,6 @@
 // Bones put in for what swung, moved and weighted so that the skin on them goes as the cloth did, and all of it put on a figure: the rest of
 // src/rig/swing.rs in C.
+#include "dress/in.h"
 #include "dress/swept.h"
 
 enum { TIMES = 3 };                                            // so many times at most a lock is held closer;
@@ -341,12 +342,15 @@ static Boned sheet(Mem *m, const Figure *f, const struct Sway *sway, SweptRuns r
 }
 
 // ---- all of it
-typedef struct { Mem *m; const Figure *f; const struct Sway *s; Clips clips; const SweptDones *over; const V3 *winds; float k; bool care, quick; unsigned threads; SweptRun *out; } Running;
-static void running(void *of, size_t a, size_t b) { Running *o = of; for (size_t c = a; c < b; c++) o->out[c] = swept_run(o->m, o->f, o->s, &o->clips.p[c], c, o->over, o->winds[c], o->k, o->care, o->quick, o->threads); }
+typedef struct { Mem *m; const Figure *f; const struct Sway *s; Clips clips; const SweptDones *over; const V3 *winds; float k; bool care, quick; unsigned threads; Hoard *hoard; const SweptBase *base; SweptRun *out; } Running;
+static void running(void *of, size_t a, size_t b) { Running *o = of; for (size_t c = a; c < b; c++) o->out[c] = swept_run(o->m, o->f, o->s, &o->clips.p[c], c, o->over, o->winds[c], o->k, o->care, o->quick, o->threads, o->hoard, o->base); }
+/// Ropes one after another in the list hang on nothing of one another: all of them in all clips are gone through at once.
+typedef struct { const Running *each; size_t clips; } Ropes;
+static void roped(void *of, size_t a, size_t b) { const Ropes *o = of; for (size_t i = a; i < b; i++) running((void *)(uintptr_t)&o->each[i / o->clips], i % o->clips, i % o->clips + 1); }
 static inline float tenth(float x) { return roundf(x * 1e4f) / 10.f; }
 static bool taken(Words names, const char *stem) { size_t n = strlen(stem); for (size_t i = 0; i < names.n; i++) if (!strncmp(names.p[i], stem, n) && names.p[i][n] == '_' && names.p[i][n + 1] == '0') return true; return false; }
 /// All as it is told to, for a body `k` times smaller than it is.
-static Why swung_so(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, float k, bool quick, unsigned threads, Swings *out) {
+static Why swung_so(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, float k, bool quick, unsigned threads, Hoard *hoard, Swings *out) {
     *out = (Swings){0};
     Mem own;
     mem_open(&own);
@@ -369,16 +373,30 @@ static Why swung_so(Mem *m, const Figure *f, Sways sways, Clips clips, const Lev
     for (size_t j = 0; j < f->joints.n; j++) PUSH(&own, names, f->joints.p[j].name);
     // Sheets that swung, for those put on over them.
     SweptDones done = {0};
-    for (size_t i = 0; i < worn.n; i++) {
+    LIST(Running, Runnings);
+    Runnings now = {0};
+    for (size_t i = 0, first = 0; i < worn.n; i++) {
         const struct Sway *s = &worn.p[i];
-        // A draft of one who only stands needs none of it: no knee comes up under the cloth.
-        bool careful = care;
-        if (!careful && swept_over_knees(&own, f, s)) { careful = !quick; for (size_t c = 0; c < clips.n && !careful; c++) careful = swept_strides(&own, f, &clips.p[c]); }
-        SweptRuns runs = {0};
-        ZEROES(m, runs, clips.n);
-        const bool apart = clips.n > 1;
-        Running w = {m, f, s, clips, &done, winds.p, k, careful, quick, apart ? 1 : threads, runs.p};
-        share(clips.n, 1, apart ? threads : 1, running, &w);
+        if (i == first + now.n) {
+            first = i;
+            now.n = 0;
+            do {
+                const struct Sway *x = &worn.p[first + now.n];
+                // A draft of one who only stands needs none of it: no knee comes up under the cloth.
+                bool careful = care;
+                if (!careful && swept_over_knees(&own, f, x)) { careful = !quick; for (size_t c = 0; c < clips.n && !careful; c++) careful = swept_strides(&own, f, &clips.p[c]); }
+                SweptRuns is = {0};
+                ZEROES(m, is, clips.n);
+                SweptBase *told = ONE(&own, SweptBase);
+                if (hoard) *told = swept_base(&own, f, x);
+                PUSH(&own, now, ((Running){m, f, x, clips, &done, winds.p, k, careful, quick, threads, hoard, told, is.p}));
+            } while (s->rope && first + now.n < worn.n && worn.p[first + now.n].rope);
+            const size_t all = now.n * clips.n;
+            if (all > 1) for (size_t j = 0; j < now.n; j++) now.p[j].threads = 1;
+            Ropes w = {now.p, clips.n};
+            share(all, 1, all > 1 ? threads : 1, roped, &w);
+        }
+        const SweptRuns runs = {AT(now, i - first).out, clips.n, clips.n};
         for (size_t c = 0; c < runs.n && !bad; c++) bad = runs.p[c].bad;
         if (bad) break;
         Boned made = s->rope ? line(m, f, s, runs) : sheet(m, f, s, runs, quick, threads);
@@ -434,8 +452,8 @@ static Why swung_so(Mem *m, const Figure *f, Sways sways, Clips clips, const Lev
 }
 /// The same, and a lock that would leap out of its hair, caught on a collar as the head turns, or would never come back to where its loop
 /// began, is held closer than the rest: by itself, as one who looked at the clip would hold all of it.
-static Why swung_at(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, float k, bool quick, unsigned threads, Swings *out) {
-    Why bad = swung_so(m, f, sways, clips, levels, k, quick, threads, out);
+static Why swung_at(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, float k, bool quick, unsigned threads, Hoard *hoard, Swings *out) {
+    Why bad = swung_so(m, f, sways, clips, levels, k, quick, threads, hoard, out);
     Sways closer = {0};
     for (int turn = 0; turn < TIMES && !bad && !quick; turn++) {
         Flags some = {0};
@@ -453,7 +471,7 @@ static Why swung_at(Mem *m, const Figure *f, Sways sways, Clips clips, const Lev
         if (!any) break;
         if (!closer.n) closer = COPY_OF(m, sways);
         for (size_t i = 0; i < some.n; i++) if (some.p[i]) closer.p[i].swing.amount *= SWEPT_CLOSER;
-        bad = swung_so(m, f, closer, clips, levels, k, quick, threads, out);
+        bad = swung_so(m, f, closer, clips, levels, k, quick, threads, hoard, out);
     }
     return bad;
 }
@@ -475,7 +493,7 @@ static struct Sway smaller(Mem *m, const struct Sway *s, float k) {
 /// A joint at another size: calls.rs's `turned` by no degrees.
 static void sized(const Joint *j, Trs *t, float k) { t->t = mul(t->t, k); if (j->parent == NO_BONE) { t->t = quat_turn(STILL, t->t); t->r = quat_mul(STILL, t->r); } }
 static inline float mm(float x, float k) { return roundf(x * k * 10.f) / 10.f; }
-Why swing_all(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, bool quick, unsigned threads, Swings *out) {
+Why swing_all(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, bool quick, unsigned threads, Hoard *hoard, Swings *out) {
     // With no point that is free there is nowhere to put a bone; the Rust stops at that.
     for (size_t i = 0; i < sways.n; i++) {
         const struct Sway *of = &sways.p[i];
@@ -484,7 +502,7 @@ Why swing_all(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk 
         if (!any) return "it is held all over, so nothing of it hangs free to swing: pin one side of it only (pin=\"top\"), or leave out swing=";
     }
     const float k = swing_big(m, f);
-    if (k == 1.f) return swung_at(m, f, sways, clips, levels, 1.f, quick, threads, out);
+    if (k == 1.f) return swung_at(m, f, sways, clips, levels, 1.f, quick, threads, hoard, out);
     // One much larger than a person is made and moved at a person's size, and brought back.
     Figure small = *f;
     const float less = 1.f / k;
@@ -500,7 +518,7 @@ Why swing_all(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk 
     small.clips = own;
     Sways of = {0};
     for (size_t i = 0; i < sways.n; i++) PUSH(m, of, smaller(m, &sways.p[i], less));
-    Why bad = swung_at(m, &small, of, own, levels, k, quick, threads, out);
+    Why bad = swung_at(m, &small, of, own, levels, k, quick, threads, hoard, out);
     if (bad) return bad;
 #define GROW(x) (x).t = mul((x).t, k)
     for (size_t j = 0; j < out->joints.n; j++) GROW(out->joints.p[j].rest);

@@ -21,6 +21,10 @@ typedef struct {
     bool (*had_said)(void *of, Mem *m, const char *kind, Bytes is, Bytes *out);
     void (*keep_said)(void *of, const char *kind, Bytes is, double begun, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what);
     double (*now)(void);
+    /// The same of what is known by a name and nothing more: what lies there is only ever a start, and each of its pieces says of itself what it
+    /// was made from. Always written, over what was there.
+    bool (*had_named)(void *of, Mem *m, const char *kind, Text name, Bytes *out);
+    void (*keep_named)(void *of, const char *kind, Text name, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what);
 } FigShelf;
 /// What is made elsewhere; fig/body.h has the words for it. `run`: whose recipe it is, for "did you mean".
 typedef struct FigAsk {

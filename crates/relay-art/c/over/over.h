@@ -67,7 +67,13 @@ LIST(Poke, Pokes);
 Pokes poke_all(Mem *m, const Figure *f, const Clip *c, unsigned threads);         // poke::pokes, worst first
 Ids poke_buried(Mem *m, const Figure *f, const Clip *clips, size_t many, unsigned threads);
 Ats poke_stops(Mem *m, size_t frames);
+/// How much came through in a pose, square metres: of each garment the most of it that is seen from one side. By steps, for who looks for more:
+/// begun, each side as it was seen, how much.
 float poke_bare(Mem *m, const Figure *f, const LookWorn *w, const LookSide *sides, size_t many, V3s at);
+typedef struct { const LookWorn *w; Ids worn, swing; float k; Floats most_, here; } PokeBare;
+PokeBare poke_begun(Mem *m, const Figure *f, const LookWorn *w);
+void poke_side(PokeBare *b, const LookSight *seen);
+float poke_much(const PokeBare *b);
 
 // ---- cross.c: what a cloth hung from a line of places goes through
 bool cross_shawl(RTexts along, double long_);

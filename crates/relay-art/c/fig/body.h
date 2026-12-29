@@ -5,6 +5,7 @@
 //
 // Cloth on it is garb.c's, and what it falls on fallen.c's.
 #pragma once
+#include "dress/hoard.h"
 #include "recipe/recipe.h"
 #include "fig/fig.h"
 #include "rig/rig.h"
@@ -33,6 +34,7 @@ typedef struct {
     struct FigCloths *cloths;
     StandKept *kept;                     // what the makes of one body have in common; may be NULL
     const struct FigAsk *ask;            // whose needs they are; NULL: nobody's, and nothing is kept
+    Hoard *hoard;                        // its small pieces, for as long as it is being made (fig_made); may be NULL
 } FigNeeds;
 /// Said where what a figure needs was not handed in, as in a test of c/fig by itself. make/figure.c hands in all of it.
 #define FIG_LATER "not in C yet: "

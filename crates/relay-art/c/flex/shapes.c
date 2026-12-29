@@ -348,6 +348,7 @@ LIST(Hangs_, HangsList);
 typedef struct {
     Mem *m; const Figure *f; Legs legs; Tris tris; Garments layers; float k; Floats on_arm; BentsList bent; Shapes shapes; Set *used; size_t *used_at; Shape *made;
     Moments looks, poses; LookWorn eye; LookSide sides[LOOK_SIDES]; Lefts left; MoveList *found; Flags better; HangsList hung;
+    Hoard *hoard; HoardAsk ground, seen; HoardKey of[SETS];   // what all of a hoard's keys here begin with, the same with what one looks by, and what names each of `shapes`
 } Flexing;
 
 static Offs offs_none(Mem *m, size_t n) { Offs o = {0}; ZEROES(m, o.by, n); ZEROES(m, o.is, n); return o; }
@@ -369,6 +370,28 @@ static V3s put_at(Mem *m, const Figure *f, Xfs by, const Offs *on, Xfs *each) {
         if (each) each->p[v] = x;
     }
     return o;
+}
+/// All that is made in a pose with these shapes on hangs on this, and on what `from` has been told.
+static HoardKey known_by(Mem *m, const Flexing *w, const HoardAsk *from, Pose pose, const Bent *b) {
+    HoardAsk a = *from;
+    flex_say_pose(m, &a, w->f, pose);
+    for (size_t i = 0; i < w->shapes.n; i++) { const float much = set_much(w->shapes.p[i].set, b); if (much > 1e-3f) { HOARD_ONE(&a, much); HOARD_ONE(&a, SPOT(w->of, i)); } }
+    return hoard_key(&a);
+}
+/// Moves of points there are, as they lay in a hoard; false: they are not that.
+bool flex_moves_kept(Mem *m, ShelfRead r, size_t points, bool *better, MoveList *out) {
+    uint8_t is;
+    if (!shelf_that(&r, &is, 1) || !SHELF_NEXT(m, &r, *out) || r.n) return false;
+    for (size_t i = 0; i < out->n; i++) if (out->p[i].v >= points) return false;
+    *better = is != 0;
+    return true;
+}
+static void moves_keep(Mem *m, Hoard *h, const HoardKey *key, bool better, MoveList l) {
+    const uint8_t is = better;
+    Bytes b = {0};
+    SHELF_ONE(m, &b, is);
+    SHELF_LIST(m, &b, l);
+    hoard_keep(h, key, &b);
 }
 static bool same_place(V3 a, V3 b) { return a.c[0] == b.c[0] && a.c[1] == b.c[1] && a.c[2] == b.c[2]; }
 /// What the points went from `was` to `at`, as moves of them at rest.
@@ -408,8 +431,23 @@ static void shape_some(void *of, size_t from, size_t to) {
         mem_open(m);
         const Pose pose = set_pose(m, &w->legs, w->f, w->used[i]);
         const Bent b = bent_as(&w->legs, w->f, pose);
-        const Offs on = shapes_at(m, w, &b);
-        w->made[i] = (Shape){w->used[i], {fold_name(w->m, w->used_at[i]), lain(m, w->m, w, pose, &on, &w->used[i], 1)}};
+        MoveList l = {0};
+        HoardKey key;
+        ShelfRead there;
+        bool had = false, better;
+        if (w->hoard) {
+            HoardAsk a = w->ground;
+            const uint64_t set[3] = {w->used[i].is, w->used[i].i, w->used[i].k};
+            HOARD_ONE(&a, set);
+            key = known_by(m, w, &a, pose, &b);
+            had = hoard_had(w->hoard, &key, &there) && flex_moves_kept(w->m, there, w->f->mesh.at.n, &better, &l);
+        }
+        if (!had) {
+            const Offs on = shapes_at(m, w, &b);
+            l = lain(m, w->m, w, pose, &on, &w->used[i], 1);
+            if (w->hoard) moves_keep(m, w->hoard, &key, true, l);
+        }
+        w->made[i] = (Shape){w->used[i], {fold_name(w->m, w->used_at[i]), l}};
         mem_close(m);
     }
 }
@@ -421,6 +459,19 @@ static void look_some(void *of, size_t from, size_t to) {
         const Pose pose = AT(AT(w->f->clips, at.clip).frames, at.frame);
         Mem mem, *m = &mem;
         mem_open(m);
+        HoardKey key;
+        ShelfRead there;
+        if (w->hoard) {
+            MoveList l;
+            bool better;
+            key = known_by(m, w, &w->seen, pose, &w->bent.p[at.clip].p[at.frame]);
+            if (hoard_had(w->hoard, &key, &there) && flex_moves_kept(w->m, there, w->f->mesh.at.n, &better, &l)) {
+                w->better.p[n] = better;
+                w->found[n] = l;
+                mem_close(m);
+                continue;
+            }
+        }
         Offs on = shapes_at(m, w, &w->bent.p[at.clip].p[at.frame]);
         Xfs by = {0};
         rig_moves(m, w->f, pose, &by);
@@ -432,6 +483,7 @@ static void look_some(void *of, size_t from, size_t to) {
             // Only one that betters it.
             if (poke_bare(m, w->f, &w->eye, w->sides, LOOK_SIDES, put_at(m, w->f, by, &on, NULL)) < was * 0.7f) { w->better.p[n] = 1; for (size_t i = 0; i < l.n; i++) PUSH(w->m, w->found[n], l.p[i]); }
         }
+        if (w->hoard) moves_keep(m, w->hoard, &key, w->better.p[n], w->found[n]);
         mem_close(m);
     }
 }
@@ -561,12 +613,12 @@ static void swings_on(Flexing *w, FollowSims sims, size_t first, unsigned thread
     }
 }
 
-void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Morphs *shapes, MendAmounts *amounts) {
+void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Hoard *hoard, Morphs *shapes, MendAmounts *amounts) {
     *shapes = (Morphs){0};
     *amounts = (MendAmounts){0};
     ZEROES(m, *amounts, f->clips.n);
     for (size_t c = 0; c < f->clips.n; c++) ZEROES(m, amounts->p[c], f->clips.p[c].frames.n);
-    Flexing w = {.m = m, .f = f};
+    Flexing w = {.m = m, .f = f, .hoard = hoard};
     const Words names = moved_plains(m, f);
     if (!legs_of(m, f, names, &w.legs)) return;
     const float k = w.k = dress_size(m, f);
@@ -592,6 +644,17 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Mor
         for (int i = 0; i < HANGS; i++) s += AT(arm, h->c[i].bone) ? h->c[i].by : AT(lame, h->c[i].bone) ? h->c[i].by * 0.6f : 0.f;
         w.on_arm.p[v] = s;
     }
+    if (hoard) {
+        HoardAsk a = hoard_ask("fold");
+        HOARD_ONE(&a, k);
+        HOARD_LIST(&a, f->mesh.at);
+        HOARD_LIST(&a, w.tris);
+        hoard_skin(&a, f->skin, (Ids){0});
+        HOARD_LIST(&a, w.on_arm);
+        flex_say_garments(&a, &w.layers);
+        for (int i = 0; i < 2; i++) { HOARD_ONE(&a, AT(w.legs.rest, w.legs.thigh[i]).t); HOARD_ONE(&a, AT(w.legs.rest, w.legs.calf[i]).t); }
+        w.ground = a;
+    }
     // Those out to a side are what is left once the thighs' own are on, and those of both sides what is left of that.
     w.used = now;
     w.used_at = now_at;
@@ -600,11 +663,13 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Mor
         size_t n = 0;
         for (size_t s = 0; s < many; s++) if (used[s] && (sets[s].is == SET_HIPS ? 0 : sets[s].is == SET_ASTRIDE ? 2 : 1) == turn_) { now[n] = sets[s]; now_at[n++] = s; }
         share(n, 1, threads, shape_some, &w);
-        for (size_t i = 0; i < n; i++) PUSH(m, w.shapes, made[i]);
+        for (size_t i = 0; i < n; i++) {
+            if (!made[i].morph.moves.n) continue;
+            if (hoard) { HoardAsk a = hoard_ask("shape"); const uint64_t set[3] = {made[i].set.is, made[i].set.i, made[i].set.k}; HOARD_ONE(&a, set); HOARD_LIST(&a, made[i].morph.moves); SPOT(w.of, w.shapes.n) = hoard_key(&a); }
+            PUSH(m, w.shapes, made[i]);
+        }
     }
-    size_t n = 0;
-    for (size_t i = 0; i < w.shapes.n; i++) if (w.shapes.p[i].morph.moves.n) w.shapes.p[n++] = w.shapes.p[i];
-    w.shapes.n = n;
+    const size_t n = w.shapes.n;
     for (size_t i = 0; i < n; i++) PUSH(m, *shapes, w.shapes.p[i].morph);
     for (size_t c = 0; c < w.bent.n; c++) for (size_t i = 0; i < w.bent.p[c].n; i++) for (size_t s = 0; s < n; s++) PUSH(m, amounts->p[c].p[i], rounded(set_much(w.shapes.p[s].set, &w.bent.p[c].p[i]), 1e3f));
     // What the angles alone leave where one sees it, in a crease of two of them at once or as a back bends too, is settled as it lies then.
@@ -616,6 +681,7 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Mor
         ZEROES(m, found, w.looks.n);
         ZEROES(m, w.better, w.looks.n);
         w.found = found.p;
+        if (hoard) { w.seen = w.ground; HOARD_ONE(&w.seen, "look"); flex_say_eye(&w.seen, &w.eye, f); }
         share(w.looks.n, 1, threads, look_some, &w);
         for (size_t q = 0; q < found.n; q++) {
             if (!w.better.p[q]) continue;
@@ -630,6 +696,6 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Mor
     for (size_t g = 0; g < w.layers.n; g++) any |= w.layers.p[g].swings;
     if (any) swings_on(&w, sims, many + w.looks.n, threads, shapes, amounts);
 }
-static void shapes_asked(void *of, Mem *m, const Figure *f, Morphs *shapes, MendAmounts *amounts) { const FlexWith *w = of; flex_shapes(m, f, w->sims, w->threads, shapes, amounts); }
-static Ids never_asked(void *of, Mem *m, const Figure *f, Clips clips) { const FlexWith *w = of; return flex_never(m, f, clips, w->threads); }
+static void shapes_asked(void *of, Mem *m, const Figure *f, Morphs *shapes, MendAmounts *amounts) { const FlexWith *w = of; flex_shapes(m, f, w->sims, w->threads, w->hoard, shapes, amounts); }
+static Ids never_asked(void *of, Mem *m, const Figure *f, Clips clips) { const FlexWith *w = of; return flex_never(m, f, clips, w->threads, w->hoard); }
 MendAsk flex_ask(FlexWith *with) { return (MendAsk){with, shapes_asked, never_asked}; }
