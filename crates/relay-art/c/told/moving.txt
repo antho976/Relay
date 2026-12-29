@@ -1,14 +1,14 @@
 Getting about where the floor is not flat, or not there: any body with two legs and hands. Numbers here are a person's; untold, the body's own.
 What it goes on (stairs, ladder, ledge, wall, pier) is made with it and stands in that clip's scene, in no file (art_film shows a climb from behind: views=["140"]).
-loop=True: round and round ON ITS SPOT; the game moves it by `goes` (metres a loop, art_rig and manifest.json), or travel=True and its own root does.
-Else once, root and all, from standing to standing; start="Idle", stop="Idle": as those clips begin. One after another they go on.
+loop=True: round and round ON ITS SPOT; the game moves it by `goes` (metres a loop, art_rig and manifest.json). Else once, root and all, from standing
+to standing. All take travel=True (a loop's own root goes), start="Idle", stop="Idle" (as those clips begin); one that has no use for it says so. One after another they go on.
 
 SLOPES  c.walk(1.4, slope=15)  degrees it rises ahead (to 50), below zero down; slope=(0, 15) rises to its left. A run too, and turn=, path=, start=, stop=
   c.scene({"curb": solid.box(...), "rubble": "art/rubble.glb"}) then c.walk(1.3, cycles=4, over=True)  over what stands there, each foot
     on it at its slant; over="curb": only that. Once, no loop. A person steps up .25 m; what is higher is climbed
 STAIRS  c.stairs(6, rise=.17, tread=.29, wide=1.1)  down=True  by=2 (two at a time, to 12; untold: as its legs ask)  rail="r"
   speed= m/s along (quick, it runs)  a loop is two feet's steps of an endless flight
-CLIMB  high= deep= wide= metres, speed= m/s
+CLIMB  c.climb(): high= deep= wide= of what it climbs, metres, speed= m/s
   c.climb("ladder", rungs=10, rung=.3)  and off at the top; way="down"; speed=. In a loop: two rungs
   c.climb("mantle", high=2.35)  onto a ledge: from hip height up . In pieces:
   c.climb("hang", high=2.35)  jumps up and hangs (seconds=4 in all), or a loop of hanging  c.climb("pull_up")  c.climb("drop")  down from it onto its feet
@@ -24,8 +24,7 @@ AIR  loops of seconds=:  c.fly("hover")  c.fly("forward", speed=12, bank=20, arm
   c.fly("take_off", high=1.2) and c.fly("land", high=1.2)  once, from standing into "hover" and out of it
   On four legs with wings (beast("dragon")): hover flap glide loops, take_off and land once.
 ALSO  on hands and knees c.go("crawl"); quiet c.walk(1, style="sneak"); arms full stance="carry", a body over the shoulder stance="shoulder", kg= how heavy that is
-  (to 300; without a stance: a pack on its back); c.gesture("push" | "pull") along with something heavy c.walk(.7, style="pushing"); through water to its thighs
-  style="wading"; along a beam style="balancing"
+  (to 300; without a stance: a pack on its back); c.gesture("push" | "pull") along with something heavy c.walk(.7, style="pushing")
 EVENTS  footstep and grab (with the bone), jump, splash, flap.  art_rig's `did`: when a hand has hold, how high, how fast
 JUDGE  `touch`: a foot or a knee in a step, a hand or a foot beside what it holds. One that hangs, swims or flies needs no balance.
   A hand that has to climb puts what it carries over the shoulder onto the back first, some 1.5 s, and takes it again after, where the move begins
