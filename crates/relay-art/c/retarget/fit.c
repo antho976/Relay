@@ -92,10 +92,34 @@ static Shares held_by(Mem *m, const Ties *all, V3 p, Of of, int side) {
     near = mostf(near, 1e-4f);
     for (size_t i = 0; i < all->n; i++) {
         const Tie *h = &all->p[i]; const float x = MAY(h) ? expf(-(to_segment(p, h->a, h->b).far / near - 1.f) * 3.5f) : 0.f;
-        if (x > 0.005f) PUSH(m, o, ((Share){h->bone, x}));
+        if (!(x > 0.005f)) continue;
+        // A hand goes to each of its fingers, and is one bone all the same.
+        size_t k = 0; while (k < o.n && o.p[k].bone != h->bone) k++;
+        if (k < o.n) o.p[k].by = mostf(o.p[k].by, x); else PUSH(m, o, ((Share){h->bone, x}));
     }
 #undef MAY
     return o;
+}
+/// How often the skin is evened out at each point: as far on a scan of a million triangles as on one of ten thousand, a finger's less.
+static Ids rounds_of(Mem *m, const Mesh *whole, const Flags *hand, float tall, size_t least) {
+    Floats sum = {0}, n = {0}; Ids o = {0};
+    SIZED(m, sum, whole->at.n); SIZED(m, n, sum.n); SIZED(m, o, sum.n); FILL(sum, 0.f); FILL(n, 0.f);
+    for (size_t i = 0; i < whole->corners.n; i++) {
+        const uint32_t a = AT(whole->corners, i), b = AT(whole->corners, i % 3 == 2 ? i - 2 : i + 1); const float far = len(sub(whole->at.p[a], whole->at.p[b]));
+        AT(sum, a) += far; AT(sum, b) += far; n.p[a] += 1.f; n.p[b] += 1.f;
+    }
+    for (size_t v = 0; v < o.n; v++) {
+        const float x = (hand->p[v] ? 0.0025f : 0.0085f) * tall * n.p[v] / mostf(sum.p[v], 1e-9f);
+        o.p[v] = (uint32_t)((float)least * mostf(1.f, leastf(x * x, 32.f)));
+    }
+    return o;
+}
+/// Four bones hold a point, and which four changes from one to the next: less what the fifth would have, so that nothing leaps where it does.
+static Shares but_four(Shares w) {
+    float best[5] = {0.f};
+    for (size_t i = 0; i < w.n; i++) { float x = w.p[i].by; for (int k = 0; k < 5; k++) if (x > best[k]) { const float t = best[k]; best[k] = x; x = t; } }
+    if (best[4] < 0.99f * best[0]) for (size_t i = 0; i < w.n; i++) w.p[i].by = mostf(w.p[i].by - best[4], 0.f);
+    return w;
 }
 static void hang(Mem *m, SkelBones *o, const char *name, const char *on, V3 at) { PUSH(m, *o, ((SkelBone){name, on, at})); }
 
@@ -251,11 +275,13 @@ bool retarget_fit(Mem *to, Figure *f, unsigned threads, RetargetWay *way, const 
     const Mesh cut = mesh_triangulate(m, &f->mesh);
     for (size_t i = 0; i + 2 < cut.corners.n; i += 3) { const Tri t = {{AT(first, cut.corners.p[i]), AT(first, cut.corners.p[i + 1]), AT(first, cut.corners.p[i + 2])}}; if (t.v[0] != t.v[1] && t.v[1] != t.v[2] && t.v[2] != t.v[0]) PUSH(m, tris, t); }
     whole = mesh_of_tris(m, whole.at, tris);
-    SharesList near_ = {0};
+    SharesList near_ = {0}; Flags hand = {0};
+    SIZED(m, hand, whole.at.n); FILL(hand, false);
     for (size_t v = 0; v < whole.at.n; v++) {
         const V3 p = whole.at.p[v]; const uint32_t at = AT(c.of, retarget_cube(&c, p)); int arm_ = 0;
         for (int s = 0; s < 2 && at != FAR_OFF && in_arm.p[at]; s++) if (from_tip[s].p[at] < from_tip[!s].p[at]) arm_ = s + 1;
-        if (arm_ || p.c[2] >= base + crotch) { PUSH(m, near_, held_by(m, &ties, p, !arm_ ? OF_TRUNK : fingered && (float)from_tip[arm_ - 1].p[at] * 0.1f * c.cell < arm[arm_ - 1].wrist ? OF_HAND : OF_ARM, arm_)); continue; }
+        hand.p[v] = arm_ && (float)from_tip[arm_ - 1].p[at] * 0.1f * c.cell < arm[arm_ - 1].wrist;
+        if (arm_ || p.c[2] >= base + crotch) { PUSH(m, near_, held_by(m, &ties, p, !arm_ ? OF_TRUNK : fingered && hand.p[v] ? OF_HAND : OF_ARM, arm_)); continue; }
         // Between the legs, where one cloth is on both, it is of both: high up in trousers, all the way in a skirt.
         const float x = p.c[0] - mid, wide_ = (skirt ? 0.05f : 0.035f * (1.f - clamp01f((base + crotch - p.c[2]) / (0.10f * tall)))) * tall, over = wide_ > 1e-6f ? 0.5f * (1.f - soft01f(clamp01f(fabsf(x) / wide_))) : 0.f;
         Shares w = held_by(m, &ties, p, OF_LEG, x > 0.f ? 1 : 2);
@@ -266,7 +292,10 @@ bool retarget_fit(Mem *to, Figure *f, unsigned threads, RetargetWay *way, const 
         }
         PUSH(m, near_, w);
     }
-    const SharesList held = grow_soften(m, &whole, near_, skirt ? 14 : 5, (Ids){0}, threads); Hangs skin = {0};
+    // Evened out, brought to four, and once more: where five hold alike, the four are chosen in too short a way else.
+    SharesList held = grow_soften(m, &whole, near_, 0, rounds_of(m, &whole, &hand, tall, skirt ? 14 : 4), threads); Hangs skin = {0};
+    for (size_t v = 0; v < held.n; v++) held.p[v] = but_four(held.p[v]);
+    held = grow_soften(m, &whole, held, 0, rounds_of(m, &whole, &hand, tall, 2), threads);
     SIZED(to, skin, f->mesh.at.n);
     const size_t hands[2] = {rig_joint(&o, "hand_l"), rig_joint(&o, "hand_r")}, head_ = rig_joint(&o, "head");
     for (size_t v = 0; v < skin.n; v++) {
@@ -277,7 +306,7 @@ bool retarget_fit(Mem *to, Figure *f, unsigned threads, RetargetWay *way, const 
         const Shares *had = &AT(held, first.p[v]);
         for (size_t k = 0; k < had->n; k++) PUSH(m, w, ((Share){had->p[k].bone, had->p[k].by * (1.f - much)}));
         if (all != NO_BONE) { size_t k = 0; while (k < w.n && w.p[k].bone != all) k++; if (k == w.n) PUSH(m, w, ((Share){(uint16_t)all, 0.f})); w.p[k].by += much; }
-        skin.p[v] = rig_hang_on(w, 4);
+        skin.p[v] = rig_hang_on(but_four(w), 4);
     }
     o.skin = skin; o.clips = (Clips){0}; o.guest = (Guests){0}; o.also = (Aliases){0};
     Words notes = COPY_OF_(to, f->notes);

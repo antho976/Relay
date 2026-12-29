@@ -3,7 +3,8 @@
 //   test names <threads>   seven kinds of names, each with arms down and out: every bone found, its clips where they were to a tenth of a millimetre,
 //                          and what is written the same bones, under their names, on what they hung
 //   test hands <threads>   hands on one another and on hips, from a person onto a dwarf and a child
-//   test fit <threads>     bodies with no bones at all, five of them, turned and in centimetres: how far each joint is from the true one
+//   test fit <threads>     bodies with no bones at all, five of them, turned and in centimetres: how far each joint is from the true one; and one of
+//                          fifty thousand faces: its skin goes from bone to bone without a leap
 //   test odd <n>           n skeletons and bodies that are none, and people spoilt: refused with a reason, or brought in
 //   test worn <threads>    a recipe on such a body from its file: gloves, boots, hair, a sword, and clips from a file with no body
 // run: names 2
@@ -16,6 +17,7 @@
 #include "make/make.h"
 #include "retarget/in.h"
 #include "groom/person.h"
+#include "dress/swing.h"
 #include "fig/fig.h"
 #include <unistd.h>
 
@@ -223,6 +225,23 @@ static void hands(unsigned threads) {
 }
 
 // ---- none at all
+static float share_of(const Hang *h, uint16_t bone) { float x = 0.f; for (int k = 0; k < HANGS; k++) if (h->c[k].bone == bone) x += h->c[k].by; return x; }
+/// What holds it goes over from one bone to the next, on a scan of many small faces too: how fast at most, in shares a hundredth of its height.
+static float leaps(const Figure *f, float tall, bool belly) {
+    float most_ = 0.f;
+    for (size_t i = 0; i < f->mesh.corners.n; i++) {
+        const uint32_t a = f->mesh.corners.p[i], b = f->mesh.corners.p[i % 3 == 2 ? i - 2 : i + 1]; const float far = len(sub(f->mesh.at.p[a], f->mesh.at.p[b])) / tall;
+        if (far < 0.0005f || (belly && (fabsf(f->mesh.at.p[a].c[0]) > 0.2f * tall || fabsf(f->mesh.at.p[a].c[2] / tall - 0.6f) > 0.1f))) continue;
+        float d = 0.f; const Hang *of[2] = {&f->skin.p[a], &f->skin.p[b]};
+        for (int s = 0; s < 2; s++) for (int k = 0; k < HANGS; k++) {
+            const uint16_t is = of[s]->c[k].bone; bool had = s && share_of(of[0], is) > 0.f;
+            for (int q = 0; q < k; q++) if (of[s]->c[q].bone == is) had = true;
+            if (!had) d += fabsf(share_of(of[0], is) - share_of(of[1], is));
+        }
+        most_ = mostf(most_, d / far * 0.01f);
+    }
+    return most_;
+}
 static void fit(unsigned threads) {
     static const char *const OF[] = {"human", "dwarf", "child", "elf", "giant"}; Mem m; float most_ = 0.f; const char *who = "";
     mem_open(&m);
@@ -245,6 +264,14 @@ static void fit(unsigned threads) {
         }
         for (size_t v = 0; v < x.skin.n; v++) { float all = 0.f; for (int k = 0; k < HANGS; k++) all += x.skin.p[v].c[k].by; if (fabsf(all - 1.f) > 1e-3f) SAY("%s: a point hangs by %g\n", OF[i], (double)all); }
     }
+    // One of them in many small faces.
+    Figure x = *man(&m, l, "human", threads); const char *why = NULL; const float tall = rig_stands(&m, &x).p[bone(&x, "head")].t.c[2] / 0.87f;
+    x.mesh = mesh_triangulate(&m, &x.mesh); x.mesh = swing_finer(&m, &x.mesh, 0.007f * tall, 1e9f, threads); x.joints = (Joints){0}; x.skin = (Hangs){0}; x.morphs = (Morphs){0};
+    PUSH(&m, x.joints, ((Joint){"scan", NO_BONE, TRS_HERE})); for (size_t v = 0; v < x.mesh.at.n; v++) PUSH(&m, x.skin, ((Hang){.c = {{0, 1.f}}}));
+    if (!retarget_fit(&m, &x, threads, NULL, &why)) SAY("a dense one: %s\n", why);
+    const float leap = leaps(&x, tall, true), hand_ = leaps(&x, tall, false);
+    printf("%zu faces: its skin goes over by %.2f a hundredth of its height from hip to chest at most, %.1f between thumb and hand\n", x.mesh.corners.n / 3, (double)leap, (double)hand_);
+    if (leap > 0.7f || hand_ > 5.f) SAY("its skin leaps\n");
     printf("5 bodies with no bones: every joint found, the worst %.1f %% of its height off, %s\n", (double)most_ * 100., who);
     mem_close(&m);
 }
