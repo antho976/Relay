@@ -203,7 +203,7 @@ static inline RAct step_of(Trial *t, const Figure *f, Clips done, double long_) 
             RPolish *p = one_of(t, sizeof(RPolish));
             RTexts names = {0};
             for (int i = 0; i < 2; i++) { turn(t); PUSH(t->m, names, said(clip_before(t, done))); }
-            *p = (RPolish){.how = (RPolishHow)any(t, 10), .bones = bones, .much = odd(t, real(t)), .start = start, .end = end, .fade = fade, .names = names};
+            *p = (RPolish){.how = (RPolishHow)any(t, 11), .bones = bones, .much = odd(t, real(t)), .start = start, .end = end, .fade = fade, .names = names};
             if (p->how == POLISH_HOW_BLEND) p->how = POLISH_HOW_THEN;
             return (RAct){.is = ACT_POLISH, .polish = p};
         }

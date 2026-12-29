@@ -166,6 +166,11 @@ DO(beat, "beat", 0, "at", "stop")
     return polished(s, self, o);
 }
 DO(ease, "ease", 0, "how", "start", "end", "much") NAMES(HOW, "in", "out", "both") RPolish o = polish(POLISH_HOW_EASE); Text how = text(&b, "how", "both"); WORD(how, HOW, "ease() `how`"); ADD(o.names, how); return told(&b, self, o, 0., 1.); }
+DO(jerk, "jerk", 0, "much", "every", "bones", "seed", "start", "end")
+    RPolish o = polish(POLISH_HOW_JERK); o.seconds = real(&b, "every", 0.3); o.seed = count(&b, "seed", 1, 0);
+    if (!BAD && !among(o.seconds, 0.08, 3.)) star_fail(s, "jerk() `every` is 0.08 to 3 seconds from one jerk to the next, not %g", o.seconds);
+    return told(&b, self, o, 0., 3.);
+}
 DO(copy, "copy", 1, "clip", "at", "bones", "start", "end", "fade", "much") RPolish o = polish(POLISH_HOW_COPY); ADD(o.names, text(&b, "clip", "")); o.at = maybe(&b, "at"); return told(&b, self, o, 0., 1.); }
 DO(blend, "blend", 2, "first", "second", "much") RPolish o = polish(POLISH_HOW_BLEND); ADD(o.names, text(&b, "first", "")); ADD(o.names, text(&b, "second", "")); return told(&b, self, o, 0., 1.); }
 DO(then, "then", 1, "clip", "fade", "whole")
