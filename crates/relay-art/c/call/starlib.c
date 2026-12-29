@@ -382,6 +382,16 @@ CALL(do_hull) {
     ADD(call_asset(s, self)->hulls, h);
     return self;
 }
+CALL(do_socket) {
+    UNUSED_;
+    OPTIONS(b, "socket", 2, "name", "at", "rot");
+    RSocket o = {.name = text(&b, "name", ""), .at = three(&b, "at", d3(0., 0., 0.)), .rot = three(&b, "rot", d3(0., 0., 0.))}; RSockets *all = &call_asset(s, self)->sockets;
+    if (BAD) return WRONG_;
+    if (!star_plain_name(o.name, "_")) STOP("socket() `name` is letters, digits and _, not %q", o.name);
+    for (size_t i = 0; i < all->n; i++) if (recipe_alike(all->p[i].name, o.name)) STOP("there is already a socket named %t", o.name);
+    ADD(*all, o);
+    return self;
+}
 CALL(do_clear_hulls) { UNUSED_; call_asset(s, self)->hulls.n = 0; return self; }
 CALL(do_used) {
     UNUSED_;
@@ -540,7 +550,7 @@ CALL(do_done) {
     return self;
 }
 const Native call_ASSETS[] = {TAKES("box", do_box), TAKES("span", do_span), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("bolt", do_bolt), TAKES("add", do_add),
-    TAKES("spill", do_spill), TAKES("ply", do_ply), TAKES("hull", do_hull), {"clear_hulls", do_clear_hulls, NULL, 0, NULL, NULL}, TAKES("used", do_used), TAKES("texture", do_texture), TAKES("done", do_done), TAKES("stages", call_stages)};
+    TAKES("spill", do_spill), TAKES("ply", do_ply), TAKES("hull", do_hull), TAKES("socket", do_socket), {"clear_hulls", do_clear_hulls, NULL, 0, NULL, NULL}, TAKES("used", do_used), TAKES("texture", do_texture), TAKES("done", do_done), TAKES("stages", call_stages)};
 const size_t call_N_ASSETS = COUNT(call_ASSETS);
 const HostType call_ASSET = {.name = "Asset", .methods = call_ASSETS, .n = COUNT(call_ASSETS), .attr = attr_asset, .show = show_asset, .same = same_asset, .hash = hash_asset};
 

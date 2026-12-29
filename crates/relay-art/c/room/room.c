@@ -1,6 +1,7 @@
 // Which piece it is, and its parts. The C of src/world/room/mod.rs.
 #include "room/pieces.h"
 #include "world/built.h"
+#include "kit/kit.h"
 
 /// How its boards are planed.
 static Cut cut_of(const RRoomPiece *p) {
@@ -71,6 +72,7 @@ static Why whole_(Mem *m, const void *of, uint8_t level, const WorldNeeds *needs
     return NULL;
 }
 Why room_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out) {
+    if (g->what.is == GROWN_KIND_SNAP) return snug_grown(m, g, needs, out);
     if (g->what.is != GROWN_KIND_ROOM) return wild_grow(m, g, needs, out);
     const RRoomPiece *p = g->what.room; Why why = odd(p);
     if (why) return why;

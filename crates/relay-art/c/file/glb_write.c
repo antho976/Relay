@@ -397,6 +397,18 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
         json_key(&nodes, "mesh"); json_whole(&nodes, n_nodes++);
         json_close(&nodes, '}');
     }
+    size_t n_all = n_nodes;
+    for (size_t i = 0; game && i < a->n_sockets; i++, n_all++) {
+        const GlbSocket *o = &a->sockets[i]; float at[3], turn[3]; Bytes name = {0}; size_t len = strlen(o->name) + 8;
+        SIZED(own, name, len);
+        snprintf((char *)name.p, len, "SOCKET_%s", o->name);
+        y_up(at, o->at); y_up(turn, o->turn);
+        json_open(&nodes, '{');
+        json_key(&nodes, "name"); json_say(&nodes, (const char *)name.p);
+        json_key(&nodes, "translation"); json_open(&nodes, '['); for (int k = 0; k < 3; k++) json_real(&nodes, round((double)at[k] * 1e5) / 1e5 + 0.); json_close(&nodes, ']');
+        json_key(&nodes, "rotation"); json_open(&nodes, '['); for (int k = 0; k < 4; k++) json_real(&nodes, k < 3 ? (double)turn[k] + 0. : (double)o->turn[3]); json_close(&nodes, ']');
+        json_close(&nodes, '}');
+    }
     json_close(&meshes, ']');
     json_close(&nodes, ']');
     json_close(&b.views, ']');
@@ -413,7 +425,7 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
     json_close(&o, '}');
     json_key(&o, "scene"); json_whole(&o, 0);
     json_key(&o, "scenes"); json_open(&o, '['); json_open(&o, '{'); json_key(&o, "nodes"); json_open(&o, '[');
-    for (size_t i = 0; i < n_nodes; i++) json_whole(&o, i);
+    for (size_t i = 0; i < n_all; i++) json_whole(&o, i);
     json_close(&o, ']'); json_close(&o, '}'); json_close(&o, ']');
     ALL_OF("nodes", nodes);
     ALL_OF("meshes", meshes);

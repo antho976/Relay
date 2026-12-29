@@ -16,7 +16,7 @@ const RGrown *recipe_grown(const RShape *s) {
     }
     return NULL;
 }
-bool recipe_open(const RShape *s) { const RGrown *g = recipe_grown(s); return g && (g->what.is == GROWN_KIND_HOUSE || g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE || g->what.is == GROWN_KIND_RUIN); }
+bool recipe_open(const RShape *s) { const RGrown *g = recipe_grown(s); return g && (g->what.is == GROWN_KIND_HOUSE || g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE || g->what.is == GROWN_KIND_RUIN || g->what.is == GROWN_KIND_SNAP); }
 double recipe_shade(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     if (!g || g->what.is != GROWN_KIND_MASSIF) return 0.;

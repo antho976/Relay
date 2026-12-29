@@ -489,6 +489,9 @@ TUPLE(RTextSpan, F(Text, a, 0) F(RSpan, b, 0))
 MANY(RTextSpans, RTextSpan)
 MANY(RWarnings, RWarning)
 
+MANY(RSnapSets, RSnapSet)
+MANY(RSockets, RSocket)
+
 // Everything a recipe file said.
 STRUCT(RRecipe, "Recipe",
     F(RAssetRecipes, assets, 0)
@@ -508,6 +511,8 @@ STRUCT(RRecipe, "Recipe",
     F(RWaters, waters, ANY)
     // Land that is written for an engine's own terrain too (`world.terrain(name=)`).
     F(RTextLands, lands, ANY)
+    // Sets of pieces that snap together (`world.pieces`).
+    F(RSnapSets, kits, ANY)
     // Pictures it asks for (`render`), drawn only when asked for by name.
     F(RRenderRecipes, renders, 0)
     // Orbs, beams and the rest (`effect`), for its pictures and for the game.
@@ -539,6 +544,8 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     // What `material()` says of those it is made of.
     F(RStuffs, stuffs, ANY)
     F(RStageMay, stage, ANY)
+    // Named places on it, where a game puts others (`a.socket`).
+    F(RSockets, sockets, ANY)
     // Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
     F(bool, scenic, OUT)
     // It is made of nothing itself, and stands for others far away.
@@ -549,6 +556,11 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     F(RFields, used, OUT)
     F(RSpan, span, 0))
 MAY(RFigureBaseMay, RFigureBase)
+STRUCT(RSocket, "Socket",
+    F(Text, name, 0)
+    F(D3, at, 0)
+    // Degrees round X, Y and Z.
+    F(D3, rot, 0))
 MANY(RBoneRecipes, RBoneRecipe)
 MAY(RHumanRecipeMay, RHumanRecipe)
 MAY(RBeastRecipeMay, RBeastRecipe)
@@ -3620,6 +3632,31 @@ STRUCT(RCrypt, "Crypt",
     F(double, age, 0)
     F(uint64_t, seed, 0))
 
+// c/kit: a piece of a set that snaps together
+STRUCT(RSnap, "Snap",
+    F(Text, style, 0)
+    F(Text, what, 0)
+    // How wide a cell is, how thick and how high a wall.
+    F(D3, size, 0)
+    // How much its roof rises over one cell.
+    F(double, rise, 0)
+    F(double, age, 0)
+    // Of the whole set: what two pieces share is drawn from it.
+    F(uint64_t, seed, 0))
+// One of the recipe's own in it, held to the same rules as the piece it is like.
+STRUCT(RSnapOwn, "SnapOwn",
+    F(Text, name, 0)
+    F(Text, mesh, 0)
+    F(Text, like, 0))
+MANY(RSnapOwns, RSnapOwn)
+STRUCT(RSnapSet, "SnapSet",
+    F(Text, name, 0)
+    // As all its pieces are; `what` is none of them.
+    F(RSnap, snap, 0)
+    F(RTexts, pieces, 0)
+    F(RSnapOwns, own, ANY)
+    F(RSpan, span, OUT))
+
 // src/world.rs
 ENUM(RGrownKind, "Kind", AS_IS,
     V(GROWN_KIND_ROCK, "Rock", RRock, rock)
@@ -3639,7 +3676,8 @@ ENUM(RGrownKind, "Kind", AS_IS,
     V(GROWN_KIND_GROUND, "Ground", RGroundBox, ground)
     V(GROWN_KIND_CAVE, "CavePiece", RCaveBox, cave)
     V(GROWN_KIND_CRYPT, "CryptPiece", RCrypt, crypt)
-    V(GROWN_KIND_ROAD, "Road", RRoadworkBox, road))
+    V(GROWN_KIND_ROAD, "Road", RRoadworkBox, road)
+    V(GROWN_KIND_SNAP, "Snap", RSnap, snap))
 
 STRUCT(RGrown, "Grown",
     F(RGrownKind, what, 0)

@@ -14,7 +14,8 @@
 void retarget_worded(const struct Figure *f, Tree *v);          // retarget/retarget.h, whose skeletons are not known here
 
 /// The lists of a manifest, and what names an entry of each; what is put somewhere has no name.
-static const char *const LISTS[8][2] = {{"assets", "asset"}, {"figures", "figure"}, {"landscapes", "landscape"}, {"effects", "effect"}, {"placed", ""}, {"covers", "name"}, {"waters", "name"}, {"scenes", "scene"}};
+static const char *const LISTS[][2] = {{"assets", "asset"}, {"figures", "figure"}, {"landscapes", "landscape"}, {"effects", "effect"}, {"placed", ""}, {"covers", "name"}, {"waters", "name"}, {"scenes", "scene"}, {"kits", "kit"}};
+enum { LISTED = sizeof LISTS / sizeof *LISTS };
 
 /// Every file is written under a temporary name first, then all are moved in at once. Files that were not moved in are removed again, however the
 /// export ends.
@@ -119,8 +120,8 @@ static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree
     if ((!jot_same(jot_get(before, "for"), jot_get(manifest, "for")) && !jot_is(jot_get(before, "recipe"), rel))) return true;
     const char *whose = jot_word(jot_get(before, "recipe"), &t) ? jot_word_of(m, t) : "";
     bool shared = strcmp(whose, rel) != 0;
-    for (int k = 0; k < 8; k++) { const Tree *l = list_of(before, LISTS[k][0]); for (size_t i = 0; i < l->n; i++) shared |= !own(l->p[i].is, whose, rel); }
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < LISTED; k++) { const Tree *l = list_of(before, LISTS[k][0]); for (size_t i = 0; i < l->n; i++) shared |= !own(l->p[i].is, whose, rel); }
+    for (int k = 0; k < LISTED; k++) {
         const char *key = LISTS[k][1];
         const Tree *was = list_of(before, LISTS[k][0]), *is = list_of(manifest, LISTS[k][0]);
         Tree *fresh = jot_copy(m, is), *kept = jot_list(m);
@@ -152,9 +153,9 @@ static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree
     }
     if (fresh->n) jot_set(m, manifest, "textures", fresh);
     if (!whole) return true;
-    for (int k = 0; k < 9; k++) {
-        Tree *l = jot_there(before, k < 8 ? LISTS[k][0] : "textures");
-        if (!l || l->kind != (k < 8 ? JSON_LIST : JSON_OBJECT)) continue;
+    for (int k = 0; k <= LISTED; k++) {
+        Tree *l = jot_there(before, k < LISTED ? LISTS[k][0] : "textures");
+        if (!l || l->kind != (k < LISTED ? JSON_LIST : JSON_OBJECT)) continue;
         size_t to = 0;
         for (size_t i = 0; i < l->n; i++) if (own(l->p[i].is, whose, rel)) l->p[to++] = l->p[i];
         l->n = to;
@@ -412,7 +413,7 @@ static bool marks(Duty *a, const Export *x, GodotKit *kit, Staged *s, LevelAll *
             // Where each lies hangs on the whole level, so a few assets alone leave them as they are.
             if (x->only.n) continue;
             const Mesh skin = mesh_weld(m, &skins.p[k], 1e-6f, a->tool->threads);
-            const Bytes glb = make_glb(m, name, &skin, mats, &none, NULL, &NOTHING, &why);
+            const Bytes glb = make_glb(m, name, &skin, mats, &none, NULL, &NOTHING, NULL, &why);
             GodotFiles files = {0};
             Tree *v = jot_object(m), *wears = NULL;
             if (why) return WRONG(a, "%s: %s", name, why);
@@ -712,6 +713,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < r->waters.n && !x->light.is; i++) if (duty_among(&worn, jot_word_of(m, r->waters.p[i].name))) jot_push(m, waters, said_by(m, recipe_way_RWater(), &r->waters.p[i]));
     if (covers->n) jot_set(m, manifest, "covers", covers);
     if (waters->n) jot_set(m, manifest, "waters", waters);
+    if (r->kits.n) { Tree *kits = duty_kits(m, r); if (kits->n) jot_set(m, manifest, "kits", kits); }
     if (r->place && whole && !x->godot && !x->web && !scene(a, x, level, &ground, manifest)) return false;
     if (!r->place && whole && !x->godot && !x->web && level->marks.n) {
         // Nothing but what stands and lies in it: told as a place, it is stood up in one go, its marks where they belong.

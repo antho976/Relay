@@ -589,3 +589,19 @@ h.bandage("nose") # bandage() goes round
 h.bandage("head", wide=.5) # `wide`
 c.jerk(much=9) # `much`
 forge.boards((1, 1), crooked=.5, battens=2) # `crooked`
+world.pieces("Keep", "manor") # `style`
+world.pieces("Ke/ep") # becomes file names
+world.pieces("Keep", "castle", cell=40) # is from 1.5 to 12, not 40
+world.pieces("Keep", "castle", colors={"Marble": "#fff"}) # a castle is of
+world.pieces("Keep", "castle", pieces=["Wal"]) # has no piece "Wal"; did you mean "Wall"?
+world.pieces("Keep", "station", rise=2) # the roofs of a station are flat
+world.pieces("Keep", "castle", texel=300) # is how many pixels a metre has
+world.pieces("Keep", pieces="used")) ;; (world.pieces("Keep", pieces="used") # there is already a set of pieces named Keep
+world.pieces("Keep", "castle", pieces="used").put("Wall", 3) # is (column, row) or (column, row, storey)
+world.pieces("Keep", "castle", pieces="used").put("Wall", (0, 0), side="up") # is "n", "e", "s" or "w", not "up"
+world.pieces("Keep", "castle", pieces="used").build(["##", 3]) # is a list of rows
+world.pieces("Keep", "castle", pieces="used").build(["##"], own={"Floor": [(0, 0, "s")]}) # only what stands where a wall does
+world.pieces("Keep", "castle", pieces="used").build(["##"], doors=[(0, 0)]) # is a list of (column, row, side)
+world.pieces("Keep", "castle", pieces="used").own("Wall", a) # a name of its own
+world.pieces("Keep", "castle", pieces="used").shape("Wol") # has no piece "Wol"
+a.socket("My lamp", (0, 0, 1)) # 
