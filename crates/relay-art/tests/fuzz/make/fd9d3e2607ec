@@ -1,0 +1,1 @@
+world.water(land=world.terrain(streams=[(1, 2)]))

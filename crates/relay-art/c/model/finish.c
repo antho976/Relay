@@ -17,8 +17,10 @@ static uint32_t next_in(const Mesh *m, uint32_t c, uint32_t f) { return c + 1 ==
 typedef struct { const Mesh *m; V3s n; } Ways;
 static void ways(void *of, size_t from, size_t to) { Ways *w = of; for (size_t f = from; f < to; f++) AT(w->n, f) = face_way(w->m, f); }
 
-/// A normal for every corner.
-static V3s corner_ways(Mem *mem, const Mesh *m, double sharp, const V3s *face_n, unsigned threads) {
+/// A normal for every corner. What it takes to find them is some 90 bytes a corner, and goes with it: the rays that come after want room too.
+static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, unsigned threads) {
+    Mem own_, *mem = &own_;
+    mem_open(mem);
     EdgeMap e = edges_of(mem, m, threads);
     size_t faces = faces_of(m), corners = m->corners.n;
     float least_ = cosf((float)turned_deg64(sharp));
@@ -86,7 +88,7 @@ static V3s corner_ways(Mem *mem, const Mesh *m, double sharp, const V3s *face_n,
         if (g0 != g1) PUSH(mem, lines, (BentLine){{AT(fan, b->c[0]), AT(fan, b->c[1])}, {corner_at(m, b->c[0]), corner_at(m, b->c[1])}, {g0, g1}});
     }
     finish_mend(mem, &fan_n, by_fan, lines, m, face_n);
-    SIZED(mem, out, corners);
+    SIZED(to, out, corners);
     for (size_t c = 0; c < corners; c++) AT(out, c) = AT(fan_n, AT(fan, c));
     // What came with its own (the skin it was thinned from, a leaf's round crown) keeps them where it is soft.
     const Layer *own = mesh_layer(m, "normal");
@@ -125,6 +127,7 @@ static V3s corner_ways(Mem *mem, const Mesh *m, double sharp, const V3s *face_n,
         for (size_t c = 0; c < corners; c++) { V3 *a = &AT(any, AT(m->corners, c)); if (dot(*a, *a) < 0.5f) *a = AT(out, c); }
         for (size_t c = 0; c < corners; c++) if (dot(AT(out, c), AT(out, c)) < 0.5f) { V3 a = AT(any, AT(m->corners, c)); AT(out, c) = dot(a, a) < 0.5f ? v3(0.f, 0.f, 1.f) : a; }
     }
+    mem_close(mem);
     return out;
 }
 
@@ -283,18 +286,21 @@ static Rgbas colours(Mem *mem, const Mesh *tri, const Floats *dirt) {
     return out;
 }
 Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads) {
-    Mem own;
+    Mem own, welded;
     mem_open(&own);
+    mem_open(&welded);
     Finished out = {0};
-    Mesh mesh = mesh_weld(&own, m, 1e-6f, threads);
+    Mesh mesh = mesh_weld(&welded, m, 1e-6f, threads);
     Ways w = {.m = &mesh};
-    SIZED(&own, w.n, faces_of(&mesh));
+    SIZED(&welded, w.n, faces_of(&mesh));
     share(w.n.n, 4096, threads, ways, &w);
-    Data normal = {.kind = OF_V3, .v3 = corner_ways(&own, &mesh, done->sharp, &w.n, threads)};
+    Data normal = {.kind = OF_V3, .v3 = corner_ways(&welded, &mesh, done->sharp, &w.n, threads)};
     // A point's way out for the rays: every face at it, by area.
     V3s vn = solid_normals(&own, &mesh);
-    if (!mesh_set(&own, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
+    if (!mesh_set(&welded, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
     Mesh tri = mesh_triangulate(mem, &mesh);
+    // Gone before the rays, which take more than all of it: a stream with its stones is millions of triangles.
+    mem_close(&welded);
     Floats dirt = done->ao > 0. ? shut_in(&own, &tri, &vn, (float)done->ao, kept, threads) : zeroes(&own, tri.at.n);
     Data colour = {.kind = OF_RGBA8, .rgba = colours(&own, &tri, &dirt)};
     size_t many = 0;
