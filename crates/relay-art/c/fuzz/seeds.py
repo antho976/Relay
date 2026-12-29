@@ -667,6 +667,12 @@ elif of == "figure":
         put(binary_fbx(body, packed))
     names = re.findall(rb"[A-Z][A-Za-z]{3,24}", read(os.path.join(top, "tests/c_fig/body.fbx")))
     dict_of([x.decode() for x in names] + re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/fig/read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+elif of == "guest":
+    # A byte that says what is asked of it, then the file.
+    for k, b in enumerate(list(glbs()) + list(glbs_more())):
+        put(bytes([k * 37 % 256]) + b)
+    names = re.findall(r'"([A-Za-z_:. <*0-9]{3,40})"', read(os.path.join(top, "c/retarget/test.c")).decode().split("static const char *theirs")[0])
+    dict_of(sorted({x.replace("*", y).replace("<", z) for x in names for y, z in (("L", "Left"), ("R", "Right"))}) + ["1e300", "-1", "65535"])
 elif of == "lean":
     # What lies in tests/fuzz/lean are real answers; these are the words it looks for.
     put(b'[{"op":"build","recipe":"a.star"},{"assets":[{"asset":"SM_A","tris":1,"ms":6000.5}],"fails":["SM_A: x: y"],"findings":[{"check":"x","severity":"error","message":"y","fix":"z"}]}]')
