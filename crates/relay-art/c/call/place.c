@@ -134,11 +134,11 @@ CALL(place_put) {
         if (with) STOP("p.put() into= is in the hollow of a rock, looking out of it; besides it only at= (so many metres from there), yaw= and sink=");
         if (!same) other = rock;
     }
-    // Water that is a land's lies where the land does.
+    // Water and roads that are a land's lie where the land does.
     bool lands = false;
     if (!at && !seen && !has(&b, "z") && !same && !into) {
         const RAssetRecipe *r = called(s, p.mesh);
-        if (r) for (size_t i = 0; i < r->parts.n; i++) { const RGrown *g = recipe_grown(&r->parts.p[i].shape); lands |= g && g->what.is == GROWN_KIND_WATER && g->what.water->is == GROWN_WATER_OF; }
+        if (r) for (size_t i = 0; i < r->parts.n; i++) { const RGrown *g = recipe_grown(&r->parts.p[i].shape); lands |= g && ((g->what.is == GROWN_KIND_WATER && g->what.water->is == GROWN_WATER_OF) || g->what.is == GROWN_KIND_ROAD); }
     }
     for (int k = 0; k < 2; k++) if (!BAD && !(fabs(p.at.c[k]) <= 1e5)) STOP("p.put() `at` %t is no place", show(s, recipe_way_D2(), &p.at));
     static const char INTO[] = "metres into the ground";

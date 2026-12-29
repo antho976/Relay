@@ -167,6 +167,10 @@ RLeafageOpt recipe_leafage(const RShape *s);                    // world::leafag
 bool recipe_watery(const RShape *s, bool *falls);               // world::watery
 const char *recipe_stony(const RShape *s);                      // world::stony, or NULL
 bool recipe_shines(const RShape *s);                            // world::shines
+/// Of a land's roads: what each part of their model is of, by its number, and the ready cover it has when nobody says (NULL: it is no road).
+enum { ROAD_PARTS = 15 };
+extern const char *const recipe_road_parts[ROAD_PARTS];
+const char *recipe_paved(const RShape *s);
 bool recipe_large(const RShape *s);                             // world::large
 double recipe_shade(const RShape *s);                           // world::shade
 RUv recipe_uv(const RShape *s);                                 // model::uv_of

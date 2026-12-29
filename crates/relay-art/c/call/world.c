@@ -1,6 +1,7 @@
 // src/star_world.rs: what grows and what is built, and kits, which are of more than one stuff.
 #include "call/in.h"
 #include "call/house.h"
+#include "call/road.h"
 
 #define ONE_OF(b, name, or, list) call_one_of(b, name, or, list, COUNT(list))
 #define ENDED(...) ((const char *const[]){__VA_ARGS__, NULL})
@@ -372,6 +373,7 @@ static RLandMarks marks(Bound *b, double step) {
     }
     v = got(b, "lake");
     if (given(v)) { if (v.kind == V_BOOL) star_fail(s, "world.terrain() `lake` is how high its water stands, metres over z = 0, not %v", v); o.lake = (RRealOpt){true, num(s, v, call_what(b, "lake"))}; }
+    o.roads = call_roads(b, step, o.streams.n || o.pools.n || o.lake.is);
     return o;
 }
 /// Where it should be high: fn(u, v), or rows of numbers.
@@ -410,7 +412,7 @@ static bool file_name(Text t) {
 CALL(world_terrain) {
     UNUSED_;
     static const char *const LANDS[] = {"mountains", "hills", "valley", "canyon", "island", "volcano", "dunes"}; static const double HIGH[] = {0.34, 0.09, 0.24, 0.17, 0.16, 0.30, 0.05};
-    OPTIONS(b, "world.terrain", 0, "size", "height", "kind", "seed", "res", "erode", "plan", "pads", "streams", "pools", "lake", "paths", "tris", "name");
+    OPTIONS(b, "world.terrain", 0, "size", "height", "kind", "seed", "res", "erode", "plan", "pads", "streams", "pools", "lake", "paths", "roads", "tris", "name");
     RLand l = {.kind = ONE_OF(&b, "kind", "mountains", LANDS)}; size_t at = 0; const Val *p; size_t n = 0;
     if (BAD) return WRONG_;
     while (!recipe_is(l.kind, LANDS[at])) at++;
@@ -427,7 +429,7 @@ CALL(world_terrain) {
     }
     if (BAD) return WRONG_;
     l.marks = marks(&b, l.size / (l.res - 1.));
-    l.tris = counted(&b, "tris", l.marks.streams.n || l.marks.pools.n || l.marks.paths.n || l.marks.lake.is ? 160000 : 60000, 200, 1000000);
+    l.tris = counted(&b, "tris", l.marks.streams.n || l.marks.pools.n || l.marks.paths.n || l.marks.roads.n || l.marks.lake.is ? 160000 : 60000, 200, 1000000);
     l.seed = call_seeded(&b); l.erode = within(real(&b, "erode", 1.), 0., 4.);
     if (has(&b, "name")) {
         Text name = text(&b, "name", ""); RTextLands *all = &store(s)->recipe.lands; bool there = false;
@@ -830,7 +832,7 @@ CALL(world_prop) {
 }
 
 static const Param OF[] = {{"of", P_ANY}};
-const Native call_WORLDS[] = {TAKES("rock", world_rock), TAKES("terrain", world_terrain), TAKES("water", world_water), TAKES("falls", world_falls), TAKES("terraces", world_terraces), TAKES("tree", world_tree), TAKES("plant", world_plant), TAKES("ivy", world_ivy), TAKES("portal", world_portal),
+const Native call_WORLDS[] = {TAKES("rock", world_rock), TAKES("terrain", world_terrain), TAKES("water", world_water), TAKES("roads", call_roadwork), TAKES("falls", world_falls), TAKES("terraces", world_terraces), TAKES("tree", world_tree), TAKES("plant", world_plant), TAKES("ivy", world_ivy), TAKES("portal", world_portal),
     TAKES("window", world_window), TAKES("temple", world_temple), TAKES("tower", world_tower), TAKES("castle", world_castle), TAKES("aqueduct", world_aqueduct), TAKES("paving", world_paving), {"kit", world_kit, PARAMS(OF), NULL, NULL}, TAKES("ruin", world_ruin), TAKES("pier", world_pier),
     TAKES("wall", world_wall), TAKES("arch", world_arch), TAKES("column", world_column), TAKES("stairs", world_stairs), TAKES("house", world_house), TAKES("goods", world_goods), TAKES("sign", world_sign), TAKES("roof", world_roof), TAKES("floor", world_floor), TAKES("fence", world_fence), TAKES("prop", world_prop)};
 const size_t call_N_WORLDS = COUNT(call_WORLDS);

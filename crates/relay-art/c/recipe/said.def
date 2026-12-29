@@ -405,6 +405,7 @@ MANY(RReal4s, RReal4)
 MANY(RStreams, RStream)
 MANY(RPools, RPool)
 MANY(RLandPaths, RLandPath)
+MANY(RRoads, RRoad)
 OPT(RRealOpt, double)
 
 // src/world/course.rs
@@ -413,7 +414,8 @@ STRUCT(RLandMarks, "Marks",
     F(RPools, pools, ANY)
     F(RLandPaths, paths, ANY)
     // How high its water stands wherever the land is lower.
-    F(RRealOpt, lake, ANY))
+    F(RRealOpt, lake, ANY)
+    F(RRoads, roads, ANY))
 
 // src/world/land.rs
 STRUCT(RLand, "Land",
@@ -735,6 +737,26 @@ STRUCT(RPool, "Pool",
 STRUCT(RLandPath, "Path",
     F(D2s, at, 0)
     F(double, width, 0))
+
+// road/. A line laid on the land, or a square or a town at one place of it.
+STRUCT(RRoad, "Road",
+    F(Text, kind, 0)
+    F(D2s, at, 0)
+    // Metres: how wide it is, or a square or a town goes across; a square's other side; the pavement beside it; the level ground to build on;
+    // how high a wall, a fence or a bank is.
+    F(double, width, 0)
+    F(double, long_, ANY)
+    F(double, walk, ANY)
+    F(double, plots, ANY)
+    F(double, high, ANY)
+    // What it crosses water on.
+    F(Text, bridge, 0)
+    // It finds its own way from place to place.
+    F(bool, find, ANY)
+    // Degrees a square or a town is turned, and what kind of one it is.
+    F(double, turn, ANY)
+    F(Text, style, ANY)
+    F(uint64_t, seed, 0))
 
 // src/recipe.rs
 // A finished picture a recipe describes: what `render/ask.rs` reads.
@@ -3096,6 +3118,12 @@ STRUCT(RProp, "Prop",
     F(uint64_t, seed, 0)
     F(double, age, 0))
 BOX(RGrownWaterBox, RGrownWater)
+
+// road/. What lies on a land's lines, but walls and fences; or those alone.
+STRUCT(RRoadwork, "Roadwork",
+    F(RLand, of, 0)
+    F(uint64_t, seed, 0))
+BOX(RRoadworkBox, RRoadwork)
 BOX(RRoomPieceBox, RRoomPiece)
 
 // src/world.rs
@@ -3113,7 +3141,8 @@ ENUM(RGrownKind, "Kind", AS_IS,
     V(GROWN_KIND_RUIN, "Ruin", RRuin, ruin)
     V(GROWN_KIND_PROP, "Prop", RProp, prop)
     V(GROWN_KIND_WATER, "Water", RGrownWaterBox, water)
-    V(GROWN_KIND_ROOM, "Room", RRoomPieceBox, room))
+    V(GROWN_KIND_ROOM, "Room", RRoomPieceBox, room)
+    V(GROWN_KIND_ROAD, "Road", RRoadworkBox, road))
 
 STRUCT(RGrown, "Grown",
     F(RGrownKind, what, 0)

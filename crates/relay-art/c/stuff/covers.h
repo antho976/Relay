@@ -31,5 +31,17 @@ static const CoverReady READY[] = {
     {"pine bark", "pine bark", NULL, 2., 1, {{"moss", "#4d5a22", 1.3, {{0.35, 0.85}}, 0.25, 1.2, 0.35, 0., 0.}}, {0., 5., 0., 0.35, 0.25, 0.8}, "#4a453d"},
     {"mossy bark", "oak bark", NULL, 2.15, 1, {{"moss", "#4d5a22", 1.3, {{-0.16, 0.55}}, 0.62, 1.5, 0.7, 0., 0.}}, {0., 5., 0., 0.4, 0.3, 0.85}, "#4a453d"},
     {"dark bark", "oak bark", "#4a423b", 2.15, 1, {{"moss", "#4d5a22", 1.3, {{0.3, 0.9}}, 0.3, 2., 0.3, 0., 0.}}, {0., 5., 0., 0.4, 0.4, 0.8}, "#4a453d"},
+    {"asphalt", "asphalt", NULL, 2.6, 1, {{"mud", "#4a4236", 2.35, {{0.90, 0.99}}, 0.10, 1.6, 0.35, 0.65, 0.}}, {0., 5., 0., 0.75, 0.2, 0.5}, "#3a3733"},
+    {"road paint", "asphalt", "#c9c6ba", 2.6, 0, {{0}}, {0., 5., 0., 0.8, 0.2, 0.6}, "#3a3733"},
+    {"kerb", "kerbs", NULL, 2.85, 0, {{0}}, {0., 5., 0.25, 0.65, 0.6, 0.7}, "#4a453d"},
+    {"slabs", "slabs", NULL, 2.61, 0, {{0}}, {0., 5., 0., 0.8, 0.4, 0.8}, "#4a453d"},
+    {"setts", "setts", NULL, 1.45, 1, {{"mud", "#3d3327", 2.35, {{0.90, 0.99}}, 0.14, 1.6, 0.5, 0.5, 0.}}, {0., 5., 0., 0.8, 0.35, 0.8}, "#4a453d"},
+    {"gravel road", "turf", NULL, 2., 2, {{"mud", "#6b5f4c", 2.35, {{0.60, 0.40}}, 1., 1.2, 0., 0., 1.}, {"shingle", "#857b6b", 0.9, {{0.60, 0.40}}, 0.82, 0.9, 0., 0., 0.8}}, {0., 6., 0., 0.6, 0.1, 0.5}, "#4a453d"},
+    {"earth road", "turf", NULL, 2., 2, {{"mud", "#5c4c35", 2.35, {{0.60, 0.40}}, 1., 1.1, 0., 0., 1.}, {"shingle", "#6d6352", 0.9, {{0.60, 0.40}}, 0.24, 0.7, 0., 0., 0.42}}, {0., 6., 0., 0.65, 0.1, 0.5}, "#4a453d"},
+    {"ballast", "scree", "#77706a", 1.5, 0, {{0}}, {0., 5., 0., 0.7, 0.2, 0.8}, "#4a3a2c"},
+    {"rail", "rust", "#5a3a26", 0.6, 1, {{"steel", "#8f9193", 0.5, {{0.6, 0.4}}, 1., 9., 0., 0., 1.}}, {0., 5., 0., 0.4, 0.6, 0.6}, "#3a2415"},
+    {"bridge stone", "hewn", "#8f8676", 1.6, 1, {{"moss", "#4d5a22", 1.3, {{0.75, 0.97}}, 0.30, 2.2, 0.35, 0., 0.}}, {0., 5., 0.5, 0.6, 0.6, 0.9}, "#4a453d"},
+    {"concrete", "concrete", "#8e8b84", 2.4, 1, {{"moss", "#4a5228", 1.3, {{0.80, 0.98}}, 0.10, 2.6, 0.5, 0., 0.}}, {0., 5., 0.85, 0.65, 0.45, 0.9}, "#4c473f"},
+    {"painted iron", "paint", "#3c4a47", 0.9, 1, {{"rust", "#6b3a1c", 0.5, {{-1., -0.95}}, 0.26, 0.5, 0.8, 0., 0.}}, {0., 5., 0.55, 0.5, 0.6, 1.}, "#4a2a14"},
 };
-const char *const cover_names[COVER_KINDS] = {"pine bark", "cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark"};
+const char *const cover_names[COVER_KINDS] = {"pine bark", "cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark", "asphalt", "road paint", "kerb", "slabs", "setts", "gravel road", "earth road", "ballast", "rail", "bridge stone", "concrete", "painted iron"};

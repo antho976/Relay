@@ -484,7 +484,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             bool runs = false, falls;
             for (size_t i = 0; recipe && mat && i < recipe->parts.n; i++) {
                 const RPart *p = &recipe->parts.p[i];
-                runs |= recipe_is(p->mat, mat) && (recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || whole_thing(&p->shape, true) || recipe_shines(&p->shape));
+                runs |= recipe_is(p->mat, mat) && (recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || recipe_paved(&p->shape) || whole_thing(&p->shape, true) || recipe_shines(&p->shape));
             }
             float density = (float)sqrt(ua.p[s] / wa.p[s]);
             if (!runs && (density > rules->texel * 2.f || density < rules->texel / 2.f))

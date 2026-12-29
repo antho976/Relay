@@ -7,7 +7,7 @@
 /// Fewer places a side of the same land: what its model is made of.
 static Ground thinner(Mem *m, const Ground *g, size_t n, unsigned threads) {
 #define G(v) (g->v.n ? land_grown(m, g->v, g->n, n, threads) : (Floats){0})
-    return (Ground){.n = n, .step = g->step * (float)(g->n - 1) / (float)(n - 1), .h = G(h), .flow = G(flow), .soil = G(soil), .rock = G(rock), .wet = G(wet), .way = G(way)};
+    return (Ground){.n = n, .step = g->step * (float)(g->n - 1) / (float)(n - 1), .h = G(h), .flow = G(flow), .soil = G(soil), .rock = G(rock), .wet = G(wet), .way = G(way), .roads = g->roads};
 #undef G
 }
 
@@ -20,8 +20,10 @@ static Place middle(Place a, Place b) { return (Place){(a.x + b.x) >> 1, (a.y + 
 /// A height is off by as far as the ground is aside, less the steeper it is; and where water runs or people go it is held closer, or the
 /// ground between two far places would stand over the stream in it. So are the banks, where an eye stands: with a corner every seven metres
 /// they were flat boards laid to the water.
-static float held_at(const Ground *g, Floats bank, size_t c) {
+static float held_at(const Ground *g, Floats bank, Floats road, size_t c) {
     size_t n = g->n, x = c % n, y = c / n;
+    // A road and what lies along it must meet: its slopes and ditches are as sharp as the map has them.
+    if (road.n && AT(road, c) < 4.f) return 9.f;
     if (g->wet.n && AT(g->wet, c) + AT(g->way, c) > 0.01f) return 5.f;
     if (bank.n && AT(bank, c) < 16.f) return 4.f;
     float s = (squaref(AT(g->h, y * n + lower_n(x + 1, n - 1)) - AT(g->h, y * n + (x ? x - 1 : 0))) + squaref(AT(g->h, lower_n(y + 1, n - 1) * n + x) - AT(g->h, (y ? y - 1 : 0) * n + x))) / (4.f * g->step * g->step);
@@ -29,9 +31,10 @@ static float held_at(const Ground *g, Floats bank, size_t c) {
 }
 static float gap_at(Floats v, size_t a, size_t b, size_t c) { return fabsf((AT(v, a) + AT(v, b)) / 2.f - AT(v, c)); }
 static Halved halved(Mem *m, const Ground *g) {
-    size_t n = g->n, side = n - 1, all = side * side * 2 - 2, parents = all - side * side; Halved o = {.n = n}; Floats bank = {0};
+    size_t n = g->n, side = n - 1, all = side * side * 2 - 2, parents = all - side * side; Halved o = {.n = n}; Floats bank = {0}, road = {0};
     floats_to(m, &o.off, n * n, 0.f);
     if (g->wet.n) bank = brook_off(m, g->wet, n, g->step);
+    if (g->roads.ways.n) road = brook_off(m, g->way, n, g->step);
     for (size_t i = all; i-- > 0;) {
         // Where the triangle of this number lies, from the whole square down.
         size_t id = i + 2; Place a = {0, 0}, b = {side, side}, c = {side, 0};
@@ -40,7 +43,7 @@ static Halved halved(Mem *m, const Ground *g) {
 #define K(p) ((p).y * n + (p).x)
         Place mid = middle(a, b); size_t ka = K(a), kb = K(b), k = K(mid);
         // As far off in what is painted by as in height, each in its own measure.
-        float e = mostf(AT(o.off, k), gap_at(g->h, ka, kb, k) * held_at(g, bank, k) + (gap_at(g->flow, ka, kb, k) * 0.5f + gap_at(g->rock, ka, kb, k) * 0.35f + (g->wet.n ? gap_at(g->wet, ka, kb, k) + gap_at(g->way, ka, kb, k) : 0.f)) * g->step * 0.5f);
+        float e = mostf(AT(o.off, k), gap_at(g->h, ka, kb, k) * held_at(g, bank, road, k) + (gap_at(g->flow, ka, kb, k) * 0.5f + gap_at(g->rock, ka, kb, k) * 0.35f + (g->wet.n ? gap_at(g->wet, ka, kb, k) + gap_at(g->way, ka, kb, k) : 0.f)) * g->step * 0.5f);
         if (i < parents) { Place p = middle(a, c), q = middle(b, c); e = mostf(mostf(e, AT(o.off, K(p))), AT(o.off, K(q))); }
         o.off.p[k] = e;
     }
@@ -281,7 +284,7 @@ static float shown_at(const Ground *g, int what, size_t i, float high) {
         case 2: return AT(g->soil, i);
         case 3: return AT(g->flow, i);
         // Grass where it is neither bare, nor scree, nor a stream's bed.
-        default: return (1.f - AT(g->rock, i)) * (1.f - AT(g->soil, i) * 0.7f) * (1.f - grid_smoothstep(0.45f, 0.75f, AT(g->flow, i)));
+        default: return (1.f - AT(g->rock, i)) * (1.f - AT(g->soil, i) * 0.7f) * (1.f - grid_smoothstep(0.45f, 0.75f, AT(g->flow, i))) * (g->roads.ways.n ? 1.f - AT(g->way, i) : 1.f);
     }
 }
 static double to_four(double x) { return round(x * 1e4) / 1e4; }
