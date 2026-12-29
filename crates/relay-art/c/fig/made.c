@@ -575,3 +575,12 @@ bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out
     for (size_t i = 0; i < f.mats.n; i++) PUSH(m, *mats, f.mats.p[i]);
     return true;
 }
+bool fig_clips_alone(const uint8_t *p, size_t n) {
+    Mem own;
+    mem_open(&own);
+    Figure f;
+    const char *why;
+    const bool o = fig_glb(&own, p, n, "clips", 1, &f, &why) && f.clips.n && !f.mesh.at.n;
+    mem_close(&own);
+    return o;
+}

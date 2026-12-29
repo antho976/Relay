@@ -71,7 +71,14 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         }
         Imported im;
         why = import_glb(m, as.p, as.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &im);
-        if (why) return make_say(m, "%s: %s", path, why);
+        if (why) {
+            // A file of clips alone, "without skin": bones and what they do, nothing of it for a solid but all a figure asks of it.
+            if (!fig_clips_alone(as.p, as.n)) return make_say(m, "%s: %s", path, why);
+            MakeRead r = {.path = files->p[i].a, .bytes = b, .name = name};
+            memcpy(r.key.c, sum.b, sizeof r.key.c);
+            PUSH(m, *out, r);
+            continue;
+        }
         MakeRead r = {.path = files->p[i].a, .mesh = im.mesh, .n = im.mats.n, .bytes = b, .name = name, .plain = !colored};
         memcpy(r.key.c, sum.b, sizeof r.key.c);
         Words mats = {0};
