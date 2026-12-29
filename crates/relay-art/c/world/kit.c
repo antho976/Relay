@@ -715,5 +715,9 @@ Mesh kit_mesh(Mem *m, const RKit *k, uint8_t part, uint8_t level) {
     else if (IS(k->what, "roof")) roof(&w, k);
     else if (IS(k->what, "floor")) floor_(&w, k);
     else fence(&w, k);
-    return grime_lay(m, mason_lent(&w, part), k, part, level);
+    Mesh out = grime_lay(m, mason_lent(&w, part), k, part, level);
+    // Its points lie behind the stones, in their dark; what is seen of it lies between them (model/finish.c).
+    const char *mat = kit_mat(k->what, k->kind, part);
+    if (mat && !strcmp(mat, "Mortar") && IS(k->what, "wall")) { Floats held = {0}; for (size_t i = 0; i < out.at.n; i++) PUSH(m, held, 1.f); set_f32(m, &out, "mark:held", BY_POINT, held); }
+    return out;
 }

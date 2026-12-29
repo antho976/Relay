@@ -153,7 +153,9 @@ static void walls(void) {
         Mem mem, *m = &mem; mem_open(m);
         RReal4 open[] = {{{1.6, 1., 2.1, 0.}}, {{3.3, 0.9, 1.1, 1.}}};
         RGrown g = {.what = {.is = GROWN_KIND_KIT, .kit = {.what = recipe_words("wall"), .kind = recipe_words(KINDS[i / 2]), .size = d3(4.4, 0.4, 2.9), .seed = 3, .age = 0.2, .open = {open, 2, 0}, .round = i % 2, .end = true}}};
-        Mesh stones = made(m, &g); g.part = 1; Mesh core = made(m, &g); Boxed a = room_of(&stones), b = room_of(&core); const char *wrong = NULL;
+        Mesh stones = made(m, &g); g.part = 1; Mesh core = made(m, &g); Boxed a = room_of(&stones), b = room_of(&core); const char *wrong = NULL; const Layer *held = mesh_layer(&core, "mark:held");
+        // Its points lie in the dark behind them, and are marked so that the joints one sees are not painted as dark.
+        if (!held || held->data.f32.n != core.at.n || AT(held->data.f32, 0) != 1.f || mesh_layer(&stones, "mark:held")) wrong = "dark: it is not marked as what lies behind";
         if (b.lo[0] < 0.003f || b.hi[0] > 4.397f || b.hi[2] > 2.897f) wrong = "at its ends or its top";
         if (a.lo[0] > 0.012f || a.hi[0] < 4.388f) wrong = "since no stone reaches its ends";
         for (size_t p = 0; p < core.at.n; p++) {
