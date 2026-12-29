@@ -13,8 +13,8 @@ static void laid(BodyMake *b, PathNodes nodes, V3 over, float e0, float e1, floa
 float extra_wool(V3 at) {
     const Wrap none = {{0, 0, 0}};
     V3 q = left_of(at);
-    float a = noise_smooth(mul(q, 13.f), 71, none), b = noise_smooth(mul(q, 29.f), 72, none);
-    return 0.66f + 0.24f * (1.f - sq(2.f * a - 1.f)) + 0.22f * (1.f - fabsf(2.f * b - 1.f));
+    float a = noise_smooth(mul(q, 11.f), 71, none), b = noise_smooth(mul(q, 27.f), 72, none);
+    return 0.66f + 0.36f * ease(2.6f * fabsf(a)) + 0.14f * ease(2.4f * fabsf(b));
 }
 
 // ------------------------------------------------------------------ a trunk

@@ -8,7 +8,8 @@
 
 /// Where its skin is cut into parts that are meshed more finely. Under `low` nothing is of the head; `fore` is 0 on two legs; hangs: a tail
 /// that goes past the cut behind its legs is the trunk's, all of it.
-typedef struct { V3 neck, ahead; float low, fore, hind; bool hangs; } Cuts;
+/// ears: the flesh, for one whose ears hang back past the cut and are of the head all the same, else NULL.
+typedef struct { V3 neck, ahead; float low, fore, hind; bool hangs; const FleshField *ears; } Cuts;
 static float low_of(V3 j, V3 k) { return k.c[1] + (j.c[1] - k.c[1]) * 0.35f; }
 /// The neck is cut that share of the way along its last bone, and what hangs before it lower than that share of its height is the breast's.
 static Cuts cuts_new(Mem *m, const BeastPlan *p, float share_, float under) {
@@ -21,7 +22,10 @@ static Cuts cuts_new(Mem *m, const BeastPlan *p, float share_, float under) {
 static float at_neck(const Cuts *c, V3 p) {
     if (p.c[2] < c->low) return -1.f;
     // A head carried bent hangs its chin back under the cut: what is well before the neck is of the head all the same.
-    return mostf(dot(sub(p, c->neck), c->ahead), c->neck.c[1] - 0.17f - p.c[1]);
+    float on = mostf(dot(sub(p, c->neck), c->ahead), c->neck.c[1] - 0.17f - p.c[1]);
+    if (!c->ears) return on;
+    float ear = flesh_from_part(c->ears, left_of(p), PART_BIT(PART_EAR));
+    return ear < 0.03f ? mostf(on, flesh_from_part(c->ears, left_of(p), PART_BIT(PART_TRUNK) | PART_BIT(PART_HEAD) | PART_BIT(PART_ARM)) - ear - 0.012f) : on;
 }
 /// How far under the cut across a leg, before or behind.
 static float at_foot(const Cuts *c, const FleshField *f, V3 p, bool fore) {
@@ -78,6 +82,7 @@ static const char *joined(Mem *m, const FleshField *f, const BeastPlan *p, const
     float hc = 0.0062f * h->long_, cell = parted ? 0.0058f : withinf(hc * 1.25f, 0.0032f, 0.0045f), tail = FLT_MAX;
     Cuts c = cuts_new(m, p, parted ? share_ : 0.35f, 0.5f);
     Box3 all = flesh_bounds(f), round_ = flesh_round(f, PART_BIT(PART_HEAD) | PART_BIT(PART_EAR));
+    if (h->of.ear_thin > 0.f) c.ears = f;
     // A large head on short legs hangs lower than most.
     c.low = leastf(c.low, round_.lo.c[2] - 0.03f);
     c.hangs = flesh_round(f, PART_BIT(PART_TAIL)).lo.c[2] < c.hind;

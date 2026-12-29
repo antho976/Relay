@@ -251,6 +251,8 @@ static float longest(const BeastPlan *p) {
 float beast_coat_at(const BeastPlan *p, V3 at, V3 q) {
     // Before the ears the face is short haired, whatever the neck beside it has.
     float face = p->skull.ear_size[0] > 0.f ? standing(mostf(q.c[1] - 0.02f, 0.f), 0.42f) : 1.f;
+    // The fleece goes on over the breast, however far the head hangs down before it.
+    if (p->kind->cover == HIDE_WOOL) face = mostf(face, ease((-0.42f - q.c[2]) / 0.16f));
     // As the Rust's sum of none, which is -0.
     float sum = -0.f, over = -0.f;
     for (size_t i = 0; i < p->coat.n; i++) { const PlanCoat *c = &p->coat.p[i]; sum += cube(c->thick * standing(from(at, c->at), c->r)); }

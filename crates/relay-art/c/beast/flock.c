@@ -130,10 +130,11 @@ static const Row5 SHEEP_HIND[13] = {
     {{2.2f, 0.024f, 0.023f, 0.026f, 0.029f}}, {{2.5f, 0.021f, 0.020f, 0.022f, 0.025f}}, {{2.8f, 0.021f, 0.020f, 0.022f, 0.025f}},
     {{3.f, 0.026f, 0.025f, 0.025f, 0.029f}}, {{3.3f, 0.022f, 0.021f, 0.022f, 0.022f}}, {{3.62f, 0.027f, 0.026f, 0.027f, 0.025f}},
 };
-static const Row5 SHEEP_COAT[12] = {
-    {{-0.35f, 0.84f, 0.05f, 0.34f, 0.066f}}, {{-0.10f, 0.86f, 0.05f, 0.36f, 0.066f}}, {{0.15f, 0.86f, 0.05f, 0.34f, 0.066f}}, {{-0.25f, 0.66f, 0.10f, 0.34f, 0.066f}},
-    {{0.05f, 0.62f, 0.10f, 0.34f, 0.064f}}, {{0.33f, 0.72f, 0.08f, 0.30f, 0.064f}}, {{0.45f, 0.86f, 0.04f, 0.23f, 0.058f}}, {{0.42f, 0.66f, 0.03f, 0.22f, 0.060f}},
-    {{-0.45f, 0.66f, 0.09f, 0.24f, 0.060f}}, {{-0.60f, 0.72f, 0.f, 0.17f, 0.030f}}, {{0.52f, 1.00f, 0.03f, 0.15f, 0.045f}}, {{0.0f, 0.10f, 0.09f, 3.0f, 0.0016f}},
+static const Row5 SHEEP_COAT[] = {
+    {{-.35f, .84f, .05f, .36f, .080f}}, {{-.10f, .86f, .05f, .38f, .080f}}, {{.15f, .86f, .05f, .36f, .080f}}, {{-.25f, .66f, .10f, .36f, .080f}},
+    {{.05f, .60f, .10f, .38f, .078f}}, {{.33f, .72f, .08f, .32f, .076f}}, {{.45f, .86f, .04f, .27f, .074f}}, {{.45f, .68f, .03f, .26f, .074f}},
+    {{-.45f, .66f, .10f, .27f, .076f}}, {{-.60f, .72f, 0.f, .18f, .036f}}, {{.52f, .99f, .03f, .20f, .066f}}, {{.27f, .56f, .10f, .16f, .030f}},
+    {{-.36f, .52f, .12f, .16f, .030f}}, {{0.f, .10f, .09f, 3.0f, .0016f}},
 };
 static const Row5 SHEEP_RINGS[10] = {
     {{0.f, 0.150f, -0.150f, 0.145f, 2.1f}}, {{0.11f, 0.180f, -0.225f, 0.188f, 2.2f}}, {{0.24f, 0.186f, -0.262f, 0.200f, 2.3f}}, {{0.37f, 0.178f, -0.246f, 0.184f, 2.4f}},
@@ -155,7 +156,7 @@ static const Row5 SHEEP_POLL[2] = {{{0.02f, 0.10f, 0.05f, 0.24f, 0.110f}}, {{0.0
 const BeastKind beast_SHEEP = {.name = "sheep", .height = 0.72, .foot = {FOOT_CLOVEN, 0.032f, 0.f, 0.f}, .stands = STANDS_FOUR, .back = ROWS(BackAt, SHEEP_BACK), SHEEP_LEGS,
     .tail = ROWS(V3, SHEEP_TAIL), .trunk = ROWS(Row6, SHEEP_TRUNK), .neck = ROWS(Row4, SHEEP_NECK), .fore_r = ROWS(Row5, SHEEP_FORE), .hind_r = ROWS(Row5, SHEEP_HIND),
     .coat = ROWS(Row5, SHEEP_COAT), .mane = 0.f, .brush = 0.f, .bushy = 0.f, .cover = HIDE_WOOL, .shows = 0.f, .skull = SHEEP_SKULL(ROWS(Row5, SHEEP_POLL))};
-static const BeastHorn RAM_HORNS[1] = {{.root = {{0.140f, 0.165f, 0.085f}}, .way = {{0.42f, -0.60f, 0.90f}}, .bend = {{0.50f, -0.72f, -0.69f}}, .long_ = 2.45f, .thick = 0.120f, .tines = {0}, .coil = 1.16f}};
+static const BeastHorn RAM_HORNS[1] = {{.root = {{0.130f, 0.150f, 0.095f}}, .way = {{0.62f, -0.90f, -0.02f}}, .bend = {{0.46f, 0.69f, -0.72f}}, .long_ = 2.10f, .thick = 0.145f, .tines = {0}, .coil = 1.30f}};
 const BeastKind beast_RAM = {.name = "ram", .height = 0.85, .foot = {FOOT_CLOVEN, 0.034f, 0.f, 0.f}, .stands = STANDS_FOUR, .back = ROWS(BackAt, SHEEP_BACK), SHEEP_LEGS,
     .tail = ROWS(V3, SHEEP_TAIL), .trunk = ROWS(Row6, SHEEP_TRUNK), .neck = ROWS(Row4, SHEEP_NECK), .fore_r = ROWS(Row5, SHEEP_FORE), .hind_r = ROWS(Row5, SHEEP_HIND), .horns = ROWS(BeastHorn, RAM_HORNS),
     .coat = ROWS(Row5, SHEEP_COAT), .mane = 0.f, .brush = 0.f, .bushy = 0.f, .cover = HIDE_WOOL, .shows = 0.f, .skull = SHEEP_SKULL(ROWS(Row5, SHEEP_POLL))};
@@ -230,10 +231,10 @@ static const Row5 PIG_HIND[11] = {
     {{3.f, 0.036f, 0.035f, 0.035f, 0.041f}}, {{3.3f, 0.031f, 0.031f, 0.031f, 0.031f}}, {{3.62f, 0.036f, 0.035f, 0.034f, 0.033f}},
 };
 static const Row5 PIG_COAT[1] = {{{0.0f, 0.10f, 0.09f, 3.0f, 0.0010f}}};
-static const Row5 PIG_RINGS[9] = {
-    {{0.f, 0.210f, -0.250f, 0.205f, 2.f}}, {{0.11f, 0.262f, -0.340f, 0.262f, 2.f}}, {{0.25f, 0.256f, -0.372f, 0.276f, 2.1f}}, {{0.38f, 0.206f, -0.332f, 0.240f, 2.2f}},
-    {{0.50f, 0.150f, -0.272f, 0.184f, 2.4f}}, {{0.63f, 0.122f, -0.222f, 0.146f, 2.6f}}, {{0.78f, 0.112f, -0.184f, 0.126f, 2.6f}},
-    {{0.91f, 0.112f, -0.152f, 0.116f, 2.4f}}, {{0.985f, 0.110f, -0.120f, 0.110f, 2.1f}},
+static const Row5 PIG_RINGS[] = {
+    {{0.f, .210f, -.250f, .205f, 2.f}}, {{.11f, .262f, -.340f, .262f, 2.f}}, {{.25f, .256f, -.372f, .276f, 2.1f}}, {{.38f, .210f, -.338f, .246f, 2.2f}},
+    {{.50f, .160f, -.284f, .196f, 2.4f}}, {{.63f, .134f, -.238f, .160f, 2.6f}}, {{.78f, .122f, -.198f, .138f, 2.6f}}, {{.91f, .116f, -.162f, .124f, 2.4f}},
+    {{.985f, .110f, -.120f, .110f, 2.1f}},
 };
 static const Row2 PIG_EAR[6] = {{{0.f, 0.70f}}, {{0.20f, 0.95f}}, {{0.42f, 1.0f}}, {{0.66f, 0.80f}}, {{0.86f, 0.44f}}, {{1.0f, 0.14f}}};
 static const Row2 PIG_LIPS[5] = {{{0.52f, -0.156f}}, {{0.62f, -0.150f}}, {{0.76f, -0.128f}}, {{0.88f, -0.112f}}, {{0.975f, -0.100f}}};
@@ -250,6 +251,6 @@ const BeastKind beast_PIG = {.name = "pig", .height = 0.75, .foot = {FOOT_CLOVEN
     .hind = {{{-0.620f, 0.640f, 0.115f}}, {{-0.480f, 0.415f, 0.150f}}, {{-0.665f, 0.265f, 0.122f}}, {{-0.655f, 0.102f, 0.118f}}, {{-0.600f, 0.018f, 0.120f}}},
     .tail = ROWS(V3, PIG_TAIL), .trunk = ROWS(Row6, PIG_TRUNK), .neck = ROWS(Row4, PIG_NECK), .fore_r = ROWS(Row5, PIG_FORE), .hind_r = ROWS(Row5, PIG_HIND),
     .coat = ROWS(Row5, PIG_COAT), .mane = 0.f, .brush = 0.f, .bushy = 0.f, .shows = 0.f, .lumps = ROWS(BeastLump, PIG_LUMPS),
-    .skull = {.long_ = 0.430f, .down = 30.f, .rings = ROWS(Row5, PIG_RINGS), .eye = {{0.420f, 0.090f, 0.62f}}, .ball = 0.0400f, .looks = {{54.f, 6.f, 14.f}}, .lids = {{0.92f, 0.46f, 0.38f}},
+    .skull = {.long_ = 0.415f, .down = 32.f, .rings = ROWS(Row5, PIG_RINGS), .eye = {{0.420f, 0.090f, 0.62f}}, .ball = 0.0400f, .looks = {{54.f, 6.f, 14.f}}, .lids = {{0.92f, 0.46f, 0.38f}},
         .ear = {{0.10f, 0.225f, 0.165f}}, .ear_size = {0.400f, 0.150f}, .ear_way = {{36.f, -44.f, 14.f}}, .ear_shape = ROWS(Row2, PIG_EAR), .nose = {0.990f, -0.002f, 0.110f, 0.104f}, .nostril = {1.018f, -0.002f, 0.044f, 0.025f}, .lips = ROWS(Row2, PIG_LIPS),
         .hinge = {0.18f, -0.12f}, .lumps = ROWS(Row7, PIG_FACE), .fang = 0.030f, .whisk = 0.f, .coat = {0}}};

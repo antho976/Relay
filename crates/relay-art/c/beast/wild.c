@@ -131,22 +131,24 @@ static const Row5 ELEPHANT_HIND[9] = {
     {{0.f, 0.115f, 0.070f, 0.150f, 0.150f}}, {{0.5f, 0.118f, 0.080f, 0.140f, 0.150f}}, {{1.f, 0.092f, 0.072f, 0.098f, 0.112f}}, {{1.4f, 0.076f, 0.066f, 0.080f, 0.086f}},
     {{1.8f, 0.066f, 0.060f, 0.068f, 0.072f}}, {{2.f, 0.063f, 0.058f, 0.066f, 0.070f}}, {{2.35f, 0.060f, 0.057f, 0.062f, 0.064f}}, {{2.7f, 0.064f, 0.061f, 0.064f, 0.066f}}, {{3.f, 0.070f, 0.067f, 0.069f, 0.069f}},
 };
-static const Row5 ELEPHANT_RINGS[10] = {
-    {{0.f, 0.280f, -0.260f, 0.260f, 2.1f}}, {{0.13f, 0.350f, -0.340f, 0.330f, 2.2f}}, {{0.28f, 0.366f, -0.372f, 0.345f, 2.3f}}, {{0.42f, 0.340f, -0.374f, 0.312f, 2.3f}},
-    {{0.55f, 0.300f, -0.340f, 0.268f, 2.2f}}, {{0.67f, 0.266f, -0.292f, 0.240f, 2.2f}}, {{0.79f, 0.240f, -0.240f, 0.220f, 2.1f}}, {{0.90f, 0.214f, -0.180f, 0.192f, 2.f}},
-    {{0.98f, 0.185f, -0.120f, 0.165f, 2.f}}, {{1.02f, 0.130f, -0.060f, 0.120f, 2.f}},
+static const Row5 ELEPHANT_RINGS[] = {
+    {{0.f, .280f, -.260f, .260f, 2.1f}}, {{.13f, .350f, -.340f, .330f, 2.2f}}, {{.28f, .366f, -.372f, .345f, 2.3f}}, {{.42f, .340f, -.380f, .312f, 2.3f}},
+    {{.55f, .300f, -.362f, .268f, 2.2f}}, {{.67f, .266f, -.332f, .240f, 2.2f}}, {{.79f, .240f, -.296f, .216f, 2.1f}}, {{.88f, .214f, -.250f, .180f, 2.0f}},
+    {{.95f, .185f, -.190f, .145f, 2.f}}, {{1.0f, .120f, -.100f, .095f, 2.f}},
 };
 /// From inside the face down to its tip, which turns up a little.
 static const V3 ELEPHANT_SNOUT[10] = {
     {{0.74f, 0.045f, 0.185f}}, {{0.98f, 0.020f, 0.172f}}, {{1.22f, -0.045f, 0.152f}}, {{1.47f, -0.140f, 0.133f}}, {{1.71f, -0.250f, 0.116f}}, {{1.94f, -0.355f, 0.101f}},
     {{2.15f, -0.435f, 0.089f}}, {{2.33f, -0.455f, 0.079f}}, {{2.47f, -0.390f, 0.071f}}, {{2.54f, -0.270f, 0.064f}},
 };
-static const Row2 ELEPHANT_LIPS[5] = {{{0.50f, -0.210f}}, {{0.58f, -0.200f}}, {{0.68f, -0.185f}}, {{0.78f, -0.165f}}, {{0.90f, -0.140f}}};
+static const Row2 ELEPHANT_LIPS[] = {
+    {{.50f, -.225f}}, {{.58f, -.215f}}, {{.68f, -.200f}}, {{.78f, -.180f}}, {{.88f, -.155f}},
+};
 static const Row7 ELEPHANT_FACE[7] = {
     // The two domes of the brow, the hollow of the temple, the cheekbone, the socket a tusk stands in, the chin.
     {{0.10f, 0.270f, 0.130f, 0.18f, 0.14f, 0.13f, 0.030f}}, {{0.34f, 0.160f, 0.300f, 0.12f, 0.10f, 0.08f, -0.030f}}, {{0.46f, -0.010f, 0.290f, 0.18f, 0.08f, 0.10f, 0.026f}},
     {{0.78f, 0.020f, 0.190f, 0.17f, 0.10f, 0.08f, 0.034f}}, {{0.24f, -0.20f, 0.280f, 0.18f, 0.16f, 0.12f, 0.024f}}, {{0.62f, 0.240f, 0.f, 0.20f, 0.08f, 0.10f, -0.016f}},
-    {{0.86f, -0.215f, 0.f, 0.08f, 0.06f, 0.08f, 0.020f}},
+    {{0.88f, -0.240f, 0.f, 0.08f, 0.07f, 0.08f, 0.026f}},
 };
 /// As the map of the land it comes from: broad over its whole length, drawn in below.
 static const Row2 ELEPHANT_EAR[8] = {{{0.f, 0.86f}}, {{0.12f, 0.98f}}, {{0.28f, 1.05f}}, {{0.46f, 1.0f}}, {{0.64f, 0.86f}}, {{0.80f, 0.66f}}, {{0.92f, 0.42f}}, {{1.0f, 0.18f}}};
@@ -157,7 +159,7 @@ const BeastKind beast_ELEPHANT = {.name = "elephant", .height = 3.1, .foot = {FO
     .tail = ROWS(V3, ELEPHANT_TAIL), .trunk = ROWS(Row6, ELEPHANT_TRUNK), .neck = ROWS(Row4, ELEPHANT_NECK), .fore_r = ROWS(Row5, ELEPHANT_FORE), .hind_r = ROWS(Row5, ELEPHANT_HIND),
     .horns = ROWS(BeastHorn, ELEPHANT_TUSKS), .mane = 0.f, .brush = 0.09f, .bushy = 0.014f, .shows = 0.f, .gait = "amble", .cover = HIDE_BARE,
     .skull = {.long_ = 0.350f, .down = 58.f, .rings = ROWS(Row5, ELEPHANT_RINGS), .eye = {{0.520f, 0.075f, 0.62f}}, .ball = 0.0290f, .looks = {{76.f, 6.f, 10.f}}, .lids = {{0.94f, 0.56f, 0.46f}},
-        .ear = {{0.17f, 0.050f, 0.290f}}, .ear_size = {0.88f, 0.500f}, .ear_way = {{118.f, 40.f, 34.f}}, .ear_shape = ROWS(Row2, ELEPHANT_EAR), .nose = {0.98f, 0.05f, 0.05f, 0.04f}, .nostril = {0.98f, 0.05f, 0.03f, 0.f},
+        .ear = {{0.20f, 0.030f, 0.285f}}, .ear_size = {0.95f, 0.520f}, .ear_way = {{110.f, 34.f, 34.f}}, .ear_shape = ROWS(Row2, ELEPHANT_EAR), .nose = {0.98f, 0.05f, 0.05f, 0.04f}, .nostril = {0.98f, 0.05f, 0.03f, 0.f},
         .lips = ROWS(Row2, ELEPHANT_LIPS), .hinge = {0.20f, -0.14f}, .lumps = ROWS(Row7, ELEPHANT_FACE), .fang = 0.f, .whisk = 0.f, .coat = {0}, .snout = ROWS(V3, ELEPHANT_SNOUT), .ear_thin = 0.13f}};
 
 // ------------------------------------------------------------------ camel, one hump or two
@@ -219,7 +221,7 @@ static const Row7 CAMEL_FACE[7] = {
     {{0.60f, 0.000f, 0.115f, 0.10f, 0.05f, 0.04f, -0.012f}},
 };
 static const Row5 CAMEL_TUFT[2] = {{{0.04f, 0.14f, 0.f, 0.16f, 0.060f}}, {{0.14f, -0.20f, 0.f, 0.20f, 0.070f}}};
-#define CAMEL_SKULL {.long_ = 0.285f, .down = 14.f, .rings = ROWS(Row5, CAMEL_RINGS), .eye = {{0.375f, 0.062f, 0.60f}}, .ball = 0.0560f, .looks = {{72.f, 4.f, 10.f}}, .lids = {{0.94f, 0.50f, 0.48f}}, \
+#define CAMEL_SKULL {.long_ = 0.300f, .down = 14.f, .rings = ROWS(Row5, CAMEL_RINGS), .eye = {{0.375f, 0.062f, 0.60f}}, .ball = 0.0560f, .looks = {{72.f, 4.f, 10.f}}, .lids = {{0.94f, 0.50f, 0.48f}}, \
     .ear = {{0.055f, 0.125f, 0.115f}}, .ear_size = {0.24f, 0.066f}, .ear_way = {{34.f, 22.f, 30.f}}, .ear_shape = ROWS(Row2, CAMEL_EAR), .nose = {0.965f, 0.012f, 0.050f, 0.036f}, \
     .nostril = {0.950f, 0.036f, 0.056f, 0.014f}, .lips = ROWS(Row2, CAMEL_LIPS), .hinge = {0.15f, -0.06f}, .lumps = ROWS(Row7, CAMEL_FACE), .fang = 0.f, .whisk = 0.f, .coat = ROWS(Row5, CAMEL_TUFT)}
 #define CAMEL_LEGS .fore = {{{0.23f, 0.925f, 0.050f}}, {{0.385f, 0.685f, 0.090f}}, {{0.268f, 0.560f, 0.104f}}, {{0.290f, 0.305f, 0.092f}}, {{0.288f, 0.085f, 0.090f}}, {{0.340f, 0.016f, 0.092f}}}, \

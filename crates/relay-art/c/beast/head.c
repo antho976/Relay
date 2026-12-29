@@ -75,8 +75,10 @@ float beast_in_eye(const BeastHead *h, V3 p) {
 }
 float beast_lips_at(const BeastHead *h, float t) {
     float at = line(&(Told){h->of.lips.p->c, h->of.lips.n, 2, 1}, t);
-    // What goes on before the lips of one with a trunk is all of its nose.
-    return h->of.snout.n ? at - 5.f * mostf(t - beast_front(h), 0.f) : at;
+    if (!h->of.snout.n || t <= beast_front(h)) return at;
+    // What goes on before the lips of one with a trunk is all of its nose: the line falls to the trunk's under side and follows it.
+    const float *of = h->of.snout.p->c;
+    return mostf(at - 5.f * (t - beast_front(h)), line(&(Told){of, h->of.snout.n, 3, 1}, t) - 1.7f * line(&(Told){of, h->of.snout.n, 3, 2}, t));
 }
 Axes3 beast_ear_axes(const BeastHead *h) {
     float out = to_radians(h->of.ear_way.c[0]), back = to_radians(h->of.ear_way.c[1]), open = to_radians(h->of.ear_way.c[2]);

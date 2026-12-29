@@ -97,10 +97,11 @@ const BeastKind beast_TURTLE = {.name = "turtle", .height = 0.34, .foot = {FOOT_
 static const BackAt FROG_BACK[6] = {
     {"pelvis", {{-0.72f, 0.500f}}}, {"spine_01", {{-0.48f, 0.600f}}}, {"spine_02", {{-0.20f, 0.670f}}}, {"spine_03", {{0.06f, 0.690f}}}, {"neck_01", {{0.24f, 0.665f}}}, {"head", {{0.38f, 0.655f}}},
 };
-static const Row6 FROG_TRUNK[10] = {
-    {{-1.000f, 0.330f, 0.06f, 0.06f, 0.08f, 2.f}}, {{-0.92f, 0.350f, 0.150f, 0.130f, 0.200f, 2.f}}, {{-0.74f, 0.410f, 0.235f, 0.210f, 0.310f, 2.1f}},
-    {{-0.50f, 0.480f, 0.290f, 0.290f, 0.420f, 2.1f}}, {{-0.22f, 0.530f, 0.320f, 0.350f, 0.490f, 2.1f}}, {{0.04f, 0.560f, 0.315f, 0.370f, 0.490f, 2.1f}},
-    {{0.24f, 0.580f, 0.285f, 0.340f, 0.450f, 2.f}}, {{0.40f, 0.590f, 0.230f, 0.280f, 0.390f, 2.f}}, {{0.52f, 0.600f, 0.150f, 0.180f, 0.260f, 2.f}}, {{0.58f, 0.600f, 0.06f, 0.08f, 0.10f, 2.f}},
+static const Row6 FROG_TRUNK[] = {
+    {{-1.0f, .345f, .06f, .05f, .08f, 2.f}}, {{-.92f, .365f, .140f, .105f, .200f, 2.f}}, {{-.74f, .425f, .225f, .165f, .310f, 2.1f}},
+    {{-.50f, .490f, .285f, .245f, .420f, 2.1f}}, {{-.22f, .535f, .320f, .305f, .490f, 2.1f}}, {{.04f, .565f, .315f, .335f, .490f, 2.1f}},
+    {{.24f, .580f, .285f, .325f, .450f, 2.f}}, {{.40f, .590f, .230f, .280f, .390f, 2.f}}, {{.52f, .600f, .150f, .180f, .260f, 2.f}},
+    {{.58f, .600f, .06f, .08f, .10f, 2.f}},
 };
 static const Row4 FROG_NECK[3] = {{{0.f, 0.225f, 0.270f, 0.420f}}, {{0.5f, 0.225f, 0.255f, 0.420f}}, {{1.0f, 0.215f, 0.235f, 0.400f}}};
 static const Row5 FROG_FORE[7] = {
@@ -122,11 +123,11 @@ static const Row7 FROG_LUMPS[4] = {
 };
 /// The two folds along its back, the hump where its hips break the line.
 static const BeastLump FROG_LUMPS_ON[] = {
-    {{{-0.200f, 0.820f, 0.250f}}, {{0.460f, 0.060f, 0.050f}}, 12.f, 0.f, 0.028f, 0.f}, {{{-0.560f, 0.720f, 0.110f}}, {{0.120f, 0.080f, 0.110f}}, 0.f, 0.f, 0.030f, 0.f},
+    {{{-0.200f, 0.790f, 0.270f}}, {{0.560f, 0.130f, 0.070f}}, -9.f, 0.f, 0.030f, 0.f}, {{{-0.560f, 0.720f, 0.110f}}, {{0.120f, 0.080f, 0.110f}}, 0.f, 0.f, 0.030f, 0.f},
 };
 const BeastKind beast_FROG = {.name = "frog", .height = 0.09, .foot = {FOOT_WEB, 0.076f, 0.0250f, 0.f}, .stands = STANDS_FOUR, .back = ROWS(BackAt, FROG_BACK),
     .fore = {{{0.14f, 0.660f, 0.220f}}, {{0.200f, 0.470f, 0.370f}}, {{0.080f, 0.280f, 0.560f}}, {{0.330f, 0.110f, 0.480f}}, {{0.400f, 0.056f, 0.460f}}, {{0.660f, 0.024f, 0.400f}}},
-    .hind = {{{-0.780f, 0.400f, 0.200f}}, {{-0.200f, 0.330f, 0.640f}}, {{-0.900f, 0.130f, 0.580f}}, {{-0.520f, 0.056f, 0.700f}}, {{-0.040f, 0.024f, 0.880f}}},
+    .hind = {{{-0.780f, 0.400f, 0.200f}}, {{-0.200f, 0.330f, 0.640f}}, {{-0.920f, 0.105f, 0.580f}}, {{-0.600f, 0.056f, 0.690f}}, {{-0.140f, 0.024f, 0.860f}}},
     .tail = {0}, .trunk = ROWS(Row6, FROG_TRUNK), .neck = ROWS(Row4, FROG_NECK), .fore_r = ROWS(Row5, FROG_FORE), .hind_r = ROWS(Row5, FROG_HIND),
     .mane = 0.f, .brush = 0.f, .bushy = 0.f, .shows = 0.f, .lumps = ROWS(BeastLump, FROG_LUMPS_ON), .gait = "hop", .melt = 0.10f, .cover = HIDE_SLICK,
     .skull = {.long_ = 0.640f, .down = 10.f, .rings = ROWS(Row5, FROG_RINGS), .eye = {{0.390f, 0.300f, 0.05f}}, .ball = 0.1300f, .looks = {{66.f, 20.f, 4.f}}, .lids = {{0.96f, 0.80f, 0.62f}},

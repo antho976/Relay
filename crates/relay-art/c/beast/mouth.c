@@ -70,6 +70,8 @@ MienMarks mouth_eyes(Mem *m, Rind *s, const BeastHead *h, unsigned threads) {
 static float over_lips(const void *of, V3 p) {
     const BeastHead *h = of;
     V3 q = beast_of_place(h, p);
+    // Under a trunk's root the line ends: what hangs lower is no lip.
+    if (h->of.snout.n && q.c[1] > beast_front(h) + 0.09f) return NAN;
     return q.c[1] > beast_corner(h) && fabsf(q.c[2] - beast_lips_at(h, q.c[1])) < 0.2f ? (q.c[2] - beast_lips_at(h, q.c[1])) * h->long_ : NAN;
 }
 static float along_head(const BeastHead *h, const Rind *s, uint32_t v) { return beast_of_place(h, AT(s->at, v)).c[1]; }
