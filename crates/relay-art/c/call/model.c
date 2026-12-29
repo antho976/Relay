@@ -476,7 +476,8 @@ CALL(do_spring) {
     double r = call_above(&b, "r", 0.02), h = call_above(&b, "h", 0.1), turns = call_above(&b, "turns", 8.), wire = call_above(&b, "wire", r * 0.16);
     if (wire * turns > h * 1.02) star_fail(s, "solid.spring() cannot be %g m high: %g turns of %g m wire lie %s m high touching", h, turns, wire, call_say(s, "%.3f", wire * turns));
     double r2 = call_above(&b, "r2", r); size_t n = place(turns * 24.);
-    if (!BAD && wire / 2. >= least(r, r2)) star_fail(s, "solid.spring() `wire` is %g m thick, more than twice its radius of %g: nothing is left inside", wire, least(r, r2)); RShapeTube o = {.cap = true};
+    if (!BAD && wire / 2. >= least(r, r2)) star_fail(s, "solid.spring() `wire` is %g m thick, more than twice its radius of %g: nothing is left inside", wire, least(r, r2));
+    RShapeTube o = {.cap = true};
     if (n > 20000) n = 20000;
     if (BAD) return WRONG_;
     // Close for the first and the last turn, then open.
