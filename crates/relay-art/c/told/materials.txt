@@ -1,34 +1,36 @@
-What a material is beyond colour and pictures. Said once, at the top of the recipe's file or anywhere in it; it holds in
-renders, views, the .glb and the engine. The name is the one parts have in mat=.
-material("Veil", like="veil")              # a ready one; anything said besides goes over it
+What a material is beyond colour and pictures. Said once, anywhere in the recipe's file; it holds in renders, views, the .glb
+and the engine. The name is the one parts have in mat=.
+material("Veil", like="veil")              # a ready one; what is said besides goes over it
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
-          clear: glass optic(a coated lens) frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
-leaves: foliage ivy fern fallen needles petals straw cushion (moss) (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
-  a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
-plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone that water runs on
+          clear: glass optic (a coated lens) frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
+          leaves (light comes through them, each its own shade): foliage ivy fern fallen needles petals straw cushion (moss)
+          plain, for a part with no picture: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone
+          and any word of tex.like(): its colour, roughness and metal
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
-glass     1, with ior and depth (metres till it has its colour; 0: a pane, flat and thin)      soft   metres light wanders under it: skin .004, wax .014
-sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
-color rough metal   for what texture() does not paint (else its pictures count)     two_sided   on for sheer and cut
-skin that is painted (tex.body, tex.like("skin")) has light in it by itself, in one set with the clothes; like="skin" gives it a set of its own.
-Any word of tex.like() works here too (material("Rug", like="wool")): its colour, roughness and metal.
+glass     1, with ior (glass 1.5, water 1.33, gem 1.8) and depth (metres till it has its colour; 0: a pane, thin)
+soft      metres light wanders under it: skin .004, wax .014      cut .5: gone where alpha is less
+sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough 0..1
+through   0..1 light through a leaf   other= the shade some of them have. A crown is deeper and redder than its one leaf, most of
+          all against a low sun: gold is "#ffe27a", not "#ffcf3f"
+color rough metal   for what texture() does not paint (else its pictures count)     two_sided   by itself on sheer and cut
+Skin that is painted (tex.body, tex.like("skin")) has light in it by itself, in one set with the clothes; like="skin" gives it a set of its own.
 Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
-Holes: tex.layer(alpha=field), 1 there and 0 gone; the colour picture then has an alpha.
-In the game: a .glb says all of it in glTF's own words, and manifest.json lists what each needs under "materials". ue_model {art}
-makes it so by itself. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
-For Godot, art_export(engine="godot") writes each as a .tres, which its model has on after the import: nothing to set there.
-
+Holes: tex.layer(alpha=field), 1 there and 0 gone.
+In the game: a .glb says all of it in glTF's own words, manifest.json lists what each needs under "materials", ue_model {art} makes
+it so by itself. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
+For Godot, art_export(engine="godot") writes each as a .tres, which its model has on after the import.
 ```
 s = Asset("SM_Shrine")
 s.box((.5, .5, .06), (0, 0, .03), "Stone")
-s.lathe([(0, .06), (.05, .06), (.05, .24), (0, .25)], "Candle", seg=32)
+s.lathe([(0, .06), (.05, .06), (.05, .24), (0, .25)], "Candle", seg=48)
 s.lathe([(0, .25), (.01, .27), (0, .3)], "Flame", seg=16)
-s.box((.4, .003, .4), (0, -.2, .28), "Lace", bev=.0005)
+s.box((.4, .003, .4), (0, .2, .26), "Lace", bev=.0005)
 s.texture({"Stone": tex.like("stone"), "Candle": tex.like("wax"),
            "Lace": tex.mat(tex.layer(color="#e8e2d2", rough=.8), tex.layer(alpha=tex.noise("cells", size=.03).step(.3, .34)))}, size=512)
 s.done()
 material("Candle", like="wax")
 material("Flame", like="lamp", power=14)
 material("Lace", like="lace")
+render("shrine", of="SM_Shrine", light="soft", size=(600, 600))
 ```
