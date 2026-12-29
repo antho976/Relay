@@ -17,6 +17,19 @@ static const Looks LOOKS[] = {
     {"ship", 0xb07d24, 0xb9b19a, false, 3.3},
     {"hovercraft", 0xc9520e, 0xe6e5df, true, 1.0},
     {"spaceship", 0xc9ccce, 0x9c2a18, false, 0.5},
+    {"tank", 0x5a5c42, 0x5a5c42, false, 1.15},
+    {"digger", 0xd9900f, 0x2a2b2d, false, 1.0},
+    {"tractor", 0x1f5a2c, 0xd8b21a, true, 1.1},
+    {"bus", 0xb01e1c, 0xe8e6df, true, 0.95},
+    {"bicycle", 0x1d5a63, 0xc9b48a, true, 0.40},
+    {"carriage", 0x4a1018, 0x14110f, true, 0.80},
+    {"cart", 0x3d5a66, 0x7a2a1c, false, 0.85},
+    {"locomotive", 0x15382a, 0x9c1f16, true, 0.75},
+    {"coach", 0x5a161a, 0xd9c79a, true, 0.90},
+    {"wagon", 0x6b3324, 0x2b2a29, false, 1.10},
+    {"train", 0xe3e6e8, 0x1b4f8f, true, 0.90},
+    {"railcar", 0xe3e6e8, 0x1b4f8f, true, 0.90},
+    {"minecart", 0x5b5348, 0x3a3631, false, 0.60},
 };
 static const Looks *looks(const char *kind) { for (size_t i = 0; i < sizeof LOOKS / sizeof *LOOKS; i++) if (craft_is(LOOKS[i].kind, kind)) return &LOOKS[i]; return LOOKS; }
 
@@ -286,6 +299,22 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
     case AMBER: v = colour(k, c(0xc8620a), 0.16); break;
     case PLATE: v = colour(k, c(0xdcdcd4), 0.42); break;
     case GLOW: v = colour(k, c(0x0b1a28), 0.12); takes = 0.3; break;
+    case BRASS:
+        l = ready(k, 0xb98b3a);
+        l.rough = (RRealOpt){true, pick(k, 0.22, 0.40, 0.6)};
+        v = made(k, "brass", l);
+        break;
+    case COAL:
+        // Black, broken: a dull ground with faces that shine.
+        PUSH(k->mem, v, ((RLayer){.color = ramp(k, cloud(0.05, 0.7, 0.3, k->seed + 81), THE(D3s, c(0x0c0c0d), c(0x17171a), c(0x232327))), .rough = is(k, plus(k, num(0.38), times(k, cloud(0.03, 0.6, 0.2, k->seed + 82), 0.4))), .metal = is(k, num(0.)),
+            .height = is(k, times(k, cloud(0.03, 0.62, 0.3, k->seed + 83), 5e-3))}));
+        takes = 0.3;
+        break;
+    case CLOTH:
+        takes = k->state == CLEAN ? 0. : 0.35;
+        l = ready(k, craft_is(k->kind, "bus") ? 0x1f3f78 : craft_is(k->kind, "coach") ? 0x6b1f22 : craft_is(k->kind, "carriage") ? 0x7a1a24 : 0x24505e);
+        v = made(k, "wool", l);
+        break;
     case NO_STUFF: break;
     }
     if (takes > 0.) weather(k, &v, takes);
@@ -366,7 +395,7 @@ LIST(Named, Nameds);
 static Named usual(Stuff m, D3 first, D3 second) {
     static const struct { uint32_t rgb; double rough, metal; } ALL[] = {[TRIM] = {0x1b1c1e, 0.6, 0.}, [CABIN] = {0x1b1c1e, 0.6, 0.}, [METAL] = {0xc3c5c8, 0.3, 1.}, [STEEL] = {0x56575a, 0.5, 1.}, [RUBBER] = {0x1c1c1d, 0.85, 0.},
         [SEAT] = {0x2c2724, 0.7, 0.}, [WOOD] = {0x6f4526, 0.55, 0.}, [DECK] = {0xa27b4c, 0.65, 0.}, [SAIL] = {0xd8ccb0, 0.92, 0.}, [ROPE] = {0x8a744f, 0.95, 0.}, [RED] = {0x8c0a08, 0.16, 0.}, [AMBER] = {0xc8620a, 0.16, 0.},
-        [PLATE] = {0xdcdcd4, 0.42, 0.}};
+        [PLATE] = {0xdcdcd4, 0.42, 0.}, [BRASS] = {0xb98b3a, 0.25, 1.}, [COAL] = {0x151517, 0.5, 0.}, [CLOTH] = {0x24505e, 0.9, 0.}};
     if (m == PAINT) return (Named){.color = first, .rough = 0.4};
     if (m == SECOND) return (Named){.color = second, .rough = 0.5};
     if (m == GLASS || m == LAMP || m == GLOW) return (Named){.color = {{1., 1., 1.}}, .rough = 0.1};

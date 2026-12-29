@@ -2,7 +2,7 @@
 // tyres flat, doors hanging, planks stove in, sails in rags. The C of src/vehicle/wreck.rs.
 #include <float.h>
 #include "vehicle/keel.h"
-#include "vehicle/parts.h"
+#include "vehicle/roll.h"
 
 typedef const char *Name;
 LIST(Name, Names);
@@ -99,9 +99,6 @@ static void moved(Craft *b, const Names *only, Bend3 f) {
     for (size_t i = 0; i < b->points.n; i++) { VehiclePoint *k = &AT(b->points, i); if (among(only, k->bone)) k->at = f.f(f.of, k->at); }
 }
 
-/// Something that ran into it: where, how wide, which way and how far it pushed.
-typedef struct { D3 at; double r; D3 push; } Blow;
-LIST(Blow, Blows);
 typedef struct { D3 at; double r; } Ball;
 static bool in_ball(const void *of, D3 p) { const Ball *k = of; return dlen(dsub(p, k->at)) < k->r; }
 typedef struct { Blows blows; uint64_t seed; } Pushed;
@@ -170,8 +167,6 @@ static void glass(Craft *b, uint64_t seed, double share) {
     EACH(PartAt, p, b->parts) if (p->of == GLASS) { finer(&p->s, 0.11 * b->coarse, (Which){anywhere, NULL}); keep(&p->s, (Which){shard, &of}); }
 }
 
-/// How much lower it stands at a place: `by`, `x` more a metre to the left, and past the axle told by `side` in y so much more.
-typedef double (*Lower)(double x, double y);
 typedef struct { Lower lower; const D3 *wheel; bool rubber; } Sunk;
 static D3 sunk(const void *of, D3 p) {
     const Sunk *k = of;
@@ -217,7 +212,7 @@ Fires wreck_burnt(const char *kind) {
         {"motorbike", 1, {{{{0., 0.0, 0.55}}, 0.55}}}, {"ship", 2, {{{{-3.0, -5.0, 6.8}}, 3.6}, {{{2.0, 8.0, 7.5}}, 3.0}}},
         {"hovercraft", 2, {{{{-0.5, 1.9, 1.3}}, 1.7}, {{{0.9, 3.0, 1.9}}, 0.9}}}, {"spaceship", 2, {{{{1.6, 2.6, 1.4}}, 1.9}, {{{-0.6, -3.8, 1.7}}, 1.0}}}};
     for (size_t i = 0; i < sizeof FIRES / sizeof *FIRES; i++) if (craft_is(FIRES[i].kind, kind)) return (Fires){FIRES[i].at, FIRES[i].n};
-    return (Fires){NULL, 0};
+    return roll_burnt(kind);
 }
 
 // ---- each kind
@@ -455,5 +450,15 @@ void wreck_of(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
+    roll_wreck(b, kind, seed);
     backs(b);
 }
+
+// ---- for the vehicles of other files (clips.h)
+void wreck_hit(Craft *b, uint64_t seed, Blows blows) { hit(b, seed, blows); }
+void wreck_turn(Craft *b, const char *bone, const D3 *about, double deg) { turn(b, bone, about, deg); }
+void wreck_gone(Craft *b, const char *bone, Stuff of) { gone(b, bone, of); }
+void wreck_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) { hole(b, seed, stuffs, at, r); }
+void wreck_glass(Craft *b, uint64_t seed, double share) { glass(b, seed, share); }
+void wreck_sink(Craft *b, Lower f) { sink(b, f); }
+void wreck_lay(Craft *b, double over, double fore) { lay(b, over, fore); }

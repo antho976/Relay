@@ -1,5 +1,5 @@
 #include "vehicle/coat.h"
-#include "vehicle/parts.h"
+#include "vehicle/roll.h"
 
 static const VehicleKind KINDS[] = {
     {"car", {"hatchback"}},
@@ -11,10 +11,25 @@ static const VehicleKind KINDS[] = {
     {"ship", {"sailing ship"}},
     {"hovercraft", {NULL}},
     {"spaceship", {"starfighter"}},
+    {"tank", {"battle tank"}},
+    {"digger", {"excavator", "power shovel"}},
+    {"tractor", {"farm tractor"}},
+    {"bus", {"city bus", "omnibus"}},
+    {"bicycle", {"push bike", "cycle"}},
+    {"carriage", {"horse carriage", "horse-drawn carriage", "stagecoach"}},
+    {"cart", {"horse cart", "farm cart"}},
+    {"locomotive", {"steam engine", "steam locomotive", "steam train"}},
+    {"coach", {"passenger coach", "passenger wagon"}},
+    {"wagon", {"goods wagon", "freight car", "boxcar"}},
+    {"train", {"modern train", "electric train"}},
+    {"railcar", {"train car", "middle car"}},
+    {"minecart", {"mine cart", "mine wagon"}},
 };
 enum { MANY = sizeof KINDS / sizeof *KINDS };
 /// How many triangles each has as it is meant, and what draws it.
-static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole}};
+static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole},
+    {100000, tank_whole}, {100000, digger_whole}, {100000, tractor_whole}, {100000, bus_whole}, {60000, cycle_bicycle}, {80000, wain_carriage}, {40000, wain_cart}, {120000, steam_engine}, {120000, wagon_coach}, {60000, wagon_goods}, {120000, train_front},
+    {100000, train_middle}, {20000, wagon_mine}};
 
 static size_t find(Text kind) { for (size_t i = 0; i < MANY; i++) if (recipe_is(kind, KINDS[i].name)) return i; return MANY; }
 /// Its kind as a word of this part's; one it does not know is no word.

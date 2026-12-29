@@ -1,11 +1,8 @@
 // What a vehicle does by itself: ready clips that turn its wheels, open what opens, steer, row, brace the yards. The C of
 // src/vehicle/moves.rs.
 #include <float.h>
-#include "vehicle/coat.h"
-
-typedef struct { Mem *mem; const Craft *craft; RClipRecipes out; RSpan span; } Clips;
-typedef struct { double t; D3 rot, at; } Rock;
-LIST(Rock, Rocks);
+#include "vehicle/clips.h"
+#include "vehicle/roll.h"
 
 /// A turn by degrees about a line, as turns about x, then y, then z.
 static D3 about(D3 a, double deg) {
@@ -83,6 +80,14 @@ static void steers(Clips *k, D2s at) {
         plain(k, b.name, 2, 1., own_);
     }
 }
+static void steered(Clips *k) {
+    clip(k, "steer", 3., true);
+    D2s steer = THE(D2s, {{0., 0.}}, {{0.7, 30.}}, {{1.0, 30.}}, {{2.1, -30.}}, {{2.4, -30.}}, {{3., 0.}});
+    D2s wheel = AGAIN(k->mem, steer);
+    for (size_t j = 0; j < steer.n; j++) AT(wheel, j).c[1] = -AT(steer, j).c[1] * 9.;
+    steers(k, steer);
+    turn(k, "steering", wheel, EASE_SMOOTH);
+}
 static void rolls(Clips *k, double body) {
     clip(k, "drive", 2., true);
     EACH(VehicleBone, b, k->craft->bones) if (begins(b.name, "wheel_")) spin(k, b.name, 2., 3.);
@@ -96,12 +101,7 @@ static void rolls(Clips *k, double body) {
     }
     rock(k, "chassis", THE(Rocks, {0., {{0., 0., 0.}}, {{0., 0., 0.}}}, {0.5, {{0.25 * body, 0.35 * body, 0.}}, {{0., 0., 0.006 * body}}}, {1., {{-0.15 * body, 0.1, 0.}}, {{0., 0., -0.004 * body}}},
         {1.5, {{0.1, -0.35 * body, 0.}}, {{0., 0., 0.005 * body}}}, {2., {{0., 0., 0.}}, {{0., 0., 0.}}}));
-    clip(k, "steer", 3., true);
-    D2s steer = THE(D2s, {{0., 0.}}, {{0.7, 30.}}, {{1.0, 30.}}, {{2.1, -30.}}, {{2.4, -30.}}, {{3., 0.}});
-    D2s wheel = AGAIN(k->mem, steer);
-    for (size_t j = 0; j < steer.n; j++) AT(wheel, j).c[1] = -AT(steer, j).c[1] * 9.;
-    steers(k, steer);
-    turn(k, "steering", wheel, EASE_SMOOTH);
+    steered(k);
 }
 typedef struct { const char *bone; double deg; } Opened;
 LIST(Opened, Openeds);
@@ -210,5 +210,17 @@ RClipRecipes vehicle_moves(Mem *mem, const Craft *b, const char *kind, RSpan spa
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     Clips k = {.mem = mem, .craft = b, .span = span};
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (craft_is(ALL[i].kind, kind)) ALL[i].of(&k);
+    if (!k.out.n) roll_moves(&k, kind);
     return k.out;
 }
+
+// ---- for the vehicles of other files (clips.h)
+void moves_clip(Clips *k, const char *name, double seconds, bool looped) { clip(k, name, seconds, looped); }
+void moves_turn(Clips *k, const char *bone, D2s at, REase how) { turn(k, bone, at, how); }
+void moves_both(Clips *k, const char *bone, D2s at, REase how) { both(k, bone, at, how); }
+void moves_spin(Clips *k, const char *bone, double seconds, double times) { spin(k, bone, seconds, times); }
+void moves_shift(Clips *k, const char *bone, D4s at) { shift(k, bone, at); }
+void moves_rock(Clips *k, const char *bone, Rocks at) { rock(k, bone, at); }
+void moves_keys(Clips *k, const char *bone, RKeyAts all) { keys(k, bone, all); }
+const VehicleBone *moves_bone(const Clips *k, const char *name) { return bone_of(k, name); }
+void moves_steer(Clips *k) { steered(k); }
