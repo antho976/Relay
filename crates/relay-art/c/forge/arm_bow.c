@@ -94,7 +94,7 @@ static V2 rag_half(const void *of, float z) { const Rag *w = of; float k = withi
 /// Rags soaked in pitch behind a long point.
 static void burning(const Shaft *w, ArmBody *b, float from, float length) {
     const RArm *a = w->a; Mem *m = w->o->m; float r = w->r; ArmBody *c = arm_body(m), *t = arm_body(m), *u = arm_body(m); Rag rag = {from - 0.022f, from + 0.028f, r}; float lo = rag.lo, hi = rag.hi;
-    SWEEP(b, arm_line(m, v3(0.f, 0.f, from), v3(0.f, 0.f, length), 6), AXIS_X, k, ALL_HARD, true, ({ float q = r * 0.86f * mostf(1.f - powf(k, 1.4f), 0.01f); V2S(v2(q, 0.f), v2(0.f, q), v2(-q, 0.f), v2(0.f, -q)); }));
+    SWEEP(b, arm_line(m, v3(0.f, 0.f, from), v3(0.f, 0.f, length), 6), AXIS_X, k, BY_ANGLE, true, ({ float q = r * 0.86f * mostf(1.f - powf(k, 1.4f), 0.01f); V2S(v2(q, 0.f), v2(0.f, q), v2(-q, 0.f), v2(0.f, -q)); }));
     Stem s = {{0}, {rag_half, &rag}, 1.f}; size_t per = arm_many(a, 18, 8);
     STEM(&s, c, arm_steps(m, lo, hi, 18), most_of(w->n, 16), z, g, 0.0010f);
     stem_wound(&s, c, v2(lo + 0.002f, hi - 0.004f), 0.0095f, per, V2S(v2(0.f, 0.0002f), v2(0.06f, 0.0018f), v2(0.5f, 0.0015f), v2(1.0f, 0.0012f), v2(1.08f, 0.0002f)), 0.4f, 1.f);
@@ -291,10 +291,12 @@ static void staved(const Bow *w) {
     if (!IS(wrap, "none")) {
         ArmBody *g = arm_of(o, "Grip");
         g->held = 0.8f;
-        stem_collar(&s, g, -grip - drop, THE(V2s, v2(-0.0004f, 0.f), v2(0.0006f, 0.001f), v2(0.0006f, grip * 2.f - 0.001f), v2(-0.0004f, grip * 2.f)), arm_many(a, 24, 10), SOFT(3));
+        // What is seen between its turns goes with the stave, which bends in the hand: one straight from end to end came out through them.
+        stem_lining(&s, g, -grip - drop, grip - drop, 0.0004f, arm_many(a, 24, 10));
         stem_grip(&s, g, v2(-grip - drop, grip - drop), wrap, arm_d(a));
     }
-    if (fine == 0) { FOR(float, z, -grip - drop, grip - drop) for (int k = 0; k < 5; k++) stem_bead(&s, arm_of(o, "Thread"), z + ((float)k - 2.f) * 0.0021f, 0.0012f, arm_many(a, 18, 8)); }
+    // Of string: that is held by the hand, where thread goes with the limbs and would be drawn out between the two.
+    if (fine == 0) { FOR(float, z, -grip - drop, grip - drop) for (int k = 0; k < 5; k++) stem_bead(&s, arm_of(o, "String"), z + ((float)k - 2.f) * 0.0021f, 0.0012f, arm_many(a, 18, 8)); }
     else FOR(float, z, -grip - drop - 0.003f, grip - drop + 0.003f) haft_band(arm_of(o, "Brass"), &s, z, a, fine);
     // Bindings of thread up the limbs: turns side by side, as square as the limb, with an end that stands off it.
     Floats places = horse ? KEPT(Floats, 0.24f, 0.66f, 0.74f) : fine == 0 ? (Floats){0} : KEPT(Floats, 0.22f, 0.52f, 0.80f);
@@ -380,24 +382,25 @@ static void key(const Bow *w, ArmTurns *list, double t, float d, float shake) {
 }
 static void moves(const Bow *w) {
     Mem *m = w->o->m; ArmTurns a1 = {0}, a2 = {0}, s1 = {0}, s2 = {0}; float nock = w->nock, side = (Y(size(w, 0.05f)) + 0.006f) * 0.9f;
+    // Let go, at 120 frames a second: a string lies down on its curl within one of 30, which is a jump.
+    static const float LET[] = {1.f, 0.97f, 0.89f, 0.78f, 0.67f, 0.56f, 0.45f, 0.34f, 0.23f, 0.11f, 0.f};
     // An arrow goes with the string, always over its rest, and flies from it.
     #define LIES(x) v3(0.f, 0.f, deg(atan2f(side, -(x))) - deg(atan2f(side, -nock)))
     #define ARROW(turns, slides, t, x) do { PUSH(m, slides, ((ArmTurn){t, "arrow", v3((x) - nock, 0.f, 0.f)})); PUSH(m, turns, ((ArmTurn){t, "arrow", LIES(x)})); } while (0)
     if (!IS(arm_w(w->a, "arrow"), "none")) {
         for (int i = 0; i <= 24; i++) { float k = (float)i / 24.f, x = reach(w, ease(k)); ARROW(a1, s1, 0.8 * (double)k, x); }
-        ARROW(a2, s2, 0., reach(w, 1.f));
-        ARROW(a2, s2, 1. / 30., reach(w, 0.42f));
-        ARROW(a2, s2, 2. / 30., reach(w, 0.f));
+        for (size_t i = 0; i < COUNT(LET); i++) ARROW(a2, s2, (double)i / 120., reach(w, LET[i]));
         PUSH(m, s2, ((ArmTurn){0.30, "arrow", v3(9.f, 0.f, 0.f)}));
     }
     #undef ARROW
     #undef LIES
     // A key a frame: a string drawn off a curl is nowhere on a line between two others.
     for (int i = 0; i <= 24; i++) { float k = (float)i / 24.f; key(w, &a1, 0.8 * (double)k, mostf(ease(k), 1e-4f), 0.f); }
-    static const struct { double t; float d, s; } LOOSE[] = {{0., 1.f, 0.f}, {1. / 30., 0.42f, 0.f}, {2. / 30., 0.f, -2.2f}, {0.10, 0.f, 1.4f}, {4. / 30., 0.f, -0.8f}, {0.20, 0.f, 0.4f}, {0.30, 0.f, 0.f}};
-    for (size_t i = 0; i < COUNT(LOOSE); i++) key(w, &a2, LOOSE[i].t, LOOSE[i].d, LOOSE[i].s);
-    PUSH(m, w->o->motions, ((ArmMotion){"Draw", 0.8, a1, s1}));
-    PUSH(m, w->o->motions, ((ArmMotion){"Loose", 0.3, a2, s2}));
+    static const struct { double t; float s; } SHAKEN[] = {{0.12, 1.4f}, {0.15, -0.8f}, {0.21, 0.4f}, {0.30, 0.f}};
+    for (size_t i = 0; i < COUNT(LET); i++) key(w, &a2, (double)i / 120., LET[i], LET[i] > 0.f ? 0.f : -2.2f);
+    for (size_t i = 0; i < COUNT(SHAKEN); i++) key(w, &a2, SHAKEN[i].t, 0.f, SHAKEN[i].s);
+    PUSH(m, w->o->motions, ((ArmMotion){"Draw", 0.8, a1, s1, 0.}));
+    PUSH(m, w->o->motions, ((ArmMotion){"Loose", 0.3, a2, s2, 120.}));
 }
 
 typedef struct { V3 at, side, fore, aim; } Aimed;

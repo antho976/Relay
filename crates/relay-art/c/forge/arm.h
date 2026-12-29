@@ -45,6 +45,9 @@ void arm_take(ArmBody *o, const Loft *s);                                   // w
 Mesh arm_skin(const ArmBody *o, unsigned threads);
 
 #define ease eased
+/// An outline whose corners are taken off, `w` of each side: a ridge as low as a beak's is no edge to what finds edges, and a narrow face along it
+/// takes the light as one. Hard sides in its place are hard triangles, where a thing bends and tapers.
+V2s arm_ridged(Mem *m, V2s p, float w);
 static inline float mix(float a, float b, float t) { return a + (b - a) * t; }
 static inline V2 mix2(V2 a, V2 b, float t) { return v2(mix(X(a), X(b), t), mix(Y(a), Y(b), t)); }
 Floats arm_steps(Mem *m, float a, float b, size_t n);                       // from `a` to `b` in `n` steps
@@ -83,6 +86,7 @@ V3s stem_ring(Mem *m, const Stem *s, float z, float lift, size_t n);
 void stem_drawn(const Stem *s, ArmBody *o, Floats zs, size_t n, Floats lift);    // `lift`: at each height, all round; as STEM
 #define STEM(s, o, zs, many_, z, t, ...) do { Floats zs_ = (zs); size_t n_ = (many_); stem_drawn(s, o, zs_, n_, FLOATS(zs_.n * n_, i_, ({ float z = zs_.p[i_ / n_], t = ((float)(i_ % n_) + 0.5f) / (float)n_ * FTAU; (void)z; (void)t; (float)(__VA_ARGS__); }))); } while (0)
 void stem_collar(const Stem *s, ArmBody *o, float z, V2s prof, size_t n, ArmKind kind);
+void stem_lining(const Stem *s, ArmBody *o, float a, float b, float thick, size_t n);    // a thin skin that goes with it all the way
 void stem_sleeve(const Stem *s, ArmBody *o, float a, float b, float thick, size_t n);
 void stem_bead(const Stem *s, ArmBody *o, float z, float r, size_t n);
 void stem_pearls(const Stem *s, ArmBody *o, float z, float r, size_t many);

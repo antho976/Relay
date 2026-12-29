@@ -39,7 +39,7 @@ typedef struct { const char *name, *on; V3 at; } ArmJoint;                  // w
 typedef struct { const char *name, *on; V3 at, rot; } ArmPoint;             // where a hand holds, an arrow lies, it strikes; `rot`: a hand's, whose bar is along z
 typedef struct { double t; const char *part; V3 by; } ArmTurn;              // when, which part, how far it is turned about the model's axes
 LIST(ArmTurn, ArmTurns);
-typedef struct { const char *name; double seconds; ArmTurns turns, slides; } ArmMotion;     // `slides`: those that move a part along instead
+typedef struct { const char *name; double seconds; ArmTurns turns, slides; double fps; } ArmMotion;     // `slides`: those that move a part along instead; `fps` 0: the usual 30
 typedef struct { const char *mat; V3 at, way; } ArmLies;
 LIST(ArmJoint, ArmJoints);
 LIST(ArmPoint, ArmPoints);

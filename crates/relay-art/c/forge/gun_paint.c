@@ -51,10 +51,18 @@ static RField scratches(Mem *m, const Hand *o, uint32_t k) {
     #undef LOT
 }
 /// Old oil and dust where nothing wipes it off: along the foot of every step, in cuts and round what stands on it.
-static RLayer grime(Mem *m, const Hand *o, const char *c, double by) {
+static RLayer grime_of(Mem *m, const Hand *o, D3 c, double by) {
     RField low = PLUS(PLUS(BY(((RField){.is = FIELD_CREASE, .crease = 0.0022}), 0.75), BY(CAVITY(0.0035), 0.55)), BY(STEPS(TURNED(AO(0.02)), 0.35, 1.), 0.3));
-    return LAYER(.color = ONE(H(c)), SAID(0.80), .metal = MAYBE(NUM(0.)),
+    return LAYER(.color = ONE(c), SAID(0.80), .metal = MAYBE(NUM(0.)),
         .mask = MAYBE(BY(STEPS(PLUS(PLUS(low, stir(m, o, 0.012, 3, 0.6)), stir(m, o, 0.0025, 6, 0.3)), 0.28, 1.05), (0.22 + 0.65 * o->wear) * by)));
+}
+static RLayer grime(Mem *m, const Hand *o, const char *c, double by) { return grime_of(m, o, H(c), by); }
+/// The same on dark steel: oil and soot, which take light away and lay no dust on it. A brown that is no metal shone brighter than the metal,
+/// and each cut of a slide was a pale stripe.
+static RLayer soot(Mem *m, const Hand *o, double by) {
+    RLayer l = grime(m, o, "#000000", by);
+    l.color = ONE(d3(0.20, 0.18, 0.16)); l.multiply = true; l.metal = NULL; l.rough = MAYBE(NUM(0.62));
+    return l;
 }
 /// One even coat: its tone hardly moves over it, its shine a little more.
 static RLayer even(Mem *m, const Hand *o, D3 c, double rough, double metal, uint32_t k) {
@@ -81,7 +89,7 @@ static RLayers skinned(Mem *m, const Hand *o, D3 c, double rough, D3 under) {
         // Gone thin where it is carried: brown first, then grey.
         LAYER(.color = ONE(made_to(made_lit(c, 2.3), H("#6b625a"), 0.45)), SAID(most(rough - 0.05, 0.2)), .mask = MAYBE(BY(rubbed(m, o), 0.25 + 0.6 * o->wear))),
         LAYER(.color = ONE(made_lit(under, 0.62)), SAID(rough + 0.06), .mask = MAYBE(BY(scratches(m, o, 12), 0.6))),
-        grime(m, o, "#1b1713", 0.9),
+        soot(m, o, 0.9),
         LAYER(.color = ONE(made_to(made_lit(under, 0.5), c, 0.35)), SAID(rough), .mask = MAYBE(BY(thin(m, o, 0.0016), 0.8))),
         TILED("polished", .color = ONE(under), SAID(0.27), .metal = MAYBE(NUM(1.)), .mask = MAYBE(bare(m, o, 0.0007))));
 }
@@ -108,7 +116,7 @@ static RLayers moulded(Mem *m, const Hand *o, const char *tile, D3 c, double rou
     coat_.height = MAYBE(BY(LESS(NUM(1.), MADE_OF(PATTERN_KIND_CELLS, 0.0011, p_.seed = 31;)), 4.5e-5));
     return LAYERS(coat_, LAYER(SAID(rough - 0.17), .mask = MAYBE(BY(rubbed(m, o), 0.6)), .fill = 0.6),
         LAYER(.color = ONE(made_to(made_lit(c, 2.2), H("#8d8b86"), 0.18)), SAID(rough + 0.08), .mask = MAYBE(MOST(BY(bare(m, o, 0.0011), 0.7), BY(scratches(m, o, 33), 0.5))), .fill = 0.5),
-        grime(m, o, "#6a6152", 0.60));
+        grime_of(m, o, made_to(made_lit(c, 1.5), H("#6a6152"), 0.30), 0.55));
 }
 
 /// What is cut or moulded into the panel a hand closes on, each kind of gun its own, 0 to 1.
@@ -201,10 +209,15 @@ static RLayers ivory(const Coats *k, Panel on) {
     ADD(v, .color = ONE(H("#7a5a30")), .mask = MAYBE(BY(STEPS(PLUS(CAVITY(0.003), BY(STEPS(TURNED(AO(0.02)), 0.3, 1.), 0.6)), 0.1, 1.), 0.25 + 0.4 * k->g->wear)));
     return v;
 }
+/// Drawn brass that is carried and fired, not left in the rain: gone brown in clouds, bright where it is slid along. The ready one goes green
+/// wherever it lies in shelter, and a round lies in shelter all its life.
 static RLayers brass(const Coats *k) {
-    double w = k->g->wear; MatsLook l = look(k, 8);
-    l.rust = (RRealOpt){true, 0.06 + 0.2 * w}; l.wear = 0.3 + 0.5 * w; l.age = 0.25 + 0.5 * w; l.dirt = 0.2 + 0.5 * w;
-    return ready(k, "brass", &l);
+    Mem *m = k->m; const Hand *o = &k->o; D3 c = H("#cfa75f");
+    return LAYERS(finer("polished", 1., even(m, o, c, 0.27, 1., 80)),
+        LAYER(.color = ONE(made_to(made_lit(c, 0.62), H("#6a3f22"), 0.35)), SAID(0.40), .mask = MAYBE(BY(STEPS(PLUS(cloud(o, 0.018, 81), stir(m, o, 0.0035, 82, 0.35)), 0.46, 0.80), 0.30 + 0.45 * o->wear))),
+        LAYER(.color = ONE(made_lit(c, 0.8)), SAID(0.42), .mask = MAYBE(BY(scratches(m, o, 83), 0.6))),
+        grime(m, o, "#2a1c10", 0.8),
+        LAYER(.color = ONE(made_lit(c, 1.12)), SAID(0.20), .mask = MAYBE(BY(STEPS(PLUS(TIMES(RIM(0.0012), touched(m, o)), stir(m, o, 0.012, 5, 0.3)), 0.30, 0.75), 0.5))));
 }
 static RLayers strap(const Coats *k) {
     MatsLook l = look(k, 12);

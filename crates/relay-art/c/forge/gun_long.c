@@ -461,9 +461,10 @@ Mounts gun_shotgun(const Gun *g, Bench *b) {
     }
     bench_stamp(b, "gun", "Dark", "SG-40977", P(2., -20.5), -24.62, 2.8);
     bench_joint(b, "lever", "gun", Q(-14., 0., 15.));
+    // It lies along the body, which falls away behind.
     Shape lever = bench_flat(b, QS(Q(-7., -6.5, 5.), Q(-7., 6.5, 5.), Q(-16., 5.6, 4.), Q(-44., 3.6, 5.), Q(-60., 6., 4.), Q(-62., -6., 4.), Q(-44., -3.6, 5.), Q(-16., -5.6, 4.)), NONE, P(14.4, 19.8), 1.4);
     Shape lever2 = gun_cut(m, lever, SHAPES(bench_mill(b, QS(Q(-70., 25., 0.), Q(-20., 25., 0.), Q(-20., 19.9, 6.), Q(-46., 16.4, 14.), Q(-70., 17.2, 0.)), NONE, P(-20., 20.), 0.)));
-    bench_rubbed(b, "lever", "Steel", 0.8f, gun_swung(m, lever2, Q(-14., 0., 16.), 1, -5.));
+    bench_rubbed(b, "lever", "Steel", 0.8f, gun_swung(m, lever2, Q(-14., 0., 16.), 1, -9.6));
     bench_screw(b, "lever", Q(-14., 0., 19.4), TO_UP, 3.4, false, 90.);
     Shape tang = bench_flat(b, QS(Q(-60., -5., 0.), Q(-60., 5., 0.), Q(-116., 3.4, 3.), Q(-122., 0., 1.), Q(-116., -3.4, 3.)), NONE, P(-40., 40.), 0.);
     // ---- the stock, with the tang let into its wrist

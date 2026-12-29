@@ -165,7 +165,8 @@ D3s bench_bow(const Bench *b, D3s l) {
         #undef TOWARD
         D2 u = P(o.c[0] - from.c[0], o.c[1] - from.c[1]), v = P(end.c[0] - o.c[0], end.c[1] - o.c[1]);
         double turn = ddeg(fabs(atan2(u.c[0] * v.c[1] - u.c[1] * v.c[0], d2dot(u, v))));
-        size_t k = place(most(ceil(turn / (b->fine.turn * 0.42)), 2.));
+        // A bow is seen from the side against the light, a hand from the eye: steps of 12 degrees are corners there.
+        size_t k = place(most(ceil(turn / (b->fine.turn * (b->fine.loft == 24 ? 0.21 : 0.42))), 2.));
         for (size_t j = 0; j <= k; j++) {
             double t = (double)j / (double)k; D3 p = {0};
             for (int x = 0; x < 2; x++) p.c[x] = from.c[x] * (1. - t) * (1. - t) + o.c[x] * 2. * t * (1. - t) + end.c[x] * t * t;

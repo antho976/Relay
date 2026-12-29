@@ -58,7 +58,9 @@ static void flanged(const RArm *a, ArmMake *o, Head *w, float q, float foot, flo
     arm_turned(arm_of(o, fine == 2 ? "Brass" : "Steel"), at, AXIS_Z, AXIS_X, EACH_OF(V2s, p, k, v2(X(p) * core, tall + 0.002f + Y(p) * core / 0.0155f)), n, 1.f, BY_ANGLE);
     size_t many = spot(roundf(arm_n(a, "flanges")));
     w->z0 = foot + 0.012f; w->z1 = foot + tall - 0.008f;
-    ArmPlate p = {.at = flange_at, .half = flange_half, .of = w, .us = arm_steps(m, 0.f, 1.f, arm_many(a, 6, 2)), .vs = arm_steps(m, 0.f, 1.f, arm_many(a, 24, 6)), .sides = {NO_SIDE, {true, (r - core) * 0.40f, 0.0006f}, EASED(0.0014f), EASED(0.0014f)}};
+    // One of its places down is its point, and they lie closer toward it, where it turns: between two of even ones the point was cut off.
+    size_t down = arm_many(a, 24, 6) / 2; Floats vs = FLOATS(2 * down + 1, i, ({ float x = (float)i / (float)down - 1.f; 0.52f + (x < 0.f ? -0.52f : 0.48f) * powf(fabsf(x), 1.4f); }));
+    ArmPlate p = {.at = flange_at, .half = flange_half, .of = w, .us = arm_steps(m, 0.f, 1.f, arm_many(a, 6, 2)), .vs = vs, .sides = {NO_SIDE, {true, (r - core) * 0.40f, 0.0006f}, EASED(0.0014f), EASED(0.0014f)}};
     for (size_t i = 0; i < many; i++) { float g = (float)i / (float)many * FTAU; Round t = {sinf(g), cosf(g)}; arm_plate(&p, b, (ArmTo){round_it, &t}); }
     // Beads down between them.
     if (fine == 2) for (size_t i = 0; i < many; i++) {
@@ -222,7 +224,7 @@ static void pick(const RArm *a, ArmMake *o, float head, float f, float at, float
     // Its beak: four-sided, bent a little down.
     if (beak > 0.01f) {
         size_t n = arm_many(a, 14, 5);
-        SWEEP(b, LINE(n + 1, i, ({ float x = (float)i / (float)n; v3(-x0 * 0.7f - beak * x, 0.f, at + f * 0.10f - beak * 0.26f * powf(x, 2.1f)); })), AXIS_Y, k, ALL_HARD, true, ({ float w = mostf(1.f - powf(k, 1.25f), 0.012f), p = eye * 0.80f * w, q = f * 0.80f * w; V2S(v2(p, 0.f), v2(p * 0.2f, q), v2(-p * 0.2f, q), v2(-p, 0.f), v2(-p * 0.2f, -q), v2(p * 0.2f, -q)); }));
+        SWEEP(b, LINE(n + 1, i, ({ float x = (float)i / (float)n; v3(-x0 * 0.7f - beak * x, 0.f, at + f * 0.10f - beak * 0.26f * powf(x, 2.1f)); })), AXIS_Y, k, BY_ANGLE, true, ({ float w = mostf(1.f - powf(k, 1.25f), 0.012f), p = eye * 0.80f * w, q = f * 0.80f * w; arm_ridged(m, V2S(v2(p, 0.f), v2(p * 0.2f, q), v2(-p * 0.2f, q), v2(-p, 0.f), v2(-p * 0.2f, -q), v2(p * 0.2f, -q)), 0.0009f); }));
         if (fine > 0) SWEEP(arm_of(o, "Brass"), V3S(v3(-x0 - 0.010f, 0.f, at + f * 0.10f), v3(-x0 - 0.003f, 0.f, at + f * 0.10f)), AXIS_Y, k, BY_ANGLE, true, arm_boxed(m, eye * 0.92f, f * 0.94f, f * 0.24f));
     }
     if (fine > 0) BODY(arm_of(o, "Brass"), EVEN(head * 0.626f, g * 0.86f, g * 0.28f), EVEN(head * 0.630f, g * 1.03f, g * 0.31f), EVEN(head * 0.640f, g * 1.09f, g * 0.33f), EVEN(head * 0.686f, g * 1.09f, g * 0.33f), EVEN(head * 0.696f, g * 1.03f, g * 0.31f), EVEN(head * 0.699f, g * 0.86f, g * 0.28f));

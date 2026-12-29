@@ -30,7 +30,7 @@ static void bench_scope(Bench *b, const char *bone, D2 x, double z, bool large) 
     double r = 12.7 * k;
     double bell = (large ? 27. : 20.);
     double up = z + most(bell, 18. * k) + (large ? 3. : 5.);
-    double a = mid - 98. * k; double e = mid + (large ? 150. : 96.);
+    double a = mid - 98. * k; double e = mid + (large ? 150. : 114.);
     D3 at = Q(0., 0., up);
     D2s tube = PS(P(0., a + 5.), P(15.4 * k, a + 5.), P(15.8 * k, a + 0.8), P(16.4 * k, a), P(18.4 * k, a + 0.6), P(18.6 * k, a + 8.), P(17.6 * k, a + 10.), P(17.6 * k, a + 32.), P(18.2 * k, a + 34.), P(18.2 * k, a + 46.), P(r + 1., a + 56.), P(r, a + 58.), P(r, mid - 21. * k), P(r + 2.4, mid - 19. * k), P(r + 2.4, mid + 19. * k), P(r, mid + 21. * k), P(r, e - 62.), P(bell - 1.4, e - 34.), P(bell, e - 30.), P(bell, e - 7.), P(bell + 0.9, e - 6.), P(bell + 0.9, e - 0.8), P(bell, e), P(bell - 2.4, e), P(bell - 3., e - 10.), P(0., e - 10.));
     Shape body = bench_turned_by(b, tube, at, TO_AHEAD, least_of(bench_sides(b, bell), (b->fine.seg > 1 ? 72 : 26)));
@@ -54,7 +54,9 @@ static void bench_scope(Bench *b, const char *bone, D2 x, double z, bool large) 
         Shape cap = bench_turned(b, PS(P(0., 0.), P(8.9 * k, 0.), P(8.2 * k, 1.2), P(0., 1.2)), out(r + h - 1.6), to);
         bench_rubbed(b, bone, "Gear", 0.5f, cap);
     }
-    FOR(double, s, -1., 1.) { bench_clamp(b, bone, mid + s * most(room, 30.), z, up, r); }
+    // Each ring on the bare tube: clear of the drums, and of what is thicker than the ring at either end.
+    bench_clamp(b, bone, mid - most(least(room, 98. * k - 67.), 30.), z, up, r);
+    bench_clamp(b, bone, mid + most(least(room, e - mid - 71.), 30.), z, up, r);
     bench_point(b, "aim", bone, Q(a - 60., 0., up));
     #undef out
 }
@@ -82,16 +84,19 @@ static void bench_reddot(Bench *b, const char *bone, D2 x, double z, bool small)
     Mem *m = b->m;
     double mid = (small ? x.c[0] + (x.c[1] - x.c[0]) * 0.36 : (x.c[0] + x.c[1]) / 2.);
     double w = (small ? 13. : 17.); double h = (small ? 25. : 35.); double base = (small ? 5. : 9.); double back = (small ? 21. : 26.);
-    Shape foot = bench_mill(b, QS(Q(mid - back, z - 0.6, 0.), Q(mid + 17., z - 0.6, 0.), Q(mid + 17., z + base - 1., 2.), Q(mid + 14., z + base, 2.), Q(mid - back + 4., z + base, 2.4), Q(mid - back, z + base * 0.55, 0.8)), NONE, P(-w, w), 1.4);
+    Shape foot = bench_mill(b, QS(Q(mid - back, z - 0.6, 0.), Q(mid + 17., z - 0.6, 0.), Q(mid + 17., z + base - 1., 2.), Q(mid + 14., z + base, 2.), Q(mid - back + 4., z + base, 2.4), Q(mid - back, z + base * 0.55, 0.8)), NONE, P(-w, w), (small ? 0.8 : 1.2));
     bench_rubbed(b, bone, "Gear", 0.4f, foot);
     double top = z + base + h;
-    // The frame round the lens, an arch with thin walls; seen from the side it is drawn in from behind and undercut ahead.
+    // The frame round the lens, an arch with thin walls; seen from the side it is drawn in from behind.
     double a = mid - 2.; double e = mid + (small ? 11. : 15.);
     double wall = (small ? 1.7 : 2.3);
     #define arch(o_, r_) QS(Q(-w + (o_), z + base - 3. + ((o_) > 0. ? 4.4 : 0.), ((o_) > 0. ? 2. : 0.)), Q(w - (o_), z + base - 3. + ((o_) > 0. ? 4.4 : 0.), ((o_) > 0. ? 2. : 0.)), Q(w - (o_), top - (o_), (r_)), Q(-w + (o_), top - (o_), (r_)))
-    Shape hood = bench_drawn(b, arch(0., w * 0.62), HOLES(arch(wall, w * 0.62 - wall)), P(a, e), (small ? 0.5 : 0.8));
+    // It is looked through, a hand from the eye: rounder than the rest.
+    Bench near = *b; if (b->fine.loft == 24) { near.fine.turn = 9.; near.fine.off = 0.03; }
+    Shape hood = bench_drawn(&near, arch(0., w * 0.62), HOLES(arch(wall, w * 0.62 - wall)), P(a, e), (small ? 0.5 : 0.8));
     Shape behind = bench_mill(b, QS(Q(a - 2., z + base + h * 0.30, 0.), Q(a + 5., top + 2., 0.), Q(a - 2., top + 2., 0.)), NONE, P(-60., 60.), 0.);
-    Shape ahead = bench_mill(b, QS(Q(e + 2., z + base + 1., 0.), Q(e - 4., z + base + 3., 4.), Q(e + 2., top - h * 0.24, 0.)), NONE, P(-60., 60.), 0.);
+    // Its nose leans back a little to the top in one plane.
+    Shape ahead = bench_mill(b, QS(Q(e + 2., z + base + h * 0.30, 0.), Q(e + 2., top + 2., 0.), Q(e - 4., top + 2., 0.), Q(e, z + base + h * 0.30, 0.)), NONE, P(-60., 60.), 0.);
     bench_rubbed(b, bone, "Gear", 0.5f, gun_cut(m, hood, SHAPES(behind, ahead)));
     // A wing each side carries it down to the foot.
     FOR(double, s, 1., -1.) {
@@ -100,7 +105,7 @@ static void bench_reddot(Bench *b, const char *bone, D2 x, double z, bool small)
     }
     // The lens, tilted a little so that it throws the lamp's light back to the eye and nothing else.
     D3s lens = arch(wall - 0.3, w * 0.62 - wall + 0.3);
-    Shape pane = bench_drawn(b, lens, NONE, P(mid + 5.6, mid + 7.4), 0.25);
+    Shape pane = bench_drawn(&near, lens, NONE, P(mid + 5.6, mid + 7.4), 0.25);
     bench_add(b, bone, "Glass", pane);
     double eye = z + base + h * 0.50;
     Shape dot_ = bench_turned_by(b, PS(P(0., 0.), P(0.75, 0.), P(0.75, 0.3), P(0., 0.3)), Q(mid + 5.5, 0., eye), TO_BACK, 12);

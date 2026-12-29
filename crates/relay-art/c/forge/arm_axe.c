@@ -60,7 +60,7 @@ static Cut cut(Mem *m, int kind, float back, float x0, float r, float h, float e
 /// A four-sided spike along a line: broad at its root, `r` half its breadth.
 void arm_spike(ArmBody *b, V3s line, V3 side, V2 r, float belly) {
     Mem *m = b->m;
-    SWEEP(b, line, side, k, ALL_HARD, true, ({ float w = mostf(k < 0.12f ? mix(0.86f, 1.f, k / 0.12f) : mostf(1.f - powf((k - 0.12f) / 0.88f, 1.0f + belly), 0.f), 0.004f); V2S(v2(X(r) * w, 0.f), v2(0.f, Y(r) * w), v2(-X(r) * w, 0.f), v2(0.f, -Y(r) * w)); }));
+    SWEEP(b, line, side, k, BY_ANGLE, true, ({ float w = mostf(k < 0.12f ? mix(0.86f, 1.f, k / 0.12f) : mostf(1.f - powf((k - 0.12f) / 0.88f, 1.0f + belly), 0.f), 0.004f); V2S(v2(X(r) * w, 0.f), v2(0.f, Y(r) * w), v2(-X(r) * w, 0.f), v2(0.f, -Y(r) * w)); }));
 }
 
 typedef struct { float low, length, rx, ry, wall, x0, back, reach, thin, c0, at; bool swing, wedge; Cut c; ArmWay held; } Axe;

@@ -493,6 +493,17 @@ Why smith_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads,
     for (size_t i = 0; i < n.n; i++) n.p[i] = unit(n.p[i]);
     // Never the other way than the whole make of it: its inner side would come to lie outside.
     for (size_t i = 0; i < n.n && i < s->ways.n; i++) { V3 way = s->ways.p[i]; if ((X(way) != 0.f || Y(way) != 0.f || Z(way) != 0.f) && dot(n.p[i], way) < 0.7f) n.p[i] = way; }
+    // Faces round a hole are long and thin and lie across the curve: what they face is not what the metal does there, so it is asked.
+    if (patches.n) {
+        V3s asked = LINE(n.n, i, ({
+            V2 q = place.p[i]; float x = 0.0012f / wide, y = 0.0006f / long_;
+            V3 e = sub(surface(s, leastf(X(q) + x, 1.f), Y(q)), surface(s, mostf(X(q) - x, -1.f), Y(q))), d = sub(surface(s, X(q), leastf(Y(q) + y, 1.f)), surface(s, X(q), mostf(Y(q) - y, 0.f))), way = cross(d, e);
+            len(way) > 1e-12f ? unit(way) : v3(0.f, 0.f, 0.f);
+        }));
+        float on = 0.f;
+        for (size_t i = 0; i < n.n; i++) on += dot(n.p[i], asked.p[i]);
+        for (size_t i = 0; i < n.n; i++) if (len(asked.p[i]) > 0.5f) n.p[i] = mul(asked.p[i], signum(on));
+    }
     V2s laid[2]; size_t halves = lays(m, s, at, lay, mid, faces, place, laid), many = at.n;
     SheetBench b = {.m = m, .told = s->plain};
     APPEND(b.pts, at);

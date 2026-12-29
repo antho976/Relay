@@ -247,7 +247,7 @@ static void make(const RArm *a, ArmMake *o) {
         if (kind == GNARLED) shard(g, add(c, v3(0.f, 0.f, -stone * 0.95f)), v3(0.08f, 0.05f, 1.f), stone * 0.78f, stone * 2.15f, 0.4f);
         else arm_turned(g, c, AXIS_Z, AXIS_X, THE(V2s, v2(0.f, -stone * 1.15f), v2(q * 0.92f, -stone * 0.24f), v2(q, 0.f), v2(q * 0.92f, stone * 0.24f), v2(0.f, stone * 1.15f)), 8, 1.f, ALL_HARD);
         arm_joint(o, "stone", ROOT, c);
-        if (kind == CRESCENT) { ArmMotion t = {"Turn", 4., MANY_OF(ArmTurns, 5, i, (ArmTurn){(double)i, "stone", v3(0.f, 0.f, 90.f * (float)i)}), {0}}; PUSH(m, o->motions, t); }
+        if (kind == CRESCENT) { ArmMotion t = {"Turn", 4., MANY_OF(ArmTurns, 5, i, (ArmTurn){(double)i, "stone", v3(0.f, 0.f, 90.f * (float)i)}), {0}, 0.}; PUSH(m, o->motions, t); }
         // Held by two caps on the end of the wood.
         if (kind == CROOK) SIDES(s) arm_turned(arm_of(o, w.trim), add(c, v3(0.f, 0.f, s * stone * 0.62f)), v3(0.f, 0.f, s), AXIS_X, THE(V2s, v2(stone * 0.36f, 0.f), v2(stone * 0.40f, 0.0018f), v2(stone * 0.20f, stone * 0.50f), v2(0.0010f, stone * 0.62f)), arm_many(a, 16, 8), 1.f, BY_ANGLE);
     }

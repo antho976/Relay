@@ -195,8 +195,8 @@ static void shoots(const Cross *w) {
     TURN(turns, 0., "trigger", 0.f, 0.f, 0.f); TURN(turns, 0.05, "trigger", 0.f, -14.f, 0.f); TURN(turns, 0.20, "trigger", 0.f, -14.f, 0.f); TURN(turns, 0.40, "trigger", 0.f, 0.f, 0.f);
     TURN(turns, 0., "nut", 0.f, 0.f, 0.f); TURN(turns, 0.05, "nut", 0.f, 0.f, 0.f); TURN(turns, 0.08, "nut", 0.f, 78.f, 0.f); TURN(turns, 0.40, "nut", 0.f, 78.f, 0.f);
     if (IS(arm_w(w->a, "bolt"), "none")) slides = (ArmTurns){0};
-    PUSH(m, w->o->motions, ((ArmMotion){"Shoot", 0.4, turns, slides}));
-    if (w->heavy) { turns = (ArmTurns){0}; for (int i = 0; i <= 8; i++) TURN(turns, (double)i * 0.25, "windlass", 0.f, 90.f * (float)i, 0.f); PUSH(m, w->o->motions, ((ArmMotion){"Wind", 2., turns, {0}})); }
+    PUSH(m, w->o->motions, ((ArmMotion){"Shoot", 0.4, turns, slides, 0.}));
+    if (w->heavy) { turns = (ArmTurns){0}; for (int i = 0; i <= 8; i++) TURN(turns, (double)i * 0.25, "windlass", 0.f, 90.f * (float)i, 0.f); PUSH(m, w->o->motions, ((ArmMotion){"Wind", 2., turns, {0}, 0.})); }
     #undef TURN
 }
 
