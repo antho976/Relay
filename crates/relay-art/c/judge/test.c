@@ -1,9 +1,12 @@
 // What is wrong with rigs and clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
-//   test kept <n>     what was found of n bodies and their clips is written down and read again: the same as looked at anew, and so with anything of
-//                     the body or of one clip changed after it was written
+//   test kept <n>     what was found of a body and its clips is written down and read again: the same as looked at anew, and so with anything of
+//                     the body or of one clip changed after it was written;
+//                     n: which third of the changes
 // run: bodies 10
+// run: kept 0
 // run: kept 1
+// run: kept 2
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -113,11 +116,11 @@ static Text said_of(Mem *m, const Figure *f, Shelf *shelf) {
     mem_close(&own);
     return o;
 }
-static int kept(uint32_t n) {
+static int kept(uint32_t which) {
     char dir[] = "/tmp/art-judge-XXXXXX";
     if (!mkdtemp(dir)) give_up("no folder");
-    size_t tried = 0, other = 0, read = 0;
-    for (uint32_t i = 0; i < n; i++) {
+    size_t tried = 0, other = 0, read = 0, nth = 0;
+    for (uint32_t i = 0; i < 1; i++) {
         Mem m;
         mem_open(&m);
         Trial own = {.s = mixed(i, 17), .bad = i % 3 == 2, .m = &m, .sum = 14695981039346656037u}, *t = &own;
@@ -132,6 +135,7 @@ static int kept(uint32_t n) {
         SAME("read again", said_of(&m, &f, &shelf), first);
         // Each change is there for one look and is taken back, and what lies there is of the body as it was and of the changed ones before.
         #define CHANGED(what, place_, is_) do { \
+            if (nth++ % 3 != which) break; \
             __typeof__(place_) *at_ = &(place_), was_ = *at_; \
             *at_ = is_; \
             const Text anew_ = said_of(&m, &f, NULL); \
@@ -182,10 +186,10 @@ static int kept(uint32_t n) {
     rmdir(sub);
     if (rmdir(dir)) { printf("something is left in %s\n", dir); return 1; }
     printf("%zu bodies kept, %zu changes, %zu of them seen\n", read, tried, other);
-    return other * 4 < tried;
+    return !read || other * 4 < tried;
 }
 int main(int argc, char **argv) {
-    if (argc > 1 && !strcmp(argv[1], "kept")) return kept(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 1);
+    if (argc > 1 && !strcmp(argv[1], "kept")) return kept(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);
     if (argc > 1 && !strcmp(argv[1], "shared")) {
         Shared a = {0};
         share(8, 1, 3, some, &a);
