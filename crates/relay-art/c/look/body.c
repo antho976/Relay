@@ -150,6 +150,6 @@ bool guise_body(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigMade *made
     const bool gl = r->texture && r->texture->green == GREEN_GODOT;
     if (o.sheets.n) ask->pictures(ask->of, m, &o.sheets, &made->maps, gl, &maps);
     made->maps = maps;
-    made->px = o.sheets.n ? o.sheets.p[0].size : 0;
+    made->px = r->texture && o.sheets.n ? o.sheets.p[0].size : 0;
     return true;
 }

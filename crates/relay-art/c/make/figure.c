@@ -191,7 +191,10 @@ static bool high(void *of, Mem *m, const char *name, const RTexture *t, const Fi
 // ---- one of a crowd (c/folk)
 static bool folk_piece(void *of, Mem *m, const RFigureRecipe *r, bool still, FigAll *out, const char **why) {
     Ask *a = of; const FigWant want = {.still = still}; FigNotes unmade = {0}; MakeWrong wrong = {0};
-    if (make_figure_all(a->needs, m, r, &want, out, &unmade, &wrong)) return true;
+    // As it is, whatever look the game has: a look takes the pictures that a crowd is made of.
+    RFigureRecipe plain = *r;
+    plain.look = NULL;
+    if (make_figure_all(a->needs, m, &plain, &want, out, &unmade, &wrong)) return true;
     *why = wrong.message;
     return false;
 }
@@ -376,7 +379,7 @@ static uint32_t size_of(Mem *m, const Ask *a, const RFigureRecipe *r) {
 }
 static void size_put(const Ask *a, const RFigureRecipe *r, uint32_t px) {
     Mem own; uint8_t key[32];
-    if (!px || r->draft != DRAFT_NO || !a->needs->tool->shelf.dir) return;
+    if (!px || !r->texture || r->draft != DRAFT_NO || !a->needs->tool->shelf.dir) return;
     mem_open(&own);
     if (size_of(&own, a, r) != px) { fig_size_key(r, key); keep((void *)a, r, "size", key, -HUGE_VAL, size_fill, &px); }
     mem_close(&own);

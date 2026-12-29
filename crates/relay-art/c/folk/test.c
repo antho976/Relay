@@ -121,12 +121,13 @@ static int spoilt(unsigned n) {
 }
 
 // ---- made whole
+#define LOOKED "look(\"voxel\")\n" SMALL
 #define SMALL OWN "folk.crowd(\"A\", 2, seed=2, tris=2000, size=1024, who=[folk.kind(\"man\")], wear=[(\"skin\", folk.piece(\"skin\", lambda f: f.texture(tex.body(f), size=256))), (\"legs\", folk.piece(\"trousers\", w(\"trousers\", \"Wool\"), colors=[\"#5a3a2a\", \"#2f3a44\", \"#805030\"])), (\"top\", folk.piece(\"vest\", w(\"vest\", \"Felt\"), colors=[\"#a03020\", \"#2f3a44\"]))])\n"
 static uint32_t u32(const uint8_t *p) { uint32_t x; memcpy(&x, p, 4); return x; }
-static uint64_t made_by(unsigned threads, size_t *files, size_t *bytes) {
+static uint64_t made_by(unsigned threads, const char *text, size_t *files, size_t *bytes) {
     MakeTool *t = make_open(&(MakeSet){.threads = threads}); Mem m; MakeFiles out; MakeNotes notes; MakeWrong wrong; uint64_t h = 14695981039346656037u; size_t models = 0, pictures = 0;
     mem_open(&m);
-    const MakeAsk ask = {.file = "folk.star", .text = SMALL, .n = strlen(SMALL)};
+    const MakeAsk ask = {.file = "folk.star", .text = text, .n = strlen(text)};
     if (!make_recipe(t, &m, &ask, &out, &notes, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
     for (size_t i = 0; i < out.n; i++) {
         const MakeFile *f = &out.p[i];
@@ -147,10 +148,12 @@ static uint64_t made_by(unsigned threads, size_t *files, size_t *bytes) {
     return h;
 }
 static int made(unsigned threads) {
-    size_t files = 0, bytes = 0, f = 0, b = 0; const uint64_t one = made_by(threads, &files, &bytes);
+    size_t files = 0, bytes = 0, f = 0, b = 0; const uint64_t one = made_by(threads, SMALL, &files, &bytes);
     // What is slow under the checkers is made once there: that it is the same is asked of the plain one.
 #if !__has_feature(thread_sanitizer) && !__has_feature(address_sanitizer) && !__has_feature(memory_sanitizer)
-    if (made_by(1, &f, &b) != one) SAY("%u threads make others than one\n", threads);
+    if (made_by(1, SMALL, &f, &b) != one) SAY("%u threads make others than one\n", threads);
+    // No look goes over a crowd yet: not over it, and not over the clothes it is made from, whose pictures it needs.
+    if (made_by(threads, LOOKED, &f, &b) != one) SAY("%s", "a crowd in a recipe with a look is another\n");
 #else
     (void)f, (void)b, (void)one;
 #endif
