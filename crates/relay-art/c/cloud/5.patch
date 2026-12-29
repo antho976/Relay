@@ -1,0 +1,38 @@
+diff --git a/crates/relay-art/c/call/solid.c b/crates/relay-art/c/call/solid.c
+index 99ca19d0b..bf9a96cb1 100644
+--- a/crates/relay-art/c/call/solid.c
++++ b/crates/relay-art/c/call/solid.c
+@@ -373,9 +373,9 @@ CALL(do_mesh) {
+ }
+ /// Notes that the recipe reads a file, for the engine to read it before anything is made.
+ bool call_reads(Star *s, Text path) {
+-    bool glb = path.n >= 4 && (!strncasecmp(path.p + path.n - 4, ".glb", 4) || !strncasecmp(path.p + path.n - 4, ".fbx", 4)); RTextSpans *f = &store(s)->recipe.files;
++    bool glb = path.n >= 4 && (!strncasecmp(path.p + path.n - 4, ".glb", 4) || !strncasecmp(path.p + path.n - 4, ".fbx", 4) || (path.n >= 5 && !strncasecmp(path.p + path.n - 5, ".gltf", 5))); RTextSpans *f = &store(s)->recipe.files;
+     if (BAD) return false;
+-    if (!glb) { star_fail(s, "%q is not a .glb or an .fbx", path); return false; }
++    if (!glb) { star_fail(s, "%q is not a .glb, a .gltf or an .fbx", path); return false; }
+     for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;
+     ADD(*f, (RTextSpan){path, here(s)});
+     return true;
+diff --git a/crates/relay-art/c/make/files.c b/crates/relay-art/c/make/files.c
+index c31c33223..fb2191ca4 100644
+--- a/crates/relay-art/c/make/files.c
++++ b/crates/relay-art/c/make/files.c
+@@ -1,6 +1,7 @@
+ // The models a recipe reads: src/engine.rs, `files`, with `inside` of src/service.rs, by which nothing outside the worktree is read.
+ #include "make/in.h"
+ #include "fig/ask.h"
++#include "probe/pack.h"
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <unistd.h>
+@@ -49,6 +50,9 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
+         Bytes b = {0};
+         Wrong w;
+         if (!file_load(m, p, (size_t)1 << 30, &b, &w)) return make_say(m, "%s: %s", path, w.why);
++        // What lies beside it put in, and said plainly, as all else that is read from outside.
++        const char *no = probe_whole(m, p, &b);
++        if (no) return make_say(m, "%s: %s", path, no);
+         const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.'), *name = make_word(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
+         if (b.n < 4 || memcmp(b.p, "glTF", 4)) {
+             FigNotes of = {0};
