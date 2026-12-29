@@ -6,12 +6,17 @@
 //   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size
 //   test pinch 1      a thin wavy sheet thinned: its two sides come to share no edge, and its picture goes with it
 //   test dense 1      a bevelled board split fine: no edge is too long, none is open, and its thin bevels are not split as often as its length
+//   test sharp 1      a moulding with square steps and a knife's edge thinned: every sharp line stays where it was; a body whose sides lie on
+//                     each other along an edge comes down to its number too
+//   test far 1        a sculpted ball whose picture is of many small pieces: a smaller version comes to its number
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
 // run: finer 1
 // run: pinch 1
 // run: dense 1
+// run: sharp 1
+// run: far 1
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -359,10 +364,124 @@ static int pinch(void) {
     mem_close(&m);
     return bad != 0;
 }
+/// What is turned about z: `line` from the axis below to the axis above, cut `step` fine. The points of its corners are in `sharp`.
+static Mesh lathe(Mem *m, const float (*line)[2], size_t many, float step, V3s *sharp) {
+    enum { ROUND = 480 };
+    V3s at = {0};
+    Tris tris = {0};
+    PUSH(m, at, v3(0.f, 0.f, line[0][1]));
+    for (size_t l = 0; l + 1 < many; l++) {
+        const float r = line[l][0], z = line[l][1], dr = line[l + 1][0] - r, dz = line[l + 1][1] - z;
+        const int cuts = (int)ceilf(sqrtf(dr * dr + dz * dz) / step);
+        for (int c = l ? 0 : 1; c < cuts; c++) for (int i = 0; i < ROUND; i++) {
+            const float a = (float)i * TAU32 / (float)ROUND, t = (float)c / (float)cuts;
+            const V3 p = v3((r + dr * t) * cosf(a), (r + dr * t) * sinf(a), z + dz * t);
+            PUSH(m, at, p);
+            if (!c) PUSH(m, *sharp, p);
+        }
+    }
+    const uint32_t rows = (uint32_t)((at.n - 1) / ROUND), top = (uint32_t)at.n;
+    PUSH(m, at, v3(0.f, 0.f, line[many - 1][1]));
+    for (uint32_t j = 0; j <= rows; j++) for (uint32_t i = 0; i < ROUND; i++) {
+        const uint32_t k = (i + 1) % ROUND, low = 1 + (j - 1) * ROUND, up = 1 + j * ROUND;
+        if (!j) PUSH(m, tris, (Tri){{0, up + k, up + i}});
+        else if (j == rows) PUSH(m, tris, (Tri){{low + i, low + k, top}});
+        else { PUSH(m, tris, (Tri){{low + i, low + k, up + k}}); PUSH(m, tris, (Tri){{low + i, up + k, up + i}}); }
+    }
+    return mesh_of_tris(m, at, tris);
+}
+/// How far the worst of some places is from the skin of `t`.
+static float farthest(Mem *m, const Mesh *t, V3s of) {
+    const Bvh tree = bvh_new(m, mesh_tri3s(m, t->at, t->corners), 2);
+    float worst = 0.f;
+    for (size_t i = 0; i < of.n; i++) { Near n; worst = mostf(worst, bvh_nearest(&tree, of.p[i], 1e9f, &n) ? len(sub(n.at, of.p[i])) : 1e9f); }
+    return worst;
+}
+static int sharp(void) {
+    static const float STEPS[][2] = {{0.f, 0.f}, {.1f, 0.f}, {.1f, .008f}, {.094f, .008f}, {.094f, .012f}, {.088f, .012f}, {.088f, .016f}, {.08f, .016f}, {.08f, .03f}, {0.f, .03f}},
+        KNIFE[][2] = {{0.f, -.006f}, {.1f, 0.f}, {0.f, .006f}};
+    static const struct { const char *name; const float (*line)[2]; size_t many, tris; float most; } ALL[] = {
+        {"steps", STEPS, sizeof STEPS / sizeof *STEPS, 4000, 1.5e-4f}, {"knife", KNIFE, 3, 1000, 2e-4f}};
+    int bad = 0;
+    for (size_t k = 0; k < 2; k++) {
+        Mem m;
+        mem_open(&m);
+        V3s lines = {0};
+        const Mesh dense = lathe(&m, ALL[k].line, ALL[k].many, .0006f, &lines), thin = net_thin(&m, &dense, ALL[k].tris, true, 2);
+        const Report was = mesh_report(&dense, 2), r = mesh_report(&thin, 2);
+        const float off = farthest(&m, &thin, lines), all = farthest(&m, &thin, dense.at);
+        printf("%s: %zu triangles made %zu, its sharp lines off by %.3f mm at most, all of it by %.3f\n", ALL[k].name, was.tris, r.tris, (double)(off * 1e3f), (double)(all * 1e3f));
+        bad += was.open || was.crowded || was.flipped || r.open || r.crowded || r.flipped || r.tris > ALL[k].tris || r.tris < ALL[k].tris * 9 / 10 || off > ALL[k].most || all > ALL[k].most * 2.f;
+        mem_close(&m);
+    }
+    // Two blocks that have one edge in common: four faces along all of it.
+    Mem m;
+    mem_open(&m);
+    enum { N = 40 };
+    V3s at = {0};
+    Tris tris = {0};
+    for (int b = 0; b < 2; b++) for (int side = 0; side < 6; side++) for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) {
+        uint32_t q[4];
+        for (int c = 0; c < 4; c++) {
+            const int u = i + (c == 1 || c == 2), v = j + (c > 1), x = side / 2, up = side % 2;
+            V3 p;
+            p.c[x] = up ? (float)N : 0.f; p.c[(x + 1) % 3] = (float)(up ? u : v); p.c[(x + 2) % 3] = (float)(up ? v : u);
+            for (int d = 0; d < 2; d++) p.c[d] += (float)(b * N);
+            q[c] = 0;
+            while (q[c] < at.n && len(sub(at.p[q[c]], p)) > .1f) q[c]++;
+            if (q[c] == at.n) PUSH(&m, at, p);
+        }
+        PUSH(&m, tris, (Tri){{q[0], q[1], q[2]}}); PUSH(&m, tris, (Tri){{q[0], q[2], q[3]}});
+    }
+    const Mesh two_ = mesh_of_tris(&m, at, tris), thin = net_thin(&m, &two_, 100, true, 2);
+    const Report was = mesh_report(&two_, 2), r = mesh_report(&thin, 2);
+    printf("two blocks on one edge, %zu triangles with %zu crowded, made %zu: %zu open, volume %.3f of what it was\n", was.tris, was.crowded, r.tris, r.open, r.volume / was.volume);
+    bad += was.crowded != N || r.tris > 100 || r.tris < 24 || r.open || fabs(r.volume / was.volume - 1.) > .01;
+    mem_close(&m);
+    return bad != 0;
+}
+/// A sculpted ball whose picture is of many small pieces: its smaller versions come to their number, and stay whole.
+static bool far_off(unsigned threads) {
+    enum { N = 96, M = 48, AIM = 300 };
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    V2s uv = {0};
+    for (int j = 0; j <= M; j++) for (int i = 0; i < (j % M ? N : 1); i++) {
+        const float a = (float)i * 6.2831853f / (float)N, b = (float)j * 3.1415927f / (float)M;
+        PUSH(&m, at, v3(.2f * sinf(b) * cosf(a), .2f * sinf(b) * sinf(a), .2f * cosf(b)));
+    }
+    for (uint32_t j = 0; j < M; j++) for (uint32_t i = 0; i < N; i++) {
+        const uint32_t k = (i + 1) % N, up = j ? 1 + (j - 1) * N : 0, low = 1 + j * N;
+        const Tri two[2] = {{{j ? up + i : 0, j < M - 1 ? low + i : low, j < M - 1 ? low + k : low}}, {{up + i, j < M - 1 ? low + k : low, up + k}}};
+        const float x[2][3] = {{0.f, 0.f, 1.f}, {0.f, 1.f, 1.f}}, y[2][3] = {{0.f, 1.f, 1.f}, {0.f, 1.f, 0.f}};
+        for (int q = 0; q < 2; q++) {
+            if (q ? !j : j == M - 1) continue;
+            PUSH(&m, tris, two[q]);
+            // Each four by four has its own piece, a little off from the next.
+            for (int c = 0; c < 3; c++) PUSH(&m, uv, (V2){{((float)i + x[q][c]) / 120.f + (float)(i / 4) * .001f, ((float)j + y[q][c]) / 60.f + (float)(j / 4) * .002f}});
+        }
+    }
+    Mesh ball = mesh_of_tris(&m, at, tris), low[2];
+    Floats mark = {0};
+    for (size_t i = 0; i < at.n; i++) PUSH(&m, mark, at.p[i].c[2] > 0.f ? 1.f : 0.f);
+    set_f32(&m, &ball, "mark:edge", BY_POINT, mark);
+    set_v2(&m, &ball, "uv", BY_CORNER, uv);
+    const char *why = solid_fewer(&m, &ball, AIM, 0.f, &low[0]);
+    if (!why) why = solid_fewer_far(&m, &ball, AIM, &low[1]);
+    const Report r = why ? (Report){0} : mesh_report(&low[1], threads);
+    const bool good = !why && faces_of(&low[0]) > AIM * 5 / 4 && faces_of(&low[1]) <= AIM * 5 / 4 && r.volume > .9 * 4.18879 * .008;
+    printf("a ball in many pieces, asked for %d: %zu, and as a smaller version %zu%s\n", AIM, why ? 0 : faces_of(&low[0]), why ? 0 : faces_of(&low[1]), good ? "" : "  WRONG");
+    mem_close(&m);
+    return good;
+}
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();
     if (n > 2 && !strcmp(arg[1], "dense")) return dense();
+    if (n > 2 && !strcmp(arg[1], "sharp")) return sharp();
+    if (n > 2 && !strcmp(arg[1], "far")) return !far_off(2);
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

@@ -8,7 +8,7 @@ typedef const char *Why;                    // NULL: nothing is wrong
 #define MARK "mark:"
 typedef struct { const char *name; Floats v; } NetMark;
 LIST(NetMark, NetMarks);
-typedef struct { V3s p; Tris tris; NetMarks marks; } Net;
+typedef struct { V3s p; Tris tris; NetMarks marks; Ids from; } Net;      // `from`: none, or what each triangle was before it was thinned
 typedef struct { V3 ends[2], n[2]; } Sharp;
 LIST(Sharp, Sharps);
 typedef struct { Ids start, corners; } Around;      // the corners round each point

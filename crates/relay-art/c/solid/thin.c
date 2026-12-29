@@ -252,7 +252,8 @@ static void seams(Mem *mem, const Mesh *t, Ids from, Flags held) {
 
 static size_t corners_for(size_t tris) { return tris < SIZE_MAX / 3 ? tris * 3 : SIZE_MAX; }
 
-static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, bool loose, const V3s *poses, size_t n, size_t *more, Mesh *out) {
+/// `loose`: 1 may move along its seams, 2 may give them up too where it was sculpted and they alone keep it from its number.
+static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, size_t *more, Mesh *out) {
     Mem own;
     mem_open(&own);
     Why bad = NULL;
@@ -275,6 +276,12 @@ static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, bool lo
             for (size_t i = 0; i < p.from.n; i++) for (size_t k = 0; k < n; k++) { V3 q = AT(poses[k], AT(t.corners, p.from.p[i])); for (int c = 0; c < 3; c++) PUSH(&own, wears, q.c[c]); }
         }
         Ids kept = thin_checked(&own, p.index, at, wears, weights, held, corners_for(tris), error > 0.f ? error : FLT_MAX, loose ? THIN_ABSOLUTE | THIN_PERMISSIVE : THIN_ABSOLUTE);
+        // Of what was sculpted, cut where it is sharp: where seams are most of what is left they keep it from its number: then they may go too, and `on_one_piece` lays what is torn.
+        if (loose == 2 && !n && kept.n / 3 > tris + tris / 4 && net_marked(m)) {
+            FILL(held, 0);
+            const Ids less = thin_checked(&own, p.index, at, wears, weights, held, corners_for(tris), error > 0.f ? error : FLT_MAX, THIN_ABSOLUTE | THIN_PERMISSIVE);
+            if (less.n && less.n < kept.n) kept = less;
+        }
         if (!kept.n) bad = NOTHING;
         else {
             if (n) unsplintered(&own, kept, at);
@@ -292,7 +299,7 @@ static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, bool lo
     return bad;
 }
 
-static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, bool loose, const V3s *poses, size_t n, Mesh *out) {
+static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, Mesh *out) {
     size_t more = 0;
     Why bad = thinned_to(mem, m, tris, error, loose, poses, n, &more, out);
     // What parting two sheets added is taken away elsewhere: as many as were asked for is the most.
@@ -308,6 +315,7 @@ static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, bool loose
 
 Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out) { return thinned(mem, m, tris, error, error <= 0.f, NULL, 0, out); }   // a count is what was asked: seams may go to reach it
 Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, false, NULL, 0, out); }
+Why solid_fewer_far(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, 2, NULL, 0, out); }
 Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out) { return thinned(mem, m, tris, 0.f, loose, poses, n, out); }
 
 Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out) {
