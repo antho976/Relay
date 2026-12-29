@@ -84,7 +84,7 @@ BeastBones holds_bones(Mem *m, const BeastPlan *p, Words names) {
     for (size_t i = 0; i < p->back.n; i++) PUSH(m, back, AT(p->back, i).name);
     for (size_t i = 0; i < all.n; i++) if (!strncmp(AT(all, i).name, "tail", 4)) PUSH(m, tails, AT(all, i).name);
     b.back = chain_of(&f, back, beast_head_p(&h, 0.f, 1.f, 0.f));
-    for (size_t i = 0; i < back.n; i++) PUSH(m, b.back.wide, i + 1 == back.n ? 0.045f : bone_long(&b.back, i) * 0.55f);
+    for (size_t i = 0; i < back.n; i++) PUSH(m, b.back.wide, i + 1 == back.n ? (p->kind->cover == HIDE_WOOL ? 0.090f : 0.045f) : bone_long(&b.back, i) * 0.55f);
     V3 end = v3(0.f, 0.f, 0.f);
     if (p->brush.n) end = AT(p->brush, p->brush.n - 1);
     else if (p->tail.n) end = aside(AT(p->tail, p->tail.n - 1).c[0], AT(p->tail, p->tail.n - 1).c[1], 0.f);
@@ -171,7 +171,8 @@ static Shares held(const Holding *o, V3 at) {
     // ---- an ear, from its root on
     float ear = flesh_from_part(f, q, BIT(EAR));
     if (ear < 0.02f) {
-        float w = ease((body - ear) / 0.018f + 0.35f) * ease((beast_up_ear(o->h, q) + 0.06f) / 0.16f);
+        // One as wide as an elephant's hangs on all along its front edge, and gives there over a hand's breadth.
+        float w = ease((body - ear) / (o->h->of.ear_thin > 0.f ? 0.070f : 0.018f) + (o->h->of.ear_thin > 0.f ? 0.f : 0.35f)) * ease((beast_up_ear(o->h, q) + 0.06f) / 0.16f);
         give(m, &out, b->ear[side], left * w);
         left *= 1.f - w;
     }
@@ -212,6 +213,8 @@ static Shares held(const Holding *o, V3 at) {
         left *= 1.f - on;
     } else if (leg < 0.12f) {
         float s = chain_along(&b->hind[0], q, 0.02f), on = ease((body - leg) / 0.09f + 0.45f) * ease((hip.c[1] + 0.080f - q.c[2] - 0.25f * mostf(q.c[1] + hip.c[0], 0.f)) / 0.23f);
+        // A thigh that stands out to the side is as high as the hip all along: what is out from that is its own.
+        if (p->hind[1].c[2] > hip.c[2] + 0.16f) on = ease((body - leg) / 0.05f + 0.45f) * ease((q.c[0] - hip.c[2]) / 0.20f + 0.35f);
         give_chain(m, &out, &b->hind[side], s, left * on);
         left *= 1.f - on;
     }

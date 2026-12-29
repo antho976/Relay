@@ -88,8 +88,9 @@ static void turn(const Gear *g, Pose p, size_t j, double x, double y, double z) 
 void four_follow(const FourWay *w, const Gear *g, Pose p, double beat, double dives) {
     double n = (double)(g->neck.n ? g->neck.n : 1);
     for (size_t k = 0; k < g->neck.n; k++) {
+        // At a gallop a horse's neck goes down ahead of it; one whose neck is short and low already has it nearly as it stands.
         double ahead = w->is == FOUR_CRAWL ? -w->twist * 1.6 * cos(beat) / n : 0., nod = w->nod * cos(2. * beat - 0.9 - 0.3 * (double)k) / n;
-        turn(g, p, g->neck.p[k], nod - 0.35 * dives / n, 0., ahead);
+        turn(g, p, g->neck.p[k], nod - 0.35 * dives / n - (w->leaps && !w->splay ? 7. / n : 0.), 0., ahead);
     }
     if (g->head != NO_BONE && (w->nod != 0. || dives != 0.)) turn(g, p, g->head, -0.8 * w->nod * cos(2. * beat - 1.2) - 0.35 * dives, 0., 0.);
     n = (double)(g->tail.n ? g->tail.n : 1);
