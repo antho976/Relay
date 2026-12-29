@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <float.h>
 #include "vehicle/fly.h"
-#include "vehicle/wreck.h"
+#include "vehicle/crash.h"
 
 /// Where the inside of a shell lies: points at one place are one, and those of an open edge stay where they are.
 typedef struct { D3 p; uint32_t point; } Spot1;
@@ -82,7 +82,7 @@ static void back_put(Shell *s, const Inner *in, size_t first, size_t i, const ui
     uint32_t mid = shell_own(s, dmad(dmul(dadd(a, dadd(b, c)), 1. / 3.), dunit(n), -least(in->behind, 0.1 * sqrt(dlen(n)))), dmul(dunit(n), -1.));
     for (int k = 0; k < 3; k++) { PUSH(s->mem, s->t, ((Tri){{to[(k + 1) % 3], to[k], mid}})); PUSH(s->mem, s->soft, soft); }
 }
-void wreck_lined(Craft *b, const char *bone, unsigned stuffs, double behind) {
+void crash_lined(Craft *b, const char *bone, unsigned stuffs, double behind) {
     Mem own;
     mem_open(&own);
     Flags take = {0};
@@ -122,7 +122,7 @@ void fly_backs(Craft *b) {
         D3 to = d3(sin(t) * cos(up), -cos(t) * cos(up), sin(up)), x = dunit(dcross(d3(0., 0., 1.), to)), y = dcross(to, x);
         D3s at = {0};
         EACH(D3, p, all) PUSH(&one, at, d3(ddot(p, x), ddot(p, y), ddot(p, to)));
-        Ids of = wreck_foremost(&one, &at, 3200., 1e-4);
+        Ids of = crash_foremost(&one, &at, 3200., 1e-4);
         EACH(uint32_t, i, of) {
             if (i == UINT32_MAX || AT(seen, i)) continue;
             D3 a = AT(at, i * 3), n = dcross(dsub(AT(at, i * 3 + 1), a), dsub(AT(at, i * 3 + 2), a));

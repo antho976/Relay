@@ -5,7 +5,7 @@
 #include "vehicle/fly.h"
 #include "vehicle/keel.h"
 #include "vehicle/parts.h"
-#include "vehicle/wreck.h"
+#include "vehicle/crash.h"
 
 typedef const char *Name;
 LIST(Name, Names);
@@ -102,6 +102,9 @@ static void moved(Craft *b, const Names *only, Bend3 f) {
     for (size_t i = 0; i < b->points.n; i++) { VehiclePoint *k = &AT(b->points, i); if (among(only, k->bone)) k->at = f.f(f.of, k->at); }
 }
 
+/// Something that ran into it: where, how wide, which way and how far it pushed.
+typedef struct { D3 at; double r; D3 push; } Blow;
+LIST(Blow, Blows);
 typedef struct { D3 at; double r; } Ball;
 static bool in_ball(const void *of, D3 p) { const Ball *k = of; return dlen(dsub(p, k->at)) < k->r; }
 typedef struct { Blows blows; uint64_t seed; } Pushed;
@@ -220,14 +223,18 @@ Fires wreck_burnt(const char *kind) {
 }
 
 // ---- the same for others
-double wreck_noise(D3 p, double size, uint64_t seed) { return noise(p, size, seed); }
-void wreck_hit(Craft *b, uint64_t seed, Blows blows) { hit(b, seed, blows); }
-void wreck_turn(Craft *b, const char *bone, const D3 *about, double deg) { turn(b, bone, about, deg); }
-void wreck_gone(Craft *b, const char *bone, Stuff of) { gone(b, bone, of); }
-void wreck_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) { hole(b, seed, stuffs, at, r); }
-void wreck_glass(Craft *b, uint64_t seed, double share) { glass(b, seed, share); }
-void wreck_lay(Craft *b, double over, double fore) { lay(b, over, fore); }
-void wreck_bent(Craft *b, const char *const *bones, size_t n, Bend3 f) {
+double crash_noise(D3 p, double size, uint64_t seed) { return noise(p, size, seed); }
+void crash_hit(Craft *b, uint64_t seed, Knocks all) {
+    Blows blows = {0};
+    EACH(Knock, k, all) PUSH(b->mem, blows, ((Blow){k.at, k.r, k.push}));
+    hit(b, seed, blows);
+}
+void crash_turn(Craft *b, const char *bone, const D3 *about, double deg) { turn(b, bone, about, deg); }
+void crash_gone(Craft *b, const char *bone, Stuff of) { gone(b, bone, of); }
+void crash_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) { hole(b, seed, stuffs, at, r); }
+void crash_glass(Craft *b, uint64_t seed, double share) { glass(b, seed, share); }
+void crash_lay(Craft *b, double over, double fore) { lay(b, over, fore); }
+void crash_bent(Craft *b, const char *const *bones, size_t n, Bend3 f) {
     Names only = {0};
     for (size_t i = 0; i < n; i++) PUSH(b->mem, only, bones[i]);
     moved(b, n ? &only : NULL, f);
@@ -235,7 +242,7 @@ void wreck_bent(Craft *b, const char *const *bones, size_t n, Bend3 f) {
 typedef struct { D3 at, way; double rag; uint64_t seed; double near, reach; } Snapped;
 static bool by_snap(const void *of, D3 p) { const Snapped *k = of; return fabs(ddot(dsub(p, k->at), k->way)) < k->near; }
 static bool this_side(const void *of, D3 p) { const Snapped *k = of; return (k->reach > 0. && dlen(dsub(p, k->at)) > k->reach) || ddot(dsub(p, k->at), k->way) < k->rag * rags(p, k->rag * 2.4, k->seed); }
-void wreck_off(Craft *b, uint64_t seed, const char *bone, D3 at, D3 way, double rag, double reach) {
+void crash_off(Craft *b, uint64_t seed, const char *bone, D3 at, D3 way, double rag, double reach) {
     Snapped of = {at, dunit(way), rag, seed, 0., reach};
     EACH(PartAt, p, b->parts) if (!bone || craft_is(p->bone, bone)) {
         // Long triangles first, whose middles lie far from the break though they cross it.
@@ -243,7 +250,7 @@ void wreck_off(Craft *b, uint64_t seed, const char *bone, D3 at, D3 way, double 
         keep(&p->s, (Which){this_side, &of});
     }
 }
-void wreck_finer(Craft *b, const char *bone, double longest) { EACH(PartAt, p, b->parts) if (craft_is(p->bone, bone)) finer(&p->s, longest, (Which){anywhere, NULL}); }
+void crash_finer(Craft *b, const char *bone, double longest) { EACH(PartAt, p, b->parts) if (craft_is(p->bone, bone)) finer(&p->s, longest, (Which){anywhere, NULL}); }
 
 // ---- each kind
 static void car(Craft *b, uint64_t seed) {
@@ -418,7 +425,7 @@ static void drawn_in(Picture *to, const D3 *at, uint32_t which) {
         if (z > *near) { *near = z; AT(to->of, j * to->w + i) = which; }
     }
 }
-Ids wreck_foremost(Mem *mem, const D3s *at, double pixels, double finest) {
+Ids crash_foremost(Mem *mem, const D3s *at, double pixels, double finest) {
     double lo[2] = {DBL_MAX, DBL_MAX}, hi[2] = {-DBL_MAX, -DBL_MAX};
     EACH(D3, q, *at) for (int k = 0; k < 2; k++) { lo[k] = least(lo[k], q.c[k]); hi[k] = most(hi[k], q.c[k]); }
     Picture pic = {.lo = {lo[0], lo[1]}, .pixel = most(most(hi[0] - lo[0], hi[1] - lo[1]) / pixels, finest)};

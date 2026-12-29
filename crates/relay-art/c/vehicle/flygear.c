@@ -190,7 +190,10 @@ void fly_leg(Craft *b, const char *name, const char *parent, const FlyLeg *l) {
         // Its other side is as good, a hair away: in the middle the two would have one edge.
         Craft *q = craft_half(b);
         q->coarse = k->coarse;
-        gear_wheel(q, name, d3(0., l->axle.c[1], l->axle.c[2]), (Wheel){l->w.r, l->w.wide * 0.96, l->w.rim, l->w.tread, l->w.kind, 0., l->w.painted, l->w.of}, false);
+        Wheel w = l->w;
+        w.wide *= 0.96;
+        w.disc = 0.;
+        gear_wheel(q, name, d3(0., l->axle.c[1], l->axle.c[2]), w, false);
         EACH(PartAt, p, q->parts) if (p->of != RUBBER) { Shell o = shell_other_side(&p->s); for (size_t i = 0; i < o.p.n; i++) AT(o.p, i).c[0] -= 0.0015; shell_add(craft_on(b, wheel, p->of), &o); }
     } else {
         shell_rod(h, dadd(foot, d3(l->off > 0. ? -r : r, 0., 0.)), l->axle, r * 0.85, 12);

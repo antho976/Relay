@@ -1,10 +1,10 @@
 // What becomes of an aircraft that came down: wings snapped, legs folded under it, cloth torn from its ribs, blades bent.
 #include "vehicle/fly.h"
-#include "vehicle/wreck.h"
+#include "vehicle/crash.h"
 
 typedef const char *Name;
 #define SKIN (ON_PAINT | ON_SECOND)
-static void holes(Craft *b, uint64_t seed, unsigned of, D4s at) { EACH(D4, q, at) wreck_hole(b, seed, of, d3(q.c[0], q.c[1], q.c[2]), q.c[3]); }
+static void holes(Craft *b, uint64_t seed, unsigned of, D4s at) { EACH(D4, q, at) crash_hole(b, seed, of, d3(q.c[0], q.c[1], q.c[2]), q.c[3]); }
 /// Its blades bent back where they struck, less near the hub.
 typedef struct { D3 at, back; double r, far; uint64_t seed; } Curl;
 static D3 curled(const void *of, D3 p) {
@@ -12,7 +12,7 @@ static D3 curled(const void *of, D3 p) {
     D3 d = dsub(p, k->at), w = dunit(k->back);
     double l = dlen(dsub(d, dmul(w, ddot(d, w)))) / k->r, much = ease(0.25, 1., l);
     // Each blade by its own measure.
-    double own = 0.65 + 0.7 * (0.5 + 0.5 * wreck_noise(dmul(dunit(d), 1.3), 1., k->seed));
+    double own = 0.65 + 0.7 * (0.5 + 0.5 * crash_noise(dmul(dunit(d), 1.3), 1., k->seed));
     return dadd(dmad(p, w, k->far * much * much * own), dmul(d, -0.16 * much * much * own));
 }
 static void curl(Craft *b, uint64_t seed, const char *bone, D3 back, double r, double far) {
@@ -23,98 +23,98 @@ static void curl(Craft *b, uint64_t seed, const char *bone, D3 back, double r, d
 }
 
 static void biplane(Craft *b, uint64_t seed) {
-    wreck_hit(b, seed, THE(Blows, {{{0.25, -2.5, 1.6}}, 0.75, {{-0.06, 0.20, 0.05}}}, {{{-2.9, -0.6, 2.4}}, 1.1, {{0.10, 0.22, -0.18}}}));
+    crash_hit(b, seed, THE(Knocks, {{{0.25, -2.5, 1.6}}, 0.75, {{-0.06, 0.20, 0.05}}}, {{{-2.9, -0.6, 2.4}}, 1.1, {{0.10, 0.22, -0.18}}}));
     holes(b, seed, SKIN, THE(D4s, {{1.9, -0.2, 2.42, 0.42}}, {{2.6, 0.1, 0.82, 0.36}}, {{-1.5, 0.3, 0.80, 0.30}}, {{0.36, 2.2, 1.0, 0.34}}, {{-0.34, 1.5, 1.2, 0.26}}, {{0., 3.9, 1.7, 0.24}}, {{-1.2, 3.4, 0.7, 0.20}}));
-    wreck_off(b, seed, NULL, d3(-3.0, 0., 1.5), d3(-1., 0.1, 0.), 0.16, 0.);
+    crash_off(b, seed, NULL, d3(-3.0, 0., 1.5), d3(-1., 0.1, 0.), 0.16, 0.);
     curl(b, seed, "propeller", d3(0., 1., -0.2), 1.25, 0.34);
-    wreck_off(b, seed, "propeller", d3(0.3, -2.9, 1.3), d3(0.5, 0., -1.), 0.05, 0.);
-    wreck_turn(b, "aileron_l", NULL, -28.);
-    wreck_turn(b, "elevator_l", NULL, -24.);
-    wreck_turn(b, "rudder", NULL, 26.);
-    wreck_gone(b, "wheel_r", NO_STUFF);
+    crash_off(b, seed, "propeller", d3(0.3, -2.9, 1.3), d3(0.5, 0., -1.), 0.05, 0.);
+    crash_turn(b, "aileron_l", NULL, -28.);
+    crash_turn(b, "elevator_l", NULL, -24.);
+    crash_turn(b, "rudder", NULL, 26.);
+    crash_gone(b, "wheel_r", NO_STUFF);
     // Up on its nose.
-    wreck_lay(b, -7., 27.);
+    crash_lay(b, -7., 27.);
 }
 static void fighter(Craft *b, uint64_t seed) {
-    wreck_hit(b, seed, THE(Blows, {{{0.1, -3.2, 1.9}}, 0.8, {{-0.05, 0.16, 0.12}}}, {{{3.7, -0.8, 1.3}}, 0.9, {{-0.05, 0.30, 0.03}}}, {{{0.2, 2.2, 1.2}}, 0.7, {{0.02, 0., 0.14}}}, {{{-0.4, -1.6, 1.4}}, 0.6, {{0.10, 0., 0.08}}}));
+    crash_hit(b, seed, THE(Knocks, {{{0.1, -3.2, 1.9}}, 0.8, {{-0.05, 0.16, 0.12}}}, {{{3.7, -0.8, 1.3}}, 0.9, {{-0.05, 0.30, 0.03}}}, {{{0.2, 2.2, 1.2}}, 0.7, {{0.02, 0., 0.14}}}, {{{-0.4, -1.6, 1.4}}, 0.6, {{0.10, 0., 0.08}}}));
     holes(b, seed, SKIN, THE(D4s, {{2.62, -0.24, 1.33, 0.22}}, {{-1.9, 0.3, 1.2, 0.28}}, {{-3.0, -0.1, 1.35, 0.20}}, {{0.42, 1.6, 1.6, 0.17}}, {{-0.4, 2.4, 1.4, 0.20}}, {{0.35, -2.4, 2.2, 0.20}}, {{0., 4.4, 2.2, 0.16}}));
-    wreck_off(b, seed, NULL, d3(-4.1, 0., 1.4), d3(-1., 0.15, 0.), 0.14, 0.);
-    wreck_off(b, seed, "hull", d3(1.0, 4.2, 0.9), d3(1., 0.2, 0.), 0.06, 1.3);
-    wreck_gone(b, "elevator_l", NO_STUFF);
+    crash_off(b, seed, NULL, d3(-4.1, 0., 1.4), d3(-1., 0.15, 0.), 0.14, 0.);
+    crash_off(b, seed, "hull", d3(1.0, 4.2, 0.9), d3(1., 0.2, 0.), 0.06, 1.3);
+    crash_gone(b, "elevator_l", NO_STUFF);
     curl(b, seed, "propeller", d3(0., 1., -0.22), 1.5, 0.75);
-    wreck_glass(b, seed, -0.15);
-    FOR(Name, leg, "gear_l", "gear_r") wreck_turn(b, leg, NULL, 84.);
-    wreck_turn(b, "gear_tail", NULL, 74.);
-    wreck_turn(b, "flap_l", NULL, -46.);
-    wreck_turn(b, "flap_r", NULL, -20.);
-    wreck_turn(b, "aileron_l", NULL, 17.);
-    wreck_turn(b, "rudder", NULL, -19.);
+    crash_glass(b, seed, -0.15);
+    FOR(Name, leg, "gear_l", "gear_r") crash_turn(b, leg, NULL, 84.);
+    crash_turn(b, "gear_tail", NULL, 74.);
+    crash_turn(b, "flap_l", NULL, -46.);
+    crash_turn(b, "flap_r", NULL, -20.);
+    crash_turn(b, "aileron_l", NULL, 17.);
+    crash_turn(b, "rudder", NULL, -19.);
     // On its belly: what it stood on is folded, so its tail comes up again.
-    wreck_lay(b, 5., 10.5);
+    crash_lay(b, 5., 10.5);
 }
 static void jet(Craft *b, uint64_t seed) {
-    wreck_hit(b, seed, THE(Blows, {{{0.15, -7.4, 1.5}}, 0.9, {{0.10, 0.34, 0.16}}}, {{{1.4, -1.6, 1.9}}, 0.6, {{-0.12, 0.10, 0.}}}, {{{4.6, 2.2, 2.0}}, 0.9, {{-0.05, 0.18, 0.12}}}, {{{0.7, 4.2, 2.3}}, 0.7, {{0., 0., -0.14}}}));
+    crash_hit(b, seed, THE(Knocks, {{{0.15, -7.4, 1.5}}, 0.9, {{0.10, 0.34, 0.16}}}, {{{1.4, -1.6, 1.9}}, 0.6, {{-0.12, 0.10, 0.}}}, {{{4.6, 2.2, 2.0}}, 0.9, {{-0.05, 0.18, 0.12}}}, {{{0.7, 4.2, 2.3}}, 0.7, {{0., 0., -0.14}}}));
     holes(b, seed, SKIN, THE(D4s, {{2.6, 1.6, 2.1, 0.30}}, {{0.5, -5.9, 1.8, 0.18}}, {{-0.6, -0.2, 2.45, 0.30}}, {{0.9, 1.8, 2.2, 0.26}}, {{-1.2, 3.2, 2.2, 0.32}}, {{1.45, 5.3, 3.3, 0.24}}, {{-1.3, -1.3, 1.7, 0.26}}));
-    wreck_off(b, seed, NULL, d3(-2.7, 1.9, 2.0), d3(-1., 0.2, 0.), 0.18, 0.);
-    wreck_turn(b, "canopy", NULL, -41.);
-    wreck_glass(b, seed, -0.10);
-    wreck_turn(b, "gear_front", NULL, 88.);
-    wreck_gone(b, "missile_l", NO_STUFF);
-    wreck_gone(b, "missile_tip_l", NO_STUFF);
-    wreck_gone(b, "tank_r", NO_STUFF);
-    wreck_turn(b, "tail_l", NULL, -21.);
-    wreck_turn(b, "rudder_l", NULL, 22.);
-    wreck_turn(b, "flap_l", NULL, -30.);
-    wreck_turn(b, "nozzle_r", NULL, -8.);
+    crash_off(b, seed, NULL, d3(-2.7, 1.9, 2.0), d3(-1., 0.2, 0.), 0.18, 0.);
+    crash_turn(b, "canopy", NULL, -41.);
+    crash_glass(b, seed, -0.10);
+    crash_turn(b, "gear_front", NULL, 88.);
+    crash_gone(b, "missile_l", NO_STUFF);
+    crash_gone(b, "missile_tip_l", NO_STUFF);
+    crash_gone(b, "tank_r", NO_STUFF);
+    crash_turn(b, "tail_l", NULL, -21.);
+    crash_turn(b, "rudder_l", NULL, 22.);
+    crash_turn(b, "flap_l", NULL, -30.);
+    crash_turn(b, "nozzle_r", NULL, -8.);
     // Down on its nose.
-    wreck_lay(b, 0.8, 9.);
+    crash_lay(b, 0.8, 9.);
 }
 static void transport(Craft *b, uint64_t seed) {
-    wreck_hit(b, seed, THE(Blows, {{{0.4, -8.4, 2.2}}, 1.5, {{-0.10, 0.45, 0.14}}}, {{{1.7, -3.4, 2.6}}, 1.5, {{-0.28, 0.05, 0.}}}, {{{-1.5, 4.0, 3.4}}, 1.3, {{0.26, 0., -0.08}}}, {{{9.5, -1.0, 4.7}}, 1.6, {{0., 0.35, 0.10}}}));
+    crash_hit(b, seed, THE(Knocks, {{{0.4, -8.4, 2.2}}, 1.5, {{-0.10, 0.45, 0.14}}}, {{{1.7, -3.4, 2.6}}, 1.5, {{-0.28, 0.05, 0.}}}, {{{-1.5, 4.0, 3.4}}, 1.3, {{0.26, 0., -0.08}}}, {{{9.5, -1.0, 4.7}}, 1.6, {{0., 0.35, 0.10}}}));
     holes(b, seed, SKIN, THE(D4s, {{1.6, -2.4, 3.0, 0.55}}, {{-1.6, 3.2, 3.2, 0.75}}, {{0.8, 6.4, 4.2, 0.50}}, {{4.0, 0.2, 4.7, 0.45}}, {{8.2, 0.1, 4.8, 0.55}}, {{-3.4, 0.3, 4.7, 0.60}}, {{0., 11.4, 6.6, 0.42}}, {{1.4, -5.6, 3.5, 0.32}}));
-    wreck_off(b, seed, NULL, d3(-7.6, 0., 4.6), d3(-1., 0.12, 0.), 0.35, 0.);
+    crash_off(b, seed, NULL, d3(-7.6, 0., 4.6), d3(-1., 0.12, 0.), 0.35, 0.);
     curl(b, seed, "propeller_l", d3(0., 1., 0.), 1.9, 0.8);
-    wreck_glass(b, seed, -0.12);
-    FOR(Name, leg, "gear_l", "gear_front") wreck_turn(b, leg, NULL, 86.);
-    wreck_turn(b, "door_l", NULL, 74.);
-    wreck_turn(b, "ramp", NULL, 9.);
-    wreck_turn(b, "ramp_door", NULL, -13.);
-    wreck_turn(b, "flap_l", NULL, -40.);
-    wreck_turn(b, "aileron_l", NULL, 21.);
-    wreck_turn(b, "elevator_r", NULL, -18.);
-    wreck_turn(b, "rudder", NULL, 15.);
-    wreck_lay(b, 8.5, 2.6);
+    crash_glass(b, seed, -0.12);
+    FOR(Name, leg, "gear_l", "gear_front") crash_turn(b, leg, NULL, 86.);
+    crash_turn(b, "door_l", NULL, 74.);
+    crash_turn(b, "ramp", NULL, 9.);
+    crash_turn(b, "ramp_door", NULL, -13.);
+    crash_turn(b, "flap_l", NULL, -40.);
+    crash_turn(b, "aileron_l", NULL, 21.);
+    crash_turn(b, "elevator_r", NULL, -18.);
+    crash_turn(b, "rudder", NULL, 15.);
+    crash_lay(b, 8.5, 2.6);
 }
 /// Its long blades hang when nothing turns them, and the last of one is gone.
 typedef struct { D3 at; double from, r, far; } Droop;
 static D3 drooped(const void *of, D3 p) { const Droop *k = of; double l = hypot(p.c[0] - k->at.c[0], p.c[1] - k->at.c[1]); return d3(p.c[0], p.c[1], p.c[2] - k->far * power(most(l - k->from, 0.) / (k->r - k->from), 2)); }
 static void copter(Craft *b, uint64_t seed) {
-    wreck_hit(b, seed, THE(Blows, {{{0.3, -3.3, 1.2}}, 0.95, {{-0.06, 0.34, 0.06}}}, {{{-0.9, -0.2, 1.4}}, 0.8, {{0.20, 0., 0.05}}}, {{{0.4, -0.4, 2.8}}, 0.7, {{0., 0., -0.14}}}, {{{0.2, 4.4, 2.2}}, 0.7, {{-0.12, 0., -0.12}}}));
+    crash_hit(b, seed, THE(Knocks, {{{0.3, -3.3, 1.2}}, 0.95, {{-0.06, 0.34, 0.06}}}, {{{-0.9, -0.2, 1.4}}, 0.8, {{0.20, 0., 0.05}}}, {{{0.4, -0.4, 2.8}}, 0.7, {{0., 0., -0.14}}}, {{{0.2, 4.4, 2.2}}, 0.7, {{-0.12, 0., -0.12}}}));
     holes(b, seed, SKIN, THE(D4s, {{0.9, 1.7, 1.9, 0.28}}, {{-0.8, 2.0, 2.0, 0.34}}, {{0.5, 0.9, 3.1, 0.24}}, {{0.25, 3.6, 2.3, 0.20}}, {{-0.3, -2.9, 1.5, 0.22}}));
     // The tail boom broke behind the cabin, and what was past it lies elsewhere.
-    wreck_off(b, seed, NULL, d3(0., 5.9, 2.2), d3(0.1, 1., 0.), 0.13, 0.);
+    crash_off(b, seed, NULL, d3(0., 5.9, 2.2), d3(0.1, 1., 0.), 0.13, 0.);
     EACH(VehicleBone, k, b->bones) if (craft_is(k.name, "rotor")) { Droop of = {k.at, 0.8, 5.9, 1.15}; EACH(PartAt, p, b->parts) if (craft_is(p->bone, "rotor")) shell_bent(&p->s, (Bend3){drooped, &of}); }
-    wreck_off(b, seed, "rotor", d3(-1.3, -1.6, 3.5), d3(-0.6, -1., 0.), 0.09, 0.);
-    wreck_off(b, seed, "rotor", d3(2.6, 0.6, 3.5), d3(1., 0.2, 0.), 0.09, 0.);
-    wreck_gone(b, "door_l", NO_STUFF);
-    wreck_turn(b, "door_front_r", NULL, 57.);
-    wreck_glass(b, seed, -0.12);
-    wreck_lay(b, 9., 5.5);
+    crash_off(b, seed, "rotor", d3(-1.3, -1.6, 3.5), d3(-0.6, -1., 0.), 0.09, 0.);
+    crash_off(b, seed, "rotor", d3(2.6, 0.6, 3.5), d3(1., 0.2, 0.), 0.09, 0.);
+    crash_gone(b, "door_l", NO_STUFF);
+    crash_turn(b, "door_front_r", NULL, 57.);
+    crash_glass(b, seed, -0.12);
+    crash_lay(b, 9., 5.5);
 }
 static void airship(Craft *b, uint64_t seed) {
     lighter_ribs(b);
     double z = 7.6;
-    wreck_hit(b, seed, THE(Blows, {{{0.5, -17.6, z - 0.8}}, 4.5, {{-0.3, 1.5, 0.5}}}, {{{1.5, 3., z + 4.}}, 5., {{0., 0.2, -1.3}}}, {{{-4., -6., z + 1.}}, 3.6, {{0.9, 0.1, -0.2}}}));
+    crash_hit(b, seed, THE(Knocks, {{{0.5, -17.6, z - 0.8}}, 4.5, {{-0.3, 1.5, 0.5}}}, {{{1.5, 3., z + 4.}}, 5., {{0., 0.2, -1.3}}}, {{{-4., -6., z + 1.}}, 3.6, {{0.9, 0.1, -0.2}}}));
     holes(b, seed, SKIN, THE(D4s, {{3.4, -8.5, z + 2.6, 2.1}}, {{3.8, -3.0, z + 1.9, 1.6}}, {{2.0, 3.5, z + 3.4, 2.4}}, {{-3.2, -2.0, z + 2.8, 2.2}}, {{-3.6, 6.5, z + 0.6, 1.7}}, {{3.2, 9.5, z + 0.2, 1.3}}, {{0.5, -13., z + 3.2, 1.5}}, {{0.1, 15.2, z + 4.2, 0.8}}, {{4.6, 14.8, z + 0.1, 0.7}}));
-    wreck_lined(b, "hull", SKIN, 0.010);
-    wreck_turn(b, "rudder", NULL, 24.);
-    wreck_turn(b, "elevator_l", NULL, -26.);
+    crash_lined(b, "hull", SKIN, 0.010);
+    crash_turn(b, "rudder", NULL, 24.);
+    crash_turn(b, "elevator_l", NULL, -26.);
     curl(b, seed, "propeller_front_l", d3(0., -1., 0.), 1.35, 0.5);
-    wreck_off(b, seed, "propeller_rear_r", d3(-4.95, 6.9, 5.3), d3(0.2, 0., 1.), 0.06, 0.);
-    wreck_turn(b, "pod_front_l", NULL, -24.);
-    wreck_turn(b, "door_r", NULL, 80.);
-    wreck_glass(b, seed, -0.10);
-    wreck_lay(b, 5., 3.5);
+    crash_off(b, seed, "propeller_rear_r", d3(-4.95, 6.9, 5.3), d3(0.2, 0., 1.), 0.06, 0.);
+    crash_turn(b, "pod_front_l", NULL, -24.);
+    crash_turn(b, "door_r", NULL, 80.);
+    crash_glass(b, seed, -0.10);
+    crash_lay(b, 5., 3.5);
 }
 
 /// The balloon's basket fallen on its side, all that held air flat on the ground behind it.
@@ -126,10 +126,10 @@ static D3 spread(const void *of, D3 p) {
     // Pulled together in lengthwise folds as it sank, shorter than it was, blown a little to one side.
     double x = p.c[0] * mix(1., 0.72, t), side = 1.9 * ease(4., 24., y) * ease(4., 24., y);
     D3 on = d3(x, y, 0.);
-    double fold = 0.5 + 0.5 * wreck_noise(d3(x, y * 0.22, 0.), 1.05, seed), small = 0.5 + 0.5 * wreck_noise(d3(x, y * 0.4, 3.), 0.42, seed + 3), hill = 0.5 + 0.5 * wreck_noise(on, 3.6, seed + 5);
+    double fold = 0.5 + 0.5 * crash_noise(d3(x, y * 0.22, 0.), 1.05, seed), small = 0.5 + 0.5 * crash_noise(d3(x, y * 0.4, 3.), 0.42, seed + 3), hill = 0.5 + 0.5 * crash_noise(on, 3.6, seed + 5);
     double rise = (0.10 + 0.62 * fold * hill + 0.20 * small) * ease(1.02, 0.80, fabs(p.c[0]) / most(out, 0.3) * ease(23.2, 20., y));
     double over = 0.5 - 0.5 * p.c[1] / most(out, 1e-6), flat = 0.02 + (0.12 + 0.88 * over) * rise + 0.07 * over;
-    double x1 = x + side + 0.22 * wreck_noise(on, 1.4, seed + 7) * t, y1 = e + y - 0.09 * most(y - 6., 0.) + 0.3 * wreck_noise(on, 1.7, seed + 8) * t;
+    double x1 = x + side + 0.22 * crash_noise(on, 1.4, seed + 7) * t, y1 = e + y - 0.09 * most(y - 6., 0.) + 0.3 * crash_noise(on, 1.7, seed + 8) * t;
     // Nothing goes into the ground, and nothing that lies on it is quite flat.
     double z = mix(e - p.c[1], flat, t);
     return d3(mix(p.c[0], x1, t), mix(e + y, y1, t), z > 0.03 ? z : 0.03 * exp((z - 0.03) / 0.03));
@@ -145,10 +145,10 @@ static void balloon(Craft *b, uint64_t seed) {
     // the cloth comes to lie, the bands as far as they are on top and whole.
     Mem *mem = b->mem;
     EACH(PartAt, p, b->parts) if (1u << p->of & (ON_TRIM | 1u << ROPE | 1u << STEEL) && craft_is(p->bone, "envelope")) p->s = (Shell){.mem = p->s.mem};
-    wreck_finer(b, "envelope", 0.42 * b->coarse);
+    crash_finer(b, "envelope", 0.42 * b->coarse);
     const char *const cloths[] = {"envelope"}, *const rest[] = {"hull"};
-    wreck_bent(b, rest, 1, (Bend3){tipped, NULL});
-    wreck_bent(b, cloths, 1, (Bend3){spread, &seed});
+    crash_bent(b, rest, 1, (Bend3){tipped, NULL});
+    crash_bent(b, cloths, 1, (Bend3){spread, &seed});
     for (size_t i = 0; i < 24; i++) {
         D3s all = lighter_seam(mem, i), run = {0};
         for (size_t j = 0; j < all.n * 2; j++) {
@@ -170,22 +170,22 @@ static void balloon(Craft *b, uint64_t seed) {
         for (size_t j = 0; j < l.n; j += 2) PUSH(mem, bent, dadd(spread(&seed, AT(l, j)), d3(0., 0., 0.02)));
         shell_tube(craft_on(b, "envelope", STEEL), bent, 0.007, 3);
     }
-    wreck_lined(b, "envelope", cloth, 0.004);
-    wreck_hit(b, seed, THE(Blows, {{{0.5, 1.6, 1.1}}, 0.5, {{-0.08, 0., -0.16}}}, {{{-0.3, 3.5, 1.0}}, 0.6, {{0.10, -0.14, -0.18}}}));
-    wreck_hole(b, seed, 1u << ROPE | ON_WOOD, d3(-0.75, 1.4, 0.9), 0.24);
-    wreck_lay(b, 0., 0.);
+    crash_lined(b, "envelope", cloth, 0.004);
+    crash_hit(b, seed, THE(Knocks, {{{0.5, 1.6, 1.1}}, 0.5, {{-0.08, 0., -0.16}}}, {{{-0.3, 3.5, 1.0}}, 0.6, {{0.10, -0.14, -0.18}}}));
+    crash_hole(b, seed, 1u << ROPE | ON_WOOD, d3(-0.75, 1.4, 0.9), 0.24);
+    crash_lay(b, 0., 0.);
 }
 static void drone(Craft *b, uint64_t seed) {
-    wreck_hit(b, seed, THE(Blows, {{{0.03, -0.10, 0.06}}, 0.05, {{-0.004, 0.010, -0.004}}}, {{{-0.04, 0.03, 0.08}}, 0.04, {{0.007, 0., -0.004}}}));
+    crash_hit(b, seed, THE(Knocks, {{{0.03, -0.10, 0.06}}, 0.05, {{-0.004, 0.010, -0.004}}}, {{{-0.04, 0.03, 0.08}}, 0.04, {{0.007, 0., -0.004}}}));
     holes(b, seed, SKIN, THE(D4s, {{0.03, -0.06, 0.085, 0.014}}, {{-0.03, 0.05, 0.085, 0.012}}));
-    wreck_turn(b, "arm_front_l", &(D3){{0.5, 0.86, 0.5}}, 34.);
-    wreck_off(b, seed, NULL, d3(-0.10, 0.09, 0.05), d3(-1., 0.5, 0.), 0.006, 0.);
-    wreck_gone(b, "propeller_rear_r", NO_STUFF);
-    wreck_off(b, seed, "propeller_front_r", d3(-0.125, -0.15, 0.09), d3(0.2, -1., 0.), 0.005, 0.);
-    wreck_turn(b, "camera", NULL, 48.);
-    wreck_turn(b, "gimbal", &(D3){{0.3, 1., 0.2}}, 38.);
-    wreck_glass(b, seed, -0.1);
-    wreck_lay(b, -13., 6.);
+    crash_turn(b, "arm_front_l", &(D3){{0.5, 0.86, 0.5}}, 34.);
+    crash_off(b, seed, NULL, d3(-0.10, 0.09, 0.05), d3(-1., 0.5, 0.), 0.006, 0.);
+    crash_gone(b, "propeller_rear_r", NO_STUFF);
+    crash_off(b, seed, "propeller_front_r", d3(-0.125, -0.15, 0.09), d3(0.2, -1., 0.), 0.005, 0.);
+    crash_turn(b, "camera", NULL, 48.);
+    crash_turn(b, "gimbal", &(D3){{0.3, 1., 0.2}}, 38.);
+    crash_glass(b, seed, -0.1);
+    crash_lay(b, -13., 6.);
 }
 
 Fires fly_burnt(const char *kind) {
