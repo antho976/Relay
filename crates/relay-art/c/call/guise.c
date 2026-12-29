@@ -48,7 +48,7 @@ Val call_do_look(CALL_ARGS) {
     o.fps = count(&b, "fps", o.fps, 0); o.seed = count(&b, "seed", 0, 0);
     if (!BAD && o.steps > 8) star_fail(s, "look() `steps` is in how many tones light falls, 1 to 8: 3 is usual");
     if (!BAD && o.size && (o.size > 4096 || (o.size & (o.size - 1)))) star_fail(s, "look() `size` is of its pictures, in pixels: 16, 32, 64 .. 4096, not %i", (int64_t)o.size);
-    if (!BAD && has(&b, "size") && guise_swatched(is)) star_fail(s, "look() `size`: a %t thing has no picture of its own, all share one of 256 swatches", kind);
+    if (!BAD && has(&b, "size") && guise_swatched(is)) star_fail(s, "look() `size`: a %t thing has no picture of its own, all share one small one", kind);
     if (!BAD && has(&b, "cell") && is != GUISE_VOXEL && is != GUISE_CLAY) star_fail(s, "look() `cell` is of \"voxel\" and \"clay\", not of %q", kind);
     if (!BAD && has(&b, "steps") && is != GUISE_TOON) star_fail(s, "look() `steps` is of \"toon\", not of %q", kind);
     if (has(&b, "leave")) o.leave = call_names(&b, "leave");
@@ -66,7 +66,7 @@ void call_guise_human(Bound *b, RHumanRecipe *h) {
     const double c = l->chunky;
     double *const to[] = {&h->head, &h->hands, &h->feet, &h->neck};
     static const char *const NAMES[] = {"head", "hands", "feet", "neck"};
-    static const double BY[] = {.42, .42, .40, -.12};
+    static const double BY[] = {.62, .42, .40, -.12};
     for (size_t i = 0; i < COUNT(NAMES); i++) if (!has(b, NAMES[i])) *to[i] = within(*to[i] * (1. + BY[i] * c), .5, 2.);
     if (has(b, "face")) return;
     static const struct { const char *name; double by; } FACE_[] = {{"eye_size", 1.35}, {"eye_open", .7}, {"nose_long", -.6}, {"nose_wide", -.3}, {"cheeks", .5}, {"chin_long", -.4}, {"brow", -.3}};
@@ -83,6 +83,15 @@ bool call_guise_locks(Star *s) { const RGuise *l = guise(s); return l && guise_i
 
 static bool left_out(const RGuise *l, Text name) { for (size_t i = 0; i < l->leave.n; i++) if (recipe_alike(l->leave.p[i], name)) return true; return false; }
 /// Each thing of a recipe is told the look it has, once all is said.
+void call_guise_beast(Bound *b, RBeastRecipe *r) {
+    const RGuise *l = guise(b->s);
+    if (!l || guise_is(l) == GUISE_REAL) return;
+    const double c = l->chunky;
+    if (!has(b, "head")) r->head = within(r->head * (1. + .45 * c), .6, 1.6);
+    if (!has(b, "ears")) r->ears = within(r->ears * (1. + .30 * c), .4, 2.);
+    if (!has(b, "muzzle")) r->muzzle = within(r->muzzle * (1. - .22 * c), .6, 1.5);
+    if (!has(b, "legs")) r->legs = within(r->legs * (1. - .14 * c), .6, 1.5);
+}
 void call_guised(Star *s) {
     RRecipe *r = &store(s)->recipe;
     RGuise *l = r->look;

@@ -21,6 +21,7 @@ bool make_figure_begun(MakeNeeds *needs, const RFigureRecipe *r);
 bool make_figure_body(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, struct Figure *out, const char **why);
 /// Pictures as a figure's file takes them.
 void make_figure_maps(Mem *m, const Maps *of, FigMaps *out, unsigned threads);
+void make_guise_maps(void *of, Mem *m, const GuiseSheets *s, const FigMaps *was, bool godot, FigMaps *out);       // looked.c
 bool make_figure_file(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, Bytes *glb, FigNotes *unmade, MakeWrong *wrong);
 /// The files of the figures of a recipe that are asked for; false with what is wrong.
 bool make_figures(MakeNeeds *needs, Mem *m, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong);

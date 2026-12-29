@@ -9,6 +9,7 @@
 #include "fig/paint.h"
 #include "stuff/stuff.h"
 #include "fig/built.h"
+#include "look/guise.h"
 
 struct Hollows; struct HeadLore; struct Figure;
 /// What took long to make of a figure, kept for the next time this program starts (paint/shelf.h, by make/figure.c). A thing is known by its kind, by
@@ -35,6 +36,8 @@ typedef struct FigAsk {
     const StuffHelp *stuffs;
     const FigShop *shop;
     struct FigCloths *cloths;                                               // what falls on its bodies (fig/fallen.h, made of this very ask)
+    /// A figure's pictures done over in its look (c/look): as they go into files. `was`: what they were.
+    void (*pictures)(void *of, Mem *m, const GuiseSheets *s, const FigMaps *was, bool godot, FigMaps *out);
     const FigShelf *shelf;                                                  // may be NULL: all is made each time
 } FigAsk;
 /// The model in a file of any kind, for who asks for no more of it, and its materials.

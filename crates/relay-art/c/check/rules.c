@@ -113,6 +113,35 @@ static bool generate(To *to, void *of, size_t i, const Toml *t) {
         default: if (!count(to, t, &n, 16, "from 1 to 16")) return false; g->seeds = n ? (uint32_t)n : 1; return true;
     }
 }
+/// [look] as the call that says the same (c/call/guise.c), which tells what is wrong in it.
+static bool look(To *to, const Toml *t, const char **out) {
+    if (t->kind != TOML_TABLE) return not_a(to, t, "struct Look");
+    Bytes all = {0};
+    bytes_put(to->m, &all, "look(", 5);
+    for (size_t k = 0; k < t->pairs.n; k++) {
+        const TomlPair *p = &t->pairs.p[k];
+        for (size_t i = 0; i < p->key.n || !i; i++) if (!p->key.n || !((p->key.p[i] >= 'a' && p->key.p[i] <= 'z') || p->key.p[i] == '_')) { if (!to->w->is) *to->w = (TomlWrong){true, p->a, p->b, jot_fmt(to->m, "[look] has kind, and what else look() takes: %s is none of it", jot_quoted(to->m, p->key))}; return false; }
+        const bool list = p->is->kind == TOML_LIST;
+        const char *lead = jot_fmt(to->m, "%s%.*s=%s", k ? ", " : "", (int)p->key.n, p->key.p, list ? "[" : "");
+        bytes_put(to->m, &all, lead, strlen(lead));
+        for (size_t i = 0; i < (list ? p->is->list.n : 1); i++) {
+            const Toml *v = list ? p->is->list.p[i] : p->is;
+            const char *one = NULL;
+            if (v->kind == TOML_TEXT) one = jot_quoted(to->m, v->text);
+            else if (v->kind == TOML_WHOLE && !v->over && v->whole >= -1000000 && v->whole <= 1000000000) one = jot_fmt(to->m, "%lld", (long long)v->whole);
+            else if (v->kind == TOML_REAL && isfinite(v->real)) one = jot_r64(to->m, v->real);
+            else if (v->kind == TOML_BOOL) one = v->yes ? "True" : "False";
+            if (!one) return not_a(to, v, "a word, a number or a list of words");
+            if (i) bytes_put(to->m, &all, ", ", 2);
+            bytes_put(to->m, &all, one, strlen(one));
+        }
+        if (list) PUSH(to->m, all, ']');
+    }
+    PUSH(to->m, all, ')');
+    PUSH(to->m, all, 0);
+    *out = (const char *)all.p;
+    return true;
+}
 static bool part(To *to, void *of, size_t i, const Toml *t) {
     CheckConfig *c = of;
     uint32_t seen = 0;
@@ -128,6 +157,7 @@ static bool part(To *to, void *of, size_t i, const Toml *t) {
             if (seen == 3) return true;
             if (t->kind == TOML_LIST) return no(to, t, jot_fmt(to->m, "invalid length %d, expected struct Room with 2 elements", (int)(seen & 1)));
             return no(to, t, jot_fmt(to->m, "missing field `%s`", seen & 1 ? "max" : "min"));
+        case 5: return look(to, t, &c->look);
         case 4: return fields(to, t, "Generate", (const char *const[]){"command", "name", "licence", "seconds", "seeds"}, 5, generate, &c->generate, &seen);
         default: return fields(to, t, "LayoutRules", (const char *const[]){"embed", "gap"}, 2, layout, c, &seen);
     }
@@ -140,7 +170,7 @@ const char *check_config(Mem *m, Text in, CheckConfig *out) {
     uint32_t seen = 0;
     *out = check_plain();
     Toml *t = toml_read(m, in, &w);
-    if (!w.is) fields(&to, t, "Config", (const char *const[]){"defaults", "class", "room", "layout", "generate"}, 5, part, out, &seen);
+    if (!w.is) fields(&to, t, "Config", (const char *const[]){"defaults", "class", "room", "layout", "generate", "look"}, 6, part, out, &seen);
     if (w.is) return jot_fmt(m, "art.toml: %s", toml_said(m, in, &w));
     // A class starts from [defaults] for what it leaves out.
     for (size_t i = 0; i < t->pairs.n; i++) if (jot_alike(t->pairs.p[i].key, jot_t("class"))) for (size_t k = 0; k < t->pairs.p[i].is->list.n; k++) {

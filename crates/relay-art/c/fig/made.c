@@ -19,6 +19,7 @@
 #include "human/kept.h"
 #include "fig/copy.h"
 #include "fig/kept.h"
+#include "look/body.h"
 #include "other/blake3/blake3.h"
 
 bool groom_swings(const struct Groom *g);                                // groom/abc.h, the same
@@ -535,7 +536,7 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
         ok = fig_let_go(m, r, &n, &made->figure, &made->maps, at, why);
     } else ok = fig_made(m, r, &n, want, made, at, why);
     mem_close(&kept.mem);
-    return ok;
+    return ok && (!r->look || guise_body(m, r, ask, made, why));
 }
 struct Figure *fig_room(Mem *m) { size_t cap = 0; return mem_grow(m, NULL, &cap, 1, sizeof(Figure)); }
 bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why) {

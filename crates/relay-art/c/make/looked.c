@@ -2,22 +2,8 @@
 // become those of c/look, and back.
 #include "make/in.h"
 #include "look/guise.h"
+#include "make/figure.h"
 
-static void tint(void *of, const RStuffs *worn, const char *mat, V3 *color, float *rough, float *metal, V3 *glow) {
-    (void)of;
-    const Text name = recipe_words(mat);
-    const StuffGuess g = make_guess(NULL, name);
-    *color = v3(g.color[0], g.color[1], g.color[2]);
-    *rough = g.rough; *metal = g.metal;
-    for (size_t i = 0; i < worn->n; i++) {
-        const RStuff *s = &worn->p[i];
-        if (!recipe_is(s->name, mat)) continue;
-        if (s->color.is) *color = v3((float)s->color.v.c[0], (float)s->color.v.c[1], (float)s->color.v.c[2]);
-        if (s->rough.is) *rough = (float)s->rough.v;
-        if (s->metal.is) *metal = (float)s->metal.v;
-        if (s->glow.is) { const float p = (float)within(s->power.is ? s->power.v : 1., 0., 1.); *glow = v3((float)s->glow.v.c[0] * p, (float)s->glow.v.c[1] * p, (float)s->glow.v.c[2] * p); if (!s->color.is) *color = *glow; }
-    }
-}
 static const PicIs IS[GUISE_PICS] = {[GUISE_COLOR] = PIC_COLOR, [GUISE_NORMAL] = PIC_NORMAL, [GUISE_ORM] = PIC_ORM, [GUISE_GLOW] = PIC_GLOW};
 void make_guise_sheet(const Maps *x, GuiseSheet *to) {
     *to = (GuiseSheet){.material = x->material, .size = x->size};
@@ -68,7 +54,7 @@ static void back(Mem *m, const Guised *g, MakeLooked *out) {
     if (!mesh_set(m, &out->mesh, "color", BY_CORNER, &d)) give_up("a colour for each corner that is not");
 }
 Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *maps, const RStuffs *worn, unsigned threads, MakeLooked *out) {
-    const GuiseHelp help = {NULL, tint};
+    const GuiseHelp help = {&make_stuffs, guise_tint};
     const GuiseIs is = guise_is(a->look);
     Guised g, o;
     *out = (MakeLooked){0};
@@ -105,4 +91,12 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
     guise_inked(m, a->look, &o, threads);
     back(m, &o, out);
     return NULL;
+}
+/// The pictures of a figure in a look, for FigAsk.
+void make_guise_maps(void *of, Mem *m, const GuiseSheets *s, const FigMaps *was, bool godot, FigMaps *out) {
+    (void)of;
+    Maps had = {0};
+    for (size_t i = 0; i < was->n; i++) if (was->p[i].made) { if (!had.material) had = *was->p[i].made; else PUSH(m, had.others, *was->p[i].made); }
+    const Maps all = maps_of(m, s, had.material ? &had : NULL, godot ? GREEN_GODOT : GREEN_UNREAL, OUT_BOTH);
+    make_figure_maps(m, &all, out, 1);
 }

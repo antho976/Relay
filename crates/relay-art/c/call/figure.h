@@ -72,6 +72,7 @@ void call_panel(RFigureRecipe *f, Bound *b, RSpan at), call_cord(RFigureRecipe *
 extern const char *const call_HUMAN[20];
 void call_human(Bound *b, RHumanRecipe *out);
 void call_guise_human(Bound *b, RHumanRecipe *h);                     // guise.c
+void call_guise_beast(Bound *b, RBeastRecipe *r);
 void call_human_bones(Star *s, const RHumanRecipe *h, RSpan at, RBoneRecipes *out);
 HumanRecipe call_human_made(Star *s, const RHumanRecipe *h);                // as c/human has it
 RHumanHair call_human_hair(Bound *b, RD3Opt color);

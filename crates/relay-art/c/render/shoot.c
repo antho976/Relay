@@ -248,22 +248,50 @@ Film shoot_develop(Mem *m, const RenderScene *s, const Eye *eye, const Shot *sho
 /// full light there is in the picture. Where two steps meet the edge is as soft as a pen's.
 static int by_size(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
 static float bright(V3 c) { return .2126f * c.c[0] + .7152f * c.c[1] + .0722f * c.c[2]; }
-static void stepped(V3s light, V3s color, Floats clear, unsigned steps) {
+/// How much light falls on each, evened out with its neighbours of the same colour: a step's edge is a line, and grain in it would be a fringe.
+static Floats fallen(Mem *m, const V3s *light, const V3s *color, size_t wide) {
+    Floats a = {0}, b = {0};
+    SIZED(m, a, light->n);
+    SIZED(m, b, light->n);
+    const size_t high = light->n / wide;
+    const int64_t r = 1 + (int64_t)high / 220;
+    for (size_t i = 0; i < a.n; i++) { const float c = bright(AT(*color, i)); a.p[i] = c > .02f ? bright(light->p[i]) / c : -1.f; }
+    for (int turn = 0; turn < 4; turn++) {
+        const int64_t step = turn & 1 ? (int64_t)wide : 1;
+        for (size_t i = 0; i < a.n; i++) {
+            float sum = a.p[i], w = 1.f;
+            const float c = bright(AT(*color, i));
+            const int64_t at = turn & 1 ? (int64_t)(i / wide) : (int64_t)(i % wide), end = turn & 1 ? (int64_t)high : (int64_t)wide;
+            for (int64_t k = -r; k <= r && a.p[i] >= 0.f; k++) {
+                if (!k || at + k < 0 || at + k >= end) continue;
+                const size_t j = (size_t)((int64_t)i + k * step);
+                if (AT(a, j) < 0.f || fabsf(bright(AT(*color, j)) - c) > .12f * c) continue;
+                sum += a.p[j]; w += 1.f;
+            }
+            b.p[i] = sum / w;
+        }
+        const Floats was = a;
+        a = b; b = was;
+    }
+    return a;
+}
+static void stepped(V3s light, V3s color, Floats clear, size_t wide, unsigned steps) {
     Mem own;
     mem_open(&own);
     Floats all = {0};
-    for (size_t i = 0; i < light.n; i += 7) { const float c = bright(AT(color, i)); if (AT(clear, i) < .2f && c > .02f) PUSH(&own, all, bright(light.p[i]) / c); }
+    const Floats falls = fallen(&own, &light, &color, wide);
+    for (size_t i = 0; i < light.n; i += 7) if (AT(clear, i) < .2f && AT(falls, i) >= 0.f) PUSH(&own, all, falls.p[i]);
     if (all.n > 50) {
         qsort(all.p, all.n, sizeof *all.p, by_size);
         const float hi = AT(all, all.n * 90 / 100), lo = AT(all, all.n * 8 / 100), low = mostf(lo, .30f * hi);
         for (size_t i = 0; i < light.n && hi > lo * 1.02f; i++) {
             const float c = bright(AT(color, i));
             if (c <= .02f || AT(clear, i) > .98f) continue;
-            const float was = bright(light.p[i]) / c;
-            if (was <= 1e-6f || was > 3.f * hi) continue;                 // what shines by itself keeps its light
+            const float own_ = bright(light.p[i]) / c, was = falls.p[i];
+            if (own_ <= 1e-6f || own_ > 3.f * hi) continue;                 // what shines by itself keeps its light
             const float t = withinf((was - lo) / (hi - lo), 0.f, 1.f) * (float)steps - .5f, k = floorf(t), on = smooth3(withinf((t - k - .5f) / .10f + .5f, 0.f, 1.f));
             const float to = steps < 2 ? 1.f : withinf((k + on) / (float)(steps - 1), 0.f, 1.f);
-            light.p[i] = mul(light.p[i], (low + (hi - low) * to) / was);
+            light.p[i] = mul(light.p[i], (low + (hi - low) * to) / own_);
         }
     }
     mem_close(&own);
@@ -310,7 +338,7 @@ Film shoot_bands(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot,
         forget(&raw, keep - from);
         from = keep;
     }
-    if (s->bands) { stepped(out.light, out.color, out.clear, s->bands); out.color = (V3s){0}; }
+    if (s->bands) { stepped(out.light, out.color, out.clear, w, s->bands); out.color = (V3s){0}; }
     for (size_t i = 0; i < raw.spent.n; i++) PUSH(m, out.spent, raw.spent.p[i]);
     out.mean = raw.mean; out.top = raw.top; out.noise = raw.noise; out.worst = raw.worst; out.done = raw.done; out.late = raw.late;
     memcpy(out.worst_at, raw.worst_at, sizeof out.worst_at); memcpy(out.sums, raw.sums, sizeof out.sums); memcpy(out.took, raw.took, sizeof out.took);

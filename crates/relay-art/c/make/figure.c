@@ -193,7 +193,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     a->stuffs = stuff_ways(&a->kit);
     c->painting = (FigPaint){a, sized, paint, tones, tone, regions, svg, text, high};
     c->shop = (FigShop){a, built, linked};
-    c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .files = files, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop, .shelf = needs->tool->shelf.dir ? &ON_SHELF : NULL};
+    c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .files = files, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop, .pictures = make_guise_maps, .shelf = needs->tool->shelf.dir ? &ON_SHELF : NULL};
     c->with.cloths = fig_cloths(&c->with);
     needs->cloth = c;
 }
@@ -257,7 +257,7 @@ static ShelfKey wanted_key(const ShelfKey *made, const FigWant *want) {
 /// asks no more of a recipe: src/engine.rs, `body_key`).
 static ShelfKey body_key(Mem *m, const Ask *a, const RFigureRecipe *r) {
     RFigureRecipe b = *r;
-    b.clips = (RClipRecipes){0}; b.blend = (typeof(b.blend)){0}; b.stuffs = (RStuffs){0}; b.texture = NULL;
+    b.clips = (RClipRecipes){0}; b.blend = (typeof(b.blend)){0}; b.stuffs = (RStuffs){0}; b.texture = NULL; b.look = NULL;
     b.grooms = (typeof(b.grooms)){0}; b.hairs = (typeof(b.hairs)){0}; b.hides = (typeof(b.hides)){0}; b.stains = (typeof(b.stains)){0}; b.inks = (typeof(b.inks)){0}; b.hung = (typeof(b.hung)){0};
     if (r->done) { RFinish *d = NEW(m, RFinish, {0}); *d = *r->done; d->lods = (Reals){0}; d->tris = (RU32Opt){0}; b.done = d; }
     if (b.draft == DRAFT_MAY) b.draft = DRAFT_NO;                   // that is asked only of what comes after
