@@ -226,6 +226,42 @@ static void hinges(Say s, const Figure *f, Poses frames, Pose rest) {
     }
 }
 
+/// Whether what hangs on a bone is the same to see once it is turned so: a gear by a whole number of teeth, a wheel by one of its spokes.
+static bool looks_same(const Figure *f, Pose rest, size_t j, Quat turn) {
+    enum { LOOKS = 3000 };
+    for (size_t k = 0; k < f->joints.n; k++) if (f->joints.p[k].parent == j) return false;
+    Mem own, *m = &own;
+    mem_open(m);
+    V3s at = {0}; Tri3s tris = {0}; Flags on = {0}; float wide = 0.f; Quat back = quat_inv(AT(rest, j).r);
+    SIZED(m, on, f->mesh.at.n);
+    for (size_t v = 0; v < on.n; v++) {
+        float by = 0.f;
+        for (int i = 0; i < HANGS && v < f->skin.n; i++) if (f->skin.p[v].c[i].bone == j) by += f->skin.p[v].c[i].by;
+        on.p[v] = by > 0.99f;
+        V3 p = quat_turn(back, sub(f->mesh.at.p[v], AT(rest, j).t));
+        PUSH(m, at, p);
+        if (on.p[v]) wide = mostf(wide, len(p));
+    }
+    for (size_t t = 0; t + 2 < f->mesh.corners.n; t += 3) {
+        const uint32_t *v = &f->mesh.corners.p[t];
+        if (AT(on, v[0]) && AT(on, v[1]) && AT(on, v[2])) PUSH(m, tris, ((Tri3){{at.p[v[0]], at.p[v[1]], at.p[v[2]]}}));
+    }
+    bool same = tris.n > 0;
+    if (same) {
+        Bvh tree = bvh_new(m, tris, 1);
+        const size_t every = tris.n / LOOKS + 1; Near near;
+        for (size_t i = 0; i < tris.n && same; i++) {
+            const V3 *p = tris.p[i].p; float long_ = 0.f;
+            for (int k = 0; k < 3; k++) long_ = mostf(long_, len(sub(p[k], p[(k + 1) % 3])));
+            if (i % every && long_ < 0.3f * wide) continue;
+            // Its corners alone would do for a spoke that ends in the rim: the middles of its sides too.
+            for (int k = 0; k < 3 && same; k++) same = bvh_nearest(&tree, quat_turn(turn, p[k]), 0.01f * wide, &near) && bvh_nearest(&tree, quat_turn(turn, mul(add(p[k], p[(k + 1) % 3]), 0.5f)), 0.01f * wide, &near);
+        }
+    }
+    mem_close(m);
+    return same;
+}
+
 static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near, unsigned threads) {
     JudgeMotion o = {.clip = c->name, .fps = c->fps, .looped = c->looped, .did = c->did};
     Say s = {m, &o.findings, c->fps};
@@ -261,9 +297,15 @@ static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near
     // ---- a loop that meets
     float seam = 0.f;
     size_t seam_at = 0;
-    if (n > 2) for (size_t j = 0; j < f->joints.n; j++) { float d = turn_between(AT(c->frames.p[0], j).r, AT(c->frames.p[n - 1], j).r); if (!j || rank(d) >= rank(seam)) { seam = d; seam_at = j; } }
+    if (n > 2) for (size_t j = 0; j < f->joints.n; j++) {
+        float d = turn_between(AT(c->frames.p[0], j).r, AT(c->frames.p[n - 1], j).r);
+        if (d > 6.f && looks_same(f, rest, j, quat_mul(quat_inv(AT(c->frames.p[0], j).r), AT(c->frames.p[n - 1], j).r))) d = 0.f;
+        if (!j || rank(d) >= rank(seam)) { seam = d; seam_at = j; }
+    }
     bool named = HAS(c->name, "walk", "run", "idle", "loop", "cycle") && !HAS(c->name, "start", "stop", "turn");
-    if ((c->looped || named) && seam > 6.f) SAY("loop", c->looped, "end it with loop()", "its end does not meet its start: %s is %.0f degrees off", f->joints.p[seam_at].name, (double)seam);
+    bool bodied = false;
+    for (size_t j = 0; j < f->joints.n; j++) bodied |= HAS(f->joints.p[j].name, "spine", "pelvis", "hips");
+    if ((c->looped || named) && seam > 6.f) SAY("loop", c->looped, bodied ? "end it with loop()" : "a whole number of turns, or as much of one as its shape repeats by (a tooth, a spoke); what swings: end it with loop()", "its end does not meet its start: %s is %.0f degrees off", f->joints.p[seam_at].name, (double)seam);
 
     // ---- hands and feet inside the body, and cloth that comes apart
     Pokes pokes = {0};

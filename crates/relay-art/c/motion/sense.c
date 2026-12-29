@@ -285,7 +285,8 @@ static void lifeless(const Sensing *o) {
         still = mostf(still, rate);
     }
     float moved = len(sub(AT(o->s->frames.p[n - 1], 0).t, AT(o->s->frames.p[0], 0).t));
-    if (most_ < 3.f && moved < 0.02f * o->scale && secs >= 1.5f && !LIMB_HAS(c->name, "still", "pose", "rest")) {
+    // A door or a crane has no body that breathes.
+    if (spine && most_ < 3.f && moved < 0.02f * o->scale && secs >= 1.5f && !LIMB_HAS(c->name, "still", "pose", "rest")) {
         gaze_say(o->to, o->out, "lifeless", false, rig_words(o->to, "nothing turns more than %.1f degrees a second in %.1f s", (double)most_, (double)secs), "even standing, a body breathes and shifts its weight: key the chest and hips a little");
         return;
     }
