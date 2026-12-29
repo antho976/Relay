@@ -203,7 +203,7 @@ static void pattern_of(Mem *m, const Own *o, RLayers *out) {
     } else if (recipe_is(p, "patches")) {
         // Of those that are known for them each has the ink of its own.
         const bool own = KIND("cow") || KIND("pig") || KIND("goat");
-        PLATE(own ? c.ink : HEX("#e6e0d4"), STEPS(FBM((own ? 0.50 : 0.42) * size, 27), own ? 0.515 : 0.505, own ? 0.530 : 0.525));
+        PLATE(own ? c.ink : HEX("#e6e0d4"), STEPS(FBM((own ? 0.50 : 0.42) * size, 27), KIND("cow") ? 0.485 : own ? 0.515 : 0.505, KIND("cow") ? 0.500 : own ? 0.530 : 0.525));
     } else if (recipe_is(p, "bands")) {
         // Broad and ragged, over the back and round the tail.
         RField ragged = PLUS(WAVES(along, 0.46), BY(LESS(FBM(0.11 * size, 22), NUM(0.5)), 1.3));
@@ -313,7 +313,7 @@ static void scales_of(Mem *m, const Own *o, RLayers *out) {
 /// The edges of lips and lids are black on most whose nose is not.
 static D3 leather_of(const Own *o) { return o->k->nose.is ? o->k->nose.v : HEX(o->catty ? "#5e453d" : KIND("rat") ? "#8c5a52" : KIND("rabbit") ? "#a8766a" : KIND("pig") ? "#b97a69" : KIND("sheep") || KIND("ram") ? "#4a3733" : KIND("goat") ? "#5a4640"
     : KIND("camel") || KIND("bactrian") ? "#5b4532" : KIND("elephant") ? "#4b413b" : KIND("cow") && !recipe_is(o->k->coat, "black") ? "#4a3a36" : "#1b1817"); }
-static D3 rim_of(const Own *o) { return o->catty ? HEX("#1d1716") : leather_of(o); }
+static D3 rim_of(const Own *o) { return o->catty || KIND("rabbit") ? HEX("#1d1716") : leather_of(o); }
 static void leather(Mem *m, const Own *o, double ball, RLayers *out) {
     const Dress c = o->c;
     const uint32_t seed = o->seed;
@@ -405,14 +405,14 @@ static void wrinkled(Mem *m, const Own *o, RLayers *out) {
     const Dress c = o->c;
     const uint32_t seed = o->seed;
     const double size = o->size;
-    RField deep = shaped(PATTERN_KIND_CRACKS, 0.070 * size, d3(1.7, 1.7, 0.75), 2, seed + 91), fine = noise(PATTERN_KIND_CRACKS, 0.017 * size, seed + 92), grain = noise(PATTERN_KIND_CELLS, 0.0055 * size, seed + 93);
-    SHADE(d3(0.46, 0.43, 0.41), BY(STEPS(deep, 0.16, 0.), 0.75));
+    RField deep = shaped(PATTERN_KIND_RIDGE, 0.060 * size, d3(1.9, 1.9, 0.60), 3, seed + 91), fine = noise(PATTERN_KIND_CRACKS, 0.017 * size, seed + 92), grain = noise(PATTERN_KIND_CELLS, 0.0055 * size, seed + 93);
+    SHADE(d3(0.56, 0.53, 0.51), BY(STEPS(deep, 0.66, 0.92), 0.70));
     SHADE(d3(0.60, 0.57, 0.55), BY(STEPS(fine, 0.18, 0.), 0.62));
     PLATE(made_to(c.back, d3(0.42, 0.34, 0.26), 0.45), BY(TIMES(STEPS(FBM(0.16 * size, 94), 0.42, 0.72), STEPS(o->over, -0.5, 0.7)), 0.42));
     // Where it is worn thin round ears, face and trunk its colour is gone in freckles.
     PLATE(HEX("#a07767"), BY(TIMES(TIMES(STEPS(FBM(0.012 * size, 95), 0.56, 0.68), STEPS(FBM(0.13 * size, 96), 0.46, 0.66)), MOST(STEPS(IS(EAR), 0.05, 0.5), STEPS(o->far, 0.62, 1.0))), 0.42));
     COAT(.rough = MAYBE(PLUS(BY(FBM(0.08 * size, 97), 0.14), NUM(o->k->rough.is ? o->k->rough.v - 0.07 : 0.74))),
-        .height = MAYBE(PLUS(PLUS(BY(STEPS(deep, 0., 0.30), 0.0042 * size), BY(STEPS(fine, 0., 0.34), 0.0017 * size)), BY(grain, 0.0004 * size))));
+        .height = MAYBE(PLUS(PLUS(BY(STEPS(deep, 0.95, 0.45), 0.0036 * size), BY(STEPS(fine, 0., 0.34), 0.0017 * size)), BY(grain, 0.0004 * size))));
 }
 /// Thin wet skin with small warts, dark bars over the legs.
 static void slick(Mem *m, const Own *o, RLayers *out) {
@@ -435,7 +435,7 @@ static void fleece(Mem *m, const Own *o, RLayers *out) {
     const Dress c = o->c;
     const uint32_t seed = o->seed;
     const double size = o->size, by = size / 0.75;
-    RField on = STEPS(IS(THICK), 0.010, 0.026), lock = noise(PATTERN_KIND_CELLS, 0.030 * by, seed + 91), bend = LESS(FBM(0.024 * by, 92), NUM(0.5)), crimp = WAVES(PLUS(FBM(0.050 * by, 93), BY(bend, 0.30)), 0.085), hair = shaped(PATTERN_KIND_FBM, 0.0032 * by, d3(1., 1., 2.6), 3, seed + 94);
+    RField on = STEPS(IS(THICK), 0.010, 0.026), lock = noise(PATTERN_KIND_CELLS, 0.021 * by, seed + 91), bend = LESS(FBM(0.024 * by, 92), NUM(0.5)), crimp = WAVES(PLUS(FBM(0.050 * by, 93), BY(bend, 0.30)), 0.085), hair = shaped(PATTERN_KIND_FBM, 0.0032 * by, d3(1., 1., 2.6), 3, seed + 94);
     COAT(.color = RAMP(PLUS(BY(lock, 0.55), BY(crimp, 0.45)), made_dim(c.side, 0.62), c.side, made_to(c.side, d3(0.92, 0.88, 0.80), 0.18)), .rough = MAYBE(NUM(0.94)), .mask = MAYBE(on));
     PLATE(made_to(c.side, HEX("#6b5636"), 0.55), BY(TIMES(STEPS(FBM(0.17 * by, 95), 0.50, 0.74), on), 0.42));
     PLATE(made_to(c.side, HEX("#5c4a31"), 0.60), BY(TIMES(STEPS(o->over, -0.2, -0.95), on), 0.5));
@@ -493,7 +493,7 @@ void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all
     Own own = {.r = r, .k = k, .size = r->height, .old = (double)r->old, .scaled = r->ear <= 0.f, .seed = k->seed * 97, .wolf = recipe_is(r->kind, "wolf"), .bear = recipe_is(r->kind, "bear"), .lion = recipe_is(r->kind, "lion")};
     const Own *o = &own;
     const uint32_t seed = own.seed;
-    const bool horse = KIND("horse"), scaled = own.scaled;
+    const bool horse = KIND("horse") || KIND("pig"), scaled = own.scaled;
     own.pawed = r->foot == LOOKS_PAW && !scaled;
     own.catty = own.lion || KIND("cat");
     Dress c = k->dye.is ? dress_dyed(r->kind, r->ear > 0.f ? hairy(as_hair(k->dye.v)) : k->dye.v) : dress_of(r->kind, k->coat.n ? k->coat : recipe_words(looks_coats(r->kind)[0]));

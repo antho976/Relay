@@ -322,7 +322,7 @@ void head_pieces(const BeastHead *h, TableHorn horns, float much, BodyMake *b) {
         const BeastHorn *x = &AT(horns, i);
         V3 at = beast_head_p(h, x->root.c[2], x->root.c[0], x->root.c[1]), way = unit(beast_head_way(h, x->way.c[0], x->way.c[1], x->way.c[2]));
         float thick = x->thick * l * sqrtf(much);
-        body_put(b, bar(sub(at, mul(way, 0.8f * thick)), add(at, mul(way, 0.75f * thick)), 1.42f * thick, 1.08f * thick), flesh_join(0.8f * thick), x->root.c[2] > 1e-4f);
+        body_put(b, bar(sub(at, mul(way, 0.8f * thick)), add(at, mul(way, 0.75f * thick)), (x->coil != 0.f ? 1.10f : 1.42f) * thick, (x->coil != 0.f ? 0.96f : 1.08f) * thick), flesh_join((x->coil != 0.f ? 0.4f : 0.8f) * thick), x->root.c[2] > 1e-4f);
     }
     if (!eared) return;
     // ---- ears: a leaf, hollow toward where it opens

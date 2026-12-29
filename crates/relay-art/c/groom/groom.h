@@ -35,6 +35,7 @@ typedef struct {
     float size, ear_size, mane, coat;           // the withers' height; plan: skull.ear_size[0], mane, the thickest of `coat` (its third numbers)
     bool brush;                                 // plan.brush is not empty
     V3 ear_ahead;                               // head.ear_axes()[2]
+    bool beard;                                 // hair hangs from its chin
 } GroomHide;
 
 /// What hair needs that other parts make.

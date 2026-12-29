@@ -18,7 +18,7 @@ const BeastKind *beast_kind(Text name) {
 }
 bool beast_has_mane(const RBeastRecipe *r) {
     const BeastKind *k = beast_kind(r->kind);
-    return k && r->fur > 0. && (k->mane > 0.f || k->brush > 0.f);
+    return k && r->fur > 0. && (k->mane > 0.f || k->brush > 0.f || k->skull.beard > 0.f);
 }
 bool beast_furred(const RBeastRecipe *r) {
     const BeastKind *k = beast_kind(r->kind);

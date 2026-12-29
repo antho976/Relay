@@ -72,14 +72,17 @@ static void pad(const BeastPlan *p, BodyMake *b, const V3 *joints, V3 knuckle, V
     PathNodes n = {0};
     V3 top = plan_along(joints, 5, 2.94f);
     PUSH(b->m, n, node(top, wide * 0.72f, wide * 0.72f, wide * 0.70f, wide * 0.74f, 2.f));
-    PUSH(b->m, n, node(v3(knuckle.c[0], lerp(knuckle, v3(knuckle.c[0], y, 0.f), 0.5f).c[1], kz * 0.80f), wide * 0.86f, wide * 0.86f, wide * 0.92f, wide * 0.86f, 2.1f));
-    PUSH(b->m, n, node(v3(knuckle.c[0], y, kz * 0.34f), wide * 1.02f, wide * 1.02f, wide * 1.10f, wide * 0.98f, 2.2f));
+    // Two toes lie flat and spread out only by the floor; a column goes over into its sole.
+    const bool two = p->kind->foot.toe > 0.45f * p->kind->foot.wide && p->kind->cover == HIDE_COAT;
+    float mid = two ? 0.70f : 0.86f, low = two ? 0.90f : 1.02f;
+    PUSH(b->m, n, node(v3(knuckle.c[0], lerp(knuckle, v3(knuckle.c[0], y, 0.f), two ? 0.25f : 0.5f).c[1], kz * (two ? 0.62f : 0.80f)), wide * mid, wide * mid, wide * (mid + 0.06f), wide * mid, 2.1f));
+    PUSH(b->m, n, node(v3(knuckle.c[0], y, kz * (two ? 0.22f : 0.34f)), wide * low, wide * low, wide * (low + 0.08f), wide * (low - 0.04f), 2.2f));
     PUSH(b->m, n, node(v3(knuckle.c[0], y, 0.f), wide * 1.04f, wide * 1.04f, wide * 1.13f, wide * 1.00f, 2.2f));
     laid(b, n, AHEAD, wide * 0.4f, 0.002f, wide * 0.35f, true);
     // As many as a kind has: two toes with a cleft between them, or five nails on one sole.
-    int many = p->kind->foot.toe > 0.45f * p->kind->foot.wide ? 2 : fore ? 5 : 4;
+    int many = two ? 2 : fore ? 5 : 4;
     if (many == 2) {
-        body_put(b, as_form((Form){.is = FORM_BAR, .a = v3(knuckle.c[0], y - wide * 1.35f, kz * 0.10f), .b = v3(knuckle.c[0], y - wide * 0.50f, kz * 0.62f), .ra = wide * 0.13f, .rb = wide * 0.05f}), flesh_take(wide * 0.10f), true);
+        body_put(b, as_form((Form){.is = FORM_EGG, .a = v3(knuckle.c[0], y - wide * 1.05f, 0.f), .b = v3(wide * 0.09f, wide * 0.62f, kz * 0.62f), .turn = {v3(1.f, 0.f, 0.f), v3(0.f, 1.f, 0.f), UP}}), flesh_take(wide * 0.10f), true);
         for (int i = -1; i < 2; i += 2) body_raise(b, v3(knuckle.c[0] + (float)i * wide * 0.52f, y - wide * 0.70f, kz * 0.40f), v3(wide * 0.50f, wide * 0.70f, kz * 0.55f), LEVEL, wide * 0.10f, true);
     }
     for (int i = 0; i < many; i++) {

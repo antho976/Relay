@@ -54,6 +54,8 @@ void extra_feet(const BeastPlan *p, BodyMake *b, V3 hock, Claws *claws);        
 Rind extra_nail(Mem *m, const Claw *c, float wide, float high, float thick, size_t sides);
 Rind extra_coil(Mem *m, const BeastHead *h, const BeastHorn *x, V3 at, float long_, float r, size_t rows, size_t sides);
 Rind extra_shell(Mem *m, const BeastPlan *p, float fine);
+/// How long the hair under its chin hangs, in heights.
+static inline float plan_beard(const BeastPlan *p) { return p->skull.beard * p->long_ * leastf(p->fur, 1.6f); }
 static inline bool foot_new(const BeastPlan *p) { return p->foot.is >= FOOT_PAD; }
 
 // ---- bits.c: what is hard and has no skin

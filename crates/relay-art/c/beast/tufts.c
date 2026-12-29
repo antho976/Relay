@@ -159,10 +159,10 @@ OverLines tufts_crest(Mem *m, const BeastPlan *p, const BeastHead *h) {
 }
 
 /// Locks of a mane, a forelock and a tail, and the triangles of one.
-static const size_t MANE[3] = {120, 26, 96};
+static const size_t MANE[4] = {120, 26, 96, 30};
 #define LOCK 50.f
 void tufts_of_mane(const BeastPlan *p, float tris, float out[2]) {
-    float all = LOCK * (float)((p->mane > 0.f ? MANE[0] + MANE[1] : 0) + (p->brush.n ? MANE[2] : 0));
+    float all = LOCK * (float)((p->mane > 0.f ? MANE[0] + MANE[1] : 0) + (p->brush.n ? MANE[2] : 0) + (plan_beard(p) > 0.f ? MANE[3] : 0));
     out[0] = all <= 0.f ? 1.f : withinf(tris / all, 0.3f, 1.f);
     out[1] = all <= 0.f ? 0.f : out[0] * all;
 }
@@ -229,6 +229,24 @@ static void forelock(Maning *w) {
         put_whole(w, path, up, 7, 0.015f * w->wider * (0.8f + 0.6f * r[3]), 0.0045f);
     }
 }
+/// A tuft that hangs from the chin, its longest hairs in the middle.
+static void beard(Maning *w) {
+    const FleshField *f = w->u.f;
+    const BeastHead *h = w->u.h;
+    size_t many = locks_of(w, 3);
+    for (size_t i = 0; i < many; i++) {
+        float r[6];
+        for (uint32_t j = 0; j < 6; j++) r[j] = die(i, j, w->seed + 13);
+        float x = (r[0] - 0.5f) * 0.11f, t = beast_front(h) - 0.30f + 0.22f * r[1], long_ = plan_beard(w->u.p) * (0.70f + 0.45f * r[2]) * (1.f - 5.f * fabsf(x)) * (1.f - 0.45f * fabsf(r[1] - 0.6f));
+        V3 q = beast_head_p(h, x, t, beast_outline(h, t).bottom + 0.012f), way = unit(add(mul(h->up, -0.8f), v3(0.6f * x, 0.f, -0.5f))), path[7], up[7];
+        for (int j = 0; j <= 6; j++) {
+            path[j] = q, up[j] = unit(v3(x * 14.f, -0.5f + 1.6f * (r[1] - 0.5f), 0.1f));
+            way = unit(add(mul(way, 0.5f), v3(x * 0.5f + 0.16f * (r[4] - 0.5f), 0.06f + 0.20f * (r[5] - 0.5f), -0.6f)));
+            q = add(q, mul(way, long_ / 6.f));
+        }
+        put_whole(w, path, up, 7, 0.013f * w->wider * (0.8f + 0.6f * r[3]), 0.0045f);
+    }
+}
 /// Round a line down the dock and on past its end: `n` steps of it, `bone` of them the tail's.
 typedef struct { const BeastPlan *p; V3s mid; size_t n, bone; } Dock;
 static V3 dock_at(const Dock *d, float s) {
@@ -284,5 +302,6 @@ BeastLocks tufts_mane(Mem *m, const FleshField *f, const BeastHead *h, const Bea
     Maning w = {.m = m, .u = {f, h, p, bones}, .seed = seed, .share = share_, .wider = 1.f / share_};
     if (p->mane > 0.f) neck_locks(&w), forelock(&w);
     if (p->brush.n) tail_locks(&w);
+    if (plan_beard(p) > 0.f) beard(&w);
     return w.out;
 }

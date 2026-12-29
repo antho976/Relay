@@ -295,8 +295,13 @@ bool beast_hangs(const BeastHide *h, V3 p, LongHair *out) {
             return much > 0.f;
         }
     }
-    if (pl->mane <= 0.f) return false;
     V3 t = beast_of_place(d, q);
+    if (d->of.beard > 0.f && t.c[1] > beast_front(d) - 0.32f && t.c[1] < beast_front(d) + 0.02f && fabsf(t.c[0]) < 0.075f && t.c[2] < beast_lips_at(d, t.c[1]) - 0.035f && t.c[2] > -0.45f) {
+        float on = (t.c[1] - beast_front(d) + 0.17f) / 0.15f, much = ease((0.075f - fabsf(t.c[0])) / 0.03f) * ease((1.f - on * on) * 2.f);
+        *out = (LongHair){much, plan_beard(pl) * (1.f - 5.f * fabsf(t.c[0])) * (1.f - 0.3f * on * on) * size, unit(v3(0.6f * t.c[0], -0.10f, -1.f)), 0.02f * size, 0.004f * size, unit(v3(t.c[0], 0.12f, -1.f)), false};
+        return much > 0.f;
+    }
+    if (pl->mane <= 0.f) return false;
     if (t.c[2] > 0.f && fabsf(t.c[0]) < 0.06f && t.c[1] >= -0.005f && t.c[1] < 0.09f) {
         float much = ease((0.06f - fabsf(t.c[0])) / 0.015f) * ease((t.c[1] + 0.005f) / 0.01f) * ease((0.09f - t.c[1]) / 0.02f);
         *out = (LongHair){much, pl->mane * 0.56f * (1.f - 5.f * fabsf(t.c[0])) * size, unit(add(mul(d->ahead, 0.7f), mul(d->up, 0.6f))), 0.030f * size, 0.007f * size, unit(v3(t.c[0] * 1.6f, -0.16f, -1.f)), false};
