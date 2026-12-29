@@ -153,6 +153,7 @@ void drone_whole(Craft *b);
 // ---- what they do by themselves, what becomes of them
 RClipRecipes fly_moves(Mem *mem, const Craft *b, const char *kind, RSpan span);
 /// False: that is none of these kinds.
+void fly_backs(Craft *b);                                                     // what is seen of its insides then gets another side
 bool fly_wreck(Craft *b, const char *kind, uint64_t seed);
 Fires fly_burnt(const char *kind);
 /// So many triangles, the last of its sailcloth, are the inside of a balloon seen through its mouth.
