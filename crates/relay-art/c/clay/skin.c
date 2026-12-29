@@ -12,14 +12,14 @@ static int32_t held(const Laid *w, int i, int j, int k) { return i < 0 || j < 0 
 static V3 middle(const Laid *w, int i, int j, int k) { float s = (float)SIDE * w->h, o = 0.5f * (float)(SIDE - 1) * w->h; return v3(w->lo.c[0] + (float)i * s + o, w->lo.c[1] + (float)j * s + o, w->lo.c[2] + (float)k * s + o); }
 
 /// Cut off outside of the frames of a close look.
-static F8 kept8(const SolidClose *c, const Clay8 *p, F8 d) {
+HOT void kept8(const SolidClose *c, const Clay8 *p, F8 *d) {
     F8 out = ALL8(1e9f);
     for (size_t i = 0; i < c->n; i++) {
         F8 far = ALL8(-1e9f);
         for (int s = 0; s < 4; s++) { const V3 n = c->p[i].n[s]; const F8 off = c->p[i].d[s] - (p->c[0] * n.c[0] + p->c[1] * n.c[1] + p->c[2] * n.c[2]); far = PICK(off > far, off, far); }
         out = PICK(far < out, far, out);
     }
-    return PICK(d > out, d, out);
+    *d = PICK(*d > out, *d, out);
 }
 /// Works out a block; false when the skin does not come near it, and then which side of it that is.
 static bool worked(const Laid *w, Mem *own, ClayTolds told[2], int i, int j, int k, bool sure, Slab *out, int32_t *side) {
@@ -28,9 +28,11 @@ static bool worked(const Laid *w, Mem *own, ClayTolds told[2], int i, int j, int
     // What strokes raise is in the distance already; between two places that are asked it changes by less than all of it, as they are wide.
     const float lift = w->f->look ? leastf(w->f->raised, 1.5f * h) : w->f->raised;
     *side = OUTSIDE;
-    if (w->f->close) {
+    if (w->f->close && !sure) {
         const Clay8 at = {{ALL8(mid.c[0]), ALL8(mid.c[1]), ALL8(mid.c[2])}};
-        if (kept8(w->f->close, &at, ALL8(-1e9f))[0] > half + 3.f * h) return false;
+        F8 far = ALL8(-1e9f);
+        kept8(w->f->close, &at, &far);
+        if (far[0] > half + 3.f * h) return false;
     }
     clay_felt(w->f, own, mid, half + h * 2.f, w->first, w->bare, told);
     if (!told->n && !sure) return false;
@@ -39,7 +41,7 @@ static bool worked(const Laid *w, Mem *own, ClayTolds told[2], int i, int j, int
     if (!sure) {
         for (int c = 0; c < 3; c++) for (int e = 0; e < LANES; e++) p.c[c][e] = mid.c[c] + (e >> c & 1 ? 2.f : -2.f) * h;
         clay_eight(w->f, told->p, told->n, &p, &d, NULL, 0);
-        if (w->f->close) d = kept8(w->f->close, &p, d);
+        if (w->f->close) kept8(w->f->close, &p, &d);
         float least_ = fabsf(d[0]);
         bool both = false;
         for (int e = 1; e < LANES; e++) { least_ = leastf(least_, fabsf(d[e])); both |= (d[e] < 0.f) != (d[0] < 0.f); }
@@ -73,7 +75,7 @@ static bool worked(const Laid *w, Mem *own, ClayTolds told[2], int i, int j, int
             for (int e = 0; e < 32; e += LANES) {
                 for (int q = 0; q < LANES; q++) { const int g = e + q; p.c[0][q] = w->lo.c[0] + ((float)(i * SIDE) + (float)(g & 7) + 0.f) * h; p.c[1][q] = w->lo.c[1] + ((float)(j * SIDE + in) + (g >> 3 & 1 ? 2.5f : 0.5f)) * h; p.c[2][q] = w->lo.c[2] + ((float)(k * SIDE + row) + (g >> 4 & 1 ? 2.5f : 0.5f)) * h; }
                 clay_eight(w->f, here->p, here->n, &p, &d, NULL, 0);
-                if (w->f->close) d = kept8(w->f->close, &p, d);
+                if (w->f->close) kept8(w->f->close, &p, &d);
                 for (int q = 0; q < LANES; q++) { near = leastf(near, fabsf(d[q])); if (d[q] < 0.f) low_ = true; else high_ = true; }
             }
             if (low_ != high_ && near > 2.6f * h + lift) {
@@ -88,7 +90,7 @@ static bool worked(const Laid *w, Mem *own, ClayTolds told[2], int i, int j, int
         p.c[1] = ALL8(w->lo.c[1] + ((float)(j * SIDE) + at[0]) * h);
         p.c[2] = ALL8(w->lo.c[2] + ((float)(k * SIDE) + at[1]) * h);
         clay_eight(w->f, here->p, here->n, &p, &d, NULL, 0);
-        if (w->f->close) d = kept8(w->f->close, &p, d);
+        if (w->f->close) kept8(w->f->close, &p, &d);
         memcpy(all.p + c * LANES, &d, sizeof d);
         for (int e = 0; e < LANES; e++) { least_ = leastf(least_, fabsf(d[e])); if (d[e] < 0.f) low = true; else high = true; }
     }

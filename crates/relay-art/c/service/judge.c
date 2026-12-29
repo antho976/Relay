@@ -154,10 +154,13 @@ static bool draft_of(Duty *a, const char *rel, BodyOf *out, Drafted *all) {
     size_t n = 0;
     for (size_t i = 0; i < r->assets.n; i++) if (r->assets.p[i].done && (!name || recipe_is(r->assets.p[i].name, name))) { is = &r->assets.p[i]; n++; }
     if (n != 1 || !is->parts.n || (!name && r->figures.n)) return false;
+    // One that is painted is looked at as it will be, triangles and all; over a photograph it is the outline that is asked for, again and again.
+    const bool traced = sight_on_photo(duty_json(m, a->req));
+    if (is->texture && !traced) return false;
     Mesh *mesh = NEW(m, Mesh, {0});
     Words mats;
     MakeWrong w;
-    const bool close = jot_get(a->req, "near")->kind != JSON_NULL, traced = sight_on_photo(duty_json(m, a->req));
+    const bool close = jot_get(a->req, "near")->kind != JSON_NULL;
     if (!built_draft(a->tool, m, &made.r, a->root, is, !close ? WHOLE : traced ? FIND : CLOSE, NULL, mesh, &mats, &w)) { a->wrong = duty_told(m, rel, &w); return false; }
     *out = review_asset(m, jot_word_of(m, is->name), mesh, mats.p, mats.n, is, made.r.text);
     for (size_t i = 0; i < mats.n; i++) { Material g = material_plain(); g.name = mats.p[i]; PUSH(m, out->looks, g); }
@@ -172,7 +175,10 @@ bool duty_do_form(Duty *a, const char *rel, Tree **out) {
     *out = NULL;
     if (!sight_only_form(req) || !draft_of(a, rel, &form, &of)) return a->wrong != NULL;
     Star *s = star_open(a->m, NULL);
-    *out = duty_answer(a, sight_on_photo(req) ? sight_traced(a->m, s, a->root, req, &form, of.of, &(SightFiner){&of, closer}, a->tool->threads) : sight_call(a->m, s, a->root, req, &form, a->tool->threads));
+    Tree *v = duty_answer(a, sight_on_photo(req) ? sight_traced(a->m, s, a->root, req, &form, of.of, &(SightFiner){&of, closer}, a->tool->threads) : sight_call(a->m, s, a->root, req, &form, a->tool->threads));
+    // How many triangles a draft has says nothing of the asset.
+    if (v && jot_there(v, "tris")) jot_out(v, "tris");
+    *out = v;
     return true;
 }
 Tree *duty_do_sight(Duty *a) {

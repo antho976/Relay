@@ -50,6 +50,9 @@ static Service *work(void) {
     // Clay through a photograph's camera, which it finds in art.photos.json if that is there.
     static const char SEEN[] = "a = Asset(\"SM_Seen\")\nc = solid.clay(seen=\"photo:ref\", fine=.02)\na.add(c.ball((16, 20, \"mid\"), 6).limb([(16, 28, 4), (\"top\", 2)]).ball((14, 16, \"top\"), 3, both=True), \"Clay\")\na.done()\n";
     work_put("photo.star", SEEN, sizeof SEEN - 1);
+    // And in the pixels of one itself, looked at on it (view photo=).
+    static const char EGG[] = "c = solid.clay(seen=\"right\", unit=.01, at=(16, 26)).ball((16, 16), 8).ball((22, 16), 3, mark=\"nose\")\na = Asset(\"SM_Egg\")\na.add(c, \"Clay\")\na.done()\n";
+    work_put("egg.star", EGG, sizeof EGG - 1);
     // A form as that photograph has it; only a place of it is asked for, its skin takes long.
     static const char FITS[] = "a = Asset(\"SM_Fits\")\nf = solid.form(\"hound\", seen=\"photo:ref\", pose=\"stand\")\na.add(solid.box((.1, .1, .1), at=f.place(\"nose\")), \"Clay\")\na.done()\n";
     work_put("fits.star", FITS, sizeof FITS - 1);
