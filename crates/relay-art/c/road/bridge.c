@@ -28,7 +28,8 @@ static D3 drawn_at(const void *of, D3 p) { return site_along(of, d3(p.c[1], p.c[
 /// The same section all along from `a` to `b`, in pieces short enough to bend with it.
 static void drawn(const Span_ *s, RoadMat of, D2s section, double a, double b, double piece) {
     const size_t n = upper_n(many_of(ceil((b - a) / piece)), 1);
-    for (size_t i = 0; i < n; i++) site_slab(s->q, of, &section, 1, a + (b - a) * (double)i / (double)n, a + (b - a) * (double)(i + 1) / (double)n, (Map){drawn_at, &s->on});
+    // Each its own piece, a millimetre from the next: two that shared an edge would be one body with four faces there.
+    for (size_t i = 0; i < n; i++) site_slab(s->q, of, &section, 1, a + (b - a) * (double)i / (double)n + (i ? 5e-4 : 0.), a + (b - a) * (double)(i + 1) / (double)n - (i + 1 < n ? 5e-4 : 0.), (Map){drawn_at, &s->on});
 }
 static Cut stone(const Span_ *s) { return (Cut){.bevel = s->level ? 0. : 0.018, .rough = 0.010, .bulge = 0., .knock = 0.06}; }
 static Cut iron(void) { return (Cut){0}; }
