@@ -354,3 +354,8 @@ world.water(land=world.terrain(streams=[(1, 2)]), seed=3)
 render("shot", of=a, camera={"from": (3, 2, 1), "to": (0, 0, 0)}, sky={"top": "#0b1424"})
 effect(name="NS_Fire", kind="fire", size=2, seed=3)
 effect("NS_Boom", "explosion", size=3, seconds=2)
+a.add(solid.box((1, 1, 1)), "Oak", m=solid.ball(1).on((0, 0, 3)))
+solid.ball(1).on(at=(0, 0, 3), way=(0, 1, -1)).at
+tex.stamp((0, 0, 0), .1, dir=solid.ball(1).on((0, 0, 3)).out)
+a.done(collide=None)
+[sin(0), cos(0), sqrt(4), radians(180), atan2(1, 1), pow(2, 3), tau]

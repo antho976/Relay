@@ -2,6 +2,7 @@
 #include "make/in.h"
 #include "ask/good.h"
 #include <stdarg.h>
+#include <stdio.h>
 
 #define STORE(s) ((CallStore *)star_of(s))
 MakeTool *make_tool(void *star) { return (MakeTool *)(void *)((char *)(uintptr_t)STORE(star)->help - offsetof(MakeTool, help)); }
@@ -146,7 +147,8 @@ static bool regions(Star *s, RD2sList loops, CallRegions *out) {
     *out = regions_of(s, &all);
     return true;
 }
-static bool bounds(Star *s, const RShape *of, D3 corners[2]) {
+/// A shape made while its recipe still runs, for `with`; what is told of it begins with the call's name, and `instead` says what to ask later.
+static bool made_now(Star *s, const RShape *of, const char *call, const char *instead, bool (*with)(Star *s, const Mesh *m, void *to), void *to) {
     MakeTool *t = make_tool(s);
     MakeNeeds n;
     Mem own;
@@ -156,17 +158,59 @@ static bool bounds(Star *s, const RShape *of, D3 corners[2]) {
     Shape shape = make_shape(&own, of, &n.kit);
     Mesh m;
     Why why = shape_mesh(&own, &shape, &n.by, &m);
-    Box3 box = {0};
     RTexts files = {0};
     recipe_adopted(&own, of, &files);
-    if (why && files.n) star_fail(s, "bounds(): %t is read after the recipe has run; build it once and ask art_query {\"bbox\": \"SM_X\"}, or art_adopt, which says size_m", files.p[0]);
+    if (why && files.n) star_fail(s, "%s(): %t is read after the recipe has run; build it once and ask %s", call, files.p[0], instead);
     else if (why) star_fail(s, "%s", why);
-    else if (mesh_box(&m, &box)) for (int k = 0; k < 3; k++) { corners[0].c[k] = (double)box.lo.c[k]; corners[1].c[k] = (double)box.hi.c[k]; }
-    else { corners[0] = corners[1] = (D3){{0., 0., 0.}}; }
+    const bool well_ = !why && with(s, &m, to);
     make_needs_done(&n);
     mem_close(&own);
-    return !why;
+    return well_;
 }
+static bool box_of(Star *s, const Mesh *m, void *to) {
+    (void)s;
+    D3 *corners = to;
+    Box3 box = {0};
+    if (mesh_box(m, &box)) for (int k = 0; k < 3; k++) { corners[0].c[k] = (double)box.lo.c[k]; corners[1].c[k] = (double)box.hi.c[k]; }
+    else corners[0] = corners[1] = (D3){{0., 0., 0.}};
+    return true;
+}
+static bool bounds(Star *s, const RShape *of, D3 corners[2]) { return made_now(s, of, "bounds", "art_query {\"bbox\": \"SM_X\"}, or art_adopt, which says size_m", box_of, corners); }
+
+typedef struct { D3 from, way; Xf *out; } Ray;
+static bool met_by(Star *s, const Mesh *of, void *to) {
+    const Ray *r = to;
+    Box3 box = {0};
+    if (!mesh_box(of, &box)) { star_fail(s, "on(): there is nothing of the solid"); return false; }
+    // The first that is met, by going through them all once: no tree is worth making for one ray.
+    Mem own;
+    mem_open(&own);
+    const Mesh cut = mesh_triangulate(&own, of), *m = &cut;
+    const D3 way = dmul(r->way, 1. / dlen(r->way));
+    double best = INFINITY;
+    D3 out = {0};
+    for (size_t i = 0; i + 2 < m->corners.n; i += 3) {
+        const D3 a = wide(AT(m->at, AT(m->corners, i))), e = dsub(wide(AT(m->at, AT(m->corners, i + 1))), a), f = dsub(wide(AT(m->at, AT(m->corners, i + 2))), a), p = dcross(way, f), q = dsub(r->from, a), k = dcross(q, e), n = dcross(e, f);
+        const double det = ddot(e, p), u = ddot(q, p) / det, v = ddot(way, k) / det, t = ddot(f, k) / det;
+        // On an edge between two one of them has it, whatever is lost in the last digit.
+        if (fabs(det) > 1e-12 * dlen(n) && u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9 && t >= 0. && t < best) { best = t; out = n; }
+    }
+    mem_close(&own);
+    if (!(best < INFINITY)) {
+        const V3 lo = box.lo, hi = box.hi;
+        char said[400];
+        snprintf(said, sizeof said, "on(): nothing of it lies that way from (%g, %g, %g): it goes from (%.4g, %.4g, %.4g) to (%.4g, %.4g, %.4g)", r->from.c[0], r->from.c[1], r->from.c[2], (double)lo.c[0], (double)lo.c[1], (double)lo.c[2], (double)hi.c[0], (double)hi.c[1], (double)hi.c[2]);
+        star_fail(s, "%s", said);
+        return false;
+    }
+    const D3 at = dadd(r->from, dmul(way, best)), z = dmul(out, 1. / dlen(out)), up = fabs(z.c[2]) > .999 ? d3(0., 1., 0.) : d3(0., 0., 1.);
+    D3 x = dcross(up, z);
+    x = dmul(x, 1. / dlen(x));
+    const D3 y = dcross(z, x);
+    for (int k = 0; k < 3; k++) { r->out->m[k][0] = x.c[k]; r->out->m[k][1] = y.c[k]; r->out->m[k][2] = z.c[k]; r->out->m[k][3] = at.c[k]; }
+    return true;
+}
+static bool on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { return made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", met_by, &(Ray){from, way, out}); }
 
 static MatsLook look_of(const CallLook *l) {
     return (MatsLook){.kind = l->kind, .color = l->color, .wear = l->wear, .dirt = l->dirt, .age = l->age, .moss = l->moss, .damp = l->damp, .rough = l->rough, .scale = l->scale, .seed = l->seed, .rust = l->rust, .heat = l->heat,
@@ -218,5 +262,5 @@ bool make_made(Star *s, RSpan *at, Text *why) {
 }
 Val make_over(Star *, Val, const Val *, const Native *), make_watery(Star *, Val, const Val *, const Native *), make_covering(Star *, Val, const Val *, const Native *);     // cover.c
 void make_laid(Star *s, Text name, Text like, RSpan span), make_covered(Star *s);
-const CallHelp make_help = {.render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

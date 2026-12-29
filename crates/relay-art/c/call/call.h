@@ -46,6 +46,7 @@ typedef struct {
     bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
     bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
+    bool (*on)(Star *s, const RShape *of, D3 from, D3 way, Xf *out);        // where a ray meets it: z out of its skin there, y as far up as it goes
     bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
     bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
     void (*years)(Star *s, const CallLook *look, RLayers *out);     // tex/mats.rs `years`

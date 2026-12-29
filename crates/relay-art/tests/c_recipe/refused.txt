@@ -6,3 +6,5 @@ solid.clay().ball((0, 0, 0), 1).strokes(.02, .01, .1, along=[((0, 0, 0), (0, 0, 
 solid.clay().ball((0, 0, 0), 1).tufts(.02, .01, .2, strands=900) # `strands` are 400 at most
 solid.clay(fine=.01).ball((0, 0, 0), 1).strokes((.005, .02), .003, .1) # strokes() are 0.005 m to each side at its narrowest, and solid.clay(fine=0.01) sets points 0.01 m apart: it would come out as blocks. fine=0.00277 shows it
 solid.clay(unit=.001, fine=.01).ball((0, 0, 0), 900).draw([(5, 2, [(0, 0, 900), (200, 0, 880)])]) # draw() is 0.005 m to each side
+solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
+solid.ball(1).on() # on() needs `at`

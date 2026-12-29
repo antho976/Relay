@@ -472,7 +472,12 @@ CALL(tex_stamp) {
         else { star_forgive(s); if (star_a_list(s, v, "stamp() `shape`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.loops, call_points2(s, p[i], "stamp() `shape`")); }
     }
     if (has(&b, "dir")) o.dir = (RD3Opt){true, vec3(s, got(&b, "dir"), "stamp() `dir`")};
-    o.at = three(&b, "at", d3(0., 0., 0.)); o.up = three(&b, "up", d3(0., 0., 1.)); o.ring = most(real(&b, "ring", 0.), 0.); o.soft = most(real(&b, "soft", 0.), 0.); o.deep = fabs(real(&b, "deep", most(o.size.c[0], o.size.c[1])));
+    o.ring = most(real(&b, "ring", 0.), 0.);
+    // From half its width on a rim leaves no middle free; often a share was meant.
+    const double thin = least(o.size.c[0], o.size.c[1]); const RSpan at = here(s); const RWarnings *said_ = &store(s)->recipe.warnings;
+    if (!BAD && o.ring >= thin / 2. && !(said_->n && said_->p[said_->n - 1].at.line == at.line && said_->p[said_->n - 1].at.col == at.col))
+        ADD(store(s)->recipe.warnings, (RWarning){at, recipe_words(call_say(s, "stamp() `ring` is metres: a rim %g wide leaves nothing open in a stamp %g across, so all of it is filled", o.ring, thin)), recipe_words(call_say(s, "ring=%.2g is a tenth of it", thin / 10.))});
+    o.at = three(&b, "at", d3(0., 0., 0.)); o.up = three(&b, "up", d3(0., 0., 1.)); o.soft = most(real(&b, "soft", 0.), 0.); o.deep = fabs(real(&b, "deep", most(o.size.c[0], o.size.c[1])));
     return new_field(s, (RField){.is = FIELD_STAMP, .stamp = o});
 }
 /// A name in quotes, of those there are; `usual` where none is said.

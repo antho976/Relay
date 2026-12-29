@@ -425,8 +425,10 @@ CALL(do_done) {
     UNUSED_;
     static const struct { const char *word; uint32_t is; } HOW[] = {{"hull", COLLIDE_HULL}, {"boxes", COLLIDE_BOXES}, {"mesh", COLLIDE_MESH}, {"box", COLLIDE_BOX}, {"ball", COLLIDE_BALL}, {"sphere", COLLIDE_BALL}, {"capsule", COLLIDE_CAPSULE}, {"convex", COLLIDE_CONVEX}, {"none", COLLIDE_NO}};
     OPTIONS(b, "done", 0, "collide", "ao", "sharp", "lods", "shatter", "tris", "hulls", "full");
-    bool told = has(&b, "collide"); RDone d = {0}; const Val *p; size_t n = 0, k = 0;
-    Text word = text(&b, "collide", "hull");
+    // None is what it says here, and not "nothing said": no body to bump into.
+    const bool no_body = b.v[0].kind == V_NONE;
+    bool told = no_body || has(&b, "collide"); RDone d = {0}; const Val *p; size_t n = 0, k = 0;
+    Text word = text(&b, "collide", no_body ? "none" : "hull");
     while (k < COUNT(HOW) && !recipe_is(word, HOW[k].word)) k++;
     if (k == COUNT(HOW)) STOP("done() `collide` should be \"hull\" (one round it all), \"convex\" (up to hulls=8 that follow it), \"box\", \"ball\", \"capsule\", \"boxes\" (your own hull() boxes), \"mesh\" or \"none\", not %q", word);
     d.collide.is = HOW[k].is;
@@ -510,7 +512,13 @@ CALL(do_then_after) {
 }
 static const Param P[] = {{"p", P_ANY}}, INNER[] = {{"inner", P_ANY}}, AB[] = {{"a", P_ANY}, {"b", P_ANY}}, MU[] = {{"mu", P_ANY}, {"sigma", P_ANY}}, IJ[] = {{"a", P_INT}, {"b", P_INT}}, ITEMS[] = {{"items", P_ANY}};
 static const Native ON_XF[] = {{"point", do_point, PARAMS(P), NULL, NULL}, {"then_after", do_then_after, PARAMS(INNER), NULL, NULL}};
-const HostType call_XF = {.name = "xf", .methods = ON_XF, .n = COUNT(ON_XF), .show = show_xf};
+/// Where its middle is and which way its z looks: what tex.stamp(at, dir=) and the like ask for.
+static Val attr_xf(Star *s, Val v, Text name) {
+    const Xf *x = v.host->of; const int k = recipe_is(name, "at") ? 3 : 2;
+    if (k == 2 && !recipe_is(name, "out")) return (Val){0};
+    return star_tuple(s, (const Val[]){star_num(x->m[0][k]), star_num(x->m[1][k]), star_num(x->m[2][k])}, 3);
+}
+const HostType call_XF = {.name = "xf", .methods = ON_XF, .n = COUNT(ON_XF), .attr = attr_xf, .show = show_xf};
 
 static double dice(Val self) {     // splitmix64
     uint64_t *state = self.host->of, z = *state += 0x9E3779B97F4A7C15;
