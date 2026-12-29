@@ -11,7 +11,9 @@
 // run: fits station
 // run: fits townhouse
 // run: fits castle 3 .5 3.2 3
-// run: wrong
+// run: wrong castle
+// run: wrong station
+// run: wrong townhouse
 // run: seen
 // run: spoilt 400
 // threads: race 4
@@ -85,41 +87,38 @@ static void expect(const RSnap *s, SnugOfs of, const SnugPuts *puts, const char 
     if (!found) { printf("%s: wanted %s\n", what, *wrong ? wrong : "nothing"); said(&f); give_up("the check does not see it"); }
     mem_close(&m);
 }
-static void faults(void) {
-    size_t seen = 0;
-    for (size_t st = 0; st < 3; st++) {
-        RSnap s = usual(st, ""); Mem m; mem_open(&m); double c = s.size.c[0]; size_t wall = place_of("Wall"), other = place_of("Wall2"); SnugOfs none = {0};
-        #define ROW_(...) ({ SnugPuts p = {0}; const SnugPut q[] = {__VA_ARGS__}; for (size_t i = 0; i < sizeof q / sizeof *q; i++) PUSH(&m, p, q[i]); p; })
-        // Four in a row, so that the two amid it have a neighbour at each end.
-        SnugPuts good = ROW_({wall, {{0., 0., 0.}}, 0.}, {other, {{c, 0., 0.}}, 0.}, {wall, {{2. * c, 0., 0.}}, 0.}, {place_of("EndLeft"), {{0., 0., 0.}}, 0.}, {place_of("EndRight"), {{3. * c, 0., 0.}}, 0.});
-        expect(&s, none, &good, "a row", "");
-        SnugPuts out = ROW_({wall, {{0., 0., 0.}}, 0.}, {other, {{c, 0.003, 0.}}, 0.}, {wall, {{2. * c, 0., 0.}}, 0.});
-        expect(&s, none, &out, "3 mm out", "step");
-        SnugPuts apart = ROW_({wall, {{0., 0., 0.}}, 0.}, {other, {{c + 0.004, 0., 0.}}, 0.});
-        expect(&s, none, &apart, "4 mm apart", "gap");
-        SnugPuts bare = ROW_({wall, {{0., c, 0.}}, 0.}, {wall, {{c, c, 0.}}, -90.});
-        expect(&s, none, &bare, "a corner with no post", "open");
-        SnugPuts posted = ROW_({wall, {{0., c, 0.}}, 0.}, {wall, {{c, c, 0.}}, -90.}, {place_of("CornerOut"), {{c, c, 0.}}, 0.}, {place_of("EndLeft"), {{0., c, 0.}}, 0.}, {place_of("EndRight"), {{c, 0., 0.}}, -90.});
-        expect(&s, none, &posted, "a corner with one", "");
-        SnugPuts twice = ROW_({wall, {{0., 0., 0.}}, 0.}, {wall, {{0., 0., 0.}}, 0.});
-        expect(&s, none, &twice, "one wall twice", "double");
-        // Somebody's own: a plain slab as thick as the wall. And the wall itself under another name.
-        Mesh slab = {0}, same = {0};
-        const double y1 = s.size.c[1], z1 = s.size.c[2];
-        for (int i = 0; i < 8; i++) PUSH(&m, slab.at, v3((float)(i & 1 ? c : 0.), (float)(i & 2 ? y1 : 0.), (float)(i & 4 ? z1 : 0.)));
-        static const uint32_t FACES[4][4] = {{0, 1, 5, 4}, {3, 2, 6, 7}, {4, 5, 7, 6}, {2, 3, 1, 0}};
-        PUSH(&m, slab.from, 0u);
-        for (int f = 0; f < 4; f++) for (int t = 0; t < 2; t++) { for (int k = 0; k < 3; k++) PUSH(&m, slab.corners, FACES[f][(const int[2][3]){{0, 1, 2}, {0, 2, 3}}[t][k]]); PUSH(&m, slab.from, (uint32_t)slab.corners.n); }
-        RSnap one = s; one.what = recipe_words("Wall"); PUSH(&m, same.from, 0u);
-        for (uint8_t p = 0; p < 9; p++) { Mesh x; if (snug_grow(&m, &one, p, 0, &x)) break; if (!x.corners.n) continue; if (!same.corners.n) same = mesh_copy(&m, &x); else mesh_add(&m, &same, &x); }
-        SnugOfs mine = {0}; PUSH(&m, mine, ((SnugOf){"Slab", &slab, wall})); PUSH(&m, mine, ((SnugOf){"Same", &same, wall}));
-        SnugPuts ill = ROW_({wall, {{0., 0., 0.}}, 0.}, {snug_many(), {{c, 0., 0.}}, 0.}, {wall, {{2. * c, 0., 0.}}, 0.}), well = ROW_({wall, {{0., 0., 0.}}, 0.}, {snug_many() + 1, {{c, 0., 0.}}, 0.}, {other, {{2. * c, 0., 0.}}, 0.}, {place_of("EndLeft"), {{0., 0., 0.}}, 0.}, {place_of("EndRight"), {{3. * c, 0., 0.}}, 0.});
-        SnugFit f = snug_fit_placed(&m, &s, mine, &ill, 2);
-        if (!f.faults.n) give_up("a plain slab passes for a wall");
-        expect(&s, mine, &well, "one's own that fits", "");
-        mem_close(&m); seen += 8;
-    }
-    printf("%zu told right\n", seen);
+static void faults(size_t st) {
+    RSnap s = usual(st, ""); Mem m; mem_open(&m); double c = s.size.c[0]; size_t wall = place_of("Wall"), other = place_of("Wall2"); SnugOfs none = {0};
+    #define ROW_(...) ({ SnugPuts p = {0}; const SnugPut q[] = {__VA_ARGS__}; for (size_t i = 0; i < sizeof q / sizeof *q; i++) PUSH(&m, p, q[i]); p; })
+    // Four in a row, so that the two amid it have a neighbour at each end.
+    SnugPuts good = ROW_({wall, {{0., 0., 0.}}, 0.}, {other, {{c, 0., 0.}}, 0.}, {wall, {{2. * c, 0., 0.}}, 0.}, {place_of("EndLeft"), {{0., 0., 0.}}, 0.}, {place_of("EndRight"), {{3. * c, 0., 0.}}, 0.});
+    expect(&s, none, &good, "a row", "");
+    SnugPuts out = ROW_({wall, {{0., 0., 0.}}, 0.}, {other, {{c, 0.003, 0.}}, 0.}, {wall, {{2. * c, 0., 0.}}, 0.});
+    expect(&s, none, &out, "3 mm out", "step");
+    SnugPuts apart = ROW_({wall, {{0., 0., 0.}}, 0.}, {other, {{c + 0.004, 0., 0.}}, 0.});
+    expect(&s, none, &apart, "4 mm apart", "gap");
+    SnugPuts bare = ROW_({wall, {{0., c, 0.}}, 0.}, {wall, {{c, c, 0.}}, -90.});
+    expect(&s, none, &bare, "a corner with no post", "open");
+    SnugPuts posted = ROW_({wall, {{0., c, 0.}}, 0.}, {wall, {{c, c, 0.}}, -90.}, {place_of("CornerOut"), {{c, c, 0.}}, 0.}, {place_of("EndLeft"), {{0., c, 0.}}, 0.}, {place_of("EndRight"), {{c, 0., 0.}}, -90.});
+    expect(&s, none, &posted, "a corner with one", "");
+    SnugPuts twice = ROW_({wall, {{0., 0., 0.}}, 0.}, {wall, {{0., 0., 0.}}, 0.});
+    expect(&s, none, &twice, "one wall twice", "double");
+    // Somebody's own: a plain slab as thick as the wall. And the wall itself under another name.
+    Mesh slab = {0}, same = {0};
+    const double y1 = s.size.c[1], z1 = s.size.c[2];
+    for (int i = 0; i < 8; i++) PUSH(&m, slab.at, v3((float)(i & 1 ? c : 0.), (float)(i & 2 ? y1 : 0.), (float)(i & 4 ? z1 : 0.)));
+    static const uint32_t FACES[4][4] = {{0, 1, 5, 4}, {3, 2, 6, 7}, {4, 5, 7, 6}, {2, 3, 1, 0}};
+    PUSH(&m, slab.from, 0u);
+    for (int f = 0; f < 4; f++) for (int t = 0; t < 2; t++) { for (int k = 0; k < 3; k++) PUSH(&m, slab.corners, FACES[f][(const int[2][3]){{0, 1, 2}, {0, 2, 3}}[t][k]]); PUSH(&m, slab.from, (uint32_t)slab.corners.n); }
+    RSnap one = s; one.what = recipe_words("Wall"); PUSH(&m, same.from, 0u);
+    for (uint8_t p = 0; p < 9; p++) { Mesh x; if (snug_grow(&m, &one, p, 0, &x)) break; if (!x.corners.n) continue; if (!same.corners.n) same = mesh_copy(&m, &x); else mesh_add(&m, &same, &x); }
+    SnugOfs mine = {0}; PUSH(&m, mine, ((SnugOf){"Slab", &slab, wall})); PUSH(&m, mine, ((SnugOf){"Same", &same, wall}));
+    SnugPuts ill = ROW_({wall, {{0., 0., 0.}}, 0.}, {snug_many(), {{c, 0., 0.}}, 0.}, {wall, {{2. * c, 0., 0.}}, 0.}), well = ROW_({wall, {{0., 0., 0.}}, 0.}, {snug_many() + 1, {{c, 0., 0.}}, 0.}, {other, {{2. * c, 0., 0.}}, 0.}, {place_of("EndLeft"), {{0., 0., 0.}}, 0.}, {place_of("EndRight"), {{3. * c, 0., 0.}}, 0.});
+    SnugFit f = snug_fit_placed(&m, &s, mine, &ill, 2);
+    if (!f.faults.n) give_up("a plain slab passes for a wall");
+    expect(&s, mine, &well, "one's own that fits", "");
+    mem_close(&m);
+    printf("%s: 8 told right\n", snug_STYLES[st]);
 }
 static void seen(void) {
     static const struct { const char *rows[4], *roof; uint32_t storeys; } P[3][2] = {{{{"####", "####", "#S##", "####"}, "gable", 2}, {{"##..", "####", "####", "o##o"}, "flat", 2}}, {{{"####", "####", "#S##", "####"}, "flat", 2}, {{"##..", "####", "####", "o##o"}, "flat", 2}}, {{{"####", "####", "#S##", "####"}, "gable", 3}, {{"##..", "##..", "####", "####"}, "hip", 2}}};
@@ -177,6 +176,6 @@ static void race(size_t n) {
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     const char *what = argc > 1 ? argv[1] : ""; size_t n = argc > 2 ? strtoull(argv[2], NULL, 10) : 4;
-    if (!strcmp(what, "pieces")) pieces(); else if (!strcmp(what, "fits")) fits(argc, argv); else if (!strcmp(what, "wrong")) faults(); else if (!strcmp(what, "seen")) seen();
-    else if (!strcmp(what, "spoilt")) spoilt(n); else if (!strcmp(what, "race")) race(n); else give_up("test pieces | fits <style> | wrong | seen | spoilt <n> | race <n>");
+    if (!strcmp(what, "pieces")) pieces(); else if (!strcmp(what, "fits")) fits(argc, argv); else if (!strcmp(what, "wrong")) faults(style_at(argc > 2 ? argv[2] : "castle")); else if (!strcmp(what, "seen")) seen();
+    else if (!strcmp(what, "spoilt")) spoilt(n); else if (!strcmp(what, "race")) race(n); else give_up("test pieces | fits <style> | wrong <style> | seen | spoilt <n> | race <n>");
 }

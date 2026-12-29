@@ -12,7 +12,7 @@ LIST(size_t, Tallies);
 typedef struct { Bvh tree; Rims rims; Tri3s tris; Box3 box; const char *name; bool made; } Shape_;
 typedef struct { size_t shape; float x, y, z, c, s; Box3 box; Ids near; } Stand;
 LIST(Stand, Stands);
-typedef struct { Mem *m; const RSnap *s; SnugOfs of; Shape_ *shapes; size_t n; Mem *each; unsigned threads; } Lot;
+typedef struct { Mem *m; const RSnap *s; SnugOfs of; Shape_ *shapes; size_t n; Mem *each; unsigned threads; const uint8_t *only; } Lot;
 
 static V3 to_world(const Stand *t, V3 p) { return v3(t->c * p.c[0] - t->s * p.c[1] + t->x, t->s * p.c[0] + t->c * p.c[1] + t->y, p.c[2] + t->z); }
 static V3 way_world(const Stand *t, V3 p) { return v3(t->c * p.c[0] - t->s * p.c[1], t->s * p.c[0] + t->c * p.c[1], p.c[2]); }
@@ -23,7 +23,7 @@ static V3 way_local(const Stand *t, V3 p) { return v3(t->c * p.c[0] + t->s * p.c
 typedef struct { int32_t a[3], b[3]; uint32_t tri; uint8_t from; } Hem;
 LIST(Hem, Hems);
 static int by_place(const void *x, const void *y) { return memcmp(x, y, sizeof(int32_t) * 6); }
-static void rims_of(Mem *m, const RSnap *s, size_t like, const Mesh *o, Shape_ *to) {
+static void rims_of(Mem *m, Mem *used, const RSnap *s, size_t like, const Mesh *o, Shape_ *to) {
     Hems all = {0}; double c = s->size.c[0], g = c > 0. ? s->rise / c : 0.; bool slope = snug_piece(like)->is == SNUG_GABLE, aslant = like == P_EAVE_IN_LEFT || like == P_EAVE_IN_RIGHT || like == P_EAVE_IN_BOTH;
     for (size_t t = 0; t < o->corners.n / 3; t++) for (int k = 0; k < 3; k++) {
         V3 p = AT(o->at, o->corners.p[t * 3 + (size_t)k]), q = AT(o->at, o->corners.p[t * 3 + (size_t)(k + 1) % 3]); Hem e = {.tri = (uint32_t)t, .from = (uint8_t)k}; int32_t u[3], v[3];
@@ -31,7 +31,7 @@ static void rims_of(Mem *m, const RSnap *s, size_t like, const Mesh *o, Shape_ *
         bool first = memcmp(u, v, sizeof u) < 0;
         if (!memcmp(u, v, sizeof u)) continue;
         copy(e.a, first ? u : v, sizeof u); copy(e.b, first ? v : u, sizeof u);
-        PUSH(m, all, e);
+        PUSH(used, all, e);
     }
     if (all.n > 1) qsort(all.p, all.n, sizeof *all.p, by_place);
     for (size_t i = 0; i < all.n;) {
@@ -58,17 +58,23 @@ static void shape_some(void *of, size_t from, size_t to) {
     Lot *l = of;
     for (size_t i = from; i < to; i++) {
         Shape_ *o = &l->shapes[i]; Mem *m = &l->each[i]; size_t like = i < P_MANY ? i : l->of.p[i - P_MANY].like; RSnap one = *l->s; Meshes all = {0};
-        if (i < P_MANY && !snug_has(l->s->style, i)) continue;
+        if ((l->only && !l->only[i]) || (i < P_MANY && !snug_has(l->s->style, i))) continue;
         o->name = i < P_MANY ? snug_piece(i)->name : l->of.p[i - P_MANY].name;
+        // What it is grown from goes again: a set whole would hold 2 GB of it.
+        Mem used; mem_open(&used);
         if (i < P_MANY) {
             one.what = recipe_words(o->name);
-            for (uint8_t k = 0; k < 9; k++) { Mesh x; if (snug_grow(m, &one, k, 0, &x)) break; PUSH(m, all, x); }
-        } else PUSH(m, all, *l->of.p[i - P_MANY].mesh);
+            for (uint8_t k = 0; k < 9; k++) { Mesh x; if (snug_grow(&used, &one, k, 0, &x)) break; PUSH(&used, all, x); }
+        } else PUSH(&used, all, *l->of.p[i - P_MANY].mesh);
+        size_t many = 0, n = 0;
+        for (size_t k = 0; k < all.n; k++) many += all.p[k].corners.n / 3;
+        SIZED(m, o->tris, many);
         for (size_t k = 0; k < all.n; k++) {
             const Mesh *x = &all.p[k];
-            for (size_t t = 0; t + 2 < x->corners.n; t += 3) { Tri3 v; for (size_t c = 0; c < 3; c++) v.p[c] = AT(x->at, x->corners.p[t + c]); PUSH(m, o->tris, v); }
-            rims_of(m, l->s, like, x, o);
+            for (size_t t = 0; t + 2 < x->corners.n; t += 3) { Tri3 v; for (size_t c = 0; c < 3; c++) v.p[c] = AT(x->at, x->corners.p[t + c]); o->tris.p[n++] = v; }
+            rims_of(m, &used, l->s, like, x, o);
         }
+        mem_close(&used);
         if (!o->tris.n) continue;
         o->tree = bvh_new(m, o->tris, 1); o->box = bvh_box(&o->tree); o->made = true;
     }
@@ -253,19 +259,22 @@ static void once(SnugFit *o) {
     for (size_t i = 0; i < o->faults.n; i++) { const SnugFault *f = &o->faults.p[i]; if (n && !strcmp(f->a, o->faults.p[n - 1].a) && !strcmp(f->b, o->faults.p[n - 1].b) && !strcmp(f->wrong, o->faults.p[n - 1].wrong)) continue; o->faults.p[n++] = *f; }
     o->faults.n = n;
 }
-static void opened(Lot *l, Mem *m, const RSnap *s, SnugOfs of, unsigned threads) {
+/// The pieces themselves; of `puts` only those that stand there.
+static void opened(Lot *l, Mem *m, const RSnap *s, SnugOfs of, const SnugPuts *puts, unsigned threads) {
     *l = (Lot){.m = m, .s = s, .of = of, .n = P_MANY + of.n, .threads = threads};
     LIST(Shape_, Shapes_); Shapes_ all = {0}; LIST(Mem, Mems); Mems own = {0};
     SIZED(m, all, l->n); SIZED(m, own, l->n);
     for (size_t i = 0; i < l->n; i++) { all.p[i] = (Shape_){0}; mem_open(&own.p[i]); }
     l->shapes = all.p; l->each = own.p;
+    Flags only = {0};
+    if (puts) { SIZED(m, only, l->n); memset(only.p, 0, l->n * sizeof *only.p); for (size_t i = 0; i < puts->n; i++) if (puts->p[i].piece < l->n) only.p[puts->p[i].piece] = true; l->only = only.p; }
     share(l->n, 1, threads, shape_some, l);
 }
 static void shut(Lot *l) { for (size_t i = 0; i < l->n; i++) mem_close(&l->each[i]); }
 
 SnugFit snug_fit_placed(Mem *m, const RSnap *s, SnugOfs of, const SnugPuts *puts, unsigned threads) {
     SnugFit o = {0}; Ids pairs = {0}; Lot l;
-    opened(&l, m, s, of, threads);
+    opened(&l, m, s, of, puts, threads);
     looked_at(&l, puts, "as put", &o, &pairs);
     once(&o); shut(&l);
     o.pairs = pairs.n;
@@ -273,7 +282,7 @@ SnugFit snug_fit_placed(Mem *m, const RSnap *s, SnugOfs of, const SnugPuts *puts
 }
 SnugFit snug_fit(Mem *m, const RSnap *s, SnugOfs of, unsigned threads) {
     SnugFit o = {0}; Ids pairs = {0}, likes = {0}, walls = {0}, feet = {0}; Lot l;
-    opened(&l, m, s, of, threads);
+    opened(&l, m, s, of, NULL, threads);
     for (size_t i = 0; i < of.n; i++) PUSH(m, likes, (uint32_t)of.p[i].like);
     bool foot = snug_has(s->style, P_BASE), roofs = s->rise > 0. && snug_has(s->style, P_EAVE), round_ = snug_has(s->style, P_ROUND);
     for (size_t i = 0; i < P_MANY + of.n; i++) {
@@ -349,7 +358,7 @@ static void look_about(void *of, size_t from, size_t to) {
 SnugSeen snug_seen(Mem *m, const RSnap *s, SnugOfs of, const SnugPlan *plan, size_t looks, unsigned threads) {
     SnugSeen o = {0}; SnugPuts puts = {0}; Lot l; Stands all = {0}; Ids every = {0}; Tallies by = {0}; LIST(First, Firsts); Firsts found = {0}; Flags met = {0}; Rolls d = rolls_new(s->seed, 0x5ee); size_t most_ = 0;
     if (snug_lay(m, s, plan, &puts) || !puts.n || !plan->rows.n) return o;
-    opened(&l, m, s, of, threads); stands_of(&l, &puts, &all);
+    opened(&l, m, s, of, &puts, threads); stands_of(&l, &puts, &all);
     for (size_t i = 1; i < all.n; i++) PUSH(m, every, (uint32_t)i);
     SIZED(m, by, l.n); SIZED(m, found, looks); SIZED(m, met, looks);
     for (size_t i = 0; i < l.n; i++) by.p[i] = 0;
