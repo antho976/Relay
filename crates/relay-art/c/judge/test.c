@@ -2,13 +2,22 @@
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
+//   test kept <n>     what was found of a body and its clips is written down and read again: the same as looked at anew, and so with anything of
+//                     the body or of one clip changed after it was written;
+//                     n: which third of the changes
 // run: bodies 10
 // run: boots
 // run: small
+// run: kept 0
+// run: kept 1
+// run: kept 2
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
 #include "fig/fig.h"
+#include "fig/fallen.h"
+#include "service/figure.h"
+#include <unistd.h>
 
 static void told(Trial *t, RigFindings l) { for (size_t i = 0; i < l.n; i++) { words(t, l.p[i].check); words(t, l.p[i].message); words(t, l.p[i].fix); for (size_t k = 0; k < l.p[i].of.n; k++) words(t, l.p[i].of.p[k]); } }
 static const Figure *theirs(void *of, Text path) { return path.n == 1 ? of : NULL; }
@@ -228,9 +237,91 @@ static int small_ones(void) {
     printf("six small files that ask for much\n");
     return 0;
 }
+/// What is said of it with what lies in `shelf`, and with nothing kept.
+static Text said_of(Mem *m, const Figure *f, Shelf *shelf) {
+    Mem own;
+    mem_open(&own);
+    FigureCall k = {.m = m, .own = &own, .threads = 2, .shelf = shelf};
+    const Text o = jot_text(m, service_figure_said(&k, f, false), false);
+    mem_close(&own);
+    return o;
+}
+static int kept(uint32_t which) {
+    char dir[] = "/tmp/art-judge-XXXXXX";
+    if (!mkdtemp(dir)) give_up("no folder");
+    size_t tried = 0, other = 0, read = 0, nth = 0;
+    for (uint32_t i = 0; i < 1; i++) {
+        Mem m;
+        mem_open(&m);
+        Trial own = {.s = mixed(i, 17), .bad = i % 3 == 2, .m = &m, .sum = 14695981039346656037u}, *t = &own;
+        Figure f = trial_dressed(t);
+        Shelf shelf = {.dir = dir, .worth = 0., .cap = SHELF_CAP};
+        for (int c = 0; c < 3; c++) { turn(t); Clip d = trial_moved(t, &f, 4); d.name = c == 2 ? "Third" : c ? "Run" : "Walk"; PUSH(&m, f.clips, d); }
+        PUSH(&m, f.cloth, ((struct FallSaid){.said = {.settled = true}}));
+        PUSH(&m, f.cloth.p[0].said.findings, ((ClothFinding){.message = "it tore", .fix = "do not", .bad = true}));
+        const Text first = said_of(&m, &f, NULL);
+        #define SAME(what, a, b) do { const Text a_ = (a), b_ = (b); if (a_.n != b_.n || memcmp(a_.p, b_.p, a_.n)) { printf("body %u, %s: other than looked at anew\n%.*s\n%.*s\n", i, what, (int)a_.n, a_.p, (int)b_.n, b_.p); return 1; } } while (0)
+        SAME("written", said_of(&m, &f, &shelf), first);
+        SAME("read again", said_of(&m, &f, &shelf), first);
+        // Each change is there for one look and is taken back, and what lies there is of the body as it was and of the changed ones before.
+        #define CHANGED(what, place_, is_) do { \
+            if (nth++ % 3 != which) break; \
+            __typeof__(place_) *at_ = &(place_), was_ = *at_; \
+            *at_ = is_; \
+            const Text anew_ = said_of(&m, &f, NULL); \
+            SAME(what, said_of(&m, &f, &shelf), anew_); \
+            *at_ = was_; \
+            tried++; \
+            other += anew_.n != first.n || memcmp(anew_.p, first.p, first.n); \
+        } while (0)
+        Clip *c = &f.clips.p[1];
+        // (A spoilt one may have next to nothing.)
+        if (c->frames.n < 4 || f.joints.n < 2 || !f.mesh.at.n || !f.skin.n || !f.mats.n) { mem_close(&m); continue; }
+        struct Baked fell = {.has_from = true, .from = {0.f, 3.40282347e+38f}}, hit = {.has_from = true, .from = {0.1f, 0.2f}};
+        CHANGED("the root in a frame", c->frames.p[2].p[0].t.c[2], 0.7f);
+        CHANGED("an arm in a frame", c->frames.p[2].p[f.joints.n - 1].r, quat_norm(((Quat){{0.7f, 0.1f, 0.f, 0.7f}})));
+        CHANGED("how fast", c->fps, 12.f);
+        CHANGED("round", c->looped, !c->looped);
+        CHANGED("its name", c->name, "Idle_Loop");
+        CHANGED("fewer frames", c->frames.n, c->frames.n - 1);
+        CHANGED("its fall", c->physics, &hit);
+        CHANGED("let go", c->physics, &fell);
+        CHANGED("the clips the other way", f.clips.p[0], f.clips.p[2]);
+        CHANGED("a clip less", f.clips.n, 2);
+        CHANGED("a point", f.mesh.at.p[f.mesh.at.n / 2], v3(0.4f, 0.4f, 0.4f));
+        CHANGED("a bone", f.joints.p[1].rest.t, v3(0.1f, 0.f, 0.9f));
+        CHANGED("a bone's name", f.joints.p[1].name, "a bone");
+        CHANGED("what a point hangs on", f.skin.p[0].c[0].bone, (uint16_t)(f.joints.n - 1));
+        CHANGED("a material", f.mats.p[0], "Lead");
+        if (f.parts.n) CHANGED("a part", f.parts.p[f.parts.n - 1], "the last of all");
+        CHANGED("its name", f.name, "SK_Other");
+        CHANGED("how a cloth fell", f.cloth.p[0].said.findings.p[0].message, "it fell off");
+        CHANGED("the cloth is right", f.cloth.p[0].said.findings.p[0].bad, false);
+        CHANGED("a shape", f.morphs, ((Morphs){0}));
+        // What is of its first material is taken off as hair, and all points after it are other ones.
+        Words hairy = {0};
+        PUSH(&m, hairy, f.mats.p[0]);
+        CHANGED("hair", f.hairy, hairy);
+        CHANGED("what is loose", f.loose, f.loose + 1);
+        for (size_t l = 0; l < f.mesh.layers.n; l++) if (f.mesh.layers.p[l].data.kind == OF_U32 && f.mesh.layers.p[l].data.u32.n) CHANGED(f.mesh.layers.p[l].name, f.mesh.layers.p[l].data.u32.p[0], 1u);
+        // Of what no look at it asks: the same, and found again.
+        SAME("read at the end", said_of(&m, &f, &shelf), first);
+        read++;
+        mem_close(&m);
+    }
+    uint64_t freed;
+    char sub[64];
+    shelf_trim(dir, 0, &freed);
+    snprintf(sub, sizeof sub, "%s/judged", dir);
+    rmdir(sub);
+    if (rmdir(dir)) { printf("something is left in %s\n", dir); return 1; }
+    printf("%zu bodies kept, %zu changes, %zu of them seen\n", read, tried, other);
+    return !read || other * 4 < tried;
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
+    if (argc > 1 && !strcmp(argv[1], "kept")) return kept(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);
     if (argc > 1 && !strcmp(argv[1], "shared")) {
         Shared a = {0};
         share(8, 1, 3, some, &a);

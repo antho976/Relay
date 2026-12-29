@@ -1,9 +1,11 @@
 // See figure.h.
 #include "service/figure.h"
 #include "act/act.h"
+#include "dress/mend.h"
 #include "dress/swing.h"
 #include "fig/fallen.h"
 #include "fig/fig.h"
+#include "fig/kept.h"
 #include "judge/judge.h"
 #include "over/over.h"
 #include "reel/reel.h"
@@ -109,44 +111,127 @@ static JudgeMotion judged(Mem *m, const Figure *f, const Figure *own, size_t cli
 }
 /// The body and what it wears, for what asks where that is (`Figure::unhaired`).
 static Figure unhaired(Mem *m, const Figure *f) { return f->hairy.n ? groom_in_strands(m, f) : *f; }
+// What was found of a figure as it stands, and of each of its clips, is found again by all of what it was found of: with one clip changed the
+// others are not looked at anew. A key holds the whole body, without its clips, and the whole clip.
+typedef struct { ShelfKey key; bool known; Tree *is; } Judged;
+LIST(Judged, Judgeds);
+static Judged had_judged(FigureCall *k, const uint8_t body[32], bool known, const void *with, size_t n) {
+    Judged o = {.known = known};
+    Bytes b = {0};
+    JsonWrong w;
+    if (!known) return o;
+    o.key = shelf_key_with(&(ShelfKey){{0}}, body, 32);
+    o.key = shelf_key_with(&o.key, with, n);
+    if (shelf_get(k->m, k->shelf, "judged", &o.key, &b)) o.is = jot_read(k->m, (Text){(const char *)b.p, b.n}, &w);
+    if (o.is && o.is->kind != JSON_LIST && jot_get(o.is, "findings")->kind != JSON_LIST) o.is = NULL;                     // (it is none of ours)
+    return o;
+}
+static void keep_judged(FigureCall *k, const Judged *j) {
+    if (!j->known) return;
+    const Text t = jot_text(k->m, j->is, false);
+    shelf_put(k->shelf, "judged", &j->key, &(Bytes){(uint8_t *)(uintptr_t)t.p, t.n, t.n});
+}
+static bool sound(const Tree *l) {
+    for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) if (jot_is(jot_get(l->p[i].is, "severity"), "error")) return false;
+    return true;
+}
+/// What is said of a clip but for its hair: that hangs on the hair, and is soon looked at.
+static Tree *clip_judged(FigureCall *k, const Figure *still, const Clip *c, RigFindings broken, NearAsk near) {
+    Mem one, *m = k->m;
+    mem_open(&one);
+    JudgeMotion j = judge_clip(&one, still, c, near, k->threads);
+    broken_with(&one, &j.findings, broken);
+    Tree *o = jot_object(m);
+    jot_set(m, o, "clip", jot_words(m, jot_t(j.clip)));
+    jot_set(m, o, "seconds", jot_real32(m, j.seconds));
+    jot_set(m, o, "fps", jot_real32(m, j.fps));
+    jot_set(m, o, "ok", jot_bool(m, true));
+    if (j.looped) jot_set(m, o, "looped", jot_bool(m, true));
+    if (j.has_speed) jot_set(m, o, "ground_speed", jot_real32(m, j.ground_speed));
+    if (j.has_goes) jot_set(m, o, "goes", jot_reals32(m, j.goes.c, 3));
+    if (j.has_rate) jot_set(m, o, "turn_rate", jot_real32(m, j.turn_rate));
+    jot_set(m, o, "findings", found(m, &j.findings));
+    mem_close(&one);
+    return o;
+}
 Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     Mem *m = k->m, *own = k->own;
     const NearAsk near = call_near(star_open(own, NULL));
+    const bool keeps = k->shelf && k->shelf->dir;
     RigFindings cloth = {0};
     RigFindingsList moving = {0};
     for (size_t i = 0; i < f->cloth.n; i++) {
         const ClothFindings *l = &f->cloth.p[i].said.findings;
         for (size_t j = 0; j < l->n; j++) PUSH(own, cloth, ((RigFinding){.check = "cloth", .error = l->p[j].bad, .message = l->p[j].message, .fix = l->p[j].fix}));
     }
-    RigFindings all = judge_figure(own, f, cloth, k->threads), still;
     // Strips of hair are open sheets in the air, and are looked at as hair: what is seen broken is seen without them.
     const Figure bare = unhaired(own, f);
-    still = broken_all(own, &bare, &moving, k->threads);
-    broken_with(own, &all, still);
+    // Nothing that is asked of one clip is told of the others, so none can hang on them. That a body is let go in one is said of all.
+    Figure still = bare, whole = *f, some;
+    // Nor is what no look at it asks after: how it is coloured, how its hair swings in all clips together and how long that took.
+    for (int i = 0; i < 2; i++) {
+        Figure *x = i ? &whole : &still;
+        x->clips = (Clips){0};
+        x->look = (Figure){0}.look;
+        x->cloth = (Figure){0}.cloth;
+        x->swung = (Figure){0}.swung;
+        x->blend = (Figure){0}.blend;
+        x->grooms = (Figure){0}.grooms;
+        x->fine = (Figure){0}.fine;
+    }
+    // A fold is named after the pose it was made of, counted through all clips: one that lasts longer gives those after it other names.
+    still.morphs = (Morphs){0};
+    for (size_t i = 0; i < bare.morphs.n; i++) PUSH(own, still.morphs, ((Morph){.name = starts_with(bare.morphs.p[i].name, MEND_NAME) ? MEND_NAME : bare.morphs.p[i].name, .moves = bare.morphs.p[i].moves}));
+    uint8_t let_go = 0, body[2][32];
+    for (size_t i = 0; i < f->clips.n; i++) let_go |= baked_whole(&f->clips.p[i]);
+    const bool known = keeps && fig_known(&still, body[0]);
+    Judgeds each = {0};
+    Ats anew = {0};
+    some = still;
+    for (size_t i = 0; i < f->clips.n; i++) {
+        Bytes b = {0};
+        const bool is = known && fig_clip_keep(own, &b, &(FigClipOf){&still, &f->clips.p[i]});
+        bytes_put(own, &b, &let_go, 1);
+        PUSH(own, each, had_judged(k, body[0], is, b.p, b.n));
+        if (each.p[i].is) continue;
+        PUSH(own, anew, i);
+        PUSH(own, some.clips, f->clips.p[i]);
+    }
+    // (What a cloth's fall said is of the figure too, and its hair is.)
+    const Text fell = jot_text(own, found(own, &cloth), false);
+    // A body let go is judged with its clips, and is not kept.
+    const bool all_known = known && !let_go && fig_known(&whole, body[1]);
+    Judged all = had_judged(k, body[1], all_known, fell.p, fell.n);
+    if (!all.is || anew.n) {
+        const RigFindings seen = let_go ? (RigFindings){0} : broken_all(own, &some, &moving, k->threads);
+        if (!all.is) {
+            RigFindings l = judge_figure(own, let_go ? f : &whole, cloth, k->threads);
+            broken_with(own, &l, seen);
+            all.is = found(m, &l);
+            keep_judged(k, &all);
+        }
+    }
+    for (size_t i = 0; i < anew.n; i++) {
+        Judged *j = &each.p[anew.p[i]];
+        j->is = clip_judged(k, &still, &some.clips.p[i], let_go ? (RigFindings){0} : AT(moving, i), near);
+        keep_judged(k, j);
+    }
     Tree *clips = jot_list(m), *v = jot_object(m);
     for (size_t i = 0; i < f->clips.n; i++) {
-        Mem one;
-        mem_open(&one);
-        const JudgeMotion c = judged(&one, f, &bare, i, AT(moving, i), near, k->threads);
-        Tree *o = jot_object(m);
-        jot_set(m, o, "clip", jot_words(m, jot_t(c.clip)));
-        jot_set(m, o, "seconds", jot_real32(m, c.seconds));
-        jot_set(m, o, "fps", jot_real32(m, c.fps));
-        jot_set(m, o, "ok", jot_bool(m, c.ok));
-        if (c.looped) jot_set(m, o, "looped", jot_bool(m, true));
-        if (c.has_speed) jot_set(m, o, "ground_speed", jot_real32(m, c.ground_speed));
-        if (c.has_goes) jot_set(m, o, "goes", jot_reals32(m, c.goes.c, 3));
-        if (c.has_rate) jot_set(m, o, "turn_rate", jot_real32(m, c.turn_rate));
-        if (c.findings.n) jot_set(m, o, "findings", found(m, &c.findings));
+        Tree *o = each.p[i].is, *l = jot_there(o, "findings");
+        const RigFindings wild = swing_wild(own, f, i);
+        const Tree *more = found(m, &wild);
+        for (size_t q = 0; q < more->n; q++) jot_push(m, l, more->p[q].is);
+        jot_set(m, o, "ok", jot_bool(m, sound(l)));
+        if (!l->n) jot_drop(o, "findings");
         jot_push(m, clips, o);
-        mem_close(&one);
     }
     jot_set(m, v, "figure", jot_words(m, jot_t(f->name)));
     jot_set(m, v, "bones", jot_whole(m, (int64_t)f->joints.n));
     jot_set(m, v, "tris", jot_whole(m, (int64_t)faces_of(&f->mesh)));
     jot_set(m, v, "materials", words(m, f->mats.p, f->mats.n));
-    jot_set(m, v, "rig_ok", jot_bool(m, clean(&all)));
-    jot_set(m, v, "findings", found(m, &all));
+    jot_set(m, v, "rig_ok", jot_bool(m, sound(all.is)));
+    jot_set(m, v, "findings", all.is);
     jot_set(m, v, "clips", clips);
     Box3 box;
     if (mesh_box(&f->mesh, &box)) {

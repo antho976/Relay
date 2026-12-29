@@ -363,6 +363,7 @@ void stance_manner(DollSet *s, float feet[2][3], const char *style);
 /// How much of a hand may be moved at a frame; NULL `much`: all of it.
 typedef struct { const void *of; float (*much)(const void *of, size_t side, size_t frame); } MuchAsk;
 float clear_around(Tri3s tris, V3 p);                                      // the winding number of a skin round a point (motion::around)
+bool clear_inside(Tri3s tris, V3 p);                                       // whether that is more than a half
 bool clear_sunk(Mem *m, const Figure *f, Poses frames, size_t hand, unsigned threads, float *far, size_t *when, size_t *bone);
 /// `swings`: all of the arm goes out to its side from the shoulder, as folded as it was, as one that swings as it walks does.
 void clear_hands(Mem *m, const Figure *f, Poses frames, float fps, bool looped, const bool busy[2], bool swings, MuchAsk much, unsigned threads);

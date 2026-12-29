@@ -42,7 +42,7 @@ static bool made(void *of, const char *rel, const char *name, const FigWant *wan
 static Tree *moved(Duty *a, Tree *(*by)(FigureCall *k)) {
     Mover *k = NEW(a->m, Mover, {.a = a});
     mem_open(&k->own);
-    k->call = (FigureCall){.m = a->m, .own = &k->own, .req = a->req, .root = a->root, .threads = a->tool->threads, .of = k, .made = made, .film = {.through = film_run}};
+    k->call = (FigureCall){.m = a->m, .own = &k->own, .req = a->req, .root = a->root, .threads = a->tool->threads, .shelf = &a->tool->shelf, .of = k, .made = made, .film = {.through = film_run}};
     Tree *v = by(&k->call);
     if (!v) a->wrong = k->call.wrong;
     over(k);

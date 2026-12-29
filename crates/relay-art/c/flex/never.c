@@ -23,6 +23,7 @@ LIST(PoseAt, PoseAts);
 typedef struct { Bvh tree; bool is; } Tree;
 LIST(Tree, Trees);
 typedef struct { Floats came, shown; } Told;                 // by face, square metres
+LIST(HoardKey, Keys);
 typedef struct { uint32_t layer; V3 at; } Scrap;
 LIST(Scrap, Scraps);
 LIST(Scraps, ScrapsList);
@@ -32,6 +33,7 @@ typedef struct {
     Trees edge, bare, seen, ends; Bvh cloth; Ids outer;
     Told *told; size_t first;
     const Figure *left; const LookWorn *less; Ids of; ScrapsList scraps;
+    Hoard *hoard; HoardAsk ground, cut; Keys shapes, keys; Floats through;     // what the keys of a pose begin with, of all of it and of what is left; each morph's; each pose's, and how much came through in it
 } Hiding;
 
 static bool inner(const Hiding *h, size_t t) { uint32_t w = AT(h->worn, t); return w > 1 && w % 2 == 1; }
@@ -86,18 +88,106 @@ static V3s posed_at(Mem *m, const Hiding *h, const Figure *f, PoseAt p) {
     const Clip *c = &AT(h->clips, p.clip);
     return rig_posed(m, f, AT(c->frames, p.frame), morphs_at(c, p.frame), 1);
 }
+/// Where every point is in a pose hangs on this, on the points at rest and on their skin.
+static HoardKey known_by(Mem *m, const Hiding *h, const HoardAsk *from, PoseAt p) {
+    HoardAsk a = *from;
+    const uint8_t own = p.own;
+    HOARD_ONE(&a, own);
+    flex_say_pose(m, &a, h->f, p.own ? AT(h->bends, p.frame) : AT(AT(h->clips, p.clip).frames, p.frame));
+    const Floats much = p.own ? (Floats){0} : morphs_at(&h->clips.p[p.clip], p.frame);
+    for (size_t i = 0; i < much.n && i < h->shapes.n; i++) if (much.p[i] != 0.f) { HOARD_ONE(&a, much.p[i]); HOARD_ONE(&a, h->shapes.p[i]); }
+    return hoard_key(&a);
+}
+// What is seen of a pose: few different numbers, each so many points of a picture. So these are told once, those that most faces have first;
+// then which faces have one, and which, in a byte but for the rare ones.
+static int most_first(const void *a, const void *b) { const Keyed *x = a, *y = b; return x->key != y->key ? (x->key < y->key ? 1 : -1) : x->v < y->v ? -1 : x->v > y->v; }
+static void told_put(Mem *m, Bytes *to, float through, const Told *t) {
+    const Floats *all[2] = {&t->came, &t->shown};
+    Book is = book_of(m, 1024);
+    Floats some = {0}, first = {0};
+    Keyeds many = {0};                                       // how many faces have each of `some`
+    Ids which[2] = {{0}, {0}}, rank_ = {0};
+    Bytes on[2] = {{0}, {0}};
+    for (int k = 0; k < 2; k++) {
+        ZEROES(m, on[k], all[k]->n / 8 + 1);
+        for (size_t i = 0; i < all[k]->n; i++) {
+            const float x = all[k]->p[i];
+            if (x == 0.f) continue;
+            uint32_t *at = book_at(&is, (uint32_t)rank(x));
+            if (*at == NO_POINT) { *at = (uint32_t)some.n; PUSH(m, some, x); PUSH(m, many, ((Keyed){0, *at})); }
+            AT(many, *at).key++;
+            on[k].p[i / 8] |= (uint8_t)(1u << i % 8);
+            PUSH(m, which[k], *at);
+        }
+    }
+    // More than a short number has room for: this one is looked at each time.
+    if (some.n > UINT16_MAX) return;
+    if (many.n) qsort(many.p, many.n, sizeof *many.p, most_first);
+    SIZED(m, rank_, some.n);
+    for (size_t i = 0; i < many.n; i++) { AT(rank_, many.p[i].v) = (uint32_t)i; PUSH(m, first, AT(some, many.p[i].v)); }
+    SHELF_ONE(m, to, through);
+    SHELF_LIST(m, to, first);
+    for (int k = 0; k < 2; k++) {
+        Bytes b = {0};
+        for (size_t i = 0; i < which[k].n; i++) {
+            const uint32_t r = AT(rank_, which[k].p[i]);
+            if (r < 255) { PUSH(m, b, (uint8_t)r); continue; }
+            PUSH(m, b, 255);
+            PUSH(m, b, (uint8_t)r);
+            PUSH(m, b, (uint8_t)(r >> 8));
+        }
+        SHELF_LIST(m, to, on[k]);
+        SHELF_LIST(m, to, b);
+    }
+}
+/// `came`, `shown`: lists as long as there are faces. false: it is not that, and what they hold is nothing.
+bool flex_told_kept(Mem *m, ShelfRead r, float *through, Floats came, Floats shown) {
+    const Floats all[2] = {came, shown};
+    Floats some = {0};
+    if (!SHELF_THAT(&r, *through) || !SHELF_NEXT(m, &r, some)) return false;
+    for (int k = 0; k < 2; k++) {
+        Bytes on = {0}, which = {0};
+        if (!SHELF_NEXT(m, &r, on) || !SHELF_NEXT(m, &r, which) || on.n != all[k].n / 8 + 1) return false;
+        size_t next = 0;
+        for (size_t i = 0; i < all[k].n; i++) {
+            all[k].p[i] = 0.f;
+            if (!(on.p[i / 8] >> i % 8 & 1)) continue;
+            if (next == which.n) return false;
+            uint32_t x = which.p[next++];
+            if (x == 255) {
+                if (which.n - next < 2) return false;
+                x = which.p[next] | (uint32_t)which.p[next + 1] << 8;
+                next += 2;
+            }
+            if (x >= some.n) return false;
+            all[k].p[i] = some.p[x];
+        }
+        if (next != which.n) return false;
+    }
+    return !r.n;
+}
 static void see_some(void *of, size_t from, size_t to) {
     Hiding *h = of;
     for (size_t i = from; i < to; i++) {
         Mem mem, *m = &mem;
         mem_open(m);
         Floats came = h->told[i].came, shown = h->told[i].shown, own = {0};
+        float *through = &AT(h->through, h->first + i);
+        HoardKey *key = NULL;
+        if (h->hoard) {
+            ShelfRead there;
+            key = &AT(h->keys, h->first + i);
+            *key = known_by(m, h, &h->ground, AT(h->poses, h->first + i));
+            if (hoard_had(h->hoard, key, &there) && flex_told_kept(m, there, through, came, shown)) { mem_close(m); continue; }
+        }
+        PokeBare bare = poke_begun(m, h->f, &h->w);
         FILL(came, 0.f);
         FILL(shown, 0.f);
         SIZED(m, own, h->n);
         V3s at = posed_at(m, h, h->f, AT(h->poses, h->first + i));
         for (size_t s = 0; s < LOOK_SIDES; s++) {
             LookSight got = seem_from(m, &h->w, at, &h->from[s], true);
+            poke_side(&bare, &got);
             for (size_t q = 0; q < got.behind.n; q++) AT(came, got.behind.p[q].face) += got.behind.p[q].area;
             for (size_t p = 0; p < got.through.n; p++) { SeenFaces l = got.through.p[p].faces; for (size_t q = 0; q < l.n; q++) AT(came, l.p[q].face) += l.p[q].area; }
             // Of an inner side only what one looks at from within: its back is seen where it came through its own cloth.
@@ -115,6 +205,8 @@ static void see_some(void *of, size_t from, size_t to) {
             spots(m, h, came, own);
             for (size_t t = 0; t < h->n; t++) shown.p[t] += own.p[t];
         }
+        *through = poke_much(&bare);
+        if (key) { Bytes b = {0}; told_put(m, &b, *through, &h->told[i]); if (b.n) hoard_keep(h->hoard, key, &b); }
         mem_close(m);
     }
 }
@@ -165,6 +257,8 @@ static V3 mid_of(const Figure *f, const Tris *tris, size_t t) {
     return mul(s, 1.f / 3.f);
 }
 typedef struct { Hiding *h; Mem *m; } Scrapping;
+/// Scraps as they lay in a hoard; false: they are not that.
+bool flex_scraps_kept(Mem *m, ShelfRead r, Ids *layers, V3s *at) { return SHELF_NEXT(m, &r, *layers) && SHELF_NEXT(m, &r, *at) && !r.n && layers->n == at->n; }
 static void scrap_some(void *of, size_t from, size_t to) {
     Scrapping *s = of;
     const Hiding *h = s->h;
@@ -173,9 +267,24 @@ static void scrap_some(void *of, size_t from, size_t to) {
         if (p.own) continue;
         Mem mem, *m = &mem;
         mem_open(m);
+        // The very pose, by how all of it was seen in it, and what is left of it now.
+        HoardKey key;
+        if (h->hoard) {
+            ShelfRead there;
+            Ids layers;
+            V3s places;
+            HoardAsk a = h->cut;
+            HOARD_ONE(&a, AT(h->keys, i));
+            key = hoard_key(&a);
+            if (hoard_had(h->hoard, &key, &there) && flex_scraps_kept(m, there, &layers, &places)) {
+                for (size_t q = 0; q < layers.n; q++) PUSH(s->m, h->scraps.p[i], (Scrap){layers.p[q], places.p[q]});
+                mem_close(m);
+                continue;
+            }
+        }
         V3s at = posed_at(m, h, h->left, p);
         float now = poke_bare(m, h->left, h->less, h->from, LOOK_SIDES, at);
-        if (!(now <= 0.f) && !(now <= poke_bare(m, h->f, &h->w, h->from, LOOK_SIDES, posed_at(m, h, h->f, p)))) {
+        if (!(now <= 0.f) && !(now <= AT(h->through, i))) {
             for (size_t q = 0; q < LOOK_SIDES; q++) {
                 LookPatches l = seem_from(m, h->less, at, &h->from[q], false).through;
                 for (size_t a = 0; a < l.n; a++) for (size_t b = 0; b < l.p[a].faces.n; b++) {
@@ -183,6 +292,15 @@ static void scrap_some(void *of, size_t from, size_t to) {
                     PUSH(s->m, h->scraps.p[i], (Scrap){AT(h->of, t) / 2, mid_of(h->left, &h->less->tris, t)});
                 }
             }
+        }
+        if (h->hoard) {
+            Ids layers = {0};
+            V3s places = {0};
+            Bytes b = {0};
+            for (size_t q = 0; q < h->scraps.p[i].n; q++) { PUSH(m, layers, h->scraps.p[i].p[q].layer); PUSH(m, places, h->scraps.p[i].p[q].at); }
+            SHELF_LIST(m, &b, layers);
+            SHELF_LIST(m, &b, places);
+            hoard_keep(h->hoard, &key, &b);
         }
         mem_close(m);
     }
@@ -195,11 +313,11 @@ static Tree tree_where(Mem *m, const Hiding *h, uint32_t layer, bool inside) {
     return (Tree){bvh_new(m, own, 1), own.n > 0};
 }
 
-Ids flex_never(Mem *keep, const Figure *f, Clips clips, unsigned threads) {
+Ids flex_never(Mem *keep, const Figure *f, Clips clips, unsigned threads, Hoard *hoard) {
     Ids none = {0};
     Mem mem, *m = &mem;
     mem_open(m);
-    Hiding h = {.f = f, .clips = clips, .k = dress_size(m, f), .worn = dress_layer(&f->mesh, "worn")};
+    Hiding h = {.f = f, .clips = clips, .k = dress_size(m, f), .worn = dress_layer(&f->mesh, "worn"), .hoard = hoard};
     if (!seem_worn(m, f, &h.w, threads)) { mem_close(m); return none; }
     const float k = h.k;
     const size_t n = h.n = h.w.tris.n;
@@ -240,6 +358,20 @@ Ids flex_never(Mem *keep, const Figure *f, Clips clips, unsigned threads) {
     SIZED(m, h.under, n);
     share(n, 256, threads, under_some, &h);
 
+    SIZED(m, h.through, h.poses.n);
+    SIZED(m, h.keys, h.poses.n);
+    if (hoard) {
+        HoardAsk a = hoard_ask("seen");
+        HOARD_ONE(&a, h.person);
+        HOARD_LIST(&a, f->mesh.at);
+        hoard_skin(&a, f->skin, (Ids){0});
+        flex_say_eye(&a, &h.w, f);
+        HOARD_LIST(&a, h.under);
+        HOARD_LIST(&a, h.area);
+        HOARD_LIST(&a, h.beside);
+        h.ground = a;
+        for (size_t i = 0; i < f->morphs.n; i++) { a = hoard_ask("morph"); HOARD_LIST(&a, f->morphs.p[i].moves); PUSH(m, h.shapes, hoard_key(&a)); }
+    }
     Told told[AT_ONCE] = {0}, all = {0};
     h.told = told;
     ZEROES(m, all.came, n);
@@ -323,6 +455,8 @@ Ids flex_never(Mem *keep, const Figure *f, Clips clips, unsigned threads) {
         h.less = &less;
         h.of = dress_layer(&left.mesh, "worn");
         ZEROES(m, h.scraps, h.poses.n);
+        // Where its points are follows from where those of the whole one are, whose faces it has but for these.
+        if (hoard) { h.cut = hoard_ask("scraps"); HOARD_LIST(&h.cut, stay); flex_say_eye(&h.cut, &less, &left); }
         Scrapping s = {&h, m};
         share(h.poses.n, 1, threads, scrap_some, &s);
         for (size_t i = 0; i < h.scraps.n; i++) for (size_t q = 0; q < h.scraps.p[i].n; q++) PUSH(m, scraps, h.scraps.p[i].p[q]);

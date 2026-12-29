@@ -102,8 +102,19 @@ static bool staged(Mem *m, const RClipRecipe *r, const FigNeeds *n, Stage *out, 
     }
     return true;
 }
-/// Kept when it took a quarter of a second, less so much: a clip is small, and all of them are asked for whenever one is another.
-#define CLIP_SOONER 0.19
+/// Of the clips before it those it names: it is made of them alone, so another one before it changes nothing.
+static Clips named(Mem *m, const RClipRecipe *r, Clips done) {
+    RTexts of = {0}; Clips o = {0};
+    for (size_t i = 0; i < r->acts.n; i++) needs(&r->acts.p[i].a, &of, m);
+    for (size_t i = 0; i < done.n; i++) {
+        bool is = false;
+        for (size_t k = 0; k < of.n && !is; k++) is = !strcmp(fig_word(m, of.p[k]), done.p[i].name);
+        if (is) PUSH(m, o, done.p[i]);
+    }
+    return o;
+}
+/// Kept however soon it was made: a clip is small, and all of them are asked for whenever one is another (that is a quarter of a second).
+#define CLIP_SOONER 0.25
 /// `body`: what names `f` (`fig_known`), NULL: nothing is kept of it. `whose`: the recipe of it.
 static bool clipped(Mem *m, const Figure *f, const RFigureRecipe *whose, const uint8_t *body, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
     Clipping k = {n}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
@@ -113,7 +124,8 @@ static bool clipped(Mem *m, const Figure *f, const RFigureRecipe *whose, const u
     // One an earlier run made is there. What is taken out of a file is not kept: the file may be another by now.
     const FigShelf *l = body && n->ask ? n->ask->shelf : NULL; uint8_t key[32];
     for (size_t i = 0; l && i < r->acts.n; i++) if (r->acts.p[i].a.is == ACT_USE) l = NULL;
-    if (l && !fig_clip_known(body, f, r, &stage, &done, key)) l = NULL;
+    const Clips from = named(m, r, done);
+    if (l && !fig_clip_known(body, f, r, &stage, &from, key)) l = NULL;
     if (l) {
         Mem own; Bytes there;
         mem_open(&own);
@@ -122,7 +134,9 @@ static bool clipped(Mem *m, const Figure *f, const RFigureRecipe *whose, const u
         if (had) return true;
     }
     const double begun = l ? l->now() : 0.;
-    bool ok = made_clip(m, f, r, &stage, done, &help, out, &which, why);
+    bool ok = made_clip(m, f, r, &stage, from, &help, out, &which, why);
+    // Where it is refused it is told what there was to choose from. (One that then is made is made of what it does not name, and is not kept.)
+    if (!ok && from.n < done.n) { l = NULL; which = 0; ok = made_clip(m, f, r, &stage, done, &help, out, &which, why); }
     if (!ok && which < r->acts.n) *at = r->acts.p[which].b.a;
     if (ok) mech_rams(m, f, out);
     if (ok && l) l->keep(n->ask->of, whose, "clip", key, begun - CLIP_SOONER, fig_clip_keep, &(FigClipOf){f, out});
@@ -236,7 +250,7 @@ static Ids through(Mem *to, const Figure *f, const Swings *s, Clips clips, unsig
 static bool swung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, FollowSims *sims, RSpan *at, const char **why) {
     Swings s; IdsList gone = {0}; const Figure bare = {.mesh = f->mesh, .skin = f->skin, .joints = f->joints};
     *at = r->span;
-    if ((*why = swing_all(m, &bare, f->sways, f->clips, fig_levels(m, f->clips), r->draft == DRAFT_IS, n->threads, &s))) return false;
+    if ((*why = swing_all(m, &bare, f->sways, f->clips, fig_levels(m, f->clips), r->draft == DRAFT_IS, n->threads, n->hoard, &s))) return false;
     *sims = s.sims;
     for (size_t i = 0; i <= many; i++) { const Ids x = through(m, i ? &lods[i - 1] : f, &s, f->clips, n->threads); PUSH(m, gone, x); }
     for (size_t i = 0; i <= many; i++) {
@@ -345,7 +359,7 @@ static void mended_before(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Fla
     if (!ok) { fig_mends_key(r, key); ok = l->had(n->ask->of, m, r, "mends", key, &there) && fig_mended_kept(m, there.p, there.n, f->mesh.at.n, &is); }
     if (!ok) return;
     laid_of(m, made->lods, made->many, laid);
-    if (memcmp(laid, is.laid, sizeof laid)) { FlexWith by = {.threads = n->threads}; const MendAsk ask = flex_ask(&by); is.is = mend_for(m, &is.is, f, made->lods, made->many, &ask); }
+    if (memcmp(laid, is.laid, sizeof laid)) { FlexWith by = {.threads = n->threads, .hoard = n->hoard}; const MendAsk ask = flex_ask(&by); is.is = mend_for(m, &is.is, f, made->lods, made->many, &ask); }
     mend_onto(m, &is.is, f, made->lods, made->many);
 }
 
@@ -414,7 +428,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     // Clothes in deep poses, by all that the clips made of them. What comes through in some pose is not mended for a quick look: it takes as long
     // as all else of it.
     if (r->draft == DRAFT_NO) {
-        FlexWith by = {.sims = sims, .threads = n->threads}; const MendAsk ask = flex_ask(&by); const Mended d = mend_of(m, &f, out->lods, shares, &ask);
+        FlexWith by = {.sims = sims, .threads = n->threads, .hoard = n->hoard}; const MendAsk ask = flex_ask(&by); const Mended d = mend_of(m, &f, out->lods, shares, &ask);
         mended_keep(r, n, on, &d, out);
         mend_onto(m, &d, &f, out->lods, shares);
     } else if (r->draft == DRAFT_MAY) mended_before(m, r, n, on, &f, out);
@@ -444,9 +458,22 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
 #undef STEP_DONE
 }
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why) {
-    Mem own; bool again = false;
+    Mem own; bool again = false; FigNeeds with = *n; Hoard hoard; const FigShelf *l = n->ask && r->draft != DRAFT_IS ? n->ask->shelf : NULL;
     mem_open(&own);
-    const bool ok = made_in(&own, r, n, want, out, &again, at, why);
+    // Its small pieces lie under its name alone: each is known by what it was made from, whatever the figure was then.
+    if (l) {
+        Mem read; Bytes was = {0};
+        mem_open(&read);
+        if (!l->had_named(n->ask->of, &read, "hoard", r->name, &was)) was = (Bytes){0};
+        hoard_open(&hoard, was);
+        mem_close(&read);
+        with.hoard = &hoard;
+    }
+    const bool ok = made_in(&own, r, &with, want, out, &again, at, why);
+    if (l) {
+        if (hoard_grew(&hoard)) l->keep_named(n->ask->of, "hoard", r->name, hoard_fill, &hoard);
+        hoard_close(&hoard);
+    }
     if (again) { mem_close(&own); return fig_made(m, r, n, &(FigWant){0}, out, at, why); }
     MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
     return ok;

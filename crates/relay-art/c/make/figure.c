@@ -297,7 +297,17 @@ static void keep_said(void *of, const char *kind, Bytes is, double begun, bool (
     shelved(&own, shelf, kind, &key, fill, what);
     mem_close(&own);
 }
-static const FigShelf ON_SHELF = {had, keep, had_said, keep_said, make_now};
+static bool had_named(void *of, Mem *m, const char *kind, Text name, Bytes *out) {
+    const Ask *a = of; const ShelfKey key = shelf_key(name.p, name.n);
+    return shelf_get(m, &a->needs->tool->shelf, kind, &key, out);
+}
+static void keep_named(void *of, const char *kind, Text name, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what) {
+    const Ask *a = of; const ShelfKey key = shelf_key(name.p, name.n); Mem own;
+    mem_open(&own);
+    shelved(&own, &a->needs->tool->shelf, kind, &key, fill, what);
+    mem_close(&own);
+}
+static const FigShelf ON_SHELF = {had, keep, had_said, keep_said, make_now, had_named, keep_named};
 typedef struct { const FigAll *all; const FigNotes *unmade; } Finished_;
 static bool all_fill(Mem *m, Bytes *to, const void *of) { const Finished_ *x = of; return fig_keep(m, to, x->all, x->unmade); }
 /// A whole one that lies there. `unmade` stays as it was when none does.

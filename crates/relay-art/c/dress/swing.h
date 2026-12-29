@@ -3,12 +3,13 @@
 // then a few bones are put in, moved and weighted so that the skin on them goes as the cloth did.
 //
 //   struct Sway s; Why why = swing_garment(m, "skirt", swing, &fabric, &sewn, &weights, under, still, f, threads, &s);
-//   Swings all; why = swing_all(m, f, sways, f->clips, NULL, false, threads, &all);
+//   Swings all; why = swing_all(m, f, sways, f->clips, NULL, false, threads, NULL, &all);
 //   swing_onto(m, &all, f, threads);                         // and onto its sparser versions
 //
 // Nothing is kept from one call to the next, and nothing on disk: the Rust's `Kept` is left out, and so is how long it took (`ms` is 0).
 #pragma once
 #include "dress/dress.h"
+#include "dress/hoard.h"
 #include "dress/swung.h"
 #include "rig/motion.h"
 
@@ -78,7 +79,8 @@ bool dress_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned thr
 // ---- swept.c, chain.c: as it moves
 bool swing_deep(const Figure *f, const Clip *c);
 /// `levels`: the ground of each clip that goes over a slope or a scene (motion.h); NULL: all are on a flat floor. `quick`: for a draft.
-Why swing_all(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, bool quick, unsigned threads, Swings *out);
+/// `hoard`: where how a thing swings in a clip lies for the next time (hoard.h); NULL: nowhere.
+Why swing_all(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, bool quick, unsigned threads, Hoard *hoard, Swings *out);
 void swing_onto(Mem *m, const Swings *s, Figure *f, unsigned threads);        // the lists of `f` that grow lie in `m`
 /// Where the points of the `k`th thing that swings are on the sheet it was simulated as: by which of its few each goes, and how much.
 typedef struct { uint32_t v; GoesBys by; float much; } SwingPlace;

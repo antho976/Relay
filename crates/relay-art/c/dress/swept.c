@@ -1,6 +1,7 @@
 // Things worn that swing, as a body moves: each clip gone through with the cloth solver, against the body as it goes. src/rig/swing.rs's `run`
 // and what it asks, in C; chain.c puts in the bones for what came of it.
 #include <stdio.h>
+#include "dress/in.h"
 #include "dress/swept.h"
 
 static const float STEP = 0.03f;                               // as in swing.c
@@ -238,28 +239,29 @@ static float thrown_by(const Ids *low, const FrameAts *at, const ClothMoment *ow
 static void back_by(D3s x, D3 gone) { for (size_t i = 0; i < x.n; i++) x.p[i] = dsub(x.p[i], gone); }
 LIST(ClothMoment, OwnMoments);
 LIST(const ClothMoment *, EachMoment);
-SweptRun swept_run(Mem *m, const Figure *f, const struct Sway *s, const Clip *c, size_t clip, const SweptDones *over, V3 wind, float k, bool care, bool quick, unsigned threads) {
+/// Whether it loops: a clip read from a file does not say so; one that ends as it starts does.
+static bool comes_round(const Figure *f, const Clip *c) {
+    const size_t n = c->frames.n;
+    if (c->looped || n <= 8) return c->looped;
+    bool is = true;
+    Pose a = c->frames.p[0], b = c->frames.p[n - 1];
+    for (size_t j = 0; j < a.n && j < b.n && is; j++) {
+        float d = -0.f;
+        for (int i = 0; i < 4; i++) d += a.p[j].r.c[i] * b.p[j].r.c[i];
+        is = fabsf(d) > 0.9998f && (AT(f->joints, j).parent == NO_BONE || len(sub(a.p[j].t, b.p[j].t)) < 0.01f);
+    }
+    return is;
+}
+/// Gone through, but for `by`, which the body's own clip says.
+static SweptRun gone_through(Mem *m, const Figure *f, const struct Sway *s, const Clip *c, size_t clip, const SweptDones *over, V3 wind, float k, bool care, bool quick, unsigned threads) {
     SweptRun out = {.care = care};
-    if (!c->frames.n) { out.bad = "a clip without a frame"; return out; }
     Mem own;
     mem_open(&own);
     const bool rope = s->rope, gentle = quick && !care && !rope;                // for a draft a skirt on one who only stands goes from frame to frame
     size_t per = place((double)mostf(roundf((gentle ? RATE / 4.f : quick ? RATE / 2.f : RATE) / c->fps), 1.f));
     const float rate = c->fps * (float)per;
     const size_t n = c->frames.n, last = (n - 1) * per;
-    // A clip read from a file does not say it loops; one that ends as it starts does.
-    bool looped = c->looped;
-    if (!looped && n > 8) {
-        looped = true;
-        Pose a = c->frames.p[0], b = c->frames.p[n - 1];
-        for (size_t j = 0; j < a.n && j < b.n && looped; j++) {
-            float d = -0.f;
-            for (int i = 0; i < 4; i++) d += a.p[j].r.c[i] * b.p[j].r.c[i];
-            looped = fabsf(d) > 0.9998f && (AT(f->joints, j).parent == NO_BONE || len(sub(a.p[j].t, b.p[j].t)) < 0.01f);
-        }
-    }
-    out.looped = looped;
-    for (size_t i = 0; i < n; i++) { Xfs by = {0}; rig_moves(m, f, c->frames.p[i], &by); PUSH(m, out.by, by); }
+    const bool looped = out.looped = comes_round(f, c);
     Moments w = {.m = &own, .f = f, .s = s, .c = c, .over = over, .clip = clip, .per = per, .rate = rate, .k = k, .still = rig_rest(&own, f)};
     if (rope) { w.rest = s->nodes; SIZED(&own, w.holds, w.rest.n); FILL(w.holds, rig_whole(s->holder)); } else { w.rest = s->s.sheet.mesh.at; w.holds = s->s.sheet.skin; }
     const V3s rest = w.rest;
@@ -450,7 +452,7 @@ SweptRun swept_run(Mem *m, const Figure *f, const struct Sway *s, const Clip *c,
         if (was > THROWN) {
             struct Sway closer = *s;
             closer.swing.amount = amount * SWEPT_CLOSER;
-            SweptRun r = swept_run(m, f, &closer, c, clip, over, wind, k, care, quick, threads);
+            SweptRun r = gone_through(m, f, &closer, c, clip, over, wind, k, care, quick, threads);
             if (r.bad || thrown_by(&low, &r.at, mine, per, high) < was) { mem_close(&own); return r; }
         }
     }
@@ -465,5 +467,136 @@ done:
 #undef GO
     if (out.bad) out.bad = cloth_why(m, "%s", out.bad);
     mem_close(&own);
+    return out;
+}
+
+// ---- one that was gone through before
+/// The bones that a skin hangs on, those that hold these, and so on up: all that where it goes hangs on.
+static void bones_of(const Figure *f, Flags on, Hangs skin) {
+    for (size_t v = 0; v < skin.n; v++) for (int i = 0; i < HANGS; i++) if (skin.p[v].c[i].by != 0.f) for (size_t j = skin.p[v].c[i].bone; j != NO_BONE && !AT(on, j); j = f->joints.p[j].parent) on.p[j] = 1;
+}
+/// All it is told by but the clip and what comes with it, which is the same through all clips and by far the most of it.
+SweptBase swept_base(Mem *keep, const Figure *f, const struct Sway *s) {
+    SweptBase o = {0};
+    Mem own, *m = &own;
+    mem_open(m);
+    HoardAsk a = hoard_ask("swept");
+    const uint8_t rope = s->rope;
+    HOARD_ONE(&a, rope);
+    HOARD_ONE(&a, s->swing.amount);
+    // Of the body only the bones it goes by: those of what else swings are others in every making.
+    Ids to = {0};
+    ZEROES(keep, o.on, f->joints.n);
+    const Hang held = rig_whole(s->holder);
+    const Hangs one = {(Hang *)(uintptr_t)&held, 1, 1};
+    if (s->rope) bones_of(f, o.on, one); else bones_of(f, o.on, s->s.sheet.skin);
+    bones_of(f, o.on, s->wall.skin);
+    uint32_t many = 0;
+    SIZED(m, to, o.on.n);
+    for (size_t j = 0; j < o.on.n; j++) {
+        to.p[j] = o.on.p[j] ? many++ : NO_POINT;
+        if (!o.on.p[j]) continue;
+        const Joint *x = &f->joints.p[j];
+        const uint32_t up = x->parent == NO_BONE ? NO_POINT : AT(to, x->parent);
+        HOARD_ONE(&a, up);
+        HOARD_ONE(&a, x->rest);
+    }
+    HOARD_ONE(&a, many);
+    if (s->rope) {
+        const uint32_t by = AT(to, s->holder);
+        HOARD_ONE(&a, by);
+        HOARD_LIST(&a, s->nodes);
+        HOARD_LIST(&a, s->thick);
+    } else {
+        Bytes fabric = {0};
+        recipe_say_whole(m, &fabric, recipe_way_RFabric(), &s->s.fabric);
+        HOARD_LIST(&a, fabric);
+        HOARD_LIST(&a, s->s.sheet.mesh.at);
+        HOARD_LIST(&a, dress_tris(m, &s->s.sheet.mesh));
+        hoard_skin(&a, s->s.sheet.skin, to);
+        HOARD_LIST(&a, s->s.free);
+    }
+    HOARD_LIST(&a, s->wall.mesh.at);
+    HOARD_LIST(&a, dress_tris(m, &s->wall.mesh));
+    hoard_skin(&a, s->wall.skin, to);
+    o.key = hoard_key(&a);
+    mem_close(m);
+    return o;
+}
+static HoardKey known_by(const Figure *f, const SweptBase *base, const Clip *c, size_t clip, const SweptDones *over, V3 wind, float k, bool care, bool quick) {
+    Mem own, *m = &own;
+    mem_open(m);
+    HoardAsk a = hoard_ask("swept in");
+    HOARD_ONE(&a, base->key);
+    const uint8_t is[] = {care, quick, comes_round(f, c)};
+    HOARD_ONE(&a, is);
+    HOARD_ONE(&a, k);
+    HOARD_ONE(&a, wind);
+    HOARD_ONE(&a, c->fps);
+    Pose all = {0};
+    for (size_t i = 0; i < c->frames.n; i++) for (size_t j = 0; j < base->on.n; j++) if (base->on.p[j]) PUSH(m, all, AT(c->frames.p[i], j));
+    HOARD_ONE(&a, c->frames.n);
+    HOARD_LIST(&a, all);
+    // What swung under it, as it did in this clip.
+    HOARD_ONE(&a, over->n);
+    for (size_t d = 0; d < over->n; d++) {
+        const SweptDone *o = &over->p[d];
+        HOARD_ONE(&a, o->lift);
+        HOARD_LIST(&a, o->rest);
+        HOARD_LIST(&a, o->tris);
+        const FrameAts *at = &AT(o->at, clip);
+        HOARD_ONE(&a, at->n);
+        for (size_t i = 0; i < at->n; i++) HOARD_LIST(&a, at->p[i]);
+    }
+    Tri3s stands = {0};
+    float floor_ = 0.f;
+    const uint8_t floored = swept_stands(m, c, k, &stands, &floor_);
+    HOARD_ONE(&a, floored);
+    HOARD_ONE(&a, floor_);
+    HOARD_LIST(&a, stands);
+    const HoardKey key = hoard_key(&a);
+    mem_close(m);
+    return key;
+}
+static void pack(Mem *m, Bytes *to, const SweptRun *r) {
+    const uint8_t looped = r->looped;
+    SHELF_ONE(m, to, looped);
+    SHELF_ONE(m, to, r->gap);
+    SHELF_ONE(m, to, r->swings);
+    for (size_t i = 0; i < r->at.n; i++) SHELF_LIST(m, to, r->at.p[i]);
+    for (size_t i = 0; i < r->counts.n; i++) SHELF_LIST(m, to, r->counts.p[i]);
+}
+/// `points`: how many swing; `n`: for how many frames. false: it is not that.
+bool swept_kept(Mem *m, ShelfRead r, size_t points, size_t n, bool rope, SweptRun *out) {
+    uint8_t looped;
+    if (!shelf_that(&r, &looped, 1) || !SHELF_THAT(&r, out->gap) || !SHELF_THAT(&r, out->swings)) return false;
+    out->looped = looped != 0;
+    out->at = (FrameAts){0};
+    out->counts = (FloatsList){0};
+    for (size_t i = 0; i < n; i++) { V3s x = {0}; if (!SHELF_NEXT(m, &r, x) || x.n != points) return false; PUSH(m, out->at, x); }
+    for (size_t i = 0; i < n && !rope; i++) { Floats x = {0}; if (!SHELF_NEXT(m, &r, x) || x.n != points) return false; PUSH(m, out->counts, x); }
+    return !r.n;
+}
+SweptRun swept_run(Mem *m, const Figure *f, const struct Sway *s, const Clip *c, size_t clip, const SweptDones *over, V3 wind, float k, bool care, bool quick, unsigned threads, Hoard *hoard, const SweptBase *base) {
+    SweptRun out = {.care = care};
+    if (!c->frames.n) { out.bad = "a clip without a frame"; return out; }
+    const size_t points = s->rope ? s->nodes.n : s->s.sheet.mesh.at.n;
+    HoardKey key;
+    ShelfRead there;
+    bool had = false;
+    if (hoard) {
+        key = known_by(f, base, c, clip, over, wind, k, care, quick);
+        had = hoard_had(hoard, &key, &there) && swept_kept(m, there, points, c->frames.n, s->rope, &out);
+    }
+    if (!had) out = gone_through(m, f, s, c, clip, over, wind, k, care, quick, threads);
+    if (hoard && !had && !out.bad) {
+        Mem own;
+        Bytes b = {0};
+        mem_open(&own);
+        pack(&own, &b, &out);
+        hoard_keep(hoard, &key, &b);
+        mem_close(&own);
+    }
+    for (size_t i = 0; i < c->frames.n; i++) { Xfs by = {0}; rig_moves(m, f, c->frames.p[i], &by); PUSH(m, out.by, by); }
     return out;
 }

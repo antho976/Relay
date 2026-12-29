@@ -34,5 +34,6 @@ static inline V3 facing(Tri3 t) { return unit(side_out(&t)); }
 static inline V3 part_of(V3 q, Tri3 t) { V3 p = corner_parts(&t, q); float all = mostf(-0.f + p.c[0] + p.c[1] + p.c[2], 1e-12f); return v3(p.c[0] / all, p.c[1] / all, p.c[2] / all); }
 /// The way out at each point of a cloth.
 V3s flex_outs(Mem *m, V3s x, Tris tris);
+void flex_say_garments(HoardAsk *a, const Garments *all);     // told for a key (dress/hoard.h)
 /// The garments that bend with the body, the innermost first: not a shoe.
 Garments flex_garments(Mem *m, const Figure *f, float k, unsigned threads);

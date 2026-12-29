@@ -1,3 +1,4 @@
+#include "base/eight.h"
 #include "motion/move.h"
 
 /// A point of a face: its corners, and how much of each.
@@ -54,6 +55,53 @@ float clear_around(Tri3s tris, V3 p) {
     }
     return whole_ / (4.f * PIf);
 }
+// The same for eight faces at once, by an arc tangent that is off by less than 1e-6: how much it comes to, and how much all of it is without signs.
+#define DOTS(a, b) ((a)[0] * (b)[0] + (a)[1] * (b)[1] + (a)[2] * (b)[2])
+HOT void lens8(const F8 *a, F8 *o) { const F8 x = DOTS(a, a); for (int i = 0; i < LANES; i++) (*o)[i] = sqrtf(x[i]); }
+HOT void turns8(const F8 *y_, const F8 *x_, F8 *o) {
+    const F8 y = *y_, x = *x_, a = ABS8(y), b = ABS8(x);
+    const U8 steep = (U8)(a > b);
+    F8 t = PICK(steep, b, a) / PICK(steep, a, b);
+    // Past 22.5 degrees, by how far it is from 45.
+    const U8 far = (U8)(t > 0.41421356f);
+    t = PICK(far, (t - 1.f) / (t + 1.f), t);
+    const F8 z = t * t;
+    F8 r = (((8.05374449538e-2f * z - 1.38776856032e-1f) * z + 1.99777106478e-1f) * z - 3.33329491539e-1f) * z * t + t;
+    r = PICK(far, r + 0.785398163397448f, r);
+    r = PICK(steep, 1.57079632679489f - r, r);
+    r = PICK(x < 0.f, 3.14159265358979f - r, r);
+    *o = (F8)((U8)r | ((U8)y & 0x80000000u));
+}
+HOT void clear_round_body(const Tri3 *t, size_t many, const V3 *p, float *sum, float *all) {
+    F8 s = ALL8(0.f), u = ALL8(0.f);
+    for (size_t i = 0; i < many; i += LANES) {
+        F8 q[3][3];
+        for (int k = 0; k < 3; k++) for (int c = 0; c < 3; c++) q[k][c] = (F8){t[i].p[k].c[c], t[i + 1].p[k].c[c], t[i + 2].p[k].c[c], t[i + 3].p[k].c[c], t[i + 4].p[k].c[c], t[i + 5].p[k].c[c], t[i + 6].p[k].c[c], t[i + 7].p[k].c[c]} - p->c[c];
+        const F8 *a = q[0], *b = q[1], *c = q[2];
+        F8 x, y, z, r;
+        lens8(a, &x);
+        lens8(b, &y);
+        lens8(c, &z);
+        const F8 way[3] = {b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]};
+        const F8 up = DOTS(a, way), by = x * y * z + DOTS(a, b) * z + DOTS(b, c) * x + DOTS(c, a) * y;
+        turns8(&up, &by, &r);
+        s += r;
+        u += ABS8(r);
+    }
+    *sum = *all = 0.f;
+    for (int i = 0; i < LANES; i++) { *sum += s[i]; *all += u[i]; }
+}
+TWICE(clear_round, (const Tri3 *t, size_t many, const V3 *p, float *sum, float *all), (t, many, p, sum, all))
+/// `clear_around(tris, p) > 0.5f`, as that says it: the quick way where it is surely one or the other, for nearly all points are.
+bool clear_inside(Tri3s tris, V3 p) {
+    const size_t many = tris.n / LANES * LANES;
+    float sum, all;
+    clear_round(tris.p, many, &p, &sum, &all);
+    const Tri3s rest = {tris.p + many, tris.n - many, tris.n - many};
+    const float is = sum / (2.f * PIf) + (rest.n ? clear_around(rest, p) : 0.f), off = 1e-4f + (float)tris.n * (1e-6f + 6e-8f * all);
+    // What is no number is neither.
+    return is > 0.5f + off ? true : is < 0.5f - off ? false : clear_around(tris, p) > 0.5f;
+}
 typedef struct { float far; V3 out, at; uint32_t tri; } Deep;
 LIST(Deep, Deeps);
 static void sink(Mem *m, const Bvh *tree, V3 p, float scale, Deeps *deep) {
@@ -69,7 +117,7 @@ static bool deepest(const Bvh *tree, Deeps deep, Deep *out) {
         size_t on = 0;
         for (size_t i = 1; i < left; i++) if (rank(deep.p[i].far) > rank(deep.p[on].far)) on = i;
         *out = deep.p[on];
-        if (clear_around(tree->tris, out->at) > 0.5f) return true;
+        if (clear_inside(tree->tris, out->at)) return true;
         // The others stay in the order they were in.
         for (size_t i = on; i + 1 < left; i++) deep.p[i] = deep.p[i + 1];
     }

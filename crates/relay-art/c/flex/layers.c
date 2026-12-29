@@ -428,3 +428,45 @@ Garments flex_garments(Mem *m, const Figure *f, float k, unsigned threads) {
     for (uint32_t l = 1; l <= most_; l++) { Garment one = {0}; if (garment(&d, l, &one)) PUSH(m, o, one); }
     return o;
 }
+
+// ---- told for a key
+void flex_say_eye(HoardAsk *a, const LookWorn *w, const Figure *f) {
+    HOARD_ONE(a, w->k);
+    HOARD_LIST(a, w->tris);
+    HOARD_LIST(a, w->of);
+    HOARD_LIST(a, w->under);
+    HOARD_LIST(a, w->rim);
+    HOARD_LIST(a, w->own);
+    HOARD_LIST(a, w->swings);
+    HOARD_LIST(a, dress_layer(&f->mesh, "worn"));
+    HOARD_LIST(a, dress_layer(&f->mesh, "swing"));
+}
+static void say_lids(HoardAsk *a, Lids l) {
+    HOARD_ONE(a, l.n);
+    for (size_t i = 0; i < l.n; i++) { HOARD_ONE(a, l.p[i].v); HOARD_ONE(a, l.p[i].gap); HOARD_LIST(a, l.p[i].faces); }
+}
+static void say_ids(HoardAsk *a, IdsList l) { HOARD_ONE(a, l.n); for (size_t i = 0; i < l.n; i++) HOARD_LIST(a, l.p[i]); }
+void flex_say_garments(HoardAsk *a, const Garments *all) {
+    HOARD_ONE(a, all->n);
+    for (size_t g = 0; g < all->n; g++) {
+        const Garment *l = &all->p[g];
+        HOARD_ONE(a, l->swings);
+        HOARD_ONE(a, l->free);
+        HOARD_LIST(a, l->low);
+        HOARD_LIST(a, l->ends);
+        HOARD_LIST(a, l->points);
+        HOARD_LIST(a, l->tris);
+        say_ids(a, l->round);
+        HOARD_LIST(a, l->sides);
+        HOARD_LIST(a, l->thin);
+        say_ids(a, l->on);
+        HOARD_LIST(a, l->gap);
+        say_lids(a, l->under);
+        say_lids(a, l->tucked);
+        HOARD_LIST(a, l->lid);
+        HOARD_ONE(a, l->with.n);
+        for (size_t i = 0; i < l->with.n; i++) { const With *o = &l->with.p[i]; HOARD_ONE(a, o->point); HOARD_ONE(a, o->on); HOARD_ONE(a, o->part); HOARD_ONE(a, o->off); HOARD_ONE(a, o->goes); }
+        HOARD_LIST(a, l->seams);
+    }
+}
+void flex_say_pose(Mem *m, HoardAsk *a, const Figure *f, Pose pose) { Xfs by = {0}; rig_moves(m, f, pose, &by); HOARD_LIST(a, by); }
