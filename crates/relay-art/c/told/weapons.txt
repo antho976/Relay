@@ -8,7 +8,7 @@ a.texture(forge.paint(axe, wear=.4), size=2048)
 a.done(lods=[.4, .12])
 ```
 All take kind=, dress="plain"|"fine"|"ornate" (iron, bare wood; collars, langets, brass; gold let into steel, carving, stones), detail=1 times its
-  triangles (.3 to 2), long= metres (after each kind its own; after an option what the kinds have). Too large or small: the answer has the
+  triangles (.1 to 4), long= metres (after each kind its own; after an option what the kinds have). Too large or small: the answer has the
   limits. On a haft haft= wood iron, wrap= leather cord wire none
 forge.axe  hatchet .4 bearded .72 francisca .44 broad 1.25 double .92 felling .84  edge, its height .09 to .27
   reach, haft to edge .1 to .19  thick, the haft .03  ground, its bevel .011 to .016  poll= flat hammer spike none  top= none cap spike
@@ -49,4 +49,4 @@ forge.rig(f, bow)
 f.texture(forge.paint(bow, trim="silver"), size=2048)
 f.done(lods=[.4])
 ```
-5,000 to 25,000 triangles; collide="hull" (one simple body) is usual.
+5,000 to 25,000 triangles; collide="hull" is usual.

@@ -32,7 +32,7 @@ c.go("kneel")  c.go("stand")  down and up again: "kneel" (knees=1: on one), "hee
   stays, breathing), knee="r" (down first, up last), start="Idle". It goes on from a walk that stops: w.walk(1.2, path=[(0, -2)], stop=True); w.go("kneel")
 c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)  what stands round it in this clip, where it stands in the
   figure's space: reached over, touched, never passed through, in no file.
-c.touch(parts, start, end, fade)  every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it, nothing
+c.touch(parts, start, end, fade=.25)  every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it, nothing
   sliding, fingers flat, the body making up the difference. For motion brought in: after c.use(..., feet=False) and
   c.clean(). c.touch(["hands"], start=1, end=3) names what rests when: feet knees hands elbows seat back head, or hand_l. After a
   reach() to a table it lays the palm down

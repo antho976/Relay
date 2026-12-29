@@ -1,4 +1,4 @@
-A vehicle whole in one call: what moves on bones, painted, with clips and lods.
+A whole vehicle in one call: its bones, paint, clips and lods.
 ```
 f = Figure("SK_Apc")
 f.vehicle("armoured", state="dirty", color="#4b5320")

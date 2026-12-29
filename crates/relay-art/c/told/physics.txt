@@ -2,24 +2,25 @@ Mass comes from volume and material name (WroughtIron and OakPlanks are understo
 one lists all) or mass=3.2. Metres, kilograms, seconds, newtons.
 
 PLACED BY WEIGHT, into the level beside put():
-  physics.drop(asset, at=(x,y,z))  let go of there, left where it rests
-  physics.pile(asset or [assets], n=24, on=table)  a heap
+  physics.drop(asset, at=(x,y,z), rot=)  let go of there (no rot: turned as seed= has it), left where it rests
+  physics.pile(asset or [assets], n=24, on=table)  a heap, any way up unless rot=
   physics.scatter(assets, n=12, wide=2 or (x,y))  strewn, standing (tumble=True: not)
   physics.settle([assets], push={crate: (2,0,0)})  what put() placed let go of, some knocked over
-  All take n= (to 2000), at=, on=, wide=, rot=, tumble=, push= m/s, spin= deg/s, seed=, floor=0 (None: no floor), mass=, made_of=, kind= as put(). The build's "physics" says how it went.
+  All take seed=, floor=0 (None: none), mass=, made_of=; all but settle n= (to 2000), at=, on= (at= is then from the middle of its top), wide= (not drop), rot=,
+    tumble=, push= m/s, spin= deg/s, kind= as put(). The build's "physics" says how it went.
 
-MOVED, AND MADE A CLIP: a figure of its own with a bone a body
+MADE A CLIP: a figure of its own with a bone a body
   s = physics.sim("Crate_Falls", seconds=None, fps=30, floor=0, water=None, wind=(0,0,0))  no seconds: until all lies still; water: its height
   n = s.add(asset, at=, rot=, breaks=4, push=, spin=, start=0, mass=, made_of=, name=)  its name comes back. breaks: the m/s of a fall that breaks it (4 a
     crate, 15 a wall; untold: none) into its shatter() pieces, else its parts
   s.ground(asset, at=, rot=, name=)  does not move, met by its own triangles; in pictures, not in the file
   s.push(n, (m/s), at=point, start=0)  s.blast(at, speed=9, reach=3, start=.3)  s.thrust(n, (newtons), own=True (turns with it), start=, end=)
   s.hinge(n, axis="z", limits=(0,100))  s.slide(n, axis="x", limits= metres)  s.ball(n, limits=40)  s.weld(n)
-    All take at=, to=other, motor=(deg/s, Nm), snaps=newtons (a man: 800), until=seconds
-  s.rope(n, at_on_it, to_place, on=other, long=, snaps=, until=, name=, link=.05 or rope=.012 (its radius), mat=)  unseen without one of these three
+    All take at=, to=other, motor=(deg/s, Nm) (hinge, ball), snaps=newtons (a man: 800), until=seconds
+  s.rope(n, at_on_it, to_place, on=other, long=, snaps=, until=, name=, link=.05 or rope=.012 (its radius), mat=)  unseen without these three
   The manifest's clip has "hits" [{t, at, bone, on, stuff, speed, push}] for sounds and dust, and "broke".
 
-HANGING FROM A FIGURE: bones of its own, swung in every clip, off the body.
+HANGING FROM A FIGURE: bones of its own, swung in every clip, off the body, loops closed.
   f.chain("hand_r", holds=censer, strands=3, long=.5)  a flail, a lantern, a censer; at= a bone or "hand_r+0,0,-.05"
   f.chain("belt", to="thigh_l", long=.4, link=.026)  held at both ends; rope=.004 (radius) instead of links; link=an asset: beads
   f.necklace(holds=pendant, long=.6, link=.009, at="neck_01")  lies on the skin

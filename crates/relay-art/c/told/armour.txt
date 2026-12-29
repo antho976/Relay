@@ -60,11 +60,12 @@ Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face),
 tex.engrave(family="acanthus", how="etched", metal="gold")  layers for .add() on any material. In ranks: the greatest panels get a field with a
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
   Of lames the great and the outermost have a border, one the medallion; every=True: a border on all.
-  A blade, and all that is long and draws in to one end, has a field by its guard.
+  A blade, and all that is long and draws in to one end, has a field by its guard that runs out to a point.
   family: acanthus sun lily rose knot star moon cross  metal: gold silver bronze brass copper steel iron "#hex"
   how: etched (its ground sunk and matted, the drawing level with the plate) raised cut (grooves in the metal itself, black in the bottom; metal= lines them)
     inlaid (flush) pierced (through: the material is a mask)  deep= metres, else by line
 tex.engrave(fill="filigree", border=["line"], centre=None, size=.05, line=.0016, wide=.012, gap=.004, round=0, high=, seed, rise=, rough, shade, glow)  metres; how="raised"
+  round: the centre's radius, 0 by the panel; high: where on the panel it sits, 0 its foot, 1 its top
   the same on every panel; on a blade it keeps to the field by the guard, and of line + beads small plates have the line (every=True: all)
   fill: filigree vine scales lattice rays knot damask flutes plain  centre: sun rose cross star lily eye moon knot
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
@@ -81,4 +82,4 @@ f.line(["spine_05@50", "spine_02@34!", "pelvis+0,0,-.05@10"], both=True)  your o
   All of them go wherever a line does: tex.line, tex.seam, tex.stitch, tex.engrave(along=). + joins them.
 solid.openwork(across or outline, t, hole=, fill=, border=["line"], centre=, size, line, tris=48000, wide=, gap, round, high, seed as engrave)  cut right through: a halo, a grille, a crown band
   halo = solid.openwork(.5, .006, hole=.36, border=["line"], size=.05, line=.003, rot=(90, 0, 0)); f.add(halo, "Gold", at="head+0,.1,.12")
-A line needs two pixels: finer than line=.0035 on a whole body needs size=4096.
+A line needs two pixels: finer than line=.0035 on a whole body needs size=4096; the build says when.
