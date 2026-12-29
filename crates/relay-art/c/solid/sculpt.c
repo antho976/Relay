@@ -625,6 +625,12 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
         if (!((double)area / (0.4331 * side * side) <= MOST)) return s->fine.has ? solid_why(mem, "fine=%s makes too many points for a body this large; %.4f fits", solid_real(plan, s->fine.x), fits)
             : solid_why(mem, "a body this large and this thin has too many points to be sculpted; fine=%.4f fits", fits);
     }
+    // A crack or a pit deeper than the body many times over leaves points that are no numbers.
+    const float size = len(sub(start.hi, start.lo));
+    for (size_t i = 0; i < p.ops.n; i++) for (size_t k = 0; p.ops.p[i].is == OP_SKIN && k < p.ops.p[i].stuff.n; k++) {
+        const float deep = p.ops.p[i].stuff.p[k].deep;
+        if (!(deep <= size * 10.f)) return solid_why(mem, "deep=%.4g on a body %.4g m across: it is in metres, and no more than ten times the body", (double)deep, (double)size);
+    }
     w->cell = cell;
     w->band = band + cell * 3.f;
     for (size_t i = 0; i < p.ops.n; i++) {
