@@ -4,7 +4,7 @@
 #include "call/figure.h"
 #include "rough/rough.h"
 
-#define SLIDERS "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "horns", "wings", "broad", "stop", "hang", "lips", "masc", "weight", "arms", "shoulders", "hips", "hands", "feet", "beak", "fins"
+#define SLIDERS "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "horns", "wings", "broad", "stop", "hang", "lips", "masc", "weight", "arms", "shoulders", "hips", "hands", "feet", "beak", "fins", "tall", "stout", "low"
 static const char *const SETS[] = {SLIDERS};
 static Text joined(Star *s, RoughNames w) { return call_listed(s, w.p, w.n); }
 /// A float as it was written.
