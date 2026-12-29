@@ -103,9 +103,11 @@ void built_whole(Mem *m, Built *b, unsigned threads) {
 const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, RSpan *at, Why *why) {
     Built *b = NEW(m, Built, {0});
     V3s middles = {0};
-    // What the makers say lives in `m`: a Mem of their own only stands for it.
-    Caught c = {.b = b, .m = m, .threads = needs->by.threads};
-    Inner in = {.middles = &middles, .m = m};
+    // What is caught lives in `caught`, and goes once it is written out: beside what is read back of it a scene had each asset twice.
+    Mem caught;
+    mem_open(&caught);
+    Caught c = {.b = b, .m = &caught, .threads = needs->by.threads};
+    Inner in = {.middles = &middles, .m = &caught};
     mem_open(&c.out);
     mem_open(&in.own);
     if (pthread_mutex_init(&c.lock, NULL)) give_up("no lock to be had");
@@ -122,19 +124,26 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
     if (f.why) { *why = make_say(m, "%s", f.why); *at = f.at; b = NULL; }
     if (b) {
         // The pictures are of `c.out`: they are taken along as bytes.
+        Mem writing;
+        mem_open(&writing);
         Bytes held = {0};
         b->stuffs = stuff_worn(m, a->name, a->texture, &a->stuffs);
-        make_cloths_said(needs, m, a, &b->cloth);
-        make_own_said(needs, m, a, &b->came);
+        make_cloths_said(needs, &caught, a, &b->cloth);
+        make_own_said(needs, &caught, a, &b->came);
         for (size_t i = 0; i < b->pieces.n; i++) if (i < middles.n) b->pieces.p[i].at = middles.p[i];
-        built_write(&c.out, &held, b);
+        const RStuffs stuffs = b->stuffs;
+        built_write(&writing, &held, b);
+        mem_close(&in.own); mem_close(&c.out); mem_close(&caught);
+        mem_open(&in.own); mem_open(&c.out); mem_open(&caught);
         Built *whole_one = NEW(m, Built, {0});
-        if (!built_back(m, held.p, held.n, &b->stuffs, t->threads, whole_one)) give_up("a finished asset that cannot be kept");
+        if (!built_back(m, held.p, held.n, &stuffs, t->threads, whole_one)) give_up("a finished asset that cannot be kept");
         b = whole_one;
+        mem_close(&writing);
     }
     pthread_mutex_destroy(&c.lock);
     mem_close(&in.own);
     mem_close(&c.out);
+    mem_close(&caught);
     if (!b) return NULL;
     built_key(m, a, &needs->files, b->key);
     for (size_t i = 0; i < b->pieces.n; i++) {

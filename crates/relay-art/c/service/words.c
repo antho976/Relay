@@ -91,7 +91,7 @@ static Tree *by_daemon(Mem *m, const Tree *req, const char **why) {
 /// Answered with no daemon, by a process of this program's own: whatever ends that, this tells of it.
 static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
     const char *shelf = serve_shelf(m);
-    Guard *g = guard_open(&(GuardSet){.shelf = shelf, .keep = (size_t)1 << 30, .most = 1});
+    Guard *g = guard_open(&(GuardSet){.shelf = shelf, .keep = (size_t)64 << 20, .most = 1});
     ClientLocal *l = client_local(m, guard_calls(g), root, req);
     const Text q = jot_text(m, req, false);
     const int line = guard_file(q.p, q.n);

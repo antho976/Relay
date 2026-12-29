@@ -240,8 +240,8 @@ static bool put_under(Laying *l, const RPlacePut *p, const PlaceBuilt *b, double
     for (size_t i = 0; i < b->mesh->at.n; i++) { V3 q = b->mesh->at.p[i]; float d = hypotf(q.c[0], q.c[1]); if (!i || rank(d) < rank(best)) { best = d; mid = q.c[2]; } }
     // Over a floor that is deeper than the rim it would lie like a lid, and whoever stands there sees neither sky nor sun: then it goes under all of it.
     double under = 0., whole = 0.;
-    for (size_t i = 0; i < t->n; i++) {
-        const V3 *q = t->p[i].p;
+    for (size_t i = 0; i < t->many; i++) {
+        const Tri3 q3 = own_tri(t, i); const V3 *q = q3.p;
         double wide = fabs((double)(q[1].c[0] - q[0].c[0]) * (double)(q[2].c[1] - q[0].c[1]) - (double)(q[2].c[0] - q[0].c[0]) * (double)(q[1].c[1] - q[0].c[1]));
         whole += wide;
         if ((q[0].c[2] + q[1].c[2] + q[2].c[2]) / 3.f < low) under += wide;
