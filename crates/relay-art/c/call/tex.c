@@ -1,4 +1,5 @@
 // src/star_tex.rs: fields, layers of paint, ready materials, and what puts them on an asset.
+#include "call/charges.h"
 #include "call/in.h"
 
 static Mem *mem(Star *s) { return store(s)->m; }
@@ -479,6 +480,7 @@ RD2sList call_stamp_shape(Star *s, Text n, const char *who, const char *more_) {
         ARROW[] = {{{0., 1.}}, {{0.7, 0.2}}, {{0.26, 0.2}}, {{0.26, -1.}}, {{-0.26, -1.}}, {{-0.26, 0.2}}, {{-0.7, 0.2}}}, CHEVRON[] = {{{-1., -0.6}}, {{0., 0.2}}, {{1., -0.6}}, {{1., 0.}}, {{0., 0.8}}, {{-1., 0.}}},
         BOLT[] = {{{0.15, 1.}}, {{-0.6, -0.1}}, {{-0.05, -0.1}}, {{-0.25, -1.}}, {{0.6, 0.2}}, {{0.05, 0.2}}, {{0.45, 1.}}};
     RD2sList o = {0}; size_t i = 0;
+    if (call_charge(s, n, &o)) return o;
     while (i < COUNT(ALL) && !recipe_is(n, ALL[i])) i++;
     switch (i) {
         case 0: break;
@@ -495,8 +497,10 @@ RD2sList call_stamp_shape(Star *s, Text n, const char *who, const char *more_) {
         case 11: ADD(o, listed(s, CHEVRON, COUNT(CHEVRON), false)); break;
         case 12: ADD(o, listed(s, BOLT, COUNT(BOLT), false)); break;
         default: {
-            const char *near = star_nearest(s, n, ALL, COUNT(ALL));
-            if (near) star_fail(s, "%s has no shape %q; did you mean %q?%s", who, n, recipe_words(near), more_); else star_fail(s, "%s has no shape %q; there are %t, or give loops of points from -1 to 1%s", who, n, call_listed(s, ALL, COUNT(ALL)), more_);
+            const char *all[COUNT(ALL) + CALL_CHARGES];
+            for (size_t k = 0; k < COUNT(all); k++) all[k] = k < COUNT(ALL) ? ALL[k] : call_CHARGES[k - COUNT(ALL)];
+            const char *near = star_nearest(s, n, all, COUNT(all));
+            if (near) star_fail(s, "%s has no shape %q; did you mean %q?%s", who, n, recipe_words(near), more_); else star_fail(s, "%s has no shape %q; there are %t, or give loops of points from -1 to 1%s", who, n, call_listed(s, all, COUNT(all)), more_);
         }
     }
     return o;
