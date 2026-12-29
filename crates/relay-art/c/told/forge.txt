@@ -44,6 +44,7 @@ forge.strap(pts, wide=.03, thick=, ends="loops")  along a line of points (path.s
   on=: what it is fastened to, a solid or the asset so far, by a staple at each end. sag=0 m it hangs
 forge.boards((w, h))  side by side (Wood; Iron: nails): a door, a crate's side, a table's top  many= (one each .13)
   along="x"|"z"  thick=  gap=.0015  battens=0 nailed across the back  worn=.45  broken=0 the share broken through, splintered (both 0 to 1)  head=beaten  seed=
+  crooked=.6 (to 1): nailed up over a hole of that size, each by itself, before a wall at y = 0
 forge.chest((w, d, h)=(.84, .5, .34))  of such boards, bound in iron, on runners, its front to -Y (Wood Iron Brass)  lid= round flat  rise= of it  bands=3  boards= high
   lock= padlock pin key none  handles=True  open=0 (180)  thick= worn= broken= head= seed=  only="body" | "lid": the lid's bone at (0, d/2, .028 + h)
 forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a guard, a rail (Iron), its ends joined to the surface of `on`: an eye with the wire hooked through,

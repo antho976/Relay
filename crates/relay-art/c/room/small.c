@@ -14,6 +14,8 @@ D3 trinket_usual(Text kind) {
     else if (IS(kind, "chains")) return d3(0.90, 0.10, 1.00);
     else if (IS(kind, "tank")) return d3(0.90, 0.90, 2.30);
     else if (IS(kind, "monitor")) return d3(0.80, 0.50, 0.50);
+    else if (IS(kind, "web")) return d3(0.90, 0.10, 0.90);
+    else if (IS(kind, "cobweb")) return d3(0.70, 0.70, 0.60);
     else return d3(1.60, 1.60, 0.05);
 }
 static D3s line(double v, size_t n, double x, double to, Curve z, Shop *s) {
@@ -298,7 +300,8 @@ void trinket_things(Shop *s, const RRoomPiece *p) {
     double w = p->size.c[0], d = p->size.c[1], h = p->size.c[2];
     bool old = IS(p->style, "medieval");
     Text st = p->style;
-    if (IS(p->kind, "banner")) {
+    if (IS(p->kind, "web") || IS(p->kind, "cobweb")) web_hang(s, p);
+    else if (IS(p->kind, "banner")) {
         // A cloth on a pole before a wall at y = 0, its foot at z = 0 cut to two tails.
         double x = w / 2.;
         bool sci = IS(st, "modern") || IS(st, "scifi");

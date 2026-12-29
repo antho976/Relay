@@ -20,6 +20,13 @@
 
 static const char *const SAID[] = {
 #include "room/said.h"
+// Made here first.
+"Piece { what: \"kitchen\", kind: \"run\", style: \"worn\", size: [0.7, 0.68, 1.9], n: 0, open: 0.9, fill: 0.9, age: 0.9, seed: 3, with: [\"fridge\"], only: All, detail: 0 }",
+"Piece { what: \"kitchen\", kind: \"run\", style: \"scifi\", size: [0.7, 0.68, 1.9], n: 0, open: 0.0, fill: 0.5, age: 0.1, seed: 8, with: [\"fridge\"], only: Mover(0), detail: 0 }",
+"Piece { what: \"things\", kind: \"web\", style: \"worn\", size: [1.2, 0.02, 1.5], n: 0, open: 0.0, fill: 0.8, age: 0.8, seed: 2, with: [], only: All, detail: 0 }",
+"Piece { what: \"things\", kind: \"cobweb\", style: \"worn\", size: [0.7, 0.7, 0.7], n: 0, open: 0.0, fill: 0.6, age: 0.6, seed: 5, with: [], only: All, detail: 0 }",
+"Piece { what: \"wall\", kind: \"solid\", style: \"worn\", size: [3.0, 0.2, 2.8], n: 0, open: 0.0, fill: 0.6, age: 0.9, seed: 4, with: [\"papered\"], only: All, detail: 0 }",
+"Piece { what: \"wall\", kind: \"solid\", style: \"modern\", size: [2.0, 0.2, 2.6], n: 0, open: 0.0, fill: 0.6, age: 0.1, seed: 4, with: [\"papered\"], only: All, detail: 0 }",
 };
 enum { MANY = sizeof SAID / sizeof *SAID };
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -179,9 +186,37 @@ static void laid(void) {
     printf("a cushion on its lid, %zu parts of books, the largest %zu of %zu faces, %zu coats of paint\n", parts, largest, all, coats.n);
     mem_close(&m);
 }
+/// What an abandoned house has: every fridge has an inside, and nothing of it, of a web or of old paper goes on where there is nothing to hold it.
+static void haunted(void) {
+    size_t many = 0, wrong = 0;
+    for (uint64_t seed = 1; seed < 7; seed++) for (size_t s = 0; s < COUNT(STYLES); s++) for (int k = 0; k < 4; k++) {
+        static const char *const KINDS[] = {"run", "solid", "web", "cobweb"}; static const D3 SIZES[] = {{{0.7, 0.68, 1.9}}, {{3., 0.2, 2.8}}, {{1.4, 0.02, 0.9}}, {{0.8, 0.6, 0.7}}};
+        if (k == 0 && s == 0) continue;                                         // a medieval larder is no fridge
+        Mem m; mem_open(&m); RoomWhole w; RTexts with = {0};
+        if (k < 2) PUSH(&m, with, recipe_words(k ? "papered" : "fridge"));
+        RRoomPiece p = {.what = recipe_words(k == 0 ? "kitchen" : k == 1 ? "wall" : "things"), .kind = recipe_words(KINDS[k]), .style = recipe_words(STYLES[s]), .size = SIZES[k], .open = (double)(seed % 3) * 0.45, .fill = 0.9, .age = (double)seed / 6., .seed = seed, .with = with, .only = {.is = SHOP_ONLY_ALL}};
+        if (room_split(&m, &p, &w)) give_up("something of a haunted house is refused");
+        Lying lie = {0}; Mesh all = all_of(&m, &p, &w, &lie); D3 lo = d3(9., 9., 9.), hi = d3(-9., -9., -9.); bool lined = false, hangs = false;
+        for (size_t i = 0; i < w.parts.n; i++) { lined |= !strcmp(w.parts.p[i].mat, "Liner"); hangs |= !strcmp(w.parts.p[i].mat, "Paperback"); }
+        for (size_t i = 0; i < lie.n; i++) for (int c = 0; c < 3; c++) { lo.c[c] = least(lo.c[c], lie.p[i].lo.c[c]); hi.c[c] = most(hi.c[c], lie.p[i].hi.c[c]); }
+        if (k == 0) {
+            if (!lined) give_up("a fridge has no inside");
+            BuiltLooks l = built_looks(&m, &all); const Ids *part = &mesh_layer(&all, "part")->data.u32;
+            for (size_t j = 0; j < l.n; j++) if (!strcmp(l.p[j].check, "floats")) { const Lies *o = &AT(lie, AT(*part, l.p[j].face)); wrong++; fprintf(stderr, "%s fridge %llu: %s, %s at %.3f %.3f %.3f to %.3f %.3f %.3f\n", STYLES[s], (unsigned long long)seed, l.p[j].message, o->mat, o->lo.c[0], o->lo.c[1], o->lo.c[2], o->hi.c[0], o->hi.c[1], o->hi.c[2]); }
+        } else if (k == 1) {
+            if (p.age < 0.35 ? hangs : p.age > 0.99 && !hangs) { fprintf(stderr, "%s, age %.2f\n", STYLES[s], p.age); give_up("paper hangs off a new wall, or none off an old one"); }
+            if (lo.c[2] < -1e-3 || hi.c[2] > 2.8 + 1e-3 || lo.c[0] < -1.5 - 0.01 - 1.5 || hi.c[0] - lo.c[0] > 3. + 0.01) { fprintf(stderr, "%s %llu: %.3f to %.3f, %.3f to %.3f\n", STYLES[s], (unsigned long long)seed, lo.c[0], hi.c[0], lo.c[2], hi.c[2]); give_up("paper goes past its wall"); }
+        } else if (k == 2) {
+            if (lo.c[0] < -0.71 || hi.c[0] > 0.71 || lo.c[2] < -0.01 || hi.c[2] > 0.91) give_up("a web goes past its opening");
+        } else if (lo.c[0] < -0.02 || hi.c[1] > 0.02 || hi.c[2] > 0.02) { fprintf(stderr, "%s %llu: x from %.3f, y to %.3f, z to %.3f\n", STYLES[s], (unsigned long long)seed, lo.c[0], hi.c[1], hi.c[2]); give_up("a cobweb goes into the wall"); }
+        many++; mem_close(&m);
+    }
+    if (wrong) give_up("something in a fridge hangs in the air");
+    printf("%zu of a haunted house: fridges with an inside, paper, webs\n", many);
+}
 static void joined(void) {
     size_t many = 0, wrong = 0;
-    laid();
+    laid(); haunted();
     for (size_t i = 0; i < COUNT(SORTS); i++) for (size_t s = 0; s < COUNT(STYLES); s++) for (const char *k = SORTS[i].kinds; *k;) {
         size_t n = strcspn(k, " "); Mem m; mem_open(&m); RRoomPiece p = usual_piece(&SORTS[i], (Text){k, n}, STYLES[s], 1); RoomWhole w;
         if (room_split(&m, &p, &w)) give_up("a usual piece is refused");

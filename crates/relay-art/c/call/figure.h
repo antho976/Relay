@@ -67,6 +67,8 @@ RReal6Bools call_drawn(Star *s, const RFigureRecipe *f, const RTexts *places, bo
 RReal6BoolsList call_body_lines(Star *s, const RFigureRecipe *f, Val v, bool round, const char *what);
 extern const char *const call_LAID[14], *const call_CORD[7];
 void call_panel(RFigureRecipe *f, Bound *b, RSpan at), call_cord(RFigureRecipe *f, Bound *b, RSpan at);
+extern const char *const call_BANDAGE[7];
+void call_bandage(RFigureRecipe *f, Bound *b, RSpan at);         // bind.c
 
 // ---- person.c
 extern const char *const call_HUMAN[20];
@@ -90,7 +92,7 @@ Text call_garb_kind(const RShape *of);                                      // e
 
 // ---- what each gives a clip
 /// The calls of acts.c and roams.c on a clip, which clip.c lists.
-#define CALL_ON_CLIP(X) X(stance) X(idle) X(look) X(strike) X(block) X(dodge) X(jump) X(hurt) X(fall) X(gesture) X(overlap) X(arcs) X(exaggerate) X(alive) X(beat) X(ease) X(copy) X(blend) X(then) X(grip) X(hand) \
+#define CALL_ON_CLIP(X) X(stance) X(idle) X(look) X(strike) X(block) X(dodge) X(jump) X(hurt) X(fall) X(gesture) X(overlap) X(arcs) X(exaggerate) X(alive) X(beat) X(ease) X(jerk) X(copy) X(blend) X(then) X(grip) X(hand) \
     X(express) X(say) X(hears) X(capture) X(blink) X(eyes) X(cue) X(stairs) X(climb) X(swim) X(fly)
 #define X(name) Val call_act_##name(CALL_ARGS);
 CALL_ON_CLIP(X)

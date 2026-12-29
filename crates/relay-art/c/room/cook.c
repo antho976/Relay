@@ -182,21 +182,105 @@ static void tap(Shop *s, const RRoomPiece *p, double top) {
     }
 }
 static double fridge_1(const void *of_, double t) { (void)of_; return 0.0095 + 0.004 * sin(PI64 * t); }
+/// What was left in it, on a shelf from x0 to x1 at `z` with `up` of room: tins, bottles, jars, cartons and a dish of something. Draws from a cup
+/// of its own, so that the kitchen round it is the same whether there is food in it or not.
+static void left_overs(Shop *s, Rolls *d, const RRoomPiece *p, double x0, double x1, double y, double z, double up) {
+    if (s->w.level > 1) return;
+    bool sci = IS(p->style, "scifi"), rot = p->age > 0.55; const char *tin = IS(p->style, "worn") ? "Tin" : "Steel";
+    for (double x = x0 + 0.045; x < x1 - 0.045; ) {
+        double roll = NEXT(*d), r = FROM(*d, 0.030, 0.040), deep = FROM(*d, -0.05, 0.10); size_t which = rolls_below(d, sci ? 3 : 5);
+        if (roll > p->fill) { x += 0.075; continue; }
+        double wide = which == 4 ? 0.105 : which == 3 ? 0.042 : r;
+        if (x + wide > x1) break;
+        x += wide - 0.03;
+        ON(s, xf_at(d3(x, y + (which == 4 ? 0. : deep), z + 0.0004), d3(0., 0., 40. * (roll - 0.3)))) {
+            if (which == 0) {
+                double h = least(0.105, up * 0.8);
+                joiner_turned(s, tin, ALL_OF(d2(r - 0.001, 0.), d2(r, 0.002), d2(r, h * 0.33), d2(r - 0.0012, h * 0.36), d2(r, h * 0.39), d2(r, h * 0.62), d2(r - 0.0012, h * 0.65), d2(r, h * 0.68), d2(r, h - 0.002), d2(r - 0.002, h), d2(r - 0.004, h - 0.003)), 26);
+            } else if (which == 1 && up > 0.16) {
+                double k = least(up / 0.31, 1.);
+                joiner_turned(s, "Bottle", ALL_OF(d2(0.030, 0.), d2(0.034, 0.004), d2(0.034, 0.165 * k), d2(0.030, 0.19 * k), d2(0.014, 0.225 * k), d2(0.013, 0.27 * k)), 24);
+                joiner_turned(s, tin, ALL_OF(d2(0.0145, 0.258 * k), d2(0.0150, 0.260 * k), d2(0.0150, 0.274 * k), d2(0.0135, 0.277 * k)), 18);
+            } else if (which <= 2) {
+                double h = least(0.12, up * 0.7);
+                joiner_turned(s, sci ? "Liquid" : rot ? "Rot" : "Broth", ALL_OF(d2(r - 0.004, 0.003), d2(r - 0.0035, h * 0.60), d2(r - 0.009, h * 0.62)), 24);
+                joiner_turned(s, "Glass", ALL_OF(d2(r - 0.002, 0.), d2(r, 0.003), d2(r, h * 0.80), d2(r - 0.006, h * 0.90), d2(r - 0.006, h)), 26);
+                joiner_turned(s, tin, ALL_OF(d2(r - 0.004, h * 0.90), d2(r - 0.003, h * 0.905), d2(r - 0.003, h * 1.02), d2(r - 0.005, h * 1.03)), 22);
+            } else if (which == 3) {
+                double h = least(0.20, up * 0.72);
+                joiner_soft_box(s, "Print", d3(-0.036, -0.036, -0.0012), d3(0.036, 0.036, h), 0.002, 0.001);
+                joiner_board(s, "Print", d3(-0.036, -0.004, h - 0.001), d3(0.036, 0.004, h + 0.024));
+            } else {
+                trinket_pot(s, "Ceramic", d3(0., 0., 0.), ALL_OF(d2(0.055, 0.), d2(0.058, 0.004), d2(0.075, 0.012), d2(0.10, 0.026), d2(0.104, 0.030)), 0.005, 30);
+                if (rot) joiner_turned(s, "Rot", ALL_OF(d2(0.080, 0.016), d2(0.078, 0.034), d2(0.066, 0.050), d2(0.048, 0.058), d2(0.030, 0.056), d2(0.012, 0.064)), 26);
+                else trinket_loaf(s, d3(0., 0., 0.0055), 0.075, 0.036, 20.);
+            }
+        }
+        x += wide + 0.042;
+    }
+}
+/// The hollow behind the doors: a lining, shelves of glass or wire, a drawer at the bottom of the cold half, a lamp that no longer burns.
+static void fridge_in(Shop *s, const RRoomPiece *p, Rolls *d, double x, double y0, double y1, double z0, double z1, bool ice) {
+    bool sci = IS(p->style, "scifi"), worn = IS(p->style, "worn");
+    double t = 0.004;
+    joiner_board(s, "Liner", d3(-x, y1 - t, z0), d3(x, y1, z1));
+    for (double e = -1.; e < 2.; e += 2.) joiner_board(s, "Liner", d3(e < 0. ? -x : x - t, y0, z0), d3(e < 0. ? -x + t : x, y1 - t, z1));
+    joiner_board(s, "Liner", d3(-x + t, y0, z0), d3(x - t, y1 - t, z0 + t));
+    joiner_board(s, "Liner", d3(-x + t, y0, z1 - t), d3(x - t, y1 - t, z1));
+    double low = z0 + t, ym = (y0 + y1) / 2.;
+    if (!ice) {
+        // The drawer for what is green.
+        double q = low + 0.17;
+        joiner_board(s, "Liner", d3(-x + 0.012, y0 + 0.035, low + 0.004), d3(x - 0.012, y0 + 0.047, q));
+        joiner_soft_box(s, sci ? "Steel" : "Dark", d3(-0.07, y0 + 0.022, q - 0.045), d3(0.07, y0 + 0.036, q - 0.030), 0.003, 0.002);
+        low = q + 0.012;
+        joiner_soft_box(s, "Frosted", d3(-0.05, ym - 0.05, z1 - 0.030), d3(0.05, ym + 0.05, z1 - t), 0.004, 0.002);
+    }
+    size_t n = upper_n(many_of(round((z1 - low) / (ice ? 0.26 : 0.29))), 1);
+    double step = (z1 - low - 0.02) / (double)n;
+    for (size_t i = 0; i < n; i++) {
+        double z = low + step * (double)i;
+        if (i > 0 || !ice) {
+            if (worn || ice) {
+                // Wire: a rail in front and behind and what lies across them.
+                for (double e = 0.; e < 2.; e += 1.) { double y = e > 0. ? y1 - 0.03 : y0 + 0.045; joiner_bar(s, "Steel", ALL3(d3(-x + t, y, z), d3(0., y, z), d3(x - t, y, z)), 0.0032, 8); }
+                size_t c = s->w.level > 0 ? 7 : 15;
+                for (size_t j = 0; j < c; j++) { double u = (-x + 0.03) + (2. * x - 0.06) * (double)j / (double)(c - 1); joiner_bar(s, "Steel", ALL3(d3(u, y0 + 0.045, z + 0.0045), d3(u, ym, z + 0.0045), d3(u, y1 - 0.03, z + 0.0045)), 0.0017, 6); }
+            } else {
+                joiner_board(s, "Frosted", d3(-x + t + 0.002, y0 + 0.045, z), d3(x - t - 0.002, y1 - 0.02, z + 0.005));
+                joiner_soft_box(s, "Steel", d3(-x + t + 0.001, y0 + 0.036, z - 0.003), d3(x - t - 0.001, y0 + 0.046, z + 0.009), 0.002, 0.001);
+            }
+        }
+        if (p->fill > 0.) left_overs(s, d, p, -x + 0.02, x - 0.02, ym - 0.015, z + (i > 0 || !ice ? 0.0065 : 0.), step - 0.03);
+    }
+}
 static void fridge(Shop *s, const RRoomPiece *p, size_t k, double w) {
     double x = w / 2. - 0.004;
     const char *m_;
     double r;
-    if (IS(p->style, "worn")) { m_ = "Enamel"; r = 0.07; } else if (IS(p->style, "scifi")) { m_ = "Panel"; r = 0.02; } else { m_ = "Steel"; r = 0.004; }
+    if (IS(p->style, "worn")) { m_ = "Enamel"; r = 0.07; } else if (IS(p->style, "scifi")) { m_ = "Panel"; r = 0.02; } else { m_ = "Steel"; r = 0.006; }
     double h = IS(p->style, "worn") ? 1.45 : 2.0;
     double f = -0.31;
     joiner_soft_box(s, "Dark", d3(-x + 0.02, f + 0.09, 0.), d3(x - 0.02, 0.28, 0.07), 0.002, 0.002);
     D2s o = joiner_rr(s->w.m, 2. * x, h - 0.06, r, shop_seg(s, 8));
-    ON(s, xf_at(d3(0., 0., 0.06 + (h - 0.06) / 2.), d3(90., 0., 0.))) joiner_plate(s, m_, o, -0.31, -f - 0.055, 0.004, 0.004);
+    ON(s, xf_at(d3(0., 0., 0.06 + (h - 0.06) / 2.), d3(90., 0., 0.))) {
+        D2s in = joiner_rr(s->w.m, 2. * x - 0.084, h - 0.06 - 0.084, most(r - 0.042, 0.002), shop_seg(s, 8));
+        joiner_plate(s, m_, o, -0.31, -0.265, 0.004, 0.);
+        joiner_tube_flat(s, m_, o, in, -0.265, -f - 0.055);
+    }
     double split = IS(p->style, "worn") ? 0. : 0.72;
+    Rolls food = rolls_new(p->seed, 0x5200 + k);
+    if (split > 0.) {
+        joiner_board(s, m_, d3(-x + 0.03, f + 0.056, split - 0.022), d3(x - 0.03, 0.27, split + 0.022));
+        fridge_in(s, p, &food, x - 0.042, f + 0.057, 0.265, 0.102, split - 0.022, true);
+    }
+    fridge_in(s, p, &food, x - 0.042, f + 0.057, 0.265, split > 0. ? split + 0.022 : 0.102, h - 0.042, false);
     const struct { const char *f0; double f1, f2; } all1[2] = {{split > 0. ? "Freezer" : "Fridge", split > 0. ? 0.062 : 0.064, split > 0. ? split - 0.003 : h - 0.002}, {"Fridge", split + 0.003, h - 0.002}};
     for (size_t i2 = 0; i2 < (split > 0. ? 2 : 1); i2++) {
         const char *name = all1[i2].f0;
         double z0 = all1[i2].f1, z1 = all1[i2].f2;
+        // The hinges it turns on, one near each end.
+        for (double e = 0.; e < 2.; e += 1.) { double at = e > 0. ? z1 - 0.13 : z0 + 0.09; joiner_bar(s, "Steel", ALL3(d3(-x + 0.004, f + 0.05, at), d3(-x + 0.004, f + 0.05, at + 0.02), d3(-x + 0.004, f + 0.05, at + 0.04)), 0.0115, 10); }
         ShopMover mv = {.name = joiner_say(s->w.m, "%s%zu", name, k + 1), .at = d3(-x, f + 0.05, z0), .axis = d3(0., 0., -1.), .slides = false, .most = 110.};
         MOVES(s, mv) {
             D2s o2 = IS(p->style, "scifi") ? joiner_cut8(s->w.m, 2. * x, z1 - z0, 0.03) : joiner_rr(s->w.m, 2. * x, z1 - z0, r, shop_seg(s, 8));

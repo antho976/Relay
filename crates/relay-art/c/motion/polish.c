@@ -363,7 +363,15 @@ void polish_again(Mem *m, Clip *c, double seconds, AgainAsk at) {
         Prop o = old.props.p[k];
         Pose was = o.at;
         o.at = (Pose){0};
-        for (size_t i = 0; i < n; i++) if (from.p[i] < was.n) PUSH(m, o.at, was.p[from.p[i]]);
+        for (size_t i = 0; was.n && i < n; i++) PUSH(m, o.at, was.p[from.p[i] < was.n ? from.p[i] : was.n - 1]);
+        // How much an arm is led to it is told for each frame too.
+        o.led = (PropLeds){0};
+        for (size_t q = 0; q < old.props.p[k].led.n; q++) {
+            PropLed l = old.props.p[k].led.p[q]; const Floats by = l.by;
+            l.by = (Floats){0};
+            for (size_t i = 0; i < n; i++) PUSH(m, l.by, from.p[i] < by.n ? by.p[from.p[i]] : 0.f);
+            PUSH(m, o.led, l);
+        }
         PUSH(m, c->props, o);
     }
     for (size_t k = 0; k < old.events.n; k++) {
@@ -419,6 +427,76 @@ static void slowed(Making *k, Mem *mem, Clip *c) {
     double whole_ = (double)clip_length(c), much = clamp01(p->much);
     Slowed s = {p->start, p->end.is ? p->end.v : whole_, strcmp(how, "both") ? 0.65 * much : much, !strcmp(how, "in") ? 0 : !strcmp(how, "out") ? 1 : 2};
     polish_again(mem, c, whole_, (AgainAsk){&s, slowed_at});
+}
+
+/// Stands nearly still, is somewhere else in a tenth of a second, and stands again. `at`: when one ends and the next begins; `waits`: for how much of it.
+typedef struct { const double *at; const float *waits; size_t n; double much; } Jerked;
+static double jerked_at(const void *of, double u) {
+    const Jerked *s = of; size_t i = 0;
+    while (i + 1 < s->n && u >= s->at[i + 1]) i++;
+    if (i + 1 >= s->n || u < s->at[0]) return u;
+    const double long_ = s->at[i + 1] - s->at[i], x = (u - s->at[i]) / long_, w = (double)s->waits[i], y = x < w ? x * CREEP_ : w * CREEP_ + (1. - w * CREEP_) * ease((x - w) / (1. - w));
+    return u + (s->at[i] + long_ * y - u) * least(s->much, 1.);
+}
+/// Whether its feet step under it, or it goes somewhere.
+static bool it_walks(Making *k, const Clip *c) {
+    V3 lo[2] = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(FLT_MAX, FLT_MAX, FLT_MAX)}, hi[2] = {v3(-FLT_MAX, -FLT_MAX, -FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)}; const Ats feet = motion_feet(k->m, k->f);
+    if (!feet.n) return false;
+    for (size_t n = 0; n < c->frames.n; n++) {
+        const Pose at = rig_where(k->m, k->f, c->frames.p[n]);
+        for (int q = 0; q < 2; q++) { V3 p = AT(at, q ? feet.p[0] : AT(k->f->joints, feet.p[0]).parent != NO_BONE && at.n > 1 ? 1 : 0).t; lo[q] = lower(lo[q], p); hi[q] = upper(hi[q], p); }
+    }
+    const V3 body = sub(hi[0], lo[0]), foot = sub(hi[1], lo[1]);
+    const float goes = hypotf(body.c[0], body.c[1]);
+    return goes > 0.3f * k->scale || hypotf(foot.c[0], foot.c[1]) > 0.12f * k->scale + 2.f * goes;
+}
+/// What is not right with a body: it goes by fits and starts, and its head is thrown aside at some of them.
+static bool jerked(Making *k, Mem *mem, Clip *c, const char **why) {
+    static const struct { const char *bone; float far; } THROWN[] = {{"head", 24.f}, {"neck_01", 9.f}, {"spine_03", 6.f}, {"upperarm_l", 9.f}, {"upperarm_r", 9.f}, {"lowerarm_l", 14.f}, {"lowerarm_r", 14.f}};
+    const RPolish *p = k->p; const double whole_ = (double)clip_length(c), z = p->end.is ? least(p->end.v, whole_) : whole_, every = most(p->seconds, 0.05); Chance d = chance_new(p->seed); Reals at = {0}; Floats waits = {0};
+    // Stretches of no one length that end with it, so that a loop still closes.
+    double t = p->start;
+    PUSH(k->m, at, t);
+    while (z - t > every * 1.5) { t += every * (double)(0.55f + 0.9f * chance_roll(&d)); PUSH(k->m, at, t); }
+    if (z > t) PUSH(k->m, at, z);
+    for (size_t i = 0; i + 1 < at.n; i++) { double long_ = at.p[i + 1] - at.p[i], snap = 0.10 + 0.05 * (double)chance_roll(&d); PUSH(k->m, waits, (float)within(1. - snap / long_, 0.2, 0.95)); }
+    const Jerked s = {at.p, waits.p, at.n, p->much}; const Clip was = *c; const bool walks = it_walks(k, c);
+    polish_again(mem, c, whole_, (AgainAsk){&s, jerked_at});
+    if (walks) {
+        // A game moves it evenly over the ground, and its feet stand still on that: its hips and legs go on as they went, what they carry does not.
+        static const char *const LEGS[] = {"root", "pelvis", "thigh", "scapula"}; Flags legs = {0};
+        for (size_t j = 0; j < k->plain.n; j++) {
+            const size_t up = k->f->joints.p[j].parent; bool is = up != NO_BONE && up < j && legs.p[up] && strcmp(k->plain.p[up], "pelvis") && strcmp(k->plain.p[up], "root");
+            for (size_t q = 0; q < sizeof LEGS / sizeof *LEGS; q++) is |= !strncmp(k->plain.p[j], LEGS[q], strlen(LEGS[q]));
+            PUSH(k->m, legs, is);
+            for (size_t n = 0; is && n < c->frames.n && n < was.frames.n; n++) AT(c->frames.p[n], j) = AT(was.frames.p[n], j);
+        }
+        c->events = was.events; c->free = was.free; c->roam = was.roam; c->tossed = was.tossed; c->lap = was.lap;
+    }
+    Ats bones = {0};
+    if (!all_named(k, &bones, why)) return false;
+    for (size_t q = 0; q < sizeof THROWN / sizeof *THROWN; q++) for (size_t j = 0; j < k->plain.n; j++) {
+        bool asked = !bones.n;
+        for (size_t i = 0; i < bones.n; i++) asked |= bones.p[i] == j;
+        if (strcmp(k->plain.p[j], THROWN[q].bone) || !asked) continue;
+        for (size_t i = 0; i + 1 < at.n; i++) {
+            const float turn = chance_roll(&d), nod = chance_roll(&d), lean = chance_roll(&d), is = chance_roll(&d), far = THROWN[q].far * (float)p->much * PIf / 180.f;
+            // Now and then only: thrown over in a tenth of a second, and slower back.
+            if (is > (q ? 0.35f : 0.6f)) continue;
+            const V3 to = mul(v3(0.5f * (nod - 0.35f), lean - 0.5f, turn - 0.5f), 2.f * far);
+            const double hit = at.p[i] + (at.p[i + 1] - at.p[i]) * (double)waits.p[i];
+            for (size_t n = 0; n < c->frames.n; n++) {
+                const double u = ((double)n / (double)c->fps - hit) / 0.10, by = u < 0. ? 0. : u < 1. ? ease(u) : exp(-(u - 1.) * 0.45), last = c->looped ? ease((whole_ - (double)n / (double)c->fps) / 0.12) : 1.;
+                if (by * last < 1e-3) continue;
+                Trs *b = &AT(c->frames.p[n], j);
+                b->r = quat_norm(quat_mul(unarrow(mul(to, (float)(by * last))), b->r));
+            }
+        }
+    }
+    JsonPairs did = {0};
+    member_tell(mem, &did, "jerks", member_whole(mem, at.n - 1));
+    member_did(mem, c, "jerk", limb_object(did));
+    return true;
 }
 
 // ---- of other clips
@@ -691,6 +769,21 @@ static bool then(Making *k_, Mem *mem, Clip *c, const char **why) {
     for (size_t i = 0; i < base; i++) PUSH(mem, frames, c->frames.p[i]);
     for (size_t i = 0; i < moves.n; i++) PUSH(mem, frames, moves.p[i]);
     c->frames = frames;
+    // The clip that follows says nothing of what was held in this one: it lies where it was left, and no arm goes there.
+    Props props = {0};
+    for (size_t i = 0; i < c->props.n; i++) {
+        Prop o = c->props.p[i]; const PropLeds leds = o.led;
+        o.at = member_copy(mem, o.at); o.led = (PropLeds){0};
+        while (o.at.n && o.at.n < frames.n) { const Trs left = o.at.p[o.at.n - 1]; PUSH(mem, o.at, left); }
+        for (size_t q = 0; q < leds.n; q++) {
+            PropLed l = leds.p[q]; const Floats by = l.by;
+            l.by = (Floats){0};
+            for (size_t n = 0; n < frames.n; n++) PUSH(mem, l.by, n < by.n ? by.p[n] : 0.f);
+            PUSH(mem, o.led, l);
+        }
+        PUSH(mem, props, o);
+    }
+    c->props = props;
     for (size_t side = 0; side < 2; side++) {
         const Free *a = NULL, *b = NULL;
         for (size_t i = c->free.n; i-- > 0;) if (c->free.p[i].side == side) a = &c->free.p[i];
@@ -745,6 +838,7 @@ static bool applied(Making *k, Mem *mem, Clip *c, const char **why) {
     case POLISH_HOW_ALIVE: alive(k, c); break;
     case POLISH_HOW_BEAT: return beat(k, mem, c, why);
     case POLISH_HOW_EASE: slowed(k, mem, c); return true;
+    case POLISH_HOW_JERK: if (!jerked(k, mem, c, why)) return false; break;
     case POLISH_HOW_COPY: if (!copied(k, c, why)) return false; break;
     case POLISH_HOW_THEN: if (!then(k, mem, c, why)) return false; break;
     case POLISH_HOW_CUE: {

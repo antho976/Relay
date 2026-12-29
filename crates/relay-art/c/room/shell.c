@@ -209,6 +209,39 @@ static double wall_y(const void *of, double x, double z) {
 }
 static double wall_4(const void *of_, double none0, double none1) { (void)of_; (void)none1; (void)none0; return 0.; }
 static double wall_5(const void *of_, double none0, double none1) { (void)of_; (void)none1; (void)none0; return 0.; }
+/// Where paper came off a wall: as wide as a length of it, its sides straight, torn across above and below.
+struct torn { Rect r; uint32_t sd; };
+static double torn_at(const void *of_, double x, double z) {
+    const struct torn *o = of_; const double e = 0.05 * n2(x, z, 0.09, 57 + o->sd) + 0.018 * n2(x, z, 0.021, 58 + o->sd);
+    return least(least(x - o->r.c[0], o->r.c[1] - x) + 0.15 * e, least(z - o->r.c[2], o->r.c[3] - z) + e);
+}
+static double wall_bare(const void *of_, double none0, double none1) { (void)of_; (void)none1; (void)none0; return -0.0012; }
+/// Old paper has let go of the wall in places: bare plaster, and the length that was there hangs down from where it still holds, its back out.
+static void peeled(Shop *s, const RRoomPiece *p, double l, double h, MaybeRect hole) {
+    const double wide = 0.53, age = p->age; Rolls d = rolls_new(p->seed, 0x9a9e);
+    for (size_t i = 0; (double)i * wide < l - 0.1; i++) {
+        const double roll = NEXT(d), drop = FROM(d, 0.35, 1.15), top = FROM(d, 0.05, 0.75), part = FROM(d, 0.35, 1.), lean_ = FROM(d, -0.12, 0.12), out = FROM(d, 0.05, 0.12);
+        if (roll > (age - 0.35) * 1.25) continue;
+        const double x0 = (double)i * wide, x1 = least(x0 + wide * part, l), z1 = h - top * (h - 1.6), z0 = z1 - drop;
+        if (x1 - x0 < 0.12 || (hole.is && x1 > hole.it.c[0] - 0.05 && x0 < hole.it.c[1] + 0.05 && z1 > hole.it.c[2] && z0 - drop < hole.it.c[3])) continue;
+        // At an end of the wall it leans in, not past it.
+        const double lean = x0 < 0.1 ? fabs(lean_) : x1 > l - 0.1 ? -fabs(lean_) : lean_;
+        const struct torn off = {rect(x0 + 0.002, x1 - 0.002, z0 - 0.02, z1), (uint32_t)(p->seed % 1000) + (uint32_t)i};
+        joiner_sheet(s, "Bare", rect(x0 + 0.002, x1 - 0.002, z0 - 0.02, z1), 0.03, 0., (Field){wall_bare, NULL}, (Field){torn_at, &off});
+        // Out from the wall over a bend, and down as far as it is long, its end curling in.
+        const size_t nu = shop_seg(s, 8), nv = shop_seg(s, 26); D3Rows rows = {0};
+        for (size_t j = 0; j <= nv; j++) {
+            const double t = (double)j / (double)nv, a = least(t * drop / out, PI64 * 0.94), rest = most(t * drop - out * PI64 * 0.94, 0.); D3s row = {0};
+            const double y = -0.002 - out * (1. - cos(a)) * 0.5 - 0.10 * rest + 0.35 * rest * rest, z = z0 + out * sin(a) * 0.5 - rest;
+            for (size_t k = 0; k <= nu; k++) {
+                const double u = (double)k / (double)nu, e = t > 0.8 ? (t - 0.8) * 0.35 * n2(u * 0.5, 0., 0.10, off.sd + 9) : 0.;
+                PUSH(s->w.m, row, d3(x0 + (x1 - x0) * u + lean * t * t * drop, least(y - 0.03 * t * (u - 0.5) * (u - 0.5) * 4., -0.003), z + e));
+            }
+            PUSH(s->w.m, rows, row);
+        }
+        joiner_sheet_of(s, "Paperback", rows);
+    }
+}
 static void wall_m(Shop *s, D2 lo, D2 hi) { joiner_block(s, "Skirt", d3(lo.c[0], -0.011, lo.c[1]), d3(hi.c[0], 0.002, hi.c[1]), CUT(0.006, 0., 0., 0, 0.)); }
 void bare_wall(Shop *s, const RRoomPiece *p) {
     double l = p->size.c[0], t = p->size.c[1], h = p->size.c[2];
@@ -376,8 +409,9 @@ void bare_wall(Shop *s, const RRoomPiece *p) {
     } else {
         for (size_t i43 = 0; i43 < of.n; i43++) {
             Rect r = of.p[i43];
-            joiner_sheet(s, "Plaster", r, s->w.level == 0 ? 0.5 : 2., 0., (Field){wall_5, NULL}, (Field){0});
+            joiner_sheet(s, IS(made, "papered") ? "Wallpaper" : "Plaster", r, s->w.level == 0 ? 0.5 : 2., 0., (Field){wall_5, NULL}, (Field){0});
         }
+        if (IS(made, "papered")) peeled(s, p, l, h, o);
         Rects all44 = band(s->w.m, of, 0., 0.02);
         for (size_t i45 = 0; i45 < all44.n; i45++) {
             Rect r = all44.p[i45];

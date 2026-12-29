@@ -214,20 +214,22 @@ CALL(forge_quiver) {
 // ---- boards
 CALL(forge_boards) {
     UNUSED_;
-    OPTIONS(b, "boards", 1, "size", "thick", "many", "along", "gap", "battens", "worn", "broken", "head", "seed");
+    OPTIONS(b, "boards", 1, "size", "thick", "many", "along", "gap", "battens", "worn", "broken", "head", "seed", "crooked");
     RWoodBoards o = {0}; D2 size = vec2(s, got(&b, "size"), WHAT("size"));
     if (BAD) return WRONG_;
     o.wide = size.c[0]; o.tall = size.c[1];
     if (!among(o.wide, 0.02, 12.) || !among(o.tall, 0.02, 12.)) star_fail(s, "%s is (wide, tall) in metres, each from 0.02 to 12, not (%g, %g)", WHAT("size"), o.wide, o.tall);
     o.upright = IS(ONE("along", "x", "x", "z"), "z");
-    double across = o.upright ? o.wide : o.tall; uint32_t usual = to_whole(round(across / 0.13));
+    const double crooked = o.crooked = WITHIN("crooked", 0., 0., 1.);
+    double across = o.upright ? o.wide : o.tall; uint32_t usual = to_whole(round(across / (crooked > 0. ? 0.24 : 0.13)));
     o.many = count(&b, "many", usual ? usual : 1, 1);
     o.battens = count(&b, "battens", 0, 0);
     if ((uint64_t)o.many + o.battens > 120) star_fail(s, "%s and battens are at most %i boards together, not %i", WHAT("many"), (int64_t)120, (int64_t)(uint32_t)(o.many + o.battens));
     if (BAD) return WRONG_;
+    if (crooked > 0. && (o.battens || has(&b, "gap"))) STOP("%s is for boards nailed over a hole, each by itself: battens= and gap= are of boards that lie side by side", WHAT("crooked"));
     double each = across / (double)o.many;
     if (each < 0.012) star_fail(s, "%s leaves boards of %s mm: fewer of them", WHAT("many"), call_say(s, "%.0f", each * 1000.));
-    o.thick = WITHIN("thick", within(each * 0.2, 0.006, 0.04), 0.003, 0.3);
+    o.thick = WITHIN("thick", within(each * (crooked > 0. ? 0.1 : 0.2), 0.006, 0.04), 0.003, 0.3);
     o.gap = WITHIN("gap", 0.0015, 0., 0.1);
     o.worn = WITHIN("worn", 0.45, 0., 1.);
     o.broken = WITHIN("broken", 0., 0., 1.);

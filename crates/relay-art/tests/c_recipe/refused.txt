@@ -319,7 +319,7 @@ room.shelf("modern", fill=50) # shelf() `fill` is from 0 to 1, not 50 || 50 % is
 room.cupboard("modern", open=90) # cupboard() `open` is from 0 to 1, not 90 || 90 % is 0.9
 room.kitchen("modern", units="sink") # kitchen() `units` should be a list or tuple, not string `"sink"` || such as room.kitchen("modern", units=["base", "sink", "stove"])
 room.things("cup") # things() `style` is one of medieval, modern, worn, scifi, not "cup" || the style comes first: room.things("medieval")
-room.wall("medieval", of="wood") # wall() `of` is one of timber, stone, plaster, panelled, brick, tile, panel, not "wood" || use "timber", or "panelled"
+room.wall("medieval", of="wood") # wall() `of` is one of timber, stone, plaster, panelled, brick, tile, panel, papered, not "wood" || use "timber", or "panelled"
 room.floor("medieval", 4) # floor() `size` should be a list or tuple, not int `4` || such as room.floor("medieval", size=(4, 3))
 room.floor("medieval", of="wood") # floor() `of` is one of planks, flagstone, tile, concrete, deck, not "wood" || use "planks"
 room.door("medieval", "wooden") # door() `kind` is one of plank, bars, flush, glazed, slide, not "wooden" || use "plank"
@@ -584,3 +584,8 @@ world.terrain(200, 8, "hills", roads=[{"at": [(0, 0), (9, 0)], "kind": "rail", "
 world.terrain(200, 8, "hills", roads=[{"at": [(0, 0), (9, 0)], "width": 400}]) # "width" is metres, 0.6 to 60
 world.roads(world.terrain(200, 8, "hills")) # that land has none; world.terrain(roads=
 world.roads(solid.ball(1)) # is what world.terrain(roads=[..]) gave
+f.human("orc", without=["face"]) # a head with no face for human, child, elf
+h.bandage("nose") # bandage() goes round
+h.bandage("head", wide=.5) # `wide`
+c.jerk(much=9) # `much`
+forge.boards((1, 1), crooked=.5, battens=2) # `crooked`

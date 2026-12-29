@@ -412,7 +412,8 @@ WORDS(RPolishHow, "How", LOWER,
     U(POLISH_HOW_COPY, "Copy")
     U(POLISH_HOW_BLEND, "Blend")
     U(POLISH_HOW_THEN, "Then")
-    U(POLISH_HOW_CUE, "Cue"))
+    U(POLISH_HOW_CUE, "Cue")
+    U(POLISH_HOW_JERK, "Jerk"))
 WORDS(RFaceHow, "How", LOWER,
     U(FACE_HOW_EXPRESS, "Express")
     U(FACE_HOW_SAY, "Say")
@@ -1700,6 +1701,12 @@ STRUCT(RPanelRecipe, "PanelRecipe",
     F(double, fine, 0)
     // The material of a solid it lies on instead of the skin, a helmet: it goes with the bone that holds that.
     F(RTextOpt, on, ANY)
+    // A bone: it is drawn tight over the hull of all that this holds, as cloth is wound round a head, and not laid into its hollows.
+    F(RTextOpt, over, ANY)
+    // Made of so much less than what it lies on: this share of its triangles stays.
+    F(RRealOpt, fewer, ANY)
+    // A bone of one side, `thigh_l`: it lies on nothing of the other side, however near that is.
+    F(RTextOpt, beside, ANY)
     F(RSpan, span, OUT))
 ROW(RTextReals2, RTextReals, 2)
 TUPLE(RTextTextReal, F(Text, a, 0) F(Text, b, 0) F(double, c, 0))
@@ -4538,7 +4545,9 @@ FIELDS(RWoodBoards,
     F(double, broken, 0)
     F(uint32_t, battens, 0)
     F(Text, head, 0)
-    F(uint32_t, seed, 0))
+    F(uint32_t, seed, 0)
+    // Over 0: nailed over a hole, each by itself and so far from level; not side by side.
+    F(double, crooked, ANY))
 FIELDS(RWoodChest,
     F(double, wide, 0)
     F(double, deep, 0)

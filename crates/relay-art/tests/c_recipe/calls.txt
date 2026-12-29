@@ -405,3 +405,7 @@ world.terrain(200, 8, "hills", res=257, streams=[[(-90, 0), (90, 0)]], roads=[{"
 world.roads(land=world.terrain(200, 8, "hills", roads=[{"at": [(-90, 0), (90, 20)], "kind": "rail"}, {"at": [(0, -90), (0, 90)], "kind": "asphalt", "bridge": "none"}]), seed=2)
 world.roads(world.terrain(300, 8, "hills", res=513, roads={"at": (0, 0), "kind": "town", "size": 150, "style": "grid"}))
 world.sign("MILL|HARBOUR 3", post=2.7)
+room.things("worn", "web", age=.8, fill=.3)
+room.things("worn", kind="cobweb", size=(.9, .8, .7))
+room.wall("worn", "window", of="papered", color="#6d2f2a", age=.7)
+room.kitchen("worn", units=["fridge"], open=.8, fill=.9, age=1)
