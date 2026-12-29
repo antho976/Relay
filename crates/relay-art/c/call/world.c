@@ -581,6 +581,8 @@ CALL(world_temple) {
     UNUSED_;
     OPTIONS(b, "world.temple", 0, "height", "width", "length", "columns", "lights", "roof", "piers", "point", "seed");
     bool roof = flag(&b, "roof", false); double high = above(&b, "height", 8.), wide = above(&b, "width", high * (roof ? 0.75 : 1.05)), far = above(&b, "length", wide * 1.3); uint32_t bays = counted(&b, "columns", 3, 1, 24);
+    // Its columns go on for as long as it is: a kilometre of them took more than 6 GB.
+    if (!BAD && !(far <= wide * 30.)) star_fail(s, "%s: %g long and %g wide; 30 times as long as wide at most", call_what(&b, "length"), far, wide);
     return carved(&b, "temple", d3(wide, far, high), bays, counted(&b, "lights", 4, 1, 16), 0.15, 6., roof ? 0 : 2);
 }
 CALL(world_pier) {
