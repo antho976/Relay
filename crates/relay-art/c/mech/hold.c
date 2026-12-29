@@ -97,6 +97,9 @@ void mech_rams(Mem *m, const Figure *f, Clip *c) {
     for (size_t i = 0; i < c->frames.n; i++) lay(m, &h, c->frames.p[i]);
 }
 
+/// Whether robot() made it, or insect(): the ones whose every part is stiff on its bone.
+static bool stiff(const Figure *f) { return lights(f) || (rig_joint(f, "trunk") != NO_BONE && rig_joint(f, "coxa_2_l") != NO_BONE && rig_joint(f, "femur_3_r") != NO_BONE); }
+
 MechBoxes mech_boxes(Mem *m, const Figure *f) {
     static const char *const OTHERS[] = {"piston_", "light_", "aerial_", "hose_", "missile_"};
     Pose rest = rig_stands(m, f); V3s lo = {0}, hi = {0}; MechBoxes out = {0}; float big = 3.40282347e+38f, size = 1.f; size_t n = f->joints.n; V3 a = v3(big, big, big), b = v3(-big, -big, -big);
@@ -115,7 +118,7 @@ MechBoxes mech_boxes(Mem *m, const Figure *f) {
     return out;
 }
 void mech_collision(Mem *m, const Figure *f, JsonOut *o) {
-    if (!lights(f)) { json_word(o, "null"); return; }
+    if (!stiff(f)) { json_word(o, "null"); return; }
     MechBoxes all = mech_boxes(m, f);
     json_open(o, '[');
     for (size_t i = 0; i < all.n; i++) {

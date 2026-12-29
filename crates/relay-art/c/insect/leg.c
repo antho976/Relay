@@ -18,7 +18,8 @@ bool insect_reach(const float *long_, const float *bend, size_t n, V2 to, float 
 static V3 off(V3 p, V3 out, float a, float far) { return add(p, add(mul(out, cosf(a) * far), v3(0.f, 0.f, sinf(a) * far))); }
 /// Thorns in rows along part of a limb.
 static void thorns(Bug *b, V3 p, V3 q, V3 up, V3 side, float r, float long_, size_t n, float from) {
-    if (b->fine < 0.45f || long_ <= 0.f) return;
+    if (b->fine < 0.35f || long_ <= 0.f) return;
+    n = most_of(place((double)((float)n * leastf(b->fine, 1.f) + 0.5f)), 1);
     V3 w = unit(sub(q, p)); InsectStuff was = b->stuff;
     b->stuff = INSECT_CLAW;
     for (size_t i = 0; i < n; i++) FOR(float, s, -1.f, 1.f) {

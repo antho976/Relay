@@ -57,7 +57,11 @@ static void marked(const Pot *p, RLayers *v, D3 c) {
         RField dip = BY(line_at(m, ACROSS, 0., 0.07), p->k->is == IS_WASP ? -0.24 : 0.);
         where = TIMES(STEPS(PLUS(PLUS(ALONG, dip), BY(ragged, 0.10)), 0.50, 0.57), behind);
         if (p->k->is == IS_WASP) where = MOST(where, TIMES(STEPS(Y_AXIS, -0.300 * s, -0.306 * s), STEPS(Z_AXIS, p->b->high * 1.10, p->b->high * 1.16)));
-    } else if (!strcmp(w, "stripes")) where = STEPS(WAVES(PLUS(ACROSS, BY(ragged, 0.03)), 0.155), 0.55, 0.72);
+    } else if (!strcmp(w, "stripes")) {
+        // Along its back, and gone where its sides begin; a fly has them on its fore part, and a dust of them behind.
+        where = TIMES(STEPS(WAVES(PLUS(ACROSS, BY(ragged, 0.03)), 0.155), 0.50, 0.68), STEPS(PLUS(ACROSS, BY(ragged, 0.10)), 0.52, 0.36));
+        if (p->k->is == IS_FLY) where = TIMES(TIMES(where, STEPS(Y_AXIS, -0.315 * s, -0.290 * s)), PLUS(NUM(0.10), BY(STEPS(Y_AXIS, 0.030 * s, 0.010 * s), 0.55)));
+    }
     else if (!strcmp(w, "spots")) { RPattern n = made_pattern(PATTERN_KIND_SPOTS, (p->k->is == IS_CRAB ? 0.040 : 0.085) * s); n.seed = p->c->seed * 13u + 5; n.share = 0.75; if (p->k->is == IS_CRAB) { dark = made_to(p->c->color, c, 0.35); light = made_to(p->c->color, c, 0.75); } where = TIMES(STEPS(PLUS(made_noise(n), BY(ragged, 0.25)), 0.32, 0.46), STEPS(ACROSS, 0.62, 0.46)); }
     else if (!strcmp(w, "saddle")) where = STEPS(PLUS(PLUS(FBM(0.16, 0.6, 31), BY(line_at(m, ACROSS, 0., 0.10), 0.18)), BY(STEPS(ALONG, 0.75, 1.), 0.14)), 0.56, 0.66);
     else if (!strcmp(w, "leaf")) {
@@ -84,7 +88,7 @@ static RMat wing(const Pot *p) {
     Mem *m = p->m; RLayers all = {0}, *v = &all; const double s = p->s; const InsectKind *k = p->k; const char *w = p->c->pattern;
     // Veins run from the root to the edge, closer to its front; between them a net, wide on a bee and fine on a dragonfly.
     int many = k->is == IS_DRAGONFLY || k->is == IS_LOCUST || k->is == IS_MANTIS ? 9 : k->is == IS_BUTTERFLY || k->is == IS_MOTH ? 8 : 6;
-    RField across = PLUS(PLUS(ACROSS, BY(OFF(FBM(0.22, 0.4, 50)), 0.055)), BY(POWER(ALONG, 2.), 0.02)), long_ = STEPS(WAVES(across, 1. / many), 0.955, 0.995), front = STEPS(ACROSS, 0.055, 0.02);
+    RField across = PLUS(PLUS(ACROSS, BY(OFF(FBM(0.22, 0.4, 50)), 0.055)), BY(POWER(ALONG, 2.), 0.02)), long_ = STEPS(WAVES(across, 1. / many), 0.955, 0.995), front = MOST(STEPS(ACROSS, 0.055, 0.02), MOST(STEPS(ACROSS, 0.968, 0.988), STEPS(ALONG, 0.985, 0.995)));
     if (!insect_clear(k)) {
         // Scales laid as tiles, dusted over one another.
         RField tone = PLUS(PLUS(NUM(0.5), BY(OFF(FBM(0.12, 0.6, 51)), 0.9)), BY(OFF(noise_of(p, PATTERN_KIND_CELLS, 0.006, 0.5, 0., 52)), 0.35)), rim = MOST(MOST(STEPS(PLUS(ALONG, BY(OFF(WAVES(ACROSS, 0.125)), 0.03)), 0.80, 0.85), STEPS(ACROSS, 0.90, 0.94)), BY(STEPS(ACROSS, 0.06, 0.03), 0.8));
@@ -116,8 +120,8 @@ static RMat wing(const Pot *p) {
     RField net = k->is == IS_DRAGONFLY || k->is == IS_LOCUST || k->is == IS_MANTIS ? STEPS(noise_of(p, PATTERN_KIND_CRACKS, 0.024, 0.5, 0.1, 59), 0.13, 0.05) : TIMES(STEPS(noise_of(p, PATTERN_KIND_CRACKS, 0.17, 0.5, 0.15, 59), 0.032, 0.012), STEPS(ALONG, 0.86, 0.80));
     RField veins = UPTO(MOST(MOST(long_, BY(net, 0.9)), front), 1.);
     // A skin with the colours of oil in it, hardly there; veins that are.
-    LAYER(.color = RAMP(PLUS(FBM(0.16, 0.45, 60), BY(ACROSS, 0.25)), made_hex("#b9c4b4"), made_hex("#cdbfa6"), made_hex("#c4a9b8"), made_hex("#a9b9cc"), made_hex("#c6cdb0")), .rough = MAYBE(NUM(0.14)), .metal = MAYBE(NUM(0.25)),
-        .height = MAYBE(PLUS(BY(veins, 0.0016 * s), BY(FBM(0.03, 0.5, 61), 0.0010 * s))), .alpha = MAYBE(PLUS(PLUS(NUM(k->is == IS_WASP ? 0.42 : 0.20), BY(OFF(FBM(0.1, 0.5, 62)), 0.10)), PLUS(BY(veins, 0.72), BY(STEPS(ALONG, 0.14, 0.02), 0.4)))));
+    LAYER(.color = RAMP(PLUS(FBM(0.16, 0.45, 60), BY(ACROSS, 0.25)), made_hex("#b9c4b4"), made_hex("#cdbfa6"), made_hex("#c4a9b8"), made_hex("#a9b9cc"), made_hex("#c6cdb0")), .rough = MAYBE(NUM(0.14)), .metal = MAYBE(NUM(0.)),
+        .height = MAYBE(PLUS(BY(veins, 0.0016 * s), BY(FBM(0.03, 0.5, 61), 0.0010 * s))), .alpha = MAYBE(PLUS(PLUS(NUM(k->is == IS_WASP ? 0.34 : 0.15), BY(OFF(FBM(0.1, 0.5, 62)), 0.10)), PLUS(BY(veins, 0.72), BY(STEPS(ALONG, 0.14, 0.02), 0.4)))));
     LAYER(.color = ONE(k->is == IS_WASP ? made_hex("#4a2a12") : made_hex("#2a1d14")), .rough = MAYBE(NUM(0.45)), .metal = MAYBE(NUM(0.)), .mask = MAYBE(veins));
     // The dark cell at the front of a dragonfly's wing, near its tip.
     if (k->is == IS_DRAGONFLY) LAYER(.color = ONE(made_hex("#3a1f10")), .alpha = MAYBE(NUM(0.92)), .metal = MAYBE(NUM(0.)), .mask = MAYBE(TIMES(TIMES(STEPS(ALONG, 0.79, 0.80), STEPS(ALONG, 0.885, 0.875)), STEPS(ACROSS, 0.15, 0.13))));
@@ -141,7 +145,7 @@ static RMat eye(const Pot *p) {
     Mem *m = p->m; RLayers all = {0}, *v = &all; const double s = p->s; D3 c = p->c->eyes; InsectIs is = p->k->is; bool many = p->k->legs < 4 || is == IS_CRAB;
     // Facets of a size with the eye, too small to be counted; a spider's eyes are single and polished.
     RField net = noise_of(p, PATTERN_KIND_CELLS, 0.0062, 0.5, 0., 80), up = PLUS(NUM(0.5), BY(UPWARD, 0.5));
-    if (many) LAYER(.color = RAMP(PLUS(up, BY(OFF(FBM(0.04, 0.5, 81)), 0.3)), shade(c, 0.45), c, shade(c, 1.5)), .rough = MAYBE(PLUS(NUM(0.10), BY(net, 0.14))), .metal = MAYBE(NUM(is == IS_FLY || is == IS_DRAGONFLY ? 0.45 : 0.15)), .height = MAYBE(BY(net, -0.0007 * s)));
+    if (many) LAYER(.color = RAMP(PLUS(up, BY(OFF(FBM(0.04, 0.5, 81)), 0.3)), shade(c, 0.35), shade(c, 0.8), shade(c, 1.2)), .rough = MAYBE(PLUS(NUM(0.14), BY(net, 0.16))), .metal = MAYBE(NUM(is == IS_FLY || is == IS_DRAGONFLY ? 0.25 : 0.10)), .height = MAYBE(BY(net, -0.0007 * s)));
     else LAYER(.color = ONE(c), .rough = MAYBE(NUM(0.05)), .metal = MAYBE(NUM(0.)));
     // The dark spot in a mantis's eye that seems to follow who looks at it.
     if (is == IS_MANTIS) LAYER(.color = ONE(d3(0.02, 0.015, 0.01)), .mask = MAYBE(BY(STEPS(GAZE, 0.90, 0.965), 0.9)));

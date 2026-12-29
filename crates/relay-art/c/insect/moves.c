@@ -90,10 +90,10 @@ static void held(Body *p, const InsectLeg *l, Held h) {
 }
 /// Drawn in under the body, as they are when nothing holds them open.
 static Held curled(const InsectLeg *l, float much) {
-    static const float TWO[2] = {2.45f, 0.55f}, THREE[3] = {1.25f, 0.75f, 0.70f}, FOUR[4] = {0.85f, 0.45f, 1.15f, 0.60f}; float bend[INSECT_LEG]; const float *of = l->n == 2 ? TWO : l->n == 3 ? THREE : FOUR; V3 o = out_of(l);
+    static const float TWO[2] = {2.40f, 0.55f}, THREE[3] = {1.10f, 1.00f, 0.85f}, FOUR[4] = {0.90f, 0.70f, 1.40f, 0.55f}; float bend[INSECT_LEG]; const float *of = l->n == 2 ? TWO : l->n == 3 ? THREE : FOUR; V3 o = out_of(l);
     for (size_t i = 0; i < l->n; i++) bend[i] = of[i] * much;
     // All to the middle: those in front turn back, those behind turn forward.
-    return lifted(l, l->n == 2 ? 0.75f : 0.95f, bend, Y(o) * 0.55f);
+    return lifted(l, l->n != 2 ? 0.35f : l->bend[1] > rad(98.f) ? -0.05f : 0.55f, bend, Y(o) * 0.55f);
 }
 /// Trailed in flight.
 static Held trailed(const InsectLeg *l, size_t pair, float sway) { const float bend[INSECT_LEG] = {1.75f, 0.35f, 0.3f, 0.3f}; return lifted(l, 0.10f + sway, bend, pair < 2 ? 0.25f : -0.55f); }
@@ -155,9 +155,9 @@ static void gaping(Body *p, const Ctx *c, float jaws, float claws) {
 }
 
 static void frame(Body *p, const Ctx *c, float u) {
-    const InsectBuilt *b = c->b; const InsectIs is = c->k->is; const char *w = c->what; const float s = c->s, high = b->high, m = c->much; bool eight = is == IS_SPIDER || is == IS_TARANTULA, buzzes = is == IS_BEE || is == IS_WASP; size_t n = b->legs.n; V3s feet = {0}; Floats droop = {0}; Stance o = {0};
-    SIZED(p->m, feet, n); SIZED(p->m, droop, n);
-    for (size_t i = 0; i < n; i++) { feet.p[i] = b->legs.p[i].tip; droop.p[i] = 0.f; }
+    const InsectBuilt *b = c->b; const InsectIs is = c->k->is; const char *w = c->what; const float s = c->s, high = b->high, m = c->much; bool eight = is == IS_SPIDER || is == IS_TARANTULA, buzzes = is == IS_BEE || is == IS_WASP; size_t n = b->legs.n; V3s feet = {0}; Floats droop = {0}, high_ = {0}; Stance o = {0};
+    SIZED(p->m, feet, n); SIZED(p->m, droop, n); SIZED(p->m, high_, n);      // high_: held up before it, out at its full length
+    for (size_t i = 0; i < n; i++) { feet.p[i] = b->legs.p[i].tip; droop.p[i] = high_.p[i] = 0.f; }
 #define EVERY(l, i) for (size_t i = 0; i < n; i++) for (const InsectLeg *l = &b->legs.p[i], *once_ = l; once_; once_ = NULL)
     float rises = rad(s_of(c->ask->slope)), steep = sinf(leastf(fabsf(rises), FPI / 2.f)), over = rad(s_of(c->ask->side)); Quat ground = quat_mul(quat_axis(v3(1.f, 0.f, 0.f), -rises), quat_axis(v3(0.f, 1.f, 0.f), -over)); V3 root = v3(0.f, 0.f, 0.f); Quat faces = STILL; float cased = 0.f;
     if (!strcmp(w, "idle")) {
@@ -203,8 +203,8 @@ static void frame(Body *p, const Ctx *c, float u) {
             float grab = go(u, 0.05f, 0.18f) * (1.f - go(u, 0.70f, 0.94f)); o.t = v3(0.f, s * (0.04f * back - 0.11f * hit) * m, high * (0.12f * back - 0.16f * hit)); o.lean = v3(-4.f * back + 7.f * hit, 0.f, 0.f);
             both(p, "arm_1_*", 0.f, -14.f * grab, -20.f * grab * m + 6.f * hit); gaping(p, c, 0.6f * back, 1.0f * hold(u, 0.10f, 0.22f, 0.06f) - 0.25f * hold(u, 0.32f, 0.66f, 0.05f));
             // The tail draws back and comes over like a whip: its root first, its tip last.
-            for (size_t i = 1; i <= b->tail; i++) { float late = 0.018f * (float)i, draw = go(u, 0.10f, 0.30f) * (1.f - go(u, 0.325f + late, 0.385f + late)), over_ = go(u, 0.325f + late, 0.395f + late) * (1.f - go(u, 0.52f, 0.88f)); swung(p, rig_words(p->m, "tail_%zu", i), m * (-9.f * draw + (i < 3 ? 13.f : 17.f) * over_), 0.f, 0.f); }
-            swung(p, "sting", m * (-24.f * back - 52.f * hit), 0.f, 0.f);
+            static const float WHIP[5] = {51.f, 21.f, 9.f, -6.f, -19.f}; for (size_t i = 1; i <= b->tail; i++) { float late = 0.018f * (float)i, draw = go(u, 0.10f, 0.30f) * (1.f - go(u, 0.325f + late, 0.385f + late)), over_ = go(u, 0.325f + late, 0.395f + late) * (1.f - go(u, 0.52f, 0.88f)); swung(p, rig_words(p->m, "tail_%zu", i), m * (-9.f * draw + WHIP[few(i - 1, 0, 4)] * over_), 0.f, 0.f); }
+            swung(p, "sting", m * (-24.f * back - 20.f * hit), 0.f, 0.f);
         } else if (is == IS_CRAB) {
             o.t = v3(0.f, s * (0.05f * back - 0.10f * hit) * m, high * (0.14f * back - 0.10f * hit)); o.lean = v3(-9.f * back + 7.f * hit, 0.f, 0.f);
             both(p, "arm_1_*", -16.f * back + 4.f * hit, -10.f * back, (20.f * back - 26.f * hit) * m); both(p, "arm_2_*", -8.f * back, 0.f, (18.f * back + 20.f * hit) * m); both(p, "hand_*", 0.f, 0.f, (14.f * back + 22.f * hit) * m); gaping(p, c, 0.5f * back, 0.95f * go(u, 0.05f, 0.18f) * (1.f - go(u, 0.385f, 0.425f)) - 0.12f * hit);
@@ -215,18 +215,18 @@ static void frame(Body *p, const Ctx *c, float u) {
             both(p, "arm_1_*", m * (8.f * back - 74.f * out - 16.f * shut), 0.f, 0.f); both(p, "arm_2_*", m * (-6.f * back + 28.f * out + 6.f * shut), 0.f, 0.f); both(p, "hand_*", m * (-10.f * back - 128.f * out), 0.f, 0.f);
         } else if (buzzes) {
             // It lifts its fore part and brings its sting round under it.
-            float curl = go(u, 0.10f, 0.34f) * (1.f - go(u, 0.60f, 0.92f)); o.t = v3(0.f, s * (0.05f * back - 0.09f * hit) * m, high * (0.22f * curl)); o.lean = v3(-(20.f * curl + 10.f * hit) * m, 0.f, 0.f);
-            for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -m * (13.f * curl + 5.f * hit), 0.f, 0.f); swung(p, "sting", -8.f * hit * m, 0.f, 0.f); winged(p, b, 0.85f * curl, u * c->beats, 0.55f * curl, 0.f); gaping(p, c, 0.8f * curl, 0.f);
+            float curl = go(u, 0.10f, 0.34f) * (1.f - go(u, 0.60f, 0.92f)); o.t = v3(0.f, s * (0.05f * back - 0.09f * hit) * m, high * (0.62f * curl)); o.lean = v3(-(16.f * curl + 6.f * hit) * m, 0.f, 0.f);
+            for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -m * (9.f * curl + 4.f * hit), 0.f, 0.f); swung(p, "sting", -8.f * hit * m, 0.f, 0.f); winged(p, b, 0.85f * curl, u * c->beats, 0.55f * curl, 0.f); gaping(p, c, 0.8f * curl, 0.f);
         } else if (is == IS_BUTTERFLY || is == IS_MOTH) {
             o.t = v3(0.f, s * (0.03f * back - 0.05f * hit), high * 0.10f * back); o.lean = v3(-9.f * back + 5.f * hit, 0.f, 0.f); winged(p, b, back + hit, 0.f, 0.f, 0.f);
-            for (size_t i = 0; i < b->wings.n; i++) turn(p, b->wings.p[i].bone, quat_axis(v3(0.f, 1.f, 0.f), rad((b->wings.p[i].right ? 1.f : -1.f) * m * (46.f * back - 40.f * hit))));
+            for (size_t i = 0; i < b->wings.n; i++) turn(p, b->wings.p[i].bone, quat_axis(v3(0.f, 1.f, 0.f), rad((b->wings.p[i].right ? 1.f : -1.f) * m * (40.f * back - (is == IS_MOTH ? 4.f : 34.f) * hit))));
         } else if (eight) {
             // Reared up with its fore legs high, fangs out, and down on what it has.
-            float rear = back; o.t = v3(0.f, s * (0.10f * rear - 0.20f * hit) * m, high * (0.42f * rear - 0.34f * hit)); o.lean = v3((-27.f * rear + 12.f * hit) * m - 3.f * jolt, 0.f, 0.f); gaping(p, c, 1.05f * go(u, 0.08f, 0.22f) * (1.f - go(u, 0.40f, 0.46f)), 0.f);
-            EVERY(l, i) if (l->pair < 3) { float up = rear * (l->pair == 1 ? 1.f : 0.55f) * m, d = l->right ? -1.f : 1.f; feet.p[i] = add(feet.p[i], add(mul(v3(d * -0.05f * s, 0.12f * s, 0.62f * s), up), mul(v3(-d * 0.14f * s, -0.10f * s, 0.f), hit * m))); droop.p[i] = -0.7f * up; }
-            both(p, "palp_1_*", -24.f * rear + 14.f * hit, 0.f, 10.f * rear); swung(p, "abdomen_1", 9.f * rear - 12.f * hit, 0.f, 0.f);
+            float rear = back; o.t = v3(0.f, s * (0.10f * rear - 0.20f * hit) * m, high * (0.42f * rear - 0.20f * hit)); o.lean = v3((-27.f * rear + 7.f * hit) * m - 3.f * jolt, 0.f, 0.f); gaping(p, c, 1.05f * go(u, 0.08f, 0.22f) * (1.f - go(u, 0.40f, 0.46f)), 0.f);
+            EVERY(l, i) if (l->pair < 3) { float up = rear * (l->pair == 1 ? 1.f : 0.55f) * m, d = l->right ? -1.f : 1.f; feet.p[i] = add(feet.p[i], mul(v3(-d * 0.14f * s, -0.10f * s, 0.f), hit * m)); high_.p[i] = up; }
+            both(p, "palp_1_*", -24.f * rear - 12.f * hit, 0.f, 10.f * rear); swung(p, "abdomen_1", 9.f * rear - 12.f * hit, 0.f, 0.f);
         } else {
-            float horn = b->legs.n && c->r->horn > 0. ? 1.f : 0.f; o.t = v3(0.f, s * (0.08f * back - 0.17f * hit) * m, high * (0.05f * back - (horn > 0.f ? 0.05f : 0.20f) * hit)); o.lean = v3((-7.f * back + 9.f * hit) * m - 5.f * jolt, 0.f, 0.f); swung(p, "head", (horn > 0.f ? 16.f * back - 24.f * hit : -13.f * back + 10.f * hit) * m, 0.f, 0.f);
+            float horn = b->legs.n && c->r->horn > 0. ? 1.f : 0.f; o.t = v3(0.f, s * (0.08f * back - (is == IS_FLY ? 0.09f : 0.17f) * hit) * m, high * (0.05f * back - (horn > 0.f ? 0.05f : 0.10f) * hit)); o.lean = v3((-7.f * back + 6.f * hit) * m - 5.f * jolt, 0.f, 0.f); swung(p, "head", (horn > 0.f ? 16.f * back - 24.f * hit : -13.f * back + 6.f * hit) * m, 0.f, 0.f);
             // With a horn it gets under and throws up.
             if (horn > 0.f) X(o.lean) -= 15.f * go(u, 0.42f, 0.50f) * (1.f - go(u, 0.60f, 0.90f)) * m;
             gaping(p, c, 1.05f * go(u, 0.05f, 0.22f) * (1.f - go(u, 0.385f, 0.42f)) - hit, 0.f);
@@ -239,7 +239,7 @@ static void frame(Body *p, const Ctx *c, float u) {
         else if (is == IS_MANTIS) { o.t = v3(0.f, 0.02f * s * up, high * 0.10f * up); o.lean = v3(-9.f * up, 1.5f * shake, 0.f); swung(p, "neck", -10.f * up, 0.f, 0.f); both(p, "arm_1_*", -26.f * up * m, 34.f * up * m, 12.f * up * m); both(p, "arm_2_*", -22.f * up, 0.f, 26.f * up * m); both(p, "hand_*", -58.f * up * m, 0.f, 0.f); cased = 0.95f * up; }
         else if (eight) {
             o.t = v3(0.f, 0.11f * s * up, high * 0.48f * up); o.lean = v3(-31.f * up * m, 1.6f * shake, 0.f); both(p, "palp_1_*", -30.f * up, 0.f, 12.f * up);
-            EVERY(l, i) if (l->pair < 3) { float t = up * (l->pair == 1 ? 1.f : 0.72f) * m, d = l->right ? -1.f : 1.f; feet.p[i] = add(feet.p[i], add(mul(v3(d * 0.04f * s, 0.30f * s, 0.86f * s), t), v3(0.f, 0.f, 0.02f * s * shake))); droop.p[i] = -1.1f * t; }
+            EVERY(l, i) if (l->pair < 3) { float t = up * (l->pair == 1 ? 1.f : 0.72f) * m, d = l->right ? -1.f : 1.f; high_.p[i] = t + 0.05f * shake * d; }
         } else {
             o.t = v3(0.f, 0.02f * s * up, high * 0.22f * up); o.lean = v3(-10.f * up * m, 1.2f * shake, 0.f); swung(p, "head", -8.f * up * m, 0.f, 0.f);
             for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), (is == IS_ANT || buzzes ? 5.f : -3.f) * up * m, 0.f, 0.4f * shake);
@@ -247,22 +247,24 @@ static void frame(Body *p, const Ctx *c, float u) {
         }
         if (c->k->flies) { bool shows = is == IS_BUTTERFLY || is == IS_MOTH || is == IS_MANTIS; winged(p, b, (shows ? 1.f : is == IS_BEETLE ? 0.5f : 0.8f) * up, u * c->beats, shows ? 0.f : 0.35f * up, cased); }
     } else if (!strcmp(w, "hurt")) {
-        float j = go(u, 0.f, 0.10f) * (1.f - go(u, 0.22f, 0.80f)) * m, q = kick(u, 0.02f, 0.45f) * m; alive(p, c, u, 1.f, 0.4f); o.t = v3(0.020f * s * j, 0.13f * s * j, -high * 0.30f * j); o.lean = v3(-13.f * j + 5.f * q * sinf(u * 24.f), 9.f * j, -7.f * j); gaping(p, c, 0.8f * j, 0.7f * j); swung(p, "head", -10.f * j, 0.f, 8.f * j);
+        float j = go(u, 0.f, 0.10f) * (1.f - go(u, 0.22f, 0.80f)) * m, q = kick(u, 0.02f, 0.45f) * m; alive(p, c, u, 1.f, 0.4f); o.t = v3(0.020f * s * j, 0.13f * s * j, -high * 0.12f * j); o.lean = v3(-8.f * j + 5.f * q * sinf(u * 24.f), 9.f * j, -7.f * j); gaping(p, c, 0.8f * j, 0.7f * j); swung(p, "head", -10.f * j, 0.f, 8.f * j);
         both(p, "feeler_1_*", 24.f * j, 0.f, 12.f * j); both(p, "arm_1_*", -6.f * j, -8.f * j, 8.f * j); for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -12.f / (float)b->plates * j, 0.f, 0.f); for (size_t i = 1; i <= b->tail; i++) swung(p, rig_words(p->m, "tail_%zu", i), -5.f * j, 0.f, 3.f * j);
         EVERY(l, i) if (l->pair == 1) { feet.p[i] = add(feet.p[i], mul(v3(0.f, 0.05f * s, high * 0.45f), j)); droop.p[i] = 0.5f * j; }
         if (c->k->flies) winged(p, b, 0.35f * j, u * 12.f, 0.15f * j, 0.4f * j);
     } else if (!strcmp(w, "dead")) {
         // Its legs give, it rolls over, they fold in, stretch once more, and that is all.
-        float roll = is == IS_SCORPION ? 0.f : is == IS_MANTIS ? 104.f : is == IS_LOCUST || is == IS_DRAGONFLY ? 112.f : is == IS_BUTTERFLY ? 86.f : 180.f, sink = go(u, 0.02f, 0.26f), turned_ = go(u, 0.20f, 0.50f), fold = go(u, 0.24f, 0.62f), last = 0.35f * hold(u, 0.70f, 0.72f, 0.05f) + 0.18f * hold(u, 0.84f, 0.85f, 0.04f);
+        float roll = is == IS_SCORPION ? 0.f : is == IS_BUTTERFLY ? 86.f : 180.f, sink = go(u, 0.02f, 0.26f), turned_ = go(u, 0.20f, 0.50f), fold = go(u, 0.24f, 0.62f), last = 0.35f * hold(u, 0.70f, 0.72f, 0.05f) + 0.18f * hold(u, 0.84f, 0.85f, 0.04f);
         alive(p, c, u, 3.f, 0.7f * (1.f - go(u, 0.35f, 0.75f))); gaping(p, c, 0.45f * go(u, 0.3f, 0.6f), 0.35f * go(u, 0.4f, 0.8f)); o.lean = v3(5.f * sink * (1.f - turned_) + (roll > 0.f ? 6.f : 0.f) * turned_, roll * turned_ - 6.f * kick(u, 0.50f, 0.12f), 14.f * turned_); o.curl = roll > 0.f ? fold - last : 0.f; o.t = v3(0.10f * s * turned_ * (roll > 0.f ? 1.f : 0.f), 0.f, 0.f);
-        for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -(b->plates == 1 ? 6.f : 26.f / (float)b->plates) * fold, 0.f, 0.f);
+        for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), is == IS_SCORPION ? 0.f : -(b->plates == 1 ? 6.f : 26.f / (float)b->plates) * fold, 0.f, 0.f);
+        if (is == IS_MANTIS) swung(p, "neck", 38.f * turned_, 0.f, 0.f);
+        if (is == IS_BUTTERFLY) for (size_t i = 0; i < b->wings.n; i++) turn(p, b->wings.p[i].bone, quat_axis(v3(0.f, 1.f, 0.f), rad((b->wings.p[i].right ? 1.f : -1.f) * 29.f * turned_)));
         // A tail falls out behind it.
-        static const float FALL[5] = {-26.f, -24.f, -30.f, -26.f, -22.f}; for (size_t i = 1; i <= b->tail; i++) swung(p, rig_words(p->m, "tail_%zu", i), FALL[few(i - 1, 0, 4)] * go(u, 0.25f + 0.03f * (float)i, 0.62f + 0.03f * (float)i), 0.f, 7.f * fold);
+        static const float FALL[5] = {-19.f, -23.f, -26.f, -30.f, -26.f}; for (size_t i = 1; i <= b->tail; i++) swung(p, rig_words(p->m, "tail_%zu", i), FALL[few(i - 1, 0, 4)] * go(u, 0.25f + 0.03f * (float)i, 0.62f + 0.03f * (float)i), 0.f, 7.f * fold);
         both(p, "feeler_1_*", 10.f * fold, 0.f, 14.f * fold); both(p, "arm_1_*", is == IS_MANTIS ? -22.f * fold : 0.f, is == IS_SCORPION ? 10.f * sink : 8.f * fold, is == IS_MANTIS ? 0.f : -14.f * fold); both(p, "palp_1_*", 20.f * fold, 0.f, -8.f * fold);
         EVERY(l, i) if (roll <= 0.f) feet.p[i] = add(feet.p[i], mul(sub(v3(X(l->hip), Y(l->hip), 0.f), v3(X(l->tip), Y(l->tip), 0.f)), 0.20f * fold));
         // Down to what it lies on, whichever side that is.
-        Quat q = insect_turned(X(o.lean), Y(o.lean), Z(o.lean)); V3 at = b->bones.p[named(p->f, "trunk")].at; float lies = -under(c, q, at) - Z(at) * 1.f, hop = 0.10f * s * sinf(FPI * withinf((u - 0.20f) / 0.30f, 0.f, 1.f)) * (roll > 0.f ? 1.f : 0.f); Z(o.t) = lies * go(u, 0.02f, 0.30f) + hop;
-        if (c->k->flies) winged(p, b, 0.30f * fold, u * 9.f, 0.10f * hold(u, 0.25f, 0.45f, 0.08f), is == IS_BEETLE ? 0.16f * fold : 0.35f * fold);
+        Quat q = insect_turned(X(o.lean), Y(o.lean), Z(o.lean)); V3 at = b->bones.p[named(p->f, "trunk")].at; float lies = -under(c, q, at) - Z(at) * 1.f, hop = (is == IS_DRAGONFLY ? 0.50f : 0.10f) * s * sinf(FPI * withinf((u - 0.20f) / 0.30f, 0.f, 1.f)) * (roll > 0.f ? 1.f : 0.f); Z(o.t) = lies * go(u, 0.02f, 0.30f) + hop;
+        if (c->k->flies) winged(p, b, (is == IS_BEETLE ? 0.03f : is == IS_BUTTERFLY ? 0.f : 0.30f) * fold, u * 9.f, 0.10f * hold(u, 0.25f, 0.45f, 0.08f), is == IS_BEETLE ? 0.03f * fold : 0.35f * fold);
     } else if (!strcmp(w, "jump")) {
         // Down on its legs, off, in the air for as long as that takes, and caught.
         float crouch = go(u, 0.f, 0.22f) * (1.f - go(u, 0.27f, 0.32f)), air = withinf((u - 0.30f) / 0.42f, 0.f, 1.f), up = 4.f * air * (1.f - air), catch_ = go(u, 0.72f, 0.78f) * (1.f - go(u, 0.82f, 1.f)); float height = c->lift; alive(p, c, u, 1.f, 0.3f);
@@ -281,21 +283,23 @@ static void frame(Body *p, const Ctx *c, float u) {
         if (c->ask->travel && fly) root = v3(X(root), -c->speed * u * c->seconds, 0.f);
     }
     // On a slope it keeps close to it, and hangs back a little from where its feet hold.
-    if (!insect_aloft(w)) { Z(o.t) -= high * 0.16f * steep; Y(o.t) += 0.05f * s * sinf(rises) * (cosf(rises) >= 0.f ? 1.f : -1.f); }
+    if (!insect_aloft(w)) { Z(o.t) -= high * 0.08f * steep; Y(o.t) += 0.025f * s * sinf(rises) * (cosf(rises) >= 0.f ? 1.f : -1.f); }
     size_t body = named(p->f, "trunk"), base = named(p->f, "root"); Hull h = {insect_turned(X(o.lean), Y(o.lean), Z(o.lean)), o.t, b->bones.p[body].at}; LIST(Held, Helds); Helds all = {0}; SIZED(p->m, all, n);
     EVERY(l, i) {
         Held k = {0}; stands(l, &h, feet.p[i], droop.p[i], &k);
         if (o.air > 0.f) k = mixed(k, trailed(l, (size_t)l->pair, o.sway), o.air);
         if (o.curl > 0.f) k = mixed(k, curled(l, 1.f), withinf(o.curl, 0.f, 1.f));
+        if (high_.p[i] > 0.f) { const float bend[INSECT_LEG] = {0.24f, 0.10f, 0.42f, 0.40f}; k = mixed(k, lifted(l, l->pair == 1 ? 1.12f : 0.80f, bend, l->pair == 1 ? 0.10f : 0.25f), leastf(high_.p[i], 1.1f)); }
         all.p[i] = k;
     }
     EVERY(l, i) held(p, l, all.p[i]);
 #undef EVERY
     V3 at = h.at; p->r[body] = quat_norm(quat_mul(ground, h.q)); p->t[body] = sub(quat_turn(ground, add(at, o.t)), at);
     p->r[base] = quat_norm(quat_mul(ground, quat_mul(faces, quat_inv(ground)))); p->t[base] = quat_turn(ground, root);
-    if (!strcmp(w, "dead")) {
-        // Nothing of it goes through the floor as it rolls.
-        float low = 0.f; for (size_t i = 0; i < n; i++) { const InsectLeg *l = &b->legs.p[i]; Own f = own_of(p, named(p->f, l->foot)), k = own_of(p, named(p->f, l->limb[1])); V3 tip = add(f.b, quat_turn(f.a, sub(l->tip, l->ankle))); low = leastf(low, leastf(Z(tip), leastf(Z(f.b), Z(k.b)) - 0.01f * s)); }
+    if (!strcmp(w, "dead") || !strcmp(w, "jump") || insect_aloft(w)) {
+        // Nothing of it goes through the floor as it rolls, or as its feet leave that.
+        float low = 0.f; for (size_t i = 0; i < n; i++) { const InsectLeg *l = &b->legs.p[i]; Own f = own_of(p, named(p->f, l->foot)), k = own_of(p, named(p->f, l->limb[1])); V3 tip = add(f.b, quat_turn(f.a, sub(l->tip, l->ankle))); low = leastf(low, strcmp(w, "dead") != 0 ? Z(tip) : leastf(Z(tip), leastf(Z(f.b), Z(k.b)) - (is == IS_CRAB ? 0.045f : 0.012f) * s)); }
+        if (!strcmp(w, "dead")) { Own h_ = own_of(p, named(p->f, "head")); low = leastf(low, Z(h_.b) - 0.07f * s); }
         Z(p->t[body]) -= low;
     }
 }
@@ -308,12 +312,24 @@ static D3 angles(Quat q) {
 }
 static bool still(D3 a, double e) { return fabs(a.c[0]) < e && fabs(a.c[1]) < e && fabs(a.c[2]) < e; }
 
+/// How far every foot can go ahead and back from where it rests, the body as low and as high as it gets: no farther than `most_`.
+static float stride(const Ctx *c, float most_) {
+    float far = most_; const float high = c->b->high; size_t body = 0; while (strcmp(c->b->bones.p[body].name, "trunk") != 0) body++;
+    for (size_t i = 0; i < c->b->legs.n; i++) FOR(float, s, 1.f, -1.f) FOR(float, z, 0.03f, -0.13f) {
+        const InsectLeg *l = &c->b->legs.p[i]; Hull h = {STILL, v3(0.f, 0.025f * c->s * sinf(rad(s_of(c->ask->slope))), z * high), c->b->bones.p[body].at}; Held k; float lo = 0.f, hi = far;
+        for (int r = 0; r < 9; r++) { float x = r ? (lo + hi) / 2.f : hi; if (stands(l, &h, add(l->tip, mul(v3(sinf(c->way), -cosf(c->way), 0.f), s * x)), 0.f, &k)) { lo = x; if (!r) break; } else hi = x; }
+        far = lo;
+    }
+    return mostf(far, most_ * 0.15f);
+}
 /// How fast one goes that nobody hurries, metres a second; and how far a foot can go to either side of where it rests.
 static void gait(Ctx *c, float *usual) {
     const InsectLegs *l = &c->b->legs; float reach = 0.f; size_t n = 0;
     for (size_t i = 0; i < l->n; i++) { reach += hypotf(X(l->p[i].tip) - X(l->p[i].hip), Y(l->p[i].tip) - Y(l->p[i].hip)); n++; }
     reach /= mostf((float)n, 1.f); *usual = 0.50f * sqrtf(9.81f * reach) * (c->k->is == IS_MANTIS || c->k->is == IS_BUTTERFLY || c->k->is == IS_MOTH ? 0.5f : 1.f);
-    float v = c->speed, turn_ = fabsf(c->spin) * reach * 1.6f, all = mostf(v + turn_, 1e-4f), pace = all / *usual, most_ = reach * (c->k->legs == 2 ? 0.34f : 0.30f);
+    // Where its steps have to be short it goes slower, and does not patter.
+    float longest = stride(c, reach * (c->k->legs == 2 ? 0.34f : 0.30f)); *usual = leastf(*usual, 2.f * longest / (0.55f * 0.45f * sqrtf(c->s)));
+    float v = c->speed, turn_ = fabsf(c->spin) * reach * 1.6f, all = mostf(v + turn_, 1e-4f), pace = all / *usual, most_ = longest;
     // Slow: a wave of single steps. Fast: half of its feet at a time. Longer steps first, then quicker ones.
     c->duty = withinf(0.74f - 0.20f * pace, 0.50f, 0.74f); float half = most_ * withinf(powf(pace, 0.55f), 0.25f, 1.f); c->cycle = 2.f * half / (all * c->duty); c->half = v > 1e-6f ? v * c->cycle * c->duty / 2.f : 0.f; c->lift = (0.10f + 0.10f * leastf(pace, 1.f)) * reach * mostf(c->much, 0.1f);
 }

@@ -118,7 +118,7 @@ static float shelled(const void *of, float u, float a) {
 void insect_crab(Bug *b) {
     Mem *m = b->m; const RInsect *r = b->r; begin(b, 0.250f); Grown was, all = insect_grown(b, v3(0.f, 0.f, 0.f), r->abdomen);
     insect_on(b, "trunk", INSECT_SHELL);
-    insect_hull(b, RINGS({{{0.f, -0.318f, -0.006f}}, 0.180f, 0.020f, 0.030f}, {{{0.f, -0.292f, 0.f}}, 0.275f, 0.052f, 0.060f}, {{{0.f, -0.225f, 0.f}}, 0.390f, 0.096f, 0.092f}, {{{0.f, -0.110f, 0.f}}, 0.490f, 0.132f, 0.110f}, {{{0.f, 0.010f, 0.f}}, 0.480f, 0.142f, 0.116f}, {{{0.f, 0.130f, 0.f}}, 0.385f, 0.130f, 0.108f}, {{{0.f, 0.240f, 0.f}}, 0.275f, 0.098f, 0.086f}, {{{0.f, 0.300f, -0.006f}}, 0.200f, 0.052f, 0.050f}), UPRIGHT, (Form){.rings = 40, .sides = 56, .square = 2.05f, .bump = shelled});
+    insect_hull(b, RINGS({{{0.f, -0.318f, -0.006f}}, 0.180f, 0.020f, 0.030f}, {{{0.f, -0.292f, 0.f}}, 0.275f, 0.052f, 0.060f}, {{{0.f, -0.225f, 0.f}}, 0.390f, 0.096f, 0.092f}, {{{0.f, -0.110f, 0.f}}, 0.490f, 0.132f, 0.110f}, {{{0.f, 0.010f, 0.f}}, 0.480f, 0.142f, 0.116f}, {{{0.f, 0.130f, 0.f}}, 0.385f, 0.130f, 0.108f}, {{{0.f, 0.240f, 0.f}}, 0.275f, 0.098f, 0.086f}, {{{0.f, 0.292f, -0.008f}}, 0.205f, 0.058f, 0.054f}, {{{0.f, 0.318f, -0.014f}}, 0.130f, 0.024f, 0.026f}, {{{0.f, 0.326f, -0.016f}}, 0.f, 0.f, 0.f}), UPRIGHT, (Form){.rings = 40, .sides = 56, .square = 2.05f, .bump = shelled});
     // Its tail lies folded under it.
     insect_on(b, "trunk", INSECT_UNDER); for (int i = 0; i < 5; i++) { float t = (float)i / 4.f; insect_ball(b, v3(0.f, 0.225f - 0.075f * (float)i, -0.098f - 0.018f * sinf(t * FPI)), v3(0.120f - 0.070f * t, 0.052f, 0.016f), v3(0.f, 1.f, 0.f), 6, 12); }
     insect_ungrown(b, all);

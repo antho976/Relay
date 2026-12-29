@@ -165,7 +165,7 @@ void insect_hook(Bug *b, V3s line, V3 up, float r, float tip, float wide, size_t
 }
 void insect_spike(Bug *b, V3 at, V3 way, float long_, float r, V3 toward) {
     Mem *m = b->m; V3 w = unit(way), up = fabsf(dot(w, v3(0.f, 0.f, 1.f))) > 0.9f ? v3(0.f, 1.f, 0.f) : v3(0.f, 0.f, 1.f); float was = b->fine; b->fine = 1.f;
-    insect_hull(b, RINGS({mad(at, w, -r), r, r, r}, {add(at, add(mul(w, long_ * 0.5f), mul(toward, long_ * 0.08f))), r * 0.6f, r * 0.6f, r * 0.6f}, {add(at, add(mul(w, long_), mul(toward, long_ * 0.35f))), 0.f, 0.f, 0.f}), up, (Form){.rings = 3, .sides = was < 0.6f ? 3 : 4});
+    insect_hull(b, RINGS({mad(at, w, -r), r, r, r}, {add(at, add(mul(w, long_ * 0.5f), mul(toward, long_ * 0.08f))), r * 0.6f, r * 0.6f, r * 0.6f}, {add(at, add(mul(w, long_), mul(toward, long_ * 0.35f))), 0.f, 0.f, 0.f}), up, (Form){.rings = was < 1.f ? 2 : 3, .sides = was < 1.2f ? 3 : 4});
     b->fine = was;
 }
 static V3s evenly(Mem *m, V3s line, size_t n) {

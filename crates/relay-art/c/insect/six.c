@@ -223,9 +223,9 @@ void insect_mantis(Bug *b) {
     if (r->wings > 0.) BOTH(b) {
         // Leaves of leather that lie flat over the back, and the thin ones under them.
         V3 at = v3(0.036f, 0.005f, 0.036f); was = insect_grown(b, at, r->wings); b->stuff = INSECT_CASE;
-        insect_wing(b, (Chord[]){{0.f, -0.016f, 0.014f}, {0.08f, -0.034f, 0.034f}, {0.24f, -0.052f, 0.040f}, {0.42f, -0.052f, 0.040f}, {0.54f, -0.032f, 0.036f}, {0.59f, -0.004f, 0.026f}}, 6, (WingLay){.bone = "case_*", .parent = "trunk", .at = at, .rest = quat_mul(insect_turned(3.f, 13.f, 90.f), insect_turned(0.f, 0.f, 0.f)), .open = quat_mul(insect_turned(0.f, -30.f, 8.f), insect_turned(-20.f, 0.f, 0.f)), .beat = 16.f, .veins = 7.f, .hump = 0.06f, .thick = 0.0052f, .casing = true}, 14, 12);
+        insect_wing(b, (Chord[]){{0.f, -0.016f, 0.014f}, {0.08f, -0.034f, 0.034f}, {0.24f, -0.052f, 0.040f}, {0.42f, -0.052f, 0.040f}, {0.54f, -0.032f, 0.036f}, {0.59f, -0.004f, 0.026f}}, 6, (WingLay){.bone = "case_*", .parent = "trunk", .at = at, .rest = quat_mul(insect_turned(15.f, 3.4f, 90.f), insect_turned(0.f, 0.f, 0.f)), .open = quat_mul(insect_turned(0.f, -30.f, 8.f), insect_turned(-20.f, 0.f, 0.f)), .beat = 16.f, .veins = 7.f, .hump = 0.06f, .thick = 0.0052f, .casing = true}, 14, 12);
         insect_ungrown(b, was); at = v3(0.036f, 0.035f, 0.030f); was = insect_grown(b, at, r->wings); b->stuff = INSECT_WING;
-        insect_wing(b, (Chord[]){{0.f, -0.012f, 0.012f}, {0.08f, -0.030f, 0.036f}, {0.22f, -0.044f, 0.046f}, {0.38f, -0.044f, 0.044f}, {0.49f, -0.026f, 0.036f}, {0.53f, -0.002f, 0.022f}}, 6, (WingLay){.bone = "wing_1_*", .parent = "trunk", .at = at, .rest = quat_mul(insect_turned(3.f, 9.f, 90.f), insect_turned(0.f, 0.f, 0.f)), .open = insect_turned(0.f, -10.f, 4.f), .beat = 52.f, .late = 0.06f, .veins = 7.f, .hump = 0.02f, .thick = 0.0034f}, 12, 12);
+        insect_wing(b, (Chord[]){{0.f, -0.012f, 0.012f}, {0.08f, -0.030f, 0.036f}, {0.22f, -0.044f, 0.046f}, {0.38f, -0.044f, 0.044f}, {0.49f, -0.026f, 0.036f}, {0.53f, -0.002f, 0.022f}}, 6, (WingLay){.bone = "wing_1_*", .parent = "trunk", .at = at, .rest = quat_mul(insect_turned(10.f, 3.0f, 90.f), insect_turned(0.f, 0.f, 0.f)), .open = insect_turned(0.f, -10.f, 4.f), .beat = 52.f, .late = 0.06f, .veins = 7.f, .hump = 0.02f, .thick = 0.0034f}, 12, 12);
         insect_ungrown(b, was);
     }
 }
