@@ -101,6 +101,13 @@ StuffGuess make_guess(void *of, Text name);                      // src/render/m
 float make_guess_soft(Text name);                               // how far light goes in it, metres: skin
 bool make_guess_water(Text name);                               // whether the glass of that name bends light as water does
 
+// ---- looked.c: another look than real (c/look)
+typedef struct { Mesh mesh; Words mats; RStuffs worn; } MakeFar;
+LIST(MakeFar, MakeFars);
+/// `bare`: it without the line round it, which is what is broken. `maps` where `painted`, and the sparser versions wear the same.
+typedef struct { Mesh mesh, bare; Words mats; RStuffs worn; Maps maps; bool painted; MakeFars far; } MakeLooked;
+Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *maps, const RStuffs *worn, unsigned threads, MakeLooked *out);
+
 // ---- sheet.c: a.texture(..) as what paints has it
 Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);
 

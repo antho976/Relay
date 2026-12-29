@@ -91,6 +91,7 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
         SET(d, "sheenRoughnessFactor", stuff_doc_real(m, 0.4));
         SET(ext, "KHR_materials_sheen", d);
     }
+    if (s->ink) SET(ext, "KHR_materials_unlit", stuff_doc_object(m));
     if (ext->of.n) SET(mat, "extensions", ext);
     // glTF has no word yet for light under a surface; this program and its importers read it here.
     Doc *own = stuff_doc_object(m);
@@ -111,6 +112,10 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
         SET(own, "other", color3(m, o));
     }
     if (leaves) SET(own, "leaf", stuff_doc_true(m, true));
+    // Of a look (look/guise.h).
+    if (s->bands) SET(own, "bands", stuff_doc_whole(m, s->bands));
+    if (s->ink) SET(own, "ink", stuff_doc_true(m, true));
+    if (s->crisp) SET(own, "crisp", stuff_doc_true(m, true));
     if (!object(stuff_doc_get(mat, "extras"))) SET(mat, "extras", stuff_doc_object(m));
     SET(stuff_doc_get(mat, "extras"), "relay", own);
 }
@@ -129,6 +134,9 @@ Doc *stuff_needs(Mem *m, const RStuff *s) {
     if (s->coat > 0.) SET(v, "coat", reals(m, (double[]){r4(s->coat), r4(s->coat_rough.is ? s->coat_rough.v : 0.04)}, 2));
     if (s->sheen > 0.) SET(v, "sheen", real(m, s->sheen));
     if (s->glass > 0.) SET(v, "ior", stuff_doc_real(m, s->ior.is ? s->ior.v : 1.5));
+    if (s->bands) SET(v, "bands", stuff_doc_whole(m, s->bands));
+    if (s->ink) SET(v, "shading", stuff_doc_text(m, "ink"));
+    if (s->crisp) SET(v, "crisp", stuff_doc_true(m, true));
     return v;
 }
 bool stuff_is_said(const Doc *mat) { return object(path2(mat, "extras", "relay")); }
@@ -297,6 +305,30 @@ void stuff_listed(Mem *m, Doc *file) {
     SET(file, "extensionsUsed", l);
 }
 
+/// Pictures of hard pixels say so, for whoever reads the file: one sampler, for each picture such a material has.
+static void crisped(Mem *m, Doc *file, const RStuffs *of) {
+    const Doc *mats = stuff_doc_get(file, "materials"), *textures = stuff_doc_get(file, "textures");
+    uint64_t sampler = UINT64_MAX;
+    for (size_t i = 0; stuff_doc_is(mats, JSON_LIST) && i < mats->of.n; i++) {
+        const Doc *x = AT(mats->of, i).is;
+        const RStuff *s = stuff_of(of, x);
+        if (!s || !s->crisp) continue;
+        const Doc *in[] = {path2(x, "pbrMetallicRoughness", "baseColorTexture"), path2(x, "pbrMetallicRoughness", "metallicRoughnessTexture"), stuff_doc_get(x, "emissiveTexture")};
+        for (size_t k = 0; k < 3; k++) {
+            uint64_t at;
+            Doc *t = object(SPOT(in, k)) && stuff_doc_u64(stuff_doc_get(in[k], "index"), &at) ? stuff_doc_at(textures, at) : NULL;
+            if (!t) continue;
+            if (sampler == UINT64_MAX) {
+                Doc *all = list_of(m, file, "samplers"), *hard = one(m, "magFilter", stuff_doc_whole(m, 9728));
+                SET(hard, "minFilter", stuff_doc_whole(m, 9984));
+                sampler = all->of.n;
+                stuff_doc_add(m, all, hard);
+            }
+            SET(t, "sampler", stuff_doc_whole(m, sampler));
+        }
+    }
+}
+
 static uint32_t u32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 void stuff_dressed(Mem *m, const uint8_t *glb, size_t n, const RStuffs *of, const StuffHelp *h, Bytes *out) {
     *out = (Bytes){0};
@@ -319,6 +351,7 @@ void stuff_dressed(Mem *m, const uint8_t *glb, size_t n, const RStuffs *of, cons
     Doc *accessors = list_of(m, file, "accessors"), *views = list_of(m, file, "bufferViews");
     stuff_uncoloured(m, file, accessors, views);
     stuff_listed(m, file);
+    crisped(m, file, of);
     JsonOut text = json_out(m, false);
     stuff_doc_put(&text, file);
     while (text.to.n % 4) PUSH(m, text.to, ' ');

@@ -260,6 +260,9 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
         o.cut = 0.f;
     }
     o.layered = pelt;
+    if (json_u64(json_get(said, "bands"), &on)) o.bands = (uint8_t)(on < 16 ? on : 16);
+    o.ink = json_get(said, "ink")->kind == JSON_TRUE;
+    if (json_get(said, "crisp")->kind == JSON_TRUE) o.color_map.hard = o.orm_map.hard = o.normal_map.hard = o.emit_map.hard = true;
     if (json_get(said, "other")->kind == JSON_LIST) o.other = (MaybeV3){true, three(json_get(said, "other"), ONE)};
     return o;
 }

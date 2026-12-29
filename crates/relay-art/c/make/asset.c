@@ -293,6 +293,20 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
     return NULL;
 }
 
+/// Those of a look were made with it.
+static Why looked_far(const Making *w, Mem *m, const MakeLooked *l, const Finish *done, MakeFiles *out) {
+    if (!done->lods.n) return NULL;
+    for (size_t i = 0; i < l->far.n; i++) {
+        const MakeFar *f = &l->far.p[i];
+        const RStuffs plain = leafless(w->m, &f->worn);
+        Why why = NULL;
+        const Bytes b = make_glb(m, w->name, &f->mesh, f->mats, NULL, NULL, &plain, &why);
+        if (why) return why;
+        file(m, out, make_say(m, "%s_LOD%zu.glb", w->name, i + 1), b);
+    }
+    return NULL;
+}
+
 // ---- broken
 typedef struct { const Making *w; Mem *m; const Meshes *pieces; const V3s *middles; const Words *mats; Done done; bool painted; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
 static void piece_some(void *of, size_t from, size_t to) {
@@ -338,6 +352,7 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
     FILL(wrong, ((Fault){0}));
     Done d = done->as;
     d.collide = COLLIDE_HULL;
+    if (w->a->look && (recipe_is(w->a->look->kind, "lowpoly") || recipe_is(w->a->look->kind, "voxel") || recipe_is(w->a->look->kind, "paper"))) d.sharp = 1.;
     if (w->built) SIZED(w->m, w->built->pieces, pieces.n);
     Pieces job = {w, m, &pieces, &middles, &mats, d, painted, worn, all.p, &wrong};
     share(pieces.n, 1, w->threads, piece_some, &job);
@@ -479,15 +494,24 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     if (a->texture) make_sized_put(&w->t->shelf, a, w->reads);
     if (w->t->seen) w->t->seen(w->t->seen_of, &f.mesh, a);
     Why why = NULL;
+    bool painted = a->texture != NULL;
+    MakeLooked look = {0};
+    if (a->look) {
+        why = make_guised(m, a, w->name, &f.mesh, &mats, painted ? &maps : NULL, &worn, w->threads, &look);
+        if (why) return (Fault){why, a->span};
+        f.mesh = look.mesh; mats = look.mats; worn = look.worn; maps = look.maps; painted = look.painted;
+    }
     if (w->built) {
-        *w->built = (MakeBuilt){.mesh = f.mesh, .mats = mats, .painted = a->texture != NULL, .maps = maps, .worn = worn};
-        if (done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out);
+        *w->built = (MakeBuilt){.mesh = f.mesh, .mats = mats, .painted = painted, .maps = maps, .worn = worn};
+        if (a->look) f.mesh = look.bare;
+        if (done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, painted, &worn, out);
         return (Fault){why, a->span};
     }
-    Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, a->texture ? &maps : NULL, &worn, &why);
-    if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = lods(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out); }
-    if (!why && a->texture) why = pictures(w, m, &maps, out);
-    if (!why && done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out);
+    Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, painted ? &maps : NULL, &worn, &why);
+    if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = a->look ? looked_far(w, m, &look, &done, out) : lods(w, m, &parts, &done, &f, &mats, painted, &worn, out); }
+    if (!why && painted) why = pictures(w, m, &maps, out);
+    if (a->look) f.mesh = look.bare;
+    if (!why && done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, painted, &worn, out);
     return (Fault){why, a->span};
 }
 static Making making(MakeTool *t, Mem *own, const RAssetRecipe *a, MakeNeeds *needs) {

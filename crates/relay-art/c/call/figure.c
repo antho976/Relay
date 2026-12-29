@@ -124,12 +124,12 @@ METHOD(do_skeleton, "skeleton", SKELETON, 1,
     })
 static bool begun(const RFigureRecipe *f) { return f->base || f->bones.n || f->lumps.n; }
 METHOD(do_human, "human", call_HUMAN, 0,
-    RHumanRecipe h = {0}; call_human(&b, &h); h.without = call_without(&b);
+    RHumanRecipe h = {0}; call_human(&b, &h); call_guise_human(&b, &h); h.without = call_without(&b);
     if (BAD) return WRONG_;
     if (begun(f)) STOP("human() comes first: it makes the skeleton and the skin, and %t already has some", f->name);
     call_human_bones(s, &h, at, &f->bones);
     // Brows and lashes are single hairs, but on a toon.
-    h.bare_brow = h.bare_lid = !recipe_is(h.kind, "toon");
+    h.bare_brow = h.bare_lid = !recipe_is(h.kind, "toon") && !call_guise_locks(s);
     f->human = NEW(RHumanRecipe, h);)
 METHOD(do_beast, "beast", call_BEAST, 1,
     RBeastRecipe h = {0}; call_beast(&b, &h);
@@ -466,7 +466,7 @@ CALL(do_hair) {
     if (!f) return WRONG_;
     RHumanRecipe *h = f->human; size_t n = 0; RGroomRecipes grown = {0};
     if (!h) STOP("hair() grows on a human() body; on another, groom() with lines=, or add() a solid");
-    bool toon = recipe_is(h->kind, "toon"), solid = flag(&b, "solid", toon), brows = false, lashes = false, plain = solid || toon;
+    bool toon = recipe_is(h->kind, "toon"), solid = flag(&b, "solid", toon || call_guise_locks(s)), brows = false, lashes = false, plain = solid || toon;
     if (BAD) return WRONG_;
     for (size_t i = 0; i < f->grooms.n; i++) if (!f->grooms.p[i].hair) f->grooms.p[n++] = f->grooms.p[i];
     f->grooms.n = n;

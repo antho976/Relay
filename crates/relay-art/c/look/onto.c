@@ -1,0 +1,419 @@
+// A new form wears what the old one had: its colours, what each place of it hangs on, and pictures of its own where the look has any.
+#include "look/in.h"
+#include "paint/bake.h"
+#include "tex/noise.h"
+
+#define FLAT ((Wrap){{0, 0, 0}})
+
+void guise_onto_normals(Mem *m, Mesh *io, float sharp) {
+    Data d = {.kind = OF_V3};
+    d.v3 = (V3s){0};
+    const size_t n = faces_of(io);
+    SIZED(m, d.v3, n * 3);
+    if (sharp <= 0.f) { for (size_t f = 0; f < n; f++) for (size_t k = 0; k < 3; k++) d.v3.p[f * 3 + k] = unit(face_way(io, f)); }
+    else {
+        // Points at one place are one here, whatever they wear.
+        Mem own;
+        mem_open(&own);
+        Mesh bare = mesh_of_tris(&own, io->at, (Tris){0});
+        bare.from = io->from;
+        bare.corners = io->corners;
+        bare = mesh_weld(&own, &bare, 1e-6f, 1);
+        const bool same = faces_of(&bare) == n;
+        const Mesh *of = same ? &bare : io;
+        Ids start = {0}, round_ = {0};
+        SIZED(&own, start, of->at.n + 2);
+        FILL(start, 0);
+        for (size_t c = 0; c < n * 3; c++) AT(start, AT(of->corners, c) + 2)++;
+        for (size_t i = 2; i < start.n; i++) start.p[i] += start.p[i - 1];
+        SIZED(&own, round_, n * 3);
+        for (size_t c = 0; c < n * 3; c++) round_.p[AT(start, AT(of->corners, c) + 1)++] = (uint32_t)(c / 3);
+        const float lim = cosf(sharp * .0174532925f);
+        for (size_t c = 0; c < n * 3; c++) {
+            const uint32_t v = AT(of->corners, c);
+            const V3 own_ = unit(face_way(io, c / 3));
+            V3 all = v3(0.f, 0.f, 0.f);
+            for (uint32_t k = AT(start, v); k < AT(start, v + 1); k++) { const V3 w = face_way(io, AT(round_, k)); if (dot(unit(w), own_) > lim) all = add(all, w); }
+            d.v3.p[c] = len(all) > 1e-20f ? unit(all) : own_;
+        }
+        mem_close(&own);
+    }
+    if (!mesh_set(m, io, "normal", BY_CORNER, &d)) give_up("a way for each corner that is not");
+}
+
+// ---- what each point hangs on
+typedef struct { uint32_t f; V3 share; } On;
+LIST(On, Ons);
+typedef struct { const Skin *s; const Mesh *to; Ons *on; } Finding;
+static void find_some(void *of, size_t from, size_t to) {
+    const Finding *q = of;
+    for (size_t i = from; i < to; i++) {
+        Near near;
+        AT(*q->on, i) = (On){UINT32_MAX, {{1.f, 0.f, 0.f}}};
+        if (!bvh_nearest(&q->s->tree, AT(q->to->at, i), 1e3f, &near)) continue;
+        const uint32_t f = AT(q->s->face, near.tri);
+        const Tri3 t = guise_tone_tri(&q->s->g->mesh, f);
+        AT(*q->on, i) = (On){f, guise_tone_share(near.at, &t)};
+    }
+}
+void guise_onto_hangs(Mem *m, const Guised *g, const Skin *s, Guised *out, unsigned threads) {
+    if (!g->hangs.n) return;
+    Mem own;
+    mem_open(&own);
+    Ons on = {0};
+    SIZED(&own, on, out->mesh.at.n);
+    Finding q = {s, &out->mesh, &on};
+    share(on.n, 64, threads, find_some, &q);
+    for (size_t i = 0; i < on.n; i++) {
+        GuiseHang o = {0};
+        if (on.p[i].f != UINT32_MAX) {
+            struct { uint16_t bone; float by; } all[3 * GUISE_HANGS];
+            size_t n = 0;
+            for (size_t k = 0; k < 3; k++) {
+                const GuiseHang *h = &AT(g->hangs, AT(g->mesh.corners, (size_t)on.p[i].f * 3 + k));
+                for (int j = 0; j < GUISE_HANGS; j++) {
+                    const float by = h->c[j].by * on.p[i].share.c[k];
+                    if (by <= 0.f) continue;
+                    size_t a = 0;
+                    while (a < n && SPOT(all, a).bone != h->c[j].bone) a++;
+                    if (a == n) { SPOT(all, n).bone = h->c[j].bone; SPOT(all, n).by = 0.f; n++; }
+                    SPOT(all, a).by += by;
+                }
+            }
+            // The four that hold most: so few points do not bend by more.
+            float sum = 0.f;
+            for (int k = 0; k < 4; k++) {
+                size_t best = SIZE_MAX;
+                for (size_t a = 0; a < n; a++) if (all[a].by > 0.f && (best == SIZE_MAX || all[a].by > all[best].by)) best = a;
+                if (best == SIZE_MAX) break;
+                o.c[k].bone = all[best].bone; o.c[k].by = all[best].by;
+                sum += all[best].by;
+                all[best].by = 0.f;
+            }
+            for (int k = 0; k < 4 && sum > 0.f; k++) o.c[k].by /= sum;
+        }
+        if (o.c[0].by <= 0.f) o.c[0].by = 1.f;
+        PUSH(m, out->hangs, o);
+    }
+    V3s moved = {0};
+    SIZED(&own, moved, g->mesh.at.n);
+    for (size_t k = 0; k < g->morphs.n; k++) {
+        const GuiseMoves *of = &g->morphs.p[k];
+        GuiseMoves o = {0};
+        for (size_t i = 0; i < of->n; i++) AT(moved, of->p[i].v) = of->p[i].by;
+        for (uint32_t i = 0; i < on.n; i++) {
+            if (on.p[i].f == UINT32_MAX) continue;
+            V3 by = v3(0.f, 0.f, 0.f);
+            for (size_t c = 0; c < 3; c++) by = add(by, mul(AT(moved, AT(g->mesh.corners, (size_t)on.p[i].f * 3 + c)), on.p[i].share.c[c]));
+            if (len(by) > 5e-5f) PUSH(m, o, ((GuiseMove){i, by}));
+        }
+        for (size_t i = 0; i < of->n; i++) AT(moved, of->p[i].v) = v3(0.f, 0.f, 0.f);
+        PUSH(m, out->morphs, o);
+    }
+    mem_close(&own);
+}
+
+// ---- one swatch a face
+static uint32_t mat_of(const Mesh *m, size_t f) { const Layer *l = mesh_layer(m, "mat"); return l && l->data.kind == OF_U32 ? AT(l->data.u32, f) : 0; }
+static V3 tint_of(const Mesh *m, size_t f) { const Layer *l = mesh_layer(m, "tint"); return l && l->data.kind == OF_V3 ? AT(l->data.v3, f) : v3(0.f, 0.f, 0.f); }
+static uint32_t bit_of(const Mesh *m, size_t f) { const Layer *l = mesh_layer(m, "bit"); return l && l->data.kind == OF_U32 ? AT(l->data.u32, f) : 0; }
+/// The face that says what a place looks like: the nearest, or what lies on it.
+static bool looked(const Skin *s, V3 p, V3 way, uint32_t *f, V3 *at) {
+    Hit h;
+    if (s->over > 0.f && bvh_ray(&s->tree, add(p, mul(way, s->over)), mul(way, -1.f), s->over * 1.5f, &h)) { *f = AT(s->face, h.tri); *at = add(p, mul(way, s->over - h.t)); return true; }
+    Near near;
+    if (!bvh_nearest(&s->tree, p, 1e3f, &near)) return false;
+    *f = AT(s->face, near.tri);
+    *at = near.at;
+    return true;
+}
+static bool tinted(V3 c) { return c.c[0] > 0.f || c.c[1] > 0.f || c.c[2] > 0.f; }
+static void unlayered(Mesh *io, const char *name) { size_t n = 0; for (size_t i = 0; i < io->layers.n; i++) if (strcmp(io->layers.p[i].name, name)) io->layers.p[n++] = io->layers.p[i]; io->layers.n = n; }
+typedef struct { const Guised *g; const Skin *s; const Hues *h; const Mesh *to; V2s *uv; Ids *mat; const Ids *slots; bool body; } Swatching;
+static void swatch_some(void *of, size_t from, size_t to) {
+    const Swatching *q = of;
+    for (size_t f = from; f < to; f++) {
+        const uint32_t slot = mat_of(q->to, f);
+        V2 uv = {{.5f, .5f}};
+        uint32_t mat = AT(*q->slots, slot);
+        if (!mat) {
+            const V3 tint = tint_of(q->to, f);
+            const Tri3 t = guise_tone_tri(q->to, (uint32_t)f);
+            Lab o = {0.f, 0.f, 0.f};
+            Finish_ fin = FINISH_MATTE;
+            if (tinted(tint)) o = guise_hue_lab(tint);
+            else {
+                static const float AT_[7][3] = {{.3334f, .3333f, .3333f}, {.6f, .2f, .2f}, {.2f, .6f, .2f}, {.2f, .2f, .6f}, {.45f, .45f, .1f}, {.45f, .1f, .45f}, {.1f, .45f, .45f}};
+                const V3 across = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])), face = unit(across);
+                const float wide = sqrtf(len(across));
+                Lab one[7]; float w[7]; Tone tone[7]; size_t n = 0;
+                for (int k = 0; k < 7; k++) {
+                    const float *a = SPOT(AT_, k);
+                    const V3 p = add(add(mul(t.p[0], a[0]), mul(t.p[1], a[1])), mul(t.p[2], a[2]));
+                    uint32_t g;
+                    V3 there;
+                    if (!looked(q->s, p, face, &g, &there)) continue;
+                    // What this face is of was said by the piece it came from: a neighbour that is nearer by a hair says nothing.
+                    const float same = q->s->over > 0.f || guise_tone_slot(q->s, g) == slot ? 1.f : .05f;
+                    const Tri3 on = guise_tone_tri(&q->g->mesh, g);
+                    SPOT(tone, n) = guise_tone_at(q->s, g, guise_tone_share(there, &on), wide * .5f);
+                    SPOT(one, n) = guise_hue_lab(SPOT(tone, n).color);
+                    SPOT(w, n) = same * (k ? 1.f : 1.5f);
+                    n++;
+                }
+                // Of all that were seen the one the others are most like: a face half on one thing has that one's colour, not a mud of both.
+                size_t best = 0; float least_ = HUGE_VALF;
+                for (size_t i = 0; i < n; i++) { float far = 0.f; for (size_t k = 0; k < n; k++) far += SPOT(w, k) * sqrtf(guise_hue_far(one[i], one[k])); far /= mostf(SPOT(w, i), .01f); if (far < least_) { least_ = far; best = i; } }
+                float all = 0.f, shade = 0.f;
+                for (size_t k = 0; k < n; k++) {
+                    if (guise_hue_far(one[k], one[best]) > .02f) continue;
+                    o.l += one[k].l * w[k]; o.a += one[k].a * w[k]; o.b += one[k].b * w[k]; shade += tone[k].shade * w[k]; all += w[k];
+                }
+                if (all > 0.f) { o.l /= all; o.a /= all; o.b /= all; shade /= all; } else { o = guise_hue_lab(AT(q->s->slots, slot).plain.color); shade = 1.f; }
+                const Tone *k = n ? &tone[best] : &AT(q->s->slots, slot).plain;
+                if (.2126f * k->glow.c[0] + .7152f * k->glow.c[1] + .0722f * k->glow.c[2] > .12f) fin = FINISH_GLOW;
+                else fin = k->metal > .5f ? FINISH_METAL : k->rough < .30f ? FINISH_GLOSS : FINISH_MATTE;
+                // Clearer than life, darker where it lies deep, and no two sides of a thing quite alike.
+                o.l *= .82f + .18f * shade;
+                const uint32_t bit = bit_of(q->to, f);
+                if (bit) o.l += .11f * (chance01(bit * 2654435761u + 43u) - .42f);
+                else if (!q->body) o.l += .022f * (chance01((uint32_t)f * 2654435761u + 41u) - .5f);
+                o.a *= 1.16f; o.b *= 1.16f;
+            }
+            uv = guise_hue_place(guise_hue_nearest(q->h, o), fin);
+        }
+        AT(*q->mat, f) = mat;
+        for (size_t k = 0; k < 3; k++) AT(*q->uv, f * 3 + k) = uv;
+    }
+}
+/// The materials a form keeps: `first` for all that is painted here, and those that are seen through as they were. `to`: each slot's new place.
+static void kept(Mem *m, const Guised *g, const Skin *s, const char *first, Guised *out, Ids *to) {
+    PUSH(m, out->mats, first);
+    for (size_t i = 0; i < s->slots.n; i++) {
+        bool used = false;
+        for (size_t f = 0; !used && f < faces_of(&out->mesh); f++) used = mat_of(&out->mesh, f) == i;
+        if (AT(s->slots, i).is != SLOT_CLEAR || i >= g->mats.n || !used) { PUSH(m, *to, 0); continue; }
+        PUSH(m, *to, (uint32_t)out->mats.n);
+        PUSH(m, out->mats, g->mats.p[i]);
+        for (size_t k = 0; k < g->worn.n; k++) if (recipe_is(g->worn.p[k].name, g->mats.p[i])) PUSH(m, out->worn, g->worn.p[k]);
+    }
+}
+void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
+    (void)look;
+    const size_t n = faces_of(&out->mesh);
+    Ids slots = {0};
+    kept(m, g, s, "M_Palette", out, &slots);
+    Data uv = {.kind = OF_V2}, mat = {.kind = OF_U32};
+    uv.v2 = (V2s){0};
+    mat.u32 = (Ids){0};
+    SIZED(m, uv.v2, n * 3);
+    SIZED(m, mat.u32, n);
+    Swatching q = {g, s, h, &out->mesh, &uv.v2, &mat.u32, &slots, g->hangs.n > 0};
+    share(n, 64, threads, swatch_some, &q);
+    unlayered(&out->mesh, "tint");
+    unlayered(&out->mesh, "bit");
+    if (!mesh_set(m, &out->mesh, "uv", BY_CORNER, &uv) || !mesh_set(m, &out->mesh, "mat", BY_FACE, &mat)) give_up("a swatch for each face that is not");
+    PUSH(m, out->sheets, guise_hue_sheet(m, h, "M_Palette"));
+}
+
+// ---- pictures of its own
+typedef struct {
+    const RGuise *look; GuiseIs is;
+    const Guised *g; const Skin *s; const Hues *h;
+    const Model *model; const Mesh *to; const Ids *faces; const Small *dark; const Small *edge;
+    size_t side; float metres;               // how wide a pixel is
+    const Flags *crease;                     // three a face: which of its edges is one
+    uint8_t *color, *normal, *orm, *glow;
+    float large;
+    const V3s *lump;                         // for each face of the old form the colour of the piece it is of, all in all; NULL: none
+} Painting;
+static V3s lumps_of(Mem *m, const Skin *s) {
+    const Mesh *of = &s->g->mesh;
+    const size_t n = faces_of(of);
+    Ids piece = {0};
+    V3s sum = {0}, out = {0};
+    Floats w = {0};
+    const size_t many = guise_form_pieces(m, of, &piece);
+    SIZED(m, sum, many);
+    SIZED(m, w, many);
+    SIZED(m, out, n);
+    FILL(w, 0.f);
+    FILL(sum, v3(0.f, 0.f, 0.f));
+    for (uint32_t f = 0; f < n; f++) {
+        const float by = len(face_way(of, f));
+        const V3 c = guise_tone_at(s, f, v3(.3334f, .3333f, .3333f), sqrtf(by)).color;
+        const uint32_t p = AT(piece, f);
+        AT(sum, p) = add(AT(sum, p), mul(c, by));
+        AT(w, p) += by;
+    }
+    for (size_t f = 0; f < n; f++) { const uint32_t p = AT(piece, f); AT(out, f) = mul(AT(sum, p), 1.f / mostf(AT(w, p), 1e-20f)); }
+    return out;
+}
+static float bumps(const Painting *q, V3 p) {
+    if (q->is == GUISE_CLAY) {
+        // The ridges of a thumb, in patches that each lie their own way, and what tools and dust left between them.
+        const V3 a = mul(p, 1.f / (q->large * .055f));
+        const float patch = noise_smooth(a, 5, FLAT), turn = 9.f * noise_smooth(mul(a, .7f), 8, FLAT);
+        const V3 w = v3(cosf(turn), sinf(turn), .6f * cosf(turn * 1.7f));
+        const float ridge = sinf(6.2831853f * (dot(p, w) / (q->large * .0042f) + 2.2f * noise_smooth(mul(a, 2.1f), 3, FLAT)));
+        return q->large * (.0004f * ridge * smoothstep((patch - .56f) * 6.f) + .0040f * (noise_smooth(mul(a, 2.2f), 21, FLAT) - .5f) + .0012f * (noise_smooth(mul(a, 7.f), 22, FLAT) - .5f));
+    }
+    // Fibres that lie every way.
+    const V3 a = mul(p, 1.f / (q->large * .02f));
+    return q->large * (.0010f * (noise_smooth(v3(a.c[0] * 6.f, a.c[1], a.c[2] * 2.f), 31, FLAT) - .5f) + .0010f * (noise_smooth(v3(a.c[0], a.c[1] * 6.f, a.c[2] * 7.f), 32, FLAT) - .5f));
+}
+static uint8_t byte(float x) { return (uint8_t)(withinf(x, 0.f, 1.f) * 255.f + .5f); }
+static float from_line(V3 p, V3 a, V3 b) { const V3 d = sub(b, a); const float t = withinf(dot(sub(p, a), d) / mostf(dot(d, d), 1e-20f), 0.f, 1.f); return len(sub(p, add(a, mul(d, t)))); }
+static void paint_rows(void *of, size_t from, size_t to) {
+    const Painting *q = of;
+    static const float DITHER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    for (size_t y = from; y < to; y++) for (size_t x = 0; x < q->side; x++) {
+        const size_t at = y * q->side + x;
+        const uint32_t f = AT(*q->faces, at);
+        uint8_t *c = q->color + at * 3, *n = q->normal ? q->normal + at * 3 : NULL, *o = q->orm + at * 3;
+        if (n) { n[0] = n[1] = 128; n[2] = 255; }
+        o[0] = 255; o[1] = 200; o[2] = 0;
+        c[0] = c[1] = c[2] = 128;
+        if (f == UINT32_MAX) continue;
+        const float px = (float)x + .5f, py = (float)y + .5f;
+        const Spot spot = bake_spot(q->model, f, q->side, px, py, true, NULL);
+        const V3 tint = tint_of(q->to, f);
+        Tone tone = {.rough = .8f, .shade = 1.f};
+        if (tinted(tint)) tone.color = tint;
+        else {
+            uint32_t g;
+            V3 there;
+            if (!looked(q->s, spot.p, unit(face_way(q->to, f)), &g, &there)) continue;
+            const Tri3 t = guise_tone_tri(&q->g->mesh, g);
+            const float wide = q->is == GUISE_RETRO ? q->metres * 1.4f : q->large * (q->is == GUISE_CLAY ? .035f : .022f);
+            tone = guise_tone_at(q->s, g, guise_tone_share(there, &t), wide);
+            if (q->lump) tone.color = add(mul(tone.color, .3f), mul(AT(*q->lump, g), .7f));
+        }
+        const float u = px / (float)q->side, v = py / (float)q->side;
+        const float dark = q->dark ? small_at(q->dark, u, v) : 0.f, edge = q->edge ? small_at(q->edge, u, v) : 0.f;
+        Lab lab = guise_hue_lab(tone.color);
+        lab = guise_hue_drawn(q->h, lab, 1.f);
+        float rough = tone.rough, metal = tone.metal;
+        if (q->is == GUISE_CLAY) {
+            // Clay comes in a few strong colours; a lump is of one, with a little of another left in it.
+            const float speck = noise_smooth(mul(spot.p, 1.f / (q->large * .010f)), 77, FLAT) - .5f, streak = noise_smooth(mul(spot.p, 1.f / (q->large * .10f)), 78, FLAT) - .5f;
+            lab.a *= 1.5f; lab.b *= 1.5f;
+            lab.l = withinf(lab.l * .84f + .17f + .035f * speck + .05f * streak - .10f * dark * dark, .10f, .95f);
+            rough = .62f + .12f * speck; metal = 0.f;
+        } else if (q->is == GUISE_PAPER) {
+            const float fibre = noise_smooth(v3(spot.p.c[0] / (q->large * .003f), spot.p.c[1] / (q->large * .012f), spot.p.c[2] / (q->large * .010f)), 79, FLAT) - .5f;
+            const float sheet = chance01(AT(q->model->layout->piece, f) * 7919u + 3u) - .5f;
+            lab.a *= 1.10f; lab.b *= 1.10f;
+            lab.l = withinf(lab.l * .90f + .10f + .030f * fibre + .030f * sheet - .13f * dark, .12f, .97f);
+            // The white of the card shows where it is folded or was cut.
+            const Tri3 t = guise_tone_tri(q->to, f);
+            float line = HUGE_VALF;
+            for (size_t k = 0; k < 3; k++) if (AT(*q->crease, (size_t)f * 3 + k)) line = leastf(line, from_line(spot.p, SPOT(t.p, k), SPOT(t.p, (k + 1) % 3)));
+            const float w = mostf(q->large * .0028f, q->metres * 1.1f), on = 1.f - smoothstep((line / w - .4f) / .8f);
+            lab.l += (.97f - lab.l) * on * .38f;
+            lab.a *= 1.f - .6f * on; lab.b *= 1.f - .6f * on;
+            rough = .92f; metal = 0.f;
+        } else {
+            lab.a *= 1.12f; lab.b *= 1.12f;
+            lab.l = withinf(lab.l * (1.f - .45f * dark * (1.f - .3f * tone.shade)) + .05f * edge, 0.f, 1.f);
+        }
+        const V3 lit = guise_hue_light(lab);
+        for (int k = 0; k < 3; k++) {
+            float s = guise_hue_srgb(SPOT(lit.c, k));
+            // Fifteen bits a colour, and the pattern that machine laid over it.
+            if (q->is == GUISE_RETRO) s = floorf(s * 31.f + (SPOT(DITHER, (y % 4) * 4 + x % 4) + .5f) / 16.f) / 31.f;
+            c[k] = byte(s);
+        }
+        o[0] = byte(1.f - dark * (q->is == GUISE_RETRO ? .3f : .75f)); o[1] = byte(rough); o[2] = byte(q->is == GUISE_RETRO && metal > .5f ? 1.f : 0.f);
+        if (q->glow) for (int k = 0; k < 3; k++) q->glow[at * 3 + (size_t)k] = byte(guise_hue_srgb(SPOT(tone.glow.c, k)));
+        if (n) {
+            V3 fr[3];
+            bake_frame(q->model, f, q->side, px, py, fr);
+            const float e = mostf(q->metres * .75f, q->large * 2e-4f), h0 = bumps(q, spot.p);
+            const float dx = (bumps(q, add(spot.p, mul(unit(fr[0]), e))) - h0) / e, dy = (bumps(q, add(spot.p, mul(unit(fr[1]), e))) - h0) / e;
+            const V3 w = unit(v3(-dx, -dy, 1.f));
+            for (int k = 0; k < 3; k++) n[k] = byte(SPOT(w.c, k) * .5f + .5f);
+        }
+    }
+}
+static V2s uv_of(const Mesh *m) { const Layer *l = mesh_layer(m, "uv"); if (!l || l->data.kind != OF_V2) give_up("pictures on what has no place in them"); return l->data.v2; }
+void guise_onto_tangents(Mem *m, Mesh *io, V4s *out) {
+    V4s t = bake_tangents(m, io, uv_of(io));
+    Data d = {.kind = OF_V3}, w = {.kind = OF_F32};
+    d.v3 = (V3s){0};
+    w.f32 = (Floats){0};
+    for (size_t i = 0; i < t.n; i++) { PUSH(m, d.v3, v3(t.p[i].c[0], t.p[i].c[1], t.p[i].c[2])); PUSH(m, w.f32, t.p[i].c[3]); }
+    if (!mesh_set(m, io, "tangent", BY_CORNER, &d) || !mesh_set(m, io, "tangent_w", BY_CORNER, &w)) give_up("a tangent for each corner that is not");
+    if (out) *out = t;
+}
+void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
+    const GuiseIs is = guise_is(look);
+    const char *material = guise_say(m, "M_%s", !strncmp(g->name, "SM_", 3) || !strncmp(g->name, "SK_", 3) ? g->name + 3 : g->name);
+    Ids slots = {0};
+    kept(m, g, s, material, out, &slots);
+    Mem own;
+    mem_open(&own);
+    Mesh *to = &out->mesh;
+    const size_t n = faces_of(to);
+    Flags on = {0};
+    Data mat = {.kind = OF_U32};
+    mat.u32 = (Ids){0};
+    SIZED(&own, on, n);
+    SIZED(m, mat.u32, n);
+    for (size_t f = 0; f < n; f++) { mat.u32.p[f] = AT(slots, mat_of(to, f)); on.p[f] = mat.u32.p[f] == 0; }
+    Box3 box;
+    if (!mesh_box(to, &box)) box = (Box3){0};
+    const float large = withinf(len(sub(box.hi, box.lo)), .02f, 1e4f);
+    uint32_t side = look->size;
+    if (!side) side = is == GUISE_RETRO ? (large > 4.f ? 512 : g->hangs.n ? 256 : 128) : large > 4.f ? 2048 : 1024;
+    const Layout l = uv_unwrap(&own, to, on, (UvAsk){side, is == GUISE_RETRO ? 1 : 4}, (Floats){0}, threads);
+    Data uv = {.kind = OF_V2};
+    uv.v2 = (V2s){0};
+    SIZED(m, uv.v2, l.uv.n);
+    copy(uv.v2.p, l.uv.p, l.uv.n * sizeof *l.uv.p);
+    for (size_t f = 0; f < n; f++) if (!on.p[f]) for (size_t k = 0; k < 3; k++) AT(uv.v2, f * 3 + k) = (V2){{.5f, .5f}};
+    if (!mesh_set(m, to, "uv", BY_CORNER, &uv)) give_up("a place in the picture for each corner that is not");
+    V4s tangent;
+    guise_onto_tangents(m, to, &tangent);
+    const Model model = bake_model(&own, to, &l, tangent);
+    size_t twice;
+    const Ids faces = bake_raster(&own, &l, side, is == GUISE_RETRO ? 1 : 4, threads, &twice);
+    Fields want = {0};
+    PUSH(&own, want, ((Field){.is = F_AO, .a = (double)large * .16}));
+    PUSH(&own, want, ((Field){.is = F_EDGE, .a = (double)large * .012}));
+    const Probes seen = bake_probes(&own, &model, NULL, want, side > 1024 ? 1024 : side, threads);
+    // Where two faces meet at an angle, or one ends.
+    Flags crease = {0};
+    SIZED(&own, crease, n * 3);
+    FILL(crease, 1);
+    Mesh bare = mesh_of_tris(&own, to->at, (Tris){0});
+    bare.from = to->from; bare.corners = to->corners;
+    bare = mesh_weld(&own, &bare, 1e-6f, 1);
+    if (faces_of(&bare) == n) {
+        const EdgeMap e = edges_of(&own, &bare, threads);
+        for (size_t i = 0; i < e.ends.n; i++) {
+            uint32_t two[2];
+            if (!edge_twins(&e, i, two) || dot(unit(face_way(to, two[0])), unit(face_way(to, two[1]))) < (is == GUISE_PAPER ? .92f : .985f)) continue;
+            for (uint32_t k = AT(e.start, i); k < AT(e.start, i + 1); k++) AT(crease, AT(e.corners, k)) = 0;
+        }
+    }
+    bool glows = false;
+    for (size_t i = 0; i < s->slots.n; i++) glows |= s->slots.p[i].pic[GUISE_GLOW].n > 0 || len(s->slots.p[i].plain.glow) > .01f;
+    Bytes px[4] = {{0}, {0}, {0}, {0}};
+    for (int k = 0; k < 4; k++) if ((k != 1 || is != GUISE_RETRO) && (k != 3 || glows)) { SIZED(&own, px[k], (size_t)side * side * 3); FILL(px[k], 0); }
+    Painting q = {.look = look, .is = is, .g = g, .s = s, .h = h, .model = &model, .to = to, .faces = &faces, .dark = &seen.p[0].small, .edge = &seen.p[1].small, .side = side,
+        .metres = 1.f / mostf(l.said.density, 1e-6f), .crease = &crease, .color = px[0].p, .normal = px[1].p, .orm = px[2].p, .glow = px[3].p, .large = is == GUISE_RETRO ? large : withinf(large, .3f, 4.f)};
+    V3s lump = {0};
+    if (is == GUISE_CLAY && !g->hangs.n) { lump = lumps_of(&own, s); q.lump = &lump; }
+    share(side, 8, threads, paint_rows, &q);
+    GuiseSheet o = {.material = material, .size = side};
+    o.pic[GUISE_COLOR] = guise_tone_png(m, px[0].p, side, 3, true);
+    if (px[1].n) o.pic[GUISE_NORMAL] = guise_tone_png(m, px[1].p, side, 3, false);
+    o.pic[GUISE_ORM] = guise_tone_png(m, px[2].p, side, 3, false);
+    if (px[3].n) o.pic[GUISE_GLOW] = guise_tone_png(m, px[3].p, side, 3, true);
+    unlayered(to, "tint");
+    unlayered(to, "bit");
+    if (!mesh_set(m, to, "mat", BY_FACE, &mat)) give_up("a material for each face that is not");
+    PUSH(m, out->sheets, o);
+    mem_close(&own);
+}

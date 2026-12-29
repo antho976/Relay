@@ -41,7 +41,7 @@ void call_beast(Bound *b, RBeastRecipe *out) {
     r.tris = (uint32_t)within(tris, 0., 300000.);
     if (r.tris < 6000) star_fail(s, "beast() `tris` is 6000 at least: a mouth, two eyes and four feet need them. For fewer, done(lods=[.3]) thins the whole");
     r.seed = count(b, "seed", 1, 0);
-    Text hair = text(b, "hair", "strands");
+    Text hair = text(b, "hair", call_guise_locks(s) ? "solid" : "strands");
     if (BAD) return;
     r.solid = recipe_is(hair, "solid");
     if (!r.solid && !recipe_is(hair, "strands")) star_fail(s, "beast() `hair` is \"strands\", grown as it is painted, or \"solid\", locks of mesh as a drawn game has, not %q", hair);

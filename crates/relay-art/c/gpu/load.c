@@ -20,7 +20,7 @@ LIST(Mat, Mats);
 typedef struct { V3 at; uint32_t kind; V3 glow; uint32_t flags; V3 a; float r; V3 b; float inner; V3 n; float outer, area; uint32_t gobo; float wide; uint32_t fire; } Lamp;
 LIST(Lamp, LampList);
 _Static_assert(sizeof(Inst) == 80 && sizeof(Geo) == 48 && sizeof(Mat) == 192 && sizeof(Lamp) == 96, "as base.wgsl has them");
-_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 416 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
+_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 448 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
     "there is more to a scene than the card's programs know: teach them, or have `gpu_load` refuse what has it, and only then change this");
 
 /// Something that glows: which material, its light, its faces with the thing they are of, and each place a corner of one that goes about
@@ -203,6 +203,8 @@ static Mat mat_put(Loading *w, const Material *o) {
 static bool parted(Loading *w, const Shape *a, const Materials *own, const Laid *pos, const Laid *vert, const Laid *mat, uint32_t *order, uint32_t *solid, uint32_t *index, GpuKey *shape) {
     Flags asked = {0};
     bool any = false;
+    // Steps of light are laid on the whole picture once it is clean, and hard pixels and lines of ink are the processor's alone.
+    for (size_t k = 0; k < own->n; k++) if (own->p[k].bands || own->p[k].ink || own->p[k].color_map.hard) return gpu_no(w->c, "it has a look of its own");
     for (size_t k = 0; k < own->n; k++) { PUSH(w->m, asked, (uint8_t)(own->p[k].holes != HOLES_NONE || own->p[k].glass > 0.f)); any |= asked.p[k]; }
     w->asks |= any;
     if (!any) { *shape = gpu_key(&pos->key, sizeof pos->key, &vert->key, sizeof vert->key); return true; }

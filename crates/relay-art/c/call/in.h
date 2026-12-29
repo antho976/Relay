@@ -76,6 +76,11 @@ D3s call_bend(Star *s, const D3s *p, double bend);            // `bend_path`
 bool call_taken(Star *s, Text name);                            // whether a figure or an asset is called that already
 bool call_no_name(Text name);                                 // no name for a file
 
+// ---- guise.c: another look than real
+Val call_do_look(CALL_ARGS);
+void call_guised(Star *s);
+bool call_guise_locks(Star *s);
+
 // ---- shapes, which several calls read the same way
 RShape call_sheet(Bound *b), call_lathe(Bound *b), call_tube(Bound *b), call_loft(Bound *b);
 RShape call_shape(Star *s, Val v, const char *what);
