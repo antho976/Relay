@@ -223,7 +223,7 @@ static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const T
     for (size_t k = 0; k < b->neck.n; k++) { Stood o = ask->at(ask->of, t - 0.02 * (double)k * pace); turn_on(b, p, b->neck.p[k], turned3(o.neck[0] / n, o.neck[1] / n, 0.f)); }
     Stood late = ask->at(ask->of, t - 0.035 * pace);
     turn_on(b, p, b->head, turned3(late.head[0], late.head[1], late.head[2]));
-    if (b->jaw != NO_BONE) turn_on(b, p, b->jaw, turn_by(XWAY, b->gear.trunk.n ? 0.4f * s.jaw : s.jaw));
+    if (b->jaw != NO_BONE) turn_on(b, p, b->jaw, turn_by(XWAY, (b->gear.trunk.n ? 0.25f : b->f->gait ? 0.75f : 1.f) * s.jaw));
     if (s.drawn != 0.f && b->neck.n) {
         // Back along the line of the neck, the whole of it.
         const size_t j = b->neck.p[0], above = AT(f->joints, j).parent;
@@ -544,12 +544,15 @@ static void drops(Acts *s, const RPlay *p, const float here[4]) {
 static void pounces(Acts *s, const RPlay *p, const float here[4]) {
     const Beast *b = s->b;
     const Stood g = {0};
-    double t = s->now, pace = b->slow;
-    float far = p->far.is ? (float)p->far.v : 1.5f * (b->long_ + b->leg), high = mostf(p->high.is ? (float)p->high.v : mostf(0.42f * b->leg, 0.10f), 0.02f);
+    double t = s->now, pace = b->f->gait ? most(1.2 * b->slow, 1.1) : b->slow;
+    float far = p->far.is ? (float)p->far.v : 1.5f * (b->long_ + b->leg), high = mostf(p->high.is ? (float)p->high.v : mostf(0.42f * b->leg, b->f->gait ? 0.16f : 0.10f), 0.02f);
     double v = sqrt(2. * 9.81 * (double)high), air = 2. * v / 9.81, off = A(0.80), down = off + air, hind = down + 0.13 * pace;
     Stood w = g, o = g, u, m, l = g, q = g, e;
     PUTS(w.at, 0.f, -0.20f, -0.26f); PUTS(w.body, -3.f, 0.f, 0.f); PUTS(w.back, 6.f, 0.f); PUTS(w.neck, 18.f, 0.f); PUTS(w.head, -18.f, 0.f, 0.f); w.ears = 22.f; PUTS(w.tail, 6.f, 0.f);
     for (int k = 2; k < 4; k++) w.feet[k][3] = 10.f;
+    // One that is low to begin with goes no lower than its legs fold.
+    const float lowly = b->f->gait ? withinf(-b->down[0] / 0.62f, 0.15f, 1.f) : 1.f;
+    w.at[1] *= lowly, w.at[2] *= lowly;
     KEY(A(0.40), w);
     w.at[0] = 0.03f; w.tail[1] = 26.f;
     KEY(A(0.52), w);
@@ -574,8 +577,8 @@ static void pounces(Acts *s, const RPlay *p, const float here[4]) {
     FOOT(q, 2, 0.f, 0.06f, 0.f, 8.f, 0.f); FOOT(q, 3, 0.f, 0.f, 0.f, 8.f, 0.f); FOOT(q, 0, 0.f, 0.10f, 0.f, 0.f, 0.f); FOOT(q, 1, 0.f, 0.16f, 0.f, 0.f, 0.f);
     // One that is low to begin with keeps its chin off the floor.
     if (b->f->gait) {
-        const float x = withinf(-b->down[0] / 0.62f, 0.15f, 1.f);
-        w.at[2] *= x; l.body[0] *= x; q.at[2] *= x; q.body[0] *= x; q.back[0] *= x;
+        const float x = lowly;
+        l.body[0] *= x; q.at[2] *= x; q.body[0] *= x; q.back[0] *= x;
         off_ground(s->m, b, &q);
     }
     MIXED(hind, q, l, 0.25f);
@@ -679,14 +682,15 @@ static void butts(Acts *s, float f) {
     // An elephant has its tusks low before it already.
     const float over = trunk ? -8.f : withinf(76.f - nose_down(b), 8.f, 66.f);
     Stood w = g, w2, o = g, r;
-    PUTS(w.at, 0.f, -0.20f * f, -0.09f); PUTS(w.body, 2.f, 0.f, 0.f); PUTS(w.back, 5.f, 0.f); PUTS(w.neck, 0.45f * over, 0.f); PUTS(w.head, 0.55f * over, 0.f, 0.f); w.ears = 30.f; PUTS(w.tail, 10.f, 0.f);
+    const float lowly = withinf(-b->down[0] / 0.62f, 0.15f, 1.f);
+    PUTS(w.at, 0.f, -0.20f * f * lowly, -0.09f * lowly); PUTS(w.body, 2.f, 0.f, 0.f); PUTS(w.back, 5.f, 0.f); PUTS(w.neck, 0.45f * over, 0.f); PUTS(w.head, 0.55f * over, 0.f, 0.f); w.ears = 30.f; PUTS(w.tail, 10.f, 0.f);
     if (trunk) PUTS(w.trunk, 150.f, 0.f);
     for (int k = 2; k < 4; k++) w.feet[k][3] = 6.f;
     KEY(A(0.34), w);
     w2 = stood_mix(&w, &g, -0.07f);
     KEY(A(0.44), w2);
     o = w;
-    PUTS(o.at, 0.f, 0.26f * f, -0.05f); PUTS(o.body, 3.f, 0.f, 0.f); PUTS(o.back, -4.f, 0.f); PUTS(o.neck, 0.30f * over - (trunk ? 14.f : 4.f), 0.f); PUTS(o.head, 0.70f * over - (trunk ? 10.f : 0.f), 0.f, 0.f); PUTS(o.tail, -10.f, 0.f);
+    PUTS(o.at, 0.f, 0.26f * f * lowly, -0.05f * lowly); PUTS(o.body, 3.f, 0.f, 0.f); PUTS(o.back, -4.f, 0.f); PUTS(o.neck, 0.30f * over - (trunk ? 14.f : 4.f), 0.f); PUTS(o.head, 0.70f * over - (trunk ? 10.f : 0.f), 0.f, 0.f); PUTS(o.tail, -10.f, 0.f);
     for (int k = 2; k < 4; k++) o.feet[k][3] = 22.f;
     KEY(A(0.56), o);
     // Stopped by what it met, and tossed up.
@@ -702,28 +706,29 @@ static void butts(Acts *s, float f) {
 /// Its weight over on its fore feet, its rump up, and both hind feet out behind it.
 static void kicks(Acts *s, float f) {
     const Stood g = {0};
-    double t = s->now, pace = s->b->slow;
+    double t = s->now, pace = most(1.12 * s->b->slow, 1.0);
     Stood w = g, u, o, r;
     PUTS(w.at, 0.f, -0.04f, -0.10f); PUTS(w.body, -3.f, 0.f, 0.f); PUTS(w.back, 7.f, 0.f); PUTS(w.neck, 12.f, 0.f); w.ears = 34.f; PUTS(w.tail, 8.f, 0.f);
     KEY(A(0.24), w);
     u = g;
-    PUTS(u.at, 0.f, 0.14f, 0.05f); PUTS(u.body, 12.f, 0.f, 0.f); PUTS(u.back, 9.f, 0.f); PUTS(u.neck, 16.f, 0.f); PUTS(u.head, -6.f, 0.f, 0.f); u.ears = 40.f; PUTS(u.tail, 24.f, 0.f);
+    const float lowly = 0.4f + 0.6f * withinf(-s->b->down[0] / 0.62f, 0.15f, 1.f);
+    PUTS(u.at, 0.f, 0.09f, 0.f); PUTS(u.body, 12.f * lowly, 0.f, 0.f); PUTS(u.back, 9.f, 0.f); PUTS(u.neck, 16.f, 0.f); PUTS(u.head, -6.f, 0.f, 0.f); u.ears = 40.f; PUTS(u.tail, 24.f, 0.f);
     FOOT(u, 2, 0.02f, 0.14f, 2.3f, 20.f, 1.f); FOOT(u, 3, 0.02f, 0.10f, 2.1f, 20.f, 1.f);
-    KEY(A(0.40), u);
+    KEY(A(0.44), u);
     o = u;
-    PUTS(o.at, 0.f, -0.06f, 0.10f); PUTS(o.body, 19.f * f, 0.f, 0.f); PUTS(o.back, -8.f, 0.f); PUTS(o.neck, 22.f, 0.f);
+    PUTS(o.at, 0.f, -0.06f, 0.10f); PUTS(o.body, 19.f * f * lowly, 0.f, 0.f); PUTS(o.back, -8.f, 0.f); PUTS(o.neck, 22.f, 0.f);
     FOOT(o, 2, 0.04f, -0.78f, 1.2f, 46.f, 1.f); FOOT(o, 3, 0.04f, -0.72f, 1.0f, 46.f, 1.f);
-    KEY(A(0.52), o);
+    KEY(A(0.57), o);
     r = u;
-    PUTS(r.at, 0.f, 0.05f, 0.f); PUTS(r.body, 7.f, 0.f, 0.f);
+    PUTS(r.at, 0.f, 0.05f, 0.f); PUTS(r.body, 7.f * lowly, 0.f, 0.f);
     FOOT(r, 2, 0.f, -0.02f, 0.9f, 14.f, 0.8f); FOOT(r, 3, 0.f, -0.04f, 0.8f, 14.f, 0.8f);
-    KEY(A(0.70), r);
+    KEY(A(0.74), r);
     PUTS(w.at, 0.f, 0.f, -0.07f); PUTS(w.neck, 6.f, 0.f); w.ears = 16.f;
-    KEY(A(0.86), w);
+    KEY(A(0.90), w);
     acts_event(s, "takeoff", A(0.30), -1., NULL);
-    acts_event(s, "hit", A(0.47), 0.10 * pace, foot_name(s, 3));
-    for (int k = 2; k < 4; k++) acts_event(s, "footstep", A(0.84), -1., foot_name(s, k));
-    s->now = A(1.2);
+    acts_event(s, "hit", A(0.52), 0.10 * pace, foot_name(s, 3));
+    for (int k = 2; k < 4; k++) acts_event(s, "footstep", A(0.88), -1., foot_name(s, k));
+    s->now = A(1.24);
     acts_key(s, s->now, &g, EASE_STOP);
 }
 /// Its legs go, it comes down on its side and lies there.
@@ -735,14 +740,16 @@ static void falls(Acts *s, const RPlay *p) {
     Stood a = g, k = g, over, d = g, hit, bounce;
     PUTS(a.at, 0.05f * m, 0.02f, -0.10f); PUTS(a.body, 8.f, 0.f, 8.f * -m); PUTS(a.neck, -14.f, 10.f * m); PUTS(a.head, 8.f, 0.f, 14.f * m); a.jaw = 18.f; a.ears = 34.f;
     KEY(A(0.16), a);
-    PUTS(k.at, 0.16f * m, 0.f, -0.45f); PUTS(k.body, 6.f, 0.f, -34.f * m); PUTS(k.back, 6.f, 6.f * m); PUTS(k.neck, 8.f, 14.f * m); PUTS(k.head, 4.f, 0.f, 0.f); k.jaw = 12.f; k.ears = 26.f;
+    // Those with a gait of their own have more skin about their elbows: they go down less before they go over.
+    const bool own = s->b->f->gait != NULL;
+    const float under = own ? 1.f : 2.8f, low = own ? -0.20f : -0.45f;
+    PUTS(k.at, 0.16f * m, 0.f, low); PUTS(k.body, 6.f, 0.f, -34.f * m); PUTS(k.back, 6.f, 6.f * m); PUTS(k.neck, 8.f, 14.f * m); PUTS(k.head, 4.f, 0.f, 0.f); k.jaw = 12.f; k.ears = 26.f;
     // They fold under it where they stand: what bore it gives way first, and is thrown clear as it goes over.
-    const float under = s->b->f->gait ? 1.7f : 2.8f;
     for (int i = 0; i < 4; i++) FOOT(k, i, 0.f, 0.f, under, 18.f, 0.f);
     KEY(A(0.40), k);
     over = k;
-    PUTS(over.at, 0.27f * m, 0.f, -0.45f + 0.42f * (lie + 0.45f)); over.body[2] = -58.f * m;
-    for (int i = 0; i < 4; i++) FOOT(over, i, 0.f, FOLD[i], under, 24.f, 0.7f);
+    PUTS(over.at, 0.27f * m, 0.f, low + (own ? 0.5f : 0.42f) * (lie - low)); over.body[2] = -58.f * m;
+    for (int i = 0; i < 4; i++) FOOT(over, i, 0.f, FOLD[i], own ? 0.3f : under, 24.f, own ? 1.f : 0.7f);
     KEY(A(0.54), over);
     PUTS(d.at, 0.42f * m, 0.f, lie); PUTS(d.body, 0.f, 4.f * m, -86.f * m); PUTS(d.back, 4.f, 0.f); PUTS(d.neck, 6.f, 0.f); PUTS(d.head, 4.f, 0.f, 0.f); d.jaw = 9.f;
     for (int i = 0; i < 4; i++) FOOT(d, i, 0.f, AHEAD[i], UP[i], 20.f, 1.f);
@@ -791,8 +798,10 @@ static void to_ground(Mem *m, const Beast *b, Stood *q) {
         for (size_t i = 0; i < on.n; i++) low = leastf(low, trs_point(&g, on.p[i]).c[2]);
         const float left = low / b->leg - 0.035f;
         if (left < 0.f) { if (n && left < -0.03f) { q->neck[0] -= 1.5f; continue; } break; }
-        if (q->neck[0] < 96.f) q->neck[0] += withinf(60.f * left, 1.f, 4.f);
-        if (q->body[0] < 13.f) { q->body[0] += 0.7f; q->at[2] -= 0.009f; }
+        // Its neck first, then its forehand down on its bent fore legs; what is still missing its neck again.
+        const bool low_ = q->body[0] >= 20.f;
+        if (q->neck[0] < (low_ ? 60.f : 50.f)) q->neck[0] += withinf(60.f * left, 1.f, 4.f);
+        if (!low_) { q->body[0] += 0.8f; q->at[2] -= 0.006f; }
         if (q->neck[0] > 40.f && q->head[0] > -34.f) q->head[0] -= 1.2f;
     }
 }
@@ -843,8 +852,12 @@ static bool gestures(Acts *s, const RPlay *p, const char *kind, const char **why
             if (shelled(b)) { q = g; q.at[2] = 0.94f * b->down[0]; }
         }
         if (!sit) {
-            PUTS(q.at, 0.f, 0.02f, b->down[0]); PUTS(q.body, -3.f, 0.f, 0.f); PUTS(q.back, 2.f, 0.f); PUTS(q.neck, -4.f, 0.f); PUTS(q.head, 4.f, 0.f, 0.f);
+            // Cattle and camels fold their fore legs back under them; others lay them out before them.
+            const bool own = b->f->gait != NULL, tucks = own && (b->gear.stiff || eq(b->f->gait, "pace"));
+            PUTS(q.at, 0.f, 0.02f, b->down[0] - (tucks ? 0.025f : 0.f)); PUTS(q.body, -3.f, 0.f, 0.f); PUTS(q.back, 2.f, 0.f); PUTS(q.neck, -4.f, 0.f); PUTS(q.head, 4.f, 0.f, 0.f);
             for (int k = 0; k < 4; k++) FOOT(q, k, k < 2 ? 0.04f : 0.10f, k < 2 ? 0.50f - 0.05f * (float)k : b->under, 0.f, laid(b->steep[k], 14.f), 0.f);
+            for (int k = 0; own && k < 2; k++) { if (tucks) { FOOT(q, k, 0.f, 0.18f - 0.05f * (float)k, -0.05f, 120.f, 0.f); q.feet[2 + k][1] *= 0.9f; } else FOOT(q, k, 0.02f, 0.20f - 0.05f * (float)k, 0.02f, laid(b->steep[k], 14.f), 0.f); }
+            if (b->gear.trunk.n) PUTS(q.trunk, -70.f, 0.f);
         }
         // One on two legs has them folded under it either way, as a bird has: its heels under its hips, its knees ahead by its ribs.
         if (b->two) {
@@ -974,7 +987,7 @@ static bool gestures(Acts *s, const RPlay *p, const char *kind, const char **why
         if (!shelled(b)) { *why = "gesture(\"hide\") draws head and feet in under a shell: a turtle's. Another beast can lie"; return false; }
         // In at once, and out again a little at a time, looking first.
         Stood q = g, half;
-        PUTS(q.at, 0.f, 0.f, 0.96f * b->down[0]); q.drawn = 1.f; PUTS(q.neck, 4.f, 0.f);
+        PUTS(q.at, 0.f, 0.f, 0.96f * b->down[0]); q.drawn = 0.66f; PUTS(q.neck, 4.f, 0.f);
         for (int k = 0; k < 4; k++) FOOT(q, k, -0.16f, k < 2 ? -0.22f : 0.24f, 3.0f, 0.f, 1.f);
         KEY(t + 0.22 * pace, q);
         const double z = t + 0.22 * pace + HOLD(2.);
@@ -1212,10 +1225,11 @@ static bool acted(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *plays
             const Paw *l = &b->legs[k];
             const float stands_ = AT(b->rest, l->limb[2]).t.c[2] + 0.05f * b->leg + floor;
             Flags down = {0};
-            for (size_t i = 0; i < n; i++) PUSH(m, down, member_at(f, q.frames.p[i], l->limb[2]).t.c[2] < stands_);
-            four_eased(m, f, &drawn, (size_t[4]){l->limb[0], l->limb[1], l->limb[2], l->toe}, &down);
+            for (size_t i = 0; i < n; i++) PUSH(m, down, member_at(f, q.frames.p[i], l->limb[2]).t.c[2] < stands_ && !(q.fell && (double)i > 0.30 * pace * fps));
+            four_eased(m, f, &drawn, (size_t[4]){l->limb[0], l->limb[1], l->limb[2], l->toe}, &down, q.fell ? 4 : 12);
         }
-        for (size_t k = 0; k < b->tail.n; k++) four_evened(&drawn, b->tail.p[k], NULL, 10);
+        for (size_t k = 0; k < b->tail.n; k++) four_evened(&drawn, b->tail.p[k], NULL, 10.f, 16);
+        for (size_t k = 0; k < b->ears.n; k++) four_evened(&drawn, b->ears.p[k].j, NULL, 10.f, 16);
     }
     if (q.round) copy(q.frames.p[n - 1].p, q.frames.p[0].p, f->joints.n * sizeof(Trs));
     if (first.n) {

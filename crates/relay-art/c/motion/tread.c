@@ -516,7 +516,7 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
         const Leg *l = &s.legs.p[q];
         Flags down = {0};
         for (size_t i = 0; i < n; i++) PUSH(m, down, tread_foot(&s, l, remd(fractd((double)i / last * (double)w->cycles) - l->phase, 1.)).down);
-        four_eased(m, f, c, (size_t[4]){l->limb[0], l->limb[1], l->limb[2], l->toe}, &down);
+        four_eased(m, f, c, (size_t[4]){l->limb[0], l->limb[1], l->limb[2], l->toe}, &down, 4);
     }
     if (!level) {
         float a = to_radians((float)w->way), far = (float)w->speed * clip_length(c);
