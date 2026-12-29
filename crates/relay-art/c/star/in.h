@@ -131,6 +131,14 @@ bool good_text(const char *p, size_t n);
 bool is_alpha(uint32_t c); bool is_numeric(uint32_t c); bool is_space(uint32_t c);
 void put_repr(Buf *b, Text t);
 void put_debug(Buf *b, Text t);                                        // `{:?}` of Rust
+// fill.c
+typedef struct { char fill, to, sign; bool nought; size_t wide; int places; } FillHow;     // to: < > ^ or = (between sign and digits), 0 not said; places: -1 not said
+bool fill_read(Star *s, Text t, bool old, FillHow *o, size_t *took);   // old: as after a %; false: told
+void fill_put(Buf *b, Text t, const FillHow *h, bool number);
+Text fill_letters(Text t, int most);
+void fill_real(Buf *b, double d, char kind, int places);
+bool fill_new(Buf *b, Val v, Text said);                               // what stands after the : in {:03d}; false: told
+
 Val text_percent(Star *s, Str *how, Val with);
 Val text_slice(Star *s, Str *t, Val from, Val to, Val step);
 Val text_at(Star *s, Str *t, Val at);
