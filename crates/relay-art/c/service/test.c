@@ -27,6 +27,7 @@
 // run: adopts 1
 // run: clay 2
 // run: lean 1
+// run: shared 300
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
@@ -280,6 +281,40 @@ static void adopts(void) {
     walk(dir, true);
     mem_close(&m);
     printf("taken in\n");
+}
+/// A file whose parts all have one list of points, as exporters write it: what is asked of it takes room for its points, not for parts times points.
+static void shared(int parts) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    enum { POINTS = 2500 };
+    Mem m;
+    Bytes data = {0}, js = {0}, out = {0};
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *between = "";
+    for (int i = 0; i < POINTS; i++) for (int k = 0; k < 3; k++) { const float x = (float)(k ? k > 1 ? i / 50 : (i * 7 % 5) * .1 : i % 50); bytes_put(&m, &data, &x, 4); }
+    for (int i = 0; i < parts; i++) { const uint32_t c = (uint32_t)(i * 7 % 2400), at[] = {c, c + 1, c + 50}; bytes_put(&m, &data, at, sizeof at); }
+#define ADDS(...) do { const char *t_ = jot_fmt(&m, __VA_ARGS__); bytes_put(&m, &js, t_, strlen(t_)); } while (0)
+    ADDS("{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[");
+    for (int i = 0; i < parts; i++, between = ",") ADDS("%s{\"attributes\":{\"POSITION\":0},\"indices\":%d,\"material\":%d}", between, i + 1, i);
+    ADDS("]}],\"materials\":[");
+    for (int i = 0; i < parts; i++) ADDS("%s{\"name\":\"M%d\"}", i ? "," : "", i);
+    ADDS("],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%d,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[49,0.4,49]}", POINTS);
+    for (int i = 0; i < parts; i++) ADDS(",{\"bufferView\":0,\"byteOffset\":%d,\"componentType\":5125,\"count\":3,\"type\":\"SCALAR\"}", POINTS * 12 + i * 12);
+    ADDS("],\"bufferViews\":[{\"buffer\":0,\"byteLength\":%zu}],\"buffers\":[{\"byteLength\":%zu}]}", data.n, data.n);
+#undef ADDS
+    while (js.n % 4) bytes_put(&m, &js, " ", 1);
+    const uint32_t n = (uint32_t)js.n, head[] = {0x46546C67, 2, (uint32_t)(28 + n + data.n), n, 0x4E4F534A}, bin[] = {(uint32_t)data.n, 0x004E4942};
+    bytes_put(&m, &out, head, sizeof head); bytes_put(&m, &out, js.p, js.n); bytes_put(&m, &out, bin, sizeof bin); bytes_put(&m, &out, data.p, data.n);
+    put(fmt3(&m, root, "shared.glb"), out.p, out.n);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    mem_most();
+    const Tree *a = adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"shared.glb\",\"q\":{\"at\":[0.2,0,0.2]}", NULL);
+    const size_t most = mem_most() >> 20;
+    if (jot_none(jot_get(a, "at"))) SAY("nothing is there: %.*s\n", TREE_T(jot_text(&m, a, false)));
+    if (most > 400) SAY("%zu kB of a file took %zu MB\n", out.n >> 10, most);
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d parts of one list of points\n", parts);
 }
 typedef struct { Service *v; const char *root; int which; bool ok; } One;
 static void *one(void *of) {
@@ -834,6 +869,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "lean")) lean();
+    else if (!strcmp(argv[1], "shared")) shared(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;

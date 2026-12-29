@@ -14,36 +14,48 @@ static bool opened(Duty *a, const char *rel, Probed *o) {
     o->name = jot_word_of(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
     return true;
 }
+/// What every model made of a file's parts needs of the whole file, worked out once: each with its own `to` asked for parts times points, and a file of
+/// 0.6 MB for more than 15 GB. `to` is all PROBE_NONE between one part and the next.
+typedef struct { bool done; Ids to; Built all; } Once;
 /// Its triangles from one part to before another, as one of the tool's own models.
-static Built *built(Duty *a, const Probed *g, const char *name, const Flags *parts) {
+static Built *built(Duty *a, const Probed *g, const char *name, const Flags *parts, Once *once) {
     Mem *m = a->m;
     const ProbeFile *f = &g->file;
     Built *o = NEW(m, Built, {.name = name});
+    Ids *to = &once->to;
+    if (!once->done) {
+        once->done = true;
+        SIZED(m, *to, f->at.n);
+        FILL(*to, PROBE_NONE);
+        // Only those that are worn: a file may hold more, which cost nothing.
+        Flags worn = {0};
+        SIZED(m, worn, f->mats.n);
+        FILL(worn, false);
+        for (size_t i = 0; i < f->parts.n; i++) if (f->parts.p[i].mat < worn.n) worn.p[f->parts.p[i].mat] = true;
+        for (size_t i = 0; i < f->mats.n; i++) if (AT(worn, i)) PUSH(m, once->all.mats, f->mats.p[i].name);
+        for (size_t i = 0; i < f->hulls.n; i++) PUSH(m, once->all.collision, f->hulls.p[i]);
+    }
     Tris tris = {0};
     V3s at = {0};
-    Ids to = {0};
     Data mat = {.kind = OF_U32, .u32 = {0}}, part = {.kind = OF_U32, .u32 = {0}};
-    SIZED(m, to, f->at.n);
-    FILL(to, PROBE_NONE);
     for (size_t i = 0; i < f->parts.n; i++) {
         if (parts && !AT(*parts, i)) continue;
         for (size_t t = f->parts.p[i].from; t < f->parts.p[i].to; t++) {
             Tri x;
             for (size_t k = 0; k < 3; k++) {
                 const uint32_t v = AT(f->tris, t).v[k];
-                if (AT(to, v) == PROBE_NONE) { to.p[v] = (uint32_t)at.n; PUSH(m, at, AT(f->at, v)); }
-                x.v[k] = to.p[v];
+                if (AT(*to, v) == PROBE_NONE) { to->p[v] = (uint32_t)at.n; PUSH(m, at, AT(f->at, v)); }
+                x.v[k] = to->p[v];
             }
             PUSH(m, tris, x);
             PUSH(m, mat.u32, f->parts.p[i].mat < f->mats.n ? f->parts.p[i].mat : (uint32_t)f->mats.n);
             PUSH(m, part.u32, (uint32_t)i);
         }
     }
+    for (size_t i = 0; i < f->parts.n; i++) if (!parts || AT(*parts, i)) for (size_t t = f->parts.p[i].from; t < f->parts.p[i].to; t++) for (size_t k = 0; k < 3; k++) AT(*to, AT(f->tris, t).v[k]) = PROBE_NONE;
     o->mesh = mesh_of_tris(m, at, tris);
     if (!mesh_set(m, &o->mesh, "mat", BY_FACE, &mat) || !mesh_set(m, &o->mesh, "part", BY_FACE, &part)) give_up("a triangle without its stuff");
-    // Only those that are worn: a file may hold more, which cost nothing.
-    for (size_t i = 0; i < f->mats.n; i++) { bool worn = false; for (size_t k = 0; k < f->parts.n; k++) worn |= f->parts.p[k].mat == i; if (worn) PUSH(m, o->mats, f->mats.p[i].name); }
-    for (size_t i = 0; i < f->hulls.n; i++) PUSH(m, o->collision, f->hulls.p[i]);
+    o->mats = once->all.mats, o->collision = once->all.collision;           // read by all, grown by none
     return o;
 }
 /// What a project's art.toml asks of a file of this name; of the tool's own rules only what holds for any model.
@@ -56,7 +68,7 @@ static bool ruled(Duty *a, Probed *g) {
     // As it is called inside, whatever the file is.
     const char *name = g->file.name ? g->file.name : g->name;
     const CheckRules *rules = check_rules(&cfg, name);
-    Built *b = built(a, g, name, NULL);
+    Built *b = built(a, g, name, NULL, &(Once){0});
     Mesh welded = mesh_weld(m, &b->mesh, 1e-6f, a->tool->threads);
     b->report = mesh_report(&welded, a->tool->threads);
     CheckFindings l = check_asset(m, b, NULL, rules, a->tool->threads).findings, more = check_file(m, g->bytes.p, g->bytes.n, rules);
@@ -258,6 +270,7 @@ bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out) {
     Words names = {0};
     for (size_t i = 0; i < f->parts.n; i++) if (!duty_among(&names, f->parts.p[i].name)) PUSH(m, names, f->parts.p[i].name);
     Words want = only ? *only : names;
+    Once once = {0};
     for (size_t i = 0; i < want.n; i++) {
         const char *name = want.p[i];
         const bool all = only && (!strcmp(name, "all") || (!strcmp(name, g.name) && !duty_among(&names, name)));
@@ -269,7 +282,7 @@ bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out) {
             for (size_t k = 0; k < names.n && k < 30; k++) l = jot_fmt(m, "%s, %s", l, names.p[k]);
             return WRONG(a, "%s has no part %s; it has %s%s", rel, name, l, names.n > 30 ? " .." : "");
         }
-        Built *b = built(a, &g, name, &parts);
+        Built *b = built(a, &g, name, &parts, &once);
         b->report = mesh_report(&b->mesh, a->tool->threads);
         PUSH(m, out->ones, ((BuiltOne){.name = name, .built = b}));
     }
