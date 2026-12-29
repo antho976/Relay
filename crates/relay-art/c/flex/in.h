@@ -24,6 +24,7 @@ typedef struct {
     bool swings; Ids low; Flags ends; float free;            // where it hangs free: the faces that may be under it, its own ends, up to what height it does
     Ids points; Tris tris; IdsList round; Sides sides; Thins thin;
     IdsList on; Floats gap;                                  // the faces under each point it may lie on, and how far off it keeps
+    Floats held, rest;                                       // how much of each point is held to what is under it (a waistband, a belt, what is belted), and how far off that it lay
     Lids under, tucked;                                      // `tucked`: what is tucked into it, which goes under it wherever it goes, by the points of all its sides
     Floats lid;                                              // how much of each point has something over it that swings: it goes in and not out
     Withs with; Sides seams;                                 // its lining and what is sewn on it, and the sides of those

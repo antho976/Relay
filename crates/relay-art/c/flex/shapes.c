@@ -9,7 +9,9 @@ Flags harness_lames(Mem *m, const Figure *f);               // dress/harness.h, 
 
 #define ASIDE 35.f
 #define GIVES 1.6f                                           // cloth gives by this much before it draws what is beside it along
-#define EVEN 0.3f                                            // how much each point goes with those round it
+#define EVEN 0.3f                                            // how much each point goes with those round it,
+#define HELD_EVEN 0.7f                                       // and one of a band, which is stiff
+#define HELD_GIVES 0.001f                                    // a band may stand off by this much more than it does at rest
 #define DEEP 0.06f                                           // what has a garment over it by no more than this has come through it
 #define TURNS_BY 0.5f                                        // cloth whose way out is further round than this once it is settled was turned over
 #define LEAST 3e-4f                                          // under this it is not worth a move
@@ -195,7 +197,8 @@ static void even_some(void *of, size_t from, size_t to) {
         const Ids n = w->l->round.p[v];
         V3 s = v3(0.f, 0.f, 0.f);
         for (size_t i = 0; i < n.n; i++) s = add(s, sub(AT(w->x, n.p[i]), AT(w->was, n.p[i])));
-        w->next.p[v] = add(w->was.p[v], add(mul(sub(w->x.p[v], w->was.p[v]), 1.f - EVEN), mul(mul(s, 1.f / (float)(n.n ? n.n : 1)), EVEN)));
+        const float even = EVEN + (HELD_EVEN - EVEN) * w->l->held.p[v];
+        w->next.p[v] = add(w->was.p[v], add(mul(sub(w->x.p[v], w->was.p[v]), 1.f - even), mul(mul(s, 1.f / (float)(n.n ? n.n : 1)), even)));
     }
 }
 static void deeper_some(void *of, size_t from, size_t to) {
@@ -269,6 +272,8 @@ static void settled(Mem *m, const Figure *f, const Tris *tris, const Garments *a
             }
             // How far it went is evened out along the cloth, but for the last few times.
             if (i + 6 < TIMES) { share(n, 512, threads, even_some, &w); const V3s t = w.x; w.x = w.next; w.next = t; }
+            // What is held stays about as near to what is under it as it lay: evened out with the cloth below it a waistband would be carried off the body.
+            if (i + 6 < TIMES) for (size_t v = 0; v < n; v++) if (l->held.p[v] > 0.f && w.lies.p[v].is) { const Lain *o = &w.lies.p[v]; const float s = dot(sub(w.x.p[v], o->at), o->way), far = mostf(l->rest.p[v], l->gap.p[v]) + HELD_GIVES * k; if (s > far) w.x.p[v] = add(w.x.p[v], mul(o->way, (far - s) * l->held.p[v])); }
             for (size_t v = 0; v < n; v++) if (w.lies.p[v].is) { const Lain *o = &w.lies.p[v]; const float s = dot(sub(w.x.p[v], o->at), o->way), gap = l->gap.p[v]; if (s < gap) w.x.p[v] = add(w.x.p[v], mul(o->way, gap - s)); }
             for (size_t u = 0; u < l->under.n; u++) {
                 const Held *h = &w.holds.p[u];
