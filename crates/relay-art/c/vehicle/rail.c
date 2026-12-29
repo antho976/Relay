@@ -62,9 +62,9 @@ static void leaves(Craft *half, const char *bone, D3 at, double long_, int n) {
     shell_block(craft_on(half, bone, STEEL), stand_at(dadd(at, d3(0., 0., -0.0065 * n))), d3(-0.055, -0.045, -0.0075 * n - 0.01), d3(0.055, 0.045, 0.0075 * n + 0.01), 0.008);
 }
 void rail_box(Craft *half, const char *bone, D3 at) {
-    shell_block(craft_on(half, bone, PAINT), stand_at(at), d3(-0.09, -0.13, -0.13), d3(0.08, 0.13, 0.13), 0.022);
+    shell_block(craft_on(half, bone, STEEL), stand_at(at), d3(-0.09, -0.13, -0.13), d3(0.08, 0.13, 0.13), 0.022);
     Stand f = stand_axle(dadd(at, d3(0.08, 0., -0.01)));
-    shell_slab(craft_on(half, bone, PAINT), f, drawn_round(half->mem, THE(D3s, {{-0.085, -0.09, 0.03}}, {{0.085, -0.09, 0.03}}, {{0.085, 0.07, 0.06}}, {{-0.085, 0.07, 0.06}}), 4), -0.005, 0.030, 0.008);
+    shell_slab(craft_on(half, bone, STEEL), f, drawn_round(half->mem, THE(D3s, {{-0.085, -0.09, 0.03}}, {{0.085, -0.09, 0.03}}, {{0.085, 0.07, 0.06}}, {{-0.085, 0.07, 0.06}}), 4), -0.005, 0.030, 0.008);
     FOR(double, y, -0.06, 0.06) shell_stud(craft_on(half, bone, STEEL), stand_of(f, d3(y, -0.05, 0.030)), f.z, 0.010, 6);
 }
 
@@ -82,7 +82,7 @@ void rail_bogie(Craft *b, const char *name, const char *parent, double y, double
     if (kind == BOGIE_FREIGHT) {
         // A side cast in one piece, with a window for its springs.
         Stand f = stand_axle(d3(x, y, 0.));
-        shell_plate(craft_on(half, g, PAINT), stand_move(f, d3(0., 0., 0.055)), drawn_round(mem, THE(D3s, {{-h - 0.16, r - 0.14, 0.05}}, {{-h + 0.17, r - 0.14, 0.05}}, {{-0.34, 0.17, 0.12}}, {{0.34, 0.17, 0.12}}, {{h - 0.17, r - 0.14, 0.05}}, {{h + 0.16, r - 0.14, 0.05}}, {{h + 0.16, r + 0.16, 0.06}}, {{0.30, r + 0.33, 0.12}}, {{-0.30, r + 0.33, 0.12}}, {{-h - 0.16, r + 0.16, 0.06}}), 5),
+        shell_plate(craft_on(half, g, STEEL), stand_move(f, d3(0., 0., 0.055)), drawn_round(mem, THE(D3s, {{-h - 0.16, r - 0.14, 0.05}}, {{-h + 0.17, r - 0.14, 0.05}}, {{-0.34, 0.17, 0.12}}, {{0.34, 0.17, 0.12}}, {{h - 0.17, r - 0.14, 0.05}}, {{h + 0.16, r - 0.14, 0.05}}, {{h + 0.16, r + 0.16, 0.06}}, {{0.30, r + 0.33, 0.12}}, {{-0.30, r + 0.33, 0.12}}, {{-h - 0.16, r + 0.16, 0.06}}), 5),
             THE(Outlines, drawn_boxed(mem, -0.23, 0.27, 0.23, r + 0.20, 0.05), drawn_round(mem, THE(D3s, {{-h + 0.24, r + 0.02, 0.04}}, {{-0.33, 0.33, 0.04}}, {{-0.33, r + 0.16, 0.04}}, {{-h + 0.26, r + 0.08, 0.04}}), 3), drawn_round(mem, THE(D3s, {{h - 0.24, r + 0.02, 0.04}}, {{h - 0.26, r + 0.08, 0.04}}, {{0.33, r + 0.16, 0.04}}, {{0.33, 0.33, 0.04}}), 3)), 0.11, 0.010);
         FOR(double, d, -0.13, 0., 0.13) {
             Shell coil = {.mem = mem};
@@ -100,24 +100,24 @@ void rail_bogie(Craft *b, const char *name, const char *parent, double y, double
     } else if (kind == BOGIE_OLD) {
         // Sheet and angle riveted: a long side, horns round each box, leaves over it, a bar under.
         Stand f = stand_axle(d3(x - 0.02, y, 0.));
-        shell_slab(craft_on(half, g, PAINT), f, drawn_round(mem, THE(D3s, {{-h - 0.42, r + 0.10, 0.04}}, {{h + 0.42, r + 0.10, 0.04}}, {{h + 0.42, r + 0.28, 0.04}}, {{-h - 0.42, r + 0.28, 0.04}}), 3), -0.012, 0.012, 0.003);
-        bow_box(half, g, PAINT, d3(x - 0.09, y - h - 0.42, r + 0.27), d3(x + 0.05, y + h + 0.42, r + 0.295), 0.004);
-        for (int i = 0; i < 16; i++) shell_stud(craft_on(half, g, PAINT), d3(x - 0.008, y + mix(-h - 0.36, h + 0.36, i / 15.), r + 0.235), d3(1., 0., 0.), 0.013, 8);
+        shell_slab(craft_on(half, g, STEEL), f, drawn_round(mem, THE(D3s, {{-h - 0.42, r + 0.10, 0.04}}, {{h + 0.42, r + 0.10, 0.04}}, {{h + 0.42, r + 0.28, 0.04}}, {{-h - 0.42, r + 0.28, 0.04}}), 3), -0.012, 0.012, 0.003);
+        bow_box(half, g, STEEL, d3(x - 0.09, y - h - 0.42, r + 0.27), d3(x + 0.05, y + h + 0.42, r + 0.295), 0.004);
+        for (int i = 0; i < 16; i++) shell_stud(craft_on(half, g, STEEL), d3(x - 0.008, y + mix(-h - 0.36, h + 0.36, i / 15.), r + 0.235), d3(1., 0., 0.), 0.013, 8);
         FOR(double, s, -h, h) {
-            FOR(double, d, -0.16, 0.16) bow_box(half, g, PAINT, d3(x - 0.05, y + s + d - 0.03, r - 0.17), d3(x + 0.03, y + s + d + 0.03, r + 0.12), 0.008);
+            FOR(double, d, -0.16, 0.16) bow_box(half, g, STEEL, d3(x - 0.05, y + s + d - 0.03, r - 0.17), d3(x + 0.03, y + s + d + 0.03, r + 0.12), 0.008);
             rail_box(half, g, d3(x + 0.02, y + s, r));
             leaves(half, g, d3(x + 0.05, y + s, r + 0.235), 0.40, 6);
-            FOR(double, d, -0.38, 0.38) { bow_rod(half, g, STEEL, d3(x + 0.05, y + s + d, r + 0.04), d3(x + 0.05, y + s + d, r + 0.17), 0.013); bow_box(half, g, PAINT, d3(x - 0.01, y + s + d - 0.03, r + 0.09), d3(x + 0.08, y + s + d + 0.03, r + 0.125), 0.006); }
+            FOR(double, d, -0.38, 0.38) { bow_rod(half, g, STEEL, d3(x + 0.05, y + s + d, r + 0.04), d3(x + 0.05, y + s + d, r + 0.17), 0.013); bow_box(half, g, STEEL, d3(x - 0.01, y + s + d - 0.03, r + 0.09), d3(x + 0.08, y + s + d + 0.03, r + 0.125), 0.006); }
         }
-        bow_box(half, g, PAINT, d3(x - 0.03, y - h - 0.16, r - 0.185), d3(x + 0.01, y + h + 0.16, r - 0.155), 0.006);
-        bow_box(half, g, PAINT, d3(0., y - 0.22, r + 0.02), d3(x - 0.02, y + 0.22, r + 0.26), 0.02);
-        FOR(double, s, -1., 1.) bow_box(half, g, PAINT, d3(0., y + s * (h + 0.40) - 0.03, r + 0.12), d3(x - 0.02, y + s * (h + 0.40) + 0.03, r + 0.27), 0.01);
+        bow_box(half, g, STEEL, d3(x - 0.03, y - h - 0.16, r - 0.185), d3(x + 0.01, y + h + 0.16, r - 0.155), 0.006);
+        bow_box(half, g, STEEL, d3(0., y - 0.22, r + 0.02), d3(x - 0.02, y + 0.22, r + 0.26), 0.02);
+        FOR(double, s, -1., 1.) bow_box(half, g, STEEL, d3(0., y + s * (h + 0.40) - 0.03, r + 0.12), d3(x - 0.02, y + s * (h + 0.40) + 0.03, r + 0.27), 0.01);
         FOR(double, s, -1., 1.) shell_block(craft_on(half, g, STEEL), stand_turn(stand_at(d3(w.gauge / 2. + 0.03, y + s * (h - r - 0.045), r - 0.02)), 0, s * -4.), d3(-0.045, -0.025, -0.15), d3(0.045, 0.025, 0.15), 0.012);
     } else {
         // Welded, low between its wheels: air bags on it, dampers along it, coils at the boxes.
         D3s line = drawn_curve(mem, THE(D3s, {{x, y - h - 0.36, r + 0.18}}, {{x, y - h + 0.08, r + 0.19}}, {{x, y - h * 0.52, r + 0.06}}, {{x, y, r + 0.02}}, {{x, y + h * 0.52, r + 0.06}}, {{x, y + h - 0.08, r + 0.19}}, {{x, y + h + 0.36, r + 0.18}}), 4);
-        shell_swept(craft_on(half, g, PAINT), line, drawn_boxed(mem, -0.075, -0.075, 0.075, 0.075, 0.015), d3(0., 0., 1.), false);
-        bow_box(half, g, PAINT, d3(0., y - 0.20, r - 0.04), d3(x - 0.06, y + 0.20, r + 0.12), 0.02);
+        shell_swept(craft_on(half, g, STEEL), line, drawn_boxed(mem, -0.075, -0.075, 0.075, 0.075, 0.015), d3(0., 0., 1.), false);
+        bow_box(half, g, STEEL, d3(0., y - 0.20, r - 0.04), d3(x - 0.06, y + 0.20, r + 0.12), 0.02);
         shell_turned(craft_on(half, g, RUBBER), stand_at(d3(x, y, 0.)), THE(D2s, {{0.20, r + 0.09}}, {{0.255, r + 0.12}}, {{0.27, r + 0.16}}, {{0.255, r + 0.20}}, {{0.22, r + 0.225}}, {{0.24, r + 0.25}}, {{0.21, r + 0.29}}), craft_sides(b, 28, 4));
         FOR(double, s, -1., 1.) {
             rail_box(half, g, d3(x + 0.02, y + s * h, r));
@@ -126,15 +126,15 @@ void rail_bogie(Craft *b, const char *name, const char *parent, double y, double
                 D3s c = {0};
                 for (int i = 0; i <= 40; i++) { double t = i / 40., a = t * 4. * TAU; PUSH(mem, c, d3(x + 0.055 * cos(a), y + s * h + d + 0.055 * sin(a), mix(r - 0.05, r + 0.12, t))); }
                 shell_tube(&coil, c, 0.013, 6);
-                shell_add(craft_on(half, g, SECOND), &coil);
-                bow_box(half, g, PAINT, d3(x - 0.05, y + s * h + d - 0.07, r - 0.085), d3(x + 0.07, y + s * h + d + 0.07, r - 0.05), 0.01);
+                shell_add(craft_on(half, g, TRIM), &coil);
+                bow_box(half, g, STEEL, d3(x - 0.05, y + s * h + d - 0.07, r - 0.085), d3(x + 0.07, y + s * h + d + 0.07, r - 0.05), 0.01);
             }
             shell_block(craft_on(half, g, STEEL), stand_at(d3(0.32, y + s * (h - 0.30), r)), d3(-0.09, -0.06, -0.10), d3(0.09, 0.06, 0.12), 0.02);
         }
         D3 a = d3(x + 0.17, y - 0.75, r + 0.14), e = d3(x + 0.17, y + 0.05, r + 0.14);
-        shell_turned(craft_on(half, g, SECOND), stand_along(a, dsub(e, a), d3(1., 0., 0.)), THE(D2s, {{0.03, 0.}}, {{0.042, 0.02}}, {{0.042, 0.42}}, {{0.018, 0.43}}, {{0.018, 0.78}}, {{0.034, 0.79}}, {{0.034, 0.82}}), 14);
-        bow_box(half, g, PAINT, d3(x + 0.05, y - 0.80, r + 0.08), d3(x + 0.22, y - 0.73, r + 0.20), 0.01);
-        shell_block(craft_on(half, g, SECOND), stand_at(d3(x - 0.10, y, r - 0.16)), d3(-0.05, -0.30, -0.06), d3(0.05, 0.30, 0.05), 0.02);
+        shell_turned(craft_on(half, g, TRIM), stand_along(a, dsub(e, a), d3(1., 0., 0.)), THE(D2s, {{0.03, 0.}}, {{0.042, 0.02}}, {{0.042, 0.42}}, {{0.018, 0.43}}, {{0.018, 0.78}}, {{0.034, 0.79}}, {{0.034, 0.82}}), 14);
+        bow_box(half, g, STEEL, d3(x + 0.05, y - 0.80, r + 0.08), d3(x + 0.22, y - 0.73, r + 0.20), 0.01);
+        shell_block(craft_on(half, g, TRIM), stand_at(d3(x - 0.10, y, r - 0.16)), d3(-0.05, -0.30, -0.06), d3(0.05, 0.30, 0.05), 0.02);
     }
     bow_both(b, half);
 }
@@ -163,6 +163,16 @@ void rail_buffers(Craft *b, const char *bone, double y, double z, double to) {
     FOR(double, x, -0.36, 0.36) {
         bow_pipe(b, bone, RUBBER, THE(D3s, {{x, y - to * 0.03, z - 0.04}}, {{x, y + to * 0.10, z - 0.05}}, {{x * 1.02, y + to * 0.15, z - 0.25}}, {{x * 1.06, y + to * 0.10, z - 0.46}}, {{x * 1.1, y + to * 0.03, z - 0.44}}), 0.024, true);
         shell_block(craft_on(b, bone, STEEL), stand_at(d3(x * 1.1, y + to * 0.025, z - 0.43)), d3(-0.035, -0.035, -0.04), d3(0.035, 0.035, 0.04), 0.01);
+    }
+}
+
+void rail_bellows(Craft *b, const char *bone, double y, double to, double w, double z0, double z1, int folds) {
+    for (int i = 0; i < folds; i++) {
+        double out = 0.03 + 0.045 * i, half = i % 2 ? w - 0.06 : w;
+        D3s ring = {0};
+        D2s o = drawn_boxed(b->mem, -half, z0, half, z1, 0.10);
+        EACH(D2, q, o) PUSH(b->mem, ring, d3(q.c[0], y + to * out, q.c[1]));
+        shell_swept(craft_on(b, bone, RUBBER), ring, THE(D2s, {{-0.024, -0.05}}, {{0.024, -0.05}}, {{0.024, 0.05}}, {{-0.024, 0.05}}), d3(0., 1., 0.), true);
     }
 }
 

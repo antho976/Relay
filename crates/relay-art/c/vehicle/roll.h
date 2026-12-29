@@ -78,6 +78,8 @@ void rail_buffers(Craft *b, const char *bone, double y, double z, double to);
 
 /// The box an axle runs in, on the left, its lid outward.
 void rail_box(Craft *half, const char *bone, D3 at);
+/// The folds round a way from one wagon to the next.
+void rail_bellows(Craft *b, const char *bone, double y, double to, double w, double z0, double z1, int folds);
 /// Loose stuff heaped in a box, from corner to corner, `high` in its middle: coal, ore.
 void rail_heap(Craft *b, const char *bone, Stuff m, D3 lo, D3 hi, double high, double lump, uint32_t seed);
 

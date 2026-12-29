@@ -116,8 +116,8 @@ D3 bow_wall_at(const Walls *k, D2 q) {
     D2 p = bow_at(&k->plan, u), out = bow_out(&k->plan, u), w = bow_at(&k->wall, q.c[1]);
     double front = most(-out.c[1], 0.), back = most(out.c[1], 0.), z = w.c[1];
     double y = p.c[1] - out.c[1] * w.c[0];
-    if (k->front) y += k->front(z) * sqrt(front);
-    if (k->back) y -= k->back(z) * sqrt(back);
+    if (k->front) y += k->front(z) * front * (2. - front);
+    if (k->back) y -= k->back(z) * back * (2. - back);
     return d3(side * (p.c[0] - out.c[0] * w.c[0]), y, z);
 }
 static D3 on_walls(const void *of, D2 q) { return bow_wall_at(of, q); }
@@ -169,7 +169,7 @@ void bow_both(Craft *b, const Craft *half) { craft_pair(b, half); }
 Walls bow_cab(Craft *b, const Cab *c) {
     Mem *mem = b->mem;
     double h = c->half, tall = c->head - c->foot;
-    Walls k = {.plan = bow_new(mem, THE(D3s, {{0., c->y0, 0.}}, {{h, c->y0 + 0.02, c->round}}, {{h, c->y1, c->round}}, {{0., c->y1, 0.}}), false),
+    Walls k = {.plan = bow_new(mem, THE(D3s, {{0., c->y0, 0.}}, {{h, c->y0, c->round}}, {{h, c->y1, c->round}}, {{0., c->y1, 0.}}), false),
         .wall = bow_new(mem, THE(D3s, {{0.02, c->foot, 0.}}, {{0., c->foot + tall * 0.35, 0.6}}, {{0.045, c->head - 0.02, 0.10}}, {{0.10, c->head, 0.}}), false)};
     Surf s = bow_walls(&k);
     double all = bow_far(&k), side = bow_side(&k, c->y0 + c->round + 0.03), back = bow_side(&k, c->y1 - c->round - 0.02), top = bow_wall_at(&k, d2(0., k.wall.all)).c[2] - 0.001;
