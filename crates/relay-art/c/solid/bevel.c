@@ -266,7 +266,7 @@ static void break_off(void *of, size_t from, size_t to) {
     }
 }
 
-Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, uint32_t slot, unsigned threads, Meshes *out, V3s *middles) {
+Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles) {
     if (n > 4096) return "shatter() into more pieces than can be made";
     Mem own;
     mem_open(&own);
@@ -281,6 +281,22 @@ Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uin
         Mesh tris = mesh_triangulate(&own, &all);
         Bvh tree = solid_tree(&own, &tris, threads);
         V3 up = unit(v3(0.23f, 0.11f, 0.96f));
+        // From where it was hit rings of pieces go out, each longer than the one within; in a pane round the way through it, in a block every way.
+        const V3 size = sub(box.hi, box.lo), mid = hit ? v3((float)hit->c[0], (float)hit->c[1], (float)hit->c[2]) : v3(0.f, 0.f, 0.f);
+        const int thin = size.c[0] < size.c[1] && size.c[0] < size.c[2] ? 0 : size.c[1] < size.c[2] ? 1 : 2, u = (thin + 1) % 3, v = (thin + 2) % 3;
+        const float room = len(size);
+        const size_t sides = (size_t)withinf(roundf(sqrtf((float)n) * 1.5f), 5.f, 14.f);
+        for (size_t i = 0; hit && i < n * 40 && w.seeds.n < n; i++) {
+            const float ring = (float)(i / sides), turn = ((float)(i % sides) + (float)drawn(&state) * .7f + .5f * (float)(i / sides % 2)) / (float)sides * 6.2831853f;
+            const float r = room * .035f * powf(1.55f, ring) * (.8f + .4f * (float)drawn(&state)), deep = (float)drawn(&state);
+            if (r > room) break;
+            V3 p = mid;
+            p.c[u] += r * cosf(turn); p.c[v] += r * sinf(turn); p.c[thin] = size.c[thin] < .25f * leastf(size.c[u], size.c[v]) ? box.lo.c[thin] + size.c[thin] * deep : mid.c[thin] + r * (deep * 2.f - 1.f);
+            Hit h;
+            if (!bvh_ray(&tree, p, up, 1e6f, &h)) continue;
+            const Tri3 *t = &AT(tree.tris, h.tri);
+            if (dot(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0])), up) > 0.f) PUSH(&own, w.seeds, p);
+        }
         for (size_t i = 0; i < n * 400 && w.seeds.n < n; i++) {
             V3 p;
             for (int k = 0; k < 3; k++) { float x = (float)drawn(&state); p.c[k] = box.lo.c[k] + (box.hi.c[k] - box.lo.c[k]) * x; }
@@ -295,7 +311,7 @@ Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uin
         for (int k = 0; k < 3; k++) w.stretch.c[k] = 1.f / (float)most(along.c[k], 1e-3);
         for (size_t i = 0; i < w.seeds.n * w.seeds.n; i++) {
             V3 t;
-            for (int k = 0; k < 3; k++) { double a = drawn(&state), b = drawn(&state); a += b; b = drawn(&state); t.c[k] = (float)(a + b - 1.5) * 0.2f; }
+            for (int k = 0; k < 3; k++) { double a = drawn(&state), b = drawn(&state); a += b; b = drawn(&state); t.c[k] = (float)(a + b - 1.5) * (hit ? 0.03f : 0.2f); }
             PUSH(&own, w.tilt, t);
         }
         shop = shop_open(&own, threads);

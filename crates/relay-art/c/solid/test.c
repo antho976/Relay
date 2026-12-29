@@ -170,7 +170,7 @@ static uint64_t made(uint32_t s, bool odd, unsigned threads, bool *well) {
         size_t many = 2 + next(&g) % 5;
         Meshes pieces = {0};
         V3s middles = {0};
-        if (!solid_shatter(&mem, &part, 1, many, next(&g), d3(1., 1., 1.), 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
+        if (!solid_shatter(&mem, &part, 1, many, next(&g), d3(1., 1., 1.), many % 2 ? &(D3){{.1, 0., .2}} : NULL, 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
         Mesh t = mesh_triangulate(&mem, &m);
         size_t n;
         const Mesh *p = hull_pieces(&mem, &t, threads, &n);

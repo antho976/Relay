@@ -146,7 +146,7 @@ Mesh solid_plain(Mem *mem, const Mesh *m, unsigned threads);
 
 /// A mesh broken in `n`, each piece about its own middle, which is in `middles`; broken faces have `slot` in "mat".
 typedef struct { Mesh *p; size_t n, cap; } Meshes;
-Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
+Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
 
 Why solid_burst(Mem *mem, const Mesh *m, const Torn *how, unsigned threads, Mesh *out);
 Why solid_spill(Mem *mem, const Mesh *on, const Spill *how, unsigned threads, Mesh *out);

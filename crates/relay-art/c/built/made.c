@@ -9,7 +9,7 @@
 typedef struct { Mem out; Built *b; Mem *m; unsigned threads; pthread_mutex_t lock; } Caught;
 typedef struct { Mem own; V3s *middles; Mem *m; } Inner;
 static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why);
-static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
+static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
 #define make_glb caught_glb
 #define solid_shatter caught_shatter
 #define make_asset asset_in_files
@@ -57,9 +57,9 @@ static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, 
     pthread_mutex_unlock(&c->lock);
     return b;
 }
-static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, uint32_t slot, unsigned threads, Meshes *out, V3s *middles) {
+static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles) {
     Inner *in = (Inner *)(void *)mem;
-    Why why = solid_shatter(mem, parts, many, n, seed, along, slot, threads, out, middles);
+    Why why = solid_shatter(mem, parts, many, n, seed, along, hit, slot, threads, out, middles);
     if (!why) for (size_t i = 0; i < middles->n; i++) PUSH(in->m, *in->middles, middles->p[i]);
     return why;
 }
