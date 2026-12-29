@@ -521,8 +521,32 @@ static void race(uint32_t n) {
     folder_gone(dir);
     printf("%u threads: the same\n", n);
 }
+/// Numbers on a lattice and what lies between them, -1 to 1.
+static float waves(float x, float y, uint32_t seed) {
+    const float u = floorf(x), v = floorf(y), s = x - u, t = y - v, a = s * s * (3.f - 2.f * s), b = t * t * (3.f - 2.f * t);
+    float at[4];
+    for (uint32_t i = 0; i < 4; i++) { uint32_t h = ((uint32_t)u + (i & 1)) * 73856093u ^ ((uint32_t)v + (i >> 1)) * 19349663u ^ seed * 83492791u; h ^= h >> 13; h *= 1540483477u; h ^= h >> 15; at[i] = (float)(h % 2001) / 1000.f - 1.f; }
+    return (at[0] * (1.f - a) + at[1] * a) * (1.f - b) + (at[2] * (1.f - a) + at[3] * a) * b;
+}
+/// Patches cut hard at one grain read as camouflage; the same with soft borders, with larger things in it, or a pattern of squares, do not.
+static bool camouflage(void) {
+    enum { SIDE = 512 };
+    static uint8_t color[SIDE * SIDE * 3], kinds[SIDE * SIDE];
+    bool bad = false;
+    for (int which = 0; which < 5; which++) {
+        for (size_t y = 0; y < SIDE; y++) for (size_t x = 0; x < SIDE; x++) {
+            const float fine_ = waves((float)x / 14.f, (float)y / 14.f, 3), broad = waves((float)x / 150.f, (float)y / 150.f, 8), hard = fine_ > 0.f ? 1.f : 0.f;
+            const float is = which == 0 ? hard : which == 1 ? withinf(fine_ + .5f, 0.f, 1.f) : which == 2 ? .25f * hard + withinf(broad * 2.5f + .5f, 0.f, 1.f) * .75f : which == 3 ? (float)((x / 12 + y / 12) % 2) : hard * .1f;
+            for (size_t k = 0; k < 3; k++) color[(y * SIDE + x) * 3 + k] = (uint8_t)(60.f + 90.f * is);
+            kinds[y * SIDE + x] = y < SIDE - 40 ? 1 : 0;
+        }
+        const size_t one = paint_camouflaged(color, kinds, 1, SIDE, 1), eight = paint_camouflaged(color, kinds, 1, SIDE, 8);
+        if (one != eight || (one > 0) != (which == 0) || paint_camouflaged(color, kinds, 0, SIDE, 2)) { printf("camouflage: picture %d is said to have patches of %zu\n", which, one); bad = true; }
+    }
+    return bad;
+}
 int main(int n, char **a) {
-    if (n > 1 && !strcmp(a[1], "all")) all();
+    if (n > 1 && !strcmp(a[1], "all")) { if (camouflage()) return 1; all(); }
     else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz((uint32_t)atoi(a[2]));
     else if (n > 2 && !strcmp(a[1], "race")) race((uint32_t)atoi(a[2]));
     else SAY("all, fuzz <n> or race <n>\n");

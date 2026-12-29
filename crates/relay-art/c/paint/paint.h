@@ -133,6 +133,8 @@ V3s paint_fine(Mem *m, Bytes file);
 /// The same normal map with green down, as DirectX and Unreal have it; what is no picture stays what it is.
 Bytes paint_green_down(Mem *m, Bytes file);
 /// For each pixel, the nearest that is painted within `margin`, or NONE.
+/// Whether what `kind` marks of a colour picture (three bytes a pixel) reads as camouflage (camo.c): how many pixels wide its patches are, or 0.
+size_t paint_camouflaged(const uint8_t *color, const uint8_t *kinds, uint8_t kind, size_t side, unsigned threads);
 Ids paint_spread(Mem *m, Ids faces, size_t side, size_t margin, unsigned threads);
 
 /// Fields worked out at the places of a mesh that is being shaped (src/sculpt/mod.rs, `numbers`), `n` the way each faces; `marks`: all that any

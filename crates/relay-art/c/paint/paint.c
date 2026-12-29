@@ -1074,6 +1074,14 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         }
         tiled = stuffs->fine(stuffs->of, m, &f, &tiles);
     }
+    if (!ask->tiled) {
+        static const char SO[] = "reads as camouflage: ";
+        if (again) { size_t to = 0; for (size_t i = 0; i < out.notes.n; i++) if (!strstr(out.notes.p[i], SO)) out.notes.p[to++] = out.notes.p[i]; out.notes.n = to; }
+        for (size_t i = 0; i < many && i < NOTHING && i < ask->names.n; i++) {
+            const size_t wide = paint_camouflaged(c.color.p, c.kinds.p, (uint8_t)i, side, threads);
+            if (wide) paint_say(m, &out.notes, "%s %shard-edged patches, all about %.1f mm wide and nothing larger. Widen the .step() of its masks, add two larger scales (10 and 40 times), and let tex.cavity, tex.edge or tex.ao say where it lies", ask->names.p[i], SO, (double)((float)wide * px) * 1e3);
+        }
+    }
     Raws raw = {0};
     if (ask->high && !ask->tiled) raw = soften(&own, c.color.p, c.orm.p, c.kinds, ask, threads);
 
