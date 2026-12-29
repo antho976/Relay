@@ -466,7 +466,8 @@ CALL(do_chain) {
     o.path = path_of(&b, "path"); o.turn = real(&b, "turn", 90.);
     double goes = 0.;
     for (size_t i = 0; i + 1 < o.path.n; i++) { D3 d; for (int k = 0; k < 3; k++) d.c[k] = o.path.p[i + 1].c[k] - o.path.p[i].c[k]; goes += dlen(d); }
-    if (!BAD && goes < o.link.c[0]) star_fail(s, "solid.chain(): one link of %g m wire is %g m long, and the path only %s", w, o.link.c[0], call_say(s, "%.3g", goes)); o.closed = flag(&b, "closed", false); o.seg = sides(&b, 4);
+    if (!BAD && goes < o.link.c[0]) star_fail(s, "solid.chain(): one link of %g m wire is %g m long, and the path only %s", w, o.link.c[0], call_say(s, "%.3g", goes));
+    o.closed = flag(&b, "closed", false); o.seg = sides(&b, 4);
     return call_model(s, (ROp){.is = OP_CHAIN, .chain = o});
 }
 CALL(do_spring) {
