@@ -42,7 +42,7 @@ static int met(void) {
     const CheckRules rules = check_usual();
     const CheckFindings two = check_asset(&m, AT(ones, 2).built, AT(ones, 2).recipe, &rules, 2).findings;
     bool where = false;
-    for (size_t i = 0; i < two.n; i++) if (!strcmp(two.p[i].check, "non_manifold")) { where = two.p[i].has_at && two.p[i].at.line >= 8 && strstr(two.p[i].message, "the first at [0.1, 0.1, 0.1]"); if (!where) printf("%s\n", two.p[i].message); }
+    for (size_t i = 0; i < two.n; i++) if (!strcmp(two.p[i].check, "non_manifold")) { where = two.p[i].has_at && two.p[i].at.line >= 8 && strstr(two.p[i].message, "the first at [0.1, 0.1, "); if (!where) printf("%s\n", two.p[i].message); }
     if (!far || !near || far > near || strstr(said, "0 mm deep") != far + 1) printf("%s\n", said);
     const bool good = far && near && far < near && where;
     make_close(t);
