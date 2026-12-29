@@ -32,7 +32,7 @@ static bool numbers(Taken *r, const Tree *which, size_t each, float other, size_
     const uint64_t kind = whole_or(jot_get(a, "componentType"), 0), n = whole_or(jot_get(a, "count"), 0), from = whole_or(jot_get(a, "byteOffset"), 0);
     const size_t size = kind == 5120 || kind == 5121 ? 1 : kind == 5122 || kind == 5123 ? 2 : kind == 5125 || kind == 5126 ? 4 : 0;
     const bool shares = jot_yes(jot_get(a, "normalized"));
-    size_t wide_ = 0, long_, stride;
+    size_t wide_ = 0, long_ = 0, stride = 0;
     for (int i = 0; i < 5; i++) if (jot_is(jot_get(a, "type"), TYPE[i])) wide_ = WIDE[i];
     if (!size || !wide_ || n > MOST_CORNERS || (r->held += (size_t)n * each) > (size_t)16 * MOST_CORNERS) return NO(r, "numbers of it are of no kind there is, or too many");
     SIZED(r->m, *out, (size_t)n * each);
@@ -64,7 +64,7 @@ static bool corners_of(Taken *r, const Tree *which, size_t points, Ids *out) {
     const Tree *a = nth(r->accessors, at);
     const uint64_t kind = whole_or(jot_get(a, "componentType"), 0), n = whole_or(jot_get(a, "count"), 0), from = whole_or(jot_get(a, "byteOffset"), 0);
     const size_t size = kind == 5121 ? 1 : kind == 5123 ? 2 : kind == 5125 ? 4 : 0;
-    size_t long_, stride;
+    size_t long_ = 0, stride = 0;
     const uint8_t *p = view_of(r, whole_or(jot_get(a, "bufferView"), UINT64_MAX), &long_, &stride);
     if (!size || !p || n > MOST_CORNERS || from > long_ || n > (long_ - from) / size) return NO(r, "corners of it lie outside of it");
     SIZED(r->m, *out, (size_t)n / 3 * 3);
@@ -391,7 +391,10 @@ static bool read_all(Taken *r, const char *name) {
                 if (o->joints.n >= 65535) return NO(r, "it has too many bones");
                 PUSH(m, joints, joint_on(r, bone_of.p[node], &x));
             }
-        } else if (moves) rigid = joint_on(r, bone_of.p[v->node], &none);
+        } else if (moves) {
+            if (bone_of.p[v->node] == UINT32_MAX) return NO(r, "a mesh of it names a skin that is none");
+            rigid = joint_on(r, bone_of.p[v->node], &none);
+        }
         for (size_t k = 0; k < many(prims); k++) if (whole_or(jot_get(prims->p[k].is, "mode"), 4) == 4 && !surface(r, prims->p[k].is, moves ? &none : &v->at, skinned ? &joints : NULL, rigid, first)) return false;
     }
     if (!o->corners.n) return NO(r, "it has no triangles");

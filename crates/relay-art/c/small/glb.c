@@ -857,7 +857,10 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
     slim_sheets(m, &w.all, &(SlimLay){.side = w.may.side, .ways = w.class != SLIM_FAR, .one = w.class == SLIM_FAR}, &w.sheets, &sheet, &cell);
     for (size_t i = 0; i < n; i++) dressed(&w, i, &sheet, &cell);
     Mades made = {0};
-    for (size_t i = 0; i < n; i++) PUSH(m, made, made_of(&w, i));
+    for (size_t i = 0; i < n; i++) {
+        PUSH(m, made, made_of(&w, i));
+        if (!made.p[i].points.n) { why = jot_fmt(m, "%s has no triangle that is more than a line", w.all.p[i].name); goto end; }
+    }
     Wearss wears = {0};
     SlimNotes notes = {0};
     void *mine = want->tiles ? NULL : slim_tiles(m), *tiles = mine ? mine : want->tiles;

@@ -159,7 +159,9 @@ static bool read_block(Open *o, const uint8_t *p, size_t n, size_t begin, size_t
         many = form == 1 ? (size_t)(p[0] >> 4 | p[1] << 4) : form == 3 ? (size_t)(p[0] >> 4 | p[1] << 4 | p[2] << 12) : p[0] >> 3;
         packed = kind ? 1 : many;
         if (many > BLOCK_MOST || packed > n - head) return false;
-        if (kind) memset(bytes_more(o->m, &o->lits, many), p[head], many); else bytes_put(o->m, &o->lits, p + head, many);
+        if (!many) o->lits.n = 0;
+        else if (kind) memset(bytes_more(o->m, &o->lits, many), p[head], many);
+        else bytes_put(o->m, &o->lits, p + head, many);
     } else {
         head = form < 2 ? 3 : form == 2 ? 4 : 5;
         if (n < head) return false;
