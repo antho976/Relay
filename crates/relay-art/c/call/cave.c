@@ -120,7 +120,8 @@ static void drawn(Star *s, Cave *c, const Usual *u, double long_, size_t rooms, 
 // ---- made
 static RShape shape_of(Star *s, const RCave *c, uint8_t part) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_GROWN, .grown = {.what = {.is = GROWN_KIND_CAVE, .cave = NEW(RCave, *c)}, .part = part}})}); }
 static const char *const MATS[] = {"Rock", "Dripstone", "Wood", "Iron", "Glass", "Lamp", "Water"};
-static void asset(Star *s, Cave *c, Text name, const RCave *of, uint32_t parts, RCollide collide, const char *kind) {
+static void hung(Star *s, Text name, const char *kind, D3 at, double yaw) { ADD(store(s)->recipe.placed, ((RPlaced){.mesh = name, .at = at, .rot = d3(0., 0., yaw), .kind = recipe_words(kind), .props = {.kind = JSON_OBJECT}, .span = here(s)})); }
+static void asset(Star *s, Cave *c, Text name, const RCave *of, uint32_t parts, RCollide collide) {
     RAssetRecipe one = {.name = name, .span = here(s)}; RDone d = {.collide = collide, .ao = 0., .sharp = 50.}; RAssetRecipes *all = &store(s)->recipe.assets;
     if (call_taken(s, name)) { star_fail(s, "there is an asset %q already: give this cave another name", name); return; }
     for (uint8_t i = 0; i < COUNT(MATS); i++) if (parts >> i & 1) { const RShape shape = shape_of(s, of, i); ADD(one.parts, (RPart){.shape = shape, .mat = recipe_words(MATS[i]), .xf = xf_none(), .uv = recipe_uv(&shape), .uvscale = 1., .span = here(s)}); }
@@ -128,7 +129,6 @@ static void asset(Star *s, Cave *c, Text name, const RCave *of, uint32_t parts, 
     one.done = NEW(RDone, d);
     ADD(*all, one);
     ADD(c->names, name);
-    ADD(store(s)->recipe.placed, (RPlaced){.mesh = name, .kind = recipe_words(kind), .props = {.kind = JSON_OBJECT}, .span = here(s)});
 }
 static void warn(Star *s, const char *message, const char *fix) { ADD(store(s)->recipe.warnings, (RWarning){here(s), recipe_words(message), recipe_words(fix)}); }
 static const HostType CAVE;
@@ -144,9 +144,17 @@ static Val finish(Star *s, Cave *c) {
     for (size_t i = 0; i < t->parts.n && !BAD; i++) {
         RCave one = c->cave;
         one.piece = (uint32_t)i;
-        asset(s, c, recipe_words(call_say(s, "SM_%.*s_%02zu", (int)c->name.n, c->name.p, i + 1)), &one, t->parts.p[i], (RCollide){.is = COLLIDE_MESH}, "Static");
+        asset(s, c, recipe_words(call_say(s, "SM_%.*s_%02zu", (int)c->name.n, c->name.p, i + 1)), &one, t->parts.p[i], (RCollide){.is = COLLIDE_MESH});
+        if (!BAD) hung(s, c->names.p[i], "Static", d3(0., 0., 0.), 0.);
     }
-    if (t->water && !BAD) asset(s, c, recipe_words(call_say(s, "SM_%.*s_Water", (int)c->name.n, c->name.p)), &c->cave, 1u << 6, (RCollide){.is = COLLIDE_NO}, "Water");
+    if (t->water && !BAD) asset(s, c, recipe_words(call_say(s, "SM_%.*s_Water", (int)c->name.n, c->name.p)), &c->cave, 1u << 6, (RCollide){.is = COLLIDE_NO});
+    if (t->water && !BAD) hung(s, c->names.p[c->names.n - 1], "Water", d3(0., 0., 0.), 0.);
+    // Its lanterns are one asset, hung wherever there is one.
+    if (t->lamps.n && !BAD) {
+        const RCave one = {.what = recipe_words("lantern"), .long_ = c->cave.long_, .cell = c->cave.cell};
+        asset(s, c, recipe_words(call_say(s, "SM_%.*s_Lantern", (int)c->name.n, c->name.p)), &one, 1u << 3 | 1u << 4 | 1u << 5, (RCollide){.is = COLLIDE_NO});
+        for (size_t i = 0; i < t->lamps.n && !BAD; i++) { const D3 p = t->lamps.p[i], w = t->ways.p[i]; hung(s, c->names.p[c->names.n - 1], "Static", d3(p.c[0], p.c[1], p.c[2] + 0.23 /* CAVERN_HOOK */), atan2(w.c[1], w.c[0]) * 57.29577951308232); }
+    }
     return BAD ? WRONG_ : star_host(s, &CAVE, NEW(Cave, *c));
 }
 static bool begun(Bound *b, Cave *c, const char *what) {

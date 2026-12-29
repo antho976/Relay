@@ -130,6 +130,10 @@ TreadTold cavern_tread(Mem *m, const TreadBlock *of, size_t n, const TreadBody *
     if (deep > 2.5f) { o.why = "the floor under that place is more than 2.5 m down"; mem_close(&own); return o; }
     o.from = v3(from.c[0], from.c[1], f);
     const uint32_t col = (uint32_t)y * (uint32_t)map.nx + (uint32_t)x; const Floors all = walked(&own, &map, body, col, f, &o);
+    // What it found on the way goes to who asked.
+    V3s falls = {0}; Floats deeps = {0};
+    for (size_t i = 0; i < o.falls.n; i++) { PUSH(m, falls, o.falls.p[i]); PUSH(m, deeps, o.deep.p[i]); }
+    o.falls = falls; o.deep = deeps;
     if (!all.n) { o.why = "a body does not fit there: something is less than its height over the floor, or beside it"; mem_close(&own); return o; }
     o.high = FLT_MAX;
     #define AT_OF(i) v3(map.at.c[0] + ((float)(all.p[i].col % (uint32_t)map.nx) + 0.5f) * o.cell, map.at.c[1] + ((float)(all.p[i].col / (uint32_t)map.nx) + 0.5f) * o.cell, all.p[i].z)

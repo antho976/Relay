@@ -22,4 +22,4 @@ c = cave.mine("Pit", seed=4)
 L = [{"ball": p, "r": .05, "power": 60, "color": "#ffb870"} for p in c.lamps[:16]]
 render("pit", camera={"from": (0, 3, 1.5), "to": (0, 14, .9), "lens": 20}, lights=L)
 ```
-In Unreal its lamps give light where the recipe has a world.place() with a sky.
+An engine gets no light from a flame underground: set yours at c.lamps, where SM_Pit_Lantern, SM_Keep_Torch hang

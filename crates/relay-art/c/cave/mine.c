@@ -68,7 +68,7 @@ static void board(Works *w, D3 a, D3 b, double wide, double thick, double turn) 
     mason_block(w, WOOD_, d3(-wide / 2., -thick / 2., 0.), d3(wide / 2., thick / 2., l), &c, MAP(seated, s));
 }
 static void lantern(Works *w, D3 at) {
-    // Hung from `at`: a hook, a roof, a glass between four wires, a foot.
+    // Hung from `at`, its flame CAVERN_HOOK under it: a hook, a roof, a glass between four wires, a foot.
     const Seat_ s = {at, d3(1., 0., 0.), d3(0., 1., 0.), d3(0., 0., 1.)}; const Map to = MAP(seated, s); Mem *m = w->m; const size_t seg = (size_t[]){14, 9, 6, 4}[lower_n(w->level, 3)];
     mason_turned(w, IRON_, D2S(d2(0., -0.02), d2(0.004, -0.02), d2(0.004, 0.09), d2(0., 0.09)), 5, (Swell){0}, to);
     mason_turned(w, IRON_, D2S(d2(0., -0.115), d2(0.062, -0.115), d2(0.066, -0.108), d2(0.040, -0.078), d2(0.036, -0.055), d2(0.040, -0.050), d2(0.030, -0.034), d2(0.010, -0.020), d2(0., -0.020)), seg, (Swell){0}, to);
@@ -183,13 +183,16 @@ uint32_t cavern_timbered(Mem *m, const CavernPlan *p, const RCave *c, size_t pie
     const Works_ q = planned(m, p, c);
     for (size_t i = 0; i < q.sets.n; i++) if (holds(p, q.sets.p[i].at, piece)) {
         o |= 1u << CAVERN_WOOD;
-        if (q.sets.p[i].lamp) { o |= 1u << CAVERN_IRON | 1u << CAVERN_GLASS | 1u << CAVERN_LAMP; PUSH(m, *lamps, small(dadd(flame_of(&q.sets.p[i]), d3(0., 0., -0.23)))); PUSH(m, *ways, small(q.sets.p[i].on)); }
+        if (q.sets.p[i].lamp) { PUSH(m, *lamps, small(dadd(flame_of(&q.sets.p[i]), d3(0., 0., -CAVERN_HOOK)))); PUSH(m, *ways, small(q.sets.p[i].on)); }
     }
     if (c->rails) for (uint8_t part = CAVERN_WOOD; part <= CAVERN_IRON; part++) if (cavern_timber(m, p, c, piece, part, 2).at.n) o |= 1u << part;
     return o;
 }
 Mesh cavern_timber(Mem *m, const CavernPlan *p, const RCave *c, size_t piece, uint8_t part, uint8_t level) {
-    Works w = mason_new(m, (uint64_t)p->seed ^ piece * 7919, 0x317E, level, PARTS_); const Works_ q = planned(m, p, c); V3 lo, hi;
+    Works w = mason_new(m, (uint64_t)p->seed ^ piece * 7919, 0x317E, level, PARTS_); V3 lo, hi;
+    // One lantern by itself, from its hook, which hangs wherever there is one: an engine has it once, and its light with it.
+    if (recipe_is(c->what, "lantern")) { lantern(&w, d3(0., 0., 0.)); return mason_lent(&w, (size_t)(part - CAVERN_WOOD)); }
+    const Works_ q = planned(m, p, c);
     if (cavern_box(p, piece, &lo, &hi)) {
         const V3 pad = v3(3.f, 3.f, 3.f); const CavernNear n = cavern_near(m, p, sub(lo, pad), add(hi, pad));
         for (size_t i = 0; i < q.sets.n; i++) {
@@ -197,7 +200,6 @@ Mesh cavern_timber(Mem *m, const CavernPlan *p, const RCave *c, size_t piece, ui
             if (!holds(p, s->at, piece)) continue;
             set_up(&w, &n, s);
             if (i + 1 < q.sets.n && q.sets.p[i + 1].way == s->way) lagged(&w, s, s + 1);
-            if (s->lamp) lantern(&w, flame_of(s));
         }
         if (c->rails) railed(&w, p, &q, piece);
     }

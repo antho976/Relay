@@ -90,6 +90,7 @@ static uint64_t all_of(bool mine, unsigned threads, size_t *tris) {
         if (part >= CAVERN_WOOD && part <= CAVERN_LAMP && level < 3 && (timber >> part & 1) != (o.corners.n > 0)) give_up("timber where none was told, or none where it was");
         if (lamps.n != ways.n) give_up("a lamp without its way");
     }
+    if (mine) for (uint8_t level = 0; level < 4; level++) for (uint8_t part = CAVERN_IRON; part <= CAVERN_LAMP; part++) { RCave one = c; one.what = recipe_words("lantern"); const Mesh o = made(&m, &one, 0, part, level, 1); if (!o.corners.n) give_up("a lantern without a part"); h = sum_mesh(h, &o); }
     mem_close(&m);
     return h;
 }

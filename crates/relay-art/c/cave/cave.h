@@ -56,6 +56,7 @@ Mesh cavern_drip(Mem *m, const CavernPlan *p, const RCave *c, size_t piece, uint
 
 Mesh cavern_sheet(Mem *m, V3s at, Tris tris);                     // still water of these triangles
 // mine.c
+#define CAVERN_HOOK 0.23                                        // from a lantern's hook down to its flame
 uint32_t cavern_timbered(Mem *m, const CavernPlan *p, const RCave *c, size_t piece, V3s *lamps, V3s *ways);     // which of its parts a piece has, a bit each; where its lamps' flames are, and which way the light goes
 Mesh cavern_timber(Mem *m, const CavernPlan *p, const RCave *c, size_t piece, uint8_t part, uint8_t level);
 

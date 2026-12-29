@@ -6,7 +6,7 @@
 #include "solid/layers.h"
 
 static const float BACK = 0.30f;                                // how thick a slab is
-static const float GIVE = 0.07f;
+static const float GIVE = 0.07f, LAP = 0.28f;
 LIST(Mesh, Slabs);
 static uint32_t root(Ids *up, uint32_t v) { while (AT(*up, v) != v) { up->p[v] = up->p[AT(*up, up->p[v])]; v = up->p[v]; } return v; }
 
@@ -64,17 +64,22 @@ static void slabbed(Mem *mem, Mem *own, const Mesh *m, const Ids *of, const Flag
     }
     Flags foot = {0};
     SIZED(own, foot, at.n); FILL(foot, 0);
-    for (size_t t = 0; t < n; t++) if (ways.p[t].c[2] >= len(ways.p[t]) * 0.6f) for (size_t k = 0; k < 3; k++) AT(foot, few.p[t * 3 + k]) = 1;
+    for (size_t t = 0; t < n; t++) if (ways.p[t].c[2] >= len(ways.p[t]) * 0.3f) for (size_t k = 0; k < 3; k++) AT(foot, few.p[t * 3 + k]) = 1;
     for (size_t t = 0; t < n; t++) {
         const uint32_t u = with.p[t]; const V3 way = u == UINT32_MAX ? ways.p[t] : add(ways.p[t], ways.p[u]); const float l = len(way); V3s all_ = {0}; Hull h;
         // A coarse wall cuts across the bends of a fine one, and a way that is just wide enough would be none: walls and roofs stand back a little, but not
         // where they stand on a floor, that no gap is there.
-        const V3 give = way.c[2] < l * 0.6f ? mul(way, -GIVE / mostf(l, 1e-9f)) : v3(0.f, 0.f, 0.f);
+        const V3 give = way.c[2] < l * 0.3f ? mul(way, -GIVE / mostf(l, 1e-9f)) : v3(0.f, 0.f, 0.f);
         #define PUT(v_) PUSH(own, all_, AT(foot, v_) ? AT(at, v_) : add(AT(at, v_), give))
         if (l < 4e-3f || (u != UINT32_MAX && u < t)) continue;
         for (int k = 0; k < 3; k++) PUT(few.p[t * 3 + (size_t)k]);
         if (u != UINT32_MAX) for (int k = 0; k < 3; k++) { const uint32_t v = few.p[u * 3 + (uint32_t)k]; if (v != few.p[t * 3] && v != few.p[t * 3 + 1] && v != few.p[t * 3 + 2]) PUT(v); }
         #undef PUT
+        // A floor at the piece's rim goes on a little under the next one's: made coarse apart, they need not meet to a hand's breadth where three come together.
+        bool last = false; V3 mid = v3(0.f, 0.f, 0.f);
+        for (int k = 0; k < 6; k++) if (k < 3 || u != UINT32_MAX) last |= AT(held, few.p[(k < 3 ? t : u) * 3 + (size_t)(k % 3)]);
+        for (size_t k = 0; k < all_.n; k++) mid = add(mid, mul(all_.p[k], 1.f / (float)all_.n));
+        if (last && way.c[2] >= l * 0.6f) for (size_t k = 0; k < all_.n; k++) all_.p[k] = add(all_.p[k], mul(unit(sub(all_.p[k], mid)), LAP));
         for (size_t k = 0, had_ = all_.n; k < had_; k++) { const V3 p = all_.p[k]; PUSH(own, all_, add(p, mul(way, -BACK / l))); }
         if (hull_plain(own, all_, &h)) PUSH(mem, *out, mesh_of_tris(mem, h.at, h.tris));
     }

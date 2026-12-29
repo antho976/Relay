@@ -245,22 +245,25 @@ static Flags rim_of(Mem *m, const Ids *index, size_t points) {
 }
 Ids thin_checked(Mem *mem, Ids index, V3s at, Floats wears, Floats weights, Flags held, size_t aim, float error, uint32_t options);    // solid/in.h
 /// Fewer triangles of those, no point of their rim moved: what lies beside it was thinned as if this were not there.
-static void fewer(Mem *m, const Net *net, const V3s *ways, const Ids *index, float a_metre, float error, Ids *out) {
+static void fewer(Mem *m, const V3s *at, const V3s *ways, const Ids *index, float a_metre, float error, Ids *out) {
     if (!index->n) return;
     double area = 0.;
-    for (size_t c = 0; c < index->n; c += 3) area += (double)len(cross(sub(AT(net->p, index->p[c + 1]), AT(net->p, index->p[c])), sub(AT(net->p, index->p[c + 2]), AT(net->p, index->p[c])))) * 0.5;
+    for (size_t c = 0; c < index->n; c += 3) area += (double)len(cross(sub(AT(*at, index->p[c + 1]), AT(*at, index->p[c])), sub(AT(*at, index->p[c + 2]), AT(*at, index->p[c])))) * 0.5;
     Floats wears = {0}, weights = {0};
-    SIZED(m, wears, net->p.n * 3);
-    for (size_t i = 0; i < net->p.n; i++) for (size_t k = 0; k < 3; k++) wears.p[i * 3 + k] = ways->p[i].c[k];
+    SIZED(m, wears, at->n * 3);
+    for (size_t i = 0; i < at->n; i++) for (size_t k = 0; k < 3; k++) wears.p[i * 3 + k] = ways->p[i].c[k];
     for (int k = 0; k < 3; k++) PUSH(m, weights, 0.05f);
     enum { ABSOLUTE = 4 };
-    const Ids kept = thin_checked(m, *index, net->p, wears, weights, rim_of(m, index, net->p.n), place(area * (double)a_metre) * 3, error, ABSOLUTE);
+    const Ids kept = thin_checked(m, *index, *at, wears, weights, rim_of(m, index, at->n), place(area * (double)a_metre) * 3, error, ABSOLUTE);
     for (size_t i = 0; i < kept.n; i++) PUSH(m, *out, kept.p[i]);
 }
 /// The rock of one piece. Its triangles are those of the whole cave's skin whose middle is this piece's, so nothing is there twice and nothing is
 /// missing; what is behind it is thinned to next to nothing, for nobody sees it: it keeps the sun out.
-static Why hewn(Mem *to, const CavernPlan *p, size_t piece, uint8_t level, unsigned threads, Mesh *out) {
-    static const float SHARE[] = {1.f, 0.4f, 0.15f, 0.05f};
+/// First as fine as it is: worked out once, and thinned for each distance.
+typedef struct { const CavernPlan *p; size_t piece; } Whole_;
+static Why whole_piece(Mem *to, const void *of, uint8_t level, const WorldNeeds *needs, Meshes *all) {
+    const CavernPlan *p = ((const Whole_ *)of)->p; const size_t piece = ((const Whole_ *)of)->piece; const unsigned threads = needs->threads;
+    (void)level;
     Mem own, *m = &own; V3 lo, hi; size_t n[3]; Rock r = {.cell = p->cell};
     if (!cavern_box(p, piece, &lo, &hi)) return "that piece of the cave has nothing in it";
     mem_open(m);
@@ -276,7 +279,8 @@ static Why hewn(Mem *to, const CavernPlan *p, size_t piece, uint8_t level, unsig
     for (size_t i = 0; i < net.p.n; i++) for (int k = 0; k < 3; k++) net.p.p[i].c[k] = roundf(net.p.p[i].c[k] * 2048.f) / 2048.f;
     SIZED(m, q.edge, net.p.n); SIZED(m, q.low, net.p.n); SIZED(m, q.way, net.p.n);
     share(net.p.n, 256, threads, bent, &q);
-    Ids near = {0}, back_ = {0}, kept = {0}, to_ = {0};
+    Ids kept = {0}, to_ = {0};
+    Floats side = {0};
     CavernNear plain = r.near;
     plain.plain = true;
     for (size_t t = 0; t < net.tris.n; t++) {
@@ -286,29 +290,55 @@ static Why hewn(Mem *to, const CavernPlan *p, size_t piece, uint8_t level, unsig
         for (size_t k = 0; k < p->mouths.n && !shown; k++) shown = len(sub(mid, p->mouths.p[k].at)) < p->mouths.p[k].half + 8.f;
         for (size_t k = 0; k < p->rooms.n && !shown; k++) shown = p->rooms.p[k].sky > 0.f && mid.c[2] > p->rooms.p[k].at.c[2] + p->rooms.p[k].high + 1.f && hypotf(mid.c[0] - p->rooms.p[k].hole.c[0], mid.c[1] - p->rooms.p[k].hole.c[1]) < p->rooms.p[k].sky * 2.f + 2.f;
         if (!shown) shown = cavern_deep(&plain, mid) < SHELL * 0.62f;
-        for (int k = 0; k < 3; k++) PUSH(m, *(shown ? &near : &back_), v[k]);
+        for (int k = 0; k < 3; k++) PUSH(m, kept, v[k]);
+        PUSH(to, side, shown ? 1.f : -1.f);
     }
-    const float much = SHARE[level < 3 ? level : 3];
-    fewer(m, &net, &q.way, &near, 135.f * much, level ? 0.5f : 0.05f, &kept);
-    const size_t face = kept.n / 3;
-    fewer(m, &net, &q.way, &back_, 1.5f * much, 0.6f, &kept);
     if (!kept.n) { mem_close(m); return "that piece of the cave came to nothing"; }
     // Only the points that are left.
     SIZED(m, to_, net.p.n); FILL(to_, UINT32_MAX);
-    V3s at = {0}, way = {0}; Tris tris = {0}; Floats edge = {0}, low = {0}, soft = {0}, side = {0};
+    V3s at = {0}, way = {0}; Tris tris = {0}; Floats edge = {0}, low = {0};
     for (size_t c = 0; c < kept.n; c++) {
         const uint32_t v = kept.p[c];
         if (AT(to_, v) == UINT32_MAX) { to_.p[v] = (uint32_t)at.n; PUSH(to, at, net.p.p[v]); PUSH(to, way, q.way.p[v]); PUSH(to, edge, q.edge.p[v]); PUSH(to, low, q.low.p[v]); }
-        if (c % 3 == 2) { PUSH(to, tris, (Tri){{to_.p[kept.p[c - 2]], to_.p[kept.p[c - 1]], to_.p[v]}}); PUSH(to, soft, 1.f); PUSH(to, side, c / 3 < face ? 1.f : -1.f); }
+        if (c % 3 == 2) { PUSH(to, tris, (Tri){{to_.p[kept.p[c - 2]], to_.p[kept.p[c - 1]], to_.p[v]}}); }
+    }
+    Mesh o = mesh_of_tris(to, at, tris);
+    set_v3(to, &o, "normal", BY_POINT, way);
+    set_f32(to, &o, SLAB_SKIN, BY_FACE, side);
+    set_f32(to, &o, MARK "edge", BY_POINT, edge);
+    set_f32(to, &o, MARK "low", BY_POINT, low);
+    PUSH(to, *all, o);
+    mem_close(m);
+    return NULL;
+}
+static Why hewn(Mem *to, const RCave *c, const CavernPlan *p, uint8_t level, const WorldNeeds *needs, Mesh *out) {
+    static const float SHARE[] = {1.f, 0.4f, 0.15f, 0.05f};
+    Mem own, *m = &own; mem_open(m);
+    Mesh fine; const Whole_ of = {p, c->piece}; const Text said = needs->kept ? recipe_debug(m, recipe_way_RCave(), c) : (Text){0}; const Why why = last_part(m, needs, said, 0, 0, whole_piece, &of, &fine);
+    if (why) { Why w = wild_why(to, "%s", why); mem_close(m); return w; }
+    const Floats *side = f32s(&fine, SLAB_SKIN), *edge = f32s(&fine, MARK "edge"), *low = f32s(&fine, MARK "low"); const V3s *way = v3s(&fine, "normal"); Ids near = {0}, back_ = {0}, kept = {0}, to_ = {0};
+    for (size_t i = 0; i < fine.corners.n; i++) PUSH(m, *(AT(*side, i / 3) > 0.f ? &near : &back_), fine.corners.p[i]);
+    const float much = SHARE[level < 3 ? level : 3];
+    fewer(m, &fine.at, way, &near, 135.f * much, level ? 0.5f : 0.05f, &kept);
+    const size_t face = kept.n / 3;
+    fewer(m, &fine.at, way, &back_, 1.5f * much, 0.6f, &kept);
+    if (!kept.n) { mem_close(m); return "that piece of the cave came to nothing"; }
+    // Only the points that are left.
+    SIZED(m, to_, fine.at.n); FILL(to_, UINT32_MAX);
+    V3s at = {0}, up = {0}; Tris tris = {0}; Floats edges = {0}, lows = {0}, soft = {0}, sides = {0};
+    for (size_t i = 0; i < kept.n; i++) {
+        const uint32_t v = kept.p[i];
+        if (AT(to_, v) == UINT32_MAX) { to_.p[v] = (uint32_t)at.n; PUSH(to, at, fine.at.p[v]); PUSH(to, up, AT(*way, v)); PUSH(to, edges, AT(*edge, v)); PUSH(to, lows, AT(*low, v)); }
+        if (i % 3 == 2) { PUSH(to, tris, (Tri){{to_.p[kept.p[i - 2]], to_.p[kept.p[i - 1]], to_.p[v]}}); PUSH(to, soft, 1.f); PUSH(to, sides, i / 3 < face ? 1.f : -1.f); }
     }
     *out = mesh_of_tris(to, at, tris);
-    set_v3(to, out, "normal", BY_POINT, way);
+    set_v3(to, out, "normal", BY_POINT, up);
     set_f32(to, out, "soft", BY_FACE, soft);
-    set_f32(to, out, SLAB_SKIN, BY_FACE, side);
-    set_f32(to, out, MARK "edge", BY_POINT, edge);
-    set_f32(to, out, MARK "low", BY_POINT, low);
-    set_f32(to, out, "mark:own_r", BY_POINT, edge);
-    set_f32(to, out, "mark:own_g", BY_POINT, low);
+    set_f32(to, out, SLAB_SKIN, BY_FACE, sides);
+    set_f32(to, out, MARK "edge", BY_POINT, edges);
+    set_f32(to, out, MARK "low", BY_POINT, lows);
+    set_f32(to, out, "mark:own_r", BY_POINT, edges);
+    set_f32(to, out, "mark:own_g", BY_POINT, lows);
     rock_bare(to, out);
     mem_close(m);
     return NULL;
@@ -316,8 +346,9 @@ static Why hewn(Mem *to, const CavernPlan *p, size_t piece, uint8_t level, unsig
 const char *const cavern_mats[CAVERN_PARTS + 1] = {"Rock", "Dripstone", "Wood", "Iron", "Glass", "Lamp", "Water", NULL};
 Why cavern_mesh(Mem *m, const RCave *c, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out) {
     const CavernPlan p = cavern_plan(m, c);
+    if (recipe_is(c->what, "lantern")) { if (part < CAVERN_IRON || part > CAVERN_LAMP) return "there is no such part of a lantern"; *out = cavern_timber(m, &p, c, 0, part, level); return NULL; }
     if (c->piece >= p.seats.n) return "the cave has not so many pieces";
-    if (part == CAVERN_ROCK) return hewn(m, &p, c->piece, level, needs->threads, out);
+    if (part == CAVERN_ROCK) return hewn(m, c, &p, level, needs, out);
     if (part >= CAVERN_WOOD && part <= CAVERN_LAMP) *out = cavern_timber(m, &p, c, c->piece, part, level);
     else if (part == CAVERN_DRIP) *out = cavern_drip(m, &p, c, c->piece, level);
     else if (part == CAVERN_WATER) *out = cavern_water(m, &p, c, level);
