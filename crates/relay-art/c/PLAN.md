@@ -248,14 +248,14 @@ process with many calls in it: whatever ends one is then surely the fault of the
 same moment is made twice, unless the shelf has it. Whoever asked is told which call it was, at what, by what it ended; `<cache>/stopped/<when>-<process>.txt` has the ask, the build, the signal and where it was as
 `addr2line` reads it, with the recipe beside it, the last twenty. What is written is flushed to the drive before it
 gets its name, and the names before a manifest speaks of them: a power cut leaves the old file or the new one, whole (`service/flushed.py <program> <recipe>` sees to it with strace). A client that goes away, a `stop`, the end of the daemon: the process is told, and ended if it is not done in 2 s. `--local` and `mcp` are the same with one
-process. When memory is short those that wait go first. The other shapes that were thought of: a process per asset (as it was: what a call does besides, a view, a figure, a check, still ended the daemon), and a process per
+process. When memory is short those that wait go first. One that has had no ask for 100 s gives back all it kept, for the shelf has it, and between two asks what is over 2 GB. A lock beside the socket (`<socket>.lock`) is held by the one daemon that serves there. The other shapes that were thought of: a process per asset (as it was: what a call does besides, a view, a figure, a check, still ended the daemon), and a process per
 call that ends with it (nothing kept, so the same view twice takes as long twice).
 **The graphics card** is one process's at a time (a lock on a file they share, gpu/card.c), and which had it last is asked first for the next picture. One that is to end lets go of it first and has 12 s for that;
 one that falls gives what the card is at .4 s, for a program taken from under it is a fault of the desktop's too. How often it was lost all of them know: twice, and it is left alone.
 **The same under the checkers**: `art/build.sh --checked <program>`, then `RELAY_ART_CHECKED=1` before any call of that program: a daemon of its own whose calls are answered by `<program>-checked`, with the address and
 undefined checkers; what they say comes in the answer and the .txt. `art/build.sh --trials` is one that stops where it is told to (service/trial.h), for `beside.sh falls`.
 **Files**: whole or not there. What is written lies beside its place under a name with the process's number, and is moved in; an export's old files go only once the new manifest is there; what a dead process left half
-written is taken away by its number: when it ends, when the daemon ends, and when the next one begins, should that have been killed too.
+written is taken away by its number: when it ends, when the daemon ends, and when the next one begins, should that have been killed too. `service/pair.py <program> 40` kills a daemon with two agents at it sixty times and looks; `service/day.py` times an agent's day.
 
 Where the service is not the Rust, on purpose: the above, and an id of more than 64 KB is refused. Nothing the Rust answers is refused as
 not in C yet: the words that are still there are said only where a part is tested without what is handed in to it (each place says why). Figures and a level are made
@@ -424,7 +424,7 @@ Under the checkers no block waits for a next user, so that they see what is used
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
 - figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
-- service: a layout is worked out anew by every call that asks of it (the Rust keeps the last). One asset with a 1024 px texture, `--local`, one thread: 1.36 s, the Rust 3.0 s.
+- service: a layout lies on the shelf once it is laid (kind "level", level/level.c), if that took 250 ms, and in memory for the last eight. One asset with a 1024 px texture, `--local`, one thread: 1.36 s, the Rust 3.0 s.
 - A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
@@ -439,7 +439,7 @@ Mistakes the C had copied and has no more; the answers written from the Rust dif
 test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Work kept in a file: a `snaps.json`, a match's `.json`, an `accepted.json` or an export's `manifest.json` that is there and cannot be read is told of and
   left as it lies (view/folder.c, `folder_json`); it was taken for none and written over. Pictures of many frames do not write over a `.json` that is not theirs
-  (`folder_ours`). Who writes into a folder holds it (`folder_hold`, a lock on the folder itself): two exports into one lose nothing of each other.
+  (`folder_ours`). Who writes into a folder holds it (`folder_hold`, a lock on the folder itself): two exports into one lose nothing of each other. Who waits for it goes when told (`folder_hold_while`); a picture's model is made once by those who ask at once.
 - What is seen: a shirt's buttons, a hem that hangs too low, a painted garment's thickness, `dense=` in small pictures, a second beast in one stuff, and a
   glove's edge where it touches itself (glove/sheet.c: one of two edges at such a point was dropped).
 - What had no end: a fire of more than 8 parts (it ended the program), a flat crown with `clear=0`, a cut of no end in a layout, a band of next to no width, a hole in a
