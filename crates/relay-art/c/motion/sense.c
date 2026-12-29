@@ -148,6 +148,14 @@ static Leants past(Mem *mem, const Seen *s, V3s middle) {
     // And the trunk of whoever lies on it, a beast or one who crawls on its belly: no hand or knee need be down for that.
     OnBones trunk = {0}, belly = {0};
     for (size_t i = 0; i < f->skin.n && i < f->mesh.at.n; i++) { size_t j = f->skin.p[i].c[0].bone; const char *n = AT(plain, j); if (!strcmp(n, "pelvis") || starts_with(n, "spine")) PUSH(m, trunk, (OnBone){j, f->mesh.at.p[i]}); }
+    // Of one that carries a saddle only the lower half: what lies on its back has more points than the belly, and is not what it lies on.
+    const size_t seat = member_find(plain, "saddle");
+    if (seat != NO_BONE && seat < s->rest.n) {
+        float low = FLT_MAX; size_t kept = 0;
+        for (size_t i = 0; i < trunk.n; i++) low = leastf(low, trunk.p[i].at.c[2]);
+        for (size_t i = 0; i < trunk.n; i++) if (trunk.p[i].at.c[2] < 0.7f * low + 0.3f * AT(s->rest, seat).t.c[2]) trunk.p[kept++] = trunk.p[i];
+        trunk.n = kept;
+    }
     for (size_t i = 0, step = trunk.n / 400 ? trunk.n / 400 : 1; i < trunk.n; i += step) { OnBone o = trunk.p[i]; Xf x = trs_xf(&AT(s->rest, o.bone)); x = trs_invert(&x); o.at = xf_point(&x, o.at); PUSH(m, belly, o); }
     // One that lies along the floor is held by it a hand's breadth up too, as it hitches itself on: it has nowhere to fall.
     size_t a = member_find(plain, "pelvis"), b = member_find(plain, "upperarm_l"), soon = place((double)roundf(0.12f * sqrtf(mostf(scale, 1.f)) * c->fps));

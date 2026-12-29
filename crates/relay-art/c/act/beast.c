@@ -25,7 +25,8 @@ static Stood stood_mix(const Stood *a, const Stood *b, float x) {
 typedef struct { bool is; size_t limb[3], toe; Sole sole; } Paw;
 /// `legs`: fore left and right, hind left and right; of one on two legs the first two are its arms, that never stand, or none. `leg`: how long a
 /// hind leg is; `slow`: how much slower or quicker its size makes it than a large dog (none is quicker than a cat's). `mid`: between its feet;
-/// `long_`: how far the fore are from the hind. `down`: how high it is on its belly, and on its side, against how it stands. `under`: how far ahead
+/// `long_`: how far the fore are from the hind. `down`: how high it is on its belly, and on its side, against how it stands. `nod`: how far one that folds
+/// its legs under it tips forward to lie on chest and belly both, in degrees; `chest`: the lowest of its chest, seen from where it turns. `under`: how far ahead
 /// a hind foot goes for its heel, laid down, to be under the hip. `steep`: how each foot stands, from its toes up, in degrees. `thick`: how far the
 /// skin goes from each bone of its tail.
 typedef struct {
@@ -33,7 +34,7 @@ typedef struct {
     size_t pelvis, head, jaw; Ats spine, neck, tail; Floats thick; Ears ears;
     Paw legs[4]; bool two;
     float leg; double slow;
-    V3 mid; float long_, down[2], under, steep[4];
+    V3 mid, chest; float long_, down[2], nod, under, steep[4];
     Gear gear;
 } Beast;
 
@@ -90,6 +91,21 @@ static bool beast_new(Mem *m, const Figure *f, Beast *b, const char **why) {
         if (j != b->pelvis && !starts_with(AT(plains, j), "spine")) continue;
         belly = leastf(belly, f->mesh.at.p[i].c[2]);
         side = mostf(side, fabsf(f->mesh.at.p[i].c[0]));
+    }
+    // What folds its legs under it lies on its chest as much as on its belly, and an udder hangs lower than either: how far it nods for that.
+    V3 low[2] = {v3(0.f, 0.f, 3.40282347e+38f), v3(0.f, 0.f, 3.40282347e+38f)};
+    const V3 hip = AT(b->rest, b->pelvis).t;
+    for (size_t i = 0; i < f->skin.n && i < f->mesh.at.n; i++) {
+        size_t j = f->skin.p[i].c[0].bone;
+        if (j != b->pelvis && !starts_with(AT(plains, j), "spine")) continue;
+        const V3 v = f->mesh.at.p[i];
+        V3 *l = &low[v.c[1] > hip.c[1] - 0.45f * size];
+        if (v.c[2] < l->c[2]) *l = v;
+    }
+    if (low[0].c[2] < 1e30f && low[1].c[2] < 1e30f) {
+        const float nod = withinf(atan2f(low[0].c[2] - low[1].c[2], mostf(low[1].c[1] - low[0].c[1], 0.1f * size)), -0.16f, 0.22f);
+        b->nod = to_degrees(nod);
+        b->chest = sub(low[0], v3(0.f, mid.c[1], hip.c[2]));
     }
     belly = leastf(belly, hips);
     b->down[0] = withinf((0.055f * size - belly) / size, -1.3f, 0.f);
@@ -862,6 +878,13 @@ static bool gestures(Acts *s, const RPlay *p, const char *kind, const char **why
             PUTS(q.at, 0.f, 0.02f, b->down[0] - (tucks ? big ? 0.045f : 0.025f : 0.f)); PUTS(q.body, -3.f, 0.f, 0.f); PUTS(q.back, 2.f, 0.f); PUTS(q.neck, -4.f, 0.f); PUTS(q.head, 4.f, 0.f, 0.f);
             for (int k = 0; k < 4; k++) FOOT(q, k, k < 2 ? 0.04f : 0.10f, k < 2 ? 0.50f - 0.05f * (float)k : b->under, 0.f, laid(b->steep[k], 14.f), 0.f);
             for (int k = 0; own && k < 2; k++) { if (tucks) { FOOT(q, k, 0.f, 0.18f - 0.05f * (float)k, -0.05f, 120.f, 0.f); q.feet[2 + k][1] *= big ? 1.f : 0.9f; } else FOOT(q, k, 0.02f, 0.20f - 0.05f * (float)k, 0.02f, laid(b->steep[k], 14.f), 0.f); }
+            // A cow would lie on its udder with its chest in the air: it nods half of what that takes, and the udder gives. A camel's belly rises
+            // behind: it goes down there until all of it lies.
+            const bool paces = own && eq(b->f->gait, "pace");
+            if (tucks && (b->nod > 4.f || (paces && b->nod < -4.f))) {
+                const float nod = to_radians(q.body[0] = b->nod * (paces ? 1.f : 0.5f)), on = AT(b->rest, b->pelvis).t.c[2] + b->chest.c[2] * cosf(nod) + b->chest.c[1] * sinf(nod);
+                q.at[2] = withinf((paces ? 0.01f : 0.05f) - on / b->leg, -1.3f, 0.f);
+            }
             if (b->gear.trunk.n) PUTS(q.trunk, -70.f, 0.f);
         }
         // One on two legs has them folded under it either way, as a bird has: its heels under its hips, its knees ahead by its ribs.
