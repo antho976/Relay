@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include "probe/probe.h"
 
-enum { MOST_TRIS = 8000000, MOST_COPIED = 1000000, MOST_NODES = 1000000, MOST_BYTES = 1 << 30 };
+enum { MOST_TRIS = 8000000, MOST_COPIED = 2000000, MOST_NODES = 1000000, MOST_BYTES = 1 << 30 };
 typedef struct { Mem *m; Json doc; const uint8_t *bin; size_t n; const char *why; const Json *accessors, *views, *nodes, *meshes; size_t left, bytes; } File;
 #define NO(f, ...) ((f)->why = jot_fmt((f)->m, __VA_ARGS__), false)
 
@@ -194,7 +194,7 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     const size_t count = mode == 4 ? corner.n / 3 : corner.n > 2 ? corner.n - 2 : 0;
     if (count > MOST_TRIS || o->tris.n + count > MOST_TRIS) return NO(f, "it has more triangles than are read (8 million)");
     // Each copy of a mesh costs what the first does, and nothing in the file.
-    if (o->tris.n + count > MOST_COPIED && (o->tris.n + count) / 2 > f->bytes) return NO(f, "its copies come to more triangles than are read of so small a file (a million): join what is far off, or leave some out");
+    if (o->tris.n + count > MOST_COPIED && (o->tris.n + count) / 2 > f->bytes) return NO(f, "its copies come to more triangles than are read of so small a file (two million): join what is far off, or leave some out");
     double turn[3][3];
     xf_ways(stood, turn);
     const bool mirrored = !skin->n && xf_size(stood) < 0.;

@@ -227,7 +227,7 @@ static Bytes odd_file(Mem *m, size_t which, OddWant *want) {
     case 30: w.name = "changes to places that are not there"; w.why = ""; { float at[8][3]; const uint8_t far = 9; odd_places(at); const size_t a = odd_view(&o, at, sizeof at, ""), b = odd_view(&o, &far, 1, ""), c = odd_view(&o, at, 12, "");
         odd_acc(&o, jot_fmt(m, "\"bufferView\":%zu,\"componentType\":5126,\"type\":\"VEC3\",\"count\":8,\"sparse\":{\"count\":1,\"indices\":{\"bufferView\":%zu,\"componentType\":5121},\"values\":{\"bufferView\":%zu}}", a, b, c)); odd_put(&o, ODD_CORNERS, sizeof ODD_CORNERS, 5123, "SCALAR", 36); } break;
     case 31: {
-        w.name = "nine thousand nodes with one mesh of many surfaces"; w.why = "a million";
+        w.name = "nine thousand nodes with one mesh of many surfaces"; w.why = "two million";
         odd_box(&o);
         Bytes all = {0}, top = {0}, on = {0};
         for (int i = 0; i < 9000; i++) { bytes_put(m, &all, i ? ",{\"mesh\":0}" : "{\"mesh\":0}", i ? 11 : 10); const char *k = jot_fmt(m, i ? ",%d" : "%d", i); bytes_put(m, &top, k, strlen(k)); }
