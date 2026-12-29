@@ -434,6 +434,14 @@ static void pillars(Craft *b, Surf s, D2s cage, Outlines open, Lay l) {
     PUSH(mem, o, end);
     APPEND(mem, o, PART(cage, 2, cage.n));
     o = car_dedup(mem, o);
+    // Where two doors meet there is nothing between them: the way down their seam and up again is no part of the outline.
+    for (size_t i = 1; i + 1 < o.n;) {
+        D2 p = AT(o, i - 1), q = AT(o, i + 1);
+        if (hypot(p.c[0] - q.c[0], p.c[1] - q.c[1]) > 1e-3) { i++; continue; }
+        for (size_t j = i; j + 2 < o.n; j++) AT(o, j) = AT(o, j + 2);
+        o.n -= 2;
+        if (i > 1) i--;
+    }
     shell_panel(craft_on(b, "chassis", PAINT), s, o, (Outlines){0}, l);
     shell_panel(craft_on(b, "chassis", CABIN), s, o, (Outlines){0}, (Lay){.step = l.step, .gap = 0.003, .out = 0.030, .flip = true});
     Rings rim = {0};
@@ -1467,11 +1475,15 @@ void car_pickup(Craft *b) {
     D2s o3 = {0}, l8 = pickup_cut(&cut, ra, -9., 9.);
     for (size_t j2 = l8.n; j2--;) PUSH(mem, o3, AT(l8, j2));
     APPEND(mem, bed, o3);
-    D2s bed2 = car_dedup(mem, bed), o4 = KEPT(mem, D2s, {{AT(bed_front, 0).c[0], body_side(&body, 1.105, 0.47).c[1]}});
-    APPEND(mem, o4, pickup_cut(&cut, ra, -9., 9.));
-    D2 foot = body_side(&body, 2.30, 0.60);
-    PUSH(mem, o4, foot);
-    PUSH(mem, o4, d2(gate, foot.c[1]));
+    // The wheel's arch from the bed's front edge on: it begins before that, under the cab, and would cross it.
+    D2s bed2 = car_dedup(mem, bed), arch = pickup_cut(&cut, ra, -9., 9.), o4 = {0};
+    EACH(D2, q, arch) if (q.c[0] > AT(bed_front, 0).c[0] + 0.004) {
+        if (!o4.n && q_i) { D2 was = AT(arch, q_i - 1); PUSH(mem, o4, d2(AT(bed_front, 0).c[0], mix(was.c[1], q.c[1], (AT(bed_front, 0).c[0] - was.c[0]) / (q.c[0] - was.c[0])))); }
+        PUSH(mem, o4, q);
+    }
+    // Its lower edge behind the wheel, rising evenly to the bumper.
+    FOR(D2, q, {{2.06, 0.470}}, {{2.16, 0.505}}, {{2.28, 0.545}}, {{2.42, 0.580}}, {{2.54, 0.600}}) PUSH(mem, o4, body_side(&body, q.c[0], q.c[1]));
+    PUSH(mem, o4, d2(gate, LAST(o4).c[1]));
     PUSH(mem, o4, d2(gate, belt));
     PUSH(mem, o4, d2(AT(bed_front, 2).c[0], belt));
     APPEND(mem, o4, pickup_back(&back, PART(bed_front, 1, 2)));

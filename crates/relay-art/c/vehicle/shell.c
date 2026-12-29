@@ -149,12 +149,15 @@ void shell_panel(Shell *k, Surf s, D2s outer, Outlines holes, Lay l) {
             for (size_t j = 0; j < r.n; j++) PUSH(&own, last, from++);
             if (l.r > 0.) FOR(double, a, PI / 2. * 0.5, PI / 2.) lip(k, r, last, l.r * sin(a), -l.r * (1. - cos(a)), cos(a), sin(a), l.flip);
             lip(k, r, last, l.r, -l.r - l.deep, 0., 1., l.flip);
+            if (!l.shut) lip(k, r, last, 0., -l.r - l.deep, -1., 0., l.flip);   // back in to where its inside begins
         }
-        if (l.back) {
-            first = (uint32_t)k->p.n;
-            for (size_t i = 0; i < on.n; i++) shell_own(k, dmad(AT(on, i), AT(ways, i), -l.deep), dmul(AT(ways, i), -1.));
-            for (size_t i = 0; i < tris.n; i++) { Tri t = AT(tris, i); tri(k, t.v[0] + first, t.v[l.flip ? 1 : 2] + first, t.v[l.flip ? 2 : 1] + first, true); }
-        }
+        if (l.shut) { mem_close(&own); return; }
+        // Its inside: seen where something is open, so it is there, with as few points as its curve lets it have.
+        D2s within_ = {0};
+        Tris inner = drawn_parted(&own, &loops, l.back ? l.step : l.step * 3., &within_);
+        first = (uint32_t)k->p.n;
+        for (size_t i = 0; i < within_.n; i++) { D3 w = dmul(surf_way(s, AT(within_, i)), up); shell_own(k, dmad(laid(s, &l, AT(within_, i)), w, -l.r - l.deep), dmul(w, -1.)); }
+        for (size_t i = 0; i < inner.n; i++) { Tri t = AT(inner, i); tri(k, t.v[0] + first, t.v[l.flip ? 1 : 2] + first, t.v[l.flip ? 2 : 1] + first, true); }
     }
     mem_close(&own);
 }
@@ -176,6 +179,34 @@ void shell_grid(Shell *k, Surf s, size_t nu, size_t nv, bool soft) {
     for (uint32_t j = 0; j < nv; j++) for (uint32_t i = 0; i < nu; i++) { uint32_t a = first + j * w + i; quad(k, a, a + 1, a + 1 + w, a + w, soft); }
 }
 
+/// A ring lies flat enough at an end: seen from where it looks, does it turn one way all round.
+static bool one_way(D3s ring, D3 out) {
+    double l = dlen(out);
+    for (size_t i = 0, n = ring.n; i < n; i++) {
+        D3 a = AT(ring, i), b = AT(ring, (i + 1) % n), c = AT(ring, (i + 2) % n);
+        if (ddot(dcross(dsub(b, a), dsub(c, b)), out) < -1e-3 * l * dlen(dsub(b, a)) * dlen(dsub(c, b))) return false;
+    }
+    return true;
+}
+/// The end of a loft whose ring turns both ways, which a fan would go over the edge of.
+static void hollow_end(Shell *k, D3s ring, uint32_t a, D3 out, bool top) {
+    Mem own;
+    mem_open(&own);
+    D3 z = dunit(out), x = dunit(dcross(fabs(z.c[2]) < 0.9 ? d3(0., 0., 1.) : d3(1., 0., 0.), z)), y = dcross(z, x);
+    D2s l = {0};
+    EACH(D3, p, ring) PUSH(&own, l, d2(ddot(p, x), ddot(p, y)));
+    Tris tris = mesh_polygon(&own, l, (Ids){0});
+    for (size_t i = 0; i < tris.n; i++) {
+        Tri t = AT(tris, i);
+        D2 p = AT(l, t.v[0]), q = AT(l, t.v[1]), r = AT(l, t.v[2]);
+        double two = (q.c[0] - p.c[0]) * (r.c[1] - p.c[1]) - (q.c[1] - p.c[1]) * (r.c[0] - p.c[0]);
+        if (fabs(two) < 1e-14) continue;
+        bool turn = (two < 0.) == top;
+        tri(k, a + t.v[0], a + t.v[turn ? 2 : 1], a + t.v[turn ? 1 : 2], false);
+    }
+    mem_close(&own);
+}
+
 typedef struct { uint32_t i, j; } Fan;
 void shell_loft(Shell *k, Rings rings, bool shut, bool first, bool last) {
     uint32_t n = (uint32_t)AT(rings, 0).n, from = (uint32_t)k->p.n;
@@ -190,6 +221,10 @@ void shell_loft(Shell *k, Rings rings, bool shut, bool first, bool last) {
     for (int end = 0; end < 2; end++) {
         if (!(end ? last : first)) continue;
         uint32_t a = from + (end ? (uint32_t)(rings.n - 1) * n : 0);
+        D3s ring = AT(rings, end ? rings.n - 1 : 0);
+        D3 out = {0};
+        for (size_t i = 0; i < n; i++) out = dadd(out, dcross(AT(ring, i), AT(ring, (i + 1) % n)));
+        if (dlen(out) > 1e-12 && !one_way(ring, out)) { hollow_end(k, ring, a, out, end); continue; }
         // Fanned by halves, which leaves no slivers of a round one.
         Fan span[64];
         size_t left = 0;
@@ -239,17 +274,42 @@ void shell_rod(Shell *k, D3 a, D3 b, double r, size_t n) {
     shell_turned(k, stand_along(a, dsub(b, a), d3(1., 0., 0.)), THE(D2s, {{r - c, 0.}}, {{r, c}}, {{r, l - c}}, {{r - c, l}}), n);
 }
 
+/// How a line goes at each of its points and which way is up there: as near `up` as can be; where the line goes along `up`, over the
+/// top of a rail say, that way would turn round at once, so it goes on as it was.
+typedef struct { D3 w, y; } Course;
+LIST(Course, Courses);
+static D3 carried(D3 y, D3 w) { return dsub(y, dmul(w, ddot(y, w))); }
+static Courses courses(Mem *mem, D3s line, D3 up, bool round) {
+    size_t m = line.n;
+    Courses to = {0};
+    for (size_t i = 0; i < m; i++) {
+        D3 a = AT(line, round ? (i + m - 1) % m : i ? i - 1 : 0), b = AT(line, round ? (i + 1) % m : i + 1 < m ? i + 1 : m - 1);
+        D3 w = dunit(dsub(b, a)), y = carried(up, w), on = i ? carried(LAST(to).y, w) : d3(0., 0., 0.);
+        if (dlen(on) > 0.05 && ddot(y, on) < 0.5 * dlen(y) * dlen(on) + 0.05 * dlen(on)) y = on;
+        if (dlen(y) < 0.05) y = carried(fabs(w.c[0]) < 0.8 ? d3(1., 0., 0.) : d3(0., 1., 0.), w);
+        PUSH(mem, to, ((Course){w, dunit(y)}));
+    }
+    // Round, it has to come back as it left: what is over is given to all of them alike.
+    if (round && m > 2) {
+        D3 w = AT(to, 0).w, y = AT(to, 0).y, end = dunit(carried(LAST(to).y, w));
+        double over = atan2(ddot(dcross(end, y), w), ddot(end, y));
+        if (fabs(over) > 0.5) for (size_t i = 0; i < m; i++) {
+            Course *c = &AT(to, i);
+            double by = over * (double)i / (double)m;
+            c->y = dadd(dmul(c->y, cos(by)), dmul(dcross(c->w, c->y), sin(by)));
+        }
+    }
+    return to;
+}
 void shell_swept_by(Shell *k, D3s line, Outline o, D3 up, bool round) {
     size_t m = line.n;
     Mem own;
     mem_open(&own);
     Rings rings = {0};
+    Courses way = courses(&own, line, up, round);
     for (size_t i = 0; i < m; i++) {
         D3 a = AT(line, round ? (i + m - 1) % m : i ? i - 1 : 0), b = AT(line, round ? (i + 1) % m : i + 1 < m ? i + 1 : m - 1), at = AT(line, i);
-        D3 w = dunit(dsub(b, a)), y = dsub(up, dmul(w, ddot(up, w)));
-        if (dlen(y) < 0.05) { D3 other = fabs(w.c[0]) < 0.8 ? d3(1., 0., 0.) : d3(0., 1., 0.); y = dsub(other, dmul(w, ddot(other, w))); }
-        y = dunit(y);
-        D3 x = dcross(y, w);
+        D3 w = AT(way, i).w, y = AT(way, i).y, x = dcross(y, w);
         // Thicker in a bend, as a mitre is.
         double wider = 1.;
         if (!(dlen(dsub(at, a)) < 1e-9 || dlen(dsub(b, at)) < 1e-9)) wider = least(1. / sqrt(most((1. + ddot(dunit(dsub(at, a)), dunit(dsub(b, at)))) / 2., 0.3)), 1.5);
@@ -283,6 +343,7 @@ static void ring_at(Mem *mem, Rings *rings, Stand f, D2s l, double z) {
     PUSH(mem, *rings, ring);
 }
 void shell_slab(Shell *k, Stand f, D2s o, double z0, double z1, double c) {
+    c = least(c, fabs(z1 - z0) * 0.45);   // no more than it is thick, or its two cuts would cross
     Mem own;
     mem_open(&own);
     if (drawn_area(o) < 0.) o = drawn_reversed(&own, o);

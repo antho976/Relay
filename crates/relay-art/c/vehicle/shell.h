@@ -107,8 +107,9 @@ D3 surf_way(Surf s, D2 q);
 
 /// How a panel is laid: the metres between its points (infinite for what is flat); half of what is left between it and the next, the
 /// radius its rim is rolled by, how far that goes in; so far out of the surface, less than 0 for in; whether it has an inside too,
-/// `deep` behind its face; whether the surface is drawn the other way round, its outside where it is clockwise.
-typedef struct { double step, gap, r, deep, out; bool back, flip; } Lay;
+/// `deep` behind its face, with as many points as that; whether the surface is drawn the other way round, its outside where it is
+/// clockwise; whether it lies on something shut, so that nobody sees its inside and it has none.
+typedef struct { double step, gap, r, deep, out; bool back, flip, shut; } Lay;
 #define LAY ((Lay){.step = 0.07, .gap = 0.0022, .r = 0.0025, .deep = 0.018})
 
 /// Triangles of one stuff. A point's own way out is nought where its faces' angles say it.

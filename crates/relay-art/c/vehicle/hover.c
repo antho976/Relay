@@ -98,7 +98,8 @@ void hover_hovercraft(Craft *b) {
     // ---- the skirt: a full bag over fingers that hang side by side
     size_t per = b->coarse > 1.6 ? 4 : 8, fingers = 76;
     Tup1s e = edge(mem, fingers * per, 0.);
-    D3s prof = KEPT(mem, D3s, {{0.0, 0.015, 0.75}}, {{0.012, 0.045, 0.95}}, {{0.10, 0.085, 1.}}, {{0.22, 0.140, 1.}}, {{0.34, 0.195, 0.95}},
+    // Its foot goes in as far as the sheet inside: from below no finger is open.
+    D3s prof = KEPT(mem, D3s, {{0.016, -0.066, 0.}}, {{0.0, 0.015, 0.75}}, {{0.012, 0.045, 0.95}}, {{0.10, 0.085, 1.}}, {{0.22, 0.140, 1.}}, {{0.34, 0.195, 0.95}},
         {{0.42, 0.225, 0.75}}, {{0.465, 0.230, 0.35}}, {{0.485, 0.205, 0.05}}, {{0.505, 0.215, 0.}}, {{0.55, 0.275, 0.}}, {{0.63, 0.315, 0.}},
         {{0.72, 0.300, 0.}}, {{0.80, 0.235, 0.}}, {{0.86, 0.130, 0.}}, {{0.885, 0.030, 0.}});
     Rings rings = {0};

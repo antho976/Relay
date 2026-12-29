@@ -25,8 +25,8 @@ static Cab cab_new(Mem *mem) {
         for (size_t i = 0; i < plan.n; i++) {
             D2 p2 = AT(plan, i);
             double front = 1. - ease(0., 5., (double)i), k = 1. - inn / HALF;
-            PUSH(mem, ring, d3(p2.c[0] * k, p2.c[1] + back * front + (inn > 0.09 ? inn / HALF * 0.75 * (1. - front) * (i < 9 ? 1. : 0.) * 0.4 : 0.),
-                z));
+            double y = p2.c[1] + back * front + (inn > 0.09 ? inn / HALF * 0.75 * (1. - front) * (i < 9 ? 1. : 0.) * 0.4 : 0.);
+            PUSH(mem, ring, d3(p2.c[0] * k, least(y, BACK - 0.03 * (double)(plan.n - 1 - i)), z));   // never past the back, which would fold it
         }
         PUSH(mem, net, ring);
     }
@@ -157,7 +157,8 @@ void truck_lorry(Craft *b) {
     shell_tube(craft_on(half, "door_l", TRIM), drawn_curve(mem, THE(D3s, dadd(h, d3(0.002, -0.095, 0.)), dadd(h, d3(0.035, -0.08, 0.)),
         dadd(h, d3(0.035, 0.03, 0.)), dadd(h, d3(0.002, 0.045, 0.))), 3), 0.009, 8);
     FOR(double, z, 1.15, 2.35) {
-        shell_rod(craft_on(half, cab, TRIM), d3(HALF - 0.002, NOSE + 0.60, z - 0.05), d3(HALF - 0.002, NOSE + 0.60, z + 0.05), 0.013, 8);
+        D3 by = cab_at(&k, cab_side(&k, NOSE + 0.60, z));   // the cab leans in as it goes up
+        shell_rod(craft_on(half, cab, TRIM), dadd(by, d3(-0.002, 0., -0.05)), dadd(by, d3(-0.002, 0., 0.05)), 0.013, 8);
     }
     // Steps up to it, a rail to hold.
     FOR(D2, q, {{0.42, 0.06}}, {{0.70, 0.}}) {
@@ -301,7 +302,7 @@ void truck_lorry(Craft *b) {
     shell_block(craft_on(b, c, TRIM), HERE, d3(0.61, -1.06, 0.80), d3(1.13, -0.34, 0.94), 0.02);
     FOR(D2, q7, {{-0.02, 0.56}}, {{-0.02, 0.80}}) {
         double y5 = q7.c[0], z2 = q7.c[1];
-        shell_turned(craft_on(b, c, SECOND), (Stand){d3(0.88, y5 + 0.35, z2), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
+        shell_turned(craft_on(b, c, SECOND), (Stand){d3(0.88, y5 + 0.35, z2), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
             THE(D2s, {{0.03, -0.38}}, {{0.085, -0.365}}, {{0.108, -0.33}}, {{0.108, 0.33}}, {{0.085, 0.365}}, {{0.03, 0.38}}), 18);
     }
     Craft *half4 = craft_half(b);

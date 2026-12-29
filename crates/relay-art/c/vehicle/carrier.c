@@ -66,7 +66,8 @@ static void hatch(Craft *b, const char *bone, Stand f, double r, bool round_) {
     shell_slab(craft_on(b, bone, PAINT), f, o2, 0.04, 0.056, 0.006);
     Shell *s = craft_on(b, bone, STEEL);
     FOR(double, x, -0.5, 0.5) {
-        shell_rod(s, stand_of(f, d3(x * r - 0.05, r * 0.98, 0.040)), stand_of(f, d3(x * r + 0.05, r * 0.98, 0.040)), 0.022, 10);
+        double edge = r * (round_ ? 0.98 : 0.87);
+        shell_rod(s, stand_of(f, d3(x * r - 0.05, edge, 0.040)), stand_of(f, d3(x * r + 0.05, edge, 0.040)), 0.022, 10);
     }
     shell_tube(s, drawn_curve(mem, THE(D3s, stand_of(f, d3(-0.09, -r * 0.45, 0.05)), stand_of(f, d3(-0.08, -r * 0.45, 0.085)),
         stand_of(f, d3(0.08, -r * 0.45, 0.085)), stand_of(f, d3(0.09, -r * 0.45, 0.05))), 3), 0.009, 6);
@@ -391,7 +392,7 @@ void carrier_jerry(Craft *b, const char *bone, Stand f) {
         shell_tube(s, drawn_curve(mem, THE(D3s, stand_of(g, d3(x - 0.10, 0.455, -0.09)), stand_of(g, d3(x - 0.09, 0.50, -0.09)),
             stand_of(g, d3(x + 0.01, 0.50, -0.09)), stand_of(g, d3(x + 0.02, 0.455, -0.09))), 2), 0.008, 6);
     }
-    shell_turned(craft_on(b, bone, STEEL), (Stand){stand_of(g, d3(0.12, 0.425, -0.09)), g.x, g.z, g.y},
+    shell_turned(craft_on(b, bone, STEEL), (Stand){stand_of(g, d3(0.12, 0.425, -0.09)), g.z, g.x, g.y},
         THE(D2s, {{0.032, 0.}}, {{0.032, 0.035}}, {{0.026, 0.045}}, {{0., 0.046}}), 12);
     shell_block(craft_on(b, bone, STEEL), g, d3(-0.20, 0.14, -0.185), d3(0.20, 0.18, 0.), 0.004);
 }

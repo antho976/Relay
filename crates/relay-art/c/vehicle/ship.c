@@ -780,11 +780,12 @@ static void decks(Craft *b, const Keel *h) {
     shell_hoop(craft_on(b, "helm", ROPE), stand_along(d3(0., y - 0.2, z + 1.02), d3(0., 1., 0.), d3(1., 0., 0.)), o2, 14);
     size_t n = craft_sides(b, 18, 2);
     shell_block(craft_on(b, c, WOOD), stand_at(d3(0., y - 1.75, z - 0.02)), d3(-0.30, -0.22, 0.), d3(0.30, 0.22, 0.92), 0.03);
-    shell_turned(craft_on(b, c, METAL), stand_at(d3(0., y - 1.75, z + 0.90)), THE(D2s, {{0.17, 0.}}, {{0.17, 0.05}}, {{0.15, 0.13}}, {{0.08, 0.20}},
+    shell_turned(craft_on(b, c, METAL), stand_at(d3(0., y - 1.75, z + 0.90)), THE(D2s, {{0.17, -0.02}}, {{0.17, 0.05}}, {{0.15, 0.13}}, {{0.08, 0.20}},
         {{0., 0.22}}), n);
     D3 by = d3(0., yf + 0.25, decks_fore(&fore, yf) + 0.80);
     shell_turned(craft_on(b, c, METAL), stand_at(by), THE(D2s, {{0.20, -0.02}}, {{0.205, 0.}}, {{0.15, 0.06}}, {{0.115, 0.18}}, {{0.10, 0.28}},
         {{0.05, 0.33}}, {{0., 0.34}}), n);
+    shell_rod(craft_on(b, c, METAL), dadd(by, d3(0., 0., 0.31)), dadd(by, d3(0., 0., 0.50)), 0.022, 8);   // what it hangs by
     FOR(double, s, -1., 1.) {
         shell_tube(craft_on(b, c, WOOD), drawn_curve(mem, THE(D3s, {{s * 0.34, by.c[1], decks_fore(&fore, yf)}}, {{s * 0.34, by.c[1], by.c[2] + 0.15}},
             {{s * 0.20, by.c[1], by.c[2] + 0.42}}, {{0., by.c[1], by.c[2] + 0.50}}), 4), 0.045, 8);

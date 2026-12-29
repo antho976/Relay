@@ -88,6 +88,15 @@ static void tyre(Shell *s, Stand f, Wheel w, size_t pitches, size_t n) {
                 double c2 = c + on - side * x * skew * TAU / (double)pitches * 2.;
                 PUSH(mem, ring, stand_of(f, d3(q * cos(c2), q * sin(c2), side * x * h)));
             }
+            if (!i2) {
+                // Up out of the middle groove: without it one sees under the blocks from the other side.
+                D3s low = {0};
+                EACH(Mark, l3, col) {
+                    double q = r - deep * 1.3, c2 = l3.a + on - side * x * skew * TAU / (double)pitches * 2.;
+                    PUSH(mem, low, stand_of(f, d3(q * cos(c2), q * sin(c2), side * x * h)));
+                }
+                PUSH(mem, line, low);
+            }
             PUSH(mem, line, ring);
         }
         // Down over the shoulder, the blocks' ends seen on it.
@@ -105,13 +114,13 @@ static void tyre(Shell *s, Stand f, Wheel w, size_t pitches, size_t n) {
         D3s ring2 = {0};
         EACH(Mark, l3, col) {
             double c = l3.a, q = r - crown - deep * 2.6, c2 = c + on - side * AT(rows, last).a * skew * TAU / (double)pitches * 2.;
-            PUSH(mem, ring2, stand_of(f, d3(q * cos(c2), q * sin(c2), side * h * 0.97)));
+            PUSH(mem, ring2, stand_of(f, d3(q * cos(c2), q * sin(c2), side * h * 0.99)));   // out through the wall, whose edge is under it
         }
         PUSH(mem, line, ring2);
         if (side < 0.) TURNED_ROUND(line);
         shell_loft(s, line, true, false, false);
         D2s l4 = {0};
-        FOR(D2, q, {{r - crown - deep * 1.7, 0.975 * h}}, {{r - tall * 0.24, bulge * 1.01}}, {{r - tall * 0.30, bulge * 1.035}},
+        FOR(D2, q, {{r - crown - deep * 1.9, 0.96 * h}}, {{r - tall * 0.24, bulge * 1.01}}, {{r - tall * 0.30, bulge * 1.035}},
             {{r - tall * 0.52, bulge * 1.045}}, {{r - tall * 0.56, bulge * 1.02}}, {{r - tall * 0.80, bulge * 0.965}},
             {{r - tall * 0.86, bulge * 0.99}}, {{rim + 0.010, bulge * 0.93}}, {{rim + 0.002, bulge * 0.86}}, {{rim - 0.006, h * 0.80}}) {
             double a = q.c[0], b = q.c[1];
