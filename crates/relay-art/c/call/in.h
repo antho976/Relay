@@ -15,7 +15,7 @@
 #define BAD star_failed(s)
 
 static inline CallStore *store(Star *s) { return star_of(s); }
-static inline RSpan here(Star *s) { RSpan o = {.file = store(s)->file}; star_here(s, &o.line, &o.col); return o; }
+static inline RSpan here(Star *s) { RSpan o = {.file = store(s)->file, .by = star_led(s)}; star_here(s, &o.line, &o.col); return o; }
 #define NEW(T, ...) ({ T *new_ = star_room(s, sizeof *new_); *new_ = (__VA_ARGS__); new_; })
 #define ADD(list, ...) PUSH(store(s)->m, list, __VA_ARGS__)
 #define LONG(list, n) SIZED(store(s)->m, list, n)

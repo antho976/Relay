@@ -142,6 +142,7 @@ bool star_run(Star *s, const char *text, size_t n);
 bool star_reads(Star *s, const char *text, size_t n);                // reads and checks the text, runs nothing
 const StarWrong *star_wrong(const Star *s);
 void star_here(const Star *s, uint32_t *line, uint32_t *col);        // where the call is that runs now
+uint32_t star_led(const Star *s);                                    // the line outside every def that led there; 0: no def runs
 size_t star_steps(const Star *s);
 void *star_of(Star *s);                                              // whatever the tool keeps with a run
 void star_keep(Star *s, void *of);

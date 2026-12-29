@@ -190,7 +190,8 @@ static Doc *parts(const Asked *a) {
         stuff_doc_add(a->m, row, stuff_doc_whole(a->m, p->tris.n));
         stuff_doc_add(a->m, row, size);
         stuff_doc_add(a->m, row, at3(a, mul(add(b.lo, b.hi), 0.5f)));
-        stuff_doc_add(a->m, row, p->line ? stuff_doc_whole(a->m, p->line) : stuff_doc_none(a->m));
+        // What a def puts there has the def's line and the one that called it: the first is the same for all it puts there.
+        stuff_doc_add(a->m, row, p->by && p->by != p->line ? text(a, ask_say(a->m, "%u from %u", p->line, p->by)) : p->line ? stuff_doc_whole(a->m, p->line) : stuff_doc_none(a->m));
         stuff_doc_add(a->m, row, text(a, !a->b->figure ? "" : p->bone < 0 ? "skin" : review_joint(a->b, (size_t)p->bone)));
         stuff_doc_add(a->m, rows, row);
     }

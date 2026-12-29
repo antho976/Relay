@@ -9,8 +9,8 @@
 #include "render/material.h"
 
 typedef enum { BODY_OWN, BODY_CLOTH, BODY_SOLID } BodyKind;
-/// `line`: of the recipe, 0 where none is known. `bone`: the one that holds all of it, or -1.
-typedef struct { const char *name, *mat; BodyKind kind; uint32_t line, col; Ids tris; int64_t bone; } BodyPiece;
+/// `line`: of the recipe, 0 where none is known; `by`: the one outside every def that led there, or 0. `bone`: the one that holds all of it, or -1.
+typedef struct { const char *name, *mat; BodyKind kind; uint32_t line, col, by; Ids tris; int64_t bone; } BodyPiece;
 LIST(BodyPiece, BodyPieces);
 LIST(const char *, BodyNames);
 struct Figure;

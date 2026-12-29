@@ -1,6 +1,6 @@
 # Work for cloud sessions (28 Dec 2026)
 
-Fifteen pieces of work on relay-art's C version (`crates/relay-art/c`), each for one session of its own, none in another's files. You were given a number: do that one, whole, without asking in between.
+Twenty-five pieces of work on relay-art's C version (`crates/relay-art/c`), each for one session of its own, none in another's files. You were given a number: do that one, whole, without asking in between.
 relay-art is a 3D art tool that AI agents use: they write a recipe (Starlark), it makes game assets. It was rewritten from Rust; the C is what counts now, the Rust in `../src` is only there to read.
 
 ## Rules for all
@@ -83,3 +83,36 @@ Files: `gpu/glsl/` (new), a build script there.
 - **14**: kept land lean left make model picture png
 - **15**: probe recipe service star svg text whole
 Files: `fuzz/`, `tests/fuzz/`, and the smallest mending wherever the fault is; a larger one in a file named under "Others are changing" goes in the report with its input file.
+
+---
+
+# Second batch
+**Numbers 17 to 22 look at one kind of art each.** Make 12 different ones with the calls there are, as an agent would after reading the topic; draw each from several sides, near (0.3 to 0.5 m for what is held, 2 m for what is large) and bare (`overlay="clay"`). Judge as a strict lead artist of a AAA game would, against how the real thing looks: silhouette and proportions, middle-size form, detail that holds near by, stuffs that read as what they are, parts that could work, nothing floating, crossing or torn. List the faults, worst first; mend the ten worst at the cause, so that every such piece is better and not the one. Where a whole kind lacks something agents would ask for, add it if it is small. Sheets before and after, small, in `c/cloud/<number>/`. Recipes that change must be named in the report. Words for a topic go into the report, not the topic (2 and 3 hold those).
+
+## 16. What other programs say of the exports
+Export 60 recipes of every kind (recipes/ and c/answers/quoted.txt), for unreal and for godot, and give all to: Khronos' glTF validator, Godot 4 headless (import and open each scene), Blender headless or `bpy` (import), an FBX reader where there are .fbx files, an Alembic reader for the grooms. No error, no warning that means something, and what they read is what was meant: size, way up, names, bones, clips and their length, materials, LODs, collision, tangents. Mend what is not.
+Files: `file/` (writing only; 5 has the reading), `godot/`, `make/figure.c` as far as needed.
+
+## 17. Land, trees, rocks, covers
+As above, for generators, covers, water, sky and places. Files: `world/` (land, rocks, trees), `place/` only what is wrong to look at (8 has its memory), `effect/` not.
+
+## 18. Buildings, rooms, furniture
+As above. Files: `world/` (houses, stonework, towers), `room/`, `roam/` not. If 17 runs too: it has rocks, land and trees, you have what masons and joiners make.
+
+## 19. Weapons, armour, guns
+As above, a gun with its moving parts in motion too. Files: `forge/`, `over/`, `mech/` (guns).
+
+## 20. Robots and vehicles
+As above, with their clips and wheels. Files: `mech/` (robots), `vehicle/`.
+
+## 21. Movement
+As above, for clips: idles, walk sets, turns, jumps, fights, grips, stairs, faces; for a tall, a short and a heavy body, and four beasts. Look at strips and films of frames. Watch feet that slide or sink, knees and elbows that snap, hands that miss what they hold, stiff spines, everything starting and ending at once, loops that jump. Numbers where they can be had (metres a planted foot slides). Files: `act/`, `motion/`, `reel/`, `rig/`.
+
+## 22. Light, smoke, effects, finished pictures
+As above, for render, atmosphere and effects: a product shot, a portrait, a night scene, glass, fog, fire, explosions as sheets, orbs and trails. Files: `render/`, `ask/` (not `draw.c`), `effect/`, `fx/`, `fluid/`.
+
+## 23, 24, 25. A newcomer's day
+You are an agent that never saw relay-art. Know only what `target/relay-art --local --root <your folder> spec` and its topics say: read no code, no PLAN.md, none of the recipes in the repository. Make the five things of your number, as good as you can, each until you would hand it to a strict art lead. After each write down, with the numbers of calls and minutes: what you looked for and did not find, what you misread, each error and whether it helped, what you did twice, what you wished to ask, where the picture did not show the fault, where you would rather have written your own code and why. Keep the recipes and one sheet of each. Only then, with the rest of your time, open the code and mend the three worst hindrances, if they lie outside "Others are changing" and outside the files of other numbers; else describe the mending. The report may be 60 lines here; it is what matters most.
+- **23, props**: a worn leather satchel, a brass microscope, a chipped teapot with a pattern, a cordless drill, a carved wooden owl.
+- **24, places**: a blacksmith's corner with its tools, a small shrine in a wood, a ship's cabin, a rooftop with pipes and tanks, a market stall under an awning.
+- **25, characters**: a tired old fisherman, a girl in a raincoat, an armoured guard at rest, a draught horse with harness, a hooded thief climbing a wall.

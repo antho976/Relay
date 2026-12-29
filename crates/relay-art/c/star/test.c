@@ -3,10 +3,12 @@
 //   test key <file>           the programs and answers that tests/c_star.rs wrote down (STAR_KEY=<file>): each must come to the same
 //   test spoil <n>            n recipes spoilt at random: each runs, or is refused with a reason
 //   test deep                 things within things, loops that never end, ranges and texts of any size: each is stopped with a reason
+//   test led                  each call knows its own line, and the one outside every def that led there
 //   test race <n>             n threads, each with recipes of its own
 //   test speed <file> <n> [names]   the best of n runs
 // run: spoil 4000
 // run: deep
+// run: led
 // threads: race 4
 #include <math.h>
 #include <pthread.h>
@@ -284,6 +286,30 @@ static void deep(void) {
     printf("%zu ran, %zu were stopped\n", ran, stopped);
 }
 
+// ---- where a call was led from
+static Val where_(Star *s, Val self, const Val *a, const Native *of) {
+    (void)self; (void)a; (void)of;
+    Log *l = star_of(s); uint32_t line, col;
+    star_here(s, &line, &col);
+    put_int(&l->out, star_int(line), 10, false); put_c(&l->out, ' '); put_int(&l->out, star_int(star_led(s)), 10, false); put_c(&l->out, '\n');
+    return star_none();
+}
+static const Native WHERE = {"where", where_, PARAMS(REST), NULL, NULL};
+/// The call's own line, and the one outside every def; none where no def runs, and none once a def has come back.
+static int led(void) {
+    static const char TEXT[] = "where()\ndef inner():\n    where()\ndef outer():\n    inner()\n    where()\ninner()\n[outer() for i in range(2)]\nwhere(inner())\n(lambda: where())()\nwhere()\n",
+        WANT[] = "1 0\n3 7\n3 8\n6 8\n3 8\n6 8\n3 9\n9 0\n10 10\n11 0\nok\n";
+    Mem m; mem_open(&m);
+    Star *s = open(&m, NULL, (Text){0});
+    star_give(s, "where", star_native(s, &WHERE));
+    const Text o = answer(s, T(TEXT));
+    const bool same = o.n == sizeof WANT - 1 && !memcmp(o.p, WANT, o.n);
+    printf("%s\n", same ? "each call was led from where it was" : "");
+    if (!same) printf("%.*s", (int)o.n, o.p);
+    mem_close(&m);
+    return !same;
+}
+
 // ---- threads
 static void *racer(void *at) { size_t ok = 0, told = 0; *(uint64_t *)at = spoil(0, 60, &ok, &told); return NULL; }
 static int race(int n) {
@@ -306,6 +332,7 @@ int main(int n, char **a) {
         printf("%zu ran, %zu were refused, %016llx\n", ok, told, (unsigned long long)h);
         return 0;
     }
+    if (!strcmp(what, "led")) return led();
     if (!strcmp(what, "deep")) { deep(); return 0; }
     if (!strcmp(what, "race") && n > 2) return race(atoi(a[2]));
     if ((!strcmp(what, "run") || !strcmp(what, "speed")) && n > 2) {

@@ -43,7 +43,7 @@ static void give(Star *s) {
 static const char *seek(Text t, const char *what) { return memmem(t.p, t.n, what, strlen(what)); }
 static bool space_(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 static CallWrong told(Star *s, Text source, const StarWrong *w, bool reading) {
-    CallWrong o = {.at = {store(s)->file, w->at ? w->line : 0, w->at ? w->col : 0}, .message = w->why};
+    CallWrong o = {.at = {.file = store(s)->file, .line = w->at ? w->line : 0, .col = w->at ? w->col : 0}, .message = w->why};
     const char *nl = o.message.n ? memchr(o.message.p, '\n', o.message.n) : NULL, *p;
     if (nl) o.message.n = (size_t)(nl - o.message.p);
     while (o.message.n && space_(*o.message.p)) { o.message.p++; o.message.n--; }
@@ -75,7 +75,7 @@ static CallWrong unread(Star *s, Text source, const char *call, const char *opti
         {"", "at", "m=xf(at, rot) already says where it stands", "leave out m=, or put it in xf(..)"},
         {"", "rot", "m=xf(at, rot) already says where it stands", "leave out m=, or put it in xf(..)"},
         {"", "", "with what else is said it has no say", "leave it out, or see what goes with it in art_spec"}};
-    size_t i = 0; RSpan where = {store(s)->file, 1, 1};
+    size_t i = 0; RSpan where = {.file = store(s)->file, .line = 1, .col = 1};
     while (i + 1 < COUNT(SAY) && ((*SAY[i][0] && strcmp(SAY[i][0], call)) || strcmp(SAY[i][1], option))) i++;
     for (size_t k = 0; k < at && k < source.n; k++) if (source.p[k] == '\n') { where.line++; where.col = 1; } else if (((uint8_t)source.p[k] & 0xc0) != 0x80) where.col++;
     return (CallWrong){where, recipe_words(call_say(s, "%s() `%s` does nothing here: %s", call, option, SAY[i][2])), {true, recipe_words(SAY[i][3])}};
@@ -102,7 +102,7 @@ bool call_settle(CallStore *said, CallWrong *wrong) {
     Star *s = said->run;
     *store(s) = *said;
     bool ok = call_settled(s, wrong);
-    if (ok && BAD) { ok = false; *wrong = (CallWrong){{said->file, 0, 0}, star_wrong(s)->why, {0}}; }
+    if (ok && BAD) { ok = false; *wrong = (CallWrong){{.file = said->file}, star_wrong(s)->why, {0}}; }
     *said = *store(s);
     return ok;
 }

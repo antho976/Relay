@@ -120,7 +120,7 @@ BodyOf review_asset(Mem *m, const char *name, const Mesh *mesh, const char *cons
     for (size_t t = 0; t < faces; t++) { b.part.p[t] = part ? part->p[t] : 0; if (b.part.p[t] >= n) n = (size_t)b.part.p[t] + 1; }
     for (size_t i = 0; i < n; i++) {
         BodyPiece p = {.name = "", .mat = "", .kind = BODY_SOLID, .bone = -1};
-        if (r && i < r->parts.n) { const RPart *q = &r->parts.p[i]; p.mat = text_of(m, q->mat); p.line = q->span.line; p.col = q->span.col; }
+        if (r && i < r->parts.n) { const RPart *q = &r->parts.p[i]; p.mat = text_of(m, q->mat); p.line = q->span.line; p.col = q->span.col; p.by = q->span.by; }
         PUSH(m, b.parts, p);
     }
     for (size_t t = 0; t < faces; t++) PUSH(m, AT(b.parts, b.part.p[t]).tris, (uint32_t)t);
@@ -189,7 +189,7 @@ bool review_find(Mem *m, Star *s, const BodyOf *b, const char *what, Ids *out, c
             const BodyPiece *p = &b->parts.p[i];
             if (!p->tris.n) continue;
             Text name = star_lower(s, as_text(p->name)), mat = star_lower(s, as_text(p->mat));
-            bool is_it = way == BY_NAME ? same_text(name, low) : way == BY_LINE ? by_line && p->line && p->line == line : way == BY_MAT ? same_text(mat, low)
+            bool is_it = way == BY_NAME ? same_text(name, low) : way == BY_LINE ? by_line && p->line && (p->line == line || p->by == line) : way == BY_MAT ? same_text(mat, low)
                 : way == BY_SKIN ? (is(low, "body") || is(low, "skin")) && p->kind == BODY_OWN && !no_skin(mat) : way == BY_ALL ? is(low, "all")
                 : name.n > low.n && !memcmp(name.p, low.p, low.n) && (name.p[low.n] == '_' || name.p[low.n] == '#');
             if (is_it) PUSH(m, *out, (uint32_t)i);

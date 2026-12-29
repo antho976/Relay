@@ -71,6 +71,7 @@ struct Star {
     Val *stack, *stack_end, *spare, *spare_end;   // values of the calls that run
     uint32_t calls, deep;
     const Node *now, *back;                  // the call that runs; the `return` that was come to last
+    const Node *led;                         // the call, outside every def, of the def that runs; NULL: none does
     const struct Shown { const struct Shown *up; const void *p; } *shown;   // the things that are being printed now, each in the last
     const char *unread_call, *unread_option;      // the first option that was given and not looked at
     struct { uint32_t from, to; } ran[24]; size_t n_ran;   // the statements that ran last, the newest at (n_ran - 1) % RAN
