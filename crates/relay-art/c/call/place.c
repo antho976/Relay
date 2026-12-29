@@ -140,6 +140,14 @@ CALL(place_put) {
         const RAssetRecipe *r = called(s, p.mesh);
         if (r) for (size_t i = 0; i < r->parts.n; i++) { const RGrown *g = recipe_grown(&r->parts.p[i].shape); lands |= g && g->what.is == GROWN_KIND_WATER && g->what.water->is == GROWN_WATER_OF; }
     }
+    // Soft ground was pressed into one spot of its land, and lies there.
+    const RAssetRecipe *soft = same || into ? NULL : called(s, p.mesh);
+    for (size_t i = 0; soft && i < soft->parts.n && !BAD; i++) {
+        const RGrown *g = recipe_grown(&soft->parts.p[i].shape);
+        if (!g || g->what.is != GROWN_KIND_GROUND) continue;
+        if (g->what.ground->on) { if (at || seen || has(&b, "z")) STOP("p.put(): %q was made for its spot, world.ground(on=, at=): leave out where", p.mesh); lands = true; p.at = g->what.ground->at; }
+        else if (!has(&b, "z")) STOP("p.put(): the land would show through %q: make it for a spot of that, world.ground(.., on=land, at=(x, y)), and p.put it without at=", p.mesh);
+    }
     for (int k = 0; k < 2; k++) if (!BAD && !(fabs(p.at.c[k]) <= 1e5)) STOP("p.put() `at` %t is no place", show(s, recipe_way_D2(), &p.at));
     static const char INTO[] = "metres into the ground";
     if (lands) p.high = (RPlaceHigh){.is = PLACE_HIGH_AT, .at = 0.};
