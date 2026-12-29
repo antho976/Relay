@@ -142,7 +142,7 @@ static void drawn(DeckJob *j, Mem *m, Ground_ *g, Print *pic, float lo, float hi
         if (here > cut - .004f) ink = .93f;
         for (int k = 0; k < 3; k++) o->c[k] = paper(c[k], INK.c[k], ink) * a;
     }
-    if (hills) set_num(j->m, j->told.more, "contours", (double)step);
+    if (hills) deck_set_num(j->m, j->told.more, "contours", (double)step);
 }
 /// A plan: what is cut through is solid ink, what stands lower is a line round a tint, the floor is paper.
 static void planned(Mem *m, const Ground_ *g, const Print *normal, Print *pic, float cut, float low) {
@@ -177,28 +177,28 @@ static void planned(Mem *m, const Ground_ *g, const Print *normal, Print *pic, f
 }
 static Doc *corner(Mem *m, float x, float y) { Doc *l = stuff_doc_list(m); stuff_doc_add(m, l, stuff_doc_real(m, round((double)x * 100.) / 100.)); stuff_doc_add(m, l, stuff_doc_real(m, round((double)y * 100.) / 100.)); return l; }
 
-bool set_map(DeckJob *j) {
+bool deck_set_map(DeckJob *j) {
     enum { MOST_MARKS = 2000 };
     const DeckAsk *a = j->a;
     Mem *m = j->m;
     static const char *const LIGHT[] = {"light", "lights", "env", "sky", "mood"};
     const bool plan = !strcmp(deck_styles[a->style], "plan"), real = !strcmp(deck_styles[a->style], "real");
-    Doc *ask = set_ask(j, m, NULL);
+    Doc *ask = deck_set_ask(j, m, NULL);
     const Json *of = json_get(j->said, "of"), *cut_ = json_get(j->said, "cut");
     stuff_doc_set(m, ask, "of", of->kind != JSON_NULL ? stuff_doc(m, of) : stuff_doc_text(m, j->rel));
     // A plan is cut through a little above a table, as those of houses are.
     double x = 1.2;
     const bool cuts = json_f64(cut_, &x) || json_f64(json_get(cut_, "at"), &x) || plan;
     const float cut = (float)x;
-    if (cuts && cut_->kind == JSON_NULL) set_num(m, ask, "cut", x);
+    if (cuts && cut_->kind == JSON_NULL) deck_set_num(m, ask, "cut", x);
     DeckSeen seen;
-    if (!set_seen(j, m, ask, &seen)) return false;
+    if (!deck_set_seen(j, m, ask, &seen)) return false;
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
     for (size_t i = 0; i < seen.points.n; i++) { lo = lower(lo, seen.points.p[i]); hi = upper(hi, seen.points.p[i]); }
-    if (cuts && lo.c[2] >= cut) return set_failed(j, ask_say(m, "all of it is above the cut at %g m: it begins %.2f m up", (double)cut, (double)lo.c[2]));
+    if (cuts && lo.c[2] >= cut) return deck_set_failed(j, ask_say(m, "all of it is above the cut at %g m: it begins %.2f m up", (double)cut, (double)lo.c[2]));
     const V3 all[2] = {lo, hi};
     if (a->has_area) {
-        if (a->area[0] >= hi.c[0] || a->area[1] >= hi.c[1] || a->area[2] <= lo.c[0] || a->area[3] <= lo.c[1]) return set_failed(j, ask_say(m, "set `area`: nothing lies there; all of it goes from [%.1f, %.1f] to [%.1f, %.1f]", (double)lo.c[0], (double)lo.c[1], (double)hi.c[0], (double)hi.c[1]));
+        if (a->area[0] >= hi.c[0] || a->area[1] >= hi.c[1] || a->area[2] <= lo.c[0] || a->area[3] <= lo.c[1]) return deck_set_failed(j, ask_say(m, "set `area`: nothing lies there; all of it goes from [%.1f, %.1f] to [%.1f, %.1f]", (double)lo.c[0], (double)lo.c[1], (double)hi.c[0], (double)hi.c[1]));
         for (int k = 0; k < 2; k++) lo.c[k] = a->area[k], hi.c[k] = a->area[k + 2];
     } else {
         // A place has land all round it that is there to be looked at from afar: what was put lies in the middle of that.
@@ -210,28 +210,28 @@ bool set_map(DeckJob *j) {
             in[1] = upper(in[1], k->hi);
         }
         if (in[1].c[0] > in[0].c[0] && in[1].c[0] - in[0].c[0] < .5f * (hi.c[0] - lo.c[0]) && in[1].c[1] - in[0].c[1] < .5f * (hi.c[1] - lo.c[1]))
-            set_note(j, &j->notes, ask_say(m, "what was put lies in the middle of %.0f by %.0f m: set={\"kind\": \"map\", \"area\": [%.0f, %.0f, %.0f, %.0f]} for that alone", (double)(hi.c[0] - lo.c[0]), (double)(hi.c[1] - lo.c[1]), floor((double)in[0].c[0]), floor((double)in[0].c[1]), ceil((double)in[1].c[0]), ceil((double)in[1].c[1])));
+            deck_set_note(j, &j->notes, ask_say(m, "what was put lies in the middle of %.0f by %.0f m: set={\"kind\": \"map\", \"area\": [%.0f, %.0f, %.0f, %.0f]} for that alone", (double)(hi.c[0] - lo.c[0]), (double)(hi.c[1] - lo.c[1]), floor((double)in[0].c[0]), floor((double)in[0].c[1]), ceil((double)in[1].c[0]), ceil((double)in[1].c[1])));
     }
     // As large as was said, or as many pixels a metre as were; and no larger than it is.
     const float wide_ = mostf(hi.c[0] - lo.c[0], 1e-3f), high = mostf(hi.c[1] - lo.c[1], 1e-3f), edge = a->has_area ? 0.f : plan ? 8.f : 4.f;
     float metre = a->metre.is ? a->metre.x : leastf(((float)j->size[0] - 2.f * edge) / wide_, ((float)j->size[1] - 2.f * edge) / high);
     const size_t size[2] = {place(ceil((double)(wide_ * metre + 2.f * edge))), place(ceil((double)(high * metre + 2.f * edge)))};
-    if (size[0] > 4096 || size[1] > 4096) return set_failed(j, ask_say(m, "at %g pixels a metre the map is %zu by %zu pixels, and 4096 are the most: a smaller metre, or size", (double)metre, size[0], size[1]));
+    if (size[0] > 4096 || size[1] > 4096) return deck_set_failed(j, ask_say(m, "at %g pixels a metre the map is %zu by %zu pixels, and 4096 are the most: a smaller metre, or size", (double)metre, size[0], size[1]));
     j->size[0] = size[0];
     j->size[1] = size[1];
     const size_t by = size[0] > 1100 || size[1] > 1100 ? 1 : 2;
     const float pivot[2] = {edge - lo.c[0] * metre, edge + hi.c[1] * metre};
     const float px[2] = {pivot[0] * (float)by, pivot[1] * (float)by}, whole[2] = {(float)(size[0] * by), (float)(size[1] * by)};
-    set_flat(m, ask, 0.f, 90.f, (size_t[2]){size[0] * by, size[1] * by}, px, metre * (float)by);
-    set_nums(m, ask, "size", whole, 2);
-    if (real) set_sun(j, m, ask, 0.f);
+    deck_set_flat(m, ask, 0.f, 90.f, (size_t[2]){size[0] * by, size[1] * by}, px, metre * (float)by);
+    deck_set_nums(m, ask, "size", whole, 2);
+    if (real) deck_set_sun(j, m, ask, 0.f);
     else for (size_t i = 0; i < sizeof LIGHT / sizeof *LIGHT; i++) stuff_doc_take(ask, SPOT(LIGHT, i));
     if (!real) stuff_doc_set(m, ask, "light", stuff_doc_text(m, "even"));
     // Its grain goes with the brush, and in a plan's paper.
-    if (!real && !set_said(j, "noise") && !set_said(j, "samples")) set_num(m, ask, "samples", by > 1 ? 6. : 12.);
+    if (!real && !deck_set_said(j, "noise") && !deck_set_said(j, "samples")) deck_set_num(m, ask, "samples", by > 1 ? 6. : 12.);
     j->relief |= !real;
     DeckDrawn d;
-    if (!set_drawn(j, m, ask, by, "map", "the map", &d)) return false;
+    if (!deck_set_drawn(j, m, ask, by, "map", "the map", &d)) return false;
     j->told.metre = metre;
     if (!j->told.more) j->told.more = stuff_doc_object(m);
     if (!real) {
@@ -245,7 +245,7 @@ bool set_map(DeckJob *j) {
             g.z.p[i] = g.there.p[i] ? hi.c[2] - (1.f - p->c[0] / p->c[3]) * d.deep : lo.c[2];
             if (g.there.p[i]) low = leastf(low, g.z.p[i]), top = mostf(top, g.z.p[i]);
         }
-        if (low > top) return set_failed(j, "nothing of it is seen from above");
+        if (low > top) return deck_set_failed(j, "nothing of it is seen from above");
         // The floor of a plan is what most of it is as high as.
         if (plan) {
             Ids many = {0};
@@ -257,23 +257,23 @@ bool set_map(DeckJob *j) {
             planned(m, &g, &d.normal, &d.pic, cut, low + (float)(best + 1) / 255.f * (top - low));
         } else drawn(j, m, &g, &d.pic, low, top, cuts ? cut : FLT_MAX);
     }
-    set_cell(j, m, &d, by, NULL, j->name, NULL, 0, pivot);
+    deck_set_cell(j, m, &d, by, NULL, j->name, NULL, 0, pivot);
     // Where in it a place of the level is: x = origin[0] + X * pixels_per_metre, y = origin[1] - Y * pixels_per_metre.
     Doc *more = j->told.more, *l = stuff_doc_list(m), *heights = corner(m, all[0].c[2], all[1].c[2]);
     stuff_doc_set(m, more, "origin", corner(m, pivot[0], pivot[1]));
     stuff_doc_set(m, more, "north", stuff_doc_text(m, "+Y is up"));
     stuff_doc_set(m, more, "heights", heights);
-    if (cuts) set_num(m, more, "cut", (double)cut);
-    if (seen.marks.n > MOST_MARKS) set_note(j, &j->notes, ask_say(m, "of %zu things the first %d are told in its file", seen.marks.n, MOST_MARKS));
+    if (cuts) deck_set_num(m, more, "cut", (double)cut);
+    if (seen.marks.n > MOST_MARKS) deck_set_note(j, &j->notes, ask_say(m, "of %zu things the first %d are told in its file", seen.marks.n, MOST_MARKS));
     for (size_t i = 0; i < seen.marks.n && i < MOST_MARKS; i++) {
         const DeckMark *k = &seen.marks.p[i];
         Doc *o = stuff_doc_object(m);
         stuff_doc_set(m, o, "name", stuff_doc_text(m, k->name));
-        if (k->many > 1) set_num(m, o, "many", (double)k->many);
+        if (k->many > 1) deck_set_num(m, o, "many", (double)k->many);
         else {
             const float box[4] = {roundf(pivot[0] + k->lo.c[0] * metre), roundf(pivot[1] - k->hi.c[1] * metre), roundf((k->hi.c[0] - k->lo.c[0]) * metre), roundf((k->hi.c[1] - k->lo.c[1]) * metre)};
             stuff_doc_set(m, o, "at", corner(m, pivot[0] + k->at.c[0] * metre, pivot[1] - k->at.c[1] * metre));
-            set_nums(m, o, "box", box, 4);
+            deck_set_nums(m, o, "box", box, 4);
         }
         if (k->many < 2 && (k->hi.c[0] < lo.c[0] || k->hi.c[1] < lo.c[1] || k->lo.c[0] > hi.c[0] || k->lo.c[1] > hi.c[1])) continue;
         stuff_doc_add(m, l, o);

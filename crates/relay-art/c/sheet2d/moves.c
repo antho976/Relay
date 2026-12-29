@@ -37,9 +37,9 @@ static void bounds(const DeckSeen *s, const Floats *ways, const V3 w[3], Shot_ *
 }
 static void sheeted(Mem *m, Doc *ask, const Take *t, const Floats *ways) {
     Doc *s = stuff_doc_object(m);
-    set_nums(m, s, "turns", ways->p, ways->n);
-    set_num(m, s, "frames", (double)t->frames);
-    set_num(m, s, "cols", (double)t->frames);
+    deck_set_nums(m, s, "turns", ways->p, ways->n);
+    deck_set_num(m, s, "frames", (double)t->frames);
+    deck_set_num(m, s, "cols", (double)t->frames);
     if (t->name) stuff_doc_set(m, s, "clip", stuff_doc_text(m, t->name));
     stuff_doc_set(m, ask, "sheet", s);
 }
@@ -48,7 +48,7 @@ static bool named(DeckJob *j, Mem *m, const DeckThing *thing, DeckNames *out) {
     const Json *of = thing->is->kind == JSON_OBJECT ? json_get(thing->is, "of") : thing->is, *figure = json_get(thing->is, "figure");
     const bool other = of->kind == JSON_TEXT && of->n > 5 && !memcmp(of->text + of->n - 5, ".star", 5);
     const Json *name = other ? figure : of;
-    const RRecipe *r = set_recipe(j, other ? ask_say(m, "%.*s", (int)of->n, of->text) : j->rel);
+    const RRecipe *r = deck_set_recipe(j, other ? ask_say(m, "%.*s", (int)of->n, of->text) : j->rel);
     for (size_t i = 0; r && name->kind == JSON_TEXT && i < r->figures.n; i++) {
         const RFigureRecipe *f = &r->figures.p[i];
         if (f->name.n != name->n || memcmp(f->name.p, name->text, name->n)) continue;
@@ -56,7 +56,7 @@ static bool named(DeckJob *j, Mem *m, const DeckThing *thing, DeckNames *out) {
         return true;
     }
     DeckSeen seen;
-    if (!set_seen(j, m, set_ask(j, m, thing), &seen)) return false;
+    if (!deck_set_seen(j, m, deck_set_ask(j, m, thing), &seen)) return false;
     for (size_t k = 0; k < seen.clips.n; k++) PUSH(m, *out, seen.clips.p[k].name);
     return true;
 }
@@ -85,20 +85,20 @@ static bool takes_of(DeckJob *j, const DeckThing *thing, Takes *out) {
         if (k == has.n) {
             const char *all = "none";
             for (size_t q = 0; q < has.n; q++) all = q ? ask_say(&own, "%s, %s", all, has.p[q]) : has.p[q];
-            good = set_failed(j, ask_say(j->m, "%s has no clip %s; it has %s", thing->name, want.p[i], all));
+            good = deck_set_failed(j, ask_say(j->m, "%s has no clip %s; it has %s", thing->name, want.p[i], all));
             break;
         }
         // How long it is shows once it is made.
         DeckSeen seen;
-        Doc *ask = set_ask(j, &own, thing);
+        Doc *ask = deck_set_ask(j, &own, thing);
         stuff_doc_set(&own, AT(stuff_doc_get(ask, "of")->of, 0).is, "clip", stuff_doc_text(&own, want.p[i]));
-        if (!(good = set_seen(j, &own, ask, &seen))) break;
+        if (!(good = deck_set_seen(j, &own, ask, &seen))) break;
         const DrawClip *c = NULL;
         for (size_t q = 0; q < seen.clips.n; q++) if (!strcmp(seen.clips.p[q].name, want.p[i])) c = &seen.clips.p[q];
         if (!c || c->length <= 0.f) continue;
         const float n = roundf(c->length * a->fps);
         Take t = {ask_say(j->m, "%s", c->name), c->length, c->round, (uint32_t)withinf(c->round ? n : n + 1.f, 1.f, (float)MOST_FRAMES), 0.f, false};
-        if (n + (c->round ? 0.f : 1.f) > (float)MOST_FRAMES) set_note(j, &j->notes, ask_say(&own, "%s %s is %.1f s long: %d frames of it are drawn, slower than fps=%g", thing->name, c->name, (double)c->length, MOST_FRAMES, (double)a->fps));
+        if (n + (c->round ? 0.f : 1.f) > (float)MOST_FRAMES) deck_set_note(j, &j->notes, ask_say(&own, "%s %s is %.1f s long: %d frames of it are drawn, slower than fps=%g", thing->name, c->name, (double)c->length, MOST_FRAMES, (double)a->fps));
         // As many whole frames as go into its length: it takes as long as it does in the clip.
         t.fps = (float)(c->round ? t.frames : t.frames > 1 ? t.frames - 1 : 1) / c->length;
         PUSH(j->m, *out, t);
@@ -205,13 +205,13 @@ static void lifted(Mem *m, DeckDrawn *d, float near, const DeckDrawn *body, floa
     }
 }
 
-bool set_moves(DeckJob *j) {
+bool deck_set_moves(DeckJob *j) {
     const DeckAsk *a = j->a;
     Mem *m = j->m;
     const bool doll = a->kind == DECK_DOLL;
-    DeckThings all = set_things(j);
-    if (doll && all.n && !(all = set_worn(j, &all)).n) return false;
-    if (!all.n) return set_failed(j, "say what moves: of=\"SK_Hero\"");
+    DeckThings all = deck_set_things(j);
+    if (doll && all.n && !(all = deck_set_worn(j, &all)).n) return false;
+    if (!all.n) return deck_set_failed(j, "say what moves: of=\"SK_Hero\"");
     // Where from: 8 ways round; one for what stands still in a doll.
     Floats ways = a->ways, drawn = {0};
     double x;
@@ -252,11 +252,11 @@ bool set_moves(DeckJob *j) {
             Mem own;
             DeckSeen seen;
             mem_open(&own);
-            Doc *ask = set_ask(j, &own, &all.p[i]);
+            Doc *ask = deck_set_ask(j, &own, &all.p[i]);
             Floats front = {0};
             PUSH(&own, front, 0.f);
             sheeted(&own, ask, &s.is, &front);
-            const bool good = set_seen(j, &own, ask, &seen);
+            const bool good = deck_set_seen(j, &own, ask, &seen);
             if (good) bounds(&seen, &drawn, w, &s);
             mem_close(&own);
             if (!good) return false;
@@ -275,16 +275,16 @@ bool set_moves(DeckJob *j) {
         j->size[1] = 2 * place(ceil((double)(((hi[1] - lo[1]) * metre + 2.f * edge) / 2.f)));
         for (int q = 0; q < 2; q++) j->size[q] = j->size[q] < 8 ? 8 : j->size[q];
     } else if (2.f * half * metre + 2.f * edge > (float)j->size[0] || (hi[1] - lo[1]) * metre + 2.f * edge > (float)j->size[1])
-        set_note(j, &j->findings, ask_say(m, "at %g pixels a metre it is %.0f by %.0f pixels and cut off by a cell of %zu by %zu: leave out size, or metre", (double)metre, ceil((double)(2.f * half * metre + 2.f * edge)), ceil((double)((hi[1] - lo[1]) * metre + 2.f * edge)), j->size[0], j->size[1]));
-    if (j->size[0] > 2048 || j->size[1] > 2048) return set_failed(j, ask_say(m, "a cell would be %zu by %zu pixels: fewer pixels a metre", j->size[0], j->size[1]));
+        deck_set_note(j, &j->findings, ask_say(m, "at %g pixels a metre it is %.0f by %.0f pixels and cut off by a cell of %zu by %zu: leave out size, or metre", (double)metre, ceil((double)(2.f * half * metre + 2.f * edge)), ceil((double)((hi[1] - lo[1]) * metre + 2.f * edge)), j->size[0], j->size[1]));
+    if (j->size[0] > 2048 || j->size[1] > 2048) return deck_set_failed(j, ask_say(m, "a cell would be %zu by %zu pixels: fewer pixels a metre", j->size[0], j->size[1]));
     const float free_ = (float)j->size[1] - (hi[1] - lo[1]) * metre;
     const float pivot[2] = {(float)(j->size[0] / 2), roundf((float)j->size[1] - free_ / 2.f + lo[1] * metre)};
     j->told.metre = metre;
     // As fine as a sheet may be.
-    size_t by = set_by(j, j->size[0] > j->size[1] ? j->size[0] : j->size[1]);
+    size_t by = deck_set_by(j, j->size[0] > j->size[1] ? j->size[0] : j->size[1]);
     for (size_t i = 0; i < shots.n; i++) while (by > 1 && (shots.p[i].is.frames * j->size[0] * by > 16000 || drawn.n * j->size[1] * by > 16000 || shots.p[i].is.frames * j->size[0] * by * drawn.n * j->size[1] * by > (doll ? 24000000 : 60000000))) by--;
     // Of a doll each clip of the body is needed until all it wears was laid over it: figure by figure, clip by clip, then layer by layer.
-    DollOrder lie = doll_order(m, &all);
+    DollOrder lie = deck_doll_order(m, &all);
     size_t layers = 0;                       // of the figures before
     for (size_t g = 0, from = 0, many = 1; g < all.n; g += many) {
         size_t takes = 0;
@@ -304,16 +304,16 @@ bool set_moves(DeckJob *j) {
                 DeckDrawn d;
                 mem_open(&own);
                 Mem *in = doll && q < 2 ? &keep : &own;
-                Doc *ask = set_ask(j, in, t);
+                Doc *ask = deck_set_ask(j, in, t);
                 const size_t cell[2] = {j->size[0] * by, j->size[1] * by};
                 const float at[2] = {pivot[0] * (float)by, pivot[1] * (float)by}, size[2] = {(float)cell[0], (float)cell[1]};
                 sheeted(in, ask, &s->is, &drawn);
-                set_flat(in, ask, turn, tilt, cell, at, metre * (float)by);
-                set_sun(j, in, ask, turn);
-                set_nums(in, ask, "size", size, 2);
+                deck_set_flat(in, ask, turn, tilt, cell, at, metre * (float)by);
+                deck_set_sun(j, in, ask, turn);
+                deck_set_nums(in, ask, "size", size, 2);
                 const char *called = s->is.name ? ask_say(m, "%s.%s", t->name, s->is.name) : t->name;
-                bool good = set_drawn(j, in, ask, by, called, t->part == DOLL_BODY || t->part == DOLL_LAYER ? NULL : !s->is.still ? ask_say(m, "%s %s", t->name, s->is.name) : t->name, &d);
-                if (good && t->part == DOLL_BODY) { body = d; body_near = s->near; d.pic = set_part(&own, &body.pic, 0, 0, body.pic.size[0], body.pic.size[1]); }
+                bool good = deck_set_drawn(j, in, ask, by, called, t->part == DOLL_BODY || t->part == DOLL_LAYER ? NULL : !s->is.still ? ask_say(m, "%s %s", t->name, s->is.name) : t->name, &d);
+                if (good && t->part == DOLL_BODY) { body = d; body_near = s->near; d.pic = deck_set_part(&own, &body.pic, 0, 0, body.pic.size[0], body.pic.size[1]); }
                 if (good && t->part == DOLL_ALL) whole = d;
                 if (good && t->part == DOLL_LAYER) {
                     DollSeen there = {0};
@@ -338,25 +338,25 @@ bool set_moves(DeckJob *j) {
                     for (uint32_t f = 0; f < s->is.frames; f++) {
                         Mem one;
                         mem_open(&one);
-                        DeckDrawn c = {.pic = set_part(&one, &d.pic, f * cell[0], from * cell[1], cell[0], cell[1]), .deep = d.deep};
-                        if (d.normal.px.n) { c.normal = set_part(&one, &d.normal, f * cell[0], from * cell[1], cell[0], cell[1]); c.depth = set_part(&one, &d.depth, f * cell[0], from * cell[1], cell[0], cell[1]); }
+                        DeckDrawn c = {.pic = deck_set_part(&one, &d.pic, f * cell[0], from * cell[1], cell[0], cell[1]), .deep = d.deep};
+                        if (d.normal.px.n) { c.normal = deck_set_part(&one, &d.normal, f * cell[0], from * cell[1], cell[0], cell[1]); c.depth = deck_set_part(&one, &d.depth, f * cell[0], from * cell[1], cell[0], cell[1]); }
                         if (mirrored) {
                             c.pic = deck_flipped(&one, &c.pic);
                             if (c.normal.px.n) { c.normal = deck_flipped(&one, &c.normal); c.depth = deck_flipped(&one, &c.depth); for (size_t k = 0; k < c.normal.px.n; k++) { RenderPixel *p = &c.normal.px.p[k]; p->c[0] = p->c[3] - p->c[0]; } }
                         }
-                        set_cell(j, &one, &c, by, t->own, s->is.frames > 1 ? ask_say(&one, "%s_%02u", clip, f) : clip, clip, f, pivot);
+                        deck_set_cell(j, &one, &c, by, t->own, s->is.frames > 1 ? ask_say(&one, "%s_%02u", clip, f) : clip, clip, f, pivot);
                         mem_close(&one);
                     }
                 }
                 mem_close(&own);
                 if (!good) { mem_close(&keep); return false; }
             }
-            if (on.n) doll_counts(&lie, &on, layers);
+            if (on.n) deck_doll_counts(&lie, &on, layers);
             mem_close(&keep);
         }
         from += takes;
         layers += many > 1 ? many - 2 : 0;
     }
-    if (doll) doll_ordered(j, &lie);
+    if (doll) deck_doll_ordered(j, &lie);
     return true;
 }

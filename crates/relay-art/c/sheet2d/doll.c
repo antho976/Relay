@@ -60,13 +60,13 @@ static bool chosen(DeckJob *j, const Layers_ *has, const char *figure, const Jso
             if (any) continue;
             const char *all = NULL;
             for (size_t z = 0; z < has->n; z++) all = all ? ask_say(m, "%s, %s", all, has->p[z].name) : has->p[z].name;
-            return set_failed(j, ask_say(m, "set `layers`: %s has nothing on that is called %s; it has %s", figure, name, all ? all : "nothing"));
+            return deck_set_failed(j, ask_say(m, "set `layers`: %s has nothing on that is called %s; it has %s", figure, name, all ? all : "nothing"));
         }
         PUSH(m, *out, l);
     }
     return true;
 }
-DeckThings set_worn(DeckJob *j, const DeckThings *figures) {
+DeckThings deck_set_worn(DeckJob *j, const DeckThings *figures) {
     Mem *m = j->m;
     DeckThings out = {0};
     DeckNames names = {0};
@@ -75,22 +75,22 @@ DeckThings set_worn(DeckJob *j, const DeckThings *figures) {
         const Json *of = t->is->kind == JSON_OBJECT ? json_get(t->is, "of") : t->is, *figure = json_get(t->is, "figure");
         const bool other = of->kind == JSON_TEXT && of->n > 5 && !memcmp(of->text + of->n - 5, ".star", 5);
         const Json *name = other ? figure : of;
-        const RRecipe *r = set_recipe(j, other ? ask_say(m, "%.*s", (int)of->n, of->text) : j->rel);
+        const RRecipe *r = deck_set_recipe(j, other ? ask_say(m, "%.*s", (int)of->n, of->text) : j->rel);
         const RFigureRecipe *f = NULL;
         for (size_t k = 0; r && name->kind == JSON_TEXT && k < r->figures.n; k++) if (r->figures.p[k].name.n == name->n && !memcmp(r->figures.p[k].name.p, name->text, name->n)) f = &r->figures.p[k];
-        if (!f) { set_failed(j, ask_say(m, "a doll is a figure of a recipe and what it has on, and %s is none: of=\"SK_Hero\"", t->name)); return (DeckThings){0}; }
+        if (!f) { deck_set_failed(j, ask_say(m, "a doll is a figure of a recipe and what it has on, and %s is none: of=\"SK_Hero\"", t->name)); return (DeckThings){0}; }
         const Layers_ has = all_on(m, f);
         Layers_ is = {0};
         if (!j->a->layers) is = has; else if (!chosen(j, &has, t->name, j->a->layers, &is)) return (DeckThings){0};
-        if (!is.n) { set_failed(j, ask_say(m, "%s has nothing on: a doll's layers are what is put on it with f.add(cloth.wear(..)), f.shoes(..), f.armor(..)", t->name)); return (DeckThings){0}; }
-        if (is.n > 24) { set_failed(j, ask_say(m, "%s would have %zu layers: say `layers`, up to 24, several things in one as {\"Armour\": [\"%s\", \"%s\"]}", t->name, is.n, is.p[0].name, is.p[1].name)); return (DeckThings){0}; }
+        if (!is.n) { deck_set_failed(j, ask_say(m, "%s has nothing on: a doll's layers are what is put on it with f.add(cloth.wear(..)), f.shoes(..), f.armor(..)", t->name)); return (DeckThings){0}; }
+        if (is.n > 24) { deck_set_failed(j, ask_say(m, "%s would have %zu layers: say `layers`, up to 24, several things in one as {\"Armour\": [\"%s\", \"%s\"]}", t->name, is.n, is.p[0].name, is.p[1].name)); return (DeckThings){0}; }
         // The body is what is left with every layer off; what is no layer stays on it.
         for (size_t k = 0; k < is.n + 2; k++) {
             DeckThing one = *t;
-            Doc *d = set_thing(m, t), *off = stuff_doc_list(m);
+            Doc *d = deck_set_thing(m, t), *off = stuff_doc_list(m);
             for (size_t q = 0; q < is.n && k != 1; q++) if (k < 2 || q != k - 2) for (size_t z = 0; z < is.p[q].of.n; z++) stuff_doc_add(m, off, stuff_doc_text(m, is.p[q].of.p[z]));
             stuff_doc_set(m, d, "without", off);
-            one.is = set_written(m, d);
+            one.is = deck_set_written(m, d);
             one.part = k == 0 ? DOLL_BODY : k == 1 ? DOLL_ALL : DOLL_LAYER;
             one.name = k == 0 ? "Body" : k == 1 ? ask_say(m, "%s_all", t->name) : is.p[k - 2].name;
             // The same of a second figure is another piece for the same place.
@@ -105,14 +105,14 @@ DeckThings set_worn(DeckJob *j, const DeckThings *figures) {
 }
 
 // ---- which lies on which
-DollOrder doll_order(Mem *m, const DeckThings *all) {
+DollOrder deck_doll_order(Mem *m, const DeckThings *all) {
     DollOrder o = {0};
     for (size_t i = 0; i < all->n; i++) if (all->p[i].part == DOLL_LAYER) PUSH(m, o.names, all->p[i].name);
     SIZED(m, o.over, o.names.n * o.names.n);
     FILL(o.over, 0.f);
     return o;
 }
-void doll_counts(DollOrder *o, const DollSeens *on, size_t from) {
+void deck_doll_counts(DollOrder *o, const DollSeens *on, size_t from) {
     const size_t n = o->names.n;
     for (size_t i = 0; i < on->p[0].n; i++) for (size_t a = 0; a < on->n; a++) {
         if (AT(on->p[a], i) != 2) continue;
@@ -120,7 +120,7 @@ void doll_counts(DollOrder *o, const DollSeens *on, size_t from) {
         for (size_t b = 0; b < on->n; b++) if (AT(on->p[b], i) == 1) AT(o->over, (from + a) * n + from + b) += 1.f;
     }
 }
-void doll_ordered(DeckJob *j, const DollOrder *o) {
+void deck_doll_ordered(DeckJob *j, const DollOrder *o) {
     Mem *m = j->m;
     const size_t n = o->names.n;
     Ids order = {0};
@@ -174,6 +174,6 @@ void doll_ordered(DeckJob *j, const DollOrder *o) {
         while (order.p[at] != a && order.p[at] != b) at++;
         const size_t under = order.p[at], top = under == a ? b : a;
         const float wrong = AT(o->over, under * n + top), share_ = wrong / mostf((float)o->seen, 1.f);
-        if (share_ > .01f) set_note(j, &j->findings, ask_say(m, "%s lies on %s, but %s is before it in %.0f %% of what is seen of all layers, where the doll will look wrong: put both in one layer, layers={\"Outfit\": [\"%s\", \"%s\"]}", o->names.p[top], o->names.p[under], o->names.p[under], 100. * (double)share_, o->names.p[under], o->names.p[top]));
+        if (share_ > .01f) deck_set_note(j, &j->findings, ask_say(m, "%s lies on %s, but %s is before it in %.0f %% of what is seen of all layers, where the doll will look wrong: put both in one layer, layers={\"Outfit\": [\"%s\", \"%s\"]}", o->names.p[top], o->names.p[under], o->names.p[under], 100. * (double)share_, o->names.p[under], o->names.p[top]));
     }
 }

@@ -27,7 +27,7 @@ static size_t fitted(Mem *m, Print *p, const Cell_ *c, uint32_t rise, const long
     enum { NEAR = 4 };
     const long w = (long)p->size[0], h = (long)p->size[1];
     size_t lost = 0;
-    const Print was = set_part(m, p, 0, 0, p->size[0], p->size[1]);
+    const Print was = deck_set_part(m, p, 0, 0, p->size[0], p->size[1]);
     for (long y = 0; y < h; y++) for (long x = 0; x < w; x++) {
         const bool in = on_block(c, rise, x - at[0], y - at[1]);
         bool edge = false;
@@ -86,28 +86,28 @@ static Bytes ground(Mem *m, float half, const float from[2]) {
 }
 /// How many metres a repeating picture of the recipe goes over; 0: there is none of that name.
 static float tile_metres(DeckJob *j, const Json *of) {
-    const RRecipe *r = of->kind == JSON_TEXT ? set_recipe(j, j->rel) : NULL;
+    const RRecipe *r = of->kind == JSON_TEXT ? deck_set_recipe(j, j->rel) : NULL;
     for (size_t i = 0; r && i < r->tiles.n; i++) if (r->tiles.p[i].name.n == of->n && !memcmp(r->tiles.p[i].name.p, of->text, of->n)) return (float)r->tiles.p[i].metres;
     return 0.f;
 }
 static float to_half(float x, float c) { return roundf(x / (c * .5f)) * c * .5f; }
 
-bool set_on(const DeckJob *j, long x, long y) { const Cell_ c = {j->a->grid, (long)j->told.tile[0], (long)j->told.tile[1]}; return on_ground(&c, x, y); }
+bool deck_set_on(const DeckJob *j, long x, long y) { const Cell_ c = {j->a->grid, (long)j->told.tile[0], (long)j->told.tile[1]}; return on_ground(&c, x, y); }
 
-bool set_tiles(DeckJob *j) {
+bool deck_set_tiles(DeckJob *j) {
     const DeckAsk *a = j->a;
     Mem *m = j->m;
-    const DeckThings all = set_things(j);
+    const DeckThings all = deck_set_things(j);
     const float c = a->cell;
-    if (!all.n) return set_failed(j, "say which tiles: of=[\"T_Grass\", \"SM_Wall\"], repeating pictures (tex.tile) and assets a cell large");
+    if (!all.n) return deck_set_failed(j, "say which tiles: of=[\"T_Grass\", \"SM_Wall\"], repeating pictures (tex.tile) and assets a cell large");
     if (json_get(j->said, "size")->kind == JSON_NUMBER) j->size[1] = a->grid == DECK_ISO ? j->size[0] / 2 : j->size[0];
-    else if (!set_said(j, "size")) { j->size[0] = a->grid == DECK_ISO ? 128 : 64; j->size[1] = 64; }
+    else if (!deck_set_said(j, "size")) { j->size[0] = a->grid == DECK_ISO ? 128 : 64; j->size[1] = 64; }
     const long w = (long)j->size[0], h = (long)j->size[1];
     if (w % 2 || h % 2 || (a->grid == DECK_HEXES && h % 4) || w < 8 || h < 4 || w > 1024 || h > 1024)
-        return set_failed(j, ask_say(m, "a tile of %ld by %ld pixels has no whole halves to lie beside another: size=[wide, high] even, from 8 by 4 to 1024%s", w, h, a->grid == DECK_HEXES ? ", a hexagon's height by fours" : ""));
+        return deck_set_failed(j, ask_say(m, "a tile of %ld by %ld pixels has no whole halves to lie beside another: size=[wide, high] even, from 8 by 4 to 1024%s", w, h, a->grid == DECK_HEXES ? ", a hexagon's height by fours" : ""));
     // How steeply it is looked at goes by how much flatter than wide its ground is drawn.
     const float deep = a->grid == DECK_ISO ? 1.f : a->grid == DECK_HEXES ? 2.f / sqrtf(3.f) : 1.f, flat = (float)h / ((float)w * deep);
-    if (flat > 1.0001f) return set_failed(j, ask_say(m, "%ld by %ld: seen from right above a cell is %ld by %ld, and lower the flatter it is looked at", w, h, w, lroundf((float)w * deep)));
+    if (flat > 1.0001f) return deck_set_failed(j, ask_say(m, "%ld by %ld: seen from right above a cell is %ld by %ld, and lower the flatter it is looked at", w, h, w, lroundf((float)w * deep)));
     const float tilt = flat >= .9999f ? 90.f : asinf(flat) * 180.f / 3.14159265f, turn = a->grid == DECK_ISO ? 45.f : 0.f;
     const float metre = (float)w / (a->grid == DECK_ISO ? c * sqrtf(2.f) : c), up = cosf(tilt * 3.14159265f / 180.f) * metre;
     const Cell_ cell = {a->grid, w, h};
@@ -130,15 +130,15 @@ bool set_tiles(DeckJob *j) {
         if (metres > 0.f) {
             const float n = metres / c;
             const uint32_t of = (uint32_t)withinf(roundf(n), 1.f, 8.f);
-            if (fabsf(n - roundf(n)) > .002f && fabsf(c / metres - roundf(c / metres)) > .002f) set_note(j, &j->findings, ask_say(m, "%s repeats every %g m, which is no whole number of cells of %g m, so a seam is seen: metres=%g", t->name, (double)metres, (double)c, (double)(roundf(mostf(n, 1.f)) * c)));
-            if (n > 8.002f) set_note(j, &j->notes, ask_say(m, "%s is %g m: only 8 by 8 cells of it are drawn", t->name, (double)metres));
+            if (fabsf(n - roundf(n)) > .002f && fabsf(c / metres - roundf(c / metres)) > .002f) deck_set_note(j, &j->findings, ask_say(m, "%s repeats every %g m, which is no whole number of cells of %g m, so a seam is seen: metres=%g", t->name, (double)metres, (double)c, (double)(roundf(mostf(n, 1.f)) * c)));
+            if (n > 8.002f) deck_set_note(j, &j->notes, ask_say(m, "%s is %g m: only 8 by 8 cells of it are drawn", t->name, (double)metres));
             for (uint32_t y = 0; y < of; y++) for (uint32_t x = 0; x < of; x++) PUSH(m, tiles, ((Tile_){.thing = *t, .name = of > 1 ? ask_say(m, "%s_%u_%u", t->name, x, y) : t->name, .metres = metres, .ground = true, .fills = true, .part = {x, y}, .of = of}));
             continue;
         }
         Mem own;
         DeckSeen seen;
         mem_open(&own);
-        const bool good = set_seen(j, &own, set_ask(j, &own, t), &seen);
+        const bool good = deck_set_seen(j, &own, deck_set_ask(j, &own, t), &seen);
         for (size_t k = 0; good && k < ways.n; k++) {
             V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
             const Xf round_ = xf_turn(2, (double)ways.p[k]);
@@ -155,7 +155,7 @@ bool set_tiles(DeckJob *j) {
                 o.top = mostf(o.top, y - (float)h / 2.f); o.low = mostf(o.low, -y - (float)h / 2.f);
                 o.right = mostf(o.right, x - (float)w / 2.f); o.left = mostf(o.left, -x - (float)w / 2.f);
             }
-            if (o.top > 4096.f || o.low > 4096.f || o.right > 4096.f || o.left > 4096.f) { set_failed(j, ask_say(m, "%s is far larger than a cell of %g m: cell= is how many metres a tile has", t->name, (double)c)); mem_close(&own); return false; }
+            if (o.top > 4096.f || o.low > 4096.f || o.right > 4096.f || o.left > 4096.f) { deck_set_failed(j, ask_say(m, "%s is far larger than a cell of %g m: cell= is how many metres a tile has", t->name, (double)c)); mem_close(&own); return false; }
             top = mostf(top, o.top); low = mostf(low, o.low); side = mostf(side, mostf(o.left, o.right));
             if (fabsf(ways.p[k] - ways.p[0]) > .01f || !k) PUSH(m, tiles, o);
         }
@@ -167,20 +167,20 @@ bool set_tiles(DeckJob *j) {
     const size_t over = top > .02f ? place((double)ceilf(top + soft)) : 0, under = low > .02f ? place((double)ceilf(low + soft)) : 0, beside = side > .02f ? place((double)ceilf(side + soft)) : 0;
     const size_t full[2] = {(size_t)w + 2 * beside, (size_t)h + over + under};
     const float pivot[2] = {(float)full[0] / 2.f, (float)over + (float)h / 2.f};
-    const size_t by = set_by(j, full[0] > full[1] ? full[0] : full[1]);
+    const size_t by = deck_set_by(j, full[0] > full[1] ? full[0] : full[1]);
     for (size_t i = 0; i < tiles.n; i++) {
         const Tile_ *t = &tiles.p[i];
         Mem own;
         DeckDrawn d;
         mem_open(&own);
-        Doc *ask = set_ask(j, &own, &t->thing), *l = stuff_doc_get(ask, "of");
+        Doc *ask = deck_set_ask(j, &own, &t->thing), *l = stuff_doc_get(ask, "of");
         const char *why;
         if (t->ground) {
             const char *file = ask_say(&own, ".relay-art/sets/%s/%s.ground.glb", j->name, t->name);
             const float from[2] = {((float)t->part[0] + .5f) * c, ((float)t->part[1] + .5f) * c};
             const Bytes b = ground(&own, c * 2.f, from);
-            if (!folder_write(&own, j->t->root, file, b.p, b.n, &why)) { set_failed(j, ask_say(m, "%s", why)); mem_close(&own); return false; }
-            Doc *thing = set_thing(&own, &t->thing), *mats = stuff_doc_object(&own), *mat = stuff_doc_object(&own);
+            if (!folder_write(&own, j->t->root, file, b.p, b.n, &why)) { deck_set_failed(j, ask_say(m, "%s", why)); mem_close(&own); return false; }
+            Doc *thing = deck_set_thing(&own, &t->thing), *mats = stuff_doc_object(&own), *mat = stuff_doc_object(&own);
             stuff_doc_set(&own, mat, "tile", stuff_doc_get(thing, "of"));
             stuff_doc_set(&own, mats, "Ground", mat);
             stuff_doc_set(&own, thing, "of", stuff_doc_text(&own, file));
@@ -195,25 +195,25 @@ bool set_tiles(DeckJob *j) {
             double x;
             for (size_t k = 0; k < 3; k++) if (json_f64(json_at(json_get(t->thing.is, "at"), k), &x)) at[k] += (float)x;
             if (json_f64(json_get(t->thing.is, "yaw"), &x)) yaw += (float)x;
-            set_nums(&own, thing, "at", at, 3);
-            if (t->way != 0.f) set_num(&own, thing, "yaw", (double)yaw);
+            deck_set_nums(&own, thing, "at", at, 3);
+            if (t->way != 0.f) deck_set_num(&own, thing, "yaw", (double)yaw);
             // Ground is lit and shaded as it is among its like, which are there and not seen.
             for (int y = -1; y <= 1 && t->fills && t->rise < 3 && t->low < 1.f; y++) for (int x_ = -1; x_ <= 1; x_++) {
                 if (!x_ && !y) continue;
                 Doc *near = stuff_doc_copy(&own, thing);
                 const float to[3] = {at[0] + ((float)x_ + (a->grid == DECK_HEXES && y ? .5f : 0.f)) * c, at[1] + (float)y * c * (a->grid == DECK_HEXES ? .8660254f : 1.f), at[2]};
-                set_nums(&own, near, "at", to, 3);
+                deck_set_nums(&own, near, "at", to, 3);
                 stuff_doc_set(&own, near, "seen", stuff_doc_true(&own, false));
                 stuff_doc_add(&own, l, near);
             }
         }
         const size_t big[2] = {full[0] * by, full[1] * by};
-        set_flat(&own, ask, turn, tilt, big, (float[2]){pivot[0] * (float)by, pivot[1] * (float)by}, metre * (float)by);
-        set_sun(j, &own, ask, turn);
-        set_nums(&own, ask, "size", (float[2]){(float)big[0], (float)big[1]}, 2);
-        const bool good = set_drawn(j, &own, ask, by, t->name, t->name, &d);
+        deck_set_flat(&own, ask, turn, tilt, big, (float[2]){pivot[0] * (float)by, pivot[1] * (float)by}, metre * (float)by);
+        deck_set_sun(j, &own, ask, turn);
+        deck_set_nums(&own, ask, "size", (float[2]){(float)big[0], (float)big[1]}, 2);
+        const bool good = deck_set_drawn(j, &own, ask, by, t->name, t->name, &d);
         if (good) {
-            set_cell(j, &own, &d, by, t->thing.own, t->name, NULL, 0, pivot);
+            deck_set_cell(j, &own, &d, by, t->thing.own, t->name, NULL, 0, pivot);
             if (t->fills) {
                 const long at[2] = {(long)beside, (long)over};
                 DeckCell *o = &j->cells.p[j->cells.n - 1];
@@ -225,10 +225,10 @@ bool set_tiles(DeckJob *j) {
                     for (size_t k = 0; k < one.px.n; k++) { const V3 l = deck_unlab(AT(q->lab, k)); const float is = AT(q->there, k); one.px.p[k] = (RenderPixel){{l.c[0] * is, l.c[1] * is, l.c[2] * is, is}}; }
                     const size_t lost = fitted(&own, &one, &cell, t->rise, at, t->ground);
                     for (size_t k = 0; k < one.px.n; k++) { const RenderPixel *o_ = &one.px.p[k]; const float by_ = o_->c[3] > 1e-6f ? 1.f / o_->c[3] : 0.f; q->there.p[k] = o_->c[3]; q->lab.p[k] = deck_lab(v3(o_->c[0] * by_, o_->c[1] * by_, o_->c[2] * by_)); }
-                    if (lost) set_note(j, &j->findings, ask_say(m, "%s leaves %zu pixels of its cell's edge open, so what is behind shows there: make it a full %g m", t->name, lost, (double)c));
+                    if (lost) deck_set_note(j, &j->findings, ask_say(m, "%s leaves %zu pixels of its cell's edge open, so what is behind shows there: make it a full %g m", t->name, lost, (double)c));
                 } else if (!a->line.is) {
                     const size_t lost = fitted(&own, &one, &cell, t->rise, at, t->ground);
-                    if (lost) set_note(j, &j->findings, ask_say(m, "%s leaves %zu pixels of its cell's edge open, so what is behind shows there: make it a full %g m", t->name, lost, (double)c));
+                    if (lost) deck_set_note(j, &j->findings, ask_say(m, "%s leaves %zu pixels of its cell's edge open, so what is behind shows there: make it a full %g m", t->name, lost, (double)c));
                 }
             }
         }
@@ -242,15 +242,15 @@ bool set_tiles(DeckJob *j) {
             PUSH(m, ones, ((DeckGround){ask_say(m, "%.*s", (int)of->n, of->text), tiles.p[i].thing.name, tiles.p[i].of, i}));
         }
         const float step[2][2] = {{look[0].c[0] * c * metre, -look[1].c[0] * c * metre}, {look[0].c[1] * c * metre, -look[1].c[1] * c * metre}};
-        if (!set_blends(j, &ones, step, (long[2]){(long)beside, (long)over})) return false;
+        if (!deck_set_blends(j, &ones, step, (long[2]){(long)beside, (long)over})) return false;
     }
     // What a step in the world is on the screen, for whoever puts tiles where a level says.
     Doc *more = j->told.more = stuff_doc_object(m), *steps = stuff_doc_object(m);
     const float cx[2] = {look[0].c[0] * c * metre, -look[1].c[0] * c * metre}, cy[2] = {-look[0].c[1] * c * metre, look[1].c[1] * c * metre}, cz[2] = {0.f, -up};
     const float *const to[3] = {cx, cy, cz};
     static const char *const STEP[3] = {"+X", "-Y", "+Z a metre"};
-    for (int i = 0; i < 3; i++) { const float r[2] = {roundf(to[i][0] * 100.f) / 100.f, roundf(to[i][1] * 100.f) / 100.f}; set_nums(m, steps, STEP[i], r, 2); }
+    for (int i = 0; i < 3; i++) { const float r[2] = {roundf(to[i][0] * 100.f) / 100.f, roundf(to[i][1] * 100.f) / 100.f}; deck_set_nums(m, steps, STEP[i], r, 2); }
     stuff_doc_set(m, more, "step", steps);
-    set_num(m, more, "tilt", round((double)tilt * 100.) / 100.);
+    deck_set_num(m, more, "tilt", round((double)tilt * 100.) / 100.);
     return true;
 }

@@ -52,10 +52,10 @@ static size_t number(DeckJob *j, const DeckGround *g) {
     mem_close(&own);
     return j->told.grounds.n;
 }
-bool set_blends(DeckJob *j, const DeckGrounds *ones, const float step[2][2], const long at[2]) {
+bool deck_set_blends(DeckJob *j, const DeckGrounds *ones, const float step[2][2], const long at[2]) {
     Mem *m = j->m;
     DeckBlends pairs = j->a->blends;
-    if (ones->n < 2) return set_failed(j, "blend is between two grounds: of=[\"T_Grass\", \"T_Sand\"], each a tex.tile of the recipe");
+    if (ones->n < 2) return deck_set_failed(j, "blend is between two grounds: of=[\"T_Grass\", \"T_Sand\"], each a tex.tile of the recipe");
     for (size_t i = 0; !j->a->blends.n && i + 1 < ones->n; i++) PUSH(m, pairs, ((DeckBlend){{ones->p[i].of, ones->p[i + 1].of}}));
     const float turn = step[0][0] * step[1][1] - step[1][0] * step[0][1];
     // Which corner of the cell is at the top of its picture (or at the top left), and on clockwise.
@@ -72,10 +72,10 @@ bool set_blends(DeckJob *j, const DeckGrounds *ones, const float step[2][2], con
         const DeckGround *g[2] = {NULL, NULL};
         for (int k = 0; k < 2; k++) {
             for (size_t i = 0; i < ones->n; i++) if (!strcmp(ones->p[i].of, pairs.p[b].of[k])) g[k] = &ones->p[i];
-            if (!g[k]) return set_failed(j, ask_say(m, "blend: %s is no ground of this set: it goes into `of` too, and is a tex.tile of the recipe", pairs.p[b].of[k]));
+            if (!g[k]) return deck_set_failed(j, ask_say(m, "blend: %s is no ground of this set: it goes into `of` too, and is a tex.tile of the recipe", pairs.p[b].of[k]));
         }
         const uint32_t n = g[0]->parts % g[1]->parts == 0 ? g[0]->parts : g[1]->parts % g[0]->parts == 0 ? g[1]->parts : g[0]->parts * g[1]->parts;
-        if (n > 4) return set_failed(j, ask_say(m, "blend: %s and %s come round together only after %u cells, %u pictures: give both tiles the same metres", g[0]->name, g[1]->name, n, n * n * 14));
+        if (n > 4) return deck_set_failed(j, ask_say(m, "blend: %s and %s come round together only after %u cells, %u pictures: give both tiles the same metres", g[0]->name, g[1]->name, n, n * n * 14));
         const uint8_t id[2] = {(uint8_t)number(j, g[0]), (uint8_t)number(j, g[1])};
         for (uint32_t y = 0; y < n; y++) for (uint32_t x = 0; x < n; x++) {
             Mem own;
@@ -96,7 +96,7 @@ bool set_blends(DeckJob *j, const DeckGrounds *ones, const float step[2][2], con
                 }
                 Print p = print_empty(m, w, h);
                 for (size_t py = 0; py < h; py++) for (size_t px = 0; px < w; px++) {
-                    if (!set_on(j, (long)px - at[0], (long)py - at[1])) continue;
+                    if (!deck_set_on(j, (long)px - at[0], (long)py - at[1])) continue;
                     float in = 0.f, shade = 0.f;
                     enum { FINE = 4 };
                     for (int q = 0; q < FINE * FINE; q++) {

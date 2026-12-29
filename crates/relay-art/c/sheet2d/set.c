@@ -3,14 +3,14 @@
 #include "sheet2d/in.h"
 
 // ---- what is asked
-bool set_failed(DeckJob *j, const char *why) { j->no = folder_fail(j->m, why); return false; }
-void set_note(DeckJob *j, Notes *l, const char *what) {
+bool deck_set_failed(DeckJob *j, const char *why) { j->no = folder_fail(j->m, why); return false; }
+void deck_set_note(DeckJob *j, Notes *l, const char *what) {
     for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], what)) return;
     PUSH(j->m, *l, ask_say(j->m, "%s", what));
 }
-bool set_said(const DeckJob *j, const char *k) { return json_get(j->said, k)->kind != JSON_NULL; }
-void set_num(Mem *m, Doc *d, const char *k, double x) { stuff_doc_set(m, d, k, stuff_doc_real(m, x)); }
-void set_nums(Mem *m, Doc *d, const char *k, const float *x, size_t n) { Doc *l = stuff_doc_list(m); for (size_t i = 0; i < n; i++) stuff_doc_add(m, l, stuff_doc_real(m, (double)x[i])); stuff_doc_set(m, d, k, l); }
+bool deck_set_said(const DeckJob *j, const char *k) { return json_get(j->said, k)->kind != JSON_NULL; }
+void deck_set_num(Mem *m, Doc *d, const char *k, double x) { stuff_doc_set(m, d, k, stuff_doc_real(m, x)); }
+void deck_set_nums(Mem *m, Doc *d, const char *k, const float *x, size_t n) { Doc *l = stuff_doc_list(m); for (size_t i = 0; i < n; i++) stuff_doc_add(m, l, stuff_doc_real(m, (double)x[i])); stuff_doc_set(m, d, k, l); }
 static const char *word(Mem *m, const Json *j) { return j->kind == JSON_TEXT ? ask_say(m, "%.*s", (int)j->n, j->text) : NULL; }
 
 /// SM_Axe is Axe; of a file or a recipe its own name.
@@ -25,7 +25,7 @@ static const char *plain(Mem *m, const char *of) {
     for (size_t i = 0; i < n; i++) out[i] = strchr("\"\\\n\r\t-&^", from[i]) && from[i] ? '_' : from[i];
     return out;
 }
-DeckThings set_things(DeckJob *j) {
+DeckThings deck_set_things(DeckJob *j) {
     const Json *of = json_get(j->said, "of");
     DeckThings out = {0};
     const bool many = of->kind == JSON_LIST;
@@ -42,7 +42,7 @@ DeckThings set_things(DeckJob *j) {
     }
     return out;
 }
-const RRecipe *set_recipe(DeckJob *j, const char *rel) {
+const RRecipe *deck_set_recipe(DeckJob *j, const char *rel) {
     Bytes b;
     const char *why;
     const RRecipe *r;
@@ -50,39 +50,39 @@ const RRecipe *set_recipe(DeckJob *j, const char *rel) {
     if (folder_figure(rel) || !folder_read(j->m, j->t->root, rel, &b, &why) || utf8_good(b.p, b.n) != b.n) return NULL;
     return j->t->maker->recipe(j->t->maker->of, j->m, rel, (const char *)b.p, b.n, &r, &w) ? r : NULL;
 }
-Doc *set_thing(Mem *m, const DeckThing *of) {
+Doc *deck_set_thing(Mem *m, const DeckThing *of) {
     if (of->is->kind == JSON_OBJECT) return stuff_doc(m, of->is);
     Doc *d = stuff_doc_object(m);
     stuff_doc_set(m, d, "of", stuff_doc(m, of->is));
     return d;
 }
-Doc *set_ask(DeckJob *j, Mem *m, const DeckThing *of) {
+Doc *deck_set_ask(DeckJob *j, Mem *m, const DeckThing *of) {
     static const char *const NOT[] = {"of", "out", "size", "relief"};
     Doc *d = stuff_doc(m, j->said);
     for (size_t i = 0; i < sizeof NOT / sizeof *NOT; i++) stuff_doc_take(d, NOT[i]);
     stuff_doc_set(m, d, "path", stuff_doc_text(m, j->rel));
-    if (of) { Doc *l = stuff_doc_list(m); stuff_doc_add(m, l, set_thing(m, of)); stuff_doc_set(m, d, "of", l); }
+    if (of) { Doc *l = stuff_doc_list(m); stuff_doc_add(m, l, deck_set_thing(m, of)); stuff_doc_set(m, d, "of", l); }
     return d;
 }
-void set_sun(DeckJob *j, Mem *m, Doc *ask, float turn) {
+void deck_set_sun(DeckJob *j, Mem *m, Doc *ask, float turn) {
     static const char *const LIGHT[] = {"light", "lights", "env", "sky", "mood"};
-    for (size_t i = 0; i < sizeof LIGHT / sizeof *LIGHT; i++) if (set_said(j, LIGHT[i])) return;
+    for (size_t i = 0; i < sizeof LIGHT / sizeof *LIGHT; i++) if (deck_set_said(j, LIGHT[i])) return;
     const float t = turn * 3.14159265f / 180.f;
     const V3 right = v3(cosf(t), sinf(t), 0.f), to = v3(sinf(t), -cosf(t), 0.f), way = add(add(mul(right, -.55f), mul(to, .42f)), v3(0.f, 0.f, .8f));
     Doc *l = stuff_doc_list(m), *sun = stuff_doc_object(m), *env = stuff_doc_object(m);
-    set_nums(m, sun, "sun", way.c, 3);
-    set_num(m, sun, "angle", 3.);
-    set_num(m, sun, "power", 3.4);
+    deck_set_nums(m, sun, "sun", way.c, 3);
+    deck_set_num(m, sun, "angle", 3.);
+    deck_set_num(m, sun, "power", 3.4);
     stuff_doc_set(m, sun, "color", stuff_doc_text(m, "#fff3e0"));
     stuff_doc_add(m, l, sun);
     stuff_doc_set(m, ask, "lights", l);
     stuff_doc_set(m, env, "top", stuff_doc_text(m, "#c9d8ec"));
     stuff_doc_set(m, env, "horizon", stuff_doc_text(m, "#b9bfca"));
     stuff_doc_set(m, env, "ground", stuff_doc_text(m, "#6f675c"));
-    set_num(m, env, "power", .95);
+    deck_set_num(m, env, "power", .95);
     stuff_doc_set(m, ask, "env", env);
 }
-void set_flat(Mem *m, Doc *ask, float turn, float tilt, const size_t size[2], const float pivot[2], float metre) {
+void deck_set_flat(Mem *m, Doc *ask, float turn, float tilt, const size_t size[2], const float pivot[2], float metre) {
     View v = eye_view();
     V3 w[3];
     v.turn = turn;
@@ -90,16 +90,16 @@ void set_flat(Mem *m, Doc *ask, float turn, float tilt, const size_t size[2], co
     eye_ways(&v, v3(0.f, 0.f, 0.f), w);
     const V3 to = add(mul(w[0], ((float)size[0] / 2.f - pivot[0]) / metre), mul(w[1], (pivot[1] - (float)size[1] / 2.f) / metre));
     Doc *c = stuff_doc_object(m);
-    set_num(m, c, "turn", (double)turn);
-    set_num(m, c, "tilt", (double)tilt);
+    deck_set_num(m, c, "turn", (double)turn);
+    deck_set_num(m, c, "tilt", (double)tilt);
     stuff_doc_set(m, c, "flat", stuff_doc_true(m, true));
-    set_num(m, c, "across", (double)((float)(size[0] > size[1] ? size[0] : size[1]) / metre));
-    set_nums(m, c, "to", to.c, 3);
+    deck_set_num(m, c, "across", (double)((float)(size[0] > size[1] ? size[0] : size[1]) / metre));
+    deck_set_nums(m, c, "to", to.c, 3);
     stuff_doc_set(m, ask, "camera", c);
 }
 
 // ---- asked
-const Json *set_written(Mem *m, const Doc *d) {
+const Json *deck_set_written(Mem *m, const Doc *d) {
     Bytes b = folder_text(m, d);
     JsonWrong w;
     Json *j = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *j);
@@ -110,7 +110,7 @@ const Json *set_written(Mem *m, const Doc *d) {
 static bool answered(DeckJob *j, Mem *m, const Json *v, const char *of) {
     const Json *e = json_get(v, "error"), *why = json_get(e, "message");
     if (e->kind != JSON_OBJECT) return true;
-    j->no = stuff_doc_copy(j->m, stuff_doc(j->m, set_written(j->m, stuff_doc(m, v))));
+    j->no = stuff_doc_copy(j->m, stuff_doc(j->m, deck_set_written(j->m, stuff_doc(m, v))));
     if (of && json_get(e, "at")->kind == JSON_NULL && why->kind == JSON_TEXT) j->no = folder_fail(j->m, ask_say(j->m, "%s: %.*s", of, (int)why->n, why->text));
     return false;
 }
@@ -132,7 +132,7 @@ static void told(void *of, const V3 *p, size_t n, size_t moments, const Given *g
         PUSH(s->m, s->out->marks, k);
     }
 }
-bool set_seen(DeckJob *j, Mem *m, Doc *ask, DeckSeen *out) {
+bool deck_set_seen(DeckJob *j, Mem *m, Doc *ask, DeckSeen *out) {
     struct { Mem *m; DeckSeen *out; } s = {m, out};
     const DrawMeasure measure = {&s, told};
     AskTool t = *j->t;
@@ -143,7 +143,7 @@ bool set_seen(DeckJob *j, Mem *m, Doc *ask, DeckSeen *out) {
     Doc *d = stuff_doc_copy(&own, ask);
     stuff_doc_set(&own, d, "fresh", stuff_doc_true(&own, true));
     stuff_doc_set(&own, d, "name", stuff_doc_text(&own, ask_say(&own, "%s.measure", j->name)));
-    const Json *v = set_written(&own, ask_render(&own, &t, set_written(&own, d)));
+    const Json *v = deck_set_written(&own, ask_render(&own, &t, deck_set_written(&own, d)));
     const bool good = out->moments > 0;
     if (!good) answered(j, &own, v, NULL);
     mem_close(&own);
@@ -172,19 +172,19 @@ static bool read_at(DeckJob *j, Mem *m, const Json *path, bool number, Print *ou
     const char *rel = word(m, path), *why = "it was not written";
     Bytes b;
     if (rel && folder_read(m, j->t->root, rel, &b, &why) && read_print(m, &b, number, out, &why)) return true;
-    return set_failed(j, ask_say(j->m, "%s: %s", rel ? rel : "a picture of the set", why));
+    return deck_set_failed(j, ask_say(j->m, "%s: %s", rel ? rel : "a picture of the set", why));
 }
-bool set_drawn(DeckJob *j, Mem *m, Doc *ask, size_t by, const char *called, const char *shown, DeckDrawn *out) {
+bool deck_set_drawn(DeckJob *j, Mem *m, Doc *ask, size_t by, const char *called, const char *shown, DeckDrawn *out) {
     *out = (DeckDrawn){0};
     stuff_doc_set(m, ask, "bits", stuff_doc_whole(m, 16));
     stuff_doc_set(m, ask, "name", stuff_doc_text(m, ask_say(m, "%s.set.%s", j->name, called)));
     stuff_doc_set(m, ask, "out", stuff_doc_text(m, ask_say(m, ".relay-art/sets/%s/%s.png", j->name, called)));
     if (j->relief) stuff_doc_set(m, ask, "relief", stuff_doc_true(m, true));
     if (j->fresh) stuff_doc_set(m, ask, "fresh", stuff_doc_true(m, true));
-    if (!set_said(j, "seconds")) set_num(m, ask, "seconds", 900.);
+    if (!deck_set_said(j, "seconds")) deck_set_num(m, ask, "seconds", 900.);
     // Each of its pixels is the mean of `by` times `by` that were drawn, and so is their noise.
-    if (by > 1 && !stuff_doc_get(ask, "noise") && !set_said(j, "samples") && !set_said(j, "draft")) set_num(m, ask, "noise", by > 3 ? .14 : .07);
-    const Json *v = out->answer = set_written(m, ask_render(m, j->t, set_written(m, ask)));
+    if (by > 1 && !stuff_doc_get(ask, "noise") && !deck_set_said(j, "samples") && !deck_set_said(j, "draft")) deck_set_num(m, ask, "noise", by > 3 ? .14 : .07);
+    const Json *v = out->answer = deck_set_written(m, ask_render(m, j->t, deck_set_written(m, ask)));
     if (!answered(j, m, v, shown) || !read_at(j, m, json_get(v, "path"), false, &out->pic)) return false;
     if (j->relief) {
         double span[2] = {0., 0.};
@@ -196,20 +196,20 @@ bool set_drawn(DeckJob *j, Mem *m, Doc *ask, size_t by, const char *called, cons
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < json_get(v, SPOT(LISTS, k))->n && json_get(v, SPOT(LISTS, k))->kind == JSON_LIST; i++) {
         const char *w = word(m, json_at(json_get(v, SPOT(LISTS, k)), i));
         // How it fills its picture is this set's own doing, and nothing to be changed by whoever asked.
-        if (w && shown && !strstr(w, "a longer lens")) set_note(j, k ? &j->notes : &j->findings, ask_say(m, "%s: %s", shown, w));
+        if (w && shown && !strstr(w, "a longer lens")) deck_set_note(j, k ? &j->notes : &j->findings, ask_say(m, "%s: %s", shown, w));
     }
     j->drawn++;
     return true;
 }
 
 // ---- finished
-size_t set_by(const DeckJob *j, size_t long_) { return j->a->pixel.is ? long_ <= 160 ? 4 : 2 : long_ <= 256 ? 2 : 1; }
-Print set_part(Mem *m, const Print *p, size_t x, size_t y, size_t w, size_t h) {
+size_t deck_set_by(const DeckJob *j, size_t long_) { return j->a->pixel.is ? long_ <= 160 ? 4 : 2 : long_ <= 256 ? 2 : 1; }
+Print deck_set_part(Mem *m, const Print *p, size_t x, size_t y, size_t w, size_t h) {
     Print o = print_empty(m, w, h);
     for (size_t r = 0; r < h; r++) copy(SPAN(o.px, r * w, w), SPAN(p->px, (y + r) * p->size[0] + x, w), w * sizeof(RenderPixel));
     return o;
 }
-void set_cell(DeckJob *j, Mem *m, DeckDrawn *d, size_t by, const DeckOne *own, const char *name, const char *clip, uint32_t frame, const float pivot[2]) {
+void deck_set_cell(DeckJob *j, Mem *m, DeckDrawn *d, size_t by, const DeckOne *own, const char *name, const char *clip, uint32_t frame, const float pivot[2]) {
     const DeckAsk *a = j->a;
     const size_t w = d->pic.size[0] / by, h = d->pic.size[1] / by;
     DeckCell c = {.name = ask_say(j->m, "%s", name), .clip = clip ? ask_say(j->m, "%s", clip) : NULL, .frame = frame, .pivot = {pivot[0], pivot[1]}, .size = {w, h}};
@@ -270,7 +270,7 @@ static void colored(DeckJob *j) {
         was = is;
     }
     j->told.palette = pal;
-    if (pairs) { if (!j->told.more) j->told.more = stuff_doc_object(j->m); set_num(j->m, j->told.more, "crawl", round((double)(crawl / (float)pairs) * 1e4) / 1e4); }
+    if (pairs) { if (!j->told.more) j->told.more = stuff_doc_object(j->m); deck_set_num(j->m, j->told.more, "crawl", round((double)(crawl / (float)pairs) * 1e4) / 1e4); }
 }
 
 // ---- a thing by itself: how it is held
@@ -327,13 +327,13 @@ typedef struct { bool own, face, slants; float rot[3], wide, high, tall; const c
 static bool sides(DeckJob *j) {
     const DeckAsk *a = j->a;
     Mem *m = j->m;
-    const DeckThings all = set_things(j);
-    if (!all.n) return set_failed(j, ask_say(m, "say what is on them: of=[\"SM_Axe\", \"SM_Bow\"]"));
+    const DeckThings all = deck_set_things(j);
+    if (!all.n) return deck_set_failed(j, ask_say(m, "say what is on them: of=[\"SM_Axe\", \"SM_Bow\"]"));
     LIST(Held, Helds);
     Helds helds = {0};
     size_t art[2] = {j->size[0], j->size[1]}, win[4];
     if (a->kind == DECK_CARDS) { deck_window(j->size, win); art[0] = win[2]; art[1] = win[3]; }
-    const size_t by = set_by(j, art[0] > art[1] ? art[0] : art[1]);
+    const size_t by = deck_set_by(j, art[0] > art[1] ? art[0] : art[1]);
     const float slim = (float)(art[0] < art[1] ? art[0] : art[1]);
     float across = 0.f;
     // How each is held, and how large they are beside each other.
@@ -343,12 +343,12 @@ static bool sides(DeckJob *j) {
         Mem own;
         DeckSeen seen;
         mem_open(&own);
-        Doc *ask = set_ask(j, &own, t);
-        const bool good = set_seen(j, &own, ask, &seen);
+        Doc *ask = deck_set_ask(j, &own, t);
+        const bool good = deck_set_seen(j, &own, ask, &seen);
         if (good) {
             V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
             // Whoever says how it is turned or looked at has said it.
-            h.own = set_said(j, "camera") || (t->is->kind == JSON_OBJECT && (json_get(t->is, "rot")->kind != JSON_NULL || json_get(t->is, "yaw")->kind != JSON_NULL || json_get(t->is, "rest")->kind != JSON_NULL));
+            h.own = deck_set_said(j, "camera") || (t->is->kind == JSON_OBJECT && (json_get(t->is, "rot")->kind != JSON_NULL || json_get(t->is, "yaw")->kind != JSON_NULL || json_get(t->is, "rest")->kind != JSON_NULL));
             h.face = seen.body && (a->kind == DECK_PORTRAITS || a->kind == DECK_CARDS) && !t->own->pose;
             for (size_t k = 0; k < seen.points.n; k++) h.tall = mostf(h.tall, seen.points.p[k].c[2]);
             const Turn r = held(&seen, t->own->pose, art, &h.slants);
@@ -371,34 +371,34 @@ static bool sides(DeckJob *j) {
         Mem own;
         DeckDrawn d;
         mem_open(&own);
-        Doc *ask = set_ask(j, &own, t), *thing = AT(stuff_doc_get(ask, "of")->of, 0).is, *c = stuff_doc_get(ask, "camera") ? stuff_doc_get(ask, "camera") : stuff_doc_object(&own);
+        Doc *ask = deck_set_ask(j, &own, t), *thing = AT(stuff_doc_get(ask, "of")->of, 0).is, *c = stuff_doc_get(ask, "camera") ? stuff_doc_get(ask, "camera") : stuff_doc_object(&own);
         const float line = a->line.is && !a->pixel.is ? a->line.width * 2.2f / slim : a->line.is ? 2.2f / slim : 0.f;
         if (h->idle && !stuff_doc_get(thing, "clip")) stuff_doc_set(&own, thing, "clip", stuff_doc_text(&own, h->idle));
-        if (h->face && !set_said(j, "camera")) {
+        if (h->face && !deck_set_said(j, "camera")) {
             // A head and what shoulders go in, a little from the side.
             stuff_doc_set(&own, c, "on", stuff_doc_text(&own, "head"));
-            set_num(&own, c, "near", (double)(h->tall * (a->kind == DECK_CARDS ? .17f : .150f)));
-            set_num(&own, c, "turn", 22.);
-            set_num(&own, c, "tilt", 3.);
+            deck_set_num(&own, c, "near", (double)(h->tall * (a->kind == DECK_CARDS ? .17f : .150f)));
+            deck_set_num(&own, c, "turn", 22.);
+            deck_set_num(&own, c, "tilt", 3.);
             stuff_doc_set(&own, ask, "camera", c);
-        } else if (!set_said(j, "camera")) {
+        } else if (!deck_set_said(j, "camera")) {
             // From corner to corner it would stick out of a round plate.
             float fill = !a->frame.shape ? .94f : a->frame.shape == DECK_CARD ? .84f : a->frame.shape == DECK_SQUARE ? .76f : h->slants ? .56f : a->frame.shape == DECK_DIAMOND ? .5f : .64f;
             fill = mostf(fill - line, .2f);
-            set_num(&own, c, "turn", 0.);
-            set_num(&own, c, "tilt", 0.);
-            if (!h->own) set_nums(&own, thing, "rot", h->rot, 3);
-            else { set_num(&own, c, "turn", 28.); set_num(&own, c, "tilt", 18.); }
-            if (a->same) { stuff_doc_set(&own, c, "flat", stuff_doc_true(&own, true)); set_num(&own, c, "across", (double)(across / fill)); }
-            else set_num(&own, c, "fill", (double)fill);
+            deck_set_num(&own, c, "turn", 0.);
+            deck_set_num(&own, c, "tilt", 0.);
+            if (!h->own) deck_set_nums(&own, thing, "rot", h->rot, 3);
+            else { deck_set_num(&own, c, "turn", 28.); deck_set_num(&own, c, "tilt", 18.); }
+            if (a->same) { stuff_doc_set(&own, c, "flat", stuff_doc_true(&own, true)); deck_set_num(&own, c, "across", (double)(across / fill)); }
+            else deck_set_num(&own, c, "fill", (double)fill);
             stuff_doc_set(&own, ask, "camera", c);
         }
-        if (!set_said(j, "light") && !set_said(j, "lights") && !set_said(j, "env") && !set_said(j, "sky") && !set_said(j, "mood")) stuff_doc_set(&own, ask, "light", stuff_doc_text(&own, h->face ? "soft" : "icon"));
-        if (!set_said(j, "exposure") && !h->face) set_num(&own, ask, "exposure", .35);
+        if (!deck_set_said(j, "light") && !deck_set_said(j, "lights") && !deck_set_said(j, "env") && !deck_set_said(j, "sky") && !deck_set_said(j, "mood")) stuff_doc_set(&own, ask, "light", stuff_doc_text(&own, h->face ? "soft" : "icon"));
+        if (!deck_set_said(j, "exposure") && !h->face) deck_set_num(&own, ask, "exposure", .35);
         const float size[2] = {(float)(art[0] * by), (float)(art[1] * by)};
-        set_nums(&own, ask, "size", size, 2);
-        const bool good = set_drawn(j, &own, ask, by, t->name, t->name, &d);
-        if (good) set_cell(j, &own, &d, by, t->own, t->name, NULL, 0, (float[2]){(float)j->size[0] / 2.f, (float)j->size[1] / 2.f});
+        deck_set_nums(&own, ask, "size", size, 2);
+        const bool good = deck_set_drawn(j, &own, ask, by, t->name, t->name, &d);
+        if (good) deck_set_cell(j, &own, &d, by, t->own, t->name, NULL, 0, (float[2]){(float)j->size[0] / 2.f, (float)j->size[1] / 2.f});
         mem_close(&own);
         if (!good) return false;
     }
@@ -476,9 +476,9 @@ static Doc *put_out(DeckJob *j) {
     for (size_t i = 0; i < j->cells.n; i++) twice += j->cells.p[i].as != i;
     if (twice) stuff_doc_set(m, v, "alike", stuff_doc_whole(m, twice));
     const float cell[2] = {(float)j->cells.p[0].size[0], (float)j->cells.p[0].size[1]};
-    set_nums(m, v, "cell", cell, 2);
-    if (j->told.clips.n || a->kind == DECK_TILES) set_nums(m, v, "pivot", j->cells.p[0].pivot, 2);
-    if (j->told.metre > 0.f) set_num(m, v, "pixels_per_metre", round((double)j->told.metre * 1e3) / 1e3);
+    deck_set_nums(m, v, "cell", cell, 2);
+    if (j->told.clips.n || a->kind == DECK_TILES) deck_set_nums(m, v, "pivot", j->cells.p[0].pivot, 2);
+    if (j->told.metre > 0.f) deck_set_num(m, v, "pixels_per_metre", round((double)j->told.metre * 1e3) / 1e3);
     if (j->told.clips.n) {
         Doc *c = stuff_doc_list(m);
         for (size_t i = 0; i < j->told.clips.n; i++) stuff_doc_add(m, c, stuff_doc_text(m, j->told.clips.p[i].name));
@@ -502,25 +502,25 @@ Doc *deck_made(Mem *m, const AskTool *t, const char *rel, const char *name, cons
     Star *s = star_open(m, NULL);
     DeckAsk a;
     Json rest;
-    if (!deck_read(s, set_written(m, said), &a, &rest)) { const Text no = star_wrong(s)->why; return folder_fail(m, ask_say(m, "%.*s", (int)no.n, no.p)); }
+    if (!deck_read(s, deck_set_written(m, said), &a, &rest)) { const Text no = star_wrong(s)->why; return folder_fail(m, ask_say(m, "%.*s", (int)no.n, no.p)); }
     DeckJob j = {.m = m, .t = t, .rel = rel, .said = &rest, .a = &a, .fresh = fresh};
     const Json *size = json_get(&rest, "size");
     double x, y;
     if (json_f64(size, &x)) j.size[0] = j.size[1] = place(x);
     else if (json_f64(json_at(size, 0), &x) && json_f64(json_at(size, 1), &y)) j.size[0] = place(x), j.size[1] = place(y);
     else for (int k = 0; k < 2; k++) j.size[k] = SIZES[a.kind][k];
-    j.normals = set_said(&j, "relief") && json_get(&rest, "relief")->kind != JSON_FALSE;
+    j.normals = deck_set_said(&j, "relief") && json_get(&rest, "relief")->kind != JSON_FALSE;
     j.relief = j.normals || (a.line.is && a.line.ink) || a.kind == DECK_DOLL;
     j.name = name ? plain(m, name) : ask_say(m, "%s_%s", plain(m, rel), deck_kinds[a.kind]);
     const char *out = word(m, json_get(&rest, "out")), *real, *why;
     j.out = out ? out : ask_say(m, ".relay-art/renders/%s.png", j.name);
     if (!folder_inside(m, t->root, j.out, &real, &why) || !folder_ours(m, t->root, folder_beside(m, j.out, ".json"), "meta", &why)) return folder_fail(m, why);
     Doc *v = NULL;
-    if (a.kind == DECK_MAP ? set_map(&j) : a.kind == DECK_TILES ? set_tiles(&j) : a.kind == DECK_SPRITES || a.kind == DECK_DOLL ? set_moves(&j) : sides(&j)) v = put_out(&j);
+    if (a.kind == DECK_MAP ? deck_set_map(&j) : a.kind == DECK_TILES ? deck_set_tiles(&j) : a.kind == DECK_SPRITES || a.kind == DECK_DOLL ? deck_set_moves(&j) : sides(&j)) v = put_out(&j);
     if (!v) return j.no;
     if (stuff_doc_get(v, "error")) return v;
     listed(&j, v, "notes", &j.notes, 8, false);
     listed(&j, v, "findings", &j.findings, 12, true);
-    set_num(m, v, "ms", round((shoot_now() - begun) * 1e3));
+    deck_set_num(m, v, "ms", round((shoot_now() - begun) * 1e3));
     return v;
 }

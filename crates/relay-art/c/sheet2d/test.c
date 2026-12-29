@@ -201,7 +201,7 @@ static int tiles(void) {
             int on = 0;
             for (long u = -3; u <= 3; u++) for (long v = -3; v <= 3; v++) {
                 const long dx = grid == DECK_ISO ? (u - v) * w / 2 : grid == DECK_FLAT ? u * w : u * w + v * (w / 2), dy = grid == DECK_ISO ? (u + v) * h / 2 : grid == DECK_FLAT ? v * h : v * (h / 4 * 3);
-                on += set_on(&j, x - dx, y - dy);
+                on += deck_set_on(&j, x - dx, y - dy);
             }
             if (on != 1) SAY("%s of %ld by %ld: %d tiles have the pixel %ld %ld\n", deck_grids[grid], w, h, on, x, y);
         }
