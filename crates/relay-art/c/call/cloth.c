@@ -311,6 +311,10 @@ static const Rank RANKS[] = {
     {{"soldier", "infantry", "redcoat", "private", "militia"}, "cbbf9f", "", {"cords", "baldric"}},
     {{"officer", "military", "uniform", "general", "colonel", "marine", "lieutenant", "dress coat"}, "7c2a24", "a88a4e", {"epaulettes", "baldric", "sash"}},
 };
+/// Garments of other times: cut as a kind there is, by other numbers where the call says none.
+static const struct { const char *name, *kind, *fit; double sleeve, leg, neck, skirt; } OLD[] = {
+    {"robe", "dress", "baggy", 0.97, 0.94, 0.25, 0.28}, {"habit", "dress", "loose", 0.97, 0.94, 0.25, 0.16}, {"cassock", "dress", "regular", 0.95, 0.94, 0.25, 0.12}, {"tunic", "dress", "loose", 0.60, 0.34, 0.06, 0.16},
+    {"surcoat", "dress", "loose", 0., 0.62, 0.04, 0.16}, {"nightshirt", "dress", "loose", 0.95, 0.62, 0.25, 0.10}};
 static const char *same(Text k) { for (size_t i = 0; i < COUNT(SAME); i++) if (recipe_is(k, SAME[i][0])) return SAME[i][1]; return NULL; }
 static bool contains(Text t, const char *w) { size_t n = strlen(w); for (size_t i = 0; i + n <= t.n; i++) if (!memcmp(t.p + i, w, n)) return true; return false; }
 
@@ -407,6 +411,10 @@ CALL(do_wear) {
     low = star_lower(s, kind);
     { char *o = star_room(s, low.n + 1); size_t k = 0; for (size_t i = 0; i < low.n; i++) { if (low.p[i] == '\'' && i + 1 < low.n && low.p[i + 1] == 's') { i++; continue; } o[k++] = low.p[i] == '_' || low.p[i] == '-' ? ' ' : low.p[i]; } low = (Text){o, k}; }
     for (size_t i = 0; i < COUNT(RANKS) && !rank; i++) for (size_t k = 0; k < COUNT(RANKS[i].words) && RANKS[i].words[k]; k++) if (contains(low, RANKS[i].words[k])) rank = &RANKS[i];
+    // A wizard's robe, a monk's habit: the last word is the garment here too.
+    size_t of_old = COUNT(OLD);
+    { size_t from = low.n; while (from && low.p[from - 1] != ' ') from--; const Text last = {low.p + from, low.n - from}; for (size_t i = 0; i < COUNT(OLD); i++) if (recipe_is(last, OLD[i].name)) of_old = i; }
+    if (of_old < COUNT(OLD)) kind = recipe_words(OLD[of_old].kind);
     if (!cloth_kind(kind) && !same(kind)) {
         size_t from = low.n; while (from && low.p[from - 1] != ' ') from--;
         Text last = {low.p + from, low.n - from};
@@ -414,6 +422,8 @@ CALL(do_wear) {
     }
     if (same(kind)) kind = recipe_words(same(kind));
     const ClothKind *known = cloth_kind(kind), *k = known ? known : &cloth_KINDS[0];
+    ClothKind other;
+    if (of_old < COUNT(OLD)) { other = *known; other.sleeve = OLD[of_old].sleeve, other.leg = OLD[of_old].leg, other.neck = OLD[of_old].neck, other.skirt = OLD[of_old].skirt, other.fit = OLD[of_old].fit; known = k = &other; }
     if (!known && kind.n) {
         const char *names[COUNT(cloth_KINDS)], *near; for (size_t i = 0; i < COUNT(names); i++) names[i] = cloth_KINDS[i].name;
         if ((near = star_nearest(s, kind, names, COUNT(names)))) STOP("no garment named %q; did you mean %s?", kind, near);
@@ -498,7 +508,7 @@ CALL(do_wear) {
     if (BAD) return WRONG_;
     // As far off and as coarse as on a person, cloth on a body under two thirds as tall would lie from its shin onto its foot. That there is no
     // body is said after what is wrong here.
-    double tall_ = try_under(&b, &on) ? tall_of(&on) : 1., small = least(tall_ * 1.5, 1.);
+    double tall_ = try_under(&b, &on) ? tall_of(&on) : 1., small = least(tall_ * 1.5, 1.), large = most((tall_ - 1.) * 1.1, 1.);          // on one of twice a man's height a coarser grid: it would have more points than there may be
     // A coat, however wide, is cut in to the waist and goes out from there: straight down from the chest whoever wears it is a post. A child's
     // clothes have no waist.
     if (recipe_is(kind, "coat")) fit.straight = least(fit.straight, 0.5);
@@ -521,7 +531,7 @@ CALL(do_wear) {
     w.folds = fitted ? BETWEEN("folds", 1., 0., 3.) : 0.;
     if (BAD) return WRONG_;
     // A jacket's folds are larger than a shirt's, and a coat has twice the cloth.
-    double step = small * (w.skirt.is ? 0.012 : w.open.is ? 0.011 : 0.010); RCloth c; const RGarmentTrim none = {0};
+    double step = small * large * (w.skirt.is ? 0.012 : w.open.is ? 0.011 : 0.010); RCloth c; const RGarmentTrim none = {0};
     if (!cloth(&b, (RCut){.is = CUT_WEAR, .wear = NEW(RWear, w)}, step, k->fabric, 2., &c)) return WRONG_;
     if (!recipe_same(recipe_way_RGarmentTrim(), &trim, &none)) {
         if (c.t <= 0.) STOP("collars, cuffs, pockets and plackets are sewn on cloth with a thickness: t= is above 0");
