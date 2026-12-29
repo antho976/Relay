@@ -27,7 +27,7 @@ RStyle groom_coat_style(const GroomCoat *c, RStyle s) {
     s.fly = 0.05f;
     if (c->long_) {
         s.long_ = 24.f; s.points = 22; s.clump = (V2){{0.40f, 0.62f}}; s.from = 0.12f; s.loose = 0.55f; s.wave = (V2){{0.25f, 11.f}}; s.untidy = 0.8f; s.frizz = 0.10f;
-        s.stray = 0.9f; s.layers = 0.45f; s.strands = s.strands ? s.strands : c->hide->mane <= 0.f && !c->hide->brush ? 4000 : 60000; s.wide = mostf(s.wide, 56.f); s.locks = (RU32Two){{340, 8}};
+        s.stray = 0.9f; s.layers = 0.45f; s.strands = s.strands ? s.strands : !c->hide->tufted ? 60000 : c->hide->brush ? 9000 : 4000; s.wide = mostf(s.wide, 56.f); s.locks = (RU32Two){{340, 8}};
         return s;
     }
     // As many on a bear as on a wolf, so thicker: they are to cover it.

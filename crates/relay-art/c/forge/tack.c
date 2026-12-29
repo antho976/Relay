@@ -214,7 +214,7 @@ static void girth(const Tack *t, float y, float from, float wide, Loft o[TACK_PA
     const float whole = 2.f * half_round(t->b, y);
     enum { N = 90 };
     const Outs l = MANY_OF(Outs, N + 1, i, at(t->b, y, from + (whole - 2.f * from) * (float)i / (float)N, 0.007f));
-    const Strap s = {.line = LINE(l.n, i, l.p[i].p), .up = LINE(l.n, i, l.p[i].n), .wide = wide, .thick = 0.0052f, .has_buckle = true, .sewn = true, .buckle = 0.14f};
+    const Strap s = {.line = LINE(l.n, i, l.p[i].p), .up = LINE(l.n, i, l.p[i].n), .wide = wide, .thick = 0.0052f, .every = withinf(wide * 0.28f, 0.008f, 0.020f), .has_buckle = true, .sewn = true, .buckle = 0.14f};
     join_strap(&s, &o[P_GIRTH], &o[P_METAL], &o[P_THREAD]);
 }
 static float girth_at(const Tack *t, float y) { return withinf(y, t->b->b->behind, mostf(t->b->b->legs, t->b->b->behind)); }
@@ -274,7 +274,7 @@ static void riding(const Tack *t, Loft o[TACK_PARTS]) {
             const float a = (float)i / 120.f, in = 0.95f;
             const V2 q = a < 0.4f ? v2(-in, -0.6f + a / 0.4f * 1.55f) : a < 0.6f ? v2(-in + (a - 0.4f) / 0.2f * 2.f * in, 0.95f) : v2(in, 0.95f - (a - 0.6f) / 0.4f * 1.55f);
             flap_place(t, d, q.c[0], q.c[1], low, wide, off + thick); }));
-        join_stitches(&o[P_THREAD], LINE(e.n, i, e.p[i].p), LINE(e.n, i, e.p[i].n), 0.0056f, 0.0007f);
+        join_dashes(&o[P_THREAD], LINE(e.n, i, e.p[i].p), LINE(e.n, i, e.p[i].n), 0.0090f, 0.0009f, 130);
     }
     // ---- the seat, the pommel and the cantle in one
     SHEET(hide, N, W, i, j, seat_at(t, (float)i / (float)N * 2.f - 1.f, (float)j / (float)W * 2.f - 1.f, seat_up(t, (float)i / (float)N * 2.f - 1.f, (float)j / (float)W * 2.f - 1.f)),
@@ -310,7 +310,7 @@ static void riding(const Tack *t, Loft o[TACK_PARTS]) {
         PUSH(m, line, v3(X(foot), ys, eye));
         PUSH(m, up, v3(d, 0.f, 0.f));
         const V3s smooth = loft_even(m, line, 60);
-        const Strap s = {.line = smooth, .up = LINE(60, i, ({ const V3 w = unit(sub(smooth.p[least_of(i + 1, 59)], smooth.p[i ? i - 1 : 0])); unit(cross(v3(0.f, d, 0.f), w)); })), .wide = wide, .thick = 0.0042f, .has_buckle = true, .sewn = true, .buckle = 0.30f};
+        const Strap s = {.line = smooth, .up = LINE(60, i, ({ const V3 w = unit(sub(smooth.p[least_of(i + 1, 59)], smooth.p[i ? i - 1 : 0])); unit(cross(v3(0.f, d, 0.f), w)); })), .wide = wide, .thick = 0.0042f, .every = withinf(wide * 0.28f, 0.008f, 0.020f), .has_buckle = true, .sewn = true, .buckle = 0.30f};
         join_strap(&s, &o[P_HANGS], &o[P_METAL], &o[P_THREAD]);
         // The iron: an arch with an eye over it and a tread a foot stands on.
         const float half = 0.062f * k, high = 0.128f * k, r = 0.0052f * k;
@@ -392,7 +392,7 @@ static void pack(const Tack *t, Loft o[TACK_PARTS]) {
             PUSH(m, l, from.p);
             PUSH(m, up, from.n);
             for (int i = 0; i <= 36; i++) { const Out p = F(u, i <= 30 ? 0.94f - 1.86f * (float)i / 30.f : -0.92f - 0.074f * (float)(i - 30) / 6.f, 0.0085f - 0.0060f * eased((float)i - 35.f)); PUSH(m, l, p.p); PUSH(m, up, p.n); }
-            const Strap s = {.line = l, .up = up, .wide = 0.034f * k, .thick = 0.0042f, .has_buckle = true, .sewn = true, .buckle = 0.56f};
+            const Strap s = {.line = l, .up = up, .wide = 0.034f * k, .thick = 0.0042f, .every = 0.010f * k, .has_buckle = true, .sewn = true, .buckle = 0.56f};
             join_strap(&s, &o[P_HANGS], &o[P_METAL], &o[P_THREAD]);
         }
         #undef F
@@ -405,7 +405,7 @@ static void pack(const Tack *t, Loft o[TACK_PARTS]) {
     SIDES(e) {
         const float y = t->at + e * 0.36f * t->half;
         const V3s l = LINE(41, i, ({ const float a = (float)i / 40.f * FTAU; add(v3(0.f, y, Z(c) + steep * (y - t->at)), v3(sinf(a) * (r * 1.02f + 0.002f), 0.f, cosf(a) * (r * 0.965f + 0.002f))); }));
-        const Strap s = {.line = l, .up = LINE(41, i, unit(sub(l.p[i], v3(0.f, y, Z(c) + steep * (y - t->at))))), .wide = 0.026f * k, .thick = 0.0036f, .has_buckle = true, .sewn = false, .buckle = 0.18f};
+        const Strap s = {.line = l, .up = LINE(41, i, unit(sub(l.p[i], v3(0.f, y, Z(c) + steep * (y - t->at))))), .wide = 0.026f * k, .thick = 0.0036f, .every = 0.009f * k, .has_buckle = true, .sewn = false, .buckle = 0.18f};
         join_strap(&s, &o[P_HANGS], &o[P_METAL], &o[P_THREAD]);
     }
 }

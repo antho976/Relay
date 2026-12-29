@@ -36,6 +36,7 @@ typedef struct {
     bool brush;                                 // plan.brush is not empty
     V3 ear_ahead;                               // head.ear_axes()[2]
     bool beard;                                 // hair hangs from its chin
+    bool tufted;                                // all its long hair is a tuft, that beard or the end of its tail: as many strands as those take
 } GroomHide;
 
 /// What hair needs that other parts make.

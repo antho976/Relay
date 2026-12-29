@@ -543,11 +543,12 @@ static void name_some(void *of, size_t a, size_t to) {
 }
 /// What was unfolded of the jaw's skin goes a little less than it did: the mouth's floor right over it goes no further, or it comes through.
 static void floor_stays(const Making *k, V3s at, Flags wet, Floats goes, V3s by) {
-    const float l = k->h.long_;
+    // Of a turtle that skin is its throat's, which hardly goes at all.
+    const float l = k->h.long_, from = k->p.kind->cover == HIDE_SHELLED ? -1.f : 0.3f;
     for (size_t v = 0; v < at.n; v++) if (AT(wet, v) == 1 && AT(goes, v) > 0.5f) {
         float near = 0.055f * l;
         size_t on = SIZE_MAX;
-        for (size_t w = 0; w < at.n; w++) if (AT(wet, w) == 2 && AT(goes, w) > 0.3f) { float d = len(sub(AT(at, w), AT(at, v))); if (d < near) near = d, on = w; }
+        for (size_t w = 0; w < at.n; w++) if (AT(wet, w) == 2 && AT(goes, w) > from) { float d = len(sub(AT(at, w), AT(at, v))); if (d < near) near = d, on = w; }
         if (on == SIZE_MAX) continue;
         const float less = withinf(len(AT(by, on)) / mostf(len(AT(by, v)), 1e-6f), 0.f, 1.f);
         AT(by, v) = mul(AT(by, v), 1.f + (less - 1.f) * ease((0.055f - near / l) / 0.030f));

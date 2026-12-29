@@ -290,10 +290,13 @@ bool beast_hangs(const BeastHide *h, V3 p, LongHair *out) {
         OnLine o = nearest(mid, 1, pl->tail.n, q);
         if (len(o.off) < mostf(AT(pl->tail, o.i).c[2], AT(pl->tail, o.i + 1).c[2]) * 1.6f) {
             float rest = -0.f, much = 0.45f * ease(((float)o.i + o.t) / 0.35f - 0.1f);
+            // A cow's tail is bare as its flank to near its end, and has a switch there; a horse's is hair from the dock on.
+            const bool switch_ = pl->kind->gait != NULL;
+            if (switch_) much = 0.45f * ease((((float)o.i + o.t) / (float)(pl->tail.n - 1) - 0.55f) / 0.20f);
             for (size_t i = o.i + 1; i + 1 < all; i++) rest += len(sub(mid[i + 1], mid[i]));
             float left = len(sub(mid[o.i + 1], mid[o.i])) * (1.f - o.t) + rest;
             V3 along = unit(sub(mid[o.i + 1], mid[o.i]));
-            *out = (LongHair){much, left * 1.04f * size, unit(add(mul(unit(o.off), 0.55f), along)), 0.05f * size, 0.004f * size, v3(0.f, 0.05f, -1.f), true};
+            *out = (LongHair){much, left * 1.04f * size, unit(add(mul(unit(o.off), switch_ ? 0.30f : 0.55f), along)), 0.05f * size, 0.004f * size, v3(0.f, 0.05f, -1.f), true};
             return much > 0.f;
         }
     }

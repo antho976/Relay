@@ -45,6 +45,25 @@ void join_stitches(Loft *t, V3s line, V3s up, float every, float r) {
     #undef ON
 }
 
+void join_dashes(Loft *t, V3s line, V3s up, float every, float r, size_t most) {
+    Mem *m = t->m;
+    const float all = long_of(line);
+    const size_t n = least_of(spot(floorf(all / every)), most);
+    if (n < 1 || line.n < 2) return;
+    const Floats far = far_of(m, line);
+    for (size_t i = 0; i < n; i++) {
+        // As long as the thread is taken to be, however far apart they are.
+        const float mid = ((float)i + 0.5f) * all / (float)n, half = leastf(0.34f * all / (float)n, 1.2f * every);
+        loft_rings(t, ROWS(3, j, ({
+            const float x = withinf(mid + half * (float)(j - 1), 0.f, all);
+            float u, v;
+            const size_t a = before(far, line.n, x, &u), b = before(far, line.n, withinf(x + 0.0008f, 0.f, all), &v);
+            const V3 p = lerp(line.p[a - 1], line.p[a], u), o = unit(lerp(AT(up, a - 1), AT(up, a), u)), w = sub(lerp(line.p[b - 1], line.p[b], v), p);
+            const V3 s = unit(cross(o, len(w) > 1e-7f ? w : sub(line.p[a], line.p[a - 1]))), c = add(p, mul(o, j == 1 ? 0.75f * r : -0.6f * r));
+            LINE(3, k, ({ const float q = FPI * (0.5f + 2.f * (float)k / 3.f); add(c, add(mul(s, cosf(q) * r), mul(o, sinf(q) * r))); })); })), true, false, SMOOTH);
+    }
+}
+
 void join_buckle(Loft *k, V3 at, V3 along, V3 up, float wide) {
     Mem *m = k->m;
     V3 side = cross(up, along);
@@ -67,7 +86,8 @@ static void sew(const Strap *s, Loft *thread, V3s l, V3s u) {
     SIDES(side) {
         V3s e = LINE(l.n, i, ({ V3 w = unit(sub(l.p[least_of(i + 1, l.n - 1)], l.p[i ? i - 1 : 0]));
             add(l.p[i], add(mul(cross(AT(u, i), w), side * (s->wide / 2.f - withinf(s->wide * 0.12f, 0.0016f, 0.003f))), mul(AT(u, i), s->thick / 2.f))); }));
-        join_stitches(thread, e, u, withinf(s->wide * 0.18f, 0.0028f, 0.0048f), 0.00036f);
+        if (s->every > 0.f) join_dashes(thread, e, u, 0.0095f, 0.0008f, 90);
+        else join_stitches(thread, e, u, withinf(s->wide * 0.18f, 0.0028f, 0.0048f), 0.00036f);
     }
 }
 
@@ -84,7 +104,7 @@ void join_strap(const Strap *s, Loft *hide, Loft *metal, Loft *thread) {
     Mem *m = hide->m;
     float all = long_of(s->line), wide = s->wide, t = s->thick;
     if (all < wide * 0.8f) return;
-    size_t n = few(spot(ceilf(all / withinf(wide * 0.22f, 0.002f, 0.006f))), 6, 260);
+    size_t n = few(spot(ceilf(all / (s->every > 0.f ? s->every : withinf(wide * 0.22f, 0.002f, 0.006f)))), 6, 260);
     V3s line = loft_even(m, s->line, n);
     Floats far = far_of(m, s->line);
     V3s up = LINE(n, i, ({ float u; size_t k = before(far, s->line.n, all * (float)i / (float)(n - 1), &u); unit(lerp(AT(s->up, k - 1), AT(s->up, k), u)); }));
