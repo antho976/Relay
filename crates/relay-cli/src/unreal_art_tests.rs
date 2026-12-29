@@ -581,6 +581,40 @@ fn hair_comes_by_the_strand_and_its_strips_only_from_afar() {
     assert!(said["strands"]["md5"].as_str().unwrap().len() == 32 && said["strands"]["file"] == json!(hair) && said["strands"]["strands"] == 3, "{said}");
 }
 
+/// What stands for others far away: its own materials, and the last LOD of what it stands for.
+#[test]
+fn what_stands_far_away_turns_to_the_eye_and_is_the_last_lod() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_far.py");
+    for (tool, on) in [(runner.clone(), dir.path().to_path_buf()), (runner.with_file_name("hlsl.py"), dir.path().join("hlsl"))] {
+        let done = std::process::Command::new("python3").arg("-B").arg(tool).arg(on).output().unwrap();
+        assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+    }
+    // What its material is told is in the manifest beside it, and what a picture stands for does without Nanite.
+    let one = |name: &'static str| json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": [1., 1., 1., 1.]}, "alphaMode": "MASK", "doubleSided": true});
+    for (file, stuff) in [("SM_Oak", "Bark"), ("SM_Oak_Far", "M_Oak_Far"), ("SM_Man_Far", "M_Man_Far"), ("SM_Street_Far", "M_Street_Far")] {
+        std::fs::write(dir.path().join(format!("{file}.glb")), Draw { stuffs: vec![one(stuff)], slots: vec![stuff], ..Draw::door() }.glb()).unwrap();
+    }
+    let sheet = json!({"mid": [-0.1, 0.03, 4.51], "reach": 6.8654, "views": 12, "wide": 12, "cell": [0.08203125, 0.08203125]});
+    let with = |more: Value| { let mut out = sheet.clone(); for (key, value) in more.as_object().unwrap() { out[key] = value.clone(); } out };
+    let saves = json!({"tris": [95416, 2], "draws": [2, 1], "outline": 0.97, "color": 0.93});
+    std::fs::write(dir.path().join("manifest.json"), json!({"recipe": "far.star", "textures": {}, "assets": [{"asset": "SM_Oak", "file": "SM_Oak.glb"},
+        {"asset": "SM_Oak_Far", "file": "SM_Oak_Far.glb", "far": with(json!({"is": "impostor", "of": ["SM_Oak"], "material": "M_Oak_Far", "metres": 76.4, "through": 0.34, "all": false, "saves": saves}))},
+        {"asset": "SM_Man_Far", "file": "SM_Man_Far.glb", "far": with(json!({"is": "turning", "of": ["SK_Man"], "material": "M_Man_Far", "metres": 32.2, "views": 16, "wide": 18, "cell": [0.05, 0.09], "high": 0.97, "tilt": 8., "frames": 12, "seconds": 1.03333, "saves": saves}))},
+        {"asset": "SM_Street_Far", "file": "SM_Street_Far.glb", "far": {"is": "whole", "of": [{"asset": "SM_Oak", "at": [0, 0, 0]}], "material": "M_Street_Far", "metres": 77.2, "glow": 3., "saves": saves}}]}).to_string()).unwrap();
+    let told = plan(&written(dir.path(), &[], false).unwrap(), "/Game/A", &json!({})).unwrap();
+    let models = told["models"].as_array().unwrap();
+    let of = |name: &str| models.iter().find(|one| one["name"] == name).unwrap();
+    let (oak, tree, man, street) = (of("SM_Oak"), of("SM_Oak_Far"), of("SM_Man_Far"), of("SM_Street_Far"));
+    assert!(oak["far"].is_null() && oak["stood_for"] == true && oak["materials"][0]["special"].is_null() && street["stood_for"].is_null());
+    let (tree, man) = (&tree["materials"][0]["special"], &man["materials"][0]["special"]);
+    assert_eq!((&tree["kind"], &tree["Reach"], &tree["Cell"], &tree["AllRound"], &tree["Through"], &tree["Shine"], &tree["Mid"]), (&json!("Far"), &json!(6.8654), &json!(0.082031), &json!(0.), &json!(0.34), &json!(0.109), &json!([-0.1, 0.03, 4.51])));
+    assert_eq!((&man["kind"], &man["Views"], &man["Frames"], &man["Wide"], &man["CellHigh"], &man["Seconds"], &man["Tilt"], &man["Shine"]), (&json!("Turn"), &json!(16.), &json!(12.), &json!(18.), &json!(0.09), &json!(1.03333), &json!(0.139626), &json!(0.5)));
+    // Many things as one mesh wear a material like any other, with the dark and the light of their picture.
+    let whole = &street["materials"][0];
+    assert_eq!((&whole["special"], &whole["dark"], &whole["glows"], &street["far"]["metres"]), (&Value::Null, &json!(true), &json!([3., 3., 3.]), &json!(77.2)));
+}
+
 /// Effects made with the editor's Niagara tools, against a stand-in that answers as those do.
 #[test]
 fn effects_become_systems_and_what_was_changed_stays() {
