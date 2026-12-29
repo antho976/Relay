@@ -476,3 +476,20 @@ solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places ar
 solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle
 solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
 solid.ball(1).on() # on() needs `at`
+# snakes, tentacles and rows of bones
+n.serpent("eel") # serpent() `kind` is snake, python, viper, rattler, cobra, worm, sandworm, tentacle, slime, not "eel"
+n.serpent("viper", thick=.6) # serpent() `thick` is how wide it is, in metres: 0.6 is half its length or more
+n.serpent("python", length=700) # serpent() `length` is in metres: 700
+n.serpent("worm", hood=1) # serpent() `hood` is for a snake, not a worm
+n.serpent("viper", suckers=2) # serpent() `suckers` is for a tentacle, not a viper
+n.serpent("viper", bones=300) # serpent() `bones` is 120 at most, not 300
+n.serpent("viper", path=[(0, 0, 0)]) # serpent() `path` goes through two points or more
+n.serpent("viper", path=[(0, 0, 0), (0, 0, 0)]) # serpent() `path` goes nowhere: its points are in one place
+n.serpent("viper").serpent("viper") # serpent(): there is a bone "body_01" already: say another name=
+n.row("9", [(0, 0, 0), (0, 1, 0)]) # row() `name` is what its bones are called after, "tail": letters, digits and _, not "9"
+n.row("tail", [(0, 0, 0), (0, 1, 0)], bones=400) # row() `bones` is 200 at most, not 400
+n.row("tail", [(0, 0, 0), (0, 1, 0)], r=()) # row() `r` is half as thick, in metres
+n.serpent("viper").texture(tex.body(n, coat="tartan")) # body() `coat` is adder, gaboon, green, sand, black, not "tartan"
+k.serpent("dance") # clip.serpent() `act` is slide, idle, coil, strike, rear, dead, crawl, rise
+k.serpent("slide", row="arm") # clip.serpent() `row`: SK_K has no bones "arm_01", "arm_02" ..
+k.serpent("slide", path=[(0, 0, 0)]) # clip.serpent() `path` goes through two points or more
