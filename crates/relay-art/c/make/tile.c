@@ -12,5 +12,7 @@ bool make_tile(MakeTool *t, Mem *m, Mem *own, const RTile *x, const char *name, 
     DecalAsk ask = {.name = name, .kind = k, .like = d->like.is ? make_word(own, d->like.v) : NULL, .n = d->n, .size = a.size, .seed = d->seed, .wide = d->wide, .tall = d->tall, .age = d->age, .wet = d->wet.is ? d->wet.v : -1., .colored = d->color.is, .color = d->color.v,
         .mat = x->layers.n ? &a : NULL, .green = a.green, .out = a.out, .serif = {make_fonts.serif.p, make_fonts.serif.n}, .sans = {make_fonts.sans.p, make_fonts.sans.n}};
     for (size_t i = 0; i < d->text.n; i++) PUSH(own, ask.text, make_word(own, d->text.p[i]));
-    return decal_sheet(m, &ask, &with, out);
+    const bool ok = decal_sheet(m, &ask, &with, out);
+    out->over = true;
+    return ok;
 }

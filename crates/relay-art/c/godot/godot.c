@@ -28,8 +28,8 @@ static const char *num(Mem *m, double x) { return jot_r64(m, r(x)); }
 
 // ---- materials
 
-/// The pictures a material wears, by the names of their files, and how many metres one goes over (0: not said).
-typedef struct { struct { PicIs is; const char *name; } file[4]; size_t n; double metres; } Worn;
+/// The pictures a material wears, by the names of their files, and how many metres one goes over (0: not said). `over`: of a sheet of marks, below 0, the later drawn over the earlier.
+typedef struct { struct { PicIs is; const char *name; } file[4]; size_t n; double metres; int over; } Worn;
 static Worn worn_of(Mem *m, const char *stem, const Maps *of, double metres) {
     Worn w = {.metres = metres};
     for (size_t i = 0; i < of->files.n; i++) {
@@ -167,11 +167,15 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         // Denser cloth is in the depth picture too, and so in shadow; one mostly seen through casts none.
         SET(&o, "transparency", "%d", there < 0.5 ? 1 : 4);
         SET(&o, "albedo_color", "%s", color(m, base, there));
+    } else if (worn && worn->over) {
+        // Marks melt into what is under them. Godot writes no depth and casts no shadow for these, and draws them before all else that is seen through.
+        SET(&o, "transparency", "1");
+        SET(&o, "render_priority", "%d", worn->over);
     } else {
         if (cut) { SET(&o, "transparency", "2"); SET(&o, "alpha_scissor_threshold", "%s", num(m, over)); }
         if (!picture(worn, PIC_COLOR)) SET(&o, "albedo_color", "%s", color(m, base, 1.));
     }
-    if (jot_yes(jot_get(of, "doubleSided"))) SET(&o, "cull_mode", "2");
+    if (jot_yes(jot_get(of, "doubleSided")) && !(worn && worn->over)) SET(&o, "cull_mode", "2");
     const char *p;
     if ((p = picture(worn, PIC_COLOR))) file(&o, "albedo_texture", "Texture2D", p);
     if ((p = picture(worn, PIC_ORM))) {
@@ -422,9 +426,11 @@ static const char *put(GodotKit *k, Text slot, const char *model, const char *te
     freshen(k, second, text, n, guess);
     return second;
 }
-void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres) {
+void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres, size_t nth) {
     const char *slot = !strncmp(name, "T_", 2) ? name + 2 : name;
-    Worn w = worn_of(k->m, name, maps, metres);
+    Worn w = worn_of(k->m, name, maps, maps->over ? 0. : metres);
+    // Godot counts from -128 to 127; what else is seen through is at 0.
+    if (maps->over) w.over = nth < 120 ? (int)nth - 121 : -1;
     Tree *of = jot_object(k->m);
     jot_set(k->m, of, "name", jot_words(k->m, jot_t(slot)));
     const char *t = material(k->m, of, &w);

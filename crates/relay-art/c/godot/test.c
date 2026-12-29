@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
             const Built *x = AT(ones, o).built;
             const GodotModel g = {.name = x->name, .glb = &x->glb, .maps = x->painted ? &x->maps : NULL, .whole = x->name};
             godot_model(k, &g, &out);
-            if (x->painted && i % 3 == 0) godot_tile(k, "Stone", &x->maps, 1.5);
+            if (x->painted && i % 3 == 0) godot_tile(k, "Stone", &x->maps, 1.5, 0);
         }
         godot_picture(k, "T_Stone_BC.png");
         Tree *beside = godot_done(k, i % 2, &write, &gone), *all = jot_object(&own);

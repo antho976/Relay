@@ -64,7 +64,7 @@ struct Maps {
     OutTo out;
     Pics files;
     Said said;
-    bool grained;
+    bool grained, over;            // over: a sheet of marks, seen through where none of them is
     float metres, strength;        // the picture goes across; of its fine tiles
     MapsList others;               // the model's other sets
 };

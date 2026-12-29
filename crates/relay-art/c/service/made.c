@@ -224,6 +224,7 @@ static bool tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
         }
     }
     mem_close(&own);
+    if (ok) out->over = t->decal != NULL;                                // what is kept of a tile does not say it
     return ok;
 }
 bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) { return tile(a, t, out, cached) || WRONG(a, "it was stopped"); }

@@ -1040,13 +1040,7 @@ static DrawModel *marks_of(Mem *m, const DecalLot *l, LookMats *mats) {
     size_t cap = 0;
     DrawModel *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
     const char *name = word(m, l->sheet), *bare = strncmp(name, "T_", 2) ? name : name + 2;
-    Tris tris = {0};
-    Ids mat = {0};
-    for (size_t i = 0; i + 2 < l->at.n; i += 3) { PUSH(m, tris, ((Tri){{(uint32_t)i, (uint32_t)i + 1, (uint32_t)i + 2}})); PUSH(m, mat, 0); }
-    *o = (DrawModel){.name = name, .mesh = mesh_of_tris(m, l->at, tris), .thing = true};
-    mesh_set(m, &o->mesh, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = l->normal});
-    mesh_set(m, &o->mesh, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = l->uv});
-    mesh_set(m, &o->mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
+    *o = (DrawModel){.name = name, .mesh = decal_skin(m, l, 0., 0.f), .thing = true};
     PUSH(m, o->mats, bare);
     PUSH(m, *mats, ((LookMat){.mat = material_plain()}));
     mats->p[0].mat.name = bare;

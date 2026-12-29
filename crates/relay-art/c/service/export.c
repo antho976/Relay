@@ -1,5 +1,6 @@
 // `export`: a recipe's files into a folder of the worktree, all or none, with a manifest that says what each is. src/service.rs, `duty_do_export`.
 #include "service/body.h"
+#include "decal/kinds.h"
 #include "godot/godot.h"
 #include "service/effect.h"
 #include "service/guard.h"
@@ -344,6 +345,70 @@ static bool scene(Duty *a, const Export *x, const LevelAll *level, LevelFiles *f
     jot_set(m, manifest, "scenes", all);
     return true;
 }
+/// What is thrown on the level goes out as the skin it covers, a file for each sheet: both engines then have every mark where it was laid, a sheet is
+/// drawn in one go, and none is cast at anything that moves. Each stands at the level's origin.
+static bool marks(Duty *a, const Export *x, GodotKit *kit, Staged *s, LevelAll *level, Tree *assets) {
+    // Above what was thinned for a distance, and under what a foot would show.
+    enum { UNDER = 2 };
+    Mem *m = a->m;
+    const RRecipe *r = x->made.r.recipe;
+    RPlaceds all = {0};
+    for (size_t i = 0; i < level->placed.n; i++) PUSH(m, all, level->placed.p[i]);
+    for (size_t i = 0; i < level->marks.n; i++) {
+        const DecalLot *l = &level->marks.p[i];
+        const char *sheet = jot_word_of(m, l->sheet);
+        Words mats = {0};
+        Meshes none = {0};
+        static const RStuffs NOTHING;
+        double metres = 1.;
+        for (size_t k = 0; k < r->tiles.n; k++) if (recipe_alike(r->tiles.p[k].name, l->sheet)) metres = r->tiles.p[k].metres;
+        PUSH(m, mats, strncmp(sheet, "T_", 2) ? sheet : sheet + 2);
+        const DecalSkins skins = decal_skins(m, l, metres, (float)UNDER * .001f);
+        for (size_t k = 0; k < skins.n; k++) {
+            const char *name = jot_fmt(m, "SM_%s_Marks_%s%s", level_scene_name(m, x->rel), mats.p[0], skins.n > 1 ? jot_fmt(m, "_%zu", k + 1) : ""), *why = NULL;
+            PUSH(m, all, ((RPlaced){.mesh = recipe_words(name), .kind = recipe_words("marks")}));
+            // Where each lies hangs on the whole level, so a few assets alone leave them as they are.
+            if (x->only.n) continue;
+            const Mesh skin = mesh_weld(m, &skins.p[k], 1e-6f, a->tool->threads);
+            const Bytes glb = make_glb(m, name, &skin, mats, &none, NULL, &NOTHING, &why);
+            GodotFiles files = {0};
+            Tree *v = jot_object(m), *wears = NULL;
+            if (why) return WRONG(a, "%s: %s", name, why);
+            if (kit) wears = godot_model(kit, &(GodotModel){.name = name, .glb = &glb}, &files); else PUSH(m, files, (GodotFile){jot_fmt(m, "%s.glb", name), glb});
+            for (size_t f = 0; f < files.n; f++) if (!stage(s, files.p[f].name, files.p[f].b.p, files.p[f].b.n)) return false;
+            jot_set(m, v, "asset", jot_words(m, jot_t(name)));
+            jot_set(m, v, "file", jot_say(m, "%s.glb", name));
+            jot_set(m, v, "key", jot_words(m, jot_t(hex(m, shelf_key(glb.p, glb.n).b))));
+            jot_set(m, v, "tris", jot_whole(m, (int64_t)faces_of(&skin)));
+            jot_set(m, v, "ucx", jot_whole(m, 0));
+            jot_set(m, v, "marks", jot_words(m, jot_t(sheet)));
+            jot_set(m, v, "level", jot_words(m, jot_t(level_scene_name(m, x->rel))));
+            if (wears) jot_set(m, v, "wears", wears);
+            jot_push(m, assets, v);
+        }
+    }
+    level->placed = all;
+    return true;
+}
+/// What a sheet of marks is cut into, for a game that throws one itself: each mark's left, top, right and lower edge, 0 to 1 from the upper left, and how
+/// large it is in metres.
+static Tree *cells(Mem *m, const RTile *t) {
+    const RDecal *d = t->decal;
+    const DecalKind is = decal_as(decal_kind(jot_word_of(m, d->kind)), d->like.is ? jot_word_of(m, d->like.v) : NULL);
+    const DecalGrid g = decal_grid(d->n, d->wide, d->tall, is.runs);
+    Tree *v = jot_object(m), *l = jot_list(m);
+    for (uint32_t i = 0; i < d->n; i++) {
+        double at[4];
+        float c[4];
+        decal_cell(&g, i, at);
+        for (int k = 0; k < 4; k++) c[k] = (float)(k % 2 ? 1. - at[4 - k] : at[k]);
+        jot_push(m, l, jot_reals32(m, c, 4));
+    }
+    jot_set(m, v, "kind", jot_words(m, d->kind));
+    jot_set(m, v, "size", jot_reals32(m, (float[]){(float)g.wide, (float)g.high}, 2));
+    jot_set(m, v, "cells", l);
+    return v;
+}
 static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     Mem *m = a->m;
     const RRecipe *r = x->made.r.recipe;
@@ -357,7 +422,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     if (!duty_tiles(a, r, &x->only, &painted)) return false;
     for (size_t i = 0; i < painted.n; i++) {
         const TileOne *t = &painted.p[i];
-        if (kit) godot_tile(kit, t->name, t->maps, t->t->metres);
+        if (kit) godot_tile(kit, t->name, t->maps, t->t->metres, (size_t)(t->t - r->tiles.p));
         PUSH(m, tiles, (Pictured){t->name, t->maps});
     }
     Tree *wears = jot_object(m), *assets = jot_list(m), *pictured = jot_object(m), *manifest = jot_object(m), *fx = jot_list(m);
@@ -425,6 +490,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_set(m, v, "size", jot_whole(m, p->of->size));
         jot_set(m, v, "material", jot_words(m, jot_t(p->of->material)));
         jot_set(m, v, "green", jot_words(m, jot_t(x->godot || p->of->green == GREEN_GODOT ? "godot" : "unreal")));
+        for (k = 0; k < r->tiles.n; k++) if (r->tiles.p[k].decal && recipe_is(r->tiles.p[k].name, p->stem)) jot_set(m, v, "marks", cells(m, &r->tiles.p[k]));
         jot_set(m, pictured, p->stem, v);
     }
     LevelFiles ground = {0};
@@ -510,6 +576,9 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     if (fx->n) jot_set(m, manifest, "effects", jot_copy(m, fx));
     const LevelAll *level;
     if (!duty_level(a, rel, &x->made, &level, NULL)) return false;
+    LevelAll with = *level;
+    if (level->marks.n && !marks(a, x, kit, s, &with, assets)) return false;
+    level = &with;
     if (level->placed.n) {
         JsonOut o = json_out(m, false);
         level_placed(&o, &level->placed);
@@ -535,6 +604,13 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     if (covers->n) jot_set(m, manifest, "covers", covers);
     if (waters->n) jot_set(m, manifest, "waters", waters);
     if (r->place && whole && !x->godot && !scene(a, x, level, &ground, manifest)) return false;
+    if (!r->place && whole && !x->godot && level->marks.n) {
+        // Nothing but what stands and lies in it: told as a place, it is stood up in one go, its marks where they belong.
+        Tree *all = jot_list(m), *one = jot_object(m);
+        jot_set(m, one, "scene", jot_words(m, jot_t(level_scene_name(m, rel))));
+        jot_push(m, all, one);
+        jot_set(m, manifest, "scenes", all);
+    }
     for (size_t i = 0; i < ground.n; i++) if (!stage(s, ground.p[i].name, ground.p[i].b.p, ground.p[i].b.n)) return false;
     Words removed = {0}, beside = {0};
     if (!merge(a, x->target, rel, whole, manifest, &removed)) return false;
@@ -566,9 +642,10 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     Tree *v = jot_object(m), *names = jot_list(m), *pics = jot_list(m);
     for (size_t i = 0; i < out->n; i++) jot_push(m, names, jot_words(m, jot_t(out->p[i].name)));
     for (size_t i = 0; i < x->bodies.n; i++) jot_push(m, names, jot_words(m, jot_t(x->bodies.p[i].name)));
+    for (size_t i = out->n; i < assets->n; i++) jot_push(m, names, jot_copy(m, jot_get(assets->p[i].is, "asset")));
     for (size_t i = 0; i < pictured->n; i++) { const Tree *f = jot_get(pictured->p[i].is, "files"); for (size_t k = 0; k < f->n; k++) jot_push(m, pics, jot_copy(m, f->p[k].is)); }
     jot_set(m, v, "dir", jot_words(m, jot_t(x->dir)));
-    jot_set(m, v, "written", jot_whole(m, (int64_t)(out->n + x->bodies.n)));
+    jot_set(m, v, "written", jot_whole(m, (int64_t)names->n));
     jot_set(m, v, "pictures", pictured->n ? pics : jot_null(m));
     jot_set(m, v, "assets", names);
     duty_warned(m, r, v);

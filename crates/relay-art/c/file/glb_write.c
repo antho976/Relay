@@ -200,8 +200,8 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
             json_close(o, ']');
         }
         if (holes) {
-            json_key(o, "alphaMode"); json_say(o, "MASK");
-            if (!two) { json_key(o, "doubleSided"); json_word(o, "true"); }
+            json_key(o, "alphaMode"); json_say(o, x->over ? "BLEND" : "MASK");
+            if (!two && !x->over) { json_key(o, "doubleSided"); json_word(o, "true"); }
         }
         // No part of a glTF material: other tools pass over it.
         if (is[MAP_GRAIN] && x->grained) {

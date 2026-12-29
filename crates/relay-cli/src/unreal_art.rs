@@ -454,6 +454,8 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
         let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
+        // Marks melt into what they lie on and have one side, whatever a file with only their name says.
+        if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"]) = (json!("BLEND"), json!(false)); }
         // A leaf's own picture goes into the material that moves leaves in the wind.
         if pictured && one["special"]["kind"] == "Plant" { one["special"]["maps"] = json!({"LeafMap": color, "LeafWay": normal}); }
         if let (true, "MASK", Some(picture)) = (pictured, one["alpha"].as_str().unwrap_or_default(), &color) { holed.insert(picture.clone(), number(&material["alphaCutoff"], 0.5)); }
@@ -689,7 +691,7 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     }).collect::<Result<Vec<_>>>()?;
     let mut names = HashSet::new();
     for one in models.iter().chain(&pictures) { if !names.insert(one["name"].as_str().unwrap_or_default().to_string()) { bail!("two files are called {}: both would become one asset", one["name"]); } }
-    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "scenes": scenes, "place": args["place"], "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
+    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "scenes": scenes, "marks": grown::marks(files), "place": args["place"], "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
 }
 
 pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {

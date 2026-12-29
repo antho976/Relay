@@ -20,3 +20,10 @@ LIST(DecalLot, DecalLots);
 typedef struct { RSpan at; Text message, fix; } DecalWrong;
 /// `said`: JSON, a line for each `put()` that found less room than was asked for. False and `wrong`: a mark that would lie nowhere.
 bool decal_lie(Mem *m, const RRecipe *r, const DecalOns *there, unsigned threads, DecalLots *out, RTexts *said, DecalWrong *wrong);
+
+// ---- skin.c
+LIST(Mesh, DecalSkins);
+/// A sheet's marks as a mesh of one material, raised by `lift` metres. `metres`: how wide the sheet is, for UVs of 0 to 1 over it; 0 leaves them in metres.
+Mesh decal_skin(Mem *m, const DecalLot *l, double metres, float lift);
+/// The same in pieces where the level is large, as an engine is to have it.
+DecalSkins decal_skins(Mem *m, const DecalLot *l, double metres, float lift);
