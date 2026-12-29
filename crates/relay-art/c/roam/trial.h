@@ -195,7 +195,7 @@ static inline RAct step_of(Trial *t, const Figure *f, Clips done, double long_) 
         case 8: return (RAct){.is = ACT_SPRING, .spring = {said(bone_of(t, f)), odd(t, 200.), odd(t, 10.), odd(t, 1.)}};
         case 9: return (RAct){.is = ACT_LOOP, .loop = {odd(t, .2)}};
         case 10: return (RAct){.is = ACT_SPEED, .speed = {t->bad && any(t, 6) == 0 ? .2 : .6 + real(t)}};         // a recipe lets no other through
-        case 11: return (RAct){.is = ACT_TRIM, .trim = {start * .5, any(t, 8) ? start * .5 + (long_ - start * .5) * (.4 + .6 * real(t)) : long_ * 2.}};
+        case 11: return (RAct){.is = ACT_TRIM, .trim = {.start = start * .5, .end = any(t, 8) ? start * .5 + (long_ - start * .5) * (.4 + .6 * real(t)) : long_ * 2.}};
         case 12: return (RAct){.is = any(t, 2) ? ACT_REVERSE : ACT_MIRROR};
         case 13: return any(t, 2) ? (RAct){.is = ACT_ROOT_MOTION, .root_motion = {any(t, 2)}} : (RAct){.is = ACT_IN_PLACE, .in_place = {any(t, 2)}};
         case 14: return (RAct){.is = ACT_CLEAN, .clean = {any(t, 2), odd(t, 1.), any(t, 2), any(t, 2), {any(t, 5) == 0, d2_of(.3, 1.)}, sometimes(t, 3, .001)}};

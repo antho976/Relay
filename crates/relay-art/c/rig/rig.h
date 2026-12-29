@@ -167,6 +167,12 @@ typedef struct { const char *clip; double speed, direction; } Sample;
 LIST(Sample, Samples);
 typedef struct { const char *name; Samples of; } Blend;
 LIST(Blend, Blends);
+/// One clip of a set a game plays (`moves()`): what for, how fast and which way, what it comes out of and leads into (empty: it stays as it ends),
+/// and where it aims, in degrees to its right and up.
+typedef struct { const char *clip, *group, *from, *to; double speed, direction; bool aims; D2 aim; } SetMove;
+LIST(SetMove, SetMoves);
+typedef struct { const char *name, *kind; bool first; SetMoves of; } MoveSet;
+LIST(MoveSet, MoveSets);
 /// A part there is a finer make of, for its pictures: its number in the `part` layer, the slot of its material.
 typedef struct { uint32_t part, slot; const Mesh *mesh; } FinePart;
 LIST(FinePart, FineParts);
@@ -199,6 +205,7 @@ struct Figure {
     Arches arches;
     float pitch, high, fluff;
     Blends blend;
+    MoveSets sets;
     FineParts fine;
     Ids keeps; RigHids hid;
     Grooms grooms;

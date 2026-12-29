@@ -198,7 +198,8 @@ static const char *stands(Mem *m, Pose g, const Doll *d, const DollBase *base, c
     const char *best = NULL;
     float least_ = 0.f;
     Pose rest = rig_rest(m, d->f);
-    for (size_t i = 0; i < sizeof stance_ALL / sizeof *stance_ALL; i++) {
+    ArmedGun gun;
+    for (size_t i = 0; i < sizeof stance_ALL / sizeof *stance_ALL - (armed_of(d, &gun) ? 0 : 2); i++) {
         Stance st = stance_of(stance_ALL[i], d, style);
         float far = 3.40282347e+38f;
         for (int k = 0; k < (d->two == 0 ? 2 : 1); k++) {

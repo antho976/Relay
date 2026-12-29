@@ -1,7 +1,7 @@
 #include "motion/move.h"
 
 // All told of one whose right hand is the stronger.
-const char *const stance_ALL[13] = {"relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch", "bow", "shoulder"};
+const char *const stance_ALL[15] = {"relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch", "bow", "shoulder", "rifle", "pistol"};
 
 #define PUT(to, ...) do { const float v_[] = {__VA_ARGS__}; _Static_assert(sizeof v_ == sizeof(to), "as many numbers"); memcpy(to, v_, sizeof v_); } while (0)
 #define BOTH(to, ...) do { PUT(to[0], __VA_ARGS__); PUT(to[1], __VA_ARGS__); } while (0)
@@ -46,7 +46,10 @@ Stance stance_of(const char *name, const Doll *d, const char *style) {
         PUT(s.arm[1], 62.f, -52.f, 0.70f, 10.f);
         PUT(s.wrist[0], 0.f, 0.f, 40.f);
         PUT(s.wrist[1], 0.f, 0.f, 0.f);
-        doll_aim(&s, 1, v3(0.30f, -0.72f, 0.62f), v3(0.1f, -0.6f, -0.8f));
+        // Past the edge of a shield that is there, not through it.
+        bool shields = false;
+        for (size_t i = 0; i < d->f->holds.n; i++) shields |= d->f->holds.p[i]->has_on && !d->f->holds.p[i]->follows && d->f->holds.p[i]->hand->side == 0;
+        doll_aim(&s, 1, shields ? v3(-0.22f, -0.46f, 0.86f) : v3(0.30f, -0.72f, 0.62f), shields ? v3(0.f, -0.88f, -0.47f) : v3(0.1f, -0.6f, -0.8f));
         PUT(o.feet[0], 1.0f, 0.27f, 0.f);
         PUT(o.feet[1], 1.3f, -0.27f, 52.f);
         FINGERS("fist", "relaxed");
@@ -161,6 +164,20 @@ Stance stance_of(const char *name, const Doll *d, const char *style) {
         PUT(s.arm[1], 22.f, -50.f, 0.66f, 14.f);
         PUT(o.feet[0], 1.15f, 0.22f, 6.f);
         PUT(o.feet[1], 1.25f, -0.20f, 24.f);
+    } else if (is_(name, "rifle") || is_(name, "pistol")) {
+        // Low and ready: side on by a little, the knees soft, the eyes ahead over it.
+        const bool two = is_(name, "rifle");
+        PUT(s.hips, 0.f, 0.f, -0.045f);
+        PUT(s.pelvis, 5.f, two ? -26.f : -12.f, 0.f);
+        PUT(s.chest, 7.f, two ? -2.f : 0.f, 0.f);
+        PUT(s.head, 4.f, 0.f, 0.f);
+        PUT(s.shoulder[0], 2.f, 9.f);
+        PUT(s.shoulder[1], 1.f, 3.f);
+        PUT(o.feet[0], 1.15f, two ? 0.19f : 0.12f, 5.f);
+        PUT(o.feet[1], 1.25f, two ? -0.17f : -0.10f, two ? 36.f : 22.f);
+        ArmedGun a;
+        if (armed_of(d, &a)) { const ArmedLie l = armed_pose(&a, ARMED_READY); armed_set(d, &s, &a, &l); }
+        else { PUT(s.arm[0], -10.f, -46.f, 0.80f, 16.f); PUT(s.arm[1], -8.f, -58.f, 0.62f, 26.f); }
     } else {
         // Its weight on one leg, that hip up, the shoulders tipped against it.
         // That leg is straight, the hips ahead over it.

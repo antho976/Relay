@@ -3,6 +3,7 @@
 //
 // As in motion/move.h: whole poses, one a frame; what is made lies in the `Mem` given; calls that may fail answer false and tell why.
 #pragma once
+#include "moves/moves.h"
 #include "act/act.h"
 
 /// Hands that lie on thighs, on cloth or on something flat (lap.rs, which goes with what is worn): written elsewhere and handed in; NULL: none of it.

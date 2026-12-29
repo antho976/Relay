@@ -22,7 +22,9 @@ typedef struct {
     bool has_kind; GripKind kind;
     V3 at;
     bool has_axis; V3 axis;
-    float roll;                 // turned round the handle by so many degrees, from how it would be
+    bool has_ahead; V3 ahead;   // the way of it that goes where the fingers point; `axis` then goes out by the thumb, longer or not
+    bool has_trigger; V3 trigger;       // where the tip of the first finger goes of a pistol grip
+    float roll;                 // turned round the handle by so many degrees, from how it would be, or from `ahead`
     bool flip;                  // held the other way round: the thumb toward the other end
     bool has_up; V3 up;         // the way of it that goes out by the thumb; its longer end when left out
     Trs now;                    // where the thing is now, from the wrist

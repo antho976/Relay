@@ -329,6 +329,7 @@ static Trs led_to(const GripShape *s, const GripAsk *ask, V3 one, const V3 *two,
     // The long end of a sword or a hammer goes out by the thumb; what has two ends alike, as it is told.
     float back = s->ends[0], on = s->ends[1];
     bool other = fabsf(on - back) > 0.25f * (on + back) ? back > on : ask->has_up && dot(ask->up, s->ways[0]) < 0.f;
+    if (ask->has_ahead) other = false;                                       // told whole: its axis goes out by the thumb
     if (other != ask->flip) one = mul(one, -1.f);
     Quat q = quat_mul(quat_between(a, one), ask->now.r);
     if (two) {
@@ -729,6 +730,26 @@ static void thumb(const Gripped *seen, const GripShape *s, GripKind kind, const 
         }
     }
 }
+/// The first finger bent till its tip is where a trigger is, round what is before that and not through it.
+static void pulls(const Gripped *s, Ids skin, V3 to, Digits *d) {
+    const Hand *h = s->h;
+    static const float LO[4] = {-10.f, -14.f, 0.f, 0.f}, HI[4] = {75.f, 14.f, 95.f, 60.f};
+    float best = FLT_MAX;
+    for (float step = 24.f; step > 0.7f;) {
+        bool went = false;
+        for (int i = 0; i < 4; i++) for (int way = -1; way <= 1; way++) {
+            if (!way && best < FLT_MAX) continue;
+            Digits q = *d;
+            q.c[1][i] = withinf(q.c[1][i] + step * (float)way, LO[i], HI[i]);
+            const HandMoves by = fingers_moves(h, &q);
+            V3 at, feels;
+            if (!fingers_tip(h, 1, &by, &at, &feels)) return;
+            const float in = mostf(-GIVES - least_of(s, skin, &by, NULL), 0.f), cost = len(sub(at, to)) + 3.f * in + 0.00006f * h->k * fabsf(q.c[1][3] - 0.5f * q.c[1][2]) + 0.0002f * h->k * fabsf(q.c[1][1]);
+            if (cost < best - 1e-6f) { best = cost; *d = q; went = true; }
+        }
+        if (!went) step *= 0.5f;
+    }
+}
 /// Every digit bent until it meets the thing.
 static Digits closed(Mem *m, const Hand *h, const GripThing *t, const GripShape *s, GripKind kind, const Trs *held, const Digits *open, const GripAsk *ask) {
     Gripped seen = seen_from(m, h, t, held);
@@ -763,6 +784,7 @@ static Digits closed(Mem *m, const Hand *h, const GripThing *t, const GripShape 
             float own[5] = {6.f, d.c[i][1], 14.f, 6.f, 0.f};
             copy(d.c[i], own, sizeof own);
             Ids all = skin_of(m, &h->digits[i], 0);
+            if (ask->has_trigger) { pulls(&seen, all, trs_point(held, ask->trigger), &d); continue; }
             // Beside it, not in it.
             for (int q = 0; q < 30; q++) { HandMoves by = fingers_moves(h, &d); if (least_of(&seen, all, &by, NULL) > -GIVES * 2.f || d.c[i][0] <= fingers_LEAST.c[i][0]) break; d.c[i][0] -= 1.5f; }
             continue;
@@ -811,7 +833,10 @@ Grip grip_close(Mem *mem, const Hand *h, const GripThing *t, const GripAsk *ask)
     Digits open;
     Trs held = lie(m, h, t, &s, kind, ask, &open);
     if (ask->seat) {
-        Quat q = quat_axis(quat_turn(held.r, s.ways[0]), to_radians(ask->roll)), r = quat_norm(quat_mul(q, held.r));
+        V3 way = quat_turn(held.r, s.ways[0]);
+        float roll = to_radians(ask->roll);
+        if (ask->has_ahead) { V3 u = flat_on(quat_turn(held.r, ask->ahead), way), v = flat_on(h->ahead, way); if (len(u) > 0.1f && len(v) > 0.1f) roll += atan2f(dot(cross(u, v), way), dot(u, v)); }
+        Quat q = quat_axis(way, roll), r = quat_norm(quat_mul(q, held.r));
         V3 c = trs_point(&held, s.at);
         held = (Trs){sub(c, quat_turn(r, s.at)), r, v3(1.f, 1.f, 1.f)};
         if (kind != GRIP_PINCH && kind != GRIP_TRIPOD) held = press(h, t, held, kind);

@@ -169,6 +169,8 @@ static bool one(Mem *mem, Mem *m, Figure *f, const RHoldRecipe *r, const HoldHel
     GripAsk ask = {.roll = (float)r->roll, .flip = r->flip, .has_up = true, .now = trs_at(mul(hand->rest.t, -1.f)), .seat = r->seat};
     if (r->kind.is) { ask.has_kind = true; ask.kind = (GripKind)r->kind.v; }
     if (r->axis.is) { ask.has_axis = true; ask.axis = quat_turn(base.r, v3((float)r->axis.v.c[0], (float)r->axis.v.c[1], (float)r->axis.v.c[2])); }
+    if (r->ahead.is) { ask.has_ahead = true; ask.ahead = quat_turn(base.r, v3((float)r->ahead.v.c[0], (float)r->ahead.v.c[1], (float)r->ahead.v.c[2])); }
+    if (r->trigger.is) { ask.has_trigger = true; ask.trigger = trs_point(&base, v3((float)r->trigger.v.c[0], (float)r->trigger.v.c[1], (float)r->trigger.v.c[2])); }
     ask.up = quat_turn(AT(g, holder).r, holder == joint ? v3(0.f, -1.f, 0.f) : ZWAY);
     const Hold *other = NULL;
     for (size_t i = 0; i < f->holds.n && !other; i++) { const Hold *o = f->holds.p[i]; if (o->has_on && (o->joint == holder || rig_under(f, holder, o->joint))) other = o; }
@@ -373,7 +375,22 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
         for (size_t i = 0, step = n / 24 ? n / 24 : 1; i < n && !lost; i += step) lost = freed(c, h->hand->side, i) < 0.01f && hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f) > 0.03f;
         Doll d;
         const char *why;
-        if (lost && !acted && doll_new(m, f, &d, &why)) for (size_t i = 0; i < n; i++) doll_carry(&d, c->frames.p[i]);
+        if (lost && !acted && doll_new(m, f, &d, &why)) {
+            // Where a hand lets go for a while, to climb, only as much as it has it, and where it does reach it is left as it is.
+            Floats much = {0};
+            SIZED(m, much, n);
+            FILL(much, 1.f);
+            const int64_t wide = c->free.n ? (int64_t)(0.12f * c->fps) + 1 : 0;
+            for (size_t i = 0; i < n && wide; i++) much.p[i] = clamp01f((hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f) - 0.02f) / 0.04f) * (1.f - freed(c, h->hand->side, i));
+            for (size_t i = 0; i < n; i++) {
+                float by = wide ? 0.f : 1.f;
+                for (int64_t q = -wide; wide && q <= wide; q++) by += AT(much, (size_t)within((double)((int64_t)i + q), 0., (double)(n - 1))) / (float)(2 * wide + 1);
+                if (!(by > 0.f)) continue;
+                const Pose was = member_copy(m, c->frames.p[i]);
+                doll_carry(&d, c->frames.p[i]);
+                for (size_t j = 0; j < was.n && by < 1.f; j++) AT(c->frames.p[i], j) = trs_mix(&was.p[j], &AT(c->frames.p[i], j), by);
+            }
+        }
         for (size_t i = 0; i < n; i++) if (freed(c, h->hand->side, i) < 0.5f) nearer(f, h, rest, c->frames.p[i]);
         break;
     }

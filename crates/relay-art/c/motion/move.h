@@ -355,9 +355,26 @@ V3 doll_shoulder(const Doll *d, int k, const DollSet *s, const DollBase *b);
 
 // ---- stance.c: how a body stands ready
 typedef struct { const char *name; DollSet set; float feet[2][3]; const char *fingers[2]; bool aims[2]; } Stance;
-extern const char *const stance_ALL[13];
+extern const char *const stance_ALL[15];                                    // those of guns last: nobody stands so who holds none (show.c)
 Stance stance_of(const char *name, const Doll *d, const char *style);
 void stance_manner(DollSet *s, float feet[2][3], const char *style);
+
+// ---- armed.c: how a gun lies to who holds it (`forge.hold(f, forge.gun(..))`: its bones hang under the socket grip_r, which lies as it does)
+/// What a hand has: `own`: where it is at rest, `in`: that from the wrist, in the model's axes; `socket`: the bone it all hangs on, or NO_BONE; the rest are places of its own: muzzle to -Y, up +Z.
+typedef struct { int k; size_t socket; Trs own, in; V3 muzzle, aim, butt; bool has_butt, is_long; } ArmedGun;
+typedef enum { ARMED_READY, ARMED_AIM, ARMED_RUN } ArmedHow;
+/// Where it is held: from the middle between the shoulders, metres of a person; its muzzle up, to the left, its top over to the left, in degrees; and
+/// how much its end is in the shoulder instead.
+typedef struct { V3 at; float pitch, yaw, roll, seat; } ArmedLie;
+bool armed_of(const Doll *d, ArmedGun *out);
+void armed_hands(const Doll *d, int k, ArmedGun *out);                        // the same of anything else in hand k, or of the empty hand: -Y goes where its blade goes, or the thumb, -Z where its edge does, or the fingers
+ArmedLie armed_pose(const ArmedGun *a, ArmedHow how);
+V3 armed_pocket(V3 joint, Quat chest, int k, float size);
+Quat armed_turned(const ArmedLie *l, Quat yaw);
+Trs armed_lies(const ArmedGun *a, const ArmedLie *l, V3 from, Quat yaw, V3 pocket, float size);
+Trs armed_hand(const Trs *in, const Trs *thing);
+bool armed_other(const Doll *d, const ArmedGun *a, const Trs *thing, const Pose *p, Trs *out);     // p: how its parts are moved, or NULL
+void armed_set(const Doll *d, DollSet *s, const ArmedGun *a, const ArmedLie *l);
 
 // ---- clear.c: hands kept out of the body, and wings.c: what a beast does by itself in every clip
 /// How much of a hand may be moved at a frame; NULL `much`: all of it.

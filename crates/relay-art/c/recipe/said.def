@@ -531,6 +531,26 @@ MANY(RClipRecipes, RClipRecipe)
 MANY(RBlendSamples, RBlendSample)
 TUPLE(RTextBlendSamples, F(Text, a, 0) F(RBlendSamples, b, 0))
 MANY(RTextBlendSamplesList, RTextBlendSamples)
+OPT(RD2Opt, D2)
+// One clip of `moves()`: what it is for, how fast and which way it goes, what a game comes from and goes on to, and where it aims.
+STRUCT(RMove, "Move",
+    F(Text, clip, 0)
+    F(Text, group, 0)
+    F(double, speed, 0)
+    // Degrees to its right, as Unreal has it.
+    F(double, direction, 0)
+    F(Text, from, 0)
+    F(Text, to, 0)
+    // Degrees to its right and up.
+    F(RD2Opt, aim, 0))
+MANY(RMoves, RMove)
+STRUCT(RMoveSet, "MoveSet",
+    F(Text, name, 0)
+    // What is in its hands.
+    F(Text, kind, 0)
+    F(bool, first, 0)
+    F(RMoves, moves, 0))
+MANY(RMoveSets, RMoveSet)
 
 // Something with bones: what `Figure(name)` collected until `done()`, and its clips.
 STRUCT(RFigureRecipe, "FigureRecipe",
@@ -584,6 +604,8 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(RClipRecipes, clips, OUT)
     // Where the clips of a set lie in a blend space (`locomotion()`): the manifest's.
     F(RTextBlendSamplesList, blend, OUT)
+    // The sets that `moves()` gave it, by name: the manifest's.
+    F(RMoveSets, sets, OUT)
     F(RDraft, draft, OUT)
     F(RSpan, span, OUT))
 
@@ -623,7 +645,6 @@ STRUCT(RMade, "Made",
     F(RRealOpt, mass, ANY)
     // The stuff of all of it.
     F(RTextOpt, of, ANY))
-OPT(RD2Opt, D2)
 TUPLE(RTextD3, F(Text, a, 0) F(D3, b, 0))
 MANY(RTextD3s, RTextD3)
 
@@ -1315,7 +1336,9 @@ STRUCT(RHumanRecipe, "HumanRecipe",
     F(RHumanHairOpt, hair, 0)
     F(RTexts, shapes, 0)
     F(RHumanFats, fat, ANY)
-    F(RTexts, without, ANY))
+    F(RTexts, without, ANY)
+    // Made whole, then all but its arms left out: seen through its own eyes.
+    F(bool, arms_alone, ANY))
 TUPLE(RReal6Bool, F(RReal6, a, 0) F(bool, b, 0))
 MANY(RReal6Bools, RReal6Bool)
 MANY(RReal6BoolsList, RReal6Bools)
@@ -1732,6 +1755,10 @@ STRUCT(RHoldRecipe, "HoldRecipe",
     // Where on it, from that bone, in its axes; and the way its handle goes.
     F(RD3Opt, at, 0)
     F(RD3Opt, axis, 0)
+    // Which way of it goes where the fingers point, whatever its shape; roll is from there.
+    F(RD3Opt, ahead, ANY)
+    // Where on it the first finger goes that does not hold: a trigger.
+    F(RD3Opt, trigger, ANY)
     F(RGripKindOpt, kind, 0)
     F(double, roll, 0)
     F(bool, flip, 0)
@@ -1744,6 +1771,7 @@ FIELDS(RActKey,
     F(Text, bone, 0)
     F(RKeyAts, keys, 0)
     F(bool, add, 0))
+MANY(RActKeys, RActKey)
 TUPLE(RRealReal, F(double, a, 0) F(double, b, 0))
 MANY(RRealReals, RRealReal)
 FIELDS(RActFace,
@@ -1800,6 +1828,16 @@ BOX(RRoamBox, RRoam)
 BOX(RPolishBox, RPolish)
 BOX(RFaceActBox, RFaceAct)
 BOX(RGrabBox, RGrab)
+// How far its hips come down, in metres, from when to when; `in`: it comes down in that time and is not there from the first. `turn`: the hips
+// turned under a chest that stays, in degrees to its left.
+STRUCT(RLow, "Low",
+    F(double, by, 0)
+    F(double, turn, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    F(double, fade, 0)
+    F(bool, in, 0))
+BOX(RWieldBox, RWield)
 FIELDS(RActTouch,
     F(RTexts, parts, 0)
     F(double, start, 0)
@@ -1850,7 +1888,9 @@ FIELDS(RActSpeed,
     F(double, by, 0))
 FIELDS(RActTrim,
     F(double, start, 0)
-    F(double, end, 0))
+    F(double, end, 0)
+    // Shares of how long it is, not seconds.
+    F(bool, share, ANY))
 FIELDS(RActRootMotion,
     F(bool, turn, 0))
 FIELDS(RActInPlace,
@@ -1933,7 +1973,11 @@ ENUM(RAct, "Act", LOWER,
     // What must be true of the finished clip: it moves nothing, and is checked with the rest.
     V(ACT_EXPECT, "Expect", RExpect, expect)
     // Handed over to weight: a blow, a fall, a stagger.
-    V(ACT_RAGDOLL, "Ragdoll", RRagdoll, ragdoll))
+    V(ACT_RAGDOLL, "Ragdoll", RRagdoll, ragdoll)
+    // What its hands do with what is in them: aimed, fired, filled again (c/moves; no Rust has it).
+    V(ACT_WIELD, "Wield", RWieldBox, wield)
+    // Lower in its knees, whatever it does (c/moves/low.c).
+    V(ACT_LOW, "Low", RLow, low))
 
 // A span that a key does not see.
 WRAP(RNoSpan, "NoSpan", F(RSpan, a, 0))
@@ -2508,6 +2552,25 @@ STRUCT(RGrab, "Grab",
     F(RRealD3D3Opts, to, 0)
     F(double, much, 0))
 OPT(RTextsOpt, RTexts)
+
+// c/moves/wield.c
+// One thing hands do with a weapon, as `c.wield()` tells it.
+STRUCT(RWield, "Wield",
+    F(Text, what, 0)
+    // Held as when ready, or as aimed, while it is done.
+    F(Text, pose, 0)
+    // Through its own eyes: the body still, the arms before a camera.
+    F(bool, first, 0)
+    F(RRealOpt, seconds, 0)
+    F(double, power, 0)
+    // Where it looks and aims, degrees to its left and up.
+    F(D2, look, 0)
+    // How the rest of it stands, where nothing else moves it; empty: as suits what it holds.
+    F(Text, stance, ANY)
+    // The kind of gun it has, and how the parts of that move of themselves, for so long.
+    F(Text, weapon, 0)
+    F(RActKeys, keys, 0)
+    F(double, gun_long, 0))
 
 // src/recipe.rs
 STRUCT(RWalk, "Walk",
