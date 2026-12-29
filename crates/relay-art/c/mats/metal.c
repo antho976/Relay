@@ -72,16 +72,18 @@ static RLayers metal(Mem *m, const MatsLook *l, const Kept *kept) {
             double body = (double)(bleeds > 0.40);
             // The stain is a breath on the metal; only close round the swarm has it a body, and that is no metal at all: half of each would be
             // copper.
-            ADD(v, .color = ONE(d3(0.50, 0.32, 0.20)), .mask = MAYBE(BY(STEPS(round, 0., 0.7), 0.80 * bleeds)), .multiply = true);
-            // Dark before it is dull: steel's own colour with no metal in it is a pale line round every spot.
-            // All of it or none: a seventh part of rust over steel was a pale flake stuck on.
+            ADD(v, .color = ONE(d3(0.50, 0.32, 0.20)), .mask = MAYBE(BY(STEPS(round, 0., 0.7), (body > 0. ? 0.50 : 0.80) * bleeds)), .multiply = true);
+            // It begins where water stays and in the pits, as freckles that run together: a crust in the middle of a swarm, single specks round it, no patch
+            // with one tone and a cut edge. Dark before it is dull: steel's own colour with no metal in it is a pale line round every spot.
             if (body > 0.) {
-                ADD(v, .color = ONE(made_hex("#2e1b13")), .mask = MAYBE(STEPS(round, 0.99 - 0.54 * bleeds, 1.04 - 0.54 * bleeds)));
-            }
-            if (body > 0.) {
-                ADD(v, .color = RAMP(CLOUD(0.0045, 0.74, 0., 69), made_hex("#22140f"), made_hex("#3b2218"), made_hex("#573321")),
-                    .rough = MAYBE(NUM(0.86)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(-3e-5)), .mask = MAYBE(STEPS(round, 1.04 - 0.54 * bleeds,
-                    1.09 - 0.54 * bleeds)));
+                RField place = PLUS(PLUS(PLUS(PLUS(CLOUD(0.05, 0.60, 0.3, 15), BY(LOW, 0.50)), BY(PLUS(CLOUD(0.0062, 0.70, 0.2, 68), NUM(-0.5)), 0.42)), BY(PLUS(CLOUD(0.0021, 0.72, 0., 70), NUM(-0.5)), 0.30)),
+                    BY(EDGE(0.004), -0.10 * wear));
+                double cut = 1.24 - 0.54 * bleeds;
+                RField deep = STEPS(place, cut, cut + 0.30);
+                ADD(v, .color = ONE(d3(0.42, 0.27, 0.17)), .mask = MAYBE(STEPS(place, cut - 0.10, cut - 0.01)), .multiply = true);
+                ADD(v, .color = RAMP(PLUS(BY(deep, 0.75), BY(PLUS(CLOUD(0.0032, 0.74, 0., 69), NUM(-0.3)), 0.62)), made_hex("#7d4727"), made_hex("#5f351f"), made_hex("#432619"), made_hex("#2a1912"), made_hex("#1d120e")),
+                    .rough = MAYBE(PLUS(BY(CLOUD(0.0032, 0.74, 0., 69), 0.14), NUM(0.78))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(deep, 6e-5), BY(CLOUD(0.0021, 0.72, 0., 70), 3e-5))),
+                    .mask = MAYBE(STEPS(place, cut, cut + 0.045)));
             }
         }
         ADD(v, .color = ONE(d3(0.030, 0.021, 0.016)), .mask = MAYBE(BY(TIMES(swarm, STEPS(spots, 0.54, 0.70)), 0.85)), .multiply = true);

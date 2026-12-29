@@ -1,10 +1,14 @@
 // The ready materials by themselves, with no Rust round them, for the checkers:
 //   test all          every name, kind, weave and stuff under paint, as it is and with looks made up; what they are, in one number
 //   test fuzz <n>     n looks of any numbers and any words: coats, or none; never a crash
+//   test seen         what the ten worst were seen to be wrong in, 0.3 m off (c/cloud/6.md), as far as their coats tell it
 // run: all
+// run: seen
 // run: fuzz 3000
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "mats/mats.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -84,7 +88,78 @@ static uint64_t words(uint32_t *s, uint32_t times, bool bad) {
     return h;
 }
 
+// ---- seen
+static Text said_of(Mem *m, const RLayers *v, size_t from, size_t to) { RLayers some = {.p = v->p + from, .n = to - from, .cap = to - from}; return recipe_debug(m, recipe_way_RLayers(), &some); }
+static bool has(Text t, const char *w) { return memmem(t.p, t.n, w, strlen(w)); }
+/// The largest feature of the finest pattern in these words, metres.
+static double finest(Text t) {
+    double least_ = 1e9;
+    static const char KEY[] = ", size: ";
+    for (const char *p = t.p, *end = t.p + t.n; (p = memmem(p, (size_t)(end - p), KEY, sizeof KEY - 1)); ) { p += sizeof KEY - 1; least_ = least(least_, strtod(p, NULL)); }
+    return least_;
+}
+/// A red or brown that is no metal, as rust is: light enough to be seen, and its blue less than half its red.
+static bool rusty(const RLayer *x) {
+    if (x->multiply || !x->color || !x->metal || x->metal->is != FIELD_NUM || x->metal->num != 0.) return false;
+    const D3 *c = x->color->is == PAINT_ONE ? &x->color->one : x->color->is == PAINT_RAMP ? x->color->ramp.b.p : NULL;
+    for (size_t i = 0, n = x->color->is == PAINT_ONE ? 1 : c ? x->color->ramp.b.n : 0; i < n; i++) if (c[i].c[0] > 0.012 && c[i].c[0] > 2.3 * c[i].c[2]) return true;
+    return false;
+}
+static int wrong_ones;
+static void want(bool right, const char *name, const char *what) { if (!right) { printf("%s: %s\n", name, what); wrong_ones++; } }
+static void seen(void) {
+    Mem m;
+    mem_open(&m);
+    MatsLook usual = mats_usual(), old = usual;
+    old.wear = old.dirt = old.age = 0.9;
+#define COATS(name, look) ({ RLayers v_ = {0}; if (!mats_paint(&m, recipe_words(name), look, &v_)) { puts("no such stuff"); exit(1); } v_; })
+#define SAID(v) said_of(&m, &(v), 0, (v).n)
+    static const char *const SOUND[] = {"aluminium", "aluminum", "titanium", "silver", "chrome", "tin", "lead"};
+    for (size_t i = 0; i < sizeof SOUND / sizeof *SOUND; i++) for (int k = 0; k < 2; k++) {
+        RLayers v = COATS(SOUND[i], k ? &old : &usual);
+        bool bad = false;
+        for (size_t j = 0; j < v.n; j++) bad |= rusty(&v.p[j]);
+        want(!bad, SOUND[i], "it rusts");
+    }
+    static const char *const STEEL[] = {"brushed", "plate"};
+    for (int i = 0; i < 2; i++) {
+        MatsLook l = usual;
+        l.kind = (RTextOpt){true, recipe_words(STEEL[i])};
+        RLayers v = COATS("steel", &l);
+        double fine = 1e9;
+        for (size_t j = 0; j < v.n; j++) if (rusty(&v.p[j]) && v.p[j].color->is == PAINT_RAMP) fine = least(fine, finest(said_of(&m, &v, j, j + 1)));
+        want(fine < 0.003, STEEL[i], "its rust is patches with a smooth edge and nothing finer in them");
+    }
+    RLayers v = COATS("bread", &usual);
+    want(!has(SAID(v), "kind: Ridge"), "bread", "veins, as marble has them");
+    v = COATS("lava", &usual);
+    double fine = 1e9;
+    for (size_t j = 0; j < v.n; j++) if (v.p[j].glow) fine = least(fine, finest(said_of(&m, &v, j, j + 1)));
+    want(fine < 0.01, "lava", "the edge of a crack is as smooth as a tube");
+    v = COATS("crystal", &usual);
+    want(has(SAID(v), "kind: Facets"), "crystal", "clouds and no planes");
+    v = COATS("cork", &usual);
+    bool grown = false;
+    for (size_t j = 0; j < v.n; j++) grown |= v.p[j].grain.is && v.p[j].grain.v.a == mats_tile(&m, T("moss"));
+    want(!grown, "cork", "moss grows on it");
+    want(has(SAID(v), "kind: Crystals"), "cork", "it is not pressed of grains");
+    v = COATS("asphalt", &usual);
+    want(has(SAID(v), "kind: Cells"), "asphalt", "no stones in it");
+    static const char *const BARE[] = {"masonry", "sand", "dripstone"};
+    for (size_t i = 0; i < sizeof BARE / sizeof *BARE; i++) { v = COATS(BARE[i], &usual); want(v.p[0].grain.is && v.p[0].grain.v.a, BARE[i], "no fine tile: its last millimetre is noise"); }
+    // The palest coat is the hide showing through.
+    v = COATS("leather", &usual);
+    size_t palest = 0;
+    double light = 0.;
+    for (size_t j = 0; j < v.n; j++) if (v.p[j].color && v.p[j].color->is == PAINT_RAMP) { D3 c = AT(v.p[j].color->ramp.b, v.p[j].color->ramp.b.n - 1); if (c.c[1] > light) { light = c.c[1]; palest = j; } }
+    want(has(said_of(&m, &v, palest, palest + 1), "size: 0.095"), "leather", "every edge is worn alike, from end to end");
+    mem_close(&m);
+    if (wrong_ones) exit(1);
+    puts("seen: 10 stuffs as they were mended");
+}
+
 int main(int n, char **a) {
+    if (n > 1 && !strcmp(a[1], "seen")) { seen(); return 0; }
     uint32_t none = 0, s = 7;
     uint64_t sum = 1;
     MatsLook usual = mats_usual();

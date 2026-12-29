@@ -68,7 +68,7 @@ static RLayers bread_(Mem *m, const MatsLook *l, Text name) {
         .multiply = true);
     // Flour from the board: dust that lies in the hollows of what faces up, grain by grain.
     ADD(v, .color = ONE(made_hex("#e4dac8")), .rough = MAYBE(NUM(0.97)), .mask = MAYBE(BY(TIMES(TIMES(up, STEPS(CLOUD(0.12, 0.55, 0.3, 628), 0.46, 0.78)),
-        STEPS(PLUS(CLOUD(0.0022, 0.74, 0., 638), BY(SUNK(0.008, 4e-4), 0.25)), 0.50, 0.80)), 0.20 + 0.55 * dirt)));
+        STEPS(PLUS(CLOUD(0.0026, 0.80, 0.2, 638), BY(SUNK(0.008, 4e-4), 0.25)), 0.44, 0.96)), 0.14 + 0.62 * dirt)));
     return v;
 }
 
