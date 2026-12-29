@@ -874,8 +874,9 @@ static bool bad(const BrokenWhole *w, const BrokenSpot *s) {
     if (s->kind == BROKEN_DRAWN && both(w, s->face)) return s->cm2 >= MUCH && s->times > 2.f * DRAWN;
     return s->cm2 >= MUCH;
 }
-/// The back of a face is seen: whether the eye looks in through an opening, and at which rim, or the face is turned round. Of a body as it stands.
-typedef enum { INTO_UNKNOWN, INTO_OPENING, INTO_TURNED } Into;
+/// The back of a face is seen: whether the eye looks in through an opening, and at which rim, or the face is turned round, or its piece has no opening at all: a skin that goes
+/// through itself. Of a body as it stands.
+typedef enum { INTO_UNKNOWN, INTO_OPENING, INTO_TURNED, INTO_CROSSED } Into;
 static Into seen_into(const BrokenWhole *w, const BrokenSpot *s, V3 *rim) {
     if (s->view >= BROKEN_VIEWS) return INTO_UNKNOWN;
     Mem own;
@@ -904,7 +905,25 @@ static Into seen_into(const BrokenWhole *w, const BrokenSpot *s, V3 *rim) {
     const Bvh all = tree_of(&own, at, w->tris, 1);
     Hit h;
     const bool shut = bvh_ray(&all, add(mid, mul(front, 1e-3f * size)), front, 2.f * size, &h);
-    const Into o = shut && h.t > 0.1f * size && near > 0.02f * size ? INTO_TURNED : near < (shut ? 0.02f : 0.15f) * size ? INTO_OPENING : INTO_UNKNOWN;
+    // The piece it is of, by its points: whether an edge of it is open.
+    Ids up = {0};
+    SIZED(&own, up, at.n);
+    for (size_t i = 0; i < at.n; i++) up.p[i] = (uint32_t)i;
+    for (size_t t = 0; t < w->tris.n; t++) { join(up, w->tris.p[t].v[0], w->tris.p[t].v[1]); join(up, w->tris.p[t].v[1], w->tris.p[t].v[2]); }
+    const uint32_t piece = root(up, w->tris.p[s->face].v[0]);
+    bool open = false;
+    for (size_t i = 0, j; i < sides.n && !open; i = j) {
+        for (j = i + 1; j < sides.n && sides.p[j].key == sides.p[i].key;) j++;
+        const Tri t = w->tris.p[sides.p[i].v];
+        if (root(up, t.v[0]) != piece) continue;
+        // Two faces of one skin run their edge each the other way.
+        int runs = 0;
+        for (size_t q = i; q < j; q++) { const Tri x = w->tris.p[sides.p[q].v]; for (int k = 0; k < 3; k++) if (side_key(x.v[k], x.v[(k + 1) % 3]) == sides.p[i].key) runs += x.v[k] < x.v[(k + 1) % 3] ? 1 : -1; }
+        open = runs != 0;
+    }
+    double volume = 0.;
+    for (size_t t = 0; t < w->tris.n; t++) if (root(up, w->tris.p[t].v[0]) == piece) { const Tri3 x = tri_at(at, w->tris.p[t]); volume += ddot(wide(sub(x.p[0], mid)), dcross(wide(sub(x.p[1], mid)), wide(sub(x.p[2], mid)))); }
+    const Into o = !open && volume > 0. ? INTO_CROSSED : shut && h.t > 0.1f * size && near > 0.02f * size ? INTO_TURNED : near < (shut ? 0.02f : 0.15f) * size ? INTO_OPENING : INTO_UNKNOWN;
     mem_close(&own);
     return o;
 }
@@ -924,7 +943,7 @@ static const char *hider_of(const BrokenWhole *w, size_t face) {
     return "";
 }
 /// The finding, with where, when, seen from where, why, and what to do.
-RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, const Clip *c, size_t poses) {
+static RigFinding finding_of(Mem *m, const BrokenWhole *w, const BrokenSpot *s, const char *also, const Clip *c, size_t poses) {
     const Figure *f = w->f;
     size_t b = most_of(&AT(f->skin, AT(w->tris, s->face).v[0])), cover = first_of(w, s->layer);
     const char *name = broken_name(w, s->face), *bone = b < f->joints.n ? f->joints.p[b].name : "", *over = cover != NO_BONE ? broken_name(w, cover) : NULL;
@@ -957,12 +976,13 @@ RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, con
         case BROKEN_FOLDED: what = rig_words(m, "%s lies folded in blades, %s", name, cm2); fix = skin ? advice_skin(m, twisted, "more tris=, ") : "the cloth lies crumpled into itself: less wide= or long=, fewer things under it, or a smaller step="; break;
         case BROKEN_BACK:
             into = c ? INTO_UNKNOWN : seen_into(w, s, &rim);
-            what = rig_words(m, into == INTO_TURNED ? "faces of %s are turned round, their back is seen, %s" : into == INTO_OPENING ? "through an opening of %s one sees the back of a wall, %s" : "one sees into %s, its wrong side out or a hole in it, %s", name, cm2);
+            what = rig_words(m, into == INTO_TURNED ? "faces of %s are turned round, their back is seen, %s" : into == INTO_OPENING ? "through an opening of %s one sees the back of a wall, %s" : into == INTO_CROSSED ? "one sees into %s though none of it is open there: its skin goes through itself, %s" : "one sees into %s, its wrong side out or a hole in it, %s", name, cm2);
             by = w->f->joints.n < 2 ? NULL : hider_of(w, s->face);
             fix = by && by[0] ? rig_words(m, "%s covers it and left out what lay under it there: hide=False where %s is put on, or a longer one", by, by)
                 : skin ? "nothing was left out of it there, so hide= does not help: more room or length in what lies over it, or bend that joint less" : how == ON_SKIRT || how == ON_SWINGS ? advice_torn(m, how, twisted) : "it is turned inside out there or crosses itself: more ease=, less in its way, or bend that joint less";
             if (skin && w->f->joints.n < 2) fix = "it is turned inside out there, or its wall has a hole or no inside: thicken(), mend()";
             if (into == INTO_TURNED) fix = "turn the order of the corners of those faces, or mend(); a piece mirrored by hand has all of them round";
+            if (into == INTO_CROSSED) fix = "where two walls meet at a line, as at the foot of a ridge, keep them apart, or make them one: a.join(b), .remesh()";
             if (into == INTO_OPENING) fix = rig_words(m, "a slit or a mouth that is meant is no fault, but give such a wall an inside (thicken(), a lining); else close the gap whose rim is at (%.3f, %.3f, %.3f)", (double)rim.c[0], (double)rim.c[1], (double)rim.c[2]);
             break;
         case BROKEN_CROSSED: what = rig_words(m, "a fold of %s goes through the next one, %s of its inside seen", name, cm2); fix = advice_torn(m, how, twisted); break;
@@ -978,10 +998,12 @@ RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, con
     bool still = s->kind == BROKEN_LOOSE || s->kind == BROKEN_END || s->kind == BROKEN_LIMB, seen = s->view < BROKEN_VIEWS;
     RigFinding o = {.check = s->kind == BROKEN_THROUGH ? "shows" : s->kind == BROKEN_LOOSE || s->kind == BROKEN_END ? "loose" : "torn", .error = bad(w, s), .fix = fix};
     o.message = still ? rig_words(m, "%s, %s", what, place_) : rig_words(m, "%s, %s, %s%s%s%s", what, place_, when, poses > 1 && s->often * 2 >= poses ? ", and most of the time" : "", seen ? ", seen from " : "", seen ? FROM[s->view].name : "");
+    o.message = rig_words(m, "%s%s", o.message, also);
     const char *of[3] = {over ? over : "", name, bone};
     for (int i = 0; i < 3; i++) if (of[i][0] && (!o.of.n || strcmp(o.of.p[o.of.n - 1], of[i]))) PUSH(m, o.of, of[i]);
     return o;
 }
+RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, const Clip *c, size_t poses) { return finding_of(m, w, s, "", c, poses); }
 static V3 corner_of(const BrokenWhole *w, size_t t) { return w->f->mesh.at.p[w->tris.p[t].v[0]]; }
 static bool near_of(const BrokenWhole *w, const BrokenSpot *a, const BrokenSpot *b) { return a->kind == b->kind && a->layer == b->layer && w->part.p[a->face] == w->part.p[b->face] && len(sub(corner_of(w, a->face), corner_of(w, b->face))) < 0.12f * w->k; }
 static void most_first(BrokenSpots *l) { for (size_t i = 1; i < l->n; i++) { BrokenSpot x = l->p[i]; size_t j = i; for (; j && rank(l->p[j - 1].cm2) < rank(x.cm2); j--) l->p[j] = l->p[j - 1]; l->p[j] = x; } }
@@ -1038,7 +1060,25 @@ static RigFindings told(Mem *m, const BrokenWhole *w, const Clip *c, unsigned th
         if (j == have.n) PUSH(&own, have, s);
     }
     RigFindings o = {0};
-    for (size_t i = 0; i < have.n && i < TOLD; i++) PUSH(m, o, broken_finding(m, w, &have.p[i], c, poses));
+    for (size_t i = 0; i < have.n && i < TOLD; i++) {
+        // Where else one sees into a thing that stands: each place, for one mended hides the next.
+        const char *also = "";
+        V3 far_[4];
+        size_t places_ = 0;
+        for (size_t k = 0; !c && w->f->joints.n < 2 && have.p[i].kind == BROKEN_BACK && k < all.n && places_ < 4; k++) {
+            const BrokenSpot *x = &all.p[k];
+            if (x->kind != BROKEN_BACK || w->part.p[x->face] != w->part.p[have.p[i].face] || x->view >= BROKEN_VIEWS || !(x->cm2 >= LEAST) || x->cm2 * w->k * w->k < 0.1f || (x->face == have.p[i].face && x->view == have.p[i].view)) continue;
+            // The same place from another side is no other place.
+            const V3 p = corner_of(w, x->face);
+            bool same = len(sub(p, corner_of(w, have.p[i].face))) < 0.5f * w->k;
+            for (size_t q = 0; q < places_; q++) same |= len(sub(p, SPOT(far_, q))) < 0.5f * w->k;
+            if (same) continue;
+            SPOT(far_, places_) = p;
+            also = rig_words(m, "%s; also %.2g cm2 at (%.3f, %.3f, %.3f), seen from %s", also, (double)(x->cm2 / FROM[x->view].counts * w->k * w->k), (double)p.c[0], (double)p.c[1], (double)p.c[2], FROM[x->view].name);
+            places_++;
+        }
+        PUSH(m, o, finding_of(m, w, &have.p[i], also, c, poses));
+    }
     mem_close(&own);
     return o;
 }

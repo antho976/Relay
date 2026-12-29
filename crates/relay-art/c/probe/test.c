@@ -291,6 +291,41 @@ static void again(unsigned threads) {
         PUSH(m, l, p);
         put(m, up ? "a ring, its upper rim first" : "a ring, its lower rim first", &l, NULL, "hole", v3(0.f, 0.f, .1f), .01f, threads);
     }
+    // A bell open below, a hole in its side, and three bosses whose feet stand open on it: the hole comes first, the feet are no holes. Without the hole nothing is wrong.
+    for (int k = 0; k < 2; k++) {
+        enum { ROUND = 48, HIGH = 16 };
+        Parts l = {0};
+        Part p = {.name = "bell"};
+        for (int j = 0; j <= HIGH; j++) for (int i = 0; i < ROUND; i++) {
+            const float a = 6.2831853f * (float)i / (float)ROUND, b = .02f + (float)j / (float)HIGH * 1.9f;
+            point(m, &p, v3(.2f * sinf(b) * cosf(a), .2f * sinf(b) * sinf(a), .3f + .2f * cosf(b)), (float)i / (float)ROUND, (float)j / (float)HIGH);
+        }
+        for (uint32_t j = 0; j < HIGH; j++) for (uint32_t i = 0; i < ROUND; i++) {
+            const uint32_t q = j * ROUND, r = q + ROUND, n = (i + 1) % ROUND;
+            if (!k && j > 6 && j < 9 && i > 10 && i < 14) continue;
+            face(m, &p, q + i, r + i, r + n); face(m, &p, q + i, r + n, q + n);
+        }
+        point(m, &p, v3(0.f, 0.f, .5f), .5f, .5f);
+        for (uint32_t i = 0; i < ROUND; i++) face(m, &p, (HIGH + 1) * ROUND, i, (i + 1) % ROUND);
+        for (int b = 0; b < 3; b++) {
+            const float a = 3.f + (float)b;
+            const V3 out = v3(cosf(a), sinf(a), 0.f), side = v3(-sinf(a), cosf(a), 0.f), mid = add(v3(0.f, 0.f, .3f), mul(out, .2f));
+            const uint32_t first = (uint32_t)p.at.n;
+            for (int i = 0; i < 12; i++) { const float c = 6.2831853f * (float)i / 12.f; point(m, &p, add(mid, add(mul(side, .01f * cosf(c)), v3(0.f, 0.f, .01f * sinf(c)))), .1f, .1f); }
+            point(m, &p, add(mid, mul(out, .02f)), .1f, .1f);
+            for (uint32_t i = 0; i < 12; i++) face(m, &p, first + i, first + (i + 1) % 12, first + 12);
+        }
+        // Its clapper hangs lower: a rim that lies on the ground is told of nowhere.
+        ball(m, &p, v3(0.f, 0.f, .1f), .05f);
+        PUSH(m, l, p);
+        const Bytes f = written(m, &l, NULL, false, NULL);
+        Told t = {0};
+        const char *no = told(m, &f, threads, &t);
+        const ProbeFind *h = no ? NULL : found(&t, "hole");
+        printf("a bell%s: %s\n", k ? "" : " with a hole", h ? h->message : "nothing");
+        hold(h && h->quiet == (k == 1) && strstr(h->message, "own open end below") && strstr(h->message, "3 small parts") && (k ? !strncmp(h->message, "no hole", 7) : !strncmp(h->message, "a hole ", 7)), "what is a bell's own is told as a hole of it");
+        if (h && !k) hold(h->at.n == 2 && h->at.p[0].at.c[0] < .1f && h->at.p[0].at.c[1] > .1f, "the hole is not its first place");
+    }
     // One hollow ball among thousands of rivets: its inner wall is right as it is.
     { Parts l = {0}; Part p = {.name = "a"};
       ball(m, &p, v3(0.f, 0.f, .3f), .3f);

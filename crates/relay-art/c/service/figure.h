@@ -34,6 +34,7 @@ bool service_figure(FigureCall *k, const char *rel, const char *name, const FigW
 Tree *service_figure_said(FigureCall *k, const struct Figure *f, bool tree);
 /// A file (.glb, .fbx) in the same lines. NULL without `wrong` when it is one still thing: a .glb with neither bones nor clips.
 Tree *service_file_said(FigureCall *k, const char *rel);
+Tree *service_file_torn(FigureCall *k, const char *rel);        // of a thing without bones: where one sees into it, as rig says it
 /// What a clip tells a game, a list; NULL for nothing.
 Tree *service_events(Mem *m, const struct Figure *f, size_t clip);
 
