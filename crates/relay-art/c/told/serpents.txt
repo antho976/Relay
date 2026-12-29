@@ -15,7 +15,7 @@ f.row(name, path, bones=8, r, parent, mat, melt, up, tris)  bones name_01, name_
   melt=.04: grown into the body's skin (a tail). mat="Rubber": a skin of its own. Neither: bones alone, and f.add(solid, mat, bone="tail_*") bends along them
 c.serpent(act, row, to, path, speed, seconds, much=1, hold, high, far, r, axis, turns, travel, start, end, fade, seed)  any row; row="tail"
   round and round: slide (its body goes the way its head went; speed), crawl (a worm's), idle, coil (much=1.5 rattles), rear (high; a cobra's hood), sway, hop (slime; speed, high)
-  once: slide(path=[..]), strike(to=; no farther than a third of its length), dead, rise and breach (sandworm; high, far), bite, reach(to=), wrap(to=, r=, axis=, turns=) round a post, curl(turns=), slam(to=); slime: lunge(to=), melt
+  once: slide(path=[..]), strike(to=; a third of its length off at most), dead, rise and breach (sandworm; high, far), bite, reach(to=), wrap(to=, r=, axis=, turns=) round a post, curl(turns=), slam(to=); slime: lunge(to=), melt
   One after another on the same bones; another row, or start=, end=, is laid over. strike, slam, lunge mark an event. to: a place, or a bone. travel=True: the root goes too
 A kraken: for i in range(8): f.serpent("tentacle", name="arm_%d" % i, parent="body", tris=4000, path=[..]); c.serpent("sway", row="arm_%d" % i, seed=i) for each.
 Bones: body_01 (tail) .. head jaw tongue_01 fang_l; lip_1 .. of a sandworm; slime body_01 .. body_03, side_1 .. side_6.

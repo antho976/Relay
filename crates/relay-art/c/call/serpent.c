@@ -55,7 +55,7 @@ static bool named(Star *s, Text n, const char *what) {
     if (!good) star_fail(s, "%s is what its bones are called after, \"tail\": letters, digits and _, not %q", what, n);
     return good;
 }
-static uint32_t tris(Bound *b, uint32_t usual) { return (uint32_t)forged_within(b, "tris", (double)usual, 60., 400000.); }
+static uint32_t tris(Bound *b, uint32_t usual) { return (uint32_t)within(forged_within(b, "tris", (double)usual, 60., 400000.), 60., 400000.); }        // refused, it is told all the same
 static void pieces(Star *s, RFigureRecipe *f, const RSerpent *r, RTextOpt mat, RSpan at) {
     for (uint32_t i = 0; i < SERPENT_PIECES; i++) {
         const char *stuff = serpent_stuff(r, i); RWorn w = {.bone = {true, recipe_words("auto")}};
@@ -104,6 +104,9 @@ void call_serpent(RFigureRecipe *f, Bound *b, RSpan at) {
     if (has(b, "parent")) parent = maybe_text(b, "parent");
     if (BAD || !boned(s, f, &r, parent, at, "serpent()")) return;
     pieces(s, f, &r, maybe_text(b, "mat"), at);
+    // Of many arms the suckers alone are as many pieces as the farthest lod has room for, and the arms went: such a one has two.
+    size_t arms = 0; for (size_t i = 0; i < f->parts.n; i++) { const RSerpentPiece *p = serpent_of(&f->parts.p[i].part.shape); arms += p && p->piece == SERPENT_SUCKERS; }
+    if (arms == 3 && f->done && f->done->lods.n == 3 && f->done->lods.p[2] == 0.08) f->done->lods.n = 2;
     if (!f->done && f->parts.n && !f->human && !f->beast) { RFinish o = {.ao = 0.1, .sharp = 60.}; ADD(o.lods, 0.5); ADD(o.lods, 0.22); ADD(o.lods, 0.08); f->done = NEW(RFinish, o); }
 }
 void call_row(RFigureRecipe *f, Bound *b, RSpan at) {
