@@ -79,7 +79,7 @@ vec2 place_of(vec3 v) {
 	return clamp(e * 0.5 + 0.5, 0.0, 1.0) * float(views - 1);
 }
 
-void look(vec2 at, float much, vec3 from, vec3 dir, vec3 to, vec2 dx, vec2 dy, inout vec4 color, inout vec3 n, inout vec4 orm, inout vec3 glow, inout float all) {
+void look(vec2 at, float much, vec3 from, vec3 dir, vec3 to, vec2 dx, vec2 dy, inout vec4 color, inout vec3 n, inout vec4 orm, inout vec3 glow, inout vec4 sure, inout float surest) {
 	vec3 way = way_of(at), right, up;
 	ways(way, right, up);
 	float slant = min(dot(dir, way), -0.05), high = 0.0;
@@ -101,16 +101,27 @@ void look(vec2 at, float much, vec3 from, vec3 dir, vec3 to, vec2 dx, vec2 dy, i
 	t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
 	vec4 o = textureGrad(orm_texture, on, dx, dy);
 	// Where its own depth is not the one it was looked up by, the ray went past an edge: that picture knows less of it.
-	float more = (o.a * 2.0 - 1.0) * reach - high, off = more / (reach * 0.04);
-	much /= 1.0 + off * off;
+	float more = (o.a * 2.0 - 1.0) * reach - high, side = dot(dir, way), off = more * sqrt(max(1.0 - side * side, 0.0)) / (reach * 0.016);
 	// How far out it lies on the way to the eye, not on this picture's own.
-	o.a = dot(p + way * more, to);
-	all += much;
-	float w = much * c.a;
+	vec3 there = p + way * more;
+	o.a = dot(there, to);
+	float w = much * c.a / (1.0 + off * off);
+	if (w > surest) {
+		surest = w;
+		sure = vec4(there, 1.0 / (1.0 + off * off));
+	}
 	color += vec4(c.rgb * w, w);
 	n += (right * t.x + up * t.y + way * t.z) * w;
 	orm += o * w;
 	glow += textureGrad(emission_texture, on, dx, dy).rgb * w;
+}
+
+// How much of it a picture has at a place of the thing.
+float has(vec2 at, vec3 p, vec2 dx, vec2 dy) {
+	vec3 way = way_of(at), right, up;
+	ways(way, right, up);
+	vec2 uv = vec2(0.5 + 0.5 * dot(p, right) / reach, 0.5 - 0.5 * dot(p, up) / reach);
+	return textureGrad(albedo_texture, (at + clamp(uv, 0.002, 0.998)) * cell, dx, dy).a;
 }
 
 void fragment() {
@@ -123,13 +134,20 @@ void fragment() {
 	vec2 dx = vec2(length(dFdx(spot)), 0.0) / (2.0 * reach) * cell, dy = vec2(0.0, length(dFdy(spot))) / (2.0 * reach) * cell;
 	vec4 color = vec4(0.0), orm = vec4(0.0);
 	vec3 n = vec3(0.0), glow = vec3(0.0);
-	float all = 0.0;
-	look(first, much.x, eye, dir, to, dx, dy, color, n, orm, glow, all);
-	look(first + (in_.x > in_.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)), much.y, eye, dir, to, dx, dy, color, n, orm, glow, all);
-	look(first + vec2(1.0), much.z, eye, dir, to, dx, dy, color, n, orm, glow, all);
+	// Where the picture that is surest finds it, from the middle, and how sure that is.
+	vec4 sure = vec4(0.0);
+	float surest = 0.004;
+	vec2 second = first + (in_.x > in_.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+	look(first, much.x, eye, dir, to, dx, dy, color, n, orm, glow, sure, surest);
+	look(second, much.y, eye, dir, to, dx, dy, color, n, orm, glow, sure, surest);
+	look(first + vec2(1.0), much.z, eye, dir, to, dx, dy, color, n, orm, glow, sure, surest);
 	float a = max(color.a, 1e-4);
 	ALBEDO = color.rgb / a;
-	ALPHA = color.a / max(all, 1e-4);
+	// What is there is there from all sides: where one picture has nothing at that place, the others only seemed to meet something.
+	ALPHA = 0.0;
+	if (surest > 0.004) {
+		ALPHA = (much.x * has(first, sure.xyz, dx, dy) + much.y * has(second, sure.xyz, dx, dy) + much.z * has(first + vec2(1.0), sure.xyz, dx, dy)) * min(3.0 * sure.w, 1.0);
+	}
 	ALPHA_SCISSOR_THRESHOLD = cut;
 	orm /= a;
 	AO = orm.r;

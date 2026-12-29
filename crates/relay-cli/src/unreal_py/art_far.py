@@ -28,7 +28,9 @@ FAR_SEEN = """struct FRelayFar
     float3 Mid;
     float4 Color, Orm;
     float3 N, Light;
-    float Sum;
+    // Where the picture that is surest finds it, from the middle, and how sure that is.
+    float4 Sure;
+    float Surest;
     void Ways(float3 Way, out float3 Right, out float3 Up)
     {
         Right = abs(Way.z) > 0.9999 ? float3(1, 0, 0) : normalize(cross(float3(0, 0, 1), Way));
@@ -69,36 +71,46 @@ FAR_SEEN = """struct FRelayFar
         // Green is down in the pictures this engine gets.
         float2 T = (Texture2DSampleGrad(NormalMap, NormalMapSampler, On, Dx, Dy).xy * 2 - 1) * float2(1, -1);
         // Where its own depth is not the one it was looked up by, the ray went past an edge: that picture knows less of it.
-        float More = (O.a * 2 - 1) * Reach - High, Off = More / (Reach * 0.04);
-        Much /= 1 + Off * Off;
+        float More = (O.a * 2 - 1) * Reach - High, Side = dot(Dir, Way), Off = More * sqrt(max(1 - Side * Side, 0)) / (Reach * 0.016);
         // How far out it lies on the way to the eye, not on this picture's own.
-        O.a = dot(P + Way * More, To);
-        Sum += Much;
-        float W = Much * C.a;
+        float3 There = P + Way * More;
+        O.a = dot(There, To);
+        float W = Much * C.a / (1 + Off * Off);
+        if (W > Surest) { Surest = W; Sure = float4(There, 1 / (1 + Off * Off)); }
         Color += float4(C.rgb * W, W);
         N += (Right * T.x + Up * T.y + Way * sqrt(max(1 - dot(T, T), 0))) * W;
         Orm += O * W;
         Light += Texture2DSampleGrad(EmissiveMap, EmissiveMapSampler, On, Dx, Dy).rgb * W;
     }
+    // How much of it a picture has at a place of the thing.
+    float Has(float2 At, float3 P, float2 Dx, float2 Dy, Texture2D BaseColorMap, SamplerState BaseColorMapSampler)
+    {
+        float3 Way = WayOf(At), Right, Up;
+        Ways(Way, Right, Up);
+        float2 Uv = float2(0.5 + 0.5 * dot(P, Right) / Reach, 0.5 - 0.5 * dot(P, Up) / Reach);
+        return Texture2DSampleGrad(BaseColorMap, BaseColorMapSampler, (At + clamp(Uv, float2(0.002, 0.002), float2(0.998, 0.998))) * Cell, Dx, Dy).a;
+    }
 };
 FRelayFar F;
 F.Views = Views; F.Cell = Cell; F.All = AllRound; F.Reach = Reach; F.Mid = Mid;
-F.Color = float4(0, 0, 0, 0); F.Orm = float4(0, 0, 0, 0); F.N = float3(0, 0, 0); F.Light = float3(0, 0, 0); F.Sum = 0;
+F.Color = float4(0, 0, 0, 0); F.Orm = float4(0, 0, 0, 0); F.N = float3(0, 0, 0); F.Light = float3(0, 0, 0); F.Sure = float4(0, 0, 0, 0); F.Surest = 0.004;
 float3 Dir = normalize(Spot - Eye), To = normalize(Eye - Mid);
 float2 At = F.PlaceOf(To), First = min(floor(At), float2(Views - 2, Views - 2)), In = At - First;
 // Three of the four round it, by how near each is; what is nearest counts for more than its share.
 float3 Much = float3(min(1 - In.x, 1 - In.y), abs(In.x - In.y), min(In.x, In.y));
 Much *= Much;
 Much /= Much.x + Much.y + Much.z;
-float2 Dx = float2(length(ddx(Spot)), 0) / (2 * Reach) * Cell, Dy = float2(0, length(ddy(Spot))) / (2 * Reach) * Cell;
+float2 Dx = float2(length(ddx(Spot)), 0) / (2 * Reach) * Cell, Dy = float2(0, length(ddy(Spot))) / (2 * Reach) * Cell, Second = First + (In.x > In.y ? float2(1, 0) : float2(0, 1));
 F.Look(First, Much.x, Eye, Dir, To, Dx, Dy, BaseColorMap, BaseColorMapSampler, NormalMap, NormalMapSampler, ORMMap, ORMMapSampler, EmissiveMap, EmissiveMapSampler);
-F.Look(First + (In.x > In.y ? float2(1, 0) : float2(0, 1)), Much.y, Eye, Dir, To, Dx, Dy, BaseColorMap, BaseColorMapSampler, NormalMap, NormalMapSampler, ORMMap, ORMMapSampler, EmissiveMap, EmissiveMapSampler);
+F.Look(Second, Much.y, Eye, Dir, To, Dx, Dy, BaseColorMap, BaseColorMapSampler, NormalMap, NormalMapSampler, ORMMap, ORMMapSampler, EmissiveMap, EmissiveMapSampler);
 F.Look(First + float2(1, 1), Much.z, Eye, Dir, To, Dx, Dy, BaseColorMap, BaseColorMapSampler, NormalMap, NormalMapSampler, ORMMap, ORMMapSampler, EmissiveMap, EmissiveMapSampler);
 float A = max(F.Color.a, 0.0001);
 float4 Told = F.Orm / A;
 Shade = Told.r; Rough = Told.g; Metal = Told.b;
+// What is there is there from all sides: where one picture has nothing at that place, the others only seemed to meet something.
+float Seen = F.Surest > 0.004 ? (Much.x * F.Has(First, F.Sure.xyz, Dx, Dy, BaseColorMap, BaseColorMapSampler) + Much.y * F.Has(Second, F.Sure.xyz, Dx, Dy, BaseColorMap, BaseColorMapSampler) + Much.z * F.Has(First + float2(1, 1), F.Sure.xyz, Dx, Dy, BaseColorMap, BaseColorMapSampler)) * min(3 * F.Sure.w, 1) : 0;
 // Cut at 0.4 of it, where the instance cuts at a half.
-There = saturate(F.Color.a / max(F.Sum, 0.0001) * 1.25);
+There = saturate(Seen * 1.25);
 Glows = F.Light / A;
 // Its own ways here, whose y goes the other way.
 Way = normalize(AlongX * F.N.x - AlongY * F.N.y + AlongZ * F.N.z + float3(0, 0, 0.00001));

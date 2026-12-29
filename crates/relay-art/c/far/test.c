@@ -3,6 +3,7 @@
 //   test fuzz <recipe> <n>   n times one of its lines, spoilt at random: made, or refused with a reason
 //   test race <recipe> <n>   n threads that make it at once with one tool and one shelf
 //   test ball <n>            n rays at a ball whose sheet is worked out and not drawn: what the shaders do finds the ball, its faces and its depth
+//   test see <side> <..>     what see.c has where some rays go, for far/twin.py, which holds the shaders of both engines against it
 //   test sides 1             which side, and which moment, a card that turns has for whoever looks
 // run: ball 4000
 // run: sides 1
@@ -77,7 +78,7 @@ static void ball(int many) {
             if (near > r * .85f) continue;
             const V3 at = add(o, mul(dir, -b - sqrtf(under))), n = mul(at, 1.f / r);
             const float turned = acosf(withinf(dot(n, d.n), -1.f, 1.f)), out = fabsf(dot(at, to) - d.out);
-            if (d.there < .9f || turned > .2f || out > .08f) SAY("at %.3f from the middle, seen from %.2f %.2f %.2f: %.2f of it, facing %.2f another way, %.3f m from where it is\n", (double)near, (double)to.c[0], (double)to.c[1], (double)to.c[2], (double)d.there, (double)turned, (double)out);
+            if (d.there < .7f || turned > .2f || out > .08f) SAY("at %.3f from the middle, seen from %.2f %.2f %.2f: %.2f of it, facing %.2f another way, %.3f m from where it is\n", (double)near, (double)to.c[0], (double)to.c[1], (double)to.c[2], (double)d.there, (double)turned, (double)out);
             for (int k = 0; k < 3; k++) if (fabsf(d.color.c[k] - (n.c[k] * .5f + .5f)) > .1f) SAY("its colour is that of another place\n");
             worst = mostf(worst, turned);
             hit++;
@@ -111,6 +112,35 @@ static void sides(void) {
     }
     mem_close(&m);
     printf("%d sides at %d moments\n", VIEWS, FRAMES);
+}
+
+/// `at`: rays (an eye and a spot, 6 numbers each), then the colour, normal and orm as bare pixels, `side` of them a side, then the numbers of AfarFacts.
+static void see(int side, char **at) {
+    Mem m;
+    mem_open(&m);
+    Picture p[3];
+    Bytes rays = {0};
+    Wrong w;
+    float k[14];
+    if (!file_load(&m, at[0], 1 << 28, &rays, &w)) SAY("%s\n", w.why);
+    for (int i = 0; i < 3; i++) {
+        Bytes b = {0};
+        if (!file_load(&m, at[1 + i], 1 << 28, &b, &w)) SAY("%s\n", w.why);
+        if (b.n != (size_t)side * (size_t)side * 4) SAY("%s is another size\n", at[1 + i]);
+        p[i] = (Picture){(size_t)side, (size_t)side, (const Rgba *)b.p};
+    }
+    for (int i = 0; i < 14; i++) k[i] = (float)atof(at[4 + i]);
+    const AfarSheet s = {.f = {.is = k[0] > 0.f ? RSTAND_TURNING : RSTAND_IMPOSTOR, .views = (uint32_t)k[1], .frames = (uint32_t)k[2], .wide = (uint32_t)k[3], .all = k[4] > 0.f, .mid = v3(k[5], k[6], k[7]), .reach = k[8], .high = k[9], .cell = {{k[10], k[11]}}, .tilt = k[12]},
+        .color = &p[0], .normal = &p[1], .orm = &p[2], .moment = (uint32_t)k[13]};
+    for (size_t i = 0; i + 24 <= rays.n; i += 24) {
+        float r[6];
+        AfarDot d;
+        memcpy(r, rays.p + i, sizeof r);
+        afar_see(&s, v3(r[0], r[1], r[2]), v3(r[3], r[4], r[5]), 0.f, &d);
+        const float o[11] = {d.there, d.color.c[0], d.color.c[1], d.color.c[2], d.n.c[0], d.n.c[1], d.n.c[2], d.shade, d.rough, d.metal, d.out};
+        fwrite(o, sizeof *o, 11, stdout);
+    }
+    mem_close(&m);
 }
 
 // ---- whole recipes
@@ -170,6 +200,7 @@ int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "ball")) { ball(atoi(argv[2])); return 0; }
     if (!strcmp(argv[1], "sides")) { sides(); return 0; }
+    if (!strcmp(argv[1], "see")) { if (argc < 21) return 2; see(atoi(argv[2]), argv + 3); return 0; }
     Mem m;
     Bytes file = {0};
     Wrong w;

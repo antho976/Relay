@@ -29,7 +29,7 @@ static void at(const Picture *p, bool light, float u, float v, float wide, float
     }
     for (int q = 0; q < 4; q++) out[q] = sum[q] / (float)(n * n);
 }
-typedef struct { V3 color, n, glow; float a, all, orm[4]; } Sum;
+typedef struct { V3 color, n, glow, at; float a, most, sure, orm[4]; } Sum;      // at: where the picture that is surest finds it, from the middle
 static void look(const AfarSheet *s, V2 where, float much, V3 eye, V3 dir, V3 out, float wide, Sum *to) {
     const AfarFacts *f = &s->f;
     const V3 way = afar_way(f->views, f->all, (uint32_t)where.c[0], (uint32_t)where.c[1]);
@@ -49,17 +49,28 @@ static void look(const AfarSheet *s, V2 where, float much, V3 eye, V3 dir, V3 ou
     at(s->orm, false, x, y, over, orm);
     at(s->glow, true, x, y, over, g);
     // Where its own depth is not the one it was looked up by, the ray went past an edge: that picture knows less of what is there.
-    const float more = (orm[3] * 2.f - 1.f) * f->reach - high, off = more / (f->reach * .04f);
-    much /= 1.f + off * off;
+    const float more = (orm[3] * 2.f - 1.f) * f->reach - high, side = dot(dir, way), off = more * sqrtf(mostf(1.f - side * side, 0.f)) / (f->reach * .016f);
+    const float seen = c[3] / (1.f + off * off);
     // How far out it lies on the way to the eye, not on this picture's own.
-    orm[3] = dot(add(p, mul(way, more)), out);
-    to->all += much;
-    const float w = much * c[3], nx = t[0] * 2.f - 1.f, ny = t[1] * 2.f - 1.f, nz = sqrtf(mostf(1.f - nx * nx - ny * ny, 0.f));
+    const V3 there = add(p, mul(way, more));
+    orm[3] = dot(there, out);
+    const float w = much * seen, nx = t[0] * 2.f - 1.f, ny = t[1] * 2.f - 1.f, nz = sqrtf(mostf(1.f - nx * nx - ny * ny, 0.f));
     to->a += w;
+    if (w > to->most) { to->most = w; to->at = there; to->sure = 1.f / (1.f + off * off); }
     to->color = add(to->color, mul(v3(c[0], c[1], c[2]), w));
     to->glow = add(to->glow, mul(v3(g[0], g[1], g[2]), w));
     to->n = add(to->n, mul(add(add(mul(right, nx), mul(up, ny)), mul(way, nz)), w));
     for (int k = 0; k < 4; k++) to->orm[k] += orm[k] * w;
+}
+/// How much of it a picture has at a place of the thing.
+static float has(const AfarSheet *s, V2 where, V3 p, float wide) {
+    const AfarFacts *f = &s->f;
+    V3 right, up;
+    afar_ways(afar_way(f->views, f->all, (uint32_t)where.c[0], (uint32_t)where.c[1]), &right, &up);
+    const float u = .5f + .5f * dot(p, right) / f->reach, v = .5f - .5f * dot(p, up) / f->reach, cell = f->cell.c[0];
+    float c[4];
+    at(s->color, true, (where.c[0] + withinf(u, .002f, .998f)) * cell, (where.c[1] + withinf(v, .002f, .998f)) * cell, wide * cell, c);
+    return c[3];
 }
 static void turned_to(const AfarSheet *s, V3 eye, V3 on, float foot, AfarDot *out) {
     const AfarFacts *f = &s->f;
@@ -94,6 +105,9 @@ void afar_see(const AfarSheet *s, V3 eye, V3 on, float foot, AfarDot *out) {
     const V2 pick[3] = {first, {{first.c[0] + (in.c[0] > in.c[1] ? 1.f : 0.f), first.c[1] + (in.c[0] > in.c[1] ? 0.f : 1.f)}}, {{first.c[0] + 1.f, first.c[1] + 1.f}}};
     Sum sum = {0};
     for (int k = 0; k < 3; k++) if (much[k] > 0.f) look(s, pick[k], much[k] / all, eye, dir, to, wide, &sum);
+    // What is there is there from all sides: where one picture has nothing at that place, the others only seemed to meet something.
+    float there = 0.f;
+    for (int k = 0; k < 3 && sum.most > .004f; k++) if (much[k] > 0.f) there += much[k] / all * has(s, pick[k], sum.at, wide);
     const float a = 1.f / mostf(sum.a, 1e-4f);
-    *out = (AfarDot){.there = sum.a / mostf(sum.all, 1e-4f), .color = mul(sum.color, a), .glow = mul(sum.glow, a), .n = unit(sum.n), .shade = sum.orm[0] * a, .rough = sum.orm[1] * a, .metal = sum.orm[2] * a, .out = sum.orm[3] * a};
+    *out = (AfarDot){.there = there * leastf(3.f * sum.sure, 1.f), .color = mul(sum.color, a), .glow = mul(sum.glow, a), .n = unit(sum.n), .shade = sum.orm[0] * a, .rough = sum.orm[1] * a, .metal = sum.orm[2] * a, .out = sum.orm[3] * a};
 }
