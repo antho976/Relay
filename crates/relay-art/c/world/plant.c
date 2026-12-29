@@ -11,11 +11,12 @@ void plant_blade(Mem *m, Leaves *l, D3 foot, double a, double lean, double high,
         D3 p = dadd(foot, dadd(dmul(out, high * e * 0.75), d3(0., 0., high * t * most(1. - 0.34 * square(e / 1.2), 0.1))));
         // It comes out of the ground and does not stand on it: no two feet of ground are level.
         if (!i) p = dadd(p, d3(0., 0., -0.008 - 0.05 * least(high, 0.4)));
-        uint32_t now[2] = {0, 0}; bool tip = i == steps;
+        uint32_t now[2] = {0, 0}; bool tip = i == steps; double far = (lean + 2. * bow * t) * 0.75, rises = most(1. - 0.34 * square(e / 1.2), 0.1); D3 face = dway(dadd(dmul(out, -rises), d3(0., 0., far)));
         for (int k = 0; k < (tip ? 1 : 2); k++) {
             double s = tip ? 0. : k ? 1. : -1.;
-            // Lit as the ground it stands on is, not as its thin side: a lawn then has one tone.
-            PUSH(m, l->ways, small(dway(dadd(d3(0., 0., 1.), dadd(dmul(out, 0.35), dmul(side, 0.4 * s))))));
+            // Lit half as the ground it stands on is, so that a lawn has one tone, and half as the side that looks up. Away from that side it was
+            // lit from behind up to where it bends over, a hard line across each blade, and seen from low down it was a mirror for the sky.
+            PUSH(m, l->ways, small(dway(dadd(d3(0., 0., 0.6), dadd(dmul(face, 0.8), dmul(side, 0.35 * s))))));
             now[k] = skin_blown(m, &l->k, small(tip ? p : dadd(p, dmul(side, k ? w : -w))), wind);
         }
         if (i && tip) grove_tri(m, l, (uint32_t[]){last[1], last[0], now[0]}, (V2[]){uv2(u0, 1.f), uv2(u0, 0.f), uv2(u1, 0.5f)}, own);

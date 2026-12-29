@@ -1,5 +1,6 @@
 // What lies on the ground in beds and hangs from edges: flowers, cushions of moss, fallen leaves, a fallen trunk, vines, dead roots. The
 // C of src/world/bed.rs.
+#include "world/ground.h"
 #include "world/tree.h"
 
 static const double FEWER[4][2] = {{1., 1.}, {0.5, 1.45}, {0.2, 2.3}, {0.08, 3.6}};
@@ -100,8 +101,19 @@ static Mesh moss(Mem *m, const RPlant *s, uint8_t level) {
         D3 n = dway(d3((cushion_high(&q, x - e, y) - cushion_high(&q, x + e, y)) * s->high, (cushion_high(&q, x, y - e) - cushion_high(&q, x, y + e)) * s->high, 2. * e));
         // Most lie nearly down: a stand of upright ones keeps the sky from itself, and is black in the shade.
         D3 dir = dway(dadd(n, dmul(d3(b[0] - 0.5, b[1] - 0.5, 0.1 * b[2]), 3.6))); double size = s->high * (0.11 + 0.10 * b[3]) * larger;
-        size = size * (0.45 + 0.55 * least(z, 0.4) / 0.4);
-        Laid on = {.at = d3(x, y, cushion_rise(&q, x, y) - size * 0.3), .dir = dir, .up = frame_upright(dir), .lit = n, .wind = uv2(0.f, 0.05f), .own = (float)b[2]};
+        // Hardly shorter toward its edge: small ones left what they grow on bare there, a smooth green dish.
+        size = size * (0.85 + 0.15 * least(z, 0.4) / 0.4);
+        Laid on = {.at = d3(x, y, cushion_rise(&q, x, y) * cushion_bumpy(&q, x, y) - size * 0.12), .dir = dir, .up = frame_upright(dir), .lit = n, .wind = uv2(0.f, 0.05f), .own = (float)b[2]};
+        grove_leaf(m, &l, &on, d2(size, size * 0.45), 0.2, false, true);
+    }
+    // And down its edge, as far as it may be seen: on what is round or uneven that was a bare wall.
+    for (uint32_t i = 0; i < s->n / 4; i++) {
+        double turn = NEXT(d) * (double)seg, down = NEXT(d); size_t j = lower_n(many_of(turn), seg - 1), next = (j + 1) % seg;
+        draw(&d, b, 5);
+        if (b[4] > share) continue;
+        double a = TAU64 * turn / (double)seg, r = rim.p[j] + (rim.p[next] - rim.p[j]) * (turn - (double)j), size = s->high * (0.10 + 0.08 * b[3]) * larger; D3 out_way = d3(cos(a), sin(a), 0.);
+        D3 dir = dway(dadd(dmul(out_way, 0.55), d3((b[0] - 0.5) * 1.6, (b[1] - 0.5) * 1.6, 0.5 - 1.1 * b[2])));
+        Laid on = {.at = d3(cos(a) * r * (1. - 0.04 * down), sin(a) * r * (1. - 0.04 * down), -s->high * 0.62 * down), .dir = dir, .up = frame_upright(dir), .lit = dway(dadd(out_way, d3(0., 0., 0.8))), .wind = uv2(0.f, 0.05f), .own = (float)b[2]};
         grove_leaf(m, &l, &on, d2(size, size * 0.45), 0.2, false, true);
     }
     Mesh out = skin_mesh(m, &k), more = grove_leaves_mesh(m, &l);
@@ -212,6 +224,7 @@ static V3s stub_ring(const Stub *b, size_t f, double much, double turn, double k
     }
     return o;
 }
+static double eased_in(double x) { x = within(x / 0.14, 0., 1.); return x * x * (3. - 2. * x); }
 static Skin trunk(Mem *m, const RPlant *s, uint8_t part, uint8_t level) {
     Rolls d = rolls_new(s->seed, 0x106); Skin k = {.soft = true}; size_t lv = rank_of(level); bool stands = IS(s->kind, "snag"); Fallen_ q = {.m = m, .s = s, .stands = stands, .r0 = stands ? s->wide / 2. : s->high / 2., .long_ = stands ? s->high : s->wide, .seed = (uint32_t)s->seed}; double r0 = q.r0, long_ = q.long_;
     // Near by its bark is ribs and clefts, and it lies in plates that have come off here and there.
@@ -227,21 +240,23 @@ static Skin trunk(Mem *m, const RPlant *s, uint8_t part, uint8_t level) {
         }
         skin_rings(m, &k, rings.p, rings.n, steps_of(m, long_, steps), vs, false);
     } else for (int e = stands ? 1 : 0; e < 2; e++) {
-        // Inside, it is rotten out: a hollow behind a rim of splinters.
-        static const double IN[4][2] = {{0., 1.}, {0.12, 0.86}, {0.55, 0.66}, {1.0, 0.40}}, U[5] = {0., 0.2, 0.7, 1.2, 1.7};
-        bool tail = !e; double t0 = tail ? 0. : 1., into = (tail ? 1. : -1.) * r0 / long_; V3Rows rings = {0}; Floats us = {0}; V3s tip = v3s_of(m, 1);
-        for (int i = 0; i < 4; i++) {
-            V3s ring = v3s_of(m, seg); double deep = IN[i][0];
-            for (size_t j = 0; j < seg; j++) {
-                double a = -TAU64 * (double)j / (double)seg; V3 p = log_at(&q, t0 + log_end(&q, a, tail) * (1. - deep) + into * deep * (0.7 + 0.5 * grain(&q, cos(a) * 4., sin(a) * 4., deep, 7)), a, IN[i][1]);
-                // The hollow of one end goes the way its loops turn, and that of the other against it.
-                ring.p[tail ? seg - 1 - j : j] = p;
+        // Broken wood: splinters as thick as a finger or an arm, each torn off at a length of its own, about a face that leans as its rim does. What
+        // stands is rotten out in its middle. (A smooth funnel in twelve folds is what a paper cup looks like.)
+        const bool tail = !e; const size_t in = (size_t[]){16, 8, 4, 3}[lv]; const double t0 = tail ? 0. : 1., out_ = (tail ? -1. : 1.) * r0 / long_, rot = stands ? 0.75 : 0.16; V3Rows rings = {0}; Floats us = {0}; V3s tip = v3s_of(m, 1);
+        for (size_t i = 0; i <= in; i++) {
+            // Its rim is the bark's.
+            const double far = 1. - (double)i / (double)(in + 1), own = eased_in(1. - far); V3s ring = i < in ? v3s_of(m, seg) : tip;
+            for (size_t j = 0; j < ring.n; j++) {
+                const double a = -TAU64 * (double)j / (double)seg, x = i < in ? cos(a) * far : 0., y = i < in ? sin(a) * far : 0.;
+                const float w = lv ? 0.34f : 0.15f; const Celled c = noise_cell(v3((float)x / w, (float)y / w, tail ? 3.5f : 8.5f), q.seed ^ 0x5B1); const Celled f = noise_cell(v3((float)x / (w * 0.4f), (float)y / (w * 0.4f), 5.5f), q.seed ^ 0x5B2);
+                const double torn = 0.45 * (x * cos(tail ? 5. : 6.) + y * sin(tail ? 5. : 6.)) + 0.50 * ((double)noise_unit(c.own) - 0.55) + (lv ? 0. : 0.14 * ((double)noise_unit(f.own) - 0.5)) - rot * (1. - far * far) * (0.8 + 0.5 * grain(&q, x * 2., y * 2., 0.6, 7));
+                const V3 p = log_at(&q, t0 + log_end(&q, a, tail) * (1. - own) + out_ * torn * own, a, i < in ? far : 0.);
+                // The face of one end goes the way its loops turn, and that of the other against it.
+                ring.p[tail && i < in ? seg - 1 - j : j] = p;
             }
             PUSH(m, rings, ring);
+            PUSH(m, us, (float)((1. - far) * r0));
         }
-        tip.p[0] = small(log_up(&q, log_mid(&q, t0 + into * 1.15)));
-        PUSH(m, rings, tip);
-        for (int i = 0; i < 5; i++) PUSH(m, us, (float)(U[i] * r0));
         skin_rings(m, &k, rings.p, rings.n, us, vs, false);
     }
     // Stubs of branches that broke, crooked as they grew: most are short. The bark goes over from the trunk to each in a collar, and it

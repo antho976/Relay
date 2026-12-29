@@ -18,8 +18,8 @@ static Stone stone_of(const RRock *s) {
     bool boulder = IS(kind, "boulder"), pebble = IS(kind, "pebble"), slab = IS(kind, "slab"), layered = IS(kind, "layered");
     b.wall = IS(kind, "cliff");
     // It stands on its foot, a part of it cut away below.
-    float sunk = b.wall ? 1.f : pebble ? 0.94f : 0.72f, k = boulder ? 0.055f : pebble ? 0.4f : slab ? 0.03f : layered ? 0.05f : b.wall ? 0.04f : 0.022f;
-    double near = boulder ? 0.70 : pebble ? 0.86 : slab ? 0.7 : layered ? 0.66 : b.wall ? 1. : 0.6, far = boulder ? 0.98 : pebble ? 1.05 : slab ? 0.96 : layered ? 0.95 : b.wall ? 1. : 0.94;
+    float sunk = b.wall ? 1.f : pebble ? 0.94f : 0.72f, k = boulder ? 0.055f : pebble ? 0.f : slab ? 0.03f : layered ? 0.05f : b.wall ? 0.04f : 0.022f;
+    double near = boulder ? 0.70 : pebble ? 0.90 : slab ? 0.7 : layered ? 0.66 : b.wall ? 1. : 0.6, far = boulder ? 0.98 : pebble ? 1.02 : slab ? 0.96 : layered ? 0.95 : b.wall ? 1. : 0.94;
     b.h = v3(size[0] / 2.f, size[1] / 2.f, size[2] / (1.f + sunk));
     b.n = boulder ? 15 : pebble ? 5 : slab || layered ? 12 : b.wall ? 0 : 20;
     double turn = FROM(d, 0., TAU64);
@@ -41,7 +41,8 @@ static Stone stone_of(const RRock *s) {
     else if (boulder) { float w = most_ * 0.42f; b.block = v3(w, w, w); b.out = 0.032f * most_; b.grain[0] = 0.17f * most_; b.grain[1] = 0.021f * most_; }
     else if (pebble) { b.block = v3(most_, most_, most_); b.grain[0] = 0.4f * most_; b.grain[1] = 0.012f * most_; }
     else { b.block = v3(most_ * 0.27f, most_ * 0.27f, most_ * 0.36f); b.out = 0.044f * most_; b.grain[0] = 0.13f * most_; b.grain[1] = 0.012f * most_; }
-    b.k = k * most_;
+    // A pebble is worn as round as it is thick: by its length, a flat one came to a point at both ends.
+    b.k = pebble ? 0.42f * least_ : k * most_;
     b.layers[1] *= r;
     b.out *= r;
     b.grain[1] *= r;
@@ -84,8 +85,11 @@ static float over_at(const Stone *b, V3 p) {
     }
     if (b->out > 0.f) {
         const float *k = b->block.c; float wild = k[0] * 0.18f; V3 q = v3(p.c[0] + N(1.6f / k[0], 21) * wild, p.c[1] + N(1.6f / k[0], 22) * wild, p.c[2] + N(1.6f / k[0], 23) * wild);
-        Celled c = noise_cell(v3(q.c[0] / k[0], q.c[1] / k[1], q.c[2] / k[2]), b->seed ^ 0x51); float crack = 1.f - grid_smoothstep(0.f, withinf(3.f * b->cell / k[0], 0.07f, 0.3f), c.b - c.a);
-        d += b->out * ((noise_unit(c.own) - 0.5f) * 0.9f + crack * 0.22f);
+        V3 at = v3(q.c[0] / k[0], q.c[1] / k[1], q.c[2] / k[2]); Celled c = noise_cell(at, b->seed ^ 0x51); float open = grid_smoothstep(0.02f, 0.30f, N(1.15f / k[0], 24)), crack = open > 0.f ? 1.f - grid_smoothstep(0.f, withinf(3.f * b->cell / k[0], 0.05f, 0.3f) * (0.5f + 0.9f * open), c.b - c.a) : 0.f;
+        // It broke along its joints: one face past the next, each leaned its own way. Few joints stand open: a groove round every block is mud that dried.
+        d += b->out * ((noise_unit(c.own) - 0.5f) * 0.35f + (0.5f - noise_facet(at, b->seed ^ 0x51)) * 1.1f + crack * open * 0.40f);
+        // What broke off its edges and corners since.
+        d += b->out * 0.55f * (0.5f - noise_facet(mul(at, 2.7f), b->seed ^ 0x53));
     }
     for (uint32_t o = 0; o < 5; o++) {
         // Broken rather than soft: half of it is ridges.
