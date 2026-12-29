@@ -8,6 +8,7 @@
 // run: said 1
 // run: made 2
 // run: body 1
+// run: flat 1
 // run: odd 4
 // threads: race 3
 #include <pthread.h>
@@ -320,6 +321,40 @@ static void said(void) {
     }
     mem_close(&m);
 }
+// ---- what is flat
+/// A cube whose top lies on the middle of a cell; ground, which has no back. Each stays whole, and each side of the cube is of one colour.
+static void flat(void) {
+    Mem m;
+    mem_open(&m);
+    Heap h = {.m = &m};
+    block(&h, v3(-1.5f, -1.5f, -.1f), v3(1.5f, 1.5f, 2.925f), 0, 0);
+    done(&h, "SM_Block", MATS, 1);
+    Guised o;
+    RGuise l = look_of(GUISE_VOXEL);
+    const char *why = guise_onto(&m, &l, &h.g, 1.f, &HELP, 2, &o);
+    if (why) SAY("a block of cubes: %s", why);
+    double room = 0.;
+    float up = 0.f;
+    for (uint32_t f = 0; f < faces_of(&o.mesh); f++) { const Tri3 t = guise_tone_tri(&o.mesh, f); const V3 w = face_way(&o.mesh, f); room += (double)dot(t.p[0], cross(t.p[1], t.p[2])) / 6.; if (w.c[2] > 0.f) up = mostf(up, t.p[0].c[2]); }
+    if (fabs(room / (9. * (double)(up + .1f)) - 1.) > .002) SAY("a block of cubes has holes: %.3f of %.3f", room, 9. * (double)(up + .1f));
+    l = look_of(GUISE_LOWPOLY);
+    if ((why = guise_onto(&m, &l, &h.g, 1.f, &HELP, 2, &o))) SAY("a block: %s", why);
+    const Data *uv = layer(&o, "uv", OF_V2, BY_CORNER);
+    for (uint32_t a = 0; a < faces_of(&o.mesh); a++) for (uint32_t b = 0; b < a; b++) if (dot(unit(face_way(&o.mesh, a)), unit(face_way(&o.mesh, b))) > .999f && memcmp(&AT(uv->v2, (size_t)a * 3), &AT(uv->v2, (size_t)b * 3), sizeof(V2))) SAY("one side of a block is of two colours");
+    Heap g = {.m = &m};
+    enum { N = 60 };
+    for (uint32_t y = 0; y <= N; y++) for (uint32_t x = 0; x <= N; x++) PUSH(&m, g.at, v3((float)x - 30.f, (float)y - 30.f, 2.f * sinf((float)x * .2f) * cosf((float)y * .17f)));
+    for (uint32_t y = 0; y < N; y++) for (uint32_t x = 0; x < N; x++) { const uint32_t a = y * (N + 1) + x; face(&g, a, a + 1, a + N + 2, 0, 0); face(&g, a, a + N + 2, a + N + 1, 0, 0); }
+    done(&g, "SM_Ground", MATS, 1);
+    for (int k = 1; k < GUISE_KINDS; k++) {
+        l = look_of(k);
+        if ((why = guise_onto(&m, &l, &g.g, 1.f, &HELP, 2, &o))) SAY("ground, %s: %s", guise_names[k], why);
+        double seen = 0.;
+        for (uint32_t f = 0; f < faces_of(&o.mesh); f++) seen += (double)mostf(face_way(&o.mesh, f).c[2], 0.f);
+        if (seen < 3420. || seen > 3800.) SAY("ground of 3600 square metres is %.0f, %s", seen, guise_names[k]);
+    }
+    mem_close(&m);
+}
 static void *racing(void *of) { *(size_t *)of = made(1, 2); return NULL; }
 int main(int argc, char **argv) {
     const uint32_t n = argc == 3 ? (uint32_t)atoi(argv[2]) : 0;
@@ -328,6 +363,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "made")) printf("%zu triangles\n", made(n, 4));
     else if (!strcmp(argv[1], "body")) printf("%zu triangles\n", body(n));
     else if (!strcmp(argv[1], "odd")) printf("%zu odd ones have a look\n", odd(n));
+    else if (!strcmp(argv[1], "flat")) { flat(); puts("ground and flat sides are whole in every look"); }
     else if (!strcmp(argv[1], "race") && n <= 16) {
         pthread_t t[16]; size_t is[16];
         for (uint32_t i = 0; i < n; i++) if (pthread_create(&t[i], NULL, racing, &is[i])) return 2;

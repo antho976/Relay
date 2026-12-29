@@ -230,7 +230,16 @@ void guise_leaf_fewer(Mem *m, Mesh *io, size_t many) {
     Ids piece;
     const size_t n = guise_form_pieces(m, io, &piece);
     if (n <= many || !many) return;
-    const float share = (float)many / (float)n, by = leastf(sqrtf(1.f / share), 3.2f);
+    // Bricks and tiles, which are numbered, are none of these: they were counted where they were laid.
+    const Layer *bit = mesh_layer(io, "bit");
+    Flags laid = {0};
+    SIZED(m, laid, n);
+    FILL(laid, 0);
+    for (size_t f = 0; bit && f < faces_of(io); f++) if (AT(bit->data.u32, f)) AT(laid, piece.p[f]) = 1;
+    size_t loose = 0;
+    for (size_t i = 0; i < n; i++) loose += !laid.p[i];
+    if (loose <= many) return;
+    const float share = (float)many / (float)loose, by = leastf(sqrtf(1.f / share), 3.2f);
     Flags keep = {0}, on = {0};
     V3s foot = {0};
     Floats low = {0};
@@ -239,7 +248,7 @@ void guise_leaf_fewer(Mem *m, Mesh *io, size_t many) {
     SIZED(m, low, n);
     FILL(foot, v3(0.f, 0.f, 0.f));
     FILL(low, HUGE_VALF);
-    for (uint32_t i = 0; i < n; i++) on.p[i] = chance01(i * 2654435761u + 17) < share;
+    for (uint32_t i = 0; i < n; i++) on.p[i] = laid.p[i] || chance01(i * 2654435761u + 17) < share;
     SIZED(m, keep, faces_of(io));
     for (size_t f = 0; f < keep.n; f++) {
         keep.p[f] = AT(on, piece.p[f]);
@@ -252,6 +261,7 @@ void guise_leaf_fewer(Mem *m, Mesh *io, size_t many) {
         const uint32_t v = AT(io->corners, f * 3 + k);
         if (AT(done, v)) continue;
         AT(done, v) = 1;
+        if (AT(laid, piece.p[f])) continue;
         const V3 at = AT(foot, piece.p[f]), d = sub(AT(io->at, v), at);
         AT(io->at, v) = add(at, v3(d.c[0] * by, d.c[1] * by, d.c[2] * sqrtf(by)));
     }

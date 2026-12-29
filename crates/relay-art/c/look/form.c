@@ -227,18 +227,19 @@ static void fewer_some(void *of, size_t from, size_t to) {
     }
 }
 /// Whether something of the thing itself lies close behind a crate: then a wall stays when it goes.
-static bool backed(const Skin *s, const Crate *c, float deep) {
+/// `ends`: at both its ends, however much farther; one that reaches past its wall, at a door, is the wall's edge.
+static bool backed(const Skin *s, const Crate *c, float deep, bool ends) {
     int k = 0;
     for (int i = 1; i < 3; i++) if (c->half[i] < c->half[k]) k = i;
     for (int side = -1; side <= 1; side += 2) {
         int through = 0;
         for (int i = 0; i < 3; i++) {
-            const V3 d = mul(c->way[k], (float)side), from = add(add(c->at, mul(d, c->half[k] * 1.2f)), mul(c->way[(k + 1) % 3], c->half[(k + 1) % 3] * .6f * (float)(i - 1)));
+            const V3 d = mul(c->way[k], (float)side), from = add(add(c->at, mul(d, c->half[k] * 1.2f)), mul(c->way[(k + 1) % 3], c->half[(k + 1) % 3] * (ends ? .97f : .6f) * (float)(i - 1)));
             Hit h;
             // Something flat and large: another brick is none.
-            if (bvh_ray(&s->tree, from, d, deep, &h)) { const Tri3 t = AT(s->tris, h.tri); through += len(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))) > 12.f * c->half[(k + 1) % 3] * c->half[(k + 2) % 3]; }
+            if (bvh_ray(&s->tree, from, d, ends ? 3.f * deep : deep, &h)) { const Tri3 t = AT(s->tris, h.tri); through += len(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))) > 12.f * c->half[(k + 1) % 3] * c->half[(k + 2) % 3]; }
         }
-        if (through >= 2) return true;
+        if (through >= (ends ? 3 : 2)) return true;
     }
     return false;
 }
@@ -300,7 +301,7 @@ const char *guise_form_low(Mem *m, Skin *s, float most_, float crumb, float swel
             Crate c = crate_of(&a);
             const float deep = .03f + 1.5f * leastf(c.half[0], leastf(c.half[1], c.half[2]));
             bool stays = true;
-            if (keep < 1.f && backed(s, &c, deep)) { s->over = mostf(s->over, withinf(4.f * deep, .02f, .3f)); stays = chance01((uint32_t)i * 2654435761u + 5u) < keep; }
+            if (keep < 1.f && backed(s, &c, deep, false) && backed(s, &c, deep, true)) { s->over = mostf(s->over, withinf(4.f * deep, .02f, .3f)); stays = chance01((uint32_t)i * 2654435761u + 5u) < keep; }
             Mesh b = {0};
             if (stays) { b = boxed(&own, &c, all.of.p[i].mat); numbered(&own, &b, bit++); }
             if (stays) mesh_add(m, &o, &b);

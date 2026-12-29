@@ -116,7 +116,7 @@ void call_guised(Star *s) {
             r->tiles.p[i].look = l;
             if (t.n > 2 && !memcmp(t.p, "T_", 2)) ADD(l->tiled, ((Text){t.p + 2, t.n - 2}));
         }
-        for (size_t i = 0; i < r->covers.n; i++) { r->covers.p[i].look = l; ADD(l->tiled, r->covers.p[i].name); }
+        for (size_t i = 0; i < r->covers.n; i++) { r->covers.p[i].look = l; ADD(l->tiled, r->covers.p[i].name); if (!r->covers.p[i].along) ADD(l->covers, r->covers.p[i].name); }
     }
     for (size_t i = 0; i < l->leave.n; i++) if (!used.p[i]) ADD(r->warnings, (RWarning){l->span, recipe_words(call_say(s, "look() leaves %.*s as it is, but this recipe makes no such thing", (int)l->leave.p[i].n, l->leave.p[i].p)), {0}});
 }

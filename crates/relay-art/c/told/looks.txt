@@ -5,7 +5,7 @@ For a whole game say it once, in art.toml, and leave it out of the recipes: one 
   kind = "toon"
   palette = "autumn"
 Kinds:
-  lowpoly  few flat faces, one colour each. A crate 600 triangles, a person 7,500, a house 17,000
+  lowpoly  few flat faces, one colour each. A crate 600 triangles, a person 7,500, a house 22,000
   painted  the same shapes; light, shade and brush strokes painted into the colours, no shine
   toon     a line of ink round everything, few flat colours, light in steps, leaves as round clumps
   clay     kneaded: soft lumps, a thumb's marks; clips on twos, as filmed by hand

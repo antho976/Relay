@@ -248,22 +248,23 @@ static Ids sided(Mem *m, const Mesh *to, const Ids *fin, Labs *had, unsigned thr
     return which;
 }
 /// The materials a form keeps: `first` for all that is painted here, and those that are seen through as they were. `to`: each slot's new place.
-static void kept(Mem *m, const Guised *g, const Skin *s, const char *first, Guised *out, Ids *to) {
+static void kept(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const char *first, Guised *out, Ids *to) {
     PUSH(m, out->mats, first);
     for (size_t i = 0; i < s->slots.n; i++) {
         bool used = false;
         for (size_t f = 0; !used && f < faces_of(&out->mesh); f++) used = mat_of(&out->mesh, f) == i;
-        if (AT(s->slots, i).is != SLOT_CLEAR || i >= g->mats.n || !used) { PUSH(m, *to, 0); continue; }
+        bool cover = false;
+        for (size_t k = 0; guise_is(look) == GUISE_RETRO && i < g->mats.n && k < look->covers.n; k++) cover |= recipe_is(look->covers.p[k], g->mats.p[i]);
+        if ((AT(s->slots, i).is != SLOT_CLEAR && !cover) || i >= g->mats.n || !used) { PUSH(m, *to, 0); continue; }
         PUSH(m, *to, (uint32_t)out->mats.n);
         PUSH(m, out->mats, g->mats.p[i]);
         for (size_t k = 0; k < g->worn.n; k++) if (recipe_is(g->worn.p[k].name, g->mats.p[i])) PUSH(m, out->worn, g->worn.p[k]);
     }
 }
 void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
-    (void)look;
     const size_t n = faces_of(&out->mesh);
     Ids slots = {0};
-    kept(m, g, s, "M_Palette", out, &slots);
+    kept(m, look, g, s, "M_Palette", out, &slots);
     Data uv = {.kind = OF_V2}, mat = {.kind = OF_U32};
     uv.v2 = (V2s){0};
     mat.u32 = (Ids){0};
@@ -406,7 +407,7 @@ static void paint_rows(void *of, size_t from, size_t to) {
             rough = .92f; metal = 0.f;
         } else {
             lab.a *= 1.12f; lab.b *= 1.12f;
-            lab.l = withinf(lab.l * (1.f - .45f * dark * (1.f - .3f * tone.shade)) + .05f * edge, 0.f, 1.f);
+            lab.l = withinf(lab.l * (1.f - (q->g->hangs.n ? .16f : .45f) * dark * (1.f - .3f * tone.shade)) + .05f * edge, 0.f, 1.f);
         }
         const V3 lit = guise_hue_light(lab);
         for (int k = 0; k < 3; k++) {
@@ -475,7 +476,7 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     const GuiseIs is = guise_is(look);
     const char *material = guise_say(m, "M_%s", !strncmp(g->name, "SM_", 3) || !strncmp(g->name, "SK_", 3) ? g->name + 3 : g->name);
     Ids slots = {0};
-    kept(m, g, s, material, out, &slots);
+    kept(m, look, g, s, material, out, &slots);
     Mem own;
     mem_open(&own);
     Mesh *to = &out->mesh;

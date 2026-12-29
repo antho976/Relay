@@ -404,9 +404,7 @@ static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float c
             lab = even; even = last;
         }
         for (size_t at = 0; at < lab.n; at++) if (lab.p[at].l >= 0.f) {
-            Lab o = lab.p[at];
-            // A field of one colour is not one colour.
-            part.is.p[at] += (uint32_t)guise_hue_beside(h, o, g->hangs.n ? 0.f : .03f * (chance01((uint32_t)at * 2654435761u + 99) - .5f));
+            part.is.p[at] += (uint32_t)guise_hue_nearest(h, lab.p[at]);
         }
         // One cube alone of its colour among others of another is a speck.
         Ids was = {0};
@@ -419,6 +417,13 @@ static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float c
             uint32_t by[6], n = 0; bool same = false;
             for (int k = 0; k < 6; k++) { const uint32_t v = is_at(&before, x + SIDE[k][0], y + SIDE[k][1], z + SIDE[k][2]); if (v > SOLID_AT) { SPOT(by, n) = v; n++; same |= v == was.p[at]; } }
             for (uint32_t i = 0; !same && i < n; i++) { uint32_t many = 0; for (uint32_t k = 0; k < n; k++) many += by[k] == by[i]; if (many >= 3) { part.is.p[at] = by[i]; break; } }
+        }
+        // A field of one colour is not one colour: here and there two cubes side by side are a tone lighter or darker, in courses as things are laid.
+        for (size_t at = 0; at < was.n && !g->hangs.n; at++) {
+            if (part.is.p[at] < SOLID_AT || !open.p[at] || lab.p[at].l < 0.f) continue;
+            const uint32_t x = (uint32_t)(at % in.n[0]), y = (uint32_t)(at / in.n[0] % in.n[1]), z = (uint32_t)(at / in.n[0] / in.n[1]), v = part.is.p[at] - SOLID_AT;
+            const float by = .085f * (chance01(((x + z) / 2 * 73856093u) ^ ((y + z) / 2 * 19349663u) ^ (z * 83492791u)) - .5f);
+            part.is.p[at] = SOLID_AT + v - v % HUES + (uint32_t)guise_hue_beside(h, SPOT(h->c, v % HUES), by);
         }
         if (g->hangs.n) for (int turn = 0; turn < 2; turn++) {
             copy(was.p, part.is.p, part.is.n * sizeof *was.p);

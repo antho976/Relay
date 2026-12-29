@@ -78,6 +78,8 @@ static const uint8_t *at_mip(const Mips *p, size_t level, size_t side, size_t x,
 }
 static uint8_t byte(float x) { return (uint8_t)(withinf(x, 0.f, 1.f) * 255.f + .5f); }
 static float from_line(V3 p, V3 a, V3 b) { const V3 d = sub(b, a); const float t = withinf(dot(sub(p, a), d) / mostf(dot(d, d), 1e-20f), 0.f, 1.f); return len(sub(p, add(a, mul(d, t)))); }
+/// Foliage in life is nearly black; painted it is the green one thinks of.
+static Lab foliage(Lab c) { return (Lab){c.l * .80f + .25f, c.a * 1.5f, c.b * 1.5f + .012f}; }
 static void over_rows(void *of, size_t from, size_t to) {
     const Redoing *q = of;
     static const float DITHER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -143,13 +145,13 @@ static void over_rows(void *of, size_t from, size_t to) {
             const V3 k = v3((dot(p, b) + .25f * s * .06f * bend) / (s * .013f), dot(p, w) / (s * .075f) + bend, dot(p, plain) / (s * .03f));
             const float stroke = noise_smooth(k, 62, FLAT) - .5f, broad = noise_smooth(mul(k, .36f), 63, FLAT) - .5f;
             lab = guise_hue_drawn(q->h, lab, .7f);
-            const float strong = q->leaf ? 1.5f : 1.24f;
-            if (q->leaf) lab.l = lab.l * .92f + .10f;
+            if (q->leaf) lab = foliage(lab);
+            const float strong = q->leaf ? 1.f : 1.24f;
             lab.a *= strong; lab.b *= strong;
             lab.l += grain * (.050f * stroke + .055f * broad);
             lab.a += grain * .008f * broad; lab.b += grain * .014f * broad;
             // The light it is painted in: from above and a little from before, and what the relief makes of it.
-            const float lit = dot(n, light), flat = dot(plain, light);
+            const float flat = q->leaf ? 0.f : dot(plain, light), lit = q->leaf ? 0.f : dot(n, light);
             lab.l *= 1.f + (q->body ? .10f : .16f) * flat + .42f * withinf(lit - flat, -.6f, .6f);
             if (q->model) { lab.l *= .90f + .13f * withinf(up, 0.f, 1.f); lab.b += .010f * (up - .5f); }
             // Shade is a colour, not less light: cool and rich.
@@ -305,6 +307,18 @@ void guise_paint_over(Mem *m, const RGuise *look, const Guised *g, const Skin *s
         painted_set(m, set, &o, side, q, holes, false, threads);
         PUSH(m, out->sheets, o);
         mem_close(&own);
+    }
+    if (is == GUISE_PAINTED) for (size_t i = 0; i < s->slots.n && i < g->mats.n; i++) {
+        // Leaves whose picture the engine has by their kind alone: only their colour is ours.
+        const Slot *x = &s->slots.p[i];
+        if (x->is != SLOT_LEAF || x->pictured) continue;
+        size_t k = 0;
+        while (k < out->worn.n && !recipe_is(out->worn.p[k].name, g->mats.p[i])) k++;
+        if (k == out->worn.n) PUSH(m, out->worn, ((RStuff){.name = recipe_words(g->mats.p[i])}));
+        RStuff *w = &out->worn.p[k];
+        const V3 c = guise_hue_light(foliage(guise_hue_drawn(h, guise_hue_lab(x->plain.color), .7f)));
+        w->color = (RD3Opt){true, {{(double)c.c[0], (double)c.c[1], (double)c.c[2]}}};
+        if (w->other.is) { const V3 o = guise_hue_light(foliage(guise_hue_drawn(h, guise_hue_lab(v3((float)w->other.v.c[0], (float)w->other.v.c[1], (float)w->other.v.c[2])), .7f))); w->other.v = (D3){{(double)o.c[0], (double)o.c[1], (double)o.c[2]}}; }
     }
     const Redoing q = {.is = is, .h = h, .large = hand, .low = box.lo.c[2], .high = box.hi.c[2], .ink = mostf((float)look->ink, .002f), .body = g->hangs.n > 0, .across = (double)hand};
     painted_plain(m, look, g, s, h, out, q, large, threads);
