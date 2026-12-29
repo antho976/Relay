@@ -1,4 +1,5 @@
 #include <float.h>
+#include <stdlib.h>
 #include "ask/look.h"
 #include "small/model.h"
 
@@ -202,7 +203,7 @@ static uint16_t joint_on(Taken *r, uint32_t bone, const Xf *inverse) {
     PUSH(r->m, o->joints, (SlimJoint){bone, *inverse});
     return (uint16_t)(o->joints.n - 1);
 }
-static bool surface(Taken *r, const Tree *p, const Xf *at, const Ids *joints, uint16_t rigid, size_t morphs) {
+static bool surface(Taken *r, const Tree *p, const Xf *at, const Ids *joints, uint16_t rigid, const uint32_t *morphs) {
     Mem *m = r->m;
     SlimModel *o = r->out;
     const Tree *a = jot_get(p, "attributes"), *targets = jot_get(p, "targets");
@@ -243,14 +244,14 @@ static bool surface(Taken *r, const Tree *p, const Xf *at, const Ids *joints, ui
         Floats by = {0};
         if (!numbers(r, jot_get(targets->p[i].is, "POSITION"), 3, 0.f, &k, &by)) return false;
         if (k && k != n) return NO(r, "a shape of it has fewer numbers than points");
-        SlimMorph *s = &AT(o->morphs, morphs + i);
+        SlimMorph *s = &AT(o->morphs, morphs[i]);
         for (size_t v = 0; v < k; v++) {
             const float *b = by.p + v * 3;
             if (fabsf(b[0]) + fabsf(b[1]) + fabsf(b[2]) < 1e-7f) continue;
             const V3 to = v3((float)(at->m[0][0] * (double)b[0] + at->m[0][1] * (double)b[1] + at->m[0][2] * (double)b[2]), (float)(at->m[1][0] * (double)b[0] + at->m[1][1] * (double)b[1] + at->m[1][2] * (double)b[2]), (float)(at->m[2][0] * (double)b[0] + at->m[2][1] * (double)b[1] + at->m[2][2] * (double)b[2]));
             PUSH(m, s->at, first + (uint32_t)v);
             PUSH(m, s->by, to);
-            uint32_t x[4] = {(uint32_t)(morphs + i)};
+            uint32_t x[4] = {morphs[i]};
             memcpy(x + 1, &to, sizeof to);
             for (int c = 0; c < 4; c++) AT(o->points, first + v).moves = (o->points.p[first + v].moves ^ x[c]) * 0x01000193u + 1u;
         }
@@ -282,7 +283,47 @@ static bool hull(Taken *r, const char *name, const Tree *mesh, const Xf *at) {
 }
 
 // ---- clips
-static bool clips(Taken *r, const Ids *bone_of, const Ids *shapes_of) {
+static int by_time(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+/// A mesh has one row of numbers for all its shapes. Where what were several meshes each told of their own, theirs are put together, at every moment any of them had.
+static bool one_face(Taken *r, SlimClip *c, const Ids *shape_at) {
+    Mem *m = r->m;
+    const SlimMorphs *all = &r->out->morphs;
+    const SlimTrack *only = NULL;
+    size_t many_ = 0, rest = 0;
+    bool plain = true;
+    for (size_t k = 0; k < c->tracks.n; k++) if (c->tracks.p[k].what == 3) { only = &c->tracks.p[k]; many_++; }
+    if (!many_) return true;
+    for (size_t k = 0; k < only->each; k++) plain &= AT(*shape_at, only->of + k) == k;
+    if (many_ == 1 && plain && only->each == all->n) { for (size_t k = 0; k < c->tracks.n; k++) if (c->tracks.p[k].what == 3) c->tracks.p[k].of = 0; return true; }
+    SlimTrack o = {.what = 3, .each = all->n, .steps = true};
+    Floats times = {0}, one = {0};
+    SlimTracks kept = {0};
+    for (size_t k = 0; k < c->tracks.n; k++) {
+        const SlimTrack *t = &c->tracks.p[k];
+        if (t->what != 3) { PUSH(m, kept, *t); continue; }
+        o.steps &= t->steps;
+        for (size_t i = 0; i < t->times.n; i++) PUSH(m, times, t->times.p[i]);
+        if (t->each > rest) rest = t->each;
+    }
+    qsort(times.p, times.n, sizeof *times.p, by_time);
+    for (size_t i = 0; i < times.n; i++) if (!i || times.p[i] > o.times.p[o.times.n - 1]) PUSH(m, o.times, times.p[i]);
+    if (o.times.n * all->n > (size_t)4 * MOST_CORNERS) return NO(r, "its shapes of a face have too many moments");
+    SIZED(m, one, rest);
+    for (size_t i = 0; i < o.times.n; i++) {
+        const size_t row = o.values.n;
+        for (size_t k = 0; k < all->n; k++) PUSH(m, o.values, all->p[k].is);
+        for (size_t k = 0; k < c->tracks.n; k++) if (c->tracks.p[k].what == 3) {
+            const SlimTrack *t = &c->tracks.p[k];
+            slim_at(t, o.times.p[i], one.p);
+            for (size_t e = 0; e < t->each; e++) AT(o.values, row + AT(*shape_at, t->of + e)) = one.p[e];
+        }
+    }
+    PUSH(m, kept, o);
+    c->tracks = kept;
+    return true;
+}
+/// `shapes_of`: where each node's shapes begin in `shape_at`, which says what each of them is among those of the whole.
+static bool clips(Taken *r, const Ids *bone_of, const Ids *shapes_of, const Ids *shape_at) {
     Mem *m = r->m;
     const Tree *all = jot_get(r->doc, "animations");
     static const char *const PATH[4] = {"translation", "rotation", "scale", "weights"};
@@ -316,6 +357,7 @@ static bool clips(Taken *r, const Ids *bone_of, const Ids *shapes_of) {
             c.to = mostf(c.to, is.p[times - 1]);
             PUSH(m, c.tracks, t);
         }
+        if (!one_face(r, &c, shape_at)) return false;
         if (c.tracks.n) PUSH(m, r->out->clips, c);
     }
     return true;
@@ -337,7 +379,7 @@ static bool read_all(Taken *r, const char *name) {
     bool moves = false;
     for (size_t i = 0; i < nodes; i++) moves |= !jot_none(jot_get(r->nodes->p[i].is, "skin")) && !jot_none(jot_get(r->nodes->p[i].is, "mesh"));
     moves |= many(anims) > 0;
-    Ids bone_of = {0}, shapes_of = {0};
+    Ids bone_of = {0}, shapes_of = {0}, shape_at = {0};
     SIZED(m, bone_of, nodes); FILL(bone_of, UINT32_MAX);
     SIZED(m, shapes_of, nodes); FILL(shapes_of, UINT32_MAX);
     Visits open = {0}, order = {0};
@@ -374,9 +416,18 @@ static bool read_all(Taken *r, const char *name) {
         if (jot_none(on)) on = jot_get(mesh, "weights");
         for (size_t k = 0; k < many(prims); k++) { const size_t q = many(jot_get(prims->p[k].is, "targets")); if (q > shapes) shapes = q; }
         if (shapes + o->morphs.n > 1024) return NO(r, "it has more than 1024 shapes");
-        const size_t first = o->morphs.n;
+        const size_t first = shape_at.n;
         shapes_of.p[v->node] = (uint32_t)first;
-        for (size_t k = 0; k < shapes; k++) { Text t; PUSH(m, o->morphs, ((SlimMorph){.name = jot_word(jot_at(names, k), &t) ? jot_word_of(m, t) : jot_fmt(m, "Shape%zu", first + k), .is = num(jot_at(on, k), 0.f)})); }
+        // A smile of the head and one of the teeth are one smile of the whole.
+        for (size_t k = 0; k < shapes; k++) {
+            Text t;
+            const char *called_ = jot_word(jot_at(names, k), &t) ? jot_word_of(m, t) : jot_fmt(m, "Shape%zu", first + k);
+            size_t is = 0;
+            while (is < o->morphs.n && strcmp(o->morphs.p[is].name, called_)) is++;
+            for (size_t q = 0; q < k; q++) if (shape_at.p[first + q] == is) is = o->morphs.n;           // two of one mesh stay two
+            if (is == o->morphs.n) PUSH(m, o->morphs, ((SlimMorph){.name = called_, .is = num(jot_at(on, k), 0.f)}));
+            PUSH(m, shape_at, (uint32_t)is);
+        }
         Ids joints = {0};
         const Tree *hung = jot_get(skin, "joints");
         uint16_t rigid = 0;
@@ -398,10 +449,10 @@ static bool read_all(Taken *r, const char *name) {
             if (bone_of.p[v->node] == UINT32_MAX) return NO(r, "a mesh of it names a skin that is none");
             rigid = joint_on(r, bone_of.p[v->node], &none);
         }
-        for (size_t k = 0; k < many(prims); k++) if (whole_or(jot_get(prims->p[k].is, "mode"), 4) == 4 && !surface(r, prims->p[k].is, moves ? &none : &v->at, skinned ? &joints : NULL, rigid, first)) return false;
+        for (size_t k = 0; k < many(prims); k++) if (whole_or(jot_get(prims->p[k].is, "mode"), 4) == 4 && !surface(r, prims->p[k].is, moves ? &none : &v->at, skinned ? &joints : NULL, rigid, shape_at.p + first)) return false;
     }
     if (!o->corners.n) return NO(r, "it has no triangles");
-    if (moves && !clips(r, &bone_of, &shapes_of)) return false;
+    if (moves && !clips(r, &bone_of, &shapes_of, &shape_at)) return false;
     return true;
 }
 

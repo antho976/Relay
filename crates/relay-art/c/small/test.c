@@ -7,6 +7,7 @@
 //   test spoilt <n>     n pictures with bytes wrong: refused with a reason, or read
 //   test models <n>     n made up models of all kinds as small files: within what they may have, drawn as often as they should be, and read again as they were
 //   test cords          ropes become tubes, boards and rings do not
+//   test faces          a head and its teeth, each with shapes and clips of its own, are one face
 //   test broken <n>     n models with bytes wrong: refused with a reason, or made small
 //   test race <n>       pictures and models on n threads
 // run: known
@@ -16,6 +17,7 @@
 // run: spoilt 400
 // run: models 24
 // run: cords
+// run: faces
 // run: broken 200
 // threads: race 4
 #include <stdio.h>
@@ -505,6 +507,57 @@ static void cords(void) {
     mem_close(&m);
     puts("cords: a rope, a board, a ring");
 }
+static void faces(void) {
+    Mem m;
+    mem_open(&m);
+    Writing w = {.m = &m, .views = "", .says = ""};
+    static const float WHEN[2][3] = {{0.f, .5f, 1.f}, {0.f, .25f, 1.f}}, HOW[2][6] = {{0.f, 0.f, 1.f, .5f, 0.f, 0.f}, {0.f, 0.f, .8f, .4f, 0.f, 0.f}};
+    const char *meshes = "", *channels = "", *samplers = "";
+    for (int k = 0; k < 2; k++) {
+        Net n = {0};
+        V3s by[2] = {0};
+        tube(&m, &n, 24, 16, k ? .3f : 1.f, k ? .05f : .2f, 0.f, 0.f, 0.f, v3(0.f, k ? .5f : 0.f, 0.f));
+        for (size_t i = 0; i < n.at.n; i++) { PUSH(&m, by[0], v3(0.f, .1f * n.at.p[i].c[0], 0.f)); PUSH(&m, by[1], v3(0.f, 0.f, .05f * n.at.p[i].c[0])); }
+        const char *more = ",\"min\":[-9,-9,-9],\"max\":[9,9,9]";
+        const int a = put(&w, by[0].p, by[0].n * 12, 5126, by[0].n, "VEC3", more), b = put(&w, by[1].p, by[1].n * 12, 5126, by[1].n, "VEC3", more);
+        meshes = jot_fmt(&m, "%s%s{\"primitives\":[%s],\"extras\":{\"targetNames\":[%s]}}", meshes, k ? "," : "", part(&w, &n, 0, false, jot_fmt(&m, ",\"targets\":[{\"POSITION\":%d},{\"POSITION\":%d}]", a, b)), k ? "\"open\",\"smile\"" : "\"smile\",\"blink\"");
+        const int t = put(&w, WHEN[k], 12, 5126, 3, "SCALAR", ",\"min\":[0],\"max\":[1]"), v = put(&w, HOW[k], 24, 5126, 6, "SCALAR", "");
+        channels = jot_fmt(&m, "%s%s{\"sampler\":%d,\"target\":{\"node\":%d,\"path\":\"weights\"}}", channels, k ? "," : "", k, k);
+        samplers = jot_fmt(&m, "%s%s{\"input\":%d,\"output\":%d}", samplers, k ? "," : "", t, v);
+    }
+    const char *doc = jot_fmt(&m, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}],\"nodes\":[{\"mesh\":0},{\"mesh\":1}],\"meshes\":[%s],\"materials\":[{\"name\":\"Skin\"}],\"animations\":[{\"name\":\"Say\",\"channels\":[%s],\"samplers\":[%s]}],\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%zu}]}",
+        meshes, channels, samplers, w.says, w.views, w.bin.n);
+    JsonWrong wrong = {0};
+    const Tree *t = jot_read(&m, jot_t(doc), &wrong);
+    Bytes file = {0}, out = {0};
+    SlimReport told;
+    hold(t && !probe_bound(&m, t, &w.bin, &file), "a face for a test is none");
+    const SlimFile of = {"SK_Face", file.p, file.n};
+    const char *why = slim_glb(&m, &of, 1, &(SlimWant){.threads = 1}, &out, NULL, &told);
+    SlimModel is = {0};
+    if (!why) why = probe_plain(&m, &out, false);
+    if (!why) why = slim_model(&m, "SK_Face", out.p, out.n, &is);
+    if (why) { printf("BAD  a face: %s\n", why); bad++; mem_close(&m); return; }
+    static const char *const NAME[3] = {"smile", "blink", "open"};
+    // At a quarter: the head's smile is half on, and the teeth say .4, who come last; blink a quarter; open .8.
+    static const float AT_[3] = {.4f, .25f, .8f};
+    bool one = is.morphs.n == 3 && is.clips.n == 1;
+    const SlimTrack *face = NULL;
+    for (size_t k = 0; one && k < is.clips.p[0].tracks.n; k++) if (is.clips.p[0].tracks.p[k].what == 3) { one &= !face; face = &is.clips.p[0].tracks.p[k]; }
+    hold(one && face && face->each == 3, "a head and its teeth are not one face");
+    if (one && face && face->each == 3) {
+        float got[3];
+        slim_at(face, .25f, got);
+        // Thirty moments a second may cut a peak between two of them a little lower.
+        for (int k = 0; k < 3; k++) { hold(!strcmp(is.morphs.p[k].name, NAME[k]), "a shape has another name"); if (fabsf(got[k] - AT_[k]) > .05f) { printf("BAD  %s is %g on, not %g\n", NAME[k], (double)got[k], (double)AT_[k]); bad++; } }
+        // The smile moves both: points of the teeth, above, and of the head.
+        bool up_ = false, low = false;
+        for (size_t k = 0; k < is.morphs.p[0].at.n; k++) { const float y = AT(is.points, is.morphs.p[0].at.p[k]).at.c[1]; up_ |= y > .4f; low |= y < .1f; }
+        hold(up_ && low, "a smile moves only one of the two");
+    }
+    mem_close(&m);
+    puts("faces: two meshes, three shapes, one clip");
+}
 static void broken(unsigned n) {
     uint32_t s = 11;
     unsigned read_ = 0;
@@ -562,8 +615,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "spoilt")) spoilt(n);
     else if (!strcmp(what, "models")) models(n);
     else if (!strcmp(what, "cords")) cords();
+    else if (!strcmp(what, "faces")) faces();
     else if (!strcmp(what, "broken")) broken(n);
     else if (!strcmp(what, "race")) race(n);
-    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> | cords | broken <n> | race <n>"); return 2; }
+    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> | cords | faces | broken <n> | race <n>"); return 2; }
     return bad != 0;
 }
