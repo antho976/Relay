@@ -167,7 +167,9 @@ static void gait(Moves *v, const char *name, double speed, bool run, bool low, b
         acts[n++] = WALK(go);
         // Aslant its hips turn half way to where it goes, or against it where it goes back, and its chest does not.
         const double hips = fabs(way) == 45. || fabs(way) == 135. ? (run ? 30. : 16.) * (fabs(way) < 90. ? 1. : -1.) * (way < 0. ? -1. : 1.) : 0.;
-        if (low || hips != 0.) acts[n++] = (RAct){.is = ACT_LOW, .low = {.by = low ? v->low : 0., .turn = hips, .fade = 0.35}}; if (aims) acts[n++] = hands(v, "aim", "aim", (D2){{0., 0.}}); if (w->root) acts[n++] = ROOT(false);
+        if (low || hips != 0.) acts[n++] = (RAct){.is = ACT_LOW, .low = {.by = low ? v->low : 0., .turn = hips, .fade = 0.35}};
+        if (aims) acts[n++] = hands(v, "aim", "aim", (D2){{0., 0.}});
+        if (w->root) acts[n++] = ROOT(false);
         put(v, clip, true, (As){.speed = fast, .way = way}, acts, n);
         call_set_sample(w, call_set_name(w, clip), round(fast * 100.) / 100., way == 180. ? 180. : 0. - way);
         if (way == 180.) call_set_sample(w, call_set_name(w, clip), round(fast * 100.) / 100., -180.);
