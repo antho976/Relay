@@ -108,7 +108,7 @@ bool groom_guides(Mem *m, const Figure *f, Figure *out) {
         }
     }
     if (!tris.n) return false;
-    *out = (Figure){.name = rig_words(m, "%s_Guides", f->name), .joints = f->joints, .skin = skin, .mesh = mesh_of_tris(m, at, tris)};
+    *out = (Figure){.name = rig_words(m, "%s_Guides", f->name), .joints = f->joints, .guest = f->guest, .skin = skin, .mesh = mesh_of_tris(m, at, tris)};
     Data mat = {.kind = OF_U32, .u32 = {0}};
     SIZED(m, mat.u32, tris.n);
     mesh_set(m, &out->mesh, "mat", BY_FACE, &mat);

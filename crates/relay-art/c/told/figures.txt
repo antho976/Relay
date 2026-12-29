@@ -7,7 +7,7 @@ f.skeleton("biped"|"giant"|"quadruped", height=1.8 (3.6, .7), legs=1, arms=1, wi
   foretoe_l thigh_l calf_l foot_l ball_l tail_01... (art_rig with tree=true gives every bone's place)
 f.bone(name, parent, at, rot)  doors, levers, lids, ears; the first is the root, at the origin. at is from the origin too, or from a bone: "arm+0,0,.3"
 f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)  where a game hangs things
-f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)  from a .glb or .fbx instead of a skeleton
+f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)  from a .glb or .fbx instead of a skeleton: bought
 A place is a point, a bone's name, or a bone and how far from it as the body stands: "head+0,-0.1,0.05" goes and turns with the bone.
   In clips, pictures and effects "middle_01_l^0,0,.15" is that far off in the world's axes however the hand turns. f.at("hand_l") gives it as (x, y, z).
 

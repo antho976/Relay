@@ -175,6 +175,13 @@ LIST(FinePart, FineParts);
 typedef struct { uint32_t of, by; V3 at; } RigHid;
 LIST(RigHid, RigHids);
 
+/// A bone of a body from elsewhere that has our name now (retarget/): what its file calls it, the joint here it hangs on there, its place there.
+typedef struct { const char *name; size_t up, was; } Guest;
+LIST(Guest, Guests);
+/// Another word for one of its bones: what its file calls it, or one of ours that it has not (`spine_04` of a back of three).
+typedef struct { const char *said, *is; float along; } Alias;             // along: how far from `is` to the next one up it is
+LIST(Alias, Aliases);
+
 typedef struct Figure Figure;
 struct Figure {
     const char *name;
@@ -208,6 +215,8 @@ struct Figure {
     uint32_t dress, cut, sewn;
     const struct Girth *girth;
     float stoop;
+    Guests guest;                   // one for each of its first joints; none for a body of our own
+    Aliases also;
 };
 
 // ---- rig.c
@@ -216,7 +225,7 @@ void rig_globals(Mem *m, const Joints *j, Pose pose, Pose *out);          // eve
 void rig_locals(Mem *m, const Joints *j, Pose g, Pose *out);              // the pose that puts every joint where `g` says
 Pose rig_stands(Mem *m, const Figure *f);                                 // the globals of its rest
 Pose rig_where(Mem *m, const Figure *f, Pose pose);                       // the globals of a pose, as a new list
-size_t rig_joint(const Figure *f, const char *name);                      // NO_BONE for none
+size_t rig_joint(const Figure *f, const char *name);                      // NO_BONE for none; a word of `also` does too
 Clip *rig_clip(const Figure *f, const char *name);                        // NULL for none
 static inline double rig_heels(const Figure *f) { return least((double)f->pitch / 35., 1.5); }      // 0 barefoot, 1 in heels of ten centimetres
 /// Cut to the `most` that weigh most, adding up to 1; on joint 0 when nothing holds it. What is in `w` is put in another order.

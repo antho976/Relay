@@ -1410,6 +1410,8 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_SEEN, "Seen", RFieldSeen, seen)
     V(FIELD_SERPENT, "Serpent", RFieldSerpent, serpent))
 
+TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
+MANY(RTextTexts, RTextText)
 // src/recipe.rs
 // A body from a file, to add to.
 STRUCT(RFigureBase, "Base",
@@ -1419,6 +1421,11 @@ STRUCT(RFigureBase, "Base",
     F(bool, clips, 0)
     F(double, turn, 0)
     F(double, scale, 0)
+    // Which of its bones are which of ours, where that is said; and whether it is left as its file has it.
+    F(RTextTexts, map, ANY)
+    F(bool, as_is, ANY)
+    // It has none: put them in.
+    F(bool, fit, ANY)
     F(RSpan, span, OUT))
 
 // A place on a figure: a point of the model, or from a bone (`hand_r`, `hand_r+0,0.1,0`).
@@ -2051,13 +2058,13 @@ FIELDS(RActScene,
     F(RTextShapes, things, 0)
     F(RRealOpt, floor, 0))
 BOX(RWalkBox, RWalk)
-TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
-MANY(RTextTexts, RTextText)
 FIELDS(RActUse,
     F(RTextOpt, path, 0)
     F(RTextOpt, clip, 0)
     F(bool, feet, 0)
-    F(RTextTexts, map, 0))
+    F(RTextTexts, map, 0)
+    // Hands that meet are left to come out where they do.
+    F(bool, apart, ANY))
 FIELDS(RActLayer,
     F(Text, clip, 0)
     F(RTexts, bones, 0)

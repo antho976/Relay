@@ -43,6 +43,8 @@ typedef struct FigAsk {
 } FigAsk;
 /// The model in a file of any kind, for who asks for no more of it, and its materials.
 bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out, FigNotes *mats, const char **why);
+/// Whether a .glb is bones and clips with no skin on them, as the libraries of clips give them.
+bool fig_clips_alone(const uint8_t *p, size_t n);
 typedef struct { const char *name; Bytes b; } FigFile;
 LIST(FigFile, FigFiles);
 /// `<name>.glb` and `<name>_LOD1.glb` and on, put to `out`. notes: what the figure says of itself.

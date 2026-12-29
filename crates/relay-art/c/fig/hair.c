@@ -6,6 +6,7 @@
 #include "dress/swing.h"
 #include "dress/moves.h"
 #include "fig/hair.h"
+#include "fig/copy.h"
 #include "fig/kept.h"
 #include "fig/swayed.h"
 #include "groom/look.h"
@@ -188,6 +189,11 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
         GroomCardsWith by = {n, fewer, n->threads}; Reals none = {0};
         h->of = cards_once(m, r, n, f, r->done ? r->done->lods : none, r->done ? r->done->tris : (RU32Opt){0}, &by);
         for (size_t i = 0; i < h->of.n; i++) if (h->of.p[i].lods.n) *tris += h->of.p[i].lods.p[0].tris.n;
+        // A body out of a file has its lists there until something is put on it: what lies there cannot grow, and the hair is about to be put in.
+        if (r->base && h->of.n) {
+            f->mesh = mesh_copy(m, &f->mesh); f->skin = COPY_OF(m, f->skin); f->morphs = COPY_OF(m, f->morphs);
+            for (size_t i = 0; i < f->morphs.n; i++) f->morphs.p[i].moves = COPY_OF(m, f->morphs.p[i].moves);
+        }
     }
     *out = h;
     return true;

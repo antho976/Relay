@@ -13,6 +13,13 @@ const char *moved_plain(Mem *m, const char *name) {
     const char *n = name, *side = "";
     for (const char *p = name; *p; p++) if (*p == ':' || *p == '|') n = p + 1;
     if (!strncmp(n, "mixamorig", 9)) n += 9;
+    // Rigify has one run from the hips to the head, VRM a word for each side and one for the middle.
+    if (!strncmp(n, "DEF-spine", 9)) {
+        static const char *const RUN[7] = {"pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "neck_02", "head"};
+        if (!n[9]) return RUN[0];
+        if (n[9] == '.' && n[10] == '0' && n[11] == '0' && n[12] > '0' && n[12] < '7' && !n[13]) return RUN[n[12] - '0'];
+    }
+    if (!strncmp(n, "J_Bip_", 6)) n += !strncmp(n + 6, "C_", 2) ? 8 : 6;
     size_t long_ = strlen(n), cap = 0, k = 0, o = 0, from = 0;
     char *low = mem_grow(m, NULL, &cap, 2 * long_ + 2, 1);
     for (size_t i = 0; i < long_; i++) {
@@ -58,6 +65,7 @@ const char *moved_plain(Mem *m, const char *name) {
         : IS("toebase", "toe", "toes", "ball") ? "ball" : NULL;
     if (is) return rig_words(m, "%s%s", is, side);
     static const char *const digit[5] = {"thumb", "index", "middle", "ring", "pinky"};
+    if (!strcmp(word, "little")) return rig_words(m, "pinky_%02u%s", nr, side);
     for (int i = 0; i < 5; i++) if (!strcmp(word, digit[i]) || (!strncmp(word, "hand", 4) && !strcmp(word + 4, digit[i])) || (*word == 'f' && !strcmp(word + 1, digit[i]))) return rig_words(m, "%s_%02u%s", digit[i], nr, side);
     return has ? rig_words(m, "%s_%02u%s", word, nr, side) : rig_words(m, "%s%s", word, side);
 }
@@ -100,7 +108,10 @@ Ats moved_matched(Mem *m, const Figure *from, const Figure *to, Pair2s map) {
     }
     for (int r = 0; r < 2 && !map.n; r++) {
         Ats a = run_of(m, ours, RUNS[r]), b = run_of(m, theirs, RUNS[r]);
-        if (a.n != b.n && a.n && b.n) for (size_t i = 0; i < a.n; i++) AT(out, a.p[i]) = AT(b, ((i + 1) * b.n + a.n - 1) / a.n - 1);
+        // As many here as there may be others of the run: 01 02 03 are 01 03 05.
+        bool same = a.n == b.n;
+        for (size_t i = 0; i < a.n && same; i++) same = AT(out, a.p[i]) != NO_BONE;
+        if (!same && a.n && b.n) for (size_t i = 0; i < a.n; i++) AT(out, a.p[i]) = AT(b, ((i + 1) * b.n + a.n - 1) / a.n - 1);
     }
     return out;
 }

@@ -72,6 +72,7 @@ Pose rig_stands(Mem *m, const Figure *f) { return rig_where(m, f, rig_rest(m, f)
 
 size_t rig_joint(const Figure *f, const char *name) {
     for (size_t j = 0; j < f->joints.n; j++) if (!strcmp(f->joints.p[j].name, name)) return j;
+    for (size_t i = 0; i < f->also.n; i++) if (!strcmp(f->also.p[i].said, name)) for (size_t j = 0; j < f->joints.n; j++) if (!strcmp(f->joints.p[j].name, f->also.p[i].is)) return j;
     return NO_BONE;
 }
 Clip *rig_clip(const Figure *f, const char *name) {

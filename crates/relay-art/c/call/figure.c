@@ -161,10 +161,15 @@ METHOD(do_twist, "twist", TWIST, 0,
     RTwistRecipe o = {.span = at}; o.count = count(&b, "count", 1, 1); o.bend = flag(&b, "bend", true); o.fingers = flag(&b, "fingers", false);
     if (!BAD && o.count > 3) star_fail(s, "twist() count is 1, 2 or 3 bones in each limb, got %i", (int64_t)o.count);
     if (!BAD) f->twist = NEW(RTwistRecipe, o);)
-NAMES(BASE, "path", "drop", "clips", "turn", "scale")
+NAMES(BASE, "path", "drop", "clips", "turn", "scale", "bones")
 METHOD(do_base, "base", BASE, 1,
     RFigureBase o = {.span = at}; o.path = text(&b, "path", ""); if (BAD || !call_reads(s, o.path)) return WRONG_;
     o.drop = call_names(&b, "drop"); o.clips = flag(&b, "clips", true); o.turn = real(&b, "turn", 0.); o.scale = call_over_none(s, real(&b, "scale", 1.), "base() `scale`");
+    Val bones = got(&b, "bones");
+    if (bones.kind == V_BOOL) o.as_is = !bones.b;
+    else if (is_text(bones)) { if (!(o.fit = recipe_is(said(bones), "fit"))) star_fail(s, "base() `bones` is \"fit\" to put bones into a body that came with none, {\"their bone\": \"hand_l\", ..} or False, got %q", said(bones)); }
+    else if (given(bones)) { const Val *p; size_t n = 0; if (bones.kind != V_DICT) star_fail(s, "base() `bones` is {\"their bone\": \"hand_l\", ..} for those it takes for the wrong ones, \"fit\" for a body with none, or False to leave their names alone");
+        else if (star_items(s, bones, &p, &n)) for (size_t i = 0; i < n && !BAD; i++) { Val v = star_get(s, bones, p[i]); if (!is_text(p[i]) || !is_text(v)) star_fail(s, "base() `bones` is names to names"); else ADD(o.map, (RTextText){said(p[i]), said(v)}); } }
     if (!BAD && (f->base || f->bones.n)) star_fail(s, "base() comes first, once: %t already has bones", f->name);
     if (!BAD) f->base = NEW(RFigureBase, o);)
 
@@ -471,20 +476,21 @@ CALL(do_hair) {
     RFigureRecipe *f = BAD ? NULL : call_figure(s, self); RSpan at = here(s);
     if (!f) return WRONG_;
     RHumanRecipe *h = f->human; size_t n = 0; RGroomRecipes grown = {0};
-    if (!h) STOP("hair() grows on a human() body; on another, groom() with lines=, or add() a solid");
-    bool toon = recipe_is(h->kind, "toon"), solid = flag(&b, "solid", toon), brows = false, lashes = false, plain = solid || toon;
+    if (!h && !f->base) STOP("hair() grows on a human() body or a base() with a person's bones; on another, groom() with lines=, or add() a solid");
+    bool toon = h && recipe_is(h->kind, "toon"), solid = flag(&b, "solid", toon), brows = false, lashes = false, plain = solid || toon;
     if (BAD) return WRONG_;
+    if (!h && solid) STOP("hair(solid=True) is of human()'s own head: on a base() hair grows in strands and cards, or add() a solid");
     for (size_t i = 0; i < f->grooms.n; i++) if (!f->grooms.p[i].hair) f->grooms.p[n++] = f->grooms.p[i];
     f->grooms.n = n;
     RD3Opt color = call_hair_said(&b);
     if (BAD) return WRONG_;
     // The paint of thick locks is the body's: made already, it cannot have a colour that is said only now.
     if (solid && color.is && f->hairs.is) STOP("hair() says a colour after tex.body() has painted %t: call hair() before texture(), or say tex.body(f, hair=...)", f->name);
-    h->hair = (RHumanHairOpt){0};
+    if (h) h->hair = (RHumanHairOpt){0};
     if (solid) h->hair = (RHumanHairOpt){true, call_human_hair(&b, color)};
     if (BAD) return WRONG_;
     for (size_t i = 0; i < f->grooms.n; i++) { brows |= recipe_is(f->grooms.p[i].kind, "brows"); lashes |= recipe_is(f->grooms.p[i].kind, "lashes"); }
-    h->bare_brow = !plain || brows; h->bare_lid = !plain || lashes;
+    if (h) { h->bare_brow = !plain || brows; h->bare_lid = !plain || lashes; }
     if (!solid) grown = call_hair(&b, at);
     for (size_t i = 0; i < grown.n; i++) ADD(f->grooms, grown.p[i]);
     return BAD ? WRONG_ : self;

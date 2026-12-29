@@ -1,6 +1,7 @@
 // What src/rig/act.rs does besides making one clip (judge.h): a clip of a file put on this body, and which clips are tried before all is made.
 #include "file/bytes.h"
 #include "judge/judge.h"
+#include "retarget/retarget.h"
 #include "rig/motion.h"
 
 bool judge_need(Mem *m, const Figure *f, const char *clip, const Clip **out, const char **why) {
@@ -58,6 +59,9 @@ bool judge_take(void *files, Mem *m, const Figure *f, const RActUse *use, const 
     const Clip *is;
     if (!from) { *why = rig_words(m, "%s was not read", path); return false; }
     if (!judge_need(m, from, use->clip.is ? member_text(m, use->clip.v) : NULL, &is, why)) { *why = rig_words(m, "%s: %s", path, *why); return false; }
+    // By what its bones are, whoever named them; a map of the recipe's own is by its file's names.
+    Figure known = *from;
+    if (!use->map.n) { known.clips = (Clips){(Clip *)(uintptr_t)is, 1, 1}; if (!retarget_in(m, &known, (Pair2s){0}, false, 1, why)) return false; is = known.clips.p; from = &known; }
     Clip c = *is;
     c.looped |= r->looped;
     // A body that faces another way does the same things that way: turned to face as this one does.
@@ -73,6 +77,13 @@ bool judge_take(void *files, Mem *m, const Figure *f, const RActUse *use, const 
     Pair2s map = {0};
     for (size_t i = 0; i < use->map.n; i++) PUSH(m, map, (Pair2){member_text(m, use->map.p[i].a), member_text(m, use->map.p[i].b)});
     if (!moved_onto(m, from, &c, f, fps, map, out, why)) return false;
+    if (!use->map.n && !use->apart) {
+        RetargetHands hands;
+        retarget_hands(from, &c, f, out, &hands);
+        if (hands.left > 0.02f) PUSH(m, out->notes, rig_words(m, "its hands are %.0f cm further apart than theirs at %.2f s, where they hold one thing: hand_l and hand_r do not reach", (double)hands.left * 100., (double)hands.at));
+        const char *lost = retarget_lost(m, from, &c, f);
+        if (lost) PUSH(m, out->notes, lost);
+    }
     if (use->feet) {
         Footings feet = moved_footing(m, from, &c, f, map);
         for (size_t q = 0; q < feet.n; q++) {

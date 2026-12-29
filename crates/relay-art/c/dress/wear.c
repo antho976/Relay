@@ -24,6 +24,9 @@ bool wear_bones(Mem *m, const Figure *f, Words names, NearAsk near, Floats *out,
             const char *of = AT(f->joints, j).name;
             if (!strncmp(of, n, long_) && (!of[long_] || strchr("_.-", of[long_]))) { AT(*out, j) = part; hit = true; }
         }
+        // One our back has and that of a body from elsewhere has not: what stands in for it.
+        const size_t other = hit ? NO_BONE : rig_joint(f, rig_words(m, "%.*s", (int)long_, n));
+        if (other != NO_BONE) { AT(*out, other) = part; hit = true; }
         if (hit) continue;
         Words all = {0};
         for (size_t j = 0; j < f->joints.n; j++) {

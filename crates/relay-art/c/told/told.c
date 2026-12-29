@@ -45,6 +45,9 @@ static const char show_[] = {
 static const char clips_[] = {
 #embed "clips.txt"
 };
+static const char bought_[] = {
+#embed "bought.txt"
+};
 static const char acting_[] = {
 #embed "acting.txt"
 };
@@ -167,6 +170,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},
     {"show", {show_, sizeof show_}}, {"viewport", {show_, sizeof show_}},
     {"clips", {clips_, sizeof clips_}}, {"clip", {clips_, sizeof clips_}},
+    {"bought", {bought_, sizeof bought_}}, {"retarget", {bought_, sizeof bought_}}, {"mixamo", {bought_, sizeof bought_}}, {"metahuman", {bought_, sizeof bought_}}, {"mannequin", {bought_, sizeof bought_}}, {"vrm", {bought_, sizeof bought_}},
     {"acting", {acting_, sizeof acting_}}, {"act", {acting_, sizeof acting_}},
     {"moving", {moving_, sizeof moving_}}, {"move", {moving_, sizeof moving_}}, {"climbing", {moving_, sizeof moving_}}, {"swimming", {moving_, sizeof moving_}}, {"flying", {moving_, sizeof moving_}}, {"stairs", {moving_, sizeof moving_}},
     {"checks", {checks_, sizeof checks_}},
