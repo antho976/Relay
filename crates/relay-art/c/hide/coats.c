@@ -71,6 +71,31 @@ static void grimed(Mem *m, const RStainRecipe *h, Said s, RLayers *out) {
     TINT(d3(0.52, 0.42, 0.34), grimy(m, folds, film, SAY(PORE), much, 0.85));
     COAT(.color = RAMP(FBM(0.01, 83), made_dim(c, 0.6), made_dim(c, 1.3)), .rough = MAYBE(NUM(0.86)), .mask = MAYBE(grimy(m, folds, film, SAY(PORE), much, 0.62)));
 }
+/// Snow that fell on them: on what looks up, thick and soft at its rim, loose flakes past it.
+static void snowed(Mem *m, const RStainRecipe *h, Said s, RLayers *out) {
+    const double much = h->much; const D3 c = h->color.is ? h->color.v : d3(0.80, 0.85, 0.91);
+    RField lies = PLUS(PLUS(UP(1.), BY(LESS(FBM(0.07, 121), NUM(0.5)), 0.9)), PLUS(BY(LESS(FBM(0.012, 122), NUM(0.5)), 0.35), BY(STEPS(CAVITY(0.02), 0.1, 0.7), 0.25)));
+    RField deep = TIMES(STEPS(lies, 1.02 - 0.95 * much, 1.30 - 0.95 * much), STEPS(SAY(PORE), 0.05, 0.6));
+    RField loose = TIMES(TIMES(STEPS(noisy(s, PATTERN_KIND_SPOTS, 0.006, 123), 0.45, 0.6), STEPS(lies, 0.55 - 0.95 * much, 1.05 - 0.95 * much)), SAY(PORE));
+    // Damp where it melts at its edge.
+    TINT(d3(0.72, 0.74, 0.78), TIMES(STEPS(lies, 0.70 - 0.95 * much, 1.02 - 0.95 * much), BY(SAY(PORE), 0.8)));
+    COAT(.color = ONE(c), .rough = MAYBE(NUM(0.85)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(5e-4)), .mask = MAYBE(BY(loose, 0.85)));
+    COAT(.color = RAMP(FBM(0.02, 124), made_dim(c, 0.86), c), .rough = MAYBE(PLUS(NUM(0.80), BY(FBM(0.003, 125), 0.15))), .metal = MAYBE(NUM(0.)),
+        .height = MAYBE(TIMES(deep, PLUS(NUM(2.2e-3), PLUS(BY(FBM(0.02, 126), 1.8e-3), BY(FBM(0.004, 127), 5e-4))))), .mask = MAYBE(deep), .fill = 0.75);
+}
+/// Frozen: pale blue below, rime in needles over it, most on what stands out and looks up, ice where it ran.
+static void frosted(Mem *m, const RStainRecipe *h, Said s, RLayers *out) {
+    const double much = h->much; const D3 c = h->color.is ? h->color.v : d3(0.66, 0.76, 0.84);
+    // The warmth gone out of it first, all over.
+    COAT(.color = ONE(d3(0.30, 0.37, 0.45)), .mask = MAYBE(BY(SAY(PORE), 0.12 + 0.38 * much)));
+    TINT(d3(0.72, 0.86, 1.00), BY(SAY(PORE), least(0.4 + 0.7 * much, 1.)));
+    RField needles = PLUS(BY(STEPS(webbed(s, 0.0045, 131), 0.16, 0.0), 0.6), BY(noisy(s, PATTERN_KIND_GRIT, 0.0014, 132), 0.55));
+    RField where = PLUS(PLUS(BY(LESS(FBM(0.05, 133), NUM(0.5)), 1.3), PLUS(BY(LESS(FBM(0.010, 134), NUM(0.5)), 0.5), BY(LESS(needles, NUM(0.5)), 0.35))), PLUS(BY(UP(1.), 0.30), BY(STEPS(CAVITY(0.012), 0.1, 0.7), 0.35)));
+    RField rime = TIMES(STEPS(where, 0.40 - 0.75 * much, 1.15 - 0.80 * much), SAY(PORE));
+    COAT(.rough = MAYBE(PLUS(NUM(0.10), BY(FBM(0.01, 135), 0.10))), .mask = MAYBE(BY(TIMES(STEPS(FBM(0.035, 136), 0.60 - 0.25 * much, 0.72 - 0.25 * much), SAY(PORE)), 0.9)));
+    COAT(.color = RAMP(needles, made_dim(c, 0.72), c, made_dim(c, 1.16)), .rough = MAYBE(PLUS(NUM(0.50), BY(needles, 0.3))), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(TIMES(rime, needles), 6e-4)),
+        .mask = MAYBE(TIMES(rime, PLUS(NUM(0.16), BY(needles, 0.85)))));
+}
 /// The dead: grey under a wax, marbled where the blood stopped, livid where it sank to.
 static void dead(Mem *m, const RStainRecipe *h, Said s, RLayers *out) {
 #define OF(k) BY(SAY(PORE), least((k) * h->much, 1.))
@@ -93,6 +118,8 @@ void hide_stain_coats(Mem *m, const RStainRecipe *h, const RHideMarks *of, RLaye
     else if (is(k, "wet") || is(k, "sweat")) wetted(m, h, s, out);
     else if (is(k, "mud")) muddy(m, h, s, out);
     else if (is(k, "grime")) grimed(m, h, s, out);
+    else if (is(k, "snow")) snowed(m, h, s, out);
+    else if (is(k, "frost")) frosted(m, h, s, out);
     else if (is(k, "dust")) {
         D3 c = h->color.is ? h->color.v : d3(0.40, 0.345, 0.28);
         RField lies = PLUS(BY(STEPS(UP(1.), -0.35, 0.95), 0.75), BY(STEPS(CAVITY(0.02), 0.1, 0.7), 0.5));
@@ -150,7 +177,7 @@ bool hide_stain_on(const RStainRecipe *h, Text mat, RTexts skins) {
     if (is(h->kind, "dead")) return among(skins, mat);
     // Eyes keep clear of it. A maw's own flesh is wet and red as it is; what lies round a maw is on the skin round it.
     if (is(mat, "Eye") || is(mat, "Eyeball") || is(mat, "Lash") || is(mat, "Lashes") || is(mat, "Flesh")) return false;
-    return !((is(h->kind, "wet") || is(h->kind, "sweat") || is(h->kind, "grime") || is(h->kind, "dust")) && (is(mat, "Mouth") || is(mat, "Teeth")));
+    return !((is(h->kind, "wet") || is(h->kind, "sweat") || is(h->kind, "grime") || is(h->kind, "dust") || is(h->kind, "snow") || is(h->kind, "frost")) && (is(mat, "Mouth") || is(mat, "Teeth")));
 }
 bool hide_ink_on(const RInkRecipe *h, Text mat, RTexts skins) { return among(h->on.n ? h->on : skins, mat); }
 

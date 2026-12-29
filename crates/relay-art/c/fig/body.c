@@ -331,6 +331,36 @@ Json fig_plain(Mem *m, const char *name) {
     return (Json){.kind = JSON_OBJECT, .n = leaf ? 2 : 1, .pairs = p};
 }
 
+/// Two parts that touch and are held by different bones, a box and the lid that lies on it: where they were made one point it is one for each bone again, or
+/// whichever turns draws the other's side out after it.
+static void own_points(Mem *m, Mesh *mesh, Ids part, Holders holders) {
+    Mem own; Ids at = {0}, bone = {0}, next = {0}; const size_t n = mesh->at.n;
+    mem_open(&own);
+    for (size_t v = 0; v < n; v++) { PUSH(&own, at, (uint32_t)v); PUSH(&own, bone, UINT32_MAX); PUSH(&own, next, 0); }
+    for (size_t t = 0; t < part.n; t++) {
+        const Holder *h = &AT(holders, part.p[t]);
+        if (h->by != BY_BONE) continue;
+        for (uint32_t c = AT(mesh->from, t); c < AT(mesh->from, t + 1); c++) {
+            uint32_t v = AT(mesh->corners, c);
+            while (AT(bone, v) != UINT32_MAX && bone.p[v] != h->bone && next.p[v]) v = next.p[v];
+            if (bone.p[v] == UINT32_MAX) bone.p[v] = (uint32_t)h->bone;
+            else if (bone.p[v] != h->bone) {
+                next.p[v] = (uint32_t)at.n; PUSH(&own, at, AT(at, v)); PUSH(&own, bone, (uint32_t)h->bone); PUSH(&own, next, 0);
+                v = (uint32_t)at.n - 1;
+            }
+            mesh->corners.p[c] = v;
+        }
+    }
+    if (at.n > n) {
+        V3s to = {0};
+        SIZED(m, to, at.n);
+        for (size_t v = 0; v < at.n; v++) to.p[v] = AT(mesh->at, at.p[v]);
+        mesh->at = to;
+        for (size_t i = 0; i < mesh->layers.n; i++) if (mesh->layers.p[i].by == BY_POINT) mesh->layers.p[i].data = data_pick(m, &mesh->layers.p[i].data, at);
+    }
+    mem_close(&own);
+}
+
 /// All of it in `m`, which is this body's alone: after a step what nothing holds any more is let go.
 static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
     Figure f = {.name = fig_word(m, r->name)}; Slots mats = {m, {0}}; FigMeshes meshes = {0}; Holders holders = {0}; Lumps lumps = {0}; struct FigPerson *person = NULL; Figure under = {0}; Floats hidden = {0}; Fits fits = {0};
@@ -424,6 +454,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         MEM_KEEP(m, &joined, MEM_ROOT(mesh));
         Ids part = layer_of(&mesh, "part"), side = layer_of(&mesh, "worn"), of = {0}; Hangs skin = {0}; Flags hung = {0}; Ids covered = {0};
         if (!side.n) { SIZED(m, side, faces_of(&mesh)); FILL(side, 0); }
+        own_points(m, &mesh, part, holders);
         SIZED(m, of, mesh.at.n);
         FILL(of, 0);
         for (size_t t = 0; t < part.n; t++) for (uint32_t c = mesh.from.p[t]; c < mesh.from.p[t + 1]; c++) AT(of, AT(mesh.corners, c)) = part.p[t];

@@ -14,7 +14,7 @@ const char *const call_STAIN[11] = {"kind", "at", "much", "reach", "turn", "dry"
 const char *const call_INK[15] = {"what", "at", "text", "font", "kind", "size", "turn", "round", "color", "much", "worn", "glow", "both", "seed", "on"};
 
 static const char *const SKINS[] = {"pores", "wrinkles", "veins", "sag", "drawn", "scar", "cut", "stitches", "stretchmarks", "cords", "freckles", "moles", "spots", "warts", "pits", "boils", "sores", "bumps", "blotches", "pale", "bruises"};
-static const char *const STAINS[] = {"blood", "spatter", "runs", "smear", "soaked", "wet", "sweat", "mud", "grime", "dust", "dead"};
+static const char *const STAINS[] = {"blood", "spatter", "runs", "smear", "soaked", "wet", "sweat", "mud", "grime", "dust", "snow", "frost", "dead"};
 static const char *const INKS[] = {"tattoo", "paint", "brand"};
 static const char *const FATS[] = {"belly", "waist", "chest", "back", "chins", "jowls", "neck", "hump", "shoulders", "arms", "forearms", "seat", "hips", "thighs", "knees", "ankles", "cheeks", "brow"};
 static const char *const PARTS[] = {"head", "arms", "trunk"};

@@ -83,9 +83,31 @@ static V3sList unlike(Mem *m, const Figure *f, Clips clips, unsigned threads) {
     }
     return out;
 }
+typedef struct { V3 at; uint32_t v; } Spot;
+LIST(Spot, Spots);
+static int by_spot(const void *a, const void *b) { const Spot *x = a, *y = b; int c = memcmp(&x->at, &y->at, sizeof x->at); return c ? c : (x->v > y->v) - (x->v < y->v); }
+static bool hung_alike(const Hang *a, const Hang *b) { for (int k = 0; k < HANGS; k++) if (a->c[k].by != b->c[k].by || (a->c[k].by > 0.f && a->c[k].bone != b->c[k].bone)) return false; return true; }
+/// What thins a mesh takes points in one place for one point, and may give one's faces to the other: two parts that touch and are held by different bones,
+/// a lid on its box, would turn together from then on. The second is put a last bit aside for that; where all of them stand is taken from the figure after.
+static V3s aside(Mem *m, const Figure *f) {
+    Mem own; Spots all = {0}; V3s at = f->mesh.at;
+    mem_open(&own);
+    for (size_t v = 0; v < at.n; v++) PUSH(&own, all, ((Spot){add(at.p[v], (V3){{0.f, 0.f, 0.f}}), (uint32_t)v}));
+    if (all.n) qsort(all.p, all.n, sizeof *all.p, by_spot);
+    bool mine = false;
+    for (size_t i = 1, first = 0; i < all.n; i++) {
+        if (memcmp(&all.p[i].at, &all.p[first].at, sizeof all.p[i].at)) { first = i; continue; }
+        if (hung_alike(&AT(f->skin, all.p[i].v), &AT(f->skin, all.p[first].v))) continue;
+        if (!mine) { at = COPY_OF(m, f->mesh.at); mine = true; }
+        for (size_t k = first; k < i; k++) { float *x = &AT(at, all.p[i].v).c[k % 3]; *x = nextafterf(*x, 3.40282347e+38f); }
+    }
+    mem_close(&own);
+    return at;
+}
 static int by_point(const void *a, const void *b) { uint32_t x = ((const Move *)a)->v, y = ((const Move *)b)->v; return (x > y) - (x < y); }
 bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why) {
     V3sList poses = unlike(m, f, clips, threads); Mesh mesh = marked(m, &f->mesh), low, lower_; Ids to = {0}, from = {0}, was, corners = {0}; V3s at = {0};
+    mesh.at = aside(m, f);
     // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
     if (!fig_posed(m, &mesh, tris, poses.p, poses.n, &low, why)) return false;
     if (faces_of(&low) > tris) { if (!fig_thinned(m, &low, tris, &lower_, why)) return false; low = lower_; }
