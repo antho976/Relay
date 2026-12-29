@@ -355,14 +355,15 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     // Everything here that points anywhere and is used after a step: one more of these variables is one more root.
 #define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(made), MEM_ROOT(all), MEM_ROOT(on), MEM_ROOT(sims), MEM_ROOT(hair), MEM_ROOT(*out))
     *out = (FigMade){0};
-    if (!soon(m, r, n, at, why) || !fig_body_once(m, r, n, &f, at, why)) return false;
+    if (r->folk && n->ask && n->ask->folk) { *at = r->span; if (!n->ask->folk(n->ask->of, m, r, &f, &out->lods, &shares, &out->maps, why)) return false; }
+    else if (!soon(m, r, n, at, why) || !fig_body_once(m, r, n, &f, at, why)) return false;
     STEP_DONE();
     if (r->texture && !fig_painted(m, r, n, &f, &out->maps, &out->px, at, why)) return false;
     STEP_DONE();
     out->many = shares;
-    out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
+    if (!r->folk) out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
     *at = r->texture ? r->texture->span : r->span;
-    for (size_t i = 0; i < shares; i++) {
+    for (size_t i = 0; i < shares && !r->folk; i++) {
         size_t tris = place((double)faces_of(&f.mesh) * r->done->lods.p[i]);
         if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
         out->lods[i].clips = (Clips){0};
@@ -413,7 +414,8 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     }
     // Clothes in deep poses, by all that the clips made of them. What comes through in some pose is not mended for a quick look: it takes as long
     // as all else of it.
-    if (r->draft == DRAFT_NO) {
+    // One of a crowd was tried on as it was made (folk/tried.c).
+    if (r->draft == DRAFT_NO && !r->folk) {
         FlexWith by = {.sims = sims, .threads = n->threads}; const MendAsk ask = flex_ask(&by); const Mended d = mend_of(m, &f, out->lods, shares, &ask);
         mended_keep(r, n, on, &d, out);
         mend_onto(m, &d, &f, out->lods, shares);

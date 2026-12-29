@@ -36,6 +36,8 @@ typedef struct FigAsk {
     const FigShop *shop;
     struct FigCloths *cloths;                                               // what falls on its bodies (fig/fallen.h, made of this very ask)
     const FigShelf *shelf;                                                  // may be NULL: all is made each time
+    /// One of a crowd (c/folk) as it stands, with `many` sparser versions and its pictures; those three may be NULL. NULL: nobody makes crowds here.
+    bool (*folk)(void *of, Mem *m, const RFigureRecipe *r, struct Figure *out, struct Figure **lods, size_t *many, FigMaps *maps, const char **why);
 } FigAsk;
 /// The model in a file of any kind, for who asks for no more of it, and its materials.
 bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out, FigNotes *mats, const char **why);

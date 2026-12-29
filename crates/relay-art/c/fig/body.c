@@ -635,6 +635,7 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
 static bool filled(Mem *m, Bytes *to, const void *of) { return fig_body_keep(m, to, of); }
 bool fig_body_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
     const FigShelf *l = n->ask ? n->ask->shelf : NULL; Mem own; Bytes there;
+    if (r->folk) { *at = r->span; if (n->ask && n->ask->folk) return n->ask->folk(n->ask->of, m, r, out, NULL, NULL, NULL, why); *why = FIG_LATER "folk.crowd() here"; return false; }
     if (!l) return fig_body(m, r, n, out, at, why);
     mem_open(&own);
     bool ok = l->had(n->ask->of, &own, r, "body", NULL, &there) && fig_body_kept(m, there.p, there.n, out);
