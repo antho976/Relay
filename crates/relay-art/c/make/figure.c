@@ -343,6 +343,7 @@ bool make_figure_lies(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const Fi
     // One that stands was given nothing for its clothes; a draft of it has what the last one in its clips was given, and is made with that.
     const bool other = needs->tool->shelf.dir && ((want->still && !alike_still(needs, &own, r) && mark_of(&own, a, r, &mark)) || !make_as_painted(r->texture, size_of(&own, a, r)));
     const bool is = !other && found(needs, &own, m, r, want, NULL, &all, unmade, &key, &whole);
+    if (is) make_sound(m, &all);
     mem_close(&own);
     if (is) { fig_put(out, &all); *maps = all.maps; }
     return is;
@@ -359,9 +360,10 @@ bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const Fig
         if (px) { t = *r->texture; t.quick.is = true; t.quick.v = px; t.shown.is = false; quick.texture = &t; r = &quick; }
         if (!mark_of(&own, &needs->cloth->a, r, &mark)) mark = (Bytes){0};
     }
-    if (found(needs, &own, m, r, want, &mark, out, unmade, &key, &whole)) { size_put(&needs->cloth->a, r, out->px); mem_close(&own); return true; }
+    if (found(needs, &own, m, r, want, &mark, out, unmade, &key, &whole)) { make_sound(m, out); size_put(&needs->cloth->a, r, out->px); mem_close(&own); return true; }
     const double begun = make_now(); FigNotes left = {0};
     const bool ok = fig_complete(m, r, &needs->cloth->with, want, out, &left, &at, &why);
+    if (ok) make_sound(m, out);
     if (!ok) *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
     else if (shelf->dir && (make_now() - begun) * 1e3 >= shelf->worth) {
         // With nothing left out it is the whole one, whatever was asked for.

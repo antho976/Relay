@@ -3,15 +3,18 @@
 //                            and files of the shelf cut short or changed are not read
 //   test fuzz <recipe> <n>   n times one of its lines, spoilt at random: made, or refused with a reason
 //   test race <recipe> <n>   n threads that make it at once with one tool and one shelf
+//   test sound <n>           n meshes with normals and UVs that are none: they are sound after, and only those corners are others
 //   test room <n>            turns at memory: n threads, never more at once than there is room for
 // run: all ../tests/whole/small.star
 // run: all ../tests/whole/clay.star
 // run: fuzz ../tests/whole/small.star 120
 // run: room 6
+// run: sound 200
 // threads: race ../tests/whole/small.star 3
 // threads: room 6
 #include "make/make.h"
 #include "make/in.h"
+#include "make/figure.h"
 #include <dirent.h>
 #include <unistd.h>
 
@@ -120,10 +123,55 @@ static int room(int many) {
     printf("%d threads took turns\n", many);
     return 0;
 }
+static int sound(int many) {
+    uint32_t s = 5;
+    size_t mended = 0;
+    for (int i = 0; i < many; i++) {
+        Mem m;
+        mem_open(&m);
+        Mesh a = {0};
+        const size_t faces = 1 + next(&s) % 9;
+        Data n = {.kind = OF_V3}, uv = {.kind = OF_V2};
+        for (int k = 0; k < 8; k++) PUSH(&m, a.at, v3((float)(k & 1), (float)(k >> 1 & 1), (float)(k >> 2)));
+        PUSH(&m, a.from, 0);
+        for (size_t t = 0; t < faces; t++) {
+            // Some have no area.
+            for (int k = 0; k < 3; k++) { PUSH(&m, a.corners, next(&s) % 8); PUSH(&m, n.v3, v3(0.f, 0.f, 1.f)); PUSH(&m, uv.v2, ((V2){{.25f, .5f}})); }
+            PUSH(&m, a.from, (uint32_t)a.corners.n);
+        }
+        Flags bad = {0};
+        SIZED(&m, bad, faces * 3);
+        for (size_t c = 0; c < bad.n; c++) {
+            const uint32_t how = next(&s) % 8;
+            bad.p[c] = how < 5;
+            if (how == 0) n.v3.p[c] = v3(0.f, 0.f, -0.f);
+            if (how == 1) n.v3.p[c].c[1] = NAN;
+            if (how == 2) n.v3.p[c] = v3(INFINITY, 0.f, 0.f);
+            if (how == 3) uv.v2.p[c].c[0] = NAN;
+            if (how == 4) uv.v2.p[c].c[1] = -INFINITY;
+        }
+        if (!mesh_set(&m, &a, "normal", BY_CORNER, &n) || !mesh_set(&m, &a, "uv", BY_CORNER, &uv)) SAY("no layers\n");
+        Mesh b = a;                                                    // has a's lists, which are to stay as they were
+        make_sound_mesh(&m, &b);
+        const V3 *is = mesh_layer(&b, "normal")->data.v3.p, *was = mesh_layer(&a, "normal")->data.v3.p;
+        const V2 *at = mesh_layer(&b, "uv")->data.v2.p, *had = mesh_layer(&a, "uv")->data.v2.p;
+        if (was != n.v3.p || had != uv.v2.p) SAY("the other mesh's list is another\n");
+        for (size_t c = 0; c < bad.n; c++) {
+            if (!(fabsf(dot(is[c], is[c]) - 1.f) < 1e-5f)) SAY("corner %zu looks nowhere\n", c);
+            if (!isfinite(at[c].c[0]) || !isfinite(at[c].c[1])) SAY("corner %zu has a UV that is no number\n", c);
+            if (!bad.p[c] && (memcmp(&is[c], &was[c], sizeof *is) || memcmp(&at[c], &had[c], sizeof *at))) SAY("corner %zu was sound and is another\n", c);
+            mended += bad.p[c];
+        }
+        mem_close(&m);
+    }
+    printf("%zu corners mended\n", mended);
+    return 0;
+}
 
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "room")) return room(atoi(argv[2]));
+    if (!strcmp(argv[1], "sound")) return sound(atoi(argv[2]));
     Mem m;
     Bytes text = {0};
     Wrong w;

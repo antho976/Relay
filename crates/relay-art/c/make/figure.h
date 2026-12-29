@@ -10,6 +10,9 @@ bool make_figure(MakeNeeds *needs, Mem *m, const CallStore *said, const char *na
 bool make_figure_of(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong);
 /// One figure with all that an export has of it.
 bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, MakeWrong *wrong);
+/// Its meshes and those of its sparser versions with no normal that points nowhere and no UV that is no number (sound.c).
+void make_sound(Mem *m, FigAll *of);
+void make_sound_mesh(Mem *m, Mesh *of);
 /// The same when it lies on the shelf already; false, and nothing made, when it does not.
 bool make_figure_lies(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade);
 /// Whether its body lies there: then nothing in it has to fall for a quick look.
