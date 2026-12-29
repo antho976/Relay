@@ -248,9 +248,12 @@ elif of == "star":
             put(t[t.rfind("\n", 0, i) + 1:i + 3000])
     dict_of(KEYS + OPS)
 elif of in ("recipe", "make"):
+    # Made whole, these take 6 to 50 s each before any checker looks on: an hour went by with nothing but them. Their words are in the dictionary.
+    long_ = re.compile(r'castle\(|streams=|lake=|"medieval"|weather\(|"rowboat"|"scope"|room\.build\(.*(chair|door|cupboard|wall)\(|room\.bed\(\)|"ribbed"|hollow=\[|ivy\(|plan=|gone=\.4|"jetty|kind="cliff"')
     for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt"):
         for x in lines(name):
-            put(x)
+            if of == "recipe" or not long_.search(x):
+                put(x)
     for x in read(os.path.join(top, "tests/whole/small.star")).decode().splitlines():
         if len(x) < 590 and "Asset(" in x:
             put(x)
