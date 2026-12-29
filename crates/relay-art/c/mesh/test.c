@@ -10,6 +10,7 @@
 #include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include "mesh/bvh.h"
 #include "mesh/close.h"
 #include "mesh/winding.h"
@@ -212,6 +213,24 @@ static int bunches(Mem *mem, uint32_t *s, const Mesh *of) {
     }
     return 0;
 }
+static double clock_(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
+/// A ray that may go on for ever and meets nothing costs what one with an end costs: it does not go through the whole tree.
+static int endless(Mem *mem, uint32_t *s) {
+    const Mesh m = ball(mem, 90, 1.f), t = mesh_triangulate(mem, &m);
+    const Bvh b = bvh_new(mem, mesh_tri3s(mem, t.at, t.corners), 4);
+    static const float FAR[4] = {1e6f, FLT_MAX, INFINITY, 1e6f};
+    double took[4] = {0.};
+    for (int k = 0; k < 4; k++) for (int i = 0; i < 40; i++) {
+        V3 p = add(mul(unit(some(s, 2.f)), 1.5f), v3(0.f, 0.f, 3.f)), d = add(some(s, 1.f), v3(0.f, 0.f, 1.f));
+        Hit h;
+        const double from = clock_();
+        const bool met = bvh_ray(&b, p, d, FAR[k], &h) || bvh_meets(&b, p, d, FAR[k]);
+        took[k] += clock_() - from;
+        if (met) return puts("a ray away from a ball meets it"), 1;
+    }
+    for (int k = 1; k < 3; k++) if (took[k] > (took[0] + took[3]) * 20. + 1e-3) return printf("a ray without an end that meets nothing: %.1f us, one with an end %.1f us\n", took[k] / 80. * 1e6, took[0] / 80. * 1e6), 1;
+    return 0;
+}
 static int truths(void) {
     Mem mem;
     mem_open(&mem);
@@ -243,6 +262,7 @@ static int truths(void) {
         if (a != c || (a && fabsf(x.t - y.t) > 1e-3f * (1.f + x.t))) return printf("two trees, two answers: %g and %g\n", (double)x.t, (double)y.t), 1;
         met += a;
     }
+    if (endless(&mem, &s)) return 1;
     size_t odds = 0;
     const Mesh round = ball(&mem, 40, 1.f), few = soup(&mem, &s, 5, 3);
     if (lattices(&mem, &s, &round, &odds) || lattices(&mem, &s, &t, &odds) || lattices(&mem, &s, &few, &odds)) return 1;

@@ -198,7 +198,10 @@ static void far_out(void) {
             for (int f = 0; f < 12; f++) { for (int k = 0; k < 3; k++) PUSH(&m, o.corners, b * 8 + SIDE[f][k]); PUSH(&m, o.from, (uint32_t)o.corners.n); PUSH(&m, part, b); }
         }
         Pieces p = pieces_new(&m, &o, part, 2);
-        num(pieces_gap(&m, &p, 0, 1, 0.f, 1));
+        // The small one lies in the large one, however far out both are.
+        float gap = pieces_gap(&m, &p, 0, 1, 0.f, 1);
+        if (gap != 0.f) { printf("a box in a box, number %d, is %g m off it\n", i, (double)gap); exit(1); }
+        num(gap);
         mem_close(&m);
     }
 }

@@ -10,7 +10,8 @@ static const V3 LIGHT = {{.4155f, .7616f, .4974f}};
 
 static int32_t int_(float x) { return x != x ? 0 : x >= 2147483648.f ? INT32_MAX : x <= -2147483648.f ? INT32_MIN : (int32_t)x; }
 static int32_t less(int32_t a, int32_t b) { int64_t x = (int64_t)a - b; return x > INT32_MAX ? INT32_MAX : x < INT32_MIN ? INT32_MIN : (int32_t)x; }
-static int32_t up_to(float n) { int32_t w = int_(n); return less(w, -((float)w < n)); }
+/// The whole number at or over it, as far as there is one.
+static int32_t up_to(float n) { const float c = ceilf(n); return c < 2147483648.f && c >= -2147483648.f ? (int32_t)c : int_(n); }
 static int32_t down_to(float n) { int32_t w = int_(n); return (int32_t)((uint32_t)w - (uint32_t)((float)w > n)); }
 static V3 way(V3 a) { float l = sqrtf(dot(a, a)); return l > 1e-20f ? mul(a, 1.f / l) : v3(0.f, 1.f, 0.f); }
 static uint8_t byte_(float x) { return x > 0.f ? x >= 255.f ? 255 : (uint8_t)x : 0; }
@@ -56,25 +57,41 @@ static bool row_next(Rows *r) {
 }
 
 // ---- its shadows
-typedef struct { const SolidMesh *of; const V3s *seen; float *floats; uint16_t *shorts; size_t side; } Lay;
+enum { STRIPS = 8 };
+/// `in`: which triangles reach into each strip of it, in their order.
+typedef struct { const SolidMesh *of; const V3s *seen; float *floats; uint16_t *shorts; size_t side; Ids in[STRIPS]; } Lay;
 static void lay_strip(void *of, size_t at, size_t end) {
-  for (; at < end; at++) {
-    Lay *l = of;
-    size_t high = (l->side + 7) / 8, first = at * high, count = l->side - first < high ? l->side - first : high;
-    float low = (float)first, foot = (float)(first + count);
-    for (size_t i = 0; i < l->of->tris.n; i++) {
-        const uint32_t *c = l->of->tris.p[i].v;
-        V3 t[3] = {AT(*l->seen, c[0]), AT(*l->seen, c[1]), AT(*l->seen, c[2])};
-        if (!(mostf(mostf(t[0].c[1], t[1].c[1]), t[2].c[1]) > low && leastf(leastf(t[0].c[1], t[1].c[1]), t[2].c[1]) < foot)) continue;
-        for (Rows r = rows_of(t, l->side, (int32_t)first, count); row_next(&r); r.row++) for (size_t x = r.start; x < r.end; x++) {
-            float near = r.near + (float)(x - r.start) * r.across;
-            size_t to = (first + r.row) * l->side + x;
-            if (l->floats) { l->floats[to] = mostf(l->floats[to], near); continue; }
-            uint16_t n = short_(near);
-            if (n > l->shorts[to]) l->shorts[to] = n;
+    const Lay *l = of;
+    const size_t high = (l->side + STRIPS - 1) / STRIPS;
+    for (; at < end; at++) {
+        const size_t first = at * high, count = l->side - first < high ? l->side - first : high;
+        const Ids *in = &SPOT(l->in, at);
+        for (size_t i = 0; i < in->n; i++) {
+            const uint32_t *c = AT(l->of->tris, in->p[i]).v;
+            const V3 t[3] = {AT(*l->seen, c[0]), AT(*l->seen, c[1]), AT(*l->seen, c[2])};
+            for (Rows r = rows_of(t, l->side, (int32_t)first, count); row_next(&r); r.row++) for (size_t x = r.start; x < r.end; x++) {
+                float near = r.near + (float)(x - r.start) * r.across;
+                size_t to = (first + r.row) * l->side + x;
+                if (l->floats) { l->floats[to] = mostf(l->floats[to], near); continue; }
+                uint16_t n = short_(near);
+                if (n > l->shorts[to]) l->shorts[to] = n;
+            }
         }
     }
-  }
+}
+static void lay_all(Lay *l, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    const size_t high = (l->side + STRIPS - 1) / STRIPS;
+    for (size_t i = 0; i < l->of->tris.n; i++) {
+        const uint32_t *c = l->of->tris.p[i].v;
+        const float a = AT(*l->seen, c[0]).c[1], b = AT(*l->seen, c[1]).c[1], d = AT(*l->seen, c[2]).c[1], low = leastf(leastf(a, b), d), top = mostf(mostf(a, b), d);
+        // Which one it begins in; what is no number, or before the first, is asked of all.
+        size_t k = place((double)low) / high;
+        for (; k < STRIPS && low < (float)((k + 1) * high < l->side ? (k + 1) * high : l->side); k++) if (top > (float)(k * high)) PUSH(&own, l->in[k], (uint32_t)i); else break;
+    }
+    share(STRIPS, 1, threads, lay_strip, l);
+    mem_close(&own);
 }
 static V3 lit(const SolidShadows *s, V3 p) {
     V3 by = sub(p, s->middle);
@@ -98,7 +115,7 @@ static void shadows(Mem *m, const SolidMesh *mesh, unsigned threads, SolidShadow
     SIZED(m, s->near, (size_t)SIDE * SIDE);
     FILL(s->near, 0);
     for (size_t i = 0; i < mesh->at.n; i++) seen.p[i] = lit(s, mesh->at.p[i]);
-    share(8, 1, threads, lay_strip, &(Lay){.of = mesh, .seen = &seen, .shorts = s->near.p, .side = SIDE});
+    lay_all(&(Lay){.of = mesh, .seen = &seen, .shorts = s->near.p, .side = SIDE}, threads);
     // What stands over the floor, darker the nearer it is to it, blurred.
     float low = mesh->low.c[1], reach = mesh->reach * 1.02f * SPREAD;
     for (size_t i = 0; i < mesh->at.n; i++) {
@@ -108,7 +125,7 @@ static void shadows(Mem *m, const SolidMesh *mesh, unsigned threads, SolidShadow
     SIZED(m, soft, (size_t)FLOOR * FLOOR);
     SIZED(m, had, (size_t)FLOOR * FLOOR);
     FILL(soft, 0.f);
-    share(8, 1, threads, lay_strip, &(Lay){.of = mesh, .seen = &seen, .floats = soft.p, .side = FLOOR});
+    lay_all(&(Lay){.of = mesh, .seen = &seen, .floats = soft.p, .side = FLOOR}, threads);
     // Three passes of a box either way: near enough a soft round one.
     for (int pass = 0; pass < 6; pass++) {
         size_t step = pass % 2 ? FLOOR : 1, row = pass % 2 ? 1 : FLOOR;

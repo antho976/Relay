@@ -26,6 +26,9 @@ Box3 bvh_box(const Bvh *b);
 bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out);
 bool bvh_meets(const Bvh *b, V3 o, V3 d, float far);
 bool bvh_between(const Bvh *b, V3 from, V3 to, Hit *out);      // anything on the way from one to the other
+/// The nearest triangle past `past`, for one that goes through one face after another: always from the ray's own beginning. One that begins anew a
+/// hair behind each face stands still where the numbers are coarser than the hair, hundreds of metres from the middle, or meets that face again.
+bool bvh_next(const Bvh *b, V3 o, V3 d, float past, float far, Hit *out);
 bool bvh_nearest(const Bvh *b, V3 p, float far, Near *out);
 V3 nearest_on(V3 p, const Tri3 *t);
 size_t bvh_bytes(const Bvh *b);
@@ -91,7 +94,10 @@ bool moving_passes(const Moving *m, V3 o, V3 d, float far, float when, Sees lets
 bool moving_box(const Moving *m, Box3 *out);
 size_t moving_bytes(const Moving *m);
 
-// ---- inside bvh.c, for boxes: a tree by boxes and middles
+// ---- inside mesh/
+/// A list for one walk that is written before it is read: the builds in use set all else to nothing first, 1,500 bytes for each ray.
+#define UNMADE __attribute__((uninitialized))
+// A tree by boxes and middles, of bvh.c for boxes.
 typedef struct { _Alignas(16) Lanes lo, hi; } Bx;
 LIST(Bx, Bxs);
 LIST(Lanes, Lanes4s);

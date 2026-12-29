@@ -41,13 +41,10 @@ static float apart(const BuiltPart *a, const BuiltPart *b, float enough) {
         const Bvh *tree = &two[w][1]->tree;
         Hit h;
         for (size_t i = 0, by = step_of(p->tris.n, 4000); i < p->tris.n; i += by) for (int k = 0; k < 3; k++) if (bvh_between(tree, p->tris.p[i].p[k], p->tris.p[i].p[(k + 1) % 3], &h)) return 0.f;
-        V3 from = p->tris.p[0].p[0];
+        const V3 from = p->tris.p[0].p[0], way = v3(0.0131f, 0.0071f, 1.f);
         bool in = false;
-        while (bvh_ray(tree, from, v3(0.0131f, 0.0071f, 1.f), 1e4f, &h)) {
-            in = !in;
-            float on = h.t + 1e-4f;
-            from = v3(from.c[0] + 0.0131f * on, from.c[1] + 0.0071f * on, from.c[2] + on);
-        }
+        // Two faces within a tenth of a millimetre are one, met where they join.
+        for (float past = 0.f; bvh_next(tree, from, way, past, past + 1e4f, &h); past = h.t + 1e-4f) in = !in;
         if (in) return 0.f;
     }
     return least_;

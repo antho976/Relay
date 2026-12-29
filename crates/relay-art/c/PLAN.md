@@ -429,7 +429,11 @@ Under the checkers no block waits for a next user, so that they see what is used
 - service: a layout lies on the shelf once it is laid (kind "level", level/level.c), if that took 250 ms, and in memory for the last eight. One asset with a 1024 px texture, `--local`, one thread: 1.36 s, the Rust 3.0 s.
 - A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
-- view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
+- view: 21 views of an urn of 60 192 triangles with 2048 pictures took 3.20 s on four threads and take 1.65; a lit one 0.48 and 0.20 (view/lit.c). What is left of a view is mostly
+  its pictures unpacked (40 ms each at 2048, file/png) and the kept asset copied twice on its way (30 ms of each call: `kept_get`, then `built_back`).
+- render, a close picture of the same: 6.4 s, now 5.9, by the rays alone. Of those 4.4 are drawing, of which the rays are about a quarter and the shading of render/ the rest, 0.8 cleaning,
+  0.3 light and air; ask/draw.c itself is 20 ms. Before all that ask/call.c takes 0.25 s to have the asset and unpack its pictures: a fifth of a draft.
+- `shot_lit` and `shot_maps` of paint/shot.c are asked by tests alone since view/lit.c: they are what view/test.c holds that against.
 - service, an export after its build in another process (`--local`): figures now lie on the disk as the Rust's do (fig/kept.h, `make_figure_all`), and what the clips are measured to be too
   (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). Pictures, `film`,
   `rig` and `convert` ask there too since 28 Dec, through `make_figure_all`, the one door to a recipe's figure. What asks for some of the clips, or none, gets no part cut out of
@@ -472,8 +476,6 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   word the same, as quick. With the Rust it goes, and held.sh, tests/c_spirv.rs and src/render/gpu/wgsl; gpu/vk.c then need not ask for `shaderInt8`.
 - Vulkan's own checker found nothing in 111 pictures by lavapipe (cloud/11.md; `c/gpu/checked.py <program>` does it again, 10 to 15 minutes); on a real
   card it was never on: `pacman -S vulkan-validation-layers`, then the same. A barrier for all stages before every step is wider than needed: not measured.
-- `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
-  "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.
 - A land of few points (`res` of 50 and less) with crags stops the Rust: `clamp(step * 6, (n - 1) * step * 0.12)` has its least over its most
   there. The C answers. And both lay stones without end for a size of 0.
 - `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.
@@ -481,8 +483,9 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - `file()` of a .glb whose surfaces share one list of points reads it again for each: a small file asks for any amount of memory. The C stops after its own
   size and 128 million numbers more ("too many points"); the Rust does not.
 - The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
-- A ray that goes on from each face it met by a hair (`way.rs`, `ground::through`; the pieces' `apart`) stands still for good hundreds of metres out, where
-  a hair more is no more; and `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- A ray that goes through face after face goes by `bvh_next`, from its own beginning each time: one that begins anew a hair behind each face stands
+  still for good hundreds of metres out, where a hair more is no more, or meets that face twice. paint/way.c and rig/mount.c still begin anew; they end.
 - `.push()` and `mark` halve a skin's sides until none is longer than `fine`, whatever the body's size: a box 10^9 metres long takes all memory. The C refuses, with
   the size that fits, what has 5*10^7 faces at the very least; the Rust goes on. A box a kilometre long at 1.2 mm is let through by both, and wants more than 6 GB.
 - Hair tied at a place (`knot`) whose tie has but two points may be read past them; the C would stop there, as the Rust would. Read, not seen.
