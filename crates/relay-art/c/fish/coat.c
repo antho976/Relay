@@ -185,7 +185,7 @@ static RLayers skin(Mem *m, const Wet *w) {
     // One of a shoal shares its picture with all the rest, so no place among them may count.
     if (w->plain) return v;
     if (k->slits > 0.f) TINT(d3(0.25, 0.18, 0.17), BY(STEPS(((RField){.is = FIELD_CAVITY, .cavity = 0.010 * w->long_}), 0.20, 0.65), 0.8));
-    if (!strcmp(k->name, "whale") || !strcmp(k->name, "dolphin")) TINT(d3(0.6, 0.6, 0.6), BY(STEPS(EYE_, 0.1, 0.9), 0.6)); else if (!soft && !disc) TINT(d3(0.66, 0.62, 0.55), BY(STEPS(EYE_, 0.2, 0.9), 0.5));
+    if (!strcmp(k->name, "whale") || !strcmp(k->name, "dolphin")) TINT(d3(0.6, 0.6, 0.6), BY(STEPS(EYE_, 0.1, 0.9), 0.6)); else if (!soft && !disc) TINT(k->slits > 0.f ? d3(0.12, 0.13, 0.14) : d3(0.66, 0.62, 0.55), BY(STEPS(EYE_, 0.2, 0.9), k->slits > 0.f ? 0.9 : 0.5));
     // Where a lid shuts on its flank, and wherever light does not come.
     TINT(d3(0.40, 0.34, 0.32), BY(STEPS(TURNED(((RField){.is = FIELD_AO, .ao = 0.022 * w->long_})), 0.35, 0.95), 0.55));
     return v;

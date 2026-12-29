@@ -386,7 +386,7 @@ static void eyed(Fish *f) {
             Ids row = {0};
             for (size_t j = 0; j < many; j++) {
                 const float a = FTAU * (float)j / (float)many; V3 q = add(p, add(mul(fore, r * OFF[i] * cosf(a)), mul(top, r * OFF[i] * sinf(a)))); const float t = mostf(Y(q), 0.002f); const FishNode s = sea_section(f, t); const float d = angle_to(&s, X(q), Z(q));
-                q = add(surface(f, t, d), mul(way_out(f, t, d), r * HIGH[i]));
+                q = add(surface(f, t, d), mul(way_out(f, t, d), r * HIGH[i] * (f->k->slits > 0.f && i && i < 4 ? 0.45f : 1.f)));
                 PUSH(f->m, row, part_point(f, FISH_SKIN, SIDE(q), (Told){{[SEA_ALONG] = t, [SEA_ROUND] = d / FPI, [SEA_EYE] = 1.f - 0.25f * (float)i}}, &on));
             }
             for (size_t j = 0; i && j < many; j++) {
