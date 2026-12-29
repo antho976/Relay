@@ -5,7 +5,7 @@
 const char *const ask_presets[] = {"studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "even", "none"};
 static const char *const TOP[] = {
     "of", "mats", "light", "lights", "sky", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "meter", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "gpu", "glow", "relief", "bits", "sheet", "video", "out",
-    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter", "effects"};
+    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "cut", "shutter", "effects"};
 static const Json NOTHING = {.kind = JSON_NULL};
 
 static const char *word(const Opts *o, const char *k) { Text t; return opts_text(o, k, &t) ? opts_zero(o->s, t) : NULL; }
@@ -70,6 +70,19 @@ static NamedMats mats(Star *s, const Json *v, Text what) {
     return out;
 }
 
+static void cut(Star *s, const Json *v, Ask *a) {
+    double z;
+    a->cut_color = v3(.035f, .037f, .042f);
+    if (!v || v->kind == JSON_NULL || star_failed(s)) return;
+    if (json_f64(v, &z)) { a->cut = (MaybeF){true, (float)z}; return; }
+    static const char *const NAMES[] = {"at", "color"};
+    Opts o = opts_of(s, v, T("cut"), NAMES, COUNT(NAMES));
+    const Json *at = opts_get(&o, "at");
+    if (star_failed(s)) return;
+    if (!at || !json_f64(at, &z)) { star_fail(s, "`cut` is a height in metres above which all is taken off, cut=1.2, or {at, color}, not %t", shown(s, v)); return; }
+    a->cut = (MaybeF){true, (float)z};
+    opts_color(&o, "color", &a->cut_color);
+}
 static Without without(Star *s, const Json *v, Text what) {
     Without out = {.is = v && v->kind != JSON_NULL};
     for (size_t i = 0; out.is && i < (v->kind == JSON_LIST ? v->n : 1); i++) {
@@ -383,6 +396,7 @@ bool ask_read(Star *s, const Json *v, Ask *out) {
     Opts o = opts_of(s, v, T("render()"), TOP, COUNT(TOP));
     if (star_failed(s)) return false;
     a.draft = opts_flag(&o, "draft", false);
+    cut(s, opts_get(&o, "cut"), &a);
     ask_mood(&o, &a.mood);
     x = opts_get(&o, "of");
     if (x && !star_failed(s)) {

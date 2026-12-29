@@ -128,6 +128,8 @@ typedef struct {
     Mood mood;
     FxSaids effects;
     bool draft;
+    MaybeF cut;                // a height above which nothing is there: a house looked into from above
+    V3 cut_color;
     float shutter;
 } Ask;
 /// False: what is wrong was told to `s`.

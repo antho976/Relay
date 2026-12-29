@@ -97,6 +97,8 @@ typedef struct { bool is; float r; } DrawReach;
 
 bool draw_goes(const Given *g);
 Xf draw_place(const Given *g, const DrawCell *c);
+/// cut.c: all of it above `z` taken off, and what was solid there closed with a face of a colour.
+Things draw_cut(Mem *m, const Things *all, float z, V3 color);
 /// `own`: whether it was made for this moment; if not it is the model's.
 Mesh draw_mesh(Mem *m, const Given *g, int clip, const DrawCell *c, bool *own);
 Box3 draw_box(const V3 *p, size_t n);
