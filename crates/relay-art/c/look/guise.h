@@ -58,6 +58,9 @@ void guise_tint(const void *of, const RStuffs *worn, const char *mat, V3 *color,
 /// Gives `from` the look: `share` 1 for the thing itself, less for a sparser version of it, made anew from the same. What comes back lies in `m`.
 /// NULL, or why it cannot be.
 const char *guise_onto(Mem *m, const RGuise *look, const Guised *from, float share, const GuiseHelp *help, unsigned threads, Guised *out);
+/// A body of so few faces that one of them turns over where a limb folds: `at`, where its points are in each of `many` poses; what is seen from behind
+/// in one of them gets a back.
+void guise_turned(Mem *m, const RGuise *look, Guised *io, const V3s *at, size_t many, unsigned threads);
 /// How many sparser versions one of so many triangles has, and the share of each. `again`: each is made anew by `guise_onto`; else it is what came of
 /// that with fewer triangles, and wears the same pictures.
 size_t guise_shares(GuiseIs is, size_t tris, float out[4], bool *again);

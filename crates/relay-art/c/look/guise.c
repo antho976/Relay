@@ -213,12 +213,46 @@ static void lining(Mesh *io) {
     for (size_t i = 0; i < io->at.n; i++) io->at.p[i] = add(io->at.p[i], mul(AT(way, i), AT(by, i)));
     mem_close(&own);
 }
+/// The faces that are `open` once more, turned round and a hair behind themselves: more than a hair, and along a rim one sees between the two.
+static void with_backs(Mem *m, Guised *io, Flags open) {
+    Mem own;
+    mem_open(&own);
+    const uint32_t points = (uint32_t)io->mesh.at.n;
+    Mesh back = mesh_keep(&own, &io->mesh, open);
+    // Each has points of its own, along its own way: one moved between two faces that fold would come out on the wrong side of one.
+    Ids was = {0}, corners = {0};
+    V3s at = {0};
+    for (uint32_t f = 0, k = 0; k < open.n; k++) {
+        if (!open.p[k]) continue;
+        const V3 by = mul(unit(face_way(&io->mesh, k)), -1e-4f);
+        for (size_t c = 0; c < 3; c++) { const uint32_t v = AT(io->mesh.corners, (size_t)k * 3 + c); PUSH(&own, was, v); PUSH(&own, corners, f * 3 + (uint32_t)c); PUSH(&own, at, add(AT(io->mesh.at, v), by)); }
+        f++;
+    }
+    size_t left = 0;
+    for (size_t i = 0; i < back.layers.n; i++) if (back.layers.p[i].by != BY_POINT) back.layers.p[left++] = back.layers.p[i];
+    back.layers.n = left;
+    back.at = at;
+    back.corners = corners;
+    for (size_t i = 0; i < was.n && io->hangs.n; i++) { const GuiseHang h = AT(io->hangs, was.p[i]); PUSH(m, io->hangs, h); }
+    V3s moved = {0};
+    SIZED(&own, moved, points);
+    for (size_t k = 0; k < io->morphs.n; k++) {
+        GuiseMoves *l = &io->morphs.p[k];
+        const size_t many = l->n;
+        FILL(moved, v3(0.f, 0.f, 0.f));
+        for (size_t i = 0; i < many; i++) AT(moved, l->p[i].v) = l->p[i].by;
+        for (uint32_t i = 0; i < was.n; i++) if (len(AT(moved, was.p[i])) > 0.f) PUSH(m, *l, ((GuiseMove){points + i, AT(moved, was.p[i])}));
+    }
+    mesh_flip(&own, &back);
+    mesh_add(m, &io->mesh, &back);
+    mem_close(&own);
+}
 /// Where one sees the back of a face, up a sleeve or down a collar, it is given a face of its own there: with few faces an edge that was tucked in
 /// lies open, and an engine draws no backs.
 static void backed(Mem *m, Guised *io) {
     Mem own;
     mem_open(&own);
-    const size_t n = faces_of(&io->mesh), points = io->mesh.at.n;
+    const size_t n = faces_of(&io->mesh);
     Tri3s all = {0};
     for (uint32_t f = 0; f < n; f++) PUSH(&own, all, guise_tone_tri(&io->mesh, f));
     const Bvh tree = bvh_new(&own, all, 1);
@@ -262,32 +296,65 @@ static void backed(Mem *m, Guised *io) {
         PUSH(&own, open, out);
         some += out;
     }
-    if (some) {
-        Data from = {.kind = OF_U32};
-        from.u32 = (Ids){0};
-        for (uint32_t i = 0; i < points; i++) PUSH(&own, from.u32, i);
-        Mesh with = mesh_copy(&own, &io->mesh);
-        if (!mesh_set(&own, &with, "was", BY_POINT, &from)) give_up("points that do not know themselves");
-        Mesh back = mesh_keep(&own, &with, open);
-        const Ids was = mesh_layer(&back, "was")->data.u32;
-        Ids to = {0};
-        SIZED(&own, to, points);
-        FILL(to, UINT32_MAX);
-        for (uint32_t i = 0; i < was.n; i++) { AT(to, was.p[i]) = (uint32_t)points + i; if (io->hangs.n) PUSH(m, io->hangs, AT(io->hangs, was.p[i])); }
-        for (size_t k = 0; k < io->morphs.n; k++) {
-            GuiseMoves *l = &io->morphs.p[k];
-            const size_t many = l->n;
-            for (size_t i = 0; i < many; i++) { const GuiseMove x = l->p[i]; if (AT(to, x.v) != UINT32_MAX) PUSH(m, *l, ((GuiseMove){AT(to, x.v), x.by})); }
+    if (some) with_backs(m, io, open);
+    mem_close(&own);
+}
+typedef struct { const Mesh *of; const V3s *at; size_t many; Flags *open; const Flags *pair; } Turning;
+static void turned_some(void *of, size_t from, size_t to) {
+    const Turning *q = of;
+    for (size_t i = from; i < to; i++) {
+        // One pose: who stands round it, level and from a little above, sees the back of a face or does not.
+        Mem own;
+        mem_open(&own);
+        Mesh one = *q->of;
+        one.at = q->at[i];
+        Tri3s all = {0};
+        for (uint32_t f = 0; f < faces_of(&one); f++) PUSH(&own, all, guise_tone_tri(&one, f));
+        const Bvh tree = bvh_new(&own, all, 1);
+        for (uint32_t f = 0; f < all.n; f++) {
+            if (AT(*q->pair, f)) continue;
+            const Tri3 *t = &all.p[f];
+            const V3 w = mul(unit(face_way(&one, f)), -1.f);
+            bool out = false;
+            // Enough places that no more than a few millimetres of it are seen from behind unnoticed.
+            const int fine = (int)withinf(sqrtf(len(w) * len(face_way(&one, f))) / .004f, 2.f, 9.f);
+            for (int c = 0; c < fine * fine && !out; c++) {
+                float u = ((float)(c % fine) + .5f) / (float)fine, v = ((float)(c / fine) + .5f) / (float)fine;
+                if (u + v > 1.f) { u = 1.f - u; v = 1.f - v; }
+                const V3 p = add(add(mul(t->p[0], 1.f - u - v), mul(t->p[1], u)), mul(t->p[2], v));
+                for (int k = 0; k < 24 && !out; k++) {
+                    const float turn = k < 8 ? .78539816f * (float)k : .39269908f * (float)k + .1f, tilt = k < 8 ? 0.f : k & 1 ? .44f : .15f;
+                    const V3 d = v3(cosf(turn) * cosf(tilt), sinf(turn) * cosf(tilt), sinf(tilt));
+                    Hit h;
+                    out = dot(d, w) > .02f && !bvh_ray(&tree, add(p, mul(w, 2e-4f)), d, 50.f, &h);
+                }
+            }
+            if (out) __atomic_store_n(&AT(*q->open, f), 1, __ATOMIC_RELAXED);
         }
-        // Behind the face it is the back of, by less than is seen.
-        const V3s way = guise_form_ways(&own, &back);
-        for (size_t i = 0; i < back.at.n; i++) back.at.p[i] = add(back.at.p[i], mul(AT(way, i), -6e-4f));
-        mesh_flip(&own, &back);
-        size_t left = 0;
-        for (size_t i = 0; i < back.layers.n; i++) if (strcmp(back.layers.p[i].name, "was")) back.layers.p[left++] = back.layers.p[i];
-        back.layers.n = left;
-        mesh_add(m, &io->mesh, &back);
+        mem_close(&own);
     }
+}
+void guise_turned(Mem *m, const RGuise *look, Guised *io, const V3s *at, size_t many, unsigned threads) {
+    if (!many) return;
+    Mem own;
+    mem_open(&own);
+    const size_t n = faces_of(&io->mesh);
+    Flags open = {0}, pair = {0};
+    SIZED(&own, open, n);
+    SIZED(&own, pair, n);
+    FILL(open, 0);
+    FILL(pair, 0);
+    // What has a back already is left as it is.
+    for (uint32_t a = 0; a < n; a++) for (uint32_t b = 0; b < a && !pair.p[a]; b++) {
+        const Tri3 x = guise_tone_tri(&io->mesh, a), y = guise_tone_tri(&io->mesh, b);
+        const V3 d = sub(add(x.p[0], add(x.p[1], x.p[2])), add(y.p[0], add(y.p[1], y.p[2])));
+        if (dot(d, d) < 3e-5f && dot(unit(face_way(&io->mesh, a)), unit(face_way(&io->mesh, b))) < -.9f) pair.p[a] = pair.p[b] = 1;
+    }
+    Turning q = {&io->mesh, at, many, &open, &pair};
+    share(many, 1, threads, turned_some, &q);
+    size_t some = 0;
+    for (size_t f = 0; f < n; f++) some += open.p[f];
+    if (some) { with_backs(m, io, open); guise_onto_normals(m, &io->mesh, guise_is(look) == GUISE_RETRO ? 75.f : 0.f); }
     mem_close(&own);
 }
 /// Closed pieces that face inward turned over: shade, lines and new forms all go by which side is out.

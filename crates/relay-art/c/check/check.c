@@ -518,11 +518,20 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         if (r->flipped) back = edges_at(m, of, &e, EDGE_FLIPPED);
     }
     if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", r->flipped, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
-    if (r->inside_out) {
+    // The line round what is drawn faces inward, as it is meant to: of the rest it is asked.
+    size_t turned = r->inside_out;
+    Mesh inked = *of;
+    if (turned && looked && slots) {
+        Flags own = {0};
+        for (size_t f = 0; f < faces; f++) { const uint32_t s = AT(slots->u32, f); PUSH(m, own, s >= b->mats.n || strcmp(b->mats.p[s], "M_Ink") != 0); }
+        inked = mesh_keep(m, of, own);
+        turned = mesh_report(&inked, threads).inside_out;
+    }
+    if (turned) {
         size_t face;
         bool hidden;
-        V3 at = inward(of, &face, &hidden);
-        tell(&t, "inside_out", true, F("%zu closed pieces face inward, the first at %s%s", r->inside_out, rounded(m, at), hidden ? ", a hollow shut in a solid" : ""),
+        V3 at = inward(&inked, &face, &hidden);
+        tell(&t, "inside_out", true, F("%zu closed pieces face inward, the first at %s%s", turned, rounded(m, at), hidden ? ", a hollow shut in a solid" : ""),
             hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over (inside=False on a lathe)", face);
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.

@@ -71,11 +71,12 @@ static void back(Mem *m, const Guised *g, Figure *f) {
 static void held(Mem *m, Clips *all, double fps) {
     for (size_t i = 0; i < all->n; i++) {
         Clip *c = &all->p[i];
-        const double each = (double)c->fps / fps;
-        if (each < 1.5 || c->frames.n < 3) continue;
+        // Whole frames, or a foot that stands would go now a little farther and now a little less.
+        const size_t each = place(round((double)c->fps / fps));
+        if (each < 2 || c->frames.n < 2 * each) continue;
         Poses frames = {0}; FloatsList morphs = {0};
         for (size_t k = 0; k < c->frames.n; k++) {
-            const size_t from = place(floor(floor((double)k / each + 1e-6) * each + .5));
+            const size_t from = k - k % each;
             Pose p = {0};
             const Pose *was = &AT(c->frames, from);
             for (size_t j = 0; j < was->n; j++) PUSH(m, p, was->p[j]);
@@ -110,6 +111,16 @@ bool guise_body(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigMade *made
     const Figure was = *f;
     Figure bare = was;
     back(m, &o, &bare);
+    if (is == GUISE_LOWPOLY || is == GUISE_PAPER || is == GUISE_RETRO) {
+        enum { MOST = 12 }; V3s at[MOST]; size_t n = 0;
+        for (size_t i = 0; i < f->clips.n && n < MOST; i++) {
+            const Poses *all_ = &f->clips.p[i].frames;
+            const size_t want = f->clips.n > 4 ? 2 : 4;
+            for (size_t k = 0; k < want && all_->n && n < MOST; k++) SPOT(at, n++) = rig_posed(m, &bare, AT(*all_, all_->n * k / want), (Floats){0}, ask->threads);
+        }
+        guise_turned(m, look, &o, at, n, ask->threads);
+        back(m, &o, &bare);
+    }
     for (size_t i = 0; i < many; i++) {
         Guised far; Figure low = was;
         if (guise_swatched(is)) {
@@ -130,6 +141,7 @@ bool guise_body(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigMade *made
     guise_inked(m, look, &o, ask->threads);
     back(m, &o, f);
     f->blocks = is == GUISE_VOXEL;
+    f->backs = is == GUISE_LOWPOLY || is == GUISE_PAPER || is == GUISE_RETRO;
     if (guise_held(look) > 0.) held(m, &f->clips, guise_held(look));
     made->worn = (RStuffs){0};
     for (size_t i = 0; i < o.worn.n; i++) PUSH(m, made->worn, o.worn.p[i]);

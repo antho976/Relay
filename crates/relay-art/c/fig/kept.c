@@ -300,7 +300,7 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     flag(k, &is);
     if (is && on) k->io.ok = false;
     if (is && k->io.ok) { Figure *b = ROOM(k, Figure); if (k->io.to) *b = *f->bare; figure(k, b, f); f->bare = b; }
-    ONE(k, f->dress); ONE(k, f->cut); ONE(k, f->sewn); flag(k, &f->blocks);
+    ONE(k, f->dress); ONE(k, f->cut); ONE(k, f->sewn); flag(k, &f->blocks); flag(k, &f->backs);
     is = f->girth != NULL;
     flag(k, &is);
     if (is) {

@@ -1,10 +1,12 @@
 // What is wrong with rigs and clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
+//   test film <n>     n clips whose every pose stands still for two frames: what is said of them is what is said of the film
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 // run: bodies 10
 // run: boots
 // run: small
+// run: film 40
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -228,7 +230,38 @@ static int small_ones(void) {
     printf("six small files that ask for much\n");
     return 0;
 }
+/// A clip and the same with each pose twice, at twice the frames a second: `Clip.held`. Of a foot alone less is asked.
+static int film(uint32_t n) {
+    size_t said = 0;
+    for (uint32_t seed = 0; seed < n; seed++) {
+        Mem m;
+        mem_open(&m);
+        Trial own = {.s = mixed(seed, 23), .m = &m, .sum = 1u}, *t = &own;
+        const NearAsk near = {NULL, near_any};
+        const Figure f = trial_dressed(t);
+        const Clip c = trial_moved(t, &f, 4 + any(t, 20));
+        Clip h = c;
+        h.frames = (Poses){0};
+        h.morphs = (FloatsList){0};
+        for (size_t i = 0; i < c.frames.n; i++) for (int k = 0; k < (i + 1 < c.frames.n ? 2 : 1); k++) { PUSH(&m, h.frames, c.frames.p[i]); if (i < c.morphs.n) PUSH(&m, h.morphs, c.morphs.p[i]); }
+        h.fps = c.fps * 2.f;
+        h.held = 2.f;
+        const JudgeMotion a = judge_clip(&m, &f, &c, near, 2), b = judge_clip(&m, &f, &h, near, 2);
+        size_t j = 0;
+        for (size_t i = 0; i < a.findings.n; i++) {
+            const RigFinding *x = &a.findings.p[i];
+            const bool same = j < b.findings.n && !strcmp(x->check, b.findings.p[j].check) && !strcmp(x->message, b.findings.p[j].message);
+            if (same) { j++; said++; }
+            else if (strcmp(x->check, "slide")) { printf("clip %u: of its film nothing is said of: %s, %s\n", seed, x->check, x->message); return 1; }
+        }
+        if (j != b.findings.n) { printf("clip %u: of its film alone it is said: %s\n", seed, b.findings.p[j].message); return 1; }
+        mem_close(&m);
+    }
+    printf("%zu findings, the same of a film\n", said);
+    return said ? 0 : 1;
+}
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "film")) return film((uint32_t)atoi(argv[2]));
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
     if (argc > 1 && !strcmp(argv[1], "shared")) {

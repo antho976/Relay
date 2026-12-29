@@ -368,6 +368,31 @@ static void flat(void) {
     }
     mem_close(&m);
 }
+/// A cube whose lid is lifted off its rim in the second pose: what is seen of the inside there has a back, once, and what is never seen has none.
+static void folded_box(void) {
+    Mem m;
+    mem_open(&m);
+    Heap h = {.m = &m};
+    block(&h, v3(0.f, 0.f, 0.f), v3(.2f, .2f, .2f), 0, 0);
+    done(&h, "SK_Box", MATS, 1);
+    Guised *g = &h.g;
+    for (size_t i = 0; i < g->mesh.at.n; i++) PUSH(&m, g->hangs, ((GuiseHang){.c = {{0, 1.f}}}));
+    const RGuise l = look_of(GUISE_LOWPOLY);
+    V3s at[2] = {g->mesh.at, {0}};
+    guise_turned(&m, &l, g, at, 1, 1);
+    if (faces_of(&g->mesh) != 12) SAY("a shut box has %zu faces, and none of them is seen from behind", faces_of(&g->mesh));
+    // One corner of its top goes far down: its lid and two sides turn over.
+    for (size_t i = 0; i < g->mesh.at.n; i++) { V3 p = g->mesh.at.p[i]; if (p.c[0] > .1f && p.c[1] > .1f && p.c[2] > .1f) p = v3(.2f, .2f, -.5f); PUSH(&m, at[1], p); }
+    guise_turned(&m, &l, g, at, 2, 2);
+    const size_t n = faces_of(&g->mesh);
+    if (n <= 12 || g->hangs.n != g->mesh.at.n) SAY("a box that turns over has %zu faces and %zu of its %zu points hang", n, g->hangs.n, g->mesh.at.n);
+    for (uint32_t f = 12; f < n; f++) {
+        bool of = false;
+        for (uint32_t b = 0; b < 12; b++) { const Tri3 x = guise_tone_tri(&g->mesh, f), y = guise_tone_tri(&g->mesh, b); of |= len(sub(add(x.p[0], add(x.p[1], x.p[2])), add(y.p[0], add(y.p[1], y.p[2])))) < 1e-3f && dot(unit(face_way(&g->mesh, f)), unit(face_way(&g->mesh, b))) < -.999f; }
+        if (!of) SAY("face %u is the back of none", f);
+    }
+    mem_close(&m);
+}
 static void *racing(void *of) { *(size_t *)of = made(1, 2); return NULL; }
 int main(int argc, char **argv) {
     const uint32_t n = argc == 3 ? (uint32_t)atoi(argv[2]) : 0;
@@ -376,7 +401,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "made")) printf("%zu triangles\n", made(n, 4));
     else if (!strcmp(argv[1], "body")) printf("%zu triangles\n", body(n));
     else if (!strcmp(argv[1], "odd")) printf("%zu odd ones have a look\n", odd(n));
-    else if (!strcmp(argv[1], "flat")) { flat(); puts("ground and flat sides are whole in every look"); }
+    else if (!strcmp(argv[1], "flat")) { flat(); folded_box(); puts("ground and flat sides are whole in every look"); }
     else if (!strcmp(argv[1], "race") && n <= 16) {
         pthread_t t[16]; size_t is[16];
         for (uint32_t i = 0; i < n; i++) if (pthread_create(&t[i], NULL, racing, &is[i])) return 2;

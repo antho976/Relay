@@ -377,6 +377,18 @@ BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
     share(BROKEN_VIEWS, 1, threads, back_some, &b);
     ZEROES(m, w.shown, n);
     ZEROES(m, w.thin, n);
+    if (f->backs) {
+        // Two faces back to back: which of the two is a hair nearer is nothing to who sees them, for an engine draws the right one.
+        ZEROES(m, w.backed, n);
+        for (size_t a = 0; a < n; a++) {
+            const Tri3 x = tri_at(at, w.tris.p[a]);
+            for (size_t b = 0; b < a && !w.backed.p[a]; b++) {
+                const Tri3 y = tri_at(at, w.tris.p[b]);
+                const V3 d = sub(add(x.p[0], add(x.p[1], x.p[2])), add(y.p[0], add(y.p[1], y.p[2])));
+                if (dot(d, d) < 1e-6f && dot(unit(normal(w.tris.p[a], at)), unit(normal(w.tris.p[b], at))) < -.9f) w.backed.p[a] = w.backed.p[b] = 1;
+            }
+        }
+    }
     for (size_t p = 0; p < n; p++) {
         size_t front = 0, back = 0;
         for (size_t v = 0; v < BROKEN_VIEWS; v++) { front += sums[v].p[p * 2]; back += sums[v].p[p * 2 + 1]; }
@@ -443,7 +455,7 @@ Flags broken_marks(Mem *m, const BrokenWhole *w, V3s at, Floats drawn) {
     for (size_t t = 0; t < o.n; t++) {
         uint32_t p = w->piece.p[t], far = AT(drawn, t) > DRAWN;
         // A face's back should not be seen but where it is a leaf or of one thickness.
-        o.p[t] = (uint8_t)(w->leafy.p[t] ? 0 : fur.p[p] ? far : far | (uint32_t)(folded.p[t] & 1) << 1 | (uint32_t)!w->thin.p[p] << 2 | (uint32_t)(folded.p[t] & 2) << 2);
+        o.p[t] = (uint8_t)(w->leafy.p[t] ? 0 : fur.p[p] ? far : far | (uint32_t)(folded.p[t] & 1) << 1 | (uint32_t)(!w->thin.p[p] && !(w->backed.n && w->backed.p[t])) << 2 | (uint32_t)(folded.p[t] & 2) << 2);
     }
     return o;
 }

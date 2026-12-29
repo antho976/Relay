@@ -1,0 +1,5 @@
+[look]
+kind = "toon"
+palette = "autumn"
+ink = 0.01
+steps = 3
