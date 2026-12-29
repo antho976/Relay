@@ -178,7 +178,7 @@ static void sunk_at(void *of, size_t from, size_t to) {
         mem_close(&own);
     }
 }
-bool clear_sunk(Mem *mem, const Figure *f, Poses frames, size_t hand, unsigned threads, float *far, size_t *when, size_t *bone) {
+bool clear_sunk(Mem *mem, const Figure *f, Poses frames, size_t hand, bool arm_, unsigned threads, float *far, size_t *when, size_t *bone) {
     size_t arm[3];
     (void)mem;
     if (!member_of(f, hand, arm)) return false;
@@ -191,8 +191,10 @@ bool clear_sunk(Mem *mem, const Figure *f, Poses frames, size_t hand, unsigned t
     SIZED(&own, body, f->joints.n);
     for (size_t j = 0; j < f->joints.n; j++) {
         bool digit = j == hand || finger(names.p[j]);
-        hangs.p[j] = rig_under(f, j, hand) && !digit && !AT(swings, j);
-        body.p[j] = !rig_under(f, j, arm[0]) && !digit && !starts_with(names.p[j], "hand");
+        const bool fore = starts_with(names.p[j], "lowerarm");
+        hangs.p[j] = arm_ ? fore && rig_under(f, j, arm[1]) : rig_under(f, j, hand) && !digit && !AT(swings, j);
+        // Of two hands at one thing the arms lie by each other.
+        body.p[j] = !rig_under(f, j, arm[0]) && !digit && !starts_with(names.p[j], "hand") && !(arm_ && (fore || starts_with(names.p[j], "upperarm")));
     }
     SunkIn s = {.f = f, .frames = frames, .step = in_pieces(frames.n, 16), .names = names, .scale = motion_scale(rig_stands(&own, f))};
     for (size_t t = 0; t < faces_of(&f->mesh); t++) if (all_of(f, SPAN(f->mesh.corners, t * 3, 3), body)) PUSH(&own, s.faces, (uint32_t)t);

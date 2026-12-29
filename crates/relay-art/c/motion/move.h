@@ -300,6 +300,8 @@ typedef struct {
     Sole soles[2];
     DollHand hands[2];
     size_t two;                 // the side of a weapon that both hands are on, or NO_BONE
+    bool close;                 // and one hand is right by the other there, as on a sword and not on a pike
+    float apart;                // how far, for a body of its size
     float beside[2], waist[2];
 } Doll;
 #define SIDE_OF(k) ((k) ? -1.f : 1.f)                                       // which way its left and its right are
@@ -364,7 +366,7 @@ void stance_manner(DollSet *s, float feet[2][3], const char *style);
 typedef struct { const void *of; float (*much)(const void *of, size_t side, size_t frame); } MuchAsk;
 float clear_around(Tri3s tris, V3 p);                                      // the winding number of a skin round a point (motion::around)
 bool clear_inside(Tri3s tris, V3 p);                                       // whether that is more than a half
-bool clear_sunk(Mem *m, const Figure *f, Poses frames, size_t hand, unsigned threads, float *far, size_t *when, size_t *bone);
+bool clear_sunk(Mem *m, const Figure *f, Poses frames, size_t hand, bool arm, unsigned threads, float *far, size_t *when, size_t *bone);    // `arm`: not what it holds but its forearm
 /// `swings`: all of the arm goes out to its side from the shoulder, as folded as it was, as one that swings as it walks does.
 void clear_hands(Mem *m, const Figure *f, Poses frames, float fps, bool looped, const bool busy[2], bool swings, MuchAsk much, unsigned threads);
 typedef struct { const void *of; float (*on)(const void *of, size_t frame); } OnAsk;
@@ -556,6 +558,7 @@ void gaze_say(Mem *m, RigFindings *out, const char *check, bool error, const cha
 bool watch_tip(Mem *m, const Figure *f, size_t j, size_t *bone, V3 *at);    // the farthest point of what a hand holds; false when that is nothing long
 void watch_all(Mem *m, const Seen *s, RigFindings *out);
 bool watch_gripped(const Seen *s, const char *said);
+void watch_arm(Mem *m, const Seen *s, RigFindings *out);
 void watch_through(Mem *m, const Seen *s, RigFindings *out);
 Events watch_events(Mem *m, const Figure *f, const Clip *c);
 Floats watch_moments(Mem *m, const Figure *f, const Clip *c, size_t many);

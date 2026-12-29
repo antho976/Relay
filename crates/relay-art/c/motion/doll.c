@@ -1,4 +1,5 @@
 #include "motion/move.h"
+#include "act/act.h"
 
 #define LEFT_ v3(1.f, 0.f, 0.f)
 #define COPY(to, from) memcpy(to, from, sizeof(to))
@@ -90,6 +91,10 @@ bool doll_new(Mem *m, const Figure *f, Doll *out, const char **why) {
     for (size_t i = 0; i < f->holds.n && d.two == NO_BONE; i++) {
         const Hold *h = f->holds.p[i];
         if (h->has_on && h->follows && d.has_arm[1 - h->hand->side] && rig_under(f, h->joint, d.arms[1 - h->hand->side][2])) d.two = 1 - h->hand->side;
+        for (size_t k = 0; k < f->holds.n && d.two != NO_BONE; k++) {
+            const Hold *o = f->holds.p[k];
+            if (o->hand->side == d.two && o->has_on && !o->follows) { d.apart = len(sub(grip_hand_at(h->hand, &h->grip.held, &TRS_HERE).t, AT(d.rest, o->hand->joint).t)) / d.size; d.close = d.apart < 0.34f; }
+        }
     }
     for (int k = 0; k < 2; k++) d.beside[k] = beside_of(&d, k);
     if (!need(m, names, "pelvis", "", &d.pelvis, why)) return false;
@@ -453,6 +458,8 @@ void doll_carry(const Doll *d, Pose p) {
     DollSet s = stance_of("relaxed", d, "").set;
     if (d->two == 0) s = doll_mirrored(&s);
     doll_arm(d, p, (int)d->two, &s, yaw);
+    // The other is led there too, for its elbow to be out before the body and not in it.
+    if (d->close && d->has_arm[1 - d->two]) doll_arm(d, p, 1 - (int)d->two, &s, yaw);
 }
 
 // ---- legs

@@ -53,13 +53,25 @@ bool watch_gripped(const Seen *s, const char *said) {
     }
     return false;
 }
+/// The second hand is brought to what both hold whatever its arm goes through on the way.
+void watch_arm(Mem *m, const Seen *s, RigFindings *out) {
+    float d;
+    size_t i, b;
+    for (size_t k = 0; k < s->f->holds.n; k++) {
+        const Hold *h = s->f->holds.p[k];
+        if (!h->has_on || !h->follows || s->c->free.n || !clear_sunk(m, s->f, s->c->frames, h->hand->joint, true, s->threads, &d, &i, &b) || d < 0.035f * motion_scale(s->rest)) continue;
+        gaze_say(m, out, "held", d > 0.05f * motion_scale(s->rest), rig_words(m, "the arm of %s goes %.1f cm into the body near %s at %s s, on its way to what both hands hold", AT(s->f->joints, h->hand->joint).name, (double)(d * 100.f), AT(s->f->joints, b).name, rig_num(m, seen_time(s, i))),
+            "keep the thing before the middle of the body and off it at that time, or hold it in one hand: hold(.., both=False)");
+        break;
+    }
+}
 /// What a hand holds, in the body but for its hands and that arm.
 void watch_through(Mem *m, const Seen *s, RigFindings *out) {
     float far = 0.f, d;
     size_t hand = NO_BONE, when = 0, into = 0, i, b;
     for (size_t k = 0; k < s->f->holds.n; k++) {
         const Hold *h = s->f->holds.p[k];
-        if (!h->has_on || h->follows || !clear_sunk(m, s->f, s->c->frames, h->hand->joint, s->threads, &d, &i, &b)) continue;
+        if (!h->has_on || h->follows || !clear_sunk(m, s->f, s->c->frames, h->hand->joint, false, s->threads, &d, &i, &b)) continue;
         if (hand == NO_BONE || rank(d) >= rank(far)) { hand = h->hand->joint; far = d; when = i; into = b; }
     }
     if (hand == NO_BONE) return;

@@ -9,6 +9,8 @@ const char *const stance_ALL[13] = {"relaxed", "attention", "sword", "two_handed
 #define FINGERS(a, b) do { o.fingers[0] = a; o.fingers[1] = b; } while (0)
 static bool is_(const char *s, const char *word) { return !strcmp(s, word); }
 
+/// How much more than a hand's room there is from one hand to the other on what both hold close by each other: 0 on a longsword, 1 on the largest sword.
+static float long_grip(const Doll *d) { return d->close ? clamp01f((d->apart - 0.13f) / 0.15f) : 0.f; }
 Stance stance_of(const char *name, const Doll *d, const char *style) {
     Stance o = {.name = name, .feet = {{1.25f, 0.05f, 11.f}, {1.08f, -0.035f, 7.f}}, .fingers = {"relaxed", "relaxed"}};
     DollSet s = doll_EASY;
@@ -58,8 +60,9 @@ Stance stance_of(const char *name, const Doll *d, const char *style) {
         PUT(s.shoulder[0], 0.f, 5.f);
         PUT(s.shoulder[1], 0.f, 3.f);
         PUT(s.arm[0], -6.f, -44.f, 0.6f, 12.f);
-        PUT(s.arm[1], -12.f, -44.f, 0.62f, 18.f);
-        doll_aim(&s, 1, v3(0.10f, -0.58f, 0.81f), v3(0.0f, -0.81f, -0.58f));
+        const float grip = long_grip(d), ahead = 0.58f - 0.40f * grip;
+        PUT(s.arm[1], -12.f - 8.f * grip, -44.f + 10.f * grip, 0.62f + 0.18f * grip, 18.f);
+        doll_aim(&s, 1, v3(0.10f, -ahead, 0.81f), v3(0.0f, -0.81f, -ahead));
         PUT(o.feet[0], 1.0f, 0.26f, 2.f);
         PUT(o.feet[1], 1.25f, -0.25f, 46.f);
     } else if (is_(name, "fists")) {
@@ -184,6 +187,14 @@ Stance stance_of(const char *name, const Doll *d, const char *style) {
         PUT(s.arm[1], -4.f, -56.f, 0.70f, 20.f);
         doll_aim(&s, 1, v3(0.46f, -0.42f, 0.78f), v3(0.1f, -0.86f, -0.5f));
         PUT(s.arm[0], -6.f, -52.f, 0.70f, 16.f);
+        if (d->close) {
+            // One hand by the other: before the middle, where both arms reach round the body.
+            // What has a long grip is upright and further out, for the lower hand to be before the body and not in it.
+            const float grip = long_grip(d), ahead = 0.52f - 0.45f * grip;
+            PUT(s.arm[1], -34.f, -42.f + 8.f * grip, 0.82f + 0.10f * grip, 24.f);
+            doll_aim(&s, 1, unit(v3(0.10f, -ahead, 0.90f)), unit(v3(0.1f, -0.90f, -ahead)));
+            PUT(s.arm[0], -32.f, -52.f, 0.86f, 30.f);
+        }
     }
     stance_manner(&s, o.feet, style);
     if ((is_(name, "relaxed") || is_(name, "hips") || is_(name, "crossed")) && !is_(style, "old")) {

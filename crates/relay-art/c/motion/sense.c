@@ -492,6 +492,7 @@ void sense_all(Mem *mem, const Seen *s, RigFindings *out) {
     // The fingers of a grip() are on what they hold by their skin already: it is the rest of the body that is asked, and by points all over
     // the thing: a blade goes through a leg between its ends.
     if (!held(&o)) watch_through(mem, s, out);
+    watch_arm(mem, s, out);
     watch_all(mem, s, out);
     expected(&o);
     mem_close(m);

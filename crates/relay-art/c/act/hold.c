@@ -256,7 +256,7 @@ bool hold_hung(Mem *mem, const Figure *f, size_t bone, Mesh *out) {
 }
 
 // ---- laid on a clip
-float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by) {
+float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by, const Doll *close) {
     float off = 0.f;
     if (by <= 0.f) return off;
     if (h->has_on && h->follows) {
@@ -265,7 +265,15 @@ float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by) {
         now = trs_then(&now, &was);
         Trs to = grip_hand_at(h->hand, &h->grip.held, &now);
         if (member_of(f, j, line)) {
-            member_bend(f, p, line, to.t, NULL, by, 0.f);
+            // As the clip bends it the elbow of an arm that crosses the body may well be in it: out, as an elbow goes that is led there.
+            V3 out = v3(0.f, 0.f, 0.f);
+            if (close) {
+                const size_t top = close->spine.n ? AT(close->spine, close->spine.n - 1) : close->pelvis;
+                const Quat yaw = quat_yaw(quat_norm(quat_mul(member_at(f, p, top).r, quat_inv(AT(rest, top).r))));
+                const V3 from = member_at(f, p, line[0]).t;
+                out = add(from, doll_pole(close, (int)h->hand->side, unit(sub(to.t, from)), 80.f, yaw));
+            }
+            member_bend(f, p, line, to.t, close ? &out : NULL, by, 0.f);
             member_turned(f, p, j, to.r, by);
             off = len(sub(member_at(f, p, j).t, to.t));
         }
@@ -370,7 +378,7 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
         const Hold *h = f->holds.p[k];
         if (!h->has_on || !h->follows) continue;
         bool lost = false;
-        for (size_t i = 0, step = n / 24 ? n / 24 : 1; i < n && !lost; i += step) lost = freed(c, h->hand->side, i) < 0.01f && hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f) > 0.03f;
+        for (size_t i = 0, step = n / 24 ? n / 24 : 1; i < n && !lost; i += step) lost = freed(c, h->hand->side, i) < 0.01f && hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f, NULL) > 0.03f;
         Doll d;
         const char *why;
         if (lost && !acted && doll_new(m, f, &d, &why)) for (size_t i = 0; i < n; i++) doll_carry(&d, c->frames.p[i]);
@@ -381,12 +389,13 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
     const char *none;
     bool has = false;
     for (size_t k = 0; k < f->holds.n; k++) has |= f->holds.p[k]->has_on && !f->holds.p[k]->follows;
-    if (has && doll_new(m, f, &body, &none)) for (int k = 0; k < 2; k++) kept_over(m, f, &body, c, k);
+    has = has && doll_new(m, f, &body, &none);
+    if (has) for (int k = 0; k < 2; k++) kept_over(m, f, &body, c, k);
     float far = 0.02f, when = 0.f;
     const char *who = NULL;
     for (size_t k = 0; k < f->holds.n; k++) for (size_t i = 0; i < n; i++) {
         const Hold *h = f->holds.p[k];
-        float by = 1.f - freed(c, h->hand->side, i), off = hold_onto(h, f, rest, c->frames.p[i], by);
+        float by = 1.f - freed(c, h->hand->side, i), off = hold_onto(h, f, rest, c->frames.p[i], by, has && body.close ? &body : NULL);
         if (by > 0.99f && off > far) { far = off; when = (float)i / c->fps; who = AT(f->joints, h->hand->joint).name; }
     }
     if (who) ADDED(mem, c->notes, rig_words(mem, "%s cannot reach what it holds with the other hand: %.0f cm short at %.2f s; hold it nearer the body, or let go with hand(\"%s\", \"relaxed\", start, end)", who, (double)(far * 100.f), (double)when, who));
@@ -400,8 +409,9 @@ Pose hold_standing(Mem *mem, const Figure *f) {
     for (size_t k = 0; k < f->holds.n; k++) two |= f->holds.p[k]->has_on && f->holds.p[k]->follows;
     Doll d;
     const char *why;
-    if (two && doll_new(m, f, &d, &why)) doll_carry(&d, p);
-    for (size_t k = 0; k < f->holds.n; k++) hold_onto(f->holds.p[k], f, rest, p, 1.f);
+    two = two && doll_new(m, f, &d, &why);
+    if (two) doll_carry(&d, p);
+    for (size_t k = 0; k < f->holds.n; k++) hold_onto(f->holds.p[k], f, rest, p, 1.f, two && d.close ? &d : NULL);
     mem_close(m);
     return p;
 }

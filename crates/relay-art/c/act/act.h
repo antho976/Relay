@@ -45,7 +45,7 @@ bool hold_add(Mem *m, Figure *f, const RHoldRecipe *const *all, size_t n, const 
 bool hold_hung(Mem *m, const Figure *f, size_t bone, Mesh *out);            // what hangs on a bone, or on those under it, as a mesh of its own at rest
 V3 hold_beside(const GripThing *t, const Hold *o, const Hand *h, const V3 *near);          // where a second hand goes on a thing one holds already
 /// Put on a pose: the fingers, and the arm when it goes where something else does. `by`: how much. Gives how far short it stops.
-float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by);
+float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by, const Doll *close);    // `close`: one hand by the other, the arm goes round the body
 /// Every hold on every frame of a clip, less where the clip itself has a hand do something else. `acted`: the clip knows what is held;
 /// `fist`: how far shut a hand is that does nothing.
 void hold_drive(Mem *m, const Figure *f, Clip *c, bool acted, float fist);
