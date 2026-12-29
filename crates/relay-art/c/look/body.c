@@ -106,8 +106,6 @@ bool guise_body(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigMade *made
     const size_t many = made->many;
     Figure *lods = made->lods;
     const double all = (double)faces_of(&f->mesh);
-    Floats share_ = {0};
-    for (size_t i = 0; i < many; i++) PUSH(m, share_, (float)(r->done && i < r->done->lods.n ? r->done->lods.p[i] : (double)faces_of(&lods[i].mesh) / most(all, 1.)));
     const Figure was = *f;
     Figure bare = was;
     back(m, &o, &bare);
@@ -123,10 +121,11 @@ bool guise_body(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigMade *made
     }
     for (size_t i = 0; i < many; i++) {
         Guised far; Figure low = was;
+        const float share_ = (float)(r->done && i < r->done->lods.n ? r->done->lods.p[i] : (double)faces_of(&lods[i].mesh) / most(all, 1.));
         if (guise_swatched(is)) {
-            if (guise_onto(m, look, &g, withinf(share_.p[i] * 1.3f, .02f, .8f), &help, ask->threads, &far)) far = o;
+            if (guise_onto(m, look, &g, withinf(share_ * 1.3f, .02f, .8f), &help, ask->threads, &far)) far = o;
         } else {
-            const size_t tris = place((double)faces_of(&bare.mesh) * (double)share_.p[i]);
+            const size_t tris = place((double)faces_of(&bare.mesh) * (double)share_);
             Figure less;
             if (!fig_fewer(m, &bare, bare.clips, tris > 200 ? tris : 200, ask->threads, &less, why)) return false;
             guised(m, r, &less, &(FigMaps){0}, &o.worn, &far);
