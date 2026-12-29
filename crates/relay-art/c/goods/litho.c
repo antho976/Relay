@@ -512,6 +512,24 @@ static void globe(Ink *k) {
 }
 static void plain(Ink *k) { if (k->a->inks.n != 1) sheet(k, INK(1, 0xf4efe2)); name_in(k, SOME(0), X / 2., SOME(1).n ? .14 : .18, SOME(1).n ? .62 : .82, X * .88, SANS, 0., INK(0, 0x1c1a18), NULL); if (SOME(1).n) litho_ink_text(k, SOME(1), X / 2., .84, .13, SANS, .5, X * .88, INK(0, 0x1c1a18), 1.); }
 static void litho_sign_only(Ink *k) { if (k->a->inks.n > 1) sheet(k, k->a->inks.p[1]); if (!litho_sign_put(k, SOME(0), X / 2., .5, least(X, 1.) * .46, INK(0, 0x1c1a18), k->a->inks.n > 0)) name_in(k, SOME(0), X / 2., .1, .9, X * .92, SERIF, 0., INK(0, 0x1c1a18), NULL); }
+/// What a blow leaves in glass: rays out of where it fell and pieces of rings between them, on nothing.
+static void cracks(Ink *k) {
+    enum { RAYS = 15, ALONG = 7 };
+    const D3 c = INK(0, 0xd8dce0); const double x = X * (.3 + .4 * NEXT_(k->d)), y = .2 + .3 * NEXT_(k->d), far_ = 1.1 * hypot(X, 1.); double way[RAYS + 1], at[RAYS + 1][ALONG][2];
+    for (int i = 0; i < RAYS; i++) way[i] = (i + .8 * NEXT_(k->d)) * TAU64 / (double)RAYS;
+    for (int i = 0; i < RAYS; i++) {
+        double a = way[i], px = x, py = y;
+        for (int j = 0; j < ALONG; j++) {
+            const double r = far_ * .035 * (exp2(j * .8) - (j ? .4 : 1.)); a += (NEXT_(k->d) - .5) * .16;
+            const double qx = x + cos(a) * r, qy = y + sin(a) * r;
+            if (j) litho_ink_line(k, px, py, qx, qy, .0062 / (1. + j * .45), c, .95);
+            at[i][j][0] = px = qx; at[i][j][1] = py = qy;
+        }
+    }
+    copy(at[RAYS], at[0], sizeof at[0]);
+    for (int i = 0; i < RAYS; i++) for (int j = 1; j < ALONG; j++) if (NEXT_(k->d) < 1.05 - j * .17) litho_ink_line(k, at[i][j][0], at[i][j][1], at[i + 1][j][0], at[i + 1][j][1], .0036 / (1. + j * .3), c, .8);
+    for (int i = 0; i < 9; i++) { const double a = NEXT_(k->d) * TAU64, r = far_ * .03 * NEXT_(k->d); litho_ink_disc(k, x + cos(a) * r, y + sin(a) * r, .004 + .006 * NEXT_(k->d), c, .5); }
+}
 static void coin(Ink *k) {
     // What stands out of it, and nothing else: whoever paints raises it.
     const D3 c = HEX(ffffff); const double x = X / 2.; litho_ink_ring(k, x, .5, .49, .045, c, 1.); for (int i = 0; i < 44; i++) { const double a = i * TAU64 / 44.; litho_ink_disc(k, x + .425 * cos(a), .5 + .425 * sin(a), .010, c, 1.); }
@@ -522,7 +540,7 @@ static const struct { const char *name; void (*draw)(Ink *k); double wide; } ALL
     {"can", can, 2.3}, {"carton", carton, .7}, {"milk", milk, 1.4}, {"wine", wine, .8}, {"beer", beer, 1.1}, {"jar", jar, 1.1}, {"spice", spice, 1.}, {"soda", soda, 1.7}, {"water", water, 3.6}, {"crisps", crisps, .72}, {"bar", bar, 2.2}, {"sack", sack, .8}, {"medicine", medicine, 2.}, {"pills", pills, 2.6},
     {"poison", poison, .8}, {"soap", soap, 1.5}, {"matches", matches, 1.4}, {"paint", paint, 3.}, {"oil", oil, .8}, {"parts", parts, 1.8}, {"battery", battery, .9}, {"hazard", hazard, 6.}, {"rule", rule, 12.}, {"tag", tag, 1.6}, {"stencil", stencil, 1.6}, {"parcel", parcel, 1.4},
     {"page", page, .68}, {"pages", pages, 1.36}, {"letter", letter, .74}, {"envelope", envelope, 1.6}, {"news", news, .74}, {"map", map, 1.4}, {"blueprint", blueprint, 1.4}, {"music", music, .75}, {"book", book, 1.5}, {"cover", cover, .74}, {"jacket", jacket, 1.5}, {"ledger", ledger, .74}, {"receipt", receipt, .4}, {"ticket", ticket, 2.}, {"wanted", wanted, .72}, {"poster", poster, .68}, {"calendar", calendar, .8}, {"photo", photo, 1.4},
-    {"bank", bank, 2.1}, {"card", card, .68}, {"board", board, 1.}, {"dots", dots, 1.}, {"block", block, 1.}, {"clock", clock_face, 1.}, {"compass", compass, 1.}, {"gauge", gauge, 1.}, {"keys", keys, 3.}, {"screen", screen, 1.6}, {"globe", globe, 2.}, {"plain", plain, 2.}, {"sign", litho_sign_only, 1.}, {"coin", coin, 1.}};
+    {"bank", bank, 2.1}, {"card", card, .68}, {"board", board, 1.}, {"dots", dots, 1.}, {"block", block, 1.}, {"clock", clock_face, 1.}, {"compass", compass, 1.}, {"gauge", gauge, 1.}, {"keys", keys, 3.}, {"screen", screen, 1.6}, {"globe", globe, 2.}, {"plain", plain, 2.}, {"sign", litho_sign_only, 1.}, {"cracks", cracks, .5}, {"coin", coin, 1.}};
 enum { DESIGNS = sizeof ALL / sizeof *ALL };
 const char *litho_name(size_t i) { return i < DESIGNS ? ALL[i].name : NULL; }
 static size_t which(LithoWord t) { size_t i = 0; while (i < DESIGNS && (strlen(ALL[i].name) != t.n || memcmp(ALL[i].name, t.p, t.n))) i++; return i; }

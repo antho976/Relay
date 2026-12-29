@@ -15,7 +15,7 @@ room.stock(name, on, of, at=, full=.9, how=, state=, seed=, size=, lods=True)  f
 Prints on anything: solid.label((width, height), r=radius | round=[outline], swell=, closed=) is paper that knows its places; lie=True flat, disc=True
   round, back= thick, fn=lambda u, v: (x, y, z) bent, n= pieces, at=, rot=. tex.print(kind, words, inks, size, fold, seed, age, rough, metal, raised, glow) is a layer drawn on it
   (tex.printed(kind, words, inks, size, fold, seed, age, rough, metal, raised, glow) the same as a mask): can
-  carton jar wine beer soda sack medicine poison paint page letter news map blueprint book cover poster calendar photo bank card clock gauge sign plain ..
+  carton jar wine beer soda sack medicine poison paint page letter news map blueprint book cover poster calendar photo bank card clock gauge sign cracks plain ..
 ```
 room.build("Loaf", room.goods("loaf", "cut"), at=[(0, 0, .9), (.4, 0, .9, 30)])
 room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 0, 0), (1.3, 0, 0)])

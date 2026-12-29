@@ -31,7 +31,9 @@ def cup(o, kind_="mug"):
     if is_(o, "broken"):
         one = clay(.0012).meld(g["parts"][0][0], join=0).meld(g["parts"][1][0], join=.0005); g = new(o)
         put_(g, one.meld(plate_([(.1 * cos(i * pi / 7) * (1 if i % 2 else .55), .1 * sin(i * pi / 7) * (1 if i % 2 else .55)) for i in range(14)], .2, at=(0, .0, .055), rot=(18, 25, 0)), cut=True, join=0).fewer(tris=700), "Ware", ware(o, col))
-        for i in range(3): put_(g, clay(.0012).meld(solid.lathe(mm((38, 0), (41, 0), (41, 34), (38, 30), (38, 0)), seg=40), join=0).keep(plate_([(0, 0), (-.05, -.018 + .01 * i), (-.05, .012), (-.04, .026)], .1, at=(0, 0, -.02))).fewer(tris=140), "Ware", at=([.105, .035, .090][i], [-.045, -.075, .040][i], .0025), rot=(0, 90, [0, 0, 0][i]))
+        for i in range(4):
+            f = [[(-.019, .002), (.010, 0), (.021, .017), (.002, .034), (-.012, .026)], [(-.012, .002), (.015, .006), (.004, .027)], [(-.016, .008), (.003, 0), (.017, .012), (.008, .031), (-.013, .024)], [(-.008, .004), (.009, .002), (.006, .016), (-.004, .018)]][i]; a = [25, 140, -70, 200][i]
+            put_(g, clay(.0008).meld(solid.lathe(mm((38, 0), (41, 0), (41, 38), (38, 38), (38, 0)), seg=40), join=0).keep(plate_(f, .03, at=(-.040, 0, 0), rot=(90, 0, 90))).fewer(tris=160), "Ware", at=([.075, .030, .100, .062][i], [-.050, -.070, .020, .056][i], -.0366 + .0014 * (i % 2)), rot=(0, 90, a))
     return g
 def goblet(o, how="wine glass"):
     g = new(o); drink = own(o, "#4a0a18"); full = is_(o, "new", "full")
