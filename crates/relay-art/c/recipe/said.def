@@ -1091,6 +1091,17 @@ WORDS(RAdoptIs, "Adopted", LOWER,
     U(ADOPT_IS_OWN, "Own")
     // How near its colour is to `to`: 0 at `by`.
     U(ADOPT_IS_NEAR, "Near"))
+// Something printed or written (c/goods/press.h), laid by a label's own UVs. No Rust has it.
+STRUCT(RPrint, "Print",
+    F(Text, kind, 0)
+    F(RTexts, words, ANY)
+    F(D3s, inks, ANY)
+    // Metres across and up the paper.
+    F(D2, size, 0)
+    // Of what goes round a box: how much of a front and a side the front is.
+    F(double, fold, 0)
+    F(double, age, 0)
+    F(uint32_t, seed, 0))
 FIELDS(RFieldAdopt,
     F(Text, of, 0)
     F(RAdoptIs, is_, 0)
@@ -1170,7 +1181,9 @@ ENUM(RField, "Field", LOWER,
     // A sine of that many metres, 0 to 1.
     V(FIELD_WAVE, "Wave", RFieldWave, wave)
     V(FIELD_POW, "Pow", RFieldPow, pow)
-    V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt))
+    V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt)
+    // How much of a place is covered by a print.
+    V(FIELD_PRINT, "Print", RPrint, print))
 
 // src/recipe.rs
 // A body from a file, to add to.
@@ -2578,7 +2591,8 @@ ENUM(RPaint, "Paint", LOWER,
     V(PAINT_RAMP, "Ramp", RPaintRamp, ramp)
     // A real one, scanned ([`scan`]), so many times its true size.
     V(PAINT_SCAN, "Scan", RPaintScan, scan)
-    V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt))
+    V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt)
+    V(PAINT_PRINT, "Print", RPrint, print))
 MANY(RSteps, RStep)
 
 // src/recipe.rs

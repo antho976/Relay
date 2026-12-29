@@ -144,6 +144,12 @@ const StarWrong *star_wrong(const Star *s);
 void star_here(const Star *s, uint32_t *line, uint32_t *col);        // where the call is that runs now
 uint32_t star_led(const Star *s);                                    // the line outside every def that led there; 0: no def runs
 size_t star_steps(const Star *s);
+/// A text of the tool's own, read and run once beside the recipe: its functions are called from C and see what the recipe sees, but neither sees the
+/// other's names. While one runs, `star_here` and `star_led` say where the recipe called, and what goes wrong in it is told there, with the book's own line.
+typedef struct StarBook StarBook;
+StarBook *star_book(Star *s, const char *name, const char *text, size_t n);          // NULL: told. The text is to last as long as the run
+Val star_book_has(const StarBook *b, const char *name);                              // what it calls so; V_UNSET: nothing
+Val star_book_call(Star *s, StarBook *b, const char *name, const Val *args, size_t n);
 void *star_of(Star *s);                                              // whatever the tool keeps with a run
 void star_keep(Star *s, void *of);
 /// `math` and `vec`, as src/starlib.rs has them.

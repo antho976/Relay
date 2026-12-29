@@ -360,6 +360,53 @@ CALL(do_surface) {
     }
     return call_solid(s, (RShape){.is = SHAPE_MESH, .mesh = o});
 }
+/// Paper that knows where on it each place is, for tex.print: u goes across and v up as it is read, from 0 to 1.
+CALL(do_label) {
+    UNUSED_;
+    OPTIONS(b, "solid.label", 1, "size", "r", "fn", "n", "lie", "back", "at", "rot", "m");
+    const D2 size = vec2(s, got(&b, "size"), "solid.label() `size`"); Val r = got(&b, "r"), f = got(&b, "fn"); const double back = real(&b, "back", 0.); const bool lie = flag(&b, "lie", false);
+    D2 round = {{0., 0.}}, n = {{1., 1.}}; RShapeMesh o = {.uvs = {.is = true}};
+    if (BAD) return WRONG_;
+    for (int i = 0; i < 2; i++) if (!(size.c[i] > 0. && size.c[i] < 100.)) STOP("solid.label() `size` is (across, up) in metres, above 0, not %g", size.c[i]);
+    if (given(r) && r.kind != V_NONE) {
+        round = numeric(r) ? (D2){{num(s, r, "solid.label() `r`"), num(s, r, "solid.label() `r`")}} : vec2(s, r, "solid.label() `r`");
+        const double wide = most(round.c[0], round.c[1]);
+        if (BAD) return WRONG_;
+        if (!(least(round.c[0], round.c[1]) > 0.)) STOP("solid.label() `r` is what it goes round, above 0: one radius, or (at its foot, at its top)");
+        if (size.c[0] > wide * 6.283185307179586 * 1.0001) STOP("solid.label() is %g m across, and round a radius of %g goes no more than %g", size.c[0], wide, wide * 6.283185307179586);
+        n.c[0] = most(ceil(size.c[0] / wide * 9.), 2.);
+    }
+    if (given(f)) n = (D2){{16., 8.}};
+    if (has(&b, "n")) n = numeric(got(&b, "n")) ? (D2){{num(s, got(&b, "n"), "solid.label() `n`"), n.c[1]}} : vec2(s, got(&b, "n"), "solid.label() `n`");
+    if (BAD) return WRONG_;
+    const uint32_t nu = (uint32_t)within(n.c[0], 1., 256.), nv = (uint32_t)within(n.c[1], 1., 256.), row = nu + 1;
+    for (uint32_t j = 0; j <= nv; j++) for (uint32_t i = 0; i <= nu; i++) {
+        const double u = (double)i / nu, v = (double)j / nv; D3 at = lie ? d3((u - .5) * size.c[0], (v - .5) * size.c[1], 0.) : d3((u - .5) * size.c[0], 0., v * size.c[1]);
+        if (given(f)) {
+            const Val p = star_call(s, f, (const Val[]){star_num(u), star_num(v)}, 2);
+            if (wrong(p)) return star_fail_in(s, "solid.label() `fn`: ");
+            at = vec3(s, p, "solid.label() `fn(u, v)`");
+            if (BAD) return WRONG_;
+        } else if (round.c[0] > 0.) { const double k = round.c[0] + (round.c[1] - round.c[0]) * v, a_ = (u - .5) * size.c[0] / most(round.c[0], round.c[1]); at = d3(k * sin(a_), -k * cos(a_), v * size.c[1]); }
+        ADD(o.positions, v3((float)at.c[0], (float)at.c[1], (float)at.c[2])); ADD(o.uvs.v, ((V2){{(float)u, (float)v}}));
+    }
+    for (uint32_t j = 0; j < nv; j++) for (uint32_t i = 0; i < nu; i++) { const uint32_t q[4] = {j * row + i, j * row + i + 1, (j + 1) * row + i + 1, (j + 1) * row + i}; ADD(o.tris, (Tri){{q[0], q[1], q[2]}}); ADD(o.tris, (Tri){{q[0], q[2], q[3]}}); }
+    if (back > 0.) {
+        // Its other side is bare paper, so far behind it, and a rim joins the two.
+        const uint32_t all = (nv + 1) * row; const size_t had = o.tris.n; V3s way = {0};
+        for (uint32_t i = 0; i < all; i++) ADD(way, v3(0.f, 0.f, 0.f));
+        for (size_t i = 0; i < had; i++) { const Tri t = o.tris.p[i]; const V3 out = cross(sub(o.positions.p[t.v[1]], o.positions.p[t.v[0]]), sub(o.positions.p[t.v[2]], o.positions.p[t.v[0]])); for (int k = 0; k < 3; k++) way.p[t.v[k]] = add(way.p[t.v[k]], out); }
+        for (uint32_t i = 0; i < all; i++) { ADD(o.positions, sub(o.positions.p[i], mul(unit(way.p[i]), (float)back))); ADD(o.uvs.v, ((V2){{-1.f, -1.f}})); }
+        for (size_t i = 0; i < had; i++) { const Tri t = o.tris.p[i]; ADD(o.tris, (Tri){{t.v[0] + all, t.v[2] + all, t.v[1] + all}}); }
+        const uint32_t rim = 2 * (nu + nv);
+        for (uint32_t i = 0; i < rim; i++) {
+            uint32_t e[2];
+            for (uint32_t k = 0; k < 2; k++) { const uint32_t x = (i + k) % rim; e[k] = x < nu ? x : x < nu + nv ? (x - nu) * row + nu : x < 2 * nu + nv ? nv * row + (2 * nu + nv - x) : (rim - x) * row; }
+            ADD(o.tris, (Tri){{e[0], e[0] + all, e[1] + all}}); ADD(o.tris, (Tri){{e[0], e[1] + all, e[1]}});
+        }
+    }
+    return call_set(s, (RShape){.is = SHAPE_MESH, .mesh = o}, &b);
+}
 CALL(do_mesh) {
     UNUSED_;
     D3s p = call_points3(s, a[0], "solid.mesh() `points`"), t; RShapeMesh o = {0}; double n = (double)p.n;
@@ -455,6 +502,6 @@ CALL(do_openwork) {
     o->tris = (uint32_t)tris;
     return call_set(s, solid_of(s, (RSolid){.is = SOLID_OPENWORK, .openwork = o}), &b);
 }
-const Native call_SOLIDS[] = {TAKES("openwork", do_openwork), TAKES("clay", call_clay), TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface),
+const Native call_SOLIDS[] = {TAKES("openwork", do_openwork), TAKES("clay", call_clay), TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface), TAKES("label", do_label),
     {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file), TAKES("adopt", do_adopt), TAKES("form", call_form)};
 const size_t call_N_SOLIDS = COUNT(call_SOLIDS);

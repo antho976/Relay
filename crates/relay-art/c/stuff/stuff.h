@@ -47,5 +47,6 @@ RStuffs stuff_worn(Mem *m, Text model, const RTexture *t, const RStuffs *all);
 bool stuff_settle(Mem *m, RRecipe *r, const RStuffs *all, const StuffHelp *h, RSpan *at, Text *why);
 /// The one colour that a scan is nearest to, as it is tinted.
 D3 stuff_scan_plain(const RPaintScan *s);
+D3 stuff_print_plain(const RPrint *p);
 /// A painted material as one colour, one roughness and one metal; false when it has no colour.
 bool stuff_plainly(Text name, const RMat *mat, RStuff *out);

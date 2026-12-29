@@ -748,6 +748,75 @@ bool star_run(Star *s, const char *text, size_t n) {
     lines(s);
     return !s->failed;
 }
+
+// ---- texts of the tool's own
+/// What of a run is of the text it runs; `s->text` and its lines stay the recipe's all the while, so that every place told is in it.
+typedef struct { Val *module; Str **module_names; size_t n_module, n_ran; const Node *now, *led, *back; const StarBook *book; char ran[sizeof ((Star *)0)->ran]; } Page;
+static Page opened(Star *s, StarBook *b) {
+    Page p = {s->module, s->module_names, s->n_module, s->n_ran, s->now, s->led, s->back, s->book, {0}};
+    memcpy(p.ran, s->ran, sizeof p.ran);
+    s->module = b->module; s->module_names = b->module_names; s->n_module = b->n_module;
+    if (!s->book) { b->now = s->now; b->led = s->led; s->book = b; }
+    s->led = NULL;
+    return p;
+}
+static void closed(Star *s, StarBook *b, const Page *p) {
+    if (s->unread_call && !s->failed) star_fail(s, STAR_STOPPED);
+    if (s->failed) {
+        StarWrong *w = &s->wrong; uint32_t line = 1;
+        for (uint32_t i = 0; w->at && i < w->from && i < b->text.n; i++) line += b->text.p[i] == '\n';
+        Buf o = {.s = s};
+        put_s(&o, b->name); put_s(&o, ", line "); put_int(&o, star_int(line), 10, false); put_s(&o, ": "); star_in_put(&o, w->why.p, w->why.n);
+        // Whoever runs the recipe looks for an option of its own to tell of, and this one is the book's.
+        if (s->unread_call) { put_s(&o, ": "); put_s(&o, s->unread_call); put_s(&o, "() "); put_s(&o, s->unread_option); }
+        s->unread_call = NULL;
+        w->why = buf_text(&o);
+        w->at = p->now != NULL;
+        if (p->now) { w->from = p->now->from; w->to = p->now->to; }
+    }
+    s->module = p->module; s->module_names = p->module_names; s->n_module = p->n_module; s->n_ran = p->n_ran; s->now = p->now; s->led = p->led; s->back = p->back; s->book = p->book;
+    memcpy(s->ran, p->ran, sizeof p->ran);
+}
+StarBook *star_book(Star *s, const char *name, const char *text, size_t n) {
+    if (s->failed) return NULL;
+    StarBook *b = star_in_room(s, sizeof *b);
+    const Text was = s->text; uint32_t *const line_at = s->line_at; const size_t line_n = s->line_n;
+    Node *tree; Def module = {0}; StarWrong too = {0}; Val out;
+    *b = (StarBook){.name = name, .text = {text, n}};
+    Page p = opened(s, b);
+    s->text = b->text;
+    tree = star_in_parse(s, &too);
+    if (tree && too.wrong) { s->wrong = too; s->failed = true; }
+    const bool ok = tree && !s->failed && star_in_check(s, tree, &module);
+    s->text = was; s->line_at = line_at; s->line_n = line_n;
+    if (ok) {
+        b->module = s->module; b->module_names = s->module_names; b->n_module = s->n_module;
+        Mark m = mark(s);
+        Val *f = take(s, module.n_slots + 1);
+        if (f) {
+            for (uint32_t i = 0; i <= module.n_slots; i++) f[i] = UNSET;
+            for (uint32_t i = 0; i < module.n_cells; i++) f[module.cells[i]] = val_of(V_CELL, star_in_room(s, sizeof(Val)));
+            run(s, tree, f, &out);
+        }
+        give_back(s, m);
+    }
+    closed(s, b, &p);
+    return s->failed ? NULL : b;
+}
+Val star_book_has(const StarBook *b, const char *name) {
+    const Text t = {name, strlen(name)};
+    for (size_t i = 0; i < b->n_module; i++) if (same_text(text_of(b->module_names[i]), t)) return b->module[i];
+    return UNSET;
+}
+Val star_book_call(Star *s, StarBook *b, const char *name, const Val *args, size_t n) {
+    if (s->failed) return WRONG;
+    Val f = star_book_has(b, name);
+    if (!given(f)) return star_fail(s, "%s has no %s()", b->name, name);
+    Page p = opened(s, b);
+    Val v = star_call(s, f, args, n);
+    closed(s, b, &p);
+    return s->failed ? WRONG : v;
+}
 const StarWrong *star_wrong(const Star *s) { return &s->wrong; }
 /// The line, from 0, that a place in the text is on: the last that begins no later.
 static size_t line_of(const Star *s, uint32_t at) {
@@ -756,13 +825,14 @@ static size_t line_of(const Star *s, uint32_t at) {
     return lo;
 }
 void star_here(const Star *s, uint32_t *line, uint32_t *col) {
+    const Node *now = s->book ? s->book->now : s->now;
     *line = *col = 0;
-    if (!s->now) return;
-    size_t lo = line_of(s, s->now->from);
+    if (!now) return;
+    size_t lo = line_of(s, now->from);
     *line = (uint32_t)lo + 1; *col = 1;
-    for (uint32_t i = s->line_at[lo]; i < s->now->from; i++) *col += ((uint8_t)s->text.p[i] & 0xC0) != 0x80;
+    for (uint32_t i = s->line_at[lo]; i < now->from; i++) *col += ((uint8_t)s->text.p[i] & 0xC0) != 0x80;
 }
-uint32_t star_led(const Star *s) { return s->led ? (uint32_t)line_of(s, s->led->from) + 1 : 0; }
+uint32_t star_led(const Star *s) { const Node *led = s->book ? s->book->led : s->led; return led ? (uint32_t)line_of(s, led->from) + 1 : 0; }
 size_t star_steps(const Star *s) { return s->steps; }
 void *star_of(Star *s) { return s->of; }
 void star_keep(Star *s, void *of) { s->of = of; }
