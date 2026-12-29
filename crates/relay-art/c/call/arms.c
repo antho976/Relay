@@ -4,6 +4,7 @@
 #include "mats/mats.h"
 
 #define IS(text, word) recipe_is(text, word)
+#define TX(t) (int)(t).n, (t).p                                             // for %.*s
 static const char *const DRESS[] = {"plain", "fine", "ornate"}, *const FIELDS_[] = {"plain", "halves", "quarters", "cross", "chevron", "bands", "rays"};
 static int fine_of(const RArm *a) { return IS(a->dress, "ornate") ? 2 : IS(a->dress, "fine") ? 1 : 0; }
 
@@ -39,27 +40,47 @@ WEAPON(crossbow, "long", "span", "cocked", "bolt", "prod")
 WEAPON(staff, "long", "thick", "stone", "haft", "wrap")
 WEAPON(shield, "wide", "tall", "bow", "thick", "boss", "face", "rim")
 
-static const RArm *arm_of_shape(const RShape *at, Xf *xf) {
+/// A sword as these take one: a dagger with a longer blade. It is painted and held as they are, and made by forge.sword().
+static const RArm *sworn(Star *s, const RSword *of) {
+    RArm a = {.weapon = T("dagger"), .kind = T("sword"), .dress = T("ornate"), .detail = 1.};
+    ADD(a.nums, ((RTextReal){T("grip"), of->grip})); ADD(a.nums, ((RTextReal){T("long"), of->long_}));
+    return NEW(RArm, a);
+}
+static bool is_sword(const RArm *a) { return IS(a->kind, "sword"); }
+static double num_of(const RArm *a, const char *n) { for (size_t i = 0; i < a->nums.n; i++) if (IS(a->nums.p[i].a, n)) return a->nums.p[i].b; return 0.; }
+static const RArm *arm_of_shape(Star *s, const RShape *at, Xf *xf) {
     if (at->is != SHAPE_SOLID) return NULL;
     const RSolid *o = at->solid;
+    if (o->is == SOLID_MODEL && o->model->is == OP_FORGED && o->model->forged.what.is == FORGED_THING_SWORD) { *xf = xf_none(); return sworn(s, o->model->forged.what.sword); }
     if (o->is == SOLID_MODEL) { *xf = xf_none(); return o->model->is == OP_FORGED && o->model->forged.what.is == FORGED_THING_ARM ? o->model->forged.what.arm : NULL; }
     if (o->is != SOLID_MOVED) return NULL;
-    Xf in; const RArm *a = arm_of_shape(&o->moved.of, &in);
+    Xf in; const RArm *a = arm_of_shape(s, &o->moved.of, &in);
     if (a) *xf = xf_after(&o->moved.xf, &in);
     return a;
 }
 /// The weapon a kit was made as, and where the kit has been moved to since. NULL: it is none.
-static const RArm *arm_in(Val v, Xf *xf) {
+static const RArm *arm_in(Star *s, Val v, Xf *xf) {
     const CallKit *k = held(v, &call_KIT); const RArm *a = NULL;
-    for (size_t i = 0; k && i < k->parts.n && !a; i++) a = arm_of_shape(&k->parts.p[i].shape, xf);
+    for (size_t i = 0; k && i < k->parts.n && !a; i++) a = arm_of_shape(s, &k->parts.p[i].shape, xf);
     return a;
 }
 static const RArm *weapon(Bound *b, const char *what, Xf *xf) {
-    Val v = got(b, "weapon"); const RArm *a = arm_in(v, xf);
+    Val v = got(b, "weapon"); const RArm *a = arm_in(b->s, v, xf);
     if (!a) star_fail(b->s, "%s takes a weapon such as forge.axe(\"bearded\"), not %v", what, v);
     return a;
 }
-static bool light(Star *s, const RArm *a, ForgeWeapon *w) { const char *why = forge_weapon(store(s)->m, a, true, w); if (why) star_fail(s, "%s", why); return !why; }
+static bool light(Star *s, const RArm *a, ForgeWeapon *w) {
+    if (is_sword(a)) {
+        // Its origin is where the blade leaves the guard, its grip below that. A long one has room for the other hand.
+        const float grip = (float)num_of(a, "grip"), under = 0.010f; Mem *m = store(s)->m; const bool two = grip > 0.17f;
+        *w = (ForgeWeapon){0};
+        PUSH(m, w->points, ((ArmPoint){"grip_r", "weapon", v3(0.f, 0.f, -under - (two ? 0.052f : grip * 0.5f)), v3(0.f, 0.f, 0.f)}));
+        if (two) PUSH(m, w->points, ((ArmPoint){"grip_l", "weapon", v3(0.f, 0.f, -under - mostf(0.150f, grip - 0.052f)), v3(0.f, 0.f, 0.f)}));
+        PUSH(m, w->points, ((ArmPoint){"tip", "weapon", v3(0.f, 0.f, (float)num_of(a, "long")), v3(0.f, 0.f, 0.f)}));
+        return true;
+    }
+    const char *why = forge_weapon(store(s)->m, a, true, w); if (why) star_fail(s, "%s", why); return !why;
+}
 static Val spot(Star *s, V3 p, const Xf *xf) { D3 at = wide(xf ? xf_point(xf, p) : p); return star_tuple(s, (const Val[]){star_num(at.c[0]), star_num(at.c[1]), star_num(at.c[2])}, 3); }
 
 CALL(arms_grips) {
@@ -128,11 +149,12 @@ CALL(arms_paint) {
     Val of_gun = {0};
     if (forged_gun_paint(s, a, &of_gun)) return of_gun;
     OPTIONS(b, "paint", 1, "weapon", "wear", "dirt", "age", "trim", "wood", "leather", "color", "second", "field", "engrave", "gem", "glow", "power", "seed");
-    Val v = got(&b, "weapon"); Xf xf; const RArm *arm = arm_in(v, &xf); ForgePaints p = {0};
+    Val v = got(&b, "weapon"); Xf xf; const RArm *arm = arm_in(s, v, &xf); ForgePaints p = {0};
     if (!arm) STOP("paint() is for a gun or another weapon of forge, such as forge.gun(\"pistol\") or forge.axe(\"bearded\"), not %v", v);
-    int fine = fine_of(arm); bool shield = IS(arm->weapon, "shield"), dressed = shield && fine > 0;
+    // A sword is of bright steel; its fittings are of plain metal until a trim is said, and it is engraved when asked.
+    const bool sword = is_sword(arm); int fine = sword ? 1 : fine_of(arm); bool shield = IS(arm->weapon, "shield"), dressed = shield && fine > 0;
     #define BY_FINE(x, y, z) ((const __typeof__(x)[]){x, y, z}[fine])
-    Text trim = forged_word(&b, "trim", recipe_words(BY_FINE((const char *)"iron", "brass", "gold")), forge_trims, FORGE_N_TRIMS);
+    Text trim = forged_word(&b, "trim", recipe_words(sword ? "steel" : BY_FINE((const char *)"iron", "brass", "gold")), forge_trims, FORGE_N_TRIMS);
     for (size_t i = 0; i < FORGE_N_TRIMS; i++) if (IS(trim, forge_trims[i])) { p.trim = i; break; }
     Val wood = got(&b, "wood");
     if (is_text(wood) && !(said(wood).n && said(wood).p[0] == '#')) {
@@ -157,15 +179,17 @@ CALL(arms_paint) {
     if (has(&b, "field") && !p.color.is) star_fail(s, "%s is drawn on paint: say color= too", call_what(&b, "field"));
     if (has(&b, "field") && !shield) star_fail(s, "%s is for a shield", call_what(&b, "field"));
     if (BAD) return WRONG_;
-    Mem *m = store(s)->m; ForgeMats mats = forge_mats(m, &(RForgedThing){.is = FORGED_THING_ARM, .arm = NEW(RArm, *arm)}); Val o = star_dict(s); bool stone = false;
-    for (size_t i = 0; i < mats.n; i++) { RLayers l = {0}; stone |= !strcmp(mats.p[i].name, "Gem"); if (forge_arm_paint(m, arm, mats.p[i].name, &p, &l)) star_put(s, o, star_text(s, recipe_words(mats.p[i].name)), call_mat(s, l)); }
+    Mem *m = store(s)->m; const CallKit *made = held(v, &call_KIT); ForgeMats mats = {0}; Val o = star_dict(s); bool stone = false;
+    const bool gilt = sword && !IS(trim, "steel");                       // guard and pommel of the trim that is said, not only the wire and the lines
+    if (sword) for (size_t i = 0; i < made->parts.n; i++) PUSH(m, mats, ((__typeof__(*mats.p)){.name = call_say(s, "%.*s", TX(made->parts.p[i].name))}));
+    else mats = forge_mats(m, &(RForgedThing){.is = FORGED_THING_ARM, .arm = NEW(RArm, *arm)});
+    for (size_t i = 0; i < mats.n; i++) { RLayers l = {0}; stone |= !strcmp(mats.p[i].name, "Gem"); if (forge_arm_paint(m, arm, gilt && !strcmp(mats.p[i].name, "Steel") ? "Brass" : mats.p[i].name, &p, &l)) star_put(s, o, star_text(s, recipe_words(mats.p[i].name)), call_mat(s, l)); }
     if (stone) gem(s, &b, arm);
     return BAD ? WRONG_ : o;
 }
 
 // ---- in a hand
 #define SAY(...) recipe_words(call_say(s, __VA_ARGS__))
-#define TX(t) (int)(t).n, (t).p                                             // for %.*s
 #define AS_MADE(xf) ({ bool same_ = true; const Xf none_ = xf_none(); for (int r_ = 0; r_ < 3; r_++) for (int c_ = 0; c_ < 4; c_++) same_ &= (xf).m[r_][c_] == none_.m[r_][c_]; same_; })
 static const D3 NOWHERE = {{0., 0., 0.}};
 static const ArmPoint *point(const ForgeWeapon *w, const char *n) { for (size_t i = 0; i < w->points.n; i++) if (!strcmp(w->points.p[i].name, n)) return &w->points.p[i]; return NULL; }
@@ -199,6 +223,7 @@ void call_hold(Bound *b, CallFigure figure) {
     if (!AS_MADE(xf)) { star_fail(s, "hold() takes a weapon as it was made, not moved"); return; }
     #define A(word) IS(arm->weapon, word)
     #define K(word) IS(arm->kind, word)
+    const bool sword = is_sword(arm);
     if (A("arrow")) { star_fail(s, "hold() takes a weapon with a grip: an arrow lies on a bow, forge.bow(arrow=\"bodkin\")"); return; }
     if (!light(s, arm, &w)) return;
     bool shield = A("shield"), bow = A("bow"), cross = A("crossbow"), left = IS(forged_word(b, "hand", shield || bow ? T("left") : T("right"), HANDS, 2), "left");
@@ -207,7 +232,7 @@ void call_hold(Bound *b, CallFigure figure) {
     const ArmPoint *own = right_grip && (both || cross) ? right_grip : left_grip ? left_grip : right_grip;
     if (BAD) return;
     if (!own) give_up("a weapon with no grip");
-    if (both && !second) { star_fail(s, "hold(): %t is held in one hand", arm->weapon); return; }
+    if (both && !second) { star_fail(s, "hold(): %t is held in one hand", sword ? T("this sword, whose grip= is under .17,") : arm->weapon); return; }
     const char *hand = left ? "hand_l" : "hand_r", *far = left ? "hand_r" : "hand_l", *socket = left ? "grip_l" : "grip_r";
     const CallKit *kit = held(v, &call_KIT); Text *to = star_room(s, (kit->parts.n + 1) * sizeof *to);
     if (!renamed(b, kit, to)) return;
@@ -223,7 +248,7 @@ void call_hold(Bound *b, CallFigure figure) {
     // Its string goes by the inside of the arm.
     } else turn = xf_at(NOWHERE, d3(0., 0., cross && (K("hunting") || K("heavy")) ? -90. : bow ? -90. + 65. * side : -90. + 45. * side));
     // A fist is not in a dagger's guard.
-    Xf down = xf_at(d3((double)-own->at.c[0] + 0., (double)-own->at.c[1] + 0., (double)-own->at.c[2] + (A("dagger") ? 0.005 : 0.)), NOWHERE), put = xf_after(&turn, &down);
+    Xf down = xf_at(d3((double)-own->at.c[0] + 0., (double)-own->at.c[1] + 0., (double)-own->at.c[2] + (A("dagger") && !sword ? 0.005 : 0.)), NOWHERE), put = xf_after(&turn, &down);
     RFigureRecipe *r = figure(s, f); RSpan at = here(s);
     if (!r) return;
     // What is brought into the palm comes from its own side, and a shield is on the other: it is put where the palm is.
@@ -261,6 +286,7 @@ void call_rig(Bound *b, CallFigure figure) {
     static const char *const ROOT = "weapon";
     Star *s = b->s; Val f = got(b, "figure"); Xf xf; const RArm *arm = weapon(b, "rig()", &xf); ForgeWeapon w; bool clips;
     if (!arm) return;
+    if (is_sword(arm)) { star_fail(s, "rig() is for what moves on its own: a sword is stiff, forge.hold(f, sword) puts it in a hand"); return; }
     clips = flag(b, "clips", true);
     if (BAD) return;
     if (!AS_MADE(xf)) { star_fail(s, "rig() takes a weapon as it was made, not moved: move its bone, or put it in a scene"); return; }
