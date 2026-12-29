@@ -44,6 +44,9 @@ bool meet_root(Mem *mem, const Figure *f, Clip *c, const char **why) {
     for (size_t i = 0; i < n; i++) {
         PUSH(m, g, rig_where(m, f, c->frames.p[i]));
         V3 d = sub(AT(g.p[i], body).t, AT(g.p[0], body).t);
+        // A root that turns keeps its hips where they were on it.
+        const Quat by = quat_yaw(quat_mul(AT(g.p[i], 0).r, quat_inv(AT(g.p[0], 0).r)));
+        if (fabsf(by.c[2]) > 1e-4f) { const V3 on = sub(AT(g.p[0], body).t, AT(g.p[0], 0).t); d = sub(add(d, on), quat_turn(by, on)); }
         PUSH(m, way, v3(d.c[0], d.c[1], 0.f));
     }
     if (n) {

@@ -434,7 +434,13 @@ static bool held(const Sensing *o) {
                 if (!(dot(sub(q, near.at), cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]))) < 0.f && near.d > 0.01f * o->scale && (of == NO_BONE || near.d > worst))) continue;
                 // A handle lies against the heel of the hand, whose skin goes with the wrist.
                 bool heel = false;
-                for (int e = 0; e < 2 && h->hand != NO_BONE; e++) { const size_t j = e ? second : h->hand; heel |= j != NO_BONE && len(sub(near.at, AT(stands_, j).t)) < 0.13f * o->scale; }
+                for (int e = 0; e < 2 && h->hand != NO_BONE; e++) {
+                    const size_t j = e ? second : h->hand;
+                    if (j == NO_BONE || len(sub(near.at, AT(stands_, j).t)) >= 0.13f * o->scale) continue;
+                    size_t b = AT(f->skin, CORNER(close.p[near.tri], 0)).c[0].bone;
+                    while (b != NO_BONE && b != f->joints.p[j].parent) b = f->joints.p[b].parent;
+                    heel |= b != NO_BONE;
+                }
                 if (heel) continue;
                 if (!made) {
                     Tri3s skin = {0};

@@ -300,7 +300,7 @@ static void melee(Wield *w, int nth) {
             {{{{0.34f, 0.10f, 0.14f}}, -30.f, 82.f, 92.f, 0.f}, {{{0.15f, -0.14f, 0.10f}}, -58.f, -10.f, 94.f, 0.f}, {{{-0.08f, 0.06f, 0.f}}, -66.f, -96.f, 96.f, 0.f}},
             {{{{0.07f, 0.14f, 0.36f}}, 56.f, -10.f, 8.f, 0.f}, {{{0.13f, -0.16f, 0.12f}}, -64.f, -18.f, 8.f, 0.f}, {{{0.14f, -0.04f, -0.12f}}, -104.f, -16.f, 8.f, 0.f}}};
         static const struct { ArmedLie wind, hit, out; } BOTH[3] = {
-            {{{{0.04f, 0.05f, 0.14f}}, 42.f, -32.f, -22.f, 0.f}, {{{0.12f, -0.10f, 0.05f}}, -54.f, -12.f, -58.f, 0.f}, {{{0.20f, 0.04f, -0.06f}}, -62.f, 22.f, -44.f, 0.f}},
+            {{{{0.04f, 0.05f, 0.14f}}, 42.f, -32.f, -22.f, 0.f}, {{{0.12f, -0.10f, 0.05f}}, -54.f, -12.f, -40.f, 0.f}, {{{0.20f, 0.04f, -0.06f}}, -62.f, 22.f, -30.f, 0.f}},
             {{{{0.20f, 0.08f, 0.12f}}, 16.f, 34.f, 44.f, 0.f}, {{{0.12f, -0.10f, 0.05f}}, -54.f, -14.f, 60.f, 0.f}, {{{0.04f, 0.04f, -0.04f}}, -60.f, -58.f, 62.f, 0.f}},
             {{{{0.10f, 0.12f, 0.30f}}, 62.f, -16.f, 4.f, 0.f}, {{{0.12f, -0.12f, 0.10f}}, -58.f, -16.f, 4.f, 0.f}, {{{0.12f, 0.f, -0.08f}}, -88.f, -16.f, 4.f, 0.f}}};
         // A thrust, a swing from its right, and one from above.
@@ -442,6 +442,14 @@ static void sheathed(Wield *w, bool out) {
         PUSH(w->m, w->at, (Key){t, EASE_SMOOTH, {key[k].at.c[0], key[k].at.c[1], key[k].at.c[2]}});
         PUSH(w->m, w->turn, (Key){t, EASE_SMOOTH, {key[k].r.c[0], key[k].r.c[1], key[k].r.c[2], key[k].r.c[3]}});
         PUSH(w->m, w->seat, (Key){t, EASE_SMOOTH, {0.f}});
+    }
+    if (w->two) {
+        // The left hand is off it, out over the blade as that goes by, and closes on it before him.
+        const ArmedLie off = LIE(-0.27f, -0.33f, -0.06f, 40.f, 10.f, 0.f);
+        const double a = out ? 0. : 0.30 * L, b = out ? 0.66 * L : L;
+        if (!out) HAND(0, 0.04 * L, ON_HOLD);
+        HAND(0, a, ON_VIEW, NO_BONE, off, "relaxed"); HAND(0, b, ON_VIEW, NO_BONE, off, "relaxed");
+        if (out) HAND(0, 0.96 * L, ON_HOLD);
     }
     tells(w, out ? "drawn" : "put_away", out ? 0.2 * L : 0.84 * L, 1);
 }
@@ -784,6 +792,18 @@ static void kept_out(Wield *w, int k) {
     for (int64_t i = 0; i < (int64_t)n; i++) for (size_t a = 0; a < WAYS_; a++) { float t = 0.f; for (int64_t q = -wide; q <= wide; q++) t = mostf(t, deep.p[ROUND(i + q) * WAYS_ + a]); PUSH(m, top, t); }
     #undef ROUND
     smoothed(m, top.p, n, WAYS_, 0.16f * w->c->fps, w->c->looped);
+    // Where it stands at either end another clip goes on: there only as far as is wanted there, whatever its knee does soon.
+    const size_t few = n > 8 ? (size_t)mostf(0.24f * w->c->fps, 2.f) : 0;
+    for (int end = 0; end < 2 && few && !w->c->looped && n > few; end++) {
+        const size_t at = end ? n - 1 : 0, near = end ? n - 4 : 3;
+        float quick = 0.f;
+        for (int q = 0; q < 2; q++) quick = mostf(quick, len(sub(member_at(w->f, w->c->frames.p[at], d->legs[q][2]).t, member_at(w->f, w->c->frames.p[near], d->legs[q][2]).t)) * w->c->fps / 3.f);
+        const float stands_ = 1.f - soft01f(clamp01f(quick / (0.8f * w->size)));
+        for (size_t a = 0; a < WAYS_; a++) {
+            const float over = (deep.p[at * WAYS_ + a] - top.p[at * WAYS_ + a]) * stands_;
+            for (size_t i = 0; i < few; i++) { const size_t q = (end ? n - 1 - i : i) * WAYS_ + a; top.p[q] = mostf(top.p[q] + over * (1.f - soft01f((float)i / (float)few)), leastf(deep.p[q], top.p[q])); }
+        }
+    }
     for (size_t i = 0; i < n; i++) {
         const float *by = &top.p[i * WAYS_];
         if (!(by[0] + by[1] + by[2] > 0.0005f)) continue;

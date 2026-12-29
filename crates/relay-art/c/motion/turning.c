@@ -657,6 +657,8 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
         Trs now = root_at(&g, t);
         double here = way_at(&g, t), speed = most(w->speed, 0.) * much, lean = atan(speed * smoothed(&g, turning_at, t, 0.15) / 9.81);
         double ahead = within(smoothed(&g, way_at, t + 0.4, 0.1) - here, -0.6, 0.6);
+        // Turning on the spot it begins just as it stood.
+        if (on_spot) ahead *= 1. - still_at(&g, t);
         // A body that starts, stops or turns on the spot is over the foot that stays before the other leaves.
         double over = -0.;
         for (size_t k = 0; person && k < legs; k++) {
@@ -765,6 +767,9 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
             // The knee points between the way the hips face and the way the foot does.
             V3 out = quat_turn(yaw_(gait_ahead(&s.way) ? q.yaw * 0.5 : q.yaw), v3(0.f, member_knee_back(l->limb, rest) ? 9.f : -9.f, 0.f));
             Pose own = poses[t > whole_ / 2.];
+            // One that stands on its toes, as in a crouch, goes back onto them.
+            const bool toes = flat && own.n && still > 0. && AT(own, l->limb[2]).t.c[2] - q.at.c[2] > 0.01f * s.long_;
+            if (toes) q.at = lerp(q.at, AT(own, l->limb[2]).t, (float)still);
             if (own.n) {
                 // Standing, just where the pose has it.
                 V3 a = AT(own, l->limb[0]).t, mid = AT(own, l->limb[1]).t, along = unit(sub(AT(own, l->limb[2]).t, a)), off = sub(sub(mid, a), mul(along, dot(sub(mid, a), along)));
@@ -782,6 +787,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
                 Quat tipped = quat_mul(yaw_(q.yaw), turn_by(XWAY, (float)(toe && q.tip > 0. ? q.tip * q.with : q.tip)));
                 if (!flat) tipped = quat_mul(q.tilt, tipped);
                 member_turned(f, p, j, quat_mul(tipped, AT(rest, j).r), 1.f);
+                if (toes) member_turned(f, p, j, AT(own, j).r, (float)still);
             }
         }
         if (w->travel || on_spot || g.starts || g.stops || path) { Trs r = root_at(&g, t); AT(p, 0) = trs_then(&r, &f->joints.p[0].rest); }
@@ -825,6 +831,7 @@ bool turning_go(Mem *mem, const Figure *f, Clip *c, const TurnPlan *plan, const 
 }
 
 // ---- the way it faces, given to the root or taken out
+static double yaw_of(Quat q) { q = quat_yaw(q); return 2. * atan2((double)q.c[2], (double)q.c[3]); }
 static double faces(Pose g, Pose rest, size_t pelvis, size_t chest) {
     Quat a = quat_yaw(quat_mul(AT(g, pelvis).r, quat_inv(AT(rest, pelvis).r))), b = quat_yaw(quat_mul(AT(g, chest).r, quat_inv(AT(rest, chest).r))), q = quat_slerp(a, b, 0.5f);
     return 2. * atan2((double)q.c[2], (double)q.c[3]);
@@ -842,11 +849,16 @@ bool turning_heading(Mem *mem, const Figure *f, Clip *c, bool take_out, const ch
     // Which way the trunk faces: hips and chest together, so that a twist of either is not a turn.
     size_t chest = pelvis;
     for (size_t j = 0; j < names.n; j++) if (starts_with(names.p[j], "spine_")) chest = j;
-    Reals way = {0};
+    // `own_`: how far the root has turned already (turn(), a walk that turns): only what the trunk does beside that is left to give.
+    Reals way = {0}, own_ = {0};
     for (size_t i = 0; i < n; i++) {
-        double a = faces(g.p[i], rest, pelvis, chest), last = i ? way.p[i - 1] : a;
+        double a = faces(g.p[i], rest, pelvis, chest), last = i ? way.p[i - 1] : a, b = yaw_of(quat_mul(AT(g.p[i], 0).r, quat_inv(AT(rest, 0).r))), was = i ? own_.p[i - 1] : 0.;
         PUSH(m, way, last + remd(a - last + PId, TAUd) - PId);
+        PUSH(m, own_, was + remd(b - (i ? yaw_of(quat_mul(AT(g.p[i - 1], 0).r, quat_inv(AT(rest, 0).r))) : b) + PId, TAUd) - PId);
     }
+    bool turns = false;
+    for (size_t i = 0; i < n; i++) turns |= fabs(own_.p[i]) > 1e-4;
+    for (size_t i = 0; i < n; i++) if (turns) way.p[i] -= own_.p[i]; else own_.p[i] = 0.;
     double from = n ? way.p[0] : 0.;
     for (size_t i = 0; i < n; i++) way.p[i] = way.p[i] - from;
     if (c->looped && n) {
@@ -856,15 +868,19 @@ bool turning_heading(Mem *mem, const Figure *f, Clip *c, bool take_out, const ch
         V3s v = {0};
         for (size_t i = 0; i < n; i++) PUSH(m, v, v3((float)way.p[i], 0.f, 0.f));
         v = sole_eased(m, v, place((double)roundf(c->fps * 0.2f)));
-        for (size_t i = 0; i < n; i++) way.p[i] = (double)v.p[i].c[0];
+        // A root that turns by itself ends just where it was meant to, if the trunk stands as good as straight on it: there another clip goes on.
+        const bool still = turns && n && fabs(way.p[n - 1]) < 0.2;
+        const double at = still ? -(double)v.p[0].c[0] : 0., off = still ? -(double)v.p[n - 1].c[0] : 0.;
+        for (size_t i = 0; i < n; i++) way.p[i] = (double)v.p[i].c[0] + (still ? at + (off - at) * (double)i / (double)(n > 1 ? n - 1 : 1) : 0.);
     }
     for (size_t i = 0; i < n; i++) {
         Pose now = g.p[i], p = c->frames.p[i];
-        Quat q = yaw_(way.p[i]), back = quat_inv(q);
+        Quat q = yaw_(way.p[i]), back = quat_inv(turns ? yaw_(way.p[i] + own_.p[i]) : q);
         V3 about = AT(now, 0).t;
         // The whole body turned back about its root.
         if (take_out) for (size_t j = 1; j < now.n; j++) now.p[j] = (Trs){add(about, quat_turn(back, sub(now.p[j].t, about))), quat_norm(quat_mul(back, now.p[j].r)), now.p[j].s};
         else now.p[0].r = quat_norm(quat_mul(q, now.p[0].r));
+        if (take_out && turns) now.p[0].r = quat_norm(quat_mul(quat_inv(yaw_(own_.p[i])), now.p[0].r));
         rig_locals(m, &f->joints, now, &local);
         for (size_t j = 0; j < now.n; j++) if (j == 0 || f->joints.p[j].parent == 0) p.p[j] = local.p[j];
     }
