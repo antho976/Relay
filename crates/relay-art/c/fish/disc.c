@@ -23,7 +23,9 @@ static Rib rib_at(const Disc *d, float s) {
 /// How deep it is on the way back: blunt before, thin behind; over the middle it is a body.
 static float depth(float s, float c) { const float blunt = powf(withinf(4.f * c * (1.f - c), 0.f, 1.f), 0.5f), wing = 2.6f * sqrtf(c) * (1.f - c); return to(to(blunt, wing, 0.35f), wing, ease_(0.05f, 0.5f, s)); }
 static Hang held(const Disc *d, float s, float c, bool right) {
-    size_t bones[1 + ROWS * (OUT_ + 1)]; float by[1 + ROWS * (OUT_ + 1)], row[ROWS], before = 1.f; size_t n = 0;
+    size_t bones[1 + ROWS * (OUT_ + 1)]; float by[1 + ROWS * (OUT_ + 1)], row[ROWS], before = 1.f; size_t n = 0; const float whole = c;
+    // A wing's tip is narrow: there the three go as one.
+    c = to(c, 0.5f, ease_(0.45f, 0.97f, s));
     // Between two rows by how near each is.
     for (int i = 0; i < ROWS; i++) {
         const float at = SPREAD[i];
@@ -37,7 +39,7 @@ static Hang held(const Disc *d, float s, float c, bool right) {
     }
     Hang h = part_hung(bones, by, n);
     // The head nods by itself.
-    const float y = c * rib_at(d, s).te; const Hang on = rig_whole(d->head);
+    const float y = whole * rib_at(d, s).te; const Hang on = rig_whole(d->head);
     h = part_mixed(&h, &on, 0.85f * ease_(0.24f, 0.08f, y) * ease_(0.26f, 0.12f, s));
     return right ? body_mirrored(d->f, h) : h;
 }
@@ -95,7 +97,7 @@ static void skinned(const Disc *d) {
             const uint32_t v = front[top].p[i]; const float s = fabsf(X(AT(*at, v))) * 2.f;
             if (s > 0.20f) continue;
             const V3 p = at->p[v]; const Hang h = on->p[v];
-            PUSH(f->m, now[top], part_point(f, FISH_MOUTH, v3(X(p) * (1.f - 0.25f * x), Y(p) + f->at + 0.0015f + 0.12f * x, Z(p) * (1.f + 0.7f * sinf(x * FPI) - 0.6f * x)), (Told){{[SEA_OUT] = x, [SEA_ROUND] = top ? 1.f : 0.f, [SEA_RAY] = s * 5.f}}, &h));
+            PUSH(f->m, now[top], part_point(f, FISH_MOUTH, v3(X(p) * (1.f - 0.25f * x), Y(p) + f->at + 0.12f * x, Z(p) * (1.f + 0.7f * sinf(x * FPI) - 0.6f * x)), (Told){{[SEA_OUT] = x, [SEA_ROUND] = top ? 1.f : 0.f, [SEA_RAY] = s * 5.f}}, &h));
         }
         for (int top = 0; q && top < 2; top++) for (size_t i = 0; i + 1 < now[top].n; i++) {
             if (top) part_four(f, FISH_MOUTH, last[top].p[i], now[top].p[i], now[top].p[i + 1], last[top].p[i + 1]); else part_four(f, FISH_MOUTH, last[top].p[i], last[top].p[i + 1], now[top].p[i + 1], now[top].p[i]);
@@ -167,7 +169,7 @@ void body_disc(Fish *f) {
         const V3 at = d.devil ? v3(e * 0.1145f, 0.036f, 0.004f) : v3(e * 0.058f, 0.172f, 0.066f), way = d.devil ? unit(v3(e, -0.35f, 0.10f)) : unit(v3(e * 0.92f, -0.25f, 0.42f));
         const float ball = r * 1.15f;
         part_eye(f, sub(at, mul(way, ball * 0.62f)), way, ball, 0.98f, &on);
-        part_dome(f, at, way, r, d.devil ? 1.2f : 1.f, &on, (Told){{[SEA_ALONG] = 0.15f, [SEA_ROUND] = d.devil ? 0.62f : 0.9f, [SEA_OUT] = 0.1f}});
+        part_dome(f, at, way, r, d.devil ? mul(way, -2.2f) : v3(e * -0.7f, 0.30f, -2.6f), &on, (Told){{[SEA_ALONG] = 0.15f, [SEA_ROUND] = d.devil ? 0.62f : 0.9f, [SEA_OUT] = 0.1f}});
         if (!d.devil) continue;
         Knots k = {0}; const Hang own = rig_whole(part_named(f, side ? "lobe_r" : "lobe_l")); const size_t steps = part_many(f, 9.f, 5); const float big = (float)f->r->head;
         for (size_t i = 0; i <= steps; i++) {

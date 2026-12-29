@@ -193,9 +193,17 @@ static void fished(Star *s) {
         if (painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || covered(s, p->mat) || !call_fish_mat(s, p, &paint, &stuff, &apart)) continue;
         if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
         also_painted(s, &a->texture, (RTextMat){p->mat, paint});
-        if (stuff.name.n) say(s, stuff);
-        if (!apart) continue;
-        RTexture *t = a->texture; RTexSets sets = {0}; RTexSet own = {.name = p->mat, .size = t->size > 512 ? t->size / 2 : t->size, .margin = t->size > 2048 ? t->size / 1024 : 2};
+        if (stuff.name.n) { say(s, stuff); if (!apart) continue; }
+        // What is small shares a small picture.
+        RTexture *t = a->texture; RTexSets sets = {0};
+        if (!apart) {
+            bool had = false;
+            for (size_t i = 0; i < t->sets.n; i++) { RTexSet x = t->sets.p[i]; if (recipe_is(x.name, "Parts")) { RTexts all = {0}; for (size_t j = 0; j < x.mats.n; j++) ADD(all, x.mats.p[j]); ADD(all, p->mat); x.mats = all; had = true; } ADD(sets, x); }
+            if (!had) { RTexSet x = {.name = T("Parts"), .size = t->size > 1024 ? t->size / 4 : 256, .margin = 2}; ADD(x.mats, p->mat); ADD(sets, x); }
+            t->sets = sets;
+            continue;
+        }
+        RTexSet own = {.name = p->mat, .size = t->size > 512 ? t->size / 2 : t->size, .margin = t->size > 2048 ? t->size / 1024 : 2};
         for (size_t i = 0; i < t->sets.n; i++) ADD(sets, t->sets.p[i]);
         ADD(own.mats, p->mat); ADD(sets, own); t->sets = sets;
     }

@@ -121,13 +121,14 @@ static void finned(const Frame *f) {
         const float bow = hump(0.02f, 0.16f, 0.18f, 0.34f, f->u), away = ease_(0.16f, 0.95f, f->u), s = withinf(c->yaw, -1.6f, 1.6f);
         l.reach = c->reach * (0.15f + 1.25f * hump(0.18f, 0.32f, 0.5f, 1.05f, f->u)); l.bend = 2.5f * bow * (s < 0.f ? -1.f : 1.f) * much; l.curl = -1.7f * hump(0.16f, 0.26f, 0.28f, 0.42f, f->u) * (s < 0.f ? -1.f : 1.f);
         if (whale) l.bend = l.curl = 0.f;
+        if (k->spine > 10) l.bend *= 0.8f, l.curl *= 0.8f;
         back = 0.55f * ease_(0.14f, 0.3f, f->u); belly = 0.4f; const float a = s * ease_(0.04f, 0.34f, f->u); const size_t root = named(c, "root");
         if (c->travel) { const float gone = c->speed * c->seconds * 0.8f * away; f->t[root] = add(f->t[root], v3(gone * sinf(s), -gone * cosf(s), 0.f)); }
         f->r[root] = quat_mul(round_z(a), f->r[root]);
     } else if (is(f, "strike")) {
         // Drawn up, a lunge with its mouth wide, shut on it, and, one that tears, its head from side to side.
-        const float ready = hump(0.f, 0.20f, 0.26f, 0.42f, f->u), out = hump(0.24f, 0.42f, 0.60f, 1.f, f->u), wide = hump(0.22f, 0.36f, 0.40f, 0.455f, f->u), shake = shark || !strcmp(k->name, "eel") || !strcmp(k->name, "orca") ? hump(0.46f, 0.52f, 0.70f, 0.84f, f->u) : 0.f;
-        l.reach = c->reach * (0.35f + 1.1f * hump(0.22f, 0.34f, 0.44f, 0.62f, f->u)); open = (shark ? 0.62f : whale ? 0.55f : 0.70f) * wide * much; gills = 0.55f * hump(0.34f, 0.40f, 0.46f, 0.62f, f->u); back = 0.35f * out - 0.3f * ready;
+        const float ready = hump(0.f, 0.20f, 0.26f, 0.42f, f->u), out = hump(0.24f, 0.42f, 0.60f, 1.f, f->u), wide = hump(0.22f, 0.36f, 0.40f, 0.40f + mostf(0.055f, 0.075f / c->seconds), f->u), shake = shark || !strcmp(k->name, "eel") || !strcmp(k->name, "orca") ? hump(0.46f, 0.52f, 0.70f, 0.84f, f->u) : 0.f;
+        l.reach = c->reach * (0.35f + 1.1f * hump(0.22f, 0.34f, 0.44f, 0.62f, f->u)); open = (shark ? 0.62f : whale ? 0.55f : !strcmp(k->name, "eel") ? 0.55f : 0.70f) * wide * much / mostf((float)(c->r->head * c->r->bulk), 1.f); gills = 0.55f * hump(0.34f, 0.40f, 0.46f, 0.62f, f->u); back = 0.35f * out - 0.3f * ready;
         const float side = shake * 0.30f * wave(f->u * 9.f) * much; const size_t root = named(c, "root");
         // A shark lifts its snout out of the way of its jaws.
         swung(f, named(c, "head"), quat_mul(round_z(side), round_x((shark ? -0.30f : -0.10f) * wide)));
@@ -155,7 +156,7 @@ static void finned(const Frame *f) {
     paired(f, "gill", 0.f, -gills * much, 0.f);
     jaw(f, open);
     // An eel breathes with its jaws.
-    if (!strcmp(k->name, "eel")) jaw(f, 0.10f + 0.10f * breath);
+    if (!strcmp(k->name, "eel") && !is(f, "strike")) jaw(f, 0.10f + 0.10f * breath);
 }
 
 // ---- a disc
@@ -170,7 +171,7 @@ static void disced(const Frame *f) {
         for (int i = 0; i < 4; i++) {
             const float s = OUT_[i], reach = k->wave_[2] * c->reach * idle * (1.f - limp) * powf((s - 0.10f) / 0.90f, devil ? 1.35f : 1.1f);
             // A manta flies: its tips come after. On a stingray the wave runs along its edge from front to back.
-            z[i] = reach * wave(devil ? f->q - 0.17f * s - 0.16f * CHORD[row] : f->q - k->waves * CHORD[row] - 0.10f * s) * much + (devil ? 0.05f * s * s : 0.f) * (1.f - limp) - limp * 0.22f * s * s;
+            z[i] = reach * wave(devil ? f->q - 0.17f * s - 0.16f * CHORD[row] * (1.f - s) : f->q - k->waves * CHORD[row] * (1.f - 0.6f * s) - 0.10f * s) * much + (devil ? 0.05f * s * s : 0.f) * (1.f - limp) - limp * 0.22f * s * s;
             z[i] += lean * e * -0.04f * s; x[i] = s * 0.5f;
         }
         for (int i = 0; i < 3; i++) {
@@ -202,7 +203,12 @@ static void armed(const Frame *f) {
             char n[32]; snprintf(n, sizeof n, "arm_%zu_%02d_%c", i % 4 + 1, j + 1, i < 4 ? 'l' : 'r'); const size_t b = named(c, n); const float t = (float)j / 6.f; float up = 0.f, side = 0.f;
             if (jet) {
                 // All of them trail to its front, for it goes back first.
-                if (!j) { const V3 to_ = unit(v3(X(out) * (0.42f - 0.30f * shut), -1.f, 0.10f + 0.12f * out.c[1] * (1.f - shut))); swung(f, b, quat_between(out, to_)); }
+                if (j < 2) {
+                    const V3 to_ = unit(v3(X(out) * (0.42f - 0.30f * shut), -1.f, 0.10f + 0.12f * Y(out) * (1.f - shut) - (Y(out) > 0.f ? 0.22f : 0.f)));
+                    // Those behind go down and under the rest, not through them.
+                    if (Y(out) > 0.f) { const V3 down = unit(v3(X(out) * 0.7f, 0.f, -1.f)); const Quat first = quat_between(out, down), then = quat_between(down, to_); swung(f, b, j ? quat_mul(quat_inv(first), quat_mul(then, first)) : first); }
+                    else swung(f, b, quat_slerp(STILL, quat_between(out, to_), 0.5f));
+                }
                 up = 0.05f * wave(q - 0.10f * (float)j) * (1.f - shut) * (Y(out) < 0.f ? 1.f : -1.f); side = -e * 0.05f * (1.f - shut) * (j < 3 ? 1.f : -1.4f) + 0.03f * wave(f->q - 0.13f * (float)j + seed);
             } else if (crawl) {
                 // Lifted, reached out with, laid down from the root on, and pulled past.
@@ -225,7 +231,7 @@ static void armed(const Frame *f) {
     if (jet) {
         f->t[root] = add(f->t[root], v3(0.f, (c->travel ? c->speed * f->at : 0.f) + 0.05f * size * (shut - 0.4f) * much, size * 0.35f + 0.010f * size * wave(f->q)));
         swung(f, body, round_x(-0.10f)); swung(f, named(c, "head"), round_x(-0.42f)); swung(f, named(c, "sack_01"), round_x(-0.14f + 0.05f * shut));
-        f->t[named(c, "sack_02")] = v3(0.f, -0.012f * size * shut, 0.f);
+        f->t[named(c, "sack_02")] = v3(0.f, -0.012f * size * (float)c->r->head * shut, 0.f);
     } else {
         const float low = crawl ? 0.004f * wave(f->q * 2.f) : grab ? -0.012f * hump(0.f, 0.14f, 0.2f, 0.4f, f->u) + 0.03f * hump(0.2f, 0.4f, 0.6f, 1.f, f->u) : 0.004f * breath;
         f->t[body] = v3(0.f, grab ? -0.05f * size * hump(0.16f, 0.4f, 0.6f, 1.f, f->u) : 0.f, low * size * much);
@@ -233,7 +239,7 @@ static void armed(const Frame *f) {
         swung(f, named(c, "head"), quat_mul(round_z(0.06f * slow(f, 1.f, 2.f, 0.4f)), round_x(0.04f * breath + (crawl ? 0.05f * wave(f->q * 2.f + 0.2f) : 0.f) - (grab ? 0.25f * hump(0.2f, 0.4f, 0.6f, 1.f, f->u) : 0.f))));
         swung(f, named(c, "sack_01"), quat_mul(round_z(0.05f * slow(f, 1.f, 2.f, 0.1f) + (crawl ? 0.06f * wave(f->q - 0.2f) : 0.f)), round_x(0.10f * breath + (crawl ? 0.06f * wave(f->q * 2.f) : 0.f))));
         swung(f, named(c, "sack_02"), round_x(0.10f * wave(c->looped ? f->u * roundf(mostf(c->seconds * 0.5f, 1.f)) - 0.15f : f->at * 0.5f - 0.15f)));
-        f->t[named(c, "sack_02")] = v3(0.f, 0.007f * size * breath, 0.f);
+        f->t[named(c, "sack_02")] = v3(0.f, 0.007f * size * (float)c->r->head * breath, 0.f);
     }
 }
 

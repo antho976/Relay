@@ -246,10 +246,13 @@ RTextMats fish_mats(Mem *m, const RFish *r) {
     return o;
 }
 RTexture fish_texture(Mem *m, const RFish *r, uint32_t size, RSpan span) {
-    const uint32_t px = size ? size : 2048; RTexture t = {.mats = fish_mats(m, r), .size = px, .margin = px / 512 > 2 ? px / 512 : 2, .grain = 1., .green = GREEN_UNREAL, .out = TEX_OUT_GLB, .span = span}; const FishKind *k = fish_kind(r->kind);
+    const uint32_t px = size ? size : r->long_ > 6. ? 4096 : 2048; RTexture t = {.mats = fish_mats(m, r), .size = px, .margin = px / 512 > 2 ? px / 512 : 2, .grain = 1., .green = GREEN_UNREAL, .out = TEX_OUT_GLB, .span = span}; const FishKind *k = fish_kind(r->kind);
+    // Its skin has a picture alone, for no other is wet as it is. Light goes through its fins and not through the rest; what is small shares one.
+    RTexSet small = {.name = T("Parts"), .size = px / 4 > 256 ? px / 4 : 256, .margin = 2}, thin = {.name = T("Fins"), .size = px / 2 > 256 ? px / 2 : 256, .margin = px / 1024 > 2 ? px / 1024 : 2};
+    for (int s = FISH_EYE; k && s < FISH_STUFFS; s++) if (fish_has(k, (FishStuff)s)) PUSH(m, small.mats, recipe_words(fish_stuff_name((FishStuff)s)));
     PUSH(m, t.dense, ((RTextReal){T("Eye"), 2.5})); PUSH(m, t.dense, ((RTextReal){T("Mouth"), 0.4})); PUSH(m, t.dense, ((RTextReal){T("Teeth"), 0.8}));
-    // Light goes through its fins and not through the rest: pictures of their own.
-    if (k && fish_has(k, FISH_FIN) && k->build != FISH_BELL) { RTexSet set = {.name = T("Fins"), .size = px / 2 > 256 ? px / 2 : 256, .margin = px / 1024 > 2 ? px / 1024 : 2}; PUSH(m, set.mats, T("Fin")); PUSH(m, t.sets, set); }
+    if (small.mats.n) PUSH(m, t.sets, small);
+    if (k && fish_has(k, FISH_FIN) && k->build != FISH_BELL) { PUSH(m, thin.mats, T("Fin")); PUSH(m, t.sets, thin); }
     return t;
 }
 RStuffs fish_stuffs(Mem *m, const RFish *r, RSpan span) {

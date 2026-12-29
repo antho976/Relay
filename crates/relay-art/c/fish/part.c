@@ -110,10 +110,10 @@ void part_tube(Fish *f, FishStuff s, const Knots *l, size_t sides, V3 up, float 
     const uint32_t tip = part_point(f, s, add(last, mul(unit(sub(last, before)), l->p[n - 1].r * 0.8f)), is(of, 1.f, 0.5f), &l->p[n - 1].on), many = (uint32_t)sides;
     for (uint32_t j = 0; j < many; j++) {
         const uint32_t k = (j + 1) % many;
-        part_face(f, s, foot, first + j, first + k);
-        for (uint32_t i = 0; i + 1 < n; i++) part_four(f, s, first + i * many + j, first + (i + 1) * many + j, first + (i + 1) * many + k, first + i * many + k);
+        part_face(f, s, foot, first + k, first + j);
+        for (uint32_t i = 0; i + 1 < n; i++) part_four(f, s, first + i * many + k, first + (i + 1) * many + k, first + (i + 1) * many + j, first + i * many + j);
         const uint32_t end = first + (uint32_t)(n - 1) * many;
-        part_face(f, s, end + j, tip, end + k);
+        part_face(f, s, end + k, tip, end + j);
     }
 }
 
@@ -139,7 +139,7 @@ void part_eye(Fish *f, V3 at, V3 way, float r, float most_, const Hang *on) {
     for (uint32_t j = 0; j < sides; j++) part_face(f, FISH_EYE, row + (j + 1) % (uint32_t)sides, row + j, back);
 }
 
-void part_dome(Fish *f, V3 at, V3 way, float r, float high, const Hang *on, Told told) {
+void part_dome(Fish *f, V3 at, V3 way, float r, V3 into, const Hang *on, Told told) {
     // From under the ball over a soft lid down into whatever it stands in.
     static const float OFF[7] = {0.90f, 0.99f, 1.12f, 1.36f, 1.70f, 2.10f, 2.50f}, HIGH[7] = {-0.04f, 0.13f, 0.16f, 0.02f, -0.34f, -0.86f, -1.50f};
     const V3 z = unit(way), x = unit(cross(v3(0.f, 0.f, 1.f), z)), y = cross(z, x); const size_t many = part_many(f, 20.f, 10); Ids last = {0};
@@ -148,7 +148,7 @@ void part_dome(Fish *f, V3 at, V3 way, float r, float high, const Hang *on, Told
         for (size_t j = 0; j < many; j++) {
             const float a = FTAU * (float)j / (float)many;
             Told t = told; t.c[SEA_EYE] = i < 4 ? 1.f - 0.25f * (float)i : 0.f;
-            PUSH(f->m, row, part_point(f, FISH_SKIN, add(at, add(mul(z, r * (HIGH[i] < 0.f && i > 3 ? HIGH[i] * high : HIGH[i])), add(mul(x, r * OFF[i] * cosf(a)), mul(y, r * OFF[i] * sinf(a))))), t, on));
+            PUSH(f->m, row, part_point(f, FISH_SKIN, add(at, add(i > 3 ? mul(into, -r * HIGH[i]) : mul(z, r * HIGH[i]), add(mul(x, r * OFF[i] * cosf(a)), mul(y, r * OFF[i] * sinf(a))))), t, on));
         }
         for (size_t j = 0; i && j < many; j++) { const size_t k = (j + 1) % many; part_four(f, FISH_SKIN, last.p[j], row.p[j], row.p[k], last.p[k]); }
         last = row;

@@ -38,8 +38,8 @@ void part_tube(Fish *f, FishStuff s, const Knots *l, size_t sides, V3 up, float 
 /// An eye that looks along `way`: the front of a ball round `at`, seen as far as `most_` off its middle (radians), where the lids are.
 void part_eye(Fish *f, V3 at, V3 way, float r, float most_, const Hang *on);
 
-/// The lids and the mound that such an eye stands in, on a flat side; `high`: how steep.
-void part_dome(Fish *f, V3 at, V3 way, float r, float high, const Hang *on, Told told);
+/// The lids and the mound that such an eye stands in, on a flat side; `into`: the way into the body, as long as the mound is steep.
+void part_dome(Fish *f, V3 at, V3 way, float r, V3 into, const Hang *on, Told told);
 
 FishNode body_section(const Fish *f, float t);                                       // with this one's sliders
 V3 body_skin(const Fish *f, float t, float degrees, V3 *out);                        // a place on it, `degrees` up from its side, and the way out there

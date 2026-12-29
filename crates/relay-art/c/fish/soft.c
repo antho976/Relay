@@ -17,7 +17,7 @@ static float arm_way(size_t i) { return i < 4 ? to_radians(-90.f + 22.5f + 45.f 
 static float arm_thick(const Fish *f, float t) { return 0.0270f * (float)f->r->bulk * (0.95f * powf(1.f - t, 1.05f) + 0.05f); }
 /// Along an arm as it lies: out and down from the crown onto the floor, with a bend of its own.
 static V3 arm_place(const Fish *f, size_t i, float t) {
-    const float a = arm_way(i), out = CROWN + ARM * (float)f->r->tail * t, bend = 0.055f * sinf(t * 5.2f + (float)(i * 7 % 5) * 1.3f) * t * (i % 2 ? 1.f : -1.f), r = arm_thick(f, t);
+    const float a = arm_way(i), out = CROWN + ARM * (float)f->r->tail * t, bend = 0.055f * sinf(t * 5.2f + (float)(i % 4 * 7 % 5) * 1.3f) * t * (i % 2 ? 1.f : -1.f) * (i < 4 ? 1.f : -1.f), r = arm_thick(f, t);
     const float high = r * 0.92f + (0.044f - r * 0.92f) * powf(1.f - ease_(0.f, 0.20f, t), 1.5f);
     return v3(cosf(a) * out - sinf(a) * bend, sinf(a) * out + cosf(a) * bend, high);
 }
@@ -78,15 +78,15 @@ static void sacked(Fish *f, const size_t bones[4], const float starts[4]) {
             const V3 p = add(v3(0.f, y, z), add(v3(w * sinf(a) * bump, 0.f, 0.f), mul(up, h * c * bump)));
             PUSH(f->m, row, part_point(f, FISH_SKIN, p, (Told){{[SEA_ALONG] = 0.5f * (1.f - u), [SEA_ROUND] = 0.35f + 0.65f * (0.5f + 0.5f * c)}}, &on));
         }
-        for (size_t j = 0; i && j < m; j++) { const size_t k = (j + 1) % m; part_four(f, FISH_SKIN, last.p[j], last.p[k], row.p[k], row.p[j]); }
+        for (size_t j = 0; i && j < m; j++) { const size_t k = (j + 1) % m; part_four(f, FISH_SKIN, last.p[j], row.p[j], row.p[k], last.p[k]); }
         if (!i) {
             // Shut below, where its beak comes through.
             const uint32_t mid = part_point(f, FISH_SKIN, v3(0.f, y, z + 0.006f), (Told){{[SEA_ALONG] = 0.5f, [SEA_LIP] = 0.2f}}, &on);
-            for (size_t j = 0; j < m; j++) part_face(f, FISH_SKIN, row.p[(j + 1) % m], row.p[j], mid);
+            for (size_t j = 0; j < m; j++) part_face(f, FISH_SKIN, row.p[j], row.p[(j + 1) % m], mid);
         }
         last = row;
     }
-    for (size_t j = 0; j < m; j++) part_face(f, FISH_SKIN, last.p[j], last.p[(j + 1) % m], pole);
+    for (size_t j = 0; j < m; j++) part_face(f, FISH_SKIN, last.p[(j + 1) % m], last.p[j], pole);
 }
 static Told pipe_is(const void *of, float along, float round_) { (void)of; return (Told){{[SEA_ALONG] = 0.4f, [SEA_ROUND] = 0.4f + 0.2f * round_, [SEA_OUT] = 0.f, [SEA_LIP] = along > 0.86f ? 0.5f : 0.f}}; }
 static Told beak_is(const void *of, float along, float round_) { (void)of; (void)round_; return (Told){{[SEA_OUT] = along}}; }
@@ -111,7 +111,7 @@ void body_armed(Fish *f) {
     for (int side = 0; side < 2; side++) {
         const float e = side ? -1.f : 1.f, r = 0.0105f * big, ball = r * 1.12f; const V3 at = v3(e * 0.049f * big, -0.006f * big, 0.020f + 0.098f * big), way = unit(v3(e, -0.38f, 0.42f));
         part_eye(f, sub(at, mul(way, ball * 0.55f)), way, ball, 1.05f, &on);
-        part_dome(f, at, way, r, 1.5f, &on, (Told){{[SEA_ALONG] = 0.33f, [SEA_ROUND] = 0.85f}});
+        part_dome(f, at, way, r, v3(e * -2.0f, 0.67f, -0.82f), &on, (Told){{[SEA_ALONG] = 0.33f, [SEA_ROUND] = 0.85f}});
     }
     Knots l = {0};
     for (int i = 0; i <= 6; i++) { const float t = (float)i / 6.f; PUSH(m, l, ((Knot){v3(0.030f + 0.022f * t, (0.030f - 0.052f * t) * big, 0.020f + (0.066f - 0.016f * t) * big), 0.0135f * (1.f - 0.45f * t), on})); }
@@ -189,7 +189,7 @@ void body_bell(Fish *f) {
         part_shell(f, FISH_FIN, &g, n, w);
         // And over each a horseshoe that shows through the bell.
         Knots l = {0}; const size_t c = part_many(f, 16.f, 8);
-        for (size_t k = 0; k <= c; k++) { const float t = (float)k / (float)c, e = (t - 0.5f) * 4.6f; PUSH(m, l, ((Knot){add(add(mul(out, 0.082f + 0.030f * cosf(e)), mul(side, 0.030f * sinf(e))), v3(0.f, 0.f, TALL * 0.40f)), 0.0068f * (0.55f + 0.45f * sinf(t * FPI)), top})); }
+        for (size_t k = 0; k <= c; k++) { const float t = (float)k / (float)c, e = (t - 0.5f) * 4.6f; PUSH(m, l, ((Knot){add(add(mul(out, (0.082f + 0.030f * cosf(e)) * (float)f->r->bulk), mul(side, 0.030f * sinf(e) * (float)f->r->bulk)), v3(0.f, 0.f, TALL * 0.932f * (float)f->r->head - 0.0618f)), 0.0068f * (0.55f + 0.45f * sinf(t * FPI)), top})); }
         part_tube(f, FISH_MOUTH, &l, part_many(f, 7.f, 4), v3(0.f, 0.f, 1.f), 0.8f, organ_is, NULL);
     }
 }
