@@ -140,7 +140,7 @@ class Texture2DArray(Asset):
 class Material(Asset):
     def __init__(self):
         Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False,
-                       material_domain="MD_SURFACE", blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, dither_opacity_mask=False, opacity_mask_clip_value=0.3333, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None, tangent_space_normal=True, is_sky=False, max_world_position_offset_displacement=0.0, material_domain="MD_SURFACE", blendable_location="BL_SCENE_COLOR_AFTER_TONEMAPPING")
+                       material_domain="MD_SURFACE", blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, dither_opacity_mask=False, opacity_mask_clip_value=0.3333, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None, tangent_space_normal=True, is_sky=False, max_world_position_offset_displacement=0.0, blendable_location="BL_SCENE_COLOR_AFTER_TONEMAPPING")
         self.pins, self.nodes, self.use_material_attributes = {}, [], False
 
 
