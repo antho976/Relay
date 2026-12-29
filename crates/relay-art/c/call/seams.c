@@ -55,7 +55,7 @@ static bool real_tight(Text t, double *x) { return t.n && !space(t.p[0]) && !spa
 bool call_split(Text *t, char c, Text *after) { const char *p = t->n ? memchr(t->p, c, t->n) : NULL; if (!p) return false; *after = (Text){p + 1, t->n - (size_t)(p - t->p) - 1}; t->n = (size_t)(p - t->p); return true; }
 
 static bool stood(CallRead *r, const RBoneRecipes *bones, Text name, double share, bool has_round, double round, uint32_t deep, CallLine *out) {
-    D3 at, axis = d3(0., 0., 1.);
+    D3 at, axis = d3(0., 0., 1.), along = axis; bool level = false;
     if (!bone(r, bones, name, deep, &at)) return false;
     double side = at.c[0] < -1e-4 ? -1. : 1.;
     if (share != 0. || has_round) {
@@ -65,9 +65,11 @@ static bool stood(CallRead *r, const RBoneRecipes *bones, Text name, double shar
         // The last bone of a line goes on as the one before it did; a head goes up.
         else if (own && own->parent.is && fabs(at.c[0]) > 1e-4) { D3 p; if (!bone(r, bones, own->parent.v, deep + 1, &p)) return false; e = dsub(at, p); }
         if (fabs(at.c[0]) > 1e-4 && ddot(e, e) > 1e-10) axis = one_long(e);
+        // A person's back goes up, whatever its bones do in it; what is put round a beast's goes round it as it lies.
+        else if (is && fabs(e.c[2]) < 0.8 * sqrt(ddot(e, e))) { level = true; along = one_long(e); }
         at = on(at, e, share);
     }
-    *out = (CallLine){at, axis, side, has_round, round};
+    *out = (CallLine){at, axis, side, has_round, round, level, along};
     return true;
 }
 bool call_line_place(CallRead *r, const RBoneRecipes *bones, Text said_, uint32_t deep, CallLine *out) {
@@ -171,9 +173,10 @@ void call_line_through(Mem *m, const CallCorner *p, size_t n, CallLooked *out) {
     }
 }
 void call_line_ring(Mem *m, const CallLine *p, double tilt, double turn, CallLooked *out) {
+    const D3 axis = p->level ? p->along : p->axis;
     for (int k = 0; k <= 48; k++) {
         double a = (double)(k % 48) * 7.5;
-        PUSH(m, *out, rounded(both(on(p->at, p->axis, tilt * cos(radians(a - turn))), way(p->axis, p->side, a))));
+        PUSH(m, *out, rounded(both(on(p->at, axis, tilt * cos(radians(a - turn))), way(axis, p->side, a))));
     }
 }
 CallLooked call_line_other(Mem *m, const CallLooked *l) {

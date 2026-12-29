@@ -21,3 +21,7 @@ solid.form("dog", turn={"hed": (0, 0, 1)}) # did you mean "head"?
 solid.form("dog", turn=3) # solid.form() `turn` is a dict of bones
 solid.form("cat").place("wither") # did you mean "withers"?
 solid.box((1, 1, 1)).place("eye_l") # place() is where a named place of a solid.form() is
+r.add(cloth.sheet([(0, 0), (1, 0), (1, 1), (0, 1)], floor=0), "M", bone="root", swing=True) # cloth swings from where it is pinned, and nothing pins this: pin="top"
+r.add(forge.halberd("halberd"), swing=3) # add() `swing` is True or how much it swings, from 0 to 2, not 3
+r.add(forge.halberd("halberd"), bones=2) # bones= is how many swing=True may put in
+b.groom("fur", (.5, .4, .3), on="Hof") # groom() on="Hof": SK_B has no such material; did you mean "Hoof"?

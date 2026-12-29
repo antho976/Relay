@@ -106,7 +106,7 @@ Bvh sew_throat(Mem *m, const SewBody *b, double far) {
             v.p[c] = AT(b->tris.at, AT(b->tris.corners, t + c));
             if (l.n < 2) continue;
             D3 w = dunit(dsub(AT(l, 1), AT(l, 0))), d = dsub(wide(v.p[c]), AT(l, 0));
-            near &= dlen(dsub(d, dmul(w, ddot(d, w)))) < far * within(k, 0.5, 2.);
+            near &= dlen(dsub(d, dmul(w, ddot(d, w)))) < far * within(k, 0.5, 4.);
         }
         if (near) PUSH(m, keep, v);
     }
@@ -406,9 +406,13 @@ Why sew_sheet(Mem *m, const RSewing *s, D3s line, bool closed, SewPart part, con
         if (!closed) { D3s t = sew_line(m, b, (SewPart){ON_TRUNK, 0.}); if (t.n) c = AT(t, 0); }
         c = d3(c.c[0], c.c[1], middle.c[2]);
         double off = high - low;
+        D3 to = d3(0., 0., s->up ? 1. : -1.), round_ = d3(0., 0., 0.);
+        // A ring that stands upright, round a beast's level back: along that.
+        for (size_t i = 0; closed && i < line.n; i++) round_ = dadd(round_, dcross(dsub(AT(line, i), middle), dsub(AT(line, (i + 1) % line.n), middle)));
+        if (dlen(round_) > 0. && fabs(round_.c[2]) < 0.3 * dlen(round_)) { to = dmul(dunit(round_), s->up ? 1. : -1.); off = 0.1; }
         D3s p = {0};
         PUSH(m, p, c);
-        PUSH(m, p, dadd(c, dmul(d3(0., 0., s->up ? 1. : -1.), long_ + off + 1.)));
+        PUSH(m, p, dadd(c, dmul(to, long_ + off + 1.)));
         axis = through(m, p, -off - head - 0.1, long_ + off + 0.1);
     }
     D3s top = laid(m, &axis, line, closed);

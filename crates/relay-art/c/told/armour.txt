@@ -44,7 +44,7 @@ f.wear(name, bones, folds=0, fabric="cotton", seams=, crease=, fine=1)  folds: t
 f.panel(name, mat, outline, trim=, layers=1, step=.012, thick=.0025, rim=.004 (0 without trim), out=.0005, inset=0, both=, on=, stiff=.5, fine=.007)  a raised piece
   inside a closed line of places, "bone:along@degrees from the front", "!" after one for a sharp corner; layers (to 8): smaller ones on it, step in.
   Two rings, f.ring("lowerarm_l:.6") + f.ring("lowerarm_l:.9"), are a band all the way round. rim: a rolled edge of trim.
-f.cord(mat, lines, wide=.005, high=.0025, both=, on=, fine=)  raised piping: f.seams(..), f.line(..), f.ring(..) or places
+f.cord(mat, lines, wide=.005 (to .08), high=.0025 (to .03), both=, on=, fine=)  raised piping: f.seams(..), f.line(..), f.ring(..) or places
   f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"],
     trim="Gold", layers=2)
 Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
@@ -78,7 +78,7 @@ f.seams(names...)  on both sides: suit bodice sleeves legs head, or centre_front
   bust chevron basque waist belt hips neck collar armhole sleeve forearm elbow cuff wrist thigh stocking knee kneecap shin calf
   ankle hood face crown ears cheeks brow
 f.line(["spine_05@50", "spine_02@34!", "pelvis+0,0,-.05@10"], both=True)  your own: bone, :how far along it, @degrees round it; "!" a corner
-  (0 front, 90 outside, 180 behind, less than 0 inside)  f.ring("calf_l:.3", tilt=.02, turn=0, both=True)  right round
+  (0 front, 90 outside, 180 behind, less than 0 inside)  f.ring("calf_l:.3", tilt=.02, turn=0, both=True)  right round, a beast's back too
   All of them go wherever a line does: tex.line, tex.seam, tex.stitch, tex.engrave(along=). + joins them.
 solid.openwork(across or outline, t, hole=, fill=, border=["line"], centre=, size, line, tris=48000, wide=, gap, round, high, seed as engrave)  cut right through: a halo, a grille, a crown band
   halo = solid.openwork(.5, .006, hole=.36, border=["line"], size=.05, line=.003, rot=(90, 0, 0)); f.add(halo, "Gold", at="head+0,.1,.12")

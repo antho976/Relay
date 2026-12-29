@@ -377,9 +377,35 @@ static bool drives(const RRecipe *r) {
     for (size_t i = 0; i < r->figures.n; i++) for (size_t k = 0; k < r->figures.p[i].parts.n; k++) if (vehicle_of(&r->figures.p[i].parts.p[k].part.shape)) return true;
     return false;
 }
+static bool stock(Star *s, Text name) { const RTextMats all = mats_stock(store(s)->m); for (size_t i = 0; i < all.n; i++) if (recipe_alike(all.p[i].a, name)) return true; return false; }
+/// Fur on a stuff whose name is not quite one there is: told now, not when the whole beast has been made.
+static bool furred(Star *s, CallWrong *wrong) {
+    static const char *const BODY[] = {"Skin", "Head", "Hoof", "Mouth", "Eye", "Teeth", "Hair"};
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) {
+        const RFigureRecipe *f = &recipe(s)->figures.p[i]; RTexts mats = {0};
+        for (size_t k = 0; k < f->grooms.n; k++) {
+            const RGroomRecipe *g = &f->grooms.p[k]; const char *near;
+            if (!g->on.is || stock(s, g->on.v)) continue;
+            if (!mats.n) {
+                for (size_t j = 0; j < COUNT(BODY); j++) ADD(mats, recipe_words(BODY[j]));
+                for (size_t j = 0; j < f->parts.n; j++) { ADD(mats, f->parts.p[j].part.mat); if (f->parts.p[j].part.inside.is) ADD(mats, f->parts.p[j].part.inside.v); }
+                for (size_t j = 0; j < f->lumps.n; j++) if (f->lumps.p[j].mat.is) ADD(mats, f->lumps.p[j].mat.v);
+                for (size_t j = 0; j < f->panels.n; j++) ADD(mats, f->panels.p[j].mat);
+                for (size_t j = 0; j < f->plates.n; j++) ADD(mats, f->plates.p[j].mat);
+                for (size_t j = 0; j < f->shoes.n; j++) ADD(mats, f->shoes.p[j].mat);
+                for (size_t j = 0; j < f->gloves.n; j++) ADD(mats, f->gloves.p[j].mat);
+            }
+            if (in_texts(&mats, g->on.v) || !(near = nearest(s, g->on.v, &mats))) continue;
+            *wrong = (CallWrong){g->span, recipe_words(call_say(s, "groom() on=%s: %.*s has no such material; did you mean %s?", quoted(s, g->on.v), (int)f->name.n, f->name.p, quoted(s, recipe_words(near)))), {0}};
+            return false;
+        }
+    }
+    return true;
+}
 bool call_settled(Star *s, CallWrong *wrong) {
     RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
     asked(s);
+    if (!BAD && !furred(s, wrong)) return false;
     if (r->place && !help(s)->grow) { call_later(s, "place::near"); return true; }
     if (r->place) help(s)->grow(s);
     if (BAD) return true;
