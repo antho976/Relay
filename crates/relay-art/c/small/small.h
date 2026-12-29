@@ -39,6 +39,7 @@ typedef struct {
     uint32_t side;             // 0: its class's; 32 to 4096
     bool plain;                // for an engine that packs for itself: PNG, plain numbers, what is bumped into in its scene; nothing a reader of glTF 2.0 may not know
     const char *name;          // of the material where several models share one
+    void *tiles;               // a GrainShelf (stuff/grain.h) with the fine tiles there are; NULL: they are drawn anew
     unsigned threads;
 } SlimWant;
 typedef struct { const char *name; size_t tris, points, tris_before, draws; size_t far[2]; double worked; } SlimThing;      // far: triangles of its sparser versions

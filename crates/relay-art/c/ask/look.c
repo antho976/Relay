@@ -4,6 +4,7 @@
 #include "render/fine.h"
 #undef P_KINDS
 double stuff_nap(double x);          // stuff/stuff.h, which has words that paint/sheet.h has too
+#include "small/small.h"
 #include "src/webp/decode.h"
 #include <stdio.h>
 
@@ -52,6 +53,14 @@ static bool picture_in(Mem *m, const void *file, size_t n, Picture *out, const c
         SIZED(m, px, (size_t)is.width * (size_t)is.height);
         if (!WebPDecodeRGBAInto(p, n, &px.p->c[0], px.n * sizeof *px.p, is.width * 4)) { *why = "a broken WebP: it is not whole"; return false; }
         *out = (Picture){(size_t)is.width, (size_t)is.height, px.p};
+        return true;
+    }
+    // What a small file's pictures are packed as (c/small).
+    if (n >= 8 && !memcmp(p, "\xabKTX 20\xbb", 8)) {
+        SlimPic x;
+        SlimTold told;
+        if ((*why = slim_unktx(m, p, n, 0, &x, &told))) { *why = ask_say(m, "a KTX2 that cannot be read: %s", *why); return false; }
+        *out = (Picture){x.wide, x.high, (const Rgba *)x.px.p};
         return true;
     }
     if (n < 4 || memcmp(p, "\x89PNG", 4)) { *why = "a picture that is no PNG, JPEG or WebP"; return false; }

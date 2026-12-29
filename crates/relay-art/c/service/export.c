@@ -3,6 +3,7 @@
 #include "godot/godot.h"
 #include "service/effect.h"
 #include "service/guard.h"
+#include "service/small.h"
 #include "view/folder.h"
 #include <errno.h>
 #include <sys/stat.h>
@@ -193,7 +194,10 @@ static void beside_some(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) if (first_of(q->of, i) == i) AT(q->out, i) = sheet_beside(q->m, AT(*q->of, i).of, q->godot, grain_file, q->threads);
 }
 
-typedef struct { Made made; DutyBodies bodies; Words only; const char *rel, *dir, *target; bool godot, force; Sifted sifted; GodotKit *kit; } Export;
+/// What became small of one of them: its file, and what the manifest says of it. `file`: NULL where another holds it too.
+typedef struct { const char *name, *file; ServiceMade is; } Lighter;
+LIST(Lighter, Lighters);
+typedef struct { Made made; DutyBodies bodies; Words only; const char *rel, *dir, *target; bool godot, force, web; Sifted sifted; GodotKit *kit; ServiceSmall light; Lighters small; } Export;
 static bool written(Duty *a, Export *x, Staged *s, Tree **answer);
 static void recorded(Duty *a, const Export *x, Tree *v) {
     Mem *m = a->m;
@@ -224,7 +228,11 @@ Tree *duty_do_export(Duty *a) {
     if (!flaw_accepts(a, &accepted)) return NULL;
     const char *engine = duty_said(a, a->req, "engine");
     x.godot = engine && !strcmp(engine, "godot");
-    if (engine && !x.godot && strcmp(engine, "unreal")) return WRONG(a, "engine is \"unreal\" or \"godot\", not %s", jot_quoted(m, jot_t(engine)));
+    x.web = engine && !strcmp(engine, "web");
+    if (engine && !x.godot && !x.web && strcmp(engine, "unreal")) return WRONG(a, "engine is \"unreal\", \"godot\" or \"web\", not %s", jot_quoted(m, jot_t(engine)));
+    const char *no = service_small_ask(m, a->req, x.web, a->tool->threads, &x.light);
+    if (no) return WRONG(a, "%s", no);
+    if (x.light.together && !x.web) return WRONG(a, "together= is for engine=\"web\": an engine takes a file for each model");
     // Where it goes is known before anything is built: a wrong folder costs no build.
     if (!duty_config(a, &cfg) || !service_inside(m, a->root, jot_t(x.dir), &a->wrong)) return NULL;
     x.only = duty_names(a, "assets");
@@ -344,8 +352,59 @@ static bool scene(Duty *a, const Export *x, const LevelAll *level, LevelFiles *f
     jot_set(m, manifest, "scenes", all);
     return true;
 }
+/// All of it made small before anything is written, each by itself or all in one file with one set of pictures.
+static bool lightened(Duty *a, Export *x) {
+    Mem *m = a->m;
+    LIST(Bytes, Files);
+    Files files = {0};
+    Words names = {0};
+    const char *why = NULL;
+    if (!x->light.is) return true;
+    for (size_t i = 0; i < x->made.ones.n; i++) { Bytes b; if (!duty_file(a, x->made.ones.p[i].built, &b)) return false; PUSH(m, files, b); PUSH(m, names, x->made.ones.p[i].name); }
+    for (size_t i = 0; i < x->bodies.n; i++) {
+        const size_t most_ = x->light.want.tris ? x->light.want.tris : slim_BUDGETS[x->light.want.class == SLIM_AUTO ? SLIM_FIGURE : x->light.want.class].tris;
+        PUSH(m, files, service_for_small(m, &x->bodies.p[i].all, most_));
+        PUSH(m, names, x->bodies.p[i].name);
+    }
+    if (!files.n) return true;
+    const bool all = x->light.together != NULL;
+    for (size_t i = 0; i < files.n && !why; i++) {
+        Lighter s = {.name = names.p[i], .file = all ? i ? NULL : jot_fmt(m, "%s.glb", x->light.together) : jot_fmt(m, "%s.glb", names.p[i])};
+        if (!all || !i) why = service_small_of(m, &x->light, names.p + i, files.p + i, all ? files.n : 1, &s.is);
+        PUSH(m, x->small, s);
+    }
+    return !why || WRONG(a, "%s", why);
+}
+static const Lighter *small_of(const Export *x, const char *name) { for (size_t i = 0; i < x->small.n; i++) if (!strcmp(x->small.p[i].name, name)) return &x->small.p[i]; return NULL; }
+/// What a manifest says of one that was made small, over what it says of the whole.
+static void said_small(Mem *m, const Export *x, const char *name, Tree *v) {
+    const Lighter *s = small_of(x, name);
+    if (!s) return;
+    Tree *l = jot_list(m);
+    jot_drop(v, "lods");
+    if (x->light.together) {
+        const Tree *all = jot_get(x->small.p[0].is.said, "models"), *own = jot_at(all, (size_t)(s - x->small.p));
+        jot_set(m, v, "file", jot_words(m, jot_t(x->small.p[0].file)));
+        jot_set(m, v, "node", jot_words(m, jot_t(name)));
+        jot_set(m, v, "tris", jot_copy(m, jot_get(all->kind == JSON_LIST ? own : x->small.p[0].is.said, "tris")));
+        if (s == x->small.p) jot_set(m, v, "small", jot_copy(m, s->is.said));
+        return;
+    }
+    jot_set(m, v, "tris", jot_whole(m, (int64_t)s->is.tris[0]));
+    for (int k = 0; k < 2; k++) if (s->is.far[k].n) { Tree *f = jot_object(m); jot_set(m, f, "file", jot_say(m, "%s_LOD%d.glb", name, k + 1)); jot_set(m, f, "tris", jot_whole(m, (int64_t)s->is.tris[k + 1])); jot_push(m, l, f); }
+    if (l->n) jot_set(m, v, "lods", l);
+    jot_set(m, v, "small", jot_copy(m, s->is.said));
+}
+static bool stage_small(Staged *s, const Lighter *q) {
+    Mem *m = s->a->m;
+    if (!q->file) return true;
+    if (!stage(s, q->file, q->is.glb.p, q->is.glb.n)) return false;
+    for (int k = 0; k < 2; k++) if (q->is.far[k].n && !stage(s, jot_fmt(m, "%s_LOD%d.glb", q->name, k + 1), q->is.far[k].p, q->is.far[k].n)) return false;
+    return true;
+}
 static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     Mem *m = a->m;
+    if (!lightened(a, x)) return false;
     const RRecipe *r = x->made.r.recipe;
     const BuiltOnes *out = &x->made.ones;
     const char *rel = x->rel;
@@ -354,7 +413,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     GodotKit *kit = x->godot ? godot_kit(m, x->target, rel) : NULL;
     Pictureds tiles = {0}, pictures = {0};
     TileOnes painted = {0};
-    if (!duty_tiles(a, r, &x->only, &painted)) return false;
+    if (!x->light.is && !duty_tiles(a, r, &x->only, &painted)) return false;
     for (size_t i = 0; i < painted.n; i++) {
         const TileOne *t = &painted.p[i];
         if (kit) godot_tile(kit, t->name, t->maps, t->t->metres);
@@ -364,14 +423,17 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < out->n; i++) {
         const BuiltOne *o = &out->p[i];
         const Built *b = o->built;
+        const Lighter *small = small_of(x, o->name);
         GodotFiles files = {0}, far = {0};
-        for (size_t k = 0; k < b->far.n; k++) PUSH(m, far, (GodotFile){jot_fmt(m, "%s_LOD%zu.glb", o->name, k + 1), b->far.p[k].glb});
+        if (small && !kit) { if (!stage_small(s, small)) return false; continue; }
+        for (int k = 0; small && k < 2; k++) if (small->is.far[k].n) PUSH(m, far, ((GodotFile){jot_fmt(m, "%s_LOD%d.glb", o->name, k + 1), small->is.far[k]}));
+        for (size_t k = 0; !small && k < b->far.n; k++) PUSH(m, far, (GodotFile){jot_fmt(m, "%s_LOD%zu.glb", o->name, k + 1), b->far.p[k].glb});
         if (kit) {
             const char *cut = o->is_piece ? jot_fmt(m, "%s", o->name) : NULL;
             char *at = NULL;
             for (char *p = (char *)(uintptr_t)cut; p && (p = strstr(p, "_S")); p++) at = p;
             if (at) *at = 0;
-            jot_set(m, wears, o->name, godot_model(kit, &(GodotModel){.name = o->name, .glb = &b->glb, .far = far, .maps = b->painted ? &b->maps : NULL, .whole = at ? cut : NULL}, &files));
+            jot_set(m, wears, o->name, godot_model(kit, &(GodotModel){.name = o->name, .glb = small ? &small->is.glb : &b->glb, .far = far, .maps = b->painted && !small ? &b->maps : NULL, .whole = at && !small ? cut : NULL}, &files));
         } else {
             PUSH(m, files, (GodotFile){jot_fmt(m, "%s.glb", o->name), b->glb});
             for (size_t k = 0; k < far.n; k++) PUSH(m, files, far.p[k]);
@@ -381,15 +443,18 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     Tree *strands = jot_object(m);
     for (size_t i = 0; i < x->bodies.n; i++) {
         const DutyBody *b = &x->bodies.p[i];
+        const Lighter *small = small_of(x, b->name);
+        if (small && !kit) { if (!stage_small(s, small)) return false; continue; }
         FigFiles files = service_glbs(m, &b->all);
         if (kit) {
             GodotFiles far = {0}, out_ = {0};
             FigNotes sockets = {0};
-            for (size_t k = 1; k < files.n; k++) PUSH(m, far, ((GodotFile){files.p[k].name, files.p[k].b}));
+            for (int k = 0; small && k < 2; k++) if (small->is.far[k].n) PUSH(m, far, ((GodotFile){jot_fmt(m, "%s_LOD%d.glb", b->name, k + 1), small->is.far[k]}));
+            for (size_t k = 1; !small && k < files.n; k++) PUSH(m, far, ((GodotFile){files.p[k].name, files.p[k].b}));
             for (size_t k = 0; k < r->figures.n; k++) for (size_t q = 0; recipe_is(r->figures.p[k].name, b->name) && q < r->figures.p[k].bones.n; q++) if (r->figures.p[k].bones.p[q].socket) PUSH(m, sockets, jot_word_of(m, r->figures.p[k].bones.p[q].name));
             sockets = service_there(m, b->all.is, &sockets);
             const GodotBody body = godot_body(m, b->all.is, &sockets);
-            jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = &files.p[0].b, .far = far, .maps = b->maps, .body = &body, .front = front_of(r, b->name, true)}, &out_));
+            jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = small ? &small->is.glb : &files.p[0].b, .far = far, .maps = small ? NULL : b->maps, .body = &body, .front = front_of(r, b->name, true)}, &out_));
             for (size_t k = 0; k < out_.n; k++) if (!stage(s, out_.p[k].name, out_.p[k].b.p, out_.p[k].b.n)) return false;
             continue;
         }
@@ -399,8 +464,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     }
     // Pictures that go beside their models, and those that repeat. In Godot a model's sparser versions and its pieces wear them too, so there they
     // are all files.
-    for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted) pictures_of(m, &out->p[i].built->maps, x->godot, "", &pictures);
-    for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, x->godot, front_of(r, x->bodies.p[i].name, x->godot), &pictures);
+    for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted && !x->light.is) pictures_of(m, &out->p[i].built->maps, x->godot, "", &pictures);
+    for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps && !x->light.is) pictures_of(m, x->bodies.p[i].maps, x->godot, front_of(r, x->bodies.p[i].name, x->godot), &pictures);
     for (size_t i = 0; i < tiles.n; i++) PUSH(m, pictures, tiles.p[i]);
     Besides by = {.m = m, .of = &pictures, .godot = x->godot, .threads = a->tool->threads};
     SIZED(m, by.out, pictures.n);
@@ -429,7 +494,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     }
     LevelFiles ground = {0};
     Tree *lands = NULL;
-    for (size_t i = 0; i < r->lands.n; i++) {
+    for (size_t i = 0; i < r->lands.n && !x->web; i++) {
         const RTextLand *l = &r->lands.p[i];
         const LevelAll *none;
         LevelMade *by;
@@ -442,7 +507,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_push(m, lands, back(m, &o));
     }
     // Effects: the pictures they are made of, and in numbers what the game's particles are to be.
-    if (!x->godot && !effects(a, x, s, fx)) return false;
+    if (!x->godot && !x->web && !effects(a, x, s, fx)) return false;
     // The text as it lies there now, which is what whoever reads the hash compares.
     Bytes text;
     const char *path = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
@@ -452,7 +517,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     jot_set(m, manifest, "recipe", jot_words(m, jot_t(rel)));
     jot_set(m, manifest, "recipe_hash", jot_words(m, jot_t(hex(m, hash.b))));
     jot_set(m, manifest, "engine", jot_words(m, jot_t(TOLD_ENGINE)));
-    jot_set(m, manifest, "for", jot_words(m, jot_t(x->godot ? "godot" : "unreal")));
+    jot_set(m, manifest, "for", jot_words(m, jot_t(x->godot ? "godot" : x->web ? "web" : "unreal")));
     for (size_t i = 0; i < out->n; i++) {
         const BuiltOne *o = &out->p[i];
         const Built *b = o->built;
@@ -469,7 +534,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
             jot_push(m, l, f);
         }
         if (l->n) jot_set(m, v, "lods", l);
-        needed(m, v, &b->stuffs, &b->mats);
+        said_small(m, x, o->name, v);
+        if (!x->light.is) needed(m, v, &b->stuffs, &b->mats);
         if (kit) jot_set(m, v, "wears", jot_copy(m, jot_get(wears, o->name)));
         // Where a broken piece stood in the whole, to put it back there.
         if (o->is_piece) { float at[3]; for (int k = 0; k < 3; k++) at[k] = roundf(o->at.c[k] * 1e5f) / 1e5f; jot_set(m, v, "at", jot_reals32(m, at, 3)); }
@@ -502,6 +568,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         for (size_t k = 0; k < is.many; k++) PUSH(m, mats, is.mats[k]);
         needed(m, holds, &b->all.worn, &mats);
         service_entry(duty_figures(a), &b->all, &(FigureWith){jot_there(holds, "materials"), hair, kit ? jot_copy(m, jot_get(wears, b->name)) : NULL, flaw_accepted(m, &x->sifted, b->name)}, v);
+        said_small(m, x, b->name, v);
+        if (x->light.is) jot_drop(v, "materials");
         jot_push(m, figures, v);
     }
     if (figures->n) jot_set(m, manifest, "figures", figures);
@@ -522,7 +590,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < x->bodies.n; i++) { const FigureMesh is = service_mesh(x->bodies.p[i].all.is); for (size_t k = 0; k < is.many; k++) PUSH(m, worn, is.mats[k]); }
     for (size_t i = 0; i < r->covers.n; i++) {
         const RCover *c = &r->covers.p[i];
-        if (!duty_among(&worn, jot_word_of(m, c->name))) continue;
+        if (x->light.is || !duty_among(&worn, jot_word_of(m, c->name))) continue;
         Tree *v = said_by(m, recipe_way_RCover(), c), *color = jot_list(m);
         double n = (double)c->coats.n, sum[4] = {-0., -0., -0., -0.};
         for (int k = 0; k < 4; k++) for (size_t q = 0; q < c->coats.n; q++) sum[k] += (double)c->coats.p[q].mean.c[k] * (n == 1. ? 1. : !q ? 0.55 : 0.45 / (n - 1.));
@@ -531,10 +599,10 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_set(m, v, "rough", jot_real(m, sum[3]));
         jot_push(m, covers, v);
     }
-    for (size_t i = 0; i < r->waters.n; i++) if (duty_among(&worn, jot_word_of(m, r->waters.p[i].name))) jot_push(m, waters, said_by(m, recipe_way_RWater(), &r->waters.p[i]));
+    for (size_t i = 0; i < r->waters.n && !x->light.is; i++) if (duty_among(&worn, jot_word_of(m, r->waters.p[i].name))) jot_push(m, waters, said_by(m, recipe_way_RWater(), &r->waters.p[i]));
     if (covers->n) jot_set(m, manifest, "covers", covers);
     if (waters->n) jot_set(m, manifest, "waters", waters);
-    if (r->place && whole && !x->godot && !scene(a, x, level, &ground, manifest)) return false;
+    if (r->place && whole && !x->godot && !x->web && !scene(a, x, level, &ground, manifest)) return false;
     for (size_t i = 0; i < ground.n; i++) if (!stage(s, ground.p[i].name, ground.p[i].b.p, ground.p[i].b.n)) return false;
     Words removed = {0}, beside = {0};
     if (!merge(a, x->target, rel, whole, manifest, &removed)) return false;
@@ -599,6 +667,14 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_set(m, v, "effects", l);
         if (slow->n) jot_set(m, v, "effects_findings", slow);
     } else if (x->godot && r->effects.n) jot_set(m, v, "effects", jot_words(m, jot_t("made in the game for Unreal alone; for Godot, art_effect writes a flipbook of fire, smoke or water")));
+    if (x->small.n) {
+        // How small, and whether each keeps to what its class may have.
+        Tree *l = jot_list(m);
+        for (size_t i = 0; i < x->small.n; i++) if (x->small.p[i].file) { Tree *o = jot_object(m); jot_set(m, o, "file", jot_words(m, jot_t(x->small.p[i].file))); const Tree *t = x->small.p[i].is.said; for (size_t k = 0; k < t->n; k++) jot_set_text(m, o, t->p[k].key, jot_copy(m, t->p[k].is)); jot_push(m, l, o); }
+        jot_set(m, v, "small", l);
+        if (x->web) jot_set(m, v, "web", jot_words(m, jot_t("three.js: GLTFLoader with setMeshoptDecoder(MeshoptDecoder) and setKTX2Loader(..); Babylon.js reads them as they are. Each model is a node by its name; its LODs and UCX_ hulls are nodes outside the scene")));
+        if (x->web && (r->place || r->lands.n || r->effects.n)) jot_set(m, v, "left_out", jot_words(m, jot_t("the place itself, its land and its effects: for the web only models are written")));
+    }
     if (removed.n) jot_set(m, v, "removed", words(m, &removed));
     if (kit) {
         const char *p = godot_project(m, a->root, x->target);

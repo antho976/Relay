@@ -120,6 +120,8 @@ static SlimMat mat_of(Taken *r, const Tree *t, const char *name) {
         o.map[SLIM_WAYS] = laid(r, jot_get(t, "normalTexture"));
         o.map[SLIM_SHADE] = laid(r, jot_get(t, "occlusionTexture"));
         o.map[SLIM_GLOW] = laid(r, jot_get(t, "emissiveTexture"));
+        const Tree *g = jot_get(jot_get(t, "extras"), "relay_grain");
+        if (g->kind == JSON_OBJECT) { Tree *at = jot_object(r->m); jot_set(r->m, at, "index", jot_copy(r->m, jot_get(g, "texture"))); o.grain = laid(r, at); o.grain_metres = num(jot_get(g, "metres"), 0.f); o.grain_strong = num(jot_get(g, "strength"), 1.f); }
     }
     o.bump = num(jot_get(jot_get(t, "normalTexture"), "scale"), 1.f);
     o.shade = withinf(num(jot_get(jot_get(t, "occlusionTexture"), "strength"), 1.f), 0.f, 1.f);

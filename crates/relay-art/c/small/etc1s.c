@@ -88,7 +88,9 @@ static SlimEnds ends_for(const Some *b, const int w[3], bool grey, int lo, int h
 }
 
 // ---- the like put together: `wide` numbers a thing, `many` groups
-typedef struct { const float *of; size_t n, wide; Floats mid; size_t many; Ids in; const float *much; unsigned threads; } Groups;
+typedef struct { const float *of; size_t n, wide; Floats mid; size_t many; Ids in; const float *much; unsigned threads; struct Shelves *by; } Groups;
+/// The middles put on shelves of what lies near each other, so that few of many are asked: `at` those of a shelf beside each other, `name` which each was, `mid` the shelves' own.
+typedef struct Shelves { Floats at, mid; Ids name, from; size_t many; } Shelves;
 /// Groups cut in two where they spread most, until there are enough.
 typedef struct { size_t from, to; double spread; int by; float at; } Cut;
 static Cut cut_of(const Groups *g, const Ids *order, size_t from, size_t to) {
@@ -150,46 +152,89 @@ static void middles(Mem *m, Groups *g) {
     // Lying by number and not by group, so that many groups are asked at once.
     for (size_t k = 0; k < g->many; k++) for (size_t d = 0; d < g->wide; d++) if (all.p[k] > 0.) AT(g->mid, d * g->many + k) = (float)(sum.p[k * g->wide + d] / all.p[k]); else AT(g->mid, d * g->many + k) = 1e9f;
 }
-HOT void slim_away_body(const float *x, const float *mid, size_t many, size_t wide_, float *out) {
+HOT void slim_away_body(const float *x, const float *mid, size_t row, size_t many, size_t wide_, float *out) {
     for (size_t k = 0; k < many; k++) out[k] = 0.f;
     for (size_t d = 0; d < wide_; d++) {
-        const float v = x[d], *c = mid + d * many;
+        const float v = x[d], *c = mid + d * row;
         for (size_t k = 0; k < many; k++) { const float e = v - c[k]; out[k] += e * e; }
     }
 }
-TWICE(slim_away, (const float *x, const float *mid, size_t many, size_t wide_, float *out), (x, mid, many, wide_, out))
+TWICE(slim_away, (const float *x, const float *mid, size_t row, size_t many, size_t wide_, float *out), (x, mid, row, many, wide_, out))
+/// Shelves for the middles there are now; with few of them, none.
+static void shelved(Mem *m, Groups *g) {
+    g->by = NULL;
+    if (g->many < 400) return;
+    size_t cap = 0;
+    Shelves *b = mem_grow(m, NULL, &cap, 1, sizeof *b);
+    *b = (Shelves){0};
+    Mem own;
+    mem_open(&own);
+    Floats row = {0};
+    SIZED(&own, row, g->many * g->wide);
+    for (size_t k = 0; k < g->many; k++) for (size_t d = 0; d < g->wide; d++) row.p[k * g->wide + d] = g->mid.p[d * g->many + k];
+    Groups top = {.of = row.p, .n = g->many, .wide = g->wide, .threads = 1};
+    begun(&own, &top, (size_t)(1.4 * sqrt((double)g->many)));
+    middles(&own, &top);
+    b->many = top.many;
+    SIZED(m, b->mid, top.mid.n);
+    copy(b->mid.p, top.mid.p, top.mid.n * sizeof *top.mid.p);
+    SIZED(m, b->from, top.many + 1);
+    FILL(b->from, 0);
+    for (size_t k = 0; k < g->many; k++) AT(b->from, top.in.p[k] + 1)++;
+    for (size_t k = 0; k < top.many; k++) b->from.p[k + 1] += b->from.p[k];
+    SIZED(m, b->name, g->many);
+    SIZED(m, b->at, g->mid.n);
+    Ids next = {0};
+    SIZED(&own, next, top.many);
+    copy(next.p, b->from.p, top.many * sizeof *next.p);
+    for (size_t k = 0; k < g->many; k++) { const size_t to = AT(next, top.in.p[k])++; AT(b->name, to) = (uint32_t)k; for (size_t d = 0; d < g->wide; d++) b->at.p[d * g->many + to] = g->mid.p[d * g->many + k]; }
+    mem_close(&own);
+    g->by = b;
+}
+/// The nearest few of the middles, the nearest first. `d`: room for as many as there are.
+static size_t nearest(const Groups *g, const float *x, float *d, uint32_t out[NEAR], size_t want) {
+    enum { ASKED = 9 };
+    float far[NEAR], top_far[ASKED];
+    uint32_t top[ASKED] = {0};
+    size_t n = 0, tops = 1;
+    const Shelves *b = g->by;
+    if (b) {
+        tops = 0;
+        slim_away(x, b->mid.p, b->many, b->many, g->wide, d);
+        for (size_t k = 0; k < b->many; k++) {
+            if (tops == ASKED && d[k] >= top_far[ASKED - 1]) continue;
+            size_t at = tops < ASKED ? tops++ : ASKED - 1;
+            while (at && top_far[at - 1] > d[k]) { top_far[at] = top_far[at - 1]; top[at] = top[at - 1]; at--; }
+            top_far[at] = d[k];
+            top[at] = (uint32_t)k;
+        }
+    }
+    for (size_t t = 0; t < tops; t++) {
+        const size_t from = b ? b->from.p[top[t]] : 0, to = b ? b->from.p[top[t] + 1] : g->many;
+        slim_away(x, (b ? b->at.p : g->mid.p) + from, g->many, to - from, g->wide, d);
+        for (size_t k = 0; k < to - from; k++) {
+            if (n == want && d[k] >= far[n - 1]) continue;
+            size_t at = n < want ? n++ : n - 1;
+            while (at && far[at - 1] > d[k]) { far[at] = far[at - 1]; out[at] = out[at - 1]; at--; }
+            far[at] = d[k];
+            out[at] = b ? b->name.p[from + k] : (uint32_t)k;
+        }
+    }
+    return n;
+}
 static void gathered(void *of, size_t from, size_t to) {
     Groups *g = of;
     Mem m;
     mem_open(&m);
     Floats d = {0};
     SIZED(&m, d, g->many);
-    for (size_t i = from; i < to; i++) {
-        slim_away(g->of + i * g->wide, g->mid.p, g->many, g->wide, d.p);
-        size_t k = 0;
-        for (size_t q = 1; q < g->many; q++) if (d.p[q] < d.p[k]) k = q;
-        g->in.p[i] = (uint32_t)k;
-    }
+    for (size_t i = from; i < to; i++) { uint32_t k[NEAR]; if (nearest(g, g->of + i * g->wide, d.p, k, 1)) g->in.p[i] = k[0]; }
     mem_close(&m);
-}
-/// The nearest few, the nearest first.
-static size_t nearest(const Groups *g, const float *x, float *d, uint32_t out[NEAR], size_t want) {
-    float far[NEAR];
-    size_t n = 0;
-    slim_away(x, g->mid.p, g->many, g->wide, d);
-    for (size_t k = 0; k < g->many; k++) {
-        if (n == want && d[k] >= far[n - 1]) continue;
-        size_t at = n < want ? n++ : n - 1;
-        while (at && far[at - 1] > d[k]) { far[at] = far[at - 1]; out[at] = out[at - 1]; at--; }
-        far[at] = d[k];
-        out[at] = (uint32_t)k;
-    }
-    return n;
 }
 static void grouped(Mem *m, Groups *g, size_t want, int rounds) {
     begun(m, g, want);
     middles(m, g);
-    for (int i = 0; i < rounds; i++) { share(g->n, 256, g->threads, gathered, g); middles(m, g); }
+    for (int i = 0; i < rounds; i++) { shelved(m, g); share(g->n, 256, g->threads, gathered, g); middles(m, g); }
 }
 
 // ---- the whole
@@ -493,6 +538,7 @@ void slim_etc1s(Mem *m, const uint8_t *px, size_t blocks, SlimSlices slices, Sli
         in_order(&a, &a.end, a.ends.many);
         share(a.ends.many, 16, threads, book_some, &a);
         ends_middles(&a);
+        shelved(&own, &a.ends);
         share(blocks, 256, threads, pick_ends, &a);
     }
     share(blocks, 1024, threads, shape_place, &a);
@@ -505,6 +551,7 @@ void slim_etc1s(Mem *m, const uint8_t *px, size_t blocks, SlimSlices slices, Sli
         in_order(&a, &a.shape, a.shapes.many);
         share(a.shapes.many, 16, threads, code_some, &a);
         shape_middles(&a);
+        shelved(&own, &a.shapes);
         share(blocks, 256, threads, pick_shapes, &a);
     }
     // What a bit less is worth follows from how far off all of it is by now: twice as many bits for a pixel would halve that some six times over.

@@ -211,7 +211,16 @@ static void averaged(const Looks *l, float u, float v, float du, float dv, float
     for (int c = 0; c < 3; c++) out[c] = by > 0.f ? sum[c] / by : 0.f;
     out[3] = all > 0.f ? sum[3] / all : 1.f;
 }
-typedef struct { const SlimSheet *s; const SlimCell *c; const SlimMat *a; SlimMap map; Looks is, shade; SlimPic *to; } Baking;
+/// The same, crisp: a mean over a square takes some of what is finest along with what is too fine, and this gives that back.
+static void crisp(const Looks *l, float u, float v, float du, float dv, float out[4]) {
+    static const float MORE = .3f, WIDER = 2.2f;
+    averaged(l, u, v, du, dv, out);
+    if (l->weighed || (l->map != SLIM_BASE && l->map != SLIM_WAYS) || fabsf(du) * (float)l->of->wide < 1.5f) return;
+    float round_[4];
+    averaged(l, u, v, du * WIDER, dv * WIDER, round_);
+    for (int k = 0; k < 3; k++) out[k] = l->map == SLIM_WAYS ? out[k] + MORE * (out[k] - round_[k]) : withinf(out[k] + MORE * (out[k] - round_[k]), out[k] * .6f, out[k] * 1.5f + .01f);
+}
+typedef struct { const SlimSheet *s; const SlimCell *c; const SlimMat *a; SlimMap map; Looks is, shade; GrainAt grain; SlimPic *to; } Baking;
 static void bake_rows(void *of, size_t from, size_t to) {
     const Baking *b = of;
     const SlimCell *c = b->c;
@@ -223,12 +232,16 @@ static void bake_rows(void *of, size_t from, size_t to) {
             const float u = c->lo[0] + ((float)x - (float)c->edge + .5f) * du, v = c->lo[1] + ((float)y - (float)c->edge + .5f) * dv;
             float p[4] = {1.f, 1.f, 1.f, 1.f};
             uint8_t *q = row + x * 4;
-            if (b->is.of) averaged(&b->is, u, v, du, dv, p);
+            if (b->is.of) crisp(&b->is, u, v, du, dv, p);
+            // What is finer than the pictures, a game lays over them; here it goes into them.
+            GrainAdds fine = {.tone = 1.f};
+            if (b->grain.of && !b->grain.at(b->grain.of, (V2){{u, 1.f - v}}, (float)c->metres * fabsf(du), 0, &fine)) fine = (GrainAdds){.tone = 1.f};
             q[3] = 255;
             switch (b->map) {
-                case SLIM_BASE: for (int k = 0; k < 3; k++) q[k] = byte(seen(p[k] * a->color[k])); q[3] = b->s->clear || (b->s->holes && a->holes) ? byte(p[3] * a->color[3]) : 255; break;
+                case SLIM_BASE: for (int k = 0; k < 3; k++) q[k] = byte(seen(p[k] * a->color[k] * fine.tone)); q[3] = b->s->clear || (b->s->holes && a->holes) ? byte(p[3] * a->color[3]) : 255; break;
                 case SLIM_WAYS: {
-                    const V3 n = b->is.of ? unit(v3(p[0] * a->bump, p[1] * a->bump, mostf(p[2], .05f))) : v3(0.f, 0.f, 1.f);
+                    V3 n = b->is.of ? unit(v3(p[0] * a->bump, p[1] * a->bump, mostf(p[2], .05f))) : v3(0.f, 0.f, 1.f);
+                    n = unit(v3(n.c[0] + fine.lean[0], n.c[1] + fine.lean[1], n.c[2] * sqrtf(mostf(1.f - fine.lean[0] * fine.lean[0] - fine.lean[1] * fine.lean[1], .05f))));
                     for (int k = 0; k < 3; k++) q[k] = byte(n.c[k] * .5f + .5f);
                     break;
                 }
@@ -237,7 +250,7 @@ static void bake_rows(void *of, size_t from, size_t to) {
                     float s[4] = {1.f, 1.f, 1.f, 1.f};
                     if (b->shade.of) averaged(&b->shade, u, v, du, dv, s);
                     q[0] = byte(1.f - a->shade * (1.f - s[0]));
-                    q[1] = byte(p[1] * a->rough);
+                    q[1] = byte(p[1] * a->rough + fine.rough);
                     q[2] = byte(p[2] * a->metal);
                 }
             }
@@ -251,7 +264,7 @@ static bool opened(Mem *m, const SlimLaid *l, const SlimMat *a, Picture *out, Sl
     PUSH(m, *notes, jot_fmt(m, "%s: a picture of it cannot be read (%s), so it is without", a->name, why));
     return false;
 }
-SlimPic slim_baked(Mem *m, const SlimModels *all, const SlimSheet *s, SlimMap map, unsigned threads, SlimNotes *notes) {
+SlimPic slim_baked(Mem *m, const SlimModels *all, const SlimSheet *s, SlimMap map, void *tiles, unsigned threads, SlimNotes *notes) {
     SlimPic o = {.wide = s->wide, .high = s->high};
     static const uint8_t EMPTY[SLIM_MAPS][4] = {{128, 128, 128, 255}, {128, 128, 255, 255}, {255, 200, 0, 255}, {255, 255, 255, 255}, {0, 0, 0, 255}};
     pthread_once(&lit_once, lit_made);
@@ -272,6 +285,7 @@ SlimPic slim_baked(Mem *m, const SlimModels *all, const SlimSheet *s, SlimMap ma
             if (a->map[SLIM_SHADE].p && a->map[SLIM_SHADE].p == a->map[SLIM_ORM].p && b.is.of) b.shade = (Looks){&is, &a->map[SLIM_SHADE], SLIM_SHADE, false};
             else if (opened(&own, &a->map[SLIM_SHADE], a, &shade, &said)) b.shade = (Looks){&shade, &a->map[SLIM_SHADE], SLIM_SHADE, false};
         }
+        if (a->grain.p && map != SLIM_GLOW) { LookKit kit; look_kit(&kit, &own, tiles, threads); if (!look_grain(&kit, a->grain.p, a->grain.n, a->grain_metres, a->grain_strong, &b.grain)) b.grain = (GrainAt){0}; }
         share(c->high, 8, threads, bake_rows, &b);
         for (size_t k = 0; k < said.n; k++) PUSH(m, *notes, jot_fmt(m, "%s", said.p[k]));
         mem_close(&own);

@@ -15,6 +15,7 @@ typedef struct {
     float color[4], metal, rough, bump, shade, glow[3], cut;             // colour and glow of light
     bool clear, holes, both;                                             // clear: one sees through it; holes: cut out at `cut`
     SlimLaid map[SLIM_MAPS];
+    SlimLaid grain; float grain_metres, grain_strong;                    // the picture that says which fine tile lies where (stuff/grain.h)
 } SlimMat;
 LIST(SlimMat, SlimMats);
 typedef struct { const char *name; Ids at; V3s by; float is; } SlimMorph;   // which points it moves, and by how much; `is`: how far it is on from the start
@@ -62,7 +63,10 @@ typedef struct { uint32_t side; bool ways, one; } SlimLay;                 // wa
 /// Which sheets there are, of `side` pixels at most. `sheet`: of each model's materials, SIZE_MAX of one no triangle has.
 void slim_sheets(Mem *m, const SlimModels *all, const SlimLay *how, SlimSheets *out, SlimWheres *sheet, SlimWheres *cell);
 /// One of its pictures at its full size; SLIM_ORM with SLIM_SHADE in the red. What could not be read is told in `notes`.
-SlimPic slim_baked(Mem *m, const SlimModels *all, const SlimSheet *s, SlimMap map, unsigned threads, SlimNotes *notes);
+/// `tiles`: a GrainShelf, for what is finer than its pictures: that a small file has in them, as far as their pixels show it.
+SlimPic slim_baked(Mem *m, const SlimModels *all, const SlimSheet *s, SlimMap map, void *tiles, unsigned threads, SlimNotes *notes);
+void *slim_tiles(Mem *m);                                                  // a GrainShelf of one's own
+void slim_tiles_gone(void *tiles);
 /// Where a UV of a cell lies on its sheet.
 V2 slim_put_on(const SlimSheet *s, const SlimCell *c, V2 uv);
 SlimPic slim_half(Mem *m, const SlimPic *of, SlimIs is, bool clear);       // ktx.c

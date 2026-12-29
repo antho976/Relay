@@ -8,7 +8,7 @@
 #include "small/model.h"
 #include "solid/in.h"
 
-const SlimBudget slim_BUDGETS[SLIM_CLASSES] = {{"auto", 0, 0, 0}, {"far", 500, 256, 60}, {"prop", 2500, 512, 250}, {"hero", 8000, 1024, 600}, {"figure", 12000, 1024, 1200}};
+const SlimBudget slim_BUDGETS[SLIM_CLASSES] = {{"auto", 0, 0, 0}, {"far", 500, 256, 60}, {"prop", 2500, 1024, 250}, {"hero", 8000, 2048, 700}, {"figure", 12000, 2048, 1200}};
 enum { UBYTE = 5121, BYTE = 5120, USHORT = 5123, SSHORT = 5122, UINT = 5125, FLOAT = 5126, POINTS = 34962, CORNERS = 34963 };
 
 typedef struct {
@@ -98,6 +98,11 @@ static Ids thinned(Mem *m, const SlimModel *t, const SlimPoints *points, const I
     return out;
 }
 
+/// Places as whole numbers from one corner of its box: what brings them back stands in its node, or with its bones.
+typedef struct { V3 from; float by; } Even;
+static Even evened(V3 lo, V3 hi, int bits) { const V3 d = sub(hi, lo); const float large = mostf(mostf(d.c[0], d.c[1]), mostf(d.c[2], 1e-6f)); return (Even){lo, large / (float)((1 << bits) - 1)}; }
+static int fine_of(const Work *w) { return w->class == SLIM_FAR ? 12 : 14; }
+
 // ---- each model as it is drawn
 static size_t sheet_at(const Work *w, const SlimWheres *l, size_t model, uint32_t mat) { size_t at = mat; for (size_t i = 0; i < model; i++) at += w->all.p[i].mats.n; return AT(*l, at); }
 static void dressed(Work *w, size_t i, const SlimWheres *sheet, const SlimWheres *cell) {
@@ -132,6 +137,21 @@ static Made made_of(Work *w, size_t i) {
     copy(corners.p, t->corners.p, corners.n * sizeof *corners.p);
     SIZED(m, morphs, t->morphs.n);
     copy(morphs.p, t->morphs.p, morphs.n * sizeof *morphs.p);
+    // Onto the places there are in the file, so that what falls together there is gone before anything is counted.
+    if (!w->want->plain) {
+        wide_of(&points, &o.lo, &o.hi);
+        const Even e = evened(o.lo, o.hi, fine_of(w));
+        for (size_t v = 0; v < points.n; v++) for (int k = 0; k < 3; k++) points.p[v].at.c[k] = e.from.c[k] + e.by * roundf((points.p[v].at.c[k] - e.from.c[k]) / e.by);
+    }
+    size_t kept = 0;
+    for (size_t f = 0; f + 2 < corners.n; f += 3) {
+        const uint32_t c[3] = {corners.p[f], corners.p[f + 1], corners.p[f + 2]};
+        const V3 *a = &points.p[c[0]].at, *b = &points.p[c[1]].at, *d = &points.p[c[2]].at;
+        if (!memcmp(a, b, sizeof *a) || !memcmp(b, d, sizeof *a) || !memcmp(a, d, sizeof *a)) continue;
+        memcpy(corners.p + kept, c, sizeof c);
+        kept += 3;
+    }
+    corners.n = kept;
     slim_met(m, &points, &corners, &morphs);
     Ids lod[3] = {thinned(m, t, &points, &corners, w->may.tris)};
     const size_t left = lod[0].n / 3;
@@ -167,12 +187,13 @@ static Made made_of(Work *w, size_t i) {
 }
 
 // ---- pictures, as good as what is left for them allows
-/// How each is told: the sheet's colour in ETC1S; directions, which that spoils, near to what they were but maybe half as large; how rough and metal.
+/// How each is told: the sheet's colour in ETC1S at its full size, for an eye sees that first; directions, which that spoils, near to what they were but half as large or
+/// less; how rough and metal, half as large.
 typedef struct { int all, ways, orm; int color_fine, ways_fine, orm_fine; bool ways_small; } Rung;        // all, ways, orm: how often halved
 static const Rung LADDER[] = {
-    {0, 0, 0, 95, 80, 95, false}, {0, 0, 0, 90, 45, 90, false}, {0, 0, 0, 85, 10, 85, false}, {0, 1, 0, 90, 80, 90, false}, {0, 1, 0, 80, 55, 80, false}, {0, 1, 0, 70, 25, 70, false},
-    {0, 1, 1, 60, 5, 75, false}, {0, 2, 1, 65, 75, 70, false}, {0, 2, 1, 50, 45, 55, false}, {0, 2, 1, 35, 15, 45, false}, {1, 2, 1, 75, 60, 70, false}, {1, 2, 1, 55, 30, 50, false}, {1, 2, 2, 35, 10, 40, false},
-    {1, 1, 2, 30, 50, 40, true}, {2, 2, 2, 60, 60, 60, true}, {2, 2, 2, 35, 35, 35, true}, {3, 3, 3, 50, 50, 50, true}};
+    {0, 0, 0, 95, 80, 95, false}, {0, 0, 1, 90, 30, 90, false}, {0, 1, 1, 90, 85, 90, false}, {0, 1, 1, 80, 60, 80, false}, {0, 1, 1, 70, 35, 70, false}, {0, 1, 1, 55, 15, 60, false},
+    {0, 1, 1, 40, 5, 45, false}, {0, 2, 1, 55, 75, 60, false}, {0, 2, 1, 40, 45, 45, false}, {0, 2, 2, 25, 20, 60, false}, {1, 2, 2, 70, 60, 70, false}, {1, 2, 2, 50, 30, 50, false},
+    {1, 2, 2, 30, 10, 35, false}, {1, 1, 2, 30, 50, 40, true}, {2, 2, 2, 60, 60, 60, true}, {2, 2, 2, 35, 35, 35, true}, {3, 3, 3, 50, 50, 50, true}};
 enum { STEPS = sizeof LADDER / sizeof *LADDER };
 typedef struct { size_t sheet; SlimMap map; SlimPic full[6]; int levels; } Wears;
 LIST(Wears, Wearss);
@@ -190,13 +211,14 @@ static const SlimPic *halved(Mem *m, Wears *x, int times, bool clear) {
     return &x->full[times];
 }
 static bool even(const SlimPic *p) { for (size_t i = 4; i < p->px.n; i++) if (p->px.p[i] != p->px.p[i - 4]) return false; return true; }
-static Packed_ one_packed(Work *w, Wears *x, const Rung *s) {
+/// `more`: how often halved beyond what the rung says, to weigh it soon.
+static Packed_ one_packed(Work *w, Wears *x, const Rung *s, int more) {
     static const char *const IS[SLIM_MAPS] = {"color", "normal", "orm", "ao", "glow"};
     Mem *m = w->m;
     const SlimSheet *sheet = &AT(w->sheets, x->sheet);
     const bool clear = x->map == SLIM_BASE && (sheet->clear || sheet->holes);
     const int times = s ? x->map == SLIM_WAYS ? s->ways : x->map == SLIM_BASE ? s->all : s->orm : 0;
-    const SlimPic *p = halved(m, x, times, clear);
+    const SlimPic *p = halved(m, x, times + more, clear);
     Packed_ o = {.told = {.is = IS[x->map], .wide = p->wide, .high = p->high}};
     // A few pixels of plain colours need no packing, and would be other colours after it.
     if (w->want->plain || (p->wide <= 64 && p->high <= 64)) {
@@ -224,30 +246,45 @@ static Packed_ one_packed(Work *w, Wears *x, const Rung *s) {
 static Packeds packed_in(Work *w, Wearss *all, size_t room) {
     Mem *m = w->m;
     Packeds best = {0};
-    if (w->want->plain) { for (size_t i = 0; i < all->n; i++) PUSH(m, best, one_packed(w, &all->p[i], NULL)); return best; }
-    // Each step is smaller than the one before it; the first that fits, by halves. What two steps have alike is packed once.
+    if (w->want->plain) { for (size_t i = 0; i < all->n; i++) PUSH(m, best, one_packed(w, &all->p[i], &LADDER[2], 0)); return best; }
+    // Each rung is smaller than the one before it: the first that fits, by halves. Which that is, is weighed on pictures half as large, whose files are four times as small but
+    // for what does not shrink; what two rungs have alike is packed once.
     LIST(Packed_, Kept);
     Kept had = {0};
     LIST(int, Keys);
     Keys key = {0};
-    int lo = 0, hi = STEPS - 1;
-    for (bool last = false;;) {
-        const int at = last ? lo : (lo + hi) / 2;
+    int lo = 0, hi = STEPS - 1, low = -1;
+    bool soon = false;
+    for (size_t i = 0; i < all->n; i++) soon |= all->p[i].full[0].wide >= 256 && all->p[i].full[0].high >= 256;
+    for (int at = (lo + hi) / 2;;) {
         const Rung *s = &LADDER[at];
+        const int more = soon ? 1 : 0;
         Packeds now = {0};
-        size_t sum = 0;
+        double sum = 0.;
         for (size_t i = 0; i < all->n; i++) {
             Wears *x = &all->p[i];
-            const int k = (int)i * 1000000 + (x->map == SLIM_WAYS ? s->ways * 1000 + s->ways_fine + (s->ways_small ? 500 : 0) : x->map == SLIM_BASE ? s->all * 1000 + s->color_fine : s->orm * 1000 + s->orm_fine);
+            const int k = ((int)i * 1000000 + (x->map == SLIM_WAYS ? s->ways * 1000 + s->ways_fine + (s->ways_small ? 500 : 0) : x->map == SLIM_BASE ? s->all * 1000 + s->color_fine : s->orm * 1000 + s->orm_fine)) * 2 + more;
             size_t f = 0;
             while (f < key.n && key.p[f] != k) f++;
-            if (f == key.n) { PUSH(m, had, one_packed(w, x, s)); PUSH(m, key, k); }
-            PUSH(m, now, had.p[f]);
-            sum += had.p[f].b.n + 160;
+            if (f == key.n) { PUSH(m, had, one_packed(w, x, s, more)); PUSH(m, key, k); }
+            const Packed_ *q = &had.p[f];
+            PUSH(m, now, *q);
+            sum += (double)q->b.n * (more && !strcmp(q->told.how, "uastc") ? 3.85 : more && !strcmp(q->told.how, "etc1s") ? 3.4 : 1.) + 160.;
         }
-        if (last) { best = now; if (sum > room) PUSH(m, w->told->notes, jot_fmt(m, "it does not fit: %zu KB is too little for its mesh and any pictures of use", w->told->kb)); break; }
-        if (sum <= room) hi = at; else lo = at + 1;
-        if (lo >= hi) { last = true; lo = hi < STEPS ? hi : STEPS - 1; }
+        const bool fits = sum <= (double)room;
+        if (soon) {
+            if (fits) hi = at; else lo = at + 1;
+            if (lo < hi) { at = (lo + hi) / 2; continue; }
+            // Now as they are, from there one way or the other.
+            soon = false;
+            at = hi;
+            continue;
+        }
+        if (fits) { best = now; if (!at || at - 1 <= low) break; low = at - 1; at--; if (sum < (double)room * .8) continue; break; }
+        // `low`: the last that was seen not to fit.
+        low = at;
+        if (best.n) break;
+        if (++at == STEPS) { best = now; PUSH(m, w->told->notes, jot_fmt(m, "it does not fit: %zu KB is too little for its mesh and any pictures of use", w->told->kb)); break; }
     }
     return best;
 }
@@ -308,9 +345,6 @@ static void ends(File *f, size_t at, const double *lo, const double *hi, size_t 
     SET(f, a, "min", l);
     SET(f, a, "max", h);
 }
-/// Places as whole numbers from one corner of its box: what brings them back stands in its node, or with its bones.
-typedef struct { V3 from; float by; } Even;
-static Even evened(V3 lo, V3 hi, int bits) { const V3 d = sub(hi, lo); const float large = mostf(mostf(d.c[0], d.c[1]), mostf(d.c[2], 1e-6f)); return (Even){lo, large / (float)((1 << bits) - 1)}; }
 static size_t places_of(File *f, const V3s *at, const Even *e) {
     Mem *m = f->m;
     Bytes b = {0};
@@ -371,7 +405,7 @@ static Tree *attributes(File *f, const SlimModel *t, const Made *o, const Drawn 
     if (t->joints.n) {
         const size_t wide_ = t->joints.n > 256 ? 2 : 1;
         ROWS(4u * wide_);
-        for (size_t i = 0; i < n; i++) for (size_t k = 0; k < 4; k++) { b.p[(i * 4 + k) * wide_] = (uint8_t)p[i].joint[k]; if (wide_ == 2) b.p[(i * 4 + k) * 2 + 1] = (uint8_t)(p[i].joint[k] >> 8); }
+        for (size_t i = 0; i < n; i++) for (size_t k = 0; k < 4; k++) if (p[i].weight[k] * 255.f + .5f >= 1.f) { b.p[(i * 4 + k) * wide_] = (uint8_t)p[i].joint[k]; if (wide_ == 2) b.p[(i * 4 + k) * 2 + 1] = (uint8_t)(p[i].joint[k] >> 8); }
         SET(f, a, "JOINTS_0", WHOLE(f, says(f, view(f, b.p, n, 4 * wide_, "ATTRIBUTES", "NONE", POINTS), 0, wide_ == 2 ? USHORT : UBYTE, false, n, "VEC4")));
         ROWS(4u);
         for (size_t i = 0; i < n; i++) {
@@ -485,7 +519,7 @@ static void clips(File *f, const SlimModel *t, size_t first, size_t drawn) {
 static size_t model_in(File *f, size_t which, const Made *o, int version, const float at[3], Tree *scene) {
     Mem *m = f->m;
     const SlimModel *t = &AT(f->w->all, which);
-    const Even e = evened(o->lo, o->hi, f->w->class == SLIM_FAR ? 12 : 14);
+    const Even e = evened(o->lo, o->hi, fine_of(f->w));
     const bool boned = t->joints.n > 0;
     Tree *meshes = list_in(f, "meshes"), *prims[3] = {jot_list(m), jot_list(m), jot_list(m)};
     for (size_t s = 0; s < f->w->sheets.n; s++) {
@@ -664,7 +698,7 @@ static const char *file_of(Work *w, const Mades *made, const Wearss *wears, cons
     File f = {.w = w, .m = m, .doc = jot_object(m), .packs = !w->want->plain};
     Tree *asset = jot_object(m), *scene = jot_object(m), *nodes = jot_list(m), *scenes = jot_list(m), *buffers = jot_list(m), *b = jot_object(m);
     jot_set(m, asset, "version", jot_words(m, jot_t("2.0")));
-    jot_set(m, asset, "generator", jot_words(m, jot_t("relay-art small")));
+    jot_set(m, asset, "generator", jot_words(m, jot_t("small, by relay-art")));
     SET(&f, f.doc, "asset", asset);
     SET(&f, f.doc, "scene", WHOLE(&f, 0));
     SET(&f, scene, "nodes", nodes);
@@ -728,7 +762,7 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
     if (want->tris) w.may.tris = want->tris;
     // Each more that shares a sheet needs less of its own.
     if (want->side) w.may.side = want->side;
-    else for (size_t k = 1; k < n && w.may.side < 2048; k *= 4) w.may.side *= 2;
+    else for (size_t k = 1; k < n && w.may.side < 4096; k *= 4) w.may.side *= 2;
     w.may.kb = want->kb ? want->kb : (size_t)((double)w.may.kb * pow((double)n, .75));
     report.kb = w.may.kb;
     report.class = w.class;
@@ -740,11 +774,12 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
     for (size_t i = 0; i < n; i++) PUSH(m, made, made_of(&w, i));
     Wearss wears = {0};
     SlimNotes notes = {0};
+    void *mine = want->tiles ? NULL : slim_tiles(m), *tiles = mine ? mine : want->tiles;
     for (size_t s = 0; s < w.sheets.n; s++) for (int k = 0; k < SLIM_MAPS; k++) {
         SlimSheet *x = &w.sheets.p[s];
         if (!x->has[k] || k == SLIM_SHADE) continue;
         Wears q = {.sheet = s, .map = (SlimMap)k, .levels = 1};
-        q.full[0] = slim_baked(m, &w.all, x, (SlimMap)k, want->threads, &notes);
+        q.full[0] = slim_baked(m, &w.all, x, (SlimMap)k, tiles, want->threads, &notes);
         // One and the same all over is a number.
         if (even(&q.full[0]) && (k == SLIM_WAYS || (k == SLIM_ORM && q.full[0].px.p[0] == 255))) {
             x->has[k] = false;
@@ -753,6 +788,7 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
         }
         PUSH(m, wears, q);
     }
+    if (mine) slim_tiles_gone(mine);
     if ((why = file_of(&w, &made, &wears, NULL, 0, &files[0]))) goto end;
     const size_t mesh = files[0].n, all = w.may.kb * 1024;
     const Packeds pics = packed_in(&w, &wears, all > mesh ? all - mesh : 0);
