@@ -113,12 +113,12 @@ static void weather(const Of *k, RLayers *v, double takes) {
     // Dust: settled on what faces up, rubbed thin in patches, run down the sides by rain.
     D3 dust = c(wet ? 0x8d8975 : 0x8f7f64);
     // A film and no pattern: thick on what lies flat and low down, where the wheels throw it, thin on the sides, and nowhere of a sudden.
-    RField lie = plus(k, plus(k, times(k, step(k, upward(), 0.05, 0.95), 0.52), times(k, both(k, under(k, k->mud * 0.6, k->mud * 3.2), step(k, upward(), 0.9, 0.3)), 0.46)), num(0.14));
+    RField lie = plus(k, plus(k, times(k, step(k, upward(), 0.20, 0.98), 0.46), times(k, both(k, under(k, k->mud * 0.5, k->mud * 2.4), step(k, upward(), 0.9, 0.3)), 0.44)), num(0.07));
     RField patch = plus(k, times(k, step(k, cloud(0.60 * w, 0.55, 0.5, s + 2), 0.20, 0.80), wreck ? 0.5 : 0.30), num(wreck ? 0.5 : 0.70));
     RField fine = plus(k, times(k, step(k, cloud(0.008 * w, 0.72, 0.2, s + 3), 0.18, 0.78), 0.24), num(0.76));
     RField lies = times(k, both(k, both(k, lie, patch), fine), takes);
     if (wet && !wreck) PUSH(k->mem, *v, one(k, dust, 0.9, 0., times(k, lies, 0.30)));
-    else PUSH(k->mem, *v, one(k, dust, 0.93, 0., times(k, lies, wreck ? 0.62 : 0.74)));
+    else PUSH(k->mem, *v, one(k, dust, 0.93, 0., times(k, lies, wreck ? 0.62 : 0.70)));
     RField side = step(k, upward(), 0.55, 0.05);
     PUSH(k->mem, *v, stain(k, to(dust, grey(0.5), 0.3), times(k, times(k, both(k, both(k, step(k, runs(0.011 * w, s + 4), 0.54, 0.86), side), step(k, cloud(0.5 * w, 0.55, 0.3, s + 12), 0.40, 0.75)), wreck ? 0.6 : 0.38), takes)));
     // Mud thrown up: solid at the foot, then splashes, then drops.
