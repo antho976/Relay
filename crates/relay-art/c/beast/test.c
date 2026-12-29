@@ -10,6 +10,8 @@
 // run: made 2 10 12
 // run: odd 1 5
 // run: fly 1 60
+// run: gape 6 0 6
+// run: gape 6 6 12
 // threads: made 4 4 6
 #include <stdio.h>
 #include <stdlib.h>
@@ -141,9 +143,35 @@ static void fly(int many) {
     mem_close(m);
     printf("%zu of %d flown, %016llx\n", good, many, (unsigned long long)sum);
 }
+/// A jaw that opens opens a mouth: no face of the skin goes half with it, or the lips were not parted there and it is a rag from one to the other.
+static void gape(unsigned threads, int from, int to) {
+    static const double OF[6][3] = {{1., 1., 36000.}, {0., 1., 36000.}, {1., 1., 6000.}, {0., .6, 14000.}, {0., 1.5, 60000.}, {.5, 1.2, 24000.}};     // fur, muzzle, tris
+    int bad = 0;
+    for (int k = from; k < to; k++) for (int i = 0; i < 6; i++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        RBeastRecipe r;
+        Human o;
+        const char *why = "";
+        if (!beast_of(beast_KINDS[k].name, &r)) exit(1);
+        r.fur = OF[i][0], r.muzzle = OF[i][1], r.tris = (uint32_t)OF[i][2];
+        PUSH(m, r.shapes, ((Text){"jaw_open", 8}));
+        if (!beast_make(m, &r, (HumanMores){0}, threads, &o, &why)) { printf("%s fur %g muzzle %g tris %u: %s\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, why); bad++; mem_close(m); continue; }
+        const HumanGroup *g = &AT(o.parts, 0);
+        const V3s by = AT(g->moves, 0).by;
+        float wide = 0.f, drawn = 0.f;
+        for (size_t v = 0; v < by.n; v++) wide = mostf(wide, len(AT(by, v)));
+        for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) { const uint32_t *v = AT(g->tris, t).v; drawn = mostf(drawn, len(sub(AT(by, v[e]), AT(by, v[(e + 1) % 3])))); }
+        if (drawn > .3f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
+        mem_close(m);
+    }
+    printf("%d mouths of %d torn\n", bad, 6 * (to - from));
+    if (bad) exit(1);
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     unsigned threads = (unsigned)atoi(a[2]);
+    if (!strcmp(a[1], "gape")) { gape(threads, atoi(a[3]), n > 4 ? atoi(a[4]) : 12); return 0; }
     if (!strcmp(a[1], "fly")) { fly(atoi(a[3])); return 0; }
     Mem own, *m = &own;
     mem_open(m);

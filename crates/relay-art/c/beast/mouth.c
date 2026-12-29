@@ -111,6 +111,12 @@ static void parted(Mem *m, Rind *s, const BeastHead *h, Flags *up, Flags *on, un
         for (int k = 0; k < 3; k++) for (uint32_t j = beside_of_edge(&b, v[k], v[(k + 1) % 3]); j != UINT32_MAX; j = AT(b.before, j)) if (AT(b.face, j) != t) other += AT(*up, AT(b.face, j)) ? 1 : -1;
         if (other) AT(*up, t) = other > 0;
     }
+    // Each side is one piece. The line runs along a flat snout's under side as it likes: what it cuts off there, or between itself and the
+    // middle, is not a lip. Left as it was, the two lips stayed one there, and it was drawn out into a rag as the jaw opened.
+    one_piece(s->tris, *up);
+    for (size_t t = 0; t < s->tris.n; t++) AT(*up, t) = !AT(*up, t);
+    one_piece(s->tris, *up);
+    for (size_t t = 0; t < s->tris.n; t++) AT(*up, t) = !AT(*up, t);
 }
 /// The points along the line between the lips, from the front to the corner. NULL, or why not.
 static const char *lips_line(Mem *m, const Rind *s, const BeastHead *h, Flags up, Flags on, Ids *out) {
@@ -133,30 +139,32 @@ static const char *lips_line(Mem *m, const Rind *s, const BeastHead *h, Flags up
         PUSH(m, AT(next, e.a), e.b);
         PUSH(m, AT(next, e.b), e.a);
     }
-    uint32_t first = UINT32_MAX, last;
+    uint32_t first = UINT32_MAX, last = UINT32_MAX;
     for (uint32_t v = 0; v < s->at.n; v++) {
         if (!AT(next, v).n || !(AT(s->at, v).c[0] < 1e-6f)) continue;
         if (first == UINT32_MAX || rank(along_head(h, s, v)) >= rank(along_head(h, s, first))) first = v;
     }
     if (first == UINT32_MAX) return "the lips' line does not meet the middle of the face";
-    // The shortest way along it to the place furthest back.
-    Ids from = {0}, todo = {0}, back = {0};
-    SIZED(m, from, s->at.n);
-    FILL(from, UINT32_MAX);
-    AT(from, first) = first;
-    PUSH(m, todo, first);
-    for (size_t i = 0; i < todo.n; i++) {
-        uint32_t v = AT(todo, i);
-        for (size_t k = 0; k < AT(next, v).n; k++) {
-            uint32_t w = AT(AT(next, v), k);
-            if (AT(from, w) == UINT32_MAX) { AT(from, w) = v; PUSH(m, todo, w); }
+    // The shortest way along it from the place furthest back to its other end: under a flat snout the line comes to the middle more than once.
+    Ids from = {0}, todo = {0};
+    for (int way = 0; way < 2; way++) {
+        const uint32_t begin = way ? last : first;
+        SIZED(m, from, s->at.n);
+        FILL(from, UINT32_MAX);
+        AT(from, begin) = begin;
+        todo.n = 0;
+        PUSH(m, todo, begin);
+        for (size_t i = 0; i < todo.n; i++) {
+            uint32_t v = AT(todo, i);
+            for (size_t k = 0; k < AT(next, v).n; k++) {
+                uint32_t w = AT(AT(next, v), k);
+                if (AT(from, w) == UINT32_MAX) { AT(from, w) = v; PUSH(m, todo, w); }
+            }
         }
+        if (way) { for (size_t i = todo.n; i-- > 0;) if (AT(s->at, AT(todo, i)).c[0] < 1e-6f) { first = AT(todo, i); break; } }
+        else for (uint32_t v = 0; v < s->at.n; v++) if (AT(from, v) != UINT32_MAX && (last == UINT32_MAX || rank(along_head(h, s, v)) < rank(along_head(h, s, last)))) last = v;
     }
-    last = UINT32_MAX;
-    for (uint32_t v = 0; v < s->at.n; v++) if (AT(from, v) != UINT32_MAX && (last == UINT32_MAX || rank(along_head(h, s, v)) < rank(along_head(h, s, last)))) last = v;
-    PUSH(m, back, last);
-    for (uint32_t v = last; AT(from, v) != v; v = AT(from, v)) PUSH(m, back, AT(from, v));
-    for (size_t i = back.n; i-- > 0;) PUSH(m, *out, AT(back, i));
+    for (uint32_t v = first; ; v = AT(from, v)) { PUSH(m, *out, v); if (AT(from, v) == v) break; }
     if (out->n < 8 || along_head(h, s, last) > beast_corner(h) + 0.1f)
         return rig_words(m, "the lips could not be parted: %zu places along them, the last %.2f of the head's length from its back", out->n, (double)along_head(h, s, last));
     return NULL;

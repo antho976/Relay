@@ -618,6 +618,85 @@ static void turn(Mem *m, Rind *r, bool last, Flags stay, unsigned threads) {
     }
 }
 
+/// Where two lips or two folds come within a cell of each other, the grid's skins of both are joined along an edge: four faces have it. There
+/// each gets an edge of its own, so that what is flesh stays with its flesh and the air goes between.
+static void unglue(Mem *m, Rind *r, unsigned threads) {
+    enum { MOST = 8 };
+    for (int round = 0, some = 1; some && round < 6; round++) {
+        Keyeds on = sides_of(m, r, threads);
+        Flags hot = {0};
+        SIZED(m, hot, r->tris.n);
+        FILL(hot, 0);
+        some = 0;
+        for (size_t i = 0, j; i < on.n; i = j) {
+            const uint64_t e = AT(on, i).key;
+            for (j = i + 1; j < on.n && AT(on, j).key == e; j++) {}
+            const size_t n = j - i;
+            if (n < 4 || n > MOST || n % 2) continue;
+            const uint32_t a = (uint32_t)(e >> 32), b = (uint32_t)e;
+            const V3 p = AT(r->at, a), way = unit(sub(AT(r->at, b), p));
+            struct { float turn; uint32_t face; bool along; } by[MOST];
+            V3 x = {{0}}, y = {{0}};
+            bool ok = true;
+            for (size_t k = 0; k < n; k++) {
+                const uint32_t f = AT(on, i + k).v, c = third(AT(r->tris, f), a, b);
+                ok = ok && !AT(hot, f) && c != UINT32_MAX;
+                if (!ok) break;
+                V3 d = sub(AT(r->at, c), p);
+                d = sub(d, mul(way, dot(d, way)));
+                if (!k) x = unit(d), y = cross(way, x);
+                const Tri t = AT(r->tris, f);
+                bool along = false;
+                for (int q = 0; q < 3; q++) along |= t.v[q] == a && t.v[(q + 1) % 3] == b;
+                const float turn = atan2f(dot(d, y), dot(d, x));
+                size_t at = k;
+                while (at > 0 && SPOT(by, at - 1).turn > turn) { SPOT(by, at) = SPOT(by, at - 1); at--; }
+                SPOT(by, at).turn = turn, SPOT(by, at).face = f, SPOT(by, at).along = along;
+            }
+            for (size_t k = 0; ok && k < n; k++) ok = SPOT(by, k).along != SPOT(by, (k + 1) % n).along;
+            if (!ok) continue;
+            // Flesh is between a face that goes back along the edge and the next one round it.
+            for (size_t k = 0; k < n; k++) if (!SPOT(by, k).along) {
+                const uint32_t mid = (uint32_t)r->at.n;
+                PUSH(m, r->at, lerp(AT(r->at, a), AT(r->at, b), 0.5f));
+                for (size_t q = 0; q < 2; q++) {
+                    const uint32_t f = SPOT(by, (k + q) % n).face, c = third(AT(r->tris, f), a, b), from = q ? a : b, to = q ? b : a;
+                    AT(r->tris, f) = (Tri){{from, mid, c}};
+                    PUSH(m, r->tris, (Tri){{mid, to, c}});
+                    AT(hot, f) = 1;
+                }
+            }
+            some = 1;
+        }
+    }
+    // A place where two sheets still meet in a point is one of each.
+    Fans f = fans(m, r);
+    const size_t many = r->at.n;
+    for (uint32_t v = 0; v < many; v++) {
+        const uint32_t from = AT(f.from, v), n = AT(f.from, v + 1) - from;
+        uint8_t of[64] = {0};
+        if (n < 2 || n > 64) continue;
+        uint8_t sheets = 0;
+        for (uint32_t i = 0; i < n; i++) if (!SPOT(of, i)) {
+            SPOT(of, i) = ++sheets;
+            for (bool more = true; more;) {
+                more = false;
+                for (uint32_t k = 0; k < n; k++) for (uint32_t q = 0; SPOT(of, k) == sheets && q < n; q++) if (!SPOT(of, q)) {
+                    const Tri s = AT(r->tris, AT(f.of, from + k)), t = AT(r->tris, AT(f.of, from + q));
+                    int same = 0;
+                    for (int w = 0; w < 3; w++) same += has(t, s.v[w]);
+                    if (same > 1) SPOT(of, q) = sheets, more = true;
+                }
+            }
+        }
+        for (uint8_t s = 2; s <= sheets; s++) {
+            const uint32_t own = (uint32_t)r->at.n;
+            PUSH(m, r->at, AT(r->at, v));
+            for (uint32_t i = 0; i < n; i++) if (SPOT(of, i) == s) { uint32_t *t = AT(r->tris, AT(f.of, from + i)).v; for (int k = 0; k < 3; k++) if (t[k] == v) t[k] = own; }
+        }
+    }
+}
+
 typedef struct { V3 c; float h; } Mid;
 LIST(Mid, Mids);
 typedef struct { const Rind *r; const FleshField *f; PlaceNumber size; Flags stay; bool quick, rough; Floats want; Fans fans; Mids mids; V3s out; } Relax;
@@ -679,6 +758,7 @@ void rind_even(Mem *to, Rind *r, const FleshField *f, PlaceNumber size, size_t r
     SIZED(m, o.tris, r->tris.n);
     for (size_t i = 0; i < r->tris.n; i++) AT(o.tris, i) = AT(r->tris, i);
     *r = o;
+    unglue(m, r, threads);
     for (size_t i = 0; i < rounds; i++) {
         Floats want = asked(m, r->at, size, threads);
         // While it is much too fine there is nothing to split.
