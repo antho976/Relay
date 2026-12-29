@@ -2,7 +2,7 @@
 #include "ask/look.h"
 #include "small/model.h"
 
-enum { MOST_CORNERS = 12000000, MOST_NODES = 65535, DEEP = 256 };
+enum { MOST_CORNERS = 12000000, MOST_NODES = 65535, MOST_MATS = 4096, DEEP = 256 };
 typedef struct { Mem *m; Tree *doc; const uint8_t *bin; size_t bin_n; const Tree *nodes, *meshes, *accessors, *views, *skins; const char *why; SlimModel *out; size_t held; } Taken;
 #define NO(r, ...) ((r)->why = jot_fmt((r)->m, __VA_ARGS__), false)
 
@@ -327,6 +327,7 @@ static bool read_all(Taken *r, const char *name) {
     const size_t nodes = many(r->nodes);
     Text by;
     if (nodes > MOST_NODES) return NO(r, "it has more than %d nodes", MOST_NODES);
+    if (many(mats) > MOST_MATS) return NO(r, "it has more than %d materials", MOST_MATS);
     o->ours = jot_word(jot_get(jot_get(r->doc, "asset"), "generator"), &by) && jot_starts(by, "relay-art");
     for (size_t i = 0; i < many(mats) && i < 4096; i++) PUSH(m, o->mats, mat_of(r, mats->p[i].is, jot_fmt(m, "Stuff%zu", i)));
     PUSH(m, o->mats, ((SlimMat){.name = "Plain", .color = {.8f, .8f, .8f, 1.f}, .rough = .7f, .bump = 1.f, .shade = 1.f}));

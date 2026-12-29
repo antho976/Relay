@@ -35,7 +35,8 @@ static void looked_at(const SlimModel *t, uint32_t mat, SlimCell *c, bool *any) 
         if (c->hi[a] - c->lo[a] < 1e-4f) c->hi[a] = c->lo[a] + 1e-4f;
     }
     c->whole = c->lo[0] == 0.f && c->lo[1] == 0.f && c->hi[0] == 1.f && c->hi[1] == 1.f;
-    c->metres = uv > 1e-12 ? sqrt(area / uv) : 1.;
+    // A picture less than a hair wide or wider than a land is a mistake of its UVs, and would be all of the sheet.
+    c->metres = uv > 1e-12 ? least(most(sqrt(area / uv), 1e-4), 1e4) : 1.;
 }
 static bool pictured(const SlimMat *a) { for (int k = 0; k < SLIM_MAPS; k++) if (a->map[k].p) return true; return false; }
 static uint32_t up(double x) { return (uint32_t)ceil(x / (double)ALIGN) * ALIGN; }
