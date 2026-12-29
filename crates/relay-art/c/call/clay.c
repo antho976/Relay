@@ -341,6 +341,52 @@ Val call_on_flap(CALL_ARGS) {
     common(&b, &c, &o, true, true);
     return BAD ? WRONG_ : put_in(&b, &c, &o);
 }
+// ---- where a body went that is melded in: far off it is lost, and no picture says so
+typedef struct { D3 lo, hi; bool any; } Taking;
+static void room_in(Taking *r, D3 p, double by) { for (size_t k = 0; k < 3; k++) { r->lo.c[k] = r->any ? least(r->lo.c[k], p.c[k] - by) : p.c[k] - by; r->hi.c[k] = r->any ? most(r->hi.c[k], p.c[k] + by) : p.c[k] + by; } r->any = true; }
+/// About how much room clay takes, by its places; false where that is not known before it is made.
+static bool room_of(Star *s, const RClay *c, const Xf *lies, int deep, Taking *out);
+static bool shape_room(Star *s, const RShape *of, const Xf *lies, int deep, Taking *out) {
+    const RShape *o = of; Xf on = *lies; D3 at[2];
+    while (o->is == SHAPE_SOLID && o->solid->is == SOLID_MOVED) { on = xf_after(&on, &o->solid->moved.xf); o = &o->solid->moved.of; }
+    if (o->is == SHAPE_SOLID && o->solid->is == SOLID_MODEL && o->solid->model->is == OP_CLAY) return deep < 4 && room_of(s, &o->solid->model->clay, &on, deep + 1, out);
+    // Others only where they are made in no time.
+    if (o->is == SHAPE_MESH) { for (size_t i = 0; i < o->mesh.positions.n; i++) { V3 p = xf_point(&on, o->mesh.positions.p[i]); room_in(out, d3((double)p.c[0], (double)p.c[1], (double)p.c[2]), 0.); } return out->any; }
+    if (o->is == SHAPE_SOLID || !store(s)->help->bounds || !store(s)->help->bounds(s, o, at)) return false;
+    for (int i = 0; i < 8; i++) { V3 p = xf_point(&on, v3((float)at[i & 1].c[0], (float)at[i >> 1 & 1].c[1], (float)at[i >> 2].c[2])); room_in(out, d3((double)p.c[0], (double)p.c[1], (double)p.c[2]), 0.); }
+    return true;
+}
+static bool room_of(Star *s, const RClay *c, const Xf *lies, int deep, Taking *out) {
+    const double by = cbrt(fabs(xf_size(lies)));
+    for (size_t i = 0; i < c->steps.n; i++) {
+        const RClayStep *o = &c->steps.p[i];
+        if (o->how) continue;
+        if (o->is == CLAY_IS_MELD) { for (size_t k = 0; k < o->of.n; k++) if (!shape_room(s, &o->of.p[k], lies, deep, out)) return false; }
+        else if (o->is <= CLAY_IS_FLAP) for (size_t k = 0; k < o->at.n; k++) {
+            const V3 p = xf_point(lies, v3((float)o->at.p[k].c[0], (float)o->at.p[k].c[1], (float)o->at.p[k].c[2]));
+            const double r = o->is == CLAY_IS_FLAP ? o->thick : most(o->by.p[k].c[0], o->is == CLAY_IS_BALL ? most(o->by.p[k].c[1], o->by.p[k].c[2]) : o->by.p[k].c[1]);
+            room_in(out, d3((double)p.c[0], (double)p.c[1], (double)p.c[2]), r * by);
+        }
+    }
+    return out->any;
+}
+static void apart(Star *s, const RClay *c, const RClayStep *o, bool at) {
+    Taking rest = {0}; const Xf none = xf_none();
+    if (!c->steps.n || o->how == 2 || !room_of(s, c, &none, 0, &rest)) return;
+    for (size_t i = 0; i < o->of.n; i++) {
+        Taking r = {0}; double off = 0.;
+        if (!shape_room(s, &o->of.p[i], &none, 0, &r)) continue;
+        for (size_t k = 0; k < 3; k++) { const double d = most(0., most(r.lo.c[k] - rest.hi.c[k], rest.lo.c[k] - r.hi.c[k])); off += d * d; }
+        off = sqrt(off);
+        if (off <= most(o->join.is ? o->join.v : 0., 0.01 * dlen(dsub(rest.hi, rest.lo)))) { room_in(&rest, r.lo, 0.); room_in(&rest, r.hi, 0.); continue; }
+        #define P(p) p.c[0], p.c[1], p.c[2]
+        ADD(store(s)->recipe.warnings, (RWarning){here(s), recipe_words(call_say(s, "meld() %s: the body lies %.3g m off all there is so far; it is from (%.3g, %.3g, %.3g) to (%.3g, %.3g, %.3g) m, the rest from (%.3g, %.3g, %.3g) to (%.3g, %.3g, %.3g)",
+            o->how ? "cuts nothing" : "touches nothing", off, P(r.lo), P(r.hi), P(rest.lo), P(rest.hi))),
+            recipe_words(c->seen && at ? "`at` is a place of this clay's picture, (x, y, depth) in its pixels; a place in metres: meld(body.move((x, y, z)))" : "`at` moves it")});
+        #undef P
+        return;
+    }
+}
 Val call_on_meld(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "meld", 1, "of", "at", "rot", "m", "join", "cut", "keep", "mark");
@@ -352,6 +398,7 @@ Val call_on_meld(CALL_ARGS) {
     if (flag(&b, "keep", false)) o.how = 2;
     if (BAD) return WRONG_;
     if (!recipe_same(recipe_way_Xf(), &xf, &none)) for (size_t i = 0; i < o.of.n; i++) o.of.p[i] = solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {o.of.p[i], xf}});
+    apart(s, &c, &o, has(&b, "at"));
     return done(s, &c, &o, 1);
 }
 // What is narrower than the points stand apart comes out as blocks, and nothing else would tell.
