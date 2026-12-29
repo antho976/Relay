@@ -356,7 +356,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     if (caged) cast_place(h, b, &cm);
     float wide = 0.f;
     o.neck.z = brute ? plane[1] : UP_NECK(caged ? cast_parting(b, &body, cm, &wide) : 0.42f);
-    if (!brute) o.neck.rise = 1.1f * easef((wide - 7.8f) / 2.f);
+    if (!brute) o.neck.rise = 0.9f * easef((wide - 7.8f) / 2.f);
     o.neck.drop = caged ? 0.f : drop;
     PlaceNumber cut = {at_neck, &o.neck};
     HeadCast *cast = NULL;

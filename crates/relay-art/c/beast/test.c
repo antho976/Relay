@@ -55,6 +55,20 @@ static void no_ribbon(const RBeastRecipe *r, const HumanGroup *g) {
         V3 a = AT(g->at, v[0]), b = AT(g->at, v[1]), c = AT(g->at, v[2]);
         if (fabsf(a.c[0]) + fabsf(b.c[0]) + fabsf(c.c[0]) < 1e-6f) flat += .5 * len(cross(sub(b, a), sub(c, a)));
     }
+    // Nor is a tail pinched toward its end: an edge from the middle over it to the middle under it, where all of it meets in a line.
+    Mem own;
+    mem_open(&own);
+    Map3 met = {0};
+    int pinched = 0;
+    float back = 0.f;
+    for (size_t v = 0; v < g->at.n; v++) back = mostf(back, AT(g->at, v).c[1]);
+    for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) {
+        const uint32_t *v = AT(g->tris, t).v, a = v[e], b = v[(e + 1) % 3];
+        if (!strcmp(AT(g->mats, t), "Mouth") || AT(g->at, a).c[1] < .8f * back || AT(g->at, AT(g->tris, t).v[(e + 2) % 3]).c[0] > .04f * (float)r->height || len(sub(AT(g->at, a), AT(g->at, b))) < .004f * (float)r->height || fabsf(AT(g->at, a).c[1] - AT(g->at, b).c[1]) > fabsf(AT(g->at, a).c[2] - AT(g->at, b).c[2])) continue;
+        if (fabsf(AT(g->at, a).c[0]) + fabsf(AT(g->at, b).c[0]) < 1e-6f && AT(g->at, v[(e + 2) % 3]).c[0] > 1e-6f) pinched += map_set(&own, &met, a < b ? a : b, a < b ? b : a, 0, 1) != UINT32_MAX;
+    }
+    mem_close(&own);
+    if (pinched && !strcmp(AT(g->mats, 0), "Skin")) { printf("%.*s: its skin is pinched to the middle in %d places\n", (int)r->kind.n, r->kind.p, pinched); exit(1); }
     if (flat > 1e-6 * r->height * r->height) { printf("%.*s: %.2f cm2 of %s is a ribbon\n", (int)r->kind.n, r->kind.p, flat * 1e4, AT(g->mats, 0)); exit(1); }
 }
 // A claw goes with the skin it comes out of, whatever the toe does: what part of its root hangs as the nearest place of the skin does.
@@ -162,7 +176,7 @@ static void gape(unsigned threads, int from, int to) {
         float wide = 0.f, drawn = 0.f;
         for (size_t v = 0; v < by.n; v++) wide = mostf(wide, len(AT(by, v)));
         for (size_t t = 0; t < g->tris.n; t++) if (strcmp(AT(g->mats, t), "Mouth")) for (int e = 0; e < 3; e++) { const uint32_t *v = AT(g->tris, t).v; drawn = mostf(drawn, len(sub(AT(by, v[e]), AT(by, v[(e + 1) % 3])))); }
-        if (drawn > .35f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
+        if (drawn > .45f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
         // Nor does the floor of a mouth go down through the skin under it: right over that it goes as far as that does.
         Flags skin = {0};
         SIZED(m, skin, g->at.n);

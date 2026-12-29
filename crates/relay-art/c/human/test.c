@@ -247,7 +247,7 @@ static void throats(unsigned threads) {
         for (size_t i = 0; i < 40; i++) if (SPOT(front, i) < 1.f && (SPOT(front, deep) > 1.f || SPOT(front, i) > SPOT(front, deep))) deep = i;
         float most_ = 0.f;
         for (size_t i = deep; i + 4 < 64; i++) if (SPOT(front, i + 4) < 1.f && SPOT(front, i) < 1.f) most_ = mostf(most_, SPOT(front, i) - SPOT(front, i + 4));
-        printf("a throat comes forward %.1f mm at most in 8 mm down\n", (double)most_ * 1e3);
+        printf("a throat comes forward %.2f mm at most in 8 mm down\n", (double)most_ * 1e3);
         if (most_ > 0.0065f) { puts("that is a fold"); exit(1); }
         mem_close(m);
     }

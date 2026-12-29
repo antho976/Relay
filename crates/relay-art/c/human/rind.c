@@ -504,14 +504,15 @@ static bool close_up(Mem *m, Rind *r, Floats want, Flags stay, unsigned threads)
             uint32_t v = k < ra.n ? AT(ra, k) : AT(rb, k - ra.n);
             ok = v == a || v == b || !(len(sub(AT(r->at, v), to)) > 1.36f * leastf(most_, AT(want, v)));
         }
+        // Nor may the skin go through from the middle over it to the middle under it, or it has its mirror's in its own place there: the thin
+        // end of a tail became a ribbon.
+        if (sa != sb) for (size_t k = 0, n = sa ? rb.n : ra.n; ok && k < n; k++) { uint32_t v = sa ? AT(rb, k) : AT(ra, k); ok = v == (sa ? a : b) || !mid_line(r, v) || among(sa ? ra : rb, v); }
         for (int side = 0; ok && side < 2; side++) for (uint32_t x = AT(c.first, side ? b : a); ok && x != UINT32_MAX; x = AT(c.next, x)) {
             Tri v = AT(r->tris, x / 3);
             if (has(v, a) && has(v, b)) continue;
             V3 was = normal(r, v), p[3];
             for (int k = 0; k < 3; k++) p[k] = v.v[k] == a || v.v[k] == b ? to : AT(r->at, v.v[k]);
             ok = dot(unit(was), unit(cross(sub(p[1], p[0]), sub(p[2], p[0])))) > 0.5f || len(was) < 1e-12f;
-            // Wholly in the middle it would have its mirror's in its own place: so the thin end of a tail became a ribbon.
-            ok = ok && !(fabsf(p[0].c[0]) < 1e-7f && fabsf(p[1].c[0]) < 1e-7f && fabsf(p[2].c[0]) < 1e-7f);
         }
         if (!ok) continue;
         AT(r->at, a) = to;
@@ -587,7 +588,7 @@ static void turn(Mem *m, Rind *r, bool last, Flags stay, unsigned threads) {
         uint32_t c = third(*one, a, b), d = third(*two, a, b);
         if (c == UINT32_MAX || d == UINT32_MAX || c == d) continue;
         Edge across = edge(c, d);
-        if (mid_line(r, c) && mid_line(r, d) && (mid_line(r, a) || mid_line(r, b))) continue;
+        if (mid_line(r, c) && mid_line(r, d)) continue;
         if (map_get(&known, across.v[0], across.v[1], 0) == 1) continue;
         // (x, y) as the first triangle has it.
         bool as = false;
@@ -618,10 +619,38 @@ static void turn(Mem *m, Rind *r, bool last, Flags stay, unsigned threads) {
     }
 }
 
-/// Where two lips or two folds come within a cell of each other, the grid's skins of both are joined along an edge: four faces have it. There
-/// each gets an edge of its own, so that what is flesh stays with its flesh and the air goes between.
-static void unglue(Mem *m, Rind *r, unsigned threads) {
+/// What the grid makes of things too thin for it or too near each other, put right before they are made even. Where two lips or two folds come
+/// within a cell of each other, the skins of both are joined along an edge: four faces have it. There each gets an edge of its own, so that what
+/// is flesh stays with its flesh and the air goes between.
+static void unglue(Mem *m, Rind *r, const FleshField *f, unsigned threads) {
     enum { MOST = 8 };
+    // Where a thing is hardly a cell across, as at the end of a tail, an edge goes from the middle over it to the middle under it: it is led
+    // round its side.
+    Keyeds all = sides_of(m, r, threads);
+    Flags cut = {0};
+    SIZED(m, cut, r->tris.n);
+    FILL(cut, 0);
+    for (size_t i = 0; i + 1 < all.n; i++) {
+        const uint64_t e = AT(all, i).key;
+        const uint32_t a = (uint32_t)(e >> 32), b = (uint32_t)e;
+        if ((i && AT(all, i - 1).key == e) || AT(all, i + 1).key != e || (i + 2 < all.n && AT(all, i + 2).key == e) || !mid_line(r, a) || !mid_line(r, b) || AT(cut, AT(all, i).v) || AT(cut, AT(all, i + 1).v)) continue;
+        const V3 p = AT(r->at, a), q = AT(r->at, b);
+        const float l = len(sub(p, q));
+        const V3 in = lerp(p, q, 0.5f), side = flesh_onto(f, v3(0.4f * l, in.c[1], in.c[2]), 0.05f * l, 0.5f * l, 4);
+        // Through the thick of it, that is, and its side right beside it: between two lips it goes through air, or along a skin.
+        if (!(flesh_at(f, in) < -0.3f * l) || !(side.c[0] > 0.2f * l) || !(hypotf(side.c[1] - in.c[1], side.c[2] - in.c[2]) < 0.25f * l)) continue;
+        const uint32_t mid = (uint32_t)r->at.n;
+        PUSH(m, r->at, side);
+        for (size_t k = 0; k < 2; k++) {
+            const uint32_t t = AT(all, i + k).v, c = third(AT(r->tris, t), a, b);
+            Tri one = AT(r->tris, t), two = one;
+            if (c == UINT32_MAX) continue;
+            for (int w = 0; w < 3; w++) { if (one.v[w] == b) one.v[w] = mid; if (two.v[w] == a) two.v[w] = mid; }
+            AT(r->tris, t) = one;
+            PUSH(m, r->tris, two);
+            AT(cut, t) = 1;
+        }
+    }
     for (int round = 0, some = 1; some && round < 6; round++) {
         Keyeds on = sides_of(m, r, threads);
         Flags hot = {0};
@@ -670,10 +699,10 @@ static void unglue(Mem *m, Rind *r, unsigned threads) {
         }
     }
     // A place where two sheets still meet in a point is one of each.
-    Fans f = fans(m, r);
+    Fans of_each = fans(m, r);
     const size_t many = r->at.n;
     for (uint32_t v = 0; v < many; v++) {
-        const uint32_t from = AT(f.from, v), n = AT(f.from, v + 1) - from;
+        const uint32_t from = AT(of_each.from, v), n = AT(of_each.from, v + 1) - from;
         uint8_t of[64] = {0};
         if (n < 2 || n > 64) continue;
         uint8_t sheets = 0;
@@ -682,7 +711,7 @@ static void unglue(Mem *m, Rind *r, unsigned threads) {
             for (bool more = true; more;) {
                 more = false;
                 for (uint32_t k = 0; k < n; k++) for (uint32_t q = 0; SPOT(of, k) == sheets && q < n; q++) if (!SPOT(of, q)) {
-                    const Tri s = AT(r->tris, AT(f.of, from + k)), t = AT(r->tris, AT(f.of, from + q));
+                    const Tri s = AT(r->tris, AT(of_each.of, from + k)), t = AT(r->tris, AT(of_each.of, from + q));
                     int same = 0;
                     for (int w = 0; w < 3; w++) same += has(t, s.v[w]);
                     if (same > 1) SPOT(of, q) = sheets, more = true;
@@ -692,7 +721,7 @@ static void unglue(Mem *m, Rind *r, unsigned threads) {
         for (uint8_t s = 2; s <= sheets; s++) {
             const uint32_t own = (uint32_t)r->at.n;
             PUSH(m, r->at, AT(r->at, v));
-            for (uint32_t i = 0; i < n; i++) if (SPOT(of, i) == s) { uint32_t *t = AT(r->tris, AT(f.of, from + i)).v; for (int k = 0; k < 3; k++) if (t[k] == v) t[k] = own; }
+            for (uint32_t i = 0; i < n; i++) if (SPOT(of, i) == s) { uint32_t *t = AT(r->tris, AT(of_each.of, from + i)).v; for (int k = 0; k < 3; k++) if (t[k] == v) t[k] = own; }
         }
     }
 }
@@ -758,7 +787,7 @@ void rind_even(Mem *to, Rind *r, const FleshField *f, PlaceNumber size, size_t r
     SIZED(m, o.tris, r->tris.n);
     for (size_t i = 0; i < r->tris.n; i++) AT(o.tris, i) = AT(r->tris, i);
     *r = o;
-    unglue(m, r, threads);
+    unglue(m, r, f, threads);
     for (size_t i = 0; i < rounds; i++) {
         Floats want = asked(m, r->at, size, threads);
         // While it is much too fine there is nothing to split.

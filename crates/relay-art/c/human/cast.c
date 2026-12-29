@@ -364,7 +364,7 @@ static void relax(const BustBase *b, V3s at, Floats is, int rounds, unsigned thr
     relax_by(b, at, much, 0.f, rounds, threads);
     mem_close(&own);
 }
-typedef struct { const Casting *j; V3s row; Floats much; } Throat;
+typedef struct { const Casting *j; V3s row; Floats much; bool nape; } Throat;
 static void throat_some(void *of, size_t a, size_t to) {
     Throat *t = of;
     const Casting *j = t->j;
@@ -372,7 +372,7 @@ static void throat_some(void *of, size_t a, size_t to) {
         V3 q = AT(j->fine, i);
         // A head that hangs before its shoulders has a nape laid by its own columns.
         float k = AT(j->is, i * 4 + 1), round = fabsf(round_it(j, q)), front = easef((1.25f - round) / 0.6f), far = FLT_MAX;
-        float on = j->n->has_axis ? front : 1.f, reach = 2.4f + 0.4f * front;
+        float on = t->nape ? 1.f - front : front, reach = t->nape ? 2.4f : 2.8f;
         if (on <= 0.f || k >= 0.999f || AT(j->is, i * 4 + 2) > 0.02f) { AT(t->much, i) = 0.f; continue; }
         if (k <= 0.05f) for (size_t e = 0; e < t->row.n; e++) { V3 d = sub(AT(t->row, e), q); far = leastf(far, dot(d, d)); }
         AT(t->much, i) = 0.6f * on * (k > 0.05f ? 1.f : easef((reach - sqrtf(far) / j->cm) / 2.f));
@@ -382,18 +382,19 @@ static void throat_some(void *of, size_t a, size_t to) {
 /// Under the chin a scan's skin goes in as far as its own neck was thin, and the body's throat stands before that: a fold and a step on every
 /// neck. From the floor of the mouth to the body's first row the throat is one drawn skin. So is the nape, from the skull down: a scan's is
 /// 6.5 cm high, and squeezed into two under a head that sits low it stood out over the shoulders in a rim that crossed itself.
-static void throat(const Casting *j, unsigned threads) {
+static void throat(const Casting *j, bool nape, unsigned threads) {
     Mem own;
     mem_open(&own);
-    Throat t = {.j = j};
-    float most_ = j->n->has_axis ? 1.4f : FLT_MAX;
+    Throat t = {.j = j, .nape = nape};
+    const float most_ = nape ? FLT_MAX : 1.4f;
     for (size_t i = 0; i < j->fine.n; i++) { float k = AT(j->is, i * 4 + 1); if (k > 0.05f && k < 0.30f && fabsf(round_it(j, AT(j->fine, i))) < most_) PUSH(&own, t.row, AT(j->fine, i)); }
     SIZED(&own, t.much, j->fine.n);
     share(j->fine.n, 256, threads, throat_some, &t);
     // Drawn by the way round, how far out and how high: drawn as it stands in the room it would go in round the neck as a film does.
-    // About the middle of its own neck: under a large head a thin one stands wholly before the middle of a usual one.
+    // The nape about the middle of its own neck: under a large head a thin one stands wholly before the middle of a usual one. About that, a
+    // stout man's throat would stand out under his chin.
     float ends[2] = {FLT_MAX, -FLT_MAX};
-    for (size_t i = 0; i < j->fine.n && !j->n->has_axis; i++) if (AT(j->is, i * 4 + 1) > 0.999f && AT(j->fine, i).c[0] == 0.f) { float y = AT(j->fine, i).c[1]; ends[0] = leastf(ends[0], y); ends[1] = mostf(ends[1], y); }
+    for (size_t i = 0; i < j->fine.n && nape; i++) if (AT(j->is, i * 4 + 1) > 0.999f && AT(j->fine, i).c[0] == 0.f) { float y = AT(j->fine, i).c[1]; ends[0] = leastf(ends[0], y); ends[1] = mostf(ends[1], y); }
     const float mid = ends[0] < ends[1] ? 0.5f * (ends[0] + ends[1]) : j->at.c[1] + 1.2f * j->cm;
     V3s by = {0};
     SIZED(&own, by, j->fine.n);
@@ -526,7 +527,8 @@ HeadCast cast_new(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, 
         j.fine = chin_fatten(m, c, j.fine, body, at, cm, heavy, threads);
         if (c->has_chains) relax(c, j.fine, j.is, 8, threads);
     }
-    if (c->has_chains) throat(&j, threads);
+    if (c->has_chains) throat(&j, false, threads);
+    if (c->has_chains && !j.n->has_axis) throat(&j, true, threads);
     HeadCast out = {.at = j.fine, .is = j.is, .lore = l, .base = c, .head = made, .cm = cm};
     faced(m, &out, whole_net(&own, &out));
     out.far = off(m, &out, cut, threads);
