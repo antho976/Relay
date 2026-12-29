@@ -9,6 +9,7 @@
 #include <strings.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 LIST(const char *, Parts);
@@ -126,17 +127,26 @@ bool folder_ours(Mem *m, const char *root, const char *rel, const char *key, con
     *why = ask_say(m, "%s is there already and is not one this call wrote: it would be written over. Say another out", rel);
     return false;
 }
-bool folder_hold(Mem *m, const char *root, const char *rel, int *held, const char **why) {
+bool folder_hold_while(Mem *m, const char *root, const char *rel, bool (*go_on)(void *of), void *of, int *held, const char **why) {
     const char *dir;
     *held = -1;
     if (!folder_make(m, root, rel, &dir, why)) return false;
     int f = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC), e = f < 0 ? errno : 0;
-    while (f >= 0 && flock(f, LOCK_EX) && (e = errno) == EINTR) e = 0;
-    // A drive that knows no locks (some of a network's) is written to as before.
+    // The first wait is of a millisecond, for most have it as long as a small file takes; an export may have it for a minute.
+    long wait = 1000000;
+    while (f >= 0 && flock(f, go_on ? LOCK_EX | LOCK_NB : LOCK_EX)) {
+        if (errno == EINTR) continue;
+        // A drive that knows no locks (some of a network's) is written to as before.
+        if (errno != EWOULDBLOCK) break;
+        if (!go_on(of)) { close(f); *why = NULL; return false; }
+        nanosleep(&(struct timespec){.tv_nsec = wait}, NULL);
+        if (wait < 50000000) wait *= 2;
+    }
     if (f < 0) { *why = ask_say(m, "%s: %s", rel, error(m, e)); return false; }
     *held = f;
     return true;
 }
+bool folder_hold(Mem *m, const char *root, const char *rel, int *held, const char **why) { return folder_hold_while(m, root, rel, NULL, NULL, held, why); }
 void folder_let(int held) { if (held >= 0) close(held); }
 
 Doc *folder_fail(Mem *m, const char *why) {

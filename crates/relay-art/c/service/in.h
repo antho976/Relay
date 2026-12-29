@@ -57,6 +57,10 @@ double duty_round2(double x);
 Tree *duty_span(Mem *m, const RSpan *at);
 bool duty_may_use(Mem *m, const char *root, const Tree *req);                // whether a session may write there
 const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n);
+/// One at a time for what is read, changed and written again: of the calls of a daemon by service_lock, of one with no daemon beside it (`--local`) by the
+/// folder `rel` lies in. Not to be asked for while such a folder is held. False with `wrong`: it was told to stop while it waited.
+bool duty_alone(Duty *a, int which, const char *rel, int *held);
+void duty_alone_done(Duty *a, int which, int held);
 void duty_names_kept(const char *dir);                                // the names that files have in a folder now are on the drive too
 
 // ---- made.c: recipes run and built for a call

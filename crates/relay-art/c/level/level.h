@@ -7,6 +7,7 @@
 //
 // Handed in: the assets as they were built. c/make's own way to them is made.h.
 #pragma once
+#include "paint/shelf.h"
 #include "place/out.h"
 #include "render/eye.h"
 #include "stuff/doc.h"
@@ -36,6 +37,7 @@ typedef struct {
     const WorldNeeds *world;
     unsigned threads;
     LevelKept *kept;                        // may be NULL
+    Shelf *shelf;                           // of those that took long, where `kept` is, for whatever process asks next; may be NULL
 } LevelNeeds;
 /// `placed`: everything in it where it stands or lies. `of`: what the place came to, but for its `placed`, which are in the first; its
 /// `said` goes on with what each fall came to.

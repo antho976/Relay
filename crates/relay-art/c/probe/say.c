@@ -43,9 +43,36 @@ static void into(ProbeSpot *a, const ProbeSpot *b) {
     a->much += b->much;
     a->many += b->many;
 }
+/// Those near none of the first groups: each goes to one that began near it, found by the cell it began in, for a hundred thousand of them are not held
+/// against each other. Not left out: how many places there are is told.
+static void scattered(Mem *m, const ProbeSpots *l, float reach, ProbeSpots *out) {
+    size_t room = 1;
+    const size_t first = out->n;
+    Ids head = {0}, after = {0};
+    V3s began = {0};
+    while (room < 2 * l->n) room *= 2;
+    SIZED(m, head, room);
+    FILL(head, PROBE_NONE);
+    for (size_t i = 0; i < l->n; i++) {
+        const ProbeSpot *s = &l->p[i];
+        Cell c = {{0}};
+        uint32_t at = PROBE_NONE;
+        for (int k = 0; k < 3 && reach > 0.f; k++) c.c[k] = whole(floor((double)(s->at.c[k] / reach)));
+        for (int64_t x = 0; x < 27 && reach > 0.f && at == PROBE_NONE; x++) {
+            const Cell by = {{c.c[0] + x % 3 - 1, c.c[1] + x / 3 % 3 - 1, c.c[2] + x / 9 - 1}};
+            for (uint32_t k = AT(head, mixed(by) & (room - 1)); k != PROBE_NONE && at == PROBE_NONE; k = AT(after, k)) if (len(sub(AT(began, k), s->at)) <= reach) at = k;
+        }
+        if (at != PROBE_NONE) { into(&AT(*out, first + at), s); continue; }
+        uint32_t *in = &AT(head, mixed(c) & (room - 1));
+        PUSH(m, after, *in);
+        *in = (uint32_t)began.n;
+        PUSH(m, began, s->at);
+        PUSH(m, *out, *s);
+    }
+}
 ProbeSpots probe_grouped(Mem *m, const ProbeSpots *l, float reach) {
     // First by cells, so that a hundred thousand bad faces cost what a few cells do; then those near each other.
-    ProbeSpots cells = {0}, out = {0};
+    ProbeSpots cells = {0}, out = {0}, rest = {0};
     Keyeds keyed = {0}, spare = {0};
     const float cell = mostf(reach * 0.3f, 1e-6f);
     for (size_t i = 0; i < l->n; i++) {
@@ -67,7 +94,9 @@ ProbeSpots probe_grouped(Mem *m, const ProbeSpots *l, float reach) {
         while (k < out.n && len(sub(out.p[k].at, s->at)) > reach) k++;
         if (k < out.n) into(&out.p[k], s);
         else if (out.n < SEEDS) PUSH(m, out, *s);
+        else PUSH(m, rest, *s);
     }
+    scattered(m, &rest, reach, &out);
     sorted(m, &out);
     return out;
 }

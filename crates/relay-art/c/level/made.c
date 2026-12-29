@@ -82,6 +82,6 @@ static void key(void *of, const RAssetRecipe *a, uint8_t out[32]) {
     mem_close(&own);
 }
 bool level_make(Mem *m, LevelMade *b, const RRecipe *r, LevelAll *out, LevelWrong *wrong) {
-    const LevelNeeds n = {.of = b, .built = built, .key = key, .world = &b->world, .threads = b->tool->threads, .kept = b->tool->levels};
+    const LevelNeeds n = {.of = b, .built = built, .key = key, .world = &b->world, .threads = b->tool->threads, .kept = b->tool->levels, .shelf = &b->tool->shelf};
     return level_of(m, r, &n, out, wrong);
 }

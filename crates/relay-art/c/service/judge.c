@@ -261,7 +261,10 @@ bool duty_brief(Duty *a, const char *rel, const Made *by, const Words *only, Fla
     Mem *m = a->m;
     Bytes b;
     JsonWrong w;
-    if (service_read(m, jot_fmt(m, "%s/art.brief.json", a->root), false, &b)) return true;
+    bool is;
+    const char *why = service_read_if(m, jot_fmt(m, "%s/art.brief.json", a->root), false, &b, &is);
+    if (!is) return true;
+    if (why) return WRONG(a, "art.brief.json: %s", why);
     const Tree *all = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
     if (!all || all->kind != JSON_OBJECT) return WRONG(a, "art.brief.json is not JSON as art_brief writes it: mend it by hand or take it from git");
     const Tree *of = jot_get(all, rel);

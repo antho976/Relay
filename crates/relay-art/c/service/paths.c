@@ -118,6 +118,12 @@ const char *service_read(Mem *m, const char *path, bool text, Bytes *out) {
     }
     return text ? NULL : probe_whole(m, path, out);
 }
+const char *service_read_if(Mem *m, const char *path, bool text, Bytes *out, bool *is) {
+    struct stat s;
+    *out = (Bytes){0};
+    *is = !(stat(path, &s) && (errno == ENOENT || errno == ENOTDIR));
+    return *is ? service_read(m, path, text, out) : NULL;
+}
 const char *service_folder(Mem *m, const char *path) {
     struct stat s;
     // As std has it: the folder itself first, and what it lies in only where that is not there.
@@ -173,9 +179,10 @@ const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
     duty_names_kept(cut ? cut > path ? jot_word_of(m, (Text){path, (size_t)(cut - path)}) : "/" : ".");
     return NULL;
 }
-/// The program that was writing a file of this name; 0: it is no such name. `X.tmp<pid>-<n>` and `.X.<pid>-<n>.tmp` are of here, `X.part-<pid>-<n>` of file/save.c.
+/// The program that was writing a file of this name; 0: it is no such name. `X.tmp<pid>-<n>` and `.X.<pid>-<n>.tmp` are of here, `X.part-<pid>-<n>` of file/save.c, `model.part-<pid>-<n>.glb` of adopt.c.
 static long writer_of(const char *name) {
     const char *at = NULL, *end = name + strlen(name);
+    if (!strncmp(name, "model.part-", 11) && !strcmp(end - 4, ".glb")) end -= 4;
     for (const char *p = name; (p = strstr(p, ".tmp")); p++) if (p[4]) at = p + 4;
     if (!at) for (const char *p = name; (p = strstr(p, ".part-")); p++) at = p + 6;
     if (!at && name[0] == '.' && end - name > 5 && !strcmp(end - 4, ".tmp")) { end -= 4; at = end; while (at > name && at[-1] != '.') at--; }

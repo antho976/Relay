@@ -15,6 +15,7 @@ typedef struct MakeTool MakeTool;
 /// What is kept from one recipe to the next. One recipe at a time.
 MakeTool *make_open(const MakeSet *set);
 void make_close(MakeTool *t);
+void make_worth(MakeTool *t, double ms);      // what took so long lies on the shelf from now on: for a test of what lies there
 /// What the calls of a recipe are answered with (call/call.h), for a test that reads recipes and makes nothing.
 void *make_helped(MakeTool *t);
 

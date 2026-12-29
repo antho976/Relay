@@ -5,6 +5,7 @@
 #include "service/daemon.h"
 #include "service/in.h"
 #include "gpu/gpu.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <link.h>
@@ -116,6 +117,21 @@ typedef struct {
     int file;
     Service *s;                             // NULL: an MCP server's
 } Post;
+/// What it has started and is at work still, a project's generator above all: each has a group of its own, so whoever ends this one does not end those.
+static void children_end(void) {
+    char path[330], child[24];
+    DIR *d = opendir("/proc/self/task");
+    for (const struct dirent *e; d && (e = readdir(d));) {
+        snprintf(path, sizeof path, "/proc/self/task/%s/children", e->d_name);
+        FILE *f = e->d_name[0] == '.' ? NULL : fopen(path, "rb");
+        while (f && fscanf(f, "%23s", child) == 1) {
+            const pid_t p = (pid_t)strtol(child, NULL, 10);
+            if (p > 1 && kill(-p, SIGKILL)) kill(p, SIGKILL);
+        }
+        if (f) fclose(f);
+    }
+    if (d) closedir(d);
+}
 /// Hears what is asked while the ask before is still at work: that nobody waits for it, above all, and that nobody is there any more.
 static void *hears(void *of) {
     Post *in = of;
@@ -128,7 +144,7 @@ static void *hears(void *of) {
         const int k = guard_hear(LINE, &m, &h, t, &file);
         mem_close(&m);
         // What the graphics card is at has to end first: its programs go with this one.
-        if (k != 1) { if (in->s) service_nobody(in->s, true); gpu_rest(); _exit(0); }
+        if (k != 1) { if (in->s) service_nobody(in->s, true); children_end(); gpu_rest(); _exit(0); }
         if (h.kind == GUARD_LEAVE) {
             if (in->s) service_nobody(in->s, true);
             if (gpu_open()) guard_send(LINE, &(GuardHead){.kind = GUARD_CARD}, NULL, -1);
@@ -145,7 +161,7 @@ static void *hears(void *of) {
         pthread_mutex_unlock(&in->lock);
     }
 }
-/// The next one. What the last ones used goes back to the machine once nothing is asked for a while, and once more after a longer one.
+/// The next one. What the last ones used goes back to the machine once nothing is asked for a while, and after a longer one what is held for the next too.
 static int next_of(Post *in, GuardHead *h) {
     static const int PAUSES[] = {3, 100};
     pthread_mutex_lock(&in->lock);
@@ -156,7 +172,7 @@ static int next_of(Post *in, GuardHead *h) {
         until.tv_sec += PAUSES[i];
         int e = 0;
         while (!in->has && e != ETIMEDOUT) e = pthread_cond_timedwait(&in->more, &in->lock, &until);
-        if (!in->has) { mem_rest(); malloc_trim(0); }
+        if (!in->has) { if (i && in->s) service_light(in->s, true); else { mem_rest(); malloc_trim(0); } }
     }
     in->has = false;
     *h = in->h;
@@ -245,6 +261,7 @@ static void calls(Post *in, const char *shelf) {
         }
         close(file);
         mem_close(&m);
+        service_light(in->s, false);
     }
 }
 static void lines(Post *in, const char *root) {

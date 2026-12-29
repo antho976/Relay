@@ -3,10 +3,12 @@
 //   test planted        each fault, and the sound one
 //   test again          what a second reader found
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
+//   test places <n>     n places apart, all of which are told of
 //   test race <n>       the same on n threads
 // run: planted
 // run: again
 // run: spoilt 60
+// run: places 5000
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -366,12 +368,30 @@ static void spoilt(uint32_t many, unsigned threads) {
     }
     printf("%u of %u spoilt files were read all the same\n", read_, many);
 }
+/// Places apart and close by: each is in some group, however many there are.
+static void places(uint32_t many) {
+    Mem own, *m = &own;
+    mem_open(m);
+    ProbeSpots l = {0};
+    // Two beside each other at each place of a grid, a metre from the next; the last ones in no order.
+    for (uint32_t i = 0; i < many; i++) { const uint32_t k = i * 7919 % many; for (int two = 0; two < 2; two++) PUSH(m, l, ((ProbeSpot){v3((float)(k % 40) + (float)two * .02f, (float)(k / 40 % 40), (float)(k / 1600)), 1.f, 1, 0, NULL})); }
+    for (int k = 0; k < 2; k++) {
+        const ProbeSpots g = probe_grouped(m, &l, k ? .1f : 0.f);
+        size_t all = 0;
+        for (size_t i = 0; i < g.n; i++) { all += g.p[i].many; if (k) hold(g.p[i].many == 2, "a group is not of the two beside each other"); }
+        hold(g.n == (size_t)many * (k ? 1 : 2), "there are more places, or fewer, than were put");
+        hold(all == 2 * (size_t)many, "some of what was found is in no group");
+        if (bad) { printf("%zu groups with %zu of %u in them\n", g.n, all, 2 * many); break; }
+    }
+    mem_close(m);
+}
 int main(int argc, char **argv) {
     const char *how = argc > 1 ? argv[1] : "planted";
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
     if (!strcmp(how, "planted")) planted(4);
     else if (!strcmp(how, "again")) again(4);
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
+    else if (!strcmp(how, "places")) places(n);
     else if (!strcmp(how, "race")) planted(n);
     else return 2;
     if (bad) printf("%u wrong\n", bad); else printf("all as it was put\n");

@@ -165,12 +165,15 @@ Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, co
     const Tree *before = none;
     Bytes b;
     JsonWrong w;
-    // Two exports of one daemon at once: the second reads what the first wrote.
-    service_lock(a->s, SERVICE_RECORDS);
-    if (!service_read(m, path, false, &b)) {
-        const Tree *v = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
+    // Two exports at once: the second reads what the first wrote.
+    int held;
+    bool is;
+    if (!duty_alone(a, SERVICE_RECORDS, RECORD, &held)) return NULL;
+    why = service_read_if(m, path, false, &b, &is);
+    if (is) {
+        const Tree *v = why ? NULL : jot_read(m, (Text){(const char *)b.p, b.n}, &w);
         // One that cannot be read holds the reasons somebody gave: it is not written over.
-        if (!v || v->kind != JSON_OBJECT) { service_unlock(a->s, SERVICE_RECORDS); return WRONG(a, "%s cannot be read any more, so nothing is written over it: mend it by hand, or move it away to begin a new one", RECORD); }
+        if (!v || v->kind != JSON_OBJECT) { duty_alone_done(a, SERVICE_RECORDS, held); return WRONG(a, "%s cannot be read any more, so nothing is written over it: mend it by hand, or move it away to begin a new one", RECORD); }
         if (jot_get(v, "accepted")->kind == JSON_LIST) before = jot_get(v, "accepted");
     }
     for (size_t i = 0; i < now->taken.n; i++) { Tree *e = entry(m, &now->taken.p[i]); jot_set(m, e, "recipe", jot_words(m, jot_t(recipe))); jot_push(m, fresh, e); }
@@ -188,6 +191,6 @@ Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, co
         if (!all->n) { if (unlink(path)) why = service_os(m, errno); }
         else { Tree *v = jot_object(m); jot_set(m, v, "accepted", all); Text t = jot_text(m, v, true); why = service_write(m, path, t.p, t.n); }
     }
-    service_unlock(a->s, SERVICE_RECORDS);
+    duty_alone_done(a, SERVICE_RECORDS, held);
     return why ? WRONG(a, "%s: %s", RECORD, why) : passes;
 }

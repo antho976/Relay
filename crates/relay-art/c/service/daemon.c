@@ -5,9 +5,11 @@
 #include "paint/shelf.h"
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <malloc.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -121,6 +123,7 @@ struct Server {
     double idle, started;
     uint64_t last;                          // the second of the last call
     unsigned busy;
+    int only;                               // locked while the socket is its own; -1: it is no more
     pthread_attr_t apart;
 };
 static uint64_t second(const Server *v) { double s = service_clock() - v->started; return s > 0. ? (uint64_t)s : 0; }
@@ -149,7 +152,13 @@ static void farewell(void *of, int fd, const Tree *t) {
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &(struct timeval){.tv_usec = 100000}, sizeof(struct timeval));
     say(fd, t);
 }
-/// Ends the program, whatever its other threads are in the middle of.
+/// Nobody finds it any more. The socket goes once and before the lock does: from then on another may serve at the same place, and that one's is left alone.
+static void unfound(Server *v) {
+    pthread_mutex_lock(&v->lock);
+    if (v->only >= 0) { unlink(v->socket); close(v->only); }
+    v->only = -1;
+    pthread_mutex_unlock(&v->lock);
+}
 /// What programs that have ended left half written there.
 static void halves(const char *dir) {
     if (!dir) return;
@@ -158,6 +167,7 @@ static void halves(const char *dir) {
     service_swept(&m, dir, 2, 0);
     mem_close(&m);
 }
+/// Ends the program, whatever its other threads are in the middle of.
 static _Noreturn void quit(Server *v) { service_over(v->s, farewell, v); guard_end(v->g); halves(v->keeps); _exit(0); }
 
 static const char *text_of(Mem *m, const Tree *t, const char *key) { Text x; return jot_word(jot_get(t, key), &x) ? jot_word_of(m, x) : NULL; }
@@ -183,8 +193,8 @@ static Tree *stop(Server *v, Mem *m, const GuardSaid *asked, int fd) {
         return a;
     }
     service_because(v->s, jot_fmt(m, "`relay-art stop%s` was called in %s", force ? " force=true" : "", *root ? root : "a folder it did not name"));
-    // Nobody finds it any more, and then it ends, whatever is still being made.
-    unlink(v->socket);
+    // And then it ends, whatever is still being made.
+    unfound(v);
     Tree *a = jot_object(m);
     jot_set(m, a, "ok", jot_bool(m, true));
     jot_set(m, a, "stopping", jot_bool(m, true));
@@ -264,7 +274,7 @@ static void *watch(void *of) {
             given = at;
             if (quiet >= 100) late = at;
         }
-        if (none && ((double)quiet >= v->idle || service_is_stale(v->s) || service_leaving(v->s))) { unlink(v->socket); quit(v); }
+        if (none && ((double)quiet >= v->idle || service_is_stale(v->s) || service_leaving(v->s))) { unfound(v); quit(v); }
     }
 }
 static void *told_to_end(void *of) {
@@ -275,7 +285,7 @@ static void *told_to_end(void *of) {
     sigaddset(&set, SIGTERM);
     while (sigwait(&set, &which)) { }
     service_because(v->s, "the machine told the daemon to end (SIGTERM: a kill, a time limit, or the end of the session it runs in)");
-    unlink(v->socket);
+    unfound(v);
     quit(v);
 }
 static void *trims(void *of) {
@@ -288,26 +298,30 @@ static void *trims(void *of) {
 const char *serve_start(Mem *m, const ServeSet *set) {
     struct sockaddr_un at = {.sun_family = AF_UNIX};
     const char *cut = strrchr(set->socket, '/'), *why;
-    if (!access(set->socket, F_OK)) {
-        if (client_any(set->socket)) return jot_fmt(m, "relay-art is already serving at %s", set->socket);
-        if (unlink(set->socket)) return service_os(m, errno);
-    }
     if (cut && cut > set->socket && (why = service_folder(m, jot_word_of(m, (Text){set->socket, (size_t)(cut - set->socket)})))) return why;
     if (strlen(set->socket) >= sizeof at.sun_path) return "path must be shorter than SUN_LEN";
+    // Two that are started at once both find nobody there, and the second took the first one's socket away under it. A lock tells, and goes with whoever has it.
+    const int only = open(jot_fmt(m, "%s.lock", set->socket), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (only < 0) return service_os(m, errno);
+    if (flock(only, LOCK_EX | LOCK_NB) && errno == EWOULDBLOCK) { close(only); return jot_fmt(m, "relay-art is already serving at %s", set->socket); }
+    if (!access(set->socket, F_OK)) {
+        if (client_any(set->socket)) { close(only); return jot_fmt(m, "relay-art is already serving at %s", set->socket); }
+        if (unlink(set->socket)) { const int e = errno; close(only); return service_os(m, e); }
+    }
     copy(at.sun_path, set->socket, strlen(set->socket));
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return service_os(m, errno);
+    if (fd < 0) { const int e = errno; close(only); return service_os(m, e); }
     // Nobody else's from its first moment on.
     mode_t mask = umask(0177);
     int bad = bind(fd, (struct sockaddr *)&at, sizeof at), e = errno;
     umask(mask);
-    if (bad || chmod(set->socket, 0600) || listen(fd, 128)) { if (!bad) e = errno; close(fd); if (!bad) unlink(set->socket); return service_os(m, e); }
+    if (bad || chmod(set->socket, 0600) || listen(fd, 128)) { if (!bad) e = errno; close(fd); if (!bad) unlink(set->socket); close(only); return service_os(m, e); }
     // A line, and what each process has, takes some files.
     struct rlimit files;
     if (!getrlimit(RLIMIT_NOFILE, &files) && files.rlim_cur < files.rlim_max) { files.rlim_cur = files.rlim_max; setrlimit(RLIMIT_NOFILE, &files); }
     size_t cap = 0;
     Server *v = mem_grow(m, NULL, &cap, 1, sizeof *v);
-    *v = (Server){.socket = set->socket, .keeps = set->shelf, .idle = set->idle, .started = service_clock()};
+    *v = (Server){.socket = set->socket, .keeps = set->shelf, .idle = set->idle, .started = service_clock(), .only = only};
     mem_open(&v->m);
     char exe[4096];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe);

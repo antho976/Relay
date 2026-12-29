@@ -4,15 +4,19 @@
 //   test spoilt <n>   n of them with some of their numbers and words changed: refused with a reason, or laid
 //   test pins <n>     n cameras and lines, some of them of odd numbers
 //   test round        a clip with things about it and one that is carried
+//   test kept 1       each laid by one tool lies on the disk for the next, which builds nothing for it and has the same; one that is spoilt is laid again
 //   test race <n>     n threads that lay them at once with one tool
 // run: all
 // run: spoilt 40
 // run: pins 60
 // run: round
+// run: kept 1
 // threads: race 3
+#include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 // Three small functions have the same names in render/ and in rig/: here, and only here, both stand together.
 #define to_radians picture_radians
 #define to_degrees picture_degrees
@@ -220,6 +224,75 @@ static void around(void) {
     mem_close(&m);
     printf("two things, one carried, %llx\n", (unsigned long long)h);
 }
+/// Everything a level is, and how many assets were asked for to lay it.
+static bool counted_(void *of, Mem *m, const RAssetRecipe *a, LevelBuilt *out) { (void)m; (void)a; (void)out; ++*(size_t *)of; return false; }
+static uint64_t all_of(MakeTool *t, const char *text, size_t *asked) {
+    Mem m;
+    mem_open(&m);
+    AskWrong not_read = {0};
+    LevelWrong wrong = {0};
+    LevelAll l;
+    const RRecipe *read;
+    const AskMaker maker = ask_maker(t);
+    if (!maker.recipe(maker.of, &m, "maps/old mill.star", text, strlen(text), &read, &not_read)) SAY("%s\n", not_read.message);
+    LevelMade *b = level_made(&m, t, NULL, read, &wrong);
+    *asked = 0;
+    if (b) level_from(b, counted_, asked);
+    if (!b || !level_make(&m, b, read, &l, &wrong)) SAY("%.*s\n", (int)wrong.message.n, wrong.message.p);
+    const PlaceLaid *p = &l.of;
+    const Text placed = recipe_debug(&m, recipe_way_RPlaceds(), &l.placed);
+    uint64_t h = more(7, placed.p, placed.n);
+    for (size_t i = 0; i < p->strewn.n; i++) { h = more(h, p->strewn.p[i].mesh.p, p->strewn.p[i].mesh.n); h = more(h, p->strewn.p[i].twins.p, p->strewn.p[i].twins.n * sizeof *p->strewn.p[i].twins.p); }
+    for (size_t i = 0; i < p->said.n; i++) h = more(h, p->said.p[i].p, p->said.p[i].n);
+    h = more(h, p->spray.p, p->spray.n * sizeof *p->spray.p);
+    h = more(h, (const double[]){p->seen, p->eye.c[0], p->eye.c[1], p->eye.c[2], p->look.c[0], p->look.c[1], p->look.c[2], p->lens, p->sun.is, (double)p->sun.v[0], (double)p->sun.v[1], p->open.is, (double)p->open.v[0], (double)p->open.v[1]}, 14 * sizeof(double));
+    level_made_done(b);
+    mem_close(&m);
+    return h;
+}
+static void kept(void) {
+    char dir[] = "/tmp/art-level-XXXXXX", at[4096];
+    size_t asked, files = 0;
+    if (!mkdtemp(dir)) SAY("no folder\n");
+    MakeTool *plain = make_open(&(MakeSet){.threads = 2});
+    // Each round is another program, for all it knows; before the last what lies there is spoilt.
+    uint64_t is[4];
+    for (int k = 0; k < 4; k++) is[k] = all_of(plain, SAID[k], &asked);
+    make_close(plain);
+    for (int round_ = 0; round_ < 3; round_++) {
+        MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = dir});
+        make_worth(t, 0.);
+        for (int k = 0; k < 3; k++) {
+            if (all_of(t, SAID[k], &asked) != is[k]) SAY("recipe %d is another in round %d\n", k, round_);
+            if ((asked == 0) != (round_ == 1)) SAY("recipe %d in round %d: %zu assets are asked for\n", k, round_, asked);
+        }
+        make_close(t);
+        snprintf(at, sizeof at, "%s/level", dir);
+        DIR *d = opendir(at);
+        for (const struct dirent *e; round_ == 1 && d && (e = readdir(d));) {
+            snprintf(at, sizeof at, "%s/level/%s", dir, e->d_name);
+            FILE *f = e->d_name[0] == '.' ? NULL : fopen(at, "r+b");
+            if (!f) continue;
+            fseek(f, 40, SEEK_SET);
+            fputc(200, f);
+            fclose(f);
+            files++;
+        }
+        if (d) closedir(d);
+    }
+    if (files != 3) SAY("%zu levels lie there\n", files);
+    static const char *const KINDS[] = {"level", "asset", "size", "sculpted", "land"};
+    for (size_t k = 0; k < sizeof KINDS / sizeof *KINDS; k++) {
+        snprintf(at, sizeof at, "%s/%s", dir, KINDS[k]);
+        DIR *d = opendir(at);
+        for (const struct dirent *e; d && (e = readdir(d));) { snprintf(at, sizeof at, "%s/%s/%s", dir, KINDS[k], e->d_name); unlink(at); }
+        if (d) closedir(d);
+        snprintf(at, sizeof at, "%s/%s", dir, KINDS[k]);
+        rmdir(at);
+    }
+    if (rmdir(dir)) SAY("something else lies in %s\n", dir);
+    printf("3 levels, laid once\n");
+}
 static MakeTool *SHARED;
 static void *racing(void *out) { uint64_t *h = out; for (int i = 0; i < 4; i++) h[i] = lain(SHARED, SAID[i], false).h; return NULL; }
 static void race(int n) {
@@ -241,6 +314,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(how, "pins")) pins(n);
     else if (!strcmp(how, "round")) around();
     else if (!strcmp(how, "race")) race(n);
-    else SAY("all, spoilt, pins, round or race\n");
+    else if (!strcmp(how, "kept")) kept();
+    else SAY("all, spoilt, pins, round, kept or race\n");
     return 0;
 }

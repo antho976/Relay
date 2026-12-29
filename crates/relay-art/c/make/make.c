@@ -24,6 +24,7 @@ MakeTool *make_open(const MakeSet *set) {
     stead_help(&t->help);
     return t;
 }
+void make_worth(MakeTool *t, double ms) { t->shelf.worth = ms; }
 void make_close(MakeTool *t) {
     make_turns_done(&t->turns);
     wild_forget(&t->grown);

@@ -24,6 +24,14 @@ static Built *built(Duty *a, const Probed *g, const char *name, const Flags *par
     V3s at = {0};
     Ids to = {0};
     Data mat = {.kind = OF_U32, .u32 = {0}}, part = {.kind = OF_U32, .u32 = {0}};
+    // Only the stuffs that are worn: a file may hold more, which cost nothing. A face counts in these, and one without any past the last.
+    Ids slot = {0};
+    for (size_t i = 0; i < f->mats.n; i++) {
+        bool worn = false;
+        for (size_t k = 0; k < f->parts.n; k++) worn |= f->parts.p[k].mat == i && (!parts || AT(*parts, k));
+        PUSH(m, slot, worn ? (uint32_t)o->mats.n : PROBE_NONE);
+        if (worn) PUSH(m, o->mats, f->mats.p[i].name);
+    }
     SIZED(m, to, f->at.n);
     FILL(to, PROBE_NONE);
     for (size_t i = 0; i < f->parts.n; i++) {
@@ -36,14 +44,12 @@ static Built *built(Duty *a, const Probed *g, const char *name, const Flags *par
                 x.v[k] = to.p[v];
             }
             PUSH(m, tris, x);
-            PUSH(m, mat.u32, f->parts.p[i].mat < f->mats.n ? f->parts.p[i].mat : (uint32_t)f->mats.n);
+            PUSH(m, mat.u32, f->parts.p[i].mat < f->mats.n ? slot.p[f->parts.p[i].mat] : (uint32_t)o->mats.n);
             PUSH(m, part.u32, (uint32_t)i);
         }
     }
     o->mesh = mesh_of_tris(m, at, tris);
     if (!mesh_set(m, &o->mesh, "mat", BY_FACE, &mat) || !mesh_set(m, &o->mesh, "part", BY_FACE, &part)) give_up("a triangle without its stuff");
-    // Only those that are worn: a file may hold more, which cost nothing.
-    for (size_t i = 0; i < f->mats.n; i++) { bool worn = false; for (size_t k = 0; k < f->parts.n; k++) worn |= f->parts.p[k].mat == i; if (worn) PUSH(m, o->mats, f->mats.p[i].name); }
     for (size_t i = 0; i < f->hulls.n; i++) PUSH(m, o->collision, f->hulls.p[i]);
     return o;
 }

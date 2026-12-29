@@ -4,6 +4,7 @@
 // for the Rust keeps its body, its clips and what swings each by itself.
 #include "service/body.h"
 #include "groom/maps.h"
+#include "view/folder.h"
 #include <dirent.h>
 
 /// What was made in a call, until it is over.
@@ -24,6 +25,13 @@ void duty_over(Duty *a) {
     mem_close(&k->own);
     a->more = NULL;
 }
+bool duty_alone(Duty *a, int which, const char *rel, int *held) {
+    const char *why;
+    if (!folder_hold_while(a->m, a->root, rel, duty_goes_on, a, held, &why)) return WRONG(a, "%s", why ? why : "it was stopped");
+    service_lock(a->s, which);
+    return true;
+}
+void duty_alone_done(Duty *a, int which, int held) { service_unlock(a->s, which); folder_let(held); }
 FigureCall *duty_figures(Duty *a) { return &more(a)->call; }
 
 // ---- figures

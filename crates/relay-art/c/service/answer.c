@@ -69,6 +69,23 @@ static void give(Service *s, MakeTool *t, unsigned threads) {
     pthread_mutex_unlock(&s->lock);
     if (old) make_close(old);
 }
+/// What the tools nobody works with hold of paintings, baked models and lands, a gigabyte of it: another finds it on the shelf.
+static void tools_down(Service *s) {
+    MakeTool *old[IDLE_TOOLS];
+    pthread_mutex_lock(&s->lock);
+    for (size_t i = 0; i < IDLE_TOOLS; i++) { old[i] = s->idle[i].t; s->idle[i].t = NULL; }
+    pthread_mutex_unlock(&s->lock);
+    for (size_t i = 0; i < IDLE_TOOLS; i++) if (old[i]) make_close(old[i]);
+}
+static void to_the_machine(void) { mem_rest(); malloc_trim(0); }
+void service_light(Service *s, bool all) {
+    // With no shelf it would all have to be made again.
+    if (!s->shelf) { if (all) to_the_machine(); return; }
+    if (all) { tools_down(s); kept_down(s, SIZE_MAX, false); }
+    else if (service_resident_of(getpid()) <= HELD_MOST) return;
+    to_the_machine();
+    if (!all && service_resident_of(getpid()) > HELD_MOST) { tools_down(s); to_the_machine(); }
+}
 
 static Tree *stats(Service *s, Mem *m) {
     Tree *v = jot_object(m), *kept = jot_object(m), *parts = jot_object(m), *assets = jot_object(m);

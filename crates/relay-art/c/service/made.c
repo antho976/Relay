@@ -101,8 +101,12 @@ void kept_put(Service *s, const uint8_t key[32], const Bytes *b) {
 bool duty_config(Duty *a, CheckConfig *out) {
     Bytes text;
     *out = check_plain();
-    if (service_read(a->m, jot_fmt(a->m, "%s/art.toml", a->root), true, &text)) return true;
-    const char *why = check_config(a->m, (Text){(const char *)text.p, text.n}, out);
+    bool is;
+    const char *why = service_read_if(a->m, jot_fmt(a->m, "%s/art.toml", a->root), true, &text, &is);
+    if (!is) return true;
+    // Else a model would pass by the plain rules that the project's own refuse.
+    if (why) { a->wrong = service_fail(a->m, "art.toml: %s", why); return false; }
+    why = check_config(a->m, (Text){(const char *)text.p, text.n}, out);
     if (why) { a->wrong = service_fail(a->m, "%s", why); return false; }
     return true;
 }

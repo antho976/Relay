@@ -106,9 +106,11 @@ static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree
     Bytes b;
     JsonWrong w;
     Text t;
-    if (service_read(m, jot_fmt(m, "%s/manifest.json", target), false, &b)) return true;
-    Tree *before = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
-    if (!before) return WRONG(a, "%s/manifest.json cannot be read any more, and what other recipes put into this folder stands in it, so nothing is written: mend it, take it from git, or delete it to begin a new one", target);
+    bool any;
+    const char *why = service_read_if(m, jot_fmt(m, "%s/manifest.json", target), false, &b, &any);
+    if (!any) return true;
+    Tree *before = why ? NULL : jot_read(m, (Text){(const char *)b.p, b.n}, &w);
+    if (!before) return WRONG(a, "%s/manifest.json cannot be read any more%s%s, and what other recipes put into this folder stands in it, so nothing is written: mend it, take it from git, or delete it to begin a new one", target, why ? ": " : "", why ? why : "");
     if ((!jot_same(jot_get(before, "for"), jot_get(manifest, "for")) && !jot_is(jot_get(before, "recipe"), rel))) return true;
     const char *whose = jot_word(jot_get(before, "recipe"), &t) ? jot_word_of(m, t) : "";
     bool shared = strcmp(whose, rel) != 0;
@@ -184,6 +186,23 @@ static void beside_some(void *of, size_t from, size_t to) {
 
 typedef struct { Made made; DutyBodies bodies; Words only; const char *rel, *dir, *target; bool godot, force; Sifted sifted; GodotKit *kit; } Export;
 static bool written(Duty *a, Export *x, Staged *s, Tree **answer);
+static void recorded(Duty *a, const Export *x, Tree *v) {
+    Mem *m = a->m;
+    Words made = {0};
+    for (size_t i = 0; i < x->made.ones.n; i++) PUSH(m, made, x->made.ones.p[i].name);
+    for (size_t i = 0; i < x->bodies.n; i++) PUSH(m, made, x->bodies.p[i].name);
+    Tree *passes = flaw_record(a, x->rel, &made, !x->only.n, &x->sifted);
+    if (!passes) {
+        Text why_ = {"", 0};
+        jot_word(jot_get(jot_get(a->wrong, "error"), "message"), &why_);
+        jot_set(m, v, "note", jot_say(m, "the files are written, but what was accepted is not recorded for ue_film: %.*s", TREE_T(why_)));
+        a->wrong = NULL;
+    } else if (passes->n) jot_set(m, v, "accepted_before_passes_now", passes);
+    if (x->sifted.unused.n) jot_set(m, v, "accept_met_nothing", words(m, &x->sifted.unused));
+    if (x->force) jot_set(m, v, "force", jot_words(m, jot_t("does nothing any more: no check failed that accept did not name")));
+    const char *hint = x->godot ? NULL : duty_body_hint(a, x->rel, &x->bodies);
+    if (hint) jot_set(m, v, "skill", jot_words(m, jot_t(hint)));
+}
 Tree *duty_do_export(Duty *a) {
     Mem *m = a->m;
     Export x = {.rel = duty_said(a, a->req, "recipe"), .dir = duty_said(a, a->req, "dir")};
@@ -218,11 +237,13 @@ Tree *duty_do_export(Duty *a) {
     Staged s = {a, x.target, {0}};
     // One export at a time into a folder: the manifest of the second is made of the first's, and not of the one before both.
     int held;
-    if (!folder_hold(m, x.target, "manifest.json", &held, &why)) return WRONG(a, "%s", why);
+    if (!folder_hold_while(m, x.target, "manifest.json", duty_goes_on, a, &held, &why)) return WRONG(a, "%s", why ? why : "it was stopped");
     Tree *v = NULL;
     bool ok = written(a, &x, &s, &v);
     clear(&s);
     folder_let(held);
+    // What was accepted stands in a file of the whole project, for which another folder is held: never two at a time.
+    if (ok) recorded(a, &x, v);
     return ok ? v : NULL;
 }
 
@@ -534,9 +555,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < beside.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, beside.p[i]));
 
     Tree *v = jot_object(m), *names = jot_list(m), *pics = jot_list(m);
-    Words made = {0};
-    for (size_t i = 0; i < out->n; i++) { jot_push(m, names, jot_words(m, jot_t(out->p[i].name))); PUSH(m, made, out->p[i].name); }
-    for (size_t i = 0; i < x->bodies.n; i++) { jot_push(m, names, jot_words(m, jot_t(x->bodies.p[i].name))); PUSH(m, made, x->bodies.p[i].name); }
+    for (size_t i = 0; i < out->n; i++) jot_push(m, names, jot_words(m, jot_t(out->p[i].name)));
+    for (size_t i = 0; i < x->bodies.n; i++) jot_push(m, names, jot_words(m, jot_t(x->bodies.p[i].name)));
     for (size_t i = 0; i < pictured->n; i++) { const Tree *f = jot_get(pictured->p[i].is, "files"); for (size_t k = 0; k < f->n; k++) jot_push(m, pics, jot_copy(m, f->p[k].is)); }
     jot_set(m, v, "dir", jot_words(m, jot_t(x->dir)));
     jot_set(m, v, "written", jot_whole(m, (int64_t)(out->n + x->bodies.n)));
@@ -589,17 +609,6 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         for (size_t i = 0; i < x->sifted.taken.n; i++) jot_push(m, l, jot_say(m, "%s (accepted: %s)", flaw_line(m, &x->sifted.taken.p[i].is), x->sifted.taken.p[i].why));
         jot_set(m, v, "accepted", l);
     }
-    Tree *passes = flaw_record(a, rel, &made, whole, &x->sifted);
-    if (!passes) {
-        Text why_ = {"", 0};
-        jot_word(jot_get(jot_get(a->wrong, "error"), "message"), &why_);
-        jot_set(m, v, "note", jot_say(m, "the files are written, but what was accepted is not recorded for ue_film: %.*s", TREE_T(why_)));
-        a->wrong = NULL;
-    } else if (passes->n) jot_set(m, v, "accepted_before_passes_now", passes);
-    if (x->sifted.unused.n) jot_set(m, v, "accept_met_nothing", words(m, &x->sifted.unused));
-    if (x->force) jot_set(m, v, "force", jot_words(m, jot_t("does nothing any more: no check failed that accept did not name")));
-    const char *hint = x->godot ? NULL : duty_body_hint(a, rel, &x->bodies);
-    if (hint) jot_set(m, v, "skill", jot_words(m, jot_t(hint)));
     *answer = v;
     return true;
 }

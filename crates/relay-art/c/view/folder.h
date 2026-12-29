@@ -17,6 +17,8 @@ bool folder_json(Mem *m, const char *root, const char *rel, bool list, Json *out
 bool folder_ours(Mem *m, const char *root, const char *rel, const char *key, const char **why);
 /// The folder `rel` lies in, for one call at a time, of whatever process: nobody else comes past this before folder_let, or the process's end. No file is made for it.
 bool folder_hold(Mem *m, const char *root, const char *rel, int *held, const char **why);
+/// The same for who may be told to stop meanwhile: `go_on` is asked while another has it. False with `why` NULL: it said no.
+bool folder_hold_while(Mem *m, const char *root, const char *rel, bool (*go_on)(void *of), void *of, int *held, const char **why);
 void folder_let(int held);
 /// The folder a file lies in, made if it is not there.
 bool folder_make(Mem *m, const char *root, const char *rel, const char **dir, const char **why);
