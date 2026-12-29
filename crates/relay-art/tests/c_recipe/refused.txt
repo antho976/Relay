@@ -481,5 +481,5 @@ f.bones() # bones() are hung on a skeleton
 b.bones() # bones() are a person's
 h.bones(without="femur") # there is no "femur"
 h.bones(tris=20) # is of all of them together
-forge.rig(h, forge.sword("arming")) # a sword is stiff
-forge.hold(h, forge.sword("arming"), both=True) # is held in one hand
+forge.rig(f, forge.sword("arming")) # a sword is stiff
+forge.hold(f, forge.sword("arming"), both=True) # is held in one hand
