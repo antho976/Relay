@@ -21,6 +21,7 @@ typedef struct {
 void wild_keep(WorldKept *k);
 void wild_forget(WorldKept *k);
 
+enum { KIT_ASIDE = 1 };                     // RKit.n of a brick wall: one nobody comes near, its bricks laid on its outside only
 /// What it needs of those above it.
 typedef struct {
     void *of;                               // handed back to each of these

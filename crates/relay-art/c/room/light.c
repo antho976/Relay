@@ -106,6 +106,7 @@ void lit_lamp(Shop *s, const RRoomPiece *p) {
     double r = w / 2.;
     if ((IS(p->kind, "lantern") && IS(p->style, "scifi")) || (IS(p->kind, "candle") && IS(p->style, "scifi"))) {
         joiner_plate(s, "Panel", joiner_cut8(s->w.m, w, d, 0.04), 0., 0.05, 0.004, 0.006);
+        r = least(w, d) / 2.;                                                   // one for a table is longer than it is deep
         joiner_turned(s, "Glow", ALL_OF(d2(r * 0.56, 0.05), d2(r * 0.56, h * 0.66)), 32);
         joiner_shines(s, d3(0., 0., h * 0.36), 40., false);
         for (size_t k = 0; k < 4; k++) {
@@ -261,7 +262,7 @@ void lit_lamp(Shop *s, const RRoomPiece *p) {
         const struct { double f0; double f1; } of27[] = {{h * 0.36, 0.030}, {h * 0.20, 0.026}};
         for (size_t i26 = 0; i26 < COUNT(of27); i26++) {
             double z = of27[i26].f0, q = of27[i26].f1;
-            joiner_taper(s, "Iron", ALL3(d3(0., y - 0.005, z - 0.02), d3(0., y - 0.05, z - 0.012), d3(0., yy + q, z)), (Curve){lamp_3, NULL}, 10);
+            joiner_taper(s, "Iron", ALL3(d3(0., y - 0.005, z - 0.02), d3(0., y - 0.05, z - 0.012), d3(0., yy - (z - h * 0.28) * 0.16 + q, z)), (Curve){lamp_3, NULL}, 10);
             ON(s, xf_at(d3(0., yy - (z - h * 0.28) * 0.16, z), d3(lean, 0., 0.))) {
                 D3s l28 = {0};
                 for (size_t i29 = 0; i29 < 28; i29++) { double a = TAU64 * (double)i29 / 28.; PUSH(s->w.m, l28, d3(q * cos(a), q * sin(a), 0.)); }
@@ -366,7 +367,7 @@ void lit_lamp(Shop *s, const RRoomPiece *p) {
     } else if (IS(p->kind, "floor")) {
         const char *m_ = IS(p->style, "worn") ? "Iron" : "Brass";
         joiner_turned(s, m_, ALL_OF(d2(0.140, 0.), d2(0.143, 0.004), d2(0.138, 0.013), d2(0.05, 0.020), d2(0.014, 0.030), d2(0.011, 0.045)), 48);
-        joiner_bar(s, m_, ALL3(d3(0., 0., 0.03), d3(0., 0., h * 0.5), d3(0., 0., h - 0.26)), 0.0095, 16);
+        joiner_bar(s, m_, ALL3(d3(0., 0., 0.03), d3(0., 0., h * 0.5), d3(0., 0., h - 0.25)), 0.0095, 16);
         ON(s, xf_move(d3(0., 0., h * 0.5))) joiner_turned(s, m_, ALL_OF(d2(0.0095, 0.), d2(0.014, 0.004), d2(0.014, 0.022), d2(0.0095, 0.026)), 20);
         bulb(s, 0., 0., h - 0.215, 0.030, true, 60.);
         if (IS(p->style, "worn")) {

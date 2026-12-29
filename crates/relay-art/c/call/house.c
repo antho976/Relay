@@ -1,6 +1,7 @@
 // What a house and a heap of goods are put together of: `pieces` of src/world/house.rs and `goods` of src/world/yard.rs. No geometry,
 // but which pieces there are, how large, and where each stands.
 #include "call/house.h"
+#include "world/world.h"
 
 #define TOLD(list, ...) PUSH(m, list, __VA_ARGS__)
 CallDice call_dice(uint64_t seed, uint64_t k) { return (CallDice){seed * 0xD6E8FEB86659FD93u ^ k * 0x9E3779B97F4A7C15u ^ 0x5851F42Du}; }
@@ -79,13 +80,14 @@ static RKit piece(const RHouse *h, const char *what, Text kind, D3 size, uint64_
     return (RKit){.what = recipe_words(what), .kind = kind, .size = size, .seed = h->seed * 31 + seed, .age = h->age, .gable = gable, .end = true, .grime = wall ? least(0.80 + 0.5 * h->age, 1.) : 0., .foot = wall && ((seed < 100 && seed / 7 < 2) || seed == 100 || seed == 101)};
 }
 static Text kind_of(const RHouse *h, size_t storey) { return recipe_is(h->kind, "timber") && storey == 0 ? T("rubble") : recipe_is(h->kind, "stone") ? T("ashlar") : h->kind; }
-/// Brick by brick only to the street: round the sides bricks are what the wall is covered with.
-static Text plain(const RHouse *h, size_t storey) { Text k = kind_of(h, storey); return recipe_is(k, "brick") ? T("plaster") : k; }
+/// Bricks round the sides too, but there one deep and with sharp edges: a quarter of the triangles.
+static RKit aside(RKit k) { if (recipe_is(k.kind, "brick")) k.n = KIT_ASIDE; return k; }
 CallPieces call_house(Mem *m, const RHouse *h) {
     double w = h->size.c[0], deep = h->size.c[1]; size_t n = h->storeys; bool gabled = recipe_is(h->front, "gable"); CallPieces out = {0}; Fronts all = fronts(m, h);
     for (size_t i = 0; i < all.n; i++) {
         const Front *f = &all.p[i]; double gable = gabled && f->storey + 1 == n ? h->ridge : 0.;
-        RKit k = piece(h, "wall", f->back ? plain(h, f->storey) : kind_of(h, f->storey), d3(w, f->thick, f->high + gable), (uint64_t)i * 7 + 1, gable);
+        RKit k = piece(h, "wall", kind_of(h, f->storey), d3(w, f->thick, f->high + gable), (uint64_t)i * 7 + 1, gable);
+        if (f->back) k = aside(k);
         for (size_t j = 0; j < f->holes.n; j++) TOLD(k.open, f->holes.p[j].at);
         D3 at = d3(-w / 2., f->y + (f->back ? -f->thick / 2. : f->thick / 2.), f->z);
         TOLD(out, (CallPiece){k, f->back ? xf_at(d3(w / 2., at.c[1], at.c[2]), d3(0., 0., 180.)) : xf_move(at)});
@@ -93,7 +95,7 @@ CallPieces call_house(Mem *m, const RHouse *h) {
     for (size_t storey = 0; storey < n; storey++) {
         double y0 = -deep / 2. - h->jetty * (double)storey, y1 = deep / 2., t = thick(h, storey), gable = !gabled && storey + 1 == n ? h->ridge : 0.;
         for (int side = 0; side < 2; side++) {
-            double s = side ? 1. : -1.; RKit k = piece(h, "wall", plain(h, storey), d3(y1 - y0 - 0.04, t, high(h, storey) + gable), 100 + (uint64_t)storey * 2 + (uint64_t)side, gable);
+            double s = side ? 1. : -1.; RKit k = aside(piece(h, "wall", kind_of(h, storey), d3(y1 - y0 - 0.04, t, high(h, storey) + gable), 100 + (uint64_t)storey * 2 + (uint64_t)side, gable));
             // A hair in from the fronts' ends, that no face lies in another's. Its outside out: a wall's is at its -Y.
             TOLD(out, (CallPiece){k, xf_at(d3(s * (w / 2. - t / 2. - 0.004), side ? y0 + 0.02 : y1 - 0.02, foot(h, storey)), d3(0., 0., 90. * s))});
         }
@@ -119,7 +121,8 @@ CallPieces call_house(Mem *m, const RHouse *h) {
 }
 Text call_house_mat(const RHouse *h, const RKit *k, const char *n) {
     if (!strcmp(n, "Wood") && !recipe_is(k->kind, "planks")) return recipe_is(k->kind, "shingle") ? T("Shingle") : T("Beams");
-    return !strcmp(n, "Plaster") && recipe_is(h->kind, "brick") ? T("Brick") : recipe_words(n);
+    (void)h;
+    return recipe_words(n);
 }
 
 static RProp thing(CallDice *d, const char *what) {

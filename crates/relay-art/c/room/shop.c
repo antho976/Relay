@@ -79,6 +79,7 @@ static Xf pose(const Shop *s) {
     return xf_after(&p, &s->xf);
 }
 static size_t group(Shop *s, const char *mat) {
+    if (s->one) return s->one - 1;
     if (several(mat)) {
         // Stones are of a few tones: each goes to the next of as many heaps.
         Counts mine = {0};
@@ -87,6 +88,12 @@ static size_t group(Shop *s, const char *mat) {
         if (mine.n >= HEAPS) return mine.p[(s->turn * 7 + s->turn / 5) % HEAPS];
         if (s->groups.n + 8 > SHOP_MOST && mine.n) return mine.p[0];
     } else if (!grained(mat) || s->groups.n + 24 > SHOP_MOST) {
+        // No room for parts of their own: books, whose colours those are, go among the ones there are.
+        if (SAYS(mat, "Books")) {
+            Counts mine = {0};
+            for (size_t i = 0; i < s->groups.n && i < SHOP_MOST; i++) if (s->groups.p[i].mover == s->now && SAYS(s->groups.p[i].mat, mat)) PUSH(s->w.m, mine, i);
+            if (mine.n) return mine.p[(++s->turn * 7 + s->turn / 5) % mine.n];
+        }
         for (size_t i = 0; i < s->held.n; i++) if (s->held.p[i].mover == s->now && SAYS(s->held.p[i].mat, mat)) return s->held.p[i].at;
     }
     PUSH(s->w.m, s->groups, (ShopGroup){mat, s->now, 0});
@@ -96,6 +103,7 @@ static size_t group(Shop *s, const char *mat) {
     return g;
 }
 
+size_t joiner_part(Shop *s, const char *mat) { return group(s, mat); }
 Sheet cloths_new(Shop *s, const char *mat) { size_t g = group(s, mat); Skin *k = mason_part(&s->w, g); return (Sheet){k, g, k->tris.n, pose(s)}; }
 void cloths_end(Shop *s, const Sheet *h, bool turn) {
     Skin *k = h->k;

@@ -102,6 +102,17 @@ static RLayers sawn(Mem *m, RLayers v, double much, const RoomLooks *l) {
     PUT(.color = ONE(d3(0.34, 0.29, 0.25)), .rough = MAYBE(NUM(0.85)), .mask = MAYBE(BY(STEPS(CAVITY(0.03), 0.25, 0.9), least(0.75 * much, 0.9))), .multiply = true);
     return v;
 }
+/// Paint laid on boards with a brush: the wood's lines show through it, and it has split along them here and there. Each line is what stands out
+/// of the grain on one side only: where a picture is too coarse to show the grain, none is drawn, not all of it.
+static RLayers brushed_on(Mem *m, D3 c, double a, uint32_t seed) {
+    RLayers v = {0}; RField grain = NOISE(FIBRES, 0.006, 321, LONG(24., 1., 1.), p_.warp = 0.3, p_.rough = 0.65), tone = CLOUD(0.28, 0.6, 322 + seed), hand = CLOUD(0.05, 0.65, 323);
+    PUT(.color = RAMP(PLUS(BY(tone, 0.6), BY(grain, 0.4)), DIM(c, 0.74), DIM(c, 0.90), c, LIT(c, 1.06), LIT(c, 1.14)), .rough = MAYBE(PLUS(BY(hand, 0.22), NUM(0.41))), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(grain, 0.00012)));
+    RField split = TIMES(STEPS(NOISE(FIBRES, 0.0075, 324 + seed, LONG(22., 1., 1.), p_.warp = 0.3, p_.rough = 0.55), 0.66, 0.70), STEPS(CLOUD(0.11, 0.6, 325 + seed), 0.62 - 0.22 * a, 0.72 - 0.22 * a));
+    PUT(.color = ONE(DIM(c, 0.30)), .rough = MAYBE(NUM(0.85)), .height = MAYBE(NUM(-0.0002)), .mask = MAYBE(BY(split, 0.35 + 0.45 * a)));
+    // Chalked where light and rain come from above.
+    PUT(.color = ONE(LIT(c, 1.45)), .rough = MAYBE(NUM(0.78)), .mask = MAYBE(BY(TIMES(STEPS(FACING(0., 0., 1.), 0.2, 1.), STEPS(CLOUD(0.07, 0.72, 326 + seed), 0.40, 0.80)), 0.35 * a)));
+    return v;
+}
 /// Old paint: off in flakes down to grey wood at its edges and low down, a second coat under the first, grime round what is held.
 static RLayers flaked(Mem *m, RLayers v, double a, uint32_t seed) {
     RField chips = PLUS(CLOUD(0.055, 0.72, 311 + seed), BY(CLOUD(0.010, 0.7, 312), 0.16));
@@ -295,7 +306,7 @@ static bool coats_of(Mem *m, Text n, const RoomLooks *l, RLayers *out) {
         return true;
     }
     NAMED("Trim", sawn(m, READY("wood", AGED(0.3, 0.3, 0.2), KIND(modern ? "ash" : "pine") COLOR(C(old ? "#8a6238" : "#a88557"))), 0.8, l))
-    NAMED("Painted", flaked(m, READY("paint", AGED(0.50, 0., 0.40), TINT("#748a80") UNDER("wood") ROUGH(0.52)), a, l->seed))
+    NAMED("Painted", flaked(m, brushed_on(m, l->color.is ? l->color.v : C("#748a80"), a, l->seed), a, l->seed))
     if (IS(n, "Lacquer")) {
         const char *usual = scifi ? "#b0521f" : "#2f3d37";
         *out = a < 0.3 ? sprayed(m, l, l->color.is ? l->color.v : C(usual), a) : READY("paint", AGED(0., 0.03, 0.), TINT(usual) UNDER("wood") ROUGH(0.38) k.wear = most(0.45 * a - 0.10, 0.); k.age = most(0.5 * a - 0.10, 0.););

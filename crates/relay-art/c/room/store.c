@@ -497,9 +497,10 @@ static void drawers(Shop *s, const RRoomPiece *p) {
             }
             joiner_board(s, m_, d3(-0.006, -y + 0.010, z + 0.006), d3(0.006, y - 0.012, z + up));
         } else if (worn_out) {
-            // One that no longer shuts.
+            // One that no longer shuts, on runners that are where they were.
+            desk_runners(s, d2(-x + t + 0.001, x - t - 0.001), v, -y + 0.005, d - 0.12, hh);
             ON(s, xf_move(d3(0., -0.055, 0.))) ON(s, xf_at(d3(0., 0., 0.), d3(0., 0., 1.6))) {
-                desk_drawer(s, joiner_say(s->w.m, "Drawer%zu", k + 1), m_, d2(-x + t + 0.004, x - t - 0.004), v, -y + 0.005, d - 0.12, hh);
+                desk_loose_drawer(s, joiner_say(s->w.m, "Drawer%zu", k + 1), m_, d2(-x + t + 0.004, x - t - 0.004), v, -y + 0.005, d - 0.12, hh);
             }
         } else {
             desk_drawer(s, joiner_say(s->w.m, "Drawer%zu", k + 1), m_, d2(-x + t + 0.001, x - t - 0.001), v, -y + 0.005, d - 0.07, hh);
@@ -527,7 +528,7 @@ static void f(Shop *s, double b, double a, double h, double z0, double c, double
     // A lever in a cup, a number, hinges.
     double u = b - 0.055;
     ON(s, xf_at(d3(u, -y - 0.0005, h * 0.55), d3(90., 0., 0.))) joiner_plate(s, "Dark", joiner_rr(s->w.m, 0.036, 0.135, 0.012, 5), 0., 0.0025, 0.001, 0.);
-    joiner_limb(s, "Steel", ALL3(d3(u, -y - 0.012, h * 0.55 + 0.045), d3(u, -y - 0.019, h * 0.55), d3(u, -y - 0.012, h * 0.55 - 0.045)), ALL_OF(d2(0.013, 0.007), d2(0.016, 0.008), d2(0.013, 0.007)), 0.6, d3(0., 1., 0.));
+    joiner_limb(s, "Steel", ALL3(d3(u, -y - 0.002, h * 0.55 + 0.047), d3(u, -y - 0.016, h * 0.55 + 0.036), d3(u, -y - 0.019, h * 0.55), d3(u, -y - 0.016, h * 0.55 - 0.036), d3(u, -y - 0.002, h * 0.55 - 0.047)), ALL_OF(d2(0.013, 0.007), d2(0.014, 0.0075), d2(0.016, 0.008), d2(0.014, 0.0075), d2(0.013, 0.007)), 0.6, d3(0., 1., 0.));
     ON(s, xf_at(d3(c, -y - 0.0002, h - 0.285), d3(90., 0., 0.))) joiner_plate(s, "Brass", joiner_rr(s->w.m, 0.058, 0.030, 0.004, 3), 0., 0.0018, 0.0006, 0.);
     const double of7[] = {-0.022, 0.022};
     for (size_t i6 = 0; i6 < COUNT(of7); i6++) {
@@ -654,7 +655,7 @@ static void chest(Shop *s, const RRoomPiece *p) {
                 }
                 joiner_taper(s, iron, l6, (Curve){chest_1, NULL}, 12);
                 for (double sy = -1.; sy < 2.; sy += 2.) {
-                    joiner_soft_box(s, iron, d3(sx > 0. ? -0.002 : -0.014, sy * 0.062 - 0.010, -0.014), d3(sx > 0. ? 0.014 : 0.002, sy * 0.062 + 0.010, 0.014), 0.004, 0.003);
+                    joiner_soft_box(s, iron, d3(sx > 0. ? -0.007 : -0.014, sy * 0.062 - 0.010, -0.014), d3(sx > 0. ? 0.014 : 0.007, sy * 0.062 + 0.010, 0.014), 0.004, 0.003);
                 }
             }
         }

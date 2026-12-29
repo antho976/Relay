@@ -118,7 +118,14 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
                 D3 q = d3(lo.c[0] - 0.01 + drawn8, lo.c[1] + 0.35 + drawn9, val7);
                 double l = FROM(s->w.d, 0.05, 0.14);
                 double up = FROM(s->w.d, -0.1, 0.1);
-                joiner_bar(s, "Straw", ALL3(q, d3(q.c[0] + l * cos(a) * 0.5, q.c[1] + l * sin(a) * 0.5, most(q.c[2] + up * l, 0.004)), d3(q.c[0] + l * cos(a), q.c[1] + l * sin(a), most(q.c[2] + up * l * 0.6, 0.003))), 0.0014, 4);
+                if (k % 3 == 0) {
+                    // Still held by the seam: it begins inside, comes out to the side and hangs.
+                    q.c[2] = most(q.c[2], 0.168);
+                    double u = lo.c[0] + 0.085, side = (a / TAU64 - 0.5) * 1.6;
+                    joiner_bar(s, "Straw", ALL3(d3(u, q.c[1], q.c[2]), d3(u - 0.04 - l * cos(side) * 0.6, q.c[1] + l * sin(side) * 0.6, q.c[2] + up * l), d3(u - 0.04 - l * cos(side), q.c[1] + l * sin(side), q.c[2] - l * 0.30)), 0.0014, 4);
+                    continue;
+                }
+                joiner_bar(s, "Straw", ALL3(q, d3(q.c[0] + l * cos(a) * 0.5, q.c[1] + l * sin(a) * 0.5, most(q.c[2] + up * l, 0.004)), d3(q.c[0] + l * cos(a), q.c[1] + l * sin(a), 0.0025)), 0.0014, 4);
             }
         }
         bed_pillow(s, 0.03, hi.c[2] - 0.01, 0.48, 0.8, hi);
@@ -157,12 +164,19 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
             joiner_pad(s, IS(p->style, "scifi") ? "Cloth" : "Ticking", d3(lo.c[0], lo.c[1], lo.c[2] + dz), d3(hi.c[0], hi.c[1], hi.c[2] + dz), c);
             bed_pillow(s, 0., hi.c[2] + dz, 0.55, 0.9, hi);
         }
-        joiner_board(s, m_, d3(x - 0.032, -y + 0.55, h - 0.24), d3(x - 0.004, y - l, h - 0.18));
+        // A guard that ends in a post of its own on the bed's side, where the ladder comes up.
+        double side = h - 0.52 + 0.06;
+        joiner_board(s, m_, d3(x - 0.036, -y + 0.55, side - 0.09), d3(x - 0.0005, -y + 0.59, h - 0.15));
+        const double of14[] = {h - 0.24, side + 0.07};
+        for (size_t k = 0; k < COUNT(of14); k++) joiner_board(s, m_, d3(x - 0.032, -y + 0.588, of14[k]), d3(x - 0.004, y - l + 0.001, of14[k] + 0.06));
         // A ladder on the open side.
         const double of13[] = {-y + 0.09, -y + 0.45};
         for (size_t i12 = 0; i12 < COUNT(of13); i12++) {
             double v = of13[i12];
             joiner_limb(s, m_, ALL3(d3(x + 0.10, v, 0.), d3(x + 0.018, v, h - 0.36)), ALL_OF(d2(0.034, 0.024), d2(0.034, 0.024)), metal ? 0.9 : 0.2, d3(1., 0., 0.));
+            // Hooked over the bed's side.
+            joiner_board(s, metal ? "Steel" : m_, d3(x - 0.040, v - 0.015, side), d3(x + 0.028, v + 0.015, side + 0.008));
+            joiner_board(s, metal ? "Steel" : m_, d3(x - 0.044, v - 0.015, side - 0.05), d3(x - 0.0365, v + 0.015, side + 0.008));
         }
         for (size_t k = 0; k < 4; k++) {
             double t = ((double)k + 0.8) / 4.6;

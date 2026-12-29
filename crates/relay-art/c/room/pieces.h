@@ -11,6 +11,8 @@ void seat_fielded(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t);
 // ---- table.c
 D3 desk_usual(Text what, Text kind, Text style);
 void desk_table(Shop *s, const RRoomPiece *p);
+void desk_runners(Shop *s, D2 x, D2 z, double y, double deep, Text how);
+void desk_loose_drawer(Shop *s, Text name, const char *mat, D2 x, D2 z, double y, double deep, Text how);       // it alone, without what it runs on
 void desk_drawer(Shop *s, Text name, const char *mat, D2 x, D2 z, double y, double deep, Text how);
 void desk_pull(Shop *s, Text how, double x, double y, double z, double w);
 // ---- store.c

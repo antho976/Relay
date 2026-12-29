@@ -10,6 +10,8 @@ static const float STRENGTH = 60.f / 50.f;
 /// Point layers a maker may have its own red, green or blue in: they go where wear, dirt and the part's number would.
 static const char *const OWN[3] = {"mark:own_r", "mark:own_g", "mark:own_b"};
 static const char GRIME[] = "mark:grime";
+// 1 at points that lie behind what their faces are seen between, as a wall's mortar has them behind its stones: they say little of what is seen.
+static const char HELD[] = "mark:held";
 
 static uint32_t root(Ids *p, uint32_t x) { while (AT(*p, x) != x) { uint32_t up = AT(*p, AT(*p, x)); AT(*p, x) = up; x = up; } return x; }
 static void join(Ids *p, uint32_t a, uint32_t b) { a = root(p, a); b = root(p, b); if (a != b) AT(*p, a > b ? a : b) = a < b ? a : b; }
@@ -267,7 +269,7 @@ static Mesh box_of(Mem *mem, const HullBox *b) {
 }
 /// Its colour, a corner each.
 static Rgbas colours(Mem *mem, const Mesh *tri, const Floats *dirt) {
-    const Floats *wear = f32s(tri, "wear"), *part = f32s(tri, "rand"), *wind = f32s(tri, WIND_LAYER), *grime = f32s(tri, GRIME), *own[3];
+    const Floats *wear = f32s(tri, "wear"), *part = f32s(tri, "rand"), *wind = f32s(tri, WIND_LAYER), *grime = f32s(tri, GRIME), *held = f32s(tri, HELD), *own[3];
     for (int k = 0; k < 3; k++) own[k] = f32s(tri, OWN[k]);
     Rgbas out = {0};
     SIZED(mem, out, tri->corners.n);
@@ -277,7 +279,7 @@ static Rgbas colours(Mem *mem, const Mesh *tri, const Floats *dirt) {
         bool still = wind && !own[2];
         for (size_t k = 0; k < 3 && still; k++) still = AT(*wind, AT(tri->corners, f * 3 + k)) <= 0.f;
         float r = own[0] ? AT(*own[0], v) : wear ? AT(*wear, f) : 0.f, b = own[2] ? AT(*own[2], v) : part ? AT(*part, f) : 0.f;
-        float g = own[1] ? AT(*own[1], v) : mostf(leastf(AT(*dirt, v) * 1.5f, 1.f), grime ? AT(*grime, v) : 0.f);
+        float g = own[1] ? AT(*own[1], v) : mostf(leastf(AT(*dirt, v) * 1.5f, 1.f) * (held ? 1.f - 0.75f * AT(*held, v) : 1.f), grime ? AT(*grime, v) : 0.f);
         AT(out, c) = (Rgba){{byte_of(r), byte_of(g), byte_of(b), !wind || still ? 255 : byte_of(AT(*wind, v))}};
     }
     return out;

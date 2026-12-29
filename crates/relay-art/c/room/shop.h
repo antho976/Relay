@@ -17,6 +17,7 @@ typedef struct {
     ShopGroups groups, held;                // `held`: the group that goes on, when several pieces are one stuff of no grain
     RoomMovers movers;
     int now;
+    size_t one;                             // what is put in goes to this group, less one: a thing of several pieces that is one part. 0: each to its own
     RShopOnly only;
     double open;
     Xf xf;                                  // where what is put in next stands
@@ -67,6 +68,7 @@ D2s joiner_rr(Mem *m, double w, double d, double r, size_t seg);
 D2s joiner_disc(Mem *m, double r, size_t seg);
 D2s joiner_cut8(Mem *m, double w, double d, double c);
 
+size_t joiner_part(Shop *s, const char *mat);                                  // the group that the next piece of that stuff is of, for `one`
 /// The skin of a stuff while something is laid on it: `sheet_at` puts a place where it stands.
 typedef struct { Skin *k; size_t part, from; Xf x; } Sheet;
 Sheet cloths_new(Shop *s, const char *mat);

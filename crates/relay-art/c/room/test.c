@@ -2,11 +2,15 @@
 //   test pieces        one of each kind (said.h): what it is made of, its meshes, its lights and what may move, on one thread and on three
 //   test spoilt <n>    n of them with some of their numbers and words changed: refused with a reason, or made
 //   test stuffs        every stuff and coat there is a name for, new and old, and whole rooms
+//   test joined        every kind of furniture as large as it usually is: nothing of it hangs in the air, what lies on a lid goes with it, a shelf's
+//                      books are of many colours, and what is painted on them does not cover all where a picture is too coarse to show it
 //   test race <n>      n threads at once
 // run: pieces
+// run: joined
 // run: spoilt 600
 // run: stuffs
 // threads: race 4
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "room/paint.h"
@@ -77,6 +81,121 @@ static void spoilt(int n) {
     }
     printf("%d spoilt, %zu parts made: %016llx\n", n, made, (unsigned long long)h);
 }
+// ---- as it would be joined
+// What a build says of a shape, as built/built.h has it: other names of that file are also names of room/pieces.h.
+typedef struct { const char *check, *message, *fix; size_t face; } BuiltLook;
+LIST(BuiltLook, BuiltLooks);
+BuiltLooks built_looks(Mem *m, const Mesh *of);
+typedef struct { const char *what, *kinds; D3 (*usual)(Text what, Text kind, Text style); } Sort;
+static D3 seat_of(Text what, Text kind, Text style) { return seat_usual(IS(what, "sofa") ? what : kind, style); }
+static D3 lamp_of(Text what, Text kind, Text style) { (void)what; return lit_usual(kind, style); }
+static D3 thing_of(Text what, Text kind, Text style) { (void)what; (void)style; return trinket_usual(kind); }
+static const Sort SORTS[] = {{"chair", "chair armchair stool bench office", seat_of}, {"sofa", "sofa", seat_of}, {"table", "dining round side coffee counter", desk_usual}, {"desk", "writing work", desk_usual},
+    {"shelf", "bookcase wall rack", store_usual}, {"cupboard", "wardrobe cabinet drawers locker chest", store_usual}, {"bed", "double single bunk pallet", soft_usual},
+    {"lamp", "table floor ceiling wall candle lantern", lamp_of}, {"things", "banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor", thing_of}};
+static const char *const STYLES[] = {"medieval", "modern", "worn", "scifi"};
+static RRoomPiece usual_piece(const Sort *s, Text kind, const char *style, uint64_t seed) {
+    Text what = recipe_words(s->what), st = recipe_words(style); double age = IS(st, "medieval") ? 0.35 : IS(st, "modern") ? 0.05 : IS(st, "worn") ? 0.75 : 0.15;
+    if (IS(what, "chair")) what = recipe_words("seat");
+    if (IS(what, "sofa")) { what = recipe_words("seat"); kind = recipe_words("sofa"); }
+    return (RRoomPiece){.what = what, .kind = kind, .style = st, .size = s->usual(recipe_words(s->what), kind, st), .fill = 0.6, .age = age, .seed = seed, .only = {.is = SHOP_ONLY_ALL}};
+}
+/// Where one of those is, and what it is of.
+typedef struct { const char *mat; D3 lo, hi; } Lies;
+LIST(Lies, Lying);
+/// All of a piece as one mesh, each thing of it that hangs together a part of its own.
+static uint32_t top_of(Ids *of, uint32_t x) { while (AT(*of, x) != x) { of->p[x] = AT(*of, of->p[x]); x = of->p[x]; } return x; }
+static Mesh all_of(Mem *m, RRoomPiece *p, const RoomWhole *w, Lying *lie) {
+    V3s at = {0}; Tris tris = {0}; Ids of = {0}, part = {0}, name = {0}, by = {0}; WorldKept kept; RGrown g = {.what = {.is = GROWN_KIND_ROOM, .room = p}}; WorldNeeds needs = {NULL, 2, &kept, none};
+    wild_keep(&kept);
+    for (size_t i = 0; i < w->parts.n; i++) {
+        Mesh one; g.part = w->parts.p[i].part;
+        if (room_grow(m, &g, &needs, &one)) give_up("a usual piece is refused");
+        uint32_t first = (uint32_t)at.n;
+        for (size_t k = 0; k < one.at.n; k++) { PUSH(m, at, one.at.p[k]); PUSH(m, of, (uint32_t)of.n); PUSH(m, by, (uint32_t)i); }
+        for (size_t f = 0; f + 1 < one.from.n; f++) { const uint32_t *v = &AT(one.corners, one.from.p[f]); for (int k = 1; k < 3; k++) of.p[top_of(&of, first + v[k])] = top_of(&of, first + v[0]); PUSH(m, tris, (Tri){{first + v[0], first + v[1], first + v[2]}}); }
+    }
+    wild_forget(&kept);
+    if (IS(p->kind, "chains")) {                                                // they hang on a wall: there is one
+        uint32_t first = (uint32_t)at.n; float y = -FLT_MAX, x = (float)p->size.c[0], z = (float)p->size.c[2] * 2.f;
+        for (size_t i = 0; i < first; i++) y = mostf(y, AT(at, i).c[1]);
+        PUSH(m, at, v3(-x, y, 0.f)); PUSH(m, at, v3(x, y, 0.f)); PUSH(m, at, v3(x, y, z)); PUSH(m, at, v3(-x, y, z));
+        for (uint32_t k = 0; k < 4; k++) { PUSH(m, of, first); PUSH(m, by, 0u); }
+        PUSH(m, tris, (Tri){{first, first + 1, first + 2}}); PUSH(m, tris, (Tri){{first, first + 2, first + 3}});
+    }
+    uint32_t many = 0;
+    for (size_t i = 0; i < of.n; i++) { bool own = top_of(&of, (uint32_t)i) == i; PUSH(m, name, own ? many : 0u); many += own; if (own) PUSH(m, *lie, ((Lies){w->parts.p[AT(by, i)].mat, wide(AT(at, i)), wide(AT(at, i))})); }
+    for (size_t t = 0; t < tris.n; t++) PUSH(m, part, AT(name, top_of(&of, tris.p[t].v[0])));
+    for (size_t i = 0; i < of.n; i++) { Lies *l = &AT(*lie, AT(name, top_of(&of, (uint32_t)i))); for (int k = 0; k < 3; k++) { l->lo.c[k] = least(l->lo.c[k], (double)AT(at, i).c[k]); l->hi.c[k] = most(l->hi.c[k], (double)AT(at, i).c[k]); } }
+    Mesh out = mesh_of_tris(m, at, tris); Data d = {.kind = OF_U32, .u32 = part};
+    mesh_set(m, &out, "part", BY_FACE, &d);
+    return out;
+}
+/// What of a field is left in the open, where a picture is too coarse for every pattern in it: each is its own middle, and nothing is near.
+static double coarse(const RField *f) {
+    double a = 0.;
+    switch (f->is) {
+    case FIELD_NUM: return f->num;
+    case FIELD_NOISE: return 0.5;
+    case FIELD_STEP: a = within((coarse(f->step.of) - f->step.a) / (f->step.b - f->step.a), 0., 1.); return a * a * (3. - 2. * a);
+    case FIELD_POW: return pow(most(coarse(f->pow.of), 0.), f->pow.by);
+    case FIELD_CURVE: {
+        D2s p = f->curve.points; double x = coarse(f->curve.of);
+        if (x <= p.p[0].c[0]) return p.p[0].c[1];
+        for (size_t i = 1; i < p.n; i++) if (x <= p.p[i].c[0]) return p.p[i - 1].c[1] + (p.p[i].c[1] - p.p[i - 1].c[1]) * (x - p.p[i - 1].c[0]) / most(p.p[i].c[0] - p.p[i - 1].c[0], 1e-9);
+        return p.p[p.n - 1].c[1];
+    }
+    case FIELD_OP:
+        for (size_t i = 0; i < f->op.of.n; i++) {
+            double b = coarse(&f->op.of.p[i]);
+            if (!i) a = b; else if (f->op.how == FIELD_HOW_ADD) a += b; else if (f->op.how == FIELD_HOW_SUB) a -= b; else if (f->op.how == FIELD_HOW_MUL) a *= b; else if (f->op.how == FIELD_HOW_MAX) a = most(a, b); else if (f->op.how == FIELD_HOW_MIN) a = least(a, b); else give_up("a new way to join fields: say it here");
+        }
+        return a;
+    default: return 0.;
+    }
+}
+/// The rest of what is told in `joined`.
+static void laid(void) {
+    Mem m; mem_open(&m);
+    // A settle's cushion lies on its lid.
+    RRoomPiece p = usual_piece(&SORTS[1], recipe_words("sofa"), "medieval", 1); RoomWhole w;
+    if (room_split(&m, &p, &w)) give_up("a settle is refused");
+    for (size_t i = 0; i < w.parts.n; i++) if (!strcmp(w.parts.p[i].mat, "Cloth") && w.parts.p[i].mover < 0) give_up("a settle's cushion stays in the air when its lid is lifted");
+    // Every book of a full case can have a colour of its own: no part holds a whole shelf of them.
+    p = usual_piece(&SORTS[4], recipe_words("bookcase"), "modern", 1);
+    p.fill = 1.; p.size.c[0] = 3.6;
+    if (room_split(&m, &p, &w)) give_up("a bookcase is refused");
+    size_t parts = 0, all = 0, largest = 0; RGrown g = {.what = {.is = GROWN_KIND_ROOM, .room = &p}}; WorldNeeds needs = {NULL, 2, NULL, none};
+    for (size_t i = 0; i < w.parts.n; i++) if (!strcmp(w.parts.p[i].mat, "Books")) {
+        Mesh one; g.part = w.parts.p[i].part;
+        if (room_grow(&m, &g, &needs, &one)) give_up("a bookcase is refused");
+        parts++; all += one.from.n - 1; largest = upper_n(largest, one.from.n - 1);
+    }
+    if (parts < 20 || largest * parts > all * 4) { fprintf(stderr, "%zu parts of books, %zu faces, the largest %zu\n", parts, all, largest); give_up("one part of a bookcase has most of its books"); }
+    // What is drawn on paint must not cover all of it from afar.
+    const RoomLooks l = {.style = recipe_words("worn"), .age = 0.75, .half = {{0.5, 0.5}}, .kind = recipe_words("wardrobe")}; RLayers coats = {0};
+    if (!room_coats(&m, recipe_words("Painted"), &l, &coats)) give_up("there is no paint");
+    for (size_t i = 1; i < coats.n; i++) if (coats.p[i].mask) { double c = coarse(coats.p[i].mask); if (c > 0.5) { fprintf(stderr, "coat %zu of the paint covers %.2f of it from afar\n", i, c); give_up("a coat of cracks or chips covers all that is painted"); } }
+    printf("a cushion on its lid, %zu parts of books, the largest %zu of %zu faces, %zu coats of paint\n", parts, largest, all, coats.n);
+    mem_close(&m);
+}
+static void joined(void) {
+    size_t many = 0, wrong = 0;
+    laid();
+    for (size_t i = 0; i < COUNT(SORTS); i++) for (size_t s = 0; s < COUNT(STYLES); s++) for (const char *k = SORTS[i].kinds; *k;) {
+        size_t n = strcspn(k, " "); Mem m; mem_open(&m); RRoomPiece p = usual_piece(&SORTS[i], (Text){k, n}, STYLES[s], 1); RoomWhole w;
+        if (room_split(&m, &p, &w)) give_up("a usual piece is refused");
+        Lying lie = {0}; Mesh all = all_of(&m, &p, &w, &lie); BuiltLooks l = built_looks(&m, &all); const Ids *part = &mesh_layer(&all, "part")->data.u32;
+        for (size_t j = 0; j < l.n; j++) if (!strcmp(l.p[j].check, "floats")) {
+            const Lies *o = &AT(lie, AT(*part, l.p[j].face)); wrong++;
+            fprintf(stderr, "%s %s %.*s: %s, of %s from %.3f %.3f %.3f to %.3f %.3f %.3f\n", STYLES[s], SORTS[i].what, (int)n, k, l.p[j].message, o->mat, o->lo.c[0], o->lo.c[1], o->lo.c[2], o->hi.c[0], o->hi.c[1], o->hi.c[2]);
+        }
+        many++; mem_close(&m);
+        k += n + (k[n] == ' ');
+    }
+    if (wrong) give_up("something of a piece hangs in the air");
+    printf("%zu pieces, nothing of them in the air\n", many);
+}
 static void stuffs(void) {
     static const char *const NAMES[] = {"Wood", "Oak", "Panel", "Cloth", "Velvet", "Leather", "Brass", "Iron", "Steel", "Glass", "Marble", "Plaster", "Paper", "Carpet", "Rug", "Bed", "Linen", "Books", "Flame", "Glow", "Tile", "Gilt", "Mirror", "Wax", "Food", "Fur", "Screen", "Rubber", "Plastic", "Enamel", "Picture", "Blanket", "", "nothing at all"};
     static const char *const STYLES_[] = {"plain", "grand", "modern", "rustic", "", "odd"}, *const ROOMS[] = {"living", "bedroom", "kitchen", "study", "hall", "tavern", "", "none"};
@@ -103,6 +222,6 @@ static void race(int n) {
 }
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "pieces"; int n = argc > 2 ? atoi(argv[2]) : 100;
-    if (!strcmp(what, "pieces")) pieces(); else if (!strcmp(what, "spoilt")) spoilt(n); else if (!strcmp(what, "stuffs")) stuffs(); else race(n);
+    if (!strcmp(what, "pieces")) pieces(); else if (!strcmp(what, "spoilt")) spoilt(n); else if (!strcmp(what, "stuffs")) stuffs(); else if (!strcmp(what, "joined")) joined(); else race(n);
     return 0;
 }

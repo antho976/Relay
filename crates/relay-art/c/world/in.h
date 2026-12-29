@@ -57,8 +57,9 @@ static inline D3 map_at(Map m, D3 p) { return m.f ? m.f(m.of, p) : p; }
 typedef struct { double (*f)(const void *of, double angle, size_t row); const void *of; } Swell;      // how much farther out; none: 1
 
 /// How one stone or board is cut: its edges, how far its corners are off, how far its faces stand out in their middle, the axis its grain
-/// runs along, how likely a corner of it is to be broken off.
-typedef struct { double bevel, rough, bulge; int grain; double knock; } Cut;
+/// runs along, how likely a corner of it is to be broken off. `joined`: the axes (1 x, 2 y, 4 z) at whose two ends it lies close to the next, where
+/// nobody sees how far a face stands out: it is flat there.
+typedef struct { double bevel, rough, bulge; int grain; double knock; int joined; } Cut;
 #define BOARD ((Cut){.bevel = 0.004, .rough = 0.0015, .knock = 0.02})
 #define CUT(b, r, u, g, k) ((Cut){.bevel = b, .rough = r, .bulge = u, .grain = g, .knock = k})
 static inline Cut cut_knock(Cut c, double knock) { c.knock = knock; return c; }
