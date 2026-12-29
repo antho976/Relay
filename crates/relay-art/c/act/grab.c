@@ -151,7 +151,7 @@ static void eased(Mem *m, const Figure *f, Clip *c, const Hand *hand, const size
     }
     if (by != 0.f) for (size_t i = 0; i < c->frames.n; i++) if (AT(ways, i).by > 0.f) swung(f, c->frames.p[i], limb, to_radians(by) * ways.p[i].by);
 }
-static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, NearAsk near_, const Quat *come, WristBent *bent, const char **why) {
+static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, NearAsk near_, const Quat *come, bool other_way, WristBent *bent, const char **why) {
     const char *name = member_text(mem, g->hand), *what = member_text(mem, g->what);
     int side_ = fingers_side(name);
     if (side_ < 0) { *why = "grip() needs a hand: \"hand_l\" or \"hand_r\""; return false; }
@@ -250,10 +250,15 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     for (size_t i = prop.by.n; i-- > 0 && !last;) { const PropHold *b = &prop.by.p[i]; if (b->by->hand->side != side && b->from <= when && when <= b->to) last = b->by; }
     if (!g->at.is && last) { V3 from = trs_point(&back, member_at(f, c->frames.p[first], line_up).t); near = hold_beside(&surface, last, hand, &from); }
     Trs now = trs_from(&here, &own);
-    GripAsk ask = {.has_kind = g->kind.is, .at = near, .has_axis = g->axis.is, .roll = (float)g->roll, .flip = g->flip, .has_up = true, .up = quat_turn(quat_inv(there.r), ZWAY), .now = trs_then(&now, &there), .seat = true, .other = last};
+    GripAsk ask = {.has_kind = g->kind.is, .at = near, .has_axis = g->axis.is, .roll = (float)g->roll, .flip = g->flip != other_way, .has_up = true, .up = quat_turn(quat_inv(there.r), ZWAY), .now = trs_then(&now, &there), .seat = true, .other = last};
     if (g->kind.is) ask.kind = (GripKind)g->kind.v;
     if (g->axis.is) ask.axis = v3((float)g->axis.v.c[0], (float)g->axis.v.c[1], (float)g->axis.v.c[2]);
     Grip got = grip_close(m, hand, &surface, &ask);
+    if (other_way) {
+        // A bar that lies has no upper end, and both of its ends are alike: the thumb may go toward either.
+        const float *e = got.shape.ends;
+        if (fabsf(e[1] - e[0]) > 0.25f * (e[0] + e[1]) || fabsf(quat_turn(there.r, got.shape.ways[0]).c[2]) > 0.35f || last) { *why = "not that way round"; return false; }
+    }
     const char *kind = grip_KINDS[got.kind], *wrong = last ? NULL : grip_wrong(m, &got, hand->k);
     if (wrong) ADDED(mem, c->notes, rig_words(mem, "%s on %s (%s): %s; take it at a slimmer place with at=, or say how with kind=", name, what, kind, wrong));
     if (last) {
@@ -381,6 +386,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         if (thing != NO_BONE && z + 1 < n) {
             V3 low = trs_point(&stays, lowest(mesh.at, &stays));
             float high = below(stage, thing, low);
+            if (!(high > -1e30f)) high = roamed_stands(c);              // nothing under it but the ground
             bool later = false;
             for (size_t i = 0; i < prop.by.n; i++) later |= (double)prop.by.p[i].to > end;
             if (low.c[2] - high > 0.02f * hand->k && (to.n || g->carry) && !later)
@@ -429,23 +435,34 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     keep(mem, c, side, free);
     return true;
 }
-bool grab_take(Mem *mem, const Figure *f, Clip *c, const RGrab *g, NearAsk near, unsigned threads, const char **why) {
-    Mem own;
-    mem_open(&own);
-    const char *said = "";
-    (void)threads;
-    Clip was = member_clip(&own, c);
-    WristBent bent = {0};
-    bool ok = take(mem, &own, f, c, g, near, NULL, &bent, &said);
-    // Come to as it hangs, a hand may be at right angles to its arm: once that is known, it comes the way its arm does.
-    for (int n = 0; ok && n < 3 && bent.most > 40.f; n++) {
+/// The hand on it the one way round or the other. Come to as it hangs, it may be at right angles to its arm: once that is known, it comes the way its
+/// arm does.
+static bool taken_by(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, NearAsk near, bool other_way, WristBent *bent, const char **why) {
+    Clip was = member_clip(m, c);
+    if (!take(mem, m, f, c, g, near, NULL, other_way, bent, why)) return false;
+    for (int n = 0; n < 3 && bent->most > 40.f; n++) {
         Clip again = member_clip(mem, &was);
         WristBent less = {0};
         const char *none;
-        if (!take(mem, &own, f, &again, g, near, &bent.come, &less, &none)) break;
-        if (less.most > bent.most - 3.f) break;
+        if (!take(mem, m, f, &again, g, near, &bent->come, other_way, &less, &none) || less.most > bent->most - 3.f) break;
         *c = again;
-        bent = less;
+        *bent = less;
+    }
+    return true;
+}
+bool grab_take(Mem *mem, const Figure *f, Clip *c, const RGrab *g, NearAsk near, unsigned threads, const char **why) {
+    Mem own;
+    mem_open(&own);
+    (void)threads;
+    const char *said = "";
+    Clip was = member_clip(&own, c);
+    WristBent bent = {0};
+    bool ok = taken_by(mem, &own, f, c, g, near, false, &bent, &said);
+    if (ok && bent.most > 60.f) {
+        Clip again = member_clip(mem, &was);
+        WristBent less = {0};
+        const char *none;
+        if (taken_by(mem, &own, f, &again, g, near, true, &less, &none) && less.most < bent.most - 10.f) *c = again;
     }
     if (!ok) *why = rig_words(mem, "%s", said);
     mem_close(&own);
