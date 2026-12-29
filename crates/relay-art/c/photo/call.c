@@ -417,7 +417,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         const size_t some = 1;
         const float more = s->toned.lighter;
         if (s->toned.grey) PUSH(m, unsure, SAY("%sthe photograph has no colour: only light and dark are told apart, and score.colour says little", tag));
-        PUSH(m, colour, SAY("%son the whole photo %s, yours %s: %s%s", tag, hex(m, s->toned.theirs), hex(m, s->toned.mine), beside(m, s->toned.mine, s->toned.theirs), fabsf(more) > 0.1f ? SAY(" (%.0f%% %s light)", (double)fabsf(more * 100.f), more > 0.f ? "more" : "less") : ""));
+        PUSH(m, colour, SAY("%sphoto %s, yours %s: %s%s", tag, hex(m, s->toned.theirs), hex(m, s->toned.mine), beside(m, s->toned.mine, s->toned.theirs), fabsf(more) > 0.1f ? SAY(" (%.0f%% %s light)", (double)fabsf(more * 100.f), more > 0.f ? "more" : "less") : ""));
         for (size_t q = 0; q < s->toned.places.n && q < some; q++) {
             const PhotoTone *t = &s->toned.places.p[q];
             const V2 px = on_file(s, t->seen);
@@ -450,10 +450,8 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         stuff_doc_set(m, o, "camera", stuff_doc_text(m, s->name));
         stuff_doc_set(m, o, "turn", stuff_doc_real(m, near_(aim_wrap(a->turn), 10.)));
         stuff_doc_set(m, o, "tilt", stuff_doc_real(m, near_(a->tilt, 10.)));
-        stuff_doc_set(m, o, "roll", stuff_doc_real(m, near_(a->roll, 10.)));
         stuff_doc_set(m, o, "lens", stuff_doc_real(m, near_(aim_lens(a, &shape, (float)s->plate.w / (float)s->plate.h), 1.)));
-        stuff_doc_set(m, o, "off", stuff_doc_text(m, SAY("%s %s on the whole, %s at most; %.0f%% of the outline is within 1%% of its size", length(m, u, s->offs.mean), u.unit, length(m, u, s->offs.most), (double)(s->offs.within * 100.f))));
-        if (tagged && s->inner.is) stuff_doc_set(m, o, "inside", stuff_doc_whole(m, hundred(s->inner.alike)));
+        stuff_doc_set(m, o, "off", stuff_doc_text(m, SAY("%s %s, %s at most%s", length(m, u, s->offs.mean), u.unit, length(m, u, s->offs.most), tagged && s->inner.is ? SAY("; inside %zu", hundred(s->inner.alike)) : "")));
         if (then && stuff_doc_f64(stuff_doc_get(stuff_doc_get(then, "kept"), "off"), &x)) {
             double in;
             const bool is = stuff_doc_f64(stuff_doc_get(stuff_doc_get(then, "score"), "inside"), &in);

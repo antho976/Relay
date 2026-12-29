@@ -13,7 +13,7 @@ art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path
             Never near 100: the best makers' came to 55 (smooth bronze) and 36 (scaly, worn), poor ones to 40 and 15; so watch it rise
   inside    A, B, C: the places in the picture close up, the photo beside yours as clay, the head or face first, then where the lines are least alike, with that
             number. LOOK: a wrong skull, eye or edge is plain there
-  photos    each one's camera, how far the outline is off on the whole, and what it `was` last time
+  photos    each one's camera, how far off the outline is (on the whole, at most) and its inside, and what that `was` last time
   colour    on the whole, then by place beside the rest     unsure  read it first: a wrong cut or camera makes every number wrong
   undecided  photos taken from one of two sides, A or B in the picture: nothing is said of those until you say `turn`, about (0 front, 90 its left, 180 back)
   points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off; one read wrong is told. camera="new" finds it again, when much of the model has changed.
