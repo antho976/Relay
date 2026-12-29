@@ -15,7 +15,8 @@ static V3 lab_by(const float t[256], Rgba c) {
     float s = cbrtf(0.08830246f * r + 0.28171885f * g + 0.6299787f * b);
     return v3(0.21045426f * l + 0.7936178f * m - 0.004072047f * s, 1.9779985f * l - 2.4285922f * m + 0.4505937f * s, 0.025904037f * l + 0.78277177f * m - 0.80867577f * s);
 }
-V3 subject_lab(Rgba c) { float t[256]; table(t); return lab_by(t, c); }
+/// Of one colour: what the table has for its three, not all 256 of it made for one pixel.
+V3 subject_lab(Rgba c) { float t[256]; for (int k = 0; k < 3; k++) t[c.c[k]] = material_to_linear((float)c.c[k] / 255.f); return lab_by(t, c); }
 static void labs_some(void *of, size_t from, size_t to) { const Labs *l = of; for (size_t i = from; i < to; i++) l->out[i] = lab_by(l->t, l->px[i]); }
 void subject_labs(const Rgba *px, size_t n, unsigned threads, V3 *out) {
     Labs l = {.px = px, .out = out};

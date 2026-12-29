@@ -440,20 +440,21 @@ float sides_moved(const V3s *a, const V3s *b) {
 
 // ---- detail and light
 typedef struct { const float *v, *m, *k; float *a, *b; size_t w, h; int32_t r; bool along; } Pass;
+/// Every pixel's sum in the order of `j`, as one pixel after the other would have it, but a stretch of a row at a time.
 static void pass_some(void *of, size_t from, size_t to) {
     const Pass *p = of;
-    int64_t w = (int64_t)p->w, h = (int64_t)p->h;
-    for (size_t i = from; i < to; i++) {
-        int64_t at = p->along ? (int64_t)(i % p->w) : (int64_t)(i / p->w), n = p->along ? w : h, step = p->along ? 1 : w;
-        float a = 0.f, b = 0.f;
-        for (int64_t j = at < p->r ? -at : -p->r; j <= p->r && at + j < n; j++) {
-            size_t o = (size_t)((int64_t)i + j * step);
-            float k = p->k[j + p->r];
-            a += p->v[o] * k;
-            b += p->m[o] * k;
+    const int64_t w = (int64_t)p->w, h = (int64_t)p->h;
+    for (size_t at = from; at < to;) {
+        const int64_t y = (int64_t)(at / p->w), x0 = (int64_t)(at % p->w), x1 = x0 + (int64_t)(to - at) < w ? x0 + (int64_t)(to - at) : w, row = y * w;
+        float *restrict a = p->a + row, *restrict b = p->b + row;
+        for (int64_t x = x0; x < x1; x++) a[x] = b[x] = 0.f;
+        for (int64_t j = -p->r; j <= p->r; j++) {
+            if (!p->along && (y + j < 0 || y + j >= h)) continue;
+            const int64_t step = p->along ? j : 0, lo = x0 + step < 0 ? -step : x0, hi = x1 + step > w ? w - step : x1;
+            const float *v = p->v + (p->along ? row : row + j * w), *m = p->m + (p->along ? row : row + j * w), k = p->k[j + p->r];
+            for (int64_t x = lo; x < hi; x++) { a[x] += v[x + step] * k; b[x] += m[x + step] * k; }
         }
-        p->a[i] = a;
-        p->b[i] = b;
+        at += (size_t)(x1 - x0);
     }
 }
 Floats sides_blur(Mem *m, const Floats *v, const Flags *on, size_t w, size_t h, float s, unsigned threads) {
