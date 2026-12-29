@@ -181,8 +181,8 @@ void guise_shorn(Mem *m, Guised *io) {
     mem_close(&own);
 }
 /// The inside of a shirt drawn away from its outside: with few faces each lies a little beside the other, and moving, one would come through. Only
-/// where nobody sees it: at a hem and a cuff the two meet as they were.
-static void lining(Mesh *io) {
+/// where nobody sees it: at a hem and a cuff the two meet as they were. `deep`: how far what lies under a shirt draws back from it.
+static void lining(Mesh *io, Floats deep) {
     Mem own;
     mem_open(&own);
     Tri3s all = {0};
@@ -210,7 +210,7 @@ static void lining(Mesh *io) {
         }
         AT(by, i) = leastf(.014f, .5f * room) * withinf(((float)in / 24.f - .80f) / .15f, 0.f, 1.f);
     }
-    for (size_t i = 0; i < io->at.n; i++) io->at.p[i] = add(io->at.p[i], mul(AT(way, i), AT(by, i)));
+    for (size_t i = 0; i < io->at.n; i++) io->at.p[i] = add(io->at.p[i], mul(AT(way, i), by.p[i] > 0.f ? by.p[i] : -AT(deep, i)));
     mem_close(&own);
 }
 /// The faces that are `open` once more, turned round and a hair behind themselves: more than a hair, and along a rim one sees between the two.
@@ -422,8 +422,10 @@ const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_
         if (!why) {
             guise_onto_normals(m, &out->mesh, is == GUISE_CLAY ? 75.f : is == GUISE_RETRO ? 40.f : 0.f);
             guise_onto_hangs(m, g, &s, out, threads);
+            Floats deep = {0};
+            if (body) guise_form_covered(&own, &s, &out->mesh, threads, &deep);
             if (is == GUISE_LOWPOLY) guise_onto_swatches(m, look, g, &s, &h, out, threads); else guise_onto_pictures(m, look, g, &s, &h, out, threads);
-            if (body) { lining(&out->mesh); backed(m, out); guise_onto_normals(m, &out->mesh, is == GUISE_RETRO ? 75.f : 0.f); }
+            if (body) { lining(&out->mesh, deep); backed(m, out); guise_onto_normals(m, &out->mesh, is == GUISE_RETRO ? 75.f : 0.f); }
         }
     } else {
         *out = copied(m, g);

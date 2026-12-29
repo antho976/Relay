@@ -71,6 +71,8 @@ static inline size_t guise_cells_at(const Cells *c, size_t x, size_t y, size_t z
 size_t guise_form_pieces(Mem *m, const Mesh *of, Ids *out);
 Mesh guise_form_solid(Mem *m, const Skin *s, SlotIs is, float swell);         // the faces of one kind, points at one place made one, grown outward by `swell`
 const char *guise_form_low(Mem *m, Skin *s, float most_, float crumb, float swell, unsigned threads, Mesh *out);
+/// How far each point of a figure made with few faces is to draw back, so that what is worn over it stays over it.
+void guise_form_covered(Mem *m, const Skin *s, const Mesh *io, unsigned threads, Floats *out);
 const char *guise_form_clay(Mem *m, const Skin *s, float cell, float soft, size_t tris, float swell, uint32_t seed, unsigned threads, Mesh *out);
 bool guise_form_fewer(Mem *m, const Mesh *of, size_t tris, Mesh *out);      // thin.c: about so many triangles; false: none would be left
 bool guise_form_near(Mem *m, const Mesh *of, float off, Mesh *out);         // thin.c: as few as stay so near to it

@@ -276,8 +276,129 @@ static bool backed(const Skin *s, const Crate *c, float deep, bool ends) {
     }
     return false;
 }
+/// Which faces of a figure's clothes nobody sees: they have their own outside close behind them, and are shut in before. Made with few faces they
+/// would come to lie outside of it here and there, and a sleeve look torn. Those near a hem, a cuff, an open front are seen and are none.
+typedef struct { V3 a, b; } Bone;
+LIST(Bone, Bones);
+typedef struct { const Skin *s; const Mesh *of; const Bones *bones; Flags *keep; } Unlining;
+static Bones bones_of(Mem *m, const Guised *g) {
+    Bones o = {0};
+    Flags used = {0};
+    SIZED(m, used, g->joints.n);
+    FILL(used, 0);
+    for (size_t i = 0; i < g->hangs.n; i++) { const uint32_t b = g->hangs.p[i].c[0].bone; if (b < used.n) used.p[b] = 1; }
+    for (size_t i = 0; i < used.n && i < g->parents.n; i++) { const uint32_t up = g->parents.p[i]; if (up < used.n && used.p[i] && used.p[up]) PUSH(m, o, ((Bone){g->joints.p[up], g->joints.p[i]})); }
+    return o;
+}
+/// From the nearest of its bones to a place.
+static V3 off_bone(const Bones *of, V3 p) {
+    V3 best = v3(0.f, 0.f, 0.f);
+    float least_ = HUGE_VALF;
+    for (size_t i = 0; i < of->n; i++) {
+        const Bone *b = &of->p[i];
+        const V3 way = sub(b->b, b->a), d = sub(p, add(b->a, mul(way, withinf(dot(sub(p, b->a), way) / mostf(dot(way, way), 1e-12f), 0.f, 1.f))));
+        if (len(d) < least_) { least_ = len(d); best = d; }
+    }
+    return unit(best);
+}
+static void unlined_some(void *of, size_t from, size_t to) {
+    const Unlining *q = of;
+    for (size_t f = from; f < to; f++) {
+        const Tri3 t = guise_tone_tri(q->of, (uint32_t)f);
+        const V3 p = mul(add(t.p[0], add(t.p[1], t.p[2])), 1.f / 3.f), w = unit(face_way(q->of, f));
+        AT(*q->keep, f) = 1;
+        Hit h;
+        if (len(w) < .5f || !bvh_ray(&q->s->tree, add(p, mul(w, -4e-4f)), mul(w, -1.f), .02f, &h)) continue;
+        const Tri3 b = AT(q->s->tris, h.tri);
+        if (dot(cross(sub(b.p[1], b.p[0]), sub(b.p[2], b.p[0])), w) > 0.f) continue;
+        const V3 u = unit(cross(w, fabsf(w.c[2]) < .8f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), v = cross(w, u);
+        int in = 0, near = 0;
+        for (int k = 0; k < 48; k++) {
+            const float up = 1.f - ((float)k + .5f) / 48.f * .85f, out = sqrtf(1.f - up * up), turn = 2.3999632f * (float)k;
+            if (!bvh_ray(&q->s->tree, add(p, mul(w, 1e-3f)), add(mul(w, up), add(mul(u, out * cosf(turn)), mul(v, out * sinf(turn)))), 2.f, &h)) continue;
+            in++;
+            near += h.t * up < .012f;
+        }
+        // What has something lying right on it, and does not look towards the bone in it, is an outside under a pocket, a strip of buttons, the next
+        // lock of hair: without it one would see in beside that.
+        AT(*q->keep, f) = in < 46 || (near > 6 && dot(off_bone(q->bones, p), w) > -.3f);
+    }
+}
+static Mesh unlined(Mem *m, const Skin *s, const Mesh *of, unsigned threads) {
+    Flags keep = {0};
+    SIZED(m, keep, faces_of(of));
+    const Bones bones = bones_of(m, s->g);
+    Unlining q = {s, of, &bones, &keep};
+    share(keep.n, 256, threads, unlined_some, &q);
+    return mesh_keep(m, of, keep);
+}
+typedef struct { const Skin *s; const Bones *bones; const Flags *wide; Floats *deep; } Covering;
+static void covered_some(void *of, size_t from, size_t to) {
+    const Covering *q = of;
+    for (size_t k = from; k < to; k++) {
+        const uint32_t f = AT(q->s->face, k);
+        const Tri3 t = AT(q->s->tris, k);
+        const V3 p = mul(add(t.p[0], add(t.p[1], t.p[2])), 1.f / 3.f), w = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
+        AT(*q->deep, k) = 0.f;
+        Hit h;
+        // Something else that is worn lies over it. Locks of hair lie as they lie.
+        if (len(w) < .5f || !AT(*q->wide, AT(*q->s->part, f)) || dot(off_bone(q->bones, p), w) < .1f || !bvh_ray(&q->s->tree, add(p, mul(w, 5e-4f)), w, .04f, &h) || AT(*q->s->part, AT(q->s->face, h.tri)) == AT(*q->s->part, f) || !AT(*q->wide, AT(*q->s->part, AT(q->s->face, h.tri)))) continue;
+        const V3 u = unit(cross(w, fabsf(w.c[2]) < .8f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), v = cross(w, u);
+        int in = 0;
+        for (int i = 0; i < 24; i++) {
+            const float up = 1.f - ((float)i + .5f) / 24.f * .85f, out = sqrtf(1.f - up * up), turn = 2.3999632f * (float)i;
+            in += bvh_ray(&q->s->tree, add(p, mul(w, 5e-4f)), add(mul(w, up), add(mul(u, out * cosf(turn)), mul(v, out * sinf(turn)))), 2.f, &h);
+        }
+        AT(*q->deep, k) = .012f * withinf(((float)in / 24.f - .70f) / .25f, 0.f, 1.f);
+    }
+}
+void guise_form_covered(Mem *m, const Skin *s, const Mesh *io, unsigned threads, Floats *out) {
+    *out = (Floats){0};
+    SIZED(m, *out, io->at.n);
+    FILL(*out, 0.f);
+    const Layer *kin = mesh_layer(io, "kin");
+    if (!s->part || !kin || !s->g->hangs.n || !s->tris.n) return;
+    Mem own;
+    mem_open(&own);
+    const Bones bones = bones_of(&own, s->g);
+    Floats deep = {0};
+    SIZED(&own, deep, s->tris.n);
+    uint32_t last = 0;
+    for (size_t k = 0; k < deep.n; k++) { const uint32_t p = AT(*s->part, AT(s->face, k)); last = p > last ? p : last; }
+    Floats area = {0};
+    Flags wide = {0};
+    SIZED(&own, area, (size_t)last + 1);
+    SIZED(&own, wide, area.n);
+    FILL(area, 0.f);
+    float all = 0.f;
+    for (size_t k = 0; k < deep.n; k++) { const Tri3 *t = &s->tris.p[k]; const float a = len(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]))); AT(area, AT(*s->part, AT(s->face, k))) += a; all += a; }
+    for (size_t p = 0; p < wide.n; p++) wide.p[p] = area.p[p] > .03f * all;
+    Covering q = {s, &bones, &wide, &deep};
+    share(deep.n, 256, threads, covered_some, &q);
+    Ids of = {0}, many = {0};
+    SIZED(&own, of, io->at.n);
+    FILL(of, 0);
+    uint32_t most_ = 0;
+    for (size_t f = 0; f < faces_of(io); f++) { const uint32_t k = AT(kin->data.u32, f); most_ = k > most_ ? k : most_; for (size_t c = 0; c < 3; c++) AT(of, AT(io->corners, f * 3 + c)) = k; }
+    SIZED(&own, many, (size_t)most_ + 1);
+    FILL(many, 0);
+    for (size_t k = 0; k < deep.n; k++) { const uint32_t p = AT(*s->part, AT(s->face, k)) + 1; if (p <= most_ && deep.p[k] > 0.f) many.p[p]++; }
+    // Each part by itself: a place of it may have come to lie nearer to what is over it.
+    for (uint32_t p = 1; p <= most_; p++) {
+        if (many.p[p] < 20) continue;
+        Mem one;
+        mem_open(&one);
+        Tri3s t = {0}; Ids from = {0};
+        for (uint32_t k = 0; k < deep.n; k++) if (AT(*s->part, AT(s->face, k)) + 1 == p) { PUSH(&one, t, s->tris.p[k]); PUSH(&one, from, k); }
+        const Bvh tree = bvh_new(&one, t, threads);
+        for (size_t i = 0; i < of.n; i++) { Near near; if (of.p[i] == p && bvh_nearest(&tree, io->at.p[i], 1e3f, &near)) out->p[i] = deep.p[from.p[near.tri]]; }
+        mem_close(&one);
+    }
+    mem_close(&own);
+}
 const char *guise_form_low(Mem *m, Skin *s, float most_, float crumb, float swell, unsigned threads, Mesh *out) {
-    const Mesh one = guise_form_solid(m, s, SLOT_SOLID, swell);
+    Mesh one = guise_form_solid(m, s, SLOT_SOLID, swell);
+    if (s->g->hangs.n && faces_of(&one)) one = unlined(m, s, &one, threads);
     *out = one;
     if (!faces_of(&one)) return NULL;
     const Parted all = told(m, &one);

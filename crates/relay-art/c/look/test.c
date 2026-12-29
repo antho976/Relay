@@ -3,6 +3,7 @@
 //   test made <n>     things of n lucks in every look, whole and far away, on one thread and on several: the same to the last bit, whole, and each
 //                     with what its look promises: cubes on their net, few triangles, one material, a line round it turned outside in
 //   test body <n>     a limb of three bones in every look: each point still hangs on what it hung on, and its face still moves
+//   test flat 1       ground, a box and a sleeve: whole and level in every look, with backs where one sees them and no inside where nobody does
 //   test odd <n>      things that are nothing, flat, one triangle, as large as a hill or as small as a grain, and options at both their ends
 //   test race <n>     n threads that each give a look at once
 // run: said 1
@@ -393,6 +394,58 @@ static void folded_box(void) {
     }
     mem_close(&m);
 }
+/// An arm in a sleeve of cloth with an inside of its own, as fine as clothes are: made with few faces the inside never comes to lie outside, and the
+/// arm draws back from it. At a cuff, where one sees in, the inside stays.
+static void sleeved(void) {
+    enum { ROUND = 40, ROWS = 24 };
+    Mem m;
+    mem_open(&m);
+    Heap h = {.m = &m};
+    spun(&h, v3(0.f, 0.f, -.1f), 1.2f, belly, .09f, 30, 24, 0, 0);
+    const uint32_t a = (uint32_t)h.at.n;
+    for (uint32_t side = 0; side < 2; side++) for (uint32_t j = 0; j <= ROWS; j++) for (uint32_t i = 0; i < ROUND; i++) {
+        const float turn = 6.2831853f * (float)i / (float)(int)ROUND, t = (float)j / (float)(int)ROWS, w = (side ? .1010f : .1032f) + .004f * sinf(9.f * t + 3.f * turn);
+        PUSH(&m, h.at, v3(w * cosf(turn), w * sinf(turn), t));
+    }
+    for (uint32_t side = 0; side < 2; side++) for (uint32_t j = 0; j < ROWS; j++) for (uint32_t i = 0; i < ROUND; i++) {
+        const uint32_t p = a + side * (ROWS + 1) * ROUND + j * ROUND, k = (i + 1) % ROUND;
+        face(&h, p + i, side ? p + ROUND + i : p + k, side ? p + k : p + ROUND + i, 1, 1);
+        face(&h, p + k, side ? p + ROUND + i : p + ROUND + k, side ? p + ROUND + k : p + ROUND + i, 1, 1);
+    }
+    for (uint32_t end = 0; end < 2; end++) for (uint32_t i = 0; i < ROUND; i++) {
+        const uint32_t p = a + end * ROWS * ROUND, q = p + (ROWS + 1) * ROUND, k = (i + 1) % ROUND;
+        face(&h, p + i, end ? p + k : q + i, end ? q + i : p + k, 1, 1);
+        face(&h, p + k, end ? q + k : q + i, end ? q + i : q + k, 1, 1);
+    }
+    done(&h, "SK_Sleeve", MATS, 4);
+    Guised g = h.g;
+    for (uint32_t i = 0; i < 3; i++) { PUSH(&m, g.joints, v3(0.f, 0.f, .5f * (float)i)); PUSH(&m, g.parents, i ? i - 1 : UINT32_MAX); }
+    for (size_t i = 0; i < g.mesh.at.n; i++) PUSH(&m, g.hangs, ((GuiseHang){.c = {{g.mesh.at.p[i].c[2] < .33f ? 0 : g.mesh.at.p[i].c[2] < .66f ? 1 : 2, 1.f}}}));
+    Skin s = guise_tone_skin(&m, &g, &HELP, true, 2);
+    Mesh low;
+    if (guise_form_low(&m, &s, 300.f, .01f, 0.f, 2, &low) || !faces_of(&low)) SAY("nothing is left of a sleeve");
+    const Layer *kin = mesh_layer(&low, "kin");
+    if (!kin) SAY("a sleeve and its arm are told apart no more");
+    size_t in = 0, cuff = 0;
+    for (uint32_t f = 0; f < faces_of(&low); f++) {
+        const Tri3 t = guise_tone_tri(&low, f);
+        const V3 p = mul(add(t.p[0], add(t.p[1], t.p[2])), 1.f / 3.f), w = unit(face_way(&low, f));
+        if (AT(kin->data.u32, f) != 2 || w.c[0] * p.c[0] + w.c[1] * p.c[1] > -.03f) continue;
+        if (p.c[2] > .3f && p.c[2] < .7f) in++; else cuff++;
+    }
+    if (in || !cuff) SAY("a sleeve keeps %zu faces of its inside where nobody sees them, and %zu at its cuffs", in, cuff);
+    Floats deep;
+    guise_form_covered(&m, &s, &low, 2, &deep);
+    size_t back_ = 0;
+    for (size_t f = 0; f < faces_of(&low); f++) for (size_t k = 0; k < 3; k++) {
+        const uint32_t v = AT(low.corners, f * 3 + k);
+        const float z = AT(low.at, v).c[2];
+        if (AT(kin->data.u32, f) == 2 ? AT(deep, v) > 0.f : z < -.02f && AT(deep, v) > 0.f) SAY("what nothing lies over draws back");
+        back_ += AT(kin->data.u32, f) == 1 && z > .3f && z < .7f && AT(deep, v) > .005f;
+    }
+    if (!back_) SAY("an arm does not draw back from its sleeve");
+    mem_close(&m);
+}
 static void *racing(void *of) { *(size_t *)of = made(1, 2); return NULL; }
 int main(int argc, char **argv) {
     const uint32_t n = argc == 3 ? (uint32_t)atoi(argv[2]) : 0;
@@ -401,7 +454,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "made")) printf("%zu triangles\n", made(n, 4));
     else if (!strcmp(argv[1], "body")) printf("%zu triangles\n", body(n));
     else if (!strcmp(argv[1], "odd")) printf("%zu odd ones have a look\n", odd(n));
-    else if (!strcmp(argv[1], "flat")) { flat(); folded_box(); puts("ground and flat sides are whole in every look"); }
+    else if (!strcmp(argv[1], "flat")) { flat(); folded_box(); sleeved(); puts("ground and flat sides are whole in every look"); }
     else if (!strcmp(argv[1], "race") && n <= 16) {
         pthread_t t[16]; size_t is[16];
         for (uint32_t i = 0; i < n; i++) if (pthread_create(&t[i], NULL, racing, &is[i])) return 2;
