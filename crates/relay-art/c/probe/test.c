@@ -490,7 +490,7 @@ static void odd(void) {
       const float uv[8][2] = {{0.f, 0.f}, {.25f, 0.f}, {0.f, .5f}, {.25f, .5f}, {.5f, 0.f}, {.75f, 0.f}, {.5f, .5f}, {.75f, .5f}};
       odd_put(&o, uv, sizeof uv, 5126, "VEC2", 8);
       Bytes b = odd_done(&o, F("\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[%s]}],\"materials\":[%s],\"textures\":[%s],\"images\":[%s]", prims, mats, tex, pics));
-      Told t; struct rusage was, is;
+      Told t = {0}; struct rusage was, is;
       getrusage(RUSAGE_SELF, &was);
       why = told(m, &b, 2, &t);
       getrusage(RUSAGE_SELF, &is);

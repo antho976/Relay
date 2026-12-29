@@ -119,7 +119,7 @@ int main(int n, char **v) {
         const RoughSliders all = rough_sliders(m, k);
         RoughAsk a = {.kind = k, .pose = AT(poses, die((uint32_t)poses.n)), .part = parts.n && !die(3) ? AT(parts, die((uint32_t)parts.n)) : "", .like = "", .height = part() * 3.f, .jaw = part(), .seed = die(9)};
         for (size_t j = 0; j < all.n; j++) { const RoughSlider *l = &AT(all, j); float t = (float[]){0.f, 1.f, part()}[die(3)]; if (die(2)) PUSH(m, a.sets, ((RoughSet){l->name, l->least + (l->most - l->least) * t})); }
-        for (uint32_t j = die(5); j-- > 0 && bones.n;) PUSH(m, a.turns, ((RoughTurn){AT(bones, die((uint32_t)bones.n)), v3(part() * 720.f - 360.f, part() * 90.f, part() * 90.f)}));
+        for (uint32_t j = die(5); j-- > 0 && bones.n;) { const uint32_t b = die((uint32_t)bones.n); const float x = part(), y = part(), z = part(); PUSH(m, a.turns, ((RoughTurn){AT(bones, b), v3(x * 720.f - 360.f, y * 90.f, z * 90.f)})); }
         made(&a, threads, false);
         // What is no ask is told, not made.
         RoughAsk no[7] = {a, a, a, a, a, a, a};
