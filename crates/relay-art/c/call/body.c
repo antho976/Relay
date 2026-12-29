@@ -1,6 +1,7 @@
 // `tex.body(f, ...)`: all that a person human() made, or a beast, is painted with, by material. The `body` of src/star_tex.rs, and what it asks
 // of a figure (`human_of` to `hairs` of src/star_figure.rs). Where a face has its lips and lids is read off c/human, the coats are c/stuff's.
 #include "call/figure.h"
+#include "human/speak.h"
 #include "call/hair.h"
 #include "beast/pelt.h"
 #include "groom/groom.h"
@@ -21,7 +22,7 @@ static bool known(Star *s, const HumanRecipe *h, LooksPerson *out) {
     HandFrame palm = hand_frame(all); FootFrame sole = foot_frame(m, h, all, body_scale(all), 1); Digits digits = hand_digits(h, all);
     for (size_t i = 0; i < h->fat.n; i++) belly |= AT(h->fat, i).much > 0.6 && !strcmp(AT(h->fat, i).at, "belly");
     *out = (LooksPerson){.masc = h->masc, .weight = h->weight, .age = h->age, .old = human_old(h), .young = human_young(h), .brow_of = lash_brow_of(h), .brow_full = lash_brow_full(h), .eye_fold = human_face(h, "eye_fold"), .own = human_own(h),
-        .brute = brute_of(h->kind) != NULL, .scanned = skull_scanned(h), .caged = cast_caged(h), .trunk = !human_lacks(h, "trunk"), .belly = belly, .face = face, .scale = body_scale(all),
+        .brute = brute_of(h->kind) != NULL, .scanned = skull_scanned(h), .caged = cast_caged(h), .trunk = !human_lacks(h, "trunk"), .belly = belly, .close = speak_close(h), .face = face, .scale = body_scale(all),
         .hand = body_bone(all, "hand_l"), .lowerarm = body_bone(all, "lowerarm_l"), .upperarm = body_bone(all, "upperarm_l"), .thigh = body_bone(all, "thigh_l"), .calf = body_bone(all, "calf_l"), .foot = body_bone(all, "foot_l"),
         .ball = body_bone(all, "ball_l"), .neck = body_bone(all, "neck_01"), .pelvis = body_bone(all, "pelvis"), .spine = body_bone(all, "spine_01"),
         .palm = {palm.wrist, palm.side, palm.long_, palm.up, palm.k}, .sole = {.ankle = sole.ankle, .k = sole.k}};

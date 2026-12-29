@@ -66,7 +66,7 @@ float skull_over_lips(const HeadLore *l, size_t i, bool *upper);
 void skull_lie(const HeadLore *l, BustHead *h);                     // the lids lie on the ball
 void skull_at_ease(const HeadLore *l, BustHead *h, const HumanRecipe *who);
 V3s skull_feel(Mem *m, const HeadLore *l, const BustHead *h, const char *name);
-typedef struct { Rind c[4]; } SkullMouth;                           // the upper teeth, the lower, the upper gum, the tongue in the lower one: left halves
+typedef struct { Rind c[4], tongue; V3s usual; } SkullMouth;        // the upper teeth, the lower, the upper gum, the tongue in the lower one: left halves; of one seen close a tongue by itself, and where each of its points is on the usual head
 /// Of about so many triangles each; carried to `at` with `cm` for a centimetre.
 SkullMouth skull_mouth(Mem *m, const HeadLore *l, const HumanRecipe *h, const BustLike *like, V3 at, float cm, const size_t many[4]);
 Carried skull_find(const HeadLore *l, V3 q);                        // a place of the usual head of the cage, found on the scans

@@ -2,6 +2,7 @@
 // for its face. The C of src/rig/human/mod.rs.
 #include <stdio.h>
 #include "human/head.h"
+#include "human/speak.h"
 
 /// The plane head and body part at: how far over it a place is. low: that of one made of the field, cut lower. rise: how fast it goes up at the
 /// sides, where the shoulders of one with hardly a neck stand up to its jaw: a level one ran out over them, in a corner and a fold.
@@ -225,8 +226,8 @@ static void nudge_up(void *of, size_t from, size_t to) { const Points *o = of; f
 static void nudge(const Uneven *u, V3s at, unsigned threads) { Points o = {.uneven = u, .at = at}; if (u) share(at.n, 1024, threads, nudge_some, &o); }
 
 /// A piece of the body that is not skin, for `aside`.
-typedef struct { Rind s; const char *mat; bool both, has_down; float down; const V3s *with; } Aside;
-typedef struct { Mem *m; unsigned threads; const HumanRecipe *h; const RHumanFace *face; const HeadNear *near; const Uneven *uneven; uint16_t head_bone; Human *out; } AsideTo;
+typedef struct { Rind s; const char *mat; bool both, has_down; float down; const V3s *with, *usual; } Aside;     // usual: the tongue's points on the usual head
+typedef struct { Mem *m; unsigned threads; const HumanRecipe *h; const RHumanFace *face; const HeadNear *near; const Uneven *uneven; uint16_t head_bone; Human *out; bool close; } AsideTo;
 static bool still_way(const char *name) { size_t l = strlen(name); if (l > 1 && name[l - 2] == '_' && (name[l - 1] == 'l' || name[l - 1] == 'r')) l -= 2; return (l == 5 && !memcmp(name, "blink", 5)) || (l == 6 && !memcmp(name, "squint", 6)); }
 static void hung_on(Mem *m, HumanGroup *g, uint16_t bone) {
     SIZED(m, g->hang, g->at.n);
@@ -240,18 +241,23 @@ static void lay_aside(const AsideTo *t, Aside x) {
     HumanGroup g = {.at = x.s.at, .tris = x.s.tris};
 #define LID(v) (v < n ? AT(*x.with, v) : over_x(AT(*x.with, AT(twin, v))))
     // What lies on the skin goes with it, a lash with the lid it grows from, turned as the lid turns.
-    bool with_skin = t->near && (!strcmp(x.mat, "Hair") || (!strcmp(x.mat, "Mouth") && !x.has_down));
+    bool with_skin = t->near && (!strcmp(x.mat, "Hair") || !strcmp(x.mat, "EyeWater") || (!strcmp(x.mat, "Mouth") && !x.has_down));
     Helds held = {0};
     if (with_skin) { SIZED(m, held, g.at.n); for (size_t v = 0; v < g.at.n; v++) { Held *k = &AT(held, v); *k = (Held){0}; k->is = beside_held(t->near, x.with ? LID(v) : AT(g.at, v), &k->by); } }
     for (size_t i = 0; i < t->h->shapes.n; i++) {
         HumanMove move = {.name = AT(t->h->shapes, i)};
         SIZED(m, move.by, g.at.n);
         // Eyes stay; teeth and tongue go with the jaw alone.
-        bool still = !strcmp(x.mat, "Eye") || (x.has_down && strcmp(move.name, "jaw_open"));
+        int said = speak_shape(move.name);
+        bool still = !strcmp(x.mat, "Eye") || (x.has_down && strcmp(move.name, "jaw_open") && said < 0);
         for (size_t v = 0; v < g.at.n; v++) {
             V3 p = AT(g.at, v), d = v3(0.f, 0.f, 0.f);
             if (still) { AT(move.by, v) = d; continue; }
-            if (with_skin) {
+            if (said >= 0 && x.has_down) {
+                V3 q = facial_cm(t->face, v < n ? p : over_x(p));
+                d = mul(speak_inside(v < n ? said : speak_twin(said), q, x.down, x.usual ? &AT(*x.usual, v < n ? v : AT(twin, v)) : NULL, skull_scanned(t->h) ? SPEAK_JAW : 1.30f * t->face->jaw, facial_cm(t->face, t->face->hinge)), t->face->cm);
+                if (v >= n) d = over_x(d);
+            } else if (with_skin) {
                 d = beside_moved(t->near, move.name, AT(held, v).is ? &AT(held, v).by : NULL, p.c[0]);
                 if (x.with && still_way(move.name)) {
                     float a = -withinf(d.c[2] / t->face->lid, -1.2f, 1.2f), sn = sinf(a), cs = cosf(a);
@@ -273,6 +279,8 @@ static void lay_aside(const AsideTo *t, Aside x) {
     FILL(g.mats, x.mat);
     SIZED(m, g.up, g.at.n);
     FILL(g.up, v3(0.f, 0.f, 0.f));
+    // A tooth is round at its edges, however few its triangles.
+    if (t->close && (x.usual || !strcmp(x.mat, "Teeth"))) { V3s up = cage_normals(m, g.at, g.tris); copy(g.up.p, up.p, g.up.n * sizeof *g.up.p); }
     hung_on(m, &g, t->head_bone);
     PUSH(m, t->out->parts, g);
 }
@@ -485,15 +493,22 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     // Eyes, teeth and lashes have their own triangles, fewer in a small figure, and the skin has what they leave.
     float fine = plenty(h->tris);
     bool maw = brute, scanned = caged && skull_scanned(h), people = scanned && !maw;      // a great mouth has teeth of its own
-    Rind eye = mien_eye(m, &face, fine), upper, lower, tongue, gums[2] = {{{0}, {0}}, {{0}, {0}}}, wet_corner = {0}, lash = {0};
-    if (people) { SkullMouth x = cast_mouth(m, l, h, b, h->tris); upper = x.c[0]; lower = x.c[1]; gums[0] = x.c[2]; tongue = x.c[3]; }
+    Rind eye = mien_eye(m, &face, fine), upper, lower, tongue, floor = {0}, gums[2] = {{{0}, {0}}, {{0}, {0}}}, wet_corner = {0}, lash = {0};
+    V3s laid = {0};
+    if (people) { SkullMouth x = cast_mouth(m, l, h, b, h->tris); upper = x.c[0]; lower = x.c[1]; gums[0] = x.c[2]; tongue = x.c[3]; if (speak_close(h)) { floor = tongue; tongue = x.tongue; laid = x.usual; } }
     else { MienTeeth x = mien_teeth(m, &face, fine, maw); upper = x.upper; lower = x.lower; tongue = x.tongue; }
     if (maw) for (int i = 0; i < 2; i++) gums[i] = mien_gum(m, &face, fine, i == 1);
+    // One that is to be seen close has more of its triangles in its face, and its eyes stand in water.
+    bool close = speak_close(h);
+    Rind tear = {0};
+    // Of one that was never scanned the tongue is put where the usual one lies.
+    if (close && !people) for (size_t v = 0; v < tongue.at.n; v++) { V3 q = sub(facial_cm(&face, AT(tongue.at, v)), facial_cm(&face, face.mouth.c[1])); PUSH(m, laid, v3(q.c[0], q.c[1] - 10.5f, withinf(q.c[2], -1.f, 1.f) - 7.1f)); }
     V3s lash_with = {0};
     if (cast) {
         HeadLids lids = cast_lids(m, cast);
         wet_corner = lash_caruncle(m, cast_corner(cast), face.eye, cm, fine);
         lash = lash_grown(m, lids.c[0], lids.c[1], face.eye, cm, (float)h->masc, h->seed + 5, fine, &lash_with);
+        if (close) tear = speak_tear(m, lids.c[1], face.eye, cm, fine);
     }
     size_t aside = 0;
     if (headed) {
@@ -503,10 +518,12 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
         enum { FIELD_BROWS = 150 };                                 // about how many triangles the brow and the lashes of a head made of the field have on one side
         aside = eye.tris.n + upper.tris.n + lower.tris.n + tongue.tris.n + gums[0].tris.n + gums[1].tris.n + strips;
         aside += cast ? wet_corner.tris.n + (lashed ? lash.tris.n : 0) : lashed ? FIELD_BROWS : 0;
+        aside += tear.tris.n;
     }
     bool rolls = h->weight > 1.;
     for (size_t i = 0; i < h->fat.n; i++) { const char *at = AT(h->fat, i).at; rolls |= strcmp(at, "chins") && strcmp(at, "jowls") && strcmp(at, "cheeks"); }
     TriShares part = shares_of(h->tris, rolls);
+    if (close) part.head += (0.58f - part.head) * withinf(((float)h->tris - 12e3f) / 28e3f, 0.f, 1.f);
     float half = (float)h->tris / 2.f, heads = mostf(half * part.head - (float)aside, 480.f);
     // A head made of the cage has its triangles before the body has, and of what is the head's alone.
     HeadTop top = {0};
@@ -644,7 +661,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     for (size_t i = 0; i < h->shapes.n; i++) {
         HumanMove move = {.name = AT(h->shapes, i)};
         SIZED(m, move.by, g.at.n);
-        const V3s *by = cast ? beside_of(&near, move.name) : NULL;
+        const V3s *by = cast ? beside_of(&near, move.name) : NULL, *across = cast ? beside_of(&near, speak_across(move.name)) : NULL;
         for (size_t v = 0; v < g.at.n; v++) {
             V3 p = AT(g.at, v), d = v3(0.f, 0.f, 0.f);
             size_t left = of_left(&w, v);
@@ -655,8 +672,9 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
             } else if (left >= lumps) { const Held *x = &AT(w.on_lump, left - lumps); d = beside_moved(&near, move.name, x->is ? &x->by : NULL, p.c[0]); }
             else {
                 uint32_t own = own_of(&w, left);
-                if (own != UINT32_MAX && by && own < by->n) {
-                    V3 q = mul(mirrored(&w, v, AT(*by, own)), cast_sided(move.name, p.c[0], cm));
+                const V3s *of = v < n ? by : across;
+                if (own != UINT32_MAX && of && own < of->n) {
+                    V3 q = mul(mirrored(&w, v, AT(*of, own)), cast_sided(move.name, p.c[0], cm));
                     if (!(len(q) < 2e-6f)) d = q;
                 }
             }
@@ -710,18 +728,19 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     for (size_t i = 0; i < names.n; i++) PUSH(m, out->names, AT(names, i));
     // ---- what is not skin
     if (!headed) { pared(m, out, h); return true; }
-    AsideTo to = {m, threads, h, &face, cast ? &near : NULL, uneven, head_bone, out};
+    AsideTo to = {m, threads, h, &face, cast ? &near : NULL, uneven, head_bone, out, close};
 #define LAY(rind, what, ...) lay_aside(&to, (Aside){.s = rind, .mat = what, __VA_ARGS__})
     LAY(eye, "Eye", .both = true);
     LAY(upper, "Teeth", .has_down = true, .down = 0.f);
     LAY(lower, "Teeth", .has_down = true, .down = 1.f);
-    LAY(tongue, "Mouth", .has_down = true, .down = people ? 1.f : 0.85f);
+    LAY(tongue, "Mouth", .has_down = true, .down = people ? 1.f : 0.85f, .usual = close ? &laid : NULL);
+    LAY(floor, "Mouth", .has_down = true, .down = 1.f);
     if (maw || scanned) for (int i = 0; i < 2; i++) LAY(gums[i], "Mouth", .has_down = true, .down = i ? 1.f : 0.f);
     Rind x;
     if (cast && snout_tusk(m, h, cast, cm, &x)) LAY(x, "Tusk", .both = true, .has_down = true, .down = 1.f);
     if (cast && snout_socket(m, h, cast, cm, &x)) LAY(x, "Mouth", .both = true, .has_down = true, .down = 1.f);
     // The brows of a head from the cage are drawn on it, hair by hair; one made of the field wears them.
-    if (cast) LAY(wet_corner, "Mouth", .both = true);
+    if (cast) { LAY(wet_corner, "Mouth", .both = true); if (close) LAY(tear, "EyeWater", .both = true); }
     else {
         MienHairs own = mien_brow_and_lash(m, &face, &f, (float)h->masc, rim);
         lash = own.lash;

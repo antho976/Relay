@@ -1,5 +1,6 @@
 #include "human/skull.h"
 #include "human/files.h"
+#include "human/speak.h"
 #include "tex/noise.h"
 #include <float.h>
 #include <stdlib.h>
@@ -739,6 +740,14 @@ V3s skull_feel(Mem *m, const HeadLore *l, const BustHead *h, const char *name) {
     SIZED(m, d, h->on.n);
     FILL(d, none3());
     size_t at = 0;
+    int said = speak_shape(name);
+    if (said >= 0) {
+        d = speak_scanned(m, s, said);
+        for (size_t i = 0; i < d.n; i++) { V3 x = mul(AT(d, i), AT(s->own, i)); if (AT(h->on, i).c[0] == 0.f && speak_twin(said) == said) x.c[0] = 0.f; AT(d, i) = x; }
+        if (!strcmp(name, "mouthClose")) speak_meet(s, h->on, skull_feel(m, l, h, "jawOpen"), d);
+        if (!strncmp(name, "eye", 3) || !strncmp(name, "cheekSquint", 11)) close_lids(s, h, d, !strncmp(name, "eyeBlink", 8));
+        return d;
+    }
     while (at < s->shapes.n && strcmp(AT(s->shapes, at).name, name)) at++;
     if (at == s->shapes.n) return d;
     // Two of them are faint in the model.
@@ -773,6 +782,19 @@ SkullMouth skull_mouth(Mem *m, const HeadLore *l, const HumanRecipe *h, const Bu
         SIZED(&own, at, x->at.n);
         // As the lips before them go, so do the teeth.
         for (size_t v = 0; v < at.n; v++) { V3 p = AT(x->at, v); for (size_t j = 0; j < w.n && j < x->ids.n; j++) p = add(p, mul(AT(AT(x->ids, j), v), AT(w, j))); AT(at, v) = p; }
+        // Of one seen close the two in the middle touch.
+        const float beside_ = speak_close(h) ? 0.998f : 0.98f;
+        if (i == 3 && speak_close(h)) {
+            // A tongue that comes out is one by itself, put where this one lies; what is grown to the gum becomes the floor under it.
+            V3 off = none3();
+            float all = 0.f;
+            for (size_t v = 0; v < at.n; v++) { float t = speak_tongue(AT(x->at, v)); t = t > 0.5f ? t : 0.f; off = add(off, mul(sub(AT(at, v), AT(x->at, v)), t)); all += t; }
+            off = mul(off, 1.f / mostf(all, 1.f));
+            off.c[0] = 0.f;
+            out.tongue = speak_own_tongue(m, many[0] > 1500 ? 18 : 12, many[0] > 1500 ? 12 : 8);
+            for (size_t v = 0; v < out.tongue.at.n; v++) { V3 p = AT(out.tongue.at, v); PUSH(m, out.usual, p); p = add(p, off); AT(out.tongue.at, v) = add(to, mul(v3(p.c[0], p.c[1] + 0.30f, p.c[2]), cm)); }
+            for (size_t v = 0; v < at.n; v++) { float t = speak_tongue(AT(x->at, v)); V3 p = AT(at, v); AT(at, v) = v3(p.c[0], p.c[1] + 0.5f * t, p.c[2] + t * leastf(-8.35f - AT(x->at, v).c[2], 0.f)); }
+        }
         // Lips and chin press on nothing when they are drawn in.
         float back = i > 1 ? 0.30f : 0.08f;
         Tris tris = {0};
@@ -790,7 +812,7 @@ SkullMouth skull_mouth(Mem *m, const HeadLore *l, const HumanRecipe *h, const Bu
         SIZED(m, skin->at, at.n);
         SIZED(m, skin->tris, kept.n / 3);
         copy(skin->tris.p, kept.p, skin->tris.n * sizeof(Tri));
-        for (size_t v = 0; v < at.n; v++) { V3 p = AT(at, v); AT(skin->at, v) = add(to, mul(v3(mostf(p.c[0], 0.f) * 0.98f, p.c[1] + back, p.c[2]), cm)); }
+        for (size_t v = 0; v < at.n; v++) { V3 p = AT(at, v); AT(skin->at, v) = add(to, mul(v3(mostf(p.c[0], 0.f) * beside_, p.c[1] + back, p.c[2]), cm)); }
         rind_compact(m, skin);
         break;
     }
