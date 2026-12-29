@@ -742,14 +742,17 @@ static void falls(Acts *s, const RPlay *p) {
     KEY(A(0.16), a);
     // Those with a gait of their own have more skin about their elbows: they go down less before they go over.
     const bool own = s->b->f->gait != NULL;
-    const float under = own ? 1.f : 2.8f, low = own ? -0.20f : -0.45f;
-    PUTS(k.at, 0.16f * m, 0.f, low); PUTS(k.body, 6.f, 0.f, -34.f * m); PUTS(k.back, 6.f, 6.f * m); PUTS(k.neck, 8.f, 14.f * m); PUTS(k.head, 4.f, 0.f, 0.f); k.jaw = 12.f; k.ears = 26.f;
+    const float under = own ? 1.f : 2.8f;
+    // A frog sits on its belly already: it goes over from there.
+    const bool squats = own && eq(s->b->f->gait, "leap");
+    const float low = squats ? 0.05f : own ? -0.20f : -0.45f, laid_ = squats ? 0.f : 1.f;
+    PUTS(k.at, squats ? 0.10f * m : 0.16f * m, 0.f, low); PUTS(k.body, 6.f, 0.f, squats ? -15.f * m : -34.f * m); PUTS(k.back, 6.f, 6.f * m); PUTS(k.neck, 8.f, 14.f * m); PUTS(k.head, 4.f, 0.f, 0.f); k.jaw = 12.f; k.ears = 26.f;
     // They fold under it where they stand: what bore it gives way first, and is thrown clear as it goes over.
-    for (int i = 0; i < 4; i++) FOOT(k, i, 0.f, 0.f, under, 18.f, 0.f);
+    for (int i = 0; i < 4; i++) FOOT(k, i, 0.f, 0.f, under, 18.f * laid_, 0.f);
     KEY(A(0.40), k);
     over = k;
     PUTS(over.at, 0.27f * m, 0.f, low + (own ? 0.5f : 0.42f) * (lie - low)); over.body[2] = -58.f * m;
-    for (int i = 0; i < 4; i++) FOOT(over, i, 0.f, FOLD[i], own ? 0.3f : under, 24.f, own ? 1.f : 0.7f);
+    for (int i = 0; i < 4; i++) FOOT(over, i, 0.f, FOLD[i], own ? 0.3f : under, 24.f * laid_, own ? 1.f : 0.7f);
     KEY(A(0.54), over);
     PUTS(d.at, 0.42f * m, 0.f, lie); PUTS(d.body, 0.f, 4.f * m, -86.f * m); PUTS(d.back, 4.f, 0.f); PUTS(d.neck, 6.f, 0.f); PUTS(d.head, 4.f, 0.f, 0.f); d.jaw = 9.f;
     for (int i = 0; i < 4; i++) FOOT(d, i, 0.f, AHEAD[i], UP[i], 20.f, 1.f);
