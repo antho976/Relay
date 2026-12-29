@@ -287,16 +287,17 @@ static void odd(size_t times) {
         if (i % 2) {
             // Bones any way about, some of one name.
             const size_t n = 1 + die(90);
-            for (size_t j = 0; j < n; j++) { const V3 a = chances(); PUSH(&m, f.joints, ((Joint){WORDS[die(sizeof WORDS / sizeof *WORDS)], j && die(12) ? die((uint32_t)j) : NO_BONE, trs_at(v3(a.c[0] - 0.5f, a.c[1] - 0.5f, a.c[2]))})); }
+            for (size_t j = 0; j < n; j++) { const V3 a = chances(); const char *word = WORDS[die(sizeof WORDS / sizeof *WORDS)]; const bool hangs = j && die(12); const size_t on = hangs ? die((uint32_t)j) : NO_BONE; PUSH(&m, f.joints, ((Joint){word, on, trs_at(v3(a.c[0] - 0.5f, a.c[1] - 0.5f, a.c[2]))})); }
             for (size_t v = 0; v < 90; v++) { const V3 a = chances(); PUSH(&m, f.mesh.at, a); PUSH(&m, f.skin, ((Hang){.c = {{(uint16_t)die((uint32_t)n), 1.f}}})); }
         } else {
             // A person with bones let go, points thrown about, all of it a thousandth or a million as large.
             static const float BIG[] = {1.f, 1.f, 1e-6f, 1e6f, 1e30f, 0.f}; const float big = BIG[die(6)];
-            f = strange(&m, whole, (int)die(KINDS), die(2), 1);
+            const int kind = (int)die(KINDS); const bool turned = die(2);        // one after the other: in one call each compiler asks in an order of its own
+            f = strange(&m, whole, kind, turned, 1);
             for (size_t j = 1; j < f.joints.n; j++) { if (!die(20)) f.joints.p[j].name = WORDS[die(sizeof WORDS / sizeof *WORDS)]; if (!die(30)) f.joints.p[j].parent = die((uint32_t)j); if (!die(40)) f.joints.p[j].rest.t = mul(chances(), 3.f); f.joints.p[j].rest.t = mul(f.joints.p[j].rest.t, big); }
             for (size_t v = 0; v < f.mesh.at.n; v++) { f.mesh.at.p[v] = mul(die(500) ? f.mesh.at.p[v] : mul(chances(), 9.f), big); if (big > 1e20f && !die(300)) f.mesh.at.p[v].c[1] = NAN; }
         }
-        if (!die(3)) PUSH(&m, map, ((Pair2){f.joints.p[die((uint32_t)f.joints.n)].name, WORDS[die(sizeof WORDS / sizeof *WORDS)]}));
+        if (!die(3)) { const char *from = f.joints.p[die((uint32_t)f.joints.n)].name, *to = WORDS[die(sizeof WORDS / sizeof *WORDS)]; PUSH(&m, map, ((Pair2){from, to})); }
         const RetargetWay way = retarget_way(&m, &f, map);
         if (!(way.scale > 0.f)) SAY("made nothing of\n");
         Figure x = f;
