@@ -133,6 +133,16 @@ static int jpegs(int n) {
         free(own);
         mem_close(&m);
     }
+    // A WebP that moves says how large it is and nothing else of it is looked at: 57861 by 65537 here, 15 GB of pixels.
+    static const uint8_t MOVES[] = "RIFF\x16\0\0\0WEBPVP8X\x0a\0\0\0\x2f\xac\x27\xbd\x04\xe2\0\0\0\x01";
+    Mem m;
+    Picture p;
+    const char *why = NULL;
+    mem_open(&m);
+    mem_most();
+    if (look_picture(&m, MOVES, sizeof MOVES - 1, &p, &why) || !why || !strstr(why, "moves")) SAY("a WebP that moves: %s\n", why ? why : "read");
+    if (mem_most() > 64 << 20) SAY("30 bytes are refused with too much memory\n");
+    mem_close(&m);
     printf("%d of %d read, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }

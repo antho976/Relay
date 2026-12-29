@@ -44,6 +44,8 @@ static bool picture_in(Mem *m, const void *file, size_t n, Picture *out, const c
         WebPBitstreamFeatures is;
         Rgbas px = {0};
         if (WebPGetFeatures(p, n, &is) != VP8_STATUS_OK || is.width <= 0 || is.height <= 0) { *why = "a broken WebP: it cannot be read"; return false; }
+        // Of a moving one nothing but this size has been read, which may be anything: 30 bytes asked for 15 GB. A still one is no larger than 16383 across.
+        if (is.has_animation) { *why = "a WebP that moves: only a still one is read"; return false; }
         SIZED(m, px, (size_t)is.width * (size_t)is.height);
         if (!WebPDecodeRGBAInto(p, n, &px.p->c[0], px.n * sizeof *px.p, is.width * 4)) { *why = "a broken WebP: it is not whole"; return false; }
         *out = (Picture){(size_t)is.width, (size_t)is.height, px.p};
