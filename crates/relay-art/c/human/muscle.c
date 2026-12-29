@@ -103,7 +103,7 @@ void muscle_lay(BodyMake *m, const HumanRecipe *h, SkelBones b, const MuscleBuil
     }
     LimbAxis ax = muscle_axis(body_bone(b, "thigh_l"), body_bone(b, "calf_l"), body_bone(b, "foot_l"), v3(1.f, 0.f, 0.f));
     Place p = {.ax = &ax, .size = {len(sub(ax.b, ax.a)) / 0.42f * 0.3f + s * 0.7f, len(sub(ax.c, ax.b)) / 0.42f * 0.3f + s * 0.7f}};
-    for (int i = 0; i < 27; i++) {
+    if (!human_lacks(h, "legs")) for (int i = 0; i < 27; i++) {
         // The knee's are bone.
         float high = muscle_LEG[i].high;
         high = i >= 9 && i < 16 ? BONE(high) : i == 26 ? high * 0.001f * s * (0.7f + 0.5f * k->heavy) : MUSCLE(high);

@@ -67,10 +67,11 @@ bool human_keeps(const HumanRecipe *h, const char *bone) {
     size_t n = strlen(bone);
     while (n >= 2 && !memcmp(bone + n - 2, "_l", 2)) n -= 2;
     while (n >= 2 && !memcmp(bone + n - 2, "_r", 2)) n -= 2;
+    bool leg = (n == 5 && !memcmp(bone, "thigh", 5)) || (n == 4 && (!memcmp(bone, "calf", 4) || !memcmp(bone, "foot", 4) || !memcmp(bone, "ball", 4)));
     bool arm = false, head = (n >= 4 && !memcmp(bone, "neck", 4)) || (n >= 4 && !memcmp(bone, "head", 4));
     for (int i = 0; i < 9; i++) arm |= n >= strlen(ARM[i]) && begins(bone, ARM[i]);
     bool top = n == 8 && (!memcmp(bone, "spine_04", 8) || !memcmp(bone, "spine_05", 8));
-    return !((arm && !human_has(h, "arms")) || (head && !human_has(h, "head")) || (top && human_lacks(h, "trunk")));
+    return !((leg && human_lacks(h, "legs")) || (arm && !human_has(h, "arms")) || (head && !human_has(h, "head")) || (top && human_lacks(h, "trunk")));
 }
 float human_face(const HumanRecipe *h, const char *n) {
     size_t i = slider(n);

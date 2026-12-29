@@ -37,7 +37,7 @@ typedef struct {
     const FleshField *f, *bare;
     V3 hand_at, long_, wrist;
     float foot_z, reach, cell, fc, nc, hc, s;
-    bool headed, armed, caged;
+    bool headed, armed, legged, caged;
     Sizes sizes;
     float wide[3], by[4];
     bool is[4];
@@ -339,8 +339,8 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     Words names = {0};
     for (size_t i = 0; i < b.n; i++) PUSH(m, names, AT(b, i).name);
     BodyMake make = {.m = m, .threads = threads, .pieces = body_pieces_of(m, h, b, kept, threads), .part = part_of(PART_HEAD)};
-    Body o = {.s = s, .headed = human_has(h, "head"), .armed = human_has(h, "arms")};
-    bool headed = o.headed, armed = o.armed, fat = h->weight > 1. || h->fat.n;
+    Body o = {.s = s, .headed = human_has(h, "head"), .armed = human_has(h, "arms"), .legged = !human_lacks(h, "legs")};
+    bool headed = o.headed, armed = o.armed, legged = o.legged, fat = h->weight > 1. || h->fat.n;
     // A head from the cage takes the neck's upper half with it: its rim runs round it nearly level, clear of the shoulders.
     bool caged = o.caged = headed && cast_caged(h);
     V3 neck = body_bone(b, "neck_01"), skull = body_bone(b, "head");
@@ -379,11 +379,11 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     }
     if (cast) PUSH(m, make.pieces, SHOWN(cast));
     float neck_z = -at_neck(&o.neck, v3(0.f, neck_y, 0.f));
-    if (!headed || !armed) {
+    if (!headed || !armed || !legged) {
         size_t n = 0;
         for (size_t i = 0; i < make.pieces.n; i++) {
             PartIs is = AT(make.pieces, i).part.is;
-            if (!((!headed && is == PART_HEAD) || (!armed && (is == PART_ARM || is == PART_FINGER)))) AT(make.pieces, n++) = AT(make.pieces, i);
+            if (!((!headed && is == PART_HEAD) || (!armed && (is == PART_ARM || is == PART_FINGER)) || (!legged && is == PART_LEG))) AT(make.pieces, n++) = AT(make.pieces, i);
         }
         make.pieces.n = n;
         // What it ends in is smooth, whether something is put there or not.
@@ -391,13 +391,15 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
 #define END(z, wide) body_put(&make, egg_shape(v3(0.f, neck.c[1], (z) + 0.5f * s), v3((wide) * s, (wide) * s, 0.5f * s)), flesh_take(0.05f * s), false)
         if (human_lacks(h, "trunk")) END(body_bone(b, "pelvis").c[2] + 0.07f * s, 0.6f);
         else if (!headed) END(neck.c[2] + 0.015f * s, 0.13f);
+        // Under the hips it is round, for a tail, a coil or smoke to begin at.
+        if (!legged) body_put(&make, egg_shape(v3(0.f, neck.c[1], body_bone(b, "thigh_l").c[2] - 0.555f * s), v3(0.6f * s, 0.6f * s, 0.5f * s)), flesh_take(0.05f * s), false);
 #undef END
     }
     // The legs stand apart however heavy they are.
     V3 thigh = body_bone(b, "thigh_l");
     make.part = part_of(PART_LEG);
-    body_put(&make, egg_shape(v3(0.f, thigh.c[1], thigh.c[2] - 0.40f * s), v3((brute ? 0.016f : 0.006f) * s, 0.25f * s, 0.31f * s)), flesh_take(0.012f * s), false);
-    if (fat) {
+    if (legged) body_put(&make, egg_shape(v3(0.f, thigh.c[1], thigh.c[2] - 0.40f * s), v3((brute ? 0.016f : 0.006f) * s, 0.25f * s, 0.31f * s)), flesh_take(0.012f * s), false);
+    if (fat && legged) {
         // Fat ones all the way down: a slit from the fork to the feet.
         float wide = (brute ? 0.015f : 0.007f) * s, fork = thigh.c[2] - 0.075f * s;
         RingList rings = {0};
@@ -438,7 +440,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     o.cell = cell; o.fc = fc; o.nc = nc; o.hc = hc;
 #define KEEP(rind, ask, snap) rind_keep(&step, rind, (PlaceNumber){ask, &o}, snap, threads)
     Mem step;                                                       // the grid each is cut of, and what it was before each cut, go with it
-    Rind skin, hand = {0}, foot, field_top = {0};
+    Rind skin, hand = {0}, foot = {0}, field_top = {0};
     {
         RindRoom r = room_of(v3(0.f, lo.c[1], foot_z - 4.f * cell), v3(hi.c[0], hi.c[1], headed ? leastf(neck_z + (brute ? 0.30f : 0.16f) * s, hi.c[2]) : hi.c[2] + 2.f * cell), cell);
         mem_open(&step);
@@ -467,7 +469,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
         rind_largest(&step, &hand, body_bone(b, "middle_02_l"));
         MEM_KEEP(m, &step, MEM_ROOT(hand));
     }
-    {
+    if (legged) {
         RindRoom r = room_of(v3(0.f, ankle.c[1] - 0.26f * s * feet, under), v3(ankle.c[0] + 0.12f * s * feet, ankle.c[1] + 0.16f * s * feet, foot_z + 4.f * nc), nc);
         mem_open(&step);
         foot = rind_of(&step, bare, &r, threads);
@@ -515,7 +517,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     // along its cuts is left as fine as it was cut, for the next step.
     PlaceNumber cuts[3] = {cut, {wrist_cut, &o}, {foot_cut, &o}};
     o.wide[0] = 0.045f * s; o.wide[1] = 0.024f * k; o.wide[2] = 0.030f * s;
-    o.is[0] = o.is[2] = true; o.is[1] = armed; o.is[3] = headed && !caged;
+    o.is[0] = true; o.is[1] = armed; o.is[2] = legged; o.is[3] = headed && !caged;
     Rind *parts[4] = {&skin, &hand, &foot, &field_top};
     float count[4], given[4];
     for (int i = 0; i < 4; i++) count[i] = rind_count_on(m, parts[i], (PlaceNumber){plain_size, &o}, threads);
@@ -547,7 +549,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     const char *bad;
     if (headed && !caged && (bad = rind_sew(m, &skin, &field_top, cuts[0], cell * 1.5f))) { *why = neck_fault(m, h, bad); return false; }
     if (armed && (bad = rind_sew(m, &skin, &hand, cuts[1], cell * 1.5f))) { *why = rig_words(m, "wrist: %s: does its hand touch something of it? arms= or hands= nearer to 1, or another weight=, parts them", bad); return false; }
-    if ((bad = rind_sew(m, &skin, &foot, cuts[2], cell * 1.5f))) { *why = rig_words(m, "ankle: %s", bad); return false; }
+    if (legged && (bad = rind_sew(m, &skin, &foot, cuts[2], cell * 1.5f))) { *why = rig_words(m, "ankle: %s", bad); return false; }
     Map3 stay = {0}, held = {0};
     if (cast) {
         o.sizes.rim = crown_apart(m, &top, cut);

@@ -133,7 +133,7 @@ static void words(void) {
 static void odd(unsigned threads, int third) {
     Mem own, *m = &own;
     mem_open(m);
-    static const char *const KIND[4] = {"toon", "orc", "troll", "ogre"}, *const PLACES[8] = {"all", "belly", "chins", "jowls", "neck", "thighs", "hump", "knees"}, *const LESS[3] = {"head", "arms", "trunk"};
+    static const char *const KIND[4] = {"toon", "orc", "troll", "ogre"}, *const PLACES[8] = {"all", "belly", "chins", "jowls", "neck", "thighs", "hump", "knees"}, *const LESS[4] = {"head", "arms", "trunk", "legs"};
     for (int i = 0; i < 9; i++) {
         dice = 7 + (uint32_t)i;
         if (i % 3 != third) continue;

@@ -106,7 +106,7 @@ static void shows(BodyMake *m, const HumanRecipe *h, SkelBones b) {
         body_raise(m, on_body(&on, add(body_bone(b, "lowerarm_l"), V(0.004f, 0.045f, 0.002f))), V(0.020f, 0.022f, 0.026f), ROT(0., 45., 0.), 0.0026f * knob, true);
         hand_shows(m, h, b, &on);
     }
-    foot_shows(m, h, b, s, &on);
+    if (!human_lacks(h, "legs")) foot_shows(m, h, b, s, &on);
     float fem = 1.f - f.masc;
     MuscleBuild k = {s, 0.58f * f.cut * (0.4f + 0.4f * f.mus) * (1.15f - 0.3f * f.w) * (1.f - 0.35f * heavy), 0.55f, heavy, lean, young, fem * fem * (1.f - young)};
     muscle_lay(m, h, b, &k);
