@@ -87,9 +87,9 @@ BodyOf review_figure(Mem *m, const Figure *f, const RFigureRecipe *r, Text text)
     for (size_t i = 0; i < n; i++) {
         BodyPiece p = {.name = "", .mat = "", .kind = BODY_OWN, .bone = -1};
         if (!match) p.mat = i < f->mats.n ? f->mats.p[i] : "";
-        else if (i >= first && i < first + r->parts.n) { const RPart *q = &r->parts.p[i - first].part; p.kind = is_cloth(&q->shape) ? BODY_CLOTH : BODY_SOLID; p.line = q->span.line; p.col = q->span.col; p.mat = text_of(m, q->mat); }
-        else if (i >= worn && i < worn + r->clothes.n) { const RGarment *c = &r->clothes.p[i - worn]; p.kind = BODY_CLOTH; p.line = c->span.line; p.col = c->span.col; p.mat = text_of(m, c->mat); }
-        else if (i >= worn + r->clothes.n && i - worn - r->clothes.n < r->panels.n) { const RPanelRecipe *q = &r->panels.p[i - worn - r->clothes.n]; p.kind = BODY_SOLID; p.line = q->span.line; p.col = q->span.col; p.mat = text_of(m, q->mat); }
+        else if (i >= first && i < first + r->parts.n) { const RPart *q = &r->parts.p[i - first].part; p.kind = is_cloth(&q->shape) ? BODY_CLOTH : BODY_SOLID; p.line = q->span.line; p.col = q->span.col; p.by = q->span.by; p.mat = text_of(m, q->mat); }
+        else if (i >= worn && i < worn + r->clothes.n) { const RGarment *c = &r->clothes.p[i - worn]; p.kind = BODY_CLOTH; p.line = c->span.line; p.col = c->span.col; p.by = c->span.by; p.mat = text_of(m, c->mat); }
+        else if (i >= worn + r->clothes.n && i - worn - r->clothes.n < r->panels.n) { const RPanelRecipe *q = &r->panels.p[i - worn - r->clothes.n]; p.kind = BODY_SOLID; p.line = q->span.line; p.col = q->span.col; p.by = q->span.by; p.mat = text_of(m, q->mat); }
         else if (i < f->parts.n) p.mat = f->parts.p[i];
         PUSH(m, b.parts, p);
     }

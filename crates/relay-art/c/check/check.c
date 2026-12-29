@@ -209,14 +209,14 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
     // Clay has creases of its own, round an eye or under a lip, about its length of them; that it was left too few triangles shows all over it.
     if (rough > size * 5.f) {
         V3 p = middle_of(&w, there);
-        PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "%zu triangles are few for this clay: its corners show, by up to %s mm at (%s, %s, %s)", faces, jot_fix(m, (double)(off * 1000.f), 1), jot_fix(m, (double)p.c[0], 2), jot_fix(m, (double)p.c[1], 2), jot_fix(m, (double)p.c[2], 2)),
+        PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "%zu triangles are few for this clay: its corners show, by up to %s mm at (%s, %s, %s)", faces, jot_fix(m, (double)(off * 1000.f), 1), jot_fix(m, (double)p.c[0], 3), jot_fix(m, (double)p.c[1], 3), jot_fix(m, (double)p.c[2], 3)),
             jot_fmt(m, "done(tris=%zu)", (faces * (rough > size * 12.f ? 4 : 2) + 999) / 1000 * 1000), there});
     }
     if (long_ > size * (pixel > 0.f ? 0.25f : 1.f)) {
         float sides = roundf(6.28318530717958647692528676655900577f / worst);
         V3 p = middle_of(&w, at);
         PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "a surface shaded round turns by a corner of %s degrees, at (%s, %s, %s), as something of %s sides does, and stands out by %s mm there: seen close, it shows",
-            jot_fix(m, (double)(worst * 57.2957795130823208767981548141051703f), 0), jot_fix(m, (double)p.c[0], 2), jot_fix(m, (double)p.c[1], 2), jot_fix(m, (double)p.c[2], 2), jot_f32(m, sides), jot_fix(m, (double)mostf(most_ * 1000.f, 0.1f), 1)),
+            jot_fix(m, (double)(worst * 57.2957795130823208767981548141051703f), 0), jot_fix(m, (double)p.c[0], 3), jot_fix(m, (double)p.c[1], 3), jot_fix(m, (double)p.c[2], 3), jot_f32(m, sides), jot_fix(m, (double)mostf(most_ * 1000.f, 0.1f), 1)),
             "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", at});
     }
     if (!sculpted) {
@@ -288,11 +288,45 @@ static void tell(Told *t, const char *check, bool error, const char *message, co
     CheckFinding f = {.check = check, .error = error, .message = message, .fix = fix};
     const Data *part = layer_of(t->of, "part", OF_U32);
     if (face != SIZE_MAX && part && t->recipe) { uint32_t p = AT(part->u32, face); if (p < t->recipe->parts.n) { f.has_at = true; f.at = t->recipe->parts.p[p].span; } }
+    // A def that adds every part is the line of them all: which call of it this one is of tells them apart.
+    if (f.has_at && f.at.by && f.at.by != f.at.line) f.message = jot_fmt(t->m, "%s (called from line %u)", message, f.at.by);
     PUSH(t->m, t->out, f);
 }
 static float round4(float x) { return roundf(x * 1e4f) / 1e4f; }
 static const char *rounded(Mem *m, V3 v) { for (int k = 0; k < 3; k++) v.c[k] = round4(v.c[k]); return jot_d32s(m, v.c, 3); }
 static bool has(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
+/// The first of these faces that is of the part most of them are of, and how many are: a fault lies where there is most of it.
+static size_t most_of(const Mesh *of, const Ids *faces, size_t *there) {
+    const Data *part = layer_of(of, "part", OF_U32);
+    *there = faces->n;
+    if (!part) return faces->p[0];
+    Mem own;
+    mem_open(&own);
+    uint32_t parts = 0;
+    for (size_t i = 0; i < faces->n; i++) parts = AT(part->u32, faces->p[i]) >= parts ? AT(part->u32, faces->p[i]) + 1 : parts;
+    Ids many = {0};
+    SIZED(&own, many, parts);
+    FILL(many, 0);
+    uint32_t worst = 0;
+    for (size_t i = 0; i < faces->n; i++) AT(many, AT(part->u32, faces->p[i]))++;
+    for (uint32_t p = 0; p < parts; p++) if (many.p[p] > AT(many, worst)) worst = p;
+    *there = AT(many, worst);
+    size_t first = faces->p[0];
+    for (size_t i = faces->n; i--;) if (AT(part->u32, faces->p[i]) == worst) first = faces->p[i];
+    mem_close(&own);
+    return first;
+}
+/// Whether something was cut out of it, moved and bevelled since or not.
+static bool was_cut(const RShape *s) {
+    while (s->is == R_SHAPE_SOLID) {
+        const RSolid *o = s->solid;
+        if (o->is == SOLID_MIX) { if (recipe_is(o->mix.how, "cut")) return true; s = &o->mix.of; }
+        else if (o->is == SOLID_MOVED) s = &o->moved.of;
+        else if (o->is == SOLID_BEVEL) s = &o->bevel.of;
+        else return false;
+    }
+    return false;
+}
 
 CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const CheckRules *rules, unsigned threads) {
     enum { OUTDOORS = 1500000, GROWN = 400000 };
@@ -356,12 +390,19 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     bool bare = !b->mats.n;
     for (size_t i = 0; i < b->mats.n; i++) bare |= !has(&b->worn, b->mats.p[i]);
     if (!layer_of(of, "color", OF_RGBA8) && bare) tell(&t, "color", true, "no vertex colour", "finish it with done()", WHERE_NONE);
-    // Faces: degenerate, flipped, inside out, open where it must be closed.
-    size_t flat = SIZE_MAX, flats = 0;
-    for (size_t f = 0; f < faces; f++) if (len(face_way(of, f)) < 1e-10f) { if (flat == SIZE_MAX) flat = f; flats++; }
+    // Faces: degenerate, flipped, inside out, open where it must be closed. Of the flat ones the part that has the most is named, not the first that has one.
+    size_t flats = 0;
+    Ids flat = {0};
+    for (size_t f = 0; f < faces; f++) if (len(face_way(of, f)) < 1e-10f) PUSH(m, flat, (uint32_t)f);
+    flats = flat.n;
     // Two among a hundred thousand of a portal's are no fault of a line, and cost nothing.
-    if (flats && (!scenic || flats * 1000 > faces))
-        tell(&t, "degenerate", false, F("%zu triangles have no area, the first at %s", flats, rounded(m, AT(of->at, AT(of->corners, flat * 3)))), "look for a lathe point on the axis repeated, or a zero-length span", flat);
+    if (flats && (!scenic || flats * 1000 > faces)) {
+        size_t there, worst = most_of(of, &flat, &there);
+        const Data *part = layer_of(of, "part", OF_U32);
+        const bool cut = part && recipe && AT(part->u32, worst) < recipe->parts.n && was_cut(&recipe->parts.p[AT(part->u32, worst)].shape);
+        tell(&t, "degenerate", false, F("%zu triangles have no area, %sthe first at %s", flats, there < flats ? F("%zu of them in one part, there ", there) : "", rounded(m, AT(of->at, AT(of->corners, worst * 3)))),
+            cut ? "a cut leaves slivers in long thin faces, and paint has gaps on those: .remesh(edge) before the cut, edge about a twentieth of the body" : "look for a lathe point on the axis repeated, or a zero-length span", worst);
+    }
     if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other", r->flipped), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
     if (r->inside_out) {
         size_t face;
@@ -371,7 +412,18 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over (inside=False on a lathe)", face);
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
-    if (r->crowded && !(whole_all && r->crowded * 200 < faces)) tell(&t, "non_manifold", false, F("%zu edges have three faces or more", r->crowded), "two parts share an edge exactly; move one by 0.1 mm", WHERE_NONE);
+    if (r->crowded && !(whole_all && r->crowded * 200 < faces)) {
+        Ids at = {0};
+        EdgeMap e = edges_of(m, of, threads);
+        for (size_t i = 0; i < e.ends.n; i++) if (edge_kind(&e, of, i) == EDGE_CROWDED) PUSH(m, at, AT(e.corners, AT(e.start, i)));
+        // By the face of a corner of each; the corner itself is where to look.
+        Ids of_ = {0};
+        for (size_t i = 0; i < at.n; i++) PUSH(m, of_, AT(e.corner_face, at.p[i]));
+        size_t there, worst = of_.n ? most_of(of, &of_, &there) : WHERE_NONE, corner = 0;
+        for (size_t i = at.n; i--;) if (of_.p[i] == worst) corner = at.p[i];
+        tell(&t, "non_manifold", false, worst == WHERE_NONE ? F("%zu edges have three faces or more", r->crowded) : F("%zu edges have three faces or more, %sthe first at %s", r->crowded,
+            there < at.n ? F("%zu of them in one part, there ", there) : "", rounded(m, AT(of->at, AT(of->corners, corner)))), "two parts share an edge exactly; move one by 0.1 mm", worst);
+    }
     if (rules->closed && r->open)
         tell(&t, "open", true, F("%zu open edges; class %s must be closed, the first at %s", r->open, rules->name, r->leaks ? F("Some(%s)", rounded(m, r->leak)) : "None"), "cap the tube or loft there (cap=True)", WHERE_NONE);
     // Size and pivot. Land is as large as it is, and a tree as tall.

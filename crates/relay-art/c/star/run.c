@@ -211,6 +211,8 @@ static Val body(Star *s, const Fun *fun, Val *f) {
 static Val call_def(Star *s, const Fun *fun, const Given *g) {
     const Def *d = fun->def;
     if (!enter(s)) return WRONG;
+    const bool first = !s->led;
+    if (first) s->led = s->now;
     Mark m = mark(s);
     Val v = WRONG, *f = take(s, d->n_slots);
     if (f) {
@@ -219,6 +221,7 @@ static Val call_def(Star *s, const Fun *fun, const Given *g) {
         else if (bind(s, fun, g, f)) v = body(s, fun, f);
     }
     give_back(s, m);
+    if (first) s->led = NULL;
     s->calls--;
     return v;
 }
@@ -713,7 +716,7 @@ static void lines(Star *s) {
 }
 static bool begin(Star *s, const char *text, size_t n, Node **tree, Def *module) {
     StarWrong too = {0};
-    s->text = (Text){text, n}; s->failed = false; s->wrong = (StarWrong){0}; s->steps = 0; s->until = 0.;
+    s->text = (Text){text, n}; s->failed = false; s->wrong = (StarWrong){0}; s->steps = 0; s->until = 0.; s->now = s->led = NULL;
     s->floor = (const char *)__builtin_frame_address(0) - s->rules.stack;
     s->line_n = 1;
     for (size_t i = 0; i < n; i++) s->line_n += text[i] == '\n';
@@ -746,14 +749,20 @@ bool star_run(Star *s, const char *text, size_t n) {
     return !s->failed;
 }
 const StarWrong *star_wrong(const Star *s) { return &s->wrong; }
+/// The line, from 0, that a place in the text is on: the last that begins no later.
+static size_t line_of(const Star *s, uint32_t at) {
+    size_t lo = 0, hi = s->line_n;
+    while (hi - lo > 1) { size_t mid = lo + (hi - lo) / 2; if (s->line_at[mid] <= at) lo = mid; else hi = mid; }
+    return lo;
+}
 void star_here(const Star *s, uint32_t *line, uint32_t *col) {
     *line = *col = 0;
     if (!s->now) return;
-    size_t lo = 0, hi = s->line_n;            // the last line that begins no later is in lo .. hi
-    while (hi - lo > 1) { size_t mid = lo + (hi - lo) / 2; if (s->line_at[mid] <= s->now->from) lo = mid; else hi = mid; }
+    size_t lo = line_of(s, s->now->from);
     *line = (uint32_t)lo + 1; *col = 1;
     for (uint32_t i = s->line_at[lo]; i < s->now->from; i++) *col += ((uint8_t)s->text.p[i] & 0xC0) != 0x80;
 }
+uint32_t star_led(const Star *s) { return s->led ? (uint32_t)line_of(s, s->led->from) + 1 : 0; }
 size_t star_steps(const Star *s) { return s->steps; }
 void *star_of(Star *s) { return s->of; }
 void star_keep(Star *s, void *of) { s->of = of; }

@@ -1,7 +1,9 @@
 // A project's rules and a .glb from elsewhere, by themselves and spoilt, for the tools that find memory errors (check.sh).
 //   test rules <n>             n spoilt art.toml: read, or refused in words
 //   test file <n> <glb ..>     each file, whole and n times spoilt: checked, or its findings say it is none
+//   test told <recipe>         what is said of the faults of told.star: of the part that has most of them, with a place, and the line that called for it
 // run: rules 25000
+// run: told ../tests/whole/told.star
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
 #include "check/toml.h"
@@ -74,9 +76,45 @@ static void file(int many, const char *path) {
     mem_close(&m);
     printf("%s: %d times, %zu findings\n", path, many + 1, found);
 }
+/// Whether one finding of this check has all of these words.
+static bool says(const CheckFindings *all, const char *check, uint32_t line, const char *const *words) {
+    for (size_t i = 0; i < all->n; i++) {
+        const CheckFinding *f = &all->p[i];
+        if (strcmp(f->check, check)) continue;
+        bool every = f->has_at && f->at.line == line;
+        for (; *words; words++) every &= strstr(f->message, *words) || strstr(f->fix, *words);
+        if (!every) printf("%s, line %u: %s. %s\n", check, f->at.line, f->message, f->fix);
+        return every;
+    }
+    printf("no %s\n", check);
+    return false;
+}
+static void told(const char *path) {
+    Mem m;
+    Bytes b = {0};
+    Wrong w;
+    MakeWrong wrong = {0};
+    BuiltRecipe r;
+    BuiltOnes ones = {0};
+    mem_open(&m);
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    if (!file_load(&m, path, 1 << 20, &b, &w)) SAY("%s\n", w.why);
+    PUSH(&m, b, 0);
+    b.n--;
+    if (!built_read(t, &m, "told.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong) || ones.n != 1) SAY("%u: %s\n", wrong.line, wrong.message);
+    const CheckRules rules_ = check_usual();
+    CheckSaid c = check_asset(&m, ones.p[0].built, ones.p[0].recipe, &rules_, 2);
+    // The bar of line 5 has some too, and comes first; the tube of line 8 has nearly all.
+    if (!says(&c.findings, "degenerate", 3, (const char *const[]){"in one part", "called from line 8", ".remesh(", NULL})) exit(1);
+    if (!says(&c.findings, "non_manifold", 3, (const char *const[]){"the first at [0.04, 0.04, 0.03]", "called from line 9", NULL})) exit(1);
+    make_close(t);
+    mem_close(&m);
+    printf("%zu findings, each where its fault is\n", c.findings.n);
+}
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "rules")) rules(atoi(argv[2]));
     else if (argc > 3 && !strcmp(argv[1], "file")) for (int i = 3; i < argc; i++) file(atoi(argv[2]), argv[i]);
+    else if (argc == 3 && !strcmp(argv[1], "told")) told(argv[2]);
     else return 2;
     return 0;
 }

@@ -444,7 +444,9 @@ MANY(REffectRecipes, REffectRecipe)
 STRUCT(RSpan, "Span",
     F(Text, file, 0)
     F(uint32_t, line, 0)
-    F(uint32_t, col, 0))
+    F(uint32_t, col, 0)
+    // The recipe's own line, outside every def, that led there; 0 where it was no def.
+    F(uint32_t, by, OUT))
 TUPLE(RTextSpan, F(Text, a, 0) F(RSpan, b, 0))
 MANY(RTextSpans, RTextSpan)
 MANY(RWarnings, RWarning)

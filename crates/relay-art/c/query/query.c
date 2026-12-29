@@ -34,6 +34,7 @@ static void line_of(Mem *m, Tree *to, const char *key, const QueryItem *i, uint3
     jot_set(m, o, "line", jot_whole(m, s->line));
     jot_set(m, o, "col", jot_whole(m, s->col));
     jot_set(m, to, key, o);
+    if (s->by && s->by != s->line) jot_set(m, to, "called_from", jot_whole(m, s->by));
 }
 
 Tree *query_box(Mem *m, const QueryItem *i) {
