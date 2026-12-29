@@ -360,7 +360,9 @@ static Rind row_of(Mem *m, const BeastHead *h, V3s of, bool low) {
             float t = 0.030f + 0.840f * ((float)i + (low ? 0.5f : 0.f)) / 15.f;
             float k = (0.42f + 0.58f * mostf(1.f - sq((t - 0.21f) / (t < 0.21f ? 0.24f : 0.95f)), 0.f)) * TURNS[i % 3] * (low ? 0.80f : 1.f), long_ = fang * k;
             V3 along = gum_way(&g, t - 0.02f, t + 0.02f);
-            spike(m, &s, gum_root(&g, t), unit(add(g.down, mul(along, -0.10f))), mul(along, 0.30f), long_ + 0.018f * l, 0.0050f * l + 0.055f * long_, 0.0066f * l + 0.105f * long_, 4, 6);
+            // A crocodile's stand in dents of its lips and show with its mouth shut.
+            const V3 out = v3(h->of.bared * l * (low ? 0.75f : 1.f) * (0.86f + 0.50f * t), 0.f, 0.f);
+            spike(m, &s, add(gum_root(&g, t), out), unit(add(add(g.down, mul(along, -0.10f)), mul(out, 3.f / l))), mul(along, 0.30f), long_ + 0.018f * l, 0.0050f * l + 0.055f * long_, 0.0066f * l + 0.105f * long_, 4, 6);
         }
         return s;
     }

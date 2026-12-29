@@ -410,7 +410,7 @@ static void wrinkled(Mem *m, const Own *o, RLayers *out) {
     SHADE(d3(0.60, 0.57, 0.55), BY(STEPS(fine, 0.18, 0.), 0.62));
     PLATE(made_to(c.back, d3(0.42, 0.34, 0.26), 0.45), BY(TIMES(STEPS(FBM(0.16 * size, 94), 0.42, 0.72), STEPS(o->over, -0.5, 0.7)), 0.42));
     // Where it is worn thin round ears, face and trunk its colour is gone in freckles.
-    PLATE(HEX("#a07767"), BY(TIMES(TIMES(STEPS(FBM(0.012 * size, 95), 0.56, 0.68), STEPS(FBM(0.13 * size, 96), 0.46, 0.66)), MOST(STEPS(IS(EAR), 0.05, 0.5), STEPS(o->far, 0.62, 1.0))), 0.42));
+    PLATE(made_to(c.side, HEX("#a07767"), 0.55), BY(TIMES(TIMES(STEPS(FBM(0.020 * size, 95), 0.50, 0.72), STEPS(FBM(0.13 * size, 96), 0.46, 0.66)), MOST(STEPS(IS(EAR), 0.05, 0.5), STEPS(o->far, 0.62, 1.0))), 0.34));
     COAT(.rough = MAYBE(PLUS(BY(FBM(0.08 * size, 97), 0.14), NUM(o->k->rough.is ? o->k->rough.v - 0.07 : 0.74))),
         .height = MAYBE(PLUS(PLUS(BY(STEPS(deep, 0.95, 0.45), 0.0036 * size), BY(STEPS(fine, 0., 0.34), 0.0017 * size)), BY(grain, 0.0004 * size))));
 }
@@ -482,9 +482,9 @@ static void leathern(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;
     const double size = o->size;
     const D3 hide = made_to(HEX("#2a211e"), o->c.side, 0.35);
-    RField on = STEPS(IS(THICK), 0.0080, 0.0030), fine = noise(PATTERN_KIND_CRACKS, 0.0085 * size, seed + 91), deep = shaped(PATTERN_KIND_CRACKS, 0.030 * size, d3(0.6, 1.6, 1.6), 2, seed + 92);
-    COAT(.color = RAMP(FBM(0.05 * size, 93), made_dim(hide, 0.75), hide, made_to(hide, HEX("#5a463d"), 0.35)), .rough = MAYBE(NUM(o->k->rough.is ? o->k->rough.v : 0.48)), .height = MAYBE(PLUS(BY(STEPS(fine, 0., 0.30), 0.0008 * size), BY(STEPS(deep, 0., 0.22), 0.0016 * size))), .mask = MAYBE(on), .fill = 1.);
-    SHADE(d3(0.55, 0.50, 0.48), BY(TIMES(STEPS(deep, 0.14, 0.), on), 0.6));
+    RField on = STEPS(IS(THICK), 0.0080, 0.0030), fine = noise(PATTERN_KIND_CRACKS, 0.0085 * size, seed + 91), deep = shaped(PATTERN_KIND_RIDGE, 0.036 * size, d3(0.55, 1.5, 1.7), 3, seed + 92);
+    COAT(.color = RAMP(FBM(0.05 * size, 93), made_dim(hide, 0.75), hide, made_to(hide, HEX("#4c433e"), 0.30)), .rough = MAYBE(NUM(o->k->rough.is ? o->k->rough.v : 0.48)), .height = MAYBE(PLUS(BY(STEPS(fine, 0., 0.30), 0.0004 * size), BY(STEPS(deep, 0.96, 0.62), 0.0013 * size))), .mask = MAYBE(on), .fill = 1.);
+    SHADE(d3(0.55, 0.50, 0.48), BY(TIMES(STEPS(deep, 0.74, 0.95), on), 0.5));
 }
 
 static RLayers same(Mem *m, RLayers of) { return (RLayers){.p = made_copy(m, of.p, of.n, sizeof(RLayer)), .n = of.n, .cap = of.n ? of.n : 1}; }

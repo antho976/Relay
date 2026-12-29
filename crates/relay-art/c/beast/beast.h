@@ -72,6 +72,7 @@ typedef struct {
     Table2 lips; float hinge[2];    // the line between the lips, from the corner to the front; where the jaw turns
     Table7 lumps;                   // (t, u, x), half sizes, how far out
     float fang, whisk;              // none under 0.01, and its cheek teeth are then flat
+    float bared;                    // how far its teeth stand out over its lips, of the skull's length; 0: they are shut behind them
     Table5 coat;                    // (t, u, x), how far round, how thick it stands
     TableV3 snout;                  // a nose that goes on as a trunk: (t, u, half as thick), from inside the head to its tip
     float ear_thin;                 // of how much the thickness of others' an ear is; 0: like others'

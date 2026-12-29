@@ -51,7 +51,7 @@ const BeastKind beast_CROCODILE = {.name = "crocodile", .height = 0.45, .foot = 
     .has_crest = true, .crest = {38, 0.110f, 0.44f, 0.985f}, .mane = 0.f, .brush = 0.f, .bushy = 0.f, .shows = 0.f, .gait = "crawl", .melt = 0.16f, .cover = HIDE_PLATED, .tail_flat = 0.62f,
     .skull = {.long_ = 1.120f, .down = 4.f, .rings = ROWS(Row5, CROC_RINGS), .eye = {{0.285f, 0.128f, 0.40f}}, .ball = 0.0320f, .looks = {{58.f, 26.f, 6.f}}, .lids = {{0.94f, 0.58f, 0.44f}},
         .ear = {{0.05f, 0.05f, 0.10f}}, .ear_size = {0.f, 0.f}, .ear_way = {{0.f, 0.f, 0.f}}, .ear_shape = ROWS(Row2, NO_EAR), .nose = {0.945f, 0.062f, 0.046f, 0.022f}, .nostril = {0.940f, 0.090f, 0.026f, 0.0110f},
-        .lips = ROWS(Row2, CROC_LIPS), .hinge = {0.055f, -0.030f}, .lumps = ROWS(Row7, CROC_LUMPS), .fang = 0.058f, .whisk = 0.f, .coat = {0}}};
+        .lips = ROWS(Row2, CROC_LIPS), .hinge = {0.055f, -0.030f}, .lumps = ROWS(Row7, CROC_LUMPS), .fang = 0.058f, .whisk = 0.f, .bared = 0.043f, .coat = {0}}};
 
 // ------------------------------------------------------------------ turtle
 // What shows of it is a head on a wrinkled neck, four short pillars and a tail: the rest is in its shell.
