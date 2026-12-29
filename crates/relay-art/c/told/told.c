@@ -33,6 +33,9 @@ static const char forms_[] = {
 static const char figures_[] = {
 #embed "figures.txt"
 };
+static const char birds_[] = {
+#embed "birds.txt"
+};
 static const char hair_[] = {
 #embed "hair.txt"
 };
@@ -148,6 +151,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},
     {"forms", {forms_, sizeof forms_}}, {"form", {forms_, sizeof forms_}}, {"anatomy", {forms_, sizeof forms_}}, {"animals", {forms_, sizeof forms_}}, {"animal", {forms_, sizeof forms_}}, {"skull", {forms_, sizeof forms_}},
     {"figures", {figures_, sizeof figures_}}, {"figure", {figures_, sizeof figures_}},
+    {"birds", {birds_, sizeof birds_}}, {"bird", {birds_, sizeof birds_}}, {"feathers", {birds_, sizeof birds_}}, {"wings", {birds_, sizeof birds_}},
     {"hair", {hair_, sizeof hair_}}, {"fur", {hair_, sizeof hair_}}, {"beard", {hair_, sizeof hair_}}, {"groom", {hair_, sizeof hair_}},
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},
     {"show", {show_, sizeof show_}}, {"viewport", {show_, sizeof show_}},
