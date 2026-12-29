@@ -81,7 +81,7 @@ const Figure *shown_filed(Mem *m, const Figure *f, const Figure **bare, const Fi
     size_t cap = 0;
     Figure *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
     *o = (Figure){.name = name, .named = f->named, .joints = f->joints, .skin = f->skin, .mesh = drawn(m, &f->mesh, keeps), .morphs = f->morphs, .mats = back.mats, .look = back.look,
-        .hairy = f->hairy, .pitch = withinf(f->pitch, 0.f, 90.f), .high = f->high, .fluff = f->fluff};
+        .hairy = f->hairy, .pitch = withinf(f->pitch, 0.f, 90.f), .high = f->high, .fluff = f->fluff, .sewn = f->sewn, .hid = f->hid, .driven = f->driven};
     // A file does not say which of its clips go round. What is round the body in them no file has either, and a picture does: one who sits,
     // sits on the bench.
     for (size_t i = 0; i < f->clips.n; i++) {

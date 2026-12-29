@@ -121,6 +121,19 @@ static bool reached(const Figure *f, Words of) {
     }
     return false;
 }
+/// What was added to a body and goes through the floor the body itself stands on; NULL for none. `low`: the lowest point of all.
+static const char *sunk(const Figure *f, float low) {
+    const Layer *part = mesh_layer(&f->mesh, "part");
+    const char *name = NULL;
+    float body = FLT_MAX;
+    for (size_t c = 0; c < f->mesh.corners.n && part && part->data.kind == OF_U32; c++) {
+        const float z = AT(f->mesh.at, f->mesh.corners.p[c]).c[2];
+        const uint32_t p = AT(part->data.u32, c / 3);
+        if (!p) body = leastf(body, z);
+        else if (z <= low && p < f->parts.n && *f->parts.p[p]) name = f->parts.p[p];
+    }
+    return low < 0.f && body < FLT_MAX && body > low * 0.1f ? name : NULL;
+}
 typedef struct { int is; uint16_t bone; } Whole;             // 0: not known, 1: of no one bone, 2: all of one
 LIST(Whole, Wholes);
 RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned threads) {
@@ -234,7 +247,11 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     if (!(tall >= 0.05f && tall <= 30.f)) SAY("size", false, rig_words(m, "it is %.2f m tall", (double)tall), "check the units it was exported in; a person is about 1.8 m");
     // What a hand holds has its middle where that is.
     bool held = rig_joint(f, "gun") != NO_BONE || rig_joint(f, "trigger") != NO_BONE;
-    if (bones > 1 && !held && fabsf(lo.c[2]) > 0.05f * mostf(tall, 0.2f) && lo.c[2] > -0.5f * tall) SAY("ground", false, rig_words(m, "its lowest point is at z = %.2f m", (double)lo.c[2]), "stand it on z = 0, unless it flies or is only arms");
+    if (bones > 1 && !held && fabsf(lo.c[2]) > 0.05f * mostf(tall, 0.2f) && lo.c[2] > -0.5f * tall) {
+        const char *thing = sunk(f, lo.c[2]);
+        if (thing) SAY("ground", false, rig_words(m, "%s goes %.2f m through the floor", thing, (double)-lo.c[2]), "where it is put is its origin, a weapon's is its grip and not its foot: raise it by that much");
+        else SAY("ground", false, rig_words(m, "its lowest point is at z = %.2f m", (double)lo.c[2]), "stand it on z = 0, unless it flies or is only arms");
+    }
     // It faces the way its toes, or the skin of its feet, point from its ankles.
     V2 ahead;
     if (moved_ahead(m, f, &ahead) && ahead.c[1] > 0.7f) SAY("facing", true, "it faces +Y; relay-art and glTF want a body to face -Y", "turn it half round before it is rigged (art_convert turn=180)");

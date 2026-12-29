@@ -30,7 +30,10 @@ static const BuiltOne *one(Duty *a, const char *rel, const char *name, Made *mad
     Words only = {0};
     PUSH(a->m, only, name);
     if (!(duty_figure_file(rel) ? duty_probe_made(a, rel, &only, made) : duty_made(a, rel, &only, made))) return NULL;
-    return made->ones.n ? &made->ones.p[0] : WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
+    if (made->ones.n) return &made->ones.p[0];
+    for (size_t i = 0; made->r.recipe && i < made->r.recipe->figures.n; i++) if (recipe_is(made->r.recipe->figures.p[i].name, name))
+        return WRONG(a, "%s has bones, and this is asked of a model: \"sizes\" measures a body, \"round\" gives points on its skin, \"parts\" the size and place of each part", name);
+    return WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
 }
 static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = jot_object(m); jot_set(m, v, key, is); return v; }
 static float r4(float x) { return roundf(x * 1e4f) / 1e4f; }

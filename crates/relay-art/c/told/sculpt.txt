@@ -29,4 +29,3 @@ your own coats do with tex.mark("low"). On clay too: mark="fur" of draw, strokes
 Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: some 40,000, more for what is larger than
 a man. In the hand 40,000 to 60,000; in a room 10,000 to 20,000; from afar 2,000, or lods=[.4, .1]. For Nanite tris=200000, no lods.
 Round and not sculpted: seg=48 to 96 seen close, 24 in a room. The build says `coarse` (its sides show), `untouched`, `unbaked`.
-Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star
