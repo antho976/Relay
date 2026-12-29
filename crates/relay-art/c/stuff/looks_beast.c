@@ -283,6 +283,8 @@ static void ears_of(Mem *m, const Own *o, RLayers *out) {
     const double size = o->size;
     const bool catty = o->catty, wolf = o->wolf, bear = o->bear;
     RField ear = IS(EAR);
+    // So narrow a one as a hare's is thinly haired over its whole length, and its skin shows through.
+    if (KIND("rabbit")) { PLATE(made_to(c.cheek, HEX("#a06a5c"), 0.45), BY(STEPS(ear, 0.10, 0.50), 0.72)); return; }
     // Pale hair fills an ear from its edge in, and thins out over the skin at its bottom; round the edge itself it is dark.
     // A cat's is pale nearly to its bottom, under long thin hair.
     PLATE(made_to(c.cheek, c.face, bear ? 0.7 : 0.25), BY(STEPS(ear, catty ? 0.30 : wolf ? 0.22 : 0.56, catty ? 0.62 : wolf ? 0.52 : 0.78), catty ? 0.92 : 0.80));

@@ -234,8 +234,10 @@ float beast_between(const BeastHide *h, V3 q) {
 Row2 beast_leather(const BeastHide *h, V3 q) {
     const BeastHead *d = &h->head;
     V3 t = beast_of_place(d, q);
-    if (t.c[1] < 0.2f || fabsf(t.c[0]) > 0.8f || fabsf(t.c[2]) > 1.f) return (Row2){{0.f, 0.f}};
-    bool nosed = h->plan.skull.ear_size[0] > 0.f && h->plan.foot.is != FOOT_HOOF;
+    // A trunk is skin like the rest of it, from the lip's end on, and so is an ear so large that it lies over the cheek.
+    const bool trunked = d->of.snout.n > 0;
+    if (t.c[1] < 0.2f || fabsf(t.c[0]) > 0.8f || fabsf(t.c[2]) > 1.f || (trunked && (t.c[1] > beast_front(d) || fabsf(t.c[0]) > beast_side(d, t.c[1], t.c[2]) + 0.05f))) return (Row2){{0.f, 0.f}};
+    bool nosed = !trunked && h->plan.skull.ear_size[0] > 0.f && h->plan.foot.is != FOOT_HOOF;
     float nt = d->of.nose[0], nu = d->of.nose[1], corner = beast_corner(d);
     // Down from the nose to the lip runs its cleft.
     float cleft = t.c[1] > nt - 0.03f && t.c[2] < nu && t.c[2] > beast_lips_at(d, t.c[1]) ? ease((0.012f - fabsf(t.c[0])) / 0.006f) : 0.f;

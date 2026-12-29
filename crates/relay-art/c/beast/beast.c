@@ -8,8 +8,8 @@
 
 /// Where its skin is cut into parts that are meshed more finely. Under `low` nothing is of the head; `fore` is 0 on two legs; hangs: a tail
 /// that goes past the cut behind its legs is the trunk's, all of it.
-/// ears: the flesh, for one whose ears hang back past the cut and are of the head all the same, else NULL.
-typedef struct { V3 neck, ahead; float low, fore, hind; bool hangs; const FleshField *ears; } Cuts;
+/// ears: the flesh, for one whose ears hang back past the cut and are of the head all the same, else NULL. humped: its back may rise over that cut.
+typedef struct { V3 neck, ahead; float low, fore, hind; bool hangs, humped; const FleshField *ears; } Cuts;
 static float low_of(V3 j, V3 k) { return k.c[1] + (j.c[1] - k.c[1]) * 0.35f; }
 /// The neck is cut that share of the way along its last bone, and what hangs before it lower than that share of its height is the breast's.
 static Cuts cuts_new(Mem *m, const BeastPlan *p, float share_, float under) {
@@ -23,6 +23,8 @@ static float at_neck(const Cuts *c, V3 p) {
     if (p.c[2] < c->low) return -1.f;
     // A head carried bent hangs its chin back under the cut: what is well before the neck is of the head all the same.
     float on = mostf(dot(sub(p, c->neck), c->ahead), c->neck.c[1] - 0.17f - p.c[1]);
+    // A hump behind it may stand higher than the cut.
+    if (c->humped) on = leastf(on, c->neck.c[1] + 0.21f - p.c[1]);
     if (!c->ears) return on;
     float ear = flesh_from_part(c->ears, left_of(p), PART_BIT(PART_EAR));
     return ear < 0.03f ? mostf(on, flesh_from_part(c->ears, left_of(p), PART_BIT(PART_TRUNK) | PART_BIT(PART_HEAD) | PART_BIT(PART_ARM)) - ear - 0.012f) : on;
@@ -77,12 +79,14 @@ static Rind crown_of(Mem *m, const FleshField *f, const Cuts *c, const BeastHead
     return s;
 }
 /// Each part of the left half in its own grid, sewn together. Without a share its neck is not cut: head and body in one grid, fine enough for the
-/// head and slower for it. NULL, or why not.
-static const char *joined(Mem *m, const FleshField *f, const BeastPlan *p, const BeastHead *h, bool parted, float share_, float size, unsigned threads, Cuts *out, Rind *skin) {
+/// head and slower for it. `low`: how high its feet are cut off beside the usual. NULL, or why not.
+static const char *joined(Mem *m, const FleshField *f, const BeastPlan *p, const BeastHead *h, bool parted, float share_, float low, float size, unsigned threads, Cuts *out, Rind *skin) {
     float hc = 0.0062f * h->long_, cell = parted ? 0.0058f : withinf(hc * 1.25f, 0.0032f, 0.0045f), tail = FLT_MAX;
     Cuts c = cuts_new(m, p, parted ? share_ : 0.35f, 0.5f);
+    c.fore *= low, c.hind *= low;
     Box3 all = flesh_bounds(f), round_ = flesh_round(f, PART_BIT(PART_HEAD) | PART_BIT(PART_EAR));
     if (h->of.ear_thin > 0.f) c.ears = f;
+    c.humped = p->kind->gait != NULL;
     // A large head on short legs hangs lower than most.
     c.low = leastf(c.low, round_.lo.c[2] - 0.03f);
     c.hangs = flesh_round(f, PART_BIT(PART_TAIL)).lo.c[2] < c.hind;
@@ -145,7 +149,7 @@ static Fines fines_of(Mem *m, const BeastPlan *p, const BeastHead *h) {
     Fines s = {0};
     float l = h->long_, corner = beast_corner(h);
     bool holes = k->nostril[3] > 0.f;
-    PUSH(m, s, (Fine){beast_eye(h), beast_ball(h) * 1.15f, 0.0095f * l});
+    PUSH(m, s, (Fine){beast_eye(h), beast_ball(h) * 1.15f, p->kind->gait ? leastf(0.0095f * l, 0.19f * beast_ball(h)) : 0.0095f * l});
     PUSH(m, s, (Fine){beast_head_p(h, 0.02f, k->nose[0], k->nose[1]), 0.05f * l, 0.014f * l});
     PUSH(m, s, (Fine){beast_head_p(h, k->nostril[2], k->nostril[0], k->nostril[1]), holes ? 2.2f * k->nostril[3] * l : 0.f, holes ? 0.0062f * l : 1.f});
     PUSH(m, s, (Fine){beast_head_p(h, 0.f, 0.45f, 0.f), 0.45f * l, 0.050f * l});
@@ -163,7 +167,42 @@ static Fines fines_of(Mem *m, const BeastPlan *p, const BeastHead *h) {
     }
     for (int i = 0; i < 4; i++) PUSH(m, s, (Fine){joint(i < 2 ? p->fore[2 + i] : p->hind[i - 1]), 0.04f, 0.0155f});
     for (size_t i = 0; i < p->tail.n; i++) { V3 t = AT(p->tail, i); PUSH(m, s, (Fine){aside(t.c[0], t.c[1], 0.f), t.c[2], withinf(t.c[2] * 0.45f, 0.004f, 0.03f)}); }
+    // A trunk is as fine as it is thin, and what stands up from the back is round at its top.
+    const Snout nose = k->snout.n ? extra_snout(m, h) : (Snout){0};
+    for (size_t i = 0; i < nose.at.n; i++) PUSH(m, s, (Fine){AT(nose.at, i), AT(nose.r, i) * 1.1f, withinf(AT(nose.r, i) * 0.42f, 0.006f, 0.026f)});
+    for (size_t i = 0; i < p->kind->lumps.n; i++) { const BeastLump *x = &AT(p->kind->lumps, i); if (x->at.c[1] > 0.95f && x->at.c[2] < 0.01f) PUSH(m, s, (Fine){aside(x->at.c[0], x->at.c[1] + x->r.c[1], 0.f), 0.09f, 0.020f}); }
     return s;
+}
+/// What is inside a mouth stays inside: a large head on a thin neck has its throat wider than the flesh behind its jaw.
+static void mouth_within(Mem *m, const FleshField *f, Rind *s, Flags wet) {
+    Flags dry = {0};
+    SIZED(m, dry, s->at.n);
+    for (size_t t = 0; t < s->tris.n; t++) if (!AT(wet, t)) for (int e = 0; e < 3; e++) AT(dry, AT(s->tris, t).v[e]) = true;
+    V3s lips = {0};
+    for (size_t t = 0; t < s->tris.n; t++) if (AT(wet, t)) for (int e = 0; e < 3; e++) { const uint32_t v = AT(s->tris, t).v[e]; if (AT(dry, v)) PUSH(m, lips, AT(s->at, v)); }
+    for (size_t i = 0; i < s->at.n; i++) for (int k = 0; !AT(dry, i) && k < 4; k++) {
+        V3 *p = &AT(s->at, i);
+        // The further from the lips the deeper.
+        float near = 1.f;
+        for (size_t j = 0; j < lips.n; j++) near = leastf(near, len(sub(*p, AT(lips, j))));
+        const float at = flesh_at(f, *p), out = at + leastf(0.25f * near, 0.030f);
+        if (!(out > 0.f) || (!k && at < -0.002f)) break;
+        const float x = p->c[0];
+        *p = sub(*p, mul(unit(flesh_slope(f, *p, 0.004f)), out));
+        p->c[0] = x < 1e-6f ? 0.f : mostf(p->c[0], 0.f);
+    }
+    // Nor may what is between three such places cut through the skin.
+    for (int round_ = 0; round_ < 8; round_++) for (size_t t = 0; t < s->tris.n; t++) {
+        if (!AT(wet, t)) continue;
+        const uint32_t *v = AT(s->tris, t).v;
+        for (int e = 0; e < 4; e++) {
+            const V3 q = e < 3 ? lerp(AT(s->at, v[e]), AT(s->at, v[(e + 1) % 3]), 0.5f) : mul(add(add(AT(s->at, v[0]), AT(s->at, v[1])), AT(s->at, v[2])), 1.f / 3.f);
+            const float out = flesh_at(f, q) + 0.004f;
+            if (!(out > 0.f)) continue;
+            const V3 in = mul(unit(flesh_slope(f, q, 0.004f)), -out);
+            for (int k = 0; k < 3; k++) if (!AT(dry, v[k])) { V3 *p = &AT(s->at, v[k]); const float x = p->c[0]; *p = add(*p, in); p->c[0] = x < 1e-6f ? 0.f : mostf(p->c[0], 0.f); }
+        }
+    }
 }
 
 // ---- making it
@@ -609,6 +648,39 @@ static const char *laid(Making *k, HumanMores more, Claws *claws, Stuffs *stuff)
     k->f = flesh_field(m, b.pieces, k->threads);
     return NULL;
 }
+/// Two points of the middle much nearer each other than an edge is to be make a sliver, that lies on its face as soon as anything bends: they become one.
+static void middle_welded(Mem *m, Rind *s, PlaceNumber size) {
+    Edges rims = rind_rims(m, s);
+    Ids to = {0};
+    SIZED(m, to, s->at.n);
+    for (size_t i = 0; i < to.n; i++) AT(to, i) = (uint32_t)i;
+    for (size_t i = 0; i < rims.n; i++) {
+        const uint32_t a = AT(rims, i).v[0], b = AT(rims, i).v[1];
+        const V3 p = AT(s->at, a), q = AT(s->at, b);
+        // Each goes into one that stays, never one after another.
+        if (p.c[0] > 1e-6f || q.c[0] > 1e-6f || AT(to, a) != a || AT(to, b) != b) continue;
+        if (!(len(sub(p, q)) < 0.3f * number_at(size, p))) continue;
+        AT(to, b) = a;
+    }
+    // One that another went into may have gone on itself.
+    for (size_t i = 0; i < to.n; i++) while (AT(to, AT(to, i)) != AT(to, i)) AT(to, i) = AT(to, AT(to, i));
+    size_t left = 0;
+    for (size_t i = 0; i < s->tris.n; i++) {
+        Tri t = AT(s->tris, i);
+        for (int k = 0; k < 3; k++) t.v[k] = AT(to, t.v[k]);
+        if (t.v[0] != t.v[1] && t.v[1] != t.v[2] && t.v[2] != t.v[0]) AT(s->tris, left++) = t;
+    }
+    s->tris.n = left;
+    rind_compact(m, s);
+}
+/// What parts one material from another stays where it is.
+static bool parts_there(const void *of, V3 a, V3 b) {
+    const Making *k = of;
+    const float na = neck_line(&k->c, a), nb = neck_line(&k->c, b);
+    if (fabsf(na) < 1e-4f && fabsf(nb) < 1e-4f) return true;
+    const bool hoofed = k->p.foot.is == FOOT_HOOF || k->p.foot.is == FOOT_CLOVEN;
+    return hoofed && fabsf(hoof_cut(&k->p, a)) < 3e-3f && fabsf(hoof_cut(&k->p, b)) < 3e-3f;
+}
 /// Its left half's skin, of as many even triangles as were asked for less what the rest of it takes.
 static void evened(Making *k, Rind *s, float want, bool hoofed) {
     Mem *m = k->m;
@@ -616,6 +688,7 @@ static void evened(Making *k, Rind *s, float want, bool hoofed) {
     z.by = sqrtf(rind_count(s, (PlaceNumber){sized, &z}) / want);
     Map3 none = {0};
     rind_even(m, s, &k->f, (PlaceNumber){sized_by, &z}, 9, &none, false, k->threads);
+    if (k->p.kind->gait) middle_welded(m, s, (PlaceNumber){sized_by, &z});
     // What was moved to that line left the skin by a hair or more: back onto it, or a row of dents goes round the neck.
     Flags over = {0}, on = {0};
     rind_score(m, s, (PlaceNumber){neck_line, &k->c}, 0.35f * sized(&z, k->c.neck) * z.by, &over, &on, k->threads);
@@ -623,6 +696,7 @@ static void evened(Making *k, Rind *s, float want, bool hoofed) {
     share(s->at.n, 256, k->threads, lay_some, &lie);
     over = (Flags){0}, on = (Flags){0};
     if (hoofed) rind_score(m, s, (PlaceNumber){hoof_cut, &k->p}, 0.003f, &over, &on, k->threads);
+    if (k->p.kind->gait) rind_unfold(s, &k->f, 0.002f, (EdgeStays){parts_there, k}, k->threads);
     for (size_t i = 0; i < s->at.n; i++) { V3 *p = &AT(s->at, i); if (p->c[2] < 0.002f) p->c[2] = mostf(p->c[2], 0.f); }
 }
 
@@ -641,9 +715,12 @@ static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, Human
     // Where a head hangs so that the rim of one part misses the other's, the neck is cut a little further on, and at last not at all.
     float size = 1.f / (float)r->height;
     Rind s = {0};
-    *why = joined(m, &k.f, p, h, true, 0.35f, size, threads, &k.c, &s);
-    if (*why) *why = joined(m, &k.f, p, h, true, 0.55f, size, threads, &k.c, &s);
-    if (*why) *why = joined(m, &k.f, p, h, false, 0.f, size, threads, &k.c, &s);
+    *why = joined(m, &k.f, p, h, true, 0.35f, 1.f, size, threads, &k.c, &s);
+    if (*why) *why = joined(m, &k.f, p, h, true, 0.55f, 1.f, size, threads, &k.c, &s);
+    if (*why) *why = joined(m, &k.f, p, h, false, 0.f, 1.f, size, threads, &k.c, &s);
+    // Nor do its legs where they are short and stout: the cut across them goes nearer the ground, or over what is in its way.
+    static const float LOWS[4] = {0.72f, 1.30f, 0.50f, 1.60f};
+    for (int i = 0; *why && i < 12; i++) *why = joined(m, &k.f, p, h, i < 8, i < 4 ? 0.35f : i < 8 ? 0.55f : 0.f, LOWS[i % 4], size, threads, &k.c, &s);
     if (*why) return false;
     // Eyes, teeth, claws have their own triangles, whatever the skin is asked for. On a small one no lock is seen for itself.
     float tris = (float)r->tris, hard = 0.f, locks[2] = {0.f, 0.f};
@@ -666,6 +743,7 @@ static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, Human
     MienCut cut = {.at = mouth_eyes(m, &s, h, threads)};
     Gums gums = {0};
     if ((*why = mouth_open(m, &s, h, &cut, &gums, threads))) return false;
+    if (h->of.snout.n) mouth_within(m, &k.f, &s, cut.wet);
     // ---- what it hangs on, how it faces, and what moves it
     k.bones = holds_bones(m, p, k.names);
     k.skull = id_of(&k, "head"), k.jaw = id_of(&k, "jaw");

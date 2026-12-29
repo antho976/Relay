@@ -49,7 +49,7 @@ const BeastKind beast_RABBIT = {.name = "rabbit", .height = 0.18, .foot = {FOOT_
     .tail = ROWS(V3, RABBIT_TAIL), .trunk = ROWS(Row6, RABBIT_TRUNK), .neck = ROWS(Row4, RABBIT_NECK), .fore_r = ROWS(Row5, RABBIT_FORE), .hind_r = ROWS(Row5, RABBIT_HIND),
     .coat = ROWS(Row5, RABBIT_COAT), .mane = 0.f, .brush = 0.f, .bushy = 0.f, .shows = 0.f, .gait = "hop",
     .skull = {.long_ = 0.520f, .down = 32.f, .rings = ROWS(Row5, RABBIT_RINGS), .eye = {{0.440f, 0.075f, 0.56f}}, .ball = 0.0780f, .looks = {{80.f, 8.f, 8.f}}, .lids = {{0.92f, 0.70f, 0.60f}},
-        .ear = {{0.17f, 0.205f, 0.075f}}, .ear_size = {0.98f, 0.115f}, .ear_way = {{11.f, 16.f, 34.f}}, .ear_shape = ROWS(Row2, RABBIT_EAR), .nose = {0.968f, 0.010f, 0.034f, 0.030f}, .nostril = {0.985f, 0.010f, 0.026f, 0.012f},
+        .ear = {{0.17f, 0.200f, 0.092f}}, .ear_size = {0.98f, 0.112f}, .ear_way = {{13.f, 16.f, 38.f}}, .ear_shape = ROWS(Row2, RABBIT_EAR), .nose = {0.968f, 0.010f, 0.034f, 0.030f}, .nostril = {0.985f, 0.010f, 0.026f, 0.012f},
         .lips = ROWS(Row2, RABBIT_LIPS), .hinge = {0.24f, -0.09f}, .lumps = ROWS(Row7, RABBIT_LUMPS), .fang = 0.f, .whisk = 0.62f, .coat = ROWS(Row5, RABBIT_FACE)}};
 
 // ------------------------------------------------------------------ fox
@@ -152,7 +152,7 @@ static const Row7 ELEPHANT_FACE[7] = {
 };
 /// As the map of the land it comes from: broad over its whole length, drawn in below.
 static const Row2 ELEPHANT_EAR[8] = {{{0.f, 0.86f}}, {{0.12f, 0.98f}}, {{0.28f, 1.05f}}, {{0.46f, 1.0f}}, {{0.64f, 0.86f}}, {{0.80f, 0.66f}}, {{0.92f, 0.42f}}, {{1.0f, 0.18f}}};
-static const BeastHorn ELEPHANT_TUSKS[1] = {{.root = {{0.800f, -0.045f, 0.165f}}, .way = {{0.26f, 0.92f, 0.10f}}, .bend = {{-0.12f, -0.18f, 0.62f}}, .long_ = 1.15f, .thick = 0.054f, .tines = {0}}};
+static const BeastHorn ELEPHANT_TUSKS[1] = {{.root = {{0.770f, -0.050f, 0.140f}}, .way = {{0.32f, 0.92f, 0.05f}}, .bend = {{-0.15f, -0.17f, 0.66f}}, .long_ = 1.25f, .thick = 0.054f, .tines = {0}}};
 const BeastKind beast_ELEPHANT = {.name = "elephant", .height = 3.1, .foot = {FOOT_PAD, 0.080f, 0.034f, 0.026f}, .stands = STANDS_FOUR, .back = ROWS(BackAt, ELEPHANT_BACK),
     .fore = {{{0.21f, 0.900f, 0.090f}}, {{0.345f, 0.610f, 0.140f}}, {{0.255f, 0.445f, 0.150f}}, {{0.285f, 0.215f, 0.145f}}, {{0.283f, 0.075f, 0.142f}}, {{0.340f, 0.018f, 0.142f}}},
     .hind = {{{-0.390f, 0.690f, 0.110f}}, {{-0.315f, 0.420f, 0.142f}}, {{-0.405f, 0.205f, 0.135f}}, {{-0.390f, 0.072f, 0.132f}}, {{-0.335f, 0.018f, 0.132f}}},
@@ -168,7 +168,7 @@ static const BackAt CAMEL_BACK[8] = {
     {"pelvis", {{-0.36f, 0.83f}}}, {"spine_01", {{-0.21f, 0.87f}}}, {"spine_02", {{-0.03f, 0.89f}}}, {"spine_03", {{0.15f, 0.87f}}}, {"neck_01", {{0.36f, 0.775f}}},
     {"neck_02", {{0.560f, 0.740f}}}, {"neck_03", {{0.715f, 0.880f}}}, {"head", {{0.785f, 1.100f}}},
 };
-static const V3 CAMEL_TAIL[5] = {{{-0.510f, 0.810f, 0.024f}}, {{-0.545f, 0.745f, 0.020f}}, {{-0.560f, 0.660f, 0.016f}}, {{-0.566f, 0.575f, 0.013f}}, {{-0.570f, 0.505f, 0.010f}}};
+static const V3 CAMEL_TAIL[5] = {{{-0.510f, 0.810f, 0.024f}}, {{-0.555f, 0.745f, 0.020f}}, {{-0.582f, 0.660f, 0.016f}}, {{-0.600f, 0.575f, 0.013f}}, {{-0.612f, 0.505f, 0.010f}}};
 static const Row6 CAMEL_TRUNK[11] = {
     {{-0.535f, 0.760f, 0.05f, 0.08f, 0.05f, 2.f}}, {{-0.48f, 0.765f, 0.095f, 0.115f, 0.090f, 2.f}}, {{-0.37f, 0.775f, 0.130f, 0.140f, 0.116f, 2.1f}},
     {{-0.23f, 0.770f, 0.162f, 0.165f, 0.140f, 2.1f}}, {{-0.07f, 0.750f, 0.190f, 0.205f, 0.164f, 2.f}}, {{0.08f, 0.735f, 0.200f, 0.235f, 0.166f, 2.f}},

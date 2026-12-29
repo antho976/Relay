@@ -372,7 +372,7 @@ static V3 let_out(const Lay_ *t, const Leg *l, V3 hip, V3 to, double *tipped, do
     // Nor does it fold up past what its flesh lets it: a stifle never comes over the back. One that stands bent folds from there, and what it is
     // let out by never puts it in the floor.
     V3 d = sub(to, hip);
-    float far = mostf(len(d), 1e-4f), low = leastf(0.66f * l->long_, 0.82f * across);
+    float far = mostf(len(d), 1e-4f), low = leastf(0.66f * l->long_, 0.82f * across) * (s->named && s->four.is == FOUR_HOP ? 0.70f : 1.f);
     // What trails is drawn in a little before it is straight: a straight knee folds all at once.
     double p = (remd(at - l->phase, 1.) - s->stand) / (1. - s->stand);
     float soft = 0.14f * l->long_ * (float)within(6. * least(p, 1. - p), 0.01, 1.), near = 0.985f * l->long_ - soft;
@@ -496,6 +496,11 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
                     V3 knee = sub(AT(rest, l->limb[1]).t, l->hip), line = unit(sub(AT(rest, l->limb[2]).t, l->hip));
                     knee = sub(knee, mul(line, dot(knee, line)));
                     if (len(knee) > 0.05f * l->thigh) pole = add(hip, mul(unit(knee), 9.f));
+                } else if (s.named) {
+                    // A foot thrown out ahead as high as its hip is would have its knee flip over: that stays on the same side of the leg, wherever
+                    // the leg points.
+                    const V3 over = cross(sub(to, hip), quat_turn(toes, XWAY));
+                    if (len(over) > 1e-6f) pole = add(hip, mul(unit(over), member_knee_back(l->limb, rest) ? -9.f : 9.f));
                 }
                 member_bend(f, p, l->limb, to, &pole, 1.f, 0.f);
                 if (!level) toes = quat_mul(s.tilt, toes);

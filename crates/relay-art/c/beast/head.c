@@ -294,7 +294,7 @@ void head_pieces(const BeastHead *h, TableHorn horns, float much, BodyMake *b) {
     Axes3 axes = beast_eye_axes(h);
     bool eared = k->ear_size[0] > 0.f;
     // One that hunts looks from under its brow.
-    float fierce = k->fang > 0.09f ? 0.55f : leastf(k->fang / 0.075f, 1.f);
+    float fierce = k->fang > 0.09f ? 0.55f : withinf(k->fang / 0.075f, 0.f, 1.f);
     body_put(b, egg(add(eye, mul(axes.c[2], r * 0.6f)), v3(r * 2.3f, r * 1.7f, r * 1.6f), axes), raised(-(0.18f + 0.12f * fierce) * r), true);
     body_put(b, egg(eye, all3(r * 1.14f), axes), flesh_join(0.8f * r), true);
     body_put(b, egg(add(eye, add(mul(axes.c[1], r * 1.15f), mul(axes.c[2], r * 0.5f))), v3(r * 2.7f, r * 1.15f, r * 1.6f), axes), raised((eared ? 0.10f + 0.16f * fierce : 0.08f + 0.09f * fierce) * r), true);
@@ -322,7 +322,8 @@ void head_pieces(const BeastHead *h, TableHorn horns, float much, BodyMake *b) {
         const BeastHorn *x = &AT(horns, i);
         V3 at = beast_head_p(h, x->root.c[2], x->root.c[0], x->root.c[1]), way = unit(beast_head_way(h, x->way.c[0], x->way.c[1], x->way.c[2]));
         float thick = x->thick * l * sqrtf(much);
-        body_put(b, bar(sub(at, mul(way, 0.8f * thick)), add(at, mul(way, 0.75f * thick)), (x->coil != 0.f ? 1.10f : 1.42f) * thick, (x->coil != 0.f ? 0.96f : 1.08f) * thick), flesh_join((x->coil != 0.f ? 0.4f : 0.8f) * thick), x->root.c[2] > 1e-4f);
+        // A tusk comes out of a long sheath of skin.
+        body_put(b, bar(sub(at, mul(way, 0.8f * thick)), add(at, mul(way, (k->snout.n ? 4.6f : 0.75f) * thick)), (x->coil != 0.f ? 1.10f : 1.42f) * thick, (x->coil != 0.f ? 0.96f : k->snout.n ? 1.16f : 1.08f) * thick), flesh_join((x->coil != 0.f ? 0.4f : 0.8f) * thick), x->root.c[2] > 1e-4f);
     }
     if (!eared) return;
     // ---- ears: a leaf, hollow toward where it opens
