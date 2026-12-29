@@ -1,5 +1,7 @@
 // What a recipe says of a crowd: `folk.piece()`, `folk.kind()` and `folk.crowd()`. The people are thrown here, by rules, and put into the recipe as
 // figures of it; what they look like is made when one of them is asked for (make.c).
+#pragma GCC diagnostic ignored "-Wpragmas"
+#pragma GCC diagnostic ignored "-Wunknown-warning-option"
 #pragma GCC diagnostic ignored "-Wc23-extensions"
 #include "call/figure.h"
 #include "folk/folk.h"

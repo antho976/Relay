@@ -147,7 +147,7 @@ static bool rounded(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const 
     }
     // Round the head it grew on.
     const Pose g = rig_stands(&own, is);
-    *out = (Round){{{0}}, {{0}}, v3(0.f, 0.f, 0.f)};
+    *out = (Round){.mid = v3(0.f, 0.f, 0.f)};
     for (size_t j = 0; j < is->joints.n; j++) if (!strcmp(is->joints.p[j].name, "head")) out->mid = add(AT(g, j).t, v3(0.f, 0.f, 0.09f));
     // Where it hangs its last few centimetres are strips alone: a shut shape would end there as if it were cut off with a spade.
     float low[24]; Tris inner = {0}; Ids corners = {0};
