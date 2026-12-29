@@ -57,12 +57,17 @@ static Service *work(void) {
     if (!jot_yes(jot_get(service_handle(s, &work_mem, jot_read(&work_mem, (Text){ref, strlen(ref)}, &bad), -1), "ok"))) give_up("no picture to begin with");
     return s;
 }
+/// What goes to who asked must be JSON for them too.
+static void work_told(Mem *m, const Tree *a) {
+    JsonWrong w;
+    Text t = jot_text(m, a, false);
+    fuzz_look(t.p, t.n);
+    if (!jot_read(m, t, &w)) give_up("an answer that is no JSON");
+}
 /// An answer, whatever it is; `ask` is of `m`.
 static void work_ask(Mem *m, const Tree *ask) {
     const Tree *a = service_handle(work(), m, ask, -1);
     if (a->kind != JSON_OBJECT || !(jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT)) give_up("no answer");
-    Text t = jot_text(m, a, false);
-    fuzz_look(t.p, t.n);
-    t = jot_text(m, service_lean(m, ask, a, false, false), false);
-    fuzz_look(t.p, t.n);
+    work_told(m, a);
+    work_told(m, service_lean(m, ask, a, false, false));
 }

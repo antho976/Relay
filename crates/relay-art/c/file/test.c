@@ -379,6 +379,12 @@ static void saving(void) {
     alarm(20);
     CHECK(!file_load(&m, link, 10, &back, &w) && !file_save(link, "x", 1, &w));
     alarm(0);
+    // What is wrong with a file of a long name is said in whole letters, or the answer it goes into were no JSON.
+    for (size_t odd = 0; odd < 2; odd++) {
+        char name[402] = "a";
+        for (size_t i = odd; i + 2 < sizeof name; i += 2) memcpy(name + i, "\xc3\xa9", 2);
+        CHECK(!file_wrong(&w, "%s: not a file", name) && strlen(w.why) >= sizeof w.why - 2 && utf8_good((const uint8_t *)w.why, strlen(w.why)) == strlen(w.why));
+    }
     // What another left half done under the same name is not touched.
     snprintf(part, sizeof part, "%s.part-%ld-0", path, (long)getpid());
     FILE *f = fopen(part, "w");

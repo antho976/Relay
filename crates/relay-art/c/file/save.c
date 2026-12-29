@@ -1,4 +1,4 @@
-#include "file/bytes.h"
+#include "file/json.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -25,8 +25,10 @@ void *file_room(Mem *m, Room *r, size_t bytes) {
 bool file_wrong(Wrong *w, const char *how, ...) {
     va_list a;
     va_start(a, how);
-    vsnprintf(w->why, sizeof w->why, how, a);
+    const int n = vsnprintf(w->why, sizeof w->why, how, a);
     va_end(a);
+    // Too long, it ends before the letter it was cut in: half a one would make no JSON of the answer it is told in.
+    if (n >= (int)sizeof w->why) w->why[utf8_good((const uint8_t *)w->why, sizeof w->why - 1)] = 0;
     return false;
 }
 

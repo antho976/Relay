@@ -102,8 +102,10 @@ static bool too_many(size_t faces, Wrong *w) {
 /// A name as Rust's `{:?}` says one, for all that can be typed.
 static const char *said(In *in, Name name) {
     Bytes b = {0};
+    // 200 bytes at most, and no half letter: it goes into an answer.
+    const size_t n = name.n > 200 ? utf8_good((const uint8_t *)name.p, 200) : name.n;
     PUSH(in->m, b, '"');
-    for (size_t i = 0; i < name.n && i < 200; i++) {
+    for (size_t i = 0; i < n; i++) {
         uint8_t c = (uint8_t)name.p[i];
         const char *is = c == '"' ? "\\\"" : c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\r' ? "\\r" : c == '\t' ? "\\t" : c == 0 ? "\\0" : NULL;
         char hex[8];
