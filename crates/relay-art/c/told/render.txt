@@ -1,61 +1,53 @@
 Finished pictures, path traced: icons, sprites, menu and promo art. In a recipe:
 render("Hero", of="SM_Trophy", light="studio", size=1024, floor="shadow")  # then art_render(path, name="Hero")
-or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below).
-What a call says goes over what the recipe's render says.
-
-of  "SM_X", a figure, a file, or a list of them or of {of, at, rot, yaw, scale, clip, time, mats, seen, figure, cards, rest, scene}.
-  Left out: all that put(..) placed, or the only asset. From other recipes too (a recipe alone: all it placed):
-  of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]
-  yaw=, or rot=(x, y, z), in degrees. seen=False: lights and shadows but no picture of it. rest=True: laid down on the side
-  nearest to how rot turned it that it lies still on (a sword on guard and pommel); without it one that would fall over is said.
-  without=["Coat"]: a figure with that left off. cards: True draws a figure's hair as the strips a game has, False by the strand; untold: by how near it is.
-  What a clip's scene() has stands there in grey, unless the thing itself is in `of`; scene=False: without.
+or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below). What a call says goes over what the recipe's render says.
+of  "SM_X", a figure, a file, or a list of them or of {of, at, rot, yaw, clip, time, ..}. Left out: all that put(..) placed, or the only asset
+  of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]  yaw=, or rot=(x, y, z), in degrees
+light  studio (usual: dark round it, clean shines) product (white, soft) icon day sunset night soft (a window) even (from no side: sprites)
+  hero forge moon crypt none, or {preset, power=1, turn=0}. A set stands round the camera and grows with the subject. sky= in its place: art_spec("sky")
+lights  up to 16 of your own, watts: {"area":at,"to":at,"size":1 m|[w,h],"power","color"} {"ball":at,"r":.1} {"spot":at,"to":at,"angle":45} {"sun":way to it,"power":3 W/m2}
+camera  fitted to the subject. {turn=30, tilt=15, lens=85 mm (8..2000), fill=.86, roll, fstop, focus:at} or {from:at, to:at}, or
+  {on:"head"} | {on:"Hood"} | {on:"spine_04:.5@0", near:.15}: close on a bone (a head: level with its eyes), a material, a thing
+  or a place, near: metres round it. "front" "side" "back" "top" are flat. turn 0 is the front (-Y), 90 its left. "photo:<name>": the camera art_match found
+  [{name:"whole", ..}, {name:"face", ..}] (to 12): a picture from each, <name>.face.png, of one scene built once
+size  1024 | [w, h], 8 to 8192   crop  [left, top, wide, high], pixels of size or shares: that part alone, zoom=3 (to 32) times as fine, much sooner; beside="refs/hero.png": a reference's same part
+floor  "shadow" (only what falls on it) | colour or mat (paper curving up behind)   background "clear" (usual: real alpha, glass too) | colour | "env"
+exposure=0 stops (20 either way), bloom=0 (.3; to 4)   draft  True: a look in a second, 512 px
+video  True | {seconds (to 60), fps=24, turn=360, clip}: an .mp4 that goes round it or plays its clip, and a strip to look at
+sheet  {"turns": 8 | [degrees], "frames": 8, "clip": "Walk"}: a grid, a row a turn, all at one scale, with a .json. Icons, sprites, tiles by the dozen: art_spec("sets")
+mood haze smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.   effects  orb beam flame leaves explosion ..: art_spec("effects")
+The answer: findings (what to change; none is good), noise, stopped_by (clean | samples | time), subject {covers %, box, brightness, white % burnt out, black %}.
+More: art_spec("render more"): materials for this picture alone, every light and environment, tone, motion blur, cutaways, normal and depth pictures, cleaner and slower
+of  {.., scale, mats, seen, figure, cards, rest, scene}. From other recipes too (a recipe alone: all it placed)
+  seen=False: lights and shadows but no picture of it. rest=True: laid down on the side nearest to how rot turned it that it lies still on (a sword on guard and pommel); without it one that would fall over is said
+  without=["Coat"]: a figure with that left off. cards: True draws a figure's hair as the strips a game has, False by the strand; untold: by how near it is
+  What a clip's scene() has stands there in grey, unless the thing itself is in `of`; scene=False: without
 mats  {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
   {like, color, rough, metal, coat, coat_rough, glass, ior 1..4, depth, thin, emit, power, soft, shine, alpha, sheer, sheen, wear,
   dirt, color_map, normal_map, orm_map, emit_map, tile, uvscale}: shares 0..1, wear and dirt colours, power times emit. Untold:
-  read from the file, or guessed from the name (notes say so).
+  read from the file, or guessed from the name (notes say so)
   Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True: a pane with no thickness; a
   hollow in it is a body inside with {"glass":1,"ior":1}. tile="T_Stone": a tex.tile of this recipe, at its own size; a color,
-  like or rough beside it keeps only its bumps. soft: metres light goes under skin, wax, jade.
-light  studio (usual: dark round it, clean shines) product (white, soft) icon day sunset night soft (a window) even (from no side: sprites)
-  hero forge moon crypt none, or {preset, power=1, turn=0}. A set stands round the camera and grows with the subject.
-lights  up to 16, power in watts as in Blender (100): {"area":at,"to":at,"size":1 m|[w,h],"round":False,"power","color"}
-  {"ball":at,"r":.1} {"spot":at,"to":at,"angle":45,"soft":.3,"r":.05} {"sun":way to it,"angle":.53,"power":3 W/m2}. "seen":True: in the picture too.
-env  a colour, "sky.hdr" or .exr, {file, turn, power}, or {top, horizon, ground, fall=.5, windows:[{way, full=10, end, color, power}]}.
-  With lights or env there is no set, unless light is said too. sky= in place of light and env: art_spec("sky").
-camera  fitted to the subject. {turn=30, tilt=15, lens=85 mm (8..2000), fill=.86, roll, fstop, focus:at} or {from:at, to:at}, or
-  {on:"head"} | {on:"Hood"} | {on:"spine_04:.5@0", near:.15}: close on a bone (a head: level with its eyes), a material, a thing
-  or a place, near: metres round it; or {flat:True, across: metres}: no perspective. "front" "side" "back" "top" are flat. turn 0
-  is the front (-Y), 90 its left. "photo:<name>": the camera art_match found for that photo.
-  [{name:"whole", ..}, {name:"face", ..}] (to 12): a picture from each, <name>.face.png, of one scene built once.
-size  1024 | [w, h], 8 to 8192.  sizes=[256,64]: smaller copies of it.  bits=8 | 16.  out="a/b.png"
-crop  [left, top, wide, high], pixels of size or shares of it: that part alone, zoom=3 (to 32) times as fine, much sooner. Saved as
-  <name>.crop.png. beside="refs/hero.png": the same part of a reference at its left.
-floor  "shadow" (only what falls on it) | colour or mat (paper curving up behind; a tile lies flat) | {shadow:0..1, color or mat, curve:True, z}
-background "clear" (usual: real alpha, glass too) | colour | "env"
-tone  neutral (colours as given) | agx (film) | aces (usual under a sky and with a fire) | plain (Blender's Standard: strong gold and
-  pink). exposure=0 stops (20 either way), bloom=0 (.3; to 4)
+  like or rough beside it keeps only its bumps. soft: metres light goes under skin, wax, jade
+lights  power as in Blender (100). area "round":False  spot "soft":.3,"r":.05  sun "angle":.53. "seen":True: in the picture too
+env  a colour, "sky.hdr" or .exr, {file, turn, power}, or {top, horizon, ground, fall=.5, windows:[{way, full=10, end, color, power}]}
+  With lights or env there is no set, unless light is said too
+camera  {flat:True, across: metres}: no perspective
+sizes=[256,64]: smaller copies.  bits=8 | 16.  out="a/b.png".  crop is saved as <name>.crop.png
+floor  {shadow:0..1, color or mat, curve:True, z}; a tile lies flat
+tone  neutral (colours as given) | agx (film) | aces (usual under a sky and with a fire) | plain (Blender's Standard: strong gold and pink)
   under a sky the eye opens in a wood and closes on snow (meter=0..1, 0 off; `metered` in the answer); exposure= goes on top
-mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
-effects  orb beam lightning flame leaves explosion ..: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
 shutter  0; .5 (True): blurred by what goes about for half a frame of 1/24 s, as in film (to 4). What goes: a figure in its clip at its
-  time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s round what it looks at, "pan":
-  [right, up] deg/s or "speed".
-draft  True: a look in a second (a whole place in some), 512 px. After an edit to clothes slower, their cloth coarser (`notes` says so).
-video  True | {seconds (to 60), fps=24, turn=360, clip}: an .mp4 (out="x.webm" for that), 640 px, that goes round it or plays its clip, and
-  a strip to look at. Without sheet, relief, glow.
-sheet  {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap": 0 px}: a grid, a row a turn, all at one scale, with a
-  .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24, "cols": 24}: one row.
-  "times": [0, .4, .75] in place of frames, or "moments": where it starts, strikes, lands, turns and ends, up to frames.
+  time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s round what it looks at, "pan": [right, up] deg/s or "speed"
+draft  after an edit to clothes slower, their cloth coarser (`notes` says so)   video  out="x.webm" for that; 640 px; without sheet, relief, glow
+sheet  "cols", "gap": 0 px; its .json has each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24, "cols": 24}: one row
+  "times": [0, .4, .75] in place of frames, or "moments": where it starts, strikes, lands, turns and ends, up to frames
 cut  1.6: what is above that many metres is taken off, walls closed ({at, color}): into a house from above.  set  many alike: art_spec("sets")
-glow  True: what gives light also alone, beside the picture, to add on top in the game.
+glow  True: what gives light also alone, beside the picture, to add on top in the game
 relief  True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, for a 2D game's lights, with sheet
-  and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
+  and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest
 Cleaner, slower: noise=.02 (.04), samples=1024 (256; video 64), seconds=300 (of drawing, 120; making the things and a smoke's rise
-come on top). denoise=False leaves grain. caustics=True: light gathered by glass. depth=32 (to 64): surfaces a path meets.
-exact=True: no light shared between pixels, 1 to 3 times slower, to check against. seed=0: another grain.
-The graphics card draws it where one can follow rays, the processor else (drawn_by says which, and why). gpu=False: the processor.
-Only the clips the picture is of are made and judged (not_looked_at: the others); build does all.
-
-The answer: findings (what to change; none is good), noise, stopped_by (clean | samples | time: such a picture is not the same
-twice), subject {covers %, box, brightness, white % burnt out, black %}. Of a clip's strip or film: also what build would refuse.
+come on top). denoise=False leaves grain. caustics=True: light gathered by glass. depth=32 (to 64): surfaces a path meets
+exact=True: no light shared between pixels, 1 to 3 times slower, to check against. seed=0: another grain
+The graphics card draws it where one can follow rays, the processor else (drawn_by says which, and why). gpu=False: the processor
+Only the clips the picture is of are made and judged (not_looked_at: the others); build does all. A picture stopped by time is not the same twice; of a clip's strip or film findings also say what build would refuse

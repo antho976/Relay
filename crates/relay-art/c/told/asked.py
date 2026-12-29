@@ -118,7 +118,7 @@ def calls():
 def topics():
     out = {}
     for p in sorted(glob.glob("*.txt", root_dir=HERE)):
-        if p not in ("topics.txt", "usage.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
+        if p not in ("topics.txt", "usage.txt", "ways.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
     return out
 def named(whose, name):
     """How a topic writes that call."""
@@ -295,7 +295,6 @@ WORDS = set("x y z slides turns stones v f c".split())        # v, f, c: what np
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
-a.span: seg  # core.txt has it of a.box, whose span is one
 material: emit  # another word for glow
 world.water: width at low pool seed  # over steps, which world.falls(on=steps) says; a land's has none of them
 solid.*: m  # at and rot in one, xf(..): core.txt says it of a.loft
@@ -314,7 +313,7 @@ an_rng.gauss: mu sigma
 an_rng.choice: items
 a_sim.ground: breaks start  # refused: it does not move
 cloth.tabard: from  # another word for top
-f.add: uv uvscale wear_all  # as every shape, core.txt
+f.add: shape uvscale wear_all  # the first, always in its place; the rest as every shape, core.txt
 forge.paint: gun  # what is painted, the first
 f.cap: rot  # taken and not read: a bar has its two ends
 an_xf.then_after: inner  # shapes and kits have at, rot and .move()

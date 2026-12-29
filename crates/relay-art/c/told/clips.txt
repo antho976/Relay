@@ -1,54 +1,6 @@
 c = f.clip(name, seconds, fps=30 (1 to 240), loop=False)  with no seconds it is as long as the walk or clip it starts with; to 600.
 In the order written, each on what is there so far. start=, end=, fade= are seconds.
-Turns are degrees from rest about the MODEL's axes (X its left, -Y ahead, +Z up), the same for every bone and rig:
-  +X  the back leans forward; a hanging arm or leg swings BACK (thigh forward -X, knee bends calf +X, elbow -X)
-  +Y  the left arm goes down, the right arm up (arms rest at 45 degrees: 38 hangs the left one, -38 the right)
-  +Z  turns to its own left
-c.key(t, bone, rot, at, ease="smooth", add=False, both=False)  both: mirrored on the other side; at: moved, metres
-c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)  c.pose(t, {bone: rot, ...}, ease, add, both)
-  ease: smooth through, stop (settles), linear, hold, in, out. add=True puts it on top of what the clip does.
-c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
-Blows, idles, jumps, falls, gestures, faces, hands that take things, polish are one line each: art_spec("acting"). Stairs, ladders,
-ledges, swimming, flying: art_spec("moving").
-c.walk(speed, cycles=1, legs={foot: when, 0..1}, travel=False)
-  walk or run on two or four legs at metres a second; feet never slide. The rest suits the body and the speed, or say
-  stand= share of a cycle a foot is down (.1 to .95), lift= of a foot (.05 a walk, .2 a run, to .6), bob= sway= of the hips, crouch=0: metres; twist= swing=
-  lean= degrees; narrow=.75 how far apart the feet go, of the hips' width
-  style="old": how it carries itself, stance="sword", way="left", kg=: art_spec("acting"). Two styles mix: .blend("Walk", "Drunk", .5)
-  On the spot for a game that moves the body at that speed; travel=True goes over the ground.
-  turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
-  path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing).
-  slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it.
-c.turn(90, stand="Idle")  on the spot in steps, degrees to its left (to 720); the root turns with it
-c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers= those, "out"|"back" (else as the forearm comes), chain=2 bones)
-  a hand or foot at a place, or along [(t, place), ...]; the elbow or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach
-  is a finding, not a stretch. body=True: where the arm is too short the rest helps (leans, crouches, turns), feet held
-c.aim("head", place, start, end, fade=.25, most=70)  its front turned at a place, most degrees
-c.plant(["foot_l"], start, end, fade=.1)  held where they are; c.plant() with no bones puts every standing foot down for good
-c.go("kneel")  c.go("stand")  down and up again: "kneel" (knees=1: on one), "heels"
-  (back on them), "sit" (on what scene() has behind it, a step or two off at most, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
-  "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand". With loop=True and
-  "crawl" or "belly" last: only the crawling, on its spot. hands=False: they hang, else they help. seconds=, hold=0 (how long it then
-  stays, breathing), knee="r" (down first, up last), start="Idle". It goes on from a walk that stops: w.walk(1.2, path=[(0, -2)], stop=True); w.go("kneel")
-c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)  what stands round it in this clip, where it stands in the
-  figure's space: reached over, touched, never passed through, in no file.
-c.touch(parts, start, end, fade=.25)  every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it, nothing
-  sliding, fingers flat, the body making up the difference. For motion brought in: after c.use(..., feet=False) and
-  c.clean(). c.touch(["hands"], start=1, end=3) names what rests when: feet knees hands elbows seat back head, or hand_l. After a
-  reach() to a table it lays the palm down
-c.expect("hand_r", near="grip_r", within=.03, start, end)  what the finished clip must keep, checked with its findings;
-  or still=True, above=z, below=z. Moves nothing: a miss is a finding with how far and when
-c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)  another body's clip moved onto this one: turns by
-  bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
-c.clean(jitter=1 (0 to 10), pops=True, feet=True, loop, drift=False, thin)  motion capture put right: leaps mended, shaking smoothed,
-  blows kept, the floor found, standing feet held on it. On its own body, or right after c.use(..., feet=False).
-  loop=(.8, 1.4): the best loop so many seconds long cut out, on the spot; drift=True: a wander taken out of a clip that means to
-  stay; thin=.001: keys left out where nothing moves by more than that, m
-c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)  an earlier clip on those bones and below
-c.spring("tail_01", stiff=150 (1 to 5000), damp=8 (0 to 200), heavy=0)  it and what hangs on it follow late: tails, ears, straps
-c.loop(blend=.25)  c.speed(1.5) (.02 to 50)  c.trim(a, b)  c.reverse()  c.mirror()
-c.root_motion()  the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out.
-  turn=True on either: the way the body faces too
+Blows, idles, jumps, falls, gestures, faces, hands that take things, polish are one line each: art_spec("acting"). A player's whole set: moves. Stairs, ladders, swimming, flying: moving.
 ```
 d = Figure("SK_Door")
 d.bone("root")
@@ -80,9 +32,54 @@ s.scene({"bench": solid.box((1, .4, .5), at=(0, .4, .25))})
 s.go("sit", hold=.5)
 s.go("stand")
 ```
-Loop: art_build measures every clip (feet, joints, hands, what rests on what, loops, reaches) and says what fails, when and at which bone.
-art_film(path, figure, clip) shows a stiff or odd pose, a strip in clay: frames or times, between=[a, b],
-views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights", out="x.png". Painted and lit: art_render, sheet or video.
+Turns are degrees from rest about the MODEL's axes (X its left, -Y ahead, +Z up), the same for every bone and rig:
+  +X  the back leans forward; a hanging arm or leg swings BACK (thigh forward -X, knee bends calf +X, elbow -X)
+  +Y  the left arm goes down, the right arm up (arms rest at 45 degrees: 38 hangs the left one, -38 the right)
+  +Z  turns to its own left
+c.key(t, bone, rot, at, ease="smooth", add=False, both=False)  both: mirrored on the other side; at: moved, metres
+c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)  c.pose(t, {bone: rot, ...}, ease, add, both)  c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
+  ease: smooth through, stop (settles), linear, hold, in, out. add=True puts it on top of what the clip does.
+c.walk(speed, cycles=1, travel=False, turn=, path=, start=, stop=, style=, stance=)  walk or run on two or four legs at metres a second; feet never slide. On the spot for a game that moves the body
+  at that speed; travel=True goes over the ground. turn=60: round a curve, degrees to its left in the whole clip. path=[(0, -2), (2, -4)]: through these points
+c.turn(90, stand="Idle")  on the spot in steps, degrees to its left (to 720); the root turns with it
+c.reach(bone, to, pole, start, end, fade=.15, palm="up"|"down"|"in"|"front")  a hand or foot at a place, or along [(t, place), ...]; the elbow or knee points at pole. A place
+  may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch. body=True: where the arm is too short the rest helps
+c.aim("head", place, start, end, fade=.25, most=70)  its front turned at a place, most degrees
+c.plant(["foot_l"], start, end, fade=.1)  held where they are; c.plant() with no bones puts every standing foot down for good
+c.go("kneel")  c.go("stand")  down and up again: kneel heels sit fours crawl belly lie stand
+c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)  what stands round it in this clip, in the figure's space: reached over, touched, never passed through, in no file
+c.touch(parts, start, end, fade=.25)  every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it
+c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)  another body's clip moved onto this one; c.use(clip="Open"): one of its own
+c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)  an earlier clip on those bones and below
+c.spring("tail_01", stiff=150 (1 to 5000), damp=8 (0 to 200), heavy=0)  it and what hangs on it follow late: tails, ears, straps
+c.loop(blend=.25)  c.speed(1.5) (.02 to 50)  c.trim(a, b)  c.reverse()  c.mirror()
+c.root_motion()  the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out.  turn=True on either: the way the body faces too
+art_build measures every clip (feet, joints, hands, what rests on what, loops, reaches) and says what fails, when and at which bone. Look: art_film(path, figure, clip, views=["front", "side"],
+trails=["hand_r"], between=[a, b]), a strip in clay; painted and lit: art_render, sheet or video.
+More: art_spec("clips more"): a gait's numbers, hills, the ways to sit, kneel and crawl, motion capture cleaned, what a clip must keep, numbers of a clip
+c.walk(.., legs={foot: when, 0..1})  the rest suits the body and the speed, or say
+  stand= share of a cycle a foot is down (.1 to .95), lift= of a foot (.05 a walk, .2 a run, to .6), bob= sway= of the hips, crouch=0: metres; twist= swing=
+  lean= degrees; narrow=.75 how far apart the feet go, of the hips' width
+  style="old": how it carries itself, stance="sword", way="left", kg=: art_spec("acting"). Two styles mix: .blend("Walk", "Drunk", .5)
+  turn= leans into it; the game turns it by turn_rate too. start="Idle", stop="Idle": from and to how that clip begins (True: just standing)
+  slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it
+c.reach(.., rot | palm, fingers= those, "out"|"back" (else as the forearm comes), chain=2 bones)  body=True: leans, crouches, turns, feet held
+c.go(..)  "kneel" (knees=1: on one), "heels"
+  (back on them), "sit" (on what scene() has behind it, a step or two off at most, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
+  "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand". With loop=True and
+  "crawl" or "belly" last: only the crawling, on its spot. hands=False: they hang, else they help. seconds=, hold=0 (how long it then
+  stays, breathing), knee="r" (down first, up last), start="Idle". It goes on from a walk that stops: w.walk(1.2, path=[(0, -2)], stop=True); w.go("kneel")
+c.touch: nothing sliding, fingers flat, the body making up the difference. For motion brought in: after c.use(..., feet=False) and
+  c.clean(). c.touch(["hands"], start=1, end=3) names what rests when: feet knees hands elbows seat back head, or hand_l. After a
+  reach() to a table it lays the palm down
+c.expect("hand_r", near="grip_r", within=.03, start, end)  what the finished clip must keep, checked with its findings;
+  or still=True, above=z, below=z. Moves nothing: a miss is a finding with how far and when
+c.use(): turns by bone, its way over the ground by leg length, feet put down where they stood: art_spec("bought")
+c.clean(jitter=1 (0 to 10), pops=True, feet=True, loop, drift=False, thin)  motion capture put right: leaps mended, shaking smoothed,
+  blows kept, the floor found, standing feet held on it. On its own body, or right after c.use(..., feet=False).
+  loop=(.8, 1.4): the best loop so many seconds long cut out, on the spot; drift=True: a wander taken out of a clip that means to
+  stay; thin=.001: keys left out where nothing moves by more than that, m
+art_film: frames or times, follow for clips that travel, paint="weights", out="x.png"
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
 "from": .4, "to": 1}] whether a hand stays on something, `did` what was done, in numbers; `recorded`, and `credits` of the figure (in manifest.json
 too): whose recorded movement it is, to be named in the credits of the game (CC BY 4.0). ground_speed: how fast the game moves the body.

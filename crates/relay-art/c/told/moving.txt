@@ -25,10 +25,6 @@ AIR  loops of seconds=:  c.fly("hover")  c.fly("forward", speed=12, bank=20, arm
   On four legs with wings (beast("dragon")): hover flap glide loops, take_off and land once.
 ALSO  on hands and knees c.go("crawl"); quiet c.walk(1, style="sneak"); arms full stance="carry", a body over the shoulder stance="shoulder", kg= how heavy that is
   (to 300; without a stance: a pack on its back); c.gesture("push" | "pull") along with something heavy c.walk(.7, style="pushing")
-EVENTS  footstep and grab (with the bone), jump, splash, flap.  art_rig's `did`: when a hand has hold, how high, how fast
-JUDGE  `touch`: a foot or a knee in a step, a hand or a foot beside what it holds. One that hangs, swims or flies needs no balance.
-  A hand that has to climb puts what it carries over the shoulder onto the back first, some 1.5 s, and takes it again after, where the move begins
-  and ends standing; a drop, a vault and a loop have it there from the first frame, and after a hang it stays there
 ```
 f = Figure("SK_Scout")
 f.human(masc=.7, tris=9000)
@@ -37,3 +33,8 @@ f.clip("Idle", loop=True).idle(4)
 f.clip("UpHill", loop=True).walk(1.3, slope=15)
 f.clip("HangAndUp").climb("hang", start="Idle").climb("pull_up", stop="Idle")
 ```
+More: art_spec("moving more"): its events, what is judged, what becomes of a thing in the hand
+EVENTS  footstep and grab (with the bone), jump, splash, flap.  art_rig's `did`: when a hand has hold, how high, how fast
+JUDGE  `touch`: a foot or a knee in a step, a hand or a foot beside what it holds. One that hangs, swims or flies needs no balance.
+  A hand that has to climb puts what it carries over the shoulder onto the back first, some 1.5 s, and takes it again after, where the move begins
+  and ends standing; a drop, a vault and a loop have it there from the first frame, and after a hang it stays there

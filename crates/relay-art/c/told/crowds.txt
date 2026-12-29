@@ -7,10 +7,12 @@ folk.crowd(name, many=50 (to 500), wear="village" | "city" | "army" | your own, 
   people  "european" "african" "asian" "indian" "arab", one or a list: skin, face, hair. A city has all, else european
   tris    of one seen near, hair apart; 4 LODs, the last some 400, hair and dress still on. size: the pictures they share
   moves=False  no clips: put your own on each name, or play a game's
+Look at three near, and in art_film(recipe, "SK_Village_03", "Walk"), before you export fifty: about 4 s each. Weak: a coat's open front
+swings like a board, nothing in the hand.
+More: art_spec("crowds more"): clothes and kinds of your own
 folk.kind(name, like=, share=1, masc=(.8, 1), muscle=(.3, .7), weight=(.2, .8), age=(20, 60), height=(1.6, 1.9), face=[..], gait=[..],
   skin=[..], hair=[..], eyes=[..])  pairs are least and most; gait: walk styles of clips ("proud", "tired")
   like= a ready kind: it wears what that one may
-
 YOUR OWN CLOTHES: wear= is a ready set's name, slots, or both: ["village", ("over", [2, vest])] is the village with another slot "over"
   ("over", [2, coat, vest])  of a slot each has one thing, the lowest slot first. A number: how often nothing, beside the others' shares.
     A word, "bare": a nothing that never= can name. Slots of village: shirt legs feet skirt over apron hair beard head; city: top legs feet over hair
@@ -20,7 +22,6 @@ folk.piece(name, dress, colors=None, share=1, who=None, on={"masc": 1})  dress: 
   colors  dyes, one drawn for each wearer; {"Wool": [..], "Strap": [..]} by material. Paint the cloth light: the dye multiplies it
   who     the kinds that may wear it (else all). Only f.hair() or f.groom(): hair; tex.body(): a skin
 never=[("cap", "a bun"), ("beard", "girl")]  names that no one has together: pieces, nothings, kinds
-
 ```
 def wool(f):
     f.add(cloth.wear("shirt", on=f, tris=1500), "Under", swing=False)
@@ -30,5 +31,3 @@ vest = folk.piece("smith's vest", wool, colors=["#5a3a2a", "#2f3a44"], who=["smi
 smith = folk.kind("smith", like="man", muscle=(.7, 1), age=(28, 60), gait=["heavy"])
 folk.crowd("Smiths", 6, who=[smith], wear=["village", ("over", [1, vest])])
 ```
-Look at three near, and in art_film(recipe, "SK_Village_03", "Walk"), before you export fifty: about 4 s each. Weak: a coat's open front
-swings like a board, nothing in the hand.

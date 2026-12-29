@@ -1,20 +1,47 @@
 cloth.* lets cloth fall and gives a solid: a.add(cloth, mat), or f.add(cloth, mat) on a Figure.
+```
+a = Asset("SM_Bed")
+bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
+a.add(bed, "Oak"); a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")
+a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp"); a.done("mesh")
+f = Figure("SK_Hand"); f.human()
+s = cloth.wear("shirt", on=f, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
+t = cloth.wear("trousers", on=f); f.add(t, "Denim"); f.add(t.belt(), "Leather"); f.add(t.buckle(), "Brass"); f.done()  # shirt in the trousers
+```
 cloth.rect(w, h, lay=None)  lay: lambda u, v: (x, y, z), where the place u metres along and v up it starts; else flat above what it falls on
-cloth.sheet(outer, holes, lay=None)  any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
-cloth.curtain(w, h, span=w/2, folds=N)  w of cloth gathered into span along x, hung from the origin down h
-cloth.pillow(w, h, fill=.8, pucker=.1)  cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)  pucker: seams drawn in
-cloth.wear(kind, on=f)  shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth neckerchief, robe habit cassock tunic surcoat nightshirt (waistcoat bodice breeches gown greatcoat.. too). On a Figure or a solid.
-    who wears it, in words: "officer's coat" "naval officer's coat" "soldier's coat": facings and cuffs of a second colour, lace, brass buttons, epaulettes or cords, belt, sash
-    each alone, True, False or a colour: trim= (lace, or facings of a colour) epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before)
-      patched=  sleeve="rolled"|"long"|"short"|"none". Their stuffs are painted unless f.texture names them. A neckcloth goes on after the shirt, before the coat
-    cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
-    apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
-      leg=; neck=-1 has no bib.  shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn
-  sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)  skirt: one tube round both legs, wider by
-      this a metre down (dress .3, skirt .35, coat .12)  open= gap of an open front, m
-  fit="regular"|tight slim loose baggy  how it is cut; ease (room round the body, m), wide= long= (slack, 1.1 = 10%) come with it
-  folds=1  cloth to spare in sleeves and legs, which then folds by itself; 0 new and pressed, 2 rumpled
-  torn=.5  hem and cuffs in rags, 0 to 1 (seed= other rags)
+cloth.sheet(outer, holes, lay=None)  any 2D outline: a torn sail, a pennant, a drape cut to a neckline. lay narrower than it is cut: folds
+cloth.curtain(w, h, span=w/2, folds=N)  gathered into span along x, hung from the origin down h   cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)
+cloth.wear(kind, on=f)  shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth neckerchief robe habit cassock tunic surcoat nightshirt waistcoat
+    bodice breeches gown greatcoat .., on a Figure or a solid; "officer's coat" "naval officer's coat" "soldier's coat" with all their trim
+  sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)  open= gap of an open front, m  skirt: wider by this a metre down
+  fit="regular"|tight slim loose baggy  how it is cut; ease (room round the body, m), wide= long= (slack, 1.1 = 10%) come with it  folds=1: 0 new and pressed, 2 rumpled  torn=.5: hem and cuffs in rags
+  collar cuffs pockets fly sewn on by themselves, plain=True: none. hood="up"|"down"  c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)  of a garment c, added beside it
+cloth.cape(h=1.25, on=f, flare=4)  a cloak from the neck over the shoulders, flare: cloth at its foot, 0 a plain sheet to 6
+cloth.tabard(h, on=f, w=.32, top="waist"|"chest"), back=True: the back one, add both  cloth.veil(h, on=f)  over whatever is worn
+cloth.scarf(h=.42, on=f, w=, folds=5)  a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash
+cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)  any other on a Figure: a sash, a loincloth. A tent is world.prop("tent")
+f.flag(mat, at=(0, 0, 3), size=(1.5, 1))  a flag that waves in a loop, a banner
+Pleats, ruffles, straps, ribbons, rows of studs: art_spec("sewing")
+All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim twill knit jersey velvet felt tweed gauze chiffon taffeta canvas burlap suede leather mail (rings),
+  stiff=1 heavy=1 stretch=1 (times that; starched: stiff=6), t (thickness), wet=0..1 (heavy, limp, clings; its look is the material's),
+  on=[solids, figures] floor=0  what it falls on  at= rot=  where it starts; over the middle of `on` when left out
+  pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]  slack=.1  sag between pins  wind=(x, y, z) m/s
+  rumple=0..3 seed  laid untidily, a rect or sheet cut flat (no lay)  step  the grid, m: smaller is finer and slower  tris=N  thinned (garments: 14000; 0 keeps all)
+Clothes go on inside out, shoes first: a later one lies on those before it. Shirt then trousers: tucked in; trousers then shirt: it hangs over them. Skin under them is left
+out (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round an edge finer than step.
+f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on bones of its own, in any engine. By itself: skirt dress coat from the hips down, cape tabard veil from their top.
+  swing=0..2: how freely  What swings lies on what swung before it: add the inner one first
+Findings: "poke", what comes through a garment: more ease= or fit= on the outer one; "torn", cloth drawn out to three times its length, mostly under an arm or at the
+fork: looser fit=, more tris=. With clips, what never shows under clothes is cut away: add all of them before you judge a build.
+More: art_spec("cloth more"): every part of a garment (lapels, pockets, own pattern pieces, uniforms), cords, edges, flags, how swinging cloth sits and kneels, Unreal's own cloth
+Of cloth.wear()
+  an officer's coat has facings and cuffs of a second colour, lace, brass buttons, epaulettes or cords, belt, sash; each alone, True, False or a colour: trim= (lace, or facings of a colour)
+    epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before) patched=  sleeve="rolled"|"long"|"short"|"none". Their stuffs are painted unless
+    f.texture names them. A neckcloth goes on after the shirt, before the coat
+  cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
+  apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
+    leg=; neck=-1 has no bib.  shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn
+  skirt: one tube round both legs (dress .3, skirt .35, coat .12)  folds: cloth to spare in sleeves and legs, which then folds by itself  seed= other rags
   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]  where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
@@ -24,43 +51,22 @@ cloth.wear(kind, on=f)  shirt tshirt jacket coat vest dress trousers shorts skir
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
   hood="up"|"down"  pockets="chest" or [chest hip front back cargo]  flaps=True on them  lapels=True on an open front  fly yoke loops=True
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}  a piece's shape drawn, m, as it lies flat: up the body, down the arm
-cloth.cape(h=1.25, on=f, flare=4)  a cloak from the neck over the shoulders, flare: cloth at its foot, 0 a plain sheet to 6; cloth.tabard(h, on=f, w=.32, top="waist"|"chest"), back=True: the back one, add both  cloth.veil(h, on=f)  over whatever is worn
-    a leather tabard longer than .6 from the chest is cut as a smith's apron, as wide as he is, and tied (w= is not read; flare= or face= keeps it a hung piece)
-cloth.scarf(h=.42, on=f, w=, folds=5)  a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
-cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)  any other: a sash, a loincloth, a banner. On a Figure only: a tent is world.prop("tent").
-    along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
-    face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
-c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)  of a garment c, added beside it; they move and swing with it
-All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim twill knit jersey velvet felt tweed gauze chiffon taffeta canvas burlap suede leather mail (rings),
-  stiff=1 heavy=1 stretch=1 (times that; starched: stiff=6), t (thickness), wet=0..1 (heavy, limp, clings; its look is the material's),
-  on=[solids, figures] floor=0  what it falls on  at= rot=  where it starts; over the middle of `on` when left out
-  pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]  slack=.1  sag between pins
-  rumple=0..3 seed  laid untidily, a rect or sheet cut flat (no lay)  friction  wind=(x, y, z) m/s  gravity=1  time=4  layers=False  may pass through itself
-  step  the grid, m: smaller is finer and slower  hem=.008  tris=N  thinned (garments: 14000; 0 keeps all)
+cloth.tabard  of leather, longer than .6 from the chest, is cut as a smith's apron, as wide as he is, and tied (w= is not read; flare= or face= keeps it a hung piece)
+cloth.scarf(w=)  metres round it. cloth.cape, cloth.veil, cloth.tabard also take w= flare= face= as cloth.hang
+cloth.hang  along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
+  face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone
+All take also: friction  gravity=1  time=4  layers=False: may pass through itself  hem=.008
 c.cord(line, r)  the cord along a line, to add beside it: pillow "seam", rect "hem" "top", garment "neck" "hem" "cuff";
   or along one drawn on it as it was cut, [(x, y), ..] in its own metres, as lay= gets them
-Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=80 in done() keeps folds smooth.
-  bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
-  a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")
-  a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp")
-  s = cloth.wear("shirt", on=f, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
-  t = cloth.wear("trousers", on=f); f.add(t, "Denim"); f.add(t.belt(), "Leather"); f.add(t.buckle(), "Brass")  # shirt in the trousers
-Shirt then trousers: tucked in; trousers then shirt: it hangs over them.
-Clothes go on inside out, shoes first: a later one lies on those before it and presses them flat, what comes out from under it falls
-loose. Skin under them is left out (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round an edge finer than step.
-f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on bones of its own, in any engine:
-  without being told (swing=False: not): skirt dress coat from the hips down, cape tabard veil hang from their top; a solid from its bone out.
-  swing=0..2: how freely  bones=N: at most (usual 32)  Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
-  What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
-  What forge.scabbard(), pouch(), flask() hang from a belt swings by itself, outside of coat, legs and seat.
+Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=80 in done() keeps folds smooth
+f.flag(mat, at, size, clip="Wave", name=, seconds=2)  on bones alone (clip="": none); a second one with another name= joins in. No cloth falls
+  at: its upper corner at the pole; on="hand_r": the bone it goes with. shape= plain pennant swallowtail  wind=1 (.1 stirs, 3 a gale)  way=0 degrees it flies from +X  bones=9  thick=.004  seed=
+  hang="top": a banner, a towel on a line; at is then the middle of its upper edge
+Swinging: f.add(.., swing=, bones=N)  at most (usual 32). Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm
+  What forge.scabbard(), pouch(), flask() hang from a belt swings by itself, outside of coat, legs and seat
   A stiff thing of your own that hangs (scabbard, pouch, horn): swing=True, bones=1: in one piece, about where it is mounted; from a hand plumb (a lamp, a kit too)
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 64 bones; on_limbs_mm: how
   near where a limb would show); clothes lie on the body and on each other where hips and knees bend far by shapes of their own, fold_NN,
-  morph targets the clip plays by itself. With clips, what never shows under clothes is cut away: add all of them before you judge a build; hide=False on a garment keeps it.
-  For Unreal's own cloth: the vertex colour's alpha is 0 where it is held to 1 at its free end; Clothing tool, copy vertex colors to Max Distance.
-The clip checks look from ten sides, in cm2 one sees: "poke", what comes through a garment: more ease= or fit= on the outer one;
-"torn", cloth drawn out to three times its length, mostly under an arm or at the fork: looser fit=, more tris=.
-The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it.
-f.flag(mat, at=(0, 0, 3), size=(1.5, 1))  a flag that waves, on bones alone, in a looped clip "Wave" (clip=, seconds=2; "": none); a second one with another name= joins in. No cloth falls.
-  at: its upper corner at the pole; on="hand_r": the bone it goes with. shape= plain pennant swallowtail  wind=1 (.1 stirs, 3 a gale)  way=0 degrees it flies from +X  bones=9  thick=.004  seed=
-  hang="top": a banner, a towel on a line; at is then the middle of its upper edge
+  morph targets the clip plays by itself
+  For Unreal's own cloth: the vertex colour's alpha is 0 where it is held to 1 at its free end; Clothing tool, copy vertex colors to Max Distance
+The clip checks look from ten sides, in cm2 one sees. The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it
