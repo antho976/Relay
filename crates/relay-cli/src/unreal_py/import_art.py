@@ -501,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -555,7 +555,7 @@ def our_parent(way=""):
     or one of art_grown.py's."""
     path = PARENT + ("_" + way if way else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and way not in FARS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
@@ -591,8 +591,8 @@ def our_parent(way=""):
     def number(name, value, y):
         return new(unreal.MaterialExpressionScalarParameter, -900, y, parameter_name=name, default_value=value)
 
-    if way in GROWS or way in FURS or way in GROOMS:
-        (GROWS.get(way) or FURS.get(way) or GROOMS[way])(Graph(m, name, new, link))
+    if way in GROWS or way in FURS or way in GROOMS or way in FARS:
+        (GROWS.get(way) or FURS.get(way) or FARS.get(way) or GROOMS[way])(Graph(m, name, new, link))
         return compiled(m, name, way, make)
     uv = new(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
     tiled = new(unreal.MaterialExpressionMultiply, -1300, 0)
@@ -997,6 +997,9 @@ def looks(material, folder):
         plain_ones = ("Metallic", "Emissive", "UseRoughnessMap", "UseMetallicMap", "UseOcclusionMap") + (() if material["special"]["kind"] == "Plant" else ("Color",)) + (("Roughness",) if material["special"]["kind"] in ("Cover", "Falls") else ())
         values = dict((name, value) for name, value in values.items() if name not in plain_ones)
         maps = dict((name, at(picture)) for name, picture in (material["special"].get("maps") or {}).items())
+    elif (material.get("special") or {}).get("kind") in FARS:
+        # All of it is in its pictures.
+        values = dict((name, value) for name, value in values.items() if name in material["special"])
     elif not see_through(material):
         numbers, lies_where = grain_of(material, beside, at)
         values.update(numbers)
@@ -1025,7 +1028,7 @@ def instance(material, folder, body, path=None):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
-            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth", "Decal": "a decal", "DecalGlow": "a decal that glows"}[material["special"]["kind"]], short(package(parent))))
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Far": "of M_Art_Far, which turns its pictures to the eye", "Turn": "of M_Art_Turn, which turns its pictures to the eye", "Coat": "of a clear coat", "Cloth": "of cloth", "Decal": "a decal", "DecalGlow": "a decal that glows"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     # So with a picture that was gone while it was loaded: it shows the engine's own white, also once the picture is back.
@@ -1334,7 +1337,7 @@ def model(facts, had):
         if skeleton is not None:
             there[name + "_Skeleton"] = package(skeleton)
         # What stands in many copies is Nanite's however small it is.
-        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 or facts.get("strewn")) and not any(see_through(m) for m in facts["materials"])
+        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 and not facts.get("stood_for") or facts.get("strewn")) and not facts.get("far") and not any(see_through(m) for m in facts["materials"])
         made = bring_new(file, folder, plain_pipeline(skeleton, nanite), names, there)
         parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
         parts.update((picture["name"], (picture["part"], None)) for picture in facts["pictures"])
@@ -1537,6 +1540,7 @@ for facts in models:
     if why:
         say("failed", "%s: %s" % (facts["name"], why))
 marks()
+stands_far(models)
 lands()
 places()
 effects()

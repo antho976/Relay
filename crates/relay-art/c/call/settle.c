@@ -554,6 +554,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     RSpan at = {0}; Text why = {0};
     if (!help(s)->made(s, &at, &why)) { *wrong = (CallWrong){at, why, {0}}; return false; }
     close_faces(s);
+    call_far_settled(s);
     warned(s);
     return true;
 }

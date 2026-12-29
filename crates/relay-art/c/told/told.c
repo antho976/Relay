@@ -126,6 +126,9 @@ static const char atmosphere_[] = {
 static const char sets_[] = {
 #embed "sets.txt"
 };
+static const char far_[] = {
+#embed "far.txt"
+};
 static const char effects_[] = {
 #embed "effects.txt"
 };
@@ -190,6 +193,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"places", {places_, sizeof places_}}, {"place", {places_, sizeof places_}}, {"scene", {places_, sizeof places_}}, {"scenery", {places_, sizeof places_}},
     {"sky", {sky_, sizeof sky_}}, {"skies", {sky_, sizeof sky_}}, {"air", {sky_, sizeof sky_}}, {"clouds", {sky_, sizeof sky_}},
     {"atmosphere", {atmosphere_, sizeof atmosphere_}}, {"smoke", {atmosphere_, sizeof atmosphere_}}, {"fire", {atmosphere_, sizeof atmosphere_}},
+    {"far", {far_, sizeof far_}}, {"impostor", {far_, sizeof far_}}, {"billboard", {far_, sizeof far_}}, {"crowd", {far_, sizeof far_}}, {"hlod", {far_, sizeof far_}},
     {"effects", {effects_, sizeof effects_}}, {"effect", {effects_, sizeof effects_}}, {"orb", {effects_, sizeof effects_}}, {"beam", {effects_, sizeof effects_}}, {"lightning", {effects_, sizeof effects_}},
     {"sets", {sets_, sizeof sets_}}, {"set", {sets_, sizeof sets_}}, {"icons", {sets_, sizeof sets_}}, {"icon", {sets_, sizeof sets_}}, {"sprites", {sets_, sizeof sets_}}, {"sprite", {sets_, sizeof sets_}}, {"tiles", {sets_, sizeof sets_}}, {"portraits", {sets_, sizeof sets_}}, {"cards", {sets_, sizeof sets_}}, {"doll", {sets_, sizeof sets_}}, {"map", {sets_, sizeof sets_}}, {"pixel", {sets_, sizeof sets_}},
     {"perf", {perf_, sizeof perf_}},

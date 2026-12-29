@@ -1101,7 +1101,7 @@ CALL(tex_picture) {
     if (BAD) return WRONG_;
     RLayers all = {0};
     ADD(all, o);
-    return new_layers(s, all);
+    return call_new_layers(s, all);
 }
 CALL(tex_adopted) {
     UNUSED_;

@@ -1,0 +1,16 @@
+Cheap stand-ins for what is far away. Each is an asset of its own, drawn from the finished thing (after its done()), one material, one draw:
+far.impostor(a, name=, views=12, size=2048, below=False, metres=)
+  2 triangles that turn to the eye; views * views pictures of it from all round and above, with normals and depth: sun, shade and where it meets
+  the ground stay right. For trees, houses, rocks, ships. below=True for what is seen from under too (a ship in the air); then views=16
+far.cards(a, name=, n=3, top=False, size=1024, metres=)   crossed cards with its picture, drawn by any engine with no shader of ours. For bushes, crops, poles
+far.turning(f, name=, sides=16, clip="Walk", frames=12, tilt=8, size=2048, metres=)
+  a figure or an asset as one card that shows the side seen, and walks. For crowds and animals seen from eye height. tilt: how far from above it was drawn
+far.whole("SM_Street_Far", [(a, (0, 0, 0)), (b, (8, 0, 0), yaw, scale)], tris=, size=2048, metres=)   many things as one mesh with one material
+  without the list: all that put() has placed so far (not a world.place's own copies). One for each quarter, each with its own name
+metres: from how far off it takes over; left out, it is worked out as where a pixel of the sheet is a pixel of the screen (1,080 lines, 60 degrees).
+The build says it all in numbers: from how far off, triangles and draws for how many, MB, how much of outline and colour is the same from there. An
+outline under 90% on an impostor or a turning one: a larger size or more views, or for a thin thing no stand-in. A larger size takes over nearer.
+art_render shows them as a game does; look at one beside the thing itself, at its metres and at half of them.
+Unreal (ue_model): bring the thing and its stand-in together. The stand-in becomes the thing's last LOD, also for foliage and copies; the thing then
+comes without Nanite, which draws no LOD. A figure's is drawn far off as one Instanced Static Mesh; a whole one gets the draw distances it notes.
+Godot: SM_X_Far.tscn holds both, and changes over by itself; instance that.

@@ -8,6 +8,7 @@
 // 0: made. 1: something is wrong with the recipe, or a file could not be written, and stderr says what. 2: not asked as above.
 //
 // Built by c/art/build.sh, which says ART_PROGRAM; without it there is nothing here, so that what builds every .c of c/ gets no `main`.
+#include "far/far.h"
 #include "make/make.h"
 #include "service/daemon.h"
 #ifdef ART_PROGRAM
@@ -63,6 +64,7 @@ static int build(Mem *m, const char *recipe, const char *const *names, size_t ma
     if (!folder(m, to) || (kept && !folder(m, kept))) return 1;
     const char *name = strrchr(recipe, '/');
     MakeTool *t = make_open(&(MakeSet){.threads = threads, .shelf = kept});
+    t->stand = afar_stand;
     MakeAsk ask = {.file = name ? name + 1 : recipe, .text = (const char *)text.p, .n = text.n, .root = root, .only = names, .many = many};
     MakeFiles files;
     MakeNotes notes;

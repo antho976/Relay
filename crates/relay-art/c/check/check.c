@@ -512,7 +512,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     }
     ProbeSpots back = {0};
     EdgeMap e = {0};
-    const bool shared = r->crowded && !(whole_all && r->crowded * 200 < faces);
+    const bool shared = r->crowded && !(recipe && recipe->stand) && !(whole_all && r->crowded * 200 < faces);
     if (r->flipped || shared) {
         e = edges_of(m, of, threads);
         if (r->flipped) back = edges_at(m, of, &e, EDGE_FLIPPED);
@@ -599,7 +599,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     }
     for (size_t i = 0; i < b->notes.n; i++) tell(&t, "collision", false, b->notes.p[i], "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
     for (size_t i = 0; i < b->came.n; i++) tell(&t, "file", false, b->came.p[i], !strncmp(b->came.p[i], "done(", 5) ? ".fewer(tris=) thins one solid, or leave tris= out" : r->closed ? "mended: every edge has its two faces now" : "what could be mended is; the rest is to be closed where the file is made", WHERE_NONE);
-    if (b->painted) { CheckFindings f = check_maps(m, &b->maps, rules, false, &b->stuffs); check_drawn(m, &f, of, &b->mats, &b->maps); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
+    if (b->painted) { CheckFindings f = check_maps(m, &b->maps, rules, recipe && recipe->stand, &b->stuffs); check_drawn(m, &f, of, &b->mats, &b->maps); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
     bool ok = true;
     for (size_t i = 0; i < t.out.n; i++) ok = ok && !t.out.p[i].error;
     check_sort(&t.out);

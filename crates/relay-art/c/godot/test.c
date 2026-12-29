@@ -1,6 +1,6 @@
 // What an export for Godot has beside its models, by itself, for the tools that find memory errors (check.sh).
 //   test kit <recipe> <n>     n exports of what a recipe makes into a folder whose files are spoilt at random between them
-//   test told <recipe> 1      what is told of a model that moves, and of one whose pictures have to be called otherwise
+//   test told <recipe> 1      what is told of a model that moves, of one whose pictures have to be called otherwise, and of one that stands for others
 //   test live <recipe> 1      a light that changes has the shader that changes it and its numbers, one that does not has neither
 // run: kit ../tests/whole/small.star 60
 // run: told ../tests/whole/small.star 1
@@ -38,6 +38,41 @@ static void spoil(const char *dir, uint32_t *s, bool all) {
 }
 static bool says(const Bytes *b, const char *what) { return memmem(b->p, b->n, what, strlen(what)) != NULL; }
 static const Bytes *file(const GodotFiles *l, const char *name) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, name)) return &l->p[i].b; SAY("no %s\n", name); }
+/// What stands for others far away: a picture has the shader that turns it to the eye and all its numbers, a mesh a material like any other; and each a scene
+/// with those it stands for, where they stand.
+static void stands(Mem *m, const char *dir, const Built *x) {
+    static const char *const SAID[3] = {
+        "{\"is\": \"impostor\", \"of\": [\"SM_Near\"], \"metres\": 76.5, \"through\": 0.25, \"views\": 12, \"cell\": [0.082, 0.082], \"mid\": [1, 2, 3], \"reach\": 6.5, \"all\": true}",
+        "{\"is\": \"turning\", \"of\": [\"SK_Near\"], \"metres\": 30, \"views\": 16, \"wide\": 18, \"cell\": [0.05, 0.09], \"mid\": [0, 0, 1], \"reach\": 0.5, \"high\": 1, \"tilt\": 90, \"frames\": 12, \"seconds\": 1.5}",
+        "{\"is\": \"whole\", \"of\": [{\"asset\": \"SM_Near\", \"at\": [1, 2, 3], \"rot\": [0, 0, 90], \"scale\": 2}, {\"asset\": \"SM_Near\", \"at\": [0, 0, 0]}], \"metres\": 77}"};
+    static const char *const HAS[3][6] = {
+        {"path=\"relay_art_far.gdshader\"", "shader_parameter/mid = Vector3(1, 2, 3)", "shader_parameter/views = 12", "shader_parameter/all_round = true", "shader_parameter/through = 0.25", "metres = 76.5"},
+        {"path=\"relay_art_turn.gdshader\"", "shader_parameter/sides = 16", "shader_parameter/cell = Vector2(0.05, 0.09)", "shader_parameter/tilt = 1.570796", "shader_parameter/seconds = 1.5", "\"SK_Near.glb\""},
+        {"type=\"ORMMaterial3D\"", "SM_Near_1", "SM_Near_2", "Transform3D(0, 0, 2, 0, 2, 0, -2, 0, 0, 1, 3, -2)", "metres = 77", "relay_art_far.gd"}};
+    // Under a name that Godot has as a thing by itself.
+    static const char WAS[] = "[remap]\n\nimporter=\"scene\"\n\n[params]\n\nimport_script/path=\"relay_art_import.gd\"\n";
+    put(in(m, dir, "SM_Far.glb.import"), WAS, sizeof WAS - 1);
+    for (int i = 0; i < 3; i++) {
+        JsonWrong wrong;
+        const Tree *far = jot_read(m, jot_t(SAID[i]), &wrong);
+        if (!far) SAY("no JSON\n");
+        GodotKit *k = godot_kit(m, dir, "small.star");
+        GodotFiles out = {0}, write = {0};
+        Words gone = {0};
+        godot_model(k, &(GodotModel){.name = "SM_Far", .glb = &x->glb, .maps = &x->maps, .stands = far}, &out);
+        godot_done(k, true, &write, &gone);
+        (void)file(&write, "relay_art_far.gdshader");
+        (void)file(&write, "relay_art_turn.gdshader");
+        (void)file(&write, "relay_art_import_far.gd");
+        if (!says(file(&write, "SM_Far.glb.import"), "import_script/path=\"relay_art_import_far.gd\"")) SAY("it is imported as any other\n");
+        for (int h = 0; h < 6; h++) {
+            bool is = false;
+            for (size_t f = 0; f < write.n; f++) is |= (jot_ends(jot_t(write.p[f].name), ".tres") || jot_ends(jot_t(write.p[f].name), ".tscn")) && says(&write.p[f].b, HAS[i][h]);
+            if (!is) { for (size_t f = 0; f < write.n; f++) if (jot_ends(jot_t(write.p[f].name), ".tres") || jot_ends(jot_t(write.p[f].name), ".tscn")) printf("%.*s\n", (int)write.p[f].b.n, (const char *)write.p[f].b.p); SAY("nowhere: %s\n", HAS[i][h]); }
+        }
+    }
+    unlink(in(m, dir, "SM_Far.glb.import"));
+}
 /// A model that moves is imported with every key of its clips, also where Godot had it before; one that stands still as ever. And pictures under another
 /// name are named so by all that wears them.
 static void told(Mem *m, const char *dir, const BuiltOnes *ones) {
@@ -100,6 +135,7 @@ int main(int argc, char **argv) {
     if (!built_read(t, &m, "small.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
     if (strcmp(argv[1], "kit")) {
         if (!strcmp(argv[1], "told")) told(&m, dir, &ones); else live(&m, dir, &ones);
+        for (size_t i = 0; i < ones.n; i++) if (ones.p[i].built->painted) { stands(&m, dir, ones.p[i].built); break; }
         make_close(t);
         mem_close(&m);
         if (rmdir(dir)) SAY("the folder is not empty\n");

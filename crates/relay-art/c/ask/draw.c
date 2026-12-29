@@ -1,5 +1,6 @@
 // From what is asked for to a picture and what is to be said of it. See draw.h; the C of `draw` of src/render/draw.rs.
 #include "ask/card.h"
+#include "far/see.h"
 #include "base/sort.h"
 #include "render/far.h"
 #include "render/pool.h"
@@ -346,6 +347,34 @@ static Things things_at(Mem *m, const All *a, size_t which, const DrawMoveds *th
     }
     return o;
 }
+/// What stands for something far away is a picture of it from where this eye is.
+static const Given *given_far(Mem *m, const DrawSet *all, const DrawCell *c, const Eye *eye, uint32_t across, unsigned threads) {
+    Givens o = {0};
+    bool any = false;
+    for (size_t i = 0; i < all->n; i++) {
+        Given g = all->given[i];
+        if (g.model->stand && g.mats.n) {
+            const Xf xf = draw_place(&g, c);
+            double way[3][3];
+            xf_ways(&xf, way);
+            const float size = size_of(&xf);
+            LIST(Put34, Puts);
+            Puts puts = {0};
+            for (size_t k = 0; k < g.many.n; k++) PUSH(m, puts, g.many.p[k].xf);
+            // Into its own space: `way` is the turned-over inverse, so its columns' turn is the way back.
+            V3 from = v3(0.f, 0.f, 0.f), back = from;
+            const V3 off = sub(eye->at, v3((float)xf.m[0][3], (float)xf.m[1][3], (float)xf.m[2][3]));
+            for (int k = 0; k < 3; k++) for (int r = 0; r < 3; r++) { from.c[k] += (float)way[r][k] * off.c[r]; back.c[k] += (float)way[r][k] * eye->back.c[r]; }
+            const AfarEye at = {.from = from, .back = back, .flat = eye->flat, .pixel = 2.f * eye->half[0] / (float)across / (eye->flat ? size : 1.f), .time = g.ask.time + cell_now(c), .puts = puts.p, .n = puts.n};
+            size_t cap = 0;
+            DrawModel *shown = mem_grow(m, NULL, &cap, 1, sizeof *shown);
+            *shown = *g.model;
+            if (afar_shown(m, g.model->stand, &g.mats.p[0], &at, threads, &shown->mesh, &g.mats)) { g.model = shown; g.many = (Twins){0}; any = true; }
+        }
+        PUSH(m, o, g);
+    }
+    return any ? o.p : all->given;
+}
 /// Everything of it but what it is given back lives in `m`, which goes when it is done; that is of `a->m`.
 static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *out, const char **why) {
     const Ask *ask = a->ask;
@@ -356,6 +385,9 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
     if (a->goes && a->open > 0.f) { whole.goes = true; whole.go = (EyeGoes){add(a->go.about, mul(a->go.shift, c->time)), a->go.spin * a->open, {a->go.pan[0] * a->open, a->go.pan[1] * a->open}, mul(a->go.shift, a->open)}; }
     // What is drawn may be a part of what it sees.
     const Eye eye = ask_whole(ask) ? whole : eye_part(&whole, ask->part);
+    All faced = *a;
+    faced.all.given = given_far(m, &a->all, c, &eye, ask->size[0], threads);
+    a = &faced;
     size_t many, strands = 0;
     DrawMoveds there = draw_moments(m, &a->all, c, a->open, &eye, ask->size[0], a->room, threads, &out->blur, &many);
     for (size_t i = 0; i < a->fxs && a->open > 0.f; i++) if (fx_faced((FxKind)a->fx[i].kind) && many < 3) many = 3;

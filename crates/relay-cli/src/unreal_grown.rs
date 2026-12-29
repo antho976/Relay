@@ -100,6 +100,30 @@ pub(super) fn marks(files: &[PathBuf]) -> Vec<Value> {
     out
 }
 
+/// What an asset stands for that is far away, and from where on, as `unreal_py/art_far.py` reads it; Null for any other.
+pub(super) fn far(manifest: &Value, asset: &str) -> Value {
+    let mut said = manifest["assets"].as_array().into_iter().flatten().find(|one| one["asset"] == asset).map_or(Value::Null, |one| one["far"].clone());
+    for one in said.get_mut("of").and_then(Value::as_array_mut).into_iter().flatten() { if let Some(name) = one.as_str() { *one = json!(sane(name)); } }
+    said
+}
+
+/// The parameters of M_Art_Far or M_Art_Turn for a picture that stands for a thing; None for a mesh, whose material is as others are.
+pub(super) fn stands(far: &Value) -> Option<Value> {
+    let through = near(&far["through"], 0.);
+    let fine = |value: &Value| (value.as_f64().unwrap_or(0.) * 1e6).round() / 1e6;
+    // What lies deep in a crown mirrors no sky.
+    let mut out = json!({"Mid": color(&far["mid"]), "Reach": fine(&far["reach"]), "Views": near(&far["views"], 12.), "Cell": fine(&far["cell"][0]), "Through": through, "Shine": near(&json!(0.5 * (1. - 2.3 * through)), 0.5), "Glow": near(&far["glow"], 0.)});
+    match far["is"].as_str()? {
+        "impostor" => { out["kind"] = json!("Far"); out["AllRound"] = json!(f64::from(u8::from(far["all"] == true))); }
+        "turning" => {
+            out["kind"] = json!("Turn");
+            for (key, value) in [("Frames", near(&far["frames"], 1.)), ("Wide", near(&far["wide"], 1.)), ("CellHigh", fine(&far["cell"][1])), ("Seconds", fine(&far["seconds"])), ("High", fine(&far["high"])), ("Tilt", (near(&far["tilt"], 0.).to_radians() * 1e6).round() / 1e6)] { out[key] = json!(value); }
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
 /// The places whose manifests lie beside these files, as `art_place.py` stands them up.
 pub(super) fn scenes(files: &[PathBuf]) -> Result<Vec<Value>> {
     let folders: std::collections::BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();

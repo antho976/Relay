@@ -1,6 +1,7 @@
 // One request answered: src/service.rs, `handle` and `answer`. Who may ask, what is asked, and which part answers.
 #include "service/daemon.h"
 #include "service/in.h"
+#include "far/far.h"
 #include "paint/shelf.h"
 #include "gpu/gpu.h"
 #include "photo/photo.h"
@@ -57,7 +58,7 @@ static MakeTool *take(Service *s, unsigned threads) {
     pthread_mutex_lock(&s->lock);
     for (size_t i = 0; i < IDLE_TOOLS && !t; i++) if (s->idle[i].t && s->idle[i].threads == threads) { t = s->idle[i].t; s->idle[i].t = NULL; }
     pthread_mutex_unlock(&s->lock);
-    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf, .cap = serve_cap() ? serve_cap() : 1}); t->limits = limits; }
+    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf, .cap = serve_cap() ? serve_cap() : 1}); t->limits = limits; t->stand = afar_stand; }
     return t;
 }
 static void give(Service *s, MakeTool *t, unsigned threads) {

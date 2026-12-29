@@ -46,6 +46,7 @@ typedef struct {
     bool poses;                  // it has a pose of its own where no clip is: hands that hold
     const void *of;
     const DrawBody *body;        // NULL: nothing of it moves by itself
+    const void *stand;           // an AfarFacts (far/see.h): it stands for what is far away, and is a picture of that from wherever it is seen; or NULL
 } DrawModel;
 
 /// Where a clip has something carried, `t` seconds into the picture's.

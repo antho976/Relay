@@ -1,0 +1,8 @@
+# What stands for others far away. Each line is one call: keep(<line>).
+far.impostor(Asset("SM_B").box((1, 1, 1)).done())
+far.impostor(of=Asset("SM_B").box((1, 1, 1)).done(), name="SM_Mine", views=16, size=1024, below=True, metres=40)
+far.cards(Asset("SM_B").box((1, 1, 1)).done(), n=2, top=True, size=256, metres=12.5)
+far.turning(Asset("SM_B").box((1, 1, 1)).done(), sides=8, tilt=20)
+far.turning(f.bone("root").bone("arm", "root", at=(0, 0, 1)).done())
+[Asset("SM_B").box((1, 1, 1)).done(), far.whole("SM_All", [("SM_B", (1, 2, 3)), ("SM_B", (0, 0, 0), 45), ("SM_B", (4, 0, 0), None, .5)], tris=500, size=512, metres=200)]
+[Asset("SM_B").box((1, 1, 1)).done(), put("SM_B", (0, 0, 0)), put("SM_B", (3, 0, 0), yaw=20), far.whole("SM_Quarter")]

@@ -1,0 +1,6 @@
+# Each way of standing for others far away, small and quick: c/far/test.c. Each is one line, so that a line can be spoilt.
+a = Asset("SM_Hut"); a.add(solid.box((3, 2, 2)), "Plaster"); a.add(solid.box((3.2, 2.2, .3), at=(0, 0, 2)), "Slate"); a.add(solid.box((.6, .05, .6), at=(.6, -1.02, 1)), "Lamp"); a.done(lods=[.5]); far.impostor(a, views=6, size=256)
+a = Asset("SM_Ball"); a.add(solid.ball(.5), "Clay"); a.texture({"Clay": tex.like("clay")}, size=64).done(); far.impostor(a, name="SM_Ball_All", views=5, size=256, below=True, metres=25)
+material("Leaves", like="foliage"); a = Asset("SM_Bush"); a.add(world.tree("bush", height=1.2, seed=3, tris=3000), "Leaves"); a.done(); far.cards(a, n=2, top=True, size=256)
+f = Figure("SK_Post"); f.bone("root"); f.bone("arm", parent="root", at=(0, 0, 1)); f.add(solid.box((.5, .3, 1), at=(0, 0, .5)), "Wood", bone="root"); f.add(solid.box((.7, .2, .2), at=(.2, 0, 1.1)), "Steel", bone="arm"); f.done(); f.clip("Turn", 1, loop=True).key(0, "arm", (0, 0, 0)).key(.5, "arm", (0, 0, 90)); far.turning(f, sides=8, clip="Turn", frames=3, size=256)
+a = Asset("SM_Crate"); a.add(solid.box((1, 1, 1)), "Wood"); a.done(); far.whole("SM_Row_Far", [(a, (0, 0, 0)), (a, (1.6, .2, 0), 30), (a, (.5, .4, 1), 10, .7)], size=256)

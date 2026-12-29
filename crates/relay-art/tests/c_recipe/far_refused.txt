@@ -1,0 +1,25 @@
+# far.*, refused: what is said stands behind the " # ", the way out behind " || ".
+far.impostor(a) # is not done() yet
+far.impostor("SM_Nobody") # nothing is named
+far.impostor(f) # is a figure
+far.impostor(far.impostor(Asset("SM_B").box((1, 1, 1)).done())) # is a far version itself
+far.impostor(Asset("SM_B").box((1, 1, 1)).done(), views=3) # from 4 to 32
+far.impostor(Asset("SM_B").box((1, 1, 1)).done(), size=1000) # 256, 512, 1024, 2048 or 4096
+far.impostor(Asset("SM_B").box((1, 1, 1)).done(), views=32, size=512) # under 32 pixels
+far.impostor(Asset("SM_B").box((1, 1, 1)).done(), metres=0) # from 1 to 20,000
+far.impostor(Asset("SM_B").box((1, 1, 1)).done(), name="a/b") # an asset name is a file name
+far.impostor(Asset("SM_B").box((1, 1, 1)).done(), name="SM_A") # was already made
+far.impostor(Asset("SM_B").box((1, 1, 1)).done(), side=3) # no option
+far.cards(Asset("SM_B").box((1, 1, 1)).done(), n=5) # from 1 to 4
+far.turning(Asset("SM_B").box((1, 1, 1)).done(), frames=4) # moments of a clip
+far.turning(Asset("SM_B").box((1, 1, 1)).done(), clip="Walk") # is an asset and has no clips
+far.turning(Asset("SM_B").box((1, 1, 1)).done(), tilt=80) # 0 to 60
+far.turning(f.bone("root").done(), clip="Walk") # has no such clip
+far.whole("SM_W") # is of nothing
+far.whole("SM_W", []) # is of nothing
+far.whole("SM_W", [Asset("SM_B").box((1, 1, 1)).done()]) # far.whole()
+far.whole("SM_W", [(Asset("SM_B").box((1, 1, 1)).done(),)]) # each is (asset, at)
+far.whole("SM_W", [(Asset("SM_B").box((1, 1, 1)).done(), (0, 0))]) # at
+far.whole("SM_W", [(Asset("SM_B").box((1, 1, 1)).done(), (0, 0, 0), 0, 0)]) # scale is above 0
+far.whole("SM_W", [(Asset("SM_B").box((1, 1, 1)).done(), (0, 0, 0))], tris=3) # from 50 to 200,000
+far.whole("SM_W", [(Asset("SM_B").box((1, 1, 1)).done(), (0, 0, 0))] * 4097) # 4,096 at most

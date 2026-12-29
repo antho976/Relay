@@ -8,6 +8,10 @@
 #define CLOTH "relay_art_cloth.gdshader"
 #define LIVE "relay_art_live.gdshader"
 #define LIVE_THROUGH "relay_art_live_through.gdshader"
+#define FAR "relay_art_far.gdshader"
+#define TURN "relay_art_turn.gdshader"
+#define NEAR_FAR "relay_art_far.gd"
+#define IMPORT_FAR "relay_art_import_far.gd"
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #else
@@ -21,14 +25,25 @@ static const uint8_t SCRIPT[] = {
 #embed "../../src/godot/relay_art_cloth.gdshader"
 }, LIVING[] = {
 #embed "../../src/godot/relay_art_live.gdshader"
+}, SHADER_FAR[] = {
+#embed "../../src/godot/relay_art_far.gdshader"
+}, SHADER_TURN[] = {
+#embed "../../src/godot/relay_art_turn.gdshader"
+}, BOTH[] = {
+#embed "../../src/godot/relay_art_far.gd"
+}, SCRIPT_FAR[] = {
+#embed "../../src/godot/relay_art_import_far.gd"
 };
 /// What each of them is, for every export the same.
 static const struct { const char *name; const uint8_t *p; size_t n; } OURS[3] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}};
+/// The same, for what stands far away alone (c/far).
+static const struct { const char *name; const uint8_t *p; size_t n; } THEIRS[4] = {{FAR, SHADER_FAR, sizeof SHADER_FAR}, {TURN, SHADER_TURN, sizeof SHADER_TURN}, {NEAR_FAR, BOTH, sizeof BOTH}, {IMPORT_FAR, SCRIPT_FAR, sizeof SCRIPT_FAR}};
 /// How much of the light a sheer cloth stops goes on through it: src/tex/stuff.rs.
 #define THROUGH 0.45
 
 static const char *hex16(Mem *m, const uint8_t *b) { char t[17]; for (int i = 0; i < 8; i++) snprintf(t + 2 * i, 3, "%02x", b[i]); return jot_word_of(m, jot_t(t)); }
 static const char *mark(Mem *m, const uint8_t *p, size_t n) { ShelfKey k = shelf_key(p, n); return hex16(m, k.b); }
+static const char *six(Mem *m, double x) { double y = round(x * 1e6) / 1e6; return jot_r64(m, y == 0. ? 0. : y); }
 static double r(double x) { double y = round(x * 1e4) / 1e4; return y == 0. ? 0. : y; }
 static const char *num(Mem *m, double x) { return jot_r64(m, r(x)); }
 
@@ -162,6 +177,50 @@ static const char *alive(Mem *m, Text name, const Worn *worn, const Tree *of, co
         SET(&o, "shader_parameter/step_count", "%zu", steps->n);
     }
     if (scale) SET(&o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    return jot_fmt(m, "%s\n[resource]\n%s\n", top, o.lines);
+}
+
+/// A picture that stands for a thing far away: `far` is what far/said.h tells of it. NULL: it is a mesh as others are.
+static const char *stood(Mem *m, const Tree *far, Text name, const Worn *worn) {
+    static const struct { PicIs is; const char *at; } PICS[] = {{PIC_COLOR, "albedo_texture"}, {PIC_NORMAL, "normal_texture"}, {PIC_ORM, "orm_texture"}, {PIC_GLOW, "emission_texture"}};
+    const bool turns = jot_is(jot_get(far, "is"), "turning");
+    if (!worn || (!turns && !jot_is(jot_get(far, "is"), "impostor"))) return NULL;
+    Res o = {.m = m, .kind = "ShaderMaterial", .lines = ""};
+    const char *top = jot_fmt(m, "[gd_resource type=\"ShaderMaterial\" format=3]\n\n[ext_resource type=\"Shader\" path=\"%s\" id=\"1\"]\n", turns ? TURN : FAR);
+    size_t n = 1;
+    D3 mid = d3(0., 0., 0.);
+    SET(&o, "resource_name", "%s", jot_quoted(m, name));
+    SET(&o, "shader", "ExtResource(\"1\")");
+    for (int i = 0; i < 4; i++) {
+        const char *p = picture(worn, PICS[i].is);
+        if (!p) continue;
+        n++;
+        top = jot_fmt(m, "%s[ext_resource type=\"Texture2D\" path=\"%s\" id=\"%zu\"]\n", top, p, n);
+        SET(&o, jot_fmt(m, "shader_parameter/%s", PICS[i].at), "ExtResource(\"%zu\")", n);
+    }
+    (void)three(jot_get(far, "mid"), &mid);
+    const Tree *cell = jot_get(far, "cell");
+#define TOLD(k, key) SET(&o, "shader_parameter/" k, "%s", six(m, real(jot_get(far, key), 0.)))
+#define MANY(k, key) SET(&o, "shader_parameter/" k, "%d", (int)held(real(jot_get(far, key), 1.), 1., 4096.))
+    SET(&o, "shader_parameter/mid", "Vector3(%s, %s, %s)", six(m, mid.c[0]), six(m, mid.c[1]), six(m, mid.c[2]));
+    TOLD("reach", "reach");
+    TOLD("through", "through");
+    TOLD("emission_energy", "glow");
+    if (turns) {
+        MANY("sides", "views");
+        MANY("frames", "frames");
+        MANY("wide", "wide");
+        SET(&o, "shader_parameter/cell", "Vector2(%s, %s)", six(m, real(jot_at(cell, 0), 1.)), six(m, real(jot_at(cell, 1), 1.)));
+        TOLD("seconds", "seconds");
+        TOLD("high", "high");
+        SET(&o, "shader_parameter/tilt", "%s", six(m, real(jot_get(far, "tilt"), 0.) * 3.14159265358979 / 180.));
+    } else {
+        MANY("views", "views");
+        SET(&o, "shader_parameter/cell", "%s", six(m, real(jot_at(cell, 0), 1.)));
+        SET(&o, "shader_parameter/all_round", "%s", jot_yes(jot_get(far, "all")) ? "true" : "false");
+    }
+#undef TOLD
+#undef MANY
     return jot_fmt(m, "%s\n[resource]\n%s\n", top, o.lines);
 }
 
@@ -393,6 +452,7 @@ struct GodotKit {
     News fresh;
     Tileds tiles;
     size_t models;
+    bool stands;                // one of them stands for others far away
     Words kept, notes;
 };
 static bool load(Mem *m, const char *path, Bytes *b) { Wrong w; *b = (Bytes){0}; return file_load(m, path, (size_t)1 << 31, b, &w); }
@@ -489,17 +549,17 @@ static Text swapped(Mem *m, Text t, const char *was, const char *is) {
     if (at == SIZE_MAX) return t;
     return jot_t(jot_fmt(m, "%.*s%s%.*s", (int)at, t.p, is, (int)(t.n - at - n), t.p + at + n));
 }
-static void told(GodotKit *k, const char *of, const GodotBody *body) {
+static void told(GodotKit *k, const char *of, const GodotBody *body, bool stands) {
     Mem *m = k->m;
     const char *name = jot_fmt(m, "%s.import", of), *text;
     Bytes b;
 #define ALL_KEYS "{\n\"nodes\": {\n\"PATH:AnimationPlayer\": {\n\"optimizer/enabled\": false\n}\n}\n}"
-#define RUNS "import_script/path=\"" IMPORT "\""
+    const char *const ours = stands ? IMPORT_FAR : IMPORT, *const runs = jot_fmt(m, "import_script/path=\"%s\"", ours);
     const bool moves = body && body->fps > 0.;
     // Its root keeps its name, a figure's clips their own frames, and what moves is not lit as a wall. Clips have only the keys they need already: what Godot
     // would leave out of them besides, a hundredth of a radian a bone, comes to 8 mm at a foot that stands and 15 at one that falls.
     if (!load(m, beneath(k, name), &b) || utf8_good(b.p, b.n) != b.n) {
-        text = jot_fmt(m, "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n" RUNS "\ngltf/naming_version=2\n%s", moves ? jot_fmt(m, "animation/fps=%s\nmeshes/light_baking=3\n_subresources=" ALL_KEYS "\n", num(m, body->fps)) : "");
+        text = jot_fmt(m, "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n%s\ngltf/naming_version=2\n%s", runs, moves ? jot_fmt(m, "animation/fps=%s\nmeshes/light_baking=3\n_subresources=" ALL_KEYS "\n", num(m, body->fps)) : "");
         freshen(k, name, text, strlen(text), false);
         return;
     }
@@ -512,21 +572,22 @@ static void told(GodotKit *k, const char *of, const GodotBody *body) {
         if (jot_starts((Text){t.p + i, end - i}, "import_script/path=")) at = i;
     }
     size_t from, long_;
-    const char *in_ = RUNS;
+    const char *in_ = runs;
     if (at == SIZE_MAX) {
         if ((from = jot_find(t, "[params]\n")) == SIZE_MAX) return;
         long_ = strlen("[params]\n");
-        in_ = "[params]\n\n" RUNS "\n";
+        in_ = jot_fmt(m, "[params]\n\n%s\n", runs);
     } else {
         Text line = {t.p + at, end - at};
         if (line.n && line.p[line.n - 1] == '\r') line.n--;
-        if (!recipe_is(line, "import_script/path=\"\"")) {
-            if (jot_find(line, IMPORT) == SIZE_MAX) PUSH(m, k->notes, jot_fmt(m, "%s has an import script of its own, so ours does not run: begin it with `extends \"" IMPORT "\"`, and _post_import with `super(scene)`", of));
+        // A name that stood for a thing itself and is now a stand-in's, or the other way, has the other of our two scripts.
+        if (!recipe_is(line, "import_script/path=\"\"") && !recipe_is(line, stands ? "import_script/path=\"" IMPORT "\"" : "import_script/path=\"" IMPORT_FAR "\"")) {
+            if (jot_find(line, ours) == SIZE_MAX) PUSH(m, k->notes, jot_fmt(m, "%s has an import script of its own, so ours does not run: begin it with `extends \"%s\"`, and _post_import with `super(scene)`", of, ours));
             return;
         }
         // Imported before there was a script for it, by what Godot does when it is told nothing.
-        long_ = strlen("import_script/path=\"\"");
-        from = jot_find(t, "import_script/path=\"\"");
+        long_ = line.n;
+        from = at;
     }
     Bytes out = {0};
     bytes_put(m, &out, t.p, from);
@@ -539,6 +600,45 @@ static void told(GodotKit *k, const char *of, const GodotBody *body) {
 static void beside_of(Mem *m, const Maps *x, const char *front, Words *out) {
     Worn w = worn_of(m, jot_fmt(m, "T_%s%s", front, sheet_bare(x->material)), x, 0.);
     for (size_t i = 0; i < w.n; i++) PUSH(m, *out, w.file[i].name);
+}
+/// What stands near and what stands for it far away, as one scene to put in a level: `SM_Oak_Far.tscn`.
+static const char *place_of(Mem *m, const Tree *at, const Tree *rot, double size) {
+    D3 p = d3(0., 0., 0.), r_ = p;
+    (void)three(at, &p);
+    (void)three(rot, &r_);
+    const Xf by = xf_at(p, r_);
+    // Ours (x, y, z) is Godot's (x, z, -y).
+    static const int WHICH[3] = {0, 2, 1};
+    static const double SIGN[3] = {1., 1., -1.};
+    const char *t = "Transform3D(";
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) t = jot_fmt(m, "%s%s, ", t, six(m, by.m[WHICH[i]][WHICH[j]] * SIGN[i] * SIGN[j] * size));
+    for (int i = 0; i < 3; i++) t = jot_fmt(m, "%s%s%s", t, six(m, by.m[WHICH[i]][3] * SIGN[i]), i < 2 ? ", " : ")");
+    return t;
+}
+static void both(GodotKit *k, const GodotModel *of) {
+    Mem *m = k->m;
+    const Tree *all = jot_get(of->stands, "of");
+    Words files = {0};
+    const char *top = jot_fmt(m, "[gd_scene format=3]\n\n[ext_resource type=\"Script\" path=\"" NEAR_FAR "\" id=\"1\"]\n[ext_resource type=\"PackedScene\" path=\"%s.glb\" id=\"2\"]\n", of->name);
+    Bytes nodes = {0};
+#define ADD_(...) do { const char *t_ = jot_fmt(m, __VA_ARGS__); bytes_put(m, &nodes, t_, strlen(t_)); } while (0)
+    ADD_("\n[node name=\"%s\" type=\"Node3D\"]\nscript = ExtResource(\"1\")\nmetres = %s\n\n[node name=\"Far\" parent=\".\" instance=ExtResource(\"2\")]\n\n[node name=\"Near\" type=\"Node3D\" parent=\".\"]\n", of->name, six(m, real(jot_get(of->stands, "metres"), 100.)));
+    for (size_t i = 0; all->kind == JSON_LIST && i < all->n; i++) {
+        const Tree *one = jot_at(all, i);
+        Text name;
+        if (!jot_word(one, &name) && !jot_word(jot_get(one, "asset"), &name)) continue;
+        const char *file = jot_fmt(m, "%.*s.glb", TREE_T(name));
+        size_t at = 0;
+        while (at < files.n && strcmp(files.p[at], file)) at++;
+        if (at == files.n) { PUSH(m, files, file); top = jot_fmt(m, "%s[ext_resource type=\"PackedScene\" path=\"%s\" id=\"%zu\"]\n", top, file, at + 3); }
+        ADD_("\n[node name=\"%.*s%s\" parent=\"Near\" instance=ExtResource(\"%zu\")]\n", TREE_T(name), all->n > 1 ? jot_fmt(m, "_%zu", i + 1) : "", at + 3);
+        if (one->kind == JSON_OBJECT) ADD_("transform = %s\n", place_of(m, jot_get(one, "at"), jot_get(one, "rot"), real(jot_get(one, "scale"), 1.)));
+    }
+#undef ADD_
+    PUSH(m, nodes, 0);
+    const char *text = jot_fmt(m, "%s%s", top, (const char *)nodes.p);
+    freshen(k, jot_fmt(m, "%s.tscn", of->name), text, strlen(text), false);
+    k->stands = true;
 }
 Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     Mem *m = k->m;
@@ -558,7 +658,8 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
         const Worn *worn = NULL;
         if (own) { w = worn_of(m, jot_fmt(m, "T_%s%s", front, sheet_bare(own->material)), own, 0.); worn = &w; }
         for (size_t t = 0; t < k->tiles.n && !worn; t++) if (!strcmp(k->tiles.p[t].slot, s) || !strcmp(k->tiles.p[t].slot, sheet_bare(s))) worn = &k->tiles.p[t].worn;
-        const char *text = material(m, x, worn);
+        const char *text = of->stands && own ? stood(m, of->stands, slot, worn) : NULL;
+        if (!text) text = material(m, x, worn);
         if (text) jot_set_text(m, wears, slot, jot_words(m, jot_t(put(k, slot, of->name, text, !worn && !said(x)))));
     }
     jot_set(m, k->had, of->name, jot_copy(m, wears));
@@ -567,6 +668,7 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     for (int i = 0; i < 3; i++) bytes_put(m, &ours, OURS[i].p, OURS[i].n);
     for (size_t i = 0; of->body && i < of->body->spaces.n; i++) freshen(k, of->body->spaces.p[i].name, of->body->spaces.p[i].b.p, of->body->spaces.p[i].b.n, false);
     jot_set(m, worn_, "materials", jot_copy(m, wears));
+    if (of->stands) { jot_set(m, worn_, "far", jot_copy(m, of->stands)); both(k, of); }
     jot_set(m, worn_, "script", jot_words(m, jot_t(mark(m, ours.p, ours.n))));
     for (size_t i = 0; i < worn_->n; i++) jot_set_text(m, said_, worn_->p[i].key, jot_copy(m, worn_->p[i].is));
     Words beside = {0};
@@ -576,7 +678,7 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     // A sparser version of a body has no clips: it is a skin for the same bones, and only wears what it wears.
     PUSH(m, *out, (GodotFile){jot_fmt(m, "%s.glb", of->name), file_of(m, of->glb, loops, &beside, front, said_)});
     for (size_t i = 0; i < of->far.n; i++) PUSH(m, *out, (GodotFile){of->far.p[i].name, file_of(m, &of->far.p[i].b, loops, &beside, front, jot_copy(m, worn_))});
-    for (size_t i = from; i < out->n; i++) told(k, out->p[i].name, of->body);
+    for (size_t i = from; i < out->n; i++) told(k, out->p[i].name, of->body, of->stands != NULL);
     return wears;
 }
 /// Packed for the card in the better way, with smaller copies, from the first time on. Left to itself Godot holds it unpacked until someone looks
@@ -599,6 +701,7 @@ Tree *godot_done(GodotKit *k, bool whole, GodotFiles *write, Words *gone) {
         living |= jot_find(t, LIVE) != SIZE_MAX;
         through |= jot_find(t, LIVE_THROUGH) != SIZE_MAX;
     }
+    for (int i = 0; i < 4; i++) if (k->stands) freshen(k, THEIRS[i].name, THEIRS[i].p, THEIRS[i].n, false);
     for (int i = 0; i < 3; i++) if (i == 2 ? cloth : k->models > 0) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
     if (living) freshen(k, LIVE, LIVING, sizeof LIVING, false);
     if (through) { const size_t first = (size_t)((const uint8_t *)memchr(LIVING, '\n', sizeof LIVING) - LIVING) + 1; const char *t = jot_fmt(m, "%.*s#define SEEN_THROUGH\n%.*s", (int)first, (const char *)LIVING, (int)(sizeof LIVING - first), (const char *)LIVING + first); freshen(k, LIVE_THROUGH, t, strlen(t), false); }

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 #[path = "unreal_grown.rs"]
 mod grown;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_far.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -429,6 +429,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     }
 
     let manifest = grown::beside(file.parent().unwrap_or(Path::new("")));
+    let far = grown::far(&manifest, &stem);
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
     let mut materials = Vec::new();
     // The pictures that have holes where needles have none: at what alpha they end.
@@ -456,6 +457,12 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
         // Marks melt into what they lie on and have one side, whatever a file with only their name says.
         if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"], one["pictures"]) = (json!("BLEND"), json!(false), grown::drawn(&manifest, material["name"].as_str().unwrap_or_default())); }
+        if far.is_object() {
+            // Its pictures lie beside it, so the file says neither that its corners are dark in one nor how bright another glows.
+            one["dark"] = json!(true);
+            if let Some(glow) = far["glow"].as_f64() { one["glows"] = json!([glow, glow, glow]); }
+            if let Some(special) = grown::stands(&far) { one["special"] = special; }
+        }
         // A leaf's own picture goes into the material that moves leaves in the wind.
         if pictured && one["special"]["kind"] == "Plant" { one["special"]["maps"] = json!({"LeafMap": color, "LeafWay": normal}); }
         if let (true, "MASK", Some(picture)) = (pictured, one["alpha"].as_str().unwrap_or_default(), &color) { holed.insert(picture.clone(), number(&material["alphaCutoff"], 0.5)); }
@@ -498,7 +505,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         "triangles": triangles, "slots": slots, "hulls": hulls, "morphs": morphs, "sockets": sockets, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
         "pictures": pictures, "materials": materials, "lods": lods, "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
-        "strands": if skinned { strands(file)? } else { Value::Null },
+        "strands": if skinned { strands(file)? } else { Value::Null }, "far": far,
     }))
 }
 
@@ -680,6 +687,9 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     let mut models = models.iter().map(|(file, lods)| facts(file, lods)).collect::<Result<Vec<_>>>()?;
     let strewn: HashSet<&str> = scenes.iter().flat_map(|scene| scene["copies"].as_array().into_iter().flatten()).filter_map(|copies| copies["asset"].as_str()).collect();
     for one in &mut models { if one["name"].as_str().is_some_and(|name| strewn.contains(name)) { one["strewn"] = json!(true); } }
+    // One that a picture stands for from afar has it for its last LOD, and Nanite draws none.
+    let stood: HashSet<String> = models.iter().filter(|one| one["far"]["is"] != "whole").flat_map(|one| one["far"]["of"].as_array().into_iter().flatten()).filter_map(|name| name.as_str().map(str::to_string)).collect();
+    for one in &mut models { if one["name"].as_str().is_some_and(|name| stood.contains(name)) { one["stood_for"] = json!(true); } }
     let pictures = pictures.iter().map(|file| {
         if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
         let name = sane(&file.file_stem().unwrap_or_default().to_string_lossy());
