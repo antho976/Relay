@@ -151,11 +151,13 @@ static int sound(int many) {
             if (how == 4) uv.v2.p[c].c[1] = -INFINITY;
         }
         if (!mesh_set(&m, &a, "normal", BY_CORNER, &n) || !mesh_set(&m, &a, "uv", BY_CORNER, &uv)) SAY("no layers\n");
+        const V3 *was = mesh_layer(&a, "normal")->data.v3.p;
+        const V2 *had = mesh_layer(&a, "uv")->data.v2.p;
         Mesh b = a;                                                    // has a's lists, which are to stay as they were
         make_sound_mesh(&m, &b);
-        const V3 *is = mesh_layer(&b, "normal")->data.v3.p, *was = mesh_layer(&a, "normal")->data.v3.p;
-        const V2 *at = mesh_layer(&b, "uv")->data.v2.p, *had = mesh_layer(&a, "uv")->data.v2.p;
-        if (was != n.v3.p || had != uv.v2.p) SAY("the other mesh's list is another\n");
+        const V3 *is = mesh_layer(&b, "normal")->data.v3.p;
+        const V2 *at = mesh_layer(&b, "uv")->data.v2.p;
+        if (mesh_layer(&a, "normal")->data.v3.p != was || memcmp(was, n.v3.p, bad.n * sizeof *was) || mesh_layer(&a, "uv")->data.v2.p != had || memcmp(had, uv.v2.p, bad.n * sizeof *had)) SAY("the other mesh's list is another\n");
         for (size_t c = 0; c < bad.n; c++) {
             if (!(fabsf(dot(is[c], is[c]) - 1.f) < 1e-5f)) SAY("corner %zu looks nowhere\n", c);
             if (!isfinite(at[c].c[0]) || !isfinite(at[c].c[1])) SAY("corner %zu has a UV that is no number\n", c);
