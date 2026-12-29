@@ -30,6 +30,19 @@ static Mesh with_mat(Mem *m, const Skin *s, Flags keep) {
     SIZED(m, d.u32, keep.n);
     for (uint32_t f = 0; f < d.u32.n; f++) d.u32.p[f] = guise_tone_slot(s, f);
     if (!mesh_set(m, &all, "mat", BY_FACE, &d)) give_up("a material for each face that is not");
+    if (s->g->hangs.n && s->part) {
+        // What was put on by itself, a shirt and the skin beside it, is told apart by this to the end.
+        Data x = {.kind = OF_U32};
+        x.u32 = (Ids){0};
+        for (size_t f = 0; f < keep.n; f++) PUSH(m, x.u32, AT(*s->part, f) + 1);
+        if (!mesh_set(m, &all, "kin", BY_FACE, &x)) give_up("a mark for each face that is not");
+    }
+    if (s->g->fine.n) {
+        Data x = {.kind = OF_U32};
+        x.u32 = (Ids){0};
+        for (size_t f = 0; f < keep.n; f++) { float by = 0.f; for (size_t k = 0; k < 3; k++) by += guise_tone_fine(s->g, AT(all.corners, f * 3 + k)); PUSH(m, x.u32, by > 1.5f); }
+        if (!mesh_set(m, &all, "fine", BY_FACE, &x)) give_up("a mark for each face that is not");
+    }
     o = mesh_keep(m, &all, keep);
     return o;
 }
@@ -41,12 +54,20 @@ Mesh guise_form_solid(Mem *m, const Skin *s, SlotIs is, float swell) {
     Mesh one = with_mat(m, s, keep);
     if (!faces_of(&one)) return one;
     one = mesh_weld(m, &one, mostf(size_of(&one) * 1e-6f, 1e-6f), 1);
+    const Layer *fine = mesh_layer(&one, "fine");
+    if (fine) {
+        // A head and hands apart from the rest, cut where they meet it: what is made of each keeps to that cut.
+        Flags near_ = {0}, rest = {0};
+        size_t some = 0;
+        for (size_t f = 0; f < fine->data.u32.n; f++) { const uint32_t x = fine->data.u32.p[f]; PUSH(m, near_, x > 0); PUSH(m, rest, x == 0); some += x > 0; }
+        if (some && some < near_.n) { const Mesh a = mesh_keep(m, &one, near_); one = mesh_keep(m, &one, rest); mesh_add(m, &one, &a); }
+    }
     if (swell > 0.f) { V3s n = guise_form_ways(m, &one); for (size_t i = 0; i < one.at.n; i++) one.at.p[i] = add(one.at.p[i], mul(AT(n, i), swell)); }
     return one;
 }
 
 /// Its faces that are of one piece, by a list of each piece's.
-typedef struct { Box3 box; float area; size_t first, faces; uint32_t mat; } Piece;
+typedef struct { Box3 box; float area; size_t first, faces; uint32_t mat, fine; } Piece;
 LIST(Piece, Pieces);
 typedef struct { Pieces of; Ids face; } Parted;
 static uint32_t mat_at(const Mesh *of, size_t f) { const Layer *l = mesh_layer(of, "mat"); return l && l->data.kind == OF_U32 ? AT(l->data.u32, f) : 0; }
@@ -54,6 +75,7 @@ static Parted told(Mem *m, const Mesh *of) {
     Parted o = {0};
     Ids piece, at = {0};
     const size_t n = guise_form_pieces(m, of, &piece);
+    const Layer *fine = mesh_layer(of, "fine");
     SIZED(m, o.of, n);
     FILL(o.of, ((Piece){.box = {{{HUGE_VALF, HUGE_VALF, HUGE_VALF}}, {{-HUGE_VALF, -HUGE_VALF, -HUGE_VALF}}}}));
     for (uint32_t f = 0; f < faces_of(of); f++) {
@@ -63,6 +85,7 @@ static Parted told(Mem *m, const Mesh *of) {
         p->area += len(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))) * .5f;
         p->faces++;
         p->mat = mat_at(of, f);
+        p->fine = fine ? AT(fine->data.u32, f) : 0;
     }
     SIZED(m, at, n);
     size_t sum = 0;
@@ -97,6 +120,13 @@ static Mesh one_of(Mem *m, const Mesh *of, const Parted *all, size_t i) {
     d.u32 = (Ids){0};
     for (size_t k = 0; k < p->faces; k++) PUSH(m, d.u32, mat_at(of, AT(all->face, p->first + k)));
     if (!mesh_set(m, &o, "mat", BY_FACE, &d)) give_up("a material for each face that is not");
+    const Layer *kin = mesh_layer(of, "kin");
+    if (kin) {
+        Data x = {.kind = OF_U32};
+        x.u32 = (Ids){0};
+        for (size_t k = 0; k < p->faces; k++) PUSH(m, x.u32, AT(kin->data.u32, AT(all->face, p->first + k)));
+        if (!mesh_set(m, &o, "kin", BY_FACE, &x)) give_up("a mark for each face that is not");
+    }
     return o;
 }
 /// The least box round a piece, along the way most of its faces look or it is longest: its middle, its ways, how far it goes along each.
@@ -186,7 +216,7 @@ static void fewer_some(void *of, size_t from, size_t to) {
         for (size_t f = 0; f < faces_of(&a); f++) { const Tri3 t = guise_tone_tri(&a, (uint32_t)f); room += (double)dot(t.p[0], cross(t.p[1], t.p[2])) / 6.; }
         // A strip that lies on something and has no back is as thin as can be.
         const float thick = shut(&own, &a) ? 2.f * (float)fabs(room) / mostf(p->area, 1e-12f) : 0.f;
-        if (faces_of(&a) <= 12 || !guise_form_near(&own, &a, leastf(q->off, mostf(leastf(seen_of(p) * .05f, .28f * thick), q->off * (thick > 0.f ? .12f : .45f))), &b)) b = a;
+        if (faces_of(&a) <= 12 || !guise_form_near(&own, &a, (p->fine ? .30f : 1.f) * leastf(q->off, mostf(leastf(seen_of(p) * .05f, .28f * thick), q->off * (thick > 0.f ? .12f : .45f))), &b)) b = a;
         if (q->grow && thick < 1.6f * q->off && thick < .15f * p->area / mostf(long_of(p), 1e-9f)) {
             // A hoop, a strap, a nail's head stands out by less than its neighbours may have moved: it is drawn thicker, or it would sink in.
             const V3s way = guise_form_ways(&own, &b);

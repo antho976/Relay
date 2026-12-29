@@ -1,6 +1,7 @@
 // What a thing's surface looks like at any place of it, whatever it is painted with: out of its pictures, or by what is said of its materials.
 #include "look/in.h"
 #include "file/png.h"
+#include "stuff/stuff.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -59,6 +60,13 @@ static void look_at(const Mips *p, float level, V2 uv, float out[4]) {
     }
 }
 
+float guise_tone_fine(const Guised *g, uint32_t point) {
+    if (!g->fine.n || point >= g->hangs.n) return 0.f;
+    const GuiseHang *h = &g->hangs.p[point];
+    float by = 0.f;
+    for (int k = 0; k < GUISE_HANGS; k++) if (h->c[k].by > 0.f && AT(g->fine, h->c[k].bone)) by += h->c[k].by;
+    return withinf(by, 0.f, 1.f);
+}
 Tri3 guise_tone_tri(const Mesh *m, uint32_t f) {
     Tri3 t;
     for (size_t k = 0; k < 3; k++) t.p[k] = AT(m->at, AT(m->corners, (size_t)f * 3 + k));
@@ -73,6 +81,22 @@ V3 guise_tone_share(V3 p, const Tri3 *t) {
 }
 static const Data *layer(const Mesh *m, const char *name, uint32_t kind, uint32_t by) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind && l->by == by && data_len(&l->data) == mesh_len(m, by) ? &l->data : NULL; }
 uint32_t guise_tone_slot(const Skin *s, uint32_t f) { return s->mat ? AT(*s->mat, f) < s->slots.n ? AT(*s->mat, f) : 0 : 0; }
+
+void guise_tint(const void *of, const RStuffs *worn, const char *mat, V3 *color, float *rough, float *metal, V3 *glow) {
+    const StuffHelp *help = of;
+    const Text name = recipe_words(mat);
+    const StuffGuess g = help->guess(help->of, name);
+    *color = v3(g.color[0], g.color[1], g.color[2]);
+    *rough = g.rough; *metal = g.metal;
+    for (size_t i = 0; i < worn->n; i++) {
+        const RStuff *s = &worn->p[i];
+        if (!recipe_is(s->name, mat)) continue;
+        if (s->color.is) *color = v3((float)s->color.v.c[0], (float)s->color.v.c[1], (float)s->color.v.c[2]);
+        if (s->rough.is) *rough = (float)s->rough.v;
+        if (s->metal.is) *metal = (float)s->metal.v;
+        if (s->glow.is) { const float p = (float)within(s->power.is ? s->power.v : 1., 0., 1.); *glow = v3((float)s->glow.v.c[0] * p, (float)s->glow.v.c[1] * p, (float)s->glow.v.c[2] * p); if (!s->color.is) *color = *glow; }
+    }
+}
 
 static bool leafy(const RStuff *s) { return s->leaf.is; }
 Skin guise_tone_skin(Mem *m, const Guised *g, const GuiseHelp *help, bool tree, unsigned threads) {
@@ -124,7 +148,8 @@ Tone guise_tone_at(const Skin *s, uint32_t f, V3 w, float wide) {
     const Tri3 t = guise_tone_tri(&s->g->mesh, f);
     const float area = len(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))), flat = fabsf((b.c[0] - a.c[0]) * (d.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (d.c[0] - a.c[0]));
     const float side = (float)x->pic[GUISE_COLOR].c[0].side, px = area > 1e-14f ? sqrtf(flat / area) * side : 1.f;
-    const float level = wide > 0.f ? log2f(mostf(wide * px, 1.f)) : 0.f;
+    // A body's picture has much in little room: seen wider than this a shirt has the colour of the button that lies beside it there.
+    const float level = leastf(wide > 0.f ? log2f(mostf(wide * px, 1.f)) : 0.f, s->g->hangs.n ? 2.f : 13.f);
     float q[4];
     look_at(&x->pic[GUISE_COLOR], level, uv, q);
     o.color = v3(guise_hue_linear(q[0]), guise_hue_linear(q[1]), guise_hue_linear(q[2]));
@@ -132,4 +157,39 @@ Tone guise_tone_at(const Skin *s, uint32_t f, V3 w, float wide) {
     if (x->pic[GUISE_ORM].n) { look_at(&x->pic[GUISE_ORM], level + log2f((float)x->pic[GUISE_ORM].c[0].side / side), uv, q); o.shade = q[0]; o.rough = q[1]; o.metal = q[2]; }
     if (x->pic[GUISE_GLOW].n) { look_at(&x->pic[GUISE_GLOW], level + log2f((float)x->pic[GUISE_GLOW].c[0].side / side), uv, q); o.glow = v3(guise_hue_linear(q[0]), guise_hue_linear(q[1]), guise_hue_linear(q[2])); }
     return o;
+}
+
+// ---- what a body has on, each of one colour
+Parts guise_tone_parts(Mem *m, const Skin *s, const Hues *h, float clearer) {
+    Parts o = {0};
+    Floats w = {0};
+    if (!s->part) return o;
+    for (size_t k = 0; k < s->face.n; k++) {
+        const uint32_t f = s->face.p[k], p = AT(*s->part, f);
+        if (p > 4096) continue;
+        while (o.c.n <= p) { PUSH(m, o.c, ((Lab){0.f, 0.f, 0.f})); PUSH(m, w, 0.f); }
+        const float by = len(face_way(&s->g->mesh, f));
+        const Lab c = guise_hue_lab(guise_tone_at(s, f, v3(.3334f, .3333f, .3333f), .05f).color);
+        o.c.p[p].l += c.l * by; o.c.p[p].a += c.a * by; o.c.p[p].b += c.b * by; w.p[p] += by;
+    }
+    float all = 0.f;
+    for (size_t i = 0; i < w.n; i++) all += w.p[i];
+    for (size_t i = 0; i < w.n; i++) {
+        Lab *c = &o.c.p[i];
+        const float by = 1.f / mostf(w.p[i], 1e-20f);
+        *c = (Lab){c->l * by, c->a * by, c->b * by};
+        // The swatch itself: a shirt between two of them would be a speckle of both.
+        const Lab to = SPOT(h->c, guise_hue_nearest(h, (Lab){c->l, c->a * clearer, c->b * clearer}));
+        *c = (Lab){to.l, to.a / clearer, to.b / clearer};
+        PUSH(m, o.crumb, w.p[i] < .004f * all);
+    }
+    return o;
+}
+Lab guise_tone_calm(const Skin *s, const Parts *of, uint32_t f, Lab c) {
+    const uint32_t p = s->part ? AT(*s->part, f) : UINT32_MAX;
+    if (p >= of->c.n) return c;
+    // Folds, seams and wear are no pattern: a shirt is of the shirt's colour, and only what is quite another stays one.
+    const Lab all = AT(of->c, p);
+    const float much = guise_tone_fine(s->g, AT(s->g->mesh.corners, (size_t)f * 3)) > .5f ? .35f : p ? .92f : .5f, by = much * (1.f - withinf((guise_hue_far(c, all) - .015f) / .02f, 0.f, 1.f));
+    return (Lab){c.l + (all.l - c.l) * by, c.a + (all.a - c.a) * by, c.b + (all.b - c.b) * by};
 }

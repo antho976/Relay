@@ -43,10 +43,15 @@ typedef struct {
     GuiseSheets sheets;
     RStuffs worn;
     GuiseHangs hangs; GuiseMorphs morphs;
-    V3s joints; Ids parents, stiff;
+    V3s joints; Ids parents, stiff, fine;                   // fine: which bones are of a head or a hand: what is looked at closest
 } Guised;
 /// What a name alone says of a material that is not painted, which who asks knows: its colour, how rough and how much of a metal.
-typedef struct { void *of; void (*tint)(void *of, const RStuffs *worn, const char *mat, V3 *color, float *rough, float *metal, V3 *glow); } GuiseHelp;
+typedef struct { const void *of; void (*tint)(const void *of, const RStuffs *worn, const char *mat, V3 *color, float *rough, float *metal, V3 *glow); } GuiseHelp;
+
+/// Tufts of a coat that hardly stand out of the skin they grow from are left away: in few colours they are patches with a rim.
+void guise_shorn(Mem *m, Guised *io);
+/// That, by what is said of it and by its name; `of` is a StuffHelp.
+void guise_tint(const void *of, const RStuffs *worn, const char *mat, V3 *color, float *rough, float *metal, V3 *glow);
 
 /// Gives `from` the look: `share` 1 for the thing itself, less for a sparser version of it, made anew from the same. What comes back lies in `m`.
 /// NULL, or why it cannot be.
@@ -62,6 +67,3 @@ void guise_inked(Mem *m, const RGuise *look, Guised *io, unsigned threads);
 const char *guise_tile(Mem *m, const RGuise *look, GuiseSheet *io, double metres, unsigned threads);
 /// How often a second what moves stands anew; 0: always.
 double guise_held(const RGuise *l);
-
-/// The recipe told what the look wants of it before anything is made: proportions, edges, how large its pictures are.
-void guise_settle(Mem *m, RRecipe *r);

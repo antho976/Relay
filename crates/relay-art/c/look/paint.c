@@ -6,7 +6,6 @@
 void guise_onto_tangents(Mem *m, Mesh *io, V4s *out);
 
 #define FLAT ((Wrap){{0, 0, 0}})
-LIST(Lab, Labs);
 
 // ---- strokes: each pixel has the mean of the calmest of the four squares it is a corner of (Kuwahara), so grain goes and edges stay
 typedef struct { const Labs *in; Labs *out; int64_t side; int r; bool wraps; } Calming;
@@ -293,7 +292,7 @@ void guise_paint_over(Mem *m, const RGuise *look, const Guised *g, const Skin *s
                     // A sheet's rim has a line, and a sharp fold; a round one has none: that is the outline's.
                     const bool pair = edge_twins(&e, k, two);
                     if (pair && dot(unit(face_way(mesh, two[0])), unit(face_way(mesh, two[1]))) > (g->hangs.n ? .30f : .72f)) continue;
-                    if (!pair && g->hangs.n) continue;
+                    if (g->hangs.n && (!pair || guise_tone_fine(g, AT(mesh->corners, AT(e.corners, AT(e.start, k)))) > .3f)) continue;
                     for (uint32_t c = AT(e.start, k); c < AT(e.start, k + 1); c++) AT(crease, AT(e.corners, c)) = 1;
                 }
             }

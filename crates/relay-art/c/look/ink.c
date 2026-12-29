@@ -16,7 +16,21 @@ void guise_inked(Mem *m, const RGuise *look, Guised *io, unsigned threads) {
         keep.p[f] = 1;
         for (size_t k = 0; k < io->worn.n; k++) if (recipe_is(io->worn.p[k].name, name) && (io->worn.p[k].sheer > .15 || io->worn.p[k].glass > .3 || io->worn.p[k].leaf.is || io->worn.p[k].cut.is)) keep.p[f] = 0;
     }
-    if (!io->hangs.n) {
+    if (io->hangs.n) {
+        Mesh sewn_ = mesh_of_tris(&own, io->mesh.at, (Tris){0});
+        sewn_.from = io->mesh.from; sewn_.corners = io->mesh.corners;
+        sewn_ = mesh_weld(&own, &sewn_, 2e-5f, 1);
+        if (faces_of(&sewn_) != n) sewn_ = io->mesh;
+        // Eyes and teeth lie in what has the line.
+        Ids piece = {0};
+        const size_t many = guise_form_pieces(&own, &sewn_, &piece);
+        Floats area = {0};
+        SIZED(&own, area, many);
+        FILL(area, 0.f);
+        double all = 0.;
+        for (size_t f = 0; f < n; f++) { const float a = len(face_way(&io->mesh, f)); AT(area, AT(piece, f)) += a; all += (double)a; }
+        for (size_t f = 0; f < n; f++) if (AT(area, AT(piece, f)) < 4e-3f * (float)all && guise_tone_fine(io, AT(io->mesh.corners, f * 3)) > .5f) keep.p[f] = 0;
+    } else {
         // Bricks, tiles, twigs by the hundred: the wall, the roof and the bough have a line, and each of them the one in its picture.
         Ids piece = {0};
         const size_t many = guise_form_pieces(&own, &io->mesh, &piece);
@@ -61,6 +75,8 @@ void guise_inked(Mem *m, const RGuise *look, Guised *io, unsigned threads) {
     const Mesh *on = same ? &sewn : &bare;
     for (size_t f = 0; f < faces_of(on); f++) { const V3 w = unit(face_way(on, f)); if (len(w) > .5f) for (size_t k = 0; k < 3; k++) { const uint32_t v = AT(on->corners, f * 3 + k); AT(lean, v) = leastf(AT(lean, v), mostf(dot(w, AT(way, v)), .45f)); } }
     for (size_t c = 0; c < bare.corners.n; c++) { const uint32_t v = AT(on->corners, c); AT(out, AT(bare.corners, c)) = mul(AT(way, v), wide / AT(lean, v)); }
+    // On a face it is a thin pen's: there the line round an eye would be as wide as the eye.
+    if (io->hangs.n) for (size_t i = 0; i < out.n; i++) out.p[i] = mul(out.p[i], 1.f - .68f * guise_tone_fine(io, AT(whose->data.u32, i)));
     Mesh hull = {0};
     V3s at = {0};
     Tris t = {0};

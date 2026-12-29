@@ -117,19 +117,26 @@ void guise_onto_hangs(Mem *m, const Guised *g, const Skin *s, Guised *out, unsig
 static uint32_t mat_of(const Mesh *m, size_t f) { const Layer *l = mesh_layer(m, "mat"); return l && l->data.kind == OF_U32 ? AT(l->data.u32, f) : 0; }
 static V3 tint_of(const Mesh *m, size_t f) { const Layer *l = mesh_layer(m, "tint"); return l && l->data.kind == OF_V3 ? AT(l->data.v3, f) : v3(0.f, 0.f, 0.f); }
 static uint32_t bit_of(const Mesh *m, size_t f) { const Layer *l = mesh_layer(m, "bit"); return l && l->data.kind == OF_U32 ? AT(l->data.u32, f) : 0; }
-/// The face that says what a place looks like: the nearest, or what lies on it.
-static bool looked(const Skin *s, V3 p, V3 way, uint32_t *f, V3 *at) {
+static uint32_t kin_of(const Mesh *m, size_t f) { const Layer *l = mesh_layer(m, "kin"); return l && l->data.kind == OF_U32 ? AT(l->data.u32, f) : 0; }
+/// The face that says what a place looks like: the nearest, or what lies on it. `kin`: the one part it may be of, from 1: a flat piece of shirt cuts
+/// into the chest under it and is a shirt's all the same; 0: any.
+static bool looked(const Skin *s, V3 p, V3 way, uint32_t kin, uint32_t *f, V3 *at) {
     Hit h;
     if (s->over > 0.f && bvh_ray(&s->tree, add(p, mul(way, s->over)), mul(way, -1.f), s->over * 1.5f, &h)) { *f = AT(s->face, h.tri); *at = add(p, mul(way, s->over - h.t)); return true; }
     Near near;
     if (!bvh_nearest(&s->tree, p, 1e3f, &near)) return false;
     *f = AT(s->face, near.tri);
     *at = near.at;
+    if (kin && s->part && AT(*s->part, *f) + 1 != kin) {
+        static const float OFF[6] = {.008f, .02f, .04f, -.008f, -.02f, -.04f};
+        for (int k = 0; k < 6; k++) if (bvh_nearest(&s->tree, add(p, mul(way, SPOT(OFF, k))), 1e3f, &near) && AT(*s->part, AT(s->face, near.tri)) + 1 == kin) { *f = AT(s->face, near.tri); *at = near.at; break; }
+    }
     return true;
 }
 static bool tinted(V3 c) { return c.c[0] > 0.f || c.c[1] > 0.f || c.c[2] > 0.f; }
 static void unlayered(Mesh *io, const char *name) { size_t n = 0; for (size_t i = 0; i < io->layers.n; i++) if (strcmp(io->layers.p[i].name, name)) io->layers.p[n++] = io->layers.p[i]; io->layers.n = n; }
-typedef struct { const Guised *g; const Skin *s; const Hues *h; const Mesh *to; V2s *uv; Ids *mat; const Ids *slots; bool body; } Swatching;
+#define CLEARER(body) ((body) ? 1.3f : 1.16f)        // how much stronger a colour is than life: a body's cloth is painted dusty
+typedef struct { const Guised *g; const Skin *s; const Hues *h; const Mesh *to; V2s *uv; Ids *mat; const Ids *slots; bool body; const Parts *parts; } Swatching;
 static void swatch_some(void *of, size_t from, size_t to) {
     const Swatching *q = of;
     for (size_t f = from; f < to; f++) {
@@ -141,7 +148,7 @@ static void swatch_some(void *of, size_t from, size_t to) {
             const Tri3 t = guise_tone_tri(q->to, (uint32_t)f);
             Lab o = {0.f, 0.f, 0.f};
             Finish_ fin = FINISH_MATTE;
-            if (tinted(tint)) o = guise_hue_lab(tint);
+            if (tinted(tint)) { o = guise_hue_lab(tint); o.a *= 1.25f; o.b *= 1.25f; }
             else {
                 static const float AT_[7][3] = {{.3334f, .3333f, .3333f}, {.6f, .2f, .2f}, {.2f, .6f, .2f}, {.2f, .2f, .6f}, {.45f, .45f, .1f}, {.45f, .1f, .45f}, {.1f, .45f, .45f}};
                 const V3 across = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])), face = unit(across);
@@ -153,12 +160,13 @@ static void swatch_some(void *of, size_t from, size_t to) {
                     const V3 p = add(add(mul(t.p[0], a[0]), mul(t.p[1], a[1])), mul(t.p[2], a[2]));
                     uint32_t g;
                     V3 there;
-                    if (!looked(q->s, p, face, &g, &there)) continue;
+                    if (!looked(q->s, p, face, kin_of(q->to, f), &g, &there)) continue;
                     // What this face is of was said by the piece it came from: a neighbour that is nearer by a hair says nothing.
-                    const float same = q->s->over > 0.f || guise_tone_slot(q->s, g) == slot ? 1.f : .05f;
+                    const uint32_t kin = kin_of(q->to, f);
+                    const float same = (q->s->over > 0.f || guise_tone_slot(q->s, g) == slot) && (!kin || !q->s->part || AT(*q->s->part, g) + 1 == kin) ? 1.f : .05f;
                     const Tri3 on = guise_tone_tri(&q->g->mesh, g);
                     SPOT(tone, n) = guise_tone_at(q->s, g, guise_tone_share(there, &on), wide * .5f);
-                    SPOT(one, n) = guise_hue_lab(SPOT(tone, n).color);
+                    SPOT(one, n) = guise_tone_calm(q->s, q->parts, g, guise_hue_lab(SPOT(tone, n).color));
                     SPOT(w, n) = same * (k ? 1.f : 1.5f);
                     n++;
                 }
@@ -174,12 +182,15 @@ static void swatch_some(void *of, size_t from, size_t to) {
                 const Tone *k = n ? &tone[best] : &AT(q->s->slots, slot).plain;
                 if (.2126f * k->glow.c[0] + .7152f * k->glow.c[1] + .0722f * k->glow.c[2] > .12f) fin = FINISH_GLOW;
                 else fin = k->metal > .5f ? FINISH_METAL : k->rough < .30f ? FINISH_GLOSS : FINISH_MATTE;
+                // A wide face of a shirt is the shirt's: a button's colour has run into it where the picture is small.
+                const uint32_t kin = kin_of(q->to, f);
+                if (q->body && kin > 1 && kin <= q->parts->c.n && len(across) > .004f && guise_hue_far(o, AT(q->parts->c, kin - 1)) > .012f) o = AT(q->parts->c, kin - 1);
                 // Clearer than life, darker where it lies deep, and no two sides of a thing quite alike.
-                o.l *= .82f + .18f * shade;
+                o.l *= q->body ? .95f + .05f * shade : .82f + .18f * shade;
                 const uint32_t bit = bit_of(q->to, f);
                 if (bit) o.l += .11f * (chance01(bit * 2654435761u + 43u) - .42f);
                 else if (!q->body) o.l += .022f * (chance01((uint32_t)f * 2654435761u + 41u) - .5f);
-                o.a *= 1.16f; o.b *= 1.16f;
+                o.a *= CLEARER(q->body); o.b *= CLEARER(q->body);
             }
             uv = guise_hue_place(guise_hue_nearest(q->h, o), fin);
         }
@@ -209,10 +220,13 @@ void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin
     mat.u32 = (Ids){0};
     SIZED(m, uv.v2, n * 3);
     SIZED(m, mat.u32, n);
-    Swatching q = {g, s, h, &out->mesh, &uv.v2, &mat.u32, &slots, g->hangs.n > 0};
+    const Parts parts = g->hangs.n ? guise_tone_parts(m, s, h, CLEARER(true)) : (Parts){0};
+    Swatching q = {g, s, h, &out->mesh, &uv.v2, &mat.u32, &slots, g->hangs.n > 0, &parts};
     share(n, 64, threads, swatch_some, &q);
     unlayered(&out->mesh, "tint");
     unlayered(&out->mesh, "bit");
+    unlayered(&out->mesh, "kin");
+    unlayered(&out->mesh, "fine");
     if (!mesh_set(m, &out->mesh, "uv", BY_CORNER, &uv) || !mesh_set(m, &out->mesh, "mat", BY_FACE, &mat)) give_up("a swatch for each face that is not");
     PUSH(m, out->sheets, guise_hue_sheet(m, h, "M_Palette"));
 }
@@ -226,6 +240,7 @@ typedef struct {
     const Flags *crease;                     // three a face: which of its edges is one
     uint8_t *color, *normal, *orm, *glow;
     float large;
+    const Guised *after;                     // what it is painted for, with what its points hang on
     const V3s *lump;                         // for each face of the old form the colour of the piece it is of, all in all; NULL: none
 } Painting;
 static V3s lumps_of(Mem *m, const Skin *s) {
@@ -284,9 +299,9 @@ static void paint_rows(void *of, size_t from, size_t to) {
         else {
             uint32_t g;
             V3 there;
-            if (!looked(q->s, spot.p, unit(face_way(q->to, f)), &g, &there)) continue;
+            if (!looked(q->s, spot.p, unit(face_way(q->to, f)), kin_of(q->to, f), &g, &there)) continue;
             const Tri3 t = guise_tone_tri(&q->g->mesh, g);
-            const float wide = q->is == GUISE_RETRO ? q->metres * 1.4f : q->large * (q->is == GUISE_CLAY ? .035f : .022f);
+            const float wide = q->is == GUISE_RETRO ? q->metres * 1.4f : q->large * (q->is == GUISE_CLAY ? .035f : .022f) * (q->g->hangs.n ? .25f : 1.f);
             tone = guise_tone_at(q->s, g, guise_tone_share(there, &t), wide);
             if (q->is == GUISE_RETRO) {
                 // So wide a pixel has a brick and its joint in it: the mean of four places, not whichever it hit.
@@ -294,7 +309,7 @@ static void paint_rows(void *of, size_t from, size_t to) {
                 bake_frame(q->model, f, q->side, px, py, fr);
                 for (int k = 0; k < 4; k++) {
                     uint32_t j;
-                    if (!looked(q->s, add(spot.p, add(mul(unit(fr[0]), q->metres * (k & 1 ? .3f : -.3f)), mul(unit(fr[1]), q->metres * (k & 2 ? .3f : -.3f)))), unit(face_way(q->to, f)), &j, &there)) continue;
+                    if (!looked(q->s, add(spot.p, add(mul(unit(fr[0]), q->metres * (k & 1 ? .3f : -.3f)), mul(unit(fr[1]), q->metres * (k & 2 ? .3f : -.3f)))), unit(face_way(q->to, f)), kin_of(q->to, f), &j, &there)) continue;
                     const Tri3 on = guise_tone_tri(&q->g->mesh, j);
                     tone.color = add(tone.color, guise_tone_at(q->s, j, guise_tone_share(there, &on), wide).color);
                     if (k == 3) tone.color = mul(tone.color, .2f);
@@ -322,9 +337,9 @@ static void paint_rows(void *of, size_t from, size_t to) {
             const Tri3 t = guise_tone_tri(q->to, f);
             float line = HUGE_VALF;
             for (size_t k = 0; k < 3; k++) if (AT(*q->crease, (size_t)f * 3 + k)) line = leastf(line, from_line(spot.p, SPOT(t.p, k), SPOT(t.p, (k + 1) % 3)));
-            const float w = mostf(q->large * .0028f, q->metres * 1.1f), on = 1.f - smoothstep((line / w - .4f) / .8f);
-            lab.l += (.97f - lab.l) * on * .38f;
-            lab.a *= 1.f - .6f * on; lab.b *= 1.f - .6f * on;
+            const float w = mostf(q->large * (q->g->hangs.n ? .0012f : .0028f), q->metres * 1.1f), on = 1.f - smoothstep((line / w - .4f) / .8f);
+            lab.l += (.97f - lab.l) * on * (q->g->hangs.n ? .22f * (1.f - guise_tone_fine(q->after, AT(q->to->corners, (size_t)f * 3))) : .38f);
+            if (!q->g->hangs.n) { lab.a *= 1.f - .6f * on; lab.b *= 1.f - .6f * on; }
             rough = .92f; metal = 0.f;
         } else {
             lab.a *= 1.12f; lab.b *= 1.12f;
@@ -414,7 +429,7 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     for (size_t i = 0; i < s->slots.n; i++) glows |= s->slots.p[i].pic[GUISE_GLOW].n > 0 || len(s->slots.p[i].plain.glow) > .01f;
     Bytes px[4] = {{0}, {0}, {0}, {0}};
     for (int k = 0; k < 4; k++) if ((k != 1 || is != GUISE_RETRO) && (k != 3 || glows)) { SIZED(&own, px[k], (size_t)side * side * 3); FILL(px[k], 0); }
-    Painting q = {.look = look, .is = is, .g = g, .s = s, .h = h, .model = &model, .to = to, .faces = &faces, .dark = &seen.p[0].small, .edge = &seen.p[1].small, .side = side,
+    Painting q = {.after = out, .look = look, .is = is, .g = g, .s = s, .h = h, .model = &model, .to = to, .faces = &faces, .dark = &seen.p[0].small, .edge = &seen.p[1].small, .side = side,
         .metres = 1.f / mostf(l.said.density, 1e-6f), .crease = &crease, .color = px[0].p, .normal = px[1].p, .orm = px[2].p, .glow = px[3].p, .large = is == GUISE_RETRO ? large : withinf(large, .3f, 4.f)};
     V3s lump = {0};
     if (is == GUISE_CLAY && !g->hangs.n) { lump = lumps_of(&own, s); q.lump = &lump; }
@@ -426,6 +441,8 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     if (px[3].n) o.pic[GUISE_GLOW] = guise_tone_png(m, px[3].p, side, 3, true);
     unlayered(to, "tint");
     unlayered(to, "bit");
+    unlayered(to, "kin");
+    unlayered(to, "fine");
     if (!mesh_set(m, to, "mat", BY_FACE, &mat)) give_up("a material for each face that is not");
     PUSH(m, out->sheets, o);
     mem_close(&own);

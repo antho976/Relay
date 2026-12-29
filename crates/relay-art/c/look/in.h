@@ -6,14 +6,15 @@
 
 // ---- hue.c: colours as an eye tells them apart, and the picture all swatches lie in
 typedef struct { float l, a, b; } Lab;
+LIST(Lab, Labs);
 Lab guise_hue_lab(V3 linear);
 V3 guise_hue_light(Lab c);                                     // held to what a screen shows
 float guise_hue_far(Lab x, Lab y);
 float guise_hue_srgb(float x);
 float guise_hue_linear(float x);
 static inline float guise_hue_chroma(Lab c) { return sqrtf(c.a * c.a + c.b * c.b); }
-/// The colours a game has: `n` at most 64 of its own in four tones each, or the 256 that come with this.
-enum { HUES = 256 };
+/// The colours a game has: `n` at most 64 of its own in four tones each, or the 1024 that come with this.
+enum { HUES = 1024 };
 typedef struct { Lab c[HUES]; size_t n; bool own; } Hues;
 Hues guise_hue_all(const RGuise *l);
 size_t guise_hue_nearest(const Hues *h, Lab c);
@@ -43,7 +44,14 @@ typedef struct {
 Skin guise_tone_skin(Mem *m, const Guised *g, const GuiseHelp *help, bool tree, unsigned threads);
 /// At a place of face `f`, `wide` metres seen at once.
 Tone guise_tone_at(const Skin *s, uint32_t f, V3 share, float wide);
+/// How much a point is of a head or a hand, 0 to 1.
+float guise_tone_fine(const Guised *g, uint32_t point);
 uint32_t guise_tone_slot(const Skin *s, uint32_t f);
+/// The colour each part of a body has, all in all, `clearer` times as strong a swatch: what was put on by itself, and the skin. `crumb`: those that
+/// are too small to be more than a speck, buttons and studs.
+typedef struct { Labs c; Flags crumb; } Parts;
+Parts guise_tone_parts(Mem *m, const Skin *s, const Hues *h, float clearer);
+Lab guise_tone_calm(const Skin *s, const Parts *of, uint32_t f, Lab c);       // what face `f` shows, drawn to the colour of its part
 V3 guise_tone_share(V3 p, const Tri3 *t);
 Tri3 guise_tone_tri(const Mesh *m, uint32_t f);
 Bytes guise_tone_png(Mem *m, const uint8_t *px, size_t side, unsigned channels, bool srgb);

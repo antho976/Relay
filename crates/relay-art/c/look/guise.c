@@ -12,13 +12,13 @@ bool guise_usual(Text kind, RGuise *out) {
     while (k < GUISE_KINDS && !recipe_is(kind, guise_names[k])) k++;
     switch (k) {
         case GUISE_REAL: return true;
-        case GUISE_LOWPOLY: out->chunky = .15; return true;
-        case GUISE_PAINTED: out->chunky = .35; return true;
-        case GUISE_TOON: out->chunky = .35; out->ink = .007; out->steps = 3; return true;
-        case GUISE_CLAY: out->chunky = .50; out->fps = 12; return true;
-        case GUISE_PAPER: out->chunky = .15; out->fps = 12; return true;
-        case GUISE_VOXEL: out->chunky = .60; out->cell = .05; return true;
-        case GUISE_RETRO: out->chunky = .15; out->fps = 15; return true;
+        case GUISE_LOWPOLY: out->chunky = .40; return true;
+        case GUISE_PAINTED: out->chunky = .40; return true;
+        case GUISE_TOON: out->chunky = .45; out->ink = .007; out->steps = 3; return true;
+        case GUISE_CLAY: out->chunky = .65; out->fps = 12; return true;
+        case GUISE_PAPER: out->chunky = .40; out->fps = 12; return true;
+        case GUISE_VOXEL: out->chunky = .85; out->cell = .05; return true;
+        case GUISE_RETRO: out->chunky = .25; out->fps = 15; return true;
         default: return false;
     }
 }
@@ -126,6 +126,93 @@ size_t guise_shares(GuiseIs is, size_t tris, float out[4], bool *again) {
     for (float s = first; n < 3 && (float)tris * s > (*again ? 80.f : 150.f); s *= .42f) out[n++] = s;
     return n;
 }
+void guise_shorn(Mem *m, Guised *io) {
+    Mem own;
+    mem_open(&own);
+    const size_t n = faces_of(&io->mesh);
+    Box3 box;
+    if (!n || !mesh_box(&io->mesh, &box)) { mem_close(&own); return; }
+    Ids piece = {0};
+    const size_t many = guise_form_pieces(&own, &io->mesh, &piece);
+    Floats area = {0}, far = {0};
+    SIZED(&own, area, many); SIZED(&own, far, many);
+    FILL(area, 0.f); FILL(far, 0.f);
+    for (size_t f = 0; f < n; f++) AT(area, AT(piece, f)) += len(face_way(&io->mesh, f));
+    size_t main_ = 0;
+    for (size_t i = 0; i < many; i++) if (area.p[i] > area.p[main_]) main_ = i;
+    Tri3s skin = {0};
+    for (uint32_t f = 0; f < n; f++) if (piece.p[f] == main_) PUSH(&own, skin, guise_tone_tri(&io->mesh, f));
+    const Bvh tree = bvh_new(&own, skin, 1);
+    const float large = len(sub(box.hi, box.lo));
+    for (uint32_t f = 0; f < n; f++) {
+        const uint32_t p = piece.p[f];
+        if (p == main_) continue;
+        const Tri3 t = guise_tone_tri(&io->mesh, f);
+        // Claws, eyes and teeth are no coat.
+        if (t.p[0].c[2] < box.lo.c[2] + .16f * (box.hi.c[2] - box.lo.c[2]) || guise_tone_fine(io, AT(io->mesh.corners, (size_t)f * 3)) > .5f) { AT(far, p) = HUGE_VALF; continue; }
+        Near near;
+        // Only what lies outside the skin counts: roots are deep in it.
+        for (int k = 0; k < 3; k++) if (bvh_nearest(&tree, t.p[k], large, &near) && dot(sub(t.p[k], near.at), cross(sub(AT(skin, near.tri).p[1], AT(skin, near.tri).p[0]), sub(AT(skin, near.tri).p[2], AT(skin, near.tri).p[0]))) > 0.f) AT(far, p) = mostf(AT(far, p), near.d);
+    }
+    Flags keep = {0};
+    SIZED(&own, keep, n);
+    bool any = false;
+    for (size_t f = 0; f < n; f++) { keep.p[f] = piece.p[f] == main_ || AT(far, piece.p[f]) > .022f * large; any |= !keep.p[f]; }
+    if (any) {
+        Data from = {.kind = OF_U32};
+        from.u32 = (Ids){0};
+        for (uint32_t i = 0; i < io->mesh.at.n; i++) PUSH(&own, from.u32, i);
+        Mesh with = mesh_copy(&own, &io->mesh);
+        if (!mesh_set(&own, &with, "from", BY_POINT, &from)) give_up("points that do not know themselves");
+        Mesh less = mesh_keep(m, &with, keep);
+        const Ids whose = mesh_layer(&less, "from")->data.u32;
+        Ids to = {0};
+        SIZED(&own, to, io->mesh.at.n);
+        FILL(to, UINT32_MAX);
+        GuiseHangs hangs = {0};
+        for (uint32_t i = 0; i < whose.n; i++) { AT(to, whose.p[i]) = i; if (io->hangs.n) PUSH(m, hangs, AT(io->hangs, whose.p[i])); }
+        for (size_t k = 0; k < io->morphs.n; k++) { GuiseMoves *l = &io->morphs.p[k]; size_t left = 0; for (size_t i = 0; i < l->n; i++) if (AT(to, l->p[i].v) != UINT32_MAX) l->p[left++] = (GuiseMove){AT(to, l->p[i].v), l->p[i].by}; l->n = left; }
+        size_t left = 0;
+        for (size_t i = 0; i < less.layers.n; i++) if (strcmp(less.layers.p[i].name, "from")) less.layers.p[left++] = less.layers.p[i];
+        less.layers.n = left;
+        io->hangs = hangs;
+        io->mesh = less;
+    }
+    mem_close(&own);
+}
+/// The inside of a shirt drawn away from its outside: with few faces each lies a little beside the other, and moving, one would come through. Only
+/// where nobody sees it: at a hem and a cuff the two meet as they were.
+static void lining(Mem *m, Mesh *io) {
+    Mem own;
+    mem_open(&own);
+    Tri3s all = {0};
+    for (uint32_t f = 0; f < faces_of(io); f++) PUSH(&own, all, guise_tone_tri(io, f));
+    const Bvh tree = bvh_new(&own, all, 1);
+    const V3s way = guise_form_ways(&own, io);
+    Floats by = {0};
+    SIZED(&own, by, io->at.n);
+    for (size_t i = 0; i < io->at.n; i++) {
+        AT(by, i) = 0.f;
+        const V3 w = AT(way, i), p = io->at.p[i];
+        Hit h;
+        // Thin, with its own outside close behind it ..
+        if (len(w) < .5f || !bvh_ray(&tree, add(p, mul(w, -4e-4f)), mul(w, -1.f), .02f, &h) || dot(cross(sub(AT(all, h.tri).p[1], AT(all, h.tri).p[0]), sub(AT(all, h.tri).p[2], AT(all, h.tri).p[0])), w) > 0.f) continue;
+        // .. and shut in before.
+        const V3 u = unit(cross(w, fabsf(w.c[2]) < .8f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), v = cross(w, u);
+        int in = 0;
+        float room = HUGE_VALF;
+        for (int k = 0; k < 24; k++) {
+            const float up = 1.f - ((float)k + .5f) / 24.f * .85f, out = sqrtf(1.f - up * up), turn = 2.3999632f * (float)k;
+            const V3 d = add(mul(w, up), add(mul(u, out * cosf(turn)), mul(v, out * sinf(turn))));
+            if (!bvh_ray(&tree, add(p, mul(w, 1e-3f)), d, 2.f, &h)) continue;
+            in++;
+            if (k < 8) room = leastf(room, h.t);
+        }
+        AT(by, i) = leastf(.014f, .5f * room) * withinf(((float)in / 24.f - .80f) / .15f, 0.f, 1.f);
+    }
+    for (size_t i = 0; i < io->at.n; i++) io->at.p[i] = add(io->at.p[i], mul(AT(way, i), AT(by, i)));
+    mem_close(&own);
+}
 /// Closed pieces that face inward turned over: shade, lines and new forms all go by which side is out.
 static bool outward(Mem *m, const Guised *g, Mesh *out) {
     if (g->hangs.n) return false;
@@ -166,12 +253,12 @@ const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_
     const Hues h = guise_hue_all(look);
     Box3 box;
     const char *why = NULL;
-    *out = (Guised){.name = g->name, .joints = g->joints, .parents = g->parents, .stiff = g->stiff};
+    *out = (Guised){.name = g->name, .joints = g->joints, .parents = g->parents, .stiff = g->stiff, .fine = g->fine};
     if (!mesh_box(&g->mesh, &box) || !faces_of(&g->mesh)) { mem_close(&own); return "there is nothing of it to give a look"; }
     const float large = len(sub(box.hi, box.lo));
     const bool body = g->hangs.n > 0;
     if (is == GUISE_VOXEL) why = guise_voxel(m, look, g, &s, &h, share_, threads, out);
-    else if (is == GUISE_LOWPOLY || is == GUISE_PAPER || (is == GUISE_RETRO && !body) || (is == GUISE_CLAY && !body)) {
+    else if (is == GUISE_LOWPOLY || is == GUISE_PAPER || is == GUISE_RETRO || (is == GUISE_CLAY && !body)) {
         Mesh form = {0};
         PUSH(m, form.from, 0);
         const float many = budget(g, large, look->detail) * share_;
@@ -191,6 +278,7 @@ const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_
             guise_onto_normals(m, &out->mesh, is == GUISE_CLAY ? 75.f : is == GUISE_RETRO ? 40.f : 0.f);
             guise_onto_hangs(m, g, &s, out, threads);
             if (is == GUISE_LOWPOLY) guise_onto_swatches(m, look, g, &s, &h, out, threads); else guise_onto_pictures(m, look, g, &s, &h, out, threads);
+            if (body) { lining(m, &out->mesh); guise_onto_normals(m, &out->mesh, is == GUISE_RETRO ? 40.f : 0.f); }
         }
     } else {
         *out = copied(m, g);

@@ -3,6 +3,7 @@
 #include "look/in.h"
 
 enum { EMPTY = 0, SOLID_AT = 1, CLEAR_AT = 1 + 4 * HUES };    // what is in a cell: 0, a swatch and its finish, or a stuff that is seen through
+#define CLEARER 1.3f        // how much stronger a colour is than life
 typedef struct { size_t n[3]; V3 lo; float cell; Ids is; Ids limb; } Cubes;
 static size_t at_(const Cubes *c, size_t x, size_t y, size_t z) { return (z * c->n[1] + y) * c->n[0] + x; }
 static uint32_t is_at(const Cubes *c, int64_t x, int64_t y, int64_t z) {
@@ -43,7 +44,93 @@ static uint32_t limb_at(const Guised *g, uint32_t f) {
 }
 
 // ---- what colour each cube on the outside has
-typedef struct { const Guised *g; const Skin *s; const Cells *c; const Hues *h; const Flags *open; Cubes *out; Floats *dark; } Coloring;
+/// Of each face the eye it is of, from 1: a part of a head that is two small round things side by side.
+static size_t eyes_of(Mem *m, const Skin *s, Ids *out, V3s *mid) {
+    const Guised *g = s->g;
+    const size_t n = faces_of(&g->mesh);
+    SIZED(m, *out, n);
+    FILL(*out, 0);
+    if (!g->fine.n || !s->part) return 0;
+    enum { PARTS = 64 };                                        // a face's own come first
+    Box3 all[PARTS], half[PARTS][2];
+    uint32_t many[PARTS] = {0};
+    static const Box3 NONE = {{{HUGE_VALF, HUGE_VALF, HUGE_VALF}}, {{-HUGE_VALF, -HUGE_VALF, -HUGE_VALF}}};
+    for (int p = 0; p < PARTS; p++) SPOT(all, p) = SPOT(half, p)[0] = SPOT(half, p)[1] = NONE;
+    for (int turn = 0; turn < 2; turn++) for (uint32_t f = 0; f < n; f++) {
+        const uint32_t p = AT(*s->part, f);
+        if (p >= PARTS) continue;
+        if (guise_tone_fine(g, AT(g->mesh.corners, (size_t)f * 3)) < .5f) { SPOT(many, p) = UINT32_MAX; continue; }
+        const Tri3 t = guise_tone_tri(&g->mesh, f);
+        Box3 *b = &SPOT(all, p);
+        if (turn) b = &SPOT(half, p)[t.p[0].c[0] > (b->lo.c[0] + b->hi.c[0]) * .5f];
+        else if (SPOT(many, p) != UINT32_MAX) SPOT(many, p)++;
+        for (int k = 0; k < 3; k++) { b->lo = lower(b->lo, SPOT(t.p, k)); b->hi = upper(b->hi, SPOT(t.p, k)); }
+    }
+    uint32_t eyes = 0;
+    for (uint32_t p = 0; p < PARTS && !eyes; p++) {
+        if (many[p] == UINT32_MAX || many[p] < 48) continue;
+        bool round_ = true;
+        for (int k = 0; k < 2; k++) {
+            const V3 d = sub(half[p][k].hi, half[p][k].lo);
+            const float a = mostf(d.c[0], mostf(d.c[1], d.c[2]));
+            round_ &= leastf(d.c[0], leastf(d.c[1], d.c[2])) > .5f * a && a < .45f * (all[p].hi.c[0] - all[p].lo.c[0]);
+        }
+        if (!round_) continue;
+        for (int k = 0; k < 2; k++) PUSH(m, *mid, mul(add(half[p][k].lo, half[p][k].hi), .5f));
+        eyes = 2;
+        for (uint32_t f = 0; f < n; f++) if (AT(*s->part, f) == p) out->p[f] = 1 + (AT(g->mesh.at, AT(g->mesh.corners, (size_t)f * 3)).c[0] > (all[p].lo.c[0] + all[p].hi.c[0]) * .5f);
+    }
+    return eyes;
+}
+/// `eye`: of each cube which eye is seen through it, and how much of it; what is of an eye says nothing of the colour.
+typedef struct { uint32_t is, much; } Seen;
+LIST(Seen, Seens);
+typedef struct { const Guised *g; const Skin *s; const Cells *c; const Hues *h; const Flags *open; Cubes *out; Floats *dark; Labs *lab; const Ids *eyes; Seens *eye; const Parts *part; } Coloring;
+/// A cube of a body as it is seen from outside, through each side that is open: a shirt, and not the chest that is nearer to its middle.
+static bool seen_through(const Coloring *q, size_t x, size_t y, size_t z, V3 mid, Lab *out, Tone *keep, Seen *eye) {
+    const Cells *c = q->c;
+    Lab one[30]; Tone tone[30];
+    size_t n = 0;
+    for (int k = 0; k < 6; k++) {
+        if (is_at(q->out, (int64_t)x + SIDE[k][0], (int64_t)y + SIDE[k][1], (int64_t)z + SIDE[k][2])) continue;
+        const V3 way = v3((float)SIDE[k][0], (float)SIDE[k][1], (float)SIDE[k][2]);
+        uint32_t here = 0;
+        for (int j = 0; j < 5; j++) {
+            V3 from = add(mid, mul(way, 1.1f * c->cell));
+            const int u = (k / 2 + 1) % 3, v = (k / 2 + 2) % 3;
+            if (j) { from.c[u] += (j & 1 ? .3f : -.3f) * c->cell; from.c[v] += (j & 2 ? .3f : -.3f) * c->cell; }
+            Hit h;
+            float left = 1.9f * c->cell;
+            uint32_t f = UINT32_MAX;
+            for (int turn = 0; turn < 6 && left > 0.f && bvh_ray(&q->s->tree, from, mul(way, -1.f), left, &h); turn++) {
+                f = AT(q->s->face, h.tri);
+                const uint32_t p = q->s->part ? AT(*q->s->part, f) : UINT32_MAX;
+                if (p >= q->part->crumb.n || !AT(q->part->crumb, p) || AT(*q->eyes, f) || guise_tone_fine(q->g, AT(q->g->mesh.corners, (size_t)f * 3)) > .5f) break;
+                f = UINT32_MAX;
+                left -= h.t + 1e-4f;
+                from = add(from, mul(way, -h.t - 1e-4f));
+            }
+            if (f == UINT32_MAX) continue;
+            const uint32_t e = AT(*q->eyes, f);
+            if (e) { if (!eye->is) eye->is = e; here += eye->is == e; if (here > eye->much) eye->much = here; continue; }
+            const Tri3 t = guise_tone_tri(&q->g->mesh, f);
+            SPOT(tone, n) = guise_tone_at(q->s, f, guise_tone_share(add(from, mul(way, -h.t)), &t), c->cell * .8f);
+            Lab o = guise_hue_lab(SPOT(tone, n).color);
+            o = guise_tone_calm(q->s, q->part, f, o);
+            SPOT(one, n) = o;
+            n++;
+        }
+    }
+    if (!n) return false;
+    // The one the others are most like, and what is much like it.
+    size_t best = 0; float least_ = HUGE_VALF;
+    for (size_t i = 0; i < n; i++) { float far = 0.f; for (size_t k = 0; k < n; k++) far += sqrtf(guise_hue_far(one[i], one[k])); if (far < least_) { least_ = far; best = i; } }
+    Lab all = {0.f, 0.f, 0.f}; float w = 0.f;
+    for (size_t i = 0; i < n; i++) if (guise_hue_far(one[i], one[best]) < .0015f) { all.l += one[i].l; all.a += one[i].a; all.b += one[i].b; w += 1.f; }
+    *out = (Lab){all.l / w, all.a / w, all.b / w};
+    *keep = tone[best];
+    return true;
+}
 static Finish_ finish(const Tone *t) {
     if (.2126f * t->glow.c[0] + .7152f * t->glow.c[1] + .0722f * t->glow.c[2] > .12f) return FINISH_GLOW;
     return t->metal > .5f ? FINISH_METAL : t->rough < .30f ? FINISH_GLOSS : FINISH_MATTE;
@@ -60,14 +147,15 @@ static void color_some(void *of, size_t from, size_t to) {
         Lab all = {0.f, 0.f, 0.f};
         float n = 0.f;
         Tone keep = {0};
-        for (int k = 0; k < 7; k++) {
+        if (q->s->g->hangs.n && seen_through(q, x, y, z, mid, &all, &keep, &AT(*q->eye, at))) n = 1.f;
+        else for (int k = 0; k < 7; k++) {
             V3 p = mid;
             if (k) p.c[(k - 1) / 2] += (k & 1 ? .3f : -.3f) * c->cell;
             Near near;
-            if (!bvh_nearest(&q->s->tree, p, 2.f * c->cell, &near)) continue;
+            if (!bvh_nearest(&q->s->tree, p, (q->s->g->hangs.n ? 24.f : 2.f) * c->cell, &near)) continue;
             const uint32_t f = AT(q->s->face, near.tri);
             const Tri3 t = guise_tone_tri(&q->g->mesh, f);
-            const Tone tone = guise_tone_at(q->s, f, guise_tone_share(near.at, &t), c->cell * .6f);
+            const Tone tone = guise_tone_at(q->s, f, guise_tone_share(near.at, &t), c->cell * (q->s->g->hangs.n ? 1.1f : .6f));
             const Lab one = guise_hue_lab(tone.color);
             // One cube, one stuff: the middle's own says which, and what differs much from it is another's.
             if (k == 0 || n == 0.f) keep = tone;
@@ -77,11 +165,10 @@ static void color_some(void *of, size_t from, size_t to) {
             n += w;
         }
         if (n <= 0.f) { AT(q->out->is, at) = SOLID_AT; continue; }
-        Lab o = {all.l / n, all.a / n * 1.15f, all.b / n * 1.15f};
-        o.l = withinf(o.l * (.80f + .20f * keep.shade) * (1.f - .13f * AT(*q->dark, at)), .08f, 1.f);
-        // A field of one colour is not one colour.
-        o.l += .028f * (chance01((uint32_t)at * 2654435761u + 99) - .5f);
-        AT(q->out->is, at) = SOLID_AT + (uint32_t)guise_hue_nearest(q->h, o) + HUES * (uint32_t)finish(&keep);
+        Lab o = {all.l / n, all.a / n * CLEARER, all.b / n * CLEARER};
+        o.l = withinf(o.l * (q->s->g->hangs.n ? 1.f : .80f + .20f * keep.shade) * (1.f - .13f * AT(*q->dark, at)), .08f, 1.f);
+        AT(*q->lab, at) = o;
+        AT(q->out->is, at) = SOLID_AT + HUES * (uint32_t)finish(&keep);
     }
 }
 
@@ -95,7 +182,7 @@ static void quad(Mem *m, Faces *o, const V3 p[4], V3 n, V2 uv, uint32_t mat, uin
     for (int k = 0; k < 6; k++) { PUSH(m, o->uv, uv); PUSH(m, o->normal, n); }
     PUSH(m, o->mat, mat); PUSH(m, o->mat, mat);
 }
-static void faces(Mem *m, const Cubes *c, uint32_t limb, bool hung, const Ids *slots, Faces *o) {
+static void faces(Mem *m, const Cubes *c, uint32_t limb, bool hung, Faces *o) {
     Mem own;
     mem_open(&own);
     Ids mask = {0};
@@ -147,21 +234,74 @@ static void faces(Mem *m, const Cubes *c, uint32_t limb, bool hung, const Ids *s
                 if (!(s & 1)) { const V3 t = p[1]; p[1] = p[3]; p[3] = t; }
                 const bool clear = is >= CLEAR_AT;
                 const V2 uv = clear ? (V2){{.5f, .5f}} : guise_hue_place((is - SOLID_AT) % HUES, (Finish_)((is - SOLID_AT) / HUES));
-                quad(m, o, p, n, uv, clear ? AT(*slots, is - CLEAR_AT) : 0, limb, hung);
+                quad(m, o, p, n, uv, clear ? is - CLEAR_AT + 1 : 0, limb, hung);
             }
         }
     }
     mem_close(&own);
 }
 
-const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, float share_, unsigned threads, Guised *out) {
+/// A body is of one piece and has no hollows: what is shut in is filled, and crumbs that hang by themselves, a finger's tip, go.
+static void of_one_piece(Mem *m, Cubes *c) {
+    const size_t all = c->is.n;
+    Ids of = {0}, todo = {0}, many = {0};
+    SIZED(m, of, all);
+    FILL(of, 0);
+    PUSH(m, many, 0);
+    for (size_t first = 0; first < all; first++) {
+        if (of.p[first]) continue;
+        const bool full = c->is.p[first] != EMPTY;
+        const uint32_t me = (uint32_t)many.n;
+        bool rim = false;
+        uint32_t n = 0;
+        todo.n = 0;
+        PUSH(m, todo, (uint32_t)first);
+        of.p[first] = me;
+        while (todo.n) {
+            const uint32_t at = todo.p[--todo.n];
+            const size_t p[3] = {at % c->n[0], at / c->n[0] % c->n[1], at / c->n[0] / c->n[1]};
+            n++;
+            for (int k = 0; k < 6; k++) {
+                const int64_t x = (int64_t)p[0] + SIDE[k][0], y = (int64_t)p[1] + SIDE[k][1], z = (int64_t)p[2] + SIDE[k][2];
+                if (x < 0 || y < 0 || z < 0 || (size_t)x >= c->n[0] || (size_t)y >= c->n[1] || (size_t)z >= c->n[2]) { rim = true; continue; }
+                const size_t to = at_(c, (size_t)x, (size_t)y, (size_t)z);
+                if (AT(of, to) || (c->is.p[to] != EMPTY) != full) continue;
+                of.p[to] = me;
+                PUSH(m, todo, (uint32_t)to);
+            }
+        }
+        PUSH(m, many, full ? n : rim ? UINT32_MAX : 0);
+    }
+    uint32_t most_ = 0;
+    for (size_t i = 0; i < many.n; i++) if (many.p[i] != UINT32_MAX && many.p[i] > most_) most_ = many.p[i];
+    for (size_t at = 0; at < all; at++) {
+        const uint32_t n = AT(many, of.p[at]);
+        if (c->is.p[at] == EMPTY) { if (!n) c->is.p[at] = SOLID_AT; }
+        else if (n < most_ / 40 && n < 40) c->is.p[at] = EMPTY;
+    }
+}
+/// The colour most of the cubes round one have that are seen, and how many of them.
+static uint32_t most_round(const Cubes *of, int64_t x, int64_t y, int64_t z, int *many) {
+    uint32_t is[27]; int by[27]; size_t n = 0;
+    for (int64_t dz = -1; dz <= 1; dz++) for (int64_t dy = -1; dy <= 1; dy++) for (int64_t dx = -1; dx <= 1; dx++) {
+        const uint32_t v = is_at(of, x + dx, y + dy, z + dz);
+        if (v <= SOLID_AT) continue;
+        size_t i = 0;
+        while (i < n && SPOT(is, i) != v) i++;
+        if (i == n) { SPOT(is, n) = v; SPOT(by, n) = 0; n++; }
+        SPOT(by, i)++;
+    }
+    size_t best = 0;
+    for (size_t i = 1; i < n; i++) if (SPOT(by, i) > SPOT(by, best)) best = i;
+    *many = n ? by[best] : 0;
+    return n ? is[best] : EMPTY;
+}
+/// A thing in cubes, their faces put to `o`. `only`: of a body the limbs that are asked for, by bone; `clear`: the stuffs that are seen through, by their number.
+static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float cell, unsigned threads, const Flags *only, Mem *kept, Ids *clear_, Faces *o) {
     Mem own;
     mem_open(&own);
-    // Leaves count as much as they shade: a cell with enough of them is full.
-    float cell = guise_cells_wide(&g->mesh, (float)look->cell, g->hangs.n ? 160 : 76);
-    while (share_ < .75f) { cell *= 2.f; share_ *= 4.f; }
     Box3 box;
-    if (!mesh_box(&g->mesh, &box)) { mem_close(&own); return "there is nothing of it"; }
+    if (!mesh_box(&g->mesh, &box)) { mem_close(&own); return; }
     Cubes c = {.cell = cell};
     for (int k = 0; k < 3; k++) {
         const float first = floorf(box.lo.c[k] / cell + 1e-3f), last = ceilf(box.hi.c[k] / cell - 1e-3f);
@@ -185,7 +325,7 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
         FILL(open, 0);
         FILL(dark, 0.f);
         for (size_t at = 0; at < in.in.n; at++) if (AT(in.in, at)) part.is.p[at] = SOLID_AT;
-        if (!g->hangs.n) {
+        {
             // One cube that stands out alone, or a hole or slit of one, is chance: it lay so on the net.
             for (int turn = 0; turn < 3; turn++) {
             Ids was = {0};
@@ -198,9 +338,16 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
                 bool full[6];
                 for (int k = 0; k < 6; k++) by += full[k] = is_at(&before, x + SIDE[k][0], y + SIDE[k][1], z + SIDE[k][2]) != EMPTY;
                 if (was.p[at] && by <= 1) part.is.p[at] = EMPTY;
-                if (!was.p[at] && (by >= 4 || (by == 3 && ((full[0] && full[1]) || (full[2] && full[3]) || (full[4] && full[5]))))) part.is.p[at] = SOLID_AT;
+                if (g->hangs.n && by >= 2) {
+                    // Cloth has folds, and cubes of folds are crumbs: a body goes with what there is round each cube of it.
+                    int round_ = 0;
+                    for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) round_ += is_at(&before, x + dx, y + dy, z + dz) != EMPTY;
+                    if (!was.p[at] && round_ >= 14) part.is.p[at] = SOLID_AT;
+                }
+                if (!was.p[at] && (by >= 4 || (!g->hangs.n && by == 3 && ((full[0] && full[1]) || (full[2] && full[3]) || (full[4] && full[5]))))) part.is.p[at] = SOLID_AT;
             }
             }
+            if (g->hangs.n) of_one_piece(&own, &part);
             for (size_t at = 0; at < in.in.n; at++) AT(in.in, at) = part.is.p[at] != EMPTY;
         }
         for (size_t at = 0; at < in.in.n; at++) {
@@ -208,13 +355,48 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
             const int64_t x = (int64_t)(at % in.n[0]), y = (int64_t)(at / in.n[0] % in.n[1]), z = (int64_t)(at / in.n[0] / in.n[1]);
             int round_ = 0;
             for (int k = 0; k < 6; k++) if (!is_at(&part, x + SIDE[k][0], y + SIDE[k][1], z + SIDE[k][2])) open.p[at] = 1;
-            if (!open.p[at]) continue;
+            if (!open.p[at]) { open.p[at] = g->hangs.n > 0; continue; }          // inside a body too: where a limb bends away it is seen
             // How deep it lies among others: the darker for it.
             for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) round_ += is_at(&part, x + dx, y + dy, z + dz) != EMPTY;
             dark.p[at] = round_ > 20 ? 1.f : round_ > 18 ? .5f : 0.f;
         }
-        Coloring q = {g, s, &in, h, &open, &part, &dark};
+        Labs lab = {0}, even = {0};
+        SIZED(&own, lab, in.in.n);
+        SIZED(&own, even, in.in.n);
+        FILL(lab, ((Lab){-1.f, 0.f, 0.f}));
+        Ids eyes = {0};
+        Seens eye = {0};
+        V3s pupil = {0};
+        const size_t looks = eyes_of(&own, s, &eyes, &pupil);
+        SIZED(&own, eye, in.in.n);
+        FILL(eye, ((Seen){0, 0}));
+        const Parts mean = g->hangs.n ? guise_tone_parts(&own, s, h, CLEARER) : (Parts){0};
+        Coloring q = {g, s, &in, h, &open, &part, &dark, &lab, &eyes, &eye, &mean};
         share(in.in.n, 1024, threads, color_some, &q);
+        // Evened out with those beside it that are nearly of its colour, then to the nearest there is: else a field between two colours is a speckle of both.
+        for (int turn = 0; turn < (g->hangs.n ? 1 : 3); turn++) {
+            for (size_t at = 0; at < lab.n; at++) {
+                even.p[at] = lab.p[at];
+                if (lab.p[at].l < 0.f) continue;
+                const int64_t x = (int64_t)(at % in.n[0]), y = (int64_t)(at / in.n[0] % in.n[1]), z = (int64_t)(at / in.n[0] / in.n[1]);
+                Lab sum = lab.p[at]; float w = 1.f;
+                for (int64_t dz = -1; dz <= 1; dz++) for (int64_t dy = -1; dy <= 1; dy++) for (int64_t dx = -1; dx <= 1; dx++) {
+                    if (!is_at(&part, x + dx, y + dy, z + dz)) continue;
+                    const Lab b = AT(lab, at_(&part, (size_t)(x + dx), (size_t)(y + dy), (size_t)(z + dz)));
+                    if (b.l < 0.f || guise_hue_far(b, lab.p[at]) > (g->hangs.n ? .0012f : .003f)) continue;
+                    sum.l += b.l; sum.a += b.a; sum.b += b.b; w += 1.f;
+                }
+                even.p[at] = (Lab){sum.l / w, sum.a / w, sum.b / w};
+            }
+            const Labs last = lab;
+            lab = even; even = last;
+        }
+        for (size_t at = 0; at < lab.n; at++) if (lab.p[at].l >= 0.f) {
+            Lab o = lab.p[at];
+            // A field of one colour is not one colour.
+            if (!g->hangs.n) o.l += .028f * (chance01((uint32_t)at * 2654435761u + 99) - .5f);
+            part.is.p[at] += (uint32_t)guise_hue_nearest(h, o);
+        }
         // One cube alone of its colour among others of another is a speck.
         Ids was = {0};
         SIZED(&own, was, part.is.n);
@@ -226,6 +408,27 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
             uint32_t by[6], n = 0; bool same = false;
             for (int k = 0; k < 6; k++) { const uint32_t v = is_at(&before, x + SIDE[k][0], y + SIDE[k][1], z + SIDE[k][2]); if (v > SOLID_AT) { SPOT(by, n) = v; n++; same |= v == was.p[at]; } }
             for (uint32_t i = 0; !same && i < n; i++) { uint32_t many = 0; for (uint32_t k = 0; k < n; k++) many += by[k] == by[i]; if (many >= 3) { part.is.p[at] = by[i]; break; } }
+        }
+        if (g->hangs.n) for (int turn = 0; turn < 2; turn++) {
+            copy(was.p, part.is.p, part.is.n * sizeof *was.p);
+            for (size_t at = 0; at < was.n; at++) {
+                if (was.p[at] <= SOLID_AT) continue;
+                int many;
+                const uint32_t v = most_round(&before, (int64_t)(at % in.n[0]), (int64_t)(at / in.n[0] % in.n[1]), (int64_t)(at / in.n[0] / in.n[1]), &many);
+                if (many >= 9) part.is.p[at] = v;
+            }
+        }
+        // An eye is one cube, dark, whatever else there is in it: by two of them a face is one.
+        for (uint32_t e = 1; e <= looks; e++) {
+            size_t best = SIZE_MAX;
+            float most_ = 0.f;
+            for (size_t at = 0; at < eye.n; at++) {
+                if (eye.p[at].is != e) continue;
+                const V3 mid = add(in.lo, v3(((float)(at % in.n[0]) + .5f) * cell, ((float)(at / in.n[0] % in.n[1]) + .5f) * cell, ((float)(at / in.n[0] / in.n[1]) + .5f) * cell));
+                const float good = (float)eye.p[at].much + 4.f / (1.f + len(sub(mid, AT(pupil, e - 1))) / cell);
+                if (good > most_) { most_ = good; best = at; }
+            }
+            if (best != SIZE_MAX) part.is.p[best] = SOLID_AT + HUES * (uint32_t)FINISH_GLOSS + (uint32_t)guise_hue_nearest(h, (Lab){.20f, .008f, .012f});
         }
         for (size_t at = 0; at < in.in.n; at++) {
             if (!part.is.p[at]) continue;
@@ -253,15 +456,27 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
             if (!left) break;
         }
         for (size_t at = 0; at < all; at++) if (c.limb.p[at] == UINT32_MAX) c.limb.p[at] = 0;
+        // One of an arm's among the chest's would leave a hole there and go with the arm.
+        if (g->hangs.n) for (int turn = 0; turn < 2; turn++) {
+            Cubes was = c;
+            was.is = (Ids){0};
+            SIZED(&own, was.is, all);
+            for (size_t at = 0; at < all; at++) was.is.p[at] = c.is.p[at] ? c.limb.p[at] + 2 : EMPTY;
+            for (size_t at = 0; at < all; at++) {
+                if (!c.is.p[at]) continue;
+                int many;
+                const uint32_t v = most_round(&was, (int64_t)(at % c.n[0]), (int64_t)(at / c.n[0] % c.n[1]), (int64_t)(at / c.n[0] / c.n[1]), &many);
+                if (many >= 9) c.limb.p[at] = v - 2;
+            }
+        }
     }
-    // Leaves, and what is seen through.
+    // Leaves, and what is seen through: a cell with enough of them is full.
     Floats much = {0};
     Ids whose = {0};
     SIZED(&own, much, all);
     SIZED(&own, whose, all);
     FILL(much, 0.f);
     FILL(whose, UINT32_MAX);
-    Ids clear = {0};
     for (uint32_t f = 0; f < faces_of(&g->mesh); f++) {
         const uint32_t slot = guise_tone_slot(s, f);
         const SlotIs is = AT(s->slots, slot).is;
@@ -312,8 +527,8 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
         if (x->is == SLOT_CLEAR ? much.p[at] < .30f * cell * cell : !leaf.p[at]) continue;
         if (x->is == SLOT_CLEAR) {
             uint32_t k = 0;
-            while (k < clear.n && clear.p[k] != slot) k++;
-            if (k == clear.n) PUSH(&own, clear, slot);
+            while (k < clear_->n && clear_->p[k] != slot) k++;
+            if (k == clear_->n) PUSH(kept, *clear_, slot);
             c.is.p[at] = CLEAR_AT + k;
         } else {
             const float high = (float)(at / c.n[0] / c.n[1]) / (float)c.n[2];
@@ -326,17 +541,92 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
         }
         if (g->hangs.n) c.limb.p[at] = limb_at(g, whose.p[at]);
     }
-    Faces o = {0};
-    Ids slots = {0};
-    *out = (Guised){.name = g->name, .joints = g->joints, .parents = g->parents, .stiff = g->stiff};
-    PUSH(m, out->mats, "M_Palette");
-    for (size_t k = 0; k < clear.n; k++) { PUSH(&own, slots, (uint32_t)out->mats.n); PUSH(m, out->mats, AT(g->mats, clear.p[k])); }
-    if (!g->hangs.n) faces(m, &c, 0, false, &slots, &o);
+    if (!g->hangs.n) faces(m, &c, 0, false, o);
     else {
         Ids limbs = {0};
-        for (size_t at = 0; at < all; at++) { if (!c.is.p[at]) continue; size_t k = 0; while (k < limbs.n && limbs.p[k] != c.limb.p[at]) k++; if (k == limbs.n) PUSH(&own, limbs, c.limb.p[at]); }
-        for (size_t k = 0; k < limbs.n; k++) faces(m, &c, limbs.p[k], true, &slots, &o);
+        for (size_t at = 0; at < all; at++) { if (!c.is.p[at] || (only && !AT(*only, c.limb.p[at]))) continue; size_t k = 0; while (k < limbs.n && limbs.p[k] != c.limb.p[at]) k++; if (k == limbs.n) PUSH(&own, limbs, c.limb.p[at]); }
+        for (size_t k = 0; k < limbs.n; k++) faces(m, &c, limbs.p[k], true, o);
     }
+    mem_close(&own);
+}
+
+// ---- limbs that lie aslant: cut into cubes along themselves, not into stairs
+typedef struct { V3 to[3]; V3 at; bool is; } Lying;         // to: where each of the three ways goes; about `at`
+static V3 laid(const Lying *l, V3 p) { const V3 d = sub(p, l->at); return add(l->at, v3(dot(l->to[0], d), dot(l->to[1], d), dot(l->to[2], d))); }
+static V3 unlaid_way(const Lying *l, V3 d) { return add(add(mul(l->to[0], d.c[0]), mul(l->to[1], d.c[1])), mul(l->to[2], d.c[2])); }
+LIST(Lying, Lyings);
+/// How each limb of a stiff body is laid so that it runs along a way of the net: not at all where it nearly does, stands on the ground or is no limb.
+static Lyings lyings(Mem *m, const Guised *g, Box3 box) {
+    Lyings all = {0};
+    V3s mid = {0}; Floats many = {0}, low = {0};
+    const size_t n = g->joints.n;
+    SIZED(m, all, n); SIZED(m, mid, n); SIZED(m, many, n); SIZED(m, low, n);
+    FILL(all, ((Lying){{{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, {{0.f, 0.f, 0.f}}, false}));
+    FILL(mid, v3(0.f, 0.f, 0.f)); FILL(many, 0.f); FILL(low, HUGE_VALF);
+    for (uint32_t f = 0; f < faces_of(&g->mesh); f++) {
+        const uint32_t l = limb_at(g, f);
+        const Tri3 t = guise_tone_tri(&g->mesh, f);
+        const float w = len(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
+        AT(mid, l) = add(AT(mid, l), mul(t.p[0], w));
+        AT(many, l) += w;
+        AT(low, l) = leastf(AT(low, l), t.p[0].c[2]);
+    }
+    const float ground = box.lo.c[2] + .03f * (box.hi.c[2] - box.lo.c[2]);
+    for (uint32_t i = 0; i < n; i++) {
+        if (many.p[i] <= 0.f || AT(g->parents, i) == UINT32_MAX || low.p[i] < ground) continue;
+        const uint32_t up = limb_of(g, AT(g->parents, i));
+        const Lying *was = &AT(all, up);
+        const V3 d = unit(sub(mul(mid.p[i], 1.f / many.p[i]), AT(g->joints, i)));
+        if (was->is && (dot(unlaid_way(was, v3(0.f, 0.f, 1.f)), d) < -.94f || dot(unlaid_way(was, v3(0.f, 0.f, 1.f)), d) > .94f || (g->fine.n && AT(g->fine, i)))) { all.p[i] = *was; continue; }
+        // A trunk and a head stay as they are, and what is thick is no limb.
+        if ((g->fine.n && AT(g->fine, i)) || fabsf(d.c[0]) < .10f || fabsf(d.c[2]) > .97f || fabsf(d.c[0]) > .97f) continue;
+        // Its own length goes down; which side is before stays.
+        const V3 down = d.c[2] > 0.f ? d : mul(d, -1.f), fore = unit(sub(v3(0.f, 1.f, 0.f), mul(down, down.c[1])));
+        all.p[i] = (Lying){{cross(fore, down), fore, down}, AT(g->joints, i), true};
+    }
+    return all;
+}
+const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, float share_, unsigned threads, Guised *out) {
+    // A body has cubes half as large: at a house's size a face would be two of them.
+    float cell = guise_cells_wide(&g->mesh, (float)look->cell * (g->hangs.n ? .5f : 1.f), g->hangs.n ? 160 : 76);
+    while (share_ < .75f) { cell *= 2.f; share_ *= 4.f; }
+    Box3 box;
+    if (!mesh_box(&g->mesh, &box)) return "there is nothing of it";
+    Mem own;
+    mem_open(&own);
+    Ids clear = {0};
+    Faces o = {0};
+    if (!g->hangs.n) cubed(m, g, s, h, cell, threads, NULL, &own, &clear, &o);
+    else {
+        const Lyings ways = lyings(&own, g, box);
+        Flags done = {0}, now = {0};
+        SIZED(&own, done, ways.n); SIZED(&own, now, ways.n);
+        FILL(done, 0);
+        for (size_t i = 0; i < ways.n; i++) {
+            if (done.p[i]) continue;
+            const Lying *l = &ways.p[i];
+            for (size_t k = 0; k < ways.n; k++) { now.p[k] = !done.p[k] && !memcmp(&ways.p[k], l, sizeof *l); done.p[k] |= now.p[k]; }
+            if (!l->is) { cubed(m, g, s, h, cell, threads, &now, &own, &clear, &o); continue; }
+            Mem one;
+            mem_open(&one);
+            Guised turned_ = *g;
+            Skin skin = *s;
+            turned_.mesh = mesh_copy(&one, &g->mesh);
+            for (size_t k = 0; k < turned_.mesh.at.n; k++) turned_.mesh.at.p[k] = laid(l, turned_.mesh.at.p[k]);
+            skin.g = &turned_;
+            skin.tris = (Tri3s){0};
+            for (size_t k = 0; k < s->face.n; k++) PUSH(&one, skin.tris, guise_tone_tri(&turned_.mesh, s->face.p[k]));
+            if (skin.tris.n) skin.tree = bvh_new(&one, skin.tris, threads);
+            const size_t from = o.at.n, corners = o.normal.n;
+            cubed(m, &turned_, &skin, h, cell, threads, &now, &own, &clear, &o);
+            for (size_t k = from; k < o.at.n; k++) o.at.p[k] = add(l->at, unlaid_way(l, sub(o.at.p[k], l->at)));
+            for (size_t k = corners; k < o.normal.n; k++) o.normal.p[k] = unlaid_way(l, o.normal.p[k]);
+            mem_close(&one);
+        }
+    }
+    *out = (Guised){.name = g->name, .joints = g->joints, .parents = g->parents, .stiff = g->stiff, .fine = g->fine};
+    PUSH(m, out->mats, "M_Palette");
+    for (size_t k = 0; k < clear.n; k++) PUSH(m, out->mats, AT(g->mats, clear.p[k]));
     mem_close(&own);
     if (!o.tris.n) return "nothing of it fills a single cube: say a smaller cell= for look()";
     out->mesh = mesh_of_tris(m, o.at, o.tris);

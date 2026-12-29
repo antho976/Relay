@@ -35,7 +35,7 @@ Hues guise_hue_all(const RGuise *l) {
     if (o.own) {
         // In four tones each, for what stands in shade and what faces the light.
         static const float TONE[4] = {.80f, .90f, 1.f, 1.09f};
-        const size_t n = l->palette.n < HUES / 4 ? l->palette.n : HUES / 4;
+        const size_t n = l->palette.n < 64 ? l->palette.n : 64;
         for (size_t t = 0; t < 4; t++) for (size_t i = 0; i < n; i++) {
             const D3 c = l->palette.p[i];
             Lab x = guise_hue_lab(v3((float)c.c[0], (float)c.c[1], (float)c.c[2]));
@@ -45,10 +45,15 @@ Hues guise_hue_all(const RGuise *l) {
         }
         return o;
     }
-    static const float ALL[9][2] = {{.92f, .045f}, {.83f, .09f}, {.74f, .13f}, {.64f, .15f}, {.54f, .135f}, {.43f, .11f}, {.31f, .07f}, {.70f, .06f}, {.50f, .05f}}, EARTH[6][2] = {{.86f, .055f}, {.76f, .07f}, {.61f, .08f}, {.51f, .07f}, {.40f, .06f}, {.30f, .045f}};
-    for (int k = 0; k < 9; k++) for (int h = 0; h < 24; h++) SPOT(o.c, o.n++) = guise_hue_lab(guise_hue_light(polar(ALL[k][0], ALL[k][1], (float)h * 15.f + 7.f)));
-    for (int k = 0; k < 6; k++) for (int h = 0; h < 4; h++) SPOT(o.c, o.n++) = guise_hue_lab(guise_hue_light(polar(EARTH[k][0], EARTH[k][1], 44.f + 15.f * (float)h)));
-    for (int k = 0; k < 16; k++) SPOT(o.c, o.n++) = (Lab){.13f + .055f * (float)k, 0.f, .004f};
+    // More of them where wood, earth, skin and brick are than among the blues.
+    static const float TURN[20] = {5.f, 20.f, 31.f, 41.f, 50.f, 58.f, 66.f, 75.f, 85.f, 97.f, 112.f, 128.f, 145.f, 165.f, 192.f, 222.f, 250.f, 277.f, 306.f, 337.f};
+    // Twenty hues, twelve tones, and from hardly a colour to a strong one, strongest in the middle; and greys.
+    static const float MUCH[4] = {.030f, .065f, .105f, .155f};
+    for (int l = 0; l < 12; l++) for (int c = 0; c < 4; c++) for (int k = 0; k < 20; k++) {
+        const float light = .17f + .068f * (float)l, room = 1.f - .55f * fabsf(light - .60f) / .43f;
+        SPOT(o.c, o.n++) = guise_hue_lab(guise_hue_light(polar(light, SPOT(MUCH, c) * room, SPOT(TURN, k))));
+    }
+    for (int k = 0; k < 64; k++) SPOT(o.c, o.n++) = (Lab){.06f + .0146f * (float)k, 0.f, .002f};
     return o;
 }
 size_t guise_hue_nearest(const Hues *h, Lab c) {
@@ -64,17 +69,17 @@ Lab guise_hue_drawn(const Hues *h, Lab c, float much) {
 }
 
 // ---- the picture: 2 x 2 finishes of 16 x 16 swatches, 8 pixels each, so that the smaller copies of it do not run together at once
-enum { SWATCH = 8, SIDE = 256 };
+enum { SWATCH = 4, SIDE = 256 };
 V2 guise_hue_place(size_t which, Finish_ f) {
-    const size_t x = which % 16 + (f & 1 ? 16 : 0), y = which / 16 + (f & 2 ? 16 : 0);
-    return (V2){{((float)x + .5f) / 32.f, 1.f - ((float)y + .5f) / 32.f}};
+    const size_t x = which % 32 + (f & 1 ? 32 : 0), y = which / 32 + (f & 2 ? 32 : 0);
+    return (V2){{((float)x + .5f) / 64.f, 1.f - ((float)y + .5f) / 64.f}};
 }
 GuiseSheet guise_hue_sheet(Mem *m, const Hues *h, const char *material) {
     GuiseSheet o = {.material = material, .size = SIDE};
     Bytes px[3] = {{0}, {0}, {0}};
     for (int k = 0; k < 3; k++) SIZED(m, px[k], SIDE * SIDE * 3);
     for (size_t y = 0; y < SIDE; y++) for (size_t x = 0; x < SIDE; x++) {
-        const size_t i = (y * SIDE + x) * 3, cx = x / SWATCH, cy = y / SWATCH, at = (cy % 16) * 16 + cx % 16, f = (cy / 16) * 2 + cx / 16;
+        const size_t i = (y * SIDE + x) * 3, cx = x / SWATCH, cy = y / SWATCH, at = (cy % 32) * 32 + cx % 32, f = (cy / 32) * 2 + cx / 32;
         const V3 c = at < h->n ? guise_hue_light(SPOT(h->c, at)) : v3(.5f, .5f, .5f);
         static const uint8_t ORM[4][3] = {{255, 225, 0}, {255, 90, 0}, {255, 95, 255}, {255, 255, 0}};
         for (size_t k = 0; k < 3; k++) {
