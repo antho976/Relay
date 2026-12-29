@@ -6,7 +6,9 @@ A piece: room.<thing>(style, kind, ...)  style: modern medieval worn scifi
   room.bed  double single bunk pallet; its head at +y  room.lamp  table floor ceiling wall candle lantern
   room.rug  woven plain round hide
   room.kitchen(style, units=[..])  a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap
+    a fridge is hollow: open= its doors, fill= what is in it, age= past .55 all of it rots
   room.things  banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw
+    web (a spider's wheel, in an opening as wide and high, from z = 0) cobweb (grey tatters in a corner: the origin, walls at y = 0 and x = 0, a ceiling at z = 0)
 All take: size=(width, depth, height) m, .4 to 3.5 times the usual  n= seats, drawers, shelves, candles  open=0..1 doors and drawers
   fill=0..1 books and jars, a bed's blanket  age=0..1 wear and dirt  seed= another like it  color= its wood, paint or shell  cloth= its cloth
   glow= what shines  detail="high"|"mid"|"low" triangles
@@ -17,7 +19,7 @@ room.build(name, piece, at=(x, y, z, yaw) or a list of them, size=2048)  finishe
   is a list for render(of=..). parts=False: all one asset. lods=False, hulls=8. By hand: a.add(piece); a.texture(piece.paint()).done().
 Rooms are of pieces that snap to a grid; inside measures are whole metres, walls stand outside them:
   room.wall(style, kind="solid"|"door"|"window", length=2, height=3, of=)  from x=0 along +X, its face at y=0 looking to -Y
-    of= timber stone plaster panelled brick tile panel (scifi)  hole= which door or window it is cut for
+    of= timber stone plaster panelled brick tile panel (scifi) papered (printed paper, color= its ground; past age .35 it tears, hangs off and moulds)  hole= which door or window it is cut for
   room.door(style, kind)  plank bars flush glazed slide  room.window(style, kind)  leaded barred casement sash slit
     put where their wall is, same yaw and length=2; the leaf, sash or casement is a part of its own
   room.floor(style, size=(2, 2), of=)  planks flagstone tile concrete deck  room.ceiling(style, size, of=)  beams stone plaster tile deck, at z=height; both from their corner to +x +y

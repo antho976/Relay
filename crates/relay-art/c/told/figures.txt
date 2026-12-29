@@ -36,14 +36,18 @@ f.skin(age=62)  what a skin has on it, painted by texture(): pores, lines and ve
   Places: all head face brow eyes nose cheeks lips chin ears scalp neck nape shoulders chest belly back flanks trunk arms elbows forearms hands knuckles
   palms seat legs thighs knees shins feet toes soles joints, or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].
 f.stain("blood", at=["face", "chest"], much=.5)  what lies on skin and clothes, one call over another: blood spatter runs smear soaked
-  wet sweat mud (the feet untold) grime dust; dead: the skin itself grey, marbled and waxy. reach= round a place on a bone. dry=.35 from 0 fresh
+  wet sweat mud (the feet untold) grime dust; dead: the skin itself grey, marbled and waxy;
+  snow on all that looks up, frost over all of it (both at="all"). reach= round a place on a bone. dry=.35 from 0 fresh
   to 1, turn= the way it flew or was wiped, from up; size=1 times (.2 to 8); color= is any other liquid; on=["Shirt"] these materials alone. both=, seed=. At a maw(): round its rim.
 f.ink("skull", at="spine_05:.4@25", size=.13)  a drawing laid on the skin at a place. sun moon star eye skull serpent blades
   spiral wings flames tree cross; round the limb, size= its height: rings band zigzag wave thorns knot; an SVG path ("M0 0L..." filled), or
   text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
   its features, no at=: half eyes stripes tears hand brow bone. turn= as a clock's hand, color, much=1, worn=.25 (0 fresh 1 old),
   glow=0 (to 5), both=True, seed=, on="Shirt" on that instead. Fine lines want size=4096
-Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
+f.bandage(at="head", mat="Bandage", wide=.045, much=1, loose=.4, seed=0, high=.0022)  strips wound round it, as raised cloth, over what is worn: head eyes mouth brow neck
+  chest belly hips trunk arms upperarms elbows forearms wrists hands legs thighs knees shins ankles, "forearm_l" one of them, "all" a mummy; much .1 to 1.5
+  how close; no hair under a head's. Paint it: tex.like("linen", dirt=.6)
+Bodies that are no men: f.human(without=["face"]): one even curve from brow to chin (human child elf). f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
   put on them. On any skin, painted by themselves (in texture(): Flesh Fang Eyeball Horn Bone).
   All take seed=, both=True (the other side too), and another material by flesh= fang= ball=, mat= (of horn and crust):
   f.maw("spine_03:.35@0", teeth=26)  a mouth cut there with lip, gums, throat; as wide= high= deep= as fits, or metres; a slit by high=,
