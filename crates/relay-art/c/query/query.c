@@ -69,23 +69,40 @@ static bool cross_either(const QueryItem *a, const QueryItem *b, Cross *out) {
     out->b = t;
     return true;
 }
+enum { AT_ONCE = 512 };
+typedef struct { const QueryItem *b; const Winding *w; const V3 *in; size_t n; float *best; bool *any; } Deep;
+static void deep_some(void *of, size_t from, size_t to) {
+    Deep *d = of;
+    Near near;
+    for (size_t i = from; i < to; i++) for (size_t v = i * AT_ONCE; v < (i + 1) * AT_ONCE && v < d->n; v++) {
+        // Whether it is in there takes a hundred times as long as how near the outside is: it is asked only of one that would be the deepest.
+        if (!bvh_nearest(&d->b->tree, d->in[v], 1e3f, &near) || (d->any[i] && rank(near.d) <= rank(d->best[i])) || !winding_inside(d->w, d->in[v])) continue;
+        d->best[i] = near.d;
+        d->any[i] = true;
+    }
+}
 /// How far the corners of `a` that are in `b` are from its outside, at most.
 static bool deepest(const QueryItem *a, const QueryItem *b, float *out) {
     Mem own;
     mem_open(&own);
+    LIST(bool, Bools);
     V3s in = {0};
+    Floats best = {0};
+    Bools had = {0};
     bool any = false;
     for (size_t i = 0; i < a->world.at.n; i++) if (in_box(&b->box, a->world.at.p[i], 0.f)) PUSH(&own, in, a->world.at.p[i]);
     if (in.n) {
-        Winding w = winding_of(&own, &b->world, b->threads);
-        Near near;
-        for (size_t i = 0; i < in.n; i++) if (winding_inside(&w, in.p[i]) && bvh_nearest(&b->tree, in.p[i], 1e3f, &near) && (!any || rank(near.d) > rank(*out))) { *out = near.d; any = true; }
+        const Winding w = winding_of(&own, &b->world, b->threads);
+        const size_t n = (in.n + AT_ONCE - 1) / AT_ONCE;
+        SIZED(&own, best, n);
+        SIZED(&own, had, n);
+        share(n, 1, b->threads, deep_some, &(Deep){b, &w, in.p, in.n, best.p, had.p});
+        for (size_t i = 0; i < n; i++) if (had.p[i] && (!any || rank(best.p[i]) > rank(*out))) { *out = best.p[i]; any = true; }
     }
     mem_close(&own);
     return any;
 }
 typedef struct { const QueryItem *x, *y; float reach; Near *best; bool *any; } Close;
-enum { AT_ONCE = 512 };
 static void close_some(void *of, size_t from, size_t to) {
     Close *c = of;
     for (size_t i = from; i < to; i++) {
@@ -117,9 +134,11 @@ static bool closest(const QueryItem *x, const QueryItem *y, float reach, Near *o
     return is;
 }
 typedef struct { const char *kind; float distance, deep; bool is_deep; V3 at; bool a, b; uint32_t a_tri, b_tri; } Contact;
-static Contact clearance(const QueryItem *a, const QueryItem *b, float near) {
+/// `how_deep`: whether anybody wants to know how far one is in the other, which takes longer than all else here.
+static Contact clearance(const QueryItem *a, const QueryItem *b, float near, bool how_deep) {
     Cross c;
     if (cross_either(a, b, &c)) {
+        if (!how_deep) return (Contact){.kind = "intersecting", .at = c.at, .a = true, .b = true, .a_tri = c.a, .b_tri = c.b};
         float x = 0.f, y = 0.f;
         bool is_x = deepest(a, b, &x), is_y = deepest(b, a, &y), is = is_x || is_y;
         float deep = is_x && is_y ? mostf(x, y) : is_x ? x : y;
@@ -139,7 +158,7 @@ static Contact clearance(const QueryItem *a, const QueryItem *b, float near) {
     return (Contact){.kind = n.d <= TOUCH ? "touching" : n.d <= near ? "near" : "apart", .distance = r4(n.d), .at = n.at, .a = !first, .b = first, .a_tri = n.tri, .b_tri = n.tri};
 }
 Tree *query_clearance(Mem *m, const QueryItem *a, const QueryItem *b, float near) {
-    Contact c = clearance(a, b, near);
+    Contact c = clearance(a, b, near, true);
     Tree *o = jot_object(m);
     jot_set(m, o, "kind", jot_words(m, jot_t(c.kind)));
     jot_set(m, o, "distance", jot_real32(m, c.distance));
@@ -264,9 +283,9 @@ Tree *query_layout(Mem *m, const QueryItems *items, const V3 *room, float gap, b
         if (fabsf(it->box.lo.c[2]) <= gap) continue;
         // Within a hand's width, to say how far the nearest thing is.
         float d = FLT_MAX;
-        for (size_t j = 0; j < items->n; j++) {
+        for (size_t j = 0; j < items->n && d > gap; j++) {
             if (j == i || !overlap(&it->box, &items->p[j].box, 0.1f)) continue;
-            Contact c = clearance(it, &items->p[j], 0.1f);
+            Contact c = clearance(it, &items->p[j], 0.1f, false);
             if (strcmp(c.kind, "apart") || c.distance > 0.f) d = leastf(d, c.distance);
         }
         if (d > gap) tell(m, out, "floating", it, NULL, jot_fmt(m, "%s touches nothing: %s, bottom at z = %s", it->label, d >= FLT_MAX ? "nothing within reach" : jot_fmt(m, "%s mm from the nearest thing", jot_f32(m, r4(d * 1000.f))), jot_f32(m, r4(it->box.lo.c[2]))), it);
