@@ -7,12 +7,10 @@
 
 enum { STACK = 192 };
 typedef struct { uint32_t child, rays; float far2; } Way;
-/// One number of a ray, four times over, as a box's or a triangle's four lie.
-typedef struct { __m128 o[3], d[3], per[3], from[3], room; } Ray4;
 /// All rays side by side, a number of each: where many come to a node each of its boxes is asked for all of them at once, and so are a leaf's triangles.
 typedef float F16 __attribute__((vector_size(4 * FAN)));
 typedef uint32_t U16 __attribute__((vector_size(4 * FAN)));
-typedef struct { F16 o[3], d[3], per[3], from[3], room; } Side16;
+typedef union { struct { F16 o[3], d[3], per[3], from[3], room; }; float at[13][FAN]; } Side16;
 /// Whether all of them go up an axis, all down it, or some each way: which side of a box comes first.
 typedef enum { GOES_UP, GOES_DOWN, GOES_BOTH } Goes;
 #ifdef __AVX512F__
@@ -28,8 +26,9 @@ typedef struct { float slack, best, into, next; uint32_t id; bool any, maybe; } 
 /// `apart`: each ray has a point of its own in `o`; else the first is all's.
 typedef struct { const Wide *w; const V3 *o; bool apart; const V3 *dirs; size_t n; float reach; BunchHow how; Hit *out; unsigned odd; } Asked;
 
-HOT void two(const __m128 *a, const __m128 *b, F8 *out) { memcpy(out, a, 16); memcpy((char *)out + 16, b, 16); }
-HOT void twice(const Lanes *x, F8 *out) { const __m128 a = _mm_loadu_ps(x->c); two(&a, &a, out); }
+/// A number of two rays, four times over each, as a box's or a triangle's four lie.
+HOT void two(const float x[FAN], int a, int b, F8 *out) { const __m128 p = _mm_set1_ps(x[a & (FAN - 1)]), q = _mm_set1_ps(x[b & (FAN - 1)]); memcpy(out, &p, 16); memcpy((char *)out + 16, &q, 16); }
+HOT void twice(const Lanes *x, F8 *out) { const __m128 a = _mm_loadu_ps(x->c); memcpy(out, &a, 16); memcpy((char *)out + 16, &a, 16); }
 HOT unsigned bits_of(const U8 *m) {
     __m128 x[2];
     memcpy(x, m, sizeof x);
@@ -95,26 +94,19 @@ HOT void wide_bunch_all_body(Asked *q) {
     const float reach = q->reach;
     V3 low = q->o[0], high = low;
     if (q->apart) for (size_t i = 1; i < q->n; i++) { low = lower(low, q->o[i]); high = upper(high, q->o[i]); }
-    UNMADE Ray4 rays[FAN];
     UNMADE Best best[FAN];
-    union { Side16 of; float at[13][FAN]; } all = {0};
+    Side16 all = {0};
     Goes goes[3];
     for (size_t i = 0; i < q->n; i++) {
-        Ray4 *r = &SPOT(rays, i);
         const V3 o = q->o[q->apart ? i : 0], d = q->dirs[i];
         float slack = 0.f;
         for (int k = 0; k < 3; k++) {
             const float per = turned(d.c[k], 1e-30f, 1e30f);
-            r->o[k] = _mm_set1_ps(o.c[k]);
-            r->d[k] = _mm_set1_ps(d.c[k]);
-            r->per[k] = _mm_set1_ps(per);
-            r->from[k] = _mm_set1_ps(o.c[k] * per);
             all.at[k][i] = o.c[k]; all.at[3 + k][i] = d.c[k]; all.at[6 + k][i] = per; all.at[9 + k][i] = o.c[k] * per;
             const Goes its = per < 0.f ? GOES_DOWN : GOES_UP;
             goes[k] = !i || goes[k] == its ? its : GOES_BOTH;
             slack = mostf(slack, fabsf(per) * ((mostf(fabsf(low.c[k]), fabsf(high.c[k])) + reach) * 1e-6f));
         }
-        r->room = _mm_set1_ps(reach * 1.01f + slack);
         all.at[12][i] = reach * 1.01f + slack;
         SPOT(best, i) = (Best){.slack = slack, .best = reach, .next = FLT_MAX};
     }
@@ -134,7 +126,7 @@ HOT void wide_bunch_all_body(Asked *q) {
         const bool many = __builtin_popcount(here) >= MANY_BOXES;
         UNMADE float into[FAN][4], into16[4][FAN];
         // Which rays come into which box.
-        if (many) for (int l = 0; l < 4; l++) if (x->child[l] != NO_CHILD) in[l] = here & box16(&all.of, goes, x, l, into16[l]);
+        if (many) for (int l = 0; l < 4; l++) if (x->child[l] != NO_CHILD) in[l] = here & box16(&all, goes, x, l, into16[l]);
         F8 lo[3], hi[3];
         if (!many) for (int k = 0; k < 3; k++) { twice(&x->lo[k], &lo[k]); twice(&x->hi[k], &hi[k]); }
         while (here && !many) {
@@ -142,17 +134,16 @@ HOT void wide_bunch_all_body(Asked *q) {
             here &= here - 1;
             const int b = here ? __builtin_ctz(here) : a;
             here &= here - 1;
-            const Ray4 *r = &SPOT(rays, a), *s = &SPOT(rays, b);
             F8 t0 = ALL8(0.f), t1 = ALL8(FLT_MAX), room;
             for (int k = 0; k < 3; k++) {
                 F8 per, from;
-                two(&r->per[k], &s->per[k], &per);
-                two(&r->from[k], &s->from[k], &from);
+                two(all.at[6 + k], a, b, &per);
+                two(all.at[9 + k], a, b, &from);
                 const F8 u = lo[k] * per - from, v = hi[k] * per - from;
                 t0 = MORE8(LESS8(u, v), t0);
                 t1 = LESS8(MORE8(u, v), t1);
             }
-            two(&r->room, &s->room, &room);
+            two(all.at[12], a, b, &room);
             const U8 yes = (U8)(t0 <= t1) & (U8)(t0 <= room);
             memcpy(SPOT(into, a), &t0, 16);
             memcpy(SPOT(into, b), (const char *)&t0 + 16, 16);
@@ -187,12 +178,12 @@ HOT void wide_bunch_all_body(Asked *q) {
 #define TOLD(i, far_, lane) do { \
     Best *g_ = &SPOT(best, i); \
     const float at_ = (far_); \
-    if (told(q, g_, at_, CAME(i), SPOT(y->ids, lane), 1u << (i), &on)) { const float room_ = at_ * 1.01f + g_->slack; SPOT(rays, i).room = _mm_set1_ps(room_); SPOT(all.at[12], i) = room_; nearer = true; } \
+    if (told(q, g_, at_, CAME(i), SPOT(y->ids, lane), 1u << (i), &on)) { SPOT(all.at[12], i) = at_ * 1.01f + g_->slack; nearer = true; } \
 } while (0)
             if (__builtin_popcount(come) >= MANY_TRIS) {
                 for (int lane = 0; lane < 4 && lanes >> lane & 1; lane++) {
                     UNMADE float ts[FAN];
-                    for (unsigned bits = tri16(&all.of, y, lane, reach, ts) & come & on; bits; bits &= bits - 1) { const int i = __builtin_ctz(bits); TOLD(i, SPOT(ts, i), lane); }
+                    for (unsigned bits = tri16(&all, y, lane, reach, ts) & come & on; bits; bits &= bits - 1) { const int i = __builtin_ctz(bits); TOLD(i, SPOT(ts, i), lane); }
                 }
             } else if (come) {
                 F8 c[3], e[3], f[3];
@@ -202,9 +193,8 @@ HOT void wide_bunch_all_body(Asked *q) {
                     left &= left - 1;
                     const int b = left ? __builtin_ctz(left) : a;
                     left &= left - 1;
-                    const Ray4 *r = &SPOT(rays, a), *s = &SPOT(rays, b);
                     F8 o[3], d[3];
-                    for (int k = 0; k < 3; k++) { two(&r->o[k], &s->o[k], &o[k]); two(&r->d[k], &s->d[k], &d[k]); o[k] -= c[k]; }
+                    for (int k = 0; k < 3; k++) { two(all.at[k], a, b, &o[k]); two(all.at[3 + k], a, b, &d[k]); o[k] -= c[k]; }
                     const F8 p0 = d[1] * f[2] - d[2] * f[1], p1 = d[2] * f[0] - d[0] * f[2], p2 = d[0] * f[1] - d[1] * f[0];
                     const F8 q0 = o[1] * e[2] - o[2] * e[1], q1 = o[2] * e[0] - o[0] * e[2], q2 = o[0] * e[1] - o[1] * e[0];
                     const F8 det = e[0] * p0 + e[1] * p1 + e[2] * p2, inv = 1.f / det;
