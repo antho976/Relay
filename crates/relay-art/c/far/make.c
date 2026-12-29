@@ -71,6 +71,7 @@ Why afar_stand(MakeNeeds *needs, Mem *m, const RAssetRecipe *a, Mesh *mesh, Word
         PUSH(&own, puts, ((AfarPut){all.p[k], xf_after(&at, &size)}));
     }
     const char *material = make_say(m, "M_%s", sheet_bare(make_word(m, a->name)));
+    if (!why && !all.n) why = "a stand-in needs something it stands for";
     if (!why) switch (st->is) {
         case RSTAND_IMPOSTOR: why = afar_impostor(m, afar_tables(keep), st, all.p[0], material, threads, mesh, maps, &f); break;
         case RSTAND_TURNING: why = afar_turning(m, afar_tables(keep), st, all.p[0], material, threads, mesh, maps, &f); break;
