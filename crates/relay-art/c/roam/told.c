@@ -35,6 +35,7 @@ const char moveset_ACTING[] =
     "  c.walk(1.4, way=\"left\", style=\"tired\", stance=\"sword\")     way: front_left left back_left back .. or degrees: feet that way, face ahead\n"
     "  On four legs: idle look hurt fall, strike(\"bite\" | \"claw\"), strike(\"pounce\", far=, high=), gesture(\"howl\" | \"roar\" | \"sit\" | \"lie\" | \"shake_off\" | \"sniff\");\n"
     "    walk() trots, and gallops above about 1.6 * sqrt(9.81 * leg) m/s\n"
+    "    more: strike(\"butt\" | \"kick\"), gesture(\"graze\" | \"rear\" | \"drum\" | \"hide\"), walk(gait=\"walk\" | \"amble\" | \"pace\" | \"trot\" | \"canter\" | \"gallop\" | \"hop\" | \"leap\" | \"crawl\" | \"knuckle\")\n"
     "FACE   f.eyes()  before done(): eye bones, and all face shapes on a human(). Then acts blink, wince and look by themselves\n"
     "  c.express(\"anger\", start, end, much=1)     joy smile smirk sad anger fear surprise disgust pain effort doubt tired\n"
     "  c.say(\"Hold the GATE!\", start)  or say(sounds=[(0, \"HH\"), (.08, \"AH\"), ..])     c.eyes(at=\"hand_r\")   c.blink(much=1)\n"

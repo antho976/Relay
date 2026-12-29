@@ -125,6 +125,7 @@ static inline RWalk *walk_of(Trial *t, Clips done) {
     *w = (RWalk){.speed = odd(t, .4 + 4. * real(t)), .cycles = 1 + any(t, 3), .narrow = 1., .crouch = odd(t, .015), .travel = any(t, 2), .stand = sometimes(t, 6, .6), .lift = sometimes(t, 6, .1), .twist = sometimes(t, 6, 8.),
         .way = any(t, 3) ? 0. : odd(t, both(t) * 180.), .style = maybe(t, 3, manner_STYLES[any(t, 19)]), .stance = maybe(t, 3, stance_ALL[any(t, 13)]), .load = sometimes(t, 6, 20.)};
     if (any(t, 4) == 0) w->turn = odd(t, both(t) * 120.);
+    w->gait = maybe(t, 5, four_WORDS[any(t, FOUR_GAITS)]);
     if (any(t, 5) == 0) for (int i = 0; i < 3; i++) { turn(t); PUSH(t->m, w->path, d2_of(odd(t, both(t)), odd(t, -1. - 1.5 * i))); }
     if (any(t, 4) == 0) w->start = (RTextOpt){true, said(any(t, 2) ? "" : clip_before(t, done))};
     if (any(t, 4) == 0) w->stop = (RTextOpt){true, said("")};
@@ -139,13 +140,13 @@ static inline RPlay *play_of(Trial *t, const Figure *f, Clips done, bool beast) 
     const char *k = "";
     switch (p->what) {
         case PLAY_WHAT_STANCE: k = stance_ALL[any(t, 13)]; break;
-        case PLAY_WHAT_STRIKE: k = beast ? creature_STRIKES[any(t, 3)] : show_STRIKES[any(t, 13)]; break;
+        case PLAY_WHAT_STRIKE: k = beast ? creature_STRIKES[any(t, 5)] : show_STRIKES[any(t, 13)]; break;
         case PLAY_WHAT_BLOCK: k = show_BLOCKS[any(t, 6)]; break;
         case PLAY_WHAT_DODGE: k = show_DODGES[any(t, 5)]; break;
         case PLAY_WHAT_JUMP: k = (const char *const[]){"", "start", "loop", "land"}[any(t, 4)]; break;
         case PLAY_WHAT_HIT: k = (const char *const[]){"front", "back", "left", "right", "head"}[any(t, 5)]; break;
         case PLAY_WHAT_FALL: k = show_FALLS[any(t, 4)]; break;
-        case PLAY_WHAT_GESTURE: k = beast ? creature_GESTURES[any(t, 6)] : show_GESTURES[any(t, 28)]; break;
+        case PLAY_WHAT_GESTURE: k = beast ? creature_GESTURES[any(t, 10)] : show_GESTURES[any(t, 28)]; break;
         case PLAY_WHAT_IDLE: case PLAY_WHAT_LOOK: case PLAY_WHAT_FACE: break;
     }
     p->kind = said(t->bad && any(t, 20) == 0 ? "sideways" : k);

@@ -37,7 +37,10 @@ A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2
 A beast(): f.texture(tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"], rough, seed=1), size=2048).
   coat: wolf grey black white tan; horse bay chestnut black grey palomino dun white; bear brown black grizzled white; dog fawn black brindle brown
   white; cat tawny tiger leopard panther snow; lion tawny white; boar brown black red; deer red grey spotted white; dragon wyvern red green black
-  blue gold white; rat brown black grey white; raptor green sand grey red; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes
+  blue gold white; rat brown black grey white; raptor green sand grey red; cow pied brown red white black; ox dun
+  brown black white; sheep ram white brown (sheep blackface); goat white brown black pied; pig pink spotted black red; rabbit brown grey white black; fox red
+  grey white silver; elephant grey dusty white; camel tan brown white (bactrian: no white); crocodile olive sand black white; turtle olive brown green;
+  frog green brown red blue; ape black silver brown orange; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes
   dapples patches brindle. marks: star blaze socks mask ridge. Light shows through a wing (material("Membrane", ..) says otherwise).
 Close up each ready material lays a fine tile over its pictures (scratches, pores, threads in true size, along the grain), here and in
   Unreal, gone from some 5 m off. At arm's length 1000 to 2000 pixels a metre are enough. grain= on a.texture: 0 none, up to 3 stronger.

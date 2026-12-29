@@ -29,6 +29,8 @@ ACTS  All take seconds= hold=0 (s its last pose stays) power=1 stance= style= se
   c.walk(1.4, way="left", style="tired", stance="sword")  feet that way, face ahead
   On four legs: idle look hurt fall, strike("bite" | "claw"), strike("pounce", far=, high=), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff");
     walk() trots, and gallops above about 1.6 * sqrt(9.81 * leg) m/s
+    more: strike("butt" | "kick"), gesture("graze" | "rear" | "drum" (an ape's chest) | "hide" (a turtle in its shell)). An elephant ambles, a camel paces, a hare hops, a frog
+    leaps, a crocodile crawls, an ape goes on its knuckles; walk(gait="pace") says another: walk amble pace trot canter gallop hop leap crawl knuckle
 FACE  f.eyes()  before done(): eye bones, and all face shapes on a human(). Acts then blink, wince and look.
   All take start=, end=, much=1 (0 to 5), seed= (say: none)
   c.express("anger", fade=.25)  joy smile smirk sad anger fear surprise disgust pain effort doubt tired
