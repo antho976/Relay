@@ -497,7 +497,10 @@ static Why pushed(Work *w, const Makers *by, Mem *own, const Step *x) {
     }
     float far = 0.f;
     V3 at;
-    for (size_t i = 0; i < h.n; i++) far = mostf(far, fabsf(h.p[i]));
+    for (size_t i = 0; i < h.n; i++) {
+        if (!isfinite(h.p[i])) return solid_why(w->say, "the field gives something that is no number: what it is worked out from is too large");
+        far = mostf(far, fabsf(h.p[i]));
+    }
     // Every place within that far of the skin is looked at: a box of a metre pushed out by kilometres, for a field that was meant as a share, took minutes.
     const Box3 b = net_box(net);
     const float size = len(sub(b.hi, b.lo));
