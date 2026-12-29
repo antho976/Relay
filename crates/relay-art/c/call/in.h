@@ -138,7 +138,7 @@ Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS),
     call_on_offset(CALL_ARGS), call_on_remesh(CALL_ARGS), call_on_mend(CALL_ARGS), call_on_fit(CALL_ARGS), call_on_trim(CALL_ARGS), call_on_bounds(CALL_ARGS);
 extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           // body.c
 /// Clay (clay.c): `solid.clay()`, and what is done to a solid as to clay.
-Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS);
+Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS), call_on_swell(CALL_ARGS);
 /// What clay goes on from (form.c), and where a named place of it is.
 Val call_form(CALL_ARGS), call_on_place(CALL_ARGS);
 extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_PLACES[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;

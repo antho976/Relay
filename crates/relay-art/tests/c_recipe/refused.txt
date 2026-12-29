@@ -451,3 +451,11 @@ r.beast("dragon", beak=1) # beast() has no option `beak` || f.add(solid.cyl
 r.beast("dragon", feelers=1) # beast() has no option `feelers` || f.cap("head"
 put(a, (0, 0, 0), rotation=(0, 0, 90)) # put() has no option `rotation` || use `rot`
 room.things("worn", kind="casks") # things() `kind` is one of || use "barrel"
+solid.clay().ball((0, 0, 0), 1).swell([(.1, .02, [(0, 0, 1), (.2, 0, 1)]), (.1, .2, [(0, 0, 1)])]) # swell() line 2 is 0.1 wide to each side and 0.2 high
+solid.clay().ball((0, 0, 0), 1).swell([(0, 0, 1)]) # swell() takes [(wide, high, places), ..]
+solid.clay().ball((0, 0, 0), 1).draw([(.1, .02, [(0, 0, 1), (.2, 0, 1)], (0, .2, 1))]) # a step, one side of a line higher, is swell()
+solid.clay(seen="front").ball((0, 0), 1).swell([(.1, .02, [(0, 0), (.2, 0)], (0, .2, 1))]) # line 1 has places (x, y), and the place on its higher side has a depth: write both alike
+solid.clay(upright=True) # `upright` is of a picture
+solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1),)) # takes two places that are each other's mirror image
+solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places are the same
+solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle

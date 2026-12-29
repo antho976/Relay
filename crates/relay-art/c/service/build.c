@@ -62,6 +62,21 @@ static void painted(Mem *m, Tree *v, const DutyBody *b, const CheckRules *rules)
     if (l.n) jot_set(m, v, "texture_findings", check_findings(m, &l));
 }
 Tree *duty_figure_said(Duty *a, const DutyBody *b, const CheckRules *rules) { Tree *v = duty_measured(a, b); painted(a->m, v, b, rules); return v; }
+/// What the recipe itself was told of, under "warnings".
+void duty_warned(Mem *m, const RRecipe *r, Tree *v) {
+    if (r->warnings.n) {
+        Tree *l = jot_list(m);
+        for (size_t i = 0; i < r->warnings.n; i++) {
+            const RWarning *w = &r->warnings.p[i];
+            Tree *o = jot_object(m);
+            jot_set(m, o, "at", duty_span(m, &w->at));
+            jot_set(m, o, "message", jot_words(m, w->message));
+            jot_set(m, o, "fix", jot_words(m, w->fix));
+            jot_push(m, l, o);
+        }
+        jot_set(m, v, "warnings", l);
+    }
+}
 static Tree *build(Duty *a, const char *rel) {
     Mem *m = a->m;
     CheckConfig cfg;
@@ -164,18 +179,7 @@ static Tree *build(Duty *a, const char *rel) {
         if (r->falls.n) jot_set(m, v, "physics", physics);
         if (place->n) jot_set(m, v, "place", place);
     }
-    if (r->warnings.n) {
-        Tree *l = jot_list(m);
-        for (size_t i = 0; i < r->warnings.n; i++) {
-            const RWarning *w = &r->warnings.p[i];
-            Tree *o = jot_object(m);
-            jot_set(m, o, "at", duty_span(m, &w->at));
-            jot_set(m, o, "message", jot_words(m, w->message));
-            jot_set(m, o, "fix", jot_words(m, w->fix));
-            jot_push(m, l, o);
-        }
-        jot_set(m, v, "warnings", l);
-    }
+    duty_warned(m, r, v);
     if (r->printed.n) { Tree *l = jot_list(m); for (size_t i = 0; i < r->printed.n; i++) jot_push(m, l, jot_words(m, r->printed.p[i])); jot_set(m, v, "printed", l); }
     return v;
 }

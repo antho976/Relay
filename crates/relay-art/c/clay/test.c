@@ -2,11 +2,13 @@
 //   test made <n>    n made up clays, on one thread and on several: the same to the last bit, closed, its points on the distance asked for, marks
 //                    from 0 to 1; it prints a number of what came out, the same for every compiler
 //   test known       what is known beforehand: a ball's size, a limb's, a cut, a mirror image, a groove as deep as asked, a pull that goes where it was told
+//   test shaped 1    broad forms laid on: as high as asked, gone at their rim, a step whose higher side is the one named, a thin leaf whole; a bulge without a cone
 //   test fuzz <n>    the same with numbers that are none, endless, nothing or huge: made or refused with a reason
 //   test race <n>    n threads that each make clay at once
 //   test time        one with thirty thousand strokes, the processor time each part of it takes
 // run: made 24
 // run: known
+// run: shaped 1
 // run: fuzz 100
 // threads: race 3
 #include <pthread.h>
@@ -66,6 +68,7 @@ static ClayStep step(Luck *g, int kind) {
             if (next(g) % 2) { V3 p = spot(g, 0.1f), w = spot(g, 1.f); PUSH(g->mem, s.at, p); PUSH(g->mem, s.by, w); }
             if (next(g) % 3 == 0) s.where = &ANY_;
             break;
+        case 8: s.is = CLAY_SWELL; s.cast = next(g) % 2; s.taper = from(g, 0.f, 0.5f); s.wide.lo = s.wide.hi = from(g, 0.01f, 0.03f); s.high.lo = s.high.hi = from(g, -0.006f, 0.006f); for (uint32_t i = 0, n = 1 + next(g) % 4; i < n; i++) { V3 p = spot(g, 0.03f); PUSH(g->mem, s.at, p); } if (next(g) % 2) { V3 p = spot(g, 0.06f); PUSH(g->mem, s.more, p); } break;
         case 6: s.is = CLAY_SOFTEN; { V3 p = spot(g, 0.08f), r = among(g, (const float[3][2]){{0.02f, 0.05f}, {0.001f, 0.004f}, {0.f, 0.f}}); PUSH(g->mem, s.at, p); PUSH(g->mem, s.by, r); } break;
         default: s.is = CLAY_PULL; s.reach = next(g) % 2 ? from(g, 0.05f, 0.1f) : 0.f; for (int i = 0; i < 3; i++) { V3 p = spot(g, 0.1f), q = add(p, spot(g, 0.01f)); PUSH(g->mem, s.at, p); PUSH(g->mem, s.by, q); } break;
     }
@@ -79,7 +82,7 @@ static Clay made_up(Luck *g) {
     for (uint32_t i = 0, n = 2 + next(g) % 6; i < n; i++) {
         if (next(g) % 6 == 0 && !open) { PUSH(g->mem, c.steps, (ClayStep){.is = CLAY_OPEN}); open = true; ClayStep in = step(g, (int)(next(g) % 2)); in.how = CLAY_JOIN; PUSH(g->mem, c.steps, in); }
         else if (open && next(g) % 2) { ClayStep end = {.is = CLAY_CLOSE, .how = next(g) % 3 ? CLAY_JOIN : CLAY_CUT}; end.join = from(g, 0.f, 0.01f); PUSH(g->mem, c.steps, end); open = false; }
-        ClayStep s = step(g, (int)(next(g) % 8));
+        ClayStep s = step(g, (int)(next(g) % 9));
         PUSH(g->mem, c.steps, s);
     }
     if (open) PUSH(g->mem, c.steps, (ClayStep){.is = CLAY_CLOSE});
@@ -114,7 +117,7 @@ static uint64_t one(uint32_t seed, bool odd, bool twice) {
     Mesh a = {0}, b = {0};
     Why why = clay_made(&mem, &c, &by, &a);
     uint64_t h = why ? strlen(why) : told(&a);
-    if (why && !odd && strcmp(why, "nothing is left of it") && !strstr(why, "meets nothing") && !strstr(why, "find no skin")) stop(why, seed);
+    if (why && !odd && strcmp(why, "nothing is left of it") && !strstr(why, "meets nothing") && !strstr(why, "find no skin") && !strstr(why, "lies on the line") && !strstr(why, "off the form")) stop(why, seed);
     if (!why && !odd) sound(&mem, &a, seed);
     if (twice) { by.threads = 5; Why again = clay_made(&mem, &c, &by, &b); if (!why != !again || (!why && told(&b) != h)) stop("several threads made another", seed); }
     mem_close(&mem);
@@ -241,6 +244,120 @@ static void known(void) {
     near_("and that is still pulled", -reach_(&m, v3(-1.f, 0.f, 0.f)), -0.08f, 8e-4f);
     mem_close(&mem);
 }
+static ClayStep drawn_(Mem *mem, ClayIs is, float wide, float high, const float (*at)[2], int n) {
+    ClayStep s = {.is = is, .cast = true, .taper = 0.35f, .wide = {wide, wide}, .high = {high, high}};
+    plain(&s);
+    for (int i = 0; i < n; i++) PUSH(mem, s.at, v3(at[i][0], at[i][1], 0.f));
+    return s;
+}
+/// How far the skin stands out of a ball of 50 mm over the place (x, y).
+static float stands(const Mesh *m, float x, float y) {
+    float near = 1e9f, out = 0.f;
+    for (size_t i = 0; i < m->at.n; i++) { const V3 p = m->at.p[i]; const float d = hypotf(p.c[0] - x, p.c[1] - y); if (p.c[2] > 0.f && d < near) { near = d; out = len(p) - 0.05f; } }
+    return out;
+}
+static const char *refused_(Mem *mem, const Clay *c) { Makers by = {.threads = 2, .sculpt = &NEEDS}; Mesh m; Why why = clay_made(mem, c, &by, &m); return why ? why : "made"; }
+static void shaped(void) {
+    Mem mem;
+    mem_open(&mem);
+    Clay ball_ = {.fine = 0.0006f};
+    PUSH(&mem, ball_.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(0.05f, 0.05f, 0.05f)));
+    static const float ONE[1][2] = {{0.f, 0.f}}, LINE[3][2] = {{-0.02f, 0.f}, {0.f, 0.f}, {0.02f, 0.f}}, BACK[3][2] = {{0.02f, 0.f}, {0.f, 0.f}, {-0.02f, 0.f}};
+    // One place: a hill, or a hollow, as high as asked, all gone where it is said to be, and without a rim.
+    for (int up = 0; up < 2; up++) {
+        Clay c = {.fine = ball_.fine};
+        PUSH(&mem, c.steps, ball_.steps.p[0]);
+        const float high = up ? 0.004f : -0.004f;
+        PUSH(&mem, c.steps, drawn_(&mem, CLAY_SWELL, 0.02f, high, ONE, 1));
+        Mesh m = sure(&mem, &c);
+        near_("a hill's top", stands(&m, 0.f, 0.f), high, 2e-4f);
+        near_("beside it", stands(&m, 0.021f, 0.f), 0.f, 1e-4f);
+        if (turns(&mem, &m) > 4.f) stop("a hill has a rim", (int)turns(&mem, &m));
+    }
+    // Along places: high in the middle, run out at both ends.
+    Clay l = {.fine = ball_.fine};
+    PUSH(&mem, l.steps, ball_.steps.p[0]);
+    PUSH(&mem, l.steps, drawn_(&mem, CLAY_SWELL, 0.012f, 0.003f, LINE, 3));
+    Mesh m = sure(&mem, &l);
+    near_("a swelling's middle", stands(&m, 0.f, 0.f), 0.003f, 2e-4f);
+    if (!(stands(&m, 0.02f, 0.f) < 0.0015f)) stop("a swelling does not run out at its end", 0);
+    if (turns(&mem, &m) > 8.f) stop("a swelling is not smooth", (int)turns(&mem, &m));
+    // A step: the side that was named stands up, the other does not, whichever way the line is written.
+    for (int k = 0; k < 4; k++) {
+        const float side = k & 1 ? -1.f : 1.f;
+        Clay c = {.fine = ball_.fine};
+        PUSH(&mem, c.steps, ball_.steps.p[0]);
+        ClayStep s = drawn_(&mem, CLAY_SWELL, 0.016f, 0.003f, k & 2 ? BACK : LINE, 3);
+        PUSH(&mem, s.more, v3(0.f, side * 0.015f, 0.f));
+        PUSH(&mem, c.steps, s);
+        m = sure(&mem, &c);
+        float most_ = 0.f;
+        for (int i = 3; i < 12; i++) most_ = mostf(most_, stands(&m, 0.f, side * 0.001f * (float)i));
+        near_("a step", most_, 0.003f, 3.5e-4f);
+        if (!(stands(&m, 0.f, side * 0.006f) > 0.002f)) stop("a step's higher side is not higher", (uint32_t)k);
+        if (!(stands(&m, 0.f, side * -0.005f) < 1e-4f)) stop("a step's lower side is not lower", (uint32_t)k);
+    }
+    // A leaf 3 mm thick: a hollow of 2 mm goes in on the side it is drawn on, not through, and the other side stays.
+    Clay leaf = {.fine = 0.0005f};
+    PUSH(&mem, leaf.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(0.06f, 0.06f, 0.0015f)));
+    const float flat = -reach_(&(Mesh){.at = sure(&mem, &leaf).at}, v3(0.f, 0.f, -1.f));
+    PUSH(&mem, leaf.steps, drawn_(&mem, CLAY_SWELL, 0.02f, -0.002f, LINE, 3));
+    m = sure(&mem, &leaf);
+    near_("a leaf's other side", -reach_(&m, v3(0.f, 0.f, -1.f)), flat, 1e-4f);
+    float in = 1.f, under = 1e9f;
+    for (size_t i = 0; i < m.at.n; i++) if (hypotf(m.at.p[i].c[0], m.at.p[i].c[1]) < 0.001f) { if (m.at.p[i].c[2] > -0.0012f) in = leastf(in, m.at.p[i].c[2]); under = leastf(under, m.at.p[i].c[2]); }
+    if (!(in < 0.0002f) || !(under < -0.0013f)) stop("a leaf was cut through, or not at all", 0);
+    // A flap raised in its middle is a dome there, not a cone.
+    Clay ear = {.fine = 0.0006f};
+    ClayStep f = {.is = CLAY_FLAP, .thick = 0.006f};
+    plain(&f);
+    for (int i = 0; i < 10; i++) PUSH(&mem, f.at, v3(0.04f * cosf((float)i * TAU32 / 10.f), 0.04f * sinf((float)i * TAU32 / 10.f), 0.f));
+    PUSH(&mem, f.more, v3(0.f, 0.f, 0.012f));
+    PUSH(&mem, ear.steps, f);
+    m = sure(&mem, &ear);
+    float top = -1.f, by = -1.f;
+    for (size_t i = 0; i < m.at.n; i++) { const float d = hypotf(m.at.p[i].c[0], m.at.p[i].c[1]); if (d < 0.0008f) top = mostf(top, m.at.p[i].c[2]); if (fabsf(d - 0.004f) < 0.0004f) by = mostf(by, m.at.p[i].c[2]); }
+    near_("a bulge's top", top, 0.015f, 3e-4f);
+    if (!(top - by < 0.0004f)) stop("a bulge comes to a point", (int)((top - by) * 1e6f));
+    // One place drawn is a dot, and what lies far off all there is, or behind nothing, is told by its number.
+    Clay dot_ = {.fine = 0.0004f};
+    PUSH(&mem, dot_.steps, ball_.steps.p[0]);
+    PUSH(&mem, dot_.steps, drawn_(&mem, CLAY_LINE, 0.004f, 0.002f, ONE, 1));
+    m = sure(&mem, &dot_);
+    near_("a dot", stands(&m, 0.f, 0.f), 0.002f, 2e-4f);
+    static const float OFF[2][2] = {{0.3f, 0.f}, {0.32f, 0.f}};
+    for (int k = 0; k < 4; k++) {
+        Clay c = {.fine = 0.001f};
+        PUSH(&mem, c.steps, ball_.steps.p[0]);
+        ClayStep s = drawn_(&mem, k & 1 ? CLAY_SWELL : CLAY_LINE, 0.01f, 0.002f, OFF, 2);
+        s.cast = k & 2;
+        s.n = 7;
+        PUSH(&mem, c.steps, s);
+        const char *why = refused_(&mem, &c);
+        if (!strstr(why, " 7, from (0.300") || !strstr(why, k & 2 ? "meets nothing" : "off the form")) stop(why, (uint32_t)k);
+    }
+    // Pulled as it is seen, and its image in a mirror with it: both ends alike.
+    Clay two = {.fine = 0.001f};
+    PUSH(&mem, two.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(0.03f, 0.03f, 0.06f)));
+    ClayStep pull = {.is = CLAY_PULL, .cast = true, .boxed = true, .reach = 0.05f, .within = {v3(0.f, 0.f, 0.f), v3(0.f, 0.f, 1.f)}};
+    plain(&pull);
+    PUSH(&mem, pull.at, v3(0.01f, 0.f, 0.f)); PUSH(&mem, pull.by, v3(0.01f, 0.012f, 0.f)); PUSH(&mem, pull.more, v3(1.f, 0.f, 0.f));
+    PUSH(&mem, pull.at, v3(0.01f, 0.f, 0.f)); PUSH(&mem, pull.by, v3(0.01f, 0.012f, 0.f)); PUSH(&mem, pull.more, v3(2.f, 0.f, 0.f));
+    PUSH(&mem, two.steps, pull);
+    m = sure(&mem, &two);
+    float most_[2] = {0.f, 0.f};
+    for (size_t i = 0; i < m.at.n; i++) if (fabsf(m.at.p[i].c[2]) > 0.05f) { const int e = m.at.p[i].c[2] < 0.f; most_[e] = mostf(most_[e], m.at.p[i].c[1]); }
+    near_("what is pulled in a mirror", most_[1], most_[0], 5e-4f);
+    if (!(most_[0] > 0.02f)) stop("a pull seen on a picture moved nothing", (int)(most_[0] * 1e6f));
+    // Evened where it is seen: a dot there grows lower, on the skin in front and not at the depth it was written.
+    ClayStep even = {.is = CLAY_SOFTEN, .cast = true};
+    plain(&even);
+    PUSH(&mem, even.at, v3(0.f, 0.f, 0.f)); PUSH(&mem, even.by, v3(0.012f, 0.004f, 0.f)); PUSH(&mem, even.more, v3(1.f, 0.f, 0.f));
+    PUSH(&mem, dot_.steps, even);
+    m = sure(&mem, &dot_);
+    if (!(stands(&m, 0.f, 0.f) < 0.0012f)) stop("what was evened as it is seen stands as before", (int)(stands(&m, 0.f, 0.f) * 1e6f));
+    mem_close(&mem);
+}
 static double now(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static void timed(void) {
     Mem mem;
@@ -275,6 +392,7 @@ int main(int n, char **a) {
     const char *what = n > 1 ? a[1] : "made";
     uint32_t many = n > 2 ? (uint32_t)atoi(a[2]) : 10;
     if (!strcmp(what, "known")) { known(); puts("as known"); return 0; }
+    if (!strcmp(what, "shaped")) { shaped(); puts("as shaped"); return 0; }
     if (!strcmp(what, "time")) { timed(); return 0; }
     if (!strcmp(what, "race")) {
         pthread_t t[16]; uint32_t of[16];

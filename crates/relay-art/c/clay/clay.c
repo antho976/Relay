@@ -125,6 +125,7 @@ static Why flap(Works *w, Mem *own, const ClayStep *s) {
     ClayPiece q = {.is = PIECE_FLAP, .how = s->how, .k = s->join < 0.f ? s->thick * 0.8f : s->join, .mark = marked(w, s->mark), .c = AT(s->at, 0), .flap = l, .box = none_yet()};
     for (int k = 0; k < 3; k++) q.ways[k] = s->ways[k];
     l->thick = s->thick;
+    l->round = s->more.n > 0;
     D3s line = {0};
     double size = 0.;
     Reals deep = {0}, a = {0};
@@ -144,18 +145,18 @@ static Why flap(Works *w, Mem *own, const ClayStep *s) {
     SIZED(own, a, m * row);
     FILL(a, 0.);
     for (size_t i = 0; i < all; i++) {
-        for (size_t k = 0; k < all; k++) { double x = (double)(l->knots.p[i].c[0] - l->knots.p[k].c[0]) / size, y = (double)(l->knots.p[i].c[1] - l->knots.p[k].c[1]) / size; a.p[i * row + k] = sqrt(x * x + y * y) + (i == k ? -1e-5 : 0.); }
+        for (size_t k = 0; k < all; k++) { double x = (double)(l->knots.p[i].c[0] - l->knots.p[k].c[0]) / size, y = (double)(l->knots.p[i].c[1] - l->knots.p[k].c[1]) / size; a.p[i * row + k] = l->round ? (x * x + y * y) * sqrt(x * x + y * y) + (i == k ? 1e-7 : 0.) : sqrt(x * x + y * y) + (i == k ? -1e-5 : 0.); }
         const double on[3] = {1., (double)l->knots.p[i].c[0] / size, (double)l->knots.p[i].c[1] / size};
         for (size_t k = 0; k < 3; k++) { a.p[i * row + all + k] = on[k]; a.p[(all + k) * row + i] = on[k]; }
         a.p[i * row + m] = deep.p[i] / size;
     }
     if (!solved(a.p, m, 1)) return "a flap's outline has no inside: its places lie on one line";
-    for (size_t i = 0; i < all; i++) PUSH(w->mem, l->weight, (float)a.p[i * row + m]);
+    for (size_t i = 0; i < all; i++) PUSH(w->mem, l->weight, (float)(l->round ? a.p[i * row + m] / (size * size) : a.p[i * row + m]));
     l->plane[0] = (float)(a.p[all * row + m] * size);
     for (size_t k = 1; k < 3; k++) l->plane[k] = (float)a.p[(all + k) * row + m];
     for (size_t i = 0; i < l->line.n; i++) {
         float x = l->line.p[i].c[0], y = l->line.p[i].c[1], z = l->plane[0] + l->plane[1] * x + l->plane[2] * y;
-        for (size_t k = 0; k < all; k++) z += l->weight.p[k] * hypotf(x - l->knots.p[k].c[0], y - l->knots.p[k].c[1]);
+        for (size_t k = 0; k < all; k++) { float r = hypotf(x - l->knots.p[k].c[0], y - l->knots.p[k].c[1]); z += l->weight.p[k] * (l->round ? r * r * r : r); }
         over(&q.box, add(q.c, add(add(mul(q.ways[0], x), mul(q.ways[1], y)), mul(q.ways[2], z))), s->thick);
     }
     for (size_t i = 0; i < s->more.n; i++) over(&q.box, s->more.p[i], s->thick);
@@ -215,6 +216,27 @@ static V3 settled(const Works *w, Mem *own, ClayTolds *room, V3 *p, int times) {
     }
     return n;
 }
+/// Laid on the forms: seen along the picture's depth, or the nearest there is. False: nothing is behind it; `far`: how far off that was.
+static bool found(const Works *w, const ClayStep *s, float size, V3 *p, float *far) {
+    Hit hit;
+    Near near;
+    *far = 0.f;
+    if (s->cast) {
+        const V3 to = s->near ? unit(sub(s->eye, *p)) : s->ways[2];
+        V3 from = add(*p, mul(to, size * 2.f + fabsf(dot(sub(*p, bvh_box(&w->rough.tree).lo), to))));
+        if (!wide_ray(&w->rough.wide, from, mul(to, -1.f), size * 8.f, &hit)) return false;
+        *p = sub(from, mul(to, hit.t));
+    } else if (bvh_nearest(&w->rough.tree, *p, 1e9f, &near)) { *p = near.at; *far = near.d; }
+    return true;
+}
+static Why amiss(Works *w, const ClayStep *s, float far) {
+    const V3 p = s->at.p[0];
+    const char *which = s->n ? solid_why(w->say, " %u", s->n) : "";
+    const char *what = s->is == CLAY_LINE ? "draw() line" : "swell()";
+    Box3 b = bvh_box(&w->rough.tree);
+    if (far > 0.f) return solid_why(w->say, "%s%s, from (%.3f, %.3f, %.3f) m, lies %.3f m off the form, which goes from (%.3f, %.3f, %.3f) to (%.3f, %.3f, %.3f)", what, which, (double)p.c[0], (double)p.c[1], (double)p.c[2], (double)far, (double)b.lo.c[0], (double)b.lo.c[1], (double)b.lo.c[2], (double)b.hi.c[0], (double)b.hi.c[1], (double)b.hi.c[2]);
+    return solid_why(w->say, "%s%s, from (%.3f, %.3f, %.3f) m, meets nothing: seen that way the form is not behind it", what, which, (double)p.c[0], (double)p.c[1], (double)p.c[2]);
+}
 static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     Why bad = rough_of(w, first);
     if (bad) return bad;
@@ -248,17 +270,12 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
             p = lerp(p, l.p[at + 1].p, on);
             t = (far.p[at] + (far.p[at + 1] - far.p[at]) * on) / mostf(long_, 1e-12f);
         }
-        Hit hit;
-        Near near;
-        if (s->cast) {
-            const V3 to = s->near ? unit(sub(s->eye, p)) : s->ways[2];
-            V3 from = add(p, mul(to, size * 2.f + fabsf(dot(sub(p, bvh_box(&w->rough.tree).lo), to))));
-            if (!wide_ray(&w->rough.wide, from, mul(to, -1.f), size * 8.f, &hit)) { have = false; continue; }
-            p = sub(from, mul(to, hit.t));
-        } else if (bvh_nearest(&w->rough.tree, p, 1e9f, &near)) p = near.at;
+        float off;
+        if (!found(w, s, size, &p, &off)) { have = false; continue; }
+        if (off > size * 0.5f) return amiss(w, s, off);
         V3 up = settled(w, own, &room, &p, 4);
         // Its ends run out thin, and level: what falls off steeply there leaves a crescent.
-        float in = s->taper > 0.f ? withinf(leastf(t, 1.f - t) / s->taper, 0.f, 1.f) : 1.f, by = sqrtf(in * (2.f - in));
+        float in = s->taper > 0.f && l.n > 1 ? withinf(leastf(t, 1.f - t) / s->taper, 0.f, 1.f) : 1.f, by = sqrtf(in * (2.f - in));
         float wide_ = (s->wide.lo + (s->wide.hi - s->wide.lo) * t) * (0.4f + 0.6f * by), high = (s->high.lo + (s->high.hi - s->high.lo) * t) * in * in * (3.f - 2.f * in);
         // Two sides of a fold are not one line: where it jumps in depth it is broken off.
         if (have && len(sub(p, g.a)) > mostf(all / (float)n * 5.f, thin * 3.f)) have = false;
@@ -281,7 +298,85 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         o->sx[0] = p ? 0.5f * (o->rx[1] - p->rx[0]) : o->rx[1] - o->rx[0]; o->sx[1] = z ? 0.5f * (z->rx[1] - o->rx[0]) : o->rx[1] - o->rx[0];
         o->sy[0] = p ? 0.5f * (o->ry[1] - p->ry[0]) : 0.f; o->sy[1] = z ? 0.5f * (z->ry[1] - o->ry[0]) : 0.f;
     }
-    if (q.to == q.from) return solid_why(w->say, "a line drawn from (%.3f, %.3f, %.3f) meets nothing: seen that way the form is not behind it", (double)s->at.p[0].c[0], (double)s->at.p[0].c[1], (double)s->at.p[0].c[2]);
+    if (q.to == q.from) return amiss(w, s, 0.f);
+    put_in(w, q);
+    return NULL;
+}
+typedef struct { V3 p, up, side; float in; } Laid1;
+LIST(Laid1, Laids);
+/// What a place gives another so far off, 1 at none.
+static float gives(float d, float wide) { float k = mostf(1.f - d * d / (wide * wide), 0.f); return k * k * k; }
+static Why swell(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
+    Why bad = rough_of(w, first);
+    if (bad) return bad;
+    const float wide = s->wide.lo, high = s->high.lo, size = len(sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo));
+    V3s flat = {0};
+    for (size_t i = 0; i < s->at.n; i++) PUSH(own, flat, v3(1.f, 1.f, 0.f));
+    const Rounds l = rounds(own, &s->at, &flat, s->at.n < 3 ? 1 : PER_SPAN * 20);
+    float long_ = 0.f, go = 0.f;
+    for (size_t i = 1; i < l.n; i++) long_ += len(sub(l.p[i].p, l.p[i - 1].p));
+    const size_t n = long_ > 0.f ? (size_t)withinf(ceilf(long_ / mostf(wide * 0.2f, size * 0.002f)), 2.f, 2000.f) : 0;
+    Laids o = {0};
+    ClayTolds room = {0};
+    for (size_t i = 0, at = 0; i <= n; i++) {
+        Laid1 a = {.p = l.p[0].p, .in = 1.f};
+        if (n) {
+            const float t = (float)i / (float)n, want = t * long_;
+            while (at + 2 < l.n && go + len(sub(l.p[at + 1].p, l.p[at].p)) < want) { go += len(sub(l.p[at + 1].p, l.p[at].p)); at++; }
+            a.p = lerp(l.p[at].p, l.p[at + 1].p, withinf((want - go) / mostf(len(sub(l.p[at + 1].p, l.p[at].p)), 1e-12f), 0.f, 1.f));
+            if (s->taper > 0.f) { a.in = withinf(leastf(t, 1.f - t) / s->taper, 0.f, 1.f); a.in *= 2.f - a.in; }
+        }
+        float off;
+        if (!found(w, s, size, &a.p, &off)) continue;
+        if (off > size * 0.5f) return amiss(w, s, off);
+        a.up = settled(w, own, &room, &a.p, 4);
+        PUSH(own, o, a);
+    }
+    // Over a crease between two forms it goes on evenly, not down one side and up the other.
+    const float each = n ? long_ / (float)n : 0.f;
+    for (int times = 0; times < 3; times++) {
+        Laids was = {0};
+        SIZED(own, was, o.n);
+        copy(was.p, o.p, o.n * sizeof *o.p);
+        for (size_t i = 1; i + 1 < o.n; i++) {
+            const Laid1 *a = &was.p[i - 1], *b = &was.p[i], *c = &was.p[i + 1];
+            if (len(sub(a->p, b->p)) > each * 3.f || len(sub(c->p, b->p)) > each * 3.f) continue;
+            const V3 up = add(add(a->up, c->up), mul(b->up, 2.f));
+            if (len(up) > 1e-3f) o.p[i].up = unit(up);
+            if (times) continue;
+            o.p[i].p = add(mul(b->p, 0.5f), mul(add(a->p, c->p), 0.25f));
+            settled(w, own, &room, &o.p[i].p, 3);
+        }
+    }
+    float most_ = 0.f, vote = 0.f;
+    for (size_t i = 0; i < o.n; i++) {
+        float sum = 0.f;
+        for (size_t k = 0; k < o.n; k++) sum += o.p[k].in * gives(len(sub(o.p[i].p, o.p[k].p)), wide);
+        most_ = mostf(most_, sum);
+    }
+    if (!(most_ > 1e-6f)) return amiss(w, s, 0.f);
+    if (s->more.n) {
+        V3 to = s->more.p[0];
+        float off;
+        found(w, s, size, &to, &off);
+        for (size_t i = 0; i < o.n; i++) {
+            const V3 on = sub(o.p[i + 1 < o.n ? i + 1 : i].p, o.p[i ? i - 1 : 0].p), d = sub(to, o.p[i].p), across = sub(d, mul(o.p[i].up, dot(d, o.p[i].up)));
+            o.p[i].side = o.n > 1 ? cross(on, o.p[i].up) : across;
+            if (len(o.p[i].side) > 0.f) o.p[i].side = unit(o.p[i].side);
+            if (len(across) > 0.f) vote += dot(unit(across), o.p[i].side) / (float)o.n;
+        }
+        if (fabsf(vote) < 0.05f) return solid_why(w->say, "swell()%s%.0u: the place on its higher side, (%.3f, %.3f, %.3f) m, lies on the line itself: one well beside it", s->n ? " " : "", s->n, (double)to.c[0], (double)to.c[1], (double)to.c[2]);
+    }
+    ClayPiece q = {.is = PIECE_DAB, .soft = true, .step = s->more.n > 0, .r = v3(wide, 0.f, 0.f), .high = high, .k = (w->f.raised + fabsf(high)) * 2.f, .mark = marked(w, s->mark), .from = (uint32_t)w->f.segs.n, .box = none_yet()};
+    for (size_t i = 0; i < o.n; i++) {
+        const Laid1 *a = &o.p[i];
+        const V3 side = vote < 0.f ? mul(a->side, -1.f) : a->side;
+        PUSH(w->mem, w->f.segs, (ClaySeg){.a = a->p, .b = a->p, .x = {a->up, a->up}, .y = {side, side}, .rx = {wide, wide}, .ry = {a->in / most_, a->in / most_}});
+        over(&q.box, a->p, wide);
+    }
+    q.to = (uint32_t)w->f.segs.n;
+    w->f.raised = mostf(w->f.raised, fabsf(high));
+    w->f.soft = true;
     put_in(w, q);
     return NULL;
 }
@@ -481,15 +576,18 @@ static void pulling(void *of, size_t from, size_t to) {
 /// Where a pull that is seen on a picture takes hold: the skin that lies foremost there, or beside the form the nearest of its outline. It goes as far as
 /// was drawn, as deep as it was.
 typedef struct { const Net *n; const ClayStep *s; float near; V3s at, by; } Taken;
-static void taking(void *of, size_t from, size_t to) {
+static V3 mirrored(const ClayStep *s, V3 p) { return sub(p, mul(s->within.hi, 2.f * dot(sub(p, s->within.lo), s->within.hi))); }
+static void taking(void *of, size_t from, size_t to) {      // `by` is asked for a pull alone
     Taken *t = of;
     const ClayStep *s = t->s;
     for (size_t i = from; i < to; i++) {
-        V3 a = s->at.p[i], best = a;
+        const V3 at = s->at.p[i];
+        const bool other_ = s->cast && s->boxed && i < s->more.n && s->more.p[i].c[0] > 1.f;
+        V3 a = other_ ? mirrored(s, at) : at, best = at;
         if (s->cast && i < s->more.n && s->more.p[i].c[0] > 0.f) {
             float off = 1e30f, deep = -1e30f;
             for (size_t k = 0; k < t->n->p.n; k++) {
-                V3 d = sub(t->n->p.p[k], a);
+                V3 d = sub(other_ ? mirrored(s, t->n->p.p[k]) : t->n->p.p[k], a);
                 // From a lens near by a place farther back is seen nearer the middle: held against where the line of sight is at that depth.
                 if (s->near) { const V3 to = sub(a, s->eye); const float on = dot(to, s->ways[2]); if (fabsf(on) > 1e-9f) d = add(sub(d, mul(to, dot(d, s->ways[2]) / on)), mul(s->ways[2], dot(d, s->ways[2]))); }
                 float x = dot(d, s->ways[0]), y = dot(d, s->ways[1]), z = dot(d, s->ways[2]), r = mostf(sqrtf(x * x + y * y), t->near);
@@ -497,7 +595,7 @@ static void taking(void *of, size_t from, size_t to) {
             }
         }
         t->at.p[i] = best;
-        t->by.p[i] = add(best, sub(s->by.p[i], a));
+        if (t->by.n) t->by.p[i] = add(best, sub(s->by.p[i], at));
     }
 }
 static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
@@ -511,6 +609,12 @@ static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         float by = 0.f;
         for (size_t i = 0; i < s->by.n; i++) by = mostf(by, s->by.p[i].c[1]);
         m.a = &a;
+        Taken held = {.n = n, .s = s, .near = w->h * 1.5f};
+        SIZED(own, held.at, s->at.n);
+        share(s->at.n, 1, threads, taking, &held);
+        ClayStep there = *s;
+        there.at = held.at;
+        m.s = &there;
         SIZED(own, m.weight, n->p.n);
         share(n->p.n, 4096, threads, weighing, &m);
         int times = (int)withinf(ceilf(by * by / (w->h * w->h) * 1.7f), 1.f, 400.f);
@@ -522,12 +626,23 @@ static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     } else {
         size_t many = s->at.n, row = many + 4;
         Reals a = {0};
-        SIZED(own, a, (many + 1) * row);
-        FILL(a, 0.);
         Taken held = {.n = n, .s = s, .near = w->h * 1.5f};
         SIZED(own, held.at, many);
         SIZED(own, held.by, many);
         share(many, 1, threads, taking, &held);
+        // One and its image that take hold of one place on the middle are one.
+        if (s->cast && s->boxed) {
+            size_t left = 0;
+            for (size_t i = 0; i < many; i++) {
+                bool same = false;
+                for (size_t k = 0; k < left && s->more.p[i].c[0] > 1.f; k++) same |= len(sub(held.at.p[i], held.at.p[k])) < w->h;
+                if (!same) { held.at.p[left] = held.at.p[i]; held.by.p[left++] = held.by.p[i]; }
+            }
+            many = held.at.n = held.by.n = left;
+            row = many + 4;
+        }
+        SIZED(own, a, (many + 1) * row);
+        FILL(a, 0.);
         ClayStep there = *s;
         there.at = held.at;
         there.by = held.by;
@@ -574,6 +689,7 @@ static Why sane(const ClayStep *s) {
         case CLAY_STROKES: case CLAY_LOCKS: ok = ok && s->by.n == s->at.n && sized(s->wide.lo) && sized(s->wide.hi) && fits(s->high.lo) && fits(s->high.hi) && s->length.lo >= 0.f && fits(s->length.hi) && s->length.hi >= 0.f && fits(s->length.lo) && (s->is == CLAY_STROKES || (sized(s->high.lo) && sized(s->high.hi))); break;
         case CLAY_SOFTEN: ok = ok && s->at.n && s->by.n == s->at.n; for (size_t i = 0; ok && i < s->by.n; i++) ok = sized(s->by.p[i].c[0]) && s->by.p[i].c[1] >= 0.f; break;
         case CLAY_PULL: ok = ok && s->at.n && s->by.n == s->at.n; break;
+        case CLAY_SWELL: ok = ok && s->at.n && sized(s->wide.lo) && fits(s->high.lo); break;
         default: break;
     }
     return ok ? NULL : "clay is made of sizes above a ten thousandth of a millimetre and below 100 km";
@@ -590,6 +706,7 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
         Mem own;
         if ((bad = sane(s))) break;
         if (s->is >= CLAY_LINE && s->is <= CLAY_LOCKS) w.narrow = leastf(w.narrow, leastf(s->wide.lo, s->wide.hi));
+        if (s->is == CLAY_SWELL) w.narrow = leastf(w.narrow, s->wide.lo * 0.3f);
         if (by->go_on && !by->go_on(by->of)) { bad = SOLID_LEFT; break; }
         mem_open(&own);
         if (s->is != CLAY_SOFTEN && s->is != CLAY_PULL) thawed(&w);
@@ -616,6 +733,7 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
                 put_in(&w, (ClayPiece){.is = PIECE_CLOSE, .how = s->how, .k = mostf(s->join, 0.f), .mark = marked(&w, s->mark)});
                 break;
             case CLAY_LINE: bad = line(&w, &own, s, first); break;
+            case CLAY_SWELL: bad = swell(&w, &own, s, first); break;
             case CLAY_STROKES: case CLAY_LOCKS: bad = strokes(&w, &own, s, first); break;
             default: bad = moved(&w, &own, s, first); break;
         }

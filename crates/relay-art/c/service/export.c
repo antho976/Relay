@@ -562,6 +562,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     jot_set(m, v, "written", jot_whole(m, (int64_t)(out->n + x->bodies.n)));
     jot_set(m, v, "pictures", pictured->n ? pics : jot_null(m));
     jot_set(m, v, "assets", names);
+    duty_warned(m, r, v);
     if (lands) jot_set(m, v, "landscapes", lands);
     const Tree *scenes = list_of(manifest, "scenes"), *own_ = NULL;
     for (size_t i = 0; i < scenes->n && !own_; i++) { const Tree *q = jot_get(scenes->p[i].is, "recipe"); if (jot_none(q) || jot_is(q, rel)) own_ = scenes->p[i].is; }
