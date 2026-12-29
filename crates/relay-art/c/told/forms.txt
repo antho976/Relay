@@ -17,7 +17,7 @@ part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0
 
 Beasts: hound dog wolf fox cat panther lion bear boar pig rat horse cow goat deer dragon wyvern raptor. Bald: hair is strokes, tufts or
     topic hair. part="head". pose: stand; sit (paws, boar, pig, dragon), lie, walk (four legs)
-  bulk muscle age 0 to 1; legs neck head muzzle ears tail claws horns wings, 1 the usual; broad=.6 to 1.6 the muzzle's width; stop=0 to 1 the
+  bulk muscle age 0 to 1; legs neck head muzzle ears tail claws horns wings, about 1 the usual; broad=.6 to 1.6 the muzzle's width; stop=0 to 1 the
     step from brow to muzzle; hang=0 to 1 ears from upright to hanging; lips=0 to 1 how far they hang
   places, each side _l _r: eye nostril muzzle_side cheek lip ear ear_tip horn horn_tip neck ribs flank shoulder elbow wrist paw hip knee hock
     hindpaw (hoof, hindhoof) wing wing_wrist wing_tip; one: nose muzzle stop crown chin jaw nape throat withers back croup chest breast belly
