@@ -30,6 +30,8 @@ static inline V2 uv_at(const Face *f, const CrowdMet *m) {
 }
 /// One channel of what the mesh's colour says at a place.
 static inline float mark(const Face *f, const CrowdMet *m, int k) { return ((float)f->color[0].c[k] * (1.f - m->u - m->v) + (float)f->color[1].c[k] * m->u + (float)f->color[2].c[k] * m->v) / 255.f; }
+/// What a picture is multiplied by there: one of a crowd has its own colours in its points.
+static inline V3 dye(const Material *a, const Face *f, const CrowdMet *m) { return a->dyed ? v3(mark(f, m, 0), mark(f, m, 1), mark(f, m, 2)) : WHOLE; }
 
 /// A point moved off its surface, by as little as numbers can tell there (Wächter and Binder 2019).
 static V3 off(V3 p, V3 n) {
@@ -152,7 +154,7 @@ static bool lets_by(void *of, const CrowdMet *m) {
         float c = slant(w->s, m, w->d, w->when), once = surface_fresnel(c, a->ior);
         if (a->thin) once = 2.f * once / (1.f + once);
         V3 color = a->color;
-        if (a->color_map.of) { Read r; material_read(a, &w->s->tables->linear, uv_at(f, m), WHOLE, 1.5f, 0.f, FLT_MAX, &r); color = r.surface.color; }
+        if (a->color_map.of) { Read r; material_read(a, &w->s->tables->linear, uv_at(f, m), dye(a, f, m), 1.5f, 0.f, FLT_MAX, &r); color = r.surface.color; }
         for (int k = 0; k < 3; k++) lets.c[k] = (a->thin ? color.c[k] : sqrtf(color.c[k])) * (1.f - once) * a->glass;
         if (!a->thin) for (int k = 0; k < 3; k++) w->in.c[k] += a->absorb.c[k] * (c < 0.f ? -m->t : m->t);
     }
@@ -520,7 +522,7 @@ static void strip(const RenderScene *s, const CrowdMet *m, uint32_t kind, Sample
     Tri3 t = scene_corners_of(s, m, r->when), q = scene_ways_of(s, m, r->when);
     V2 uv = uv_at(f, m);
     Read read;
-    material_read(a, &s->tables->linear, uv, WHOLE, 1.5f, 0.f, FLT_MAX, &read);
+    material_read(a, &s->tables->linear, uv, dye(a, f, m), 1.5f, 0.f, FLT_MAX, &read);
     V3 down = unit(blend(&q, m)), across = NOUGHT, e = sub(t.p[1], t.p[0]), g = sub(t.p[2], t.p[0]);
     // The way across a triangle's picture, by its own ways.
     float a1 = f->uv[1].c[1] - f->uv[0].c[1], b1 = f->uv[2].c[1] - f->uv[0].c[1], det = (f->uv[1].c[0] - f->uv[0].c[0]) * b1 - (f->uv[2].c[0] - f->uv[0].c[0]) * a1;

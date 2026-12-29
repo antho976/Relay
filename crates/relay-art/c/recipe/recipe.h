@@ -13,7 +13,7 @@ typedef const Way *(*WayOf)(void);
 /// all; one that is only its first part.
 enum { AS_IS = 0, LOWER = 1, SNAKE = 2, TAG_OP = 4, UNTAGGED = 8, BARE = 16 };
 /// When a part is left out of JSON: never (0), always, when there is nothing in it (none, empty, 0, false), when it is 1.
-enum { OUT = 1, ANY = 2, NOT_1 = 3 };
+enum { OUT = 1, ANY = 2, NOT_1 = 3, NEWER = 4 };        // NEWER: as ANY, and {:?} leaves it out too where there is nothing in it: no key of what was said without it is another
 typedef enum { WAY_F64, WAY_F32, WAY_UINT, WAY_INT, WAY_BOOL, WAY_TEXT, WAY_JSON, WAY_JSON_MAP, WAY_XF,
     WAY_STRUCT, WAY_FIELDS, WAY_TUPLE, WAY_SPREAD, WAY_WRAP, WAY_ENUM, WAY_WORDS, WAY_LIST, WAY_ROW, WAY_BOX, WAY_MAY, WAY_OPT, WAY_MAP, WAY_LATER, WAY_KEYED, WAY_MADE } WayIs;
 typedef struct { const char *name; size_t at; WayOf of; uint32_t how; } WayPart;

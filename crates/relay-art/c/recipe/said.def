@@ -593,6 +593,12 @@ STRUCT(RSocket, "Socket",
     F(D3, rot, 0))
 MANY(RBoneRecipes, RBoneRecipe)
 MAY(RHumanRecipeMay, RHumanRecipe)
+// One of a crowd (`folk.crowd()`): which crowd, known by all that was said of it, and its place among them. What it is, is in c/folk/folk.h.
+KEYED(RFolkAll, "Folk")
+STRUCT(RFolkOne, "FolkOne",
+    F(RFolkAll, of, 0)
+    F(uint32_t, index, 0))
+MAY(RFolkOneMay, RFolkOne)
 MAY(RBeastRecipeMay, RBeastRecipe)
 MAY(RBirdRecipeMay, RBirdRecipe)
 MAY(RTwistRecipeMay, RTwistRecipe)
@@ -701,6 +707,8 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(RTextBlendSamplesList, blend, OUT)
     // The sets that `moves()` gave it, by name: the manifest's.
     F(RMoveSets, sets, OUT)
+    // It is one of a crowd: what it wears and is comes from there, not from the calls above.
+    F(RFolkOneMay, folk, NEWER)
     F(RDraft, draft, OUT)
     F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))

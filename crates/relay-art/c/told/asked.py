@@ -13,9 +13,9 @@ C = os.path.dirname(HERE)
 # Where a list of calls belongs: how a recipe writes them; a_..: of a value, whatever that is called there.
 WHOSE = {"call_SOLIDS": "solid", "call_MODELS": "solid", "call_PATHS": "path", "call_TEXS": "tex", "call_BODIES": "tex", "call_SUITS": "tex", "call_WORLDS": "world", "call_PLACES": "world",
     "call_ROOMS": "room", "call_CAVES": "cave", "call_FORGES": "forge", "call_FORGED": "forge", "forged_ARMS": "forge", "forged_GUNS": "forge", "call_ROBOTS": "forge", "call_INSECTS": "forge", "call_FISHES": "world", "call_CARRIED": "forge", "call_CLOTHS": "cloth", "call_SEWS": "cloth",
-    "call_PHYSICS": "physics", "call_FARS": "far", "call_ALONES": "", "call_START_FIGURE": "", "call_ASSETS": "a", "ON_FIGURE": "f", "ON_PLACE": "p", "call_ON_SOLID": "a_solid", "ON_CLIP": "a_clip", "ON_SIM": "a_sim", "ON_FIELD": "a_field",
+    "call_PHYSICS": "physics", "call_FARS": "far", "folk_CALLS": "folk", "call_ALONES": "", "call_START_FIGURE": "", "call_ASSETS": "a", "ON_FIGURE": "f", "ON_PLACE": "p", "call_ON_SOLID": "a_solid", "ON_CLIP": "a_clip", "ON_SIM": "a_sim", "ON_FIELD": "a_field",
     "ON_MAT": "a_material", "ON_KIT": "a_kit", "ON_PIECE": "a_piece", "ON_GOODS": "a_piece", "ON_CAVE": "a_cave", "ON_DUNGEON": "a_dungeon", "ON_SET": "a_set", "ON_PIECES": "k", "ON_XF": "an_xf", "ON_RNG": "an_rng"}
-SPACES = {"far", "cave", "solid", "path", "tex", "world", "room", "forge", "cloth", "physics", "vec", "math", "json"}
+SPACES = {"far", "cave", "solid", "path", "tex", "world", "room", "forge", "cloth", "physics", "folk", "vec", "math", "json"}
 ENGLISH = set("a at b by both of on to up low high long wide deep each every even fit fine half hold how into is just last left like line lines many mark more much name near new off one only open or out over part "
     "path same side size so stand still than that the them then thin this top turn under until wear what when where which with word words way ways as be do go in it no not all any end first from start "
     "cut set run rise fall sink lean bend face hand head foot body bed band border back front high kind ring light dark dry wet age old round flat gap share size step time times top point points".split())
@@ -47,7 +47,7 @@ def parts(t):
 TEXTS = re.compile(r'(\w+)(?:\[\w*\])+ = (?=\{)')
 class File:
     def __init__(self, path):
-        t = subprocess.run(["clang", "-std=gnu11", "-I.", "-isystem", "other/webp", "-E", "-P", "-w", path], cwd=C, capture_output=True, text=True)
+        t = subprocess.run(["clang", "-std=gnu11", "-I.", "-isystem", "other/webp", "-E", "-P", "-w", "--embed-dir=" + os.path.dirname(path), path], cwd=C, capture_output=True, text=True)
         if t.returncode: sys.exit(f"{path}: {t.stderr[:600]}")
         self.t = t = t.stdout; self.fns = {}; self.lists = {}; self.params = {}; self.natives = {}
         for m in re.finditer(r"^(?:static |const |inline )*[\w ]+?[ *](\w+)\(([^;{}]*)\) \{", t, re.M):
@@ -62,7 +62,7 @@ class File:
             self.natives[m[1]] = [parts(p[1:-1]) for p in ([("{" + body + "}")] if body.startswith('"') else parts(body)) if p.startswith("{")]
 USUAL = r'\b(?:real|count|flag|text|call_share|call_above|above|ranged|counted|read_|call_one_of|one_of|times|metric|from_0|within_0|call_axis|axis_of|side_of|more)\((?:s, )?(?:real\(|count\()?&?b, "(\w+)", ([-+.\w]+|"[^"]*")\s*[,)]'
 def calls():
-    files = {p: File(p) for p in sorted(glob.glob("call/*.c", root_dir=C)) + ["kit/calls.c", "make/cover.c"] if not p.endswith("test.c")}
+    files = {p: File(p) for p in sorted(glob.glob("call/*.c", root_dir=C)) + ["kit/calls.c", "make/cover.c", "folk/said.c"] if not p.endswith("test.c")}
     fns, lists, params = {}, {}, {}
     for f in files.values():
         for to, of in ((fns, f.fns), (lists, f.lists), (params, f.params)):

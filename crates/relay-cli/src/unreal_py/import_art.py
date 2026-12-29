@@ -550,10 +550,10 @@ def has(thing, key):
         return False
 
 
-def our_parent(way=""):
+def our_parent(way="", dyed=False):
     """M_Art, or the one of ours for what one graph cannot be: `way` is Sheer, Glass, Leaf, Skin, Coat, Cloth or Hair,
-    or one of art_grown.py's."""
-    path = PARENT + ("_" + way if way else "")
+    or one of art_grown.py's. `dyed`: many share its picture, and the points of each mesh say what colour it has there."""
+    path = PARENT + ("_" + way if way else "") + ("_Dyed" if dyed else "")
     folder, name = path.rsplit("/", 1)
     make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and way not in FARS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
@@ -622,6 +622,9 @@ def our_parent(way=""):
     color = picture("BaseColorMap", white, S.SAMPLERTYPE_COLOR, -700)
     tint = new(unreal.MaterialExpressionVectorParameter, -900, -450, parameter_name="Color", default_value=unreal.LinearColor(1, 1, 1, 1))
     face = product(color, "RGB", tint, "", -650)
+    if dyed:
+        # As light as it is said, with no sRGB: relay-art writes them so and the engine reads them so (art_fur.py's are the same).
+        face = product(face, "", new(unreal.MaterialExpressionVertexColor, -700, -800), "", -650)
     seen = product(color, "A", tint, "A", -450)
     if way == "Sheer":
         # Looked at from the side more of the cloth is in the way: what each of so many threads lets by, by all of them.
@@ -1090,7 +1093,7 @@ def instance(material, folder, body, path=None):
         parent = had.get_editor_property("parent") if kind(had) == "MaterialInstanceConstant" else None
         # One of ours goes with what the material is now; one somebody chose stays.
         if parent is None or package(parent).startswith(PARENT):
-            parent = our_parent((material.get("special") or {}).get("kind", ""))
+            parent = our_parent((material.get("special") or {}).get("kind", ""), bool(material.get("dyed")))
     named = fitting(parent)
     if named is not None:
         for name in sorted(set(maps) - set(named)):

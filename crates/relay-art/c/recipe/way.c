@@ -114,7 +114,7 @@ static void walk(Say *s, const Way *w, const void *of) {
             say(s, w->name);
             if (!w->n) break;
             say(s, w->is == WAY_STRUCT ? " { " : "{ ");
-            for (size_t i = 0; i < w->n; i++) { if (i) say(s, ", "); say_n(s, w->parts[i].name, name_long(w->parts[i].name)); say(s, ": "); walk(s, w->parts[i].of(), inside(of, w->parts[i].at)); }
+            for (size_t i = 0; i < w->n; i++) { if (w->parts[i].how == NEWER && recipe_nothing(w->parts[i].of(), inside(of, w->parts[i].at))) continue; if (i) say(s, ", "); say_n(s, w->parts[i].name, name_long(w->parts[i].name)); say(s, ": "); walk(s, w->parts[i].of(), inside(of, w->parts[i].at)); }
             say(s, " }"); break;
         case WAY_TUPLE: case WAY_SPREAD: case WAY_WRAP:
             say(s, w->name); say(s, "(");
@@ -190,7 +190,7 @@ static Text put_in(const char *name, uint32_t how, char to[64]) {
 static void fields(JsonOut *o, const Way *w, const void *of) {
     for (size_t i = 0; i < w->n; i++) {
         const WayPart *p = &w->parts[i]; const Way *in = p->of(); const void *at = inside(of, p->at);
-        if (p->how == OUT || (p->how == ANY && recipe_nothing(in, at)) || (p->how == NOT_1 && is_one(in, at))) continue;
+        if (p->how == OUT || ((p->how == ANY || p->how == NEWER) && recipe_nothing(in, at)) || (p->how == NOT_1 && is_one(in, at))) continue;
         json_key_n(o, p->name, name_long(p->name));
         recipe_json(o, in, at);
     }

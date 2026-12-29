@@ -441,7 +441,7 @@ static void light_pixel(const Shot *s, size_t i, float out[4]) {
     if (!m) { out[0] = out[1] = out[2] = 0.5f; return; }
     // What a figure was given no paint for is neither worn nor dirty; a painted one's own layer says wear and dirt, which its pictures already show;
     // a file with no colour on its corners has none to lay over its pictures.
-    if (m->tint && (s->b->painted || !s->color)) tint = v3(1.f, 1.f, 1.f);
+    if (m->tint && ((s->b->painted && !m->dyed) || !s->color)) tint = v3(1.f, 1.f, 1.f);
     else if (!(m->tint || m->wear.is || m->dirt.is)) tint = v3(0.f, 0.f, 0.f);
     Read r;
     material_read(m, &s->line, uv_at(s, t, c), tint, m->ior, 0.02f, FLT_MAX, &r);

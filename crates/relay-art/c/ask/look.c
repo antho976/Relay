@@ -5,6 +5,7 @@
 #undef P_KINDS
 double stuff_nap(double x);          // stuff/stuff.h, which has words that paint/sheet.h has too
 #include "small/small.h"
+#include "other/blake3/blake3.h"
 #include "src/webp/decode.h"
 #include <stdio.h>
 
@@ -148,7 +149,7 @@ void look_hex(V3 c, char out[8]) {
 }
 
 // ---- a file's
-void look_kit(LookKit *k, Mem *m, void *shelf, unsigned threads) { *k = (LookKit){.m = m, .shelf = shelf, .threads = threads}; fx_tiles(k->coats); }
+void look_kit(LookKit *k, Mem *m, void *shelf, unsigned threads) { size_t cap = 0; *k = (LookKit){.m = m, .shelf = shelf, .threads = threads}; k->seen = mem_grow(m, NULL, &cap, 1, sizeof *k->seen); *k->seen = (struct LookSeens){0}; fx_tiles(k->coats); }
 bool look_grain(const LookKit *k, const void *png, size_t n, float metres, float strength, GrainAt *out) {
     size_t cap = 0;
     struct { GrainLaid laid; FineGrain fine; } *own = mem_grow(k->m, NULL, &cap, 1, sizeof *own);
@@ -166,21 +167,26 @@ static V3 three(const Json *v, V3 or) {
 typedef struct { const Picture *is; } Unpacked;
 LIST(Unpacked, Unpackeds);
 typedef struct { const LookKit *k; const Look *look; Unpackeds had; Notes *notes; } Reading;
+/// Fifty of a crowd wear one picture, each with a file of his own: it is unpacked once. NULL, and a note: it is none.
+static const Picture *unpacked(Reading *r, const char *name, const LookImage *file) {
+    LookSeen new_ = {0}; blake3_hasher h; struct LookSeens *seen = r->k->seen; size_t cap = 0; const char *why;
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, file->p, file->n);
+    blake3_hasher_finalize(&h, new_.key, sizeof new_.key);
+    for (size_t i = 0; i < seen->n; i++) if (!memcmp(seen->p[i].key, new_.key, sizeof new_.key)) return seen->p[i].is;
+    Picture *p = mem_grow(r->k->m, NULL, &cap, 1, sizeof *p);
+    if (!look_picture(r->k->m, file->p, file->n, p, &why)) { PUSH(r->k->m, *r->notes, ask_say(r->k->m, "%s: %s; drawn without it", name, why)); return NULL; }
+    new_.is = p;
+    PUSH(r->k->m, *seen, new_);
+    return p;
+}
 static MatLaid laid(Reading *r, const char *name, const Json *t) {
     uint64_t i, at;
     if (!json_u64(json_get(t, "index"), &i)) return (MatLaid){0};
     const Json *tex = json_at(r->look->textures, i);
     if (!json_u64(json_get(tex, "source"), &at) && !json_u64(json_get(json_get(json_get(tex, "extensions"), "EXT_texture_webp"), "source"), &at)) return (MatLaid){0};
     if (at >= r->had.n) return (MatLaid){0};
-    if (!r->had.p[at].is) {
-        Picture *p = NULL;
-        size_t cap = 0;
-        const char *why;
-        p = mem_grow(r->k->m, NULL, &cap, 1, sizeof *p);
-        const LookImage *file = &AT(r->look->images, at);
-        if (!look_picture(r->k->m, file->p, file->n, p, &why)) { PUSH(r->k->m, *r->notes, ask_say(r->k->m, "%s: %s; drawn without it", name, why)); return (MatLaid){0}; }
-        r->had.p[at].is = p;
-    }
+    if (!r->had.p[at].is && !(r->had.p[at].is = unpacked(r, name, &AT(r->look->images, at)))) return (MatLaid){0};
     const Json *x = json_get(json_get(t, "extensions"), "KHR_texture_transform"), *by = json_get(x, "scale"), *to = json_get(x, "offset");
     float turn = num(json_get(x, "rotation"), 0.f), s = sinf(turn), c = cosf(turn);
     float wide_ = num(json_at(by, 0), 1.f), high = num(json_at(by, 1), 1.f);
@@ -220,13 +226,14 @@ static void with_life(const Json *l, Live *o) {
 static Material of_file(Reading *r, const char *name, const Json *m) {
     static const V3 ONE = {{1.f, 1.f, 1.f}}, DARK = {{0}};
     const Json *p = json_get(m, "pbrMetallicRoughness"), *x = json_get(m, "extensions"), *said = json_get(json_get(m, "extras"), "relay"), *base = json_get(p, "baseColorFactor"), *mode = json_get(m, "alphaMode");
-    bool pelt = json_get(said, "fur")->kind == JSON_OBJECT;
+    bool pelt = json_get(said, "fur")->kind == JSON_OBJECT, tinted = json_get(said, "tint")->kind == JSON_TRUE;
     double d;
     uint64_t on;
     Material o = material_plain();
     o.name = name;
     // What a recipe says a material is, is its colour: the vertices of a body hold wear and dirt.
-    o.tint = said->kind != JSON_OBJECT || pelt;
+    o.tint = said->kind != JSON_OBJECT || pelt || tinted;
+    o.dyed = tinted;
     o.color = three(base, ONE);
     o.alpha = num(json_at(base, 3), 1.f);
     o.color_map = laid(r, name, json_get(p, "baseColorTexture"));

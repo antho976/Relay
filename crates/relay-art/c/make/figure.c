@@ -7,6 +7,7 @@
 #include "make/forged.h"
 #include "fig/cloths.h"
 #include "fig/kept.h"
+#include "folk/ask.h"
 bool groom_hairy(const char *mat);                               // groom/in.h
 
 const struct HeadLore *skull_lore(Mem *m, unsigned threads);     // human/skull.h, whose names and all.h's do not go together
@@ -15,7 +16,7 @@ const void *beast_strew(const void *bodies, Mem *m, const RBeast *of, PeltRow ro
 const void *bird_plumes(Mem *m, const RBird *of, V3s at, Tris tris, unsigned threads);     // bird/plume.h, the same
 void bird_plume(const RBird *of, Text marks, const void *laid, V3s p, V3s n, const float (*still)[6], float px, PlumeSaid *out);
 const GrowthGround *fig_ground(const struct HeadLore *l);       // fig/people.c
-typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; } Ask;
+typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; FolkAsk folk; } Ask;
 
 static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lore = skull_lore(a->m, a->needs->tool->threads); return a->lore; }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {
@@ -187,11 +188,29 @@ static bool high(void *of, Mem *m, const char *name, const RTexture *t, const Fi
     for (size_t i = 0; i < all.n; i++) PUSH(m, *names, all.p[i]);
     return true;
 }
+// ---- one of a crowd (c/folk)
+static bool folk_piece(void *of, Mem *m, const RFigureRecipe *r, bool still, FigAll *out, const char **why) {
+    Ask *a = of; const FigWant want = {.still = still}; FigNotes unmade = {0}; MakeWrong wrong = {0};
+    if (make_figure_all(a->needs, m, r, &want, out, &unmade, &wrong)) return true;
+    *why = wrong.message;
+    return false;
+}
+static void folk_pictures(void *of, Mem *m, const char *material, const FolkSheet *sheet, size_t drawings, FigMaps *out) {
+    const Ask *a = of; static const PicIs is[3] = {PIC_COLOR, PIC_NORMAL, PIC_ORM}; Maps x = {.size = sheet->side, .said = {.size = sheet->side, .coverage = 1.f, .stretch = 1.f, .worst_stretch = 1.f, .px_per_m = sheet->px, .mean = roundf(sheet->mean * 1e3f) / 1e3f}, .material = material, .green = GREEN_UNREAL, .out = OUT_PNG};
+    for (int i = 0; i < 3; i++) PUSH(m, x.files, ((Pic){is[i], sheet->png[i]}));
+    taken(m, &x, out, a->needs->tool->threads);
+    out->p[out->n - 1].drawings = drawings;
+}
+static bool one_of_folk(void *of, Mem *m, const RFigureRecipe *r, struct Figure *out, struct Figure **lods, size_t *many, FigMaps *maps, const char **why) {
+    Ask *a = of; struct Figure *less; size_t n;
+    return folk_person(&a->folk, m, r, out, lods ? lods : &less, many ? many : &n, why) && (!maps || folk_maps(&a->folk, m, r, maps, why));
+}
 /// Who asks for figures, for as long as a recipe is made: its assets ask for bodies too, for what falls on them.
 struct MakeCloth { Ask a; FigPaint painting; FigShop shop; FigAsk with; };
 void make_cloths(MakeNeeds *needs, const CallStore *said) {
     struct MakeCloth *c = NEW(&needs->mem, struct MakeCloth, {.a = {.needs = needs, .assets = &said->recipe.assets, .figures = &said->recipe.figures, .lore = said->lore, .m = &needs->mem, .kit = needs->kit}});
     Ask *a = &c->a;
+    a->folk = (FolkAsk){.of = a, .threads = needs->tool->threads, .m = &needs->mem, .lore = lore, .piece = folk_piece, .maps = folk_pictures};
     a->kit.marked = marked;
     a->kit.pelt = beast_pelt;
     a->kit.strew = beast_strew;
@@ -200,7 +219,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     a->stuffs = stuff_ways(&a->kit);
     c->painting = (FigPaint){a, sized, paint, tones, tone, regions, svg, text, high};
     c->shop = (FigShop){a, built, linked};
-    c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .files = files, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop, .pictures = make_guise_maps, .shelf = needs->tool->shelf.dir ? &ON_SHELF : NULL};
+    c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .files = files, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop, .pictures = make_guise_maps, .shelf = needs->tool->shelf.dir ? &ON_SHELF : NULL, .folk = one_of_folk};
     c->with.cloths = fig_cloths(&c->with);
     needs->cloth = c;
     needs->said = said;
@@ -316,8 +335,9 @@ static void keep_named(void *of, const char *kind, Text name, bool (*fill)(Mem *
     mem_close(&own);
 }
 static const FigShelf ON_SHELF = {had, keep, had_said, keep_said, make_now, had_named, keep_named};
-typedef struct { const FigAll *all; const FigNotes *unmade; } Finished_;
-static bool all_fill(Mem *m, Bytes *to, const void *of) { const Finished_ *x = of; return fig_keep(m, to, x->all, x->unmade); }
+typedef struct { const FigAll *all; const FigNotes *unmade; bool folk; } Finished_;
+/// The pictures of a crowd are all of theirs: none of them is written down with a sheet of its own.
+static bool all_fill(Mem *m, Bytes *to, const void *of) { const Finished_ *x = of; FigAll all = *x->all; if (x->folk) all.maps = (FigMaps){0}; return fig_keep(m, to, &all, x->unmade); }
 /// A whole one that lies there. `unmade` stays as it was when none does.
 static bool lies(Mem *m, const Shelf *shelf, const ShelfKey *key, FigAll *out, FigNotes *unmade) {
     Mem own; Bytes there;
@@ -341,7 +361,8 @@ static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, co
     // Where any clip, or none, comes to the same as all of them, that is said beside the whole one.
     const uint8_t like = want->still ? FIG_STILL : FIG_ANY_CLIP;
     if (part && shelf_get(own, shelf, "alike", whole, &said) && said.n == 1 && said.p[0] & like) *key = *whole;
-    return lies(m, shelf, key, out, unmade);
+    const char *why;
+    return lies(m, shelf, key, out, unmade) && (!r->folk || folk_maps((FolkAsk *)&needs->cloth->a.folk, m, r, &out->maps, &why));
 }
 // ---- for a quick look
 static bool size_fill(Mem *m, Bytes *to, const void *of) { bytes_put(m, to, of, sizeof(uint32_t)); return true; }
@@ -399,7 +420,7 @@ bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const Fig
     else if (shelf->dir && (make_now() - begun) * 1e3 >= shelf->worth) {
         // With nothing left out it is the whole one, whatever was asked for.
         if (!left.n) key = whole;
-        const Finished_ is = {out, &left}; uint8_t alike = (uint8_t)out->alike;
+        const Finished_ is = {out, &left, r->folk != NULL}; uint8_t alike = (uint8_t)out->alike;
         shelved(&own, shelf, "figure", &key, all_fill, &is);
         if (!left.n && alike) shelf_put(shelf, "alike", &whole, &(Bytes){&alike, 1, 1});
     }

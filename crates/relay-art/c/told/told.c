@@ -168,6 +168,9 @@ static const char effects_[] = {
 static const char small_[] = {
 #embed "small.txt"
 };
+static const char crowds_[] = {
+#embed "crowds.txt"
+};
 static const char perf_[] = {
 #embed "perf.txt"
 };
@@ -226,6 +229,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"rooms", {rooms_, sizeof rooms_}}, {"room", {rooms_, sizeof rooms_}}, {"furniture", {rooms_, sizeof rooms_}}, {"chair", {rooms_, sizeof rooms_}}, {"table", {rooms_, sizeof rooms_}}, {"interior", {rooms_, sizeof rooms_}},
     {"goods", {goods_, sizeof goods_}}, {"food", {goods_, sizeof goods_}}, {"shop", {goods_, sizeof goods_}}, {"labels", {goods_, sizeof goods_}},
     {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},
+    {"crowds", {crowds_, sizeof crowds_}}, {"crowd", {crowds_, sizeof crowds_}}, {"folk", {crowds_, sizeof crowds_}}, {"army", {crowds_, sizeof crowds_}},
     {"layout", {layout_, sizeof layout_}},
     {"render", {render_, sizeof render_}},
     {"review", {review_, sizeof review_}},

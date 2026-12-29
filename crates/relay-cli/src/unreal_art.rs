@@ -460,6 +460,8 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             "pictures": {"color": color, "normal": normal, "orm": orm, "glow": glow}, "dark": ao.is_some() && ao == orm,
             "two_sided": material["doubleSided"] == true, "alpha": material["alphaMode"].as_str().unwrap_or("OPAQUE"), "cutoff": number(&material["alphaCutoff"], 0.5),
         });
+        // One picture for a whole crowd: the points of each say what colour it is there.
+        if material["extras"]["relay"]["tint"] == true { one["dyed"] = json!(true); }
         // Nothing of it moves where its own marks say so of every point, or say nothing.
         let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
         let pictured = material["extras"]["relay"]["leaf"] == true;

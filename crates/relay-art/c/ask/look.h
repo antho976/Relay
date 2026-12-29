@@ -22,7 +22,8 @@ void look_hex(V3 c, char out[8]);                        // a colour of light as
 
 /// Materials and pictures as the file has them. `materials` and `textures`: lists of its JSON, or null.
 typedef struct { const Json *materials, *textures; LookImages images; } Look;
-typedef struct { Mem *m; void *shelf; uint64_t coats[4]; unsigned threads; } LookKit;        // `shelf`: a GrainShelf; `coats`: fx_tiles
+typedef struct { uint8_t key[32]; const Picture *is; } LookSeen;
+typedef struct { Mem *m; void *shelf; uint64_t coats[4]; unsigned threads; struct LookSeens { LookSeen *p; size_t n, cap; } *seen; } LookKit;        // `shelf`: a GrainShelf; `coats`: fx_tiles; `seen`: the pictures unpacked so far
 void look_kit(LookKit *k, Mem *m, void *shelf, unsigned threads);
 /// Its materials by the names there are; what could not be read is a note.
 LookMats look_of(const LookKit *k, const Look *look, const char *const *names, size_t n, Notes *notes);

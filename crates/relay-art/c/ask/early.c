@@ -16,8 +16,8 @@ static bool has(const DrawNames *l, const char *n) { for (size_t i = 0; i < l->n
 static void once(Mem *m, DrawNames *l, const char *n) { if (!has(l, n)) PUSH(m, *l, n); }
 static const RFigureRecipe *figure_of(const RRecipe *r, const char *name) { for (size_t i = 0; i < r->figures.n; i++) if (recipe_is(r->figures.p[i].name, name)) return &r->figures.p[i]; return NULL; }
 static bool ends(const char *s, const char *end) { size_t n = strlen(s), k = strlen(end); return n >= k && !memcmp(s + n - k, end, k); }
-/// Whether no file brings clips of its own.
-static bool told(const RFigureRecipe *f) { return !f->base && !f->sim && !f->stage; }
+/// Whether no file brings clips of its own, and it is none of a crowd (c/folk), who all walk and stand.
+static bool told(const RFigureRecipe *f) { return !f->base && !f->sim && !f->stage && !f->folk; }
 
 bool ask_early(Mem *m, Star *s, const RRecipe *r, const char *rel, const ThingAsk *const *things, size_t n, const Ask *ask, const char **why) {
     Told t = {m, s, why};
