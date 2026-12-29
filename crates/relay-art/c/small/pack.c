@@ -213,7 +213,7 @@ void slim_turn(const float q[4], int bits, int16_t out[4]) {
     for (int k = 1; k < 4; k++) if (fabsf(q[k]) > fabsf(q[which])) which = k;
     const float all = (float)((1 << (bits - 1)) - 1), by = sqrtf(2.f) * all * (q[which] < 0.f ? -1.f : 1.f);
     for (int k = 0; k < 3; k++) out[k] = (int16_t)lrintf(withinf(q[(which + 1 + k) & 3] * by, -all, all));
-    out[3] = (int16_t)(((1 << (bits - 1)) - 1 & ~3) | which);
+    out[3] = (int16_t)((((1 << (bits - 1)) - 1) & ~3) | which);
 }
 /// Numbers as whole ones of one size, `bits` for the largest of them, each with that size told in its top byte.
 void slim_even(const float *p, size_t n, int bits, uint32_t *out) {

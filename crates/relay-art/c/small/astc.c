@@ -334,7 +334,7 @@ static void try_form(const Px *p, const Form *f, const uint8_t *part, int parts,
     float e[4][2][4];
     memcpy(e, line, sizeof e);
     for (int again = 0; again < 2; again++) {
-        float want[2][64], put_[2][64], is[2][64];
+        float want[2][64], put_[2][64], is[2][64] = {{0.f}};
         // How far along its line each pixel lies.
         for (int l = 0; l < each; l++) {
             for (int i = 0; i < p->n; i++) {

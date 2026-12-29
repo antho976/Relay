@@ -34,6 +34,7 @@ void slim_code(Mem *m, Ids often, unsigned most, SlimCode *out) {
     memset(out->len.p, 0, often.n);
     for (size_t i = 0; i < often.n; i++) if (often.p[i]) PUSH(&own, by, ((Rare){often.p[i], (uint32_t)i}));
     if (!by.n && often.n) PUSH(&own, by, ((Rare){1, 0}));
+    if (!by.n) { mem_close(&own); return; }
     qsort(by.p, by.n, sizeof *by.p, by_often);
     const size_t n = by.n;
     if (n == 1) out->len.p[by.p[0].what] = 1;

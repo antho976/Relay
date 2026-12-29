@@ -104,7 +104,7 @@ Val call_marked(Star *s, const Val *a) {
         if (m.above && as.lies == DECAL_WALL && !BAD) star_fail(s, "%q goes on a wall: at=(x, y, z), or way= which way it is thrown from there", m.sheet);
     }
     if (has(&b, "way")) {
-        m.way = (RD3Opt){true, three(&b, "way", (D3){0})};
+        m.way = (RD3Opt){true, three(&b, "way", d3(0., 0., 0.))};
         if (!BAD && !(dlen(m.way.v) > 1e-9)) star_fail(s, "%s is a direction, (0, 1, 0), and this has no length", call_what(&b, "way"));
         if (many && !at) star_fail(s, "%s goes with at= or along=", call_what(&b, "way"));
         m.above = false;
