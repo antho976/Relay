@@ -272,7 +272,7 @@ void wain_carriage(Craft *b) {
     shell_rod(craft_on(b, "shafts", WOOD), d3(-0.43, front - 0.62, 0.725), d3(0.43, front - 0.62, 0.725), 0.026, 12);
     shell_rod(craft_on(b, "shafts", WOOD), d3(-0.33, front - 0.69, 0.735), d3(0.33, front - 0.69, 0.735), 0.019, 12);
     FOR(double, s, -0.30, 0., 0.30) shell_rod(craft_on(b, "shafts", BRASS), d3(s - 0.018, front - 0.69, 0.735), d3(s + 0.018, front - 0.69, 0.735), 0.024, 12);
-    craft_point(b, "horse", "shafts", d3(0., front - 2.2, 0.), d3(0., 0., 0.));
+    craft_point(b, "horse", "shafts", d3(0., front - 1.88, 0.), d3(0., 0., 0.));
 }
 
 // ---- the cart

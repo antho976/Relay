@@ -109,7 +109,7 @@ void rail_bogie(Craft *b, const char *name, const char *parent, double y, double
             leaves(half, g, d3(x + 0.05, y + s, r + 0.235), 0.40, 6);
             FOR(double, d, -0.38, 0.38) { bow_rod(half, g, STEEL, d3(x + 0.05, y + s + d, r + 0.04), d3(x + 0.05, y + s + d, r + 0.17), 0.013); bow_box(half, g, STEEL, d3(x - 0.01, y + s + d - 0.03, r + 0.09), d3(x + 0.08, y + s + d + 0.03, r + 0.125), 0.006); }
         }
-        bow_box(half, g, STEEL, d3(x - 0.03, y - h - 0.16, r - 0.185), d3(x + 0.01, y + h + 0.16, r - 0.155), 0.006);
+        bow_box(half, g, STEEL, d3(x - 0.03, y - h - 0.16, r - 0.185), d3(x + 0.01, y + h + 0.16, r - 0.155), 0.);
         bow_box(half, g, STEEL, d3(0., y - 0.22, r + 0.02), d3(x - 0.02, y + 0.22, r + 0.26), 0.02);
         FOR(double, s, -1., 1.) bow_box(half, g, STEEL, d3(0., y + s * (h + 0.40) - 0.03, r + 0.12), d3(x - 0.02, y + s * (h + 0.40) + 0.03, r + 0.27), 0.01);
         FOR(double, s, -1., 1.) shell_block(craft_on(half, g, STEEL), stand_turn(stand_at(d3(w.gauge / 2. + 0.03, y + s * (h - r - 0.045), r - 0.02)), 0, s * -4.), d3(-0.045, -0.025, -0.15), d3(0.045, 0.025, 0.15), 0.012);

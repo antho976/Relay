@@ -568,12 +568,12 @@ CALL(forge_rails) {
     if (BAD || !laid(&b, &line, way)) return WRONG_;
     // A stretch of a longer line, laid again through places of it so near each other that it lies on the same one: its pieces meet without a kink.
     Val piece = got(&b, "part");
-    if (piece.kind != V_NONE) {
+    if (given(piece) && piece.kind != V_NONE) {
         D2 of = vec2(s, piece, call_what(&b, "part"));
         if (BAD) return WRONG_;
         double from = of.c[0], to = of.c[1];
         if (!(to - from >= 1.) || (!way->round && !(from >= 0. && to <= way->all + 0.01))) STOP("%s is (from, to), metres along the path, 1 apart at least and within 0 to %g, not (%g, %g)", call_what(&b, "part"), round(way->all * 100.) / 100., from, to);
-        size_t n = place(within(ceil((to - from) / 0.5), 3., RAILWAY_PLACES - 1.));
+        size_t n = place(within(ceil((to - from) / 0.5), 3., (double)(RAILWAY_PLACES - 1)));
         line.n = 0;
         for (size_t i = 0; i <= n; i++) ADD(line, railway_at(way, from + (to - from) * (double)i / (double)n));
         if (!railway_laid(line.p, line.n, way)) STOP("%s is no stretch of rails", call_what(&b, "part"));

@@ -18,6 +18,7 @@ struct Craft {
     VehiclePoints points;
     double coarse;        // how coarse it is made: 1 as it is meant, 2 with points twice as far apart
     double share;         // which share of its triangles is kept in the end
+    bool rolls;           // of the later kinds, whose plain boxes are never thinned (wreck_boxes)
     bool torn;            // a wreck of what rolls: its sheets have holes and linings, which thinning may turn over (wreck_sound)
 };
 

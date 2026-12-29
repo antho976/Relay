@@ -25,7 +25,7 @@ static const VehicleKind KINDS[] = {
     {"railcar", {"train car", "middle car"}},
     {"minecart", {"mine cart", "mine wagon"}},
 };
-enum { MANY = sizeof KINDS / sizeof *KINDS };
+enum { MANY = sizeof KINDS / sizeof *KINDS, OLD = 9 };      // the first 9 are thinned as they always were
 /// How many triangles each has as it is meant, and what draws it.
 static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole},
     {170000, tank_whole}, {110000, digger_whole}, {69000, tractor_whole}, {174000, bus_whole}, {34000, cycle_bicycle}, {54000, wain_carriage}, {16000, wain_cart}, {113000, steam_engine}, {117000, wagon_coach}, {71000, wagon_goods}, {176000, train_front},
@@ -53,6 +53,7 @@ Craft *vehicle_drawn(Mem *mem, Text kind, double coarse) {
     size_t cap = 0, i = find(kind);
     Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
     *b = craft_new(mem, coarse);
+    b->rolls = i >= OLD && i < MANY;
     HOW[i < MANY ? i : 0].draw(b);
     return b;
 }
@@ -97,9 +98,17 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
     // Little things keep all they have: there is nothing in them to spare.
     double share = craft_share_of(b, p->of);
     if (share <= 0.97 && n >= 40) {
-        size_t want = place((double)n * share);
-        Mesh thin;
+        size_t want = place((double)n * share), whole = 0;
+        Mesh thin, plain = {0};
+        // A plain box has nothing to spare either: with a face less it is a wedge, which one sees into.
+        if (b->rolls) {
+            Flags boxes = wreck_boxes(mem, out), rest = {0};
+            EACH(uint8_t, is, boxes) { PUSH(mem, rest, !is); whole += is; }
+            if (whole && (double)(want > whole ? want - whole : 0) > 0.3 * (double)(n - whole)) { plain = mesh_keep(mem, out, boxes); *out = mesh_keep(mem, out, rest); want -= whole; }
+            else whole = 0;
+        }
         if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) *out = thin;
+        if (whole) mesh_add(mem, out, &plain);
     }
     if (b->torn) *out = wreck_sound(mem, out);
     // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a

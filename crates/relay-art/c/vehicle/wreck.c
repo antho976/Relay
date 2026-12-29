@@ -501,6 +501,24 @@ void wreck_of(Craft *b, const char *kind, uint64_t seed) {
     backs(b, rolls ? 16 : 10, rolls);
 }
 
+static uint32_t root(Ids of, uint32_t i) { while (AT(of, i) != i) i = AT(of, i) = AT(of, AT(of, i)); return i; }
+Flags wreck_boxes(Mem *mem, const Mesh *m) {
+    Mem own;
+    mem_open(&own);
+    D3s at = {0};
+    EACH(V3, p, m->at) PUSH(&own, at, d3((double)p.c[0], (double)p.c[1], (double)p.c[2]));
+    Ids corner = places(&own, &at, 2e5), of = {0}, many = {0};
+    for (size_t i = 0; i < at.n; i++) { PUSH(&own, of, (uint32_t)i); PUSH(&own, many, 0); }
+    const size_t n = faces_of(m);
+    #define PIECE(f, k) AT(corner, AT(m->corners, AT(m->from, f) + (k)))
+    for (size_t f = 0; f < n; f++) for (uint32_t k = 1; k < 3; k++) { uint32_t a = root(of, PIECE(f, 0)), b = root(of, PIECE(f, k)); AT(of, a) = b; }
+    for (size_t f = 0; f < n; f++) AT(many, root(of, PIECE(f, 0)))++;
+    Flags is = {0};
+    for (size_t f = 0; f < n; f++) PUSH(mem, is, AT(many, root(of, PIECE(f, 0))) <= 12);
+    #undef PIECE
+    mem_close(&own);
+    return is;
+}
 /// Torn sheet that is thinned lies turned over on itself here and there: of two faces that go along their edge the same way, the later is left out.
 Mesh wreck_sound(Mem *mem, const Mesh *m) {
     Mem own;

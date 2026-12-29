@@ -155,6 +155,21 @@ static void one_side(Mem *m) {
         EACH(PartAt, p, b->parts) { size_t n = turned_over(m, &p->s); if (n) WRONG("%s: %zu edges of %s on %s have faces turned over", ROLLS[i], n, craft_stuff(p->of), p->bone); }
     }
 }
+/// Plain boxes are not thinned with the rest: with a face less one sees into them, and an export is refused.
+static void boxes_whole(Mem *m) {
+    RVehicleSpec s = {.kind = recipe_words("train"), .tris = 100000, .look = {.state = VEHICLE_STATE_CLEAN, .pixels = 1024}};
+    Craft *b = vehicle_built(m, &s);
+    size_t before = 0, after = 0;
+    for (size_t i = 0; i < vehicle_parts(b); i++) {
+        Mesh whole = shell_mesh(m, &AT(b->parts, i)->s), thin = {0};
+        if (vehicle_mesh(m, b, i, halved, m, &thin)) continue;
+        if (faces_of(&thin) == faces_of(&whole)) continue;
+        Flags a = wreck_boxes(m, &whole), c = wreck_boxes(m, &thin);
+        EACH(uint8_t, is, a) before += is;
+        EACH(uint8_t, is, c) after += is;
+    }
+    if (before < 1000 || after < before) WRONG("train: %zu triangles of plain boxes, %zu once it is thinned", before, after);
+}
 /// A figure's bones and points are one list of names.
 static void named_once(Mem *m) {
     size_t n;
@@ -180,6 +195,7 @@ static void rolls(void) {
     mem_open(m);
     named_once(m);
     one_side(m);
+    boxes_whole(m);
     steam_joined(m);
     digger_joined(m);
     tracks_run(m, "tank", 0.16);

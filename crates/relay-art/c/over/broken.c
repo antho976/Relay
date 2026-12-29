@@ -170,6 +170,10 @@ static BrokenPicture picture_of(Mem *m, Tris tris, V3s at, size_t view, float px
         const uint32_t name = (uint32_t)(n + 1) * 2 + (area < 0.f);
         const V3 by_u = v3(c[1] - a[1], c[0] - a[0], 0.f), by_v = v3(b[0] - a[0], b[1] - a[1], 0.f);
         const float zu = b[2] - a[2], zv = c[2] - a[2];
+        // A back that begins at an edge upright in the picture lies as near as the front beside it, all along a column of pixels: the front has
+        // them, and goes a thousandth past its own edge. Of what is large, whose pixels are wider than its bars; a body's own are fine enough.
+        const bool large = px > 0.006f;
+        const float az = large && area < 0.f ? a[2] - 0.02f * px : a[2], low_ = large && area > 0.f ? -1e-3f : 0.f, high_ = 1.f - low_;
         for (size_t y = (size_t)from[1]; y < (size_t)to[1]; y++) {
             const float sy = (float)y + 0.5f, up_u = (sy - a[1]) * by_u.c[1], up_v = by_v.c[0] * (sy - a[1]);
             // Eight pixels side by side while the row has so many.
@@ -177,8 +181,8 @@ static BrokenPicture picture_of(Mem *m, Tris tris, V3s at, size_t view, float px
             for (; x < (size_t)to[0] && x + LANES <= w; x += LANES) {
                 const F8 sx = (F8){0.f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f} + (float)x + 0.5f;
                 const F8 u = ((sx - a[0]) * by_u.c[0] - up_u) * one, v = (up_v - by_v.c[1] * (sx - a[0])) * one;
-                U8 in = ~((U8)(u < 0.f) | (U8)(v < 0.f) | (U8)(u + v > 1.f)) & (U8)((U8){0, 1, 2, 3, 4, 5, 6, 7} < (uint32_t)(to[0] - (int32_t)x));
-                const F8 z = a[2] + zu * u + zv * v;
+                U8 in = ~((U8)(u < low_) | (U8)(v < low_) | (U8)(u + v > high_)) & (U8)((U8){0, 1, 2, 3, 4, 5, 6, 7} < (uint32_t)(to[0] - (int32_t)x));
+                const F8 z = az + zu * u + zv * v;
                 float *zs = SPAN(out.z, y * w + x, LANES);
                 uint32_t *ids = SPAN(out.id, y * w + x, LANES);
                 F8 had;
@@ -193,8 +197,8 @@ static BrokenPicture picture_of(Mem *m, Tris tris, V3s at, size_t view, float px
             }
             for (; x < (size_t)to[0]; x++) {
                 const float sx = (float)x + 0.5f, u = ((sx - a[0]) * by_u.c[0] - up_u) * one, v = (up_v - by_v.c[1] * (sx - a[0])) * one;
-                if (u < 0.f || v < 0.f || u + v > 1.f) continue;
-                const float z = a[2] + zu * u + zv * v;
+                if (u < low_ || v < low_ || u + v > high_) continue;
+                const float z = az + zu * u + zv * v;
                 const size_t i = y * w + x;
                 if (z > AT(out.z, i)) { out.z.p[i] = z; AT(out.id, i) = name; }
             }

@@ -1,10 +1,12 @@
 // What lies over a body, by itself for the checkers, on bodies of dressed.h:
 //   test bodies <n>   n bodies with garments, a plate and hair, sound and spoilt        test shared   the same from many threads at once
 //   test into          a hollow ball the size of a head with a slot, with a few faces turned round, and with a slit: what is told, how large, what stops
+//   test upright       many closed bars of a large thing, whose upright edges fall on the pixels' middles: no back is seen of any
 //   test hid           a hole under a coat: whose hide= made it
 // run: bodies 12
 // run: into
 // run: hid
+// run: upright
 // threads: shared
 #include "over/dressed.h"
 #include "over/over.h"
@@ -207,7 +209,45 @@ static bool button(void) {
     mem_close(&m);
     return good;
 }
+/// A bar that is closed has no back to be seen, however its edges fall on the pixels.
+static bool upright(void) {
+    size_t backs = 0, all = 0, worst = 0;
+    for (uint32_t seed = 0; seed < 200; seed++) {
+        Mem m;
+        mem_open(&m);
+        Trial own = {.s = mixed(seed, 11), .m = &m}, *t = &own;
+        V3s at = {0};
+        Tris tris = {0};
+        for (int i = 0; i < 400; i++) {
+            // Eight-sided, as a bar with its corners cut, some metres from the middle.
+            float at_[3];
+            for (int c = 0; c < 3; c++) { turn(t); at_[c] = (float)any(t, 100000) * (c < 2 ? 1.6e-4f : 3e-5f); }
+            const float x = at_[0] - 8.f, y = at_[1] - 8.f, z = at_[2], r = .03f, k = r - .008f;
+            const float o[8][2] = {{r, -k}, {r, k}, {k, r}, {-k, r}, {-r, k}, {-r, -k}, {-k, -r}, {k, -r}};
+            const uint32_t a = (uint32_t)at.n;
+            for (int e = 0; e < 8; e++) for (int h = 0; h < 2; h++) PUSH(&m, at, v3(x + o[e][0], y + o[e][1], z + .3f * (float)h));
+            for (uint32_t e = 0; e < 8; e++) {
+                const uint32_t p = a + e * 2, q = a + (e + 1) % 8 * 2;
+                PUSH(&m, tris, ((Tri){{p, q, q + 1}}));
+                PUSH(&m, tris, ((Tri){{p, q + 1, p + 1}}));
+                if (e > 1) { PUSH(&m, tris, ((Tri){{a, a + e * 2, a + e * 2 - 2}})); PUSH(&m, tris, ((Tri){{a + 1, a + e * 2 - 1, a + e * 2 + 1}})); }
+            }
+        }
+        for (size_t v = 0; v < 8; v++) {
+            const BrokenPicture p = broken_picture(&m, tris, at, v, .0123f);
+            size_t here = 0;
+            for (size_t i = 0; i < p.id.n; i++) { all += AT(p.id, i) > 0; here += AT(p.id, i) % 2; }
+            backs += here;
+            worst = here > worst ? here : worst;
+        }
+        mem_close(&m);
+    }
+    // Four side by side are told of (see_one): one or two that lie between two faces are not.
+    printf("%zu pixels, %zu of them backs, %zu in one picture at most\n", all, backs, worst);
+    return worst < 4 && all;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "upright")) return !upright();
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
     if (argc > 1 && !strcmp(argv[1], "into")) {
         const bool all[] = {into("whole", 0.f, 0.f, false, NULL, false), into("a slot", .16f, .08f, false, "through an opening", true), into("turned", .1f, .08f, true, "turned round", true),

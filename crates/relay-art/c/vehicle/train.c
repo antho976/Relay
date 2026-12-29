@@ -146,10 +146,10 @@ static void body(Craft *b, bool cab) {
         bow_box(b, c, SECOND, d3(-0.80, yy - 1.25, EAVE + 0.20), d3(0.80, yy + 1.25, EAVE + 0.47), 0.09);
         FOR(double, x, -0.42, 0.42) FOR(double, d, -0.72, 0., 0.72) {
             Stand f = stand_at(d3(x, yy + d, EAVE + 0.47));
-            shell_hoop(craft_on(b, c, STEEL), f, THE(D2s, {{0.29, -0.01}}, {{0.29, 0.025}}, {{0.265, 0.03}}, {{0.26, 0.}}), 28);
+            shell_hoop(craft_on(b, c, STEEL), f, THE(D2s, {{0.29, -0.01}}, {{0.29, 0.03}}, {{0.262, 0.03}}, {{0.262, -0.01}}, {{0.29, -0.01}}), 24);
             shell_turned(craft_on(b, c, TRIM), f, THE(D2s, {{0.262, 0.001}}, {{0.262, 0.004}}, {{0., 0.005}}), 24);
-            for (int i = 0; i < 4; i++) shell_block(craft_on(b, c, STEEL), stand_turn(f, 2, 45. * i), d3(-0.265, -0.008, 0.012), d3(0.265, 0.008, 0.022), 0.);
-            FOR(double, r, 0.11, 0.19) shell_hoop(craft_on(b, c, STEEL), f, THE(D2s, {{r + 0.007, 0.010}}, {{r + 0.007, 0.024}}, {{r - 0.007, 0.024}}, {{r - 0.007, 0.010}}, {{r + 0.007, 0.010}}), 24);
+            for (int i = 0; i < 4; i++) shell_block(craft_on(b, c, STEEL), stand_turn(f, 2, 45. * i), d3(-0.27, -0.010, 0.006), d3(0.27, 0.010, 0.020), 0.);
+            shell_hoop(craft_on(b, c, STEEL), f, THE(D2s, {{0.163, 0.004}}, {{0.163, 0.026}}, {{0.141, 0.026}}, {{0.141, 0.004}}, {{0.163, 0.004}}), 16);
         }
     }
     bow_pipe(b, c, STEEL, THE(D3s, {{1.0, -3.2, EAVE + 0.20}}, {{1.0, 8.9, EAVE + 0.20}}), 0.022, false);
