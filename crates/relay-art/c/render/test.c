@@ -591,6 +591,10 @@ static uint64_t looks(void) {
     held(&sum, "what haze lets through in a wood", haze_lets(&haze, eye.at, mul(eye.back, -1.f), eye.focus), .35f, .65f);
     if (!mood_thin(m, &h, NULL, v3(0.f, 0.f, 0.f), 1.5f, -1.f, &eye, &haze)) give_up("no haze where some is asked for");
     held(&sum, "what it lets through before a thing", haze_lets(&haze, eye.at, mul(eye.back, -1.f), eye.focus), .6f, 1.f);
+    // One who stands before cliffs a little larger than the way to him is not dulled by what lies there: all of it came at once, from the eye on.
+    h.much = .05f;
+    if (!mood_thin(m, &h, NULL, v3(0.f, 0.f, 0.f), eye.focus * 1.5f, -1.f, &eye, &haze)) give_up("no haze where some is asked for");
+    held(&sum, "what it lets through before one who stands by cliffs", haze_lets(&haze, eye.at, mul(eye.back, -1.f), eye.focus), .985f, 1.f);
     // The sun is no dot of white in a sky that is shut, and is one in a clear one.
     SkyGrain grain;
     sky_grain(m, 3, &grain);

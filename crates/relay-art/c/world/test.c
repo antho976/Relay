@@ -217,9 +217,23 @@ static double slabs(Mem *m, const char *kind, double high, double wide_, double 
     return least_ / (sum / 12.);
 }
 static double lowest(const Mesh *o) { Box3 b; if (!mesh_box(o, &b)) give_up("nothing"); return (double)b.lo.c[2]; }
+/// Of a thin cliff's points, those of its largest piece: the least of eight.
+static double unbroken(Mem *m) {
+    double least_ = 1.;
+    for (uint64_t seed = 1; seed < 9; seed++) {
+        const Mesh o = one(m, (RGrownKind){.is = GROWN_KIND_ROCK, .rock = {.size = d3(1.5, 1.4, 6.5), .kind = recipe_words("cliff"), .seed = seed, .rough = 0.8, .fine = 110}}, 0);
+        Ids up = {0}, many = {0}; uint32_t most_ = 0;
+        for (size_t i = 0; i < o.at.n; i++) { PUSH(m, up, (uint32_t)i); PUSH(m, many, 0u); }
+        for (size_t f = 0; f < faces_of(&o); f++) for (uint32_t c = AT(o.from, f); c + 1 < AT(o.from, f + 1); c++) up.p[root_of(up, AT(o.corners, c))] = root_of(up, AT(o.corners, c + 1));
+        for (size_t i = 0; i < o.at.n; i++) if (++many.p[root_of(up, (uint32_t)i)] > most_) most_ = many.p[root_of(up, (uint32_t)i)];
+        least_ = least(least_, (double)most_ / most((double)o.at.n, 1.));
+    }
+    return least_;
+}
 static void looks(void) {
     Mem mem, *m = &mem;
     mem_open(m);
+    held("a thin cliff is one piece, of its points", unbroken(m), 0.97, 1.);
     held("a valley's streams keep to the map's rows for", ruled(m, "valley", 1600., 340.), 0., 24.);
     held("a mountain's", ruled(m, "mountains", 4000., 1100.), 0., 24.);
     held("an island's", ruled(m, "island", 900., 120.), 0., 24.);
