@@ -1,6 +1,8 @@
 // What lies over a body, by itself for the checkers, on bodies of dressed.h:
 //   test bodies <n>   n bodies with garments, a plate and hair, sound and spoilt        test shared   the same from many threads at once
+//   test into          a hollow ball the size of a head with a slot, with a few faces turned round, and with a slit: what is told, how large, what stops
 // run: bodies 12
+// run: into
 // threads: shared
 #include "over/dressed.h"
 #include "over/over.h"
@@ -94,7 +96,50 @@ static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
 }
 typedef struct { uint64_t sum[6]; size_t found[6]; } Shared;
 static void some(void *of, size_t from, size_t to) { Shared *s = of; for (size_t i = from; i < to; i++) s->sum[i] = body((uint32_t)i, &s->found[i], 1); }
+/// A ball .28 m across. `slot`: faces left out at its front, so wide and high; `turned`: these lie the other way round instead.
+static bool into(const char *name, float wide, float high, bool turned, const char *want, bool stops) {
+    enum { N = 96, M = 64 };
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    for (int j = 0; j <= M; j++) for (int i = 0; i < (j % M ? N : 1); i++) {
+        const float a = (float)i * 6.2831853f / (float)N, b = (float)j * 3.1415927f / (float)M;
+        PUSH(&m, at, v3(.14f * sinf(b) * cosf(a), .14f * sinf(b) * sinf(a), .14f * cosf(b)));
+    }
+    for (uint32_t j = 0; j < M; j++) for (uint32_t i = 0; i < N; i++) {
+        const uint32_t k = (i + 1) % N, up = j ? 1 + (j - 1) * N : 0, low = 1 + j * N;
+        const Tri two[2] = {{{j ? up + i : 0, j < M - 1 ? low + i : low, j < M - 1 ? low + k : low}}, {{up + i, j < M - 1 ? low + k : low, up + k}}};
+        for (int q = 0; q < 2; q++) {
+            if (q ? !j : j == M - 1) continue;
+            Tri t = two[q];
+            const V3 mid = mul(add(add(AT(at, t.v[0]), AT(at, t.v[1])), AT(at, t.v[2])), 1.f / 3.f);
+            const bool in = mid.c[1] < -.05f && fabsf(mid.c[0]) < wide / 2.f && fabsf(mid.c[2]) < high / 2.f;
+            if (in && !turned) continue;
+            if (in) { const uint32_t x = t.v[1]; t.v[1] = t.v[2]; t.v[2] = x; }
+            PUSH(&m, tris, t);
+        }
+    }
+    Figure f = {.name = "SM_Ball", .mesh = mesh_of_tris(&m, at, tris)};
+    PUSH(&m, f.parts, "Steel");
+    PUSH(&m, f.joints, ((Joint){.name = "root", .parent = NO_BONE, .rest = {.r = {{0.f, 0.f, 0.f, 1.f}}}}));
+    SIZED(&m, f.skin, at.n);
+    FILL(f.skin, rig_whole(0));
+    RigFindingsList moving = {0};
+    const RigFindings all = broken_all(&m, &f, &moving, 1);
+    const RigFinding *it = NULL;
+    for (size_t i = 0; i < all.n && !it; i++) if (!strcmp(all.p[i].check, "torn")) it = &all.p[i];
+    const bool good = want ? it && strstr(it->message, want) && it->error == stops : !it;
+    printf("%s: %s%s%s\n", name, it ? it->message : "nothing", it && it->error ? ", stops" : "", good ? "" : "  WRONG");
+    mem_close(&m);
+    return good;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "into")) {
+        const bool all[] = {into("whole", 0.f, 0.f, false, NULL, false), into("a slot", .16f, .08f, false, "through an opening", true), into("turned", .1f, .08f, true, "turned round", true),
+            into("a slit", .08f, .0045f, false, NULL, false)};
+        return !(all[0] && all[1] && all[2] && all[3]);
+    }
     if (argc > 1 && !strcmp(argv[1], "shared")) {
         Shared a = {0};
         share(6, 1, 3, some, &a);
