@@ -229,10 +229,12 @@ static void faces(Work *w) {
 
 // ---- how thick it is, and how narrow what is between
 typedef struct { const Work *w; Wide tree; float far; size_t step; Floats in, out; } Rays;
-typedef struct { const Work *w; uint32_t own; V3 way; } Facing;
+/// `left`: how many faces 512 rays may look at. 256 each are far more than a wall has; ten thousand triangles in one place are all met by each ray.
+typedef struct { const Work *w; uint32_t own; V3 way; size_t left; } Facing;
 static bool opposite(void *of, const Met *h) {
-    const Facing *x = of;
+    Facing *x = of;
     const ProbeForm *o = x->w->o;
+    if (x->left) x->left--;
     if (AT(o->piece, h->tri) != AT(o->piece, x->own) || dot(unit(AT(x->w->way, h->tri)), x->way) > -0.7f) return false;
     const uint32_t *a = SPAN(o->mesh.corners, (size_t)x->own * 3, 3), *b = SPAN(o->mesh.corners, (size_t)h->tri * 3, 3);
     for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) if (a[i] == b[k]) return false;
@@ -241,9 +243,13 @@ static bool opposite(void *of, const Met *h) {
 static void across(void *of, size_t from, size_t to) {
     Rays *r = of;
     const ProbeForm *o = r->w->o;
+    Facing x = {.w = r->w, .left = (size_t)1 << 17};
     for (size_t i = from; i < to; i++) {
         const size_t t = i * r->step;
-        Facing x = {r->w, (uint32_t)t, unit(AT(r->w->way, t))};
+        AT(r->in, i) = AT(r->out, i) = FLT_MAX;
+        if (!x.left) continue;
+        x.own = (uint32_t)t;
+        x.way = unit(AT(r->w->way, t));
         const Tri3 c = tri_of(&o->mesh, t);
         const V3 p = mid_of(&c);
         Met h;
