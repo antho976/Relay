@@ -2,6 +2,7 @@
 // figure, and then what nobody should say of a body: words that are none, sliders past their ends, bones that are not there.
 //
 // run: words
+// run: row
 // run: stand 1
 // run: throat 6
 // run: nape 6 0 3
@@ -380,7 +381,29 @@ static void collars(unsigned threads) {
     }
     if (bad) { puts("the skin at a collar bone is a row of dents at 20 degrees and more"); exit(1); }
 }
+/// A flag of 40 by 10 squares, two faces, turned by 30 degrees, with four bones along it and one of a pole beside it: both its faces, and its edges as
+/// its middle, hang on the same bones by the same shares, and only on those two that are nearest along it.
+static int row(void) {
+    Mem own, *m = &own; mem_open(m);
+    V3s at = {0}; Tris t = {0}; GrowBones bones = {0}; int bad = 0; const float c = cosf(.5f), s = sinf(.5f);
+    #define AT_(x, y, z) v3((x) * c - (y) * s, (x) * s + (y) * c, (z))
+    for (int side = 0; side < 2; side++) for (int k = 0; k <= 10; k++) for (int i = 0; i <= 40; i++) PUSH(m, at, AT_((float)i * .05f, side ? .002f : -.002f, 2.f + (float)k * .1f));
+    for (uint32_t k = 0; k < 10; k++) for (uint32_t i = 0; i < 40; i++) { const uint32_t a = k * 41 + i, b = a + 451; PUSH(m, t, ((Tri){{a, a + 1, a + 42}})); PUSH(m, t, ((Tri){{a, a + 42, a + 41}})); PUSH(m, t, ((Tri){{b, b + 42, b + 1}})); PUSH(m, t, ((Tri){{b, b + 41, b + 42}})); }
+    for (uint16_t b = 0; b < 5; b++) { GrowBone one = {.bone = b}; if (b) PUSH(m, one.lines, ((GrowLine){AT_((float)(b - 1) * .5f, 0.f, 2.5f), AT_((float)b * .5f, 0.f, 2.5f)})); else PUSH(m, one.lines, ((GrowLine){AT_(-.05f, 0.f, 0.f), AT_(-.05f, 0.f, 3.f)})); PUSH(m, bones, one); }
+    const Mesh mesh = mesh_of_tris(m, at, t); const SharesList w = grow_auto(m, &mesh, bones, 1);
+    for (size_t v = 0; v < w.n && !bad; v++) {
+        float sum_ = 0.f, mid = 0.f;
+        for (size_t k = 0; k < w.p[v].n; k++) { sum_ += w.p[v].p[k].by; mid += w.p[v].p[k].by * ((float)w.p[v].p[k].bone * .5f - .25f); }
+        const float x = withinf((float)(v % 41) * .05f, .25f, 1.75f);
+        if (w.p[v].n > 2 || fabsf(sum_ - 1.f) > 1e-4f || fabsf(mid - x) > 1e-3f) { printf("point %zu: on %zu bones, %.4f of it, as of %.3f m along where it is at %.3f\n", v, w.p[v].n, (double)sum_, (double)mid, (double)x); bad = 1; }
+    }
+    if (!bad) printf("%zu points of a flag hang by how far along it they are\n", w.n);
+    #undef AT_
+    mem_close(m);
+    return bad;
+}
 int main(int n, char **a) {
+    if (n > 1 && !strcmp(a[1], "row")) return row();
     unsigned threads = n > 2 ? (unsigned)atoi(a[2]) : 1;
     if (n < 2) return 1;
     if (!strcmp(a[1], "words")) { words(); return 0; }

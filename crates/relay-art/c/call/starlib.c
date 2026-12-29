@@ -61,9 +61,23 @@ double call_turned(Star *s, double v, const char *what) {
     return v;
 }
 D3 call_turned3(Star *s, D3 v, const char *what) { for (int k = 0; k < 3; k++) call_turned(s, v.c[k], what); return v; }
+/// Assets and figures by their names, in lists and dicts too: {"of": f, "clip": "Walk"}. What has none in it is handed back as it is.
+static Val named_all(Star *s, Val v, int deep) {
+    const Handle *h = held(v, &call_ASSET) ? held(v, &call_ASSET) : held(v, &call_FIGURE); const Val *p; size_t n; bool other = false;
+    if (h) return star_text(s, h->name);
+    if (deep > 5 || (v.kind != V_LIST && v.kind != V_TUPLE && v.kind != V_DICT) || !star_items(s, v, &p, &n) || n > 4096) return v;
+    Val *o = star_room(s, (n + 1) * sizeof *o);
+    for (size_t i = 0; i < n && !BAD; i++) { const Val was = v.kind == V_DICT ? star_get(s, v, p[i]) : p[i]; o[i] = named_all(s, was, deep + 1); other |= o[i].kind != was.kind || o[i].any != was.any; }
+    if (!other || BAD) return v;
+    if (v.kind != V_DICT) return star_list(s, o, n);
+    const Val d = star_dict(s);
+    for (size_t i = 0; i < n; i++) star_put(s, d, p[i], o[i]);
+    return d;
+}
 Json call_json(Star *s, Val v) {
     Text t; Json j = {0}; JsonWrong w;
-    if (!star_json(s, v, &t)) return j;
+    v = named_all(s, v, 0);
+    if (BAD || !star_json(s, v, &t)) return j;
     // A list of ten million noughts for a picture's size was 4.6 GB by the time it was told that it is no size.
     if (t.n > 1 << 22) star_fail(s, "that is %i MB of options; they are a dict of a few numbers and words", (int64_t)(t.n >> 20));
     else if (!json_read(store(s)->m, t.p, t.n, &j, &w)) star_fail(s, "%s", call_say(s, "%s", w.why));
@@ -744,7 +758,8 @@ CALL(do_effect) {
 CALL(do_put) {
     UNUSED_;
     RPlaced p = {.kind = given(a[3]) ? said(a[3]) : T("Static")};
-    p.mesh = call_named(s, a[0], "put() mesh");
+    const Handle *whole = held(a[0], &call_FIGURE);
+    p.mesh = whole ? whole->name : call_named(s, a[0], "put() mesh");
     p.at = vec3(s, a[1], "put() at");
     if (!none(a[4])) p.rot = vec3(s, a[4], "put() rot"); else if (!none(a[2])) p.rot.c[2] = num(s, a[2], "put() yaw");
     if (BAD) return WRONG_;

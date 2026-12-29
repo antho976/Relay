@@ -633,7 +633,69 @@ static void auto_some(void *of, size_t from, size_t to) {
         AT(w->out, v) = out;
     }
 }
+/// Along a flat thing, a flag, a page, a spring board: a straight row of three bones or more that lies in it from one end to the other. What is at
+/// one height along the row then bends as one, both its faces and its edges; by how near each bone is, the edges would hang on all of them and
+/// the two faces on different ones. `from`: where each bone begins along `way`, and where the last one ends.
+typedef struct { Ids bones; Floats from; V3 at, way; } Row;
+static bool row_in(Mem *m, const Mesh *mesh, GrowBones bones, Row *out) {
+    V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+    for (size_t v = 0; v < mesh->at.n; v++) { lo = lower(lo, mesh->at.p[v]); hi = upper(hi, mesh->at.p[v]); }
+    // Flat across its largest face, whatever way it is turned.
+    const V3 size = sub(hi, lo); const float long_ = mostf(mostf(size.c[0], size.c[1]), size.c[2]); V3 out_ = v3(0.f, 0.f, 0.f); float in = FLT_MAX, over = -FLT_MAX;
+    for (size_t f = 0; f < faces_of(mesh); f++) {
+        const uint32_t *v = &AT(mesh->corners, AT(mesh->from, f)); const V3 n = cross(sub(AT(mesh->at, v[1]), AT(mesh->at, v[0])), sub(AT(mesh->at, v[2]), AT(mesh->at, v[0])));
+        if (dot(n, n) > dot(out_, out_)) out_ = n;
+    }
+    if (!(long_ > 0.f) || !(dot(out_, out_) > 0.f)) return false;
+    out_ = unit(out_);
+    for (size_t v = 0; v < mesh->at.n; v++) { const float t = dot(mesh->at.p[v], out_); in = leastf(in, t); over = mostf(over, t); }
+    if (over - in > 0.06f * long_) return false;
+    #define INSIDE(p) ({ V3 q_ = (p); bool in_ = true; for (int k_ = 0; k_ < 3; k_++) in_ &= q_.c[k_] > lo.c[k_] - 0.03f * long_ && q_.c[k_] < hi.c[k_] + 0.03f * long_; const float t_ = dot(q_, out_); in_ && t_ > in - 0.03f * long_ && t_ < over + 0.03f * long_; })
+    for (size_t i = 0; i < bones.n; i++) {
+        Row r = {0}; size_t is = i; float end = 0.f;
+        while (is < bones.n && bones.p[is].lines.n == 1) {
+            const GrowLine l = bones.p[is].lines.p[0]; const V3 by = sub(l.b, l.a); const float n = len(by);
+            if (!INSIDE(l.a) || !(n > 1e-5f)) break;
+            // The last of a row has no next one to say its way.
+            if (!r.bones.n) { r.at = l.a; r.way = mul(by, 1.f / n); }
+            const float t = dot(sub(l.a, r.at), r.way);
+            if (len(sub(l.a, add(r.at, mul(r.way, t)))) > 0.02f * long_ || (r.bones.n && t < r.from.p[r.from.n - 1])) break;
+            PUSH(m, r.bones, bones.p[is].bone); PUSH(m, r.from, t);
+            end = mostf(t, dot(sub(l.b, r.at), r.way));
+            size_t next = bones.n;
+            for (size_t k = 0; k < bones.n && next == bones.n; k++) if (k != is && bones.p[k].lines.n && len(sub(bones.p[k].lines.p[0].a, l.b)) < 1e-5f) next = k;
+            is = next;
+        }
+        if (r.bones.n < 3) continue;
+        float a = FLT_MAX, b = -FLT_MAX;
+        for (size_t v = 0; v < mesh->at.n; v++) { const float t = dot(sub(mesh->at.p[v], r.at), r.way); a = leastf(a, t); b = mostf(b, t); }
+        if (end - r.from.p[0] < 0.7f * (b - a) || r.from.p[0] - a > 0.1f * (b - a)) continue;
+        PUSH(m, r.from, end);
+        *out = r;
+        return true;
+    }
+    #undef INSIDE
+    return false;
+}
+static SharesList by_row(Mem *m, const Mesh *mesh, const Row *r) {
+    SharesList o = {0}; const size_t n = r->bones.n;
+    SIZED(m, o, mesh->at.n);
+    for (size_t v = 0; v < mesh->at.n; v++) {
+        const float t = dot(sub(mesh->at.p[v], r->at), r->way); size_t i = 0;
+        // Whole on a bone in its middle, and from there on more and more on the next.
+        #define MIDDLE_OF(k) ((AT(r->from, k) + AT(r->from, (k) + 1)) / 2.f)
+        while (i + 1 < n && t > MIDDLE_OF(i + 1)) i++;
+        const float a = MIDDLE_OF(i), by = i + 1 < n ? withinf((t - a) / mostf(MIDDLE_OF(i + 1) - a, 1e-6f), 0.f, 1.f) : 0.f; Shares s = {0};
+        #undef MIDDLE_OF
+        if (by < 1.f) PUSH(m, s, (Share){(uint16_t)AT(r->bones, i), 1.f - by});
+        if (by > 0.f) PUSH(m, s, (Share){(uint16_t)AT(r->bones, i + 1), by});
+        AT(o, v) = s;
+    }
+    return o;
+}
 SharesList grow_auto(Mem *m, const Mesh *mesh, GrowBones bones, unsigned threads) {
+    Row row;
+    if (row_in(m, mesh, bones, &row)) return by_row(m, mesh, &row);
     Mesh t = mesh_triangulate(m, mesh);
     Bvh tree = bvh_new(m, mesh_tri3s(m, t.at, t.corners), threads);
     Auto w = {m, mesh, &tree, rig_smooth_normals(m, mesh), bones, {0}};

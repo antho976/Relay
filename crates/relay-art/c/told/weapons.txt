@@ -38,7 +38,8 @@ forge.paint(kit, wear=.5, dirt=.45, age=.4, trim=, wood=, leather=, ...)  all of
 forge.grips(kit)  {"grip_r": ((x, y, z), (rx, ry, rz)), "grip_l": .., "tip": ..}: where hands hold it, z along what
   they close on; also nock rest muzzle strike edge cast forearm_l
 forge.hold(f, kit)  in a Figure's hand, once it has a body: a socket there, the grip in its palm, the edge or the point to the front, a second hand too
-  on what takes two. hand="right"|"left" (a bow and a shield: left), both=False one hand alone, mats= as add(). The kit not moved; no arrow. Painted in f.texture(...)
+  on what takes two; a forge.sword too. hand="right"|"left" (a bow and a shield: left), both=False one hand alone, mats= as add(). The kit not moved; no arrow. Painted in f.texture(...)
+  A solid of your own too, a bat, a racket, an oar, its handle along z, striking to +X: forge.hold(f, bat, mats="Ash", at=(0, 0, .12) where it is held, both=(0, 0, .02) and by the other hand)
 forge.moving(kit)  {"string_up": (x, y, z), ..}: its moving parts, where they turn; forge.moving(kit, "trigger"): that part alone, its pivot at the origin
 forge.rig(f, kit)  on a Figure of its own: a bone for each moving part, those sockets, clips: a bow's Draw and Loose, a
   crossbow's Shoot and Wind, a crescent staff's Turn (clips=False: none).

@@ -22,3 +22,4 @@ Bones, *_l and *_r for left and right:
 Clips: drive, steer, open_doors, open_bonnet, open_tailgate, open_cargo, tip_cab, aim, open_hatches, lower_ramp, raise_stand,
   row, sail, brace_yards, open_ports, open_canopy, raise_gear. Your own: c = f.clip("turn", 1); c.key(1, "turret", rot=(0, 0, 90))
 A passenger: a human Figure whose clip sits on the point seat_1_l. Parked in a level: put(f, at, yaw).
+  A number on it: f.ink(text="27", at="door_front_l+0,.6,-.08@90", size=.42, on="Paint", kind="paint", font="sans", color=, worn=0), in one panel; the other door @90 of door_front_r.

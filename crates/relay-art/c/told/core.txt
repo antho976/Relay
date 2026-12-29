@@ -17,7 +17,7 @@ What a call takes is mixed freely: a mesh of your own beside solids, clay cut by
 What judges of game art scored highest: form far finer than what is delivered, edges and hollows shaped in it, then baked; paint laid as thousands
 of small marks, each with its own colour, turn and cause, not as noise over all; seen near by and the worst mended, again and again.
 
-Recipes are Starlark (Python syntax, no imports/files/clock). Metres, +Z up, the front looks to -Y. Hard parts, right here:
+Recipes are Starlark (Python syntax, no imports/files/clock, no f-strings: "Wall_%02d" % i, "{:.2f}".format(x)). Metres, +Z up, the front looks to -Y. Hard parts, right here:
 
 a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
 a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")

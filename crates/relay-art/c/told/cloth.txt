@@ -61,3 +61,6 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip
 The clip checks look from ten sides, in cm2 one sees: "poke", what comes through a garment: more ease= or fit= on the outer one;
 "torn", cloth drawn out to three times its length, mostly under an arm or at the fork: looser fit=, more tris=.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it.
+f.flag(mat, at=(0, 0, 3), size=(1.5, 1))  a flag that waves, on bones alone, in a looped clip "Wave" (clip=, seconds=2; "": none); a second one with another name= joins in. No cloth falls.
+  at: its upper corner at the pole; on="hand_r": the bone it goes with. shape= plain pennant swallowtail  wind=1 (.1 stirs, 3 a gale)  way=0 degrees it flies from +X  bones=9  thick=.004  seed=
+  hang="top": a banner, a towel on a line; at is then the middle of its upper edge

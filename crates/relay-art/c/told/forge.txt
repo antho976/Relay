@@ -4,7 +4,7 @@ it looks like its stuff. Fittings lie on a wall that looks to -Y, their back at 
 other side, rot=(-90,0,0) for one lying on top. Metres and degrees; one too large or small is answered with its limits.
 forge.sword(kind)  arming .78 m longsword .92 greatsword 1.18 falchion .7 sabre .82 rapier 1.02 dagger .3 seax .42. Origin where the blade leaves the guard,
   point up +Z, edges to +X and -X, its flats to -Y and +Y: a line engraved on one is along=[(0, -.01, .08), (0, -.01, .5)] on "Blade".
-  f.add(sword, at="grip_r"), f.grip("hand_r"): a fist round its handle; f.grip("hand_l", "grip_r"): the other below it
+  forge.hold(f, sword) puts it in a Figure's hand, both hands on a longsword and a greatsword (both=False: one); forge.paint(sword) paints it: art_spec("weapons")
   The kind's own unless said (an arming sword's): long=.78 wide=.052 thick=.0056  section= diamond fuller hollow lens single  fuller=.62 how far up it goes
   taper=.62 its width at the point  point=.085  ground=.0042 the edge's facet  curve=0 (a sabre .085)  guard= cross flared ring disc none, across=.185,
   lean=.008 its ends to the point  grip=.098  wrap= wire leather cord wood  pommel= wheel pear ball disc lobed cap, knob=.0265 its radius  (Blade Steel Grip Wire Brass)
