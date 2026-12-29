@@ -472,13 +472,15 @@ CALL(do_done) {
     RAssetRecipe *to = call_asset(s, self); RSpan span = here(s);
     // A building nothing is said of is one that can be walked into.
     for (size_t i = 0; i < to->parts.n && !told; i++) if (recipe_open(&to->parts.p[i].shape)) { d.collide.is = COLLIDE_MESH; break; }
-    // Soft ground is walked on as if it were even; on a land, that is what is walked on.
-    for (size_t i = 0; i < to->parts.n && !told && !to->hulls.n; i++) {
+    // Soft ground is walked on as if it were even; on a land, that is what is walked on. Of all else this says nothing.
+    bool even = to->parts.n > 0 && !told && !to->hulls.n, there = false;
+    for (size_t i = 0; i < to->parts.n && even; i++) {
         const RGrown *g = recipe_grown(&to->parts.p[i].shape);
-        if (!g || g->what.is != GROWN_KIND_GROUND) { d.collide.is = COLLIDE_HULL; break; }
-        d.collide.is = g->what.ground->on ? COLLIDE_NO : COLLIDE_BOXES;
+        even = g && g->what.is == GROWN_KIND_GROUND;
+        there = even && g->what.ground->on;
     }
-    if (d.collide.is == COLLIDE_BOXES && !told && !to->hulls.n) for (size_t i = 0; i < to->parts.n; i++) {
+    if (even) d.collide.is = there ? COLLIDE_NO : COLLIDE_BOXES;
+    if (even && !there) for (size_t i = 0; i < to->parts.n; i++) {
         const RGrown *g = recipe_grown(&to->parts.p[i].shape); const Xf low = xf_at(d3(0., 0., -0.1), d3(0., 0., 0.));
         if (!g->part) ADD(to->hulls, (RHullBox){d3(g->what.ground->size.c[0], g->what.ground->size.c[1], 0.2), xf_after(&to->parts.p[i].xf, &low)});
     }
