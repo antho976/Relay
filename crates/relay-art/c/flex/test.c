@@ -3,7 +3,7 @@
 //   test hoard <s> <n>   n bodies from the sth on, each thing of them changed: never an old answer
 //   test over         the other side of cloth whose faces turn over as it is settled
 // run: bodies 8
-// run: hoard 8 1
+// run: hoard 3 1
 // run: over
 // threads: shared
 #include "flex/flex.h"

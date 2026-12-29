@@ -6,6 +6,7 @@
 #pragma once
 #include "fig/ask.h"
 #include "fig/maps.h"
+#include "paint/shelf.h"
 #include "tree/tree.h"
 #include "view/film.h"
 
@@ -16,6 +17,7 @@ typedef struct {
     const Tree *req;
     const char *root;
     unsigned threads;
+    Shelf *shelf;                        // where what was found of a clip is kept; NULL, or one without a folder: nowhere
     void *of;
     /// A recipe's figure, as much of it as `want` says; `unmade`: the clips left out. False with `wrong`.
     bool (*made)(void *of, const char *rel, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, Tree **wrong);

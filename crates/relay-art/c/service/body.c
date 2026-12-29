@@ -13,7 +13,7 @@ static struct DutyMore *more(Duty *a) {
     if (a->more) return a->more;
     struct DutyMore *k = a->more = NEW(a->m, struct DutyMore, {0});
     mem_open(&k->own);
-    k->call = (FigureCall){.m = a->m, .own = &k->own, .req = a->req, .root = a->root, .threads = a->tool->threads};
+    k->call = (FigureCall){.m = a->m, .own = &k->own, .req = a->req, .root = a->root, .threads = a->tool->threads, .shelf = &a->tool->shelf};
     return k;
 }
 static void forgotten(struct DutyMore *k) { if (k->open) make_needs_done(&k->needs); k->open = false; k->bodies = (DutyBodies){0}; }

@@ -458,6 +458,13 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   itself on a grid of 10 mm. What a game's mesh is too coarse for is baked in the normal picture, as before.
 - A cloak (`flare` 1 and up) is part of a round and cut so that its foot hangs level. What hangs from a line swings without being told.
 - A body and a fall lie on the shelf by all they are made from: a garment changed makes neither its wearer nor the others anew.
+- A figure of which one clip is another takes all else from the shelf, three ways. (1) `dress/hoard.h`: one file a figure (kind "hoard", 64 MB at the
+  most) of small pieces: how each thing swung through each clip, what was seen of the clothes in each pose, how a fold's shape moved. A piece goes by the
+  BLAKE3 of all it was made from, and by nothing else; what a making did not ask for goes first. (2) A clip lies there however soon it was made, and hangs
+  only on the clips it names (`named`, fig/made.c): it is handed those alone, so it cannot look at another. (3) What is wrong with a clip (kind "judged",
+  service/figure.c) goes by the body and that clip, and `judge_clip` is given a body without its other clips, its colours and its hair's sway: what
+  is not in the key is not there to be asked. A new thing that a judge needs of a figure must go in both. Tests: dress `worn`, flex `hoard`, judge `kept`
+  change every input after it was kept; motion `within` holds the quick look inside a skin (`clear_inside`) against the winding number.
 - The vertex colour's alpha of what swings says how free it is, for an engine's own cloth.
 - What counts threads counts metres now: weights are evened out as far, and a tear is as long, on a fine sheet as on a coarse one (dress/weigh.c, `THREAD`).
 - A small face in a lapel's roll may turn over as a coat is settled for a clip, and put its lining on the wrong side, 3 cm into the chest: there the

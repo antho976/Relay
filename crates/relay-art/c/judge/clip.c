@@ -45,7 +45,7 @@ static void depth(const Trunk *t, V3s at, const float *base, const float *past, 
         // The trunk is open where arms and shins leave it, so the way its nearest face looks says nothing there: a point is inside when the
         // trunk is all round it.
         out[h] = 0.f;
-        for (size_t i = 0; i < near.n; i++) if (clear_around(tree.tris, at.p[near.p[i].v]) > 0.5f) { out[h] = near.p[i].d; break; }
+        for (size_t i = 0; i < near.n; i++) if (clear_inside(tree.tris, at.p[near.p[i].v])) { out[h] = near.p[i].d; break; }
     }
     mem_close(m);
 }
