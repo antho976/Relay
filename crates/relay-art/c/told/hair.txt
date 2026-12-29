@@ -7,8 +7,8 @@ Colour, the second word: "#hex", or a name (a colour picked from a photo has the
   white, pink, purple, blue, teal, green, salt and pepper. tex.body(hair=, brows=) knows them too. tip=, root=;
   streaks=("#hex", .2) that share of locks; gray= 0 to 1; glow=("#hex", 1) to 50; vary=.25; wet=0 to 1; shine=1 to 3.
   It wins over tex.body(f, hair=...), which it has when no colour is said; brows and beard follow. Before f.texture(tex.body(f)): the scalp goes with it. tex.body(f, stubble=.5) grows stubble too.
-Shape, over what the cut has: length metres, long (.2 to 3), thick (.02 to 4) times; part -1 right to 1 left; back, wave, curl, clump, frizz, layers, wisps
-  (locks in the face), stand (the front up), fringe, under (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest", metres below
+Shape, over what the cut has: length metres, long (.2 to 3), thick (.02 to 4) times; part= -1 right to 1 left; back=, wave, curl, clump, frizz, layers, wisps
+  (locks in the face), stand= (the front up), fringe, under= (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest", metres below
   the middle of the head, or False; high= how far it stands off, metres; knot (metres higher), tied (0 to 1, how much): of what is tied, braids and dreads.
 where=["top", "sides", "back", "front", "nape", "left", "right"]: two grooms on one head.
 lines=[[(x, y, z), ...], ...], reach=.025 m: goes by lines you draw, each from its root.

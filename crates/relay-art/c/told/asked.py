@@ -275,16 +275,15 @@ def main():
 ABOUT = {"materials": "material", "sky": "sky", "covers": "cover", "hair": "hair groom", "guns": "gun"}
 # (topic, words of a line in it, the calls that line and what is set in under it is for). A line that goes is named.
 EVERY = [
-    ("acting", "ACTS  all take", "idle look strike block dodge jump hurt fall gesture stance"),
-    ("acting", "FACE  ", "express say eyes blink"), ("acting", "POLISH  ", "overlap exaggerate arcs alive ease copy"),
+    ("acting", "ACTS  All take", "idle look strike block dodge jump hurt fall gesture stance"),
+    ("acting", "All take start=", "express say eyes blink"), ("acting", "POLISH  ", "overlap exaggerate arcs alive ease copy"),
     ("moving", "loop=True: ", "stairs climb swim fly"), ("moving", "Else once, ", "stairs climb swim fly"), ("moving", "CLIMB  ", "climb"),
     ("clay", "these take join=", "ball limb flap meld"), ("clay", "both=True (its", "ball limb flap"), ("sculpt", "On clay too", "limb draw strokes tufts"), ("adopt", "skin=True", "adopt"),
-    ("figures", "both=True, the other side too", "skin stain ink maw eye horn crust"), ("figures", "Eyeball Horn Bone;", "maw eye horn crust"),
+    ("figures", "the other side too", "maw eye horn crust"),
     ("armour", 'on="Helm"', "panel cord"),
-    ("weapons", "Every one takes", "axe mace hammer spear halberd dagger bow arrow crossbow staff shield"), ("weapons", "axe to halberd:", "axe mace hammer spear halberd"),
-    ("weapons", "spear, halberd:", "spear halberd"),
+    ("weapons", "All take kind=", "axe mace hammer spear halberd dagger bow arrow crossbow staff shield"), ("weapons", "On a haft", "axe mace hammer spear halberd"),
     ("forge", "high= times", "ornament wing medallion tassel blade"), ("forge", "head= of", "hinge hasp handle keyhole"), ("forge", "font= sans", "dial clock knob switch nameplate"),
-    ("physics", "Mass comes", "add drop pile physics.scatter settle chain necklace"), ("physics", "  all: ", "drop pile physics.scatter settle"), ("physics", "  all but settle: ", "drop pile physics.scatter"),
+    ("physics", "Mass comes", "add drop pile physics.scatter settle chain necklace"), ("physics", "  All take seed=", "drop pile physics.scatter settle"),
     ("physics", "holds_at=", "chain necklace"),
 ]
 # What is told of the second is so of the first, and the topic says so.
@@ -312,14 +311,12 @@ an_rng.uniform: a b  # Python's own, core.txt
 an_rng.randint: a b
 an_rng.gauss: mu sigma
 an_rng.choice: items
-a_sim.ground: breaks push spin start mass made_of  # refused: it does not move
+a_sim.ground: breaks start  # refused: it does not move
 cloth.tabard: from  # another word for top
 f.add: uv uvscale wear_all  # as every shape, core.txt
-f.fat: both  # a human()'s skin is one half and its mirror: False is refused
 forge.paint: gun  # what is painted, the first
 f.cap: rot  # taken and not read: a bar has its two ends
 an_xf.then_after: inner  # shapes and kits have at, rot and .move()
-physics.settle: n at on wide rot tumble spin kind  # taken and not read: it lets go of what stands there
 a.sheet: back  # refused by every sheet: the call looks at it for none
 """
 # Not told and not looked at yet: a gap to close. Take a line out when its topic has it.
