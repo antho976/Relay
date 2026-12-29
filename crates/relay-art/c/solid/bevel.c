@@ -212,6 +212,34 @@ static void broken_uv(Mesh *m, Ids mats, uint32_t slot) {
     }
 }
 
+/// A piece without its closed shells that face inward: hollows that a break left shut in it, and the thin leavings of parts that ran through
+/// each other. Nobody sees either.
+static Mesh outward(Mem *m, const Mesh *was) {
+    const size_t n = was->at.n, faces = faces_of(was);
+    Ids up = {0};
+    Reals holds = {0};
+    Flags keep = {0};
+    SIZED(m, up, n); SIZED(m, holds, n);
+    FILL(holds, 0.);
+    for (size_t v = 0; v < n; v++) up.p[v] = (uint32_t)v;
+    #define TOP(v) ({ uint32_t t_ = (v); while (AT(up, t_) != t_) { uint32_t o_ = AT(up, AT(up, t_)); AT(up, t_) = o_; t_ = o_; } t_; })
+    for (size_t f = 0; f < faces; f++) for (uint32_t c = AT(was->from, f) + 1; c < AT(was->from, f + 1); c++) {
+        const uint32_t a = TOP(AT(was->corners, AT(was->from, f))), b = TOP(AT(was->corners, c));
+        if (a != b) AT(up, a < b ? b : a) = a < b ? a : b;
+    }
+    if (!n) return *was;
+    const V3 o = AT(was->at, 0);
+    for (size_t f = 0; f < faces; f++) {
+        const uint32_t from = AT(was->from, f);
+        const V3 a = sub(AT(was->at, AT(was->corners, from)), o);
+        for (uint32_t c = from + 1; c + 1 < AT(was->from, f + 1); c++) AT(holds, TOP(AT(was->corners, from))) += (double)dot(a, cross(sub(AT(was->at, AT(was->corners, c)), o), sub(AT(was->at, AT(was->corners, c + 1)), o)));
+    }
+    bool any = false;
+    for (size_t f = 0; f < faces; f++) { const bool in = AT(holds, TOP(AT(was->corners, AT(was->from, f)))) < 0.; any = any || in; PUSH(m, keep, !in); }
+    #undef TOP
+    return any ? mesh_keep(m, was, keep) : *was;
+}
+
 static void break_off(void *of, size_t from, size_t to) {
     Breaking *w = of;
     size_t n = w->seeds.n;
@@ -239,7 +267,9 @@ static void break_off(void *of, size_t from, size_t to) {
             bool none = shop_empty(w->shop, b) || shop_volume(w->shop, b) < 1e-12 || shop_mesh(w->shop, &own, b, &m);
             if (b.i != whole_->body.i) shop_drop(w->shop, b);
             if (none) continue;
+            m = outward(&own, &m);
             size_t faces = faces_of(&m);
+            if (!faces) continue;
             Ids mat = {0}, part = {0};
             Floats rand = {0};
             const Floats *inner = f32s(&m, "inner");
