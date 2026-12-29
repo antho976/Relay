@@ -6,8 +6,13 @@
 #include "world/course.h"
 
 #define TURN 6.28318530717958647692f
-/// An asset's triangles as they were made, its tree, a ball round it.
-typedef struct { Tri3s tris; Wide tree; V3 mid; float far; } Own;
+/// An asset's triangles as they were made, read where the asset has them: `many`, of which `which` says each one's number there if some are
+/// left out; its tree, a ball round it.
+typedef struct { const Mesh *mesh; size_t many; Ids which; Wide tree; V3 mid; float far; } Own;
+static inline Tri3 own_tri(const Own *o, size_t i) {
+    size_t t = (o->which.n ? AT(o->which, i) : i) * 3; const Mesh *of = o->mesh;
+    return (Tri3){{AT(of->at, AT(of->corners, t)), AT(of->at, AT(of->corners, t + 1)), AT(of->at, AT(of->corners, t + 2))}};
+}
 /// One that is there, and where it stands. Many of one share theirs.
 typedef struct { Text mesh; const Own *own; Xf xf; } Stood;
 LIST(Stood, Stoods);

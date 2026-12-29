@@ -234,6 +234,45 @@ static int own(void) {
     return 0;
 }
 
+/// A model's file is as large as it is, and nothing is left of the making of it.
+static void bare_file(void) {
+    Mem m, own;
+    mem_open(&m); mem_open(&own);
+    V3s at = {0};
+    Tris tris = {0};
+    for (uint32_t i = 0; i < 3000; i++) { for (uint32_t k = 0; k < 3; k++) PUSH(&own, at, v3((float)i, (float)k, (float)(k & 1))); PUSH(&own, tris, (Tri){{i * 3, i * 3 + 1, i * 3 + 2}}); }
+    const Mesh mesh = mesh_of_tris(&own, at, tris);
+    Words mats = {0};
+    for (int i = 0; i < 40; i++) PUSH(&own, mats, make_say(&own, "Mat_%d", i));
+    RStuffs worn = {0};
+    PUSH(&own, worn, ((RStuff){.name = recipe_words("Other")}));
+    const Meshes none = {0};
+    Why why = NULL;
+    const Bytes b = make_glb(&m, "SM_Bare", &mesh, mats, &none, NULL, &worn, &why);
+    if (why || b.n < 1000) SAY("no file: %s\n", why ? why : "");
+    if (b.cap != b.n || mem_held(&m) > b.n + 1024) SAY("a file of %zu bytes in a room of %zu, and %zu are held\n", b.n, b.cap, mem_held(&m));
+    mem_close(&own); mem_close(&m);
+}
+/// A rock is cut from a field many times as large as itself, which goes with the step that made it.
+static void bare_step(void) {
+    static const char SAID[] = "a = Asset(\"SM_R\"); a.add(world.rock((2, 2, 2), \"boulder\", seed=9), \"Rock\"); a.done(\"none\")\n";
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    Mem m, own;
+    mem_open(&m); mem_open(&own);
+    CallStore said; CallWrong wrong = {0}; StarRules rules = star_rules();
+    rules.file = "rock.star";
+    if (!call_eval(&own, &rules, SAID, sizeof SAID - 1, make_helped(t), &said, &wrong) || !call_settle(&said, &wrong)) SAY("no recipe: %.*s\n", (int)wrong.message.n, wrong.message.p);
+    MakeNeeds needs;
+    make_needs(&needs, t, 2);
+    const Shape of = make_shape(&own, &said.recipe.assets.p[0].parts.p[0].shape, &needs.kit);
+    Mesh out;
+    const Why why = shape_mesh(&m, &of, &needs.by, &out);
+    if (why) SAY("no rock: %s\n", why);
+    if (mem_held(&m) > mesh_bytes(&out) + (17 << 20)) SAY("a rock of %zu bytes leaves %zu behind\n", mesh_bytes(&out), mem_held(&m));
+    make_needs_done(&needs);
+    mem_close(&m); mem_close(&own);
+    make_close(t);
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "own")) return own();
@@ -250,6 +289,8 @@ int main(int argc, char **argv) {
     size_t files = 0, bytes = 0;
     char shelf[] = "/tmp/art-make-XXXXXX";
     if (!strcmp(argv[1], "all")) {
+        bare_file();
+        bare_step();
         if (!mkdtemp(shelf)) SAY("no folder to be had\n");
         uint64_t one = alone(t, text.n, 1, NULL, &files, &bytes);
         size_t f = 0, b = 0;

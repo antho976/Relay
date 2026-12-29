@@ -14,6 +14,7 @@
 #include "file/png.h"
 #include "paint/again.h"
 #include "paint/apply.h"
+#include "paint/rim.h"
 #include "paint/shot.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -272,8 +273,78 @@ static void far_out(void) {
     mem_close(&m);
 }
 
+/// The edge a place is told of is the one that looking at every edge finds, and what finds it holds little more than the edges.
+static void edges(void) {
+    for (uint32_t i = 0; i < 12; i++) {
+        Mem m, own;
+        mem_open(&m); mem_open(&own);
+        const Mesh of = model(&m, 1 + i % 6, 4 + 3 * i, 0.f);
+        const double reach = 0.004 * (double)(1u << i % 4);
+        const Rims *r = rim_new(&own, &of, reach, 1 + i % 3);
+        const size_t many = r ? rim_count(r, false) + rim_count(r, true) : 0;
+        if (mem_held(&own) > 65536 + many * 512) SAY("%u: %zu bytes for %zu edges\n", i, mem_held(&own), many);
+        uint32_t s = i;
+        for (int k = 0; r && k < 20000; k++) {
+            const Tri3 t = {{AT(of.at, AT(of.corners, k * 3u % of.corners.n)), AT(of.at, AT(of.corners, (k * 3u + 1) % of.corners.n)), AT(of.at, AT(of.corners, (k * 3u + 2) % of.corners.n))}};
+            const float a = real(&s), b = real(&s) * (1.f - a), far = (real(&s) - 0.5f) * (float)reach * 3.f;
+            const V3 p = add(add(t.p[0], add(mul(sub(t.p[1], t.p[0]), a), mul(sub(t.p[2], t.p[0]), b))), mul(v3(real(&s) - 0.5f, real(&s) - 0.5f, real(&s) - 0.5f), far)), n = unit(v3(real(&s) - 0.5f, real(&s) - 0.5f, real(&s) - 0.5f));
+            const RimNear found = rim_near(r, p, n), is = rim_near_plain(r, p, n);
+            if (memcmp(&found, &is, sizeof is)) SAY("%u: another edge at %g %g %g than the nearest there is\n", i, (double)p.c[0], (double)p.c[1], (double)p.c[2]);
+        }
+        mem_close(&own); mem_close(&m);
+    }
+}
+/// What is left of a painting is the painting: its files and what is said of it, not what it was worked out with.
+static void left_over(void) {
+    Mem m, own;
+    mem_open(&m); mem_open(&own);
+    Lot l = {&m, 78, false};
+    const Mesh low = model(&m, 3, 12, 0.f);
+    Mesh mesh = mesh_copy(&own, &low);
+    const Sheet t = sheet(&l, 1024);
+    Words mats = {0};
+    PUSH(&m, mats, "Wood"); PUSH(&m, mats, "Iron"); PUSH(&m, mats, "Coat_laced_x");
+    Maps out = {0};
+    const size_t had = mem_held(&own);
+    if (sheet_apply(&own, "SM_Thing", &mesh, &mats, NULL, (SheetPaint){.t = &t}, 0.05, &(SheetWith){&STUFFS, NULL, NULL, 2}, &out)) SAY("refused\n");
+    const size_t is = sheet_bytes(&out), held = mem_held(&own) - had;
+    if (held > is + is / 4 + mesh_bytes(&mesh) + 65536) SAY("%zu bytes of pictures, and %zu are held\n", is, held);
+    mem_close(&own); mem_close(&m);
+}
+/// A detailed model's trees go when they are told to and are the same when they are asked for again; what it lies in never holds them.
+static void detailed(void) {
+    enum { SIDE = 128, ASKS = 3 };
+    Mem own, m;
+    mem_open(&own); mem_open(&m);
+    const Mesh low = model(&own, 4, 8, 0.f), fine = model(&own, 6, 40, 0.002f);
+    Flags on = {0}; Floats dense = {0};
+    for (size_t f = 0; f < faces_of(&low); f++) { PUSH(&own, on, 1); PUSH(&own, dense, 1.f); }
+    const Layout l = uv_unwrap(&own, &low, on, (UvAsk){SIDE, 2}, dense, 2);
+    const Model of = bake_model(&own, &low, &l, bake_tangents(&own, &low, l.uv));
+    size_t twice; float missed[2];
+    const Ids faces = bake_raster(&own, &l, SIDE, 2, 2, &twice);
+    Fields asks = {0};
+    PUSH(&own, asks, ((Field){.is = F_AO, .a = 0.1})); PUSH(&own, asks, ((Field){.is = F_EDGE, .a = 0.02})); PUSH(&own, asks, ((Field){.is = F_THIN, .a = 0.02}));
+    High *h = bake_high(&m, &fine, 4, &low, 0.f, 2);
+    const Unders one = bake_under(&own, &of, h, faces, SIDE, 2, &missed[0]);
+    const Probes a = bake_probes(&own, &of, h, asks, SIDE, 2);
+    if (mem_held(&m) > 65536) SAY("a detailed model of %zu bytes holds %zu more\n", mesh_bytes(&fine), mem_held(&m));
+    bake_high_bare(h);
+    const Probes b = bake_probes(&own, &of, h, asks, SIDE, 1);
+    bake_high_bare(h);
+    const Unders two = bake_under(&own, &of, h, faces, SIDE, 1, &missed[1]);
+    bake_high_bare(h); bake_high_bare(h);
+    size_t hits = 0;
+    for (size_t i = 0; i < one.n; i++) hits += one.p[i].face != UINT32_MAX;
+    if (!hits || one.n != two.n || memcmp(one.p, two.p, one.n * sizeof *one.p) || memcmp(&missed[0], &missed[1], 4)) SAY("other rays meet it the second time\n");
+    for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(b, k).small.v.p, a.p[k].small.v.n * 4)) SAY("the shape is felt otherwise the second time\n");
+    mem_close(&m); mem_close(&own);
+}
 static void all(void) {
     far_out();
+    edges();
+    left_over();
+    detailed();
     uint64_t sum = 0;
     char dir[64];
     folder(dir);

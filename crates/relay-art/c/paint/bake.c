@@ -239,7 +239,27 @@ typedef struct { Wide wide; Ids face; V3s way; bool folds; } Tree;
 LIST(Tree, Trees);
 /// The parts of a mesh, and each lame of one that has lames, with a tree of its own; `key`: by part and lame, going up.
 typedef struct { Trees trees; Ids key; uint32_t leaves; } Kin;
-struct High { const Mesh *mesh; Kin parts, light; bool has_more; Tree more; float cage; const V3 *normal; const uint32_t *part, *leaf, *mat; };
+struct High {
+    const Mesh *mesh, *low; uint32_t own; float cage; const V3 *normal; const uint32_t *part, *leaf, *mat;
+    Mem trees; bool grown, has_more; Kin parts, light; Tree more;      // the last three only while it is grown
+};
+
+/// A tree over these, no larger than it is: made in the room of twice as many leaves, it would keep that. What it is made of goes before.
+static Wide tree_wide(Mem *mem, Mem *tris_in, Tri3s tris, unsigned threads) {
+    Mem own, whole;
+    mem_open(&own); mem_open(&whole);
+    const Bvh b = bvh_new(&own, tris, threads);
+    mem_close(tris_in);
+    const Wide w = bvh_wide(&whole, &b, threads);
+    mem_close(&own);
+    Wide o = {0};
+    SIZED(mem, o.nodes, w.nodes.n);
+    copy(o.nodes.p, w.nodes.p, w.nodes.n * sizeof *w.nodes.p);
+    SIZED(mem, o.leaves, w.leaves.n);
+    copy(o.leaves.p, w.leaves.p, w.leaves.n * sizeof *w.leaves.p);
+    mem_close(&whole);
+    return o;
+}
 
 static Tree tree_of(Mem *mem, const Mesh *m, Ids face, unsigned threads) {
     Mem own;
@@ -251,9 +271,7 @@ static Tree tree_of(Mem *mem, const Mesh *m, Ids face, unsigned threads) {
     for (size_t i = 0; i < face.n; i++) { tris.p[i] = tri_of(m, face.p[i]); t.way.p[i] = unit(face_way(m, face.p[i])); }
     const Layer *sewn = mesh_layer(m, "sewn");
     t.folds = sewn && sewn->data.kind == OF_F32 && face.n && face.p[0] < sewn->data.f32.n && sewn->data.f32.p[face.p[0]] >= 1.f;
-    Bvh b = bvh_new(&own, tris, threads);
-    t.wide = bvh_wide(mem, &b, threads);
-    mem_close(&own);
+    t.wide = tree_wide(mem, &own, tris, threads);
     return t;
 }
 typedef struct { Mem *mem; const Mesh *m; Kin *k; unsigned threads; } Planting;
@@ -261,8 +279,8 @@ static void plant(void *of, size_t from, size_t to) {
     Planting *w = of;
     for (size_t i = from; i < to; i++) w->k->trees.p[i] = tree_of(w->mem, w->m, w->k->trees.p[i].face, w->threads);
 }
-/// Of the parts numbered less than `below`.
-static Kin kin_of(Mem *mem, const Mesh *m, uint32_t below, unsigned threads) {
+/// Of the parts numbered from `from`, less than `below`.
+static Kin kin_of(Mem *mem, const Mesh *m, uint32_t from, uint32_t below, unsigned threads) {
     const uint32_t *part = layer_of(m, "part", OF_U32, BY_FACE), *leaf = layer_of(m, "leaf", OF_U32, BY_FACE);
     size_t faces = faces_of(m);
     Kin k = {.leaves = 1};
@@ -272,7 +290,7 @@ static Kin kin_of(Mem *mem, const Mesh *m, uint32_t below, unsigned threads) {
     Keyeds by = {0}, spare = {0};
     for (uint32_t f = 0; f < faces; f++) {
         uint32_t p = part ? part[f] : 0;
-        if (p < below) PUSH(&own, by, (Keyed){(uint32_t)(p * k.leaves + (leaf ? leaf[f] : 0)), f});
+        if (p >= from && p < below) PUSH(&own, by, (Keyed){(uint32_t)(p * k.leaves + (leaf ? leaf[f] : 0)), f});
     }
     sort_keyed(&own, &by, &spare, threads);
     for (size_t i = 0, to; i < by.n; i = to) {
@@ -324,9 +342,9 @@ static void reach_some(void *of, size_t from, size_t to) {
 High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, float cage, unsigned threads) {
     of_triangles(m);
     of_triangles(low);
-    size_t got = 0, faces = faces_of(m);
+    size_t got = 0;
     High *h = mem_grow(mem, NULL, &got, 1, sizeof *h);
-    *h = (High){.mesh = m, .cage = cage, .normal = layer_of(m, "normal", OF_V3, BY_CORNER), .part = layer_of(m, "part", OF_U32, BY_FACE),
+    *h = (High){.mesh = m, .low = low, .own = own_parts, .cage = cage, .normal = layer_of(m, "normal", OF_V3, BY_CORNER), .part = layer_of(m, "part", OF_U32, BY_FACE),
         .leaf = layer_of(m, "leaf", OF_U32, BY_FACE), .mat = layer_of(m, "mat", OF_U32, BY_FACE)};
     if (!(cage > 0.f)) {
         // As far as any of it lies from the light mesh, and a little more.
@@ -344,16 +362,42 @@ High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, fl
         h->cage = far * 1.25f + most_ * 0.005f;
         mem_close(&own);
     }
-    Ids more = {0};
-    for (uint32_t f = 0; f < faces; f++) if ((h->part ? h->part[f] : 0) >= own_parts) PUSH(mem, more, f);
-    if (more.n) { h->has_more = true; h->more = tree_of(mem, m, more, threads); }
-    h->parts = kin_of(mem, m, own_parts, threads);
-    h->light = kin_of(mem, low, own_parts, threads);
     return h;
+}
+static void grow(High *h, unsigned threads) {
+    if (h->grown) return;
+    Mem *mem = &h->trees;
+    mem_open(mem);
+    h->grown = true;
+    size_t many = 0, faces = faces_of(h->mesh);
+#define OVER(f) ((h->part ? h->part[f] : 0) >= h->own)
+    for (uint32_t f = 0; f < faces; f++) many += OVER(f);
+    if ((h->has_more = many)) {
+        Ids more = {0};
+        SIZED(mem, more, many);
+        many = 0;
+        for (uint32_t f = 0; f < faces; f++) if (OVER(f)) more.p[many++] = f;
+        h->more = tree_of(mem, h->mesh, more, threads);
+    }
+    h->parts = kin_of(mem, h->mesh, 0, h->own, threads);
+    h->light = kin_of(mem, h->low, 0, h->own, threads);
+}
+void bake_high_bare(High *h) {
+    if (!h || !h->grown) return;
+    mem_close(&h->trees);
+    h->grown = h->has_more = false;
+    h->parts = h->light = (Kin){0};
+    h->more = (Tree){0};
+}
+/// Of all its parts: those of its own have their trees already.
+static Kin high_kin(Mem *mem, const High *h, unsigned threads) {
+    Kin all = {.leaves = h->parts.leaves};
+    const Kin more = kin_of(mem, h->mesh, h->own, UINT32_MAX, threads);
+    for (int k = 0; k < 2; k++) for (size_t i = 0; i < (k ? more : h->parts).trees.n; i++) { PUSH(mem, all.trees, (k ? more : h->parts).trees.p[i]); PUSH(mem, all.key, (k ? more : h->parts).key.p[i]); }
+    return all;
 }
 const Mesh *bake_high_mesh(const High *h) { return h->mesh; }
 float bake_cage(const High *h) { return h->cage; }
-size_t bake_high_bytes(const High *h) { return mesh_bytes(h->mesh) + faces_of(h->mesh) * 130; }
 
 Round bake_high_points(const High *h, uint32_t face, V3 p) {
     Tri3 t = tri_of(h->mesh, face);
@@ -490,7 +534,8 @@ static void under_rows(void *of, size_t from, size_t to) {
         AT(w->lost, y) = lost;
     }
 }
-Unders bake_under(Mem *mem, const Model *model, const High *high, Ids faces, size_t side, unsigned threads, float *missed) {
+Unders bake_under(Mem *mem, const Model *model, High *high, Ids faces, size_t side, unsigned threads, float *missed) {
+    grow(high, threads);
     Mem own;
     mem_open(&own);
     Undering w = {.model = model, .high = high, .faces = faces, .side = side};
@@ -527,7 +572,8 @@ typedef struct {
     V3 outs[OUT], ins[IN], downs[DOWN];
 } Rays;
 static inline bool outer(const Field *f) { return f->is == F_AO || f->is == F_CAVITY || f->is == F_PROUD; }
-static Rays rays_of(Mem *mem, const Mesh *m, Fields wanted, unsigned threads) {
+/// `high`: whose mesh it is, NULL for a plain one.
+static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, unsigned threads) {
     Mem own;
     mem_open(&own);
     size_t faces = faces_of(m);
@@ -553,15 +599,16 @@ static Rays rays_of(Mem *mem, const Mesh *m, Fields wanted, unsigned threads) {
         // What is printed on a thing is as thin as its ink: no dirt gathers under a letter.
         const Layer *ink = mesh_layer(m, "mark:print");
         if (ink && (ink->data.kind != OF_F32 || ink->data.f32.n != m->at.n)) ink = NULL;
+        Mem in;
+        mem_open(&in);
         Tri3s t = {0};
-        SIZED(&own, t, faces);
+        SIZED(&in, t, faces);
         for (uint32_t f = 0; f < faces; f++) {
             t.p[f] = tri_of(m, f);
             const uint32_t *v = &m->corners.p[f * 3];
             if (ink && ink->data.f32.p[v[0]] > 0.5f && ink->data.f32.p[v[1]] > 0.5f && ink->data.f32.p[v[2]] > 0.5f) t.p[f].p[1] = t.p[f].p[2] = t.p[f].p[0];
         }
-        Bvh b = bvh_new(&own, t, threads);
-        r.whole = bvh_wide(mem, &b, threads);
+        r.whole = tree_wide(mem, &in, t, threads);
         r.has_whole = true;
     }
     if (leaf) for (size_t f = 0; f < faces; f++) if (leaf[f] > 1) {
@@ -569,7 +616,7 @@ static Rays rays_of(Mem *mem, const Mesh *m, Fields wanted, unsigned threads) {
         for (size_t x = 0; x < faces; x++) r.lames.p[x] = (Lame){part ? part[x] : 0, leaf[x]};
         break;
     }
-    if (r.far_in > 0.f) { r.parts = kin_of(mem, m, UINT32_MAX, threads); r.has_parts = true; }
+    if (r.far_in > 0.f) { r.parts = high ? high_kin(mem, high, threads) : kin_of(mem, m, 0, UINT32_MAX, threads); r.has_parts = true; }
     // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge soon, and a few straight in for how
     // thick it is.
     for (int i = 0; i < OUT; i++) {
@@ -733,14 +780,15 @@ static void smooth_rows(void *of, size_t from, size_t to) {
     }
     mem_close(&own_);
 }
-Probes bake_probes(Mem *mem, const Model *model, const High *high, Fields wanted, size_t side, unsigned threads) {
+Probes bake_probes(Mem *mem, const Model *model, High *high, Fields wanted, size_t side, unsigned threads) {
     Probes out = {0};
     if (!wanted.n) return out;
+    if (high) grow(high, threads);
     Mem own;
     mem_open(&own);
     size_t twice;
     Ids faces = bake_raster(&own, model->layout, side, 1, threads, &twice);
-    Rays rays = rays_of(&own, high ? high->mesh : model->mesh, wanted, threads);
+    Rays rays = rays_of(&own, high ? high->mesh : model->mesh, high, wanted, threads);
     for (size_t k = 0; k < wanted.n; k++) {
         Probe p = {.f = wanted.p[k], .small = {.side = side}};
         SIZED(mem, p.small.v, side * side);
@@ -772,7 +820,7 @@ static void ask_some(void *of, size_t from, size_t to) {
 Floats bake_asked(Mem *m, const Mesh *mesh, Fields wanted, V3s p, V3s n, unsigned threads) {
     Mem own;
     mem_open(&own);
-    Rays r = rays_of(&own, mesh, wanted, threads);
+    Rays r = rays_of(&own, mesh, NULL, wanted, threads);
     Floats got = {0};
     SIZED(m, got, p.n * wanted.n);
     FILL(got, 0.f);

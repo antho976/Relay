@@ -7,55 +7,87 @@
 /// it: half a step of a round made of several, or each step would be an edge and a rod would be striped.
 typedef struct { V3 a, e, n; float by, sharp, half; } Rim;
 LIST(Rim, RimList);
-typedef struct { int32_t at[3]; uint32_t last, from, n; } Cell;       // `last`: one more than the last length put in it
+/// Squares of the room, each with the lengths that come by it: `in` from its `from` to the next one's. `heads`: where the squares of a key begin.
+typedef struct { int32_t at[3]; uint32_t from; } Cell;
 LIST(Cell, Cells);
-typedef struct { RimList segs; Cells cells; Ids spots, in; } Lot;
+typedef struct { RimList segs; Cells cells; Ids heads, in; } Lot;
+/// What counts at a place is what comes by its square of `reach`. The squares there are lists of are WIDE times as wide, or thin edges on a large
+/// thing take gigabytes: what is in one and does not come by the place is told apart where it is looked at (`comes_by`).
 struct Rims { float cell, reach; Lot of[2]; };
+static const float WIDE = 2.f;
 
 /// How sharp an edge is that is a part of such a round: 1 for a corner, a half at a millimetre. And back again.
 static float keen(float r) { return 1.f / (1.f + r * 1e3f); }
 static float round_of(float sharp) { return (1.f / sharp - 1.f) * 1e-3f; }
 
-static inline size_t cell_spot(const Lot *l, const int32_t at[3]) {
+static inline uint64_t cell_key(const int32_t at[3]) {
     uint64_t h = ((uint64_t)(uint32_t)at[0] * 0x9e3779b97f4a7c15u ^ (uint64_t)(uint32_t)at[1]) * 0xd6e8feb86659fd93u;
     h = ((h ^ h >> 32) ^ (uint64_t)(uint32_t)at[2]) * 0x9e3779b97f4a7c15u;
-    size_t mask = l->spots.n - 1;
-    for (size_t i = (size_t)(h ^ h >> 32) & mask;; i = (i + 1) & mask) {
-        uint32_t c = l->spots.p[i];
+    return h ^ h >> 32;
+}
+static inline void cell_at(V3 p, float cell, int32_t at[3]) { for (int k = 0; k < 3; k++) at[k] = to_i32(floorf(p.c[k] / cell)); }
+/// In how many steps a length is gone along: each is half a square at most, so that between two of them it is no farther off than a quarter.
+static inline size_t steps_of(const Rim *s, float cell) { return place((double)mostf(ceilf(len(s->e) / cell * 2.f), 1.f)); }
+static inline V3 step_at(const Rim *s, size_t k, size_t n) { return add(s->a, mul(s->e, (float)k / (float)n)); }
+/// Whether a length comes by the square `at` of `cell`: one of its steps is no farther from it than `reach` and a quarter. The step nearest to the
+/// place, `t` along it, is most often one; none that is farther from that than seventeen can be.
+static bool comes_by(const Rim *s, const int32_t at[3], float t, float cell, float reach) {
+    const size_t n = steps_of(s, cell), mid = place(round((double)t * (double)n));
+    const float r = reach + cell * 0.25f;
+    for (size_t i = 0; i <= 34; i++) {
+        const size_t off = (i + 1) / 2;
+        if (i % 2 ? off > mid : mid + off > n) continue;
+        const V3 p = step_at(s, i % 2 ? mid - off : mid + off, n);
+        bool is = true;
+        for (int j = 0; j < 3; j++) is &= to_i32(floorf((p.c[j] - r) / cell)) <= at[j] && at[j] <= to_i32(floorf((p.c[j] + r) / cell));
+        if (is) return true;
+    }
+    return false;
+}
+typedef struct { int32_t at[3]; uint32_t last, n; } Laying;          // `last`: one more than the last length put in it
+LIST(Laying, Layings);
+typedef struct { Layings cells; Ids spots; } Finding;
+static inline size_t spot_of(const Finding *l, const int32_t at[3]) {
+    const size_t mask = l->spots.n - 1;
+    for (size_t i = cell_key(at) & mask;; i = (i + 1) & mask) {
+        const uint32_t c = l->spots.p[i];
         if (c == UINT32_MAX || memcmp(l->cells.p[c].at, at, 12) == 0) return i;
     }
 }
-static void spots_sized(Mem *m, Lot *l, size_t n) {
+static void spots_sized(Mem *m, Finding *l, size_t n) {
     SIZED(m, l->spots, n);
     FILL(l->spots, UINT32_MAX);
-    for (uint32_t c = 0; c < l->cells.n; c++) l->spots.p[cell_spot(l, l->cells.p[c].at)] = c;
+    for (uint32_t c = 0; c < l->cells.n; c++) l->spots.p[spot_of(l, l->cells.p[c].at)] = c;
 }
-static void lay(Mem *m, Lot *l, float cell, float reach) {
+static void lay(Mem *m, Lot *l, float small, float reach) {
+    const float cell = small * WIDE;
     Mem own;
     mem_open(&own);
+    Finding f = {0};
     Edges pairs = {0};               // a cell, and a length that comes by it
-    spots_sized(m, l, 64);
+    spots_sized(&own, &f, 64);
     size_t left = (size_t)1 << 26;   // steps: an edge past that is as if it were none, or a point far out in space would take all memory there is
     for (uint32_t i = 0; i < l->segs.n; i++) {
         const Rim *s = &l->segs.p[i];
-        size_t n = place((double)mostf(ceilf(len(s->e) / cell * 2.f), 1.f));
-        if (n > left) continue;
-        left -= n;
-        // As far again as half a step: between two of them it is no farther off.
-        float r = reach + cell * 0.25f;
+        const size_t of_small = steps_of(s, small);
+        if (of_small > left) continue;
+        left -= of_small;
+        const size_t n = steps_of(s, cell);
+        // All that can count: what is nearer than `reach` and its own half, and no farther than `comes_by` goes; and a hair, as places are rounded.
+        const float far = leastf(reach + s->half, (reach + small * 1.25f) * 1.7321f) * 1.01f + cell * 0.25f;
         for (size_t k = 0; k <= n; k++) {
-            V3 p = add(s->a, mul(s->e, (float)k / (float)n));
+            const V3 p = step_at(s, k, n);
             int32_t lo[3], hi[3];
-            for (int j = 0; j < 3; j++) { lo[j] = to_i32(floorf((p.c[j] - r) / cell)); hi[j] = to_i32(floorf((p.c[j] + r) / cell)); }
+            for (int j = 0; j < 3; j++) { const float r = far + fabsf(p.c[j]) * 2e-6f; lo[j] = to_i32(floorf((p.c[j] - r) / cell)); hi[j] = to_i32(floorf((p.c[j] + r) / cell)); }
             for (int64_t a = lo[0]; a <= hi[0]; a++) for (int64_t b = lo[1]; b <= hi[1]; b++) for (int64_t c = lo[2]; c <= hi[2]; c++) {
-                int32_t at[3] = {(int32_t)a, (int32_t)b, (int32_t)c};
-                uint32_t *of = &l->spots.p[cell_spot(l, at)];
+                const int32_t at[3] = {(int32_t)a, (int32_t)b, (int32_t)c};
+                uint32_t *of = &f.spots.p[spot_of(&f, at)];
                 if (*of == UINT32_MAX) {
-                    if ((l->cells.n + 1) * 2 > l->spots.n) { spots_sized(m, l, l->spots.n * 2); of = &l->spots.p[cell_spot(l, at)]; }
-                    *of = (uint32_t)l->cells.n;
-                    PUSH(m, l->cells, (Cell){{at[0], at[1], at[2]}, 0, 0, 0});
+                    if ((f.cells.n + 1) * 2 > f.spots.n) { spots_sized(&own, &f, f.spots.n * 2); of = &f.spots.p[spot_of(&f, at)]; }
+                    *of = (uint32_t)f.cells.n;
+                    PUSH(&own, f.cells, (Laying){{at[0], at[1], at[2]}, 0, 0});
                 }
-                Cell *in = &l->cells.p[*of];
+                Laying *in = &f.cells.p[*of];
                 if (in->last == i + 1) continue;
                 in->last = i + 1;
                 in->n++;
@@ -63,10 +95,29 @@ static void lay(Mem *m, Lot *l, float cell, float reach) {
             }
         }
     }
+    // Put by their keys, four or fewer to a key, and no larger than they are: it is held as long as the painting is.
+    size_t keys = 1;
+    while (keys * 4 < f.cells.n) keys *= 2;
+    SIZED(m, l->heads, keys + 1);
+    FILL(l->heads, 0);
+    for (size_t c = 0; c < f.cells.n; c++) l->heads.p[(cell_key(f.cells.p[c].at) & (keys - 1)) + 1]++;
+    for (size_t k = 0; k < keys; k++) l->heads.p[k + 1] += l->heads.p[k];
+    SIZED(m, l->cells, f.cells.n + 1);
+    Ids next = {0}, goes = {0};
+    SIZED(&own, next, keys);
+    SIZED(&own, goes, f.cells.n);
+    copy(next.p, l->heads.p, keys * sizeof *next.p);
+    for (size_t c = 0; c < f.cells.n; c++) {
+        const Laying *x = &f.cells.p[c];
+        goes.p[c] = next.p[cell_key(x->at) & (keys - 1)]++;
+        l->cells.p[goes.p[c]] = (Cell){{x->at[0], x->at[1], x->at[2]}, x->n};
+    }
     uint32_t all = 0;
-    for (size_t c = 0; c < l->cells.n; c++) { l->cells.p[c].from = all; all += l->cells.p[c].n; l->cells.p[c].n = 0; }
+    for (size_t c = 0; c < f.cells.n; c++) { const uint32_t n = l->cells.p[c].from; l->cells.p[c].from = all; all += n; }
+    l->cells.p[f.cells.n] = (Cell){{0, 0, 0}, all};
     SIZED(m, l->in, all);
-    for (size_t i = 0; i < pairs.n; i++) { Cell *c = &l->cells.p[pairs.p[i].v[0]]; l->in.p[c->from + c->n++] = pairs.p[i].v[1]; }
+    for (size_t c = 0; c < f.cells.n; c++) f.cells.p[c].n = l->cells.p[goes.p[c]].from;
+    for (size_t i = 0; i < pairs.n; i++) l->in.p[f.cells.p[pairs.p[i].v[0]].n++] = pairs.p[i].v[1];
     mem_close(&own);
 }
 
@@ -142,23 +193,46 @@ Rims *rim_new(Mem *m, const Mesh *mesh, double reach_, unsigned threads) {
 }
 size_t rim_count(const Rims *r, bool low) { return r->of[low].segs.n; }
 
+/// One more length looked at: `at` is the place's square of `reach`; what is nearer than `sure` comes by it whatever its steps.
+static inline void nearer(const Rims *r, const Rim *s, V3 p, V3 n, const int32_t at[3], float sure, float *best, float *sharp) {
+    // The edge of another thing that lies near, or of the far side, is not this one's.
+    if (dot(s->n, n) < 0.25f) return;
+    V3 w = sub(p, s->a);
+    float t = withinf(dot(w, s->e) * s->by, 0.f, 1.f), off = len(sub(w, mul(s->e, t))), d = mostf(off - s->half, 0.f);
+    if (!(d < r->reach)) return;
+    // Of two as near as each other the sharper; a dull one farther off does not hide it.
+    if ((1.f - d / r->reach) * s->sharp > (1.f - leastf(*best / r->reach, 1.f)) * *sharp && (off < sure || comes_by(s, at, t, r->cell, r->reach))) { *best = d; *sharp = s->sharp; }
+}
+static inline float sure_of(const Rims *r, V3 p) { return r->reach * 0.99f - mostf(fabsf(p.c[0]), mostf(fabsf(p.c[1]), fabsf(p.c[2]))) * 4e-6f; }
 RimNear rim_near(const Rims *r, V3 p, V3 n) {
     RimNear out;
-    int32_t at[3];
-    for (int k = 0; k < 3; k++) at[k] = to_i32(floorf(p.c[k] / r->cell));
+    int32_t at[3], wide_[3];
+    cell_at(p, r->cell, at);
+    cell_at(p, r->cell * WIDE, wide_);
+    const uint64_t key = cell_key(wide_);
+    const float sure = sure_of(r, p);
     for (int k = 0; k < 2; k++) {
         const Lot *l = &r->of[k];
         float best = FLT_MAX, sharp = 0.f;
-        uint32_t c = l->spots.p[cell_spot(l, at)];
-        if (c != UINT32_MAX) for (uint32_t i = l->cells.p[c].from, to = i + l->cells.p[c].n; i < to; i++) {
-            const Rim *s = &l->segs.p[l->in.p[i]];
-            // The edge of another thing that lies near, or of the far side, is not this one's.
-            if (dot(s->n, n) < 0.25f) continue;
-            V3 w = sub(p, s->a);
-            float d = mostf(len(sub(w, mul(s->e, withinf(dot(w, s->e) * s->by, 0.f, 1.f)))) - s->half, 0.f);
-            // Of two as near as each other the sharper; a dull one farther off does not hide it.
-            if (d < r->reach && (1.f - d / r->reach) * s->sharp > (1.f - leastf(best / r->reach, 1.f)) * sharp) { best = d; sharp = s->sharp; }
+        const size_t head = key & (l->heads.n - 2);
+        for (uint32_t c = l->heads.p[head], end = l->heads.p[head + 1]; c < end; c++) {
+            if (memcmp(l->cells.p[c].at, wide_, 12)) continue;
+            for (uint32_t i = l->cells.p[c].from, to = l->cells.p[c + 1].from; i < to; i++) nearer(r, &l->segs.p[l->in.p[i]], p, n, at, sure, &best, &sharp);
+            break;
         }
+        out.of[k].off = best;
+        out.of[k].sharp = sharp;
+    }
+    return out;
+}
+RimNear rim_near_plain(const Rims *r, V3 p, V3 n) {
+    RimNear out;
+    int32_t at[3];
+    cell_at(p, r->cell, at);
+    const float sure = sure_of(r, p);
+    for (int k = 0; k < 2; k++) {
+        float best = FLT_MAX, sharp = 0.f;
+        for (size_t i = 0; i < r->of[k].segs.n; i++) nearer(r, &r->of[k].segs.p[i], p, n, at, sure, &best, &sharp);
         out.of[k].off = best;
         out.of[k].sharp = sharp;
     }

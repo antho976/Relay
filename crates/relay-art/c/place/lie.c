@@ -14,7 +14,7 @@ bool stead_first(const Stood *s, V3 o, V3 d, float far, Met *out) {
     for (int k = 0; k < 3; k++) at.c[k] = (float)((double)o.c[k] - s->xf.m[k][3]);
     return wide_first(&s->own->tree, 0, back(&s->xf, at), back(&s->xf, d), far, all, NULL, out);
 }
-Tri3 stead_tri(const Stood *s, size_t i) { Tri3 t = AT(s->own->tris, i); for (int k = 0; k < 3; k++) t.p[k] = xf_point(&s->xf, t.p[k]); return t; }
+Tri3 stead_tri(const Stood *s, size_t i) { Tri3 t = own_tri(s->own, i); for (int k = 0; k < 3; k++) t.p[k] = xf_point(&s->xf, t.p[k]); return t; }
 bool stead_top(const Stood *s, double x, double y, float *z, V3 *way) {
     Met h;
     if (!stead_first(s, v3((float)x, (float)y, 20000.f), v3(0.f, 0.f, -1.f), 40000.f, &h)) return false;

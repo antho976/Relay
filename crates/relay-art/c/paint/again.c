@@ -170,14 +170,11 @@ Painted *again_new(const PaintAsk *ask, Found *found, Flags kinds, Raws raw, Ids
     return p;
 }
 size_t paint_bytes(const Painted *p) {
-    size_t n = p->kinds.n + p->raw.n * 12 + p->from.n * 4;
-    for (size_t i = 0; i < p->files.n; i++) n += p->files.p[i].png.n;
-    pthread_mutex_lock(&((Painted *)p)->lock);
-    if (p->found) {
-        for (size_t i = 0; i < p->found->scene.relief.n; i++) n += p->found->scene.relief.p[i].r.v.n * 2;
-        for (size_t i = 0; i < p->found->scene.marks.n; i++) n += p->found->scene.marks.p[i].v.n * 4;
-    }
-    pthread_mutex_unlock(&((Painted *)p)->lock);
+    Painted *own = (Painted *)p;
+    size_t n = mem_held(&own->mem);
+    pthread_mutex_lock(&own->lock);
+    if (p->found) n += mem_held(&own->found->mem);
+    pthread_mutex_unlock(&own->lock);
     return n;
 }
 
