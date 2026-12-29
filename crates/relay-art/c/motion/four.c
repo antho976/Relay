@@ -51,27 +51,34 @@ bool four_of(const Figure *f, const RWalk *w, double high, double stretched, Fou
 }
 /// How many degrees lie between two turns.
 static float apart(Quat a, Quat b) { return 2.f * to_degrees(acosf(leastf(fabsf(a.c[0] * b.c[0] + a.c[1] * b.c[1] + a.c[2] * b.c[2] + a.c[3] * b.c[3]), 1.f))); }
-/// A leg in the air is flung and folded in a frame or two where its foot must be here now and there next: there it swings through more evenly
-/// instead, no lower than it was, and is where it was as it leaves the ground and as it comes down. `down`: whether that foot stands, a frame.
-void four_eased(Mem *m, const Figure *f, const Clip *c, const size_t bones[4], const Flags *down) {
+/// A joint that turns far in a frame, and little in those beside it, is turned over more of them. `down`: frames it keeps as they are, or NULL.
+bool four_evened(const Clip *c, size_t j, const Flags *down, int rounds) {
     const size_t n = c->frames.n, last = n - 1;
-    if (n < 4) return;
-    LIST(Trs, Places);
-    Places feet = {0}, toes = {0};
-    for (size_t i = 0; i < n; i++) { PUSH(m, feet, member_at(f, c->frames.p[i], bones[2])); PUSH(m, toes, bones[3] == NO_BONE ? AT(feet, i) : member_at(f, c->frames.p[i], bones[3])); }
+    if (n < 4) return false;
     bool any = false;
-    for (int round = 0; round < 4; round++) for (int b = 0; b < 2; b++) {
-        const size_t j = bones[b];
+    for (int round = 0; round < rounds; round++) {
         // As it was before this round: the one before, and the first, which the last of a loop goes on to.
         const Quat first = AT(c->frames.p[0], j).r, second = AT(c->frames.p[1], j).r;
         Quat was = c->looped ? AT(c->frames.p[last - 1], j).r : first;
         for (size_t i = 0; i < n; i++) {
             const Quat own = AT(c->frames.p[i], j).r, next = i < last ? AT(c->frames.p[i + 1], j).r : c->looped ? second : own;
             const float quick_ = mostf(apart(was, own), apart(own, next)) * c->fps / 30.f, by = clamp01f((quick_ - 13.f) / 12.f);
-            if (!AT(*down, i) && by > 0.f && (c->looped || (i && i < last))) { AT(c->frames.p[i], j).r = quat_slerp(own, quat_slerp(was, next, 0.5f), 0.5f * by); any = true; }
+            if (!(down && AT(*down, i)) && by > 0.f && (c->looped || (i && i < last))) { AT(c->frames.p[i], j).r = quat_slerp(own, quat_slerp(was, next, 0.5f), 0.5f * by); any = true; }
             was = own;
         }
     }
+    return any;
+}
+/// A leg in the air is flung and folded in a frame or two where its foot must be here now and there next: there it swings through more evenly
+/// instead, no lower than it was, and is where it was as it leaves the ground and as it comes down. `down`: whether that foot stands, a frame.
+void four_eased(Mem *m, const Figure *f, const Clip *c, const size_t bones[4], const Flags *down) {
+    const size_t n = c->frames.n;
+    if (n < 4) return;
+    LIST(Trs, Places);
+    Places feet = {0}, toes = {0};
+    for (size_t i = 0; i < n; i++) { PUSH(m, feet, member_at(f, c->frames.p[i], bones[2])); PUSH(m, toes, bones[3] == NO_BONE ? AT(feet, i) : member_at(f, c->frames.p[i], bones[3])); }
+    bool any = false;
+    for (int b = 0; b < 2; b++) any |= four_evened(c, bones[b], down, 4);
     for (size_t i = 0; any && i < n; i++) {
         if (AT(*down, i)) continue;
         const Pose p = c->frames.p[i];

@@ -160,7 +160,7 @@ const BeastKind beast_ELEPHANT = {.name = "elephant", .height = 3.1, .foot = {FO
     .horns = ROWS(BeastHorn, ELEPHANT_TUSKS), .mane = 0.f, .brush = 0.09f, .bushy = 0.014f, .shows = 0.f, .gait = "amble", .cover = HIDE_BARE,
     .skull = {.long_ = 0.350f, .down = 58.f, .rings = ROWS(Row5, ELEPHANT_RINGS), .eye = {{0.520f, 0.075f, 0.62f}}, .ball = 0.0290f, .looks = {{76.f, 6.f, 10.f}}, .lids = {{0.94f, 0.56f, 0.46f}},
         .ear = {{0.20f, 0.030f, 0.285f}}, .ear_size = {0.95f, 0.520f}, .ear_way = {{110.f, 34.f, 34.f}}, .ear_shape = ROWS(Row2, ELEPHANT_EAR), .nose = {0.98f, 0.05f, 0.05f, 0.04f}, .nostril = {0.98f, 0.05f, 0.03f, 0.f},
-        .lips = ROWS(Row2, ELEPHANT_LIPS), .hinge = {0.20f, -0.14f}, .lumps = ROWS(Row7, ELEPHANT_FACE), .fang = 0.f, .whisk = 0.f, .coat = {0}, .snout = ROWS(V3, ELEPHANT_SNOUT), .ear_thin = 0.13f}};
+        .lips = ROWS(Row2, ELEPHANT_LIPS), .hinge = {0.20f, -0.14f}, .lumps = ROWS(Row7, ELEPHANT_FACE), .fang = -1.f, .whisk = 0.f, .coat = {0}, .snout = ROWS(V3, ELEPHANT_SNOUT), .ear_thin = 0.13f}};
 
 // ------------------------------------------------------------------ camel, one hump or two
 // High on thin legs, the chest deep and the loins drawn up, the neck slung down from the shoulders and up to a head it carries level.

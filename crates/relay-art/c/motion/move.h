@@ -412,6 +412,7 @@ typedef struct { FourGait is; double when[4], stand, least_, lift, bob, sway, fo
 bool four_word(Text said);
 bool four_of(const Figure *f, const RWalk *w, double high, double stretched, FourWay *out, double *long_);       // false: it goes as its speed has it, as ever
 typedef struct { Legs legs; bool person, run; double long_, stand, lift, bob, sway, speed, cycle, step, strike, push; GaitWay way; bool gallop; double heel, off; Quat tilt; double behind; bool named; FourWay four; } WalkSteps;
+bool four_evened(const Clip *c, size_t j, const Flags *down, int rounds);
 void four_eased(Mem *m, const Figure *f, const Clip *c, const size_t bones[4], const Flags *down);
 void four_follow(const FourWay *w, const Gear *g, Pose p, double beat, double dives);
 Air air_new(Mem *m, const WalkSteps *s, const Leg *l, double lift, const Cycle *seen);
