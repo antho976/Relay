@@ -707,20 +707,22 @@ static void butts(Acts *s, float f) {
 static void kicks(Acts *s, float f) {
     const Stood g = {0};
     double t = s->now, pace = most(1.12 * s->b->slow, 1.0);
+    // One that crouches lies too low to throw its feet back: its rump goes up with them.
+    const float up = s->b->f->gait && eq(s->b->f->gait, "hop") ? 0.14f : 0.f;
     Stood w = g, u, o, r;
     PUTS(w.at, 0.f, -0.04f, -0.10f); PUTS(w.body, -3.f, 0.f, 0.f); PUTS(w.back, 7.f, 0.f); PUTS(w.neck, 12.f, 0.f); w.ears = 34.f; PUTS(w.tail, 8.f, 0.f);
     KEY(A(0.24), w);
     u = g;
     const float lowly = 0.4f + 0.6f * withinf(-s->b->down[0] / 0.62f, 0.15f, 1.f);
-    PUTS(u.at, 0.f, 0.09f, 0.f); PUTS(u.body, 12.f * lowly, 0.f, 0.f); PUTS(u.back, 9.f, 0.f); PUTS(u.neck, 16.f, 0.f); PUTS(u.head, -6.f, 0.f, 0.f); u.ears = 40.f; PUTS(u.tail, 24.f, 0.f);
+    PUTS(u.at, 0.f, 0.09f, up); PUTS(u.body, 12.f * lowly, 0.f, 0.f); PUTS(u.back, 9.f, 0.f); PUTS(u.neck, 16.f, 0.f); PUTS(u.head, -6.f, 0.f, 0.f); u.ears = 40.f; PUTS(u.tail, 24.f, 0.f);
     FOOT(u, 2, 0.02f, 0.14f, 2.3f, 20.f, 1.f); FOOT(u, 3, 0.02f, 0.10f, 2.1f, 20.f, 1.f);
     KEY(A(0.44), u);
     o = u;
-    PUTS(o.at, 0.f, -0.06f, 0.10f); PUTS(o.body, 19.f * f * lowly, 0.f, 0.f); PUTS(o.back, -8.f, 0.f); PUTS(o.neck, 22.f, 0.f);
+    PUTS(o.at, 0.f, -0.06f, 0.10f + up); PUTS(o.body, 19.f * f * lowly, 0.f, 0.f); PUTS(o.back, -8.f, 0.f); PUTS(o.neck, 22.f, 0.f);
     FOOT(o, 2, 0.04f, -0.78f, 1.2f, 46.f, 1.f); FOOT(o, 3, 0.04f, -0.72f, 1.0f, 46.f, 1.f);
     KEY(A(0.57), o);
     r = u;
-    PUTS(r.at, 0.f, 0.05f, 0.f); PUTS(r.body, 7.f * lowly, 0.f, 0.f);
+    PUTS(r.at, 0.f, 0.05f, up); PUTS(r.body, 7.f * lowly, 0.f, 0.f);
     FOOT(r, 2, 0.f, -0.02f, 0.9f, 14.f, 0.8f); FOOT(r, 3, 0.f, -0.04f, 0.8f, 14.f, 0.8f);
     KEY(A(0.74), r);
     PUTS(w.at, 0.f, 0.f, -0.07f); PUTS(w.neck, 6.f, 0.f); w.ears = 16.f;

@@ -170,7 +170,9 @@ static Fines fines_of(Mem *m, const BeastPlan *p, const BeastHead *h) {
     // A trunk is as fine as it is thin, and what stands up from the back is round at its top.
     const Snout nose = k->snout.n ? extra_snout(m, h) : (Snout){0};
     for (size_t i = 0; i < nose.at.n; i++) PUSH(m, s, (Fine){AT(nose.at, i), AT(nose.r, i) * 1.1f, withinf(AT(nose.r, i) * 0.42f, 0.006f, 0.026f)});
-    for (size_t i = 0; i < p->kind->lumps.n; i++) { const BeastLump *x = &AT(p->kind->lumps, i); if (x->at.c[1] > 0.95f && x->at.c[2] < 0.01f) PUSH(m, s, (Fine){aside(x->at.c[0], x->at.c[1] + x->r.c[1], 0.f), 0.09f, 0.020f}); }
+    // Where two stout legs meet under its tail each goes its own way.
+    if (p->kind->gait && p->foot.is == FOOT_PAD) for (int i = 0; i < 3; i++) PUSH(m, s, (Fine){aside(p->hind[0].c[0] - 0.03f - 0.03f * (float)i, p->hind[1].c[1] + 0.06f * (float)i, 0.f), 0.06f, 0.020f});
+    for (size_t i = 0; i < p->kind->lumps.n; i++) { const BeastLump *x = &AT(p->kind->lumps, i); if (x->at.c[1] + x->r.c[1] > 1.15f && x->at.c[2] < 0.01f) PUSH(m, s, (Fine){aside(x->at.c[0], x->at.c[1] + x->r.c[1], 0.f), 0.09f, 0.020f}); }
     return s;
 }
 /// What is inside a mouth stays inside: a large head on a thin neck has its throat wider than the flesh behind its jaw.
@@ -681,6 +683,29 @@ static bool parts_there(const void *of, V3 a, V3 b) {
     const bool hoofed = k->p.foot.is == FOOT_HOOF || k->p.foot.is == FOOT_CLOVEN;
     return hoofed && fabsf(hoof_cut(&k->p, a)) < 3e-3f && fabsf(hoof_cut(&k->p, b)) < 3e-3f;
 }
+/// How much of it lies on its face.
+static float turned_on(const Rind *s, const FleshField *f) {
+    float sum = 0.f;
+    for (size_t i = 0; i < s->tris.n; i++) {
+        const Tri t = AT(s->tris, i);
+        const V3 a = AT(s->at, t.v[0]), b = AT(s->at, t.v[1]), c = AT(s->at, t.v[2]), out = cross(sub(b, a), sub(c, a));
+        V3 up = {{0}};
+        for (int k = 0; k < 3; k++) up = add(up, unit(flesh_slope(f, AT(s->at, t.v[k]), 0.002f)));
+        if (dot(out, up) < 0.f) sum += len(out);
+    }
+    return sum;
+}
+/// What lies folded back turned over, unless that would draw the skin away from the middle, where its other half goes on.
+static void unfolded(Making *k, Rind *s) {
+    const float was = turned_on(s, &k->f);
+    // A sliver or two are not to be seen.
+    if (was < 1.2e-3f) return;
+    Rind o = rind_copy(k->m, s);
+    rind_unfold(&o, &k->f, 0.002f, (EdgeStays){parts_there, k}, k->threads);
+    const Edges rims = rind_rims(k->m, &o);
+    for (size_t i = 0; i < rims.n; i++) if (mostf(AT(o.at, AT(rims, i).v[0]).c[0], AT(o.at, AT(rims, i).v[1]).c[0]) > 1e-6f) return;
+    if (turned_on(&o, &k->f) < 0.5f * was) *s = o;
+}
 /// Its left half's skin, of as many even triangles as were asked for less what the rest of it takes.
 static void evened(Making *k, Rind *s, float want, bool hoofed) {
     Mem *m = k->m;
@@ -696,7 +721,7 @@ static void evened(Making *k, Rind *s, float want, bool hoofed) {
     share(s->at.n, 256, k->threads, lay_some, &lie);
     over = (Flags){0}, on = (Flags){0};
     if (hoofed) rind_score(m, s, (PlaceNumber){hoof_cut, &k->p}, 0.003f, &over, &on, k->threads);
-    if (k->p.kind->gait) rind_unfold(s, &k->f, 0.002f, (EdgeStays){parts_there, k}, k->threads);
+    if (k->p.kind->gait) unfolded(k, s);
     for (size_t i = 0; i < s->at.n; i++) { V3 *p = &AT(s->at, i); if (p->c[2] < 0.002f) p->c[2] = mostf(p->c[2], 0.f); }
 }
 
@@ -739,10 +764,19 @@ static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, Human
     hard = hard + (p->has_wing ? 7300.f * fine * fine : 0.f);
     if (p->kind->cover == HIDE_SHELLED) hard += 6000.f * fine * fine;
     float want = mostf(mostf(tris * (hairy ? 1.f - FUR : 1.f) - (p->foot.is == FOOT_PAW ? 3800.f : 2850.f) - locks[1] - hard, 0.3f * tris), 3000.f) / 2.f;
+    const Rind plain = rind_copy(m, &s);
     evened(&k, &s, want, hoofed);
     MienCut cut = {.at = mouth_eyes(m, &s, h, threads)};
     Gums gums = {0};
-    if ((*why = mouth_open(m, &s, h, &cut, &gums, threads))) return false;
+    *why = mouth_open(m, &s, h, &cut, &gums, threads);
+    // Of so few triangles that its lips are no line in them it gets a few more.
+    for (int i = 1; *why && p->kind->gait && i < 5; i++) {
+        s = rind_copy(m, &plain), gums = (Gums){0};
+        evened(&k, &s, want * (1.f + 0.12f * (float)i), hoofed);
+        cut = (MienCut){.at = mouth_eyes(m, &s, h, threads)};
+        *why = mouth_open(m, &s, h, &cut, &gums, threads);
+    }
+    if (*why) return false;
     if (h->of.snout.n) mouth_within(m, &k.f, &s, cut.wet);
     // ---- what it hangs on, how it faces, and what moves it
     k.bones = holds_bones(m, p, k.names);

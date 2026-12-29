@@ -522,6 +522,8 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
         Flags down = {0};
         for (size_t i = 0; i < n; i++) PUSH(m, down, tread_foot(&s, l, remd(fractd((double)i / last * (double)w->cycles) - l->phase, 1.)).down);
         four_eased(m, f, c, (size_t[4]){l->limb[0], l->limb[1], l->limb[2], l->toe}, &down, 4);
+        // Toes that hang and are flat again within a frame or two.
+        if (l->toe != NO_BONE && !s.four.once) four_evened(c, l->toe, NULL, 8.f, 4);
     }
     if (!level) {
         float a = to_radians((float)w->way), far = (float)w->speed * clip_length(c);
