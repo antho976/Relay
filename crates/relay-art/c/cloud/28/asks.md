@@ -113,3 +113,136 @@ Written before any of the tool's guide (`spec`, `told/`) was read, only from wha
 98. A diving suit from the old days with the brass helmet, bubbles coming out
 99. A sunken ship on the sea floor with weeds and light rays coming down
 100. A hot spring with steam in a cave with glowing mushrooms
+
+# How they came out
+
+Each taken through the tool as an agent does it who has read the guide, as far as a picture that was looked at. "Good": it is what was asked, as far as a
+draft picture shows. "Poor": it was made, and a player would see what is wrong. "Not to be had": the heart of it was refused, or nothing makes it.
+
+| | good | poor | not to be had |
+|---|---|---|---|
+| as the tool was | 74 | 21 | 5 |
+| with what this branch mends | 80 | 16 | 4 |
+
+"Now good" below: was poor or not to be had, and is mended here. By hand: from boxes, tubes and turned shapes, for there is no call for it; it takes
+an agent twenty to forty lines, and comes out well.
+
+## Horror: things
+1. Good. Doll with a cracked face, its head on a bone.
+2. Now good. Was poor: a fridge was solid behind its door. `room.kitchen(units=["fridge"], open=, fill=, age=)` has an inside that rots.
+3. Good, by hand.
+4. Now good. Was poor: lid and box touched, were welded into one skin, and the lid pulled the box open with it. Two bones, two parts now.
+5. Good. `rust=` does nothing on chrome, though, and nobody says so.
+6. Good, straps by hand.
+7. Good. The lamp's glow alone lights too little: it wants a light of its own beside it.
+8. Poor. The coffin and its lid are good; there is a skull and no skeleton.
+9. Not to be had: the set is good, but no material moves, so the static stands still. Nor does a light flicker by itself.
+10. Good.
+11. Good.
+12. Good, the cracks by hand.
+13. Poor. Hook and chain are good; plastic does not cling to what it wraps.
+14. Good.
+15. Poor. It burns and the wax has run; it does not melt down over time. Stages can be made as assets by hand.
+16. Good.
+17. Good.
+18. Good.
+19. Poor. The wall, pins and string are good; the photos are noise, for no picture out of a file can be laid on a surface.
+20. Good.
+21. Good.
+22. Good.
+23. Poor. It reads as a tarp over something: no bag with a zip that shows who is in it.
+24. Not to be had. There was no spider web at all; there is one now (49), but not wound round a person.
+25. Good.
+
+## Horror: who walks there
+26. Now good. Was not to be had: `f.human(without=["face"])`.
+27. Good. Tears in the shirt hardly show.
+28. Poor. Wet hair does not fall over a face, and a body fades out at the feet only by holes, not softly.
+29. Good.
+30. Not to be had: no one crawls belly up, and none of the moves goes on a ceiling.
+31. Good, on the pole and walking.
+32. Now good. Was poor: the bandage was a painted cap, and nothing walked in jerks. `f.bandage("head")` and `c.jerk()`.
+33. Poor. The maw, eyes and boils are great; heads set on another body sink into it or are gone, and it took several refusals to get there.
+34. Good.
+35. Poor. There is no human skeleton: forty lines by hand give a rough one.
+36. Good.
+37. Not to be had. Fur by place is refused on a person (`groom` has no `at=`, and on "Skin" it wants too many strands), and there is no muzzle for one.
+38. Good.
+39. Poor. A hand by itself has no rig and no move: all by hand, and stiff.
+40. Good. A lantern on `f.chain("hand_r")` hangs a hand's length off the hand.
+
+## Horror: places
+41. Good.
+42. Good. The lamp does not flicker (9), and modern pieces stay clean at `age=.9`.
+43. Good.
+44. Poor. No Victorian style. Boards on the windows are there now: `forge.boards(crooked=.6)`.
+45. Good, paper by hand then; now `room.wall(of="papered", age=.8)` has its own, torn and hanging off.
+46. Poor. Glass of one colour only, and the light through it had to be faked.
+47. Good.
+48. Poor. It breathes by bones; there is no ready flesh among the materials.
+49. Good, cobwebs by hand then; now `room.things("worn", "cobweb")` and `"web"`.
+50. Good.
+
+## Survival: what you carry and build
+51. Good, four stages.
+52. Good.
+53. Poor. The torch is good, its beam is there in a picture only: no beam goes out with the asset.
+54. Good.
+55. Good, both.
+56. Good, once `overlap=True` was found.
+57. Good.
+58. Good enough.
+59. Good.
+60. Good.
+61. Good.
+62. Good.
+63. Poor. The rod is good; the line tears with `bone="auto"`, and a chain of bones for it is by hand.
+64. Good.
+65. Good.
+66. Good.
+67. Good, in three states.
+68. Good.
+69. Good. The smoke is an effect beside it.
+70. Good.
+71. Good.
+72. Good.
+73. Good. The stew stands still.
+74. Good.
+75. Good.
+
+## Survival: people, weather, land
+76. Good. The scarf does not go over the mouth.
+77. Now good. Was poor: no snow or frost could lie on a person. `f.stain("snow")`, `f.stain("frost")`.
+78. Now good, by the same. Hair comes through the beanie.
+79. Good.
+80. Poor. Snow in the air is hardly seen, `air={"far": 22}` hides little, and none lies on the trees.
+81. Poor. A plane by hand is a tube with boards.
+82. Good.
+83. Good.
+84. Good.
+85. Good. `tex.cover` for a material that nothing has does nothing, and nobody says so.
+86. Good.
+
+## Adventure
+87. Good, its bones by hand.
+88. Good.
+89. Good, only with `physics.pile(on=chest)`: without `on=` the coins fall through, unsaid. A `tex.like` chest is far over its budget.
+90. Good.
+91. Good.
+92. Good.
+93. Good.
+94. Good.
+95. Good.
+96. Good.
+97. Good.
+98. Good. The bubbles are an effect beside it.
+99. Good, without light rays.
+100. Good.
+
+# What comes back again and again
+
+- **Nothing on a surface moves**: static, flicker, stew, breathing flesh (9, 42, 48, 73). A material that plays frames or scrolls would mend five asks.
+- **Bodies that are not a person or a beast from the list**: a skeleton, a hand, a man half wolf, several grown together (8, 33, 35, 37, 39).
+- **Something thin drawn over something else**: plastic, a cocoon, hair over a face (13, 23, 24, 28).
+- **Light that is a thing**: a beam, rays, a lamp that lights its room by itself (7, 46, 53, 99).
+- **Things that do nothing and nobody says so**: `rust=` on chrome, `tex.cover` for a material nobody has, a pile with no `on=` (5, 85, 89).
