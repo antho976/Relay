@@ -421,6 +421,14 @@ c.walk(1.4, style="angrily") # walk() `style` is sneak, limp, tired, heavy, prou
 c.walk(1.4, stance="gun") # walk() `stance` is relaxed, attention, sword, two_handed, shield, fists, aim, hips, crosse || use "aim"
 c.walk(1.4, way="backwards") # walk() `way` is front, left, back, right, front_left, front_right, back_left, back_right, || use "back"
 c.walk(1.4, seconds=2) # walk() has no option `seconds` || its length follows from speed= and cycles=
+c.wield("dance") # wield() `what` is
+c.wield("look", look=(120, 0)) # up to 80 degrees to a side
+c.crouch(0) # how many metres its hips come down
+c.crouch(.2, turn=90) # turn to its left under a chest that stays
+c.reload() # has no attribute `reload` || c.wield("reload")
+f.moves(only=["dance"]) # moves() `only` is
+f.moves(run=2, jog=3) # goes faster from `walk` to `jog` to `run`
+f.moves(kind="rifle") # is for hands that have a gun
 c.run(4) # Object of type `clip` has no attribute `run` || c.walk(4): at such a speed it runs
 c.key(0, "arm_l", (0, 0, 0)) # no bone named arm_l || use "upperarm_l"
 c.key("upperarm_l", 0, (0, 0, 0)) # key() `t` should be a number, not string `"upperarm_l"` || such as c.key(.5, "upperarm_l", (0, 40, 0))

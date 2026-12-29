@@ -69,3 +69,8 @@ c.swim(how="crawl", speed=1.2, travel=True)
 c.swim("dive", high=2, start="Idle")
 c.fly(how="forward", speed=9, bank=20, arms="back", seconds=2, travel=True)
 c.fly("take_off", high=3)
+# What hands do with what is in them, and lower in the knees (c/call/moves.c).
+c.wield("aim", pose="aim", first=True, seconds=2, power=.5, look=(20, -10), stance="rifle")
+c.wield(what="clear")
+c.crouch(by=.3, turn=20, start=.1, end=1.2, fade=.2)
+c.crouch()

@@ -1,0 +1,29 @@
+All the clips a controller asks for in one call: named, in their speeds, right where one goes into the next.
+
+A SET  f.done(), then f.moves()  goes by what forge.hold() put in its hands: hands, sword, shield, two_handed, rifle, pistol, bow (kind= says it otherwise)
+  f.moves(only=["go", "fight"], walk=1.4, jog=3, run=4.5 (metres a second), crouch=.32 (how far down), stance=, style=, name="Rifle_", first=, root=False, seed=)
+  go      Idle, Walk Jog Run in eight ways (_FL _L _BL _B _BR _R _FR), _Start and _Stop ahead, _L _R _B
+  turn    Turn_L90 _R90 _L180 _R180           crouch  Crouch_Idle _Walk (eight ways) _Turn_.. _Down _Up
+  jump    Jump_Start _Loop _Land              dodge   Dodge_F _L _R _B, Roll_F _B
+  climb   Ladder_Up _Down, Hang_Start Hang Shimmy_L _R Pull_Up Drop Mantle Vault     swim  Swim_Idle Swim Swim_Breast Swim_Under Dive
+  hurt    Hit_F _L _R _B Stagger_.. Hit_Head  dead    Dead_B _F _L _R _Knees, those that do not end on what it holds
+  fight   by hand or blade: Attack_1 .. 4, Kick, Block, Equip, Holster; a gun: Aim, Aim_In _Out, Aim_Walk (eight ways), Aim_C .. Aim_LD (where it looks),
+          Fire, Aim_Fire, Reload, Inspect, Melee, Equip, Holster, Crouch_Aim; a bow: Aim, Aim_In, Fire, Shoot
+  climb and swim with something in its hands only where only= asks. Some hundred clips are some 4 MB and a minute.
+  Loops stay on their spot, what starts, stops, turns or is hit moves the root; root=True: walks too.
+ARMS ALONE  f.human(without="body") is seen through its own eyes: the same call makes Idle Aim Fire Reload Inspect Sprint Walk Jump_Start Melee .. for them,
+  with a bone `camera` that has the recoil and the sway. first=True: that for a whole body too
+ONE BY ONE  c.wield("aim" | "hold" "raise" "lower" "fire" "reload" "inspect" "equip" "holster" "melee" "melee_2" "melee_3" "block" "sprint" "walk" "run" "jump" "land"
+    "look" (look=(left, up) degrees) "tuck" (close, for a roll) "clear" (kept off its legs), pose="ready" | "aim", first=, seconds=, power=, stance=)
+    over whatever the legs do: c.walk(1.4).wield("aim"). Reload has the hand on the gun's own magazine, bolt, pump or shells as they move
+  c.crouch(.3, start=, end=, fade=.35)  so many metres lower, whatever it does; turn=25: hips turned under a chest that stays
+IN THE GAME  manifest.json `move_sets`: of every clip what it is for, speed, direction (degrees to its right), loop, root_motion, from and to (the clips it fits between);
+  `blend_spaces`: Locomotion, Crouch_Locomotion, Aim_Locomotion; `aim_spaces`: the nine Aim_ poses by yaw and pitch. For Godot each is a .tres too
+  Unreal: a Blend Space from those numbers, the Aim_ poses in an Aim Offset (additive, base Aim_C). Events: footstep, shot, magazine_out, magazine_in, reload, drawn, put_away, hit
+```
+f = Figure("SK_Trooper")
+f.human(masc=.8, muscle=.6, tris=12000)
+forge.hold(f, forge.gun("rifle"))
+f.done()
+f.moves(only=["go", "crouch", "fight"])
+```
