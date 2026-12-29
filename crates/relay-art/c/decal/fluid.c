@@ -210,7 +210,7 @@ void decal_fluid(Canvas *c) {
                     if (third.p[k] <= 0.f) continue;
                     const float x = at_x(c, i), y = at_y(c, j), bald = decal_fbm(x, y, w * .11f, 5, c->seed + 31u), lines = .5f + .5f * sinf((x * .4f + y + .012f * w * decal_fbm(x, y, w * .08f, 2, c->seed + 32u) * 9.f) * TAU / (w * .011f)), in = rise(0.f, w * .02f, -off.p[k]);
                     third.p[k] *= rise(.20f, .36f, bald + .22f * (1.f - in)) * (.80f + .20f * rise(.15f, .6f, lines * .6f + bald * .6f));
-                    thin.p[k] = withinf(.15f + .45f * in * lines + .7f * (.55f - bald), 0.f, .9f);
+                    thin.p[k] = withinf(.05f + .32f * in * lines + .6f * (.50f - bald), 0.f, .7f);
                 }
                 Strokes runs = {0}, ends = {0};
                 for (int i = 0; i < 3; i++) if (luck(&l) < .6f) decal_run(c, &l, luck_to(&l, -.14f, .16f) * w, luck_to(&l, -.24f, -.12f) * tall, tall * luck_to(&l, .08f, .2f), w * .028f, &runs, &ends);

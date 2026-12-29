@@ -30,7 +30,7 @@ static float tread(const Canvas *c, float u, float t, float in) {
     return mostf(edge, mid);
 }
 static void press(Canvas *c, const Field2 *foot, const Field2 *deep, bool pressed) {
-    const V3 col = dye(c, pressed ? "#5a4733" : "#8a7458");
+    const V3 col = dye(c, pressed ? "#5a4733" : "#6e5f4b");
     const float w = c->tall, age = (float)c->ask->age;
     if (!pressed) {
         for (size_t j = 0; j < c->h; j++) for (size_t i = 0; i < c->w; i++) {
@@ -62,8 +62,8 @@ static void press(Canvas *c, const Field2 *foot, const Field2 *deep, bool presse
     }
 }
 void decal_steps(Canvas *c) {
-    const float len_ = c->tall * .94f;
     const bool right = c->nth % 2, pressed = !strcmp(c->ask->kind->name, "imprint");
+    const float len_ = c->tall * (pressed ? .82f : .94f);          // room for what is pushed out round it
     Luck l = {c->seed, 0};
     Field2 foot = decal_none(c, 0.f), deep = decal_none(c, 0.f);
     if (like(c, "bare") || like(c, "paw") || like(c, "hoof")) {

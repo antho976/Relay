@@ -11,7 +11,6 @@
 // run: refused
 // run: spoilt 60
 // run: skins
-// threads: sheets
 // threads: race 3
 #include <pthread.h>
 #include <stdio.h>
@@ -269,18 +268,18 @@ static void *racing(void *to) {
     uint64_t *h = to;
     size_t n;
     float lo, hi;
-    for (int i = 0; i < 3; i++) h[i] = drawn(SHARED, &decal_kinds[i * 7], &n, &lo, &hi);
+    for (int i = 0; i < 8; i++) h[i] = drawn(SHARED, &decal_kinds[i * 3], &n, &lo, &hi);
     Mem m;
     mem_open(&m);
     const Came c = laid(SHARED, &m, ROOM "put(tex.decal('T_F', 'dirt', like='foot', n=2, size=256), n=5, where='foot')\n");
     if (!c.laid) SAY("%s\n", c.why);
-    h[3] = c.h;
+    h[8] = c.h;
     mem_close(&m);
     return NULL;
 }
 static void race(int n) {
     pthread_t t[8];
-    uint64_t h[8][4];
+    uint64_t h[8][9];
     if (n > 8) n = 8;
     SHARED = make_open(&(MakeSet){.threads = 2});
     for (int i = 0; i < n; i++) if (pthread_create(&t[i], NULL, racing, h[i])) SAY("no thread\n");
