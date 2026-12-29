@@ -128,8 +128,15 @@ static void ways(Told *t) {
                 }
             }
         }
-        const V3 to = v3(0.f, -.2f * (float)whole, .1f * (float)whole); a = act("strike"); a.to = there(m, 0., -.2 * whole, .1 * whole); c = moved(m, &f, &a, &why); must(c && c->events.n == 1, "a strike does not tell when it hits", SNAKES[k]);
-        const Pose g = rig_where(m, &f, c->frames.p[(size_t)(c->events.p[0].t * 30.f + .5f)]); must(len(sub(g.p[rig_joint(&f, "head")].t, to)) < (float)r.thick * 3.f, "it strikes past it", SNAKES[k]);
+        // Wherever it strikes to, and dying of it, no bone of it is flung round between two frames: its neck once folded and rolled over.
+        static const double AIM[5][3] = {{0., -.25, .1}, {.12, -.25, .1}, {-.15, -.2, .05}, {0., -.2, .25}, {.05, -.35, .02}};
+        for (int q = 0; q < 6; q++) {
+            a = act(q < 5 ? "strike" : "dead"); if (q < 5) a.to = there(m, AIM[q][0] * whole, AIM[q][1] * whole, AIM[q][2] * whole);
+            c = moved(m, &f, &a, &why); must(c != NULL, why ? why : "no clip", SNAKES[k]);
+            for (size_t i = 1; i < c->frames.n; i++) for (size_t j = 0; j < row.n; j++) must(quat_degrees(quat_mul(quat_inv(c->frames.p[i - 1].p[row.p[j]].r), c->frames.p[i].p[row.p[j]].r)) < 45.f, "a bone is flung round in one frame", q < 5 ? "strike" : "dead");
+        }
+        const V3 to = v3(0.f, -.14f * (float)whole, .1f * (float)whole); a = act("strike"); a.to = there(m, 0., -.14 * whole, .1 * whole); c = moved(m, &f, &a, &why); must(c && c->events.n == 1, "a strike does not tell when it hits", SNAKES[k]);
+        const Pose g = rig_where(m, &f, c->frames.p[(size_t)(c->events.p[0].t * 30.f + .5f)]); must(!c->notes.n, c->notes.n ? c->notes.p[0] : "", SNAKES[k]); must(len(sub(g.p[rig_joint(&f, "head")].t, to)) < (float)r.thick * 3.f, "it strikes past it", SNAKES[k]);
     }
     const RSerpent r = usual(m, "tentacle"); const Figure f = made(m, &r, t); const Ats row = serpent_row(m, &f.joints, "body"); const Pose rest = rig_stands(m, &f);
     static const double TO[4][3] = {{.5, -.6, .7}, {-.7, 0., .5}, {0., .8, .9}, {.2, -.3, 1.}};

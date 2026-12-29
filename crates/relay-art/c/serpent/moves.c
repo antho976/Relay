@@ -16,7 +16,6 @@ typedef struct {
     size_t up, head, jaw, fang[2], tongue[3], lip[6], side[6], hood;
     float long_, thick, high, seconds, fps; V3 to; bool has_to, round;
     Quat *had;                                              // what each was turned to in the frame before; its last number 2: none was
-    float *rolled;                                          // how far a strike had its head rolled back, in the frame before
 } Row;
 
 static size_t part(const Row *w, const char *what) { const char *row = rig_words(w->m, "%.*s", (int)w->a->row.n, w->a->row.p); return rig_joint(w->f, !strcmp(row, "body") ? what : rig_words(w->m, "%s_%s", row, what)); }
@@ -261,7 +260,7 @@ static void idle(const Row *w, float t, Now *o) {
 }
 /// A heap of rings, each on the one below and a little within it; out of its middle the neck in an S, its head to the front.
 static V3s heap(const Row *w, float sway, float raise, V3 *out) {
-    V3s p = {0}; const float d = w->thick * 1.02f, l = w->long_, coiled = l * .70f, neck = l - coiled; const V3 way = ahead(w), side = leftward(way), mid = floor_mid(w);
+    V3s p = {0}; const float d = w->thick * 1.02f, l = w->long_, coiled = l * .64f, neck = l - coiled; const V3 way = ahead(w), side = leftward(way), mid = floor_mid(w);
     float turns = w->a->turns != 0. ? fabsf((float)w->a->turns) : withinf(floorf(sqrtf(coiled / (2.f * PIf * d)) * 1.05f * 2.f) / 2.f, 1.f, 5.f); const float step = d * .62f; float r = 0.f;
     // As many rings as leave a hole its neck comes up through.
     for (int k = 0; k < 12; k++) { r = coiled / (2.f * PIf * turns) + step * turns * .5f; if (r - step * turns > d * .55f || turns <= 1.f) break; turns -= .5f; }
@@ -299,78 +298,98 @@ static void coil(const Row *w, float t, Now *o) {
     o->look = serpent_framed(unit(add(aim, mul(leftward(ahead(w)), .10f * sinf(a + 1.f)))), v3(0.f, 0.f, 1.f)); o->has_look = w->head != NO_BONE;
     o->breath = .035f * (.5f + .5f * sinf(b)); o->lick = lick(w, t, 2.2f); o->is = true;
 }
-/// The rest of it lies where it was and the front of it is drawn from there to where its head is to be.
-static void fore(const Row *w, const Laid *was, float from, V3 to, V3 way, V3 side, float waves, Now *o) {
-    const size_t n = w->row.n, k = (size_t)withinf((float)n * from, 1.f, (float)(n - 2)); const V3 a = was->at.p[k], on = unit(sub(a, was->at.p[k - 1])); V3s p = {0};
-    (void)slung(w, a, mul(on, .9f), to, mul(way, .9f), w->long_ - w->far.p[k], side, waves, &p);
-    const V3 up = quat_turn(was->turn.p[k - 1], v3(0.f, 0.f, 1.f)); const SerpentLine l = through(w, p, up, 160);
-    V3 here = a; float u = 0.f;
-    for (size_t i = k; i < n; i++) {
-        float lo = 0.f, hi = w->len_.p[i] * 2.f;
-        for (int q = 0; q < 14; q++) { const float mid = (lo + hi) * .5f; if (len(sub(past(&l, u + mid).at, here)) < w->len_.p[i]) lo = mid; else hi = mid; }
-        u += hi; const SerpentAt b = past(&l, u); const V3 d = unit(sub(b.at, here)); V3 z = b.up;
-        z = lerp(z, v3(0.f, 0.f, 1.f), serpent_step(.55f, 1.f, (float)(i - k) / (float)(n - k)) * (1.f - serpent_step(.55f, .95f, fabsf(d.c[2])))); z = unit(sub(z, mul(d, dot(z, d))));
-        o->laid.at.p[i] = here; o->laid.turn.p[i] = serpent_framed(d, z); here = add(here, mul(d, w->len_.p[i]));
-    }
-    o->laid.end = here; o->laid.way = quat_turn(o->laid.turn.p[n - 1], v3(1.f, 0.f, 0.f));
-}
 static Laid copied(const Row *w, const Laid *l) { Laid o = *l; o.at = (V3s){0}; o.turn = (Quats){0}; for (size_t i = 0; i < l->at.n; i++) { PUSH(w->m, o.at, l->at.p[i]); PUSH(w->m, o.turn, l->turn.p[i]); } return o; }
-/// From one way of lying to another, from its bone `k` on: turned bone by bone, so that none is drawn out.
-static void mixed(const Row *w, const Laid *a, size_t k, float t, Laid *b) {
-    // By how each is turned from the one before it, which is never half way round: of two that lie apart as they are, the shorter way about changes over.
-    Quat was = b->turn.p[k - 1], own = was;
-    for (size_t i = k; i < w->row.n; i++) {
-        const Quat from = quat_mul(quat_inv(a->turn.p[i - 1]), a->turn.p[i]), to = quat_mul(quat_inv(was), b->turn.p[i]); was = b->turn.p[i]; own = b->turn.p[i] = quat_norm(quat_mul(own, quat_slerp(from, to, t)));
-        const V3 next = add(b->at.p[i], mul(quat_turn(b->turn.p[i], v3(1.f, 0.f, 0.f)), w->len_.p[i])); if (i + 1 < w->row.n) b->at.p[i + 1] = next; else b->end = next;
-    }
-    b->way = quat_turn(b->turn.p[w->row.n - 1], v3(1.f, 0.f, 0.f));
+/// A way turned to another, by no more than so much.
+static V3 no_more(V3 on, V3 to, float most_) {
+    const float c = withinf(dot(on, to), -1.f, 1.f); if (acosf(c) <= most_) return to;
+    const V3 out = sub(to, mul(on, c)); return len(out) < 1e-5f ? on : unit(add(mul(on, cosf(most_)), mul(unit(out), sinf(most_))));
 }
-/// `l`, which is `t` of the way from `a` to `b`: its bones from `k` on moved, as little as it takes, till its end is at `end` and comes there about along `way`: each keeps its length, none goes under the floor.
-static void drawn(const Row *w, const Laid *a, const Laid *b, float t, Laid *l, size_t k, V3 end, V3 way) {
-    const size_t n = w->row.n, last = n - k; V3s p = {0}; for (size_t i = k; i < n; i++) PUSH(w->m, p, l->at.p[i]);
-    const V3 from = p.p[0], off = sub(end, l->end); PUSH(w->m, p, l->end);
-    // All of it goes along, the more the nearer its head: what is left to do is small and bends it nowhere.
+/// All of a strike from the heap to where it hits, in so many steps: how it lies at each. It goes back the same way.
+enum { STRIDES = 48 };
+typedef struct { Laid at[STRIDES + 1]; float far[STRIDES + 1]; size_t neck; bool near; } Struck;          // far: how far on its way that is, 1 in all
+/// How its neck is rolled: by itself not at all from bone to bone, and by as much more at each as brings its back up at its head. `own`: what the heap had beside that.
+typedef struct { float all; Floats own; bool is; } Rolls;
+static float round_to(float a, float near) { return a + 2.f * PIf * roundf((near - a) / (2.f * PIf)); }      // the same turn, told as whole rounds away from it as `near` is
+static void rolled(const Row *w, Laid *l, V3s p, size_t k, Rolls *r, float keep) {
+    const size_t last = p.n - 1; const V3 x = v3(1.f, 0.f, 0.f), z = v3(0.f, 0.f, 1.f); Quat q = l->turn.p[k - 1]; Quats still = {0};
+    for (size_t i = 0; i < last; i++) { q = quat_norm(quat_mul(quat_between(quat_turn(q, x), unit(sub(p.p[i + 1], p.p[i]))), q)); PUSH(w->m, still, q); }
+    const V3 d = quat_turn(q, x), is = quat_turn(q, z), up = sub(z, mul(d, d.c[2])); const float a = fabsf(d.c[2]) < .97f ? atan2f(dot(cross(is, up), d), dot(is, up)) : r->all;
+    if (!r->is) {
+        float had = 0.f; r->is = true;
+        for (size_t i = 0; i < last; i++) { const Quat more = quat_mul(quat_inv(still.p[i]), l->turn.p[k + i]); had = round_to(2.f * atan2f(more.c[0], more.c[3]), had); PUSH(w->m, r->own, had); }
+        r->all = round_to(a, had); for (size_t i = 0; i < last; i++) r->own.p[i] -= r->all * (float)(i + 1) / (float)last;
+    } else r->all = round_to(a, r->all);
+    for (size_t i = 0; i < last; i++) l->turn.p[k + i] = quat_norm(quat_mul(still.p[i], quat_axis(x, r->all * (float)(i + 1) / (float)last + r->own.p[i] * keep)));
+}
+/// Its neck drawn on a little, from `l` on: its head to `end`, coming there about along `way`, each bone its own length and none under the floor. As a rope
+/// that is pulled does, it goes on from how it lay: so it unwinds, and neither folds nor rolls over.
+static void pulled(const Row *w, Laid *l, size_t k, V3 end, V3 way, float most_, Rolls *r, float keep) {
+    const size_t n = w->row.n, last = n - k; V3s p = {0}, even = {0}; for (size_t i = k; i < n; i++) PUSH(w->m, p, l->at.p[i]);
+    PUSH(w->m, p, l->end); SIZED(w->m, even, p.n);
+    const V3 from = p.p[0], off = sub(end, l->end), before = quat_turn(l->turn.p[k - 1], v3(1.f, 0.f, 0.f));
     for (size_t i = 0; i <= last; i++) p.p[i] = add(p.p[i], mul(off, eased((float)i / (float)last)));
     for (int pass = 0; pass < 24; pass++) {
-        p.p[last] = end; for (size_t i = last; i-- > 0;) { const float by = pass < 3 ? .6f * expf(-.5f * (float)(last - 1 - i)) : 0.f; p.p[i] = add(p.p[i + 1], mul(unit(lerp(unit(sub(p.p[i], p.p[i + 1])), mul(way, -1.f), by)), w->len_.p[k + i])); }
+        for (size_t i = 0; i < p.n; i++) even.p[i] = i && i < last ? lerp(p.p[i], mul(add(p.p[i - 1], p.p[i + 1]), .5f), pass < 4 ? .05f : 0.f) : p.p[i];
+        for (size_t i = 0; i < p.n; i++) p.p[i] = even.p[i];
+        p.p[last] = end; for (size_t i = last; i-- > 0;) { const float by = pass < 8 ? .35f * expf(-.6f * (float)(last - 1 - i)) : 0.f; p.p[i] = add(p.p[i + 1], mul(unit(lerp(unit(sub(p.p[i], p.p[i + 1])), mul(way, -1.f), by)), w->len_.p[k + i])); }
         p.p[0] = from;
         for (size_t i = 0; i < last; i++) {
-            V3 to = add(p.p[i], mul(unit(sub(p.p[i + 1], p.p[i])), w->len_.p[k + i])); const float low = w->under.p[k + i + 1 < n ? k + i + 1 : n - 1];
+            const V3 d = no_more(i ? unit(sub(p.p[i], p.p[i - 1])) : before, unit(sub(p.p[i + 1], p.p[i])), most_); V3 to = add(p.p[i], mul(d, w->len_.p[k + i])); const float low = w->under.p[k + i + 1 < n ? k + i + 1 : n - 1];
             if (to.c[2] < low) { to.c[2] = low; to = add(p.p[i], mul(unit(sub(to, p.p[i])), w->len_.p[k + i])); }
             p.p[i + 1] = to;
         }
     }
-    for (size_t i = 0; i < last; i++) {
-        const V3 is = quat_turn(l->turn.p[k + i], v3(1.f, 0.f, 0.f)), to = unit(sub(p.p[i + 1], p.p[i])); l->at.p[k + i] = p.p[i];
-        l->turn.p[k + i] = quat_norm(quat_mul(quat_between(is, to), l->turn.p[k + i])); l->way = to;
-    }
-    // What the turns between add up to rolls its head too, on the way nearly over: that is taken out along it, the way about it came in.
-    const V3 z = v3(0.f, 0.f, 1.f), up = lerp(quat_turn(a->turn.p[n - 1], z), quat_turn(b->turn.p[n - 1], z), t), now = quat_turn(l->turn.p[n - 1], z); float more = atan2f(dot(cross(now, up), l->way), dot(sub(now, mul(l->way, dot(now, l->way))), up));
-    more += 2.f * PIf * roundf((*w->rolled - more) / (2.f * PIf)); *w->rolled = more;
-    for (size_t i = 0; i < last; i++) l->turn.p[k + i] = quat_norm(quat_mul(l->turn.p[k + i], quat_axis(v3(1.f, 0.f, 0.f), more * (float)(i + 1) / (float)last)));
+    for (size_t i = 0; i < last; i++) { l->at.p[k + i] = p.p[i]; l->way = unit(sub(p.p[i + 1], p.p[i])); }
+    rolled(w, l, p, k, r, keep);
     l->end = p.p[last];
 }
-static bool strike(const Row *w, const Laid *ready, float t, Now *o, V3 *hit) {
-    const V3 head = ready->end, way = ahead(w); V3 aim = w->has_to ? w->to : add(add(ground(head), mul(way, w->long_ * .34f * (float)w->a->much)), v3(0.f, 0.f, w->long_ * .10f + w->thick)); const float s = w->seconds - (float)w->a->hold;
+static Struck *struck(const Row *w, const Laid *ready) {
+    size_t cap = 0; Struck *o = mem_grow(w->m, NULL, &cap, 1, sizeof *o); const V3 head = ready->end, x = v3(1.f, 0.f, 0.f); V3 aim = w->has_to ? w->to : add(add(ground(head), mul(ahead(w), w->long_ * .34f * (float)w->a->much)), v3(0.f, 0.f, w->long_ * .10f + w->thick));
     // No more of it than its neck leaves the heap, which is the ground it strikes from: what lies farther off than that is not reached.
-    const size_t half = w->row.n * 31 / 50; const V3 stands = ready->at.p[half]; const float most_ = (w->long_ - w->far.p[half]) * .93f, off = len(sub(aim, stands)); const bool near = off <= most_ * 1.03f || !w->has_to;
+    const size_t k = w->row.n * 31 / 50; o->neck = k; const V3 stands = ready->at.p[k]; const float most_ = (w->long_ - w->far.p[k]) * .93f, off = len(sub(aim, stands)); o->near = off <= most_ * 1.03f || !w->has_to;
     if (off > most_) aim = add(stands, mul(sub(aim, stands), most_ / off));
+    const V3 d = unit(sub(aim, head)), to = sub(aim, mul(d, w->head != NO_BONE ? w->thick * .85f : 0.f)), back = add(head, add(mul(d, -.03f * w->long_), v3(0.f, 0.f, .02f * w->long_))), was = quat_turn(ready->turn.p[w->row.n - 1], x);
+    float bend = .35f; for (size_t i = k; i < w->row.n; i++) bend = mostf(bend, 1.15f * acosf(withinf(dot(quat_turn(ready->turn.p[i], x), quat_turn(ready->turn.p[i - 1], x)), -1.f, 1.f)));
+    o->at[0] = copied(w, ready); Rolls r = {0}; { V3s p = {0}; for (size_t i = k; i < w->row.n; i++) PUSH(w->m, p, ready->at.p[i]); PUSH(w->m, p, ready->end); rolled(w, &o->at[0], p, k, &r, 1.f); }
+    for (int i = 1; i <= STRIDES; i++) {
+        const float u = (float)i / (float)STRIDES, b = eased(u / .2f), g = withinf((u - .2f) / .8f, 0.f, 1.f); o->at[i] = copied(w, &o->at[i - 1]);
+        pulled(w, &o->at[i], k, add(lerp(lerp(head, back, b), to, g), v3(0.f, 0.f, .03f * w->long_ * sinf(PIf * g))), unit(lerp(was, d, eased(u * 2.f))), bend + (leastf(bend, .42f) - bend) * eased(u / .8f), &r, 1.f - eased(u / .7f));
+    }
+    // A bend that runs along it takes each bone in its turn, and at once: every bone's own turn is evened out over the steps, but for the first and the last.
+    const size_t n = w->row.n; Quats own[STRIDES + 1] = {{0}}, next = {0};
+    for (int i = 0; i <= STRIDES; i++) for (size_t q = k; q < n; q++) { Quat a = quat_mul(quat_inv(o->at[i].turn.p[q - 1]), o->at[i].turn.p[q]); if (i && quat_dot(a, own[i - 1].p[q - k]) < 0.f) for (int c = 0; c < 4; c++) a.c[c] = -a.c[c]; PUSH(w->m, own[i], a); }
+    SIZED(w->m, next, STRIDES + 1);
+    for (size_t q = 0; q < n - k; q++) for (int pass = 0; pass < 40; pass++) {
+        for (int i = 1; i < STRIDES; i++) for (int c = 0; c < 4; c++) next.p[i].c[c] = .25f * own[i - 1].p[q].c[c] + .5f * own[i].p[q].c[c] + .25f * own[i + 1].p[q].c[c];
+        for (int i = 1; i < STRIDES; i++) own[i].p[q] = quat_norm(next.p[i]);
+    }
+    for (int i = 1; i < STRIDES; i++) {
+        Laid *l = &o->at[i]; V3 here = l->at.p[k];
+        for (size_t q = k; q < n; q++) { l->at.p[q] = here; l->turn.p[q] = quat_norm(quat_mul(l->turn.p[q - 1], own[i].p[q - k])); l->way = quat_turn(l->turn.p[q], x); here = add(here, mul(l->way, w->len_.p[q])); }
+        l->end = here;
+    }
+    // As far on as its head has come and its bones have turned, half and half: it goes evenly, and none of them all at once.
+    float gone[2][STRIDES + 1] = {{0.f}};
+    for (int i = 1; i <= STRIDES; i++) {
+        float most_turn = 0.f; for (size_t q = k; q < w->row.n; q++) most_turn = mostf(most_turn, quat_degrees(quat_mul(quat_inv(quat_mul(quat_inv(o->at[i - 1].turn.p[q - 1]), o->at[i - 1].turn.p[q])), quat_mul(quat_inv(o->at[i].turn.p[q - 1]), o->at[i].turn.p[q]))));
+        gone[0][i] = gone[0][i - 1] + len(sub(o->at[i].end, o->at[i - 1].end)); gone[1][i] = gone[1][i - 1] + most_turn;
+    }
+    for (int i = 0; i <= STRIDES; i++) o->far[i] = .3f * gone[0][i] / mostf(gone[0][STRIDES], 1e-6f) + .7f * gone[1][i] / mostf(gone[1][STRIDES], 1e-6f);
+    return o;
+}
+static bool strike(const Row *w, const Laid *ready, const Struck *all, float t, Now *o, V3 *hit) {
+    const float s = w->seconds - (float)w->a->hold, h = (float)w->a->hold;
     // Drawn back and still; there in a tenth of a second; a moment's hold; drawn back slower.
-    const float back = bump(.04f * s, .30f * s, .34f * s, .40f * s, t), out = serpent_step(.31f * s, .48f * s, t) * (1.f - serpent_step(.54f * s + (float)w->a->hold, .92f * s + (float)w->a->hold, t));
-    const V3 d = unit(sub(aim, head)), low = unit(ground(d)); const float reach_ = mostf(w->head != NO_BONE ? w->thick * .85f : 0.f, 0.f);
-    const V3 at = add(lerp(head, sub(aim, mul(d, reach_)), out), add(mul(d, -.10f * w->long_ * back * .5f), v3(0.f, 0.f, .02f * w->long_ * back + .06f * w->long_ * sinf(PIf * out) * (out < 1.f ? 1.f : 0.f))));
-    // So much of it leaves the ground as gets there nearly stretched, and what lies behind holds.
-    size_t k = w->row.n * 3 / 4;
-    while (k > half && w->long_ - w->far.p[k] < 1.10f * len(sub(sub(aim, mul(d, reach_)), ready->at.p[k]))) k--;
-    const float go = serpent_step(.03f * s, .30f * s, t) * (1.f - serpent_step(.62f * s + (float)w->a->hold, .97f * s + (float)w->a->hold, t));
-    o->laid = copied(w, ready);
-    fore(w, ready, (float)k / (float)w->row.n, at, unit(lerp(quat_turn(ready->turn.p[w->row.n - 1], v3(1.f, 0.f, 0.f)), d, mostf(out, back))), unit(add(leftward(low), v3(0.f, 0.f, .35f))), 1.f, o);
-    // Bones that unwind each by itself swing its head about: that goes straight where it is to be.
-    const Laid there = copied(w, &o->laid); mixed(w, ready, k, go, &o->laid); drawn(w, ready, &there, go, &o->laid, k, lerp(ready->end, at, go), unit(lerp(quat_turn(ready->turn.p[w->row.n - 1], v3(1.f, 0.f, 0.f)), d, go)));
-    o->open = bump(.33f * s, .44f * s, .50f * s, .60f * s + (float)w->a->hold * .3f, t); o->fangs = o->open; o->look = serpent_framed(unit(add(d, v3(0.f, 0.f, .55f * o->open))), v3(0.f, 0.f, 1.f)); o->has_look = w->head != NO_BONE;
-    if (o->has_look) o->look = quat_slerp(ready->turn.p[w->row.n - 1], o->look, mostf(back, serpent_step(.3f, 1.f, out)));
-    *hit = v3(.47f * s, 0.f, 0.f); o->is = true;
-    return near;
+    const float u = .45f * serpent_step(.03f * s, .37f * s, t) + .55f * serpent_step(.26f * s, .50f * s, t), back = 1.f - serpent_step(.54f * s + h, .98f * s + h, t), out = u * back; int i = 0; while (i + 2 <= STRIDES && all->far[i + 1] < out) i++;
+    const float on = withinf((out - all->far[i]) / mostf(all->far[i + 1] - all->far[i], 1e-6f), 0.f, 1.f);
+    const Laid *a = &all->at[i], *b = &all->at[i + 1]; const V3 x = v3(1.f, 0.f, 0.f); o->laid = copied(w, a); V3 here = a->at.p[all->neck];
+    for (size_t q = all->neck; q < w->row.n; q++) { o->laid.at.p[q] = here; o->laid.turn.p[q] = quat_slerp(a->turn.p[q], b->turn.p[q], on); o->laid.way = quat_turn(o->laid.turn.p[q], x); here = add(here, mul(o->laid.way, w->len_.p[q])); }
+    o->laid.end = here;
+    const V3 d = unit(sub(all->at[STRIDES].end, ready->end));
+    o->open = bump(.33f * s, .44f * s, .52f * s, .62f * s + h * .3f, t); o->fangs = o->open; o->has_look = w->head != NO_BONE;
+    if (o->has_look) o->look = quat_slerp(ready->turn.p[w->row.n - 1], serpent_framed(unit(add(d, v3(0.f, 0.f, .55f * o->open))), v3(0.f, 0.f, 1.f)), serpent_step(0.f, .3f, out));
+    *hit = v3(.49f * s, 0.f, 0.f); o->is = true;
+    return all->near;
 }
 static void rear(const Row *w, float t, Now *o) {
     const float a = 2.f * PIf * t * turnsf(w, 4.f), b = 2.f * PIf * t * turnsf(w, 2.f), l = w->long_, high = w->a->high.is ? (float)w->a->high.v : l * .30f, up = leastf(high * 1.32f, l * .62f), low = l - up * .92f; const V3 way = ahead(w), side = leftward(way), mid = floor_mid(w); V3s p = {0};
@@ -387,10 +406,10 @@ static void rear(const Row *w, float t, Now *o) {
 static void dead(const Row *w, float t, Now *o) {
     const float s = w->seconds, fit = 1.f - serpent_step(.30f * s, .72f * s, t); const V3 way = ahead(w), side = leftward(way), mid = floor_mid(w); const float l = w->long_; V3s p = {0};
     // It throws itself about, more slowly each time, and lies as it falls, belly up from the neck back.
-    for (int i = 0; i <= 60; i++) { const float y = (float)i / 60.f, a = 2.f * PIf * (y * 1.55f + .13f * sinf(t * 6.2f + y * 3.f) * fit); PUSH(w->m, p, add(mid, add(mul(way, l * .62f * (y - .5f) + .06f * l * sinf(a * 1.7f)), mul(side, l * (.115f + .04f * fit * sinf(t * 5.f)) * sinf(a + .6f))))); }
+    for (int i = 0; i <= 60; i++) { const float y = (float)i / 60.f, a = 2.f * PIf * (y * 1.25f + .055f * sinf(t * 6.2f + y * 3.f) * fit); PUSH(w->m, p, add(mid, add(mul(way, l * .76f * (y - .5f) + .022f * l * sinf(a * 1.7f)), mul(side, l * (.085f + .03f * fit * sinf(t * 5.f)) * sinf(a + .6f))))); }
     const SerpentLine ln = through(w, p, v3(0.f, 0.f, 1.f), 200);
     o->laid = lay_flat(w, &ln, ln.long_ - w->long_, NULL);
-    o->roll = PIf * serpent_step(.12f * s, .80f * s, t); o->open = .30f * serpent_step(.5f * s, .9f * s, t); o->is = true;
+    o->roll = PIf * serpent_step(.24f * s, .86f * s, t); o->open = .30f * serpent_step(.5f * s, .9f * s, t); o->is = true;
 }
 /// Out of the ground and up, bent over at its top; swaying, its mouth open.
 static void rise(const Row *w, float t, Now *o) {
@@ -573,7 +592,7 @@ static Quat onward(Quat a, Quat b, float t) {
     return quat_norm(o);
 }
 static void put(const Row *w, const Now *o, float by, Pose p) {
-    const size_t n = w->row.n; const Pose g = rig_where(w->m, w->f, p); Trs up = w->up == NO_BONE ? TRS_HERE : AT(g, w->up), meant = up, last = TRS_HERE; V3 was = v3(1.f, 1.f, 1.f);
+    const size_t n = w->row.n; const Pose g = rig_where(w->m, w->f, p); Trs up = w->up == NO_BONE ? TRS_HERE : AT(g, w->up), meant = up; V3 was = v3(1.f, 1.f, 1.f);
     for (size_t i = 0; i < n; i++) {
         const size_t j = w->row.p[i]; const float u = (float)i / (float)n; Quat q = o->laid.turn.p[i];
         if (o->roll > 0.f) q = quat_mul(q, quat_axis(v3(1.f, 0.f, 0.f), o->roll * serpent_step(0.f, .35f, u + .1f)));
@@ -585,12 +604,12 @@ static void put(const Row *w, const Now *o, float by, Pose p) {
         if (quat_dot(l.r, w->had[i].c[3] > 1.5f ? to->r : w->had[i]) < 0.f) for (int k = 0; k < 4; k++) l.r.c[k] = -l.r.c[k];
         w->had[i] = l.r;
         if (by < 1.f) { const Quat r = onward(to->r, l.r, by); *to = trs_mix(to, &l, by); to->r = r; } else *to = l;
-        up = trs_then(&up, to); meant = now; was = up.s; last = up;
+        up = trs_then(&up, to); meant = now; was = up.s;
     }
     // What hangs on its last bone is not swollen with it.
     for (size_t j = 0; j < p.n; j++) if (w->f->joints.p[j].parent == w->row.p[n - 1] && (o->thin.n || o->breath > 0.f)) for (int c = 0; c < 3; c++) AT(p, j).s.c[c] = w->f->joints.p[j].rest.s.c[c] / mostf(was.c[c], 1e-3f);
     if (o->has_look && w->head != NO_BONE) {
-        const Quat rest = AT(w->rest, w->head).r, own = quat_mul(quat_inv(w->turn.p[n - 1]), rest); Trs *h = &AT(p, w->head); const Quat local = quat_norm(quat_mul(quat_inv(last.r), quat_mul(o->look, own)));
+        const Quat rest = AT(w->rest, w->head).r, own = quat_mul(quat_inv(w->turn.p[n - 1]), rest); Trs *h = &AT(p, w->head); const Quat local = quat_norm(quat_mul(quat_inv(meant.r), quat_mul(o->look, own)));       // by where its neck is meant to be: on the way there it goes along
         // No neck turns its head farther than a right angle.
         const Quat still = w->f->joints.p[w->head].rest.r; const float a = quat_degrees(quat_mul(quat_inv(still), local));
         const Quat to = a > 80.f ? quat_slerp(still, local, 80.f / a * (1.f - serpent_step(110.f, 165.f, a))) : local; h->r = by < 1.f ? quat_slerp(h->r, to, by) : to;
@@ -619,11 +638,11 @@ bool serpent_act(Mem *m, const Figure *f, Clip *c, const RSerpentAct *a, size_t 
     if (!n || !read_(&own, f, a, AT(c->frames, begin), near, &w, &bad)) { if (bad) *why = rig_words(m, "%s", bad); mem_close(&own); return !n; }
     w.fps = fps; w.seconds = mostf((float)(stop - begin) / fps, 1.f / fps); w.round = c->looped && !first && !over;
     if ((w.is == REACH || w.is == WRAP) && !w.has_to) { *why = rig_words(m, "serpent(\"%.*s\") needs to=, where it goes", (int)a->what.n, a->what.p); mem_close(&own); return false; }
-    { size_t cap = 0; w.rolled = mem_grow(&own, NULL, &cap, 1, sizeof *w.rolled); *w.rolled = 0.f; }
     { size_t cap = 0; w.had = mem_grow(&own, NULL, &cap, w.row.n, sizeof *w.had); for (size_t i = 0; i < w.row.n; i++) w.had[i] = (Quat){{0.f, 0.f, 0.f, 2.f}}; }
     const Pose before = member_copy(&own, AT(c->frames, begin)); const Laid was = as_it_is(&w, rig_where(&own, f, before)); Laid ready = was; V3 hit = v3(-1.f, 0.f, 0.f);
     // What strikes from lying straight draws itself up first.
     if (w.is == STRIKE && !first && begin == 0) { V3 aim; ready = heaped(&w, heap(&w, 0.f, 0.f, &aim)); }
+    const Struck *all = w.is == STRIKE ? struck(&w, &ready) : NULL;
     const float fade = first ? mostf((float)a->fade, w.is == COIL || w.is == REAR || w.is == IDLE || w.is == SLIDE || w.is == CRAWL ? leastf(.9f, w.seconds * .5f) : w.is == DEAD ? leastf(.45f, w.seconds * .3f) : .08f) : (float)a->fade;
     for (size_t i = begin; i <= stop; i++) {
         Mem one; mem_open(&one);
@@ -637,7 +656,7 @@ bool serpent_act(Mem *m, const Figure *f, Clip *c, const RSerpentAct *a, size_t 
         const bool hangs = w.up != NO_BONE && w.up != 0; const Laid now = hangs || over ? as_it_is(&q, rig_where(&one, f, p)) : was;
         if (w.slime) { V3 root = {{0.f, 0.f, 0.f}}; bool rooted = false; slime(&q, t, p, by, &root, &rooted, &hit); if (rooted) AT(p, 0).t = add(AT(p, 0).t, root); mem_close(&one); continue; }
         switch (w.is) {
-            case SLIDE: slide(&q, t, &o); break; case IDLE: idle(&q, t, &o); break; case COIL: coil(&q, t, &o); break; case STRIKE: far |= !strike(&q, &ready, t, &o, &hit); break;
+            case SLIDE: slide(&q, t, &o); break; case IDLE: idle(&q, t, &o); break; case COIL: coil(&q, t, &o); break; case STRIKE: far |= !strike(&q, &ready, all, t, &o, &hit); break;
             case REAR: rear(&q, t, &o); break; case DEAD: dead(&q, t, &o); break; case CRAWL: crawl(&q, t, &o); break; case RISE: rise(&q, t, &o); break; case BREACH: breach(&q, t, &o); break;
             case BITE: { const float s = w.seconds; o.laid = copied(&q, &now); o.open = o.lips = bump(.05f * s, .42f * s, .50f * s, .62f * s, t) * (float)a->much; o.fangs = o.open; o.is = true; hit = v3(.62f * s, 0.f, 0.f); break; }
             case SWAY: sway(&q, &now, t, &o); break; case REACH: far |= !reach(&q, &now, t, &o); break; case WRAP: far |= !wrap(&q, &now, t, &o); break; case CURL: curl(&q, &now, t, &o); break; case SLAM: slam(&q, &now, t, &o, &hit); break;
@@ -657,7 +676,7 @@ bool serpent_act(Mem *m, const Figure *f, Clip *c, const RSerpentAct *a, size_t 
     // One that stays on its spot tells the game how far that has gone.
     if (!first && !over && !a->travel && !a->path.n && (w.is == SLIDE || w.is == CRAWL || (w.is == HOP && c->looped))) c->roam.goes = mul(w.slime ? v3(0.f, -1.f, 0.f) : ahead(&w), pace(&w) * w.seconds);
     if (hit.c[0] >= 0.f) PUSH(m, c->events, ((Event){.name = w.is == LUNGE ? "land" : "hit", .t = (float)begin / fps + hit.c[0]}));
-    if (far && w.is == STRIKE) PUSH(m, c->notes, rig_words(m, "serpent(\"strike\"): to= is farther than it strikes, with its neck, %.2f m from its heap: it goes as near as it can", (double)w.long_ * .36));
+    if (far && w.is == STRIKE) PUSH(m, c->notes, rig_words(m, "serpent(\"strike\"): to= is farther than it strikes, with its neck, %.2f m from its heap: it goes as near as it can", (double)w.long_ * .35));
     else if (far) PUSH(m, c->notes, rig_words(m, "serpent(\"%.*s\"): %s is farther than %s is long, %.2f m: it goes as near as it can", (int)a->what.n, a->what.p, "to=", rig_words(m, "%.*s", (int)a->row.n, a->row.p), (double)w.long_));
     mem_close(&own);
     return true;
