@@ -311,10 +311,40 @@ static void left_over(void) {
     if (held > is + is / 4 + mesh_bytes(&mesh) + 65536) SAY("%zu bytes of pictures, and %zu are held\n", is, held);
     mem_close(&own); mem_close(&m);
 }
+/// A detailed model's trees go when they are told to and are the same when they are asked for again; what it lies in never holds them.
+static void detailed(void) {
+    enum { SIDE = 128, ASKS = 3 };
+    Mem own, m;
+    mem_open(&own); mem_open(&m);
+    const Mesh low = model(&own, 4, 8, 0.f), fine = model(&own, 6, 40, 0.002f);
+    Flags on = {0}; Floats dense = {0};
+    for (size_t f = 0; f < faces_of(&low); f++) { PUSH(&own, on, 1); PUSH(&own, dense, 1.f); }
+    const Layout l = uv_unwrap(&own, &low, on, (UvAsk){SIDE, 2}, dense, 2);
+    const Model of = bake_model(&own, &low, &l, bake_tangents(&own, &low, l.uv));
+    size_t twice; float missed[2];
+    const Ids faces = bake_raster(&own, &l, SIDE, 2, 2, &twice);
+    Fields asks = {0};
+    PUSH(&own, asks, ((Field){.is = F_AO, .a = 0.1})); PUSH(&own, asks, ((Field){.is = F_EDGE, .a = 0.02})); PUSH(&own, asks, ((Field){.is = F_THIN, .a = 0.02}));
+    High *h = bake_high(&m, &fine, 4, &low, 0.f, 2);
+    const Unders one = bake_under(&own, &of, h, faces, SIDE, 2, &missed[0]);
+    const Probes a = bake_probes(&own, &of, h, asks, SIDE, 2);
+    if (mem_held(&m) > 65536) SAY("a detailed model of %zu bytes holds %zu more\n", mesh_bytes(&fine), mem_held(&m));
+    bake_high_bare(h);
+    const Probes b = bake_probes(&own, &of, h, asks, SIDE, 1);
+    bake_high_bare(h);
+    const Unders two = bake_under(&own, &of, h, faces, SIDE, 1, &missed[1]);
+    bake_high_bare(h); bake_high_bare(h);
+    size_t hits = 0;
+    for (size_t i = 0; i < one.n; i++) hits += one.p[i].face != UINT32_MAX;
+    if (!hits || one.n != two.n || memcmp(one.p, two.p, one.n * sizeof *one.p) || memcmp(&missed[0], &missed[1], 4)) SAY("other rays meet it the second time\n");
+    for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(b, k).small.v.p, a.p[k].small.v.n * 4)) SAY("the shape is felt otherwise the second time\n");
+    mem_close(&m); mem_close(&own);
+}
 static void all(void) {
     far_out();
     edges();
     left_over();
+    detailed();
     uint64_t sum = 0;
     char dir[64];
     folder(dir);

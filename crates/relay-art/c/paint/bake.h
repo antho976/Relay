@@ -35,24 +35,26 @@ void bake_frame(const Model *m, uint32_t face, size_t side, float x, float y, V3
 
 /// A detailed model over the light one: the same parts with their bevels, and more laid on them.
 typedef struct High High;
-/// Parts from `own` on are laid over whatever they touch. `cage`: how far out of the light surface rays start; 0 or less to find it.
+/// Parts from `own` on are laid over whatever they touch. `cage`: how far out of the light surface rays start; 0 or less to find it. Both
+/// meshes are read where they are for as long as it lives. The trees rays need are ten times as large as the mesh: they are made when first
+/// asked for, and stay until `bake_high_bare`, which is to be the end of it too.
 High *bake_high(Mem *m, const Mesh *mesh, uint32_t own, const Mesh *low, float cage, unsigned threads);
+void bake_high_bare(High *h);
 const Mesh *bake_high_mesh(const High *h);
 float bake_cage(const High *h);
-size_t bake_high_bytes(const High *h);
 
 /// What a pixel took from the detailed model: how far down its ray, which face (NONE: it found nothing, so the light surface stands
 /// for itself), and the way that faces as the normal map holds it.
 typedef struct { float t; uint32_t face; V2 n; } Under;
 LIST(Under, Unders);
-Unders bake_under(Mem *m, const Model *model, const High *h, Ids faces, size_t side, unsigned threads, float *missed);
+Unders bake_under(Mem *m, const Model *model, High *h, Ids faces, size_t side, unsigned threads, float *missed);
 /// The points of one of its faces, and the share of each at a place on it.
 Round bake_high_points(const High *h, uint32_t face, V3 p);
 /// A place of the light surface moved onto the detailed one its ray found.
 Spot bake_moved(const High *h, Spot s, V3 out, const Under *u);
 
 /// Works out every field that asks for rays (F_AO .. F_BESIDE), on a square `side` wide.
-Probes bake_probes(Mem *m, const Model *model, const High *h, Fields wanted, size_t side, unsigned threads);
+Probes bake_probes(Mem *m, const Model *model, High *h, Fields wanted, size_t side, unsigned threads);
 /// What the rays round some places of a mesh meet, for each place a number for each field, before `bake_told`: each place turns its own way,
 /// so neighbours are to be averaged first.
 Floats bake_asked(Mem *m, const Mesh *mesh, Fields wanted, V3s p, V3s n, unsigned threads);

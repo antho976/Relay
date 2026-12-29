@@ -132,27 +132,25 @@ static float memory(uint32_t size, const Pics *files) {
 static bool has_pic(const Pics *files, PicIs is) { for (size_t i = 0; i < files->n; i++) if (files->p[i].is == is) return true; return false; }
 
 // ---- what is kept
-enum { KEEP_BAKED, KEEP_NOISE, KEEP_PAINTED, KEEP_HIGH, KEEP_KINDS };
+enum { KEEP_BAKED, KEEP_NOISE, KEEP_PAINTED, KEEP_KINDS };
 /// What was found out of a model before any paint: a change of colour alone starts from here. The probes have memory of their own, as another
 /// paint asks for others.
 typedef struct { Mem mem, probed; Layout layout; V4s tangent; Ids faces; bool has_high; float cage, missed; Unders hits; Probes probes; } Baked;
 typedef struct { Mem mem; Worked *w; } Noise;
-typedef struct { Mem mem; Mesh mesh; High *h; } Detailed;
 typedef struct { ShelfKey key; int kind; void *thing; size_t bytes; uint64_t used; } Held;
 LIST(Held, Helds);
 struct SheetKept { Mem mem; pthread_mutex_t lock; Helds all; size_t held[KEEP_KINDS]; uint64_t clock; Shelf *shelf; };
-// 384 MB holds every pattern of three models of 2048 px. A detailed model is as large as all the rest: the last alone is kept.
-static const size_t MOST_HELD[KEEP_KINDS] = {(size_t)300 << 20, (size_t)384 << 20, (size_t)320 << 20, 1};
+// 384 MB holds every pattern of three models of 2048 px.
+static const size_t MOST_HELD[KEEP_KINDS] = {(size_t)300 << 20, (size_t)384 << 20, (size_t)320 << 20};
 // So much for the models painted before, once another is: a recipe of many had a gigabyte of the last ones in memory beside the one it was at. Small
 // ones still have room; of a large one the bake and the painting are on the disk, and its patterns are worked out again.
-static const size_t MOST_OLD[KEEP_KINDS] = {(size_t)64 << 20, (size_t)64 << 20, (size_t)64 << 20, 0};
+static const size_t MOST_OLD[KEEP_KINDS] = {(size_t)64 << 20, (size_t)64 << 20, (size_t)64 << 20};
 
 static void drop(int kind, void *thing) {
     if (!thing) return;
     if (kind == KEEP_BAKED) { Baked *b = thing; mem_close(&b->probed); again_gone(&b->mem); }
     if (kind == KEEP_NOISE) { Noise *n = thing; worked_done(n->w); again_gone(&n->mem); }
     if (kind == KEEP_PAINTED) paint_done(thing);
-    if (kind == KEEP_HIGH) again_gone(&((Detailed *)thing)->mem);
 }
 SheetKept *sheet_kept_new(Shelf *shelf) {
     SheetKept *k = again_memory(sizeof(SheetKept), offsetof(SheetKept, mem));
@@ -268,8 +266,8 @@ static void told_coats(blake3_hasher *h, Mem *own, const Coats *c) {
 }
 
 // ---- one set
-/// The detailed model a game's one is painted from, made ready once however many sets ask for it.
-typedef struct { const SheetHigh *from; bool made; const Mesh *mesh; Words names; Detailed *ready; ShelfKey last; } Detail;
+/// The detailed model a game's one is painted from, made ready once however many sets ask for it. `sets`: so many are still to be laid.
+typedef struct { const SheetHigh *from; bool made; const Mesh *mesh; Words names; High *ready; size_t sets; } Detail;
 /// One set laid out, baked and painted: which faces are its, and what goes on their corners.
 typedef struct { size_t k; bool there; ShelfKey key; Flags on; V2s uv; V4s tangent; Maps maps; } Set;
 LIST(Set, Sets);
@@ -304,10 +302,7 @@ static const char *detail_made(Call *c) {
     return NULL;
 }
 static void ready(Call *c, float cage) {
-    Detail *d = c->detail;
-    Detailed *r = d->ready = again_memory(sizeof(Detailed), offsetof(Detailed, mem));
-    r->mesh = mesh_copy(&r->mem, d->mesh);
-    r->h = bake_high(&r->mem, &r->mesh, d->from->own, c->mesh, cage, c->with->threads);
+    c->detail->ready = bake_high(&c->own, c->detail->mesh, c->detail->from->own, c->mesh, cage, c->with->threads);
 }
 
 static Coat coat_copy(Mem *m, const Coat *c);
@@ -444,8 +439,8 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
     if (d) {
         if (!d->ready) ready(c, (float)t->cage);
         Model model = bake_model(&own, c->mesh, &b->layout, b->tangent);
-        b->hits = bake_under(&b->mem, &model, d->ready->h, b->faces, side, threads, &b->missed);
-        b->cage = bake_cage(d->ready->h);
+        b->hits = bake_under(&b->mem, &model, d->ready, b->faces, side, threads, &b->missed);
+        b->cage = bake_cage(d->ready);
         b->has_high = true;
     }
     *bake_ms = ms(at);
@@ -477,7 +472,7 @@ static void probe_in(Call *c, Mem *own, const Sheet *t, Baked *b, const Model *m
     for (size_t i = 0; i < wanted->n; i++) if (!found_out(&all, &wanted->p[i])) PUSH(own, missing, wanted->p[i]);
     if (had == b->probes.n && all.n == had && !missing.n) return;
     size_t side = t->rough ? 256 : t->size == 4096 ? 1536 : t->size / 2 > 256 ? t->size / 2 : 256;
-    Probes made = bake_probes(own, model, c->detail ? c->detail->ready->h : NULL, missing, side, c->with->threads);
+    Probes made = bake_probes(own, model, c->detail ? c->detail->ready : NULL, missing, side, c->with->threads);
     bool worth = shelf && shelf->dir && now() - at >= shelf->worth;
     for (size_t i = 0; i < made.n; i++) {
         PUSH(own, all, made.p[i]);
@@ -570,9 +565,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     float uv_ms = 0.f, bake_ms = 0.f;
     Baked *b = bake(c, t, s->on, dense, &key, &uv_ms, &bake_ms, &why);
     if (!b) { mem_close(&own); return why; }
-    if (d && !d->ready) d->ready = take(with->kept, KEEP_HIGH, &key);
     if (d && !d->ready) ready(c, b->cage);
-    if (d) d->last = key;
     Model model = bake_model(&own, c->mesh, &b->layout, b->tangent);
 
     // What the paint asks of the shape, and how much sky each place sees, for the red of ORM.
@@ -585,6 +578,8 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     for (size_t i = 0; i < coats.n; i++) EACH_FIELD(coats.p[i], f) want(&own, &wanted, f);
     double at = now();
     probe(c, t, b, &model, &wanted, &key);
+    // From here on it is only read, and no ray is sent.
+    if (d && !--d->sets) bake_high_bare(d->ready);
     bake_ms += ms(at);
 
     // The patterns this painting runs, with what an earlier one worked out of them on this bake. Each is a number a pixel: of a picture of
@@ -609,7 +604,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     if (!last && shelf_get(&own, shelf, "painted", &key, &had)) last = again_unpack(&(ShelfRead){had.p, had.n}, b->faces, with->threads);
 
     PaintAsk ask = {
-        .model = &model, .high = d ? d->ready->h : NULL, .faces = b->faces, .hits = b->hits, .side = side, .margin = t->margin > 4 ? t->margin : 4,
+        .model = &model, .high = d ? d->ready : NULL, .faces = b->faces, .hits = b->hits, .side = side, .margin = t->margin > 4 ? t->margin : 4,
         .over = over, .shaded = true, .shade = shade, .worked = worked, .deep = t->out == OUT_PNG16 || t->out == OUT_DDS,
         .grained = t->grain > 0., .grain = b->layout.said.density, .last = last, .stop = with->stop,
     };
@@ -644,7 +639,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     const UvSaid *u = &b->layout.said;
     Said said = {
         .size = t->size, .pieces = u->pieces, .coverage = to(u->coverage, 1e3f), .stretch = to(u->stretch, 1e3f), .worst_stretch = to(u->worst, 1e3f), .px_per_m = roundf(u->density),
-        .overlaps = u->overlaps, .has_high = d != NULL, .missed = d ? to(b->missed, 1e4f) : 0.f, .cage = d ? to(bake_cage(d->ready->h), 1e5f) : 0.f,
+        .overlaps = u->overlaps, .has_high = d != NULL, .missed = d ? to(b->missed, 1e4f) : 0.f, .cage = d ? to(bake_cage(d->ready), 1e5f) : 0.f,
         .mean = to(done.mean, 1e3f), .dark = to(done.dark, 1e3f), .light = to(done.light, 1e3f), .memory_mb = memory(t->size, &done.files),
         .uv_ms = uv_ms, .bake_ms = to(bake_ms, 10.f), .paint_ms = ms(at), .notes = done.notes,
     };
@@ -827,6 +822,7 @@ static const char *apply(Call *c, Mesh *mesh, Words *mats, SheetPaint paint, Map
     }
     Sheet real;
     if (!all && paint.real) { const char *why = paint.real(paint.of, own, &real); if (why) return why; t = &real; }
+    for (size_t i = 0; c->detail && i < done.n; i++) c->detail->sets += !done.p[i].there;
     for (size_t i = 0; i < done.n; i++) {
         Set *s = &done.p[i];
         if (!s->there) {
@@ -891,7 +887,7 @@ const char *sheet_apply(Mem *m, const char *name, Mesh *mesh, Words *mats, const
     mem_open(&c.own);
     const char *why = apply(&c, mesh, mats, paint, out);
     if (why) { Bytes b = {0}; put_s(m, &b, why); why = end_s(m, &b); }     // it may lie in what goes now
-    give(with->kept, KEEP_HIGH, &d.last, d.ready, d.ready ? bake_high_bytes(d.ready->h) : 0);
+    bake_high_bare(d.ready);
     mem_close(&c.own);
     return why;
 }
