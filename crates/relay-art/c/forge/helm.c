@@ -227,10 +227,12 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
     if (sight > 0.f) {
         float a0 = 0.012f * k / half, a1 = leastf(0.070f * k / half, 0.72f), high = 0.0044f * k / tall;
         SIDES(side) PUSH(m, holes, smith_slot(m, v2(a0 * side + 0.004f * k / half * side, sight), v2(a1 * side, sight), high * tall / half, high, 8));
-        // Cells of its own, as the breaths have: long thin faces from its ends shine every which way.
-        PUSH(m, marks_s, a0 * half + 0.004f * k - high * tall - 0.0014f);
-        PUSH(m, marks_s, a1 * half + high * tall + 0.0014f);
-        if (o.great) SIDES(side) PUSH(m, marks_v, (sight + high * side) * tall + 0.0014f * side);
+        // Cells of its own where no lip has given it any, as the breaths have: long thin faces from its ends shine every which way.
+        if (o.great) {
+            PUSH(m, marks_s, a0 * half + 0.004f * k - high * tall - 0.0014f);
+            PUSH(m, marks_s, a1 * half + high * tall + 0.0014f);
+            SIDES(side) PUSH(m, marks_v, (sight + high * side) * tall + 0.0014f * side);
+        }
     }
     if (p->breaths) {
         float r = 0.0030f * k, from = o.great ? 0.62f : sight + (1.f - sight) * 0.3f; int rows = o.great ? 5 : 4, per = o.great ? 5 : 6;
