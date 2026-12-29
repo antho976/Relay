@@ -343,7 +343,7 @@ static Boned sheet(Mem *m, const Figure *f, const struct Sway *sway, SweptRuns r
 
 // ---- all of it
 typedef struct { Mem *m; const Figure *f; const struct Sway *s; Clips clips; const SweptDones *over; const V3 *winds; float k; bool care, quick; unsigned threads; Hoard *hoard; const SweptBase *base; SweptRun *out; } Running;
-static void running(void *of, size_t a, size_t b) { Running *o = of; for (size_t c = a; c < b; c++) o->out[c] = swept_run(o->m, o->f, o->s, &o->clips.p[c], c, o->over, o->winds[c], o->k, o->care, o->quick, o->threads, o->hoard, o->base); }
+static void running(void *of, size_t a, size_t b) { Running *o = of; for (size_t c = a; c < b; c++) o->out[c] = swept_run(o->m, o->f, o->s, &o->clips.p[c], c, o->over, add(o->winds[c], o->s->blown), o->k, o->care, o->quick, o->threads, o->hoard, o->base); }
 /// Ropes one after another in the list hang on nothing of one another: all of them in all clips are gone through at once.
 typedef struct { const Running *each; size_t clips; } Ropes;
 static void roped(void *of, size_t a, size_t b) { const Ropes *o = of; for (size_t i = a; i < b; i++) running((void *)(uintptr_t)&o->each[i / o->clips], i % o->clips, i % o->clips + 1); }

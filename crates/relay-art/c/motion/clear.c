@@ -1,5 +1,6 @@
 #include "base/eight.h"
 #include "motion/move.h"
+#include "dress/swing.h"
 
 /// A point of a face: its corners, and how much of each.
 typedef struct { uint32_t v[3]; float by[3]; } Dot;
@@ -354,6 +355,9 @@ void clear_hands(Mem *mem, const Figure *f, Poses frames, float fps, bool looped
         bool loose = swing && AT(*swing, t) > 0;
         for (int k = 0; k < 3; k++) loose |= AT(mine, f->skin.p[v[k]].c[0].bone) != 0;
         if (!loose) { if (side % 2 == 0) PUSH(m, s.faces, (uint32_t)t); continue; }
+        // A cloak goes aside for a hand as it swings (dress/swing.c): where it lay before that says nothing of where it will be.
+        const uint32_t sways = swing ? AT(*swing, t) : 0;
+        if (sways && sways <= f->sways.n && f->sways.p[sways - 1].gives) continue;
         // A skirt hangs about the legs while those hang down: its outer side, and all of it when one sits. What is no garment does not say which
         // side of it is out: the one that looks away from the middle.
         PUSH(m, s.hung, (uint32_t)t);

@@ -38,7 +38,7 @@ static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *
 static bool fall(const void *of, Mem *m, const Figure *f, const Figure *under, GroomFrees all, GroomRows rows, GroomSwayed *out, const char **why) {
     const FigNeeds *n = of; V3s cloth = {0}; Floats free_ = {0}; Sways sways = {0}; Swings s; const Figure bare_ = {.mesh = f->mesh, .skin = f->skin, .joints = f->joints};
     for (size_t i = 0; i < all.n; i++) { PUSH(m, cloth, all.p[i].at); PUSH(m, free_, all.p[i].free_); }
-    Figure wall = veil_guarded(m, swing_wall(m, under, f, false, cloth, free_, (Tris){0}, n->threads), f);
+    Figure wall = veil_guarded(m, swing_wall(m, under, f, ARM_UPPER, cloth, free_, (Tris){0}, n->threads), f);
     for (size_t i = 0; i < rows.n; i++) PUSH(m, sways, swing_line_of(rows.p[i].kind, rows.p[i].swing, rows.p[i].nodes, rows.p[i].thick, rows.p[i].holder, wall));
     const char *bad = swing_all(m, &bare_, sways, f->clips, fig_levels(m, f->clips), false, n->threads, n->hoard, &s);
     if (bad) { *why = bad; return false; }

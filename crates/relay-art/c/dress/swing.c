@@ -161,7 +161,7 @@ static bool nearer(Mem *m, Mem *own, const Figure *under, Ids of, V3s cloth, Flo
     *out = dress_part(m, under, keep);
     return true;
 }
-Figure swing_wall(Mem *m, const Figure *under, const Figure *f, bool all, V3s cloth, Floats free_, Tris over, unsigned threads) {
+Figure swing_wall(Mem *m, const Figure *under, const Figure *f, SwingArms arms, V3s cloth, Floats free_, Tris over, unsigned threads) {
     Mem own;
     mem_open(&own);
     Figure less, out = {0};
@@ -169,7 +169,7 @@ Figure swing_wall(Mem *m, const Figure *under, const Figure *f, bool all, V3s cl
     if (loose && loose->data.kind == OF_U32 && nearer(&own, &own, under, loose->data.u32, cloth, free_, over, threads, &less)) under = &less;
     Words names = moved_plains(&own, f);
     Flags arm = cloth_arm_bones(&own, f, names);
-    if (!all) for (size_t j = 0; j < arm.n; j++) arm.p[j] &= !begins(names.p[j], "upperarm");
+    if (arms != ARM_NONE) for (size_t j = 0; j < arm.n; j++) arm.p[j] &= arms == ARM_UPPER && !begins(names.p[j], "upperarm");
     Tris tris = dress_tris(&own, &under->mesh), seen_ = dress_seen(&own, under, threads);
     Threes seen = threes_among(&own, seen_);
     Flags keep = {0};
@@ -191,7 +191,7 @@ Figure swing_wall(Mem *m, const Figure *under, const Figure *f, bool all, V3s cl
             Figure one = {.mesh = round, .joints = under->joints};
             SIZED(&own, one.skin, w.n);
             for (size_t i = 0; i < w.n; i++) one.skin.p[i] = rig_hang_on(w.p[i], 4);
-            out = swing_wall(m, &one, f, all, cloth, free_, over, threads);
+            out = swing_wall(m, &one, f, arms, cloth, free_, over, threads);
             mem_close(&own);
             return out;
         }
@@ -445,7 +445,7 @@ Why swing_garment(Mem *m, const char *name, RSwing swing, const RFabric *fabric,
     }
     s->size[0] = deep;
     s->size[1] = broad / mostf(many, 1.f) * 6.28318530717958647692528676655900577f;
-    out->wall = swing_wall(m, faces_of(&still->mesh) ? still : under, f, true, pts, s->free, e.tris, threads);
+    out->wall = swing_wall(m, faces_of(&still->mesh) ? still : under, f, ARM_NONE, pts, s->free, e.tris, threads);
 done:
     mem_close(&own);
     return bad;
@@ -516,7 +516,14 @@ Why swing_hung(Mem *m, const char *name, RSwing swing, const RFabric *fabric, co
     s->sheet = (Figure){.mesh = mesh_of_tris(m, pts, e.tris)};
     SIZED(m, s->sheet.skin, n);
     for (size_t i = 0; i < n; i++) s->sheet.skin.p[i] = rig_hang(COPY_OF(&own, AT(*w, e.kept.p[i])));
-    out->wall = swing_wall(m, under, f, false, pts, s->free, e.tris, threads);
+    // A cloak hangs where the hands are, and gives way to them (motion/clear.c); from what hangs at the hips the hands keep off.
+    const Words names = moved_plains(&own, f);
+    out->gives = held.n > 0;
+    for (size_t i = 0; i < held.n; i++) {
+        const char *by = AT(names, AT(s->sheet.skin, held.p[i]).c[0].bone);
+        out->gives &= begins(by, "spine") || begins(by, "neck") || begins(by, "head") || begins(by, "clavicle");
+    }
+    out->wall = swing_wall(m, under, f, out->gives ? ARM_WHOLE : ARM_UPPER, pts, s->free, e.tris, threads);
 done:
     mem_close(&own);
     return bad;
@@ -602,7 +609,7 @@ Why swing_rope(Mem *m, const char *name, RSwing swing, const Mesh *mesh, uint16_
     Floats reach = {0};
     float gone = 0.f;
     for (size_t i = 0; i < out->nodes.n; i++) { gone += len(sub(out->nodes.p[i], out->nodes.p[i ? i - 1 : 0])); PUSH(&own, reach, gone * 1.5f); }
-    out->wall = swing_wall(m, under, f, false, out->nodes, reach, (Tris){0}, threads);
+    out->wall = swing_wall(m, under, f, ARM_UPPER, out->nodes, reach, (Tris){0}, threads);
 done:
     mem_close(&own);
     return bad;

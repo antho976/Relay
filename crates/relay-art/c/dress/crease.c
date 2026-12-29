@@ -345,8 +345,8 @@ static void pulled_some(void *of, size_t from, size_t to) {
         const Pull *k = &AT(w->pulls, hit.tri);
         V3 way = sub(k->b, k->a), near = add(k->a, mul(way, withinf(dot(sub(b, k->a), way) / mostf(dot(way, way), 1e-12f), 0.f, 1.f)));
         float d = len(sub(b, near)) / far, x = mostf(1.f - d * d, 0.f), fall = x * x * k->much;
-        onto(&AT(w->l->spare, i), unit(cross(u, way)), 0.34f * fall);
-        *p = add(*p, mul(u, w->wide * 0.17f * fall * cosf(d * 1.5f / 0.6f * PIF)));
+        onto(&AT(w->l->spare, i), unit(cross(u, way)), 0.22f * fall);
+        *p = add(*p, mul(u, w->wide * 0.12f * fall * cosf(d * 1.5f / 0.6f * PIF)));
     }
 }
 
@@ -469,14 +469,21 @@ Creased crease_of(Mem *m, const WearSheet *sheet, const Figure *f, const Mesh *m
     for (size_t k = 0; k < ask->pulls.n; k++) {
         LaidSegs segs = {0};
         if (crease_laid(m, ask->pulls.p[k], &own, 0, false, &segs) || !segs.n) PUSH(m, o.beside, k);
-        float all = -0.f, gone = 0.f;
+        float all = -0.f, gone = 0.f, turn = 0.f, most_ = 0.f;
         for (size_t i = 0; i < segs.n; i++) all += len(sub(segs.p[i].b, segs.p[i].a));
         for (size_t i = 0; i < segs.n; i++) {
             const LaidSeg *s = &segs.p[i];
             float long_ = len(sub(s->b, s->a)), t = (gone + long_ / 2.f) / mostf(all, 1e-9f), e = mostf(t - 0.3f, 0.f) / 0.7f;
             gone += long_;
+            // What is pulled runs straight: where its line turns in the cloth the crease is lost, or lines led round a breast lie on it as rings.
+            if (i) {
+                V3 a = sub(segs.p[i - 1].b, segs.p[i - 1].a), b = sub(s->b, s->a);
+                turn += atan2f(dot(cross(a, b), s->n), dot(a, b));
+                most_ = mostf(most_, fabsf(turn));
+            }
+            const float bent = mostf(1.f - most_ * most_, 0.f);
             // Tightest near where it is held, and lost in the cloth at its end.
-            PUSH(m, pulls, (Pull){s->a, s->b, leastf(t / 0.12f, 1.f) * (1.f - e * e)});
+            PUSH(m, pulls, (Pull){s->a, s->b, leastf(t / 0.2f, 1.f) * (1.f - e * e) * bent * bent});
             PUSH(m, lines, *s);
         }
     }

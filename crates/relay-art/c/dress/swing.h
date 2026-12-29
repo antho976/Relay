@@ -32,7 +32,9 @@ typedef struct {
     bool folded;              // sewn in folds that go along with the sheet
 } SwingSheet;
 /// Something on a body that swings, before it does: a sheet, or a rope (hair, a strap, a tail) of points along its middle from where it is held.
-struct Sway { const char *name; RSwing swing; bool rope, plumb; SwingSheet s; V3s nodes; Floats thick; uint16_t holder; Figure wall; };   // plumb: it hangs from a hand, however that is turned
+/// plumb: it hangs from a hand, however that is turned. blown: the wind it fell in, which goes on in every clip.
+/// gives: it hangs from above the hips and goes aside for a hand, which need not keep off it.
+struct Sway { const char *name; RSwing swing; bool rope, plumb; SwingSheet s; V3s nodes; Floats thick; uint16_t holder; Figure wall; V3 blown; bool gives; };
 
 /// A sheet as it was simulated: few points, where they went at each frame of each clip, and the cloth itself. is: false for a rope.
 typedef struct { bool is; V3s rest; Tris tris; ClipAts at; Mesh whole; GoesByList with; Floats new_; float thick; } FollowSim;
@@ -48,7 +50,8 @@ typedef struct { Joints joints; SwingClips clips; SwingSkins skins; ChainOfs cha
 // ---- swing.c: before it moves
 float swing_big(Mem *m, const Figure *f);                     // how many times larger than a person it is, 1 for one that is not so by much
 /// What a body is to something that swings on it. `cloth`: its points, `free`: how far each may go; `over`: its triangles, when it has any.
-Figure swing_wall(Mem *m, const Figure *under, const Figure *f, bool all, V3s cloth, Floats free, Tris over, unsigned threads);
+typedef enum { ARM_UPPER, ARM_NONE, ARM_WHOLE } SwingArms;    // what of an arm it meets
+Figure swing_wall(Mem *m, const Figure *under, const Figure *f, SwingArms arms, V3s cloth, Floats free, Tris over, unsigned threads);
 Mesh swing_finer(Mem *m, const Mesh *mesh, float most_, float under, unsigned threads);
 float swing_hips(Mem *m, const DressSewn *sewn, const Figure *f, V3 *middle);
 bool swing_falls(Mem *m, const DressSewn *s, const Figure *f);

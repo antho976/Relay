@@ -310,6 +310,82 @@ static void plumb(Mem *m, const Figure *body, unsigned threads) {
     }
     made++;
 }
+static Words names(Mem *m, const char *const *of, size_t n) { Words w = {0}; for (size_t i = 0; i < n; i++) PUSH(m, w, of[i]); return w; }
+/// A cloak that fell in a wind still flies in a clip in which who wears it stands; and it goes aside for a hand, which what hangs at the hips does not.
+static void cloaked(Mem *m, const Figure *body, unsigned threads) {
+    DressSewn s = {.stuff = true, .fabric = {0.06, 400., 20., 2e-6, 1.6}, .t = 0.001f};
+    enum { MANY = 9, ROWS = 12 };
+    for (uint32_t j = 0; j <= ROWS; j++) for (uint32_t i = 0; i < MANY; i++) {
+        PUSH(m, s.at, v3((float)i / (float)(MANY - 1) * 0.4f - 0.2f, 0.22f, 1.35f - 0.6f * (float)j / (float)ROWS));
+        PUSH(m, s.arm, false);
+        if (!j) { PUSH(m, s.held, i); PUSH(m, s.edges, AT(s.at, i)); }
+        if (j && i) { const uint32_t a = (j - 1) * MANY + i - 1; PUSH(m, s.tris, ((Tri){{a, a + MANY, a + 1}})); PUSH(m, s.tris, ((Tri){{a + 1, a + MANY, a + MANY + 1}})); }
+    }
+    const Mesh cloth = mesh_of_tris(m, s.at, s.tris);
+    float far[2] = {0};
+    for (int is = 0; is < 3; is++) {
+        SharesList on = {0};
+        const uint16_t by = (uint16_t)bone_of(body, is < 2 ? "spine_04" : "pelvis");
+        for (size_t i = 0; i < s.at.n; i++) { Shares one = {0}; PUSH(m, one, ((Share){by, 1.f})); PUSH(m, on, one); }
+        struct Sway w = {0};
+        Why why = swing_hung(m, "cloak", (RSwing){1., 0}, &s.fabric, &s, &on, body, body, threads, &w);
+        if (why) bad(why);
+        if (w.gives != (is < 2)) bad(is < 2 ? "a cloak does not give way to a hand" : "what hangs at the hips gives way to a hand");
+        if (is == 2) break;
+        if (is) w.blown = v3(0.f, 5.f, 0.f);
+        Figure f = *body;
+        f.mesh = mesh_copy(m, &body->mesh);
+        f.skin = SAME_OF(m, body->skin); f.parts = SAME_OF(m, body->parts); f.joints = SAME_OF(m, body->joints);
+        f.dress = (uint32_t)f.parts.n;
+        put_on(m, &f, &cloth, &on, "cloak", 0, 1);
+        Sways sways = {0};
+        PUSH(m, sways, w);
+        f.sways = sways;
+        Clip c = {.name = "Stand", .fps = 15.f, .looped = true};
+        for (int i = 0; i < 31; i++) PUSH(m, c.frames, rig_rest(m, body));
+        Clips clips = {0};
+        PUSH(m, clips, c);
+        f.clips = clips;
+        Swings o = {0};
+        if ((why = swing_all(m, &f, sways, clips, NULL, true, threads, NULL, &o))) bad(why);
+        const V3s at = AT(AT(AT(o.sims, 0).at, 0), 25);
+        for (size_t i = 0; i < at.n; i++) far[is] = mostf(far[is], at.p[i].c[1]);
+    }
+    if (!(far[1] > far[0] + 0.05f)) { printf("%.3f m behind her in a wind, %.3f in none; ", (double)far[1], (double)far[0]); bad("a cloak drops out of its wind"); }
+    made++;
+}
+/// A suit is pulled where its line sets out and no further than that turns: a line led round is no ring on it.
+static void pulled(Mem *m, const Figure *f, unsigned threads) {
+    static const char *const ON[] = {"spine_*", "pelvis"};
+    Floats bones = {0};
+    const char *why = NULL;
+    if (!wear_clothed(m, f, names(m, ON, COUNT(ON)), (NearAsk){0}, &bones, &why)) bad(why);
+    const Floats in = wear_inside(m, f, rig_stands(m, f), &f->mesh, f->skin, bones);
+    CreaseAsk ask = {.folds = 1.f, .wide = 0.02f, .out = 0.004f, .fine = 1};
+    Mesh light, fine[2];
+    const float r = 0.07f, high = 1.1f;
+    for (int is = 0; is < 2; is++) {
+        Ats beside = {0};
+        if (is) {
+            RReal6Bools line = {0};
+            for (int i = 0; i < 24; i++) { const double a = (double)i / 24. * 6.283185307179586; PUSH(m, line, ((RReal6Bool){{{(double)r * cos(a), 0., (double)high + (double)r * sin(a), 0., -1., 0.}}, false})); }
+            PUSH(m, ask.pulls, line);
+        }
+        wear_creased(m, &f->mesh, f->skin, in, 0.004f, 4, f, &ask, threads, &light, &fine[is], &beside);
+        if (beside.n) bad("a pull beside the suit");
+    }
+    if (fine[0].at.n != fine[1].at.n) bad("a pull cuts the suit another way");
+    float first = 0.f, on = 0.f;
+    for (size_t i = 0; i < fine[0].at.n; i++) {
+        const V3 p = fine[0].at.p[i];
+        const float x = p.c[0], z = p.c[2] - high, a = atan2f(z, x) + (z < 0.f ? 6.2831855f : 0.f), much = len(sub(fine[1].at.p[i], p));
+        if (p.c[1] > 0.f || fabsf(hypotf(x, z) - r) > 0.006f) continue;
+        if (a > 0.1f && a < 0.8f) first = mostf(first, much);
+        if (a > 1.8f && a < 5.5f) on = mostf(on, much);
+    }
+    if (!(first > 0.0008f && on < first * 0.35f)) { printf("%.2f mm where it sets out, %.2f on its way round; ", (double)first * 1e3, (double)on * 1e3); bad("a pull goes round"); }
+    made++;
+}
 static void shapes(void *of, Mem *m, const Figure *f, Morphs *all, MendAmounts *much) {
     (void)of;
     Morph one = {.name = MEND_NAME "0"};
@@ -506,7 +582,6 @@ static void hoard_alone(Mem *m) {
 }
 
 static double past(double x) { static const double ODD[] = {0., -1., 1e300, -1e300, 1e-300, INFINITY, NAN}; return die(3) ? ((double)chance() * 2. - 0.5) * x : ODD[die(7)]; }
-static Words names(Mem *m, const char *const *of, size_t n) { Words w = {0}; for (size_t i = 0; i < n; i++) PUSH(m, w, of[i]); return w; }
 int main(int n, char **a) {
     if (n < 3) return 1;
     const bool odd = !strcmp(a[1], "odd");
@@ -530,6 +605,8 @@ int main(int n, char **a) {
     const DressSewn skirt = round_sheet(m, 0.98f, 0.55f, 0.2f, 0.12f, 20, 7);
     if (!odd) {
         plumb(m, f, threads);
+        cloaked(m, f, threads);
+        pulled(m, f, threads);
         shirt(m, f, names(m, SHIRT, COUNT(SHIRT)), &ask, 0.006f, 4, threads, false);
         pressed(m, f, 0.24f, -0.02f, threads);
         swaying(m, f, &skirt, (RSwing){1., 0}, 8, 0.35f, threads, false);

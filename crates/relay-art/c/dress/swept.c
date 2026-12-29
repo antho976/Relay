@@ -359,7 +359,7 @@ static SweptRun gone_through(Mem *m, const Figure *f, const struct Sway *s, cons
     // What is stiffer than its cloth is drawn back to how it was made.
     const ClothLoose loose = {
         .body = &body, .free = free_, .over = hung, .back = !rope && amount < 1. ? (1. / amount - 1.) * 10. : 0., .spring = rope ? 40. / amount : 0., .gap = gap, .wall = tris, .stands = care ? stands : none,
-        .wind = d3((double)(wind.c[0] / k), (double)(wind.c[1] / k), 0.), .floored = floored && care, .floor = (double)(floor_ / k), .care = care, .blow = (double)k, .air = air, .rate = (double)rate,
+        .wind = d3((double)(wind.c[0] / k), (double)(wind.c[1] / k), (double)(wind.c[2] / k)), .floored = floored && care, .floor = (double)(floor_ / k), .care = care, .blow = (double)k, .air = air, .rate = (double)rate,
         .steps = gentle ? 10 : quick ? 8 : 5, .threads = threads,
     };
     Settling how = {&loose, &w, mine, wait};
