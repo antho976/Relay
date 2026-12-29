@@ -744,7 +744,7 @@ CALL(do_effect) {
 CALL(do_put) {
     UNUSED_;
     if (call_is_decal(s, a[0])) return call_marked(s, a);
-    if (!given(a[1])) STOP("put() missing 1 required argument: at");
+    if (!given(a[1])) STOP("Missing parameter `at` for call to `put`");
     RPlaced p = {.kind = given(a[3]) ? said(a[3]) : T("Static")};
     p.mesh = call_named(s, a[0], "put() mesh");
     p.at = vec3(s, a[1], "put() at");
