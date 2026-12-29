@@ -246,6 +246,53 @@ def binary_fbx(text, packed):
     return head + nodes(0, len(head))[1] + bytes(13)
 
 
+def asks_more():
+    """Asks that are well, each option of a picture in one of them at least: what is behind one is reached only where all before it is good."""
+    put_ = lambda **a: put(json.dumps({"of": "SM_Cup", **a}))
+    for x in ("studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "even", "none"):
+        put_(light={"preset": x, "power": 2, "turn": 30})
+    for x in ("saint", "hero", "forge", "moonlit", "crypt", "battle"):
+        put_(mood=x, exposure=.5)
+    for i, x in enumerate(("fair", "cumulus", "towering", "dawn", "dusk", "torn", "overcast", "storm", "clear", "night")):
+        put_(sky={"kind": x, "sun": [40, 25], "clouds": .6, "size": 2, "high": 900, "seed": i, "wind": 40, "warm": .2, "power": 2, "stars": .5, "hazy": 2, "ahead": 10, "hold": True, "ranges": 1,
+            "air": ("clear", "soft", "misty", "valley", "sea", True, False, 800, {"like": "sea", "far": 900, "mist": 20, "thick": 60, "level": 2, "flat": .5}, {"uneven": .3, "billows": 40, "color": "#abc", "rays": .4})[i]})
+    put_(mats={"*": {"like": "steel", "color": "#ff8800", "rough": .4, "metal": 1, "coat": .5, "coat_rough": .1, "glass": True, "ior": 1.4, "depth": .1, "thin": True, "emit": "#fff", "power": 3},
+        "Wood": {"glow": [1, .5, 0], "soft": 1, "sheer": .2, "sheen": .3, "shine": .4, "alpha": .5, "wear": "#abc", "dirt": "#321", "color_map": "a.png", "normal_map": "n.png", "tile": "t", "uvscale": 2}, "Red": "#f00", "Skin": "skin"})
+    put_(lights=[{"area": [1, -2, 2], "to": [0, 0, 1], "size": [1, 2], "round": True, "power": 50, "color": "#ffe", "seen": True}, {"ball": [0, 0, 2], "r": .1, "power": 5}, {"sun": [1, 0, 1], "angle": 2, "power": 3},
+        {"spot": [1, 2, 3], "to": [0, 0, 0], "r": .1, "angle": 40, "soft": .5, "gobo": "slats", "power": 90}])
+    put_(env={"top": "#abc", "horizon": [1, .9, .8], "ground": "#321", "fall": .7, "turn": 40, "power": 2, "windows": [{"way": [1, 0, 1], "full": 12, "end": 30, "color": "#fff", "power": 4}]})
+    for x in ("#223344", [.1, .2, .3], "a.hdr", {"file": "b.exr", "turn": 90, "power": 2}):
+        put_(env=x, background="env")
+    for x in ("front", "side", "back", "top", {"turn": 30, "tilt": 10, "roll": 5, "lens": 50, "fill": .8, "fstop": 2.8, "focus": "head", "pan": [10, 5], "spin": 20}, {"from": [1, -3, 1.5], "to": "hand_r^0,0,.15", "speed": [1, 0, 0]},
+            {"on": "head", "near": .25, "turn": 20}, {"to": [0, 0, 1], "across": 2, "flat": True}, ["front", {"name": "face", "on": "head", "near": .3}, {"turn": 30}]):
+        put_(camera=x)
+    put_(size=[640, 360], crop=[10, 20, 200, 100], zoom=2)
+    put_(size=[640, 360], crop=[.1, .2, .5, .5], beside="ref.png", tone="agx", bits=16, floor={"mat": {"color": "#888", "rough": .5}, "curve": False, "z": .1})
+    put_(floor={"shadow": .5, "z": 0}, relief="unreal", glow=True, meter=.5, bloom=1, samples=64, noise=.1, seconds=5, seed=3, denoise=False, caustics=True, depth=8, exact=True, gpu=False, shutter=.5, sizes=[64, 128])
+    put_(floor="wood", relief=True, tone="plain", background="#223344", draft=True, shutter=True)
+    put_(sheet={"turns": [0, 90], "times": [0, .4], "clip": "Walk", "cols": 2, "gap": 4})
+    put_(sheet={"turns": 4, "times": "moments", "clip": "Walk"}, out="a.png")
+    put_(video={"seconds": 2, "fps": 30, "turn": 360, "clip": "Walk"}, out="a.webm")
+    put_(out="a.mp4", effects=["Orb"])
+    put_(of=[{"of": "SM_A", "at": [0, 0, 1], "yaw": 30, "scale": 2, "clip": "Walk", "time": 1, "mats": {"*": "gold"}, "seen": False, "cards": True, "figure": "Man", "speed": [1, 0, 0], "spin": [0, 0, 90]}, {"of": "SM_B", "rot": [1, 2, 3], "rest": True, "scene": False}, "SM_C"])
+    put_(smoke=[{"from": "SM_Cup^0,0,.1", "off": [0, 0, .1], "kind": "incense", "size": 1, "much": 2, "color": "#ccc", "fire": ["#fa0", "#f00"], "glow": 2, "wind": [.2, 0], "time": 2, "seed": 4, "solid": False}, {"from": [0, 0, 1], "fire": "#f80", "wind": .5}, "hand_r"])
+    put_(haze={"much": .3, "color": "#fff", "far": True, "ahead": .4, "low": 1, "uneven": .5, "billows": 2, "reach": 30}, fog={"much": .5, "far": "#abf"}, vignette=.4,
+        motes=[{"kind": "embers", "many": 90, "size": 2, "color": "#fa0", "glow": 2, "blur": 1, "seed": 3}, "sparks", "dust"])
+    put_(halo={"at": "head", "r": .3, "width": 2, "color": "#fd8", "power": 2, "style": "double"}, rays={"from": [2, 2, 4], "to": [0, 0, 1], "angle": 30, "gobo": "window", "color": "#fff", "power": 3},
+        background={"mood": "cavern", "color": "#f73", "dark": "#111", "power": 2, "at": [.5, .3], "seed": 4}, grade={"warm": .2, "contrast": .2, "colour": 1.1, "shadows": "#eef", "lights": "#ffe", "local": .5})
+    for x in ("warm", "cold", "gold", "noir", "teal"):
+        put_(grade=x, halo=True, rays="slats", haze=.2, fog=True, motes=["ash", "snow"], background="hall")
+    line = {"at": [0, 0, 0], "to": "hand_r"}
+    own = {"orb": {"at": "hand_r", "off": [0, 0, .1], "wisps": 2, "rings": 2, "draws": [0, 0, 1]}, "beam": {**line, "many": 2, "twist": 2, "bend": .5, "strike": False, "source": False}, "lightning": {"path": [[0, 0, 0], "head", [0, 0, 2]], "rate": 3},
+        "stream": line, "ring": {"at": [0, 0, 0], "facing": "eye", "rings": 2, "runes": 2, "points": 5}, "trail": {"on": "blade", "seconds": .5}, "aura": {"on": "Man", "rise": 2}, "shield": {"at": [0, 0, 1], "cells": 2},
+        "flame": {"at": [0, 0, 0], "like": "campfire", "wide": 2, "wind": [1, 0, 0], "smoke": 1, "coals": .5}, "leaves": {"at": [0, 0, 2], "many": 2, "wide": 4, "wind": [2, 0, 0]}, "petals": {"color": "rose"}, "feathers": {"color": "#fff"}, "ash": {}, "snow": {}, "rain": {},
+        "dust": {}, "splash": {"at": [0, 0, 0], "rings": 2}, "water": line, "explosion": {"at": [0, 0, 0], "bursts": "SM_Cup", "smoke": 2, "dust": 1}}
+    every = {"size": .5, "core": "#fff", "edge": "#00f", "mood": "wild", "glow": 2, "light": 2, "speed": 1.5, "loop": 3, "seed": 5, "time": 1, "sparks": 2}
+    for i, (k, v) in enumerate(own.items()):
+        put_(effects=[{"kind": k, **v}])
+        put_(effects={"kind": k, **v, **({} if "color" in v else {"color": ("fire", "storm", "#8af")[i % 3]} if k not in ("leaves", "ash", "snow", "rain", "dust") else {"color": "green"}), **every})
+
+
 def by_pil(kinds):
     try:
         from PIL import Image
@@ -365,6 +412,7 @@ elif of == "ask":
     for a in ({"of": "SM_Cup", "size": [640, 360], "light": "studio"}, {"of": [{"of": "SM_A", "at": [0, 0, 1], "clip": "Walk", "time": 1}], "sky": {"kind": "dawn", "sun": [40, 25], "air": "misty"}, "sizes": [256, 512]},
             {"of": "A", "mood": "crypt", "smoke": [{"from": [0, 0, 1], "kind": "incense"}], "sheet": {"turns": 4, "frames": 8}, "out": "a.png"}, {"of": "A", "lights": [{"area": [1, 1, 2], "size": 1}, {"ball": [0, 0, 1], "r": .1}, {"spot": [1, 2, 3], "gobo": "window"}, {"sun": [40, 20]}], "env": {"top": "#abc", "windows": [{"way": [1, 0, 0]}]}}):
         put(json.dumps(a))
+    asks_more()
 elif of == "kept":
     def lst(b, k=1):
         return struct.pack("<Q", len(b) // k) + b
