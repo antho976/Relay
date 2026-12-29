@@ -150,7 +150,7 @@ void lighter_airship(Craft *whole_) {
     gear_seat(side_, c, seat, 0.62, false);
     shell_turned(craft_on(side_, c, METAL), stand_at(d3(0.52, -7.33, -0.88)), THE(D2s, {{0.20, 0.}}, {{0.18, 0.03}}, {{0.05, 0.06}}, {{0.05, 0.52}}), 16);
     craft_pair(car, side_);
-    fly_floor(car, c, &g, -9.0, -0.3, -0.87, 0.07, 0.05, DECK);
+    fly_floor(car, c, &g, -8.5, -0.3, -0.87, 0.07, 0.05, DECK);
     fly_board(car, c, fly_to_pilot(d3(0., -8.72, 0.02), 16.), 0.55, 0.24, false);
     shell_block(craft_on(car, c, WOOD), HERE, d3(-0.52, -8.86, -0.88), d3(0.52, -8.66, -0.12), 0.02);
     Stand helm = stand_along(d3(0., -8.42, 0.02), d3(0., 0.92, 0.38), d3(1., 0., 0.));

@@ -49,8 +49,8 @@ static void arm(Craft *half, const char *name, D3 at, D3 end, bool front) {
     // A foot under it with a lamp.
     double down = front ? 0.052 : 0.030;
     D3 foot = dadd(end, d3(0., front ? -0.004 : 0.004, -0.013 - down));
-    fly_strut(half, bone, dadd(end, d3(0., 0., -0.010)), foot, 0.017, 0.0085, d3(0., 1., 0.), PAINT);
-    shell_turned(craft_on(half, bone, RUBBER), stand_at(dadd(foot, d3(0., 0., -0.003))), THE(D2s, {{0.0055, 0.}}, {{0.0068, 0.0015}}, {{0.0064, 0.006}}), 12);
+    fly_strut(half, bone, dadd(end, d3(0., 0., -0.010)), foot, 0.0155, 0.0090, d3(0., 1., 0.), PAINT);
+    shell_turned(craft_on(half, bone, RUBBER), stand_at(dadd(foot, d3(0., 0., -0.003))), THE(D2s, {{0.0085, 0.}}, {{0.0102, 0.0015}}, {{0.0098, 0.0075}}, {{0.0060, 0.0088}}), 12);
     fly_lamp(half, bone, dadd(end, d3(0., front ? -0.0140 : 0.0140, -0.004)), d3(0., front ? -1. : 1., 0.), 0.0032, front ? RED : GLOW);
 }
 

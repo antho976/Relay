@@ -120,7 +120,7 @@ void copter_whole(Craft *whole_) {
     }
     shell_rod(craft_on(half, c, STEEL), d3(0.02, 0.44, -0.54), d3(0.92, 0.44, -0.54), 0.016, 8);
     FOR(double, q, 0.04, 0.90) { shell_rod(craft_on(half, c, STEEL), d3(least(q, 0.62), 0.45, -0.90), d3(q, 0.45, -0.54), 0.014, 6); shell_rod(craft_on(half, c, STEEL), d3(least(q, 0.62), -0.52, -0.90), d3(q, -0.52, -0.54), 0.014, 6); }
-    fly_lamp(half, c, d3(1.02, -0.5, -0.92), d3(0.9, 0., -0.3), 0.03, RED);
+    fly_lamp(half, c, dmad(surf_at(s, fly_side(&k, -0.5, -0.83)), d3(1., 0., 0.), -0.004), d3(0.9, 0., -0.3), 0.03, RED);
     craft_point(half, "seat_l", c, d3(0.46, -1.52, -0.26), d3(0., 0., 0.));
     craft_point(half, "bench_l", c, d3(0.46, 0.62, -0.40), d3(0., 0., 0.));
     craft_pair(b, half);

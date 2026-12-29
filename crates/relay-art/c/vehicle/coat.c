@@ -24,7 +24,7 @@ static const Looks LOOKS[] = {
     {"helicopter", 0xb5300f, 0xe6e4db, true, 0.7},
     {"airship", 0xb4b8b6, 0x86201c, false, 0.5},
     {"balloon", 0xb8231a, 0xe2a51f, false, 0.6},
-    {"drone", 0xd4d6d7, 0xcf4d14, false, 0.02},
+    {"drone", 0xd4d6d7, 0xcf4d14, true, 0.02},
 };
 static const Looks *looks(const char *kind) { for (size_t i = 0; i < sizeof LOOKS / sizeof *LOOKS; i++) if (craft_is(LOOKS[i].kind, kind)) return &LOOKS[i]; return LOOKS; }
 /// Of what flies: how large its wear is beside a car's, whether what is painted is cloth, what its pilot looks at and sits on.
@@ -235,7 +235,7 @@ static RLayers cloth(const Of *k, D3 color) {
 /// Willow, woven: every wand a little other than the next, dark between them.
 static RLayers willow(const Of *k) {
     uint32_t s = k->seed;
-    D3 base = c(k->state == CLEAN ? 0xa8753c : k->state == WRECKED ? 0x77654c : 0x94703f);
+    D3 base = c(k->state == CLEAN ? 0x9a6c3a : k->state == WRECKED ? 0x77654c : 0x94703f);
     RLayers v = {0};
     PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, long_cloud(0.018, d3(6., 6., 1.), 0.6, 0.2, s + 91), 0.75), times(k, cloud(0.25, 0.6, 0.3, s + 92), 0.25)), THE(D3s, shade(base, 0.52, 0.), shade(base, 0.85, 0.02), base, shade(base, 1.32, 0.05))),
         .rough = is(k, num(pick(k, 0.55, 0.72, 0.9))), .metal = is(k, num(0.)), .height = is(k, times(k, long_cloud(0.004, d3(9., 9., 1.), 0.6, 0., s + 93), 3e-4))}));
@@ -327,7 +327,11 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
         l.scale = big ? 2.5 : 1.;
         v = made(k, "wood", l);
         break;
-    case SAIL: v = sail(k); takes = 0.; break;
+    case SAIL:
+        if (flies(k)) { v = cloth(k, c(0xddd3b8)); break; }
+        v = sail(k);
+        takes = 0.;
+        break;
     case ROPE:
         if (craft_is(k->kind, "balloon")) { v = willow(k); takes = 0.7; break; }
         v = made(k, "rope", ready(k, 0x8a744f)); takes = 0.5; break;
