@@ -146,7 +146,7 @@ static const char *const SIGNS[][4] = {
     {"-", "solid", "solid", "one.cut(other)"}, {"+", "solid", "solid", "one.join(other), or one.add(other) where they do not touch"}, {"|", "solid", "solid", "one.join(other)"}, {"&", "solid", "solid", "one.keep(other)"}, {"*", "solid", "", "s.move(scale=2)"}, {"+", "Asset", "solid", "a.add(s, \"Steel\")"}, {"+", "solid", "tuple", "s.move(at=(0, 0, 1))"},
     {"-", "tuple", "tuple", "vec.sub(a, b)"}, {"*", "tuple", "", "vec.mul(a, 2)"}, {"*", "", "tuple", "vec.mul(a, 2)"}, {"/", "tuple", "", "vec.mul(a, 1 / 2)"}, {"compare", "field", "", "field.step(.5, .52): 0 below, 1 above"}, {"compare", "", "field", "field.step(.5, .52): 0 below, 1 above"}, {"*", "field", "layer", "tex.layer(.., mask=field)"}, {"*", "layer", "field", "tex.layer(.., mask=field)"},
     {"*", "material", "", "tex.like(..).add(tex.layer(.., mask=field))"}, {"+", "material", "", "tex.like(..).add(tex.layer(..))"}, {"+", "layer", "layer", "tex.mat(under, over)"}, {"|", "material", "", "tex.like(..).add(tex.layer(..))"}, {"+", "string", "int", "\"SM_\" + str(n), or \"SM_%d\" % n"}, {"+", "string", "float", "\"SM_\" + str(x), or \"SM_%s\" % x"},
-    {"+", "dict", "dict", "a | b"}, {"/", "field", "field", "a field is divided by a number: field * 2"},
+    {"+", "dict", "dict", "a | b"}, {"/", "field", "field", "a field is divided by a number: field * 2"}, {"/", "int", "field", "field.pow(-1) is 1 / field, above 0"}, {"/", "float", "field", "field.pow(-1) is 1 / field, above 0"},
 };
 
 // ---- words for a kind that are none

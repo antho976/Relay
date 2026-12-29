@@ -143,6 +143,19 @@ static size_t faces(const char *text) {
     const RFigureRecipe *f = &said.recipe.figures.p[0]; const size_t n = f->beast ? f->beast->shapes.n : f->human->shapes.n;
     mem_close(&m); return n;
 }
+/// `1 - field` is the field turned round, and not the field less one.
+static void turned(void) {
+    static const char *const SAID[] = {"1 - tex.axis(\"z\")", "tex.axis(\"z\").invert()", "tex.axis(\"z\") - 1"};
+    Mem m; mem_open(&m); Text is[3];
+    for (int i = 0; i < 3; i++) {
+        char text[256]; StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
+        const int n = snprintf(text, sizeof text, "f = %s\na = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)).push(f), \"Steel\")\na.done()\n", SAID[i]);
+        if (!call_run(&m, &rules, text, (size_t)n, &HELP, &said, &wrong)) { printf("%s: %.*s\n", SAID[i], (int)wrong.message.n, wrong.message.p); exit(1); }
+        is[i] = recipe_debug(&m, recipe_way_RRecipe(), &said.recipe);
+    }
+    if (!recipe_alike(is[0], is[1]) || recipe_alike(is[0], is[2])) { puts("1 - field is not the field turned round"); exit(1); }
+    mem_close(&m);
+}
 /// The bodies a line speaks of, by its first letter.
 /// What is put round a beast's back goes round it as it lies, not along it.
 static void level(void) {
@@ -250,7 +263,7 @@ int main(int n, char **a) {
             if (ran || !wrong.message.n || !memmem(wrong.message.p, wrong.message.n, w.p, w.n)) { printf("%.*s\n  should say: %.*s\n  says: %.*s\n", (int)l.n, l.p, (int)w.n, w.p, ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); return 1; }
             mem_close(&m);
         }
-        level(); free(room); printf("%zu refused, each in its words\n", all.n);
+        level(); turned(); free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
         if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {

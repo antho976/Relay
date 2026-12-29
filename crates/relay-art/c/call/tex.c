@@ -77,8 +77,9 @@ static Val op_field(Star *s, uint32_t op, Val a, Val b, bool turned) {
         if (!BAD && n == 0.) STOP("a field divided by zero");
         return new_field(s, both(s, FIELD_HOW_MUL, me, number(1. / n)));
     }
-    if (op == OP_ADD) how = FIELD_HOW_ADD; else if (op == OP_MUL) how = FIELD_HOW_MUL; else if (op == OP_SUB && !turned) how = FIELD_HOW_SUB; else return (Val){0};
+    if (op == OP_ADD) how = FIELD_HOW_ADD; else if (op == OP_MUL) how = FIELD_HOW_MUL; else if (op == OP_SUB) how = FIELD_HOW_SUB; else return (Val){0};
     RField with = call_field(s, b, "what is added to or multiplied with a field");
+    if (op == OP_SUB && turned) return new_field(s, both(s, how, with, me));
     return new_field(s, both(s, how, me, with));
 }
 static RField *mine(Star *s, Val self) { return NEW(RField, *(const RField *)self.host->of); }
