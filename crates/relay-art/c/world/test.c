@@ -233,10 +233,10 @@ static void winds(void) {
     Mesh all = made(m, &g); double far = 0.; int ways = 0;
     // Its middle goes round, a slice at a time; and nowhere is it wider than the foot it stands on.
     for (int i = 0; i < 40; i++) {
-        double z = 0.8 + 1.6 * i / 40., lo[2] = {9., 9.}, hi[2] = {-9., -9.}; int n = 0;
-        for (size_t p = 0; p < all.at.n; p++) if (fabs((double)AT(all.at, p).c[2] - z) < 0.022) { n++; for (int k = 0; k < 2; k++) { double v = (double)AT(all.at, p).c[k]; lo[k] = least(lo[k], v); hi[k] = most(hi[k], v); } }
+        double z = 0.8 + 1.6 * i / 40., mid[2] = {0., 0.}; int n = 0;
+        for (size_t p = 0; p < all.at.n; p++) if (fabs((double)AT(all.at, p).c[2] - z) < 0.022) { n++; for (int k = 0; k < 2; k++) mid[k] += (double)AT(all.at, p).c[k]; }
         if (n < 12) continue;
-        double x = (lo[0] + hi[0]) / 2., y = (lo[1] + hi[1]) / 2.;
+        double x = mid[0] / n, y = mid[1] / n;
         far = most(far, hypot(x, y)); ways |= 1 << ((x > 0.) + 2 * (y > 0.));
     }
     Boxed r = room_of(&all);
