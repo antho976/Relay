@@ -2,7 +2,7 @@ A material laid on by how a surface faces, in the world's own metres: no UVs, no
 For cliffs, land, boulders, ruins: all that is large.
 tex.cover("Cliff", "mossy cliff")  # "Cliff" is the mat= of the parts; that line is all
   ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, river rock, field stone, ruin, mossy ruin; built of blocks: masonry, dark masonry,
-    mossy masonry; cut out of one: carved, dark carved; land: valley, alpine, forest; streets: cobbles, paving stone, old plaster, old brick, old tiles,
+    mossy masonry; cut out of one: carved, dark carved; land: valley, alpine, forest; streets: cobbles, setts, slabs, kerb, asphalt, gravel road, earth road, concrete, painted iron, paving stone, old plaster, old brick, old tiles,
     old wood, old beams; sheet metal: old zinc; pools: travertine; along a trunk and its limbs, moss on what faces up: bark, mossy bark, dark bark, pine bark
 tex.cover(name, like, over=[..], color, metres=3, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, rain=, green=, dry=, along=, seed=1, size=1024)
   what is left out is the ready one's own; shares are 0 to 1
@@ -16,5 +16,5 @@ tex.cover(name, like, over=[..], color, metres=3, bands=, band=6, streaks=, stai
   rain  .4 wet, .7 water in the joints and hollows, 1 wide puddles that mirror; p.rain(.8) says it for a whole place
   green  how much of the ready one's moss and turf  dry patches of straw over tens of metres (turf .8); grass strewn there goes with it
   along=True  by the mesh's UVs, as bark lies  size 256 to 4096 (a ground 2048)
-Stuffs for out of doors, in tex.like() too: crag turf scree sand mud snowfield masonry dripstone cobbles litter (fallen leaves).
+Stuffs for out of doors, in tex.like() too: crag turf scree sand mud snowfield masonry dripstone cobbles setts slabs kerbs asphalt litter (fallen leaves).
 Renders lay it, and so does ue_model in Unreal; another viewer of the .glb sees its mean colour. Small things in the hand want texture().
