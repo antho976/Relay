@@ -8,8 +8,8 @@
 //   test shares <n>     n programs that share the card: one has it at a time, one that is killed with it leaves it to the next, and what was lost
 //                       twice, by whichever of them, is left alone by all
 //   test card           two pictures by the graphics card of this machine, if it has one that follows rays: which it says on stderr
-//   test checked <n> <i>  n made-up scenes from the i-th on, with all there is in one, by a driver that is all processor (Mesa's lavapipe):
-//                       RELAY_ART_GPU=any RELAY_ART_GPU_CHECK=1, and Vulkan's own checker is to find nothing. c/gpu/checked.sh runs it
+//   test checked <n> <i>  n made-up scenes from the i-th on, with all there is in one, by a driver that is all processor (Mesa's lavapipe), said
+//                       with RELAY_ART_GPU=any RELAY_ART_GPU_CHECK=1: Vulkan's own checker is to find nothing. (gpu/checked.py: whole pictures)
 // run: spoilt 60
 // run: fails 7
 // run: words
@@ -50,7 +50,10 @@ static const Rgba *const fines[4] = {pixels, pixels, pixels, pixels};
 static float numbers[4096];
 static Material glass;
 static const float *some_floats(void) { return numbers; }
-#define PLAIN(type) ((const type *)(const void *)numbers)
+/// A fire of one part in 3 x 3 x 3 places, as `flame_words` (render/flame.c) tells it: a real card counts by what stands in it.
+enum { FIRE = 12 + 8 + 2 + 27 * 7 };
+static uint32_t fire[FIRE];
+static uint32_t nearest[16][3];                 // which of its five cells a shield's places lie nearest to
 static void *mem_new(Mem *m, size_t bytes) { LIST(char, Chars_); Chars_ l = {0}; SIZED(m, l, bytes); memset(l.p, 0, bytes); return l.p; }
 static bool open_cover(void *of, Mem *m, const Cover *c, GpuCover *o) {
     (void)of; (void)c;
@@ -133,7 +136,7 @@ static void in_the_air(Mem *m, Set *o, uint32_t *s) {
     for (size_t i = 0; i < o->air.n; i++) {
         o->puff[i] = (Puff){.cloud = &o->cloud, .size = 1.f, .thick = 2.f, .color = part(s), .glow = 1.f};
         bool burns = next(s) % 2;
-        o->clouds[i] = (GpuCloud){.puff = &o->puff[i], .soft = numbers, .soft_n = {4, 4, 4}, .step = .1f, .eye = places(6, 6, 6), .coarse = places(3, 3, 3), .light = burns ? 0 : SIZE_MAX, .flame = PLAIN(uint32_t), .flames = 30};
+        o->clouds[i] = (GpuCloud){.puff = &o->puff[i], .soft = numbers, .soft_n = {4, 4, 4}, .step = .1f, .eye = places(6, 6, 6), .coarse = places(3, 3, 3), .light = burns ? 0 : SIZE_MAX, .flame = fire, .flames = FIRE};
     }
     if (o->air.haze || o->air.n) o->job.air = &o->air;
     if (next(s) % 3 == 0) {
@@ -157,13 +160,13 @@ static void shining(Mem *m, Set *o, uint32_t *s) {
     size_t balls = next(s) % 6;
     for (size_t i = 0; i < balls; i++) {
         b[i] = (GpuBall){.at = some(s, 1.f), .r = .2f, .reach = 1.5f, .kind = (GpuBallKind)i, .rims = 2, .skins = {{4, (const Cell4 *)(const void *)numbers, 16}, {8, (const Cell4 *)(const void *)numbers, 64}}, .noises = {{7, (const V3 *)(const void *)numbers, 256}}};
-        if (i == GPU_SHIELD) { b[i].celled = true; b[i].side = 4; b[i].nears = 16; b[i].near = (const uint32_t (*)[3])(const void *)numbers; b[i].cells = 5; b[i].cell = (const Cell4 *)(const void *)numbers; }
+        if (i == GPU_SHIELD) { b[i].celled = true; b[i].side = 4; b[i].nears = 16; b[i].near = (const uint32_t (*)[3])nearest; b[i].cells = 5; b[i].cell = (const Cell4 *)(const void *)numbers; }
         if (i == GPU_FLAME) { b[i].fire.wide = .1f; for (int k = 0; k < 3; k++) b[i].fire.n[k] = 3; b[i].fire.v = (const V3 *)(const void *)numbers; b[i].fire.many = 27; b[i].goes = v3(.1f, 0.f, 0.f); }
     }
     GpuMist *f = mem_new(m, sizeof *f);
     *f = (GpuMist){.step = .1f, .n = {4, 4, 4}, .heat = numbers, .many = 64, .glow = 2.f};
     GpuCast *c = mem_new(m, sizeof *c);
-    *c = (GpuCast){.light = 0, .flame = PLAIN(uint32_t), .flames = 30, .wide = .1f, .n = {3, 3, 3}, .burns = (const V3 *)(const void *)numbers, .many = 27};
+    *c = (GpuCast){.light = 0, .flame = fire, .flames = FIRE, .wide = .1f, .n = {3, 3, 3}, .burns = (const V3 *)(const void *)numbers, .many = 27};
     GpuChar *h = mem_new(m, sizeof *h);
     *h = (GpuChar){.round = .3f, .high = 1.f, .block = .05f, .seed = 5, .by = 1.f};
     o->glows = (GpuGlows){.lines = l, .many = many, .moments = moments, .nodes = n, .n_nodes = many > 0, .order = order, .n_order = many, .balls = b, .n_balls = balls, .mists = f, .n_mists = next(s) % 2, .casts = c, .n_casts = next(s) % 2, .chars = h, .n_chars = next(s) % 2, .tiles = {1, 2, 3, 4}};
@@ -263,6 +266,14 @@ static void ready(void) {
     for (int i = 0; i < 64; i++) for (int k = 0; k < 4; k++) pixels[i].c[k] = (uint8_t)next(&s);
     for (size_t i = 0; i < sizeof points; i++) points[i] = (uint8_t)next(&s);
     for (int i = 0; i < 4096; i++) numbers[i] = real(&s);
+    const uint32_t counts[12] = {[4] = 3, 3, 3, [8] = 1, 20, 22};
+    const float wide[2] = {.1f, .3f}, gives[2] = {.1f, 1.f};
+    memcpy(fire, counts, sizeof counts);
+    memcpy(&fire[3], &wide[0], 4); memcpy(&fire[7], &wide[1], 4); memcpy(&fire[11], &wide[0], 4);
+    memcpy(&fire[15], gives, sizeof gives); fire[18] = 27;
+    memcpy(&fire[20], &gives[1], 4);
+    memcpy(&fire[22], numbers, 27 * 7 * 4);
+    for (int i = 0; i < 16; i++) for (int k = 0; k < 3; k++) nearest[i][k] = next(&s) % 5;
     glass = material_plain();
     glass.glass = 1.f; glass.rough = .3f;
     material_ready(&own, &glass, 2);
@@ -488,7 +499,8 @@ static void card(void) {
     plain = true;
     for (int k = 0; k < 2; k++) for (uint32_t i = 0; i < 2; i++) must(draw(40 + i, false, &sum[k], &w), w.why);
     must(sum[0] == sum[1], "the same picture is the same the second time");
-    must(!vk_checked(), "Vulkan's checker finds nothing");
+    gpu_through(NULL);
+    must(!vk_checked(), "Vulkan's checker finds nothing, at the card's end neither");
     fprintf(stderr, "2 pictures, twice: %016llx\n", (unsigned long long)sum[0]);
     if (lock >= 0) close(lock);
 #endif
