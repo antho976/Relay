@@ -12,11 +12,14 @@ static const RoughWay *way_of(const char *kind) {
 }
 bool rough_is(const char *kind) { return way_of(kind) != NULL; }
 RoughSliders rough_sliders(Mem *m, const char *kind) { const RoughWay *w = way_of(kind); return w ? w->sliders(m, kind) : (RoughSliders){0}; }
+RoughSliders rough_sliders_of(Mem *m, const char *kind, const char *part) { return rough_set_in(kind, part) ? parts_sliders(m, kind, part) : rough_sliders(m, kind); }
+static const RoughWay *way_to(const RoughAsk *a) { return rough_set_in(a->kind, a->part) ? &rough_PART : way_of(a->kind); }
 RoughNames rough_poses(Mem *m, const char *kind) { const RoughWay *w = way_of(kind); return w ? w->poses(m, kind) : (RoughNames){0}; }
 RoughNames rough_parts(Mem *m, const char *kind) {
     RoughNames o = {0};
     const RoughWay *w = way_of(kind);
     for (size_t i = 0; w && w->parts[i]; i++) PUSH(m, o, w->parts[i]);
+    parts_named(m, kind, &o);
     return o;
 }
 RoughNames rough_bones(Mem *m, const char *kind) { const RoughWay *w = way_of(kind); return w && w->bones ? w->bones(m, kind) : (RoughNames){0}; }
@@ -27,7 +30,7 @@ static bool fits(Mem *m, const RoughAsk *a, const char **why) {
     const RoughNames poses = rough_poses(m, a->kind), parts = rough_parts(m, a->kind);
     if (!among(&poses, a->pose) || (a->part[0] && !among(&parts, a->part))) { *why = "a form of that kind has no such pose or part"; return false; }
     if (!(a->height >= 0.f && a->height <= 100.f) || !(a->jaw >= 0.f && a->jaw <= 1.f)) { *why = "a form's height= is in metres, up to 100, and its jaw= from 0 to 1"; return false; }
-    const RoughSliders all = rough_sliders(m, a->kind);
+    const RoughSliders all = rough_sliders_of(m, a->kind, a->part);
     for (size_t i = 0; i < a->sets.n; i++) {
         const RoughSet *s = &AT(a->sets, i);
         bool ok = false;
@@ -35,12 +38,14 @@ static bool fits(Mem *m, const RoughAsk *a, const char **why) {
         if (!ok) { *why = rig_words(m, "%s= is no slider of a %s, or past what it may be", s->name, a->kind); return false; }
     }
     for (size_t i = 0; i < a->turns.n; i++) { V3 b = AT(a->turns, i).by; if (!(fabsf(b.c[0]) + fabsf(b.c[1]) + fabsf(b.c[2]) < 1e4f)) { *why = "turn= is in degrees"; return false; } }
+    if (!(a->size >= 0.f && a->size < 1e3f) || !(len(a->up) < 1e6f)) { *why = "a part is of no size, or up is no way"; return false; }
+    for (size_t i = 0; i < a->pts.n; i++) if (!(len(AT(a->pts, i)) < 1e4f)) { *why = "a part goes by a place that is none"; return false; }
     if (a->pulls.n && !(a->reach > 0.f && a->reach < 1e3f)) { *why = "a form's pulls reach nowhere"; return false; }
     for (size_t i = 0; i < a->pulls.n; i++) { const RoughPull *p = &AT(a->pulls, i); if (!(len(p->at) < 1e4f) || !(len(p->to) < 1e4f)) { *why = "a form is pulled to no place"; return false; } }
     return true;
 }
 bool rough_posed(Mem *m, const RoughAsk *a, RoughSpots *out, RoughPose *pose, const char **why) {
-    if (!fits(m, a, why) || !way_of(a->kind)->make(m, a, 1, NULL, out, pose, why)) return false;
+    if (!fits(m, a, why) || !way_to(a)->make(m, a, 1, NULL, out, pose, why)) return false;
     if (!a->pulls.n) return true;
     const KneadPull p = knead_pull(m, a);
     for (size_t i = 0; i < out->n; i++) AT(*out, i).at = knead_drawn(&p, AT(*out, i).at);
@@ -48,7 +53,7 @@ bool rough_posed(Mem *m, const RoughAsk *a, RoughSpots *out, RoughPose *pose, co
 }
 bool rough_spots(Mem *m, const RoughAsk *a, RoughSpots *out, const char **why) { return rough_posed(m, a, out, NULL, why); }
 bool rough_steps(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *out, const char **why) {
-    if (!fits(m, a, why) || !way_of(a->kind)->make(m, a, threads, out, NULL, NULL, why)) return false;
+    if (!fits(m, a, why) || !way_to(a)->make(m, a, threads, out, NULL, NULL, why)) return false;
     if (!a->pulls.n) return true;
     const KneadPull p = knead_pull(m, a);
     knead_pulled(&p, out, threads);

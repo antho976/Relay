@@ -671,6 +671,88 @@ static void thawed(Works *w) {
     put_in(w, bodied(w, kept_net(w->mem, w->frozen)));
     w->frozen = (Net){0};
 }
+// ---- a part set on the skin
+typedef struct { Xf on; float size; } Lying;
+static Why lie(Works *w, Mem *own, const ClayStep *s, uint32_t first, Lying *out) {
+    Why bad = rough_of(w, first);
+    if (bad) return bad;
+    const float size = len(sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo));
+    ClayTolds room = {0};
+    V3 p = s->at.p[0], to = s->more.p[0];
+    float off;
+    if (!found(w, s, size, &p, &off) || off > size * 0.5f) return solid_why(w->say, "set(): its place, (%.3f, %.3f, %.3f) m, is not on what there is so far", (double)s->at.p[0].c[0], (double)s->at.p[0].c[1], (double)s->at.p[0].c[2]);
+    if (s->strands) {
+        // As deep as the skin there; what stands off it, as deep as its root.
+        V3 on = to;
+        if (!s->seed && found(w, s, size, &on, &off)) to = on;
+        else { const V3 sees = s->near ? unit(sub(s->eye, to)) : s->ways[2]; to = add(to, mul(sees, dot(sub(p, to), s->ways[2]) / mostf(dot(sees, s->ways[2]), 0.1f))); }
+    }
+    V3 n = settled(w, own, &room, &p, 4);
+    const float large = s->thick > 0.f ? s->thick : s->reach * len(sub(to, p));
+    if (!(large > size * 1e-4f)) return "set(): `at` and `to` are the same place";
+    for (int go = 0; go < 2; go++) {
+        // The way the skin faces over all it will cover, not at one place of it.
+        const V3 a = unit(cross(n, fabsf(n.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), b = cross(n, a);
+        V3 sum = mul(n, 2.f);
+        for (int i = 0; i < 12; i++) {
+            const float t = TAU32 * (float)i / 12.f, r = s->spread * large * (i & 1 ? 1.f : 0.55f);
+            V3 q = add(p, mul(add(mul(a, cosf(t)), mul(b, sinf(t))), r));
+            Near near;
+            if (!bvh_nearest(&w->rough.tree, q, large * 2.f, &near)) continue;
+            q = near.at;
+            sum = add(sum, settled(w, own, &room, &q, 2));
+        }
+        if (len(sum) > 1e-3f) n = unit(sum);
+    }
+    V3 x = sub(to, p), y = s->more.n > 1 ? sub(s->more.p[1], p) : s->by.p[0], z = n;
+    if (!(len(x) > size * 1e-5f)) return "set(): `at` and `to` are the same place";
+    if (s->seed) {
+        x = unit(x);
+        z = sub(n, mul(x, dot(n, x)));
+        const V3 level = sub(y, mul(x, dot(y, x)));
+        // Straight up from the skin that does not say which side is out, its front does; and where its front was said.
+        if ((len(z) < 0.6f || s->more.n > 1) && len(level) > 1e-3f) { const V3 out_ = cross(x, unit(level)); z = dot(out_, z) < 0.f ? mul(out_, -1.f) : out_; }
+        z = unit(z);
+    } else {
+        x = sub(x, mul(z, dot(x, z)));
+        if (!(len(x) > size * 1e-5f)) return "set(): `to` lies straight over `at`: a place beside it says which way it looks";
+        x = unit(x);
+    }
+    const V3 up = cross(z, x);
+    y = dot(y, up) < 0.f ? mul(up, -1.f) : up;
+    out->on = xf_none();
+    for (int r = 0; r < 3; r++) { out->on.m[r][0] = (double)(x.c[r] * large); out->on.m[r][1] = (double)(y.c[r] * large); out->on.m[r][2] = (double)(z.c[r] * large); out->on.m[r][3] = (double)p.c[r]; }
+    out->size = large;
+    return NULL;
+}
+/// A step of it where it is to be.
+static ClayStep lying(Works *w, const Lying *l, const ClayStep *s) {
+    ClayStep o = *s;
+    o.at = o.by = o.more = (V3s){0};
+    for (size_t i = 0; i < s->at.n; i++) PUSH(w->mem, o.at, xf_point(&l->on, s->at.p[i]));
+    for (size_t i = 0; i < s->more.n; i++) PUSH(w->mem, o.more, xf_point(&l->on, s->more.p[i]));
+    for (size_t i = 0; i < s->by.n; i++) { const V3 r = s->by.p[i]; PUSH(w->mem, o.by, v3(r.c[0] * l->size, r.c[1] * l->size, s->is == CLAY_LIMB ? r.c[2] : r.c[2] * l->size)); }
+    const V3 mid = xf_point(&l->on, v3(0.f, 0.f, 0.f));
+    for (int k = 0; k < 3; k++) o.ways[k] = unit(sub(xf_point(&l->on, s->ways[k]), mid));
+    if (o.join > 0.f) o.join *= l->size;
+    o.thick *= l->size, o.fine *= l->size;
+    o.wide.lo *= l->size, o.wide.hi *= l->size, o.high.lo *= l->size, o.high.hi *= l->size;
+    if (s->body) { struct { Mesh *p; size_t n, cap; } one = {0}; PUSH(w->mem, one, mesh_copy(w->mem, s->body)); mesh_move(w->mem, one.p, &l->on); o.body = one.p; }
+    return o;
+}
+/// What a set part is made of, from piece `first` on, is felt as far as the part runs into the rest, and so is what it runs into, or one of them would end in an edge there.
+static void grown(Works *w, uint32_t first, float join) {
+    Box3 all = {v3(1e30f, 1e30f, 1e30f), v3(-1e30f, -1e30f, -1e30f)};
+    for (size_t k = first; k < w->f.pieces.n; k++) { const ClayPiece *q = &w->f.pieces.p[k]; if (q->how == CLAY_JOIN) for (int a = 0; a < 3; a++) all.lo.c[a] = leastf(all.lo.c[a], q->box.lo.c[a] - join), all.hi.c[a] = mostf(all.hi.c[a], q->box.hi.c[a] + join); }
+    for (size_t k = 0; k < w->f.pieces.n; k++) {
+        ClayPiece *q = &w->f.pieces.p[k];
+        bool by = q->is != PIECE_OPEN && q->is != PIECE_CLOSE && q->is != PIECE_GONE && q->is != PIECE_DAB && q->more < join;
+        for (int a = 0; a < 3; a++) by = by && (k >= first || (q->box.lo.c[a] <= all.hi.c[a] && q->box.hi.c[a] >= all.lo.c[a]));
+        if (!by) continue;
+        for (int a = 0; a < 3; a++) { q->box.lo.c[a] -= join - q->more; q->box.hi.c[a] += join - q->more; }
+        q->more = join;
+    }
+}
 /// Numbers a body can be made of: 100 km at most, and nothing without a size.
 static bool fits(float x) { return x > -1e5f && x < 1e5f; }
 static bool sized(float x) { return x > 1e-7f && x < 1e5f; }
@@ -690,6 +772,7 @@ static Why sane(const ClayStep *s) {
         case CLAY_SOFTEN: ok = ok && s->at.n && s->by.n == s->at.n; for (size_t i = 0; ok && i < s->by.n; i++) ok = sized(s->by.p[i].c[0]) && s->by.p[i].c[1] >= 0.f; break;
         case CLAY_PULL: ok = ok && s->at.n && s->by.n == s->at.n; break;
         case CLAY_SWELL: ok = ok && s->at.n && sized(s->wide.lo) && fits(s->high.lo); break;
+        case CLAY_LAY: ok = ok && s->at.n && s->more.n && s->by.n && s->thick >= 0.f && fits(s->thick) && s->reach >= 0.f; break;
         default: break;
     }
     return ok ? NULL : "clay is made of sizes above a ten thousandth of a millimetre and below 100 km";
@@ -701,10 +784,13 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
     Ids firsts = {0};
     Why bad = c->fine == 0.f || sized(c->fine) ? NULL : "fine= is metres between points, above zero";
     uint32_t first = 0;
+    Lying lies = {0};
+    size_t until = 0;
     for (size_t i = 0; i < c->steps.n && !bad; i++) {
-        const ClayStep *s = &c->steps.p[i];
+        const ClayStep there = i < until ? lying(&w, &lies, &c->steps.p[i]) : c->steps.p[i], *s = &there;
         Mem own;
         if ((bad = sane(s))) break;
+        if (s->fine > 0.f) w.narrow = leastf(w.narrow, s->fine);
         if (s->is >= CLAY_LINE && s->is <= CLAY_LOCKS) w.narrow = leastf(w.narrow, leastf(s->wide.lo, s->wide.hi));
         if (s->is == CLAY_SWELL) w.narrow = leastf(w.narrow, s->wide.lo * 0.3f);
         if (by->go_on && !by->go_on(by->of)) { bad = SOLID_LEFT; break; }
@@ -729,11 +815,13 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
             case CLAY_OPEN: put_in(&w, (ClayPiece){.is = PIECE_OPEN, .mark = -1}); PUSH(&work, firsts, first); first = (uint32_t)w.f.pieces.n; break;
             case CLAY_CLOSE:
                 if (!firsts.n) break;
+                if (s->spread > 0.f && s->join > 0.f) grown(&w, first, s->join);
                 first = firsts.p[--firsts.n];
                 put_in(&w, (ClayPiece){.is = PIECE_CLOSE, .how = s->how, .k = mostf(s->join, 0.f), .mark = marked(&w, s->mark)});
                 break;
             case CLAY_LINE: bad = line(&w, &own, s, first); break;
             case CLAY_SWELL: bad = swell(&w, &own, s, first); break;
+            case CLAY_LAY: bad = lie(&w, &own, s, first, &lies); until = i + 1 + s->n; break;
             case CLAY_STROKES: case CLAY_LOCKS: bad = strokes(&w, &own, s, first); break;
             default: bad = moved(&w, &own, s, first); break;
         }

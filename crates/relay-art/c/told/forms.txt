@@ -17,6 +17,8 @@ seen="photo:1": the pose and build a photo shows. First art_match (topic photo) 
   wrist, knee, hock the joint's middle, not its tip. Then solid.form("hound", seen="photo:1"), a list of photos, or {"photo:1": {"nose": (1105, 420), ..}},
   pixels. Bones and sliders come near, a soft pull does the rest, its feet on one ground; it lies and is as large as match has it. pose=, sliders, turn= you
   give stay: say pose= if you know it. `printed` tells what looks misread. One photo shows no depth: look from other sides.
+Set into clay: c.set(solid.form("cat", part="eye", open=.5, drill=1, deep), at, to, up, size, both=True): eye at, to the nose; ear root, tip;
+  muzzle nose: brow, tip; paw(spread, hind) hoof foot: wrist, toes; foreleg hindleg at=[shoulder, elbow, wrist, toes]
 part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn.
 
 Beasts: hound dog wolf fox cat panther lion bear boar pig rat horse cow goat deer dragon wyvern raptor. Bald: hair is strokes, tufts or

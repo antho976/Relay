@@ -298,7 +298,7 @@ HOT void all_eight(const ClayField *f, const ClayTold *told, size_t n, const Cla
             case PIECE_BALL: d = ball8(q, p); break;
             case PIECE_LIMB: d = limb8(f, q, t, p); break;
             case PIECE_FLAP: d = flap8(q, p); break;
-            default: d = ALL8(0.f); body8(q, p, &d, own, many, q->k + f->bins.slack * 2.f + f->lift); of = own; break;
+            default: d = ALL8(0.f); body8(q, p, &d, own, many, q->k + q->more + f->bins.slack * 2.f + f->lift); of = own; break;
         }
         F8 was = on[top], d2 = q->how == CLAY_JOIN ? d : q->how == CLAY_CUT ? -d : d;
         on[top] = q->how == CLAY_JOIN ? melt8(was, d2, q->k) : -melt8(-was, q->how == CLAY_CUT ? d : -d, q->k);
@@ -364,7 +364,7 @@ static void felt(const ClayField *f, Mem *mem, uint32_t id, V3 at, float r, Clay
         for (uint32_t s = q->from; s < q->to; s++) {
             const ClaySeg *g = &f->segs.p[s];
             V3 e = sub(g->b, g->a), d = sub(at, g->a);
-            float u = withinf(dot(d, e) * g->over, 0.f, 1.f), far = len(sub(d, mul(e, u))) - (q->is == PIECE_DAB ? mostf(g->rx[0], g->rx[1]) * 1.42f + q->k : mostf(mostf(g->rx[0], g->rx[1]), mostf(g->ry[0], g->ry[1])) * 1.1f + q->k + q->deep + g->off);
+            float u = withinf(dot(d, e) * g->over, 0.f, 1.f), far = len(sub(d, mul(e, u))) - (q->is == PIECE_DAB ? mostf(g->rx[0], g->rx[1]) * 1.42f + q->k : mostf(mostf(g->rx[0], g->rx[1]), mostf(g->ry[0], g->ry[1])) * 1.1f + q->k + q->deep + q->more + g->off);
             if (far > r) continue;
             if (s < a) a = s;
             z = s + 1;

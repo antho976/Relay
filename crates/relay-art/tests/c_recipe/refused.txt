@@ -476,3 +476,8 @@ solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places ar
 solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle
 solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
 solid.ball(1).on() # on() needs `at`
+solid.clay().ball((0, 0, 0), 1).set(solid.form("hound"), (0, 0, 1), (0, 1, 1)) # a whole body goes in by meld()
+solid.clay().ball((0, 0, 0), 1).set(solid.form("hound", part="eye"), (0, 0, 1)) # set() a "eye" takes `to`
+solid.clay().ball((0, 0, 0), 1).set(solid.form("hound", part="foreleg"), (0, 0, 1), (0, 1, 1)) # goes by its joints
+solid.clay().ball((0, 0, 0), 1).set(solid.form("hound", part="paw"), (0, 0, 1), (0, 0, 1)) # are the same
+solid.form("horse", part="paw") # solid.form() `part` of a horse is

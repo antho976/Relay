@@ -43,3 +43,6 @@ solid.clay(seen="front").ball((0, 0), 1).soften([(0, 0, .2), (.3, .1, .9, .1)], 
 solid.clay(seen="photo:1", upright=True).limb([(632, 1380, 0, 95), (650, 1100, "mid", 110), (560, 800, 20, 80)]).swell([(40, 9, [(600, 900), (610, 1000)], (700, 950))], both=("ear_l", "ear_r")).soften([(600, 900, 30), ("beak", 20)], 4)
 solid.clay(seen="photo:2", upright=True).ball((600, 700, 40), 40, both=True)
 solid.clay(unit=.001, seen="right", at=(300, 400)).ball((300, 300), 60).meld(solid.clay().ball((0, 0, 0), .02), at=(.1, .1, .1)).meld(solid.box((.01, .01, .01)), at=(900, 300), cut=True)
+solid.clay().ball((0, 0, 0), .05).set(solid.form("cat", part="eye", open=.4, drill=1), (.02, -.045, .01), (0, -.05, -.02), both=True).set(solid.form("human", part="ear"), (.05, 0, -.01), (.05, 0, .02), size=.03)
+solid.clay().ball((0, 0, 0), .05).set(solid.form("human", part="nose"), at=(0, -.05, .01), to=(0, -.07, -.02), up=(0, -.05, .1)).set(solid.form("horse", part="foreleg"), at=[(0, 0, 0), (0, .02, -.1), (0, .02, -.2), (0, 0, -.24)], both=True)
+solid.clay(unit=.001, seen="right", at=(300, 400)).ball((300, 300), 60).set(solid.form("hound", part="eye"), (320, 290), (380, 310), size=20).set(solid.form("bird", part="foot"), (300, 350, 5), (330, 380, 5), both=True)

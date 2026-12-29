@@ -1,6 +1,7 @@
 // `solid.clay()`, and what is done to any solid as to clay: balls, limbs, flaps and bodies melted in, lines and strokes drawn on, and what
 // only moves it. Each gives a new solid, as all that is done to solids does; c/clay makes them.
-#include "call/in.h"
+#include "call/figure.h"
+#include "rough/rough.h"
 
 /// The clay a solid is; one that is none becomes clay with that body in it.
 static RClay clay_of(Star *s, Val self) {
@@ -565,4 +566,63 @@ Val call_on_pull(CALL_ARGS) {
         o.cast |= flat;
     }
     return moving(&b, &c, &o);
+}
+/// set(): a part of a form, an eye, a paw, a leg, grown into what is there: on the skin at a place, looking to another, or by its joints.
+Val call_on_set(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "set", 2, "part", "at", "to", "up", "size", "both");
+    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_SET}; const Val v = got(&b, "part"), at = got(&b, "at");
+    const RShape *body = held(v, &call_SOLID);
+    const RForm *f = body ? call_part_of(body) : NULL;
+    if (!f) STOP("set() `part` is a part of a form: solid.form(\"hound\", part=\"eye\"), or a nose, muzzle, ear, paw, hoof, foot, foreleg or hindleg; a whole body goes in by meld()");
+    if (!given(at)) STOP("set() `at` is missing: where it goes");
+    const char *part = call_ended(s, f->part);
+    const double size = has(&b, "size") ? call_above(&b, "size", 1.) : 0.;
+    if (rough_on_skin(part)) {
+        const Text what = f->part;
+        if (!has(&b, "to")) STOP("set() a %q takes `to`: %s", what, strcmp(part, "ear") ? "the nose, which its inner corner points to" : "where its tip is");
+        // A pixel alone is found on the skin as it is seen.
+        o.cast = c.seen && has_no_depth(s, at);
+        double x[3] = {0.}; D3 on = {0};
+        spot(s, &c, at, "set() `at`", c.seen ? "a place (x, y) or (x, y, depth)" : "a place (x, y, z)", c.seen ? 2 : 3, 3, o.cast, x, &on);
+        ADD(o.at, on);
+        o.n = o.cast && has_no_depth(s, got(&b, "to"));
+        spot(s, &c, got(&b, "to"), "set() `to`", c.seen ? "a place (x, y) or (x, y, depth)" : "a place (x, y, z)", c.seen ? 2 : 3, 3, o.n, x, &on);
+        ADD(o.more, on);
+        if (has(&b, "up")) { const D3 up = one_spot(&b, &c, "up"); ADD(o.more, up); }
+        o.thick = size * c.unit * (BAD ? 1. : nearer(&c, o.at.p[0]));
+        ADD(o.of, *body);
+        o.ways = ways(s, &c);
+        return BAD ? WRONG_ : put_in(&b, &c, &o);
+    }
+    RForm on = *f; size_t most_; const size_t least_ = rough_joints(part, &most_);
+    const Val *p = NULL; size_t n = 0;
+    const bool many = (at.kind == V_LIST || at.kind == V_TUPLE) && star_items(s, at, &p, &n) && n && (p[0].kind == V_TUPLE || p[0].kind == V_LIST || (is_text(p[0]) && n > 1 && is_text(p[1])));
+    if (many) on.pts = spots(s, &c, at, "set() `at`", NULL); else { const D3 a = one_spot(&b, &c, "at"); ADD(on.pts, a); }
+    if (has(&b, "to")) { const D3 a = one_spot(&b, &c, "to"); ADD(on.pts, a); }
+    if (BAD) return WRONG_;
+    if (on.pts.n < least_ || on.pts.n > most_) {
+        if (most_ > 2) STOP("set() a %q goes by its joints: at=[%s], 3 or 4 places, not %i", f->part, strcmp(part, "foreleg") ? "hip, knee, hock, toes" : "shoulder, elbow, wrist, toes", (int64_t)on.pts.n);
+        const bool head = !strcmp(part, "nose") || !strcmp(part, "muzzle");
+        STOP("set() a %q takes `at`, %s, and `to`, %s", f->part, head ? "where it leaves the brow" : "the joint over it", head ? "the tip of the nose" : "the end of its toes on the ground");
+    }
+    for (size_t i = 1; i < on.pts.n; i++) if (dlen(dsub(on.pts.p[i], on.pts.p[i - 1])) < 1e-6) STOP("set() places %i and %i are the same", (int64_t)i, (int64_t)i + 1);
+    if (has(&b, "up")) { const D3 up = one_spot(&b, &c, "up"); on.up = dsub(up, on.pts.p[0]); if (!(dlen(on.up) > 1e-9)) STOP("set() `up` is a place over `at`"); }
+    on.size = size * c.unit * nearer(&c, on.pts.p[0]);
+    const Mirror by = mirror_of(&b, &c);
+    if (BAD) return WRONG_;
+    o.at = on.pts;
+    const RShape one = solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_FORM, .form = on})});
+    ADD(o.of, one);
+    if (!by.is) return done(s, &c, &o, 1);
+    // Its other one is the same, as a mirror has it.
+    RClayStep two[2] = {o, o};
+    Xf over_ = xf_none();
+    const D3 zero = over(&by, (D3){0}, false);
+    for (size_t k = 0; k < 3; k++) { D3 e = {0}; e.c[k] = 1.; const D3 to = over(&by, e, true); for (size_t r = 0; r < 3; r++) over_.m[r][k] = to.c[r]; over_.m[k][3] = zero.c[k]; }
+    two[1].at = (D3s){0}; two[1].of = (RShapes){0};
+    for (size_t i = 0; i < o.at.n; i++) ADD(two[1].at, over(&by, o.at.p[i], false));
+    const RShape other = solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {one, over_}});
+    ADD(two[1].of, other);
+    return done(s, &c, two, 2);
 }

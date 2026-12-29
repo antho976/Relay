@@ -25,6 +25,7 @@ typedef struct {
     const ClayBody *body;
     bool soft, step; float high;            // a dab that is a swelling: its pieces are places, `x` which way the skin faces there, `y` to its higher side, `rx` how far it goes, `ry` its share
     Box3 box;                               // of all it changes
+    float more;                             // how much farther it is felt than it joins: a set part's, as far as that joins
 } ClayPiece;
 LIST(ClayPiece, ClayPieces);
 typedef struct { uint32_t piece, from, to; } ClayTold;     // a piece that is felt somewhere, and which of its segments

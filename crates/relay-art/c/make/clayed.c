@@ -37,10 +37,12 @@ static void lain(const Xf *x, ClayStep *s) {
     for (int k = 0; k < 3; k++) s->ways[k] = turned3(x, s->ways[k]);
     if (s->near) s->eye = xf_point(x, s->eye);
 }
-/// A form's steps, as it lies.
-static Why formed(Mem *m, const RForm *f, unsigned threads, const Xf *lies, ClaySteps *out) {
+/// A form's steps, as it lies; `in`: set into what is there, 2 onto its skin.
+static Why formed(Mem *m, const RForm *f, unsigned threads, const Xf *lies, int in, ClaySteps *out) {
     static const ClayIs IS[] = {[ROUGH_BALL] = CLAY_BALL, [ROUGH_LIMB] = CLAY_LIMB, [ROUGH_FLAP] = CLAY_FLAP, [ROUGH_LINE] = CLAY_LINE, [ROUGH_BODY] = CLAY_BODY};
-    RoughAsk ask = {.kind = make_word(m, f->kind), .part = make_word(m, f->part), .pose = make_word(m, f->pose), .like = make_word(m, f->like), .height = (float)f->height, .jaw = (float)f->jaw, .seed = f->seed, .reach = (float)f->reach, .free = f->free_};
+    RoughAsk ask = {.kind = make_word(m, f->kind), .part = make_word(m, f->part), .pose = make_word(m, f->pose), .like = make_word(m, f->like), .height = (float)f->height, .jaw = (float)f->jaw, .seed = f->seed, .reach = (float)f->reach, .free = f->free_,
+        .up = of3(f->up), .size = in == 2 ? 1.f : (float)f->size, .laid = in == 2};
+    for (size_t i = 0; i < f->pts.n; i++) PUSH(m, ask.pts, of3(f->pts.p[i]));
     for (size_t i = 0; i < f->sets.n; i++) PUSH(m, ask.sets, ((RoughSet){make_word(m, f->sets.p[i].a), (float)f->sets.p[i].b}));
     for (size_t i = 0; i < f->turns.n; i++) PUSH(m, ask.turns, ((RoughTurn){make_word(m, f->turns.p[i].a), of3(f->turns.p[i].b)}));
     for (size_t i = 0; i < f->from.n && i < f->to.n; i++) PUSH(m, ask.pulls, ((RoughPull){of3(f->from.p[i]), of3(f->to.p[i])}));
@@ -49,7 +51,8 @@ static Why formed(Mem *m, const RForm *f, unsigned threads, const Xf *lies, Clay
     if (!rough_steps(m, &ask, threads, &steps, &why)) return why;
     for (size_t i = 0; i < steps.n; i++) {
         const RoughStep *s = &steps.p[i];
-        ClayStep o = {.is = IS[s->is], .how = s->keep ? CLAY_KEEP : s->cut ? CLAY_CUT : CLAY_JOIN, .join = s->join, .at = s->at, .by = s->by, .more = s->more, .thick = s->thick, .taper = 0.5f, .body = s->body, .mark = s->mark};
+        if (in && s->alone) continue;
+        ClayStep o = {.is = IS[s->is], .how = s->keep ? CLAY_KEEP : s->cut ? CLAY_CUT : CLAY_JOIN, .join = s->join, .at = s->at, .by = s->by, .more = s->more, .thick = s->thick, .taper = 0.5f, .body = s->body, .mark = s->mark, .fine = s->fine};
         o.wide = (ClaySpan){s->wide, s->wide}, o.high = (ClaySpan){s->high, s->high};
         for (int k = 0; k < 3; k++) o.ways[k] = s->ways[k];
         if (lies) {
@@ -62,7 +65,7 @@ static Why formed(Mem *m, const RForm *f, unsigned threads, const Xf *lies, Clay
 }
 static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf *lies, int deep, ClaySteps *out) {
     static const ClayIs IS[] = {[CLAY_IS_BALL] = CLAY_BALL, [CLAY_IS_LIMB] = CLAY_LIMB, [CLAY_IS_FLAP] = CLAY_FLAP, [CLAY_IS_MELD] = CLAY_BODY, [CLAY_IS_DRAW] = CLAY_LINE, [CLAY_IS_STROKES] = CLAY_STROKES,
-        [CLAY_IS_TUFTS] = CLAY_LOCKS, [CLAY_IS_SOFTEN] = CLAY_SOFTEN, [CLAY_IS_PULL] = CLAY_PULL, [CLAY_IS_SWELL] = CLAY_SWELL};
+        [CLAY_IS_TUFTS] = CLAY_LOCKS, [CLAY_IS_SOFTEN] = CLAY_SOFTEN, [CLAY_IS_PULL] = CLAY_PULL, [CLAY_IS_SWELL] = CLAY_SWELL, [CLAY_IS_SET] = CLAY_LAY};
     for (size_t i = 0; i < c->steps.n; i++) {
         const RClayStep *s = &c->steps.p[i];
         ClayStep o = {.is = IS[s->is], .how = s->how == 1 ? CLAY_CUT : s->how == 2 ? CLAY_KEEP : CLAY_JOIN, .join = s->join.is ? (float)s->join.v : -1.f, .cast = s->cast, .thick = (float)s->thick, .reach = (float)s->reach,
@@ -77,6 +80,28 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf
         if (s->mark.n) o.mark = make_word(m, s->mark);
         if (s->where.n) { Field f = stuff_field(m, &s->where.p[0], &n->tool->kit); o.where = NEW(m, Field, f); }
         if (lies) lain(lies, &o);
+        if (s->is == CLAY_IS_SET) {
+            Xf on;
+            const RForm *form = s->of.n ? plain_form(&s->of.p[0], &on) : NULL;
+            if (!form || !s->at.n) return "set() takes a part of a form";
+            if (lies) on = xf_after(lies, &on);
+            const char *kind = make_word(m, form->kind), *part = make_word(m, form->part);
+            const bool skin = rough_on_skin(part);
+            const size_t was = out->n;
+            if (!skin) PUSH(m, *out, (ClayStep){.is = CLAY_OPEN});
+            if (skin) {
+                const V3 up = strcmp(part, "ear") ? v3(0.f, 0.f, 1.f) : v3(0.f, -1.f, 0.f);
+                o.n = 0, o.strands = s->n, o.seed = !strcmp(part, "ear"), o.reach = rough_wide(kind, part), o.spread = o.seed ? 0.12f : 0.40f, o.join = 0.f;
+                PUSH(m, o.by, up);
+                PUSH(m, *out, o);
+            }
+            Why bad = formed(m, form, by->threads, skin ? NULL : &on, skin ? 2 : 1, out);
+            if (bad) return bad;
+            if (skin) out->p[was].n = (uint32_t)(out->n - was - 1);
+            else if (s->at.n > 1) PUSH(m, *out, ((ClayStep){.is = CLAY_CLOSE, .spread = 1.f, .join = rough_melts(part) * len(sub(of3(s->at.p[s->at.n - 1]), of3(s->at.p[0])))}));
+            else PUSH(m, *out, (ClayStep){.is = CLAY_CLOSE});
+            continue;
+        }
         if (s->is != CLAY_IS_MELD) { PUSH(m, *out, o); continue; }
         for (size_t k = 0; k < s->of.n; k++) {
             Xf on;
@@ -95,7 +120,7 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf
             if (form) {
                 if (lies) on = xf_after(lies, &on);
                 PUSH(m, *out, (ClayStep){.is = CLAY_OPEN});
-                Why bad = formed(m, form, by->threads, &on, out);
+                Why bad = formed(m, form, by->threads, &on, 0, out);
                 if (bad) return bad;
                 ClayStep end = o;
                 end.is = CLAY_CLOSE;
@@ -121,6 +146,6 @@ Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out)
 Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out) {
     (void)n;
     Clay clay = {0};
-    Why bad = formed(m, f, by->threads, NULL, &clay.steps);
+    Why bad = formed(m, f, by->threads, NULL, 0, &clay.steps);
     return bad ? bad : clay_made(m, &clay, by, out);
 }
