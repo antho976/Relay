@@ -2,6 +2,7 @@
 #include "call/robot.h"
 #include "call/forged.h"
 #include "mech/mech.h"
+#include "insect/insect.h"
 
 #define IS(text, word) recipe_is(text, word)
 const char *const call_ROBOT[13] = {"kind", "height", "paint", "trim", "mark", "glow", "wear", "dirt", "number", "legs", "tris", "size", "seed"}, *const call_ROBOT_ACT[5] = {"act", "speed", "seconds", "much", "travel"};
@@ -167,6 +168,7 @@ const size_t call_N_ROBOTS = COUNT(call_ROBOTS);
 
 const char *call_robot_like(Star *s, const RPart *p) {
     const RForged *f = forge_of(&p->shape);
+    if (insect_of(&p->shape)) return insect_plain(call_say(s, "%.*s", (int)p->mat.n, p->mat.p));
     if (!f || f->what.is != FORGED_THING_ROBOT) return forge_like(store(s)->m, &p->shape, NULL);
     // A part on a figure's bone is called what it is of; to know it by its number the robot would be built again.
     return mech_plain(f->what.robot->piece < MECH_WHOLE ? call_say(s, "%.*s", (int)p->mat.n, p->mat.p) : mech_made_of(f->what.robot, NULL));

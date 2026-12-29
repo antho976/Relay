@@ -157,6 +157,8 @@ bool moved_ahead(Mem *m, const Figure *f, V2 *out) {
     Pose g = rig_stands(m, f);
     Ats feet = motion_feet(m, f);
     float x = 0.f, y = 0.f;
+    // Six feet and more point all round, and say nothing of where it looks.
+    if (feet.n > 4) return false;
     for (size_t i = 0; i < feet.n; i++) {
         size_t foot = feet.p[i], toe = NO_BONE;
         for (size_t k = 0; k < f->joints.n && toe == NO_BONE; k++) if (f->joints.p[k].parent == foot && !strncmp(moved_plain(m, f->joints.p[k].name), "ball", 4)) toe = k;
