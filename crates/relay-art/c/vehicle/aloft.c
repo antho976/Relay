@@ -27,17 +27,42 @@ static void pod(Craft *half, const char *c, const char *name, D3 at, D3 in) {
     FOR(D2, q, {{-0.9, 0.55}}, {{0.9, 0.55}}, {{-0.9, -0.75}}, {{0.9, -0.75}}) fly_strut(half, c, e, dadd(in, d3(0.10 * q.c[1] - 0.15, q.c[0], q.c[1])), 0.10, 0.045, d3(0., 1., 0.), METAL);
 }
 
+/// Its outline, about its middle: nose to tail.
+static FlyBody envelope_of(Mem *mem) {
+    double long_ = 19., wide = 4.5;
+    FlyRows rows = {0};
+    FOR(D2, q, {{-1., 0.02}}, {{-0.985, 0.17}}, {{-0.94, 0.37}}, {{-0.85, 0.61}}, {{-0.70, 0.83}}, {{-0.50, 0.965}}, {{-0.25, 1.}}, {{0., 0.99}}, {{0.25, 0.93}}, {{0.48, 0.80}}, {{0.68, 0.60}}, {{0.84, 0.37}}, {{0.94, 0.18}}, {{0.985, 0.07}}, {{1., 0.02}})
+        PUSH(mem, rows, ((FlyRow){q.c[0] * long_, q.c[1] * wide, q.c[1] * wide, -q.c[1] * wide, 2., 2., 0.5}));
+    return fly_body(mem, rows);
+}
+/// How high its middle is as it stands.
+#define MIDDLE 7.59
+void aloft_ribs(Craft *whole_) {
+    Craft *b = craft_half(whole_);
+    FlyBody k = envelope_of(b->mem);
+    Surf s = fly_on(&k);
+    double h = k.half;
+    for (int i = -7; i <= 7; i++) {
+        D3s ring = {0};
+        double v = fly_along(&k, 2.4 * i);
+        for (size_t j = 0; j < 24; j++) { D2 q = d2(2. * h * (double)j / 24., v); PUSH(b->mem, ring, dmad(surf_at(s, q), surf_way(s, q), -0.24)); }
+        shell_swept(craft_on(b, "hull", METAL), ring, drawn_boxed(b->mem, -0.04, -0.07, 0.04, 0.07, 0.), d3(0., 1., 0.), true);
+    }
+    for (size_t j = 0; j < 24; j++) {
+        D3s line = {0};
+        for (int i = 0; i <= 20; i++) { D2 q = d2(2. * h * (double)j / 24., fly_along(&k, mix(-17.6, 17.6, i / 20.))); PUSH(b->mem, line, dmad(surf_at(s, q), surf_way(s, q), -0.14)); }
+        shell_tube(craft_on(b, "hull", METAL), line, 0.035, 5);
+    }
+    craft_put(whole_, b, stand_at(d3(0., 0., MIDDLE)), d3(1., 1., 1.));
+}
+
 void aloft_airship(Craft *whole_) {
     Craft *b = craft_half(whole_);
     Mem *mem = b->mem;
     const char *c = "hull";
     craft_bone(b, c, "root", d3(0., 0., 0.), d3(0., 0., 1.));
     // ---- the hull: laths and rings under cloth
-    double long_ = 19., wide = 4.5;
-    FlyRows rows = {0};
-    FOR(D2, q, {{-1., 0.02}}, {{-0.985, 0.17}}, {{-0.94, 0.37}}, {{-0.85, 0.61}}, {{-0.70, 0.83}}, {{-0.50, 0.965}}, {{-0.25, 1.}}, {{0., 0.99}}, {{0.25, 0.93}}, {{0.48, 0.80}}, {{0.68, 0.60}}, {{0.84, 0.37}}, {{0.94, 0.18}}, {{0.985, 0.07}}, {{1., 0.02}})
-        PUSH(mem, rows, ((FlyRow){q.c[0] * long_, q.c[1] * wide, q.c[1] * wide, -q.c[1] * wide, 2., 2., 0.5}));
-    FlyBody k = fly_body(mem, rows);
+    FlyBody k = envelope_of(mem);
     double h = k.half;
     FlyStrung cloth = {&k, 24., 2.4, 0.075};
     Surf s = {fly_strung, &cloth};
@@ -138,7 +163,7 @@ void aloft_airship(Craft *whole_) {
     FOR(double, y, -8.3, -5.6, -2.9, -0.2) FOR(double, x, -0.62, 0.62) fly_strut(car, c, d3(x, y, 0.98), d3(x * 1.35, y, 1.62), 0.13, 0.05, d3(0., 1., 0.), METAL);
     FlyLeg leg = {.top = d3(0., -4.2, -0.98), .axle = d3(0., -4.0, -1.66), .about = d3(1., 0., 0.), .r = 0.055, .w = {.r = 0.31, .wide = 0.20, .rim = 0.16, .tread = TREAD_ROAD, .kind = RIM_STEEL, .painted = true, .of = METAL}, .fork = true, .of = METAL};
     fly_leg(car, "belly", c, &leg);
-    gear_bowl(car, c, stand_along(d3(0., -9.25, -0.78), d3(0., -0.9, -0.45), d3(1., 0., 0.)), 0.13, LAMP);
+    fly_headlamp(car, c, stand_along(d3(0., -9.25, -0.78), d3(0., -0.9, -0.45), d3(1., 0., 0.)), 0.13);
     craft_point(car, "pilot", c, d3(0.52, -7.35, -0.14), d3(0., 0., 0.));
     craft_point(car, "ladder", c, d3(1.4, -5.27, -1.34), d3(0., 0., 90.));
     fly_put(b, car, stand_at(d3(0., 0., zc)));
@@ -149,7 +174,7 @@ void aloft_airship(Craft *whole_) {
     FOR(double, x, -1., 1.) fly_wire(b, c, d3(0.2 * x, -18.9, -0.25), d3(1.5 * x, -18.2, -5.9), 0.016);
     fly_lamp(b, c, d3(0., 0., 4.46), d3(0., 0., 1.), 0.09, RED);
     craft_point(b, "mooring", c, d3(0., -19.55, 0.), d3(0., 0., 0.));
-    craft_put(whole_, b, stand_at(d3(0., 0., 5.62 + 1.97)), d3(1., 1., 1.));
+    fly_down(whole_, b, stand_at(d3(0., 0., 5.62 + 1.97)));
 }
 
 // ---- the balloon
@@ -191,7 +216,7 @@ void aloft_balloon(Craft *b) {
     shell_grid(craft_on(b, top, SAIL), (Surf){envelope, &skin}, 48, 18, true);
     {   // that last one turned inward, a hand's breadth within
         Shell *in = craft_on(b, top, SAIL);
-        size_t pts = 49 * 19, tris_ = 48 * 18 * 2;
+        size_t pts = 49 * 19, tris_ = ALOFT_LINING;
         for (size_t i = in->p.n - pts; i < in->p.n; i++) { D3 *p = &AT(in->p, i), *n = &AT(in->n, i); *p = dmad(*p, *n, -0.16); *n = dmul(*n, -1.); }
         for (size_t i = in->t.n - tris_; i < in->t.n; i++) { Tri *t = &AT(in->t, i); uint32_t x = t->v[1]; t->v[1] = t->v[2]; t->v[2] = x; }
     }

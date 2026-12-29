@@ -17,10 +17,31 @@ static const Looks LOOKS[] = {
     {"ship", 0xb07d24, 0xb9b19a, false, 3.3},
     {"hovercraft", 0xc9520e, 0xe6e5df, true, 1.0},
     {"spaceship", 0xc9ccce, 0x9c2a18, false, 0.5},
+    {"biplane", 0xd2951a, 0x1d3a63, false, 0.7},
+    {"fighter", 0x4b5038, 0xc79a1e, false, 0.6},
+    {"jet", 0x868e95, 0x38424d, false, 0.6},
+    {"transport", 0xa7aeae, 0x1d4a7c, false, 1.0},
+    {"helicopter", 0xb5300f, 0xe6e4db, true, 0.7},
+    {"airship", 0xb4b8b6, 0x86201c, false, 0.5},
+    {"balloon", 0xb8231a, 0xe2a51f, false, 0.6},
+    {"drone", 0xd4d6d7, 0xcf4d14, false, 0.02},
 };
 static const Looks *looks(const char *kind) { for (size_t i = 0; i < sizeof LOOKS / sizeof *LOOKS; i++) if (craft_is(LOOKS[i].kind, kind)) return &LOOKS[i]; return LOOKS; }
+/// Of what flies: how large its wear is beside a car's, whether what is painted is cloth, what its pilot looks at and sits on.
+typedef struct { const char *kind; double size; bool cloth; uint32_t cabin, seat; } Flown;
+static const Flown FLOWN[] = {
+    {"biplane", 1.0, true, 0x4a3a28, 0x4c2c1a},
+    {"fighter", 1.2, false, 0x4d5838, 0x33291f},
+    {"jet", 1.4, false, 0x464c52, 0x2c3026},
+    {"transport", 2.2, false, 0x5c6360, 0x3a3d40},
+    {"helicopter", 1.0, false, 0x54585a, 0x34373b},
+    {"airship", 2.6, true, 0x6a5638, 0x4c2c1a},
+    {"balloon", 2.0, true, 0x4a3a28, 0x4f2f1b},
+    {"drone", 0.12, false, 0x212225, 0x2b2a2c},
+};
+static const Flown *flown(const char *kind) { for (size_t i = 0; i < sizeof FLOWN / sizeof *FLOWN; i++) if (craft_is(FLOWN[i].kind, kind)) return &FLOWN[i]; return NULL; }
 
-typedef struct { Mem *mem; const VehicleMats *mats; const char *kind; RVehicleState state; uint32_t seed; double mud; } Of;
+typedef struct { Mem *mem; const VehicleMats *mats; const char *kind; RVehicleState state; uint32_t seed; double mud; const Flown *flown; } Of;
 
 // ---- colours, in linear light
 static double light(uint32_t byte) { double x = (double)byte / 255.; return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); }
@@ -82,12 +103,14 @@ static RU8RealOpt grain(const Of *k, const char *name, double size) {
 
 static bool is_ship(const Of *k) { return craft_is(k->kind, "ship"); }
 static bool afloat(const Of *k) { return is_ship(k) || craft_is(k->kind, "rowboat"); }
+static bool flies(const Of *k) { return k->flown != NULL; }
+static double size_of(const Of *k) { return flies(k) ? k->flown->size : 1.; }
 static double pick(const Of *k, double clean, double dirty, double wrecked) { return k->state == CLEAN ? clean : k->state == WRECKED ? wrecked : dirty; }
 
 /// Soot, and in the middle of it paint burnt off to rust and ash.
 static void burnt(const Of *k, RLayers *v, double takes) {
     uint32_t s = k->seed;
-    double w = is_ship(k) ? 3. : 1.;
+    double w = is_ship(k) ? 3. : size_of(k);
     Fires fires = wreck_burnt(k->kind);
     if (!fires.n) return;
     RField near = {0};
@@ -102,7 +125,7 @@ static void burnt(const Of *k, RLayers *v, double takes) {
 /// What lies on everything: dust from above, mud from below, soot where it burnt.
 static void weather(const Of *k, RLayers *v, double takes) {
     uint32_t s = k->seed;
-    double w = is_ship(k) ? 5. : 1.;
+    double w = is_ship(k) ? 5. : size_of(k);
     // What gathers in corners even of a clean one.
     RField turned = op(k, FIELD_HOW_SUB, num(1.), (RField){.is = FIELD_AO, .ao = 0.04 * w});
     RField hid = larger(k, times(k, step(k, turned, 0.25, 0.9), 0.8), times(k, (RField){.is = FIELD_CAVITY, .cavity = 0.012 * w}, 0.8));
@@ -127,10 +150,10 @@ static void weather(const Of *k, RLayers *v, double takes) {
     RField field = plus(k, plus(k, up, rough(k, cloud(0.17 * w, 0.60, 0.5, s + 5), wreck ? 1.5 : 0.85)), rough(k, cloud(0.016 * w, 0.74, 0.2, s + 6), 0.95));
     double cut = wreck ? 0.72 : 0.56;
     PUSH(k->mem, *v, ((RLayer){.color = ramp(k, cloud(0.06 * w, 0.66, 0.3, s + 7), THE(D3s, mud, to(mud, pale, 0.45), pale)), .rough = is(k, num(0.95)), .metal = is(k, num(0.)),
-        .height = is(k, times(k, cloud(0.011, 0.68, 0.2, s + 8), 9e-4)), .mask = is(k, times(k, step(k, field, cut, cut + 0.16), takes))}));
+        .height = is(k, times(k, cloud(0.011, 0.68, 0.2, s + 8), 9e-4 * least(w, 1.))), .mask = is(k, times(k, step(k, field, cut, cut + 0.16), takes))}));
     if (!wet) {
-        RField drops = larger(k, step(k, spots(0.020, 0.42, s + 9), 0.25, 0.6), step(k, spots(0.007, 0.5, s + 10), 0.3, 0.6));
-        drops = both(k, both(k, drops, under(k, k->mud * 0.5, k->mud * 1.7)), step(k, cloud(0.3, 0.55, 0.3, s + 11), 0.42, 0.62));
+        RField drops = larger(k, step(k, spots(0.020 * w, 0.42, s + 9), 0.25, 0.6), step(k, spots(0.007 * w, 0.5, s + 10), 0.3, 0.6));
+        drops = both(k, both(k, drops, under(k, k->mud * 0.5, k->mud * 1.7)), step(k, cloud(0.3 * w, 0.55, 0.3, s + 11), 0.42, 0.62));
         PUSH(k->mem, *v, one(k, to(mud, pale, 0.6), 0.95, 0., times(k, times(k, drops, 0.9), takes)));
     }
     if (wreck) burnt(k, v, takes);
@@ -150,7 +173,7 @@ static void rust(const Of *k, RLayers *v, double much) {
 /// Sheet metal, painted: primer and bare metal where its edges were knocked.
 static RLayers paint(const Of *k, D3 color, bool shines) {
     uint32_t s = k->seed;
-    double wear = pick(k, shines ? 0.04 : 0.16, 0.42, 0.9), w = is_ship(k) ? 4. : 1.;
+    double wear = pick(k, shines ? 0.04 : 0.16, 0.42, 0.9), w = is_ship(k) ? 4. : size_of(k);
     bool on_wood = afloat(k), star = craft_is(k->kind, "spaceship");
     if (k->state != CLEAN) color = k->state == WRECKED ? shade(color, 0.82, 0.30) : shade(color, 0.94, 0.06);
     double r = shines ? pick(k, 0.34, 0.42, 0.66) : pick(k, 0.52, 0.62, 0.82);
@@ -172,7 +195,7 @@ static RLayers paint(const Of *k, D3 color, bool shines) {
     RField gone = plus(k, both(k, (RField){.is = FIELD_EDGE, .edge = (0.0035 + 0.007 * wear) * w}, touched), times(k, rag, 0.8));
     gone = larger(k, gone, plus(k, times(k, flat, even ? 0. : 0.35 + 0.75 * wear), times(k, rag, 0.5)));
     double cut = 1.02 - 0.62 * wear;
-    RLayer primer = one(k, c(on_wood ? 0xa99a82 : 0x77716a), 0.78, 0., step(k, gone, cut - 0.03, cut));
+    RLayer primer = one(k, c(on_wood ? 0xa99a82 : flies(k) ? 0x7d7c45 : 0x77716a), 0.78, 0., step(k, gone, cut - 0.03, cut));
     primer.height = is(k, num(-5e-5));
     PUSH(k->mem, v, primer);
     RLayer base = one(k, c(on_wood ? 0x6f5136 : 0x8a8b8c), on_wood ? 0.85 : 0.42, on_wood ? 0. : 1., step(k, gone, cut + 0.07, cut + 0.10));
@@ -180,9 +203,10 @@ static RLayers paint(const Of *k, D3 color, bool shines) {
     PUSH(k->mem, v, base);
     if (wear > 0.3) PUSH(k->mem, v, one(k, to(shade(color, 1.7, 0.4), grey(0.6), 0.2), 0.7, 0., times(k, scratches(0.09 * w, 0.0006 * w, 0.5 * wear, s + 50), 0.6)));
     // What shines is a few years old at most: dirt lies on it, but no seam of it rusts yet.
-    if (!on_wood && !star) rust(k, &v, pick(k, 0., shines ? 0. : 0.10, 0.78));
+    if (!on_wood && !star && !flies(k)) rust(k, &v, pick(k, 0., shines ? 0. : 0.10, 0.78));
     // Streaks of heat and oil back along it from every gap.
     if (star) PUSH(k->mem, v, stain(k, c(0x6b5f52), times(k, step(k, long_cloud(0.05, d3(1., 14., 1.), 0.6, 0.1, s + 51), 0.52, 0.86), pick(k, 0.28, 0.75, 0.9))));
+    else if (flies(k)) PUSH(k->mem, v, stain(k, c(0x6b5f52), times(k, step(k, long_cloud(0.05 * w, d3(1., 14., 1.), 0.6, 0.1, s + 51), 0.56, 0.90), pick(k, 0.14, 0.55, 0.8))));
     return v;
 }
 /// What one sits among in a clean one: matt, even, a little darker in its folds.
@@ -191,6 +215,31 @@ static RLayers inside(const Of *k, uint32_t rgb, double r) {
     RLayers v = {0};
     PUSH(k->mem, v, ((RLayer){.color = ramp(k, cloud(0.12, 0.6, 0.3, k->seed + 71), THE(D3s, shade(color, 0.92, 0.), shade(color, 1.08, 0.))),
         .rough = is(k, plus(k, num(r), times(k, cloud(0.03, 0.6, 0.2, k->seed + 72), 0.06))), .metal = is(k, num(0.))}));
+    return v;
+}
+/// Cloth drawn tight over ribs or full of air, and painted: it fades and stains, but nothing of it chips.
+static RLayers cloth(const Of *k, D3 color) {
+    uint32_t s = k->seed;
+    double w = size_of(k);
+    if (k->state != CLEAN) color = k->state == WRECKED ? shade(color, 0.80, 0.30) : shade(color, 0.92, 0.10);
+    RLayers v = {0};
+    PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, cloud(0.9 * w, 0.6, 0.4, s + 81), 0.65), times(k, cloud(0.06 * w, 0.66, 0.2, s + 82), 0.35)), THE(D3s, shade(color, pick(k, 0.93, 0.86, 0.74), 0.03), color, shade(color, pick(k, 1.05, 1.10, 1.22), pick(k, 0.02, 0.06, 0.16)))),
+        .rough = is(k, plus(k, num(pick(k, 0.50, 0.66, 0.86)), times(k, cloud(0.12 * w, 0.62, 0.3, s + 83), 0.10))), .metal = is(k, num(0.)), .height = is(k, times(k, cloud(0.012, 0.6, 0., s + 84), 6e-5)), .grain = grain(k, "linen", 1.)}));
+    // Bleached where the sun stands on it, streaked where rain ran down.
+    PUSH(k->mem, v, one(k, to(shade(color, 1.35, 0.35), grey(0.6), 0.15), 0.8, 0., times(k, both(k, step(k, upward(), 0.1, 0.95), step(k, cloud(0.5 * w, 0.62, 0.4, s + 85), 0.34, 0.74)), pick(k, 0.10, 0.34, 0.55))));
+    PUSH(k->mem, v, stain(k, c(0x8d7f68), times(k, step(k, runs(0.05 * w, s + 86), 0.52, 0.86), pick(k, 0.10, 0.5, 0.8))));
+    // Water marks with a dark rim, on one that stood out.
+    if (k->state != CLEAN) PUSH(k->mem, v, stain(k, c(0x6e6350), times(k, step(k, cloud(0.7 * w, 0.62, 0.6, s + 87), 0.46, 0.80), pick(k, 0., 0.45, 0.8))));
+    return v;
+}
+/// Willow, woven: every wand a little other than the next, dark between them.
+static RLayers willow(const Of *k) {
+    uint32_t s = k->seed;
+    D3 base = c(k->state == CLEAN ? 0xa8753c : k->state == WRECKED ? 0x77654c : 0x94703f);
+    RLayers v = {0};
+    PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, long_cloud(0.018, d3(6., 6., 1.), 0.6, 0.2, s + 91), 0.75), times(k, cloud(0.25, 0.6, 0.3, s + 92), 0.25)), THE(D3s, shade(base, 0.52, 0.), shade(base, 0.85, 0.02), base, shade(base, 1.32, 0.05))),
+        .rough = is(k, num(pick(k, 0.55, 0.72, 0.9))), .metal = is(k, num(0.)), .height = is(k, times(k, long_cloud(0.004, d3(9., 9., 1.), 0.6, 0., s + 93), 3e-4))}));
+    PUSH(k->mem, v, one(k, c(0x23170c), 0.95, 0., times(k, step(k, op(k, FIELD_HOW_SUB, num(1.), (RField){.is = FIELD_AO, .ao = 0.02}), 0.35, 0.95), 0.8)));
     return v;
 }
 /// Canvas in cloths sewn side by side.
@@ -214,7 +263,7 @@ static RLayers sail(const Of *k) {
 }
 
 static VehicleLook ready(const Of *k, uint32_t color) {
-    return (VehicleLook){.color = {true, c(color)}, .wear = pick(k, 0.25, 0.45, 0.75), .dirt = pick(k, 0.12, 0.6, 0.8), .age = pick(k, 0.1, 0.35, 0.85), .scale = 1., .seed = k->seed};
+    return (VehicleLook){.color = {true, c(color)}, .wear = pick(k, 0.25, 0.45, 0.75), .dirt = pick(k, 0.12, 0.6, 0.8), .age = pick(k, 0.1, 0.35, 0.85), .scale = size_of(k), .seed = k->seed};
 }
 static RLayers made(const Of *k, const char *name, VehicleLook l) { return k->mats->made(k->mats->of, k->mem, name, &l); }
 static RLayers colour(const Of *k, D3 color, double r) { RLayers v = {0}; PUSH(k->mem, v, one(k, color, r, 0., num(1.))); return v; }
@@ -226,8 +275,8 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
     VehicleLook l;
     RLayers v = {0};
     switch (m) {
-    case PAINT: v = paint(k, first, shines); break;
-    case SECOND: v = paint(k, second, false); break;
+    case PAINT: v = (flies(k) && k->flown->cloth) ? cloth(k, first) : paint(k, first, shines); break;
+    case SECOND: v = (flies(k) && k->flown->cloth) ? cloth(k, second) : paint(k, second, false); break;
     case TRIM:
         l = ready(k, afloat(k) ? 0x1c1a18 : 0x1a1b1d);
         l.rough = (RRealOpt){true, afloat(k) ? 0.72 : 0.55};
@@ -240,7 +289,7 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
         l.rough = (RRealOpt){true, pick(k, 0.24, 0.36, 0.55)};
         l.rust = (RRealOpt){true, 0.};
         v = made(k, "steel", l);
-        rust(k, &v, pick(k, 0., 0., 0.62));
+        if (!flies(k)) rust(k, &v, pick(k, 0., 0., 0.62));
         break;
     case STEEL:
         l = ready(k, 0x56575a);
@@ -252,15 +301,15 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
     case RUBBER: v = made(k, "rubber", ready(k, 0x1c1c1d)); break;
     case CABIN:
         takes = k->state == CLEAN ? 0. : 0.35;
-        if (k->state == CLEAN) { v = inside(k, 0x212225, 0.72); break; }
-        l = ready(k, 0x26272a);
+        if (k->state == CLEAN) { v = inside(k, flies(k) ? k->flown->cabin : 0x212225, 0.72); break; }
+        l = ready(k, flies(k) ? k->flown->cabin : 0x26272a);
         l.rough = (RRealOpt){true, 0.68};
         v = made(k, "plastic", l);
         break;
     case SEAT:
         takes = k->state == CLEAN ? 0. : 0.35;
-        if (k->state == CLEAN && !bike) { v = inside(k, 0x2b2a2c, 0.86); break; }
-        l = ready(k, bike ? 0x1a1817 : 0x2c2724);
+        if (k->state == CLEAN && !bike) { v = inside(k, flies(k) ? k->flown->seat : 0x2b2a2c, flies(k) ? 0.6 : 0.86); break; }
+        l = ready(k, bike ? 0x1a1817 : flies(k) ? k->flown->seat : 0x2c2724);
         l.rough = (RRealOpt){true, 0.6};
         v = made(k, "leather", l);
         break;
@@ -279,7 +328,9 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
         v = made(k, "wood", l);
         break;
     case SAIL: v = sail(k); takes = 0.; break;
-    case ROPE: v = made(k, "rope", ready(k, 0x8a744f)); takes = 0.5; break;
+    case ROPE:
+        if (craft_is(k->kind, "balloon")) { v = willow(k); takes = 0.7; break; }
+        v = made(k, "rope", ready(k, 0x8a744f)); takes = 0.5; break;
     case GLASS: v = colour(k, c(0xb9c6c1), 0.02); takes = 0.55; break;
     case LAMP: v = colour(k, d3(0.92, 0.94, 1.), 0.2); break;
     case RED: v = colour(k, c(0x8c0a08), 0.16); break;
@@ -341,7 +392,7 @@ RTexture vehicle_texture(Mem *mem, const Craft *b, const RVehicleSpec *s, RSpan 
     uint32_t size = s->look.pixels, margin = size / 256;
     margin = margin < 2 ? 2 : margin > 64 ? 64 : margin;
     D3 first = s->look.paint.is ? s->look.paint.v : c(look->paint), second = s->look.second.is ? s->look.second.v : craft_is(kind, "armoured") ? first : c(look->second);
-    Of of = {mem, mats, kind, state, (uint32_t)s->seed * 131u + 7u, look->mud};
+    Of of = {mem, mats, kind, state, (uint32_t)s->seed * 131u + 7u, look->mud, flown(kind)};
     bool there[NO_STUFF] = {false};
     // Glass and lamps are said whole by vehicle_stuffs: no picture is painted for them.
     EACH(PartAt, p, b->parts) if (p->s.t.n && p->of != GLASS && p->of != LAMP && p->of != GLOW) SPOT(there, p->of) = true;
@@ -380,6 +431,8 @@ static void give(Mem *mem, Nameds *names, const RVehicleSpec *of, RSpan span, RT
     D3 first = of->look.paint.is ? of->look.paint.v : c(look->paint), second = of->look.second.is ? of->look.second.v : c(look->second);
     EACH(PartAt, p, b->parts) {
         Named n = usual(p->of, first, second);
+        const Flown *fly = flown(look->kind);
+        if (fly && (p->of == CABIN || p->of == SEAT)) n.color = c(p->of == CABIN ? fly->cabin : fly->seat);
         n.name = recipe_words(vehicle_called(look->kind, of->look.state, p->of));
         n.span = span;
         bool had = false;

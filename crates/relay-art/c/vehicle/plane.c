@@ -31,7 +31,7 @@ static void scoop(Craft *b, const char *c, D3 at, double w, double h, double l, 
     shell_loft(craft_on(b, c, of), out, true, false, true);
     FOR(D2, q, {{0.015, 0.95}}, {{0.02, 0.84}}, {{0.16, 0.80}}) {
         D3s r = {0};
-        D2s o = drawn_boxed(mem, -w * q.c[1], -h * q.c[1], w * q.c[1], h * 0.6 * q.c[1], h * 0.45);
+        D2s o = drawn_boxed(mem, -w * q.c[1], -h * (q.c[1] > 0.9 ? 1. : q.c[1]), w * q.c[1], h * (q.c[1] > 0.9 ? 0.6 : 0.6 * q.c[1]), h * (q.c[1] > 0.9 ? 0.55 : 0.45));
         EACH(D2, p, o) PUSH(mem, r, d3(at.c[0] + p.c[0], at.c[1] + l * q.c[0], at.c[2] + p.c[1] - drop));
         PUSH(mem, in, r);
     }
@@ -59,7 +59,7 @@ void plane_fighter(Craft *whole_) {
     fly_skin(b, c, &k, (FlyPlates){.u = THE(Reals, 0.27, 0.36, 0.66, 0.86), .v = vs, .of = FLY_CHOSEN(fighter_skin), .marks = marks, .step = 0.10, .gap = 0.0026, .deep = 0.012, .shut = true, .seed = 5}, 0.016, 0.);
     // ---- the nose: six short pipes a side, a mouth under it, plates' fasteners
     size_t n = craft_sides(b, 26, 2);
-    shell_turned(craft_on(b, c, TRIM), (Stand){d3(0., -3.60, 0.), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)}, THE(D2s, {{0.325, -0.03}}, {{0.325, 0.012}}, {{0.05, 0.02}}), n);
+    shell_turned(craft_on(b, c, TRIM), FLY_BACK(d3(0., -3.60, 0.)), THE(D2s, {{0.325, -0.03}}, {{0.325, 0.012}}, {{0.05, 0.02}}), n);
     fly_propeller(b, "propeller", c, FLY_BACK(d3(0., -3.70, 0.)), 1.58, 4, FLY_METAL, d2(0.335, 0.66), SECOND);
     Craft *half = craft_half(b);
     for (size_t i = 0; i < 6; i++) {
@@ -225,7 +225,8 @@ void plane_biplane(Craft *whole_) {
     size_t nu = b->coarse > 1.5 ? 16 : 30, nv = b->coarse > 1.5 ? 18 : 40;
     fly_cloth(b, c, s, d2(top, v0), d2(h, v1), nu, nv, PAINT);
     fly_cloth(b, c, s, d2(h, v0), d2(2. * h - top, v1), nu, nv, PAINT);
-    shell_turned(craft_on(b, c, TRIM), (Stand){d3(0., -2.262, 0.), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)}, THE(D2s, {{0.324, -0.02}}, {{0.324, 0.}}, {{0., 0.004}}), 28);
+    shell_turned(craft_on(b, c, TRIM), FLY_BACK(d3(0., -2.262, 0.)), THE(D2s, {{0.324, -0.02}}, {{0.324, 0.}}, {{0., 0.004}}), 28);
+    fly_wall(b, c, &k, 4.15, 0.004, -0.01, (D2s){0}, PAINT);
     // ---- the engine
     radial(b, c, FLY_BACK(d3(0., -2.47, 0.)), 0.60, 9);
     fly_propeller(b, "propeller", c, FLY_BACK(d3(0., -2.92, 0.)), 1.28, 2, FLY_WOOD, d2(0., 0.), STEEL);
@@ -319,7 +320,7 @@ static void nacelle(Craft *half, const char *c, D3 at) {
     FlyBody n = fly_body(mem, THE(FlyRows, {-0.10, 0.36, 0.36, -0.38, 2., 2., 0.5}, {0.12, 0.42, 0.42, -0.50, 2., 2.2, 0.5}, {0.7, 0.52, 0.52, -0.66, 2.2, 2.4, 0.5}, {1.8, 0.56, 0.58, -0.68, 2.3, 2.6, 0.5}, {3.0, 0.54, 0.58, -0.60, 2.3, 2.6, 0.5},
         {4.4, 0.42, 0.46, -0.36, 2.2, 2.3, 0.5}, {5.5, 0.22, 0.30, -0.10, 2., 2., 0.5}, {6.1, 0.04, 0.16, 0.06, 2., 2., 0.5}));
     fly_skin(k, c, &n, (FlyPlates){.u = THE(Reals, 0.22, 0.5, 0.80), .v = fly_lines(mem, &n, THE(Reals, -0.10, 0.18, 1.2, 2.2, 3.3, 4.5, 5.95)), .of = FLY_CHOSEN(pod_skin), .step = 0.24, .gap = 0.0035, .deep = 0.014, .shut = true, .seed = 8}, 0.018, 0.);
-    shell_turned(craft_on(k, c, TRIM), (Stand){d3(0., -0.08, -0.01), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)}, THE(D2s, {{0.355, -0.03}}, {{0.355, 0.}}, {{0., 0.01}}), 28);
+    shell_turned(craft_on(k, c, TRIM), FLY_BACK(d3(0., -0.08, -0.01)), THE(D2s, {{0.355, -0.03}}, {{0.355, 0.}}, {{0., 0.01}}), 28);
     scoop(k, c, d3(0., 0.02, -0.52), 0.24, 0.12, 1.5, 0.03, PAINT);
     // Fire goes out at its side, louvres above.
     D2 q = fly_side(&n, 3.0, 0.05);
@@ -346,7 +347,7 @@ void plane_transport(Craft *whole_) {
     Outlines panes = {0}, all = {0}, doors = {0};
     FOR(D4, q, {{0.012, 0.115, -8.13, -7.60}}, {{0.130, 0.225, -8.10, -7.58}}, {{0.240, 0.318, -8.04, -7.46}}) PUSH(mem, panes, drawn_boxed(mem, q.c[0] * h, fly_along(&k, q.c[2]), q.c[1] * h, fly_along(&k, q.c[3]), 0.07));
     FOR(double, y, -4.5, -2.7, -0.9, 0.9, 2.7) { D2 q = fly_side(&k, y, 0.48); PUSH(mem, panes, drawn_disc(mem, q.c[0], q.c[1], 0.19, 24)); }
-    D2 d0 = fly_side(&k, -6.95, 0.72), d1 = fly_side(&k, -6.05, -1.02);
+    D2 d0 = fly_side(&k, -6.95, 0.72), d1 = fly_side(&k, -6.05, -0.92);
     D2s door = drawn_boxed(mem, d0.c[0], d0.c[1], d1.c[0], d1.c[1], 0.14);
     double w = 1.24, v0 = fly_along(&k, 5.25), v1 = fly_along(&k, 7.65), v2 = fly_along(&k, 9.55);
     D2s ramp = drawn_boxed(mem, h - w, v0, h + w, v1, 0.02), upper = drawn_boxed(mem, h - w, v1, h + w, v2, 0.02);
@@ -358,7 +359,7 @@ void plane_transport(Craft *whole_) {
     (void)doors;
     FlyMarks marks = {0};
     FOR(double, side, 1., -1.) marks = fly_number(mem, marks, d2(0.42 * h, fly_along(&k, 7.4)), 0.95, "57", side > 0., SECOND);
-    fly_skin(b, c, &k, (FlyPlates){.u = THE(Reals, 0.335, 0.555, 0.62, 0.755), .v = vs, .of = FLY_CHOSEN(transport_skin), .holes = all, .marks = marks, .step = 0.36, .gap = 0.0045, .deep = 0.02, .shut = true, .seed = 3}, 0.034, 0.05);
+    fly_skin(b, c, &k, (FlyPlates){.u = THE(Reals, 0.335, 0.665, 0.715, 0.757), .v = vs, .of = FLY_CHOSEN(transport_skin), .holes = all, .marks = marks, .step = 0.36, .gap = 0.0045, .deep = 0.02, .shut = true, .seed = 3}, 0.034, 0.05);
     EACH(D2s, o, panes) fly_glaze(b, c, &k, o, 0.03, true);
     D3 r0 = surf_at(s, d2(h + w * 0.96, v0)), r1 = surf_at(s, d2(h - w * 0.96, v0)), t0 = surf_at(s, d2(h - w * 0.96, v2)), t1 = surf_at(s, d2(h + w * 0.96, v2));
     fly_lid(b, "ramp", c, s, ramp, (Outlines){0}, r1, r0, 0., PAINT, false);
@@ -434,7 +435,11 @@ void plane_transport(Craft *whole_) {
     craft_pair(b, half);
     fly_throttle(b, "throttle", c, d3(0., -7.45, 0.02));
     shell_block(craft_on(b, c, CABIN), HERE, d3(-0.12, -7.7, -0.55), d3(0.12, -7.05, -0.06), 0.03);
-    shell_block(craft_on(b, c, CABIN), HERE, d3(-1.18, -8.1, -0.60), d3(1.18, -5.32, -0.55), 0.);
+    // The pilots sit half a metre up; one steps in beside that from the doors.
+    fly_floor(b, c, &k, -8.2, -7.02, -0.55, 0.10, 0.05, CABIN);
+    shell_block(craft_on(b, c, CABIN), HERE, d3(-0.80, -7.03, -1.05), d3(0.80, -5.32, -0.55), 0.01);
+    shell_block(craft_on(b, c, CABIN), HERE, d3(-1.14, -7.06, -1.05), d3(1.14, -7.00, -0.55), 0.);
+    fly_floor(b, c, &k, -7.05, -5.30, -1.03, 0.10, 0.05, STEEL);
     shell_block(craft_on(b, c, STEEL), HERE, d3(-1.34, -5.32, -1.08), d3(1.34, 4.7, -1.03), 0.);
     fly_wall(b, c, &k, -5.34, 0.09, 0.05, drawn_boxed(mem, -0.42, -1.02, 0.42, 0.95, 0.12), CABIN);
     for (size_t i = 0; i < 10; i++) FOR(double, x, -0.6, 0.6) shell_stud(craft_on(b, c, METAL), d3(x, -4.7 + (double)i, -1.03), d3(0., 0., 1.), 0.035, 8);
@@ -447,5 +452,5 @@ void plane_transport(Craft *whole_) {
     fly_leg(b, "front", c, &(FlyLeg){.top = d3(0., -6.80, -1.28), .axle = nose, .about = d3(1., 0., 0.), .r = 0.060, .w = {.r = 0.41, .wide = 0.19, .rim = 0.20, .tread = TREAD_ROAD, .kind = RIM_STEEL, .painted = true, .of = METAL}, .off = 0.17, .twin = true, .of = METAL});
     craft_point(b, "cargo", c, d3(0., 0.5, -1.03), d3(0., 0., 0.));
     craft_point(b, "ramp_foot", "ramp", surf_at(s, d2(h, v1)), d3(0., 0., 0.));
-    craft_put(whole_, b, stand_at(d3(0., 0., 2.59)), d3(1., 1., 1.));
+    fly_down(whole_, b, stand_at(d3(0., 0., 2.59)));
 }

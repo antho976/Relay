@@ -45,7 +45,7 @@ void copter_whole(Craft *whole_) {
     PUSH(mem, all, rear);
     FlyMarks marks = {0};
     FOR(double, side, 1., -1.) marks = fly_number(mem, marks, d2(0.52 * h, fly_along(&k, 1.85)), 0.62, "27", side > 0., SECOND);
-    fly_skin(b, c, &k, (FlyPlates){.u = THE(Reals, 0.300, 0.765), .v = fly_lines(mem, &k, THE(Reals, -3.40, -3.22, 1.12, 2.4, 3.3, 4.2, 5.2, 6.2, 7.1, 7.5, 8.3)), .of = FLY_CHOSEN(fly_paint), .holes = all, .marks = marks, .step = 0.13, .gap = 0.003, .deep = 0.014, .shut = true, .seed = 4}, 0.022, 0.03);
+    fly_skin(b, c, &k, (FlyPlates){.u = THE(Reals, 0.300, 0.815), .v = fly_lines(mem, &k, THE(Reals, -3.40, -3.22, 1.12, 2.4, 3.3, 4.2, 5.2, 6.2, 7.1, 7.5, 8.3)), .of = FLY_CHOSEN(fly_paint), .holes = all, .marks = marks, .step = 0.13, .gap = 0.003, .deep = 0.014, .shut = true, .seed = 4}, 0.022, 0.03);
     EACH(D2s, o, panes) fly_glaze(b, c, &k, o, 0.028, true);
     Craft *half = craft_half(b);
     // The front door swings on its front edge, the hind one slides back on a rail.
@@ -129,7 +129,7 @@ void copter_whole(Craft *whole_) {
     shell_block(craft_on(b, c, CABIN), HERE, d3(-0.13, -2.52, -0.90), d3(0.13, -1.45, -0.42), 0.03);
     fly_throttle(b, "throttle", c, d3(0., -1.75, -0.38));
     fly_wire(b, c, d3(0., 3.0, 0.86), d3(0., 3.35, 1.45), 0.006);
-    gear_bowl(b, c, stand_along(d3(0., -2.55, -1.045), d3(0., -0.6, -0.8), d3(1., 0., 0.)), 0.10, LAMP);
+    fly_headlamp(b, c, stand_along(d3(0., -2.55, -1.045), d3(0., -0.6, -0.8), d3(1., 0., 0.)), 0.10);
     fly_lamp(b, c, d3(0., 7.0, 0.655), d3(0., 0., 1.), 0.045, RED);
-    craft_put(whole_, b, stand_at(d3(0., 0., 1.72)), d3(1., 1., 1.));
+    fly_down(whole_, b, stand_at(d3(0., 0., 1.72)));
 }

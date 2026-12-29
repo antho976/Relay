@@ -112,6 +112,8 @@ void fly_throttle(Craft *b, const char *name, const char *parent, D3 at);
 void fly_belts(Craft *b, const char *bone, Stand f, Stuff of);
 
 // ---- small things
+/// One that lights the ground before it, in a case of its own.
+void fly_headlamp(Craft *b, const char *bone, Stand f, double r);
 void fly_lamp(Craft *b, const char *bone, D3 at, D3 out, double r, Stuff of);
 /// A bar like a wing's cut, so broad and thick, from a place to another; `way`: along the wind.
 void fly_strut(Craft *b, const char *bone, D3 a, D3 e, double wide, double thick, D3 way, Stuff of);
@@ -144,3 +146,15 @@ void copter_whole(Craft *b);
 void aloft_airship(Craft *b);
 void aloft_balloon(Craft *b);
 void drone_whole(Craft *b);
+
+// ---- what they do by themselves, what becomes of them
+RClipRecipes fly_moves(Mem *mem, const Craft *b, const char *kind, RSpan span);
+/// False: that is none of these kinds.
+bool fly_wreck(Craft *b, const char *kind, uint64_t seed);
+Fires fly_burnt(const char *kind);
+/// So many triangles, the last of its sailcloth, are the inside of a balloon seen through its mouth.
+enum { ALOFT_LINING = 48 * 18 * 2 };
+/// The rings and laths under an airship's cloth, which one sees only once that is torn.
+void aloft_ribs(Craft *whole_);
+/// Set down: its lowest point on the floor.
+void fly_down(Craft *whole_, const Craft *b, Stand f);

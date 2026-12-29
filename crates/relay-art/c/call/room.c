@@ -496,10 +496,11 @@ const char *const call_VEHICLE[8] = {"kind", "state", "color", "second", "seed",
 void call_vehicle(Bound *b, RVehicleSpec *out) {
     Star *s = b->s;
     #define TOLD(...) do { star_fail(s, __VA_ARGS__); return; } while (0)
-    static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000}};
+    static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000}, {"biplane", 100000}, {"fighter", 116000}, {"jet", 166000}, {"transport", 201000}, {"helicopter", 94000}, {"airship", 124000}, {"balloon", 109000}, {"drone", 18000}};
     // Every name there is, and whose it is.
-    static const char *const ALL[] = {"car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "motorcycle", "bike", "armoured", "armored", "carrier", "apc", "rowboat", "rowing boat", "ship", "sailing ship", "hovercraft", "spaceship", "starfighter"};
-    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8};
+    static const char *const ALL[] = {"car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "motorcycle", "bike", "armoured", "armored", "carrier", "apc", "rowboat", "rowing boat", "ship", "sailing ship", "hovercraft", "spaceship", "starfighter",
+        "biplane", "fighter", "warplane", "jet", "jet fighter", "fighter jet", "transport", "transport plane", "cargo plane", "helicopter", "chopper", "airship", "blimp", "zeppelin", "balloon", "hot air balloon", "drone", "quadcopter"};
+    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 12, 12, 13, 13, 14, 14, 14, 15, 15, 16, 16};
     static const char *const STATES[] = {"clean", "dirty", "wrecked"}; static const uint32_t IS[] = {VEHICLE_STATE_CLEAN, VEHICLE_STATE_DIRTY, VEHICLE_STATE_WRECKED};
     Text name = text(b, "kind", "car"); size_t at = SPOT_IN(name, ALL); RVehicleSpec v = {0}; const uint32_t top = 130000;
     if (BAD) return;

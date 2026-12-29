@@ -1,12 +1,19 @@
 // run: car pickup truck
 // run: motorbike armoured rowboat
 // run: ship hovercraft spaceship
+// run: biplane fighter jet transport
+// run: helicopter airship balloon drone
 // run: spoilt
 // run: shut car motorbike rowboat
 // run: shut pickup armoured
 // run: shut truck hovercraft
 // run: shut ship spaceship
+// run: shut biplane helicopter drone
+// run: shut fighter airship
+// run: shut jet balloon
+// run: shut transport
 // run: right car pickup truck motorbike armoured rowboat ship hovercraft spaceship
+// run: right biplane fighter jet transport helicopter airship balloon drone
 // Every vehicle by itself: drawn, wrecked, made into meshes, its clips and its paint, with a sum of all of it for the two compilers
 // to agree on; and what nobody ought to ask for. "shut": no back of anything is seen from round it, whole in every clip and wrecked,
 // for with one an export is refused. "right": what looked wrong once: rust on a clean one, wheels that sink into the road, that steer apart

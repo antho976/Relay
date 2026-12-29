@@ -75,7 +75,7 @@ void jet_whole(Craft *whole_) {
     // ---- wings
     FlyWing lex = fly_wing(mem, KEPT(mem, FlyCuts, {{{0.42, -4.35, 0.36}}, {{0.42, 3.3, 0.36}}, 0.022, 0.}, {{{0.78, -3.55, 0.36}}, {{0.78, 3.3, 0.36}}, 0.022, 0.}, {{{1.14, -2.1, 0.35}}, {{1.14, 3.3, 0.35}}, 0.026, 0.}, {{{1.42, -0.75, 0.34}}, {{1.42, 3.3, 0.34}}, 0.034, 0.}, {{{1.58, -0.12, 0.33}}, {{1.58, 3.3, 0.33}}, 0.042, 0.}));
     fly_wing_draw(half, c, &lex, &(FlyHow){.u = THE(Reals, 0., 0.55, fly_wing_long(&lex)), .v = THE(Reals, 0.02, 0.35, 0.66, 0.90), .of = FLY_CHOSEN(fly_paint), .nose = PAINT, .trail = PAINT, .tip = PAINT, .step = 0.2, .seed = 15});
-    FlyWing w = fly_wing(mem, KEPT(mem, FlyCuts, {{{1.60, -0.10, 0.33}}, {{1.60, 3.52, 0.33}}, 0.046, 0.004}, {{{5.35, 1.92, 0.17}}, {{5.35, 3.42, 0.17}}, 0.042, 0.004}));
+    FlyWing w = fly_wing(mem, KEPT(mem, FlyCuts, {{{1.572, -0.13, 0.33}}, {{1.572, 3.52, 0.33}}, 0.046, 0.004}, {{{5.35, 1.92, 0.17}}, {{5.35, 3.42, 0.17}}, 0.042, 0.004}));
     double l = fly_wing_long(&w);
     fly_wing_draw(half, c, &w, &(FlyHow){.u = THE(Reals, 0., 0.7, 1.5, 2.3, 3.05, 3.40, l), .v = THE(Reals, 0.04, 0.14, 0.45, 0.76), .of = FLY_CHOSEN(wing_skin), .up = fly_wing_rings(mem, &w, 1.9, 0.30, 0.26, SECOND, PLATE, SECOND), .down = {0},
         .flaps = THE(FlyFlaps, {"flap_l", 0.10, 1.75, PAINT}, {"aileron_l", 1.80, 3.55, PAINT}), .nose = PAINT, .trail = PAINT, .tip = PAINT, .round = 0.03, .step = 0.18, .seed = 16});
@@ -108,8 +108,8 @@ void jet_whole(Craft *whole_) {
     fly_strut(half, c, d3(0.0, -0.6, fly_ridge(&k, -0.6) - 0.02), d3(0.0, -0.45, fly_ridge(&k, -0.6) + 0.20), 0.16, 0.02, d3(0., 1., 0.), TRIM);
     craft_pair(b, half);
     fly_leg(b, "front", c, &(FlyLeg){.top = d3(0., -5.10, -0.30), .axle = d3(0.12, -4.92, -1.48), .about = d3(1., 0., 0.), .r = 0.046, .w = {.r = 0.27, .wide = 0.13, .rim = 0.145, .tread = TREAD_ROAD, .kind = RIM_STEEL, .painted = true, .of = PLATE}, .off = 0.12, .twin = true, .of = PLATE});
-    gear_bowl(b, "gear_front", stand_along(d3(0., -5.16, -0.86), d3(0., -1., 0.), d3(1., 0., 0.)), 0.07, LAMP);
+    fly_headlamp(b, "gear_front", stand_along(d3(0., -5.16, -0.86), d3(0., -1., 0.), d3(1., 0., 0.)), 0.07);
     craft_point(b, "pilot", c, d3(0., -3.84, 0.24), d3(0., 0., 0.));
     FOR(double, x, 0.555, -0.555) craft_point(b, x > 0. ? "flame_l" : "flame_r", x > 0. ? "nozzle_l" : "nozzle_r", d3(x, 7.2, -0.02), d3(0., 0., 180.));
-    craft_put(whole_, b, stand_at(d3(0., 0., 1.77)), d3(1., 1., 1.));
+    fly_down(whole_, b, stand_at(d3(0., 0., 1.77)));
 }

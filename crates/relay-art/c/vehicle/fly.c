@@ -131,7 +131,8 @@ void fly_skin(Craft *b, const char *bone, const FlyBody *k, FlyPlates p, double 
     size_t round = craft_sides(b, 28, 4);
     for (int end = 0; end < 2; end++) {
         double from = end ? LAST(said.v) : AT(said.v, 0), to = end ? wrap_high(&k->w) : 0.;
-        if (fabs(to - from) < 0.012) continue;
+        // Where most of it is left something else covers it.
+        if (fabs(to - from) < 0.012 || fabs(to - from) > 0.3 * wrap_high(&k->w)) continue;
         Rings r = {0};
         for (int j = 0; j <= 4; j++) {
             double v = end ? mix(from + 0.002, to, (double)j / 4.) : mix(to, from - 0.002, (double)j / 4.);
@@ -377,7 +378,7 @@ void fly_wing_draw(Craft *b, const char *bone, const FlyWing *w, const FlyHow *h
     if (how->cloth) between(craft_on(b, bone, how->trail), w, a + 0.004, e - 0.004, hinge - 0.05, hinge, 1, 0.97, 0., INFINITY);
     else {
         // Dark under the plates, further in where those have fewer points.
-        double thin = how->step > 0.3 ? 0.78 : 0.88;
+        double thin = 0.76;
         Shell *core = craft_on(b, bone, TRIM);
         if (well) {
             if (how->well[0] > a + 0.05) between(core, w, a + 0.004, how->well[0] - 0.03, nose * 0.8, hinge, n, thin, 0., INFINITY);
@@ -396,6 +397,8 @@ void fly_wing_draw(Craft *b, const char *bone, const FlyWing *w, const FlyHow *h
         D3 p = fly_wing_at(w, f.a, hinge + gap, 0.), q = fly_wing_at(w, f.e, hinge + gap, 0.);
         craft_bone(b, f.bone, bone, dlerp(p, q, 0.5), dunit(dsub(q, p)));
         between(craft_on(b, f.bone, f.of), w, f.a + 0.006, f.e - 0.006, hinge + gap + half * 0.8 / chord, 1., n / 2 + 1, 1., half * 0.8 / chord, step * 6.);
+        // What closes the wing before it, seen when it stands up.
+        if (!how->cloth) between(craft_on(b, bone, TRIM), w, f.a + 0.002, f.e - 0.002, hinge - 0.03 / chord, hinge - 0.001 / chord, 1, 0.985, 0., step * 6.);
         // Its hinges and the rod that pushes it.
         FOR(double, t, 0.18, 0.82) {
             double u = mix(f.a, f.e, t);
@@ -421,7 +424,7 @@ void fly_wing_draw(Craft *b, const char *bone, const FlyWing *w, const FlyHow *h
             }
             PUSH(mem, tip, r);
         }
-        shell_loft(craft_on(b, bone, how->tip), tip, true, false, true);
+        shell_loft(craft_on(b, bone, how->tip), tip, true, true, true);
     }
 }
 
@@ -516,4 +519,11 @@ static D3 laid_on(const void *of, D2 q) { const Laid *me = of; return surf_at(me
 void fly_cloth(Craft *b, const char *bone, Surf s, D2 from, D2 to, size_t nu, size_t nv, Stuff of) {
     Laid l = {s, from.c[0], from.c[1], to.c[0], to.c[1]};
     shell_grid(craft_on(b, bone, of), (Surf){laid_on, &l}, nu, nv, true);
+}
+
+void fly_down(Craft *whole_, const Craft *b, Stand f) {
+    double low = INFINITY;
+    EACH(PartAt, p, b->parts) EACH(Tri, t, p->s.t) for (int k = 0; k < 3; k++) low = least(low, stand_of(f, AT(p->s.p, t.v[k])).c[2]);
+    if (isfinite(low)) f.o.c[2] -= low;
+    fly_put(whole_, b, f);
 }

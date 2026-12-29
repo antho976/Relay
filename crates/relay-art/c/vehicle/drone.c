@@ -96,5 +96,5 @@ void drone_whole(Craft *whole_) {
     shell_turned(craft_on(b, "camera", TRIM), eye, THE(D2s, {{0.0076, 0.0028}}, {{0.0050, 0.0020}}, {{0., 0.0018}}), 20);
     shell_turned(craft_on(b, "camera", GLASS), eye, THE(D2s, {{0.0079, 0.0046}}, {{0.0050, 0.0062}}, {{0., 0.0070}}), 20);
     craft_point(b, "lens", "camera", dadd(eye.o, d3(0., -0.008, 0.)), d3(0., 0., 0.));
-    craft_put(whole_, b, stand_at(d3(0., 0., 0.0560)), d3(1., 1., 1.));
+    fly_down(whole_, b, stand_at(d3(0., 0., 0.0560)));
 }

@@ -2,13 +2,14 @@
 // src/vehicle/moves.rs.
 #include <float.h>
 #include "vehicle/coat.h"
+#include "vehicle/fly.h"
 
 typedef struct { Mem *mem; const Craft *craft; RClipRecipes out; RSpan span; } Clips;
 typedef struct { double t; D3 rot, at; } Rock;
 LIST(Rock, Rocks);
 
 /// A turn by degrees about a line, as turns about x, then y, then z.
-static D3 about(D3 a, double deg) {
+D3 vehicle_about(D3 a, double deg) {
     Stand f = stand_along(d3(0., 0., 0.), a, d3(0.31, 0.92, 0.23)), g = stand_turn(f, 2, deg);
     // The columns of what brings `f` to `g`.
     D3 m[3];
@@ -37,7 +38,7 @@ static void turn(Clips *k, const char *bone, D2s at, REase how) {
     const VehicleBone *b = bone_of(k, bone);
     if (!b) return;
     RKeyAts all = {0};
-    EACH(D2, p, at) PUSH(k->mem, all, ((RKeyAt){.t = p.c[0], .rot = {true, about(b->about, p.c[1])}, .ease = how}));
+    EACH(D2, p, at) PUSH(k->mem, all, ((RKeyAt){.t = p.c[0], .rot = {true, vehicle_about(b->about, p.c[1])}, .ease = how}));
     keys(k, bone, all);
 }
 /// The same on both sides: the right's hinge is the mirror image already, so that the same number opens it.
@@ -210,5 +211,5 @@ RClipRecipes vehicle_moves(Mem *mem, const Craft *b, const char *kind, RSpan spa
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     Clips k = {.mem = mem, .craft = b, .span = span};
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (craft_is(ALL[i].kind, kind)) ALL[i].of(&k);
-    return k.out;
+    return k.out.n ? k.out : fly_moves(mem, b, kind, span);
 }

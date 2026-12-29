@@ -123,7 +123,7 @@ void fly_nozzle(Craft *b, const char *p, const char *parent, Stand f, double r, 
     // Dark between them, from without too.
     shell_hoop(craft_on(b, p, TRIM), f, THE(D2s, {{r * 0.925, r * 0.10}}, {{r * 0.910, r * 0.55}}, {{r * 0.825, r * 1.10}}, {{r * 0.785, r * 1.28}}), n);
     shell_hoop(craft_on(b, p, TRIM), f, THE(D2s, {{r * 0.77, r * 1.28}}, {{r * 0.86, r * 0.58}}, {{r * 0.88, r * 0.08}}, {{r * 0.80, -r * 0.30}}), n);
-    shell_turned(craft_on(b, p, GLOW), f, THE(D2s, {{r * 0.80, -r * 0.31}}, {{r * 0.80, -r * 0.30}}, {{r * 0.5, -r * 0.20}}, {{0., -r * 0.16}}), n / 2);
+    shell_turned(craft_on(b, p, STEEL), f, THE(D2s, {{r * 0.80, -r * 0.31}}, {{r * 0.80, -r * 0.30}}, {{r * 0.5, -r * 0.20}}, {{0., -r * 0.16}}), n / 2);
     FOR(double, x, 0.34, 0.56, 0.74) shell_hoop(craft_on(b, p, STEEL), f, THE(D2s, {{r * (x - 0.022), -r * 0.10}}, {{r * x, -r * 0.14}}, {{r * (x + 0.022), -r * 0.10}}, {{r * x, -r * 0.03}}, {{r * (x - 0.022), -r * 0.10}}), n / 2);
     for (int i = 0; i < 6; i++) shell_rod(craft_on(b, p, STEEL), at_round(&k, TAU * i / 6., r * 0.10, -r * 0.09), at_round(&k, TAU * i / 6., r * 0.84, -r * 0.09), r * 0.014, 6);
     shell_turned(craft_on(b, p, STEEL), f, THE(D2s, {{r * 0.16, -r * 0.25}}, {{r * 0.17, -r * 0.05}}, {{r * 0.10, r * 0.18}}, {{0., r * 0.30}}), 16);
@@ -214,7 +214,7 @@ static D3 foot_at(const void *of, D2 at) {
     const Foot *me = of;
     double y = mix(me->a + 0.002, me->z - 0.002, (me->side > 0.) == (me->in == 0.) ? at.c[0] : 1. - at.c[0]);
     D3 p = surf_at(fly_on(me->s->k), d2(me->side * me->e, y)), q = bubble_at(me->s, d2(me->side * me->e, y));
-    D3 k = dlerp(d3(p.c[0], p.c[1], p.c[2] + 0.016), d3(q.c[0], q.c[1], q.c[2] - 0.004), at.c[1]);
+    D3 k = dlerp(d3(p.c[0], p.c[1], p.c[2] + 0.016), d3(q.c[0], q.c[1], q.c[2] + (me->in > 0. ? 0.014 : -0.002)), at.c[1]);
     return d3(k.c[0] - me->side * (0.003 + me->in), k.c[1], k.c[2]);
 }
 void fly_hood(Craft *b, const char *parent, const FlyBody *k, const FlyHood *h) {
@@ -246,11 +246,11 @@ void fly_hood(Craft *b, const char *parent, const FlyBody *k, const FlyHood *h) 
         }
     }
 }
-typedef struct { Mem *mem; const FlyBody *k; D2s o; } Rim2;
+typedef struct { Mem *mem; const FlyBody *k; D2s o; double half, mid, long_; } Rim2;
 static D3s rim_ring(const Rim2 *me, double in, double z) {
-    D2s l = in > 0. ? car_drawn_in(me->mem, fly_on(me->k), me->o, in) : me->o;
+    // Inward level with the ground: along a side that stands upright the skin would only lead up.
     D3s r = {0};
-    for (size_t i = 0; i < me->o.n; i++) PUSH(me->mem, r, dadd(surf_at(fly_on(me->k), AT(l, i < l.n ? i : l.n - 1)), d3(0., 0., z)));
+    EACH(D2, q, me->o) { D3 p = surf_at(fly_on(me->k), q); PUSH(me->mem, r, d3(p.c[0] * (1. - in / me->half), me->mid + (p.c[1] - me->mid) * (1. - in / me->long_), p.c[2] + z)); }
     return r;
 }
 void fly_tub(Craft *b, const char *bone, const FlyBody *k, D2s o, double floor_, Stuff edge, double thick) {
@@ -259,9 +259,11 @@ void fly_tub(Craft *b, const char *bone, const FlyBody *k, D2s o, double floor_,
     if (drawn_area(o) < 0.) o = drawn_reversed(mem, o);
     double t = thick, u = 0., front = 1e9, back = -1e9;
     EACH(D2, q, o) { D3 p = surf_at(fly_on(k), q); u = most(u, q.c[0]); front = least(front, p.c[1]); back = most(back, p.c[1]); }
-    Rim2 rim = {mem, k, o};
-    shell_loft(craft_on(b, bone, edge), THE(Rings, rim_ring(&rim, 0., -t * 0.6), rim_ring(&rim, 0., t * 0.7), rim_ring(&rim, t * 0.3, t), rim_ring(&rim, t * 0.8, t), rim_ring(&rim, t * 1.1, t * 0.7), rim_ring(&rim, t * 1.3, -0.05)), true, false, false);
-    D3s top = rim_ring(&rim, t * 1.3, -0.05), low = {0};
+    double half = 0.;
+    EACH(D2, q, o) half = most(half, surf_at(fly_on(k), q).c[0]);
+    Rim2 rim = {mem, k, o, half, (front + back) / 2., (back - front) / 2.};
+    shell_loft(craft_on(b, bone, edge), THE(Rings, rim_ring(&rim, 0., -t * 2.2), rim_ring(&rim, 0., t * 0.7), rim_ring(&rim, t * 0.3, t), rim_ring(&rim, t * 0.8, t), rim_ring(&rim, t * 1.1, t * 0.7), rim_ring(&rim, t * 2., -0.05)), true, false, false);
+    D3s top = rim_ring(&rim, t * 2., -0.05), low = {0};
     double mid = (front + back) / 2.;
     EACH(D3, p, top) PUSH(mem, low, d3(p.c[0] * 0.90, mix(p.c[1], mid, 0.06), floor_));
     shell_loft(craft_on(b, bone, CABIN), THE(Rings, top, low), true, false, true);
@@ -324,4 +326,9 @@ void fly_pedals(Craft *b, const char *bone, D3 at) {
         shell_rod(craft_on(b, bone, STEEL), dadd(at, d3(x, -0.20, 0.02)), dadd(at, d3(x, 0., 0.06)), 0.010, 8);
         shell_block(craft_on(b, bone, STEEL), stand_turn(stand_at(dadd(at, d3(x, -0.02, 0.09))), 0, 60.), d3(-0.045, -0.06, 0.), d3(0.045, 0.06, 0.012), 0.004);
     }
+}
+
+void fly_headlamp(Craft *b, const char *bone, Stand f, double r) {
+    gear_bowl(b, bone, f, r, LAMP);
+    shell_turned(craft_on(b, bone, METAL), f, THE(D2s, {{0., -r * 1.02}}, {{r * 0.34, -r * 0.98}}, {{r * 0.70, -r * 0.72}}, {{r * 0.96, -r * 0.30}}, {{r * 1.05, -r * 0.05}}, {{r * 1.04, 0.}}, {{r * 1.0, 0.}}), craft_sides(b, 20, 4));
 }
