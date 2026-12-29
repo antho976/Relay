@@ -398,6 +398,38 @@ static int hangs(void) {
         const double z = AT(out.pattern.at, AT(AT(out.pattern.lines, i).v, k)).c[2];
         foot[0] = least(foot[0], z); foot[1] = most(foot[1], z);
     }
+    // Five buttons down a shut coat with its hood up: down all of its front, not on the hood's own point under the chin.
+    w = wear_of(m, "coat");
+    w.open.is = false; w.vee = false; w.hood = true;
+    cut = (RCut){.is = CUT_WEAR, .wear = &w};
+    fall = fall_of(cut, 0.03);
+    Figure headed = f;
+    const size_t head = rig_joint(&f, "head");
+    const Pose stands = rig_stands(m, &f);
+    const V3 crown = AT(stands, head).t;
+    V3s all_ = COPY_OF(m, f.mesh.at);
+    Tris faces = {0};
+    headed.skin = COPY_OF(m, f.skin);
+    for (size_t c = 0; c < f.mesh.corners.n; c += 3) PUSH(m, faces, ((Tri){{f.mesh.corners.p[c], f.mesh.corners.p[c + 1], f.mesh.corners.p[c + 2]}}));
+    for (uint32_t i = 0; i < 3; i++) for (uint32_t k = 0; k < 16; k++) {
+        const float t = (float)k * 0.3926991f, r = i == 1 ? 0.09f : 0.05f;
+        const uint32_t from_ = (uint32_t)all_.n, on = k < 15 ? from_ + 1 : from_ - 15;
+        PUSH(m, all_, add(crown, v3(r * cosf(t), r * sinf(t) - 0.02f, 0.1f * (float)i)));
+        PUSH(m, headed.skin, rig_whole(head));
+        if (i < 2) { PUSH(m, faces, ((Tri){{from_, on, on + 16}})); PUSH(m, faces, ((Tri){{from_, on + 16, from_ + 16}})); }
+        else if (k > 1) PUSH(m, faces, ((Tri){{from_ - k, from_ - 1, from_}}));
+    }
+    headed.mesh = mesh_of_tris(m, all_, faces);
+    o = (ClothFalls){.f = &fall, .on = &headed.mesh, .worn = &worn, .body = &headed, .whole = &headed.mesh, .ask = o.ask};
+    RExtra five = {.is = EXTRA_BUTTONS, .buttons = {5, 0.0075}};
+    const RCloth coat = {.fall = fall, .t = 0.0012, .hem = 0.01, .extra = &five};
+    const Why shut = cloth_fallen(m, &o, &out);
+    const ClothMake a = {.c = &coat, .p = &out.pattern, .body = &headed, .strap = no_strap, .threads = 2};
+    Mesh on_front = {0};
+    const Why none = shut ? shut : cloth_made(m, &a, &on_front);
+    float span[2] = {1e9f, -1e9f};
+    for (size_t v = 0; v < on_front.at.n; v++) { span[0] = leastf(span[0], on_front.at.p[v].c[2]); span[1] = mostf(span[1], on_front.at.p[v].c[2]); }
+    if (none || !(span[1] - span[0] > 0.3f)) { printf("five buttons on a hooded coat go down %.3f m of it: %s\n", (double)(span[1] - span[0]), none ? none : "all on one spot"); bad = 1; }
     printf("a cloak's foot hangs from %.3f to %.3f; ", foot[0], foot[1]);
     printf("a hem asked for at %.3f at %.3f\n", want, low);
     mem_close(&mem);

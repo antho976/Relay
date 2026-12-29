@@ -431,8 +431,10 @@ Why trim_front(const TrimSheet *s, TrimFront *out) {
     Spots hits = {0};
     for (int i = 1; i < 12; i++) { Spot h; if (trim_hit(s, v3(x, top->c[1] - 1.f, top->c[2] - 0.04f * (float)i), v3(0.f, 1.f, 0.f), &h)) PUSH(s->m, hits, h); }
     if (!hits.n) return NONE;
-    TrimFront f = {AT(s->piece, AT(hits, 0).tri), -0.f, {MOSTF, -MOSTF}};
-    size_t of = 0;
+    // The piece most of them are on: of a coat with a hood the first is the hood's own, under the chin.
+    size_t of = 0, most_ = 0, best = 0;
+    for (size_t i = 0; i < hits.n; i++) { size_t n = 0; for (size_t k = 0; k < hits.n; k++) n += AT(s->piece, hits.p[k].tri) == AT(s->piece, hits.p[i].tri); if (n > most_) { most_ = n; best = i; } }
+    TrimFront f = {AT(s->piece, AT(hits, best).tri), -0.f, {MOSTF, -MOSTF}};
     for (size_t i = 0; i < hits.n; i++) if (AT(s->piece, AT(hits, i).tri) == f.piece) { f.u0 += AT(hits, i).uv.c[0]; of++; }
     f.u0 /= (float)of;
     for (size_t t = 0; t < s->tris.n; t++) if (AT(s->piece, t) == f.piece) for (size_t k = 0; k < 3; k++) {
