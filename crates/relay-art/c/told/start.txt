@@ -31,4 +31,3 @@ A beast: f.beast("wolf") in place of human() and clothes; tex.body(f) paints its
 What costs first-timers a round: metres everywhere (a lock of hair is .01, not 1); clothes in the order they are put on; a cape
 or a sash hangs with f.add(.., swing=True), a skirt by itself; f.gloves(..) before f.grip(..); a face or a hand is judged
 close, camera={"on": "head", "near": .2}; texture size 1024 while you work, 4096 at the end.
-check before export, which writes nothing while a check fails: each finding ends in the word to write.

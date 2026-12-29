@@ -141,7 +141,7 @@ static int run(Mem *m, Args a) {
         return 1;
     }
     if (!strcmp(cmd, "mcp")) return mcp_serve(root);
-    if (!strcmp(cmd, "spec")) { req = op(m, "spec"); say(m, req, "topic", n ? rest[0] : ""); }
+    if (!strcmp(cmd, "spec")) { req = op(m, "spec"); const char *all = n ? rest[0] : ""; for (size_t i = 1; i < n; i++) all = jot_fmt(m, "%s %s", all, rest[i]); say(m, req, "topic", all); }
     else if (!strcmp(cmd, "stats")) req = op(m, "stats");
     else if (!strcmp(cmd, "stop")) {
         req = more(m, rest, n);

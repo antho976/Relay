@@ -1,4 +1,4 @@
-Judging work before it is called done. With a reference picture the loop is:
+Judging work before it is called done. With a reference picture:
   art_brief (what it must be) -> build -> art_match (what is not like the picture) -> mend the first two or three -> art_match again
   (it says what got better or worse) -> art_review (all that a player would see wrong) -> art_brief met={..} -> art_export.
 Without one: art_brief, build, art_review. After any later edit: art_snap says what else moved.
@@ -10,7 +10,7 @@ art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path
             the move that mends it: "2. right, a tip, photo [814, 780], model [0, -0.034, 0.152]: lies 4.1 mm too low; move by [0, 0, 4.1] mm";
             or missing, too much, a gap to close. The numbers are on the picture: photo, yours, both (red missing, blue too much; of several photos yours and both)
   score     of 100. outline says nothing of the face; inside: how many of the photo's lines within the outline (edges, creases, eyes) yours has where they lie.
-            Never near 100: the best makers' came to 55 (smooth bronze) and 36 (scaly, worn), poor ones to 40 and 15; so watch it rise
+            Never near 100: the best came to 55 (smooth bronze) and 36 (scaly, worn), poor ones to 40 and 15
   inside    A, B, C: the places in the picture close up, the photo beside yours as clay, the head or face first, then where the lines are least alike, with that
             number. LOOK: a wrong skull, eye or edge is plain there
   photos    each one's camera, how far off the outline is (on the whole, at most) and its inside, and what that `was` last time
@@ -41,7 +41,7 @@ art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)
 art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behind the head", "gold trim on the robe"],
           "size": [w, d, h], "tris": 60000, "clips": ["Walk"], "score": {"inside": 45, "outline": 85}})   kept in art.brief.json, in git
   met={"halo": {"part": "halo"}}     a proof that is there and can be seen: part, material, bone, clip, or region (of the match: colour 60, detail 50)
-  drop={"gold trim": "the owner wants plain cloth, said on Monday"}    stays listed. art_brief(path): how it stands.
+  drop={"gold trim": "the owner wants plain cloth"}    stays listed. art_brief(path): how it stands.
   art_export writes nothing while the brief is unmet, as with a failing check; accept=[{"check": "brief", "of": "SK_X", "why": ..}] is said in your report.
 art_snap(path, meant=["SM_Door"])     keeps what the recipe makes and says what changed since the last time; not_meant marks what you
   did not name. against="HEAD" | a label | an id; keep=false only looks. art_diff(a="art/x.star", b="HEAD" | "snap") is the look alone.
@@ -58,5 +58,4 @@ halo = solid.cyl(.2, .012, rot=(90, 0, 0)).cut(solid.cyl(.17, .1, rot=(90, 0, 0)
 f.add(halo, "Gold", at="head+0,.13,.12", bone="head")
 f.done()
 ```
-then art_brief("art/guard.star", "SK_Guard", set={"must": ["halo behind the head"]}); art_review;
-art_brief("art/guard.star", met={"halo": {"part": "halo"}}); art_export.
+then art_brief("art/guard.star", "SK_Guard", set={"must": ["halo behind the head"]}); art_review; met=; art_export.

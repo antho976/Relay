@@ -20,8 +20,8 @@ Rooms are of pieces that snap to a grid; inside measures are whole metres, walls
     of= timber stone plaster panelled brick tile panel (scifi)  hole= which door or window it is cut for
   room.door(style, kind)  plank bars flush glazed slide  room.window(style, kind)  leaded barred casement sash slit
     put where their wall is, same yaw and length=2; the leaf, sash or casement is a part of its own
-  room.floor(style, size=(2, 2), of=)  planks flagstone tile concrete deck  room.ceiling(style, size, of=)  beams stone plaster tile deck, at z=height
-  room.corner(style, height=3, of=)  fills the corner outside. Yaw 0 is the north wall, -90 east (put at its north end), 180 south, 90 west.
+  room.floor(style, size=(2, 2), of=)  planks flagstone tile concrete deck  room.ceiling(style, size, of=)  beams stone plaster tile deck, at z=height; both from their corner to +x +y
+  room.corner(style, height=3, of=)  fills the corner outside, at yaw 0 the north-east one. A wall's yaw: 0 north, -90 east (put at its north end), 180 south, 90 west.
 room.whole(kind, size=(8, 6), seed=1)  "tavern" "bedroom" "cell" "laboratory" "office": all of it, furnished, lit, in the level, with three
   renders: <Kind>, and two closer. size: even metres to 16. name= another name, pictures=1024 smaller textures, detail=.
 ```

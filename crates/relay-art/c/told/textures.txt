@@ -12,12 +12,12 @@ a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ..)  before .
   sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those get a material and pictures of their own,
   M_<Asset>_Head: a face sharper than the body. One more draw each.
 
-Ready, and good as they are: start here.
+Ready: start here.
 tex.like(name, kind, color="#8a6b4f" or "brown", wear=.4, dirt=.4, age=.4, moss, damp=0, rust, heat=0, snow, rough=.5, scale=1, seed=1, weave, boards)
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth webbing silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone (stone) sandstone granite marble slate concrete plaster brick earth skin hair  paper glass bread lava blood
   bark leaf grass moss snow crystal rope land: art_spec("generators")
-  wool linen cotton denim canvas felt velvet knit suede chrome silver tin terracotta shingle asphalt cork soil too: the same words
+  wool linen cotton denim canvas felt velvet knit suede chrome silver aluminium titanium tin lead terracotta shingle asphalt cork soil too: the same words
   in material(like=), fabric=, grain= and weave=
   Kinds: wood oak|pine|walnut|ash|mahogany|weathered; steel polished|plate (hammered)|brushed|black|blued|browned|parkerized (a gun's: a thin dark
   skin that rubs through); bark oak|birch|pine|palm|dead; leaf summer|spring|autumn|dry|needle|willow; weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet.
@@ -66,8 +66,8 @@ Fields (numbers over the surface; + - * tex.min tex.max join them):
   outside that box  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011) its thread
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep): 1 inside a disc square diamond triangle hexagon star gear cross shield
-    heart arrow chevron bolt, or your own outline; dir: the way it looks; ring: only a rim so wide; soft: its edge; deep: how far from `at` it reaches
-  .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n)  .invert() 1 - it  .clamp(a, b)
+    heart arrow chevron bolt, or your own outline; dir: the way it looks; in metres size (its whole width), ring (only a rim so wide), soft (its edge), deep (how far from `at` it reaches)
+  .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n) (below 0 is 0: square by f * f)  .invert() 1 - it  .clamp(a, b)
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5): layers for a sewn seam. Points 2 to 5 cm apart.
 tex.tile("T_Brick", material, size=1024, metres=1, out, green): a picture that repeats; patterns are fitted to meet themselves.
 

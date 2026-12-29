@@ -5,7 +5,7 @@ Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32) along z  .ball(r o
   solid.file("art/in/rock.glb", only="Stone")  a .glb, .fbx or numpy's .npz in the worktree, or the faces of one material of it, as it lies
     under 20000 triangles, or no more than done(tris=) or the budget: bare, as it is. Over that: a sculpt. Its holes and three-faced edges are mended and told with
     their places, it is thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), its form goes into the normal picture and AO, and its own colours or pictures on it unless texture()
-    paints its mat; no texture(high=) needed. np.savez(p, v=(n,3) metres Z up, f=(m,3), c=(n,3) 0..1 or uint8 as seen on a screen). done(full=True) keeps all
+    paints its mat; no texture(high=) needed. In np.savez c is 0..1 or uint8, as seen on a screen. done(full=True) keeps all
     turned upright, sized, its look recoloured: solid.adopt, art_spec("adopt")
 Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  out of it, one body with it, only what both hold
   .add(b, ..)  beside it, no cut where they meet: beads, links; quick for dozens

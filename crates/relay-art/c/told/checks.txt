@@ -29,7 +29,6 @@ A model file (.glb, .gltf): art_check says what it is and each finding's places 
 more=["hole"] every place. Parts by name: art_query, asset "all" for the whole.
 Errors stop art_export: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
 One to leave as it is: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
-of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
+of: the model, clip, garment or bone, when that check fails in several places.
 Bodies, from ten sides, standing and in each clip: torn (skin or cloth in shards, a web between legs, a hole, an open seam, weights on
 the other limb), shows (what is under a garment or plate), loose (a piece or a strap's end in the air). An error is what one sees at two metres; the message has the place, the second and the side.
-Textures: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss.
