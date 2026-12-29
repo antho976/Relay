@@ -15,6 +15,7 @@
 //                        there and cannot be opened is not taken for none; a file's stuffs are counted as its model has them
 //   test starts <n>      n daemons started at once, again and again: one serves, and the end of one takes nobody else's socket away
 //   test rests 1         what is held for the next call is given back, and the next has the same from the shelf
+//   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
 //   test asks ..         what the daemon starts for each
 // run: calls 350
@@ -30,6 +31,7 @@
 // run: tiles 4
 // run: adopts 1
 // run: clay 2
+// run: kits 3
 // run: lean 1
 // run: alone 4
 // run: starts 16
@@ -1101,6 +1103,40 @@ static void lean(void) {
     mem_close(&m);
 }
 
+static void kits(unsigned threads) {
+    #define SET_ "k = world.pieces(\"Hab\", \"station\", texel=256, pieces=\"used\")\n"
+    static const char *const RECIPE[3] = {
+        SET_ "g = Asset(\"SM_Hab_Locker\")\ng.add(k.shape(\"Wall\"))\ng.box((.5, .3, .9), at=(2, -.2, 1.5), mat=\"HabSteel\")\ng.socket(\"Lamp\", (2, -.4, 2), rot=(0, 0, 90))\ng.done()\nk.own(\"Locker\", g)\nk.build([\"##\"], own={\"Locker\": [(0, 0, \"s\")]})\n",
+        SET_ "g = Asset(\"SM_Hab_Slab\")\ng.box((3.9, .44, 4), at=(1.95, .22, 2), mat=\"HabHull\")\ng.done()\nk.own(\"Slab\", g, like=\"Wall\")\nk.build([\"##\"], own={\"Slab\": [(0, 0, \"s\")]})\n",
+        "a = Asset(\"SM_Box\")\na.box((1, 1, 1), mat=\"Steel\")\na.done()\n"};
+    static const struct { int recipe; const char *ask, *has, *hasnt; } OF[] = {
+        {0, "\"op\":\"query\",\"q\":{\"kit\":\"Hab\"}", "\"ok\":true", "\"wrong\""}, {1, "\"op\":\"query\",\"q\":{\"kit\":true}", "Slab", "\"placed\":{\"ok\":true"},
+        {0, "\"op\":\"query\",\"q\":{\"kit\":\"Hub\"}", "is the name of one of its sets: Hab", NULL}, {2, "\"op\":\"query\",\"q\":{\"kit\":\"Hab\"}", "makes no set of pieces", NULL},
+        {0, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {2, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {0, "\"op\":\"export\",\"dir\":\"game\",\"assets\":[\"SM_Hab_Door\"]", "\"ok\":false", NULL}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    for (int i = 0; i < 3; i++) put(jot_fmt(&m, "%s/kit%d.star", root, i), RECIPE[i], strlen(RECIPE[i]));
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 64 << 20});
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        JsonWrong w;
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"recipe\":\"kit%d.star\",\"root\":\"%s\"}", OF[i].ask, OF[i].recipe, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!strstr(said, OF[i].has) || (OF[i].hasnt && strstr(said, OF[i].hasnt))) SAY("%s of kit%d: %s\n", OF[i].ask, OF[i].recipe, said);
+    }
+    service_close(v);
+    // The box came into the same folder later: the set is still told there, with one's own piece and the grid.
+    Bytes b = {0}; Wrong bad; JsonWrong w;
+    if (!file_load(&m, jot_fmt(&m, "%s/game/manifest.json", root), 1 << 28, &b, &bad)) SAY("no manifest: %s\n", bad.why);
+    const Tree *t = jot_read(&m, (Text){(const char *)b.p, b.n}, &w), *all = t ? jot_get(t, "kits") : NULL;
+    if (!all || all->kind != JSON_LIST || all->n != 1 || !jot_is(jot_get(all->p[0].is, "kit"), "Hab") || jot_get(all->p[0].is, "pieces")->n < 8) SAY("the manifest does not tell the set: %.*s\n", (int)b.n, (const char *)b.p);
+    const char *text = jot_fmt(&m, "%.*s", (int)b.n, (const char *)b.p);
+    if (!strstr(text, "SM_Hab_Locker") || !strstr(text, "SM_Box") || !strstr(text, "CornerRight")) SAY("the manifest has forgotten some: %s\n", text);
+    walk(dir, true);
+    mem_close(&m);
+    puts("kits: told whether they fit, and in the manifest");
+}
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
@@ -1116,6 +1152,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "kits")) kits((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "lean")) lean();

@@ -201,12 +201,16 @@ static Bytes model(Mem *m, uint32_t side, GlbLook look) {
     static const float box[4][3] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     static const uint32_t sides[12] = {0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2};
     GlbMesh hull = {.at = box, .corner = sides, .many = 4, .n = 12};
-    GlbAsk ask = {.name = "SM_Sheet", .mats = mats, .n_mats = 3, .collision = &hull, .n_collision = 1, .maps = maps, .n_maps = 2, .mesh = {
+    static const GlbSocket SOCKETS[2] = {{"Lamp", {1.f, 2.f, 3.f}, {0.f, 0.f, 0.f, 1.f}}, {"a \"b\"", {0.f, -0.5f, 0.f}, {0.f, 0.f, 0.6f, 0.8f}}};
+    GlbAsk ask = {.sockets = SOCKETS, .n_sockets = 2, .name = "SM_Sheet", .mats = mats, .n_mats = 3, .collision = &hull, .n_collision = 1, .maps = maps, .n_maps = 2, .mesh = {
         .at = (const float (*)[3])(const void *)at.p, .corner = corner.p, .many = at.n / 3, .n = corner.n, .normal = (const float (*)[3])(const void *)normal.p, .uv = (const float (*)[2])(const void *)uv.p,
         .uv2 = (const float (*)[2])(const void *)uv.p, .tangent = (const float (*)[3])(const void *)tangent.p, .tangent_w = sign.p, .color = (const uint8_t (*)[4])(const void *)color.p, .mat = mat.p, .part = part.p}};
     Bytes out = {0};
     Wrong w;
     CHECK(glb_write(m, &ask, look, &out, &w));
+    // Y is up in a file; a picture has no use for what is empty.
+    static const char LAMP[] = "{\"name\":\"SOCKET_Lamp\",\"translation\":[1.0,3.0,-2.0]";
+    CHECK((memmem(out.p, out.n, LAMP, sizeof LAMP - 1) != NULL) == (look == GLB_GAME));
     return out;
 }
 
