@@ -270,6 +270,8 @@ static void looks(void) {
         {"look(kind=\"toons\")", "a = Asset(\"SM_A\")\n", NULL, "[look] of art.toml: there is no look \"toons\"; did you mean \"toon\"?"},
         {"look(kind=\"toon\", width=2)", "a = Asset(\"SM_A\")\n", NULL, "[look] of art.toml: "},
         {"", "a = Asset(\"SM_A\")\nlook(\"toon\")\n", NULL, "before the first Asset()"},
+        {"", "look(\"toon\")\nfolk.crowd(\"Few\", 2)\n", NULL, "does not go over a crowd yet: folk.crowd(\"Few\")"},
+        {"", "look(\"toon\", leave=[\"Few\"])\nfolk.crowd(\"Few\", 2)\n", NULL, NULL},
         {"", "look(\"toon\")\nlook(\"clay\")\n", NULL, "look() was said already"},
         {"", "look(\"paper\", cell=.1)\n", NULL, "`cell` is of"},
         {"", "look(\"lowpoly\", palette=\"autum\")\n", NULL, "did you mean \"autumn\"?"},

@@ -216,7 +216,7 @@ static void mop_under(Mem *m, const Round *of, int k, uint32_t T, FolkThin *o) {
 static bool under_foot(const Figure *is, size_t t) { const uint32_t *v = SPAN(is->mesh.corners, 3 * t, 3); return unit(face_way(&is->mesh, t)).c[2] < -0.7f && mostf(mostf(AT(is->mesh.at, v[0]).c[2], AT(is->mesh.at, v[1]).c[2]), AT(is->mesh.at, v[2]).c[2]) < 0.06f; }
 static bool piece_in(Mem *m, FolkAsk *ask, struct FolkMade *f, const FolkPiece *p, FolkMakePiece *out, const char **why) {
     FigAll all; Figure own, only; Flags part = {0}, keep = {0}; const char *bad = NULL; const bool hair = p->is == FOLK_HAIR, skin = p->is == FOLK_SKIN; const FigMap *map = NULL;
-    RFigureRecipe r = *p->on; RFinish done = *r.done; const uint32_t T = f->said->tris;
+    RFigureRecipe r = *p->on; RFinish done = *r.done; r.look = NULL; const uint32_t T = f->said->tris;
     // Strips are made fewer by who made them: thinned as cloth is they would be holes.
     if (hair) { done.lods = (Reals){0}; PUSH(m, done.lods, 0.42); r.done = &done; }
     if (!ask->piece(ask->of, m, &r, true, &all, &bad)) { *why = rig_words(m, "folk.piece() \"%s\": %s", fig_word(m, p->name), bad); return false; }
