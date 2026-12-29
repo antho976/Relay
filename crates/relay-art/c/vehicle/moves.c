@@ -1,5 +1,6 @@
 // What a vehicle does by itself: ready clips that turn its wheels, open what opens, steer, row, brace the yards. The C of
 // src/vehicle/moves.rs.
+#include <float.h>
 #include "vehicle/coat.h"
 
 typedef struct { Mem *mem; const Craft *craft; RClipRecipes out; RSpan span; } Clips;
@@ -69,25 +70,37 @@ static void rock(Clips *k, const char *bone, Rocks at) {
 }
 static bool begins(const char *s, const char *with) { return !strncmp(s, with, strlen(with)); }
 
+/// The wheels that steer, so that all of them go round one middle, which lies in line with the hindmost axle: the inner one turns further.
+static void steers(Clips *k, D2s at) {
+    double back = -DBL_MAX, front = DBL_MAX;
+    EACH(VehicleBone, b, k->craft->bones) if (begins(b.name, "hub_")) { back = most(back, b.at.c[1]); front = least(front, b.at.c[1]); }
+    EACH(VehicleBone, b, k->craft->bones) if (begins(b.name, "hub_front") || begins(b.name, "hub_middle")) {
+        D2s own_ = AGAIN(k->mem, at);
+        for (size_t i = 0; i < own_.n; i++) {
+            double t = tan(radians(AT(at, i).c[1]));
+            AT(own_, i).c[1] = degrees(atan((back - b.at.c[1]) * t / (back - front - b.at.c[0] * t)));
+        }
+        plain(k, b.name, 2, 1., own_);
+    }
+}
 static void rolls(Clips *k, double body) {
     clip(k, "drive", 2., true);
     EACH(VehicleBone, b, k->craft->bones) if (begins(b.name, "wheel_")) spin(k, b.name, 2., 3.);
     // Each wheel goes over its own bumps, and the body answers late and less.
     size_t i = 0;
     EACH(VehicleBone, b, k->craft->bones) if (begins(b.name, "hub_")) {
-        double a = (double)(i++ * 7 % 5) * 0.21, w = 0.016 * body;
+        double a = (double)(i++ * 7 % 5) * 0.21, w = 0.014 * body;
         D4s at = {0};
-        for (int j = 0; j <= 10; j++) { double t = (double)j / 5.; PUSH(k->mem, at, ((D4){{t, 0., 0., w * sin((t + a) * TAU) * 0.6 + w * 0.4 * sin((t * 2. + a * 3.) * TAU)}})); }
+        for (int j = 0; j <= 10; j++) { double t = (double)j / 5.; PUSH(k->mem, at, ((D4){{t, 0., 0., w * 0.6 * power(sin((t + a) * PI), 2) + w * 0.4 * power(sin((t * 2. + a * 3.) * PI), 2)}})); }   // up only: under it is the road
         shift(k, b.name, at);
     }
     rock(k, "chassis", THE(Rocks, {0., {{0., 0., 0.}}, {{0., 0., 0.}}}, {0.5, {{0.25 * body, 0.35 * body, 0.}}, {{0., 0., 0.006 * body}}}, {1., {{-0.15 * body, 0.1, 0.}}, {{0., 0., -0.004 * body}}},
         {1.5, {{0.1, -0.35 * body, 0.}}, {{0., 0., 0.005 * body}}}, {2., {{0., 0., 0.}}, {{0., 0., 0.}}}));
     clip(k, "steer", 3., true);
     D2s steer = THE(D2s, {{0., 0.}}, {{0.7, 30.}}, {{1.0, 30.}}, {{2.1, -30.}}, {{2.4, -30.}}, {{3., 0.}});
-    D2s less = AGAIN(k->mem, steer), wheel = AGAIN(k->mem, steer);
-    for (size_t j = 0; j < steer.n; j++) { AT(less, j).c[1] = AT(steer, j).c[1] * 0.55; AT(wheel, j).c[1] = -AT(steer, j).c[1] * 9.; }
-    both(k, "hub_front", steer, EASE_SMOOTH);
-    if (bone_of(k, "hub_middle_l")) both(k, "hub_middle", less, EASE_SMOOTH);
+    D2s wheel = AGAIN(k->mem, steer);
+    for (size_t j = 0; j < steer.n; j++) AT(wheel, j).c[1] = -AT(steer, j).c[1] * 9.;
+    steers(k, steer);
     turn(k, "steering", wheel, EASE_SMOOTH);
 }
 typedef struct { const char *bone; double deg; } Opened;

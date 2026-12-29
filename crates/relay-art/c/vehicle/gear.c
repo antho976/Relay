@@ -161,8 +161,14 @@ static D2s rim_hole(const RimHole *me, size_t i) {
     return o;
 }
 
-typedef struct { Stand f; const RimZ *z; } RimS;
-static D3 rim_s(const void *of, D2 q) { const RimS *me = of; return stand_of(me->f, d3(q.c[0], q.c[1], rim_z(me->z, hypot(q.c[0], q.c[1])))); }
+/// Its disc unrolled: how far round it, the other way about, at `at` from its middle; how far out, drawn longer, for there it bends most.
+#define RIM_LONG 2.
+typedef struct { Stand f; const RimZ *z; double at; } RimS;
+static D3 rim_s(const void *of, D2 q) {
+    const RimS *me = of;
+    double a = -q.c[0] / me->at, out = q.c[1] / RIM_LONG;
+    return stand_of(me->f, d3(out * cos(a), out * sin(a), rim_z(me->z, out)));
+}
 
 /// The wheel alone, about a frame's z.
 static void rim(Craft *b, const char *bone, Stand f, Wheel w) {
@@ -217,20 +223,29 @@ static void rim(Craft *b, const char *bone, Stand f, Wheel w) {
         shell_rod(craft_on(b, bone, RUBBER), v.o, stand_of(v, d3(-0.012, 0., 0.030)), 0.0035, 6);
     } else if (w.kind == RIM_STEEL || w.kind == RIM_TRUCK) {
         bool truck = w.kind == RIM_TRUCK;
+        Stuff of = w.painted ? w.of : METAL;
         D2s lip = KEPT(mem, D2s, rim_bead(&bead, h * 0.70, 1.), {{r + 0.010, h * 0.86}}, {{r + 0.002, h * 0.90}}, {{r - 0.010, h * 0.88}},
             {{r - 0.020, h * 0.72}}, {{r - 0.040, h * 0.45}}, {{r - 0.050, 0.}}, {{r - 0.030, -h * 0.72}}, {{r + 0.004, -h * 0.88}},
             rim_bead(&bead, -h * 0.7, 1.));
-        shell_hoop(craft_on(b, bone, METAL), f, lip, n);
-        // A dished disc with holes to lift it by.
+        shell_hoop(craft_on(b, bone, of), f, lip, n);
+        // A dished disc with holes to lift it by: a sector for each, unrolled, so that its rows go round it as a pressed one's do.
         RimZ z = {r, truck, h};
         size_t holes = truck ? 8 : 10;
         RimHole hole = {mem, holes, r, truck};
-        RimS s = {f, &z};
-        Lay l = (Lay){.step = r * 0.16 * b->coarse, .r = 0.003, .deep = 0.007, .back = true};
-        Outlines all = {0};
-        for (size_t i = 0; i < holes; i++) PUSH(mem, all, rim_hole(&hole, i));
-        PUSH(mem, all, drawn_disc(mem, 0., 0., r * 0.24, 16));
-        shell_panel(craft_on(b, bone, METAL), (Surf){rim_s, &s}, drawn_disc(mem, 0., 0., r - (truck ? 0.046 : 0.034), n), all, l);
+        RimS s = {f, &z, r * 0.6};
+        double from = r * 0.23, to = r - (truck ? 0.044 : 0.032), half = PI / (double)holes * s.at;
+        for (size_t i = 0; i < holes; i++) {
+            double mid = -TAU * ((double)i + 0.5) / (double)holes * s.at;
+            D2s o = {0}, l = rim_hole(&hole, i);
+            EACH(D2, q, l) {
+                double a = -atan2(q.c[1], q.c[0]) * s.at;
+                while (a < mid - PI * s.at) a += TAU * s.at;
+                while (a > mid + PI * s.at) a -= TAU * s.at;
+                PUSH(mem, o, d2(a, hypot(q.c[0], q.c[1]) * RIM_LONG));
+            }
+            shell_panel(craft_on(b, bone, of), (Surf){rim_s, &s}, THE(D2s, {{mid - half, from * RIM_LONG}}, {{mid + half, from * RIM_LONG}}, {{mid + half, to * RIM_LONG}},
+                {{mid - half, to * RIM_LONG}}), THE(Outlines, o), (Lay){.step = r * 0.15 * b->coarse, .deep = 0.007});
+        }
         double c = rim_z(&z, 0.), hub = truck ? 0.075 * r / 0.28 : 0.03;
         shell_turned(craft_on(b, bone, truck ? STEEL : TRIM), f, THE(D2s, {{r * 0.25, c - 0.05}}, {{r * 0.25, c + 0.004}}, {{r * 0.225,
             c + hub * 0.75}}, {{r * 0.20, c + hub * 0.95}}, {{r * 0.12, c + hub}}, {{0., c + hub * 1.02}}), n / 2);
@@ -260,7 +275,7 @@ void gear_wheel(Craft *b, const char *name, D3 at, Wheel w, bool twin) {
         // The one behind it, of a pair.
         Stand g = stand_axle(d3(at.c[0] - w.wide * 1.12, at.c[1], at.c[2]));
         tyre(craft_on(b, bone, RUBBER), g, w, pitches, n);
-        shell_hoop(craft_on(b, bone, METAL), g, THE(D2s, {{w.rim + 0.004, w.wide * 0.42}}, {{w.rim - 0.012, w.wide * 0.40}}, {{w.rim - 0.05, 0.}},
+        shell_hoop(craft_on(b, bone, w.painted ? w.of : METAL), g, THE(D2s, {{w.rim + 0.004, w.wide * 0.42}}, {{w.rim - 0.012, w.wide * 0.40}}, {{w.rim - 0.05, 0.}},
             {{w.rim - 0.012, -w.wide * 0.40}}, {{w.rim + 0.004, -w.wide * 0.42}}), n);
     }
     // Brake: a vented disc that turns with it, a caliper that does not.

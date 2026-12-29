@@ -19,12 +19,13 @@ static void only_on(Craft *k, const char *bone) {
 typedef struct { double y; D2s at; } Rib;
 LIST(Rib, Ribs);
 
+/// From the middle of its belly up: its lower sides stand upright, so that wheels and springs have room beside them, and go out over the wheels.
 static Ribs ribs(Mem *mem) {
-    return KEPT(mem, Ribs, {.y = -3.30, .at = KEPT(mem, D2s, {{0., 0.98}}, {{0.98, 0.98}}, {{1.12, 1.12}}, {{1.02, 1.20}}, {{0., 1.20}})},
-        {.y = -2.62, .at = KEPT(mem, D2s, {{0., 0.55}}, {{0.72, 0.55}}, {{1.28, 1.16}}, {{1.10, 1.50}}, {{0., 1.50}})},
-        {.y = -1.30, .at = KEPT(mem, D2s, {{0., 0.50}}, {{0.74, 0.50}}, {{1.36, 1.18}}, {{1.08, 1.98}}, {{0., 1.98}})},
-        {.y = 2.85, .at = KEPT(mem, D2s, {{0., 0.50}}, {{0.74, 0.50}}, {{1.36, 1.18}}, {{1.08, 2.02}}, {{0., 2.02}})},
-        {.y = 3.12, .at = KEPT(mem, D2s, {{0., 0.70}}, {{0.74, 0.70}}, {{1.30, 1.18}}, {{1.05, 1.98}}, {{0., 1.98}})});
+    return KEPT(mem, Ribs, {.y = -3.30, .at = KEPT(mem, D2s, {{0., 0.98}}, {{0.98, 0.98}}, {{0.991, 1.110}}, {{1.12, 1.12}}, {{1.02, 1.20}}, {{0., 1.20}})},
+        {.y = -2.62, .at = KEPT(mem, D2s, {{0., 0.55}}, {{0.70, 0.55}}, {{0.747, 1.12}}, {{1.28, 1.16}}, {{1.10, 1.50}}, {{0., 1.50}})},
+        {.y = -1.30, .at = KEPT(mem, D2s, {{0., 0.50}}, {{0.70, 0.50}}, {{0.755, 1.16}}, {{1.36, 1.18}}, {{1.08, 1.98}}, {{0., 1.98}})},
+        {.y = 2.85, .at = KEPT(mem, D2s, {{0., 0.50}}, {{0.70, 0.50}}, {{0.755, 1.16}}, {{1.36, 1.18}}, {{1.08, 2.02}}, {{0., 2.02}})},
+        {.y = 3.12, .at = KEPT(mem, D2s, {{0., 0.70}}, {{0.717, 0.70}}, {{0.756, 1.162}}, {{1.30, 1.18}}, {{1.05, 1.98}}, {{0., 1.98}})});
 }
 
 typedef struct { Ribs r; } FaceP;
@@ -98,7 +99,7 @@ void carrier_carrier(Craft *b) {
     Ribs r = ribs(mem);
     // ---- the hull itself, flat faces with rounded corners between them
     for (size_t i = 0; i < r.n - 1; i++) {
-        for (size_t k = 0; k < 4; k++) {
+        for (size_t k = 0; k < 5; k++) {
             Tup1 l = face(mem, r, i, k);
             Stand f = l.a;
             D2s o = l.b;
@@ -110,7 +111,7 @@ void carrier_carrier(Craft *b) {
         }
     }
     // Welds along its long corners.
-    for (size_t k = 1; k < 4; k++) {
+    for (size_t k = 1; k < 5; k++) {
         D3s line = {0};
         EACH(Rib, r2, r) PUSH(mem, line, d3(AT(r2.at, k).c[0], r2.y, AT(r2.at, k).c[1]));
         D3s l = carrier_walked3(mem, line, 0.05);
@@ -133,7 +134,7 @@ void carrier_carrier(Craft *b) {
     }
     Craft *half = craft_half(b);
     // Slabs of more armour on its upper sides and its belly's slope.
-    Tup1 l = face(mem, r, 2, 2);
+    Tup1 l = face(mem, r, 2, 3);
     Stand f = l.a;
     D2s o = l.b;
     Tup3 x = (Tup3){d2(DBL_MAX, DBL_MAX), d2(-DBL_MAX, -DBL_MAX)};
@@ -147,7 +148,7 @@ void carrier_carrier(Craft *b) {
         double x0 = mix(lo.c[0], hi.c[0], (double)i2 / (double)n) + 0.018, x1 = mix(lo.c[0], hi.c[0], (double)(i2 + 1) / (double)n) - 0.018;
         applique(half, c, f, THE(D2s, {{x0, lo.c[1] + 0.07}}, {{x1, lo.c[1] + 0.07}}, {{x1, hi.c[1] - 0.10}}, {{x0, hi.c[1] - 0.10}}), 0.055, 0.20);
     }
-    Tup1 l2 = face(mem, r, 1, 2);
+    Tup1 l2 = face(mem, r, 1, 3);
     Stand f2 = l2.a;
     D2s o2 = l2.b;
     applique(half, c, f2, shrink(mem, o2, 0.07), 0.045, 0.22);
@@ -201,7 +202,7 @@ void carrier_carrier(Craft *b) {
     carrier_jerry(half, c, (Stand){d3(0.80, 3.16, 0.86), d3(1., 0., 0.), d3(0., 1., 0.), d3(0., 0., 1.)});
     craft_pair(b, half);
     // A trim vane folded on its bow, and a rope hung there.
-    Stand f3 = face(mem, r, 0, 3).a, f4 = (Stand){d3(0., f3.o.c[1], f3.o.c[2]), f3.x, f3.y, f3.z};
+    Stand f3 = face(mem, r, 0, 4).a, f4 = (Stand){d3(0., f3.o.c[1], f3.o.c[2]), f3.x, f3.y, f3.z};
     Stand g = stand_along(d3(0., -2.96, 1.35), dcross(d3(1., 0., 0.), dsub(d3(0., -2.62, 1.50), d3(0., -3.30, 1.20))), d3(1., 0., 0.));
     shell_slab(craft_on(b, c, PAINT), g, drawn_boxed(mem, -0.62, -0.26, 0.62, 0.26, 0.04), 0.012, 0.035, 0.008);
     FOR(double, x3, -0.45, 0., 0.45) shell_block(craft_on(b, c, PAINT), g, d3(x3 - 0.02, -0.25, 0.03), d3(x3 + 0.02, 0.25, 0.052), 0.006);
@@ -334,7 +335,7 @@ void carrier_carrier(Craft *b) {
         shell_block(s4, stand_turn(stand_at(d3(1.18, y2, 1.74)), 1, 20.), d3(-0.03, -0.02, -0.035), d3(0.028, 0.02, 0.035), 0.005);
     }
     // ---- six wheels, each on its own arm
-    Wheel w2 = (Wheel){.r = 0.56, .wide = 0.36, .rim = 0.275, .tread = TREAD_ROUGH, .kind = RIM_TRUCK, .disc = 0.};
+    Wheel w2 = (Wheel){.r = 0.56, .wide = 0.36, .rim = 0.275, .tread = TREAD_ROUGH, .kind = RIM_TRUCK, .disc = 0., .painted = true, .of = PAINT};
     Craft *half3 = craft_half(b);
     FOR(Tup4, k3, {"front_l", -1.86}, {"middle_l", -0.10}, {"rear_l", 1.95}) {
         const char *n3 = k3.a;
@@ -354,7 +355,7 @@ void carrier_carrier(Craft *b) {
             }
         }
         Shell k4 = (Shell){.mem = mem};
-        gear_strut(craft_on(half3, c, STEEL), &k4, d3(0.94, y3 + 0.10, 0.52), d3(0.90, y3 + 0.14, 1.10), 0.075, 0.012, 6.);
+        gear_strut(craft_on(half3, c, STEEL), &k4, d3(0.90, y3 + 0.10, 0.52), d3(0.85, y3 + 0.14, 1.10), 0.075, 0.012, 6.);
         shell_add(craft_on(half3, c, SECOND), &k4);
         shell_rod(craft_on(half3, c, STEEL), d3(0.60, y3, 0.60), d3(0.99, y3, 0.56), 0.035, 10);
     }

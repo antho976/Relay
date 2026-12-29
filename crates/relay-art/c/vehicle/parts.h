@@ -13,7 +13,7 @@ LIST(Placed, Placeds);
 // ---- gear.c
 typedef enum { TREAD_ROAD, TREAD_ROUGH, TREAD_TRUCK, TREAD_BIKE } Tread;
 typedef enum { RIM_ALLOY, RIM_STEEL, RIM_TRUCK, RIM_SPOKES, RIM_CAST } Rim;
-typedef struct { double r, wide; double rim; Tread tread; Rim kind; double disc; } Wheel;
+typedef struct { double r, wide; double rim; Tread tread; Rim kind; double disc; bool painted; Stuff of; } Wheel;   // painted: with `of`, else bright
 /// A road wheel on `wheel_<name>`, which turns, on `hub_<name>`, which steers and springs. Its left: out is +x.
 void gear_wheel(Craft *b, const char *name, D3 at, Wheel w, bool twin);
 /// A coil spring round a damper, from its foot to its head.
@@ -36,8 +36,8 @@ void gear_mouth(Craft *b, const char *bone, Stand f, double r, double long_);
 void gear_mirror(Craft *b, const char *bone, D3 at, double s, Stuff m);
 
 // ---- car.c
-/// What is inside a cabin.
-typedef struct { double front, wide; double floor, dash; Placeds seats; bool bench; double back, drive; } Seating;
+/// What is inside a cabin. `arch`: from where on the hind wheels stand beside its floor (0: they do not).
+typedef struct { double front, wide; double floor, dash; Placeds seats; bool bench; double back, drive, arch; } Seating;
 /// Glass in an opening, with the black seal round it.
 void car_glaze(Craft *b, const char *bone, Surf s, D2s hole, double seal, double step);
 /// An outline on a surface drawn in by so many metres.

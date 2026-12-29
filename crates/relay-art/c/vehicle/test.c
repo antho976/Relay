@@ -6,12 +6,15 @@
 // run: shut pickup armoured
 // run: shut truck hovercraft
 // run: shut ship spaceship
+// run: right car pickup truck motorbike armoured rowboat ship hovercraft spaceship
 // Every vehicle by itself: drawn, wrecked, made into meshes, its clips and its paint, with a sum of all of it for the two compilers
 // to agree on; and what nobody ought to ask for. "shut": no back of anything is seen from round it, whole in every clip and wrecked,
-// for with one an export is refused.
+// for with one an export is refused. "right": what looked wrong once: rust on a clean one, wheels that sink into the road, that steer apart
+// or that something lies in, lumpy rims, side windows with corners, a plate written in blocks.
 #include <stdio.h>
 #include "over/over.h"
 #include "vehicle/craft.h"
+#include "vehicle/parts.h"
 #include "vehicle/vehicle.h"
 
 static uint64_t sum = 0;
@@ -136,6 +139,118 @@ static void is_shut(Text kind, bool wrecked) {
     tris += all.n;
     mem_close(m);
 }
+// ---- right
+static bool begins(Text s, const char *with) { return s.n >= strlen(with) && !memcmp(s.p, with, strlen(with)); }
+#define WRONG(...) do { bad++; printf(__VA_ARGS__); putchar('\n'); } while (0)
+static void is_right(Text kind) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    const char *say = rig_words(m, "%.*s", (int)kind.n, kind.p);
+    VehicleMats mats = {NULL, made, grain};
+    for (int dirty = 0; dirty < 2; dirty++) {
+        RVehicleSpec s = {.kind = kind, .seed = 5, .tris = 24000, .look = {.state = dirty ? VEHICLE_STATE_DIRTY : VEHICLE_STATE_CLEAN, .pixels = 1024}};
+        RTexture t = vehicle_texture(m, vehicle_built(m, &s), &s, (RSpan){0}, &mats);
+        // A dirty car or pickup is a few years old: its paint does not rust either.
+        bool young = !strcmp(say, "car") || !strcmp(say, "pickup");
+        EACH(RTextMat, x, t.mats) if (!dirty || (young && begins(x.a, "OldPaint"))) EACH(RLayer, l, x.b.layers) if (l.grain.is && l.grain.v.a == 7) { WRONG("%s: rust on its %.*s", say, (int)x.a.n, x.a.p); break; }
+    }
+    Craft *b = vehicle_drawn(m, kind, 1.);
+    RClipRecipes clips = vehicle_clips(m, b, kind, (RSpan){0});
+    EACH(RClipRecipe, r, clips) {
+        double left = 0., right = 0.;
+        for (size_t i = 0; i < r.acts.n; i++) {
+            const RAct *act = &r.acts.p[i].a;
+            if (!begins(act->key.bone, "hub_")) continue;
+            for (size_t j = 0; j < act->key.keys.n; j++) {
+                RKeyAt k = act->key.keys.p[j];
+                if (begins(r.name, "drive") && k.at.is && k.at.v.c[2] < 0.) { WRONG("%s: %.*s goes %.0f mm into the road", say, (int)act->key.bone.n, act->key.bone.p, k.at.v.c[2] * -1e3); break; }
+                if (begins(r.name, "steer") && j == 1 && begins(act->key.bone, "hub_front_l")) left = k.rot.v.c[2];
+                if (begins(r.name, "steer") && j == 1 && begins(act->key.bone, "hub_front_r")) right = k.rot.v.c[2];
+            }
+        }
+        if (left != right || left != 0.) if (!(left > 0. && right > 0. && left > right + 1.)) WRONG("%s: its front wheels steer by %.0f and %.0f degrees", say, left, right);
+    }
+    // Nothing of the body lies in a tyre, straight or turned.
+    EACH(VehicleBone, w, b->bones) if (!strncmp(w.name, "wheel_", 6) && strcmp(say, "motorbike")) {
+        double r = 0., wide = 0.;
+        EACH(PartAt, p, b->parts) if (p->of == RUBBER && !strcmp(p->bone, w.name)) EACH(D3, q, p->s.p) {
+            r = most(r, hypot(q.c[1] - w.at.c[1], q.c[2] - w.at.c[2]));
+            if (fabs(q.c[0]) > fabs(w.at.c[0])) wide = most(wide, fabs(q.c[0] - w.at.c[0]));
+        }
+        size_t in = 0;
+        D3 one = {0};
+        const char *whose = "";
+        EACH(PartAt, p, b->parts) if (p->of != RUBBER && (!strcmp(p->bone, "cab") || !strcmp(p->bone, "chassis") || !strcmp(p->bone, "hull"))) EACH(Tri, t, p->s.t) {
+            D3 q = dmul(dadd(dadd(AT(p->s.p, t.v[0]), AT(p->s.p, t.v[1])), AT(p->s.p, t.v[2])), 1. / 3.);
+            D3 d = dsub(q, w.at);
+            bool lies = false;
+            for (int turned = -1; turned <= 1; turned++) {
+                double by = strncmp(w.name, "wheel_front", 11) || !strcmp(say, "armoured") ? 0. : radians(28. * turned);
+                double from = hypot(d.c[1] * cos(by) - d.c[0] * sin(by), d.c[2]);
+                lies |= from < r * 0.96 && from > r * 0.62 && fabs(d.c[0] * cos(by) + d.c[1] * sin(by)) < wide * 0.9;
+            }
+            if (lies) { in++; one = q; whose = craft_stuff(p->of); }
+        }
+        if (in) WRONG("%s: %zu triangles in the tyre of %s, one of %s at (%.2f, %.2f, %.2f)", say, in, w.name, whose, one.c[0], one.c[1], one.c[2]);
+    }
+    // A side window has the corners it is meant to have, and between them it is a curve.
+    EACH(PartAt, p, b->parts) if (p->of == GLASS && !strncmp(p->bone, "door_", 5)) {
+        size_t kinks = 0;
+        for (size_t i = 0; i < p->s.t.n; i++) for (int k = 0; k < 3; k++) {
+            uint32_t a = AT(p->s.t, i).v[k], c = AT(p->s.t, i).v[(k + 1) % 3], next = a;
+            bool rim = true;
+            EACH(Tri, t, p->s.t) for (int j = 0; j < 3; j++) if (t.v[j] == c && t.v[(j + 1) % 3] == a) rim = false;
+            if (!rim) continue;
+            EACH(Tri, t, p->s.t) for (int j = 0; j < 3; j++) if (t.v[j] == c) {
+                bool twin = false;
+                EACH(Tri, u, p->s.t) for (int h = 0; h < 3; h++) if (u.v[h] == t.v[(j + 1) % 3] && u.v[(h + 1) % 3] == c) twin = true;
+                if (!twin) next = t.v[(j + 1) % 3];
+            }
+            double turn = degrees(acos(within(ddot(dunit(dsub(AT(p->s.p, c), AT(p->s.p, a))), dunit(dsub(AT(p->s.p, next), AT(p->s.p, c)))), -1., 1.)));
+            if (turn > 15. && turn < 50. && dlen(dsub(AT(p->s.p, c), AT(p->s.p, a))) > 0.05 && dlen(dsub(AT(p->s.p, next), AT(p->s.p, c))) > 0.05) kinks++;
+        }
+        if (kinks) WRONG("%s: %zu kinks in the outline of a side window", say, kinks);
+    }
+    mem_close(m);
+}
+static void parts_right(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    // Round a wheel, all that lies as far out and as deep faces the same way.
+    FOR(Rim, kind, RIM_STEEL, RIM_TRUCK) {
+        Craft b = craft_new(m, 1.);
+        craft_bone(&b, "hub_x", "root", d3(0., 0., 0.4), d3(0., 0., 1.));
+        craft_bone(&b, "wheel_x", "hub_x", d3(0., 0., 0.4), d3(1., 0., 0.));
+        gear_wheel(&b, "x", d3(0., 0., 0.4), (Wheel){.r = 0.4, .wide = 0.26, .rim = 0.22, .tread = TREAD_ROUGH, .kind = kind}, false);
+        double lo[200], hi[200], worst = 0.;
+        int lumps = 0;
+        for (int i = 0; i < 200; i++) { lo[i] = 2.; hi[i] = -2.; }
+        Shell *s = craft_on(&b, "wheel_x", METAL);
+        EACH(Tri, t, s->t) {
+            D3 p = AT(s->p, t.v[0]), w = dunit(dcross(dsub(AT(s->p, t.v[1]), p), dsub(AT(s->p, t.v[2]), p))), n = AT(s->n, t.v[0]);
+            size_t out = place(hypot(p.c[1], p.c[2] - 0.4) * 500.);
+            if (dlen(n) < 0.5 || out >= 200 || w.c[0] < 0.3) continue;
+            lo[out] = least(lo[out], n.c[0]); hi[out] = most(hi[out], n.c[0]);
+        }
+        for (int i = 60; i < 90; i++) if (hi[i] - lo[i] > 0.12) { lumps++; worst = most(worst, hi[i] - lo[i]); }
+        // A crease that runs round it is two rows of them at the most.
+        if (lumps > 2) WRONG("a rim is lumpy: in %d rows round it what lies equally far out faces ways %.2f apart", lumps, worst);
+    }
+    // A plate's letters are round where letters are: their sides face more ways than four.
+    Craft b = craft_new(m, 1.);
+    craft_bone(&b, "chassis", "root", d3(0., 0., 0.), d3(0., 0., 1.));
+    car_plate(&b, "chassis", d3(0., 0., 0.), d3(0., -1., 0.), 1.);
+    unsigned ways = 0;
+    Shell *s = craft_on(&b, "chassis", TRIM);
+    EACH(Tri, t, s->t) {
+        D3 p = AT(s->p, t.v[0]), w = dcross(dsub(AT(s->p, t.v[1]), p), dsub(AT(s->p, t.v[2]), p));
+        if (dlen(w) < 1e-8 || p.c[1] > -0.007) continue;
+        w = dunit(w);
+        if (fabs(w.c[1]) < 0.2) ways |= 1u << place((atan2(w.c[2], w.c[0]) + PI) / TAU * 23.99);
+    }
+    if (__builtin_popcount(ways) < 12) WRONG("a plate's letters are blocks: their sides face %d ways", __builtin_popcount(ways));
+    mem_close(m);
+}
 int main(int n, char **words) {
     // A run's words come as one.
     char *w = n > 1 ? words[1] : (char[]){"rowboat"};
@@ -152,6 +267,7 @@ int main(int n, char **words) {
         for (double coarse = 0.3; coarse < 40.; coarse *= 5.) for (int i = 0; i < 2; i++) tris += craft_tris(vehicle_drawn(&m, recipe_words(i ? "motorbike" : "car"), coarse));
         mem_close(&m);
     } else if (!strcmp(w, "shut")) for (int i = 2; i < n; i++) { is_shut(recipe_words(words[i]), false); is_shut(recipe_words(words[i]), true); }
+    else if (!strcmp(w, "right")) { parts_right(); for (int i = 2; i < n; i++) is_right(recipe_words(words[i])); }
     else for (int i = 1; i < n; i++) {
         told_of(recipe_words(words[i]), VEHICLE_STATE_CLEAN, 1, 24000, true);
         told_of(recipe_words(words[i]), VEHICLE_STATE_DIRTY, 5, 9000, false);

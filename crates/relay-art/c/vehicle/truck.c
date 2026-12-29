@@ -11,6 +11,7 @@ typedef struct { Wrap w; } Cab;
 static const double HALF = 1.16;
 static const double NOSE = -3.62;
 static const double BACK = -1.86;
+static const double FRONT = -2.20;    // the front axle, under the seats: before it is room for the steps
 static Cab cab_new(Mem *mem) {
     D2s plan = KEPT(mem, D2s, {{0., NOSE}}, {{0.45, NOSE + 0.005}}, {{0.85, NOSE + 0.045}}, {{1.06, NOSE + 0.15}}, {{HALF - 0.01, NOSE + 0.34}},
         {{HALF, NOSE + 0.62}}, {{HALF, NOSE + 0.95}}, {{HALF, NOSE + 1.30}}, {{HALF, BACK - 0.12}}, {{HALF, BACK}});
@@ -108,7 +109,7 @@ void truck_lorry(Craft *b) {
         {{cab_nose(&k, sx, z0).c[0], cab_nose(&k, 0., z0).c[1], 0.06}}, {{cab_nose(&k, sx - 0.05, z1).c[0], cab_nose(&k, 0., z1).c[1], 0.08}},
         {{-cab_nose(&k, sx - 0.05, z1).c[0], cab_nose(&k, 0., z1).c[1], 0.08}}), 4);
     LorryDoor door = {mem, k};
-    double d0 = 0.98, d1 = 2.70, dl = cab_side(&k, NOSE + 1.0, d0).c[1], dh = cab_side(&k, NOSE + 1.0, d1).c[1];
+    double d0 = 1.055, d1 = 2.70, dl = cab_side(&k, NOSE + 1.0, d0).c[1], dh = cab_side(&k, NOSE + 1.0, d1).c[1];
     D2s l2 = lorry_door(&door, 1.2), l3 = lorry_door(&door, 1.2), l4 = lorry_door(&door, 1.2), l5 = lorry_door(&door, 1.2);
     D2s l6 = lorry_door(&door, 1.2);
     D2s dq = drawn_round(mem, THE(D3s, {{AT(l2, 0).c[0], dl, 0.05}}, {{AT(l3, 1).c[0], dl, 0.05}}, {{AT(l4, 1).c[0], dh, 0.07}},
@@ -151,9 +152,16 @@ void truck_lorry(Craft *b) {
     shell_panel(craft_on(half, cab, PAINT), (Surf){lorry_skin, &skin}, corner_top, (Outlines){0}, l);
     // The wall behind the door and over it, with a rib.
     D2s y = lorry_door(&door, 1.2);
-    shell_panel(craft_on(half, cab, PAINT), (Surf){lorry_skin, &skin}, THE(D2s, {{AT(y, 0).c[0], bot}}, {{end, bot}}, {{end, top}}, {{cab_nose(&k, sx,
-        z1).c[0] + 0.02, top}}, {{cab_nose(&k, sx, z1).c[0] + 0.02, dh}}, {{AT(y, 0).c[0] + 0.13, dh}}, {{AT(y, 1).c[0], dh}},
-        {{AT(y, 1).c[0], dl}}, {{AT(y, 0).c[0], dl}}), (Outlines){0}, l);
+    // Under it goes round the wheel as far as that needs to steer.
+    D2s wall = KEPT(mem, D2s, {{AT(y, 0).c[0], bot}});
+    for (size_t i2 = 0; i2 <= 12; i2++) {
+        double t = radians(mix(166., 53., (double)i2 / 12.)), at = FRONT + 0.55 * cos(t);
+        PUSH(mem, wall, cab_side(&k, least(at, BACK - 0.012), most(0.50 + 0.55 * sin(t), 0.64)));
+    }
+    PUSH(mem, wall, d2(end, LAST(wall).c[1]));
+    APPEND(mem, wall, THE(D2s, {{end, top}}, {{cab_nose(&k, sx, z1).c[0] + 0.02, top}}, {{cab_nose(&k, sx, z1).c[0] + 0.02, dh}}, {{AT(y, 0).c[0] + 0.13, dh}}, {{AT(y, 1).c[0], dh}},
+        {{AT(y, 1).c[0], dl}}, {{AT(y, 0).c[0], dl}}));
+    shell_panel(craft_on(half, cab, PAINT), (Surf){lorry_skin, &skin}, wall, (Outlines){0}, l);
     craft_bone(half, "door_l", cab, d3(HALF, NOSE + 0.60, 1.8), d3(0., 0., 1.));
     shell_panel(craft_on(half, "door_l", PAINT), (Surf){lorry_skin, &skin}, dq, THE(Outlines, win),
         (Lay){.step = l.step, .gap = l.gap, .r = l.r, .deep = 0.045, .out = l.out, .back = true, .flip = l.flip});
@@ -169,16 +177,16 @@ void truck_lorry(Craft *b) {
     // Steps up to it, a rail to hold.
     FOR(D2, q, {{0.42, 0.06}}, {{0.70, 0.}}) {
         double z2 = q.c[0], x = q.c[1];
-        Stand f = stand_at(d3(HALF - 0.17 + x * 0.5, NOSE + 1.02, z2));
-        shell_block(craft_on(half, cab, STEEL), f, d3(-0.13, -0.24, -0.012), d3(0.13, 0.24, 0.012), 0.004);
-        for (size_t i2 = 0; i2 < 8; i2++) {
-            shell_block(craft_on(half, cab, STEEL), f, d3(-0.11, -0.215 + 0.0585 * (double)i2, 0.01), d3(0.11, -0.195 + 0.0585 * (double)i2, 0.020),
+        Stand f = stand_at(d3(HALF - 0.17 + x * 0.5, NOSE + 0.725, z2));
+        shell_block(craft_on(half, cab, STEEL), f, d3(-0.13, -0.105, -0.012), d3(0.13, 0.105, 0.012), 0.004);
+        for (size_t i2 = 0; i2 < 4; i2++) {
+            shell_block(craft_on(half, cab, STEEL), f, d3(-0.11, -0.085 + 0.05 * (double)i2, 0.01), d3(0.11, -0.065 + 0.05 * (double)i2, 0.020),
                 0.002);
         }
     }
-    shell_panel(craft_on(half, cab, TRIM), (Surf){lorry_skin2, NULL}, drawn_round(mem, THE(D3s, {{NOSE + 0.60, 0.36, 0.03}}, {{NOSE + 1.36, 0.36,
-        0.03}}, {{NOSE + 1.42, 0.93, 0.02}}, {{NOSE + 0.60, 0.93, 0.02}}), 2), THE(Outlines, drawn_boxed(mem, NOSE + 0.75, 0.44, NOSE + 1.28, 0.60,
-        0.03), drawn_boxed(mem, NOSE + 0.75, 0.715, NOSE + 1.28, 0.87, 0.03)), (Lay){.step = 0.3, .r = 0.006, .deep = 0.03, .out = l.out,
+    shell_panel(craft_on(half, cab, TRIM), (Surf){lorry_skin2, NULL}, drawn_round(mem, THE(D3s, {{NOSE + 0.60, 0.36, 0.03}}, {{NOSE + 0.855, 0.36,
+        0.03}}, {{NOSE + 0.885, 1.045, 0.02}}, {{NOSE + 0.60, 1.045, 0.02}}), 2), THE(Outlines, drawn_boxed(mem, NOSE + 0.635, 0.44, NOSE + 0.82, 0.60,
+        0.03), drawn_boxed(mem, NOSE + 0.635, 0.715, NOSE + 0.82, 0.87, 0.03)), (Lay){.step = 0.3, .r = 0.006, .deep = 0.03, .out = l.out,
         .back = l.back, .flip = l.flip});
     shell_tube(craft_on(half, cab, TRIM), drawn_curve(mem, THE(D3s, {{HALF - 0.01, NOSE + 1.57, 1.15}}, {{HALF + 0.045, NOSE + 1.57, 1.20}},
         {{HALF + 0.045, NOSE + 1.57, 2.05}}, {{HALF - 0.01, NOSE + 1.57, 2.10}}), 4), 0.014, 8);
@@ -204,9 +212,10 @@ void truck_lorry(Craft *b) {
     double brow = cab_nose(&k, sx, z1).c[0] + 0.02;
     shell_panel(craft_on(b, "cab", PAINT), (Surf){lorry_skin, &skin}, THE(D2s, {{-brow, dh}}, {{brow, dh}}, {{brow, top}}, {{-brow, top}}), (Outlines){0},
         l);
+    // Its back wall ends over the wheels, which steer before it.
     shell_slab(craft_on(b, "cab", PAINT), (Stand){d3(0., BACK, 0.), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
-        drawn_round(mem, THE(D3s, {{-HALF + 0.01, 0.64, 0.02}}, {{HALF - 0.01, 0.64, 0.02}}, {{HALF - 0.04, 2.70, 0.10}}, {{0.7, 2.885, 0.3}},
-        {{-0.7, 2.885, 0.3}}, {{-HALF + 0.04, 2.70, 0.10}}), 3), -0.03, 0.006, 0.006);
+        drawn_round(mem, THE(D3s, {{-0.60, 0.64, 0.02}}, {{0.60, 0.64, 0.02}}, {{0.60, 1.06, 0.02}}, {{HALF - 0.01, 1.06, 0.02}}, {{HALF - 0.04, 2.70, 0.10}}, {{0.7, 2.885, 0.3}},
+        {{-0.7, 2.885, 0.3}}, {{-HALF + 0.04, 2.70, 0.10}}, {{-HALF + 0.01, 1.06, 0.02}}, {{-0.60, 1.06, 0.02}}), 3), -0.03, 0.006, 0.006);
     // A hatch before it, with a seal under its lid.
     Stand lid = stand_turn(stand_at(d3(0., NOSE + 0.84, 2.900)), 0, 2.);
     shell_block(craft_on(b, "cab", RUBBER), lid, d3(-0.335, -0.185, -0.03), d3(0.335, 0.185, 0.012), 0.010);
@@ -319,7 +328,7 @@ void truck_lorry(Craft *b) {
     }
     FOR(double, y5, 0.72, 1.18) shell_block(craft_on(half4, c, STEEL), HERE, d3(1.165, y5 - 0.025, 0.42), d3(1.192, y5 + 0.025, 1.05), 0.004);
     // Mudguards and flaps.
-    FOR(D2, q8, {{-2.52, 0.60}}, {{2.02, 0.60}}) {
+    FOR(D2, q8, {{FRONT, 0.60}}, {{2.02, 0.60}}) {
         double y6 = q8.c[0], a2 = q8.c[1];
         D2 x2 = y6 < 0. ? d2(0.80, 1.14) : d2(0.60, 1.20);
         D2s l20 = drawn_arc(mem, y6, 0.50, a2, y6 < 0. ? -8. : 8., y6 < 0. ? 188. : 172., 20);
@@ -361,9 +370,9 @@ void truck_lorry(Craft *b) {
     gear_mouth(b, c, stand_along(d3(-1.02, BACK + 0.17, 2.90), d3(0., 0.35, 1.), d3(1., 0., 0.)), 0.056, 0.18);
     cargo(b);
     // ---- wheels
-    Wheel w = (Wheel){.r = 0.50, .wide = 0.29, .rim = 0.292, .tread = TREAD_TRUCK, .kind = RIM_TRUCK, .disc = 0.20};
+    Wheel w = (Wheel){.r = 0.50, .wide = 0.29, .rim = 0.292, .tread = TREAD_TRUCK, .kind = RIM_TRUCK, .disc = 0.20, .painted = true, .of = SECOND};
     Craft *half5 = craft_half(b);
-    FOR(Tup2, k3, {"front_l", 1.00, -2.52, false}, {"rear_l", 1.03, 2.02, true}) {
+    FOR(Tup2, k3, {"front_l", 1.00, FRONT, false}, {"rear_l", 1.03, 2.02, true}) {
         const char *n = k3.a;
         double x3 = k3.b, y6 = k3.c;
         bool twin = k3.d;
