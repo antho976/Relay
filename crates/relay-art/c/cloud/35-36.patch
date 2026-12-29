@@ -1,0 +1,844 @@
+diff --git a/crates/relay-art/c/call/room.c b/crates/relay-art/c/call/room.c
+index 096ff646..8ed538ce 100644
+--- a/crates/relay-art/c/call/room.c
++++ b/crates/relay-art/c/call/room.c
+@@ -1,6 +1,7 @@
+ // src/star_room.rs: furniture, the pieces of rooms and whole rooms; and `forge.vehicle` of src/star_vehicle.rs. What a piece is made of is worked
+ // out where its boards are cut, and handed in (CallHelp).
+ #include "call/in.h"
++#include "vehicle/railway.h"
+ 
+ static const CallHelp *help(Star *s) { return store(s)->help; }
+ typedef struct { RRoomPiece piece; CallLooks looks; } Piece;
+@@ -238,7 +239,7 @@ int call_piece_added(Star *s, Val self, Val first, const Val *a) {
+     }
+     for (size_t i = 0; i < r.mats.n + r.covers.n; i++) {
+         bool cover = i >= r.mats.n; Text name = cover ? r.covers.p[i - r.mats.n].name : r.mats.p[i].stuff; size_t k = 0;
+-        RShape shape = cover ? r.covers.p[i - r.mats.n].shape : shape_of(s, &p->piece, (RShopOnly){.is = SHOP_ONLY_ALL}, r.mats.p[i].part);
++        RShape shape = cover ? r.covers.p[i - r.mats.n].shape : shape_of(s, &p->piece, (RShopOnly){.is = SHOP_ONLY_ALL}, (uint8_t)r.mats.p[i].part);
+         while (!recipe_alike(own.p[k], name)) k++;
+         if (!call_add_part(s, self, &b, shape, to.p[k], xf, recipe_uv(&shape))) return -1;
+     }
+@@ -348,7 +349,7 @@ static Set raise(Star *s, Text name, const Piece *p, Finish f) {
+         for (size_t k = 0; k < r.parts.n + (m ? 0 : r.covers.n) && !BAD; k++) {
+             bool cover = k >= r.parts.n;
+             if (!cover && moving && r.parts.p[k].mover != (int32_t)i - 1) continue;
+-            RShape shape = cover ? r.covers.p[k - r.parts.n].shape : shape_of(s, &p->piece, only, r.parts.p[k].part); Text mat = called(s, &has_, &mats, cover ? r.covers.p[k - r.parts.n].name : r.parts.p[k].stuff, &p->looks);
++            RShape shape = cover ? r.covers.p[k - r.parts.n].shape : shape_of(s, &p->piece, only, (uint8_t)r.parts.p[k].part); Text mat = called(s, &has_, &mats, cover ? r.covers.p[k - r.parts.n].name : r.parts.p[k].stuff, &p->looks);
+             ADD(one.parts, (RPart){.shape = shape, .mat = mat, .xf = xf_none(), .uv = recipe_uv(&shape), .uvscale = 1., .offset = true, .span = span});
+         }
+         // As fine as the rest of it: a drawer's pictures are smaller.
+@@ -496,11 +497,16 @@ const char *const call_VEHICLE[8] = {"kind", "state", "color", "second", "seed",
+ void call_vehicle(Bound *b, RVehicleSpec *out) {
+     Star *s = b->s;
+     #define TOLD(...) do { star_fail(s, __VA_ARGS__); return; } while (0)
+-    static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000}, {"biplane", 100000}, {"fighter", 116000}, {"jet", 166000}, {"transport", 201000}, {"helicopter", 94000}, {"airship", 124000}, {"balloon", 109000}, {"drone", 18000}};
++    static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000},
++        {"biplane", 100000}, {"fighter", 116000}, {"jet", 166000}, {"transport", 201000}, {"helicopter", 94000}, {"airship", 124000}, {"balloon", 109000}, {"drone", 18000},
++        {"tank", 112000}, {"digger", 110000}, {"tractor", 69000}, {"bus", 112000}, {"bicycle", 34000}, {"carriage", 54000}, {"cart", 16000}, {"locomotive", 112000}, {"coach", 112000}, {"wagon", 71000}, {"train", 112000}, {"railcar", 112000}, {"minecart", 18000}};
+     // Every name there is, and whose it is.
+     static const char *const ALL[] = {"car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "motorcycle", "bike", "armoured", "armored", "carrier", "apc", "rowboat", "rowing boat", "ship", "sailing ship", "hovercraft", "spaceship", "starfighter",
+-        "biplane", "fighter", "warplane", "jet", "jet fighter", "fighter jet", "transport", "transport plane", "cargo plane", "helicopter", "chopper", "airship", "blimp", "zeppelin", "balloon", "hot air balloon", "drone", "quadcopter"};
+-    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 12, 12, 13, 13, 14, 14, 14, 15, 15, 16, 16};
++        "biplane", "fighter", "warplane", "jet", "jet fighter", "fighter jet", "transport", "transport plane", "cargo plane", "helicopter", "chopper", "airship", "blimp", "zeppelin", "balloon", "hot air balloon", "drone", "quadcopter",
++        "tank", "battle tank", "digger", "excavator", "power shovel", "tractor", "farm tractor", "bus", "city bus", "omnibus", "bicycle", "push bike", "cycle", "carriage", "horse carriage", "horse-drawn carriage", "stagecoach", "cart", "horse cart", "farm cart",
++        "locomotive", "steam engine", "steam locomotive", "steam train", "coach", "passenger coach", "passenger wagon", "wagon", "goods wagon", "freight car", "boxcar", "train", "modern train", "electric train", "railcar", "train car", "middle car", "minecart", "mine cart", "mine wagon"};
++    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 12, 12, 13, 13, 14, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 18, 19, 19, 20, 20, 20, 21, 21, 21, 22, 22, 22, 22, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25, 26, 26, 26, 26, 27, 27, 27, 28, 28, 28, 29, 29, 29};
++    _Static_assert(sizeof WHOSE / sizeof *WHOSE == sizeof ALL / sizeof *ALL, "each name is somebody's");
+     static const char *const STATES[] = {"clean", "dirty", "wrecked"}; static const uint32_t IS[] = {VEHICLE_STATE_CLEAN, VEHICLE_STATE_DIRTY, VEHICLE_STATE_WRECKED};
+     Text name = text(b, "kind", "car"); size_t at = SPOT_IN(name, ALL); RVehicleSpec v = {0}; const uint32_t top = 130000;
+     if (BAD) return;
+@@ -541,5 +547,73 @@ CALL(forge_vehicle) {
+     for (size_t i = 0; i < parts.n; i++) ADD(k.parts, (CallPart){parts.p[i].stuff, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_VEHICLE, .vehicle = {v, parts.p[i].part}})})});
+     return call_kit(s, k);
+ }
+-const Native call_FORGES[] = {TAKES("vehicle", forge_vehicle)};
++
++// ---- rails that bend, and where a train stands on them (vehicle/rails.c, vehicle/railway.h)
++static bool laid(Bound *b, D3s *line, Railway *way) {
++    Star *s = b->s;
++    Val v = got(b, "path"); const Val *p; size_t n;
++    if (!star_a_list(s, v, call_what(b, "path"), &p, &n)) return false;
++    for (size_t i = 0; i < n && !BAD; i++) ADD(*line, vec3(s, p[i], call_what(b, "path")));
++    if (BAD) return false;
++    if (line->n < 2 || line->n > RAILWAY_PLACES) { star_fail(s, "%s is 2 to %i places (x, y, z) that the rails go through, z the top of them, not %i", call_what(b, "path"), (int64_t)RAILWAY_PLACES, (int64_t)line->n); return false; }
++    if (!railway_laid(line->p, line->n, way)) { star_fail(s, "%s has two places that are one, or is longer than %g m", call_what(b, "path"), RAILWAY_LONG); return false; }
++    return true;
++}
++CALL(forge_rails) {
++    UNUSED_;
++    static const char *const KINDS[] = {"wood", "concrete", "mine"}, *const NAMES[] = {"rails", "rails_new", "rails_mine"}, *const STATES[] = {"clean", "dirty", "wrecked"};
++    static const double TIGHT[] = {25., 25., 3.}, EACH_METRE[] = {3000., 3400., 2200.};
++    OPTIONS(b, "forge.rails", 1, "path", "kind", "state", "seed", "tris", "texture", "part");
++    D3s line = {0}; Railway *way = star_room(s, sizeof *way);
++    size_t kind = one_of(&b, "kind", "wood", KINDS, 3), at = one_of(&b, "state", "clean", STATES, 3);
++    if (BAD || !laid(&b, &line, way)) return WRONG_;
++    // A stretch of a longer line, laid again through places of it so near each other that it lies on the same one: its pieces meet without a kink.
++    Val piece = got(&b, "part");
++    if (given(piece) && piece.kind != V_NONE) {
++        D2 of = vec2(s, piece, call_what(&b, "part"));
++        if (BAD) return WRONG_;
++        double from = of.c[0], to = of.c[1];
++        if (!(to - from >= 1.) || (!way->round && !(from >= 0. && to <= way->all + 0.01))) STOP("%s is (from, to), metres along the path, 1 apart at least and within 0 to %g, not (%g, %g)", call_what(&b, "part"), round(way->all * 100.) / 100., from, to);
++        size_t n = place(within(ceil((to - from) / 0.5), 3., (double)(RAILWAY_PLACES - 1)));
++        line.n = 0;
++        for (size_t i = 0; i <= n; i++) ADD(line, railway_at(way, from + (to - from) * (double)i / (double)n));
++        if (!railway_laid(line.p, line.n, way)) STOP("%s is no stretch of rails", call_what(&b, "part"));
++    }
++    if (way->all > 30.05) STOP("rails of %g m are one piece too long for its pictures: 30 m at most, best 10 to 25; make several of it: part=(0, 20), part=(20, 40) ..", round(way->all * 10.) / 10.);
++    if (way->tight < TIGHT[kind]) STOP("the rails bend round %g m somewhere, too tight for what runs on them: %g m at least for kind=\"%s\"; put the places of %s further out, or fewer of them", round(way->tight * 10.) / 10., TIGHT[kind], KINDS[kind], call_what(&b, "path"));
++    RVehicleSpec v = {.kind = recipe_words(NAMES[kind]), .wrecked = at == 2, .way = line};
++    v.look.state = (RVehicleState)at;
++    double tris = real(&b, "tris", within(way->all * EACH_METRE[kind], 4000., 130000.)), usual = way->all > 8. && kind != 2 ? 4096. : 2048., pixels = usual, seed = real(&b, "seed", 1.);
++    tris = trunc(tris);
++    if (!among(tris, 2000., 400000.)) star_fail(s, "%s is about how many triangles it gets, 2000 to 400000, not %g", call_what(&b, "tris"), tris);
++    Val t = got(&b, "texture");
++    if (t.kind == V_BOOL) pixels = t.b ? usual : 0.; else pixels = real(&b, "texture", usual);
++    if (pixels != 0. && !(among(pixels, 256., 8192.) && pixels == trunc(pixels) && !((uint32_t)pixels & ((uint32_t)pixels - 1)))) star_fail(s, "%s is the size of its pictures, 256, 512, 1024, 2048, 4096 or 8192, or False for none; not %g", call_what(&b, "texture"), pixels);
++    if (seed != trunc(seed) || !among(seed, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(&b, "seed"), seed);
++    if (BAD) return WRONG_;
++    v.tris = (uint32_t)tris; v.seed = (uint64_t)seed; v.look.pixels = (uint32_t)pixels;
++    if (!help(s)->vehicle) return call_later(s, "forge.rails");
++    CallRoomParts parts = {0}; CallKit k = {0};
++    help(s)->vehicle(s, &v, &parts);
++    for (size_t i = 0; i < parts.n; i++) ADD(k.parts, (CallPart){parts.p[i].stuff, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_VEHICLE, .vehicle = {v, parts.p[i].part}})})});
++    return call_kit(s, k);
++}
++/// Where a car stands whose bogies are `apart` metres from each other when its middle is `at` metres along: ((x, y, z), (pitch, 0, yaw)).
++CALL(forge_on_rails) {
++    UNUSED_;
++    OPTIONS(b, "forge.on_rails", 2, "path", "at", "apart");
++    D3s line = {0}; Railway *way = star_room(s, sizeof *way);
++    double at = real(&b, "at", 0.), apart = real(&b, "apart", 12.);
++    if (BAD || !laid(&b, &line, way)) return WRONG_;
++    if (!among(apart, 0.1, 60.)) STOP("%s is how far its bogies or axles are from each other, .1 to 60 m, not %g", call_what(&b, "apart"), apart);
++    if (!way->round && !among(at, -1e-6, way->all + 1e-6)) STOP("%s is how far along the rails its middle is, 0 to %g here, not %g", call_what(&b, "at"), round(way->all * 100.) / 100., at);
++    // Both of its ends on the line, its middle between them: as a long car cuts a bend.
++    D3 f = railway_at(way, at + apart / 2.), r = railway_at(way, at - apart / 2.);
++    double dx = f.c[0] - r.c[0], dy = f.c[1] - r.c[1], dz = f.c[2] - r.c[2];
++    Val place[3], turn[3] = {star_num(-atan2(dz, hypot(dx, dy)) * 180. / 3.14159265358979323846), star_num(0.), star_num(atan2(dx, -dy) * 180. / 3.14159265358979323846)}, both[2];
++    for (int c = 0; c < 3; c++) place[c] = star_num((f.c[c] + r.c[c]) / 2.);
++    both[0] = star_tuple(s, place, 3); both[1] = star_tuple(s, turn, 3);
++    return star_tuple(s, both, 2);
++}
++const Native call_FORGES[] = {TAKES("vehicle", forge_vehicle), TAKES("rails", forge_rails), TAKES("on_rails", forge_on_rails)};
+ const size_t call_N_FORGES = COUNT(call_FORGES);
+diff --git a/crates/relay-art/c/told/core.txt b/crates/relay-art/c/told/core.txt
+index 4bc27aaf..8a5d310b 100644
+--- a/crates/relay-art/c/told/core.txt
++++ b/crates/relay-art/c/told/core.txt
+@@ -6,7 +6,7 @@ What do you make? The topics for it, art_spec("<topic>"), with their tokens; eac
+   Form by hand (statue, beast, relief, root, anything soft): clay 1200 (limbs, joins and strokes, placed by pixels of a view or photo); begin from an animal, person, head or skull: forms
+   Chipped, worn, cracked, seen close: sculpt 800
+   A mesh there is already (your own program's, AI-made, scanned, bought): adopt 700 (mended, thinned, laid out, its fine form baked, painted, checked)
+-  A prop of parts: solids 700 (cuts, bevels, bends), modelling 1200 (rope, chain, sweeps, bolts, gears, text), forge 2200 (blades, hinges, rivets, welds), weapons 1300, guns 900, robots 900, vehicles 900, rooms 1000 (furniture too)
++  A prop of parts: solids 700 (cuts, bevels, bends), modelling 1200 (rope, chain, sweeps, bolts, gears, text), forge 2200 (blades, hinges, rivets, welds), weapons 1300, guns 900, robots 900, vehicles 950, rolling 700 (tanks, trains, rails, carts, bicycles), rooms 1000 (furniture too)
+   A person, a creature, clothes: figures 4000, cloth 2100, sewing 900, hair 800, armour 2600 (ornament on anything too)
+   Moving: clips 2200, acting 1800 (grips, fights, faces, walks), moving 1100 (slopes, stairs, water), physics 1100 (falls, breaking, ragdolls)
+   Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, places 1000 (forests), covers 800 (moss, snow, grass), water 700, sky 400
+diff --git a/crates/relay-art/c/told/vehicles.txt b/crates/relay-art/c/told/vehicles.txt
+index df47df4f..5fa598f1 100644
+--- a/crates/relay-art/c/told/vehicles.txt
++++ b/crates/relay-art/c/told/vehicles.txt
+@@ -5,9 +5,10 @@ f.vehicle("armoured", state="dirty", color="#4b5320")
+ ```
+ f.vehicle(kind="car", state="clean", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure: it makes the bones; forge.vehicle(..) the same but clips=, still, a kit
+   kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship,
+-    biplane, fighter (propeller), jet, transport (plane), helicopter, airship, balloon (hot air), drone  state: clean, dirty, wrecked
++    biplane, fighter (propeller), jet, transport (plane), helicopter, airship, balloon (hot air), drone; tank, digger, tractor, bus, bicycle, carriage, cart,
++    locomotive, coach, wagon, train, railcar, minecart and rails that bend: art_spec("rolling")  state: clean, dirty, wrecked
+   color: its paint; second: stripes, box, underwater body; untold, the kind's own. seed: how it was wrecked, where the dirt lies
+-  tris: about how many triangles, 4000 to 400000 (untold 18000 to 130000)
++  tris: about how many triangles, 4000 to 400000 (untold: 16000 to 130000 by the kind)
+   texture: its pictures' pixels (256 to 8192), or False for plain colours; f.texture(...) or material(...) after it wins
+   clips=False: without the ready ones; a wreck has none. It does f.done(lods=[.5, .2, .06]) by itself
+ a.add(forge.vehicle("car", state="wrecked", tris=60000)); a.done(collide="hull")  in an Asset
+diff --git a/crates/relay-art/c/vehicle/coat.c b/crates/relay-art/c/vehicle/coat.c
+index e7524624..54b6a7ec 100644
+--- a/crates/relay-art/c/vehicle/coat.c
++++ b/crates/relay-art/c/vehicle/coat.c
+@@ -25,6 +25,22 @@ static const Looks LOOKS[] = {
+     {"airship", 0xb4b8b6, 0x86201c, false, 0.5},
+     {"balloon", 0xb8231a, 0xe2a51f, false, 0.6},
+     {"drone", 0xd4d6d7, 0xcf4d14, true, 0.02},
++    {"tank", 0x5a5c42, 0x5a5c42, false, 1.15},
++    {"digger", 0xd9900f, 0x2a2b2d, false, 1.0},
++    {"tractor", 0x1f5a2c, 0xd8b21a, true, 1.1},
++    {"bus", 0xb01e1c, 0xe8e6df, true, 0.95},
++    {"bicycle", 0x1d5a63, 0xc9b48a, true, 0.40},
++    {"carriage", 0x4a1018, 0x14110f, true, 0.80},
++    {"cart", 0x3d5a66, 0x7a2a1c, false, 0.85},
++    {"locomotive", 0x15382a, 0x9c1f16, true, 0.75},
++    {"coach", 0x5a161a, 0xd9c79a, true, 0.90},
++    {"wagon", 0x6b3324, 0x2b2a29, false, 1.10},
++    {"train", 0xe3e6e8, 0x1b4f8f, true, 0.90},
++    {"railcar", 0xe3e6e8, 0x1b4f8f, true, 0.90},
++    {"minecart", 0x5b5348, 0x3a3631, false, 0.60},
++    {"rails", 0x6b4a36, 0x8f8a80, false, 0.},
++    {"rails_new", 0x6b4a36, 0x9b968c, false, 0.},
++    {"rails_mine", 0x6b4a36, 0x8f8a80, false, 0.},
+ };
+ static const Looks *looks(const char *kind) { for (size_t i = 0; i < sizeof LOOKS / sizeof *LOOKS; i++) if (craft_is(LOOKS[i].kind, kind)) return &LOOKS[i]; return LOOKS; }
+ /// Of what flies: how large its wear is beside a car's, whether what is painted is cloth, what its pilot looks at and sits on.
+@@ -268,7 +284,69 @@ static VehicleLook ready(const Of *k, uint32_t color) {
+ static RLayers made(const Of *k, const char *name, VehicleLook l) { return k->mats->made(k->mats->of, k->mem, name, &l); }
+ static RLayers colour(const Of *k, D3 color, double r) { RLayers v = {0}; PUSH(k->mem, v, one(k, color, r, 0., num(1.))); return v; }
+ 
++/// Rails and what they lie on: rusty but for the strip that wheels run on, creosote gone grey, broken stone brown with what falls from trains.
++static bool of_rails(const Of *k) { return !strncmp(k->kind, "rails", 5); }
++static RLayers railed(const Of *k, Stuff m, D3 first, D3 second) {
++    uint32_t s = k->seed;
++    bool clean = k->state == CLEAN, wreck = k->state == WRECKED, mine = craft_is(k->kind, "rails_mine");
++    RLayers v = {0};
++    VehicleLook l = ready(k, 0);
++    D3 dust = c(mine ? 0x4a3c30 : 0x7d6a54);
++    switch (m) {
++    case METAL:
++        l.color.v = c(0xb4b6b8);
++        l.rough = (RRealOpt){true, pick(k, 0.24, 0.36, 0.7)};
++        v = made(k, "steel", l);
++        if (!clean) rust(k, &v, wreck ? 0.85 : 0.22);
++        return v;
++    case STEEL: case TRIM:
++        PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, cloud(0.22, 0.6, 0.4, s + 91), 0.5), times(k, cloud(0.012, 0.72, 0.2, s + 92), 0.5)), THE(D3s, shade(first, 0.45, 0.1), shade(first, 0.8, 0.), first, shade(first, 1.35, 0.1))),
++            .rough = is(k, num(m == TRIM ? 0.88 : 0.80)), .metal = is(k, num(0.12)), .height = is(k, times(k, cloud(0.005, 0.74, 0., s + 93), 2.5e-4)), .grain = grain(k, "rust", 1.)}));
++        break;
++    case WOOD:
++        l.color.v = c(clean ? (mine ? 0x6b4c30 : 0x4a3a2c) : 0x5a5046);
++        l.age = pick(k, 0.45, 0.75, 0.95);
++        v = made(k, "wood", l);
++        // Oil and iron in the middle, sun at the ends.
++        PUSH(k->mem, v, stain(k, c(0x2a211a), times(k, step(k, cloud(0.35, 0.62, 0.4, s + 94), 0.42, 0.80), 0.6)));
++        break;
++    case SECOND:
++        l.color.v = second;
++        v = made(k, "concrete", l);
++        break;
++    case STONE: {
++        // Broken stone: each with a tone and faces of its own, dark where they meet. One seed says where the stones lie, so that tone and height agree.
++        double size = mine ? 0.034 : 0.056;
++        D3 base = c(mine ? 0x62564c : 0x86817a);
++        RPattern p = pattern(PATTERN_KIND_CELLS, size, s + 95);
++        p.warp = 0.25;
++        RField round = noise(p);
++        p.kind = PATTERN_KIND_CRYSTALS;
++        RField own = noise(p);
++        RField gap = step(k, round, 0.62, 0.98);
++        RPattern f = pattern(PATTERN_KIND_FACETS, size * 0.62, s + 96);
++        RField face = noise(f);
++        PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, own, 0.8), times(k, cloud(0.006, 0.65, 0., s + 101), 0.2)), THE(D3s, shade(base, 0.42, 0.), to(shade(base, 0.75, 0.), c(0x5a4030), 0.3), base, to(shade(base, 1.0, 0.), c(0x8a6a50), 0.35), shade(base, 1.55, 0.3))),
++            .rough = is(k, num(0.9)), .metal = is(k, num(0.)), .height = is(k, plus(k, times(k, op(k, FIELD_HOW_SUB, num(1.), step(k, round, 0.30, 1.0)), size * 0.42), times(k, face, size * 0.22))), .grain = grain(k, "stone", 1.)}));
++        PUSH(k->mem, v, stain(k, c(0x17130f), times(k, gap, 0.92)));
++        // Browner toward the rails, with what falls from trains and grinds off their wheels.
++        PUSH(k->mem, v, stain(k, c(0x7a5238), times(k, step(k, cloud(0.9, 0.62, 0.4, s + 97), 0.30, 0.75), pick(k, 0.45, 0.75, 0.75))));
++        // Earth lies between the stones and leaves their tops bare.
++        if (!clean) PUSH(k->mem, v, one(k, dust, 0.96, 0., times(k, both(k, step(k, round, 0.40, 0.75), step(k, cloud(0.7, 0.6, 0.5, s + 99), 0.36, 0.60)), 0.85)));
++        if (wreck) burnt(k, &v, 1.);
++        return v;
++    }
++    default: return colour(k, c(0x18181a), 0.85);
++    }
++    RField turned = op(k, FIELD_HOW_SUB, num(1.), (RField){.is = FIELD_AO, .ao = 0.05});
++    PUSH(k->mem, v, one(k, c(0x1d1814), 0.95, 0., times(k, step(k, plus(k, turned, rough(k, cloud(0.03, 0.65, 0.3, s + 98), 0.4)), 0.30, 1.0), 0.75)));
++    if (!clean) PUSH(k->mem, v, one(k, dust, 0.96, 0., times(k, both(k, step(k, upward(), 0.1, 0.9), step(k, plus(k, cloud(0.5, 0.6, 0.5, s + 99), times(k, cloud(0.02, 0.72, 0.2, s + 100), 0.4)), 0.50, 1.10)), 0.7)));
++    if (wreck) burnt(k, &v, 1.);
++    return v;
++}
++
+ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
++    if (of_rails(k)) return railed(k, m, first, second);
+     bool big = is_ship(k), bike = craft_is(k->kind, "motorbike"), wreck = k->state == WRECKED;
+     // Mud does not stay on what a wiper goes over or what is within.
+     double takes = 1.;
+@@ -341,6 +419,23 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
+     case AMBER: v = colour(k, c(0xc8620a), 0.16); break;
+     case PLATE: v = colour(k, c(0xdcdcd4), 0.42); break;
+     case GLOW: v = colour(k, c(0x0b1a28), 0.12); takes = 0.3; break;
++    case BRASS:
++        l = ready(k, 0xb98b3a);
++        l.rough = (RRealOpt){true, pick(k, 0.22, 0.40, 0.6)};
++        v = made(k, "brass", l);
++        break;
++    case COAL:
++        // Black, broken: a dull ground with faces that shine.
++        PUSH(k->mem, v, ((RLayer){.color = ramp(k, cloud(0.05, 0.7, 0.3, k->seed + 81), THE(D3s, c(0x0c0c0d), c(0x17171a), c(0x232327))), .rough = is(k, plus(k, num(0.38), times(k, cloud(0.03, 0.6, 0.2, k->seed + 82), 0.4))), .metal = is(k, num(0.)),
++            .height = is(k, times(k, cloud(0.03, 0.62, 0.3, k->seed + 83), 5e-3))}));
++        takes = 0.3;
++        break;
++    case CLOTH:
++        takes = k->state == CLEAN ? 0. : 0.35;
++        l = ready(k, craft_is(k->kind, "bus") ? 0x1f3f78 : craft_is(k->kind, "coach") ? 0x6b1f22 : craft_is(k->kind, "carriage") ? 0x7a1a24 : 0x24505e);
++        v = made(k, "wool", l);
++        break;
++    case STONE: v = made(k, "granite", ready(k, 0x7f7a73)); break;
+     case NO_STUFF: break;
+     }
+     if (takes > 0.) weather(k, &v, takes);
+@@ -416,7 +511,8 @@ RTexture vehicle_texture(Mem *mem, const Craft *b, const RVehicleSpec *s, RSpan
+         if (dense > 0.) PUSH(mem, out.dense, ((RTextReal){name, dense}));
+         if (m == PAINT || (m == SECOND && !(look->shines && state == CLEAN))) PUSH(mem, body.mats, name);
+     }
+-    PUSH(mem, out.sets, body);
++    // Rails have all in one: a second picture as large would be over what a game has for one thing.
++    if (body.mats.n && strncmp(kind, "rails", 5)) PUSH(mem, out.sets, body);
+     return out;
+ }
+ 
+@@ -426,7 +522,7 @@ LIST(Named, Nameds);
+ static Named usual(Stuff m, D3 first, D3 second) {
+     static const struct { uint32_t rgb; double rough, metal; } ALL[] = {[TRIM] = {0x1b1c1e, 0.6, 0.}, [CABIN] = {0x1b1c1e, 0.6, 0.}, [METAL] = {0xc3c5c8, 0.3, 1.}, [STEEL] = {0x56575a, 0.5, 1.}, [RUBBER] = {0x1c1c1d, 0.85, 0.},
+         [SEAT] = {0x2c2724, 0.7, 0.}, [WOOD] = {0x6f4526, 0.55, 0.}, [DECK] = {0xa27b4c, 0.65, 0.}, [SAIL] = {0xd8ccb0, 0.92, 0.}, [ROPE] = {0x8a744f, 0.95, 0.}, [RED] = {0x8c0a08, 0.16, 0.}, [AMBER] = {0xc8620a, 0.16, 0.},
+-        [PLATE] = {0xdcdcd4, 0.42, 0.}};
++        [PLATE] = {0xdcdcd4, 0.42, 0.}, [BRASS] = {0xb98b3a, 0.25, 1.}, [COAL] = {0x151517, 0.5, 0.}, [CLOTH] = {0x24505e, 0.9, 0.}, [STONE] = {0x77716a, 0.9, 0.}};
+     if (m == PAINT) return (Named){.color = first, .rough = 0.4};
+     if (m == SECOND) return (Named){.color = second, .rough = 0.5};
+     if (m == GLASS || m == LAMP || m == GLOW) return (Named){.color = {{1., 1., 1.}}, .rough = 0.1};
+diff --git a/crates/relay-art/c/vehicle/craft.h b/crates/relay-art/c/vehicle/craft.h
+index 7a51e3d4..29330fff 100644
+--- a/crates/relay-art/c/vehicle/craft.h
++++ b/crates/relay-art/c/vehicle/craft.h
+@@ -5,7 +5,7 @@
+ #include "vehicle/vehicle.h"
+ 
+ /// What its parts are of.
+-typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, NO_STUFF } Stuff;
++typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, BRASS, COAL, CLOTH, STONE, NO_STUFF } Stuff;
+ const char *craft_stuff(Stuff m);
+ 
+ typedef struct { const char *bone; Stuff of; Shell s; } Part;
+@@ -19,6 +19,8 @@ struct Craft {
+     double coarse;        // how coarse it is made: 1 as it is meant, 2 with points twice as far apart
+     double share;         // which share of its triangles is kept in the end
+     unsigned whole;       // stuffs that keep all they have, a bit for each
++    bool rolls;           // of the later kinds, whose plain boxes are never thinned (wreck_boxes)
++    bool torn;            // a wreck of what rolls: its sheets have holes and linings, which thinning may turn over (wreck_sound)
+ };
+ 
+ Craft craft_new(Mem *mem, double coarse);
+diff --git a/crates/relay-art/c/vehicle/moves.c b/crates/relay-art/c/vehicle/moves.c
+index 08e568f6..5ce742f6 100644
+--- a/crates/relay-art/c/vehicle/moves.c
++++ b/crates/relay-art/c/vehicle/moves.c
+@@ -1,12 +1,9 @@
+ // What a vehicle does by itself: ready clips that turn its wheels, open what opens, steer, row, brace the yards. The C of
+ // src/vehicle/moves.rs.
+ #include <float.h>
+-#include "vehicle/coat.h"
+ #include "vehicle/fly.h"
+-
+-typedef struct { Mem *mem; const Craft *craft; RClipRecipes out; RSpan span; } Clips;
+-typedef struct { double t; D3 rot, at; } Rock;
+-LIST(Rock, Rocks);
++#include "vehicle/clips.h"
++#include "vehicle/roll.h"
+ 
+ /// A turn by degrees about a line, as turns about x, then y, then z.
+ D3 vehicle_about(D3 a, double deg) {
+@@ -84,6 +81,14 @@ static void steers(Clips *k, D2s at) {
+         plain(k, b.name, 2, 1., own_);
+     }
+ }
++static void steered(Clips *k) {
++    clip(k, "steer", 3., true);
++    D2s steer = THE(D2s, {{0., 0.}}, {{0.7, 30.}}, {{1.0, 30.}}, {{2.1, -30.}}, {{2.4, -30.}}, {{3., 0.}});
++    D2s wheel = AGAIN(k->mem, steer);
++    for (size_t j = 0; j < steer.n; j++) AT(wheel, j).c[1] = -AT(steer, j).c[1] * 9.;
++    steers(k, steer);
++    turn(k, "steering", wheel, EASE_SMOOTH);
++}
+ static void rolls(Clips *k, double body) {
+     clip(k, "drive", 2., true);
+     EACH(VehicleBone, b, k->craft->bones) if (begins(b.name, "wheel_")) spin(k, b.name, 2., 3.);
+@@ -97,12 +102,7 @@ static void rolls(Clips *k, double body) {
+     }
+     rock(k, "chassis", THE(Rocks, {0., {{0., 0., 0.}}, {{0., 0., 0.}}}, {0.5, {{0.25 * body, 0.35 * body, 0.}}, {{0., 0., 0.006 * body}}}, {1., {{-0.15 * body, 0.1, 0.}}, {{0., 0., -0.004 * body}}},
+         {1.5, {{0.1, -0.35 * body, 0.}}, {{0., 0., 0.005 * body}}}, {2., {{0., 0., 0.}}, {{0., 0., 0.}}}));
+-    clip(k, "steer", 3., true);
+-    D2s steer = THE(D2s, {{0., 0.}}, {{0.7, 30.}}, {{1.0, 30.}}, {{2.1, -30.}}, {{2.4, -30.}}, {{3., 0.}});
+-    D2s wheel = AGAIN(k->mem, steer);
+-    for (size_t j = 0; j < steer.n; j++) AT(wheel, j).c[1] = -AT(steer, j).c[1] * 9.;
+-    steers(k, steer);
+-    turn(k, "steering", wheel, EASE_SMOOTH);
++    steered(k);
+ }
+ typedef struct { const char *bone; double deg; } Opened;
+ LIST(Opened, Openeds);
+@@ -211,5 +211,18 @@ RClipRecipes vehicle_moves(Mem *mem, const Craft *b, const char *kind, RSpan spa
+         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
+     Clips k = {.mem = mem, .craft = b, .span = span};
+     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (craft_is(ALL[i].kind, kind)) ALL[i].of(&k);
++    if (!k.out.n) moves_rolling(&k, kind);
+     return k.out.n ? k.out : fly_moves(mem, b, kind, span);
+ }
++
++// ---- for the vehicles of other files (clips.h)
++void moves_clip(Clips *k, const char *name, double seconds, bool looped) { clip(k, name, seconds, looped); }
++void moves_turn(Clips *k, const char *bone, D2s at, REase how) { turn(k, bone, at, how); }
++void moves_both(Clips *k, const char *bone, D2s at, REase how) { both(k, bone, at, how); }
++void moves_spin(Clips *k, const char *bone, double seconds, double times) { spin(k, bone, seconds, times); }
++void moves_shift(Clips *k, const char *bone, D4s at) { shift(k, bone, at); }
++void moves_rock(Clips *k, const char *bone, Rocks at) { rock(k, bone, at); }
++void moves_keys(Clips *k, const char *bone, RKeyAts all) { keys(k, bone, all); }
++const VehicleBone *moves_bone(const Clips *k, const char *name) { return bone_of(k, name); }
++void moves_steer(Clips *k) { steered(k); }
++void moves_rolls(Clips *k, double body) { rolls(k, body); }
+diff --git a/crates/relay-art/c/vehicle/parts.h b/crates/relay-art/c/vehicle/parts.h
+index 63768025..6c88f857 100644
+--- a/crates/relay-art/c/vehicle/parts.h
++++ b/crates/relay-art/c/vehicle/parts.h
+@@ -13,7 +13,7 @@ LIST(Placed, Placeds);
+ // ---- gear.c
+ typedef enum { TREAD_ROAD, TREAD_ROUGH, TREAD_TRUCK, TREAD_BIKE } Tread;
+ typedef enum { RIM_ALLOY, RIM_STEEL, RIM_TRUCK, RIM_SPOKES, RIM_CAST } Rim;
+-typedef struct { double r, wide; double rim; Tread tread; Rim kind; double disc; bool painted; Stuff of; } Wheel;   // painted: with `of`, else bright
++typedef struct { double r, wide; double rim; Tread tread; Rim kind; double disc; bool painted; Stuff of; bool parted; } Wheel;   // painted: with `of`, else bright
+ /// A road wheel on `wheel_<name>`, which turns, on `hub_<name>`, which steers and springs. Its left: out is +x.
+ void gear_wheel(Craft *b, const char *name, D3 at, Wheel w, bool twin);
+ /// A coil spring round a damper, from its foot to its head.
+@@ -92,6 +92,8 @@ void starship_whole(Craft *b);
+ 
+ // ---- wreck.c
+ bool wreck_of(Craft *b, const char *kind, uint64_t seed);
++Flags wreck_boxes(Mem *mem, const Mesh *m);                                 // the faces of pieces that have twelve triangles or fewer
++Mesh wreck_sound(Mem *mem, const Mesh *m);                                   // a torn mesh that was thinned, without the faces that turned over
+ typedef struct { D3 at; double far; } Fire;
+ typedef struct { const Fire *p; size_t n; } Fires;
+ Fires wreck_burnt(const char *kind);          // where fire was, for the paint
+diff --git a/crates/relay-art/c/vehicle/test.c b/crates/relay-art/c/vehicle/test.c
+index 22e54f70..a37081e7 100644
+--- a/crates/relay-art/c/vehicle/test.c
++++ b/crates/relay-art/c/vehicle/test.c
+@@ -20,11 +20,26 @@
+ // run: right car pickup truck motorbike armoured rowboat ship hovercraft spaceship
+ // run: right biplane fighter jet transport
+ // run: right helicopter airship balloon drone
++// run: tank digger
++// run: tractor bus bicycle
++// run: carriage cart minecart wagon
++// run: locomotive coach
++// run: train railcar
++// run: rails rails_new rails_mine
++// run: shut tank tractor cart
++// run: shut digger bicycle minecart
++// run: shut locomotive wagon carriage
++// run: shut bus coach
++// run: shut train railcar
++// run: right tank digger tractor bus bicycle carriage cart locomotive coach wagon train railcar minecart
++// run: rolls
++// run: lie
+ // Every vehicle by itself: drawn, wrecked, made into meshes, its clips and its paint, with a sum of all of it for the two compilers
+ // to agree on; and what nobody ought to ask for. "shut": no back of anything is seen from round it, whole in every clip and wrecked,
+ // for with one an export is refused. "right": what looked wrong once: rust on a clean one, wheels that sink into the road, that steer apart
+ // or that something lies in, lumpy rims, side windows with corners, a plate written in blocks.
+ #include <stdio.h>
++#include <stdlib.h>
+ #include "over/over.h"
+ #include "vehicle/craft.h"
+ #include "vehicle/fly.h"
+@@ -56,6 +71,8 @@ static void told_of(Text kind, RVehicleState state, uint64_t seed, uint32_t many
+     mem_open(&m);
+     RVehicleSpec s = {.kind = kind, .wrecked = state == VEHICLE_STATE_WRECKED, .seed = seed, .tris = many, .look = {.state = state, .pixels = 1024}};
+     RSpan span = {.file = recipe_words("a.star"), .line = 1, .col = 2};
++    static D3 way[] = {{{0., 0., 0.}}, {{0., 6., 0.}}, {{0.5, 12., 0.2}}};
++    if (kind.n >= 5 && !memcmp(kind.p, "rails", 5)) s.way = (D3s){.p = way, .n = 3, .cap = 3};
+     Craft *b = vehicle_built(&m, &s);
+     for (size_t i = 0; i <= vehicle_parts(b); i++) {
+         Mesh mesh = {0};
+@@ -286,6 +303,7 @@ static void parts_right(void) {
+     if (__builtin_popcount(ways) < 12) WRONG("a plate's letters are blocks: their sides face %d ways", __builtin_popcount(ways));
+     mem_close(m);
+ }
++#include "vehicle/test_roll.h"
+ int main(int n, char **words) {
+     // A run's words come as one.
+     char *w = n > 1 ? words[1] : (char[]){"rowboat"};
+@@ -302,6 +320,8 @@ int main(int n, char **words) {
+         for (double coarse = 0.3; coarse < 40.; coarse *= 5.) for (int i = 0; i < 2; i++) tris += craft_tris(vehicle_drawn(&m, recipe_words(i ? "motorbike" : "car"), coarse));
+         mem_close(&m);
+     } else if (!strcmp(w, "shut")) for (int i = 2; i < n; i++) { is_shut(recipe_words(words[i]), false); is_shut(recipe_words(words[i]), true); }
++    else if (!strcmp(w, "rolls")) rolls();
++    else if (!strcmp(w, "lie")) rails_lie();
+     else if (!strcmp(w, "right")) { parts_right(); for (int i = 2; i < n; i++) is_right(recipe_words(words[i])); }
+     else for (int i = 1; i < n; i++) {
+         told_of(recipe_words(words[i]), VEHICLE_STATE_CLEAN, 1, 24000, true);
+diff --git a/crates/relay-art/c/vehicle/vehicle.c b/crates/relay-art/c/vehicle/vehicle.c
+index be658767..2e5f7721 100644
+--- a/crates/relay-art/c/vehicle/vehicle.c
++++ b/crates/relay-art/c/vehicle/vehicle.c
+@@ -1,6 +1,7 @@
+ #include "vehicle/coat.h"
+ #include "vehicle/fly.h"
+ #include "vehicle/parts.h"
++#include "vehicle/roll.h"
+ 
+ static const VehicleKind KINDS[] = {
+     {"car", {"hatchback"}},
+@@ -20,15 +21,33 @@ static const VehicleKind KINDS[] = {
+     {"airship", {"blimp", "zeppelin"}},
+     {"balloon", {"hot air balloon"}},
+     {"drone", {"quadcopter"}},
++    {"tank", {"battle tank"}},
++    {"digger", {"excavator", "power shovel"}},
++    {"tractor", {"farm tractor"}},
++    {"bus", {"city bus", "omnibus"}},
++    {"bicycle", {"push bike", "cycle"}},
++    {"carriage", {"horse carriage", "horse-drawn carriage", "stagecoach"}},
++    {"cart", {"horse cart", "farm cart"}},
++    {"locomotive", {"steam engine", "steam locomotive", "steam train"}},
++    {"coach", {"passenger coach", "passenger wagon"}},
++    {"wagon", {"goods wagon", "freight car", "boxcar"}},
++    {"train", {"modern train", "electric train"}},
++    {"railcar", {"train car", "middle car"}},
++    {"minecart", {"mine cart", "mine wagon"}},
+ };
+ enum { MANY = sizeof KINDS / sizeof *KINDS };
+ /// How many triangles each has as it is meant, and what draws it.
+ static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole},
+-    {100000, plane_biplane}, {116000, plane_fighter}, {166000, jet_whole}, {201000, plane_transport}, {94000, copter_whole}, {124000, lighter_airship}, {109000, lighter_balloon}, {18000, drone_whole}};
++    {100000, plane_biplane}, {116000, plane_fighter}, {166000, jet_whole}, {201000, plane_transport}, {94000, copter_whole}, {124000, lighter_airship}, {109000, lighter_balloon}, {18000, drone_whole},
++    {170000, tank_whole}, {110000, digger_whole}, {69000, tractor_whole}, {174000, bus_whole}, {34000, cycle_bicycle}, {54000, wain_carriage}, {16000, wain_cart}, {113000, steam_engine}, {117000, wagon_coach}, {71000, wagon_goods}, {176000, train_front},
++    {165000, train_middle}, {18000, wagon_mine}};
+ 
+ static size_t find(Text kind) { for (size_t i = 0; i < MANY; i++) if (recipe_is(kind, KINDS[i].name)) return i; return MANY; }
+ /// Its kind as a word of this part's; one it does not know is no word.
+-static const char *word(Text kind) { size_t i = find(kind); return i < MANY ? KINDS[i].name : ""; }
++static const char *rails_word(Text kind);
++static const char *word(Text kind) { size_t i = find(kind); return i < MANY ? KINDS[i].name : rails_word(kind) ? rails_word(kind) : ""; }
++/// Rails are drawn as vehicles are, but along a line, and are none that one can drive.
++static const char *rails_word(Text kind) { static const char *const RAILS[] = {"rails", "rails_new", "rails_mine"}; int i; return rails_kind(kind, &i) ? RAILS[i] : NULL; }
+ static uint32_t meant(Text kind) { size_t i = find(kind); return i < MANY ? HOW[i].tris : 60000; }
+ 
+ const VehicleKind *vehicle_kinds(size_t *n) { *n = MANY; return KINDS; }
+@@ -45,20 +64,32 @@ Craft *vehicle_drawn(Mem *mem, Text kind, double coarse) {
+     size_t cap = 0, i = find(kind);
+     Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
+     *b = craft_new(mem, coarse);
++    b->rolls = i < MANY && i >= find(recipe_words("tank"));      // from the tank on; what was there before is thinned as it always was
+     HOW[i < MANY ? i : 0].draw(b);
+     return b;
+ }
+ 
++static Craft *drawn(Mem *mem, const RVehicleSpec *s, double coarse) {
++    int rails;
++    if (!rails_kind(s->kind, &rails)) return vehicle_drawn(mem, s->kind, coarse);
++    size_t cap = 0;
++    Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
++    *b = craft_new(mem, coarse);
++    rails_whole(b, rails, s->way.p, s->way.n, s->wrecked, s->seed);
++    return b;
++}
++
+ Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
+-    double want = (double)(s->tris ? s->tris : 1), few = (double)meant(s->kind) / want;
++    bool rails = rails_word(s->kind) != NULL;
++    double want = (double)(s->tris ? s->tris : 1), few = (double)(rails ? craft_tris(drawn(mem, s, 1.)) : meant(s->kind)) / want;
+     // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points.
+     double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., 2.2);
+-    Craft *b = vehicle_drawn(mem, s->kind, coarse);
+-    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = vehicle_drawn(mem, s->kind, coarse); }
+-    bool flies = s->wrecked && wreck_of(b, word(s->kind), s->seed);
++    Craft *b = drawn(mem, s, coarse);
++    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = drawn(mem, s, coarse); }
++    bool flies = s->wrecked && !rails && wreck_of(b, word(s->kind), s->seed);
+     // A wreck of what flies is skin seen from both sides, which thins badly: with too much of it it is drawn again with fewer points.
+     double over = (double)craft_tris(b) / (want * 1.15);
+-    if (flies && over > 1. && coarse < 2.2) { b = vehicle_drawn(mem, s->kind, least(coarse * sqrt(over), 2.2)); wreck_of(b, word(s->kind), s->seed); }
++    if (flies && over > 1. && coarse < 2.2) { b = drawn(mem, s, least(coarse * sqrt(over), 2.2)); wreck_of(b, word(s->kind), s->seed); }
+     size_t n = craft_tris(b);
+     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
+     return b;
+@@ -81,14 +112,25 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
+     // Little things keep all they have: there is nothing in them to spare.
+     double share = craft_share_of(b, p);
+     if (share <= 0.97 && n >= 40) {
+-        size_t want = place((double)n * share);
+-        Mesh thin;
++        size_t want = place((double)n * share), whole = 0;
++        Mesh thin, plain = {0};
++        // A plain box has nothing to spare either: with a face less it is a wedge, which one sees into.
++        if (b->rolls) {
++            Flags boxes = wreck_boxes(mem, out), rest = {0};
++            EACH(uint8_t, is, boxes) { PUSH(mem, rest, !is); whole += is; }
++            if (whole && (double)(want > whole ? want - whole : 0) > 0.3 * (double)(n - whole)) { plain = mesh_keep(mem, out, boxes); *out = mesh_keep(mem, out, rest); want -= whole; }
++            else whole = 0;
++        }
+         if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) *out = thin;
++        if (whole) mesh_add(mem, out, &plain);
+     }
++    if (b->torn) *out = wreck_sound(mem, out);
+     // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a
+     // few thousandths of a millimetre from the rest.
+     while (!craft_is(AT(b->parts, bone)->bone, p->bone)) bone++;
+     for (size_t i = 0; i < out->at.n; i++) { V3 *at = &AT(out->at, i); at->c[0] += (float)bone * 4e-6f; at->c[1] += (float)bone * 3e-6f; }
++    // And in what is torn, stuffs lie edge on edge any way round: each stands as far from the others.
++    if (b->torn) for (size_t i = 0; i < out->at.n; i++) AT(out->at, i).c[2] += (float)p->of * 4e-6f;
+     return NULL;
+ }
+ 
+diff --git a/crates/relay-art/c/vehicle/wreck.c b/crates/relay-art/c/vehicle/wreck.c
+index 7b7af27c..330dd6e7 100644
+--- a/crates/relay-art/c/vehicle/wreck.c
++++ b/crates/relay-art/c/vehicle/wreck.c
+@@ -6,6 +6,7 @@
+ #include "vehicle/keel.h"
+ #include "vehicle/parts.h"
+ #include "vehicle/crash.h"
++#include "vehicle/roll.h"
+ 
+ typedef const char *Name;
+ LIST(Name, Names);
+@@ -102,9 +103,6 @@ static void moved(Craft *b, const Names *only, Bend3 f) {
+     for (size_t i = 0; i < b->points.n; i++) { VehiclePoint *k = &AT(b->points, i); if (among(only, k->bone)) k->at = f.f(f.of, k->at); }
+ }
+ 
+-/// Something that ran into it: where, how wide, which way and how far it pushed.
+-typedef struct { D3 at; double r; D3 push; } Blow;
+-LIST(Blow, Blows);
+ typedef struct { D3 at; double r; } Ball;
+ static bool in_ball(const void *of, D3 p) { const Ball *k = of; return dlen(dsub(p, k->at)) < k->r; }
+ typedef struct { Blows blows; uint64_t seed; } Pushed;
+@@ -124,14 +122,16 @@ static D3 pushed(const void *of, D3 p) {
+     }
+     return q;
+ }
+-static void hit(Craft *b, uint64_t seed, Blows blows) {
++/// `fold`: how long the edges are in what was hit, by how wide the blow was.
++static void hit_by(Craft *b, uint64_t seed, Blows blows, double fold) {
+     EACH(PartAt, p, b->parts) {
+         if (p->of == RUBBER || p->of == ROPE || p->of == SAIL || p->of == GLOW) continue;
+-        EACH(Blow, w, blows) { Ball near = {w.at, w.r * 1.05}; finer(&p->s, most(w.r * 0.11, 0.05) * b->coarse, (Which){in_ball, &near}); }
++        EACH(Blow, w, blows) { Ball near = {w.at, w.r * 1.05}; finer(&p->s, most(w.r * fold, 0.05) * b->coarse, (Which){in_ball, &near}); }
+     }
+     Pushed of = {blows, seed};
+     moved(b, NULL, (Bend3){pushed, &of});
+ }
++static void hit(Craft *b, uint64_t seed, Blows blows) { hit_by(b, seed, blows, 0.11); }
+ 
+ typedef struct { Stand from, to; } Swung;
+ static D3 swung(const void *of, D3 p) {
+@@ -172,8 +172,6 @@ static void glass(Craft *b, uint64_t seed, double share) {
+     EACH(PartAt, p, b->parts) if (p->of == GLASS) { finer(&p->s, 0.11 * b->coarse, (Which){anywhere, NULL}); keep(&p->s, (Which){shard, &of}); }
+ }
+ 
+-/// How much lower it stands at a place: `by`, `x` more a metre to the left, and past the axle told by `side` in y so much more.
+-typedef double (*Lower)(double x, double y);
+ typedef struct { Lower lower; const D3 *wheel; bool rubber; } Sunk;
+ static D3 sunk(const void *of, D3 p) {
+     const Sunk *k = of;
+@@ -219,7 +217,8 @@ Fires wreck_burnt(const char *kind) {
+         {"motorbike", 1, {{{{0., 0.0, 0.55}}, 0.55}}}, {"ship", 2, {{{{-3.0, -5.0, 6.8}}, 3.6}, {{{2.0, 8.0, 7.5}}, 3.0}}},
+         {"hovercraft", 2, {{{{-0.5, 1.9, 1.3}}, 1.7}, {{{0.9, 3.0, 1.9}}, 0.9}}}, {"spaceship", 2, {{{{1.6, 2.6, 1.4}}, 1.9}, {{{-0.6, -3.8, 1.7}}, 1.0}}}};
+     for (size_t i = 0; i < sizeof FIRES / sizeof *FIRES; i++) if (craft_is(FIRES[i].kind, kind)) return (Fires){FIRES[i].at, FIRES[i].n};
+-    return fly_burnt(kind);
++    Fires f = fly_burnt(kind);
++    return f.n ? f : wreck_scorched(kind);
+ }
+ 
+ // ---- the same for others
+@@ -416,13 +415,23 @@ static void drawn_in(Picture *to, const D3 *at, uint32_t which) {
+     }
+     double all = (x[1] - x[0]) * (y[2] - y[0]) - (y[1] - y[0]) * (x[2] - x[0]);
+     if (fabs(all) < 1e-9) return;
+-    for (size_t j = place(most(ceil(y0 - 0.5), 0.)); (double)j + 0.5 <= y1 && j < to->h; j++) for (size_t i = place(most(ceil(x0 - 0.5), 0.)); (double)i + 0.5 <= x1 && i < to->w; i++) {
+-        double px = (double)i + 0.5, py = (double)j + 0.5;
+-        double b = ((px - x[0]) * (y[2] - y[0]) - (py - y[0]) * (x[2] - x[0])) / all, c = ((x[1] - x[0]) * (py - y[0]) - (y[1] - y[0]) * (px - x[0])) / all;
+-        if (b < -1e-9 || c < -1e-9 || b + c > 1. + 1e-9) continue;
+-        float z = (float)(at[0].c[2] + b * (at[1].c[2] - at[0].c[2]) + c * (at[2].c[2] - at[0].c[2]));
+-        float *near = &AT(to->near, j * to->w + i);
+-        if (z > *near) { *near = z; AT(to->of, j * to->w + i) = which; }
++    // How fast each of its three shares changes along a row: what of a row is in it is found, not looked for.
++    const double grow[3] = {(y[2] - y[0]) / all, (y[0] - y[1]) / all, (y[1] - y[2]) / all};
++    for (size_t j = place(most(ceil(y0 - 0.5), 0.)); (double)j + 0.5 <= y1 && j < to->h; j++) {
++        double py = (double)j + 0.5, from = x0, last = x1;
++        const double rest[3] = {(-x[0] * (y[2] - y[0]) - (py - y[0]) * (x[2] - x[0])) / all, ((x[1] - x[0]) * (py - y[0]) + (y[1] - y[0]) * x[0]) / all, 0.};
++        for (int k = 0; k < 3; k++) {
++            double at0 = k < 2 ? rest[k] : 1. - rest[0] - rest[1], g = grow[k];
++            if (g > 0.) from = most(from, -at0 / g - 1.); else if (g < 0.) last = least(last, -at0 / g + 1.);
++        }
++        for (size_t i = place(most(ceil(from - 0.5), 0.)); (double)i + 0.5 <= last && i < to->w; i++) {
++            double px = (double)i + 0.5;
++            double b = ((px - x[0]) * (y[2] - y[0]) - (py - y[0]) * (x[2] - x[0])) / all, c = ((x[1] - x[0]) * (py - y[0]) - (y[1] - y[0]) * (px - x[0])) / all;
++            if (b < -1e-9 || c < -1e-9 || b + c > 1. + 1e-9) continue;
++            float z = (float)(at[0].c[2] + b * (at[1].c[2] - at[0].c[2]) + c * (at[2].c[2] - at[0].c[2]));
++            float *near = &AT(to->near, j * to->w + i);
++            if (z > *near) { *near = z; AT(to->of, j * to->w + i) = which; }
++        }
+     }
+ }
+ Ids crash_foremost(Mem *mem, const D3s *at, double pixels, double finest) {
+@@ -437,10 +446,30 @@ Ids crash_foremost(Mem *mem, const D3s *at, double pixels, double finest) {
+     for (size_t i = 0; i < at->n / 3; i++) drawn_in(&pic, &AT(*at, i * 3), (uint32_t)i);
+     return pic.of;
+ }
+-/// Sheet that is bent over, holed or gone shows its other side. Every triangle whose back is seen from one of ten places round the thing
+-/// gets one, a little behind it; no other does, for each costs triangles and room in the picture.
+-static void backs(Craft *b) {
+-    static const double FROM[10][2] = {{0., 8.}, {45., 25.}, {90., 8.}, {135., 25.}, {180., 8.}, {225., 25.}, {270., 8.}, {315., 25.}, {20., 62.}, {200., -20.}};
++/// Which corners of triangles lie at one place: a number for each corner, the same for those in one cell, `fine` of them to a metre.
++typedef struct { int64_t at[3]; size_t of; } Corner;
++LIST(Corner, Corners);
++static int by_place(const void *a, const void *b) {
++    const Corner *x = a, *y = b;
++    for (int k = 0; k < 3; k++) if (x->at[k] != y->at[k]) return x->at[k] < y->at[k] ? -1 : 1;
++    return (x->of > y->of) - (x->of < y->of);
++}
++static Ids places(Mem *mem, const D3s *all, double fine) {
++    Corners c = {0};
++    for (size_t i = 0; i < all->n; i++) PUSH(mem, c, ((Corner){{(int64_t)round(AT(*all, i).c[0] * fine), (int64_t)round(AT(*all, i).c[1] * fine), (int64_t)round(AT(*all, i).c[2] * fine)}, i}));
++    if (c.n) qsort(c.p, c.n, sizeof *c.p, by_place);
++    Ids to = {0};
++    SIZED(mem, to, all->n);
++    uint32_t n = 0;
++    for (size_t i = 0; i < c.n; i++) { if (i && memcmp(AT(c, i).at, AT(c, i - 1).at, sizeof c.p->at)) n++; AT(to, AT(c, i).of) = n; }
++    return to;
++}
++/// Sheet that is bent over, holed or gone shows its other side. Every triangle whose back is seen from one of `views` places round the thing
++/// gets one, a little behind it; no other does, for each costs triangles and room in the picture. `wide`: and those beside one that lie the same
++/// way, for in what is torn small many a one is thinner than a pixel; and closer behind it, for past the
++/// edge of a long roof seen flat a centimetre of the other's back would show.
++static void backs(Craft *b, size_t views, bool wide) {
++    static const double FROM[16][2] = {{0., 8.}, {45., 25.}, {90., 8.}, {135., 25.}, {180., 8.}, {225., 25.}, {270., 8.}, {315., 25.}, {20., 62.}, {200., -20.}, {75., 45.}, {165., 50.}, {255., 45.}, {345., 50.}, {110., 75.}, {290., 75.}};
+     Mem own;
+     mem_open(&own);
+     D3s all = {0};
+@@ -448,29 +477,42 @@ static void backs(Craft *b) {
+     Flags seen = {0};
+     SIZED(&own, seen, all.n / 3);
+     FILL(seen, false);
+-    for (size_t v = 0; v < 10 && all.n; v++) {
++    Ids corner = {0};
++    Flags near = {0};
++    if (wide) { corner = places(&own, &all, 2e4); SIZED(&own, near, all.n); }
++    for (size_t v = 0; v < views && all.n; v++) {
+         Mem one;
+         mem_open(&one);
+-        double t = radians(FROM[v][0]), up = radians(FROM[v][1]);
++        // Roofs and floors seen flat show their other side in slits a millimetre high and metres long: from there the picture is finer upward.
++        const double t = radians(FROM[v][0]), up = radians(FROM[v][1]), tall = wide && FROM[v][1] == 8. ? 6. : 1.;
+         D3 to = d3(sin(t) * cos(up), -cos(t) * cos(up), sin(up)), x = dunit(dcross(d3(0., 0., 1.), to)), y = dcross(to, x);
+         D3s at = {0};
+         double lo[2] = {DBL_MAX, DBL_MAX}, hi[2] = {-DBL_MAX, -DBL_MAX};
+         EACH(D3, p, all) {
+-            D3 q = d3(ddot(p, x), ddot(p, y), ddot(p, to));
++            D3 q = d3(ddot(p, x), ddot(p, y) * tall, ddot(p, to));
+             PUSH(&one, at, q);
+             for (int k = 0; k < 2; k++) { lo[k] = least(lo[k], q.c[k]); hi[k] = most(hi[k], q.c[k]); }
+         }
+-        Picture pic = {.lo = {lo[0], lo[1]}, .pixel = most(most(hi[0] - lo[0], hi[1] - lo[1]) / 2400., 0.002)};
++        Picture pic = {.lo = {lo[0], lo[1]}, .pixel = most(most(hi[0] - lo[0], (hi[1] - lo[1]) / tall) / 2400., 0.002)};
+         pic.w = place((hi[0] - lo[0]) / pic.pixel) + 1; pic.h = place((hi[1] - lo[1]) / pic.pixel) + 1;
+         SIZED(&one, pic.near, pic.w * pic.h);
+         SIZED(&one, pic.of, pic.w * pic.h);
+         FILL(pic.near, -FLT_MAX);
+         FILL(pic.of, UINT32_MAX);
+         for (size_t i = 0; i < seen.n; i++) drawn_in(&pic, &AT(at, i * 3), (uint32_t)i);
++        if (wide) FILL(near, false);
+         EACH(uint32_t, i, pic.of) {
+-            if (i == UINT32_MAX || AT(seen, i)) continue;
++            if (i == UINT32_MAX || (AT(seen, i) && !wide)) continue;
++            D3 a = AT(at, i * 3), n = dcross(dsub(AT(at, i * 3 + 1), a), dsub(AT(at, i * 3 + 2), a));
++            if (n.c[2] >= 0.) continue;
++            AT(seen, i) = true;
++            if (wide) for (size_t k = 0; k < 3; k++) AT(near, AT(corner, i * 3 + k)) = true;
++        }
++        if (wide) for (size_t i = 0; i < seen.n; i++) {
++            int touch = 0;
++            for (size_t k = 0; k < 3; k++) touch += AT(near, AT(corner, i * 3 + k));
+             D3 a = AT(at, i * 3), n = dcross(dsub(AT(at, i * 3 + 1), a), dsub(AT(at, i * 3 + 2), a));
+-            if (n.c[2] < 0.) AT(seen, i) = true;
++            if (touch > 1 && n.c[2] < 0.) AT(seen, i) = true;
+         }
+         mem_close(&one);
+     }
+@@ -486,7 +528,7 @@ static void backs(Craft *b) {
+             uint32_t to[3];
+             for (int k = 0; k < 3; k++) {
+                 D3 way = AT(s->n, t.v[k]);
+-                to[k] = shell_own(s, dmad(AT(s->p, t.v[k]), w, -0.0015), dmul(dlen(way) < 1e-9 ? w : way, -1.));
++                to[k] = shell_own(s, dmad(AT(s->p, t.v[k]), w, wide ? -0.0004 : -0.0015), dmul(dlen(way) < 1e-9 ? w : way, -1.));
+             }
+             PUSH(s->mem, s->t, ((Tri){{to[0], to[2], to[1]}}));
+             PUSH(s->mem, s->soft, AT(s->soft, i));
+@@ -500,6 +542,81 @@ bool wreck_of(Craft *b, const char *kind, uint64_t seed) {
+         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
+     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
+     if (fly_wreck(b, kind, seed)) { fly_backs(b); return true; }
+-    backs(b);
++    bool rolls = wreck_rolling(b, kind, seed);
++    b->torn = rolls;
++    backs(b, rolls ? 16 : 10, rolls);
+     return false;
+ }
++
++static uint32_t root(Ids of, uint32_t i) { while (AT(of, i) != i) i = AT(of, i) = AT(of, AT(of, i)); return i; }
++Flags wreck_boxes(Mem *mem, const Mesh *m) {
++    Mem own;
++    mem_open(&own);
++    D3s at = {0};
++    EACH(V3, p, m->at) PUSH(&own, at, d3((double)p.c[0], (double)p.c[1], (double)p.c[2]));
++    Ids corner = places(&own, &at, 2e5), of = {0}, many = {0};
++    for (size_t i = 0; i < at.n; i++) { PUSH(&own, of, (uint32_t)i); PUSH(&own, many, 0); }
++    const size_t n = faces_of(m);
++    #define PIECE(f, k) AT(corner, AT(m->corners, AT(m->from, f) + (k)))
++    for (size_t f = 0; f < n; f++) for (uint32_t k = 1; k < 3; k++) { uint32_t a = root(of, PIECE(f, 0)), b = root(of, PIECE(f, k)); AT(of, a) = b; }
++    for (size_t f = 0; f < n; f++) AT(many, root(of, PIECE(f, 0)))++;
++    Flags is = {0};
++    for (size_t f = 0; f < n; f++) PUSH(mem, is, AT(many, root(of, PIECE(f, 0))) <= 12);
++    #undef PIECE
++    mem_close(&own);
++    return is;
++}
++/// Torn sheet that is thinned lies turned over on itself here and there: of two faces that go along their edge the same way, the later is left out.
++Mesh wreck_sound(Mem *mem, const Mesh *m) {
++    Mem own;
++    mem_open(&own);
++    D3s at = {0};
++    const size_t n = faces_of(m);
++    for (size_t f = 0; f < n; f++) for (uint32_t k = 0; k < 3; k++) { V3 p = AT(m->at, AT(m->corners, AT(m->from, f) + k)); PUSH(&own, at, d3((double)p.c[0], (double)p.c[1], (double)p.c[2])); }
++    Ids corner = places(&own, &at, 2e5);
++    // Each edge from its lower place to its higher, which way the face goes along it, and the face.
++    Corners edges = {0};
++    for (size_t f = 0; f < n; f++) for (size_t k = 0; k < 3; k++) {
++        int64_t a = AT(corner, f * 3 + k), c = AT(corner, f * 3 + (k + 1) % 3);
++        if (a != c) PUSH(&own, edges, ((Corner){{a < c ? a : c, a < c ? c : a, a < c}, f}));
++    }
++    if (edges.n) qsort(edges.p, edges.n, sizeof *edges.p, by_place);
++    Flags keep = {0};
++    SIZED(mem, keep, n);
++    FILL(keep, true);
++    // Of three at an edge one left out leaves two, so again until none is.
++    for (bool more = true; more;) {
++        more = false;
++        for (size_t i = 0; i < edges.n;) {
++            size_t end = i, left = 0, last = 0;
++            int64_t same = 0;
++            for (; end < edges.n && AT(edges, end).at[0] == AT(edges, i).at[0] && AT(edges, end).at[1] == AT(edges, i).at[1]; end++) {
++                if (!AT(keep, AT(edges, end).of)) continue;
++                left++; same += AT(edges, end).at[2]; last = AT(edges, end).of;
++            }
++            if (left == 2 && same != 1) { AT(keep, last) = false; more = true; }
++            i = end;
++        }
++    }
++    mem_close(&own);
++    return mesh_keep(mem, m, keep);
++}
++
++// ---- for the vehicles of other files (clips.h)
++/// Long triangles that only pass by a place are cut there too, though the middle of no edge of theirs is near it.
++static void cut_near(Craft *b, D3 at, double r) {
++    EACH(PartAt, p, b->parts) for (double l = 8.; l > r * 0.45; l /= 2.) { Ball near = {at, r + l}; finer(&p->s, l, (Which){in_ball, &near}); }
++}
++void wreck_hit(Craft *b, uint64_t seed, Blows blows) { EACH(Blow, w, blows) cut_near(b, w.at, w.r); hit_by(b, seed, blows, 0.18); }
++void wreck_turn(Craft *b, const char *bone, const D3 *about, double deg) { turn(b, bone, about, deg); }
++void wreck_put(Craft *b, const char *bone, Stand from, Stand to) {
++    Names all = {0};
++    PUSH(b->mem, all, bone);
++    Swung of = {from, to};
++    moved(b, &all, (Bend3){swung, &of});
++}
++void wreck_gone(Craft *b, const char *bone, Stuff of) { gone(b, bone, of); }
++void wreck_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) { cut_near(b, at, r); hole(b, seed, stuffs, at, r); }
++void wreck_glass(Craft *b, uint64_t seed, double share) { glass(b, seed, share); }
++void wreck_sink(Craft *b, Lower f) { sink(b, f); }
++void wreck_lay(Craft *b, double over, double fore) { lay(b, over, fore); }
