@@ -11,9 +11,8 @@ static uint32_t at16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] 
 static uint32_t at32(const uint8_t *p) { return at16(p) | at16(p + 2) << 16; }
 bool import_is_npz(const void *file, size_t n) { return n >= 4 && !memcmp(file, "PK\3\4", 4); }
 
-/// An array: `rows` things of `each` numbers, kind and size as numpy tells them ('f', 'i', 'u'; bytes).
-typedef struct { char name[32]; const uint8_t *p; size_t rows, each; char kind; size_t size; bool turned; } Array;
-LIST(Array, Arrays);
+typedef ImportArray Array;
+typedef ImportArrays Arrays;
 static const char *after_key(const char *head, const char *key) { const char *p = strstr(head, key); if (!p) return NULL; p += strlen(key); while (*p == ' ' || *p == ':') p++; return p; }
 static Why array_of(Mem *m, const uint8_t *p, size_t n, Array *a) {
     if (n < 12 || memcmp(p, "\x93NUMPY", 6)) return "is no array of numpy's";
@@ -28,36 +27,61 @@ static Why array_of(Mem *m, const uint8_t *p, size_t n, Array *a) {
     a->kind = descr[2];
     a->size = (size_t)(descr[3] - '0');
     a->turned = !strncmp(turned, "True", 4);
-    if (!(a->size == 1 || a->size == 2 || a->size == 4 || a->size == 8) || (a->kind == 'f' && a->size < 4)) return "is not of plain numbers (float32, float64, int32, int64, uint8)";
-    size_t dims[2] = {0, 1}, many = 0;
+    if (!(a->size == 1 || a->size == 2 || a->size == 4 || a->size == 8) || (a->kind == 'f' && a->size < 2)) return "is not of plain numbers (float32, float64, int32, int64, uint8)";
+    size_t dims[3] = {0, 1, 1}, many = 0;
     for (const char *s = shape + 1; *s && *s != ')';) {
         if (!isdigit((unsigned char)*s)) { s++; continue; }
         size_t x = 0;
         while (isdigit((unsigned char)*s)) { if (x > NPZ_MOST) return "is too large"; x = x * 10 + (size_t)(*s++ - '0'); }
-        if (many == 2) return "has more than two dimensions";
+        if (many == 3) return "has more than three dimensions";
         dims[many++] = x;
     }
     a->rows = dims[0];
-    a->each = dims[1];
+    a->deep = many == 3 ? dims[1] : 1;
+    a->each = many == 3 ? dims[2] : dims[1];
+    // A picture of one number a pixel.
+    if (many == 2 && a->each > 16) { a->deep = a->each; a->each = 1; }
     a->p = p + from + more;
-    if (a->each > 16) return "is wider than any mesh's";
-    if (a->rows > (n - from - more) / a->size / (a->each ? a->each : 1)) return "is cut short";
+    if (a->each > 16) return "has more than 16 numbers a place";
+    if (!a->deep || !a->each) return "is empty";
+    if (a->rows > (n - from - more) / a->size / a->each / a->deep) return "is cut short";
     return NULL;
 }
-static const uint8_t *spot(const Array *a, size_t row, size_t k) {
-    if (row >= a->rows || k >= a->each) give_up("past an array's end");
-    return a->p + (a->turned ? k * a->rows + row : row * a->each + k) * a->size;
+static const uint8_t *spot(const Array *a, size_t row, size_t col, size_t k) {
+    if (row >= a->rows || col >= a->deep || k >= a->each) give_up("past an array's end");
+    return a->p + (a->turned ? (k * a->deep + col) * a->rows + row : (row * a->deep + col) * a->each + k) * a->size;
 }
-static double real_at(const Array *a, size_t row, size_t k) {
-    const uint8_t *p = spot(a, row, k);
+/// A float of two bytes.
+static double half_at(uint32_t u) {
+    const int e = (int)(u >> 10 & 31);
+    const double m = (double)(u & 1023), x = e == 31 ? (m > 0. ? (double)NAN : (double)INFINITY) : e ? ldexp(1. + m / 1024., e - 15) : ldexp(m, -24);
+    return u >> 15 ? -x : x;
+}
+uint16_t import_half(float x) {
+    const uint32_t sign = signbit(x) ? 0x8000u : 0u;
+    x = fabsf(x);
+    if (!isfinite(x)) return (uint16_t)(sign | (isnan(x) ? 0x7e00u : 0x7c00u));
+    if (x >= 65520.f) return (uint16_t)(sign | 0x7c00u);
+    int e = 0;
+    (void)frexpf(x, &e);
+    // Under the smallest whole one all have the same step.
+    const int at = e - 1 < -14 ? -14 : e - 1;
+    const uint32_t m = (uint32_t)lrintf(ldexpf(x, 10 - at));
+    return (uint16_t)(sign | (x >= 0x1p-14f ? ((uint32_t)(at + 15) << 10) + m - 1024u : m));
+}
+double import_at(const Array *a, size_t row, size_t col, size_t k) {
+    const uint8_t *p = spot(a, row, col, k);
+    if (a->kind == 'f' && a->size == 2) return half_at(at16(p));
     if (a->kind == 'f') { float f; double d; if (a->size == 4) { memcpy(&f, p, 4); return (double)f; } memcpy(&d, p, 8); return d; }
     uint64_t u = 0;
     memcpy(&u, p, a->size);
     if (a->kind == 'i' && a->size < 8 && u >> (a->size * 8 - 1)) return (double)((int64_t)u - ((int64_t)1 << a->size * 8));
     return a->kind == 'i' ? (double)(int64_t)u : (double)u;
 }
-/// Every array of the zip, by its list at the end: what goes before each may be written before its size was known.
-static Why arrays(Mem *m, const uint8_t *p, size_t n, Arrays *out) {
+static double real_at(const Array *a, size_t row, size_t k) { return import_at(a, row, 0, k); }
+/// By its list at the end: what goes before each may be written before its size was known.
+Why import_arrays(Mem *m, const void *file, size_t n, const char *const *need, size_t many_needed, Arrays *out) {
+    const uint8_t *p = file;
     size_t end = n < 22 ? 0 : n - 22;
     while (end && at32(p + end) != 0x06054b50 && n - end < 65557) end--;
     if (n < 22 || at32(p + end) != 0x06054b50) return "is cut short: a zip's list of what is in it is missing";
@@ -90,9 +114,54 @@ static Why arrays(Mem *m, const uint8_t *p, size_t n, Arrays *out) {
         const Why why = array_of(m, b, size, &a);
         // Something else beside them is nobody's trouble.
         if (!why) PUSH(m, *out, a);
-        else if (name >= 4 && is == name - 4 && (!strcmp(a.name, "v") || !strcmp(a.name, "f") || !strcmp(a.name, "c"))) return solid_why(m, "has an array %s that %s", a.name, why);
+        else for (size_t k = 0; k < many_needed; k++) if (!strcmp(a.name, need[k])) return solid_why(m, "has an array %s that %s", a.name, why);
     }
     return NULL;
+}
+// ---- written
+static void in16(Mem *m, Bytes *b, size_t x) { PUSH(m, *b, (uint8_t)(x & 255)); PUSH(m, *b, (uint8_t)(x >> 8 & 255)); }
+static void in32(Mem *m, Bytes *b, size_t x) { in16(m, b, x & 0xffff); in16(m, b, x >> 16); }
+static void entry(Mem *m, Bytes *b, const char *name, uint32_t sum, size_t size) {
+    // Version 2.0, as they are, no time.
+    in16(m, b, 20); in16(m, b, 0); in16(m, b, 0); in16(m, b, 0); in16(m, b, 33); in32(m, b, sum); in32(m, b, size); in32(m, b, size);
+    in16(m, b, strlen(name)); in16(m, b, 0);
+}
+Bytes import_npz_of(Mem *m, const ImportArray *of, size_t n) {
+    Bytes out = {0}, list = {0};
+    size_t all = 1024;
+    for (size_t i = 0; i < n; i++) all += of[i].rows * of[i].deep * of[i].each * of[i].size + 512;
+    if (all > (size_t)3 << 30) give_up("arrays of over 3 GB");
+    (void)bytes_more(m, &out, all);
+    out.n = 0;
+    for (size_t i = 0; i < n; i++) {
+        const ImportArray *a = &of[i];
+        const size_t size = a->rows * a->deep * a->each * a->size, from = out.n;
+        const char *shape = a->deep > 1 && a->each > 1 ? solid_why(m, "%zu, %zu, %zu", a->rows, a->deep, a->each) : solid_why(m, "%zu, %zu", a->rows, a->deep > 1 ? a->deep : a->each);
+        const char *head = solid_why(m, "{'descr': '%s%c%zu', 'fortran_order': False, 'shape': (%s), }", a->size > 1 ? "<" : "|", a->kind, a->size, shape), *name = solid_why(m, "%s.npy", a->name);
+        // The numbers begin at a multiple of 64.
+        const size_t wide_ = (10 + strlen(head) + 1 + 63) / 64 * 64;
+        Bytes top = {0};
+        bytes_put(m, &top, "\x93NUMPY\x01\x00", 8);
+        in16(m, &top, wide_ - 10);
+        bytes_put(m, &top, head, strlen(head));
+        while (top.n < wide_ - 1) PUSH(m, top, ' ');
+        PUSH(m, top, '\n');
+        const uint32_t sum = (uint32_t)mz_crc32(mz_crc32(MZ_CRC32_INIT, top.p, top.n), a->p, size);
+        in32(m, &out, 0x04034b50);
+        entry(m, &out, name, sum, top.n + size);
+        bytes_put(m, &out, name, strlen(name));
+        bytes_put(m, &out, top.p, top.n);
+        bytes_put(m, &out, a->p, size);
+        in32(m, &list, 0x02014b50);
+        in16(m, &list, 20);
+        entry(m, &list, name, sum, top.n + size);
+        in16(m, &list, 0); in16(m, &list, 0); in16(m, &list, 0); in32(m, &list, 0); in32(m, &list, from);
+        bytes_put(m, &list, name, strlen(name));
+    }
+    const size_t from = out.n;
+    bytes_put(m, &out, list.p, list.n);
+    in32(m, &out, 0x06054b50); in32(m, &out, 0); in16(m, &out, n); in16(m, &out, n); in32(m, &out, list.n); in32(m, &out, from); in16(m, &out, 0);
+    return out;
 }
 static const Array *called(const Arrays *l, const char *const *names, size_t n) {
     for (size_t k = 0; k < n; k++) for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, names[k])) return &l->p[i];
@@ -105,8 +174,10 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
     Mem own;
     mem_open(&own);
     Arrays all = {0};
-    Why bad = arrays(&own, file, n, &all);
+    static const char *const NEED[] = {"v", "f", "c"};
+    Why bad = import_arrays(&own, file, n, NEED, 3, &all);
     const Array *v = called(&all, POINTS, sizeof POINTS / sizeof *POINTS), *f = called(&all, FACES, sizeof FACES / sizeof *FACES), *c = called(&all, COLORS, sizeof COLORS / sizeof *COLORS);
+    for (size_t i = 0; i < all.n && !bad; i++) if (all.p[i].deep > 1 && (&all.p[i] == v || &all.p[i] == f || &all.p[i] == c)) bad = solid_why(&own, "has an array %s that has more than two dimensions", all.p[i].name);
     if (bad) bad = solid_why(mem, "it %s", bad);
     else if (!v || !f) {
         const char *l = "";
@@ -123,7 +194,7 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
     for (size_t i = 0; i < v->rows && !bad; i++) {
         const float p[3] = {(float)real_at(v, i, 0), (float)real_at(v, i, 2), -(float)real_at(v, i, 1)};
         for (int k = 0; k < 3; k++) {
-            if (!isfinite(p[k])) { bad = solid_why(mem, "its point %zu is no number", i); break; }
+            if (!(fabsf(p[k]) < 1e9f)) { bad = solid_why(mem, "its point %zu is no number, or nowhere near", i); break; }
             lo[k] = least(lo[k], (double)p[k]); hi[k] = most(hi[k], (double)p[k]);
         }
         memcpy(to + i * 12, p, 12);

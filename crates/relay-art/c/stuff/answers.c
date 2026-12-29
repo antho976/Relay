@@ -2,6 +2,7 @@
 #include "stuff/adopted.h"
 #include "stuff/course.h"
 #include "stuff/face.h"
+#include "stuff/own.h"
 #include "stuff/plank.h"
 #include "stuff/punch.h"
 #include "stuff/visage.h"
@@ -252,7 +253,7 @@ static void ready_scan(const StuffFound *o, const ScanAsk *a) {
 }
 static void ready_paint(const StuffFound *o, const Paint *p) {
     if (p->is != PAINT_SCAN) return;
-    if (((const What *)p->scan)->is == STUFF_ADOPT) adopted_ready(p->scan, o->p->threads); else ready_scan(o, p->scan);
+    if (((const What *)p->scan)->is == STUFF_ADOPT) adopted_ready(p->scan, o->p->threads); else if (((const What *)p->scan)->is == STUFF_SCAN) ready_scan(o, p->scan);
 }
 static void ready_scans(const StuffFound *o) {
     for (size_t i = 0; i < o->p->named.n; i++) if (kind_of(o->p->named.p[i]) == STUFF_SCAN) ready_scan(o, o->p->named.p[i]->what);
@@ -390,6 +391,7 @@ static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, cons
 }
 static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s out) {
     (void)of;
+    if (((const What *)scan)->is == STUFF_OWN) { const OwnAsk *a = scan; own_run(a->file, OWN_IS_COLOR, b, out.p->c, out.n * 3); return true; }
     if (((const What *)scan)->is == STUFF_ADOPT) {
         // Only what a field asks reaches what was found on the model: three numbers a place.
         if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else adopted_color(NULL, scan, b, s, out);
@@ -416,6 +418,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_HIDE: { const HideAsk *a = what; marked_run(a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL, a->is, b, out); return; }
         case STUFF_PELT: run_pelt(o, what, b, out); return;
         case STUFF_PUNCH: run_punched(o, what, b, out); return;
+        case STUFF_OWN: own_run(((const OwnAsk *)what)->file, ((const OwnAsk *)what)->is, b, out.p, out.n); return;
         case STUFF_SEEN: punch_seen(((const SeenAsk *)what)->of, o ? o->tree : NULL, b, out); return;
         case STUFF_ADOPT: {
             const Mesh *body = o ? o->p->body : NULL;

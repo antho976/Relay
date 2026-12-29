@@ -2,6 +2,7 @@
 #include "make/in.h"
 #include "fig/ask.h"
 #include "model/npz.h"
+#include "stuff/own.h"
 #include "probe/pack.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -58,6 +59,13 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         const ShelfKey sum = shelf_key(b.p, b.n);
         Bytes as = b;
         bool colored = true;
+        // Pictures of a maker's own are no model: stuff/own.c reads them.
+        if ((b.n > 8 && !memcmp(b.p, "\x89PNG", 4)) || own_is(b.p, b.n)) {
+            MakeRead r = {.path = files->p[i].a, .bytes = b, .name = name};
+            memcpy(r.key.c, sum.b, sizeof r.key.c);
+            PUSH(m, *out, r);
+            continue;
+        }
         if (import_is_npz(b.p, b.n) && (why = import_npz(m, b.p, b.n, &colored, &as))) return make_say(m, "%s: %s", path, why);
         if (as.n < 4 || memcmp(as.p, "glTF", 4)) {
             FigNotes of = {0};

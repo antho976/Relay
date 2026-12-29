@@ -1,6 +1,7 @@
 // One asset made: its parts, each on its own thread, joined and finished, painted, its sparser versions and its pieces. src/engine.rs, `asset`,
 // with src/build.rs and `placed` of src/shapes.rs.
 #include "make/in.h"
+#include "stuff/own.h"
 
 LIST(const Mesh *, MeshRefs);
 typedef struct {
@@ -377,7 +378,7 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     }
     Sheet s = make_sheet(w->m, t, &w->needs->kit);
     if (s.is_auto && baked) s = sheet_sized(&s, &f->mesh);
-    SheetWith with = {.stuffs = &w->needs->stuffs, .kept = w->t->kept, .threads = w->threads};
+    SheetWith with = {.stuffs = &w->needs->stuffs, .kept = w->t->kept, .threads = w->threads, .texels = w->needs->texels};
     // What painting takes: its sets one at a time where all at once would be too much, and after another call's where both would.
     size_t all = (size_t)s.size * s.size, one_ = all;
     for (size_t i = 0; i < t->sets.n; i++) { size_t px = (size_t)t->sets.p[i].size * t->sets.p[i].size; all += px; if (px > one_) one_ = px; }
@@ -388,6 +389,8 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     Layers own = {0};
     for (size_t i = 0; i < f->mesh.layers.n; i++) PUSH(m, own, f->mesh.layers.p[i]);
     f->mesh.layers = own;
+    const char *no = w->needs->texels ? NULL : own_refused(m, &s, *mats, &f->mesh, w->threads);
+    if (no) { *bad = (Fault){no, t->span}; return false; }
     const char *why = sheet_apply(m, w->name, &f->mesh, mats, is_high ? &high : NULL, (SheetPaint){.t = &s}, done->as.ao > 0. ? done->as.ao : 0.1, &with, maps);
     make_turn_over(&w->t->turns, w->by, takes);
     if (why) { *bad = (Fault){why, t->span}; return false; }

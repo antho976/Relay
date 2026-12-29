@@ -203,7 +203,7 @@ static uint64_t painted(const Mesh *low, const Mesh *high, uint32_t own, const S
     Words mats = {0};
     PUSH(&m, mats, "Wood"); PUSH(&m, mats, "Iron"); PUSH(&m, mats, "Coat_laced_x");
     SheetHigh h = {.mesh = high, .names = mats, .own = own};
-    SheetWith with = {&STUFFS, kept, NULL, threads};
+    SheetWith with = {&STUFFS, kept, NULL, threads, NULL};
     Maps out = {0};
     const char *no = sheet_apply(&m, "SM_Thing", &mesh, &mats, high ? &h : NULL, (SheetPaint){.t = t}, 0.05, &with, &out);
     uint64_t n = 14695981039346656037u;
@@ -306,7 +306,7 @@ static void left_over(void) {
     PUSH(&m, mats, "Wood"); PUSH(&m, mats, "Iron"); PUSH(&m, mats, "Coat_laced_x");
     Maps out = {0};
     const size_t had = mem_held(&own);
-    if (sheet_apply(&own, "SM_Thing", &mesh, &mats, NULL, (SheetPaint){.t = &t}, 0.05, &(SheetWith){&STUFFS, NULL, NULL, 2}, &out)) SAY("refused\n");
+    if (sheet_apply(&own, "SM_Thing", &mesh, &mats, NULL, (SheetPaint){.t = &t}, 0.05, &(SheetWith){.stuffs = &STUFFS, .threads = 2}, &out)) SAY("refused\n");
     const size_t is = sheet_bytes(&out), held = mem_held(&own) - had;
     if (held > is + is / 4 + mesh_bytes(&mesh) + 65536) SAY("%zu bytes of pictures, and %zu are held\n", is, held);
     mem_close(&own); mem_close(&m);
@@ -382,7 +382,7 @@ static void all(void) {
         // A picture that repeats.
         TileAsk ask = {"Tile", 32u << i % 3, 0.5, t.mats.p[0].coats, GREEN_UNREAL, OUT_DDS};
         Maps a, b;
-        SheetWith w1 = {&STUFFS, NULL, NULL, 1}, w8 = {&STUFFS, NULL, NULL, 8};
+        SheetWith w1 = {&STUFFS, NULL, NULL, 1, NULL}, w8 = {&STUFFS, NULL, NULL, 8, NULL};
         if (!sheet_tile(&m, &ask, &w1, &a) || !sheet_tile(&m, &ask, &w8, &b) || hash_maps(1, &a) != hash_maps(1, &b)) SAY("%u: another tile on eight threads\n", i);
         sum = hashed(hashed(hashed(sum, &one, 8), &two, 8), &(uint64_t){hash_maps(1, &a)}, 8);
         mem_close(&m);
@@ -472,7 +472,7 @@ static void fuzz(uint32_t times) {
         uint32_t tile = 1 + next(&l.r) % 40;
         TileAsk ask = {"Tile", tile, num(&l, 0.5), t.mats.n ? t.mats.p[0].coats : (Coats){0}, GREEN_UNREAL, OUT_PNG};
         Maps a;
-        sheet_tile(&m, &ask, &(SheetWith){&STUFFS, NULL, NULL, 2}, &a);
+        sheet_tile(&m, &ask, &(SheetWith){.stuffs = &STUFFS, .threads = 2}, &a);
         Sheet s;
         t.shown = next(&l.r) % 3000;
         t.quick = next(&l.r) % 100;

@@ -28,10 +28,12 @@ typedef struct StuffKit {
     const void *(*strew)(const void *bodies, Mem *m, const RBeast *of, PeltRow row, V3s at, Tris tris, Floats px, unsigned threads);
     /// The models from outside that the recipe reads, or NULL.
     Adopts *adopts;
+    /// Pictures of a maker's own on a model's UVs, or NULL.
+    struct Owns *owns;
 } StuffKit;
 
 /// What is asked, by `what.is`.
-enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN };
+enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN, STUFF_OWN };
 
 /// They hold on to `of` and to `kit`, which are to last as long as they do.
 Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit);

@@ -22,8 +22,16 @@ typedef struct SheetKept SheetKept;
 SheetKept *sheet_kept_new(Shelf *shelf);
 void sheet_kept_done(SheetKept *k);
 
+/// The surface under every pixel of one set's pictures: its place and way (of the detailed model), its part and its material among `names`; `mat` is -1
+/// where there is none. And the light mesh's triangles with their places in the picture, v up.
+typedef struct { const char *set; uint32_t side; V3s p, n; struct { int16_t *p; size_t n, cap; } part, mat; Words names; Tri3s tri; V2s uv; } SheetTexel;
+LIST(SheetTexel, SheetTexelList);
+/// Asked for, nothing is painted: `sheet_apply` fills it, by `m`, and says SHEET_TEXELS.
+typedef struct { Mem *m; SheetTexelList of; } SheetTexels;
+extern const char SHEET_TEXELS[];
+
 /// What every call is given.
-typedef struct { const Stuffs *stuffs; SheetKept *kept; const _Atomic bool *stop; unsigned threads; } SheetWith;
+typedef struct { const Stuffs *stuffs; SheetKept *kept; const _Atomic bool *stop; unsigned threads; SheetTexels *texels; } SheetWith;
 /// Lays the mesh out, bakes `high` (or NULL) onto it and paints it: its layers and `mats` are changed, `out` are the pictures. `shade`: how
 /// far off a thing still darkens a place, in metres. NULL, or why not, and then nothing is changed.
 const char *sheet_apply(Mem *m, const char *name, Mesh *mesh, Words *mats, const SheetHigh *high, SheetPaint paint, double shade, const SheetWith *with, Maps *out);

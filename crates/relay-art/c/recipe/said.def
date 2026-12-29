@@ -1096,6 +1096,23 @@ FIELDS(RFieldAdopt,
     F(RAdoptIs, is_, 0)
     F(D3, to, 0)
     F(double, by, 0))
+// Pictures a maker painted with code of their own on a model's UVs, numpy's arrays or files: c/stuff/own.h. No Rust has these.
+WORDS(ROwnIs, "Painted", LOWER,
+    U(OWN_IS_COLOR, "Color")
+    U(OWN_IS_ROUGH, "Rough")
+    U(OWN_IS_METAL, "Metal")
+    U(OWN_IS_HEIGHT, "Height")
+    U(OWN_IS_MASK, "Mask"))
+STRUCT(ROwnPaint, "OwnPaint",
+    // Where each place of the model lay in the pictures, `tri` and `uv` in it.
+    F(Text, on, 0)
+    // By ROwnIs; an empty one is in `on` itself, or not there.
+    F(RTexts, files, 0)
+    // How much of the model's height the whole of a picture of it is.
+    F(double, deep, 0))
+FIELDS(RFieldOwn,
+    F(ROwnPaint, of, 0)
+    F(ROwnIs, is_, 0))
 
 // Many small marks, each laid on the surface as it stands there: c/stuff/punch.h. No Rust has these.
 WORDS(RPunchShape, "Shape", LOWER,
@@ -1229,6 +1246,7 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_WAVE, "Wave", RFieldWave, wave)
     V(FIELD_POW, "Pow", RFieldPow, pow)
     V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt)
+    V(FIELD_OWN, "OwnPaint", RFieldOwn, own)
     V(FIELD_PUNCH, "Marks", RFieldPunch, punch)
     V(FIELD_SEEN, "Seen", RFieldSeen, seen))
 
@@ -2641,7 +2659,8 @@ ENUM(RPaint, "Paint", LOWER,
     V(PAINT_RAMP, "Ramp", RPaintRamp, ramp)
     // A real one, scanned ([`scan`]), so many times its true size.
     V(PAINT_SCAN, "Scan", RPaintScan, scan)
-    V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt))
+    V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt)
+    V(PAINT_OWN, "OwnPaint", ROwnPaint, own))
 MANY(RSteps, RStep)
 
 // src/recipe.rs

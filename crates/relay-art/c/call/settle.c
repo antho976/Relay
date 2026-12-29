@@ -257,7 +257,7 @@ static const RPaint *first_color(const RLayers *l) { for (size_t i = 0; i < l->n
 static RD3Opt tone(const RLayers *l) {
     const RPaint *c = first_color(l);
     if (!c) return (RD3Opt){0};
-    if (c->is == PAINT_ADOPT) return (RD3Opt){0};
+    if (c->is == PAINT_ADOPT || c->is == PAINT_OWN) return (RD3Opt){0};
     if (c->is == PAINT_SCAN) return (RD3Opt){true, stuff_scan_plain(&c->scan)};
     return (RD3Opt){true, c->is == PAINT_ONE ? c->one : AT(c->ramp.b, c->ramp.b.n / 2)};
 }

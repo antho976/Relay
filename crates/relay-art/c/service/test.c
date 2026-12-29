@@ -9,6 +9,7 @@
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
+//   test own <n>         the surface under each pixel written out by n threads, a paint made on it taken in, seen when it is changed, refused on another shape
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
@@ -30,6 +31,8 @@
 // run: tiles 4
 // run: adopts 1
 // run: clay 2
+// run: own 2
+// run: own 5
 // run: lean 1
 // run: alone 4
 // run: starts 16
@@ -48,6 +51,7 @@
 #include "service/trial.h"
 #include "view/folder.h"
 #include "file/png.h"
+#include "model/npz.h"
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -970,6 +974,57 @@ static void rests(void) {
     mem_close(&m);
     printf("nothing is held, and the same is made\n");
 }
+static void own(unsigned threads) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Bytes b = {0}, first = {0};
+    Wrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    static const char *const SAID = "a = Asset(\"SM_Own\")\na.add(solid.box((.4, .3, .%d), at=(0, 0, .2)).bevel(.02), \"A\")\na.add(solid.ball(.05, at=(0, 0, .5)), \"B\")\na.texture({\"A\": tex.own(\"w/paint.npz\"), \"B\": tex.like(\"iron\")}, size=256)\na.done()\n";
+    for (int i = 2; i < 4; i++) { const char *is = jot_fmt(&m, SAID, i); put(fmt3(&m, root, i > 2 ? "other.star" : "own.star"), is, strlen(is)); }
+    // Before there is a paint: what it is to be painted on.
+    adopting(v, &m, root, "\"op\":\"build\",\"recipe\":\"own.star\"", "w/paint.npz");
+    adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"own.star\",\"q\":{\"texels\":\"SM_Own\",\"to\":\"../t.npz\"}", "outside");
+    adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"own.star\",\"q\":{\"texels\":\"SM_Owl\"}", "SM_Own");
+    adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"texels\":\"SM_Crate\"}", "no texture()");
+    adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"own.star\",\"q\":{\"texels\":\"SM_Own\"}", NULL);
+    if (!file_load(&m, fmt3(&m, root, "w/texels.npz"), 1 << 24, &b, &w)) SAY("no texels: %s\n", w.why);
+    static const char *const NEED[] = {"tri", "uv", "position", "normal", "part", "material"};
+    ImportArrays of = {0};
+    Why why = import_arrays(&m, b.p, b.n, NEED, 6, &of);
+    if (why || of.n != 6) SAY("the texels %s\n", why ? why : "are not six arrays");
+    const ImportArray *p = &of.p[2], *n = &of.p[3], *part = &of.p[4], *mat = &of.p[5];
+    if (strcmp(p->name, "position") || strcmp(mat->name, "material") || p->rows != 256 || p->deep != 256) SAY("other arrays than were asked for\n");
+    size_t on[3] = {0};
+    static uint8_t color[256][256][3];
+    for (size_t y = 0; y < 256; y++) for (size_t x = 0; x < 256; x++) {
+        const double is = import_at(mat, y, x, 0), z = import_at(p, y, x, 2);
+        color[y][x][1] = z > .2 ? 200 : 20;
+        if (is < 0.) { on[2]++; continue; }
+        const double l = hypot(hypot(import_at(n, y, x, 0), import_at(n, y, x, 1)), import_at(n, y, x, 2)), r = hypot(hypot(import_at(p, y, x, 0), import_at(p, y, x, 1)), z - .5);
+        // A pixel that only touches a face lies a little beside it.
+        if (is > 1. || import_at(part, y, x, 0) != is || fabs(l - 1.) > .01 || (is > 0. ? fabs(r - .05) > .006 : z > .306 || z < .094)) SAY("the surface at %zu, %zu is not where it is: material %g, part %g, normal %g long, %g from the ball, %g high\n", x, y, is, import_at(part, y, x, 0), l, r, z);
+        on[(size_t)is]++;
+    }
+    if (on[0] < 5000 || on[1] < 500 || !on[2]) SAY("%zu, %zu and %zu pixels\n", on[0], on[1], on[2]);
+    for (int k = 0; k < 2; k++) {
+        const ImportArray to[] = {of.p[0], of.p[1], {.name = "color", .p = (const uint8_t *)color, .rows = 256, .deep = 256, .each = 3, .kind = 'u', .size = 1}};
+        const Bytes npz = import_npz_of(&m, to, 3);
+        put(fmt3(&m, root, "w/paint.npz"), npz.p, npz.n);
+        adopting(v, &m, root, "\"op\":\"view\",\"recipe\":\"own.star\",\"asset\":\"SM_Own\",\"overlay\":\"color\",\"size\":64", NULL);
+        const Tree *a = adopting(v, &m, root, "\"op\":\"export\",\"recipe\":\"own.star\",\"dir\":\"out\"", NULL);
+        if (!a || !file_load(&m, fmt3(&m, root, "out/SM_Own.glb"), 1 << 24, k ? &b : &first, &w)) SAY("nothing came out\n");
+        for (size_t i = 0; i < sizeof color; i += 3) (&color[0][0][0])[i] = 220;
+    }
+    if (b.n == first.n && !memcmp(b.p, first.p, b.n)) SAY("another paint by the same name is not seen\n");
+    adopting(v, &m, root, "\"op\":\"build\",\"recipe\":\"other.star\"", "painted on another shape");
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    printf("own paint: on %zu pixels\n", on[0]);
+}
 static void clay(unsigned threads) {
     static const struct { const char *tris; bool few; } OF[] = {{"tris=300", true}, {"tris=20000", false}};
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -1116,6 +1171,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "lean")) lean();

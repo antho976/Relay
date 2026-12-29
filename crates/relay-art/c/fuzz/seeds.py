@@ -434,11 +434,11 @@ elif of in ("glb", "model"):
         dict_of(["solid", "facet", "vertex", "nan", "inf", "endsolid", "1e99", "POSITION", "indices", "\"count\":", "\"byteStride\":", "4294967295", "18446744073709551615"])
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
-elif of == "npz":
+elif of in ("npz", "own"):
     def npy(kind, shape, values, turned=False):
         h = f"{{'descr': '{kind}', 'fortran_order': {turned}, 'shape': {shape}, }}"
         h += " " * (-(len(h) + 11) % 64) + "\n"
-        fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q", "<u4": "I", "|u1": "B", "<u2": "H"}[kind]
+        fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q", "<u4": "I", "|u1": "B", "<u2": "H", "<f2": "e"}[kind]
         return b"\x93NUMPY\1\0" + struct.pack("<H", len(h)) + h.encode() + struct.pack(f"<{len(values)}{fmt}", *values)
     import zipfile
     def npz(how, **arrays):
@@ -448,6 +448,17 @@ elif of == "npz":
                 with z.open(zipfile.ZipInfo(k + ".npy"), "w", force_zip64=True) as f: f.write(a)
         return b.getvalue()
     v, f = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
+    if of == "own":
+        # Two triangles on a picture of twenty pixels, its arrays of every kind; and one with a picture beside it.
+        n = 20
+        tri = npy("<f4", (2, 3, 3), [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]); uv = npy("<f4", (2, 3, 2), [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
+        put(npz(zipfile.ZIP_STORED, tri=tri, uv=uv, color=npy("|u1", (n, n, 3), [i % 256 for i in range(n * n * 3)]), rough=npy("<f4", (n, n), [.5] * n * n), height=npy("<f2", (n, n), [.001] * n * n)))
+        put(npz(zipfile.ZIP_DEFLATED, tri=tri, uv=uv, albedo=npy("<f8", (n, n, 4), [.25] * n * n * 4), mask=npy("|u1", (n, n, 1), [255] * n * n), metal=npy("<u2", (n, n), [65535] * n * n, True)))
+        for f in sorted(files("tests/png/*.png"))[:6]:
+            b = read(f)
+            if len(b) < 4000: put(bytes([1, len(b) % 256, len(b) // 256]) + npz(zipfile.ZIP_STORED, tri=tri, uv=uv) + b)
+        dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (20, 20, 3)", "'<f2'", "tri.npy", "uv.npy", "color.npy", "rough.npy", "height.npy", "IHDR", "IDAT"])
+        sys.exit()
     for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<i8", (4, 3), f)))
         put(npz(how, verts=npy("<f8", (4, 3), v, True), faces=npy("<u4", (3, 4), f), colors=npy("|u1", (4, 3), [200] * 12)))

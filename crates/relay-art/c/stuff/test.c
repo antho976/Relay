@@ -20,7 +20,9 @@
 #include "stuff/water.h"
 #include "stuff/work.h"
 #include "stuff/course.h"
+#include "stuff/own.h"
 #include "stuff/plank.h"
+#include "model/npz.h"
 #include "stuff/sewn.h"
 #include "paint/again.h"
 #include "paint/bake.h"
@@ -605,6 +607,54 @@ static int cuts(void) {
     if (!good) printf("no small picture: %s\n", w.why);
     return !good;
 }
+// ------------------------------------------------------------------ paint of a maker's own
+enum { OWN = 64 };
+/// A square a metre wide whose picture has red going across and a height going down it; one more turned to the side; and what is refused.
+static bool amiss(bool is, const char *what) { if (is) printf("%s\n", what); return is; }
+static int own(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    static const float TRI[2][3][3] = {{{0.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, {1.f, 1.f, 0.f}}, {{0.f, 0.f, 0.f}, {1.f, 1.f, 0.f}, {0.f, 1.f, 0.f}}};
+    static const float UV[2][3][2] = {{{0.f, 1.f}, {1.f, 1.f}, {1.f, 0.f}}, {{0.f, 1.f}, {1.f, 0.f}, {0.f, 0.f}}};
+    static uint8_t red[OWN][OWN][3];
+    static float high[OWN][OWN];
+    static uint16_t mask[OWN][OWN];
+    for (int y = 0; y < OWN; y++) for (int x = 0; x < OWN; x++) { red[y][x][0] = (uint8_t)(x * 4); high[y][x] = (float)y * 1e-4f; mask[y][x] = import_half(y < OWN / 2 ? 1.f : .25f); }
+    const ImportArray of[] = {{.name = "tri", .p = (const uint8_t *)TRI, .rows = 2, .deep = 3, .each = 3, .kind = 'f', .size = 4}, {.name = "uv", .p = (const uint8_t *)UV, .rows = 2, .deep = 3, .each = 2, .kind = 'f', .size = 4},
+        {.name = "color", .p = (const uint8_t *)red, .rows = OWN, .deep = OWN, .each = 3, .kind = 'u', .size = 1}, {.name = "height", .p = (const uint8_t *)high, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 4},
+        {.name = "mask", .p = (const uint8_t *)mask, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 2}};
+    const Bytes b = import_npz_of(m, of, 5), bare = import_npz_of(m, of, 2);
+    const OwnBytes none[5] = {{0}};
+    Why why;
+    int bad = 0;
+    bad |= amiss(!own_is(b.p, b.n) || own_is("PK", 2), "own paint is not known as what it is");
+    const OwnFile *f = own_read(m, (OwnBytes){b.p, b.n}, none, .001, 2, &why);
+    if (!f) { printf("own paint: %s\n", why); return 1; }
+    bad |= amiss(own_read(m, (OwnBytes){bare.p, bare.n}, none, .001, 2, &why) || !why || !strstr(why, "it has no picture"), "places without a picture are taken");
+    Batch at;
+    batch_open(&at);
+    const float wide_ = (float)OWN;
+    at.px = 1.f / wide_;
+    for (int i = 0; i < 9; i++) { PUSH(&at.mem, at.p, v3(((float)(i * 7) + .5f) / wide_, 1.f - ((float)(i * 6) + .5f) / wide_, .0002f)); PUSH(&at.mem, at.n, v3(0.f, 0.f, 1.f)); }
+    float c[27], h[9], k[9], r[9];
+    own_run(f, OWN_IS_COLOR, &at, c, 27); own_run(f, OWN_IS_HEIGHT, &at, h, 9); own_run(f, OWN_IS_MASK, &at, k, 9); own_run(f, OWN_IS_ROUGH, &at, r, 9);
+    for (int i = 0; i < 9; i++) {
+        const float s = (float)(i * 28) / 255.f, is = s <= .04045f ? s / 12.92f : powf((s + .055f) / 1.055f, 2.4f);
+        bad |= amiss(fabsf(c[i * 3] - is) > 1e-3f || c[i * 3 + 1] != 0.f || fabsf(h[i] - (float)(i * 6) * 1e-4f) > 2e-6f || fabsf(k[i] - (i * 6 < OWN / 2 ? 1.f : .25f)) > 1e-3f || r[i] != .6f, "own paint lies elsewhere than it was painted");
+    }
+    batch_close(&at);
+    // The same square moved by less than a look would show, and by more.
+    for (int i = 0; i < 2; i++) {
+        V3s p = {0}; Tris t = {0};
+        for (int j = 0; j < 6; j++) { const float *q = TRI[j / 3][j % 3]; PUSH(m, p, v3(q[0], q[1], q[2] + (i ? .02f : .001f))); }
+        PUSH(m, t, ((Tri){{0, 1, 2}})); PUSH(m, t, ((Tri){{3, 4, 5}}));
+        const Mesh now = mesh_of_tris(m, p, t);
+        const char *no = own_apart(m, f, &now, (Flags){0}, 2);
+        bad |= amiss(i ? !no || !strstr(no, "20.0 mm") : no != NULL, "whether a model is another than was painted");
+    }
+    mem_close(m);
+    return bad;
+}
 // ------------------------------------------------------------------ small marks
 enum { LAWN = 121 };
 /// What marks are at every millimetre of a board 12 cm wide with a wall standing on it, on so many threads.
@@ -617,7 +667,6 @@ static Floats marked_at(Mem *m, const Mesh *board, V3s up, const RField *f, unsi
     return out;
 }
 static float board_at(const Floats *f, double x, double y) { return AT(*f, (size_t)lround((y + .06) * 1000.) * LAWN + (size_t)lround((x + .06) * 1000.)); }
-static bool amiss(bool is, const char *what) { if (is) printf("marks: %s\n", what); return is; }
 static int marks(void) {
     Mem mem, *m = &mem;
     mem_open(m);
@@ -707,8 +756,8 @@ static int marks(void) {
     return bad;
 }
 int main(int n, char **arg) {
-    if (n > 1 && !strcmp(arg[1], "marks")) return marks();
-    if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || marks() || all();
+    if (n > 1 && !strcmp(arg[1], "marks")) return marks() || own();
+    if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || marks() || own() || all();
     if (n > 2 && !strcmp(arg[1], "fields")) return fields((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "moved")) return moved();
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoil((unsigned)atoi(arg[2]));

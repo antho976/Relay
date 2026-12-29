@@ -1,5 +1,5 @@
 A material laid on by how a surface faces, in the world's own metres: no UVs, no texture(), sharp at any size.
-For cliffs, land, boulders, ruins: all that is large.
+For all that is large.
 tex.cover("Cliff", "mossy cliff")  # "Cliff" is the mat= of the parts; that line is all
   ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, river rock, field stone, ruin, mossy ruin; built of blocks: masonry, dark masonry,
     mossy masonry; cut out of one: carved, dark carved; land: valley, alpine, forest; streets: cobbles, paving stone, old plaster, old brick, old tiles,

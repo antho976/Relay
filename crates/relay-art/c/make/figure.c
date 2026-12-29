@@ -1,5 +1,6 @@
 // Whole figures: c/fig is asked for each a recipe has, with the parts and shapes that are made as an asset's are. src/engine.rs, `figures`.
 #include "make/in.h"
+#include "stuff/own.h"
 #include "fig/ask.h"
 #include "stuff/asks.h"
 #include "make/figure.h"
@@ -55,7 +56,8 @@ static bool paint(void *of, Mem *m, const char *name, Mesh *mesh, FigNotes *mats
     Sheet s = make_sheet(m, t, &a->kit); SheetWith with = {.stuffs = &a->stuffs, .kept = tool->kept, .threads = tool->threads};
     for (size_t i = 0; i < mats->n; i++) PUSH(m, names, mats->p[i]);
     if (high) { from.mesh = high->mesh; from.own = high->own; for (size_t i = 0; i < high->mats->n; i++) PUSH(m, from.names, high->mats->p[i]); }
-    const char *bad = sheet_apply(m, name, mesh, &names, high ? &from : NULL, (SheetPaint){.t = &s}, shade, &with, &maps);
+    const char *bad = own_refused(m, &s, names, mesh, tool->threads);
+    if (!bad) bad = sheet_apply(m, name, mesh, &names, high ? &from : NULL, (SheetPaint){.t = &s}, shade, &with, &maps);
     if (bad) { *why = bad; return false; }
     *mats = (FigNotes){0};
     for (size_t i = 0; i < names.n; i++) PUSH(m, *mats, names.p[i]);

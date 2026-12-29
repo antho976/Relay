@@ -1,6 +1,7 @@
 // `query` and `where`: numbers instead of pictures. src/service.rs, `duty_do_query`, `duty_do_where`, `scene`, `one`.
 #include "service/body.h"
 #include "level/fall.h"
+#include "model/npz.h"
 #include <float.h>
 
 /// The placed items of a recipe, or every asset at the origin when it places none.
@@ -115,6 +116,55 @@ static Tree *physics(Duty *a, const char *rel, const Tree *q) {
     return v;
 }
 
+/// The surface under every pixel of an asset's pictures, for a painter of the maker's own (stuff/own.h).
+static Tree *texels(Duty *a, const char *rel, const Tree *q) {
+    Mem *m = a->m;
+    const char *name = duty_said(a, q, "texels"), *to = duty_said(a, q, "to"), *why;
+    if (!name) return WRONG(a, "texels is an asset's name: {\"texels\": \"SM_X\", \"to\": \"w/texels.npz\"}");
+    if (!to) to = "w/texels.npz";
+    size_t n = strlen(to);
+    if (n < 5 || strcmp(to + n - 4, ".npz")) return WRONG(a, "to is a .npz, numpy's: \"w/texels.npz\"");
+    SheetTexels got = {.m = m};
+    if (!duty_texels(a, rel, name, &got)) return NULL;
+    Tree *all = jot_list(m);
+    for (size_t i = 0; i < got.of.n; i++) {
+        const SheetTexel *t = &got.of.p[i];
+        const char *file = t->set ? jot_fmt(m, "%.*s_%s.npz", (int)(n - 4), to, t->set) : to, *path = service_inside(m, a->root, jot_t(file), &a->wrong);
+        if (!path) return NULL;
+        Mem own;
+        mem_open(&own);
+        const size_t side = t->side;
+        struct { uint16_t *p; size_t n, cap; } ways = {0};
+        V2s uv = {0};
+        SIZED(&own, ways, t->n.n * 3);
+        for (size_t k = 0; k < t->n.n; k++) for (size_t c = 0; c < 3; c++) ways.p[k * 3 + c] = import_half(t->n.p[k].c[c]);
+        // As the rows of a picture go: down.
+        for (size_t k = 0; k < t->uv.n; k++) PUSH(&own, uv, ((V2){{t->uv.p[k].c[0], 1.f - t->uv.p[k].c[1]}}));
+        const ImportArray of[] = {
+            {.name = "tri", .p = (const uint8_t *)t->tri.p, .rows = t->tri.n, .deep = 3, .each = 3, .kind = 'f', .size = 4},
+            {.name = "uv", .p = (const uint8_t *)uv.p, .rows = t->tri.n, .deep = 3, .each = 2, .kind = 'f', .size = 4},
+            {.name = "position", .p = (const uint8_t *)t->p.p, .rows = side, .deep = side, .each = 3, .kind = 'f', .size = 4},
+            {.name = "normal", .p = (const uint8_t *)ways.p, .rows = side, .deep = side, .each = 3, .kind = 'f', .size = 2},
+            {.name = "part", .p = (const uint8_t *)t->part.p, .rows = side, .deep = side, .each = 1, .kind = 'i', .size = 2},
+            {.name = "material", .p = (const uint8_t *)t->mat.p, .rows = side, .deep = side, .each = 1, .kind = 'i', .size = 2}};
+        const Bytes b = import_npz_of(&own, of, sizeof of / sizeof *of);
+        why = service_write(m, path, b.p, b.n);
+        const double mb = (double)b.n / 1e6;
+        mem_close(&own);
+        if (why) return WRONG(a, "%s: %s", file, why);
+        Tree *o = jot_object(m), *mats = jot_list(m);
+        jot_set(m, o, "path", jot_words(m, jot_t(file)));
+        jot_set(m, o, "size", jot_whole(m, (int64_t)side));
+        jot_set(m, o, "mb", jot_real(m, round(mb)));
+        for (size_t k = 0; k < t->names.n; k++) jot_push(m, mats, jot_words(m, jot_t(t->names.p[k])));
+        jot_set(m, o, "materials", mats);
+        jot_push(m, all, o);
+    }
+    Tree *v = under(m, "texels", all->n == 1 ? jot_copy(m, jot_at(all, 0)) : all);
+    jot_set(m, v, "arrays", jot_words(m, jot_t("position, normal [row, column, xyz] of the dense surface; part, material [row, column], -1: nothing there")));
+    jot_set(m, v, "then", jot_words(m, jot_t("t = np.load(path); np.savez(\"w/paint.npz\", tri=t[\"tri\"], uv=t[\"uv\"], color=.. as on a screen, rough=, metal=, height= metres, mask=), any of them; in the recipe tex.own(\"w/paint.npz\")")));
+    return v;
+}
 Tree *duty_do_query(Duty *a) {
     Mem *m = a->m;
     const char *rel = duty_said(a, a->req, "recipe"), *n;
@@ -190,9 +240,10 @@ Tree *duty_do_query(Duty *a) {
         return o;
     }
     if (there(q, "physics")) return duty_figure_file(rel) ? WRONG(a, "physics is asked of a recipe") : physics(a, rel, q);
+    if (there(q, "texels")) return duty_figure_file(rel) ? WRONG(a, "texels are of a recipe's asset") : texels(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
-    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
 Tree *duty_do_where(Duty *a) {

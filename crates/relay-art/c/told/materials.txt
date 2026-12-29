@@ -1,5 +1,4 @@
-What a material is beyond colour and pictures. Said once, anywhere in the recipe's file; it holds in renders, views, the .glb
-and the engine. The name is the one parts have in mat=.
+What a material is beyond colour and pictures. Said once, anywhere in the file. The name is the one parts have in mat=.
 material("Veil", like="veil")  # a ready one; what is said besides goes over it
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like  cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
@@ -17,9 +16,8 @@ color rough metal  for what texture() does not paint (else its pictures count)  
 Skin that is painted (tex.body, tex.like("skin")) has light in it by itself, in one set with the clothes; like="skin" gives it a set of its own.
 Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
 Holes: tex.layer(alpha=field), 1 there and 0 gone.
-In the game: a .glb says all of it in glTF's own words, manifest.json lists what each needs under "materials", ue_model {art} makes
-it so by itself. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
-For Godot, art_export(engine="godot") writes each as a .tres, which its model has on after the import.
+In the game: manifest.json lists what each needs under "materials", ue_model {art} makes it so by itself. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
+art_export(engine="godot") writes each as a .tres, which its model has on.
 ```
 s = Asset("SM_Shrine")
 s.box((.5, .5, .06), (0, 0, .03), "Stone")

@@ -72,6 +72,7 @@ bool duty_recipe(Duty *a, const char *rel, Made *out);                     // re
 bool duty_run(Duty *a, const char *rel, Made *out);                        // the same of the text that `out` has
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out);
 bool duty_make(Duty *a, const char *rel, const Words *only, Made *out);    // of a recipe that was run
+bool duty_texels(Duty *a, const char *rel, const char *name, SheetTexels *to);    // the surface under each pixel of its pictures; false with `wrong`
 bool duty_goes_on(void *of);                                              // whether anybody waits for a Duty's answer
 bool duty_file(Duty *a, const Built *b, Bytes *out);                       // show.c: its .glb with its pictures in it
 const char *duty_key(Duty *a, const Built *b);                            // what it is, 64 letters of 0 to f

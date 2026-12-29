@@ -192,4 +192,6 @@ void recipe_files(Mem *m, const RShape *s, RTexts *out);
 /// cache::part_key: everything the part's mesh hangs on, not its line. `slot`, `slots`: the two numbers of its slot.
 RecipeKey recipe_part_key(Mem *m, Text asset, uint32_t index, uint32_t slot, uint32_t slots, const RPart *part, const RecipeFile *files, size_t n);
 Text recipe_texture_text(Mem *m, const RTexture *t);             // cache::texture_text
+/// Whether some paint in it comes out of a file, tex.adopted or tex.own: its key is then that of the files too.
+bool recipe_texture_reads(Mem *m, const RTexture *t);
 RecipeKey recipe_asset_key(Mem *m, const RAssetRecipe *a, const RecipeKey *parts, size_t n);
