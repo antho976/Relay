@@ -12,6 +12,8 @@ bool groom_hairy(const char *mat);                               // groom/in.h
 const struct HeadLore *skull_lore(Mem *m, unsigned threads);     // human/skull.h, whose names and all.h's do not go together
 const Pelt *beast_pelt(const void *bodies, const RBeast *of);   // beast/pelt.h, the same
 const void *beast_strew(const void *bodies, Mem *m, const RBeast *of, PeltRow row, V3s at, Tris tris, Floats px, unsigned threads);
+const void *bird_plumes(Mem *m, const RBird *of, V3s at, Tris tris, unsigned threads);     // bird/plume.h, the same
+void bird_plume(const RBird *of, Text marks, const void *laid, V3s p, V3s n, const float (*still)[6], float px, PlumeSaid *out);
 const GrowthGround *fig_ground(const struct HeadLore *l);       // fig/people.c
 typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; } Ask;
 
@@ -193,6 +195,8 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     a->kit.marked = marked;
     a->kit.pelt = beast_pelt;
     a->kit.strew = beast_strew;
+    a->kit.plumes = bird_plumes;
+    a->kit.plume = bird_plume;
     a->stuffs = stuff_ways(&a->kit);
     c->painting = (FigPaint){a, sized, paint, tones, tone, regions, svg, text, high};
     c->shop = (FigShop){a, built, linked};

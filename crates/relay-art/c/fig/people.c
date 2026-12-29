@@ -6,6 +6,7 @@
 #include "human/make.h"
 #include "human/grow.h"
 #include "beast/beast.h"
+#include "bird/bird.h"
 #include "fig/people.h"
 #include "fig/cloths.h"
 #include "paint/walk.h"
@@ -65,7 +66,7 @@ bool fig_human_kept(Mem *m, Bytes from, void *out) {
 /// All that one is made from.
 static Bytes made_from(Mem *m, const RFigureRecipe *r, HumanMores more, uint32_t tris) {
     Bytes is = {0}; Io o = {.m = m, .to = &is, .ok = true};
-    if (r->human) recipe_say_whole(m, &is, recipe_way_RHumanRecipe(), r->human); else recipe_say_whole(m, &is, recipe_way_RBeastRecipe(), r->beast);
+    if (r->human) recipe_say_whole(m, &is, recipe_way_RHumanRecipe(), r->human); else if (r->bird) recipe_say_whole(m, &is, recipe_way_RBirdRecipe(), r->bird); else recipe_say_whole(m, &is, recipe_way_RBeastRecipe(), r->beast);
     uint32_t much = r->grow ? tris : 0;
     ONE_IO(&o, much);
     for (size_t i = 0; i < more.n; i++) {
@@ -81,6 +82,7 @@ static bool make_one(Mem *m, const RFigureRecipe *r, HumanMores more, uint32_t t
         if (r->grow) h.tris = tris;
         return whole_make_of(m, n->lore(n->of), &h, more, n->kept, n->threads, out, why);
     }
+    if (r->bird) return bird_make(m, r->bird, n->threads, out, why);
     RBeastRecipe b = *r->beast;
     if (r->grow) b.tris = tris;
     return beast_make(m, &b, more, n->threads, out, why);
@@ -117,7 +119,7 @@ static bool person_in(Mem *m, const RFigureRecipe *r, const Figure *f, const voi
     uint32_t tris = r->grow && r->grow->tris ? r->grow->tris : 160000;
     if (!made_once(m, r, more, tris, n, &p->made, why)) return false;
     if (!whole_body(m, &p->made, f, (SlotAsk){slot.of, slot.slot}, &p->body, why)) return false;
-    if (!r->human) {
+    if (r->beast) {
         BeastHide h;
         if (!beast_hide(m, r->beast, &h, why)) return false;
         *fluff = beast_fluff(&h, AT(p->made.parts, 0).at, AT(p->made.parts, 0).tris);

@@ -22,11 +22,14 @@ typedef struct { const char *said; const VisageStrokes *of; } Drawn1;
 LIST(Drawn1, Drawn1s);
 typedef struct { const char *set; const PunchLaid *of; } Punched;
 LIST(Punched, Puncheds);
+typedef struct { const char *bird; const void *laid; } Plumes1;
+LIST(Plumes1, Plumes1s);
 typedef struct {
     const StuffKit *kit;
     const Painting *p;
     Puncheds punched;
     const Bvh *tree;               // of what a photograph is asked of
+    Plumes1s plumes;               // on birds
     OrnSets sets;
     GildSheets sheets;
     bool sheeted;                  // whether there are any: some design is wanted on every panel
@@ -262,6 +265,27 @@ static void find_strewn(Mem *own, StuffFound *o) {
     }
 }
 
+/// A bird's, over the skin they are drawn on.
+static bool shows_plumes(const void *of, const Field *f) { return kind_of(f) == STUFF_PLUME && !strcmp(((const PlumeAsk *)f->what)->bird, of); }
+static void find_plumes(Mem *own, StuffFound *o) {
+    const Painting *p = o->p;
+    const uint32_t *slot = by_face(p->body, "mat");
+    for (size_t i = 0; i < p->named.n && o->kit->plumes; i++) {
+        if (kind_of(p->named.p[i]) != STUFF_PLUME) continue;
+        const PlumeAsk *a = p->named.p[i]->what;
+        bool had = !a->of->skin;
+        for (size_t j = 0; j < o->plumes.n && !had; j++) had = !strcmp(o->plumes.p[j].bird, a->bird);
+        if (had) continue;
+        const Flags uses = uses_of(own, p->ask, shows_plumes, a->bird, false);
+        Tris tris = {0};
+        for (size_t f = 0; f < faces_of(p->body); f++) {
+            if (slot && !(slot[f] < uses.n && uses.p[slot[f]])) continue;
+            for (size_t c = AT(p->body->from, f), end = AT(p->body->from, f + 1), j = c + 1; j + 1 < end; j++) PUSH(own, tris, (Tri){{AT(p->body->corners, c), AT(p->body->corners, j), AT(p->body->corners, j + 1)}});
+        }
+        PUSH(p->m, o->plumes, (Plumes1){lasting(p->m, a->bird), o->kit->plumes(p->m, &a->of->of, p->body->at, tris, p->threads)});
+    }
+}
+
 /// Every scan that is asked for is unpacked before the first pixel, by all threads together: later one would and the others wait for it.
 static void ready_scan(const StuffFound *o, const ScanAsk *a) {
     ScanLaid l;
@@ -290,6 +314,7 @@ static void *find_all(void *of, const Painting *p, Words *notes) {
     ready_scans(o);
     if (!p->ask->tiled) find_wood(&own, o);
     find_strewn(&own, o);
+    find_plumes(&own, o);
     find_placed(o);
     find_panels(&own, o, notes);
     printed_ready(p, &o->paper);
@@ -416,6 +441,31 @@ static void run_serpent(const SerpentAsk *a, Batch *b, Floats out) {
     for (size_t i = 0; i < out.n; i++) out.p[i] = serpent_tell(&had[i], a->is, a->drawn);
 }
 
+static void run_plume(const StuffFound *o, const PlumeAsk *a, Batch *b, const Scene *s, Floats out) {
+    static const char KEPT[2];
+    if (!a->kit->plume) { FILL(out, 0.f); return; }
+    // All eight are worked out once; with two birds in one stuff each asks anew what the other had.
+    bool fresh;
+    const char **whose = batch_kept(b, &KEPT[a->of->skin], sizeof(PlumeSaid) + sizeof *whose, &fresh);
+    PlumeSaid *had = (PlumeSaid *)(void *)(whose + 1);
+    if (fresh || strcmp(*whose, a->bird) != 0) {
+        const void *laid = NULL;
+        float (*still)[VISAGE_MARKS] = NULL;
+        Mem own;
+        mem_open(&own);
+        for (int k = 0; k < VISAGE_MARKS; k++) for (size_t i = 0; i < s->marks.n; i++) if (!strcmp(s->marks.p[i].name, visage_marks[k]) && s->marks.p[i].v.n) {
+            size_t cap = 0;
+            if (!still) { still = mem_grow(&own, NULL, &cap, b->p.n + 1, sizeof *still); for (size_t j = 0; j < b->p.n; j++) for (int c = 0; c < VISAGE_MARKS; c++) still[j][c] = -20.f; }
+            for (size_t j = 0; j < b->of.n; j++) { const Round *r = &AT(b->of, j); float sum = 0.f; for (int c = 0; c < 3; c++) sum += AT(s->marks.p[i].v, r->v[c]) * r->w[c]; still[j][k] = sum; }
+        }
+        for (size_t i = 0; o && i < o->plumes.n && !laid; i++) if (!strcmp(o->plumes.p[i].bird, a->bird)) laid = o->plumes.p[i].laid;
+        a->kit->plume(&a->of->of, a->of->marks, laid, b->p, b->n, (const float (*)[6])still, b->px, had);
+        mem_close(&own);
+        *whose = a->bird;
+    }
+    for (size_t i = 0; i < out.n; i++) out.p[i] = had[i].v[a->of->is_];
+}
+
 static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, const Scene *s, Floats out) {
     ScanLaid l;
     if (a->number < 0 || !scan_lay(a->kit->scans, a->number, a->scale, s->tiled ? s->tile : 0.f, b->px, o ? o->p->threads : 1, &l)) { FILL(out, a->is == SCAN_ROUGH ? 0.85f : 0.f); return; }
@@ -473,6 +523,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_SEEN: punch_seen(((const SeenAsk *)what)->of, o ? o->tree : NULL, b, out); return;
         case STUFF_SERPENT: run_serpent(what, b, out); return;
         case STUFF_SCALES: run_scales(what, b, s, out); return;
+        case STUFF_PLUME: run_plume(o, what, b, s, out); return;
         case STUFF_ADOPT: {
             const Mesh *body = o ? o->p->body : NULL;
             const AdoptCards *cards = o ? &o->cards : NULL;
@@ -526,7 +577,7 @@ static const PaintWay *along_of(void *of, const What *what) { (void)of; return w
 static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
     (void)of;
     if (what->is == STUFF_SCALES) { PUSH(m, *add_, "sea.along"); PUSH(m, *add_, "sea.round"); return true; }
-    if (what->is == STUFF_VISAGE) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);
+    if (what->is == STUFF_VISAGE || what->is == STUFF_PLUME) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);
     if (what->is == STUFF_ADOPT && !((const AdoptedAsk *)(const void *)what)->laid.is) {
         const AdoptMarks names = adopt_marks(((const AdoptedAsk *)(const void *)what)->path);
         for (int k = 0; k < 4; k++) PUSH(m, *add_, lasting(m, names.is[k]));

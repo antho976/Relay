@@ -402,6 +402,8 @@ static float when(const Clip *c, size_t i) { return (float)i / c->fps; }
 bool clip_tossed(const Clip *c, size_t i) {
     float t = when(c, i);
     for (size_t k = 0; k < c->tossed.n; k++) if (c->tossed.p[k].c[0] <= t && t <= c->tossed.p[k].c[1]) return true;
+    // Or it says so itself, by a cue that lasts: it falls over, or its wings still bear it.
+    for (size_t k = 0; k < c->events.n; k++) { const Event *e = &c->events.p[k]; if (e->long_ > 0.f && (!strcmp(e->name, "falling") || !strcmp(e->name, "alighting")) && e->t <= t && t <= e->t + e->long_ + .5f / c->fps) return true; }
     return false;
 }
 Borne clip_borne(const Clip *c, size_t i) {

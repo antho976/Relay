@@ -1,5 +1,6 @@
 // `tex.body(f, ...)`: all that a person human() made, or a beast, is painted with, by material. The `body` of src/star_tex.rs, and what it asks
 // of a figure (`human_of` to `hairs` of src/star_figure.rs). Where a face has its lips and lids is read off c/human, the coats are c/stuff's.
+#include "call/bird.h"
 #include "call/figure.h"
 #include "human/speak.h"
 #include "call/hair.h"
@@ -93,11 +94,13 @@ static bool serpents(Bound *b, RFigureRecipe *f, RTextMats *out) {
 
 CALL(tex_body) {
     UNUSED_;
-    static const char *const BEASTS[] = {"coat", "pattern", "nose", "mane", "horn", "marks"};
-    OPTIONS(b, "body", 1, "on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top", "coat", "pattern", "nose", "mane", "horn", "marks");
+    static const char *const BEASTS[] = {"coat", "pattern", "nose", "mane", "horn", "marks", "beak", "legs"};
+    OPTIONS(b, "body", 1, "on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top", "coat", "pattern", "nose", "mane", "horn", "marks", "beak", "legs");
     Val on = got(&b, "on"); RFigureRecipe *f = held(on, &call_FIGURE) ? call_figure(s, on) : NULL; Mem *m = store(s)->m; RTextMats out = {0}; const char *why = NULL;
+    if (f && f->bird) { call_bird_looks(&b, f->bird, &out); return BAD ? WRONG_ : painted(s, &out); }
     if (f && f->beast) {
         LooksPelt k = {0}; RBeast of; LooksBeast looks;
+        if (has(&b, "beak") || has(&b, "legs")) STOP("body() `%s` is a bird's; a beast has coat, pattern, eyes, nose, mane, horn, marks, rough, seed", has(&b, "beak") ? "beak" : "legs");
         call_beast_looks(&b, f->beast, &k);
         if (BAD) return WRONG_;
         if (!beast_painted(m, f->beast, &of, &why) || !beast_looks(&of, &looks)) STOP("%s", why ? why : "not a beast");
@@ -106,10 +109,10 @@ CALL(tex_body) {
     }
     if (f && serpents(&b, f, &out)) return painted(s, &out);
     if (BAD) return WRONG_;
-    for (size_t i = 0; i < COUNT(BEASTS); i++) if (has(&b, BEASTS[i])) STOP("body() `%s` is a beast's; a person has skin, eyes, hair, lips, brows, blush, stubble, freckles", BEASTS[i]);
+    for (size_t i = 0; i < COUNT(BEASTS); i++) if (has(&b, BEASTS[i])) STOP("body() `%s` is a beast's or a bird's; a person has skin, eyes, hair, lips, brows, blush, stubble, freckles", BEASTS[i]);
     if (!f) f = call_figure(s, on);
     if (!f) return WRONG_;
-    if (!f->human) STOP("body() paints a body that human() made: call it after %t.human(...), .beast(...) or .serpent(...). For another skin there is tex.like(\"skin\")", f->name);
+    if (!f->human) STOP("body() paints a body that human() made: call it after %t.human(...), .beast(...), .bird(...) or .serpent(...). For another skin there is tex.like(\"skin\")", f->name);
     const HumanRecipe h = call_human_made(s, f->human); LooksSkin k = {0}; LooksPerson who; bool scalped = false, stubbled = false, quilted, top; D3 skin, eyes; RD3Opt strands = {0}, browed = {0}, own_skin = {0}, own_eyes = {0};
     // Strands bring their own colour: the skin under them has only a shade of it.
     for (size_t i = 0; i < f->grooms.n; i++) {

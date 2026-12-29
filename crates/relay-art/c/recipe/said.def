@@ -37,6 +37,25 @@ STRUCT(RBeastRecipe, "BeastRecipe",
 BOX(RBeastRecipeBox, RBeastRecipe)
 // src/tex/hide.rs
 MADE(RBeast, "Beast", RBeastRecipe)
+// c/bird: what a bird is told to be.
+STRUCT(RBirdRecipe, "BirdRecipe",
+    F(Text, kind, 0)
+    F(double, height, 0)
+    F(double, bulk, 0)
+    F(double, neck, 0)
+    F(double, head, 0)
+    F(double, beak, 0)
+    F(double, legs, 0)
+    F(double, claws, 0)
+    F(double, wings, 0)
+    F(double, tail, 0)
+    F(double, crest, 0)
+    F(double, comb, 0)
+    F(double, puff, 0)
+    F(double, stoop, 0)
+    F(uint32_t, tris, 0)
+    F(uint32_t, seed, 0))
+MADE(RBird, "Bird", RBirdRecipe)
 
 // src/tex/skin.rs, src/tex/visage.rs, src/hide/marks.rs and src/rig/human/head.rs: a face, and what paint is told of it. What each word is: c/stuff/face.h.
 WORDS(RFaceIs, "FaceIs", LOWER,
@@ -279,6 +298,19 @@ WORDS(RPeltIs, "HideIs", LOWER,
     // How far round the eyeball from its front, in radians, and metres outside the pupil in the same.
     U(PELT_IS_IRIS, "Iris")
     U(PELT_IS_PUPIL, "Pupil"))
+// What of a feather, as a number at each place of a bird (c/bird/plume.c).
+WORDS(RPlumeIs, "PlumeIs", LOWER,
+    // Which colour of its list it has, 0 to 1; how light it is there beside that, .5 as it is.
+    U(PLUME_IS_TONE, "Tone")
+    U(PLUME_IS_SHADE, "Shade")
+    // Its marks: dark bars, spots or streaks; its pale edge; the shaft.
+    U(PLUME_IS_MARK, "Mark")
+    U(PLUME_IS_EDGE, "Edge")
+    U(PLUME_IS_SHAFT, "Shaft")
+    // Metres it stands out; how rough it is; how much light it throws back in colours.
+    U(PLUME_IS_HIGH, "High")
+    U(PLUME_IS_ROUGH, "Rough")
+    U(PLUME_IS_SHEEN, "Sheen"))
 WORDS(ROrnIs, "Is", LOWER,
     // 1 on a line.
     U(ORN_IS_MASK, "Mask")
@@ -517,6 +549,7 @@ MAY(RFigureBaseMay, RFigureBase)
 MANY(RBoneRecipes, RBoneRecipe)
 MAY(RHumanRecipeMay, RHumanRecipe)
 MAY(RBeastRecipeMay, RBeastRecipe)
+MAY(RBirdRecipeMay, RBirdRecipe)
 MAY(RTwistRecipeMay, RTwistRecipe)
 MANY(RLumpRecipes, RLumpRecipe)
 MAY(RGrowRecipeMay, RGrowRecipe)
@@ -554,6 +587,8 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(RHumanRecipeMay, human, ANY)
     // The same for an animal or a monster (`beast()`).
     F(RBeastRecipeMay, beast, ANY)
+    // The same for a bird (`bird()`).
+    F(RBirdRecipeMay, bird, ANY)
     // Bones that keep its limbs' shape as they bend (`twist()`).
     F(RTwistRecipeMay, twist, ANY)
     F(RLumpRecipes, lumps, 0)
@@ -1131,6 +1166,13 @@ FIELDS(RFieldHide,
 FIELDS(RFieldPelt,
     F(RBeast, of, 0)
     F(RPeltIs, is_, 0))
+FIELDS(RFieldPlume,
+    F(RBird, of, 0)
+    // How each sort of its feathers is drawn (c/bird/plume.h).
+    F(Text, marks, 0)
+    // Those drawn on its skin, not those that have a shape of their own.
+    F(bool, skin, 0)
+    F(RPlumeIs, is_, 0))
 BOX(RUnderBox, RUnder)
 FIELDS(RFieldUnder,
     F(RUnderBox, of, 0))
@@ -1455,7 +1497,9 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_SERPENT, "Serpent", RFieldSerpent, serpent)
     V(FIELD_SCALES, "Scales", RFieldScales, scales)
     // How much of a place is covered by a print.
-    V(FIELD_PRINT, "Print", RPrint, print))
+    V(FIELD_PRINT, "Print", RPrint, print)
+    // A bird's feathers.
+    V(FIELD_PLUME, "Plume", RFieldPlume, plume))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)

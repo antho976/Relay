@@ -42,8 +42,10 @@ static Weights masses(Mem *m, const Figure *f, Pose rest) {
     // Cloth and thin plate are none of it, a finger is.
     Floats thick = thickness(m, f);
     float scale = motion_scale(rest);
-    const Ids *mat = member_layer(&f->mesh, "mat");
+    const Ids *mat = member_layer(&f->mesh, "mat"), *named = member_layer(&f->mesh, "named");
     for (size_t t = 0; t < faces; t++) {
+        // A wing is most of a bird's surface and none of its weight, also once all of it is painted as one.
+        if (named && AT(*named, t) < f->named.n && !strcmp(f->named.p[named->p[t]], "Feather")) continue;
         float a = len(face_way(&f->mesh, t)) / 3.f * (mat && AT(*mat, t) < thick.n ? clamp01f((thick.p[mat->p[t]] / scale - 0.003f) / 0.007f) : 1.f);
         for (size_t k = f->mesh.from.p[t]; k < f->mesh.from.p[t + 1]; k++) {
             uint32_t v = AT(f->mesh.corners, k);

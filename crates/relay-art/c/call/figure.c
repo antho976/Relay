@@ -7,6 +7,7 @@
 #include "call/serpent.h"
 #include "call/fish.h"
 #include "call/bones.h"
+#include "call/bird.h"
 #include "groom/groom.h"
 #include "vehicle/vehicle.h"
 #include "beast/beast.h"
@@ -79,7 +80,7 @@ METHOD(do_socket, "socket", SOCKET, 2,
 #define OWN(list) do { __auto_type l_ = &(list); __auto_type was_ = *l_; l_->p = NULL; l_->n = l_->cap = 0; for (size_t i_ = 0; i_ < was_.n; i_++) ADD(*l_, was_.p[i_]); } while (0)
 bool call_body_of(Star *s, const RFigureRecipe *f, RShape *out) {
     RFigureRecipe r = *f; const RSpan none = {.file = {"", 0}}; bool *kept = star_room(s, f->parts.n + 1); size_t *before = star_room(s, (f->parts.n + 1) * sizeof *before), n = 0;
-    if (!r.base && !r.human && !r.beast && !r.lumps.n && !r.parts.n) { star_fail(s, "%t has no body yet for cloth to lie on: make it first", r.name); return false; }
+    if (!r.base && !r.human && !r.beast && !r.bird && !r.lumps.n && !r.parts.n) { star_fail(s, "%t has no body yet for cloth to lie on: make it first", r.name); return false; }
     r.parts = (RWorns){0}; r.plates = (RPlateRecipes){0}; r.shoes = (RShoesRecipes){0}; r.gloves = (RGlovesRecipes){0}; r.clothes = (RGarments){0}; r.bones = (RBoneRecipes){0};
     for (size_t i = 0; i < f->parts.n; i++) {
         RWorn p = f->parts.p[i];
@@ -140,6 +141,11 @@ METHOD(do_beast, "beast", call_BEAST, 1,
     if (BAD) return WRONG_;
     if (begun(f)) STOP("beast() comes first: it makes the skeleton and the skin, and %t already has some", f->name);
     call_beast_bones(s, &h, at, &f->bones); f->beast = NEW(RBeastRecipe, h);)
+METHOD(do_bird, "bird", call_BIRD, 1,
+    RBirdRecipe h = {0}; call_bird(&b, &h);
+    if (BAD) return WRONG_;
+    if (begun(f)) STOP("bird() comes first: it makes the skeleton and the skin, and %t already has some", f->name);
+    call_bird_bones(s, &h, at, &f->bones); f->bird = NEW(RBirdRecipe, h);)
 /// What flesh.c does on it: the body as c/human has it, and places on its bones.
 static void on_flesh(RFigureRecipe *f, Bound *b, RSpan at, void (*done)(FleshOf *f, Bound *b, RSpan at)) {
     Star *s = b->s; CallRead r = {store(s)->m, call_near(s), NULL}; PlaceAsk places = call_line_ask(&r, &f->bones); FleshOf o = {.f = f, .places = &places}; HumanRecipe h; size_t had = 0;
@@ -547,7 +553,7 @@ static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_so
     TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
-    TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("row", do_row), TAKES("fish", do_fish), TAKES("bones", do_bones),
+    TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("row", do_row), TAKES("fish", do_fish), TAKES("bones", do_bones), TAKES("bird", do_bird),
     TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion)};
 static Text show_figure(Star *s, Val v) { const Handle *h = v.host->of; Text t = show(s, recipe_way_Text(), &h->name); return SAY("Figure(%.*s)", TX(t)); }
 static Val attr_figure(Star *s, Val v, Text name) { return recipe_is(name, "name") ? star_text(s, ((const Handle *)v.host->of)->name) : call_missing(s, "Figure", name); }

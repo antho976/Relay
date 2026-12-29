@@ -434,7 +434,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     MEM_ROOT(armour), MEM_ROOT(whole), MEM_ROOT(plumbs), MEM_ROOT(garb), MEM_ROOT(bones), MEM_ROOT(read), MEM_ROOT(places), MEM_ROOT(g), MEM_ROOT(not))
     // ---- what it is made of
     if (!lumped(m, r, n, &f, g, &mats, &lumps, at, why)) return false;
-    if (r->human || r->beast) {
+    if (r->human || r->beast || r->bird) {
         *at = r->span;
         if (!fig_person(m, r, &f, &lumps, (FigSlot){&mats, slot_asked}, n, &person, &f.fluff, why)) return false;
         for (size_t k = 0; k < fig_person_meshes(person); k++) { Mesh x = fig_person_mesh(person, k), own = fig_lent(m, &x); fig_all(m, &own, "part", (uint32_t)k); PUSH(m, meshes, own); PUSH(m, holders, (Holder){.by = BY_WHOLE}); }

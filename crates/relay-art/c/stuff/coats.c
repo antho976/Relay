@@ -106,6 +106,12 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_VISAGE: return above(&NEW(m, VisageAsk, {.what = {STUFF_VISAGE, SAID}, .kit = kit, .of = f->visage})->what, 12);
         case FIELD_HIDE: return above(&NEW(m, HideAsk, {.what = {STUFF_HIDE, SAID}, .kit = kit, .of = f->hide.of, .is = f->hide.is_})->what, 12);
         case FIELD_PELT: return above(&NEW(m, PeltAsk, {.what = {STUFF_PELT, SAID}, .kit = kit, .of = &f->pelt.of, .is = f->pelt.is_, .beast = word_of(m, call_json_text(m, recipe_way_RBeast(), &f->pelt.of))})->what, 12);
+        case FIELD_PLUME: {
+            RFieldPlume one = f->plume;
+            one.is_ = PLUME_IS_TONE;
+            const RField all = {.is = FIELD_PLUME, .plume = one};
+            return above(&NEW(m, PlumeAsk, {.what = {STUFF_PLUME, SAID}, .kit = kit, .of = &f->plume, .bird = word_of(m, call_json_text(m, recipe_way_RField(), &all))})->what, 12);
+        }
         case FIELD_UNDER: return above(&NEW(m, UnderAsk, {.what = {STUFF_UNDER, SAID}, .kit = kit, .of = f->under.of})->what, 1);
         case FIELD_NEAR: return (Field){.is = F_NEAR, .points = f->near.points, .a = f->near.r};
         case FIELD_STAMP: return stamp(m, &f->stamp);

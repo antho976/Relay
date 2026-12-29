@@ -14,6 +14,7 @@
 #include "stuff/grain.h"
 #include "stuff/marked.h"
 #include "stuff/pelt.h"
+#include "stuff/plume.h"
 #include "stuff/scan.h"
 #include "stuff/growth.h"
 
@@ -27,6 +28,9 @@ typedef struct StuffKit {
     /// Its locks, scales or short hair laid on these triangles of a model (Beast::strew, Beast::nap): what `Pelt.lock` and the like are told.
     /// `px`: for PELT_NAP alone, how wide a pixel is on each.
     const void *(*strew)(const void *bodies, Mem *m, const RBeast *of, PeltRow row, V3s at, Tris tris, Floats px, unsigned threads);
+    /// A bird's feathers (c/bird/plume.h): those drawn on its skin, laid on these triangles; and all that is asked of a feather, at each place.
+    const void *(*plumes)(Mem *m, const RBird *of, V3s at, Tris tris, unsigned threads);
+    void (*plume)(const RBird *of, Text marks, const void *laid, V3s p, V3s n, const float (*still)[6], float px, PlumeSaid *out);
     /// The models from outside that the recipe reads, or NULL.
     Adopts *adopts;
     /// Pictures of a maker's own on a model's UVs, or NULL.
@@ -36,7 +40,7 @@ typedef struct StuffKit {
 } StuffKit;
 
 /// What is asked, by `what.is`.
-enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN, STUFF_OWN, STUFF_SERPENT, STUFF_SCALES, STUFF_PRINT };
+enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN, STUFF_OWN, STUFF_SERPENT, STUFF_SCALES, STUFF_PRINT, STUFF_PLUME };
 
 /// They hold on to `of` and to `kit`, which are to last as long as they do.
 Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit);
