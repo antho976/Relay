@@ -14,9 +14,14 @@ float photo_off(const PhotoEdge *e, V2 at);                     // between its p
 V2 photo_way(const PhotoEdge *e, V2 at);                        // the way out there, one long
 /// Where a place is on a picture, in pixels.
 V2 photo_at(const Eye *e, V3 p, size_t w, size_t h);
-/// The points of a model that make its outline from a camera, and where they are on the picture; `near`: for each pixel the closest of them (`UINT32_MAX`: there are none).
-typedef struct { SeeSeen seen; Flags on; Ids line; V3s at; Ids near; } PhotoRim;
+/// The points of a model that make its outline from a camera, and where they are on the picture.
+typedef struct { SeeSeen seen; Flags on; Ids line; V3s at; } PhotoRim;
 PhotoRim photo_rim_of(Mem *m, SeeSeen seen, const SeeCam *cam, unsigned threads);
+/// Which of a rim's points is the nearest to a pixel (`UINT32_MAX`: there are none): in each column the nearest up and down once for all pixels, and along the row
+/// when one is asked for. Of two as near the one further left, then the one further up: as `subject_far` has it, which makes the whole table.
+typedef struct { size_t w, h; Ids row, of; } PhotoNearest;
+PhotoNearest photo_nearest(Mem *m, const PhotoRim *r);
+uint32_t photo_nearest_to(const PhotoNearest *n, uint32_t pixel);
 PhotoRim photo_rim(Mem *m, const Mesh *s, const Eye *e, size_t w, size_t h, unsigned threads);
 
 /// `aim` with the `shape` it was found by (of which only `mid` and `reach` count): together a camera that stays where it is when the model changes.

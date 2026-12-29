@@ -55,22 +55,31 @@ PhotoWithin photo_within(Mem *m, const CutOf *cut, const Rgbas *px, unsigned thr
     part = snap_shrink(&own, w, h, &AT(part, 0), to, threads);
     there = snap_shrink(&own, w, h, &AT(there, 0), to, threads);
     Floats l = {0};
+    V3s lab = {0};
     SIZED(m, o.on, n);
     SIZED(&own, l, n);
-    for (size_t i = 0; i < n; i++) { o.on.p[i] = AT(there, i).c[0] >= 128; l.p[i] = subject_lab(AT(part, i)).c[0]; }
+    SIZED(&own, lab, n);
+    subject_labs(&AT(part, 0), n, threads, lab.p);
+    for (size_t i = 0; i < n; i++) { o.on.p[i] = AT(there, i).c[0] >= 128; l.p[i] = lab.p[i].c[0]; }
     Flags in = {0};
     SIZED(&own, in, n);
     copy(in.p, o.on.p, n);
     const float held = (float)cleared(&own, &in, o.w, o.h);
     o.tells = held / (held + 2500.f);
+    // What is compared lies clear of the outline, and `change` there asks one pixel about it for what is softened by three.
+    enum { ABOUT = 4 };
+    SIZED(m, o.near, n);
+    FILL(o.near, false);
+    for (size_t i = 0; i < n; i++) if (in.p[i]) {
+        const size_t x = i % o.w, y = i / o.w;
+        for (size_t v = y > ABOUT ? y - ABOUT : 0; v <= y + ABOUT && v < o.h; v++) for (size_t u = x > ABOUT ? x - ABOUT : 0; u <= x + ABOUT && u < o.w; u++) o.near.p[v * o.w + u] = true;
+    }
     o.runs = nothing(m, n);
     change(&own, &o.runs, &l, &o.on, o.w, o.h, 1.f, threads);
     mem_close(&own);
     return o;
 }
 
-/// The places the lines are gathered at, `NODE` pixels apart, each from all round it.
-typedef struct { size_t w, h; } Net;
 static size_t reached(size_t at, float k[4]) {
     const float u = ((float)at + 0.5f) / (float)NODE, f = u - floorf(u), g = 1.f - f;
     k[0] = g * g * g / 6.f;
@@ -79,11 +88,22 @@ static size_t reached(size_t at, float k[4]) {
     k[3] = f * f * f / 6.f;
     return place((double)floorf(u));
 }
-/// `v`, of which there are `many` a pixel, gathered at the net's places, `many` each.
-static void gathered(const Net *n, const float *v, size_t many, size_t x, size_t y, Floats *out) {
-    float kx[4], ky[4];
-    const size_t cx = reached(x, kx), cy = reached(y, ky);
-    for (size_t j = 0; j < 4; j++) for (size_t i = 0; i < 4; i++) { const float k = kx[i] * ky[j]; float *o = SPAN(*out, ((cy + j) * n->w + cx + i) * many, many); for (size_t q = 0; q < many; q++) o[q] += k * v[q]; }
+/// What each pixel of a row, and each of a column, gives the four places round it: the same for a whole picture.
+typedef struct { size_t at; float k[4]; } Reach;
+LIST(Reach, Reaches);
+/// The places the lines are gathered at, `NODE` pixels apart, each from all round it.
+typedef struct { size_t w, h; Reaches x, y; } Net;
+static Reaches reaches(Mem *m, size_t n) { Reaches o = {0}; SIZED(m, o, n); for (size_t i = 0; i < n; i++) o.p[i].at = reached(i, o.p[i].k); return o; }
+/// `v`, of which there are `many` a pixel, gathered at the net's places, `each` a place, of which these are the first.
+static void gathered(const Net *n, const float *v, size_t many, size_t each, size_t first, size_t x, size_t y, Floats *out) {
+    const Reach *kx = &AT(n->x, x), *ky = &AT(n->y, y);
+    for (size_t j = 0; j < 4; j++) {
+        float *o = SPAN(*out, ((ky->at + j) * n->w + kx->at) * each + first, 3 * each + many);
+        const float by = ky->k[j];
+        if (each == 1) { const float one = *v; for (size_t i = 0; i < 4; i++) o[i] += kx->k[i] * by * one; }
+        else if (many == 2) { const float a = v[0], b = v[1]; for (size_t i = 0; i < 4; i++, o += each) { const float k = kx->k[i] * by; o[0] += k * a; o[1] += k * b; } }
+        else for (size_t i = 0; i < 4; i++, o += each) o[0] += kx->k[i] * by * *v;
+    }
 }
 /// Softened over the net, five places wide.
 static void soften(Mem *m, const Net *n, Floats *v) {
@@ -116,7 +136,7 @@ static Floats lines_of(Mem *m, const Net *n, const V3s *runs, const Flags *in, c
         const V3 t = AT(*runs, i);
         const float d = t.c[0] - t.c[1];
         much.p[i] = sqrtf(sqrtf(d * d + 4.f * t.c[2] * t.c[2]));
-        gathered(n, &much.p[i], 1, i % w, i / w, &all);
+        gathered(n, &much.p[i], 1, 1, 0, i % w, i / w, &all);
     }
     soften(m, n, &all);
     for (size_t i = 0; i < w * h; i++) {
@@ -128,13 +148,13 @@ static Floats lines_of(Mem *m, const Net *n, const V3s *runs, const Flags *in, c
         const float c = (AT(*round, at) * (1.f - fu) + AT(*round, at + 1) * fu) * (1.f - fv) + (AT(*round, at + n->w) * (1.f - fu) + AT(*round, at + n->w + 1) * fu) * fv;
         const float k = leastf(much.p[i] / (a / mostf(c, 0.05f * (float)(NODE * NODE)) + 0.004f), 3.f);
         const V3 t = runs->p[i];
-        float way = 0.5f * atan2f(2.f * t.c[2], t.c[0] - t.c[1]) / 3.14159265f * (float)WAYS, by[WAYS] = {0.f};
+        float way = 0.5f * atan2f(2.f * t.c[2], t.c[0] - t.c[1]) / 3.14159265f * (float)WAYS;
         if (way < 0.f) way += (float)WAYS;
         const float f = way - floorf(way);
         const size_t q = place((double)way) % WAYS;
-        by[q] = k * (1.f - f);
-        by[(q + 1) % WAYS] = k * f;
-        gathered(n, by, WAYS, i % w, i / w, &out);
+        const float by[2] = {k * (1.f - f), k * f};
+        if (q + 1 < WAYS) gathered(n, by, 2, WAYS, q, i % w, i / w, &out);
+        else { gathered(n, by, 1, WAYS, q, i % w, i / w, &out); gathered(n, by + 1, 1, WAYS, 0, i % w, i / w, &out); }
     }
     float mean[WAYS] = {0.f};
     for (size_t i = 0; i < out.n; i++) mean[i % WAYS] += out.p[i];
@@ -146,25 +166,27 @@ float photo_alike(const PhotoWithin *p, const BodyOf *b, const Mesh *s, const Ey
     mem_open(&own);
     const size_t w = p->w, h = p->h, n = w * h;
     const SeeCam all = {*eye, {0.f, 0.f}}, cam = see_crop(&all, p->box);
-    const SeePhoto mine = see_photo(&own, b, s, &cam, (size_t[2]){w, h}, 1, (SeeLight){0.f, 50.f, 1.f, false}, threads);
-    const SeeSeen seen = see_seen(&own, s, &cam, (size_t[2]){w, h}, NULL, threads);
+    SeeSeen seen;
+    const SeePhoto mine = see_lit(&own, b, s, &cam, (size_t[2]){w, h}, (SeeLight){0.f, 50.f, 1.f, false}, &p->near, threads, &seen);
     const V3s face = see_facing(&own, s, &cam, &seen, threads);
     Flags on = {0}, in = {0};
     Floats v = {0};
-    V3s runs = nothing(&own, n);
+    V3s runs = nothing(&own, n), lab = {0};
+    SIZED(&own, lab, n);
+    subject_labs(mine.px.p, n, threads, lab.p);
     SIZED(&own, on, n);
     SIZED(&own, in, n);
     SIZED(&own, v, n);
-    for (size_t i = 0; i < n; i++) { on.p[i] = seen.tri.p[i] != SEE_NONE; in.p[i] = on.p[i] && p->on.p[i]; v.p[i] = on.p[i] ? subject_lab(mine.px.p[i]).c[0] : 0.f; }
+    for (size_t i = 0; i < n; i++) { on.p[i] = seen.tri.p[i] != SEE_NONE; in.p[i] = on.p[i] && p->on.p[i]; v.p[i] = on.p[i] ? lab.p[i].c[0] : 0.f; }
     change(&own, &runs, &v, &on, w, h, 1.f, threads);
     for (int k = 0; k < 3; k++) { for (size_t i = 0; i < n; i++) v.p[i] = face.p[i].c[k]; change(&own, &runs, &v, &on, w, h, 0.3f, threads); }
     const float held = (float)cleared(&own, &in, w, h);
-    const Net net = {w / NODE + 5, h / NODE + 5};
+    const Net net = {w / NODE + 5, h / NODE + 5, reaches(&own, w), reaches(&own, h)};
     Floats holds = {0};
     SIZED(&own, holds, net.w * net.h);
     FILL(holds, 0.f);
     const float one = 1.f;
-    for (size_t i = 0; i < n; i++) if (in.p[i]) gathered(&net, &one, 1, i % w, i / w, &holds);
+    for (size_t i = 0; i < n; i++) if (in.p[i]) gathered(&net, &one, 1, 1, 0, i % w, i / w, &holds);
     double k[3] = {0., 0., 0.};
     if (held > 60.f) {
         Floats round_ = {0};

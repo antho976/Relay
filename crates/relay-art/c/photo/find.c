@@ -2,6 +2,7 @@
 #include "photo/find.h"
 #include "photo/within.h"
 #include "review/apart.h"
+#include "base/eight.h"
 
 static float sq(float x) { return x * x; }
 // ---- outlines
@@ -45,34 +46,61 @@ V2 photo_way(const PhotoEdge *e, V2 at) {
 }
 V2 photo_at(const Eye *e, V3 p, size_t w, size_t h) { float q[2]; eye_see(e, p, q); return (V2){{q[0] * (float)w, q[1] * (float)h}}; }
 PhotoRim photo_rim_of(Mem *m, SeeSeen seen, const SeeCam *cam, unsigned threads) {
+    (void)threads;
     PhotoRim r = {.seen = seen};
     const size_t w = seen.w, h = seen.h;
     const Eye *e = &cam->eye;
-    Flags edge = {0};
-    Floats far;
-    Ids at;
     SIZED(m, r.on, w * h);
-    SIZED(m, edge, w * h);
-    SIZED(m, r.near, w * h);
-    for (size_t i = 0; i < w * h; i++) r.on.p[i] = AT(r.seen.tri, i) != SEE_NONE;
-    for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
-        const size_t i = y * w + x;
-        edge.p[i] = 0;
-        if (!r.on.p[i] || !((x && !r.on.p[i - 1]) || (x + 1 < w && !r.on.p[i + 1]) || (y && !r.on.p[i - w]) || (y + 1 < h && !r.on.p[i + w]))) continue;
-        V3 o, d;
-        see_ray(cam, ((float)x + 0.5f) / (float)w, ((float)y + 0.5f) / (float)h, &o, &d);
-        edge.p[i] = 1;
-        PUSH(m, r.line, (uint32_t)i);
-        PUSH(m, r.at, add(o, mul(d, AT(r.seen.z, i) / mostf(-dot(d, e->back), 1e-6f))));
+    const uint32_t *tri = SPAN(r.seen.tri, 0, w * h);
+    for (size_t i = 0; i < w * h; i++) r.on.p[i] = tri[i] != SEE_NONE;
+    if (!w) return r;
+    Flags lone = {0}, all = {0};
+    SIZED(m, lone, w);
+    SIZED(m, all, w);
+    FILL(all, 1);
+    for (size_t y = 0; y < h; y++) {
+        // What lies beyond the picture is not off it.
+        const uint8_t *c = SPAN(r.on, y * w, w), *t = y ? c - w : all.p, *b = y + 1 < h ? c + w : all.p;
+        uint8_t *o = lone.p;
+        o[0] = c[0] & !(t[0] & b[0] & (w > 1 ? c[1] : 1));
+        for (size_t x = 1; x + 1 < w; x++) o[x] = c[x] & ((c[x - 1] & c[x + 1] & t[x] & b[x]) ^ 1);
+        if (w > 1) o[w - 1] = c[w - 1] & !(t[w - 1] & b[w - 1] & c[w - 2]);
+        for (const uint8_t *q = o; (q = memchr(q, 1, (size_t)(o + w - q))); q++) {
+            const size_t x = (size_t)(q - o), i = y * w + x;
+            V3 at, d;
+            see_ray(cam, ((float)x + 0.5f) / (float)w, ((float)y + 0.5f) / (float)h, &at, &d);
+            PUSH(m, r.line, (uint32_t)i);
+            PUSH(m, r.at, add(at, mul(d, AT(r.seen.z, i) / mostf(-dot(d, e->back), 1e-6f))));
+        }
     }
-    FILL(r.near, UINT32_MAX);
-    if (!r.line.n) return r;
-    Ids of = {0};
-    SIZED(m, of, w * h);
-    for (size_t i = 0; i < r.line.n; i++) of.p[r.line.p[i]] = (uint32_t)i;
-    subject_far(m, edge.p, w, h, threads, &far, &at);
-    for (size_t i = 0; i < w * h; i++) r.near.p[i] = AT(of, at.p[i]);
     return r;
+}
+PhotoNearest photo_nearest(Mem *m, const PhotoRim *r) {
+    PhotoNearest o = {.w = r->seen.w, .h = r->seen.h};
+    const size_t w = o.w, h = o.h;
+    SIZED(m, o.row, w * h);
+    SIZED(m, o.of, w * h);
+    FILL(o.row, UINT32_MAX);
+    for (size_t i = 0; i < r->line.n; i++) { const uint32_t at = r->line.p[i]; AT(o.row, at) = at / (uint32_t)w; AT(o.of, at) = (uint32_t)i; }
+    for (size_t y = 1; y < h; y++) { const uint32_t *was = SPAN(o.row, (y - 1) * w, w); uint32_t *is = SPAN(o.row, y * w, w); for (size_t x = 0; x < w; x++) is[x] = is[x] == UINT32_MAX ? was[x] : is[x]; }
+    // From below: those above the pixel are there already, those below it are taken where they are nearer.
+    for (size_t y = h; y-- > 1;) {
+        const uint32_t *was = SPAN(o.row, y * w, w), at = (uint32_t)y - 1;
+        uint32_t *is = SPAN(o.row, (y - 1) * w, w);
+        for (size_t x = 0; x < w; x++) { const uint32_t up = is[x] == UINT32_MAX ? UINT32_MAX : at - is[x], down = was[x] == UINT32_MAX || was[x] <= at ? UINT32_MAX : was[x] - at; is[x] = down < up ? was[x] : is[x]; }
+    }
+    return o;
+}
+uint32_t photo_nearest_to(const PhotoNearest *n, uint32_t at) {
+    const uint32_t x = at % (uint32_t)n->w, y = at / (uint32_t)n->w, *row = SPAN(n->row, y * n->w, n->w);
+    uint32_t best = UINT32_MAX;
+#define FAR(q) (row[q] == UINT32_MAX ? UINT32_MAX : (row[q] - y) * (row[q] - y) + ((uint32_t)(q) - x) * ((uint32_t)(q) - x))
+    for (size_t q = 0; q < n->w; q++) { const uint32_t far = FAR(q); best = far < best ? far : best; }
+    if (best == UINT32_MAX) return UINT32_MAX;
+    size_t q = 0;
+    while (q + 1 < n->w && FAR(q) != best) q++;
+#undef FAR
+    return AT(n->of, row[q] * n->w + q);
 }
 PhotoRim photo_rim(Mem *m, const Mesh *s, const Eye *e, size_t w, size_t h, unsigned threads) {
     const SeeCam cam = {*e, {0.f, 0.f}};
@@ -89,7 +117,8 @@ static AimCam moved(const AimCam *a, float reach, const float x[N]) {
 static AimCam lensed(AimCam a, float reach, AimHint hint, float wide) { if (hint.lens.is) a.deep = withinf(36.f * a.size * reach / (hint.lens.x * mostf(wide, 1.f)), 0.01f, 0.8f); return a; }
 typedef struct { double a[N][N], b[N], cost, weight; } Sums;
 static void sum_in(Sums *s, const float j[N], float r, float w) {
-    for (int i = 0; i < N; i++) { const double x = (double)j[i] * (double)w; s->b[i] += x * (double)r; for (int k = i; k < N; k++) s->a[i][k] += x * (double)j[k]; }
+    // Every number of it, though the half would do: whole rows go at once.
+    for (int i = 0; i < N; i++) { const double x = (double)j[i] * (double)w; s->b[i] += x * (double)r; for (int k = 0; k < N; k++) s->a[i][k] += x * (double)j[k]; }
 }
 /// The step downhill, held back by `damp`. False: there is none.
 static bool step_of(const Sums *s, double damp, float out[N]) {
@@ -105,17 +134,29 @@ static bool step_of(const Sums *s, double damp, float out[N]) {
     for (int i = 0; i < N; i++) { out[i] = withinf((float)(a[i][N] / a[i][i]), -0.6f, 0.6f); if (!isfinite(out[i])) return false; }
     return true;
 }
-typedef struct { Eye at, by[N]; } Eyes;
+/// `all`: the camera and each moved a little, number by number, for eight at once.
+typedef struct { Eye at, by[N]; struct { F8 at[3], right[3], up[3], back[3], half[2], off[2]; } all; } Eyes;
 #define NUDGE 1e-3f
 static Eyes eyes_of(const AimCam *a, const PhotoAsk *ask, V3 mid, float reach, float wide) {
     const AimShape s = {.mid = mid, .reach = reach};
     Eyes e = {.at = aim_eye(a, &s, wide)};
     for (int k = 0; k < N; k++) { float x[N] = {0.f}; x[k] = NUDGE; const AimCam b = lensed(moved(a, reach, x), reach, ask->hint, wide); e.by[k] = aim_eye(&b, &s, wide); }
+    for (int k = 0; k < LANES; k++) {
+        const Eye *o = k ? &e.by[k <= N ? k - 1 : N - 1] : &e.at;
+        for (int c = 0; c < 3; c++) { e.all.at[c][k] = o->at.c[c]; e.all.right[c][k] = o->right.c[c]; e.all.up[c][k] = o->up.c[c]; e.all.back[c][k] = o->back.c[c]; }
+        for (int c = 0; c < 2; c++) { e.all.half[c][k] = o->half[c]; e.all.off[c][k] = o->off[c]; }
+    }
     return e;
 }
 static void slopes(const Eyes *e, V3 p, size_t w, size_t h, V2 *at, V2 by[N]) {
-    *at = photo_at(&e->at, p, w, h);
-    for (int k = 0; k < N; k++) { const V2 q = photo_at(&e->by[k], p, w, h); for (int c = 0; c < 2; c++) by[k].c[c] = (q.c[c] - at->c[c]) / NUDGE; }
+    // As eye_see has it, of eight cameras at once: none of them is flat.
+    const F8 q[3] = {p.c[0] - e->all.at[0], p.c[1] - e->all.at[1], p.c[2] - e->all.at[2]};
+#define DOT(v) (q[0] * (v)[0] + q[1] * (v)[1] + q[2] * (v)[2])
+    const F8 z = MOST8(-DOT(e->all.back), 1e-9f + (F8){0}), x = ((DOT(e->all.right) / z - e->all.off[0]) / e->all.half[0] + 1.f) / 2.f * (float)w, y = (1.f - (DOT(e->all.up) / z - e->all.off[1]) / e->all.half[1]) / 2.f * (float)h;
+#undef DOT
+    const F8 dx = (x - x[0]) / NUDGE, dy = (y - y[0]) / NUDGE;
+    *at = (V2){{x[0], y[0]}};
+    for (int k = 0; k < N; k++) by[k] = (V2){{dx[k + 1], dy[k + 1]}};
 }
 static void along(const V2 by[N], V2 n, float out[N]) { for (int k = 0; k < N; k++) out[k] = by[k].c[0] * n.c[0] + by[k].c[1] * n.c[1]; }
 /// Straight, from no odd place and by a common lens, all else equal: what an outline hardly tells is not made up. In shares of the picture's height.
@@ -154,9 +195,16 @@ static Looked look(const Mesh *s, const PhotoEdge *goal, const CutOf *cut, const
     Looked o = {0};
     size_t both = 0, any = 0;
     double off = 0.;
-    for (size_t i = 0; i < w * h; i++) { const bool a_ = AT(rim.on, i), b_ = AT(goal->on, i); both += a_ && b_; any += a_ || b_; }
+    const uint8_t *mine = SPAN(rim.on, 0, w * h), *theirs = SPAN(goal->on, 0, w * h);
+    for (size_t y = 0; y < h; y++) {
+        uint32_t two = 0, one = 0;
+        for (size_t i = y * w, end = i + w; i < end; i++) { two += (mine[i] != 0) & (theirs[i] != 0); one += (mine[i] | theirs[i]) != 0; }
+        both += two;
+        any += one;
+    }
     o.meets = (float)both / (float)(any ? any : 1);
     if (!both || !rim.line.n || !goal->line.n) { o.sums.cost = 1e9; o.off = 1.f; mem_close(&own); return o; }
+    const PhotoNearest near = photo_nearest(&own, &rim);
     // Each point of the model's outline from the picture's, and each of the picture's from the model's nearest. At most so many of each, evenly.
     enum { MOST = 1200 };
     for (int side = 0; side < 2; side++) {
@@ -167,7 +215,7 @@ static Looked look(const Mesh *s, const PhotoEdge *goal, const CutOf *cut, const
             V3 p;
             float r, j[N];
             if (side) {
-                const uint32_t to = AT(rim.near, goal->line.p[i]);
+                const uint32_t to = photo_nearest_to(&near, goal->line.p[i]);
                 if (to == UINT32_MAX) continue;
                 p = rim.at.p[to];
                 way = goal->way.p[i];
@@ -280,7 +328,7 @@ static Mesh light_mesh(Mem *m, const AimShape *s) {
 }
 /// What every camera of one photograph is judged with. `light`: the model for its outline alone; `large`: how large the subject is, in shares of the picture's height;
 /// `least`: how far off the outline of the best is: what the model itself has wrong. Where that is next to nothing, a camera from which it is much is none.
-typedef struct { const BodyOf *b; const Mesh *whole, *light; const CutOf *cut; const Rgbas *px; const PhotoAsk *ask; const AimShape *shape; const PhotoWithin *within; float large, least; } Case;
+typedef struct { const BodyOf *b; const Mesh *whole, *light; const CutOf *cut; const AimPlate *plate; const PhotoAsk *ask; const AimShape *shape; const PhotoWithin *within; float large, least; } Case;
 /// `alike`: the lines within; `worth`: all that speaks for this camera, in one number. Two of which one is right are most often .2 and more apart.
 typedef struct { Down at; float alike, worth; } Seen;
 LIST(Seen, Seens);
@@ -302,7 +350,7 @@ static Seen seen_from(const Case *c, Down d) {
     Seen o = {.at = d, .worth = -9.f};
     if (d.cost > 1e8) return o;
     o.alike = photo_alike(c->within, c->b, c->whole, &eye, 1);
-    o.worth = c->within->tells * o.alike + 0.15f * aim_inner(c->b, c->whole, c->shape, &d.a, c->cut, c->px, 1) - 9.f * d.off / c->large - 0.06f * mostf(log2f(mostf(d.off, 1e-6f) / mostf(c->least, 5e-4f)), 0.f) - odd_(&d.a, c->ask, aim_lens(&d.a, c->shape, wide));
+    o.worth = c->within->tells * o.alike + 0.15f * aim_inner(c->b, c->whole, c->shape, &d.a, c->plate, 1) - 9.f * d.off / c->large - 0.06f * mostf(log2f(mostf(d.off, 1e-6f) / mostf(c->least, 5e-4f)), 0.f) - odd_(&d.a, c->ask, aim_lens(&d.a, c->shape, wide));
     return o;
 }
 /// Several cameras at once: each downhill from where it is, and looked at if `in` is asked for.
@@ -417,7 +465,8 @@ bool photo_find(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *p
     else few = aim_ways(&own, &shape, cut, &NONE, ask->hint, threads);
     const PhotoEdge small = edge_at(&own, cut, 180, threads), fine = edge_at(&own, cut, FINE, threads);
     const PhotoWithin within = photo_within(&own, cut, px, threads);
-    Case c = {b, s, &light, cut, px, ask, &shape, &within, large_of(cut), 1.f};
+    const AimPlate plate = aim_plate(&own, cut, px, threads);
+    Case c = {b, s, &light, cut, &plate, ask, &shape, &within, large_of(cut), 1.f};
     Downs a = {0}, z = {0};
     Seens in = {0};
     SIZED(&own, a, few.n);
@@ -523,8 +572,9 @@ bool photo_behind(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas 
     const Mesh light = light_mesh(&own, &shape);
     const PhotoEdge small = edge_at(&own, cut, 180, threads);
     const PhotoWithin within = photo_within(&own, cut, px, threads);
+    const AimPlate plate = aim_plate(&own, cut, px, threads);
     const PhotoAsk ask = {&NONE, {{0}, {0}, {0}}, 0.f};
-    const Case c = {b, s, &light, cut, px, &ask, &shape, &within, large_of(cut), 1.f};
+    const Case c = {b, s, &light, cut, &plate, &ask, &shape, &within, large_of(cut), 1.f};
     AimFounds all = {0}, more = {0};
     Downs z = {0};
     Seens in = {0};
@@ -565,7 +615,8 @@ void photo_ways(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *p
     const Mesh light = light_mesh(&own, &shape);
     const PhotoEdge mid = edge_at(&own, cut, 300, threads);
     const PhotoWithin within = photo_within(&own, cut, px, threads);
-    const Case c = {b, s, &light, cut, px, ask, &shape, &within, large_of(cut), 1.f};
+    const AimPlate plate = aim_plate(&own, cut, px, threads);
+    const Case c = {b, s, &light, cut, &plate, ask, &shape, &within, large_of(cut), 1.f};
     Seens all = {0};
     SIZED(&own, all, PHOTO_LENSES * PHOTO_TILTS);
     share(all.n, 1, threads, ways_some, &(Ways){&c, &mid, from->aim, all.p});

@@ -96,15 +96,16 @@ PhotoOffs photo_offs(Mem *m, const ApartGround *g, const PhotoRim *rim, const Se
     if (!want.line.n || !mine.line.n || !rim->line.n) { mem_close(&own); return o; }
     const float side = mostf((float)(box[2] - box[0]), (float)(box[3] - box[1]));
     // How wide a pixel is where the model's outline is nearest.
-#define PIXEL(i) (AT(rim->near, i) == UINT32_MAX ? 0.f : see_pixel(cam, w, see_far(cam, AT(rim->at, AT(rim->near, i)))))
+    const PhotoNearest nearest = photo_nearest(&own, rim);
+#define PIXEL(near) ((near) == UINT32_MAX ? 0.f : see_pixel(cam, w, see_far(cam, AT(rim->at, near))))
     Peaks all = {0};
     double sum = 0., close = 0.;
     float deep = 0.f;
     for (int k = 0; k < 2; k++) {
         const PhotoEdge *a = k ? &mine : &want, *b = k ? &want : &mine;
         for (size_t i = 0; i < a->line.n; i++) {
-            const uint32_t p = a->line.p[i];
-            const float off = b->off.p[p] + 0.5f, far = fabsf(off), metre = PIXEL(p);
+            const uint32_t p = a->line.p[i], near = photo_nearest_to(&nearest, p);
+            const float off = b->off.p[p] + 0.5f, far = fabsf(off), metre = PIXEL(near);
             sum += (double)(far * metre) / (double)a->line.n * 0.5;
             close += (far < 0.01f * side ? 0.5 : 0.) / (double)a->line.n;
             deep += metre / (float)a->line.n * 0.5f;
@@ -128,8 +129,8 @@ PhotoOffs photo_offs(Mem *m, const ApartGround *g, const PhotoRim *rim, const Se
         PhotoPlace x = {.seen = at, .far = p.far, .kind = p.want ? PHOTO_MISSING : PHOTO_EXTRA};
         V2 by;
         float was, is;
-        const uint32_t near = AT(rim->near, p.at);
-        const float metre = PIXEL(p.at), round_ = mostf(0.02f * side, 4.f);
+        const uint32_t near = photo_nearest_to(&nearest, p.at);
+        const float metre = PIXEL(near), round_ = mostf(0.02f * side, 4.f);
         if (near != UINT32_MAX) {
             x.at = AT(rim->at, near);
             x.tri = AT(rim->seen.tri, AT(rim->line, near));

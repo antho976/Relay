@@ -333,11 +333,38 @@ static void plain(uint32_t *s) {
     for (size_t i = 0; i < px.n; i++) { const V3 one = subject_lab(px.p[i]); if (memcmp(&one, &lab[i], sizeof one)) SAY("a colour by itself is another than among many\n"); }
     mem_close(&m);
 }
+/// What a camera is asked by: the nearest point of an outline as the whole table has it, and a picture of which only a part is asked for.
+static void part(uint32_t *s) {
+    Mem m;
+    mem_open(&m);
+    PhotoRim r = {.seen = {.w = 1 + next(s) % 60, .h = 1 + next(s) % 60}};
+    const size_t n = r.seen.w * r.seen.h;
+    Flags line = {0};
+    for (size_t i = 0, few = 1 + next(s) % 200; i < n; i++) { const bool is = next(s) % few == 0; PUSH(&m, line, is); if (is) PUSH(&m, r.line, (uint32_t)i); }
+    const PhotoNearest near = photo_nearest(&m, &r);
+    Floats far;
+    Ids at;
+    subject_far(&m, line.p, r.seen.w, r.seen.h, 2, &far, &at);
+    for (uint32_t i = 0; i < n; i++) { const uint32_t is = photo_nearest_to(&near, i); if (r.line.n ? is == UINT32_MAX || AT(r.line, is) != at.p[i] : is != UINT32_MAX) SAY("the nearest to pixel %u of %zu x %zu is another than the table has\n", i, r.seen.w, r.seen.h); }
+    const BodyOf *b = board(&m, "SM_BF", 'F', .09f);
+    const size_t size[2] = {40 + next(s) % 30, 50};
+    View v = eye_view();
+    v.turn = 360.f * real(s);
+    const SeeCam cam = see_around(&m, b->mesh->at.p, b->mesh->at.n, &v, size);
+    Flags only = {0};
+    for (size_t i = 0; i < size[0] * size[1]; i++) PUSH(&m, only, next(s) % 3 > 0);
+    SeeSeen seen;
+    const SeeSeen all = see_seen(&m, b->mesh, &cam, size, NULL, 2);
+    const SeePhoto one = see_photo(&m, b, b->mesh, &cam, size, 1, SEE_LIGHT, 1), some = see_lit(&m, b, b->mesh, &cam, size, SEE_LIGHT, &only, 3, &seen);
+    if (memcmp(seen.tri.p, all.tri.p, all.tri.n * sizeof *all.tri.p) || memcmp(seen.z.p, all.z.p, all.z.n * sizeof *all.z.p)) SAY("a picture does not say what is seen in it\n");
+    for (size_t i = 0; i < only.n; i++) if (memcmp(&some.px.p[i], only.p[i] ? &one.px.p[i] : &(Rgba){{0}}, 4)) SAY("a pixel is lit otherwise where only some are asked for\n");
+    mem_close(&m);
+}
 static int inside(int n) {
     static const float FROM[2][3] = {{4.f, 6.f, 85.f}, {-24.f, 10.f, 70.f}};
     char top[] = "/tmp/art-photo-XXXXXX";
     uint32_t s = 3;
-    for (int i = 0; i < 20; i++) plain(&s);
+    for (int i = 0; i < 20; i++) { plain(&s); part(&s); }
     if (!mkdtemp(top)) SAY("no folder to be had\n");
     for (int i = 0; i < n; i++) {
         Mem m;
@@ -541,6 +568,13 @@ static int set(void) {
         most_ = mostf(most_, lens[i]);
         if (fabsf(k.cam.aim.tilt - FROM[i][1]) > 7.f) SAY("photograph %d was taken from %.0f above, not from %.1f: %s\n", i, (double)FROM[i][1], (double)k.cam.aim.tilt, text(&m, d));
     }
+    // The same by one thread as by many, to the last bit.
+    AimCam by[2][3];
+    for (int k = 0; k < 2; k++) {
+        d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BFw\",\"camera\":\"new\",\"reference\":[{\"path\":\"a.png\",\"turn\":0,\"camera\":\"new\"},{\"path\":\"b.png\",\"turn\":-90,\"camera\":\"new\"},{\"path\":\"c.png\",\"turn\":30,\"camera\":\"new\"}]}", k ? 4 : 1);
+        for (int i = 0; i < 3; i++) { PhotoKept q; const char *why; if (!photo_named(&m, top, ((const char *const[]){"a", "b", "c"})[i], &q, &why)) SAY("%s: %s\n", why, text(&m, d)); by[k][i] = q.cam.aim; }
+    }
+    if (memcmp(by[0], by[1], sizeof by[0])) SAY("four threads find other cameras than one\n");
     if (most_ > 1.1f * least_) SAY("three lenses for one set, %.0f, %.0f and %.0f: %s\n", (double)lens[0], (double)lens[1], (double)lens[2], text(&m, d));
     mem_close(&m);
     gone(top);
