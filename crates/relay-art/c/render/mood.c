@@ -18,17 +18,22 @@ bool mood_thin(Mem *m, const HazeAsk *haze, const HazeAsk *fog, V3 mid, float r,
     const HazeAsk *first = haze ? haze : fog;
     if (!first) return false;
     V3 back = eye->back;
+    // An eye that stands in what it looks at sees a part of it: in a wood the haze goes from the eye as far again past what it looks at, and hides so much of that;
+    // spread over all of the wood there would be next to none before the eye.
+    bool stands = !eye->flat && r > eye->focus;
+    if (stands) { r = eye->focus / 4.5f; mid = sub(eye->at, mul(back, eye->focus)); }
     float reach = NAN;
     if (haze && haze->reach.is) reach = mostf(reach, haze->reach.x);
     if (fog && fog->reach.is) reach = mostf(reach, fog->reach.x);
     if (!isfinite(reach)) reach = r * 4.5f;
     // Most of it is behind the subject, which stands out from it: haze before it only makes it dull.
-    mid = sub(mid, mul(back, reach * .36f));
+    if (!stands) mid = sub(mid, mul(back, reach * .36f));
     // What is sharp has the haze's own colour; from there on it turns, and has done well before the haze ends.
     V3 sharp = sub(eye->at, mul(back, eye->focus));
     *out = (Haze){.mid = mid, .reach = reach, .ahead = first->ahead, .sharp = sharp, .turns = mul(back, -1.f), .turned = mostf((dot(sub(sharp, mid), back) + reach) * .6f, reach * .2f)};
     if (haze) PUSH(m, out->layers, layer(haze, haze->low.is, haze->low.x, reach, r, ground, 3));
     if (fog) PUSH(m, out->layers, layer(fog, true, fog->low.is ? fog->low.x : r * .22f, reach, r, ground, 5));
+    for (size_t i = 0; stands && i < out->layers.n; i++) out->layers.p[i].thick *= 2.f;
     return true;
 }
 
