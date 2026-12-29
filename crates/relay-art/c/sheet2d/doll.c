@@ -112,13 +112,28 @@ DollOrder deck_doll_order(Mem *m, const DeckThings *all) {
     FILL(o.over, 0.f);
     return o;
 }
+/// That one is there and not seen tells of who lies on whom.
+static bool hidden(uint8_t is) { return is == 1 || is == 3; }
 void deck_doll_counts(DollOrder *o, const DollSeens *on, size_t from) {
     const size_t n = o->names.n;
     for (size_t i = 0; i < on->p[0].n; i++) for (size_t a = 0; a < on->n; a++) {
         if (AT(on->p[a], i) != 2) continue;
         o->seen++;
-        for (size_t b = 0; b < on->n; b++) if (AT(on->p[b], i) == 1) AT(o->over, (from + a) * n + from + b) += 1.f;
+        for (size_t b = 0; b < on->n; b++) AT(o->over, (from + a) * n + from + b) += hidden(AT(on->p[b], i)) ? 1.f : 0.f;
     }
+}
+Flags deck_doll_inside(Mem *m, const DollSeens *on, size_t x) {
+    const DollSeen *own = &AT(*on, x);
+    Flags out = {0};
+    SIZED(m, out, own->n);
+    FILL(out, false);
+    for (size_t y = 0; y < on->n; y++) {
+        const DollSeen *other = &on->p[y];
+        float over = 0.f, under = 0.f;
+        for (size_t i = 0; y != x && i < own->n; i++) over += own->p[i] == 2 && hidden(AT(*other, i)) ? 1.f : 0.f, under += AT(*other, i) == 2 && hidden(own->p[i]) ? 1.f : 0.f;
+        for (size_t i = 0; over > under && i < own->n; i++) out.p[i] |= own->p[i] == 3 && other->p[i] == 2;
+    }
+    return out;
 }
 void deck_doll_ordered(DeckJob *j, const DollOrder *o) {
     Mem *m = j->m;

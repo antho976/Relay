@@ -112,8 +112,12 @@ static bool takes_of(DeckJob *j, const DeckThing *thing, Takes *out) {
 static inline float back_of(const Print *depth, size_t i, float deep, float near) { const RenderPixel *p = &AT(depth->px, i); return near - (1.f - p->c[0] / mostf(p->c[3], 1e-6f)) * deep; }
 /// How much nearer to the eye than the skin cloth has to be to be told from it: both are drawn from one mesh in one pose, so hardly at all.
 static const float NEARER = .0005f;
+/// This far behind what is seen, metres, it is the other side of what goes round that.
+static const float INSIDE = .015f;
 /// Takes away what hangs together with fewer than `few` others: hair is thinner than a pixel, and how far off it is wavers from picture to picture.
-static void islands(Mem *m, Flags *on, size_t w, size_t h, size_t few) {
+/// So is what looks as the bare body does there.
+static void islands(Mem *m, Flags *on, const Flags *sure, const Print *is, const Print *bare, size_t few) {
+    const size_t w = is->size[0], h = is->size[1];
     Ids of = {0}, next = {0};
     SIZED(m, of, on->n);
     FILL(of, 0);
@@ -127,18 +131,26 @@ static void islands(Mem *m, Flags *on, size_t w, size_t h, size_t few) {
             const struct { bool is; size_t at; } BY[4] = {{x > 0, next.p[k] - 1u}, {x + 1 < w, next.p[k] + 1u}, {y > 0, next.p[k] - w}, {y + 1 < h, next.p[k] + w}};
             for (int q = 0; q < 4; q++) if (BY[q].is && AT(*on, BY[q].at) && !AT(of, BY[q].at)) { AT(of, BY[q].at) = 1; PUSH(m, next, (uint32_t)BY[q].at); }
         }
-        if (next.n < few) for (size_t k = 0; k < next.n; k++) AT(*on, next.p[k]) = false;
+        size_t told = 0;
+        float other[4] = {0.f}, much = 0.f;
+        for (size_t k = 0; k < next.n; k++) { told += AT(*sure, next.p[k]); for (int c = 0; c < 4; c++) other[c] += AT(is->px, next.p[k]).c[c] - AT(bare->px, next.p[k]).c[c]; }
+        for (int c = 0; c < 4; c++) much = mostf(much, fabsf(other[c]) / (float)next.n);
+        if (told < few || much < .02f) for (size_t k = 0; k < next.n; k++) AT(*on, next.p[k]) = false;
     }
 }
 /// Leaves of `d`, a body with a thing on, only the thing and the shade it throws, so that it laid over the body alone gives the same picture.
-/// `out`: where the thing is.
-static void lifted(Mem *m, DeckDrawn *d, float near, const DeckDrawn *body, float body_near, size_t by, Mem *keep, DollSeen *out) {
+/// `out`: where the thing is. `not`: where it is not to be, though it is there.
+static void lifted(Mem *m, DeckDrawn *d, float near, const DeckDrawn *body, float body_near, const DeckDrawn *whole, size_t by, const Flags *not, Mem *keep, DollSeen *out) {
     const size_t w = d->pic.size[0], h = d->pic.size[1];
-    Flags on = {0};
+    Flags on = {0}, sure = {0};              // before the body, or beside it
     SIZED(m, on, w * h);
+    SIZED(m, sure, w * h);
     for (size_t i = 0; i < on.n; i++) {
         const float da = AT(d->depth.px, i).c[3], db = AT(body->depth.px, i).c[3];
-        on.p[i] = da >= .5f && (db < .5f || back_of(&d->depth, i, d->deep, near) - back_of(&body->depth, i, body->deep, body_near) > NEARER);
+        // Behind the bare body too: a toe that stands out of its boot is not there once the boot is on.
+        const float before = back_of(&d->depth, i, d->deep, near) - back_of(&body->depth, i, body->deep, body_near);
+        sure.p[i] = da >= .5f && (db < .5f || before > NEARER);
+        on.p[i] = sure.p[i] || (da >= .5f && before < -2.f * NEARER);
     }
     // Where one alone is taken for the thing, or for the body among it, it is a step of the numbers.
     Flags was = {0};
@@ -150,12 +162,13 @@ static void lifted(Mem *m, DeckDrawn *d, float near, const DeckDrawn *body, floa
         for (int q = -1; q <= 1; q++) for (int p = -1; p <= 1; p++) n += (p || q) && AT(was, (size_t)((int64_t)i + q * (int64_t)w + p));
         if (was.p[i] ? n <= 1 : n >= 7) on.p[i] = !was.p[i];
     }
-    islands(m, &on, w, h, 12 * by * by);
+    islands(m, &on, &sure, &d->pic, &body->pic, 12 * by * by);
+    for (size_t i = 0; i < not->n; i++) on.p[i] &= !not->p[i];
     SIZED(keep, *out, on.n);
     for (size_t i = 0; i < on.n; i++) out->p[i] = on.p[i];
     // Its shade on the body: as much black as makes the one the other, by the pixels about each, for what wavers in the light of both is none.
     enum { ABOUT = 2 };
-    Floats dark = {0};
+    Floats dark = {0}, open_ = {0};
     SIZED(m, dark, on.n);
     FILL(dark, 0.f);
     for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
@@ -166,8 +179,23 @@ static void lifted(Mem *m, DeckDrawn *d, float near, const DeckDrawn *body, floa
             if (AT(on, q * w + p) || a->c[3] < .95f || b->c[3] < .95f) continue;
             for (int k = 0; k < 3; k++) was_ += b->c[k], is += a->c[k];
         }
-        if (was_ > 1e-4f) dark.p[y * w + x] = withinf((1.f - is / was_ - .03f) / .97f, 0.f, .85f) * AT(body->pic.px, y * w + x).c[3];
+        // What is laid there before it may stand far before the body: then this is the shade of another place.
+        const float before = AT(whole->depth.px, y * w + x).c[3] < .5f ? 0.f : back_of(&whole->depth, y * w + x, whole->deep, near) - back_of(&body->depth, y * w + x, body->deep, body_near);
+        if (was_ > 1e-4f) dark.p[y * w + x] = withinf(2.f - before / INSIDE, 0.f, 1.f) * withinf((1.f - is / was_ - .03f) / .97f, 0.f, .85f) * AT(body->pic.px, y * w + x).c[3];
     }
+    // A shade is broad; what is a line along the body's own edge is its hair and its rim, which waver.
+    for (int pass = 0; pass < 2; pass++) {
+        const Floats *from = pass ? &open_ : &dark;
+        Floats to = {0};
+        SIZED(m, to, on.n);
+        for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
+            float v = pass ? 0.f : 1.f;
+            for (size_t q = y < by ? 0 : y - by; q <= y + by && q < h; q++) for (size_t p = x < by ? 0 : x - by; p <= x + by && p < w; p++) if (!AT(on, q * w + p)) { const float is = AT(*from, q * w + p); v = pass ? mostf(v, is) : leastf(v, is); }
+            to.p[y * w + x] = v;
+        }
+        open_ = to;
+    }
+    for (size_t i = 0; i < on.n; i++) dark.p[i] = i < not->n && not->p[i] ? 0.f : leastf(dark.p[i], open_.p[i]);
     // At its edge a pixel is part it and part the skin beside it: how much of each its colour tells, by that of the thing a little further in. Without
     // that a line of skin goes round what is worn over another thing.
     Flags in = {0}, rim = {0};
@@ -297,7 +325,12 @@ bool deck_set_moves(DeckJob *j) {
             DollSeens on = {0};
             float body_near = 0.f;
             mem_open(&keep);
-            for (size_t q = 0; q < many; q++) {
+            // The layers twice: what is to be of one is known when all of them were seen. The second time each lies there as it was drawn.
+            const bool fresh = j->fresh;
+            for (size_t k = 0; k < many + (many > 2 ? many - 2 : 0); k++) {
+                const bool again = k >= many;
+                const size_t q = again ? k - many + 2 : k;
+                j->fresh = fresh && !again;
                 const Shot_ *s = &AT(shots, from + q * takes + n);
                 const DeckThing *t = &all.p[s->thing];
                 Mem own;
@@ -320,12 +353,13 @@ bool deck_set_moves(DeckJob *j) {
                     Floats far = {0};
                     SIZED(&own, far, d.depth.px.n);
                     for (size_t i = 0; i < far.n; i++) far.p[i] = back_of(&d.depth, i, d.deep, s->near);
-                    lifted(&own, &d, s->near, &body, body_near, by, &keep, &there);
+                    const Flags inside = again ? deck_doll_inside(&own, &on, q - 2) : (Flags){0};
+                    lifted(&own, &d, s->near, &body, body_near, &whole, by, &inside, &keep, &there);
                     // Where it is what is seen of all that is worn.
-                    for (size_t i = 0; i < there.n; i++) if (there.p[i]) there.p[i] = fabsf(far.p[i] - back_of(&whole.depth, i, whole.deep, s->near)) < NEARER ? 2 : 1;
-                    PUSH(&keep, on, there);
+                    for (size_t i = 0; i < there.n; i++) if (there.p[i]) { const float behind = far.p[i] - back_of(&whole.depth, i, whole.deep, s->near); there.p[i] = fabsf(behind) < NEARER ? 2 : -behind > INSIDE ? 3 : 1; }
+                    if (!again) PUSH(&keep, on, there); else j->drawn--;
                 }
-                if (t->part == DOLL_ALL || (t->part == DOLL_BODY && g)) { mem_close(&own); if (!good) { mem_close(&keep); return false; } continue; }
+                if (t->part == DOLL_ALL || (t->part == DOLL_LAYER && !again) || (t->part == DOLL_BODY && g)) { mem_close(&own); if (!good) { mem_close(&keep); return false; } continue; }
                 for (size_t i = 0, row = 0; good && i < ways.n; i++) {
                     const bool mirrored = of.p[i] >= 0;
                     size_t from = row;
@@ -351,6 +385,7 @@ bool deck_set_moves(DeckJob *j) {
                 mem_close(&own);
                 if (!good) { mem_close(&keep); return false; }
             }
+            j->fresh = fresh;
             if (on.n) deck_doll_counts(&lie, &on, layers);
             mem_close(&keep);
         }

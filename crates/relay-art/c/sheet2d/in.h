@@ -36,7 +36,7 @@ Doc *deck_set_thing(Mem *m, const DeckThing *of);                              /
 const Json *deck_set_written(Mem *m, const Doc *d);
 /// doll.c: of each figure its body, all of it and each of its layers, in this order; empty: it failed.
 DeckThings deck_set_worn(DeckJob *j, const DeckThings *figures);
-/// Of a layer's every pixel: 0 it is not there, 1 it is, 2 it is what is seen there of all that is worn.
+/// Of a layer's every pixel: 0 it is not there, 1 it is, 2 it is what is seen there of all that is worn, 3 it is far behind that.
 LIST(uint8_t, DollSeen);
 LIST(DollSeen, DollSeens);
 /// Which layer lies on which, by what is seen where two of them are: `over`: n times n, how often the one is seen and not the other.
@@ -44,6 +44,8 @@ typedef struct { DeckNames names; Floats over; size_t seen; } DollOrder;
 DollOrder deck_doll_order(Mem *m, const DeckThings *all);
 /// `from`: the first of those of this figure.
 void deck_doll_counts(DollOrder *o, const DollSeens *on, size_t from);
+/// Where the layer `x`, though it goes over another, is far behind it: the back of a trouser's hem about a boot. That is not to be laid on it.
+Flags deck_doll_inside(Mem *m, const DollSeens *on, size_t x);
 /// Puts the clips told in the order they lie in, from the body up, and tells it.
 void deck_doll_ordered(DeckJob *j, const DollOrder *o);
 void deck_set_num(Mem *m, Doc *d, const char *k, double x);
