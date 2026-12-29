@@ -330,6 +330,36 @@ static void small_spots(Mem *m, Body *o, const HumanRecipe *h, SkelBones b, cons
     for (size_t i = 0; i < all->n; i++) { SizeSpot *x = &AT(*all, i); if (x->at.c[2] < ankle.c[2] + 0.03f * s || (o->armed && x->at.c[0] > o->wrist.c[0] - 0.04f * s)) x->size *= far; }
 }
 
+/// Of a usual person: how high up the neck head and body part, and how the parting rises to the sides.
+static Parting parting_of(const HumanRecipe *h, SkelBones b, const FleshField *body, float s) {
+    V3 neck = body_bone(b, "neck_01"), skull = body_bone(b, "head"); float cm, wide = 0.f;
+    cast_place(h, b, &cm);
+    Parting o = {.lean = 0.2f, .neck_y = body_bone(b, "neck_02").c[1], .slope_from = 0.05f * s, .throat = neck.c[1] - 0.045f * s, .s = s};
+    o.z = neck.c[2] + (skull.c[2] - neck.c[2]) * cast_parting(b, body, cm, &wide);
+    o.rise = 0.9f * easef((wide - 7.8f) / 2.f);
+    return o;
+}
+bool whole_like(Mem *m, const HeadLore *l, const HumanRecipe *h, unsigned threads, WholeLike *out, const char **why) {
+    *out = (WholeLike){0};
+    if (!body_moulded(h) || !cast_caged(h) || h->without.n || h->fat.n || h->weight > 1.) { *why = "a body that is not made as people usually are has no points like theirs"; return false; }
+    if (!human_bones(m, h, &out->bones, why)) return false;
+    Mem own; mem_open(&own);
+    Mould skin = mould_new(m, h, out->bones, threads);
+    // Of the skin as it was laid out, not made rounder: only where the neck runs is asked of it.
+    Tris flat = {0}; Fleshes one = {0};
+    for (size_t i = 0; i < skin.faces.n; i++) { const uint32_t *f = AT(skin.faces, i).v; PUSH(&own, flat, (Tri){{f[0], f[1], f[2]}}); PUSH(&own, flat, (Tri){{f[0], f[2], f[3]}}); }
+    PUSH(&own, one, flesh_new(as_stand(flesh_stand_new(&own, skin.at, flat, skin.fine, 0.024f * body_scale(out->bones), threads)), flesh_join(0.f), part_of(PART_WHOLE)));
+    const FleshField body = flesh_field(&own, one, threads);
+    const Parting neck = parting_of(h, out->bones, &body, body_scale(out->bones));
+    HeadCast head = cast_new(m, l, h, out->bones, &body, (PlaceNumber){at_neck, &neck}, &(ChinHeavy){0}, threads);
+    out->skin = skin.at; out->faces = skin.faces; out->head = head.at; out->is = head.is; out->cm = head.cm;
+    out->tris = cast_tris(m, &head, SIZE_MAX / 4);
+    out->face = cast_face(m, l, h, out->bones, threads);
+    for (size_t i = 0; i < skin.at.n; i++) PUSH(m, out->under, at_neck(&neck, AT(skin.at, i)) < 0.f);
+    out->odd = uneven_new(h, &out->face, &out->uneven);
+    mem_close(&own);
+    return true;
+}
 bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, unsigned threads, Human *out, const char **why) { return whole_make_of(m, l, h, more, NULL, threads, out, why); }
 bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, StandKept *kept, unsigned threads, Human *out, const char **why) {
     SkelBones b;

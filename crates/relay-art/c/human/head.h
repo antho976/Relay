@@ -132,4 +132,9 @@ void tress_hang(V3 p, const V3 bones[4], float out[4]);
 bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, StandKept *kept, unsigned threads, Human *out, const char **why);      // kept: may be NULL (kept.h)
 bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, unsigned threads, Human *out, const char **why);
 RHumanFace whole_face(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, unsigned threads);  // where the parts of a face are, without making the body
+/// The left half of somebody's skin by points that everybody has in the same order, whoever they are: what is laid on one can be carried to another
+/// (folk/like.c). skin: the body's, of which `under` says which are below the head's rim; head: with `is` four numbers a point, as in HeadCast. Of a
+/// usual build alone. uneven: how the two sides differ once they are laid out, if `odd`.
+typedef struct { SkelBones bones; V3s skin; Quads faces; Flags under; V3s head; Floats is; HeadTris tris; RHumanFace face; float cm; bool odd; Uneven uneven; } WholeLike;
+bool whole_like(Mem *m, const HeadLore *l, const HumanRecipe *h, unsigned threads, WholeLike *out, const char **why);
 uint32_t whole_fringe(uint32_t tris);                               // triangles for the strips its brows are in a game, and as many for its lashes
