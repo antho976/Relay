@@ -278,15 +278,9 @@ static bool hides_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const 
     return ok;
 }
 
-/// Teeth, gums and tongue of a face to be seen close, held in the middle of its chest while it is painted: at rest they lie in the dark behind shut
-/// lips, and that dark would stay on them in an open mouth. There no skin is near them, and nothing of the skin looks at them (anywhere outside
-/// something does). The wet corner of an eye is of the mouth's stuff, and stays. `by`: how far, found if it is
-/// nothing yet. `was`: where all lay.
-static bool mouth_out(Mem *m, const RFigureRecipe *r, const Figure *f, Mesh *mesh, const Words *mats, V3 *by, V3s *was) {
-    bool close = false; size_t teeth = slot_of(mats, "Teeth"), mouth = slot_of(mats, "Mouth"); const Ids *mat = u32s(mesh, "mat"); V3 lo = v3(1e9f, 1e9f, 1e9f), hi = mul(lo, -1.f); Flags is = {0};
-    for (size_t i = 0; r->human && i < r->human->shapes.n; i++) close |= recipe_is(r->human->shapes.p[i], "jawOpen");
-    const size_t chest = rig_joint(f, "spine_04");
-    if (!close || !mat || teeth >= mats->n || chest == NO_BONE || r->human->without.n) return false;
+bool fig_mouth_goes(Mem *m, const Mesh *mesh, const Words *mats, Flags *out, V3 *low, V3 *high) {
+    const size_t teeth = slot_of(mats, "Teeth"), mouth = slot_of(mats, "Mouth"); const Ids *mat = u32s(mesh, "mat"); V3 lo = v3(1e9f, 1e9f, 1e9f), hi = mul(lo, -1.f); Flags is = {0};
+    if (!mat || teeth >= mats->n) return false;
     SIZED(m, is, mesh->at.n);
     FILL(is, 0);
     for (int go = 0; go < 2; go++) {
@@ -296,13 +290,44 @@ static bool mouth_out(Mem *m, const RFigureRecipe *r, const Figure *f, Mesh *mes
             for (uint32_t c = AT(mesh->from, t); c < AT(mesh->from, t + 1); c++) {
                 const uint32_t v = AT(mesh->corners, c); const V3 p = AT(mesh->at, v);
                 if (!go) { lo = lower(lo, p); hi = upper(hi, p); }
-                // All of it, or what joins the moved to the rest is drawn out between them: only the eyes are so far up.
-                AT(is, v) |= p.c[2] <= hi.c[2] + round;
+                AT(is, v) |= p.c[2] <= hi.c[2] + round;     // above that only the eyes have any
             }
         }
     }
+    // A piece goes whole or not at all, and what hangs on the skin (the inside of the lips) stays with it: a triangle between what goes and what stays
+    // would be drawn out from the lips to the chest, and leave its shadow where it comes through the throat.
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t t = 0; t < faces_of(mesh); t++) {
+            size_t go = 0; const uint32_t from = AT(mesh->from, t), to = AT(mesh->from, t + 1);
+            for (uint32_t c = from; c < to; c++) go += AT(is, AT(mesh->corners, c));
+            if (!go || go == to - from) continue;
+            for (uint32_t c = from; c < to; c++) AT(is, AT(mesh->corners, c)) = 0;
+            more = true;
+        }
+    }
+    *out = is; *low = lo; *high = hi;
+    return true;
+}
+/// Teeth, gums and tongue of a face to be seen close, held in the middle of its chest while it is painted: at rest they lie in the dark behind shut
+/// lips, and that dark would stay on them in an open mouth. There no skin is near them, and nothing of the skin looks at them (anywhere outside
+/// something does). `by`: how far, found if it is nothing yet. `was`: where all lay.
+static bool mouth_out(Mem *m, const RFigureRecipe *r, const Figure *f, Mesh *mesh, const Words *mats, V3 *by, V3s *was) {
+    bool close = false; V3 lo, hi; Flags is = {0};
+    for (size_t i = 0; r->human && i < r->human->shapes.n; i++) close |= recipe_is(r->human->shapes.p[i], "jawOpen");
+    const size_t chest = rig_joint(f, "spine_03");
+    if (!close || chest == NO_BONE || r->human->without.n || !fig_mouth_goes(m, mesh, mats, &is, &lo, &hi)) return false;
     // The finer one that is baked from goes the very same way.
-    if (len(*by) == 0.f) { *by = sub(rig_stands(m, f).p[chest].t, mul(add(lo, hi), 0.5f)); by->c[0] = 0.f; }
+    if (len(*by) == 0.f) {
+        V3 mid = rig_stands(m, f).p[chest].t; float front = 1e9f, back = -1e9f; const float wide = hi.c[0] - lo.c[0];
+        // As far from the breast as from the back: a joint lies near the skin of one of them.
+        for (size_t v = 0; v < mesh->at.n; v++) {
+            const V3 p = mesh->at.p[v];
+            if (fabsf(p.c[0]) < wide && fabsf(p.c[2] - mid.c[2]) < wide) { front = leastf(front, p.c[1]); back = mostf(back, p.c[1]); }
+        }
+        if (front < back) mid.c[1] = 0.5f * (front + back);
+        *by = sub(mid, mul(add(lo, hi), 0.5f)); by->c[0] = 0.f;
+    }
     *was = mesh->at;
     V3s to = {0};
     SIZED(m, to, was->n);

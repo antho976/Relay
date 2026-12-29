@@ -13,6 +13,7 @@
 //                               missing, and n times spoilt it is refused, or read whole. Then with a word of it changed
 //   test drafts <recipes> <n>   one that stands for a quick look: with nothing kept as it is by itself; once all of it was made with what its clothes were
 //                               given for its clips, the same whatever was made of it in between; and what lies there of that n times spoilt
+//   test mouth <recipes>        what goes out of a close face while it is painted goes in whole pieces
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
 // run: fuzz ../tests/c_fig/light.star 300
@@ -24,6 +25,7 @@
 // run: parts ../tests/c_fig/light.star 40
 // run: parts ../tests/c_fig/swung.star 10
 // run: drafts ../tests/c_fig/drafts.star 6
+// run: mouth ../tests/c_fig/light.star
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 #include "make/figure.h"
@@ -491,6 +493,24 @@ static void drafts(size_t times) {
     make_close(t);
     printf("%zu figures, %zu of %zu spoilt read all the same\n", many, good, many * times);
 }
+bool fig_mouth_goes(Mem *m, const Mesh *mesh, const Words *mats, Flags *is, V3 *lo, V3 *hi);     // fig/skin.h, for the same reason as fig_write
+/// What goes out of a close face while it is painted. A lining of three rows that hangs on the skin at its first: when some of that went, triangles were
+/// drawn out from the lips to the chest and showed at the throat. A tongue by itself, a tooth, and the wet corner of an eye high above.
+static void mouth(void) {
+    static const float AT_[][3] = {{0, 0, .5f}, {1, 0, .5f}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 2, 0}, {1, 2, 0}, {0, 3, 0}, {1, 3, 0}, {0, 3, .5f}, {0, 4, 0}, {1, 4, 0}, {0, 4, .5f}, {0, 0, 5}, {1, 0, 5}, {0, 0, 6}};
+    static const uint32_t OF[][4] = {{0, 1, 3, 0}, {0, 3, 2, 0}, {4, 5, 7, 1}, {4, 7, 6, 1}, {2, 3, 5, 1}, {2, 5, 4, 1}, {8, 9, 10, 1}, {11, 12, 13, 2}, {14, 15, 16, 1}};
+    Mem m; V3s at = {0}; Tris tris = {0}; Ids mat = {0}; Words mats = {0}; Flags is; V3 lo, hi; Data d = {.kind = OF_U32};
+    mem_open(&m);
+    for (size_t i = 0; i < sizeof AT_ / sizeof *AT_; i++) PUSH(&m, at, v3(AT_[i][0], AT_[i][1], AT_[i][2]));
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) { PUSH(&m, tris, ((Tri){{OF[i][0], OF[i][1], OF[i][2]}})); PUSH(&m, mat, OF[i][3]); }
+    PUSH(&m, mats, "Head"); PUSH(&m, mats, "Mouth"); PUSH(&m, mats, "Teeth");
+    Mesh mesh = mesh_of_tris(&m, at, tris);
+    d.u32 = mat;
+    if (!mesh_set(&m, &mesh, "mat", BY_FACE, &d) || !fig_mouth_goes(&m, &mesh, &mats, &is, &lo, &hi)) SAY("a face with no teeth\n");
+    for (size_t i = 0; i < is.n; i++) if (is.p[i] != (i >= 8 && i < 14)) SAY("point %zu %s\n", i, is.p[i] ? "goes with the teeth and should stay" : "stays, and is of tongue or teeth");
+    printf("tongue and teeth go, the inside of the lips and the eyes stay\n");
+    mem_close(&m);
+}
 int main(int n, char **a) {
     if (n < 3 || !mkdtemp(folder)) return 1;
     Mem m; mem_open(&m);
@@ -508,7 +528,8 @@ int main(int n, char **a) {
     make_close(t);
     put("body.glb", kinds[0]);
     made = bytes = 0;
-    if (!strcmp(a[1], "all")) {
+    if (!strcmp(a[1], "mouth")) mouth();
+    else if (!strcmp(a[1], "all")) {
         own();
         uint64_t h = every(1, &made, &bytes); size_t f = 0, b = 0;
         if (every(8, &f, &b) != h || every(8, &f, &b) != h) SAY("not the same on eight threads\n");
