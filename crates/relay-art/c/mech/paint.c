@@ -77,10 +77,12 @@ RTexture mech_texture(Mem *m, const RRobot *r, const MechBuilt *b, const MechCoa
     MAT("Armor", painted(m, c->paint, 0.46, s, c->wear * 1., c->dirt, seed + 1, recipe_is(r->kind, "spider")));
     MAT("Trim", painted(m, c->trim, 0.42, s, c->wear * 0.95, c->dirt, seed + 2, false));
     MAT("Mark", painted(m, c->mark, 0.55, s, c->wear * 0.8, c->dirt, seed + 3, false));
-    const struct { const char *name, *of; D3 color; double rough, wear, dirt; } ready[3] = {{"Frame", "steel", made_hex("#45474b"), 0.48, 0.7, 0.9}, {"Steel", "steel", made_hex("#b4b6b9"), 0.26, 0.6, 0.6}, {"Rubber", "rubber", d3(0.02, 0.02, 0.021), 0.72, 0.4, 0.8}};
-    for (uint32_t i = 0; i < 3; i++) {
+    // What carries it is painted as machines are, dark, and goes bare at its edges as its plates do.
+    MAT("Frame", painted(m, made_hex("#33353a"), 0.50, s, c->wear * 0.75, c->dirt * 0.9, seed + 4, false));
+    const struct { const char *name, *of; D3 color; double rough, wear, dirt; } ready[2] = {{"Steel", "steel", made_hex("#b4b6b9"), 0.26, 0.6, 0.6}, {"Rubber", "rubber", d3(0.02, 0.02, 0.021), 0.72, 0.4, 0.8}};
+    for (uint32_t i = 0; i < 2; i++) {
         MatsLook l = mats_usual(); RMat of = {0}; l.color = (RD3Opt){true, ready[i].color}; l.rough = (RRealOpt){true, ready[i].rough}; l.wear = within(c->wear * ready[i].wear * s->worn, 0., 1.); l.dirt = within(c->dirt * ready[i].dirt, 0., 1.);
-        l.age = least(0.25 + 0.5 * c->dirt, 1.); l.scale = s->grain; l.seed = seed + 4 + i; l.rust = (RRealOpt){true, 0.};
+        l.age = least(0.25 + 0.5 * c->dirt, 1.); l.scale = s->grain; l.seed = seed + 5 + i; l.rust = (RRealOpt){true, 0.};
         if (!mats_made(m, recipe_words(ready[i].of), &l, &of.layers)) give_up("a robot: a stuff that is not there");
         PUSH(m, mats, ((RTextMat){recipe_words(ready[i].name), of}));
     }

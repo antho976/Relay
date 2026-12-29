@@ -112,18 +112,19 @@ static void weather(const Of *k, RLayers *v, double takes) {
     bool wreck = k->state == WRECKED, wet = afloat(k);
     // Dust: settled on what faces up, rubbed thin in patches, run down the sides by rain.
     D3 dust = c(wet ? 0x8d8975 : 0x8f7f64);
-    RField lie = plus(k, times(k, step(k, upward(), -0.35, 0.85), 0.62), num(0.22));
-    RField patch = plus(k, times(k, step(k, cloud(0.42 * w, 0.62, 0.5, s + 2), 0.22, 0.72), 0.55), num(0.45));
-    RField fine = plus(k, times(k, step(k, cloud(0.018 * w, 0.72, 0.2, s + 3), 0.18, 0.78), 0.5), num(0.5));
+    // A film and no pattern: thick on what lies flat and low down, where the wheels throw it, thin on the sides, and nowhere of a sudden.
+    RField lie = plus(k, plus(k, times(k, step(k, upward(), 0.05, 0.95), 0.52), times(k, both(k, under(k, k->mud * 0.6, k->mud * 3.2), step(k, upward(), 0.9, 0.3)), 0.46)), num(0.14));
+    RField patch = plus(k, times(k, step(k, cloud(0.60 * w, 0.55, 0.5, s + 2), 0.20, 0.80), wreck ? 0.5 : 0.30), num(wreck ? 0.5 : 0.70));
+    RField fine = plus(k, times(k, step(k, cloud(0.008 * w, 0.72, 0.2, s + 3), 0.18, 0.78), 0.24), num(0.76));
     RField lies = times(k, both(k, both(k, lie, patch), fine), takes);
     if (wet && !wreck) PUSH(k->mem, *v, one(k, dust, 0.9, 0., times(k, lies, 0.30)));
     else PUSH(k->mem, *v, one(k, dust, 0.93, 0., times(k, lies, wreck ? 0.62 : 0.74)));
     RField side = step(k, upward(), 0.55, 0.05);
-    PUSH(k->mem, *v, stain(k, to(dust, grey(0.5), 0.3), times(k, times(k, both(k, step(k, runs(0.030 * w, s + 4), 0.50, 0.82), side), 0.75), takes)));
+    PUSH(k->mem, *v, stain(k, to(dust, grey(0.5), 0.3), times(k, times(k, both(k, both(k, step(k, runs(0.011 * w, s + 4), 0.54, 0.86), side), step(k, cloud(0.5 * w, 0.55, 0.3, s + 12), 0.40, 0.75)), wreck ? 0.6 : 0.38), takes)));
     // Mud thrown up: solid at the foot, then splashes, then drops.
     D3 mud = c(wet ? 0x2c3320 : 0x3a2a1b), pale = c(wet ? 0x5b6244 : 0x7d6448);
     RField up = times(k, under(k, k->mud * 0.12, k->mud), 1.05);
-    RField field = plus(k, plus(k, up, rough(k, cloud(0.17 * w, 0.60, 0.5, s + 5), 1.5)), rough(k, cloud(0.022 * w, 0.70, 0.2, s + 6), 0.8));
+    RField field = plus(k, plus(k, up, rough(k, cloud(0.17 * w, 0.60, 0.5, s + 5), wreck ? 1.5 : 0.85)), rough(k, cloud(0.016 * w, 0.74, 0.2, s + 6), 0.95));
     double cut = wreck ? 0.72 : 0.56;
     PUSH(k->mem, *v, ((RLayer){.color = ramp(k, cloud(0.06 * w, 0.66, 0.3, s + 7), THE(D3s, mud, to(mud, pale, 0.45), pale)), .rough = is(k, num(0.95)), .metal = is(k, num(0.)),
         .height = is(k, times(k, cloud(0.011, 0.68, 0.2, s + 8), 9e-4)), .mask = is(k, times(k, step(k, field, cut, cut + 0.16), takes))}));
@@ -149,7 +150,7 @@ static void rust(const Of *k, RLayers *v, double much) {
 /// Sheet metal, painted: primer and bare metal where its edges were knocked.
 static RLayers paint(const Of *k, D3 color, bool shines) {
     uint32_t s = k->seed;
-    double wear = pick(k, 0.16, 0.42, 0.9), w = is_ship(k) ? 4. : 1.;
+    double wear = pick(k, shines ? 0.04 : 0.16, 0.42, 0.9), w = is_ship(k) ? 4. : 1.;
     bool on_wood = afloat(k), star = craft_is(k->kind, "spaceship");
     if (k->state != CLEAN) color = k->state == WRECKED ? shade(color, 0.82, 0.30) : shade(color, 0.94, 0.06);
     double r = shines ? pick(k, 0.34, 0.42, 0.66) : pick(k, 0.52, 0.62, 0.82);
@@ -157,7 +158,7 @@ static RLayers paint(const Of *k, D3 color, bool shines) {
     RLayers v = {0};
     PUSH(k->mem, v, ((RLayer){
         .color = ramp(k, plus(k, times(k, cloud(0.5 * w, 0.6, 0.4, s + 41), 0.7), times(k, cloud(0.05 * w, 0.65, 0.2, s + 42), 0.3)),
-            THE(D3s, even ? shade(color, 0.985, 0.) : shade(color, 0.84, 0.04), color, even ? shade(color, 1.015, 0.) : shade(color, 1.12, 0.10))),
+            THE(D3s, even ? shade(color, 0.985, 0.) : k->state == WRECKED ? shade(color, 0.84, 0.04) : shade(color, 0.95, 0.02), color, even ? shade(color, 1.015, 0.) : k->state == WRECKED ? shade(color, 1.12, 0.10) : shade(color, 1.04, 0.03))),
         .rough = is(k, plus(k, num(r - 0.04), times(k, cloud(0.09 * w, 0.62, 0.3, s + 43), shines ? 0.06 : 0.14))),
         .metal = is(k, num(0.)),
         .height = is(k, times(k, cloud(0.004, 0.5, 0., s + 44), on_wood ? 1.2e-4 : 6e-6)),
@@ -169,7 +170,7 @@ static RLayers paint(const Of *k, D3 color, bool shines) {
     RField touched = plus(k, times(k, step(k, cloud(0.24 * w, 0.58, 0.4, s + 47), 0.30, 0.66), 0.6), num(0.45));
     RField flat = both(k, step(k, spots(0.030 * w, 0.30, s + 48), 0.1, 0.9), step(k, cloud(0.30 * w, 0.6, 0.4, s + 49), 0.66 - 0.26 * wear, 0.80 - 0.26 * wear));
     RField gone = plus(k, both(k, (RField){.is = FIELD_EDGE, .edge = (0.0035 + 0.007 * wear) * w}, touched), times(k, rag, 0.8));
-    gone = larger(k, gone, plus(k, times(k, flat, 0.35 + 0.75 * wear), times(k, rag, 0.5)));
+    gone = larger(k, gone, plus(k, times(k, flat, even ? 0. : 0.35 + 0.75 * wear), times(k, rag, 0.5)));
     double cut = 1.02 - 0.62 * wear;
     RLayer primer = one(k, c(on_wood ? 0xa99a82 : 0x77716a), 0.78, 0., step(k, gone, cut - 0.03, cut));
     primer.height = is(k, num(-5e-5));
@@ -178,7 +179,8 @@ static RLayers paint(const Of *k, D3 color, bool shines) {
     base.height = is(k, num(-4e-5));
     PUSH(k->mem, v, base);
     if (wear > 0.3) PUSH(k->mem, v, one(k, to(shade(color, 1.7, 0.4), grey(0.6), 0.2), 0.7, 0., times(k, scratches(0.09 * w, 0.0006 * w, 0.5 * wear, s + 50), 0.6)));
-    if (!on_wood && !star) rust(k, &v, pick(k, 0., 0.16, 0.78));
+    // What shines is a few years old at most: dirt lies on it, but no seam of it rusts yet.
+    if (!on_wood && !star) rust(k, &v, pick(k, 0., shines ? 0. : 0.10, 0.78));
     // Streaks of heat and oil back along it from every gap.
     if (star) PUSH(k->mem, v, stain(k, c(0x6b5f52), times(k, step(k, long_cloud(0.05, d3(1., 14., 1.), 0.6, 0.1, s + 51), 0.52, 0.86), pick(k, 0.28, 0.75, 0.9))));
     return v;
@@ -238,14 +240,14 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
         l.rough = (RRealOpt){true, pick(k, 0.24, 0.36, 0.55)};
         l.rust = (RRealOpt){true, 0.};
         v = made(k, "steel", l);
-        rust(k, &v, pick(k, 0., 0.05, 0.62));
+        rust(k, &v, pick(k, 0., 0., 0.62));
         break;
     case STEEL:
         l = ready(k, 0x56575a);
         l.rough = (RRealOpt){true, 0.5};
         l.rust = (RRealOpt){true, 0.};
         v = made(k, "steel", l);
-        rust(k, &v, pick(k, 0.04, 0.32, 0.85));
+        rust(k, &v, pick(k, 0., 0.14, 0.85));
         break;
     case RUBBER: v = made(k, "rubber", ready(k, 0x1c1c1d)); break;
     case CABIN:

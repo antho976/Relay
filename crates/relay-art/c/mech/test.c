@@ -4,11 +4,12 @@
 // run: all 1
 // run: bad 14
 // run: shut 4
-//   test shut <threads>  each as large as it is meant: no back of anything seen from round it, for with one an export is refused
+//   test shut <threads>  each as large as it is meant: no back of anything seen from round it, for with one an export is refused; and its frame painted
 // threads: all 8
 #include <stdio.h>
 #include <stdlib.h>
 #include "mech/kit.h"
+#include "stuff/made.h"
 #include "over/over.h"
 #include "rig/motion.h"
 
@@ -97,6 +98,18 @@ static size_t is_shut(const char *kind, double height, unsigned threads) {
     return bad;
 }
 
+/// The frame of a robot is painted as its plates are: as a bare stuff it was all blots of grime.
+static size_t frame_is_bare(const char *kind, double height) {
+    Mem mem, *m = &mem; mem_open(m); bool mute = false; ForgeNeeds needs = {1, &mute, written}; size_t bad = 1;
+    RRobot r = {.kind = recipe_words(kind), .height = height, .tris = 20000, .number = recipe_words("07"), .legs = 8}; const MechBuilt *b = mech_built(m, &r, &needs);
+    MechCoat coat = {.paint = d3(.4, .4, .2), .trim = d3(.5, .1, .1), .mark = d3(1., 1., 1.), .glow = d3(.1, .8, .4), .wear = .3, .dirt = .3, .seed = 3};
+    RTexture t = mech_texture(m, &r, b, &coat, (RSpan){0}); RU8RealOpt grain = made_grain("paint", 1.);
+    EACH(RTextMat, x, t.mats) if (recipe_is(x.a, "Frame")) EACH(RLayer, l, x.b.layers) if (l.grain.is && l.grain.v.a == grain.v.a) bad = 0;
+    if (bad) printf("%s: its frame is bare\n", kind);
+    mem_close(m);
+    return bad;
+}
+
 int main(int n, char **a) {
     if (n < 3) return 1;
     unsigned many = (unsigned)atoi(a[2]); uint32_t s = 7;
@@ -109,7 +122,7 @@ int main(int n, char **a) {
         for (unsigned i = 0; i < many; i++) { s = 1000u + i; double h = sp(&s, 1.); const char *said = NUMBERS[next(&s) % 5]; uint32_t legs = LEGS_[next(&s) % 6]; one(&s, KINDS[i % 7], h, 1, said, legs, 1); }
     } else if (!strcmp(a[1], "shut")) {
         size_t open = 0;
-        for (int i = 0; i < 4; i++) open += is_shut(mech_KINDS[i].name, mech_KINDS[i].height, many);
+        for (int i = 0; i < 4; i++) open += is_shut(mech_KINDS[i].name, mech_KINDS[i].height, many) + frame_is_bare(mech_KINDS[i].name, mech_KINDS[i].height);
         printf("%zu open\n", open);
         return open != 0;
     } else return 1;
