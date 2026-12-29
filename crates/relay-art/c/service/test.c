@@ -28,6 +28,7 @@
 // run: clay 2
 // run: lean 1
 // run: shared 300
+// run: listed 3000
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
@@ -315,6 +316,52 @@ static void shared(int parts) {
     walk(dir, true);
     mem_close(&m);
     printf("%d parts of one list of points\n", parts);
+}
+/// A figure's file with very many materials and clips: to find one of them, or to tell which there are, takes room for the names, not for their square.
+static void listed(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Bytes b = {0};
+    Wrong w;
+    JsonWrong bad;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    if (!file_load(&m, "../tests/c_fig/body.fbx", 1 << 24, &b, &w)) SAY("%s\n", w.why);
+    put(fmt3(&m, root, "body.fbx"), b.p, b.n);
+    adopting(v, &m, root, "\"op\":\"convert\",\"path\":\"body.fbx\",\"out\":\"body.glb\"", NULL);
+    b = (Bytes){0};
+    if (!file_load(&m, fmt3(&m, root, "body.glb"), 1 << 24, &b, &w)) SAY("%s\n", w.why);
+    uint32_t n, all[5];
+    memcpy(&n, b.p + 12, 4);
+    static const char *const OF[] = {"materials", "animations"}, *const ASKS[] = {"\"op\":\"rig\",\"path\":\"many0.glb\"", "\"op\":\"film\",\"path\":\"many1.glb\",\"clip\":\"none\""};
+    for (int k = 0; k < 2; k++) {
+        Tree *d = jot_read(&m, (Text){(const char *)b.p + 20, n}, &bad), *l = d ? jot_there(d, OF[k]) : NULL;
+        if (!l) SAY("the file has no %s\n", OF[k]);
+        const Tree *first = jot_at(l, 0);
+        for (int i = 0; i < many * (k + 1); i++) {
+            Tree *x = jot_object(&m);
+            jot_set(&m, x, "name", jot_say(&m, "One of very many that this file has %d", i));
+            for (int j = 0; k && j < 2; j++) { const char *key = j ? "samplers" : "channels"; Tree *one = jot_list(&m); jot_push(&m, one, jot_copy(&m, jot_at(jot_get(first, key), 0))); jot_set(&m, x, key, one); }
+            jot_push(&m, l, x);
+        }
+        Bytes js = {0}, out = {0};
+        const Text t = jot_text(&m, d, false);
+        bytes_put(&m, &js, t.p, t.n);
+        while (js.n % 4) bytes_put(&m, &js, " ", 1);
+        const size_t rest = b.n - 20 - n;
+        all[0] = 0x46546C67; all[1] = 2; all[2] = (uint32_t)(20 + js.n + rest); all[3] = (uint32_t)js.n; all[4] = 0x4E4F534A;
+        bytes_put(&m, &out, all, 20); bytes_put(&m, &out, js.p, js.n); bytes_put(&m, &out, b.p + 20 + n, rest);
+        put(jot_fmt(&m, "%s/many%d.glb", root, k), out.p, out.n);
+        mem_most();
+        adopting(v, &m, root, ASKS[k], k ? "no clip named none" : NULL);
+        const size_t most = mem_most() >> 20;
+        printf("%s: %zu MB\n", OF[k], most);
+        if (most > 300) SAY("%zu kB of a file took %zu MB\n", out.n >> 10, most);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
 }
 typedef struct { Service *v; const char *root; int which; bool ok; } One;
 static void *one(void *of) {
@@ -869,6 +916,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "lean")) lean();
+    else if (!strcmp(argv[1], "listed")) listed(atoi(argv[2]));
     else if (!strcmp(argv[1], "shared")) shared(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;

@@ -20,9 +20,10 @@ static const char *plain(Mem *m, double x) {
 
 // ---- which clip
 static const char *clips_told(Mem *m, const DrawModel *a) {
-    const char *o = "";
-    for (size_t i = 0; i < a->clips.n; i++) o = i ? ask_say(m, "%s, %s", o, a->clips.p[i].name) : a->clips.p[i].name;
-    return o;
+    Bytes o = {0};
+    for (size_t i = 0; i < a->clips.n; i++) { bytes_put(m, &o, ", ", i ? 2 : 0); bytes_put(m, &o, a->clips.p[i].name, strlen(a->clips.p[i].name)); }
+    PUSH(m, o, 0);
+    return (const char *)o.p;
 }
 /// The clip a thing goes by in this picture, or -1.
 bool draw_clip(Mem *m, const DrawKit *kit, const Given *g, const Ask *ask, int *clip, const char **why) {

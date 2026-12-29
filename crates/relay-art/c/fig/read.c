@@ -600,9 +600,11 @@ bool fig_glb(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned 
     double turned_, lift;
     if (json_f64(json_get(heels, "degrees"), &turned_) && json_f64(json_get(heels, "lift"), &lift)) { out->pitch = withinf((float)turned_, 0.f, 90.f); out->high = (float)lift; }
     // Which of its materials are strips of hair, said where they were made.
-    for (size_t i = 0; i < out->mats.n; i++) for (size_t k = 0; k < out->look.materials.n; k++) {
-        const Json *x = &AT(out->look.materials, k), *said = json_get(x, "name");
-        if (said->kind != JSON_TEXT || strcmp(text(f, said, ""), AT(out->mats, i))) continue;
+    Words called = {0};
+    for (size_t k = 0; k < out->look.materials.n; k++) PUSH(m, called, text(f, json_get(&out->look.materials.p[k], "name"), NULL));
+    for (size_t i = 0; i < out->mats.n; i++) for (size_t k = 0; k < called.n; k++) {
+        const Json *x = &AT(out->look.materials, k);
+        if (!called.p[k] || strcmp(called.p[k], AT(out->mats, i))) continue;
         if (path3(x, "extras", "relay", "hair")->kind != JSON_OBJECT && path3(x, "extras", "relay", "fur")->kind != JSON_OBJECT) continue;
         PUSH(m, out->hairy, AT(out->mats, i));
         break;

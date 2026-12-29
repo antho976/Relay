@@ -1,13 +1,15 @@
 // What src/rig/act.rs does besides making one clip (judge.h): a clip of a file put on this body, and which clips are tried before all is made.
+#include "file/bytes.h"
 #include "judge/judge.h"
 #include "rig/motion.h"
 
 bool judge_need(Mem *m, const Figure *f, const char *clip, const Clip **out, const char **why) {
-    const char *all = "";
-    for (size_t i = 0; i < f->clips.n; i++) {
-        if (clip && !strcmp(f->clips.p[i].name, clip)) { *out = &f->clips.p[i]; return true; }
-        all = rig_words(m, "%s%s%s", all, i ? ", " : "", f->clips.p[i].name);
-    }
+    Bytes l = {0};
+    for (size_t i = 0; clip && i < f->clips.n; i++) if (!strcmp(f->clips.p[i].name, clip)) { *out = &f->clips.p[i]; return true; }
+    // One text that grows: each name with all before it anew was 2 GB for a file of 20,000 clips.
+    for (size_t i = 0; i < f->clips.n; i++) { bytes_put(m, &l, ", ", i ? 2 : 0); bytes_put(m, &l, f->clips.p[i].name, strlen(f->clips.p[i].name)); }
+    PUSH(m, l, 0);
+    const char *all = (const char *)l.p;
     if (clip) *why = rig_words(m, "no clip named %s; it has %s", clip, all);
     else if (f->clips.n == 1) { *out = f->clips.p; return true; }
     else *why = f->clips.n ? rig_words(m, "name a clip: %s", all) : "it has no clips";

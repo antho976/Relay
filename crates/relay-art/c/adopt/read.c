@@ -289,10 +289,11 @@ const Mesh *adopt_mesh(const AdoptFile *f);
 const char *adopt_only(Mem *m, const AdoptFile *f, const char *name, Flags *keep);
 const Mesh *adopt_mesh(const AdoptFile *f) { return &f->mesh; }
 const char *adopt_only(Mem *m, const AdoptFile *f, const char *name, Flags *keep) {
-    const char *all = "";
+    Bytes all = {0};
     bool any = false;
-    for (size_t i = 0; i < f->mats.n; i++) { any |= !strcmp(f->mats.p[i].name, name); all = ask_say(m, "%s%s%s", all, i ? ", " : "", f->mats.p[i].name); }
-    if (!any) return ask_say(m, "it has no material %s; it has %s", name, all);
+    for (size_t i = 0; i < f->mats.n; i++) { any |= !strcmp(f->mats.p[i].name, name); bytes_put(m, &all, ", ", i ? 2 : 0); bytes_put(m, &all, f->mats.p[i].name, strlen(f->mats.p[i].name)); }
+    PUSH(m, all, 0);
+    if (!any) return ask_say(m, "it has no material %s; it has %s", name, (const char *)all.p);
     for (size_t t = 0; t < f->mat.n; t++) PUSH(m, *keep, !strcmp(AT(f->mats, f->mat.p[t]).name, name));
     return NULL;
 }
