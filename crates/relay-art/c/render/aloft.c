@@ -68,7 +68,7 @@ void aloft_told(const Weather *w, float low, const float sunlit[2], JsonOut *o) 
     put_three(o, "way", v3(-w->way.c[0], w->way.c[1], -w->way.c[2]));
     put_three(o, "lux", mul(w->sun, 1.f - hid));
     put(o, "angle", 0.6f + 6.f * hid);
-    put_three(o, "disc", mul(sky_disc(w), open * (1.f - hid)));
+    put_three(o, "disc", mul(sky_disc(w), open));
     json_close(o, '}');
     put_three(o, "shade", w->shade);
     if (!w->ask.aired) { json_close(o, '}'); return; }
