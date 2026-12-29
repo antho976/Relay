@@ -528,13 +528,14 @@ static void told(GodotKit *k, const char *of, const GodotBody *body, bool stands
     } else {
         Text line = {t.p + at, end - at};
         if (line.n && line.p[line.n - 1] == '\r') line.n--;
-        if (!recipe_is(line, "import_script/path=\"\"")) {
+        // A name that stood for a thing itself and is now a stand-in's, or the other way, has the other of our two scripts.
+        if (!recipe_is(line, "import_script/path=\"\"") && !recipe_is(line, stands ? "import_script/path=\"" IMPORT "\"" : "import_script/path=\"" IMPORT_FAR "\"")) {
             if (jot_find(line, ours) == SIZE_MAX) PUSH(m, k->notes, jot_fmt(m, "%s has an import script of its own, so ours does not run: begin it with `extends \"%s\"`, and _post_import with `super(scene)`", of, ours));
             return;
         }
         // Imported before there was a script for it, by what Godot does when it is told nothing.
-        long_ = strlen("import_script/path=\"\"");
-        from = jot_find(t, "import_script/path=\"\"");
+        long_ = line.n;
+        from = at;
     }
     Bytes out = {0};
     bytes_put(m, &out, t.p, from);

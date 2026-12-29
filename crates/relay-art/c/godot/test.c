@@ -47,6 +47,9 @@ static void stands(Mem *m, const char *dir, const Built *x) {
         {"path=\"relay_art_far.gdshader\"", "shader_parameter/mid = Vector3(1, 2, 3)", "shader_parameter/views = 12", "shader_parameter/all_round = true", "shader_parameter/through = 0.25", "metres = 76.5"},
         {"path=\"relay_art_turn.gdshader\"", "shader_parameter/sides = 16", "shader_parameter/cell = Vector2(0.05, 0.09)", "shader_parameter/tilt = 1.570796", "shader_parameter/seconds = 1.5", "\"SK_Near.glb\""},
         {"type=\"ORMMaterial3D\"", "SM_Near_1", "SM_Near_2", "Transform3D(0, 0, 2, 0, 2, 0, -2, 0, 0, 1, 3, -2)", "metres = 77", "relay_art_far.gd"}};
+    // Under a name that Godot has as a thing by itself.
+    static const char WAS[] = "[remap]\n\nimporter=\"scene\"\n\n[params]\n\nimport_script/path=\"relay_art_import.gd\"\n";
+    put(in(m, dir, "SM_Far.glb.import"), WAS, sizeof WAS - 1);
     for (int i = 0; i < 3; i++) {
         JsonWrong wrong;
         const Tree *far = jot_read(m, jot_t(SAID[i]), &wrong);
@@ -66,6 +69,7 @@ static void stands(Mem *m, const char *dir, const Built *x) {
             if (!is) { for (size_t f = 0; f < write.n; f++) if (jot_ends(jot_t(write.p[f].name), ".tres") || jot_ends(jot_t(write.p[f].name), ".tscn")) printf("%.*s\n", (int)write.p[f].b.n, (const char *)write.p[f].b.p); SAY("nowhere: %s\n", HAS[i][h]); }
         }
     }
+    unlink(in(m, dir, "SM_Far.glb.import"));
 }
 /// A model that moves is imported with every key of its clips, also where Godot had it before; one that stands still as ever. And pictures under another
 /// name are named so by all that wears them.
