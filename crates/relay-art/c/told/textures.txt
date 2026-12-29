@@ -63,11 +63,16 @@ Fields (numbers over the surface; + - * tex.min tex.max join them):
   outside that box  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.line(points, "off"|"side"|"along", seen, both) metres from a line on the surface  tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011, seen, both) its thread
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep): 1 inside a disc square diamond triangle hexagon star gear cross shield
-    heart arrow chevron bolt, or your own outline; dir: the way it looks; metres: size (its width), ring (only a rim so wide), soft (its edge), deep (how far it reaches)
+    heart arrow chevron bolt, or your own outline; dir: the way it looks, into the surface (the nearest where not said); metres: size (its width), ring (only a rim so wide), soft (its edge), deep (how far it reaches)
   tex.marks(at=[places] | along=line | on=field, shape="ring"|"scale"|"dot"|"cut" or as stamp, size=.003 or (long, wide), dir, turn, every, rows, wide (its groove),
     gap (degrees open), soft, uneven=.3, seed, what="cut"|"in"|"rim"|"each"): punched scales, chisel cuts, pits, by the thousand
   tex.punch(marks, deep=.0002, lip=.15, dirt=.5, color, shine=.3): layers that cut them in, dirt in the cut, its lip rubbed bright
   seen="photo:1", both=True (mirrored) in marks, line, stitch, seam, inlay: points are that photo's pixels. tex.seen("photo:1", outline, soft=3, both): 1 on what it shows there
+  tex.stamp(at, .05, text="DANGER 04", font="sans"|"serif"|"runes"): letters so high painted on, over a dent or round a barrel (no wider than its radius, or they stretch); in soft=, spacing=, wide= strokes
+tex.picture("art/in/poster.png", at=(0, -.05, 1.2), size=.6, up, dir, deep, rough, metal, glow=False)  a layer: your own picture on it, .6 wide or
+    (wide, high); a poster, a label, a decal (its clear places stay clear); glow=True: what a screen shows. dir and deep as a stamp's
+tex.hologram("#4fd8ff", line=.012, edge=.002, faint=.2, seed)  a material: light with nothing behind it, lines across it so far apart, its edges
+    brighter, faint between; cells=.15 in place of line=: a shield's net. On a Figure: tex.hologram(..).add(tex.layer(alpha=1)), sheer all over
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n) (below 0 is 0: square by f * f)  .invert() 1 - it  .clamp(a, b)
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5, seen, both): a sewn seam. Points 2 to 5 cm apart.
 tex.own("w/paint.npz", color="w/c.png", rough, metal, height, mask, deep=.001, what): layers from pictures your own code painted (deep: black to

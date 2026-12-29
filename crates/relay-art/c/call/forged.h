@@ -11,6 +11,7 @@ Text forged_word(Bound *b, const char *n, Text usual, const char *const *all, si
 /// The first thing of this kind a kit was made as; NULL for none.
 const RForgedThing *forged_in(Val v, uint32_t kind);
 Val forged_gun(CALL_ARGS);
+Val forged_fitting(CALL_ARGS);
 /// `forge.paint` of a gun: false when it is given anything else.
 bool forged_gun_paint(Star *s, const Val *a, Val *out);
 /// Without the spaces round it, as the Rust's `trim`.

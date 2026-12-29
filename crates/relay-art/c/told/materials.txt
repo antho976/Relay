@@ -1,8 +1,11 @@
 What a material is beyond colour and pictures. Said once, anywhere in the file. The name is the one parts have in mat=.
 material("Veil", like="veil")  # a ready one; what is said besides goes over it
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
+material("Tube", glow="#ffd9a0", power=12, live="flicker", every=3)  # blink strobe pulse flicker; or steps (second, how bright 0 to 10):
+  # live=[(0, 1), (2, 0)], every=4. every: seconds a round; late=.5: how far into it at the start. A sheet with frames= or times= shows it.
+  # Godot has it too; Unreal imports it steady: drive the parameter "Emissive" there
 like  cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
-          clear: glass optic (a coated lens) frosted water ice gem  light in it: skin wax marble jade pearl  coat: lacquer varnish  light: ember neon lamp lava
+          clear: glass optic (a coated lens) frosted water ice gem  light in it: skin wax marble jade pearl  coat: lacquer varnish  light: ember neon lamp lava hologram
           leaves (light comes through them, each its own shade): foliage ivy fern fallen needles petals straw cushion (moss)
           plain, for a part with no picture: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone
           and any word of tex.like(): its colour, roughness and metal

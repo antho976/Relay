@@ -34,7 +34,7 @@ static bool burns(const RStuff *s) {
 }
 /// Whether an engine needs it to be a material of its own: nothing a picture holds says this.
 static bool apart(const RStuff *s) {
-    return s->sheer > 0. || s->glass > 0. || (s->soft > 0. && !s->soft_on.is) || s->coat > 0. || s->sheen > 0. || s->cut.is || s->through > 0. || s->other.is || s->two_sided.is;
+    return s->sheer > 0. || s->glass > 0. || (s->soft > 0. && !s->soft_on.is) || s->coat > 0. || s->sheen > 0. || s->cut.is || s->through > 0. || s->other.is || s->two_sided.is || s->live.is;
 }
 bool stuff_two_sided(const RStuff *s) { return s->two_sided.is ? s->two_sided.v : s->sheer > 0. || s->cut.is || s->through > 0.; }
 StuffPlain stuff_guess(const RStuff *s, const StuffHelp *h) {

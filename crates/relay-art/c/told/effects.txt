@@ -28,6 +28,8 @@ splash  .5, its crown's width: water that rises, falls, a jet, drops. at= (else 
 explosion  3 wide: bursts that turn to smoke, a flash, sparks, pieces that trail smoke. at= (else on the ground)  many= (pieces)
   dust= along the ground (to 4; 0: in the air)  smoke= (to 4)  wind=  loop: till it is gone (3.6 s)  a still shows its best moment
   bursts="SM_Drum": what goes off, round `at`; its torn shell, lid and scraps come as assets
+muzzle  .4 long: a gun's flash, tongues ahead and aside, grains that fly on. at= (a gun has "muzzle")  facing= (else the front: -y)
+  many= tongues aside  rate=2 shots a second (to 20), each gone in 50 ms, the first at time=0; loop=1
 water  .07 thick: a ribbon. path= or at= to= (else winds round what is there)  twist= bend= sparks= (drops)
 All: at=, to=, in path: [x, y, z], a bone, "hand_r+0,0,.2", a material, a thing; off=[x, y, z] from there
   mood= calm alive wild  speed= sparks= seed=1  loop=4 s (.5 to 30)  time=0: s into it (to 600)

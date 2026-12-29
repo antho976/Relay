@@ -732,11 +732,11 @@ CALL(world_floor) {
 }
 CALL(world_fence) {
     UNUSED_;
-    static const char *const FENCES[] = {"picket", "rail", "iron"};
+    static const char *const FENCES[] = {"picket", "rail", "iron", "chainlink", "barbed"};
     OPTIONS(b, "world.fence", 0, "kind", "length", "height", "thick", "rails", "end", "age", "seed");
-    Text kind = ONE_OF(&b, "kind", "picket", FENCES); bool iron = recipe_is(kind, "iron"), rail = recipe_is(kind, "rail");
-    double h = above(&b, "height", iron ? 1.6 : rail ? 1.2 : 1.05), t = above(&b, "thick", iron ? 0.05 : rail ? 0.17 : 0.11), l = above(&b, "length", 4.); bool end = flag(&b, "end", true);
-    return building(&b, "fence", kind, d3(l, t, h), (RReal4s){0}, false, end, up_to(count(&b, "rails", 0, 0), 8));
+    Text kind = ONE_OF(&b, "kind", "picket", FENCES); bool iron = recipe_is(kind, "iron"), rail = recipe_is(kind, "rail"), net = recipe_is(kind, "chainlink"), wire = net || recipe_is(kind, "barbed");
+    double h = above(&b, "height", iron ? 1.6 : net ? 2.1 : rail || wire ? 1.2 : 1.05), t = above(&b, "thick", iron || wire ? 0.05 : rail ? 0.17 : 0.11), l = above(&b, "length", 4.); bool end = flag(&b, "end", true);
+    return building(&b, "fence", kind, d3(l, t, h), (RReal4s){0}, false, end, up_to(count(&b, "rails", net ? 3 : 0, 0), 8));
 }
 
 // ---- houses and what stands about them

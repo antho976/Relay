@@ -21,7 +21,7 @@
 
 // ---- ask.c, flame.c: what is asked for
 typedef enum { FX_ORB, FX_BEAM, FX_LIGHTNING, FX_STREAM, FX_RING, FX_TRAIL, FX_AURA, FX_SHIELD, FX_FLAME, FX_LEAVES, FX_PETALS, FX_FEATHERS, FX_ASH, FX_SNOW, FX_RAIN, FX_DUST,
-    FX_SPLASH, FX_WATER, FX_EXPLOSION, FX_KINDS } FxKind;
+    FX_SPLASH, FX_WATER, FX_EXPLOSION, FX_MUZZLE, FX_KINDS } FxKind;
 extern const char *const fx_kinds[FX_KINDS];
 bool fx_flies(FxKind k);         // what the wind carries, all through the picture
 bool fx_small(FxKind k);         // of that what is made of flecks, and not of things with a face

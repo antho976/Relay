@@ -330,7 +330,7 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
     slot_for(w->m, &mats, s->mat);
     Meshes pieces = {0};
     V3s middles = {0};
-    Why why = solid_shatter(w->m, parts.p, parts.n, s->n, s->seed, s->along, slot_of(&mats, s->mat), w->threads, &pieces, &middles);
+    Why why = solid_shatter(w->m, parts.p, parts.n, s->n, s->seed, s->along, s->at.is ? &s->at.v : NULL, slot_of(&mats, s->mat), w->threads, &pieces, &middles);
     if (why) return why;
     MakeFiles all = {0};
     Faults wrong = {0};

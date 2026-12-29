@@ -510,15 +510,40 @@ RD2sList call_stamp_shape(Star *s, Text n, const char *who, const char *more_) {
     }
     return o;
 }
+/// Letters painted on: `size` is how high they are, as in solid.text(), or the room (wide, high) they are to fill. The middle of them is at `at`.
+static void lettered(Bound *b, RFieldStamp *o) {
+    static const char *const FONTS[] = {"serif", "sans", "runes"};
+    Star *s = b->s; Text t = text(b, "text", ""), font = call_one_of(b, "font", "sans", FONTS, 3); const CallHelp *help = store(s)->help; CallRegions r = {0};
+    double spacing = call_above(b, "spacing", 1.), wide = call_above(b, "wide", 0.14), lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+    if (t.n > 80) star_fail(s, "stamp() `text` is a line of up to 80 letters: a stamp for each line");
+    if (BAD) return;
+    if (!help->text) { call_later(s, "a stamp of text"); return; }
+    if (!help->text(s, t, 1., font, spacing, 0.5, wide, &r)) { star_fail_in(s, "stamp() `text`: "); return; }
+    for (size_t i = 0; i < r.n; i++) for (size_t k = 0; k < r.p[i].outer.n; k++) for (int c = 0; c < 2; c++) { lo[c] = least(lo[c], r.p[i].outer.p[k].c[c]); hi[c] = most(hi[c], r.p[i].outer.p[k].c[c]); }
+    if (!r.n || !(hi[0] - lo[0] > 1e-9) || !(hi[1] - lo[1] > 1e-9)) { star_fail(s, "stamp() `text` has no letters to paint"); return; }
+    const double w = hi[0] - lo[0], h = hi[1] - lo[1];
+    for (size_t i = 0; i < r.n; i++) for (size_t l = 0; l <= r.p[i].holes.n; l++) {
+        const D2s *of = l ? &r.p[i].holes.p[l - 1] : &r.p[i].outer; D2s to = {0};
+        for (size_t k = 0; k < of->n; k++) ADD(to, (D2){{(of->p[k].c[0] - lo[0]) / w * 2. - 1., (of->p[k].c[1] - lo[1]) / h * 2. - 1.}});
+        ADD(o->loops, to);
+    }
+    // One number is how high they are; two are the most room there is, and the letters keep their shape in it.
+    const double by = numeric(got(b, "size")) ? o->size.c[1] : least(o->size.c[0] / w, o->size.c[1] / h);
+    o->size = (D2){{w * by, h * by}};
+}
 CALL(tex_stamp) {
     UNUSED_;
-    OPTIONS(b, "stamp", 2, "at", "size", "shape", "up", "dir", "ring", "soft", "deep");
-    RFieldStamp o = {0}; Val v = got(&b, "size");
+    OPTIONS(b, "stamp", 2, "at", "size", "shape", "up", "dir", "ring", "soft", "deep", "text", "font", "spacing", "wide");
+    RFieldStamp o = {0}; Val v = got(&b, "size"); const bool words = has(&b, "text");
     if (numeric(v)) { double x = num(s, v, "size"); o.size = (D2){{x, x}}; } else o.size = vec2(s, v, "stamp() `size`");
     if (o.size.c[0] <= 0. || o.size.c[1] <= 0.) star_fail(s, "stamp() `size` should be above zero");
     if (BAD) return WRONG_;
     v = got(&b, "shape");
-    if (is_text(v)) o.loops = call_stamp_shape(s, said(v), "stamp()", "");
+    if (words && given(v)) star_fail(s, "stamp() has `shape` and `text`: one stamp for each, and a + b for both");
+    static const char *const LETTERED[] = {"font", "spacing", "wide"};
+    for (int i = 0; i < 3 && !words; i++) if (has(&b, LETTERED[i])) star_fail(s, "stamp() `%s` is of its `text`, and there is none", LETTERED[i]);
+    if (words) lettered(&b, &o);
+    else if (is_text(v)) o.loops = call_stamp_shape(s, said(v), "stamp()", "");
     else if (given(v)) {
         D2s flat = call_points2(s, v, "stamp() `shape`"); const Val *p; size_t n = 0;
         if (!BAD) ADD(o.loops, flat);
@@ -784,8 +809,36 @@ static RRealOpt part_of(Bound *b, const char *n, double lo, double hi) {
     if (!among(x, lo, hi)) star_fail(b->s, "%s goes from %g to %g, is %g", call_what(b, n), lo, hi, x);
     return (RRealOpt){true, x};
 }
+/// `live="flicker"`, or steps of (second, how bright); what it is said of glows.
+static RLiveOpt live_of(Bound *b, RLiveOpt was) {
+    Star *s = b->s; Val v = got(b, "live");
+    if (!given(v)) {
+        if (!was.is && (has(b, "every") || has(b, "late"))) star_fail(s, "material() `every` and `late` are of a light that changes: live=\"blink\", \"strobe\", \"pulse\" or \"flicker\", or live=[(0, 1), (3, 0)], from which second on it is how bright");
+        if (!was.is || BAD) return was;
+    }
+    RLive o = was.is ? was.v : (RLive){0};
+    if (is_text(v)) {
+        const Text t = said(v); const LiveHow how = live_how(t.p, t.n);
+        if (how == LIVE_NONE || how == LIVE_STEPS) { star_fail(s, "material() `live` is one of blink, strobe, pulse, flicker, or steps such as [(0, 1), (3, 0)], from which second on it is how bright, not %q", t); return was; }
+        o = (RLive){.how = t, .every = (double)live_every(how)};
+    } else if (given(v)) {
+        o = (RLive){.how = recipe_words("steps"), .steps = call_points2(s, v, "material() `live`")};
+        if (BAD) return was;
+        if (!o.steps.n || o.steps.n > LIVE_MOST) star_fail(s, "material() `live` has 1 to %i steps, not %i", (int64_t)LIVE_MOST, (int64_t)o.steps.n);
+        for (size_t i = 0; i < o.steps.n && !BAD; i++) {
+            const D2 p = o.steps.p[i];
+            if (!(p.c[0] >= (i ? o.steps.p[i - 1].c[0] : 0.)) || !among(p.c[1], 0., 10.)) star_fail(s, "material() `live` step %i is (%g, %g): seconds that go up from 0, and how bright, 0 to 10", (int64_t)i + 1, p.c[0], p.c[1]);
+        }
+        if (!BAD && !has(b, "every")) star_fail(s, "material() `live` has steps, so say every=, how many seconds a round takes, more than %g", o.steps.p[o.steps.n - 1].c[0]);
+    }
+    RRealOpt every = part_of(b, "every", .05, 600.), late = part_of(b, "late", 0., 600.);
+    if (every.is) o.every = every.v;
+    if (late.is) o.late = late.v;
+    if (!BAD && o.steps.n && !(o.every > o.steps.p[o.steps.n - 1].c[0])) star_fail(s, "material() `every` is how many seconds a round takes, more than its last step's %g, not %g", o.steps.p[o.steps.n - 1].c[0], o.every);
+    return (RLiveOpt){true, o};
+}
 bool call_stuff(Star *s, const Val *a, RStuff *out) {
-    static const char *const N[] = {"name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit", "through", "other"};
+    static const char *const N[] = {"name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit", "through", "other", "live", "every", "late"};
     BOUND(b);
     if (!star_bind(s, &b, "material", N, COUNT(N), 1, a[0], a[1])) return false;
     Text name = text(&b, "name", ""); RStuff o = {0}, plain = {0};
@@ -816,6 +869,7 @@ bool call_stuff(Star *s, const Val *a, RStuff *out) {
     const struct { const char *k; double *to; } SHARES[] = {{"sheer", &o.sheer}, {"glass", &o.glass}, {"soft", &o.soft}, {"coat", &o.coat}, {"sheen", &o.sheen}, {"through", &o.through}};
     for (size_t i = 0; i < COUNT(SHARES); i++) { RRealOpt x = part_of(&b, SHARES[i].k, 0., 1.); if (x.is) *SHARES[i].to = x.v; }
     if (has(&b, "two_sided")) o.two_sided = (RBoolOpt){true, flag(&b, "two_sided", true)};
+    o.live = live_of(&b, o.live);
     if (o.sheer > 0. && (o.glass > 0. || o.cut.is)) star_fail(s, "material(%q) is sheer, and %s: a cloth seen through, glass, or one with holes cut, one of them", o.name, o.glass > 0. ? "glass" : "cut");
     plain.name = o.name; plain.span = o.span;
     if (recipe_same(recipe_way_RStuff(), &o, &plain)) star_fail(s, "material(%q) says nothing: like=\"veil\", or glow, sheer, glass, soft, coat, sheen, cut, color, rough, metal", o.name);
@@ -1005,6 +1059,50 @@ CALL(tex_adopt) {
     ADD(o, l);
     return call_mat(s, o);
 }
+/// Light with nothing behind it: lines across it as a projector draws them, or a net of cells, its edges brighter.
+CALL(tex_hologram) {
+    UNUSED_;
+    OPTIONS(b, "tex.hologram", 0, "color", "line", "edge", "faint", "cells", "seed");
+    const D3 c = has(&b, "color") ? call_color(s, got(&b, "color"), "tex.hologram() `color`") : d3(.04, .57, 1.);
+    const double cells = has(&b, "cells") ? call_above(&b, "cells", .15) : 0., line = call_above(&b, "line", .012), edge = call_above(&b, "edge", .002), faint = within(real(&b, "faint", .2), 0., 1.);
+    if (cells > 0. && has(&b, "line")) star_fail(s, "tex.hologram() has `line` and `cells`: lines across it or a net, not both");
+    if (BAD) return WRONG_;
+    const uint32_t seed = count(&b, "seed", 1, 0);
+    // Bright on its lines, or on the walls between its cells.
+    RField wave = {.is = FIELD_WAVE, .wave = {kept(s, (RField){.is = FIELD_AXIS, .axis = 2}), line}}, rim = {.is = FIELD_RIM, .rim = edge};
+    RField drawn = cells > 0. ? stepped(s, noise(PATTERN_KIND_CRACKS, cells, seed), .22, .04) : stepped(s, wave, .35, .8);
+    RField lit = plus(s, plus(s, times(s, drawn, .55), rim), number(faint * .5)), there = plus(s, plus(s, times(s, drawn, .5), rim), number(faint));
+    const D3 white = d3(c.c[0] + (1. - c.c[0]) * .8, c.c[1] + (1. - c.c[1]) * .8, c.c[2] + (1. - c.c[2]) * .8);
+    RLayers o = {0};
+    ADD(o, (RLayer){.color = one(s, d3(.004, .008, .010)), .rough = kept(s, number(.9)), .metal = kept(s, number(0.)), .glow = ramp(s, stepped(s, lit, 0., 1.35), (const D3[]){d3(0., 0., 0.), c, white}, 3),
+        .alpha = kept(s, stepped(s, there, 0., 1.)), .like = {true, recipe_words("hologram")}});
+    return call_mat(s, o);
+}
+/// A picture of one's own on a thing: a poster, a sign, what a screen shows. Its clear places show what is under it.
+CALL(tex_picture) {
+    UNUSED_;
+    OPTIONS(b, "tex.picture", 3, "path", "at", "size", "up", "dir", "deep", "rough", "metal", "glow");
+    const Text path = text(&b, "path", ""); const Val v = got(&b, "size"); RAdoptLaid l = {.at = three(&b, "at", d3(0., 0., 0.)), .up = three(&b, "up", d3(0., 0., 1.))};
+    if (!call_reads_picture(s, path)) return WRONG_;
+    if (!given(v)) star_fail(s, "tex.picture() needs size=, how wide it is in metres, or (wide, high) to draw it out to that");
+    else if (numeric(v)) l.size.c[0] = num(s, v, "size"); else { l.size = vec2(s, v, "tex.picture() `size`"); if (!BAD && !(l.size.c[1] > 0.)) star_fail(s, "tex.picture() `size` should be above zero"); }
+    if (!BAD && !(l.size.c[0] > 0.)) star_fail(s, "tex.picture() `size` should be above zero");
+    if (has(&b, "dir")) l.dir = (RD3Opt){true, vec3(s, got(&b, "dir"), "tex.picture() `dir`")};
+    l.deep = call_above(&b, "deep", most(l.size.c[0], l.size.c[1]) / 2.);
+    const bool lit = flag(&b, "glow", false);
+    const RAdoptLaidOpt laid = {true, l};
+    RPaint *shown = NEW(RPaint, (RPaint){.is = PAINT_ADOPT, .adopt = {.laid = laid, .of = path, .by = .15, .glow = lit}});
+    RLayer o = {.mask = NEW(RField, (RField){.is = FIELD_ADOPT, .adopt = {.laid = laid, .of = path, .is_ = ADOPT_IS_OWN}})};
+    // A screen that is off is all but black: what it shows is its light.
+    if (lit) { o.color = one(s, d3(.004, .004, .005)); o.glow = shown; } else o.color = shown;
+    o.rough = field_at(&b, "rough"); o.metal = field_at(&b, "metal");
+    if (!o.rough) o.rough = NEW(RField, (RField){.is = FIELD_NUM, .num = lit ? .12 : .55});
+    if (!o.metal) o.metal = NEW(RField, (RField){.is = FIELD_NUM, .num = 0.});
+    if (BAD) return WRONG_;
+    RLayers all = {0};
+    ADD(all, o);
+    return new_layers(s, all);
+}
 CALL(tex_adopted) {
     UNUSED_;
     OPTIONS(b, "tex.adopted", 2, "path", "what", "by");
@@ -1028,5 +1126,5 @@ const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 
     {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
     {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
-    TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted)};
+    TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted), TAKES("picture", tex_picture), TAKES("hologram", tex_hologram)};
 const size_t call_N_TEXS = COUNT(call_TEXS);

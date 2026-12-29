@@ -392,7 +392,8 @@ def asks_more():
     own = {"orb": {"at": "hand_r", "off": [0, 0, .1], "wisps": 2, "rings": 2, "draws": [0, 0, 1]}, "beam": {**line, "many": 2, "twist": 2, "bend": .5, "strike": False, "source": False}, "lightning": {"path": [[0, 0, 0], "head", [0, 0, 2]], "rate": 3},
         "stream": line, "ring": {"at": [0, 0, 0], "facing": "eye", "rings": 2, "runes": 2, "points": 5}, "trail": {"on": "blade", "seconds": .5}, "aura": {"on": "Man", "rise": 2}, "shield": {"at": [0, 0, 1], "cells": 2},
         "flame": {"at": [0, 0, 0], "like": "campfire", "wide": 2, "wind": [1, 0, 0], "smoke": 1, "coals": .5}, "leaves": {"at": [0, 0, 2], "many": 2, "wide": 4, "wind": [2, 0, 0]}, "petals": {"color": "rose"}, "feathers": {"color": "#fff"}, "ash": {}, "snow": {}, "rain": {},
-        "dust": {}, "splash": {"at": [0, 0, 0], "rings": 2}, "water": line, "explosion": {"at": [0, 0, 0], "bursts": "SM_Cup", "smoke": 2, "dust": 1}}
+        "dust": {}, "splash": {"at": [0, 0, 0], "rings": 2}, "water": line, "explosion": {"at": [0, 0, 0], "bursts": "SM_Cup", "smoke": 2, "dust": 1},
+        "muzzle": {"at": "muzzle", "facing": [0, 1, 0], "many": 4, "rate": 6}}
     every = {"size": .5, "core": "#fff", "edge": "#00f", "mood": "wild", "glow": 2, "light": 2, "speed": 1.5, "loop": 3, "seed": 5, "time": 1, "sparks": 2}
     for i, (k, v) in enumerate(own.items()):
         put_(effects=[{"kind": k, **v}])
@@ -489,6 +490,8 @@ elif of in ("glb", "model", "small"):
         put(b)
     if of == "model":
         for b in looked_glbs():
+            put(b)
+        for b in pngs():  # a picture alone is a model too: a sheet that shows it
             put(b)
         put(read(os.path.join(top, "tests/c_fig/body.fbx")))
         tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)

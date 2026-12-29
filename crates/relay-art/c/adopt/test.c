@@ -3,11 +3,13 @@
 //   test body             what is mended and said, how it stands, and that every place of the body finds its own look again; one thread and eight alike
 //   test light            light painted into a picture is found and goes; a pattern with none is left
 //   test full             a picture that thousands of faces show whole
+//   test card             a picture alone is taken in as two triangles that show it the right way up, and one cut short is refused
 //   test spoilt <n>       n such files with bytes spoilt: refused with a reason or taken in, and no memory touched but their own
 //   test race <n>         n threads that ask one file for its light
 // run: body
 // run: light
 // run: full
+// run: card
 // run: spoilt 150
 // threads: race 4
 #include "adopt/in.h"
@@ -271,12 +273,42 @@ static void full(void) {
     printf("a wall of one picture\n");
 }
 static void *ask_lit(void *f) { static _Thread_local float is; is = adopt_lit(f, 2); return is > .5f ? f : NULL; }
+// ---- a picture alone
+static void card(void) {
+    Mem m;
+    mem_open(&m);
+    enum { ACROSS = 64, UP = 32 };
+    // Red above and blue below, and its right half as clear as air.
+    static uint8_t px[UP][ACROSS][4];
+    for (int y = 0; y < UP; y++) for (int x = 0; x < ACROSS; x++) { const bool top = y < UP / 2; px[y][x][0] = top ? 255 : 0; px[y][x][1] = 0; px[y][x][2] = top ? 0 : 255; px[y][x][3] = x < ACROSS / 2 ? 255 : 0; }
+    Bytes b = {0};
+    Wrong w;
+    if (!png_write(&m, &(PngAsk){.wide = ACROSS, .high = UP, .kind = PNG_RGBA, .bits = 8, .how = PNG_QUICK}, px, sizeof px, &b, &w)) SAY("no picture: %s\n", w.why);
+    Why why = NULL;
+    const AdoptFile *f = adopt_read(&m, b.p, b.n, "poster", 2, &why);
+    if (!f) SAY("a picture is not taken in: %s\n", why);
+    if (faces_of(&f->mesh) != 2 || fabsf(f->box.hi.c[0] - 2.f) > 1e-5f || fabsf(f->box.hi.c[2] - 1.f) > 1e-5f) SAY("it is no sheet twice as wide as high\n");
+    static const struct { float x, z, red, blue, there; } AT_[] = {{.4f, .8f, 1.f, 0.f, 1.f}, {.4f, .2f, 0.f, 1.f, 1.f}, {1.6f, .8f, 1.f, 0.f, 0.f}};
+    for (size_t i = 0; i < sizeof AT_ / sizeof *AT_; i++) {
+        AdoptSpot s;
+        adopt_spot(f, v3(AT_[i].x, 0.f, AT_[i].z), 1.f, v3(0.f, -1.f, 0.f), &s);
+        const V3 c = adopt_color(f, &s, 0.f, 0.f);
+        const float there = adopt_there(f, &s, 0.f);
+        if (fabsf(there - AT_[i].there) > .02f) SAY("at %zu it is there by %g\n", i, (double)there);
+        if (AT_[i].there > 0.f && (fabsf(c.c[0] - AT_[i].red) > .02f || fabsf(c.c[2] - AT_[i].blue) > .02f)) SAY("at %zu it is red %g, blue %g\n", i, (double)c.c[0], (double)c.c[2]);
+    }
+    for (size_t n = 1; n < b.n; n += n < 64 ? 1 : 37) if (adopt_read(&m, b.p, n, "poster", 1, &why) && n < b.n / 2) SAY("%zu bytes of %zu are taken for a picture\n", n, b.n);
+    printf("a sheet that shows it\n");
+    mem_close(&m);
+}
+
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 1;
     if (argc < 2) SAY("test body|light|spoilt <n>|race <n>\n");
     if (!strcmp(argv[1], "body")) { const uint64_t a = body(1), b = body(8); if (a != b) SAY("eight threads make another\n"); printf("%016llx\n", (unsigned long long)a); }
     else if (!strcmp(argv[1], "light")) { light(); dark(); }
     else if (!strcmp(argv[1], "full")) full();
+    else if (!strcmp(argv[1], "card")) card();
     else if (!strcmp(argv[1], "spoilt")) spoilt(n);
     else {
         Mem m;

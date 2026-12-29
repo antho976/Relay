@@ -718,6 +718,7 @@ Mesh kit_mesh(Mem *m, const RKit *k, uint8_t part, uint8_t level) {
     else if (IS(k->what, "stairs")) stairs(&w, k);
     else if (IS(k->what, "roof")) roof(&w, k);
     else if (IS(k->what, "floor")) floor_(&w, k);
+    else if (IS(k->kind, "chainlink") || IS(k->kind, "barbed")) wire_fence(&w, k);
     else fence(&w, k);
     Mesh out = grime_lay(m, mason_lent(&w, part), k, part, level);
     // Its points lie behind the stones, in their dark; what is seen of it lies between them (model/finish.c).

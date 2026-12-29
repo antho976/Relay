@@ -646,8 +646,8 @@ static void maps(const Make *w) {
         if (a->dust > 0.f) { FxAsk e = fx_blast_embers(a); blaze(w, &e, BLAZE / 2, small); }
         break;
     case FX_WATER: of_all(w, "Flow", flow); break;
-    // A round fleck needs no picture.
-    case FX_SNOW: case FX_RAIN: case FX_DUST: case FX_KINDS: break;
+    // A round fleck needs no picture, and what is gone in a twentieth of a second is made of flecks.
+    case FX_MUZZLE: case FX_SNOW: case FX_RAIN: case FX_DUST: case FX_KINDS: break;
     }
 }
 
@@ -722,6 +722,7 @@ static V3 lights(const FxAsk *a, unsigned threads) {
     float through = kind == FX_EXPLOSION ? 0.4f : 1.f, times[4] = {0.13f, 0.41f, 0.67f, 0.89f};
     int n = 4;
     if (kind == FX_LIGHTNING) { times[0] = 1e-3f; n = 1; }
+    if (kind == FX_MUZZLE) { times[0] = 0.f; n = 1; }
     if (kind == FX_EXPLOSION) { times[0] = fx_blast_when(&ask, 0.04f) / ask.round; n = 1; }
     V3 sum = NOUGHT;
     for (int i = 0; i < n; i++) {
@@ -789,6 +790,10 @@ static void facts(Mem *mem, JsonOut *o, const FxAsk *a, unsigned threads) {
     case FX_TRAIL:
         put(o, "many", a->many); put(o, "seconds", a->seconds);
         if (placed(a->has_at, &a->at) && placed(a->has_to, &a->to)) put(o, "long_m", len(sub(a->at.at, a->to.at)));
+        break;
+    case FX_MUZZLE:
+        if (a->to_eye) { json_key(o, "facing"); json_say(o, "eye"); } else put_v(o, "facing", a->facing);
+        put(o, "many", a->many); put(o, "rate", a->rate); put(o, "lasts_s", leastf(0.05f, 0.6f / (a->rate * mostf(a->speed, 0.05f))));
         break;
     case FX_AURA: put(o, "wisps", a->wisps); put(o, "rise", a->rise); break;
     case FX_SHIELD: put_whole(o, "rings", a->rings); put(o, "cells", a->cells); break;

@@ -40,6 +40,10 @@ typedef struct AdoptLight { float by[9], share; Floats deep; } AdoptLight;
 float adopt_shade(const AdoptFile *f, const AdoptSpot *s, V3 n);
 
 typedef struct { const Mesh *mesh; const V2s *uv; const Ids *mat; const float (*by)[3]; const Flags *uses; } AdoptUses;
+/// read.c: what every file has beside its look; card.c: a picture alone, as a model of it.
+void adopt_lamp(Mem *m, AdoptFile *f);
+bool adopt_is_card(const void *file, size_t n);
+bool adopt_card(Mem *m, const void *file, size_t n, unsigned threads, AdoptFile *f, Why *why);
 /// `uses`: which materials' faces show the picture. No faces: all of it is shown.
 const AdoptSteps *adopt_steps(Mem *m, const Picture *p, bool light, const AdoptUses *uses, unsigned threads);
 /// `lod`: how many times halved, 0 for the picture itself.

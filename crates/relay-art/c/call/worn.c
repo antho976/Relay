@@ -474,6 +474,8 @@ void call_helmet(RFigureRecipe *f, Bound *b, RSpan at) {
         p.name = !*parts[i] ? T("helmet") : turn ? T("visor") : SAY("helmet_%s", parts[i]);
         p.along = TEXTS("head"); p.over = TEXTS("head", "neck"); HOLD({"head", 1.});
         p.thick = 0.0022 * k; p.rim = 0.0026 * k; p.border = 0.007 * k; p.fine = 0.006 * k; p.rivets = turn ? 0 : 9; p.helm = (RTextTextRealOpt){true, {kind, recipe_words(parts[i]), turn ? open : 0.}};
+        // Pressed of cloth and resin and not beaten: thicker, with nothing along its edge.
+        if (IS(kind, "combat")) { p.thick = (*parts[i] ? 0.003 : 0.008) * k; p.border = 0.; p.rivets = 0; }
         told(b, &p, "helmet()");
         if (plate_of(&f->plates, p.name)) star_fail(s, "%t has a helmet on already", f->name);
         p.mat = mat; p.trim = trim; p.after = f->parts.n; p.span = at;

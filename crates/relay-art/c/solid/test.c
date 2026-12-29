@@ -9,6 +9,7 @@
 //   test sharp 1      a moulding with square steps and a knife's edge thinned: every sharp line stays where it was; a body whose sides lie on
 //                     each other along an edge comes down to its number too
 //   test far 1        a sculpted ball whose picture is of many small pieces: a smaller version comes to its number
+//   test folded 1     an outline with a side shorter than its bevel takes off (two round corners that all but meet) is shut and cuts
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
@@ -17,6 +18,7 @@
 // run: dense 1
 // run: sharp 1
 // run: far 1
+// run: folded 1
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -175,7 +177,7 @@ static uint64_t made(uint32_t s, bool odd, unsigned threads, bool *well) {
         size_t many = 2 + next(&g) % 5;
         Meshes pieces = {0};
         V3s middles = {0};
-        if (!solid_shatter(&mem, &part, 1, many, next(&g), d3(1., 1., 1.), 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
+        if (!solid_shatter(&mem, &part, 1, many, next(&g), d3(1., 1., 1.), many % 2 ? &(D3){{.1, 0., .2}} : NULL, 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
         Mesh t = mesh_triangulate(&mem, &m);
         size_t n;
         const Mesh *p = hull_pieces(&mem, &t, threads, &n);
@@ -332,6 +334,33 @@ static Mesh sheet_of(Mem *m, float thick) {
     return mesh_of_tris(m, at, tris);
 }
 /// .fewer() had the two sides of a sheet share edges. Its uv is its place in x and y. One of so few triangles that it folds onto itself does not go.
+static int folded(void) {
+    static const double SHORT[] = {0., 1e-9, 1e-6, 1.8e-5, 1e-4, 2e-4, 1e-3, 4e-3}, BEV[] = {0., .0015, .004};
+    int bad = 0;
+    for (size_t i = 0; i < sizeof SHORT / sizeof *SHORT; i++) for (size_t b = 0; b < sizeof BEV / sizeof *BEV; b++) {
+        Mem m;
+        mem_open(&m);
+        Shop *shop = shop_open(&m, 2);
+        // A slot with round ends of eight steps a quarter, whose straight end is only so long.
+        D2s l = {0};
+        for (int k = 0; k < 4; k++) for (int j = 0; j <= 8; j++) {
+            const double a = (k + j / 8.) * 1.5707963267948966, x = k == 0 || k == 3 ? .03 : -.03, y = (k < 2 ? .5 : -.5) * SHORT[i];
+            PUSH(&m, l, ((D2){{x + .02 * cos(a), y + .02 * sin(a)}}));
+        }
+        const Shape s = {.is = SHAPE_SHEET, .sheet = {.outer = l, .t = .02, .bev = BEV[b], .seg = 2}};
+        Mesh of;
+        Body body;
+        const char *why = shape_mesh(&m, &s, &(Makers){0}, &of);
+        if (!why) why = shop_body(shop, &of, true, "the slot", &body);
+        const Mesh flat = why ? (Mesh){0} : solid_plain(&m, &of, 2);
+        const Report r = why ? (Report){0} : mesh_report(&flat, 2);
+        if (why || r.open || r.crowded || r.flipped) { printf("an end %g long, %g off its edge: %s, %zu open\n", SHORT[i], BEV[b], why ? why : "made", (size_t)r.open); bad = 1; }
+        shop_close(shop);
+        mem_close(&m);
+    }
+    if (!bad) printf("each is shut\n");
+    return bad;
+}
 static int pinch(void) {
     enum { TIMES = 5 };
     static const size_t AIMS[TIMES] = {900, 1500, 3000, 4000, 6000};
@@ -478,6 +507,7 @@ static bool far_off(unsigned threads) {
 }
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
+    if (n > 2 && !strcmp(arg[1], "folded")) return folded();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();
     if (n > 2 && !strcmp(arg[1], "dense")) return dense();
     if (n > 2 && !strcmp(arg[1], "sharp")) return sharp();

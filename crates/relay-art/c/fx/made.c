@@ -36,6 +36,7 @@ FxGlow fx_made(Mem *mem, const FxNow *n) {
         case FX_AURA: g = fx_aura(mem, n); break;
         case FX_FLAME: g = fx_flame(mem, n); cast = a->like.casts; break;
         case FX_EXPLOSION: g = fx_blast(mem, n); cast = 18.f; break;
+        case FX_MUZZLE: g = fx_muzzle(mem, n); cast = 12.f; break;
         default: break;
     }
     float k = a->glow / n->exposure;

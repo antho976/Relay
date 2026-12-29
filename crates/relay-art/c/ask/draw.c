@@ -186,7 +186,12 @@ typedef struct { DrawCell *p; size_t n, cap; } Cells;
 typedef struct { Cells cells; float frame, long_; uint32_t frames; } Times;
 static bool cells_of(Mem *m, const DrawSet *all, const FxAsk *fx, size_t fxs, const Ask *ask, const DrawClip *lead, const Given *leads, Times *out, const char **why) {
     float round = 0.f;
-    bool rounds = draw_lasts(fx, fxs, &round);
+    bool rounds = draw_lasts(fx, fxs, &round), alive = false;
+    // Light that changes lasts as long as its slowest round.
+    for (size_t i = 0; i < all->n; i++) for (size_t k = 0; k < all->given[i].mats.n; k++) {
+        const Live *l = &all->given[i].mats.p[k].live;
+        if (l->how != LIVE_NONE) { alive = rounds = true; round = mostf(round, l->every); }
+    }
     // How long a picture is there for: between two of a film or a clip, else as in the cinema.
     *out = (Times){.frame = ask->has_video ? 1.f / ask->video.fps : 1.f / 24.f, .frames = 1};
     if (ask->has_video) {
@@ -198,7 +203,7 @@ static bool cells_of(Mem *m, const DrawSet *all, const FxAsk *fx, size_t fxs, co
         size_t n = place((double)mostf(roundf(seconds * v->fps), 1.f));
         if (n > 1800) { *why = ask_say(m, "video is %zu pictures; 1800 are the most: fewer seconds, or a lower fps", n); return false; }
         EyeGoes none;
-        bool still = !lasts && !ask->mood.smoke.n && !fxs && !eye_goes(&ask->camera.view, v3(0.f, 0.f, 0.f), &none);
+        bool still = !lasts && !alive && !ask->mood.smoke.n && !fxs && !eye_goes(&ask->camera.view, v3(0.f, 0.f, 0.f), &none);
         for (size_t i = 0; i < all->n; i++) still &= !draw_goes(&all->given[i]);
         float turn = v->turn.is ? v->turn.x : still ? 360.f : 0.f;
         for (size_t i = 0; i < n; i++) PUSH(m, out->cells, (DrawCell){turn * (float)i / (float)n, (uint32_t)i, (float)i / v->fps, turn / (float)n * v->fps, 0.f});
@@ -214,7 +219,7 @@ static bool cells_of(Mem *m, const DrawSet *all, const FxAsk *fx, size_t fxs, co
         *why = has ? ask_say(m, "no clip named %s; there are %s", s->clip, has) : ask_say(m, "sheet has clip %.*s, and nothing in the picture has clips", (int)q.n, q.p);
         return false;
     }
-    if (((s->frames > 1 && !fxs) || s->times != TIMES_EVEN) && !lead) { *why = "sheet has frames, and nothing in the picture has a clip or is an effect"; return false; }
+    if (((s->frames > 1 && !fxs && !alive) || (s->times != TIMES_EVEN && !((alive || fxs) && s->times == TIMES_THESE))) && !lead) { *why = "sheet has frames, and nothing in the picture has a clip or is an effect"; return false; }
     Floats some = {0};
     if (s->times == TIMES_THESE) some = s->these;
     if (s->times == TIMES_MOMENTS && lead && leads->model->body && leads->model->body->moments) some = leads->model->body->moments(leads->model->of, m, (int)(lead - leads->model->clips.p), s->frames);
@@ -222,7 +227,7 @@ static bool cells_of(Mem *m, const DrawSet *all, const FxAsk *fx, size_t fxs, co
     float long_ = lead ? lead->length : rounds ? round : 0.f, parts = (float)(!lead || lead->round ? s->frames : s->frames > 2 ? s->frames - 1 : 1);
     if (s->frames > 1 && long_ > 0.f && !some.n) out->frame = long_ / parts;
     out->frames = some.n ? (uint32_t)some.n : s->frames;
-    for (size_t i = 0; i < some.n; i++) if (some.p[i] > long_ + 1e-3f) { *why = ask_say(m, "sheet has a picture at %s s, and %s is %.2f s long", plain(m, opts_short(some.p[i])), lead ? lead->name : "the clip", (double)long_); return false; }
+    for (size_t i = 0; i < some.n; i++) if (some.p[i] > long_ + 1e-3f) { *why = ask_say(m, "sheet has a picture at %s s, and %s is %.2f s long", plain(m, opts_short(some.p[i])), lead ? lead->name : "a round of it", (double)long_); return false; }
     for (size_t t = 0; t < s->turns.n; t++) for (uint32_t f = 0; f < out->frames; f++) PUSH(m, out->cells, (DrawCell){s->turns.p[t], f, some.n ? some.p[f] : long_ * (float)f / parts, 0.f, 0.f});
     return true;
 }
@@ -304,12 +309,21 @@ Shot draw_shot(const Ask *a, MeterLook more, double until) {
     return (Shot){.size = {a->size[0], a->size[1]}, .samples = a->samples, .noise = a->noise, .until = until, .seed = a->seed, .rules = rules_of(a, e), .exposure = e, .clean = a->denoise};
 }
 static double lap(Took *t, Lap what, double *from) { double now = shoot_now(); took_add(t, what, now - *from); *from = now; return now; }
-static Things things_at(Mem *m, const All *a, const DrawMoveds *there, const Mesh *halo, const Material *halo_mat, const FxSolids *solids, size_t k) {
+/// A thing's materials as their light is at that second; its own list where none of it changes.
+static Materials draw_alive(Mem *m, const Materials *of, double t) {
+    bool any = false;
+    for (size_t i = 0; i < of->n; i++) any |= of->p[i].live.how != LIVE_NONE;
+    if (!any) return *of;
+    Materials o = {0};
+    for (size_t i = 0; i < of->n; i++) { Material x = of->p[i]; x.emit = mul(x.emit, live_now(&x.live, t)); PUSH(m, o, x); }
+    return o;
+}
+static Things things_at(Mem *m, const All *a, size_t which, const DrawMoveds *there, const Mesh *halo, const Material *halo_mat, const FxSolids *solids, size_t k) {
     Things o = {0};
     for (size_t i = 0; i < a->all.n; i++) {
         const Given *g = &a->all.given[i];
         const DrawMoved *w = &there->p[i];
-        PUSH(m, o, (Thing){&w->meshes[k < w->n ? k : w->n - 1], g->mats, w->places[k < w->many ? k : w->many - 1], g->ask.seen, !g->beside, g->many});
+        PUSH(m, o, (Thing){&w->meshes[k < w->n ? k : w->n - 1], draw_alive(m, &g->mats, (double)g->ask.time + (double)a->cells[which].time), w->places[k < w->many ? k : w->many - 1], g->ask.seen, !g->beside, g->many});
     }
     Materials paper = {(Material *)a->paper_mats, 2, 2}, ring = {(Material *)halo_mat, 1, 1};
     if (a->has_paper) PUSH(m, o, (Thing){.mesh = &a->paper, .mats = paper, .xf = xf_none(), .seen = true});
@@ -365,7 +379,7 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
         if (k == many / 2) ring_at = at;
     }
     Moments moments = {0};
-    for (size_t k = 0; k < many; k++) PUSH(m, moments, things_at(m, a, &there, ask->mood.has_halo ? &rings.p[k] : NULL, &ring_mats.p[k], &solids, k));
+    for (size_t k = 0; k < many; k++) PUSH(m, moments, things_at(m, a, which, &there, ask->mood.has_halo ? &rings.p[k] : NULL, &ring_mats.p[k], &solids, k));
     for (size_t k = 0; ask->cut.is && k < many; k++) moments.p[k] = draw_cut(m, &moments.p[k], ask->cut.x, ask->cut_color);
     const Things *middle = &AT(moments, many / 2);
     Lamps lights = {0};
@@ -680,6 +694,10 @@ static bool sheet_of(Mem *m, const All *a, const Times *t, const DrawClip *lead,
     } else if (s->frames > 1 && draw_lasts(a->fx, a->fxs, &long_)) {
         stuff_doc_set(m, v, "loop", stuff_doc_true(m, true));
         stuff_doc_set(m, v, "fps", stuff_doc_real(m, draw_round((float)s->frames / long_, 100.f)));
+    } else if (t->frames > 1 && s->times == TIMES_EVEN) {
+        // Its light goes round.
+        stuff_doc_set(m, v, "loop", stuff_doc_true(m, true));
+        stuff_doc_set(m, v, "fps", stuff_doc_real(m, draw_round(1.f / t->frame, 100.f)));
     }
     out->sheet = v;
     return true;

@@ -1,8 +1,10 @@
 // What an export for Godot has beside its models, by itself, for the tools that find memory errors (check.sh).
 //   test kit <recipe> <n>     n exports of what a recipe makes into a folder whose files are spoilt at random between them
 //   test told <recipe> 1      what is told of a model that moves, and of one whose pictures have to be called otherwise
+//   test live <recipe> 1      a light that changes has the shader that changes it and its numbers, one that does not has neither
 // run: kit ../tests/whole/small.star 60
 // run: told ../tests/whole/small.star 1
+// run: live godot/live.star 1
 #include "built/built.h"
 #include "godot/godot.h"
 #include <dirent.h>
@@ -66,8 +68,20 @@ static void told(Mem *m, const char *dir, const BuiltOnes *ones) {
     if (!worn) SAY("no material wears it\n");
     unlink(in(m, dir, "SK_Had.glb.import"));
 }
+static void live(Mem *m, const char *dir, const BuiltOnes *ones) {
+    GodotKit *k = godot_kit(m, dir, "live.star");
+    GodotFiles out = {0}, write = {0};
+    Words gone = {0};
+    for (size_t i = 0; i < ones->n; i++) { const GodotModel g = {.name = "SM_Sign", .glb = &ones->p[i].built->glb, .maps = ones->p[i].built->painted ? &ones->p[i].built->maps : NULL}; godot_model(k, &g, &out); }
+    godot_done(k, true, &write, &gone);
+    for (size_t i = 0; i < write.n; i++) PUSH(m, out, write.p[i]);
+    static const char *const HAS[][2] = {{"Tube.tres", "relay_art_live.gdshader"}, {"Tube.tres", "live = 4\n"}, {"Tube.tres", "every = 2\n"}, {"Tube.tres", "late = 0.5\n"}, {"Lamp.tres", "live = 5\n"}, {"Lamp.tres", "every = 3\n"},
+        {"relay_art_live.gdshader", "uniform"}};
+    for (size_t i = 0; i < sizeof HAS / sizeof *HAS; i++) { const Bytes *b = file(&out, HAS[i][0]); if (!says(b, HAS[i][1])) SAY("%s has no %s: %.*s\n", HAS[i][0], HAS[i][1], (int)b->n, (const char *)b->p); }
+    if (says(file(&out, "Still.tres"), "live")) SAY("a light that stands is told to change\n");
+}
 int main(int argc, char **argv) {
-    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told"))) return 2;
+    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live"))) return 2;
     char dir[] = "/tmp/art-godot-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     Mem m;
@@ -84,8 +98,8 @@ int main(int argc, char **argv) {
     PUSH(&m, b, 0);
     b.n--;
     if (!built_read(t, &m, "small.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
-    if (!strcmp(argv[1], "told")) {
-        told(&m, dir, &ones);
+    if (strcmp(argv[1], "kit")) {
+        if (!strcmp(argv[1], "told")) told(&m, dir, &ones); else live(&m, dir, &ones);
         make_close(t);
         mem_close(&m);
         if (rmdir(dir)) SAY("the folder is not empty\n");

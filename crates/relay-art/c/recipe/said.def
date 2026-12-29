@@ -951,6 +951,14 @@ OPT(RU8Opt, uint8_t)
 OPT(RBoolOpt, bool)
 OPT(RLeafageOpt, RLeafage)
 
+// Light that changes (c/live): in what way, how many seconds a round takes, how far on it begins, and steps of (second, how bright). No Rust has it.
+STRUCT(RLive, "Live",
+    F(Text, how, 0)
+    F(double, every, 0)
+    F(double, late, ANY)
+    F(D2s, steps, ANY))
+OPT(RLiveOpt, RLive)
+
 // src/tex/stuff.rs
 // `material("Veil", like="veil", sheer=.6)`.
 STRUCT(RStuff, "Stuff",
@@ -961,6 +969,7 @@ STRUCT(RStuff, "Stuff",
     F(RD3Opt, glow, ANY)
     // How bright it glows; 1 is white paper in full light.
     F(RRealOpt, power, ANY)
+    F(RLiveOpt, live, ANY)
     // How much is seen through cloth, looked at straight on.
     F(double, sheer, ANY)
     F(double, glass, ANY)
@@ -1138,7 +1147,17 @@ WORDS(RAdoptIs, "Adopted", LOWER,
     U(ADOPT_IS_OWN, "Own")
     // How near its colour is to `to`: 0 at `by`.
     U(ADOPT_IS_NEAR, "Near"))
+// A picture of one's own lies there: its middle at `at`, `up` up on it, looking `dir` (into the surface; none: the nearest); so wide and high in metres,
+// 0 high: as the picture is; `deep`: how far from `at` it reaches.
+STRUCT(RAdoptLaid, "AdoptLaid",
+    F(D3, at, 0)
+    F(D3, up, 0)
+    F(RD3Opt, dir, 0)
+    F(D2, size, 0)
+    F(double, deep, 0))
+OPT(RAdoptLaidOpt, RAdoptLaid)
 FIELDS(RFieldAdopt,
+    F(RAdoptLaidOpt, laid, ANY)
     F(Text, of, 0)
     F(RAdoptIs, is_, 0)
     F(D3, to, 0)
@@ -2438,7 +2457,9 @@ STRUCT(RShatter, "Shatter",
     F(uint64_t, seed, 0)
     // How much longer pieces are along each axis: wood splits along its grain.
     F(D3, along, 0)
-    F(Text, mat, 0))
+    F(Text, mat, 0)
+    // Where it was hit: its pieces are small there and long away from it.
+    F(RD3Opt, at, ANY))
 
 // src/tex.rs
 // Some of a model's materials, painted on a picture of their own.
@@ -2776,6 +2797,7 @@ FIELDS(RPaintScan,
 TUPLE(RAdoptSwap, F(D3, a, 0) F(D3, b, 0))
 MANY(RAdoptSwaps, RAdoptSwap)
 FIELDS(RPaintAdopt,
+    F(RAdoptLaidOpt, laid, ANY)
     F(Text, of, 0)
     // How much of the light painted into it is taken out.
     F(double, flat, 0)

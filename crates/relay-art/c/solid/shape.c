@@ -112,21 +112,41 @@ static D2s cleaned(Mem *mem, D2s lp) {
     }
     return out;
 }
+/// Without the sides so short that `d` further in their ends would have passed each other, which folds the face over itself and leaves it open:
+/// the two ends are made one, half way. As where two round corners of `rr()` all but meet.
+static D2s unfolded(Mem *mem, D2s lp, double d) {
+    for (bool again = d > 0.; again && lp.n > 3;) {
+        again = false;
+        D2s in = moved_left(mem, lp, d), out = {0};
+        for (size_t i = 0; i < lp.n; i++) {
+            size_t j = (i + 1) % lp.n;
+            D2 a = AT(lp, i), b = AT(lp, j), p = AT(in, i), q = AT(in, j);
+            double x = b.c[0] - a.c[0], y = b.c[1] - a.c[1];
+            bool passed = !again && hypot(x, y) < d && x * (q.c[0] - p.c[0]) + y * (q.c[1] - p.c[1]) <= 0.;
+            if (!passed) { PUSH(mem, out, a); continue; }
+            again = true;
+            D2 half = {{(a.c[0] + b.c[0]) / 2., (a.c[1] + b.c[1]) / 2.}};
+            if (j) { PUSH(mem, out, half); i++; } else AT(out, 0) = half;
+        }
+        if (again) lp = out;
+    }
+    return lp;
+}
 static void turn_back(D2s l) { for (size_t i = 0; i < l.n / 2; i++) { D2 t = AT(l, i); AT(l, i) = AT(l, l.n - 1 - i); AT(l, l.n - 1 - i) = t; } }
 
 static void a_sheet(Builder *b, const ShapeSheet *s) {
     Mem *mem = b->mem;
     Flats loops = {0};
+    double t = s->t, bev = most(least(s->bev, t * 0.49), 0.);
     D2s first = cleaned(mem, s->outer);
     if (loop_area2(first) < 0.) turn_back(first);
-    PUSH(mem, loops, first);
+    PUSH(mem, loops, unfolded(mem, first, bev));
     for (size_t h = 0; h < s->holes.n; h++) {
         D2s l = cleaned(mem, AT(s->holes, h));
         if (l.n < 3) continue;
         if (loop_area2(l) > 0.) turn_back(l);
-        PUSH(mem, loops, l);
+        PUSH(mem, loops, unfolded(mem, l, bev));
     }
-    double t = s->t, bev = most(least(s->bev, t * 0.49), 0.);
     // The rim cut across: how far in, and how high, from the bottom face's edge round to the top's.
     D2s prof = {0};
     if (bev > 0.) {

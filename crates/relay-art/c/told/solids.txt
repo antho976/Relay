@@ -22,7 +22,8 @@ a.add(solid, mat, at, rot, inside="Pine")  inside: the faces a cut made
 a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")  plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
 a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)  something wet let go on what the asset has so far; long, pool: times the usual. tex.like("blood")
 a.done(lods="auto")  sparser versions, SM_X_LOD1.glb ..; or lods=[.5, .2]
-a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces that fit, 3 times as long in x
+a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces that fit, 3 times as long in x; at=(x, y, z) where it
+  was hit: small there, long away from it
 ```
 a = Asset("SM_Crate")
 body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))

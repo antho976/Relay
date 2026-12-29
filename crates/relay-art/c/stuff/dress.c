@@ -23,6 +23,18 @@ static D3 nap_of(const RStuff *s) {
     D3 c = s->color.is ? s->color.v : d3(0.6, 0.6, 0.6);
     return d3(stuff_nap(c.c[0]), stuff_nap(c.c[1]), stuff_nap(c.c[2]));
 }
+/// How its light changes, for this program's own pictures, for what goes to Godot, and for whoever sets it in another engine.
+static Doc *living(Mem *m, const RLive *l) {
+    Doc *d = one(m, "how", stuff_doc_word(m, l->how.p, l->how.n));
+    SET(d, "every", real(m, l->every));
+    if (l->late > 0.) SET(d, "late", real(m, l->late));
+    if (l->steps.n) {
+        Doc *all = stuff_doc_list(m);
+        for (size_t i = 0; i < l->steps.n; i++) stuff_doc_add(m, all, reals(m, (double[]){r4(l->steps.p[i].c[0]), r4(l->steps.p[i].c[1])}, 2));
+        SET(d, "steps", all);
+    }
+    return d;
+}
 void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
     bool painted = pictured(mat);
     double there = s->sheer > 0. ? r4(1. - s->sheer) : 1.;
@@ -101,6 +113,7 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
         // The colour light takes on under it: a picture of the face says it too late.
         SET(own, "under", color3(m, plain.color));
     }
+    if (s->live.is) SET(own, "live", living(m, &s->live.v));
     if (s->marks || s->through > 0. || s->other.is) SET(own, "marks", stuff_doc_true(m, true));
     if (s->through > 0.) SET(own, "through", real(m, s->through));
     // One with a picture of its leaves has its own colour in that, and says how much of it the other one is.
@@ -120,6 +133,7 @@ Doc *stuff_needs(Mem *m, const RStuff *s) {
     if (stuff_two_sided(s)) SET(v, "two_sided", stuff_doc_true(m, true));
     if (s->sheer > 0.) SET(v, "opacity", real(m, 1. - s->sheer));
     if (s->power.is || s->glow.is) SET(v, "emissive_strength", real(m, s->power.is ? s->power.v : 1.));
+    if (s->live.is) SET(v, "live", living(m, &s->live.v));
     if (s->cut.is) SET(v, "cutoff", real(m, s->cut.v));
     SET(v, "shading", stuff_doc_text(m, s->sheer > 0. ? "sheer" : s->glass > 0. ? "glass" : s->through > 0. ? "foliage" : s->soft > 0. ? "subsurface" : s->coat > 0. ? "clear_coat" : s->sheen > 0. ? "cloth" : "lit"));
     if (s->soft > 0.) SET(v, "scatter_cm", real(m, s->soft * 100.));

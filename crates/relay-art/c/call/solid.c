@@ -394,6 +394,16 @@ bool call_reads_table(Star *s, Text path) {
     ADD(*f, (RTextSpan){path, here(s)});
     return true;
 }
+/// The same of a picture.
+bool call_reads_picture(Star *s, Text path) {
+    static const char *const ENDS[] = {".png", ".jpg", ".jpeg", ".webp"}; RTextSpans *f = &store(s)->recipe.files; bool is = false;
+    if (BAD) return false;
+    for (size_t i = 0; i < COUNT(ENDS); i++) { const size_t n = strlen(ENDS[i]); is |= path.n >= n && !strncasecmp(path.p + path.n - n, ENDS[i], n); }
+    if (!is) { star_fail(s, "%q is not a .png, a .jpg or a .webp", path); return false; }
+    for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;
+    ADD(*f, (RTextSpan){path, here(s)});
+    return true;
+}
 CALL(do_file) {
     UNUSED_;
     OPTIONS(b, "solid.file", 1, "path", "only", "at", "rot", "m");

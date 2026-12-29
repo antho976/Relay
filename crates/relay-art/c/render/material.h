@@ -7,6 +7,7 @@
 #include "mesh/mesh.h"
 #include "render/eye.h"
 #include "render/surface.h"
+#include "live/live.h"
 
 /// A picture on a surface, four bytes a pixel, wide * high of them: neither side is 0.
 typedef struct { size_t wide, high; const Rgba *px; } Picture;
@@ -57,6 +58,7 @@ typedef struct {
     GrainAt grain;
     V3 emit;
     MatLaid emit_map;
+    Live live;                 // how its light changes; whoever makes a picture asks for the moment (ask/draw.c)
     float coat, coat_rough, glass, ior, shine;
     bool thin;
     V3 absorb, dye;
