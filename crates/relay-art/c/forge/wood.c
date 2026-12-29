@@ -10,6 +10,7 @@ typedef struct {
     float crown;                // its face is of a round so large: a stave's, dressed after it was joined
     float round, low;           // its upper edge is of a round so large, whose middle is so far below its own
     float worn;
+    float step;                 // how close its rings are along it; 0: as for what one holds in one's hands
     float gone[2];              // where a piece is gone from it, from and to along it, metres from its middle
     uint32_t seed;
 } Board;
@@ -61,7 +62,7 @@ static V3s ring(Mem *m, const Board *b, float u, float less) {
 /// From here to there along it, whole; its ends sawn.
 static void sawn(const Board *o, Loft *k, float a, float b) {
     Mem *m = k->m;
-    size_t n = spot(withinf(ceilf((b - a) / 0.007f), 4.f, 400.f));
+    size_t n = spot(withinf(ceilf((b - a) / (o->step > 0.f ? o->step : 0.007f)), 4.f, 400.f));
     V2s us = V2S(v2(0.f, 0.0011f), v2(0.0004f, 0.0004f), v2(0.0012f, 0.f));
     for (size_t i = 1; i < n; i++) { float x = (b - a) * (float)i / (float)n; if (x > 0.004f && x < b - a - 0.004f) PUSH(m, us, v2(x, 0.f)); }
     APPEND(us, THE(V2s, v2(b - a - 0.0012f, 0.f), v2(b - a - 0.0004f, 0.0004f), v2(b - a, 0.0011f)));
@@ -199,7 +200,9 @@ static void nailed_up(Mem *m, const RWoodBoards *w, Joined *o) {
         // Along it and across it, turned in the wall's own plane.
         V3 x = up ? v3(q, 0.f, c) : v3(c, 0.f, q), z = up ? v3(c, 0.f, -q) : v3(-q, 0.f, c), at = up ? v3(mid, y, (float)w->tall / 2.f + 0.06f * off * how) : v3(0.06f * off * how, y, (float)w->tall / 2.f + mid);
         if (Y(cross(x, z)) > 0.f) x = neg(x);
-        PUSH(m, o->boards, board(at, x, z, l, b, t, worn, hash(n, 3, 41, s)));
+        Board one = board(at, x, z, l, b, t, worn, hash(n, 3, 41, s));
+        one.step = 0.024f;                                                      // it is a wall that is seen
+        PUSH(m, o->boards, one);
     }
     hurt(m, o->boards.p + first, flat, (float)w->broken, s);
     // Two nails at each end, one of them gone now and then.
