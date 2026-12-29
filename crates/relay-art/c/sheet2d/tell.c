@@ -80,6 +80,7 @@ Bytes deck_json(Mem *m, const DeckTold *t) {
         json_close(&o, ']');
     }
     for (size_t i = 0; t->more && i < t->more->of.n; i++) { json_key_n(&o, t->more->of.p[i].key, t->more->of.p[i].len); stuff_doc_put(&o, t->more->of.p[i].is); }
+    if (t->marks) { json_key(&o, "places"); stuff_doc_put(&o, t->marks); }
     json_close(&o, '}');
     json_close(&o, '}');
     return o.to;

@@ -54,7 +54,10 @@ void set_sun(DeckJob *j, Mem *m, Doc *ask, float turn);
 void set_flat(Mem *m, Doc *ask, float turn, float tilt, const size_t size[2], const float pivot[2], float metre);
 
 /// What would be in a picture, of each of its moments; it goes with `m`.
-typedef struct { V3s points; size_t moments; DrawClips clips; bool body; } DeckSeen;
+/// `marks`: each thing there is, where it was put and how far it reaches; what is there many times is one.
+typedef struct { const char *name; V3 at, lo, hi; size_t many; } DeckMark;
+LIST(DeckMark, DeckMarks);
+typedef struct { V3s points; size_t moments; DrawClips clips; bool body; DeckMarks marks; } DeckSeen;
 bool set_seen(DeckJob *j, Mem *m, Doc *ask, DeckSeen *out);
 /// One picture asked for and read again: `by` times as large as it is wanted. `depth`: metres from its nearest to its farthest.
 typedef struct { Print pic, normal, depth; float deep; const Json *answer; } DeckDrawn;
@@ -73,4 +76,4 @@ Print set_part(Mem *m, const Print *p, size_t x, size_t y, size_t w, size_t h);
 
 bool set_moves(DeckJob *j);              // moves.c
 bool set_tiles(DeckJob *j);              // tiles.c
-Doc *set_map(DeckJob *j);                // map.c: a picture and no sheet
+bool set_map(DeckJob *j);                 // map.c

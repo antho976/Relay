@@ -859,13 +859,16 @@ static bool ask_of(Reader *r, const Json *req, Doc *own, const char *named, cons
     DrawNames there = {0};
     const RRenderRecipe *is = NULL;
     for (size_t i = 0; r->recipe && i < r->recipe->renders.n; i++) PUSH(m, there, word(m, r->recipe->renders.p[i].name));
+    // A set is made of the recipe's things and not of one of its pictures, unless that is a set too.
+    const bool set_ = stuff_doc_get(own, "set") != NULL;
     bool of = stuff_doc_get(own, "of") != NULL, had = false;
     for (size_t i = 0; named && i < there.n; i++) had |= !strcmp(there.p[i], named);
     *pick = NULL;
     if (named && had) *pick = named;
-    else if (named && !of && there.n) {
+    else if (named && !of && !set_ && there.n) {
         const char *near = nearest(r, named, &there);
         return fail(r, near ? ask_say(m, "%s has no render %s; did you mean %s?", r->rel, quoted(r, named), quoted(r, near)) : ask_say(m, "%s has no render %s; it has %s", r->rel, quoted(r, named), listed(r, &there)));
+    } else if (set_) { for (size_t i = 0; !named && !of && i < there.n; i++) if (json_get(&r->recipe->renders.p[i].ask, "set")->kind != JSON_NULL) { if (*pick) return fail(r, ask_say(m, "name one with name: %s", listed(r, &there))); *pick = there.p[i]; }
     } else if (!named && !of && there.n == 1) *pick = there.p[0];
     else if (!named && !of && there.n > 1) return fail(r, ask_say(m, "name one with name: %s", listed(r, &there)));
     for (size_t i = 0; *pick && i < there.n && !is; i++) if (!strcmp(there.p[i], *pick)) is = &r->recipe->renders.p[i];

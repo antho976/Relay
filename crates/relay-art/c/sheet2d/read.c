@@ -13,7 +13,7 @@ enum { ICONS = 1 << DECK_ICONS, FACES = 1 << DECK_PORTRAITS, CARDS = 1 << DECK_C
 /// Which kinds a word goes with.
 static const struct { const char *name; int of; } WORDS_OF[] = {
     {"kind", ALL}, {"gap", ALL & ~MAPS}, {"apart", ALL & ~MAPS}, {"engine", ALL}, {"frame", ICONS | FACES | CARDS}, {"outline", ALL & ~CARDS & ~MAPS}, {"pixel", ALL & ~CARDS}, {"scale", ICONS},
-    {"clips", MOVES}, {"layers", 1 << DECK_DOLL}, {"fps", MOVES}, {"mirror", MOVES}, {"ways", MOVES | TILES}, {"metre", MOVES | MAPS}, {"grid", TILES}, {"cell", TILES}, {"blend", TILES}, {"style", MAPS}, {"cut", MAPS}};
+    {"clips", MOVES}, {"layers", 1 << DECK_DOLL}, {"fps", MOVES}, {"mirror", MOVES}, {"ways", MOVES | TILES}, {"metre", MOVES | MAPS}, {"grid", TILES}, {"cell", TILES}, {"blend", TILES}, {"style", MAPS}};
 
 static bool one_of(Star *s, const char *what, Text said, const char *const *there, size_t n, uint8_t *out) {
     for (size_t i = 0; i < n; i++) if (strlen(there[i]) == said.n && !memcmp(there[i], said.p, said.n)) { *out = (uint8_t)i; return true; }
@@ -205,7 +205,6 @@ bool deck_read(Star *s, const Json *v, DeckAsk *out, Json *rest) {
     if (a.blend && a.grid == DECK_HEXES) star_fail(s, "set `blend` is for iso and square: a hexagon has six corners, 62 pictures for each pair");
     a.cell = opts_part(&o, "cell", a.cell, .01f, 1000.f);
     if (opts_text(&o, "style", &t)) one_of(s, "set `style`", t, deck_styles, DECK_STYLES, &a.style);
-    a.cut = (MaybeF){opts_get(&o, "cut") != NULL, opts_num(&o, "cut", 0.f)};
     if ((x = opts_get(&o, "mirror")) && !yes_no(x)) star_fail(s, "set `mirror` is true or false");
     if (star_failed(s)) return false;
 

@@ -122,6 +122,15 @@ static void told(void *of, const V3 *p, size_t n, size_t moments, const Given *g
     copy(s->out->points.p, p, n * sizeof *p);
     for (size_t i = 0; i < many; i++) for (size_t k = 0; k < given[i].model->clips.n; k++) { DrawClip c = given[i].model->clips.p[k]; c.name = ask_say(s->m, "%s", c.name); PUSH(s->m, s->out->clips, c); }
     for (size_t i = 0; i < many; i++) s->out->body |= !given[i].model->thing;
+    for (size_t i = 0; i < many; i++) {
+        const Given *g = &given[i];
+        if (g->beside || !g->ask.seen) continue;
+        const Xf put = draw_place(g, &(DrawCell){0});
+        const char *name = g->ask.figure ? g->ask.figure : g->ask.of ? g->ask.of : g->model->name;
+        DeckMark k = {.name = ask_say(s->m, "%s", name), .at = xf_point(&put, v3(0.f, 0.f, 0.f)), .lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), .hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX), .many = g->many.n ? g->many.n : 1};
+        for (size_t q = 0; q < g->model->mesh.at.n && !g->many.n; q++) { const V3 at = xf_point(&put, g->model->mesh.at.p[q]); k.lo = lower(k.lo, at); k.hi = upper(k.hi, at); }
+        PUSH(s->m, s->out->marks, k);
+    }
 }
 bool set_seen(DeckJob *j, Mem *m, Doc *ask, DeckSeen *out) {
     struct { Mem *m; DeckSeen *out; } s = {m, out};
@@ -174,7 +183,7 @@ bool set_drawn(DeckJob *j, Mem *m, Doc *ask, size_t by, const char *called, cons
     if (j->fresh) stuff_doc_set(m, ask, "fresh", stuff_doc_true(m, true));
     if (!set_said(j, "seconds")) set_num(m, ask, "seconds", 900.);
     // Each of its pixels is the mean of `by` times `by` that were drawn, and so is their noise.
-    if (by > 1 && !set_said(j, "noise") && !set_said(j, "samples") && !set_said(j, "draft")) set_num(m, ask, "noise", by > 3 ? .14 : .07);
+    if (by > 1 && !stuff_doc_get(ask, "noise") && !set_said(j, "samples") && !set_said(j, "draft")) set_num(m, ask, "noise", by > 3 ? .14 : .07);
     const Json *v = out->answer = set_written(m, ask_render(m, j->t, set_written(m, ask)));
     if (!answered(j, m, v, shown) || !read_at(j, m, json_get(v, "path"), false, &out->pic)) return false;
     if (j->relief) {
@@ -418,7 +427,7 @@ static Doc *put_out(DeckJob *j) {
     const DeckAsk *a = j->a;
     Files files = {0};
     const char *why, *base = strrchr(j->out, '/');
-    const bool grid = a->kind == DECK_ICONS || a->kind == DECK_PORTRAITS || a->kind == DECK_CARDS || a->kind == DECK_TILES;
+    const bool grid = a->kind == DECK_ICONS || a->kind == DECK_PORTRAITS || a->kind == DECK_CARDS || a->kind == DECK_TILES || a->kind == DECK_MAP;
     base = base ? base + 1 : j->out;
     if (a->pixel.is) colored(j);
     if ((why = deck_pack(m, &j->cells, a->gap, !grid, j->told.size))) return folder_fail(m, ask_say(m, "%s: a smaller size, fewer clips, ways or fps, or a set each", why));
@@ -431,13 +440,13 @@ static Doc *put_out(DeckJob *j) {
     if (j->normals) { const Bytes n = deck_sheet(m, &j->cells, j->told.size, a->pixel.is, true, j->t->threads); PUSH(m, files, ((File){folder_beside(m, j->out, ".normal.png"), deck_png(m, &n, j->told.size)})); }
     const Bytes json = deck_json(m, &j->told);
     PUSH(m, files, ((File){folder_beside(m, j->out, ".json"), json}));
-    if (a->godot) {
+    if (a->godot && a->kind != DECK_MAP) {
         const char *tres = folder_beside(m, j->out, ".tres"), *file = strrchr(tres, '/');
         PUSH(m, files, ((File){tres, deck_tres(m, &j->told)}));
         const Bytes scene = a->kind == DECK_TILES ? (Bytes){0} : deck_tscn(m, &j->told, file ? file + 1 : tres);
         if (scene.n) PUSH(m, files, ((File){folder_beside(m, j->out, ".tscn"), scene}));
     }
-    if (a->unreal) PUSH(m, files, ((File){folder_beside(m, j->out, ".paper2dsprites"), json}));
+    if (a->unreal && a->kind != DECK_MAP) PUSH(m, files, ((File){folder_beside(m, j->out, ".paper2dsprites"), json}));
     for (size_t i = 0; i < j->cells.n && a->apart; i++) {
         DeckCells one = {0};
         DeckCell c = j->cells.p[i];
@@ -507,8 +516,7 @@ Doc *deck_made(Mem *m, const AskTool *t, const char *rel, const char *name, cons
     j.out = out ? out : ask_say(m, ".relay-art/renders/%s.png", j.name);
     if (!folder_inside(m, t->root, j.out, &real, &why) || !folder_ours(m, t->root, folder_beside(m, j.out, ".json"), "meta", &why)) return folder_fail(m, why);
     Doc *v = NULL;
-    if (a.kind == DECK_MAP) v = set_map(&j);
-    else if (a.kind == DECK_TILES ? set_tiles(&j) : a.kind == DECK_SPRITES || a.kind == DECK_DOLL ? set_moves(&j) : sides(&j)) v = put_out(&j);
+    if (a.kind == DECK_MAP ? set_map(&j) : a.kind == DECK_TILES ? set_tiles(&j) : a.kind == DECK_SPRITES || a.kind == DECK_DOLL ? set_moves(&j) : sides(&j)) v = put_out(&j);
     if (!v) return j.no;
     if (stuff_doc_get(v, "error")) return v;
     listed(&j, v, "notes", &j.notes, 8, false);

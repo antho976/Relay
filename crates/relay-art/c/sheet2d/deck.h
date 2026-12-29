@@ -42,7 +42,7 @@ typedef struct {
     float fps, cell;                 // cell: a tile's side in metres
     bool mirror, blend;
     DeckBlends blends;      // grounds that go over into each other; empty with `blend`: each with the next
-    MaybeF metre, cut;               // pixels a metre has; how high up a map is cut
+    MaybeF metre;                    // pixels a metre has
     DeckOnes ones;                   // one for each of `of`
 } DeckAsk;
 /// `v`: all of an ask, its `set` in it. `rest`: what is left of it for c/ask. False: what is wrong was told to `s`.
@@ -113,6 +113,7 @@ typedef struct {
     DeckNames grounds;               // of tiles, by their numbers less 1
     V3s tones;                       // the mean colour of each
     Doc *more;                       // put into meta; or NULL
+    Doc *marks;                      // of a map, what is where in it; or NULL
 } DeckTold;
 /// As TexturePacker's "JSON hash" has it, which Phaser, Pixi, Unity's importers and Unreal's Paper2D read.
 Bytes deck_json(Mem *m, const DeckTold *t);
