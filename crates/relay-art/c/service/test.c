@@ -366,7 +366,9 @@ static void listed(int many) {
         mem_most();
         adopting(v, &m, root, ASKS[k], k ? "no clip named none" : NULL);
         const size_t most = mem_most() >> 20;
-        printf("%s: %zu MB\n", OF[k], most);
+        // The number is of the machine and the moment: check.sh wants the same words of gcc and clang.
+        if (getenv("SAY_MB")) printf("%s: %zu MB\n", OF[k], most);
+        else if (most <= 300) printf("%s: read in at most 300 MB\n", OF[k]);
         if (most > 300) SAY("%zu kB of a file took %zu MB\n", out.n >> 10, most);
     }
     service_close(v);
