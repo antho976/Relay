@@ -359,3 +359,8 @@ solid.ball(1).on(at=(0, 0, 3), way=(0, 1, -1)).at
 tex.stamp((0, 0, 0), .1, dir=solid.ball(1).on((0, 0, 3)).out)
 a.done(collide=None)
 [sin(0), cos(0), sqrt(4), radians(180), atan2(1, 1), pow(2, 3), tau]
+world.terrain(200, 8, "hills", roads=[(-90, 0), (90, 20)])
+world.terrain(200, 8, "hills", res=257, streams=[[(-90, 0), (90, 0)]], roads=[{"at": [(0, -90), (0, 90)], "kind": "street", "width": 8, "walk": 2.5, "bridge": "beam", "plots": 12, "seed": 4}, {"at": [(-90, 60), (0, 60)], "kind": "track", "find": True}, {"at": [(20, 30), (60, 30)], "kind": "wall", "high": 1.5}, {"at": (60, -50), "kind": "square", "size": (30, 24), "turn": 20, "style": "round"}])
+world.roads(land=world.terrain(200, 8, "hills", roads=[{"at": [(-90, 0), (90, 20)], "kind": "rail"}, {"at": [(0, -90), (0, 90)], "kind": "asphalt", "bridge": "none"}]), seed=2)
+world.roads(world.terrain(300, 8, "hills", res=513, roads={"at": (0, 0), "kind": "town", "size": 150, "style": "grid"}))
+world.sign("MILL|HARBOUR 3", post=2.7)

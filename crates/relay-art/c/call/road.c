@@ -44,6 +44,7 @@ static RRoad one_road(Star *s, Val v, const char *what, double step, bool water)
     if (BAD) return o;
     if (!is[0]) { star_fail(s, "%s is a list, each of it {\"at\": [(x, y), (x, y), ..], \"kind\": \"asphalt\"}, or {\"at\": (x, y), \"kind\": \"town\", \"size\": 120}", what); return o; }
     if (is[1]) o.kind = word(s, given_[1], what, "kind", all, many);
+    if (BAD) return o;                                              // places() asks of each what it is, and forgives what went wrong
     o.at = places(s, given_[0], what);
     if (BAD) return o;
     const bool town = recipe_is(o.kind, "town"), square_ = recipe_is(o.kind, "square"), place_ = town || square_; const uint32_t at = town ? ROAD_STREET : road_kind(o.kind); const RoadKind *k = &SPOT(road_kinds, at); const bool line = !town && road_line(at);
