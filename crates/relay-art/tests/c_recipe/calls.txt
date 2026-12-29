@@ -359,3 +359,7 @@ solid.ball(1).on(at=(0, 0, 3), way=(0, 1, -1)).at
 tex.stamp((0, 0, 0), .1, dir=solid.ball(1).on((0, 0, 3)).out)
 a.done(collide=None)
 [sin(0), cos(0), sqrt(4), radians(180), atan2(1, 1), pow(2, 3), tau]
+room.things("worn", "web", age=.8, fill=.3)
+room.things("worn", kind="cobweb", size=(.9, .8, .7))
+room.wall("worn", "window", of="papered", color="#6d2f2a", age=.7)
+room.kitchen("worn", units=["fridge"], open=.8, fill=.9, age=1)

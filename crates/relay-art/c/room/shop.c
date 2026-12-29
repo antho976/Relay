@@ -232,6 +232,7 @@ void joiner_taper(Shop *s, const char *mat, D3s pts, Curve r, size_t seg) {
 }
 void joiner_hoop(Shop *s, const char *mat, D3s pts, double r, size_t seg) {
     Mem *m = s->w.m; Frames f = curve_frames(m, pts, true, NULL); Bars at = {0}; Reals rs = {0}; Floats us = {0};
+    if (!f.n) return;                                                           // a ring of no size, as of a lamp that is too narrow for one
     seg = shop_seg(s, seg);
     Sheet h = cloths_new(s, mat);
     for (size_t i = 0; i < f.n; i++) { PUSH(m, at, (Bar){f.p[i].at, f.p[i].x, f.p[i].y}); PUSH(m, rs, r); PUSH(m, us, (float)f.p[i].run); }

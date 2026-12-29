@@ -44,7 +44,7 @@ static const Usual USUAL[] = {
     {"bed", "double", "medieval", {1.70, 2.12, 1.35}}, {"bed", "double", NULL, {1.72, 2.12, 1.00}}, {"bed", "bunk", NULL, {1.00, 2.06, 1.85}}, {"bed", "pallet", NULL, {0.95, 1.95, 0.34}}, {"bed", NULL, "medieval", {1.05, 2.06, 1.10}}, {"bed", NULL, NULL, {1.00, 2.08, 0.95}},
     {"things", "curtain", NULL, {2.30, 0.16, 2.50}}, {"things", "banner", NULL, {0.80, 0.08, 1.70}}, {"things", "supper", NULL, {0.80, 0.50, 0.30}}, {"things", "papers", NULL, {0.70, 0.45, 0.12}}, {"things", "glassware", NULL, {0.80, 0.40, 0.34}}, {"things", "bottles", NULL, {0.90, 0.20, 0.32}},
     {"things", "barrel", NULL, {0.62, 0.62, 0.86}}, {"things", "bucket", NULL, {0.31, 0.31, 0.30}}, {"things", "plant", NULL, {0.50, 0.50, 0.95}}, {"things", "picture", NULL, {0.90, 0.04, 0.65}}, {"things", "chains", NULL, {0.90, 0.10, 1.00}}, {"things", "tank", NULL, {0.90, 0.90, 2.30}},
-    {"things", "monitor", NULL, {0.80, 0.50, 0.50}}, {"things", NULL, NULL, {1.60, 1.60, 0.05}},
+    {"things", "monitor", NULL, {0.80, 0.50, 0.50}}, {"things", "web", NULL, {0.90, 0.10, 0.90}}, {"things", "cobweb", NULL, {0.70, 0.70, 0.60}}, {"things", NULL, NULL, {1.60, 1.60, 0.05}},
     {"wall", NULL, NULL, {2., 0.24, 3.}}, {"floor", NULL, NULL, {2., 0.24, 3.}}, {"ceiling", NULL, NULL, {2., 0.24, 3.}}, {"door", NULL, NULL, {2., 0.24, 3.}}, {"window", NULL, NULL, {2., 0.24, 3.}}, {"corner", NULL, NULL, {2., 0.24, 3.}},
     {NULL, "floor", NULL, {0.46, 0.46, 1.58}}, {NULL, "ceiling", "medieval", {0.90, 0.90, 1.00}}, {NULL, "ceiling", "scifi", {1.20, 0.30, 0.14}}, {NULL, "ceiling", NULL, {0.46, 0.46, 0.90}}, {NULL, "wall", "medieval", {0.16, 0.24, 0.62}}, {NULL, "wall", NULL, {0.16, 0.20, 0.34}},
     {NULL, "candle", NULL, {0.30, 0.12, 0.42}}, {NULL, "lantern", NULL, {0.18, 0.18, 0.36}}, {NULL, NULL, "medieval", {0.15, 0.15, 0.22}}, {NULL, NULL, NULL, {0.32, 0.32, 0.50}}};
@@ -111,7 +111,7 @@ CALL(room_kitchen) {
 }
 
 // ---- walls, floors and what fills them
-static const char *const MADE[] = {"timber", "stone", "plaster", "panelled", "brick", "tile", "panel"}, *const DOORS[] = {"plank", "bars", "flush", "glazed", "slide"}, *const WINDOWS[] = {"leaded", "barred", "casement", "sash", "slit"},
+static const char *const MADE[] = {"timber", "stone", "plaster", "panelled", "brick", "tile", "panel", "papered"}, *const DOORS[] = {"plank", "bars", "flush", "glazed", "slide"}, *const WINDOWS[] = {"leaded", "barred", "casement", "sash", "slit"},
     *const FLOORS[] = {"planks", "flagstone", "tile", "concrete", "deck"}, *const CEILINGS[] = {"beams", "stone", "plaster", "tile", "deck"};
 /// What a piece is made of, or which door or window, in a style.
 static const char *usual_of(const char *what, const char *style) {
@@ -359,6 +359,7 @@ static Set raise(Star *s, Text name, const Piece *p, Finish f) {
         RDone d = {.collide = m ? (RCollide){.is = COLLIDE_BOX} : f.collide, .ao = 0.10, .sharp = 50.};
         if (f.lods) ADD(d.lods, 0.);
         if (!m) one.hulls = bodies(s, &p->piece);
+        if (recipe_is(p->piece.kind, "web") || recipe_is(p->piece.kind, "cobweb")) { one.hulls.n = 0; d.collide = (RCollide){.is = COLLIDE_NO}; }
         if (one.hulls.n) d.collide = (RCollide){.is = COLLIDE_BOXES};
         one.done = NEW(RDone, d);
         ADD(*all, one);
@@ -483,7 +484,7 @@ CALL(room_whole) {
 
 static const char *const SEATS[] = {"chair", "armchair", "stool", "bench", "office"}, *const SOFAS[] = {"sofa"}, *const TABLES[] = {"dining", "round", "side", "coffee", "counter"}, *const DESKS[] = {"writing", "work"}, *const SHELVES[] = {"bookcase", "wall", "rack"},
     *const CUPBOARDS[] = {"wardrobe", "cabinet", "drawers", "locker", "chest"}, *const BEDS[] = {"single", "double", "bunk", "pallet"}, *const LAMPS[] = {"table", "floor", "ceiling", "wall", "candle", "lantern"}, *const RUGS[] = {"woven", "plain", "round", "hide"},
-    *const THINGS[] = {"banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"};
+    *const THINGS[] = {"banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw", "web", "cobweb"};
 #define SORT(name, fn, what, usual, kinds) {name, fn, call_OPTIONS, 2, &(const Sort){what, usual, kinds, COUNT(kinds)}, NULL}
 const Native call_ROOMS[] = {SORT("chair", room_piece, "seat", "chair", SEATS), SORT("sofa", room_piece, "seat", "sofa", SOFAS), SORT("table", room_piece, "table", "dining", TABLES), SORT("desk", room_piece, "desk", "writing", DESKS), SORT("shelf", room_piece, "shelf", "bookcase", SHELVES),
     SORT("cupboard", room_piece, "cupboard", "wardrobe", CUPBOARDS), SORT("bed", room_piece, "bed", "double", BEDS), SORT("lamp", room_piece, "lamp", "table", LAMPS), SORT("rug", room_piece, "rug", "woven", RUGS), SORT("things", room_piece, "things", "supper", THINGS),

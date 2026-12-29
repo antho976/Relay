@@ -36,6 +36,8 @@ bool room_sheen(Text name, RStuff *out) {
     RStuff s = NOTHING;
     s.name = name;
     if (IS(name, "Drape")) { s.through = 0.35; s.two_sided = (RBoolOpt){true, true}; }
+    else if (IS(name, "Paperback")) { s.through = 0.2; s.two_sided = (RBoolOpt){true, true}; }
+    else if (IS(name, "Cobweb")) { s.through = 0.5; s.two_sided = (RBoolOpt){true, true}; }
     else if (IS(name, "Shade")) { s.through = 0.6; s.two_sided = (RBoolOpt){true, true}; }
     else if (IS(name, "Rug") || IS(name, "Hide")) s.sheen = 0.10;
     else if (IS(name, "Blanket") || IS(name, "Accent") || IS(name, "Banner")) s.sheen = 0.35;
@@ -294,6 +296,69 @@ static RLayers blanket(Mem *m, const RoomLooks *l) {
 }
 static RLayers with(Mem *m, RLayers v, RLayer x) { PUSH(m, v, x); return v; }
 
+/// The white inside of a fridge: clean, then stained; when it was left with the food in it, black and green spots that spread out of the corners.
+static RLayers lining(Mem *m, const RoomLooks *l, double a) {
+    uint32_t seed = l->seed;
+    RLayers v = READY("plastic", AGED(0.10, 0.10, 0.05), COLOR(C("#d9d8d0")) ROUGH(0.34));
+    if (a > 0.3) PUT(.color = ONE(d3(0.86, 0.74, 0.50)), .mask = MAYBE(BY(STEPS(PLUS(CLOUD(0.20, 0.65, 501 + seed), BY(CAVITY(0.05), 0.25)), 0.50, 0.85), 0.9 * a)), .multiply = true);
+    if (a > 0.55) {
+        double k = (a - 0.55) / 0.45;
+        RField at = PLUS(PLUS(CLOUD(0.16, 0.70, 502 + seed), BY(CLOUD(0.018, 0.75, 503), 0.35)), BY(CAVITY(0.07), 0.22));
+        PUT(.color = RAMP(CLOUD(0.012, 0.75, 504), C("#141812"), C("#2f3a24"), C("#5f6d48")), .rough = MAYBE(NUM(0.95)), .height = MAYBE(BY(CLOUD(0.005, 0.75, 505), 0.0010)), .mask = MAYBE(BY(STEPS(at, 0.90 - 0.14 * k, 0.99 - 0.14 * k), 0.92)));
+    }
+    return v;
+}
+/// Old web: grey threads across each other that are gone here and there, dust in what is left.
+static RLayers tattered(Mem *m, double a, uint32_t seed) {
+    RLayers v = {0};
+#define STRANDS_(x, y, z, s) NOISE(FBM, 0.0045, (s) + seed, LONG(x, y, z), p_.warp = 0.5, p_.rough = 0.6)
+    RField all = MOST(MOST(STRANDS_(12., 12., 1., 521), STRANDS_(12., 1., 9., 522)), STRANDS_(1., 12., 9., 523)), dust = CLOUD(0.05, 0.7, 524 + seed), hole = CLOUD(0.11, 0.62, 525 + seed);
+    PUT(.color = RAMP(dust, C("#8a8374"), C("#b3ac9b"), C("#d8d3c6")), .rough = MAYBE(NUM(0.95)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(all, 0.0004)),
+        .alpha = MAYBE(STEPS(PLUS(PLUS(all, BY(hole, 0.5)), BY(dust, 0.05 + 0.12 * a)), 1.01, 1.04)));
+    return v;
+}
+/// Printed paper in lengths of half a metre: medallions, each row between those of the last, a stripe between them. Its joins go dark, water
+/// stains it, it wears through and comes off.
+static RLayers papered(Mem *m, const RoomLooks *l, double a) {
+    static const char *const OF[][2] = {{"medieval", "#6d2f2a"}, {"worn", "#7f8a72"}, {"modern", "#c3b9a4"}, {"scifi", "#8f9aa0"}};
+    D3 c = C("#7f8a72"); uint32_t seed = l->seed; RLayers v = {0};
+    for (size_t i = 0; i < 4; i++) if (IS(l->style, OF[i][0])) c = C(OF[i][1]);
+    if (l->color.is) c = l->color.v;
+    RField x = AXIS(0), z = AXIS(2), nap = CLOUD(0.003, 0.6, 541);
+#define PEAK_(f, by, off) WAVES(PLUS(f, NUM(off)), by)
+#define FLOWER_(ox, oz) TIMES(PEAK_(x, 0.265, ox), PEAK_(z, 0.38, oz))
+    RField one = MOST(FLOWER_(0., 0.), FLOWER_(0.1325, 0.19)), petal = MOST(TIMES(PEAK_(x, 0.0884, 0.), PEAK_(z, 0.095, 0.)), TIMES(PEAK_(x, 0.0884, 0.0442), PEAK_(z, 0.095, 0.0475)));
+    RField shape = PLUS(one, OFF(petal, 0.45));
+    PUT(.color = ONE(c), .rough = MAYBE(PLUS(BY(nap, 0.12), NUM(0.74))), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(nap, 0.00006)));
+    PUT(.color = ONE(DIM(c, 0.80)), .mask = MAYBE(BY(STEPS(PEAK_(x, 0.1325, 0.06625), 0.93, 0.95), 0.8)));
+    PUT(.color = ONE(LIT(c, 1.32)), .rough = MAYBE(NUM(0.52)), .height = MAYBE(NUM(0.00008)), .mask = MAYBE(BY(STEPS(shape, 0.56, 0.575), 0.9)));
+    PUT(.color = ONE(DIM(c, 0.62)), .rough = MAYBE(NUM(0.6)), .mask = MAYBE(BY(CURVE(shape, P(0.70, 0.), P(0.715, 1.), P(0.80, 1.), P(0.815, 0.)), 0.85)));
+    // Joins, and the brown that time gives it.
+    PUT(.color = ONE(d3(0.62, 0.55, 0.45)), .mask = MAYBE(BY(STEPS(PEAK_(x, 0.53, 0.), 0.9994, 0.9999), 0.25 + 0.6 * a)), .multiply = true);
+    if (a > 0.05) PUT(.color = RAMP(CLOUD(0.7, 0.6, 542 + seed), D(1., 0.97, 0.9), D(0.86, 0.76, 0.58)), .mask = MAYBE(NUM(least(0.2 + a, 1.))), .multiply = true);
+    if (a > 0.25) {
+        RField run = TIMES(STEPS(NOISE(FBM, 0.13, 543 + seed, LONG(1., 1., 8.), p_.rough = 0.6), 0.46, 0.70), STEPS(CLOUD(0.9, 0.5, 544 + seed), 0.42, 0.62)), ring = CLOUD(0.55, 0.55, 545 + seed);
+        PUT(.color = ONE(d3(0.58, 0.44, 0.27)), .mask = MAYBE(BY(run, 0.75 * a)), .multiply = true);
+        PUT(.color = ONE(d3(0.52, 0.39, 0.24)), .mask = MAYBE(BY(CURVE(ring, P(0.60, 0.), P(0.625, 1.), P(0.64, 0.25), P(0.9, 0.35)), 0.8 * a)), .multiply = true);
+    }
+    if (a > 0.35) {
+        // Worn through and torn off: first the white of the paper, then the wall.
+        RField torn = PLUS(PLUS(CLOUD(0.34, 0.60, 546 + seed), BY(CLOUD(0.035, 0.7, 547), 0.16)), BY(STEPS(PEAK_(x, 0.53, 0.), 0.97, 1.), 0.07)); const double cut = 0.90 - 0.17 * (a - 0.35);
+        PUT(.color = ONE(C("#b9ab8c")), .rough = MAYBE(NUM(0.9)), .mask = MAYBE(STEPS(torn, cut - 0.016, cut - 0.013)));
+        PUT(.color = RAMP(CLOUD(0.06, 0.7, 548), C("#7c7362"), C("#968c78"), C("#a79d88")), .rough = MAYBE(NUM(0.95)), .height = MAYBE(PLUS(BY(CLOUD(0.012, 0.7, 549), 0.0008), NUM(-0.0010))), .mask = MAYBE(STEPS(torn, cut, cut + 0.003)));
+    }
+    if (a > 0.6) {
+        RField damp_ = PLUS(BY(STEPS(z, 0.9, 0.), 0.16), BY(STEPS(z, 2.2, 3.), 0.12)), at = PLUS(PLUS(CLOUD(0.20, 0.72, 551 + seed), BY(CLOUD(0.014, 0.75, 552), 0.30)), damp_);
+        PUT(.color = RAMP(CLOUD(0.010, 0.75, 553), C("#12150f"), C("#262d1d"), C("#4b553a")), .rough = MAYBE(NUM(0.95)), .mask = MAYBE(BY(STEPS(at, 0.93 - 0.14 * (a - 0.6), 1.04 - 0.14 * (a - 0.6)), 0.85)));
+    }
+    return v;
+}
+/// What the food turned to: grey fur with green in it and black where it is wet.
+static RLayers rotten(Mem *m, uint32_t seed) {
+    RLayers v = {0}; RField fur = CLOUD(0.0035, 0.8, 511), at = CLOUD(0.030, 0.65, 512 + seed);
+    PUT(.color = RAMP(at, C("#16120c"), C("#3a3220"), C("#4e5c3a"), C("#8f9a86"), C("#c2c4b4")), .rough = MAYBE(PLUS(BY(STEPS(at, 0.35, 0.5), 0.6), NUM(0.35))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(fur, 0.0012), BY(at, 0.004))));
+    return v;
+}
 /// None: no list at all, for what nothing paints.
 static bool coats_of(Mem *m, Text n, const RoomLooks *l, RLayers *out) {
     Text st = l->style; double a = within(l->age, 0., 1.); bool old = IS(st, "medieval"), modern = IS(st, "modern"), worn = IS(st, "worn"), scifi = IS(st, "scifi");
@@ -315,6 +380,14 @@ static bool coats_of(Mem *m, Text n, const RoomLooks *l, RLayers *out) {
     NAMED("Panel", READY("paint", AGED(0.12, 0.08, 0.02), TINT("#b9bdc0") UNDER("steel") ROUGH(0.40)))
     NAMED("Tin", READY("paint", AGED(0.55, 0.45, 0.45), TINT("#5c6f62") UNDER("steel") ROUGH(0.46) RUST(0.35)))
     NAMED("Enamel", READY("paint", AGED(0.30, 0., 0.10), COLOR(C("#d8d2c2")) UNDER("iron") ROUGH(0.22) RUST(0.35)))
+    NAMED("Silk", READY("cloth", AGED(0., 0., 0.), COLOR(C(a > 0.5 ? "#a39d90" : "#d6d6d2")) ROUGH(0.55)))
+    NAMED("Spider", READY("leather", AGED(0., 0., 0.), COLOR(C("#1a1310")) ROUGH(0.42) k.scale = 0.1;))
+    NAMED("Cobweb", tattered(m, a, l->seed))
+    NAMED("Wallpaper", papered(m, l, a))
+    NAMED("Bare", READY("plaster", AGED(0.3, 0.5, 0.4), COLOR(C("#a0957f")) ROUGH(0.95)))
+    NAMED("Paperback", READY("cloth", AGED(0.05, 0.4, 0.35), COLOR(C("#b5a582")) ROUGH(0.92) k.scale = 0.3;))
+    NAMED("Liner", lining(m, l, a))
+    NAMED("Rot", rotten(m, l->seed))
     NAMED("Dark", READY("plastic", AGED(0.22, 0.20, 0.05), COLOR(C("#1b1d20")) ROUGH(0.48)))
     NAMED("Gloss", READY("plastic", AGED(0., 0.05, 0.), COLOR(C("#0d0e10")) ROUGH(0.07)))
     NAMED("Rubber", READY("rubber", AGED(0.3, 0.3, 0.1),))

@@ -30,6 +30,7 @@ D3 trinket_usual(Text kind);
 void trinket_pot(Shop *s, const char *mat, D3 p, D2s out, double wall, size_t seg);
 void trinket_loaf(Shop *s, D3 p, double a, double r, double yaw);
 void trinket_dress(Shop *s, Text style, size_t k, double w, double z);
+void web_hang(Shop *s, const RRoomPiece *p);
 void trinket_things(Shop *s, const RRoomPiece *p);
 // ---- light.c
 D3 lit_usual(Text kind, Text style);
