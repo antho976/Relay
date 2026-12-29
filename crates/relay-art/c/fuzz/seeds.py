@@ -157,7 +157,7 @@ elif of == "probe":
         j = json.loads(b[20:20 + long])
         j["buffers"] = [{"byteLength": len(b) - 28 - long, "uri": "data:application/octet-stream;base64," + base64.b64encode(b[28 + long:]).decode()}]
         put(json.dumps(j).encode())
-    dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/probe/{p}.c")).decode() for p in ("read", "pack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+    dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/probe/{p}.c")).decode() for p in ("read", "pack", "plain", "gloss", "unpack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of == "exr":
     for p in files("tests/exr/*.exr"):
         put(read(p))
