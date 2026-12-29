@@ -158,7 +158,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[1], "acts")) {
         for (int i = 0; i < INSECT_KINDS; i++) { mem_open(m); const InsectKind *k = &insect_KINDS[i]; RInsect r = insect_usual(k); r.tris = 4000; r.hair = 0.; const InsectBuilt *b = insect_built(m, &r); made++; for (int a = 0; a < INSECT_ACTS; a++) act(m, &r, b, k->name, insect_ACTS[a].name); mem_close(m); }
         // What it cannot is said, and no more than that.
-        const char *kind = "words", *what = "acts"; if (insect_act("nothing") || !insect_act("scuttle") || strcmp(insect_act("bite"), "strike") || insect_kind("lobster") || !insect_kind("grasshopper")) SAY("one is not what it means"); borne(m);
+        const char *kind = "words", *what = "acts"; if (insect_act("nothing") || !insect_act("scuttle") || strcmp(insect_act("bite"), "strike") || insect_kind("lobster") || !insect_kind("grasshopper")) SAY("one is not what it means"); mem_open(m); borne(m); mem_close(m);
     } else if (!strcmp(argv[1], "bad")) {
         uint32_t s = 5;
         for (int i = 0; i < n; i++) {
