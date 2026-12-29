@@ -1,0 +1,7 @@
+cobbles = tex.tile("T_Cobbles", tex.like("cobbles"), size=512, metres=2)
+a = Asset("SM_Yard")
+a.add(solid.box((4, 4, .2), at=(0, 0, -.1)), "Cobbles")
+a.done()
+b = Asset("SM_Vase")
+b.add(solid.lathe([(0, 0), (.1, 0), (.12, .1), (.05, .3), (.06, .32), (.05, .32), (.04, .29), (.1, .1), (0, .02)], seg=24), "Clay")
+b.done(shatter=shatter(5))

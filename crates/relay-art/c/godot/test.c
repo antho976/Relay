@@ -1,6 +1,8 @@
 // What an export for Godot has beside its models, by itself, for the tools that find memory errors (check.sh).
 //   test kit <recipe> <n>     n exports of what a recipe makes into a folder whose files are spoilt at random between them
+//   test told <recipe> 1      what is told of a model that moves, and of one whose pictures have to be called otherwise
 // run: kit ../tests/whole/small.star 60
+// run: told ../tests/whole/small.star 1
 #include "built/built.h"
 #include "godot/godot.h"
 #include <dirent.h>
@@ -32,8 +34,40 @@ static void spoil(const char *dir, uint32_t *s, bool all) {
     closedir(d);
     mem_close(&m);
 }
+static bool says(const Bytes *b, const char *what) { return memmem(b->p, b->n, what, strlen(what)) != NULL; }
+static const Bytes *file(const GodotFiles *l, const char *name) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, name)) return &l->p[i].b; SAY("no %s\n", name); }
+/// A model that moves is imported with every key of its clips, also where Godot had it before; one that stands still as ever. And pictures under another
+/// name are named so by all that wears them.
+static void told(Mem *m, const char *dir, const BuiltOnes *ones) {
+    static const char HAD[] = "[remap]\n\nimporter=\"scene\"\n\n[params]\n\nanimation/fps=30\nmeshes/light_baking=1\nimport_script/path=\"\"\n_subresources={}\n", OFF[] = "\"optimizer/enabled\": false";
+    const Built *x = NULL;
+    for (size_t i = 0; i < ones->n && !x; i++) if (ones->p[i].built->painted) x = ones->p[i].built;
+    if (!x) SAY("nothing is painted\n");
+    put(in(m, dir, "SK_Had.glb.import"), HAD, sizeof HAD - 1);
+    GodotKit *k = godot_kit(m, dir, "small.star");
+    GodotFiles out = {0}, write = {0};
+    Words gone = {0};
+    const GodotBody moves = {.said = jot_object(m), .fps = 60.};
+    GodotModel g = {.name = "SM_Still", .glb = &x->glb, .maps = &x->maps};
+    godot_model(k, &g, &out);
+    g.name = "SK_New"; g.body = &moves; g.front = "SK_";
+    godot_model(k, &g, &out);
+    g.name = "SK_Had";
+    godot_model(k, &g, &out);
+    godot_done(k, true, &write, &gone);
+    if (says(file(&write, "SM_Still.glb.import"), OFF)) SAY("a thing that stands is told of clips\n");
+    for (int i = 0; i < 2; i++) {
+        const Bytes *b = file(&write, i ? "SK_Had.glb.import" : "SK_New.glb.import");
+        if (!says(b, OFF) || says(b, "_subresources={}") || !says(b, "animation/fps=60") || !says(b, "relay_art_import.gd")) SAY("%.*s\n", (int)b->n, (const char *)b->p);
+    }
+    if (says(file(&out, "SM_Still.glb"), "T_SK_") || !says(file(&out, "SK_New.glb"), "\"uri\":\"T_SK_")) SAY("a picture has another's name\n");
+    size_t worn = 0;
+    for (size_t i = 0; i < write.n; i++) worn += jot_ends(jot_t(write.p[i].name), ".tres") && says(&write.p[i].b, "path=\"T_SK_");
+    if (!worn) SAY("no material wears it\n");
+    unlink(in(m, dir, "SK_Had.glb.import"));
+}
 int main(int argc, char **argv) {
-    if (argc != 4 || strcmp(argv[1], "kit")) return 2;
+    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told"))) return 2;
     char dir[] = "/tmp/art-godot-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     Mem m;
@@ -50,6 +84,14 @@ int main(int argc, char **argv) {
     PUSH(&m, b, 0);
     b.n--;
     if (!built_read(t, &m, "small.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
+    if (!strcmp(argv[1], "told")) {
+        told(&m, dir, &ones);
+        make_close(t);
+        mem_close(&m);
+        if (rmdir(dir)) SAY("the folder is not empty\n");
+        printf("told as it is meant\n");
+        return 0;
+    }
     const int many = atoi(argv[3]);
     for (int i = 0; i < many; i++) {
         Mem own;

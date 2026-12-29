@@ -1,0 +1,206 @@
+diff --git a/crates/relay-art/c/call/figure.c b/crates/relay-art/c/call/figure.c
+index c55edc7d..da57affd 100644
+--- a/crates/relay-art/c/call/figure.c
++++ b/crates/relay-art/c/call/figure.c
+@@ -380,6 +380,8 @@ METHOD(do_face, "face", FACE, 1,
+         bool human = among_words(name, mien_SHAPES, COUNT(mien_SHAPES)); bool beast = among_words(name, beast_SHAPES, BEAST_SHAPES); bool animal = !f->human && f->beast;
+         if (!f->human && !f->beast && (human || beast)) STOP("face() %q with no pulls is for a human() or a beast() body; give pulls: [(place, reach, (x, y, z)), ..]", name);
+         if (!(animal ? beast : human)) STOP("face() %q is no ready shape of a %s() face (%t); your own needs pulls: [(place, reach, (x, y, z)), ..]", name, animal ? "beast" : "human", animal ? call_listed(s, beast_SHAPES, BEAST_SHAPES) : call_listed(s, mien_SHAPES, COUNT(mien_SHAPES)));
++        // Once each: eyes() has given it all of them, and two shapes of one name are one too many for any engine.
++        for (size_t i = 0; i < (animal ? f->beast->shapes.n : f->human->shapes.n); i++) { Text is = animal ? AT(f->beast->shapes, i) : AT(f->human->shapes, i); if (is.n == name.n && !memcmp(is.p, name.p, name.n)) return self; }
+         if (animal) ADD(f->beast->shapes, name); else ADD(f->human->shapes, name);
+         return self;
+     }
+diff --git a/crates/relay-art/c/call/test.c b/crates/relay-art/c/call/test.c
+index 414b607d..03e11ce9 100644
+--- a/crates/relay-art/c/call/test.c
++++ b/crates/relay-art/c/call/test.c
+@@ -127,6 +127,13 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
+     mem_close(&m);
+     return size;
+ }
++/// How many shapes a face is described with, whatever was asked for twice.
++static size_t faces(const char *text) {
++    Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
++    if (!call_run(&m, &rules, text, strlen(text), &HELP, &said, &wrong)) give_up("a face was refused");
++    const RFigureRecipe *f = &said.recipe.figures.p[0]; const size_t n = f->beast ? f->beast->shapes.n : f->human->shapes.n;
++    mem_close(&m); return n;
++}
+ /// The bodies a line speaks of, by its first letter.
+ static const char *before(Line l) {
+     char c = l.n > 1 && l.p[1] == '.' ? l.p[0] : 0; bool on = l.n > 11 && (!strncmp(l.p, "tex.body(h", 10) || !strncmp(l.p, "tex.body(on=h", 13)), beast = l.n > 11 && !strncmp(l.p, "tex.body(b", 10);
+@@ -179,6 +186,7 @@ int main(int n, char **a) {
+         every(&all, &good, &bytes);
+         // With nobody to ask, what asks says that it cannot.
+         for (size_t i = 0; i < all.n; i++) { static const CallHelp NONE; char *room = malloc(ROOM); if (!room) return 1; int k = snprintf(room, ROOM, "%s%skeep(%.*s)\n", BEFORE, before(all.line[i]), (int)all.line[i].n, all.line[i].p); run(room, (size_t)k < ROOM ? (size_t)k : ROOM - 1, false, &NONE); free(room); }
++        if (faces("f = Figure(\"SK_F\").human()\nf.eyes()\nf.face(\"smile\")\n") != 13 || faces("f = Figure(\"SK_F\").human()\nf.face(\"smile\").face(\"smile\").face(\"blink\")\n") != 2 || faces("f = Figure(\"SK_F\").beast(\"wolf\")\nf.eyes()\nf.face(\"snarl\")\n") != 7) { printf("a face has a shape twice\n"); return 1; }
+         printf("%zu recipes, %zu ran, %zu bytes said\n", all.n, good, bytes);
+     } else {
+         char *room = malloc(ROOM), *text = malloc(ROOM);
+diff --git a/crates/relay-art/c/groom/pelt.c b/crates/relay-art/c/groom/pelt.c
+index 3d93c838..18290fdc 100644
+--- a/crates/relay-art/c/groom/pelt.c
++++ b/crates/relay-art/c/groom/pelt.c
+@@ -222,7 +222,12 @@ static void solved(Mem *m, const Entries *e, const Ids *from, const float *want,
+             for (size_t k = 0; k < many; k++) s += p[row[k].col] * row[k].by;
+             q[i] = s;
+         }
+-        const float by = (float)(was / most(sum_of(p, q, n), 1e-30));
++        // Where next to nothing is wanted only the number added to all is left of p, which the table takes to nothing: along it there is no end, and then no number.
++        const double much = sum_of(p, q, n);
++        double all = 0.;
++        for (size_t i = 0; i < n; i++) all += (double)p[i] * (double)p[i] * (double)own[i];
++        if (!(much > 1e-7 * all)) break;
++        const float by = (float)(was / most(much, 1e-30));
+         for (size_t i = 0; i < n; i++) { x[i] += by * p[i]; r[i] -= by * q[i]; z[i] = r[i] / own[i]; }
+         const double now = sum_of(r, z, n);
+         const float on = (float)(now / was);
+@@ -496,6 +501,11 @@ static void layered(Mem *m, const Groom *g, const Figure *f, const Bvh *bare, do
+         for (int k = 0; k < 3; k++) AT(up, v[k]) = add(AT(up, v[k]), n);
+     }
+     for (size_t v = 0; v < up.n; v++) AT(up, v) = unit(AT(up, v));
++    // Where the skin of fewer triangles is folded onto itself its ways come to nothing: there the way of one of them.
++    for (size_t t = 0; t < faces_of(&s.mesh); t++) for (int k = 0; k < 3; k++) {
++        V3 *is = &AT(up, AT(s.mesh.corners, t * 3 + (size_t)k));
++        if (!(dot(*is, *is) > .25f)) *is = unit(face_way(&s.mesh, t));
++    }
+     SIZED(&own, places, g->roots.n);
+     for (size_t i = 0; i < g->roots.n; i++) AT(places, i) = AT(g->roots, i).at;
+     const GroomCells boxes = groom_cells(&own, places.p, places.n, 1.3f * g->cm);
+diff --git a/crates/relay-art/c/service/export.c b/crates/relay-art/c/service/export.c
+index ea637b12..840211f4 100644
+--- a/crates/relay-art/c/service/export.c
++++ b/crates/relay-art/c/service/export.c
+@@ -160,12 +160,21 @@ static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree
+ static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
+ typedef struct { const char *stem; const Maps *of; } Pictured;
+ LIST(Pictured, Pictureds);
+-static void pictures_of(Mem *m, const Maps *x, bool godot, Pictureds *out) {
++static void pictures_of(Mem *m, const Maps *x, bool godot, const char *front, Pictureds *out) {
+     for (size_t i = 0; i <= x->others.n; i++) {
+         const Maps *o = i ? &x->others.p[i - 1] : x;
+-        if (godot || o->out != OUT_GLB) PUSH(m, *out, (Pictured){jot_fmt(m, "T_%s", sheet_bare(o->material)), o});
++        if (godot || o->out != OUT_GLB) PUSH(m, *out, (Pictured){jot_fmt(m, "T_%s%s", front, sheet_bare(o->material)), o});
+     }
+ }
++/// SM_Pistol and SK_Pistol are both painted with M_Pistol. Within a .glb they do not meet; for Godot the pictures lie side by side, and the figure's say whose they are,
++/// also when it goes out alone.
++static const char *front_of(const RRecipe *r, const char *figure, bool godot) {
++    for (size_t i = 0; godot && !strncmp(figure, "SK_", 3) && i < r->assets.n; i++) {
++        const RAssetRecipe *a = &r->assets.p[i];
++        if (a->name.n == strlen(figure) && !memcmp(a->name.p, "SM_", 3) && !memcmp(a->name.p + 3, figure + 3, a->name.n - 3) && a->texture) return "SK_";
++    }
++    return "";
++}
+ static bool same_files(const Maps *a, const Maps *b) {
+     bool same = a->files.n == b->files.n;
+     for (size_t i = 0; same && i < a->files.n; i++) { const Pic *x = &a->files.p[i], *y = &b->files.p[i]; same = x->is == y->is && x->png.n == y->png.n && !memcmp(x->png.p, y->png.p, x->png.n); }
+@@ -359,7 +368,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
+             for (size_t k = 0; k < r->figures.n; k++) for (size_t q = 0; recipe_is(r->figures.p[k].name, b->name) && q < r->figures.p[k].bones.n; q++) if (r->figures.p[k].bones.p[q].socket) PUSH(m, sockets, jot_word_of(m, r->figures.p[k].bones.p[q].name));
+             sockets = service_there(m, b->all.is, &sockets);
+             const GodotBody body = godot_body(m, b->all.is, &sockets);
+-            jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = &files.p[0].b, .far = far, .maps = b->maps, .body = &body}, &out_));
++            jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = &files.p[0].b, .far = far, .maps = b->maps, .body = &body, .front = front_of(r, b->name, true)}, &out_));
+             for (size_t k = 0; k < out_.n; k++) if (!stage(s, out_.p[k].name, out_.p[k].b.p, out_.p[k].b.n)) return false;
+             continue;
+         }
+@@ -369,8 +378,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
+     }
+     // Pictures that go beside their models, and those that repeat. In Godot a model's sparser versions and its pieces wear them too, so there they
+     // are all files.
+-    for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted) pictures_of(m, &out->p[i].built->maps, x->godot, &pictures);
+-    for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, x->godot, &pictures);
++    for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted) pictures_of(m, &out->p[i].built->maps, x->godot, "", &pictures);
++    for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, x->godot, front_of(r, x->bodies.p[i].name, x->godot), &pictures);
+     for (size_t i = 0; i < tiles.n; i++) PUSH(m, pictures, tiles.p[i]);
+     Besides by = {.m = m, .of = &pictures, .godot = x->godot, .threads = a->tool->threads};
+     SIZED(m, by.out, pictures.n);
+diff --git a/crates/relay-art/c/stuff/dress.c b/crates/relay-art/c/stuff/dress.c
+index 3446f6ac..9bbfd0c6 100644
+--- a/crates/relay-art/c/stuff/dress.c
++++ b/crates/relay-art/c/stuff/dress.c
+@@ -255,11 +255,19 @@ void stuff_uncoloured(Mem *m, Doc *file, Doc *accessors, Doc *views) {
+                 Doc *v = stuff_doc_at(views, view);
+                 if (!of || !v) give_up("a file of ours whose colours are nowhere");
+                 SET(v, "byteStride", stuff_doc_whole(m, 4));
++                // Within a view each value of a point begins at a multiple of four (glTF 2.0, 3.6.2.4): the second two have a view of their own over the same bytes.
++                uint64_t at = 0, long_ = 0;
++                stuff_doc_u64(stuff_doc_get(v, "byteOffset"), &at);
++                stuff_doc_u64(stuff_doc_get(v, "byteLength"), &long_);
++                Doc *second = stuff_doc_copy(m, v);
++                SET(second, "byteOffset", stuff_doc_whole(m, at + 2));
++                SET(second, "byteLength", stuff_doc_whole(m, long_ > 2 ? long_ - 2 : 0));
++                stuff_doc_add(m, views, second);
+                 size_t first = accessors->of.n;
+                 for (int j = 0; j < 2; j++) {
+                     Doc *two = stuff_doc_copy(m, of);
+                     SET(two, "type", stuff_doc_text(m, "VEC2"));
+-                    if (j) SET(two, "byteOffset", stuff_doc_whole(m, from + 2));
++                    if (j) SET(two, "bufferView", stuff_doc_whole(m, views->of.n - 1));
+                     stuff_doc_add(m, accessors, two);
+                 }
+                 PUSH(m, twos, ((Two){color, first}));
+diff --git a/crates/relay-art/c/stuff/test.c b/crates/relay-art/c/stuff/test.c
+index d5d8f2ad..0175f91f 100644
+--- a/crates/relay-art/c/stuff/test.c
++++ b/crates/relay-art/c/stuff/test.c
+@@ -7,6 +7,7 @@
+ // run: all
+ // run: fields 40
+ // run: spoilt 3000
++// run: moved
+ // threads: race 4
+ #include "stuff/said.h"
+ #include "stuff/coats.h"
+@@ -393,6 +394,43 @@ static Bytes a_glb(Mem *m) {
+     bytes_put(m, &out, none, sizeof none);
+     return out;
+ }
++/// The marks of what the wind moves go from one colour into two pairs of UVs: each begins at a multiple of four in its view, and the second reads what stood
++/// two bytes on.
++static int moved(void) {
++    Mem m;
++    mem_open(&m);
++    Bytes glb = a_glb(&m), out = {0};
++    RStuffs of = {0};
++    RStuff one;
++    Json j;
++    JsonWrong w;
++    if (!stuff_like(recipe_words("ivy"), &one)) return 1;
++    one.name = recipe_words("Glass");
++    PUSH(&m, of, one);
++    StuffHelp help = {.guess = guess, .winged = winged};
++    stuff_dressed(&m, glb.p, glb.n, &of, &help, &out);
++    uint32_t n;
++    memcpy(&n, out.p + 12, sizeof n);
++    if (!json_read(&m, out.p + 20, n, &j, &w)) return 1;
++    const Json *a = json_get(json_at(json_get(json_at(json_get(&j, "meshes"), 0), "primitives"), 0), "attributes");
++    uint64_t from[2] = {0, 0};
++    for (int k = 0; k < 2; k++) {
++        uint64_t at = 0, view = 0, off = 0, begins = 0, stride = 0;
++        if (!json_u64(json_get(a, k ? "TEXCOORD_2" : "TEXCOORD_1"), &at)) { printf("no marks\n"); return 1; }
++        const Json *x = json_at(json_get(&j, "accessors"), at);
++        json_u64(json_get(x, "byteOffset"), &off);
++        json_u64(json_get(x, "bufferView"), &view);
++        const Json *v = json_at(json_get(&j, "bufferViews"), view);
++        json_u64(json_get(v, "byteOffset"), &begins);
++        json_u64(json_get(v, "byteStride"), &stride);
++        if (off % 4 || stride % 4) { printf("TEXCOORD_%d begins at %zu in its view\n", k + 1, (size_t)off); return 1; }
++        from[k] = begins + off;
++    }
++    if (from[1] != from[0] + 2) { printf("the second marks are elsewhere\n"); return 1; }
++    mem_close(&m);
++    printf("marks at %zu and %zu\n", (size_t)from[0], (size_t)from[1]);
++    return 0;
++}
+ static int spoil(unsigned n) {
+     Mem m;
+     mem_open(&m);
+@@ -570,6 +608,7 @@ static int cuts(void) {
+ int main(int n, char **arg) {
+     if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || all();
+     if (n > 2 && !strcmp(arg[1], "fields")) return fields((unsigned)atoi(arg[2]));
++    if (n > 1 && !strcmp(arg[1], "moved")) return moved();
+     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoil((unsigned)atoi(arg[2]));
+     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
+     return 2;

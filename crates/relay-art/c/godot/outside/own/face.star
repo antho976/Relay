@@ -1,0 +1,7 @@
+f = Figure("SK_Woman")
+f.human(masc=.2, tris=9000)
+f.texture(tex.body(f), size=512)
+f.eyes(); f.face("smile")
+f.done(lods=[.5])
+c = f.clip("Talk", 2)
+c.say("hello there my friend")

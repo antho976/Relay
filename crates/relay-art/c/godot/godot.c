@@ -283,7 +283,7 @@ static Bytes lighter(Mem *m, Tree *doc, const uint8_t *bin, size_t n, const Ids 
 }
 /// A model's .glb as Godot's importer wants it, which reads names: a hull is a convex collision shape and not a thing to see, and the clips in `loops` go round. Its pictures that
 /// lie beside it (`beside`) are named and not held twice, and `told` is for the script.
-static Bytes file_of(Mem *m, const Bytes *glb, const FigNotes *loops, const Words *beside, Tree *told) {
+static Bytes file_of(Mem *m, const Bytes *glb, const FigNotes *loops, const Words *beside, const char *front, Tree *told) {
     static const char *const OF[] = {"nodes", "meshes"};
     Tree *doc = doc_of(m, glb), *l;
     if (!doc || doc->kind != JSON_OBJECT) return *glb;
@@ -300,7 +300,7 @@ static Bytes file_of(Mem *m, const Bytes *glb, const FigNotes *loops, const Word
     for (size_t i = 0; (l = jot_there(doc, "images")) && l->kind == JSON_LIST && i < l->n; i++) {
         uint64_t view;
         if (!jot_word(jot_get(under(l, i), "name"), &name)) continue;
-        const char *f = jot_fmt(m, "%.*s.png", TREE_T(name));
+        const char *f = *front && jot_starts(name, "T_") ? jot_fmt(m, "T_%s%.*s.png", front, (int)(name.n - 2), name.p + 2) : jot_fmt(m, "%.*s.png", TREE_T(name));
         if (!in(beside, f) || !jot_u64(jot_get(under(l, i), "bufferView"), &view)) continue;
         PUSH(m, gone, (uint32_t)view);
         Tree *is = jot_object(m);
@@ -441,11 +441,13 @@ static void told(GodotKit *k, const char *of, const GodotBody *body) {
     Mem *m = k->m;
     const char *name = jot_fmt(m, "%s.import", of), *text;
     Bytes b;
+#define ALL_KEYS "{\n\"nodes\": {\n\"PATH:AnimationPlayer\": {\n\"optimizer/enabled\": false\n}\n}\n}"
 #define RUNS "import_script/path=\"" IMPORT "\""
     const bool moves = body && body->fps > 0.;
-    // Its root keeps its name, a figure's clips their own frames, and what moves is not lit as a wall.
+    // Its root keeps its name, a figure's clips their own frames, and what moves is not lit as a wall. Clips have only the keys they need already: what Godot
+    // would leave out of them besides, a hundredth of a radian a bone, comes to 8 mm at a foot that stands and 15 at one that falls.
     if (!load(m, beneath(k, name), &b) || utf8_good(b.p, b.n) != b.n) {
-        text = jot_fmt(m, "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n" RUNS "\ngltf/naming_version=2\n%s", moves ? jot_fmt(m, "animation/fps=%s\nmeshes/light_baking=3\n", num(m, body->fps)) : "");
+        text = jot_fmt(m, "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n" RUNS "\ngltf/naming_version=2\n%s", moves ? jot_fmt(m, "animation/fps=%s\nmeshes/light_baking=3\n_subresources=" ALL_KEYS "\n", num(m, body->fps)) : "");
         freshen(k, name, text, strlen(text), false);
         return;
     }
@@ -479,11 +481,11 @@ static void told(GodotKit *k, const char *of, const GodotBody *body) {
     bytes_put(m, &out, in_, strlen(in_));
     bytes_put(m, &out, t.p + from + long_, t.n - from - long_);
     Text now = {(const char *)out.p, out.n};
-    if (moves && at != SIZE_MAX) now = swapped(m, swapped(m, now, "animation/fps=30\n", jot_fmt(m, "animation/fps=%s\n", num(m, body->fps))), "meshes/light_baking=1\n", "meshes/light_baking=3\n");
+    if (moves && at != SIZE_MAX) now = swapped(m, swapped(m, swapped(m, now, "animation/fps=30\n", jot_fmt(m, "animation/fps=%s\n", num(m, body->fps))), "meshes/light_baking=1\n", "meshes/light_baking=3\n"), "_subresources={}\n", "_subresources=" ALL_KEYS "\n");
     freshen(k, name, now.p, now.n, false);
 }
-static void beside_of(Mem *m, const Maps *x, Words *out) {
-    Worn w = worn_of(m, jot_fmt(m, "T_%s", sheet_bare(x->material)), x, 0.);
+static void beside_of(Mem *m, const Maps *x, const char *front, Words *out) {
+    Worn w = worn_of(m, jot_fmt(m, "T_%s%s", front, sheet_bare(x->material)), x, 0.);
     for (size_t i = 0; i < w.n; i++) PUSH(m, *out, w.file[i].name);
 }
 Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
@@ -491,6 +493,7 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     k->models++;
     Tree *wears = jot_object(m), *doc = doc_of(m, of->glb), *said_ = of->body ? jot_copy(m, of->body->said) : jot_object(m), *worn_ = jot_object(m);
     const Tree *all = doc ? jot_get(doc, "materials") : jot_null(m);
+    const char *front = of->front ? of->front : "";
     Text slot, name;
     for (size_t i = 0; all->kind == JSON_LIST && i < all->n; i++) {
         const Tree *x = all->p[i].is;
@@ -501,7 +504,7 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
         const Maps *own = of->maps ? sheet_of(of->maps, s) : NULL;
         Worn w;
         const Worn *worn = NULL;
-        if (own) { w = worn_of(m, jot_fmt(m, "T_%s", sheet_bare(own->material)), own, 0.); worn = &w; }
+        if (own) { w = worn_of(m, jot_fmt(m, "T_%s%s", front, sheet_bare(own->material)), own, 0.); worn = &w; }
         for (size_t t = 0; t < k->tiles.n && !worn; t++) if (!strcmp(k->tiles.p[t].slot, s) || !strcmp(k->tiles.p[t].slot, sheet_bare(s))) worn = &k->tiles.p[t].worn;
         const char *text = material(m, x, worn);
         if (text) jot_set_text(m, wears, slot, jot_words(m, jot_t(put(k, slot, of->name, text, !worn && !said(x)))));
@@ -515,12 +518,12 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     jot_set(m, worn_, "script", jot_words(m, jot_t(mark(m, ours.p, ours.n))));
     for (size_t i = 0; i < worn_->n; i++) jot_set_text(m, said_, worn_->p[i].key, jot_copy(m, worn_->p[i].is));
     Words beside = {0};
-    if (of->maps) { beside_of(m, of->maps, &beside); for (size_t i = 0; i < of->maps->others.n; i++) beside_of(m, &of->maps->others.p[i], &beside); }
+    if (of->maps) { beside_of(m, of->maps, front, &beside); for (size_t i = 0; i < of->maps->others.n; i++) beside_of(m, &of->maps->others.p[i], front, &beside); }
     size_t from = out->n;
     const FigNotes *loops = of->body ? &of->body->loops : NULL;
     // A sparser version of a body has no clips: it is a skin for the same bones, and only wears what it wears.
-    PUSH(m, *out, (GodotFile){jot_fmt(m, "%s.glb", of->name), file_of(m, of->glb, loops, &beside, said_)});
-    for (size_t i = 0; i < of->far.n; i++) PUSH(m, *out, (GodotFile){of->far.p[i].name, file_of(m, &of->far.p[i].b, loops, &beside, jot_copy(m, worn_))});
+    PUSH(m, *out, (GodotFile){jot_fmt(m, "%s.glb", of->name), file_of(m, of->glb, loops, &beside, front, said_)});
+    for (size_t i = 0; i < of->far.n; i++) PUSH(m, *out, (GodotFile){of->far.p[i].name, file_of(m, &of->far.p[i].b, loops, &beside, front, jot_copy(m, worn_))});
     for (size_t i = from; i < out->n; i++) told(k, out->p[i].name, of->body);
     return wears;
 }

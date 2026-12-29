@@ -1,0 +1,5 @@
+a = Asset("SM_Box")
+a.add(solid.box((.4, .3, .2), at=(0, 0, .1)), "Oak")
+a.add(solid.cyl(.05, .1, at=(0, 0, .2)), "Brass")
+a.texture({"Oak": tex.like("oak"), "Brass": tex.like("brass")}, size=512, sets={"Knob": ["Brass"]})
+a.done(lods=[.5, .2], collide="hull")
