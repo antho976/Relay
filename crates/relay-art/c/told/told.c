@@ -26,6 +26,9 @@ static const char sculpt_[] = {
 static const char clay_[] = {
 #embed "clay.txt"
 };
+static const char forms_[] = {
+#embed "forms.txt"
+};
 static const char figures_[] = {
 #embed "figures.txt"
 };
@@ -142,6 +145,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}},
     {"photo", {photo_, sizeof photo_}}, {"photos", {photo_, sizeof photo_}}, {"photograph", {photo_, sizeof photo_}}, {"photographs", {photo_, sizeof photo_}},
     {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},
+    {"forms", {forms_, sizeof forms_}}, {"form", {forms_, sizeof forms_}}, {"anatomy", {forms_, sizeof forms_}}, {"animals", {forms_, sizeof forms_}}, {"animal", {forms_, sizeof forms_}}, {"skull", {forms_, sizeof forms_}},
     {"figures", {figures_, sizeof figures_}}, {"figure", {figures_, sizeof figures_}},
     {"hair", {hair_, sizeof hair_}}, {"fur", {hair_, sizeof hair_}}, {"beard", {hair_, sizeof hair_}}, {"groom", {hair_, sizeof hair_}},
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},

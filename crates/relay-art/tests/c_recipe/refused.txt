@@ -6,3 +6,18 @@ solid.clay().ball((0, 0, 0), 1).strokes(.02, .01, .1, along=[((0, 0, 0), (0, 0, 
 solid.clay().ball((0, 0, 0), 1).tufts(.02, .01, .2, strands=900) # `strands` are 400 at most
 solid.clay(fine=.01).ball((0, 0, 0), 1).strokes((.005, .02), .003, .1) # strokes() are 0.005 m to each side at its narrowest, and solid.clay(fine=0.01) sets points 0.01 m apart: it would come out as blocks. fine=0.00277 shows it
 solid.clay(unit=.001, fine=.01).ball((0, 0, 0), 900).draw([(5, 2, [(0, 0, 900), (200, 0, 880)])]) # draw() is 0.005 m to each side
+solid.form("hond") # did you mean "hound"?
+solid.form("zebra crossing") # solid.form() has no
+solid.form("horse", pose="sit") # solid.form() `pose` of a horse is
+solid.form("cat", part="hand") # solid.form() `part` of a cat is
+solid.form("fish", part="head") # solid.form() a fish has no part=
+solid.form("cat", beak=1) # solid.form() a cat has no beak=; it has
+solid.form("dog", muzzle=.5) # solid.form() `muzzle` of a dog is from 0.6 to 1.5, not 0.5; left out it is 1
+solid.form("dog", height=0) # `height`
+solid.form("dog", height=1000) # solid.form() `height` is in metres
+solid.form("dog", like="old") # solid.form() `like` is a person in words
+solid.form("human", like="stout") # solid.form() `like` does not know "stout"
+solid.form("dog", turn={"hed": (0, 0, 1)}) # did you mean "head"?
+solid.form("dog", turn=3) # solid.form() `turn` is a dict of bones
+solid.form("cat").place("wither") # did you mean "withers"?
+solid.box((1, 1, 1)).place("eye_l") # place() is where a named place of a solid.form() is

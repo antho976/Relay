@@ -279,6 +279,7 @@ EVERY = [
     ("acting", "All take start=", "express say eyes blink"), ("acting", "POLISH  ", "overlap exaggerate arcs alive ease copy"),
     ("moving", "loop=True: ", "stairs climb swim fly"), ("moving", "Else once, ", "stairs climb swim fly"), ("moving", "CLIMB  ", "climb"),
     ("clay", "these take join=", "ball limb flap meld"), ("clay", "both=True (its", "ball limb flap"), ("sculpt", "On clay too", "limb draw strokes tufts"), ("adopt", "skin=True", "adopt"),
+    ("forms", "bulk muscle age", "solid.form"), ("forms", "step from brow", "solid.form"), ("forms", "masc muscle", "solid.form"), ("forms", "Birds: ", "solid.form"), ("forms", "fish shark: ", "solid.form"),
     ("figures", "the other side too", "maw eye horn crust"),
     ("armour", 'on="Helm"', "panel cord"),
     ("weapons", "All take kind=", "axe mace hammer spear halberd dagger bow arrow crossbow staff shield"), ("weapons", "On a haft", "axe mace hammer spear halberd"),

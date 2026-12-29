@@ -2,7 +2,7 @@ relay-art: from a recipe, or a mesh you have, to a game asset: form, UVs, painte
 What do you make? The topics for it, art_spec("<topic>"), with their tokens; each before that kind of work:
   Like a photograph or a picture: photo 800 (before there is a model: the cameras, and places in metres, from points you name), review 1700 (the model
     laid over the photo, what is off in mm and where)
-  Form by hand (statue, beast, relief, root, anything soft): clay 1200 (limbs, joins and strokes, placed by pixels of a view or photo)
+  Form by hand (statue, beast, relief, root, anything soft): clay 1200 (limbs, joins and strokes, placed by pixels of a view or photo); begin from an animal, person, head or skull: forms
   Chipped, worn, cracked, seen close: sculpt 800
   A mesh there is already (your own program's, AI-made, scanned, bought): adopt 700 (mended, thinned, laid out, its fine form baked, painted, checked)
   A prop of parts: solids 700 (cuts, bevels, bends), modelling 1200 (rope, chain, sweeps, bolts, gears, text), forge 2200 (blades, hinges, rivets, welds), weapons 1300, guns 900, robots 900, vehicles 700, rooms 1000 (furniture too)

@@ -125,6 +125,7 @@ typedef struct {
     float long_, muscle, fat, old, young, claws, fur, ears, muzzle;     // long_: the head's length
 } BeastPlan;
 bool beast_plan(Mem *m, const RBeastRecipe *r, BeastPlan *out, const char **why);
+BeastPlan beast_plan_as(Mem *m, const BeastKind *k, const RBeastRecipe *r);      // of a kind that is in no table; `r->kind` is not read
 static inline bool plan_four(const BeastPlan *p) { return p->kind->stands == STANDS_FOUR; }
 static inline bool plan_arms(const BeastPlan *p) { return p->kind->stands != STANDS_WINGS; }        // legs or arms before
 static inline bool plan_flat(const BeastPlan *p) { return p->kind->hind[2].c[1] < 0.16f; }          // whether it stands on its heels behind, as a bear does
@@ -229,3 +230,5 @@ Row4 nap_on(const Nap *s, V3 p, V3 n);
 // ---- beast.c
 /// more: what a recipe adds to the body, melted into its skin.
 bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads, Human *out, const char **why);
+/// Of a kind that is in no table, bare: no locks, no mane, no whiskers. For who goes on from it in clay (c/form).
+bool beast_make_as(Mem *m, const BeastKind *kind, const RBeastRecipe *r, unsigned threads, Human *out, const char **why);
