@@ -152,7 +152,7 @@ void lighter_airship(Craft *whole_) {
     craft_pair(car, side_);
     fly_floor(car, c, &g, -8.5, -0.3, -0.87, 0.07, 0.05, DECK);
     fly_board(car, c, fly_to_pilot(d3(0., -8.72, 0.02), 16.), 0.55, 0.24, false);
-    shell_block(craft_on(car, c, WOOD), HERE, d3(-0.52, -8.86, -0.88), d3(0.52, -8.66, -0.12), 0.02);
+    shell_block(craft_on(car, c, WOOD), HERE, d3(-0.44, -8.78, -0.74), d3(0.44, -8.62, -0.12), 0.02);
     Stand helm = stand_along(d3(0., -8.42, 0.02), d3(0., 0.92, 0.38), d3(1., 0., 0.));
     craft_bone(car, "steering", c, helm.o, helm.z);
     shell_rod(craft_on(car, c, METAL), stand_of(helm, d3(0., 0., -0.26)), stand_of(helm, d3(0., 0., -0.02)), 0.025, 10);
@@ -322,7 +322,7 @@ void lighter_balloon(Craft *b) {
             D2 p = AT(ring, i), n = AT(way, i);
             PUSH(mem, line, d3(p.c[0] * lean + n.c[0] * o, p.c[1] * lean + n.c[1] * o, z + 0.003 * sin((double)i * 1.7 + (double)j)));
         }
-        shell_swept(craft_on(b, c, ROPE), line, THE(D2s, {{-0.011, -pitch * 0.34}}, {{0., -pitch * 0.54}}, {{0.011, -pitch * 0.34}}, {{0.011, pitch * 0.34}}, {{0., pitch * 0.54}}, {{-0.011, pitch * 0.34}}), d3(0., 0., 1.), true);
+        shell_swept(craft_on(b, c, ROPE), line, THE(D2s, {{-0.011, -pitch * 0.42}}, {{0., -pitch * 0.72}}, {{0.011, -pitch * 0.42}}, {{0.011, pitch * 0.42}}, {{0., pitch * 0.72}}, {{-0.011, pitch * 0.42}}), d3(0., 0., 1.), true);
     }
     for (size_t i = 0; i < canes; i++) { D2 p = AT(ring, i * per + 1); shell_rod(craft_on(b, c, WOOD), d3(p.c[0] * 0.95, p.c[1] * 0.95, z0), d3(p.c[0], p.c[1], z1), 0.010, 5); }
     D3s rim = {0}, foot = {0};
