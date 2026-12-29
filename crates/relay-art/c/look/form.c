@@ -420,7 +420,7 @@ static void soften(Floats d, const size_t n[3], int times, Mem *m) {
         }
     }
 }
-/// Each point to the middle of those round it, over and over; a rim stays where it is.
+/// Each point to the middle of those round it, over and over; a rim stays where it is, and so does what is level: something stands there.
 static void eased(Mem *m, Mesh *io, int times, unsigned threads) {
     const EdgeMap e = edges_of(m, io, threads);
     Flags rim = {0};
@@ -430,6 +430,11 @@ static void eased(Mem *m, Mesh *io, int times, unsigned threads) {
     FILL(rim, 0);
     uint32_t two[2];
     for (size_t i = 0; i < e.ends.n; i++) if (!edge_twins(&e, i, two)) AT(rim, e.ends.p[i].v[0]) = AT(rim, e.ends.p[i].v[1]) = 1;
+    Flags level = {0};
+    SIZED(m, level, io->at.n);
+    FILL(level, 1);
+    for (size_t f = 0; f < faces_of(io); f++) { const V3 w = face_way(io, f); if (w.c[2] < .985f * len(w)) for (size_t k = 0; k < 3; k++) AT(level, AT(io->corners, f * 3 + k)) = 0; }
+    for (size_t i = 0; i < io->at.n; i++) AT(rim, i) |= level.p[i];
     for (int t = 0; t < times; t++) {
         FILL(many, 0.f);
         FILL(sum, v3(0.f, 0.f, 0.f));

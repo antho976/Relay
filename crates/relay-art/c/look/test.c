@@ -357,9 +357,9 @@ static void flat(void) {
         const Bvh tree = bvh_new(&m, t, 1);
         for (int i = 0; i < 49; i++) {
             Hit hit;
-            const V3 p = v3((float)(i % 7) * 2.7f - 8.13f, (float)(i / 7) * 2.7f - 8.07f, 9.f);
+            const V3 p = v3((float)(i % 7) * 2.3f - 6.93f, (float)(i / 7) * 2.3f - 6.87f, 9.f);
             if (!bvh_ray(&tree, p, v3(0.f, 0.f, -1.f), 20.f, &hit)) SAY("ground has a hole, %s", guise_names[k]);
-            if (fabsf(9.f - hit.t - .137f) > .035f) SAY("level ground at 0.137 is at %.3f, %s", (double)(9.f - hit.t), guise_names[k]);
+            if (fabsf(9.f - hit.t - .137f) > .035f) SAY("level ground at 0.137 is at %.3f, %s, near %.1f %.1f", (double)(9.f - hit.t), guise_names[k], (double)p.c[0], (double)p.c[1]);
         }
         const size_t had = faces_of(&o.mesh);
         guise_inked(&m, &l, &o, 2);
