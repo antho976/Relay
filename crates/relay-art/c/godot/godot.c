@@ -1,9 +1,12 @@
 #include "godot/godot.h"
 #include "stuff/scan.h"
+#include "live/live.h"
 #include <sys/stat.h>
 
 #define IMPORT "relay_art_import.gd"
 #define CLOTH "relay_art_cloth.gdshader"
+#define LIVE "relay_art_live.gdshader"
+#define LIVE_THROUGH "relay_art_live_through.gdshader"
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #else
@@ -15,6 +18,8 @@ static const uint8_t SCRIPT[] = {
 #embed "../../src/godot/relay_art_events.gd"
 }, SHADER[] = {
 #embed "../../src/godot/relay_art_cloth.gdshader"
+}, LIVING[] = {
+#embed "../../src/godot/relay_art_live.gdshader"
 };
 /// What each of them is, for every export the same.
 static const struct { const char *name; const uint8_t *p; size_t n; } OURS[3] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}};
@@ -122,6 +127,43 @@ static const char *napped(Mem *m, const Tree *of, Text name, const Worn *worn, D
     return jot_fmt(m, "%s\n[resource]\n%s\n", top, o.lines);
 }
 
+/// What glows and changes, as no material of Godot's own does by itself.
+static const char *alive(Mem *m, Text name, const Worn *worn, const Tree *of, const Tree *live, D3 base, double there, D3 glow, double power, const char *scale) {
+    static const struct { PicIs is; const char *at; } PICS[] = {{PIC_COLOR, "albedo_texture"}, {PIC_ORM, "orm_texture"}, {PIC_NORMAL, "normal_texture"}, {PIC_GLOW, "emission_texture"}};
+    const Tree *pbr = jot_get(of, "pbrMetallicRoughness"), *steps = jot_get(live, "steps");
+    Text how = {0};
+    jot_word(jot_get(live, "how"), &how);
+    Res o = {.m = m, .kind = "ShaderMaterial", .lines = ""};
+    SET(&o, "resource_name", "%s", jot_quoted(m, name));
+    const char *top = jot_fmt(m, "[gd_resource type=\"%s\" format=3]\n\n[ext_resource type=\"Shader\" path=\"%s\" id=\"1\"]\n", o.kind, there < 1. ? LIVE_THROUGH : LIVE);
+    size_t n = 1;
+    SET(&o, "shader", "ExtResource(\"1\")");
+    SET(&o, "shader_parameter/albedo", "%s", color(m, base, there));
+    for (int i = 0; i < 4; i++) {
+        const char *p = picture(worn, PICS[i].is);
+        if (!p) continue;
+        n++;
+        top = jot_fmt(m, "%s[ext_resource type=\"Texture2D\" path=\"%s\" id=\"%zu\"]\n", top, p, n);
+        SET(&o, jot_fmt(m, "shader_parameter/%s", PICS[i].at), "ExtResource(\"%zu\")", n);
+    }
+    const bool painted = picture(worn, PIC_ORM) != NULL;
+    SET(&o, "shader_parameter/roughness", "%s", num(m, painted ? 1. : real(jot_get(pbr, "roughnessFactor"), 1.)));
+    SET(&o, "shader_parameter/metallic", "%s", num(m, painted ? 1. : real(jot_get(pbr, "metallicFactor"), 0.)));
+    if (!picture(worn, PIC_GLOW)) SET(&o, "shader_parameter/emission", "%s", color(m, glow, 1.));
+    SET(&o, "shader_parameter/emission_energy", "%s", num(m, power));
+    SET(&o, "shader_parameter/live", "%d", (int)live_how(how.p, how.n));
+    SET(&o, "shader_parameter/every", "%s", num(m, real(jot_get(live, "every"), 1.)));
+    SET(&o, "shader_parameter/late", "%s", num(m, real(jot_get(live, "late"), 0.)));
+    if (steps->kind == JSON_LIST) {
+        const char *all = "";
+        for (size_t i = 0; i < steps->n; i++) all = jot_fmt(m, "%s%s%s, %s", all, i ? ", " : "", num(m, real(jot_at(jot_at(steps, i), 0), 0.)), num(m, real(jot_at(jot_at(steps, i), 1), 1.)));
+        SET(&o, "shader_parameter/steps", "PackedVector2Array(%s)", all);
+        SET(&o, "shader_parameter/step_count", "%zu", steps->n);
+    }
+    if (scale) SET(&o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    return jot_fmt(m, "%s\n[resource]\n%s\n", top, o.lines);
+}
+
 /// What a slot of a model is, as a Godot material: `of` as the .glb has it, `worn` its pictures or NULL. NULL is for one Godot had better read
 /// itself: it came with a file made elsewhere, and what is known of it is in the .glb.
 static const char *material(Mem *m, const Tree *of, const Worn *worn) {
@@ -142,6 +184,8 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
     double power = real(jot_get(ext(of, "KHR_materials_emissive_strength"), "emissiveStrength"), 1.);
     // One picture goes over so many metres, and a UV over one.
     const char *scale = worn && worn->metres != 0. ? num(m, 1. / worn->metres) : NULL;
+    const Tree *live = jot_get(own, "live");
+    if (live->kind == JSON_OBJECT && glows && glass == 0. && !cut) return alive(m, name, worn, of, live, base, there, glow, power, scale);
     if (napping && there == 1. && glass == 0. && soft == 0. && coat == 0. && !cut) return napped(m, of, name, worn, base, sheen, glows, glow, power, scale);
     Res o = {.m = m, .kind = picture(worn, PIC_ORM) ? "ORMMaterial3D" : "StandardMaterial3D", .lines = ""};
     SET(&o, "resource_name", "%s", jot_quoted(m, name));
@@ -539,9 +583,17 @@ void godot_picture(GodotKit *k, const char *of) {
 Tree *godot_done(GodotKit *k, bool whole, GodotFiles *write, Words *gone) {
     Mem *m = k->m;
     Bytes b;
-    bool cloth = false;
-    for (size_t i = 0; i < k->fresh.n; i++) cloth |= jot_ends(jot_t(k->fresh.p[i].name), ".tres") && jot_find((Text){(const char *)k->fresh.p[i].b.p, k->fresh.p[i].b.n}, CLOTH) != SIZE_MAX;
+    bool cloth = false, living = false, through = false;
+    for (size_t i = 0; i < k->fresh.n; i++) {
+        const Text t = {(const char *)k->fresh.p[i].b.p, k->fresh.p[i].b.n};
+        if (!jot_ends(jot_t(k->fresh.p[i].name), ".tres")) continue;
+        cloth |= jot_find(t, CLOTH) != SIZE_MAX;
+        living |= jot_find(t, LIVE) != SIZE_MAX;
+        through |= jot_find(t, LIVE_THROUGH) != SIZE_MAX;
+    }
     for (int i = 0; i < 3; i++) if (i == 2 ? cloth : k->models > 0) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
+    if (living) freshen(k, LIVE, LIVING, sizeof LIVING, false);
+    if (through) { const size_t first = (size_t)((const uint8_t *)memchr(LIVING, '\n', sizeof LIVING) - LIVING) + 1; const char *t = jot_fmt(m, "%.*s#define SEEN_THROUGH\n%.*s", (int)first, (const char *)LIVING, (int)(sizeof LIVING - first), (const char *)LIVING + first); freshen(k, LIVE_THROUGH, t, strlen(t), false); }
     Mines all = {0};
     for (size_t i = 0; i < k->before.n; i++) {
         Mine x = k->before.p[i];

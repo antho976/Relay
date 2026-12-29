@@ -37,6 +37,11 @@ static const char *inside(Mem *m, const char *root, const char *rel, Why *why) {
     }
     return real;
 }
+static bool make_is_picture(Text path) {
+    static const char *const ENDS[] = {".png", ".jpg", ".jpeg", ".webp"};
+    for (size_t i = 0; i < sizeof ENDS / sizeof *ENDS; i++) { const size_t n = strlen(ENDS[i]); if (path.n >= n && !strncasecmp(path.p + path.n - n, ENDS[i], n)) return true; }
+    return false;
+}
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at) {
     for (size_t i = 0; i < files->n; i++) {
         const char *path = make_word(m, files->p[i].a);
@@ -56,6 +61,13 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         if (no) return make_say(m, "%s: %s", path, no);
         const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.'), *name = make_word(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
         const ShelfKey sum = shelf_key(b.p, b.n);
+        // A picture is read where it is painted.
+        if (make_is_picture(files->p[i].a)) {
+            MakeRead r = {.path = files->p[i].a, .bytes = b, .name = name};
+            memcpy(r.key.c, sum.b, sizeof r.key.c);
+            PUSH(m, *out, r);
+            continue;
+        }
         Bytes as = b;
         bool colored = true;
         if (import_is_npz(b.p, b.n) && (why = import_npz(m, b.p, b.n, &colored, &as))) return make_say(m, "%s: %s", path, why);

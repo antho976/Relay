@@ -14,6 +14,7 @@
 typedef const char *Why;
 typedef struct AdoptFile AdoptFile;
 
+/// A picture alone (PNG, JPEG, WebP) is a card one metre high, its width as the picture's, standing on x and looking at -y; it shines as it looks.
 /// `file` need not last. NULL: why not. All lies in `m`.
 const AdoptFile *adopt_read(Mem *m, const void *file, size_t n, const char *name, unsigned threads, Why *why);
 /// The names of its marks, `mark:` left out: is, x, y, z. The same for the same file.
@@ -56,6 +57,8 @@ V3 adopt_glow(const AdoptFile *f, const AdoptSpot *s, float foot);
 V3 adopt_orm(const AdoptFile *f, const AdoptSpot *s, float foot);
 /// How its normal picture leans there, against its own smooth skin: a slope, in the file's ways.
 V3 adopt_lean(const AdoptFile *f, const AdoptSpot *s, float foot);
+/// How much of it is there: a picture's own fourth number, 1 where it has none.
+float adopt_there(const AdoptFile *f, const AdoptSpot *s, float foot);
 /// Which way its own skin faces there.
 V3 adopt_out(const AdoptFile *f, const AdoptSpot *s);
 

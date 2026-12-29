@@ -199,6 +199,26 @@ tex.edge("x") # edge() should be a number, not string `"x"` || such as tex.edge(
 tex.ramp(["#fff", "#000"], tex.ao()) # ramp() `colors` should be a list or tuple, not field `tex field` || such as tex.ramp(tex.axis("z"), ["#3a2a1e", "#c9a26b"])
 tex.stamp("star", (0, 0, 0), .1) # stamp() `size` should be above zero || such as tex.stamp((0, 0, .1), .05, "star")
 tex.stamp((0, 0, 0)) # stamp() needs `size` || such as tex.stamp((0, 0, .1), .05, "star")
+tex.stamp((0, 0, 0), .1, "star", text="A") # stamp() has `shape` and `text`: one stamp for each
+tex.stamp((0, 0, 0), .1, "star", font="sans") # stamp() `font` is of its `text`, and there is none
+tex.stamp((0, 0, 0), .1, text="%s" % ("a" * 81)) # stamp() `text` is a line of up to 80 letters
+tex.stamp((0, 0, 0), .1, text="A", font="comic") # `font` is one of serif, sans, runes
+tex.hologram(line=.02, cells=.1) # tex.hologram() has `line` and `cells`: lines across it or a net, not both
+tex.picture("art/in/none.png", (0, 0, 1), .6) # art/in/none.png
+tex.picture("notes.txt", (0, 0, 1), .6) # "notes.txt" is not a .png, a .jpg or a .webp
+tex.picture() # needs `path` || such as tex.picture("art/in/poster.png"
+material("Lamp", glow="red", live="wobble") # material() `live` is one of blink, strobe, pulse, flicker, or steps
+material("Lamp", glow="red", every=2) # material() `every` and `late` are of a light that changes
+material("Lamp", glow="red", live=[]) # material() `live` has 1 to
+material("Lamp", glow="red", live=[(0, 1), (1, 0)]) # material() `live` has steps, so say every=
+material("Lamp", glow="red", live=[(0, 1), (3, 0)], every=2) # material() `every` is how many seconds a round takes, more than its last step's 3, not 2
+material("Lamp", glow="red", live=[(2, 1), (1, 0)], every=4) # material() `live` step 2 is (1, 0): seconds that go up from 0
+material("Lamp", glow="red", live=[(0, 11)], every=4) # material() `live` step 1 is (0, 11)
+material("Lamp", glow="red", pulse=2) # has no option named "pulse" || live="pulse", every=2
+shatter(8, at=3) # shatter() at
+forge.fitting() # needs `kind` || such as forge.fitting("scope"
+forge.fitting("laser") # `kind` is one of scope, reddot, silencer, foregrip, bipod, torch, not "laser"
+forge.fitting("bipod", on="sniper") # a sniper's bipod is a part of it: on="rifle" is one that comes off
 tex.ball((0, 0, 0)) # Missing parameter `r` for call to `ball` || such as tex.ball((0, 0, .5), .2)
 tex.facing("up") # facing() should be a list or tuple, not string `"up"` || such as tex.facing((0, 0, 1))
 tex.seam([(0, 0, 0)]) # seam() `points` should be two points or more || such as tex.seam([(0, 0, 0), (1, 0, 0)])
@@ -267,7 +287,7 @@ world.ivy(a, 2) # world.ivy() `on` should be a solid, such as solid.box((1, 1, 1
 world.wall("stone", 4, 3) # world.wall() `kind` is one of ashlar, rubble, brick, timber, planks, plaster, not "stone" || use "rubble", or "ashlar" for cut blocks
 world.wall("brick", width=4) # world.wall() has no option `width` || use `length`
 world.floor("wood") # world.floor() `kind` is one of flagstone, cobble, planks, not "wood" || use "planks"
-world.fence("wood") # world.fence() `kind` is one of picket, rail, iron, not "wood" || use "picket", or "rail"
+world.fence("wood") # world.fence() `kind` is one of picket, rail, iron, chainlink, barbed, not "wood" || use "picket", or "rail"
 world.prop("bottle", kind="wine") # world.prop() got `kind` twice || such as world.prop("barrel")
 world.prop("vase") # world.prop() `kind` is one of barrel, crate, chest, bucket, book, bottle, pot, ladder, sac || world.prop("pot", style="vase")
 world.prop("table") # world.prop() `kind` is one of barrel, crate, chest, bucket, book, bottle, pot, ladder, sac || room.table("medieval")
@@ -360,7 +380,7 @@ h.armor("plate", "Steel") # no piece of armour named "plate". Pieces: gorget, br
 h.armor("full") # armor() needs `mat` || such as f.armor("full", "Plate")
 h.armor(["chest"], "Steel") # no piece of armour named "chest". Pieces: gorget, breastplate, backplate, plackart, faulds || use "breastplate"
 h.armor("breastplate", mat="Steel", colour="x") # armor() has no option `colour` || its material has it: f.texture({"Plate": tex.like("steel", kind="plate")})
-h.helmet("knight", "Steel") # no kind of helmet named "knight". Kinds: armet, sallet, bascinet, barbute, great || use "armet"
+h.helmet("knight", "Steel") # no kind of helmet named "knight". Kinds: armet, sallet, bascinet, barbute, great, combat || use "armet"
 h.helmet("armet") # helmet() needs `mat` || such as f.helmet("armet", "Plate")
 h.helmet("armet", "Steel", open=True) # helmet() `open` is how many degrees its visor is turned up, 0 to 60, not 1
 h.plate("shoulder", "Steel") # no piece of armour named "shoulder". Pieces: gorget, breastplate, backplate, plackart, fau || use "pauldron"

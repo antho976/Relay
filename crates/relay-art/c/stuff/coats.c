@@ -115,7 +115,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_ADOPT: {
             const char *path = word_of(m, f->adopt.of);
             const bool near = f->adopt.is_ == ADOPT_IS_NEAR;
-            return above(&NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, SAID, path, kit)}, .kit = kit, .path = path, .is = f->adopt.is_, .to = {near, f->adopt.to}, .by = (float)f->adopt.by})->what, 12);
+            return above(&NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, SAID, path, kit)}, .kit = kit, .path = path, .is = f->adopt.is_, .to = {near, f->adopt.to}, .by = (float)f->adopt.by, .laid = f->adopt.laid})->what, 12);
         }
         default: give_up("a field of a kind there is not");
     }
@@ -129,7 +129,7 @@ static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
         case RPAINT_ADOPT: {
             const RPaintAdopt *a = &p->adopt;
             const char *path = word_of(m, a->of);
-            return (Paint){.is = PAINT_SCAN, .scan = NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), path, kit)}, .kit = kit, .path = path, .by = (float)a->by, .flat = (float)a->flat, .swap = a->swap, .glow = a->glow, .color = true})};
+            return (Paint){.is = PAINT_SCAN, .scan = NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), path, kit)}, .kit = kit, .path = path, .by = (float)a->by, .flat = (float)a->flat, .swap = a->swap, .glow = a->glow, .color = true, .laid = a->laid})};
         }
         default: break;
     }

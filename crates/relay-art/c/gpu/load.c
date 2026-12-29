@@ -20,8 +20,8 @@ LIST(Mat, Mats);
 typedef struct { V3 at; uint32_t kind; V3 glow; uint32_t flags; V3 a; float r; V3 b; float inner; V3 n; float outer, area; uint32_t gobo; float wide; uint32_t fire; } Lamp;
 LIST(Lamp, LampList);
 _Static_assert(sizeof(Inst) == 80 && sizeof(Geo) == 48 && sizeof(Mat) == 192 && sizeof(Lamp) == 96, "as base.wgsl has them");
-_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 416 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
-    "there is more to a scene than the card's programs know: teach them, or have `gpu_load` refuse what has it, and only then change this");
+_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 496 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
+    "there is more to a scene than the card's programs know: teach them, or have `gpu_load` refuse what has it, and only then change this");     // a material's Live is settled for the moment before it comes here (ask/draw.c)
 
 /// Something that glows: which material, its light, its faces with the thing they are of, and each place a corner of one that goes about
 /// comes by.

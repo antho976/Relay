@@ -40,10 +40,20 @@ static AdoptLaid laid(Mem *m, const AdoptFile *f, const Materials *all, const Ma
 static V3 sound(V3 c, float top) { for (int k = 0; k < 3; k++) c.c[k] = isfinite(c.c[k]) ? withinf(c.c[k], 0.f, top) : 0.f; return c; }
 static float held(float x, float or) { return isfinite(x) ? withinf(x, 0.f, 1.f) : or; }
 static const AdoptFile *refused(Mem *own, Mem *m, Why *why, const char *is) { *why = ask_say(m, "%s", is); mem_close(own); return NULL; }
+/// Room for what is found at the first asking.
+void adopt_lamp(Mem *m, AdoptFile *f) {
+    f->lock = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *f->lock);
+    if (pthread_mutex_init(f->lock, NULL)) give_up("no lock to be had");
+    f->found = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *f->found);
+    *f->found = false;
+    f->light = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *f->light);
+    *f->light = (AdoptLight){0};
+}
 const AdoptFile *adopt_read(Mem *m, const void *file, size_t n, const char *name, unsigned threads, Why *why) {
     size_t cap = 0;
     AdoptFile *f = mem_grow(m, NULL, &cap, 1, sizeof *f);
     *f = (AdoptFile){.mem = m};
+    if (adopt_is_card(file, n)) return adopt_card(m, file, n, threads, f, why) ? f : NULL;
     Mem own;
     mem_open(&own);
     DrawModel body = {0};
@@ -136,12 +146,7 @@ const AdoptFile *adopt_read(Mem *m, const void *file, size_t n, const char *name
     }
     
     f->look.boned = !is->thing;
-    f->lock = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *f->lock);
-    if (pthread_mutex_init(f->lock, NULL)) give_up("no lock to be had");
-    f->found = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *f->found);
-    *f->found = false;
-    f->light = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *f->light);
-    *f->light = (AdoptLight){0};
+    adopt_lamp(m, f);
     mem_close(&own);
     return f;
 }
@@ -216,6 +221,13 @@ V3 adopt_glow(const AdoptFile *f, const AdoptSpot *s, float foot) {
     float q[4];
     if (a->emit_map.of) { picture_at(f, s, &a->emit_map, foot, q); for (int k = 0; k < 3; k++) c.c[k] *= q[k]; }
     return mul(c, s->is);
+}
+float adopt_there(const AdoptFile *f, const AdoptSpot *s, float foot) {
+    if (!(s->is > 0.f)) return 0.f;
+    float q[4] = {1.f, 1.f, 1.f, 1.f};
+    const AdoptMat *a = mat_at(f, s);
+    if (a->color_map.of) picture_at(f, s, &a->color_map, foot, q);
+    return withinf(q[3], 0.f, 1.f);
 }
 V3 adopt_orm(const AdoptFile *f, const AdoptSpot *s, float foot) {
     if (!(s->is > 0.f)) return v3(f->look.rough, f->look.metal, 1.f);

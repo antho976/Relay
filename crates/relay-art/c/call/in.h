@@ -1,6 +1,7 @@
 // What the files of c/call share. A mistake stays told (star_fail keeps the first), so a call reads all it takes, one after another in
 // the order of the Rust's, and asks once whether any was wrong, before it does anything with them.
 #pragma once
+#include "live/live.h"
 #include "call/call.h"
 
 #define COUNT(list) (sizeof(list) / sizeof *(list))
@@ -108,6 +109,7 @@ static inline Val call_model(Star *s, ROp op) { return BAD ? WRONG_ : call_solid
 double call_share(Bound *b, const char *n, double usual);     // from 0 to 1
 uint32_t call_seeded(Bound *b);
 bool call_reads(Star *s, Text path);
+bool call_reads_picture(Star *s, Text path);
 Text call_listed(Star *s, const char *const *p, size_t n);    // "a, b, c"
 
 // ---- the photographs whose cameras match found (clay.c)

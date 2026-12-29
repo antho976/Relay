@@ -55,6 +55,33 @@ static const Stood *stood(const Mesh *body, const AdoptFile *f, const char *path
     }
     return o;
 }
+bool adopted_same(const RAdoptLaid *a, const RAdoptLaid *b) {
+    bool o = a->dir.is == b->dir.is && !memcmp(&a->size, &b->size, sizeof a->size) && !memcmp(&a->deep, &b->deep, sizeof a->deep);
+    for (int k = 0; k < 3; k++) o &= !memcmp(&a->at.c[k], &b->at.c[k], sizeof(double)) && !memcmp(&a->up.c[k], &b->up.c[k], sizeof(double)) && (!a->dir.is || !memcmp(&a->dir.v.c[k], &b->dir.v.c[k], sizeof(double)));
+    return o;
+}
+/// A picture of one's own: what of it lies over each place, by where it was put.
+static const Stood *carded(const AdoptFile *f, const RAdoptLaid *laid, const AdoptCards *cards, Batch *b) {
+    const AdoptCard *c = NULL;
+    for (size_t i = 0; cards && i < cards->n && !c; i++) if (adopted_same(&cards->p[i].of, laid)) c = &cards->p[i];
+    bool fresh;
+    Stood *o = batch_kept(b, c ? (const void *)c : f, sizeof *o, &fresh);
+    if (!fresh) return o;
+    const V3 size = sub(adopt_box(f).hi, adopt_box(f).lo);
+    const float w = (float)laid->size.c[0], h = laid->size.c[1] > 0. ? (float)laid->size.c[1] : w * size.c[2] / mostf(size.c[0], 1e-6f), deep = (float)laid->deep;
+    // The picture's metres in one of ours, were it not drawn out.
+    const float by = sqrtf(size.c[0] * size.c[2] / mostf(w * h, 1e-12f));
+    for (size_t i = 0; i < b->p.n; i++) {
+        o[i] = (Stood){0};
+        if (!c) continue;
+        const V3 d = sub(b->p.p[i], c->at);
+        const float u = dot(d, c->ways[0]) / w + .5f, v = dot(d, c->ways[1]) / h + .5f;
+        if (!(u >= 0.f && u <= 1.f && v >= 0.f && v <= 1.f) || fabsf(dot(d, c->ways[2])) > deep || dot(AT(b->n, i), c->ways[2]) < .1f) continue;
+        adopt_spot(f, v3(withinf(u, 1e-3f, .999f), 0.f, withinf(v, 1e-3f, .999f)), 1.f, v3(0.f, 0.f, 0.f), &o[i].at);
+        o[i].foot = b->px * by;
+    }
+    return o;
+}
 static const AdoptFile *of_kit(const AdoptedAsk *a) { Why why; return a->kit && a->kit->adopts ? adopt_find(a->kit->adopts, a->path, &why) : NULL; }
 static float near_to(V3 c, const D3 *to, float by) {
     float far = 0.f;
@@ -64,11 +91,11 @@ static float near_to(V3 c, const D3 *to, float by) {
     return t * t * (3.f - 2.f * t);
 }
 static const D3 NEW_ = {{0., 0., 0.}};
-void adopted_run(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene *s, Floats out) {
+void adopted_run(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene *s, const AdoptCards *cards, Floats out) {
     const AdoptFile *f = of_kit(a);
     FILL(out, a->is == ADOPT_IS_ROUGH ? .6f : 0.f);
     if (!f) return;
-    const Stood *at = stood(body, f, a->path, b, s);
+    const Stood *at = a->laid.is ? carded(f, &a->laid.v, cards, b) : stood(body, f, a->path, b, s);
     const AdoptLook look = adopt_look(f);
     if (a->is >= ADOPT_IS_X && a->is <= ADOPT_IS_Z && !look.bumped) return;
     for (size_t i = 0; i < out.n; i++) {
@@ -76,7 +103,7 @@ void adopted_run(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene *s
         switch (a->is) {
             case ADOPT_IS_ROUGH: out.p[i] = adopt_orm(f, &t->at, t->foot).c[0]; break;
             case ADOPT_IS_METAL: out.p[i] = adopt_orm(f, &t->at, t->foot).c[1]; break;
-            case ADOPT_IS_OWN: out.p[i] = t->at.is; break;
+            case ADOPT_IS_OWN: out.p[i] = a->laid.is ? adopt_there(f, &t->at, t->foot) : t->at.is; break;
             case ADOPT_IS_NEAR: out.p[i] = t->at.is > 0.f ? near_to(adopt_color(f, &t->at, t->foot, 1.f), a->to.is ? &a->to.v : &NEW_, a->by) * t->at.is : 0.f; break;
             default: {
                 if (!(t->at.is > 0.f)) break;
@@ -88,12 +115,12 @@ void adopted_run(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene *s
         }
     }
 }
-void adopted_color(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene *s, V3s out) {
+void adopted_color(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene *s, const AdoptCards *cards, V3s out) {
     const AdoptFile *f = of_kit(a);
     FILL(out, a->glow ? v3(0.f, 0.f, 0.f) : v3(.5f, .5f, .5f));
     if (!f) return;
-    if (a->flat > 0.f) adopt_lit(f, 1);
-    const Stood *at = stood(body, f, a->path, b, s);
+    if (a->flat > 0.f && !a->laid.is) adopt_lit(f, 1);
+    const Stood *at = a->laid.is ? carded(f, &a->laid.v, cards, b) : stood(body, f, a->path, b, s);
     for (size_t i = 0; i < out.n; i++) {
         const Stood *t = &at[i];
         if (a->glow) { out.p[i] = adopt_glow(f, &t->at, t->foot); continue; }
@@ -112,4 +139,4 @@ void adopted_color(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene 
         out.p[i] = c;
     }
 }
-void adopted_ready(const AdoptedAsk *a, unsigned threads) { const AdoptFile *f = of_kit(a); if (f && a->flat > 0.f && !a->glow) adopt_lit(f, threads); }
+void adopted_ready(const AdoptedAsk *a, unsigned threads) { const AdoptFile *f = of_kit(a); if (f && !a->laid.is && a->flat > 0.f && !a->glow) adopt_lit(f, threads); }

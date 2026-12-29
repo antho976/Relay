@@ -27,6 +27,7 @@ typedef struct {
     Courses courses;
     Laid1s laid;                   // on beasts
     Drawn1s drawn;                 // on faces
+    AdoptCards cards;              // pictures of one's own
 } StuffFound;
 
 /// A word that outlives the painting that said it.
@@ -88,6 +89,18 @@ static void find_placed(StuffFound *o) {
             if (l) s.one = gild_strip(p->m, &a->of->design, way_long(l), p->px, p->threads);
         }
         PUSH(p->m, o->sets, s);
+    }
+}
+/// Where the pictures of one's own lie. Each has a mask that names it, whatever else is made of it.
+static void find_cards(StuffFound *o) {
+    const Painting *p = o->p;
+    for (size_t i = 0; i < p->named.n; i++) {
+        if (kind_of(p->named.p[i]) != STUFF_ADOPT) continue;
+        const RAdoptLaidOpt *l = &((const AdoptedAsk *)p->named.p[i]->what)->laid;
+        bool had = !l->is;
+        for (size_t k = 0; k < o->cards.n && !had; k++) had = adopted_same(&o->cards.p[k].of, &l->v);
+        AdoptCard c = {.of = l->v};
+        if (!had && way_stands(paint_tree(p), l->v.at, l->v.up, l->v.dir.is ? &l->v.dir.v : NULL, &c.at, c.ways)) PUSH(p->m, o->cards, c);
     }
 }
 static void find_panels(Mem *own, StuffFound *o, Words *notes) {
@@ -205,6 +218,7 @@ static void *find_all(void *of, const Painting *p, Words *notes) {
     StuffFound *o = mem_grow(p->m, NULL, &cap, 1, sizeof *o);
     o->kit = of;
     o->p = p;
+    find_cards(o);
     if (p->bare) { find_placed(o); return o; }
     Mem own;
     mem_open(&own);
@@ -332,7 +346,7 @@ static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s
     (void)of;
     if (((const What *)scan)->is == STUFF_ADOPT) {
         // Only what a field asks reaches what was found on the model: three numbers a place.
-        if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else adopted_color(NULL, scan, b, s, out);
+        if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else adopted_color(NULL, scan, b, s, NULL, out);
         return true;
     }
     const ScanAsk *a = scan;
@@ -357,7 +371,8 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_PELT: run_pelt(o, what, b, out); return;
         case STUFF_ADOPT: {
             const Mesh *body = o ? o->p->body : NULL;
-            if (((const AdoptedAsk *)what)->color) adopted_color(body, what, b, s, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else adopted_run(body, what, b, s, out);
+            const AdoptCards *cards = o ? &o->cards : NULL;
+            if (((const AdoptedAsk *)what)->color) adopted_color(body, what, b, s, cards, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else adopted_run(body, what, b, s, cards, out);
             return;
         }
         default: give_up("a surface nobody here knows");
@@ -402,7 +417,7 @@ static const PaintWay *along_of(void *of, const What *what) { (void)of; return w
 static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
     (void)of;
     if (what->is == STUFF_VISAGE) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);
-    if (what->is == STUFF_ADOPT) {
+    if (what->is == STUFF_ADOPT && !((const AdoptedAsk *)(const void *)what)->laid.is) {
         const AdoptMarks names = adopt_marks(((const AdoptedAsk *)(const void *)what)->path);
         for (int k = 0; k < 4; k++) PUSH(m, *add_, lasting(m, names.is[k]));
         return true;

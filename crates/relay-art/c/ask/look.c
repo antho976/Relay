@@ -201,6 +201,13 @@ static void with_grain(Reading *r, const Json *g, Material *o) {
     if (!json_u64(json_get(g, "texture"), &of) || !json_u64(json_get(json_at(r->look->textures, of), "source"), &at) || at >= r->look->images.n) return;
     look_grain(r->k, r->look->images.p[at].p, r->look->images.p[at].n, num(json_get(g, "metres"), 0.f), num(json_get(g, "strength"), 1.f), &o->grain);
 }
+static void with_life(const Json *l, Live *o) {
+    if (l->kind != JSON_OBJECT) return;
+    const Json *how = json_get(l, "how"), *steps = json_get(l, "steps");
+    if (how->kind != JSON_TEXT) return;
+    *o = (Live){.how = live_how(how->text, how->n), .every = num(json_get(l, "every"), 1.f), .late = num(json_get(l, "late"), 0.f)};
+    while (o->n < LIVE_MOST && json_at(steps, o->n)->kind == JSON_LIST) { const Json *s = json_at(steps, o->n); o->at[o->n] = num(json_at(s, 0), 0.f); o->much[o->n] = num(json_at(s, 1), 1.f); o->n++; }
+}
 static Material of_file(Reading *r, const char *name, const Json *m) {
     static const V3 ONE = {{1.f, 1.f, 1.f}}, DARK = {{0}};
     const Json *p = json_get(m, "pbrMetallicRoughness"), *x = json_get(m, "extensions"), *said = json_get(json_get(m, "extras"), "relay"), *base = json_get(p, "baseColorFactor"), *mode = json_get(m, "alphaMode");
@@ -223,6 +230,7 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
     float strong = num(json_get(json_get(x, "KHR_materials_emissive_strength"), "emissiveStrength"), 1.f);
     o.emit = mul(three(json_get(m, "emissiveFactor"), DARK), strong);
     o.emit_map = laid(r, name, json_get(m, "emissiveTexture"));
+    with_life(json_get(said, "live"), &o.live);
     if (json_is(mode, "MASK")) { o.holes = HOLES_CUT; o.cut = num(json_get(m, "alphaCutoff"), .5f); }
     if (json_is(mode, "BLEND")) o.holes = HOLES_BLEND;
     o.coat = num(json_get(json_get(x, "KHR_materials_clearcoat"), "clearcoatFactor"), 0.f);

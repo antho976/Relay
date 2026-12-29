@@ -47,8 +47,10 @@ static const struct { const char *name; RStuff is; } KINDS[] = {
     {"ember", {.color = C(0.03, 0.02, 0.02), .rough = IS(0.9), .glow = C(1., 0.19, 0.02), .power = IS(6.)}},
     {"lava", {.color = C(0.03, 0.02, 0.02), .rough = IS(0.9), .glow = C(1., 0.24, 0.02), .power = IS(7.)}},
     {"neon", {.color = C(0.05, 0.05, 0.05), .rough = IS(0.3), .glow = C(0.1, 0.7, 1.), .power = IS(14.)}},
+    // Light in the air with nothing behind it, that will not hold quite still; its lines and cells are painted (tex.hologram).
+    {"hologram", {.color = C(0.004, 0.012, 0.016), .rough = IS(0.9), .glow = C(0.04, 0.57, 1.), .power = IS(2.), .sheer = 0.4, .two_sided = IS(true), .live = {true, {{"flicker", 7}, 4., 0., {0}}}}},
     {"lamp", {.color = C(0.8, 0.8, 0.8), .rough = IS(0.6), .glow = C(1., 0.72, 0.42), .power = IS(10.)}},
 };
 #undef C
 #undef IS
-const char *const stuff_names[STUFF_KINDS] = {"veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "optic", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava", "wet"};
+const char *const stuff_names[STUFF_KINDS] = {"veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "optic", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava", "wet", "hologram"};
