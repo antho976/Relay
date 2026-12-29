@@ -208,8 +208,9 @@ static uint32_t inside_put(Mem *m, Rind *s, MienMarks *marks, const BeastHead *h
 static void tri(Mem *m, Rind *s, uint32_t a, uint32_t b, uint32_t c) { PUSH(m, s->tris, (Tri){{a, b, c}}); }
 static bool thin(const Rind *s, Tri t) {
     if (t.v[0] == t.v[1] || t.v[1] == t.v[2] || t.v[0] == t.v[2]) return true;
-    V3 a = AT(s->at, t.v[0]);
-    return len(cross(sub(AT(s->at, t.v[1]), a), sub(AT(s->at, t.v[2]), a))) < 1e-12f;
+    V3 a = AT(s->at, t.v[0]), b = AT(s->at, t.v[1]), c = AT(s->at, t.v[2]);
+    // One wholly in the middle has its mirror's lying on it.
+    return (a.c[0] == 0.f && b.c[0] == 0.f && c.c[0] == 0.f) || len(cross(sub(b, a), sub(c, a))) < 1e-12f;
 }
 
 /// The skin parted along the lips' line, and the mouth behind it. A mark's `inside` then says how much a place goes with the jaw, its `lip`

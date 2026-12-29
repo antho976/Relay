@@ -45,6 +45,16 @@ static void coat(Mem *m, const RBeastRecipe *r, V3s at, Tris tris, unsigned thre
         for (size_t i = 0; i < p.n; i++) nums(AT(out, i).v, 8);
     }
 }
+// A face wholly in the middle has its mirror's in its own place: together they are a ribbon with no inside, as the ends of tails were.
+static void no_ribbon(const RBeastRecipe *r, const HumanGroup *g) {
+    double flat = 0.;
+    for (size_t t = 0; t < g->tris.n; t++) {
+        const uint32_t *v = AT(g->tris, t).v;
+        V3 a = AT(g->at, v[0]), b = AT(g->at, v[1]), c = AT(g->at, v[2]);
+        if (fabsf(a.c[0]) + fabsf(b.c[0]) + fabsf(c.c[0]) < 1e-6f) flat += .5 * len(cross(sub(b, a), sub(c, a)));
+    }
+    if (flat > 1e-6 * r->height * r->height) { printf("%.*s: %.2f cm2 of %s is a ribbon\n", (int)r->kind.n, r->kind.p, flat * 1e4, AT(g->mats, 0)); exit(1); }
+}
 static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool may_fail) {
     Mem own, *m = &own;
     mem_open(m);
@@ -60,6 +70,7 @@ static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool 
     for (size_t i = 0; i < o.parts.n; i++) {
         const HumanGroup *g = &AT(o.parts, i);
         tris += g->tris.n;
+        if (!may_fail && g->tris.n) no_ribbon(r, g);
         for (size_t v = 0; v < g->at.n; v++) nums(AT(g->at, v).c, 3);
         put(g->tris.p, g->tris.n * sizeof *g->tris.p);
         if (g->hang.n != g->at.n || g->mats.n != g->tris.n || g->moves.n != r->shapes.n) { puts("a group that lacks some"); exit(1); }

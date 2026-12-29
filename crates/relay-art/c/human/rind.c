@@ -510,6 +510,8 @@ static bool close_up(Mem *m, Rind *r, Floats want, Flags stay, unsigned threads)
             V3 was = normal(r, v), p[3];
             for (int k = 0; k < 3; k++) p[k] = v.v[k] == a || v.v[k] == b ? to : AT(r->at, v.v[k]);
             ok = dot(unit(was), unit(cross(sub(p[1], p[0]), sub(p[2], p[0])))) > 0.5f || len(was) < 1e-12f;
+            // Wholly in the middle it would have its mirror's in its own place: so the thin end of a tail became a ribbon.
+            ok = ok && !(fabsf(p[0].c[0]) < 1e-7f && fabsf(p[1].c[0]) < 1e-7f && fabsf(p[2].c[0]) < 1e-7f);
         }
         if (!ok) continue;
         AT(r->at, a) = to;
@@ -585,6 +587,7 @@ static void turn(Mem *m, Rind *r, bool last, Flags stay, unsigned threads) {
         uint32_t c = third(*one, a, b), d = third(*two, a, b);
         if (c == UINT32_MAX || d == UINT32_MAX || c == d) continue;
         Edge across = edge(c, d);
+        if (mid_line(r, c) && mid_line(r, d) && (mid_line(r, a) || mid_line(r, b))) continue;
         if (map_get(&known, across.v[0], across.v[1], 0) == 1) continue;
         // (x, y) as the first triangle has it.
         bool as = false;
@@ -703,6 +706,9 @@ void rind_even(Mem *to, Rind *r, const FleshField *f, PlaceNumber size, size_t r
         if (i < 3) rind_compact(m, r);
         MEM_SIFT(m, MEM_ROOT(*r));
     }
+    size_t left = 0;
+    for (size_t i = 0; i < r->tris.n; i++) { Tri t = AT(r->tris, i); if (!(mid_line(r, t.v[0]) && mid_line(r, t.v[1]) && mid_line(r, t.v[2]))) AT(r->tris, left++) = t; }
+    r->tris.n = left;
     rind_compact(m, r);
     MEM_KEEP(to, m, MEM_ROOT(*r));
 }
