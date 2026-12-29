@@ -5,11 +5,13 @@
 //                     touched that is not its own
 //   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size
 //   test pinch 1      a thin wavy sheet thinned: its two sides come to share no edge, and its picture goes with it
+//   test dense 1      a bevelled board split fine: no edge is too long, none is open, and its thin bevels are not split as often as its length
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
 // run: finer 1
 // run: pinch 1
+// run: dense 1
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -234,6 +236,41 @@ static int race(unsigned n) {
     return !same;
 }
 
+static int dense(void) {
+    Mem m;
+    mem_open(&m);
+    // A long box with a thin strip along each long side: the strips are a fortieth as wide as the box.
+    const float X[2] = {-1.f, 1.f}, Y[4] = {-.2f, -.19f, .19f, .2f};
+    V3s at = {0};
+    Tris tris = {0};
+    for (int z = 0; z < 2; z++) for (int j = 0; j < 4; j++) for (int i = 0; i < 2; i++) PUSH(&m, at, v3(X[i], Y[j], z ? .05f : 0.f));
+#define FOUR(A, B, C, D) do { PUSH(&m, tris, ((Tri){{A, B, C}})); PUSH(&m, tris, ((Tri){{A, C, D}})); } while (0)
+    for (uint32_t j = 0; j < 3; j++) {
+        const uint32_t a = j * 2;
+        FOUR(a, a + 2, a + 3, a + 1);
+        FOUR(a + 8, a + 9, a + 11, a + 10);
+        FOUR(a, a + 8, a + 10, a + 2);
+        FOUR(a + 1, a + 3, a + 11, a + 9);
+    }
+    FOUR(0, 1, 9, 8);
+    FOUR(6, 14, 15, 7);
+#undef FOUR
+    const Mesh board = mesh_of_tris(&m, at, tris);
+    Mesh fine;
+    const Why why = solid_densed(&m, &board, .03f, 2, &fine);
+    if (why) { printf("%s\n", why); return 1; }
+    const EdgeMap e = edges_of(&m, &fine, 2);
+    float most_ = 0.f;
+    double area = 0.;
+    for (size_t i = 0; i < e.ends.n; i++) most_ = mostf(most_, len(sub(AT(fine.at, e.ends.p[i].v[0]), AT(fine.at, e.ends.p[i].v[1]))));
+    for (size_t f = 0; f < faces_of(&fine); f++) { const Tri3 t = tri3_at(&fine, f); area += .5 * (double)len(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))); }
+    // Closed: each edge has two triangles, so there are three edges to two of them.
+    const bool shut = e.ends.n * 2 == faces_of(&fine) * 3;
+    const bool good = most_ <= .03f && shut && fabs(area - 1.84) < 1e-3 && faces_of(&fine) < 60000;       // 458752 when every triangle went in four
+    printf("a board split: %zu triangles, the longest edge %.4f, %.4f m2, %s\n", faces_of(&fine), (double)most_, area, shut ? "shut" : "OPEN");
+    mem_close(&m);
+    return !good;
+}
 static int finer(void) {
     enum { ROUND = 200, HIGH = 100 };
     Mem m;
@@ -325,6 +362,7 @@ static int pinch(void) {
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();
+    if (n > 2 && !strcmp(arg[1], "dense")) return dense();
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

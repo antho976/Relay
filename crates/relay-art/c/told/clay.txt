@@ -18,7 +18,7 @@ solid.clay(unit=1, seen=None, at=(0, 0), tilt=0, fine)   seen="front" (its face 
   Without seen: (x, y, z). Written along a photograph, a form's places are read off the photograph.
 Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock; to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
   .ball(at, r or (rx, ry, rz), rot)
-  .limb([(x, y, z, r[, r2[, turn]]), ..], up, strands=0, deep)   a bent bar, r2 its other half width; strands=9: rope, root, muscle fibre
+  .limb([(x, y, z, r[, r2[, turn]]), ..], up, strands=0, deep)   a bent bar, r its half width as you see it, r2 in depth; strands=9: rope, root, muscle fibre
   .flap(outline, t, bulge=[places])   a sheet t thick through 3D places round its rim: ear, wing, leaf, cloak
   .meld(solid or list, at, rot, m, keep=False)   another body, a head made straight and turned here; keep: only what both have
     these take join= (how wide they melt together; 0 hard; left out: as suits them), cut=True (taken away instead), mark="ear",

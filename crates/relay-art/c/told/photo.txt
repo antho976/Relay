@@ -19,4 +19,5 @@ Then clay in the photo's own pixels, right under them however near and tilted it
   (x, y, depth, ..): depth is "mid", the plane x = 0 (from the side), "mid+90": 90 pixels nearer than it, "beak" or "beak-20": as deep as that point; a
   number alone counts from a plane through the thing's middle straight across the view, not x = 0 where the photo has a tilt. "ear_l" alone is that point.
   Radii are pixels too. both=True mirrors over x = 0. For a second photo: solid.clay(seen="photo:1").meld(c, join=0)..
-art_match(path, reference=..) then says where the outline is off, by these cameras; art_view(path, from="photo:2") looks through one.
+With a model: art_match(path, reference=..) lays its outline over the photos, by these cameras, shows the head and the worst places large beside them and
+says in mm what to move where: in each round. art_view(path, from="photo:2") looks through one.

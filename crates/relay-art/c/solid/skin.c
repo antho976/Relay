@@ -142,7 +142,7 @@ Mesh solid_rounded(Mem *mem, const Mesh *m, double sharp, unsigned threads) {
     return o;
 }
 
-/// Every triangle split in four until none has an edge longer than `edge`.
+/// How long the longest edge is.
 static float longest(const Mesh *t) {
     float most_ = 0.f;
     for (size_t f = 0; f < faces_of(t); f++) {
@@ -154,31 +154,61 @@ static float longest(const Mesh *t) {
     return most_;
 }
 static V2 half(V2 a, V2 b) { return (V2){{(a.c[0] + b.c[0]) / 2.f, (a.c[1] + b.c[1]) / 2.f}}; }
-static Mesh in_four(Mem *mem, const Mesh *t, unsigned threads) {
+/// Edges longer than `edge` split in the middle, and their triangles with them: in four, three or two, so nothing opens. Short ones stay, or a thin
+/// bevel would be split as often as the board it goes round; and of a long thin triangle only the longest goes at first, or its width
+/// is split fine long before its length is.
+static Mesh split(Mem *mem, const Mesh *t, float edge, unsigned threads) {
     Mem own;
     mem_open(&own);
     EdgeMap e = edges_of(&own, t, threads);
-    uint32_t h = (uint32_t)t->at.n;
     size_t n = faces_of(t);
     V3s at = {0};
     Tris tris = {0};
     V2s u = {0};
-    Ids of = {0};
-    SIZED(&own, at, h + e.ends.n);
-    copy(at.p, t->at.p, h * sizeof *at.p);
-    for (size_t i = 0; i < e.ends.n; i++) { Edge v = AT(e.ends, i); AT(at, h + i) = lerp(AT(t->at, v.v[0]), AT(t->at, v.v[1]), 0.5f); }
+    Ids of = {0}, mid = {0};
+    for (size_t i = 0; i < t->at.n; i++) PUSH(&own, at, t->at.p[i]);
+    SIZED(&own, mid, e.ends.n);
+    FILL(mid, 0);
+    for (size_t f = 0; f < n; f++) {
+        const Tri3 p = tri3_at(t, f);
+        float l[3];
+        for (size_t k = 0; k < 3; k++) l[k] = len(sub(p.p[k], p.p[(k + 1) % 3]));
+        const size_t most_ = l[0] >= l[1] && l[0] >= l[2] ? 0 : l[1] >= l[2] ? 1 : 2;
+        const bool thin = l[most_] > 1.5f * leastf(l[0], leastf(l[1], l[2]));
+        for (size_t k = 0; k < 3; k++) if (!(l[k] <= edge) && (!thin || k == most_)) AT(mid, AT(e.corner_edge, f * 3 + k)) = 1;
+    }
+    for (size_t i = 0; i < e.ends.n; i++) {
+        const Edge v = AT(e.ends, i);
+        const bool cut = mid.p[i];
+        mid.p[i] = cut ? (uint32_t)at.n : UINT32_MAX;
+        if (cut) PUSH(&own, at, lerp(AT(t->at, v.v[0]), AT(t->at, v.v[1]), 0.5f));
+    }
     const V2s *uv = v2s(t, "uv");
     if (!uv) give_up("a plain mesh without its picture");
     for (size_t f = 0; f < n; f++) {
-        Tri v = tri_at(t, f), m;
-        V2 c[3], d[3];
-        for (size_t k = 0; k < 3; k++) { m.v[k] = h + AT(e.corner_edge, f * 3 + k); c[k] = AT(*uv, f * 3 + k); }
-        for (int k = 0; k < 3; k++) d[k] = half(c[k], c[(k + 1) % 3]);
-        Tri a[4] = {{{v.v[0], m.v[0], m.v[2]}}, {{m.v[0], v.v[1], m.v[1]}}, {{m.v[2], m.v[1], v.v[2]}}, m};
-        V2 b[4][3] = {{c[0], d[0], d[2]}, {d[0], c[1], d[1]}, {d[2], d[1], c[2]}, {d[0], d[1], d[2]}};
-        for (int q = 0; q < 4; q++) {
-            PUSH(&own, tris, a[q]);
-            for (int k = 0; k < 3; k++) PUSH(&own, u, b[q][k]);
+        const Tri v = tri_at(t, f);
+        uint32_t m[3], q[4][3];                 // corners 0 to 2, and 3 to 5: the middle of the edge from corner 0, 1, 2
+        V2 c[6];
+        size_t cut = 0, many = 0;
+        for (size_t k = 0; k < 3; k++) { m[k] = AT(mid, AT(e.corner_edge, f * 3 + k)); c[k] = AT(*uv, f * 3 + k); cut += m[k] != UINT32_MAX; }
+        for (size_t k = 0; k < 3; k++) c[3 + k] = half(c[k], c[(k + 1) % 3]);
+        const uint32_t is[6] = {v.v[0], v.v[1], v.v[2], m[0], m[1], m[2]};
+#define TO(A, B, C) do { q[many][0] = (uint32_t)(A); q[many][1] = (uint32_t)(B); q[many++][2] = (uint32_t)(C); } while (0)
+        if (cut == 3) { TO(0, 3, 5); TO(3, 1, 4); TO(5, 4, 2); TO(3, 4, 5); }
+        else if (cut == 2) {
+            // Corner `x` lies between the two; of the four sided rest the shorter way across is taken.
+            const size_t x = m[0] == UINT32_MAX ? 2 : m[1] == UINT32_MAX ? 0 : 1, y = (x + 1) % 3, z = (x + 2) % 3;
+            TO(x, 3 + x, 3 + z);
+            if (len(sub(AT(at, is[3 + x]), AT(at, is[z]))) <= len(sub(AT(at, is[3 + z]), AT(at, is[y])))) { TO(3 + x, y, z); TO(3 + x, z, 3 + z); }
+            else { TO(3 + x, y, 3 + z); TO(y, z, 3 + z); }
+        } else if (cut == 1) {
+            const size_t x = m[0] != UINT32_MAX ? 0 : m[1] != UINT32_MAX ? 1 : 2, y = (x + 1) % 3, z = (x + 2) % 3;
+            TO(x, 3 + x, z); TO(3 + x, y, z);
+        } else TO(0, 1, 2);
+#undef TO
+        for (size_t k = 0; k < many; k++) {
+            PUSH(&own, tris, ((Tri){{is[q[k][0]], is[q[k][1]], is[q[k][2]]}}));
+            for (int j = 0; j < 3; j++) PUSH(&own, u, c[q[k][j]]);
             PUSH(&own, of, (uint32_t)f);
         }
     }
@@ -203,7 +233,7 @@ Why solid_densed(Mem *mem, const Mesh *m, float edge, unsigned threads, Mesh *ou
     while (!(longest(&t) <= edge)) {
         if (faces_of(&t) > 500000) { bad = solid_why(mem, "dense(%s) makes over two million triangles; use a longer edge", solid_real32(mem, edge)); break; }
         mem_open(&rooms[1 - now]);
-        t = in_four(&rooms[1 - now], &t, threads);
+        t = split(&rooms[1 - now], &t, edge, threads);
         mem_close(&rooms[now]);
         now = 1 - now;
     }
