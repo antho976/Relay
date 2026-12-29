@@ -23,7 +23,7 @@
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
 // run: spoil ../tests/c_recipe/robots.txt 300
-// run: spoil ../tests/c_recipe/caves.txt 150
+// run: spoil ../tests/c_recipe/caves.txt 1500
 // run: spoil ../tests/c_recipe/cloth.txt 3000
 // run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/form.txt 600

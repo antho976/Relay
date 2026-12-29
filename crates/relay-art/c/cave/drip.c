@@ -23,6 +23,18 @@ static size_t levels(const CavernNear *n, float x, float y, float out[8], float 
     }
     return many;
 }
+/// How much of a root `r` wide there is rock for all round it, 1 the whole, 0 not a third: over an edge its top would stand cut off in the air.
+static float rooted(const CavernNear *n, V3 at, float r, bool hangs) {
+    for (float much = 1.f; much > 0.3f; much *= 0.7f) {
+        bool all = true;
+        for (int k = 0; k < 8 && all; k++) {
+            const float a = 0.785398f * (float)k, far = r * much * 2.2f, slack = 0.12f + far * 0.9f; const V3 q = v3(at.c[0] + cosf(a) * far, at.c[1] + sinf(a) * far, at.c[2] + (hangs ? -0.35f : 0.35f)); const float z = hangs ? cavern_roof(n, q, 1.2f) : cavern_floor(n, q, 1.2f);
+            all = fabsf(z) < 1e9f && fabsf(z - at.c[2]) < slack;
+        }
+        if (all) return much;
+    }
+    return 0.f;
+}
 /// Everything of one piece. The same whichever part or level asks.
 static Drips dripped(Mem *m, const CavernPlan *p, const RCave *c, V3 lo, V3 hi) {
     Drips o = {0}; const CavernNear n = cavern_near(m, p, lo, hi); const uint32_t s = p->seed ^ 0xD419;
@@ -45,7 +57,7 @@ static Drips dripped(Mem *m, const CavernPlan *p, const RCave *c, V3 lo, V3 hi) 
             if (open) continue;
             const float span = top - floor_, size = LOT(4) * LOT(5), lane = 0.75f; const uint32_t own = noise_hash(i, j, 9, s);
             const bool walked = off[k] < lane + 0.25f;
-            float long_ = span * (0.10f + 0.62f * size) + 0.10f, thick = 0.035f + long_ * (0.085f + 0.07f * LOT(6));
+            float long_ = span * (0.10f + 0.62f * size) + 0.10f, thick = leastf(0.035f + long_ * (0.085f + 0.07f * LOT(6)), 0.17f + 0.045f * long_);
             if (LOT(7) < 0.24f) { PUSH(m, o, (Drip){STRAW, v3(x, y, top), v3(x, y, top - 0.12f - 0.55f * LOT(8)), 0.011f, own}); continue; }
             if (walked) { const float room_ = span - 2.25f; if (room_ < 0.12f) continue; long_ = leastf(long_, room_); }
             if (LOT(10) < 0.13f && !walked) {
@@ -55,14 +67,21 @@ static Drips dripped(Mem *m, const CavernPlan *p, const RCave *c, V3 lo, V3 hi) 
                 if (best < top - 0.12f) { PUSH(m, o, (Drip){CURTAIN, v3(x, y, top), to, leastf(0.25f + 0.55f * LOT(12), span * 0.3f), own}); continue; }
             }
             const float under = LOT(13) < 0.62f && !walked ? long_ * (0.25f + 0.75f * LOT(14)) : 0.f;
-            if (!walked && (long_ + under > span * 0.86f || (span < 4.5f && LOT(15) < 0.10f * much))) { PUSH(m, o, (Drip){COLUMN, v3(x, y, top), v3(x, y, floor_), 0.07f + span * (0.035f + 0.05f * LOT(16)), own}); continue; }
+            if (!walked && (long_ + under > span * 0.86f || (span < 4.5f && LOT(15) < 0.10f * much))) {
+                const float r = 0.07f + span * (0.035f + 0.05f * LOT(16)), least_ = mostf(leastf(rooted(&n, v3(x, y, top), r * 0.7f, true), rooted(&n, v3(x, y, floor_), r * 0.7f, false)), 0.35f);
+                PUSH(m, o, (Drip){COLUMN, v3(x, y, top), v3(x, y, floor_), r * least_, own});
+                continue;
+            }
+            const float hold = rooted(&n, v3(x, y, top), thick, true);
+            if (hold == 0.f) continue;
+            long_ *= hold; thick *= hold;
             PUSH(m, o, (Drip){HANGS, v3(x, y, top), v3(x, y, top - long_), thick, own});
             // One that is old has younger ones round its root.
             if (thick > 0.085f) for (uint32_t a = 0; a < 5; a++) {
                 const float w = 6.2832f * ((float)a + 0.8f * noise_unit(noise_hash(i, j, 20 + (int32_t)a, s))) / 5.f, far = thick * (1.0f + 1.1f * noise_unit(noise_hash(i, j, 30 + (int32_t)a, s))), l = long_ * (0.12f + 0.5f * squaref(noise_unit(noise_hash(i, j, 40 + (int32_t)a, s)))); const V3 e = v3(x + cosf(w) * far, y + sinf(w) * far, top - 0.35f); const float t = cavern_roof(&n, e, 1.2f);
-                if (noise_unit(noise_hash(i, j, 50 + (int32_t)a, s)) < 0.75f && t != FLT_MAX) PUSH(m, o, (Drip){HANGS, v3(e.c[0], e.c[1], t), v3(e.c[0], e.c[1], t - l), 0.022f + l * 0.10f, own + a + 1});
+                if (noise_unit(noise_hash(i, j, 50 + (int32_t)a, s)) < 0.75f && t != FLT_MAX && rooted(&n, v3(e.c[0], e.c[1], t), 0.022f + l * 0.10f, true) > 0.9f) PUSH(m, o, (Drip){HANGS, v3(e.c[0], e.c[1], t), v3(e.c[0], e.c[1], t - l), 0.022f + l * 0.10f, own + a + 1});
             }
-            if (under > 0.12f) PUSH(m, o, (Drip){STANDS, v3(x, y, floor_), v3(x, y, floor_ + under), thick * 1.15f + 0.05f, own ^ 77});
+            if (under > 0.12f && rooted(&n, v3(x, y, floor_), (thick * 1.15f + 0.05f) * 0.8f, false) > 0.9f) PUSH(m, o, (Drip){STANDS, v3(x, y, floor_), v3(x, y, floor_ + under), thick * 1.15f + 0.05f, own ^ 77});
         }
         #undef LOT
     }
@@ -79,7 +98,7 @@ static V3 round_at(const Drip *d, float a, float r, float z, float t) {
 static float bead_of(const Drip *d, float along) { const float s = (float)(d->seed >> 10 & 1023) * 0.37f; return 1.f + 0.12f * noise_smooth(v3(s, along / 0.055f, 0.5f), 11, (Wrap){0}) + 0.24f * noise_smooth(v3(s, along / 0.19f, 1.5f), 12, (Wrap){0}); }
 static void turned(Made *q, const Drip *d) {
     static const size_t SEG[] = {16, 9, 6, 4}, ROWS[] = {18, 9, 5, 3}; Mem *m = q->m;
-    const float long_ = fabsf(d->to.c[2] - d->at.c[2]), way = d->to.c[2] < d->at.c[2] ? -1.f : 1.f; const uint8_t l = q->level < 3 ? q->level : 3; const size_t seg = d->r > 0.09f ? SEG[l] : upper_n(SEG[l] / 2, 4), rows = long_ > 0.7f ? ROWS[l] : upper_n(ROWS[l] / 2, 3);
+    const float long_ = fabsf(d->to.c[2] - d->at.c[2]), way = d->to.c[2] < d->at.c[2] ? -1.f : 1.f; const uint8_t l = q->level < 3 ? q->level : 3; const size_t seg = d->r > 0.18f ? SEG[l] * 3 / 2 : d->r > 0.09f ? SEG[l] : upper_n(SEG[l] / 2, 4), rows = long_ > 2.f ? ROWS[l] * 3 / 2 : long_ > 0.7f ? ROWS[l] : upper_n(ROWS[l] / 2, 3);
     V3s *rings = (V3s *)mem_grow(m, NULL, &(size_t){0}, rows + 2, sizeof(V3s)); Floats us = {0}, vs = {0};
     const float foot = d->r * (d->kind == STANDS ? 1.55f : 2.0f);
     for (size_t i = 0; i < rows + 2; i++) {
