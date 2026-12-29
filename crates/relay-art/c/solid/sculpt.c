@@ -596,6 +596,8 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
     float area = net_area(net, w->threads), usual_ = (float)sqrt((double)area / most(SQUARES / (double)(s->share ? s->share : 1), 90000.));
     // What is thin gets a finer net, or it could not be told from nothing.
     float cell = mostf(s->fine.has ? (float)s->fine.x : leastf(usual_, start_least(&start) / 7.f), 2e-5f);
+    if (by->look != 0.f) { const V3 d = sub(start.hi, start.lo); cell = mostf(cell, solid_look(by, mostf(d.c[0], mostf(d.c[1], d.c[2])))); }
+    const double asked = by->look != 0.f ? (double)cell : s->fine.x;
     Planning p = {.mem = plan, .start = &start, .net = net, .cell = cell, .threads = w->threads, .edges = -0.f, .area = area};
     for (size_t e = 0; e < start.sharp.n; e++) p.edges += len(sub(start.sharp.p[e].ends[1], start.sharp.p[e].ends[0]));
     for (size_t i = 0; i < s->steps.n; i++) planned(&p, &s->steps.p[i]);
@@ -613,7 +615,7 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
     }
     if (any) {
         cell = grid_cell_for(start.lo, start.hi, w->pad, cell);
-        if (s->fine.has && cell > (float)s->fine.x * 1.02f) return solid_why(mem, "fine=%s makes too many points for a body this large; %.4f fits", solid_real(plan, s->fine.x), (double)cell);
+        if (s->fine.has && cell > (float)asked * 1.02f) return solid_why(mem, "fine=%s makes too many points for a body this large; %.4f fits", solid_real(plan, s->fine.x), (double)cell);
     } else {
         // Its sides are halved until none is longer than asked, and a side of steel a kilometre long would be so until no memory is left. No
         // skin whose sides are so long at most has fewer faces than this: what may still fit is not refused.

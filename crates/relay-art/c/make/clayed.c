@@ -104,23 +104,70 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf
             }
             Shape shape = make_shape(m, &s->of.p[k], &n->tool->kit);
             Mesh *body = NEW(m, Mesh, (Mesh){0});
-            Why bad = shape_mesh(m, &shape, by, body);
+            Makers mine = *by;
+            mine.close = NULL;
+            Why bad = shape_mesh(m, &shape, &mine, body);
             if (bad) return bad;
             if (lies) { *body = mesh_copy(m, body); mesh_move(m, body, lies); }
             o.body = body;
+            // What a close look sees of it, finer; nothing where that is nothing.
+            const SolidClose aim = make_aimed(m, &s->of.p[k], lies, by->close);
+            Mesh *part = NEW(m, Mesh, (Mesh){0});
+            mine.close = &aim;
+            o.part = NULL;
+            if (aim.of && !shape_mesh(m, &shape, &mine, part)) {
+                if (lies) { *part = mesh_copy(m, part); mesh_move(m, part, lies); }
+                o.part = part;
+            }
             PUSH(m, *out, o);
         }
     }
     return NULL;
 }
+SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose *by) {
+    Xf on = lies ? *lies : xf_none();
+    if (!by) return (SolidClose){0};
+    for (; s->is == R_SHAPE_SOLID; ) {
+        const RSolid *o = s->solid;
+        if (o->is == SOLID_MOVED) { on = xf_after(&on, &o->moved.xf); s = &o->moved.of; }
+        else if (o->is == SOLID_FEWER) s = &o->fewer.of;
+        else if (o->is == SOLID_SCULPT) {
+            // Marks alone leave the form as it is (draft.c, bared).
+            for (size_t i = 0; i < o->sculpt->steps.n; i++) if (o->sculpt->steps.p[i].is != R_STEP_MARK) return (SolidClose){0};
+            s = &o->sculpt->of;
+        } else break;
+    }
+    if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL || s->solid->model->is != R_OP_CLAY) return (SolidClose){0};
+    SolidClose out = {.of = &s->solid->model->clay, .n = by->n, .fine = by->fine};
+    struct { SolidFrame *p; size_t n, cap; } all = {0};
+    SIZED(m, all, by->n);
+    for (size_t i = 0; i < by->n; i++) for (int k = 0; k < 4; k++) {
+        const V3 n = by->p[i].n[k];
+        V3 to = v3(0.f, 0.f, 0.f);
+        float d = by->p[i].d[k];
+        for (int r = 0; r < 3; r++) { for (int c = 0; c < 3; c++) to.c[c] += n.c[r] * (float)on.m[r][c]; d -= n.c[r] * (float)on.m[r][3]; }
+        const float size = len(to);
+        if (!(size > 1e-6f)) return (SolidClose){0};
+        // A little wider than what it goes into, whose joins feel it there.
+        all.p[i].n[k] = mul(to, 1.f / size);
+        all.p[i].d[k] = (d - 24.f * by->fine) / size;
+        out.fine = by->fine / size;
+    }
+    out.p = all.p;
+    return out;
+}
 Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out) {
     Clay clay = {.fine = (float)c->fine};
-    Why bad = laid(n, m, c, by, NULL, 0, &clay.steps);
-    return bad ? bad : clay_made(m, &clay, by, out);
+    Makers mine = *by;
+    if (by->close && by->close->of != c) mine.close = NULL;
+    Why bad = laid(n, m, c, &mine, NULL, 0, &clay.steps);
+    return bad ? bad : clay_made(m, &clay, &mine, out);
 }
 Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out) {
     (void)n;
     Clay clay = {0};
     Why bad = formed(m, f, by->threads, NULL, &clay.steps);
-    return bad ? bad : clay_made(m, &clay, by, out);
+    Makers mine = *by;
+    mine.close = NULL;
+    return bad ? bad : clay_made(m, &clay, &mine, out);
 }

@@ -3,12 +3,14 @@
 //                    from 0 to 1; it prints a number of what came out, the same for every compiler
 //   test known       what is known beforehand: a ball's size, a limb's, a cut, a mirror image, a groove as deep as asked, a pull that goes where it was told
 //   test shaped 1    broad forms laid on: as high as asked, gone at their rim, a step whose higher side is the one named, a thin leaf whole; a bulge without a cone
+//   test looks 1     made for a look alone, whole and close up: coarse, cut to the frame, and the same form
 //   test fuzz <n>    the same with numbers that are none, endless, nothing or huge: made or refused with a reason
 //   test race <n>    n threads that each make clay at once
 //   test time        one with thirty thousand strokes, the processor time each part of it takes
 // run: made 24
 // run: known
 // run: shaped 1
+// run: looks 1
 // run: fuzz 100
 // threads: race 3
 #include <pthread.h>
@@ -358,6 +360,51 @@ static void shaped(void) {
     if (!(stands(&m, 0.f, 0.f) < 0.0012f)) stop("what was evened as it is seen stands as before", (int)(stands(&m, 0.f, 0.f) * 1e6f));
     mem_close(&mem);
 }
+/// For a look alone: coarse and yet the same form; and of a close look only what its frame sees, as high as the whole has it, with strokes, an evened place and a body among it.
+static void looks(void) {
+    Mem mem;
+    mem_open(&mem);
+    static const float ONE[1][2] = {{0.f, 0.f}}, TWO[1][2] = {{0.024f, 0.f}};
+    Clay c = {.fine = 0.0005f};
+    PUSH(&mem, c.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(0.05f, 0.05f, 0.05f)));
+    ClayStep s = drawn_(&mem, CLAY_SWELL, 0.012f, 0.004f, ONE, 1);
+    PUSH(&mem, c.steps, s);
+    ClayStep even = {.is = CLAY_SOFTEN};
+    plain(&even);
+    PUSH(&mem, even.at, v3(0.f, 0.f, 0.054f)); PUSH(&mem, even.by, v3(0.01f, 0.003f, 0.f));
+    PUSH(&mem, c.steps, even);
+    PUSH(&mem, c.steps, drawn_(&mem, CLAY_SWELL, 0.008f, 0.002f, TWO, 1));
+    ClayStep pull = {.is = CLAY_PULL, .reach = 0.03f};
+    plain(&pull);
+    PUSH(&mem, pull.at, v3(-0.05f, 0.f, 0.f)); PUSH(&mem, pull.by, v3(-0.06f, 0.f, 0.f));
+    PUSH(&mem, c.steps, pull);
+    PUSH(&mem, c.steps, round_(&mem, v3(0.f, 0.04f, 0.02f), v3(0.02f, 0.02f, 0.02f)));
+    const Mesh whole = sure(&mem, &c);
+    // A frame of 24 mm round the swelling, looked at from above.
+    SolidFrame frame = {.n = {{{1.f, 0.f, 0.f}}, {{-1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, -1.f, 0.f}}}, .d = {-0.012f, -0.012f, -0.012f, -0.012f}};
+    const SolidClose close = {.p = &frame, .n = 1, .fine = 0.0006f};
+    uint64_t first = 0;
+    for (int k = 0; k < 6; k++) {
+        const bool near = k > 2;
+        Makers by = {.threads = k % 3 == 1 ? 1 : 4, .sculpt = &NEEDS, .look = k % 3 == 2 ? -1.f / 100.f : 0.001f, .close = near ? &close : NULL};
+        Mesh m = {0};
+        const Why why = clay_made(&mem, &c, &by, &m);
+        if (why) stop(why, k);
+        if (!m.corners.n || (!near && m.corners.n * 2 > whole.corners.n)) stop("a look is no coarser than the clay itself", (int)m.corners.n);
+        for (int i = -4; i <= 4; i++) { const float x = 0.002f * (float)i, a = stands(&m, x, 0.f), b = stands(&whole, x, 0.f); if (fabsf(a - b) > 6e-4f) { printf("%g m from the middle: %g and %g\n", (double)x, (double)a, (double)b); stop("a look shows another form", k); } }
+        for (size_t i = 0; near && i < m.at.n; i++) if (fabsf(m.at.p[i].c[0]) > 0.0135f || fabsf(m.at.p[i].c[1]) > 0.0135f) stop("a close look goes on beyond its frame", (int)i);
+        uint64_t h = 1;
+        for (size_t i = 0; i < m.at.n; i++) for (int d = 0; d < 3; d++) { uint32_t u; memcpy(&u, &m.at.p[i].c[d], 4); h = h * 31 + u; }
+        if (k % 3 == 0) first = h; else if (k % 3 == 1 && h != first) stop("a look by one thread is another", k);
+    }
+    // Where nothing is, that is said.
+    for (int i = 0; i < 4; i++) frame.d[i] = i ? -0.012f : 0.4f;
+    frame.d[1] = -0.5f;
+    Makers by = {.threads = 2, .sculpt = &NEEDS, .look = 0.001f, .close = &close};
+    Mesh m = {0};
+    if (!clay_made(&mem, &c, &by, &m)) stop("a close look beside the clay sees something", (int)m.at.n);
+    mem_close(&mem);
+}
 static double now(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static void timed(void) {
     Mem mem;
@@ -393,6 +440,7 @@ int main(int n, char **a) {
     uint32_t many = n > 2 ? (uint32_t)atoi(a[2]) : 10;
     if (!strcmp(what, "known")) { known(); puts("as known"); return 0; }
     if (!strcmp(what, "shaped")) { shaped(); puts("as shaped"); return 0; }
+    if (!strcmp(what, "looks")) { looks(); puts("as looked at"); return 0; }
     if (!strcmp(what, "time")) { timed(); return 0; }
     if (!strcmp(what, "race")) {
         pthread_t t[16]; uint32_t of[16];

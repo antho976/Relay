@@ -3,11 +3,11 @@
 #include "model/skin.h"
 #include "tex/noise.h"
 
-enum { PER_SPAN = 3, STROKES_MOST = 400000 };
+enum { PER_SPAN = 3, STROKES_MOST = 400000, ROUGH_ = 150, ROUGH_LOOK = 90 };
 /// The forms so far in triangles, not fine: what strokes are strewn on and lines are cast at.
-typedef struct { uint32_t forms, first; float h; Net net; V3s ways; Bvh tree; Wide wide; } Rough;
+typedef struct { uint32_t forms, first; float h, size; Net net; V3s ways; Bvh tree; Wide wide; } Rough;
 typedef struct { Mem *mem, *say; const Makers *by; ClayField f; float fine, h, narrow;               // `narrow`: half as wide as the narrowest stroke
-    const char *names[CLAY_MARKS]; int marks; uint32_t forms; Rough rough; Net frozen; uint32_t frozen_at; } Works;
+    const char *names[CLAY_MARKS]; int marks; uint32_t forms; Rough rough; Net frozen; uint32_t frozen_at; Net cut; float cut_h; } Works;      // cut: of what is frozen, what the frames of a close look see, finer
 
 static int marked(Works *w, const char *name) {
     if (!name) return -1;
@@ -184,7 +184,9 @@ static Why rough_of(Works *w, uint32_t first) {
     for (size_t i = first; i < w->f.pieces.n; i++) { const ClayPiece *q = &w->f.pieces.p[i]; if (q->is <= PIECE_BODY && q->how == CLAY_JOIN) { box.lo = lower(box.lo, q->box.lo); box.hi = upper(box.hi, q->box.hi); } }
     if (!(box.hi.c[0] > box.lo.c[0])) return "nothing is there yet to work on: a ball, a limb, a flap or a body comes first";
     V3 d = sub(box.hi, box.lo);
-    r->h = mostf(d.c[0], mostf(d.c[1], d.c[2])) / 150.f;
+    r->h = mostf(d.c[0], mostf(d.c[1], d.c[2]));
+    r->size = r->h;
+    r->h /= (float)(w->by->look != 0.f ? ROUGH_LOOK : ROUGH_);
     ClaySkin k;
     Why bad = clay_skin(w->mem, &w->f, first, box, r->h, 0, true, &k);
     if (bad) return bad;
@@ -439,9 +441,15 @@ static void strewing(void *of, size_t from, size_t to) {
     }
     mem_close(&own);
 }
+/// For a look alone: how far apart its points are; 0 where it is made as it is.
+static float looked(const Works *w) { return w->by->look != 0.f ? solid_look(w->by, w->rough.size) : 0.f; }
+/// And what is lower than about this does not show there.
+static float shown(const Works *w) { return w->by->close ? w->by->close->fine : looked(w); }
 static Why strokes(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     Why bad = rough_of(w, first);
     if (bad) return bad;
+    // Lower than what shows.
+    if (s->is == CLAY_STROKES && mostf(fabsf(s->high.lo), fabsf(s->high.hi)) < 0.35f * shown(w)) return NULL;
     const Net *net = &w->rough.net;
     Strewn t = {.w = w, .s = s};
     Floats where = {0};
@@ -511,26 +519,31 @@ static Why strokes(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
 
 // ---- its skin
 static float suits(Works *w) {
+    if (looked(w) > 0.f) return mostf(w->fine, looked(w));
     if (w->fine > 0.f) return w->fine;
     // About a million triangles; more where strokes are finer than that shows, up to what pictures of it show.
     float size = sqrtf(net_area(&w->rough.net, w->by->threads));
     return mostf(leastf(size / 650.f, w->narrow / 1.8f), size / 1300.f);
 }
-static Why skinned(Works *w, uint32_t first, Net *out) {
+/// `close`: what these frames see of it, as fine as that shows; NULL: all of it.
+static Why skinned(Works *w, uint32_t first, const SolidClose *close, Net *out) {
     Why bad = rough_of(w, first);
     if (bad) return bad;
-    if (!(w->h > 0.f)) w->h = suits(w);
+    if (!(w->h > 0.f) || looked(w) > 0.f) w->h = suits(w);
+    const float h = close ? w->cut_h = mostf(w->fine, mostf(close->fine, w->rough.size / 8000.f)) : w->h;
     double area = (double)net_area(&w->rough.net, w->by->threads), many = area / ((double)w->h * (double)w->h);
-    if (many > 1.2e7) return solid_why(w->say, "fine=%s makes %.0f million points; %.5f fits", solid_real32(w->say, w->h), many / 1e6, sqrt(area / 1.1e7));
+    if (many > 1.2e7 && !close) return solid_why(w->say, "fine=%s makes %.0f million points; %.5f fits", solid_real32(w->say, w->h), many / 1e6, sqrt(area / 1.1e7));
     Box3 box = none_yet();
     for (size_t i = first; i < w->f.pieces.n; i++) { const ClayPiece *q = &w->f.pieces.p[i]; if ((q->is <= PIECE_BODY && q->how == CLAY_JOIN) || q->is == PIECE_DAB) { box.lo = lower(box.lo, q->box.lo); box.hi = upper(box.hi, q->box.hi); } }
     ClaySkin k;
-    bad = clay_skin(w->mem, &w->f, first, box, w->h, w->marks, false, &k);
+    w->f.close = close;
+    bad = clay_skin(w->mem, &w->f, first, box, h, w->marks, false, &k);
+    w->f.close = NULL;
     if (bad) return bad;
     *out = (Net){.p = k.p, .tris = k.tris};
     for (int i = 0; i < w->marks; i++) PUSH(w->mem, out->marks, (NetMark){w->names[i], k.marks[i]});
     // Crumbs a cut leaves are nobody's work.
-    net_drop_crumbs(w->mem, out, 64);
+    net_drop_crumbs(w->mem, out, w->by->look != 0.f ? 6 : 64);
     return out->tris.n ? NULL : "nothing is left of it";
 }
 
@@ -600,28 +613,45 @@ static void taking(void *of, size_t from, size_t to) {      // `by` is asked for
 }
 static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     Net *n = &w->frozen;
+    if (s->is == CLAY_SOFTEN && w->by->look != 0.f) {
+        // Evened out over less than shows.
+        const Why no = rough_of(w, first);
+        float most_ = 0.f;
+        for (size_t i = 0; i < s->by.n; i++) most_ = mostf(most_, s->by.p[i].c[1]);
+        if (no || most_ < 2.5f * shown(w)) return no;
+    }
     // Several such steps after one another are done on one skin.
-    if (!(n->tris.n && w->frozen_at == w->f.pieces.n)) { Why bad = skinned(w, first, n); if (bad) return bad; }
+    if (!(n->tris.n && w->frozen_at == w->f.pieces.n)) {
+        Why bad = skinned(w, first, NULL, n);
+        if (bad) return bad;
+        w->cut = (Net){0};
+        // None of it may be in the frames.
+        if (w->by->close && skinned(w, first, w->by->close, &w->cut)) w->cut = (Net){0};
+    }
     Moving_ m = {.n = n, .s = s};
     unsigned threads = w->by->threads;
     if (s->is == CLAY_SOFTEN) {
-        Around a = net_round(own, n);
         float by = 0.f;
         for (size_t i = 0; i < s->by.n; i++) by = mostf(by, s->by.p[i].c[1]);
-        m.a = &a;
         Taken held = {.n = n, .s = s, .near = w->h * 1.5f};
         SIZED(own, held.at, s->at.n);
         share(s->at.n, 1, threads, taking, &held);
         ClayStep there = *s;
         there.at = held.at;
         m.s = &there;
-        SIZED(own, m.weight, n->p.n);
-        share(n->p.n, 4096, threads, weighing, &m);
-        int times = (int)withinf(ceilf(by * by / (w->h * w->h) * 1.7f), 1.f, 400.f);
-        for (int t = 0; t < times; t++) {
-            if (!t) SIZED(own, m.to, n->p.n);
-            share(n->p.n, 4096, threads, evening, &m);
-            copy(n->p.p, m.to.p, n->p.n * sizeof *n->p.p);
+        for (int go = 0; go < (w->cut.tris.n ? 2 : 1); go++) {
+            const float h = go ? w->cut_h : w->h;
+            if (go) { m.n = n = &w->cut; m.to = (V3s){0}; m.weight = (Floats){0}; }
+            Around a = net_round(own, n);
+            m.a = &a;
+            SIZED(own, m.weight, n->p.n);
+            share(n->p.n, 4096, threads, weighing, &m);
+            int times = (int)withinf(ceilf(by * by / (h * h) * 1.7f), 1.f, 400.f);
+            for (int t = 0; t < times; t++) {
+                if (!t) SIZED(own, m.to, n->p.n);
+                share(n->p.n, 4096, threads, evening, &m);
+                copy(n->p.p, m.to.p, n->p.n * sizeof *n->p.p);
+            }
         }
     } else {
         size_t many = s->at.n, row = many + 4;
@@ -656,9 +686,12 @@ static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         for (size_t i = 0; i < many; i++) for (size_t k = 0; k < i; k++) if (!(len(sub(s->at.p[i], s->at.p[k])) > w->h * 0.01f)) return solid_why(w->say, "pull: its pairs %zu and %zu take hold of the same place, (%.4f, %.4f, %.4f): one is enough; many such say that the form is not where the picture has it", k + 1, i + 1, (double)s->at.p[i].c[0], (double)s->at.p[i].c[1], (double)s->at.p[i].c[2]);
         if (!solved(a.p, many + 1, 3)) return "pull: its places say no one answer: some lie on one another";
         m.by = a.p;
-        SIZED(own, m.to, n->p.n);
-        share(n->p.n, 4096, threads, pulling, &m);
-        copy(n->p.p, m.to.p, n->p.n * sizeof *n->p.p);
+        for (int go = 0; go < (w->cut.tris.n ? 2 : 1); go++) {
+            if (go) { m.n = n = &w->cut; m.to = (V3s){0}; }
+            SIZED(own, m.to, n->p.n);
+            share(n->p.n, 4096, threads, pulling, &m);
+            copy(n->p.p, m.to.p, n->p.n * sizeof *n->p.p);
+        }
     }
     for (size_t i = first; i < w->f.pieces.n; i++) w->f.pieces.p[i].is = PIECE_GONE;
     w->frozen_at = (uint32_t)w->f.pieces.n;
@@ -668,8 +701,10 @@ static Why moved(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
 /// What was frozen is a body again, for what comes after.
 static void thawed(Works *w) {
     if (!w->frozen.tris.n || w->frozen_at != w->f.pieces.n) return;
-    put_in(w, bodied(w, kept_net(w->mem, w->frozen)));
-    w->frozen = (Net){0};
+    ClayPiece q = bodied(w, kept_net(w->mem, w->frozen));
+    if (w->cut.tris.n) q.part = bodied(w, kept_net(w->mem, w->cut)).body;
+    put_in(w, q);
+    w->frozen = w->cut = (Net){0};
 }
 /// Numbers a body can be made of: 100 km at most, and nothing without a size.
 static bool fits(float x) { return x > -1e5f && x < 1e5f; }
@@ -697,7 +732,7 @@ static Why sane(const ClayStep *s) {
 Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
     Mem work;
     mem_open(&work);
-    Works w = {.mem = &work, .say = mem, .by = by, .fine = c->fine, .h = c->fine, .narrow = 1e30f, .f = {.mem = &work, .threads = by->threads}};
+    Works w = {.mem = &work, .say = mem, .by = by, .fine = c->fine, .h = by->look != 0.f ? 0.f : c->fine, .narrow = 1e30f, .f = {.mem = &work, .threads = by->threads, .look = by->look != 0.f}};
     Ids firsts = {0};
     Why bad = c->fine == 0.f || sized(c->fine) ? NULL : "fine= is metres between points, above zero";
     uint32_t first = 0;
@@ -719,6 +754,7 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
                 if (!n.tris.n) { bad = "a body melted into clay has no triangles"; break; }
                 ClayPiece q = bodied(&w, kept_net(&work, n));
                 if (!q.body->tree.tris.n) { bad = "a body melted into clay has no triangle with any width"; break; }
+                if (s->part) { const Net part = net_of(&work, s->part, by->threads); if (part.tris.n) q.part = bodied(&w, kept_net(&work, part)).body; }
                 V3 d = sub(q.box.hi, q.box.lo);
                 q.how = s->how;
                 q.k = s->join < 0.f ? leastf(d.c[0], leastf(d.c[1], d.c[2])) * (s->how == CLAY_JOIN ? 0.1f : 0.02f) : s->join;
@@ -739,7 +775,8 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
         }
         mem_close(&own);
     }
-    if (!bad && !(w.frozen.tris.n && w.frozen_at == w.f.pieces.n)) bad = skinned(&w, 0, &w.frozen);
+    if (!bad && !(w.frozen.tris.n && w.frozen_at == w.f.pieces.n)) { w.cut = (Net){0}; bad = skinned(&w, 0, by->close, &w.frozen); }
+    if (!bad && w.cut.tris.n) w.frozen = w.cut;
     if (!bad) { Mesh m = net_mesh(&work, &w.frozen); *out = mesh_copy(mem, &m); }
     mem_close(&work);
     return bad;

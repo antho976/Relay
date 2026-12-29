@@ -9,6 +9,7 @@
 // "strip" (an ornament's), and points' marks, "mark:<name>" (point, F32). `solid_placed` turns "inner" into "mat", and adds
 // "part" (face, U32) and "rand" (face, F32).
 #pragma once
+#include "solid/close.h"
 #include "mesh/mesh.h"
 
 typedef const char *Why;                    // NULL: nothing is wrong
@@ -104,7 +105,11 @@ struct Makers {
     /// A model that was read: its mesh, and the names of its materials ("mat" by face); NULL when it was not.
     const Mesh *(*file)(void *of, const char *path, const char *const **mats, size_t *n);
     const struct SculptNeeds *sculpt;       // sculpt.h
+    float look;                             // for a look alone: metres, no sculpted skin is finer, whatever it says; below 0 that share of its longest side; 0: as it is asked
+    const SolidClose *close;                // with it: for a close look
 };
+/// Never finer than all of it wants, whatever it was reckoned from.
+static inline float solid_look(const Makers *by, float size) { return by->look < 0.f ? -by->look * size : mostf(by->look, size / 450.f); }
 extern const char SOLID_LEFT[];             // compare the answer's address with it
 
 /// A shape as a mesh, in its own space.

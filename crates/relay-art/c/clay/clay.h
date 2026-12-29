@@ -41,7 +41,7 @@ typedef struct {
     Box3 within;
     const struct Field *where;              // strokes only where this is, 0 to 1; NULL: everywhere
     const char *mark;                       // the paint finds what this step made under this name; NULL: none
-    const Mesh *body;
+    const Mesh *body, *part;            // part: of a close look what its frames see of the body, finer; NULL: none
 } ClayStep;
 LIST(ClayStep, ClaySteps);
 typedef struct { float fine; ClaySteps steps; } Clay;      // `fine`: metres between points, 0 for what suits it

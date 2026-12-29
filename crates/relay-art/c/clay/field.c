@@ -241,25 +241,79 @@ static bool inside(const ClayBody *b, V3 p) {
     }
     return yes > no;
 }
-static void body8(const ClayPiece *q, const Clay8 *p, F8 *d, F8 *marks, int many, float far) {
-    const ClayBody *b = q->body;
+/// For a look alone: by the way the nearest triangle faces, where that is plain; else as ever.
+static bool inside_near(const ClayBody *b, V3 p, const Near *n) {
+    const V3 *c = AT(b->tree.tris, n->tri).p, way = cross(sub(c[1], c[0]), sub(c[2], c[0])), off = sub(p, n->at);
+    const float up = dot(way, off), all = len(way) * n->d;
+    return all > 0.f && fabsf(up) > 0.97f * all ? up < 0.f : inside(b, p);
+}
+static void body8(const ClayBody *b, float k_, const Clay8 *p, F8 *d, F8 *marks, int many, float far, bool look, const ClayNear *near_) {
+    if (near_ && !many) {
+        for (int i = 0; i < LANES; i++) {
+            int c[3];
+            float s[3], x = 0.f;
+            for (int k = 0; k < 3; k++) { const float v = withinf((p->c[k][i] - near_->lo.c[k]) * near_->over, 0.f, (float)CLAY_NEAR - 1.f); c[k] = v < (float)CLAY_NEAR - 1.f ? (int)v : CLAY_NEAR - 2; s[k] = v - (float)c[k]; }
+            for (int e = 0; e < 8; e++) x += near_->d[c[2] + (e >> 2)][c[1] + (e >> 1 & 1)][c[0] + (e & 1)] * (e & 1 ? s[0] : 1.f - s[0]) * (e & 2 ? s[1] : 1.f - s[1]) * (e & 4 ? s[2] : 1.f - s[2]);
+            (*d)[i] = x;
+        }
+        return;
+    }
+    if (look && !many) {
+        // For a look alone: eight in a row that stay farther from it than it matters are known by the first and the last.
+        const V3 a = v3(p->c[0][0], p->c[1][0], p->c[2][0]), z = v3(p->c[0][LANES - 1], p->c[1][LANES - 1], p->c[2][LANES - 1]);
+        const float long_ = len(sub(z, a));
+        Near n[2];
+        const float da = bvh_nearest(&b->tree, a, far, &n[0]) ? n[0].d : far, dz = bvh_nearest(&b->tree, z, far, &n[1]) ? n[1].d : far;
+        if (da + dz > long_ + 2.f * leastf(k_ + long_ * 0.5f, far * 0.8f)) {
+            const bool in = da < far ? inside_near(b, a, &n[0]) : inside(b, a);
+            for (int i = 0; i < LANES; i++) { const V3 at = v3(p->c[0][i], p->c[1][i], p->c[2][i]); const float r = mostf(mostf(da - len(sub(at, a)), dz - len(sub(at, z))), 0.f); (*d)[i] = in ? -r : r; }
+            return;
+        }
+    }
     V3 was = v3(0.f, 0.f, 0.f);
     float last = 0.f;
     int in = -1;
     for (int i = 0; i < LANES; i++) {
+        if (look && !many && (i & 1) && i + 1 < LANES) continue;      // for a look alone: each second one lies between its two
         V3 at = v3(p->c[0][i], p->c[1][i], p->c[2][i]);
         float step = i ? len(sub(at, was)) : 0.f, most_ = i ? leastf(far, last + step * 1.001f + 1e-9f) : far;
         Near n;
         bool near = bvh_nearest(&b->tree, at, most_, &n);
         float r = near ? n.d : most_;
         // No skin between two places that are nearer to each other than one of them is to the skin: the same side.
-        if (in < 0 || !(step < last || step < r)) in = inside(b, at);
+        if (in < 0 || !(step < last || step < r)) in = look && near ? inside_near(b, at, &n) : inside(b, at);
         (*d)[i] = in ? -r : r;
         for (int k = 0; k < many; k++) {
             float v = 0.f;
             if (near && b->marks[k]) { Tri t = AT(b->tris, AT(b->from, n.tri)); V3 s = net_shares(n.at, &(Tri3){{AT(b->p, t.v[0]), AT(b->p, t.v[1]), AT(b->p, t.v[2])}}); for (int e = 0; e < 3; e++) v += AT(*b->marks[k], t.v[e]) * s.c[e]; }
             marks[k][i] = v;
         }
+        was = at;
+        last = r;
+    }
+    if (look && !many) for (int i = 1; i + 1 < LANES; i += 2) (*d)[i] = 0.5f * ((*d)[i - 1] + (*d)[i + 1]);
+}
+/// The body as it counts: finer in the frames of a close look.
+static const ClayBody *body_of(const ClayField *f, const ClayPiece *q) { return f->close && q->part ? q->part : q->body; }
+static float body_far(const ClayField *f, const ClayPiece *q) { return q->k + f->bins.slack * 2.f + f->lift; }
+void clay_nears(const ClayField *f, const ClayPiece *q, V3 lo, float side, ClayNear *out) {
+    const float step = side / (float)(CLAY_NEAR - 1), far = body_far(f, q);
+    out->lo = lo;
+    out->over = 1.f / step;
+    const ClayBody *b = body_of(f, q);
+    V3 was = lo;
+    float last = 0.f;
+    int in = -1;
+    // There and back, so that each is beside the one before.
+    for (int n = 0; n < CLAY_NEAR * CLAY_NEAR * CLAY_NEAR; n++) {
+        const int k = n / (CLAY_NEAR * CLAY_NEAR), y = n / CLAY_NEAR % CLAY_NEAR, j = k & 1 ? CLAY_NEAR - 1 - y : y, x = n % CLAY_NEAR, i = n / CLAY_NEAR & 1 ? CLAY_NEAR - 1 - x : x;
+        const V3 at = add(lo, mul(v3((float)i, (float)j, (float)k), step));
+        const float went = len(sub(at, was)), most_ = n ? leastf(far, last + went * 1.001f + 1e-9f) : far;
+        Near met;
+        const bool near = bvh_nearest(&b->tree, at, most_, &met);
+        const float r = near ? met.d : most_;
+        if (in < 0 || !(went < last || went < r)) in = near ? inside_near(b, at, &met) : inside(b, at);
+        out->d[k][j][i] = in ? -r : r;
         was = at;
         last = r;
     }
@@ -298,7 +352,7 @@ HOT void all_eight(const ClayField *f, const ClayTold *told, size_t n, const Cla
             case PIECE_BALL: d = ball8(q, p); break;
             case PIECE_LIMB: d = limb8(f, q, t, p); break;
             case PIECE_FLAP: d = flap8(q, p); break;
-            default: d = ALL8(0.f); body8(q, p, &d, own, many, q->k + f->bins.slack * 2.f + f->lift); of = own; break;
+            default: d = ALL8(0.f); body8(body_of(f, q), q->k, p, &d, own, many, body_far(f, q), f->look, t->near); of = own; break;
         }
         F8 was = on[top], d2 = q->how == CLAY_JOIN ? d : q->how == CLAY_CUT ? -d : d;
         on[top] = q->how == CLAY_JOIN ? melt8(was, d2, q->k) : -melt8(-was, q->how == CLAY_CUT ? d : -d, q->k);
@@ -350,7 +404,7 @@ void clay_binned(ClayField *f, Box3 all, float slack) {
 /// Puts a piece on the list if it is felt there, with the segments that are.
 static void felt(const ClayField *f, Mem *mem, uint32_t id, V3 at, float r, ClayTolds *out) {
     const ClayPiece *q = &AT(f->pieces, id);
-    ClayTold t = {id, q->from, q->to};
+    ClayTold t = {.piece = id, .from = q->from, .to = q->to};
     if (q->is == PIECE_OPEN || q->is == PIECE_CLOSE) {
         // A body of its own with nothing here is not opened at all.
         if (q->is == PIECE_CLOSE && out->n && f->pieces.p[out->p[out->n - 1].piece].is == PIECE_OPEN && q->how != CLAY_KEEP) { out->n--; return; }
@@ -387,7 +441,7 @@ void clay_felt(const ClayField *f, Mem *mem, V3 at, float r, uint32_t first, boo
 }
 void clay_fewer(const ClayField *f, Mem *mem, const ClayTolds *of, V3 at, float r, ClayTolds *out) {
     out->n = 0;
-    for (size_t i = 0; i < of->n; i++) felt(f, mem, of->p[i].piece, at, r, out);
+    for (size_t i = 0; i < of->n; i++) { const size_t was = out->n; felt(f, mem, of->p[i].piece, at, r, out); if (out->n > was) out->p[out->n - 1].near = of->p[i].near; }
 }
 float clay_at(const ClayField *f, Mem *own, ClayTolds *room, V3 p, uint32_t first, float r, float step, V3 *way) {
     clay_felt(f, own, p, r, first, true, room);
