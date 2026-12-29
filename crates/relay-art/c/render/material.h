@@ -65,7 +65,7 @@ typedef struct {
     float over;
     V3 sheen;
     MaybeV3 other, wear, dirt;
-    bool tint;
+    bool tint, dyed;
     const GlassTable *table;
     const Cover *cover;       // or null
     const Water *water;       // or null

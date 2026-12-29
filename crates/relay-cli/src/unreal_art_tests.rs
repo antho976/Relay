@@ -42,7 +42,8 @@ impl Draw {
             one("Leaf", [0.2, 0.4, 0.1, 1.], json!({"alphaMode": "MASK", "alphaCutoff": 0.5, "doubleSided": true}), json!({"soft": 0.001, "under": [0.2, 0.4, 0.1]})),
             one("Ember", [0.03, 0.02, 0.02, 1.], json!({"emissiveFactor": [1., 0.25, 0.], "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": 6.}}}), json!({})),
             one("Hair", [0.2, 0.1, 0.05, 1.], json!({"alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true}), json!({"hair": {"wet": 0.5, "shine": 1., "rough": 0.5}})),
-        ], slots: vec!["Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember", "Hair"], ..Draw::door() }
+            one("Crowd", [1.; 4], json!({}), json!({"tint": true})),
+        ], slots: vec!["Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember", "Hair", "Crowd"], ..Draw::door() }
     }
 
     fn png(&self, role: u8) -> Vec<u8> {

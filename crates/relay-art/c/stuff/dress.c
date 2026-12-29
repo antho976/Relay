@@ -134,6 +134,8 @@ Doc *stuff_needs(Mem *m, const RStuff *s) {
 bool stuff_is_said(const Doc *mat) { return object(path2(mat, "extras", "relay")); }
 /// src/groom/pelt.rs, `is_pelt`: a coat's layers are coloured by their points alone.
 static bool pelt(const Doc *mat) { return object(stuff_doc_get(path2(mat, "extras", "relay"), "fur")); }
+/// A crowd's (c/folk): its picture is light, and its points have the colours.
+static bool tinted(const Doc *mat) { return stuff_doc_is(stuff_doc_get(path2(mat, "extras", "relay"), "tint"), JSON_TRUE); }
 static Doc *or_none(Mem *m, const Doc *d) { return d ? stuff_doc_copy(m, d) : stuff_doc_none(m); }
 
 Doc *stuff_over(Mem *m, Doc *said, Doc *painted) {
@@ -241,7 +243,7 @@ void stuff_uncoloured(Mem *m, Doc *file, Doc *accessors, Doc *views) {
             uint64_t mat, color;
             if (!stuff_doc_u64(stuff_doc_get(p, "material"), &mat)) continue;
             const Doc *x = stuff_doc_at(mats, mat);
-            if (!stuff_is_said(x) || pelt(x)) continue;
+            if (!stuff_is_said(x) || pelt(x) || tinted(x)) continue;
             Doc *a = stuff_doc_in(m, p, "attributes");
             const Doc *had = stuff_doc_take(a, "COLOR_0");              // nothing where it is no object
             if (!stuff_doc_u64(had, &color) || !stuff_doc_is(stuff_doc_get(path2(x, "extras", "relay"), "marks"), JSON_TRUE)) continue;

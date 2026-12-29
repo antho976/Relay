@@ -64,6 +64,17 @@ static void told(Mem *m, const char *dir, const BuiltOnes *ones) {
     size_t worn = 0;
     for (size_t i = 0; i < write.n; i++) worn += jot_ends(jot_t(write.p[i].name), ".tres") && says(&write.p[i].b, "path=\"T_SK_");
     if (!worn) SAY("no material wears it\n");
+    // Of a crowd (c/folk) the picture is light, and the points have the colours: Godot is told to take them, and of nothing else.
+    for (int i = 0; i < 2; i++) {
+        const char *j = jot_fmt(m, "%-96s", i ? "{\"asset\":{\"version\":\"2.0\"},\"materials\":[{\"name\":\"M_Folk\",\"extras\":{\"relay\":{\"tint\":true}}}]}" : "{\"asset\":{\"version\":\"2.0\"},\"materials\":[{\"name\":\"M_Folk\"}]}");
+        const uint32_t n = (uint32_t)strlen(j), head[5] = {0x46546c67u, 2, 20 + n, n, 0x4e4f534au}; Bytes glb = {0}; GodotFiles far = {0}, kit = {0}; Words left = {0}; GodotKit *c = godot_kit(m, dir, "folk.star"); size_t dyed = 0;
+        bytes_put(m, &glb, head, sizeof head);
+        bytes_put(m, &glb, j, n);
+        godot_model(c, &(GodotModel){.name = "SK_Folk_01", .glb = &glb, .whole = "SK_Folk_01"}, &far);
+        godot_done(c, true, &kit, &left);
+        for (size_t f = 0; f < kit.n; f++) dyed += says(&kit.p[f].b, "vertex_color_use_as_albedo = true");
+        if (dyed != (size_t)i) SAY("%zu materials take the colours of the points\n", dyed);
+    }
     unlink(in(m, dir, "SK_Had.glb.import"));
 }
 int main(int argc, char **argv) {

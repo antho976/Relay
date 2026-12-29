@@ -134,6 +134,8 @@ static const Doc *material_at(const Doc *all, size_t s) { return stuff_doc_at(al
 static const Doc *relay_of(const Doc *mat, const char *what) { return stuff_doc_get(stuff_doc_get(stuff_doc_get(mat, "extras"), "relay"), what); }
 static bool open_hair(const Doc *mat) { return stuff_doc_is(stuff_doc_get(relay_of(mat, "hair"), "open"), JSON_TRUE); }
 static bool pelt(const Doc *mat) { return stuff_doc_is(relay_of(mat, "fur"), JSON_OBJECT); }
+/// A crowd's (c/folk): one light picture for all, and who has it on what in which colour in the points.
+static bool tinted(const Doc *mat) { return relay_of(mat, "tint") != NULL; }
 static bool within_file(const FigMaps *maps, const char *material) {
     for (size_t i = 0; i < maps->n; i++) if (!strcmp(AT(*maps, i).material, material)) return AT(*maps, i).within;
     return false;
@@ -245,7 +247,7 @@ static Doc *mesh_doc(Buf *b, const Figure *f, const FigMaps *maps, const Doc *lo
         if (!idx.n) continue;
         Doc *own = stuff_doc_copy(m, attrs);
         // As in an asset: the vertex colour would be multiplied into the picture.
-        if (s < f->mats.n && within_file(maps, AT(f->mats, s)) && !pelt(material_at(look, s))) {
+        if (s < f->mats.n && within_file(maps, AT(f->mats, s)) && !pelt(material_at(look, s)) && !tinted(material_at(look, s))) {
             stuff_doc_take(own, "COLOR_0");
             bool any = false;
             for (size_t i = 0; free_.n && i < idx.n && !any; i++) any = AT(free_, AT(idx, i)) > 0.f;

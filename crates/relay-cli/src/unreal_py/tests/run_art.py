@@ -693,7 +693,7 @@ fake.__dict__.update(
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLocalPosition=(), MaterialExpressionNoise=("scale", "levels", "output_min", "output_max", "turbulence", "quality"), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
-            MaterialExpressionShadowReplace=(),
+            MaterialExpressionShadowReplace=(), MaterialExpressionVertexColor=(),
             MaterialExpressionClamp=("min_default", "max_default")),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
     AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
@@ -866,6 +866,10 @@ for version in (8, 9):
     lamp = run("lamp")
     ours, short = lambda slot: world["/Game/Lamp/MI_" + slot], lambda path: path.rsplit("/", 1)[-1]
     check(lamp["ok"] and "wrong" not in lamp and [short(ours(slot).parent.path) for slot in ("Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember", "Hair")] == ["M_Art_Sheer", "M_Art_Glass", "M_Art_Skin", "M_Art_Coat", "M_Art_Cloth", "M_Art_Leaf", "M_Art", "M_Art_Hair"], lamp)
+    # One picture for many: what of each is which colour is in its points, and plain ones stay as they are.
+    crowd = ours("Crowd").parent
+    dyes = lambda m: [e for e in m.nodes if e.cls.name == "MaterialExpressionVertexColor"]
+    check(short(crowd.path) == "M_Art_Dyed" and len(dyes(crowd)) == 1 and not dyes(world["/Game/Relay/M_Art"]), "a crowd's one picture is dyed by its points")
     veil, pane = world["/Game/Relay/M_Art_Sheer"], world["/Game/Relay/M_Art_Glass"]
     check((veil.blend_mode, veil.translucency_lighting_mode, veil.two_sided, pane.shading_model) == ("BLEND_TRANSLUCENT", "TLM_SURFACE_PER_PIXEL_LIGHTING", True, "MSM_THIN_TRANSLUCENT") and "MP_REFRACTION" in pane.pins and "MP_SUBSURFACE_COLOR" in veil.pins, "how the light is worked out")
     # Glass keeps what it mirrors after the lens and bends by its own thickness; cloth has its shine, which the engine's cloth model has not.

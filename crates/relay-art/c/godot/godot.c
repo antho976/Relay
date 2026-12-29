@@ -182,6 +182,8 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         SET(&o, "metallic", "%s", num(m, real(jot_get(pbr, "metallicFactor"), 0.)));
         SET(&o, "roughness", "%s", num(m, real(jot_get(pbr, "roughnessFactor"), 1.)));
     }
+    // A crowd's: the picture is light, and its points have the colours.
+    if (jot_get(own, "tint")->kind == JSON_TRUE) SET(&o, "vertex_color_use_as_albedo", "true");
     double i;
     // Godot's 0.5 is what an index of 1.5 throws back.
     if (jot_f64(jot_get(ext(of, "KHR_materials_ior"), "ior"), &i)) SET(&o, "metallic_specular", "%s", num(m, fabs((i - 1.) / (i + 1.)) / 0.4));
