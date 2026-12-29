@@ -459,7 +459,7 @@ c.swim() # swim() needs `how` || such as c.swim("crawl")
 c.fly("up") # fly() is hover, forward, glide, flap, fall, skydive, parachute, take_off, land, not "up" || use "take_off"
 # what agents asked for in the recipes of earlier rounds
 r.beast("cow") # beast() has no kind "cow" || use "deer"
-r.beast("spider") # beast() has no kind "spider" || f.bone("root")
+r.beast("spider") # beast() has no kind "spider" || f.insect("spider")
 r.beast("bird", height=1) # beast() has no kind "bird" || f.egg("body", .1)
 r.beast("wolf", fangs=1) # beast() has no option `fangs` || its teeth are the kind's own
 r.beast("dragon", beak=1) # beast() has no option `beak` || f.add(solid.cyl
@@ -476,3 +476,14 @@ solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places ar
 solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle
 solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
 solid.ball(1).on() # on() needs `at`
+r.insect("wolf") # insect() has no kind "wolf"
+r.insect("spider", wings=1) # the spider has none
+r.insect("ant", claws=1.2) # are of a scorpion, a crab and a mantis: the ant has none
+r.insect("bee", wings=.1) # is 0 for none, or .3 to 1.6 times the usual
+r.insect("bee", tris=100) # is 4000 to 200000, not 100
+r.insect("bee", size=300) # is 512, 1024, 2048 or 4096, not 300
+r.insect("bee", pattern="tartan") # insect() has no `pattern` "tartan"
+i.insect("swim") # insect() does no "swim"
+i.insect("strike", speed=2) # is for "walk" and "fly", not "strike"
+i.insect("dead", slope=20) # is the ground it stands on: not for "dead"
+c.insect("walk") # clip.insect() moves an insect

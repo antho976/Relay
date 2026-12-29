@@ -225,10 +225,27 @@ static void pike(void) {
     if (o.n != 1 || !strstr(o.p[0].message, "Wood (with Steel) floats 28 cm")) { printf("a pike beside a body: %zu findings, %s\n", o.n, o.n ? o.p[0].message : ""); exit(1); }
     mem_close(&m);
 }
+/// Feet that point the same way say where a body looks. Four of which two point ahead and two behind, or six and more, say nothing.
+static void looking(void) {
+    static const struct { int feet; float toes[8]; bool says; } ALL[] = {{2, {-1, -1}, true}, {4, {-1, -1, -1, -1}, true}, {4, {-.5f, -.5f, 1, 1}, false}, {6, {-1, -1, .9f, .9f, 1, 1}, false}, {8, {1, 1, 1, 1, 1, 1, 1, 1}, false}};
+    for (size_t k = 0; k < sizeof ALL / sizeof *ALL; k++) {
+        Mem m; mem_open(&m);
+        Figure f = {.name = "SK_Feet"}; const Quat still = {{0.f, 0.f, 0.f, 1.f}}; const V3 whole = v3(1.f, 1.f, 1.f);
+        PUSH(&m, f.joints, ((Joint){"root", NO_BONE, {v3(0.f, 0.f, 0.f), still, whole}}));
+        for (int i = 0; i < ALL[k].feet; i++) {
+            PUSH(&m, f.joints, ((Joint){rig_words(&m, "foot_%d_%c", i / 2 + 1, i % 2 ? 'r' : 'l'), 0, {v3(i % 2 ? -.3f : .3f, (float)i * .1f, .1f), still, whole}}));
+            PUSH(&m, f.joints, ((Joint){rig_words(&m, "ball_%d_%c", i / 2 + 1, i % 2 ? 'r' : 'l'), f.joints.n - 1, {v3(i % 2 ? -.02f : .02f, ALL[k].toes[i] * .1f, -.1f), still, whole}}));
+        }
+        V2 way = {{0.f, 0.f}}; bool says = moved_ahead(&m, &f, &way);
+        if (says != ALL[k].says || (says && !(way.c[1] < -.9f))) { printf("%d feet: %s, %.2f %.2f\n", ALL[k].feet, says ? "it looks" : "nothing", (double)way.c[0], (double)way.c[1]); exit(1); }
+        mem_close(&m);
+    }
+}
 int main(int n, char **a) {
     alarm(60);
     far_out();
     pike();
+    looking();
     alarm(0);
     uint32_t s = 11;
     if (n < 3) return 1;

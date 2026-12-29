@@ -108,6 +108,19 @@ static void walk(Mem *m, const RInsect *r, const InsectBuilt *b, const char *kin
     V3 went = sub(own_of(b, &c, 0, n).at, own_of(b, &c, 0, 0).at); if (a.has_speed && a.turn == 0. && fabs((double)len(went) - a.speed * c.seconds) > 1e-3 * (double)long_ + 1e-4) SAY("went %.3f m, not %.3f", (double)len(went), a.speed * c.seconds);
     (void)apart; put(&n, sizeof n); for (size_t i = 0; i < at.n; i += 5) for (int q = 0; q < 3; q++) { int32_t z = (int32_t)lroundf(at.p[i].c[q] / long_ * 1000.f); put(&z, 4); }
 }
+/// What is in the air and what lies dead is asked for no foot, by its cues alone; and no other figure is meant by those.
+static void borne(Mem *m) {
+    static const char *const BONES[] = {"trunk", "coxa_2_l", "femur_3_r"}; const char *kind = "cues", *what = "borne";
+    for (int other = 0; other < 2; other++) {
+        Figure f = {.name = "SK_X"}; for (int i = 0; i < 3 - other; i++) PUSH(m, f.joints, ((Joint){BONES[i], NO_BONE, {0}}));
+        static const struct { const char *cue; float t; bool air; float from, to; } ALL[] = {{"wings", 0.f, true, 0.f, 1.f}, {"take_off", 0.4f, true, 0.4f, 1.f}, {"land", 0.6f, true, 0.f, 0.6f}, {"die", 0.1f, false, 0.1f, 1.f}};
+        for (size_t i = 0; i < COUNT(ALL); i++) {
+            Clip c = {.name = "C", .fps = 30.f}; SIZED(m, c.frames, 30); PUSH(m, c.events, ((Event){.name = ALL[i].cue, .t = ALL[i].t, .bone = "trunk"})); insect_borne(m, &f, &c);
+            bool is = ALL[i].air ? c.roam.borne.n == 1 && c.roam.borne.p[0].by == BORNE_AIR && fabsf(c.roam.borne.p[0].from - ALL[i].from) < 1e-3f && c.roam.borne.p[0].to >= ALL[i].to - 1e-3f : c.tossed.n == 1 && c.tossed.p[0].c[0] <= ALL[i].from && c.tossed.p[0].c[1] >= ALL[i].to;
+            if (is == (other != 0)) SAY("%s says something else", ALL[i].cue);
+        }
+    }
+}
 static void act(Mem *m, const RInsect *r, const InsectBuilt *b, const char *kind, const char *what) {
     if (insect_cannot(insect_of_kind(r), what)) return;
     InsectAsk a = {.much = 1.}; InsectMoved c = insect_moved(m, r, b, what, &a, 30.); size_t n = c.keys.p[0].keys.n - 1; double gap = 0., first = 0.; float low = FLT_MAX; jumpy(&c, kind, what);
@@ -145,7 +158,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[1], "acts")) {
         for (int i = 0; i < INSECT_KINDS; i++) { mem_open(m); const InsectKind *k = &insect_KINDS[i]; RInsect r = insect_usual(k); r.tris = 4000; r.hair = 0.; const InsectBuilt *b = insect_built(m, &r); made++; for (int a = 0; a < INSECT_ACTS; a++) act(m, &r, b, k->name, insect_ACTS[a].name); mem_close(m); }
         // What it cannot is said, and no more than that.
-        const char *kind = "words", *what = "acts"; if (insect_act("nothing") || !insect_act("scuttle") || strcmp(insect_act("bite"), "strike") || insect_kind("lobster") || !insect_kind("grasshopper")) SAY("one is not what it means");
+        const char *kind = "words", *what = "acts"; if (insect_act("nothing") || !insect_act("scuttle") || strcmp(insect_act("bite"), "strike") || insect_kind("lobster") || !insect_kind("grasshopper")) SAY("one is not what it means"); borne(m);
     } else if (!strcmp(argv[1], "bad")) {
         uint32_t s = 5;
         for (int i = 0; i < n; i++) {

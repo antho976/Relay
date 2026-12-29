@@ -25,7 +25,7 @@ static const InsectKind *kind_of(Star *s, Text name, const InsectLook **look) {
     return NULL;
 }
 /// What of it is asked for, and not its paint. False: told.
-static bool insect(Bound *b, RInsect *out, const InsectLook **look) {
+static bool insect(Bound *b, RInsect *out, const InsectLook **look, bool haired) {
     Star *s = b->s; Text name = text(b, "kind", "");
     if (BAD) return false;
     const InsectKind *k = kind_of(s, name, look); const InsectLook *l = *look;
@@ -35,9 +35,10 @@ static bool insect(Bound *b, RInsect *out, const InsectLook **look) {
     r.long_ = forged_within(b, "long", l && l->long_ > 0. ? l->long_ : r.long_, 0.005, 20.);
     r.legs = forged_within(b, "legs", OF(legs, 0.6, 1.8)); r.thick = forged_within(b, "thick", OF(thick, 0.4, 2.5)); r.head = forged_within(b, "head", OF(head, 0.6, 1.8)); r.jaws = forged_within(b, "jaws", OF(jaws, 0.4, 5.));
     r.feelers = forged_within(b, "feelers", 1., 0.3, 3.); r.abdomen = forged_within(b, "abdomen", 1., 0.6, 1.6); r.claws = forged_within(b, "claws", OF(claws, 0.6, 1.7)); r.spikes = forged_within(b, "spikes", OF(spikes, 0., 3.));
-    r.horn = forged_within(b, "horn", l ? l->horn : 0., 0., 2.5); r.hair = forged_within(b, "hair", l && l->hair != 0. ? most(l->hair, 0.) : r.hair, 0., 2.);
-    if (has(b, "wings") && !k->flies) star_fail(s, "%s: a %s has none", call_what(b, "wings"), k->name);
-    if (has(b, "claws") && !k->arms) star_fail(s, "%s are of a scorpion, a crab and a mantis: a %s has none; jaws= is what it bites with", call_what(b, "claws"), k->name);
+    r.horn = forged_within(b, "horn", l ? l->horn : 0., 0., 2.5); // No hair grows on a thing that is no figure: its skin is horn.
+    r.hair = haired ? forged_within(b, "hair", l && l->hair != 0. ? most(l->hair, 0.) : r.hair, 0., 2.) : 0.;
+    if (has(b, "wings") && !k->flies) star_fail(s, "%s: the %s has none", call_what(b, "wings"), k->name);
+    if (has(b, "claws") && !k->arms) star_fail(s, "%s are of a scorpion, a crab and a mantis: the %s has none; jaws= is what it bites with", call_what(b, "claws"), k->name);
     r.wings = forged_within(b, "wings", k->flies ? 1. : 0., 0., 1.6);
     if (r.wings > 0. && r.wings < 0.3) star_fail(s, "%s is 0 for none, or .3 to 1.6 times the usual", call_what(b, "wings"));
 #undef OF
@@ -59,7 +60,7 @@ static D3 hue(Bound *b, const char *n, const char *usual) {
 }
 void call_insect(RFigureRecipe *f, Bound *b, RSpan at) {
     Star *s = b->s; RInsect r = {0}; const InsectLook *l = NULL;
-    if (!insect(b, &r, &l)) return;
+    if (!insect(b, &r, &l, true)) return;
     const InsectKind *k = insect_of_kind(&r);
 #define SAID(it) (l && l->it ? l->it : k->it)
     InsectCoat c = {.seed = count(b, "seed", 1, 0), .size = count(b, "size", 0, 0)};
@@ -110,8 +111,8 @@ bool call_insect_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*a
     const char *cannot = insect_cannot(insect_of_kind(r), what);
     if (cannot || (r->wings <= 0. && insect_aloft(what))) { star_fail(s, "insect(%q): %s", recipe_words(what), cannot ? cannot : "it was made with wings=0"); return false; }
     static const char *const WALKS[] = {"speed", "way", "turn", "travel"}, *const GROUND[] = {"slope", "side"};
-    bool walks = !strcmp(what, "walk"), flies = !strcmp(what, "fly");
-    for (size_t i = 0; i < COUNT(WALKS); i++) if (has(b, WALKS[i]) && !walks && !(flies && i != 1)) star_fail(s, "%s is for \"walk\"%s, not %q", call_what(b, WALKS[i]), i == 1 ? "" : " and \"fly\"", recipe_words(what));
+    bool walks = !strcmp(what, "walk"), flies = !strcmp(what, "fly"), jumps = !strcmp(what, "jump");
+    for (size_t i = 0; i < COUNT(WALKS); i++) if (has(b, WALKS[i]) && !walks && !(flies && i != 1) && !(jumps && !i)) star_fail(s, "%s is for \"walk\"%s, not %q", call_what(b, WALKS[i]), i == 1 ? "" : " and \"fly\"", recipe_words(what));
     for (size_t i = 0; i < COUNT(GROUND); i++) if (has(b, GROUND[i]) && (flies || !strcmp(what, "take_off") || !strcmp(what, "land") || !strcmp(what, "dead"))) star_fail(s, "%s is the ground it stands on: not for %q", call_what(b, GROUND[i]), recipe_words(what));
     RRealOpt speed = some(b, "speed", 0., 60.), seconds = some(b, "seconds", 0.1, 60.), way = some(b, "way", -180., 180.);
     InsectAsk ask = {.has_speed = speed.is, .speed = speed.v, .has_seconds = seconds.is, .has_way = way.is, .way = way.v, .much = forged_within(b, "much", 1., 0., 2.), .turn = forged_within(b, "turn", 0., -360., 360.), .slope = forged_within(b, "slope", 0., -180., 180.), .side = forged_within(b, "side", 0., -90., 90.), .travel = flag(b, "travel", false)};
@@ -139,9 +140,7 @@ bool call_insect_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*a
 static const char *const KIT[] = {"kind", "long", "legs", "thick", "head", "jaws", "feelers", "abdomen", "wings", "claws", "spikes", "horn", "tris"};
 CALL(insect_kit) {
     UNUSED_; BOUND(b); RInsect r = {0}; CallKit k = {0}; const InsectLook *l;
-    if (!star_bind(s, &b, "insect", KIT, COUNT(KIT), 1, a[0], a[1]) || !insect(&b, &r, &l)) return WRONG_;
-    // No hair grows on a thing that is no figure: its skin is horn.
-    r.hair = 0.;
+    if (!star_bind(s, &b, "insect", KIT, COUNT(KIT), 1, a[0], a[1]) || !insect(&b, &r, &l, false)) return WRONG_;
     Mem work, *m = &work; mem_open(m);
     const InsectBuilt *there = insect_built(m, &r);
     for (size_t i = 0; i < INSECT_STUFFS; i++) {

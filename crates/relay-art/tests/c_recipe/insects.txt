@@ -1,0 +1,13 @@
+# Insects, spiders and crabs (c/call/insect.c): r has nothing yet, i is a clip of a small mantis.
+r.insect("beetle", long=.4, color="#1c2a4e", second="#ff8800", limbs="white", eyes="#331100", pattern="spots", glow="#8a4fff", legs=.8, thick=1.4, head=1.2, jaws=2, feelers=1.5, abdomen=1, wings=1.1, spikes=2, horn=1.2, hair=.5, shine=.9, metal=.7, wear=.6, dirt=.1, tris=9000, size=1024, seed=5)
+r.insect("spider", long=2.4, legs=1.3, hair=0, pattern="hourglass", tris=8000)
+r.insect("luna moth", hair=2, tris=6000)
+r.insect("king crab", claws=1.5, spikes=0, tris=5000)
+r.insect(kind="scorpion", long=.01, claws=.7, tris=4000)
+i.insect(act="walk", speed=.4, seconds=2, much=.7, way=30, turn=20, slope=35, side=-20, travel=True)
+i.insect("strike", much=1.4)
+i.insect("jump", speed=1.5)
+i.insect("fly", seconds=1, turn=90)
+i.insect("dead")
+forge.insect("ant", long=.2, legs=1.2, thick=1, head=1.1, jaws=2, feelers=2, abdomen=.8, spikes=1, horn=.5, tris=5000)
+forge.insect("crab", claws=1.4, tris=6000)
