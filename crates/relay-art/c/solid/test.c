@@ -4,10 +4,12 @@
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
 //   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size
+//   test long 1       a bevelled board split to 3 cm, whose slivers cut in four would be over two million: closed, no edge longer, its area what it was
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
 // run: finer 1
+// run: long 1
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -267,8 +269,29 @@ static int finer(void) {
     mem_close(&m);
     return all < 1800 || all > 2100 || by < 3. || by > 7. || r.open || r.crowded;
 }
+static int slivers(void) {
+    Mem m;
+    mem_open(&m);
+    Shape box = {.is = SHAPE_BOX, .box = {{{1.38, 0.44, 0.10}}, 0.035, 5}}, x = {.is = SHAPE_DENSE, .of = &box, .dense = 0.03};
+    Makers by = {.threads = 2};
+    Mesh was = {0}, is = {0};
+    Why bad = shape_mesh(&m, &box, &by, &was);
+    if (!bad) bad = shape_mesh(&m, &x, &by, &is);
+    if (bad) { puts(bad); mem_close(&m); return 1; }
+    float most_ = 0.f;
+    double area[2] = {0., 0.};
+    for (size_t t = 0; t < faces_of(&is); t++) { const Tri v = tri_at(&is, t); for (int k = 0; k < 3; k++) most_ = mostf(most_, len(sub(AT(is.at, v.v[k]), AT(is.at, v.v[(k + 1) % 3])))); }
+    for (size_t f = 0; f < faces_of(&was); f++) area[0] += (double)len(face_way(&was, f));
+    for (size_t f = 0; f < faces_of(&is); f++) area[1] += (double)len(face_way(&is, f));
+    const Report r = mesh_report(&is, 2);
+    const size_t all = faces_of(&is);
+    printf("%zu triangles, the longest edge %.4f\n", all, (double)most_);
+    mem_close(&m);
+    return all > 100000 || most_ > 0.03f || fabs(area[1] / area[0] - 1.) > 1e-4 || r.open || r.crowded || r.flipped;
+}
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();
+    if (n > 2 && !strcmp(arg[1], "long")) return slivers();
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

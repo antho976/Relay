@@ -294,6 +294,22 @@ static float round4(float x) { return roundf(x * 1e4f) / 1e4f; }
 static const char *rounded(Mem *m, V3 v) { for (int k = 0; k < 3; k++) v.c[k] = round4(v.c[k]); return jot_d32s(m, v.c, 3); }
 static bool has(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
 
+/// A face at the first edge that has three or more, and its middle; SIZE_MAX: none.
+static size_t crowded_at(const Mesh *of, unsigned threads, V3 *at) {
+    Mem own;
+    mem_open(&own);
+    const EdgeMap e = edges_of(&own, of, threads);
+    size_t face = SIZE_MAX;
+    for (size_t i = 0; i < e.ends.n && face == SIZE_MAX; i++) {
+        if (edge_kind(&e, of, i) != EDGE_CROWDED) continue;
+        const Edge v = AT(e.ends, i);
+        *at = lerp(AT(of->at, v.v[0]), AT(of->at, v.v[1]), 0.5f);
+        face = AT(e.corner_face, AT(e.corners, AT(e.start, i)));
+    }
+    mem_close(&own);
+    return face;
+}
+
 CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const CheckRules *rules, unsigned threads) {
     enum { OUTDOORS = 1500000, GROWN = 400000 };
     const Mesh *of = &b->mesh;
@@ -371,7 +387,12 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over (inside=False on a lathe)", face);
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
-    if (r->crowded && !(whole_all && r->crowded * 200 < faces)) tell(&t, "non_manifold", false, F("%zu edges have three faces or more", r->crowded), "two parts share an edge exactly; move one by 0.1 mm", WHERE_NONE);
+    if (r->crowded && !(whole_all && r->crowded * 200 < faces)) {
+        V3 at = {0};
+        const size_t face = crowded_at(of, threads, &at);
+        tell(&t, "non_manifold", false, face == WHERE_NONE ? F("%zu edges have three faces or more", r->crowded) : F("%zu edges have three faces or more, the first at %s", r->crowded, rounded(m, at)),
+            "two parts share an edge exactly; move one by 0.1 mm", face);
+    }
     if (rules->closed && r->open)
         tell(&t, "open", true, F("%zu open edges; class %s must be closed, the first at %s", r->open, rules->name, r->leaks ? F("Some(%s)", rounded(m, r->leak)) : "None"), "cap the tube or loft there (cap=True)", WHERE_NONE);
     // Size and pivot. Land is as large as it is, and a tree as tall.

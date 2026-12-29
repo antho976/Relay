@@ -142,7 +142,6 @@ Mesh solid_rounded(Mem *mem, const Mesh *m, double sharp, unsigned threads) {
     return o;
 }
 
-/// Every triangle split in four until none has an edge longer than `edge`.
 static float longest(const Mesh *t) {
     float most_ = 0.f;
     for (size_t f = 0; f < faces_of(t); f++) {
@@ -194,16 +193,80 @@ static Mesh in_four(Mem *mem, const Mesh *t, unsigned threads) {
     mem_close(&own);
     return o;
 }
+/// Only the edges longer than `edge` halved: a triangle becomes two, three or four, and one beside a long sliver stays what it is.
+static Mesh by_edges(Mem *mem, const Mesh *t, float edge, unsigned threads) {
+    static const uint32_t NOT = UINT32_MAX;
+    Mem own;
+    mem_open(&own);
+    EdgeMap e = edges_of(&own, t, threads);
+    const size_t n = faces_of(t);
+    const V2s *uv = v2s(t, "uv");
+    if (!uv) give_up("a plain mesh without its picture");
+    V3s at = {0};
+    V2s u = {0};
+    Tris tris = {0};
+    Ids of = {0}, mid = {0};
+    SIZED(&own, at, t->at.n);
+    SIZED(&own, mid, e.ends.n);
+    copy(at.p, t->at.p, t->at.n * sizeof *at.p);
+    for (size_t i = 0; i < e.ends.n; i++) {
+        const Edge v = AT(e.ends, i);
+        const V3 a = AT(t->at, v.v[0]), b = AT(t->at, v.v[1]);
+        AT(mid, i) = NOT;
+        if (len(sub(a, b)) <= edge) continue;
+        AT(mid, i) = (uint32_t)at.n;
+        PUSH(&own, at, lerp(a, b, 0.5f));
+    }
+    for (size_t f = 0; f < n; f++) {
+        // Its corners and the middles of its edges, round it; turned so that what is halved comes first.
+        const Tri v = tri_at(t, f);
+        uint32_t p[6], q[6];
+        V2 c[6], d[6];
+        size_t many = 0, first = 0;
+        for (size_t k = 0; k < 3; k++) {
+            p[2 * k] = v.v[k]; p[2 * k + 1] = AT(mid, AT(e.corner_edge, f * 3 + k));
+            c[2 * k] = AT(*uv, f * 3 + k); c[2 * k + 1] = half(c[2 * k], AT(*uv, f * 3 + (k + 1) % 3));
+            many += p[2 * k + 1] != NOT;
+        }
+        while (many % 3 && !(p[2 * first + 1] != NOT && p[2 * ((first + 2) % 3) + 1] == NOT)) first++;
+        for (size_t k = 0; k < 6; k++) { q[k] = p[(k + 2 * first) % 6]; d[k] = c[(k + 2 * first) % 6]; }
+        // Of the two ways across what two halvings leave, the shorter.
+        const bool other = many == 2 && len(sub(AT(at, q[1]), AT(at, q[4]))) < len(sub(AT(at, q[0]), AT(at, q[3])));
+        static const uint8_t CUT[5][4][3] = {{{0, 2, 4}}, {{0, 1, 4}, {1, 2, 4}}, {{1, 2, 3}, {0, 1, 3}, {0, 3, 4}}, {{0, 1, 5}, {1, 2, 3}, {5, 3, 4}, {1, 3, 5}}, {{1, 2, 3}, {0, 1, 4}, {1, 3, 4}}};
+        for (size_t x = 0; x <= many; x++) {
+            const uint8_t *w = CUT[other ? 4 : many][x];
+            PUSH(&own, tris, (Tri){{q[w[0]], q[w[1]], q[w[2]]}});
+            for (int k = 0; k < 3; k++) PUSH(&own, u, d[w[k]]);
+            PUSH(&own, of, (uint32_t)f);
+        }
+    }
+    Mesh o = mesh_of_tris(mem, at, tris);
+    set_v2(mem, &o, "uv", BY_CORNER, u);
+    static const char *const KEEP[] = {"wear", "inner"};
+    for (int k = 0; k < 2; k++) {
+        const Layer *l = mesh_layer(t, KEEP[k]);
+        if (!l) give_up("a plain mesh without what it wears");
+        Data x = data_pick(&own, &l->data, of);
+        if (!mesh_set(mem, &o, KEEP[k], BY_FACE, &x)) give_up("a layer that does not fit its mesh");
+    }
+    mem_close(&own);
+    return o;
+}
+/// Every triangle in four until none has an edge longer than `edge`. Where slivers (a bevelled box, a long board) would make that over two million, only
+/// the edges that are too long.
 Why solid_densed(Mem *mem, const Mesh *m, float edge, unsigned threads, Mesh *out) {
     Mem rooms[2];                               // what it was, and what it becomes
     int now = 0;
     mem_open(&rooms[0]);
     Mesh t = solid_plain(&rooms[0], m, threads);
     Why bad = NULL;
+    double many = (double)faces_of(&t);
+    for (float l = longest(&t); l > edge && many <= 2e6; l *= 0.5f) many *= 4.;
+    const bool slivers = many > 2e6;
     while (!(longest(&t) <= edge)) {
-        if (faces_of(&t) > 500000) { bad = solid_why(mem, "dense(%s) makes over two million triangles; use a longer edge", solid_real32(mem, edge)); break; }
+        if (faces_of(&t) > 500000) { bad = solid_why(mem, "dense(%s) makes over half a million triangles; a longer edge, or .remesh(%s): even ones, some ten times fewer", solid_real32(mem, edge), solid_real32(mem, edge)); break; }
         mem_open(&rooms[1 - now]);
-        t = in_four(&rooms[1 - now], &t, threads);
+        t = slivers ? by_edges(&rooms[1 - now], &t, edge, threads) : in_four(&rooms[1 - now], &t, threads);
         mem_close(&rooms[now]);
         now = 1 - now;
     }

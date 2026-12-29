@@ -271,11 +271,31 @@ Tree *query_layout(Mem *m, const QueryItems *items, const V3 *room, float gap, b
         }
         if (d > gap) tell(m, out, "floating", it, NULL, jot_fmt(m, "%s touches nothing: %s, bottom at z = %s", it->label, d >= FLT_MAX ? "nothing within reach" : jot_fmt(m, "%s mm from the nearest thing", jot_f32(m, r4(d * 1000.f))), jot_f32(m, r4(it->box.lo.c[2]))), it);
     }
+    typedef struct { const QueryItem *a, *b; V3 at; float deep; } Met;
+    LIST(Met, Mets);
+    Mem own;
+    Mets met = {0};
+    mem_open(&own);
     for (size_t i = 0; i < items->n; i++) for (size_t j = i + 1; j < items->n; j++) {
         const QueryItem *a = &items->p[i], *b = &items->p[j];
         Cross c;
         if (!overlap(&a->box, &b->box, -1e-3f) || embeds(of, a->asset) || embeds(of, b->asset)) continue;
-        if (cross_either(a, b, &c)) tell(m, out, "intersecting", a, b, jot_fmt(m, "%s and %s pass through each other at %s", a->label, b->label, shown(m, c.at)), b);
+        if (!cross_either(a, b, &c)) continue;
+        // How deep tells a foot settled between two flags from a cupboard in a wall. Not known where neither has a corner in the other: two bars crossed.
+        float x = 0.f, y = 0.f;
+        const bool is_x = deepest(a, b, &x), is_y = deepest(b, a, &y);
+        const float d = is_x && is_y ? mostf(x, y) : is_x ? x : is_y ? y : -1.f;
+        if (d < 0.f || d > TOUCH) PUSH(&own, met, (Met){a, b, c.at, d});
     }
+    // The deepest first; those of which it is not known before them.
+    for (size_t done = 0; done < met.n; done++) {
+        size_t next = SIZE_MAX;
+        for (size_t i = 0; i < met.n; i++) { const float d = met.p[i].deep; if (d > -2.f && (next == SIZE_MAX || (met.p[next].deep >= 0.f && (d < 0.f || d > met.p[next].deep)))) next = i; }
+        Met *t = &AT(met, next);
+        const char *deep = t->deep < 0.f ? "" : jot_fmt(m, ", %s mm deep", jot_f32(m, roundf(t->deep * 1e4f) / 10.f));
+        tell(m, out, "intersecting", t->a, t->b, jot_fmt(m, "%s and %s pass through each other at %s%s", t->a->label, t->b->label, shown(m, t->at), deep), t->b);
+        t->deep = -2.f;
+    }
+    mem_close(&own);
     return out;
 }
