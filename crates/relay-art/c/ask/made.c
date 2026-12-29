@@ -53,6 +53,7 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     Why why = make_files(&needs.mem, root, &r->files, &needs.files, &at);
     if (!why) why = make_own(t, &needs.mem, root, r, &one, &needs.files, &at);
     if (why) { *wrong = (AskWrong){at.line, at.col, make_say(m, "%s", why), NULL}; make_needs_done(&needs); return false; }
+    make_cloths(&needs, call_store_of(r));
     // Its pictures go in the file, whatever the game gets; and nothing is made that no picture is of.
     const RAssetRecipe owned = one;
     a = &owned;

@@ -6,6 +6,7 @@
 //   test read <n>    .glb files made by hand, some with n nodes, and pictures of recipes whose models and tiles are put for others
 //   test card <n>     the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
 //                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
+//   test soft 1      a cushion by itself, asked for quickly (render draft=True) before anything of its recipe was made
 //   test laid <n>    a model asked for quickly n times before and after it was made whole: painted small, and then over the pictures it has
 // The real card is asked for nothing here.
 // run: words 6000
@@ -15,6 +16,7 @@
 // run: card 6
 // run: read 3000
 // run: laid 2
+// run: soft 1
 // threads: calls 8
 // threads: card 1
 #include <dirent.h>
@@ -212,6 +214,19 @@ static Bytes cup(Maker *k, Mem *m, const char *root, const char *text, uint32_t 
     return b;
 }
 static bool same_bytes(const Bytes *a, const Bytes *b) { return a->n == b->n && !memcmp(a->p, b->p, a->n); }
+/// What fell is laid by who makes all of a recipe; one asset by itself, as a draft picture wants it, was refused it.
+static int soft(void) {
+    static const char TEXT[] = "a = Asset(\"SM_Cup\")\na.add(cloth.cushion(.3, .3, .1, step=.05), \"Felt\")\na.texture({\"Felt\": tex.like(\"felt\")}, size = 64)\na.done()\n";
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(2);
+    const Bytes b = cup(&k, &m, NULL, TEXT, 64);
+    if (!b.n) SAY("no file\n");
+    printf("a cushion by itself: %zu bytes\n", b.n);
+    make_close(k.t);
+    mem_close(&m);
+    return 0;
+}
 static int laid(int n) {
 #define CUP(high, stuff) "p = Asset(\"SM_Cup\")\np.add(solid.box((.1, .1, " high ")), \"Tin\")\np.texture({\"Tin\": tex.like(\"" stuff "\")}, size = 64)\np.done()\n"
     static const char *const TEXT[] = {CUP(".12", "steel"), CUP(".12", "oak"), CUP(".2", "steel")};
@@ -516,5 +531,5 @@ int main(int argc, char **argv) {
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
 }
