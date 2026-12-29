@@ -66,7 +66,8 @@ Fields (numbers over the surface; + - * tex.min tex.max join them):
   outside that box  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011) its thread
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep): 1 inside a disc square diamond triangle hexagon star gear cross shield
-    heart arrow chevron bolt, or your own outline; dir: the way it looks; in metres size (its whole width), ring (only a rim so wide), soft (its edge), deep (how far from `at` it reaches)
+    heart arrow chevron bolt, for shields and banners lion eagle stag wolf crown lily tower sword key hammer skull oak, or your own outline. It lies as the skin
+    there does; dir: the way it is pressed in, (0, 1, 0) onto a front, needed only where the skin at `at` looks elsewhere; in metres size (its whole width), ring (only a rim so wide), soft (its edge), deep (how far from `at` it reaches)
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n) (below 0 is 0: square by f * f)  .invert() 1 - it  .clamp(a, b)
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5): layers for a sewn seam. Points 2 to 5 cm apart.
 tex.tile("T_Brick", material, size=1024, metres=1, out, green): a picture that repeats; patterns are fitted to meet themselves.

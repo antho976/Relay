@@ -3,7 +3,7 @@ cloth.rect(w, h, lay=None)  lay: lambda u, v: (x, y, z), where the place u metre
 cloth.sheet(outer, holes, lay=None)  any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)  w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)  cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)  pucker: seams drawn in
-cloth.wear(kind, on=f)  shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth neckerchief (waistcoat bodice breeches gown greatcoat.. too). On a Figure or a solid.
+cloth.wear(kind, on=f)  shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth neckerchief, robe habit cassock tunic surcoat nightshirt (waistcoat bodice breeches gown greatcoat.. too). On a Figure or a solid.
     who wears it, in words: "officer's coat" "naval officer's coat" "soldier's coat": facings and cuffs of a second colour, lace, brass buttons, epaulettes or cords, belt, sash
     each alone, True, False or a colour: trim= (lace, or facings of a colour) epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before)
       patched=  sleeve="rolled"|"long"|"short"|"none". Their stuffs are painted unless f.texture names them. A neckcloth goes on after the shirt, before the coat

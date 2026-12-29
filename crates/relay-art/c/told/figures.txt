@@ -43,8 +43,10 @@ f.ink("skull", at="spine_05:.4@25", size=.13)  a drawing laid on the skin at a p
   text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
   its features, no at=: half eyes stripes tears hand brow bone. turn= as a clock's hand, color, much=1, worn=.25 (0 fresh 1 old),
   glow=0 (to 5), both=True, seed=, on="Shirt" on that instead. Fine lines want size=4096
-Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
-  put on them. On any skin, painted by themselves (in texture(): Flesh Fang Eyeball Horn Bone).
+Skeletons: f.bones("Bone", jaw=.1, head=1, tris=36000, without=["hand_l", "ribs"]), after f.skeleton("biped") or f.human(): every bone of a person, stiff on its
+  own, in place of the flesh; clothes, armour, hats still fit the body that was there. Paint "Bone": tex.like("bone", dirt=.7)
+Bodies that are no men: f.human(without=["head", "arms"]); without="legs" (a tail, a coil or smoke goes on from the hips: bones on "pelvis", f.cap() along them,
+  melt=.05 the first, .01 the rest); or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg() put on them. On any skin, painted by themselves (in texture(): Flesh Fang Eyeball Horn Bone).
   All take seed=, both=True (the other side too), and another material by flesh= fang= ball=, mat= (of horn and crust):
   f.maw("spine_03:.35@0", teeth=26)  a mouth cut there with lip, gums, throat; as wide= high= deep= as fits, or metres; a slit by high=,
     turn=90 stands it up; long= bend=48 uneven=.5 missing=.06 rows=1 (to 4) are its teeth, tongue= metres, lip= its thickness, drawn=.6 how creased the skin round it is

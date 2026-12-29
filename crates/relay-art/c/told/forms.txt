@@ -1,4 +1,4 @@
-Forms to begin from: a whole animal, a person, a head, a hand, a foot, a skull, as clay, closed, in a pose, its places told by name.
+Forms to begin from: a whole animal, a person, a head, a hand, a foot, a skull, a skeleton, as clay, closed, in a pose, its places told by name.
 ```
 f = solid.form("hound", pose="sit", height=.62, lips=.8, turn={"head": (3, 0, 12)})
 c = solid.clay().meld(f, join=0)                                                  # all that clay does goes on from here (topic clay)
@@ -33,6 +33,8 @@ human: pose stand, open (arms out), sit, walk. part head, hand, foot (the left o
     (each finger's _tip too) knee ankle heel toe little_toe; one: nose lips chin forehead crown nape throat chest back belly
 skull: jaw=.4 opens it. part "cranium", "jaw". masc. each side: eye brow cheek arch temple ear mastoid jaw hinge; one: nose bridge forehead
   crown back teeth teeth_low chin
+skeleton: all of a person's bones, standing. part= hips ribs back_1 to _5 neck_1 neck_2; with _l or _r shoulder upperarm lowerarm hand thigh calf cap foot toes.
+  places: shoulder elbow wrist hip knee ankle breast neck. One that moves: f.bones(), topic figures
 Birds: bird (a crow) eagle gull parrot; pose stand (wings folded), open; part head; bulk neck head beak wings tail legs claws
   each side: eye cheek flank thigh ankle foot toe wing wrist wing_tip; one: crown beak beak_tip chin throat nape breast back belly rump tail tail_tip
 fish shark: pose stand (straight), swim; bulk head fins tail. each side: eye gill side fin_breast fin_belly; one: snout mouth back belly tail

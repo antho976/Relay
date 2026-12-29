@@ -31,7 +31,7 @@ Mesh. s.remesh(edge, sharp=35)  even triangles  s.remesh(voxel=.01, tris)  one c
   s.mend(weld, loose=.02, close=True)  a file's holes, turned faces, bits under a share of it
   s.fit(size | height, pivot="base"|"centre"|"corner"|"keep", up="z")  up: what is up in it now
   s.trim(v0, v1, along="x")  UVs in a band of a trim sheet  s.bounds()  ((x, y, z), (x, y, z))
-On its skin: p = s.on(at, way=(0, 0, -1))  where a ray meets it: a.add(badge, "Brass", m=p) sits there, z out, y up; tex.stamp(p.at, .1, dir=p.out)
+On its skin: p = s.on(at, way=(0, 0, -1))  where a ray meets it: a.add(badge, "Brass", m=p) sits there, z out, y up; tex.stamp(p.at, .1)
   p.point((0, 0, .01)) 1 cm off it; land.on((x, y, 9999)).at[2]: the ground
 a.done(collide="convex", hulls=8)  "box" "ball" "capsule" cost a game least
 ```

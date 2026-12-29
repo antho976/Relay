@@ -1,4 +1,4 @@
-Weapons (swords: art_spec("forge")), each a kit: a.add(kit) puts in all its materials, mats={"Wood": "Oak"} renames them,
+Weapons (forge.sword(..) is told in art_spec("forge"); paint, hold and grips take it too), each a kit: a.add(kit) puts in all its materials, mats={"Wood": "Oak"} renames them,
 kit.move(at=, rot=, scale=) moves it. The hand that holds it is at the origin; up +Z; it strikes and shoots to +X, its broad side to -Y.
 ```
 axe = forge.axe("bearded", dress="fine")

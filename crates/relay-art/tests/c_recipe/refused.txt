@@ -476,3 +476,10 @@ solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places ar
 solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle
 solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
 solid.ball(1).on() # on() needs `at`
+f.human(without=["trunk", "legs"]) # nothing is left
+f.bones() # bones() are hung on a skeleton
+b.bones() # bones() are a person's
+h.bones(without="femur") # there is no "femur"
+h.bones(tris=20) # is of all of them together
+forge.rig(h, forge.sword("arming")) # a sword is stiff
+forge.hold(h, forge.sword("arming"), both=True) # is held in one hand
