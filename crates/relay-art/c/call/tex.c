@@ -7,7 +7,7 @@ static const CallHelp *help(Star *s) { return store(s)->help; }
 
 // ---- a field: a number at every place of a surface
 static Text show_field(Star *s, Val v) { (void)s; (void)v; return T("tex field"); }
-static Val new_field(Star *s, RField f) { return BAD ? WRONG_ : star_host(s, &call_FIELD, NEW(RField, f)); }
+static Val new_field(Star *s, RField f) { return !call_bearable(s, recipe_way_RField(), &f) ? WRONG_ : star_host(s, &call_FIELD, NEW(RField, f)); }
 RField call_field(Star *s, Val v, const char *what) {
     const RField *f = held(v, &call_FIELD);
     if (f) return *f;

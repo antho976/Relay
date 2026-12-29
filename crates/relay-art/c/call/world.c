@@ -26,7 +26,10 @@ Text call_kit_names(Star *s, const CallKit *k) {
     return (Text){(const char *)b.p, b.n};
 }
 static Text show_kit(Star *s, Val v) { Text n = call_kit_names(s, v.host->of); const char *t = call_say(s, "kit(%.*s)", (int)n.n, n.p); return recipe_words(t); }
-Val call_kit(Star *s, CallKit k) { return BAD ? WRONG_ : star_host(s, &call_KIT, NEW(CallKit, k)); }
+Val call_kit(Star *s, CallKit k) {
+    for (size_t i = 0; i < k.parts.n; i++) call_bearable(s, recipe_way_RShape(), &k.parts.p[i].shape);
+    return BAD ? WRONG_ : star_host(s, &call_KIT, NEW(CallKit, k));
+}
 static RShape grown_of(Star *s, const RGrownKind *what, uint8_t part) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_GROWN, .grown = {.what = *what, .part = part}})}); }
 /// Its parts in order, each of the material named.
 static CallKit parts_of(Star *s, RGrownKind what, const char *const *names) {

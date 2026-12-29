@@ -1,6 +1,6 @@
 // A model's file looked at through and through (c/probe): a .glb, or, where it begins with a brace, a .gltf that is made one first; said plainly as every one
 // from outside is.
-#include "fuzz/fuzz.h"
+#include "fuzz/fuzz_model.h"
 #include "probe/probe.h"
 #include "probe/pack.h"
 static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {

@@ -81,7 +81,7 @@ double call_eye_ahead(const RPlaceEye *e);
 D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
-typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
 /// The run a recipe is of: `r` is that run's own, no copy.
 static inline const CallStore *call_store_of(const RRecipe *r) { return (const CallStore *)((const char *)r - offsetof(CallStore, recipe)); }
 

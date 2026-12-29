@@ -292,7 +292,7 @@ FN(f_dir) {
     for (size_t i = 0; i < n; i++) list_push(s, l, star_text(s, (Text){m[i].name, strlen(m[i].name)}));
     if (a[0].kind == V_STRUCT) for (size_t i = 0; i < ((const Struct *)a[0].any)->n; i++) list_push(s, l, ((const Struct *)a[0].any)->p[i].key);
     if (a[0].kind == V_SPACE) for (size_t i = 0; i < ((const Space *)a[0].any)->names.n; i++) list_push(s, l, ((const Space *)a[0].any)->names.p[i].key);
-    for (size_t i = 1; i < l->n; i++) { Val x = l->p[i]; size_t j = i; int is = 0; for (; j && star_in_order(s, l->p[j - 1], x, &is) && is > 0; j--) l->p[j] = l->p[j - 1]; l->p[j] = x; }
+    for (size_t i = 1; i < l->n; i++) { Val x = l->p[i]; size_t j = i; int is = 0; for (; j && star_in_order(s, l->p[j - 1], x, &is) && is > 0; j--) l->p[j] = l->p[j - 1]; l->p[j] = x; if (!star_in_tock(s, 1 + (i - j) / 4)) return WRONG; }
     return o;
 }
 FN(f_enumerate) {
@@ -504,7 +504,7 @@ typedef struct Above { const void *of; const struct Above *up; size_t deep; } Ab
 /// `up`: what this one stands in, so that what holds itself is told. A round of more than a thousand ends where the stack does.
 static bool put_json(Buf *b, Val v, const Above *up) {
     Star *s = b->s;
-    if (low(s) || !tick(s)) return false;
+    if (s->failed || low(s) || !tick(s)) return false;       // failed: there is no room for more of it
     const bool holds = v.kind == V_LIST || v.kind == V_TUPLE || v.kind == V_DICT || v.kind == V_STRUCT;
     const Above me = {holds ? v.any : NULL, up, up ? up->deep + 1 : 0};
     if (holds && me.deep <= 1000) for (const Above *a = up; a; a = a->up) if (a->of == v.any) { star_fail(s, "Cycle detected when serializing value of type `%y` to JSON", v); return false; }

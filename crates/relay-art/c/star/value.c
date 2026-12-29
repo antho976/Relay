@@ -176,6 +176,7 @@ static int same_in(Star *s, Val a, Val b) {
             if (x->n != y->n) return 0;
             for (size_t i = 0; i < x->n; i++) {
                 const Pair *q = struct_get(y, x->p[i].key);
+                if (!star_in_tock(s, 1 + y->n / 16)) return -1;
                 int r = q ? star_in_same(s, x->p[i].value, q->value) : 0;
                 if (r != 1) return r;
             }
@@ -224,6 +225,7 @@ static const Pair **by_name(Star *s, const Struct *t) {
         size_t k = i;
         for (; k && bytes_cmp(text_of(o[k - 1]->key.text), text_of(t->p[i].key.text)) > 0; k--) o[k] = o[k - 1];
         o[k] = &t->p[i];
+        if (!star_in_tock(s, 1 + (i - k) / 4)) return NULL;
     }
     return o;
 }
@@ -233,7 +235,8 @@ static bool order_in(Star *s, Val a, Val b, int *is) {
     const Struct *x = a.any, *y = b.any;
     *is = (x->n > y->n) - (x->n < y->n);
     if (*is) return true;
-    const Pair **p = by_name(s, x), **q = by_name(s, y);
+    const Pair **p = by_name(s, x), **q = p ? by_name(s, y) : NULL;
+    if (!q) return false;
     for (size_t i = 0; i < x->n; i++) {
         *is = bytes_cmp(text_of(p[i]->key.text), text_of(q[i]->key.text));
         if (*is) return true;
