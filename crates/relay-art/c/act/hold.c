@@ -267,15 +267,20 @@ float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by, con
         now = trs_then(&now, &was);
         Trs to = grip_hand_at(h->hand, &h->grip.held, &now);
         if (member_of(f, j, line)) {
-            // As the clip bends it the elbow of an arm that crosses the body may well be in it: out, as an elbow goes that is led there.
-            V3 out = v3(0.f, 0.f, 0.f);
+            member_bend(f, p, line, to.t, NULL, by, 0.f);
+            // As the clip bends it the elbow of an arm that crosses the body may well be in it: out, as an elbow goes that is led there. The arm is
+            // turned whole, about the line from its shoulder to its hand, or its elbow would bend to a side of its own.
             if (close) {
                 const size_t top = close->spine.n ? AT(close->spine, close->spine.n - 1) : close->pelvis;
                 const Quat yaw = quat_yaw(quat_norm(quat_mul(member_at(f, p, top).r, quat_inv(AT(rest, top).r))));
-                const V3 from = member_at(f, p, line[0]).t;
-                out = add(from, doll_pole(close, (int)h->hand->side, unit(sub(to.t, from)), 80.f, yaw));
+                const Trs up = member_at(f, p, line[0]);
+                const V3 way = unit(sub(member_at(f, p, line[2]).t, up.t)), is = flat_on(sub(member_at(f, p, line[1]).t, up.t), way);
+                const V3 out = flat_on(doll_pole(close, (int)h->hand->side, way, 80.f, yaw), way);
+                if (len(is) > 0.001f * close->size && len(out) > 1e-4f) {
+                    const Quat turn = quat_axis(way, atan2f(dot(cross(is, out), way), dot(is, out)) * by);
+                    AT(p, line[0]).r = quat_norm(quat_mul(quat_inv(member_above(f, p, line[0])), quat_mul(turn, up.r)));
+                }
             }
-            member_bend(f, p, line, to.t, close ? &out : NULL, by, 0.f);
             member_turned(f, p, j, to.r, by);
             off = len(sub(member_at(f, p, j).t, to.t));
         }

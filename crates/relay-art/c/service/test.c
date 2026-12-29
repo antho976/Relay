@@ -1157,14 +1157,14 @@ static void both(unsigned threads) {
     const char *root = work_in(&m, dir);
     Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
     static const char IS[] = "def armed(name, sword):\n    f = Figure(name)\n    f.human(height=1.8, masc=.9)\n    forge.hold(f, forge.sword(sword), both=True)\n    f.done(full=False)\n    return f\n"
-        "f = armed(\"SK_Long\", \"longsword\")\nf.clip(\"Walk\", loop=True).walk(1.4)\nf.clip(\"Idle\", loop=True).idle(2)\n"
+        "f = armed(\"SK_Long\", \"longsword\")\nf.clip(\"Walk\", loop=True).walk(1.4)\nf.clip(\"Idle\", loop=True).idle(2)\nf.clip(\"Blow\").strike(\"backhand\")\n"
         "g = armed(\"SK_Great\", \"greatsword\")\ng.clip(\"Tread\", loop=True).walk(1.4)\ng.clip(\"Rest\", loop=True).idle(2)\nb = f.clip(\"Far\")\nb.idle(1)\nb.reach(\"hand_r\", (-.35, 0, 1.1))\n";
     put(fmt3(&m, root, "both.star"), IS, strlen(IS));
     JsonWrong w;
     const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"check\",\"path\":\"both.star\",\"root\":\"%s\"}", root)), &w), 0);
     const char *is = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
     if (!jot_yes(jot_get(a, "ok"))) SAY("both: %s\n", is);
-    static const char *const CLEAN[] = {"Walk: held", "Idle: held", "Tread: held", "Rest: held", "Idle: clip", "Rest: clip"};
+    static const char *const CLEAN[] = {"Walk: held", "Idle: held", "Tread: held", "Rest: held", "Idle: clip", "Rest: clip", "Blow: hinge", "Blow: jump"};
     for (size_t i = 0; i < sizeof CLEAN / sizeof *CLEAN; i++) if (strstr(is, CLEAN[i])) SAY("both: %s of %s\n", CLEAN[i], is);
     if (!strstr(is, "Far: held: the arm of hand_l goes ")) SAY("both: an arm through the body is not said: %s\n", is);
     service_close(v);
