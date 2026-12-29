@@ -39,10 +39,15 @@ Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Mes
     for (size_t i = 0; maps && i < 1 + maps->others.n; i++) { GlbMaps x; put(&own, i ? &maps->others.p[i - 1] : maps, &x); PUSH(&own, pics, x); }
     ask.collision = hulls.p; ask.n_collision = hulls.n;
     ask.maps = pics.p; ask.n_maps = pics.n;
-    Bytes bare = {0}, out = {0};
+    // A place's assets are held as files all at once: each is as large as it is, and what it was put together from is let go of.
+    Bytes bare = {0}, whole = {0}, out = {0};
     Wrong w = {{0}};
     if (!glb_write(&own, &ask, GLB_GAME, &bare, &w)) *why = make_say(m, "%s", w.why);
-    else stuff_dressed(m, bare.p, bare.n, worn, &make_stuffs, &out);
+    else {
+        stuff_dressed(&own, bare.p, bare.n, worn, &make_stuffs, &whole);
+        SIZED(m, out, whole.n);
+        copy(out.p, whole.p, whole.n);
+    }
     mem_close(&own);
     return out;
 }

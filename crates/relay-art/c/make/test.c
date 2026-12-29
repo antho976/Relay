@@ -121,6 +121,25 @@ static int room(int many) {
     return 0;
 }
 
+/// A model's file is as large as it is, and nothing is left of the making of it.
+static void bare_file(void) {
+    Mem m, own;
+    mem_open(&m); mem_open(&own);
+    V3s at = {0};
+    Tris tris = {0};
+    for (uint32_t i = 0; i < 3000; i++) { for (uint32_t k = 0; k < 3; k++) PUSH(&own, at, v3((float)i, (float)k, (float)(k & 1))); PUSH(&own, tris, (Tri){{i * 3, i * 3 + 1, i * 3 + 2}}); }
+    const Mesh mesh = mesh_of_tris(&own, at, tris);
+    Words mats = {0};
+    for (int i = 0; i < 40; i++) PUSH(&own, mats, make_say(&own, "Mat_%d", i));
+    RStuffs worn = {0};
+    PUSH(&own, worn, ((RStuff){.name = recipe_words("Other")}));
+    const Meshes none = {0};
+    Why why = NULL;
+    const Bytes b = make_glb(&m, "SM_Bare", &mesh, mats, &none, NULL, &worn, &why);
+    if (why || b.n < 1000) SAY("no file: %s\n", why ? why : "");
+    if (b.cap != b.n || mem_held(&m) > b.n + 1024) SAY("a file of %zu bytes in a room of %zu, and %zu are held\n", b.n, b.cap, mem_held(&m));
+    mem_close(&own); mem_close(&m);
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "room")) return room(atoi(argv[2]));
@@ -135,6 +154,7 @@ int main(int argc, char **argv) {
     size_t files = 0, bytes = 0;
     char shelf[] = "/tmp/art-make-XXXXXX";
     if (!strcmp(argv[1], "all")) {
+        bare_file();
         if (!mkdtemp(shelf)) SAY("no folder to be had\n");
         uint64_t one = alone(t, text.n, 1, NULL, &files, &bytes);
         size_t f = 0, b = 0;
