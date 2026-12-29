@@ -100,13 +100,21 @@ static Why openwork(Mem *mem, const ROpenwork *o, const Makers *by, Mesh *out) {
 }
 
 // ---- what c/solid asks
-static Why make(void *of, Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
-    MakeNeeds *n = of;
+static Why made_in(MakeNeeds *n, Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
     switch (s->is) {
         case SHAPE_OPENWORK: return openwork(mem, s->other, by, out);
         case SHAPE_MODEL: return model_work(mem, s->other, &n->model, by, out);
         default: return make_cloth(n, mem, s, out);
     }
+}
+/// What a step works with goes when it is done: a rock's field alone is some hundred megabytes, and `mem` most often stays till the asset is whole.
+static Why make(void *of, Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
+    Mem own;
+    mem_open(&own);
+    Why why = made_in(of, &own, s, by, out);
+    if (why) *out = (Mesh){0};
+    MEM_KEEP(mem, &own, MEM_ROOT(*out), MEM_ROOT(why));
+    return why;
 }
 static bool fine(void *of, const Shape *s) { (void)of; return model_is_fine(s); }
 static uint32_t usual(void *of, const Shape *s) { (void)of; return model_usual(s); }
