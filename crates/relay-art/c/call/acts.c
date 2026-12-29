@@ -108,7 +108,9 @@ DO(look, "look", 0, "at", "way", "up", WITH)
     return play(&b, self, o);
 }
 DO(strike, "strike", 0, "kind", "at", "hand", "far", "high", WITH)
-    RPlay o = played(PLAY_WHAT_STRIKE); const char *all[COUNT(show_STRIKES) + COUNT(creature_STRIKES)];
+    RPlay o = played(PLAY_WHAT_STRIKE);
+    // The last of a beast's, a kick, is among a person's already.
+    const char *all[COUNT(show_STRIKES) + COUNT(creature_STRIKES) - 1];
     for (size_t i = 0; i < COUNT(all); i++) all[i] = i < COUNT(show_STRIKES) ? show_STRIKES[i] : creature_STRIKES[i - COUNT(show_STRIKES)];
     o.kind = text(&b, "kind", "slash");
     if (BAD || !WORD(o.kind, all, "strike() `kind`")) return WRONG_;
