@@ -6,13 +6,14 @@
 //   test fit <threads> <from> <to>    forms bent in a way that is known, seen by made up photographs, one point of some read wrong: whether they are found again
 //   test ground <threads> <from> <to> feet read a little wrong still stand on one floor, legs that nothing is said of as in the stance; one held up is told
 //   test blind <threads> <n>          points and cameras that make no sense: told or fitted, never spoilt
-// Every kind: all 2 0 26, some four minutes for each six of them under the checkers. Here one of each maker.
+// Every kind: all 2 0 27, some four minutes for each six of them under the checkers. Here one of each maker.
 // run: say
 // run: all 2 0 1
 // run: all 1 16 17
 // run: all 2 18 24
 // run: one 2 24 sit
 // run: all 1 25 26
+// run: one 1 26 stand
 // run: odd 1 3
 // run: fit 2 0 8
 // run: ground 2 0 3

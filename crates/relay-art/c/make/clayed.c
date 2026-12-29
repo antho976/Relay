@@ -120,7 +120,8 @@ Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out)
 }
 Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out) {
     (void)n;
-    Clay clay = {0};
+    // The bones of a figure (call/bones.c) are many and small and thinned at once: a million triangles for each would show nowhere.
+    Clay clay = {.fine = recipe_is(f->like, "bare") ? recipe_is(f->kind, "skull") ? 0.0020f : 0.0014f : 0.f};
     Why bad = formed(m, f, by->threads, NULL, &clay.steps);
     return bad ? bad : clay_made(m, &clay, by, out);
 }

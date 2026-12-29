@@ -52,7 +52,7 @@ void knead_group(Mem *m, RoughSteps *s, const HumanGroup *g, bool open, const Bo
 
 bool rough_posed(Mem *m, const RoughAsk *a, RoughSpots *out, RoughPose *pose, const char **why);       // rough_spots, and its bones there, where it has some
 
-// ---- by what they are: beast.c, person.c, bird.c, fish.c, skull.c
+// ---- by what they are: beast.c, person.c, bird.c, fish.c, skull.c, bones.c
 typedef struct {
     RoughSliders (*sliders)(Mem *m, const char *kind);
     RoughNames (*poses)(Mem *m, const char *kind);
@@ -61,4 +61,4 @@ typedef struct {
     /// `steps` NULL: only the places. `pose`, where not NULL: its bones as they are where the places are, if it has any.
     bool (*make)(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *spots, RoughPose *pose, const char **why);
 } RoughWay;
-extern const RoughWay rough_BEAST, rough_PERSON, rough_BIRD, rough_FISH, rough_SKULL;
+extern const RoughWay rough_BEAST, rough_PERSON, rough_BIRD, rough_FISH, rough_SKULL, rough_BONES;

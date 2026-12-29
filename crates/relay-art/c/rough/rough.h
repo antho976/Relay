@@ -64,3 +64,11 @@ typedef struct { RoughAsk ask; D3 turn, at; RoughOffs offs; double mean, metres;
 enum { ROUGH_FEWEST = 4 };                                                     // places that a fit takes
 /// `a`: what is said of it is kept: sliders, turns to begin from. `poses`: any of its stances may be it, the nearest is taken.
 bool rough_fit(Mem *m, const RoughAsk *a, bool poses, const RoughEyes *eyes, const RoughSeens *seen, unsigned threads, RoughFit *out, const char **why);
+
+// ---- a person's bones one by one (bones.c), for a skeleton that moves
+/// `part` of the form "skeleton", with _l or _r after it where it is `sided`; `bone`: what it goes with; `from`, `to`: the joints it is long between, the first
+/// where its (0, 0, 0) is; tris: what it wants in a game. A finger's bones have no joints of their own: they lie from (0, 0, 0) down by ROUGH_ROD.
+typedef struct { const char *part, *bone, *from, *to; bool sided; uint32_t tris; } RoughBone;
+#define ROUGH_ROD 0.030f
+const RoughBone *rough_bone(size_t i);                                        // NULL past the last
+V3 rough_joint(const char *name);                                            // of the body they were made for, 1.75 m tall: "calf_l"

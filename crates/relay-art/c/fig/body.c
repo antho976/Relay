@@ -1,6 +1,7 @@
 // The body of a figure: src/rig/make.rs `body`, from top to bottom. What cloth does on it is in garb.c.
 #include "fig/body.h"
 #include "fig/kept.h"
+#include "call/bones.h"
 #include "call/figure.h"
 #include "call/worn.h"
 #include "human/grow.h"
@@ -332,6 +333,8 @@ Json fig_plain(Mem *m, const char *name) {
 }
 
 /// All of it in `m`, which is this body's alone: after a step what nothing holds any more is let go.
+/// Whether bones are put in place of its flesh (call/bones.c).
+static bool fleshless(const RFigureRecipe *r) { for (size_t i = 0; i < r->parts.n; i++) if (call_is_bone(&r->parts.p[i])) return true; return false; }
 static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
     Figure f = {.name = fig_word(m, r->name)}; Slots mats = {m, {0}}; FigMeshes meshes = {0}; Holders holders = {0}; Lumps lumps = {0}; struct FigPerson *person = NULL; Figure under = {0}; Floats hidden = {0}; Fits fits = {0};
     FigPlates armour = {0}; FigWholes whole = {0}; Plumbs plumbs = {0}; FigGarb garb = {0}; RBoneRecipes bones = {0}; CallRead read = {0}; PlaceAsk places = {0};
@@ -506,6 +509,8 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         SIZED(m, covered, was + faces_of(&mesh));
         FILL(covered, 0);
         for (size_t t = 0; pressed.n && t < faces_of(&mesh); t++) { bool all = true; for (uint32_t c = mesh.from.p[t]; c < mesh.from.p[t + 1]; c++) all &= AT(pressed, AT(mesh.corners, c)) != 0; if (all) covered.p[was + t] = UINT32_MAX; }
+        // Bones that stand for a body's flesh (call/bones.c): all of that is left out, now that what is worn was fitted to it.
+        if (fleshless(r)) for (size_t t = 0; t < part.n; t++) if (AT(holders, AT(part, t)).by == BY_WHOLE) covered.p[was + t] = UINT32_MAX;
         fig_garb_hides(&garb, m, &f, g, &mesh, skin, part, side, &covered);
         for (size_t i = 0; i < r->parts.n; i++) {
             if (!r->parts.p[i].hide || AT(garb.worn, i)) continue;
