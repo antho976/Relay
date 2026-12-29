@@ -249,11 +249,14 @@ static const char *const ENDLESS[] = {
     "list(range(1 << 31 - 1))", "sorted(range(100000000))", "\"%s\" % ((\"a\" * 1000000,) * 100)", "\",\".join([\"abc\" * 100000] * 100000)", "\"a\".replace(\"\", \"b\" * 1000000).replace(\"b\", \"c\" * 1000000)", "\"{0}{0}{0}{0}\".format(\"a\" * 3000000)", "str(1 << 3000000)", "int(\"9\" * 3000000)", "print(-(1 << 63) // -1, -(1 << 63) % -1, abs(-(1 << 63)), -(-(1 << 63)))",
     "x = [1, 2, 3]\nfor i in x: x.append(i)", "x = {1: 2}\nfor i in x: x[i + 1] = 1", "def f(*a): return f(*a, *a)\nf(1)", "def f(*a): return f(1, *a)\nf(1)", "any([1 // 0])", "sorted([3, 1, 2], key=lambda x: sorted([1], key=lambda y: x // 0))", "map(lambda x: map(lambda y: y, range(100000000)), range(100))", "zip(*([range(1000000)] * 1000))",
     "max(range(1000000000))", "x = \"a\" * 100000\n[x.find(\"b\") for i in range(100000)]", "x = {i: i for i in range(100000000)}", "a = [[]] * 1000000\na == list(a)", "x = \"\\u00e9\" * 1000000\n[x[-1] for i in range(1000000)]", "partial(partial, partial)(partial)()", "x = [0]\nx[0] = x\nx[0][0][0] += [1]\nsorted([x, x])", "json.decode(\"[\" * 1000000)", "dir(1 << 80)", "\"x\".elems()[0]", "getattr([], \"append\")(getattr)"};
+/// What there is no room for ends there, whatever time it may have.
+static const char *const TOO_LONG[] = {"json.encode([((1, 1, 1) * 75808, 1e9, 1e-300)] * 100402)", "str([[1] * 100000] * 100000)", "\"%s\" % [[1] * 100000] * 100000", "repr({i: [1] * 100000 for i in range(100000)})"};
 static size_t stopped, ran;
+static double may_take = 1.;
 static void one(const char *name, Text t, bool show) {
     Mem m; mem_open(&m);
     StarRules r = tight();
-    r.steps = 300000; r.bytes = 64 << 20; r.seconds = 1.;
+    r.steps = 300000; r.bytes = 64 << 20; r.seconds = may_take;
     char *own = malloc(t.n + 1);
     if (!own) exit(1);
     memcpy(own, t.p, t.n);
@@ -283,6 +286,8 @@ static void deep(void) {
         if (n >= d->n) break;
     }
     for (size_t i = 0; i < sizeof ENDLESS / sizeof *ENDLESS; i++) one(ENDLESS[i], (Text){ENDLESS[i], strlen(ENDLESS[i])}, true);
+    may_take = 0.;
+    for (size_t i = 0; i < sizeof TOO_LONG / sizeof *TOO_LONG; i++) one(TOO_LONG[i], (Text){TOO_LONG[i], strlen(TOO_LONG[i])}, true);
     printf("%zu ran, %zu were stopped\n", ran, stopped);
 }
 

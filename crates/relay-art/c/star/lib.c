@@ -504,7 +504,7 @@ typedef struct Above { const void *of; const struct Above *up; size_t deep; } Ab
 /// `up`: what this one stands in, so that what holds itself is told. A round of more than a thousand ends where the stack does.
 static bool put_json(Buf *b, Val v, const Above *up) {
     Star *s = b->s;
-    if (low(s) || !tick(s)) return false;
+    if (s->failed || low(s) || !tick(s)) return false;       // failed: there is no room for more of it
     const bool holds = v.kind == V_LIST || v.kind == V_TUPLE || v.kind == V_DICT || v.kind == V_STRUCT;
     const Above me = {holds ? v.any : NULL, up, up ? up->deep + 1 : 0};
     if (holds && me.deep <= 1000) for (const Above *a = up; a; a = a->up) if (a->of == v.any) { star_fail(s, "Cycle detected when serializing value of type `%y` to JSON", v); return false; }
