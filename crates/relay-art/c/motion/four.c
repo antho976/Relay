@@ -89,7 +89,7 @@ void four_eased(Mem *m, const Figure *f, const Clip *c, const size_t bones[4], c
         if (bones[3] != NO_BONE) member_turned(f, p, bones[3], AT(toes, i).r, 1.f);
     }
     // What was too quick in the leg may now be so in its foot.
-    if (any && rounds > 4) four_evened(c, bones[2], down, 9.f, rounds);
+    if (any && rounds > 4) four_evened(c, bones[2], down, rounds > 5 ? 9.f : 13.f, rounds);
 }
 static void turn(const Gear *g, Pose p, size_t j, double x, double y, double z) { member_give(g->rest, p, j, quat_mul(turn_by(ZWAY, (float)z), quat_mul(turn_by(YWAY, (float)y), turn_by(XWAY, (float)x)))); }
 /// What more of it goes with such a gait than neck, tail and ears do in any: a trunk that swings, a tail that is dragged from side to side, a head
