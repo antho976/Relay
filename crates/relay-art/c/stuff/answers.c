@@ -383,6 +383,20 @@ static void run_pelt(const StuffFound *o, const PeltAsk *a, Batch *b, Floats out
     for (size_t i = 0; i < out.n; i++) out.p[i] = had[i].v[which];
 }
 
+static void run_serpent(const SerpentAsk *a, Batch *b, Floats out) {
+    // All about a place at once, for all that is asked of it in this batch.
+    enum { LOTS = 2 };
+    static const char OF[LOTS + 1]; bool fresh = false; SerpentSeen *had = NULL;
+    for (size_t k = 0; k < LOTS && !had; k++) {
+        const char **whose = batch_kept(b, &OF[k], sizeof(SerpentSeen) + sizeof *whose, &fresh);
+        if (fresh) *whose = a->whose;
+        if (!strcmp(*whose, a->whose)) had = (SerpentSeen *)(void *)(whose + 1);
+    }
+    if (!had) { had = batch_kept(b, &OF[LOTS], sizeof *had, &fresh); fresh = true; }
+    if (fresh) for (size_t i = 0; i < b->p.n; i++) serpent_see(a->lore, b->p.p[i], b->px, &had[i]);
+    for (size_t i = 0; i < out.n; i++) out.p[i] = serpent_tell(&had[i], a->is, a->drawn);
+}
+
 static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, const Scene *s, Floats out) {
     ScanLaid l;
     if (a->number < 0 || !scan_lay(a->kit->scans, a->number, a->scale, s->tiled ? s->tile : 0.f, b->px, o ? o->p->threads : 1, &l)) { FILL(out, a->is == SCAN_ROUGH ? 0.85f : 0.f); return; }
@@ -420,6 +434,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_PUNCH: run_punched(o, what, b, out); return;
         case STUFF_OWN: own_run(((const OwnAsk *)what)->file, ((const OwnAsk *)what)->is, b, out.p, out.n); return;
         case STUFF_SEEN: punch_seen(((const SeenAsk *)what)->of, o ? o->tree : NULL, b, out); return;
+        case STUFF_SERPENT: run_serpent(what, b, out); return;
         case STUFF_ADOPT: {
             const Mesh *body = o ? o->p->body : NULL;
             if (((const AdoptedAsk *)what)->color) adopted_color(body, what, b, s, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else adopted_run(body, what, b, s, out);

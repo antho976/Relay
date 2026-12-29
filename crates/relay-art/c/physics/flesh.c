@@ -186,6 +186,8 @@ Limbs flop_limbs(Mem *mem, const Figure *f) {
             // Three for the back, however many bones it has.
             if (g == SPINE) { is = spine <= 3 || (nth + 1) * 3 / spine > nth * 3 / spine; nth++; }
             else if (is) for (size_t k = 0; k < j && is; k++) is = group(names.p[k]) != g || (g != NECK && strcmp(names.p[k], names.p[j]));
+            // A tail bends by itself: gone with the pelvis it would be a box a metre long at a man's back.
+            if (!is && begins(names.p[j], "tail_") && names.p[j][5] >= '0' && names.p[j][5] <= '9') is = AT(skin, j).n >= 8;
             own.p[j] = is && !AT(added, j);
         }
     } else {
@@ -275,7 +277,7 @@ Limbs flop_limbs(Mem *mem, const Figure *f) {
         Reals part = {0}; double sum = -0., made = all;
         all = within(all * 0.9, 13. * tall * tall, 40. * tall * tall);
         SIZED(m, part, out.n);
-        for (size_t i = 0; i < out.n; i++) { Group g = group(out.p[i].plain); part.p[i] = SHARES[g] / (g == SPINE ? (double)spines : 1.); sum += part.p[i]; }
+        for (size_t i = 0; i < out.n; i++) { Group g = group(out.p[i].plain); part.p[i] = g == NO_GROUP ? 0. : SHARES[g] / (g == SPINE ? (double)spines : 1.); sum += part.p[i]; }
         // Half as a body's usually is, half as this one is made.
         for (size_t i = 0; i < out.n; i++) mass.p[i] = all * (0.6 * part.p[i] / sum + 0.4 * mass.p[i] / made);
     } else {
@@ -323,7 +325,7 @@ bool flop_said(Mem *m, const Figure *f, FleshSaid *out) {
         if (all.p[b].parent != a && flop_pass(&all, a, b, phworld_sunk(&w, b, &one))) PUSH(m, out->pass, (Pair2){NAME(a), NAME(b)});
     }
     for (size_t i = 0; i < all.n; i++) {
-        const Limb *l = &all.p[i]; const Convex *s = &l->shape; FleshBody b = {.bone = NAME(i), .capsule = s->p.n == 2, .mass_kg = phys_round(l->heft.mass, 100.)};
+        const Limb *l = &all.p[i]; const Convex *s = &l->shape; FleshBody b = {.bone = NAME(i), .capsule = s->p.n == 2, .mass_kg = phys_round(l->heft.mass, l->heft.mass < 0.01 ? 1e5 : 100.)};         // a snake's tail weighs grams, and not nothing
         if (b.capsule) { b.a = mm(s->p.p[0]); b.b = mm(s->p.p[1]); b.radius = phys_round(s->r, 1e4); }
         else { b.a = mm(dmul(dadd(s->lo, s->hi), 0.5)); b.b = mm(dmul(dsub(s->hi, s->lo), 0.5)); }
         PUSH(m, out->bodies, b);

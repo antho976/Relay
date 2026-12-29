@@ -1,0 +1,21 @@
+Long bodies on many bones along a line: snakes, worms, tentacles, slime; a row of bones for a tail, a trunk, a hose.
+```
+f = Figure("SK_Viper").serpent("viper")
+f.texture(tex.body(f, coat="gaboon"), size=2048)
+f.clip("Slide").serpent("slide")
+f.clip("Fight").serpent("coil", seconds=2).serpent("strike", to=(0, -.3, .1))
+```
+f.serpent(kind, length, thick, path, up, name="body", parent, head=1, hood=1, rattle=1, suckers=2, bones, tris, at, turn, mat, seed=1)  whole, with lods; several to a figure, each with its name=
+  kinds, coats in tex.body(f, coat=, skin=colour, eyes=, pattern=):
+  snake: green garter corn coral black brown  python: python albino green black sand  viper: adder gaboon green sand black
+  rattler: diamond sand black adder  cobra: olive king black sand  worm: earth pink black leech  sandworm (16 m): sand flesh ash jungle
+  tentacle: red purple green grey black pale  slime: green blue pink purple amber tar  pattern: plain bands blotches diamonds zigzag stripes net speckle
+  path: points, or places on bones, tail to nose, root to tip; untold it lies along -Y, a tentacle stands. parent: untold the bone path begins at. suckers: rows
+f.row(name, path, bones=8, r, parent, mat, melt, up, tris)  bones name_01, name_02 .. along any line; r: half as thick, a number, (start, end) or more
+  melt=.04: grown into the body's skin. mat="Rubber": a skin of its own. Neither: bones alone, and f.add(solid, mat, bone="tail_*") bends along them
+c.serpent(act, row, to, path, speed, seconds, much=1, hold, high, far, r, axis, turns, travel, start, end, fade, seed)  any row; row="tail"
+  round and round: slide (speed), crawl (a worm's), idle, coil (much=1.5 rattles), rear (high; a cobra's hood), sway, hop (slime; speed, high)
+  once: slide(path=[..]), strike(to=; up to a third of its length off), dead, rise and breach (sandworm; high, far), bite, reach(to=), wrap(to=, r=, axis=, turns=) round a post, curl(turns=), slam(to=); slime: lunge(to=), melt
+  One after another on one row; another row, or start=, end=, is laid over. strike, slam, lunge mark an event. to: a place, or a bone. travel=True: the root goes too
+A kraken: for i in range(8): f.serpent("tentacle", name="arm_%d" % i, parent="body", tris=4000, path=[..]); c.serpent("sway", row="arm_%d" % i, seed=i) for each.
+Bones: body_01 (tail) .. head jaw tongue_01 fang_l; lip_1 .. of a sandworm.

@@ -1219,6 +1219,59 @@ FIELDS(RFieldSeen,
     // Across which axis the same is seen in a mirror, from 1; 0 for none.
     F(uint8_t, both, 0))
 
+// A long body along a line: a snake, a worm, a tentacle, slime, or a bare row of bones with a skin (c/serpent). No Rust has these.
+STRUCT(RSerpent, "Serpent",
+    F(Text, kind, 0)
+    // What its bones are called after: `body_01` on.
+    F(Text, name, 0)
+    // Its middle at rest, from the end it hangs by, or its tail, to its tip or its nose; and which way its back is.
+    F(D3s, line, 0)
+    F(D3, up, 0)
+    // Metres through where it is thickest.
+    F(double, thick, 0)
+    // The head, the hood and the rattle beside its kind's usual, 0 for none.
+    F(double, head, 0)
+    F(double, hood, 0)
+    F(double, rattle, 0)
+    // Rows of suckers.
+    F(uint32_t, suckers, 0)
+    F(uint32_t, bones, 0)
+    F(uint32_t, tris, 0)
+    F(uint32_t, seed, 0)
+    // How far along it, 0 to 1, and half as thick there: of a row() alone.
+    F(D2s, radii, ANY))
+MANY(RSerpents, RSerpent)
+// One part of it: all that is of one stuff.
+STRUCT(RSerpentPiece, "SerpentPiece",
+    F(RSerpent, of, 0)
+    F(uint32_t, piece, 0))
+// What of it a field tells.
+WORDS(RSerpentIs, "SerpentIs", LOWER,
+    // A scale's height, 0 between two and 1 at its top; its own number; 1 on its keel.
+    U(SERPENT_IS_SCALE, "Scale")
+    U(SERPENT_IS_EACH, "Each")
+    U(SERPENT_IS_KEEL, "Keel")
+    // What is drawn on it: under .5 the ground, .5 the edge of a mark, over it within the mark.
+    U(SERPENT_IS_DRAWN, "Drawn")
+    // 1 on its belly; 0 on its tail or root to 1 at its nose or tip; 0 on its back to 1 below.
+    U(SERPENT_IS_BELLY, "Belly")
+    U(SERPENT_IS_ALONG, "Along")
+    U(SERPENT_IS_ROUND, "Round")
+    // 1 on its head.
+    U(SERPENT_IS_HEAD, "Head")
+    // How near the rim of an eye, a nostril, the lips, a sucker: 1 at it.
+    U(SERPENT_IS_EYE, "Eye")
+    U(SERPENT_IS_NOSTRIL, "Nostril")
+    U(SERPENT_IS_LIP, "Lip")
+    U(SERPENT_IS_SUCKER, "Sucker")
+    // Of an eyeball: how far from its middle, 1 at its iris's rim; 1 in its pupil.
+    U(SERPENT_IS_IRIS, "Iris")
+    U(SERPENT_IS_PUPIL, "Pupil"))
+FIELDS(RFieldSerpent,
+    F(RSerpents, of, 0)
+    F(RSerpentIs, is_, 0)
+    F(Text, drawn, 0))
+
 // src/tex/field.rs
 ENUM(RField, "Field", LOWER,
     V(FIELD_NUM, "Num", double, num)
@@ -1295,7 +1348,8 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt)
     V(FIELD_OWN, "OwnPaint", RFieldOwn, own)
     V(FIELD_PUNCH, "Marks", RFieldPunch, punch)
-    V(FIELD_SEEN, "Seen", RFieldSeen, seen))
+    V(FIELD_SEEN, "Seen", RFieldSeen, seen)
+    V(FIELD_SERPENT, "Serpent", RFieldSerpent, serpent))
 
 // src/recipe.rs
 // A body from a file, to add to.
@@ -1343,6 +1397,8 @@ STRUCT(RLumpRecipe, "LumpRecipe",
     F(double, melt, 0)
     F(RTextOpt, mat, 0)
     F(bool, hollow, 0)
+    // One of a row along a line: what hangs on them does so by how far along it is.
+    F(bool, row, ANY)
     F(RSpan, span, OUT))
 
 STRUCT(RGrowRecipe, "GrowRecipe",
@@ -2013,6 +2069,30 @@ STRUCT(RRagdoll, "Ragdoll",
     // How strong it is, 1 a person's strength.
     F(double, strong, 0))
 
+// What a row of bones does (`c.serpent()`, c/serpent): no Rust has it.
+STRUCT(RSerpentAct, "SerpentAct",
+    F(Text, what, 0)
+    F(Text, row, 0)
+    // Where its tip goes, or what it is wound round; and the way that lies.
+    F(RSpotMay, to, 0)
+    F(D3, axis, 0)
+    // Over the ground through these points.
+    F(D3s, path, 0)
+    F(RRealOpt, speed, 0)
+    F(RRealOpt, seconds, 0)
+    F(double, hold, 0)
+    F(double, much, 0)
+    F(RRealOpt, high, 0)
+    F(RRealOpt, far, 0)
+    F(RRealOpt, r, 0)
+    F(double, turns, 0)
+    F(bool, travel, 0)
+    F(double, from, 0)
+    F(RRealOpt, end, 0)
+    F(double, fade, 0)
+    F(uint32_t, seed, 0))
+BOX(RSerpentActBox, RSerpentAct)
+
 // src/recipe.rs
 // One thing done to a clip, in the order written.
 ENUM(RAct, "Act", LOWER,
@@ -2058,7 +2138,9 @@ ENUM(RAct, "Act", LOWER,
     // What must be true of the finished clip: it moves nothing, and is checked with the rest.
     V(ACT_EXPECT, "Expect", RExpect, expect)
     // Handed over to weight: a blow, a fall, a stagger.
-    V(ACT_RAGDOLL, "Ragdoll", RRagdoll, ragdoll))
+    V(ACT_RAGDOLL, "Ragdoll", RRagdoll, ragdoll)
+    // A row of bones that slides, winds, reaches or squashes.
+    V(ACT_SERPENT, "Serpent", RSerpentActBox, serpent))
 
 // A span that a key does not see.
 WRAP(RNoSpan, "NoSpan", F(RSpan, a, 0))
@@ -3707,7 +3789,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle)
     V(OP_ADOPT, "Adopt", RAdopt, adopt)
     V(OP_CLAY, "Clay", RClay, clay)
-    V(OP_FORM, "Form", RForm, form))
+    V(OP_FORM, "Form", RForm, form)
+    V(OP_SERPENT, "Serpent", RSerpentPiece, serpent))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

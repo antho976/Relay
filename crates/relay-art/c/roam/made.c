@@ -1,5 +1,6 @@
 #include <float.h>
 #include "roam/roam.h"
+#include "serpent/serpent.h"
 
 // A clip as its recipe tells it, act by act: those that make one, those that go on from it, and what is done to all of it at the end.
 
@@ -152,6 +153,25 @@ static void breathes(Making *k) {
     k->is = true;
 }
 static Floats face_copy(Mem *m, Floats was) { Floats o = {0}; SIZED(m, o, was.n); copy(o.p, was.p, was.n * sizeof(float)); return o; }
+/// A row of bones: its first act makes the clip, one more on the same row goes on from there, and on another row, or with a time of its own, it is laid over what there is.
+static bool serpents(Making *k, size_t nth, const char **why) {
+    const RSerpentAct *a = k->r->acts.p[nth].a.serpent; Mem *m = k->m; size_t first = 0; bool same = false;
+    for (size_t i = nth; i-- > 0 && !same;) same = k->r->acts.p[i].a.is == ACT_SERPENT && recipe_alike(k->r->acts.p[i].a.serpent->row, a->row);
+    const bool after = same && !(a->from > 0.) && !a->end.is && !k->r->seconds.is;
+    if (!k->is || after) {
+        const double seconds = serpent_takes(m, k->f, a, k->help->act.near, why);
+        if (seconds < 0. || !fits(k->r, seconds + (k->is ? (double)clip_length(&k->c) : 0.), why)) return false;
+        if (!k->is) { k->c = still(m, k->f, k->r, seconds); k->is = true; }
+        else {
+            const size_t more = place(round(seconds * k->r->fps)); first = k->c.frames.n - 1;
+            for (size_t i = 0; i < more; i++) { PUSH(m, k->c.frames, member_copy(m, AT(k->c.frames, first))); if (k->c.morphs.n) PUSH(m, k->c.morphs, face_copy(m, AT(k->c.morphs, first))); }
+        }
+    }
+    stage_give(m, &k->c, &k->stage);
+    if (!serpent_act(m, k->f, &k->c, a, first, k->help->act.near, why)) return false;
+    k->stage = *stage_of(&k->c);
+    return true;
+}
 static bool making(Making *k, size_t nth, const char **why) {
     Mem *m = k->m;
     const Figure *f = k->f;
@@ -196,6 +216,7 @@ static bool making(Making *k, size_t nth, const char **why) {
     if (a->is == ACT_GO) return (nth && acts.p[nth - 1].a.is == ACT_GO) || goes(k, nth, why);
     if (a->is == ACT_ROAM) return roams(k, nth, why);
     if (a->is == ACT_PLAY) return (nth && acts.p[nth - 1].a.is == ACT_PLAY) || plays(k, nth, why);
+    if (a->is == ACT_SERPENT) return serpents(k, nth, why);
     if (a->is == ACT_GRAB && before_all(acts, nth)) breathes(k);
     if (a->is == ACT_POLISH && a->polish->how == POLISH_HOW_BLEND) {
         if (k->is) { *why = "blend() makes the whole clip: give the clip no length, and let nothing come before"; return false; }

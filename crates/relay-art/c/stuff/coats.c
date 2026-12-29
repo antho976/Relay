@@ -134,6 +134,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         }
         case FIELD_OWN: return own_field(m, &f->own, SAID, kit);
         case FIELD_SEEN: return above(&NEW(m, SeenAsk, {.what = {STUFF_SEEN, SAID}, .of = &f->seen})->what, 12);
+        case FIELD_SERPENT: return above(&NEW(m, SerpentAsk, {.what = {STUFF_SERPENT, SAID}, .lore = serpent_lore(m, &f->serpent.of), .whose = word_of(m, call_json_text(m, recipe_way_RSerpents(), &f->serpent.of)), .is = f->serpent.is_, .drawn = f->serpent.drawn})->what, 12);
         case FIELD_ADOPT: {
             const char *path = word_of(m, f->adopt.of);
             const bool near = f->adopt.is_ == ADOPT_IS_NEAR;

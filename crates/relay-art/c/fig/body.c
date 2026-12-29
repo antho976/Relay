@@ -14,10 +14,12 @@
 #include "fig/spare.h"
 #include "fig/garb.h"
 #include "fig/copy.h"
+#include "serpent/serpent.h"
 
 static const float MOST = 3.40282347e+38f;
-/// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is.
-typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE } HeldBy;
+/// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is;
+/// BY_LINE: a snake's, or whatever lies along a row of bones (c/serpent), `which` of the parts.
+typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_LINE } HeldBy;
 typedef struct { HeldBy by; size_t bone; V3 seat; size_t which; } Holder;
 LIST(Holder, Holders);
 typedef struct { Mem *m; Words names; } Slots;
@@ -234,6 +236,36 @@ static bool plumbed(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     *why = rig_words(m, "%s would have to stand %.0f mm off its belt to be clear of %s below it: hang it further round (at=\"pelvis@..\"), or leave less room under %s (out=)", fig_word(m, w->plumb.v), (double)(deep * 1000.f), of, of);
     return false;
 }
+/// Held along a row of bones: a piece of a serpent that no one bone has, or anything with bone="tail_*".
+static bool along_row(Mem *m, const Figure *f, const RWorn *w) {
+    const Text b = w->bone.v;
+    return w->bone.is && ((recipe_is(b, "auto") && serpent_of(&w->part.shape)) || (b.n > 2 && b.p[b.n - 1] == '*' && b.p[b.n - 2] == '_' && serpent_row(m, &f->joints, fig_word(m, (Text){b.p, b.n - 2})).n));
+}
+static SharesList line_held(Mem *m, const Figure *f, const RWorn *w, V3s at) {
+    const RSerpentPiece *p = recipe_is(w->bone.v, "auto") ? serpent_of(&w->part.shape) : NULL; SharesList o = {0}; const Text b = w->bone.v;
+    if (!p) return serpent_along(m, f, serpent_row(m, &f->joints, fig_word(m, (Text){b.p, b.n - 2})), at);
+    if (!serpent_hold(m, &p->of, p->piece, &f->joints, at, &o)) give_up("a serpent without its bones");
+    return o;
+}
+/// The rows of bones whose skin is part of the body's, and that skin held by each as its place along it is: by the nearest bone alone it would break from one to the next.
+LIST(Ats, Rows);
+static Rows rows_of(Mem *m, const RFigureRecipe *r, const Figure *f) {
+    Rows o = {0};
+    for (size_t i = 0; i < r->lumps.n; i++) {
+        const Text b = r->lumps.p[i].bone.v;
+        if (r->lumps.p[i].row && b.n > 3 && !memcmp(b.p + b.n - 3, "_01", 3)) { const Ats row = serpent_row(m, &f->joints, fig_word(m, (Text){b.p, b.n - 3})); if (row.n) PUSH(m, o, row); }
+    }
+    return o;
+}
+static void row_held(Mem *m, const Rows *rows, const SharesList *along, size_t v, Shares *had) {
+    for (size_t k = 0; k < rows->n; k++) {
+        float all = 0.f; Shares o = {0};
+        for (size_t i = 0; i < had->n; i++) { bool on = false; for (size_t j = 0; j < rows->p[k].n; j++) on |= rows->p[k].p[j] == had->p[i].bone; if (on) all += had->p[i].by; else PUSH(m, o, had->p[i]); }
+        if (!(all > 0.f)) continue;
+        for (size_t i = 0; i < AT(along[k], v).n; i++) PUSH(m, o, ((Share){along[k].p[v].p[i].bone, along[k].p[v].p[i].by * all}));
+        *had = o;
+    }
+}
 /// `below`: a memory for what all there is on the body is, made anew each time there is more, and what hangs on that.
 static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Pose g, bool skinned, Slots *mats, FigMeshes *meshes, Holders *holders, FigWholes *whole, const FigPlates *armour, FigGarb *garb, Plumbs *plumbs, RSpan *at, const char **why) {
     OnAll on = {SIZE_MAX, {{0}, {0}, {0}}, {0}, NULL}; Ground stood = {0}; bool has = false;
@@ -275,7 +307,7 @@ static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n
         const Xf whole_at = mounted ? xf_after(&over, &p.xf) : p.xf;
         p.shape = fig_garb_shape(garb, m, f, i);
         if (!n->part(n->of, m, &p, f->name, (uint32_t)meshes->n, own, inner, &made, why)) return false;
-        const Mesh *flesh = faces_of(&f->mesh) ? &f->mesh : meshes->n && (r->human || r->grow) ? &meshes->p[0] : NULL; const char *large = flesh ? vast(m, &made, flesh) : NULL;
+        const Mesh *flesh = faces_of(&f->mesh) ? &f->mesh : meshes->n && (r->human || r->grow) ? &meshes->p[0] : NULL; const char *large = flesh && !serpent_of(&p.shape) ? vast(m, &made, flesh) : NULL;
         if (large) return told(at, p.span, why, large);
         if (mounted && w->rides) by = (Holder){.by = BY_SEAT, .seat = mount_seat(&stood)};
         if (mounted) mount_lay(m, &stood, &made);
@@ -284,6 +316,7 @@ static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n
         fig_garb_put(garb, m, f, &p.shape, whole_at);
         if (w->plumb.is) by = (Holder){.by = BY_BONE, .bone = plumbs->n ? plumbs->p[plumbs->n - 1].joint : 0};
         else if (by.by == BY_SEAT) {}
+        else if (along_row(m, f, w)) by = (Holder){.by = BY_LINE, .which = i};
         else if ((!w->bone.is || recipe_is(w->bone.v, "body")) && skinned) by.by = BY_SKIN;
         else if (!w->bone.is || recipe_is(w->bone.v, "auto")) by.by = BY_NEAREST;
         else if (recipe_is(w->bone.v, "body")) return told(at, p.span, why, "bone=\"body\" needs a body: grown muscles or a base()");
@@ -446,6 +479,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         // Parts have bones of their own now, those that hang.
         own_ = same(m, &f);
         for (size_t k = 0; k < holders.n; k++) PUSH(m, seats, holders.p[k].by == BY_SEAT);
+        const Rows rows = rows_of(m, r, &f);
         const Ats order = fig_garb_order(&garb, m, seats);
         SIZED(m, skin, mesh.at.n);
         FILL(skin, rig_hang((Shares){0}));
@@ -472,14 +506,17 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
             else if (h->by == BY_GROWN) { Mesh one = alone(&one_, &mesh, own, here); w = grow_soften(&one_, &one, grow_held(&one_, lumps, here, n->threads), 3, (Ids){0}, n->threads); }
             else if (h->by == BY_NEAREST) { Mesh one = alone(&one_, &mesh, own, here); w = grow_auto(&one_, &one, lines_, n->threads); }
             else if (h->by == BY_FIT) w = fig_fit_held(&one_, &fits, h->which, &mesh, own);
+            else if (h->by == BY_LINE) w = line_held(&one_, &f, &r->parts.p[h->which], here);
             else if (h->by == BY_PLATE) w = fig_plate_held(&one_, &armour, h->which, &mesh, own);
-            Hangs held = {0};
+            Hangs held = {0}; SharesList *along = NULL; size_t many = 0;
+            if (rows.n && (h->by == BY_GROWN || h->by == BY_WHOLE)) { along = mem_grow(&one_, NULL, &many, rows.n, sizeof *along); for (size_t i = 0; i < rows.n; i++) along[i] = serpent_along(&one_, &f, rows.p[i], here); }
             for (size_t i = 0; i < own.n; i++) {
                 Shares had = {0}, s = {0};
                 if (garment) had = AT(w, i);
                 else if (h->by == BY_BONE) PUSH(&one_, had, ((Share){(uint16_t)h->bone, 1.f}));
                 else if (h->by == BY_WHOLE) { Hang y = fig_person_held(&one_, person, here.p[i]); for (int c = 0; c < HANGS; c++) if (y.c[c].by > 0.f) PUSH(&one_, had, y.c[c]); }
                 else had = h->by == BY_SEAT ? AT(seat, 0) : AT(w, i);
+                if (along) row_held(&one_, &rows, along, i, &had);
                 for (size_t c = 0; c < had.n; c++) if (had.p[c].by > 0.004f) PUSH(&one_, s, had.p[c]);
                 PUSH(&one_, held, rig_hang_on(dress_few(&one_, s, 4, back), 4));
             }
@@ -530,6 +567,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         fig_shod(m, &fits, clad, &f, &mesh, &skin, part, (uint32_t)shod, &covered, n->threads);
         fig_plate_hides(m, r, &armour, &f, &mesh, skin, part, side, fig_garb_below(&garb, m, holders.n), fig_garb_turned(&garb, m, &mesh, part), &covered, n->threads);
         if (person) { fig_person_finish(m, person, &mesh, part); f.morphs = fig_person_morphs(m, person, &mesh, of); }
+        for (size_t k = first; k < holders.n; k++) if (holders.p[k].by == BY_LINE) { const RSerpentPiece *p = serpent_of(&r->parts.p[holders.p[k].which].part.shape); if (p) serpent_shapes(m, &p->of, mesh.at, of, (uint32_t)k, &f.morphs); }
         size_t kept = 0;
         for (size_t i = 0; i < mesh.layers.n; i++) if (stays(mesh.layers.p[i].name)) mesh.layers.p[kept++] = mesh.layers.p[i];
         mesh.layers.n = kept;

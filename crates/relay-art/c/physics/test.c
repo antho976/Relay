@@ -229,6 +229,25 @@ static Figure body(Mem *m, uint32_t *s) {
     }
     return f;
 }
+/// A man with a tail falls with one that bends: each bone of it a body that weighs something, and his pelvis no longer than he is.
+static bool tailed(void) {
+    Mem own, *m = &own; mem_open(m); uint32_t s = 3; Figure f = body(m, &s); const size_t on = rig_joint(&f, "pelvis"); const V3 from_ = rig_stands(m, &f).p[on].t; size_t up = on; V3s at = f.mesh.at; Tris t = {0};
+    for (size_t i = 0; i + 1 < f.mesh.from.n; i++) { const uint32_t *q = &f.mesh.corners.p[f.mesh.from.p[i]]; PUSH(m, t, ((Tri){{q[0], q[1], q[2]}})); }
+    static const char *const TAIL[4] = {"tail_01", "tail_02", "tail_03", "tail_04"};
+    for (int j = 0; j < 4; j++) {
+        PUSH(m, f.joints, ((Joint){.name = TAIL[j], .parent = up, .rest = {v3(0.f, .2f, 0.f), STILL, {{1.f, 1.f, 1.f}}}})); up = f.joints.n - 1; const uint32_t first = (uint32_t)at.n;
+        for (uint32_t r = 0; r < 3; r++) for (uint32_t k = 0; k < 6; k++) {
+            const float a = (float)k * 1.0472f, thin = j == 3 ? .004f : .04f; PUSH(m, at, add(from_, v3(cosf(a) * thin, .2f * (float)(j + 1) + .09f * (float)r, sinf(a) * thin))); PUSH(m, f.skin, rig_whole(up));
+            if (r) { const uint32_t i = first + r * 6 + k, n = first + r * 6 + (k + 1) % 6; PUSH(m, t, ((Tri){{i - 6, n, i}})); PUSH(m, t, ((Tri){{i - 6, n - 6, n}})); }
+        }
+    }
+    f.mesh = mesh_of_tris(m, at, t); FleshSaid o; size_t tails = 0; double wide_ = 0., least_ = 1e9;
+    if (!flop_said(m, &f, &o)) give_up("a man with a tail has no bodies");
+    for (size_t i = 0; i < o.bodies.n; i++) { const FleshBody *b = &o.bodies.p[i]; if (!strncmp(b->bone, "tail_", 5)) { tails++; least_ = least(least_, b->mass_kg); } if (!strcmp(b->bone, "pelvis")) wide_ = b->b.c[1]; }
+    const bool good_ = tails == 4 && least_ > 0. && wide_ < .25;
+    printf("a man's tail: %zu bodies of 4, the least of %.5f kg, his pelvis %.2f m to either side%s\n", tails, least_, wide_, good_ ? "" : ", and that is wrong"); mem_close(m);
+    return good_;
+}
 static void worn(uint32_t *s, unsigned threads) {
     Mem own, *m = &own; mem_open(m);
     Store o; stock(m, s, &o); PhShop shop = shop_of(&o); Figure f = body(m, s); const char *why = "";
@@ -281,7 +300,7 @@ int main(int n, char **a) {
     unsigned threads = (unsigned)atoi(a[2]); uint32_t s = 7;
     if (!strcmp(a[1], "motors")) {
         const bool all[] = {motor_is(false, 1.5, true), motor_is(false, .5, false), motor_is(true, 1.5, true), motor_is(true, .5, false)};
-        return !(all[0] && all[1] && all[2] && all[3]);
+        return !(all[0] && all[1] && all[2] && all[3] && tailed());
     }
     if (!strcmp(a[1], "worlds")) for (size_t i = 0; i < 6; i++) world(&s, 6 + i * 3, 60, threads);
     else if (!strcmp(a[1], "asked")) { level(&s, threads); for (int i = 0; i < 2; i++) clip_of(&s, threads); worn(&s, threads); }
