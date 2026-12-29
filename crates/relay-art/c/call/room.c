@@ -578,7 +578,7 @@ CALL(forge_rails) {
         for (size_t i = 0; i <= n; i++) ADD(line, railway_at(way, from + (to - from) * (double)i / (double)n));
         if (!railway_laid(line.p, line.n, way)) STOP("%s is no stretch of rails", call_what(&b, "part"));
     }
-    if (way->all > 30.05) STOP("rails of %g m are one piece too long for its pictures: 30 m at most, best 10 to 25; lay several of the one path: part=(0, 20), part=(20, 40) ..", round(way->all * 10.) / 10.);
+    if (way->all > 30.05) STOP("rails of %g m are one piece too long for its pictures: 30 m at most, best 10 to 25; make several of it: part=(0, 20), part=(20, 40) ..", round(way->all * 10.) / 10.);
     if (way->tight < TIGHT[kind]) STOP("the rails bend round %g m somewhere, too tight for what runs on them: %g m at least for kind=\"%s\"; put the places of %s further out, or fewer of them", round(way->tight * 10.) / 10., TIGHT[kind], KINDS[kind], call_what(&b, "path"));
     RVehicleSpec v = {.kind = recipe_words(NAMES[kind]), .wrecked = at == 2, .way = line};
     v.look.state = (RVehicleState)at;

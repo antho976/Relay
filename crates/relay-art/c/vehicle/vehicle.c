@@ -25,7 +25,7 @@ static const VehicleKind KINDS[] = {
     {"railcar", {"train car", "middle car"}},
     {"minecart", {"mine cart", "mine wagon"}},
 };
-enum { MANY = sizeof KINDS / sizeof *KINDS, OLD = 9 };      // the first 9 are thinned as they always were
+enum { MANY = sizeof KINDS / sizeof *KINDS };
 /// How many triangles each has as it is meant, and what draws it.
 static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole},
     {170000, tank_whole}, {110000, digger_whole}, {69000, tractor_whole}, {174000, bus_whole}, {34000, cycle_bicycle}, {54000, wain_carriage}, {16000, wain_cart}, {113000, steam_engine}, {117000, wagon_coach}, {71000, wagon_goods}, {176000, train_front},
@@ -53,7 +53,7 @@ Craft *vehicle_drawn(Mem *mem, Text kind, double coarse) {
     size_t cap = 0, i = find(kind);
     Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
     *b = craft_new(mem, coarse);
-    b->rolls = i >= OLD && i < MANY;
+    b->rolls = i < MANY && i >= find(recipe_words("tank"));      // from the tank on; what was there before is thinned as it always was
     HOW[i < MANY ? i : 0].draw(b);
     return b;
 }

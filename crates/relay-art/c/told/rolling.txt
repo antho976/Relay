@@ -2,7 +2,7 @@ What rolls on tracks, rails and wheels: calls, states and options as of vehicles
 ```
 f = Figure("SK_Tank"); f.vehicle("tank", state="dirty", color="#5a5b3c")
 line = [(0, 0, 0), (0, 40, 0), (12, 80, 0)]              # places on the rails, smooth between them, z = top of the rails
-a = Asset("SM_Rails_1"); a.add(forge.rails(line, part=(0, 20))); a.done(collide="none")   # and part=(20, 40) ..: they meet
+a = Asset("SM_Rails_1"); a.add(forge.rails(line, part=(0, 20))); a.done(collide="convex")   # and part=(20, 40) ..: they meet
 at, rot = forge.on_rails(line, at=52, apart=12)          # where a car 52 m along stands: put(coach, at, rot[2]), or moved(it, at, rot)
 ```
 forge.rails(path, kind="wood"|"concrete"|"mine", state="clean", seed=1, tris=, texture=, part=(from, to))  rails on sleepers in broken stone, in the path's own

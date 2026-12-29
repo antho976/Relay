@@ -1,8 +1,8 @@
 forge.rails() # needs `path`
 forge.rails([(0, 0, 0)]) # is 2 to 64 places (x, y, z) that the rails go through, z the top of them, not 1
 forge.rails([(0, 0, 0), (0, 0, 0)]) # has two places that are one, or is longer than 400 m
-forge.rails([(0, 0, 0), (0, 70, 0)]) # rails of 70 m are one piece too long for its pictures: 30 m at most || part=(20, 40)
-forge.rails([(0, 0, 0), (0, 6, 0), (6, 6, 0)]) # too tight for what runs on them: 25 m at least for kind="wood" || put the places of forge.rails() `path` further out
+forge.rails([(0, 0, 0), (0, 70, 0)]) # rails of 70 m are one piece too long for its pictures: 30 m at most
+forge.rails([(0, 0, 0), (0, 6, 0), (6, 6, 0)]) # too tight for what runs on them: 25 m at least for kind="wood"
 forge.rails([(0, 0, 0), (0, 20, 0)], kind="steel") # no kind "steel"
 forge.rails([(0, 0, 0), (0, 20, 0)], tris=9) # is about how many triangles it gets, 2000 to 400000, not 9
 forge.rails([(0, 0, 0), (0, 20, 0)], texture=300) # is the size of its pictures

@@ -451,7 +451,8 @@ RTexture vehicle_texture(Mem *mem, const Craft *b, const RVehicleSpec *s, RSpan 
         if (dense > 0.) PUSH(mem, out.dense, ((RTextReal){name, dense}));
         if (m == PAINT || (m == SECOND && !(look->shines && state == CLEAN))) PUSH(mem, body.mats, name);
     }
-    if (body.mats.n) PUSH(mem, out.sets, body);
+    // Rails have all in one: a second picture as large would be over what a game has for one thing.
+    if (body.mats.n && strncmp(kind, "rails", 5)) PUSH(mem, out.sets, body);
     return out;
 }
 
