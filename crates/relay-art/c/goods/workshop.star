@@ -101,7 +101,7 @@ def bolts(o):
     for i in range(3): put_(g, nut, "Steel", at=([-.028, .040, .002][i], [.022, .004, -.034][i], .0), rot=(0, 0, 25 * i))
     return g
 def tape(o):
-    c = own(o, pick(o, ["#8f9499", "#1b1c1e", "#c8a878"])); g = put_(new(o), solid.lathe(mm((38.5, 0), (55, .3), (55.4, 1), (55.4, 47), (55, 47.7), (38.5, 48), (38.5, 0)), seg=48), "Tape", [layer(color=c, rough=.32, metal=0, height=n("weave", .0016) * .00006), layer(color="#cfd2d4", rough=.6, metal=0, mask=tex.edge(.003).step(.35, .7) * .35), layer(color="#4a4038", rough=.85, metal=0, mask=n("fbm", .03, rough=.7, seed=o["seed"]).step(.62, .8) * .4)]); return put_(g, solid.lathe(mm((36.5, .5), (38.6, .5), (38.6, 47.5), (36.5, 47.5), (36.5, .5)), seg=40), "Card", [layer(color="#a8865a", rough=.9, metal=0)])
+    c = own(o, pick(o, ["#8f9499", "#1b1c1e", "#c8a878"])); g = put_(new(o), solid.lathe(mm((38.5, 0), (55, .3), (55.4, 1), (55.4, 47), (55, 47.7), (38.5, 48), (38.5, 0)), seg=48), "Tape", [layer(color=c, rough=.32, metal=0, height=n("weave", .0016) * .00006), layer(color="#cfd2d4", rough=.6, metal=0, mask=tex.edge(.003).step(.35, .7) * .35), layer(color="#4a4038", rough=.85, metal=0, mask=n("fbm", .03, rough=.7, seed=o["seed"]).step(.62, .8) * (.04 if is_(o, "new") else .4))]); return put_(g, solid.lathe(mm((36.5, .5), (38.6, .5), (38.6, 47.5), (36.5, 47.5), (36.5, .5)), seg=40), "Card", [layer(color="#a8865a", rough=.9, metal=0)])
 def rope_(o):
     g = new(o); r, t = .135, .0085
     for k in range(4):

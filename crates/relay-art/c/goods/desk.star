@@ -1,13 +1,15 @@
 # ---- books, papers, what stands on a desk
 CLOTHS = ["#6a2420", "#24405e", "#2f4a34", "#5a3a22", "#4a2a4a", "#7a6a3a", "#2a2c30", "#8a3a2a"]
-def book_(o, g, i, at, rot, thick=None, tag=""):
+TITLES = ["The Long Tide", "North of Nowhere", "A Field of Crows", "Winter Letters", "The Glass Orchard", "On Bees", "Atlas of Roads", "Bread and Stone", "Salt", "The Ninth Bell", "House of Reeds", "A Small Fire", "The Cartographer", "Night Ferry", "Old Harbours", "The Quiet Year"]
+# `between` others only its spine is seen: the paper goes a finger round it, and there is more of the picture for the title.
+def book_(o, g, i, at, rot, thick=None, tag="", between=False):
     r = o["rng"]; c = o["color"] if o["color"] != None and i == 0 else CLOTHS[(o["seed"] * 3 + i * 5) % len(CLOTHS)]; w = .135 + .028 * r.random(); h = w * 1.45; t = thick if thick else .016 + .022 * r.random(); b = .0022; m = "Cover%s%d" % (tag, i); old = is_(o, "old", "torn")
-    lp = printed(o, "book" if (i + o["seed"]) % 2 else "jacket", (w * 2 + t, h), words(o, pick(o, ["The Long Tide", "North of Nowhere", "A Field of Crows", "Winter Letters", "The Glass Orchard", "On Bees", "Atlas of Roads", "Bread and Stone"]), pick(o, ["E. Marlow", "I. Verrin", "T. Ashdown", "R. Okafor"])), [c] if (i + o["seed"]) % 2 else [], None, .62 if (i + o["seed"]) % 2 else .3, seed=o["seed"] * 7 + i * 5, fold=w / (w + t))
+    f = .010 if between else w; lp = printed(o, "book" if (i + o["seed"]) % 2 else "jacket", (f * 2 + t, h), words(o, TITLES[(o["seed"] * 3 + i * 5) % len(TITLES)], pick(o, ["E. Marlow", "I. Verrin", "T. Ashdown", "R. Okafor"])), [c] if (i + o["seed"]) % 2 else [], None, .62 if (i + o["seed"]) % 2 else .3, seed=o["seed"] * 7 + i * 5, fold=f / (f + t))
     put_(g, solid.box((w - .006, t - b * 2, h - .008)), "Pages", [layer(color="#d8c49a" if old else "#ece3cb", rough=.95, metal=0, height=n("strokes", .003, stretch=30) * .00012), layer(color="#8a7348", rough=.95, metal=0, mask=(n("fbm", .02, rough=.7) + tex.edge(.004) * .3).step(.45, .8) * (.6 if old else .2))], at=at, rot=rot)
     q = t / 2; R = [(w / 2, -q), (-w / 2 + .001, -q), (-w / 2 - .0035, -q * .5), (-w / 2 - .0045, 0), (-w / 2 - .0035, q * .5), (-w / 2 + .001, q), (w / 2, q)]; In = [(w / 2, q - b), (-w / 2 + .002, q - b), (-w / 2 - .0012, 0), (-w / 2 + .002, -q + b), (w / 2, -q + b)]
     put_(g, solid.sheet(R + In, holes=[], t=h, bev=.0006).move(at=(0, 0, -h / 2)), m, [layer(color=c, rough=.62, metal=0, grain="linen")] + ([layer(color="#b8a888", rough=.9, mask=(tex.edge(.004) + n("fbm", .02, rough=.7) * .4).step(.5, .8) * .8)] if old else []), at=at, rot=rot)
-    e = .0004; pts = [(w / 2 - .001, -q - e), (-w / 2 + .001, -q - e), (-w / 2 - .0036, -q * .5), (-w / 2 - .0047, 0), (-w / 2 - .0036, q * .5), (-w / 2 + .001, q + e), (w / 2 - .001, q + e)]
-    return put_(g, solid.label((w * 2 + t, h - .001), round=[(x, -y) for x, y in pts], closed=False).move(at=(0, 0, -h / 2 + .0005)), m + "Print", lp, at=at, rot=rot)
+    e = .0004; x1 = -w / 2 + .010 if between else w / 2 - .001; pts = [(x1, -q - e), (-w / 2 + .001, -q - e), (-w / 2 - .0036, -q * .5), (-w / 2 - .0047, 0), (-w / 2 - .0036, q * .5), (-w / 2 + .001, q + e), (x1, q + e)]
+    return put_(g, solid.label((f * 2 + t, h - .001), round=[(x, -y) for x, y in pts], closed=False).move(at=(0, 0, -h / 2 + .0005)), m + "Print", lp, at=at, rot=rot)
 def book(o):
     t = .028; return book_(o, new(o), 0, (0, 0, t / 2), (-90, 0, -6), t)
 def books(o):
@@ -16,7 +18,7 @@ def books(o):
     return g
 def book_row(o):
     g = new(o); r = o["rng"]; x = -.15
-    for i in range(9): t = .018 + .024 * r.random(); hw = .098; book_(o, g, i, (x + t / 2, 0, .098 + .012), (0, 0, 90), t); x += t + .0006
+    for i in range(9): t = .018 + .024 * r.random(); hw = .098; book_(o, g, i, (x + t / 2, 0, .098 + .012), (0, 0, 90), t, between=0 < i and i < 8); x += t + .0006
     return g
 def leaf_(o, g, name, kind_, size, z, turn=0, at=(0, 0), curl=.004, names=[], inks=[], base="#efe8d6", back=.0002, seed=0):
     w, h = size; s = o["seed"] + seed; ca, sa = cos(radians(turn)), sin(radians(turn))

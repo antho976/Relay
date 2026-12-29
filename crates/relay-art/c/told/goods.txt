@@ -1,5 +1,5 @@
 What fills rooms and shops: 219 things by name, painted, labelled, with LODs and collision; and shelves, tables, crates filled in one call.
-room.goods(kind, state="new", seed=0, label=None, color=None, scale=1)   seed= another of its kind (colour, brand, dents); .size
+room.goods(kind, state="new", seed=1, label=None, color=None, scale=1)   seed= another of its kind (colour, brand, dents); .size
   families; one as kind tells all it has: bakery (loaf roll croissant pie ..) fruit (apple melon potato carrot ..) meat (ham fish cheese egg
   pizza ..) kitchen (plate mug pot fork basket ..) drink (wine beer soda potion ..) packed (can cereal jam sack crate soap ..) workshop (hammer
   saw drill toolbox rope ..) desk (book books papers map candle clock globe laptop ..) chemist (pills syringe flask ..) money (coins hoard
