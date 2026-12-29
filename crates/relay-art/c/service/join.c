@@ -61,11 +61,22 @@ static const Made *run_of(const DutyAsk *k, const RAssetRecipe *x) {
     for (size_t i = 0; i < k->runs.n; i++) { const RRecipe *r = k->runs.p[i]->r.recipe; for (size_t j = 0; j < r->assets.n; j++) if (&r->assets.p[j] == x) return k->runs.p[i]; }
     return NULL;
 }
+/// Whether a draft of it wears the pictures it will have: they are small already, or it was laid out whole before (make/kept.c).
+static bool worn_whole(const DutyAsk *k, const char *root, const RTextSpans *files, const RAssetRecipe *x, uint32_t quick) {
+    if (make_as_painted(x->texture, quick)) return true;
+    Mem own;
+    MakeReads reads = {0};
+    RSpan at = {0};
+    mem_open(&own);
+    const bool is = !make_files(&own, root, files, &reads, &at) && make_sized(&((MakeTool *)k->plain.of)->shelf, x, &reads);
+    mem_close(&own);
+    return is;
+}
 /// The same model an export has; only one painted smaller than it will be, or whose pictures lie beside it, is made for this picture alone.
 static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RAssetRecipe *x, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *w) {
     DutyAsk *k = of;
     const Made *from = run_of(k, x);
-    if (!from || (x->texture && (quick || x->texture->out != TEX_OUT_GLB))) return k->plain.asset(k->plain.of, m, root, r, x, name, quick, glb, own, w);
+    if (!from || (x->texture && (x->texture->out != TEX_OUT_GLB || (quick && !worn_whole(k, root, &r->files, x, quick))))) return k->plain.asset(k->plain.of, m, root, r, x, name, quick, glb, own, w);
     Words only = {0};
     Made made = *from;
     made.ones = (BuiltOnes){0};                  // a list of its own: the run is kept for the next asset

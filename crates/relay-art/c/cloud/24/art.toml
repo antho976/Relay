@@ -1,0 +1,11 @@
+[defaults]
+budget = 300000
+
+[[class]]
+name = "far"
+match = ["SM_Sea"]
+size_max = [4000, 4000, 20]
+[[class]]
+name = "furniture"
+match = ["SM_SeaChest", "SM_Stern"]
+budget = 700000

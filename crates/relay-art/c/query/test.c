@@ -1,7 +1,10 @@
 // Questions of a model, by themselves, for the tools that find memory errors and threads that clash (check.sh).
 //   test asked <recipe> <n>    n questions of what a recipe makes, at places of all kinds, no numbers among them
+//   test met 1                 things that stand a known way in one another: how deep is said, the deepest first; and where three faces share an edge
 // run: asked ../tests/whole/small.star 400
+// run: met 1
 // threads: asked ../tests/whole/small.star 60
+#include "check/check.h"
 #include "query/query.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +16,42 @@ static float any(uint32_t *s) {
     return next(s) % 12 ? (float)(next(s) % 4000) / 1000.f - 2.f : ODD[next(s) % 8];
 }
 static bool embeds(const void *of, const char *name) { (void)of; return strstr(name, "Rug") != NULL; }
+static int met(void) {
+    static const char R[] =
+        "a = Asset(\"SM_Flag\")\na.add(solid.box((1, 1, .1)), \"Stone\")\na.done()\n"
+        "b = Asset(\"SM_Foot\")\nb.add(solid.box((.2, .2, .4)), \"Oak\")\nb.done()\n"
+        "c = Asset(\"SM_Two\")\nc.box((.2, .2, .2), at=(0, 0, .1), mat=\"Oak\", bev=0)\nc.add(solid.box((.2, .2, .2), at=(.2, .2, .1)), \"Oak\")\nc.done()\n";
+    Mem m;
+    MakeWrong wrong = {0};
+    BuiltRecipe r;
+    BuiltOnes ones = {0};
+    QueryItems items = {0};
+    mem_open(&m);
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    if (!built_read(t, &m, "met.star", R, sizeof R - 1, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
+    // The flag's top lies at .05; one foot 4 mm in it, the other 30; a third only stands on it.
+    static const double UP[] = {0.246, 0.22, 0.25};
+    PUSH(&m, items, query_item(&m, "flag", AT(ones, 0).built, AT(ones, 0).recipe, &(Xf){{{1., 0., 0., 0.}, {0., 1., 0., 0.}, {0., 0., 1., 0.}}}, NULL, 2));
+    for (int i = 0; i < 3; i++) {
+        RPlaced p = {.mesh = jot_t("SM_Foot"), .kind = {"", 0}};
+        p.at.c[0] = i * 0.3 - 0.33; p.at.c[1] = 0.013; p.at.c[2] = UP[i];
+        PUSH(&m, items, query_placed(&m, &p, AT(ones, 1).built, AT(ones, 1).recipe, 2));
+    }
+    const char *said = jot_word_of(&m, jot_text(&m, query_layout(&m, &items, NULL, 0.002f, embeds, NULL), false));
+    const char *far = strstr(said, "30 mm deep"), *near = strstr(said, " 4 mm deep");
+    const CheckRules rules = check_usual();
+    const CheckFindings two = check_asset(&m, AT(ones, 2).built, AT(ones, 2).recipe, &rules, 2).findings;
+    bool where = false;
+    for (size_t i = 0; i < two.n; i++) if (!strcmp(two.p[i].check, "non_manifold")) { where = two.p[i].has_at && two.p[i].at.line >= 8 && strstr(two.p[i].message, "the first at [0.1, 0.1, 0.1]"); if (!where) printf("%s\n", two.p[i].message); }
+    if (!far || !near || far > near || strstr(said, "0 mm deep") != far + 1) printf("%s\n", said);
+    const bool good = far && near && far < near && where;
+    make_close(t);
+    mem_close(&m);
+    puts(good ? "how deep and where is said" : "NOT said");
+    return !good;
+}
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "met")) return met();
     if (argc != 4 || strcmp(argv[1], "asked")) return 2;
     Mem m;
     Bytes b = {0};

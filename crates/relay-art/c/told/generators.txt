@@ -1,5 +1,5 @@
 seed= goes with all of them: another of the kind. Metres; a size left out is the kind's own. All stand on z = 0. A thing of several
-materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}) adds its parts by their materials' names; kit.solid("Wood") is one.
+materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}) adds its parts by their materials' names; kit.solid("Wood") is all its wood.
 
 world.rock(size, kind="crag", rough=.5, fine=150)  boulder crag layered slab pebble cliff; size its longest side or (x, y, z). a.add(it, "Rock"), then
   a.texture({"Rock": tex.like("limestone", moss=.3)}) bakes the fine stone into its 6,000 triangles

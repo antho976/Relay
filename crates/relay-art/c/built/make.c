@@ -65,6 +65,8 @@ static void make_some(void *of, size_t from, size_t to) {
                 if (how && how->keep) how->keep(how->of, key.b, &b);
             }
         }
+        // A draft of it wears these pictures from now on, and is not laid out and painted anew on small ones (make/kept.c).
+        if (o->b) make_sized_put(&w->t->shelf, o->a, &w->needs->files);
         mem_close(&own);
         o->ms += (make_now() - begun) * 1e3;
     }
