@@ -79,8 +79,8 @@ bool beast_looks(const RBeast *of, LooksBeast *out) {
     const BeastPelt *p = of->made;
     if (!p) return false;
     const BeastPlan *n = &p->hide.plan;
-    *out = (LooksBeast){.of = *of, .kind = of->of->kind, .height = of->of->height, .fur = of->of->fur, .ear = n->skull.ear_size[0], .old = n->old, .ball = beast_ball(&p->hide.head), .whisk = n->skull.whisk, .claws = n->claws,
-        .horns = n->horns, .mane = n->mane, .foot = n->foot.is == FOOT_PAW ? LOOKS_PAW : n->foot.is == FOOT_TALON ? LOOKS_TALON : n->foot.is == FOOT_HOOF ? LOOKS_HOOF : LOOKS_CLOVEN,
-        .horned = n->kind->horns.n > 0 || n->kind->has_crest, .winged = n->has_wing, .brush = n->brush.n > 0};
+    *out = (LooksBeast){.of = *of, .kind = of->of->kind, .height = of->of->height, .fur = of->of->fur, .ear = n->skull.ear_size[0], .old = n->old, .ball = beast_ball(&p->hide.head), .whisk = n->skull.whisk, .claws = n->foot.is == FOOT_WEB ? 0.f : n->claws,
+        .horns = n->horns, .mane = n->mane, .foot = n->foot.is == FOOT_PAW ? LOOKS_PAW : n->foot.is == FOOT_TALON ? LOOKS_TALON : n->foot.is == FOOT_HOOF ? LOOKS_HOOF : n->foot.is == FOOT_CLOVEN ? LOOKS_CLOVEN : LOOKS_BARE,
+        .horned = n->kind->horns.n > 0 || n->kind->has_crest, .winged = n->has_wing, .brush = n->brush.n > 0, .cover = (LooksCover)n->kind->cover};
     return true;
 }

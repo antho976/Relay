@@ -49,7 +49,9 @@ double looks_beast_dense(Text mat);
 // ---- beasts
 /// What a recipe says of a beast's looks (`hide::Looks`): `coat`: a word its kind knows, or none and `dye` a colour that the rest is made from.
 typedef struct { Text coat, pattern; RD3Opt dye, eyes, nose, mane, horn; RTexts marks; RRealOpt rough; uint32_t seed; } LooksPelt;
-typedef enum { LOOKS_PAW, LOOKS_TALON, LOOKS_HOOF, LOOKS_CLOVEN } LooksFoot;
+typedef enum { LOOKS_PAW, LOOKS_TALON, LOOKS_HOOF, LOOKS_CLOVEN, LOOKS_BARE } LooksFoot;
+/// What covers it, as `BeastCover` in beast/beast.h has it.
+typedef enum { LOOKS_COAT, LOOKS_WRINKLED, LOOKS_SLICK, LOOKS_WOOL, LOOKS_PLATED, LOOKS_SHELLED } LooksCover;
 /// Of src/rig/beast: `of` is what a field of its hide holds (FIELD_PELT). `ear`: skull.ear_size[0], 0 for what has scales; `ball`: Head::ball;
 /// `horned`: whether its kind has horns, `brush` whether its tail has a brush.
 typedef struct {
@@ -59,8 +61,9 @@ typedef struct {
     float ear, old, ball, whisk, claws, horns, mane;
     LooksFoot foot;
     bool horned, winged, brush;
+    LooksCover cover;
 } LooksBeast;
 void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *out);
 /// The coats a kind may be asked for by name, its usual one first; ends with a NULL.
 const char *const *looks_coats(Text kind);
-extern const char *const looks_patterns[7], *const looks_beast_marks[5];
+extern const char *const looks_patterns[8], *const looks_beast_marks[5];
