@@ -154,7 +154,7 @@ Tree *duty_do_query(Duty *a) {
     }
     if ((v = there(q, "height"))) {
         float x, y, top = -FLT_MAX;
-        if (v->kind != JSON_LIST || !real32(jot_at(v, 0), &x) || !real32(jot_at(v, 1), &y)) return WRONG(a, "height is [x, y]: how high the topmost thing there is");
+        if (v->kind != JSON_LIST || !real32(jot_at(v, 0), &x) || !real32(jot_at(v, 1), &y)) return WRONG(a, "height is [x, y]: how high the topmost thing there is, and the ground");
         if (!scene(a, rel, &made, &items)) return NULL;
         for (size_t k = 0; k < items.n; k++) top = mostf(top, items.p[k].box.hi.c[2]);
         V3 from = v3(x, y, top + 1.f);
@@ -162,6 +162,11 @@ Tree *duty_do_query(Duty *a) {
         if (!hit) return none(m, "height", query_missed(m, &items, made.r.recipe, NULL));
         Tree *o = under(m, "height", jot_copy(m, jot_at(jot_get(hit, "point"), 2)));
         jot_set(m, o, "on", hit);
+        // Under a tree or a roof: how high the ground is, which is what z= and look= want.
+        const RPlace *place = made.r.recipe->place;
+        QueryItems land = {0};
+        for (size_t k = 0; place && k < items.n; k++) if (recipe_is(place->land, items.p[k].asset)) PUSH(m, land, items.p[k]);
+        if (land.n && (hit = query_ray(m, &land, from, v3(0.f, 0.f, -1.f), query_across(&items, from)))) jot_set(m, o, "ground", jot_copy(m, jot_at(jot_get(hit, "point"), 2)));
         return o;
     }
     V3 p;
@@ -184,7 +189,7 @@ Tree *duty_do_query(Duty *a) {
     if (there(q, "physics")) return duty_figure_file(rel) ? WRONG(a, "physics is asked of a recipe") : physics(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
-    return WRONG(a, "q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
 Tree *duty_do_where(Duty *a) {

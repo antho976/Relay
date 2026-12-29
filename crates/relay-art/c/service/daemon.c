@@ -53,7 +53,7 @@ static void walk(Mem *m, const char *dir, bool top, int deep, Lyings *out) {
     DIR *d = deep < 64 ? opendir(dir) : NULL;
     for (struct dirent *e; d && (e = readdir(d));) {
         // A file being written goes in under a name with a dot first: left alone.
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.' || (top && !strncmp(e->d_name, "short", 5))) continue;       // nor what shelf_went notes
         const char *p = join(m, dir, e->d_name);
         struct stat s;
         if (lstat(p, &s)) continue;
@@ -91,7 +91,7 @@ void serve_trim(const char *dir, uint64_t cap, size_t *gone, uint64_t *freed) {
     if (all.n) qsort(all.p, all.n, sizeof *all.p, by_age);
     for (size_t i = 0; i < all.n && held > cap; i++) {
         const Lying *l = &AT(all, i);
-        if (!unlink(l->path)) { held -= l->n; ++*gone; *freed += l->n; }
+        if (!unlink(l->path)) { held -= l->n; ++*gone; *freed += l->n; shelf_went(dir, l->path, l->at.tv_sec); }
     }
     mem_close(&m);
 }

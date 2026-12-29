@@ -15,6 +15,20 @@ static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s 
 static double real(uint32_t *s) { return (double)next(s) / 16777216.; }
 static uint64_t hashed(uint64_t h, const char *p, size_t n) { for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)p[i]) * 1099511628211u; return h; }
 
+/// Water on what lies out of doors is there, and not on snow; and without it they are what they were.
+static void wet(void) {
+    static const char *const OUT[] = {"sand", "mud", "turf", "crag", "cobbles", "litter", "pine bark", "snowfield"};
+    for (size_t i = 0; i < sizeof OUT / sizeof *OUT; i++) {
+        Mem m;
+        mem_open(&m);
+        RLayers dry = {0}, damp = {0};
+        MatsLook l = mats_usual();
+        const bool one = mats_made(&m, recipe_words(OUT[i]), &l, &dry);
+        l.damp = 0.8;
+        if (!one || !mats_made(&m, recipe_words(OUT[i]), &l, &damp) || (damp.n > dry.n) != (i < 7)) { printf("damp %s: %zu coats, dry %zu\n", OUT[i], damp.n, dry.n); exit(1); }
+        mem_close(&m);
+    }
+}
 static uint64_t made(const char *name, const MatsLook *l, uint32_t *none) {
     Mem m;
     mem_open(&m);
@@ -162,6 +176,7 @@ int main(int n, char **a) {
     if (n > 1 && !strcmp(a[1], "seen")) { seen(); return 0; }
     uint32_t none = 0, s = 7;
     uint64_t sum = 1;
+    wet();
     MatsLook usual = mats_usual();
     bool fuzz = n > 2 && !strcmp(a[1], "fuzz");
     uint32_t times = fuzz ? (uint32_t)atoi(a[2]) : 12;

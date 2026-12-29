@@ -13,7 +13,7 @@ SAME = {
     "Which figure of a recipe; not needed when there is one": "Where a recipe has several",
 }
 # The list of topics is the first thing of art_spec("core"), with what each costs, and of the answer to a topic that is none: here a few of them.
-SPEC = "The recipe API and these tools: read once before writing a recipe. It begins with which topic is for what you make (from a photo, by hand, from a mesh you have, a prop of parts, a person, land ..), each to be read before that kind of work."
+SPEC = "The recipe API and these tools: read once before writing a recipe. It begins with which topic is for what you make (a photo, by hand, a mesh you have, a prop of parts, a person, land ..): read it before that work. Any other word: the lines that have it."
 # Of one tool: (what it says, what says the same shorter).
 SAID = {
     "art_build": [

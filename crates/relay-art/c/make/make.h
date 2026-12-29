@@ -10,6 +10,7 @@
 typedef struct {
     unsigned threads;
     const char *shelf;                  // a folder for what took long to make; NULL for none
+    uint64_t cap;                       // how many bytes it may hold; 0: 4 GB
 } MakeSet;
 typedef struct MakeTool MakeTool;
 /// What is kept from one recipe to the next. One recipe at a time.

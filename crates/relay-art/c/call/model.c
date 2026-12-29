@@ -386,6 +386,15 @@ Val call_on_bounds(CALL_ARGS) {
     if (!store(s)->help->bounds(s, &o, c)) return WRONG_;
     return star_tuple(s, (const Val[]){point3(s, c[0]), point3(s, c[1])}, 2);
 }
+Val call_on_on(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "on", 1, "at", "way");
+    D3 from = vec3(s, got(&b, "at"), "on() `at`"), way = three(&b, "way", d3(0., 0., -1.)); RShape o = me(self); Xf at;
+    if (!BAD && !(dlen(way) > 1e-12)) star_fail(s, "on() `way` is the direction to look in, such as (0, 1, 0), not (0, 0, 0)");
+    if (BAD) return WRONG_;
+    if (!store(s)->help->on) return call_later(s, "solid.on");
+    return store(s)->help->on(s, &o, from, way, &at) ? star_host(s, &call_XF, NEW(Xf, at)) : WRONG_;
+}
 
 // ---- solid.*
 static D2s section_of(Star *s, Val v) {

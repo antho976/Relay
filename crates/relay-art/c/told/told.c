@@ -4,6 +4,7 @@
 #pragma GCC diagnostic ignored "-Wunknown-warning-option"
 #pragma GCC diagnostic ignored "-Wc23-extensions"
 #include "told/told.h"
+#include "tree/tree.h"
 
 static const char core_[] = {
 #embed "core.txt"
@@ -183,5 +184,94 @@ bool told_topic(Text name, Text *out) {
     return false;
 }
 Text told_topics(void) { return (Text){topics_, sizeof topics_}; }
+
+// ---- a word that is no topic
+enum { FOUND_MOST = 12, FOUND_WIDE = 230, FOUND_WORDS = 8 };
+typedef struct { const char *topic; const char *owner; Text line; int good; bool shown; } Found;
+LIST(Found, Founds);
+static char small(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+static bool letter(char c) { c = small(c); return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
+/// Where `w` is in the line, and how good a place that is: 4 a call of that name, 3 an option, 2 the word, 1 the beginning of one. 0: nowhere.
+static int fits(Text line, Text w, size_t *at) {
+    int best = 0;
+    for (size_t i = 0; i + w.n <= line.n; i++) {
+        size_t k = 0;
+        while (k < w.n && small(line.p[i + k]) == small(w.p[k])) k++;
+        if (k < w.n || (i && letter(w.p[0]) && letter(line.p[i - 1]))) continue;
+        const size_t end = i + w.n;
+        const char next = end < line.n ? line.p[end] : ' ';
+        const int good = next == '(' ? 4 : next == '=' && !(end + 1 < line.n && line.p[end + 1] == '=') ? 3 : letter(next) && letter(w.p[w.n - 1]) ? 1 : 2;
+        if (good > best) { best = good; *at = i; }
+    }
+    return best;
+}
+static size_t indent(Text line) { size_t n = 0; while (n < line.n && line.p[n] == ' ') n++; return n; }
+/// `a.sheet(` of the line that one further in goes on with: what its options are of.
+static const char *owner_of(Mem *m, Text above) {
+    Text t = jot_trim(above);
+    size_t n = 0;
+    while (n < t.n && n < 40 && (letter(t.p[n]) || t.p[n] == '.')) n++;
+    return n && n < t.n && t.p[n] == '(' ? jot_fmt(m, "%.*s()", (int)n, t.p) : NULL;
+}
+static void look(Mem *m, const char *topic, Text all, const Text *words, size_t many, Founds *out) {
+    Text above = {0};
+    bool code = false;
+    for (size_t from = 0; from < all.n;) {
+        const char *nl = memchr(all.p + from, '\n', all.n - from);
+        const Text line = {all.p + from, nl ? (size_t)(nl - all.p) - from : all.n - from};
+        from += line.n + 1;
+        if (jot_starts(line, "```")) { code = !code; continue; }
+        const size_t in = indent(line);
+        if (!in) above = line;
+        int good = 9;
+        size_t at = 0;
+        for (size_t k = 0; k < many && good; k++) { size_t here = 0; const int g = fits(line, words[k], &here); if (g < good) { good = g; at = here; } }
+        if (!good) continue;
+        Text t = {line.p + in, line.n - in};
+        at -= at < in ? at : in;
+        // A long one: what is round the word, from a gap between two things on.
+        const char *before = "", *after = "";
+        if (t.n > FOUND_WIDE) {
+            size_t a = at > FOUND_WIDE / 3 ? at - FOUND_WIDE / 3 : 0, b;
+            while (a && a < at && t.p[a - 1] != ' ') a++;
+            b = a + FOUND_WIDE < t.n ? a + FOUND_WIDE : t.n;
+            while (b < t.n && b > at + 1 && t.p[b] != ' ') b--;
+            if (a) before = ".. ";
+            if (b < t.n) after = " ..";
+            t = (Text){t.p + a, b - a};
+        }
+        const char *of = in && !code ? owner_of(m, above) : NULL;
+        PUSH(m, *out, ((Found){.topic = topic, .owner = of ? of : "", .line = jot_t(jot_fmt(m, "%s%.*s%s", before, (int)t.n, t.p, after)), .good = 2 * good - code}));
+    }
+}
+Text told_lines(Mem *m, Text said) {
+    Text words[FOUND_WORDS];
+    size_t many = 0, left = 0;
+    for (size_t i = 0; i < said.n && many < FOUND_WORDS;) {
+        size_t n = 0;
+        while (i + n < said.n && said.p[i + n] != ' ') n++;
+        if (n) words[many++] = (Text){said.p + i, n};
+        i += n + 1;
+    }
+    Founds all = {0};
+    // `straps` where only `strap` is told: once more without its s.
+    for (int round = 0; many && round < 2 && !all.n; round++) {
+        if (round) { Text *w = &words[many - 1]; if (w->n < 4 || small(w->p[w->n - 1]) != 's') break; w->n--; }
+        for (size_t i = 1; i < sizeof ALL / sizeof *ALL; i++) if (ALL[i].text.p != ALL[i - 1].text.p) look(m, ALL[i].name, ALL[i].text, words, many, &all);
+    }
+    if (!all.n) return (Text){0};
+    size_t shown = 0;
+    for (int good = 8; good; good--) for (size_t i = 0; i < all.n && shown < FOUND_MOST; i++) if (all.p[i].good == good) { all.p[i].shown = true; shown++; }
+    const char *o = "";
+    for (size_t i = 0; i < all.n; i++) if (all.p[i].shown) o = jot_fmt(m, "%s%s%s%s: %.*s\n", o, all.p[i].topic, *all.p[i].owner ? ", " : "", all.p[i].owner, (int)all.p[i].line.n, all.p[i].line.p);
+    for (size_t i = 0; i < all.n;) {
+        size_t n = 0, k = i;
+        for (; k < all.n && all.p[k].topic == all.p[i].topic; k++) n += !all.p[k].shown;
+        if (n) o = jot_fmt(m, "%s%s%s %zu", o, left ? ", " : "More lines: ", all.p[i].topic, n);
+        left += n;
+        i = k;
+    }
+    return jot_t(o);
+}
 Text told_tools(void) { return (Text){tools_, sizeof tools_}; }
 Text told_usage(void) { return (Text){usage_, sizeof usage_}; }

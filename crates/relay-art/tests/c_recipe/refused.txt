@@ -459,3 +459,5 @@ solid.clay(upright=True) # `upright` is of a picture
 solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1),)) # takes two places that are each other's mirror image
 solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places are the same
 solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle
+solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
+solid.ball(1).on() # on() needs `at`

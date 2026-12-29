@@ -245,4 +245,7 @@ void star_math(Star *s) {
     for (size_t i = 0; i < sizeof MATHS / sizeof *MATHS; i++) star_give_in(s, m, MATHS[i].name, star_native(s, &MATHS[i]));
     for (size_t i = 0; i < sizeof VECS / sizeof *VECS; i++) star_give_in(s, v, VECS[i].name, star_native(s, &VECS[i]));
     star_give(s, "math", m); star_give(s, "vec", v);
+    // Bare too: a recipe may still call a thing of its own `floor`.
+    star_give(s, "tau", star_num(2. * M_PI));
+    for (size_t i = 0; i < sizeof MATHS / sizeof *MATHS; i++) star_give(s, MATHS[i].name, star_native(s, &MATHS[i]));
 }

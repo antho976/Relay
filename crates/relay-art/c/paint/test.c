@@ -343,6 +343,10 @@ static void all(void) {
         shelf_put(&shelf, "size", &key, &(Bytes){(uint8_t *)"note", 4, 4});
         shelf_put(&shelf, "asset", &large, &b);
         if (!shelf_trim(dir, 4096, &freed) || shelf_get(&m, &shelf, "asset", &large, &got) || !shelf_get(&m, &shelf, "size", &key, &got)) SAY("a note went before what is large\n");
+        // What was made just now had to go: that is said, and once.
+        if (!shelf_short(dir) || shelf_short(dir)) SAY("that there was too little room is not told once\n");
+        shelf_went(dir, "0123456789abcdef-x", (int64_t)time(NULL));
+        if (shelf_short(dir)) SAY("another program's went, and is told\n");
         mem_close(&m);
     }
     size_t n = shelf_trim(dir, 0, &freed);

@@ -31,7 +31,7 @@ static double soaks(Text name) {
     static const struct { const char *name; double much; } OF_[] = {
         {"steel", 0.}, {"iron", 0.}, {"brass", 0.}, {"bronze", 0.}, {"copper", 0.}, {"gold", 0.}, {"mail", 0.}, {"porcelain", 0.}, {"ceramic", 0.}, {"lacquer", 0.}, {"plastic", 0.}, {"crystal", 0.}, {"wax", 0.},
         {"paint", 0.25}, {"rubber", 0.25}, {"leaf", 0.25}, {"skin", 0.25}, {"hair", 0.25}, {"marble", 0.25},
-        {"leather", 0.7}, {"granite", 0.7}, {"slate", 0.7}, {"bone", 0.7}, {"rust", 0.7},
+        {"leather", 0.7}, {"granite", 0.7}, {"slate", 0.7}, {"bone", 0.7}, {"rust", 0.7}, {"crag", 0.7}, {"cobbles", 0.7}, {"turf", 0.25},
     };
     for (size_t i = 0; i < sizeof OF_ / sizeof *OF_; i++) if (recipe_is(name, OF_[i].name)) return OF_[i].much;
     return 1.;
@@ -43,7 +43,11 @@ bool mats_made(Mem *m, Text name, const MatsLook *l, RLayers *out) {
     // A tree's name is its wood.
     static const char *const TREE[5] = {"oak", "pine", "walnut", "ash", "mahogany"};
     for (int i = 0; i < 5; i++) if (recipe_is(name, TREE[i])) { l = LOOK(k_->kind = (RTextOpt){true, recipe_words(TREE[i])};); name = T("wood"); break; }
-    if (nature_layers(m, name, &(NatureLook){l->color, l->rough, l->age, l->scale, l->seed}, out)) return true;
+    if (nature_layers(m, name, &(NatureLook){l->color, l->rough, l->age, l->scale, l->seed}, out)) {
+        // Snow that is wet is no longer that.
+        if (l->damp > 0. && !recipe_is(name, "snowfield")) join(m, out, mats_wet(m, l, soaks(name)));
+        return true;
+    }
     const MatsStuff *s = found(mats_of_more, name);
     if (s) {
         RLayers v = s->of(m, l, name);

@@ -71,6 +71,44 @@ static void make_some(void *of, size_t from, size_t to) {
         o->ms += (make_now() - begun) * 1e3;
     }
 }
+/// One is wrong: the other assets nobody got to yet are tried too, only their shape, with no paint and no sparser ones, so that all mistakes there are
+/// come at once. What took long of it lies on the shelf for when they are made. Each mistake once, by its line; none is begun
+/// after ten seconds, for whoever waits to mend the first.
+static const char *others(const Job1 *w, const One *first) {
+    enum { MOST = 8 };
+    const char *more = "";
+    size_t n = 0, left = 0;
+    RSpan told_[MOST] = {0};
+    const double from = make_now();
+    for (size_t i = 0; i < w->all->n; i++) {
+        One *o = &AT(*w->all, i);
+        if (o == first || o->b) continue;
+        if (!o->why) {
+            if (w->how && w->how->go_on && !w->how->go_on(w->how->of)) break;
+            if (make_now() - from > 10.) continue;
+            Mem own;
+            mem_open(&own);
+            RAssetRecipe a = *o->a;
+            RDone d = *a.done;
+            d.lods = (Reals){0};
+            d.shatter = NULL;
+            a.done = &d;
+            a.texture = NULL;
+            Why why = NULL;
+            uint64_t said = w->how && w->how->begins ? w->how->begins(w->how->of, jot_word_of(w->m, a.name)) : 0;
+            if (!built_asset(w->t, &own, &a, w->needs, &o->at, &why)) o->why = jot_word_of(w->m, jot_t(why));
+            if (w->how && w->how->ends) w->how->ends(w->how->of, said);
+            mem_close(&own);
+        }
+        bool old = !o->why || (o->at.line && o->at.line == first->at.line && o->at.col == first->at.col);
+        for (size_t k = 0; k < n && !old; k++) old = o->at.line && told_[k].line == o->at.line && told_[k].col == o->at.col;
+        if (old) continue;
+        if (n == MOST) { left++; continue; }
+        told_[n++] = o->at;
+        more = jot_fmt(w->m, "%s%s%s: %s", more, n > 1 ? "; " : "", o->at.line ? jot_fmt(w->m, "line %u", o->at.line) : jot_word_of(w->m, o->a->name), o->why);
+    }
+    return left ? jot_fmt(w->m, "%s; and %zu more", more, left) : more;
+}
 static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
 
 bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const char *const *only, size_t many, const BuiltHow *how, BuiltOnes *out, MakeWrong *wrong) {
@@ -112,9 +150,10 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     // Painted ones take a lot of memory: one by one.
     job.which = &painted;
     for (size_t i = 0; i < painted.n && !bad(&all); i++) make_some(&job, i, i + 1);
-    make_needs_done(&needs);
     const One *no = bad(&all);
-    if (no) return told(m, wrong, no->at, no->why);
+    const char *more = no ? others(&job, no) : "";
+    make_needs_done(&needs);
+    if (no) return told(m, wrong, no->at, *more ? jot_fmt(m, "%s. Also %s", no->why, more) : no->why);
     for (size_t i = 0; i < all.n; i++) {
         const One *o = &all.p[i];
         size_t parts = o->a->parts.n;

@@ -1,5 +1,7 @@
 // One request answered: src/service.rs, `handle` and `answer`. Who may ask, what is asked, and which part answers.
+#include "service/daemon.h"
 #include "service/in.h"
+#include "paint/shelf.h"
 #include "gpu/gpu.h"
 #include "photo/photo.h"
 #include "view/folder.h"
@@ -55,7 +57,7 @@ static MakeTool *take(Service *s, unsigned threads) {
     pthread_mutex_lock(&s->lock);
     for (size_t i = 0; i < IDLE_TOOLS && !t; i++) if (s->idle[i].t && s->idle[i].threads == threads) { t = s->idle[i].t; s->idle[i].t = NULL; }
     pthread_mutex_unlock(&s->lock);
-    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf}); t->limits = limits; }
+    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf, .cap = serve_cap() ? serve_cap() : 1}); t->limits = limits; }
     return t;
 }
 static void give(Service *s, MakeTool *t, unsigned threads) {
@@ -114,7 +116,7 @@ static Tree *of_the_daemon(Service *s, Mem *m, const Tree *req, const char *op) 
     if (!strcmp(op, "spec")) {
         Text name = {"", 0};
         jot_word(jot_get(req, "topic"), &name);
-        jot_set(m, v, "text", told_topic(name, &t) ? jot_words(m, t) : jot_say(m, "no such topic; ask for %.*s", TREE_T(told_topics())));
+        jot_set(m, v, "text", told_topic(name, &t) || (t = told_lines(m, name)).n ? jot_words(m, t) : jot_say(m, "no such topic, nor a line with that; ask for %.*s", TREE_T(told_topics())));
     } else if (!strcmp(op, "now")) {
         const char *file = jot_word(jot_get(req, "recipe"), &t) ? jot_word_of(m, t) : NULL, *now = service_now(s, m, file);
         jot_set(m, v, "gb", jot_real(m, round((double)service_resident() / 1e8) / 10.));
@@ -150,6 +152,7 @@ static Tree *work(Duty *a, const char *op) {
     a->tool->help.photos = folder_read(a->m, a->root, PHOTO_POINTS, &photos, &none) ? (Text){(const char *)photos.p, photos.n} : (Text){0};
     Tree *v = CALLS[i].by(a);
     if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert") || !strcmp(op, "adopt"))) duty_do_shown_again(a, v);
+    if (v && v->kind == JSON_OBJECT && serve_cap() >> 20 && shelf_short(a->s->shelf)) jot_set(a->m, v, "store", jot_say(a->m, "full at %llu MB: things made in the last hours had to go and are made anew. RELAY_ART_DISK_MB=%llu (then relay-art stop) keeps more", (unsigned long long)(serve_cap() >> 20), (unsigned long long)(serve_cap() >> 19)));
     duty_over(a);
     a->tool->help.photos = (Text){0};
     give(a->s, a->tool, threads);

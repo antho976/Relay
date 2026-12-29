@@ -1,6 +1,8 @@
 // Finished assets as bytes and back, for the tools that find memory errors and threads that clash (check.sh).
 //   test back <recipe> <n>    each asset written and read again, the same; and n times spoilt: refused, or a mesh whose places are all there
+//   test told 1               what a recipe that is wrong in several places is told, and what a ray meets of a solid
 // run: back ../tests/whole/small.star 150
+// run: told 1
 // threads: back ../tests/whole/small.star 5
 #define _GNU_SOURCE
 #include "built/built.h"
@@ -71,7 +73,36 @@ static void back(const char *path, int many) {
     printf("%zu assets come back, %zu of %zu spoilt ones are taken\n", assets, good, assets * (size_t)many);
 }
 /// Its bytes, without how long its pictures took.
+/// A recipe made: its assets, or with `why` what it says instead.
+static void says(const char *text, const char *why, size_t warned, size_t hulls) {
+    Mem m;
+    MakeWrong w = {0};
+    BuiltRecipe r;
+    BuiltOnes ones = {0};
+    mem_open(&m);
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    const bool ok = built_read(t, &m, "told.star", text, strlen(text), &r, &w) && built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &w);
+    if (ok == !!why || (why && strcmp(w.message, why))) SAY("%s\n%s\nnot\n%s\n", text, ok ? "it was made" : w.message, why ? why : "made");
+    if (ok && (r.recipe->warnings.n != warned || AT(ones, 0).built->collision.n != hulls)) SAY("%s\n%zu warnings, %zu hulls\n", text, r.recipe->warnings.n, AT(ones, 0).built->collision.n);
+    make_close(t);
+    mem_close(&m);
+}
+static void wrongs(void) {
+#define NONE_(name) name " = Asset(\"SM_" name "\")\n" name ".add(solid.box((1, 1, 1)).cut(solid.box((2, 2, 2))), \"Oak\")\n" name ".done()\n"
+#define GOOD_ "g = Asset(\"SM_G\")\ng.box((1, 1, 1), mat=\"Oak\").done()\n"
+    says(GOOD_ NONE_("a"), "cut() leaves nothing", 0, 0);
+    says(NONE_("a") GOOD_ NONE_("b") NONE_("c"), "cut() leaves nothing. Also line 7: cut() leaves nothing; line 10: cut() leaves nothing", 0, 0);
+    // Where a ray meets it: from outside, from inside, past it, and with no way at all.
+#define ON_ "b = solid.box((1, 2, 3))\ndef near(a, b):\n    for i in range(3):\n        if abs(a[i] - b[i]) > 1e-6: fail(\"%r is not %r\" % (a, b))\n"
+    says(ON_ "p = b.on((5, .3, .2), way=(-2, 0, 0))\nnear(p.at, (.5, .3, .2))\nnear(p.out, (1, 0, 0))\nnear(p.point((0, .1, .01)), (.51, .3, .3))\nnear(b.on((.1, .1, 9)).at, (.1, .1, 1.5))\nnear(b.on((.1, .1, 0)).out, (0, 0, -1))\n" GOOD_, NULL, 0, 1);
+    says("p = solid.box((1, 2, 3)).on((5, 0, 9))\n", "on(): nothing of it lies that way from (5, 0, 9): it goes from (-0.5, -1, -1.5) to (0.5, 1, 1.5)", 0, 0);
+    // None is no body, and a rim as wide as its stamp is told, once.
+    says("g = Asset(\"SM_G\")\ng.box((1, 1, 1), mat=\"Oak\").done(collide=None)\n", NULL, 0, 0);
+    says(GOOD_ "for i in range(3): tex.stamp((0, 0, 0), .1, ring=.05)\ntex.stamp((0, 0, 0), .1, ring=.02)\n", NULL, 1, 1);
+    puts("each mistake told");
+}
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "told")) { wrongs(); return 0; }
     if (argc == 4 && !strcmp(argv[1], "back")) back(argv[2], atoi(argv[3]));
     else return 2;
     return 0;
