@@ -136,6 +136,13 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
     mem_close(&m);
     return size;
 }
+/// How many shapes a face is described with, whatever was asked for twice.
+static size_t faces(const char *text) {
+    Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
+    if (!call_run(&m, &rules, text, strlen(text), &HELP, &said, &wrong)) give_up("a face was refused");
+    const RFigureRecipe *f = &said.recipe.figures.p[0]; const size_t n = f->beast ? f->beast->shapes.n : f->human->shapes.n;
+    mem_close(&m); return n;
+}
 /// The bodies a line speaks of, by its first letter.
 /// What is put round a beast's back goes round it as it lies, not along it.
 static void level(void) {
@@ -251,6 +258,7 @@ int main(int n, char **a) {
         every(&all, &good, &bytes);
         // With nobody to ask, what asks says that it cannot.
         for (size_t i = 0; i < all.n; i++) { static const CallHelp NONE; char *room = malloc(ROOM); if (!room) return 1; int k = snprintf(room, ROOM, "%s%skeep(%.*s)\n", BEFORE, before(all.line[i]), (int)all.line[i].n, all.line[i].p); run(room, (size_t)k < ROOM ? (size_t)k : ROOM - 1, false, &NONE); free(room); }
+        if (faces("f = Figure(\"SK_F\").human()\nf.eyes()\nf.face(\"smile\")\n") != 13 || faces("f = Figure(\"SK_F\").human()\nf.face(\"smile\").face(\"smile\").face(\"blink\")\n") != 2 || faces("f = Figure(\"SK_F\").beast(\"wolf\")\nf.eyes()\nf.face(\"snarl\")\n") != 7) { printf("a face has a shape twice\n"); return 1; }
         printf("%zu recipes, %zu ran, %zu bytes said\n", all.n, good, bytes);
     } else {
         char *room = malloc(ROOM), *text = malloc(ROOM);

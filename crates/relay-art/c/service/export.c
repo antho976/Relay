@@ -162,11 +162,20 @@ static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree
 static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
 typedef struct { const char *stem; const Maps *of; } Pictured;
 LIST(Pictured, Pictureds);
-static void pictures_of(Mem *m, const Maps *x, bool godot, Pictureds *out) {
+static void pictures_of(Mem *m, const Maps *x, bool godot, const char *front, Pictureds *out) {
     for (size_t i = 0; i <= x->others.n; i++) {
         const Maps *o = i ? &x->others.p[i - 1] : x;
-        if (godot || o->out != OUT_GLB) PUSH(m, *out, (Pictured){jot_fmt(m, "T_%s", sheet_bare(o->material)), o});
+        if (godot || o->out != OUT_GLB) PUSH(m, *out, (Pictured){jot_fmt(m, "T_%s%s", front, sheet_bare(o->material)), o});
     }
+}
+/// SM_Pistol and SK_Pistol are both painted with M_Pistol. Within a .glb they do not meet; for Godot the pictures lie side by side, and the figure's say whose they are,
+/// also when it goes out alone.
+static const char *front_of(const RRecipe *r, const char *figure, bool godot) {
+    for (size_t i = 0; godot && !strncmp(figure, "SK_", 3) && i < r->assets.n; i++) {
+        const RAssetRecipe *a = &r->assets.p[i];
+        if (a->name.n == strlen(figure) && !memcmp(a->name.p, "SM_", 3) && !memcmp(a->name.p + 3, figure + 3, a->name.n - 3) && a->texture) return "SK_";
+    }
+    return "";
 }
 static bool same_files(const Maps *a, const Maps *b) {
     bool same = a->files.n == b->files.n;
@@ -380,7 +389,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
             for (size_t k = 0; k < r->figures.n; k++) for (size_t q = 0; recipe_is(r->figures.p[k].name, b->name) && q < r->figures.p[k].bones.n; q++) if (r->figures.p[k].bones.p[q].socket) PUSH(m, sockets, jot_word_of(m, r->figures.p[k].bones.p[q].name));
             sockets = service_there(m, b->all.is, &sockets);
             const GodotBody body = godot_body(m, b->all.is, &sockets);
-            jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = &files.p[0].b, .far = far, .maps = b->maps, .body = &body}, &out_));
+            jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = &files.p[0].b, .far = far, .maps = b->maps, .body = &body, .front = front_of(r, b->name, true)}, &out_));
             for (size_t k = 0; k < out_.n; k++) if (!stage(s, out_.p[k].name, out_.p[k].b.p, out_.p[k].b.n)) return false;
             continue;
         }
@@ -390,8 +399,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     }
     // Pictures that go beside their models, and those that repeat. In Godot a model's sparser versions and its pieces wear them too, so there they
     // are all files.
-    for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted) pictures_of(m, &out->p[i].built->maps, x->godot, &pictures);
-    for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, x->godot, &pictures);
+    for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted) pictures_of(m, &out->p[i].built->maps, x->godot, "", &pictures);
+    for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, x->godot, front_of(r, x->bodies.p[i].name, x->godot), &pictures);
     for (size_t i = 0; i < tiles.n; i++) PUSH(m, pictures, tiles.p[i]);
     Besides by = {.m = m, .of = &pictures, .godot = x->godot, .threads = a->tool->threads};
     SIZED(m, by.out, pictures.n);

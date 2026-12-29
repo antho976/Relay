@@ -255,11 +255,19 @@ void stuff_uncoloured(Mem *m, Doc *file, Doc *accessors, Doc *views) {
                 Doc *v = stuff_doc_at(views, view);
                 if (!of || !v) give_up("a file of ours whose colours are nowhere");
                 SET(v, "byteStride", stuff_doc_whole(m, 4));
+                // Within a view each value of a point begins at a multiple of four (glTF 2.0, 3.6.2.4): the second two have a view of their own over the same bytes.
+                uint64_t at = 0, long_ = 0;
+                stuff_doc_u64(stuff_doc_get(v, "byteOffset"), &at);
+                stuff_doc_u64(stuff_doc_get(v, "byteLength"), &long_);
+                Doc *second = stuff_doc_copy(m, v);
+                SET(second, "byteOffset", stuff_doc_whole(m, at + 2));
+                SET(second, "byteLength", stuff_doc_whole(m, long_ > 2 ? long_ - 2 : 0));
+                stuff_doc_add(m, views, second);
                 size_t first = accessors->of.n;
                 for (int j = 0; j < 2; j++) {
                     Doc *two = stuff_doc_copy(m, of);
                     SET(two, "type", stuff_doc_text(m, "VEC2"));
-                    if (j) SET(two, "byteOffset", stuff_doc_whole(m, from + 2));
+                    if (j) SET(two, "bufferView", stuff_doc_whole(m, views->of.n - 1));
                     stuff_doc_add(m, accessors, two);
                 }
                 PUSH(m, twos, ((Two){color, first}));

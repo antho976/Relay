@@ -222,7 +222,12 @@ static void solved(Mem *m, const Entries *e, const Ids *from, const float *want,
             for (size_t k = 0; k < many; k++) s += p[row[k].col] * row[k].by;
             q[i] = s;
         }
-        const float by = (float)(was / most(sum_of(p, q, n), 1e-30));
+        // Where next to nothing is wanted only the number added to all is left of p, which the table takes to nothing: along it there is no end, and then no number.
+        const double much = sum_of(p, q, n);
+        double all = 0.;
+        for (size_t i = 0; i < n; i++) all += (double)p[i] * (double)p[i] * (double)own[i];
+        if (!(much > 1e-7 * all)) break;
+        const float by = (float)(was / most(much, 1e-30));
         for (size_t i = 0; i < n; i++) { x[i] += by * p[i]; r[i] -= by * q[i]; z[i] = r[i] / own[i]; }
         const double now = sum_of(r, z, n);
         const float on = (float)(now / was);
@@ -496,6 +501,11 @@ static void layered(Mem *m, const Groom *g, const Figure *f, const Bvh *bare, do
         for (int k = 0; k < 3; k++) AT(up, v[k]) = add(AT(up, v[k]), n);
     }
     for (size_t v = 0; v < up.n; v++) AT(up, v) = unit(AT(up, v));
+    // Where the skin of fewer triangles is folded onto itself its ways come to nothing: there the way of one of them.
+    for (size_t t = 0; t < faces_of(&s.mesh); t++) for (int k = 0; k < 3; k++) {
+        V3 *is = &AT(up, AT(s.mesh.corners, t * 3 + (size_t)k));
+        if (!(dot(*is, *is) > .25f)) *is = unit(face_way(&s.mesh, t));
+    }
     SIZED(&own, places, g->roots.n);
     for (size_t i = 0; i < g->roots.n; i++) AT(places, i) = AT(g->roots, i).at;
     const GroomCells boxes = groom_cells(&own, places.p, places.n, 1.3f * g->cm);

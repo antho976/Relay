@@ -7,6 +7,7 @@
 // run: all
 // run: fields 40
 // run: spoilt 3000
+// run: moved
 // threads: race 4
 #include "stuff/said.h"
 #include "stuff/coats.h"
@@ -393,6 +394,43 @@ static Bytes a_glb(Mem *m) {
     bytes_put(m, &out, none, sizeof none);
     return out;
 }
+/// The marks of what the wind moves go from one colour into two pairs of UVs: each begins at a multiple of four in its view, and the second reads what stood
+/// two bytes on.
+static int moved(void) {
+    Mem m;
+    mem_open(&m);
+    Bytes glb = a_glb(&m), out = {0};
+    RStuffs of = {0};
+    RStuff one;
+    Json j;
+    JsonWrong w;
+    if (!stuff_like(recipe_words("ivy"), &one)) return 1;
+    one.name = recipe_words("Glass");
+    PUSH(&m, of, one);
+    StuffHelp help = {.guess = guess, .winged = winged};
+    stuff_dressed(&m, glb.p, glb.n, &of, &help, &out);
+    uint32_t n;
+    memcpy(&n, out.p + 12, sizeof n);
+    if (!json_read(&m, out.p + 20, n, &j, &w)) return 1;
+    const Json *a = json_get(json_at(json_get(json_at(json_get(&j, "meshes"), 0), "primitives"), 0), "attributes");
+    uint64_t from[2] = {0, 0};
+    for (int k = 0; k < 2; k++) {
+        uint64_t at = 0, view = 0, off = 0, begins = 0, stride = 0;
+        if (!json_u64(json_get(a, k ? "TEXCOORD_2" : "TEXCOORD_1"), &at)) { printf("no marks\n"); return 1; }
+        const Json *x = json_at(json_get(&j, "accessors"), at);
+        json_u64(json_get(x, "byteOffset"), &off);
+        json_u64(json_get(x, "bufferView"), &view);
+        const Json *v = json_at(json_get(&j, "bufferViews"), view);
+        json_u64(json_get(v, "byteOffset"), &begins);
+        json_u64(json_get(v, "byteStride"), &stride);
+        if (off % 4 || stride % 4) { printf("TEXCOORD_%d begins at %zu in its view\n", k + 1, (size_t)off); return 1; }
+        from[k] = begins + off;
+    }
+    if (from[1] != from[0] + 2) { printf("the second marks are elsewhere\n"); return 1; }
+    mem_close(&m);
+    printf("marks at %zu and %zu\n", (size_t)from[0], (size_t)from[1]);
+    return 0;
+}
 static int spoil(unsigned n) {
     Mem m;
     mem_open(&m);
@@ -570,6 +608,7 @@ static int cuts(void) {
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || all();
     if (n > 2 && !strcmp(arg[1], "fields")) return fields((unsigned)atoi(arg[2]));
+    if (n > 1 && !strcmp(arg[1], "moved")) return moved();
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoil((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     return 2;

@@ -393,6 +393,8 @@ METHOD(do_face, "face", FACE, 1,
         bool human = among_words(name, mien_SHAPES, COUNT(mien_SHAPES)); bool beast = among_words(name, beast_SHAPES, BEAST_SHAPES); bool animal = !f->human && f->beast;
         if (!f->human && !f->beast && (human || beast)) STOP("face() %q with no pulls is for a human() or a beast() body; give pulls: [(place, reach, (x, y, z)), ..]", name);
         if (!(animal ? beast : human)) STOP("face() %q is no ready shape of a %s() face (%t); your own needs pulls: [(place, reach, (x, y, z)), ..]", name, animal ? "beast" : "human", animal ? call_listed(s, beast_SHAPES, BEAST_SHAPES) : call_listed(s, mien_SHAPES, COUNT(mien_SHAPES)));
+        // Once each: eyes() has given it all of them, and two shapes of one name are one too many for any engine.
+        for (size_t i = 0; i < (animal ? f->beast->shapes.n : f->human->shapes.n); i++) { Text is = animal ? AT(f->beast->shapes, i) : AT(f->human->shapes, i); if (is.n == name.n && !memcmp(is.p, name.p, name.n)) return self; }
         if (animal) ADD(f->beast->shapes, name); else ADD(f->human->shapes, name);
         return self;
     }
