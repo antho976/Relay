@@ -2,7 +2,7 @@
 // (KTX 2.0; Khronos Data Format Specification 1.4; KHR_texture_basisu says which of them a .glb may have.)
 #include <math.h>
 #include <stdio.h>
-#include "small/in.h"
+#include "small/model.h"
 
 static const uint8_t HEAD[12] = {0xab, 'K', 'T', 'X', ' ', '2', '0', 0xbb, '\r', '\n', 0x1a, '\n'};
 enum { SIDE_MOST = 8192, LEVELS = 14, AT_INDEX = 48, AT_LEVELS = 80, MODEL_PLAIN = 1, MODEL_ASTC = 162, MODEL_ETC1S = 163, MODEL_UASTC = 166, PACK_NO = 0, PACK_BASIS = 1, PACK_ZSTD = 2 };
@@ -15,7 +15,7 @@ static float light_of(float x) { return x <= .04045f ? x / 12.92f : powf((x + .0
 static float seen_of(float x) { return x <= .0031308f ? x * 12.92f : 1.055f * powf(x, 1.f / 2.4f) - .055f; }
 static uint8_t byte_of(float x) { return (uint8_t)slim_in((int)(x * 255.f + .5f), 0, 255); }
 /// Half as large each way: colour averaged as light, directions made as long as one again; what is not there gives no colour to what is.
-static SlimPic half_of(Mem *m, const SlimPic *of, SlimIs is, bool clear) {
+SlimPic slim_half(Mem *m, const SlimPic *of, SlimIs is, bool clear) {
     SlimPic o = {.wide = of->wide > 1 ? of->wide / 2 : 1, .high = of->high > 1 ? of->high / 2 : 1};
     float light[256];
     for (int i = 0; i < 256; i++) light[i] = is == SLIM_COLOR ? light_of((float)i / 255.f) : (float)i / 255.f;
@@ -74,7 +74,7 @@ const char *slim_ktx(Mem *m, const SlimPic *of, const SlimAsk *ask, Bytes *out) 
     mem_open(&own);
     SlimPic pics[LEVELS] = {*of};
     uint32_t levels = 1;
-    while (!ask->one && (pics[levels - 1].wide > 1 || pics[levels - 1].high > 1)) { pics[levels] = half_of(&own, &pics[levels - 1], ask->is, ask->clear); levels++; }
+    while (!ask->one && (pics[levels - 1].wide > 1 || pics[levels - 1].high > 1)) { pics[levels] = slim_half(&own, &pics[levels - 1], ask->is, ask->clear); levels++; }
     Bytes data[LEVELS] = {{0}}, all = {0}, b = {0};
     size_t whole_[LEVELS] = {0};
     if (etc) {

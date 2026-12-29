@@ -25,3 +25,35 @@ const char *slim_ktx(Mem *m, const SlimPic *of, const SlimAsk *ask, Bytes *out);
 typedef struct { SlimHow how; uint32_t wide, high, levels, side; bool clear, seen; size_t card; } SlimTold;    // seen: sRGB; card: bytes on the graphics card
 /// Any .ktx2 of one flat picture in those three ways, or of plain bytes, packed once more by Zstandard or not. `level`: 0 is the whole.
 const char *slim_unktx(Mem *m, const uint8_t *p, size_t n, uint32_t level, SlimPic *out, SlimTold *told);
+
+// ---- glb.c: whole models
+/// What it is for says how much it may take: far away, a thing among others, one that is looked at, one with bones.
+typedef enum { SLIM_AUTO, SLIM_FAR, SLIM_PROP, SLIM_HERO, SLIM_FIGURE, SLIM_CLASSES } SlimClass;
+/// Of each model: triangles, the side of its sheet in pixels, kilobytes of the file.
+typedef struct { const char *name; size_t tris; uint32_t side; size_t kb; } SlimBudget;
+extern const SlimBudget slim_BUDGETS[SLIM_CLASSES];
+typedef struct { const char *name; const uint8_t *p; size_t n; } SlimFile;      // a .glb, said plainly (probe_plain)
+typedef struct {
+    SlimClass class;
+    size_t tris, kb;           // 0: as its class has them, times how many models there are
+    uint32_t side;             // 0: its class's; 32 to 4096
+    bool plain;                // for an engine that packs for itself: PNG, plain numbers, what is bumped into in its scene; nothing a reader of glTF 2.0 may not know
+    const char *name;          // of the material where several models share one
+    unsigned threads;
+} SlimWant;
+typedef struct { const char *name; size_t tris, points, tris_before, draws; size_t far[2]; double worked; } SlimThing;      // far: triangles of its sparser versions
+LIST(SlimThing, SlimThings);
+typedef struct { const char *is, *how; uint32_t wide, high; size_t bytes, card; } SlimPicture;
+LIST(SlimPicture, SlimPictures);
+LIST(const char *, SlimWords);
+typedef struct {
+    SlimThings things;
+    SlimPictures pictures;
+    size_t bytes, mesh, clips, card, draws, before;      // mesh, clips: bytes of the file; card: bytes on the graphics card, all of it; before: the files it was made of
+    size_t kb;                                           // what it was to stay under
+    SlimClass class;
+    SlimWords notes;
+} SlimReport;
+/// One small .glb of one model or of many, which then stand in a row, each a node with its name, and share their sheets. `far`: for `plain`, its sparser versions as files of their
+/// own (they wear what the first has, by name); else NULL, for they are in it. NULL or why not.
+const char *slim_glb(Mem *m, const SlimFile *of, size_t n, const SlimWant *want, Bytes *out, Bytes far[2], SlimReport *told);

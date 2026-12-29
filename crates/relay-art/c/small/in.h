@@ -84,3 +84,13 @@ bool slim_astc_shown(const uint8_t b[16], int side, bool seen, uint8_t (*out)[4]
 void slim_squeeze(Mem *m, const uint8_t *p, size_t n, Bytes *out);
 /// NULL or why not: at most `most` bytes come of it.
 const char *slim_unsqueeze(Mem *m, const uint8_t *p, size_t n, size_t most, Bytes *out);
+
+// ---- pack.c: rows of numbers (0xa0) and triangles (0xe1) as EXT_meshopt_compression has them
+void slim_rows(Mem *m, const uint8_t *p, size_t count, size_t wide, Bytes *out);
+/// `count`: three a triangle. Points told in the order they are first met come out smallest.
+void slim_corners(Mem *m, const uint32_t *p, size_t count, Bytes *out);
+void slim_order(Ids *corners, size_t points);
+double slim_worked(const Ids *corners);
+void slim_way(V3 n, float w, uint8_t out[4]);                    // OCTAHEDRAL
+void slim_turn(const float q[4], int bits, int16_t out[4]);      // QUATERNION
+void slim_even(const float *p, size_t n, int bits, uint32_t *out);   // EXPONENTIAL
