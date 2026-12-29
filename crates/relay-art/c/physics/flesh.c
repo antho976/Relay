@@ -191,6 +191,9 @@ Limbs flop_limbs(Mem *mem, const Figure *f) {
     } else {
         Reals size = {0}; double most_ = 0.; Keyeds all = {0}, spare = {0};
         SIZED(m, size, n);
+        // A bird's flight feathers have bones to fold by and no weight: they go with the hand and the arm they stand on.
+        static const char *const FEATHERS[] = {"primary_", "secondary_", "tertial_", "tail_fan_"};
+        for (size_t j = 0; j < n; j++) for (size_t i = 0; i < 4; i++) if (begins(f->joints.p[j].name, FEATHERS[i])) skin.p[j].n = 0;
         for (size_t j = 0; j < n; j++) { D3 lo, hi; convex_bounds(skin.p[j], &lo, &hi); size.p[j] = skin.p[j].n < 8 ? 0. : dlen(dsub(hi, lo)); most_ = most(most_, size.p[j]); }
         for (size_t j = 0; j < n; j++) { own.p[j] = !AT(added, j) && size.p[j] > most_ * 0.12; if (own.p[j]) PUSH(m, all, (Keyed){~dkey(size.p[j]), (uint32_t)j}); }
         // The largest forty.
