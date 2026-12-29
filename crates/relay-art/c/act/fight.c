@@ -705,6 +705,14 @@ static DollSet balled(const DollSet *g, float lean, float chest, float z) {
     loose_hands(&s);
     return s;
 }
+/// What is long in a hand goes out to that side, along the line it rolls about: any other way it would go into the floor each time round.
+static DollSet blades_out(const Show *s, DollSet o) {
+    for (int k = 0; k < 2; k++) if (long_of(s, show_side(s, k))) {
+        doll_aim(&o, k, v3(-0.97f, -0.10f, 0.22f), v3(0.f, -0.91f, -0.41f));
+        PUTS(o.arm[k], 34.f, -30.f, 0.62f, 34.f);
+    }
+    return o;
+}
 /// Over the shoulders and up again.
 static void tumbles(Show *s, const RPlay *p) {
     const Doll *d = &s->d;
@@ -725,11 +733,14 @@ static void tumbles(Show *s, const RPlay *p) {
     // The hands on their way down to the floor from wherever they were, drawn in a little.
     for (int k = 0; k < 2; k++) PUTS(w.arm[k], (g.arm[k][0] + 12.f) / 2.f, (g.arm[k][1] - 46.f) / 2.f, 0.62f, 12.f);
     KEY(A(0.16), &w, &doll_TOGETHER);
+    DollSet out = blades_out(s, w);
+    KEY(A(0.25), &out, &doll_TOGETHER);
     float low = -1.f + 0.40f;
     s->base.at = HIP(back ? 0.20f : 0.24f);
     DollSet dive = balled(&g, back ? -14.f : 62.f, back ? 44.f : 36.f, back ? low + 0.12f : -0.38f);
     if (back) PUTS2(dive.arm, 10.f, -20.f, 0.6f, 10.f); else PUTS2(dive.arm, 12.f, -46.f, 0.86f, 14.f);
     PUTS(dive.head, back ? 20.f : 40.f, 0.f, 0.f);
+    dive = blades_out(s, dive);
     KEY(A(0.34), &dive, &doll_TOGETHER);
     double a = 0.34, z = 0.92;
     enum { N = 14 };
@@ -745,6 +756,7 @@ static void tumbles(Show *s, const RPlay *p) {
         s->base.at = HIP(0.24f + 0.68f * x);
         DollSet b = balled(&g, lean + (end - lean) * x, x < 1.f ? 62.f : 36.f, low + 0.02f);
         if (x == 1.f) { PUTS(b.head, 10.f, 0.f, 0.f); PUTS2(b.arm, 14.f, -36.f, 0.7f, 10.f); }
+        b = blades_out(s, b);
         KEY(A(a + (z - a) * (double)x), &b, &doll_TOGETHER);
     }
     // Legs drawn in, turning with it.
