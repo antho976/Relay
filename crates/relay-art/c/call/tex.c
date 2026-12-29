@@ -31,6 +31,42 @@ RField call_on_skin(Star *s, Val v, const char *what) {
     if (!BAD && painted(&f)) star_fail(s, "%s asks for tex.raised or tex.sunk, which are of painted height; on a solid use tex.edge(w) or tex.cavity(w)", what);
     return f;
 }
+/// Between what it lies, and how wide the widest thing in it is; false where nobody can say.
+static bool spans(const RField *f, double *lo, double *hi, double *wide) {
+    double l, h;
+    *lo = 0.; *hi = 1.;
+    switch (f->is) {
+        case FIELD_NUM: *lo = *hi = f->num; return true;
+        case FIELD_NOISE: *wide = most(*wide, f->noise.size); return true;
+        case FIELD_AO: *wide = most(*wide, f->ao); return true;
+        case FIELD_EDGE: *wide = most(*wide, f->edge); return true;
+        case FIELD_CAVITY: *wide = most(*wide, f->cavity); return true;
+        case FIELD_RIM: *wide = most(*wide, f->rim); return true;
+        case FIELD_CREASE: *wide = most(*wide, f->crease); return true;
+        case FIELD_STAMP: *wide = most(*wide, most(f->stamp.size.c[0], f->stamp.size.c[1])); return f->stamp.deep == 0.;
+        case FIELD_STEP: return spans(f->step.of, &l, &h, wide);
+        case FIELD_OP: break;
+        default: return false;
+    }
+    for (size_t i = 0; i < f->op.of.n; i++) {
+        if (!spans(&f->op.of.p[i], &l, &h, wide)) return false;
+        if (!i) { *lo = l; *hi = h; continue; }
+        const double a = *lo, b = *hi;
+        switch (f->op.how) {
+            case FIELD_HOW_ADD: *lo = a + l; *hi = b + h; break;
+            case FIELD_HOW_SUB: *lo = a - h; *hi = b - l; break;
+            case FIELD_HOW_MUL: *lo = least(least(a * l, a * h), least(b * l, b * h)); *hi = most(most(a * l, a * h), most(b * l, b * h)); break;
+            case FIELD_HOW_MIN: *lo = least(a, l); *hi = least(b, h); break;
+            default: *lo = most(a, l); *hi = most(b, h);
+        }
+    }
+    return f->op.of.n > 0;
+}
+void call_in_metres(Star *s, const RField *f, const char *what) {
+    double lo, hi, wide = 0.;
+    if (BAD || f->is == FIELD_NUM || !spans(f, &lo, &hi, &wide) || hi - lo < 0.999 || wide >= 2.) return;
+    star_fail(s, "%s is in metres, and this field goes from %g to %g: times how high it should be at most, such as tex.noise(\"fbm\", .1) * .002", what, lo, hi);
+}
 static RField both(Star *s, uint32_t how, RField a, RField b) { RFields of = {0}; ADD(of, a); ADD(of, b); return (RField){.is = FIELD_OP, .op = {how, of}}; }
 static RField number(double x) { return (RField){.is = FIELD_NUM, .num = x}; }
 static Val op_field(Star *s, uint32_t op, Val a, Val b, bool turned) {
@@ -184,7 +220,13 @@ D3 call_color(Star *s, Val v, const char *what) {
         if (call_hex(said(v), &c)) return c;
         Text low = star_lower(s, said(v));
         for (size_t i = 0; i < call_N_COLORS; i++) if (recipe_is(low, call_COLORS[i][0])) { call_hex(recipe_words(call_COLORS[i][1]), &c); return c; }
-        star_fail(s, "%s should be a colour such as \"#8a6b4f\" or a word such as \"brown\", not %q", what, said(v));
+        static const char *const MORE[][2] = {{"crimson", "#a01020"}, {"scarlet", "#d8281e"}, {"maroon", "#5e1420"}, {"burgundy", "#5e1420"}, {"rust", "#8a4522"}, {"gold", "#d4a637"}, {"golden", "#d4a637"}, {"silver", "#c0c2c6"}, {"bronze", "#8c6a3a"}, {"copper", "#b06a40"}, {"tan", "#c8a878"}, {"khaki", "#a89a6a"}, {"sand", "#d0b98c"},
+            {"olive", "#5d6b3f"}, {"lime", "#8cc63a"}, {"mint", "#a4dcb8"}, {"emerald", "#1f8a56"}, {"navy", "#1c2a4e"}, {"azure", "#3a8ce0"}, {"sky", "#8cc0e8"}, {"turquoise", "#38b8a8"}, {"indigo", "#38307e"}, {"lavender", "#b4a4dc"}, {"magenta", "#c8288c"}, {"rose", "#d86a80"}, {"salmon", "#e88a72"}, {"coral", "#ec6a50"}, {"peach", "#f2b48c"},
+            {"ivory", "#f2ecd8"}, {"charcoal", "#303236"}, {"dark", "#2a2a2e"}, {"pale", "#e6d0bc"}, {"amber", "#e8a020"}, {"chocolate", "#4a2c1c"}, {"wood", "#8a6b4f"}, {"skin", "#c98f6d"}, {"flesh", "#c98f6d"}, {"blood", "#6a0f12"}};
+        for (size_t i = 0; i < COUNT(MORE); i++) if (recipe_is(low, MORE[i][0])) { star_fail(s, "%s should be a colour such as \"#8a6b4f\" or a word, not %q; did you mean \"%s\"?", what, said(v), MORE[i][1]); return c; }
+        Bytes all = {0};
+        for (size_t i = 0; i < call_N_COLORS; i++) { if (i) bytes_put(mem(s), &all, " ", 1); bytes_put(mem(s), &all, call_COLORS[i][0], strlen(call_COLORS[i][0])); }
+        star_fail(s, "%s should be a colour such as \"#8a6b4f\" or one of the words %t, not %q", what, (Text){(const char *)all.p, all.n}, said(v));
         return c;
     }
     bool glow = strstr(what, "glow") != NULL;
@@ -192,6 +234,8 @@ D3 call_color(Star *s, Val v, const char *what) {
 #define SHAPE "%s is a colour: \"#8a6b4f\", three numbers from 0 to 1, or tex.ramp(field, [(0, \"#3a2a1e\"), (1, \"#c9a26b\")]) for one that goes with a field"
     if (held(v, &call_FIELD)) star_fail(s, SHAPE ". Where a layer lies is its mask: tex.layer(%s=\"#ff7a1a\", mask=<that field>)", what, glow ? "glow" : "color");
     else if (!call_tried(s, v, c.c, 3)) star_fail(s, SHAPE ", not `%v`", what, v);
+    else if ((c.c[0] > 1. || c.c[1] > 1. || c.c[2] > 1.) && among(c.c[0], 0., 255.) && among(c.c[1], 0., 255.) && among(c.c[2], 0., 255.))
+        star_fail(s, "%s should be \"#8a6b4f\" or three numbers from 0 to 1, not `%v`; did you mean \"%s\"?", what, v, call_say(s, "#%02x%02x%02x", (unsigned)c.c[0], (unsigned)c.c[1], (unsigned)c.c[2]));
     else if (!among(c.c[0], 0., 1.) || !among(c.c[1], 0., 1.) || !among(c.c[2], 0., 1.)) star_fail(s, "%s should be \"#8a6b4f\" or three numbers from 0 to 1, not `%v`", what, v);
 #undef SHAPE
     return d3(light(c.c[0]), light(c.c[1]), light(c.c[2]));
@@ -622,6 +666,9 @@ CALL(tex_layer) {
     l.level = within(real(&b, "level", 0.), 0., 1.);
     if (!l.color && !l.rough && !l.metal && !l.height && !l.glow && !l.alpha && !l.grain.is && l.fill == 0. && l.level == 0.) star_fail(s, "layer() says nothing: give it color, rough, metal, height, glow, alpha or grain");
     if (l.height && l.height->is == FIELD_NUM && fabs(l.height->num) > 0.05) star_fail(s, "layer() `height` is in metres: %g is %g cm. A scratch is about .00003, a seam .001", l.height->num, l.height->num * 100.);
+    if (l.height) call_in_metres(s, l.height, "layer() `height`");
+    const struct { const char *n; const RField *f; } SHARES[] = {{"rough", l.rough}, {"metal", l.metal}, {"mask", l.mask}, {"alpha", l.alpha}};
+    for (size_t i = 0; i < COUNT(SHARES) && !BAD; i++) if (SHARES[i].f && SHARES[i].f->is == FIELD_NUM && !among(SHARES[i].f->num, 0., 1.)) star_fail(s, "layer() `%s` is from 0 to 1, not %g", SHARES[i].n, SHARES[i].f->num);
     RLayers o = {0};
     ADD(o, l);
     return new_layers(s, o);

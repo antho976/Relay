@@ -174,7 +174,8 @@ Val call_on_array(CALL_ARGS) {
     }
     uint32_t n = count(&b, "n", 2, 1);
     double scale = call_above(&b, "scale", 1.);
-    D3 step = three(&b, "step", d3(1., 0., 0.)), rot = three(&b, "rot", d3(0., 0., 0.));
+    D3 step = three(&b, "step", d3(1., 0., 0.)), rot = call_turned3(s, three(&b, "rot", d3(0., 0., 0.)), "array() `rot`");
+    if (!BAD && n > 1 && scale == 1. && dlen(step) + dlen(rot) == 0.) star_fail(s, "array() `step` is 0 on every axis: all copies would lie in one place");
     if (BAD) return WRONG_;
     Xf move = xf_at(step, rot), size = xf_scale(d3(scale, scale, scale)), one = xf_after(&move, &size), x = xf_none();
     for (uint32_t i = 0; i < n; i++) { ADD(at, (RU32Xf){0, x}); x = xf_after(&x, &one); }
@@ -195,7 +196,7 @@ Val call_on_add(CALL_ARGS) {
 Val call_on_around(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "around", 1, "n", "axis", "r", "turn", "rise", "face");
-    uint32_t n = count(&b, "n", 6, 1); int k = axis_of(&b, "axis", "z"); double r = real(&b, "r", 0.), turn = real(&b, "turn", 360.), rise = real(&b, "rise", 0.);
+    uint32_t n = count(&b, "n", 6, 1); int k = axis_of(&b, "axis", "z"); double r = real(&b, "r", 0.), turn = call_turned(s, real(&b, "turn", 360.), "around() `turn`"), rise = real(&b, "rise", 0.);
     double gaps = fabs(fabs(turn) - 360.) < 1e-9 && rise == 0. ? n : n > 2 ? n - 1 : 1;
     bool face = flag(&b, "face", true); RU32Xfs at = {0}; D3 out = {0};
     if (BAD) return WRONG_;
@@ -374,6 +375,7 @@ Val call_on_trim(CALL_ARGS) {
     OPTIONS(b, "trim", 2, "v0", "v1", "along");
     double from = real(&b, "v0", 0.), to = real(&b, "v1", 1.);
     if (from == to) star_fail(s, "trim() needs a band with a width, such as trim(0, .25)");
+    if (!BAD && (from < -1e-9 || to < -1e-9 || from > 1. + 1e-9 || to > 1. + 1e-9)) star_fail(s, "trim() `v0` and `v1` are shares of the picture's height, 0 to 1, not %g and %g", from, to);
     return call_model(s, (ROp){.is = OP_TRIM, .trim = {me(self), {{from, to}}, axis_of(&b, "along", "x")}});
 }
 static Val point3(Star *s, D3 p) { return star_tuple(s, (const Val[]){star_num(p.c[0]), star_num(p.c[1]), star_num(p.c[2])}, 3); }
@@ -461,7 +463,10 @@ CALL(do_chain) {
     bool round = recipe_is(o.how, "round");
     o.link.c[0] = call_above(&b, "length", w * (round ? 5.6 : 5.)); o.link.c[1] = call_above(&b, "width", w * (round ? 5.6 : recipe_is(o.how, "stud") ? 3.9 : 3.5));
     if (o.link.c[0] < w * 3.4 || o.link.c[1] < w * 3.1) star_fail(s, "%s", call_say(s, "solid.chain() links should be longer than 3.4 and wider than 3.1 times the wire (%.4f and %.4f m), or the next would not go through", w * 3.4, w * 3.1));
-    o.path = path_of(&b, "path"); o.turn = real(&b, "turn", 90.); o.closed = flag(&b, "closed", false); o.seg = sides(&b, 4);
+    o.path = path_of(&b, "path"); o.turn = real(&b, "turn", 90.);
+    double goes = 0.;
+    for (size_t i = 0; i + 1 < o.path.n; i++) { D3 d; for (int k = 0; k < 3; k++) d.c[k] = o.path.p[i + 1].c[k] - o.path.p[i].c[k]; goes += dlen(d); }
+    if (!BAD && goes < o.link.c[0]) star_fail(s, "solid.chain(): one link of %g m wire is %g m long, and the path only %s", w, o.link.c[0], call_say(s, "%.3g", goes)); o.closed = flag(&b, "closed", false); o.seg = sides(&b, 4);
     return call_model(s, (ROp){.is = OP_CHAIN, .chain = o});
 }
 CALL(do_spring) {
@@ -469,7 +474,8 @@ CALL(do_spring) {
     OPTIONS(b, "solid.spring", 2, "r", "h", "turns", "wire", "r2", "seg", "at", "rot", "m");
     double r = call_above(&b, "r", 0.02), h = call_above(&b, "h", 0.1), turns = call_above(&b, "turns", 8.), wire = call_above(&b, "wire", r * 0.16);
     if (wire * turns > h * 1.02) star_fail(s, "solid.spring() cannot be %g m high: %g turns of %g m wire lie %s m high touching", h, turns, wire, call_say(s, "%.3f", wire * turns));
-    double r2 = call_above(&b, "r2", r); size_t n = place(turns * 24.); RShapeTube o = {.cap = true};
+    double r2 = call_above(&b, "r2", r); size_t n = place(turns * 24.);
+    if (!BAD && wire / 2. >= least(r, r2)) star_fail(s, "solid.spring() `wire` is %g m thick, more than twice its radius of %g: nothing is left inside", wire, least(r, r2)); RShapeTube o = {.cap = true};
     if (n > 20000) n = 20000;
     if (BAD) return WRONG_;
     // Close for the first and the last turn, then open.
@@ -692,7 +698,7 @@ CALL(do_spline) {
 CALL(do_arc) {
     UNUSED_;
     OPTIONS(b, "path.arc", 3, "r", "a0", "a1", "n", "at", "rot");
-    double r = call_above(&b, "r", 1.), from = real(&b, "a0", 0.), to = real(&b, "a1", 90.); uint32_t n = count(&b, "n", (uint32_t)within(ceil(fabs(to - from) / 7.5), 2., 4096.), 1); D3s p = {0};
+    double r = call_above(&b, "r", 1.), from = call_turned(s, real(&b, "a0", 0.), "path.arc() `a0`"), to = call_turned(s, real(&b, "a1", 90.), "path.arc() `a1`"); uint32_t n = count(&b, "n", (uint32_t)within(ceil(fabs(to - from) / 7.5), 2., 4096.), 1); D3s p = {0};
     if (BAD) return WRONG_;
     for (uint32_t i = 0; i <= n; i++) { double t = radians(from + (to - from) * i / n); ADD(p, d3(r * cos(t), r * sin(t), 0.)); }
     return told_at(&b, p);

@@ -108,3 +108,7 @@ extern const char *const call_COLORS[][2]; extern const size_t call_N_COLORS;   
 typedef struct { RTextOpt fix; Text there; } CallInstead;
 CallInstead call_instead(Star *s, Text message);
 RTextOpt call_python(Star *s, Text source, uint32_t line, uint32_t col);
+/// advice.c: a better fix than the nearest name for what was told; and, where nothing better is known, the call written whole.
+bool call_advised(Star *s, Text source, CallWrong *o);
+void call_shown(Star *s, Text source, CallWrong *o);
+extern const char *const call_EXAMPLES[]; extern const size_t call_N_EXAMPLES;           // one of every call that something must be said to

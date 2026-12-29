@@ -111,6 +111,7 @@ NAMES(SKELETON, "kind", "height", "legs", "arms", "width", "head", "neck", "leng
 METHOD(do_skeleton, "skeleton", SKELETON, 1,
     Text kind = text(&b, "kind", ""); const char *name = call_ended(s, kind); Build o = {0}; SkelBones all = {0}; const char *why = NULL;
     o.height = call_over_none(s, real(&b, "height", skel_tall(name)), "skeleton() `height`");
+    if (!BAD && o.height > 60.) star_fail(s, "skeleton() `height` is in metres: %g is not a height", o.height);
     double *const TO[] = {&o.legs, &o.arms, &o.width, &o.head, &o.neck, &o.length};
     for (size_t i = 0; i < COUNT(TO); i++) *TO[i] = call_over_none(s, real(&b, SKELETON[2 + i], 1.), call_what(&b, SKELETON[2 + i]));
     o.fingers = flag(&b, "fingers", true); o.tail = count(&b, "tail", recipe_is(kind, "quadruped") ? 5 : 0, 0); if (o.tail > 40) o.tail = 40;
@@ -230,6 +231,7 @@ static void lump(RFigureRecipe *f, Bound *b, RSpot a, const RSpot *end, D3 r, RS
 NAMES(CAP, "a", "b", "r", "r2", "bone", "melt", "mat", "hollow", "both", "rot")
 METHOD(do_cap, "cap", CAP, 3,
     double r = call_over_none(s, real(&b, "r", 0.), "cap() `r`"); double r2 = call_over_none(s, real(&b, "r2", r), "cap() `r2`");
+    if (!BAD && has(&b, "r") && r > 1. && r > 1.8 * call_size_of(f)) star_fail(s, "cap() `r` is in metres: %g is more than %t is tall", r, f->name);
     RSpot from = call_spot(s, or_none(&b, "a"), "cap() `a`"); RSpot to = call_spot(s, or_none(&b, "b"), "cap() `b`");
     lump(f, &b, from, &to, d3(r, r2, 0.), at);)
 NAMES(EGG, "at", "r", "rot", "bone", "melt", "mat", "hollow", "both")
@@ -346,7 +348,7 @@ CALL(do_add) {
 }
 NAMES(WEAR, "mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "pulls", "fine", "rings")
 METHOD(do_wear, "wear", WEAR, 2,
-    RGarment o = {.span = at}; RCreases c = {0}; c.much = real(&b, "folds", 0.);
+    RGarment o = {.span = at}; RCreases c = {0}; if (real(&b, "out", 0.) > 0.3 * most(1., call_size_of(f))) star_fail(s, "wear() `out` is how far it stands off the skin, in metres: .008 is usual, .05 a thick coat, not %g", real(&b, "out", 0.)); c.much = real(&b, "folds", 0.);
     if (!BAD && !among(c.much, 0., 3.)) star_fail(s, "wear() `folds` is how much cloth there is to spare: 0 none, 1 a tailored jacket, 2 loose, 3 at most");
     if (BAD) return WRONG_;
     if (c.much > 0.) {

@@ -6,7 +6,8 @@ bool call_word(Star *s, Text w, const char *const *all, size_t n, const char *wh
     for (size_t i = 0; i < n; i++) if (recipe_is(w, all[i])) return true;
     if (BAD) return false;
     const char *near = star_nearest(s, w, all, n);
-    star_fail(s, "%s is %t, not %q%s", what, call_listed(s, all, n), w, near ? call_say(s, "; did you mean %s?", near) : "");
+    if (n && !*all[0]) { all++; n--; }               // "" is what is meant when nothing is said
+    star_fail(s, "%s is %t, not %q%s", what, call_listed(s, all, n), w, near ? call_say(s, "; did you mean \"%s\"?", near) : "");
     return false;
 }
 static int side_of(Star *s, Text t) { return fingers_side(call_ended(s, t)); }
@@ -88,7 +89,9 @@ static Val play(Bound *b, Val self, RPlay o) {
     if (has(b, "start") && !is_text(got(b, "start"))) star_fail(s, "%s is the name of the clip it begins from, \"Idle\"; acts follow each other as they are written", call_what(b, "start"));
     if (has(b, "seconds")) o.seconds = (RRealOpt){true, call_over_none(s, real(b, "seconds", 1.), call_what(b, "seconds"))};
     if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "%s is up to 600", call_what(b, "seconds"));
-    o.hold = within(real(b, "hold", 0.), 0., 600.); o.power = real(b, "power", 1.); o.seed = count(b, "seed", 1, 0); o.start = text(b, "start", "");
+    o.hold = within(real(b, "hold", 0.), 0., 600.); o.power = real(b, "power", 1.);
+    if (!BAD && o.power > 10.) star_fail(s, "%s is how hard: 1 is usual, 2 a great deal, not %g", call_what(b, "power"), o.power);
+    o.seed = count(b, "seed", 1, 0); o.start = text(b, "start", "");
     return call_act(s, self, &(RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
 }
 DO(stance, "stance", 1, "name", "seconds", "hold", "style", "start")
@@ -119,6 +122,7 @@ DO(jump, "jump", 0, "high", "far", "way", "part", WITH)
     NAMES(PARTS, "start", "loop", "land")
     RPlay o = played(PLAY_WHAT_JUMP); o.kind = text(&b, "part", ""); if (o.kind.n) WORD(o.kind, PARTS, "jump() `part`");
     if (has(&b, "high")) o.high = (RRealOpt){true, call_over_none(s, real(&b, "high", 0.4), "jump() `high`")};
+    if (!BAD && o.high.is && o.high.v > 20.) star_fail(s, "jump() `high` is in metres, .4 is usual, and up to 20, not %g", o.high.v);
     o.way = way(&b, "way", (RRealOpt){0}); o.far = maybe(&b, "far");
     return play(&b, self, o);
 }

@@ -92,6 +92,8 @@ static Val warped(Star *s, Val self, const Val *a, const char *how, double first
     if (!star_bind(s, &b, how, N, COUNT(N), 1, a[0], a[1])) return WRONG_;
     bool bend = !strcmp(how, "bend"); RSolidWarp o = {.of = me(self), .how = recipe_words(how)};
     o.amount = real(&b, "amount", first);
+    if (strcmp(how, "taper")) call_turned(s, o.amount, call_say(s, "%s() `amount`", how));
+    else if (o.amount < 0.) star_fail(s, "taper() `amount` is how wide its far end is against its near one: .5 half, 0 a point, not %g", o.amount);
     if (bend && (o.amount == 0. || fabs(o.amount) > 360.)) star_fail(s, "bend() is by up to 360 degrees and not 0, is %g", o.amount);
     o.axis = call_axis(&b, "axis", bend ? "x" : "z");
     o.from = maybe(&b, "start");
@@ -243,6 +245,7 @@ CALL(do_push) {
     OPTIONS(b, "push", 1, "by", "low", "edge", "broken", "run", "fine");
     RStepPush o = {.by = call_on_skin(s, got(&b, "by"), "push() `by`")};
     if (o.by.is == FIELD_NUM && fabs(o.by.num) > 0.2) star_fail(s, "push() `by` is in metres: %g is %g cm", o.by.num, o.by.num * 100.);
+    call_in_metres(s, &o.by, "push() `by`");
     for (size_t i = 0; i + 1 < COUNT(MARKS); i++) if (has(&b, MARKS[i])) ADD(o.marks, (RTextField){recipe_words(MARKS[i]), call_on_skin(s, got(&b, MARKS[i]), call_what(&b, MARKS[i]))});
     return sculpted(&b, self, (RStep){.is = STEP_PUSH, .push = o});
 }
@@ -364,6 +367,7 @@ CALL(do_mesh) {
     for (size_t i = 0; i < p.n; i++) ADD(o.positions, v3((float)p.p[i].c[0], (float)p.p[i].c[1], (float)p.p[i].c[2]));
     t = call_points3(s, a[1], "solid.mesh() `tris`");
     if (BAD) return WRONG_;
+    if (!t.n) STOP("solid.mesh() `tris` has no triangle: each is three numbers of `points`, from 0");
     for (size_t i = 0; i < t.n; i++) {
         const double *c = t.p[i].c;
         for (int k = 0; k < 3; k++) if (!(c[k] >= 0. && c[k] < n && c[k] == trunc(c[k]))) STOP("solid.mesh() has a triangle %t of %g points", show(s, recipe_way_D3(), &t.p[i]), n);

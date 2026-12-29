@@ -6,3 +6,424 @@ solid.clay().ball((0, 0, 0), 1).strokes(.02, .01, .1, along=[((0, 0, 0), (0, 0, 
 solid.clay().ball((0, 0, 0), 1).tufts(.02, .01, .2, strands=900) # `strands` are 400 at most
 solid.clay(fine=.01).ball((0, 0, 0), 1).strokes((.005, .02), .003, .1) # strokes() are 0.005 m to each side at its narrowest, and solid.clay(fine=0.01) sets points 0.01 m apart: it would come out as blocks. fine=0.00277 shows it
 solid.clay(unit=.001, fine=.01).ball((0, 0, 0), 900).draw([(5, 2, [(0, 0, 900), (200, 0, 880)])]) # draw() is 0.005 m to each side
+# in the language itself
+(0, 0, 1) - (1, 0, 0) # not supported for types `tuple` and `tuple` || vec.sub(a, b)
+(0, 0, 1) * 2. # not supported for types `tuple` and `float` || vec.mul(a, 2)
+solid.box((0, 0, 1) + (1, 0, 0)) # should have 3 numbers, has 6 || vec.add(a, b) adds them
+f"{a}" # there are no f-strings || "SM_" + str(n)
+"a" + 1 # not supported for types `string` and `int` || str(n)
+round(2.5) # Variable `round` not found || math.floor(x + .5)
+sum([1, 2]) # Variable `sum` not found || t += x
+random() # Variable `random` not found || Rng("seed").random()
+[s, s].bevel(.1) # Object of type `list` has no attribute `bevel` || one.join(two, three)
+a + s # not supported for types `Asset` and `solid` || a.add(s, "Steel")
+s) ;; x = [1, 2 ;; y = (3 # expected symbol ']' || the `[` of line
+# degrees, metres and shares
+s.move(rot=(0, 0, math.radians(90))) # is 90 degrees in radians || use `90`
+s.twist(math.pi) # is 180 degrees in radians || use `180`
+s.around(6, turn=2 * math.pi) # is 360 degrees in radians || use `360`
+path.arc(1, 0, math.pi) # is 180 degrees in radians || use `180`
+arc(0, 0, 1, 0, math.pi / 2) # is 90 degrees in radians || use `90`
+put(a, (0, 0, 0), yaw=math.pi / 4) # is 45 degrees in radians || use `45`
+xf(rot=(math.pi, 0, 0)) # is 180 degrees in radians || use `180`
+tex.layer(height=tex.noise("fbm", .02)) # this field goes from 0 to 1
+tex.layer(height=1 * tex.edge(.004)) # this field goes from 0 to 1
+s.push(tex.noise("fbm", .1).step(.4, .6)) # this field goes from 0 to 1
+solid.spring(.03, .5, 6, wire=.07) # nothing is left inside
+solid.tube([(0, 0, 0), (0, 0, 1)], 0) # `r` should be above zero, is 0
+tex.layer(color="crimson") # not "crimson"; did you mean "#a01020"? || use "#a01020"
+tex.layer(color="glorp") # one of the words white black
+h.wear("Mail", ["arms"]) # no bone named arms || use "upperarm", "lowerarm"
+# solids
+solid.cyl(r=.1, height=.2) # solid.cyl() has no option `height` || use `h`
+solid.cyl(diameter=.2, h=.2) # solid.cyl() has no option `diameter` || r= is half of it
+solid.cyl(.1) # solid.cyl() needs `h` || such as solid.cyl(r=.1, h=.3)
+solid.box(1, 1, 1) # solid.box() `size` should be a list or tuple, not int `1` || such as solid.box((.6, .4, .3), at=(0, 0, .15))
+solid.box(1) # solid.box() `size` should be a list or tuple, not int `1` || such as solid.box((.6, .4, .3), at=(0, 0, .15))
+solid.box([.6, .4, .3], center=True) # solid.box() has no option `center` || its middle is at at= as it is
+solid.box(w=1, d=1, h=1) # solid.box() has no option `w` || size=(w, d, h)
+solid.box((.6, .4)) # solid.box() `size` should have 3 numbers, has 2: `(0.6, 0.4)` || such as solid.box((.6, .4, .3), at=(0, 0, .15))
+solid.box((.6, .4, .3), rot=90) # solid.box() `rot` should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
+solid.box((.6, .4, .3), at=1) # solid.box() `at` should be a list or tuple, not int `1` || such as solid.box((.6, .4, .3), at=(0, 0, .15))
+solid.ball(d=.1) # solid.ball() has no option `d` || r= is half of it
+solid.ball((0, 0, 1), .5) # solid.ball() `r` should be above zero || such as solid.ball(.1, at=(0, 0, 1))
+solid.cone(.1, .2) # Object of type `namespace` has no attribute `cone` || solid.cyl(r=.1, h=.2, r2=0)
+solid.torus(.1, .02) # Object of type `namespace` has no attribute `torus` || solid.tube(path.circle(.1), r=.02, closed=True)
+solid.sheet([(0, 0), (1, 0), (1, 1)], .02) # solid.sheet() needs `t` || such as solid.sheet([(0, 0), (1, 0), (1, 1)], holes=[], t=.02)
+solid.sheet([(0, 0), (1, 0), (1, 1)], t=.02) # solid.sheet() needs `holes` || such as solid.sheet([(0, 0), (1, 0), (1, 1)], holes=[], t=.02)
+solid.sheet([(0, 0), (1, 0)], [], .02) # sheet() `outer` needs three points or more, has 2 || such as solid.sheet([(0, 0), (1, 0), (1, 1)], holes=[], t=.02)
+solid.sheet([(0, 0), (1, 0), (1, 1)], [(.1, .1), (.2, .1), (.2, .2)], .02) # sheet() hole should be a list or tuple, not float `0.1` || holes=[[(.1, .1), (.2, .1), (.2, .2)]]: a list of outlines
+solid.lathe([(0, 0, 0), (.1, 0, 0), (0, 0, .2)]) # lathe() `prof` should have 2 numbers, has 3: `(0, 0, 0.2)` || such as solid.lathe([(0, 0), (.1, 0), (0, .2)])
+solid.lathe([(0, 0), (-.1, 0), (0, .2)]) # lathe() `prof` is (radius, height) points, and has a radius of -0.1
+solid.lathe([(0, 0), (0, .2)]) # lathe() `prof` is (radius, height) points, and none has a radius above 0
+solid.tube([(0, 0, 0)], .1) # tube() `pts` needs two points or more || such as solid.tube([(0, 0, 0), (0, 0, 1)], r=.02)
+solid.tube([(0, 0, 0), (0, 0, 0)], .1) # tube() `pts` are all one place: [0.0, 0.0, 0.0]
+solid.tube((0, 0, 0), (0, 0, 1), .1) # tube() `pts` should be a list or tuple, not int `0` || such as solid.tube([(0, 0, 0), (0, 0, 1)], r=.02)
+solid.tube(pts=[(0, 0, 0), (0, 0, 1)]) # solid.tube() needs `r` || such as solid.tube([(0, 0, 0), (0, 0, 1)], r=.02)
+solid.loft([[(0, 0, 0), (1, 0, 0), (0, 1, 0)]]) # loft() needs two loops or more || such as solid.loft([[(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 0, 1), (1, 0, 1), (0, 1, 1)]])
+solid.loft([[(0, 0), (1, 0), (0, 1)], [(0, 0), (1, 0), (0, 1)]]) # loft() loop should have 3 numbers, has 2: `(0, 0)` || such as solid.loft([[(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 0, 1), (1, 0, 1), (0, 1, 1)]])
+solid.surface(lambda u, v: (u, v)) # solid.surface() `fn(u, v)` should have 3 numbers, has 2: `(0.0, 0.0)` || such as solid.surface(lambda u, v: (u, v, 0))
+solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2, 3)]) # solid.mesh() `tris` should have 3 numbers, has 4: `(0, 1, 2, 3)` || such as solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)])
+solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], []) # solid.mesh() `tris` has no triangle: each is three numbers of `points`, from 0
+solid.file("x.glb", scale=2) # solid.file() has no option `scale` || solid.file(..).move(scale=2), or .fit(height=1.8)
+s.cut(solid.box((.1, .1, .1)), at=(0, 0, 1)) # Found `at` extra named parameter(s) for call to cut || the other is put there first: s.cut(other.move(at=(0, 0, 1)))
+s.cut() # cut() needs another solid || such as s.cut(solid.ball(.1))
+s.cut([solid.box((.1, .1, .1))]) # what cut() takes should be a solid, such as solid.box((1, 1, 1)), not list `[solid(box)]` || one solid of them: first.join(second)
+s - solid.ball(.1) # Operation `-` not supported for types `solid` and `solid` || one.cut(other)
+s + solid.ball(.1) # Operation `+` not supported for types `solid` and `solid` || one.join(other), or one.add(other) where they do not touch
+s.translate((0, 0, 1)) # Object of type `solid` has no attribute `translate` || s.move(at=(0, 0, 1))
+s.move(0, 0, 1) # move() `at` should be a list or tuple, not int `0` || such as s.move(at=(0, 0, 1), rot=(0, 0, 90))
+s.move(z=1) # move() has no option `z` || at=(x, y, z)
+s.rotate((0, 0, 90)) # Object of type `solid` has no attribute `rotate` || s.move(rot=(0, 0, 90))
+s.move(rot=90) # move() `rot` should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
+s.scale(2) # Object of type `solid` has no attribute `scale` || s.move(scale=2)
+s.fillet(.01) # Object of type `solid` has no attribute `fillet` || s.bevel(.004)
+s.chamfer(.01) # Object of type `solid` has no attribute `chamfer` || s.bevel(.004)
+s.shell(.01) # Object of type `solid` has no attribute `shell` || s.thicken(.01): walls so thick
+s.fewer(ratio=.5) # fewer() has no option `ratio` || tris= is how many are left
+s.bend(math.radians(90)) # bend() `amount` is in degrees, and 1.5707963267948966 is 90 degrees in radians; did you me || use `90`
+s.bend(axis="x") # bend() needs `amount` || such as s.bend(90, axis="x")
+s.twist(axis="x") # twist() needs `amount` || such as s.twist(90, axis="z")
+s.taper(-2) # taper() `amount` is how wide its far end is against its near one: .5 half, 0 a point, not
+s.taper((.5, .5)) # taper() `amount` should be a number, not tuple `(0.5, 0.5)` || such as s.taper(.5, axis="z")
+s.mirror(axis=(1, 0, 0)) # mirror() `axis` should be text, not `(1, 0, 0)` || such as s.mirror("x")
+s.rough(.1) # rough() needs `size` || such as s.rough(.01, size=.1)
+s.weather("stone", age=60) # weather() `age` is from 0 to 1, not 60 || 60 % is 0.6
+s.weather(age=.5) # weather() needs `what` || such as s.weather("stone")
+s.worn(amount=.5) # worn() has no option `amount` || use `r`
+s.snap((0, 0, .5)) # snap() needs `way` || such as s.snap((0, 0, .4), way=(0, 0, 1))
+s.snap(way=(0, 0, 1)) # snap() needs `at` || such as s.snap((0, 0, .4), way=(0, 0, 1))
+s.push(tex.noise("fbm", .1)) # push() `by` is in metres, and this field goes from 0 to 1: times how high it should be at
+s.push(.01, mask=tex.edge()) # push() has no option `mask` || times the mask: s.push(tex.noise("fbm", .1) * .002 * mask)
+s.mark(tex.edge()) # mark() needs `by` || such as s.mark("low", tex.cavity(.01))
+s.dents(share=30) # dents() `share` is from 0 to 1, not 30 || 30 % is 0.3
+s.extrude(.1, axis="z") # extrude() has no option `axis` || use `side`
+s.inset(.6) # inset() needs `deep` || such as s.inset(.02, deep=.01, side="top")
+s.inset(.01, side="up") # inset() needs `deep` || such as s.inset(.02, deep=.01, side="top")
+s.grooves(5, .01) # grooves() `axis` should be text, not `0.01` || such as s.grooves(every=.1, axis="z")
+s.grooves() # grooves() needs `every` or `at` || such as s.grooves(every=.1, axis="z")
+# an asset, a render, effects, materials
+a.add(s) # add() needs `mat` || such as a.add(solid.box((.6, .4, .3)), "Steel")
+a.add(s, "Steel", (0, 0, 1), 90) # add() `rot` should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
+a.add([s, s], "Steel") # add() `shape` should be a solid, such as solid.box((1, 1, 1)), not list `[solid(box), soli || one solid of them: first.join(second)
+a.add(s, "Steel", scale=2) # add() has no option `scale` || scale the solid itself: solid.box(..).move(scale=2)
+a.sheet([(0, 0), (1, 0), (1, 1)], .1, "Steel") # sheet() needs `mat` || such as a.sheet([(0, 0), (1, 0), (1, 1)], holes=[], t=.02, mat="Steel")
+a.tube([(0, 0, 0), (0, 0, 1)], .1) # tube() needs `mat` || such as a.tube([(0, 0, 0), (0, 0, 1)], r=.02, mat="Steel")
+a.lathe([(0, 0), (.1, 0), (0, .2)]) # lathe() needs `mat` || such as a.lathe([(0, 0), (.1, 0), (0, .2)], "Steel")
+a.bolt(r=.01) # bolt() needs `at` || such as a.bolt((0, 0, .1), r=.004)
+a.hull((1, 1), at=(0, 0, 0)) # hull() `size` should have 3 numbers, has 2: `(1, 1)` || such as a.hull((.6, .4, .3), at=(0, 0, .15))
+a.done(collision="box") # done() has no option `collision` || use `collide`
+a.export("x.glb") # Object of type `Asset` has no attribute `export` || art_export(recipe, dir) writes files, no call of a recipe
+a.save() # Object of type `Asset` has no attribute `save` || art_export(recipe, dir) writes files, no call of a recipe
+a.material("Steel") # Object of type `Asset` has no attribute `material` || a.texture({"Steel": tex.like("steel")})
+Asset() # Missing parameter `name` for call to `Asset` || such as Asset("SM_Crate")
+a.spill("Blood") # spill() needs `at` || such as a.spill("Blood", at=(0, 0, 1))
+a.ply(1, 1, 2, "Oak") # ply() needs `bend` || such as a.ply(.4, .5, .012, "Oak", bend=lambda x, y: x * x)
+rr(1, 1) # Missing parameter `r` for call to `rr` || such as rr(1, .5, .1)
+rect((0, 0), (1, 1)) # Missing parameter `x2` for call to `rect` || such as rect(0, 0, 1, .5)
+arc(0, 0, 1) # Missing parameter `a0` for call to `arc` || such as arc(0, 0, .5, 0, 90)
+arc((0, 0), 1, 0, 90) # Missing parameter `a1` for call to `arc` || such as arc(0, 0, .5, 0, 90)
+xf(rot=90) # xf() rot should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
+xf().point(1, 2, 3) # Found 2 extra positional argument(s) for call to point || such as x.point((1, 0, 0))
+Rng(5) # Type of parameter `seed` doesn't match, expected `str`, actual `int (repr: 5)` || such as Rng("seed")
+rng.randint(5) # Missing parameter `b` for call to `randint` || such as rng.randint(1, 6)
+rng.uniform() # Missing parameter `a` for call to `uniform` || such as rng.uniform(0, 1)
+put(s, (0, 0, 0)) # put() mesh is an asset or its name, not solid `solid(box)` || a = Asset("SM_Crate"); a.add(solid, "Pine"); a.done(), then a
+put(a, (0, 0)) # put() at should have 3 numbers, has 2: `(0, 0)` || such as put(a, (0, 0, 0), yaw=90)
+put(a, at=(0, 0, 0), rot=90) # put() rot should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
+put(a, at=(0, 0, 0), scale=2) # put() has no option `scale` || a copy is as large as its mesh: .move(scale=2) on what is added to it
+put(a) # Missing parameter `at` for call to `put` || such as put(a, (0, 0, 0), yaw=90)
+shatter() # Missing parameter `n` for call to `shatter` || such as shatter(8)
+math.pow(2) # Missing parameter `y` for call to `pow` || such as math.pow(x, 2)
+math.round(2.5) # Object of type `namespace` has no attribute `round` || math.floor(x + .5)
+vec.add((0, 0), (1, 1)) # a should have 3 numbers, has 2: `(0, 0)` || such as vec.add((0, 0, 1), (1, 0, 0))
+f"{a}" # there are no f-strings || "SM_%s_%d" % (name, n), or "SM_" + str(n)
+render(of="SM_A") # Missing parameter `name` for call to `render` || such as render("crate", of="SM_Crate")
+effect("Orb") # Missing parameter `kind` for call to `effect` || such as effect("Orb", "orb")
+material(like="veil") # material() needs `name` || such as material("Veil", like="veil")
+material("Veil", rough=50) # material() `rough` goes from 0 to 1, is 50 || 50 % is 0.5
+material("Veil", alpha=.5) # material() has no option `alpha` || sheer=.5 for cloth, glass=1 for glass; holes: tex.layer(alpha=field)
+material("Veil", opacity=.5) # material() has no option `opacity` || sheer=.5 for cloth, glass=1 for glass
+material("Veil", emissive="#ff0000") # material() has no option `emissive` || use `glow`
+material("Veil", color=(255, 0, 0)) # material() `color` should be "#8a6b4f" or three numbers from 0 to 1, not `(255, 0, 0)`; di || use "#ff0000"
+material("Veil", color="crimson") # material() `color` should be a colour such as "#8a6b4f" or a word, not "crimson"; did you || use "#a01020"
+# fields, coats, covers, paths, parts
+tex.like("steel", wear=40) # like() `wear` is from 0 to 1, not 40 || 40 % is 0.4
+tex.like("steel", color=(120, 80, 40)) # like() `color` should be "#8a6b4f" or three numbers from 0 to 1, not `(120, 80, 40)`; did || use "#785028"
+tex.like() # like() needs `name` || such as tex.like("wood", kind="oak")
+tex.like("steel", metal=1) # like() has no option `metal` || the ready one has its own; a coat over it: tex.like("steel").add(tex.layer(metal=1))
+tex.layer(color=(200, 100, 50)) # layer() `color` should be "#8a6b4f" or three numbers from 0 to 1, not `(200, 100, 50)`; di || use "#c86432"
+tex.layer(rough=80) # layer() `rough` is from 0 to 1, not 80 || 80 % is 0.8
+tex.layer(normal=tex.noise("fbm", .1)) # layer() has no option `normal` || height= a field in metres: tex.noise("fbm", .02) * .0003
+tex.layer(emissive="#ff0000") # layer() has no option `emissive` || use `glow`
+tex.noise() # noise() needs `kind` || such as tex.noise("fbm", size=.1)
+tex.noise("perlin", .1) # no noise "perlin"; there are smooth, fbm, ridge, cells, cracks, spots, fibres, wood, scrat || use "fbm"
+tex.noise("fbm") # noise() needs `size` || such as tex.noise("fbm", size=.1)
+tex.noise("fbm", scale=.1) # noise() has no option `scale` || size= metres of its largest feature
+tex.noise(.1) # noise() needs `size` || such as tex.noise("fbm", size=.1)
+tex.noise("fbm", .1).step(.5) # Missing parameter `b` for call to `step` || such as field.step(.4, .6)
+tex.noise("fbm", .1).smoothstep(.2, .5) # Object of type `field` has no attribute `smoothstep` || field.step(.4, .6)
+tex.noise("fbm", .1).ramp(["red", "blue"]) # Object of type `field` has no attribute `ramp` || tex.ramp(field, ["#3a2a1e", "#c9a26b"])
+tex.noise("fbm", .1) > .5 # Operation `compare` not supported for types `field` and `float` || field.step(.5, .52): 0 below, 1 above
+tex.edge("x") # edge() should be a number, not string `"x"` || such as tex.edge(.004)
+tex.ramp(["#fff", "#000"], tex.ao()) # ramp() `colors` should be a list or tuple, not field `tex field` || such as tex.ramp(tex.axis("z"), ["#3a2a1e", "#c9a26b"])
+tex.stamp("star", (0, 0, 0), .1) # stamp() `size` should be above zero || such as tex.stamp((0, 0, .1), .05, "star")
+tex.stamp((0, 0, 0)) # stamp() needs `size` || such as tex.stamp((0, 0, .1), .05, "star")
+tex.ball((0, 0, 0)) # Missing parameter `r` for call to `ball` || such as tex.ball((0, 0, .5), .2)
+tex.facing("up") # facing() should be a list or tuple, not string `"up"` || such as tex.facing((0, 0, 1))
+tex.seam([(0, 0, 0)]) # seam() `points` should be two points or more || such as tex.seam([(0, 0, 0), (1, 0, 0)])
+tex.line((0, 0, 0), (1, 0, 0)) # line() `what` should be text, not `(1, 0, 0)` || such as tex.line([(0, 0, 0), (1, 0, 0)])
+tex.body() # body() needs `on` || such as tex.body(f, skin="#c98f6d")
+tex.tile("T_Brick") # tile() needs `mat` || such as tex.tile("T_Brick", tex.like("brick"))
+tex.age(.5, rust=1) # age() has no option `rust` || tex.like("iron", rust=.6)
+tex.suit() # suit() needs `on` || such as tex.suit(f)
+path.spline((0, 0, 0), (1, 0, 0)) # path.spline() `pts` should be a list or tuple, not int `0` || such as path.spline([(0, 0, 0), (.5, .2, 0), (1, 0, 0)])
+path.spline([(0, 0, 0), (1, 0, 0)], steps=20) # path.spline() has no option `steps` || use `n`
+path.arc(1) # path.arc() needs `a0` || such as path.arc(1, 0, 90)
+path.arc((0, 0, 0), 1, 0, 90) # path.arc() `r` should be a number, not tuple `(0, 0, 0)` || such as path.arc(1, 0, 90)
+path.circle() # path.circle() needs `r` || such as path.circle(.5)
+path.helix(.1, 1) # path.helix() needs `turns` || such as path.helix(r=.1, h=.5, turns=3)
+path.hang((0, 0, 0)) # path.hang() needs `b` || such as path.hang((0, 0, 1), (1, 0, 1), slack=.1)
+path.line((0, 0, 0), (1, 0, 0)) # Object of type `namespace` has no attribute `line` || its points: [(0, 0, 0), (1, 0, 0)]
+path.bezier([(0, 0, 0), (1, 0, 0)]) # Object of type `namespace` has no attribute `bezier` || path.spline([(0, 0, 0), (.5, .2, 0), (1, 0, 0)])
+solid.sweep("circle", [(0, 0, 0), (1, 0, 0)], .01) # solid.sweep() `section` is one of round, square, diamond, hexagon, half_round, angle, chan || use "round"
+solid.sweep([(0, 0, 0), (1, 0, 0)], "round", size=.01) # solid.sweep() `path` should be a list or tuple, not string `"round"` || such as solid.sweep("round", [(0, 0, 0), (1, 0, 0)], size=.02)
+solid.sweep("round", [(0, 0, 0), (1, 0, 0)], radius=.01) # solid.sweep() has no option `radius` || use `size`
+solid.sweep([(0, 0), (1, 0)], [(0, 0, 0), (1, 0, 0)]) # solid.sweep() `section` needs three points or more || such as solid.sweep("round", [(0, 0, 0), (1, 0, 0)], size=.02)
+solid.rope([(0, 0, 0), (1, 0, 0)]) # solid.rope() needs `r` || such as solid.rope([(0, 0, 0), (1, 0, 0)], r=.01)
+solid.chain([(0, 0, 0), (1, 0, 0)], wire=.5) # solid.chain(): one link of 0.5 m wire is 2.5 m long, and the path only 1
+solid.bolt(.006) # solid.bolt() needs `l` || such as solid.bolt(r=.006, l=.05)
+solid.bolt(.006, .05, head="allen") # solid.bolt() `head` is one of hex, square, round, socket, eye, not "allen" || use "socket"
+solid.bolt("M8") # solid.bolt() needs `l` || such as solid.bolt(r=.006, l=.05)
+solid.gear(24) # solid.gear() needs `module` || such as solid.gear(teeth=24, module=.004)
+solid.gear(teeth=24, r=.1, t=.01) # solid.gear() has no option `r` || its radius is teeth * module / 2
+solid.text("Inn") # solid.text() needs `size` || such as solid.text("Inn", size=.1, t=.01)
+solid.text("Inn", depth=.01) # solid.text() has no option `depth` || use `t`
+solid.text(5, .1, .01) # solid.text() `text` should be text, not `5` || such as solid.text("Inn", size=.1, t=.01)
+solid.grille(.4, .3) # solid.grille() needs `cell` || such as solid.grille(w=.4, h=.3, cell=.05)
+solid.blend(s, s) # solid.blend() `r` should be a number, not solid `solid(box)` || such as solid.blend([one, other], r=.02)
+solid.openwork(.5) # solid.openwork() needs `t` || such as solid.openwork(.3, t=.02)
+s.array(5) # array() needs `step` || such as s.array(5, step=(.2, 0, 0))
+s.array(5, .2) # array() `step` should be a list or tuple, not float `0.2` || such as s.array(5, step=(.2, 0, 0))
+s.array(3, step=(0, 0, 0)) # array() `step` is 0 on every axis: all copies would lie in one place
+s.array((2, 2), step=(1, 1, 0)) # array() `n` should have 3 numbers, has 2: `(2, 2)` || such as s.array(5, step=(.2, 0, 0))
+s.around(6, axis=(0, 0, 1)) # around() `axis` should be text, not `(0, 0, 1)` || such as s.around(6, r=.2)
+s.along([(0, 0, 0), (1, 0, 0)]) # along() needs `n` or `every` || such as s.along([(0, 0, 0), (1, 0, 0)], n=5)
+s.rivets() # rivets() needs `every` || such as s.rivets(.05)
+s.lattice((1, 1, 1)) # lattice() `fn`: Operation `call()` not supported on type `tuple` || such as s.lattice(lambda x, y, z: (0, 0, .1 * x))
+s.wrap() # wrap() needs `on` || such as s.wrap(on=body)
+s.trim(0, 100) # trim() `v0` and `v1` are shares of the picture's height, 0 to 1, not 0 and 100
+s.blend() # blend() needs another solid; one alone is made one skin by remesh(voxel=..) || such as s.blend(solid.ball(.1), r=.02)
+# the world, places, rooms, physics
+world.rock("boulder") # world.rock() `size` should be a list or tuple, not string `"boulder"` || such as world.rock(2, "boulder")
+world.rock((1, 1)) # world.rock() `size` should have 3 numbers, has 2: `(1, 1)` || such as world.rock(2, "boulder")
+world.rock(2, material="Rock") # world.rock() has no option `material` || a.add(world.rock(2), "Rock") names it
+world.rock(200, "tower", hollow=True) # world.rock() `hollow` should be a list or tuple, not bool `True` || such as world.rock(2, "boulder")
+world.rock(2, detail=2) # world.rock() has no option `detail` || use `fine`
+world.terrain((200, 100), 40) # world.terrain() `size` should be a number, not tuple `(200, 100)` || such as world.terrain(200, 40, "valley")
+world.terrain(200, 40, "plains") # world.terrain() `kind` is one of mountains, hills, valley, canyon, island, volcano, dunes, || world.terrain(200, 6, "hills")
+world.terrain(200, 40, "flat") # world.terrain() `kind` is one of mountains, hills, valley, canyon, island, volcano, dunes, || world.terrain(200, 2, "hills"): flat but for 2 m
+world.terrain(200, 40, pads=(0, 0, 10)) # world.terrain() `pads` should be a list or tuple, not int `0` || such as world.terrain(200, 40, "valley")
+world.terrain(200, 40, "valley", lake=True) # world.terrain() `lake` is how high its water stands, metres over z = 0, not True
+world.terrain(200, 40, resolution=512) # world.terrain() has no option `resolution` || use `res`
+world.terrain(200, 40, "valley", paths=[(0, 0), (10, 10)]) # world.terrain() `paths`: one goes through two places or more, [(x, y), (x, y)]; [0.0, 0.0] || a list of paths: [[(0, 0), (10, 10)]]
+world.tree("oak", leaves="none") # world.tree() `leaves` should be a number, not string `"none"` || such as world.tree("oak", height=9)
+world.tree("oak", size=8) # world.tree() has no option `size` || use `height`
+world.plant("rose") # world.plant() `kind` is one of grass, meadow, reed, fern, roots, stump, mushroom, crystal, || use "flowers"
+world.plant("grass", count=20) # world.plant() has no option `count` || use `n`
+world.plant("tree") # world.plant() `kind` is one of grass, meadow, reed, fern, roots, stump, mushroom, crystal, || world.tree("oak")
+world.ivy() # world.ivy() needs `on` || such as world.ivy(on=s)
+world.ivy(a, 2) # world.ivy() `on` should be a solid, such as solid.box((1, 1, 1)), not Asset `Asset("SM_A") || the solid that was added to it
+world.wall("stone", 4, 3) # world.wall() `kind` is one of ashlar, rubble, brick, timber, planks, plaster, not "stone" || use "rubble", or "ashlar" for cut blocks
+world.wall("brick", width=4) # world.wall() has no option `width` || use `length`
+world.floor("wood") # world.floor() `kind` is one of flagstone, cobble, planks, not "wood" || use "planks"
+world.fence("wood") # world.fence() `kind` is one of picket, rail, iron, not "wood" || use "picket", or "rail"
+world.prop("bottle", kind="wine") # world.prop() got `kind` twice || such as world.prop("barrel")
+world.prop("vase") # world.prop() `kind` is one of barrel, crate, chest, bucket, book, bottle, pot, ladder, sac || world.prop("pot", style="vase")
+world.prop("table") # world.prop() `kind` is one of barrel, crate, chest, bucket, book, bottle, pot, ladder, sac || room.table("medieval")
+world.sign() # world.sign() needs `word` || such as world.sign("BAR")
+world.sign("BAR", 1.3, .62, color="red") # world.sign() has no option `color` || its letters are "Neon": material("Neon", glow="#ff3020", power=8)
+world.house("wood") # world.house() `kind` is one of timber, stone, brick, plaster, not "wood" || use "timber"
+world.house("timber", floors=3) # world.house() has no option `floors` || use `storeys`
+world.ruin() # world.ruin() needs `of` || such as world.ruin(world.arch(), gone=.35)
+world.ruin(world.arch(), gone=35) # world.ruin() `gone` is from 0 to 1, not 35 || 35 % is 0.35
+world.ruin(a) # world.ruin() `of` should be a solid, such as solid.box((1, 1, 1)), not Asset `Asset("SM_A" || the solid that was added to it
+world.window(5, kind="round") # world.window() has no option `kind` || lights=1, ring=True: a round one
+world.water() # world.water() needs `land` || such as world.water(land)
+world.water(a) # world.water() `land` should be a solid, such as solid.box((1, 1, 1)), not Asset `Asset("SM || the solid that was added to it
+world.falls(40, 6, x=3) # world.falls() has no option `x` || at=(x, y, z)
+world.build("x") # Object of type `namespace` has no attribute `build` || a = Asset("SM_Tower"); a.add(world.tower()); a.done()
+world.cloud() # Object of type `namespace` has no attribute `cloud` || a sky has them: p.sky("cumulus")
+world.place() # world.place() needs `land` || such as world.place(land, eye=(0, -90), look=(20, 300))
+world.place(world.terrain(200, 40)) # world.place() `land` is an asset or its name, not solid `solid(solid)` || a = Asset("SM_Crate"); a.add(solid, "Pine"); a.done(), then a
+world.place(a, eye=0) # world.place() `eye` should be a list or tuple, not int `0` || such as world.place(land, eye=(0, -90), look=(20, 300))
+room.chair("victorian") # chair() `style` is one of medieval, modern, worn, scifi, not "victorian" || the style comes first: room.chair("medieval")
+room.chair("chair") # chair() `style` is one of medieval, modern, worn, scifi, not "chair" || the style comes first: room.chair("medieval")
+room.chair("medieval", size=1) # chair() `size` should be a list or tuple, not int `1` || such as room.chair("medieval", "chair", size=(.48, .46, 1.06))
+room.chair("medieval", size=(50, 50, 90)) # chair() `size` is (width, depth, height) in metres; one is usually (0.48, 0.46, 1.06), and || 50 cm is 0.5
+room.chair("medieval", age=60) # chair() `age` is from 0 to 1, not 60 || 60 % is 0.6
+room.table("medieval", "dining", chairs=4) # table() has no option `chairs` || room.chair(..) is a piece of its own
+room.shelf("modern", fill=50) # shelf() `fill` is from 0 to 1, not 50 || 50 % is 0.5
+room.cupboard("modern", open=90) # cupboard() `open` is from 0 to 1, not 90 || 90 % is 0.9
+room.kitchen("modern", units="sink") # kitchen() `units` should be a list or tuple, not string `"sink"` || such as room.kitchen("modern", units=["base", "sink", "stove"])
+room.things("cup") # things() `style` is one of medieval, modern, worn, scifi, not "cup" || the style comes first: room.things("medieval")
+room.wall("medieval", of="wood") # wall() `of` is one of timber, stone, plaster, panelled, brick, tile, panel, not "wood" || use "timber", or "panelled"
+room.floor("medieval", 4) # floor() `size` should be a list or tuple, not int `4` || such as room.floor("medieval", size=(4, 3))
+room.floor("medieval", of="wood") # floor() `of` is one of planks, flagstone, tile, concrete, deck, not "wood" || use "planks"
+room.door("medieval", "wooden") # door() `kind` is one of plank, bars, flush, glazed, slide, not "wooden" || use "plank"
+room.build(room.chair("medieval"), "Chair") # build() `name` should be text, not `room(medieval chair [0.48, 0.46, 1.06])` || such as room.build("Chair", room.chair("medieval"), at=(0, 0, 0, 90))
+room.build("Chair", room.chair("medieval"), (0, 0)) # build() `at`, a place (x, y, z), one with a yaw (x, y, z, 90), or a list of them, should h || such as room.build("Chair", room.chair("medieval"), at=(0, 0, 0, 90))
+room.whole("tavern", 8) # whole() `name` should be text, not `8` || such as room.whole("tavern", size=(8, 6))
+room.whole("tavern", (80, 60)) # whole() `name` should be text, not `(80, 60)` || such as room.whole("tavern", size=(8, 6))
+room.whole("tavern", (1, 1)) # whole() `name` should be text, not `(1, 1)` || such as room.whole("tavern", size=(8, 6))
+physics.drop(s) # physics.drop() `things` should be a list or tuple, not solid `solid(box)` || such as physics.drop(a, at=(0, 0, 3))
+physics.drop(a, at=5) # at should be a list or tuple, not int `5` || such as physics.drop(a, at=(0, 0, 3))
+physics.drop(a, (0, 0, 3), n=5000) # physics.drop() got `n` twice || such as physics.drop(a, at=(0, 0, 3))
+physics.pile(s, 24, at=(0, 0, 0)) # physics.pile() `things` should be a list or tuple, not solid `solid(box)` || such as physics.pile(a, 24, at=(0, 0, 0))
+physics.scatter(a, 12, at=(0, 0, 0), wide=(1, 2, 3)) # physics.scatter() `wide`, metres or (x, y), should have 2 numbers, has 3: `(1, 2, 3)` || such as physics.scatter(a, 12, at=(0, 0, 0), wide=2)
+physics.drop(a, (0, 0, 3), made_of="cheese") # physics.drop() `n` should be a number, not tuple `(0, 0, 3)` || such as physics.drop(a, at=(0, 0, 3))
+physics.drop(a, (0, 0, 3), mass=0) # physics.drop() `n` should be a number, not tuple `(0, 0, 3)` || such as physics.drop(a, at=(0, 0, 3))
+physics.drop(a, (0, 0, 3), mass=1, density=2) # physics.drop() has no option `density` || mass= in kg, or made_of="wood"
+physics.sim() # physics.sim() needs `name` || such as physics.sim("Crate_Falls")
+physics.simulate("x") # Object of type `namespace` has no attribute `simulate` || physics.sim("Crate_Falls")
+m.add(s) # add() `asset` is an asset or its name, not solid `solid(box)` || a = Asset("SM_Crate"); a.add(solid, "Pine"); a.done(), then a
+m.add(a, at=(0, 0, 2), velocity=(1, 0, 0)) # add() has no option `velocity` || use `push`
+m.hinge("A") # hinge() needs `at` || such as m.hinge("SM_A", at=(0, 0, 1), axis="y", limits=(0, 90))
+m.hinge("SM_A", at=(0, 0, 0), limits=90) # hinge() `limits`, (least, most), should be a list or tuple, not int `90` || such as m.hinge("SM_A", at=(0, 0, 1), axis="y", limits=(0, 90))
+m.push("SM_A", 5) # by should be a list or tuple, not int `5` || such as m.push("SM_A", (1, 0, 0))
+m.blast() # blast() needs `at` || such as m.blast((0, 0, 0), speed=9)
+m.run() # Object of type `Sim` has no attribute `run` || nothing starts it: its clip is made with the build
+m.done() # Object of type `Sim` has no attribute `done` || nothing ends it: its clip is made with the build
+m.gravity(9) # Object of type `Sim` has no attribute `gravity` || it is the earth's; m.thrust("SM_A", (0, 0, 50)) pushes against it
+# forge, guns, robots, what is worn
+forge.sword("arming", long=90) # sword() `long` is from 0.08 to 2, not 90 || 90 cm is 0.9
+forge.sword(long=.9, wide=.05, thick=.5) # sword() `thick` is from 0.001 to 0.02, not 0.5 || 0.5 cm is 0.005
+forge.scabbard() # scabbard() needs `sword` || such as forge.scabbard(forge.sword("arming"))
+forge.keyhole(5) # keyhole() `wide` is from 0.008 to 1, not 5 || 5 cm is 0.05
+forge.dial(.05, "PSI", scale=100) # dial() `scale` should be a list or tuple, not int `100` || such as forge.dial(.05, "PSI", scale=(0, 100, 10))
+forge.dial("PSI", .05) # dial() `r` should be a number, not string `"PSI"` || such as forge.dial(.05, "PSI", scale=(0, 100, 10))
+forge.clock(time="10:09") # clock() `time` should be a list or tuple, not string `"10:09"` || such as forge.clock(.08, time=(10, 9))
+forge.strap([(0, 0, 0)]) # strap() `pts` is two points or more, from its one end to the other || such as forge.strap([(0, 0, 0), (.3, 0, 0)])
+forge.strap([(0, 0, 0), (1, 0, 0)], width=.03) # strap() has no option `width` || use `wide`
+forge.wire([(0, 0, 0), (1, 0, 0)]) # wire() needs `on` || such as forge.wire([(0, 0, .6), (.1, 0, .6)], on=s)
+forge.fasten(s) # fasten() needs `b` || such as forge.fasten(band, wood, "nails")
+forge.boards(1, 2) # boards() `size` should be a list or tuple, not int `1` || such as forge.boards((1, 2))
+forge.boards((1, 2, .02)) # boards() `size` should have 2 numbers, has 3: `(1, 2, 0.02)` || such as forge.boards((1, 2))
+forge.chest((.8, .5)) # chest() `size` should have 3 numbers, has 2: `(0.8, 0.5)` || such as forge.chest((.8, .5, .4))
+forge.chest((.8, .5, .4), open=True) # chest() `open` is how many degrees, 0 to 180, not True; 60 stands well open
+forge.nameplate("ACME", 80) # nameplate() `wide` is from 0.008 to 3, not 80 || 80 cm is 0.8
+forge.medallion(size=6) # medallion() `size` is from 0.01 to 1, not 6 || 6 cm is 0.06
+forge.blade("horn", 1, bend=(1, 2)) # blade() `bend` should be a number, not tuple `(1, 2)` || such as forge.blade("horn", 1, bend=30)
+forge.axe("bearded", handle=.8) # axe() has no option `handle` || haft= what it is of, long= how long
+forge.axe("bearded", long=80) # axe() `long` is from 0.2 to 2.2, not 80 || 80 cm is 0.8
+forge.shield("round", .8, .8) # shield() `dress` should be text, not `0.8` || such as forge.shield("round", wide=.8)
+forge.shield("round", radius=.4) # shield() has no option `radius` || wide= all across
+forge.shield("round", color="red") # shield() has no option `color` || forge.paint(shield, color="#7a1f1f") paints it, in texture()
+forge.paint(forge.axe("bearded"), wear=40) # paint() `wear` is from 0 to 1, not 40 || 40 % is 0.4
+h.add(forge.axe("bearded"), at="grip_r") # no socket named grip_r || f.socket("grip_r", "hand_r") first, or at="hand_r"
+forge.gun("ak47") # gun() `kind` is one of pistol, revolver, rifle, shotgun, smg, sniper, flintlock, scifi, we || use "rifle"
+forge.gun("rifle", scope=True) # gun() has no option `scope` || fit=["scope"]
+forge.gun("rifle", wear=50) # gun() `wear` is from 0 to 1, not 50 || 50 % is 0.5
+forge.robot("tank") # robot() has no kind "tank"; there are drone, spider, humanoid, mech || forge.vehicle("armoured")
+h.armor() # armor() needs `pieces` || such as f.armor("full", "Plate")
+h.armor("plate", "Steel") # no piece of armour named "plate". Pieces: gorget, breastplate, backplate, plackart, faulds || use "full"
+h.armor("full") # armor() needs `mat` || such as f.armor("full", "Plate")
+h.armor(["chest"], "Steel") # no piece of armour named "chest". Pieces: gorget, breastplate, backplate, plackart, faulds || use "breastplate"
+h.armor("breastplate", mat="Steel", colour="x") # armor() has no option `colour` || its material has it: f.texture({"Plate": tex.like("steel", kind="plate")})
+h.helmet("knight", "Steel") # no kind of helmet named "knight". Kinds: armet, sallet, bascinet, barbute, great || use "armet"
+h.helmet("armet") # helmet() needs `mat` || such as f.helmet("armet", "Plate")
+h.helmet("armet", "Steel", open=True) # helmet() `open` is how many degrees its visor is turned up, 0 to 60, not 1
+h.plate("shoulder", "Steel") # no piece of armour named "shoulder". Pieces: gorget, breastplate, backplate, plackart, fau || use "pauldron"
+h.hat("cap") # hat() needs `mat` || such as f.hat("toque", "Felt")
+h.hat("fedora", "Felt") # hat() `kind` is one of toque, fez, top, brimmed, witch, beret, beanie, cap, boater, crown, || use "brimmed"
+h.wear("Mail") # wear() needs `bones` || such as f.wear("Wool", ["spine_03", "upperarm"])
+h.wear("Mail", ["arms"]) # no bone named arms || use "upperarm", "lowerarm"
+h.wear(["spine"], "Mail") # wear() `mat` should be text, not `["spine"]` || such as f.wear("Wool", ["spine_03", "upperarm"])
+h.wear("Mail", ["spine"], out=.8) # wear() `out` is how far it stands off the skin, in metres: .008 is usual, .05 a thick coat
+h.wear("Mail", ["spine"], thick=.01) # wear() has no option `thick` || out= how far it stands off the skin
+h.shoes() # shoes() needs `kind` || such as f.shoes("ankle", "Boot")
+h.shoes("sneaker", "Boot") # no kind of shoe named "sneaker". Kinds: ankle, riding, combat, shoe, turnshoe, sandal, pum || use "shoe"
+h.shoes("ankle") # shoes() needs `mat` || such as f.shoes("ankle", "Boot")
+h.shoes("ankle", "Boot", heel=5) # shoes() `heel` is from 0.002 to 0.24, not 5 || 5 cm is 0.05
+h.shoes("ankle", "Boot", color="brown") # shoes() has no option `color` || its material has it: f.texture({"Boot": tex.like("leather", color="#3a2618")})
+h.gloves("fitted") # gloves() needs `mat` || such as f.gloves("fitted", "Glove")
+h.panel("P", "White", ["spine_04@0"]) # panel() `outline` goes through three places or more || such as f.panel("Bodice", "White", ["spine_04@0", "spine_02@40", "spine_02@-40"])
+h.line(["spine_05"]) # line() goes through two places or more || such as f.line(["spine_05@50", "spine_02@34"])
+h.line(["chest@50", "spine_02@34"]) # this knows only bones the recipe made, not chest; a place on a file's bone can be given by || use "spine_04"
+h.ring("waist") # this knows only bones the recipe made, not waist; a place on a file's bone can be given by || use "spine_01"
+h.strap("Leather") # strap() needs `mat` || such as f.strap(["spine_05@50", "spine_01@-50"], "Leather")
+# figures, clips, acts
+Figure() # Missing parameter `name` for call to `Figure` || such as Figure("SK_Guard")
+r.skeleton("biped", height=180) # skeleton() `height` is in metres: 180 is not a height || 180 cm is 1.8
+h.socket("grip_r") # socket() needs `bone` || such as f.socket("grip_r", "hand_r")
+h.socket("grip_r", "right_hand") # no bone named right_hand || use "hand_r"
+r.human("woman") # human() has no kind "woman" || f.human(masc=0)
+r.human(gender="female") # human() has no option `gender` || masc=0 a woman's frame, 1 a man's
+r.human(height=170) # human() `height` is in metres: 170 is not a height || 170 cm is 1.7
+r.human(muscle=80) # human() `muscle` is from 0 to 1, not 80 (0.5 is the usual) || 80 % is 0.8
+r.human(weight=70) # human() `weight` is from 0 to 2, not 70 || 70 % is 0.7
+r.human(skin="#c98f6d") # human() has no option `skin` || f.texture(tex.body(f, skin="#c98f6d"))
+r.human(hair="short") # human() has no option `hair` || f.hair("short", "#4a3020")
+h.fat("belly", much=50) # fat() `much` is from 0 to 2 (1 is the usual), not 50 || 50 % is 0.5
+h.skin("tattoo") # skin() has no kind "tattoo"; there are pores, wrinkles, veins, sag, drawn, scar, cut, stit || f.ink("skull", at="back")
+h.stain("blood", at="shirt") # stain() has no place "shirt" || use "chest": clothes over a place take it too
+h.maw() # maw() needs `at` || such as f.maw("spine_03:.35@0")
+h.eye("spine_03:.9@70", size=5) # eye() `size` is in metres, over 0 and up to 0.6, not 5 || 5 cm is 0.05
+h.horn() # horn() needs `at` || such as f.horn("temples", "horn")
+h.horn("temples", "horn", long=30) # horn() `long` is in metres, over 0 and up to 5, not 30 || 30 cm is 0.3
+h.hair("bob", color="brown", wind=4) # hair() `wind` should be a list or tuple, not int `4` || such as f.hair("short", "#4a3020")
+h.hair("bob", beard="full") # hair() `beard` should be a number, not string `"full"` || such as f.hair("short", "#4a3020")
+h.groom("braids", "brown", where="leftside") # groom() `where` has no part "leftside" of the head; did you mean "left"?; there are top, s || use "left"
+r.beast() # beast() needs `kind` || such as f.beast("wolf", height=.8)
+r.beast("wolf", color="grey") # beast() has no option `color` || f.texture(tex.body(f, coat="grey"))
+h.add(s, "Steel", at="right_hand") # no bone named right_hand || use "hand_r"
+h.add(s, "Steel", at="grip_r") # no socket named grip_r || f.socket("grip_r", "hand_r") first, or at="hand_r"
+h.add(s, "Steel", bone="hand") # no bone named hand || use "hand_l" or "hand_r"
+h.add(s, at="hand_r") # add() needs `mat` || such as f.add(solid.ball(.05), "Steel", at="hand_r")
+h.add(a, "Steel", at="hand_r") # add() `shape` should be a solid, such as solid.box((1, 1, 1)), not Asset `Asset("SM_A")` || the solid that was added to it
+h.chain("hand_r", holds=s) # chain() `holds` is an asset or its name, not solid `solid(box)` || a = Asset("SM_Crate"); a.add(solid, "Pine"); a.done(), then a
+h.texture(tex.body()) # body() needs `on` || such as tex.body(f, skin="#c98f6d")
+h.wears("x") # Object of type `Figure` has no attribute `wears` || f.add(cloth.wear("shirt", on=f), "Linen")
+h.clip() # clip() needs `name` || such as f.clip("Walk", loop=True)
+c.walk() # walk() needs `speed` || such as c.walk(1.4)
+c.walk("fast") # walk() `speed` should be a number, not string `"fast"` || such as c.walk(1.4)
+c.walk(1.4, style="angrily") # walk() `style` is sneak, limp, tired, heavy, proud, scared, drunk, old, elegant, wounded, || use "angry"
+c.walk(1.4, stance="gun") # walk() `stance` is relaxed, attention, sword, two_handed, shield, fists, aim, hips, crosse || use "aim"
+c.walk(1.4, way="backwards") # walk() `way` is front, left, back, right, front_left, front_right, back_left, back_right, || use "back"
+c.walk(1.4, seconds=2) # walk() has no option `seconds` || its length follows from speed= and cycles=
+c.run(4) # Object of type `clip` has no attribute `run` || c.walk(4): at such a speed it runs
+c.key(0, "arm_l", (0, 0, 0)) # no bone named arm_l || use "upperarm_l"
+c.key("upperarm_l", 0, (0, 0, 0)) # key() `t` should be a number, not string `"upperarm_l"` || such as c.key(.5, "upperarm_l", (0, 40, 0))
+c.key(0, "upperarm_l", 90) # key() `rot` should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
+c.key(0, "upperarm_l") # key() needs `rot` or `at` || such as c.key(.5, "upperarm_l", (0, 40, 0))
+c.keys("upperarm_l", [(0, 0, 0, 0), (1, 0, 0, 90)]) # keys() has (seconds, (x, y, z)) and may end with an ease || such as c.keys("upperarm_l", [(0, (0, 0, 0)), (1, (0, 40, 0))])
+c.keys("upperarm_l", {0: (0, 0, 0)}) # keys() key should be a list or tuple, not int `0` || such as c.keys("upperarm_l", [(0, (0, 0, 0)), (1, (0, 40, 0))])
+c.pose({"upperarm_l": (0, 0, 9)}) # pose() needs `bones` || such as c.pose(.5, {"upperarm_l": (0, 40, 0)})
+c.pose(0, {"upperarm": (0, 0, 9)}) # no bone named upperarm || use "upperarm_l" or "upperarm_r"
+c.reach("hand_r") # reach() needs `to` || such as c.reach("hand_r", (0, -.4, 1.2))
+c.reach("hand", (0, -.4, 1)) # no bone named hand || use "hand_l" or "hand_r"
+c.aim("head") # aim() needs `to` || such as c.aim("head", (0, -2, 1.5))
+c.go("sleep") # go() is to stand, kneel, heels, sit, fours, crawl, belly, lie, not "sleep" || use "lie"
+c.go() # go() needs `to` || such as c.go("kneel")
+c.expect("hand_r") # expect() needs near=, still=True, above= or below= || such as c.expect("hand_r", still=True)
+c.scene({"x": a}) # scene() `things` should be a solid, such as solid.box((1, 1, 1)), not Asset `Asset("SM_A") || the solid that was added to it
+c.plant("left foot") # no bone named left foot || use "foot_l"
+c.idle(style="bored") # idle() `style` is sneak, limp, tired, heavy, proud, scared, drunk, old, elegant, wounded, || use "tired"
+c.strike("slice") # strike() `kind` is slash, backhand, overhead, thrust, rising, jab, punch, hook, uppercut, || use "slash"
+c.strike("punch", at=5) # strike() `at` should be a list or tuple, not int `5` || such as c.strike("slash")
+c.strike("punch", power=100) # strike() `power` is how hard: 1 is usual, 2 a great deal, not 100
+c.block("up") # block() `kind` is high, right, left, low, arms, shield, not "up" || use "high"
+c.dodge("jump") # dodge() `kind` is hop, step, roll, duck, slip, not "jump" || use "hop"
+c.jump(high=50) # jump() `high` is in metres, .4 is usual, and up to 20, not 50 || 50 cm is 0.5
+c.fall("forward") # fall() `kind` is back, front, side, knees, not "forward" || use "front"
+c.gesture() # gesture() needs `kind` || such as c.gesture("wave")
+c.stance("combat") # stance() `name` is relaxed, attention, sword, two_handed, shield, fists, aim, hips, crosse || use "fists", or "sword"
+c.express("happy") # express() `feeling` is joy, smile, smirk, sad, anger, fear, surprise, disgust, pain, effor || use "joy"
+c.beat("hit") # beat() `at` should be a number, not string `"hit"` || such as c.beat(.5)
+c.attack("slash") # Object of type `clip` has no attribute `attack` || c.strike("slash")
+c.ragdoll(push=5) # push should be a list or tuple, not int `5` || such as c.ragdoll(start=.5, push=(0, 1.5, 0))
+c.climb() # climb() needs `what` || such as c.climb("ladder")
+c.climb("wall") # climb() is ladder, mantle, hang, pull_up, shimmy, drop, vault, rope, cliff, not "wall" || use "mantle", or "cliff"
+c.swim("freestyle") # swim() is tread, crawl, breast, under, dive, not "freestyle" || use "crawl"
+c.swim() # swim() needs `how` || such as c.swim("crawl")
+c.fly("up") # fly() is hover, forward, glide, flap, fall, skydive, parachute, take_off, land, not "up" || use "take_off"

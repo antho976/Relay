@@ -27,6 +27,11 @@ const RForgedThing *forged_in(Val v, uint32_t kind) {
     for (size_t i = 0; k && i < k->parts.n; i++) { const RForged *f = forge_of(&k->parts.p[i].shape); if (f && f->what.is == kind) return &f->what; }
     return NULL;
 }
+/// Degrees: what is only said to be open is not said how far.
+static double opened(Bound *b, double hi) {
+    if (got(b, "open").kind == V_BOOL) star_fail(b->s, "%s is how many degrees, 0 to %g, not %v; 60 stands well open", call_what(b, "open"), hi, got(b, "open"));
+    return forged_within(b, "open", 0., 0., hi);
+}
 #define WITHIN(n, usual, lo, hi) forged_within(&b, n, usual, lo, hi)
 #define WORD(n, usual, list) forged_word(&b, n, recipe_words(usual), list, COUNT(list))
 #define ONE(n, usual, ...) forged_word(&b, n, recipe_words(usual), (const char *const[]){__VA_ARGS__}, COUNT(((const char *const[]){__VA_ARGS__})))
@@ -249,7 +254,7 @@ CALL(forge_chest) {
     o.rise = WITHIN("rise", o.deep * 0.30, o.deep * 0.12, o.deep * 0.5);
     o.lock = ONE("lock", "padlock", "padlock", "key", "pin", "none");
     o.handles = flag(&b, "handles", true);
-    o.open = WITHIN("open", 0., 0., 180.);
+    o.open = opened(&b, 180.);
     o.only = ONE("only", "all", "all", "body", "lid");
     o.worn = WITHIN("worn", 0.45, 0., 1.);
     o.broken = WITHIN("broken", 0., 0., 1.);
@@ -322,7 +327,7 @@ CALL(forge_hinge) {
     o.long_ = WITHIN("long", strap ? 0.22 : butt ? 0.035 : 0.07, 0.008, 3.);
     o.wide = WITHIN("wide", strap ? 0.042 : butt ? 0.07 : 0.055, 0.005, 1.);
     o.thick = WITHIN("thick", within(o.wide * 0.055, 0.001, 0.008), 0.0004, 0.05);
-    o.open = WITHIN("open", 0., 0., 180.);
+    o.open = opened(&b, 180.);
     o.knuckles = to_whole(WITHIN("knuckles", 5., 3., 9.));
     o.head = WORD("head", butt ? "slot" : "square", HEADS);
     return KIT(FORGED_THING_FITTING, fitting, {.is = FITTING_HINGE, .hinge = o});
@@ -333,7 +338,7 @@ CALL(forge_hasp) {
     RFittingHasp o = {0};
     o.long_ = WITHIN("long", 0.075, 0.02, 1.);
     o.wide = WITHIN("wide", o.long_ * 0.45, 0.008, 0.5);
-    o.open = WITHIN("open", 0., 0., 170.);
+    o.open = opened(&b, 170.);
     o.lock = ONE("lock", o.open > 0. ? "none" : "padlock", "padlock", "pin", "none");
     if (o.open > 0. && !IS(o.lock, "none")) star_fail(s, "hasp(): with a %t through its staple it cannot be open: lock=\"none\", or leave open= out", o.lock);
     o.thick = WITHIN("thick", within(o.wide * 0.07, 0.001, 0.008), 0.0004, 0.05);
@@ -354,7 +359,7 @@ CALL(forge_handle) {
     o.wide = WITHIN("wide", IS(o.kind, "ring") ? 0.08 : 0.13, 0.015, 2.);
     double bar = WITHIN("bar", within(o.wide * 0.04, 0.0012, 0.012), 0.0006, 0.05);
     o.bar = least(bar, o.wide * 0.12);
-    o.open = WITHIN("open", 0., 0., 180.);
+    o.open = opened(&b, 180.);
     o.head = WORD("head", "dome", HEADS);
     return KIT(FORGED_THING_FITTING, fitting, {.is = FITTING_HANDLE, .handle = o});
 }
