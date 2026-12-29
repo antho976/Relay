@@ -143,8 +143,8 @@ void plane_fighter(Craft *b);
 void plane_transport(Craft *b);
 void jet_whole(Craft *b);
 void copter_whole(Craft *b);
-void aloft_airship(Craft *b);
-void aloft_balloon(Craft *b);
+void lighter_airship(Craft *b);
+void lighter_balloon(Craft *b);
 void drone_whole(Craft *b);
 
 // ---- what they do by themselves, what becomes of them
@@ -153,8 +153,8 @@ RClipRecipes fly_moves(Mem *mem, const Craft *b, const char *kind, RSpan span);
 bool fly_wreck(Craft *b, const char *kind, uint64_t seed);
 Fires fly_burnt(const char *kind);
 /// So many triangles, the last of its sailcloth, are the inside of a balloon seen through its mouth.
-enum { ALOFT_LINING = 48 * 18 * 2 };
+enum { LIGHTER_LINING = 48 * 18 * 2 };
 /// The rings and laths under an airship's cloth, which one sees only once that is torn.
-void aloft_ribs(Craft *whole_);
+void lighter_ribs(Craft *whole_);
 /// Set down: its lowest point on the floor.
 void fly_down(Craft *whole_, const Craft *b, Stand f);

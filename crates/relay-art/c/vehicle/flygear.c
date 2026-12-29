@@ -167,7 +167,8 @@ void fly_leg(Craft *b, const char *name, const char *parent, const FlyLeg *l) {
         shell_tube(h, THE(D3s, dadd(mid, d3(x * r * 0.7, 0., 0.)), dadd(z, d3(x * r, 0., 0.))), r * 0.30, 6);
     }
     shell_rod(h, dadd(mid, d3(-r * 0.8, 0., 0.)), dadd(mid, d3(r * 0.8, 0., 0.)), r * 0.34, 8);
-    shell_rod(s, dmad(l->top, d, 0.40), dadd(l->top, d3(0., -dlen(d) * 0.34, -r * 0.5)), r * 0.55, 10);
+    // One that folds back has its brace behind, where it goes up with it.
+    shell_rod(s, dmad(l->top, d, 0.40), dadd(l->top, d3(0., dlen(d) * (fabs(l->about.c[0]) > 0.7 && !l->fork ? 0.34 : -0.34), -r * 0.5)), r * 0.55, 10);
     shell_tube(craft_on(b, g, TRIM), drawn_curve(mem, THE(D3s, dadd(dmad(l->top, d, 0.04), d3(0., -r * 1.6, 0.)), dadd(dmad(l->top, d, 0.30), d3(0., -r * 1.55, 0.)), dadd(dmad(l->top, d, 0.58), d3(0., -r * 1.6, 0.))), 4), r * 0.18, 6);
     FOR(double, t, 0.18, 0.42) shell_rod(craft_on(b, g, METAL), dmad(l->top, d, t), dmad(l->top, d, t + 0.035), r * 1.36, n);
     // The wheel, and what it sits on. Its outer face looks out on both sides of one that stands alone.

@@ -37,7 +37,7 @@ static FlyBody envelope_of(Mem *mem) {
 }
 /// How high its middle is as it stands.
 #define MIDDLE 7.59
-void aloft_ribs(Craft *whole_) {
+void lighter_ribs(Craft *whole_) {
     Craft *b = craft_half(whole_);
     FlyBody k = envelope_of(b->mem);
     Surf s = fly_on(&k);
@@ -56,7 +56,7 @@ void aloft_ribs(Craft *whole_) {
     craft_put(whole_, b, stand_at(d3(0., 0., MIDDLE)), d3(1., 1., 1.));
 }
 
-void aloft_airship(Craft *whole_) {
+void lighter_airship(Craft *whole_) {
     Craft *b = craft_half(whole_);
     Mem *mem = b->mem;
     const char *c = "hull";
@@ -201,7 +201,7 @@ static Stuff gore_of(size_t i, size_t j, size_t rows) {
     return k % 6 < 3 ? PAINT : k % 6 < 5 ? SECOND : SAIL;
 }
 
-void aloft_balloon(Craft *b) {
+void lighter_balloon(Craft *b) {
     Mem *mem = b->mem;
     const char *c = "hull", *top = "envelope";
     craft_bone(b, c, "root", d3(0., 0., 1.2), d3(0., 0., 1.));
@@ -216,7 +216,7 @@ void aloft_balloon(Craft *b) {
     shell_grid(craft_on(b, top, SAIL), (Surf){envelope, &skin}, 48, 18, true);
     {   // that last one turned inward, a hand's breadth within
         Shell *in = craft_on(b, top, SAIL);
-        size_t pts = 49 * 19, tris_ = ALOFT_LINING;
+        size_t pts = 49 * 19, tris_ = LIGHTER_LINING;
         for (size_t i = in->p.n - pts; i < in->p.n; i++) { D3 *p = &AT(in->p, i), *n = &AT(in->n, i); *p = dmad(*p, *n, -0.16); *n = dmul(*n, -1.); }
         for (size_t i = in->t.n - tris_; i < in->t.n; i++) { Tri *t = &AT(in->t, i); uint32_t x = t->v[1]; t->v[1] = t->v[2]; t->v[2] = x; }
     }

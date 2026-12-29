@@ -113,7 +113,7 @@ static void steers(Ways *k, double much) {
     pair(k, "tail", times(k, pitch, 0.7), false);
     turn(k, "rudder", yaw, EASE_SMOOTH);
     pair(k, "rudder", yaw, true);
-    pair(k, "nozzle", times(k, pitch, 0.5), false);
+    pair(k, "nozzle", times(k, pitch, 0.14), false);
     turn(k, "hub_tail", times(k, yaw, 1.2), EASE_SMOOTH);
     // The stick goes over to one side and back to one: about y, then about x.
     FOR(Name, name, "stick", "stick_front", "stick_l", "stick_r", "yoke_l", "yoke_r") {
@@ -156,7 +156,7 @@ static void fighter(Ways *k) {
     shift(k, "canopy", back);
 }
 static void jet(Ways *k) {
-    Folds legs = KEPT(k->mem, Folds, {"gear_l", 90., 0.05}, {"gear_r", 90., 0.05}, {"gear_front", 88., 0.}, {"gear_door_front_l", -92., 0.36}, {"gear_door_front_r", -92., 0.36});
+    Folds legs = KEPT(k->mem, Folds, {"gear_l", 88., 0.}, {"gear_r", 88., 0.}, {"gear_front", 88., 0.}, {"gear_door_front_l", -92., 0.45}, {"gear_door_front_r", -92., 0.45}, {"gear_door_l", -94., 0.45}, {"gear_door_r", -94., 0.45});
     airs(k, 0.9, 0.03);
     held(k, legs);
     pair(k, "tail", THE(D2s, {{0., 0.}}, {{0.5, 2.}}, {{1.5, -2.}}, {{2., 0.}}), false);
@@ -167,7 +167,7 @@ static void jet(Ways *k) {
     opens(k, "open_canopy", 2.2, "canopy", -48., false);
 }
 static void transport(Ways *k) {
-    Folds legs = KEPT(k->mem, Folds, {"gear_l", 84., 0.05}, {"gear_r", 84., 0.05}, {"gear_front", 88., 0.}, {"gear_door_front_l", -92., 0.36}, {"gear_door_front_r", -92., 0.36}, {"gear_door_l", -92., 0.36}, {"gear_door_r", -92., 0.36});
+    Folds legs = KEPT(k->mem, Folds, {"gear_l", 90., 0.}, {"gear_r", 90., 0.}, {"gear_front", 88., 0.}, {"gear_door_front_l", -88., 0.45}, {"gear_door_front_r", -88., 0.45}, {"gear_door_l", -96., 0.45}, {"gear_door_r", -96., 0.45});
     airs(k, 0.7, 0.05);
     spins(k, "propeller", 2., 8.);
     held(k, legs);

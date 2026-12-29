@@ -62,7 +62,12 @@ void jet_whole(Craft *whole_) {
     Craft *t = craft_half(b);
     FlyBody e = fly_body(mem, THE(FlyRows, {-2.30, 0.315, 0.43, -0.50, 5., 5., 0.5}, {-2.15, 0.325, 0.44, -0.51, 5., 5., 0.5}, {-1.2, 0.40, 0.46, -0.54, 4.6, 4.6, 0.5}, {0.4, 0.49, 0.48, -0.56, 4.2, 4.2, 0.5}, {2.4, 0.555, 0.49, -0.55, 3.6, 3.4, 0.5},
         {4.2, 0.565, 0.50, -0.53, 2.8, 2.7, 0.5}, {5.6, 0.525, 0.495, -0.505, 2.2, 2.2, 0.5}, {6.35, 0.48, 0.475, -0.475, 2., 2., 0.5}, {6.55, 0.465, 0.465, -0.465, 2., 2., 0.5}));
-    fly_skin(t, c, &e, (FlyPlates){.u = THE(Reals, 0.2, 0.44, 0.63), .v = fly_lines(mem, &e, THE(Reals, -2.29, -1.35, -0.2, 0.45, 2.75, 4.2, 5.55, 6.54)), .of = FLY_CHOSEN(case_skin), .step = 0.15, .gap = 0.003, .deep = 0.012, .shut = true, .seed = 14}, 0.016, 0.);
+    // A main leg goes back into it, behind a lid.
+    double eh = e.half, b0 = fly_along(&e, 1.28), b1 = fly_along(&e, 3.22);
+    D2s well = drawn_boxed(mem, eh - 0.47, b0, eh - 0.05, b1, 0.06);
+    fly_skin(t, c, &e, (FlyPlates){.u = THE(Reals, 0.2, 0.44, 0.63), .v = fly_lines(mem, &e, THE(Reals, -2.29, -1.35, -0.2, 0.45, 2.75, 4.2, 5.55, 6.54)), .of = FLY_CHOSEN(case_skin), .holes = THE(Outlines, well), .step = 0.15, .gap = 0.003, .deep = 0.012, .shut = true, .seed = 14}, 0.016, 0.);
+    fly_bay(t, c, fly_on(&e), well, d3(0., 0., 1.), 0.80, CABIN);
+    fly_lid(t, "gear_door_l", c, fly_on(&e), drawn_boxed(mem, eh - 0.466, b0 + 0.004, eh - 0.054, b1 - 0.004, 0.06), (Outlines){0}, surf_at(fly_on(&e), d2(eh - 0.47, b0)), surf_at(fly_on(&e), d2(eh - 0.47, b1)), 94., PAINT, false);
     fly_mouth(t, c, &e, 0.022, 1.5, 0.86, PAINT);
     fly_fan(t, c, FLY_BACK(d3(0., -0.92, -0.04)), 0.36, 18);
     double yaw = 3.;
@@ -98,11 +103,8 @@ void jet_whole(Craft *whole_) {
     // ---- legs and their lids
     D3 g0 = surf_at(s, d2(h - 0.24, fly_along(&k, -5.35))), g1 = surf_at(s, d2(h - 0.24, fly_along(&k, -3.75)));
     fly_lid(half, "gear_door_front_l", c, s, drawn_boxed(mem, h - 0.236, fly_along(&k, -5.34), h - 0.003, fly_along(&k, -3.76), 0.03), (Outlines){0}, g0, g1, 92., PAINT, false);
-    D3 top = d3(1.22, 1.55, -0.38), axle = d3(1.52, 1.95, -1.42);
-    fly_leg(half, "l", c, &(FlyLeg){.top = top, .axle = axle, .about = d3(1., 0., 0.), .r = 0.058, .w = {.r = 0.36, .wide = 0.21, .rim = 0.21, .tread = TREAD_ROAD, .kind = RIM_STEEL, .disc = 0.16, .painted = true, .of = PLATE}, .off = 0.18, .of = PLATE});
-    fly_strut(half, "gear_l", dadd(top, d3(0.05, 0.55, 0.02)), dlerp(top, axle, 0.5), 0.06, 0.05, d3(0., 0., 1.), PLATE);
-    shell_slab(craft_on(half, "gear_l", PAINT), stand_along(dadd(top, d3(0.36, 0.12, -0.12)), d3(1., 0., 0.12), d3(0., 1., 0.)), drawn_round(mem, THE(D3s, {{-0.30, -0.62, 0.05}}, {{0.42, -0.55, 0.05}}, {{0.34, 0.02, 0.03}}, {{-0.34, 0.02, 0.03}}), 3), 0., 0.02, 0.005);
-    shell_rod(craft_on(half, "gear_l", STEEL), dadd(top, d3(0.02, 0.12, -0.28)), dadd(top, d3(0.36, 0.14, -0.30)), 0.018, 8);
+    D3 top = d3(1.00, 1.55, -0.32), axle = d3(1.14, 1.93, -1.42);
+    fly_leg(half, "l", c, &(FlyLeg){.top = top, .axle = axle, .about = d3(1., 0., 0.), .r = 0.058, .w = {.r = 0.36, .wide = 0.21, .rim = 0.21, .tread = TREAD_ROAD, .kind = RIM_STEEL, .disc = 0.16, .painted = true, .of = PLATE}, .off = 0.14, .of = PLATE});
     // Small things along it.
     FOR(double, y, -6.35, -5.95) { D2 q = fly_side(&k, y, -0.10); D3 p = surf_at(s, q); shell_tube(craft_on(half, c, STEEL), drawn_curve(mem, THE(D3s, p, dadd(p, d3(0.05, -0.02, 0.)), dadd(p, d3(0.07, -0.12, 0.))), 3), 0.008, 6); }
     fly_strut(half, c, d3(0.0, -0.6, fly_ridge(&k, -0.6) - 0.02), d3(0.0, -0.45, fly_ridge(&k, -0.6) + 0.20), 0.16, 0.02, d3(0., 1., 0.), TRIM);

@@ -102,7 +102,7 @@ static void copter(Craft *b, uint64_t seed) {
     wreck_lay(b, 9., 5.5);
 }
 static void airship(Craft *b, uint64_t seed) {
-    aloft_ribs(b);
+    lighter_ribs(b);
     double z = 7.6;
     wreck_hit(b, seed, THE(Blows, {{{0.5, -17.6, z - 0.8}}, 4.5, {{-0.3, 1.5, 0.5}}}, {{{1.5, 3., z + 4.}}, 5., {{0., 0.2, -1.3}}}, {{{-4., -6., z + 1.}}, 3.6, {{0.9, 0.1, -0.2}}}));
     holes(b, seed, SKIN, THE(D4s, {{3.4, -8.5, z + 2.6, 2.1}}, {{3.8, -3.0, z + 1.9, 1.6}}, {{2.0, 3.5, z + 3.4, 2.4}}, {{-3.2, -2.0, z + 2.8, 2.2}}, {{-3.6, 6.5, z + 0.6, 1.7}}, {{3.2, 9.5, z + 0.2, 1.3}}, {{0.5, -13., z + 3.2, 1.5}}, {{0.1, 15.2, z + 4.2, 0.8}}, {{4.6, 14.8, z + 0.1, 0.7}}));
@@ -135,7 +135,7 @@ static D3 spread(const void *of, D3 p) {
 static void balloon(Craft *b, uint64_t seed) {
     unsigned cloth = SKIN | 1u << SAIL;
     // Nobody looks into it any more.
-    EACH(PartAt, p, b->parts) if (p->of == SAIL && craft_is(p->bone, "envelope") && p->s.t.n > ALOFT_LINING) { p->s.t.n -= ALOFT_LINING; p->s.soft.n -= ALOFT_LINING; }
+    EACH(PartAt, p, b->parts) if (p->of == SAIL && craft_is(p->bone, "envelope") && p->s.t.n > LIGHTER_LINING) { p->s.t.n -= LIGHTER_LINING; p->s.soft.n -= LIGHTER_LINING; }
     double z = 14.;
     holes(b, seed, cloth, THE(D4s, {{3.5, -6., z, 1.5}}, {{-5.0, -4.6, z + 4.5, 1.2}}, {{1.0, -5.0, z - 3.5, 0.9}}, {{-2., -7.2, z + 3., 0.8}}, {{4.8, -4.8, z + 6., 1.0}}));
     wreck_finer(b, "envelope", 0.42);
