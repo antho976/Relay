@@ -27,12 +27,18 @@ const RRecipe *shown_whole(Mem *m, const RRecipe *r, const char *name) {
     return o;
 }
 static const Ids *layer(const Mesh *a, const char *name) { const Layer *l = mesh_layer(a, name); return l && l->data.kind == OF_U32 ? &l->data.u32 : NULL; }
+/// Its name, or a glove's as gloves(..) has it: a figure calls "fitted" fitted_glove_l, "mitten" mitten_l (glove/make.c).
+static bool alike(const char *is, const char *name) {
+    const char *glove = strstr(is, "_glove");
+    const size_t n = glove ? (size_t)(glove - is) : 0;
+    return !strcmp(is, name) || (glove && !strncmp(is, name, n) && !strcmp(glove + strlen("_glove"), name + n));
+}
 /// Which faces are of something so called: a part that was put on it, or a material by its name in the recipe or in the file.
 static bool called(const Figure *f, const char *name, Flags *off) {
     const struct { const Words *names; const Ids *of; } ALL[] = {{&f->parts, layer(&f->mesh, "part")}, {&f->named, layer(&f->mesh, "named")}, {&f->mats, layer(&f->mesh, "mat")}};
     bool any = false;
     for (size_t k = 0; k < 3; k++) for (size_t i = 0; ALL[k].of && i < ALL[k].names->n; i++) {
-        if (strcmp(ALL[k].names->p[i], name)) continue;
+        if (!alike(ALL[k].names->p[i], name)) continue;
         for (size_t t = 0; t < off->n && t < ALL[k].of->n; t++) if (ALL[k].of->p[t] == i) off->p[t] = any = true;
     }
     return any;
@@ -57,8 +63,20 @@ const Figure *shown_without(Mem *m, const Figure *f, const Notes *names, const c
         *why = rig_words(m, "`without`: %s has nothing on that is called %s; there is %s", f->name, names->p[i], all);
         return NULL;
     }
-    // A face shut to a point is not seen, and all that counts points and faces still finds its own.
+    // A face shut to a line is not seen, and all that counts points and faces still finds its own. Every point stays one of some face's, for how far
+    // all of them reach is where the camera stands: two pictures of one figure are to be the same place to the last bit.
     o->mesh.corners = SAME_OF(m, o->mesh.corners);
-    for (size_t t = 0; t < off.n; t++) if (off.p[t]) AT(o->mesh.corners, t * 3 + 1) = AT(o->mesh.corners, t * 3 + 2) = AT(o->mesh.corners, t * 3);
+    Flags met = {0};
+    SIZED(m, met, f->mesh.at.n);
+    FILL(met, false);
+    for (size_t t = 0; t < off.n; t++) {
+        if (!off.p[t]) continue;
+        const uint32_t v[3] = {AT(f->mesh.corners, t * 3), AT(f->mesh.corners, t * 3 + 1), AT(f->mesh.corners, t * 3 + 2)};
+        const uint32_t out = AT(met, v[0]) ? 0 : AT(met, v[1]) ? 1 : 2;             // the one that others have already
+        const uint32_t a = v[(out + 1) % 3], b = v[(out + 2) % 3];
+        AT(o->mesh.corners, t * 3) = a;
+        AT(o->mesh.corners, t * 3 + 1) = AT(o->mesh.corners, t * 3 + 2) = b;
+        AT(met, a) = AT(met, b) = true;
+    }
     return o;
 }

@@ -605,7 +605,7 @@ static int cut(int n) {
         Mem m;
         mem_open(&m);
         const V3 half = v3(.1f + share_of(&s), .1f + share_of(&s), .1f + share_of(&s));
-        const bool open = i % 7 == 6, mirrored = i % 5 == 4;
+        const bool open = i % 7 == 6 && i % 3 != 1, mirrored = i % 5 == 4;
         const float hole = i % 3 == 1 ? .2f + .7f * share_of(&s) : 0.f, z = (share_of(&s) * 2.6f - 1.3f) * half.c[2];
         const Mesh is = boxed(&m, half, hole, open);
         Xf xf = xf_at(wide(v3(share_of(&s) * 9.f, share_of(&s) * 9.f, 0.f)), wide(v3(0.f, 0.f, share_of(&s) * 360.f)));

@@ -21,6 +21,13 @@ static void worn(Mem *m, Layers_ *all, const char *name, const char *of) {
     for (size_t k = 0; k < all->p[i].of.n; k++) if (!strcmp(all->p[i].of.p[k], of)) return;
     PUSH(m, all->p[i].of, of);
 }
+/// Armour has a plate for each finger: it is put on by the piece, as a game has slots for it.
+static const char *slot(const char *plate) {
+    static const char *const OF[][2] = {{"gorget", "Torso"}, {"breastplate", "Torso"}, {"backplate", "Torso"}, {"plackart", "Torso"}, {"faulds", "Torso"}, {"belt", "Torso"}, {"tasset", "Torso"}, {"rerebrace", "Arms"}, {"vambrace", "Arms"},
+        {"couter", "Arms"}, {"pauldron", "Arms"}, {"gauntlet", "Hands"}, {"fingers", "Hands"}, {"cuisse", "Legs"}, {"greave", "Legs"}, {"poleyn", "Legs"}, {"sabaton", "Feet"}, {"helm", "Helm"}, {"mask", "Helm"}, {"visor", "Helm"}, {"bevor", "Helm"}};
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) if (!strncmp(plate, SPOT(OF, i)[0], strlen(SPOT(OF, i)[0]))) return SPOT(OF, i)[1];
+    return plate;
+}
 static const char *said(Mem *m, Text t) { return ask_say(m, "%.*s", (int)t.n, t.p); }
 /// What it has on by its recipe, in the order it was put on.
 static Layers_ all_on(Mem *m, const RFigureRecipe *f) {
@@ -29,7 +36,7 @@ static Layers_ all_on(Mem *m, const RFigureRecipe *f) {
     for (size_t i = 0; i < f->gloves.n; i++) for (int k = 0; k < 2; k++) worn(m, &o, said(m, f->gloves.p[i].mat), ask_say(m, "%s_%c", said(m, f->gloves.p[i].kind), k ? 'r' : 'l'));
     for (size_t i = 0; i < f->clothes.n; i++) if (!of_body(f, f->clothes.p[i].mat)) worn(m, &o, said(m, f->clothes.p[i].mat), said(m, f->clothes.p[i].mat));
     for (size_t i = 0; i < f->parts.n; i++) if (!of_body(f, f->parts.p[i].part.mat)) worn(m, &o, said(m, f->parts.p[i].part.mat), said(m, f->parts.p[i].part.mat));
-    for (size_t i = 0; i < f->plates.n; i++) worn(m, &o, said(m, f->plates.p[i].name), said(m, f->plates.p[i].name));
+    for (size_t i = 0; i < f->plates.n; i++) { const char *is = said(m, f->plates.p[i].name); worn(m, &o, f->plates.p[i].helm.is ? "Helm" : slot(is), is); }
     for (size_t i = 0; i < f->panels.n; i++) worn(m, &o, said(m, f->panels.p[i].name), said(m, f->panels.p[i].name));
     return o;
 }
@@ -46,6 +53,11 @@ static bool chosen(DeckJob *j, const Layers_ *has, const char *figure, const Jso
             size_t q = 0;
             while (q < has->n && strcmp(has->p[q].name, name)) q++;
             if (q < has->n) { for (size_t z = 0; z < has->p[q].of.n; z++) PUSH(m, l.of, has->p[q].of.p[z]); continue; }
+            // One piece of what is put on together, on one side or both.
+            bool any = false;
+            const size_t len = strlen(name);
+            for (q = 0; q < has->n; q++) for (size_t z = 0; z < has->p[q].of.n; z++) { const char *is = has->p[q].of.p[z]; if (!strncmp(is, name, len) && (!is[len] || !strcmp(is + len, "_l") || !strcmp(is + len, "_r"))) { PUSH(m, l.of, is); any = true; } }
+            if (any) continue;
             const char *all = NULL;
             for (size_t z = 0; z < has->n; z++) all = all ? ask_say(m, "%s, %s", all, has->p[z].name) : has->p[z].name;
             return set_failed(j, ask_say(m, "set `layers`: %s has nothing on that is called %s; it has %s", figure, name, all ? all : "nothing"));
@@ -127,6 +139,22 @@ void doll_ordered(DeckJob *j, const DollOrder *o) {
         }
         PUSH(m, order, (uint32_t)best);
         AT(put, best) = true;
+    }
+    // And any one goes to where fewest pixels are wrong, as long as that makes them fewer.
+    for (bool better = true; better;) {
+        better = false;
+        for (size_t from = 0; from < n && !better; from++) for (size_t to = 0; to < n && !better; to++) {
+            const size_t a = order.p[from];
+            float less = 0.f;
+            for (size_t k = from + 1; k <= to; k++) less += AT(o->over, order.p[k] * n + a) - AT(o->over, a * n + order.p[k]);
+            for (size_t k = to; k < from; k++) less += AT(o->over, a * n + order.p[k]) - AT(o->over, order.p[k] * n + a);
+            // Going up it is laid over those between, of which each is then hidden where it is seen now; down, the other way round.
+            if (less >= -.5f) continue;
+            for (size_t k = from; k < to; k++) order.p[k] = order.p[k + 1];
+            for (size_t k = from; k > to; k--) order.p[k] = order.p[k - 1];
+            order.p[to] = (uint32_t)a;
+            better = true;
+        }
     }
     DeckClips clips = {0};
     Doc *l = stuff_doc_list(m);

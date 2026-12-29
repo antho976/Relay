@@ -312,7 +312,7 @@ bool set_moves(DeckJob *j) {
                 set_sun(j, in, ask, turn);
                 set_nums(in, ask, "size", size, 2);
                 const char *called = s->is.name ? ask_say(m, "%s.%s", t->name, s->is.name) : t->name;
-                bool good = set_drawn(j, in, ask, by, called, !s->is.still ? ask_say(m, "%s %s", t->name, s->is.name) : t->name, &d);
+                bool good = set_drawn(j, in, ask, by, called, t->part == DOLL_BODY || t->part == DOLL_LAYER ? NULL : !s->is.still ? ask_say(m, "%s %s", t->name, s->is.name) : t->name, &d);
                 if (good && t->part == DOLL_BODY) { body = d; body_near = s->near; d.pic = set_part(&own, &body.pic, 0, 0, body.pic.size[0], body.pic.size[1]); }
                 if (good && t->part == DOLL_ALL) whole = d;
                 if (good && t->part == DOLL_LAYER) {

@@ -196,7 +196,7 @@ bool set_drawn(DeckJob *j, Mem *m, Doc *ask, size_t by, const char *called, cons
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < json_get(v, SPOT(LISTS, k))->n && json_get(v, SPOT(LISTS, k))->kind == JSON_LIST; i++) {
         const char *w = word(m, json_at(json_get(v, SPOT(LISTS, k)), i));
         // How it fills its picture is this set's own doing, and nothing to be changed by whoever asked.
-        if (w && !strstr(w, "a longer lens")) set_note(j, k ? &j->notes : &j->findings, ask_say(m, "%s: %s", shown, w));
+        if (w && shown && !strstr(w, "a longer lens")) set_note(j, k ? &j->notes : &j->findings, ask_say(m, "%s: %s", shown, w));
     }
     j->drawn++;
     return true;
