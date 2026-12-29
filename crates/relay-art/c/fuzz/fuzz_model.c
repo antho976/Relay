@@ -20,11 +20,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     const AdoptFile *a = adopt_read(&m, p, n, "x", 1, &why);
     if (!a && (!why || !*why)) give_up("refused without a reason");
     if (a) {
-        // Asked in one of many ways, by what the file is; its light takes seconds and a skin made anew long, whatever the file: of a few only.
+        // Asked in one of many ways, by what the file is; its light takes seconds and a skin made anew ten, whatever the file: of a few only.
         uint8_t few = 0;
         for (size_t i = 0; i < n; i++) few = (uint8_t)(few * 31 + p[i]);
         static const char *const WAYS[] = {"z", "y", "x", "-y", "-x", "-z"};
-        const AdoptAsk ask = {.path = "x", .up = WAYS[few % 6], .front = WAYS[few % 5], .loose = few % 3 ? .01 : 0., .height = few % 4 ? 0. : 1.8, .size = few % 7 ? 0. : .3, .skin = few < 12 ? 1 : 0, .cell = few % 2 ? .25 : 0., .only = few % 9 ? NULL : "Wood"};
+        const AdoptAsk ask = {.path = "x", .up = WAYS[few % 6], .front = WAYS[few % 5], .loose = few % 3 ? .01 : 0., .height = few % 4 ? 0. : 1.8, .size = few % 7 ? 0. : .3, .skin = few == 7 || few == 12 ? 1 : 0, .cell = few == 7 ? .25 : 0., .only = few % 9 ? NULL : "Wood"};
         Mesh body;
         why = adopt_body(&m, a, &ask, 1, &body, NULL);
         if (why && !*why) give_up("refused without a reason");

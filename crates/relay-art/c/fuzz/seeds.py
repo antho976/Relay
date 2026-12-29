@@ -303,6 +303,7 @@ elif of == "left":
     state = {"id": 3, "at": 1, "items": [{"id": 1, "title": "A crate", "file": "1.glb", "path": "crate.star"}], "list": [{"id": 2, "file": "2.glb", "pins": [{"at": [0, 0, 1], "text": "x", "part": 1}]}], "title": "A crate", "file": "1.glb"}
     first = [brief(must)] * 5 + [snaps] * 3 + [{"looks": [look, {**look, "id": 2}]}] * 2 + [state] * 2 + [manifest] * 2 + [{"accepted": [{"check": "poke", "of": "SM_Pole", "why": "w", "file": "out/SM_Pole.glb"}]}]
     for i, d in enumerate(first):
+        i = {8: 26, 9: 27}.get(i, i)        # 8, 9, 22 and 25 look for a camera each time, which takes ten seconds
         put(bytes([i]) + json.dumps(d).encode())
     for i in range(5):
         put(bytes([i]) + json.dumps(brief(["a round top", 1])).encode())
@@ -310,11 +311,18 @@ elif of == "left":
         put(bytes([i]) + json.dumps(as_lists).encode())
     for p in files("**/art.toml", 4000):
         put(b"\x0f" + read(p))
-    put(b"\x0f[rules]\ntexel = 512\n[classes.pole]\nmatch = [\"SM_P*\"]\nbudget = 100\nsize_max = 3.0\n[palette]\nsteel = \"#ff8800\"\n")
+    rules = b"[defaults]\nbudget = 60000\ncollision = \"optional\"\ntexels = [200, 900.5]\n[[class]]\nname = \"pole\"\nmatch = [\"SM_P*\", 'SK_*']\nbudget = 100\nmax_materials = 1\nmax_hull_verts = 8\nclosed = true\nsize_min = [0.1, 0.1, 0.1]\nsize_max = [3.0, 3.0, 3.0]\npivot = \"base\"\nname_prefix = \"SM_\"\ntexel = 512\ntexture_max = 1024\ntexture_mb = 1.5\nclose = false\n[room]\nmin = [-1, -1, 0]\nmax = [1, 1, 1]\n[layout]\nembed = [\"SM_Shell\"]\ngap = 0.1\n"
+    for i in (15, 35, 36):
+        put(bytes([i]) + rules)
+    origin = {"from": "a generator", "name": "gen", "licence": "CC0", "seed": 3, "picture": "ref.png", "command": "x", "at": 1, "sha": "00"}
+    for i in (33, 34):
+        put(bytes([i]) + json.dumps(origin).encode())
     put(b"\x10" + json.dumps({"time": 1, "of": ["SM_Pole"], "size": 16}).encode())
     for b in list(glbs()):
-        for i in range(17, 22):
+        for i in (*range(17, 22), 24):
             put(bytes([i]) + b)
+    for k, b in enumerate(looked_glbs()):
+        put(bytes([(17, 18, 19, 20, 21, 24)[k % 6]]) + b)
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "review", "check", "godot") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + ["SM_Pole", "SM_Crate", "Steel", "crate.star", "[]", "{}", "null", "1", "-1", "1e300", "[[1]]", "[1]", '"bufferViews":[1]'])
 elif of == "figure":
