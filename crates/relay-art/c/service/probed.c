@@ -271,11 +271,11 @@ bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out) {
     for (size_t i = 0; i < f->parts.n; i++) if (!duty_among(&names, f->parts.p[i].name)) PUSH(m, names, f->parts.p[i].name);
     Words want = only ? *only : names;
     Once once = {0};
+    Flags parts = {0};
+    SIZED(m, parts, f->parts.n);
     for (size_t i = 0; i < want.n; i++) {
         const char *name = want.p[i];
         const bool all = only && (!strcmp(name, "all") || (!strcmp(name, g.name) && !duty_among(&names, name)));
-        Flags parts = {0};
-        SIZED(m, parts, f->parts.n);
         for (size_t k = 0; k < f->parts.n; k++) parts.p[k] = all || !strcmp(f->parts.p[k].name, name);
         if (!all && !duty_among(&names, name)) {
             const char *l = "all";
