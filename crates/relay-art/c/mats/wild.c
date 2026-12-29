@@ -243,18 +243,27 @@ static RLayers snow_(Mem *m, const MatsLook *l, Text name) {
     return v;
 }
 
+// What one sees in it is planes: healed cracks and the backs of other faces, each bright or dark as a whole, under a skin like glass. Clouds of
+// one tone into the next would be marble.
 static RLayers crystal_(Mem *m, const MatsLook *l, Text name) {
     (void)name;
+    double wear = within(l->wear, 0., 1.);
     D3 c = OWN("#7c5aa8");
-    double r = ROUGH(0.12);
-    // Lines across it where it stopped growing, clouds inside, clearer toward its point.
-    RField lines = STREAK(0.010, 0.05, 0, 0.05, 701);
-    RField cloud = CLOUD(0.07, 0.62, 0.8, 702);
+    double r = ROUGH(0.07);
+    RField big = PLAIN(PATTERN_KIND_FACETS, 0.085, 704), small = PLAIN(PATTERN_KIND_FACETS, 0.041, 705);
+    // Its colour lies in zones, deep here and nearly clear there; toward its foot it is milky.
+    RField zone = LONG(0.13, d3(1., 1., 0.45), 0.36, 0.3, 702);
+    // Where a crack healed there is a veil of bubbles too small to see one by one.
+    RField veil = TIMES(STEPS(LESS(small, BY(CLOUD(0.012, 0.72, 0.4, 709), 0.35)), 0.38, 0.62), STEPS(CLOUD(0.050, 0.66, 0.5, 703), 0.52, 0.80));
+    // Lines across it where it stopped growing.
+    RField lines = STREAK(0.0026, 0.03, 0, 0.02, 701);
     RLayers v = {0};
-    PUSH(m, v, ON("glaze", .color = RAMP(SUM({cloud, 1.1}, {lines, 0.3}), shade(c, 0.35, 0.), shade(c, 0.7, 0.), c, shade(c, 1.6, 0.1), shade(c, 2.4,
-        0.3)), .rough = MAYBE(BETWEEN(lines, most(r - 0.05, 0.06), r + 0.12)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(lines, 2.5e-4))));
-    ADD(v, .color = ONE(shade(c, 2.6, 0.35)), .rough = MAYBE(NUM(r + 0.1)), .mask = MAYBE(BY(STEPS(VEIN(0.09, 0.5, 0.6, 703), 0.965, 0.995), 0.6)));
-    PUSH(m, v, coat(m, made_hex("#6a6258"), 0.85, 0., BY(HIDDEN(0.03), 0.6)));
+    PUSH(m, v, ON("glaze", .color = RAMP(SUM({zone, 0.80}, {big, 0.62}, {small, 0.46}, {CLOUD(0.004, 0.6, 0., 706), 0.06}), shade(c, 0.10, 0.), shade(c, 0.34, 0.), shade(c, 0.85, 0.), shade(c, 1.55, 0.08),
+        shade(c, 2.5, 0.30)), .rough = MAYBE(BETWEEN(lines, most(r - 0.03, 0.03), r + 0.05)), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(lines, 5e-5), BY(PLAIN(PATTERN_KIND_SMOOTH, 0.03, 707), 5e-5)))));
+    ADD(v, .color = ONE(shade(c, 2.4, 0.45)), .mask = MAYBE(BY(veil, 0.40)));
+    // Chipped along its edges, in small shells; broken, it is bright and uneven.
+    ADD(v, .color = ONE(shade(c, 2.2, 0.35)), .rough = MAYBE(NUM(r + 0.10)), .height = MAYBE(BY(PLAIN(PATTERN_KIND_CELLS, 0.007, 708), 5e-4)), .mask = MAYBE(BY(MOST(MARKED("broken"), BY(RUBBED(0.0008, 710), 0.5)), 0.65 * least(wear * 3., 1.))));
+    PUSH(m, v, coat(m, made_hex("#6a6258"), 0.85, 0., BY(HIDDEN(0.03), 0.55)));
     return v;
 }
 

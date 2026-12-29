@@ -242,10 +242,13 @@ static RLayers leather(Mem *m, const MatsLook *l, Text name) {
     ADD(v, .color = ONE(shade(c, 0.86, 0.)), .rough = MAYBE(NUM(r - 0.14)), .mask = MAYBE(BY(TIMES(lip, UPTO(PLUS(BY(CAVITY(0.030), 0.9),
         BY(EDGE(0.045), 0.35)), 1.)), 0.7)));
     if (wear > 0.) {
-        RField rub = PLUS(PLUS(PLUS(BY(edge, 0.62 + 0.45 * wear), BY(out, 0.20)), BY(crease, 0.10)), ragged);
+        // A hand's breadth of an edge is rubbed and the next is not, and the dye goes by degrees: pale hide shows only in the midst of what is rubbed most.
+        RField rub = PLUS(PLUS(PLUS(BY(TIMES(edge, PLUS(BY(LENGTHS(85), 0.72), NUM(0.28))), 0.66 + 0.45 * wear), BY(out, 0.20)), BY(crease, 0.10)), ragged);
         double k = least(wear * 3., 1.);
-        ADD(v, .color = RAMP(CLOUD(0.0030, 0.74, 0., 98), made_to(c, hide, 0.10), made_to(c, hide, 0.38), made_to(c, hide, 0.75)),
-            .rough = MAYBE(NUM(r + 0.08)), .mask = MAYBE(BY(STEPS(rub, 0.80 - 0.42 * wear, 1.20 - 0.42 * wear), 0.85 * k)));
+        ADD(v, .color = RAMP(CLOUD(0.0030, 0.74, 0., 98), made_to(shade(c, 1.15, 0.), hide, 0.04), made_to(shade(c, 1.35, 0.), hide, 0.14), made_to(shade(c, 1.5, 0.), hide, 0.30)),
+            .rough = MAYBE(NUM(r + 0.06)), .mask = MAYBE(BY(STEPS(rub, 0.72 - 0.42 * wear, 1.24 - 0.42 * wear), 0.85 * k)));
+        ADD(v, .color = RAMP(CLOUD(0.0022, 0.74, 0., 94), made_to(c, hide, 0.30), made_to(c, hide, 0.62), made_to(c, hide, 0.85)),
+            .rough = MAYBE(NUM(r + 0.16)), .mask = MAYBE(BY(STEPS(PLUS(rub, BY(PLUS(CLOUD(0.0060, 0.72, 0.2, 92), NUM(-0.5)), 0.5)), 1.16 - 0.52 * wear, 1.34 - 0.52 * wear), 0.8 * k)));
         ADD(v, .color = ONE(made_to(shade(c, 1.5, 0.1), hide, 0.25)), .rough = MAYBE(NUM(r + 0.20)), .height = MAYBE(NUM(-2e-5)),
             .mask = MAYBE(BY(TIMES(STEPS(SCRATCHES(0.026, 0.0006, 0.15 + 0.7 * wear, 89), 0., 0.7), STEPS(PLUS(CLOUD(0.06, 0.6, 0.3, 99), BY(out,
             0.25)), 0.48, 0.66)), 0.6 * k)));

@@ -8,7 +8,7 @@ const char *const mats_names[MATS_NAMES] = {
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
     "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "cobbles",
-    "paper", "glass", "bread", "lava", "blood",
+    "paper", "glass", "bread", "lava", "blood", "cork", "asphalt",
 };
 const char *const mats_weaves[MATS_WEAVES] = {"plain", "twill", "denim", "knit", "wool", "canvas", "cotton", "felt", "velvet"};
 const char *const mats_marks[MATS_MARKS] = {"broken", "edge", "low", "run", "use", "beaten", "held", "ground", "bend", "sweat", "struck"};

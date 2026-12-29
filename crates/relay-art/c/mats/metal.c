@@ -11,6 +11,7 @@ typedef struct {
     double by;
     double beaten;          // to its shape by hand: 0 to 1. What is marked `beaten` (plates of armour, helms) is so by itself
     double pits;            // spots eaten into it
+    bool slow;              // its skin comes in by degrees from where nothing rubs it, and lies in no patches
 } Kept;
 
 static RLayers metal(Mem *m, const MatsLook *l, const Kept *kept) {
@@ -35,6 +36,8 @@ static RLayers metal(Mem *m, const MatsLook *l, const Kept *kept) {
     RField film = PLUS(PLUS(SUM({CLOUD(0.10, 0.55, 0.4, 7), 0.55}, {strokes, brushed ? 0.42 : 0.05}, {CLOUD(0.006, 0.7, 0., 12), 0.22}), BY(LOW,
         0.62)), BY(EDGE(0.006), -0.4 * wear));
     RField skin = STEPS(film, 0.66 - 0.18 * age, 0.76 - 0.18 * age);
+    if (kept->slow) skin = STEPS(PLUS(PLUS(PLUS(BY(LOW, 0.85), BY(PLUS(CLOUD(0.14, 0.45, 0.4, 7), NUM(-0.5)), 0.55)), BY(PLUS(CLOUD(0.009, 0.66, 0., 12), NUM(-0.5)), 0.10)),
+        BY(MARKED("use"), -0.6 * wear)), 0.10 - 0.45 * age, 1.05 - 0.45 * age);
     double line = brushed ? 0.8 : 1.5;
     RField ground = HAIR(0.0010, 70., 0.74, 0., 47);
     RLayers v = {0};
@@ -69,16 +72,18 @@ static RLayers metal(Mem *m, const MatsLook *l, const Kept *kept) {
             double body = (double)(bleeds > 0.40);
             // The stain is a breath on the metal; only close round the swarm has it a body, and that is no metal at all: half of each would be
             // copper.
-            ADD(v, .color = ONE(d3(0.50, 0.32, 0.20)), .mask = MAYBE(BY(STEPS(round, 0., 0.7), 0.80 * bleeds)), .multiply = true);
-            // Dark before it is dull: steel's own colour with no metal in it is a pale line round every spot.
-            // All of it or none: a seventh part of rust over steel was a pale flake stuck on.
+            ADD(v, .color = ONE(d3(0.50, 0.32, 0.20)), .mask = MAYBE(BY(STEPS(round, 0., 0.7), (body > 0. ? 0.50 : 0.80) * bleeds)), .multiply = true);
+            // It begins where water stays and in the pits, as freckles that run together: a crust in the middle of a swarm, single specks round it, no patch
+            // with one tone and a cut edge. Dark before it is dull: steel's own colour with no metal in it is a pale line round every spot.
             if (body > 0.) {
-                ADD(v, .color = ONE(made_hex("#2e1b13")), .mask = MAYBE(STEPS(round, 0.99 - 0.54 * bleeds, 1.04 - 0.54 * bleeds)));
-            }
-            if (body > 0.) {
-                ADD(v, .color = RAMP(CLOUD(0.0045, 0.74, 0., 69), made_hex("#22140f"), made_hex("#3b2218"), made_hex("#573321")),
-                    .rough = MAYBE(NUM(0.86)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(-3e-5)), .mask = MAYBE(STEPS(round, 1.04 - 0.54 * bleeds,
-                    1.09 - 0.54 * bleeds)));
+                RField place = PLUS(PLUS(PLUS(PLUS(CLOUD(0.05, 0.60, 0.3, 15), BY(LOW, 0.50)), BY(PLUS(CLOUD(0.0062, 0.70, 0.2, 68), NUM(-0.5)), 0.42)), BY(PLUS(CLOUD(0.0021, 0.72, 0., 70), NUM(-0.5)), 0.30)),
+                    BY(EDGE(0.004), -0.10 * wear));
+                double cut = 1.24 - 0.54 * bleeds;
+                RField deep = STEPS(place, cut, cut + 0.30);
+                ADD(v, .color = ONE(d3(0.42, 0.27, 0.17)), .mask = MAYBE(STEPS(place, cut - 0.10, cut - 0.01)), .multiply = true);
+                ADD(v, .color = RAMP(PLUS(BY(deep, 0.75), BY(PLUS(CLOUD(0.0032, 0.74, 0., 69), NUM(-0.3)), 0.62)), made_hex("#7d4727"), made_hex("#5f351f"), made_hex("#432619"), made_hex("#2a1912"), made_hex("#1d120e")),
+                    .rough = MAYBE(PLUS(BY(CLOUD(0.0032, 0.74, 0., 69), 0.14), NUM(0.78))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(deep, 6e-5), BY(CLOUD(0.0021, 0.72, 0., 70), 3e-5))),
+                    .mask = MAYBE(STEPS(place, cut, cut + 0.045)));
             }
         }
         ADD(v, .color = ONE(d3(0.030, 0.021, 0.016)), .mask = MAYBE(BY(TIMES(swarm, STEPS(spots, 0.54, 0.70)), 0.85)), .multiply = true);
@@ -244,6 +249,36 @@ static RLayers mail_(Mem *m, const MatsLook *l, Text name) {
     PUSH(m, v, ON("polished", .color = ONE(shade(c, 1.05, 0.)), .rough = MAYBE(PLUS(BY(CLOUD(0.012, 0.7, 0., 9), 0.2), NUM(r - 0.14))),
         .metal = MAYBE(NUM(1.)), .mask = MAYBE(STEPS(MARKED("edge"), 0.4, 0.6)), .fill = 1.));
     return v;
+}
+
+// Those that cannot rust, each with what the air does to it instead: a grey breath on aluminium with a white powder in its corners, brown and then
+// black in the hollows of silver, a grey so dull on lead that it is hardly a metal's; nothing on chrome.
+bool mats_sound(Mem *m, const MatsLook *l, Text name, RLayers *out) {
+    static const struct { const char *name, *tile, *skin; double by, beaten; const char *bloom, *hollow; } ALL[] = {
+        {"aluminium", "brushed", "#b3b5b7", 0.6, 0., "#c3c4c2", NULL}, {"aluminum", "brushed", "#b3b5b7", 0.6, 0., "#c3c4c2", NULL}, {"titanium", "brushed", "#8f877d", 0.5, 0., NULL, NULL},
+        {"silver", "polished", "#97836a", 0.9, 0., NULL, "#231d1a"}, {"chrome", "polished", "#a9abad", 0., 0., NULL, NULL}, {"tin", "polished", "#98958d", 0.9, 0.7, NULL, "#4a4843"},
+        {"lead", "tarnish", "#6b6d6f", 1.2, 0.5, "#a3a4a1", NULL},
+    };
+    size_t i = 0;
+    while (i < sizeof ALL / sizeof *ALL && !recipe_is(name, ALL[i].name)) i++;
+    if (i == sizeof ALL / sizeof *ALL || !l->color.is) return false;
+    double age = within(l->age, 0., 1.), dirt = within(l->dirt, 0., 1.);
+    RLayers v = metal(m, l, &(Kept){.tile = ALL[i].tile, .color = l->color.v, .rough = 0.3, .skin = made_hex(ALL[i].skin), .by = ALL[i].by, .beaten = ALL[i].beaten, .slow = true});
+    if (ALL[i].hollow) {
+        // Black where no cloth gets, brown a little farther out.
+        RField deep = PLUS(PLUS(LOW, BY(SUNK(0.006, 1.5e-4), 0.35)), BY(PLUS(CLOUD(0.012, 0.66, 0.3, 91), NUM(-0.5)), 0.45));
+        PUSH(m, v, STAIN(d3(0.62, 0.50, 0.36), BY(STEPS(deep, 0.12, 0.70), 0.35 + 0.55 * age)));
+        ADD(v, .color = ONE(made_hex(ALL[i].hollow)), .rough = MAYBE(NUM(0.55)), .metal = MAYBE(NUM(0.)), .mask = MAYBE(BY(STEPS(deep, 0.42, 0.95), least(0.30 + 0.45 * age + 0.35 * dirt, 0.95))));
+    }
+    if (ALL[i].bloom) {
+        // A powder of its own salts, grain by grain, where water stood.
+        RField stood = PLUS(PLUS(BY(LOW, 1.1), BY(PLUS(CLOUD(0.05, 0.6, 0.3, 92), NUM(-0.5)), 0.8)), BY(PLUS(CLOUD(0.0018, 0.72, 0., 93), NUM(-0.5)), 0.6));
+        PUSH(m, v, ON("plaster", .color = ONE(made_hex(ALL[i].bloom)), .rough = MAYBE(NUM(0.88)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(2e-5)),
+            .mask = MAYBE(BY(STEPS(stood, 0.62 - 0.40 * age, 1.15 - 0.40 * age), 0.6))));
+    }
+    join(m, out, v);
+    if (l->damp > 0.) join(m, out, mats_wet(m, l, 0.));
+    return true;
 }
 
 static RLayers brass_(Mem *m, const MatsLook *l, Text name) {
