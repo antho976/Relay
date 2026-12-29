@@ -13,11 +13,11 @@ room.stock(name, on, of, at=, full=.9, how=, state=, seed=, size=, lods=True)  f
     chemist medicine treasure money toys playroom music bathroom fruit vegetables; a kind, room.goods(..), or a list of them
   how= "rows" as a shop has them, "loose" as they are left lying, "heap" tipped in; each set has its own
 Prints on anything: solid.label((width, height), r=radius | round=[outline], swell=, closed=) is paper that knows its places; lie=True flat, disc=True
-  round, back= thick, fn=lambda u, v: (x, y, z) bent, n= pieces, at=, rot=. tex.print(kind, words, inks, size, fold, seed, age, rough, metal, raised, glow) is a layer drawn on it
-  (tex.printed(kind, words, inks, size, fold, seed, age, rough, metal, raised, glow) the same as a mask): can
+  round, back= thick, fn=lambda u, v: (x, y, z) bent, n= pieces, at=, rot=. tex.print(kind) is a layer drawn on it, tex.printed(kind)
+  a mask; both also take words= inks= size= fold= seed= age= rough= metal= raised= glow=: can
   carton jar wine beer soda sack medicine poison paint page letter news map blueprint book cover poster calendar photo bank card clock gauge sign cracks plain ..
 ```
-room.build("Loaf", room.goods("loaf", "cut"), at=[(0, 0, .9), (.4, 0, .9, 30)])
+room.build("Loaf", room.goods("loaf", "cut"), at=[(0, -1, 0), (.4, -1, 0, 30)])
 room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 0, 0), (1.3, 0, 0)])
 room.stock("Apples", "crate", "apple", at=(-1, 0, 0))
 a = Asset("SM_Tin")
