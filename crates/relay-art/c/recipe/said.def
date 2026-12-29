@@ -3526,6 +3526,52 @@ STRUCT(RGround, "Ground",
     F(bool, fine, ANY))
 BOX(RGroundBox, RGround)
 
+BOX(RCaveBox, RCave)
+
+// c/cave: closed places. A spot on a way under the ground: its floor, how wide and how high the way is there; the room that is round it, if
+// any, and how wide a hole goes up from that to the sky.
+STRUCT(RCaveSpot, "CaveSpot",
+    F(D3, at, 0)
+    F(double, wide, 0)
+    F(double, high, 0)
+    F(double, room, ANY)
+    F(double, tall, ANY)
+    F(double, sky, ANY))
+MANY(RCaveSpots, RCaveSpot)
+// One way from spot to spot. An end that lies on another way goes on into it; `open`: which of its two ends come out into the open.
+STRUCT(RCaveWay, "CaveWay",
+    F(RCaveSpots, spots, 0)
+    F(bool, from, ANY)
+    F(bool, to, ANY))
+MANY(RCaveWays, RCaveWay)
+STRUCT(RCave, "Cave",
+    // `cave` or `mine`.
+    F(Text, what, 0)
+    F(RCaveWays, ways, 0)
+    // Which piece of it: each is a mesh of its own, and those beside each other share the points where they meet.
+    F(uint32_t, piece, 0)
+    // About how long a piece is, and how far apart the places are its rock is worked out at. Metres.
+    F(double, long_, 0)
+    F(double, cell, 0)
+    // How broken its rock is, how much hangs from it, 0 to 1; how high water stands, if any does; the share of its rooms with a pool.
+    F(double, rough, 0)
+    F(double, drip, 0)
+    F(RRealOpt, water, ANY)
+    F(double, pools, ANY)
+    // A mine: metres from one set of props to the next, rails or none, metres from one lamp to the next. 0: none.
+    F(double, props, ANY)
+    F(bool, rails, ANY)
+    F(double, lamps, ANY)
+    F(uint64_t, seed, 0))
+// A piece of a dungeon that others like it stand beside, one bay of `size` across and high.
+STRUCT(RCrypt, "Crypt",
+    F(Text, what, 0)
+    F(D3, size, 0)
+    // How far a stair goes down, a pit or a channel is deep.
+    F(double, drop, ANY)
+    F(double, age, 0)
+    F(uint64_t, seed, 0))
+
 // src/world.rs
 ENUM(RGrownKind, "Kind", AS_IS,
     V(GROWN_KIND_ROCK, "Rock", RRock, rock)
@@ -3542,7 +3588,9 @@ ENUM(RGrownKind, "Kind", AS_IS,
     V(GROWN_KIND_PROP, "Prop", RProp, prop)
     V(GROWN_KIND_WATER, "Water", RGrownWaterBox, water)
     V(GROWN_KIND_ROOM, "Room", RRoomPieceBox, room)
-    V(GROWN_KIND_GROUND, "Ground", RGroundBox, ground))
+    V(GROWN_KIND_GROUND, "Ground", RGroundBox, ground)
+    V(GROWN_KIND_CAVE, "CavePiece", RCaveBox, cave)
+    V(GROWN_KIND_CRYPT, "CryptPiece", RCrypt, crypt))
 
 STRUCT(RGrown, "Grown",
     F(RGrownKind, what, 0)

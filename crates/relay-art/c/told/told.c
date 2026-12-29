@@ -99,6 +99,9 @@ static const char serpents_[] = {
 static const char goods_[] = {
 #embed "goods.txt"
 };
+static const char caves_[] = {
+#embed "caves.txt"
+};
 static const char rooms_[] = {
 #embed "rooms.txt"
 };
@@ -202,6 +205,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"insects", {insects_, sizeof insects_}}, {"insect", {insects_, sizeof insects_}}, {"spider", {insects_, sizeof insects_}}, {"crab", {insects_, sizeof insects_}}, {"scorpion", {insects_, sizeof insects_}}, {"beetle", {insects_, sizeof insects_}},
     {"robots", {robots_, sizeof robots_}}, {"robot", {robots_, sizeof robots_}}, {"drone", {robots_, sizeof robots_}}, {"mech", {robots_, sizeof robots_}},
     {"serpents", {serpents_, sizeof serpents_}}, {"serpent", {serpents_, sizeof serpents_}}, {"snake", {serpents_, sizeof serpents_}}, {"snakes", {serpents_, sizeof serpents_}}, {"worm", {serpents_, sizeof serpents_}}, {"tentacle", {serpents_, sizeof serpents_}}, {"tentacles", {serpents_, sizeof serpents_}}, {"slime", {serpents_, sizeof serpents_}}, {"kraken", {serpents_, sizeof serpents_}}, {"tail", {serpents_, sizeof serpents_}},
+    {"caves", {caves_, sizeof caves_}}, {"cave", {caves_, sizeof caves_}}, {"mine", {caves_, sizeof caves_}}, {"tunnel", {caves_, sizeof caves_}}, {"dungeon", {caves_, sizeof caves_}}, {"walk", {caves_, sizeof caves_}},
     {"rooms", {rooms_, sizeof rooms_}}, {"room", {rooms_, sizeof rooms_}}, {"furniture", {rooms_, sizeof rooms_}}, {"chair", {rooms_, sizeof rooms_}}, {"table", {rooms_, sizeof rooms_}}, {"interior", {rooms_, sizeof rooms_}},
     {"goods", {goods_, sizeof goods_}}, {"food", {goods_, sizeof goods_}}, {"shop", {goods_, sizeof goods_}}, {"labels", {goods_, sizeof goods_}},
     {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},

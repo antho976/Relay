@@ -36,6 +36,9 @@ typedef struct { CallRoomParts parts, mats; CallMovers movers; CallParts covers;
 /// A whole room (`plan::whole`): its pieces, how large the pictures of each and all the places it stands at: x, y, z and its yaw; and its renders.
 typedef struct { Text name; RRoomPiece piece; CallLooks looks; RReal4s at; uint32_t size; } CallItem;
 typedef struct { CallItem *p; size_t n, cap; } CallItems;
+/// A cave (`cavern_plan`): how many pieces it is cut into and which parts each has (a bit each), where its lamps hang and which way they face, whether
+/// water stands in it, and how one gets on in it: the least height and width and the steepest stretch (degrees), where; the ends that lead nowhere.
+typedef struct { Ids parts; D3s seats, lamps, ways; bool water; double high, wide, steep, length, drop; D3 low, narrow, steepest; D3s ends; } CallCavern;
 typedef struct { Text name, ask; } CallAsk;                          // ask: JSON
 typedef struct { CallAsk *p; size_t n, cap; } CallAsks;
 typedef struct { CallItems items; CallAsks renders; } CallWhole;
@@ -61,6 +64,8 @@ typedef struct {
     void (*vehicle)(Star *s, const RVehicleSpec *of, CallRoomParts *out);           // vehicle `built`: the parts that have triangles, their stuffs by `coat::name`
     // Whole calls of parts above this one (star_cover.rs):
     Fn tex_over, tex_water, tex_cover;
+    void (*cavern)(Star *s, const RCave *of, CallCavern *out);       // cave/help.c: what comes of a cave as it is said
+    uint32_t (*crypt)(Text what);                                   // which parts a dungeon's piece has, a bit each
     bool (*sky)(Star *s, const Json *ask);                          // render/sky.rs `SkyAsk::read`
     // What is settled once a recipe has run:
     void (*grow)(Star *s);                                          // place/near.rs `grow`: what a place has by itself

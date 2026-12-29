@@ -15,6 +15,7 @@
 // run: all ../tests/c_recipe/serpents.txt
 // run: all ../tests/c_recipe/fish.txt
 // run: all ../tests/c_recipe/insects.txt
+// run: all ../tests/c_recipe/caves.txt
 // run: all ../tests/c_recipe/cloth.txt
 // run: all ../tests/c_recipe/clay.txt
 // run: all ../tests/c_recipe/form.txt
@@ -33,6 +34,7 @@
 // run: spoil ../tests/c_recipe/serpents.txt 1000
 // run: spoil ../tests/c_recipe/fish.txt 300
 // run: spoil ../tests/c_recipe/insects.txt 300
+// run: spoil ../tests/c_recipe/caves.txt 1500
 // run: spoil ../tests/c_recipe/cloth.txt 3000
 // run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/form.txt 600
@@ -51,6 +53,9 @@
 #include <stdlib.h>
 #include <time.h>
 #include "call/in.h"
+
+void cavern_help(Star *s, const RCave *c, CallCavern *out);      // cave/help.h, whose own names are not for here
+uint32_t crypt_parts(Text what);
 
 // ---- what is worked out elsewhere, made up here
 static bool any_ask(Star *s, Text ask) { if (ask.n > 4000) star_fail(s, "too much to draw"); return ask.n <= 4000; }
@@ -108,7 +113,7 @@ static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 
     "\"2\": {\"from\": [-1, 0, 0.2], \"right\": [0, -1, 0], \"up\": [0, 0, 1], \"back\": [-1, 0, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"beak\": [0, -0.08, 0.17]}}, \"bad\": {\"from\": [0, 1]}}";
 static bool any_on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { (void)of; if (way.c[2] > 0.) star_fail(s, "nothing that way"); *out = (Xf){{{1., 0., 0., from.c[0]}, {0., 1., 0., from.c[1]}, {0., 0., 1., 0.}}}; return way.c[2] <= 0.; }
 static bool any_tops(Star *s, const RShapes *of, GoodsTops *out) { for (int i = 0; i < 3; i++) ADD(*out, ((GoodsTop){{{-.4, -.15}}, {{.4, .15}}, .1 + i * .4 + (double)of->n * 0., i < 2 ? .38 : 9.})); return true; }
-static const CallHelp HELP = {.tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+static const CallHelp HELP = {.tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .cavern = cavern_help, .crypt = crypt_parts, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v * .001), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"

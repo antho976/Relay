@@ -35,5 +35,12 @@ static const CoverReady READY[] = {
     {"bare sand", "bare sand", NULL, 1.2, 0, {{0}}, {0., 5., 0., 0.35, 0.05, 0.25}, "#8d7a5c"},
     {"fresh snow", "fresh snow", NULL, 1.6, 0, {{0}}, {0., 5., 0., 0.25, 0., 0.}, "#b9c2cc"},
     {"bare earth", "bare earth", NULL, 1.5, 0, {{0}}, {0., 5., 0., 0.65, 0.2, 0.45}, "#33281d"},
+    {"cave rock", "crag", "#8a7d6b", 2.6, 2, {{"sand", "#6b5a44", 2.4, {{0.76, 0.93}}, 0.95, 2.6, 0.5, 0., 0.}, {"scree", "#6a5f51", 2.2, {{0.70, 0.9}}, 0.45, 2.2, 0.6, 0., 0.}}, {0.10, 1.3, 0.8, 0.8, 0.35, 0.7}, "#8c7a58"},
+    {"mined rock", "crag", "#57534e", 2.2, 1, {{"scree", "#4b443b", 2., {{0.76, 0.93}}, 0.95, 2.6, 0.5, 0., 0.}}, {0.15, 2., 0.45, 0.7, 0.5, 0.75}, "#5d4a34"},
+    {"flowstone", "limestone", "#cdc0a6", 0.9, 0, {{0}}, {0.25, 0.35, 0.45, 0.45, 0.45, 0.45}, "#977a52"},
+    {"mine timber", "wood", "#57442f", 0.62, 0, {{0}}, {0., 5., 0.55, 0.95, 0.75, 1.}, "#241c15"},
+    {"dungeon wall", "hewn", "#7b7469", 1.6, 1, {{"moss", "#3f4a22", 1.3, {{0.30, 0.9}}, 0.30, 2.6, 0.5, 0., 0.}}, {0., 5., 0.7, 0.75, 0.5, 0.95}, "#2e2c28"},
+    {"dungeon floor", "hewn", "#69635a", 1.6, 1, {{"mud", "#3a3026", 2.35, {{0.86, 0.99}}, 0.34, 1.9, 0.7, 0., 0.}}, {0., 5., 0.1, 0.7, 0.45, 0.9}, "#2e2c28"},
+    {"dungeon mortar", "plaster", "#5f564a", 1.1, 0, {{0}}, {0., 5., 0.4, 0.95, 0.2, 1.}, "#332d25"},
 };
-const char *const cover_names[COVER_KINDS] = {"pine bark", "cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark", "bare mud", "bare sand", "fresh snow", "bare earth"};
+const char *const cover_names[COVER_KINDS] = {"pine bark", "cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark", "bare mud", "bare sand", "fresh snow", "bare earth", "cave rock", "mined rock", "flowstone", "mine timber", "dungeon wall", "dungeon floor", "dungeon mortar"};

@@ -2,6 +2,7 @@
 #include "place/place.h"
 #include <stddef.h>
 #include "ask/ask.h"
+#include "cave/help.h"
 #include "room/paint.h"
 #include "room/plan.h"
 #include "room/pieces.h"
@@ -55,5 +56,6 @@ static bool sky(Star *s, const Json *ask) { SkyAsk out; return ask_sky(s, ask, &
 void stead_help(CallHelp *h) {
     h->room = room; h->room_stuff = room_stuffs; h->room_coats = room_layers; h->room_sheen = room_shine; h->room_whole = whole_room;
     h->sky = sky;
+    h->cavern = cavern_help; h->crypt = crypt_parts;
     h->grow = stead_grow;
 }

@@ -427,6 +427,8 @@ static const char *bare(const RShape *s, Text mat) {
         Text k = g->what.tree.kind;
         return recipe_is(k, "birch") || recipe_is(k, "palm") ? NULL : recipe_is(k, "dead") ? "dark bark" : recipe_is(k, "spruce") || recipe_is(k, "pine") ? "pine bark" : "bark";
     }
+    if (g->what.is == GROWN_KIND_CAVE) return recipe_is(mat, "Rock") ? recipe_is(g->what.cave->what, "mine") ? "mined rock" : "cave rock" : recipe_is(mat, "Dripstone") ? "flowstone" : recipe_is(mat, "Wood") ? "mine timber" : NULL;
+    if (g->what.is == GROWN_KIND_CRYPT) return recipe_is(mat, "Flags") ? "dungeon floor" : stone ? "dungeon wall" : recipe_is(mat, "Mortar") ? "dungeon mortar" : recipe_is(mat, "Wood") ? "old beams" : NULL;
     if (g->what.is == GROWN_KIND_RUIN && (stone || carved)) return "mossy ruin";
     if ((g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE) && (stone || carved)) return carved ? "carved" : "masonry";
     if (built && (stone || recipe_is(mat, "Mortar"))) return "paving stone";
@@ -437,6 +439,8 @@ static const char *bare(const RShape *s, Text mat) {
     if ((built || g->what.is == GROWN_KIND_PROP) && recipe_is(mat, "Beams")) return "old beams";
     return g->what.is == GROWN_KIND_MASSIF && (stone || recipe_is(mat, "Rock")) ? "cliff" : NULL;
 }
+/// A cave and a dungeon are of their stone wherever they are.
+static bool hollow(const RShape *s) { const RGrown *g = first_grown(s); return g && (g->what.is == GROWN_KIND_CAVE || g->what.is == GROWN_KIND_CRYPT); }
 /// What stands in a street by itself is of what it was made of there: a name alone is white to an engine. But not what is made below where
 /// nothing is said of it: a plain stuff called Water would leave a brook of the recipe bare glass.
 static void near_stuffs(Star *s) {
@@ -536,7 +540,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     // The stones water brings with it are stones, whether or not a recipe says so.
     EVERY_PART(a, p) if (recipe_stony(&p->shape)) ADD(bared, (Part){.name = p->mat, .like = recipe_stony(&p->shape), .span = p->span});
     // So has a place's tree its bark, and what was built there its stone: what a recipe paints is left as it is said.
-    if (r->place) EVERY_PART(a, p) if (!a->texture && bare(&p->shape, p->mat)) ADD(bared, (Part){.name = p->mat, .like = bare(&p->shape, p->mat), .span = p->span});
+    EVERY_PART(a, p) if ((r->place || hollow(&p->shape)) && !a->texture && bare(&p->shape, p->mat)) ADD(bared, (Part){.name = p->mat, .like = bare(&p->shape, p->mat), .span = p->span});
     for (size_t i = 0; i < bared.n; i++) {
         const Part *b = &bared.p[i];
         if (covered(s, b->name) || stuff_of(s, b->name) || tiled(s, b->name)) continue;

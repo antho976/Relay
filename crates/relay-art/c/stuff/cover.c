@@ -5,7 +5,7 @@
 #include "stuff/covers.h"
 
 const CoverReady *cover_ready(Text kind) { for (int i = 0; i < COVER_KINDS; i++) if (recipe_is(kind, READY[i].name)) return &READY[i]; return NULL; }
-bool cover_along(Text k) { return (k.n >= 4 && !memcmp(k.p + k.n - 4, "bark", 4)) || recipe_is(k, "old wood") || recipe_is(k, "old beams"); }
+bool cover_along(Text k) { return (k.n >= 4 && !memcmp(k.p + k.n - 4, "bark", 4)) || recipe_is(k, "old wood") || recipe_is(k, "old beams") || recipe_is(k, "mine timber"); }
 double cover_dries(Text word) { return recipe_is(word, "turf") ? 0.6 : recipe_is(word, "moss") ? 0.3 : 0.; }
 static const char *const LAID[COVER_LAID][3] = {{"masonry", "hewn", "#9c9280"}, {"brick", "clay", "#8a4a35"}, {"cobbles", "hewn", "#6f6a63"}};
 const char *cover_laid(Text word) { for (int i = 0; i < COVER_LAID; i++) if (recipe_is(word, LAID[i][0])) return LAID[i][0]; return NULL; }

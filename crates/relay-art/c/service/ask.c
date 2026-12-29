@@ -239,11 +239,12 @@ Tree *duty_do_query(Duty *a) {
         jot_set(m, o, "findings", found);
         return o;
     }
+    if (there(q, "walk")) return duty_figure_file(rel) ? WRONG(a, "walk is asked of a recipe") : duty_walk(a, rel, q);
     if (there(q, "physics")) return duty_figure_file(rel) ? WRONG(a, "physics is asked of a recipe") : physics(a, rel, q);
     if (there(q, "texels")) return duty_figure_file(rel) ? WRONG(a, "texels are of a recipe's asset") : texels(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
-    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, and of parts: fit, sweep, parts, sizes, sym, see");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, walk, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
 Tree *duty_do_where(Duty *a) {

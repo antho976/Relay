@@ -1,6 +1,7 @@
 // Which of the kinds it is. The C of src/world/mod.rs; what is asked of a shape alone is in c/recipe/shape.c.
 #include <stdarg.h>
 #include <stdio.h>
+#include "cave/cave.h"
 #include "world/built.h"
 #include "world/course.h"
 #include "world/props.h"
@@ -36,6 +37,8 @@ Why wild_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out) {
         case GROWN_KIND_PLANT: *out = plant_mesh(m, &g->what.plant, g->part, g->level, needs, &why); return why;
         case GROWN_KIND_KIT: *out = kit_mesh(m, &g->what.kit, g->part, g->level); return NULL;
         case GROWN_KIND_PROP: *out = wares_mesh(m, &g->what.prop, g->part, g->level); return NULL;
+        case GROWN_KIND_CAVE: return cavern_mesh(m, g->what.cave, g->part, g->level, needs, out);
+        case GROWN_KIND_CRYPT: *out = crypt_mesh(m, &g->what.crypt, g->part, g->level); return NULL;
         default: return "not in C yet: world";                 // a room's piece, which room_grow makes before it asks here
     }
 }
