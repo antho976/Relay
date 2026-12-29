@@ -37,7 +37,7 @@ static Poke poke_at(Mem *m, const Figure *f, const Clip *c, size_t i, uint32_t v
 static float tenth(float x) { return roundf(x) / 10.f; }
 
 // ---- faces that can go
-typedef struct { const Tris *tris; const V3s *at; const Bvh *tree; const Tris *over; const Ids *which; const Ids *worn; Ids left; Flags came, stays; float k; } Burying;
+typedef struct { const Tris *tris; const V3s *at; const Bvh *tree; const Tris *over; const Ids *which; const Ids *worn; const Ids *part, *whose; Ids left; Flags came, stays; float k; } Burying;
 static void bury_some(void *of, size_t from, size_t to) {
     Burying *w = of;
     float k = w->k;
@@ -50,7 +50,8 @@ static void bury_some(void *of, size_t from, size_t to) {
         bool through = false, stays = true;
         for (int q = 0; stays && q < 4; q++) {
             Hit h;
-            #define SAME(h) (AT(*w->which, h.tri) > AT(*w->worn, t) / 2 && dot(n, unit(side_out(&AT(w->tree->tris, h.tri)))) > 0.f)
+            // What was put on after the cloth, a button on a coat, lies on it and not under it. The body is part 0.
+            #define SAME(h) (AT(*w->which, h.tri) > AT(*w->worn, t) / 2 && (!w->part->n || AT(*w->whose, h.tri) > AT(*w->part, t)) && dot(n, unit(side_out(&AT(w->tree->tris, h.tri)))) > 0.f)
             if (bvh_ray(w->tree, add(p[q], mul(n, 1e-4f * k)), n, 0.15f * k, &h) && SAME(h)) continue;
             if (bvh_ray(w->tree, p[q], mul(n, -1.f), 0.05f * k, &h) && SAME(h)) through = true; else stays = false;
         }
@@ -59,7 +60,7 @@ static void bury_some(void *of, size_t from, size_t to) {
     }
 }
 Ids poke_buried(Mem *m, const Figure *f, const Clip *clips, size_t many, unsigned threads) {
-    Ids none = {0}, worn = dress_layer(&f->mesh, "worn"), swing = dress_layer(&f->mesh, "swing");
+    Ids none = {0}, worn = dress_layer(&f->mesh, "worn"), swing = dress_layer(&f->mesh, "swing"), part = dress_layer(&f->mesh, "part"), whose = {0};
     if (!worn.n || !swing.n) return none;
     Pose g = rig_stands(m, f);
     Words names = moved_plains(m, f);
@@ -73,6 +74,7 @@ Ids poke_buried(Mem *m, const Figure *f, const Clip *clips, size_t many, unsigne
     uint32_t outer = 0;
     for (size_t t = 0; t < tris.n; t++) if (AT(swing, t) > 0 && AT(worn, t) > 0 && worn.p[t] % 2 == 0) {
         PUSH(m, which, worn.p[t] / 2);
+        PUSH(m, whose, part.n ? AT(part, t) : 0);
         PUSH(m, over, tris.p[t]);
         // What is put on after it, a shawl over a dress, is not under it however near it lies.
         outer = high_of(outer, worn.p[t] / 2);
@@ -82,7 +84,7 @@ Ids poke_buried(Mem *m, const Figure *f, const Clip *clips, size_t many, unsigne
     Flags hand = {0};
     SIZED(m, hand, names.n);
     for (size_t j = 0; j < hand.n; j++) { size_t p = f->joints.p[j].parent; hand.p[j] = begins(names.p[j], "hand_") || (p != NO_BONE && AT(hand, p)); }
-    Burying w = {.tris = &tris, .over = &over, .which = &which, .worn = &worn, .k = k};
+    Burying w = {.tris = &tris, .over = &over, .which = &which, .worn = &worn, .part = &part, .whose = &whose, .k = k};
     for (size_t t = 0; t < tris.n; t++) {
         if (swing.p[t] != 0 || worn.p[t] / 2 >= outer) continue;
         bool of_hand = false, in = true;

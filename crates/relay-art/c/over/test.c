@@ -175,8 +175,40 @@ static bool hid(void) {
     mem_close(&m);
     return good;
 }
+/// A coat that swings, skin that comes 2 mm through it and a button that lies 2 mm out on it: the skin goes, the button stays.
+static bool button(void) {
+    static const struct { uint32_t part, worn, swing; float wide, y, z; } IS[3] = {{0, 0, 0, .01f, -.202f, 1.3f}, {1, 2, 1, .2f, -.2f, 1.2f}, {2, 0, 0, .01f, -.202f, 1.1f}};
+    static const char *const BONES[4] = {"root", "pelvis", "thigh_l", "thigh_r"}, *const PARTS[3] = {"", "Raincoat", "Horn"}, *const LAYERS[3] = {"part", "worn", "swing"};
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Data is[3] = {{.kind = OF_U32}, {.kind = OF_U32}, {.kind = OF_U32}};
+    for (uint32_t p = 0; p < 3; p++) {
+        for (int k = 0; k < 4; k++) PUSH(&m, at, v3(k % 3 ? IS[p].wide : -IS[p].wide, IS[p].y, IS[p].z + (k < 2 ? -IS[p].wide : IS[p].wide)));
+        for (uint32_t q = 0; q < 2; q++) {
+            PUSH(&m, tris, ((Tri){{p * 4, p * 4 + q + 1, p * 4 + q + 2}}));
+            PUSH(&m, is[0].u32, IS[p].part);
+            PUSH(&m, is[1].u32, IS[p].worn);
+            PUSH(&m, is[2].u32, IS[p].swing);
+        }
+    }
+    Figure f = {.name = "SK_Button", .dress = 1, .sewn = 1, .mesh = mesh_of_tris(&m, at, tris)};
+    for (int i = 0; i < 3; i++) PUSH(&m, f.parts, PARTS[i]);
+    for (size_t j = 0; j < 4; j++) PUSH(&m, f.joints, ((Joint){.name = BONES[j], .parent = j ? j / 2 : NO_BONE, .rest = {.t = v3(j == 2 ? .1f : j == 3 ? -.1f : 0.f, 0.f, j == 1 ? .95f : 0.f), .r = {{0.f, 0.f, 0.f, 1.f}}, .s = v3(1.f, 1.f, 1.f)}}));
+    SIZED(&m, f.skin, at.n);
+    FILL(f.skin, rig_whole(1));
+    for (int l = 0; l < 3; l++) if (!mesh_set(&m, &f.mesh, LAYERS[l], BY_FACE, &is[l])) give_up("no such layer");
+    Clip c = {.name = "Still", .fps = 30.f};
+    PUSH(&m, c.frames, rig_rest(&m, &f));
+    const Ids gone = poke_buried(&m, &f, &c, 1, 1);
+    const bool good = gone.n == 2 && gone.p[0] == 0 && gone.p[1] == 1;
+    printf("through a coat: %zu faces go, the first of them %u%s\n", gone.n, gone.n ? gone.p[0] : 0, good ? "" : "  WRONG");
+    mem_close(&m);
+    return good;
+}
 int main(int argc, char **argv) {
-    if (argc > 1 && !strcmp(argv[1], "hid")) return !hid();
+    if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
     if (argc > 1 && !strcmp(argv[1], "into")) {
         const bool all[] = {into("whole", 0.f, 0.f, false, NULL, false), into("a slot", .16f, .08f, false, "through an opening", true), into("turned", .1f, .08f, true, "turned round", true),
             into("a slit", .08f, .0045f, false, NULL, false)};
