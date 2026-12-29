@@ -506,6 +506,8 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     F(bool, scenic, OUT)
     // It is made of nothing itself, and stands for others far away.
     F(RStandMay, stand, ANY)
+    // Made by the tool's own recipe: what is said of how to mend one is not for whoever asked for it.
+    F(bool, itself, OUT)
     // Where it is handled, 0 to 1: in its materials once it is done.
     F(RFields, used, OUT)
     F(RSpan, span, 0))
@@ -1211,6 +1213,17 @@ STRUCT(RAdoptLaid, "AdoptLaid",
     F(D2, size, 0)
     F(double, deep, 0))
 OPT(RAdoptLaidOpt, RAdoptLaid)
+// Something printed or written (c/goods/press.h), laid by a label's own UVs. No Rust has it.
+STRUCT(RPrint, "Print",
+    F(Text, kind, 0)
+    F(RTexts, words, ANY)
+    F(D3s, inks, ANY)
+    // Metres across and up the paper.
+    F(D2, size, 0)
+    // Of what goes round a box: how much of a front and a side the front is.
+    F(double, fold, 0)
+    F(double, age, 0)
+    F(uint32_t, seed, 0))
 FIELDS(RFieldAdopt,
     F(RAdoptLaidOpt, laid, ANY)
     F(Text, of, 0)
@@ -1436,7 +1449,9 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_PUNCH, "Marks", RFieldPunch, punch)
     V(FIELD_SEEN, "Seen", RFieldSeen, seen)
     V(FIELD_SERPENT, "Serpent", RFieldSerpent, serpent)
-    V(FIELD_SCALES, "Scales", RFieldScales, scales))
+    V(FIELD_SCALES, "Scales", RFieldScales, scales)
+    // How much of a place is covered by a print.
+    V(FIELD_PRINT, "Print", RPrint, print))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)
@@ -2889,7 +2904,8 @@ ENUM(RPaint, "Paint", LOWER,
     // A real one, scanned ([`scan`]), so many times its true size.
     V(PAINT_SCAN, "Scan", RPaintScan, scan)
     V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt)
-    V(PAINT_OWN, "OwnPaint", ROwnPaint, own))
+    V(PAINT_OWN, "OwnPaint", ROwnPaint, own)
+    V(PAINT_PRINT, "Print", RPrint, print))
 MANY(RSteps, RStep)
 
 // src/recipe.rs

@@ -125,6 +125,8 @@ RUv recipe_uv(const RShape *s) {
         if (o->is == SOLID_CLOTH) return UV_KEPT;
         if (o->is == SOLID_MOVED) s = &o->moved.of; else if (o->is == SOLID_SMOOTH) s = &o->smooth.of; else if (o->is == SOLID_FEWER) s = &o->fewer.of; else break;
     }
+    // A label says itself where on its paper each point is.
+    if (s->is == SHAPE_MESH && s->mesh.uvs.is) return UV_KEPT;
     return UV_BOX;
 }
 

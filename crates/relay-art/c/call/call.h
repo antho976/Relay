@@ -8,6 +8,7 @@
 // What a call asks of parts whose C is made elsewhere is handed in (`CallHelp`); one that is NULL ends the recipe with CALL_LATER and the call's
 // name. Only tests of a part by itself leave one out: make/help.c and place/help.c have them all, so the whole program never says it.
 #pragma once
+#include "goods/tops.h"
 #include "recipe/recipe.h"
 
 #define CALL_LATER "not in C yet: "
@@ -69,6 +70,7 @@ typedef struct {
     void (*vehicles)(Star *s);                                      // vehicle/coat.rs `settle` of the store's recipe and stuffs
     void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
+    bool (*tops)(Star *s, const RShapes *of, GoodsTops *out);       // goods/tops.h, of all of them together. False: told
     Text photos;                                                    // art.photos.json of the worktree, which solid.clay(seen="photo:..") reads (c/photo writes it); none: there is no such file
     unsigned threads;                                               // that a call may share its work over; 0: one
 } CallHelp;
@@ -81,7 +83,7 @@ double call_eye_ahead(const RPlaceEye *e);
 D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
-typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; struct StarBook *goods; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
 /// The run a recipe is of: `r` is that run's own, no copy.
 static inline const CallStore *call_store_of(const RRecipe *r) { return (const CallStore *)((const char *)r - offsetof(CallStore, recipe)); }
 

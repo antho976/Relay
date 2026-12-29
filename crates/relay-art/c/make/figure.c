@@ -97,6 +97,7 @@ static bool tone(void *of, const RMat *mat, D3 *out) {
         if (p->is == PAINT_ONE) { *out = p->one; is = true; }
         else if (p->is == PAINT_RAMP) { *out = AT(p->colours, p->colours.n / 2); is = true; }
         else if (p->is == PAINT_SCAN && ((const What *)p->scan)->is == STUFF_ADOPT) { Why why; const AdoptFile *f = adopt_find(a->kit.adopts, ((const AdoptedAsk *)p->scan)->path, &why); if (f) { const V3 c = adopt_look(f).color; *out = d3((double)c.c[0], (double)c.c[1], (double)c.c[2]); is = true; } }
+        else if (p->is == PAINT_SCAN && ((const What *)p->scan)->is == STUFF_PRINT) { *out = stuff_print_plain(((const PrintAsk *)p->scan)->of); is = true; }
         else if (p->is == PAINT_SCAN) { const ScanAsk *k = p->scan; *out = scan_plain(&k->tint, k->number); is = true; }
     }
     mem_close(&own);

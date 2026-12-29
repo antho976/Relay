@@ -4,9 +4,8 @@
 
 static const CallHelp *help(Star *s) { return store(s)->help; }
 typedef struct { RRoomPiece piece; CallLooks looks; } Piece;
-/// One asset of a piece, where it stands in it.
-typedef struct { Text mesh; Xf xf; const char *kind; Json props; } Stood;
-typedef struct { Stood *p; size_t n, cap; } Set;
+typedef CallStood Stood;
+typedef CallSet Set;
 static const HostType PIECE, SET;
 
 static const char *const STYLES[] = {"medieval", "modern", "worn", "scifi"}, *const DETAIL[] = {"high", "mid", "low"};
@@ -218,7 +217,7 @@ static const HostType PIECE = {.name = "piece", .methods = ON_PIECE, .n = COUNT(
 int call_piece_added(Star *s, Val self, Val first, const Val *a) {
     static const char *const N[] = {"shape", "mats", "at", "rot", "m", "wear_all", "offset", "uvscale"};
     const Piece *p = held(first, &PIECE); CallRoom r; const Val *keys; size_t n = 0;
-    if (!p) return 0;
+    if (!p) return call_goods_added(s, self, first, a);
     BOUND(b);
     if (!star_bind(s, &b, "add", N, COUNT(N), 1, a[0], a[1])) return -1;
     Xf xf = call_place(&b); Val v = got(&b, "mats");
@@ -423,27 +422,45 @@ static RReal4s places(Star *s, Val v) {
     for (size_t i = 0; i < n && !BAD; i++) { RReal4 x = {0}; if (star_a_list(s, p[i], WHAT, &q, &k)) star_a_vec(s, p[i], WHAT, x.c, k == 3 ? 3 : 4); ADD(o, x); }
     return o;
 }
+/// The name and the places of what is built: "Table" is SM_Table; at=None: nowhere, nothing said: at the origin.
+Text call_built_name(Bound *b) {
+    Star *s = b->s; const Text name = text(b, "name", "");
+    if (!BAD && !file_name(name)) star_fail(s, "%s is a file name: letters, digits and _, not %q", call_what(b, "name"), name);
+    return name.n < 3 || memcmp(name.p, "SM_", 3) ? recipe_words(call_say(s, "SM_%.*s", (int)name.n, name.p)) : name;
+}
+Val call_built(Bound *b, const Val *a, size_t nth, CallSet made) {
+    Star *s = b->s; const Val *by; size_t n = 0; RReal4s at = {0}; Val where = star_get(s, a[1], star_text(s, T("at")));
+    if (!given(where) && star_items(s, a[0], &by, &n) && n > nth) where = by[nth];
+    if (has(b, "at")) at = places(s, got(b, "at")); else if (!given(where) || where.kind != V_NONE) ADD(at, (RReal4){0});
+    if (BAD) return WRONG_;
+    for (size_t i = 0; i < at.n; i++) put_down(s, &made, d3(at.p[i].c[0], at.p[i].c[1], at.p[i].c[2]), at.p[i].c[3]);
+    return star_host(s, &SET, NEW(Set, made));
+}
+/// A piece with nothing on it yet, and where something can stand on it. NULL: it is no piece.
+const D3 *call_piece_bare(Star *s, Text name, Val v, uint32_t size, GoodsTops *tops, CallSet *made) {
+    const Piece *p = held(v, &PIECE); CallRoom r; RShapes of = {0};
+    if (!p) return NULL;
+    Piece *own = NEW(Piece, *p);
+    own->piece.fill = 0.;
+    if (!made_of(s, own, &r)) return &own->piece.size;
+    if (!help(s)->tops) { call_later(s, "room.stock"); return &own->piece.size; }
+    for (size_t i = 0; i < r.mats.n; i++) ADD(of, shape_of(s, &own->piece, (RShopOnly){.is = r.movers.n ? SHOP_ONLY_STILL : SHOP_ONLY_ALL}, r.mats.p[i].part));
+    if (help(s)->tops(s, &of, tops)) *made = raise(s, name, own, (Finish){size, true, true, {.is = COLLIDE_CONVEX, .convex = 8}});
+    return &own->piece.size;
+}
 CALL(room_build) {
     UNUSED_;
     OPTIONS(b, "build", 2, "name", "piece", "at", "size", "lods", "parts", "hulls");
-    Text name = text(&b, "name", ""); Val v = got(&b, "piece"); const Piece *p = held(v, &PIECE); const Val *by; size_t n = 0; RReal4s at = {0};
+    Text name = call_built_name(&b); Val v = got(&b, "piece"); const Piece *p = held(v, &PIECE); CallSet goods = {0};
     if (BAD) return WRONG_;
-    if (!file_name(name)) STOP("%s is a file name: letters, digits and _, not %q", call_what(&b, "name"), name);
-    if (name.n < 3 || memcmp(name.p, "SM_", 3)) name = recipe_words(call_say(s, "SM_%.*s", (int)name.n, name.p));
-    if (!p) STOP("%s is made by room.chair(), room.table() and the like, not %v", call_what(&b, "piece"), v);
+    if (!p && call_goods_built(&b, name, v, &goods)) return BAD ? WRONG_ : call_built(&b, a, 2, goods);
+    if (!p) STOP("%s is made by room.chair(), room.table(), room.goods() and the like, not %v", call_what(&b, "piece"), v);
     // What is longer than a man is tall is painted on a larger picture.
     Finish f = {.size = count(&b, "size", recipe_is(p->piece.what, "kitchen") && p->piece.size.c[0] > 1.9 ? 4096 : 2048, 1)};
     if (!BAD && !picture(f.size)) star_fail(s, "%s is the side of its pictures, 256, 512, 1024, 2048 or 4096, not %i", call_what(&b, "size"), (int64_t)f.size);
     f.lods = flag(&b, "lods", true); f.movers = flag(&b, "parts", true); f.collide = (RCollide){.is = COLLIDE_CONVEX, .convex = (uint8_t)within(ranged(&b, "hulls", 8., 1., 32.), 0., 255.)};
-    // at=None: nowhere; nothing said: at the origin.
-    Val where = star_get(s, a[1], star_text(s, T("at")));
-    if (!given(where) && star_items(s, a[0], &by, &n) && n > 2) where = by[2];
-    if (has(&b, "at")) at = places(s, got(&b, "at")); else if (!given(where) || where.kind != V_NONE) ADD(at, (RReal4){0});
     if (BAD) return WRONG_;
-    Set made = raise(s, name, p, f);
-    if (BAD) return WRONG_;
-    for (size_t i = 0; i < at.n; i++) put_down(s, &made, d3(at.p[i].c[0], at.p[i].c[1], at.p[i].c[2]), at.p[i].c[3]);
-    return star_host(s, &SET, NEW(Set, made));
+    return call_built(&b, a, 2, raise(s, name, p, f));
 }
 CALL(room_whole) {
     UNUSED_;
@@ -488,7 +505,7 @@ static const char *const SEATS[] = {"chair", "armchair", "stool", "bench", "offi
 const Native call_ROOMS[] = {SORT("chair", room_piece, "seat", "chair", SEATS), SORT("sofa", room_piece, "seat", "sofa", SOFAS), SORT("table", room_piece, "table", "dining", TABLES), SORT("desk", room_piece, "desk", "writing", DESKS), SORT("shelf", room_piece, "shelf", "bookcase", SHELVES),
     SORT("cupboard", room_piece, "cupboard", "wardrobe", CUPBOARDS), SORT("bed", room_piece, "bed", "double", BEDS), SORT("lamp", room_piece, "lamp", "table", LAMPS), SORT("rug", room_piece, "rug", "woven", RUGS), SORT("things", room_piece, "things", "supper", THINGS),
     SORT("floor", room_level, "floor", NULL, FLOORS), SORT("ceiling", room_level, "ceiling", NULL, CEILINGS), SORT("door", room_filled, "door", NULL, DOORS), SORT("window", room_filled, "window", NULL, WINDOWS),
-    TAKES("kitchen", room_kitchen), TAKES("wall", room_wall), TAKES("corner", room_corner), TAKES("whole", room_whole), TAKES("build", room_build)};
+    TAKES("kitchen", room_kitchen), TAKES("wall", room_wall), TAKES("corner", room_corner), TAKES("whole", room_whole), TAKES("build", room_build), TAKES("goods", call_ware), TAKES("stock", call_stock)};
 const size_t call_N_ROOMS = COUNT(call_ROOMS);
 
 // ---- a vehicle: for an asset, standing still, `a.add(forge.vehicle("car"))`; for a figure, with its bones, vehicle.c's

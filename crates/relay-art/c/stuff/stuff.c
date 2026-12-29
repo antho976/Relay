@@ -60,6 +60,7 @@ static double usual(const RField *f) {
         case FIELD_OWN: return f->own.is_ == OWN_IS_ROUGH ? .6 : f->own.is_ == OWN_IS_MASK ? 1. : 0.;
         case FIELD_SCALES: return f->scales.is_ == SCALE_IS_RISE ? .6 : f->scales.is_ == SCALE_IS_EACH ? .5 : .16;
         case FIELD_ADOPT: return f->adopt.is_ == ADOPT_IS_ROUGH ? .6 : f->adopt.is_ == ADOPT_IS_OWN ? 1. : 0.;
+        case FIELD_PRINT: return .9;
         case FIELD_OP: {
             if (!f->op.of.n) return 0.;
             double a = usual(&AT(f->op.of, 0));
@@ -87,6 +88,7 @@ D3 stuff_scan_plain(const RPaintScan *s) {
     if (s->of.n < sizeof word) copy(word, s->of.p, s->of.n);
     return scan_usual(scan_number(word));
 }
+D3 stuff_print_plain(const RPrint *p) { return p->inks.n ? p->inks.p[p->inks.n - 1] : d3(.55, .5, .4); }
 static double once(const RField *f) { return within(usual(f), 0., 1.); }
 static double mixed(double a, double b, double much) { return a + (b - a) * much; }
 bool stuff_plainly(Text name, const RMat *mat, RStuff *out) {
@@ -100,6 +102,7 @@ bool stuff_plainly(Text name, const RMat *mat, RStuff *out) {
             if (l->color->is == PAINT_ONE) c = l->color->one;
             else if (l->color->is == PAINT_SCAN) c = stuff_scan_plain(&l->color->scan);
             else if (l->color->is == PAINT_ADOPT || l->color->is == PAINT_OWN) c = d3(.5, .5, .5);           // its file is not read yet
+            else if (l->color->is == PAINT_PRINT) c = stuff_print_plain(&l->color->print);
             else {
                 const D3s *of = &l->color->ramp.b;
                 if (!of->n) give_up("a ramp of no colours");

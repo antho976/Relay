@@ -212,6 +212,7 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     mem_open(&n->crafts->mem);
     if (pthread_mutex_init(&n->crafts->lock, NULL)) give_up("no lock to be had");
     n->kit = t->kit;
+    n->kit.prints = litho_open(&n->mem, &(const LithoFont){t->fonts.serif.p, t->fonts.serif.n}, &(const LithoFont){t->fonts.sans.p, t->fonts.sans.n});
     n->kit.adopts = adopt_open(&n->mem, file_bytes, n, threads);
     n->kit.owns = own_open(&n->mem, file_bytes, n, threads);
     n->stuffs = stuff_ways(&n->kit);
@@ -219,4 +220,4 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     n->sculpt = (struct SculptNeeds){.of = n, .numbers = numbers};
     n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt};
 }
-void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); own_close(n->kit.owns); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }
+void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); own_close(n->kit.owns); litho_close(n->kit.prints); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }

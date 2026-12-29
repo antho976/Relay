@@ -587,10 +587,10 @@ elif of == "star":
 elif of in ("recipe", "make"):
     # Made whole, these take 6 to 50 s each before any checker looks on: an hour went by with nothing but them. Their words are in the dictionary.
     long_ = re.compile(r'castle\(|streams=|lake=|"medieval"|weather\(|"rowboat"|"scope"|room\.build\(.*(chair|door|cupboard|wall)\(|room\.bed\(\)|"ribbed"|hollow=\[|ivy\(|plan=|gone=\.4|"jetty|kind="cliff"')
-    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt"):
+    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt") + (("goods.txt", "goods_refused.txt") if of == "recipe" else ()):
         for x in lines(name):
             if of == "recipe" or not long_.search(x):
-                put(x)
+                put(x.split(" # ")[0] if "goods" in name else x)
     if of == "recipe":
         for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt", "serpents.txt", "fish.txt"):
             for x in lines(name):
@@ -710,6 +710,10 @@ elif of == "guest":
         put(bytes([k * 37 % 256]) + b)
     names = re.findall(r'"([A-Za-z_:. <*0-9]{3,40})"', read(os.path.join(top, "c/retarget/test.c")).decode().split("static const char *theirs")[0])
     dict_of(sorted({x.replace("*", y).replace("<", z) for x in names for y, z in (("L", "Left"), ("R", "Right"))}) + ["1e300", "-1", "65535"])
+elif of == "litho":
+    for i in range(64):
+        put(bytes([i, 90 + i, 100, i * 3, 120, i, i, 77]) + b"PEACHES\nin syrup\n400 g")
+    dict_of(["PEACHES", "\n", "é", "3:45", "100", "Q", "ace of spades"])
 elif of == "lean":
     # What lies in tests/fuzz/lean are real answers; these are the words it looks for.
     put(b'[{"op":"build","recipe":"a.star"},{"assets":[{"asset":"SM_A","tris":1,"ms":6000.5}],"fails":["SM_A: x: y"],"findings":[{"check":"x","severity":"error","message":"y","fix":"z"}]}]')

@@ -1,5 +1,6 @@
 #include "stuff/asks.h"
 #include "stuff/adopted.h"
+#include "stuff/printed.h"
 #include "stuff/course.h"
 #include "stuff/face.h"
 #include "stuff/own.h"
@@ -35,6 +36,7 @@ typedef struct {
     Laid1s laid;                   // on beasts
     Drawn1s drawn;                 // on faces
     AdoptCards cards;              // pictures of one's own
+    Paper paper;                   // where each point of the body is on its label, where anything is printed
 } StuffFound;
 
 /// A word that outlives the painting that said it.
@@ -267,6 +269,7 @@ static void ready_scan(const StuffFound *o, const ScanAsk *a) {
 }
 static void ready_paint(const StuffFound *o, const Paint *p) {
     if (p->is != PAINT_SCAN) return;
+    if (((const What *)p->scan)->is == STUFF_PRINT) return;
     if (((const What *)p->scan)->is == STUFF_ADOPT) adopted_ready(p->scan, o->p->threads); else if (((const What *)p->scan)->is == STUFF_SCAN) ready_scan(o, p->scan);
 }
 static void ready_scans(const StuffFound *o) {
@@ -289,6 +292,7 @@ static void *find_all(void *of, const Painting *p, Words *notes) {
     find_strewn(&own, o);
     find_placed(o);
     find_panels(&own, o, notes);
+    printed_ready(p, &o->paper);
     bool bricks = false, sews = false;
     for (size_t i = 0; i < p->named.n; i++) {
         const Field *f = p->named.p[i];
@@ -421,6 +425,10 @@ static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, cons
 static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s out) {
     (void)of;
     if (((const What *)scan)->is == STUFF_OWN) { const OwnAsk *a = scan; own_run(a->file, OWN_IS_COLOR, b, out.p->c, out.n * 3); return true; }
+    if (((const What *)scan)->is == STUFF_PRINT) {
+        if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else printed_color(NULL, scan, b, out);
+        return true;
+    }
     if (((const What *)scan)->is == STUFF_ADOPT) {
         // Only what a field asks reaches what was found on the model: three numbers a place.
         if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else adopted_color(NULL, scan, b, s, NULL, out);
@@ -471,6 +479,11 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
             if (((const AdoptedAsk *)what)->color) adopted_color(body, what, b, s, cards, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else adopted_run(body, what, b, s, cards, out);
             return;
         }
+        case STUFF_PRINT: {
+            const Paper *uv = o && o->paper.uv.n ? &o->paper : NULL;
+            if (((const PrintAsk *)what)->color) printed_color(uv, what, b, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else printed_run(uv, what, b, out);
+            return;
+        }
         default: give_up("a surface nobody here knows");
     }
 }
@@ -519,6 +532,7 @@ static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
         for (int k = 0; k < 4; k++) PUSH(m, *add_, lasting(m, names.is[k]));
         return true;
     }
+    if (what->is == STUFF_PRINT) return true;
     return what->is == STUFF_HIDE && ((const HideAsk *)(const void *)what)->of;
 }
 static FineMark mark_of(const FineOf *all, size_t n) {

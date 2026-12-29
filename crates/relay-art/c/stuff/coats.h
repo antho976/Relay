@@ -9,6 +9,7 @@
 #include "stuff/said.h"
 #include "paint/paint.h"
 #include "adopt/adopt.h"
+#include "goods/litho.h"
 #include "stuff/gild.h"
 #include "stuff/grain.h"
 #include "stuff/marked.h"
@@ -30,10 +31,12 @@ typedef struct StuffKit {
     Adopts *adopts;
     /// Pictures of a maker's own on a model's UVs, or NULL.
     struct Owns *owns;
+    /// Where labels and pages are drawn, or NULL.
+    Lithos *prints;
 } StuffKit;
 
 /// What is asked, by `what.is`.
-enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN, STUFF_OWN, STUFF_SERPENT, STUFF_SCALES };
+enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN, STUFF_OWN, STUFF_SERPENT, STUFF_SCALES, STUFF_PRINT };
 
 /// They hold on to `of` and to `kit`, which are to last as long as they do.
 Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit);

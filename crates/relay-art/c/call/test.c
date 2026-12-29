@@ -19,8 +19,10 @@
 // run: all ../tests/c_recipe/form.txt
 // run: all ../tests/c_recipe/form_seen.txt
 // run: all ../tests/c_recipe/far.txt
+// run: all ../tests/c_recipe/goods.txt
 // run: refused ../tests/c_recipe/refused.txt
 // run: refused ../tests/c_recipe/far_refused.txt
+// run: refused ../tests/c_recipe/goods_refused.txt
 // run: shown ../tests/c_recipe/refused.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
@@ -33,6 +35,7 @@
 // run: spoil ../tests/c_recipe/form.txt 600
 // run: spoil ../tests/c_recipe/form_seen.txt 300
 // run: spoil ../tests/c_recipe/far.txt 600
+// run: spoil ../tests/c_recipe/goods.txt 300
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000
@@ -100,7 +103,8 @@ static bool any_made(Star *s, RSpan *at, Text *why) { CallStore *of = star_of(s)
 static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 0, 0], \"up\": [0, 0, 1], \"back\": [0, -1, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"ear_l\": [0.03, 0.02, 0.26], \"beak\": [0, -0.08, 0.17]}, \"seen\": {\"eye_l\": [700, 640], \"ear_l\": [720, 560], \"ear_r\": [560, 565], \"nose\": [640, 700], \"paw_l\": [690, 1300], \"paw_r\": [600, 1300], \"beak\": [630, 900]}},"
     "\"2\": {\"from\": [-1, 0, 0.2], \"right\": [0, -1, 0], \"up\": [0, 0, 1], \"back\": [-1, 0, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"beak\": [0, -0.08, 0.17]}}, \"bad\": {\"from\": [0, 1]}}";
 static bool any_on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { (void)of; if (way.c[2] > 0.) star_fail(s, "nothing that way"); *out = (Xf){{{1., 0., 0., from.c[0]}, {0., 1., 0., from.c[1]}, {0., 0., 1., 0.}}}; return way.c[2] <= 0.; }
-static const CallHelp HELP = {.on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+static bool any_tops(Star *s, const RShapes *of, GoodsTops *out) { for (int i = 0; i < 3; i++) ADD(*out, ((GoodsTop){{{-.4, -.15}}, {{.4, .15}}, .1 + i * .4 + (double)of->n * 0., i < 2 ? .38 : 9.})); return true; }
+static const CallHelp HELP = {.tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v * .001), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"

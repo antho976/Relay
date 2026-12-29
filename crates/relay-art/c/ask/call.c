@@ -413,7 +413,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         *mats = look_of(&kit, &look, out->mats.p, out->mats.n, &said);
         // What is laid on a painted thing with nothing to hold it is seen in no picture of it.
         ForgeLooks loose = {0};
-        if (again && !a->scenic && !strchr(t->of, '.')) loose = unheld_looks(&made, &own, &a->parts, r->t->threads);
+        if (again && !a->scenic && !a->itself && !strchr(t->of, '.')) loose = unheld_looks(&made, &own, &a->parts, r->t->threads);
         for (size_t i = 0; i < loose.n; i++) PUSH(&made, said, ask_say(&made, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
         MEM_KEEP(r->m, &made, MEM_ROOT(*out), MEM_ROOT(*mats), MEM_ROOT(said));
         for (size_t i = 0; i < said.n; i++) PUSH(r->m, *notes, said.p[i]);

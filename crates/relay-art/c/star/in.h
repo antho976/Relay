@@ -58,6 +58,9 @@ typedef struct { Def *def; Val *outer, *deflt; const Type **types; const Type *r
 #define NO UINT32_MAX
 #define RAN 24
 
+/// A text of the tool's own that a recipe has calls of. `now`, `led`: where the recipe stands while a call of it runs.
+struct StarBook { const char *name; Text text; uint32_t *line_at; size_t line_n; Val *module; Str **module_names; size_t n_module; const Node *now, *led; };
+
 // ---- one run
 struct Star {
     Mem *mem; StarRules rules;
@@ -72,6 +75,7 @@ struct Star {
     uint32_t calls, deep;
     const Node *now, *back;                  // the call that runs; the `return` that was come to last
     const Node *led;                         // the call, outside every def, of the def that runs; NULL: none does
+    const StarBook *book;                    // the outermost of the tool's own texts that runs now, NULL: none; where the recipe stood when it was asked is in it
     const struct Shown { const struct Shown *up; const void *p; } *shown;   // the things that are being printed now, each in the last
     const char *unread_call, *unread_option;      // the first option that was given and not looked at
     struct { uint32_t from, to; } ran[24]; size_t n_ran;   // the statements that ran last, the newest at (n_ran - 1) % RAN

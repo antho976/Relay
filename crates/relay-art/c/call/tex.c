@@ -1,5 +1,6 @@
 // src/star_tex.rs: fields, layers of paint, ready materials, and what puts them on an asset.
 #include "call/in.h"
+#include "goods/litho.h"
 
 static Mem *mem(Star *s) { return store(s)->m; }
 static double above(Star *s, double v, const char *what) { if (!(v > 0.)) star_fail(s, "%s should be above zero, is %g", what, v); return v; }
@@ -673,7 +674,7 @@ CALL(tex_mark) {
     UNUSED_;
     static const char *const LAND[] = {"rock", "soil", "flow", "high", "wind"}; static const CallNames LANDS = {"", LAND, 5}; Text name = said(a[0]);
     const RTexts *own = &store(s)->marks;
-    bool clay = false; const char *all = "";
+    bool clay = star_book_runs(s); const char *all = "";
     for (size_t i = 0; i < own->n; i++) { clay = clay || recipe_alike(own->p[i], name); all = call_say(s, "%s%s%.*s", all, i ? ", " : "", (int)own->p[i].n, own->p[i].p); }
     if (!clay && own->n && !in(&call_MARKS, name) && !in(&LANDS, name)) STOP("mark() is one of %t, %t, or what clay above was marked with (%s), not %q", call_listed(s, call_MARKS.of, call_MARKS.n), call_listed(s, LAND, 5), all, name);
     if (!clay && !in(&call_MARKS, name) && !in(&LANDS, name)) STOP("mark() is one of %t, %t, not %q", call_listed(s, call_MARKS.of, call_MARKS.n), call_listed(s, LAND, 5), name);
@@ -1118,6 +1119,47 @@ CALL(tex_adopted) {
     return call_new_field(s, (RField){.is = FIELD_ADOPT, .adopt = f});
 }
 
+// ---- what is printed
+static RPrint print_of(Bound *b) {
+    Star *s = b->s; RPrint o = {.kind = text(b, "kind", ""), .size = {{.1, .1}}, .fold = real(b, "fold", 0.), .age = has(b, "age") ? call_share(b, "age", 0.) : 0., .seed = (uint32_t)(call_seeded(b) % 0xffffffffu)};
+    Val v = got(b, "words"); const Val *p; size_t n = 0; const char *all[80]; size_t k = 0;
+    if (BAD) return o;
+    while (litho_name(k) && k < COUNT(all)) { all[k] = litho_name(k); k++; }
+    if (!litho_is((LithoWord){o.kind.p, o.kind.n})) {
+        const char *near = star_nearest(s, o.kind, all, k);
+        if (near) star_fail(s, "%s is one of %t, not %q; did you mean %q?", call_what(b, "kind"), call_listed(s, all, k), o.kind, recipe_words(near)); else star_fail(s, "%s is one of %t, not %q", call_what(b, "kind"), call_listed(s, all, k), o.kind);
+        return o;
+    }
+    if (is_text(v)) ADD(o.words, said(v));
+    else if (given(v) && v.kind != V_NONE && star_a_list(s, v, call_what(b, "words"), &p, &n)) for (size_t i = 0; i < n && !BAD; i++) { if (is_text(p[i])) ADD(o.words, said(p[i])); else star_fail(s, "%s is a list of texts, not %y", call_what(b, "words"), p[i]); }
+    if (o.words.n > 16) star_fail(s, "%s is at most 16 texts, not %i", call_what(b, "words"), (int64_t)o.words.n);
+    v = got(b, "inks"); n = 0;
+    if (is_text(v)) ADD(o.inks, call_color(s, v, call_what(b, "inks")));
+    else if (given(v) && v.kind != V_NONE && star_a_list(s, v, call_what(b, "inks"), &p, &n)) for (size_t i = 0; i < n && i < 4 && !BAD; i++) ADD(o.inks, call_color(s, p[i], call_what(b, "inks")));
+    if (has(b, "size")) o.size = vec2(s, got(b, "size"), call_what(b, "size"));
+    for (int i = 0; i < 2; i++) if (!BAD && !among(o.size.c[i], .001, 20.)) star_fail(s, "%s is (across, up) of the paper in metres, each .001 to 20, not %g", call_what(b, "size"), o.size.c[i]);
+    if (!among(o.fold, 0., 1.)) star_fail(s, "%s is how much of a front and a side the front is, 0 to 1, not %g", call_what(b, "fold"), o.fold);
+    return o;
+}
+/// `tex.print()`: a layer in the print's own colours, nothing where the paper is bare; `tex.printed()`: that alone as a field, 1 where there is ink.
+CALL(tex_print) {
+    (void)self;
+    const bool layer = !of->more;
+    OPTIONS(b, layer ? "tex.print" : "tex.printed", 1, "kind", "words", "inks", "size", "fold", "seed", "age", "rough", "metal", "raised", "glow");
+    const RPrint a_ = print_of(&b);
+    const RField cover = {.is = FIELD_PRINT, .print = a_};
+    if (BAD) return WRONG_;
+    if (!layer) return call_new_field(s, cover);
+    RPaint *ink = NEW(RPaint, (RPaint){.is = PAINT_PRINT, .print = a_});
+    RLayer l = {.color = ink, .mask = NEW(RField, cover), .rough = NEW(RField, (RField){.is = FIELD_NUM, .num = call_share(&b, "rough", .5)}), .metal = NEW(RField, (RField){.is = FIELD_NUM, .num = call_share(&b, "metal", 0.)})};
+    if (flag(&b, "glow", false)) l.glow = ink;
+    if (has(&b, "raised")) l.height = NEW(RField, (RField){.is = FIELD_NUM, .num = real(&b, "raised", 0.)});
+    RLayers o = {0};
+    if (BAD) return WRONG_;
+    ADD(o, l);
+    return call_mat(s, o);
+}
+
 /// Those that lay one stuff on another are above this part (star_cover.rs).
 CALL(tex_over) { return help(s)->tex_over ? help(s)->tex_over(s, self, a, of) : call_later(s, "tex.over"); }
 CALL(tex_water) { return help(s)->tex_water ? help(s)->tex_water(s, self, a, of) : call_later(s, "tex.water"); }
@@ -1126,5 +1168,5 @@ const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 
     {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
     {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
-    TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted), TAKES("picture", tex_picture), TAKES("hologram", tex_hologram)};
+    TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted), TAKES("picture", tex_picture), TAKES("hologram", tex_hologram), TAKES("print", tex_print), {"printed", tex_print, call_OPTIONS, 2, "field", NULL}};
 const size_t call_N_TEXS = COUNT(call_TEXS);
