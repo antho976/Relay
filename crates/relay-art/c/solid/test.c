@@ -4,10 +4,12 @@
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
 //   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size
+//   test dense 1      a tall lathe split to short edges: closed, no edge longer, its volume the same, and no more triangles than that takes
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
 // run: finer 1
+// run: dense 1
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -267,7 +269,35 @@ static int finer(void) {
     mem_close(&m);
     return all < 1800 || all > 2100 || by < 3. || by > 7. || r.open || r.crowded;
 }
+/// A turned tube of 128 sides, 10 cm tall: its faces are a hair wide, and in four each time until they are 3 mm long they were over two million.
+static int dense(void) {
+    int bad = 0;
+    for (int tall = 0; tall < 2; tall++) {
+        Mem m; mem_open(&m);
+        Luck g = {.s = 7, .mem = &m};
+        Shape s = {.is = SHAPE_LATHE}, box = {.is = SHAPE_BOX};
+        static const D2 PROF[] = {{{0., 0.}}, {{.0146, 0.}}, {{.0146, .1}}, {{.0158, .101}}, {{.0158, .11}}, {{0., .11}}};
+        for (size_t i = 0; i < sizeof PROF / sizeof *PROF; i++) PUSH(&m, s.lathe.prof, PROF[i]);
+        s.lathe.seg = 128;
+        box.box.size = d3(.1, .1, .1); box.box.seg = 1;
+        const Shape d = {.is = SHAPE_DENSE, .of = put(&g, tall ? s : box), .dense = tall ? .003 : .005};
+        const Makers by = {.threads = 2};
+        Mesh was, now;
+        Why why = shape_mesh(&m, d.of, &by, &was);
+        if (!why) why = shape_mesh(&m, &d, &by, &now);
+        if (why) { printf("%s\n", why); mem_close(&m); return 1; }
+        const Report a = mesh_report(&was, 2), b = mesh_report(&now, 2);
+        float most_ = 0.f;
+        for (size_t f = 0; f < faces_of(&now); f++) { Tri3 t = tri3_at(&now, f); for (int k = 0; k < 3; k++) most_ = mostf(most_, len(sub(t.p[k], t.p[(k + 1) % 3]))); }
+        printf("%s: %zu faces of %zu, the longest edge %.4f\n", tall ? "lathe" : "box", faces_of(&now), faces_of(&was), (double)most_);
+        // A box's are split in four as they always were: 12 triangles, five times.
+        bad |= !b.closed || most_ > (tall ? .003f : .005f) || fabs(b.volume - a.volume) > 1e-3 * a.volume || (tall ? faces_of(&now) > 60000 : faces_of(&now) != 12 * 1024);
+        mem_close(&m);
+    }
+    return bad;
+}
 int main(int n, char **arg) {
+    if (n > 2 && !strcmp(arg[1], "dense")) return dense();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);

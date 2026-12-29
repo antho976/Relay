@@ -194,18 +194,101 @@ static Mesh in_four(Mem *mem, const Mesh *t, unsigned threads) {
     mem_close(&own);
     return o;
 }
+/// Edges longer than `edge` alone are split, each into as many pieces as it takes and the same for both its faces, so that what is long and thin gets short
+/// pieces and what is small stays. What is cut across a wide face can be too long still: again, then.
+static Mesh in_some(Mem *mem, const Mesh *t, float edge, unsigned threads) {
+    enum { MOST = 32 };
+    Mem own;
+    mem_open(&own);
+    EdgeMap e = edges_of(&own, t, threads);
+    V3s at = {0};
+    Ids first = {0}, pieces = {0}, of = {0};
+    Tris tris = {0};
+    V2s u = {0};
+    for (size_t i = 0; i < t->at.n; i++) PUSH(&own, at, t->at.p[i]);
+    for (size_t i = 0; i < e.ends.n; i++) {
+        const Edge v = AT(e.ends, i);
+        const V3 a = AT(t->at, v.v[0]), b = AT(t->at, v.v[1]);
+        const float l = len(sub(a, b));
+        uint32_t n = !(l > edge) ? 1 : l > edge * (float)MOST ? MOST : (uint32_t)ceilf(l / edge);
+        // Far out two places can lie next to each other with none between them: such an edge stays as long as it is.
+        for (uint32_t k = 1, was = n; k <= was && n > 1; k++) {
+            const V3 x = lerp(a, b, (float)(k - 1) / (float)was), y = lerp(a, b, (float)k / (float)was);
+            if (!memcmp(&x, &y, sizeof x)) n = 1;
+        }
+        PUSH(&own, pieces, n);
+        PUSH(&own, first, (uint32_t)at.n);
+        for (uint32_t k = 1; k < n; k++) PUSH(&own, at, lerp(a, b, (float)k / (float)n));
+    }
+    const V2s *uv = v2s(t, "uv");
+    if (!uv) give_up("a plain mesh without its picture");
+    for (size_t f = 0; f < faces_of(t); f++) {
+        // The places round it, each with the sides it lies on: a bit for each.
+        struct { uint32_t p; V2 u; unsigned on; } r[3 * MOST];
+        size_t n = 0;
+        for (size_t k = 0; k < 3; k++) {
+            const size_t c = f * 3 + k, i = AT(e.corner_edge, c);
+            const uint32_t many = AT(pieces, i), from = AT(t->corners, c);
+            const bool along = AT(e.ends, i).v[0] == from;
+            const V2 a = AT(*uv, c), b = AT(*uv, f * 3 + (k + 1) % 3);
+            for (uint32_t j = 0; j < many; j++, n++) {
+                const float s = (float)j / (float)many;
+                r[n].p = !j ? from : AT(first, i) + (along ? j : many - j) - 1;
+                r[n].u = (V2){{a.c[0] + (b.c[0] - a.c[0]) * s, a.c[1] + (b.c[1] - a.c[1]) * s}};
+                r[n].on = 1u << k | (j ? 0u : 1u << (k + 2) % 3);
+            }
+        }
+        while (n > 2) {
+            // The corner whose cutting off leaves the shortest line, never one along a side: that would be a face of no width.
+            size_t best = n > 3 ? n : 0;
+            float least_ = 0.f;
+            for (size_t i = 0; n > 3 && i < n; i++) {
+                const size_t b = (i + n - 1) % n, a = (i + 1) % n;
+                if (r[b].on & r[a].on) continue;
+                const float l = len(sub(AT(at, r[b].p), AT(at, r[a].p)));
+                if (best == n || l < least_) { best = i; least_ = l; }
+            }
+            if (best == n) give_up("a split face with nothing to cut off");
+            const size_t b = (best + n - 1) % n, a = (best + 1) % n;
+            PUSH(&own, tris, ((Tri){{r[b].p, r[best].p, r[a].p}}));
+            PUSH(&own, u, r[b].u); PUSH(&own, u, r[best].u); PUSH(&own, u, r[a].u);
+            PUSH(&own, of, (uint32_t)f);
+            for (size_t i = best; i + 1 < n; i++) r[i] = r[i + 1];
+            n--;
+        }
+    }
+    Mesh o = mesh_of_tris(mem, at, tris);
+    set_v2(mem, &o, "uv", BY_CORNER, u);
+    static const char *const KEEP[] = {"wear", "inner"};
+    for (int k = 0; k < 2; k++) {
+        const Layer *l = mesh_layer(t, KEEP[k]);
+        if (!l) give_up("a plain mesh without what it wears");
+        Data d = data_pick(&own, &l->data, of);
+        if (!mesh_set(mem, &o, KEEP[k], BY_FACE, &d)) give_up("a layer that does not fit its mesh");
+    }
+    mem_close(&own);
+    return o;
+}
 Why solid_densed(Mem *mem, const Mesh *m, float edge, unsigned threads, Mesh *out) {
+    enum { MANY = 500000 };
     Mem rooms[2];                               // what it was, and what it becomes
     int now = 0;
     mem_open(&rooms[0]);
     Mesh t = solid_plain(&rooms[0], m, threads);
     Why bad = NULL;
+    // In four each time while that is not too many; a tall thin face of a turned thing would be thousands, and has only its long edges split.
+    size_t whole = faces_of(&t);
+    float l = longest(&t);
+    while (whole <= MANY && !(l <= edge)) { whole *= 4; l /= 2.f; }
+    const bool some = !(l <= edge);
     while (!(longest(&t) <= edge)) {
-        if (faces_of(&t) > 500000) { bad = solid_why(mem, "dense(%s) makes over two million triangles; use a longer edge", solid_real32(mem, edge)); break; }
+        const size_t had = faces_of(&t);
+        if (had > MANY || (some && had == whole)) { bad = solid_why(mem, "dense(%s) makes over two million triangles; use a longer edge", solid_real32(mem, edge)); break; }
         mem_open(&rooms[1 - now]);
-        t = in_four(&rooms[1 - now], &t, threads);
+        t = some ? in_some(&rooms[1 - now], &t, edge, threads) : in_four(&rooms[1 - now], &t, threads);
         mem_close(&rooms[now]);
         now = 1 - now;
+        whole = had;                            // what no splitting changes any more never gets there
     }
     if (!bad) *out = mesh_copy(mem, &t);
     mem_close(&rooms[now]);
