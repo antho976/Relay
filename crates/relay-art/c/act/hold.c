@@ -345,7 +345,9 @@ static void kept_over(Mem *m, const Figure *f, const Doll *d, Clip *c, int k) {
         member_bend(f, p, line, to, NULL, 1.f, 0.f);
         // Turned up as much as is left after the hand went up, and never so far that its other end is in.
         Quat q = quat_mul(g.r, back);
-        V3 way = quat_turn(q, h->blade), side = v3(way.c[0] + 0.2f * SIDE_OF(k), way.c[1], 0.f);
+        V3 way = quat_turn(q, h->blade), side = v3(way.c[0], way.c[1], 0.f);
+        // One that points all but straight down goes out to its own side, away from the body.
+        side.c[0] += 0.4f * SIDE_OF(k) * mostf(0.4f - len(side), 0.f);
         float went = member_at(f, p, line[2]).t.c[2] - g.t.c[2], off = g.t.c[2] + went + quat_turn(q, h->grip).c[2] - lows.p[i] - thick, z = way.c[2];
         z += mostf(up[0] - went, 0.f) / l[0];
         z -= mostf(up[1] - went, 0.f) / l[1];
