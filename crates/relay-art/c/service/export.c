@@ -1,6 +1,7 @@
 // `export`: a recipe's files into a folder of the worktree, all or none, with a manifest that says what each is. src/service.rs, `duty_do_export`.
 #include "service/body.h"
 #include "godot/godot.h"
+#include "stages/said.h"
 #include "service/effect.h"
 #include "service/guard.h"
 #include "view/folder.h"
@@ -170,10 +171,40 @@ static void pictures_of(Mem *m, const Maps *x, bool godot, const char *front, Pi
 }
 /// SM_Pistol and SK_Pistol are both painted with M_Pistol. Within a .glb they do not meet; for Godot the pictures lie side by side, and the figure's say whose they are,
 /// also when it goes out alone.
+/// Which assets are the states of one thing (`a.stages()`), in order, and the figure they change in; for Godot a scene that swaps them.
+static bool staged_all(Mem *m, const RRecipe *r, const BuiltOnes *out, bool godot, Staged *s, Tree *manifest) {
+    Tree *all = jot_list(m);
+    for (size_t i = 0; i < r->assets.n; i++) {
+        const RStage *of = r->assets.p[i].stage;
+        if (!of || of->step != 1) continue;
+        Tree *v = jot_object(m), *states = jot_list(m);
+        Words names = {0};
+        bool built = recipe_is(of->kind, "build"), there = true;
+        const char *whole = jot_word_of(m, of->of), *kind = jot_word_of(m, of->kind);
+        if (!built) PUSH(m, names, whole);
+        for (size_t k = i; k < r->assets.n && names.n < of->steps + !built; k++) { const RStage *o = r->assets.p[k].stage; if (o && recipe_alike(o->of, of->of) && recipe_alike(o->kind, of->kind)) PUSH(m, names, jot_word_of(m, r->assets.p[k].name)); }
+        if (built) PUSH(m, names, whole);
+        for (size_t k = 0; k < names.n; k++) { bool is = false; for (size_t q = 0; q < out->n; q++) is |= !strcmp(out->p[q].name, names.p[k]); there &= is; jot_push(m, states, jot_words(m, jot_t(names.p[k]))); }
+        if (!there) continue;
+        jot_set(m, v, "of", jot_words(m, jot_t(whole)));
+        jot_set(m, v, "kind", jot_words(m, jot_t(kind)));
+        jot_set(m, v, "states", states);
+        for (size_t k = 0; k < r->figures.n; k++) { const RStage *o = r->figures.p[k].stage; if (o && recipe_alike(o->of, of->of) && recipe_alike(o->kind, of->kind)) jot_set(m, v, "clip", jot_words(m, jot_t(jot_word_of(m, r->figures.p[k].name)))); }
+        if (godot) {
+            const char *scene = jot_fmt(m, "%s_%s.tscn", whole, kind);
+            const Bytes b = stages_scene(m, jot_fmt(m, "%s_%s", whole, kind), names.p, names.n);
+            if (!stage(s, scene, b.p, b.n)) return false;
+            jot_set(m, v, "scene", jot_words(m, jot_t(scene)));
+        }
+        jot_push(m, all, v);
+    }
+    if (all->n) jot_set(m, manifest, "stages", all);
+    return true;
+}
 static const char *front_of(const RRecipe *r, const char *figure, bool godot) {
     for (size_t i = 0; godot && !strncmp(figure, "SK_", 3) && i < r->assets.n; i++) {
         const RAssetRecipe *a = &r->assets.p[i];
-        if (a->name.n == strlen(figure) && !memcmp(a->name.p, "SM_", 3) && !memcmp(a->name.p + 3, figure + 3, a->name.n - 3) && a->texture) return "SK_";
+        if (a->name.n == strlen(figure) && !memcmp(a->name.p, "SM_", 3) && !memcmp(a->name.p + 3, figure + 3, a->name.n - 3) && a->texture && !a->stage) return "SK_";
     }
     return "";
 }
@@ -232,6 +263,7 @@ Tree *duty_do_export(Duty *a) {
     Flaws faults = {0};
     const CheckSaids said = duty_checked(a, &x.made, &cfg);
     for (size_t i = 0; i < said.n; i++) flaw_in(m, x.made.ones.p[i].name, NULL, check_findings(m, &said.p[i].findings), &faults);
+    for (size_t i = 0; i < faults.n; i++) for (size_t k = 0; k < x.made.r.recipe->assets.n; k++) { const RAssetRecipe *q = &x.made.r.recipe->assets.p[k]; if (q->stage && recipe_is(q->name, faults.p[i].name)) faults.p[i].whole = jot_word_of(m, q->stage->of); }
     if (!duty_bodies(a, x.rel, &x.made, &x.only, false, &x.bodies)) return NULL;
     for (size_t i = 0; i < x.bodies.n; i++) duty_figure_faults(a, duty_measured(a, &x.bodies.p[i]), &faults);
     if (!duty_brief(a, x.rel, &x.made, &x.only, &faults)) return NULL;
@@ -490,6 +522,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_push(m, origins, one);
     }
     if (origins->n) jot_set(m, manifest, "origins", origins);
+    if (!staged_all(m, r, out, x->godot, s, manifest)) return false;
     Tree *figures = jot_list(m);
     for (size_t i = 0; i < x->bodies.n; i++) {
         const DutyBody *b = &x->bodies.p[i];

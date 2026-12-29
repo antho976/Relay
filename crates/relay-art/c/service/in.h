@@ -98,7 +98,7 @@ size_t kept_down(Service *s, size_t bytes, bool all);                    // so m
 void kept_put(Service *s, const uint8_t key[32], const Bytes *b);
 
 // ---- accept.c
-typedef struct { const char *name, *clip; const Tree *found; } Flaw;
+typedef struct { const char *name, *clip; const Tree *found; const char *whole; } Flaw;        // whole: what it is a state of (a.stages()), or NULL
 LIST(Flaw, Flaws);
 typedef struct { const char *check, *of, *why; } Accept;
 LIST(Accept, Accepts);
