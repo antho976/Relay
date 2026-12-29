@@ -8,7 +8,7 @@ of  "SM_X", a figure, a file, or a list of them or of {of, at, rot, yaw, scale, 
   of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]
   yaw=, or rot=(x, y, z), in degrees. seen=False: lights and shadows but no picture of it. rest=True: laid down on the side
   nearest to how rot turned it that it lies still on (a sword on guard and pommel); without it one that would fall over is said.
-  cards: True draws a figure's hair as the strips a game has, False by the strand; untold: by how near it is.
+  without=["Coat"]: a figure with that left off. cards: True draws a figure's hair as the strips a game has, False by the strand; untold: by how near it is.
   What a clip's scene() has stands there in grey, unless the thing itself is in `of`; scene=False: without.
 mats  {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
   {like, color, rough, metal, coat, coat_rough, glass, ior 1..4, depth, thin, emit, power, soft, shine, alpha, sheer, sheen, wear,
@@ -47,6 +47,7 @@ video  True | {seconds (to 60), fps=24, turn=360, clip}: an .mp4 (out="x.webm" f
 sheet  {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap": 0 px}: a grid, a row a turn, all at one scale, with a
   .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24, "cols": 24}: one row.
   "times": [0, .4, .75] in place of frames, or "moments": where it starts, strikes, lands, turns and ends, up to frames.
+cut  1.6: what is above that many metres is taken off, walls closed ({at, color}): into a house from above.  set  many alike: art_spec("sets")
 glow  True: what gives light also alone, beside the picture, to add on top in the game.
 relief  True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, for a 2D game's lights, with sheet
   and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.

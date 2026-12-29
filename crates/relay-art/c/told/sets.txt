@@ -1,0 +1,20 @@
+Flat pictures for a game, many at once, in one light, on one sheet: render with set=. Its other options go with it.
+render("Icons", set="icons", of=["SM_Axe", "SM_Potion"], size=128)       # or on the spot: art_render(path, name="Icons", set=.., of=..)
+Makes .png and .json (TexturePacker's: where each lies, pivot, clips), for Godot .tres and .tscn, for Unreal .paper2dsprites. Each picture is
+kept: change one thing and one is drawn anew.
+set  a kind, or {"kind": .., these}:
+  icons      things, turned as they show best. scale="same": all at one scale. size 128
+  portraits  heads, 256       cards  a thing over its title and text, [256, 368]
+  sprites    clips=["Walk"] of a figure (all) from ways=8 sides (or degrees; S looks at you, then SE, E ..), fps=10; mirror=True: W is E turned
+             over; metre=48: pixels a metre, in place of size
+  tiles      T_ (tex.tile) and SM_ of whole cells, edge to edge: grid="iso"|"square"|"hex", cell=1 m, size=[128, 64], ways=[0, 90]; blend=True,
+             or [["T_Grass", "T_Sand"]]: the 16 a ground goes over into another by, Godot's terrains set up
+  doll       a dressed figure as a body and layers to lay over it, one for each thing it has on, or layers=["Coat"], {"Outfit": ["Shirt", "Belt"]}
+  map        what put(..) placed, from above, north up: style="drawn" (heights, shadows) "real" "plan" (rooms, cut at 1.2 m); metre,
+             area=[left, lower, right, upper] metres. Its .json says where each thing is
+frame    icons, portraits: "square" "circle" "hex" "shield" "diamond", or {shape, back, rim, width}. For one alone, beside its of:
+         {"of": "SM_Axe", "rim": "#ffb020", "name": "GreatAxe", "title": .., "text": .., "pose": "upright"|"diagonal"|"level"}
+outline  True, a colour, or {color, width, ink}: ink: the edges inside too
+pixel    how many colours, "gameboy" "pico8" "c64" "grey", ["#hex", ..], or {colors, dither=0, steady=.5}: pixel art of one palette, still
+         where nothing moves; size: its real pixels (32, 64)
+gap=2  apart=True: each a file too  engine="godot"|"unreal"|"none"  relief=True: a normal map of the sheet

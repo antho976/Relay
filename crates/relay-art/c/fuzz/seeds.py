@@ -364,6 +364,14 @@ def asks_more():
     for x in ("front", "side", "back", "top", {"turn": 30, "tilt": 10, "roll": 5, "lens": 50, "fill": .8, "fstop": 2.8, "focus": "head", "pan": [10, 5], "spin": 20}, {"from": [1, -3, 1.5], "to": "hand_r^0,0,.15", "speed": [1, 0, 0]},
             {"on": "head", "near": .25, "turn": 20}, {"to": [0, 0, 1], "across": 2, "flat": True}, ["front", {"name": "face", "on": "head", "near": .3}, {"turn": 30}]):
         put_(camera=x)
+    # Sets of pictures (sheet2d/read.c).
+    put_(set="icons", cut=1.6)
+    put_(set={"kind": "icons", "gap": 4, "apart": True, "engine": "godot", "frame": {"shape": "hex", "back": "#223", "rim": "#fc0", "width": .05}, "outline": {"color": "#111", "width": 2, "ink": True}, "scale": "same"}, cut={"at": 1, "color": "#fff"})
+    put(json.dumps({"of": [{"of": "SM_Cup", "name": "Cup", "title": "A cup", "text": "of tin", "pose": "level", "back": "#112", "rim": "#fc0"}, {"of": "SK_Man", "without": ["Coat"]}], "set": {"kind": "cards"}}))
+    put_(set={"kind": "sprites", "clips": ["Walk", "Idle"], "fps": 12, "ways": [0, 90, 180.5], "mirror": True, "metre": 48, "pixel": {"colors": 16, "dither": .3, "steady": .5}})
+    put_(set={"kind": "tiles", "grid": "hex", "cell": 2, "ways": 4, "blend": [["T_A", "T_B"]], "pixel": ["#000", "#fff", "#f00"]}, size=[64, 32])
+    put_(set={"kind": "doll", "layers": {"Outfit": ["Shirt", "Belt"], "Hat": "Hat"}, "pixel": "gameboy"})
+    put_(set={"kind": "map", "style": "plan", "metre": 20, "area": [-10, -10, 10, 10.5]})
     put_(size=[640, 360], crop=[10, 20, 200, 100], zoom=2)
     put_(size=[640, 360], crop=[.1, .2, .5, .5], beside="ref.png", tone="agx", bits=16, floor={"mat": {"color": "#888", "rough": .5}, "curve": False, "z": .1})
     put_(floor={"shadow": .5, "z": 0}, relief="unreal", glow=True, meter=.5, bloom=1, samples=64, noise=.1, seconds=5, seed=3, denoise=False, caustics=True, depth=8, exact=True, gpu=False, shutter=.5, sizes=[64, 128])
@@ -593,7 +601,7 @@ elif of in ("recipe", "make"):
     words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt")), []) if of == "recipe" else []))
     dict_of(re.findall(r"[A-Za-z_]\w*\.\w+\(|\w+=|\"[^\"]{1,20}\"|\b\w{2,20}\b", words))
 elif of == "ask":
-    src = "".join(read(p).decode() for p in files("c/ask/*.c", 200000))
+    src = "".join(read(p).decode() for q in ("c/ask/*.c", "c/sheet2d/read.c") for p in files(q, 200000))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', src)
     dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["1e300", "-1", "null", "true", "[1, 2, 3]", "#ff8800"])
     rust = read(os.path.join(top, "tests/c_ask/read.rs")).decode()

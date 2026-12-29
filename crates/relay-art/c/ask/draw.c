@@ -366,6 +366,7 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
     }
     Moments moments = {0};
     for (size_t k = 0; k < many; k++) PUSH(m, moments, things_at(m, a, &there, ask->mood.has_halo ? &rings.p[k] : NULL, &ring_mats.p[k], &solids, k));
+    for (size_t k = 0; ask->cut.is && k < many; k++) moments.p[k] = draw_cut(m, &moments.p[k], ask->cut.x, ask->cut_color);
     const Things *middle = &AT(moments, many / 2);
     Lamps lights = {0};
     for (size_t i = 0; i < a->lights.n; i++) PUSH(m, lights, a->lights.p[i]);
@@ -732,6 +733,7 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     if (!points.n) { points = shapes; shapes = (V3s){0}; }
     if (!points.n) { *why = "nothing in the picture is seen: every part of `of` is empty or has seen=False"; return false; }
     if (!number_all(&points)) { *why = "a point of what is drawn is not a number"; return false; }
+    if (kit->measure) { kit->measure->told(kit->measure->of, points.p, points.n, t.cells.n, given, n); *why = "measured, not drawn"; return false; }
     Ball ball = ball_of(&points);
     a.mid = ball.mid;
     a.r = ball.r;

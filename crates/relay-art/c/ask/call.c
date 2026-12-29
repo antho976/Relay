@@ -246,9 +246,14 @@ static bool covered(Reader *r, const RRecipe *of, LookMats *mats, const char **w
 
 // ---- the things
 static bool same_text(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
+static bool same_worn(const Without *a, const Without *b) {
+    bool same = a->is == b->is && a->names.n == b->names.n;
+    for (size_t i = 0; same && i < a->names.n; i++) same = !strcmp(a->names.p[i], b->names.p[i]);
+    return same;
+}
 typedef struct { ThingAsk ask; Xf put; Twins many; const DecalLot *marks; } Stand;  // many: where it is, there many times; marks: it is no thing but what lies on them
 LIST(Stand, Stands);
-typedef struct { const char *of, *figure; MaybeOn cards; const DrawModel *model, *combed; const struct Figure *made; LookMats mats; } Dressed;
+typedef struct { const char *of, *figure; MaybeOn cards; const DrawModel *model, *combed; const struct Figure *made; LookMats mats; Without without; } Dressed;
 LIST(Dressed, Dresseds);
 static DrawNames made_by(Reader *r, const RRecipe *of) {
     DrawNames all = {0};
@@ -334,6 +339,7 @@ static bool a_figure(Reader *r, const ThingAsk *t, const RRecipe *of, const char
     ShownFigure f;
     const char *why;
     if (!r->t->maker->figure) return fail(r, "not in C yet: a figure in a picture");           // a test's maker: ask_maker and service/join.c have all of it
+    if (t->without.is) of = shown_whole(m, of, name);
     if (!r->t->maker->figure(r->t->maker->of, m, r->t->root, bodies_of(r, rel), of, &ask, &made, &w)) return wrongly(r, rel, &w);
     for (size_t i = 0; i < made.unmade.n; i++) {
         bool had = false;
@@ -343,6 +349,7 @@ static bool a_figure(Reader *r, const ThingAsk *t, const RRecipe *of, const char
     if (made.draft) PUSH(m, r->told, ask_say(m, "%s is a draft: cloth that had to fall anew fell as a coarser sheet, so its folds are not the ones it will have, nothing is mended where it comes through in a pose, and its hair hangs still. Without draft it is made whole", name));
     if (r->shown && !r->small && made.maps.n && made.maps.p[0].size < made.asked)
         PUSH(m, r->told, ask_say(m, "%s is painted at %u px here, all that a picture of this size can show of its %u: a nearer or larger one, and its file, have it whole", name, made.maps.p[0].size, made.asked));
+    if (t->without.names.n && !(made.is = (struct Figure *)(uintptr_t)shown_without(m, made.is, &t->without.names, &why))) return fail(r, why);
     if (!shown_figure(m, made.is, &made.maps, name, r->t->threads, &f, &why)) return fail(r, why);
     r->folds |= made.unmade.n && f.folds;
     bodied(r, t, &f, made.draft, out, notes);
@@ -358,6 +365,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
     Look look;
     Notes unsaid = {0};
     if (folder_figure(t->of)) {
+        if (t->without.is) return fail(r, ask_say(r->m, "%s is a file: `without` leaves off what a figure of a recipe has on; of a file, mats={\"Coat\": {\"alpha\": 0}} hides a material", t->of));
         if (!bytes_of(r, t->of, &b, &why)) return fail(r, why);
         file = file ? file + 1 : t->of;
         name = ask_say(r->m, "%.*s", (int)(strlen(file) - 4), file);
@@ -374,6 +382,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         AskWrong w = {0};
         if (!run_of(r, rel, &of) || !known(r, of, name, &a)) return false;
         for (size_t i = 0; i < of->figures.n; i++) if (recipe_is(of->figures.p[i].name, name)) return a_figure(r, t, of, rel, name, want, to, notes);
+        if (t->without.is) return fail(r, ask_say(r->m, "%s is no figure: `without` leaves off what a figure of a recipe has on", t->of));
         to->model = out;
         bool again = a && a->texture && recipe_is(a->name, name);
         Mesh own = {0};
@@ -779,7 +788,7 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
 
     double asked = s->asked, now = shoot_now(), made = now - asked;
     s->asked = now;
-    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf};
+    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf, .measure = r->t->measure};
     DrawOut d;
     if (!draw_ask(m, &kit, s->given.p, s->given.n, s->fx.p, s->fx.n, ask, lit ? &world : NULL, s->floor, &d, &why)) { fail(r, why); return NULL; }
     Doc *found = stuff_doc_get(d.report, "findings");
@@ -854,13 +863,16 @@ static bool ask_of(Reader *r, const Json *req, Doc *own, const char *named, cons
     DrawNames there = {0};
     const RRenderRecipe *is = NULL;
     for (size_t i = 0; r->recipe && i < r->recipe->renders.n; i++) PUSH(m, there, word(m, r->recipe->renders.p[i].name));
+    // A set is made of the recipe's things and not of one of its pictures, unless that is a set too.
+    const bool set_ = stuff_doc_get(own, "set") != NULL;
     bool of = stuff_doc_get(own, "of") != NULL, had = false;
     for (size_t i = 0; named && i < there.n; i++) had |= !strcmp(there.p[i], named);
     *pick = NULL;
     if (named && had) *pick = named;
-    else if (named && !of && there.n) {
+    else if (named && !of && !set_ && there.n) {
         const char *near = nearest(r, named, &there);
         return fail(r, near ? ask_say(m, "%s has no render %s; did you mean %s?", r->rel, quoted(r, named), quoted(r, near)) : ask_say(m, "%s has no render %s; it has %s", r->rel, quoted(r, named), listed(r, &there)));
+    } else if (set_) { for (size_t i = 0; !named && !of && i < there.n; i++) if (json_get(&r->recipe->renders.p[i].ask, "set")->kind != JSON_NULL) { if (*pick) return fail(r, ask_say(m, "name one with name: %s", listed(r, &there))); *pick = there.p[i]; }
     } else if (!named && !of && there.n == 1) *pick = there.p[0];
     else if (!named && !of && there.n > 1) return fail(r, ask_say(m, "name one with name: %s", listed(r, &there)));
     for (size_t i = 0; *pick && i < there.n && !is; i++) if (!strcmp(there.p[i], *pick)) is = &r->recipe->renders.p[i];
@@ -1059,7 +1071,7 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Set *set, N
         ThingAsk t = things->p[i].ask;
         Xf put = things->p[i].put;
         size_t at = 0;
-        while (at < read.n && !(!strcmp(read.p[at].of, t.of) && same_text(read.p[at].figure, t.figure) && read.p[at].cards.is == t.cards.is && (!t.cards.is || read.p[at].cards.on == t.cards.on))) at++;
+        while (at < read.n && !(!strcmp(read.p[at].of, t.of) && same_text(read.p[at].figure, t.figure) && same_worn(&read.p[at].without, &t.without) && read.p[at].cards.is == t.cards.is && (!t.cards.is || read.p[at].cards.on == t.cards.on))) at++;
         if (at == read.n && things->p[i].marks) {
             Dressed d = {.of = t.of};
             d.model = marks_of(m, things->p[i].marks, &d.mats);
@@ -1068,7 +1080,7 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Set *set, N
         } else if (at == read.n) {
             const size_t n = strlen(t.of);
             const FigWant want = wanted_of(r, ask, things, &t);
-            Dressed d = {.of = t.of, .figure = t.figure, .cards = t.cards};
+            Dressed d = {.of = t.of, .figure = t.figure, .cards = t.cards, .without = t.without};
             if (!model_of(r, &t, &want, &d, notes)) return false;
             const RRecipe *of = folder_figure(t.of) ? NULL : r->recipe;
             if (n > 5 && !strcmp(t.of + n - 5, ".star") && !run_of(r, t.of, &of)) return false;
@@ -1200,6 +1212,10 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     for (size_t i = 0; i < sizeof NOT / sizeof *NOT; i++) stuff_doc_take(own, NOT[i]);
     if (!folder_figure(r->rel) && !run_of(r, r->rel, &r->recipe)) return NULL;
     if (!ask_of(r, req, own, named, &pick, &said)) return NULL;
+    if (stuff_doc_get(said, "set") && stuff_doc_get(said, "set")->kind != JSON_NULL) {
+        if (!r->t->set) { fail(r, "a set of pictures is not made here"); return NULL; }
+        return r->t->set(m, r->t, r->rel, pick ? pick : named, said, json_get(req, "fresh")->kind == JSON_TRUE);
+    }
     // A place's own sky and its eye stand for what is not said.
     Vale vale = {0};
     if (!before(r, said, &vale)) return NULL;
@@ -1270,7 +1286,7 @@ static Doc *rendered(Mem *m, const AskTool *t, const Json *req, double asked, bo
         if (r->runs.p[i].keep) t->maker->over(r->runs.p[i].keep);
         if (r->runs.p[i].bodies) t->maker->dressed(r->runs.p[i].bodies);
     }
-    *again = !v && r->left.n;
+    *again = !v && r->left.n && !t->measure;
     if (v && r->left.n) {
         const char *clips = r->left.p[0];
         for (size_t i = 1; i < r->left.n; i++) clips = ask_say(m, "%s, %s", clips, r->left.p[i]);

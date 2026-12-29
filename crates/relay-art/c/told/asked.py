@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """asked.py: does what an agent reads (told/*.txt) name what the calls of a recipe take (call/*.c, make/cover.c, and what a picture is asked with:
-ask/, fx/, effect/)? names.sh runs it. Said, and an end of 1:
+ask/, fx/, effect/, sheet2d/)? names.sh runs it. Said, and an end of 1:
   untold: tree() `lean`      an option that stands in no topic beside its call. Tell it, or say in LEFT why not
   no such: tree(leen=)       a topic gives a call an option it has not, or a word followed by = that no call has
   no longer: ..              a line of LEFT or LATER that is not so any more: take it out (told only, no wrong end)
@@ -104,7 +104,7 @@ def calls():
                 if takes or free: out.setdefault((WHOSE[table], name), {"takes": takes, "usual": usual, "free": free, "at": path})
     # What a picture and an effect are asked with, read out of JSON.
     keys, more = {}, set()
-    for p in ("ask/read.c", "ask/mood.c", "fx/ask.c", "effect/read.c", "ask/effect.c"):
+    for p in ("ask/read.c", "ask/mood.c", "fx/ask.c", "effect/read.c", "ask/effect.c", "sheet2d/read.c"):
         if not os.path.exists(os.path.join(C, p)): continue
         f = File(p)
         for g, body in f.fns.items():

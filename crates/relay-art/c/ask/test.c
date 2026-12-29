@@ -9,6 +9,8 @@
 //   test soft 1      a cushion by itself, asked for quickly (render draft=True) before anything of its recipe was made
 //   test laid <n>    a model asked for quickly n times before and after it was made whole: painted small, and then over the pictures it has
 //   test looks <n>    what was once wrong to look at: gold brown in an icon's light, a fire's smoke pink
+//   test cut <n>      n heaps of boxes, rings and sheets, turned and mirrored, taken off above a height: nothing is higher than that, and what is
+//                     closed there is as large as what was cut through
 // The real card is asked for nothing here.
 // run: words 6000
 // run: files 1500
@@ -19,6 +21,7 @@
 // run: laid 2
 // run: soft 1
 // run: looks 1
+// run: cut 400
 // threads: calls 8
 // threads: card 1
 #include <dirent.h>
@@ -51,6 +54,7 @@ static const char *const ASKS[] = {
     "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"size\":16,\"samples\":1,\"light\":{\"preset\":\"night\",\"power\":2},\"lights\":[{\"ball\":[1,1,1],\"power\":20,\"color\":\"#ffeeaa\"}],\"mood\":\"crypt\",\"fog\":0.1}",
     "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"sheet\":{\"turns\":[0,90],\"cols\":2},\"size\":16,\"samples\":1}",
     "{\"path\":\"a.star\",\"of\":\"SM_Cup\",\"size\":16,\"sizes\":[8,32],\"samples\":1}",
+    "{\"path\":\"a.star\",\"of\":[{\"of\":\"SM_Block\",\"without\":[]}],\"cut\":{\"at\":0.2,\"color\":\"#101010\"},\"size\":16,\"samples\":1}",
     "{\"recipe\":\"a.star\",\"asset\":\"SM_Block\",\"size\":64,\"overlay\":\"parts\"}",
     "{\"recipe\":\"a.star\",\"asset\":\"T_Slab\",\"size\":64}",
     "{\"kind\":\"torch\",\"size\":128,\"frames\":2}",
@@ -573,10 +577,72 @@ static int looks(void) {
     printf("gold is gold and fire is orange\n");
     return 0;
 }
+/// A box of one thickness of wall, or of none where it is whole; `hole`: how much of it is hollow.
+static Mesh boxed(Mem *m, V3 half, float hole, bool open) {
+    V3s at = {0};
+    Tris tris = {0};
+    for (int k = 0; k < (hole > 0.f ? 2 : 1); k++) {
+        const uint32_t base = (uint32_t)at.n;
+        const float by = k ? hole : 1.f;
+        for (int i = 0; i < 8; i++) PUSH(m, at, v3((i & 1 ? 1.f : -1.f) * half.c[0] * by, (i & 2 ? 1.f : -1.f) * half.c[1] * by, (i & 4 ? 1.f : -1.f) * half.c[2] * by));
+        static const uint32_t SIDES[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (int i = open ? 4 : 0; i < (open ? 6 : 12); i++) PUSH(m, tris, k ? ((Tri){{base + SIDES[i][0], base + SIDES[i][2], base + SIDES[i][1]}}) : ((Tri){{base + SIDES[i][0], base + SIDES[i][1], base + SIDES[i][2]}}));
+    }
+    Mesh o = mesh_of_tris(m, at, tris);
+    Data uv = {.kind = OF_V2}, mat = {.kind = OF_U32};
+    uv.v2 = (V2s){0};
+    mat.u32 = (Ids){0};
+    for (size_t i = 0; i < o.corners.n; i++) PUSH(m, uv.v2, ((V2){{AT(o.at, o.corners.p[i]).c[0], AT(o.at, o.corners.p[i]).c[1]}}));
+    for (size_t i = 0; i < faces_of(&o); i++) PUSH(m, mat.u32, 0);
+    if (!mesh_set(m, &o, "uv", BY_CORNER, &uv) || !mesh_set(m, &o, "mat", BY_FACE, &mat)) SAY("no layers\n");
+    return o;
+}
+static float share_of(uint32_t *s) { return (float)(next(s) % 4096) / 4096.f; }
+static int cut(int n) {
+    uint32_t s = 21;
+    size_t closed = 0;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        const V3 half = v3(.1f + share_of(&s), .1f + share_of(&s), .1f + share_of(&s));
+        const bool open = i % 7 == 6 && i % 3 != 1, mirrored = i % 5 == 4;
+        const float hole = i % 3 == 1 ? .2f + .7f * share_of(&s) : 0.f, z = (share_of(&s) * 2.6f - 1.3f) * half.c[2];
+        const Mesh is = boxed(&m, half, hole, open);
+        Xf xf = xf_at(wide(v3(share_of(&s) * 9.f, share_of(&s) * 9.f, 0.f)), wide(v3(0.f, 0.f, share_of(&s) * 360.f)));
+        if (mirrored) for (int k = 0; k < 3; k++) xf.m[k][0] = -xf.m[k][0];
+        Things all = {0};
+        PUSH(&m, all, ((Thing){.mesh = &is, .xf = xf, .seen = true, .subject = true}));
+        const Things out = draw_cut(&m, &all, z, v3(0.f, 0.f, 0.f));
+        double top = 0.;
+        for (size_t k = 0; k < out.n; k++) {
+            const Mesh *a = out.p[k].mesh;
+            const bool cap = out.p[k].mats.n > 0;
+            for (size_t f = 0; f < faces_of(a); f++) {
+                V3 p[3];
+                for (uint32_t q = 0; q < 3; q++) {
+                    const V3 at = AT(a->at, AT(a->corners, f * 3 + q));
+                    p[q] = xf_point(&out.p[k].xf, at);
+                    if (p[q].c[2] > z + 1e-4f) SAY("%d: something is left above the cut\n", i);
+                    const Layer *uv = cap ? NULL : mesh_layer(a, "uv");
+                    if (uv && (fabsf(AT(uv->data.v2, f * 3 + q).c[0] - at.c[0]) > 1e-4f || fabsf(AT(uv->data.v2, f * 3 + q).c[1] - at.c[1]) > 1e-4f)) SAY("%d: a picture lies elsewhere on what is cut\n", i);
+                }
+                const V3 way = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+                if (cap) top += (double)way.c[2] / 2.;
+            }
+        }
+        const bool through = fabsf(z) < half.c[2] - 1e-3f, in = through && fabsf(z) < half.c[2] * hole;
+        const double want = open || !through ? 0. : 4. * (double)half.c[0] * (double)half.c[1] * (in ? 1. - (double)hole * (double)hole : 1.);
+        if (fabs(fabsf(z) / half.c[2] - hole) > 1e-3 && fabs(top - want) > 1e-3 * (1. + want)) SAY("%d: %.5f m2 are closed where %.5f are cut through\n", i, top, want);
+        closed += top > 0.;
+        mem_close(&m);
+    }
+    printf("%zu of %d cut and closed\n", closed, n);
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
 }
