@@ -37,6 +37,7 @@ static CallKit parts_of(Star *s, RGrownKind what, const char *const *names) {
     for (uint8_t i = 0; names[i]; i++) ADD(k.parts, (CallPart){recipe_words(names[i]), grown_of(s, &what, i)});
     return k;
 }
+RShape call_grown(Star *s, const RGrownKind *what, uint32_t part, uint32_t level) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_GROWN, .grown = {.what = *what, .part = (uint8_t)part, .level = (uint8_t)level}})}); }
 static Val kit(Star *s, RGrownKind what, const char *const *names) { return BAD ? WRONG_ : call_kit(s, parts_of(s, what, names)); }
 static Val one(Star *s, RGrownKind what) { return BAD ? WRONG_ : call_solid(s, grown_of(s, &what, 0)); }
 void call_lot(Star *s, CallLots *all, Text name, RShape shape) {

@@ -12,6 +12,7 @@
 //   test torn <n>        where one sees into a thing is the first place of its faults view
 //   test own <n>         the surface under each pixel written out by n threads, a paint made on it taken in, seen when it is changed, refused on another shape
 //   test photo 1         a clay without pictures looked at on its photograph, whole and close up
+//   test states 1        a thing in its states: what may stay on the whole one may stay on them; the manifest and a scene for Godot name them
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test marks <n>       marks on a wall handed to both engines three times, painted on n threads, from the disk and on one: the same files, soft-edged each time
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
@@ -31,6 +32,7 @@
 // run: ends 6
 // run: sweep 60
 // run: spoilt 1
+// run: states 1
 // run: tiles 4
 // run: marks 3
 // run: small 2
@@ -1179,6 +1181,35 @@ static void on_photo(void) {
     mem_close(&m);
     puts("clay on its photograph, whole and close up");
 }
+/// A thing in its states, exported: what may stay on the whole one may stay on them, and the manifest and a scene for Godot name them in order.
+static void states(void) {
+    static const char IS[] = "a = Asset(\"SM_Post\")\na.box((.1, .1, 1), at=(0, 0, .5), mat=\"Oak\").box((.4, .1, .1), at=(0, 0, 1.05), mat=\"Oak\")\na.done(collide=\"mesh\")\na.stages(\"damage\", rubble=0)\na.stages(\"season\")\n";
+    static const char RULE[] = "[[class]]\nname = \"few\"\nmatch = [\"SM_Post*\"]\nbudget = 1\n", WHY[] = ",\"accept\":[{\"check\":\"budget\",\"of\":\"SM_Post\",\"why\":\"it stands by itself in the middle of the yard\"}]";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    put(fmt3(&m, root, "states.star"), IS, sizeof IS - 1);
+    put(fmt3(&m, root, "art.toml"), RULE, sizeof RULE - 1);
+    for (int k = 0; k < 3; k++) {
+        JsonWrong w;
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"states.star\",\"dir\":\"out%d\"%s%s,\"root\":\"%s\"}", k, k == 2 ? ",\"engine\":\"godot\"" : "", k ? WHY : "", root)), &w), -1);
+        if (!good(a) || jot_yes(jot_get(a, "ok")) != !!k) SAY("states %d: %.*s\n", k, TREE_T(jot_text(&m, a, false)));
+        if (!k) continue;
+        Bytes b = {0};
+        Wrong no;
+        if (!file_load(&m, fmt3(&m, root, jot_fmt(&m, "out%d/manifest.json", k)), 1 << 24, &b, &no)) SAY("%s\n", no.why);
+        const Tree *l = jot_get(jot_read(&m, (Text){(const char *)b.p, b.n}, &w), "stages");
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, l, false)));
+        if (l->kind != JSON_LIST || l->n != 2 || !strstr(said, "[\"SM_Post\",\"SM_Post_Hurt\",\"SM_Post_Broken\",\"SM_Post_Ruined\"]") || !strstr(said, "[\"SM_Post\",\"SM_Post_Autumn\",\"SM_Post_Snow\"]")) SAY("states in the manifest: %s\n", said);
+        if (!strstr(said, "SM_Post_damage.tscn") != (k == 1) || file_load(&m, fmt3(&m, root, jot_fmt(&m, "out%d/SM_Post_damage.tscn", k)), 1 << 20, &b, &no) != (k == 2)) SAY("states %d: a scene where there is no Godot, or none for it: %s\n", k, said);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("states: exported with their whole one, and told in order");
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -1358,6 +1389,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "daemon")) daemon_(atoi(argv[2]));
     else if (!strcmp(argv[1], "falls")) falls(atoi(argv[2]), false);
     else if (!strcmp(argv[1], "ends")) falls(atoi(argv[2]), true);
+    else if (!strcmp(argv[1], "states")) states();
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));

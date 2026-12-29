@@ -8,7 +8,7 @@
 static const char *word(Mem *m, const Tree *t, const char *or) { Text w; return jot_word(t, &w) ? jot_word_of(m, w) : or; }
 
 void flaw_in(Mem *m, const char *name, const char *clip, const Tree *found, Flaws *out) {
-    for (size_t i = 0; found->kind == JSON_LIST && i < found->n; i++) if (jot_is(jot_get(found->p[i].is, "severity"), "error")) PUSH(m, *out, (Flaw){name, clip, found->p[i].is});
+    for (size_t i = 0; found->kind == JSON_LIST && i < found->n; i++) if (jot_is(jot_get(found->p[i].is, "severity"), "error")) PUSH(m, *out, (Flaw){name, clip, found->p[i].is, NULL});
 }
 static unsigned seen(const Flaw *f) { Text t; return check_seen(jot_word(jot_get(f->found, "check"), &t) ? t : jot_t("")); }
 /// What a viewer sees first; what is alike stays in its order.
@@ -25,7 +25,8 @@ static bool same(Text a, const char *b) { return a.n == strlen(b) && (!a.n || !s
 static bool lettered(Text t, size_t at, size_t k) { return at < t.n && star_plain_name((Text){t.p + at, k}, ""); }
 /// Whether `of` means this one: the model, the clip, or a word its message names (a material, a bone).
 static bool is(Mem *m, const Flaw *f, const char *of) {
-    if (same(jot_t(f->name), of) || (f->clip && same(jot_t(f->clip), of)) || same(jot_t(place_of(m, f)), of)) return true;
+    // What may stay on the whole one may stay on its states.
+    if (same(jot_t(f->name), of) || (f->whole && same(jot_t(f->whole), of)) || (f->clip && same(jot_t(f->clip), of)) || same(jot_t(place_of(m, f)), of)) return true;
     char *slashed = (char *)(uintptr_t)jot_word_of(m, jot_t(place_of(m, f)));
     for (char *p = slashed; *p; p++) if (*p == ' ') *p = '/';
     if (same(jot_t(slashed), of)) return true;

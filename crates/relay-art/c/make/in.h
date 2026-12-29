@@ -143,6 +143,12 @@ void make_fine_keep(Shelf *s, const ShelfKey *key, const Mesh *of);
 
 double make_now(void);                   // seconds since something (room.c)
 
+// ---- staged.c
+/// What an asset is laid out and painted as: a state that wears the whole one's pictures, by that one's name.
+Text make_dressed_as(const RAssetRecipe *a);
+/// The state `a` says it is, made of the `whole` one finished; `mats` gets what its breaks show.
+Why make_staged(Mem *m, const RAssetRecipe *a, const Mesh *whole, Words *mats, unsigned threads, double *sharp, Mesh *out);
+
 // ---- asset.c
 /// One as it was built, for what hangs on a figure or is let go. All of `m`.
 typedef struct { Mesh mesh; Words mats; V3 at; } MakePiece;

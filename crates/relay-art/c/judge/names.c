@@ -65,7 +65,7 @@ RFigureRecipe judge_without(Mem *m, const RFigureRecipe *r, const Words *files, 
     *out = (JudgeNames){0};
     o.stuffs = (RStuffs){0};
     // What is in a file has its own.
-    if (r->base || r->sim) return o;
+    if (r->base || r->sim || r->stage) return o;
     own(m, &o);
     // Mail ends in rings by its name, so that is settled while it has one.
     for (size_t i = 0; i < o.clothes.n; i++) o.clothes.p[i].rings = (RBoolOpt){true, over_mail(&o.clothes.p[i], r->plates.n)};

@@ -520,3 +520,15 @@ n.serpent("viper").texture(tex.body(n, coat="tartan")) # body() `coat` is adder,
 k.serpent("dance") # clip.serpent() `act` is slide, idle, coil, strike, rear, dead, crawl, rise
 k.serpent("slide", row="arm") # clip.serpent() `row`: SK_K has no bones "arm_01", "arm_02" ..
 k.serpent("slide", path=[(0, 0, 0)]) # clip.serpent() `path` goes through two points or more
+# one thing in several states
+a.stages("damage") # SM_A is not done() yet: stages are made of a finished asset, a.done() first
+a.box((1, 1, 1), mat="Oak").done().stages("melted") # stages() `kind` is one of
+a.box((1, 1, 1), mat="Oak").done().stages("open") # stages("open") needs what= : the material of the part that opens
+a.box((1, 1, 1), mat="Oak").done().stages("open", what="Oak") # stages("open") needs turn= degrees about axis= at at=, or slide=(x, y, z)
+a.box((1, 1, 1), mat="Oak").done().stages("open", what="Oak", turn=90) # stages("open", turn=) needs at=: where its hinge is
+a.box((1, 1, 1), mat="Oak").done().stages("open", what="Lid", turn=90) # no part of SM_A is of "Lid"
+a.box((1, 1, 1), mat="Oak").done().stages("fill") # stages("fill") needs what= : the material of what is in it
+a.box((1, 1, 1), mat="Oak").done().stages("season", clip=True) # stages("season") has no clip: nothing in it moves; its states are swapped
+a.box((1, 1, 1), mat="Oak").done().stages("build", steps=10) # stages() `steps` is at most 9
+a.box((1, 1, 1), mat="Oak").done().stages()["Hurt"].stages("fire") # SM_A_Hurt is a stage itself: ask the whole one
+[a.box((1, 1, 1), mat="Oak").done().stages("damage"), a.stages("damage")] # there is an asset named "SM_A_Hurt" already

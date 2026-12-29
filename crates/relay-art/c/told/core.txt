@@ -12,6 +12,7 @@ What do you make? The topics for it, art_spec("<topic>"), with their tokens; eac
   A character you have (bought, Mixamo, MetaHuman, VRM, a scan with no bones), our clothes and clips on it, its on ours: bought 700
   Moving: clips 2200, acting 1800 (grips, fights, faces, walks), moving 1100 (slopes, stairs, water), physics 1100 (falls, breaking, ragdolls)
   Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, places 1000 (forests), covers 800 (moss, snow, grass), decals 700 (marks on it all: blood, dirt, cracks, posters, road lines), water 700, sky 400, far 600 (cheap trees, houses, crowds for a distance)
+  Whole and broken, half built, burnt, overgrown, snowed on, open and shut, full and empty: stages 700
   Surface: textures 2900, materials 900
   Pictures of it: render 2000, sets 700 (icons, sprites, tiles, pixel art, maps), atmosphere 1000, effects 1300, show 500
   Rules and cost: checks 600, layout 200, perf 200, small 800 (light files for phones and the web)

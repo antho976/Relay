@@ -2,6 +2,7 @@
 // (`assets_of`, `simulated` and the hung of `figure_of`), and the paint that comes with an asset (`put_on` of src/physics/bake.rs).
 #include "dress/harness.h"
 #include "physics/physics.h"
+#include "stages/clip.h"
 #include "fig/body.h"
 #include "fig/say.h"
 
@@ -89,6 +90,11 @@ bool fig_hung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigM
 bool fig_let_go(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why) {
     struct FigHangs h = {.m = m, .n = n, .maps = maps}; const PhShop shop = shop_of(&h); PhWrong w = {0};
     *at = r->span;
+    if (r->stage) {
+        const PhAsset *a = shop.built(shop.of, fig_word(m, r->stage->of));
+        if (!a) { if (!h.why) h.why = "the asset its stages are of is not there"; if (!h.at.line) h.at = r->span; return told(&h, &w, false, at, why); }
+        return told(&h, &w, stages_figure(m, fig_word(m, r->name), r->stage, a, &shop, n->threads, f, &w), at, why);
+    }
     return told(&h, &w, phys_figure(m, r->name, r->span, r->sim, &shop, n->threads, f, &w), at, why);
 }
 bool fig_fallen(Mem *m, const Figure *f, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why) {

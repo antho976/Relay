@@ -67,6 +67,7 @@ typedef struct {
     bool (*ready)(Star *s, Text kind, RStuff *out);                 // tex/stuff.rs `Stuff::like`. False: there is none
     void (*cover)(Star *s, Text name, Text like, RSpan span);       // star_cover.rs `plain`
     void (*covered)(Star *s);                                       // `unlaid` and `snow`
+    bool (*sounds)(Text name, D3 *out);                             // the colour a material has by its name alone; false: it says none
     void (*vehicles)(Star *s);                                      // vehicle/coat.rs `settle` of the store's recipe and stuffs
     void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`

@@ -493,6 +493,7 @@ MANY(RFields, RField)
 MAY(RStandMay, RStand)
 
 // One asset: what `Asset(name)` collected until `done()`.
+MAY(RStageMay, RStage)
 STRUCT(RAssetRecipe, "AssetRecipe",
     F(Text, name, 0)
     F(RParts, parts, 0)
@@ -502,6 +503,7 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     F(RTextureMay, texture, ANY)
     // What `material()` says of those it is made of.
     F(RStuffs, stuffs, ANY)
+    F(RStageMay, stage, ANY)
     // Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
     F(bool, scenic, OUT)
     // It is made of nothing itself, and stands for others far away.
@@ -587,6 +589,8 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(RSimMay, sim, ANY)
     // Chains and ropes and what hangs on them (`chain()`).
     F(RHungs, hung, OUT)
+    // How an asset of the recipe goes from state to state (`a.stages(clip=True)`): a bone for each piece.
+    F(RStageMay, stage, ANY)
     F(RStuffs, stuffs, ANY)
     // What its eyes are made of, when they have bones of their own (`eyes()`).
     F(RTextOpt, eyes, ANY)
@@ -2101,6 +2105,27 @@ FIELDS(RActScene,
     F(RTextShapes, things, 0)
     F(RRealOpt, floor, 0))
 BOX(RWalkBox, RWalk)
+// `a.stages()`: which state of which whole thing this one is.
+STRUCT(RStage, "Stage",
+    // The whole one, by whose name it is laid out and painted when it wears the same pictures.
+    F(Text, of, 0)
+    F(Text, kind, 0)
+    F(Text, word, 0)
+    F(uint32_t, step, 0)
+    F(uint32_t, steps, 0)
+    F(uint32_t, seed, 0)
+    F(double, much, 0)
+    F(double, rubble, 0)
+    // Of each part of the whole one what it is made of.
+    F(RTexts, mats, 0)
+    // The materials of what opens, or of what is in it.
+    F(RTexts, what, ANY)
+    F(RD3Opt, at, ANY)
+    F(D3, axis, 0)
+    F(double, turn, 0)
+    F(D3, slide, 0)
+    // What a break shows, by the material of the part it goes through.
+    F(RTextTexts, inner, ANY))
 FIELDS(RActUse,
     F(RTextOpt, path, 0)
     F(RTextOpt, clip, 0)
