@@ -28,7 +28,7 @@ static const char *usual_coat(Text name, const FishKind *k) {
     return k->coat;
 }
 /// What of a fish a call asks for. False: told.
-static bool asked(Bound *b, const char *call, uint32_t tris, uint32_t least_, RFish *out) {
+static bool fish_said(Bound *b, const char *call, uint32_t tris, uint32_t least_, RFish *out) {
     Star *s = b->s; const Text name = text(b, "kind", "");
     if (BAD) return false;
     const FishKind *k = kind_of(s, call, name);
@@ -55,13 +55,13 @@ static bool asked(Bound *b, const char *call, uint32_t tris, uint32_t least_, RF
     out->seed = count(b, "seed", 1, 0);
     return !BAD;
 }
-static RShape piece(Star *s, const RFish *r, uint32_t which, const RShoal *shoal) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_FISH, .fish = {.fish = *r, .piece = which, .shoal = shoal ? NEW(RShoal, *shoal) : NULL}})}); }
+static RShape fish_piece(Star *s, const RFish *r, uint32_t which, const RShoal *shoal) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_FISH, .fish = {.fish = *r, .piece = which, .shoal = shoal ? NEW(RShoal, *shoal) : NULL}})}); }
 /// What a name is that goes with `m` when that is closed.
 static Text kept(Star *s, const char *name) { return recipe_words(call_say(s, "%s", name)); }
 
 void call_fish(RFigureRecipe *f, Bound *b, RSpan at) {
     Star *s = b->s; RFish r = {0};
-    if (!asked(b, "fish() has no kind", 0, 4000, &r)) return;
+    if (!fish_said(b, "fish() has no kind", 0, 4000, &r)) return;
     const uint32_t size = count(b, "size", 0, 0); const FishKind *k = fish_kind(r.kind);
     if (has(b, "size") && size != 256 && size != 512 && size != 1024 && size != 2048 && size != 4096) star_fail(s, "%s is 256, 512, 1024, 2048 or 4096, not %i", call_what(b, "size"), (int64_t)size);
     if (BAD || !k) return;
@@ -76,7 +76,7 @@ void call_fish(RFigureRecipe *f, Bound *b, RSpan at) {
     for (uint32_t i = 0; i < FISH_STUFFS; i++) {
         if (!fish_has(k, (FishStuff)i)) continue;
         RWorn w = {.bone = {true, T("auto")}};
-        w.part = (RPart){.shape = piece(s, &r, i, NULL), .mat = recipe_words(fish_stuff_name(k, (FishStuff)i)), .xf = xf_scale(d3(1., 1., 1.)), .uv = UV_BOX, .uvscale = 1., .span = at};
+        w.part = (RPart){.shape = fish_piece(s, &r, i, NULL), .mat = recipe_words(fish_stuff_name(k, (FishStuff)i)), .xf = xf_scale(d3(1., 1., 1.)), .uv = UV_BOX, .uvscale = 1., .span = at};
         ADD(f->parts, w);
     }
     mem_close(m);
@@ -119,24 +119,24 @@ bool call_fish_act(RFigureRecipe *f, size_t clip, Bound *b, Val self) {
 }
 
 /// All of one, or of a shoal, each stuff by its name.
-static Val kit(Star *s, const RFish *r, const RShoal *shoal) {
+static Val fish_whole(Star *s, const RFish *r, const RShoal *shoal) {
     CallKit k = {0}; const FishKind *is = fish_kind(r->kind);
-    if (shoal) { ADD(k.parts, ((CallPart){T("Shoal"), piece(s, r, 0, shoal)})); return call_kit(s, k); }
-    for (uint32_t i = 0; i < FISH_STUFFS && is; i++) if (fish_has(is, (FishStuff)i)) ADD(k.parts, ((CallPart){recipe_words(fish_stuff_name(is, (FishStuff)i)), piece(s, r, i, NULL)}));
+    if (shoal) { ADD(k.parts, ((CallPart){T("Shoal"), fish_piece(s, r, 0, shoal)})); return call_kit(s, k); }
+    for (uint32_t i = 0; i < FISH_STUFFS && is; i++) if (fish_has(is, (FishStuff)i)) ADD(k.parts, ((CallPart){recipe_words(fish_stuff_name(is, (FishStuff)i)), fish_piece(s, r, i, NULL)}));
     return call_kit(s, k);
 }
-CALL(do_fish) {
+CALL(fish_kit) {
     UNUSED_; BOUND(b); RFish r = {0};
     static const char *const ONE[] = {"kind", "coat", "length", "bulk", "head", "fins", "tail", "tris", "seed"};
-    if (!star_bind(s, &b, "world.fish", ONE, COUNT(ONE), 1, a[0], a[1]) || !asked(&b, "world.fish() has no kind", 0, 4000, &r)) return WRONG_;
-    return kit(s, &r, NULL);
+    if (!star_bind(s, &b, "world.fish", ONE, COUNT(ONE), 1, a[0], a[1]) || !fish_said(&b, "world.fish() has no kind", 0, 4000, &r)) return WRONG_;
+    return fish_whole(s, &r, NULL);
 }
-CALL(do_shoal) {
+CALL(shoal_kit) {
     UNUSED_; BOUND(b); RFish r = {0}; static const char *const FORMS[] = {"school", "ball", "ring"};
-    if (!star_bind(s, &b, "world.shoal", SHOAL, COUNT(SHOAL), 1, a[0], a[1]) || !asked(&b, "world.shoal() has no kind", 260, 60, &r)) return WRONG_;
+    if (!star_bind(s, &b, "world.shoal", SHOAL, COUNT(SHOAL), 1, a[0], a[1]) || !fish_said(&b, "world.shoal() has no kind", 260, 60, &r)) return WRONG_;
     const FishKind *k = fish_kind(r.kind); const Text form = text(&b, "form", "school"); RShoal o = {.many = count(&b, "many", 200, 1), .seed = r.seed};
     if (BAD || !call_word(s, form, FORMS, COUNT(FORMS), "world.shoal() `form`")) return WRONG_;
-    if (k && k->build != FISH_FINNED && k->build != FISH_DISC) STOP("world.shoal() is of what swims with its tail or its wings, not of a %s", k->name);
+    if (k && k->build != FISH_FINNED && k->build != FISH_DISC) STOP("world.shoal() is of what swims with its tail or its wings, which the %s does not", k->name);
     o.form = recipe_is(form, "ball") ? SHOAL_FORM_BALL : recipe_is(form, "ring") ? SHOAL_FORM_RING : SHOAL_FORM_SCHOOL;
     if (o.many > 4000) STOP("%s is 4000 at most in one mesh: put several beside each other", call_what(&b, "many"));
     if (has(&b, "tris") && (double)o.many * r.tris > 1.5e6) STOP("world.shoal(): %i fish of %i triangles are more than 1500000: fewer, or tris=", (int64_t)o.many, (int64_t)r.tris);
@@ -146,9 +146,9 @@ CALL(do_shoal) {
     const double each = o.form == SHOAL_FORM_SCHOOL ? 1.15 : 0.80; o.radius = forged_within(&b, "radius", most(r.long_ * each * cbrt((double)o.many) * 0.62, r.long_), r.long_, r.long_ * 400.);
     o.vary = forged_within(&b, "vary", 0.5, 0., 1.);
     o.speed = forged_within(&b, "speed", 0., 0., 40. * r.long_);
-    return BAD ? WRONG_ : kit(s, &r, &o);
+    return BAD ? WRONG_ : fish_whole(s, &r, &o);
 }
-const Native call_FISHES[2] = {TAKES("fish", do_fish), TAKES("shoal", do_shoal)};
+const Native call_FISHES[2] = {TAKES("fish", fish_kit), TAKES("shoal", shoal_kit)};
 const size_t call_N_FISHES = COUNT(call_FISHES);
 
 bool call_fish_mat(Star *s, const RPart *p, RMat *paint, RStuff *stuff, bool *apart) {

@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 C = os.path.dirname(HERE)
 # Where a list of calls belongs: how a recipe writes them; a_..: of a value, whatever that is called there.
 WHOSE = {"call_SOLIDS": "solid", "call_MODELS": "solid", "call_PATHS": "path", "call_TEXS": "tex", "call_BODIES": "tex", "call_SUITS": "tex", "call_WORLDS": "world", "call_PLACES": "world",
-    "call_ROOMS": "room", "call_FORGES": "forge", "call_FORGED": "forge", "forged_ARMS": "forge", "forged_GUNS": "forge", "call_ROBOTS": "forge", "call_CARRIED": "forge", "call_CLOTHS": "cloth", "call_SEWS": "cloth",
+    "call_ROOMS": "room", "call_FORGES": "forge", "call_FORGED": "forge", "forged_ARMS": "forge", "forged_GUNS": "forge", "call_ROBOTS": "forge", "call_FISHES": "world", "call_CARRIED": "forge", "call_CLOTHS": "cloth", "call_SEWS": "cloth",
     "call_PHYSICS": "physics", "call_ALONES": "", "call_START_FIGURE": "", "call_ASSETS": "a", "ON_FIGURE": "f", "ON_PLACE": "p", "call_ON_SOLID": "a_solid", "ON_CLIP": "a_clip", "ON_SIM": "a_sim", "ON_FIELD": "a_field",
     "ON_MAT": "a_material", "ON_KIT": "a_kit", "ON_PIECE": "a_piece", "ON_SET": "a_set", "ON_XF": "an_xf", "ON_RNG": "an_rng"}
 SPACES = {"solid", "path", "tex", "world", "room", "forge", "cloth", "physics", "vec", "math", "json"}

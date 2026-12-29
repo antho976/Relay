@@ -42,10 +42,11 @@ static void armed(const Arms *a, size_t i) {
     part_tube(f, FISH_SKIN, &l, part_many(f, 12.f, 6), v3(0.f, 0.f, 1.f), 0.94f, arm_is, NULL);
     // Two rows of suckers in step with one another, smaller to its tip.
     float t = 0.045f; int side = 0;
-    if (!f->plain && f->fine > 0.3f) while (t < 0.93f) {
+    const float upto = f->fine < 0.5f ? 0.60f : 0.93f, apart = f->fine < 0.4f ? 3.f : f->fine < 0.5f ? 2.f : f->fine < 0.8f ? 1.5f : 1.f;
+    if (!f->plain && f->fine > 0.3f) while (t < upto) {
         const float r = arm_thick(f, t), big = r * 0.36f; const V3 p = arm_place(f, i, t), d = unit(sub(arm_place(f, i, t + 0.01f), arm_place(f, i, t - 0.01f))), x = unit(cross(d, v3(0.f, 0.f, 1.f))), out = mul(x, side ? 0.44f : -0.44f), down = unit(add(v3(0.f, 0.f, -1.f), out)); const Hang on = arm_hang(a, i, t);
         sucker(f, add(p, mul(down, r * 0.965f)), down, d, big, t, &on);
-        t += big * 1.32f / (ARM * (float)f->r->tail) * (f->fine < 0.8f ? 1.5f : 1.f); side = !side;
+        t += big * 1.32f / (ARM * (float)f->r->tail) * apart; side = !side;
     }
 }
 /// The skin between two arms, as far out as a fifth of them.
@@ -90,7 +91,7 @@ static void sacked(Fish *f, const size_t bones[4], const float starts[4]) {
 }
 static Told pipe_is(const void *of, float along, float round_) { (void)of; return (Told){{[SEA_ALONG] = 0.4f, [SEA_ROUND] = 0.4f + 0.2f * round_, [SEA_OUT] = 0.f, [SEA_LIP] = along > 0.86f ? 0.5f : 0.f}}; }
 static Told beak_is(const void *of, float along, float round_) { (void)of; (void)round_; return (Told){{[SEA_OUT] = along}}; }
-void body_armed(Fish *f) {
+void sea_armed(Fish *f) {
     Mem *m = f->m; Arms a = {.f = f}; const float big = (float)f->r->head;
     f->at = 0.f;
     part_bone(f, "root", NULL, v3(0.f, 0.f, 0.f));
@@ -139,7 +140,7 @@ static V3 bell_place(const Fish *f, float u, float a, bool inner) {
 }
 static Told thread_is(const void *of, float along, float round_) { (void)of; (void)round_; return (Told){{[SEA_ALONG] = 1.f, [SEA_ROUND] = 0.2f, [SEA_OUT] = along, [SEA_RAY] = 0.5f}}; }
 static Told organ_is(const void *of, float along, float round_) { (void)of; return (Told){{[SEA_ALONG] = along, [SEA_ROUND] = round_, [SEA_OUT] = 0.3f}}; }
-void body_bell(Fish *f) {
+void sea_bell(Fish *f) {
     Mem *m = f->m; Bell b = {.f = f}; const float fall = 0.56f * (float)f->r->tail, frill = 0.42f * (float)f->r->fins;
     f->at = 0.f;
     part_bone(f, "root", NULL, v3(0.f, 0.f, 0.f));

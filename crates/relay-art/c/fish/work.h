@@ -41,12 +41,12 @@ void part_eye(Fish *f, V3 at, V3 way, float r, float most_, const Hang *on);
 /// The lids and the mound that such an eye stands in, on a flat side; `into`: the way into the body, as long as the mound is steep.
 void part_dome(Fish *f, V3 at, V3 way, float r, V3 into, const Hang *on, Told told);
 
-FishNode body_section(const Fish *f, float t);                                       // with this one's sliders
-V3 body_skin(const Fish *f, float t, float degrees, V3 *out);                        // a place on it, `degrees` up from its side, and the way out there
-Hang body_held(const Fish *f, float t);                                              // by the bones of its back
-size_t body_other(const Fish *f, size_t j);                                           // of a bone on the left the one on the right
-Hang body_mirrored(const Fish *f, Hang h);
-void body_finned(Fish *f), body_disc(Fish *f), body_armed(Fish *f), body_bell(Fish *f);
-const FishBuilt *body_plain(Mem *m, const RFish *r);                                 // one of a shoal
+FishNode sea_section(const Fish *f, float t);                                       // with this one's sliders
+V3 sea_skin(const Fish *f, float t, float degrees, V3 *out);                        // a place on it, `degrees` up from its side, and the way out there
+Hang sea_held(const Fish *f, float t);                                              // by the bones of its back
+size_t sea_other(const Fish *f, size_t j);                                           // of a bone on the left the one on the right
+Hang sea_mirrored(const Fish *f, Hang h);
+void sea_finned(Fish *f), sea_disc(Fish *f), sea_armed(Fish *f), sea_bell(Fish *f);
+const FishBuilt *sea_plain(Mem *m, const RFish *r);                                 // one of a shoal
 float moves_beats(const FishKind *k, float size, bool crawl);                        // how often a second it swings when it takes its time
-RLayers coat_plain(Mem *m, const RFish *r);                                          // the paint of one of a shoal, all in one
+RLayers wet_plain(Mem *m, const RFish *r);                                          // the paint of one of a shoal, all in one

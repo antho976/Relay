@@ -22,7 +22,7 @@ static float between(const Fish *f, float t, int c) {
     return N_(i, c) * (2.f * s3 - 3.f * s2 + 1.f) + slope[0] * w * (s3 - 2.f * s2 + s) + N_(i + 1, c) * (3.f * s2 - 2.f * s3) + slope[1] * w * (s3 - s2);
 #undef N_
 }
-FishNode body_section(const Fish *f, float t) {
+FishNode sea_section(const Fish *f, float t) {
     const float bulk = 1.f + ((float)f->r->bulk - 1.f) * ease_(0.f, 0.12f, t) * ease_(1.02f, 0.80f, t), head = 1.f + ((float)f->r->head - 1.f) * ease_(f->k->neck + 0.12f, f->k->neck - 0.02f, t), k = bulk * head;
     return (FishNode){t, between(f, t, 1), between(f, t, 2) * k, between(f, t, 3) * k, between(f, t, 4) * k, between(f, t, 5)};
 }
@@ -34,8 +34,8 @@ static V3 on_section(const FishNode *s, float a) {
 }
 /// Before the snout's first section it is shut round: t under 0 is that far on, of a round end as deep as its first section is wide.
 static V3 surface(const Fish *f, float t, float a) {
-    if (t >= 0.f) { const FishNode s = body_section(f, t); return on_section(&s, a); }
-    const FishNode s = body_section(f, 0.f);
+    if (t >= 0.f) { const FishNode s = sea_section(f, t); return on_section(&s, a); }
+    const FishNode s = sea_section(f, 0.f);
     const float deep = 0.75f * (s.up + s.low) * 0.5f, x = leastf(-t, 1.f) * FPI * 0.5f;
     V3 p = on_section(&s, a);
     return v3(X(p) * cosf(x), -deep * sinf(x), s.z + (Z(p) - s.z) * cosf(x));
@@ -45,7 +45,7 @@ static V3 way_out(const Fish *f, float t, float a) {
     V3 along = sub(surface(f, t + dt, a), surface(f, t < 0.f ? t : t - leastf(dt, t), a)), round_ = sub(surface(f, t, a + da), surface(f, t, a - da)), n = unit(cross(along, round_));
     return len(n) > 0.5f ? n : v3(0.f, -1.f, 0.f);
 }
-V3 body_skin(const Fish *f, float t, float degrees, V3 *out) { const float a = to_radians(90.f + degrees); if (out) *out = way_out(f, t, a); return surface(f, t, a); }
+V3 sea_skin(const Fish *f, float t, float degrees, V3 *out) { const float a = to_radians(90.f + degrees); if (out) *out = way_out(f, t, a); return surface(f, t, a); }
 /// Round from the belly to where a section is so high, on its left.
 static float angle_at(const FishNode *s, float z) {
     const float d = z - s->z, c = d < 0.f ? powf(leastf(-d / mostf(s->low, 1e-6f), 1.f), s->e * 0.5f) : -powf(leastf(d / mostf(s->up, 1e-6f), 1.f), s->e * 0.5f);
@@ -69,22 +69,22 @@ static size_t back_of(const Fish *f, size_t bones[20], float starts[20]) {
     }
     return n;
 }
-Hang body_held(const Fish *f, float t) {
+Hang sea_held(const Fish *f, float t) {
     size_t bones[20]; float starts[20]; const size_t n = back_of(f, bones, starts);
     return part_chain(bones, starts, n, t);
 }
 static void boned(Fish *f) {
     const FishKind *k = f->k; Mem *m = f->m;
     part_bone(f, "root", NULL, v3(0.f, f->at, 0.f));
-    part_bone(f, "spine_01", "root", v3(0.f, f->at, body_section(f, f->at).z));
-    part_bone(f, "head", "spine_01", v3(0.f, k->neck, body_section(f, k->neck).z));
+    part_bone(f, "spine_01", "root", v3(0.f, f->at, sea_section(f, f->at).z));
+    part_bone(f, "head", "spine_01", v3(0.f, k->neck, sea_section(f, k->neck).z));
     if (k->mouth[0] > 0.f) part_bone(f, "jaw", "head", v3(0.f, k->mouth[0] * 1.02f, k->mouth[1]));
     if (k->gill > 0.f && !(k->slits > 0.f)) for (int s = 0; s < 2; s++) {
-        V3 p = body_skin(f, k->gill - 0.075f, 0.f, NULL);
+        V3 p = sea_skin(f, k->gill - 0.075f, 0.f, NULL);
         part_bone(f, s ? "gill_r" : "gill_l", "head", v3(s ? -X(p) : X(p), Y(p), Z(p)));
     }
-    for (int i = 1; i < k->spine; i++) { const float t = f->at + (0.985f - f->at) * (float)i / (float)k->spine; part_bone(f, rig_words(m, "spine_%02d", i + 1), rig_words(m, "spine_%02d", i), v3(0.f, t, body_section(f, t).z)); }
-    part_bone(f, "tail_01", rig_words(m, "spine_%02d", k->spine), v3(0.f, 0.985f, body_section(f, 0.985f).z));
+    for (int i = 1; i < k->spine; i++) { const float t = f->at + (0.985f - f->at) * (float)i / (float)k->spine; part_bone(f, rig_words(m, "spine_%02d", i + 1), rig_words(m, "spine_%02d", i), v3(0.f, t, sea_section(f, t).z)); }
+    part_bone(f, "tail_01", rig_words(m, "spine_%02d", k->spine), v3(0.f, 0.985f, sea_section(f, 0.985f).z));
 }
 
 // ---- the skin
@@ -97,7 +97,7 @@ static float lip_high(const Laying *l, float t) {
 static float lips_at(const Laying *l, float t) {
     const float *u = l->f->k->mouth;
     if (!l->mouth) return FPI * (float)l->jm / (float)l->half;
-    const FishNode s = body_section(l->f, withinf(t, 0.f, u[0]));
+    const FishNode s = sea_section(l->f, withinf(t, 0.f, u[0]));
     const float a = withinf(angle_at(&s, lip_high(l, t)), 0.45f, 2.6f);
     if (l->front) return a;
     // Under a snout the mouth is a bow: it shuts where the lower jaw begins.
@@ -130,7 +130,7 @@ static float stands(const Laying *l, float t, float v) {
         o += there * (x < 0.f ? 0.0026f * expf(-x * x * 0.10f) : 0.f) - there * 0.0078f * expf(-x * x);
     }
     if (l->mouth && t < k->mouth[0] + 0.01f) {
-        const float x = (v * FPI - lips_at(l, t)) * body_section(f, mostf(t, 0.f)).w / (0.055f * k->mouth[0] + 0.0012f);
+        const float x = (v * FPI - lips_at(l, t)) * sea_section(f, mostf(t, 0.f)).w / (0.055f * k->mouth[0] + 0.0012f);
         o += (0.012f * k->mouth[0] + 0.0004f) * expf(-x * x);
     }
     if (!strcmp(k->name, "whale") && t < 0.21f && t > 0.f) {
@@ -143,7 +143,7 @@ static float stands(const Laying *l, float t, float v) {
     return o;
 }
 static Hang holds(const Laying *l, float t, float v, bool lower) {
-    const Fish *f = l->f; const FishKind *k = f->k; Hang h = body_held(f, t);
+    const Fish *f = l->f; const FishKind *k = f->k; Hang h = sea_held(f, t);
     if (l->mouth) {
         const float c = k->mouth[0], jaw = c - mostf(k->mouth[4], 0.f), at = lips_at(l, leastf(t, c)) / FPI, far = l->front ? 0.40f : 1.10f;
         // It opens about its corner; the throat behind and under that gives.
@@ -157,14 +157,14 @@ static Hang holds(const Laying *l, float t, float v, bool lower) {
     }
     return h;
 }
-size_t body_other(const Fish *f, size_t j) {
+size_t sea_other(const Fish *f, size_t j) {
     const char *n = AT(f->b->bones, j).name;
     const size_t l = strlen(n);
     if (l < 2 || strcmp(n + l - 2, "_l") != 0) return j;
     for (size_t i = 0; i < f->b->bones.n; i++) if (strlen(f->b->bones.p[i].name) == l && !strncmp(f->b->bones.p[i].name, n, l - 1) && f->b->bones.p[i].name[l - 1] == 'r') return i;
     return j;
 }
-Hang body_mirrored(const Fish *f, Hang h) { for (int c = 0; c < 4; c++) if (h.c[c].by > 0.f) h.c[c].bone = (uint16_t)body_other(f, h.c[c].bone); return h; }
+Hang sea_mirrored(const Fish *f, Hang h) { for (int c = 0; c < 4; c++) if (h.c[c].by > 0.f) h.c[c].bone = (uint16_t)sea_other(f, h.c[c].bone); return h; }
 /// One point of the skin: a row, a column (0 the belly, `half` the back, on past that down its right side).
 static uint32_t skin_point(const Laying *l, float t, size_t column, bool lower, bool behind) {
     Fish *f = l->f; const size_t h = l->half; const bool right = column > h; const size_t j = right ? 2 * h - column : column;
@@ -174,7 +174,7 @@ static uint32_t skin_point(const Laying *l, float t, size_t column, bool lower, 
     V3 p = add(surface(f, row, a), mul(way_out(f, row, a), stands(l, t, v)));
     Hang on = holds(l, t, v, lower);
     const float lip = l->mouth && t < f->k->mouth[0] ? 1.f - leastf(fabsf((float)j - (float)l->jm) / 2.f, 1.f) : 0.f;
-    if (right) { X(p) = -X(p); on = body_mirrored(f, on); }
+    if (right) { X(p) = -X(p); on = sea_mirrored(f, on); }
     if (j == 0 || j == h) X(p) = 0.f;
     return part_point(f, FISH_SKIN, p, (Told){{[SEA_ALONG] = mostf(row, 0.f), [SEA_ROUND] = v, [SEA_LIP] = lip}}, &on);
 }
@@ -241,7 +241,7 @@ static void toothed(const Laying *l, const V3s *lip, const Floats *high, bool lo
             V3 q = add(p, mul(inward, set)), w = down, e = d;
             const float sunk = k->tooth * (blade && lower ? 0.55f : lower ? 0.40f : 0.20f); const V3 back = unit(v3(X(inward) * 0.35f, mostf(Y(inward), 0.1f), 0.f)); bool room_ = true;
             for (int go = 0; go < 26; go++) {
-                const FishNode o = body_section(f, Y(q)); const float room = Z(p) - o.z + o.low * powf(mostf(1.f - powf(leastf(fabsf(X(q)) / o.w, 1.f), o.e), 0.f), 1.f / o.e);
+                const FishNode o = sea_section(f, Y(q)); const float room = Z(p) - o.z + o.low * powf(mostf(1.f - powf(leastf(fabsf(X(q)) / o.w, 1.f), o.e), 0.f), 1.f / o.e);
                 const float need = (lower ? sunk + tall * 0.35f : tall * 0.80f) + size * (blade ? 0.35f : 0.30f);
                 if (room > need) break;
                 if (go == 25) { room_ = false; break; }
@@ -323,9 +323,9 @@ static void mouthed(const Laying *l, const Ids *ring) {
     }
     // The throat.
     const V3s *at = &f->b->part[FISH_SKIN].at; V3 u = AT(*at, AT(*ring, l->jm)); Y(u) += f->at;
-    const size_t deep = 4; const FishNode s = body_section(f, corner); const Hang jaw = holds(l, corner, 0.f, true), corner_ = holds(l, corner, lips_at(l, corner) / FPI, true);
+    const size_t deep = 4; const FishNode s = sea_section(f, corner); const Hang jaw = holds(l, corner, 0.f, true), corner_ = holds(l, corner, lips_at(l, corner) / FPI, true);
     for (size_t i = 1; i <= deep; i++) {
-        const float x = (float)i / (float)deep, t = corner + 0.42f * corner * x, k_ = cosf(x * 1.35f); const Hang head = body_held(f, t); Ids r = {0}, o = {0};
+        const float x = (float)i / (float)deep, t = corner + 0.42f * corner * x, k_ = cosf(x * 1.35f); const Hang head = sea_held(f, t); Ids r = {0}, o = {0};
         lining(l, &r, v3(X(u) * 0.97f, 0.f, Z(u)), leastf(0.45f * (s.z + s.up - Z(u)), 0.55f * X(u)), t, t, k_, false, head, head);
         lining(l, &o, v3(X(u) * 0.97f, 0.f, Z(u)), -leastf(0.55f * (Z(u) - s.z + s.low), 0.62f * X(u)), t, t, k_, true, part_mixed(&jaw, &head, x), part_mixed(&corner_, &head, x));
         for (size_t j = 0; j + 1 < r.n; j++) { part_four(f, FISH_MOUTH, roof.p[j], roof.p[j + 1], r.p[j + 1], r.p[j]); part_four(f, FISH_MOUTH, floor_.p[j], o.p[j], o.p[j + 1], floor_.p[j + 1]); }
@@ -352,7 +352,7 @@ static void skinned(Fish *f) {
         if (i) lay_row(&l, FISH_SKIN, last.p, row.p, around + 1); else first = row;
         last = row;
     }
-    const FishNode e = body_section(f, 1.f); const Hang on = body_held(f, 1.f);
+    const FishNode e = sea_section(f, 1.f); const Hang on = sea_held(f, 1.f);
     const uint32_t end = part_point(f, FISH_SKIN, v3(0.f, 1.f + e.w, e.z), (Told){{[SEA_ALONG] = 1.f, [SEA_ROUND] = 0.5f}}, &on);
     for (size_t j = 0; j < around; j++) part_face(f, FISH_SKIN, last.p[j], end, last.p[j + 1]);
     if (l.mouth) { mouthed(&l, &first); return; }
@@ -374,7 +374,7 @@ static void eyed(Fish *f) {
     const float *e = f->k->eye, r = e[2] * sqrtf((float)f->r->head), out = e[3] * r, ball = (r * r + out * out) / (2.f * out);
     const Hang on = rig_whole(part_named(f, "head"));
     for (int side = 0; side < 2; side++) {
-        V3 n, p = body_skin(f, e[0], e[1], &n);
+        V3 n, p = sea_skin(f, e[0], e[1], &n);
         const V3 mid = add(p, mul(n, out - ball));
 #define SIDE(v) (side ? v3(-X(v), Y(v), Z(v)) : (v))
         part_eye(f, SIDE(mid), SIDE(n), ball, asinf(leastf(r / ball, 1.f)), &on);
@@ -385,7 +385,7 @@ static void eyed(Fish *f) {
         for (int i = 0; i < 5; i++) {
             Ids row = {0};
             for (size_t j = 0; j < many; j++) {
-                const float a = FTAU * (float)j / (float)many; V3 q = add(p, add(mul(fore, r * OFF[i] * cosf(a)), mul(top, r * OFF[i] * sinf(a)))); const float t = mostf(Y(q), 0.002f); const FishNode s = body_section(f, t); const float d = angle_to(&s, X(q), Z(q));
+                const float a = FTAU * (float)j / (float)many; V3 q = add(p, add(mul(fore, r * OFF[i] * cosf(a)), mul(top, r * OFF[i] * sinf(a)))); const float t = mostf(Y(q), 0.002f); const FishNode s = sea_section(f, t); const float d = angle_to(&s, X(q), Z(q));
                 q = add(surface(f, t, d), mul(way_out(f, t, d), r * HIGH[i]));
                 PUSH(f->m, row, part_point(f, FISH_SKIN, SIDE(q), (Told){{[SEA_ALONG] = t, [SEA_ROUND] = d / FPI, [SEA_EYE] = 1.f - 0.25f * (float)i}}, &on));
             }
@@ -419,7 +419,7 @@ typedef struct { V3 root, along, out, back; float wide; bool paired; } Stands;
 static Stands stands_at(const Fish *f, const FishFin *fin) {
     Stands s = {.wide = fin->to - fin->from, .paired = fin->is == FIN_BREAST || fin->is == FIN_BELLY};
     if (!s.paired) return s;
-    V3 n; s.root = body_skin(f, (fin->from + fin->to) * 0.5f, fin->at, &n);
+    V3 n; s.root = sea_skin(f, (fin->from + fin->to) * 0.5f, fin->at, &n);
     const float b = to_radians(fin->back), d = to_radians(fin->down), t = to_radians(fin->turn);
     s.out = v3(cosf(b) * cosf(d), sinf(b) * cosf(d), -sinf(d));
     // Its root lies on the skin, its flat runs with the root.
@@ -452,21 +452,21 @@ static void finned(Fish *f, const FishFin *fin) {
             base = add(st.root, mul(st.along, (s - 0.5f) * st.wide)); d = add(mul(st.out, cosf(a)), mul(st.back, sinf(a)));
             base = sub(base, mul(st.out, fin->thick * 1.6f + 0.004f));
             at = add(base, mul(d, l + (fin->thick * 1.6f + 0.004f) * (u > 0.f ? 1.f : 0.f)));
-            const Hang body = body_held(f, Y(base)); const Hang own = rig_whole(wing), tip = rig_whole(wrist);
+            const Hang body = sea_held(f, Y(base)); const Hang own = rig_whole(wing), tip = rig_whole(wrist);
             on = part_mixed(&body, &own, ease_(-0.02f, 0.18f, u)); if (wrist != wing) on = part_mixed(&on, &tip, ease_(0.32f, 0.62f, u));
         } else if (tail) {
-            const FishNode n = body_section(f, 0.985f); const bool flat = fin->is == FIN_FLUKE; const float half = flat ? n.w * 0.98f : (n.up + n.low) * 0.485f, a = to_radians(r.lean + (r.lean < 0.f ? -bent : bent) * 0.5f);
+            const FishNode n = sea_section(f, 0.985f); const bool flat = fin->is == FIN_FLUKE; const float half = flat ? n.w * 0.98f : (n.up + n.low) * 0.485f, a = to_radians(r.lean + (r.lean < 0.f ? -bent : bent) * 0.5f);
             // It begins inside the body, narrower there.
             const float in = 0.030f, narrow = u > 0.f ? 1.f : 0.80f, c = (s * 2.f - 1.f) * half * narrow, along = fin->from + (i ? 0.f : -in);
             base = flat ? v3(c, along, n.z) : v3(0.f, along, n.z + (n.up - n.low) * 0.5f + c); d = flat ? v3(sinf(a), cosf(a), 0.f) : v3(0.f, cosf(a), sinf(a));
             at = add(base, mul(d, l));
-            const Hang body = body_held(f, along), a_ = rig_whole(first), b_ = rig_whole(second); const float past = Y(at) - 0.985f;
+            const Hang body = sea_held(f, along), a_ = rig_whole(first), b_ = rig_whole(second); const float past = Y(at) - 0.985f;
             on = part_mixed(&body, &a_, ease_(-0.03f, 0.02f, past)); on = part_mixed(&on, &b_, ease_(0.02f, 0.10f, past));
         } else {
-            const float t = to(fin->from, fin->to, s), sign = fin->is == FIN_BACK ? 1.f : -1.f, a = to_radians(r.lean + bent * 0.5f); const FishNode n = body_section(f, t);
+            const float t = to(fin->from, fin->to, s), sign = fin->is == FIN_BACK ? 1.f : -1.f, a = to_radians(r.lean + bent * 0.5f); const FishNode n = sea_section(f, t);
             const float in = fin->thick * 0.8f + 0.0045f * mostf(n.up, 0.02f) / 0.1f; base = v3(0.f, t, n.z + (sign > 0.f ? n.up : -n.low) - sign * in); d = v3(0.f, sinf(a), sign * cosf(a));
             at = add(base, mul(d, l + (i ? in : 0.f)));
-            on = body_held(f, t);
+            on = sea_held(f, t);
         }
         // As thick as a wing is, most a third of the way over; a skin between rays is thin and even.
         const float prof = fin->flesh ? 2.6f * sqrtf(s + 0.0008f) * (1.f - s) * (1.f + 0.25f * s) + 0.05f : (shows && !(j % 2) ? 1.f : 0.62f) * (s > 0.f ? 1.f : 1.5f), taper = fin->flesh ? 1.f - 0.80f * powf(u, 1.25f) : 1.f - 0.82f * powf(u, 0.8f);
@@ -477,10 +477,10 @@ static void finned(Fish *f, const FishFin *fin) {
     }
     part_shell(f, stuff, &g, out, across);
     if (!st.paired) return;
-    for (size_t i = 0; i < g.n; i++) { X(g.p[i].at) = -X(g.p[i].at); g.p[i].on = body_mirrored(f, g.p[i].on); }
+    for (size_t i = 0; i < g.n; i++) { X(g.p[i].at) = -X(g.p[i].at); g.p[i].on = sea_mirrored(f, g.p[i].on); }
     part_shell(f, stuff, &g, out, across);
 }
-void body_finned(Fish *f) {
+void sea_finned(Fish *f) {
     const FishKind *k = f->k;
     // An eel is led by its head; all else turns about its middle.
     f->at = k->spine > 10 ? k->neck + 0.05f : 0.38f;
@@ -488,7 +488,7 @@ void body_finned(Fish *f) {
     for (size_t i = 0; i < COUNT(k->fin); i++) {
         const FishFin *n = &k->fin[i]; const Stands s = stands_at(f, n);
         if (!(n->from > 0.f)) continue;
-        if (n->is == FIN_TAIL || n->is == FIN_FLUKE) part_bone(f, "tail_02", "tail_01", v3(0.f, 0.985f + 0.055f * (float)f->r->tail, body_section(f, 0.985f).z));
+        if (n->is == FIN_TAIL || n->is == FIN_FLUKE) part_bone(f, "tail_02", "tail_01", v3(0.f, 0.985f + 0.055f * (float)f->r->tail, sea_section(f, 0.985f).z));
         if (!s.paired) continue;
         const FinRay tip = ray_at(n, 0.3f); const float a = to_radians(tip.lean); size_t n_ = 0; float starts[20]; size_t bones[20]; (void)n_;
         // It hangs on the bone of the back that holds the body there.

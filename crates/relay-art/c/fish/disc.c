@@ -41,7 +41,7 @@ static Hang held(const Disc *d, float s, float c, bool right) {
     // The head nods by itself.
     const float y = whole * rib_at(d, s).te; const Hang on = rig_whole(d->head);
     h = part_mixed(&h, &on, 0.85f * ease_(0.24f, 0.08f, y) * ease_(0.26f, 0.12f, s));
-    return right ? body_mirrored(d->f, h) : h;
+    return right ? sea_mirrored(d->f, h) : h;
 }
 static float gape(const Disc *d, float s) { return d->devil && s < 0.185f ? 0.015f * sqrtf(1.f - s * s / (0.185f * 0.185f)) : 0.f; }
 /// Slits under it: how near one that place is, 0 to 1.
@@ -109,7 +109,7 @@ static void skinned(const Disc *d) {
 static Told tail_is(const void *of, float along, float round_) { (void)of; return (Told){{[SEA_ALONG] = 1.f, [SEA_ROUND] = 0.35f + 0.65f * round_, [SEA_OUT] = along * 0.25f}}; }
 static Told lobe_is(const void *of, float along, float round_) { (void)of; return (Told){{[SEA_ALONG] = 0.f, [SEA_ROUND] = 0.42f + 0.4f * round_, [SEA_OUT] = 0.2f + 0.3f * along}}; }
 
-void body_disc(Fish *f) {
+void sea_disc(Fish *f) {
     Disc d = {.f = f, .devil = !strcmp(f->k->name, "manta")}; Mem *m = f->m;
     d.rib = d.devil ? DEVIL : STING; d.n = d.devil ? COUNT(DEVIL) : COUNT(STING);
     f->at = d.devil ? 0.22f : 0.40f;

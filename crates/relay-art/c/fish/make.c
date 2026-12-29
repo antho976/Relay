@@ -9,7 +9,7 @@ static Fish begun(Mem *m, const RFish *r, float fine, bool plain) {
     return (Fish){.m = m, .r = r, .k = k, .b = b, .fine = fine, .plain = plain};
 }
 static void put(Fish *f) {
-    switch (f->k->build) { case FISH_FINNED: body_finned(f); break; case FISH_DISC: body_disc(f); break; case FISH_ARMED: body_armed(f); break; case FISH_BELL: body_bell(f); break; }
+    switch (f->k->build) { case FISH_FINNED: sea_finned(f); break; case FISH_DISC: sea_disc(f); break; case FISH_ARMED: sea_armed(f); break; case FISH_BELL: sea_bell(f); break; }
     f->b->front = f->at;
 }
 static size_t faces(const FishBuilt *b) { size_t n = 0; for (int s = 0; s < FISH_STUFFS; s++) n += b->part[s].tris.n; return n; }
@@ -28,7 +28,7 @@ static FishBuilt *sized(Mem *m, const RFish *r, bool plain) {
     return f.b;
 }
 const FishBuilt *fish_built(Mem *m, const RFish *r) { return sized(m, r, false); }
-const FishBuilt *body_plain(Mem *m, const RFish *r) { return sized(m, r, true); }
+const FishBuilt *sea_plain(Mem *m, const RFish *r) { return sized(m, r, true); }
 
 bool fish_make(Mem *m, const RFishPiece *r, const FishBuilt *b, unsigned threads, Mesh *out, const char **why) {
     (void)threads;

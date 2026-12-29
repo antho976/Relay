@@ -112,7 +112,7 @@ bool shoal_make(Mem *m, const RFishPiece *p, unsigned threads, Mesh *out, const 
     const RShoal *w = p->shoal; const FishKind *k = fish_kind(p->fish.kind); Mem work; Plain o = {0};
     if (!w || !k || !w->many) { *why = "a shoal of no fish"; return false; }
     mem_open(&work);
-    const Plain one = plain_of(&work, &p->fish, body_plain(&work, &p->fish)); const Placeds all = placed(&work, p);
+    const Plain one = plain_of(&work, &p->fish, sea_plain(&work, &p->fish)); const Placeds all = placed(&work, p);
     Floats which = {0}, own = {0};
     for (size_t i = 0; i < all.n; i++) {
         const Placed *x = &all.p[i]; const uint32_t from = (uint32_t)o.at.n; const Quat q = quat_mul(quat_axis(v3(0.f, 0.f, 1.f), x->yaw), quat_axis(v3(1.f, 0.f, 0.f), x->pitch)); const float a = chance(w->seed, i, 5), b = chance(w->seed, i, 6);
@@ -145,7 +145,7 @@ RSwims shoal_swims(const RFishPiece *p) {
     if (w->form != SHOAL_FORM_SCHOOL) o.around = speed / (w->radius * 0.7);
     return o;
 }
-RTextMats shoal_mats(Mem *m, const RFishPiece *p) { RTextMats o = {0}; const RLayers l = coat_plain(m, &p->fish); PUSH(m, o, ((RTextMat){T("Shoal"), {l}})); return o; }
+RTextMats shoal_mats(Mem *m, const RFishPiece *p) { RTextMats o = {0}; const RLayers l = wet_plain(m, &p->fish); PUSH(m, o, ((RTextMat){T("Shoal"), {l}})); return o; }
 RStuffs shoal_stuffs(Mem *m, const RFishPiece *p, RSpan span) {
     RStuffs o = {0}; size_t cap = 0; RSwims *w = mem_grow(m, NULL, &cap, 1, sizeof *w); *w = shoal_swims(p);
     PUSH(m, o, ((RStuff){.name = T("Shoal"), .swims = w, .marks = true, .span = span}));

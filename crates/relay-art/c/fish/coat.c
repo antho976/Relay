@@ -240,7 +240,7 @@ static bool wet(const RFish *r, Wet *w) {
     if (own.c[0] >= 0.) { w->side = own; w->back = made_dim(own, 0.45); w->belly = made_to(own, d3(0.85, 0.83, 0.79), 0.7); w->fin = made_dim(own, 0.8); w->ink = made_dim(own, 0.22); }
     return true;
 }
-RLayers coat_plain(Mem *m, const RFish *r) {
+RLayers wet_plain(Mem *m, const RFish *r) {
     Wet w;
     if (!wet(r, &w)) give_up("a fish: no such coat");
     w.plain = true;
