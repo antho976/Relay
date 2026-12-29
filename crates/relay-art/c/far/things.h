@@ -3,7 +3,7 @@
 #include "recipe/recipe.h"
 #include "render/scene.h"
 
-/// `mesh`: at rest. `last`: the triangles of its sparsest version, 0 for none that is known. `leafy`: the share of its surface that has holes.
+/// `mesh`: at rest. `leafy`: the share of its surface that has holes.
 typedef struct { const char *name; Mesh mesh; Materials mats; const void *model; float leafy, glow; } AfarThing;
 LIST(AfarThing, AfarThings);
 typedef struct AfarKeep AfarKeep;

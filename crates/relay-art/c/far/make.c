@@ -30,18 +30,10 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
 static bool tile(void *of, Mem *m, const RTile *t, uint32_t most_, AskTile *out) { const Asked *a = of; return a->plain.tile(a->plain.of, m, t, most_, out); }
 static bool figure(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, const AskBody *ask, AskFigure *out, AskWrong *wrong) { const Asked *a = of; return a->plain.figure(a->plain.of, m, root, keep, r, ask, out, wrong); }
 
-static void counted(const RAssetRecipe *a, const AfarThing *t, AfarFacts *f) {
+static void counted(const AfarThing *t, AfarFacts *f) {
     const uint32_t tris = (uint32_t)faces_of(&t->mesh);
     f->tris += tris;
     f->draws += (uint32_t)t->mats.n;
-    // Its sparsest version: as c/make has them, about.
-    double least_ = 1.;
-    const RDone *d = a ? a->done : NULL;
-    bool grown = a && a->parts.n;
-    for (size_t i = 0; a && i < a->parts.n; i++) grown = grown && recipe_leafy(&a->parts.p[i].shape);
-    if (d && d->lods.n == 1 && d->lods.p[0] == 0.) { double s[4]; const size_t n = order_chain(tris, s); least_ = grown ? .045 : n ? SPOT(s, n - 1) : 1.; }
-    else if (d) for (size_t i = 0; i < d->lods.n; i++) least_ = least(least_, d->lods.p[i]);
-    f->last += (uint32_t)((double)tris * least_);
 }
 static const char *many(Mem *m, uint32_t n) { return n >= 10000 ? make_say(m, "%u,%03u", n / 1000, n % 1000) : make_say(m, "%u", n); }
 
@@ -67,15 +59,13 @@ Why afar_stand(MakeNeeds *needs, Mem *m, const RAssetRecipe *a, Mesh *mesh, Word
         const RStandOf *of = &st->of.p[i];
         size_t k = 0;
         while (k < all.n && !recipe_is(of->name, all.p[k]->name)) k++;
-        const RAssetRecipe *is = NULL;
-        for (size_t j = 0; j < r->assets.n && !is; j++) if (recipe_alike(r->assets.p[j].name, of->name)) is = &r->assets.p[j];
         if (k == all.n) {
             AfarThing *t = NEW(&own, AfarThing, {0});
             if (!afar_thing(keep, make_word(&own, of->name), st->clip.is ? make_word(&own, st->clip.v) : NULL, t, &why)) break;
             PUSH(&own, all, t);
             PUSH(&own, kinds, ((AfarKind){t, st->is == RSTAND_CARDS, t->leafy > .3f}));
         }
-        counted(is, all.p[k], &f);
+        counted(all.p[k], &f);
         f.leafy = mostf(f.leafy, all.p[k]->leafy);
         const Xf size = xf_scale(d3(of->scale, of->scale, of->scale)), at = xf_at(of->at, of->rot);
         PUSH(&own, puts, ((AfarPut){all.p[k], xf_after(&at, &size)}));
@@ -91,8 +81,8 @@ Why afar_stand(MakeNeeds *needs, Mem *m, const RAssetRecipe *a, Mesh *mesh, Word
         PUSH(m, *mats, material);
         for (size_t i = 0; f.glow > 0.f && i < worn->n; i++) if (recipe_is(worn->p[i].name, material)) { worn->p[i].glow = (RD3Opt){true, {{1., 1., 1.}}}; worn->p[i].power = (RRealOpt){true, (double)f.glow}; }
         const char *near = st->is == RSTAND_WHOLE ? make_say(m, "%zu things", puts.n) : make_word(m, st->of.p[0].name);
-        PUSH(m, maps->said.notes, make_say(m, "takes over from %s at %.0f m: %s triangles for %s%s, 1 draw for %u, %.1f MB of pictures; from there its outline is %.0f%% the same and its colour %.0f%%", near, (double)f.metres,
-            many(m, st->is == RSTAND_IMPOSTOR || st->is == RSTAND_TURNING ? 2 : (uint32_t)faces_of(mesh)), many(m, f.tris), f.last < f.tris ? make_say(m, " (its sparsest LOD about %s)", many(m, f.last)) : "", f.draws, (double)maps->said.memory_mb, (double)f.outline * 100., (double)f.color * 100.));
+        PUSH(m, maps->said.notes, make_say(m, "takes over from %s at %.0f m: %s triangles for %s, 1 draw for %u, %.1f MB of pictures; from there its outline is %.0f%% the same and its colour %.0f%%", near, (double)f.metres,
+            many(m, st->is == RSTAND_IMPOSTOR || st->is == RSTAND_TURNING ? 2 : (uint32_t)faces_of(mesh)), many(m, f.tris), f.draws, (double)maps->said.memory_mb, (double)f.outline * 100., (double)f.color * 100.));
     } else why = make_say(m, "%s", why);
     mem_close(&own);
     return why;

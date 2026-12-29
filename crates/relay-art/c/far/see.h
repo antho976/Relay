@@ -19,7 +19,7 @@ typedef struct {
     float seconds;                      // how long its clip is; 0: it has none
     float outline, color;               // how like the thing itself it is from there, of 1
     float leafy;                        // how much of it is leaves, and lets light through from behind
-    uint32_t tris, draws, last;         // what stands near: its triangles, its materials, and the triangles of its sparsest version
+    uint32_t tris, draws;               // what stands near: its triangles and its materials
 } AfarFacts;
 /// False: `a` stands for nothing, or `mesh` is none that was made here.
 bool afar_facts(const RAssetRecipe *a, const Mesh *mesh, AfarFacts *out);

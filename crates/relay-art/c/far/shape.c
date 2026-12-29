@@ -62,9 +62,9 @@ Mesh afar_cards(Mem *m, const AfarCards *all) {
 }
 
 // ---- what is known of it, in a layer of its own
-enum { TOLD = 18 };
+enum { TOLD = 17 };
 static void told_row(const AfarFacts *f, float to[TOLD]) {
-    const float is[TOLD] = {f->metres, f->glow, (float)f->tris, (float)f->draws, (float)f->last, f->seconds, f->leafy, f->mid.c[0], f->mid.c[1], f->mid.c[2], f->reach, f->high, f->cell.c[0], f->cell.c[1], (float)f->wide, f->tilt, f->outline, f->color};
+    const float is[TOLD] = {f->metres, f->glow, (float)f->tris, (float)f->draws, f->seconds, f->leafy, f->mid.c[0], f->mid.c[1], f->mid.c[2], f->reach, f->high, f->cell.c[0], f->cell.c[1], (float)f->wide, f->tilt, f->outline, f->color};
     memcpy(to, is, sizeof is);
 }
 void afar_told(Mem *m, Mesh *mesh, const AfarFacts *f) {
@@ -86,8 +86,8 @@ bool afar_facts(const RAssetRecipe *a, const Mesh *mesh, AfarFacts *out) {
     float is[TOLD] = {0.f};
     for (size_t i = 0; i < TOLD && i / 2 < l->data.v2.n; i++) SPOT(is, i) = l->data.v2.p[i / 2].c[i % 2];
     const RStand *s = a->stand;
-    *out = (AfarFacts){.is = s->is, .views = s->views, .frames = s->frames, .all = s->all, .metres = is[0], .glow = is[1], .tris = whole_of(is[2]), .draws = whole_of(is[3]), .last = whole_of(is[4]), .seconds = is[5], .leafy = is[6],
-        .mid = v3(is[7], is[8], is[9]), .reach = is[10], .high = is[11], .cell = {{is[12], is[13]}}, .wide = whole_of(is[14]), .tilt = is[15], .outline = is[16], .color = is[17]};
+    *out = (AfarFacts){.is = s->is, .views = s->views, .frames = s->frames, .all = s->all, .metres = is[0], .glow = is[1], .tris = whole_of(is[2]), .draws = whole_of(is[3]), .seconds = is[4], .leafy = is[5],
+        .mid = v3(is[6], is[7], is[8]), .reach = is[9], .high = is[10], .cell = {{is[11], is[12]}}, .wide = whole_of(is[13]), .tilt = is[14], .outline = is[15], .color = is[16]};
     return true;
 }
 
