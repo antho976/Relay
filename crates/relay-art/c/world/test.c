@@ -3,13 +3,16 @@
 //   test kinds         one of each kind and each word (said.h), each from two distances, on one thread and on four
 //   test spoilt <n>    n of them with some of their numbers and words changed: refused with a reason, or made
 //   test race <n>      n threads at once, with one memory of what was raised
+//   test looks         what a picture showed to be wrong once, by a number that says it (c/cloud/17.md)
 // run: kinds
+// run: looks
 // run: spoilt 500
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
+#include "world/course.h"
 #include "world/tree.h"
 #include "world/world.h"
 
@@ -131,8 +134,113 @@ static void bare(void) {
         mem_close(m);
     }
 }
+// ---- looks
+static Mesh one(Mem *m, RGrownKind what, uint8_t part) {
+    const RGrown g = {.what = what, .part = part, .level = 0};
+    const WorldNeeds needs = {NULL, 4, NULL, thinned};
+    Mesh out = {0}; Why why = wild_grow(m, &g, &needs, &out);
+    if (why) give_up(why);
+    return out;
+}
+static Mesh a_tree(Mem *m, const char *kind, double high, double wide_, uint8_t part) { return one(m, (RGrownKind){.is = GROWN_KIND_TREE, .tree = {.kind = recipe_words(kind), .high = high, .wide = wide_, .seed = 3, .leaves = 1.}}, part); }
+static Mesh a_plant(Mem *m, const char *kind, double high, double wide_, uint32_t n, uint8_t part) { return one(m, (RGrownKind){.is = GROWN_KIND_PLANT, .plant = {.kind = recipe_words(kind), .high = high, .wide = wide_, .n = n, .seed = 2}}, part); }
+static Mesh a_rock(Mem *m, const char *kind, double x, double y, double z, uint64_t seed) { return one(m, (RGrownKind){.is = GROWN_KIND_ROCK, .rock = {.size = d3(x, y, z), .kind = recipe_words(kind), .seed = seed, .rough = 0.5, .fine = 110}}, 0); }
+static bool good = true;
+static void held(const char *what, double is, double lo, double hi) { const bool ok = is >= lo && is <= hi; good &= ok; printf("%s%s %.3f, wanted %g to %g\n", ok ? "" : "BAD ", what, is, lo, hi); }
+/// How long a valley keeps to one row or column of the map: the mean of the 40 longest, in places.
+static double ruled(Mem *m, const char *kind, double size, double high) {
+    const RLand l = {.size = size, .high = high, .kind = recipe_words(kind), .seed = 7, .res = 513, .erode = 1.}; const WorldNeeds needs = {NULL, 4, NULL, thinned}; const Ground *g; int kept; Ids longest = {0};
+    Why why = terra_of(m, &l, &needs, &g, &kept);
+    if (why) give_up(why);
+    const size_t n = g->n, d = 4;
+    for (int turned = 0; turned < 2; turned++) for (size_t x = d; x + d < n; x++) {
+#define H(x, y) (turned ? AT(g->h, (x) * n + (y)) : AT(g->h, (y) * n + (x)))
+        uint32_t run_ = 0;
+        for (size_t y = 0; y <= n; y++) {
+            if (y < n) { const float z = H(x, y); if (z < H(x - d, y) && z < H(x + d, y) && z <= H(x - 1, y) && z <= H(x + 1, y)) { run_++; continue; } }
+            if (run_) PUSH(m, longest, run_);
+            run_ = 0;
+        }
+#undef H
+    }
+    double sum = 0.;
+    for (int k = 0; k < 40; k++) { size_t best = 0; for (size_t i = 0; i < longest.n; i++) if (longest.p[i] > longest.p[best]) best = i; sum += (double)AT(longest, best); longest.p[best] = 0; }
+    return sum / 40.;
+}
+static uint32_t root_of(Ids up, uint32_t i) { while (AT(up, i) != i) i = up.p[i] = AT(up, up.p[i]); return i; }
+/// How much of all its cracks is one net round every block of it: `low` of what a stone is painted by, the most that hangs together of all there is.
+static double netted(Mem *m, const char *kind) {
+    double all = 0., one_ = 0.;
+    for (uint64_t seed = 1; seed < 7; seed++) {
+        const Mesh o = a_rock(m, kind, 1.5, 1.3, 1.1, seed); const Layer *l = mesh_layer(&o, MARK "low"); Ids up = {0}, many = {0}; uint32_t most_ = 0;
+        for (size_t i = 0; i < o.at.n; i++) { PUSH(m, up, (uint32_t)i); PUSH(m, many, 0u); }
+        for (size_t f = 0; f < faces_of(&o); f++) for (uint32_t c = AT(o.from, f); c + 1 < AT(o.from, f + 1); c++) { const uint32_t a = AT(o.corners, c), b = AT(o.corners, c + 1); if (l->data.f32.p[a] > 0.45f && l->data.f32.p[b] > 0.45f) up.p[root_of(up, a)] = root_of(up, b); }
+        for (size_t i = 0; i < o.at.n; i++) if (l->data.f32.p[i] > 0.45f) { const uint32_t r = root_of(up, (uint32_t)i); all += 1.; if (++many.p[r] > most_) most_ = many.p[r]; }
+        one_ += most_;
+    }
+    return one_ / most(all, 1.);
+}
+/// How many blades are lit from behind some of the way up and from before for the rest.
+static double blades(Mem *m, const char *kind) {
+    const Mesh o = a_plant(m, kind, 0.4, 1., 90, 0); const Layer *l = mesh_layer(&o, "normal"); double wrong = 0.;
+    for (size_t f = 0; f < faces_of(&o); f++) {
+        const uint32_t *c = &AT(o.corners, AT(o.from, f)); const V3 a = AT(o.at, c[0]), b = AT(o.at, c[1]), d = AT(o.at, c[2]), n = cross(sub(b, a), sub(d, a));
+        V3 lit = add(add(l->data.v3.p[c[0]], l->data.v3.p[c[1]]), l->data.v3.p[c[2]]);
+        wrong += dot(n, lit) <= 0.f;
+    }
+    return wrong / (double)faces_of(&o);
+}
+/// How thick a stem is between two heights, as the mean way of its skin from its middle there; `most_`: what is farther out is a limb.
+static double thick(const Mesh *o, double from, double to, double most_) {
+    double x = 0., y = 0., n = 0., r = 0.;
+    for (int turn = 0; turn < 2; turn++) {
+        double sx = 0., sy = 0., k = 0., sum = 0.;
+        for (size_t i = 0; i < o->at.n; i++) { const V3 p = o->at.p[i]; const double far = hypot((double)p.c[0] - x, (double)p.c[1] - y); if ((double)p.c[2] < from || (double)p.c[2] > to || far > most_) continue; sx += (double)p.c[0]; sy += (double)p.c[1]; k += 1.; sum += far; }
+        if (!(k > 8.)) give_up("no stem there");
+        x = sx / k; y = sy / k; n = k; r = sum / n;
+    }
+    return r;
+}
+/// How bare the barest twelfth of a crown is against its mean.
+static double slabs(Mem *m, const char *kind, double high, double wide_, double from, double to) {
+    const Mesh o = a_tree(m, kind, high, wide_, 1); double all[12] = {0.}, sum = 0., least_ = 1e30;
+    for (size_t i = 0; i < o.at.n; i++) { const double t = ((double)o.at.p[i].c[2] / high - from) / (to - from) * 12.; if (t >= 0. && t < 12.) all[(int)t] += 1.; }
+    for (int i = 0; i < 12; i++) { sum += all[i]; least_ = least(least_, all[i]); }
+    return least_ / (sum / 12.);
+}
+static double lowest(const Mesh *o) { Box3 b; if (!mesh_box(o, &b)) give_up("nothing"); return (double)b.lo.c[2]; }
+static void looks(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    held("a valley's streams keep to the map's rows for", ruled(m, "valley", 1600., 340.), 0., 24.);
+    held("a mountain's", ruled(m, "mountains", 4000., 1100.), 0., 24.);
+    held("an island's", ruled(m, "island", 900., 120.), 0., 24.);
+    held("a crag's cracks, how much of them is one net", netted(m, "crag"), 0., 0.18);
+    held("a boulder's", netted(m, "boulder"), 0., 0.125);
+    { const Mesh o = a_rock(m, "pebble", 0.3, 0.2, 0.12, 7); double w = 0.; for (size_t i = 0; i < o.at.n; i++) if (fabsf(o.at.p[i].c[0]) > 0.129f) w = most(w, fabs((double)o.at.p[i].c[1])); held("a pebble near its end, of its width", w / 0.1, 0.8, 1.); }
+    held("blades of grass lit from behind", blades(m, "grass"), 0., 0.);
+    held("of reed", blades(m, "reed"), 0., 0.);
+    { const Mesh o = a_tree(m, "pine", 16., 6.7, 0); held("a pine's stem under its crown, of its foot", thick(&o, 5.6, 6.8, 0.6) / thick(&o, 2.2, 3.2, 0.6), 0.5, 0.93); held("how far it goes into the ground", -lowest(&o), 0.15, 1.); }
+    { const Mesh o = a_tree(m, "oak", 11., 11.9, 1); const Layer *uv = mesh_layer(&o, "uv"); double lobed = 0., all = 0.; for (size_t i = 0; i < o.corners.n; i++) { const float v = 1.f - uv->data.v2.p[i].c[1]; all += 1.; lobed += v > 1.f / 3.f && v < 2.f / 3.f; } held("an oak's lobed leaves", lobed / all, 0.99, 1.); }
+    held("a birch's barest height, of the mean", slabs(m, "birch", 13., 6., 0.32, 0.92), 0.4, 1.);
+    { const Mesh o = a_plant(m, "moss", 0.07, 0.35, 2600, 0); double n = 0.; for (size_t i = 0; i < o.at.n; i++) n += o.at.p[i].c[2] < -0.006f && o.at.p[i].c[2] > -0.038f; held("shoots down a moss's edge", n, 400., 1e9); }
+    {
+        // Its middle against its rim, where it is broken: a funnel goes in as far as it is wide.
+        const Mesh o = a_plant(m, "log", 0.7, 4., 6, 1); double x = 0., y = 0., z = 0., n = 0., in = 0., k = 0.;
+#define ENDS(p) ((p).c[0] > 1.4f && (p).c[2] < 0.8f)
+        for (size_t i = 0; i < o.at.n; i++) { const V3 p = o.at.p[i]; if (ENDS(p)) { x = most(x, (double)p.c[0]); y += (double)p.c[1]; z += (double)p.c[2]; n += 1.; } }
+        for (size_t i = 0; i < o.at.n; i++) { const V3 p = o.at.p[i]; if (ENDS(p) && hypot((double)p.c[1] - y / n, (double)p.c[2] - z / n) < 0.05) { in += (double)p.c[0]; k += 1.; } }
+        held("how far a log's end goes in, of its thickness", (x - in / most(k, 1.)) / 0.7, 0., 0.55);
+#undef ENDS
+    }
+    { const Mesh o = a_tree(m, "palm", 10., 5., 0); double in = 1e9, out = 0.; for (size_t i = 0; i < o.at.n; i++) { const V3 p = o.at.p[i]; if (fabsf(p.c[2]) > 0.02f) continue; const double r = (double)hypotf(p.c[0], p.c[1]); in = least(in, r); out = most(out, r); } held("a palm's foot, its farthest side of its nearest", out / in, 1., 1.3); }
+    mem_close(m);
+    fflush(stdout);
+    if (!good) give_up("something looks as it did");
+    printf("looks: as they should\n");
+}
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "kinds"; int n = argc > 2 ? atoi(argv[2]) : 100;
-    if (!strcmp(what, "kinds")) { rooted(); bare(); laid(); kinds(); } else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
+    if (!strcmp(what, "kinds")) { rooted(); bare(); laid(); kinds(); } else if (!strcmp(what, "looks")) looks(); else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
     return 0;
 }
