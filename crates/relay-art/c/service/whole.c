@@ -297,7 +297,7 @@ void service_entry(FigureCall *k, const FigAll *b, const FigureWith *with, Tree 
                 if (c) {
                     PUT(one, "loop", jot_bool(m, c->looped));
                     PUT(one, "root_motion", jot_bool(m, c->frames.n > 1 && root_goes(c)));
-                    if (!c->looped) { PUT(one, "from", jot_words(m, jot_t(a->from))); if (*a->to) PUT(one, "to", jot_words(m, jot_t(a->to))); }
+                    if (!c->looped) { if (*a->from) PUT(one, "from", jot_words(m, jot_t(a->from))); if (*a->to) PUT(one, "to", jot_words(m, jot_t(a->to))); }
                 }
                 jot_push(m, all, one);
                 if (!a->aims) continue;

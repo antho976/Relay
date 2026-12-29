@@ -11,7 +11,7 @@ A SET  f.done(), then f.moves()  goes by what forge.hold() put in its hands: han
           Fire, Aim_Fire, Reload, Inspect, Melee, Equip, Holster, Crouch_Aim; a bow: Aim, Aim_In, Fire, Shoot
   climb and swim with something in its hands only where only= asks. Some hundred clips are some 4 MB and a minute.
   Loops stay on their spot, what starts, stops, turns or is hit moves the root; root=True: walks too.
-ARMS ALONE  f.human(without="body") is seen through its own eyes: the same call makes Idle Aim Fire Reload Inspect Sprint Walk Jump_Start Melee .. for them,
+ARMS ALONE  f.human(without="body") is seen through its own eyes: the same call makes Idle Walk Jog Run Aim Aim_In Fire Reload Inspect Melee Jump_Start .. for them,
   with a bone `camera` that has the recoil and the sway. first=True: that for a whole body too
 ONE BY ONE  c.wield("aim" | "hold" "raise" "lower" "fire" "reload" "inspect" "equip" "holster" "melee" "melee_2" "melee_3" "block" "sprint" "walk" "run" "jump" "land"
     "look" (look=(left, up) degrees) "tuck" (close, for a roll) "clear" (kept off its legs), pose="ready" | "aim", first=, seconds=, power=, stance=)

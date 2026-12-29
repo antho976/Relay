@@ -119,7 +119,7 @@ static void put(Moves *v, const char *name, bool looped, As as, const RAct *acts
     // A shot, a blow, a leap aside and a foot of one who runs are quicker than thirty frames a second show.
     if (!looped && (acts[0].is == ACT_WIELD || (!strcmp(v->group, "dodge") && !roll && v->kind != M_SHIELD) || !strcmp(v->group, "fight") || !strncmp(name, "Run", 3) || !strcmp(name, "Dive"))) v->w.clips.p[v->w.clips.n - 1].fps = 60.;
     const Text own = looped ? clip : v->idle;
-    ADD(v->all, ((RMove){.clip = clip, .group = recipe_words(v->group), .speed = round(as.speed * 100.) / 100., .direction = as.way == 180. ? 180. : 0. - as.way, .from = as.from ? call_set_name(&v->w, as.from) : own, .to = !as.to ? own : *as.to ? call_set_name(&v->w, as.to) : T(""), .aim = as.aim}));
+    ADD(v->all, ((RMove){.clip = clip, .group = recipe_words(v->group), .speed = round(as.speed * 100.) / 100., .direction = as.way == 180. ? 180. : 0. - as.way, .from = !as.from ? own : *as.from ? call_set_name(&v->w, as.from) : T(""), .to = !as.to ? own : *as.to ? call_set_name(&v->w, as.to) : T(""), .aim = as.aim}));
 }
 #define PUT(name, looped, as, ...) do { const RAct put_[] = {__VA_ARGS__}; put(v, name, looped, (As)as, put_, COUNT(put_)); } while (0)
 #define THUS(...) {__VA_ARGS__}
@@ -190,7 +190,7 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
     const RAct idle = call_set_play(w, PLAY_WHAT_IDLE, (RRealOpt){true, 6.}, "");
     const RRealOpt none = {0}, six = {true, 6.};
     // What all else stands as is there whatever is asked for.
-    (void)asked(v, "go"); PUT("Idle", true, THUS(0), idle); call_set_sample(w, v->idle, 0., 0.);
+    (void)asked(v, "go"); if (gun) PUT("Idle", true, THUS(0), idle, hands(v, "hold", "ready", ahead)); else PUT("Idle", true, THUS(0), idle); call_set_sample(w, v->idle, 0., 0.);
     if (asked(v, "go")) {
         gait(v, "Walk", w->walk, false, false, false, true, "Idle");
         if (jog > 0.) gait(v, "Jog", jog, true, false, false, true, "Idle");
@@ -215,10 +215,10 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
     }
     if (asked(v, "jump")) {
         RPlay up = from_idle(v, PLAY_WHAT_JUMP, "start");
-        const RAct acts[4] = {PLAY(up), hands(v, "hold", "ready", ahead)};
-        put(v, "Jump_Start", false, (As){.to = "Jump_Loop"}, acts, 1 + gun);
-        const RAct loop[2] = {call_set_play(w, PLAY_WHAT_JUMP, none, "loop"), acts[1]}, land[3] = {call_set_play(w, PLAY_WHAT_JUMP, none, "land"), then(v, "Idle", 0.2), acts[1]};
+        const RAct holds = hands(v, "hold", "ready", ahead), loop[2] = {call_set_play(w, PLAY_WHAT_JUMP, none, "loop"), holds}, land[3] = {call_set_play(w, PLAY_WHAT_JUMP, none, "land"), then(v, "Idle", 0.2), holds};
         put(v, "Jump_Loop", true, (As){0}, loop, 1 + gun);
+        const RAct off[3] = {PLAY(up), then(v, "Jump_Loop", 0.15), holds};
+        put(v, "Jump_Start", false, (As){.to = "Jump_Loop"}, off, 2 + gun);
         put(v, "Jump_Land", false, (As){.from = "Jump_Loop"}, land, 2 + gun);
     }
     #define ROAMS(...) roams(v, (RRoam){__VA_ARGS__})
@@ -230,11 +230,13 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
         PUT("Hang", true, THUS(0), ROAMS(.how = ROAM_HOW_HANG));
         PUT("Shimmy_L", true, THUS(.way = 90.), ROAMS(.how = ROAM_HOW_SHIMMY, .way = T("left"), .travel = w->root));
         PUT("Shimmy_R", true, THUS(.way = -90.), ROAMS(.how = ROAM_HOW_SHIMMY, .way = T("right"), .travel = w->root));
-        PUT("Hang_Start", false, THUS(.to = "Hang"), ROAMS(.how = ROAM_HOW_HANG, .start = v->idle));
+        PUT("Hang_Start", false, THUS(.to = "Hang"), ROAMS(.how = ROAM_HOW_HANG, .start = v->idle), then(v, "Hang", 0.2));
         PUT("Pull_Up", false, THUS(.from = "Hang"), ROAMS(.how = ROAM_HOW_PULL_UP, .stop = v->idle));
         PUT("Drop", false, THUS(.from = "Hang"), ROAMS(.how = ROAM_HOW_DROP, .stop = v->idle));
         PUT("Mantle", false, THUS(0), ROAMS(.how = ROAM_HOW_MANTLE, .high = {true, 1.2}, .start = v->idle, .stop = v->idle));
         const char *on = run > 0. ? "Run" : jog > 0. ? "Jog" : "Walk"; const double fast = run > 0. ? least(run, 3.6) : jog > 0. ? jog : 2.6;
+        if (!asked(v, "go")) on = "";
+        (void)asked(v, "climb");
         PUT("Vault", false, THUS(.from = on, .to = on, .speed = fast), ROAMS(.how = ROAM_HOW_VAULT, .speed = {true, fast}));
     }
     if (bare && asked(v, "swim")) {
@@ -242,7 +244,7 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
         PUT("Swim", true, THUS(.speed = 1.3), ROAMS(.how = ROAM_HOW_SWIM, .part = T("crawl"), .speed = {true, 1.3}, .travel = w->root));
         PUT("Swim_Breast", true, THUS(.speed = 0.85), ROAMS(.how = ROAM_HOW_SWIM, .part = T("breast"), .speed = {true, 0.85}, .travel = w->root));
         PUT("Swim_Under", true, THUS(.speed = 0.8), ROAMS(.how = ROAM_HOW_SWIM, .part = T("under"), .speed = {true, 0.8}, .travel = w->root));
-        PUT("Dive", false, THUS(.to = "Swim_Under"), ROAMS(.how = ROAM_HOW_SWIM, .part = T("dive"), .start = v->idle));
+        PUT("Dive", false, THUS(.to = "Swim_Under"), ROAMS(.how = ROAM_HOW_SWIM, .part = T("dive"), .start = v->idle), then(v, "Swim_Under", 0.3));
     }
     static const CallWay FOUR[4] = {{"F", 0.}, {"L", 90.}, {"R", -90.}, {"B", 180.}};
     if (asked(v, "hurt")) {
@@ -272,6 +274,8 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
         // It rolls the way it faces: to a side a game turns it first. Nobody does with a bow in his hand.
         if (roll && ((i & 3) % 3 || v->kind == M_BOW)) continue;
         RPlay o = from_idle(v, PLAY_WHAT_DODGE, roll ? "roll" : "hop"); o.way = (RRealOpt){true, FOUR[i].by};
+        // From a stance as wide as that of two hands on one blade nobody hops as far.
+        if (!roll && v->kind == M_BOTH) o.far = (RRealOpt){true, 0.75};
         // What is long is swung round by it.
         if (roll && v->kind != M_HANDS && !gun) o.seconds = (RRealOpt){true, v->kind == M_BOTH ? 2. : 1.3};
         // A gun is taken close with both hands, what is longer with one.
@@ -294,17 +298,18 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
         PUT("Reload", false, THUS(0), hands(v, "reload", "ready", ahead));
         PUT("Inspect", false, THUS(0), hands(v, "inspect", "ready", ahead));
         PUT("Melee", false, THUS(0), hands(v, "melee", "ready", ahead));
-        PUT("Equip", false, THUS(0), hands(v, "equip", "ready", ahead));
-        PUT("Holster", false, THUS(0), hands(v, "holster", "ready", ahead));
+        PUT("Equip", false, THUS(.from = ""), hands(v, "equip", "ready", ahead));
+        PUT("Holster", false, THUS(.to = ""), hands(v, "holster", "ready", ahead));
         PUT("Crouch_Aim", true, THUS(0), idle, LOW(.fade = 0.35), hands(v, "aim", "aim", ahead));
         return;
     }
     if (bow) {
         // One shot, whole, and in the parts a game holds it by: drawn, held, let go.
         RPlay o = from_idle(v, PLAY_WHAT_GESTURE, "loose");
-        PUT("Shoot", false, THUS(0), PLAY(o), then(v, "Idle", 0.25));
+        const RAct turned = {.is = ACT_REVERSE}, led = then(v, "Idle", 0.12);     // out of standing: led into it backwards
+        PUT("Shoot", false, THUS(0), PLAY(o), turned, led, turned, then(v, "Idle", 0.25));
         PUT("Fire", false, THUS(.from = "Aim"), PLAY(o), ((RAct){.is = ACT_TRIM, .trim = {.56, 1., true}}), then(v, "Idle", 0.25));
-        PUT("Aim_In", false, THUS(.to = "Aim"), PLAY(o), ((RAct){.is = ACT_TRIM, .trim = {0., .56, true}}));
+        PUT("Aim_In", false, THUS(.to = "Aim"), PLAY(o), ((RAct){.is = ACT_TRIM, .trim = {0., .56, true}}), turned, led, turned);
         RPolish alive = {.how = POLISH_HOW_ALIVE, .much = 0.6, .seed = 1, .fade = 0.15};
         PUT("Aim", true, THUS(0), idle, as_in(v, "Fire"), ((RAct){.is = ACT_POLISH, .polish = NEW(RPolish, alive)}));
         return;
@@ -322,7 +327,7 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
     RPlay o = from_idle(v, PLAY_WHAT_BLOCK, ""); o.start = call_set_name(w, stand); o.hold = 0.35;
     PUT("Block", false, THUS(.from = stand, .to = stand), PLAY(o), then(v, stand, 0.25), ROOT(false));
     w->how.stance = was;
-    if (v->kind != M_HANDS) { PUT("Equip", false, THUS(0), hands(v, "equip", "ready", ahead)); PUT("Holster", false, THUS(0), hands(v, "holster", "ready", ahead)); }
+    if (v->kind != M_HANDS) { PUT("Equip", false, THUS(.from = ""), hands(v, "equip", "ready", ahead)); PUT("Holster", false, THUS(.to = ""), hands(v, "holster", "ready", ahead)); }
 }
 /// Arms alone, before their own eyes.
 static void own_eyes(Moves *v) {
@@ -347,8 +352,8 @@ static void own_eyes(Moves *v) {
         PUT("Block", false, THUS(0), hands(v, "block", "ready", o));
     }
     PUT("Inspect", false, THUS(0), hands(v, "inspect", "ready", o));
-    PUT("Equip", false, THUS(0), hands(v, "equip", "ready", o));
-    PUT("Holster", false, THUS(0), hands(v, "holster", "ready", o));
+    PUT("Equip", false, THUS(.from = ""), hands(v, "equip", "ready", o));
+    PUT("Holster", false, THUS(.to = ""), hands(v, "holster", "ready", o));
 }
 static double faster(Bound *b, const char *n, double d) { Star *s = b->s; Val v = got(b, n); return given(v) && v.kind == V_NONE ? 0. : call_over_none(s, real(b, n, d), call_say(s, "moves() `%s`", n)); }
 Val call_moves(CALL_ARGS) {
