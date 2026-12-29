@@ -383,6 +383,9 @@ BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
         w.shown.p[p] = front + back > 0;
         w.thin.p[p] = back * 12 > front;
     }
+    // Cloth of one thickness, in a material that is drawn on both its sides, has a back that is meant to be seen. A file does not say what is cloth.
+    const Ids slots = layer_or(m, &f->mesh, "mat", n);
+    for (size_t s = 0; s < f->look.materials.n; s++) if (json_get(&f->look.materials.p[s], "doubleSided")->kind == JSON_TRUE) for (size_t t = 0; t < n; t++) if (slots.p[t] == s && (worn.p[t] > 0 || !mesh_layer(&f->mesh, "worn"))) w.thin.p[w.piece.p[t]] = 1;
     // Within a lock of hair is hair.
     Ids of = {0};
     ZEROES(m, of, n);
