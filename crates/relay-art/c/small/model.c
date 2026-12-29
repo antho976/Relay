@@ -341,6 +341,7 @@ static bool clips(Taken *r, const Ids *bone_of, const Ids *shapes_of, const Ids 
             if (!numbers(r, jot_get(s, "input"), 1, 0.f, &times, &is)) return false;
             if (!times) continue;
             for (size_t q = 1; q < times; q++) if (is.p[q] < is.p[q - 1]) return NO(r, "the times of a clip go back");
+            if (is.p[0] < -1e6f || is.p[times - 1] > 1e6f) return NO(r, "a clip of it lasts for days");
             t.each = t.what == 1 ? 4 : 3;
             t.of = bone_of->p[node];
             if (t.what == 3) {

@@ -76,7 +76,7 @@ void slim_fewer_keys(Mem *m, SlimModel *t, float metres, float fast) {
         // The tracks of a bone's shape and place are asked for at the same moments, so that they share their times.
         Floats times[3] = {0};
         for (int r = 0; r < 3; r++) {
-            const size_t steps = (size_t)place((double)ceilf(leastf(long_ * leastf(RATE[r], fast), 100000.f) - 1e-3f));
+            const size_t steps = (size_t)place((double)mostf(ceilf(leastf(long_ * leastf(RATE[r], fast), 100000.f) - 1e-3f), 1.f));
             for (size_t k = 0; k <= steps && long_ > 0.f; k++) PUSH(m, times[r], c->from + long_ * (float)k / (float)steps);
             if (!times[r].n) PUSH(m, times[r], c->from);
         }
