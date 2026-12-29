@@ -3,11 +3,14 @@
 //   test bodies <n>   n made-up bodies, some with points that are no numbers and parts of nothing: seen, asked of, and found fault with
 //   test calls <n>    n calls of a snapshot, a brief and a review in a folder of its own, asked and kept with odd things in them
 //   test matches <n>  n matches of a picture with a made-up body or another picture, asked and kept with odd things in them
+//   test plain <n>    n heaps of triangles of every size, drawn many pixels at once, beside one pixel after the other; and pictures made smaller likewise
 // run: cut 40
+// run: plain 60
 // run: bodies 24
 // run: calls 400
 // run: matches 36
 // threads: cut 6
+// threads: plain 4
 // threads: bodies 4
 // threads: calls 27
 // threads: matches 4
@@ -105,6 +108,120 @@ static int cut(int n) {
     return 0;
 }
 
+/// Every other triangle but some, and of each only some places.
+static bool some_only(const void *of, uint32_t t) { (void)of; return t % 7 != 3; }
+static bool some_lets(const void *of, uint32_t t, V3 share, size_t x, size_t y) { (void)of; return (t + x + y) % 3 != 0 && share.c[0] < .8f; }
+/// Where a corner is on the picture, and how near.
+static V3 corner(const SeeCam *c, V3 p, const size_t size[2]) {
+    const Eye *e = &c->eye;
+    const V3 q = sub(p, e->at);
+    const float far = -dot(q, e->back), z = e->flat ? 1.f : far;
+    return v3((dot(q, e->right) / z / e->half[0] + 1.f - c->off[0]) / 2.f * (float)size[0], (1.f - dot(q, e->up) / z / e->half[1] + c->off[1]) / 2.f * (float)size[1], e->flat ? -far : 1.f / far);
+}
+/// Triangles drawn as they are said to be: each pixel's middle asked of each triangle, all of them before the camera.
+static void drawn(Mem *m, const Mesh *s, const SeeCam *cam, const size_t size[2], const SeeAsk *ask, Ids *tri, Floats *far) {
+    Floats near = {0};
+    SIZED(m, *tri, size[0] * size[1]);
+    SIZED(m, near, size[0] * size[1]);
+    SIZED(m, *far, size[0] * size[1]);
+    FILL(*tri, SEE_NONE);
+    FILL(near, -FLT_MAX);
+    for (size_t t = 0; t < s->corners.n / 3; t++) {
+        if (ask && !ask->only(ask->of, (uint32_t)t)) continue;
+        V3 p[3];
+        for (size_t k = 0; k < 3; k++) p[k] = corner(cam, AT(s->at, AT(s->corners, t * 3 + k)), size);
+        const V3 a = p[0], b = p[1], c = p[2];
+        const float area = (b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (c.c[0] - a.c[0]), by = 1.f / area;
+        if (area == 0.f || !isfinite(area)) continue;
+        for (size_t y = 0; y < size[1]; y++) for (size_t x = 0; x < size[0]; x++) {
+            const float u_ = (float)x + .5f, v_ = (float)y + .5f, ax = a.c[0] - u_, ay = a.c[1] - v_, bx = b.c[0] - u_, by_ = b.c[1] - v_, cx = c.c[0] - u_, cy = c.c[1] - v_;
+            // Within its box, which what is rounded at its edges is not always.
+            if (leastf(ax, leastf(bx, cx)) > 0.f || mostf(ax, mostf(bx, cx)) < 0.f || leastf(ay, leastf(by_, cy)) > 0.f || mostf(ay, mostf(by_, cy)) < 0.f) continue;
+            const float u = (bx * cy - by_ * cx) * by, v = (cx * ay - cy * ax) * by, r = 1.f - u - v, z = u * a.c[2] + v * b.c[2] + r * c.c[2];
+            if (u < 0.f || v < 0.f || r < 0.f || !(z > near.p[y * size[0] + x]) || (ask && !ask->lets(ask->of, (uint32_t)t, v3(u, v, r), x, y))) continue;
+            near.p[y * size[0] + x] = z;
+            tri->p[y * size[0] + x] = (uint32_t)t;
+        }
+    }
+    for (size_t i = 0; i < near.n; i++) far->p[i] = near.p[i] == -FLT_MAX ? INFINITY : cam->eye.flat ? -near.p[i] : 1.f / near.p[i];
+}
+static int plain(int n) {
+    uint32_t s = 5;
+    uint64_t h = 1;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        V3s at = {0};
+        Tris t = {0};
+        // From less than a pixel to all of the picture, some with their corners just on the middle of a pixel, some with none before the camera.
+        const float large = powf(10.f, -2.5f + 2.7f * real(&s));
+        const bool inside = i % 6 == 5, even = i % 4 == 1;
+        for (uint32_t k = 0; k < 150 + next(&s) % 100; k++) {
+            const V3 mid = sub(three(&s), v3(.5f, .5f, .5f));
+            for (int q = 0; q < 3; q++) {
+                V3 p = add(mid, mul(sub(three(&s), v3(.5f, .5f, .5f)), k % 9 ? large : 1.f));
+                if (even) for (int c = 0; c < 3; c++) p.c[c] = floorf(p.c[c] * 32.f) / 32.f;
+                PUSH(&m, at, p);
+            }
+            PUSH(&m, t, ((Tri){{k * 3, k * 3 + 1, k * 3 + 2}}));
+            // Of two in one place the first is seen.
+            if (k % 5 == 2) PUSH(&m, t, ((Tri){{k * 3, k * 3 + 1, k * 3 + 2}}));
+        }
+        const Mesh x = mesh_of_tris(&m, at, t);
+        // Pictures narrower than what goes at once too.
+        const size_t size[2] = {even ? 64 : 1 + next(&s) % (i % 3 ? 90 : 20), even ? 64 : 1 + next(&s) % 90};
+        View v = eye_view();
+        v.turn = even ? 0.f : 360.f * real(&s);
+        v.tilt = even ? 0.f : 60.f * real(&s) - 30.f;
+        v.lens = 50.f;
+        v.fill = .3f + real(&s) * 2.f;
+        v.flat = even || i % 3 == 0;
+        SeeCam cam = see_around(&m, x.at.p, x.at.n, &v, size);
+        if (even) { cam.eye.half[0] = cam.eye.half[1] = 1.f; cam.eye.at = v3(0.f, -3.f, 0.f); }
+        if (inside) cam.eye.at = v3(0.f, 0.f, .1f);
+        cam.off[0] = i % 5 == 2 ? .3f : 0.f;
+        const SeeAsk ask = {NULL, some_only, some_lets};
+        for (int a = 0; a < 2; a++) {
+            const SeeSeen one = see_seen(&m, &x, &cam, size, a ? &ask : NULL, 1), four = see_seen(&m, &x, &cam, size, a ? &ask : NULL, 4);
+            if (memcmp(one.tri.p, four.tri.p, one.tri.n * sizeof *one.tri.p) || memcmp(one.z.p, four.z.p, one.z.n * sizeof *one.z.p)) SAY("heap %d: four threads draw another\n", i);
+            h = floats(hashed(h, one.tri.p, one.tri.n * sizeof *one.tri.p), one.z.p, one.z.n);
+            bool all = true;
+            for (size_t k = 0; k < x.at.n; k++) all &= see_far(&cam, x.at.p[k]) > 1e-3f;
+            if (!all) continue;
+            Ids tri = {0};
+            Floats far = {0};
+            drawn(&m, &x, &cam, size, a ? &ask : NULL, &tri, &far);
+            for (size_t k = 0; k < tri.n; k++) if (tri.p[k] != one.tri.p[k] || memcmp(&far.p[k], &one.z.p[k], sizeof(float))) SAY("heap %d, %zu x %zu: at %zu, %zu is triangle %u at %.9g, not %u at %.9g\n", i, size[0], size[1], k % size[0], k / size[0], one.tri.p[k], (double)one.z.p[k], tri.p[k], (double)far.p[k]);
+        }
+        // Smaller: each pixel is the mean of those it covers, by how much there is of each.
+        Rgbas px = {0};
+        const size_t w = 1 + next(&s) % 90, t_ = 1 + next(&s) % 90, to[2] = {1 + next(&s) % w, 1 + next(&s) % t_};
+        for (size_t k = 0; k < w * t_; k++) { PUSH(&m, px, dyed(&s)); if (i % 2) px.p[k].c[3] = (uint8_t)next(&s); }
+        const Rgbas small = snap_shrink(&m, w, t_, px.p, to, 3);
+        for (size_t k = 0; k < small.n && (to[0] != w || to[1] != t_); k++) {
+            const size_t u = k % to[0], y = k / to[0];
+            uint64_t sum[3] = {0}, a = 0, many = 0;
+            for (size_t q = 0; q < w * t_; q++) if (q % w >= u * w / to[0] && q % w * to[0] < (u + 1) * w && q / w >= y * t_ / to[1] && q / w * to[1] < (y + 1) * t_) { for (int c = 0; c < 3; c++) sum[c] += (uint64_t)px.p[q].c[c] * px.p[q].c[3]; a += px.p[q].c[3]; many++; }
+            Rgba c = {{0}};
+            if (a) c = (Rgba){{(uint8_t)(sum[0] / a), (uint8_t)(sum[1] / a), (uint8_t)(sum[2] / a), (uint8_t)(a / many)}};
+            if (memcmp(&c, &small.p[k], sizeof c)) SAY("%zu x %zu made %zu x %zu: pixel %zu is another\n", w, t_, to[0], to[1], k);
+        }
+        // A file read once for both: the small one as ever, and all of it.
+        if (w >= 16 && t_ >= 16) {
+            Bytes file;
+            Wrong bad;
+            PlateOf p[2], whole_;
+            const char *why = "";
+            if (!png_write(&m, &(PngAsk){.wide = (uint32_t)w, .high = (uint32_t)t_, .kind = PNG_RGBA, .bits = 8}, px.p, px.n * 4, &file, &bad)) SAY("%s\n", bad.why);
+            if (!snap_read(&m, file.p, file.n, 40, 2, &p[0], &why) || !snap_whole(&m, file.p, file.n, 40, 2, &p[1], &whole_, &why)) SAY("%s\n", why);
+            if (p[0].px.n != p[1].px.n || p[0].by != p[1].by || memcmp(p[0].px.p, p[1].px.p, p[0].px.n * 4)) SAY("a picture read for both is another\n");
+            if ((w > 40 || t_ > 40) != (whole_.w == w && whole_.h == t_ && whole_.by == 1.f && !memcmp(whole_.px.p, px.p, px.n * 4))) SAY("the file's own pixels, %zu x %zu, are not as they are\n", w, t_);
+        }
+        mem_close(&m);
+    }
+    printf("%d heaps of triangles, %016llx\n", n, (unsigned long long)h);
+    return 0;
+}
 /// A box or a ball of triangles, some of them turned over.
 static void piece(Mem *m, uint32_t *s, Mesh *to, uint32_t part) {
     static const uint32_t SIDES6[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
@@ -411,5 +528,5 @@ static int matches(int n) {
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "bodies") ? bodies(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "matches") ? matches(n) : 2;
+    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "plain") ? plain(n) : !strcmp(argv[1], "bodies") ? bodies(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "matches") ? matches(n) : 2;
 }

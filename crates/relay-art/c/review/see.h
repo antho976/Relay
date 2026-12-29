@@ -30,6 +30,9 @@ typedef struct { float turn, tilt, key; bool clean; } SeeLight;
 typedef struct { size_t w, h; Rgbas px; } SeePhoto;
 /// Draws a body with its materials, each pixel `fine` by `fine` times.
 SeePhoto see_photo(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, unsigned threads);
+/// The same at one look a pixel. `only`, if it is not NULL: the pixels that are asked for, the others stay empty. `seen`, if it is not NULL: what is at each pixel,
+/// asked for or not, with nothing left out for a hole in a material.
+SeePhoto see_lit(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], SeeLight light, const Flags *only, unsigned threads, SeeSeen *seen);
 /// Which way the surface looks at each pixel, by the camera's own right, up and back.
 V3s see_facing(Mem *m, const Mesh *s, const SeeCam *cam, const SeeSeen *g, unsigned threads);
 V3 see_weights(V3 p, V3 a, V3 b, V3 c);                         // how much of each corner a point on a triangle is

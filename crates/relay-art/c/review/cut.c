@@ -15,9 +15,31 @@ static V3 lab_by(const float t[256], Rgba c) {
     float s = cbrtf(0.08830246f * r + 0.28171885f * g + 0.6299787f * b);
     return v3(0.21045426f * l + 0.7936178f * m - 0.004072047f * s, 1.9779985f * l - 2.4285922f * m + 0.4505937f * s, 0.025904037f * l + 0.78277177f * m - 0.80867577f * s);
 }
+/// Eight colours at once: the same to the last bit for each of the sixteen million there are. The cube roots begin at a thirtieth off, by the number's own exponent,
+/// and three steps of Halley's, each of which leaves the cube of what was wrong, take them below what a double tells.
+typedef double D8 __attribute__((vector_size(64)));
+typedef float S8 __attribute__((vector_size(32)));
+typedef int32_t W8 __attribute__((vector_size(32)));
+static inline __attribute__((always_inline)) void roots(const S8 *of, S8 *to) {
+    const D8 x = __builtin_convertvector(*of, D8);
+    const W8 bits = __builtin_convertvector(__builtin_convertvector((W8)*of, D8) * (1. / 3.), W8) + 709921077;
+    D8 y = __builtin_convertvector((S8)bits, D8);
+    for (int i = 0; i < 3; i++) { const D8 c = y * y * y; y = y * (c + 2. * x) / (2. * c + x); }
+    *to = (S8)((W8)__builtin_convertvector(y, S8) & (*of != 0.f));
+}
+static void lab_eight(const float t[256], const Rgba *px, V3 *out) {
+    S8 c[3], l, m, s;
+    for (int i = 0; i < 8; i++) for (int k = 0; k < 3; k++) c[k][i] = t[px[i].c[k]];
+    const S8 r = c[0], g = c[1], b = c[2], a[3] = {0.41222147f * r + 0.53633255f * g + 0.051445995f * b, 0.2119035f * r + 0.6806995f * g + 0.10739696f * b, 0.08830246f * r + 0.28171885f * g + 0.6299787f * b};
+    roots(&a[0], &l);
+    roots(&a[1], &m);
+    roots(&a[2], &s);
+    const S8 o[3] = {0.21045426f * l + 0.7936178f * m - 0.004072047f * s, 1.9779985f * l - 2.4285922f * m + 0.4505937f * s, 0.025904037f * l + 0.78277177f * m - 0.80867577f * s};
+    for (int i = 0; i < 8; i++) out[i] = v3(o[0][i], o[1][i], o[2][i]);
+}
 /// Of one colour: what the table has for its three, not all 256 of it made for one pixel.
 V3 subject_lab(Rgba c) { float t[256]; for (int k = 0; k < 3; k++) t[c.c[k]] = material_to_linear((float)c.c[k] / 255.f); return lab_by(t, c); }
-static void labs_some(void *of, size_t from, size_t to) { const Labs *l = of; for (size_t i = from; i < to; i++) l->out[i] = lab_by(l->t, l->px[i]); }
+static void labs_some(void *of, size_t from, size_t to) { const Labs *l = of; size_t i = from; for (; i + 8 <= to; i += 8) lab_eight(l->t, l->px + i, l->out + i); for (; i < to; i++) l->out[i] = lab_by(l->t, l->px[i]); }
 void subject_labs(const Rgba *px, size_t n, unsigned threads, V3 *out) {
     Labs l = {.px = px, .out = out};
     table(l.t);

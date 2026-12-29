@@ -376,6 +376,20 @@ static const char *rows(Mem *m, const Taken *s, unsigned threads, CutNotes *unsu
     }
     return o;
 }
+/// What to ask once there is a model: with as many of the photographs by name as a short line holds. One whose camera was given a name is asked for by it.
+static const char *then(Mem *m, const Asked *a) {
+    enum { SHORT = 159 };
+    const char *all = "", *best = NULL;
+    for (size_t i = 0; i <= a->shots.n; i++) {
+        const char *o = SAY("match out.glb reference=[%s%s]: lays its outline over these photos by these cameras and says in mm what to move", all, i == a->shots.n ? "" : i ? ", .." : "..");
+        if (strlen(o) <= SHORT) best = o;
+        if (i == a->shots.n) break;
+        const Taken *s = &a->shots.p[i];
+        const Json *cam = json_get(s->says, "camera");
+        all = SAY(cam->kind == JSON_TEXT && cam->n && !json_is(cam, "new") ? "%s%s{\"path\": \"%s\", \"camera\": \"%s\"}" : "%s%s\"%s\"", all, i ? ", " : "", s->path, s->name);
+    }
+    return best;
+}
 Doc *photo_points(Mem *m, const char *root, const Json *req, unsigned threads) {
     static const char *const NOT[] = {"near", "across", "box", "polygon", "mask", "against", "asset", "camera"};
     Asked a = {0};
@@ -500,7 +514,8 @@ Doc *photo_points(Mem *m, const char *root, const Json *req, unsigned threads) {
     if (!folder_write(m, root, out, png.p, png.n, &why)) return folder_fail(m, why);
     stuff_doc_set(m, said, "path", stuff_doc_text(m, out));
     stuff_doc_set(m, said, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
-    stuff_doc_set(m, said, "next", stuff_doc_text(m, SAY("solid.clay(seen=\"photo:%s\") takes that photo's pixels and these names; match, view and render know the cameras", a.shots.p[0].name)));
+    stuff_doc_set(m, said, "clay", stuff_doc_text(m, SAY("solid.clay(seen=\"photo:%s\") takes that photo's pixels and these names; view and render know the cameras", a.shots.p[0].name)));
     if (json_get(req, "inline")->kind == JSON_TRUE) stuff_doc_set(m, said, "png_base64", view_base64(m, &png));
+    stuff_doc_set(m, said, "next", stuff_doc_text(m, then(m, &a)));
     return said;
 }

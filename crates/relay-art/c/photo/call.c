@@ -102,7 +102,7 @@ static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads
         Bytes mask = {0};
         const char *masked = text_at(m, s.says, "mask");
         if (!folder_read(m, root, s.path, &s.file, why) || (masked && !folder_read(m, root, masked, &mask, why))) return false;
-        if (!snap_read(m, s.file.p, s.file.n, READ, threads, &s.plate, why) || !subject_of(m, &s.plate, s.says, masked ? mask.p : NULL, mask.n, threads, &s.cut, why)) { *why = SAY("%s: %s", s.path, *why); return false; }
+        if (!snap_whole(m, s.file.p, s.file.n, READ, threads, &s.plate, &s.all, why) || !subject_of(m, &s.plate, s.says, masked ? mask.p : NULL, mask.n, threads, &s.cut, why)) { *why = SAY("%s: %s", s.path, *why); return false; }
         s.hash = match_hash(m, &s.file);
         s.high = place((double)roundf((float)s.plate.h * s.plate.by));
         if (!pairs_of(m, &s, json_get(s.says, "points"), why)) { *why = SAY("%s: %s", s.path, *why); return false; }
@@ -332,8 +332,8 @@ LIST(Worst, Worsts);
 static bool finely(Mem *m, Photo *s, unsigned threads, const char **why) {
     if (s->fine) return true;
     s->fine = true;
-    s->all = s->plate;
-    if (s->plate.by > 1.f && !snap_read(m, s->file.p, s->file.n, CLOSE, threads, &s->all, why)) return false;
+    if (s->plate.by <= 1.f) s->all = s->plate;
+    else if (!s->all.w && !snap_read(m, s->file.p, s->file.n, CLOSE, threads, &s->all, why)) return false;
     const PlateOf *p = &s->all;
     const PhotoStage *t = &s->stage;
     CutOf c = {.w = p->w, .h = p->h, .how = s->cut.how};

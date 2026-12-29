@@ -34,4 +34,7 @@ typedef struct { float c; AimCam a; } AimFound;
 LIST(AimFound, AimFounds);
 AimFounds aim_ways(Mem *m, const AimShape *shape, const CutOf *cut, const AimPins *pins, AimHint hint, unsigned threads);
 /// How alike the insides are from a camera: light and colour as laid out over both, 0 to 1.
-float aim_inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads);
+/// A reference small, for `aim_inner`: made once for as many cameras as are tried.
+typedef struct { size_t size[2]; Flags on; V3s lab; } AimPlate;
+AimPlate aim_plate(Mem *m, const CutOf *cut, const Rgbas *px, unsigned threads);
+float aim_inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const AimPlate *p, unsigned threads);
