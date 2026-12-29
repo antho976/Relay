@@ -168,9 +168,39 @@ static void lifted(Mem *m, DeckDrawn *d, float near, const DeckDrawn *body, floa
         }
         if (was_ > 1e-4f) dark.p[y * w + x] = withinf((1.f - is / was_ - .03f) / .97f, 0.f, .85f) * AT(body->pic.px, y * w + x).c[3];
     }
+    // At its edge a pixel is part it and part the skin beside it: how much of each its colour tells, by that of the thing a little further in. Without
+    // that a line of skin goes round what is worn over another thing.
+    Flags in = {0}, rim = {0};
+    Print was_all = print_empty(m, w, h);
+    copy(was_all.px.p, d->pic.px.p, on.n * sizeof *was_all.px.p);
+    SIZED(m, in, on.n);
+    SIZED(m, rim, on.n);
+    for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
+        const size_t i = y * w + x;
+        bool all = on.p[i], any = on.p[i];
+        for (size_t q = y ? y - 1 : 0; q <= y + 1 && q < h; q++) for (size_t p = x ? x - 1 : 0; p <= x + 1 && p < w; p++) { const bool is = AT(on, q * w + p); all &= is || AT(body->pic.px, q * w + p).c[3] < .02f; any |= is; }
+        in.p[i] = all;
+        rim.p[i] = any && !all && body->pic.px.p[i].c[3] > .02f;
+    }
+    enum { INWARD = 3 };
+    for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
+        const size_t i = y * w + x;
+        if (!rim.p[i]) continue;
+        float c[4] = {0.f}, up = 0.f, down = 0.f;
+        for (size_t q = y < INWARD ? 0 : y - INWARD; q <= y + INWARD && q < h; q++) for (size_t p = x < INWARD ? 0 : x - INWARD; p <= x + INWARD && p < w; p++) if (AT(in, q * w + p)) for (int k = 0; k < 4; k++) c[k] += AT(was_all.px, q * w + p).c[k];
+        if (c[3] < .5f) continue;
+        const RenderPixel *b = &body->pic.px.p[i], *is = &was_all.px.p[i];
+        for (int k = 0; k < 3; k++) { c[k] /= c[3]; const float to = c[k] - b->c[k] / b->c[3]; up += (is->c[k] / mostf(is->c[3], 1e-4f) - b->c[k] / b->c[3]) * to; down += to * to; }
+        const float much = down > 1e-5f ? withinf(up / down, 0.f, 1.f) : on.p[i] ? 1.f : 0.f;
+        RenderPixel o = {{c[0] * much, c[1] * much, c[2] * much, much}};
+        for (int k = 0; k < 4; k++) o.c[k] *= is->c[3];
+        // What is left of it has the shade there is.
+        if (!on.p[i]) o.c[3] += (1.f - o.c[3]) * dark.p[i];
+        d->pic.px.p[i] = o;
+    }
     for (size_t i = 0; i < on.n; i++) {
         if (on.p[i]) continue;
-        d->pic.px.p[i] = (RenderPixel){{0.f, 0.f, 0.f, dark.p[i]}};
+        if (!rim.p[i]) d->pic.px.p[i] = (RenderPixel){{0.f, 0.f, 0.f, dark.p[i]}};
         for (int q = 0; q < 2; q++) { Print *l = q ? &d->depth : &d->normal; AT(l->px, i) = (RenderPixel){{0.f}}; }
     }
 }
