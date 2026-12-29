@@ -238,11 +238,6 @@ RimNear rim_near_plain(const Rims *r, V3 p, V3 n) {
     }
     return out;
 }
-size_t rim_bytes(const Rims *r) {
-    size_t n = 0;
-    for (int k = 0; r && k < 2; k++) { const Lot *l = &r->of[k]; n += l->segs.cap * sizeof *l->segs.p + l->cells.cap * sizeof *l->cells.p + (l->heads.cap + l->in.cap) * 4; }
-    return n;
-}
 float rim_much(double reach, bool low, const RimNear *near) {
     float r = (float)reach, d = near->of[low].off, sharp = near->of[low].sharp;
     return sharp > 0.f ? mostf(1.f - d / r, 0.f) * withinf((2.2f - round_of(sharp) / r) / 0.8f, 0.f, 1.f) : 0.f;
