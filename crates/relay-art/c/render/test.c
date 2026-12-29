@@ -226,10 +226,22 @@ static void furnace(void) {
     mem_close(m);
 }
 
+/// One tile of 8192 by 8192, whose bytes would be gigabytes: refused by its head, before any of it is unpacked.
+static void one_large_tile(void) {
+    static const char head[] = "\x76\x2f\x31\x01\x02\x02\0\0" "channels\0chlist\0\x13\0\0\0" "Y\0\x01\0\0\0\0\0\0\0\x01\0\0\0\x01\0\0\0\0" "compression\0compression\0\x01\0\0\0\x03"
+        "dataWindow\0box2i\0\x10\0\0\0\0\0\0\0\0\0\0\0\xff\x1f\0\0\xff\x1f\0\0" "tiles\0tiledesc\0\x09\0\0\0\0\x20\0\0\0\x20\0\0\0" "\0" "\0\0\0\0\0\0\0\0";
+    Mem m;
+    mem_open(&m);
+    World out;
+    Wrong w = {{0}};
+    if (world_read(&m, head, sizeof head - 1, &out, &w) || !strstr(w.why, "in pieces of 8192 by 8192")) give_up(w.why[0] ? w.why : "a tile of 8192 by 8192 was read");
+    mem_close(&m);
+}
 static uint64_t spoilt(uint32_t many, bool exr) {
     static const char *const names[9] = {"mips32", "none16", "piz16", "piz32", "pxr2432", "rle16", "tiled16", "zip16", "zips32"};
     Mem files, *m = &files;
     mem_open(m);
+    if (exr) one_large_tile();
     Bytes whole_[9] = {0};
     Wrong w;
     uint32_t s = 9, n = exr ? 9 : 2, read = 0;

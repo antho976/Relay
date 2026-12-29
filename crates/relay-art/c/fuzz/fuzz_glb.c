@@ -1,5 +1,5 @@
 // A .glb looked at (file/glb_read.c), with its pictures and without.
-#include "fuzz/fuzz.h"
+#include "fuzz/fuzz_glb.h"
 #include "file/glb.h"
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     for (int bare = 0; bare < 2; bare++) {

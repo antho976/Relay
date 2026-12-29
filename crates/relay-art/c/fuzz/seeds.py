@@ -190,6 +190,198 @@ def models():
             node = [{"mesh": 0, "name": "Thing"}, {"mesh": 0, "scale": [-1, 1, 1], "translation": [0, 0, 4], "rotation": [0, .7071, 0, .7071]}, {"mesh": 1}, {"children": [0, 1, 2], "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, .5, 0, 0, 1]}]
             yield glb({"asset": {"version": "2.0", **({"generator": "relay-art"} if at == 1 else {})}, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}], "materials": mats, "textures": [{"source": i} for i in range(5)], "images": images,
                 "meshes": [{"name": "SM_Thing", "primitives": prims}, {"name": "UCX_Thing", "primitives": prims[:1]}], "nodes": node, "scenes": [{"nodes": [3] if way % 2 else [0]}], "scene": 0}, data)
+def glbs_more():
+    """What the first two do not have: numbers said as changes to others, morphs and their clip, matrices, curves, short numbers, marks, events, older words for a look, pictures beside the file."""
+    data, views, acc = b"", [], []
+    def view(b, **more):
+        nonlocal data
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(b), **more})
+        data += b + b"\0" * (-len(b) % 4)
+        return len(views) - 1
+    def add(fmt, values, kind, comp, count, **more):
+        acc.append({"bufferView": view(struct.pack("<" + fmt * len(values), *values)), "componentType": comp, "count": count, "type": kind, **more})
+        return len(acc) - 1
+    at = add("f", [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1], "VEC3", 5126, 5)
+    nor = add("b", [0, 0, 127, 0] * 5, "VEC3", 5120, 5, normalized=True)
+    views[-1]["byteStride"] = 4
+    uv = add("H", [0, 0, 65535, 0, 0, 65535, 65535, 65535, 9, 9], "VEC2", 5123, 5, normalized=True)
+    col = add("H", [65535, 0, 9, 65535] * 5, "VEC4", 5123, 5, normalized=True)
+    idx = add("I", [0, 1, 2, 0, 2, 3, 3, 4, 1], "SCALAR", 5125, 9)
+    joints, more = add("H", [0, 1, 2, 0] * 5, "VEC4", 5123, 5), add("B", [2, 1, 0, 0] * 5, "VEC4", 5121, 5)
+    weights = add("B", [128, 64, 63, 0] * 5, "VEC4", 5121, 5, normalized=True)
+    few = {"count": 2, "indices": {"bufferView": view(struct.pack("<2H", 1, 3)), "componentType": 5123}, "values": {"bufferView": view(struct.pack("<6f", 0, 0, 1, 0, .5, 0))}}
+    acc.append({"componentType": 5126, "count": 5, "type": "VEC3", "sparse": few})
+    morph = len(acc) - 1
+    acc.append({**acc[at], "sparse": few})
+    times = add("f", [0, .5, 1, 1.5], "SCALAR", 5126, 4)
+    faces = add("f", [0, 0, 1, 0, 0, 1, 1, 1], "SCALAR", 5126, 8)
+    curve = add("f", [0, 0, 0, 1] * 12, "VEC4", 5126, 12)
+    sizes = add("f", [1, 1, 1, 2, 2, 2, 1, 1, 1, .01, 1, 1], "VEC3", 5126, 4)
+    pic = view(png(2, 8, 0))
+    base = {"asset": {"version": "2.0", "extras": {"heels": {"degrees": 40, "lift": .05}}}, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}], "scene": 0}
+    prim = {"attributes": {"POSITION": morph + 1, "NORMAL": nor, "TEXCOORD_0": uv, "TEXCOORD_1": uv, "TEXCOORD_2": uv, "JOINTS_0": joints, "WEIGHTS_0": weights, "JOINTS_1": more, "WEIGHTS_1": weights}, "indices": idx, "material": 0,
+        "targets": [{"POSITION": morph, "NORMAL": morph}, {"POSITION": at}, {}]}
+    turned = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]
+    mats = [{"name": "Skin", "extras": {"relay": {"marks": True, "hair": {"open": True}}}, "normalTexture": {"index": 0}}, {"name": "Fur", "doubleSided": True, "extras": {"relay": {"fur": {}}},
+        "extensions": {"KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [1, .5, 0, 1], "diffuseTexture": {"index": 1, "texCoord": 1, "extensions": {"KHR_texture_transform": {"scale": [2, 2], "offset": [.5, 0], "texCoord": 0}}}}}}]
+    clip = {"name": "Walk", "extras": {"fps": 24, "events": [{"name": "step", "t": .5, "bone": "foot"}, ["hit", 1, .25, "hand"]]}, "samplers": [{"input": times, "output": faces}, {"input": times, "output": curve, "interpolation": "CUBICSPLINE"}, {"input": times, "output": sizes, "interpolation": "STEP"}],
+        "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}, {"sampler": 1, "target": {"node": 1, "path": "rotation"}}, {"sampler": 2, "target": {"node": 3, "path": "scale"}}]}
+    nodes = [{"name": "Body", "mesh": 0, "skin": 0}, {"name": "Hips", "children": [2, 3], "matrix": turned}, {"name": "a", "children": [4], "translation": [0, 0, 1]}, {"name": "a", "scale": [1, -1, 1]}, {"name": "a", "mesh": 1}]
+    mesh = {"name": "Body", "primitives": [prim, {**prim, "material": 1, "mode": 4}], "extras": {"targetNames": ["smile", "blink", "open"]}, "weights": [0, 0, 0]}
+    strip = {"primitives": [{"attributes": {"POSITION": at, "COLOR_0": col, "TEXCOORD_0": uv}, "material": 1, "mode": mode} for mode in (5, 6, 1, 4)]}
+    looks = {"materials": mats, "textures": [{"source": 0, "sampler": 0}, {"extensions": {"EXT_texture_webp": {"source": 0}}}], "samplers": [{}], "images": [{"bufferView": pic, "name": "skin"}]}
+    whole = {**base, **looks, "meshes": [mesh, strip], "skins": [{"joints": [1, 2, 3], "skeleton": 1}], "nodes": nodes, "scenes": [{"nodes": [0, 1]}], "animations": [clip, {**clip, "name": "Walk"}]}
+    yield glb(whole, data)
+    yield glb({**whole, "asset": {"version": "2.0", "generator": "relay-art"}, "images": [{"uri": "T%20x.png"}], "skins": [], "nodes": [{"mesh": 0, "children": [1]}, {"mesh": 1}, {}, {}, {}], "scenes": [{"nodes": [0]}]}, data)
+
+
+def small_font(far):
+    """Eight letters of a few points each: a real font is so long that hardly a change falls on what draws a letter."""
+    def plain(lines, marks):
+        out = struct.pack(">h4h", len(lines), 0, 0, 500, 700)
+        ends, at = [], -1
+        for l in lines:
+            at += len(l)
+            ends.append(at)
+        points = [q for l in lines for q in l]
+        out += b"".join(struct.pack(">H", e) for e in ends) + struct.pack(">H", 2) + b"\0\0"
+        if marks == "words":
+            x = y = 0
+            xs = ys = b""
+            for px, py, on in points:
+                xs += struct.pack(">h", px - x)
+                ys += struct.pack(">h", py - y)
+                x, y = px, py
+            return out + bytes(on for _, _, on in points) + xs + ys
+        # Each a byte further, the marks as one that is said again.
+        return out + bytes([1 | 2 | 4 | 8 | 16 | 32, len(points) - 1]) + bytes(range(1, len(points) + 1)) + bytes(range(len(points), 0, -1))
+    box = [(0, 0, 1), (0, 700, 1), (500, 700, 1), (500, 0, 1)]
+    ring = [(100, 100, 0), (400, 100, 0), (400, 600, 0), (100, 600, 0)]
+    mixed = [(0, 0, 0), (0, 700, 1), (250, 900, 0), (500, 700, 0), (500, 0, 1)]
+    of = lambda *parts: struct.pack(">h4h", -1, 0, 0, 500, 700) + b"".join(parts)
+    glyphs = [plain([box], "words"), b"", plain([box, ring], "words"), plain([mixed], "words"), plain([box], "bytes"),
+        of(struct.pack(">HHhh", 0x23, 2, 30, -40), struct.pack(">HHbbh", 0x0A, 3, 5, -5, 0x2000)),
+        of(struct.pack(">HHhhhh", 0x63, 5, 0, 10, 0x4000, -0x2000), struct.pack(">HHbbhhhh", 0x82, 4, 1, 1, 0x3000, 0x1000, -0x1000, 0x3000)), of(struct.pack(">HHbb", 2, 6, 0, 0))]
+    glyf, loca = b"", [0]
+    for g in glyphs:
+        glyf += g + b"\0" * (-len(g) % 4)
+        loca.append(len(glyf))
+    runs = [(38, 38, 2 - 38, 0), (65, 66, 0, 4), (103, 103, 5 - 103, 0), (196, 196, 6 - 196, 0), (0xFFFF, 0xFFFF, 1, 0)]
+    n = len(runs)
+    four = struct.pack(">4H", n * 2, 8, 2, n * 2 - 8) + b"".join(struct.pack(">H", r[1]) for r in runs) + b"\0\0" + b"".join(struct.pack(">H", r[0]) for r in runs) + b"".join(struct.pack(">H", r[2] & 0xFFFF) for r in runs)
+    four += b"".join(struct.pack(">H", (n - 1) * 2 if r[3] else 0) for r in runs) + struct.pack(">2H", 3, 4)
+    four = struct.pack(">3H", 4, len(four) + 6, 0) + four
+    tables = {b"OS/2": struct.pack(">H", 2) + bytes(86) + struct.pack(">h", 700) + bytes(10), b"cmap": struct.pack(">2H2HI2HI", 0, 2, 0, 3, 20, 3, 1, 20) + four, b"glyf": glyf, b"head": struct.pack(">I", 0x10000) + bytes(14) + struct.pack(">H", 1000) + bytes(30) + struct.pack(">hh", far, 0),
+        b"hhea": struct.pack(">I", 0x10000) + bytes(30) + struct.pack(">H", 3), b"hmtx": struct.pack(">6H", 600, 0, 300, 0, 550, 0) + bytes(10), b"loca": b"".join(struct.pack(">I", x) if far else struct.pack(">H", x // 2) for x in loca), b"maxp": struct.pack(">IH", 0x10000, len(glyphs)) + bytes(26)}
+    out, body = struct.pack(">I4H", 0x10000, len(tables), 0, 0, 0), b""
+    for tag, t in tables.items():
+        out += tag + struct.pack(">3I", 0, 12 + 16 * len(tables) + len(body), len(t))
+        body += t + b"\0" * (-len(t) % 4)
+    return out + body
+
+
+def binary_fbx(text, packed):
+    """The same .fbx as Blender and Unreal write it: numbers in their own bytes, lists of them packed or not."""
+    WHOLE = {"Indexes", "PolygonVertexIndex", "UVIndex", "Materials"}
+    lines = [l.strip() for l in text.decode().splitlines() if l.strip() and l.strip()[0] != ";"]
+    def props(name, said):
+        out, n = b"", 0
+        for word in re.findall(r'"[^"]*"|[^,\s]+', said):
+            n += 1
+            if word[0] == '"':
+                w = word[1:-1].encode()
+                if b"::" in w:
+                    kind, w = w.split(b"::", 1)
+                    w += b"\0\1" + kind
+                out += b"S" + struct.pack("<I", len(w)) + w
+            elif name in ("KeyTime",) or (re.fullmatch(r"-?\d+", word) and (n == 1 or name in ("C", "P"))):
+                out += b"L" + struct.pack("<q", int(word)) if name != "P" else b"D" + struct.pack("<d", float(word))
+            elif re.fullmatch(r"-?\d+", word):
+                out += b"I" + struct.pack("<i", int(word))
+            elif re.fullmatch(r"-?[\d.eE+-]+", word):
+                out += b"D" + struct.pack("<d", float(word))
+            else:
+                out += b"C" + word[:1].encode()
+        return out, n
+    def nodes(i, at):
+        out = b""
+        while i < len(lines) and lines[i] != "}":
+            name, said = lines[i].split(":", 1)
+            said, deep = said.strip(), lines[i].endswith("{")
+            i += 1
+            if deep:
+                said = said[:-1].strip()
+            head = 13 + len(name)
+            if said[:1] == "*":
+                v = lines[i][2:].strip()
+                i += 1
+                while lines[i] != "}":
+                    v += lines[i]
+                    i += 1
+                i += 1
+                v = [float(x) for x in v.split(",") if x.strip()]
+                kind = "l" if name == "KeyTime" else "i" if name in WHOLE or name.startswith("KeyAttrFlags") or name.startswith("KeyAttrRef") else "f" if name.startswith("Key") else "d"
+                raw = b"".join(struct.pack("<" + {"l": "q"}.get(kind, kind), x if kind in "fd" else int(x)) for x in v)
+                z = zlib.compress(raw) if packed else raw
+                body, n, inner = kind.encode() + struct.pack("<3I", len(v), packed, len(z)) + z, 1, b""
+            else:
+                body, n = props(name, said)
+                inner = b""
+                if deep:
+                    i, inner = nodes(i, at + len(out) + head + len(body))
+                    inner += bytes(13)
+                    i += 1
+            out += struct.pack("<3IB", at + len(out) + head + len(body) + len(inner), n, len(body), len(name)) + name.encode() + body + inner
+        return i, out
+    head = b"Kaydara FBX Binary  \0\x1a\0" + struct.pack("<I", 7400)
+    return head + nodes(0, len(head))[1] + bytes(13)
+
+
+def asks_more():
+    """Asks that are well, each option of a picture in one of them at least: what is behind one is reached only where all before it is good."""
+    put_ = lambda **a: put(json.dumps({"of": "SM_Cup", **a}))
+    for x in ("studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "even", "none"):
+        put_(light={"preset": x, "power": 2, "turn": 30})
+    for x in ("saint", "hero", "forge", "moonlit", "crypt", "battle"):
+        put_(mood=x, exposure=.5)
+    for i, x in enumerate(("fair", "cumulus", "towering", "dawn", "dusk", "torn", "overcast", "storm", "clear", "night")):
+        put_(sky={"kind": x, "sun": [40, 25], "clouds": .6, "size": 2, "high": 900, "seed": i, "wind": 40, "warm": .2, "power": 2, "stars": .5, "hazy": 2, "ahead": 10, "hold": True, "ranges": 1,
+            "air": ("clear", "soft", "misty", "valley", "sea", True, False, 800, {"like": "sea", "far": 900, "mist": 20, "thick": 60, "level": 2, "flat": .5}, {"uneven": .3, "billows": 40, "color": "#abc", "rays": .4})[i]})
+    put_(mats={"*": {"like": "steel", "color": "#ff8800", "rough": .4, "metal": 1, "coat": .5, "coat_rough": .1, "glass": True, "ior": 1.4, "depth": .1, "thin": True, "emit": "#fff", "power": 3},
+        "Wood": {"glow": [1, .5, 0], "soft": 1, "sheer": .2, "sheen": .3, "shine": .4, "alpha": .5, "wear": "#abc", "dirt": "#321", "color_map": "a.png", "normal_map": "n.png", "tile": "t", "uvscale": 2}, "Red": "#f00", "Skin": "skin"})
+    put_(lights=[{"area": [1, -2, 2], "to": [0, 0, 1], "size": [1, 2], "round": True, "power": 50, "color": "#ffe", "seen": True}, {"ball": [0, 0, 2], "r": .1, "power": 5}, {"sun": [1, 0, 1], "angle": 2, "power": 3},
+        {"spot": [1, 2, 3], "to": [0, 0, 0], "r": .1, "angle": 40, "soft": .5, "gobo": "slats", "power": 90}])
+    put_(env={"top": "#abc", "horizon": [1, .9, .8], "ground": "#321", "fall": .7, "turn": 40, "power": 2, "windows": [{"way": [1, 0, 1], "full": 12, "end": 30, "color": "#fff", "power": 4}]})
+    for x in ("#223344", [.1, .2, .3], "a.hdr", {"file": "b.exr", "turn": 90, "power": 2}):
+        put_(env=x, background="env")
+    for x in ("front", "side", "back", "top", {"turn": 30, "tilt": 10, "roll": 5, "lens": 50, "fill": .8, "fstop": 2.8, "focus": "head", "pan": [10, 5], "spin": 20}, {"from": [1, -3, 1.5], "to": "hand_r^0,0,.15", "speed": [1, 0, 0]},
+            {"on": "head", "near": .25, "turn": 20}, {"to": [0, 0, 1], "across": 2, "flat": True}, ["front", {"name": "face", "on": "head", "near": .3}, {"turn": 30}]):
+        put_(camera=x)
+    put_(size=[640, 360], crop=[10, 20, 200, 100], zoom=2)
+    put_(size=[640, 360], crop=[.1, .2, .5, .5], beside="ref.png", tone="agx", bits=16, floor={"mat": {"color": "#888", "rough": .5}, "curve": False, "z": .1})
+    put_(floor={"shadow": .5, "z": 0}, relief="unreal", glow=True, meter=.5, bloom=1, samples=64, noise=.1, seconds=5, seed=3, denoise=False, caustics=True, depth=8, exact=True, gpu=False, shutter=.5, sizes=[64, 128])
+    put_(floor="wood", relief=True, tone="plain", background="#223344", draft=True, shutter=True)
+    put_(sheet={"turns": [0, 90], "times": [0, .4], "clip": "Walk", "cols": 2, "gap": 4})
+    put_(sheet={"turns": 4, "times": "moments", "clip": "Walk"}, out="a.png")
+    put_(video={"seconds": 2, "fps": 30, "turn": 360, "clip": "Walk"}, out="a.webm")
+    put_(out="a.mp4", effects=["Orb"])
+    put_(of=[{"of": "SM_A", "at": [0, 0, 1], "yaw": 30, "scale": 2, "clip": "Walk", "time": 1, "mats": {"*": "gold"}, "seen": False, "cards": True, "figure": "Man", "speed": [1, 0, 0], "spin": [0, 0, 90]}, {"of": "SM_B", "rot": [1, 2, 3], "rest": True, "scene": False}, "SM_C"])
+    put_(smoke=[{"from": "SM_Cup^0,0,.1", "off": [0, 0, .1], "kind": "incense", "size": 1, "much": 2, "color": "#ccc", "fire": ["#fa0", "#f00"], "glow": 2, "wind": [.2, 0], "time": 2, "seed": 4, "solid": False}, {"from": [0, 0, 1], "fire": "#f80", "wind": .5}, "hand_r"])
+    put_(haze={"much": .3, "color": "#fff", "far": True, "ahead": .4, "low": 1, "uneven": .5, "billows": 2, "reach": 30}, fog={"much": .5, "far": "#abf"}, vignette=.4,
+        motes=[{"kind": "embers", "many": 90, "size": 2, "color": "#fa0", "glow": 2, "blur": 1, "seed": 3}, "sparks", "dust"])
+    put_(halo={"at": "head", "r": .3, "width": 2, "color": "#fd8", "power": 2, "style": "double"}, rays={"from": [2, 2, 4], "to": [0, 0, 1], "angle": 30, "gobo": "window", "color": "#fff", "power": 3},
+        background={"mood": "cavern", "color": "#f73", "dark": "#111", "power": 2, "at": [.5, .3], "seed": 4}, grade={"warm": .2, "contrast": .2, "colour": 1.1, "shadows": "#eef", "lights": "#ffe", "local": .5})
+    for x in ("warm", "cold", "gold", "noir", "teal"):
+        put_(grade=x, halo=True, rays="slats", haze=.2, fog=True, motes=["ash", "snow"], background="hall")
+    line = {"at": [0, 0, 0], "to": "hand_r"}
+    own = {"orb": {"at": "hand_r", "off": [0, 0, .1], "wisps": 2, "rings": 2, "draws": [0, 0, 1]}, "beam": {**line, "many": 2, "twist": 2, "bend": .5, "strike": False, "source": False}, "lightning": {"path": [[0, 0, 0], "head", [0, 0, 2]], "rate": 3},
+        "stream": line, "ring": {"at": [0, 0, 0], "facing": "eye", "rings": 2, "runes": 2, "points": 5}, "trail": {"on": "blade", "seconds": .5}, "aura": {"on": "Man", "rise": 2}, "shield": {"at": [0, 0, 1], "cells": 2},
+        "flame": {"at": [0, 0, 0], "like": "campfire", "wide": 2, "wind": [1, 0, 0], "smoke": 1, "coals": .5}, "leaves": {"at": [0, 0, 2], "many": 2, "wide": 4, "wind": [2, 0, 0]}, "petals": {"color": "rose"}, "feathers": {"color": "#fff"}, "ash": {}, "snow": {}, "rain": {},
+        "dust": {}, "splash": {"at": [0, 0, 0], "rings": 2}, "water": line, "explosion": {"at": [0, 0, 0], "bursts": "SM_Cup", "smoke": 2, "dust": 1}}
+    every = {"size": .5, "core": "#fff", "edge": "#00f", "mood": "wild", "glow": 2, "light": 2, "speed": 1.5, "loop": 3, "seed": 5, "time": 1, "sparks": 2}
+    for i, (k, v) in enumerate(own.items()):
+        put_(effects=[{"kind": k, **v}])
+        put_(effects={"kind": k, **v, **({} if "color" in v else {"color": ("fire", "storm", "#8af")[i % 3]} if k not in ("leaves", "ash", "snow", "rain", "dust") else {"color": "green"}), **every})
 
 
 def by_pil(kinds):
@@ -233,7 +425,7 @@ elif of == "picture":
     by_pil([("WEBP", {"quality": 60}), ("WEBP", {"lossless": True}), ("JPEG", {"quality": 60}), ("JPEG", {"progressive": True}), ("JPEG", {"subsampling": 2, "restart_marker_blocks": 2})])
     dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT", "\\xff\\xda"])
 elif of in ("glb", "model"):
-    for b in glbs():
+    for b in list(glbs()) + (list(glbs_more()) if of == "glb" else []):
         put(b)
     if of == "model":
         tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
@@ -283,6 +475,8 @@ elif of == "exr":
 elif of == "font":
     for p in files("assets/fonts/*.ttf"):
         put(read(p))
+    for far in (0, 1):
+        put(small_font(far))
     dict_of(["cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "OS/2", "\xff"])
 elif of == "svg":
     for d in ("M0 0 L10 0 10 10 0 10Z", "m1,1h5v5h-5z M2 2 h1 v1 h-1 z", "M0 0C1 1 2 1 3 0S5-1 6 0Q7 1 8 0T10 0A5 5 0 0 1 20 0a3 4 30 1 0 2 2z", "M10-20.5.5e1.5", "M0 0A1e-9 1 0 11 5 5"):
@@ -336,6 +530,7 @@ elif of == "ask":
     for a in ({"of": "SM_Cup", "size": [640, 360], "light": "studio"}, {"of": [{"of": "SM_A", "at": [0, 0, 1], "clip": "Walk", "time": 1}], "sky": {"kind": "dawn", "sun": [40, 25], "air": "misty"}, "sizes": [256, 512]},
             {"of": "A", "mood": "crypt", "smoke": [{"from": [0, 0, 1], "kind": "incense"}], "sheet": {"turns": 4, "frames": 8}, "out": "a.png"}, {"of": "A", "lights": [{"area": [1, 1, 2], "size": 1}, {"ball": [0, 0, 1], "r": .1}, {"spot": [1, 2, 3], "gobo": "window"}, {"sun": [40, 20]}], "env": {"top": "#abc", "windows": [{"way": [1, 0, 0]}]}}):
         put(json.dumps(a))
+    asks_more()
 elif of == "kept":
     def lst(b, k=1):
         return struct.pack("<Q", len(b) // k) + b
@@ -393,9 +588,12 @@ elif of == "left":
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "review", "check", "godot") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + ["SM_Pole", "SM_Crate", "Steel", "crate.star", "[]", "{}", "null", "1", "-1", "1e300", "[[1]]", "[1]", '"bufferViews":[1]'])
 elif of == "figure":
-    for b in glbs():
+    for b in list(glbs()) + list(glbs_more()):
         put(b)
-    put(read(os.path.join(top, "tests/c_fig/body.fbx")))
+    body = read(os.path.join(top, "tests/c_fig/body.fbx"))
+    put(body)
+    for packed in (0, 1):
+        put(binary_fbx(body, packed))
     names = re.findall(rb"[A-Z][A-Za-z]{3,24}", read(os.path.join(top, "tests/c_fig/body.fbx")))
     dict_of([x.decode() for x in names] + re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/fig/read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of == "lean":

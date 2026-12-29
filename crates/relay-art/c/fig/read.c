@@ -9,7 +9,7 @@ static Xf as_ours(const Xf *m) { Xf a = xf_after(&UP, m); return xf_after(&a, &D
 static V3 z_up(const float *p) { return v3(p[0], -p[2], p[1]); }
 static Xf matrix(const float *m) { Xf o; for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) o.m[r][c] = (double)m[c * 4 + r]; return o; }
 
-typedef struct { Mem *m; Json doc; const uint8_t *bin; size_t n; const char *why; } File;
+typedef struct { Mem *m; Json doc; const uint8_t *bin; size_t n, whole, read, empty; const char *why; } File;       // read: numbers, in all; empty: those that no byte of it holds
 typedef struct { Floats v; size_t each; bool is; } Nums;
 static bool no(File *f, const char *why) { f->why = why; return false; }
 #define CUT "cut short"
@@ -54,6 +54,8 @@ static float number(const uint8_t *b, uint64_t kind, bool norm) {
         default: memcpy(&x, &w, 4); return x;
     }
 }
+/// So many numbers more. Several meshes may have the same ones, and a small file thousands that have the same thousands.
+static bool again(File *f, size_t more) { f->read += more; return f->read <= 250000000 || no(f, "it says the same numbers over and over: more than are read"); }
 static bool got(File *f, uint64_t from, uint64_t kind, bool norm, uint64_t off, uint64_t stride, size_t count, size_t n, Floats *out) {
     const uint8_t *p;
     size_t size, wide_;
@@ -102,10 +104,17 @@ static bool floats(File *f, const Json *i, Nums *out) {
     uint64_t count = json_u64_or(json_get(a, "count"), 0), kind = json_u64_or(json_get(a, "componentType"), 0);
     if (count > 50000000 / out->each) return no(f, "too many numbers");
     bool norm = is_true(json_get(a, "normalized"));
+    if (!again(f, count * out->each)) return false;
     if (json_u64(json_get(a, "bufferView"), &from)) {
         uint64_t stride = json_u64_or(json_get(json_at(json_get(&f->doc, "bufferViews"), from), "byteStride"), 0);
         if (!got(f, from, kind, norm, json_u64_or(json_get(a, "byteOffset"), 0), stride, count, out->each, &out->v)) return false;
-    } else { SIZED(f->m, out->v, count * out->each); FILL(out->v, 0.f); }
+    } else {
+        // Each of them is nothing, and a file of a few bytes may say it has millions.
+        f->empty += count * out->each;
+        if (f->empty > 1000000 + 64 * f->whole) return no(f, "it says it has more numbers than a file of its length could");
+        SIZED(f->m, out->v, count * out->each);
+        FILL(out->v, 0.f);
+    }
     return !has(a, "sparse") || sparse(f, json_get(a, "sparse"), kind, norm, out->each, &out->v);
 }
 /// Whole numbers past 2^24 do not fit a float: indices are read on their own.
@@ -125,6 +134,7 @@ static bool indices(File *f, const Json *i, Ids *out) {
     size_t size;
     if (!view(f, from, &p, &size)) return false;
     if (off > size || count > (size - off) / 4) return no(f, CUT);
+    if (!again(f, count)) return false;
     for (size_t k = 0; k < count; k++) { const uint8_t *b = p + off + k * 4; PUSH(f->m, *out, (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24); }
     return true;
 }
@@ -183,6 +193,7 @@ static bool nodes_of(In *in) {
         for (size_t j = 0; j < many(kids); j++) { uint64_t c; if (json_u64(json_at(kids, j), &c)) PUSH(m, in->order, c); }
         if (in->order.n > n) return no(f, "its nodes hang in a ring");
     }
+    if (n && !in->order.n) return no(f, "its nodes hang in a ring");
     // What hangs in a ring from nothing is never come to: whoever names it gets the first there is (skins_of), as in the Rust.
     FILL(in->place, 0);
     for (size_t k = 0; k < in->order.n; k++) AT(in->place, AT(in->order, k)) = k;
@@ -232,7 +243,8 @@ static bool looks(In *in) {
             const uint8_t *p;
             Bytes own = {0};
             size_t n;
-            if (!view(f, v, &p, &n)) return false;
+            // Each image has its bytes to itself, and thousands may name the same ones.
+            if (!view(f, v, &p, &n) || !again(f, n / 4)) return false;
             bytes_put(m, &own, p, n);
             PUSH(m, look->images, (FileImage){text(f, json_get(im, "mimeType"), "image/png"), text(f, json_get(im, "name"), ""), own});
         } else if (json_is(json_get(listed(in, "asset"), "generator"), "relay-art")) away = true;       // ours for Godot, whose pictures lie beside it
@@ -485,7 +497,8 @@ static size_t frames_in(float long_) {
 }
 static void weights(Mem *m, const Named *names, const float *v, size_t n, size_t frame, RawMorphs *to) {
     for (size_t k = 0; k < names->of.n && k < n; k++) {
-        size_t i = 0;
+        // Each name is there once, and mostly at the place it has here.
+        size_t i = k < to->n && !strcmp(AT(*to, k).name, AT(names->of, k)) ? k : 0;
         while (i < to->n && strcmp(AT(*to, i).name, AT(names->of, k))) i++;
         if (i == to->n) PUSH(m, *to, (RawMorph){.name = AT(names->of, k)});
         Floats *by = &AT(*to, i).by;
@@ -497,29 +510,34 @@ static bool clips_of(In *in) {
     Mem *m = f->m;
     const Json *all = listed(in, "animations");
     bool moved = false;
+    size_t stands = 0;
+    Pose l = {0};
     for (size_t a = 0; a < many(all); a++) {
         const Json *anim = json_at(all, a), *name = json_get(anim, "name");
         Tracks tracks = {0};
         if (!tracks_of(in, anim, &tracks)) return false;
         if (!tracks.n) continue;
         float end = 0.f, begin = 3.40282347e+38f;
-        size_t wide_ = 4;
+        size_t wide_ = 4, faces = 0;
         for (size_t i = 0; i < tracks.n; i++) {
             const Track *t = &AT(tracks, i);
             end = mostf(end, AT(t->times, t->times.n - 1));
             begin = leastf(begin, AT(t->times, 0));
             if (t->n > wide_) wide_ = t->n;
+            if (t->what == WEIGHTS) faces += t->n;
             // With no skin, what a clip moves is a bone.
             if (t->what != WEIGHTS && !in->skins.n) AT(in->raw.nodes, t->node).joint = moved = true;
         }
         begin = leastf(begin, end);
         RawClip c = {.name = name->kind == JSON_TEXT ? text(f, name, "") : rig_words(m, "Clip_%zu", a), .fps = rate_of(anim, &tracks)};
         size_t count = frames_in((end - begin) * c.fps);
+        // How much a morph moves is a number, where a node is are many.
+        stands += count * (in->local.n + faces / 16);
+        if (stands > FIG_STANDS) return no(f, rig_words(m, FIG_LONG, in->local.n, count));
         Floats v = {0};
         SIZED(m, v, wide_);
         for (size_t i = 0; i < count; i++) {
             float time = begin + (float)i / c.fps;
-            Pose l = {0};
             SIZED(m, l, in->local.n);
             copy(l.p, in->local.p, l.n * sizeof *l.p);
             for (size_t k = 0; k < tracks.n; k++) {
@@ -593,9 +611,10 @@ bool fig_glb(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned 
         const Json *x = json_at(needs, i);
         if (x->kind == JSON_TEXT && (contains(x, "draco") || contains(x, "meshopt"))) NO(rig_words(m, "it is packed with %s: export it without mesh compression", text(f, x, "")));
     }
+    f->whole = n;
     if (28 + long_ < n) { f->bin = bytes + 28 + long_; f->n = n - 28 - long_; }
     if (!nodes_of(&in) || !looks(&in) || !skins_of(&in) || !meshes_of(&in) || !clips_of(&in)) NO(f->why);
-    fig_of_raw(m, &in.raw, name, threads, out);
+    if ((*why = fig_of_raw(m, &in.raw, name, threads, out))) return false;
     const Json *heels = path3(&f->doc, "asset", "extras", "heels");
     double turned_, lift;
     if (json_f64(json_get(heels, "degrees"), &turned_) && json_f64(json_get(heels, "lift"), &lift)) { out->pitch = withinf((float)turned_, 0.f, 90.f); out->high = (float)lift; }

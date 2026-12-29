@@ -367,6 +367,13 @@ static void all(void) {
     }
     b = changes(&m, true, true);
     CHECK(!try_glb(b.p, b.n));
+    // Three images of the same bytes are one picture: 600 of them, in a file of 94 kB, took gigabytes.
+    CHECK(file_load(&m, "../tests/fuzz/glb/one-picture-thrice.glb", 1 << 20, &b, &w) && glb_read(&m, b.p, b.n, false, DECODE_PNG, &g, &w) && g.textures.n == 1);
+    for (size_t i = 0; i < 3; i++) CHECK(AT(g.pieces, i).texture == 0);
+    // The 65537th skin was taken for the first.
+    static const char FAR_SKIN[] = "{\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":1}}]}],\"nodes\":[{\"mesh\":0,\"skin\":65536}],\"scenes\":[{\"nodes\":[0]}],\"skins\":[{\"joints\":[0]}],\"accessors\":[{\"count\":3,\"type\":\"VEC3\"},{\"count\":3,\"type\":\"VEC4\"}]}";
+    b = only_said(&m, FAR_SKIN);
+    CHECK(!glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w) && strstr(w.why, "a skin it does not have"));
     // A deep one is refused, a small one that says it is large too.
     Bytes deep = {0};
     for (int i = 0; i < 100000; i++) PUSH(&m, deep, '[');

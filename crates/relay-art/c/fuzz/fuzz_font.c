@@ -20,6 +20,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Flatwork flat = flat_work(1);
     why = letter_written(&m, "Ag&\xc3\x84", .1, "serif", .01, .5, 0., &fonts, &flat, &l);
     if (why && !*why) give_up("refused without a reason");
+    if (!why && l.n) { const Shape s = letter_slab(&m, l, .02, .004), t = letter_tubes(&m, l, .004, 0.); fuzz_look(&s, sizeof s); fuzz_look(&t, sizeof t); }
     mem_close(&m);
     return 0;
 }

@@ -1,5 +1,5 @@
 // A figure's file, .glb or .fbx (fig/read.c, fig/fbx.c over ufbx), read and written again; and a .glb as the window is given it (service/packed.c).
-#include "fuzz/fuzz.h"
+#include "fuzz/fuzz_glb.h"
 #include "fig/fig.h"
 #include "service/packed.h"
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {

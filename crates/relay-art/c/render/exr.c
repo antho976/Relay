@@ -168,6 +168,10 @@ static Head head(Mem *m, Rest *r, Plan *o, Wrong *w) {
     o->wide = (size_t)wide; o->high = (size_t)high; o->top = (int32_t)box[1];
     o->cut[0] = o->wide; o->cut[1] = lines;
     if (o->tiled) { NEED(tiles && tile[0] && tile[1]); o->cut[0] = tile[0]; o->cut[1] = tile[1]; }
+    // A piece is unpacked whole, and half a megabyte packed may be gigabytes of one colour.
+    size_t w_ = o->cut[0] < o->wide ? o->cut[0] : o->wide, h_ = o->cut[1] < o->high ? o->cut[1] : o->high, row = 0;
+    for (size_t i = 0; i < c->n; i++) row += bytes_of(c->p[i].kind) * w_;
+    if (w_ * h_ > 1 << 24 || row > ((size_t)1 << 28) / h_) NOT("an .exr in pieces of %zu by %zu with %zu channels, more than is read at once: save it in lines, or in smaller tiles", w_, h_, c->n);
     // Of a tiled one with smaller copies of itself the whole one comes first.
     o->many = ((o->wide - 1) / o->cut[0] + 1) * ((o->high - 1) / o->cut[1] + 1);
     o->table = some(r, o->many * 8);
