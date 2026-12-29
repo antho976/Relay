@@ -65,11 +65,11 @@ Why road_mesh(Mem *m, const RRoadwork *of, uint8_t part, uint8_t level, const Wo
 /// What is being built of all that: only what is of the material that was asked for, `want`, is made.
 typedef struct { Works w; uint32_t want; const Ground *g; const RoadNet *net; Rolls d; } Site;
 /// As mason_block and mason_slab, where it is of what is wanted.
-void site_block(Site *q, RoadMat of, D3 lo, D3 hi, const Cut *c, Map at);
-void site_slab(Site *q, RoadMat of, const D2s *loops, size_t n, double y0, double y1, Map at);
+void spar_block(Site *q, RoadMat of, D3 lo, D3 hi, const Cut *c, Map at);
+void spar_slab(Site *q, RoadMat of, const D2s *loops, size_t n, double y0, double y1, Map at);
 /// A place on a way as a Map has it: x along it from `s`, y to its left, z over it (`level`: over the height it has at `s`).
 typedef struct { const RoadWay *w; double s; bool level; } Along;
-D3 site_along(const void *of, D3 p);
+D3 spar_along(const void *of, D3 p);
 double road_deck(const RoadWay *w);                              // half of what a bridge carries of it, between its parapets
 void road_bridge(Site *q, const RoadWay *way, RoadSpan span);
 void road_fence(Site *q, const RoadWay *way);

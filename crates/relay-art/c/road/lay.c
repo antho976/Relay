@@ -370,12 +370,12 @@ static void lay_square(Lay *l, const RoadNet *net, size_t at) {
 }
 
 // ---- a railway
-D3 site_along(const void *of, D3 p) {
+D3 spar_along(const void *of, D3 p) {
     const Along *a = of; const D3 o = lane_at(a->w, a->s + p.c[0], p.c[1], p.c[2]);
     return a->level ? d3(o.c[0], o.c[1], (double)lane_high(a->w, (float)a->s) + p.c[2]) : o;
 }
-void site_block(Site *q, RoadMat of, D3 lo, D3 hi, const Cut *c, Map at) { if (of == q->want) mason_block(&q->w, of, lo, hi, c, at); }
-void site_slab(Site *q, RoadMat of, const D2s *loops, size_t n, double y0, double y1, Map at) { if (of == q->want) mason_slab(&q->w, of, loops, n, y0, y1, at); }
+void spar_block(Site *q, RoadMat of, D3 lo, D3 hi, const Cut *c, Map at) { if (of == q->want) mason_block(&q->w, of, lo, hi, c, at); }
+void spar_slab(Site *q, RoadMat of, const D2s *loops, size_t n, double y0, double y1, Map at) { if (of == q->want) mason_slab(&q->w, of, loops, n, y0, y1, at); }
 static void one_rail(Lay *l, const D3 *at, const V2 *on, size_t n, double x0) {
     static const float FINE[12][3] = {{-.07f, -.155f, 0.f}, {-.07f, -.137f, 0.f}, {-.012f, -.120f, 0.f}, {-.012f, -.036f, 0.f}, {-.036f, -.030f, 0.f}, {-.036f, -.004f, .4f}, {.036f, -.004f, 1.f}, {.036f, -.030f, .4f}, {.012f, -.036f, 0.f}, {.012f, -.120f, 0.f}, {.07f, -.137f, 0.f}, {.07f, -.155f, 0.f}}, ROUGH_[4][3] = {{-.036f, -.155f, 0.f}, {-.036f, 0.f, 1.f}, {.036f, 0.f, 1.f}, {.036f, -.155f, 0.f}};
     const bool fine = !l->level; const size_t many = fine ? 12 : 4; Row was = {0}; float run = 0.f;
@@ -400,7 +400,7 @@ static void rails(Lay *l, Site *q, const RoadWay *w) {
     const size_t n = place((double)((b - a) / 0.62f)), each = l->level > 2 ? 2 : 1;
     for (size_t i = 0; i < n; i += each) {
         const double x = (double)a + ((double)i + 0.5) * 0.62; const Along k = {w, x, false}; const double off = FROM(q->d, -0.03, 0.03), skew = FROM(q->d, -0.008, 0.008);
-        site_block(q, R_SLEEPER, d3(-0.125 + skew, -1.28 + off, lane_over(w, (float)x) && bare_over(w) ? -0.42 : -0.36), d3(0.125 + skew, 1.28 + off, -0.152), &old, MAP(site_along, k));
+        spar_block(q, R_SLEEPER, d3(-0.125 + skew, -1.28 + off, lane_over(w, (float)x) && bare_over(w) ? -0.42 : -0.36), d3(0.125 + skew, 1.28 + off, -0.152), &old, MAP(spar_along, k));
     }
 }
 
