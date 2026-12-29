@@ -8,7 +8,8 @@
 set -e; export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")"
 of=$(python3 -c 'import pack; print(*(" ".join(a[:2]) for a in pack.ALL), sep="\n")')
-version=$(command -v glslc > /dev/null && glslc --version | grep -E '^(shaderc|spirv-tools|glslang)' | cut -d' ' -f1,2 | paste -sd, | sed 's/,/, /g') || true
+# Some packages tell the three numbers without their names.
+version=$(command -v glslc > /dev/null && glslc --version | awk 'BEGIN { split("shaderc spirv-tools glslang", of) } /^(shaderc|spirv-tools|glslang) / { print $1, $2; n = 9 } /^[0-9][^ ]*$/ && n < 3 { print of[++n], $1 }' | paste -sd, | sed 's/,/, /g') || true
 if [ "$1" = check ]; then
     while read -r sum name _; do
         want=$(python3 -c 'import hashlib, pack, sys; print(hashlib.sha256(pack.parts(sys.argv[1]).encode()).hexdigest())' "$(awk -v n="$name" '$2 == n { print $1 }' <<< "$of")")

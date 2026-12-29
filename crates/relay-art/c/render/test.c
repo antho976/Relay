@@ -564,6 +564,41 @@ static void held(Sum *sum, const char *what, float is, float least, float most) 
     snprintf(why, sizeof why, "%s: %.4f, not %.4f to %.4f", what, (double)is, (double)least, (double)most);
     give_up(why);
 }
+/// How bright a ball of so many sides is under a thing that glows: that thing is not in its own light, from wherever on a coarse ball it is looked for.
+static float by_glow(uint32_t fine) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    Mesh all[2] = {ball(m, fine, 1.f, false), slab(m, .4f, 1.9f)};
+    Data normal = {.kind = OF_V3};
+    memset(&normal.v3, 0, sizeof normal.v3);
+    for (size_t c = 0; c < all[0].corners.n; c++) PUSH(m, normal.v3, unit(AT(all[0].at, AT(all[0].corners, c))));
+    mesh_set(m, &all[0], "normal", BY_CORNER, &normal);
+    Things things = {0};
+    for (int i = 0; i < 2; i++) {
+        Materials mats = {0};
+        Material a = material_plain();
+        a.color = v3(.8f, .8f, .8f); a.rough = 1.f; a.shine = 0.f;
+        if (i) a.emit = v3(20.f, 20.f, 20.f);
+        PUSH(m, mats, a);
+        Thing t = {.mesh = &all[i], .mats = mats, .seen = true, .subject = !i};
+        for (int k = 0; k < 3; k++) t.xf.m[k][k] = 1.;
+        PUSH(m, things, t);
+    }
+    Moments one = {0};
+    PUSH(m, one, things);
+    World w = world_even(m, v3(0.f, 0.f, 0.f));
+    RenderScene s = scene_new(m, &tables, one, 0.f, scene_cast(m, &tables, things, 8), &w, (Catch){0}, 2);
+    View v = eye_view();
+    V3 box[2] = {v3(-.6f, -.6f, .1f), v3(.6f, .6f, .9f)};
+    uint32_t px[2] = {32, 32};
+    Eye eye = eye_fit(&v, px, box, 2, v3(0.f, 0.f, .5f), .8f);
+    Shot shot = {.size = {32, 32}, .samples = 64, .rules = {.depth = 1, .clamp = 1e6f, .world = true}, .exposure = 1.f};
+    Film f = shoot_film(m, &s, &eye, &shot, NULL, 2);
+    float sum = 0.f;
+    for (size_t i = 0; i < f.light.n; i++) sum += AT(f.light, i).c[1] / (float)f.light.n;
+    mem_close(m);
+    return sum;
+}
 static bool sees_all(const void *of, const Hangs *h, Mote *out) { (void)of; (void)h; *out = (Mote){1.f, v3(1.f, 1.f, 1.f)}; return true; }
 static uint64_t looks(void) {
     Mem mem, *m = &mem;
@@ -595,6 +630,9 @@ static uint64_t looks(void) {
     h.much = .05f;
     if (!mood_thin(m, &h, NULL, v3(0.f, 0.f, 0.f), eye.focus * 1.5f, -1.f, &eye, &haze)) give_up("no haze where some is asked for");
     held(&sum, "what it lets through before one who stands by cliffs", haze_lets(&haze, eye.at, mul(eye.back, -1.f), eye.focus), .985f, 1.f);
+    const float coarse = by_glow(9), fine = by_glow(48);
+    held(&sum, "a round ball by a thing that glows", fine, .05f, 20.f);
+    held(&sum, "a coarse ball by a thing that glows, of a round one", coarse / fine, .85f, 1.15f);
     // The sun is no dot of white in a sky that is shut, and is one in a clear one.
     SkyGrain grain;
     sky_grain(m, 3, &grain);

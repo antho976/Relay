@@ -324,8 +324,16 @@ static V3 aimed_once(const RenderScene *s, const Point *p, V3 v, const Odds *odd
     answer = mul(answer, leastf(2.f * side / l.c[2], 1.f));
     // Light that comes in under its flat has it out of the way.
     V3 from = side > 0.f ? off(add(p->lift, mul(p->ng, p->wide * mostf(-dot(way, p->ng), 0.f))), p->ng) : off(p->at, mul(p->ng, -1.f));
+    // From where it was lifted to, the lamp is nearer than from the point itself, and in a way a little other: a glowing thing would be in its own light.
+    V3 to = way;
+    float far = f.aim.far;
+    if (far != FLT_MAX) {
+        const V3 left = sub(add(p->at, mul(way, far)), from);
+        const float is = len(left);
+        if (dot(left, way) > 0.f) { far = is; to = mul(left, 1.f / is); }
+    }
     bool glass;
-    V3 open = trace_open(s, from, way, short_of(f.aim.far), rules->caustics, r->when, &glass);
+    V3 open = trace_open(s, from, to, short_of(far), rules->caustics, r->when, &glass);
     // What a path finds past glass is not counted, so this has no other to share with. Nor does one find a fire while the air is still
     // being worked out.
     bool sole = f.aim.sole || (f.aim.deep > 0.f && !s->glows && (!s->air || !s->air->ready));

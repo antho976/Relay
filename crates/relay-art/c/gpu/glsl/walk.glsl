@@ -908,6 +908,8 @@ void step() {
     vec3 from_ = vec3(0.);
     vec3 way = vec3(0.);
     float reaches = 0.;
+    vec3 to_ = vec3(0.);
+    bool led = false;
     vec3 much = vec3(0.);
     float sole = 1.;
     if (aims) {
@@ -950,6 +952,10 @@ void step() {
                         // What a path finds past glass is not counted, so this has no other to share with.
                         if (!(a.sole || (a.deep > 0. && !GLOWS && !has(AIR_READY)))) { sole = weigh(a.pdf, mix(q.pdf, q.pdf / a.deep, a.deep > 0.)); }
                         from_ = mix(off(p.at, -p.ng), off(p.lift + p.ng * (p.wide * max(-dot(way, p.ng), 0.)), p.ng), bvec3(slant_ > 0.));
+                        // From where it was lifted to, the lamp is nearer than from the point itself, and in a way a little
+                        // other: a glowing thing would be in its own light.
+                        vec3 left = p.at + way * a.far - from_;
+                        if (a.far < FAR && dot(left, way) > 0.) { reaches = length(left) * 0.9998; to_ = left / length(left); led = true; }
                     }
                 }
             }
@@ -957,9 +963,10 @@ void step() {
         if (after == LOOK) { from_ = off(p.at, p.ng); }
         if (most(much) > 0.) {
             if (HAIRY) { past_hair = after == COMBS; }
-            Open lets = unblocked(from_, way, reaches, has(CAUSTICS) && after != LOOK);
-            if (HAIRY && after != COMBS && most(lets.left) > 0.) { lets.left *= hair_shade(from_, way, reaches); }
-            if (AIRY && most(lets.left) > 0. && has(HAZE) && !all_round) { lets.left *= air_lets(mix(from_, p.at, bvec3(after == COMBS)), way, reaches); }
+            if (!led) { to_ = way; }
+            Open lets = unblocked(from_, to_, reaches, has(CAUSTICS) && after != LOOK);
+            if (HAIRY && after != COMBS && most(lets.left) > 0.) { lets.left *= hair_shade(from_, to_, reaches); }
+            if (AIRY && most(lets.left) > 0. && has(HAZE) && !all_round) { lets.left *= air_lets(mix(from_, p.at, bvec3(after == COMBS)), to_, reaches); }
             if (after == LOOK) {
                 brought.shade += vec2(much.x * lum(lets.left), much.x) * lum(t.keep);
             } else {
