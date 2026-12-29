@@ -53,3 +53,5 @@ void photo_ways(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *p
 PhotoFound photo_near(const Mesh *s, const CutOf *cut, const PhotoAsk *ask, const PhotoCam *from, unsigned threads);
 /// How well a camera fits as it is.
 PhotoFound photo_fits(const Mesh *s, const CutOf *cut, const PhotoCam *cam, unsigned threads);
+/// How far a model has to be moved for `n` cameras that hold to show it where their photographs have it: one that was moved, not made otherwise.
+V3 photo_slid(const Mesh *s, const CutOf *const *cuts, const PhotoCam *cams, size_t n, unsigned threads);

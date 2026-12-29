@@ -646,3 +646,71 @@ PhotoFound photo_fits(const Mesh *s, const CutOf *cut, const PhotoCam *cam, unsi
     mem_close(&own);
     return (PhotoFound){.cam = *cam, .meets = l.meets, .off = l.off};
 }
+
+// ---- a model that was moved since its cameras were found
+/// Sums of what a move of the model does to places on the pictures: `at` in the photograph where `is` lies now, along `way`.
+typedef struct { double a[3][3], b[3]; } Slide;
+static void slide_in(Slide *s, const Eye *e, V3 p, V2 way, float px, float r, float w) {
+    // A metre at that depth in pixels, up being down on a picture.
+    const float per = px / mostf(-dot(sub(p, e->at), e->back), 1e-4f);
+    const V3 j = mul(sub(mul(e->right, way.c[0]), mul(e->up, way.c[1])), per);
+    for (int i = 0; i < 3; i++) { s->b[i] -= (double)(w * j.c[i] * r); for (int k = 0; k < 3; k++) s->a[i][k] += (double)(w * j.c[i] * j.c[k]); }
+}
+static V3 slide_by(const Slide *s) {
+    // What no picture shows, the way from a single camera, is held by a little.
+    const double more = 1e-3 * (s->a[0][0] + s->a[1][1] + s->a[2][2]) + 1e-12;
+    double a[3][3], det = 0.;
+    V3 o;
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) a[i][k] = s->a[i][k] + (i == k ? more : 0.);
+    #define MINOR(m_, i, k) (m_[((i) + 1) % 3][((k) + 1) % 3] * m_[((i) + 2) % 3][((k) + 2) % 3] - m_[((i) + 1) % 3][((k) + 2) % 3] * m_[((i) + 2) % 3][((k) + 1) % 3])
+    for (int k = 0; k < 3; k++) det += a[0][k] * MINOR(a, 0, k);
+    for (int k = 0; k < 3; k++) { double sum = 0.; for (int i = 0; i < 3; i++) sum += s->b[i] * MINOR(a, i, k); o.c[k] = det > 0. ? (float)(sum / det) : 0.f; }
+    #undef MINOR
+    return o;
+}
+V3 photo_slid(const Mesh *s, const CutOf *const *cuts, const PhotoCam *cams, size_t n, unsigned threads) {
+    enum { ROUGH = 4, ROUNDS = 14 };
+    V3 by = v3(0.f, 0.f, 0.f);
+    Mem own;
+    mem_open(&own);
+    struct { PhotoEdge *p; size_t n, cap; } edges = {0};
+    for (size_t i = 0; i < n; i++) PUSH(&own, edges, edge_at(&own, cuts[i], FINE, threads));
+    for (int k = 0; k < ROUNDS; k++) {
+        Slide sum = {0};
+        for (size_t i = 0; i < n; i++) {
+            const PhotoEdge *g = &edges.p[i];
+            const AimShape shape = {.mid = sub(cams[i].mid, by), .reach = cams[i].reach};
+            const Eye e = aim_eye(&cams[i].aim, &shape, (float)g->w / (float)g->h);
+            const float px = (float)g->h / (2.f * e.half[1]);
+            if (k < ROUGH) {
+                // By the middles of the two outlines, which finds one that is out of the picture too.
+                float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX}, on[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};
+                V3 mid = v3(0.f, 0.f, 0.f);
+                for (size_t v = 0; v < s->at.n; v++) {
+                    mid = add(mid, mul(s->at.p[v], 1.f / (float)s->at.n));
+                    if (-dot(sub(s->at.p[v], e.at), e.back) < 1e-4f) continue;
+                    const V2 q = photo_at(&e, s->at.p[v], g->w, g->h);
+                    for (int c = 0; c < 2; c++) { lo[c] = leastf(lo[c], q.c[c]); hi[c] = mostf(hi[c], q.c[c]); }
+                }
+                for (size_t q = 0; q < g->line.n; q++) { const float x = (float)(g->line.p[q] % g->w) + 0.5f, y = (float)(g->line.p[q] / g->w) + 0.5f; on[0] = leastf(on[0], x); on[1] = leastf(on[1], y); on[2] = mostf(on[2], x); on[3] = mostf(on[3], y); }
+                if (!g->line.n || lo[0] > hi[0]) continue;
+                for (int c = 0; c < 2; c++) slide_in(&sum, &e, mid, (V2){{c ? 0.f : 1.f, c ? 1.f : 0.f}}, px, 0.5f * (lo[c] + hi[c] - on[c] - on[c + 2]), 1.f);
+                continue;
+            }
+            // Then edge to edge; where the model is made otherwise it is far off, and counts the less the nearer the rest is.
+            Mem one;
+            mem_open(&one);
+            const PhotoRim r = photo_rim(&one, s, &e, g->w, g->h, threads);
+            const float near = (float)g->h * mostf(0.03f * powf(0.75f, (float)(k - ROUGH)), 0.004f);
+            for (size_t q = 0; q < r.at.n; q++) {
+                const V2 p = photo_at(&e, r.at.p[q], g->w, g->h);
+                const float off = photo_off(g, p), w = 1.f / (1.f + (off / near) * (off / near));
+                slide_in(&sum, &e, r.at.p[q], photo_way(g, p), px, off, w * w / (float)r.at.n);
+            }
+            mem_close(&one);
+        }
+        by = add(by, slide_by(&sum));
+    }
+    mem_close(&own);
+    return by;
+}

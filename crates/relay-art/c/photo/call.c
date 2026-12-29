@@ -158,6 +158,24 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
     if (!s->kept && !photo_find(b, mesh, &s->cut, &s->plate.px, &ask, threads, &s->found)) { *why = SAY("%s: no camera was found that shows the model where the photograph has its subject: give points, four or more", s->path); return false; }
     return true;
 }
+/// Cameras that points gave hold, but a model is laid with its middle or its foot at 0 when it is done: then they go along with it, and it is told.
+static void went(Mem *m, const Mesh *mesh, Photos *all, unsigned threads, BodyNames *unsure) {
+    const CutOf *cuts[MANY];
+    PhotoCam cams[MANY];
+    PhotoFound is[MANY];
+    size_t of[MANY], n = 0;
+    float was = 0.f, now = 0.f;
+    for (size_t i = 0; i < all->n; i++) if (all->p[i].held) { SPOT(cuts, n) = &all->p[i].cut; SPOT(cams, n) = all->p[i].found.cam; was += all->p[i].found.meets; SPOT(of, n++) = i; }
+    if (!n || was / (float)n >= 0.8f) return;
+    const V3 by = photo_slid(mesh, cuts, cams, n, threads);
+    if (!isfinite(dot(by, by))) return;
+    for (size_t k = 0; k < n; k++) { SPOT(cams, k).mid = sub(SPOT(cams, k).mid, by); SPOT(is, k) = photo_fits(mesh, SPOT(cuts, k), &SPOT(cams, k), threads); now += SPOT(is, k).meets; }
+    if (now < was + 0.08f * (float)n) return;
+    for (size_t k = 0; k < n; k++) AT(*all, SPOT(of, k)).found = SPOT(is, k);
+    Box3 box;
+    const float side = mesh_box(mesh, &box) ? len(sub(box.hi, box.lo)) : 1.f;
+    PUSH(m, *unsure, SAY("the model was moved since these cameras were found: by %s metres it lies as in the photographs, and is measured as if it did (view from=\"photo:..\" does not)", place_said(m, by, side)));
+}
 static float lens_of(const Photo *s) { const AimShape shape = photo_shape(&s->found.cam); return aim_lens(&s->found.cam.aim, &shape, (float)s->plate.w / (float)s->plate.h); }
 /// The top of three places a step apart, in steps from the middle one.
 static float top_of(float l, float mid, float r) { const float bend = l + r - 2.f * mid; return bend < -1e-6f ? withinf(0.5f * (l - r) / bend, -0.5f, 0.5f) : 0.f; }
@@ -251,7 +269,7 @@ static bool aim_done(Mem *m, const char *root, const Photos *all, size_t i, Body
         if (off.p[k] > 3.f * rest + 0.008f * (float)s->plate.h) PUSH(m, *unsure, SAY("%spoint %zu%s%s is %.0f pixels from where the camera of the others has it: read wrong, or the model is wrong there", tag, k + 1, s->pairs.p[k].name ? " " : "", s->pairs.p[k].name ? s->pairs.p[k].name : "", (double)(off.p[k] * s->plate.by)));
     }
     if (s->found.weak && s->found.meets >= 0.8f) PUSH(m, *unsure, SAY("%sno camera fits this one well: look at the picture before counting on its numbers", tag));
-    if (s->found.meets < 0.8f && s->held) PUSH(m, *unsure, SAY("%sby the camera your points gave, the outlines share %.0f%%", tag, (double)(s->found.meets * 100.f)));
+    if (s->found.meets < 0.8f && s->held) PUSH(m, *unsure, SAY("%sby the camera your points gave, the outlines share %.0f%%: the model is still rough, or was turned or sized otherwise since", tag, (double)(s->found.meets * 100.f)));
     else if (s->found.meets < 0.8f) PUSH(m, *unsure, SAY("%sthe outlines share only %.0f%%: a wrong camera or cut makes every number wrong; look at the picture, and give points or box", tag, (double)(s->found.meets * 100.f)));
     if (s->kept) return true;
     return photo_put(m, root, &(PhotoKept){.name = s->name, .photo = s->path, .hash = s->hash, .cam = s->found.cam, .eye = s->eye, .wide = wide_, .said = s->hint.turn.is || s->pairs.n >= 4}, s->high, why);
@@ -443,6 +461,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         if (!said && cam->kind == JSON_TEXT && (all.n == 1 || json_is(cam, "new"))) said = SAY("%.*s", (int)cam->n, cam->text);
         if (!aimed(m, root, b, st.mesh, &all, i, said, threads, &unsure, &why)) return folder_fail(m, why);
     }
+    went(m, st.mesh, &all, threads, &unsure);
     one_set(m, b, st.mesh, &all, threads, &unsure);
     for (size_t i = 0; i < all.n; i++) {
         Photo *s = &all.p[i];

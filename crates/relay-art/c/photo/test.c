@@ -45,6 +45,8 @@ static void block(Mem *m, V3s *at, Tris *t, V3 lo, V3 hi, V3 lean) {
     for (int i = 0; i < 8; i++) PUSH(m, *at, add(v3(i & 1 ? hi.c[0] : lo.c[0], i & 2 ? hi.c[1] : lo.c[1], i & 4 ? hi.c[2] : lo.c[2]), i & 4 ? lean : v3(0.f, 0.f, 0.f)));
     for (int i = 0; i < 12; i++) PUSH(m, *t, ((Tri){{from + SIX[i][0], from + SIX[i][1], from + SIX[i][2]}}));
 }
+/// Where the model of the pictures was laid since: a name that ends so.
+#define ELSEWHERE v3(.055f, -.04f, -.12f)
 static BodyOf *body(Mem *m, const char *name, float ear) {
     static const char *const MATS[] = {"Clay"};
     V3s at = {0};
@@ -61,6 +63,7 @@ static BodyOf *body(Mem *m, const char *name, float ear) {
         for (int k = 0; k < 3; k++) PUSH(m, way, n);
         PUSH(m, none, 0u);
     }
+    if (strstr(name, "_laid")) for (size_t i = 0; i < at.n; i++) at.p[i] = add(at.p[i], ELSEWHERE);
     Mesh *a = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *a);
     BodyOf *b = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *b);
     *a = mesh_of_tris(m, at, t);
@@ -535,6 +538,15 @@ static int points(int n) {
     d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BF\",\"reference\":[{\"path\":\"c.png\",\"turn\":-45}]}", 2);
     if (!photo_named(&m, top, "c", &k, &why) || memcmp(&was, &k.eye, sizeof was)) SAY("a model that is still rough moved the camera: %s\n", text(&m, d));
     if (strstr(text(&m, d), "match out.glb")) SAY("an answer with a model says to match one\n");
+    // The same model, laid elsewhere since: the cameras go along, and it is told by how much.
+    #define ALL_ "\"reference\":[{\"path\":\"a.png\"},{\"path\":\"b.png\"},{\"path\":\"c.png\"}]}"
+    const char *here = text(&m, asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_K\"," ALL_, 2)), *there = text(&m, asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_K_laid\"," ALL_, 2));
+    // By how much is told of both: points without a known middle put the whole a little off.
+    float went[2][3] = {{9.f, 9.f, 9.f}, {0.f, 0.f, 0.f}};
+    for (int i = 0; i < 2; i++) { const char *by = strstr(i ? there : here, "was moved since these cameras were found: by ["); if (by) sscanf(strchr(by, '[') + 1, "%f, %f, %f", &went[i][0], &went[i][1], &went[i][2]); }
+    const char *s1 = strstr(here, "\"outline\":"), *s2 = strstr(there, "\"outline\":");
+    const V3 apart = sub(v3(went[0][0], went[0][1], went[0][2]), v3(went[1][0], went[1][1], went[1][2]));
+    if (!s1 || !s2 || abs(atoi(s1 + 10) - atoi(s2 + 10)) > 2 || len(sub(apart, ELSEWHERE)) > .002f) SAY("a model laid elsewhere is not found again:\n%s\n%s\n", here, there);
     Bytes kept;
     if (!folder_read(&m, top, PHOTO_POINTS, &kept, &why) || !memmem(kept.p, kept.n, "ear tip", 7)) SAY("the points are not kept for a recipe\n");
     for (size_t i = 0; i < sizeof WRONG / sizeof *WRONG; i++) { d = asked(&m, top, SPOT(WRONG, i)[0], 1); if (!d || !strstr(text(&m, d), WRONG[i][1])) SAY("ask %zu does not say what is right: %s\n", i, d ? text(&m, d) : "nothing"); }
