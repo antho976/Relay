@@ -107,7 +107,7 @@ void road_pack(Mem *m, Bytes *to, const RoadNet *n) {
 bool road_unpack(Mem *m, ShelfRead *r, RoadNet *out) {
     uint64_t ways, knots;
     *out = (RoadNet){0};
-    if (!SHELF_THAT(r, ways) || !SHELF_THAT(r, knots) || ways > 1u << 20 || knots > 1u << 20) return false;
+    if (!SHELF_THAT(r, ways) || !SHELF_THAT(r, knots) || ways > 1u << 20 || knots > 1u << 20 || !(ways + knots)) return false;      // a land with none says nothing of them
     for (uint64_t i = 0; i < ways; i++) {
         RoadWay w = {0}; float f[8]; uint32_t u[6];
         if (!SHELF_NEXT(m, r, w.p) || !SHELF_NEXT(m, r, w.z) || !SHELF_NEXT(m, r, w.bank) || !SHELF_NEXT(m, r, w.over) || !SHELF_THAT(r, f) || !SHELF_THAT(r, u)) return false;

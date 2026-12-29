@@ -78,7 +78,7 @@ static void laid(void) {
     for (int i = 0; i < MANY; i++) if (strstr(SAID[i], "Land")) { if (grown(SAID[i], 1, 2, &had[0], false, NULL) != grown(SAID[i], 1, 2, &had[1], false, NULL)) { printf("%s\n", SAID[i]); give_up("a land from the disk is another"); } many++; }
     for (int k = 0; k < 2; k++) wild_forget(&had[k]);
     shelf_trim(dir, 0, &freed);
-    // What went was used just now, so the shelf leaves word that it is too short (shelf_went).
+    // What went so soon after it was used is written down as well (shelf_went).
     snprintf(in, sizeof in, "%s/short", dir);
     unlink(in);
     snprintf(in, sizeof in, "%s/land", dir);
