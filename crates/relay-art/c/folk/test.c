@@ -151,7 +151,7 @@ static int made(unsigned threads) {
 #if !__has_feature(thread_sanitizer)
     if (made_by(1, &f, &b) != one) SAY("%u threads make others than one\n", threads);
 #else
-    (void)f, (void)b;
+    (void)f, (void)b, (void)one;
 #endif
     printf("%zu files, %zu bytes, the same on 1 thread and on %u\n", files, bytes, threads);
     return 0;

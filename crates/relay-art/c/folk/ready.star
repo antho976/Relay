@@ -179,7 +179,7 @@ def army(coat="#7c2a24"):
                 folk.piece("sallet", plated("sallet", open=50), on=MAN),
                 folk.piece("barbute", plated("barbute"), on=MAN, share=.5),
                 folk.piece("bascinet", plated("bascinet", open=60), on=MAN, share=.6)])],
-        "never": [("barbute", "a beard"), ("bascinet", "a beard")]}
+        "never": [("barbute", "a beard"), ("bascinet", "a beard"), ("barbute", "breastplate")]}
 
 SETS = {"village": village, "city": city, "army": army}
 if SET:

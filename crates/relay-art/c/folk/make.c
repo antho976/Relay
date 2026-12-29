@@ -265,7 +265,7 @@ static bool piece_in(Mem *m, FolkAsk *ask, struct FolkMade *f, const FolkPiece *
     for (size_t i = 0; hip != NO_BONE && i < f->bases.p[out->base].like.bones.n; i++) if (!strcmp(f->bases.p[out->base].like.bones.p[i].name, "pelvis")) out->lift = AT(g, hip).t.c[2];
     Round round_ = {0};
     if (hair && !rounded(m, ask, f, p, &round_, why)) return false;
-    static const float SHARE[FOLK_NEAR] = {1.f, 0.42f, 0.15f}; bool soft = false;
+    static const float SHARES[2][FOLK_NEAR] = {{1.f, 0.42f, 0.15f}, {1.f, 0.7f, 0.42f}}; const float *const SHARE = SHARES[out->shoe]; bool soft = false;     // of a shoe with fewer the toe is gone, and one sees a foot in it
     for (size_t t = 0; t < faces && worn; t++) soft |= keep.p[t] && worn->p[t];
     const float large = withinf(sqrtf(out->area / 0.62f), 0.3f, 1.3f) * 0.18f * (float)T, wish = skin ? 0.62f * (float)T : large;
     for (int k = 0; k < FOLK_NEAR; k++) {
@@ -550,11 +550,30 @@ static bool laid(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const Fol
     out->mesh = all; out->skin = held;
     return true;
 }
+static int by_number(const void *a, const void *b) { uint64_t x, y; memcpy(&x, a, 8); memcpy(&y, b, 8); return x < y ? -1 : x > y; }
 /// One skin of a few hundred triangles round all of him, each of the colour of what it lies on.
-static bool afar(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const Figure *near, size_t tris, float tall, Figure *out) {
+/// `rounds`: which of what he has on hangs round his legs.
+static bool afar(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const Figure *near, const Flags *rounds, size_t tris, float tall, Figure *out) {
     Mesh round_; Tris all = {0}; Ids corners = near->mesh.corners; const Layer *color = mesh_layer(&near->mesh, "color"); const Ids *part = u32s(&near->mesh, "part");
     for (size_t c = 0; c + 2 < corners.n; c += 3) PUSH(m, all, ((Tri){{corners.p[c], corners.p[c + 1], corners.p[c + 2]}}));
-    if (!color || !part || !folk_round(m, near->mesh.at, all, 0.0095f * tall, 0.020f * tall, 0.f, ask->threads, &round_)) return false;
+    // A skirt is shut at its hem: gone round from within too it would be two walls a finger apart, and what makes them few pulls one through the other.
+    V3s at = COPY_OF(m, near->mesh.at);
+    for (uint32_t i = 0; part && i < rounds->n; i++) if (rounds->p[i]) {
+        const Ids place = folk_places(m, near->mesh.at, 1.5e-3f); LIST(uint64_t, Sides); Sides sides = {0}; float low = FLT_MAX; V3 mid = {{0}}; float many = 0.f;
+        for (size_t t = 0; t < all.n; t++) if (part->p[t] == i) for (int k = 0; k < 3; k++) { const uint32_t a = place.p[all.p[t].v[k]], b = place.p[all.p[t].v[(k + 1) % 3]]; low = leastf(low, at.p[a].c[2]); if (a != b) PUSH(m, sides, (uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a)); }
+        if (sides.n) qsort(sides.p, sides.n, sizeof *sides.p, by_number);
+        const size_t from = all.n;
+        for (size_t k = 0; k < sides.n; k++) {
+            if ((k && sides.p[k - 1] == sides.p[k]) || (k + 1 < sides.n && sides.p[k + 1] == sides.p[k])) continue;
+            const uint32_t a = (uint32_t)(sides.p[k] >> 32), b = (uint32_t)sides.p[k];
+            if (at.p[a].c[2] > low + 0.09f * tall || at.p[b].c[2] > low + 0.09f * tall) continue;
+            mid = add(mid, mul(add(at.p[a], at.p[b]), 0.5f)); many += 1.f;
+            PUSH(m, all, ((Tri){{a, b, (uint32_t)at.n}}));
+        }
+        if (many < 3.f) { all.n = from; continue; }
+        PUSH(m, at, mul(mid, 1.f / many));
+    }
+    if (!color || !part || !folk_round(m, at, all, 0.0095f * tall, 0.020f * tall, 0.f, ask->threads, &round_)) return false;
     round_ = folk_few(m, &round_, tris);
     const Bvh tree = bvh_new(m, mesh_tri3s(m, near->mesh.at, corners), ask->threads); Data uv = {.kind = OF_V2}, rgba = {.kind = OF_RGBA8}, zero = {.kind = OF_U32};
     out->skin = (Hangs){0};
@@ -638,7 +657,9 @@ static bool person_in(FolkAsk *ask, Mem *m, const struct FolkMade *f, uint32_t i
     for (int k = 0; k < 3; k++) { Figure *x = k ? &(*lods)[k - 1] : out; *x = o; if (!laid(m, ask, f, who, &like, &skirt, &worn, k, false, x, why)) return false; }
     (*lods)[2] = o;
     if (!laid(m, ask, f, who, &like, &skirt, &worn, 2, true, &flat, why)) return false;
-    if (!afar(m, ask, f, &flat, 400, tall / 1.75f, &(*lods)[2])) { *why = "nothing left of somebody from afar"; return false; }
+    Flags hung_ = {0};
+    for (size_t i = 0; i < worn.n; i++) PUSH(m, hung_, worn.p[i].round);
+    if (!afar(m, ask, f, &flat, &hung_, 400, tall / 1.75f, &(*lods)[2])) { *why = "nothing left of somebody from afar"; return false; }
     raised(out, lift);
     for (int k = 0; k < 3; k++) raised(&(*lods)[k], lift);
     FolkGirth girth = {0};
