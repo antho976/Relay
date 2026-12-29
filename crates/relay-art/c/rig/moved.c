@@ -156,7 +156,7 @@ static float size_of(Mem *m, const Figure *from, const Clip *clip, const Figure 
 bool moved_ahead(Mem *m, const Figure *f, V2 *out) {
     Pose g = rig_stands(m, f);
     Ats feet = motion_feet(m, f);
-    float x = 0.f, y = 0.f;
+    float x = 0.f, y = 0.f, all = 0.f;
     // Six feet and more point all round, and say nothing of where it looks.
     if (feet.n > 4) return false;
     for (size_t i = 0; i < feet.n; i++) {
@@ -178,9 +178,12 @@ bool moved_ahead(Mem *m, const Figure *f, V2 *out) {
         }
         x = x + to.c[0] - AT(g, foot).t.c[0];
         y = y + to.c[1] - AT(g, foot).t.c[1];
+        all = all + hypotf(to.c[0] - AT(g, foot).t.c[0], to.c[1] - AT(g, foot).t.c[1]);
     }
     float l = hypotf(x, y);
     if (!(l > 0.01f)) return false;
+    // So do four, where two look ahead and two behind.
+    if (feet.n > 2 && l < 0.35f * all) return false;
     *out = (V2){{x / l, y / l}};
     return true;
 }

@@ -1,5 +1,6 @@
 // What follows of itself in a robot's clips, whatever moved the rest: a ram's two halves lie along the line between their ends, and a hose
 // hangs between its two with the length it has. src/mech/hold.rs and what src/mech/mod.rs asks of a figure, in C.
+#include "insect/insect.h"
 #include "mech/kit.h"
 
 typedef struct { size_t a, b; } Ram;
@@ -88,7 +89,7 @@ static void lay(Mem *m, const Held *h, Pose p) {
 static bool lights(const Figure *f) { for (size_t i = 0; i < f->joints.n; i++) if (starts(f->joints.p[i].name, "light_")) return true; return false; }
 void mech_rams(Mem *m, const Figure *f, Clip *c) {
     static const char *const AWAY[] = {"light_", "barrel", "hose_", "missile_"};
-    if (!lights(f)) return;
+    if (!lights(f)) { insect_borne(m, f, c); return; }
     // What slides on purpose, a barrel, a hose or a light drawn in, is not a bone pulled off its length.
     Ats away = AGAIN(c->roam.away);
     for (size_t i = 0; i < f->joints.n; i++) if (any_of(f->joints.p[i].name, AWAY, COUNT(AWAY))) PUSH(m, away, i);

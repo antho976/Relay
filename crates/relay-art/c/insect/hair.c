@@ -1,6 +1,7 @@
 // The hair of an insect: stiff bristles, each one thin face with a root, thick on a bee and one by one on a spider's legs. Not a groom: it is as
 // coarse as the thing is large, stands off the shell, and is the same mesh near by and far off.
 #include "insect/kit.h"
+#include <float.h>
 
 /// Of a kind's body, and of its legs: how many, how long, how wide where they begin, how far they lie back.
 typedef struct { float many, long_, wide, lean; } Pile;
@@ -17,6 +18,7 @@ static void grown(Mem *m, InsectBuilt *b, Pile w, float much, bool limb) {
     float all = 0.f, due = 0.f; size_t had = b->parts.n;
     for (size_t i = 0; i < had; i++) if (grows(&b->parts.p[i], limb)) for (size_t t = 0; t < b->parts.p[i].tris.n; t++) all += area_of(&b->parts.p[i], t);
     if (all <= 0.f || w.many <= 0.f) return;
+    float floor_ = FLT_MAX; for (size_t i = 0; i < b->legs.n; i++) floor_ = leastf(floor_, Z(b->legs.p[i].tip));
     float each = w.many * leastf(much, 2.f) / all, tall = w.long_ * sqrtf(withinf(much, 0.3f, 2.f)); uint32_t s = limb ? 7919u : 104729u;
     for (size_t i = 0; i < had; i++) {
         const InsectPart p = b->parts.p[i]; if (!grows(&p, limb)) continue;
@@ -32,6 +34,8 @@ static void grown(Mem *m, InsectBuilt *b, Pile w, float much, bool limb) {
             if (len(flat) < 0.05f) continue;
             // Some stand far over the rest.
             flat = unit(flat); float h = tall * (0.55f + 0.55f * j4 + (j5 > 0.93f ? 0.5f : 0.f)), half = w.wide * (0.7f + 0.6f * j5) / 2.f; V3 root = mad(at, up, -0.12f * h), tip = mad(root, way, h), face = cross(mul(flat, 2.f * half), sub(tip, root));
+            // None goes into the ground its feet are on.
+            if (Z(tip) < floor_ + 0.004f) continue;
             if (dot(face, up) < 0.f) { flat = neg(flat); face = neg(face); }
             uint32_t n = (uint32_t)o.pts.n; V3 lit = unit(add(up, mul(unit(face), 0.35f)));
             PUSH(m, o.pts, mad(root, flat, -half)); PUSH(m, o.pts, mad(root, flat, half)); PUSH(m, o.pts, tip);

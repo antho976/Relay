@@ -73,8 +73,23 @@ static Own own_of(const InsectBuilt *b, const InsectMoved *c, size_t j, size_t i
 }
 static V3 tip_of(const InsectBuilt *b, const InsectMoved *c, const InsectLeg *l, size_t i) { Own o = own_of(b, c, bone_of(b, l->foot), i); return add(o.at, quat_turn(o.q, sub(l->tip, l->ankle))); }
 
+/// No joint jumps: as judge/clip.c has it, by which an export is refused.
+static void jumpy(const InsectMoved *c, const char *kind, const char *what) {
+    for (size_t k = 0; k < c->keys.n; k++) {
+        const InsectKeys *y = &c->keys.p[k].keys; size_t many = y->n - 1; float worst = 0.f; size_t at = 0;
+#define TURN(i) (2.f * to_degrees(acosf(leastf(fabsf(quat_mul(quat_inv(insect_turned((float)y->p[i].rot.c[0], (float)y->p[i].rot.c[1], (float)y->p[i].rot.c[2])), insect_turned((float)y->p[i + 1].rot.c[0], (float)y->p[i + 1].rot.c[1], (float)y->p[i + 1].rot.c[2])).c[3]), 1.f))))
+        for (size_t i = 0; i < many; i++) {
+            float is = TURN(i), near = 0.f; if (is < 11.f) continue;
+            for (int q = -2; q <= 2; q++) { int64_t j = (int64_t)i + q, l = (int64_t)many; if (!q) continue; if (c->looped) j = ((j % l) + l) % l; if (j >= 0 && j < l) near = mostf(near, TURN((size_t)j)); }
+            if (is > near * 3.4f + 2.f && is > worst) { worst = is; at = i + 1; }
+        }
+#undef TURN
+        if (worst > 0.f) SAY("%s jumps %.0f degrees at frame %zu of %zu", c->keys.p[k].bone, (double)worst, at, many);
+    }
+}
+
 static void walk(Mem *m, const RInsect *r, const InsectBuilt *b, const char *kind, const char *what, InsectAsk a) {
-    a.travel = true; InsectMoved c = insect_moved(m, r, b, "walk", &a, 30.); size_t n = c.keys.p[0].keys.n - 1, legs = b->legs.n; float long_ = b->scale;
+    a.travel = true; InsectMoved c = insect_moved(m, r, b, "walk", &a, 30.); size_t n = c.keys.p[0].keys.n - 1, legs = b->legs.n; float long_ = b->scale; jumpy(&c, kind, what);
     Quat back = quat_inv(quat_mul(quat_axis(v3(1.f, 0.f, 0.f), rad(-(float)a.slope)), quat_axis(v3(0.f, 1.f, 0.f), rad(-(float)a.side)))); float slid = 0.f, off = 0.f, apart = 0.f; size_t fewest = legs, lifts[INSECT_LEG * 4] = {0};
     LIST(uint8_t, Downs); Downs down = {0}; V3s at = {0}; SIZED(m, down, legs * (n + 1)); SIZED(m, at, legs * (n + 1));
     for (size_t i = 0; i <= n; i++) {
@@ -95,7 +110,7 @@ static void walk(Mem *m, const RInsect *r, const InsectBuilt *b, const char *kin
 }
 static void act(Mem *m, const RInsect *r, const InsectBuilt *b, const char *kind, const char *what) {
     if (insect_cannot(insect_of_kind(r), what)) return;
-    InsectAsk a = {.much = 1.}; InsectMoved c = insect_moved(m, r, b, what, &a, 30.); size_t n = c.keys.p[0].keys.n - 1; double gap = 0., first = 0.; float low = FLT_MAX;
+    InsectAsk a = {.much = 1.}; InsectMoved c = insect_moved(m, r, b, what, &a, 30.); size_t n = c.keys.p[0].keys.n - 1; double gap = 0., first = 0.; float low = FLT_MAX; jumpy(&c, kind, what);
     for (size_t k = 0; k < c.keys.n; k++) { const InsectKeys *y = &c.keys.p[k].keys; if (bone_of(b, c.keys.p[k].bone) == NO_BONE) SAY("moves no bone %s", c.keys.p[k].bone); for (int q = 0; q < 3; q++) { double d = fabs(y->p[0].rot.c[q] - y->p[n].rot.c[q]); gap = most(gap, fabs(d - round(d / 360.) * 360.)); first = most(first, fabs(y->p[0].rot.c[q])); } }
     if (c.looped && gap > 0.05) SAY("does not meet itself: %.2f degrees", gap);
     if (!c.looped && strcmp(what, "land") && first > 9.) SAY("does not begin as it stands: %.1f degrees", first);

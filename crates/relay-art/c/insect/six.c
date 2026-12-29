@@ -30,7 +30,7 @@ void insect_ant(Bug *b) {
     insect_horned(b, v3(0.f, -0.40f, 0.06f), v3(0.f, -0.6f, 0.8f), 0.14f, 0.022f);
     BOTH(b) {
         insect_eye(b, "head", v3(0.088f, -0.395f, 0.028f), v3(0.018f, 0.030f, 0.026f), v3(-0.15f, -1.f, -0.35f), 12);
-        insect_jaw(b, v3(0.046f, -0.476f, -0.046f), v3(0.004f, -0.590f, -0.082f), 0.021f, 0.24f, 5);
+        insect_jaw(b, v3(0.046f, -0.476f, -0.046f), v3(0.010f, -0.590f, -0.082f), 0.021f, 0.24f, 5);
         insect_feeler(b, v3(0.028f, -0.446f, 0.018f), v3(0.150f, -0.500f, 0.110f), v3(0.165f, -0.600f, 0.075f), v3(0.150f, -0.715f, 0.000f), 0.0095f, 0.0125f, 11, FEELER_PLAIN);
     }
     insect_ungrown(b, was);
@@ -49,16 +49,20 @@ static float collar(const void *of, float u, float a) { (void)of; return 0.035f 
 void insect_beetle(Bug *b) {
     Mem *m = b->m; const RInsect *r = b->r; begin(b, 0.150f); static const Ribs RIBS = {7.f, 0.055f}; const float deep = 0.022f;
     insect_on(b, "trunk", INSECT_UNDER);
-    insect_hull(b, RINGS({{{0.f, -0.330f, -0.005f}}, 0.f, 0.f, 0.f}, {{{0.f, -0.260f, -0.005f}}, 0.150f, 0.070f, 0.070f}, {{{0.f, -0.110f, 0.f}}, 0.188f, 0.055f, 0.088f}, {{{0.f, 0.040f, 0.f}}, 0.215f, 0.030f, 0.092f}, {{{0.f, 0.230f, 0.f}}, 0.200f, 0.030f, 0.078f}, {{{0.f, 0.380f, 0.f}}, 0.130f, 0.024f, 0.054f}, {{{0.f, 0.470f, 0.002f}}, 0.f, 0.f, 0.f}), UPRIGHT, (Form){.rings = 26, .sides = 22, .bump = ribbed, .of = &RIBS});
+    Rings under = RINGS({{{0.f, -0.330f, -0.005f}}, 0.f, 0.f, 0.f}, {{{0.f, -0.260f, -0.005f}}, 0.150f, 0.070f, 0.070f}, {{{0.f, -0.110f, 0.f}}, 0.188f, 0.055f, 0.088f}, {{{0.f, 0.040f, 0.f}}, 0.215f, 0.030f, 0.092f}, {{{0.f, 0.230f, 0.f}}, 0.200f, 0.030f, 0.078f}, {{{0.f, 0.380f, 0.f}}, 0.130f, 0.024f, 0.054f}, {{{0.f, 0.470f, 0.002f}}, 0.f, 0.f, 0.f});
+    insect_hull(b, under, UPRIGHT, (Form){.rings = 14, .sides = 22, .bump = ribbed, .of = &RIBS, .to = 0.50f});
+    insect_plates(b, under, UPRIGHT, (Form){.rings = 14, .sides = 22, .bump = ribbed, .of = &RIBS}, "abdomen_%zu", "trunk", CUTS(0.46f, 1.f), 0.f); b->out->plates = 1; insect_bone(b, "abdomen_end", "abdomen_1", v3(0.f, 0.400f, 0.f)); insect_on(b, "trunk", INSECT_UNDER);
     b->stuff = INSECT_SHELL;
     insect_shield(b, RINGS({{{0.f, -0.345f, 0.f}}, 0.105f, 0.066f, 0.05f}, {{{0.f, -0.300f, 0.f}}, 0.160f, 0.102f, 0.06f}, {{{0.f, -0.215f, 0.f}}, 0.206f, 0.140f, 0.07f}, {{{0.f, -0.115f, 0.f}}, 0.214f, 0.148f, 0.07f}), UPRIGHT, (Form){.rings = 13, .sides = 28, .square = 2.2f, .bump = collar}, v2(-104.f, 104.f), 0.013f);
     // The little shield between the cases.
     insect_ball(b, v3(0.f, -0.080f, 0.1395f), v3(0.030f, 0.055f, 0.009f), v3(0.f, 1.f, 0.10f), 6, 8);
     Rings dome = RINGS({{{0.f, -0.128f, 0.f}}, 0.186f, 0.132f, 0.05f}, {{{0.f, -0.060f, 0.f}}, 0.226f, 0.156f, 0.05f}, {{{0.f, 0.080f, 0.f}}, 0.248f, 0.178f, 0.05f}, {{{0.f, 0.230f, 0.f}}, 0.242f, 0.170f, 0.05f}, {{{0.f, 0.370f, 0.f}}, 0.186f, 0.126f, 0.05f}, {{{0.f, 0.455f, 0.f}}, 0.100f, 0.066f, 0.04f}, {{{0.f, 0.492f, 0.f}}, 0.f, 0.f, 0.f});
     insect_ridged(b, dome, UPRIGHT, 1, "trunk", 0.05f, CUTS(-0.9f, 0.f));
+    // Each case a hair to its own side: where the two end in one point they would be one piece.
+    Rings half = rings_of(m, dome.p, dome.n); for (size_t i = 0; i < half.n; i++) X(half.p[i].at) = 0.003f;
     BOTH(b) {
         insect_bone(b, "case_*", "trunk", v3(0.060f, -0.118f, 0.100f)); insect_on(b, "case_*", INSECT_CASE);
-        insect_shield(b, dome, UPRIGHT, (Form){.rings = 20, .sides = 20, .square = 2.15f, .bump = cased, .of = &deep}, v2(0.15f, 100.f), 0.012f);
+        insect_shield(b, half, UPRIGHT, (Form){.rings = 20, .sides = 20, .square = 2.15f, .bump = cased, .of = &deep}, v2(2.2f, 100.f), 0.012f);
         insect_end(b, "case_*", v3(0.080f, 0.400f, 0.040f)); insect_winged(b, "case_*", v3(0.060f, -0.118f, 0.100f), v3(0.8f, 0.4f, 0.45f), quat_mul(insect_turned(0.f, -38.f, 0.f), insect_turned(30.f, 0.f, -62.f)), 5.f, 0.f, true);
         if (r->wings > 0.) {
             Grown was = insect_grown(b, v3(0.090f, -0.070f, 0.075f), r->wings); b->stuff = INSECT_WING;
@@ -111,7 +115,7 @@ void insect_bee(Bug *b, bool wasp) {
     if (!wasp) { insect_on(b, "head", INSECT_CLAW); insect_hook(b, KEPT(V3s, v3(0.f, -0.385f, -0.115f), v3(0.f, -0.392f, -0.165f), v3(0.f, -0.375f, -0.215f)), v3(0.f, -1.f, 0.f), 0.012f, 0.005f, 1.f, 7); }
     BOTH(b) {
         insect_eye(b, "head", v3(0.098f, -0.366f, 0.020f), v3(0.031f, 0.080f, 0.043f), v3(-0.16f, 0.03f, 1.f), 18);
-        insect_jaw(b, v3(0.036f, -0.386f, -0.112f), v3(0.000f, -0.402f, -0.176f), wasp ? 0.016f : 0.012f, 0.22f, wasp ? 3 : 1);
+        insect_jaw(b, v3(0.036f, -0.386f, -0.112f), v3(wasp ? 0.012f : 0.009f, -0.402f, -0.176f), wasp ? 0.016f : 0.012f, 0.22f, wasp ? 3 : 1);
         insect_feeler(b, v3(0.020f, -0.410f, 0.018f), v3(0.062f, -0.462f, 0.098f), v3(0.110f, -0.545f, 0.082f), v3(0.150f, -0.625f, wasp ? 0.030f : 0.040f), 0.0088f, 0.0088f, 10, FEELER_PLAIN);
     }
     FOR(float, x, -1.f, 0.f, 1.f) insect_eye(b, "head", v3(x * 0.017f, -0.372f - (x == 0.f ? 0.006f : 0.f), x == 0.f ? 0.094f : 0.106f), v3(0.0062f, 0.0062f, 0.0062f), UPRIGHT, 6);
@@ -194,7 +198,7 @@ void insect_mantis(Bug *b) {
     insect_horned(b, v3(0.f, -0.41f, 0.26f), v3(0.f, -0.2f, 1.f), 0.10f, 0.012f);
     BOTH(b) {
         insect_eye(b, "head", v3(0.066f, -0.414f, 0.248f), v3(0.024f, 0.038f, 0.026f), v3(0.42f, 0.f, 1.f), 18);
-        insect_jaw(b, v3(0.012f, -0.436f, 0.172f), v3(0.002f, -0.446f, 0.142f), 0.0075f, 0.22f, 2);
+        insect_jaw(b, v3(0.012f, -0.436f, 0.172f), v3(0.005f, -0.446f, 0.142f), 0.0075f, 0.22f, 2);
         insect_feeler(b, v3(0.010f, -0.432f, 0.258f), v3(0.018f, -0.448f, 0.275f), v3(0.075f, -0.580f, 0.330f), v3(0.150f, -0.740f, 0.300f), 0.0048f, 0.0012f, 14, FEELER_PLAIN);
     }
     FOR(float, x, -1.f, 0.f, 1.f) insect_eye(b, "head", v3(x * 0.009f, -0.432f, 0.262f + (x == 0.f ? -0.006f : 0.005f)), v3(0.0040f, 0.0040f, 0.0040f), v3(0.f, -1.f, 0.f), 6);
@@ -250,7 +254,7 @@ void insect_locust(Bug *b) {
     insect_horned(b, v3(0.f, -0.43f, 0.06f), v3(0.f, -0.7f, 0.7f), 0.12f, 0.016f);
     BOTH(b) {
         insect_eye(b, "head", v3(0.050f, -0.410f, 0.050f), v3(0.022f, 0.034f, 0.026f), v3(0.f, 0.2f, 1.f), 16);
-        insect_jaw(b, v3(0.030f, -0.408f, -0.086f), v3(0.002f, -0.414f, -0.126f), 0.0135f, 0.26f, 2);
+        insect_jaw(b, v3(0.030f, -0.408f, -0.086f), v3(0.007f, -0.414f, -0.126f), 0.0135f, 0.26f, 2);
         insect_feeler(b, v3(0.018f, -0.452f, 0.046f), v3(0.026f, -0.476f, 0.064f), v3(0.070f, -0.580f, 0.130f), v3(0.130f, -0.700f, 0.170f), 0.0072f, 0.0030f, 14, FEELER_PLAIN);
         insect_on(b, "head", INSECT_LIMB); insect_beads(b, KEPT(V3s, v3(0.030f, -0.392f, -0.096f), v3(0.042f, -0.410f, -0.124f), v3(0.034f, -0.408f, -0.150f)), UPRIGHT, 0.0062f, 0.0052f, 3, 6);
     }

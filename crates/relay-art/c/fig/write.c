@@ -299,7 +299,8 @@ static const char *bare(const char *name) {
     return name;
 }
 /// src/tex/mod.rs, `Maps::put`: the material whole, its pictures at the end of `images`; `at`: how many textures the file has already.
-static Doc *painted(Buf *b, const FigMap *x, size_t at, Doc *images) {
+/// `sheer`: it is seen through, and how far its picture says; it is not cut out by that.
+static Doc *painted(Buf *b, const FigMap *x, size_t at, bool sheer, Doc *images) {
     Mem *m = b->m;
     Doc *mat = stuff_doc_object(m);
     SET(mat, "name", stuff_doc_text(m, x->material));
@@ -326,7 +327,7 @@ static Doc *painted(Buf *b, const FigMap *x, size_t at, Doc *images) {
         SET(mat, "emissiveTexture", glow);
         SET(mat, "emissiveFactor", one);
     }
-    if (x->file[FIG_COLOR].n > 25 && x->file[FIG_COLOR].p[25] == 6) { SET(mat, "alphaMode", stuff_doc_text(m, "MASK")); SET(mat, "doubleSided", stuff_doc_true(m, true)); }
+    if (!sheer && x->file[FIG_COLOR].n > 25 && x->file[FIG_COLOR].p[25] == 6) { SET(mat, "alphaMode", stuff_doc_text(m, "MASK")); SET(mat, "doubleSided", stuff_doc_true(m, true)); }
     // No part of a glTF material: other tools pass over it.
     Doc *grain = POINTS(FIG_GRAIN, "Grain");
     if (x->grained && grain->kind == JSON_OBJECT) {
@@ -361,7 +362,8 @@ static void looks(Buf *b, const Figure *f, const FigMaps *maps, Doc *look, Doc *
         size_t s = 0, had = images->of.n;
         while (s < f->mats.n && strcmp(AT(f->mats, s), x->material)) s++;
         if (s == f->mats.n) continue;
-        Doc *mat = painted(b, x, textures->of.n, images);
+        const Doc *mode = stuff_doc_get(AT(mats->of, s).is, "alphaMode");
+        Doc *mat = painted(b, x, textures->of.n, stuff_doc_is(mode, JSON_TEXT) && mode->n == 5 && !memcmp(mode->text, "BLEND", 5), images);
         AT(mats->of, s).is = stuff_over(m, AT(mats->of, s).is, mat);
         for (size_t i = had; i < images->of.n; i++) { Doc *t = stuff_doc_object(m); SET(t, "source", WHOLE(i)); stuff_doc_add(m, textures, t); }
     }

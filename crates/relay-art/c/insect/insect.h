@@ -89,6 +89,8 @@ LIST(InsectCue, InsectCues);
 typedef struct { double seconds; bool looped; InsectTracks keys; InsectCues cues; } InsectMoved;
 InsectMoved insect_moved(Mem *m, const RInsect *r, const InsectBuilt *b, const char *what, const InsectAsk *ask, double fps);
 
+void insect_borne(Mem *m, const Figure *f, Clip *c);           // for the checks: when nothing is to stand
+
 // ---- paint.c
 extern const char *const insect_PATTERNS[8];
 /// pattern: one of those. metal: how much its colour turns with the light, as a jewel beetle's.

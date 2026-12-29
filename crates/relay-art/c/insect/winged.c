@@ -74,7 +74,7 @@ void insect_dragonfly(Bug *b) {
     BOTH(b) {
         // Two eyes that meet on top and are most of its head.
         insect_eye(b, "head", v3(0.040f, -0.376f, 0.016f), v3(0.045f, 0.050f, 0.048f), v3(0.40f, 0.f, 1.f), 28);
-        insect_jaw(b, v3(0.022f, -0.412f, -0.044f), v3(0.002f, -0.428f, -0.066f), 0.0085f, 0.24f, 2);
+        insect_jaw(b, v3(0.022f, -0.412f, -0.044f), v3(0.006f, -0.428f, -0.066f), 0.0085f, 0.24f, 2);
         insect_feeler(b, v3(0.012f, -0.428f, 0.012f), v3(0.016f, -0.440f, 0.020f), v3(0.026f, -0.462f, 0.034f), v3(0.038f, -0.482f, 0.044f), 0.0030f, 0.0008f, 4, FEELER_PLAIN);
     }
     insect_ungrown(b, was);
