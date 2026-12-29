@@ -343,7 +343,7 @@ static void flat(void) {
     for (uint32_t a = 0; a < faces_of(&o.mesh); a++) for (uint32_t b = 0; b < a; b++) if (dot(unit(face_way(&o.mesh, a)), unit(face_way(&o.mesh, b))) > .999f && memcmp(&AT(uv->v2, (size_t)a * 3), &AT(uv->v2, (size_t)b * 3), sizeof(V2))) SAY("one side of a block is of two colours");
     Heap g = {.m = &m};
     enum { N = 60 };
-    for (uint32_t y = 0; y <= N; y++) for (uint32_t x = 0; x <= N; x++) PUSH(&m, g.at, v3((float)x - 30.f, (float)y - 30.f, 2.f * sinf((float)x * .2f) * cosf((float)y * .17f)));
+    for (uint32_t y = 0; y <= N; y++) for (uint32_t x = 0; x <= N; x++) PUSH(&m, g.at, v3((float)x - 30.f, (float)y - 30.f, .137f + withinf(hypotf((float)x - 30.f, (float)y - 30.f) * .1f - 1.2f, 0.f, 1.f) * 2.f * sinf((float)x * .2f) * cosf((float)y * .17f)));
     for (uint32_t y = 0; y < N; y++) for (uint32_t x = 0; x < N; x++) { const uint32_t a = y * (N + 1) + x; face(&g, a, a + 1, a + N + 2, 0, 0); face(&g, a, a + N + 2, a + N + 1, 0, 0); }
     done(&g, "SM_Ground", MATS, 1);
     for (int k = 1; k < GUISE_KINDS; k++) {
@@ -351,6 +351,19 @@ static void flat(void) {
         if ((why = guise_onto(&m, &l, &g.g, 1.f, &HELP, 2, &o))) SAY("ground, %s: %s", guise_names[k], why);
         double seen = 0.;
         for (uint32_t f = 0; f < faces_of(&o.mesh); f++) seen += (double)mostf(face_way(&o.mesh, f).c[2], 0.f);
+        // Its middle is level, and what stands there stands on it.
+        Tri3s t = {0};
+        for (uint32_t f = 0; f < faces_of(&o.mesh); f++) PUSH(&m, t, guise_tone_tri(&o.mesh, f));
+        const Bvh tree = bvh_new(&m, t, 1);
+        for (int i = 0; i < 49; i++) {
+            Hit hit;
+            const V3 p = v3((float)(i % 7) * 2.7f - 8.13f, (float)(i / 7) * 2.7f - 8.07f, 9.f);
+            if (!bvh_ray(&tree, p, v3(0.f, 0.f, -1.f), 20.f, &hit)) SAY("ground has a hole, %s", guise_names[k]);
+            if (fabsf(9.f - hit.t - .137f) > .035f) SAY("level ground at 0.137 is at %.3f, %s", (double)(9.f - hit.t), guise_names[k]);
+        }
+        const size_t had = faces_of(&o.mesh);
+        guise_inked(&m, &l, &o, 2);
+        if (faces_of(&o.mesh) != had) SAY("ground has a line round it, %s", guise_names[k]);
         if (seen < 3420. || seen > 3800.) SAY("ground of 3600 square metres is %.0f, %s", seen, guise_names[k]);
     }
     mem_close(&m);

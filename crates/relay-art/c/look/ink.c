@@ -34,6 +34,15 @@ void guise_inked(Mem *m, const RGuise *look, Guised *io, unsigned threads) {
         // Bricks, tiles, twigs by the hundred: the wall, the roof and the bough have a line, and each of them the one in its picture.
         Ids piece = {0};
         const size_t many = guise_form_pieces(&own, &io->mesh, &piece);
+        // Ground, which has no back, has no outline either: it would be a second horizon over the first, and as many triangles again.
+        V3s way = {0};
+        Floats area = {0};
+        SIZED(&own, way, many);
+        SIZED(&own, area, many);
+        FILL(way, v3(0.f, 0.f, 0.f));
+        FILL(area, 0.f);
+        for (size_t f = 0; f < n; f++) { const V3 w = face_way(&io->mesh, f); const uint32_t k = AT(piece, f); AT(way, k) = add(AT(way, k), w); AT(area, k) += len(w); }
+        for (size_t f = 0; f < n; f++) { const uint32_t k = AT(piece, f); if (AT(area, k) > 60.f && len(AT(way, k)) > .5f * AT(area, k)) keep.p[f] = 0; }
         Box3 all;
         if (many > 90 && mesh_box(&io->mesh, &all)) {
             LIST(Box3, Boxes);

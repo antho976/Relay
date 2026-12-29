@@ -360,6 +360,19 @@ static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float c
             }
             }
             if (g->hangs.n) of_one_piece(&own, &part);
+            // Two cubes that meet in nothing but an edge are joined by a third: an edge of four faces is none to an engine.
+            else for (int turn = 0; turn < 3; turn++) for (size_t at = 0; at < part.is.n; at++) {
+                if (!part.is.p[at]) continue;
+                const int64_t p[3] = {(int64_t)(at % in.n[0]), (int64_t)(at / in.n[0] % in.n[1]), (int64_t)(at / in.n[0] / in.n[1])};
+                for (int a = 0; a < 3; a++) for (int d = -1; d <= 1; d += 2) {
+                    // In the plane across way `a`, the corner beyond; the lower of the two between them, or the first.
+                    const int u = a == 2 ? 0 : 2, v = a == 0 ? 1 : a == 1 ? 0 : 1;
+                    int64_t one[3] = {p[0], p[1], p[2]}, two[3] = {p[0], p[1], p[2]}, far[3] = {p[0], p[1], p[2]};
+                    one[u] -= 1; two[v] += d; far[u] -= 1; far[v] += d;
+                    if (is_at(&part, one[0], one[1], one[2]) || is_at(&part, two[0], two[1], two[2]) || !is_at(&part, far[0], far[1], far[2])) continue;
+                    AT(part.is, at_(&part, (size_t)one[0], (size_t)one[1], (size_t)one[2])) = SOLID_AT;
+                }
+            }
             for (size_t at = 0; at < in.in.n; at++) AT(in.in, at) = part.is.p[at] != EMPTY;
         }
         for (size_t at = 0; at < in.in.n; at++) {
@@ -607,6 +620,35 @@ static Lyings lyings(Mem *m, const Guised *g, Box3 box) {
     }
     return all;
 }
+/// Ground is raised or lowered by less than a cube, so that the height most of its level places have is the top of one: what stands there would
+/// else be up to its ankles in it. 0 for what is no ground.
+static float levelled(Mem *m, const Mesh *of, float cell) {
+    V3 way = v3(0.f, 0.f, 0.f);
+    float area = 0.f, most_ = 0.f, at = 0.f;
+    Box3 box;
+    if (!mesh_box(of, &box)) return 0.f;
+    enum { STEPS = 512 };
+    Floats by = {0}, high = {0};
+    SIZED(m, by, STEPS);
+    SIZED(m, high, STEPS);
+    FILL(by, 0.f);
+    FILL(high, 0.f);
+    for (uint32_t f = 0; f < faces_of(of); f++) {
+        const V3 w = face_way(of, f);
+        const float a = len(w);
+        way = add(way, w); area += a;
+        if (w.c[2] < .985f * a) continue;
+        const Tri3 t = guise_tone_tri(of, f);
+        const float z = (t.p[0].c[2] + t.p[1].c[2] + t.p[2].c[2]) / 3.f;
+        const size_t k = (size_t)withinf((z - box.lo.c[2]) / mostf(box.hi.c[2] - box.lo.c[2], 1e-6f) * (float)STEPS, 0.f, (float)(STEPS - 1));
+        AT(by, k) += a; AT(high, k) += a * z;
+    }
+    if (area < 60.f || way.c[2] < .5f * area) return 0.f;
+    for (size_t k = 0; k < STEPS; k++) if (by.p[k] > most_) { most_ = by.p[k]; at = high.p[k] / by.p[k]; }
+    if (most_ < .02f * area) return 0.f;
+    const float to = at / cell + .03f;
+    return (ceilf(to) - to) * cell;
+}
 const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, float share_, unsigned threads, Guised *out) {
     // A body has cubes half as large: at a house's size a face would be two of them.
     float cell = guise_cells_wide(&g->mesh, (float)look->cell * (g->hangs.n ? .5f : 1.f), g->hangs.n ? 160 : 76);
@@ -617,7 +659,19 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
     mem_open(&own);
     Ids clear = {0};
     Faces o = {0};
-    if (!g->hangs.n) cubed(m, g, s, h, cell, threads, NULL, NULL, &own, &clear, &o);
+    const float lift = g->hangs.n ? 0.f : levelled(&own, &g->mesh, cell);
+    if (lift > 0.f) {
+        Guised up = *g;
+        Skin skin = *s;
+        up.mesh = mesh_copy(&own, &g->mesh);
+        for (size_t k = 0; k < up.mesh.at.n; k++) up.mesh.at.p[k].c[2] += lift;
+        skin.g = &up;
+        skin.tris = (Tri3s){0};
+        for (size_t k = 0; k < s->face.n; k++) PUSH(&own, skin.tris, guise_tone_tri(&up.mesh, s->face.p[k]));
+        if (skin.tris.n) skin.tree = bvh_new(&own, skin.tris, threads);
+        cubed(m, &up, &skin, h, cell, threads, NULL, NULL, &own, &clear, &o);
+        for (size_t k = 0; k < o.at.n; k++) o.at.p[k].c[2] -= lift;
+    } else if (!g->hangs.n) cubed(m, g, s, h, cell, threads, NULL, NULL, &own, &clear, &o);
     else {
         const Lyings ways = lyings(&own, g, box);
         Flags done = {0}, now = {0};

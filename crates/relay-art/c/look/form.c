@@ -194,6 +194,38 @@ static void numbered(Mem *m, Mesh *io, uint32_t number) {
     if (!mesh_set(m, io, "bit", BY_FACE, &d)) give_up("a number for each face that is not");
 }
 
+/// Whether a piece is ground: wide, with no back, and seen from above.
+static bool ground_of(const Mesh *a) {
+    V3 way = v3(0.f, 0.f, 0.f);
+    float area = 0.f;
+    for (size_t f = 0; f < faces_of(a); f++) { const V3 w = face_way(a, f); way = add(way, w); area += len(w); }
+    return area > 60.f && way.c[2] > .5f * area;
+}
+/// Ground with fewer faces. Things stand on it: where it is level it stays within `most_` metres of where it was, on a slope within six times that.
+static void ground_fewer(Mem *m, const Mesh *a, float most_, unsigned threads, Mesh *out) {
+    float off = 4.f * most_;
+    for (int turn = 0; turn < 9; turn++, off *= .5f) {
+        Mesh b;
+        if (!guise_form_near(m, a, off, &b)) continue;
+        Mem own;
+        mem_open(&own);
+        Tri3s t = {0};
+        for (uint32_t f = 0; f < faces_of(&b); f++) PUSH(&own, t, guise_tone_tri(&b, f));
+        const Bvh tree = bvh_new(&own, t, threads);
+        size_t bad = 0;
+        const size_t step = faces_of(a) / 6000 + 1;
+        for (uint32_t f = 0; f < faces_of(a); f += (uint32_t)step) {
+            const Tri3 x = guise_tone_tri(a, f);
+            const V3 p = mul(add(x.p[0], add(x.p[1], x.p[2])), 1.f / 3.f), w = face_way(a, f);
+            Near near;
+            bad += !bvh_nearest(&tree, p, (w.c[2] > .985f * len(w) ? 1.f : 6.f) * most_, &near);
+        }
+        mem_close(&own);
+        if (!bad) { *out = b; return; }
+    }
+    *out = *a;
+}
+
 typedef struct { Mem *m; const Mesh *of; const Parted *all; const Flags *tile; float off, crumb; Mesh *out; bool grow; } Fewer;
 static bool shut(Mem *m, const Mesh *of) {
     const EdgeMap e = edges_of(m, of, 1);
@@ -214,6 +246,7 @@ static void fewer_some(void *of, size_t from, size_t to) {
         // One that is small or thin beside how far off its points may be would come to nothing, or gape where it meets the next.
         double room = 0.;
         for (size_t f = 0; f < faces_of(&a); f++) { const Tri3 t = guise_tone_tri(&a, (uint32_t)f); room += (double)dot(t.p[0], cross(t.p[1], t.p[2])) / 6.; }
+        if (p->area > 60.f && ground_of(&a)) { ground_fewer(&own, &a, mostf(.0008f * long_of(p), .02f), 1, &b); MEM_KEEP(q->m, &own, MEM_ROOT(b)); q->out[i] = b; continue; }
         // A strip that lies on something and has no back is as thin as can be.
         const float thick = shut(&own, &a) ? 2.f * (float)fabs(room) / mostf(p->area, 1e-12f) : 0.f;
         if (faces_of(&a) <= 12 || !guise_form_near(&own, &a, (p->fine ? .30f : 1.f) * leastf(q->off, mostf(leastf(seen_of(p) * .05f, .28f * thick), q->off * (thick > 0.f ? .12f : .45f))), &b)) b = a;
@@ -425,9 +458,11 @@ static bool sheeted(Mem *m, const Skin *s, float cell, float soft, uint32_t seed
         if (p->area < 900.f * cell * cell || len(way) < .5f * p->area) { for (size_t k = 0; k < p->faces; k++) PUSH(m, left, guise_tone_tri(&of, AT(all.face, p->first + k))); continue; }
         Mesh a = one_of(&own, &of, &all, i), b;
         eased(&own, &a, 6, threads);
-        if (!guise_form_near(&own, &a, cell * .35f, &b)) b = a;
+        if (ground_of(&a)) ground_fewer(&own, &a, mostf(.0004f * long_of(p), .02f), threads, &b);
+        else if (!guise_form_near(&own, &a, cell * .35f, &b)) b = a;
         const V3s to = guise_form_ways(&own, &b);
-        for (size_t k = 0; k < b.at.n; k++) b.at.p[k] = add(b.at.p[k], mul(AT(to, k), soft * .30f * (noise_smooth(mul(b.at.p[k], .35f / (soft + 2.f * cell)), seed, (Wrap){{0, 0, 0}}) - .5f)));
+        const float thumb = leastf(soft * .30f, .015f);         // what stands on it is to stand on it still
+        for (size_t k = 0; k < b.at.n; k++) b.at.p[k] = add(b.at.p[k], mul(AT(to, k), thumb * (noise_smooth(mul(b.at.p[k], .35f / (soft + 2.f * cell)), seed, (Wrap){{0, 0, 0}}) - .5f)));
         b.layers = (Layers){0};
         if (any) mesh_add(&own, &o, &b); else o = b;
         any = true;
