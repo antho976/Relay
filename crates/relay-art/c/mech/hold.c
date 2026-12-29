@@ -1,5 +1,6 @@
 // What follows of itself in a robot's clips, whatever moved the rest: a ram's two halves lie along the line between their ends, and a hose
 // hangs between its two with the length it has. src/mech/hold.rs and what src/mech/mod.rs asks of a figure, in C.
+#include "insect/insect.h"
 #include "mech/kit.h"
 
 typedef struct { size_t a, b; } Ram;
@@ -88,7 +89,7 @@ static void lay(Mem *m, const Held *h, Pose p) {
 static bool lights(const Figure *f) { for (size_t i = 0; i < f->joints.n; i++) if (starts(f->joints.p[i].name, "light_")) return true; return false; }
 void mech_rams(Mem *m, const Figure *f, Clip *c) {
     static const char *const AWAY[] = {"light_", "barrel", "hose_", "missile_"};
-    if (!lights(f)) return;
+    if (!lights(f)) { insect_borne(m, f, c); return; }
     // What slides on purpose, a barrel, a hose or a light drawn in, is not a bone pulled off its length.
     Ats away = AGAIN(c->roam.away);
     for (size_t i = 0; i < f->joints.n; i++) if (any_of(f->joints.p[i].name, AWAY, COUNT(AWAY))) PUSH(m, away, i);
@@ -96,6 +97,9 @@ void mech_rams(Mem *m, const Figure *f, Clip *c) {
     Held h = held_of(m, f);
     for (size_t i = 0; i < c->frames.n; i++) lay(m, &h, c->frames.p[i]);
 }
+
+/// Whether robot() made it, or insect(): the ones whose every part is stiff on its bone.
+static bool stiff(const Figure *f) { return lights(f) || (rig_joint(f, "trunk") != NO_BONE && rig_joint(f, "coxa_2_l") != NO_BONE && rig_joint(f, "femur_3_r") != NO_BONE); }
 
 MechBoxes mech_boxes(Mem *m, const Figure *f) {
     static const char *const OTHERS[] = {"piston_", "light_", "aerial_", "hose_", "missile_"};
@@ -115,7 +119,7 @@ MechBoxes mech_boxes(Mem *m, const Figure *f) {
     return out;
 }
 void mech_collision(Mem *m, const Figure *f, JsonOut *o) {
-    if (!lights(f)) { json_word(o, "null"); return; }
+    if (!stiff(f)) { json_word(o, "null"); return; }
     MechBoxes all = mech_boxes(m, f);
     json_open(o, '[');
     for (size_t i = 0; i < all.n; i++) {

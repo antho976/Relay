@@ -4,15 +4,26 @@
 #include "make/forged.h"
 #include "forge/forge.h"
 #include "mech/mech.h"
+#include "insect/insect.h"
 const char *forge_written(void *of, Mem *m, const char *text, double size, const char *font, double spacing, double align, double wide, void *out);     // forge/write.h
 
+/// An insect, built once for all its parts as a robot is.
+static const char *hatched(Mem *m, const RInsectPiece *p, MakeRobots *kept, Mem *long_, pthread_mutex_t *lock, unsigned threads, Mesh *out) {
+    const InsectBuilt *b = NULL; const char *why = NULL;
+    pthread_mutex_lock(lock);
+    for (size_t i = 0; i < kept->n && !b; i++) if (kept->p[i].insect && recipe_same(recipe_way_RInsect(), kept->p[i].insect, &p->insect)) b = kept->p[i].built;
+    if (!b) { b = insect_built(long_, &p->insect); PUSH(long_, *kept, (MakeRobot){.built = b, .insect = &p->insect}); }
+    pthread_mutex_unlock(lock);
+    return insect_make(m, p->piece, b, threads, out, &why) ? NULL : why;
+}
 const char *make_forged(void *writer, Mem *m, const RForged *f, MakeRobots *kept, Mem *long_, pthread_mutex_t *lock, unsigned threads, Mesh *out) {
     const ForgeNeeds needs = {.threads = threads, .of = writer, .written = forge_written};
+    if (f->what.is == FORGED_THING_INSECT) return hatched(m, f->what.insect, kept, long_, lock, threads, out);
     if (f->what.is != FORGED_THING_ROBOT) return forge_make(m, f, &needs, out);
     const RRobotPiece *p = f->what.robot; const MechBuilt *b = NULL; const char *why = NULL;
     pthread_mutex_lock(lock);
-    for (size_t i = 0; i < kept->n && !b; i++) if (recipe_same(recipe_way_RRobot(), &kept->p[i].of, &p->robot)) b = kept->p[i].built;
-    if (!b) { b = mech_built(long_, &p->robot, &needs); PUSH(long_, *kept, (MakeRobot){p->robot, b}); }
+    for (size_t i = 0; i < kept->n && !b; i++) if (!kept->p[i].insect && recipe_same(recipe_way_RRobot(), &kept->p[i].of, &p->robot)) b = kept->p[i].built;
+    if (!b) { b = mech_built(long_, &p->robot, &needs); PUSH(long_, *kept, (MakeRobot){p->robot, b, NULL}); }
     pthread_mutex_unlock(lock);
     return mech_make(m, p->piece, b, threads, out, &why) ? NULL : why;
 }

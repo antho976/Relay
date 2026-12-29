@@ -14,6 +14,7 @@
 // run: all ../tests/c_recipe/robots.txt
 // run: all ../tests/c_recipe/serpents.txt
 // run: all ../tests/c_recipe/fish.txt
+// run: all ../tests/c_recipe/insects.txt
 // run: all ../tests/c_recipe/cloth.txt
 // run: all ../tests/c_recipe/clay.txt
 // run: all ../tests/c_recipe/form.txt
@@ -31,6 +32,7 @@
 // run: spoil ../tests/c_recipe/robots.txt 300
 // run: spoil ../tests/c_recipe/serpents.txt 1000
 // run: spoil ../tests/c_recipe/fish.txt 300
+// run: spoil ../tests/c_recipe/insects.txt 300
 // run: spoil ../tests/c_recipe/cloth.txt 3000
 // run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/form.txt 600
@@ -186,7 +188,7 @@ static const char *before(Line l) {
     for (size_t i = 1; i + 1 < l.n && !on && !c && (l.p[0] == 'c' || l.p[0] == 't'); i++) on = l.p[i] == 'h' && strchr("=( [", l.p[i - 1]) && strchr(",)].", l.p[i + 1]);
     return c == 'c' ? "h = Figure(\"SK_H\").human()\nc = h.clip(\"Own\")\n" : c == 'h' || on ? "h = Figure(\"SK_H\").human()\n" : c == 'b' || beast ? "b = Figure(\"SK_B\").beast(\"wolf\")\n"
         : c == 'n' ? "n = Figure(\"SK_N\")\n" : c == 'k' ? "k = Figure(\"SK_K\").serpent(\"viper\").clip(\"Own\", fps=10)\n"
-        : c == 'r' ? "r = Figure(\"SK_R\")\n" : c == 'w' && l.n > 7 && !strncmp(l.p, "w.swim(", 7) ? "w = Figure(\"SK_W\").fish(\"trout\", tris=9000).clip(\"Own\", fps=10)\n" : c == 'm' && l.n > 8 && !strncmp(l.p, "m.robot(", 8) ? "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" : "";
+        : c == 'r' ? "r = Figure(\"SK_R\")\n" : c == 'w' && l.n > 7 && !strncmp(l.p, "w.swim(", 7) ? "w = Figure(\"SK_W\").fish(\"trout\", tris=9000).clip(\"Own\", fps=10)\n" : c == 'i' ? "i = Figure(\"SK_I\").insect(\"mantis\", tris=4000).clip(\"Own\", fps=10)\n" : c == 'm' && l.n > 8 && !strncmp(l.p, "m.robot(", 8) ? "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" : "";
 }
 static size_t one(const All *all, Line l, bool look, char *room, size_t cap) {
     int n = all->calls ? snprintf(room, cap, "%s%skeep(%.*s)\n", BEFORE, before(l), (int)l.n, l.p) : snprintf(room, cap, "%.*s\n", (int)l.n, l.p);
@@ -205,11 +207,11 @@ static void *runs(void *of) { size_t good = 0, bytes = 0; every(of, &good, &byte
 static const char LETTERS[] = "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
 static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
-        {"x.", "x = xf()\n"}, {"far.", "a.done()\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"},
+        {"x.", "x = xf()\n"}, {"far.", "a.done()\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
         {"c.", "f = Figure(\"SK_F\").human()\nc = f.clip(\"C\", 2)\nc.scene({\"cup\": s})\n"}, {"m.", "m = physics.sim(\"AN_M\")\nm.add(a, at=(0, 0, 2), name=\"SM_A\")\n"}, {"p.", "p = world.place(a, eye=(0, -90), look=(0, 0))\n"},
         {"a.stages", "a.done()\n"},
         // What a body is made by comes first on a figure.
-        {"f.bones", "f = Figure(\"SK_F\").human()\n"}, {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.bird", NULL}, {"f.robot", NULL}, {"f.serpent", NULL}, {"f.fish", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
+        {"f.bones", "f = Figure(\"SK_F\").human()\n"}, {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.bird", NULL}, {"f.robot", NULL}, {"f.serpent", NULL}, {"f.fish", NULL}, {"f.insect", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
     for (size_t i = 0; i < COUNT(FIRST); i++) if (!strncmp(e, FIRST[i].of, strlen(FIRST[i].of))) return FIRST[i].is ? FIRST[i].is : "f = Figure(\"SK_F\")\n";
     return "f = Figure(\"SK_F\").human()\n";
 }

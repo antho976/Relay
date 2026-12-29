@@ -5,6 +5,7 @@
 #include "call/serpent.h"
 #include "serpent/serpent.h"
 #include "call/bird.h"
+#include "call/insect.h"
 #include <float.h>
 
 static CallClip *clip_of(Star *s, Val self) { CallClip *c = held(self, &call_CLIP); if (!c) star_fail(s, "not a clip"); return c; }
@@ -305,7 +306,13 @@ CALL(do_bird) {
     const CallClip *c = clip_of(s, self);
     return c && call_bird_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
 }
-static const Native ON_CLIP[] = {TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("bird", do_bird), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
+CALL(do_insect) {
+    UNUSED_; BOUND(b);
+    if (!star_bind(s, &b, "insect", call_INSECT_ACT, COUNT(call_INSECT_ACT), 1, a[0], a[1])) return WRONG_;
+    const CallClip *c = clip_of(s, self);
+    return c && call_insect_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
+}
+static const Native ON_CLIP[] = {TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("bird", do_bird), TAKES("insect", do_insect), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
     TAKES("plant", do_plant), TAKES("touch", do_touch), TAKES("go", do_go), TAKES("scene", do_scene), TAKES("walk", do_walk), TAKES("turn", do_turn), TAKES("use", do_use), TAKES("layer", do_layer), TAKES("spring", do_spring),
     TAKES("clean", do_clean), {"loop", do_loop, PARAMS(BLEND), NULL, NULL}, TAKES("expect", do_expect), TAKES("ragdoll", do_ragdoll), {"speed", do_speed, PARAMS(BY), NULL, NULL}, {"trim", do_trim, PARAMS(ENDS), NULL, NULL},
     {"reverse", do_reverse, NULL, 0, NULL, NULL}, {"mirror", do_mirror, NULL, 0, NULL, NULL}, {"root_motion", do_root_motion, PARAMS(TURN), NULL, NULL}, {"in_place", do_in_place, PARAMS(TURN), NULL, NULL}};

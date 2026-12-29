@@ -8,6 +8,7 @@
 #include "call/fish.h"
 #include "call/bones.h"
 #include "call/bird.h"
+#include "call/insect.h"
 #include "groom/groom.h"
 #include "vehicle/vehicle.h"
 #include "beast/beast.h"
@@ -539,6 +540,7 @@ METHOD(do_hat, "hat", call_HAT, 2, RShape on; if (call_body_of(s, f, &on)) call_
 
 METHOD(do_robot, "robot", call_ROBOT, 1, call_robot(f, &b, at);)
 METHOD(do_fish, "fish", call_FISH, 1, call_fish(f, &b, at);)
+METHOD(do_insect, "insect", call_INSECT, 1, call_insect(f, &b, at);)
 
 METHOD(do_serpent, "serpent", call_SERPENT, 1, call_serpent(f, &b, at);)
 METHOD(do_row, "row", call_ROW, 2, call_row(f, &b, at);)
@@ -553,7 +555,7 @@ static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_so
     TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
-    TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("row", do_row), TAKES("fish", do_fish), TAKES("bones", do_bones), TAKES("bird", do_bird),
+    TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("row", do_row), TAKES("fish", do_fish), TAKES("bones", do_bones), TAKES("bird", do_bird), TAKES("insect", do_insect),
     TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion)};
 static Text show_figure(Star *s, Val v) { const Handle *h = v.host->of; Text t = show(s, recipe_way_Text(), &h->name); return SAY("Figure(%.*s)", TX(t)); }
 static Val attr_figure(Star *s, Val v, Text name) { return recipe_is(name, "name") ? star_text(s, ((const Handle *)v.host->of)->name) : call_missing(s, "Figure", name); }

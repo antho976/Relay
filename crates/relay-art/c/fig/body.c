@@ -406,7 +406,7 @@ static void inside(Mem *m, const Mesh *mesh, const Bvh *tree, Flags on, Flags *o
 }
 static bool stays(const char *name) {
     static const char *const KEEP[] = {"normal", "uv", "color", "mat", "part", "leaf", "strip", "sewn", "mark:lay.u", "mark:lay.v", "mark:lay.n", "mark:face.x", "mark:face.y", "mark:face.z", "mark:face.lip", "mark:face.lid", "mark:face.ear",
-        "mark:broken", "mark:edge", "mark:low", "mark:run", "mark:use", "mark:beaten", "mark:held", "mark:ground", "mark:bend", "mark:sweat", "mark:struck"};
+        "mark:broken", "mark:edge", "mark:low", "mark:run", "mark:use", "mark:beaten", "mark:held", "mark:ground", "mark:bend", "mark:sweat", "mark:struck", "mark:insect.along", "mark:insect.across", "mark:insect.ring"};
     for (size_t i = 0; i < sizeof KEEP / sizeof *KEEP; i++) if (!strcmp(name, KEEP[i])) return true;
     return !strncmp(name, "mark:sea.", 9);
 }

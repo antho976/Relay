@@ -14,6 +14,7 @@
 // run: all ../tests/whole/swell.star
 // run: all ../tests/whole/stages.star
 // run: all ../tests/whole/broken.star
+// run: all ../tests/whole/insect.star
 // run: fuzz ../tests/whole/small.star 120
 // run: room 6
 // run: sound 200
@@ -38,6 +39,8 @@ static uint64_t make(MakeTool *t, const char *text, size_t n, size_t *files, siz
     MakeAsk ask = {.file = "test.star", .text = text, .n = n, .root = "../tests/whole"};
     uint64_t h = 14695981039346656037u;
     if (make_recipe(t, &m, &ask, &out, &notes, &wrong)) {
+        // A wing that is seen through is not cut out by its picture (fig/write.c).
+        for (size_t i = 0; i < out.n; i++) { const MakeFile *x = &out.p[i]; if (x->b.n > 4 && memmem(x->b.p, x->b.n, "_Wing\",", 7) && memmem(x->b.p, x->b.n, "KHR_materials_diffuse", 21) && (!memmem(x->b.p, x->b.n, "\"BLEND\"", 7) || memmem(x->b.p, x->b.n, "\"MASK\"", 6))) SAY("%s: its wings are cut out and not seen through\n", x->name); }
         for (size_t i = 0; i < out.n; i++) { h = hashed(h, out.p[i].name, strlen(out.p[i].name)); h = hashed(h, out.p[i].b.p, out.p[i].b.n); *bytes += out.p[i].b.n; }
         *files += out.n;
     } else {

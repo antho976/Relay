@@ -6,7 +6,7 @@
 #include <pthread.h>
 
 struct MechBuilt;
-typedef struct { RRobot of; const void *built; } MakeRobot;
+typedef struct { RRobot of; const void *built; const RInsect *insect; } MakeRobot;       // insect: it is one of c/insect, and `of` says nothing
 LIST(MakeRobot, MakeRobots);
 /// A robot is built once for all its parts: `kept`, in `long_`, which `lock` is for.
 const char *make_forged(void *writer, Mem *m, const RForged *f, MakeRobots *kept, Mem *long_, pthread_mutex_t *lock, unsigned threads, Mesh *out);

@@ -3761,6 +3761,7 @@ STRUCT(RChimney, "Chimney",
 BOX(RGunBox, RGun)
 BOX(RArmBox, RArm)
 BOX(RRobotPieceBox, RRobotPiece)
+BOX(RInsectPieceBox, RInsectPiece)
 
 // src/forge.rs
 // Something of several stuffs.
@@ -3781,7 +3782,8 @@ ENUM(RForgedThing, "Thing", LOWER,
     V(FORGED_THING_CHIMNEY, "Chimney", RChimney, chimney)
     V(FORGED_THING_GUN, "Gun", RGunBox, gun)
     V(FORGED_THING_ARM, "Arm", RArmBox, arm)
-    V(FORGED_THING_ROBOT, "Robot", RRobotPieceBox, robot))
+    V(FORGED_THING_ROBOT, "Robot", RRobotPieceBox, robot)
+    V(FORGED_THING_INSECT, "Insect", RInsectPieceBox, insect))
 
 // The part of it that is of one stuff.
 STRUCT(RForged, "Forged",
@@ -4519,6 +4521,28 @@ STRUCT(RRobot, "Robot",
 // One part of it: all that is of one stuff on one bone.
 STRUCT(RRobotPiece, "Piece",
     F(RRobot, robot, 0)
+    F(uint32_t, piece, 0))
+
+// What an insect, a spider or a crab is, but for its paint: c/insect. No Rust has it.
+STRUCT(RInsect, "Insect",
+    F(Text, kind, 0)
+    // Metres from its brow to its end; the rest are shares of what is usual for its kind.
+    F(double, long_, 0)
+    F(double, legs, 0)
+    F(double, thick, 0)
+    F(double, head, 0)
+    F(double, jaws, 0)
+    F(double, feelers, 0)
+    F(double, abdomen, 0)
+    F(double, wings, 0)
+    F(double, claws, 0)
+    F(double, spikes, 0)
+    F(double, horn, 0)
+    F(double, hair, 0)
+    F(uint32_t, tris, 0))
+// All of it that is of one stuff on one bone.
+STRUCT(RInsectPiece, "InsectPiece",
+    F(RInsect, insect, 0)
     F(uint32_t, piece, 0))
 TUPLE(RShapeU8, F(RShape, a, 0) F(uint8_t, b, 0))
 OPT(RShapeU8Opt, RShapeU8)

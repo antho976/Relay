@@ -12,6 +12,7 @@ static const char *body_of(const uint8_t *p, size_t n) {
     for (size_t i = 1; i + 1 < n && !h && !c; i++) h = p[i] == 'h' && strchr("=( [", p[i - 1]) && p[i - 1] && strchr(",)].", p[i + 1]) && p[i + 1];
     return c == 'c' ? "h = Figure(\"SK_H\").human()\nc = h.clip(\"Own\")\n" : h ? "h = Figure(\"SK_H\").human()\n" : c == 'b' ? "b = Figure(\"SK_B\").beast(\"wolf\")\n" : c == 'r' ? "r = Figure(\"SK_R\")\n"
         : n > 7 && !memcmp(p, "w.swim(", 7) ? "w = Figure(\"SK_W\").fish(\"trout\", tris=9000).clip(\"Own\", fps=10)\n"
+        : c == 'i' ? "i = Figure(\"SK_I\").insect(\"mantis\", tris=4000).clip(\"Own\", fps=10)\n"
         : n > 8 && !memcmp(p, "m.robot(", 8) ? "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" : "";
 }
 static Text recipe_of(Mem *m, const uint8_t *p, size_t n, const char *after) {

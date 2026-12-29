@@ -40,7 +40,7 @@ void mech_rams(Mem *m, const Figure *f, Clip *c);
 typedef struct { const char *bone; V3 at, half; } MechBox;
 LIST(MechBox, MechBoxes);
 MechBoxes mech_boxes(Mem *m, const Figure *f);
-void mech_collision(Mem *m, const Figure *f, JsonOut *o);    // the same for a manifest; null for a figure that robot() did not make
+void mech_collision(Mem *m, const Figure *f, JsonOut *o);    // the same for a manifest; null for a figure that neither robot() nor insect() made
 
 // ---- moves.c
 typedef struct { const char *name; const char *also[3]; } MechAct;
