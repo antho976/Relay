@@ -255,7 +255,7 @@ def main():
 # A topic that is all about a call or two: what stands anywhere in it is told of them.
 ABOUT = {"materials": "material", "sky": "sky", "covers": "cover"}
 # Words before = that are no option of a call.
-WORDS = set("x y z slides turns stones".split())
+WORDS = set("x y z slides turns stones v f c".split())        # v, f, c: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
@@ -276,51 +276,42 @@ a.sheet: back  # refused by every sheet: the call looks at it for none
 """
 # Not told and not looked at yet: a gap to close, of the topics from figures on. Take a line out when its topic has it.
 LATER = """
-ask/read.c world: fall
-a_clip.aim: fade
 a_clip.alive: much seed start end fade
 a_clip.arcs: much bones start end fade
-a_clip.beat: at
-a_clip.blink: end seed
-a_clip.block: seconds hold power stance style seed start
+a_clip.blink: seed much
+a_clip.block: seconds hold power style seed start kind
 a_clip.climb: wide travel
-a_clip.copy: fade much
-a_clip.cue: long bone
-a_clip.dodge: seconds hold power stance style seed start
+a_clip.copy: fade
+a_clip.dodge: seconds hold power style seed start
 a_clip.ease: much
 a_clip.exaggerate: bones start end fade
-a_clip.express: fade seed
-a_clip.eyes: end fade seed
-a_clip.fall: side seconds hold power stance style seed start
-a_clip.fly: seconds start stop travel
-a_clip.gesture: way up seconds seed start
-a_clip.grip: at axis kind roll flip reach leave
-a_clip.hand: fade much both
+a_clip.express: seed
+a_clip.eyes: fade seed much
+a_clip.fall: seconds hold power stance style seed start
+a_clip.fly: start stop travel
+a_clip.gesture: seconds seed start
 a_clip.hurt: seconds hold stance style seed start
-a_clip.idle: hold power style start
-a_clip.jump: way seconds hold stance style seed start
+a_clip.idle: hold power style start seed
+a_clip.jump: seconds hold stance style seed start
 a_clip.look: seconds hold power stance style seed start
 a_clip.overlap: bones start end fade
-a_clip.plant: fade
-a_clip.ragdoll: seconds strong
-a_clip.say: end
+a_clip.say: much
 a_clip.stairs: start stop travel
 a_clip.stance: seconds hold style start
 a_clip.strike: far high seconds hold power stance style seed
-a_clip.swim: seconds start stop travel
-a_clip.then: fade
+a_clip.swim: start stop travel
 a_clip.touch: fade
 a_sim.add: mass made_of
-a_sim.ball: axis limits motor snaps until
-a_sim.ground: rot name breaks push spin start mass made_of
+a_sim.ball: motor snaps until
+a_sim.ground: name breaks push spin start mass made_of
 a_sim.rope: snaps until name
-a_sim.slide: body at to axis limits motor snaps until
-a_sim.weld: body at to axis limits motor snaps until
-a_solid.ball: cut mark
+a_sim.slide: body at to motor snaps until
+a_sim.weld: body at to motor snaps until
+a_solid.ball: mark
 a_solid.draw: mark
 a_solid.flap: join cut mark both
 a_solid.frill: tris
-a_solid.limb: cut mark both seed
+a_solid.limb: mark seed
 a_solid.row: turn
 a_solid.strokes: mark
 a_solid.tufts: high long n along spread curl patchy within where seed mark
@@ -343,72 +334,58 @@ cloth.tabard: from at
 cloth.veil: at
 cloth.wear: ease long open cuts hold collar placket torn flaps lapels fly yoke loops pieces fit plain at
 f.add: wear_all uv uvscale wear_all
-f.at: place
+f.armor: thick rim stiff keel flutes flute fine hide out head border step roped cusp
 f.cap: rot
 f.chain: mat holds_at bones mass made_of name swing mat spread holds_at bones mass made_of name swing
 f.cord: fine on
-f.crust: kind long both seed mat
-f.eye: turn seed ball flesh
-f.eyes: mat
+f.crust: both seed mat
+f.eye: seed ball flesh
 f.fat: both
 f.groom: root streaks gray glow wet shine vary high part back wave curl clump frizz layers fringe wisps stand knot tied under lines reach way wind float swing bones mat seed
-f.gun: length barrel grip seed detail clips size lods
+f.gun: length barrel grip seed detail clips size lods action
 f.hair: mat tris streaks gray wet shine vary high part back wave curl clump frizz layers fringe wisps stand knot tied under where lines reach float swing bones
 f.hat: fine
-f.helmet: step head fine hide
-f.horn: uneven seed mat
-f.human: hunch
+f.horn: seed mat
 f.ink: seed
-f.locomotion: starts turns jump seed
-f.maw: wide deep long bend both seed flesh fang
-f.necklace: link rope mat holds_at bones mass made_of at name swing at to link rope mat strands spread holds_at bones mass made_of name swing
-f.panel: fine on
+f.locomotion: seed
+f.maw: both seed flesh fang
+f.necklace: rope mat holds_at bones mass made_of at name swing at to rope mat strands spread holds_at bones mass made_of name swing
+f.panel: on
 f.plate: every strap under
 f.skin: both seed
-f.stain: turn both seed
-forge.arrow: dress detail long
+f.stain: both seed
+forge.arrow: dress detail long kind
 forge.axe: detail long wrap
-forge.blade: at fine
-forge.boards: head
-forge.bow: detail long
-forge.cage: wire
-forge.carving: high back fine
-forge.chest: thick worn head seed
-forge.clock: name deep font
-forge.crossbow: dress detail long
-forge.dagger: dress detail long wide
-forge.dial: deep font
+forge.blade: fine
+forge.bow: detail long wide
+forge.clock: font
+forge.crossbow: dress detail long kind
+forge.dagger: dress detail long wide kind
+forge.dial: font
 forge.gun: length barrel stock finish wear seed fit detail action
-forge.halberd: dress detail long wide
-forge.hammer: dress detail long head face haft wrap
+forge.halberd: dress detail long wide kind
+forge.hammer: dress detail long head face haft wrap kind
 forge.handle: head
-forge.hasp: wide thick head
+forge.hasp: thick head
 forge.hinge: head
-forge.keyhole: tall thick
-forge.knob: minor sweep high font
-forge.mace: dress detail long head haft wrap
+forge.keyhole: thick
+forge.knob: minor sweep font
+forge.mace: dress detail long head haft wrap kind
 forge.medallion: fine
-forge.nameplate: tall head font
 forge.ornament: high fine
 forge.paint: gun
-forge.quiver: long tilt seed
-forge.shield: dress detail wide
-forge.spear: dress detail long wide haft wrap
-forge.staff: dress detail long
-forge.strap: thick
-forge.switch: r font
-forge.sword: wide
+forge.shield: dress detail wide kind
+forge.spear: dress detail long wide haft wrap kind foot
+forge.staff: dress detail long kind
 forge.tassel: fine
-forge.vehicle: color second seed tris texture clips
+forge.vehicle: color second seed texture clips
 forge.wing: high fine
-forge.wire: sag
-physics.drop: n on wide tumble spin floor mass made_of seed kind
+physics.drop: n on wide tumble floor mass made_of seed kind
 physics.pile: rot tumble push spin floor mass made_of seed kind
 physics.scatter: rot push spin floor mass made_of seed kind
 physics.settle: n at on wide rot tumble spin floor mass made_of seed kind
-solid.adopt: loose skin cell at rot
-tex.engrave: up dir
+solid.adopt: loose skin cell
+solid.openwork: wide gap round high seed
 tex.ornament: border centre line size wide gap round high seed at across up dir along family
-solid.openwork: fill centre wide gap round high seed
 """
 if __name__ == "__main__": sys.exit(main())
