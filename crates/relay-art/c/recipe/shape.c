@@ -1,5 +1,6 @@
 // What a shape is, by its description alone: parts of src/world/mod.rs, src/sculpt/mod.rs, src/model/mod.rs and src/tex.
 #include "recipe/recipe.h"
+enum { CAVE_WATER = 6 };                                         // CAVERN_WATER of cave/cave.h
 
 static bool among(Text t, const char *const *all) { for (; *all; all++) if (recipe_is(t, *all)) return true; return false; }
 #define ONE_OF(t, ...) among(t, (const char *const[]){__VA_ARGS__, NULL})
@@ -75,6 +76,8 @@ static const char *water_part(const RGrownWater *w, uint8_t part, bool round) {
 }
 bool recipe_watery(const RShape *s, bool *falls) {
     const RGrown *g = recipe_grown(s);
+    if (g && g->what.is == GROWN_KIND_CRYPT) { *falls = false; return g->part == 5; }
+    if (g && g->what.is == GROWN_KIND_CAVE) { *falls = false; return g->part == CAVE_WATER; }
     if (!g || g->what.is != GROWN_KIND_WATER) return false;
     const char *n = water_part(g->what.water, g->part, true);
     *falls = !strcmp(n, "Falls");
@@ -90,7 +93,8 @@ bool recipe_large(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     if (!g) return false;
     switch (g->what.is) {
-        case GROWN_KIND_LAND: case GROWN_KIND_WATER: case GROWN_KIND_MASSIF: case GROWN_KIND_HOUSE: case GROWN_KIND_GOTHIC: return true;
+        case GROWN_KIND_LAND: case GROWN_KIND_WATER: case GROWN_KIND_MASSIF: case GROWN_KIND_HOUSE: case GROWN_KIND_GOTHIC: case GROWN_KIND_CAVE: return true;
+        case GROWN_KIND_CRYPT: return g->part == 5;
         case GROWN_KIND_TREE: return g->what.tree.high > 20.;
         case GROWN_KIND_CASTLE: return most(g->what.castle->size.c[2], g->what.castle->size.c[0]) > 20.;
         case GROWN_KIND_RUIN: for (size_t i = 0; i < g->what.ruin.of.n; i++) if (recipe_large(&g->what.ruin.of.p[i])) return true; return false;
@@ -111,7 +115,7 @@ static bool keeps(const ROp *o) {
         case OP_FOLLOW: return kept(&o->follow.of);
         case OP_WRAP: return kept(&o->wrap.of);
         case OP_FIT: return kept(&o->fit.of);
-        case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF;
+        case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF && !(o->grown.what.is == GROWN_KIND_CAVE && o->grown.part == 0);
         default: return false;
     }
 }

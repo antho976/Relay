@@ -372,6 +372,15 @@ static Set raise(Star *s, Text name, const Piece *p, Finish f) {
     }
     return out;
 }
+/// A medieval piece and all it is finished with, at places: what a dungeon is dressed with (crypt.c).
+void call_room_stood(Star *s, Text name, const char *what, const char *kind, uint64_t seed, const RReal4s *at);
+void call_room_stood(Star *s, Text name, const char *what, const char *kind, uint64_t seed, const RReal4s *at) {
+    Piece p = {.piece = plain(what, kind, "medieval")};
+    p.piece.seed = seed;
+    p.looks = (CallLooks){.style = p.piece.style, .age = p.piece.age, .seed = (uint32_t)(seed % 1000), .half = (D2){{p.piece.size.c[0] / 2., p.piece.size.c[1] / 2.}}, .kind = p.piece.kind};
+    const Set made = raise(s, name, &p, (Finish){1024, true, false, {.is = COLLIDE_CONVEX, .convex = 4}});
+    for (size_t i = 0; i < at->n && !BAD; i++) put_down(s, &made, d3(at->p[i].c[0], at->p[i].c[1], at->p[i].c[2]), at->p[i].c[3]);
+}
 static Text show_set(Star *s, Val v) {
     const Set *o = v.host->of; RTexts t = {0};
     for (size_t i = 0; i < o->n; i++) ADD(t, o->p[i].mesh);
