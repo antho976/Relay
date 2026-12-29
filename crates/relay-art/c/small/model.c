@@ -3,7 +3,7 @@
 #include "small/model.h"
 
 enum { MOST_CORNERS = 12000000, MOST_NODES = 65535, MOST_MATS = 4096, DEEP = 256 };
-typedef struct { Mem *m; Tree *doc; const uint8_t *bin; size_t bin_n; const Tree *nodes, *meshes, *accessors, *views, *skins; const char *why; SlimModel *out; size_t held; } Taken;
+typedef struct { Mem *m; Tree *doc; const uint8_t *bin; size_t bin_n; const Tree *nodes, *meshes, *accessors, *views, *skins; const char *why; SlimModel *out; size_t held; bool skin; } Taken;       // skin: a stuff of it is one
 #define NO(r, ...) ((r)->why = jot_fmt((r)->m, __VA_ARGS__), false)
 
 static size_t many(const Tree *l) { return l->kind == JSON_LIST ? l->n : 0; }
@@ -105,7 +105,8 @@ static SlimMat mat_of(Taken *r, const Tree *t, const char *name) {
     SlimMat o = {.name = name_of(r->m, t, name), .both = jot_yes(jot_get(t, "doubleSided"))};
     float glass = num(jot_get(jot_get(x, "KHR_materials_transmission"), "transmissionFactor"), 0.f);
     if (only_a_name(t)) {
-        const Material a = look_by_name(r->m, o.name).mat;
+        // As a picture of it has it (look.c): a head beside a skin is of that skin.
+        const Material a = look_by_name(r->m, r->skin && !strcmp(o.name, "Head") ? "Skin" : o.name).mat;
         for (int k = 0; k < 3; k++) o.color[k] = withinf(a.color.c[k], 0.f, 1.f);
         o.color[3] = 1.f; o.metal = a.metal; o.rough = a.rough;
         glass = a.glass;
@@ -329,7 +330,8 @@ static bool read_all(Taken *r, const char *name) {
     if (nodes > MOST_NODES) return NO(r, "it has more than %d nodes", MOST_NODES);
     if (many(mats) > MOST_MATS) return NO(r, "it has more than %d materials", MOST_MATS);
     o->ours = jot_word(jot_get(jot_get(r->doc, "asset"), "generator"), &by) && jot_starts(by, "relay-art");
-    for (size_t i = 0; i < many(mats) && i < 4096; i++) PUSH(m, o->mats, mat_of(r, mats->p[i].is, jot_fmt(m, "Stuff%zu", i)));
+    for (size_t i = 0; i < many(mats); i++) r->skin |= jot_is(jot_get(mats->p[i].is, "name"), "Skin");
+    for (size_t i = 0; i < many(mats); i++) PUSH(m, o->mats, mat_of(r, mats->p[i].is, jot_fmt(m, "Stuff%zu", i)));
     PUSH(m, o->mats, ((SlimMat){.name = "Plain", .color = {.8f, .8f, .8f, 1.f}, .rough = .7f, .bump = 1.f, .shade = 1.f}));
     // Something that moves hangs on bones, all of it, so that it is one thing to draw.
     bool moves = false;

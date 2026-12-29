@@ -49,7 +49,7 @@ void service_entry(FigureCall *k, const FigAll *b, const FigureWith *with, Tree 
 /// Its .glb and those of its sparser versions, by the names of their files.
 FigFiles service_glbs(Mem *m, const FigAll *b);
 /// The whole for a file that is made small, no sparser than that.
-Bytes service_for_small(Mem *m, const FigAll *b, size_t tris);
+Bytes service_for_small(Mem *m, const FigAll *b, size_t tris, size_t most_);
 /// The same .glb with these pictures.
 Bytes service_glb(Mem *m, const struct Figure *f, const FigMaps *maps);
 /// Its hair by the strand for the engine's own groom, and what is said of it; NULL: it has none.

@@ -35,7 +35,7 @@ static float wide_of(const SlimPoints *p, V3 *lo, V3 *hi) {
     return mostf(mostf(d.c[0], d.c[1]), mostf(d.c[2], 1e-6f));
 }
 /// What a mesh is thinned with: the points and what they wear, and which of them stand in one spot.
-typedef struct { V3s at; Floats wears, weights; Flags held; Ids spot; size_t spots; float large; } Thinning;
+typedef struct { V3s at; Floats wears, weights; Flags held; Ids spot; size_t spots; float large, near; } Thinning;       // near: how far off a piece may be at first, of the whole
 static uint32_t root_of(Ids up, uint32_t i) { while (AT(up, i) != i) { AT(up, i) = AT(up, AT(up, i)); i = AT(up, i); } return i; }
 /// The corners sorted by how thick the piece is that they are of, a list for each thickness, and how far a list may be off before its
 /// pieces are no more what they were. By how far off alone a rope goes before the plank it holds, as it is thin everywhere.
@@ -93,7 +93,7 @@ static bool pieces_kept(Mem *m, const Thinning *t, const Thicks *by, size_t leas
             const float off = step ? exp2f((lo + hi) * .5f) : FLT_MAX;
             size_t all = 0;
             for (int i = 0; i < THICKS; i++) if (by->of[i].n) {
-                const float own_ = leastf(by->may[i], .004f * t->large), may = leastf(off, own_ * LOOSER[l]);
+                const float own_ = leastf(by->may[i], t->near * t->large), may = leastf(off, own_ * LOOSER[l]);
                 // How a face leans counts by how thick its piece is, or no thin round thing would lose a side.
                 const float less = 120.f * own_ / t->large;
                 if (may == was[i]) { all += got[i].n / 3; continue; }
@@ -156,7 +156,8 @@ static Ids thinned(Mem *m, const SlimModel *t, const SlimPoints *points, const I
         PUSH(&own, spot, k);
     }
     for (size_t i = 0; i < at.n; i++) held.p[i] = cut.p[spot.p[i]] ? THIN_PROTECT : 0;
-    const Thinning all = {at, wears, weights, held, spot, first.n, large};
+    // On a figure all look at the face: what is well on a crate is a broken nose there.
+    const Thinning all = {at, wears, weights, held, spot, first.n, large, t->joints.n ? .0012f : .004f};
     Thicks by;
     by_thickness(&own, &all, corners, &by);
     size_t kinds = 0;
@@ -230,7 +231,9 @@ static Made made_of(Work *w, size_t i) {
     corners.n = kept;
     slim_met(m, &points, &corners, &morphs);
     if (corners.n > w->may.tris * 3 && slim_corded(m, &points, &corners)) slim_met(m, &points, &corners, &morphs);
-    Ids lod[3] = {thinned(m, t, &points, &corners, w->may.tris, w->want->tris ? w->may.tris : w->may.tris * 8 / 5)};
+    const size_t most_ = w->want->tris ? w->may.tris : w->may.tris * 8 / 5;
+    // A figure that is within that already was thinned by who knew what of it is a face.
+    Ids lod[3] = {thinned(m, t, &points, &corners, t->joints.n && corners.n <= most_ * 3 ? most_ : w->may.tris, most_)};
     const size_t left = lod[0].n / 3;
     lod[1] = left > 300 ? thinned(m, t, &points, &lod[0], left * 2 / 5, left * 2 / 5) : (Ids){0};
     lod[2] = lod[1].n / 3 > 300 ? thinned(m, t, &points, &lod[1], left * 3 / 25, left * 3 / 25) : (Ids){0};

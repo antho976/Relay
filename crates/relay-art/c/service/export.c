@@ -363,7 +363,7 @@ static bool lightened(Duty *a, Export *x) {
     for (size_t i = 0; i < x->made.ones.n; i++) { Bytes b; if (!duty_file(a, x->made.ones.p[i].built, &b)) return false; PUSH(m, files, b); PUSH(m, names, x->made.ones.p[i].name); }
     for (size_t i = 0; i < x->bodies.n; i++) {
         const size_t most_ = x->light.want.tris ? x->light.want.tris : slim_BUDGETS[x->light.want.class == SLIM_AUTO ? SLIM_FIGURE : x->light.want.class].tris;
-        PUSH(m, files, service_for_small(m, &x->bodies.p[i].all, most_));
+        PUSH(m, files, service_for_small(m, &x->bodies.p[i].all, most_, x->light.want.tris ? most_ : most_ * 8 / 5));
         PUSH(m, names, x->bodies.p[i].name);
     }
     if (!files.n) return true;
