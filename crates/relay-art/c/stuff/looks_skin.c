@@ -57,7 +57,7 @@ void looks_marks(Mem *m, uint32_t seed_, double size, RLayers *out) {
     COAT(.rough = MAYBE(NUM(0.40)), .mask = MAYBE(BY(TIMES(STEPS(CLOUD(0.085, 315), 0.02, 0.24), say(HIDE_IS_NETTED)), 0.55)));
     // Dry where it is worn, wet round the mouth, the nose and the eyes, and sweat that stands in patches and in the folds.
     COAT(.rough = MAYBE(NUM(0.74)), .mask = MAYBE(BY(say(HIDE_IS_WORN), 0.5)));
-    COAT(.rough = MAYBE(NUM(0.24)), .mask = MAYBE(BY(STEPS(TIMES(say(HIDE_IS_WET), PLUS(BY(CLOUD(0.020, 314), 1.8), NUM(1.))), 0.12, 0.75), 0.80)));
+    COAT(.rough = MAYBE(NUM(0.30)), .mask = MAYBE(BY(STEPS(TIMES(say(HIDE_IS_WET), PLUS(BY(CLOUD(0.020, 314), 1.8), NUM(1.))), 0.12, 0.75), 0.80)));
     COAT(.rough = MAYBE(NUM(0.44)), .mask = MAYBE(BY(say(HIDE_IS_FOLDED), 0.35)));
     RField flesh = FBM(0.004, 307);
     COAT(.color = RAMP(flesh, d3(0.055, 0.004, 0.005), d3(0.22, 0.018, 0.014), d3(0.36, 0.07, 0.045)), .rough = MAYBE(PLUS(BY(flesh, 0.2), NUM(0.12))), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(flesh, 5e-4)), .mask = MAYBE(say(HIDE_IS_RAW)));
@@ -324,7 +324,7 @@ static void eye_of(Mem *m, const Own *o, RLayers *out) {
     SHADE(d3(0.16, 0.15, 0.16), BY(TIMES(STEPS(ring, 0.72, 0.96), STEPS(ring, 1.16, 0.98)), 0.70));
     COAT(.color = ONE(d3(0.006, 0.006, 0.006)), .mask = MAYBE(STEPS(PLUS(ring, BY(threads, 0.05)), 0.40, 0.34)));
     // The shadow of the upper lid and its lashes.
-    SHADE(d3(0.34, 0.27, 0.27), BY(is(o, FACE_IS_UNDER), 0.80));
+    SHADE(d3(0.22, 0.17, 0.17), BY(is(o, FACE_IS_UNDER), 0.85));
 }
 static void teeth_of(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;

@@ -705,11 +705,6 @@ Why cloth_made(Mem *mem, const ClothMake *a, Mesh *out) {
     return handed(mem, &own, why, &o, out);
 }
 
-typedef struct { const ClothSlack *s; V3s n, at; Flags arm; double heavy; } Fold;
-static void folds_in(void *of, size_t from, size_t to) {
-    const Fold *f = of;
-    for (size_t i = from; i < to; i++) { V3 *p = &AT(f->at, i); *p = add(*p, mul(AT(f->n, i), (float)cloth_slack_stands(f->s, wide(*p), f->heavy, AT(f->arm, i), true))); }
-}
 static Why detailed(Mem *m, const ClothMake *a, Mesh *out) {
     const RCloth *c = a->c;
     ClothPattern p = lies(m, a);
@@ -718,20 +713,6 @@ static Why detailed(Mem *m, const ClothMake *a, Mesh *out) {
     PLACED(sheet_of(m, c, &p, a->threads, &thin, &border));
     size_t front = faces_of(&thin);
     Mesh was = whole_of(m, &p), sheet = rounded(m, &was, a->threads);
-    // The narrow folds between the wide ones, which no game's triangles are spent on.
-    if (p.slack) {
-        Fold f = {.s = p.slack, .n = rig_smooth_normals(m, &sheet), .at = sheet.at, .heavy = cloth_heavy(c->fall.fabric.bend)};
-        ZEROED(m, f.arm, sheet.at.n);
-        for (size_t i = 0; i < p.arms.n; i++) AT(f.arm, AT(p.arms, i)) = 1;
-        // A point made in the middle of a side is of what the points of its face are.
-        for (size_t t = 0; t < faces_of(&sheet); t++) {
-            Tri v = tri_of(&sheet, t);
-            bool of = false;
-            for (int k = 0; k < 3; k++) of |= v.v[k] < p.at.n && AT(f.arm, v.v[k]);
-            if (of) for (int k = 0; k < 3; k++) if (v.v[k] >= p.at.n) AT(f.arm, v.v[k]) = 1;
-        }
-        share(sheet.at.n, 256, a->threads, folds_in, &f);
-    }
     V3s n = rig_smooth_normals(m, &sheet), at = {0}, by = {0};
     float half = (float)c->t * 0.5f;
     Tris tris = {0};

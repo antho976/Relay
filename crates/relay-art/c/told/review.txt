@@ -18,6 +18,7 @@ art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path
   undecided  photos taken from one of two sides, A or B in the picture: nothing is said of those until you say `turn`, about (0 front, 90 its left, 180 back)
   points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off; one read wrong is told. camera="new" finds it again, when much of the model has changed.
   near=1 | [x, y] | [..]: that place close up, across= px. The subject: box=[x0,y0,x1,y1], polygon=[[x,y],..], mask="m.png"; the view: turn=, tilt=, lens=.
+  Photos given together are taken for one set, of one lens, unless one clearly is not; lens= says it. Points by name before there is a model: art_spec photo.
   The camera anywhere else: art_view(from="photo:side"), art_render(camera="photo:side"); its numbers in .relay-art/cameras.json.
   A body that stands otherwise than the picture has it: one reference, clip= time= and
   landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: places in the reference (its pixels, or shares of 0 to 1); it answers shape by part,

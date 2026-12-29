@@ -108,6 +108,7 @@ static bool told_all(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const Make
     }
     RSpan at = {0};
     Why unread = make_files(own, ask->root, &said->recipe.files, &needs->files, &at);
+    if (!unread) unread = make_own(t, said->m, ask->root, &said->recipe, NULL, &needs->files, &at);
     if (unread) return told(m, wrong, at, unread);
     make_cloths(needs, said);
     return true;

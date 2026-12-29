@@ -4,6 +4,8 @@
 //   test fuzz <recipe> <n>   n times one of its lines, spoilt at random: made, or refused with a reason
 //   test race <recipe> <n>   n threads that make it at once with one tool and one shelf
 //   test room <n>            turns at memory: n threads, never more at once than there is room for
+//   test own 1               a dense model from a file: thinned and baked, or refused before anything is made
+// run: own 1
 // run: all ../tests/whole/small.star
 // run: all ../tests/whole/clay.star
 // run: fuzz ../tests/whole/small.star 120
@@ -121,8 +123,69 @@ static int room(int many) {
     return 0;
 }
 
+typedef struct { size_t tris, open, many; } Seen1;
+static void looked(void *of, const Mesh *finished, const RAssetRecipe *a) { const Report r = mesh_report(finished, 1); *(Seen1 *)of = (Seen1){r.tris, r.open, ((Seen1 *)of)->many + 1}; (void)a; }
+static uint64_t budget_is;
+static bool closed_is;
+static void limits(const char *root, const char *asset, uint64_t *budget, bool *closed) { (void)root; (void)asset; *budget = budget_is; *closed = closed_is; }
+/// `why`: a word of the reason it is refused with, before anything is made; NULL: it is made. `to`: where its first model goes.
+static Seen1 filed(const char *root, const char *text, const char *why, const char *to) {
+    Mem m;
+    MakeFiles out;
+    MakeNotes notes;
+    MakeWrong wrong;
+    Seen1 is = {0};
+    MakeTool *t = make_open(&(MakeSet){2, NULL});
+    t->seen = looked; t->seen_of = &is; t->limits = limits;
+    mem_open(&m);
+    const bool ok = make_recipe(t, &m, &(MakeAsk){.file = "test.star", .text = text, .n = strlen(text), .root = root}, &out, &notes, &wrong);
+    if (ok != !why) SAY("%s\n%s\n", text, ok ? "it was made" : wrong.message);
+    if (why && !strstr(wrong.message, why)) SAY("%s\nrefused with: %s\n", text, wrong.message);
+    if (why && is.many) SAY("%s\nit was made before it was refused\n", text);
+    if (to) {
+        char at[4096];
+        Wrong w;
+        for (size_t i = 0; i < out.n; i++) if (strstr(out.p[i].name, ".glb")) { snprintf(at, sizeof at, "%s/%s", root, to); if (!file_save(at, out.p[i].b.p, out.p[i].b.n, &w)) SAY("%s\n", w.why); break; }
+    }
+    make_close(t);
+    mem_close(&m);
+    return is;
+}
+static int own(void) {
+    char root[] = "/tmp/art-own-XXXXXX";
+    uint32_t s = 1;
+    if (!mkdtemp(root)) SAY("no folder to be had\n");
+    budget_is = 120000;
+#define ASSET "a = Asset(\"SM_X\")\n"
+    const Seen1 ball = filed(root, ASSET "a.add(solid.ball(.1, seg=160), \"Clay\")\na.done()\n", NULL, "ball.glb");
+    const Seen1 sheet = filed(root, ASSET "a.add(solid.surface(lambda u, v: (u, v, .05 * math.sin(9 * u)), nu=120, nv=120), \"Clay\")\na.done()\n", NULL, "sheet.glb");
+    if (ball.tris < 21000 || sheet.tris < 21000 || !sheet.open) SAY("the files are not dense: %zu, %zu\n", ball.tris, sheet.tris);
+#define FILED(name) ASSET "a.add(solid.file(\"" name ".glb\"), \"Clay\")\n"
+#define PAINT "a.texture({\"Clay\": tex.layer(color=\"#806040\")}, size=128)\n"
+    Seen1 x = filed(root, FILED("ball") "a.done()\n", NULL, NULL);
+    if (x.tris != ball.tris) SAY("under its budget it is another: %zu\n", x.tris);
+    x = filed(root, FILED("ball") PAINT "a.done(tris=3000)\n", NULL, NULL);
+    if (x.tris > 3000 || x.tris < 2000 || x.open) SAY("thinned to %zu, %zu open\n", x.tris, x.open);
+    x = filed(root, FILED("ball") "a.done(tris=3000)\n", NULL, NULL);
+    if (x.tris > 3000 || x.tris < 2000) SAY("with no paint thinned to %zu\n", x.tris);
+    x = filed(root, FILED("sheet") PAINT "a.done(tris=3000)\n", NULL, NULL);
+    if (x.tris > 3000 || !x.open) SAY("a sheet became %zu, %zu open\n", x.tris, x.open);
+    budget_is = 5000;
+    x = filed(root, FILED("ball") PAINT "a.done()\n", NULL, NULL);
+    if (x.tris > 5000 || x.tris < 500) SAY("over its budget thinned to %zu\n", x.tris);
+    (void)filed(root, FILED("ball") "a.done(full=True)\n", "over the budget", NULL);
+    (void)filed(root, FILED("ball") "a.done(tris=9000)\n", "over the budget", NULL);
+    closed_is = true;
+    x = filed(root, FILED("ball") PAINT "a.done(tris=3000)\n", NULL, NULL);
+    (void)filed(root, FILED("sheet") PAINT "a.done(tris=3000)\n", "not closed", NULL);
+    folder(root, true, &s);
+    printf("%zu triangles of a file became %zu\n", ball.tris, x.tris);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
+    if (!strcmp(argv[1], "own")) return own();
     if (!strcmp(argv[1], "room")) return room(atoi(argv[2]));
     Mem m;
     Bytes text = {0};

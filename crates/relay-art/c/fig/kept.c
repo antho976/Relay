@@ -9,6 +9,8 @@
 #include "fig/fallen.h"
 #include "fig/kept.h"
 #include "fig/mends.h"
+#include "fig/swayed.h"
+#include "cloth/sew.h"
 #include "motion/move.h"
 #include "paint/walk.h"
 #include "physics/physics.h"
@@ -213,6 +215,22 @@ static void clips(Keep *k, Clips *c) {
     else if (!k->io.to) *c = p ? (Clips){(Clip *)(uintptr_t)p, k->seen.p[at].n, k->seen.p[at].n} : (Clips){0};
 }
 
+static void joints(Keep *k, Joints *l) { EACH(k, *l, j, { must(k, &j.name); size(k, &j.parent); ONE(k, j.rest); }); }
+static void chains(Keep *k, ChainOfs *l) {
+    EACH(k, *l, c, {
+        WORDS_IO(k, c.bones);
+        bool is = c.chain != NULL;
+        flag(k, &is);
+        if (is) { struct Chain *x = ROOM(k, struct Chain); if (k->io.to) *x = *c.chain; word(k, &x->of); word(k, &x->parent); ONE(k, x->radius); c.chain = x; }
+    });
+}
+static void swung(Keep *k, Swungs *l) {
+    EACH(k, *l, s, {
+        word(k, &s.of); size(k, &s.bones); ONE(k, s.off_mm); flag(k, &s.limbs); ONE(k, s.on_limbs_mm); ONE(k, s.swings_mm); ONE(k, s.loop_mm); flag(k, &s.lined); ONE(k, s.line);
+        NUMBERS(k, s.in_clips); ONE(k, s.ms);
+    });
+}
+
 // ---- the figure
 static void mesh(Keep *k, Mesh *m) { mesh_io(&k->io, m); }
 /// What another part writes, as NUMBERS has a list of bytes, but written where it is to lie: hair is half of all a beast is kept as.
@@ -246,7 +264,7 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     bool is;
     if (k->io.to && (f->maps || f->bald)) { k->io.ok = false; return; }         // nobody makes one yet
     word(k, &f->name);
-    EACH(k, f->joints, j, { must(k, &j.name); size(k, &j.parent); ONE(k, j.rest); });
+    joints(k, &f->joints);
     mesh(k, &f->mesh);
     hangs(k, &f->skin);
     WORDS_IO(k, f->mats);
@@ -266,16 +284,8 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     EACH(k, f->hung, h, { hung(k, &h); });
     WORDS_IO(k, f->parts); WORDS_IO(k, f->named);
     if (!k->io.to) f->sways = (Sways){0};
-    EACH(k, f->chains, c, {
-        WORDS_IO(k, c.bones);
-        is = c.chain != NULL;
-        flag(k, &is);
-        if (is) { struct Chain *x = ROOM(k, struct Chain); if (k->io.to) *x = *c.chain; word(k, &x->of); word(k, &x->parent); ONE(k, x->radius); c.chain = x; }
-    });
-    EACH(k, f->swung, s, {
-        word(k, &s.of); size(k, &s.bones); ONE(k, s.off_mm); flag(k, &s.limbs); ONE(k, s.on_limbs_mm); ONE(k, s.swings_mm); ONE(k, s.loop_mm); flag(k, &s.lined); ONE(k, s.line);
-        NUMBERS(k, s.in_clips); ONE(k, s.ms);
-    });
+    chains(k, &f->chains);
+    swung(k, &f->swung);
     EACH(k, f->holds, h, { POINTED(k, OF_HOLD, Hold, h, hold); if (!h) k->io.ok = false; });
     ONE(k, f->lift);
     EACH(k, f->arches, a, { ONE(k, a.o); ONE(k, a.out); ONE(k, a.ahead); ONE(k, a.k); ONE(k, a.long_); ONE(k, a.ankle); ONE(k, a.tendon); NUMBERS(k, a.line); ONE(k, a.turn); });
@@ -400,6 +410,73 @@ bool fig_body_kept(Mem *m, const uint8_t *p, size_t n, Figure *out) {
     return true;
 }
 
+// ---- one clip, and what hangs of hair through all of them
+/// What a body holds is one with what its clips hold of it, there and here.
+static void held_by(Keep *k, const Figure *f) {
+    for (size_t i = 0; i < f->holds.n; i++) {
+        PUSH(k->io.m, k->seen, ((Shared){OF_HOLD, f->holds.p[i], 0}));
+        if (f->holds.p[i]->hand) PUSH(k->io.m, k->seen, ((Shared){OF_HAND, f->holds.p[i]->hand, 0}));
+    }
+}
+bool fig_known(const Figure *f, uint8_t key[32]) {
+    Mem own; Bytes b = {0};
+    mem_open(&own);
+    const bool ok = fig_body_keep(&own, &b, f);
+    if (ok) { const ShelfKey is = shelf_key(b.p, b.n); memcpy(key, is.b, sizeof is.b); }
+    mem_close(&own);
+    return ok;
+}
+bool fig_clip_known(const uint8_t body_[32], const Figure *f, const RClipRecipe *r, const Stage *s, const void *done, uint8_t key[32]) {
+    Mem own; Bytes b = {0}; Stage on = *s; Clips before = *(const Clips *)done;
+    mem_open(&own);
+    bytes_put(&own, &b, body_, 32);
+    recipe_say_whole(&own, &b, recipe_way_RClipRecipe(), r);
+    Keep k = {.io = {.m = &own, .to = &b, .ok = true}};
+    held_by(&k, f);
+    stage(&k, &on);
+    clips(&k, &before);
+    if (k.io.ok) { const ShelfKey is = shelf_key(b.p, b.n); memcpy(key, is.b, sizeof is.b); }
+    mem_close(&own);
+    return k.io.ok;
+}
+bool fig_clip_keep(Mem *m, Bytes *to, const void *of) {
+    const FigClipOf *x = of; Clip one = *(const Clip *)x->clip; Keep k = {.io = {.m = m, .to = to, .ok = true}};
+    held_by(&k, x->on);
+    clip(&k, &one);
+    return k.io.ok;
+}
+bool fig_clip_kept(Mem *m, const Bytes *b, const Figure *on, void *out) {
+    Clip one = {0}; Keep k = {.io = {.m = m, .from = {b->p, b->n}, .ok = true}};
+    held_by(&k, on);
+    clip(&k, &one);
+    bool ok = k.io.ok && !k.io.from.n;
+    for (size_t i = 0; ok && i < one.frames.n; i++) ok = one.frames.p[i].n == on->joints.n;
+    if (ok) *(Clip *)out = one;
+    return ok;
+}
+static void swayed(Keep *k, FigSwayed *s) {
+    joints(k, &s->joints);
+    EACH(k, s->clips, c, { EACH(k, c, p, { NUMBERS(k, p); }); });
+    chains(k, &s->chains);
+    swung(k, &s->swung);
+    EACH(k, s->hang, h, { hangs(k, &h); });
+}
+bool fig_swayed_keep(Mem *m, Bytes *to, const void *of) { FigSwayed one = *(const FigSwayed *)of; Keep k = {.io = {.m = m, .to = to, .ok = true}}; swayed(&k, &one); return k.io.ok; }
+bool fig_swayed_kept(Mem *m, const Bytes *b, const Figure *on, FigSwayed *out) {
+    FigSwayed s = {0}; Keep k = {.io = {.m = m, .from = {b->p, b->n}, .ok = true}};
+    swayed(&k, &s);
+    const size_t all = on->joints.n + s.joints.n;
+    bool ok = k.io.ok && !k.io.from.n && (!s.joints.n || (s.clips.n == on->clips.n && s.hang.n == on->grooms.n));
+    for (size_t i = 0; ok && i < s.joints.n; i++) ok = s.joints.p[i].parent == NO_BONE || s.joints.p[i].parent < on->joints.n + i;
+    for (size_t c = 0; ok && c < s.clips.n && s.joints.n; c++) { ok = s.clips.p[c].n == on->clips.p[c].frames.n; for (size_t i = 0; ok && i < s.clips.p[c].n; i++) ok = s.clips.p[c].p[i].n == s.joints.n; }
+    for (size_t g = 0; ok && g < s.hang.n; g++) {
+        const Hangs *h = &s.hang.p[g];
+        for (size_t i = 0; ok && i < h->n; i++) for (int c = 0; c < HANGS; c++) if (h->p[i].c[c].bone >= all && h->p[i].c[c].by != 0.f) ok = false;
+    }
+    if (ok) *out = s;
+    return ok;
+}
+
 static void morphs(Keep *k, Morphs *l) { EACH(k, *l, x, { must(k, &x.name); NUMBERS(k, x.moves); }); }
 static void mended(Keep *k, FigMended *d) {
     ONE(k, d->laid);
@@ -458,4 +535,59 @@ bool fig_body_kept_all(const Figure *was, const Figure *is) {
     bool ok = figure_there(*was, &less) && was->sways.n == is->sways.n;
     for (size_t i = 0; ok && i < was->sways.n; i++) ok = there(&was->sways.p[i], &is->sways.p[i], sizeof(struct Sway));
     return ok;
+}
+
+// ---- a cloth that fell
+static bool lines_ok(const ClothFallen *f) {
+    const ClothPattern *p = &f->pattern; const size_t n = p->at.n; bool ok = p->flat.n == p->tris.n && (!p->sides.n || p->sides.n == p->tris.n);
+    for (size_t t = 0; ok && t < p->tris.n; t++) for (int k = 0; k < 3; k++) ok = ok && p->tris.p[t].v[k] < n;
+    for (size_t i = 0; ok && i < p->held.n; i++) ok = p->held.p[i] < n;
+    for (size_t i = 0; ok && i < p->arms.n; i++) ok = p->arms.p[i] < n;
+    for (size_t l = 0; ok && l < p->lines.n; l++) { ok = p->lines.p[l].v.n > 0; for (size_t i = 0; ok && i < p->lines.p[l].v.n; i++) ok = p->lines.p[l].v.p[i] < n; }
+    if (ok && p->ride) {
+        const ClothRide *r = p->ride; const size_t many = r->at.n;
+        ok = r->on.n == n && (many || !n);
+        for (size_t t = 0; ok && t < r->tris.n; t++) for (int k = 0; k < 3; k++) ok = ok && r->tris.p[t].v[k] < many;
+        for (size_t i = 0; ok && i < r->held.n; i++) ok = r->held.p[i] < many;
+        for (size_t i = 0; ok && i < r->grids.n; i++) { const RideGrid *g = &r->grids.p[i]; ok = g->n[0] && ((uint64_t)g->n[0] + 1) * ((uint64_t)g->n[1] + 1) < 1u << 31 && (uint64_t)g->from + ((uint64_t)g->n[0] + !g->closed) * ((uint64_t)g->n[1] + 1) <= many; }
+        for (size_t i = 0; ok && i < r->on.n; i++) ok = r->on.p[i].grid < r->grids.n && isfinite(r->on.p[i].at[0]) && isfinite(r->on.p[i].at[1]);
+    }
+    return ok;
+}
+static void fall(Keep *k, ClothFallen *f) {
+    ClothPattern *p = &f->pattern; ClothSaid *s = &f->said;
+    NUMBERS(k, p->at); NUMBERS(k, p->tris); NUMBERS(k, p->flat); NUMBERS(k, p->sides); NUMBERS(k, p->held); NUMBERS(k, p->arms); NUMBERS(k, p->faces);
+    flag(k, &p->sided); flag(k, &p->aired); flag(k, &p->woven);
+    ONE(k, p->air);
+    EACH(k, p->lines, l, { must(k, &l.name); NUMBERS(k, l.v); flag(k, &l.closed); });
+    bool slack = p->slack != NULL, ride = p->ride != NULL;
+    flag(k, &slack); flag(k, &ride);
+    if (slack && k->io.ok) {
+        ClothSlack *o = ROOM(k, ClothSlack);
+        if (k->io.to) *o = *p->slack;
+        EACH(k, o->limbs, x, { ONE(k, x.at); flag(k, &x.leg); });
+        ONE(k, o->ends); flag(k, &o->has_trunk); ONE(k, o->trunk); ONE(k, o->folds); ONE(k, o->seed);
+        p->slack = o;
+    }
+    if (ride && k->io.ok) {
+        ClothRide *o = ROOM(k, ClothRide);
+        if (k->io.to) *o = *p->ride;
+        NUMBERS(k, o->at); NUMBERS(k, o->tris); NUMBERS(k, o->held);
+        flag(k, &o->arm); flag(k, &o->round);
+        EACH(k, o->grids, x, { ONE(k, x.from); ONE(k, x.n); flag(k, &x.closed); });
+        NUMBERS(k, o->on);
+        p->ride = o;
+    }
+    size(k, &s->points); size(k, &s->crossings);
+    ONE(k, s->seconds); ONE(k, s->speed_mm); ONE(k, s->stretch); ONE(k, s->inside_mm);
+    flag(k, &s->settled);
+    EACH(k, s->findings, x, { must(k, &x.message); must(k, &x.fix); flag(k, &x.bad); });
+}
+bool fig_fall_keep(Mem *m, Bytes *to, const ClothFallen *f) { Keep k = {.io = {.m = m, .to = to, .ok = true}}; ClothFallen one = *f; fall(&k, &one); return k.io.ok; }
+bool fig_fall_kept(Mem *m, const uint8_t *p, size_t n, ClothFallen *out) {
+    Keep k = {.io = {.m = m, .from = {p, n}, .ok = true}}; ClothFallen one = {0};
+    fall(&k, &one);
+    if (!k.io.ok || k.io.from.n || !lines_ok(&one)) return false;
+    *out = one;
+    return true;
 }

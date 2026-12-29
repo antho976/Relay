@@ -98,6 +98,7 @@ static void built_io(Io *o, Built *b, bool deeper) {
     flag_io(o, &b->painted);
     if (b->painted && o->ok) maps_io(o, &b->maps, true);
     words_io(o, &b->notes);
+    words_io(o, &b->came);
     LIST_IO(o, b->glb);
     n = many_io(o, b->far.n);
     if (!o->to) b->far = (BuiltFars){0};

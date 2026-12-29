@@ -11,5 +11,14 @@ bool fig_kept(Mem *m, const uint8_t *p, size_t n, FigAll *out, FigNotes *unmade)
 bool fig_body_keep(Mem *m, Bytes *to, const struct Figure *f);
 bool fig_body_kept(Mem *m, const uint8_t *p, size_t n, struct Figure *out);
 bool fig_body_kept_all(const struct Figure *was, const struct Figure *is);
+struct Figure; struct Stage;
+/// What names a body with all that is on it; false: it is none that can be kept.
+bool fig_known(const struct Figure *f, uint8_t key[32]);
+/// What names a clip of that body: what is asked of it, the things round it, and the clips there are before it (`done`: Clips of rig/rig.h).
+bool fig_clip_known(const uint8_t body[32], const struct Figure *f, const RClipRecipe *r, const struct Stage *s, const void *done, uint8_t key[32]);
+/// A clip of a body (`of`: FigClipOf, `clip`: a Clip), and again for the same body.
+typedef struct { const struct Figure *on; const void *clip; } FigClipOf;
+bool fig_clip_keep(Mem *m, Bytes *to, const void *of);
+bool fig_clip_kept(Mem *m, const Bytes *b, const struct Figure *on, void *clip);
 /// Whether nothing of one is missing in the other: for the test, which a part that is neither written nor read would get past otherwise.
 bool fig_kept_all(const FigAll *was, const FigAll *is);

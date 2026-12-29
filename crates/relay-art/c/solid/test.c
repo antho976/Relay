@@ -4,10 +4,12 @@
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
 //   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size
+//   test pinch 1      a thin wavy sheet thinned: its two sides come to share no edge, and its picture goes with it
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
 // run: finer 1
+// run: pinch 1
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -267,7 +269,61 @@ static int finer(void) {
     mem_close(&m);
     return all < 1800 || all > 2100 || by < 3. || by > 7. || r.open || r.crowded;
 }
+/// A wavy sheet with two sides `thick` apart.
+static Mesh sheet_of(Mem *m, float thick) {
+    enum { N = 161 };
+    V3s at = {0};
+    Tris tris = {0};
+    for (uint32_t side = 0; side < 2; side++) for (uint32_t i = 0; i < N; i++) for (uint32_t j = 0; j < N; j++) {
+        const float u = (float)i / (N - 1), v = (float)j / (N - 1);
+        PUSH(m, at, v3(u * .3f, v * .3f, .01f * sinf(u * 40.f) * sinf(v * 37.f) + .004f * sinf(u * 90.f + v * 70.f) - thick * (float)side));
+    }
+    for (uint32_t i = 0; i < N - 1; i++) for (uint32_t j = 0; j < N - 1; j++) {
+        const uint32_t a = i * N + j, b = a + N, c = b + 1, d = a + 1, u = N * N;
+        PUSH(m, tris, (Tri){{a, b, c}}); PUSH(m, tris, (Tri){{a, c, d}});
+        PUSH(m, tris, (Tri){{a + u, c + u, b + u}}); PUSH(m, tris, (Tri){{a + u, d + u, c + u}});
+    }
+    for (uint32_t k = 0; k < N - 1; k++) {
+        const uint32_t u = N * N, rim[4][2] = {{k * N + N, k * N}, {k * N + N - 1, k * N + 2 * N - 1}, {k, k + 1}, {(N - 1) * N + k + 1, (N - 1) * N + k}};
+        for (int s = 0; s < 4; s++) { PUSH(m, tris, (Tri){{rim[s][0], rim[s][1], rim[s][1] + u}}); PUSH(m, tris, (Tri){{rim[s][0], rim[s][1] + u, rim[s][0] + u}}); }
+    }
+    return mesh_of_tris(m, at, tris);
+}
+/// .fewer() had the two sides of a sheet share edges. Its uv is its place in x and y. One of so few triangles that it folds onto itself does not go.
+static int pinch(void) {
+    enum { TIMES = 5 };
+    static const size_t AIMS[TIMES] = {900, 1500, 3000, 4000, 6000};
+    Mem m;
+    mem_open(&m);
+    Mesh sheet = sheet_of(&m, .0008f);
+    V2s uv = {0};
+    for (size_t c = 0; c < sheet.corners.n; c++) { const V3 p = corner_at(&sheet, c); PUSH(&m, uv, ((V2){{p.c[0], p.c[1]}})); }
+    const Data pic = {.kind = OF_V2, .v2 = uv};
+    (void)mesh_set(&m, &sheet, "uv", BY_CORNER, &pic);
+    Report r = mesh_report(&sheet, 2);
+    if (r.open || r.crowded || r.flipped) { printf("the sheet itself is not whole: %zu %zu %zu\n", r.open, r.crowded, r.flipped); return 1; }
+    size_t bad = 0;
+    for (size_t k = 0; k < TIMES; k++) {
+        Mesh thin;
+        if (solid_fewer(&m, &sheet, AIMS[k], 0.f, &thin)) return 1;
+        r = mesh_report(&thin, 2);
+        const V2s *of = v2s(&thin, "uv");
+        float off = 0.f;
+        for (size_t c = 0; of && c < of->n; c++) for (int x = 0; x < 2; x++) off = mostf(off, fabsf(AT(*of, c).c[x] - corner_at(&thin, c).c[x]));
+        printf("%zu: %zu triangles, %zu open, %zu crowded, %zu turned, its picture off by %.2g\n", AIMS[k], r.tris, r.open, r.crowded, r.flipped, (double)off);
+        bad += r.open + r.crowded + r.flipped + (r.tris > AIMS[k]) + (r.tris < AIMS[k] * 9 / 10) + !of + (off > 1e-3f);
+    }
+    const Mesh foil = sheet_of(&m, .003f);
+    Mesh flat;
+    if (solid_fewer(&m, &foil, 12, 0.f, &flat)) return 1;
+    const double is = mesh_report(&flat, 2).area, was = mesh_report(&foil, 2).area;
+    printf("one of 12 triangles keeps %.3f of its area\n", is / was);
+    bad += is < was * .12;
+    mem_close(&m);
+    return bad != 0;
+}
 int main(int n, char **arg) {
+    if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);

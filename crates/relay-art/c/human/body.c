@@ -93,6 +93,8 @@ static void shows(BodyMake *m, const HumanRecipe *h, SkelBones b) {
         body_ridge(m, over, 3, 0.019f * s, -bone * 0.85f, true);
         body_raise(m, CV(0.72f, -0.030f), V(0.024f, 0.03f, 0.022f), ROT(0., 0., 0.), -0.0032f * (1.f - 0.8f * heavy), true);
         body_raise(m, on_body(&on, add(neck, V(0.f, -0.060f, -0.040f))), V(0.019f, 0.03f, 0.027f), ROT(0., 0., 0.), -0.0030f * (1.f - 0.6f * heavy), false);
+        // Between chin and collar the throat goes in, less on a man: his larynx stands there.
+        if (human_has(h, "head")) body_raise(m, on_body(&on, add(lerp(neck, body_bone(b, "head"), 0.65f), V(0.f, -0.060f, 0.f))), V(0.050f, 0.05f, 0.045f), ROT(0., 0., 0.), -0.0095f * (1.f - 0.3f * f.masc), false);
         body_raise(m, on_body(&on, add(arm, V(-0.004f, -0.002f, 0.05f))), V(0.020f, 0.020f, 0.018f), ROT(0., 20., 0.), bone * 0.6f, true);
 #undef CV
     }
@@ -297,7 +299,8 @@ static Fleshes drawn(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned threa
     muscle_lay(m, h, b, &k);
     return m->pieces;
 }
-Fleshes body_pieces(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned threads) {
+Fleshes body_pieces(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads) { return body_pieces_of(m, h, b, NULL, threads); }
+Fleshes body_pieces_of(Mem *mem, const HumanRecipe *h, SkelBones b, StandKept *kept, unsigned threads) {
     const Brute *x = brute_of(h->kind);
     if (x) return sinew_pieces(mem, h, b, x, threads);
     if (!body_moulded(h)) return drawn(mem, h, b, threads, false);
@@ -305,7 +308,7 @@ Fleshes body_pieces(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned thread
     BodyMake m = {.m = mem, .threads = threads, .part = part_of(PART_WHOLE)};
     m.pieces = drawn(mem, h, b, threads, true);
     for (size_t i = 0; i < m.pieces.n; i++) AT(m.pieces, i) = flesh_marking(AT(m.pieces, i));
-    PUSH(mem, m.pieces, flesh_new(as_stand(mould_stand(mem, h, b, threads)), flesh_join(0.f), part_of(PART_WHOLE)));
+    PUSH(mem, m.pieces, flesh_new(as_stand(mould_stand(mem, h, b, kept, threads)), flesh_join(0.f), part_of(PART_WHOLE)));
     shows(&m, h, b);
     return m.pieces;
 }

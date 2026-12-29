@@ -28,6 +28,8 @@ typedef struct {
     double loose;                        // pieces smaller than this share of the largest go
     int skin;                            // made one skin anew: 1 yes, 0 no, -1 where it cannot be closed otherwise
     double cell;                         // how fine that is, metres; 0 for as fine as the file
+    bool own;                            // a sculpt of the maker's own: it stays where and as large as it is, and what is open like a sheet stays open
+    bool whole;                          // refused where it cannot be closed
 } AdoptAsk;
 /// What was found and what was done about it.
 typedef struct {

@@ -495,7 +495,7 @@ bool photo_find(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *p
             if (f.off < out->off * 1.05f + 0.0002f) { *out = told(&f, &at); out->alike = go.alike; out->clear = 1.f; }
         }
         out->cam.aim.turn = aim_wrap(out->cam.aim.turn);
-        out->weak = go.worth < 0.1f;
+        out->weak = go.worth < PHOTO_FITS;
         // Close, but one cannot tell the two apart on the model either: then the one nearer the front is as good, and what is said of it holds for both.
         if (out->is && out->clear < PHOTO_CLEAR && same(&own, &c, &out->cam.aim, &out->other.aim, threads)) {
             out->same = true;
@@ -538,6 +538,45 @@ bool photo_behind(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas 
     for (size_t i = 1; i < in.n; i++) is |= in.p[i].worth > in.p[0].worth + 2.f * PHOTO_CLEAR && side(&in.p[i].at.a, &in.p[0].at.a);
     mem_close(&own);
     return is;
+}
+// ---- photographs of one set
+/// Near, by a wide lens and level, or from far, by a long one and from above: a thing has nearly the same outline from both. So the outline is followed at every tilt
+/// by every lens, and what lies within is looked at each time; that its photographs share a lens tells the rest.
+typedef struct { const Case *c; const PhotoEdge *goal; AimCam from; Seen *all; } Ways;
+float photo_ladder(size_t i) { return 35.f * powf(2.f, (float)i / 2.f); }
+static void ways_some(void *of, size_t from, size_t to) {
+    const Ways *x = of;
+    for (size_t i = from; i < to; i++) {
+        const float lens = photo_ladder(i / PHOTO_TILTS), tilt = x->from.tilt + PHOTO_PACE * ((float)(i % PHOTO_TILTS) - (float)(PHOTO_TILTS / 2));
+        if (fabsf(tilt) > 80.f || (x->c->ask->hint.tilt.is && fabsf(tilt - x->c->ask->hint.tilt.x) > 8.f)) { x->all[i] = (Seen){.worth = -9.f}; continue; }
+        AimCam a = x->from;
+        a.tilt = tilt;
+        const PhotoAsk ask = {x->c->ask->pairs, {{true, a.turn}, {true, tilt}, {true, lens}}, 1.f};
+        Down d = downhill(x->c->light, x->goal, x->c->cut, &(PhotoAsk){ask.pairs, ask.hint, 3.f}, a, x->c->shape->mid, x->c->shape->reach, 5.f, 6, 1);
+        x->all[i] = seen_from(x->c, d);
+    }
+}
+void photo_ways(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *px, const PhotoAsk *ask, const PhotoCam *from, unsigned threads, PhotoWays *out) {
+    Mem own;
+    mem_open(&own);
+    AimShape shape = aim_shape(&own, b, s);
+    shape.mid = from->mid;
+    shape.reach = from->reach;
+    const Mesh light = light_mesh(&own, &shape);
+    const PhotoEdge mid = edge_at(&own, cut, 300, threads);
+    const PhotoWithin within = photo_within(&own, cut, px, threads);
+    const Case c = {b, s, &light, cut, px, ask, &shape, &within, large_of(cut), 1.f};
+    Seens all = {0};
+    SIZED(&own, all, PHOTO_LENSES * PHOTO_TILTS);
+    share(all.n, 1, threads, ways_some, &(Ways){&c, &mid, from->aim, all.p});
+    out->hair = 0.002f * c.large;
+    for (size_t i = 0; i < all.n; i++) {
+        SPOT(out->cam, i) = all.p[i].at.a;
+        SPOT(out->worth, i) = all.p[i].worth;
+        SPOT(out->off, i) = all.p[i].at.off;
+        SPOT(out->alike, i) = all.p[i].alike;
+    }
+    mem_close(&own);
 }
 PhotoFound photo_near(const Mesh *s, const CutOf *cut, const PhotoAsk *ask, const PhotoCam *from, unsigned threads) {
     Mem own;

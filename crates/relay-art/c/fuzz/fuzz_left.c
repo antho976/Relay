@@ -29,6 +29,8 @@ static const struct { const char *file, *ask; } LEFT[] = {
     {".relay-art/cameras.json", "{\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"size\":16,\"samples\":1,\"camera\":\"photo:ref\"}"},
     {"some.glb", "{\"op\":\"view\",\"path\":\"some.glb\",\"overlay\":\"all\",\"size\":24}"},
     {"some.glb", "{\"op\":\"match\",\"path\":\"some.glb\",\"reference\":\"ref.png\"}"},
+    {"art.photos.json", "{\"op\":\"build\",\"recipe\":\"photo.star\"}"},
+    {"art.photos.json", "{\"op\":\"match\",\"reference\":\"ref.png\",\"points\":{\"foot\":{\"ref\":[16,30],\"z\":0},\"rim_l\":[18,2],\"rim_r\":[14,2],\"top\":{\"ref\":[16,2],\"x\":0}},\"size\":{\"height\":0.3}}"},
 };
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     if (!n) return 0;

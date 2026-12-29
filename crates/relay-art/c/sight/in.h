@@ -34,3 +34,12 @@ SeePhoto sight_draw(Mem *m, const Sight *k, SightLook look, const SeeCam *cam, c
 /// `used`: the share of the picture that has any, `over`: that has two; below 0 where the layout goes on over the picture's sides many times.
 SeePhoto sight_flat(Mem *m, const Sight *k, SightLook look, size_t slot, const size_t size[2], float *used, float *over);
 Rgba sight_hue(uint32_t i);
+
+/// One picture of a sheet, its name over it.
+enum { SIGHT_HEAD = 9 };
+typedef struct { SeePhoto is; const char *head; size_t x, y; } SightPanel;
+LIST(SightPanel, SightPanels);
+SeePaper sight_sheet(Mem *m, SightPanels *all, bool laid);      // `laid`: they have their places
+/// A camera on all of these points, whose picture is as large as `side` squared and no wider or higher than what it shows.
+SeeCam sight_sized(Mem *m, const View *v, const V3 *p, size_t n, size_t side, size_t size[2]);
+V3 sight_toward(float turn, float tilt);                       // where a camera at those angles is

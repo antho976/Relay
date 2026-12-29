@@ -32,6 +32,9 @@ bool groom_pelt(Mem *m, const Groom *g, const Figure *f, const char *mat, Reals 
 bool groom_is_coat(const Groom *g);                              // it lies on a skin, not hair that hangs
 /// The hair of a figure, a piece for each material of it. most: triangles the whole figure may have, or none said.
 GroomCardsList groom_cards_all(Mem *m, const char *figure, const Figure *on, Grooms grooms, Reals lods, RU32Opt most, const GroomCardsWith *with);
+/// disk.c: all of it as bytes (`of`: a GroomCardsList), and again: false when they are none.
+bool groom_cards_pack(Mem *m, Bytes *to, const void *of);
+bool groom_cards_unpack(Mem *m, const Bytes *from, GroomCardsList *out);
 /// Joined to a figure as one more part of it, of the material `mat`. m: the memory the figure's own mesh, skin, materials and shapes lie in, which grow: no
 /// other figure may share those lists.
 void groom_piece_onto(Mem *m, const GroomPiece *p, Figure *f, const char *mat);

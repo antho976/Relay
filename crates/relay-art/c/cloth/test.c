@@ -5,13 +5,17 @@
 //   test wear <n>     clothes on a made-up body on n threads: each kind cut, let fall, trimmed with all there is, and swaying
 //   test spoilt <n>   the same coarse and in a hurry, with numbers and words no recipe would let through: each is made or told what is wrong
 //   test whole        buttons of faces with four corners, a hole of kilometres, a hem that comes down too low
+//   test fork         what is kept free between two legs ends under the body, and the skin round a body stays round it, whichever faces it has;
+//                     and one face folded over does not say what is in the flesh
 //   test sewn         cloth in every fold there is, and rows, ribbons and straps along it
 // run: falls
+// run: pulls
 // run: whole
 // run: fuzz 600
 // run: wear 1
 // run: spoilt 24
 // run: sewn
+// run: fork
 // threads: race 4
 // threads: wear 8
 #include <stdio.h>
@@ -88,6 +92,33 @@ static int falls(void) {
         if (!same || f.what != FELL) return 1;
     }
     return 0;
+}
+
+/// What hangs by its upper edge is as long as its weight draws it, comes to rest, and is one round thing with another off it.
+static int pulls(void) {
+    int bad = 0;
+    for (int kind = 0; kind < 3; kind++) {
+        Case c;
+        const size_t m = 16;
+        const double k = kind == 1 ? 20. : 4000., step = 0.5 / (double)m;
+        lay(&c, m, 1, 7, 2, false);
+        for (size_t i = 0; i <= m; i++) AT(c.held, m * (m + 1) + i) = 1;
+        for (size_t v = 0; v < c.at.n; v++) { const double y = AT(c.at, v).c[1]; AT(c.at, v) = d3(AT(c.at, v).c[0], kind == 2 ? -0.16 : 0.5, 0.3 + y); }
+        for (size_t i = 0; i < c.ties.n; i++) AT(c.ties, i).k = AT(c.ties, i).k > 1000. ? k : k * 0.01;
+        c.r.rate = 3000.; c.r.time = 6.; c.r.floor = -9.; c.r.air = 1.;
+        const ClothFell f = cloth_fall(&c.b, &c.r);
+        double longer = 0., off = 1e9;
+        for (size_t i = 0; i <= m; i++) longer += dlen(dsub(AT(c.at, m * (m + 1) + i), AT(c.at, i))) / 0.5 - 1.;
+        for (size_t v = 0; v < c.at.n; v++) off = least(off, dlen(AT(c.at, v)) - 0.15);
+        longer /= (double)(m + 1);
+        // Of all that hangs under it each thread carries its part: half of the whole on the mean.
+        const double want = 0.2 * step * 9.81 * 0.25 / k;
+        printf("hung %d: %.2f %% longer, %.2f %% wanted, %.1f mm/s, %.1f mm off a ball\n", kind, longer * 100., want * 100. * (double)m * 2., f.speed[0] * 1e3, off * 1e3);
+        bad |= f.what != FELL || f.speed[0] > 0.004 || off < 0.0019;
+        bad |= kind < 2 && fabs(longer - want * (double)m * 2.) > (kind ? 0.012 : 0.004);
+        mem_close(&c.mem);
+    }
+    return bad;
 }
 
 static double odd(uint32_t *s) {
@@ -351,8 +382,26 @@ static int hangs(void) {
     if (why || !cloth_hem_of(m, &w, &f, &o.ask, &want)) { printf("no skirt: %s\n", why ? why : "no hem"); return 1; }
     for (size_t i = 0; i < out.pattern.lines.n; i++) if (!strcmp(AT(out.pattern.lines, i).name, "hem")) for (size_t k = 0; k < AT(out.pattern.lines, i).v.n; k++) low = least(low, AT(out.pattern.at, AT(AT(out.pattern.lines, i).v, k)).c[2]);
     printf("a hem asked for at %.3f hangs at %.3f, of %zu points\n", want, low, out.pattern.at.n);
+    // A cloak is cut so that its foot hangs level all round, however far out its line begins.
+    RHang h = {.h = 1.1, .flare = 4.};
+    PUSH(m, h.along, said("upperarm_l")); PUSH(m, h.along, said("neck_01")); PUSH(m, h.along, said("upperarm_r"));
+    h.face = (RD3Opt){true, d3(0., 1., 0.)};
+    cut = (RCut){.is = CUT_HANG, .hang = &h};
+    fall = fall_of(cut, 0.03);
+    fall.quick = false; fall.time = 2.5;
+    PUSH(m, fall.pin, ((RPin){.is = PIN_LINE, .line = said("top")}));
+    o.n = 1;
+    double foot[2] = {1e9, -1e9};
+    const Why loose = cloth_fallen(m, &o, &out);
+    if (loose) { printf("no cloak: %s\n", loose); return 1; }
+    for (size_t i = 0; i < out.pattern.lines.n; i++) if (!strcmp(AT(out.pattern.lines, i).name, "bottom")) for (size_t k = 0; k < AT(out.pattern.lines, i).v.n; k++) {
+        const double z = AT(out.pattern.at, AT(AT(out.pattern.lines, i).v, k)).c[2];
+        foot[0] = least(foot[0], z); foot[1] = most(foot[1], z);
+    }
+    printf("a cloak's foot hangs from %.3f to %.3f; ", foot[0], foot[1]);
+    printf("a hem asked for at %.3f at %.3f\n", want, low);
     mem_close(&mem);
-    return bad || low < want - 0.03;
+    return bad || low < want - 0.03 || !(foot[1] - foot[0] < 0.12);
 }
 static int spoilt(unsigned n) {
     size_t fell = 0, good = 0;
@@ -477,13 +526,96 @@ static int sewn(void) {
     return made < 25;
 }
 
+/// The underside of two thighs that meet in a crease, lowest at the front; `flat`: a few faces of the crease look straight down further back.
+static double under_at(double x, double y, bool flat) {
+    const double crease = 0.87 + 0.3 * fabs(y + 0.04), off = fabs(x);
+    return flat && y > 0.025 && y < 0.055 && off < 0.012 ? crease - 0.4 * off : crease - least(4. * off, 0.45);
+}
+/// Over a face that looks the wrong way, as one of a skin wrapped round a hem that is folded over, cloth in the air was told it was in the flesh, and
+/// drawn in there: how far a place is in a block tells the block, not that one face.
+static int folded(Mem *m) {
+    enum { SIDE = 10 };
+    V3s at = {0}; Tris tris = {0};
+    // A block 20 cm wide, each side in squares, its points put together by their places.
+    for (int axis = 0; axis < 3; axis++) for (int far = 0; far < 2; far++) for (int i = 0; i < SIDE; i++) for (int j = 0; j < SIDE; j++) {
+        const uint32_t a = (uint32_t)at.n;
+        for (int k = 0; k < 4; k++) { V3 p; p.c[axis] = far ? 0.1f : -0.1f; p.c[(axis + 1) % 3] = 0.02f * (float)(i + (k == 1 || k == 2)) - 0.1f; p.c[(axis + 2) % 3] = 0.02f * (float)(j + (k > 1)) - 0.1f; PUSH(m, at, p); }
+        for (uint32_t k = 1; k < 3; k++) PUSH(m, tris, far ? ((Tri){{a, a + k, a + k + 1}}) : ((Tri){{a, a + k + 1, a + k}}));
+    }
+    const uint32_t a = (uint32_t)at.n;
+    PUSH(m, at, v3(-0.01f, -0.01f, 0.1015f)); PUSH(m, at, v3(0.f, 0.012f, 0.1015f)); PUSH(m, at, v3(0.01f, -0.01f, 0.1015f));
+    PUSH(m, tris, ((Tri){{a, a + 1, a + 2}}));
+    const Mesh block = mesh_of_tris(m, at, tris);
+    ClothWall *w = cloth_wall(m, &block, 1);
+    int bad = !cloth_wall_closed(w);
+    static const double UP[] = {0.007, 0.012, 0.018, -0.006, -0.012, -0.03};
+    for (size_t i = 0; i < sizeof UP / sizeof *UP; i++) {
+        double d = 0.; D3 on_, way;
+        if (!cloth_wall_look(w, d3(0., 0., 0.1 + UP[i]), 0.06f, &d, &on_, &way) || (d < 0.) != (UP[i] < 0.) || !(way.c[2] > 0.)) { printf("%.0f mm over a block is told to be %.1f mm off it\n", UP[i] * 1e3, d * 1e3); bad = 1; }
+    }
+    // Cloth that lay well over it and that the last touches moved in goes back there, and only there.
+    size_t n[2];
+    const ClothPattern p = cloth_rect(m, 0.16, 0.16, 0.01, n);
+    ClothSewn b = cloth_body(m, &p, &COTTON, 0.01, 1.);
+    ClothWall *walls[] = {w};
+    const ClothOn on_block = {.walls = {walls, 1}, .gap = 0.004, .least = 0.0015, .threads = 1};
+    for (size_t i = 0; i < b.at.n; i++) b.at.p[i] = d3(b.at.p[i].c[0] - 0.08, b.at.p[i].c[1] - 0.08, 0.108);
+    const D3s fell = COPY_OF(m, b.at);
+    for (size_t i = 0; i < b.at.n; i++) b.at.p[i].c[2] = hypot(b.at.p[i].c[0], b.at.p[i].c[1]) < 0.012 ? 0.095 : 0.106;
+    D3 deep;
+    const double was = cloth_inside(&b, b.at, &on_block, &deep, 0., NULL), now = cloth_put_back(&b, fell, &on_block, NULL, was, &deep);
+    if (!(was > 0.004) || now > 0.001 || fabs(b.at.p[0].c[2] - 0.106) > 1e-9) { printf("cloth %.1f mm in a block is left %.1f mm in it\n", was * 1e3, now * 1e3); bad = 1; }
+    return bad;
+}
+/// A body made with few triangles has whichever faces its thinning left it. By one that chanced to look down, well above the lowest of the body, the
+/// skin before it was taken for something between the legs and cut away: the inside of the body was outside then, and trousers were cut within it.
+static int fork_(void) {
+    Mem first;
+    mem_open(&first);
+    int bad = folded(&first);
+    mem_close(&first);
+    for (int flat = 0; flat < 2; flat++) for (int by = 1; by < 4; by++) {
+        const int nx = 32 / by, ny = 20 / by;
+        const uint32_t row = (uint32_t)nx + 1, many = row * ((uint32_t)ny + 1);
+        Mem mem;
+        mem_open(&mem);
+        Mem *m = &mem;
+        V3s at = {0}; Tris tris = {0};
+        for (int top = 0; top < 2; top++) for (int j = 0; j <= ny; j++) for (int i = 0; i <= nx; i++) {
+            const double x = 0.32 * i / nx - 0.16, y = 0.2 * j / ny - 0.1;
+            PUSH(m, at, v3((float)x, (float)y, top ? 1.1f : (float)under_at(x, y, flat)));
+        }
+        #define QUAD(a, b, c, d) do { PUSH(m, tris, ((Tri){{a, b, c}})); PUSH(m, tris, ((Tri){{a, c, d}})); } while (0)
+        for (uint32_t j = 0; j < (uint32_t)ny; j++) for (uint32_t i = 0; i < (uint32_t)nx; i++) { const uint32_t a = j * row + i, t = a + many; QUAD(a, a + row, a + row + 1, a + 1); QUAD(t, t + 1, t + row + 1, t + row); }
+        for (uint32_t i = 0; i < (uint32_t)nx; i++) { const uint32_t a = i, b = (uint32_t)ny * row + i; QUAD(a, a + 1, a + 1 + many, a + many); QUAD(b + 1, b, b + many, b + 1 + many); }
+        for (uint32_t j = 0; j < (uint32_t)ny; j++) { const uint32_t a = j * row, b = a + (uint32_t)nx; QUAD(a + row, a, a + many, a + row + many); QUAD(b, b + row, b + row + many, b + many); }
+        #undef QUAD
+        Tri3s faces = {0}; Flags keep = {0}; LegsBetween legs; Mesh skin;
+        const D3 hips[2] = {{{-0.09, 0., 0.96}}, {{0.09, 0., 0.96}}};
+        for (size_t t = 0; t < tris.n; t++) { const uint32_t *v = tris.p[t].v; PUSH(m, faces, ((Tri3){{AT(at, v[0]), AT(at, v[1]), AT(at, v[2])}})); }
+        if (!cloth_between(hips, faces, &legs)) return 1;
+        for (size_t t = 0; t < faces.n; t++) PUSH(m, keep, !cloth_across(&legs, &faces.p[t]));
+        const Mesh whole_ = mesh_of_tris(m, at, tris), left = mesh_keep(m, &whole_, keep);
+        if (cloth_wrapped(m, &left, 0., NULL, &legs, 2, &skin)) return 1;
+        size_t within_ = 0;
+        for (size_t v = 0; v < skin.at.n; v++) { const D3 p = wide(skin.at.p[v]); within_ += fabs(p.c[0]) > 0.03 && fabs(p.c[0]) < 0.13 && fabs(p.c[1]) < 0.07 && p.c[2] < 1.07 && p.c[2] > under_at(p.c[0], p.c[1], flat) + 0.04; }
+        printf("%d x %d faces%s: free up to %.3f, %zu of %zu points of its skin in the flesh\n", nx, ny, flat ? ", some flat" : "", legs.top, within_, skin.at.n);
+        // Lowest in the middle at 0.87, or between the two rows of a coarse one that are next to that.
+        if (legs.top > 0.8755 || within_) { printf("into the body\n"); bad = 1; }
+        mem_close(&mem);
+    }
+    return bad;
+}
+
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
+    if (n > 1 && !strcmp(arg[1], "pulls")) return pulls();
     if (n > 1 && !strcmp(arg[1], "whole")) return hangs();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "wear")) return wear((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoilt((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "sewn")) return sewn();
+    if (n > 1 && !strcmp(arg[1], "fork")) return fork_();
     return 2;
 }

@@ -16,6 +16,7 @@ bool photo_kept_read(Mem *m, const char *name, const Json *j, PhotoKept *out) {
     k.cam.reach = json_f64(json_get(j, "reach"), &x) ? (float)x : 0.f;
     k.wide = json_f64(json_get(j, "wide"), &x) ? (float)x : 0.f;
     k.said = json_get(j, "said")->kind == JSON_TRUE;
+    k.held = json_get(j, "held")->kind == JSON_TRUE;
     if (!(k.cam.reach > 0.f && k.wide > 0.f && k.cam.aim.deep > 0.f && k.cam.aim.size > 0.f)) return false;
     const AimShape s = photo_shape(&k.cam);
     k.eye = aim_eye(&k.cam.aim, &s, k.wide);
@@ -65,6 +66,7 @@ bool photo_put(Mem *m, const char *root, const PhotoKept *k, size_t high, const 
         stuff_doc_set(m, o, "reach", exact(m, k->cam.reach));
         stuff_doc_set(m, o, "wide", exact(m, k->wide));
         if (k->said) stuff_doc_set(m, o, "said", stuff_doc_true(m, true));
+        if (k->held) stuff_doc_set(m, o, "held", stuff_doc_true(m, true));
         stuff_doc_set(m, d, k->name, o);
         const Bytes t = folder_text(m, d);
         ok = folder_write(m, root, PHOTO_CAMERAS, t.p, t.n, why);

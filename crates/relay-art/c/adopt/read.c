@@ -1,5 +1,6 @@
 // A model from outside read whole, and its look at any place of it. See adopt.h.
 #include "adopt/in.h"
+#include "model/npz.h"
 
 AdoptMarks adopt_marks(const char *path) {
     AdoptMarks o;
@@ -50,6 +51,13 @@ const AdoptFile *adopt_read(Mem *m, const void *file, size_t n, const char *name
     Look look = {0};
     Notes notes = {0};
     const char *no = NULL;
+    // numpy's arrays: read as the .glb they would have been.
+    if (import_is_npz(file, n)) {
+        Bytes glb;
+        if ((*why = import_npz(m, file, n, &f->coded, &glb))) { mem_close(&own); return NULL; }
+        file = glb.p;
+        n = glb.n;
+    }
     if (!viewed_read(&own, file, n, name, &body, &look, &notes, &no)) {
         // One with bones, or an .fbx: as it stands at rest.
         ShownFigure fig = {0};
@@ -191,7 +199,7 @@ V3 adopt_color(const AdoptFile *f, const AdoptSpot *s, float foot, float flat) {
     V3 c = a->color;
     float q[4];
     if (a->color_map.of) { picture_at(f, s, &a->color_map, foot, q); for (int k = 0; k < 3; k++) c.c[k] *= q[k]; }
-    if (f->tinted) for (int k = 0; k < 3; k++) { float x = 0.f; for (size_t j = 0; j < 3; j++) x += (float)AT(f->tint, (size_t)s->tri * 3 + j).c[k] / 255.f * s->w[j]; c.c[k] *= x; }
+    if (f->tinted) for (int k = 0; k < 3; k++) { float x = 0.f; for (size_t j = 0; j < 3; j++) { const uint8_t t = AT(f->tint, (size_t)s->tri * 3 + j).c[k]; x += (f->coded ? SPOT(f->linear.t, t) : (float)t / 255.f) * s->w[j]; } c.c[k] *= x; }
     if (flat > 0.f && f->light && f->light->share > 0.f) {
         // Brighter or darker, its hue as it is; nothing under a fifth nor over five times what it was.
         const float was = .2126f * c.c[0] + .7152f * c.c[1] + .0722f * c.c[2], by = expf(-withinf(adopt_shade(f, s, adopt_out(f, s)) * flat, -1.6f, 1.6f));

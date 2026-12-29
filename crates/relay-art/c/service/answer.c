@@ -1,6 +1,8 @@
 // One request answered: src/service.rs, `handle` and `answer`. Who may ask, what is asked, and which part answers.
 #include "service/in.h"
 #include "gpu/gpu.h"
+#include "photo/photo.h"
+#include "view/folder.h"
 #include <malloc.h>
 #include <unistd.h>
 
@@ -34,13 +36,27 @@ void service_close(Service *s) {
     Mem said = s->said;                     // it stands in that itself
     mem_close(&said);
 }
+/// What an asset may have, known before it is made: c/make has no art.toml of its own.
+static void limits(const char *root, const char *asset, uint64_t *budget, bool *closed) {
+    Mem own;
+    mem_open(&own);
+    Bytes text;
+    CheckConfig cfg = check_plain();
+    if (service_read(&own, jot_fmt(&own, "%s/art.toml", root), true, &text) || !check_config(&own, (Text){(const char *)text.p, text.n}, &cfg)) {
+        const CheckRules *rules = check_rules(&cfg, asset);
+        *budget = rules->budget;
+        *closed = rules->closed;
+    }
+    mem_close(&own);
+}
 /// A tool makes one recipe at a time, so each call has its own; a few that nobody works with are kept.
 static MakeTool *take(Service *s, unsigned threads) {
     MakeTool *t = NULL;
     pthread_mutex_lock(&s->lock);
     for (size_t i = 0; i < IDLE_TOOLS && !t; i++) if (s->idle[i].t && s->idle[i].threads == threads) { t = s->idle[i].t; s->idle[i].t = NULL; }
     pthread_mutex_unlock(&s->lock);
-    return t ? t : make_open(&(MakeSet){.threads = threads, .shelf = s->shelf});
+    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf}); t->limits = limits; }
+    return t;
 }
 static void give(Service *s, MakeTool *t, unsigned threads) {
     pthread_mutex_lock(&s->lock);
@@ -111,9 +127,14 @@ static Tree *work(Duty *a, const char *op) {
     if (cut) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
+    // What match found of the photographs, for the recipes of this worktree.
+    Bytes photos = {0};
+    const char *none;
+    a->tool->help.photos = folder_read(a->m, a->root, PHOTO_POINTS, &photos, &none) ? (Text){(const char *)photos.p, photos.n} : (Text){0};
     Tree *v = CALLS[i].by(a);
     if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert") || !strcmp(op, "adopt"))) duty_do_shown_again(a, v);
     duty_over(a);
+    a->tool->help.photos = (Text){0};
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;

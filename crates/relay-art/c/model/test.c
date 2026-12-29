@@ -3,6 +3,8 @@
 //   test spoilt <n>   n steps of numbers that make none: refused, or made
 //   test files <n>    n .glb, .stl, fonts and texts with a byte or some wrong
 //   test race <n>     n threads at once, each finishing assets with one memory of what is shut in
+//   test npz 1        numpy's arrays read: of two kinds of numbers, packed and not, the same body with and without colours
+// run: npz 1
 // run: steps 260
 // run: spoilt 400
 // run: files 400
@@ -11,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "model/model.h"
+#include "model/npz.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 /// Throws that change nothing, each place in this file its own: several may stand in one list, whose things C makes in any order.
@@ -246,6 +249,29 @@ static void shared(void) {
     if (!why || strcmp(why, "too many points")) give_up("one list of points in sixty surfaces was read sixty times");
     mem_close(&mem);
 }
+static void npz(void) {
+    // As fuzz/seeds.py writes them: a body of four corners, by threes and by fours, in either order of rows.
+    static const struct { const char *path; size_t tris; int color; } IS[] = {{"0000", 4, -1}, {"0001", 6, 200}, {"0002", 4, 128}, {"0003", 4, -1}, {"0004", 6, 200}, {"0005", 4, 128}};
+    for (size_t i = 0; i < sizeof IS / sizeof *IS; i++) {
+        Mem mem; mem_open(&mem);
+        char path[64];
+        snprintf(path, sizeof path, "../tests/fuzz/npz/%s", IS[i].path);
+        const Flags f = whole_file(&mem, path);
+        Bytes b;
+        bool colored = false;
+        Imported im;
+        Why why = import_npz(&mem, f.p, f.n, &colored, &b);
+        if (!why) why = import_glb(&mem, b.p, b.n, (Named){"given", 5}, &im);
+        if (why) give_up(why);
+        const Layer *c = mesh_layer(&im.mesh, "color");
+        Box3 box;
+        const V3 far = AT(im.mesh.at, 3);
+        if (faces_of(&im.mesh) != IS[i].tris || colored != (IS[i].color >= 0) || !mesh_box(&im.mesh, &box) || box.lo.c[2] != 0.f || box.hi.c[1] != 1.f || far.c[2] != 1.f) give_up("numpy's arrays became another body");
+        if (colored && (!c || AT(c->data.rgba, 0).c[1] != IS[i].color)) give_up("its colours are others");
+        mem_close(&mem);
+    }
+    puts("six files of numpy's");
+}
 static void files(uint32_t n) {
     shared();
     Mem fonts; mem_open(&fonts);
@@ -320,6 +346,7 @@ int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "steps";
     int n = argc > 2 ? atoi(argv[2]) : 40;
     if (!strcmp(what, "race")) race(n);
+    else if (!strcmp(what, "npz")) npz();
     else if (!strcmp(what, "files")) files((uint32_t)n);
     else if (!strcmp(what, "one")) { wild = argc > 3; steps((uint32_t)n, 1, 1, true); }
     else {

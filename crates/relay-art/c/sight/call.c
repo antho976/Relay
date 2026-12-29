@@ -8,7 +8,7 @@
 
 #define SAY(...) ask_say(m, __VA_ARGS__)
 #define COUNT(a) (sizeof(a) / sizeof *(a))
-enum { PANELS = 24, HEAD = 9, WIDEST = 1500 };
+enum { PANELS = 24, WIDEST = 1500 };
 
 typedef struct { const char *word; uint32_t looks; } LookWord;
 #define L(x) (1u << LOOK_##x)
@@ -30,8 +30,6 @@ static const struct { const char *word; SeeLight is; } LIGHTS[] = {{"studio", {-
 /// One camera of the sheet. `far`: metres off, as a game shows it.
 typedef struct { const char *says; SeeCam cam; size_t size[2]; float far; bool near; V3 at; float across, turn, tilt; } Stand;
 LIST(Stand, Stands);
-typedef struct { SeePhoto is; const char *head; size_t x, y; } Panel;
-LIST(Panel, Panels);
 typedef struct { Mem *m; Star *s; const char *root; const BodyOf *b; const Mesh *mesh; const V3s *bones; unsigned threads; float side; const char *why; } Call;
 
 static const Json *list_of(const Json *j, Json *one, bool numbers) {
@@ -41,11 +39,15 @@ static const Json *list_of(const Json *j, Json *one, bool numbers) {
     return one;
 }
 bool sight_is(const Json *req) {
-    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams"};
+    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams", "faults"};
     const Json *o = json_get(req, "overlay");
     for (size_t i = 0; i < COUNT(OWN); i++) if (json_get(req, OWN[i])->kind != JSON_NULL) return true;
     for (size_t i = 0; i < COUNT(LOOK); i++) if (json_is(o, LOOK[i])) return true;
     return o->kind == JSON_LIST;
+}
+bool sight_for_faults(const Json *req) {
+    const Json *o = json_get(req, "overlay");
+    return json_is(o, "faults") || (o->kind == JSON_LIST && o->n == 1 && json_is(json_at(o, 0), "faults"));
 }
 static bool looks_of(Call *c, const Json *req, bool looks[LOOKS]) {
     Mem *m = c->m;
@@ -61,7 +63,7 @@ static bool looks_of(Call *c, const Json *req, bool looks[LOOKS]) {
         if (!is) {
             const char *all = "", *said = j->kind == JSON_TEXT ? SAY(" %.*s", (int)j->n, j->text) : "";
             for (size_t k = 0; k < LOOKS; k++) all = SAY("%s%s%s", all, k ? ", " : "", sight_looks[k]);
-            c->why = SAY("no look%s; overlay is one or a list of: %s, or all", said, all);
+            c->why = SAY("no look%s; overlay is one or a list of: %s, or all; faults by itself", said, all);
             return false;
         }
         for (int k = 0; k < LOOKS; k++) looks[k] |= is >> k & 1;
@@ -69,16 +71,17 @@ static bool looks_of(Call *c, const Json *req, bool looks[LOOKS]) {
     return l->n > 0 || (c->why = "overlay is an empty list", false);
 }
 /// Its size is what it shows, not a square round it.
-static void sized(Call *c, Stand *t, const View *v, const V3 *p, size_t n, size_t side) {
+SeeCam sight_sized(Mem *m, const View *v, const V3 *p, size_t n, size_t side, size_t size[2]) {
     V3 w[3];
     float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
     eye_ways(v, v3(0.f, 0.f, 0.f), w);
     for (size_t i = 0; i < n; i++) for (int k = 0; k < 2; k++) { const float x = dot(p[i], w[k]); if (isfinite(x)) { lo[k] = leastf(lo[k], x); hi[k] = mostf(hi[k], x); } }
     const float r = sqrtf(withinf(mostf(hi[0] - lo[0], 1e-9f) / mostf(hi[1] - lo[1], 1e-9f), 0.3f, 3.3f));
-    t->size[0] = place((double)roundf((float)side * r));
-    t->size[1] = place((double)roundf((float)side / r));
-    t->cam = see_around(c->m, p, n, v, t->size);
+    size[0] = place((double)roundf((float)side * r));
+    size[1] = place((double)roundf((float)side / r));
+    return see_around(m, p, n, v, size);
 }
+static void sized(Call *c, Stand *t, const View *v, const V3 *p, size_t n, size_t side) { t->cam = sight_sized(c->m, v, p, n, side, t->size); }
 typedef struct { const char *says; float turn, tilt; Eye eye; float photo; } Stance;
 LIST(Stance, Stances);
 static bool way_of(Call *c, const Json *j, Stance *out) {
@@ -95,7 +98,7 @@ static bool way_of(Call *c, const Json *j, Stance *out) {
     c->why = "from is front (-y), left (+x), back (+y), right (-x), top (+z), below (-z), 3/4, 3/4 back, 3/4 below, [turn, tilt] in degrees (turn 0 the front, 90 its left, tilt above 0 from above), \"photo:<name>\", or a list of those";
     return false;
 }
-static V3 toward(float turn, float tilt) { const float t = to_radians(turn), u = to_radians(tilt); return v3(sinf(t) * cosf(u), -cosf(t) * cosf(u), sinf(u)); }
+V3 sight_toward(float turn, float tilt) { const float t = to_radians(turn), u = to_radians(tilt); return v3(sinf(t) * cosf(u), -cosf(t) * cosf(u), sinf(u)); }
 static void angles_of(V3 n, float *turn, float *tilt) { *turn = 57.29578f * atan2f(n.c[0], -n.c[1]); *tilt = 57.29578f * asinf(withinf(n.c[2], -1.f, 1.f)); if (fabsf(*tilt) > 80.f) *tilt = *tilt < 0.f ? -80.f : 80.f; }
 /// The place of the surface nearest a point.
 static size_t nearest(const Mesh *s, V3 p, V3 *at) {
@@ -163,7 +166,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         if (!part) {
             // A bone lies within: what is round it, from the front, a little aside.
             at = c->bones->p[bone];
-            face = toward(20.f, 8.f);
+            face = sight_toward(20.f, 8.f);
             t.across = across > 0.f ? across : 0.17f * c->side;
             parts = (Ids){0};
         }
@@ -178,7 +181,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         } }
         if (part) {
         // A thing that is closed looks nowhere: then from the front, a little aside.
-        face = len(face) > 0.25f * all ? unit(face) : toward(30.f, 15.f);
+        face = len(face) > 0.25f * all ? unit(face) : sight_toward(30.f, 15.f);
         at = mul(add(box.lo, box.hi), 0.5f);
         t.across = across > 0.f ? across : 1.08f * len(sub(box.hi, box.lo));
         if (across > 0.f) of.n = 0;
@@ -197,7 +200,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
             angles_of(face, &turn, &tilt);
             for (size_t i = 0; i < TRIES && best < 0.97f; i++) {
                 const float a = turn + TRY[i][0], b = withinf(tilt + TRY[i][1], -85.f, 85.f);
-                const V3 to = toward(a, b);
+                const V3 to = sight_toward(a, b);
                 float worth = mostf(dot(to, face), 0.f);
                 if (in.n) {
                     View u = eye_view();
@@ -221,7 +224,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         else {
             o.size[0] = o.size[1] = side;
             v.to = (MaybeV3){true, at};
-            v.from = (MaybeV3){true, add(at, mul(toward(v.turn, v.tilt), dist))};
+            v.from = (MaybeV3){true, add(at, mul(sight_toward(v.turn, v.tilt), dist))};
             o.cam = see_around(m, &at, 1, &v, o.size);
         }
         o.says = from->n ? SAY("%s, %s", name, from->p[w].says) : name;
@@ -234,7 +237,7 @@ static bool from_far(Call *c, float far, const Stance *w, Stands *out) {
     Box3 box;
     if (!mesh_box(c->mesh, &box)) return true;
     // A game's picture of 1920 by 1080 that shows a quarter of the way round: 960 pixels at one metre off for each metre.
-    const V3 mid = mul(add(box.lo, box.hi), 0.5f), back = toward(w->turn, w->tilt);
+    const V3 mid = mul(add(box.lo, box.hi), 0.5f), back = sight_toward(w->turn, w->tilt);
     const float across = len(sub(box.hi, box.lo)) * 1.05f, px = withinf(across / far * 960.f, 6.f, 900.f);
     if (far < 0.6f * len(sub(box.hi, box.lo))) { c->why = SAY("away is how many metres off the camera is: %.3g is within the thing; near= shows a part of it", (double)far); return false; }
     View v = eye_view();
@@ -263,25 +266,39 @@ static SeePhoto larger(Mem *m, const SeePhoto *p, size_t side) {
     return o;
 }
 /// Rows of panels in the order they are asked for, at the width that takes the least room.
-static void packed(Panels *l, size_t *w, size_t *h) {
+static void packed(SightPanels *l, size_t *w, size_t *h) {
     float best = FLT_MAX;
     size_t by = WIDEST;
     for (int turn = 0; turn < 2; turn++) for (size_t wide_ = turn ? by : 200; wide_ <= (turn ? by : (size_t)WIDEST); wide_ += 25) {
         size_t x = 0, y = 0, high = 0, over = 0;
         for (size_t i = 0; i < l->n; i++) {
-            Panel *p = &l->p[i];
+            SightPanel *p = &l->p[i];
             if (x && x + p->is.w > wide_) { y += high + 2; x = high = 0; }
             if (turn) { p->x = x; p->y = y; }
             x += p->is.w;
             over = x > over ? x : over;
             x += 3;
-            high = p->is.h + HEAD > high ? p->is.h + HEAD : high;
+            high = p->is.h + SIGHT_HEAD > high ? p->is.h + SIGHT_HEAD : high;
         }
         y += high;
         if (turn) { *w = over ? over : 1; *h = y ? y : 1; }
         // Of two that take about the same, the one that is no strip.
         else if (over && y && y <= 1500) { const float worth = (float)(over * y) * (1.f + 0.05f * fabsf(log2f((float)over / (float)y / 1.4f))); if (worth < best) { best = worth; by = wide_; } }
     }
+}
+SeePaper sight_sheet(Mem *m, SightPanels *all, bool laid) {
+    size_t w = 1, h = 1;
+    if (laid) for (size_t i = 0; i < all->n; i++) { const SightPanel *p = &all->p[i]; if (p->x + p->is.w > w) w = p->x + p->is.w; if (p->y + SIGHT_HEAD + p->is.h > h) h = p->y + SIGHT_HEAD + p->is.h; }
+    else packed(all, &w, &h);
+    SeePaper paper = see_paper(m, w, h);
+    for (size_t i = 0; i < all->n; i++) {
+        const SightPanel *p = &all->p[i];
+        see_put(&paper, &p->is, p->x, p->y + SIGHT_HEAD);
+        // No longer than its picture is wide, so that it runs into no other.
+        const size_t fits = p->is.w / 4;
+        see_say(&paper, SAY("%.*s", (int)(fits < 200 ? fits : 200), p->head), (int64_t)p->x + 1, (int64_t)p->y + 1, 1, (Rgba){{230, 232, 236, 255}});
+    }
+    return paper;
 }
 static double near_(float x, double by) { return round((double)x * by) / by + 0.; }
 static const char *place_said(Call *c, V3 p) { Mem *m = c->m; const int d = c->side < 0.6f ? 4 : c->side < 30.f ? 3 : 2; return SAY("[%.*f, %.*f, %.*f]", d, near_(p.c[0], 1e4), d, near_(p.c[1], 1e4), d, near_(p.c[2], 1e4)); }
@@ -415,12 +432,12 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     const SightFacts facts = sight_facts(m, b, c.mesh);
     const Sight kit = sight_open(m, b, c.mesh, &facts, looks, threads);
     Doc *said = stuff_doc_object(m);
-    Panels all = {0};
+    SightPanels all = {0};
     for (size_t i = 0; i < stands.n; i++) {
         const Stand *t = &stands.p[i];
         SeeSeen seen = {0};
         for (int k = 0; k < LOOKS; k++) for (size_t q = 0; looks[k] && q < (k <= LOOK_CLAY ? lit : 1); q++) {
-            Panel p = {.is = sight_draw(m, &kit, (SightLook)k, &t->cam, t->size, lights[q].is, &seen)};
+            SightPanel p = {.is = sight_draw(m, &kit, (SightLook)k, &t->cam, t->size, lights[q].is, &seen)};
             const char *light = k <= LOOK_CLAY && *lights[q].says ? SAY(", %s light", lights[q].says) : "";
             if (t->far > 0.f) p.is = larger(m, &p.is, side * 3 / 5);
             p.head = alone ? t->says : SAY("%s%s, %s", sight_looks[k], light, t->says);
@@ -439,7 +456,7 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
         for (int k = 0; k < LOOKS; k++) {
             float used, over;
             if (!looks[k] || NO_FLAT.looks >> k & 1) continue;
-            Panel p = {.is = sight_flat(m, &kit, (SightLook)k, slot, to, &used, &over), .head = SAY("%s, flat%s", sight_looks[k], b->looks.n > 1 ? SAY(", %s", b->mats.p[slot]) : "")};
+            SightPanel p = {.is = sight_flat(m, &kit, (SightLook)k, slot, to, &used, &over), .head = SAY("%s, flat%s", sight_looks[k], b->looks.n > 1 ? SAY(", %s", b->mats.p[slot]) : "")};
             PUSH(m, all, p);
             if (k != LOOK_UV) continue;
             Ids seen = {0};
@@ -460,16 +477,7 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
         none = SAY("%s%s%s%s", none, *none ? ", " : "", sight_looks[k], k == LOOK_ROUGH || k == LOOK_METAL ? SAY(" (%.2g all over)", (double)v) : "");
     }
     if (*none) stuff_doc_set(m, said, "no_picture_of", stuff_doc_text(m, none));
-    size_t w = 1, h = 1;
-    packed(&all, &w, &h);
-    SeePaper paper = see_paper(m, w, h);
-    for (size_t i = 0; i < all.n; i++) {
-        const Panel *p = &all.p[i];
-        see_put(&paper, &p->is, p->x, p->y + HEAD);
-        // No longer than its picture is wide, so that it runs into no other.
-        const size_t fits = p->is.w / 4;
-        see_say(&paper, SAY("%.*s", (int)(fits < 200 ? fits : 200), p->head), (int64_t)p->x + 1, (int64_t)p->y + 1, 1, (Rgba){{230, 232, 236, 255}});
-    }
+    SeePaper paper = sight_sheet(m, &all, false);
     const Bytes png = see_png(m, &paper);
     const char *path = SAY(".relay-art/views/%s.sight.png", match_file(m, b->name)), *why;
     if (!folder_write(m, root, path, png.p, png.n, &why)) return folder_fail(m, why);

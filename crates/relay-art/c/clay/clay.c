@@ -251,9 +251,10 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         Hit hit;
         Near near;
         if (s->cast) {
-            V3 from = add(p, mul(s->ways[2], size * 2.f + fabsf(dot(sub(p, bvh_box(&w->rough.tree).lo), s->ways[2]))));
-            if (!wide_ray(&w->rough.wide, from, mul(s->ways[2], -1.f), size * 8.f, &hit)) { have = false; continue; }
-            p = sub(from, mul(s->ways[2], hit.t));
+            const V3 to = s->near ? unit(sub(s->eye, p)) : s->ways[2];
+            V3 from = add(p, mul(to, size * 2.f + fabsf(dot(sub(p, bvh_box(&w->rough.tree).lo), to))));
+            if (!wide_ray(&w->rough.wide, from, mul(to, -1.f), size * 8.f, &hit)) { have = false; continue; }
+            p = sub(from, mul(to, hit.t));
         } else if (bvh_nearest(&w->rough.tree, p, 1e9f, &near)) p = near.at;
         V3 up = settled(w, own, &room, &p, 4);
         // Its ends run out thin, and level: what falls off steeply there leaves a crescent.
@@ -489,6 +490,8 @@ static void taking(void *of, size_t from, size_t to) {
             float off = 1e30f, deep = -1e30f;
             for (size_t k = 0; k < t->n->p.n; k++) {
                 V3 d = sub(t->n->p.p[k], a);
+                // From a lens near by a place farther back is seen nearer the middle: held against where the line of sight is at that depth.
+                if (s->near) { const V3 to = sub(a, s->eye); const float on = dot(to, s->ways[2]); if (fabsf(on) > 1e-9f) d = add(sub(d, mul(to, dot(d, s->ways[2]) / on)), mul(s->ways[2], dot(d, s->ways[2]))); }
                 float x = dot(d, s->ways[0]), y = dot(d, s->ways[1]), z = dot(d, s->ways[2]), r = mostf(sqrtf(x * x + y * y), t->near);
                 if (r < off || (r == off && z > deep)) { off = r; deep = z; best = t->n->p.p[k]; }
             }

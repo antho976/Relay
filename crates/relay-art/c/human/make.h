@@ -12,6 +12,7 @@ void body_raise(BodyMake *b, V3 at, V3 r, D3 rot, float h, bool both);
 void body_ridge(BodyMake *b, const V3 *points, size_t n, float wide, float h, bool both);
 V3 body_bone(SkelBones b, const char *name);
 float body_scale(SkelBones b);                                      // the size a trunk's flesh is made at
+Fleshes body_pieces_of(Mem *m, const HumanRecipe *h, SkelBones b, StandKept *kept, unsigned threads);        // kept: may be NULL (kept.h)
 Fleshes body_pieces(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads);
 bool body_moulded(const HumanRecipe *h);
 /// A place found on the skin there is.
@@ -69,7 +70,7 @@ void foot_shows(BodyMake *m, const HumanRecipe *h, SkelBones b, float s, const O
 typedef struct { V3s at; Quads faces; Flags fine; Sixes fingers; V3 toes[5][4]; } Mould;
 Mould mould_new(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads);
 Mould mould_rounder(Mem *m, const Mould *of);
-const SkinStand *mould_stand(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads);
+const SkinStand *mould_stand(Mem *m, const HumanRecipe *h, SkelBones b, StandKept *kept, unsigned threads);
 
 // ---- brute.c
 typedef struct {

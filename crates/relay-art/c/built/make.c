@@ -78,18 +78,22 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     RSpan at = {0};
     *out = (BuiltOnes){0};
     *wrong = (MakeWrong){0};
+    // Whether an asset is painted may hang on the files it is made of.
+    make_needs(&needs, t, t->threads);
+    Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
+    if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
     for (size_t i = 0; i < r->recipe->assets.n; i++) {
         const RAssetRecipe *a = &r->recipe->assets.p[i];
         const char *name = jot_word_of(m, a->name);
         bool is = !many;
         for (size_t k = 0; k < many; k++) is |= !strcmp(only[k], name) || built_is_piece(only[k], name);
         if (!a->done || !is) continue;
+        // The recipe was read for this call, and is no one else's.
+        unread = make_own(t, r->said.m, root, r->recipe, (RAssetRecipe *)(uintptr_t)a, &needs.files, &at);
+        if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
         if (a->texture) PUSH(m, painted, (uint32_t)all.n); else PUSH(m, plain, (uint32_t)all.n);
         PUSH(m, all, (One){.a = a});
     }
-    make_needs(&needs, t, t->threads);
-    Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
-    if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
     make_cloths(&needs, &r->said);
     Job1 job = {t, m, &needs, how, &all, &plain, true};
     if (t->shelf.dir || (how && how->had)) {

@@ -3,6 +3,7 @@
 //   test spoil <file> <n>  n of them cut and mixed: each runs, or is refused with a reason
 //   test race <file> <n>   n threads, each with all of them
 //   test speed <file> <n>  a recipe's text, n times
+//   test refused <file>    each call says what stands behind its #, and nothing else ends it
 // run: all ../tests/c_recipe/calls.txt
 // run: all ../tests/c_recipe/written.txt
 // run: all ../tests/c_recipe/forged.txt
@@ -12,6 +13,7 @@
 // run: all ../tests/c_recipe/robots.txt
 // run: all ../tests/c_recipe/cloth.txt
 // run: all ../tests/c_recipe/clay.txt
+// run: refused ../tests/c_recipe/refused.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
@@ -82,7 +84,9 @@ static Val any_tex(CALL_ARGS) {
 static void any_vehicles(Star *s) { (void)s; }
 static void any_water(Star *s, const RWater *told, Text name, bool falls, RSpan span) { RStuff o = {.name = told ? told->name : name, .sheer = falls ? .3 : 0., .span = span}; CallStore *of = star_of(s); PUSH(of->m, of->stuffs, o); }
 static bool any_made(Star *s, RSpan *at, Text *why) { CallStore *of = star_of(s); for (size_t i = 0; i < of->recipe.assets.n; i++) of->recipe.assets.p[i].stuffs = of->stuffs; (void)at; (void)why; return true; }
-static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 0, 0], \"up\": [0, 0, 1], \"back\": [0, -1, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"ear_l\": [0.03, 0.02, 0.26], \"beak\": [0, -0.08, 0.17]}},"
+    "\"2\": {\"from\": [-1, 0, 0.2], \"right\": [0, -1, 0], \"up\": [0, 0, 1], \"back\": [-1, 0, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"beak\": [0, -0.08, 0.17]}}, \"bad\": {\"from\": [0, 1]}}";
+static const CallHelp HELP = {.photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
@@ -161,6 +165,17 @@ int main(int n, char **a) {
         struct timespec from, to; double best = 1e9; size_t len = strlen(all.text);
         for (size_t i = 0; i < many; i++) { clock_gettime(CLOCK_MONOTONIC, &from); good = run(all.text, len, false, &HELP); clock_gettime(CLOCK_MONOTONIC, &to); best = least(best, (double)(to.tv_sec - from.tv_sec) + (double)(to.tv_nsec - from.tv_nsec) * 1e-9); }
         printf("%.3f ms%s\n", best * 1e3, good ? "" : ", refused");
+    } else if (!strcmp(a[1], "refused")) {
+        char *room = malloc(ROOM); if (!room) return 1;
+        for (size_t i = 0; i < all.n; i++) {
+            Line l = all.line[i]; const char *want = memchr(l.p, '#', l.n); if (!want) { printf("nothing is said to be answered to: %.*s\n", (int)l.n, l.p); return 1; }
+            int k = snprintf(room, ROOM, "%s%skeep(%.*s)\n", BEFORE, before(l), (int)(want - l.p), l.p); if (k < 0 || k >= ROOM) return 1;
+            Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0}; want += 2;
+            const bool ran = call_run(&m, &rules, room, (size_t)k, &HELP, &said, &wrong); Text w = {want, (size_t)(l.p + l.n - want)};
+            if (ran || !wrong.message.n || !memmem(wrong.message.p, wrong.message.n, w.p, w.n)) { printf("%.*s\n  should say: %.*s\n  says: %.*s\n", (int)l.n, l.p, (int)w.n, w.p, ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); return 1; }
+            mem_close(&m);
+        }
+        free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }
         every(&all, &good, &bytes);

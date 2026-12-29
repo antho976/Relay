@@ -170,6 +170,9 @@ were read as triangles before they were cut into them and came out scrambled (`p
 asked the wrong body for its height (mod.rs). Handed in: where a name is on a body and a spot of a recipe (`ClothAsk`), the lines cloth is sewn along
 and the frill's garment (`ClothSewing`: star_lines.rs, star_panel.rs), a row's solid as a mesh, a strap's leather with its buckle (`ClothMake.strap`: forge/join.rs).
 Not here: what the recipe calls (star_cloth, _sew, _suit, _fitted), which want a figure in call/, and src/rig's dress and harness.
+What is kept free between two legs never goes up into the body, whichever few faces it has there (`under_side`): the Rust cuts the body's underside away and lays
+trousers within it; and further than 4 mm in (the Rust: 20) a place is in a body only where all of it goes round it, not by its nearest face alone. Cloth the last touches leave
+more than 2 mm in what it lies on goes back there to how it fell, where that clears it (`cloth_put_back`).
 
 Where vehicle is not the Rust, on purpose: the last three made are not kept (whoever calls keeps them); `f.vehicle` and `forge.vehicle` belong to
 call/. Handed in: fewer triangles (`solid_fewer`) and the ready materials with their grain (`VehicleMats`). delaunay: points of 1e75 and
@@ -444,6 +447,25 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   glove's edge where it touches itself (glove/sheet.c: one of two edges at such a point was dropped).
 - What had no end: a fire of more than 8 parts (it ended the program), a flat crown with `clear=0`, a cut of no end in a layout, a band of next to no width, a hole in a
   sheet of cloth of kilometres, a face near a crust that reaches 2^31 boxes away.
+
+## Cloth (28 Dec 2026, art-c-drape)
+- The solver is still small steps with hard threads (XPBD, one pass a step), not vertex block descent, projective dynamics or a multigrid: what clothes
+  need most is threads that do not stretch and contact that never lets go, the small steps give both, and no published test on clothes shows another way
+  ahead at that. What was slow was not the way but what was done in each step.
+- `cloth/pull.c`: threads and bends in eights, floats, groups that share no point; 3000 steps a second for what is worn. Contact and self contact at 1000 (500
+  once a coarse fall has shown where all lies). Points, triangles and threads lie in the order of space (`sorted`), so a look round is a look near in memory.
+- `cloth/apart.c` is where the time goes: boxes in floats, cells looked at once, and only points that may have come near are looked at anew.
+- Folds of worn clothes are no longer drawn on (`cloth_folded` is gone): the cloth is cut with real slack, bends as little as real stuff does, and buckles by
+  itself on a grid of 10 mm. What a game's mesh is too coarse for is baked in the normal picture, as before.
+- A cloak (`flare` 1 and up) is part of a round and cut so that its foot hangs level. What hangs from a line swings without being told.
+- A body and a fall lie on the shelf by all they are made from: a garment changed makes neither its wearer nor the others anew.
+- The vertex colour's alpha of what swings says how free it is, for an engine's own cloth.
+- What counts threads counts metres now: weights are evened out as far, and a tear is as long, on a fine sheet as on a coarse one (dress/weigh.c, `THREAD`).
+- A small face in a lapel's roll may turn over as a coat is settled for a clip, and put its lining on the wrong side, 3 cm into the chest: there the
+  other side goes along and no more (`flex_other_side`).
+- Not cured: a cloak worn over a shirt and trousers still turns its wide folds in the air at some 7 cm a second when its fall ends (told as `speed_mm`; a
+  finding from 10 cm a second only). A coat over a breastplate lets the trousers show in a long stride, 12 cm2 at the thigh: it is settled on what is
+  under it for each frame, evened out, and settled once more (flex/shapes.c, `swung_some`), and that is not enough there.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

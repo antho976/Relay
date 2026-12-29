@@ -8,6 +8,7 @@
 #pragma once
 #include "human/four.h"
 #include "human/grow.h"
+#include "human/kept.h"
 
 /// How wide a limb is at a place along it: outward, inward, ahead and behind its line, how far that line lies outward and ahead of the
 /// bone, and how square it is (2 is an ellipse).
@@ -76,10 +77,11 @@ typedef struct { Six v[3]; } Six3;
 LIST(Six3, Six3s);
 typedef struct { uint32_t at, steps; } StandBlock;
 LIST(StandBlock, StandBlocks);
-typedef struct { V3 lo; float block; size_t n[3]; Floats coarse; StandBlocks fine; Floats far; bool has_whose; StandTree tree; Six3s by; } SkinStand;
+typedef struct SkinStand { V3 lo; float block; size_t n[3]; Floats coarse; StandBlocks fine; Floats far; bool has_whose; StandTree tree; Six3s by; } SkinStand;
 const SkinStand *flesh_stand_new(Mem *m, V3s at, Tris tris, Flags fine, float block, unsigned threads);
 /// The same, knowing how much of each point of the skin is each finger's, thumb first, and how much the whole arm's.
 const SkinStand *flesh_stand_with(Mem *m, const SkinStand *s, V3s at, Tris tris, Sixes shares);
+const SkinStand *flesh_stand_once(Mem *m, StandKept *kept, V3s at, Tris tris, Flags fine, float block, Sixes shares, unsigned threads);     // `kept` may be NULL (kept.h)
 Six flesh_stand_whose(const SkinStand *s, V3 p);
 float flesh_stand_far(const SkinStand *s, V3 p);
 

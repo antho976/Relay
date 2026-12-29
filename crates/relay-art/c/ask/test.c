@@ -149,7 +149,7 @@ static int files(int n) {
     int good = 0;
     uint64_t h = 1;
     if (!k.maker.recipe(k.maker.of, &m, "a.star", RECIPE, sizeof RECIPE - 1, &r, &w)) SAY("%s\n", w.message);
-    for (size_t i = 0; i < 2; i++) if (!k.maker.asset(k.maker.of, &m, NULL, &r->files, &r->assets.p[i], i ? "SM_Cup" : "SM_Block", 0, &glb[i], NULL, &w)) SAY("%s\n", w.message);
+    for (size_t i = 0; i < 2; i++) if (!k.maker.asset(k.maker.of, &m, NULL, r, &r->assets.p[i], i ? "SM_Cup" : "SM_Block", 0, &glb[i], NULL, &w)) SAY("%s\n", w.message);
     for (int i = 0; i < n; i++) {
         Mem o;
         mem_open(&o);
@@ -208,7 +208,7 @@ static Bytes cup(Maker *k, Mem *m, const char *root, const char *text, uint32_t 
     RTexture t = *a.texture;
     t.auto_ = true;
     a.texture = &t;
-    if (!k->maker.asset(k->maker.of, m, root, &r->files, &a, "SM_Cup", quick, &b, NULL, &w)) SAY("%s\n", w.message);
+    if (!k->maker.asset(k->maker.of, m, root, r, &a, "SM_Cup", quick, &b, NULL, &w)) SAY("%s\n", w.message);
     return b;
 }
 static bool same_bytes(const Bytes *a, const Bytes *b) { return a->n == b->n && !memcmp(a->p, b->p, a->n); }
@@ -331,9 +331,9 @@ static void model(const char *dir, const char *name, const char *nodes, const ch
 /// The plain maker knows no folder to read a model from: what is of a file is here the file itself.
 static const char *read_from;
 static AskMaker plain;
-static bool as_filed(void *of, Mem *m, const char *root, const RTextSpans *files, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
+static bool as_filed(void *of, Mem *m, const char *root, const RRecipe *r, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
     const char *why;
-    if (strcmp(name, "SM_Read")) return plain.asset(of, m, root, files, a, name, quick, glb, own, wrong);
+    if (strcmp(name, "SM_Read")) return plain.asset(of, m, root, r, a, name, quick, glb, own, wrong);
     if (!folder_read(m, read_from, "m.glb", glb, &why)) SAY("%s\n", why);
     return true;
 }

@@ -29,6 +29,7 @@
 #include "make/figure.h"
 #include "fig/kept.h"
 #include "fig/ask.h"
+#include "file/json.h"
 #include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -313,6 +314,34 @@ static size_t body_of(MakeTool *bare, MakeTool *t, const char *of, size_t f, siz
     for (int i = 0; i < 3; i++) ran(&k[i]);
     return good;
 }
+static Bytes looked_at(MakeTool *t, Mem *m, const char *of, const FigWant *want, bool quick);
+/// What swings and is painted says in its colour's alpha how free it is: white all of it, and from held to free.
+static void freed(MakeTool *t, Mem *m, const char *of) {
+    const FigWant all = {0};
+    const Bytes b = looked_at(t, m, of, &all, false);
+    Json j; JsonWrong w; uint32_t words = 0, least_ = 255, most_ = 0; size_t meshes = 0;
+    if (b.n < 28) SAY("no .glb\n");
+    memcpy(&words, b.p + 12, 4);
+    if (words > b.n - 28 || !json_read(m, b.p + 20, words, &j, &w)) SAY("no words in the .glb\n");
+    const Json *prims = json_get(json_at(json_get(&j, "meshes"), 0), "primitives");
+    for (size_t i = 0; i < prims->n; i++) {
+        const Json *p = json_at(prims, i), *paint = json_at(json_get(&j, "materials"), json_u64_or(json_get(p, "material"), 1000));
+        const Json *a = json_at(json_get(&j, "accessors"), json_u64_or(json_get(json_get(p, "attributes"), "COLOR_0"), 100000));
+        if (!json_is(json_get(paint, "name"), "M_Swung")) continue;          // the skin and the linen are one picture
+        if (!json_is(json_get(a, "type"), "VEC4") || json_u64_or(json_get(a, "componentType"), 0) != 5121) SAY("what swings does not say how free it is\n");
+        const Json *v = json_at(json_get(&j, "bufferViews"), json_u64_or(json_get(a, "bufferView"), 100000));
+        const uint64_t from = 28 + words + json_u64_or(json_get(v, "byteOffset"), 0), n = json_u64_or(json_get(a, "count"), 0);
+        if (from > b.n || n > (b.n - from) / 4) SAY("colours past the end\n");
+        for (uint64_t k = 0; k < n; k++) {
+            const uint8_t *c = b.p + from + k * 4;
+            if (c[0] != 255 || c[1] != 255 || c[2] != 255) SAY("what is painted is tinted too\n");
+            if (c[3] < least_) least_ = c[3];
+            if (c[3] > most_) most_ = c[3];
+        }
+        meshes++;
+    }
+    if (meshes != 1 || least_ > 0 || most_ < 250) SAY("%zu that swing, free from %u to %u of 255\n", meshes, least_, most_);
+}
 static void parts(size_t times) {
     static const char *const OTHER[][2] = {{"(20, 0, 0)", "(30, 0, 0)"}, {"thick=.02", "thick=.6"}, {"tris=400)", "tris=500)"}, {"tris=600", "tris=700"}, {"ao=.2", "ao=.5"}, {"lods=[.5]", "lods=[.3]"}, {"like(\"leather\")", "like(\"bark\")"},
         {"size=64", "size=128"}, {"f.texture(", "#f.texture("}, {"\"fur\", on", "\"fur\", \"#803010\", on"}, {"\"Belt\"", "\"Band\""}, {"(.02, .02, .3)", "(.02, .02, .2)"}, {"time=.1", "time=.2"}, {".09, 0, .5)", ".12, 0, .5)"}};
@@ -330,6 +359,7 @@ static void parts(size_t times) {
         want[w++] = (FigWant){.clips = names, .many = 1};
         for (size_t c = 0; c < r->clips.n && w + 2 < MOST; c++) { names[c + 1] = own_word(&m, r->clips.p[c].name); want[w++] = (FigWant){.clips = names + c + 1, .many = 1}; }
         for (size_t x = 0; x < w; x++) is[x] = wanted_of(bare, &m, text[i], f, &want[x], true);
+        if (strstr(text[i], "SK_Swung")) freed(bare, &m, text[i]);
         // All of it is there first, then each part of it; and the other way round.
         for (int turn = 0; turn < 2; turn++) {
             for (size_t x = 0; x < w; x++) {

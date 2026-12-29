@@ -18,11 +18,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     if (why) { if (!*why) give_up("refused without a reason"); }
     else {
         ProbeFinds l = {0};
+        f.marked = n % 2;
         const ProbeForm s = probe_form(m, &f, 1, &l);
         const ProbeSkins k = probe_skin(m, &f, &s, 1, &l);
         probe_beside(m, &s, &s, 1);
         LOOK(f.at); LOOK(f.way); LOOK(f.uv); LOOK(f.tan); LOOK(l); LOOK(k);
-        for (size_t i = 0; i < l.n; i++) if (!*l.p[i].check || !*l.p[i].message) give_up("a finding with no words");
+        for (size_t i = 0; i < l.n; i++) if (!*l.p[i].check || !*l.p[i].message) give_up("a finding with no words"); else { LOOK(l.p[i].marks.faces); LOOK(l.p[i].marks.lines); }
     }
     mem_close(m);
     return 0;

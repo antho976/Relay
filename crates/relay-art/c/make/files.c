@@ -1,6 +1,7 @@
 // The models a recipe reads: src/engine.rs, `files`, with `inside` of src/service.rs, by which nothing outside the worktree is read.
 #include "make/in.h"
 #include "fig/ask.h"
+#include "model/npz.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -50,23 +51,25 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         Wrong w;
         if (!file_load(m, p, (size_t)1 << 30, &b, &w)) return make_say(m, "%s: %s", path, w.why);
         const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.'), *name = make_word(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
-        if (b.n < 4 || memcmp(b.p, "glTF", 4)) {
+        const ShelfKey sum = shelf_key(b.p, b.n);
+        Bytes as = b;
+        bool colored = true;
+        if (import_is_npz(b.p, b.n) && (why = import_npz(m, b.p, b.n, &colored, &as))) return make_say(m, "%s: %s", path, why);
+        if (as.n < 4 || memcmp(as.p, "glTF", 4)) {
             FigNotes of = {0};
             Mesh mesh;
             const char *bad = NULL;
             if (!fig_mesh_in(m, b.p, b.n, name, &mesh, &of, &bad)) return make_say(m, "%s: %s", path, bad);
-            ShelfKey sum = shelf_key(b.p, b.n);
             MakeRead r = {.path = files->p[i].a, .mesh = mesh, .mats = of.p, .n = of.n, .bytes = b, .name = name};
             memcpy(r.key.c, sum.b, sizeof r.key.c);
             PUSH(m, *out, r);
             continue;
         }
         Imported im;
-        why = import_glb(m, b.p, b.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &im);
+        why = import_glb(m, as.p, as.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &im);
         if (why) return make_say(m, "%s: %s", path, why);
-        ShelfKey key = shelf_key(b.p, b.n);
-        MakeRead r = {.path = files->p[i].a, .mesh = im.mesh, .n = im.mats.n, .bytes = b, .name = name};
-        memcpy(r.key.c, key.b, sizeof r.key.c);
+        MakeRead r = {.path = files->p[i].a, .mesh = im.mesh, .n = im.mats.n, .bytes = b, .name = name, .plain = !colored};
+        memcpy(r.key.c, sum.b, sizeof r.key.c);
         Words mats = {0};
         for (size_t k = 0; k < im.mats.n; k++) PUSH(m, mats, make_word(m, (Text){im.mats.p[k].p, im.mats.p[k].n}));
         r.mats = mats.p;
