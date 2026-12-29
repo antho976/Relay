@@ -21,7 +21,7 @@ typedef struct {
     double masc, weight, age;
     float old, young, brow_of, brow_full, eye_fold;    // HumanRecipe::old and young, growth::brow_of and brow_full, face("eye_fold")
     uint32_t own;                                      // HumanRecipe::own
-    bool brute, scanned, caged, trunk, belly;          // brute::of, scan::scanned, cast::caged; not `without` a trunk; fat of more than .6 on its belly
+    bool brute, scanned, caged, trunk, belly, close;   // brute::of, scan::scanned, cast::caged; not `without` a trunk; fat of more than .6 on its belly; a face with the 52 shapes
     const RHumanFace *face;
     float scale;                                       // body::scale
     // Bones, the left ones.

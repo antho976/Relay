@@ -91,7 +91,7 @@ Text call_garb_kind(const RShape *of);                                      // e
 // ---- what each gives a clip
 /// The calls of acts.c and roams.c on a clip, which clip.c lists.
 #define CALL_ON_CLIP(X) X(stance) X(idle) X(look) X(strike) X(block) X(dodge) X(jump) X(hurt) X(fall) X(gesture) X(overlap) X(arcs) X(exaggerate) X(alive) X(beat) X(ease) X(copy) X(blend) X(then) X(grip) X(hand) \
-    X(express) X(say) X(blink) X(eyes) X(cue) X(stairs) X(climb) X(swim) X(fly)
+    X(express) X(say) X(hears) X(capture) X(blink) X(eyes) X(cue) X(stairs) X(climb) X(swim) X(fly)
 #define X(name) Val call_act_##name(CALL_ARGS);
 CALL_ON_CLIP(X)
 #undef X

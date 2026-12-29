@@ -385,7 +385,9 @@ WORDS(RFaceHow, "How", LOWER,
     U(FACE_HOW_EXPRESS, "Express")
     U(FACE_HOW_SAY, "Say")
     U(FACE_HOW_BLINK, "Blink")
-    U(FACE_HOW_EYES, "Eyes"))
+    U(FACE_HOW_EYES, "Eyes")
+    U(FACE_HOW_HEAR, "Hear")
+    U(FACE_HOW_TAKE, "Take"))
 WORDS(RVehicleState, "State", LOWER,
     U(VEHICLE_STATE_CLEAN, "Clean")
     U(VEHICLE_STATE_DIRTY, "Dirty")
@@ -2608,7 +2610,10 @@ STRUCT(RFaceAct, "Face",
     // What the eyes are on: a place or a bone.
     F(RSpotMay, at, ANY)
     // Sounds and when each begins, in place of a text.
-    F(RRealTexts, sounds, ANY))
+    F(RRealTexts, sounds, ANY)
+    // Of a recorded face: its pictures a second where it does not say its times, and how much of what its head did.
+    F(RRealOpt, fps, ANY)
+    F(RRealOpt, head, ANY))
 TUPLE(RRealD3D3Opt, F(double, a, 0) F(D3, b, 0) F(RD3Opt, c, 0))
 MANY(RRealD3D3Opts, RRealD3D3Opt)
 

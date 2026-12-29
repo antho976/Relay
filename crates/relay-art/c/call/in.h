@@ -124,6 +124,7 @@ static inline Val call_model(Star *s, ROp op) { return BAD ? WRONG_ : call_solid
 double call_share(Bound *b, const char *n, double usual);     // from 0 to 1
 uint32_t call_seeded(Bound *b);
 bool call_reads(Star *s, Text path);
+bool call_reads_table(Star *s, Text path);
 Text call_listed(Star *s, const char *const *p, size_t n);    // "a, b, c"
 
 // ---- the photographs whose cameras match found (clay.c)

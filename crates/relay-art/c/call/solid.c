@@ -385,6 +385,15 @@ bool call_reads(Star *s, Text path) {
     ADD(*f, (RTextSpan){path, here(s)});
     return true;
 }
+/// The same of a table: what recorded a face.
+bool call_reads_table(Star *s, Text path) {
+    RTextSpans *f = &store(s)->recipe.files;
+    if (BAD) return false;
+    if (path.n < 4 || strncasecmp(path.p + path.n - 4, ".csv", 4)) { star_fail(s, "%q is not a .csv, as Live Link Face on an iPhone writes one", path); return false; }
+    for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;
+    ADD(*f, (RTextSpan){path, here(s)});
+    return true;
+}
 CALL(do_file) {
     UNUSED_;
     OPTIONS(b, "solid.file", 1, "path", "only", "at", "rot", "m");

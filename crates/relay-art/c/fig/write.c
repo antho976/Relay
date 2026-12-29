@@ -183,7 +183,65 @@ static Doc *attributes(Buf *b, const Figure *f, const Cut *cut, const Data *colo
     }
     return o;
 }
+/// Three numbers a point of `many`, of which all but those given are none.
+static size_t few_of(Buf *b, const Ids *which, const Floats *d, size_t many) {
+    Mem *m = b->m;
+    const uint32_t first = 0;
+    const float none[3] = {0.f, 0.f, 0.f};
+    const size_t n = which->n ? which->n : 1, at = view(b, which->n ? which->p : &first, n * sizeof first, 0), by = view(b, which->n ? d->p : none, n * sizeof none, 0);
+    Doc *a = stuff_doc_object(m), *few = stuff_doc_object(m), *is = stuff_doc_object(m), *to = stuff_doc_object(m);
+    float lo[3] = {0.f, 0.f, 0.f}, hi[3] = {0.f, 0.f, 0.f};
+    for (size_t i = 0; i < d->n; i++) { size_t k = i % 3; SPOT(lo, k) = leastf(SPOT(lo, k), AT(*d, i)); SPOT(hi, k) = mostf(SPOT(hi, k), AT(*d, i)); }
+    SET(is, "bufferView", WHOLE(at));
+    SET(is, "componentType", WHOLE(5125));
+    SET(to, "bufferView", WHOLE(by));
+    SET(few, "count", WHOLE(n));
+    SET(few, "indices", is);
+    SET(few, "values", to);
+    SET(a, "componentType", WHOLE(FLOAT));
+    SET(a, "count", WHOLE(many));
+    SET(a, "type", stuff_doc_text(m, "VEC3"));
+    SET(a, "min", reals(m, lo, 3));
+    SET(a, "max", reals(m, hi, 3));
+    SET(a, "sparse", few);
+    stuff_doc_add(m, b->says, a);
+    return last_of(b);
+}
+/// The moves of a face to be seen close: only the points that go, and how the light on them turns, without which a fold is a stretched picture.
+static Doc *targets_close(Buf *b, const Figure *f, const Verts *vs) {
+    Doc *all = stuff_doc_list(b->m);
+    for (size_t k = 0; k < f->morphs.n; k++) {
+        const MoveList *moves = &AT(f->morphs, k).moves;
+        Mem own;
+        mem_open(&own);
+        V3s by = {0};
+        Flags is = {0}, leant;
+        SIZED(&own, by, f->mesh.at.n);
+        FILL(by, v3(0.f, 0.f, 0.f));
+        SIZED(&own, is, f->mesh.at.n);
+        FILL(is, 0);
+        // What goes less than a fiftieth of a millimetre stays.
+        for (size_t i = 0; i < moves->n; i++) { const Move *x = &AT(*moves, i); if (x->v < by.n && len(x->by) > 2e-5f) { AT(by, x->v) = x->by; AT(is, x->v) = 1; } }
+        const Leans leans = rig_leans(&own, f, by, is, &leant);
+        Ids go = {0}, turn = {0};
+        Floats far = {0}, way = {0};
+        for (size_t i = 0; i < vs->n; i++) {
+            const Vert *v = &AT(*vs, i);
+            if (v->v < is.n && AT(is, v->v)) { PUSH(&own, go, (uint32_t)i); put3(&own, &far, y_up(AT(by, v->v))); }
+            if (v->v >= leant.n || !AT(leant, v->v)) continue;
+            const V3 d = sub(quat_leant(AT(leans, v->v).was, AT(leans, v->v).now, v->normal), v->normal);
+            if (len(d) > 0.02f) { PUSH(&own, turn, (uint32_t)i); put3(&own, &way, y_up(d)); }
+        }
+        Doc *t = stuff_doc_object(b->m);
+        SET(t, "POSITION", WHOLE(few_of(b, &go, &far, vs->n)));
+        SET(t, "NORMAL", WHOLE(few_of(b, &turn, &way, vs->n)));
+        stuff_doc_add(b->m, all, t);
+        mem_close(&own);
+    }
+    return all;
+}
 static Doc *targets_of(Buf *b, const Figure *f, const Verts *vs) {
+    for (size_t k = 0; k < f->morphs.n; k++) if (!strcmp(AT(f->morphs, k).name, "jawOpen")) return targets_close(b, f, vs);
     Mem *m = b->m;
     Doc *all = stuff_doc_list(m);
     V3s by = {0};

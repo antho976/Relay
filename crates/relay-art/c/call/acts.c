@@ -229,7 +229,8 @@ static Val faced(Bound *b, Val self, RFaceAct o, double fade) {
     return call_act(s, self, &(RAct){.is = ACT_FACE2, .face2 = NEW(RFaceAct, o)}) ? self : WRONG_;
 }
 DO(express, "express", 1, "feeling", "start", "end", "much", "fade", "seed")
-    NAMES(FEELINGS, "joy", "smile", "smirk", "sad", "anger", "fear", "surprise", "disgust", "pain", "effort", "doubt", "tired")
+    NAMES(FEELINGS, "joy", "smile", "smirk", "sad", "anger", "fear", "surprise", "disgust", "pain", "effort", "doubt", "tired",
+        "laugh", "tender", "proud", "hope", "shy", "guilt", "grief", "worry", "terror", "rage", "contempt", "bored", "confused", "curious", "determined", "awe", "suspicion", "calm")
     Text name = text(&b, "feeling", "");
     if (BAD || !WORD(name, FEELINGS, "express() `feeling`")) return WRONG_;
     return faced(&b, self, (RFaceAct){.how = FACE_HOW_EXPRESS, .text = name}, 0.25);
@@ -263,6 +264,20 @@ DO(say, "say", 0, "text", "start", "end", "much", "sounds")
 }
 DO(blink, "blink", 0, "start", "end", "much", "seed") return faced(&b, self, (RFaceAct){.how = FACE_HOW_BLINK, .text = T("")}, 0.1); }
 DO(eyes, "eyes", 0, "at", "start", "end", "much", "fade", "seed") RFaceAct o = {.how = FACE_HOW_EYES, .text = T("")}; o.at = spot_may(&b, "at", "eyes() `at`"); return faced(&b, self, o, 0.1); }
+DO(hears, "hears", 0, "text", "start", "end", "at", "much", "seed")
+    RFaceAct o = {.how = FACE_HOW_HEAR, .text = text(&b, "text", "")};
+    o.at = spot_may(&b, "at", "hears() `at`");
+    if (o.text.n > 5000) STOP("hears() takes up to 5000 letters a call");
+    return faced(&b, self, o, 0.1);
+}
+DO(capture, "capture", 1, "path", "start", "end", "much", "head", "fps", "fade")
+    RFaceAct o = {.how = FACE_HOW_TAKE, .text = text(&b, "path", "")};
+    if (BAD || !call_reads_table(s, o.text)) return WRONG_;
+    o.fps = maybe(&b, "fps"); o.head = maybe(&b, "head");
+    if (!BAD && o.fps.is && !among(o.fps.v, 1., 240.)) star_fail(s, "capture() `fps` is 1 to 240 pictures a second, not %g", o.fps.v);
+    if (!BAD && o.head.is && !among(o.head.v, -2., 2.)) star_fail(s, "capture() `head` is how much of what the head did, 0 for none and below zero the other way round, -2 to 2, not %g", o.head.v);
+    return faced(&b, self, o, 0.15);
+}
 
 // ---- a whole set of clips for a character that is moved by a player (rig/set.rs)
 typedef struct { Star *s; RSpan span; Text name; double walk; RRealOpt run; uint32_t ways; bool starts, turns, jump, root; CallManner how; uint32_t seed; RClipRecipes clips; RBlendSamples at; } Set;

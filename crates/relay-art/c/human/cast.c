@@ -1,4 +1,5 @@
 #include "human/head.h"
+#include "human/speak.h"
 #include "tex/noise.h"
 #include "base/sort.h"
 #include <float.h>
@@ -9,6 +10,7 @@
 Ids thin_checked(Mem *mem, Ids index, V3s at, Floats wears, Floats weights, Flags held, size_t aim, float error, uint32_t options);
 enum { ABSOLUTE = 4 };
 static inline V3 none3(void) { return v3(0.f, 0.f, 0.f); }
+static inline float square1(float x) { return x * x; }
 #define IS(c, v, k) AT((c)->is, (size_t)(v) * 4 + (k))
 
 // ---- one's own head, in its centimetres
@@ -21,7 +23,41 @@ static BustLike like(const HumanRecipe *h) {
     float cheeks = (float)much, heavy = ((float)least(h->weight, 1.) - 0.5f) * 2.f + 0.6f * leastf(cheeks, 1.f);
     return (BustLike){slider, h, (float)h->masc, human_old(h), human_young(h), mostf(heavy, 0.f), mostf(-heavy, 0.f)};
 }
-static V3s felt(Mem *m, const HeadLore *l, const BustBase *b, const BustHead *h, const char *name) { return b->has_chains ? skull_feel(m, l, h, name) : bust_feel(m, b, h, name); }
+/// One of the recorded shapes on a head that was never scanned, out of those it has.
+static V3s put_together(Mem *m, const BustBase *b, const BustHead *h, int shape) {
+    const SpeakPart *of = speak_made(shape);
+    const char *name = speak_NAMES[shape];
+    bool right = speak_twin(shape) < shape, closes = !strcmp(name, "mouthClose");
+    V3s d = {0};
+    SIZED(m, d, h->on.n);
+    FILL(d, none3());
+    for (int k = 0; k < 4 && of[k].name; k++) {
+        V3s x = bust_feel(m, b, h, of[k].name);
+        for (size_t i = 0; i < d.n; i++) AT(d, i) = add(AT(d, i), mul(AT(x, i), of[k].by * (of[k].side ? cast_sided(right ? "_r" : "_l", AT(b->on, i).c[0], 1.f) : 1.f)));
+    }
+    V3 aside = speak_aside(shape, 1.f), lips = AT(h->on, bust_point(b, "Lb10"));
+    lips.c[0] = 0.f;
+    for (size_t i = 0; i < d.n; i++) AT(d, i) = add(AT(d, i), speak_lips(shape, sub(AT(h->on, i), lips)));
+    if (!closes && len(aside) == 0.f) return d;
+    // What goes with the jaw goes with it here too; and lips that meet over an open one come from both sides.
+    V3s jaw = bust_feel(m, b, h, "jaw_open");
+    V3 line = AT(h->on, bust_point(b, "Lb5")), low = mul(AT(jaw, bust_point(b, "Lb10")), 1.30f);
+    float most_ = 1e-6f;
+    for (size_t i = 0; i < d.n; i++) most_ = mostf(most_, len(AT(jaw, i)));
+    for (size_t i = 0; i < d.n; i++) {
+        const BustOf *o = &AT(b->of, i);
+        if (!closes) { AT(d, i) = mul(aside, easef(len(AT(jaw, i)) / most_)); continue; }
+        V3 p = AT(h->on, i);
+        bool under = o->is == OF_LIP || o->is == OF_BAG ? o->k > 5 : p.c[2] < line.c[2];
+        float off = fabsf(p.c[2] - line.c[2]), in = 1.f - square1(leastf(p.c[0] / mostf(line.c[0], 0.5f), 1.f));
+        AT(d, i) = under ? mul(AT(jaw, i), -0.62f * 1.30f * (1.f - easef((off - 0.6f) / 2.6f))) : mul(low, 0.40f * in * (1.f - easef((off - 0.5f) / 1.9f)));
+    }
+    return d;
+}
+static V3s felt(Mem *m, const HeadLore *l, const BustBase *b, const BustHead *h, const char *name) {
+    int said = b->has_chains ? -1 : speak_shape(name);
+    return b->has_chains ? skull_feel(m, l, h, name) : said >= 0 ? put_together(m, b, h, said) : bust_feel(m, b, h, name);
+}
 /// A living face at rest is not a slack one: the corners of its mouth are held, its lower lids stand up to the eye, and the lids and the
 /// brow bear a little on what it looks at; one is a little merrier than the next.
 static void at_rest(const HeadLore *l, BustHead *h, const HumanRecipe *who) {
@@ -50,6 +86,7 @@ BustHead cast_blocked(Mem *m, const HeadLore *l, const HumanRecipe *h, unsigned 
     if (person) at_rest(l, &made, h); else if (scanned) skull_at_ease(l, &made, h);
     snout_pressed(l, h, &made);
     if (scanned) skull_lie(l, &made);
+    if (scanned && speak_close(h)) speak_seal(&l->scan, made.on);
     return made;
 }
 V3 cast_place(const HumanRecipe *h, SkelBones b, float *cm) {
@@ -65,8 +102,10 @@ SkullMouth cast_mouth(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones
     // A small one keeps what it has for its body.
     size_t k = tris / (tris < 10000 ? 80 : 55);
     k = k < 60 ? 60 : k > 1800 ? 1800 : k;
+    // Every tooth by itself, and the tongue round.
+    if (speak_close(h)) k = tris / 20 < k ? k : tris / 20 > 4200 ? 4200 : tris / 20;
     BustLike by = like(h);
-    return skull_mouth(m, l, h, &by, at, cm, (size_t[4]){k, k * 3 / 5, k / 5, k * 2 / 5});
+    return skull_mouth(m, l, h, &by, at, cm, (size_t[4]){k, k * 3 / 5, k / 5, speak_close(h) ? k / 4 : k * 2 / 5});
 }
 
 // ---- where the parts of such a head are
@@ -529,7 +568,7 @@ HeadCast cast_new(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, 
     }
     if (c->has_chains) throat(&j, false, threads);
     if (c->has_chains && !j.n->has_axis) throat(&j, true, threads);
-    HeadCast out = {.at = j.fine, .is = j.is, .lore = l, .base = c, .head = made, .cm = cm};
+    HeadCast out = {.at = j.fine, .is = j.is, .lore = l, .base = c, .head = made, .cm = cm, .deep = speak_close(h) ? speak_deep(h) : 0.f};
     faced(m, &out, whole_net(&own, &out));
     out.far = off(m, &out, cut, threads);
     mem_close(&own);
@@ -629,6 +668,8 @@ HeadTris cast_tris(Mem *m, const HeadCast *c, size_t want) {
         }
         if (thin > 1) heed = heed * 2.f;
         if (f < c->borne.n && AT(c->borne, f)) heed = heed * 8.f;
+        // Of a face that is seen close all that moves counts, and what is round behind it for less.
+        if (c->deep > 0.f) { V3 q = AT(b->still, v[0]); heed = heed * (in ? 2.f : q.c[1] < -5.f && q.c[2] > -10.5f && q.c[2] < 7.f ? 2.4f : 0.5f); }
         AT(u.heed, f) = heed;
         AT(u.end, f) = end;
         AT(bag, f) = in;
@@ -860,11 +901,41 @@ HeadLids cast_lids(Mem *m, const HeadCast *c) {
     return out;
 }
 V3 cast_corner(const HeadCast *c) { return AT(c->at, c->base->has_chains ? AT(c->base->lid[0], 0) : bust_point(c->base, "Ea0")); }
+static V3s made_smooth(Mem *m, const CageNets *n, V3s by) { Mem own; mem_open(&own); V3s out = cage_smooth3(m, n, cage_through(&own, n, by, 6)); mem_close(&own); return out; }
+/// A shape that draws the middle aside. The net takes the other half for the mirror of this one, and holds what is across at nought in the
+/// middle: so what both sides do alike is made smooth by itself, and what they do against each other with its axes changed about.
+static V3s smooth_aside(Mem *m, const CageNets *n, V3s a, V3s b) {
+    Mem own;
+    mem_open(&own);
+    V3s even = {0}, up = {0}, back = {0};
+    for (size_t i = 0; i < a.n; i++) {
+        V3 p = mul(add(AT(a, i), AT(b, i)), 0.5f), q = mul(sub(AT(a, i), AT(b, i)), 0.5f);
+        PUSH(&own, even, p);
+        PUSH(&own, up, v3(q.c[2], q.c[0], 0.f));
+        PUSH(&own, back, v3(q.c[1], 0.f, 0.f));
+    }
+    V3s out = made_smooth(m, n, even);
+    up = made_smooth(&own, n, up);
+    back = made_smooth(&own, n, back);
+    for (size_t i = 0; i < out.n; i++) AT(out, i) = add(AT(out, i), v3(AT(up, i).c[1], AT(back, i).c[0], AT(up, i).c[0]));
+    mem_close(&own);
+    return out;
+}
 V3s cast_feels(Mem *m, const HeadCast *c, const char *name) {
     Mem own;
     mem_open(&own);
-    V3s by = cage_smooth3(m, &c->base->nets, cage_through(&own, &c->base->nets, felt(&own, c->lore, c->base, &c->head, name), 6));
+    V3s one = felt(&own, c->lore, c->base, &c->head, name);
+    bool aside = false;
+    if (speak_shape(name) >= 0) for (size_t i = 0; i < one.n; i++) aside |= AT(c->head.on, i).c[0] == 0.f && fabsf(AT(one, i).c[0]) > 1e-4f;
+    V3s by = aside ? smooth_aside(m, &c->base->nets, one, felt(&own, c->lore, c->base, &c->head, speak_across(name))) : made_smooth(m, &c->base->nets, one);
     mem_close(&own);
+    // Folds are finer than the net a head was scanned on.
+    int said = speak_shape(name);
+    if (said >= 0 && c->deep > 0.f && by.n <= c->base->still.n) for (size_t i = 0; i < by.n; i++) {
+        if (IS(c, i, 1) > 0.f || IS(c, i, 2) > 0.02f || AT(c->base->over, i).c[0] < 1.1f || AT(c->base->over, i).c[1] < 0.6f) continue;
+        float in = speak_fold(said, AT(c->base->still, i), AT(c->up, i), c->deep);
+        if (in != 0.f) AT(by, i) = add(AT(by, i), mul(AT(c->up, i), in));
+    }
     for (size_t i = 0; i < by.n; i++) AT(by, i) = mul(AT(by, i), c->cm);
     return by;
 }
@@ -896,10 +967,12 @@ HeadNear beside_new(Mem *m, const HeadCast *c, Words names, unsigned threads) {
     }
     n.tree = bvh_new(m, tri, threads);
     for (size_t i = 0; i < names.n; i++) {
-        const char *w = cast_whole(m, AT(names, i));
-        bool has = false;
-        for (size_t k = 0; k < n.moves.n; k++) has |= !strcmp(AT(n.moves, k).name, w);
-        if (!has) PUSH(m, n.moves, ((HumanMove){w, {0}}));
+        const char *w = cast_whole(m, AT(names, i)), *of[2] = {w, speak_across(w)};
+        for (int j = 0; j < 2; j++) {
+            bool has = false;
+            for (size_t k = 0; k < n.moves.n; k++) has |= !strcmp(AT(n.moves, k).name, of[j]);
+            if (!has) PUSH(m, n.moves, ((HumanMove){of[j], {0}}));
+        }
     }
     Feeling f = {m, c, &n.moves};
     share(n.moves.n, 1, threads, feel_some, &f);
@@ -917,6 +990,8 @@ bool beside_within(const HeadNear *n, V3 on, float most_, Carried *out) {
     return true;
 }
 V3 beside_moved(const HeadNear *n, const char *name, const Carried *held, float x) {
+    // The other half does what this one does in the shape of the other side.
+    if (x < 0.f) name = speak_across(name);
     const V3s *by = beside_of(n, name);
     if (!held || !by || !by->n) return none3();
     V3 d = skull_carried(held, *by);

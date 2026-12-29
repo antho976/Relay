@@ -8,6 +8,7 @@
 #include "vehicle/vehicle.h"
 #include "beast/beast.h"
 #include "human/head.h"
+#include "human/speak.h"
 
 RFigureRecipe *call_figure(Star *s, Val v) { const Handle *h = held(v, &call_FIGURE); if (!h) star_fail(s, "not a Figure"); return h ? &AT(store(s)->recipe.figures, h->index) : NULL; }
 Text call_other(Star *s, Text name) { RTextOpt o = call_twin(s, name); return o.is ? o.v : name; }
@@ -390,7 +391,7 @@ METHOD(do_face, "face", FACE, 1,
     Text name;
     if (!has(&b, "pulls")) {
         name = text(&b, "name", ""); if (BAD) return WRONG_;
-        bool human = among_words(name, mien_SHAPES, COUNT(mien_SHAPES)); bool beast = among_words(name, beast_SHAPES, BEAST_SHAPES); bool animal = !f->human && f->beast;
+        bool human = among_words(name, mien_SHAPES, COUNT(mien_SHAPES)) || among_words(name, speak_NAMES, SPEAK_SHAPES); bool beast = among_words(name, beast_SHAPES, BEAST_SHAPES); bool animal = !f->human && f->beast;
         if (!f->human && !f->beast && (human || beast)) STOP("face() %q with no pulls is for a human() or a beast() body; give pulls: [(place, reach, (x, y, z)), ..]", name);
         if (!(animal ? beast : human)) STOP("face() %q is no ready shape of a %s() face (%t); your own needs pulls: [(place, reach, (x, y, z)), ..]", name, animal ? "beast" : "human", animal ? call_listed(s, beast_SHAPES, BEAST_SHAPES) : call_listed(s, mien_SHAPES, COUNT(mien_SHAPES)));
         // Once each: eyes() has given it all of them, and two shapes of one name are one too many for any engine.
@@ -410,11 +411,15 @@ METHOD(do_face, "face", FACE, 1,
     o.name = text(&b, "name", ""); if (!BAD) ADD(f->faces, o);)
 CALL(do_eyes) {
     UNUSED_;
-    OPTIONS(b, "eyes", 0, "mat");
+    OPTIONS(b, "eyes", 0, "mat", "close");
     RFigureRecipe *f = call_figure(s, self); Text mat = text(&b, "mat", "Eye");
     if (!f || BAD) return WRONG_;
     #define EVERY(shapes, list, many) for (size_t i = 0; i < many; i++) { bool is = false; for (size_t j = 0; j < shapes.n; j++) is |= recipe_is(AT(shapes, j), list[i]); if (!is) ADD(shapes, recipe_words(list[i])); }
-    if (f->human) EVERY(f->human->shapes, mien_SHAPES, COUNT(mien_SHAPES))
+    bool close = flag(&b, "close", false);
+    if (BAD) return WRONG_;
+    if (close && !f->human) STOP("eyes() `close` is for a human(): the 52 shapes of face capture, every tooth, wet lids. Leave it out here");
+    if (close) EVERY(f->human->shapes, speak_NAMES, SPEAK_SHAPES)
+    else if (f->human) EVERY(f->human->shapes, mien_SHAPES, COUNT(mien_SHAPES))
     if (f->beast) EVERY(f->beast->shapes, beast_SHAPES, BEAST_SHAPES)
     f->eyes = (RTextOpt){true, mat};
     return self;

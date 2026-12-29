@@ -412,6 +412,22 @@ static void near_stuffs(Star *s) {
         }
     }
 }
+/// A face to be seen close: the water its eyes stand in is water, and its teeth and tongue have pictures as fine as they are looked at.
+static void close_faces(Star *s) {
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) {
+        RFigureRecipe *f = &recipe(s)->figures.p[i];
+        bool close = false, said = false;
+        for (size_t k = 0; f->human && k < f->human->shapes.n; k++) close |= recipe_is(f->human->shapes.p[k], "jawOpen");
+        if (!close) continue;
+        for (size_t k = 0; k < f->stuffs.n; k++) said |= recipe_is(f->stuffs.p[k].name, "EyeWater");
+        if (!said) ADD(f->stuffs, ((RStuff){.name = recipe_words("EyeWater"), .color = rgb(1., 1., 1.), .rough = some(0.03), .metal = some(0.), .glass = 0.96, .ior = some(1.34), .span = f->span}));
+        for (size_t k = 0; f->texture && k < f->texture->dense.n; k++) {
+            RTextReal *d = &f->texture->dense.p[k];
+            if (recipe_is(d->a, "Teeth") && d->b == 0.8) d->b = 2.6;
+            if (recipe_is(d->a, "Mouth") && d->b == 0.5) d->b = 1.2;
+        }
+    }
+}
 /// Rain on a place is on all that is laid there. And it comes out of cloud: a sky of layers is shut over it and shows no stars, unless a
 /// recipe says them.
 static void rained(Star *s) {
@@ -537,6 +553,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     if (!help(s)->made) { call_later(s, "tex::stuff::settle"); return true; }
     RSpan at = {0}; Text why = {0};
     if (!help(s)->made(s, &at, &why)) { *wrong = (CallWrong){at, why, {0}}; return false; }
+    close_faces(s);
     warned(s);
     return true;
 }

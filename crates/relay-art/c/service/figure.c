@@ -1,4 +1,5 @@
 // See figure.h.
+#include "human/spoken.h"
 #include "service/figure.h"
 #include "act/act.h"
 #include "dress/mend.h"
@@ -243,7 +244,11 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     }
     if (f->morphs.n) {
         Tree *l = jot_list(m);
-        for (size_t i = 0; i < f->morphs.n; i++) jot_push(m, l, jot_words(m, jot_t(f->morphs.p[i].name)));
+        // All of the 52 are said as what they are: nobody reads so long a list.
+        size_t of_all = 0;
+        for (size_t i = 0; i < f->morphs.n; i++) of_all += speak_shape(f->morphs.p[i].name) >= 0;
+        if (of_all == SPEAK_SHAPES) jot_push(m, l, jot_words(m, jot_t("the 52 of face capture (jawOpen, mouthSmileLeft ..) and tongueUp")));
+        for (size_t i = 0; i < f->morphs.n; i++) if (of_all != SPEAK_SHAPES || speak_shape(f->morphs.p[i].name) < 0) jot_push(m, l, jot_words(m, jot_t(f->morphs.p[i].name)));
         jot_set(m, v, "face_shapes", l);
     }
     const Words owed = taken_owed(own, f), holds = hold_said(own, f);

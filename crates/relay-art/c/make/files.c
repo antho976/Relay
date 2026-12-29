@@ -6,6 +6,7 @@
 #include "probe/pack.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <strings.h>
 #include <unistd.h>
 
 static const char *os(Mem *m, int e) { return make_say(m, "%s (os error %d)", strerror(e), e); }
@@ -52,6 +53,14 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         Bytes b = {0};
         Wrong w;
         if (!file_load(m, p, (size_t)1 << 30, &b, &w)) return make_say(m, "%s: %s", path, w.why);
+        // A table is no model: it is kept as it is, for the clip that plays it.
+        if (files->p[i].a.n >= 4 && !strncasecmp(files->p[i].a.p + files->p[i].a.n - 4, ".csv", 4)) {
+            const ShelfKey is = shelf_key(b.p, b.n);
+            MakeRead r = {.path = files->p[i].a, .bytes = b, .name = path};
+            memcpy(r.key.c, is.b, sizeof r.key.c);
+            PUSH(m, *out, r);
+            continue;
+        }
         // What lies beside it put in, and said plainly, as all else that is read from outside.
         const char *no = probe_whole(m, p, &b);
         if (no) return make_say(m, "%s: %s", path, no);

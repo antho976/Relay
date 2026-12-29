@@ -116,7 +116,7 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
   Before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")  weights of another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)  a face shape: skin round a place pulled along
-f.eyes(mat="Eye")  eye bones and all face shapes, before done(): art_spec("acting")
+f.eyes(mat="Eye")  eye bones and all face shapes, before done(): art_spec("acting"); close=True for a face seen close
 f.done(ao=.1, sharp=60, lods=[.5, .2], tris=)  tris= at most so many for all of it, what it wears too (untold 120000 for a person in clothes); lods=[] none.
   With a texture() the fine shape of armour and kits goes into the pictures; full=True: stays in the mesh
 ```

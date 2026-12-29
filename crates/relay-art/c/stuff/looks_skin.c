@@ -339,10 +339,11 @@ static void teeth_of(Mem *m, const Own *o, RLayers *out) {
         SHADE(d3(0.30, 0.17, 0.09), BY(PLUS(STEPS(axis(2), mid + 0.15 * tall, mid + 0.75 * tall), STEPS(axis(2), mid - 0.55 * tall, mid - 1.1 * tall)), 0.85));
     } else if (o->r->caged && f->iris < 0.50f) {
         // Real ones are ivory, yellower to the gum and clear at their edge, and dark only where one meets the next.
-        D3 ivory = HEX("#efe6d4");
+        D3 ivory = o->r->close ? HEX("#e0d4ba") : HEX("#efe6d4");
         COAT(.color = RAMP(PLUS(BY(FBM(0.005, 61), 0.6), BY(FBM(0.0015, 65), 0.4)), made_to(ivory, HEX("#c9ab7c"), 0.42), ivory, made_to(ivory, white, 0.25)),
             .rough = MAYBE(NUM(0.16)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(FBM(0.0012, 66), 6e-5)));
-        SHADE(d3(0.42, 0.26, 0.18), BY(STEPS(cavity(0.0016), 0.25, 0.9), 0.75));
+        // Seen close, the light finds the gaps itself, and a flat tooth so near the lips would be taken for one.
+        if (!o->r->close) SHADE(d3(0.42, 0.26, 0.18), BY(STEPS(cavity(0.0016), 0.25, 0.9), 0.75));
     } else {
         D3 ivory = HEX("#e8dfcb");
         COAT(.color = RAMP(FBM(0.006, 61), made_dim(ivory, 0.82), ivory), .rough = MAYBE(NUM(0.24)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(STEPS(is(o, FACE_IS_TEETH), 0., 0.35), 4e-4)));

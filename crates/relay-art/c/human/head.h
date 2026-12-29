@@ -26,6 +26,7 @@ typedef struct {
     float cm;
     Mold far;
     Flags borne;                // by face of the cage: does something the recipe adds stand on it, whose rim wants a close skin
+    float deep;                 // how deep the skin folds where a face draws it together (speak.h), 0 on one that is not to be seen close
 } HeadCast;
 HeadCast cast_new(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, const FleshField *body, PlaceNumber cut, const ChinHeavy *heavy, unsigned threads);
 static inline float cast_off(const HeadCast *c, V3 p) { return mold_far(&c->far, p); }         // how far a place is from the head, below zero inside
