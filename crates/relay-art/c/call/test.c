@@ -197,7 +197,8 @@ static int shown(void) {
         const char *e = call_EXAMPLES[i]; Mem m; CallWrong wrong = {0}; Text why;
         if (strstr(e, "art/in/")) continue;                             // a file that is not there
         mem_open(&m);
-        snprintf(room, ROOM, "%s%s%s\n", LETTERS, letter(e), e);
+        const bool first = !strncmp(e, "look(", 5);                       // before everything
+        snprintf(room, ROOM, "%s%s%s\n", first ? "" : LETTERS, first ? "" : letter(e), e);
         // What only the whole program has is not said to be wrong.
         if (told_of(room, &why, &m, &wrong) && !(why.n > sizeof CALL_LATER && !memcmp(why.p, CALL_LATER, sizeof CALL_LATER - 1))) { printf("the example %s\n  says: %.*s\n", e, (int)why.n, why.p); bad = 1; }
         mem_close(&m);
@@ -244,7 +245,7 @@ static void looks(void) {
         CallHelp help = HELP; help.look = (Text){ONES[i].game, strlen(ONES[i].game)};
         const bool ran = call_run(&m, &rules, ONES[i].text, strlen(ONES[i].text), &help, &said, &wrong) && call_settle(&said, &wrong);
         bool warned = false;
-        for (size_t k = 0; ran && ONES[i].says && k < said.recipe.warnings.n; k++) { const Words *w = &said.recipe.warnings.p[k].message; warned |= memmem(w->p, w->n, ONES[i].says, strlen(ONES[i].says)) != NULL; }
+        for (size_t k = 0; ran && ONES[i].says && k < said.recipe.warnings.n; k++) { const Text *w = &said.recipe.warnings.p[k].message; warned |= memmem(w->p, w->n, ONES[i].says, strlen(ONES[i].says)) != NULL; }
         if (warned) { mem_close(&m); continue; }
         if (ran != !ONES[i].says || (ONES[i].says && !memmem(wrong.message.p, wrong.message.n, ONES[i].says, strlen(ONES[i].says)))) { printf("%s, and %s  should say: %s\n  says: %.*s\n", ONES[i].game, ONES[i].text, ONES[i].says ? ONES[i].says : "nothing", ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); exit(1); }
         if (ran) {
