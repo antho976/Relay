@@ -387,8 +387,8 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
             const char *near = nearest(r, name, &all);
             return fail(r, near ? ask_say(r->m, "%s makes no %s; did you mean %s?", rel, quoted(r, name), quoted(r, near)) : ask_say(r->m, "%s makes no %s; it makes %s", rel, quoted(r, name), listed(r, &all)));
         }
-        LookKit kit = r->look;
-        kit.m = &made;
+        LookKit kit;                         // of its own: the pictures it unpacks go with `made`
+        look_kit(&kit, &made, r->look.shelf, r->look.threads);
         Notes said = {0};
         if (!viewed_read(&made, b.p, b.n, name, out, &look, &unsaid, &why)) { MEM_KEEP(r->m, &made, MEM_ROOT(why)); return fail(r, why); }
         if (again) named_again(&made, out, &own, a);

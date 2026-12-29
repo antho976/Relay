@@ -126,7 +126,7 @@ static bool into(const char *name, float wide, float high, bool turned, const ch
     Figure f = {.name = "SM_Ball", .mesh = mesh_of_tris(&m, at, tris)};
     PUSH(&m, f.parts, "Steel");
     if (cloth) {
-        Data worn = {.kind = OF_U32}, mat = {.kind = OF_U32}; const char *said = cloth > 1 ? "{\"doubleSided\":true}" : "{}"; Json is = {0}; JsonWrong wrong;
+        Data worn = {.kind = OF_U32}, mat = {.kind = OF_U32}; const char *said = cloth > 1 ? "{\"doubleSided\":true,\"extras\":{\"relay\":{\"tint\":true}}}" : "{}"; Json is = {0}; JsonWrong wrong;
         for (size_t t = 0; t < tris.n; t++) { PUSH(&m, worn.u32, 2); PUSH(&m, mat.u32, 0); }
         if (!mesh_set(&m, &f.mesh, "worn", BY_FACE, &worn) || !mesh_set(&m, &f.mesh, "mat", BY_FACE, &mat) || !json_read(&m, said, strlen(said), &is, &wrong)) return false;
         f.dress = 1;
@@ -220,7 +220,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
     if (argc > 1 && !strcmp(argv[1], "into")) {
         const bool all[] = {into("whole", 0.f, 0.f, false, NULL, false, 0), into("a slot", .16f, .08f, false, "through an opening", true, 0), into("turned", .1f, .08f, true, "turned round", true, 0),
-            into("a slit", .08f, .0045f, false, NULL, false, 0), into("cloth of one side", .16f, .08f, false, "through an opening", true, 1), into("cloth of two sides", .16f, .08f, false, NULL, false, 2)};
+            into("a slit", .08f, .0045f, false, NULL, false, 0), into("cloth of one side", .16f, .08f, false, "through an opening", true, 1), into("a crowd's cloth", .16f, .08f, false, NULL, false, 2)};
         return !(all[0] && all[1] && all[2] && all[3] && all[4] && all[5]);
     }
     if (argc > 1 && !strcmp(argv[1], "shared")) {

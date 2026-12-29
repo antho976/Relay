@@ -9,6 +9,7 @@
 //   test soft 1      a cushion by itself, asked for quickly (render draft=True) before anything of its recipe was made
 //   test laid <n>    a model asked for quickly n times before and after it was made whole: painted small, and then over the pictures it has
 //   test looks <n>    what was once wrong to look at: gold brown in an icon's light, a fire's smoke pink
+//   test beside <n>  n painted things in one picture, each with files of its own, two and two of them the same to the byte
 // The real card is asked for nothing here.
 // run: words 6000
 // run: files 1500
@@ -19,6 +20,7 @@
 // run: laid 2
 // run: soft 1
 // run: looks 1
+// run: beside 6
 // threads: calls 8
 // threads: card 1
 #include <dirent.h>
@@ -573,10 +575,28 @@ static int looks(void) {
     printf("gold is gold and fire is orange\n");
     return 0;
 }
+static int beside(int n) {
+    static const char *const STUFF[] = {"steel", "oak", "gold"};
+    char dir[] = "/tmp/art-beside-XXXXXX"; Mem m; const char *why; Bytes text = {0}, of = {0};
+    mem_open(&m);
+    for (int i = 0; i < n; i++) {
+        const char *cup = ask_say(&m, "p = Asset(\"SM_Cup%d\")\np.add(solid.box((.1, .1, .1)), \"Tin\")\np.texture({\"Tin\": tex.like(\"%s\")}, size = 64)\np.done()\n", i, STUFF[i / 2 % 3]), *one = ask_say(&m, "%s{\"of\":\"SM_Cup%d\",\"at\":[%.1f,0,0]}", i ? "," : "", i, .2 * i);
+        bytes_put(&m, &text, cup, strlen(cup));
+        bytes_put(&m, &of, one, strlen(one));
+    }
+    if (!mkdtemp(dir) || !folder_write(&m, dir, "a.star", text.p, text.n, &why)) SAY("no folder\n");
+    Shown o = {.root = dir, .fresh = true, .ask = ask_say(&m, "{\"path\":\"a.star\",\"of\":[%.*s],\"size\":[48,16],\"samples\":1}", (int)of.n, (const char *)of.p)};
+    shown(&o);
+    if (!o.good) SAY("%d painted things are not drawn in one picture\n", n);
+    folder(dir, true);
+    mem_close(&m);
+    printf("%d painted things in one picture\n", n);
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
 }
