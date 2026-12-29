@@ -97,7 +97,7 @@ static void **bodies_of(Reader *r, const char *rel) { for (size_t i = 0; i < r->
 /// The level of one that was run, or of the same with other eyes in its place.
 static bool level_in(Reader *r, const char *rel, const RRecipe *of, LevelAll *out) {
     AskWrong w = {0};
-    if (!of->place && !of->falls.n) { *out = (LevelAll){.placed = of->placed}; return true; }
+    if (level_plain(of)) { *out = (LevelAll){.placed = of->placed}; return true; }
     if (!r->t->maker->level) return fail(r, "not in C yet: a picture of a place, or of things that were let fall");
     return r->t->maker->level(r->t->maker->of, r->m, r->t->root, keep_of(r, rel), of, out, &w) || wrongly(r, rel, &w);
 }
@@ -229,6 +229,8 @@ static bool covered(Reader *r, const RRecipe *of, LookMats *mats, const char **w
             a->color_map = l.maps[0] ? material_laid(l.maps[0], by) : (MatLaid){0};
             a->normal_map = l.maps[1] ? material_laid(l.maps[1], by) : (MatLaid){0};
             a->orm_map = l.maps[2] ? material_laid(l.maps[2], by) : (MatLaid){0};
+            // Marks: there where their picture is, and what glows of them does.
+            if (t->decal) { a->holes = HOLES_BLEND; if (l.maps[3]) { a->emit_map = material_laid(l.maps[3], by); a->emit = mul(WHITE, 3.f); } }
             a->bump = 1.f;
             a->color = WHITE;
             a->rough = a->metal = 1.f;
@@ -242,7 +244,7 @@ static bool covered(Reader *r, const RRecipe *of, LookMats *mats, const char **w
 
 // ---- the things
 static bool same_text(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
-typedef struct { ThingAsk ask; Xf put; Twins many; } Stand;                        // many: where it is, there many times
+typedef struct { ThingAsk ask; Xf put; Twins many; const DecalLot *marks; } Stand;  // many: where it is, there many times; marks: it is no thing but what lies on them
 LIST(Stand, Stands);
 typedef struct { const char *of, *figure; MaybeOn cards; const DrawModel *model, *combed; const struct Figure *made; LookMats mats; } Dressed;
 LIST(Dressed, Dresseds);
@@ -873,8 +875,10 @@ static void all_placed(Reader *r, const LevelAll *l, const ThingAsk *as, const c
         const char *mesh = word(r->m, p ? p->mesh : s->mesh);
         ThingAsk t = file ? *as : ask_plain(mesh);
         if (file) t.figure = mesh;
-        if (p) PUSH(r->m, *things, (Stand){t, xf_at(p->at, p->rot), {0}}); else PUSH(r->m, *crowds, (Stand){t, xf_none(), s->twins});
+        if (p) PUSH(r->m, *things, ((Stand){.ask = t, .put = xf_at(p->at, p->rot), .many = {0}})); else PUSH(r->m, *crowds, ((Stand){.ask = t, .put = xf_none(), .many = s->twins}));
     }
+    // Marks last: none is what a camera turns round, or a floor is laid under.
+    for (size_t i = 0; i < l->marks.n; i++) if (l->marks.p[i].at.n) PUSH(r->m, *crowds, ((Stand){.ask = ask_plain(word(r->m, l->marks.p[i].sheet)), .put = xf_none(), .marks = &l->marks.p[i]}));
     ask->spray = (SprayAsks){0};
     for (size_t i = 0; i < l->of.spray.n; i++) PUSH(r->m, ask->spray, (SprayAsk){l->of.spray.p[i].at, l->of.spray.p[i].r, l->of.spray.p[i].much});
 }
@@ -952,7 +956,7 @@ static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Vale *v, Stands *things, 
         for (size_t k = 0; r->recipe && k < r->recipe->effects.n; k++) is |= recipe_is(r->recipe->effects.p[k].name, t->of);
         if (is) { if (!an_effect(r, t->of, fx)) return false; continue; }
         size_t n = strlen(t->of);
-        if (n < 5 || strcmp(t->of + n - 5, ".star") || t->figure) { PUSH(m, *things, (Stand){*t, xf_none(), {0}}); continue; }
+        if (n < 5 || strcmp(t->of + n - 5, ".star") || t->figure) { PUSH(m, *things, ((Stand){.ask = *t, .put = xf_none(), .many = {0}})); continue; }
         // Another recipe whole: all it puts somewhere, or the one thing it makes.
         if (!run_of(r, t->of, &other)) return false;
         LevelAll l;
@@ -962,7 +966,7 @@ static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Vale *v, Stands *things, 
         if (all.n != 1) return fail(r, ask_say(m, "%s puts nothing anywhere: say which of it, {\"of\": %s, \"figure\": %s}; it makes %s", t->of, quoted(r, t->of), quoted(r, all.n ? all.p[0] : "SM_X"), listed(r, &all)));
         ThingAsk one = *t;
         one.figure = all.p[0];
-        PUSH(m, *things, (Stand){one, xf_none(), {0}});
+        PUSH(m, *things, ((Stand){.ask = one, .put = xf_none(), .many = {0}}));
     }
     // Fire is brighter than a screen, as a sky is: with the tone that keeps a product's colours it is pink.
     for (size_t i = 0; i < fx->n && ask->own_tone; i++) if (fx->p[i].kind == FX_ORB || (fx->p[i].fiery && (fx->p[i].kind == FX_FLAME || fx->p[i].kind == FX_EXPLOSION))) ask->tone = TONE_ACES;
@@ -971,12 +975,12 @@ static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Vale *v, Stands *things, 
         if (!s->burns && s->glow > 0.f && (!strcmp(s->kind, "fire") || !strcmp(s->kind, "torch") || !strcmp(s->kind, "explosion"))) ask->tone = TONE_ACES;
     }
     if (things->n || fx->n > ask->effects.n) return true;
-    if (!r->recipe) { PUSH(m, *things, (Stand){ask_plain(r->rel), xf_none(), {0}}); return true; }
+    if (!r->recipe) { PUSH(m, *things, ((Stand){.ask = ask_plain(r->rel), .put = xf_none(), .many = {0}})); return true; }
     LevelAll l;
     if (!level_in(r, r->rel, r->recipe, &l)) return false;
     if (l.placed.n) return whole_place(r, ask, v, &l, things, crowds);
     DrawNames all = made_by(r, r->recipe);
-    if (all.n == 1) PUSH(m, *things, (Stand){ask_plain(all.p[0]), xf_none(), {0}});
+    if (all.n == 1) PUSH(m, *things, ((Stand){.ask = ask_plain(all.p[0]), .put = xf_none(), .many = {0}}));
     // Effects said on the spot are something to see by themselves.
     else if (fx->n) return true;
     else return fail(r, all.n ? ask_say(m, "say what of with `of`: %s", listed(r, &all)) : "this recipe makes nothing to show yet: an Asset, a Figure or an effect(..)");
@@ -1031,6 +1035,23 @@ static bool rounded(Reader *r, const Ask *ask, Givens *given, Flags *used) {
     }
     return true;
 }
+/// The skin that marks of one sheet cover, as something to be drawn, of the material that has the sheet's name.
+static DrawModel *marks_of(Mem *m, const DecalLot *l, LookMats *mats) {
+    size_t cap = 0;
+    DrawModel *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
+    const char *name = word(m, l->sheet), *bare = strncmp(name, "T_", 2) ? name : name + 2;
+    Tris tris = {0};
+    Ids mat = {0};
+    for (size_t i = 0; i + 2 < l->at.n; i += 3) { PUSH(m, tris, ((Tri){{(uint32_t)i, (uint32_t)i + 1, (uint32_t)i + 2}})); PUSH(m, mat, 0); }
+    *o = (DrawModel){.name = name, .mesh = mesh_of_tris(m, l->at, tris), .thing = true};
+    mesh_set(m, &o->mesh, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = l->normal});
+    mesh_set(m, &o->mesh, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = l->uv});
+    mesh_set(m, &o->mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
+    PUSH(m, o->mats, bare);
+    PUSH(m, *mats, ((LookMat){.mat = material_plain()}));
+    mats->p[0].mat.name = bare;
+    return o;
+}
 static bool set_out(Reader *r, const Ask *ask, const Stands *things, Set *set, Notes *notes) {
     Givens *given = &set->given;
     Mem *m = r->m;
@@ -1043,7 +1064,12 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Set *set, N
         Xf put = things->p[i].put;
         size_t at = 0;
         while (at < read.n && !(!strcmp(read.p[at].of, t.of) && same_text(read.p[at].figure, t.figure) && read.p[at].cards.is == t.cards.is && (!t.cards.is || read.p[at].cards.on == t.cards.on))) at++;
-        if (at == read.n) {
+        if (at == read.n && things->p[i].marks) {
+            Dressed d = {.of = t.of};
+            d.model = marks_of(m, things->p[i].marks, &d.mats);
+            if (!covered(r, r->recipe, &d.mats, &why)) return fail(r, why);
+            PUSH(m, read, d);
+        } else if (at == read.n) {
             const size_t n = strlen(t.of);
             const FigWant want = wanted_of(r, ask, things, &t);
             Dressed d = {.of = t.of, .figure = t.figure, .cards = t.cards};

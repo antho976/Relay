@@ -347,7 +347,7 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
         const BuiltOnes *ones = &out->made.ones;
         JsonOut j = json_out(m, false);
         // A recipe that places things is shown as it places them.
-        if (!from->of.n && (r->placed.n || r->falls.n || r->place)) {
+        if (!from->of.n && (r->placed.n || !level_plain(r))) {
             const LevelAll *level;
             if (!duty_level(a, rel, &out->made, &level, NULL)) return false;
             out->placed = &level->placed;

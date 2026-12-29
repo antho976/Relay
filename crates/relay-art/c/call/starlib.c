@@ -743,6 +743,8 @@ CALL(do_effect) {
 }
 CALL(do_put) {
     UNUSED_;
+    if (call_is_decal(s, a[0])) return call_marked(s, a);
+    if (!given(a[1])) STOP("put() missing 1 required argument: at");
     RPlaced p = {.kind = given(a[3]) ? said(a[3]) : T("Static")};
     p.mesh = call_named(s, a[0], "put() mesh");
     p.at = vec3(s, a[1], "put() at");
@@ -783,7 +785,7 @@ CALL(do_print) {
 static const Param NAME[] = {{"name", P_TEXT}}, SEED[] = {{"seed", P_TEXT}}, RR[] = {{"w", P_ANY}, {"h", P_ANY}, {"r", P_ANY}, {"seg", P_INT | P_OPT}, {"cx", P_ANY | P_OPT}, {"cy", P_ANY | P_OPT}},
     RECT[] = {{"x1", P_ANY}, {"y1", P_ANY}, {"x2", P_ANY}, {"y2", P_ANY}}, ARC[] = {{"cx", P_ANY}, {"cy", P_ANY}, {"r", P_ANY}, {"a0", P_ANY}, {"a1", P_ANY}, {"n", P_INT | P_OPT}},
     FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}},
-    PUT[] = {{"mesh", P_ANY}, {"at", P_ANY}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}}, RENDER[] = {{"name", P_TEXT}, {"ask", P_WORDS}}, EFFECT[] = {{"name", P_TEXT}, {"kind", P_TEXT}, {"ask", P_WORDS}};
+    PUT[] = {{"mesh", P_ANY}, {"at", P_ANY | P_OPT}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}}, RENDER[] = {{"name", P_TEXT}, {"ask", P_WORDS}}, EFFECT[] = {{"name", P_TEXT}, {"kind", P_TEXT}, {"ask", P_WORDS}};
 const Native call_ALONES[] = {{"render", do_render, PARAMS(RENDER), NULL, NULL}, {"effect", do_effect, PARAMS(EFFECT), NULL, NULL}, {"Asset", do_Asset, PARAMS(NAME), NULL, NULL}, {"rr", do_rr, PARAMS(RR), NULL, NULL}, {"rect", do_rect, PARAMS(RECT), NULL, NULL}, {"arc", do_arc, PARAMS(ARC), NULL, NULL}, {"flat", do_flat, PARAMS(FLAT), NULL, NULL},
     {"xf", do_xf, PARAMS(XF), NULL, NULL}, {"Rng", do_Rng, PARAMS(SEED), NULL, NULL}, {"shatter", do_shatter, PARAMS(SHATTER), NULL, NULL}, {"put", do_put, PARAMS(PUT), NULL, NULL}, TAKES("material", do_material), {"print", do_print, PARAMS(REST), NULL, NULL}};
 const size_t call_N_ALONES = COUNT(call_ALONES);

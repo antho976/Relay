@@ -7,6 +7,7 @@
 //
 // Handed in: the assets as they were built. c/make's own way to them is made.h.
 #pragma once
+#include "decal/lie.h"
 #include "paint/shelf.h"
 #include "place/out.h"
 #include "render/eye.h"
@@ -41,8 +42,10 @@ typedef struct {
 } LevelNeeds;
 /// `placed`: everything in it where it stands or lies. `of`: what the place came to, but for its `placed`, which are in the first; its
 /// `said` goes on with what each fall came to.
-struct LevelAll { RPlaceds placed; PlaceLaid of; };
-/// Of a recipe that has neither a place nor falls: what it puts, as it is.
+/// `marks`: what `put()` threw on all that, each sheet's.
+struct LevelAll { RPlaceds placed; PlaceLaid of; DecalLots marks; };
+/// Of a recipe that has neither a place nor falls nor marks: what it puts, as it is.
+static inline bool level_plain(const RRecipe *r) { return !r->place && !r->falls.n && !r->marks.n; }
 bool level_of(Mem *m, const RRecipe *r, const LevelNeeds *needs, LevelAll *out, LevelWrong *wrong);
 /// A place's sky as it was asked for; false when it has none.
 bool level_sky(Mem *m, const RPlace *p, SkyAsk *out);

@@ -26,6 +26,13 @@ static LevelAll again(Mem *m, const LevelAll *l) {
     }
     for (size_t i = 0; i < l->of.said.n; i++) PUSH(m, o.of.said, text_of(m, l->of.said.p[i]));
     for (size_t i = 0; i < l->of.spray.n; i++) PUSH(m, o.of.spray, l->of.spray.p[i]);
+    o.marks = (DecalLots){0};
+    for (size_t i = 0; i < l->marks.n; i++) {
+        const DecalLot *s = &l->marks.p[i]; DecalLot n = {.sheet = text_of(m, s->sheet)};
+        SIZED(m, n.laid, s->laid.n); SIZED(m, n.at, s->at.n); SIZED(m, n.normal, s->normal.n); SIZED(m, n.uv, s->uv.n);
+        copy(n.laid.p, s->laid.p, s->laid.n * sizeof *n.laid.p); copy(n.at.p, s->at.p, s->at.n * sizeof *n.at.p); copy(n.normal.p, s->normal.p, s->normal.n * sizeof *n.normal.p); copy(n.uv.p, s->uv.p, s->uv.n * sizeof *n.uv.p);
+        PUSH(m, o.marks, n);
+    }
     return o;
 }
 
@@ -99,6 +106,15 @@ static void level_io(Io *o, LevelAll *l) {
     flag_io(o, &p->seen); ONE_IO(o, p->eye); ONE_IO(o, p->look); ONE_IO(o, p->lens);
     flag_io(o, &p->sun.is); ONE_IO(o, p->sun.v);
     flag_io(o, &p->open.is); ONE_IO(o, p->open.v);
+    n = many_io(o, l->marks.n);
+    for (size_t i = 0; i < n && o->ok; i++) {
+        DecalLot s = {0};
+        if (!in) s = AT(l->marks, i);
+        text_io(o, &s.sheet);
+        LIST_IO(o, s.laid); LIST_IO(o, s.at); LIST_IO(o, s.normal); LIST_IO(o, s.uv);
+        if (in && o->ok && (s.normal.n != s.at.n || s.uv.n != s.at.n || s.at.n % 3)) o->ok = false;
+        if (in && o->ok) PUSH(o->m, l->marks, s);
+    }
 }
 static bool lies(Mem *m, const Shelf *s, const uint8_t key[32], LevelAll *out) {
     ShelfKey k;
@@ -165,6 +181,9 @@ static void key_of(Mem *m, const RRecipe *r, const RTexts *names, const LevelNee
         blake3_hasher_update(&k, own, 32);
         hash(&k, recipe_debug(m, recipe_way_RCollide(), &a->done->collide));
     }
+    // Marks: as each was said, and how its sheet is cut.
+    if (r->marks.n) hash(&k, recipe_debug(m, recipe_way_RMarks(), &r->marks));
+    for (size_t i = 0; r->marks.n && i < r->tiles.n; i++) if (r->tiles.p[i].decal) { hash(&k, r->tiles.p[i].name); hash(&k, recipe_debug(m, recipe_way_RDecal(), r->tiles.p[i].decal)); }
     const RCover *turf = r->place ? stead_turf(r, r->place) : NULL;
     if (turf) hash(&k, recipe_debug(m, recipe_way_RCover(), turf));
     blake3_hasher_finalize(&k, out, 32);
@@ -191,6 +210,15 @@ static bool fallen(Mem *m, const RRecipe *r, RPlaceds stood, const Have *h, unsi
     wrong->fix = fix ? recipe_words(fix) : (Text){0};
     return false;
 }
+/// What was thrown on all that stands there, once it does.
+static bool marked(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
+    DecalOns there = {0};
+    DecalWrong no = {0};
+    for (size_t i = 0; i < out->placed.n; i++) { const RPlaced *p = &out->placed.p[i]; const LevelBuilt *b = find(h, p->mesh); if (b) PUSH(m, there, ((DecalOn){p->mesh, &b->mesh, xf_at(p->at, p->rot)})); }
+    if (decal_lie(m, r, &there, n->threads, &out->marks, &out->of.said, &no)) return true;
+    *wrong = (LevelWrong){no.at, no.message, no.fix};
+    return false;
+}
 static bool laid(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
     RPlaceds all = {0}; RTexts said = {0};
     if (r->place) {
@@ -202,10 +230,10 @@ static bool laid(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, L
         out->of.placed = (PlacePlaceds){0};
     }
     for (size_t i = 0; i < r->placed.n; i++) PUSH(m, all, r->placed.p[i]);
-    if (!r->falls.n) { out->placed = all; return true; }
+    if (!r->falls.n) { out->placed = all; return !r->marks.n || marked(m, r, n, h, out, wrong); }
     if (!fallen(m, r, all, h, n->threads, &out->placed, &said, wrong)) return false;
     for (size_t i = 0; i < said.n; i++) PUSH(m, out->of.said, said.p[i]);
-    return true;
+    return !r->marks.n || marked(m, r, n, h, out, wrong);
 }
 /// What it is laid by, a tree of every thing that stands there above all, goes once it is.
 static bool level_in(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
@@ -218,7 +246,7 @@ static bool level_in(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *
 bool level_of(Mem *m, const RRecipe *r, const LevelNeeds *n, LevelAll *out, LevelWrong *wrong) {
     *out = (LevelAll){0};
     *wrong = (LevelWrong){0};
-    if (!r->falls.n && !r->place) { out->placed = r->placed; return true; }
+    if (level_plain(r)) { out->placed = r->placed; return true; }
     RTexts names = {0}, more = {0}; LevelBuilts got = {0};
     for (size_t i = 0; i < r->placed.n; i++) once(m, &names, r->placed.p[i].mesh);
     for (size_t i = 0; i < r->falls.n; i++) { const RFall *f = &r->falls.p[i]; for (size_t k = 0; k < f->things.n; k++) once(m, &names, f->things.p[k]); if (f->on.is) once(m, &names, f->on.v); }

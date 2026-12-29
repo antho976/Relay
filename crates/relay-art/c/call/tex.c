@@ -1019,5 +1019,5 @@ const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 
     {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
     {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
-    TAKES("tile", tex_tile), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted)};
+    TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted)};
 const size_t call_N_TEXS = COUNT(call_TEXS);

@@ -90,6 +90,14 @@ int call_added(Star *s, Val self, const Val *a);              // what `add` was 
 RTexture *call_texture(Star *s, const Val *a);                // star_tex `texture_of`. NULL: told
 bool call_stuff(Star *s, const Val *a, RStuff *out);          // star_tex `stuff_of`
 
+/// place.c: an asset or a list of them; and what is near by, each within so many metres: `"SM_Door"`, a list, `(door, 2)`, `{door: 2}`.
+RTexts call_assets(Bound *b, const char *name);
+RTextReals call_reaches(Bound *b, const char *name, double usual);
+/// decal.c: `tex.decal`, and `put()` of what it made. `a`: put()'s own.
+Val call_decal(CALL_ARGS);
+bool call_is_decal(Star *s, Val sheet);
+Val call_marked(Star *s, const Val *a);
+
 // ---- fields and models, asked for by more than one file
 extern const HostType call_FIELD;
 RField call_field(Star *s, Val v, const char *what);          // star_tex `field`: a number, or tex.*

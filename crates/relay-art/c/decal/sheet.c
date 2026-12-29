@@ -39,7 +39,7 @@ const DecalKind *decal_kind(const char *name) { for (size_t i = 0; i < decal_man
 DecalKind decal_as(const DecalKind *k, const char *like_) {
     static const struct { const char *kind, *like; double wide, tall; uint32_t n; DecalLies lies; bool turns; double whole; } OWN[] = {
         {NULL, "drip", .55, 1.7, 6, DECAL_WALL, false, .6}, {NULL, "pool", 1.1, .9, 4, DECAL_FLOOR, true, .8}, {NULL, "smear", 1.1, .42, 4, DECAL_ANY, true, .7}, {NULL, "hand", .23, 1.25, 8, DECAL_WALL, false, .8}, {NULL, "spray", 1.2, .75, 4, DECAL_ANY, true, .5},
-        {"dirt", "foot", 1.6, .5, 4, DECAL_WALL, false, .6}, {"moss", "foot", 1.2, .55, 4, DECAL_WALL, false, .6}, {"footprint", "bare", .12, 2.2, 8, DECAL_FLOOR, false, .8}, {"imprint", "bare", .15, 2., 8, DECAL_FLOOR, false, .8},
+        {"dirt", "foot", 1.6, .5, 4, DECAL_WALL, false, .6}, {"moss", "foot", 1.5, .30, 6, DECAL_WALL, false, .6}, {"footprint", "bare", .12, 2.2, 8, DECAL_FLOOR, false, .8}, {"imprint", "bare", .15, 2., 8, DECAL_FLOOR, false, .8},
         {"footprint", "paw", .09, 1.1, 8, DECAL_FLOOR, false, .8}, {"imprint", "paw", .11, 1.1, 8, DECAL_FLOOR, false, .8}, {"footprint", "hoof", .13, 1.1, 8, DECAL_FLOOR, false, .8}, {"imprint", "hoof", .16, 1.1, 8, DECAL_FLOOR, false, .8},
         {"burn", "wall", 1.2, 1.7, 4, DECAL_WALL, false, .7}, {"graffiti", "tag", 1.2, .6, 6, DECAL_WALL, false, .9}, {"road", "crossing", 2.5, 1.2, 1, DECAL_FLOOR, false, .9}, {"road", "give way", 1.6, .4, 2, DECAL_FLOOR, false, .9},
         {"road", "bicycle", 1.1, .8, 2, DECAL_FLOOR, false, .9}, {"road", "text", 1.8, 1.4, 2, DECAL_FLOOR, false, .9}};

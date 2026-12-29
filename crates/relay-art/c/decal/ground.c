@@ -41,7 +41,7 @@ void decal_moss(Canvas *c) {
         const float wx = x + (decal_fbm(x, y, w * .05f, 3, c->seed + 7u) - .5f) * w * .05f, wy = y + (decal_fbm(x, y, w * .05f, 3, c->seed + 8u) - .5f) * w * .05f;
         const float broad = decal_fbm(x, y, w * .36f, 5, c->seed + 1u), cloud = decal_fbm(x, y, w * .10f, 4, c->seed + 2u);
         const Cells2 big = decal_cells(wx, wy, w * .075f, c->seed + 3u), mid = decal_cells(wx, wy, w * .026f, c->seed + 4u), tuft = decal_cells(x, y, mostf(w * .0062f, c->px * 3.f), c->seed + 5u);
-        float grow = broad * .8f + cloud * .45f - .30f * rise(.5f, 1.f, r) - .4f * rise(.85f, 1.f, r) - (foot ? .80f * up - .26f + .5f * rise(.7f, 1.f, up) : .12f * r);
+        float grow = broad * .8f + cloud * .45f - .30f * rise(.5f, 1.f, r) - .4f * rise(.85f, 1.f, r) - (foot ? .62f * up - .20f + .5f * rise(.6f, 1.f, up) + .30f * (1.f - rise(0.f, .5f, decal_fbm(x, 0.f, w * .28f, 3, c->seed + 9u))) : .12f * r);
         // A cushion is there whole or not at all, more of the small ones out at the rim.
         const float here = grow + .13f * (big.own - .5f) + .10f * (mid.own - .5f), dome = (1.f - rise(.05f, .75f, big.near)) * .6f + (1.f - rise(.05f, .8f, mid.near)) * .4f;
         if (lichen) {

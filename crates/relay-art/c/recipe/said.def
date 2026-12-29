@@ -395,6 +395,7 @@ MANY(RFigureRecipes, RFigureRecipe)
 MANY(RPlaceds, RPlaced)
 MAY(RPlaceMay, RPlace)
 MANY(RFalls, RFall)
+MANY(RMarks, RMark)
 MANY(RTiles, RTile)
 MANY(RCovers, RCover)
 MANY(RWaters, RWater)
@@ -460,6 +461,8 @@ STRUCT(RRecipe, "Recipe",
     F(RPlaceMay, place, ANY)
     // Things let go of in the level (`physics.pile()`), left where they come to rest.
     F(RFalls, falls, ANY)
+    // Marks thrown on what stands there (`put()` of a `tex.decal`).
+    F(RMarks, marks, ANY)
     // Pictures that repeat (`tex.tile`).
     F(RTiles, tiles, ANY)
     // Materials laid on by how a surface faces (`tex.cover`).
@@ -652,6 +655,21 @@ STRUCT(RFall, "Fall",
     F(RSpan, span, OUT))
 MANY(RLayers, RLayer)
 
+// A sheet of marks, what `tex.decal` says over a tile: c/decal.
+STRUCT(RDecal, "Decal",
+    F(Text, kind, 0)
+    // Which of the kind: "splat" of blood.
+    F(RTextOpt, like, ANY)
+    // How many differ on the sheet, and how large one is, in metres.
+    F(uint32_t, n, 0)
+    F(double, wide, 0)
+    F(double, tall, 0)
+    F(double, age, 0)
+    F(RRealOpt, wet, ANY)
+    F(RD3Opt, color, ANY)
+    F(RTexts, text, ANY)
+    F(uint32_t, seed, 0))
+MAY(RDecalMay, RDecal)
 // src/tex.rs
 // A repeating picture: `tex.tile(...)`.
 STRUCT(RTile, "Tile",
@@ -661,6 +679,8 @@ STRUCT(RTile, "Tile",
     F(RLayers, layers, 0)
     F(RGreen, green, 0)
     F(RTexOut, out, NOT_1)
+    // No tile but a sheet of marks; `layers` are what a patch is of, else none.
+    F(RDecalMay, decal, ANY)
     F(RSpan, span, OUT))
 MANY(RCoats, RCoat)
 TUPLE(RTextD3Opt, F(Text, a, 0) F(RD3Opt, b, 0))
@@ -864,6 +884,29 @@ TUPLE(RTextMat, F(Text, a, 0) F(RMat, b, 0))
 MANY(RTextMats, RTextMat)
 TUPLE(RTextReal, F(Text, a, 0) F(double, b, 0))
 MANY(RTextReals, RTextReal)
+
+// One `put()` of a sheet of marks: one of it, or many by a rule, or along a line.
+STRUCT(RMark, "Mark",
+    F(Text, sheet, 0)
+    // Where, and that only x and y were said: then it is what lies highest there.
+    F(RD3Opt, at, ANY)
+    F(bool, above, ANY)
+    // Thrown that way from there; else it lies on what is nearest.
+    F(RD3Opt, way, ANY)
+    F(RRealOpt, turn, ANY)
+    F(RRealOpt, wide, ANY)
+    F(RU32Opt, pick, ANY)
+    // Only on these.
+    F(RTexts, on, ANY)
+    F(RU32Opt, n, ANY)
+    F(RRealOpt, per_m2, ANY)
+    F(Text, where, ANY)
+    F(RTextReals, near, ANY)
+    F(RTextReals, off, ANY)
+    F(D3s, along, ANY)
+    F(RRealOpt, every, ANY)
+    F(uint64_t, seed, 0)
+    F(RSpan, span, OUT))
 MANY(RTexSets, RTexSet)
 
 // `a.texture(...)`.
