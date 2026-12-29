@@ -277,7 +277,7 @@ static Mesh one_mesh(All *a) {
     mesh_set(m, &mesh, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = a->normal});
     return mesh;
 }
-void fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Figure *out) {
+const char *fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Figure *out) {
     bool skinned = false, joint = false;
     for (size_t i = 0; i < raw->meshes.n; i++) skinned |= AT(raw->meshes, i).skinned;
     for (size_t i = 0; i < raw->nodes.n; i++) joint |= AT(raw->nodes, i).joint;
@@ -301,6 +301,8 @@ void fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Figure *ou
         out->notes = (Words){0};
         for (size_t i = 0; i < b.place.n; i++) if (AT(b.place, i) != NO_BONE) AT(b.place, i) = 0;
     }
+    // A bone is told by sixteen bits: the 65537th was taken for the first.
+    if (out->joints.n > UINT16_MAX) return rig_words(m, "it has %zu bones, more than a figure can: %d", out->joints.n, UINT16_MAX);
     All all = {.b = &b};
     for (size_t i = 0; i < raw->meshes.n; i++) all.colored |= AT(raw->meshes, i).color.n > 0;
     for (size_t i = 0; i < raw->meshes.n; i++) add_mesh(&all, &AT(raw->meshes, i));
@@ -310,4 +312,5 @@ void fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Figure *ou
     out->skin = all.skin;
     out->morphs = all.morphs;
     if (!out->mats.n) PUSH(m, out->mats, "Default");
+    return NULL;
 }

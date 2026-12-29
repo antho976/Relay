@@ -42,7 +42,7 @@ typedef struct { RawNodes nodes; RawMeshes meshes; Words mats; RawClips clips; F
 /// Where every node is in every picture of all clips: a hundred bytes each. Two hundred clips of ten seconds with ninety bones are five million.
 enum { FIG_STANDS = 10000000 };
 #define FIG_LONG "its clips are longer than is read: %zu nodes over %zu frames; export fewer, or shorter ones"
-/// Each node comes after its parent. `raw` is used up.
-void fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Figure *out);
+/// Each node comes after its parent. `raw` is used up. What is wrong with it, or NULL.
+const char *fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Figure *out);
 bool fig_glb(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, Figure *out, const char **why);
 bool fig_fbx(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, Figure *out, const char **why);

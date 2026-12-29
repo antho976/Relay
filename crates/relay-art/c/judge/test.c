@@ -118,7 +118,7 @@ static const char *asked(Mem *m, const char *head, const char *each, size_t time
 }
 /// Small files that ask for much: a few thousand bytes once took gigabytes, or minutes.
 static int small_ones(void) {
-    static const float LONG[8] = {0.f, 1e6f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f}, SHORT[8] = {0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+    static const float LONG[8] = {0.f, 1e6f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f}, SHORT[8] = {0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f}, BLINK[8] = {0.f, .01f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
 #define NUMBERS "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"},{\"bufferView\":1,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},{\"componentType\":5126,\"count\":16000000,\"type\":\"VEC3\"}]," \
     "\"bufferViews\":[{\"buffer\":0,\"byteLength\":8},{\"buffer\":0,\"byteOffset\":8,\"byteLength\":24}],\"buffers\":[{\"byteLength\":32}]"
 #define MOVES "\"animations\":[{\"name\":\"W\",\"samplers\":[{\"input\":0,\"output\":1}],\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}]}]"
@@ -137,13 +137,22 @@ static int small_ones(void) {
     size_t told_ = 0;
     for (size_t i = 0; i < f.notes.n; i++) told_ += !strncmp(AT(f.notes, i), "two bones", 9);
     if (told_ != 5) SAY_("five bones have new names, and it is told %zu times\n", told_);
+    // More bones than their numbers go to: what hung on the 65537th hung on the first.
+    Bytes head = {0};
+    const char *skin = "{" MOVES "," NUMBERS ",\"skins\":[{\"joints\":[0";
+    bytes_put(&m, &head, skin, strlen(skin));
+    for (int i = 1; i < 65536; i++) { char t[8]; bytes_put(&m, &head, t, (size_t)snprintf(t, sizeof t, ",%d", i)); }
+    skin = "]}],\"nodes\":[";
+    bytes_put(&m, &head, skin, strlen(skin) + 1);
+    why = asked(&m, (const char *)head.p, "{}", 65536, "]}", BLINK, 8, &f);
+    if (!why || !strstr(why, "more than a figure can")) SAY_("65536 bones: %s\n", why ? why : "read");
     // An .fbx of Blender's kind whose list of points says it has four thousand million numbers.
     Wrong w;
     Bytes b = {0};
     if (!file_load(&m, "../tests/fuzz/figure/long-list.fbx", 1 << 20, &b, &w)) SAY_("%s\n", w.why);
     if (fig_read(&m, b.p, b.n, "SK_X", 1, &f, &why) || !strstr(why, "Memory limit")) SAY_("a list of four thousand million numbers in ten thousand bytes: %s\n", why);
     mem_close(&m);
-    printf("five small files that ask for much\n");
+    printf("six small files that ask for much\n");
     return 0;
 }
 int main(int argc, char **argv) {

@@ -614,7 +614,7 @@ bool fig_glb(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned 
     f->whole = n;
     if (28 + long_ < n) { f->bin = bytes + 28 + long_; f->n = n - 28 - long_; }
     if (!nodes_of(&in) || !looks(&in) || !skins_of(&in) || !meshes_of(&in) || !clips_of(&in)) NO(f->why);
-    fig_of_raw(m, &in.raw, name, threads, out);
+    if ((*why = fig_of_raw(m, &in.raw, name, threads, out))) return false;
     const Json *heels = path3(&f->doc, "asset", "extras", "heels");
     double turned_, lift;
     if (json_f64(json_get(heels, "degrees"), &turned_) && json_f64(json_get(heels, "lift"), &lift)) { out->pitch = withinf((float)turned_, 0.f, 90.f); out->high = (float)lift; }

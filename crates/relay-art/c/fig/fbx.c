@@ -231,6 +231,5 @@ bool fig_fbx(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned 
     clips_of(&in, threads);
     if (in.why) { *why = in.why; return false; }
     // A clip on its own names the bones it moves and nothing else.
-    fig_of_raw(m, &in.raw, name, threads, out);
-    return true;
+    return !(*why = fig_of_raw(m, &in.raw, name, threads, out));
 }
