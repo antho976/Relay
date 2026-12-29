@@ -46,6 +46,11 @@ static Stone stone_of(const RRock *s) {
     b.layers[1] *= r;
     b.out *= r;
     b.grain[1] *= r;
+    // What is broken off a wall goes no deeper than half of it: a thin one was eaten through, and hung in pieces.
+    if (b.wall) {
+        const float eats = b.layers[1] * 0.85f + b.out * 1.4f + b.grain[1], less = leastf(1.f, leastf(b.h.c[0], b.h.c[1]) / mostf(eats, 1e-6f));
+        b.layers[1] *= less; b.out *= less; b.grain[1] *= less;
+    }
     b.foot = b.h.c[2] * sunk;
     b.reach = b.layers[1] + b.out + b.grain[1] * 2.f;
     return b;

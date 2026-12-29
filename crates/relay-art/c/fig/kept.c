@@ -329,7 +329,7 @@ static void sway(Keep *k, struct Sway *s, size_t bones) {
     ONE(k, c->thick);
     EACH(k, c->with, l, { NUMBERS(k, l); });
     NUMBERS(k, c->free); NUMBERS(k, c->place); flag(k, &c->round); flag(k, &c->open); ONE(k, c->size); flag(k, &c->folded);
-    NUMBERS(k, s->nodes); NUMBERS(k, s->thick); ONE(k, s->holder);
+    NUMBERS(k, s->nodes); NUMBERS(k, s->thick); ONE(k, s->holder); ONE(k, s->blown); flag(k, &s->gives);
     hanging(k, &s->wall, bones);
     if (k->io.to || !k->io.ok) return;
     const size_t points = c->sheet.mesh.at.n;

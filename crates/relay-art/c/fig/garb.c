@@ -299,6 +299,11 @@ static bool same_points(const DressSewn *a, const DressSewn *b) {
     for (size_t i = 0; i < a->at.n; i++) { for (int k = 0; k < 3; k++) if (!(a->at.p[i].c[k] == b->at.p[i].c[k])) return false; if (AT(a->arm, i) != AT(b->arm, i)) return false; }
     return true;
 }
+/// The wind a cloth fell in blows on as it swings: it would drop at the first frame of a clip out of how it was laid.
+static V3 blown(const FigGarb *b, size_t k) {
+    const RClothFall *is = call_garb_fall(shape_of(b, k - b->first)); const Xf *at = &AT(b->at, k - b->first);
+    return is ? sub(xf_point(at, v3((float)is->wind.c[0], (float)is->wind.c[1], (float)is->wind.c[2])), xf_point(at, v3(0.f, 0.f, 0.f))) : v3(0.f, 0.f, 0.f);
+}
 static void swayed(FigGarb *b, Mem *m, size_t mesh, uint32_t is) { while (b->sway.n <= mesh) PUSH(m, b->sway, 0); b->sway.p[mesh] = is; }
 /// `m` goes when it is done: what lasts is what is in `made` and in `out`. `is`: which of what swings it is, NO_BONE for one more, 0 for none.
 static bool hangs(FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, SharesList *out, struct Sway *made, size_t *is_, const char **why) {
@@ -320,6 +325,7 @@ static bool hangs(FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs sk
     const char *name = what.n ? fig_word(m, what) : small(m, p->mat);
     Why bad = swing_falls(m, sewn, f) ? swing_garment(m, name, *s, &sewn->fabric, sewn, &w.sheet, &on, &still, f, b->n->threads, made) : swing_hung(m, name, *s, &sewn->fabric, sewn, &w.sheet, faces_of(&still.mesh) ? &still : &on, f, b->n->threads, made);
     if (bad) { *why = bad; return false; }
+    made->blown = blown(b, k);
     *is_ = NO_BONE;
     return true;
 }
@@ -363,6 +369,7 @@ static bool sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, 
         if (by.is == GARB_BONE) for (size_t i = 0; i < sewn.at.n; i++) { Shares one = {0}; PUSH(m, one, ((Share){(uint16_t)by.bone, 1.f})); PUSH(m, own, one); }
         else own = grow_copied(m, sewn.at, &on, every, (Flags){0}, b->n->threads);
         bad = swing_hung(m, name, *s, &sewn.fabric, &sewn, &own, &on, f, b->n->threads, made);
+        if (!bad) made->blown = blown(b, k);
     } else {
         uint16_t j = (uint16_t)by.bone; V3 from;
         if (by.is == GARB_BONE) from = AT(g, by.bone).t;
