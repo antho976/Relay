@@ -230,6 +230,7 @@ static bool tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
         const char *name = jot_word_of(a->m, t->name);
         uint64_t id = service_doing(a->s, a->job, a->job ? a->job->file : "", name);
         ok = make_tile(tool, a->m, &own, t, name, 0, out);
+        if (ok) make_guise_tile(a->m, t, tool->threads, out);
         service_done(a->s, id);
         if (ok) {
             Bytes b = {0};

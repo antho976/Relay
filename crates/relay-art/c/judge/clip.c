@@ -141,7 +141,9 @@ static void feet(Say s, const Figure *f, const Clip *c, const Treading *g, float
             float l = hypotf(slid[0], slid[1]);
             if (l > worst) { worst = l; worst_at = from; }
         }
-        if (worst > 0.03f * less) SAY("slide", worst > 0.08f * less, "plant() that foot over that time", "%s slides %.1f cm while it stands, from %s s", foot.bone, (double)(worst * 100.f), rig_num(m, time_of(&s, worst_at)));
+        // Of poses that stand still one may have the foot half down: so far the floor goes in it.
+        const float give = c->held > 0.f ? hypotf(g->way.c[0], g->way.c[1]) / c->fps : 0.f;
+        if (worst > 0.03f * less + give) SAY("slide", worst > 0.08f * less + give, "plant() that foot over that time", "%s slides %.1f cm while it stands, from %s s", foot.bone, (double)(worst * 100.f), rig_num(m, time_of(&s, worst_at)));
         foot.slide_cm = rounded(worst * 100.f, 10.f);
         PUSH(m, o->feet, foot);
     }
@@ -422,7 +424,21 @@ static bool part(Mem *m, const Figure *f, const Clip *c, size_t a, size_t b, Nea
     if (clip_length(&own) < 1.2f) { size_t k = 0; for (size_t i = 0; i < out->findings.n; i++) if (strcmp(out->findings.p[i].check, "slide")) out->findings.p[k++] = out->findings.p[i]; out->findings.n = k; }
     return true;
 }
+/// A clip whose poses stand still, `Clip.held`, as the film it is meant for: each pose once, so many fewer a second. `held` is then how much of one
+/// of them a frame of the clip is.
+static Clip film(Mem *m, const Clip *c) {
+    Clip o = *c;
+    const size_t each = (size_t)withinf(roundf(c->held), 2.f, 64.f), n = c->frames.n;
+    o.frames = (Poses){0};
+    o.morphs = (FloatsList){0};
+    for (size_t i = 0; i < n; i += each) { PUSH(m, o.frames, c->frames.p[i]); if (i < c->morphs.n) PUSH(m, o.morphs, c->morphs.p[i]); }
+    if ((n - 1) % each) { PUSH(m, o.frames, c->frames.p[n - 1]); if (c->morphs.n == n) PUSH(m, o.morphs, c->morphs.p[n - 1]); }
+    o.fps = c->fps / (float)each;
+    o.held = 1.f / (float)each;
+    return o;
+}
 JudgeMotion judge_clip(Mem *m, const Figure *f, const Clip *c, NearAsk near, unsigned threads) {
+    if (c->held > 1.f && c->frames.n) { const Clip o = film(m, c); return judge_clip(m, f, &o, near, threads); }
     JudgeMotion o, p;
     size_t n = c->frames.n;
     if (!c->physics || !c->physics->has_from || !n) { o = measured(m, f, c, near, threads); judged(&o); return o; }

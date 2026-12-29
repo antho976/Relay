@@ -20,11 +20,15 @@ typedef struct {
 LIST(CheckRules, CheckClasses);
 /// A project's own program that makes a model of a picture (service/adopt.c); no `command`: it has none.
 typedef struct { const char *command, *name, *licence; float seconds; uint32_t seeds; } CheckGenerate;
-typedef struct { CheckRules defaults; CheckClasses classes; bool has_room; V3 room[2]; Words embed; bool has_gap; float gap; CheckGenerate generate; } CheckConfig;
+typedef struct { CheckRules defaults; CheckClasses classes; bool has_room; V3 room[2]; Words embed; bool has_gap; float gap; CheckGenerate generate;
+                 const char *look;       // [look]: the call look(..) that every recipe of the project begins with; NULL: none
+               } CheckConfig;
 CheckRules check_usual(void);
 CheckConfig check_plain(void);
 /// A project's art.toml (rules.c); why it is none, or NULL.
 const char *check_config(Mem *m, Text toml, CheckConfig *out);
+/// What `[look]` of it says, as the call that every recipe of the project begins with; NULL: nothing, or it is no art.toml.
+const char *check_look(Mem *m, Text toml);
 const CheckRules *check_rules(const CheckConfig *c, const char *name);
 bool check_glob(const char *pattern, const char *text);
 bool check_embeds(const CheckConfig *c, const char *name);

@@ -100,6 +100,7 @@ typedef struct {
     Ids whose;
     Lights lights;
     Catch catch_;
+    uint8_t bands;            // in how many steps light falls on what is there; 0: as it falls
     bool asks;
     Notes notes;
     const LightPool *pool;     // or null; it is kept in the scene's memory

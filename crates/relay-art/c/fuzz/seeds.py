@@ -648,6 +648,12 @@ elif of == "service":
         put(a.replace('\\"', '"').replace("@", "."))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
+elif of == "look":
+    for t in ('kind = "toon"\npalette = "autumn"\nink = 0.01\nsteps = 3', 'kind = "voxel"\ncell = .1\nleave = ["SM_Moon", "SM_*"]', 'kind = "lowpoly"\npalette = ["#102030", \'#fff\']\ndetail = 2\nchunky = 0.5\nseed = 7',
+              'kind = "retro"\nsize = 64\nfps = 15', 'kind = "clay\\")\\nAsset(\\"x"', 'kind = "real"', 'x = [[1]]\ny = {z = 1}', 'kind = "paper"\ndetail = 1e300\nchunky = nan'):
+        put("[look]\n" + t + "\n")
+    dict_of(["kind = ", "palette = ", "leave = ", "ink = ", "steps = ", "cell = ", "detail = ", "chunky = ", "size = ", "fps = ", "seed = ", "[look]\n", "\\n", "\\\"", "\\u0022", "\\u000a", "1e300", "inf", "nan", "-1", "true", "[", "]"]
+            + re.findall(r'"(\w{3,10})"', read(os.path.join(top, "c/look/guise.c")).decode()))
 elif of == "text":
     for p in files("**/art.toml", 4000):
         put(b"\0" + read(p))

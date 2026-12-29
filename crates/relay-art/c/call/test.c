@@ -236,7 +236,8 @@ static int shown(void) {
         const char *e = call_EXAMPLES[i]; Mem m; CallWrong wrong = {0}; Text why;
         if (strstr(e, "art/in/") || strstr(e, "\"photo:")) continue;                             // a file that is not there
         mem_open(&m);
-        snprintf(room, ROOM, "%s%s%s\n", LETTERS, letter(e), e);
+        const bool first = !strncmp(e, "look(", 5);                       // before everything
+        snprintf(room, ROOM, "%s%s%s\n", first ? "" : LETTERS, first ? "" : letter(e), e);
         // What only the whole program has is not said to be wrong.
         if (told_of(room, &why, &m, &wrong) && !(why.n > sizeof CALL_LATER && !memcmp(why.p, CALL_LATER, sizeof CALL_LATER - 1))) { printf("the example %s\n  says: %.*s\n", e, (int)why.n, why.p); bad = 1; }
         mem_close(&m);
@@ -258,6 +259,40 @@ static int shown(void) {
     }
     if (!bad) printf("%zu examples run, %zu calls asked with nothing said\n", call_N_EXAMPLES, asked);
     return bad;
+}
+// ---- a game's own look
+static void looks(void) {
+    static const struct { const char *game, *text, *is, *says; } ONES[] = {
+        {"look(kind=\"toon\", ink=0.01)", "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.done()\n", "toon", NULL},
+        {"look(kind=\"toon\")", "look(\"voxel\", cell=.1)\na = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.done()\n", "voxel", NULL},
+        {"look(kind=\"toon\")", "look(\"real\")\na = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.done()\n", NULL, NULL},
+        {"look(kind=\"toon\", leave=[\"SM_A\"])", "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.done()\n", NULL, NULL},
+        {"look(kind=\"toons\")", "a = Asset(\"SM_A\")\n", NULL, "[look] of art.toml: there is no look \"toons\"; did you mean \"toon\"?"},
+        {"look(kind=\"toon\", width=2)", "a = Asset(\"SM_A\")\n", NULL, "[look] of art.toml: "},
+        {"", "a = Asset(\"SM_A\")\nlook(\"toon\")\n", NULL, "before the first Asset()"},
+        {"", "look(\"toon\")\nlook(\"clay\")\n", NULL, "look() was said already"},
+        {"", "look(\"paper\", cell=.1)\n", NULL, "`cell` is of"},
+        {"", "look(\"lowpoly\", palette=\"autum\")\n", NULL, "did you mean \"autumn\"?"},
+        {"", "look(\"lowpoly\", palette=[\"#fff\"])\n", NULL, "2 to 64 colours"},
+        {"", "look(\"retro\", size=100)\n", NULL, "16, 32, 64"},
+        {"", "look(\"toon\", steps=9)\n", NULL, "1 to 8"},
+        {"", "look(\"toon\", ink=float(\"nan\"))\n", NULL, "`ink` is"},
+        {"", "look(\"toon\", leave=[\"SM_B\"])\na = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.done()\n", NULL, "SM_B"},
+    };
+    for (size_t i = 0; i < COUNT(ONES); i++) {
+        Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
+        CallHelp help = HELP; help.look = (Text){ONES[i].game, strlen(ONES[i].game)};
+        const bool ran = call_run(&m, &rules, ONES[i].text, strlen(ONES[i].text), &help, &said, &wrong) && call_settle(&said, &wrong);
+        bool warned = false;
+        for (size_t k = 0; ran && ONES[i].says && k < said.recipe.warnings.n; k++) { const Text *w = &said.recipe.warnings.p[k].message; warned |= memmem(w->p, w->n, ONES[i].says, strlen(ONES[i].says)) != NULL; }
+        if (warned) { mem_close(&m); continue; }
+        if (ran != !ONES[i].says || (ONES[i].says && !memmem(wrong.message.p, wrong.message.n, ONES[i].says, strlen(ONES[i].says)))) { printf("%s, and %s  should say: %s\n  says: %.*s\n", ONES[i].game, ONES[i].text, ONES[i].says ? ONES[i].says : "nothing", ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); exit(1); }
+        if (ran) {
+            const RGuise *l = said.recipe.assets.n ? said.recipe.assets.p[0].look : NULL;
+            if (!l != !ONES[i].is || (l && !recipe_is(l->kind, ONES[i].is))) { printf("%s, and %s  the look is %.*s\n", ONES[i].game, ONES[i].text, l ? (int)l->kind.n : 4, l ? l->kind.p : "none"); exit(1); }
+        }
+        mem_close(&m);
+    }
 }
 static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
@@ -316,6 +351,7 @@ int main(int n, char **a) {
         }
         level(); turned(); free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
+        looks();
         if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }

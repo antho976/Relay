@@ -113,7 +113,7 @@ LIST(BrokenLock, BrokenLocks);
 /// layer over it at rest, what it is like flat, the piece it is of; by piece whether its back is seen as it is and whether anything of it is;
 /// by joint whether it is of the left (1), the right (2) or of neither side.
 typedef struct {
-    const Figure *f; float k, px; Tris tris; Ids part, layer, over, piece; V3s flat; Edges level; Flags leafy, inside, hem, thin, shown, sides; BrokenSeams seams;
+    const Figure *f; float k, px; Tris tris; Ids part, layer, over, piece; V3s flat; Edges level; Flags leafy, inside, hem, thin, shown, sides, backed; BrokenSeams seams;
     uint32_t garments; AdviceHows hows; BrokenLocks locks;
 } BrokenWhole;
 BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads);

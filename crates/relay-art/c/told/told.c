@@ -174,6 +174,9 @@ static const char perf_[] = {
 static const char photo_[] = {
 #embed "photo.txt"
 };
+static const char looks_[] = {
+#embed "looks.txt"
+};
 static const char topics_[] = {
 #embed "topics.txt"
 };
@@ -226,7 +229,8 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"layout", {layout_, sizeof layout_}},
     {"render", {render_, sizeof render_}},
     {"review", {review_, sizeof review_}},
-    {"materials", {materials_, sizeof materials_}}, {"material", {materials_, sizeof materials_}}, {"look", {materials_, sizeof materials_}}, {"looks", {materials_, sizeof materials_}},
+    {"materials", {materials_, sizeof materials_}}, {"material", {materials_, sizeof materials_}}, 
+    {"looks", {looks_, sizeof looks_}}, {"look", {looks_, sizeof looks_}}, {"style", {looks_, sizeof looks_}}, {"lowpoly", {looks_, sizeof looks_}}, {"toon", {looks_, sizeof looks_}}, {"voxel", {looks_, sizeof looks_}},
     {"covers", {covers_, sizeof covers_}}, {"cover", {covers_, sizeof covers_}},
     {"decals", {decals_, sizeof decals_}}, {"decal", {decals_, sizeof decals_}}, {"marks", {decals_, sizeof decals_}}, {"blood", {decals_, sizeof decals_}}, {"posters", {decals_, sizeof decals_}}, {"graffiti", {decals_, sizeof decals_}}, {"footprints", {decals_, sizeof decals_}}, {"puddles", {decals_, sizeof decals_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},

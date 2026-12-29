@@ -92,6 +92,14 @@ bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const 
     *in = (CallStore){.m = m, .file = recipe_words(r.file), .help = help ? help : &NONE};
     Star *s = star_open(m, &r);
     in->run = s;
+    // The game's own look first: a recipe that says another has that one.
+    if (in->help->look.n) {
+        CallHelp bare = *in->help; CallStore game; StarRules own = r;
+        bare.look = (Text){0}; own.file = "art.toml";
+        if (!call_run(m, &own, in->help->look.p, in->help->look.n, &bare, &game, wrong)) { *said = *in; wrong->message = recipe_words(call_say(s, "[look] of art.toml: %.*s", (int)wrong->message.n, wrong->message.p)); wrong->at = (RSpan){.file = in->file, .line = 1, .col = 1}; return false; }
+        in->recipe.look = game.recipe.look;
+        if (in->recipe.look) in->recipe.look->span = (RSpan){.file = recipe_words("art.toml")};
+    }
     star_keep(s, in);
     give(s);
     Text source = {text, n}; const char *call, *option; uint32_t at;

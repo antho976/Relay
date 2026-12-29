@@ -80,7 +80,9 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     return true;
 }
 static bool painted(MakeTool *t, Mem *m, const RTile *x, uint32_t most_, Maps *maps) {
-    return make_tile(t, m, m, x, make_word(m, x->name), most_, maps);
+    if (!make_tile(t, m, m, x, make_word(m, x->name), most_, maps)) return false;
+    make_guise_tile(m, x, t->threads, maps);
+    return true;
 }
 static bool tile(void *of, Mem *m, const RTile *x, uint32_t most_, AskTile *out) {
     static const PicIs IS[4] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};

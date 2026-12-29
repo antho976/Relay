@@ -51,6 +51,14 @@ impl Draw {
         Draw { slots: vec!["Shoal"], hulls: 0, stuffs: vec![json!({"name": "Shoal", "pbrMetallicRoughness": {"metallicFactor": 0., "roughnessFactor": 0.4}, "extras": {"relay": {"marks": true, "swims": swims}}})], ..Draw::door() }
     }
 
+    /// A toy in a drawn look: painted flat for light in steps, with hard pixels, and a line round it.
+    fn toy() -> Draw {
+        Draw { picture: 90, slots: vec!["M_Toy", "M_Ink"], stuffs: vec![
+            json!({"name": "M_Toy", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 2}}, "normalTexture": {"index": 1}, "extras": {"relay": {"bands": 3, "crisp": true}}}),
+            json!({"name": "M_Ink", "pbrMetallicRoughness": {"baseColorFactor": [0.02, 0.02, 0.03, 1.], "metallicFactor": 0., "roughnessFactor": 1.}, "extensions": {"KHR_materials_unlit": {}}, "extras": {"relay": {"ink": true}}}),
+        ], ..Draw::door() }
+    }
+
     fn png(&self, role: u8) -> Vec<u8> {
         let picture = image::RgbImage::from_fn(16, 16, |x, y| match role { 0 => image::Rgb([self.picture, (x * 15) as u8, 60]), 1 => image::Rgb([128, 128, 255]), _ => image::Rgb([255, 120 + y as u8, 0]) });
         let mut out = std::io::Cursor::new(Vec::new());
@@ -166,6 +174,11 @@ impl Draw {
             doc["images"] = json!(["T_Chest_BC", "T_Chest_N", "T_Chest_ORM", "T_Chest_Grain"].iter().zip(&pictures).map(|(name, view)| json!({"name": name, "mimeType": "image/png", "bufferView": view})).collect::<Vec<_>>());
             doc["textures"] = json!([{"source": 0}, {"source": 1}, {"source": 2}, {"source": 3}]);
         }
+        if self.stuffs.iter().any(|one| one["extras"]["relay"]["crisp"] == true) {
+            let pictures: Vec<usize> = (0..3).map(|n| put(&self.png(n), &mut views)).collect();
+            doc["images"] = json!(["T_Toy_BC", "T_Toy_N", "T_Toy_ORM"].iter().zip(&pictures).map(|(name, view)| json!({"name": name, "mimeType": "image/png", "bufferView": view})).collect::<Vec<_>>());
+            doc["textures"] = json!([{"source": 0}, {"source": 1}, {"source": 2}]);
+        }
         doc["bufferViews"] = json!(views);
         doc["accessors"] = json!(accessors);
         while !bytes.len().is_multiple_of(4) { bytes.push(0); }
@@ -263,6 +276,7 @@ fn steps(dir: &Path) {
     let glass = other.stuffs[1].clone();
     (other.stuffs[1]["extensions"], other.stuffs[0]["extensions"], other.stuffs[0]["alphaMode"]) = (json!({}), glass["extensions"].clone(), json!("OPAQUE"));
     step("other_lamp", "art", "SM_Lamp.glb", &other, json!({"into": "/Game/Lamp"}));
+    step("toy", "art", "SM_Toy.glb", &Draw::toy(), json!({"into": "/Game/Toy"}));
     // A painted thing with relay-art's fine tiles, and the tiles as `relay-art grain` leaves them.
     {
         step("chest", "chests", "SM_Chest.glb", &Draw::chest(), json!({"into": "/Game/Chest"}));

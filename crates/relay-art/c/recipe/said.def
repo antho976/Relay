@@ -492,6 +492,32 @@ MANY(RWarnings, RWarning)
 MANY(RSnapSets, RSnapSet)
 MANY(RSockets, RSocket)
 
+// Another look than real for all a recipe makes (`look()`, c/look/guise.h).
+STRUCT(RGuise, "Guise",
+    F(Text, kind, 0)
+    // The colours it keeps to, linear; its own where there are none.
+    F(D3s, palette, ANY)
+    // How wide the line round things is, metres.
+    F(double, ink, ANY)
+    F(uint32_t, steps, ANY)
+    // How large a cube or a lump is, metres.
+    F(double, cell, ANY)
+    // How many times the usual faces.
+    F(double, detail, 0)
+    // How far proportions go from life, 0 to 1.
+    F(double, chunky, 0)
+    F(uint32_t, size, ANY)
+    // How often a second what moves stands anew; 0 for as smooth as it is.
+    F(uint32_t, fps, ANY)
+    F(uint64_t, seed, ANY)
+    // What stays as it is.
+    F(RTexts, leave, OUT)
+    // Materials with a picture that repeats or a cover of the recipe's own (tex.tile, tex.cover): those are what is painted.
+    F(RTexts, tiled, 0)
+    // Of those the covers that go by how a surface faces: they lie on another form too.
+    F(RTexts, covers, 0)
+    F(RSpan, span, OUT))
+MAY(RGuiseMay, RGuise)
 // Everything a recipe file said.
 STRUCT(RRecipe, "Recipe",
     F(RAssetRecipes, assets, 0)
@@ -507,6 +533,8 @@ STRUCT(RRecipe, "Recipe",
     F(RTiles, tiles, ANY)
     // Materials laid on by how a surface faces (`tex.cover`).
     F(RCovers, covers, ANY)
+    // Another look than real, for all of it (`look()`).
+    F(RGuiseMay, look, ANY)
     // How its water looks (`tex.water`).
     F(RWaters, waters, ANY)
     // Land that is written for an engine's own terrain too (`world.terrain(name=)`).
@@ -554,6 +582,8 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     F(bool, itself, OUT)
     // Where it is handled, 0 to 1: in its materials once it is done.
     F(RFields, used, OUT)
+    // Its look, where it is not real: said for all of a recipe or a game.
+    F(RGuiseMay, look, ANY)
     F(RSpan, span, 0))
 MAY(RFigureBaseMay, RFigureBase)
 STRUCT(RSocket, "Socket",
@@ -672,6 +702,7 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     // The sets that `moves()` gave it, by name: the manifest's.
     F(RMoveSets, sets, OUT)
     F(RDraft, draft, OUT)
+    F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))
 
 // Where a mesh goes in a level (kit.py's `put`).
@@ -764,6 +795,7 @@ STRUCT(RTile, "Tile",
     F(RTexOut, out, NOT_1)
     // No tile but a sheet of marks; `layers` are what a patch is of, else none.
     F(RDecalMay, decal, ANY)
+    F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))
 MANY(RCoats, RCoat)
 TUPLE(RTextD3Opt, F(Text, a, 0) F(RD3Opt, b, 0))
@@ -794,6 +826,7 @@ STRUCT(RCover, "Cover",
     F(uint32_t, seed, 0)
     // Its rock is drawn as laid blocks, of this stuff and in this colour: not for what is built of blocks itself ([`unlaid`]).
     F(RTextD3OptOpt, blocks, OUT)
+    F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))
 
 // src/tex/water.rs
@@ -1148,6 +1181,11 @@ STRUCT(RStuff, "Stuff",
     F(RLeafageOpt, leaf, ANY)
     // Many fish in one mesh, which it moves.
     F(RSwimsMay, swims, ANY)
+    // Of a look (`look()`): in how many steps light falls on it; the line round what is drawn, which no light falls on and nobody sees from
+    // within; pixels as they are, not one run into the next.
+    F(uint32_t, bands, ANY)
+    F(bool, ink, ANY)
+    F(bool, crisp, ANY)
     F(RSpan, span, OUT))
 
 // src/tex/field.rs

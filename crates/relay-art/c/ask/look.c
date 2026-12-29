@@ -184,7 +184,7 @@ static MatLaid laid(Reading *r, const char *name, const Json *t) {
     const Json *x = json_get(json_get(t, "extensions"), "KHR_texture_transform"), *by = json_get(x, "scale"), *to = json_get(x, "offset");
     float turn = num(json_get(x, "rotation"), 0.f), s = sinf(turn), c = cosf(turn);
     float wide_ = num(json_at(by, 0), 1.f), high = num(json_at(by, 1), 1.f);
-    return (MatLaid){r->had.p[at].is, {{c * wide_, s * high, num(json_at(to, 0), 0.f)}, {-s * wide_, c * high, num(json_at(to, 1), 0.f)}}};
+    return (MatLaid){r->had.p[at].is, {{c * wide_, s * high, num(json_at(to, 0), 0.f)}, {-s * wide_, c * high, num(json_at(to, 1), 0.f)}}, false};
 }
 /// What the light here does not go by, and a look asks for by itself.
 static void beside(Reading *r, const char *name, const Json *m, LookMat *o) {
@@ -277,6 +277,9 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
         o.cut = 0.f;
     }
     o.layered = pelt;
+    if (json_u64(json_get(said, "bands"), &on)) o.bands = (uint8_t)(on < 16 ? on : 16);
+    o.ink = json_get(said, "ink")->kind == JSON_TRUE;
+    if (json_get(said, "crisp")->kind == JSON_TRUE) o.color_map.hard = o.orm_map.hard = o.normal_map.hard = o.emit_map.hard = true;
     if (json_get(said, "other")->kind == JSON_LIST) o.other = (MaybeV3){true, three(json_get(said, "other"), ONE)};
     return o;
 }

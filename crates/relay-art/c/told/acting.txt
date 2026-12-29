@@ -13,7 +13,7 @@ HANDS  f.grip("hand_r")  closed on what hangs at that hand (f.add(sword, "Steel"
   c.hand("hand_r", "point", start, end, fade=.18, much=1, both=)  fingers alone
 ACTS  All take seconds= hold=0 (s its last pose stays) power=1 stance= style= seed= start="Idle" (as it begins)
   c.idle(6)  breath, weight shifts, small looks; loops  c.stance("crossed")  how it stands from here on
-  c.look(way=60, up=10) or look(at=(x, y, z))  eyes, head, chest in turn. way=, here and below: front left back_right .. or degrees to the left
+  c.look(way=60, up=10) or c.look(at=(x, y, z))  eyes, head, chest in turn. way=, here and below: front left back_right .. or degrees to the left
   c.strike("slash")  slash backhand overhead thrust rising | jab punch hook uppercut kick roundhouse knee bash. at=(x, y, z) is hit there:
     it steps, turns and bends as it must; hand="hand_l"; several in a row are a combo
   c.block("high")  right left low arms shield; untold the stance's own  c.dodge("hop", way="left", far=2)  hop step roll duck slip; far=, high= metres

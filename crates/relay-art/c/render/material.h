@@ -12,7 +12,8 @@
 /// A picture on a surface, four bytes a pixel, wide * high of them: neither side is 0.
 typedef struct { size_t wide, high; const Rgba *px; } Picture;
 /// A picture as a material lays it: two rows of a transform on the file's UVs, v down. None where `of` is null.
-typedef struct { const Picture *of; float by[2][3]; } MatLaid;
+/// `hard`: its pixels as they are, squares where they are seen large.
+typedef struct { const Picture *of; float by[2][3]; bool hard; } MatLaid;
 MatLaid material_laid(const Picture *of, float scale);
 
 /// What the fine tiles add at a place (`share`: how much of it is of the tile asked for), and the number of the one that lies there.
@@ -75,6 +76,10 @@ typedef struct {
     Strips strips;
     bool layered;
     uint8_t burns;
+    // Of a look (look/guise.h): in how many steps light falls on it, 0 for as it falls; the line round what is drawn, which only the eye sees, and
+    // only from its front.
+    uint8_t bands;
+    bool ink;
 } Material;
 LIST(Material, Materials);
 

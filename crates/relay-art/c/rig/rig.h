@@ -147,6 +147,7 @@ typedef struct {
     V2s tossed;                     // seconds from and to in which it is not on its feet by intent
     Props props;
     Roamed roam;
+    float held;                     // so many whole frames each pose stands still, as in a film shot by hand (look("clay")); 0: it moves on in each
 } Clip;
 LIST(Clip, Clips);
 
@@ -225,6 +226,8 @@ struct Figure {
     Guests guest;                   // one for each of its first joints; none for a body of our own
     Aliases also;
     const char *gait;               // the way of going of its own that it has on four legs, a word of motion/four.c; NULL: none
+    bool backs;                     // some of its faces have a back of their own, a tenth of a millimetre behind them (look("lowpoly")): no engine draws the wrong one
+    bool blocks;                    // of stiff pieces that only meet (look("voxel")): its joints gape as a toy's do
 };
 
 // ---- rig.c

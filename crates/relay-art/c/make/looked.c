@@ -1,0 +1,114 @@
+// An asset given the look its recipe or its game has (c/look), once it is made and painted as it always is. Here the words of c/make and c/paint
+// become those of c/look, and back.
+#include "make/in.h"
+#include "look/guise.h"
+#include "make/figure.h"
+
+static const PicIs IS[GUISE_PICS] = {[GUISE_COLOR] = PIC_COLOR, [GUISE_NORMAL] = PIC_NORMAL, [GUISE_ORM] = PIC_ORM, [GUISE_GLOW] = PIC_GLOW};
+void make_guise_sheet(const Maps *x, GuiseSheet *to) {
+    *to = (GuiseSheet){.material = x->material, .size = x->size};
+    for (int k = 0; k < GUISE_PICS; k++) { const Bytes *b = sheet_pic(x, IS[k]); if (b) to->pic[k] = *b; }
+}
+/// A set of pictures in the place of `was`, with what was said of that one where there is one.
+static Maps map_of(Mem *m, const GuiseSheet *s, const Maps *was, Green green, OutTo out) {
+    Maps o = was ? *was : (Maps){.green = green, .out = out};
+    o.others = (MapsList){0};
+    o.files = (Pics){0};
+    o.material = s->material;
+    o.size = s->size;
+    o.said.size = s->size;
+    // Fine tiles are of what is real.
+    o.grained = false; o.metres = o.strength = 0.f;
+    if (!was) o.said.coverage = 1.f;
+    float mb = 0.f;
+    for (int k = 0; k < GUISE_PICS; k++) if (s->pic[k].n) { PUSH(m, o.files, ((Pic){SPOT(IS, k), s->pic[k]})); mb += (float)s->size * (float)s->size * 4.f / 3.f / 1048576.f; }
+    o.said.memory_mb = mb;
+    // What was said of how fine it is painted was of what is real; how light it is, is told anew.
+    o.said.notes = (Words){0};
+    guise_light(&s->pic[GUISE_COLOR], &o.said.mean, &o.said.dark, &o.said.light);
+    return o;
+}
+static Maps maps_of(Mem *m, const GuiseSheets *s, const Maps *was, Green green, OutTo out) {
+    Maps o = {0};
+    for (size_t i = 0; i < s->n; i++) {
+        const Maps one = map_of(m, &s->p[i], was ? sheet_of(was, s->p[i].material) : NULL, green, out);
+        if (i) PUSH(m, o.others, one); else o = one;
+    }
+    return o;
+}
+
+static void guised(Mem *m, const char *name, const Mesh *mesh, const Words *mats, const Maps *maps, const RStuffs *worn, Guised *g) {
+    *g = (Guised){.name = name, .mesh = *mesh};
+    for (size_t i = 0; i < mats->n; i++) PUSH(m, g->mats, mats->p[i]);
+    for (size_t i = 0; i < worn->n; i++) PUSH(m, g->worn, worn->p[i]);
+    if (maps && maps->material) for (size_t i = 0; i <= maps->others.n; i++) { GuiseSheet s; make_guise_sheet(i ? &maps->others.p[i - 1] : maps, &s); PUSH(m, g->sheets, s); }
+}
+static void back(Mem *m, const Guised *g, MakeLooked *out) {
+    out->mesh = g->mesh;
+    out->mats = (Words){0};
+    out->worn = (RStuffs){0};
+    for (size_t i = 0; i < g->mats.n; i++) PUSH(m, out->mats, g->mats.p[i]);
+    for (size_t i = 0; i < g->worn.n; i++) PUSH(m, out->worn, g->worn.p[i]);
+    // Finishing's marks say nothing where pictures say all; and an engine would show them.
+    Data d = {.kind = OF_RGBA8};
+    d.rgba = (Rgbas){0};
+    SIZED(m, d.rgba, out->mesh.corners.n);
+    memset(d.rgba.p, 255, d.rgba.n * sizeof *d.rgba.p);
+    if (!mesh_set(m, &out->mesh, "color", BY_CORNER, &d)) give_up("a colour for each corner that is not");
+}
+Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *maps, const RStuffs *worn, unsigned threads, MakeLooked *out) {
+    const GuiseHelp help = {&make_stuffs, guise_tint};
+    const GuiseIs is = guise_is(a->look);
+    Guised g, o;
+    *out = (MakeLooked){0};
+    guised(m, name, mesh, mats, maps, worn, &g);
+    const char *why = guise_onto(m, a->look, &g, 1.f, &help, threads, &o);
+    if (why) return make_say(m, "look(%.*s): %s", (int)a->look->kind.n, a->look->kind.p, why);
+    const RTexture *t = a->texture;
+    const Green green = t && t->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL;
+    out->painted = o.sheets.n > 0;
+    if (out->painted) out->maps = maps_of(m, &o.sheets, maps && maps->material ? maps : NULL, green, OUT_BOTH);
+    // Farther away: made anew where that is a form of its own, else thinned; and past the first without the line round it.
+    float share_[4]; bool again;
+    const size_t n = guise_shares(is, faces_of(&o.mesh), share_, &again);
+    size_t last = faces_of(&o.mesh);
+    for (size_t i = 0; i < n; i++) {
+        Guised far = o;
+        if (again) { if (guise_onto(m, a->look, &g, SPOT(share_, i), &help, threads, &far)) break; }
+        else {
+            const size_t many = (size_t)((float)faces_of(&o.mesh) * SPOT(share_, i));
+            Mesh less;
+            if (solid_fewer(m, &o.mesh, many > 4 ? many : 4, 0.f, &less)) break;
+            far.mesh = less;
+        }
+        if (last * 4 < faces_of(&far.mesh) * 5) continue;
+        last = faces_of(&far.mesh);
+        guise_dressed(m, a->look, &far);
+        if (!i) guise_inked(m, a->look, &far, threads);
+        MakeLooked one = {0};
+        back(m, &far, &one);
+        PUSH(m, out->far, ((MakeFar){one.mesh, one.mats, one.worn}));
+    }
+    out->bare = o.mesh;
+    guise_dressed(m, a->look, &o);
+    guise_inked(m, a->look, &o, threads);
+    back(m, &o, out);
+    return NULL;
+}
+/// The pictures of a figure in a look, for FigAsk.
+void make_guise_maps(void *of, Mem *m, const GuiseSheets *s, const FigMaps *was, bool godot, FigMaps *out) {
+    (void)of;
+    Maps had = {0};
+    for (size_t i = 0; i < was->n; i++) if (was->p[i].made) { if (!had.material) had = *was->p[i].made; else PUSH(m, had.others, *was->p[i].made); }
+    const Maps all = maps_of(m, s, had.material ? &had : NULL, godot ? GREEN_GODOT : GREEN_UNREAL, OUT_BOTH);
+    make_figure_maps(m, &all, out, 1);
+}
+/// A picture that repeats, in its game's look; as it was where the look has nothing to say of it.
+void make_guise_tile(Mem *m, const RTile *x, unsigned threads, Maps *io) {
+    if (!x->look) return;
+    GuiseSheet s;
+    make_guise_sheet(io, &s);
+    if (guise_tile(m, x->look, &s, x->metres, threads)) return;
+    const bool painted = guise_is(x->look) == GUISE_PAINTED || guise_is(x->look) == GUISE_TOON || guise_is(x->look) == GUISE_RETRO;
+    if (painted) *io = map_of(m, &s, io, io->green, io->out);
+}

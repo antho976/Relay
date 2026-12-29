@@ -18,7 +18,7 @@
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static const char RULES[] =
     "# a project\n[defaults]\nbudget = 20_000\ncollision = \"required\"\nmax_materials = 0x10\ntexel = 2.5e1\nclosed = true\n[[class]]\nname = \"prop\"\nmatch = [\"SM_*\", 'SM_\\x',\n  \"\"\"SM\n_\"\"\"]\npivot = \"base\"\n"
-    "size_max = [1, 1.5, +3]\n[[class]]\nname = \"far\"\nmatch = []\nclose = false\n[room]\nmin = [0, 0, 0]\nmax = [3, 3, 3]\n[layout]\ngap = 0.1\nembed = [\"SM_W\\u00e4nde\"]\n";
+    "size_max = [1, 1.5, +3]\n[[class]]\nname = \"far\"\nmatch = []\nclose = false\n[room]\nmin = [0, 0, 0]\nmax = [3, 3, 3]\n[layout]\ngap = 0.1\nembed = [\"SM_W\\u00e4nde\"]\n[look]\nkind = \"toon\"\nink = 0.01\npalette = [\"#102030\", '#ffeedd']\nsteps = 4\n";
 static void rules(int many) {
     uint32_t s = 11;
     size_t good = 0;
@@ -46,6 +46,10 @@ static void rules(int many) {
         const char *why = check_config(&m, (Text){(const char *)own.p, n}, &c);
         if (why && !*why) SAY("refused without a reason\n");
         if (!i && why) SAY("%s\n", why);
+        // The game's look is one call, whatever stands in it: nothing gets out of its quotes.
+        static const char LOOK[] = "look(ink=0.01, kind=\"toon\", palette=[\"#102030\", \"#ffeedd\"], steps=4)";
+        if (!i && (!c.look || strcmp(c.look, LOOK))) SAY("[look] is %s and not %s\n", c.look ? c.look : "none", LOOK);
+        if (!why && c.look && (strncmp(c.look, "look(", 5) || c.look[strlen(c.look) - 1] != ')' || strchr(c.look, '\n'))) SAY("[look] is `%s`\n", c.look);
         good += !why;
         if (!why) jot_text(&m, check_rules_tree(&m, check_rules(&c, "SM_Crate")), false);
         mem_close(&m);

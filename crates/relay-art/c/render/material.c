@@ -5,7 +5,7 @@ float material_to_linear(float c) { return c <= .04045f ? c / 12.92f : powf((c +
 float material_to_srgb(float c) { return c <= .0031308f ? c * 12.92f : 1.055f * powf(c, 1.f / 2.4f) - .055f; }
 void material_linear(Linear *out) { for (int i = 0; i < 256; i++) out->t[i] = material_to_linear((float)i / 255.f); }
 
-MatLaid material_laid(const Picture *of, float scale) { return (MatLaid){of, {{scale, 0.f, 0.f}, {0.f, scale, 0.f}}}; }
+MatLaid material_laid(const Picture *of, float scale) { return (MatLaid){of, {{scale, 0.f, 0.f}, {0.f, scale, 0.f}}, false}; }
 
 /// Two neighbours on a side of `n` pixels that goes round, and how far between them.
 typedef struct { size_t a, b; float f; } Between;
@@ -29,6 +29,13 @@ static inline void look(const Picture *p, float u, float v, const Linear *l, flo
 }
 static inline void laid_at(const MatLaid *a, V2 uv, const Linear *l, float out[4]) {
     float u = uv.c[0], v = 1.f - uv.c[1];
+    if (a->hard) {
+        const float x = a->by[0][0] * u + a->by[0][1] * v + a->by[0][2], y = a->by[1][0] * u + a->by[1][1] * v + a->by[1][2];
+        const size_t i = place((double)(over_floor(x) * (float)a->of->wide)), j = place((double)(over_floor(y) * (float)a->of->high));
+        const uint8_t *q = a->of->px[(j < a->of->high ? j : a->of->high - 1) * a->of->wide + (i < a->of->wide ? i : a->of->wide - 1)].c;
+        for (int k = 0; k < 4; k++) out[k] = l && k < 3 ? l->t[q[k]] : (float)q[k] / 255.f;
+        return;
+    }
     look(a->of, a->by[0][0] * u + a->by[0][1] * v + a->by[0][2], 1.f - (a->by[1][0] * u + a->by[1][1] * v + a->by[1][2]), l, out);
 }
 

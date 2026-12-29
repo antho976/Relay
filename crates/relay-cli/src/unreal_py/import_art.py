@@ -501,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1", "Ink": "1", "Toon": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -739,6 +739,13 @@ def special_ways(m, way, new, number, link, product, face, orm, uv, normal):
         m.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
         m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         return face
+    if way == "Ink":
+        # The line round a drawn thing is a shell turned inside out: only its far side is seen, and no light falls on it.
+        m.set_editor_property("shading_model", M.MSM_UNLIT)
+        edit.connect_material_property(face, "", P.MP_EMISSIVE_COLOR)
+    elif way == "Toon":
+        # Nothing on it shines. That is its mark too: light is laid in steps on the whole picture (`light_in_steps`), where nothing shines.
+        edit.connect_material_property(number("Specular", 0.0, 1700), "", P.MP_SPECULAR)
     if way in ("Sheer", "Glass"):
         # Translucent and lit at each pixel. A dithered mask would need many frames to settle: speckles in a still.
         m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
@@ -912,6 +919,66 @@ SHINES = {"roughness0": 0.75, "roughness1": 1.1, "lobe_mix": 0.5}
 THEIRS = {"roughness0": 0.75, "roughness1": 1.3, "lobe_mix": 0.85}
 
 
+STEPS = """float3 Weigh = float3(0.2126, 0.7152, 0.0722);
+if (Shine > 0.004) return Seen;
+float Own = max(dot(Base, Weigh), 0.02), Falls = dot(Seen, Weigh) / Own;
+// So much light falls on it as shows what is white as white, or less: in so many tones, with a clean edge between two.
+float T = saturate(Falls / Full) * Steps - 0.5, K = floor(T), Over = smoothstep(0.45, 0.55, T - K);
+float To = lerp(Dark, 1, saturate((K + Over) / max(Steps - 1, 1))) * Full;
+return Seen * To / max(Falls, 0.0001);"""
+
+
+def light_in_steps(steps):
+    """Light in steps is of all lamps and shadows together, which a surface does not know: a material for the whole picture, for a Post
+    Process Volume. Made once; whoever changes it keeps it."""
+    path = PARENT + "_Steps"
+    if asset_exists(path):
+        return
+    folder, name = path.rsplit("/", 1)
+    m = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    m.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_DOF)
+    pins = []
+    T = unreal.SceneTextureId
+    for n, (called, shown) in enumerate((("Seen", T.PPI_POST_PROCESS_INPUT0), ("Base", T.PPI_BASE_COLOR), ("Shine", T.PPI_SPECULAR))):
+        e = edit.create_material_expression(m, unreal.MaterialExpressionSceneTexture, -900, 300 * n)
+        e.set_editor_property("scene_texture_id", shown)
+        cut = edit.create_material_expression(m, unreal.MaterialExpressionComponentMask, -650, 300 * n)
+        for key, value in (("r", True), ("g", called != "Shine"), ("b", called != "Shine"), ("a", False)):
+            cut.set_editor_property(key, value)
+        edit.connect_material_expressions(e, "Color", cut, "")
+        pins.append((called, cut))
+    for n, (called, value) in enumerate((("Steps", float(steps)), ("Full", 1.0), ("Dark", 0.3))):
+        e = edit.create_material_expression(m, unreal.MaterialExpressionScalarParameter, -650, 900 + 150 * n)
+        e.set_editor_property("parameter_name", called)
+        e.set_editor_property("default_value", value)
+        pins.append((called, e))
+    names = []
+    for called, _ in pins:
+        names.append(unreal.CustomInput())
+        names[-1].set_editor_property("input_name", called)
+    node = edit.create_material_expression(m, unreal.MaterialExpressionCustom, -350, 0)
+    for key, value in (("code", STEPS), ("inputs", names), ("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3), ("description", "Light in steps")):
+        node.set_editor_property(key, value)
+    for called, e in pins:
+        if not edit.connect_material_expressions(e, "", node, called):
+            say("wrong", "%s: nothing goes into its pin %s in this engine" % (name, called))
+    edit.connect_material_property(node, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    bad = edit.recompile_material(m)
+    if bad:
+        say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:300]))
+    touch(m)
+    say("new", name)
+    say("notes", "%s lays light in steps on what was made in a drawn look: put it into a Post Process Volume with no bounds, under Rendering Features > Post Process Materials. `Full` is how much light is the brightest step" % name)
+
+
+def squares(asset):
+    """Each pixel of it a square, as an old console drew it."""
+    if asset.get_editor_property("filter") != unreal.TextureFilter.TF_NEAREST:
+        asset.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+        touch(asset)
+
+
 def profile_for(mi, special):
     """How far light wanders under a skin, wax or marble is an asset of its own: SSP_ beside the instance."""
     path = "%s/SSP_%s" % (package(mi).rsplit("/", 1)[0], short(package(mi))[3:])
@@ -983,7 +1050,7 @@ def looks(material, folder):
     if bare and "glow" in pictures:
         values["Emissive"] = [1.0, 1.0, 1.0, 1.0]
     for name, value in (material.get("special") or {}).items():
-        if name not in ("kind", "scatter_cm", "under", "maps"):
+        if name not in ("kind", "scatter_cm", "under", "maps", "Steps"):
             values[name] = value + [1.0] * (4 - len(value)) if isinstance(value, list) else value
     if (material.get("special") or {}).get("kind") in DECALS:
         del values["UseOcclusionMap"]
@@ -1030,7 +1097,7 @@ def instance(material, folder, body, path=None):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
-            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Shoal": "moved by its own material", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Far": "of M_Art_Far, which turns its pictures to the eye", "Turn": "of M_Art_Turn, which turns its pictures to the eye", "Coat": "of a clear coat", "Cloth": "of cloth", "Decal": "a decal", "DecalGlow": "a decal that glows"}[material["special"]["kind"]], short(package(parent))))
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Shoal": "moved by its own material", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Far": "of M_Art_Far, which turns its pictures to the eye", "Turn": "of M_Art_Turn, which turns its pictures to the eye", "Coat": "of a clear coat", "Cloth": "of cloth", "Decal": "a decal", "DecalGlow": "a decal that glows", "Ink": "unlit", "Toon": "without a shine"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     # So with a picture that was gone while it was loaded: it shows the engine's own white, also once the picture is back.
@@ -1076,6 +1143,8 @@ def instance(material, folder, body, path=None):
                        ("override_opacity_mask_clip_value", material["alpha"] == "MASK" and (material.get("special") or {}).get("kind") not in ("Hair", "Fur")), ("opacity_mask_clip_value", material["cutoff"])):
         over.set_editor_property(key, value)
     mi.set_editor_property("base_property_overrides", over)
+    if (material.get("special") or {}).get("kind") == "Toon":
+        light_in_steps(material["special"]["Steps"])
     if named is None and (material.get("special") or {}).get("kind") == "Skin":
         profile_for(mi, material["special"])
     edit.update_material_instance(mi)
@@ -1354,10 +1423,13 @@ def model(facts, had):
         say("gone_from_file", "%s is not in %s any more. It stays: ue_assets refs says who uses it" % (short(p), os.path.basename(file)))
 
     fresh_names = set(asset.get_name() for asset in made)
+    square = set(name for m in facts["materials"] if m.get("crisp") for name in m["pictures"].values() if name)
     for picture in facts["pictures"]:
         at = next((p for p in list(had) + ["%s/%s" % (folder, picture["name"])] if short(p) == picture["name"] and asset_exists(p)), None)
         if at:
             texture_as(load(at), picture["role"], picture["name"] in fresh_names)
+            if picture["name"] in square and picture["name"] in fresh_names:
+                squares(load(at))
             if picture.get("holes"):
                 holes_kept(load(at), picture["holes"])
     mesh = unreal.load_asset(path) if asset_exists(path) else None

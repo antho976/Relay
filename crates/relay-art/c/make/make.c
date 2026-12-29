@@ -90,6 +90,7 @@ static bool tiles(MakeTool *t, Mem *m, Mem *own, const RRecipe *r, const MakeAsk
         Maps maps;
         if (!make_tile(t, m, own, x, name, 0, &maps))       // of `m`: what is written beside is often the picture as it is
             return told(m, wrong, x->span, "it was stopped");
+        make_guise_tile(m, x, t->threads, &maps);
         SheetFiles l = sheet_beside(m, &maps, false, grain_file, t->threads);
         for (size_t k = 0; k < l.n; k++) if (!make_put(m, out, &(MakeFile){make_say(m, "%s_%s", name, l.p[k].end), l.p[k].b}, wrong)) return false;
     }

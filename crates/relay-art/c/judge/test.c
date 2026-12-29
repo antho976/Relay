@@ -3,6 +3,7 @@
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
 //   test wheel        what turns by as much as its shape repeats has met its beginning; what has no spine need not breathe
 //   test belt         the links of a track, a few on with every loop: no loop that does not meet; one of them lost is
+//   test film <n>     n clips whose every pose stands still for two frames: what is said of them is what is said of the film
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 //   test kept <n>     what was found of a body and its clips is written down and read again: the same as looked at anew, and so with anything of
 //                     the body or of one clip changed after it was written;
@@ -15,6 +16,7 @@
 // run: kept 2
 // run: wheel
 // run: belt
+// run: film 40
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -394,9 +396,40 @@ static int belt(void) {
     printf("a belt meets, a torn one does not\n");
     return 0;
 }
+/// A clip and the same with each pose twice, at twice the frames a second: `Clip.held`. Of a foot alone less is asked.
+static int film(uint32_t n) {
+    size_t said = 0;
+    for (uint32_t seed = 0; seed < n; seed++) {
+        Mem m;
+        mem_open(&m);
+        Trial own = {.s = mixed(seed, 23), .m = &m, .sum = 1u}, *t = &own;
+        const NearAsk near = {NULL, near_any};
+        const Figure f = trial_dressed(t);
+        const Clip c = trial_moved(t, &f, 4 + any(t, 20));
+        Clip h = c;
+        h.frames = (Poses){0};
+        h.morphs = (FloatsList){0};
+        for (size_t i = 0; i < c.frames.n; i++) for (int k = 0; k < (i + 1 < c.frames.n ? 2 : 1); k++) { PUSH(&m, h.frames, c.frames.p[i]); if (i < c.morphs.n) PUSH(&m, h.morphs, c.morphs.p[i]); }
+        h.fps = c.fps * 2.f;
+        h.held = 2.f;
+        const JudgeMotion a = judge_clip(&m, &f, &c, near, 2), b = judge_clip(&m, &f, &h, near, 2);
+        size_t j = 0;
+        for (size_t i = 0; i < a.findings.n; i++) {
+            const RigFinding *x = &a.findings.p[i];
+            const bool same = j < b.findings.n && !strcmp(x->check, b.findings.p[j].check) && !strcmp(x->message, b.findings.p[j].message);
+            if (same) { j++; said++; }
+            else if (strcmp(x->check, "slide")) { printf("clip %u: of its film nothing is said of: %s, %s\n", seed, x->check, x->message); return 1; }
+        }
+        if (j != b.findings.n) { printf("clip %u: of its film alone it is said: %s\n", seed, b.findings.p[j].message); return 1; }
+        mem_close(&m);
+    }
+    printf("%zu findings, the same of a film\n", said);
+    return said ? 0 : 1;
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "wheel")) return wheels();
     if (argc > 1 && !strcmp(argv[1], "belt")) return belt();
+    if (argc == 3 && !strcmp(argv[1], "film")) return film((uint32_t)atoi(argv[2]));
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
     if (argc > 1 && !strcmp(argv[1], "kept")) return kept(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);

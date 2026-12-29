@@ -140,7 +140,7 @@ class Texture2DArray(Asset):
 class Material(Asset):
     def __init__(self):
         Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False,
-                       material_domain="MD_SURFACE", blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, dither_opacity_mask=False, opacity_mask_clip_value=0.3333, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None, tangent_space_normal=True, is_sky=False, max_world_position_offset_displacement=0.0)
+                       material_domain="MD_SURFACE", blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, dither_opacity_mask=False, opacity_mask_clip_value=0.3333, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None, tangent_space_normal=True, is_sky=False, max_world_position_offset_displacement=0.0, material_domain="MD_SURFACE", blendable_location="BL_SCENE_COLOR_AFTER_TONEMAPPING")
         self.pins, self.nodes, self.use_material_attributes = {}, [], False
 
 
@@ -674,10 +674,10 @@ fake.__dict__.update(
     EditorLoadingAndSavingUtils=Obj(get_dirty_map_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["dirty"]], get_dirty_content_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["unsaved"]]),
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
-    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
+    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR", "MSM_UNLIT"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
     MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT1", "CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
     TextureMipValueMode=names("TMVM_NONE", "TMVM_MIP_BIAS"), MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
-    TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
+    TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR", "TF_NEAREST"), MaterialDomain=names("MD_SURFACE", "MD_POST_PROCESS"), BlendableLocation=names("BL_SCENE_COLOR_AFTER_TONEMAPPING", "BL_SCENE_COLOR_AFTER_DOF"), SceneTextureId=names("PPI_POST_PROCESS_INPUT0", "PPI_BASE_COLOR", "PPI_SPECULAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
     AnimPoseExtensions=Obj(get_anim_pose_at_time=lambda clip, t, options: Pose(clip, t), get_bone_names=lambda pose: list(pose.local), get_bone_pose=lambda pose, bone, space: moved(pose.local[bone])),
     MaterialEditingLibrary=Obj(
@@ -693,7 +693,7 @@ fake.__dict__.update(
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLocalPosition=(), MaterialExpressionNoise=("scale", "levels", "output_min", "output_max", "turbulence", "quality"), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
-            MaterialExpressionShadowReplace=(),
+            MaterialExpressionShadowReplace=(), MaterialExpressionSceneTexture=("scene_texture_id",),
             MaterialExpressionClamp=("min_default", "max_default")),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
     AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
@@ -891,6 +891,20 @@ for version in (8, 9):
     older = run("lamp")
     check(older["ok"] and older["renewed"] == ["M_Art_Glass"] and drawn("Glass")[0] == "3" and world[pane.path] is pane and ours("Glass").parent is pane and "MP_REFRACTION" in pane.pins and saved == [pane.path], older)
     check((dict(veil.pins), len(veil.nodes)) == was and len(world["/Game/Relay/M_Art_Leaf"].nodes) == leaf_was and sum("is of an older make" in note for note in older["notes"]) == 2, older)
+    # What has a drawn look: a line that no light falls on, a surface without a shine, and light in steps as one material for the whole
+    # picture, which whoever changes it keeps; and hard pixels where they are meant.
+    toy = run("toy")
+    line, flat = world["/Game/Toy/MI_Ink"].parent, world["/Game/Toy/MI_Toy"].parent
+    check(toy["ok"] and "wrong" not in toy and (short(line.path), line.shading_model, "MP_EMISSIVE_COLOR" in line.pins) == ("M_Art_Ink", "MSM_UNLIT", True), toy)
+    check(short(flat.path) == "M_Art_Toon" and flat.shading_model == "MSM_DEFAULT_LIT" and flat.pins["MP_SPECULAR"][0].default_value == 0.0, [flat.path, flat.pins])
+    steps = world["/Game/Relay/M_Art_Steps"]
+    laid = steps.pins["MP_EMISSIVE_COLOR"][0]
+    check((steps.material_domain, steps.blendable_location, sorted(laid.fed)) == ("MD_POST_PROCESS", "BL_SCENE_COLOR_AFTER_DOF", ["Base", "Dark", "Full", "Seen", "Shine", "Steps"]) and laid.fed["Steps"].default_value == 3.0, laid.__dict__)
+    check([i.input_name for i in laid.inputs] == ["Seen", "Base", "Shine", "Steps", "Full", "Dark"] and any("M_Art_Steps" in n for n in toy["notes"]), toy)
+    check([world[k].filter for k in world if k.startswith("/Game/Toy/T_")] == ["TF_NEAREST"] * 3, "an old console's pixels are squares: %s" % [k for k in world if "Toy" in k])
+    laid.fed["Steps"].default_value = 5.0
+    again = run("toy")
+    check(again["ok"] and "new" not in again and saved == [] and world["/Game/Relay/M_Art_Steps"] is steps and laid.fed["Steps"].default_value == 5.0, again)
     # The last millimetre. Without relay-art it says so and all else comes in; with it the tiles come once a project, the
     # parent is drawn anew with them behind a switch, and the thing that has the picture turns it on.
     with_tiles = json.load(open(os.path.join(STEPS, "chest", "plan.json")))["grain"]

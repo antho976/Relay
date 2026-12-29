@@ -1,6 +1,7 @@
 // src/star_beast.rs in C: an animal or a monster asked for in a call.
 #include "call/flesh.h"
 #include "bird/bird.h"
+#include "call/figure.h"
 #include "beast/beast.h"
 
 const char *const call_BEAST[18] = {"kind", "height", "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "fur", "hair", "horns", "wings", "tris", "seed"};
@@ -37,6 +38,7 @@ void call_beast(Bound *b, RBeastRecipe *out) {
         if (!among(v, of->least, of->most)) star_fail(s, "beast() `%s` is from %g to %g, not %g (%s)", of->name, of->least, of->most, v, !strcmp(of->name, "age") ? "0 is a young one, .4 the usual, 1 an old one" : of->most <= 1. ? "0.5 is the usual" : "1 is the kind's usual");
         *slider(&r, of->name) = v;
     }
+    call_guise_beast(b, &r);
     r.height = real(b, "height", r.height);
     if (!BAD && !among(r.height, 0.02, 30.)) star_fail(s, "beast() `height` is at the withers, in metres, from .02 to 30: %g is not", r.height);
     double tris = real(b, "tris", (double)r.tris);
@@ -44,7 +46,7 @@ void call_beast(Bound *b, RBeastRecipe *out) {
     r.tris = (uint32_t)within(tris, 0., 300000.);
     if (r.tris < 6000) star_fail(s, "beast() `tris` is 6000 at least: a mouth, two eyes and four feet need them. For fewer, done(lods=[.3]) thins the whole");
     r.seed = count(b, "seed", 1, 0);
-    Text hair = text(b, "hair", "strands");
+    Text hair = text(b, "hair", call_guise_locks(s) ? "solid" : "strands");
     if (BAD) return;
     r.solid = recipe_is(hair, "solid");
     if (!r.solid && !recipe_is(hair, "strands")) star_fail(s, "beast() `hair` is \"strands\", grown as it is painted, or \"solid\", locks of mesh as a drawn game has, not %q", hair);

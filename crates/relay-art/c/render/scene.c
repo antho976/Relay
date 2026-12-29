@@ -400,7 +400,8 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
     }
     s.lights = light_all(m, list, sorted, world, begin, of);
     for (size_t i = 0; i < s.faces.n; i++) s.asks |= !s.faces.p[i].seen;
-    for (size_t i = 0; i < s.mats.n; i++) s.asks |= s.mats.p[i].holes != HOLES_NONE || s.mats.p[i].glass > 0.f;
+    for (size_t i = 0; i < s.mats.n; i++) s.asks |= s.mats.p[i].holes != HOLES_NONE || s.mats.p[i].glass > 0.f || s.mats.p[i].ink;
+    for (size_t i = 0; i < s.mats.n; i++) if (s.mats.p[i].bands > s.bands) s.bands = s.mats.p[i].bands;
     s.tree = bvh_wide_over(m, (Tri3s){s.tris.p, first, first}, threads);
     return s;
 }

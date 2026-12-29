@@ -1,0 +1,25 @@
+look("lowpoly") at the top of a recipe, before its first Asset: another look than real for all it makes, props, buildings, trees, people and beasts.
+Recipes are written as always (real shapes, real stuffs); the look makes them over, with bones, faces, clips, collision and LODs.
+For a whole game say it once, in art.toml, and leave it out of the recipes: one look, kept by all. A recipe's own look() wins; look("real") is none.
+  [look]
+  kind = "toon"
+  palette = "autumn"
+Kinds:
+  lowpoly  few flat faces, one colour each. A crate 600 triangles, a person 7,500, a house 22,000
+  painted  the same shapes; light, shade and brush strokes painted into the colours, no shine
+  toon     a line of ink round everything, few flat colours, light in steps, leaves as round clumps
+  clay     kneaded: soft lumps, a thumb's marks; clips on twos, as filmed by hand
+  paper    folded card, pale at its folds
+  voxel    cubes, people in stiff blocks at the joints
+  retro    an old console: few faces, small pictures with hard pixels in 15-bit colour, clips at 15 a second
+Options, all of them optional: palette= "meadow" "autumn" "candy" "dusk" "desert" "frost" "gameboy" "noir" or your own ["#2e3b34", "#f6efd2", ..] (2 to 64): every
+  colour goes to the nearest of it. detail=1 times the usual faces (.1 to 20). chunky= 0 to 1: how much larger heads, hands and eyes are than life.
+  ink=.007 metres, how wide the line is, steps=3 (toon). cell=.05 metres, how large a cube (voxel, bodies half that) or a lump (clay) is. size= pixels of its pictures.
+  fps= clips stand still in between (0: smooth). leave=["SM_Hero"]: what stays real. seed=
+lowpoly and voxel things all wear one small picture of colours, M_Palette: one material, one draw call for a street of them.
+Good to know: say clear colours in tex.like(color=..), a look has no fine grain to carry a dull one; hair is solid locks by itself; large plain shapes read better than small parts;
+f.human(head=1.3) or beast(head=1.3) goes over what the look would do. Terrain, covers and tiles are painted over too in painted, toon and retro.
+In Godot all of it is in the materials. In Unreal light in steps is M_Art_Steps, made by the import: put it into a Post Process Volume.
+look("toon", palette="autumn", ink=.01, steps=2)
+look("voxel", cell=.1, leave=["SM_Moon"])
+look("retro", size=64, fps=12, detail=.7, chunky=.5)

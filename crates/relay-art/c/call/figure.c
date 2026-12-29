@@ -130,7 +130,7 @@ METHOD(do_skeleton, "skeleton", SKELETON, 1,
     })
 static bool begun(const RFigureRecipe *f) { return f->base || f->bones.n || f->lumps.n; }
 METHOD(do_human, "human", call_HUMAN, 0,
-    RHumanRecipe h = {0}; call_human(&b, &h); h.without = call_without(&b);
+    RHumanRecipe h = {0}; call_human(&b, &h); call_guise_human(&b, &h); h.without = call_without(&b);
     for (size_t i = 0; i < h.without.n; i++) if (recipe_is(h.without.p[i], "face")) {
         static const char *const PLAIN[] = {"human", "child", "elf"};
         bool is = false; for (size_t k = 0; k < COUNT(PLAIN); k++) is |= recipe_is(h.kind, PLAIN[k]);
@@ -143,7 +143,7 @@ METHOD(do_human, "human", call_HUMAN, 0,
     if (begun(f)) STOP("human() comes first: it makes the skeleton and the skin, and %t already has some", f->name);
     call_human_bones(s, &h, at, &f->bones);
     // Brows and lashes are single hairs, but on a toon.
-    h.bare_brow = h.bare_lid = !recipe_is(h.kind, "toon") && !h.arms_alone;
+    h.bare_brow = h.bare_lid = !recipe_is(h.kind, "toon") && !h.arms_alone && !call_guise_locks(s);
     if (h.arms_alone) h.brows = false;
     // Where it looks from.
     if (h.arms_alone) { const double k = h.height / 1.75; ADD(f->bones, (RBoneRecipe){.name = T("camera"), .at = {.is = SPOT_ON, .on = SAY("head+0,%.*s,%.*s", TX(forge_real(store(s)->m, -.085 * k)), TX(forge_real(store(s)->m, .117 * k)))}, .parent = {true, T("head")}, .socket = true, .span = at}); }
@@ -498,7 +498,7 @@ CALL(do_hair) {
     if (!f) return WRONG_;
     RHumanRecipe *h = f->human; size_t n = 0; RGroomRecipes grown = {0};
     if (!h && !f->base) STOP("hair() grows on a human() body or a base() with a person's bones; on another, groom() with lines=, or add() a solid");
-    bool toon = h && recipe_is(h->kind, "toon"), solid = flag(&b, "solid", toon), brows = false, lashes = false, plain = solid || toon;
+    bool toon = h && recipe_is(h->kind, "toon"), solid = flag(&b, "solid", toon || call_guise_locks(s)), brows = false, lashes = false, plain = solid || toon;
     if (BAD) return WRONG_;
     if (!h && solid) STOP("hair(solid=True) is of human()'s own head: on a base() hair grows in strands and cards, or add() a solid");
     for (size_t i = 0; i < f->grooms.n; i++) if (!f->grooms.p[i].hair) f->grooms.p[n++] = f->grooms.p[i];

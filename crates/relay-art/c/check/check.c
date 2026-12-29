@@ -444,6 +444,8 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
 #define F(...) jot_fmt(m, __VA_ARGS__)
 #define WHERE_NONE SIZE_MAX
     // What lies out of doors is as large as it is, and Nanite draws it; a tree is as many leaves as it has, and is given coarser ones to be far away.
+    // What has another look than real is judged by its form alone: how fine it is painted, tiled and carved is the look's own.
+    const bool looked = recipe && recipe->look && !recipe_is(recipe->look->kind, "real");
     bool scenic = recipe && recipe->scenic, grown_all = recipe && recipe->parts.n, whole_all = grown_all;
     for (size_t i = 0; recipe && i < recipe->parts.n; i++) { grown_all = grown_all && recipe_grown(&recipe->parts.p[i].shape); whole_all = whole_all && whole_thing(&recipe->parts.p[i].shape, false); }
     uint64_t budget = rules->budget, least_ = scenic ? OUTDOORS : grown_all ? GROWN : 0;
@@ -489,7 +491,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
                 runs |= recipe_is(p->mat, mat) && (recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || recipe_paved(&p->shape) || whole_thing(&p->shape, true) || recipe_shines(&p->shape));
             }
             float density = (float)sqrt(ua.p[s] / wa.p[s]);
-            if (!runs && (density > rules->texel * 2.f || density < rules->texel / 2.f))
+            if (!runs && !looked && (density > rules->texel * 2.f || density < rules->texel / 2.f))
                 tell(&t, "texel", false, F("%s has %s UV metres per metre, the class wants about %s", mat ? mat : "?", jot_fix(m, (double)density, 2), jot_f32(m, rules->texel)), "set uvscale on its parts", WHERE_NONE);
         }
     } else tell(&t, "uv", true, "no UVs", "build it from a recipe, or unwrap it", WHERE_NONE);
@@ -518,11 +520,20 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         if (r->flipped) back = edges_at(m, of, &e, EDGE_FLIPPED);
     }
     if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", r->flipped, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
-    if (r->inside_out) {
+    // The line round what is drawn faces inward, as it is meant to: of the rest it is asked.
+    size_t turned = r->inside_out;
+    Mesh inked = *of;
+    if (turned && looked && slots) {
+        Flags own = {0};
+        for (size_t f = 0; f < faces; f++) { const uint32_t s = AT(slots->u32, f); PUSH(m, own, s >= b->mats.n || strcmp(b->mats.p[s], "M_Ink") != 0); }
+        inked = mesh_keep(m, of, own);
+        turned = mesh_report(&inked, threads).inside_out;
+    }
+    if (turned) {
         size_t face;
         bool hidden;
-        V3 at = inward(of, &face, &hidden);
-        tell(&t, "inside_out", true, F("%zu closed pieces face inward, the first at %s%s", r->inside_out, rounded(m, at), hidden ? ", a hollow shut in a solid" : ""),
+        V3 at = inward(&inked, &face, &hidden);
+        tell(&t, "inside_out", true, F("%zu closed pieces face inward, the first at %s%s", turned, rounded(m, at), hidden ? ", a hollow shut in a solid" : ""),
             hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over (inside=False on a lathe)", face);
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
@@ -581,10 +592,10 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         }
     }
     // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
-    bool ready = recipe && recipe->itself, itself = ready || !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = rules->has_close ? rules->close : !scenic && (sculpted || b->painted);
+    bool ready = recipe && recipe->itself, itself = ready || !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = !looked && (rules->has_close ? rules->close : !scenic && (sculpted || b->painted));
     for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
-    if (recipe && !(rules->has_close && !rules->close)) {
+    if (recipe && !looked && !(rules->has_close && !rules->close)) {
         Flags own = {0}, clay = {0};
         for (size_t i = 0; i < recipe->parts.n; i++) { const RShape *s = &recipe->parts.p[i].shape; PUSH(m, own, own_sides(s) || turned_well(s)); PUSH(m, clay, is_clay(s)); }
         BuiltLooks l = unfinished(m, of, sculpted, &own, &clay, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
@@ -599,7 +610,10 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     }
     for (size_t i = 0; i < b->notes.n; i++) tell(&t, "collision", false, b->notes.p[i], "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
     for (size_t i = 0; i < b->came.n; i++) tell(&t, "file", false, b->came.p[i], !strncmp(b->came.p[i], "done(", 5) ? ".fewer(tris=) thins one solid, or leave tris= out" : r->closed ? "mended: every edge has its two faces now" : "what could be mended is; the rest is to be closed where the file is made", WHERE_NONE);
-    if (b->painted) { CheckFindings f = check_maps(m, &b->maps, rules, recipe && recipe->stand, &b->stuffs); check_drawn(m, &f, of, &b->mats, &b->maps); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
+    // A look has as few pixels as it wants.
+    CheckRules few = *rules;
+    if (looked) { few.texels[0] = 0.f; few.texels[1] = HUGE_VALF; }
+    if (b->painted) { CheckFindings f = check_maps(m, &b->maps, &few, recipe && recipe->stand, &b->stuffs); check_drawn(m, &f, of, &b->mats, &b->maps); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
     bool ok = true;
     for (size_t i = 0; i < t.out.n; i++) ok = ok && !t.out.p[i].error;
     check_sort(&t.out);

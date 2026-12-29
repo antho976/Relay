@@ -120,6 +120,7 @@ static bool hits(void *of, const CrowdMet *m) {
     const Face *f = &AT(w->s->faces, m->tri);
     if (w->camera && !f->seen) return false;
     const Material *a = &AT(w->s->mats, f->mat);
+    if (a->ink) return w->camera && slant(w->s, m, w->d, w->when) < 0.f;
     if (a->holes == HOLES_NONE) return true;
     bool hair = is_hair(a);
     if (hair && w->past) return false;
@@ -144,7 +145,7 @@ static bool lets_by(void *of, const CrowdMet *m) {
     Open *w = of;
     const Face *f = &AT(w->s->faces, m->tri);
     const Material *a = &AT(w->s->mats, f->mat);
-    if (w->past && is_hair(a)) return true;
+    if ((w->past && is_hair(a)) || a->ink) return true;
     V3 lets = NOUGHT;
     if (a->glass > 0.f && !w->caustics) {
         w->glass |= !material_pane(a);
