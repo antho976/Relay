@@ -305,6 +305,14 @@ static void warned(Star *s) {
             ADD(recipe(s)->warnings, (RWarning){a->texture->span, recipe_words(call_say(s, "texture() paints %s, but %.*s has no such material", quoted(s, n), (int)a->name.n, a->name.p)), recipe_words(near ? call_say(s, "use %s", quoted(s, recipe_words(near))) : call_say(s, "its materials are %s", list))});
         }
     }
+    // A mesh of another recipe may be put into the level by its name; one that is nearly one of these was meant to be it.
+    RTexts here_ = {0};
+    for (size_t i = 0; i < recipe(s)->assets.n; i++) ADD(here_, recipe(s)->assets.p[i].name);
+    for (size_t i = 0; i < recipe(s)->placed.n; i++) {
+        const RPlaced *p = &recipe(s)->placed.p[i];
+        const char *near = in_texts(&here_, p->mesh) ? NULL : nearest(s, p->mesh, &here_);
+        if (near) ADD(recipe(s)->warnings, (RWarning){p->span, recipe_words(call_say(s, "put() places %s, which this recipe does not make", quoted(s, p->mesh))), recipe_words(call_say(s, "use %s, or leave it if another recipe makes it", quoted(s, recipe_words(near))))});
+    }
 }
 
 // ---- a place
@@ -379,6 +387,7 @@ static bool drives(const RRecipe *r) {
 }
 bool call_settled(Star *s, CallWrong *wrong) {
     RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
+    if (!call_bones_there(s, wrong)) return false;
     asked(s);
     if (r->place && !help(s)->grow) { call_later(s, "place::near"); return true; }
     if (r->place) help(s)->grow(s);

@@ -145,7 +145,7 @@ DO(do_go, "go", 1, "to", "seconds", "hold", "knee", "knees", "hands", "on", "bac
     Text w = text(&b, "to", ""); uint32_t knees = count(&b, "knees", 2, 1); size_t i = 0; RGo o = {0};
     if (BAD) return WRONG_;
     while (i < COUNT(ALL) && !recipe_is(w, ALL[i])) i++;
-    if (i == COUNT(ALL)) { const char *near = star_nearest(s, w, ALL, COUNT(ALL)); STOP("go() is to %t, not %q%s", call_listed(s, ALL, COUNT(ALL)), w, near ? call_say(s, "; did you mean %s?", near) : ""); }
+    if (i == COUNT(ALL)) { const char *near = star_nearest(s, w, ALL, COUNT(ALL)); STOP("go() is to %t, not %q%s", call_listed(s, ALL, COUNT(ALL)), w, near ? call_say(s, "; did you mean \"%s\"?", near) : ""); }
     o.to = IS[i];
     if (o.to == GO_TO_KNEEL && knees == 1) o.to = GO_TO_KNEE;
     if (o.to == GO_TO_LIE && flag(&b, "back", false)) o.to = GO_TO_BACK;

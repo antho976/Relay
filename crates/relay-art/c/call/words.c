@@ -57,12 +57,35 @@ CallInstead call_instead(Star *s, Text message) {
 static size_t letter(const char *p, const char *end) { size_t n = 1; while (p + n < end && ((uint8_t)p[n] & 0xc0) == 0x80) n++; return n; }
 static bool in_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (uint8_t)c >= 0x80; }
 
+/// The bracket that is still open where the reading stopped: it is told of the line after it, or of the end. `line` 0: none.
+static char open_bracket(Text t, uint32_t line, uint32_t col, uint32_t *at) {
+    enum { DEEP = 64 }; char open[DEEP]; uint32_t on[DEEP], now = 1, in = 1; size_t n = 0;
+    for (const char *p = t.p, *end = t.p + t.n; p < end && (now < line || (now == line && in < col)); p++, in++) {
+        if (*p == '\n') { now++; in = 0; }
+        else if (*p == '#') { while (p + 1 < end && p[1] != '\n') p++; }
+        else if (*p == '"' || *p == '\'') {
+            const char q = *p; const bool three = end - p > 2 && p[1] == q && p[2] == q;
+            if (three) p += 2;
+            for (p++; p < end && (three ? !(*p == q && end - p > 2 && p[1] == q && p[2] == q) : *p != q && *p != '\n'); p++) { if (*p == '\\') p++; if (p < end && *p == '\n') { now++; in = 0; } else in++; }
+            if (three && p < end) p += 2;
+            if (p >= end) break;
+            if (*p == '\n') { now++; in = 0; }
+        }
+        else if (strchr("([{", *p)) { if (n < DEEP) { open[n] = *p; on[n] = now; } n++; }
+        else if (strchr(")]}", *p) && n) n--;
+    }
+    if (!n || n > DEEP) return 0;
+    *at = on[n - 1];
+    return open[n - 1];
+}
 RTextOpt call_python(Star *s, Text source, uint32_t line, uint32_t col) {
     const RTextOpt none = {0};
     if (!line) return none;
+    uint32_t on = 0; const char open = open_bracket(source, line, col, &on);
+    const RTextOpt left_ = open && on < line ? (RTextOpt){true, SAY("the `%c` of line %u is still open here, or a comma is missing", open, on)} : none;
     const char *p = source.p, *end = source.p + source.n;
-    for (uint32_t i = 1; i < line; i++) { const char *nl = p < end ? memchr(p, '\n', (size_t)(end - p)) : NULL; if (!nl) return none; p = nl + 1; }
-    if (p >= end) return none;
+    for (uint32_t i = 1; i < line; i++) { const char *nl = p < end ? memchr(p, '\n', (size_t)(end - p)) : NULL; if (!nl) return left_; p = nl + 1; }
+    if (p >= end) return left_;
     const char *to = memchr(p, '\n', (size_t)(end - p)), *begin = p;
     if (!to) to = end; else if (to > p && to[-1] == '\r') to--;
     for (uint32_t i = 1; i < col && p < to; i++) p += letter(p, to);
@@ -82,7 +105,7 @@ RTextOpt call_python(Star *s, Text source, uint32_t line, uint32_t col) {
     if (IS("global") || IS("nonlocal")) SAID("a def cannot change a name outside it: give the value back, or change a list");
     if (IS("raise") || IS("with") || IS("as") || IS("del") || IS("yield") || IS("async") || IS("await") || IS("finally"))
         return (RTextOpt){true, SAY("`%.*s` is a word of the language and cannot name an option: `relay-art spec` names it otherwise", (int)w.n, w.p)};
-    return none;
+    return left_;
 }
 
 // ---- what the Rust has and the C has not yet

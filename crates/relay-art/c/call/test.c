@@ -3,7 +3,8 @@
 //   test spoil <file> <n>  n of them cut and mixed: each runs, or is refused with a reason
 //   test race <file> <n>   n threads, each with all of them
 //   test speed <file> <n>  a recipe's text, n times
-//   test refused <file>    each call says what stands behind its #, and nothing else ends it
+//   test refused <file>    each call says what stands behind its " # ", and nothing else ends it; and where " || " follows, that is in its fix; " ;; " begins a new line
+//   test shown <file>      every call that something must be said to has an example (call_EXAMPLES), and every example runs; the file: those with none
 // run: all ../tests/c_recipe/calls.txt
 // run: all ../tests/c_recipe/written.txt
 // run: all ../tests/c_recipe/forged.txt
@@ -15,6 +16,7 @@
 // run: all ../tests/c_recipe/clay.txt
 // run: all ../tests/c_recipe/form.txt
 // run: refused ../tests/c_recipe/refused.txt
+// run: shown ../tests/c_recipe/refused.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
@@ -47,7 +49,7 @@ static bool any_svg(Star *s, Text d, RRealOpt size, RD2sList *out) { (void)size;
 static bool any_regions(Star *s, RD2sList loops, CallRegions *out) { for (size_t i = 0; i < loops.n; i++) { CallRegion r = {.outer = loops.p[i]}; ADD(*out, r); } return true; }
 static RLayers coat(Star *s) { RLayers o = {0}; call_read(s, recipe_way_RLayers(), recipe_words("[]"), &o); return o; }
 static bool any_paint(Star *s, Text name, const CallLook *look, RLayers *out) { (void)look; *out = coat(s); return !recipe_is(name, "oak") && !recipe_is(name, "zz"); }
-static bool any_stuff(Star *s, Text name, RStuff *out) { (void)s; *out = (RStuff){.name = name}; return recipe_is(name, "veil") || recipe_is(name, "leaf") || recipe_is(name, "foliage"); }
+static bool any_stuff(Star *s, Text name, RStuff *out) { (void)s; *out = (RStuff){.name = name, .sheen = .5}; return recipe_is(name, "veil") || recipe_is(name, "leaf") || recipe_is(name, "foliage"); }
 static void any_years(Star *s, const CallLook *look, RLayers *out) { (void)look; *out = coat(s); }
 static void any_burnt(Star *s, uint32_t seed, RLayers *out) { (void)seed; *out = coat(s); }
 static void any_room(Star *s, const RRoomPiece *of, CallRoom *out) {
@@ -91,7 +93,7 @@ static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 
 static const CallHelp HELP = {.photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
-static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
+static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v * .001), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
     "f = Figure(\"SK_F\")\ng = Figure(\"SK_G\").bone(\"pelvis\", at=(0, 0, 1)).bone(\"head\", \"pelvis\", at=(0, 0, 1.2)).bone(\"hand_l\", \"pelvis\").bone(\"foot_l\", \"pelvis\").plate(\"backplate\", \"Bronze\")\nw = Figure(\"SK_W\").gun(\"revolver\").armor([\"vambrace\", \"gauntlet\"], \"Steel\")\n";
 typedef struct { const char *p; size_t n; } Line;
 typedef struct { char *text; Line *line; size_t n; bool calls; } All;
@@ -151,6 +153,53 @@ static void every(const All *all, size_t *good, size_t *bytes) {
     free(room);
 }
 static void *runs(void *of) { size_t good = 0, bytes = 0; every(of, &good, &bytes); return NULL; }
+// ---- an example for every call
+/// What the letters of the examples stand for, before one is run.
+static const char LETTERS[] = "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
+static const char *letter(const char *e) {
+    static const struct { const char *of, *is; } FIRST[] = {
+        {"x.", "x = xf()\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"},
+        {"c.", "f = Figure(\"SK_F\").human()\nc = f.clip(\"C\", 2)\nc.scene({\"cup\": s})\n"}, {"m.", "m = physics.sim(\"AN_M\")\nm.add(a, at=(0, 0, 2), name=\"SM_A\")\n"}, {"p.", "p = world.place(a, eye=(0, -90), look=(0, 0))\n"},
+        // What a body is made by comes first on a figure.
+        {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.robot", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
+    for (size_t i = 0; i < COUNT(FIRST); i++) if (!strncmp(e, FIRST[i].of, strlen(FIRST[i].of))) return FIRST[i].is ? FIRST[i].is : "f = Figure(\"SK_F\")\n";
+    return "f = Figure(\"SK_F\").human()\n";
+}
+static bool told_of(const char *text, Text *why, Mem *m, CallWrong *wrong) {
+    StarRules rules = star_rules(); CallStore said;
+    const bool ran = call_eval(m, &rules, text, strlen(text), &HELP, &said, wrong);
+    *why = wrong->message;
+    return !ran;
+}
+static int shown(void) {
+    static char room[ROOM]; size_t asked = 0; int bad = 0;
+    for (size_t i = 0; i < call_N_EXAMPLES; i++) {
+        const char *e = call_EXAMPLES[i]; Mem m; CallWrong wrong = {0}; Text why;
+        if (strstr(e, "art/in/")) continue;                             // a file that is not there
+        mem_open(&m);
+        snprintf(room, ROOM, "%s%s%s\n", LETTERS, letter(e), e);
+        // What only the whole program has is not said to be wrong.
+        if (told_of(room, &why, &m, &wrong) && !(why.n > sizeof CALL_LATER && !memcmp(why.p, CALL_LATER, sizeof CALL_LATER - 1))) { printf("the example %s\n  says: %.*s\n", e, (int)why.n, why.p); bad = 1; }
+        mem_close(&m);
+    }
+    // And each call with nothing said to it is answered with one.
+    static const char *const NONE[] = {"cloth", "json", "math"};
+    for (size_t i = 0; i < call_N_SPACES + call_N_KINDS; i++) {
+        const bool kind = i >= call_N_SPACES; const CallNames *of = kind ? &call_KINDS[i - call_N_SPACES] : &call_SPACES[i]; bool skip = false;
+        for (size_t k = 0; k < COUNT(NONE); k++) skip |= !strcmp(NONE[k], of->name);
+        for (size_t k = 0; k < of->n && !skip; k++) {
+            const char *who = !kind ? of->name : !strcmp(of->name, "Asset") ? "a" : !strcmp(of->name, "Figure") ? "f" : !strcmp(of->name, "Sim") ? "m" : !strcmp(of->name, "clip") ? "c" : "s"; char call[96]; Mem m; CallWrong wrong = {0}; Text why;
+            snprintf(call, sizeof call, "%s.%s", who, of->of[k]);
+            if (!strcmp(call, "s.frill")) continue;                      // of cloth
+            mem_open(&m);
+            snprintf(room, ROOM, "%s%s%s()\n", LETTERS, letter(call), call); asked++;
+            if (told_of(room, &why, &m, &wrong) && !wrong.fix.is && (memmem(why.p, why.n, "() needs `", 10) || (why.n > 18 && !memcmp(why.p, "Missing parameter `", 19)))) { printf("%s() has no example\n  says: %.*s\n", call, (int)why.n, why.p); bad = 1; }
+            mem_close(&m);
+        }
+    }
+    if (!bad) printf("%zu examples run, %zu calls asked with nothing said\n", call_N_EXAMPLES, asked);
+    return bad;
+}
 static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
 
@@ -170,14 +219,20 @@ int main(int n, char **a) {
     } else if (!strcmp(a[1], "refused")) {
         char *room = malloc(ROOM); if (!room) return 1;
         for (size_t i = 0; i < all.n; i++) {
-            Line l = all.line[i]; const char *want = memchr(l.p, '#', l.n); if (!want) { printf("nothing is said to be answered to: %.*s\n", (int)l.n, l.p); return 1; }
+            Line l = all.line[i]; const char *want = memmem(l.p, l.n, " # ", 3); if (!want) { printf("nothing is said to be answered to: %.*s\n", (int)l.n, l.p); return 1; }
             int k = snprintf(room, ROOM, "%s%skeep(%.*s)\n", BEFORE, before(l), (int)(want - l.p), l.p); if (k < 0 || k >= ROOM) return 1;
-            Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0}; want += 2;
-            const bool ran = call_run(&m, &rules, room, (size_t)k, &HELP, &said, &wrong); Text w = {want, (size_t)(l.p + l.n - want)};
+            for (char *p = room; (p = strstr(p, " ;; ")); k -= 3) { *p = '\n'; memmove(p + 1, p + 4, strlen(p + 4) + 1); }
+            Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0}; want += 3;
+            const bool ran = call_eval(&m, &rules, room, (size_t)k, &HELP, &said, &wrong); Text w = {want, (size_t)(l.p + l.n - want)}, how = {0};
+            const char *or = memmem(w.p, w.n, " || ", 4);
+            if (or) { how = (Text){or + 4, (size_t)(w.p + w.n - or) - 4}; w.n = (size_t)(or - w.p); }
+            if (!ran && how.n && (!wrong.fix.is || !memmem(wrong.fix.v.p, wrong.fix.v.n, how.p, how.n))) { printf("%.*s\n  should give the fix: %.*s\n  gives: %.*s\n", (int)l.n, l.p, (int)how.n, how.p, wrong.fix.is ? (int)wrong.fix.v.n : 4, wrong.fix.is ? wrong.fix.v.p : "none"); return 1; }
             if (ran || !wrong.message.n || !memmem(wrong.message.p, wrong.message.n, w.p, w.n)) { printf("%.*s\n  should say: %.*s\n  says: %.*s\n", (int)l.n, l.p, (int)w.n, w.p, ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); return 1; }
             mem_close(&m);
         }
         free(room); printf("%zu refused, each in its words\n", all.n);
+    } else if (!strcmp(a[1], "shown")) {
+        if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }
         every(&all, &good, &bytes);

@@ -47,6 +47,9 @@ static inline RTextOpt maybe_text(Bound *b, const char *n) { return has(b, n) ? 
 Ids call_ints(Bound *b, const char *n);
 /// `at` and `rot`, or a given `m`, as one.
 Xf call_place(Bound *b);
+/// Degrees, told where they are radians: a twelfth of pi is no angle anybody means in degrees.
+double call_turned(Star *s, double v, const char *what);
+D3 call_turned3(Star *s, D3 v, const char *what);
 /// "x", "y" or "z".
 uint8_t call_axis(Bound *b, const char *n, const char *or);
 /// "solid.box() `size`"
@@ -86,6 +89,7 @@ bool call_stuff(Star *s, const Val *a, RStuff *out);          // star_tex `stuff
 extern const HostType call_FIELD;
 RField call_field(Star *s, Val v, const char *what);          // star_tex `field`: a number, or tex.*
 RField call_on_skin(Star *s, Val v, const char *what);        // one that asks nothing of a picture
+void call_in_metres(Star *s, const RField *f, const char *what);   // told where it goes from 0 to 1, a metre high, over what is narrower than that
 /// The coats again with every field in them changed where it stands for itself: what is made of others is made again of theirs.
 RLayers call_layers_with(Star *s, const RLayers *l, RField (*change)(Star *s, const RField *f, const void *by), const void *by);
 RLayers call_layers(Star *s, Val v, const char *what);        // star_tex `layers`: a layer, a material, a name or a list of them
@@ -125,6 +129,7 @@ void call_lot(Star *s, CallLots *all, Text name, RShape shape);
 CallKit call_joined(Star *s, const CallLots *all);
 
 bool call_settled(Star *s, CallWrong *wrong);                  // settle.c
+bool call_bones_there(Star *s, CallWrong *wrong);             // advice.c: no body is asked for a bone it surely has not
 
 // ---- what each file gives a recipe
 /// Methods of a solid that model.c has; solid.c's table holds them all.

@@ -50,6 +50,7 @@ static CallWrong told(Star *s, Text source, const StarWrong *w, bool reading) {
     while (o.message.n && space_(o.message.p[o.message.n - 1])) o.message.n--;
     // The language's own guess is of the nearest letters: `bolt` for `ball`.
     star_forgive(s);                       // it was told, and what looks for a nearer name works no more after a mistake
+    if (call_advised(s, source, &o)) return o;
     CallInstead i = call_instead(s, o.message);
     o.fix = i.fix;
     if (i.fix.is || i.there.n) {
@@ -59,11 +60,12 @@ static CallWrong told(Star *s, Text source, const StarWrong *w, bool reading) {
     if (!o.fix.is && (p = seek(o.message, "did you mean "))) {
         Text t = {p + 13, (size_t)(o.message.p + o.message.n - p) - 13};
         if ((p = seek(t, "did you mean "))) t.n = (size_t)(p - t.p);
-        while (t.n && t.p[t.n - 1] == '?') t.n--;
+        if ((p = seek(t, "?"))) t.n = (size_t)(p - t.p);
         o.fix = (RTextOpt){true, recipe_words(call_say(s, "use %.*s", (int)t.n, t.p))};
     }
     // A number cannot be taught to give up a field; the other way round is the same.
     if (!o.fix.is && seek(o.message, "`-`") && o.message.n >= 11 && !memcmp(o.message.p + o.message.n - 11, "and `field`", 11)) o.fix = (RTextOpt){true, T("write -field + number (or field.invert() for 1 - field)")};
+    if (!reading && !o.fix.is) call_shown(s, source, &o);
     if (reading) { RTextOpt better = call_python(s, source, o.at.line, o.at.col); if (better.is) o.fix = better; }
     return o;
 }

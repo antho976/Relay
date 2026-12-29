@@ -52,9 +52,15 @@ Xf call_place(Bound *b) {
         star_fail(b->s, "%s should be made by xf(at, rot)", call_what(b, "m"));
         return xf_none();
     }
-    D3 at = three(b, "at", (D3){0}), rot = three(b, "rot", (D3){0});
+    D3 at = three(b, "at", (D3){0}), rot = call_turned3(b->s, three(b, "rot", (D3){0}), "`rot`");
     return xf_at(at, rot);
 }
+double call_turned(Star *s, double v, const char *what) {
+    const double pi = 3.14159265358979323846264338327950288, k = v / (pi / 12.);
+    if (!BAD && fabs(v) > 0.1 && fabs(v) < 13. && fabs(k - round(k)) < 1e-9) star_fail(s, "%s is in degrees, and %g is %g degrees in radians; did you mean `%g`?", what, v, round(k) * 15., round(k) * 15.);
+    return v;
+}
+D3 call_turned3(Star *s, D3 v, const char *what) { for (int k = 0; k < 3; k++) call_turned(s, v.c[k], what); return v; }
 Json call_json(Star *s, Val v) {
     Text t; Json j = {0}; JsonWrong w;
     if (star_json(s, v, &t) && !json_read(store(s)->m, t.p, t.n, &j, &w)) star_fail(s, "%s", call_say(s, "%s", w.why));
@@ -159,6 +165,10 @@ RShape call_lathe(Bound *b) {
     Star *s = b->s; RShapeLathe o = {0};
     o.prof = call_points2(s, got(b, "prof"), "lathe() `prof`");
     if (o.prof.n < 2) star_fail(s, "lathe() `prof` needs two points or more");
+    double wide_ = 0., least_ = 0.;
+    for (size_t i = 0; i < o.prof.n; i++) { wide_ = most(wide_, o.prof.p[i].c[0]); least_ = least(least_, o.prof.p[i].c[0]); }
+    if (!BAD && least_ < -1e-9) star_fail(s, "lathe() `prof` is (radius, height) points, and has a radius of %g", least_);
+    else if (!BAD && wide_ <= 0.) star_fail(s, "lathe() `prof` is (radius, height) points, and none has a radius above 0");
     o.rim = call_ints(b, "rim");
     double sharp = real(b, "sharp", 40.);
     if (!among(sharp, 0., 90.)) star_fail(s, "lathe() `sharp` is degrees, 0 to 90, not %g: corners of its outline that turn by more stay corners", sharp);
@@ -186,6 +196,10 @@ RShape call_tube(Bound *b) {
         o.radii.p[i] = num(s, v, "tube() `r(t)`");
         if (BAD) return (RShape){0};
     }
+    double thick = 0., goes = 0.;
+    for (size_t i = 0; i < n; i++) { thick = most(thick, o.radii.p[i]); for (int k = 0; k < 3; k++) goes = most(goes, fabs(o.pts.p[i].c[k] - o.pts.p[0].c[k])); }
+    if (thick <= 0.) star_fail(s, "tube() `r` should be above zero, is %g", numeric(r) ? same : thick);
+    if (goes == 0.) star_fail(s, "tube() `pts` are all one place: %t", show(s, recipe_way_D3(), &o.pts.p[0]));
     o.seg = count(b, "seg", 12, 3);
     o.cap = flag(b, "cap", true);
     o.closed = flag(b, "closed", false);
@@ -594,7 +608,7 @@ CALL(do_rect) {
 }
 CALL(do_arc) {
     UNUSED_;
-    double cx = num(s, a[0], "cx"), cy = num(s, a[1], "cy"), r = num(s, a[2], "r"), from = num(s, a[3], "a0"), to = num(s, a[4], "a1");
+    double cx = num(s, a[0], "cx"), cy = num(s, a[1], "cy"), r = num(s, a[2], "r"), from = call_turned(s, num(s, a[3], "a0"), "arc() `a0`"), to = call_turned(s, num(s, a[4], "a1"), "arc() `a1`");
     int64_t n = given(a[5]) && a[5].i > 1 ? a[5].i : given(a[5]) ? 1 : 8;
     if (BAD || !star_afford(s, (size_t)n + 1, 80)) return WRONG_;
     Val *o = star_room(s, ((size_t)n + 1) * sizeof *o);
@@ -612,7 +626,7 @@ CALL(do_flat) {
 static bool none(Val v) { return !given(v) || v.kind == V_NONE; }
 CALL(do_xf) {
     UNUSED_;
-    D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : vec3(s, a[1], "xf() rot");
+    D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : call_turned3(s, vec3(s, a[1], "xf() rot"), "xf() `rot`");
     return BAD ? WRONG_ : new_xf(s, xf_at(at, rot));
 }
 CALL(do_Rng) { UNUSED_; return star_host(s, &call_RNG, NEW(uint64_t, call_seed(said(a[0])))); }
@@ -724,6 +738,13 @@ CALL(do_put) {
     if (!none(a[4])) p.rot = vec3(s, a[4], "put() rot"); else if (!none(a[2])) p.rot.c[2] = num(s, a[2], "put() yaw");
     if (BAD) return WRONG_;
     p.props = words(s, a[5], "put()");
+    if (BAD) return WRONG_;
+    call_turned3(s, p.rot, none(a[4]) ? "put() `yaw`" : "put() `rot`");
+    // Whatever else is said is handed on to the engine by its name; these are no such thing.
+    for (size_t i = 0; i < p.props.n; i++) {
+        const Text k = {p.props.pairs[i].key, p.props.pairs[i].len};
+        if (recipe_is(k, "rotation") || recipe_is(k, "position")) star_fail(s, "put() has no option `%t`; it takes mesh, at, yaw, kind, rot; did you mean `%s`?", k, *k.p == 'r' ? "rot" : "at");
+    }
     if (BAD) return WRONG_;
     for (int k = 0; k < 3; k++) p.at.c[k] = to_tenths(p.at.c[k]);
     p.span = here(s);

@@ -464,7 +464,7 @@ void call_helmet(RFigureRecipe *f, Bound *b, RSpan at) {
         return;
     }
     double open = real(b, "open", 0.), k = call_size_of(f);
-    if (!among(open, 0., 60.)) star_fail(s, "helmet() `open` is how many degrees its visor is turned up, 0 to 60, not %g", open);
+    if (!among(open, 0., 60.) || got(b, "open").kind == V_BOOL) star_fail(s, "helmet() `open` is how many degrees its visor is turned up, 0 to 60, not %g", open);
     size_t n = helm_plates(of, parts);
     for (size_t i = 0; i < n; i++) turns |= helm_turns(of, parts[i]);
     if (open > 0. && !turns) star_fail(s, "a %t has no visor to open; an armet, a sallet and a bascinet have", kind);

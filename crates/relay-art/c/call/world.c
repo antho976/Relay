@@ -368,7 +368,7 @@ static RLandMarks marks(Bound *b, double step) {
         }
     }
     v = got(b, "lake");
-    if (given(v)) o.lake = (RRealOpt){true, num(s, v, call_what(b, "lake"))};
+    if (given(v)) { if (v.kind == V_BOOL) star_fail(s, "world.terrain() `lake` is how high its water stands, metres over z = 0, not %v", v); o.lake = (RRealOpt){true, num(s, v, call_what(b, "lake"))}; }
     return o;
 }
 /// Where it should be high: fn(u, v), or rows of numbers.
