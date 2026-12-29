@@ -266,10 +266,21 @@ static void bare_step(void) {
     MakeNeeds needs;
     make_needs(&needs, t, 2);
     const Shape of = make_shape(&own, &said.recipe.assets.p[0].parts.p[0].shape, &needs.kit);
-    Mesh out;
-    const Why why = shape_mesh(&m, &of, &needs.by, &out);
-    if (why) SAY("no rock: %s\n", why);
-    if (mem_held(&m) > mesh_bytes(&out) + (17 << 20)) SAY("a rock of %zu bytes leaves %zu behind\n", mesh_bytes(&out), mem_held(&m));
+    // Two numbers of the rock side by side may read as the place of what it was cut from, which then stays (base/safe.c, reach): by chance once, not three
+    // times, each with everything lying elsewhere.
+    size_t left = SIZE_MAX, is = 0;
+    for (int i = 0; i < 3 && left > (size_t)17 << 20; i++) {
+        Mem one;
+        mem_open(&one);
+        Mesh out;
+        const Why why = shape_mesh(&one, &of, &needs.by, &out);
+        if (why) SAY("no rock: %s\n", why);
+        is = mesh_bytes(&out);
+        left = mem_held(&one) - is;
+        mem_over(&m, &one);
+        mem_close(&one);
+    }
+    if (left > (size_t)17 << 20) SAY("a rock of %zu bytes leaves %zu more behind\n", is, left);
     make_needs_done(&needs);
     mem_close(&m); mem_close(&own);
     make_close(t);
