@@ -12,7 +12,7 @@ f.done(tris=120000)
 f.armor(pieces, mat, trim=, strap="Strap", without=[..], every=, under=, and any number of plate() below, for all of them)
   sets: full (no belt, helm, mask) torso arms legs light (breastplate backplate belt vambrace greave). Pieces: gorget breastplate backplate plackart faulds belt
   tasset rerebrace vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim: rolled edges, rivets, buckles.
-  Of lames the great one and the outermost have a trimmed edge; every=True: all.
+  Of lames the great one and the outermost are trimmed; every=True: all.
   Lames slide on bones of their own; faulds and tassets hang and lift off the thigh: a finding "plate" names one that stands up by itself or bends. Straps with buckles close what is open (straps=False: none). Bare hands and feet get gloves and
   shoes under gauntlets and sabatons (under=False: not).
 f.helmet(kind, mat, trim=, open=0, border, step, roped, rivets, head, thick, rim, fine, hide)  on this head: armet (bevor, visor) bascinet (pointed, snouted visor)
@@ -50,13 +50,13 @@ f.cord(mat, lines, wide=.005, high=.0025, both=)  raised piping: f.seams(..), f.
 Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
 
 tex.suit(f, light="#e4dccb", dark="#232327", light_on="usual", thorns=1, ribs=1, studs=1, fade=0, edge=.0012, trim=, like="rubber", wear=.3, seed)
-  a close suit of two tones: light pieces cut into the dark by flowing lines with thorns (0 to 1), the same on both sides, on any human().
+  a close suit of two tones: light pieces cut into the dark by flowing lines with thorns (0 to 1), on any human().
   f.wear("Suit", ["neck_01:.6", "spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf:.92"], out=.0015); f.texture(tex.body(f) | {"Suit": tex.suit(f)}, size=4096)
   light_on: "usual" (chest back forearms legs) "all", names of these, shoulders knees shins thighs hips, or closed lines f.line([..]) of your own
   ribs= studs= beside the cut, 0 to 2  fade=.05: metres over which the light goes out before hand and foot  trim="#c9a24a": a metal cord in the cut
   like: rubber knit leather scales metal
 
-Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
+Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors and borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")  layers for .add() on any material. In ranks: the greatest panels get a field with a
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
   Of armour in lames the great plate and the outermost lame have a border, and one has the medallion; every=True: a border on all.

@@ -13,7 +13,7 @@ f.robot(kind, height, paint, trim, mark, glow, wear=.35, dirt=.35, number="07", 
   "spider"  .90 m, 130,000, sand, red glow: legs=4, 6 or 8 of coxa, femur, tibia and clawed foot, jaws, an abdomen on two rams
   "humanoid"  1.90 m, 72,000, grey: Unreal's mannequin bones, so its clips and retargeting fit; fingers
   "mech"  8 m, 115,000, olive, amber glow: legs bent back like a bird's, a gun on each arm, twelve missiles in two pods, a turret, a seat under glass
-  height, metres: the whole larger or smaller, a tenth to ten times. tris: about how many triangles (to 400,000); the small work goes first (bolts, slots, hoses' sides).
+  height, metres: the whole larger or smaller, a tenth to ten times. tris: about how many triangles (13,000 to 31,000 at least, by kind, to 400,000); bolts, slots, hoses' sides go first.
   paint, trim, mark: olive sand white grey navy red yellow orange black teal, or "#8a6b4f". A paint brings its trim and marks.
   glow: cyan amber red green white violet, or a colour. wear, dirt: 0 to 1. number: up to 4 letters painted on it, "": none.
   size: of its pictures, pixels (a drone 2048, the others 4096). seed: other chips and dirt.
