@@ -46,7 +46,7 @@ bool folk_sheet(Mem *m, FolkPics of, uint32_t most_, bool masked, unsigned threa
         if (cells <= (uint64_t)(most_ / LEAST) * (most_ / LEAST)) break;
         size_t big = 0;
         for (size_t i = 1; i < lots.n; i++) if (lots.p[i].side >= lots.p[big].side) big = i;
-        if (lots.p[big].side <= LEAST) { *why = rig_words(m, "a sheet of %u pixels is too small for the pictures of %zu pieces: size=4096, or fewer pieces", most_, of.n); mem_close(&own); return false; }
+        if (!lots.n || lots.p[big].side <= LEAST) { *why = rig_words(m, "a sheet of %u pixels is too small for the pictures of %zu pieces: size=4096, or fewer pieces", most_, of.n); mem_close(&own); return false; }
         lots.p[big].side /= 2;
     }
     while (side > 4 * LEAST && cells <= (uint64_t)(side / 2 / LEAST) * (side / 2 / LEAST)) { bool fits = true; for (size_t i = 0; i < lots.n; i++) fits &= lots.p[i].side <= side / 2; if (!fits) break; side /= 2; }

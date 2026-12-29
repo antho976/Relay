@@ -55,8 +55,8 @@ static uint32_t root_of(Ids *of, uint32_t v) { while (AT(*of, v) != v) { of->p[v
 Ids folk_places(Mem *m, V3s at, float near) {
     Spots all = {0}; const size_t n = at.n; Ids o = {0};
     for (size_t v = 0; v < n; v++) { PUSH(m, all, ((Spot){at.p[v], (uint32_t)v})); PUSH(m, o, (uint32_t)v); }
-    if (n) qsort(all.p, n, sizeof *all.p, by_place);
-    for (size_t i = 0; i < n; i++) for (size_t k = i + 1; k < n && all.p[k].at.c[0] - all.p[i].at.c[0] <= near; k++) if (len(sub(all.p[k].at, all.p[i].at)) <= near) {
+    if (all.n) qsort(all.p, all.n, sizeof *all.p, by_place);
+    for (size_t i = 0; i < all.n; i++) for (size_t k = i + 1; k < all.n && all.p[k].at.c[0] - all.p[i].at.c[0] <= near; k++) if (len(sub(all.p[k].at, all.p[i].at)) <= near) {
         const uint32_t a = root_of(&o, all.p[i].v), b = root_of(&o, all.p[k].v);
         if (a < b) o.p[b] = a; else o.p[a] = b;
     }

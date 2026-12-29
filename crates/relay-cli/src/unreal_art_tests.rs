@@ -485,7 +485,10 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     std::fs::write(dir.path().join("SM_Lamp.glb"), Draw::lamp().glb()).unwrap();
     let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
     let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();
-    assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", "", "Hair"], &json!([6., 1.5, 0.])));
+    assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", "", "Hair", ""], &json!([6., 1.5, 0.])));
+    // A crowd shares one picture, and its points say what colour it is on each of them.
+    let dyed: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["dyed"] == true).collect();
+    assert_eq!(dyed, [false, false, false, false, false, false, false, false, true]);
     // Skin that shares its set with clothes says which fine tile it is; wax is soft all over.
     assert_eq!(lamp["materials"][2]["special"]["SkinTile"], json!(0.));
     let own = json!({"extras": {"relay": {"soft": 0.004, "soft_on": 40, "under": [0.5, 0.3, 0.2]}}, "pbrMetallicRoughness": {}});
