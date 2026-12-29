@@ -260,7 +260,8 @@ static void kept(void) {
     for (int k = 0; k < 4; k++) is[k] = all_of(plain, SAID[k], &asked);
     make_close(plain);
     for (int round_ = 0; round_ < 3; round_++) {
-        MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = dir, .worth = 1e-6});
+        MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = dir});
+        make_worth(t, 0.);
         for (int k = 0; k < 3; k++) {
             if (all_of(t, SAID[k], &asked) != is[k]) SAY("recipe %d is another in round %d\n", k, round_);
             if ((asked == 0) != (round_ == 1)) SAY("recipe %d in round %d: %zu assets are asked for\n", k, round_, asked);
