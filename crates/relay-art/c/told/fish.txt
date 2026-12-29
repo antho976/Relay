@@ -1,0 +1,29 @@
+What lives in the sea, ready made, with bones, paint and how it swims. Front is -Y, up is +Z. (A crab is no fish.)
+
+f = Figure("SK_Trout")
+f.fish("trout")
+f.clip("Cruise", loop=True).swim("cruise")
+f.clip("Dart").swim("dart", turn=60)
+
+f.fish(kind, coat, length, bulk=1, head=1, fins=1, tail=1, tris, size, seed=1)  comes first on its figure
+  tail and fin: trout perch koi tuna sardine angelfish eel shark; flukes: dolphin orca whale; wings: ray manta; arms: octopus; a bell: jellyfish
+  Also by the name of a cousin: "salmon" "carp" "mackerel" "blue whale" "stingray" "moray" ..: that shape in its colours.
+  coat: any on any: brown rainbow salmon perch kohaku sanke gold black tuna mackerel silver angel tang clown white tiger blue reef moray green leopard
+    dolphin orca humpback blue_whale sand eagle manta octopus pale moon nettle violet, or a colour "#6a8a7a": back, sides and belly from it.
+  length: metres, snout to where the tail fin begins, a tenth to ten times its own. bulk .5 to 1.8, head .6 to 1.5, fins .3 to 2.5, tail .4 to 2.5 (an octopus: its arms; a jellyfish: its threads).
+  tris 9,000 to 40,000 by kind; size: of the pictures, pixels; seed: other spots.
+  Its materials: FishSkin (wet), Fin (light comes through), Eye Mouth Teeth; a jellyfish: Bell.
+c.swim(act, speed, seconds, much=1, turn, travel=False)  in a clip of a fish
+  "idle" "cruise" "fast" loop, "turn" (turn=90) "dart" "strike" (bites, grabs) "breach" (shark, dolphin, whale) "dead" play once, an octopus has "crawl".
+  speed m/s, else its own: the wave along the body fits it. turn=30 on a cruise swims a bend. travel=True: the root goes there; without it the game moves it.
+Bones to turn or hang things on: root spine_01.. tail_01.. head jaw gill_l fin_breast_l fin_belly_l; a ray wing_*, an octopus body head arm_1_01_l.., a jellyfish bell rim_* strand_*.
+
+world.fish(kind, coat, length, bulk, head, fins, tail, tris, seed)  one standing still, for an Asset: a.add(world.fish("shark")); a.done()  It paints itself.
+
+a = Asset("SM_Sardines")
+a.add(world.shoal("sardine", many=400, form="ball"))
+a.done()
+world.shoal(kind, many=200, form="school", coat, length, radius, speed, vary=.5, tris, seed)  up to 4000 in one mesh that its material moves: no bones, no script
+  form: "school" goes along -Y, "ball" and "ring" go round. Its asset holds nothing else. Not of an octopus or a jellyfish.
+  radius: metres; speed: m/s, else its own; vary: how unlike in size and place, 0 to 1; tris: a fish, fewer the more there are (400 have 250 each).
+  To move a school along, move the actor. Unreal: M_Art_Shoal has Beat, Drift, Around, Pace..; Godot: relay_art_shoal.gdshader has the same.

@@ -124,6 +124,12 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
         SET(own, "other", color3(m, o));
     }
     if (leaves) SET(own, "leaf", stuff_doc_true(m, true));
+    if (s->swims) {
+        const RSwims *w = s->swims; Doc *d = stuff_doc_object(m);
+        SET(d, "beat", real(m, w->beat)); SET(d, "waves", real(m, w->waves)); SET(d, "out", reals(m, w->out.c, 3)); SET(d, "wing", real(m, w->wing)); SET(d, "long", real(m, w->long_));
+        SET(d, "around", real(m, w->around)); SET(d, "drift", real(m, w->drift)); SET(d, "up", stuff_doc_true(m, w->up));
+        SET(own, "swims", d);
+    }
     if (!object(stuff_doc_get(mat, "extras"))) SET(mat, "extras", stuff_doc_object(m));
     SET(stuff_doc_get(mat, "extras"), "relay", own);
 }

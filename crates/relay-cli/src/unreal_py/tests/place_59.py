@@ -222,6 +222,10 @@ def add(g):
         MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionWorldPosition=(), MaterialExpressionTruncateLWC=(), MaterialExpressionVertexNormalWS=(), MaterialExpressionTime=(), MaterialExpressionPerInstanceCustomData=("data_index", "const_default_value"),
         MaterialExpressionConstantBiasScale=("bias", "scale"), MaterialExpressionAppendVector=(), MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"),
         MaterialExpressionSingleLayerWaterMaterialOutput=(), MaterialExpressionTextureCoordinate=("coordinate_index",), MaterialExpressionCustom=("code", "inputs", "output_type", "additional_outputs", "description")))
+    # Where a point lay before anything moved it, and a way turned from one space into another (MaterialExpressionLocalPosition.h, MaterialExpressionTransform.h).
+    fake.__dict__.update(PositionIncludedOffsets=names("INCLUDE_OFFSETS", "EXCLUDE_OFFSETS"), MaterialVectorCoordTransformSource=names("TRANSFORMSOURCE_TANGENT", "TRANSFORMSOURCE_LOCAL", "TRANSFORMSOURCE_WORLD"),
+                         MaterialVectorCoordTransform=names("TRANSFORM_TANGENT", "TRANSFORM_LOCAL", "TRANSFORM_WORLD"))
+    fake.__dict__.update(nodes(MaterialExpressionLocalPosition=("included_offsets",), MaterialExpressionTransform=("transform_source_type", "transform_type"), MaterialExpressionConstant3Vector=("constant",)))
     ball = g["keep"]("/Engine/EngineSky/SM_SkySphere", g["StaticMesh"]())
     ball.box = Obj(origin=newer.Vector(), box_extent=newer.Vector(163840., 163840., 163840.))
 
@@ -250,8 +254,13 @@ def look(g):
     M = lambda way: world["/Game/Relay/M_Art_" + way]
     check((M("Water").shading_model, M("Falls").blend_mode, M("Falls").translucency_lighting_mode, M("Plant").shading_model, M("Cover").tangent_space_normal, M("Cover").used_with_nanite) == ("MSM_SINGLE_LAYER_WATER", "BLEND_TRANSLUCENT", "TLM_SURFACE_PER_PIXEL_LIGHTING", "MSM_TWO_SIDED_FOLIAGE", False, True), "how they are shaded")
     check(all("MP_NORMAL" in M(w).pins for w in ("Cover", "Water", "Falls")) and all(p in M("Plant").pins for p in ("MP_WORLD_POSITION_OFFSET", "MP_OPACITY_MASK", "MP_NORMAL")) and [e.cls.name for e in M("Water").nodes].count("MaterialExpressionSingleLayerWaterMaterialOutput") == 1, "their pins")
+    # A shoal's moves its points and says how they face then, by the numbers of the export.
+    sea = run("shoal", place=None)
+    fish = world["/Game/Sea/MI_Shoal"]
+    check(sea["ok"] and "wrong" not in sea and short(fish.parent.path) == "M_Art_Shoal" and near([fish.values[k] for k in ("Beat", "Waves", "Snout", "Middle", "Tail", "Long", "Around", "Drift", "Upright")], [3.9, 1.1, 0.004, 0.003, 0.02, 0.2, -0.4, 0.06, 1.0]), sea)
+    check("MP_WORLD_POSITION_OFFSET" in M("Shoal").pins and M("Shoal").pins["MP_NORMAL"][0].cls.name == "MaterialExpressionTransform" and M("Shoal").tangent_space_normal is False and M("Shoal").used_with_nanite, "a shoal swims: %s" % sorted(M("Shoal").pins))
     # Every input of the HLSL is fed and every one that it is fed is read in it.
-    for way in ("Cover", "Plant", "Water", "Falls"):
+    for way in ("Cover", "Plant", "Water", "Falls", "Shoal"):
         for e in [e for e in M(way).nodes if e.cls.name == "MaterialExpressionCustom"]:
             pins = [i.input_name for i in e.inputs]
             check(sorted(e.fed) == sorted(pins) and all(p in e.code for p in pins), "%s: %s, fed %s" % (way, pins, sorted(e.fed)))
@@ -332,6 +341,8 @@ def shaped(e):
         return "picture"
     if name in ("DDX", "DDY"):
         return shaped(e.fed[""])
+    if name == "AppendVector" and all(x.cls.name == "MaterialExpressionTextureCoordinate" for x in e.fed.values()):
+        return 4
     if name == "Multiply":
         # As wide as the wider of the two.
         return max(shaped(x) for x in e.fed.values())

@@ -1,5 +1,6 @@
 // src/star_roam.rs in C: a body that gets about where the floor is not flat, or not there: `stairs()`, `climb()`, `swim()` and `fly()` on a clip.
 #include "call/figure.h"
+#include "call/fish.h"
 
 #define DO(name, called, required, ...) Val call_act_##name(CALL_ARGS) { UNUSED_; OPTIONS(b, called, required, __VA_ARGS__);
 static bool there(Bound *b, const char *n) { return star_has(b, n) && has(b, n); }
@@ -80,7 +81,16 @@ DO(climb, "climb", 1, "what", "way", "high", "deep", "rungs", "rung", "speed", "
     }
     return roamed(s, self, r);
 }
-DO(swim, "swim", 1, "how", "speed", "seconds", "high", "start", "stop", "travel")
+/// What lives in the sea has words of its own for it.
+static Val swims(CALL_ARGS) {
+    UNUSED_; BOUND(b); const CallClip *c = held(self, &call_CLIP);
+    if (!c || !star_bind(s, &b, "swim", call_FISH_ACT, COUNT(call_FISH_ACT), 1, a[0], a[1])) return WRONG_;
+    return call_fish_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self) ? self : WRONG_;
+}
+Val call_act_swim(CALL_ARGS) {
+    const CallClip *c = held(self, &call_CLIP);
+    if (c && call_is_fish(&AT(store(s)->recipe.figures, c->figure))) return swims(s, self, a, of);
+    UNUSED_; OPTIONS(b, "swim", 1, "how", "speed", "seconds", "high", "start", "stop", "travel");
     NAMES(ALL, "tread", "crawl", "breast", "under", "dive") NAMES(ITS, "speed", "seconds", "high", "start", "stop", "travel", NULL) NAMES(TREAD, "seconds", NULL) NAMES(DIVE, "high", "start", NULL) NAMES(GO, "speed", "travel", NULL)
     Text how = text(&b, "how", "");
     if (BAD || !WORD(how, ALL, "swim()") || !only(&b, "swim", how, ITS, recipe_is(how, "tread") ? TREAD : recipe_is(how, "dive") ? DIVE : GO)) return WRONG_;

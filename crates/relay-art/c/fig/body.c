@@ -16,11 +16,13 @@
 #include "fig/garb.h"
 #include "fig/copy.h"
 #include "serpent/serpent.h"
+#include "fish/fish.h"
 
 static const float MOST = 3.40282347e+38f;
 /// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is;
 /// BY_LINE: a snake's, or whatever lies along a row of bones (c/serpent), `which` of the parts.
-typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_LINE } HeldBy;
+/// BY_SAID: whoever made it said so at each point (fish/fish.h, fish_HANGS).
+typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_LINE, BY_SAID } HeldBy;
 typedef struct { HeldBy by; size_t bone; V3 seat; size_t which; } Holder;
 LIST(Holder, Holders);
 typedef struct { Mem *m; Words names; } Slots;
@@ -359,12 +361,23 @@ static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n
         else if (by.by == BY_SEAT) {}
         else if (along_row(m, f, w)) by = (Holder){.by = BY_LINE, .which = i};
         else if ((!w->bone.is || recipe_is(w->bone.v, "body")) && skinned) by.by = BY_SKIN;
-        else if (!w->bone.is || recipe_is(w->bone.v, "auto")) by.by = BY_NEAREST;
+        else if (!w->bone.is || recipe_is(w->bone.v, "auto")) by.by = mesh_layer(&made, fish_HANGS[0]) ? BY_SAID : BY_NEAREST;
         else if (recipe_is(w->bone.v, "body")) return told(at, p.span, why, "bone=\"body\" needs a body: grown muscles or a base()");
         else { by.by = BY_BONE; if ((by.bone = fig_bone(m, f, n->near, fig_word(m, w->bone.v), why)) == NO_BONE) return false; }
         PUSH(m, *holders, by);
     }
     return true;
+}
+/// What holds a point by the word of who made it.
+static Shares said_at(Mem *m, const Mesh *mesh, size_t v, size_t bones) {
+    Shares o = {0};
+    for (int c = 0; c < 4; c++) {
+        const Layer *l = mesh_layer(mesh, fish_HANGS[c]);
+        if (!l || l->data.kind != OF_F32) break;
+        const float is = AT(l->data.f32, v), bone = floorf(is);
+        if (is - bone > 0.f && is >= 0.f && bone < (float)bones) PUSH(m, o, ((Share){(uint16_t)bone, (is - bone) / 0.999f}));
+    }
+    return o;
 }
 /// One part alone, its points numbered from its first. A point that lies in one place with another part's is one with it, and that other's.
 static Mesh alone(Mem *m, const Mesh *all, Ats own, V3s at) {
@@ -394,7 +407,7 @@ static bool stays(const char *name) {
     static const char *const KEEP[] = {"normal", "uv", "color", "mat", "part", "leaf", "strip", "sewn", "mark:lay.u", "mark:lay.v", "mark:lay.n", "mark:face.x", "mark:face.y", "mark:face.z", "mark:face.lip", "mark:face.lid", "mark:face.ear",
         "mark:broken", "mark:edge", "mark:low", "mark:run", "mark:use", "mark:beaten", "mark:held", "mark:ground", "mark:bend", "mark:sweat", "mark:struck"};
     for (size_t i = 0; i < sizeof KEEP / sizeof *KEEP; i++) if (!strcmp(name, KEEP[i])) return true;
-    return false;
+    return !strncmp(name, "mark:sea.", 9);
 }
 Json fig_plain(Mem *m, const char *name) {
     static const char *const LEAF[5] = {"leaves", "leaf", "grass", "fern", "reed"};
@@ -557,6 +570,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
                 Shares had = {0}, s = {0};
                 if (garment) had = AT(w, i);
                 else if (h->by == BY_BONE) PUSH(&one_, had, ((Share){(uint16_t)h->bone, 1.f}));
+                else if (h->by == BY_SAID) had = said_at(&one_, &mesh, own.p[i], f.joints.n);
                 else if (h->by == BY_WHOLE) { Hang y = fig_person_held(&one_, person, here.p[i]); for (int c = 0; c < HANGS; c++) if (y.c[c].by > 0.f) PUSH(&one_, had, y.c[c]); }
                 else had = h->by == BY_SEAT ? AT(seat, 0) : AT(w, i);
                 if (along) row_held(&one_, &rows, along, i, &had);

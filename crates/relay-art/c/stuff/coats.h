@@ -33,7 +33,7 @@ typedef struct StuffKit {
 } StuffKit;
 
 /// What is asked, by `what.is`.
-enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN, STUFF_OWN, STUFF_SERPENT };
+enum { STUFF_SCAN = WHAT_ABOVE, STUFF_ORNAMENT, STUFF_SEWN, STUFF_FACE, STUFF_HAIRS, STUFF_UNDER, STUFF_VISAGE, STUFF_HIDE, STUFF_PELT, STUFF_ADOPT, STUFF_PUNCH, STUFF_SEEN, STUFF_OWN, STUFF_SERPENT, STUFF_SCALES };
 
 /// They hold on to `of` and to `kit`, which are to last as long as they do.
 Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit);

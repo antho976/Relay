@@ -20,6 +20,7 @@ typedef enum { MAP_COLOR, MAP_NORMAL, MAP_ORM, MAP_GLOW, MAP_GRAIN, MAP_KINDS } 
 typedef struct {
     const char *material;
     bool within, over;               // they go in the .glb: if not, it names the material alone; over: a sheet of marks, which melts into what is under it
+    bool marked;                     // the colours of its points are marks for a material that moves them: they stay beside the pictures
     struct { const uint8_t *p; size_t n; } file[MAP_KINDS];
     bool grained;
     float metres, strength;          // of its grain

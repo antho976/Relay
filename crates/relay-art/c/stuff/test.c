@@ -200,11 +200,13 @@ static void design(uint32_t *s, Mem *m, RDesign *d) {
     d->every = next(s) % 6 == 0;
 }
 static _Thread_local bool on_face;                         // hairs are drawn on a face: one ten thousand kilometres off is stopped at, and by right
+/// What a face is drawn by has no metres that a head has not: a stroke 10,000 km off gives up, and no recipe can say one.
+static bool on_a_face;
 static double some(uint32_t *s) {
     static const double OF[8] = {0., 0.0005, 0.002, 0.01, 0.05, 0.3, 1., -0.4};
     uint32_t k = next(s) % 40;
     if (k < 24) return OF[k % 8];
-    if (k == 24) return on_face ? 1. : 1e7;
+    if (k == 24) return on_face ? 1. : on_a_face ? 0.3 : 1e7;
     return real(s) * (k % 2 ? 1. : 0.05);
 }
 static void any(uint32_t *s, Mem *m, const Way *w, void *to, int deep, const char *name) {
@@ -219,6 +221,7 @@ static void any(uint32_t *s, Mem *m, const Way *w, void *to, int deep, const cha
         return;
     }
     if (w == recipe_way_RDrawn() && !on_face) { on_face = true; any(s, m, w, to, deep, name); on_face = false; return; }
+    if (w == recipe_way_RVisage() && !on_a_face) { on_a_face = true; any(s, m, w, to, deep, name); on_a_face = false; return; }
     switch (w->is) {
         case WAY_F64: { double x = some(s); memcpy(to, &x, sizeof x); return; }
         case WAY_F32: { float x = (float)some(s); memcpy(to, &x, sizeof x); return; }

@@ -35,8 +35,11 @@ Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Mes
     g->color = of(mesh, "color", OF_RGBA8);
     g->mat = of(mesh, "mat", OF_U32);
     g->part = of(mesh, "part", OF_U32);
+    // What its material moves by the marks of its points keeps them, painted or not.
+    bool marked = false;
+    for (size_t i = 0; worn && i < worn->n; i++) marked |= worn->p[i].swims != NULL;
     for (size_t i = 0; collision && i < collision->n; i++) PUSH(&own, hulls, plain(&collision->p[i]));
-    for (size_t i = 0; maps && i < 1 + maps->others.n; i++) { GlbMaps x; put(&own, i ? &maps->others.p[i - 1] : maps, &x); PUSH(&own, pics, x); }
+    for (size_t i = 0; maps && i < 1 + maps->others.n; i++) { GlbMaps x; put(&own, i ? &maps->others.p[i - 1] : maps, &x); x.marked = marked; PUSH(&own, pics, x); }
     ask.collision = hulls.p; ask.n_collision = hulls.n;
     ask.maps = pics.p; ask.n_maps = pics.n;
     // A place's assets are held as files all at once: each is as large as it is, and what it was put together from is let go of.

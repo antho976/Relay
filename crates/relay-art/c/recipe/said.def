@@ -999,6 +999,19 @@ STRUCT(RLive, "Live",
     F(D2s, steps, ANY))
 OPT(RLiveOpt, RLive)
 
+// What moves each fish of a shoal, no Rust has it (c/fish/shoal.c). Four marks of a point say where on its fish it is (along it, its fish's own moment,
+// another number of that fish, out on a wing). beat: a second; waves: along one; out: how far its line swings at the snout, in the middle and at the
+// tail, metres; wing: its wings' tips; long_: metres; around: radians a second they go round, 0 for straight on; drift: metres each wanders; up: it swings up and down.
+STRUCT(RSwims, "Swims",
+    F(double, beat, 0)
+    F(double, waves, 0)
+    F(D3, out, 0)
+    F(double, wing, 0)
+    F(double, long_, 0)
+    F(double, around, 0)
+    F(double, drift, 0)
+    F(bool, up, 0))
+MAY(RSwimsMay, RSwims)
 // src/tex/stuff.rs
 // `material("Veil", like="veil", sheer=.6)`.
 STRUCT(RStuff, "Stuff",
@@ -1036,6 +1049,8 @@ STRUCT(RStuff, "Stuff",
     F(bool, marks, ANY)
     // The leaves that wear it, whose picture it has.
     F(RLeafageOpt, leaf, ANY)
+    // Many fish in one mesh, which it moves.
+    F(RSwimsMay, swims, ANY)
     F(RSpan, span, OUT))
 
 // src/tex/field.rs
@@ -1331,6 +1346,18 @@ FIELDS(RFieldSerpent,
     F(RSerpentIs, is_, 0)
     F(Text, drawn, 0))
 
+// No Rust has it: a fish's scales, by where on it a place is (marks `sea.along` and `sea.round`). along, round: how many there are from snout to tail and
+// from belly to back; long_: metres from snout to tail.
+WORDS(RScaleIs, "ScaleIs", LOWER,
+    U(SCALE_IS_RISE, "Rise")
+    U(SCALE_IS_EACH, "Each")
+    U(SCALE_IS_EDGE, "Edge"))
+FIELDS(RFieldScales,
+    F(double, along, 0)
+    F(double, round_, 0)
+    F(double, long_, 0)
+    F(RScaleIs, is_, 0))
+
 // src/tex/field.rs
 ENUM(RField, "Field", LOWER,
     V(FIELD_NUM, "Num", double, num)
@@ -1408,7 +1435,8 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_OWN, "OwnPaint", RFieldOwn, own)
     V(FIELD_PUNCH, "Marks", RFieldPunch, punch)
     V(FIELD_SEEN, "Seen", RFieldSeen, seen)
-    V(FIELD_SERPENT, "Serpent", RFieldSerpent, serpent))
+    V(FIELD_SERPENT, "Serpent", RFieldSerpent, serpent)
+    V(FIELD_SCALES, "Scales", RFieldScales, scales))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)
@@ -3823,6 +3851,37 @@ STRUCT(RForm, "Form",
     F(D3, up, ANY)
     F(double, size, ANY))
 
+// No Rust has these: what lives in the sea, c/fish.
+// What a fish is. coat: its colours by name, or "" for its kind's.
+STRUCT(RFish, "Fish",
+    F(Text, kind, 0)
+    F(Text, coat, 0)
+    F(double, long_, 0)
+    F(double, bulk, 0)
+    F(double, head, 0)
+    F(double, fins, 0)
+    F(double, tail, 0)
+    F(uint32_t, tris, 0)
+    F(uint32_t, seed, 0))
+WORDS(RShoalForm, "ShoalForm", LOWER,
+    U(SHOAL_FORM_SCHOOL, "School")
+    U(SHOAL_FORM_BALL, "Ball")
+    U(SHOAL_FORM_RING, "Ring"))
+// Many of them in one mesh. radius: of all of it; vary: how much one differs from the next; speed: metres a second, 0 as fast as its kind swims.
+STRUCT(RShoal, "Shoal",
+    F(RShoalForm, form, 0)
+    F(uint32_t, many, 0)
+    F(double, radius, 0)
+    F(double, vary, 0)
+    F(double, speed, 0)
+    F(uint32_t, seed, 0))
+MAY(RShoalMay, RShoal)
+// All of one that is of one stuff, or, with a shoal, all of the shoal.
+STRUCT(RFishPiece, "FishPiece",
+    F(RFish, fish, 0)
+    F(uint32_t, piece, 0)
+    F(RShoalMay, shoal, ANY))
+
 // src/model.rs
 // One step of a solid that this module makes.
 ENUM(ROp, "Op", AS_IS,
@@ -3859,7 +3918,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_ADOPT, "Adopt", RAdopt, adopt)
     V(OP_CLAY, "Clay", RClay, clay)
     V(OP_FORM, "Form", RForm, form)
-    V(OP_SERPENT, "Serpent", RSerpentPiece, serpent))
+    V(OP_SERPENT, "Serpent", RSerpentPiece, serpent)
+    V(OP_FISH, "Fish", RFishPiece, fish))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

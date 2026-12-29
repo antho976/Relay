@@ -5,10 +5,11 @@
 #include "make/forged.h"
 #include "forge/write.h"
 #include "serpent/line.h"
+#include "fish/kept.h"
 
 typedef struct { const RVehicleSpec *of; const Craft *craft; } Kept1;
 LIST(Kept1, Kepts1);
-struct MakeCrafts { Mem mem; pthread_mutex_t lock; Kepts1 all; MakeRobots robots; };
+struct MakeCrafts { Mem mem; pthread_mutex_t lock; Kepts1 all; MakeRobots robots; FishKepts fish; };
 
 /// Of a step the recipe's words have no name for: none of ROp's is left out below that c/model does not make itself.
 static Why not_yet(Mem *m, const char *what) { return make_say(m, "%s%s", CALL_LATER, what); }
@@ -76,6 +77,12 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
         }
         case R_OP_CLAY: return make_clay(n, mem, &o->clay, by, out);
         case OP_FORM: return make_form(n, mem, &o->form, by, out);
+        case OP_FISH: {
+            // Farther off a shoal is as many, each plainer; where a point of one is in the picture stays.
+            RFishPiece f = o->fish; static const double LEVEL[4] = {1., 0.4, 0.15, 0.045};
+            f.fish.tris = (uint32_t)((double)f.fish.tris * SPOT(LEVEL, op->other.level < 3 ? op->other.level : 3));
+            return fish_asked(mem, &f, &n->crafts->fish, &n->crafts->mem, &n->crafts->lock, by->threads, out);
+        }
         case R_OP_HAT: return make_hat(n, mem, o->hat, by->threads, out);
         default: return not_yet(mem, "a step of a solid");
     }
@@ -201,6 +208,7 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     size_t cap = 0;
     n->crafts = mem_grow(&n->mem, NULL, &cap, 1, sizeof *n->crafts);
     n->crafts->robots = (MakeRobots){0};
+    n->crafts->fish = (FishKepts){0};
     mem_open(&n->crafts->mem);
     if (pthread_mutex_init(&n->crafts->lock, NULL)) give_up("no lock to be had");
     n->kit = t->kit;

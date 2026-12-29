@@ -342,7 +342,7 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
         json_key(&meshes, "NORMAL"); json_whole(&meshes, where[1]);
         json_key(&meshes, "TEXCOORD_0"); json_whole(&meshes, where[2]);
         // glTF multiplies a picture by the vertex colour, and ours holds wear and dirt: not on what is painted.
-        if (look != GLB_MATERIALS && !(x && x->within)) { json_key(&meshes, "COLOR_0"); json_whole(&meshes, where[3]); }
+        if (look != GLB_MATERIALS && !(x && x->within && !x->marked)) { json_key(&meshes, "COLOR_0"); json_whole(&meshes, where[3]); }
         if (tangents) { json_key(&meshes, "TANGENT"); json_whole(&meshes, where[4]); }
         if (second) { json_key(&meshes, "TEXCOORD_1"); json_whole(&meshes, where[5]); }
         json_close(&meshes, '}');

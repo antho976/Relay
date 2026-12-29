@@ -1,10 +1,12 @@
 // What an export for Godot has beside its models, by itself, for the tools that find memory errors (check.sh).
 //   test kit <recipe> <n>     n exports of what a recipe makes into a folder whose files are spoilt at random between them
+//   test swims <recipe> 1     a shoal in it wears the shader that moves it, with its numbers, keeps the marks of its points, and nothing else brings that shader
 //   test told <recipe> 1      what is told of a model that moves, of one whose pictures have to be called otherwise, and of one that stands for others
 //   test live <recipe> 1      a light that changes has the shader that changes it and its numbers, one that does not has neither
 // run: kit ../tests/whole/small.star 60
 // run: told ../tests/whole/small.star 1
 // run: live godot/live.star 1
+// run: swims ../tests/whole/sea.star 1
 #include "built/built.h"
 #include "godot/godot.h"
 #include <dirent.h>
@@ -115,8 +117,25 @@ static void live(Mem *m, const char *dir, const BuiltOnes *ones) {
     for (size_t i = 0; i < sizeof HAS / sizeof *HAS; i++) { const Bytes *b = file(&out, HAS[i][0]); if (!says(b, HAS[i][1])) SAY("%s has no %s: %.*s\n", HAS[i][0], HAS[i][1], (int)b->n, (const char *)b->p); }
     if (says(file(&out, "Still.tres"), "live")) SAY("a light that stands is told to change\n");
 }
+static void swims(Mem *m, const char *dir, const BuiltOnes *ones) {
+    for (int with = 1; with >= 0; with--) {
+        GodotKit *k = godot_kit(m, dir, "sea.star"); GodotFiles out = {0}, write = {0}; Words gone = {0}; bool shader = false; size_t moved = 0;
+        for (size_t i = 0; i < ones->n; i++) {
+            const Built *x = AT(*ones, i).built;
+            if (with || strcmp(x->name, "SM_Shoal")) godot_model(k, &(GodotModel){.name = x->name, .glb = &x->glb, .maps = &x->maps}, &out);
+        }
+        godot_done(k, true, &write, &gone);
+        for (size_t i = 0; i < write.n; i++) {
+            const bool is = !strcmp(write.p[i].name, "relay_art_shoal.gdshader");
+            shader |= is;
+            if (jot_ends(jot_t(write.p[i].name), ".tres") && says(&write.p[i].b, "relay_art_shoal.gdshader")) moved += says(&write.p[i].b, "shader_parameter/beat = ") && says(&write.p[i].b, "shader_parameter/swing = Vector3(");
+        }
+        if (shader != (with == 1) || moved != (with ? 1 : 0)) SAY("%s: %s shader, %zu materials that swim\n", with ? "a shoal" : "a fish", shader ? "its" : "no", moved);
+        if (with && (!says(file(&out, "SM_Shoal.glb"), "TEXCOORD_2") || says(file(&out, "SM_Perch.glb"), "TEXCOORD_1"))) SAY("marks where none are read, or none where they are\n");
+    }
+}
 int main(int argc, char **argv) {
-    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live"))) return 2;
+    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live") && strcmp(argv[1], "swims"))) return 2;
     char dir[] = "/tmp/art-godot-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     Mem m;
@@ -140,6 +159,14 @@ int main(int argc, char **argv) {
         mem_close(&m);
         if (rmdir(dir)) SAY("the folder is not empty\n");
         printf("told as it is meant\n");
+        return 0;
+    }
+    if (!strcmp(argv[1], "swims")) {
+        swims(&m, dir, &ones);
+        make_close(t);
+        mem_close(&m);
+        if (rmdir(dir)) SAY("the folder is not empty\n");
+        printf("what swims does\n");
         return 0;
     }
     const int many = atoi(argv[3]);

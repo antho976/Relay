@@ -437,6 +437,8 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
     *uv_ms = ms(start);
     double at = now();
     b->faces = bake_raster(&b->mem, &b->layout, side, 2, threads, &b->layout.said.overlaps);
+    // All fish of a shoal (fish/shoal.c) wear one picture, and mean to.
+    if (t->keep && mesh_layer(c->mesh, "mark:sea.along")) b->layout.said.overlaps = 0;
     if (d) {
         if (!d->ready) ready(c, (float)t->cage);
         Model model = bake_model(&own, c->mesh, &b->layout, b->tangent);

@@ -771,6 +771,21 @@ with its own bones, paint and clips, in some eight lines. `crates/relay-art/reci
   tubes, and are back behind the lids once those are shut.
 - `forge.robot(kind)` is the same thing standing still, as parts for an `Asset`.
 
+## Fish and what else lives in the sea
+
+`f.fish(kind)` (`c/fish/`, C only; `relay-art spec fish` is the whole API) gives a figure its bones, skin, fins, paint and LODs, and `clip.swim(act)` moves it. There
+are 15 kinds of five builds: a tail and fins, flukes, wings, arms, a bell. `crates/relay-art/recipes/sea.star` has one of each build and three shoals.
+
+- **How they are built** (`body.c`, `disc.c`, `soft.c`). A fish is a line of sections from its snout to where its tail fin begins, read off a side and a top view. Its mouth is
+  cut into that and lined, its fins are rays that are told one by one, and a lid shuts over its gills. `bulk= head= fins= tail=` change the measures, and all is made anew.
+- **How they swim** (`moves.c`). A wave runs along the body: each bone turns by the slope of the wave where it is, so that nothing slides, and the wave is as fast as the way it
+  goes asks for. Fins, lids and jaw go with it. A ray has two waves out along its wings, an octopus a wave in each arm, a jellyfish a pulse of its bell.
+- **Paint** (`coat.c`, `scales.c`) is put where marks on the skin say how far along and round it a place is, so any coat fits any kind. Scales are laid in rows
+  that overlap. The skin has a clear film; the fins are a stuff light comes through, in Unreal two-sided foliage and in Godot backlight.
+- **A shoal** (`shoal.c`) is one mesh without a bone. Two more UV sets say of each point how far along its fish it is, which fish that is and how far out on a wing, and
+  the material works out where the fish is by now: `M_Art_Shoal` in Unreal (world position offset), `relay_art_shoal.gdshader` in Godot. All wear one picture of 1024.
+  800 sardines are 64,000 triangles and one draw. A sparser version is the same fish made plainer, so it wears the same picture.
+
 ## Vehicles
 
 `f.vehicle(kind, state=, color=)` on a Figure (`src/vehicle/`, `star_vehicle.rs`; `relay-art spec vehicles` is the whole API) makes one whole: car,

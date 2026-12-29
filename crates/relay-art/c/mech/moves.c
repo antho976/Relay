@@ -751,12 +751,45 @@ static D3 angles(Quat q) {
     return (D3){{ddeg(r.c[0]), ddeg(r.c[1]), ddeg(r.c[2])}};
 }
 static bool still(D3 a, double e) { return fabs(a.c[0]) < e && fabs(a.c[1]) < e && fabs(a.c[2]) < e; }
+MechTracks mech_tracked(Mem *m, const MechBones *b, size_t n, double fps, void (*frame)(void *of, Mem *work, size_t i, Quat *r, V3 *t), void *of) {
+    const size_t many = b->n; MechTracks all = {0}, out = {0}; Quats r_ = {0}; V3s t_ = {0}; D3s last = {0};
+    SIZED(m, all, many); SIZED(m, r_, many); SIZED(m, t_, many); SIZED(m, last, many);
+    for (size_t j = 0; j < many; j++) { all.p[j] = (MechTrack){.bone = b->p[j].name}; SIZED(m, all.p[j].keys, n + 1); }
+    for (size_t i = 0; i <= n; i++) {
+        for (size_t j = 0; j < many; j++) { r_.p[j] = STILL; t_.p[j] = v3(0.f, 0.f, 0.f); }
+        Mem work; mem_open(&work); frame(of, &work, i, r_.p, t_.p); mem_close(&work);
+        for (size_t j = 0; j < many; j++) {
+            D3 e = angles(r_.p[j]), rot, at;
+            // The same turn, written near the last.
+            if (i) for (int q = 0; q < 3; q++) e.c[q] += round((last.p[j].c[q] - e.c[q]) / 360.) * 360.;
+            last.p[j] = e;
+            for (int q = 0; q < 3; q++) { rot.c[q] = round(e.c[q] * 1e4) / 1e4; at.c[q] = round((double)t_.p[j].c[q] * 1e6) / 1e6; }
+            all.p[j].keys.p[i] = (MechKey){(double)i / fps, true, true, rot, at};
+        }
+    }
+    for (size_t j = 0; j < many; j++) {
+        MechKeys keys = all.p[j].keys; bool turns_ = false, goes = false;
+        for (size_t i = 0; i < keys.n; i++) { turns_ |= !still(keys.p[i].rot, 1e-3); goes |= !still(keys.p[i].at, 1e-6); }
+        if (!turns_ && !goes) continue;
+        for (size_t i = 0; i < keys.n; i++) { MechKey *q = &keys.p[i]; if (!turns_) q->rot = (D3){{0., 0., 0.}}; if (!goes) q->at = (D3){{0., 0., 0.}}; q->turns = turns_; q->goes = goes; }
+        PUSH(m, out, all.p[j]);
+    }
+    return out;
+}
+enum { DRONE, SPIDER, HUMANOID, MECH };
+typedef struct { const Bones *rig; const Ctx *c; const char *what; size_t n; double fps; float rounds, speed; int kind; bool looped, goes; } Robot;
+static void framed(void *of, Mem *work, size_t i, Quat *r, V3 *t) {
+    const Robot *w = of; Body p = {work, w->rig, r, t};
+    // A loop's last frame is its first.
+    float u = w->looped ? fractf((float)i / (float)w->n * w->rounds) : (float)i / (float)w->n;
+    if (w->kind == DRONE) drone(&p, w->what, u, w->c); else if (w->kind == SPIDER) spider(&p, w->what, u, w->c); else if (w->kind == HUMANOID) android(&p, w->what, u, w->c); else walker(&p, w->what, u, w->c);
+    if (w->goes) shifted(&p, "root", v3(0.f, -w->speed * (float)((double)i / w->fps), 0.f));
+}
 /// The clip `what` of a robot at `fps` frames a second.
 MechMoved mech_moved(Mem *m, const RRobot *r, const MechBuilt *b, const char *what, const MechAsk *ask, double fps) {
-    enum { DRONE, SPIDER, HUMANOID, MECH };
     static const float USUAL[4][4] = {{4.f, 2.f, 3.0f, 3.6f}, {5.f, 0.9f, 2.2f, 3.f}, {5.f, 1.08f, 2.1f, 3.2f}, {6.f, 2.4f, 6.4f, 5.f}}, SPEEDS[4] = {5.f, 1.1f, 1.35f, 2.3f};
     int kind = recipe_is(r->kind, "drone") ? DRONE : recipe_is(r->kind, "spider") ? SPIDER : recipe_is(r->kind, "humanoid") ? HUMANOID : MECH; bool idle = !strcmp(what, "idle"), walk = !strcmp(what, "walk"), attack = !strcmp(what, "attack");
-    MechMoved out = {.looped = idle || walk}; size_t many = b->bones.n; Ids turns = {0}; const MechKind *own = mech_kind(rig_words(m, "%.*s", (int)r->kind.n, r->kind.p));
+    MechMoved out = {.looped = idle || walk}; size_t many = b->bones.n; const MechKind *own = mech_kind(rig_words(m, "%.*s", (int)r->kind.n, r->kind.p));
     // Sizes go with it, times with the root of its size.
     float k = (float)(r->height / (own ? own->height : 1.8)), slow = sqrtf(k), usual = USUAL[kind][idle ? 0 : walk ? 1 : attack ? 2 : 3] * slow;
     float speed = ask->has_speed ? (float)ask->speed : SPEEDS[kind] * k / slow;
@@ -768,35 +801,8 @@ MechMoved mech_moved(Mem *m, const RRobot *r, const MechBuilt *b, const char *wh
     Ctx c = {k, (float)ask->much, speed, (float)out.seconds / rounds, r->legs}; Bones rig = bones_of(m, &b->bones);
     up = mem_grow(m, NULL, &cap, many + 1, sizeof *up); rig.up = up;
     for (size_t j = 0; j < many; j++) up[j] = b->bones.p[j].parent ? bone_of(&rig, b->bones.p[j].parent) : NO_BONE;
-    MechTracks all = {0}; SIZED(m, all, many); SIZED(m, turns, many);
-    for (size_t j = 0; j < many; j++) { all.p[j] = (MechTrack){.bone = b->bones.p[j].name}; SIZED(m, all.p[j].keys, n + 1); }
-    Quats r_ = {0}; V3s t_ = {0}; SIZED(m, r_, many); SIZED(m, t_, many);
-    D3s last = {0}; SIZED(m, last, many);
-    for (size_t i = 0; i <= n; i++) {
-        double t = (double)i / fps;
-        // A loop's last frame is its first.
-        float u = out.looped ? fractf((float)i / (float)n * rounds) : (float)i / (float)n;
-        for (size_t j = 0; j < many; j++) { r_.p[j] = STILL; t_.p[j] = v3(0.f, 0.f, 0.f); }
-        Mem work; mem_open(&work); Body p = {&work, &rig, r_.p, t_.p};
-        if (kind == DRONE) drone(&p, what, u, &c); else if (kind == SPIDER) spider(&p, what, u, &c); else if (kind == HUMANOID) android(&p, what, u, &c); else walker(&p, what, u, &c);
-        if (ask->travel && walk) shifted(&p, "root", v3(0.f, -speed * (float)t, 0.f));
-        mem_close(&work);
-        for (size_t j = 0; j < many; j++) {
-            D3 e = angles(r_.p[j]), rot, at;
-            // The same turn, written near the last.
-            if (i) for (int q = 0; q < 3; q++) e.c[q] += round((last.p[j].c[q] - e.c[q]) / 360.) * 360.;
-            last.p[j] = e;
-            for (int q = 0; q < 3; q++) { rot.c[q] = round(e.c[q] * 1e4) / 1e4; at.c[q] = round((double)t_.p[j].c[q] * 1e6) / 1e6; }
-            all.p[j].keys.p[i] = (MechKey){t, true, true, rot, at};
-        }
-    }
-    for (size_t j = 0; j < many; j++) {
-        MechKeys keys = all.p[j].keys; bool turns_ = false, goes = false;
-        for (size_t i = 0; i < keys.n; i++) { turns_ |= !still(keys.p[i].rot, 1e-3); goes |= !still(keys.p[i].at, 1e-6); }
-        if (!turns_ && !goes) continue;
-        for (size_t i = 0; i < keys.n; i++) { MechKey *q = &keys.p[i]; if (!turns_) q->rot = (D3){{0., 0., 0.}}; if (!goes) q->at = (D3){{0., 0., 0.}}; q->turns = turns_; q->goes = goes; }
-        PUSH(m, out.keys, all.p[j]);
-    }
+    Robot w = {&rig, &c, what, n, fps, rounds, speed, kind, out.looped, ask->travel && walk};
+    out.keys = mech_tracked(m, &b->bones, n, fps, framed, &w);
 #define AT_(s) ((double)(s) * out.seconds)
 #define CUE_(...) PUSH(m, out.cues, ((MechCue){__VA_ARGS__}))
     if (attack && kind == DRONE) { for (int i = 0; i < 6; i++) CUE_("fire", AT_(SHOTS[i]), false, 0., i % 2 == 0 ? "barrel_l" : "barrel_r"); }

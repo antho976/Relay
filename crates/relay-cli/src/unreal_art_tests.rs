@@ -45,6 +45,12 @@ impl Draw {
         ], slots: vec!["Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember", "Hair"], ..Draw::door() }
     }
 
+    /// A shoal, whose material says how its fish swim.
+    fn shoal() -> Draw {
+        let swims = json!({"beat": 3.9, "waves": 1.1, "out": [0.004, 0.003, 0.02], "wing": 0., "long": 0.2, "around": -0.4, "drift": 0.06, "up": true});
+        Draw { slots: vec!["Shoal"], hulls: 0, stuffs: vec![json!({"name": "Shoal", "pbrMetallicRoughness": {"metallicFactor": 0., "roughnessFactor": 0.4}, "extras": {"relay": {"marks": true, "swims": swims}}})], ..Draw::door() }
+    }
+
     fn png(&self, role: u8) -> Vec<u8> {
         let picture = image::RgbImage::from_fn(16, 16, |x, y| match role { 0 => image::Rgb([self.picture, (x * 15) as u8, 60]), 1 => image::Rgb([128, 128, 255]), _ => image::Rgb([255, 120 + y as u8, 0]) });
         let mut out = std::io::Cursor::new(Vec::new());
@@ -251,6 +257,8 @@ fn steps(dir: &Path) {
     let (gate, far) = (Draw { half: 0.7, socket: true, ..Draw::door() }, Draw { half: 0.7, hulls: 0, ..Draw::door() });
     steps("wider_gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
     step("lamp", "art", "SM_Lamp.glb", &Draw::lamp(), json!({"into": "/Game/Lamp", "nanite": null}));
+    // Many fish in one mesh, which their material moves.
+    step("shoal", "art", "SM_Shoal.glb", &Draw::shoal(), json!({"into": "/Game/Sea"}));
     let mut other = Draw::lamp();
     let glass = other.stuffs[1].clone();
     (other.stuffs[1]["extensions"], other.stuffs[0]["extensions"], other.stuffs[0]["alphaMode"]) = (json!({}), glass["extensions"].clone(), json!("OPAQUE"));
@@ -456,6 +464,9 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     assert!(part(&said, "clips", "Take") != part(&again, "clips", "Take") && part(&said, "pictures", "T_Man_BC") != part(&again, "pictures", "T_Man_BC"));
     // A plain material says nothing special, so that what is in a game already is not touched for it.
     assert!(said["materials"][0].get("special").is_none());
+    std::fs::write(dir.path().join("SM_Shoal.glb"), Draw::shoal().glb()).unwrap();
+    let shoal = &facts(&dir.path().join("SM_Shoal.glb"), &[]).unwrap()["materials"][0]["special"];
+    assert_eq!((&shoal["kind"], &shoal["Beat"], &shoal["Tail"], &shoal["Around"], &shoal["Upright"]), (&json!("Shoal"), &json!(3.9), &json!(0.02), &json!(-0.4), &json!(1.)));
     std::fs::write(dir.path().join("SM_Lamp.glb"), Draw::lamp().glb()).unwrap();
     let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
     let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();

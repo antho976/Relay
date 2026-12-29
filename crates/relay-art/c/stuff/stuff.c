@@ -34,7 +34,7 @@ static bool burns(const RStuff *s) {
 }
 /// Whether an engine needs it to be a material of its own: nothing a picture holds says this.
 static bool apart(const RStuff *s) {
-    return s->sheer > 0. || s->glass > 0. || (s->soft > 0. && !s->soft_on.is) || s->coat > 0. || s->sheen > 0. || s->cut.is || s->through > 0. || s->other.is || s->two_sided.is || s->live.is;
+    return s->sheer > 0. || s->glass > 0. || (s->soft > 0. && !s->soft_on.is) || s->coat > 0. || s->sheen > 0. || s->cut.is || s->through > 0. || s->other.is || s->two_sided.is || s->live.is || s->swims;
 }
 bool stuff_two_sided(const RStuff *s) { return s->two_sided.is ? s->two_sided.v : s->sheer > 0. || s->cut.is || s->through > 0.; }
 StuffPlain stuff_guess(const RStuff *s, const StuffHelp *h) {
@@ -58,6 +58,7 @@ static double usual(const RField *f) {
         case FIELD_PART: case FIELD_TALL: case FIELD_WAVE: return 0.5;
         case FIELD_AO: return 1.;
         case FIELD_OWN: return f->own.is_ == OWN_IS_ROUGH ? .6 : f->own.is_ == OWN_IS_MASK ? 1. : 0.;
+        case FIELD_SCALES: return f->scales.is_ == SCALE_IS_RISE ? .6 : f->scales.is_ == SCALE_IS_EACH ? .5 : .16;
         case FIELD_ADOPT: return f->adopt.is_ == ADOPT_IS_ROUGH ? .6 : f->adopt.is_ == ADOPT_IS_OWN ? 1. : 0.;
         case FIELD_OP: {
             if (!f->op.of.n) return 0.;
