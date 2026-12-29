@@ -416,7 +416,7 @@ static void cockpit(Craft *b, const Body *k, double cu, D2 v, double split) {
     }
     // ---- in it
     gear_seat(b, c, stand_turn(stand_at(d3(0., -2.12, 1.66)), 0, 8.), 0.74, true);
-    shell_block(craft_on(b, c, CABIN), HERE, d3(-0.24, -2.34, 1.42), d3(0.24, -1.86, 1.58), 0.03);
+    shell_block(craft_on(b, c, CABIN), HERE, d3(-0.24, -2.34, 1.42), d3(0.24, -1.46, 1.58), 0.03);
     shell_block(craft_on(b, c, CABIN), stand_turn(stand_at(d3(0., -1.62, 1.98)), 0, 12.), d3(-0.24, -0.02, -0.55), d3(0.24, 0.08, 0.42), 0.03);
     FOR(double, x, -0.17, 0.17) shell_rod(craft_on(b, c, METAL), d3(x, -1.58, 1.5), d3(x, -1.50, 2.42), 0.018, 8);
     FOR(double, x2, -0.055, 0.055) {
@@ -608,6 +608,11 @@ static void engine(Craft *b) {
     shell_turned(craft_on(b, p, STEEL), g, THE(D2s, {{0.12, -0.05}}, {{0.13, 0.04}}, {{0.09, 0.20}}, {{0.03, 0.34}}, {{0., 0.36}}), 18);
     FOR(double, r, 0.22, 0.32, 0.41) {
         shell_hoop(craft_on(b, p, STEEL), g, THE(D2s, {{r - 0.012, 0.02}}, {{r, 0.0}}, {{r + 0.012, 0.02}}, {{r, 0.05}}, {{r - 0.012, 0.02}}), n / 2);
+    }
+    // Four arms hold the rings.
+    for (int i = 0; i < 4; i++) {
+        EngineQ3 q3 = {g};
+        shell_rod(craft_on(b, p, STEEL), engine_q3(&q3, TAU * i / 4., 0.10, 0.022), engine_q3(&q3, TAU * i / 4., 0.455, 0.022), 0.007, 6);
     }
 }
 

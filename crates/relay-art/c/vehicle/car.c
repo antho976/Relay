@@ -1055,6 +1055,7 @@ void car_cabin(Craft *b, const Seating *r) {
     FOR(double, x2, -0.11, 0., 0.10) {
         shell_block(craft_on(b, c, STEEL), stand_turn(stand_at(d3(r->drive + x2, y + 0.24, r->floor + 0.12)), 0, 35.), d3(-0.03, -0.006, -0.045),
             d3(0.03, 0.006, 0.045), 0.003);
+        shell_rod(craft_on(b, c, STEEL), d3(r->drive + x2, y + 0.232, r->floor + 0.13), d3(r->drive + x2, y + 0.09, r->floor + 0.34), 0.007, 8);
     }
     Stand f = stand_along(d3(r->drive, y + 0.53, r->dash - 0.075), d3(0., 0.90, 0.43), d3(1., 0., 0.));
     craft_bone(b, "steering", c, f.o, f.z);

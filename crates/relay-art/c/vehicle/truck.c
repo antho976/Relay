@@ -320,6 +320,12 @@ void truck_lorry(Craft *b) {
         double y5 = q7.c[0], z2 = q7.c[1];
         shell_turned(craft_on(b, c, SECOND), (Stand){d3(0.88, y5 + 0.35, z2), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
             THE(D2s, {{0.03, -0.38}}, {{0.085, -0.365}}, {{0.108, -0.33}}, {{0.108, 0.33}}, {{0.085, 0.365}}, {{0.03, 0.38}}), 18);
+        // Two straps round each, and an arm to the frame.
+        FOR(double, y6, y5 + 0.13, y5 + 0.57) {
+            shell_turned(craft_on(b, c, STEEL), (Stand){d3(0.88, y6, z2), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
+                THE(D2s, {{0.104, -0.018}}, {{0.1115, -0.016}}, {{0.1115, 0.016}}, {{0.104, 0.018}}), 18);
+            shell_block(craft_on(b, c, STEEL), HERE, d3(0.36, y6 - 0.018, z2 - 0.03), d3(0.785, y6 + 0.018, z2 + 0.03), 0.004);
+        }
     }
     Craft *half4 = craft_half(b);
     FOR(double, z2, 0.50, 0.74) {
@@ -352,6 +358,7 @@ void truck_lorry(Craft *b) {
         shell_loft(craft_on(half4, y6 < 0. ? "cab" : c, TRIM), THE(Rings, ring4, ring5), false, false, false);
     }
     shell_block(craft_on(half4, c, RUBBER), HERE, d3(0.62, 2.70, 0.24), d3(1.20, 2.715, 0.72), 0.004);
+    shell_block(craft_on(half4, c, STEEL), HERE, d3(0.36, 2.672, 0.665), d3(1.20, 2.702, 0.725), 0.004);
     // Lamps at the back.
     Stand f = (Stand){d3(0.86, 3.80, 0.80), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)};
     shell_block(craft_on(half4, c, TRIM), f, d3(-0.24, -0.075, -0.05), d3(0.24, 0.075, 0.012), 0.010);
