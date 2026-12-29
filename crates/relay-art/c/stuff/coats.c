@@ -112,6 +112,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_CURVE: return field_curve(m, stuff_field(m, f->curve.of, kit), f->curve.points);
         case FIELD_WAVE: { ONE_IN(f->wave.of); return (Field){.is = F_WAVE, .a = f->wave.period, .of = in}; }
         case FIELD_POW: return field_pow(m, stuff_field(m, f->pow.of, kit), f->pow.by);
+        case FIELD_SERPENT: return above(&NEW(m, SerpentAsk, {.what = {STUFF_SERPENT, SAID}, .lore = serpent_lore(m, &f->serpent.of), .whose = word_of(m, call_json_text(m, recipe_way_RSerpents(), &f->serpent.of)), .is = f->serpent.is_, .drawn = f->serpent.drawn})->what, 12);
         case FIELD_ADOPT: {
             const char *path = word_of(m, f->adopt.of);
             const bool near = f->adopt.is_ == ADOPT_IS_NEAR;

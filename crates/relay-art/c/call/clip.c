@@ -1,6 +1,8 @@
 // What a recipe does to a clip of a figure: the second half of src/star_figure.rs. Every call is one more thing done to it, in the order written.
 #include "call/figure.h"
 #include "call/robot.h"
+#include "call/serpent.h"
+#include "serpent/serpent.h"
 #include <float.h>
 
 static CallClip *clip_of(Star *s, Val self) { CallClip *c = held(self, &call_CLIP); if (!c) star_fail(s, "not a clip"); return c; }
@@ -276,7 +278,20 @@ CALL(do_robot) {
     const CallClip *c = clip_of(s, self);
     return c && call_robot_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
 }
-static const Native ON_CLIP[] = {TAKES("robot", do_robot), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
+CALL(do_serpent) {
+    UNUSED_; BOUND(b); RSerpentAct o;
+    if (!star_bind(s, &b, "serpent", call_SERPENT_ACT, COUNT(call_SERPENT_ACT), 1, a[0], a[1])) return WRONG_;
+    const CallClip *c = clip_of(s, self);
+    if (!c) return WRONG_;
+    RFigureRecipe *f = &AT(store(s)->recipe.figures, c->figure); RClipRecipe *r = &AT(f->clips, c->index); bool round_;
+    // What goes round and round by itself is a loop, until something comes after it on the same bones.
+    if (!call_serpent_act(f, &b, &o)) return WRONG_;
+    round_ = serpent_rounds(o.what, o.path.n > 0);
+    if (!r->acts.n) r->looped |= round_;
+    else for (size_t i = 0; i < r->acts.n && !r->seconds.is; i++) { const RAct *x = &r->acts.p[i].a; if (x->is == ACT_SERPENT && recipe_alike(x->serpent->row, o.row) && !(o.from > 0.) && !o.end.is) r->looped = false; }
+    return ACT(ACT_SERPENT, serpent, NEW(RSerpentAct, o));
+}
+static const Native ON_CLIP[] = {TAKES("robot", do_robot), TAKES("serpent", do_serpent), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
     TAKES("plant", do_plant), TAKES("touch", do_touch), TAKES("go", do_go), TAKES("scene", do_scene), TAKES("walk", do_walk), TAKES("turn", do_turn), TAKES("use", do_use), TAKES("layer", do_layer), TAKES("spring", do_spring),
     TAKES("clean", do_clean), {"loop", do_loop, PARAMS(BLEND), NULL, NULL}, TAKES("expect", do_expect), TAKES("ragdoll", do_ragdoll), {"speed", do_speed, PARAMS(BY), NULL, NULL}, {"trim", do_trim, PARAMS(ENDS), NULL, NULL},
     {"reverse", do_reverse, NULL, 0, NULL, NULL}, {"mirror", do_mirror, NULL, 0, NULL, NULL}, {"root_motion", do_root_motion, PARAMS(TURN), NULL, NULL}, {"in_place", do_in_place, PARAMS(TURN), NULL, NULL}};

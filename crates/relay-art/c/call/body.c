@@ -5,6 +5,7 @@
 #include "beast/pelt.h"
 #include "groom/groom.h"
 #include "human/head.h"
+#include "serpent/line.h"
 
 static bool skin_of(void *of, Mem *m, const LooksPlain *how, RLayers *out) {
     MatsLook l = mats_usual(); (void)of;
@@ -62,6 +63,33 @@ static bool shirted(const RFigureRecipe *f) {
     return false;
 }
 
+/// Snakes and the like of serpent(): their skin and all that is in their mouths. False: it has none, or told.
+static bool serpents(Bound *b, RFigureRecipe *f, RTextMats *out) {
+    Star *s = b->s; Mem *m = store(s)->m; RSerpents all = {0}; SerpentLooks l = {.wear = .25, .seed = count(b, "seed", 1, 0)}; bool good = false; const SerpentKind *first_ = NULL;
+    for (size_t i = 0; i < f->parts.n; i++) { const RSerpentPiece *p = serpent_of(&f->parts.p[i].part.shape); if (p && p->piece == SERPENT_SKIN && !recipe_is(p->of.kind, "row")) ADD(all, p->of); }
+    if (!all.n) return false;
+    l.coat = text(b, "coat", ""); l.color = hue(b, "skin"); l.eyes = hue(b, "eyes"); l.drawn = maybe_text(b, "pattern");
+    static const char *const NONE[] = {"hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "under", "top", "nose", "mane", "horn", "marks"};
+    for (size_t i = 0; i < COUNT(NONE); i++) if (has(b, NONE[i])) star_fail(s, "body() `%s` is not a serpent()'s: it has coat, skin, eyes, pattern, seed", NONE[i]);
+    const char *drawn[16], *coats[8]; size_t n = 0, many = 0;
+    while (serpent_DRAWN[n] && n < COUNT(drawn)) { drawn[n] = serpent_DRAWN[n]; n++; }
+    if (!BAD && l.drawn.is) call_word(s, l.drawn.v, drawn, n, "body() `pattern`");
+    for (size_t i = 0; i < all.n && !BAD && !good; i++) { D3 c; if (!first_) first_ = serpent_kind(all.p[i].kind); good = serpent_colour(&all.p[i], &l, &c); }
+    while (many < COUNT(coats) && first_ && first_->coats[many]) { coats[many] = first_->coats[many]; many++; }
+    if (!BAD && !good) call_word(s, l.coat, coats, many, "body() `coat`");
+    if (BAD) return false;
+    // What is seen through is a stuff, not a paint.
+    for (size_t i = 0; i < all.n; i++) {
+        D3 c; bool there = false; RStuffs *of = &store(s)->stuffs; SerpentLooks usual = l; RStuff x = {.name = T("Slime"), .rough = {true, .06}, .glass = .86, .ior = {true, 1.33}, .depth = {true, all.p[i].thick * 1.3}, .span = here(s)};
+        if (serpent_kind(all.p[i].kind)->form != SERPENT_SLIME) continue;
+        for (size_t k = 0; k < of->n; k++) there |= recipe_is(of->p[k].name, "Slime");
+        if (!serpent_colour(&all.p[i], &l, &c)) { usual.coat = T(""); (void)serpent_colour(&all.p[i], &usual, &c); }
+        x.color = (RD3Opt){true, c};
+        if (!there) ADD(*of, x);
+    }
+    return serpent_painted(m, all.p, all.n, &l, out);
+}
+
 CALL(tex_body) {
     UNUSED_;
     static const char *const BEASTS[] = {"coat", "pattern", "nose", "mane", "horn", "marks"};
@@ -75,10 +103,12 @@ CALL(tex_body) {
         looks_beast(m, &looks, &k, &out);
         return painted(s, &out);
     }
+    if (f && serpents(&b, f, &out)) return painted(s, &out);
+    if (BAD) return WRONG_;
     for (size_t i = 0; i < COUNT(BEASTS); i++) if (has(&b, BEASTS[i])) STOP("body() `%s` is a beast's; a person has skin, eyes, hair, lips, brows, blush, stubble, freckles", BEASTS[i]);
     if (!f) f = call_figure(s, on);
     if (!f) return WRONG_;
-    if (!f->human) STOP("body() paints a body that human() made: call it after %t.human(...) or .beast(...). For another skin there is tex.like(\"skin\")", f->name);
+    if (!f->human) STOP("body() paints a body that human() made: call it after %t.human(...), .beast(...) or .serpent(...). For another skin there is tex.like(\"skin\")", f->name);
     const HumanRecipe h = call_human_made(s, f->human); LooksSkin k = {0}; LooksPerson who; bool scalped = false, stubbled = false, quilted, top; D3 skin, eyes; RD3Opt strands = {0}, browed = {0}, own_skin = {0}, own_eyes = {0};
     // Strands bring their own colour: the skin under them has only a shade of it.
     for (size_t i = 0; i < f->grooms.n; i++) {

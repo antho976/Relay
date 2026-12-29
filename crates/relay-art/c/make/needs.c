@@ -3,6 +3,7 @@
 #include "make/in.h"
 #include "make/forged.h"
 #include "forge/write.h"
+#include "serpent/line.h"
 
 typedef struct { const RVehicleSpec *of; const Craft *craft; } Kept1;
 LIST(Kept1, Kepts1);
@@ -42,6 +43,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             const Craft *c = craft(n->crafts, &o->vehicle.of);
             return vehicle_mesh(mem, c, o->vehicle.part, fewer, NULL, out);
         }
+        case OP_SERPENT: return serpent_mesh(mem, &o->serpent.of, o->serpent.piece, out);
         case R_OP_GROWN: {
             RGrown g = o->grown;
             if (op->other.level) g.level = op->other.level;
