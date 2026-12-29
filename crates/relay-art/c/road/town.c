@@ -43,7 +43,9 @@ static void grown(Town *t, Gates gates) {
         PUSH(t->m, a, rest64(at, TAU64));
     }
     for (size_t i = 1; i < a.n; i++) for (size_t j = i; j && rest64(a.p[j], TAU64) < rest64(a.p[j - 1], TAU64); j--) { const double x = a.p[j]; a.p[j] = a.p[j - 1]; a.p[j - 1] = x; }
-    square_at(t, t->mid, about(t, sq, 0.12), about(t, sq * 0.82, 0.12), turn + FROM(t->d, -0.2, 0.2), "old");
+    // Its dice one after the other: in one call, or in one sum, each compiler asks in an order of its own.
+    const double along = about(t, sq, 0.12), across = about(t, sq * 0.82, 0.12), turned = turn + FROM(t->d, -0.2, 0.2);
+    square_at(t, t->mid, along, across, turned, "old");
     D2s ring = {0}, second = {0}; const double inner = within(r * 0.60, sq * 0.75 + 16., r * 0.8);
     for (size_t i = 0; i < a.n; i++) {
         const double x = rest64(a.p[i], TAU64), next = rest64(a.p[(i + 1) % a.n], TAU64), gap = rest64(next - x, TAU64) > 0. ? rest64(next - x, TAU64) : TAU64; const Gate *g = NULL; D2s line = {0}; const double bend = FROM(t->d, -0.16, 0.16), far = r * FROM(t->d, 0.90, 1.0), wide_ = FROM(t->d, 4.4, 5.6);
@@ -90,7 +92,7 @@ static void strung(Town *t, Gates gates) {
     for (size_t i = 1; i < gates.n; i++) { const double x = PI64 - fabs(rest64(gates.p[i].turn - turn, TAU64) - PI64); if (x > best) { best = x; far = i; } }
     if (best > 1.6) other = gates.p[far].turn; else far = 0;
     b = far ? gates.p[far].at : out_at(t, other, r);
-    const double nx = -sin(turn), ny = cos(turn), bow = FROM(t->d, 5., 11.) * (NEXT(t->d) < 0.5 ? -1. : 1.);
+    const double nx = -sin(turn), ny = cos(turn), far_ = FROM(t->d, 5., 11.), bow = far_ * (NEXT(t->d) < 0.5 ? -1. : 1.);
     PUSH(t->m, main_, a); PUSH(t->m, main_, d2((a.c[0] + t->mid.c[0]) / 2. + nx * bow, (a.c[1] + t->mid.c[1]) / 2. + ny * bow)); PUSH(t->m, main_, t->mid); PUSH(t->m, main_, d2((b.c[0] + t->mid.c[0]) / 2. - nx * bow * 0.8, (b.c[1] + t->mid.c[1]) / 2. - ny * bow * 0.8)); PUSH(t->m, main_, b);
     street(t, "street", 6., 1.8, main_);
     const double sq = within(r * 0.3, 16., 26.), side = NEXT(t->d) < 0.5 ? -1. : 1., mean = atan2(b.c[1] - a.c[1], b.c[0] - a.c[0]);
