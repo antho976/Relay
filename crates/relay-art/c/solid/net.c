@@ -74,15 +74,17 @@ static int halved(V3s p, Tri t, const uint32_t m[3], Tri out[4]) {
 /// Every triangle cut at the points `mid` has for its three edges.
 static void cut_at(Mem *mem, Net *n, Ids mid) {
     Tris all = {0};
+    Ids from = {0};
     SIZED(mem, all, n->tris.n * 2);
     all.n = 0;
     for (size_t f = 0; f < n->tris.n; f++) {
         Tri out[4];
         uint32_t m[3] = {AT(mid, f * 3), AT(mid, f * 3 + 1), AT(mid, f * 3 + 2)};
         int many = halved(n->p, n->tris.p[f], m, out);
-        for (int k = 0; k < many; k++) PUSH(mem, all, out[k]);
+        for (int k = 0; k < many; k++) { PUSH(mem, all, out[k]); if (n->from.n) PUSH(mem, from, AT(n->from, f)); }
     }
     n->tris = all;
+    n->from = from;
 }
 
 // ---- made of a mesh, and what it is
@@ -502,8 +504,9 @@ static void compact(Mem *mem, Net *n) {
 }
 static void without(Net *n, Flags gone) {
     size_t left = 0;
-    for (size_t f = 0; f < n->tris.n; f++) if (!AT(gone, f)) n->tris.p[left++] = n->tris.p[f];
+    for (size_t f = 0; f < n->tris.n; f++) if (!AT(gone, f)) { if (n->from.n) n->from.p[left] = AT(n->from, f); n->tris.p[left++] = n->tris.p[f]; }
     n->tris.n = left;
+    if (n->from.n) n->from.n = left;
 }
 void net_drop_crumbs(Mem *mem, Net *n, size_t least_) {
     Mem own;
@@ -802,36 +805,6 @@ bool net_unpinched(Mem *mem, const Mesh *was, Mesh *m, unsigned threads) {
     return any;
 }
 
-/// Faces that still lie folded on their neighbours are eased flat.
-static void unknot(Net *n, unsigned threads) {
-    Mem own;
-    mem_open(&own);
-    Around a = net_round(&own, n);
-    V3s to = {0};
-    Ids bad = {0};
-    for (int again = 0; again < 8; again++) {
-        V3s way = net_normals(&own, n, &a, threads);
-        Flags touched = flags(&own, n->p.n);
-        bad.n = to.n = 0;
-        for (size_t f = 0; f < n->tris.n; f++) {
-            Tri t = n->tris.p[f];
-            V3 w = unit(raw(n, t));
-            bool lies = false;
-            for (int k = 0; k < 3; k++) lies = lies || dot(w, AT(way, t.v[k])) < 0.12f;
-            if (lies) for (int k = 0; k < 3; k++) if (!AT(touched, t.v[k])) { AT(touched, t.v[k]) = 1; PUSH(&own, bad, t.v[k]); }
-        }
-        if (!bad.n) break;
-        for (size_t i = 0; i < bad.n; i++) {
-            uint32_t v = bad.p[i], from = AT(a.start, v), end = AT(a.start, v + 1);
-            V3 s = v3(0.f, 0.f, 0.f);
-            for (uint32_t k = from; k < end; k++) s = add(s, point(n, corner(n, after(AT(a.corners, k)))));
-            PUSH(&own, to, lerp(point(n, v), mul(s, 1.f / (float)(end > from ? end - from : 1)), 0.6f));
-        }
-        for (size_t i = 0; i < bad.n; i++) AT(n->p, bad.p[i]) = to.p[i];
-    }
-    mem_close(&own);
-}
-
 Mesh net_mesh(Mem *mem, const Net *n) {
     Mesh m = mesh_of_tris(mem, n->p, n->tris);
     for (size_t k = 0; k < n->marks.n; k++) set_f32(mem, &m, solid_why(mem, "%s%s", MARK, n->marks.p[k].name), BY_POINT, n->marks.p[k].v);
@@ -851,43 +824,14 @@ void net_needs(Mem *mem, const Mesh *m, float off_, unsigned threads, size_t out
     mem_close(&own);
 }
 
-enum { REGULAR = 16 };
-/// As `fewer`, but where the body has the mark "fine" it gets four times the triangles for its size. Each side is thinned with the other held.
-static Ids fewer_but(Mem *mem, Ids index, V3s at, const Net *n, size_t many) {
-    const Floats *fine = net_mark(n, "fine");
-    Flags held[2] = {flags(mem, at.n), flags(mem, at.n)};
-    float area[2] = {0.f, 0.f};
-    size_t have[2] = {0, 0};
-    for (size_t i = 0; i < at.n; i++) { const bool is = AT(*fine, i) > .1f; AT(held[0], i) = is ? 0 : THIN_LOCK; AT(held[1], i) = is ? THIN_LOCK : 0; }
-    for (size_t f = 0; f < index.n / 3; f++) {
-        const uint32_t *t = index.p + f * 3;
-        const int side = AT(held[1], t[0]) && AT(held[1], t[1]) && AT(held[1], t[2]) ? 0 : 1;
-        area[side] += len(cross(sub(AT(at, t[1]), AT(at, t[0])), sub(AT(at, t[2]), AT(at, t[0]))));
-        have[side]++;
-    }
-    const float all = area[0] * 4.f + area[1];
-    size_t want[2];
-    want[0] = all > 0.f ? (size_t)((float)many * area[0] * 4.f / all) : 0;
-    want[1] = many - (want[0] < many ? want[0] : many);
-    for (int side = 0; side < 2; side++) {
-        const size_t rest = index.n / 3 - have[side], aim = (rest + want[side]) * 3;
-        if (have[side] <= want[side]) continue;
-        const size_t was = index.n / 3;
-        index = thin_checked(mem, index, at, (Floats){0}, (Floats){0}, held[side], (rest + want[side] * 5 / 2) * 3, FLT_MAX, THIN_ABSOLUTE | REGULAR);
-        index = thin_checked(mem, index, at, (Floats){0}, (Floats){0}, held[side], aim, FLT_MAX, THIN_ABSOLUTE);
-        have[side] -= was - index.n / 3;
-    }
-    return index;
-}
-
 static bool of_two(const Mesh *m, const char *name) {
     const Floats *v = f32s(m, name);
     if (v) for (size_t i = 0; i < v->n; i++) if (v->p[i] != v->p[0]) return true;
     return false;
 }
 static size_t threes(size_t n) { return n < SIZE_MAX / 16 ? n : SIZE_MAX / 16; }
-/// A sculpted body for the game: as few triangles as keep its shape within a hair of its size, and no more than `most`. Points stay
-/// points it had.
+/// A sculpted body for the game: as few triangles as keep its shape within a hair of its size, and no more than `most`; each lies where it is
+/// nearest to what was there.
 Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned threads) {
     if (m->corners.n % 3 || m->corners.n / 3 != faces_of(m)) {
         Mem own;
@@ -900,40 +844,19 @@ Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned thread
     mem_open(&own);
     Mesh o;
     most_ = threes(most_);
-    if (of_two(m, "inner")) {
-        // Two materials meet on it: the line between them is kept.
-        if (solid_fewer(mem, m, most_, 0.f, &o)) o = mesh_copy(mem, m);
-        Floats ones = {0};
-        SIZED(&own, ones, faces_of(&o));
-        FILL(ones, 1.f);
-        set_f32(mem, &o, "soft", BY_FACE, ones);
-        mem_close(&own);
-        return o;
-    }
     Box3 box = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
     mesh_box(m, &box);
     float size = len(sub(box.hi, box.lo));
-    // By its large shape: pits and grain are the normal map's, and would only fold the few faces there are.
     Net n = net_bare(&own, m);
-    net_eased(&own, &n, 5, threads);
-    // How few keep within a hair of it; then so many and a few more, but spread evenly: long thin ones lie badly in a picture. A game
-    // wants no more than `most` however rough it is.
+    // How few keep within a hair of its large shape: pits and grain are the normal map's. A game wants no more than `most` however rough it is.
     size_t few = most_;
     if (!exact) {
-        size_t least_ = most_ / 12 > 200 ? most_ / 12 : 200, now = fewer(&own, m->corners, n.p, least_ * 3, size * 2.5e-4f, 0).n / 3 * 5 / 4;
+        Net soft = net_bare(&own, m);
+        net_eased(&own, &soft, 5, threads);
+        size_t least_ = most_ / 12 > 200 ? most_ / 12 : 200, now = fewer(&own, m->corners, soft.p, least_ * 3, size * 2.5e-4f, 0).n / 3 * 5 / 4;
         few = now < most_ ? now : most_;
     }
-    // Evenly down to some more than that, and the rest where they are missed least: a hole's rim and a thin edge are small, and even
-    // ones alone would cut them to a few corners.
     n.marks = net_marks_of(&own, m);
-    const Floats *finer = net_mark(&n, "fine");
-    bool any = false;
-    for (size_t i = 0; finer && !any && i < finer->n; i++) any = finer->p[i] > .1f;
-    Ids kept = any ? fewer_but(&own, m->corners, n.p, &n, few) : fewer(&own, m->corners, n.p, few * 5 / 2 * 3, FLT_MAX, REGULAR);
-    if (!any) kept = fewer(&own, kept, n.p, few * 3, FLT_MAX, 0);
-    n.tris = (Tris){0};
-    for (size_t f = 0; f < kept.n / 3; f++) PUSH(&own, n.tris, (Tri){{AT(kept, f * 3), AT(kept, f * 3 + 1), AT(kept, f * 3 + 2)}});
-    unfold(&n, threads);
     // A corner's UV is that of any corner its point had: carried as if it were two marks.
     const V2s *had = v2s(m, "uv");
     for (int k = 0; k < 2; k++) {
@@ -941,29 +864,66 @@ Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned thread
         if (had) for (size_t c = 0; c < m->corners.n && c < had->n; c++) AT(one, m->corners.p[c]) = had->p[c].c[k];
         PUSH(&own, n.marks, (NetMark){"", one});
     }
+    const Floats *finer = net_mark(&n, "fine"), *inner_ = f32s(m, "inner");
+    PruneWith with = {0};
+    // Where it is marked "fine" it gets about four times the triangles for its size. Where two materials meet the line between them is kept.
+    bool any = false;
+    for (size_t i = 0; finer && !any && i < finer->n; i++) any = finer->p[i] > .1f;
+    if (of_two(m, "inner")) with.stuff = *inner_;
+    Ids kept = m->corners, was = {0};
+    Flags keen;
+    for (int turn = 0; turn < 2; turn++) {
+        if (any) { with.much.n = 0; for (size_t i = 0; i < n.p.n; i++) PUSH(&own, with.much, AT(*finer, i) > .1f ? 60.f : 1.f); }
+        if (prune_to(&own, n.p, &kept, &n.from, &keen, &with, few, threads)) break;
+        // Two sheets lie on each other, as at the edge of a blade that ends in nothing: each its own points, in the same places.
+        SIZED(&own, was, m->corners.n / 3);
+        for (size_t f = 0; f < was.n; f++) was.p[f] = (uint32_t)f;
+        n.from = was;
+        (void)part(&own, &n, 0.f, threads, NULL);
+        was = n.from;
+        kept = (Ids){0};
+        for (size_t f = 0; f < n.tris.n; f++) for (int k = 0; k < 3; k++) PUSH(&own, kept, n.tris.p[f].v[k]);
+        if (with.stuff.n) { with.stuff = (Floats){0}; for (size_t f = 0; f < was.n; f++) PUSH(&own, with.stuff, AT(*inner_, was.p[f])); }
+        with.crowded = true;
+    }
+    for (size_t f = 0; was.n && f < n.from.n; f++) n.from.p[f] = AT(was, n.from.p[f]);
+    n.tris = (Tris){0};
+    for (size_t f = 0; f < kept.n / 3; f++) PUSH(&own, n.tris, (Tri){{AT(kept, f * 3), AT(kept, f * 3 + 1), AT(kept, f * 3 + 2)}});
+    unfold(&n, threads);
+    Floats edged = zeroes(&own, n.p.n);
+    for (size_t i = 0; i < edged.n; i++) edged.p[i] = AT(keen, i) ? 1.f : 0.f;
+    PUSH(&own, n.marks, (NetMark){"", edged});
     // Parting one place may bring another beside it to light.
     for (int turns = 0; part(&own, &n, mostf(size * 4e-5f, 4e-6f), threads, NULL) && turns < 4;) turns++;
     compact(&own, &n);
-    net_drop_crumbs(&own, &n, 40);
+    // What is left of a piece too small for its number is a splinter; a rivet has a dozen.
+    net_drop_crumbs(&own, &n, 8);
     net_drop_hollows(&own, &n, 0.01f);
-    unknot(&n, threads);
-    Floats v = AT(n.marks, n.marks.n - 1).v, u = AT(n.marks, n.marks.n - 2).v;
-    n.marks.n -= 2;
+    edged = AT(n.marks, n.marks.n - 1).v;
+    Floats v = AT(n.marks, n.marks.n - 2).v, u = AT(n.marks, n.marks.n - 3).v;
+    n.marks.n -= 3;
     V2s uv = {0};
     for (size_t f = 0; f < n.tris.n; f++) for (int k = 0; k < 3; k++) { uint32_t i = n.tris.p[f].v[k]; PUSH(&own, uv, (V2){{AT(u, i), AT(v, i)}}); }
-    const Floats *in = f32s(m, "inner");
     o = net_mesh(mem, &n);
     set_v2(mem, &o, "uv", BY_CORNER, uv);
     size_t faces = faces_of(&o);
     Floats all = {0}, worn = zeroes(&own, faces);
     SIZED(&own, all, faces);
-    FILL(all, in && in->n ? in->p[0] : 0.f);
+    for (size_t f = 0; f < faces; f++) all.p[f] = inner_ ? AT(*inner_, AT(n.from, f)) : 0.f;
     set_f32(mem, &o, "inner", BY_FACE, all);
     const Floats *edge = f32s(&o, "mark:edge");
     if (edge) for (size_t f = 0; f < faces; f++) { Tri t = n.tris.p[f]; worn.p[f] = (AT(*edge, t.v[0]) + AT(*edge, t.v[1]) + AT(*edge, t.v[2])) / 3.f; }
     set_f32(mem, &o, "wear", BY_FACE, worn);
-    // Its own ways are in its normal map: shaded all smooth, or the picture is cut at every knick.
+    // Its own ways are in its normal map: shaded smooth, or the picture is cut at every knick. But where a sharp edge was it is one still: a normal map that
+    // has to turn a side back by half a right angle shows its grain all over it.
     FILL(all, 1.f);
+    const Keyeds e = edges(&own, &n, threads);
+    for (size_t i = 0, j; i < e.n; i = j) {
+        j = same_edge(e, i);
+        const uint32_t c = e.p[i].v, f = c / 3, g = e.p[j - 1].v / 3;
+        if (j - i != 2 || AT(edged, corner(&n, c)) < .5f || AT(edged, corner(&n, after(c))) < .5f) continue;
+        if (dot(unit(raw(&n, n.tris.p[f])), unit(raw(&n, n.tris.p[g]))) < .64f) all.p[f] = all.p[g] = 0.f;
+    }
     set_f32(mem, &o, "soft", BY_FACE, all);
     mem_close(&own);
     return o;

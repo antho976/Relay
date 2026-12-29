@@ -68,7 +68,19 @@ static void told(Duty *a, const BodyOf *b, const Tree *l, const char *clip, stru
         else if (!strcmp(check, "torn")) o.how = SIGHT_DRAWN;
         else if (!strcmp(check, "loose") || !strcmp(check, "floats")) o.how = SIGHT_PIECE;
         for (size_t k = 0; k < out->l.n; k++) o.nth += !strcmp(out->l.p[k].check, check);
+        // Its other places are pictures of their own: `; also 2 cm2 at (.., .., ..), seen from above`.
+        const char *also = strstr(said, "; also ");
+        if (also && !near) o.says = jot_word_of(m, (Text){said, (size_t)(also - said)});
         PUSH(m, out->l, o);
+        for (; also; also = strstr(also + 7, "; also ")) {
+            const char *at = strstr(also, " at (");
+            if (!at || !check_place(at, &o.at)) break;
+            o.nth++;
+            o.from = false;
+            o.says = jot_word_of(m, (Text){also + 7, (size_t)(at - also - 7)});
+            looked_from(at, &o);
+            PUSH(m, out->l, o);
+        }
     }
 }
 static void told_all(Duty *a, const BodyOf *b, const Tree *v, struct SightFaultsOf *out) {
@@ -87,12 +99,10 @@ Tree *duty_do_faults(Duty *a) {
     if (!duty_body(a, rel, name, &body)) return NULL;
     if (duty_figure_file(rel)) {
         const size_t n = strlen(rel);
-        if (body.figure && (review_joints(&body) > 1 || review_clips(&body))) {
-            FigureCall *k = duty_figures(a);
-            const Tree *v = service_file_said(k, rel);
-            if (!v && k->wrong) { a->wrong = k->wrong; return NULL; }
-            if (v) told_all(a, &body, v, &all);
-        }
+        FigureCall *k = duty_figures(a);
+        const Tree *v = body.figure && (review_joints(&body) > 1 || review_clips(&body)) ? service_file_said(k, rel) : service_file_torn(k, rel);
+        if (!v && k->wrong) { a->wrong = k->wrong; return NULL; }
+        if (v) told_all(a, &body, v, &all);
         if ((n < 4 || strcasecmp(rel + n - 4, ".fbx")) && !duty_probe_places(a, rel, NULL, NULL, &all)) return NULL;
     } else {
         CheckConfig cfg;

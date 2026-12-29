@@ -70,6 +70,11 @@ Mesh solid_rounded(Mem *mem, const Mesh *m, double sharp, unsigned threads);
 Why solid_densed(Mem *mem, const Mesh *m, float edge, unsigned threads, Mesh *out);
 /// The simplifier with its lists checked: every corner at a point there is, and as many values as it will read. thin.c
 Ids thin_checked(Mem *mem, Ids index, V3s at, Floats wears, Floats weights, Flags held, size_t aim, float error, uint32_t options);
+/// `index`, three a triangle, made `aim` triangles that lie as near as so few can to what they were; `at` is written: a point that is left goes where it lies best.
+/// `face`: which triangle each was; `keen`: which points lie on an edge that was sharper than fifty degrees. More than `aim` when the rest cannot go. False, and
+/// nothing done: an edge has more than two faces, which would not go; `crowded` lets it be. prune.c
+typedef struct { Floats much, stuff; bool crowded; } PruneWith;      // how much each point counts, and of what each triangle is: all alike if none
+bool prune_to(Mem *mem, V3s at, Ids *index, Ids *face, Flags *keen, const PruneWith *with, size_t aim, unsigned threads);
 /// The edges of triangles that no other runs back along, each once, by their ends upward. `room` may be used again. hull.c
 typedef struct { uint64_t *p; size_t n, cap; } Longs;
 void solid_rims(Mem *mem, const Tri *tri, size_t n, Longs *room, Edges *out);

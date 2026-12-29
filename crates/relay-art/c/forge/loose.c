@@ -266,6 +266,32 @@ static float flat_on(const Lies *l, Whichs some, const Bvh *t) {
     return on;
 }
 
+/// Whether a small piece of part `j` sits on part `i`: rivets that are all one part are as long as the row of them, and may be the plate's own.
+static uint32_t top_of(Ids *up, uint32_t x) { while (AT(*up, x) != x) { AT(*up, x) = AT(*up, AT(*up, x)); x = AT(*up, x); } return x; }
+static bool nailed(const Lies *l, size_t i, size_t j, float small) {
+    Mem own; mem_open(&own);
+    Ids up = {0}, of = {0}; const Whichs faces = l->faces[j]; const float larger = l->all[i].long_ * 0.5f;
+    for (size_t v = 0; v < l->mesh->at.n; v++) PUSH(&own, up, (uint32_t)v);
+    EACH(size_t, f, faces) for (uint32_t k = 0; k < 3; k++) PUSH(&own, of, AT(l->mesh->corners, AT(l->mesh->from, f) + k));
+    for (size_t c = 0; c < of.n; c += 3) for (size_t k = 1; k < 3; k++) { const uint32_t a = top_of(&up, of.p[c]), b = top_of(&up, of.p[c + k]); if (a != b) AT(up, a > b ? a : b) = a < b ? a : b; }
+    V3s lo = {0}, hi = {0}; Tri3s plate = {0};
+    for (size_t k = 0; k < up.n; k++) { PUSH(&own, lo, v3(FLT_MAX, FLT_MAX, FLT_MAX)); PUSH(&own, hi, v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)); }
+    for (size_t c = 0; c < of.n; c++) { const uint32_t r = top_of(&up, of.p[c]); const V3 p = tri_of(l->mesh, faces.p[c / 3]).p[c % 3]; lo.p[r] = lower(lo.p[r], p); hi.p[r] = upper(hi.p[r], p); }
+    // The plate itself: all of `i` but its small pieces.
+    if (i != j) EACH(size_t, f, l->faces[i]) PUSH(&own, plate, tri_of(l->mesh, f));
+    else for (size_t c = 0; c < of.n; c += 3) { const uint32_t r = top_of(&up, of.p[c]); if (len(sub(hi.p[r], lo.p[r])) > larger) PUSH(&own, plate, tri_of(l->mesh, faces.p[c / 3])); }
+    bool is = false;
+    if (plate.n) {
+        const Bvh t = bvh_new(&own, plate, l->threads);
+        for (size_t k = 0; k < up.n && !is; k++) {
+            const float far = lo.p[k].c[0] <= hi.p[k].c[0] ? len(sub(hi.p[k], lo.p[k])) : small; Near q;
+            is = far < small && far > 0.f && bvh_nearest(&t, mul(add(lo.p[k], hi.p[k]), 0.5f), far, &q);
+        }
+    }
+    mem_close(&own);
+    return is;
+}
+
 static void unfastened(const Lies *l, ForgeLooks *out) {
     Mem *m = l->m; const RParts *parts = l->parts; size_t many = 0, first = 0, under = 0;
     for (size_t i = 0; i < parts->n; i++) {
@@ -291,6 +317,8 @@ static void unfastened(const Lies *l, ForgeLooks *out) {
         }
         // Its back is a little less than half of it.
         if (best < whole * 0.25f) continue;
+        for (size_t j = 0; j < parts->n && !is_held; j++) is_held = l->all[j].is && meets(a, &l->all[j], 0.002f) && nailed(l, i, j, small);
+        if (is_held) continue;
         if (!many++) { first = i; under = on; }
     }
     if (!many) return;

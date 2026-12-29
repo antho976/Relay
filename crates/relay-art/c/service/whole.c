@@ -67,6 +67,16 @@ Tree *service_file_said(FigureCall *k, const char *rel) {
     if (!service_figure(k, rel, NULL, &ALL, &f, NULL, NULL)) return NULL;
     return f.joints.n > 1 || f.clips.n || !strcasecmp(rel + strlen(rel) - 4, ".fbx") ? service_figure_said(k, &f, false) : NULL;
 }
+Tree *service_file_torn(FigureCall *k, const char *rel) {
+    static const FigWant ALL;
+    Figure f;
+    if (!service_figure(k, rel, NULL, &ALL, &f, NULL, NULL)) return NULL;
+    const Tree *l = jot_get(service_figure_said(k, &f, false), "findings");
+    Tree *o = jot_object(k->m), *some = jot_list(k->m);
+    for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) if (jot_is(jot_get(l->p[i].is, "check"), "torn")) jot_push(k->m, some, l->p[i].is);
+    jot_set(k->m, o, "findings", some);
+    return o;
+}
 /// What most of a figure's part is of.
 static const char *stuff_of(Mem *m, const Figure *f, uint32_t k) {
     const Layer *part = mesh_layer(&f->mesh, "part"), *named = mesh_layer(&f->mesh, "named"), *mat = mesh_layer(&f->mesh, "mat");

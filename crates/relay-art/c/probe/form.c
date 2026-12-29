@@ -112,6 +112,15 @@ static void pieces(Work *w) {
     for (size_t i = 0; i < o->pieces.n; i++) { ProbePiece *p = &o->pieces.p[i]; p->mid = p->area > 0. ? mul(p->mid, (float)(1. / p->area)) : p->lo; }
 }
 static uint32_t edge_face(const Work *w, size_t e, size_t k) { return AT(w->e.corner_face, AT(w->e.corners, AT(w->e.start, e) + k)); }
+/// Whether a place on the rim of a small piece lies on, or close by, one that is a good deal larger.
+typedef struct { const ProbeForm *o; uint32_t own; float big; } Larger;
+static float span_of(const ProbePiece *p) { return len(sub(p->hi, p->lo)); }
+static bool larger(const void *of, uint32_t t) { const Larger *l = of; const uint32_t i = AT(l->o->piece, t); return i != l->own && span_of(&AT(l->o->pieces, i)) > 2.f * l->big; }
+static bool stands(const Work *w, uint32_t piece, V3 at) {
+    const float big = span_of(&AT(w->o->pieces, piece));
+    Near n;
+    return big < .25f * w->o->big && probe_near(&w->o->tree, at, .15f * big, larger, &(Larger){w->o, piece, big}, &n);
+}
 static void edges(Work *w) {
     Mem *m = w->m;
     ProbeForm *o = w->o;
@@ -137,8 +146,9 @@ static void edges(Work *w) {
     counted(w, "crowded", false, &crowded, "edges with three faces or more", "take the double or inner face out, or move one of the two shapes that meet there by 0.1 mm", three);
     counted(w, "turned", true, &turned_, "edges whose two faces look opposite ways", "turn one side's faces over (their corners the other way round)", against);
     // What is open: edges that hang together are one rim.
-    ProbeSpots rims = {0}, holes = {0};
+    ProbeSpots rims = {0}, holes = {0}, ends_ = {0}, stood = {0};
     Floats high = {0};
+    Flags lifted = {0};
     Ids of = {0};
     if (open.n) { SIZED(m, of, s->at.n); FILL(of, PROBE_NONE); }
     for (size_t i = 0; i < open.n; i++) {
@@ -146,12 +156,13 @@ static void edges(Work *w) {
         const uint32_t t = edge_face(w, open.p[i], 0), r = top(up, ends.v[0]);
         const V3 a = AT(s->at, ends.v[0]), b = AT(s->at, ends.v[1]);
         const float l = len(sub(a, b));
-        if (AT(of, r) == PROBE_NONE) { of.p[r] = (uint32_t)rims.n; PUSH(m, rims, ((ProbeSpot){.at = v3(0.f, 0.f, 0.f), .part = AT(o->piece, t)})); PUSH(m, high, -FLT_MAX); }
+        if (AT(of, r) == PROBE_NONE) { of.p[r] = (uint32_t)rims.n; PUSH(m, rims, ((ProbeSpot){.at = v3(0.f, 0.f, 0.f), .part = AT(o->piece, t)})); PUSH(m, high, -FLT_MAX); PUSH(m, lifted, 0); }
         ProbeSpot *x = &AT(rims, of.p[r]);
         x->at = add(x->at, mul(lerp(a, b, 0.5f), l + 1e-12f));
         x->much += l + 1e-12f;
         x->many++;
         AT(high, of.p[r]) = mostf(high.p[of.p[r]], mostf(a.c[2], b.c[2]));
+        if (!lifted.p[of.p[r]] && !stands(w, x->part, lerp(a, b, 0.5f))) lifted.p[of.p[r]] = 1;
         ProbePiece *p = &AT(o->pieces, x->part);
         p->closed = false;
         p->open++;
@@ -179,8 +190,11 @@ static void edges(Work *w) {
         x.part = p->part;
         if (under) { o->under += (double)x.much; continue; }
         if (p->sheet) continue;
+        // The foot of a rivet, a boss, a strap that stands on something larger is seen by nobody; the open end a helmet or a bell has below, by who lies under it.
+        if (!lifted.p[i]) { PUSH(m, stood, x); continue; }
+        const bool below = x.much > 1.2f * o->big && x.at.c[2] < p->lo.c[2] + .35f * (p->hi.c[2] - p->lo.c[2]);
         p->holes++;
-        PUSH(m, holes, x);
+        PUSH(m, *(below ? &ends_ : &holes), x);
         high.p[i] = FLT_MAX;                            // told of
     }
     for (size_t i = 0; w->f->marked && i < open.n; i++) {
@@ -203,9 +217,15 @@ static void edges(Work *w) {
     }
     o->sheets = sheets;
     o->open = open.n;
-    if (holes.n) {
-        const ProbeSpots g = probe_grouped(m, &holes, 0.f);
-        tell(w, "hole", false, holes.n == 1 ? F("a hole %s (%u edges)", probe_where(m, w->f, &g, 1, round_of), holes.p[0].many) : F("%zu holes: %s", holes.n, probe_where(m, w->f, &g, 4, round_of)), "close it, or make its material doubleSided where one is meant to see in", g, "m round")->marks = rim;
+    if (holes.n + ends_.n + stood.n) {
+        ProbeSpots g = probe_grouped(m, &holes, 0.f);
+        const char *t = !holes.n ? "no hole" : holes.n == 1 ? F("a hole %s (%u edges)", probe_where(m, w->f, &g, 1, round_of), holes.p[0].many) : F("%zu holes: %s", holes.n, probe_where(m, w->f, &g, 4, round_of));
+        // What is mostly meant comes last, and alone it is told only to who asks.
+        if (ends_.n) { const ProbeSpots l = probe_grouped(m, &ends_, 0.f); t = F("%s; besides, its own open end below, %s", t, probe_where(m, w->f, &l, 2, round_of)); for (size_t i = 0; i < l.n; i++) PUSH(m, g, l.p[i]); }
+        if (stood.n) t = F("%s; %zu small part%s open only where %s", t, stood.n, stood.n == 1 ? " is" : "s are", stood.n == 1 ? "it stands on another" : "they stand on another");
+        ProbeFind *f = tell(w, "hole", false, t, "close it, or make its material doubleSided where one is meant to see in", g, "m round");
+        f->marks = rim;
+        f->quiet = !holes.n;
     }
     if (lone) {
         const ProbeSpots g = probe_grouped(m, &thin, o->big * 0.08f);

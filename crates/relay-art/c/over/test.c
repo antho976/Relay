@@ -1,6 +1,6 @@
 // What lies over a body, by itself for the checkers, on bodies of dressed.h:
 //   test bodies <n>   n bodies with garments, a plate and hair, sound and spoilt        test shared   the same from many threads at once
-//   test into          a hollow ball the size of a head with a slot, with a few faces turned round, and with a slit: what is told, how large, what stops
+//   test into          a hollow ball the size of a head with a slot, with a few faces turned round, with a slit, and with a wall come through: what is told, how large, what stops
 //   test hid           a hole under a coat: whose hide= made it
 // run: bodies 12
 // run: into
@@ -99,7 +99,7 @@ static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
 typedef struct { uint64_t sum[6]; size_t found[6]; } Shared;
 static void some(void *of, size_t from, size_t to) { Shared *s = of; for (size_t i = from; i < to; i++) s->sum[i] = body((uint32_t)i, &s->found[i], 1); }
 /// A ball .28 m across. `slot`: faces left out at its front, so wide and high; `turned`: these lie the other way round instead.
-static bool into(const char *name, float wide, float high, bool turned, const char *want, bool stops) {
+static bool into(const char *name, float wide, float high, bool turned, bool walled, const char *want, bool stops) {
     enum { N = 96, M = 64 };
     Mem m;
     mem_open(&m);
@@ -114,13 +114,28 @@ static bool into(const char *name, float wide, float high, bool turned, const ch
         const Tri two[2] = {{{j ? up + i : 0, j < M - 1 ? low + i : low, j < M - 1 ? low + k : low}}, {{up + i, j < M - 1 ? low + k : low, up + k}}};
         for (int q = 0; q < 2; q++) {
             if (q ? !j : j == M - 1) continue;
+            if (walled && j == M - 1) continue;
             Tri t = two[q];
             const V3 mid = mul(add(add(AT(at, t.v[0]), AT(at, t.v[1])), AT(at, t.v[2])), 1.f / 3.f);
             const bool in = mid.c[1] < -.05f && fabsf(mid.c[0]) < wide / 2.f && fabsf(mid.c[2]) < high / 2.f;
-            if (in && !turned) continue;
-            if (in) { const uint32_t x = t.v[1]; t.v[1] = t.v[2]; t.v[2] = x; }
+            if (in && !turned && !walled) continue;
+            if (in && turned) { const uint32_t x = t.v[1]; t.v[1] = t.v[2]; t.v[2] = x; }
             PUSH(&m, tris, t);
         }
+    }
+    // A wall inside, all closed, that comes through the outer one in front, and through a smaller place behind.
+    // They meet round a small opening below, so all is one piece.
+    const size_t own = at.n, faces = tris.n;
+    for (size_t i = 0; walled && i < own; i++) {
+        const V3 p = at.p[i];
+        const float w = p.c[1] < -.05f ? wide : p.c[1] > .05f ? wide / 2.f : 0.f;
+        PUSH(&m, at, mul(p, fabsf(p.c[0]) < w / 2.f && fabsf(p.c[2]) < high / 2.f ? 1.04f : .93f));
+    }
+    for (size_t i = 0; walled && i < faces; i++) { const Tri q = tris.p[i]; const uint32_t o = (uint32_t)own; PUSH(&m, tris, (Tri){{q.v[0] + o, q.v[2] + o, q.v[1] + o}}); }
+    for (uint32_t i = 0; walled && i < N; i++) {
+        const uint32_t p = 1 + (M - 2) * N + i, q = 1 + (M - 2) * N + (i + 1) % N, o = (uint32_t)own;
+        PUSH(&m, tris, (Tri){{p, p + o, q + o}});
+        PUSH(&m, tris, (Tri){{p, q + o, q}});
     }
     Figure f = {.name = "SM_Ball", .mesh = mesh_of_tris(&m, at, tris)};
     PUSH(&m, f.parts, "Steel");
@@ -131,7 +146,7 @@ static bool into(const char *name, float wide, float high, bool turned, const ch
     const RigFindings all = broken_all(&m, &f, &moving, 1);
     const RigFinding *it = NULL;
     for (size_t i = 0; i < all.n && !it; i++) if (!strcmp(all.p[i].check, "torn")) it = &all.p[i];
-    const bool good = want ? it && strstr(it->message, want) && it->error == stops : !it;
+    const bool good = want ? it && strstr(it->message, want) && it->error == stops && (!walled || strstr(it->message, "; also ")) : !it;
     printf("%s: %s%s%s\n", name, it ? it->message : "nothing", it && it->error ? ", stops" : "", good ? "" : "  WRONG");
     mem_close(&m);
     return good;
@@ -210,9 +225,11 @@ static bool button(void) {
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
     if (argc > 1 && !strcmp(argv[1], "into")) {
-        const bool all[] = {into("whole", 0.f, 0.f, false, NULL, false), into("a slot", .16f, .08f, false, "through an opening", true), into("turned", .1f, .08f, true, "turned round", true),
-            into("a slit", .08f, .0045f, false, NULL, false)};
-        return !(all[0] && all[1] && all[2] && all[3]);
+        const bool all[] = {into("whole", 0.f, 0.f, false, false, NULL, false), into("a slot", .16f, .08f, false, false, "through an opening", true), into("turned", .1f, .08f, true, false, "turned round", true),
+            into("a slit", .08f, .0045f, false, false, NULL, false), into("a wall through it", .1f, .08f, false, true, "its skin goes through itself", true),
+            into("two walls", 0.f, 0.f, false, true, NULL, false)};
+        for (size_t i = 0; i < sizeof all; i++) if (!all[i]) return 1;
+        return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "shared")) {
         Shared a = {0};

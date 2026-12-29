@@ -195,7 +195,9 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
         float turn = acosf(withinf(dot(AT(ways, two[0]), AT(ways, two[1])), -1.f, 1.f));
         if (turn < 0.01f) { joined(&side, two[0], two[1]); continue; }
         uint32_t c = AT(e.corners, AT(e.start, i));
-        bool smooth = dot(AT(normals->v3, c), AT(ways, two[0])) < 0.9995f;
+        // Shaded round: no way of its own, and over the edge the same one. A ridge that has two there is drawn as the ridge it is.
+        const uint32_t d = AT(e.corners, AT(e.start, i) + 1), d1 = AT(w.from, two[1] + 1), over = d + 1 == d1 ? AT(w.from, two[1]) : d + 1;
+        bool smooth = dot(AT(normals->v3, c), AT(ways, two[0])) < 0.9995f && dot(AT(normals->v3, c), AT(normals->v3, AT(w.corners, over) == AT(w.corners, c) ? over : d)) > 0.98f;
         // What a generator made has as many sides as it gives it.
         if (sculpted || !smooth || !(turn >= 0.26f && turn < 1.f)) continue;
         bool thinned = false;

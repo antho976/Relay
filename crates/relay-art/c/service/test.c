@@ -9,6 +9,7 @@
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
+//   test torn <n>        where one sees into a thing is the first place of its faults view
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
@@ -30,6 +31,7 @@
 // run: tiles 4
 // run: adopts 1
 // run: clay 2
+// run: torn 2
 // run: lean 1
 // run: alone 4
 // run: starts 16
@@ -991,6 +993,31 @@ static void clay(unsigned threads) {
     mem_close(&m);
     puts("clay: told of its triangles where they are few");
 }
+/// Where one sees into a thing is the first its faults view shows: every such place, the largest first.
+static void torn(unsigned threads) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    static const char IS[] = "a = Asset(\"SM_Ball\")\na.add(solid.ball(.14).cut(solid.ball(.132)).cut(solid.cyl(.03, .1, at=(0, 0, -.14))).dense(.01).push(tex.noise(\"fbm\", .15, seed=2) * -.0065), \"Steel\")\na.done()\n";
+    put(fmt3(&m, root, "torn.star"), IS, strlen(IS));
+    const Tree *a = NULL;
+    for (int i = 0; i < 2; i++) {
+        JsonWrong w;
+        a = service_handle(v, &m, jot_read(&m, jot_t(i ? jot_fmt(&m, "{\"op\":\"view\",\"path\":\"out/SM_Ball.glb\",\"overlay\":\"faults\",\"size\":64,\"root\":\"%s\"}", root) : jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"torn.star\",\"dir\":\"out\",\"root\":\"%s\"}", root)), &w), -1);
+        if (!jot_yes(jot_get(a, "ok"))) SAY("torn: %.*s\n", TREE_T(jot_text(&m, a, false)));
+    }
+    const Tree *l = jot_get(a, "faults");
+    for (size_t i = 0; i < 2; i++) {
+        const char *is = l && l->kind == JSON_LIST && i < l->n ? jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, l->p[i].is, false))) : "nothing";
+        if (!strstr(is, i ? "2 torn (" : "1 torn (")) SAY("its place %zu is %s\n", i + 1, is);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("torn: where one sees in comes first");
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -1116,6 +1143,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "lean")) lean();

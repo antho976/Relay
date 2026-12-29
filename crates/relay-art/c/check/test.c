@@ -2,10 +2,12 @@
 //   test rules <n>             n spoilt art.toml: read, or refused in words
 //   test file <n> <glb ..>     each file, whole and n times spoilt: checked, or its findings say it is none
 //   test places 1              where a finding says it is: read out of its words, and put into them
+//   test pairs <recipe>        of its things in pairs, the first has a fault and the second, much like it, has not: the check is the name's first word
 //   test told <recipe>         what is said of the faults of told.star: of the part that has most of them, with a place, and the line that called for it
 // run: places 1
 // run: rules 25000
 // run: told ../tests/whole/told.star
+// run: pairs ../tests/whole/pairs.star
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
 #include "check/toml.h"
@@ -154,11 +156,41 @@ static void told(const char *path) {
     mem_close(&m);
     printf("%zu findings, each where its fault is\n", c.findings.n);
 }
+static void pairs(const char *path) {
+    Mem m;
+    Bytes b = {0};
+    Wrong w;
+    MakeWrong wrong = {0};
+    BuiltRecipe r;
+    BuiltOnes ones = {0};
+    mem_open(&m);
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    if (!file_load(&m, path, 1 << 20, &b, &w)) SAY("%s\n", w.why);
+    PUSH(&m, b, 0);
+    b.n--;
+    if (!built_read(t, &m, "pairs.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
+    CheckRules rules_ = check_usual();
+    rules_.has_close = rules_.close = true;
+    bool good = ones.n > 0;
+    for (size_t i = 0; i < ones.n; i++) {
+        const CheckSaid c = check_asset(&m, ones.p[i].built, ones.p[i].recipe, &rules_, 2);
+        const char *name = ones.p[i].name + 3, *end = strchr(name, '_');
+        const CheckFinding *is = NULL;
+        for (size_t k = 0; end && k < c.findings.n; k++) if (strlen(c.findings.p[k].check) == (size_t)(end - name) && !strncmp(c.findings.p[k].check, name, (size_t)(end - name))) is = &c.findings.p[k];
+        const bool right = end && (is != NULL) == !strcmp(end, "_Yes");
+        printf("%s: %s%s\n", ones.p[i].name, is ? is->message : "nothing", right ? "" : "  WRONG");
+        good &= right;
+    }
+    make_close(t);
+    mem_close(&m);
+    if (!good) exit(1);
+}
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "rules")) rules(atoi(argv[2]));
     else if (argc == 3 && !strcmp(argv[1], "places")) places();
     else if (argc > 3 && !strcmp(argv[1], "file")) for (int i = 3; i < argc; i++) file(atoi(argv[2]), argv[i]);
     else if (argc == 3 && !strcmp(argv[1], "told")) told(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "pairs")) pairs(argv[2]);
     else return 2;
     return 0;
 }

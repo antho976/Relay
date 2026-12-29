@@ -236,7 +236,7 @@ static void far_some(void *of, size_t from, size_t to) {
         else {
             Mesh one;
             size_t n = place((double)faces_of(near) * f->share);
-            why = solid_fewer(f->w->m, near, n > 4 ? n : 4, 0.f, &one);
+            why = solid_fewer_far(f->w->m, near, n > 4 ? n : 4, &one);
             if (!why) f->out[i] = NEW(f->w->m, Mesh, one);
         }
         AT(*f->wrong, i) = (Fault){why, f->w->a->span};
@@ -277,7 +277,7 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             mesh = finish_asset(w->m, w->name, &one, &d, NULL, 0, w->t->hollows, w->threads).mesh;
         } else {
             size_t n = place((double)faces * much);
-            Why why = solid_fewer(w->m, &f->mesh, n > 4 ? n : 4, 0.f, &mesh);
+            Why why = solid_fewer_far(w->m, &f->mesh, n > 4 ? n : 4, &mesh);
             if (why) return why;
         }
         if (painted) untinted(w->m, &mesh);
