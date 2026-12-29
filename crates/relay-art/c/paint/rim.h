@@ -9,6 +9,8 @@ Rims *rim_new(Mem *m, const Mesh *mesh, double reach, unsigned threads);
 /// Of one place: how near the next edge that stands out is and how sharp that is, and the same of one that lies in.
 typedef struct { struct { float off, sharp; } of[2]; } RimNear;
 RimNear rim_near(const Rims *r, V3 p, V3 n);
+RimNear rim_near_plain(const Rims *r, V3 p, V3 n);          // the same by looking at every edge there is: for a test
+size_t rim_bytes(const Rims *r);                            // what it holds; 0 of none
 /// 1 on an edge, 0 from `reach` off it. `low`: one that lies in.
 float rim_much(double reach, bool low, const RimNear *near);
 size_t rim_count(const Rims *r, bool low);
