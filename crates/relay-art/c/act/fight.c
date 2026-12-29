@@ -765,7 +765,8 @@ static void tumbles(Show *s, const RPlay *p) {
         const float *v = s->spot[k];
         show_plant(s, k, A(0.20));
         put_foot(s, k, A(0.36), flat_at(v[0], v[1], back ? 0.f : 46.f, v[2]), EASE_SMOOTH);
-        for (int i = 2; i <= 11; i++) {
+        // From when they are up behind it until they are over it: before that and after they step, not drawn along the floor.
+        for (int i = 4; i <= (back ? 7 : 9); i++) {
             double x = (double)i / (double)N;
             float fx = (float)x, e = (float)((x + (double)quick(fx)) / 2.), th = round_ * 360.f * e + lean + (end - lean) * fx, tuck = sinf(fx * PIf);
             V3 q = v3(d->half * 0.95f * SIDE_OF(k), -(0.16f + 0.24f * tuck) * leg, -(0.60f - 0.16f * tuck) * leg), h = add(HIP(0.24f + 0.68f * fx), v3(0.f, 0.f, 0.40f * leg));
@@ -781,6 +782,8 @@ static void tumbles(Show *s, const RPlay *p) {
         int kk = show_side(s, 1 - i);
         float v[3];
         show_stood(s, kk, s->stance.feet[1 - i], v);
+        V3 near = add(v3(v[0], v[1], 0.f), mul(u, (back ? -0.05f : 0.10f) * leg));
+        put_foot(s, kk, A(0.81 + 0.05 * (double)i), (DollFoot){{near.c[0], near.c[1], 0.13f * leg, 10.f, 0.3f, v[2], 0.35f}}, EASE_SMOOTH);
         put_foot(s, kk, A(0.90 + 0.05 * (double)i), flat_at(v[0], v[1], 16.f, v[2]), EASE_SMOOTH);
         put_foot(s, kk, A(0.97 + 0.05 * (double)i), flat_at(v[0], v[1], 0.f, v[2]), EASE_STOP);
         memcpy(s->spot[kk], v, sizeof v);
@@ -938,7 +941,8 @@ void fight_jump(Show *s, const RPlay *p) {
     PUTS(l.chest, 18.f, 4.f + 3.f * odd, 0.f);
     PUTS(l.head, 2.f, 0.f, 0.f);
     PUTS(l.arm[0], 34.f, -48.f, 0.86f, 14.f);
-    if (!s->stance.aims[1]) PUTS(l.arm[1], 38.f, -50.f, 0.86f, 14.f); else l.arm[1][1] -= 10.f;
+    // What it holds it keeps where that is, as in all of the leap: flung out for balance with the other, the arm would whip it round.
+    if (!right_kept(s)) PUTS(l.arm[1], 38.f, -50.f, 0.86f, 14.f); else l.arm[1][1] -= 10.f;
     static const Lag LAND = {.pelvis = 0.02, .chest = 0.03, .head = 0.05, .shoulder = 0.03, .arm = {0.03, 0.04}, .wrist = {0.07, 0.07}};
     KEY(down + 0.17 * pace, &l, &LAND);
     // Up again as weight comes up, slower the further it fell; a little past how it stands, and back.
