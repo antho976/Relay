@@ -216,7 +216,8 @@ float query_across(const QueryItems *items, V3 from) {
     return far * 1.01f;
 }
 const char *query_missed(Mem *m, const QueryItems *items, const RRecipe *r, const float *max) {
-    const char *body = r->figures.n ? jot_fmt(m, "%s is a figure, and these questions are of assets: a clip's `track`, or a picture of it, says where its parts are", jot_word_of(m, r->figures.p[0].name)) : NULL;
+    const char *whose = r->figures.n ? jot_word_of(m, r->figures.p[0].name) : "";
+    const char *body = r->figures.n ? jot_fmt(m, "%s is a figure, and these questions are of assets. Of a figure: {\"sizes\": \"%s\", \"round\": \"spine_02\"} gives points of a line round it on its skin (or \"round\": [x, y, z], \"way\": [0, 1, 0]), {\"parts\": \"%s\"} where its parts are", whose, whose, whose) : NULL;
     if (!items->n) return body ? body : "the recipe has no asset with a done()";
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
     for (size_t i = 0; i < items->n; i++) { lo = lower(lo, items->p[i].box.lo); hi = upper(hi, items->p[i].box.hi); }
