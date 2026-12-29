@@ -68,12 +68,14 @@ static const char *const MATS[] = {"Oak", "Iron", "Glass", "Leaf"};
 static Guised thing(Mem *m, uint32_t seed) {
     Heap h = {.m = m};
     uint32_t s = seed * 7919u + 3u;
-    spun(&h, v3(0.f, 0.f, 0.f), luck(&s, .6f, 1.f), belly, luck(&s, .25f, .4f), 14, 28, 0, 0);
+    // One number by luck a line: the order in which a call's own are worked out is each compiler's.
+    const float high = luck(&s, .6f, 1.f), by = luck(&s, .25f, .4f), long_ = luck(&s, 1.2f, 1.6f), tall = luck(&s, .3f, .6f);
+    spun(&h, v3(0.f, 0.f, 0.f), high, belly, by, 14, 28, 0, 0);
     spun(&h, v3(0.f, 0.f, .25f), .05f, belly, .42f, 2, 28, 1, 1);
-    block(&h, v3(.8f, -.3f, 0.f), v3(luck(&s, 1.2f, 1.6f), .3f, luck(&s, .3f, .6f)), 0, 2);
+    block(&h, v3(.8f, -.3f, 0.f), v3(long_, .3f, tall), 0, 2);
     if (seed & 1) block(&h, v3(.8f, .5f, 0.f), v3(1.4f, .52f, .6f), 2, 3);
     if (seed & 2) for (int i = 0; i < 160; i++) {
-        const V3 p = v3(luck(&s, -1.4f, -.6f), luck(&s, -.4f, .4f), luck(&s, .6f, 1.4f));
+        const float x = luck(&s, -1.4f, -.6f), y = luck(&s, -.4f, .4f), z = luck(&s, .6f, 1.4f); const V3 p = v3(x, y, z);
         const uint32_t a = (uint32_t)h.at.n;
         PUSH(m, h.at, p); PUSH(m, h.at, add(p, v3(luck(&s, .03f, .08f), 0.f, .02f))); PUSH(m, h.at, add(p, v3(0.f, luck(&s, .03f, .08f), .06f)));
         face(&h, a, a + 1, a + 2, 3, 4);
