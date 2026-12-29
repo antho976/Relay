@@ -19,7 +19,7 @@ static void asked(Mem *m, const Fitted *x, const Figure *f) {
         if (i % 2) p = add(p, mul(chances(), 0.04f));
         const uint8_t is = (uint8_t)(x->on.hides(x->on.of, p) + 2 * x->on.under(x->on.of, p, &cloth));
         told(&is, 1);
-        const V3 q[3] = {x->on.pressed ? x->on.pressed(x->on.of, p) : p, x->on.tucked(x->on.of, p), x->on.cleared(x->on.of, p)};
+        const V3 q[3] = {x->on.pressed ? x->on.pressed(x->on.of, p) : p, x->on.tucked(x->on.of, p, i % 3 == 0), x->on.cleared(x->on.of, p)};
         told(q, sizeof q);
         Shares on = {0};
         float much = 0.f;
@@ -39,6 +39,18 @@ static void arches(Mem *m, const ShoesMade *o, const Figure *f) {
         told(&near, sizeof near);
     }
 }
+/// A trouser leg that stands out 25 cm, as baggy canvas does over a boot, goes into the boot all round; a hand that hangs there does not.
+static void baggy(Mem *m, const Fitted *x, const Figure *f) {
+    const Pose g = rig_stands(m, f);
+    const V3 knee = AT(g, rig_joint(f, "calf_l")).t, foot = AT(g, rig_joint(f, "foot_l")).t;
+    const V3 mid = lerp(foot, knee, 0.72f);
+    for (int i = 0; i < 12; i++) {
+        const float a = (float)i * 0.5235988f;
+        const V3 p = add(mid, v3(0.25f * cosf(a), 0.25f * sinf(a), 0.f)), in = x->on.tucked(x->on.of, p, true), hand = x->on.tucked(x->on.of, p, false);
+        if (hypotf(in.c[0] - mid.c[0], in.c[1] - mid.c[1]) > 0.12f) bad("a baggy trouser leg stays outside of the boot it goes into");
+        if (len(sub(hand, p)) > 0.f) bad("what hangs beside a boot goes into it");
+    }
+}
 static void one(const Figure *f, const RShoesRecipe *r, unsigned threads, bool may_fail) {
     Mem own;
     mem_open(&own);
@@ -52,7 +64,7 @@ static void one(const Figure *f, const RShoesRecipe *r, unsigned threads, bool m
     if (good) arches(&own, &o, f);
     if (!good)
     { refused++; if (!may_fail) bad(why); told(why, strlen(why)); }
-    else for (size_t i = 0; i < all.n; i++) asked(&own, &AT(all, i), f);
+    else for (size_t i = 0; i < all.n; i++) { asked(&own, &AT(all, i), f); if (!may_fail && !i && recipe_is(r->kind, "riding")) baggy(&own, &AT(all, i), f); }
     mem_close(&own);
 }
 

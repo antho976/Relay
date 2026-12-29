@@ -157,7 +157,13 @@ static void moments(void *of, size_t a, size_t b) {
         for (size_t v = 0; v < s->wall.mesh.at.n; v++) { Xf k = rig_blend(by, &AT(s->wall.skin, v)); t->wall.p[v] = xf_point(&k, s->wall.mesh.at.p[v]); }
         // A rope lies at rest as it was made; its weight is felt as its holder leans.
         V3 down = v3(0.f, 0.f, -9.81f / o->k);
-        if (s->rope) { const Xf *h = &AT(by, o->holder); down = sub(down, sub(xf_point(h, down), xf_point(h, v3(0.f, 0.f, 0.f)))); }
+        if (s->plumb) {
+            const V3 at = t->stiff.p[0];
+            // A grip has laid it into the hand as the hand is made: straight down is from there.
+            const Quat to = quat_between(sub(AT(o->rest, o->rest.n - 1), o->rest.p[0]), v3(0.f, 0.f, -1.f));
+            for (size_t v = 1; v < o->rest.n; v++) t->stiff.p[v] = add(at, quat_turn(to, sub(o->rest.p[v], o->rest.p[0])));
+            down = v3(0.f, 0.f, 0.f);
+        } else if (s->rope) { const Xf *h = &AT(by, o->holder); down = sub(down, sub(xf_point(h, down), xf_point(h, v3(0.f, 0.f, 0.f)))); }
         t->down = wide(down);
         // What swung under it, where it was between two frames, or on the way from rest into the first.
         V3 *at = t->wall.p + s->wall.mesh.at.n;

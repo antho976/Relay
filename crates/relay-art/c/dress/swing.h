@@ -31,7 +31,7 @@ typedef struct {
     bool folded;              // sewn in folds that go along with the sheet
 } SwingSheet;
 /// Something on a body that swings, before it does: a sheet, or a rope (hair, a strap, a tail) of points along its middle from where it is held.
-struct Sway { const char *name; RSwing swing; bool rope; SwingSheet s; V3s nodes; Floats thick; uint16_t holder; Figure wall; };
+struct Sway { const char *name; RSwing swing; bool rope, plumb; SwingSheet s; V3s nodes; Floats thick; uint16_t holder; Figure wall; };   // plumb: it hangs from a hand, however that is turned
 
 /// A sheet as it was simulated: few points, where they went at each frame of each clip, and the cloth itself. is: false for a rope.
 typedef struct { bool is; V3s rest; Tris tris; ClipAts at; Mesh whole; GoesByList with; Floats new_; float thick; } FollowSim;

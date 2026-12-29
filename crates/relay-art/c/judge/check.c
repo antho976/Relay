@@ -22,6 +22,118 @@ float judge_near_bone(const Figure *f, Pose g, size_t j, V3 p) {
 static const char *with_point(Mem *m, float x) { const char *s = rig_num(m, x); return strpbrk(s, ".nN") ? s : rig_words(m, "%s.0", s); }
 static float hundredth(float x) { return roundf(x * 100.f) / 100.f; }
 
+/// A boot: its outside, the garments under it (those of lower numbers), its top, and which bones hold it.
+typedef struct { uint32_t part, number; float top; Flags held; Bvh is; } Boot;
+LIST(Boot, Boots);
+/// Trousers that go into a boot and are too wide for it bulge out through its shaft, and hang in the air beside it. From each face of the
+/// cloth in to the nearest bone of a boot: how far off the boot's outside is it, and how far under its top? (Over the top cloth may stand out.)
+static void out_of_boots(Mem *m, const Figure *f, Pose g, const Ids *worn, float tall, unsigned threads, RigFindings *out) {
+    const Ids *part = member_layer(&f->mesh, "part");
+    const float k = tall / 1.75f, off = 0.012f * k, under = 0.05f * k;
+    const uint32_t first = f->dress + f->cut;                // shoes and gloves are the parts from here to `sewn`
+    const size_t faces = f->mesh.corners.n / 3;
+    if (!part || f->sewn <= first) return;
+    Mem own;
+    mem_open(&own);
+    Boots boots = {0};
+    uint32_t most_ = 0;
+    for (uint32_t b = first; b < f->sewn; b++) {
+        Boot o = {.part = b, .top = -FLT_MAX};
+        Tri3s l = {0};
+        bool foot = false;
+        SIZED(&own, o.held, f->joints.n);
+        FILL(o.held, 0);
+        for (size_t t = 0; t < faces; t++) if (AT(*part, t) == b) {
+            Tri3 x;
+            for (size_t c = 0; c < 3; c++) {
+                const uint32_t v = f->mesh.corners.p[t * 3 + c];
+                x.p[c] = AT(f->mesh.at, v);
+                o.top = mostf(o.top, x.p[c].c[2]);
+                for (int i = 0; i < HANGS; i++) if (AT(f->skin, v).c[i].by > 0.3f) AT(o.held, f->skin.p[v].c[i].bone) = 1;
+            }
+            o.number = AT(*worn, t) / 2;
+            // Its lining shuts a hand under its top, over the cloth in it: that is no outside.
+            if (AT(*worn, t) % 2 == 0) PUSH(&own, l, x);
+        }
+        for (size_t j = 0; j < o.held.n; j++) foot |= o.held.p[j] && !strncmp(f->joints.p[j].name, "foot_", 5);
+        if (!foot || o.number < 2) continue;                 // a glove, or nothing under it
+        o.is = bvh_new(&own, l, threads);
+        most_ = most_ > o.number ? most_ : o.number;
+        PUSH(&own, boots, o);
+    }
+    /// What of one garment is out of its boot.
+    typedef struct { float area, far, low; size_t face; const Boot *boot; } Bulge;
+    LIST(Bulge, Bulges);
+    Bulges bulges = {0};
+    SIZED(&own, bulges, most_ * boots.n);
+    FILL(bulges, ((Bulge){.low = FLT_MAX}));
+    for (size_t t = 0; boots.n && t < faces; t++) {
+        const uint32_t is = AT(*worn, t), a = is / 2;
+        if (!a || is % 2 || a >= most_ || (AT(*part, t) >= first && part->p[t] < f->sewn)) continue;
+        V3 p[3], mid = {{0.f, 0.f, 0.f}}, in = mid;
+        for (size_t c = 0; c < 3; c++) { p[c] = AT(f->mesh.at, AT(f->mesh.corners, t * 3 + c)); mid = add(mid, mul(p[c], 1.f / 3.f)); }
+        float near = FLT_MAX;
+        const Boot *boot = NULL;
+        for (size_t b = 0; b < boots.n; b++) for (size_t j = 0; j < f->joints.n; j++) {
+            const size_t up = f->joints.p[j].parent;
+            if (up == NO_BONE || !boots.p[b].held.p[up]) continue;
+            const V3 from = AT(g, up).t, to = AT(g, j).t;
+            const ToLine s = to_segment(mid, from, to);
+            if (s.far < near) { near = s.far; in = add(from, mul(sub(to, from), s.along)); boot = &boots.p[b]; }
+        }
+        Hit h;
+        if (!boot || a >= boot->number || !(mid.c[2] < boot->top - under) || !(near > off)) continue;
+        if (!bvh_ray(&boot->is, mid, mul(sub(in, mid), 1.f / near), near, &h) || h.t < off) continue;
+        Bulge *o = &AT(bulges, a * boots.n + (size_t)(boot - boots.p));
+        o->area += len(cross(sub(p[1], p[0]), sub(p[2], p[0]))) / 2.f;
+        o->low = leastf(o->low, mid.c[2]);
+        if (h.t > o->far) { o->far = h.t; o->face = t; o->boot = boot; }
+    }
+    for (uint32_t a = 1; a < most_; a++) {
+        // Of a pair the worse.
+        const Bulge *o = &AT(bulges, a * boots.n);
+        for (size_t b = 1; b < boots.n; b++) if (AT(bulges, a * boots.n + b).area > o->area) o = &bulges.p[a * boots.n + b];
+        if (!(o->area > 1.5e-3f * k * k)) continue;
+        const uint32_t v = f->mesh.corners.p[o->face * 3], q = part->p[o->face], b = o->boot->part;
+        const char *cloth = q < f->parts.n && *f->parts.p[q] ? f->parts.p[q] : "a garment", *shoe = b < f->parts.n && *f->parts.p[b] ? f->parts.p[b] : "the boot", *bone = AT(f->joints, AT(f->skin, v).c[0].bone).name;
+        const V3 p = f->mesh.at.p[v];
+        RigFinding x = {.check = "loose", .error = true,
+            .message = rig_words(m, "%s comes out through %s: %.0f cm2 of it hang beside the shaft, up to %.0f cm off it and %.0f cm under its top, near %s at (%.2f, %.2f, %.2f)", cloth, shoe, (double)(o->area * 1e4f), (double)(o->far * 100.f), (double)((o->boot->top - o->low) * 100.f), bone, (double)p.c[0], (double)p.c[1], (double)p.c[2]),
+            .fix = "it is wider than what it goes into: a closer fit= on it (\"regular\", \"slim\"), or tuck=False on the shoes, and it hangs over them"};
+        PUSH(m, x.of, cloth);
+        PUSH(m, x.of, bone);
+        PUSH(m, *out, x);
+    }
+    mem_close(&own);
+}
+
+/// Whether a hand is brought to one of these in every clip (a pike beside a guard): it stands by itself only while nothing moves.
+static bool reached(const Figure *f, Words of) {
+    const Layer *part = mesh_layer(&f->mesh, "part");
+    for (size_t k = 0; k < f->holds.n && part && part->data.kind == OF_U32; k++) {
+        const Hold *h = f->holds.p[k];
+        if (!h->has_on || !h->follows) continue;
+        for (size_t t = 0; t < f->mesh.corners.n / 3; t++) {
+            if (AT(f->skin, f->mesh.corners.p[t * 3]).c[0].bone != h->joint) continue;
+            const char *name = AT(f->parts, AT(part->data.u32, t));
+            for (size_t i = 0; i < of.n; i++) if (!strcmp(of.p[i], name)) return true;
+        }
+    }
+    return false;
+}
+/// What was added to a body and goes through the floor the body itself stands on; NULL for none. `low`: the lowest point of all.
+static const char *sunk(const Figure *f, float low) {
+    const Layer *part = mesh_layer(&f->mesh, "part");
+    const char *name = NULL;
+    float body = FLT_MAX;
+    for (size_t c = 0; c < f->mesh.corners.n && part && part->data.kind == OF_U32; c++) {
+        const float z = AT(f->mesh.at, f->mesh.corners.p[c]).c[2];
+        const uint32_t p = AT(part->data.u32, c / 3);
+        if (!p) body = leastf(body, z);
+        else if (z <= low && p < f->parts.n && *f->parts.p[p]) name = f->parts.p[p];
+    }
+    return low < 0.f && body < FLT_MAX && body > low * 0.1f ? name : NULL;
+}
 typedef struct { int is; uint16_t bone; } Whole;             // 0: not known, 1: of no one bone, 2: all of one
 LIST(Whole, Wholes);
 RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned threads) {
@@ -29,7 +141,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     hold_check(m, f, &out);
     bool let_go = false;
     for (size_t i = 0; i < f->clips.n; i++) let_go |= baked_whole(&f->clips.p[i]);
-    if (!let_go) { RigFindings l = pieces_floating(m, f, threads); for (size_t i = 0; i < l.n; i++) PUSH(m, out, l.p[i]); }
+    if (!let_go) { RigFindings l = pieces_floating(m, f, threads); for (size_t i = 0; i < l.n; i++) if (!reached(f, l.p[i].of)) PUSH(m, out, l.p[i]); }
     #define SAY(check_, bad_, message_, fix_) PUSH(m, out, (RigFinding){.check = check_, .error = bad_, .message = message_, .fix = fix_})
     size_t faces = f->mesh.corners.n / 3, bones = f->joints.n;
     Pose g = rig_stands(m, f);
@@ -131,10 +243,15 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     }
     if (!f->mesh.at.n) return out;
     float tall = hi.c[2] - lo.c[2];
+    if (worn) out_of_boots(m, f, g, worn, tall, threads, &out);
     if (!(tall >= 0.05f && tall <= 30.f)) SAY("size", false, rig_words(m, "it is %.2f m tall", (double)tall), "check the units it was exported in; a person is about 1.8 m");
     // What a hand holds has its middle where that is.
     bool held = rig_joint(f, "gun") != NO_BONE || rig_joint(f, "trigger") != NO_BONE;
-    if (bones > 1 && !held && fabsf(lo.c[2]) > 0.05f * mostf(tall, 0.2f) && lo.c[2] > -0.5f * tall) SAY("ground", false, rig_words(m, "its lowest point is at z = %.2f m", (double)lo.c[2]), "stand it on z = 0, unless it flies or is only arms");
+    if (bones > 1 && !held && fabsf(lo.c[2]) > 0.05f * mostf(tall, 0.2f) && lo.c[2] > -0.5f * tall) {
+        const char *thing = sunk(f, lo.c[2]);
+        if (thing) SAY("ground", false, rig_words(m, "%s goes %.2f m through the floor", thing, (double)-lo.c[2]), "where it is put is its origin, a weapon's is its grip and not its foot: raise it by that much");
+        else SAY("ground", false, rig_words(m, "its lowest point is at z = %.2f m", (double)lo.c[2]), "stand it on z = 0, unless it flies or is only arms");
+    }
     // It faces the way its toes, or the skin of its feet, point from its ankles.
     V2 ahead;
     if (moved_ahead(m, f, &ahead) && ahead.c[1] > 0.7f) SAY("facing", true, "it faces +Y; relay-art and glTF want a body to face -Y", "turn it half round before it is rigged (art_convert turn=180)");

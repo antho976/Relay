@@ -171,6 +171,10 @@ LIST(Blend, Blends);
 typedef struct { uint32_t part, slot; const Mesh *mesh; } FinePart;
 LIST(FinePart, FineParts);
 
+/// Where a face of one part was left out for good under another (its number from 1; UINT32_MAX: not known which), one of those close together.
+typedef struct { uint32_t of, by; V3 at; } RigHid;
+LIST(RigHid, RigHids);
+
 typedef struct Figure Figure;
 struct Figure {
     const char *name;
@@ -196,7 +200,7 @@ struct Figure {
     float pitch, high, fluff;
     Blends blend;
     FineParts fine;
-    Ids keeps;
+    Ids keeps; RigHids hid;
     Grooms grooms;
     Words hairy;
     const struct Bald *bald;

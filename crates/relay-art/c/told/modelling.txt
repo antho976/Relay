@@ -40,4 +40,3 @@ a.add(solid.cyl(.5, .7, at=(0, 0, .35), seg=48).grooves(every=.14, w=.01).cut(so
 a.add(solid.box((.09, .09, 1.5), at=(.5, 0, .75), bev=.004).around(2).add(solid.cyl(.05, 1.1, at=(0, 0, 1.35), rot=(0, 90, 0))), "Wood")
 a.done(collide="convex", lods="auto")
 ```
-crates/relay-art/recipes/modelling.star

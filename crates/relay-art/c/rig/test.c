@@ -202,9 +202,30 @@ static void far_out(void) {
         mem_close(&m);
     }
 }
+/// A pike of steel and wood beside a body floats as one thing, and only that far from the body.
+static void pike(void) {
+    static const uint8_t SIDE[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    static const float AT_[3][2][3] = {{{-.2f, -.2f, 0.f}, {.2f, .2f, 2.f}}, {{.5f, -.02f, 0.f}, {.54f, .02f, 1.8f}}, {{.48f, -.04f, 1.8f}, {.56f, .04f, 2.f}}};
+    Mem m;
+    mem_open(&m);
+    Figure f = {.name = "SK_Pike"};
+    Data part = {.kind = OF_U32};
+    static const char *const PARTS[3] = {"", "Wood", "Steel"};
+    PUSH(&m, f.mesh.from, 0);
+    for (uint32_t b = 0; b < 3; b++) {
+        PUSH(&m, f.parts, PARTS[b]);
+        for (int c = 0; c < 8; c++) PUSH(&m, f.mesh.at, v3(AT_[b][c & 1][0], AT_[b][c >> 1 & 1][1], AT_[b][c >> 2][2]));
+        for (int t = 0; t < 12; t++) { for (int k = 0; k < 3; k++) PUSH(&m, f.mesh.corners, b * 8 + SIDE[t][k]); PUSH(&m, f.mesh.from, (uint32_t)f.mesh.corners.n); PUSH(&m, part.u32, b); }
+    }
+    if (!mesh_set(&m, &f.mesh, "part", BY_FACE, &part)) exit(1);
+    const RigFindings o = pieces_floating(&m, &f, 1);
+    if (o.n != 1 || !strstr(o.p[0].message, "Wood (with Steel) floats 28 cm")) { printf("a pike beside a body: %zu findings, %s\n", o.n, o.n ? o.p[0].message : ""); exit(1); }
+    mem_close(&m);
+}
 int main(int n, char **a) {
     alarm(60);
     far_out();
+    pike();
     alarm(0);
     uint32_t s = 11;
     if (n < 3) return 1;

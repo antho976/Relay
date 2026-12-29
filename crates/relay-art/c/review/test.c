@@ -2,11 +2,13 @@
 //   test cut <n>      n made-up pictures, their subject cut out by what is said of it, some of that odd: and two of them told apart
 //   test bodies <n>   n made-up bodies, some with points that are no numbers and parts of nothing: seen, asked of, and found fault with
 //   test calls <n>    n calls of a snapshot, a brief and a review in a folder of its own, asked and kept with odd things in them
+//   test rounds <n>   n made-up pipes with a second beside them, whose way round is asked for and is known
 //   test matches <n>  n matches of a picture with a made-up body or another picture, asked and kept with odd things in them
 //   test plain <n>    n heaps of triangles of every size, drawn many pixels at once, beside one pixel after the other; and pictures made smaller likewise
 // run: cut 40
 // run: plain 60
 // run: bodies 24
+// run: rounds 40
 // run: calls 400
 // run: matches 36
 // threads: cut 6
@@ -254,7 +256,7 @@ static void piece(Mem *m, uint32_t *s, Mesh *to, uint32_t part) {
 static uint64_t said(Mem *m, uint64_t h, const Doc *d) { JsonOut o = json_out(m, false); stuff_doc_put(&o, d); return hashed(h, o.to.p, o.to.n); }
 static int bodies(int n) {
     static const char *const NAMES[] = {"SM_Cup", "Sm_Wood_Table_02", "\xc3\x89t", "x"}, *const MATS[] = {"Gold", "Logo_Hair", "Glass"};
-    static const char *const ASKS[] = {"{\"fit\":[\"Gold\",\"Glass\"]}", "{\"parts\":true}", "{\"sym\":true}", "{\"see\":\"Gold\"}", "{\"see\":[0,0,0.5],\"turn\":400}", "{\"see\":[1e38,-1e38,0]}", "{\"sym\":\"all\",\"x\":1e30,\"near\":-1}", "{\"fit\":3}", "{\"see\":\"Glass\",\"from\":[0,0,0],\"to\":[0,0,0]}", "{\"sizes\":1}", "7"};
+    static const char *const ASKS[] = {"{\"fit\":[\"Gold\",\"Glass\"]}", "{\"parts\":true}", "{\"sym\":true}", "{\"see\":\"Gold\"}", "{\"see\":[0,0,0.5],\"turn\":400}", "{\"see\":[1e38,-1e38,0]}", "{\"sym\":\"all\",\"x\":1e30,\"near\":-1}", "{\"fit\":3}", "{\"see\":\"Glass\",\"from\":[0,0,0],\"to\":[0,0,0]}", "{\"sizes\":1}", "{\"sizes\":1,\"round\":[0.1,0.1,0.1],\"way\":[0,1,1]}", "{\"sizes\":1,\"round\":[1e38,0,-1e38],\"way\":[1e38,1e38,1]}", "{\"sizes\":1,\"round\":\"head:9\"}", "7"};
     static Rgba dots[64];
     static const Picture picture = {8, 8, dots};
     uint32_t s = 41;
@@ -525,8 +527,63 @@ static int matches(int n) {
     printf("%d of %d matched, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }
+/// A pipe of 48 sides from below to above, closed by nothing.
+static void pipe_(Mem *m, V3s *at, Tris *t, V3 c, float r, float half) {
+    for (int k = 0; k < 48; k++) {
+        const uint32_t n = (uint32_t)at->n;
+        for (int j = 0; j < 2; j++) for (int e = 0; e < 2; e++) {
+            const float w = (float)((k + j) % 48) * 6.2831853f / 48.f;
+            PUSH(m, *at, v3(c.c[0] + r * sinf(w), c.c[1] - r * cosf(w), c.c[2] + (e ? half : -half)));
+        }
+        PUSH(m, *t, ((Tri){{n, n + 2, n + 3}}));
+        PUSH(m, *t, ((Tri){{n, n + 3, n + 1}}));
+    }
+}
+static double num_of(Mem *m, const Doc *d) { return d && d->text ? strtod(ask_say(m, "%.*s", (int)d->n, d->text), NULL) : -1.; }
+static int rounds(int n) {
+    static const char *const MATS[] = {"Skin", "Hair"};
+    uint32_t s = 5;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        Star *star = star_open(&m, NULL);
+        V3s at = {0};
+        Tris t = {0};
+        const float r = .1f + real(&s) * .4f, off = i % 3 ? real(&s) * .05f : 0.f, high = real(&s) * .8f - .4f;
+        const V3 c = v3(real(&s) - .5f, real(&s) - .5f, 1.f);
+        const int many = 4 + (int)(next(&s) % 40);
+        pipe_(&m, &at, &t, c, r, .5f);
+        pipe_(&m, &at, &t, v3(c.c[0] + r * 2.5f, c.c[1], c.c[2]), r, .5f);
+        Mesh a = mesh_of_tris(&m, at, t);
+        Ids of = {0};
+        for (size_t k = 0; k < t.n; k++) PUSH(&m, of, 0);
+        mesh_set(&m, &a, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = of});
+        BodyOf b = review_asset(&m, "SM_Pipe", &a, MATS, 2, NULL, (Text){"", 0});
+        const char *q = ask_say(&m, "{\"sizes\":\"SM_Pipe\",\"round\":[%f,%f,%f],\"way\":[0,0,1],\"points\":%d,\"off\":%f}", (double)c.c[0], (double)c.c[1], (double)(c.c[2] + high), many, (double)off), *why = "";
+        Json j;
+        JsonWrong w;
+        if (!json_read(&m, q, strlen(q), &j, &w)) SAY("%s\n", w.why);
+        const Doc *d = measure_ask(&m, star, &b, &j, 1, &why), *l = stuff_doc_get(stuff_doc_get(d, "round"), "points");
+        if ((l ? l->of.n : 0) != (size_t)many) SAY("%s: %zu places, not %d (%s)\n", q, l ? l->of.n : 0, many, why);
+        float before = -1.f;
+        for (int k = 0; k < many; k++) {
+            const Doc *p = stuff_doc_at(l, (size_t)k);
+            const float x = (float)num_of(&m, stuff_doc_at(p, 0)) - c.c[0], y = (float)num_of(&m, stuff_doc_at(p, 1)) - c.c[1], far = hypotf(x, y) - off;
+            float turned = atan2f(x, -y);
+            if (turned < -1e-2f) turned += 6.2831853f;
+            if (far > r + .002f || far < r * .9978f - .002f) SAY("%s: place %d lies %.4f from the middle, not %.4f\n", q, k, (double)far, (double)r);
+            if (!k && fabsf(turned) > .02f) SAY("%s: the first is not in front\n", q);
+            if (turned <= before) SAY("%s: place %d is not further round\n", q, k);
+            before = turned;
+        }
+        if (fabs(num_of(&m, stuff_doc_get(stuff_doc_get(d, "round"), "cm")) - (double)(r * 628.31853f)) > (double)r * 1.) SAY("%s: not so far round\n", q);
+        mem_close(&m);
+    }
+    printf("%d gone round\n", n);
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "plain") ? plain(n) : !strcmp(argv[1], "bodies") ? bodies(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "matches") ? matches(n) : 2;
+    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "bodies") ? bodies(n) : !strcmp(argv[1], "rounds") ? rounds(n) : !strcmp(argv[1], "plain") ? plain(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "matches") ? matches(n) : 2;
 }

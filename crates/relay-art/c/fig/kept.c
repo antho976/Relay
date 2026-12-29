@@ -292,7 +292,7 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     ONE(k, f->pitch); ONE(k, f->high); ONE(k, f->fluff);
     EACH(k, f->blend, b, { must(k, &b.name); EACH(k, b.of, s, { must(k, &s.clip); ONE(k, s.speed); ONE(k, s.direction); }); });
     EACH(k, f->fine, p, { ONE(k, p.part); ONE(k, p.slot); POINTED(k, OF_MESH, Mesh, p.mesh, mesh); });
-    NUMBERS(k, f->keeps);
+    NUMBERS(k, f->keeps); NUMBERS(k, f->hid);
     EACH(k, f->grooms, g, { groom(k, &g); });
     WORDS_IO(k, f->hairy);
     is = f->bare != NULL;

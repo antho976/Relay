@@ -1,6 +1,8 @@
 // What is wrong with rigs and clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
+//   test boots        a trouser leg in a boot, as wide as it holds and wider
 // run: bodies 10
+// run: boots
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -96,9 +98,81 @@ static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
     mem_close(&m);
     return sum;
 }
+/// A pipe round the way up, its faces in a layer's numbers.
+static void pipe(Mem *m, V3s *at, Tris *tris, Hangs *skin, Ids of[3], float r, float low, float high, uint16_t bone, const uint32_t is[3]) {
+    enum { ROUND = 24, UP = 12 };
+    const uint32_t from = (uint32_t)at->n;
+    for (int i = 0; i <= UP; i++) for (int k = 0; k < ROUND; k++) { const float a = (float)k * 6.2831853f / (float)ROUND; PUSH(m, *at, v3(cosf(a) * r, sinf(a) * r, low + (high - low) * (float)i / (float)UP)); PUSH(m, *skin, ((Hang){{{bone, 1.f}}})); }
+    for (uint32_t i = 0; i < UP; i++) for (uint32_t k = 0; k < ROUND; k++) {
+        const uint32_t a = from + i * ROUND + k, b = from + i * ROUND + (k + 1) % ROUND;
+        PUSH(m, *tris, ((Tri){{a, b, b + ROUND}}));
+        PUSH(m, *tris, ((Tri){{a, b + ROUND, a + ROUND}}));
+        for (int t = 0; t < 2; t++) for (int l = 0; l < 3; l++) PUSH(m, of[l], is[l]);
+    }
+}
+/// How many findings say that a leg of cloth so wide is out of a boot of 6 cm that ends 45 cm up; `over`: it was put on over the boot.
+static size_t burst(float wide, bool over) {
+    static const char *const LAYERS[3] = {"worn", "part", "mat"}, *const BONES[4] = {"root", "calf_l", "foot_l", "ball_l"};
+    static const V3 AT_[4] = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, .5f}}, {{0.f, 0.f, -.4f}}, {{0.f, -.12f, -.08f}}};
+    Mem m;
+    mem_open(&m);
+    Figure f = {.name = "SK_Leg", .dress = 1, .sewn = 2};
+    for (size_t j = 0; j < 4; j++) PUSH(&m, f.joints, ((Joint){BONES[j], j ? j - 1 : NO_BONE, {.t = AT_[j], .r = {{0.f, 0.f, 0.f, 1.f}}, .s = {{1.f, 1.f, 1.f}}}}));
+    static const char *const PARTS[3] = {"", "boot_l", "Oilskin"};
+    for (int i = 0; i < 3; i++) { PUSH(&m, f.parts, PARTS[i]); PUSH(&m, f.mats, PARTS[i]); }
+    V3s at = {0};
+    Tris tris = {0};
+    Ids of[3] = {{0}, {0}, {0}};
+    pipe(&m, &at, &tris, &f.skin, of, .06f, .1f, .45f, 1, (const uint32_t[]){over ? 2 : 4, 1, 1});
+    pipe(&m, &at, &tris, &f.skin, of, .055f, .02f, .12f, 2, (const uint32_t[]){over ? 2 : 4, 1, 1});
+    // Its lining shuts under its top, over the cloth in it: nobody's outside.
+    pipe(&m, &at, &tris, &f.skin, of, .02f, .3f, .39f, 1, (const uint32_t[]){over ? 3 : 5, 1, 1});
+    pipe(&m, &at, &tris, &f.skin, of, wide, .2f, 1.f, 1, (const uint32_t[]){over ? 4 : 2, 2, 2});
+    f.mesh = mesh_of_tris(&m, at, tris);
+    for (int l = 0; l < 3; l++) if (!mesh_set(&m, &f.mesh, LAYERS[l], BY_FACE, &(Data){.kind = OF_U32, .u32 = of[l]})) give_up("no such layer");
+    const RigFindings l = judge_figure(&m, &f, (RigFindings){0}, 2);
+    size_t n = 0;
+    for (size_t i = 0; i < l.n; i++) n += l.p[i].error && !strcmp(l.p[i].check, "loose") && strstr(l.p[i].message, "Oilskin comes out through boot_l");
+    mem_close(&m);
+    return n;
+}
+static bool sunk(float low);
+static int boots(void) {
+    static const struct { float wide; bool over; size_t is; } TRIED[] = {{.05f, false, 0}, {.065f, false, 0}, {.10f, false, 1}, {.10f, true, 0}, {.25f, false, 1}};
+    for (size_t i = 0; i < sizeof TRIED / sizeof *TRIED; i++) {
+        const size_t n = burst(TRIED[i].wide, TRIED[i].over);
+        if (n != TRIED[i].is) { printf("a leg of %.3f m, put on %s the boot: %zu findings, not %zu\n", (double)TRIED[i].wide, TRIED[i].over ? "over" : "before", n, TRIED[i].is); return 1; }
+    }
+    if (!sunk(.57f) || sunk(0.f)) { printf("a pole through the floor is not told by its name\n"); return 1; }
+    printf("5 legs told apart\n");
+    return 0;
+}
+/// A pole beside a body, `low` under the floor: whether it is told by its name.
+static bool sunk(float low) {
+    static const char *const LAYERS[3] = {"worn", "part", "mat"}, *const PARTS[2] = {"", "Pole"};
+    Mem m;
+    mem_open(&m);
+    Figure f = {.name = "SK_Post"};
+    PUSH(&m, f.joints, ((Joint){"root", NO_BONE, TRS_HERE}));
+    PUSH(&m, f.joints, ((Joint){"spine_01", 0, TRS_HERE}));
+    for (int i = 0; i < 2; i++) { PUSH(&m, f.parts, PARTS[i]); PUSH(&m, f.mats, PARTS[i]); }
+    V3s at = {0};
+    Tris tris = {0};
+    Ids of[3] = {{0}, {0}, {0}};
+    pipe(&m, &at, &tris, &f.skin, of, .2f, 0.f, 1.8f, 0, (const uint32_t[]){0, 0, 0});
+    pipe(&m, &at, &tris, &f.skin, of, .02f, -low, 2.f - low, 0, (const uint32_t[]){0, 1, 1});
+    f.mesh = mesh_of_tris(&m, at, tris);
+    for (int l = 0; l < 3; l++) if (!mesh_set(&m, &f.mesh, LAYERS[l], BY_FACE, &(Data){.kind = OF_U32, .u32 = of[l]})) give_up("no such layer");
+    const RigFindings l = judge_figure(&m, &f, (RigFindings){0}, 2);
+    bool told = false;
+    for (size_t i = 0; i < l.n; i++) told |= !strcmp(l.p[i].check, "ground") && strstr(l.p[i].message, "Pole goes 0.57 m through the floor");
+    mem_close(&m);
+    return told;
+}
 typedef struct { uint64_t sum[8]; size_t found[8]; } Shared;
 static void some(void *of, size_t from, size_t to) { Shared *s = of; for (size_t i = from; i < to; i++) s->sum[i] = body((uint32_t)i, &s->found[i], 1); }
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "shared")) {
         Shared a = {0};
         share(8, 1, 3, some, &a);

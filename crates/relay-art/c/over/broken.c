@@ -908,6 +908,21 @@ static Into seen_into(const BrokenWhole *w, const BrokenSpot *s, V3 *rim) {
     mem_close(&own);
     return o;
 }
+/// What left out a piece of the same thing within 5 cm of a face, as it stood when it was dressed: its name, or NULL. "" for one not known.
+static const char *hider_of(const BrokenWhole *w, size_t face) {
+    const Tri3 t = tri_at(w->f->mesh.at, AT(w->tris, face));
+    const V3 mid = middle3(&t);
+    const RigHid *best = NULL;
+    float near = 0.05f * mostf(w->k, 0.2f);
+    for (size_t i = 0; i < w->f->hid.n; i++) {
+        const RigHid *h = &w->f->hid.p[i];
+        const float d = len(sub(h->at, mid));
+        if (h->of == w->part.p[face] && d < near) { near = d; best = h; }
+    }
+    if (!best) return NULL;
+    for (size_t i = 0; i < w->part.n; i++) if (w->part.p[i] + 1 == best->by) return broken_name(w, i);
+    return "";
+}
 /// The finding, with where, when, seen from where, why, and what to do.
 RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, const Clip *c, size_t poses) {
     const Figure *f = w->f;
@@ -920,11 +935,12 @@ RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, con
     const double real = (double)(s->cm2 / counts * w->k * w->k);
     const char *cm2 = rig_words(m, real < 9.5 ? "%.2g cm2" : "%.0f cm2", real);
     double times = (double)s->times;
-    bool skin = w->layer.p[s->face] == 0, twisted = f->driven.n > 0, hand = false;
+    // What hangs over all else, a tabard or a cape, is of no layer either, and no skin.
+    bool skin = w->layer.p[s->face] == 0 && !(f->sewn && part >= f->sewn), twisted = f->driven.n > 0, hand = false;
     AdviceHow how = part < w->hows.n ? w->hows.p[part] : ON_OTHER, wide = cover != NO_BONE && w->part.p[cover] < w->hows.n ? w->hows.p[w->part.p[cover]] : ON_OTHER;
     static const char *const HAND[6] = {"hand", "thumb", "index", "middle", "ring", "pinky"};
     for (int i = 0; i < 6; i++) hand |= begins(bone, HAND[i]);
-    const char *what = "", *fix = "";
+    const char *what = "", *fix = "", *by;
     Into into;
     V3 rim = v3(0.f, 0.f, 0.f);
     switch (s->kind) {
@@ -942,7 +958,9 @@ RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, con
         case BROKEN_BACK:
             into = c ? INTO_UNKNOWN : seen_into(w, s, &rim);
             what = rig_words(m, into == INTO_TURNED ? "faces of %s are turned round, their back is seen, %s" : into == INTO_OPENING ? "through an opening of %s one sees the back of a wall, %s" : "one sees into %s, its wrong side out or a hole in it, %s", name, cm2);
-            fix = skin ? "what covers it left out more of it than it hides: hide=False on that one, or a longer one" : how == ON_SKIRT || how == ON_SWINGS ? advice_torn(m, how, twisted) : "it is turned inside out there or crosses itself: more ease=, less in its way, or bend that joint less";
+            by = w->f->joints.n < 2 ? NULL : hider_of(w, s->face);
+            fix = by && by[0] ? rig_words(m, "%s covers it and left out what lay under it there: hide=False where %s is put on, or a longer one", by, by)
+                : skin ? "nothing was left out of it there, so hide= does not help: more room or length in what lies over it, or bend that joint less" : how == ON_SKIRT || how == ON_SWINGS ? advice_torn(m, how, twisted) : "it is turned inside out there or crosses itself: more ease=, less in its way, or bend that joint less";
             if (skin && w->f->joints.n < 2) fix = "it is turned inside out there, or its wall has a hole or no inside: thicken(), mend()";
             if (into == INTO_TURNED) fix = "turn the order of the corners of those faces, or mend(); a piece mirrored by hand has all of them round";
             if (into == INTO_OPENING) fix = rig_words(m, "a slit or a mouth that is meant is no fault, but give such a wall an inside (thicken(), a lining); else close the gap whose rim is at (%.3f, %.3f, %.3f)", (double)rim.c[0], (double)rim.c[1], (double)rim.c[2]);

@@ -268,6 +268,47 @@ static void swaying(Mem *m, const Figure *body, const DressSewn *s, RSwing how, 
     as_it_was(cloth, sheet_sum(s), "the cloth of a skirt");
     made++;
 }
+/// A lamp that a grip has laid across the hand at rest hangs plumb in a clip; what is worn there stays as it was laid.
+static void plumb(Mem *m, const Figure *body, unsigned threads) {
+    const size_t hand = rig_joint(body, "hand_l");
+    const Pose stands = rig_stands(m, body);
+    const V3 from = AT(stands, hand).t;
+    DressSewn t = round_sheet(m, 0.f, 0.3f, 0.008f, 0.f, 6, 9);
+    for (size_t i = 0; i < t.at.n; i++) t.at.p[i] = add(v3(t.at.p[i].c[2], t.at.p[i].c[1], t.at.p[i].c[0]), from);
+    const Mesh lamp = mesh_of_tris(m, t.at, t.tris);
+    for (int is = 0; is < 2; is++) {
+        Figure f = *body;
+        f.mesh = mesh_copy(m, &body->mesh);
+        f.skin = SAME_OF(m, body->skin); f.parts = SAME_OF(m, body->parts); f.joints = SAME_OF(m, body->joints);
+        f.dress = (uint32_t)f.parts.n;
+        struct Sway s;
+        Sways sways = {0};
+        SharesList on = {0};
+        const Why none = swing_rope(m, "lamp", (RSwing){1., 1}, &lamp, (uint16_t)hand, from, body, body, threads, &s);
+        if (none) bad(none);
+        s.plumb = is;
+        PUSH(m, sways, s);
+        for (size_t i = 0; i < lamp.at.n; i++) { Shares one = {0}; PUSH(m, one, ((Share){(uint16_t)hand, 1.f})); PUSH(m, on, one); }
+        put_on(m, &f, &lamp, &on, "lamp", 1, 1);
+        f.sways = sways;
+        Clip c = {.name = "Hold", .fps = 15.f, .looped = true};
+        for (int i = 0; i < 16; i++) { PUSH(m, c.frames, rig_rest(m, body)); }
+        Clips clips = {0};
+        PUSH(m, clips, c);
+        f.clips = clips;
+        Swings o = {0};
+        const Why why = swing_all(m, &f, sways, clips, NULL, true, threads, &o);
+        if (why) bad(why);
+        swing_onto(m, &o, &f, threads);
+        Pose now = {0};
+        rig_globals(m, &f.joints, AT(f.clips.p[0].frames, 12), &now);
+        const Pose rest = rig_stands(m, &f);
+        const size_t own = body->joints.n;
+        const float low = -quat_turn(quat_mul(AT(now, own).r, quat_inv(AT(rest, own).r)), v3(-1.f, 0.f, 0.f)).c[2];
+        if (is ? !(low > 0.98f) : low > 0.5f) { printf("a lamp hangs %.2f of straight down; ", (double)low); bad(is ? "not plumb" : "what is worn hangs plumb"); }
+    }
+    made++;
+}
 static void shapes(void *of, Mem *m, const Figure *f, Morphs *all, MendAmounts *much) {
     (void)of;
     Morph one = {.name = MEND_NAME "0"};
@@ -332,6 +373,7 @@ int main(int n, char **a) {
     const uint64_t whole = body_sum(f);
     const DressSewn skirt = round_sheet(m, 0.98f, 0.55f, 0.2f, 0.12f, 20, 7);
     if (!odd) {
+        plumb(m, f, threads);
         shirt(m, f, names(m, SHIRT, COUNT(SHIRT)), &ask, 0.006f, 4, threads, false);
         pressed(m, f, 0.24f, -0.02f, threads);
         swaying(m, f, &skirt, (RSwing){1., 0}, 8, 0.35f, threads, false);

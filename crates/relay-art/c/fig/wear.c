@@ -83,7 +83,7 @@ void fig_boot_finer(Mem *m, Figure *f, const float near[2]) {
 }
 /// What kind of garment a shape is.
 static Text kind_of(const RShape *s) { const RClothFall *f = call_garb_fall(s); return f && f->cut.is == CUT_WEAR ? f->cut.wear->kind : (Text){0}; }
-static bool trousers(const RShape *s) { return recipe_is(kind_of(s), "trousers"); }
+bool fig_trousers(const RShape *s) { return recipe_is(kind_of(s), "trousers"); }
 static bool ends_over(const RShape *s) { static const char *const OVER[] = {"shirt", "tshirt", "jacket", "vest", "cowl", "shawl", "shorts"}; const Text k = kind_of(s); for (size_t i = 0; i < sizeof OVER / sizeof *OVER; i++) if (recipe_is(k, OVER[i])) return true; return false; }
 bool fig_fitted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Pose g, const Figure *under, FigSlot slot, Fits *out, RSpan *at, const char **why) {
     const FittedSlot names = {slot.of, slot.slot}; const char *bad = NULL;
@@ -101,9 +101,9 @@ bool fig_fitted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Po
         for (size_t k = 0; k < made.of.n; k++) {
             Fitted one = made.of.p[k]; size_t l = strlen(one.name), most_ = one.after; bool before = false, any = false;
             // What ends far over a boot may be put on between them, and what goes down to it may not: it would go in too.
-            while (most_ < r->parts.n && !trousers(&r->parts.p[most_].part.shape)) most_++;
+            while (most_ < r->parts.n && !fig_trousers(&r->parts.p[most_].part.shape)) most_++;
             for (size_t i = one.after; i < most_ && most_ < r->parts.n; i++) if (call_garb_worn(&r->parts.p[i].part.shape) && !ends_over(&r->parts.p[i].part.shape)) most_ = r->parts.n;
-            for (size_t i = 0; i < r->parts.n; i++) if (trousers(&r->parts.p[i].part.shape)) { any = true; before |= i < one.after; }
+            for (size_t i = 0; i < r->parts.n; i++) if (fig_trousers(&r->parts.p[i].part.shape)) { any = true; before |= i < one.after; }
             const bool is = most_ < r->parts.n;
             // Asked for in words and not done: said, not passed over.
             if (s->tuck.is && s->tuck.v && l > 1 && !strcmp(one.name + l - 2, "_l") && !(one.tucks && (is || before)))
@@ -141,15 +141,15 @@ static void gives_way(Mem *m, const FittedOver *on, V3s *points, Hangs *skin, co
     *points = to;
 }
 static bool all_in(const FittedOver *on, const Mesh *mesh, size_t t) { for (uint32_t c = mesh->from.p[t]; c < mesh->from.p[t + 1]; c++) if (!on->hides(on->of, AT(mesh->at, mesh->corners.p[c]))) return false; return true; }
-typedef struct { const FittedOver *on; Floats of; float side; bool tucks; } Into;
+typedef struct { const FittedOver *on; Floats of; float side; bool tucks, legs; } Into;
 /// Where a point of a garment goes for a shoe of this side.
 static V3 into(const void *of, size_t v, V3 p) {
     const Into *x = of; const float s = AT(x->of, v);
     if (s * x->side < 0.f) return p;
-    const V3 own = s != 0.f && p.c[0] * s < 0.002f ? v3(0.002f * s, p.c[1], p.c[2]) : p, q = x->tucks ? x->on->tucked(x->on->of, own) : x->on->cleared(x->on->of, own);
+    const V3 own = s != 0.f && p.c[0] * s < 0.002f ? v3(0.002f * s, p.c[1], p.c[2]) : p, q = x->tucks ? x->on->tucked(x->on->of, own, x->legs && s != 0.f) : x->on->cleared(x->on->of, own);
     return q.c[0] == own.c[0] && q.c[1] == own.c[1] && q.c[2] == own.c[2] ? p : q;
 }
-void fig_shod(Mem *m, const Fits *fits, FigWorns worn, Figure *f, Mesh *mesh, Hangs *skin, Ids part, uint32_t shod, Flags *covered, unsigned threads) {
+void fig_shod(Mem *m, const Fits *fits, FigWorns worn, Figure *f, Mesh *mesh, Hangs *skin, Ids part, uint32_t shod, Ids *covered, unsigned threads) {
     size_t at = faces_of(&f->mesh);
     for (size_t i = 0; i < fits->on.n; i++) {
         const Fitted *one = &fits->on.p[i]; Flags own = {0};
@@ -159,7 +159,7 @@ void fig_shod(Mem *m, const Fits *fits, FigWorns worn, Figure *f, Mesh *mesh, Ha
         gives_way(m, &one->on, &f->mesh.at, &f->skin, NULL);
         gives_way(m, &one->on, &mesh->at, skin, &own);
         for (size_t k = 0; k < worn.n; k++) {
-            const FigWorn *w = &worn.p[k]; Into to = {.on = &one->on, .tucks = one->tucks}; float high = -3.40282347e+38f; Tri3s tris = {0};
+            const FigWorn *w = &worn.p[k]; Into to = {.on = &one->on, .tucks = one->tucks, .legs = w->legs}; float high = -3.40282347e+38f; Tri3s tris = {0};
             if (w->nth >= one->after) continue;
             for (size_t t = 0; t < part.n; t++) if (part.p[t] == shod + i) for (uint32_t c = mesh->from.p[t]; c < mesh->from.p[t + 1]; c++) { const V3 p = AT(mesh->at, mesh->corners.p[c]); to.side = to.side + p.c[0]; high = mostf(high, p.c[2]); }
             to.of = fitted_sides(m, mesh, part, (uint32_t)w->mesh, high + 0.12f);
@@ -170,16 +170,16 @@ void fig_shod(Mem *m, const Fits *fits, FigWorns worn, Figure *f, Mesh *mesh, Ha
             for (size_t t = 0; t < part.n; t++) {
                 bool all = part.p[t] == shod + i;
                 for (uint32_t c = mesh->from.p[t]; all && c < mesh->from.p[t + 1]; c++) all = one->on.under && one->on.under(one->on.of, AT(mesh->at, mesh->corners.p[c]), &over);
-                if (all) AT(*covered, at + t) = 1;
+                if (all) AT(*covered, at + t) = (uint32_t)w->mesh + 1;
             }
         }
         if (!one->hide) continue;
-        for (size_t t = 0; t < at; t++) if (all_in(&one->on, &f->mesh, t)) AT(*covered, t) = 1;
+        for (size_t t = 0; t < at; t++) if (all_in(&one->on, &f->mesh, t)) AT(*covered, t) = shod + (uint32_t)i + 1;
         // The body's own, what is cut from its skin, and what goes into them.
         for (size_t t = 0; t < part.n; t++) {
             bool goes = part.p[t] < shod;
             for (size_t k = 0; !goes && one->tucks && k < worn.n; k++) goes = worn.p[k].mesh == part.p[t] && worn.p[k].nth < one->after;
-            if (goes && all_in(&one->on, mesh, t)) AT(*covered, at + t) = 1;
+            if (goes && all_in(&one->on, mesh, t)) AT(*covered, at + t) = shod + (uint32_t)i + 1;
         }
     }
 }

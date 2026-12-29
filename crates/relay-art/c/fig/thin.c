@@ -204,6 +204,8 @@ void fig_raised(Mem *m, Figure *f) {
     }
     f->clips = clips;
     higher(m, &f->mesh, &up);
+    f->hid = COPY_OF(m, f->hid);
+    for (size_t i = 0; i < f->hid.n; i++) f->hid.p[i].at = trs_point(&up, f->hid.p[i].at);
     if (f->bare) { size_t cap = 0; Figure *b = mem_grow(m, NULL, &cap, 1, sizeof *b); *b = *f->bare; higher(m, &b->mesh, &up); f->bare = b; }
     // What swings, and what it is not to go into: of its own, its sparser versions share it.
     Flags all = {0};

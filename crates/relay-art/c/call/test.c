@@ -137,6 +137,16 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
     return size;
 }
 /// The bodies a line speaks of, by its first letter.
+/// What is put round a beast's back goes round it as it lies, not along it.
+static void level(void) {
+    static const char SAID[] = "b = Figure(\"SK_B\").beast(\"wolf\")\nb.cord(\"M\", [b.ring(\"spine_02:.5\")])\n";
+    Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
+    if (!call_run(&m, &rules, SAID, sizeof SAID - 1, &HELP, &said, &wrong)) { printf("a ring round a beast: %.*s\n", (int)wrong.message.n, wrong.message.p); exit(1); }
+    const RReal6Bools *l = &said.recipe.figures.p[0].panels.p[0].outline.p[0]; double lo = 1e9, hi = -1e9;
+    for (size_t i = 0; i < l->n; i++) { lo = least(lo, l->p[i].a.c[5]); hi = most(hi, l->p[i].a.c[5]); }
+    if (!(lo < -0.9 && hi > 0.9)) { printf("a ring round a beast lies along it: out of it from %g to %g in z\n", lo, hi); exit(1); }
+    mem_close(&m);
+}
 static const char *before(Line l) {
     char c = l.n > 1 && l.p[1] == '.' ? l.p[0] : 0; bool on = l.n > 11 && (!strncmp(l.p, "tex.body(h", 10) || !strncmp(l.p, "tex.body(on=h", 13)), beast = l.n > 11 && !strncmp(l.p, "tex.body(b", 10);
     // Clothes name who wears them anywhere: `h` as a word, and not as the option `h=`.
@@ -233,7 +243,7 @@ int main(int n, char **a) {
             if (ran || !wrong.message.n || !memmem(wrong.message.p, wrong.message.n, w.p, w.n)) { printf("%.*s\n  should say: %.*s\n  says: %.*s\n", (int)l.n, l.p, (int)w.n, w.p, ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); return 1; }
             mem_close(&m);
         }
-        free(room); printf("%zu refused, each in its words\n", all.n);
+        level(); free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
         if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {

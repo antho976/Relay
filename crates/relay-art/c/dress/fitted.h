@@ -33,7 +33,7 @@ typedef struct {
     bool (*hides)(const void *of, V3 p);                     // whether nothing is seen of a place on the body in it
     V3 (*pressed)(const void *of, V3 p);                     // where a place on the skin in it goes; NULL: it stays
     bool (*holds)(const void *of, Mem *m, V3 p, Shares *on, float *much);     // what that hangs on and how much it does; false, or NULL: nothing
-    V3 (*tucked)(const void *of, V3 p);                      // where a place on a garment tucked into it goes
+    V3 (*tucked)(const void *of, V3 p, bool leg);            // where a place on a garment tucked into it goes; leg: of a trouser leg of this side, however far out
     V3 (*cleared)(const void *of, V3 p);                     // where one on a garment that hangs over it goes: clear of it
     bool (*under)(const void *of, V3 p, const Bvh *over);    // whether a garment `over` it covers a place on it
 } FittedOver;

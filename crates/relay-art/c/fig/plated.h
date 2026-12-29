@@ -18,6 +18,6 @@ size_t fig_plate_named(const RFigureRecipe *r, const char *name);
 Flags fig_plate_pressed(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs *skin, Ats after, unsigned threads);
 /// Marks in `covered`, the figure's own faces and then the mesh's, what they hide. `below`: of each mesh how many
 /// parts a plate must have been put on after to hide it, NO_BONE for none; `turned`: of each face 1, or -1 for the inner side of a garment.
-void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs skin, Ids part, Ids side, Ats below, Floats turned, Flags *covered, unsigned threads);
+void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs skin, Ids part, Ids side, Ats below, Floats turned, Ids *covered, unsigned threads);
 void fig_plate_marks(Mem *m, const FigPlates *l, Mesh *mesh, Ids part);                                  // which lame of which each face is of
 void fig_plate_stiff(Mem *m, const RFigureRecipe *r, Figure *f);                                         // last of all

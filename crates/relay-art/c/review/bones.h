@@ -33,3 +33,9 @@ typedef struct { float time; MeasureGap gap; Floats times, track; } ReviewSwept;
 bool review_swept(Mem *m, const BodyOf *b, size_t clip, const Ids *pa, const Ids *pb, size_t most_, size_t points, unsigned threads, ReviewSwept *out);
 /// The answer to `sizes`.
 Doc *review_sizes(Mem *m, Star *s, const BodyOf *b, unsigned threads);
+/// A bone, or a share of the way along it ("neck_01:.3"): where that is, and which way the bone goes there. False: `why`.
+bool review_place(Mem *m, const BodyOf *b, const ReviewStand *s, const char *said, V3 *at, V3 *way, const char **why);
+/// `n` places evenly along a line drawn tight right round some of its parts, where the plane through `at` and across `way` cuts them, `off`
+/// metres outside; the first on top (in front, where the plane lies level), then by its left. `tape`: metres round. False: nothing goes round `at`.
+bool review_round(Mem *m, const BodyOf *b, const ReviewStand *s, const Ids *parts, V3 at, V3 way, size_t n, float off, V3s *out, float *tape);
+bool review_hair(const BodyPiece *p);

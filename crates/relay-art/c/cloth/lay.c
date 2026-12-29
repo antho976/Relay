@@ -499,6 +499,15 @@ static void find(Mem *m, ClothSaid *s, bool bad, const char *message, const char
 static const char *by_step(Mem *m, const RClothFall *f) {
     return f->step > 0.006 ? cloth_why(m, "step=%s (how far its threads are apart; now %s)", solid_real(m, round(f->step * 700.) / 1e3), solid_real(m, f->step)) : "lay it higher or with more room";
 }
+/// A garment goes into the body where it has no room, which more points do not give it: the next wider way to cut it.
+static const char *by_room(Mem *m, const RClothFall *f) {
+    const RWear *w = f->cut.is == CUT_WEAR ? f->cut.wear : NULL;
+    if (!w) return cloth_why(m, "%s, or bevel the sharp edge under it", by_step(m, f));
+    for (size_t i = 0; w->fit && i + 1 < 5; i++) if (order64(cloth_FITS[i].fit.spare, w->fit->spare) == 0)
+        return cloth_why(m, "more room: fit=\"%s\" (now \"%s\")", cloth_FITS[i + 1].name, cloth_FITS[i].name);
+    return cloth_why(m, "more room: ease=%s (now %s), or less under it", solid_real(m, round(w->ease * 1500. + 2.) / 1e3), solid_real(m, round(w->ease * 1e3) / 1e3));
+}
+static const char *its_name(Mem *m, const RClothFall *f) { return f->cut.is == CUT_WEAR && f->cut.wear->kind.n ? cloth_why(m, "the cloth of the %.*s", (int)f->cut.wear->kind.n, f->cut.wear->kind.p) : "the cloth"; }
 static double told(double x, double k) { return round(x * k) / k; }
 static int by_real(const void *a, const void *b) { return order64(*(const double *)a, *(const double *)b); }
 
@@ -661,7 +670,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         find(mem, &said, false, cloth_why(mem, "the cloth still moves at %.0f mm a second after %.1f s", fell.speed[1] * 1e3, fell.seconds), cloth_why(mem, "give it more time: time=%s", solid_real(m, f->time * 2.)));
     // What is blown up is meant to be tight.
     if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%, the most at (%.2f, %.2f, %.2f)", stretch, tight.c[0], tight.c[1], tight.c[2]), "it is held too far apart, or pulled over something larger than it: cut it larger");
-    if (inside > TOO_DEEP) find(mem, &said, true, cloth_why(mem, "the cloth goes %.1f mm inside what it lies on, at (%.2f, %.2f, %.2f)", inside * 1e3, deep.c[0], deep.c[1], deep.c[2]), cloth_why(mem, "%s, or bevel the sharp edge under it", by_step(m, f)));
+    if (inside > TOO_DEEP) find(mem, &said, true, cloth_why(mem, "%s goes %.1f mm inside what it lies on, at (%.2f, %.2f, %.2f)", its_name(m, f), inside * 1e3, deep.c[0], deep.c[1], deep.c[2]), by_room(mem, f));
     if (crossings > p.tris.n / 100) {
         const RScarf *s = f->cut.is == CUT_SCARF ? f->cut.scarf : NULL;
         uint32_t folds = s ? high_of(high_of(s->folds, 2) - 1, 1) : 0;

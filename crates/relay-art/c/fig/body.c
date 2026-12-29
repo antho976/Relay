@@ -422,7 +422,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         mem_open(&joined);
         Mesh mesh = fig_finished(&joined, f.name, all, meshes.n, r->done ? r->done->ao : 0.1, r->done ? r->done->sharp : 60., n->hollows, n->threads);
         MEM_KEEP(m, &joined, MEM_ROOT(mesh));
-        Ids part = layer_of(&mesh, "part"), side = layer_of(&mesh, "worn"), of = {0}; Hangs skin = {0}; Flags hung = {0}, covered = {0};
+        Ids part = layer_of(&mesh, "part"), side = layer_of(&mesh, "worn"), of = {0}; Hangs skin = {0}; Flags hung = {0}; Ids covered = {0};
         if (!side.n) { SIZED(m, side, faces_of(&mesh)); FILL(side, 0); }
         SIZED(m, of, mesh.at.n);
         FILL(of, 0);
@@ -505,7 +505,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         size_t was = faces_of(&f.mesh);
         SIZED(m, covered, was + faces_of(&mesh));
         FILL(covered, 0);
-        for (size_t t = 0; pressed.n && t < faces_of(&mesh); t++) { bool all = true; for (uint32_t c = mesh.from.p[t]; c < mesh.from.p[t + 1]; c++) all &= AT(pressed, AT(mesh.corners, c)) != 0; if (all) covered.p[was + t] = 1; }
+        for (size_t t = 0; pressed.n && t < faces_of(&mesh); t++) { bool all = true; for (uint32_t c = mesh.from.p[t]; c < mesh.from.p[t + 1]; c++) all &= AT(pressed, AT(mesh.corners, c)) != 0; if (all) covered.p[was + t] = UINT32_MAX; }
         fig_garb_hides(&garb, m, &f, g, &mesh, skin, part, side, &covered);
         for (size_t i = 0; i < r->parts.n; i++) {
             if (!r->parts.p[i].hide || AT(garb.worn, i)) continue;
@@ -520,13 +520,13 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
             Bvh tree = bvh_new(m, tris, n->threads);
             inside(m, &f.mesh, &tree, (Flags){0}, &gone);
             inside(m, &mesh, &tree, on, &gone);
-            for (size_t t = 0; t < gone.n; t++) if (gone.p[t]) { AT(covered, t) = 1; any = true; }
+            for (size_t t = 0; t < gone.n; t++) if (gone.p[t]) { AT(covered, t) = k + 1; any = true; }
             mem_close(&own);
             if (!any) return told(at, r->parts.p[i].part.span, why, "hide= leaves out what is inside a closed solid, and nothing is inside this one");
         }
         fig_garb_tails(&garb, m, &f, &mesh, skin, part, &covered);
         FigWorns clad = {0};
-        for (size_t i = 0; i < garb.worn.n; i++) if (garb.worn.p[i]) PUSH(m, clad, ((FigWorn){first + i, i, garb.worn.p[i]->t, r->parts.p[i].hide}));
+        for (size_t i = 0; i < garb.worn.n; i++) if (garb.worn.p[i]) PUSH(m, clad, ((FigWorn){first + i, i, garb.worn.p[i]->t, r->parts.p[i].hide, fig_trousers(&r->parts.p[i].part.shape)}));
         fig_shod(m, &fits, clad, &f, &mesh, &skin, part, (uint32_t)shod, &covered, n->threads);
         fig_plate_hides(m, r, &armour, &f, &mesh, skin, part, side, fig_garb_below(&garb, m, holders.n), fig_garb_turned(&garb, m, &mesh, part), &covered, n->threads);
         if (person) { fig_person_finish(m, person, &mesh, part); f.morphs = fig_person_morphs(m, person, &mesh, of); }
@@ -579,9 +579,10 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
             for (size_t v = 0; v < skin.n; v++) PUSH(m, f.skin, skin.p[v]);
         }
         // Points as its faces come to them and none without a face, whether any is covered or not.
-        bool any = false; size_t loose = f.loose;
-        for (size_t t = 0; t < covered.n; t++) { any |= covered.p[t]; covered.p[t] = !covered.p[t]; }
-        f = fig_with(m, &f, covered);
+        bool any = false; size_t loose = f.loose; Flags keep = {0};
+        for (size_t t = 0; t < covered.n; t++) { any |= covered.p[t] != 0; PUSH(m, keep, !covered.p[t]); }
+        if (any) f.hid = fig_garb_hid(m, &f.mesh, covered);
+        f = fig_with(m, &f, keep);
         f.loose = any ? 0 : loose;
     }
     STEP_DONE();

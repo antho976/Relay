@@ -159,7 +159,8 @@ static bool hides(const void *of, V3 p) {
     for (int i = 0; i < 3; i++) { sum += part[i] * deep.c[i]; all += part[i]; }
     return sum / mostf(all, 1e-12f) > 0.009f * w->l->k;
 }
-static V3 tucked(const void *of, V3 p) {
+static V3 tucked(const void *of, V3 p, bool leg) {
+    (void)leg;
     const Glove *w = of;
     const float k = w->l->k;
     Sleeve s;

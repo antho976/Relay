@@ -12,7 +12,7 @@ Shape, over what the cut has: length metres, long (.2 to 3), thick (.02 to 4) ti
   the middle of the head, or False; high= how far it stands off, metres; knot (metres higher), tied (0 to 1, how much): of what is tied, braids and dreads.
 where=["top", "sides", "back", "front", "nape", "left", "right"]: two grooms on one head.
 lines=[[(x, y, z), ...], ...], reach=.025 m: goes by lines you draw, each from its root.
-It lies on shoulders and clothes, and under a hat put on before it. wind=(4, 0, 0) m/s blows it, float=True as under water.
+It lies on shoulders and clothes, and under a hat. wind=(4, 0, 0) m/s blows it, float=True as under water.
 swing=1 (0 to 2), bones= (to 64): what hangs swings in every clip, on bones of its own, and wind and water move it in one that stands still.
   Lashes, brows and beards go with the face's shapes.
 In a game: tris= of its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000); render(of={"of": "SK_X", "cards": True}) shows them.

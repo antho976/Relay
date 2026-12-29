@@ -34,8 +34,8 @@ AdviceHows advice_hows(Mem *m, const Figure *f) {
         if (plate.n && AT(plate, t) > 0) { *o = ON_PLATE; continue; }
         if (*o == ON_PLATE) continue;
         if (p >= f->dress && p - f->dress < f->cut) { *o = ON_SKIN; continue; }
-        if (!worn.n || AT(worn, t) == 0) continue;
         if (swing.n && AT(swing, t) > 0) { *o = ON_SWINGS; continue; }
+        if (!worn.n || AT(worn, t) == 0) continue;
         *o = ON_CLOTH;
         Tri3 at = tri_at(f->mesh.at, tris.p[t]);
         if (at.p[0].c[2] >= low || at.p[1].c[2] >= low || at.p[2].c[2] >= low) continue;
@@ -86,7 +86,7 @@ const char *advice_torn(Mem *m, AdviceHow h, bool twisted) {
         case ON_SKIRT: return HANGS_ON;
         case ON_PLATE: return "a strap or a lame of it goes from one plate to another that moves away: straps=False on that piece, or bend that joint less";
         case ON_SKIN: return rig_words(m, "it is cut from the skin and goes as that does: %ssoft= higher, or bend that joint less", twist);
-        case ON_SWINGS: return "it swings through itself or further than it was cut for: another fabric= (\"wool\") or another skirt= lays it otherwise, one of them at a time";
+        case ON_SWINGS: return "it swings through itself, or what is under it comes through: a thicker fabric= (\"felt\", \"wool\"), less swing= (.3) or another skirt=, one of them at a time";
         case ON_CLOTH: case ON_OTHER: default: return rig_words(m, "it is held by bones that part there: %smore room (ease=), a finer one (tris=), or swing= for what should hang", twist);
     }
 }

@@ -41,7 +41,7 @@ int fingers_side(const char *name);                                            /
 bool palm_way(const char *word, bool fingers, bool left, D3 *out);
 
 // ---- seams.c: lines on a body
-typedef struct { D3 at, axis; double side; bool has_round; double round; } CallLine;       // `Read`: where, along what, on which side, how far round
+typedef struct { D3 at, axis; double side; bool has_round; double round; bool level; D3 along; } CallLine;       // `Read`: where, along what, on which side, how far round; level: a back that lies as a beast's does, and which way
 typedef struct { CallLine p; bool corner; } CallCorner;
 typedef struct { CallCorner *p; size_t n, cap; } CallCorners;
 typedef struct { RReal6 *p; size_t n, cap; } CallLooked;

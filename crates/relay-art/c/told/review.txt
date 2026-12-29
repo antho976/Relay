@@ -46,7 +46,7 @@ art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behin
 art_snap(path, meant=["SM_Door"])     keeps what the recipe makes and says what changed since the last time; not_meant marks what you
   did not name. against="HEAD" | a label | an id; keep=false only looks. art_diff(a="art/x.star", b="HEAD" | "snap") is the look alone.
 Measuring parts and bodies, art_query(path, q); parts by name (as added), material, "line 12", or "body":
-  {"parts": "SK_X"}   name, material, triangles, size, place of each       {"sizes": "SK_X"}   landmarks, limbs, girths, heads tall
+  {"parts": "SK_X"}   name, material, triangles, size, place of each       {"sizes": "SK_X"}   landmarks, limbs, girths, heads tall; "round": "neck_01:.3" points of a line on its skin there, for solid.tube
   {"fit": ["plate_l", "body"]}   min, median, max mm between them, the share sunk in, where     (clip, time: in that pose)
   {"sweep": ["plate_l", "breast"], "clip": "Walk"}   the least room over a clip and when      {"sym": "SK_X"}   left against right
   {"see": "belt", "turn": 30, "tilt": 10}   whether and how much of it is seen from there, and what is before it

@@ -19,7 +19,7 @@ static void asked(Mem *m, const Fitted *x, const Figure *f) {
         if (i % 2) p = add(p, mul(chances(), 0.04f));
         const uint8_t is = (uint8_t)(x->on.hides(x->on.of, p) + 2 * x->on.under(x->on.of, p, &cloth));
         told(&is, 1);
-        const V3 q[3] = {x->on.pressed ? x->on.pressed(x->on.of, p) : p, x->on.tucked(x->on.of, p), x->on.cleared(x->on.of, p)};
+        const V3 q[3] = {x->on.pressed ? x->on.pressed(x->on.of, p) : p, x->on.tucked(x->on.of, p, i % 3 == 0), x->on.cleared(x->on.of, p)};
         told(q, sizeof q);
         Shares on = {0};
         float much = 0.f;

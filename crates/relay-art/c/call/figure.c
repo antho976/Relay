@@ -251,17 +251,28 @@ static const D3 UNTURNED = {{0., 0., 0.}};
 static RPart part_across(Star *s, RPart p) { Xf flip = xf_scale(d3(-1., 1., 1.)), half = xf_after(&flip, &p.xf); p.shape = solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {p.shape, flip}}); p.xf = xf_after(&half, &flip); return p; }
 /// The bone it goes by where none was named.
 static RTextOpt bone_or(Bound *b, const RSpotMay at) { RTextOpt o = maybe_text(b, "bone"); return !o.is && at && at->is == SPOT_ON ? (RTextOpt){true, bone_of(at->on)} : o; }
+/// How it swings, NULL for not; `usual`, `bones`: what holds where nothing is said.
+static RSwingMay swings(Bound *b, double usual, uint32_t bones) {
+    Star *s = b->s; Val v = got(b, "swing"); double swing = !given(v) ? usual : v.kind == V_BOOL ? (v.b ? 1. : 0.) : real(b, "swing", 1.);
+    if (!BAD && !among(swing, 0., 2.)) star_fail(s, "add() `swing` is True or how much it swings, from 0 to 2, not %g", swing);
+    if (swing > 0.) { bones = count(b, "bones", bones, 0); return NEW(RSwing, (RSwing){swing, bones < 64 ? bones : 64}); }
+    if (has(b, "bones")) star_fail(s, "bones= is how many swing=True may put in");
+    return NULL;
+}
 static void add_kit(RFigureRecipe *f, Bound *b, const CallKit *k, RSpan span) {
     Star *s = b->s; const Text *names = call_kit_named(s, k, got(b, "mats"));
     if (!names) return;
     RSpotMay at = spot_may(b, "at", "add() `at`"); RTextOpt bone = bone_or(b, at); bool mounted = mounted_at(at);
     if (k->plumb.is && !mounted) star_fail(s, "add(): this hangs from what is worn: at= a place on it with degrees round its bone, such as \"pelvis@95\" (0 the front, 90 the left side)");
     D3 rot = three(b, "rot", UNTURNED); bool both = flag(b, "both", false); double sink = real(b, "sink", 0.), uvscale = real(b, "uvscale", 1.), wear_all = real(b, "wear_all", 0.);
+    // All of it is one thing, in one piece where nothing else is said.
+    if (k->plumb.is && has(b, "swing")) star_fail(s, "add(): this hangs and swings of itself: leave out swing=");
+    const RSwingMay swing = swings(b, 0., 1);
     if (BAD) return;
-    bool rides = mounted && !k->plumb.is && !has(b, "bone");
+    bool rides = mounted && !k->plumb.is && !swing && !has(b, "bone");
     for (int right = 0; right <= both; right++) for (size_t i = 0; i < k->parts.n; i++) {
         const RShape *shape = &k->parts.p[i].shape; RPart part = {.shape = *shape, .mat = names[i], .xf = xf_at(UNTURNED, rot), .uv = recipe_uv(shape), .uvscale = uvscale, .wear_all = wear_all, .span = span};
-        RWorn o = {.part = right ? part_across(s, part) : part, .on = right ? across_may(s, at) : at, .bone = right ? other_may(s, bone) : bone, .sink = sink, .with = i > 0, .rides = rides, .plumb = k->plumb};
+        RWorn o = {.part = right ? part_across(s, part) : part, .on = right ? across_may(s, at) : at, .bone = right ? other_may(s, bone) : bone, .sink = sink, .with = i > 0, .rides = rides, .plumb = k->plumb, .swing = swing};
         if (both && o.plumb.is) o.plumb.v = SAY("%.*s_%s", TX(k->plumb.v), right ? "r" : "l");
         ADD(f->parts, o);
     }
@@ -313,7 +324,7 @@ static void put_on(Star *s, RFigureRecipe *f, RWorn one) {
     for (size_t i = 0; i < more.n; i++) ADD(f->parts, AT(more, i));
 }
 NAMES(ADDED, "shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones", "bend", "sink")
-NAMES(KIT, "shape", "mats", "at", "rot", "bone", "uvscale", "wear_all", "both", "sink")
+NAMES(KIT, "shape", "mats", "at", "rot", "bone", "uvscale", "wear_all", "both", "sink", "swing", "bones")
 CALL(do_add) {
     UNUSED_;
     const Val *p; size_t n = 0; RFigureRecipe *f = call_figure(s, self); RSpan span = here(s);
@@ -337,10 +348,9 @@ CALL(do_add) {
     bool both = flag(&b, "both", false);
     o.hide = flag(&b, "hide", call_garb_worn(shape) && !call_garb_cord(shape) && !call_garb_sewn(shape));
     // Round both legs on the legs' own bones, a skirt tears in the first step.
-    Val v = got(&b, "swing"); double swing = !given(v) ? (call_garb_hangs(shape) ? 1. : 0.) : v.kind == V_BOOL ? (v.b ? 1. : 0.) : real(&b, "swing", 1.);
-    if (!BAD && !among(swing, 0., 2.)) star_fail(s, "add() `swing` is True or how much it swings, from 0 to 2, not %g", swing);
-    if (swing > 0.) { uint32_t bones = count(&b, "bones", 0, 0); o.swing = NEW(RSwing, (RSwing){swing, bones < 64 ? bones : 64}); }
-    else if (has(&b, "bones")) star_fail(s, "bones= is how many swing=True may put in");
+    o.swing = swings(&b, call_garb_hangs(shape) ? 1. : 0., 0);
+    const RClothFall *fall = o.swing && !call_garb_cord(shape) ? call_garb_fall(shape) : NULL;
+    if (fall && !fall->pin.n && !(fall->cut.is == CUT_WEAR || fall->cut.is == CUT_HANG || fall->cut.is == CUT_SCARF || fall->cut.is == CUT_SEWN || fall->cut.is == CUT_CURTAIN)) star_fail(s, "add(): cloth swings from where it is pinned, and nothing pins this: pin=\"top\" where it is cut");
     o.rides = mounted && !o.swing && !has(&b, "bone");
     if (BAD) return WRONG_;
     if (both) { RWorn x = o; x.part = part_across(s, o.part); x.on = across_may(s, o.on); x.bone = other_may(s, o.bone); ADD(f->parts, x); }

@@ -29,6 +29,7 @@ typedef struct {
     GarbMoves pressed;
     Sways sways; Ids sway;                                   // what swings, and of each mesh which of those it is or goes along with, from 1
     Ids sheet_of; GarbSewns sheet;                           // the garments that swing already, for cords along them
+    Mesh one; size_t one_of; uint16_t one_by;                // the last thing that hangs by a bone, all its parts so far, the mesh of its last and that bone
 } FigGarb;
 FigGarb fig_garb(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Figure *f, Pose g, const Fits *fits, const FigMeshes *meshes, size_t shod, size_t base);
 bool fig_garb_any(const FigGarb *b);
@@ -56,9 +57,11 @@ Ats fig_garb_after(const FigGarb *b, Mem *m, Flags cut);
 Ats fig_garb_below(const FigGarb *b, Mem *m, size_t many);
 /// Which way each face looks, seen from what is over it: -1 the inner side of a garment.
 Floats fig_garb_turned(const FigGarb *b, Mem *m, const Mesh *all, Ids part);
-void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Flags *covered);
+void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Ids *covered);
+/// What was left out of `all` for good and under what, for who looks into the hole (`covered`: by face the mesh over it, from 1).
+RigHids fig_garb_hid(Mem *m, const Mesh *all, Ids covered);
 /// The tail of a shirt in trousers.
-void fig_garb_tails(const FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Flags *covered);
+void fig_garb_tails(const FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Ids *covered);
 /// Layer `worn`: which garment, shoe or glove each face is of; and `swing`, with what swings into the figure.
 void fig_garb_marks(FigGarb *b, Mem *m, Figure *f, Mesh *all, Ids part, Ids side, size_t many);
 /// The body so far as something to read weights off: what was there, and the faces to keep, each with the part it is of from 1.
