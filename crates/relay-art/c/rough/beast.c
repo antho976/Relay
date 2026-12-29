@@ -19,7 +19,9 @@ static RoughSliders sliders(Mem *m, const char *kind) {
     }
     PUSH(m, o, (RoughSlider){"broad", 0.6f, 1.6f, 1.f});
     PUSH(m, o, (RoughSlider){"stop", 0.f, 1.f, of->stop > 0.f ? of->stop : 0.5f});
-    if (k->skull.ear_size[0] > 0.f) PUSH(m, o, (RoughSlider){"hang", 0.f, 1.f, of->hang});
+    PUSH(m, o, (RoughSlider){"tall", 0.6f, 1.6f, 1.f});
+    PUSH(m, o, (RoughSlider){"stout", 0.f, 1.f, 0.f});
+    if (k->skull.ear_size[0] > 0.f) { PUSH(m, o, (RoughSlider){"hang", 0.f, 1.f, of->hang}); PUSH(m, o, (RoughSlider){"low", 0.f, 1.f, 0.f}); }
     if (k->skull.fang > 0.05f) PUSH(m, o, (RoughSlider){"lips", 0.f, 1.f, of->lips});
     return o;
 }
@@ -123,7 +125,7 @@ static V3 ear_from(const Herded *k) {
     const BeastHead *h = &k->h;
     const HerdHead *e = &k->head;
     // The lower they hang, the lower and farther back they are on.
-    float low = (e->hang - 0.5f) * 2.f, t = e->ear.c[0] + 0.03f, u = e->ear.c[1] - 0.045f - 0.075f * low;
+    float low = (e->hang - 0.5f) * 2.f, t = e->ear.c[0] + 0.03f, u = e->ear.c[1] - 0.045f - 0.075f * low - 0.085f * e->low;
     return beast_head_p(h, beast_side(h, t, u) - 0.012f, t, u);
 }
 static float ear_long(const Herded *k) { return k->head.long_ * (0.95f + 0.55f * (k->head.hang - 0.5f) * 2.f) * k->h.long_ * k->h.ears; }

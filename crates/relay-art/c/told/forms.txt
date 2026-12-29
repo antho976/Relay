@@ -17,16 +17,19 @@ seen="photo:1": the pose and build a photo shows. First art_match (topic photo) 
   wrist, knee, hock the joint's middle, not its tip. Then solid.form("hound", seen="photo:1"), a list of photos, or {"photo:1": {"nose": (1105, 420), ..}},
   pixels. Bones and sliders come near, a soft pull does the rest, its feet on one ground; it lies and is as large as match has it. pose=, sliders, turn= you
   give stay: say pose= if you know it. `printed` tells what looks misread. One photo shows no depth: look from other sides.
+Set into clay: c.set(solid.form("cat", part="eye", open=.5, drill=1, deep), at, to, up, size, both=True): eye at, to the nose; ear root, tip;
+  muzzle nose: brow, tip; paw(spread, hind) hoof foot: wrist, toes; foreleg hindleg at=[shoulder, elbow, wrist, toes]
 part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn.
 
 Beasts: hound dog wolf fox cat panther lion bear boar pig rat horse cow goat deer dragon wyvern raptor. Bald: hair is strokes, tufts or
     topic hair. part="head". pose: stand; sit (paws, boar, pig, dragon), lie, walk (four legs)
   bulk muscle age 0 to 1; legs neck head= muzzle ears tail claws horns wings, about 1 the usual; broad=.6 to 1.6 the muzzle's width; stop=0 to 1 the
-    step from brow to muzzle; hang=0 to 1 ears from upright to hanging; lips=0 to 1 how far they hang
+    step from brow to muzzle; hang=0 to 1 ears from upright to hanging; lips=0 to 1 how far they hang;
+    tall=.6 to 1.6 the muzzle's depth; stout, low=0 to 1: thick legs, low ears
   places, each side _l _r: eye nostril muzzle_side cheek lip ear ear_tip horn horn_tip neck ribs flank shoulder elbow wrist paw hip knee hock
     hindpaw (hoof, hindhoof) wing wing_wrist wing_tip; one: nose muzzle stop crown chin jaw nape throat withers back croup chest breast belly
     tail tail_tip
-  toward a bloodhound: hound(muzzle=1.15, lips=1, bulk=.65); toward a mastiff: dog(muzzle=.6, broad=1.5, lips=.8, hang=.6, bulk=.8)
+  toward a basset: hound(legs=.7, stout=1, tall=1.3, low=1, lips=.8); toward a mastiff: dog(muzzle=.6, broad=1.5, lips=.8, hang=.6, bulk=.8)
 human: pose stand, open (arms out), sit, walk. part head, hand, foot (the left ones). like="old woman, heavy"
   masc muscle 0 to 1, weight 0 to 2, age in years; legs arms shoulders hips head neck hands feet, 1 the usual
   places, each side: eye brow nostril mouth cheek jaw ear temple shoulder breast waist hip seat elbow wrist palm thumb index middle ring pinky

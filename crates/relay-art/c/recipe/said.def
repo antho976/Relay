@@ -3438,7 +3438,9 @@ WORDS(RClayIs, "ClayIs", LOWER,
     U(CLAY_IS_TUFTS, "Tufts")
     U(CLAY_IS_SOFTEN, "Soften")
     U(CLAY_IS_PULL, "Pull")
-    U(CLAY_IS_SWELL, "Swell"))
+    U(CLAY_IS_SWELL, "Swell")
+    // A part of a form (`of`) set in: on the skin at `at`, looking to `more[0]`, or by its joints, which it has itself.
+    U(CLAY_IS_SET, "Set"))
 STRUCT(RClayStep, "ClayStep",
     F(RClayIs, is, 0)
     // 0 joined, 1 cut out, 2 only what is in both is kept.
@@ -3499,7 +3501,11 @@ STRUCT(RForm, "Form",
     F(D3s, from, ANY)
     F(D3s, to, ANY)
     F(double, reach, ANY)
-    F(bool, free_, ANY))
+    F(bool, free_, ANY)
+    // A part set into clay: where its joints are, which way is up, how large.
+    F(D3s, pts, ANY)
+    F(D3, up, ANY)
+    F(double, size, ANY))
 
 // src/model.rs
 // One step of a solid that this module makes.

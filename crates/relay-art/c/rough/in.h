@@ -61,4 +61,6 @@ typedef struct {
     /// `steps` NULL: only the places. `pose`, where not NULL: its bones as they are where the places are, if it has any.
     bool (*make)(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *spots, RoughPose *pose, const char **why);
 } RoughWay;
-extern const RoughWay rough_BEAST, rough_PERSON, rough_BIRD, rough_FISH, rough_SKULL;
+extern const RoughWay rough_BEAST, rough_PERSON, rough_BIRD, rough_FISH, rough_SKULL, rough_PART;
+void parts_named(Mem *m, const char *kind, RoughNames *out);
+RoughSliders parts_sliders(Mem *m, const char *kind, const char *part);

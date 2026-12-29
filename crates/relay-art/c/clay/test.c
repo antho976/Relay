@@ -358,6 +358,44 @@ static void shaped(void) {
     if (!(stands(&m, 0.f, 0.f) < 0.0012f)) stop("what was evened as it is seen stands as before", (int)(stands(&m, 0.f, 0.f) * 1e6f));
     mem_close(&mem);
 }
+/// A part in ways of its own laid on the skin: at its place, turned as the skin and its front are, as large as said, wherever that is; and a body of
+/// its own that runs far into another, without an edge where it is felt no more.
+static void laid_(void) {
+    Mem mem;
+    mem_open(&mem);
+    static const float WHERE[3][3] = {{0.f, 0.f, 0.06f}, {0.04f, 0.f, 0.03f}, {-0.02f, 0.03f, -0.05f}};
+    for (int k = 0; k < 3; k++) for (int large = 1; large < 3; large++) {
+        const V3 out = unit(v3(WHERE[k][0], WHERE[k][1], WHERE[k][2])), side = unit(cross(v3(0.f, 1.f, 0.f), out)), at = mul(out, 0.05f);
+        const float size = 0.01f * (float)large;
+        Clay c = {.fine = 0.0006f};
+        PUSH(&mem, c.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(0.05f, 0.05f, 0.05f)));
+        ClayStep lay = {.is = CLAY_LAY, .thick = size, .spread = 0.4f, .n = 1};
+        plain(&lay);
+        PUSH(&mem, lay.at, mul(out, 0.055f)); PUSH(&mem, lay.more, add(at, mul(side, 0.02f))); PUSH(&mem, lay.by, v3(0.f, 1.f, 0.f));
+        PUSH(&mem, c.steps, lay);
+        PUSH(&mem, c.steps, round_(&mem, v3(1.f, 0.f, 0.f), v3(0.4f, 0.4f, 0.5f)));      // ahead of its place, half as high as it is large
+        // The step after it is no part of it.
+        PUSH(&mem, c.steps, round_(&mem, mul(out, -0.05f), v3(0.01f, 0.01f, 0.01f)));
+        Mesh m = sure(&mem, &c);
+        const V3 mid = add(at, mul(side, size));
+        float most_ = 0.f, far = 0.f;
+        for (size_t i = 0; i < m.at.n; i++) { const V3 p = m.at.p[i]; if (len(p) > 0.0503f && dot(p, out) > 0.f) { most_ = mostf(most_, dot(sub(p, at), out)); far = mostf(far, len(sub(p, mid))); } }
+        near_("a laid part's height", most_, 0.5f * size, 4e-4f);
+        if (!(far < 0.56f * size)) stop("a laid part lies elsewhere", (uint32_t)k);
+        near_("what comes after a laid part", reach_(&m, mul(out, -1.f)), 0.06f, 2e-4f);
+    }
+    Clay c = {.fine = 0.0008f};
+    PUSH(&mem, c.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(0.05f, 0.05f, 0.05f)));
+    PUSH(&mem, c.steps, (ClayStep){.is = CLAY_OPEN});
+    ClayStep s = {.is = CLAY_LIMB, .join = 0.002f};
+    plain(&s);
+    for (int i = 0; i < 4; i++) { PUSH(&mem, s.at, v3(0.f, 0.f, 0.03f + 0.02f * (float)i)); PUSH(&mem, s.by, v3(0.015f, 0.015f, 0.f)); }
+    PUSH(&mem, c.steps, s);
+    PUSH(&mem, c.steps, ((ClayStep){.is = CLAY_CLOSE, .join = 0.025f, .spread = 1.f}));
+    Mesh m = sure(&mem, &c);
+    if (turns(&mem, &m) > 8.f) stop("a part that runs into a body has a rim", (int)turns(&mem, &m));
+    mem_close(&mem);
+}
 static double now(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static void timed(void) {
     Mem mem;
@@ -392,7 +430,7 @@ int main(int n, char **a) {
     const char *what = n > 1 ? a[1] : "made";
     uint32_t many = n > 2 ? (uint32_t)atoi(a[2]) : 10;
     if (!strcmp(what, "known")) { known(); puts("as known"); return 0; }
-    if (!strcmp(what, "shaped")) { shaped(); puts("as shaped"); return 0; }
+    if (!strcmp(what, "shaped")) { shaped(); laid_(); puts("as shaped"); return 0; }
     if (!strcmp(what, "time")) { timed(); return 0; }
     if (!strcmp(what, "race")) {
         pthread_t t[16]; uint32_t of[16];

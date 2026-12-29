@@ -13,7 +13,7 @@
 
 typedef enum { ROUGH_BALL, ROUGH_LIMB, ROUGH_FLAP, ROUGH_LINE, ROUGH_BODY } RoughIs;
 /// As ClayStep has them. keep: only what is in it stays; cut: it is taken away; thick: a flap's; wide, high: a line's, everywhere alike.
-typedef struct { RoughIs is; bool keep, cut; float join; V3s at, by, more; V3 ways[3]; float thick, wide, high; const Mesh *body; const char *mark; } RoughStep;
+typedef struct { RoughIs is; bool keep, cut; float join; V3s at, by, more; V3 ways[3]; float thick, wide, high; const Mesh *body; const char *mark; float fine; bool alone; } RoughStep;       // fine: the narrowest there is in it, 0 for no more than usual; alone: only there when the form is had by itself, not set into something
 LIST(RoughStep, RoughSteps);
 
 typedef struct { const char *name; float v; } RoughSet;
@@ -24,7 +24,8 @@ LIST(RoughTurn, RoughTurns);
 typedef struct { V3 at, to; } RoughPull;                                     // on the finished form, metres
 LIST(RoughPull, RoughPulls);
 /// `pulls`: places drawn to others at the end, all else with them the less the farther off, nothing at three times `reach`. `free`: its feet stand where its turns bring them, not on z = 0.
-typedef struct { const char *kind, *part, *pose, *like; float height, jaw; RoughSets sets; RoughTurns turns; uint32_t seed; RoughPulls pulls; float reach; bool free; } RoughAsk;
+typedef struct { const char *kind, *part, *pose, *like; float height, jaw; RoughSets sets; RoughTurns turns; uint32_t seed; RoughPulls pulls; float reach; bool free; V3s pts; V3 up; float size; bool laid; } RoughAsk;
+/// Of a part that is set into something (parts.c): `pts`, where its joints are, or its beginning and its end; `up`, which way over it is; `size`, how large, 0 as those say; `laid`: one that lies on the skin in its own ways, for clay to lay there.
 /// `bone`: the one it goes with; NULL where a form has none.
 typedef struct { const char *name; V3 at; const char *bone; } RoughSpot;
 LIST(RoughSpot, RoughSpots);
@@ -42,6 +43,12 @@ bool rough_is(const char *kind);
 RoughSliders rough_sliders(Mem *m, const char *kind);
 RoughNames rough_poses(Mem *m, const char *kind);
 RoughNames rough_parts(Mem *m, const char *kind);                                // but for ""
+RoughSliders rough_sliders_of(Mem *m, const char *kind, const char *part);
+bool rough_set_in(const char *kind, const char *part);                             // whether this part is one of parts.c, made to be set into something
+bool rough_on_skin(const char *part);                                             // it lies on the skin there is: an eye, an ear
+size_t rough_joints(const char *part, size_t *most_);                            // how many places one that does not goes by, at the least
+float rough_melts(const char *part);                                            // over how wide one that is a body of its own runs into what is there, beside the way from its first place to its last
+float rough_wide(const char *kind, const char *part);                             // how large one on the skin is beside the way from it to where it looks: of an eye, to the nose
 RoughNames rough_bones(Mem *m, const char *kind);                                // what `turns` may name
 bool rough_like(Mem *m, const char *like, RoughNear near, const char **why);  // whether these words say somebody
 bool rough_spots(Mem *m, const RoughAsk *a, RoughSpots *out, const char **why);

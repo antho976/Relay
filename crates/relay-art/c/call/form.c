@@ -4,7 +4,7 @@
 #include "call/figure.h"
 #include "rough/rough.h"
 
-#define SLIDERS "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "horns", "wings", "broad", "stop", "hang", "lips", "masc", "weight", "arms", "shoulders", "hips", "hands", "feet", "beak", "fins"
+#define SLIDERS "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "horns", "wings", "broad", "stop", "hang", "lips", "masc", "weight", "arms", "shoulders", "hips", "hands", "feet", "beak", "fins", "open", "drill", "deep", "tall", "nose", "spread", "hind", "stout", "low"
 static const char *const SETS[] = {SLIDERS};
 static Text joined(Star *s, RoughNames w) { return call_listed(s, w.p, w.n); }
 /// A float as it was written.
@@ -155,7 +155,10 @@ Val call_form(CALL_ARGS) {
     f.jaw = call_share(&b, "jaw", 0.);
     f.seed = count(&b, "seed", 0, 0);
     if (f.height > 100.) star_fail(s, "solid.form() `height` is in metres: %g is past the 100 there may be", f.height);
-    const RoughSliders all = rough_sliders(m, kind);
+    const char *part = call_ended(s, f.part);
+    const RoughSliders all = rough_sliders_of(m, kind, part);
+    const bool piece = rough_set_in(kind, part);
+    const char *of_ = piece ? call_say(s, "%s's %s", kind, part) : kind;
     for (size_t i = 0; i < COUNT(SETS) && !BAD; i++) {
         size_t k = 0;
         if (!has(&b, SETS[i])) continue;
@@ -163,10 +166,10 @@ Val call_form(CALL_ARGS) {
         if (k == all.n) {
             const char *t = "";
             for (size_t j = 0; j < all.n; j++) t = call_say(s, "%s%s%s", t, j ? ", " : "", AT(all, j).name);
-            STOP("solid.form() a %s has no %s=; it has %s", kind, SETS[i], t);
+            STOP("solid.form() a %s has no %s=; it has %s", of_, SETS[i], t);
         }
         const RoughSlider *l = &AT(all, k); double v = real(&b, SETS[i], 0.);
-        if (!BAD && !((float)v >= l->least && (float)v <= l->most)) star_fail(s, "solid.form() `%s` of a %s is from %g to %g, not %g; left out it is %g", l->name, kind, plain(l->least), plain(l->most), v, plain(l->usual));
+        if (!BAD && !((float)v >= l->least && (float)v <= l->most)) star_fail(s, "solid.form() `%s` of a %s is from %g to %g, not %g; left out it is %g", l->name, of_, plain(l->least), plain(l->most), v, plain(l->usual));
         ADD(f.sets, ((RFormSet){recipe_words(l->name), v}));
     }
     if (f.like.n) {
@@ -182,6 +185,7 @@ Val call_form(CALL_ARGS) {
     }
     turns(&b, kind, &f);
     if (BAD) return WRONG_;
+    if (piece) { static const char *const NOT[] = {"seen", "turn", "pose", "jaw", "like"}; for (size_t i = 0; i < COUNT(NOT); i++) if (has(&b, NOT[i])) STOP("solid.form() `%s` is of a whole form, not of a %s; clay.set(it, at, to) lays it where a photograph has it", NOT[i], of_); }
     if (has(&b, "seen")) {
         static const char *const ITS[] = {"height", "at", "rot", "m"};
         for (size_t i = 0; i < COUNT(ITS); i++) if (has(&b, ITS[i])) STOP("solid.form() `%s` is the photographs' own with seen=: it lies where match has the thing, as large as its size= says; .move(at, rot) comes after", ITS[i]);
@@ -191,8 +195,8 @@ Val call_form(CALL_ARGS) {
     RoughAsk ask = asked(s, &f); RoughSpots spots = {0}; const char *why = NULL;
     if (!rough_spots(m, &ask, &spots, &why)) STOP("solid.form(): %s", why);
     // What paint finds by name.
-    static const char *const MARKS[] = {"eye", "claw", "horn", "teeth"};
-    for (size_t k = 0; k < COUNT(MARKS); k++) {
+    static const char *const MARKS[] = {"eye", "claw", "horn", "teeth", "nose", "ear"};
+    for (size_t k = 0; k < (piece ? COUNT(MARKS) : 4); k++) {
         RTexts *known = &store(s)->marks; bool there = false;
         for (size_t i = 0; i < known->n; i++) there = there || recipe_is(known->p[i], MARKS[k]);
         if (!there) ADD(*known, recipe_words(MARKS[k]));
@@ -201,6 +205,14 @@ Val call_form(CALL_ARGS) {
     return has(&b, "seen") ? STEP(SOLID_MOVED, moved, form, laid) : call_set(s, form, &b);
 }
 
+const RForm *call_part_of(const RShape *o) {
+    if (o->is != SHAPE_SOLID || o->solid->is != SOLID_MODEL || o->solid->model->is != OP_FORM) return NULL;
+    const RForm *f = &o->solid->model->form;
+    char kind[16] = "", part[16] = "";
+    if (f->kind.n >= sizeof kind || f->part.n >= sizeof part) return NULL;
+    copy(kind, f->kind.p, f->kind.n); copy(part, f->part.p, f->part.n);
+    return rough_set_in(kind, part) ? f : NULL;
+}
 /// The form a solid is, or the first that went into its clay, and how it lies.
 static const RForm *form_in(const RShape *o, Xf *lies, int deep) {
     while (o->is == SHAPE_SOLID && o->solid->is == SOLID_MOVED) { *lies = xf_after(lies, &o->solid->moved.xf); o = &o->solid->moved.of; }

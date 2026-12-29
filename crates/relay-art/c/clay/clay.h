@@ -19,7 +19,9 @@ typedef enum {
     CLAY_LOCKS,                             // the same as `n` tufts that stand on it
     CLAY_SOFTEN,                            // at[i], by[i]: how large a place, over how wide it is evened out; `cast` as a pull has it
     CLAY_PULL,                              // what is at `at` goes to `by`, all else with it, by how near it is
-    CLAY_SWELL                              // a soft form laid on along `at` as a line is: `high` at its middle, gone `wide.lo` from it; with a place in `more` a step, the side of that place `high` above the other
+    CLAY_SWELL,                             // a soft form laid on along `at` as a line is: `high` at its middle, gone `wide.lo` from it; with a place in `more` a step, the side of that place `high` above the other
+    CLAY_LAY                                // the `n` steps after it are a part in ways of its own: x towards `more[0]`, y the way of more[1] or as `by[0]` points, z off the skin, (0, 0, 0) at the skin at `at[0]`; `thick` large, or 0: `reach` of the way to more[0].
+                                            // `spread`: how much of that the skin's way is taken over; `strands`: 1, more[0] says no depth; `seed`: 1, it stands off the skin, straight at more[0]. A CLAY_CLOSE with a `spread` above 0 closes a part too: all of it is felt as wide as it joins
 } ClayIs;
 typedef enum { CLAY_JOIN, CLAY_CUT, CLAY_KEEP } ClayHow;
 typedef struct { float lo, hi; } ClaySpan;
@@ -40,6 +42,7 @@ typedef struct {
     bool boxed;                             // only in `within`. A pull or a softening with `cast`: places whose `more` begins with 2 are seen in a mirror, which stands at `within.lo` and faces along `within.hi`
     Box3 within;
     const struct Field *where;              // strokes only where this is, 0 to 1; NULL: everywhere
+    float fine;                             // the narrowest there is in it, for how near its points lie; 0: as the rest
     const char *mark;                       // the paint finds what this step made under this name; NULL: none
     const Mesh *body;
 } ClayStep;

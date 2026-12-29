@@ -127,14 +127,15 @@ static BeastKind bred(const HerdKind *of) {
 BeastKind herd_kind(Mem *m, const HerdKind *of, const RoughAsk *a, HerdHead *head) {
     BeastKind k = bred(of);
     float broad = rough_set(a, "broad", 1.f), stop = rough_set(a, "stop", of->stop > 0.f ? of->stop : 0.5f), rise = 2.f * (stop - (of->stop > 0.f ? of->stop : 0.5f));
-    *head = (HerdHead){.lips = rough_set(a, "lips", of->lips), .hang = rough_set(a, "hang", of->hang)};
+    const float tall = rough_set(a, "tall", 1.f), stout = rough_set(a, "stout", 0.f);
+    *head = (HerdHead){.lips = rough_set(a, "lips", of->lips), .hang = rough_set(a, "hang", of->hang), .low = rough_set(a, "low", 0.f)};
     float eye = k.skull.eye.c[0], end = AT(k.skull.rings, k.skull.rings.n - 1).c[0];
     Row5s rings = {0};
     Row7s lumps = {0};
     for (size_t i = 0; i < k.skull.rings.n; i++) {
         Row5 r = AT(k.skull.rings, i);
         float on = easef((r.c[0] - eye + 0.02f) / 0.14f), dip = on * easef((end - r.c[0]) / (end - eye) * 2.f);
-        r.c[3] *= 1.f + (broad - 1.f) * on, r.c[2] *= 1.f + 0.6f * (broad - 1.f) * on, r.c[4] *= 1.f + 0.4f * (broad - 1.f) * on;
+        r.c[3] *= 1.f + (broad - 1.f) * on, r.c[2] *= (1.f + 0.6f * (broad - 1.f) * on) * (1.f + (tall - 1.f) * on), r.c[4] *= 1.f + 0.4f * (broad - 1.f) * on;
         // A steep one: the bridge of the nose lies lower, the brow over it higher.
         r.c[1] += -0.030f * rise * dip + 0.020f * rise * (1.f - on) * easef((r.c[0] - eye + 0.30f) / 0.2f);
         PUSH(m, rings, r);
@@ -144,6 +145,24 @@ BeastKind herd_kind(Mem *m, const HerdKind *of, const RoughAsk *a, HerdHead *hea
         float on = easef((r.c[0] - eye + 0.02f) / 0.14f);
         r.c[2] *= 1.f + (broad - 1.f) * on, r.c[1] += r.c[1] > 0.f ? -0.030f * rise * on : 0.f;
         PUSH(m, lumps, r);
+    }
+    if (tall != 1.f) {
+        // Its mouth lies as much lower.
+        struct { Row2 *p; size_t n, cap; } lips = {0};
+        for (size_t i = 0; i < k.skull.lips.n; i++) { Row2 r = AT(k.skull.lips, i); r.c[1] *= tall; PUSH(m, lips, r); }
+        k.skull.lips.p = lips.p;
+    }
+    if (stout > 0.f) {
+        // Heavy bone: legs and feet, and a barrel and a neck to go with them.
+        Row5s fore = {0}, hind = {0};
+        Row6s trunk = {0};
+        Row4s neck = {0};
+        for (size_t i = 0; i < k.fore_r.n; i++) { Row5 r = AT(k.fore_r, i); for (int c = 1; c < 5; c++) r.c[c] *= 1.f + (r.c[0] < 1.f ? 0.25f : 0.55f) * stout; PUSH(m, fore, r); }
+        for (size_t i = 0; i < k.hind_r.n; i++) { Row5 r = AT(k.hind_r, i); for (int c = 1; c < 5; c++) r.c[c] *= 1.f + (r.c[0] < 1.f ? 0.20f : 0.45f) * stout; PUSH(m, hind, r); }
+        for (size_t i = 0; i < k.trunk.n; i++) { Row6 r = AT(k.trunk, i); r.c[3] *= 1.f + 0.14f * stout, r.c[4] *= 1.f + 0.28f * stout; PUSH(m, trunk, r); }
+        for (size_t i = 0; i < k.neck.n; i++) { Row4 r = AT(k.neck, i); for (int c = 1; c < 4; c++) r.c[c] *= 1.f + 0.22f * stout; PUSH(m, neck, r); }
+        k.fore_r.p = fore.p, k.hind_r.p = hind.p, k.trunk.p = trunk.p, k.neck.p = neck.p;
+        k.foot.wide *= 1.f + 0.40f * stout;
     }
     V3s dock = {0};
     for (size_t i = 0; i < k.tail.n; i++) { V3 t = AT(k.tail, i); t.c[2] = mostf(t.c[2], 0.010f); PUSH(m, dock, t); }

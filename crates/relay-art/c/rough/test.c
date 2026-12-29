@@ -5,6 +5,7 @@
 //   test odd <threads> <n>            n of them with sliders anywhere they may be, bones turned any way, words that are none
 //   test fit <threads> <from> <to>    forms bent in a way that is known, seen by made up photographs, one point of some read wrong: whether they are found again
 //   test ground <threads> <from> <to> feet read a little wrong still stand on one floor, legs that nothing is said of as in the stance; one held up is told
+//   test set <threads> <n>            parts at places of their own, large and small, turned any way: as large as asked, along its places, the same whichever way it is turned, shut
 //   test blind <threads> <n>          points and cameras that make no sense: told or fitted, never spoilt
 // Every kind: all 2 0 26, some four minutes for each six of them under the checkers. Here one of each maker.
 // run: say
@@ -16,6 +17,7 @@
 // run: odd 1 3
 // run: fit 2 0 8
 // run: ground 2 0 3
+// run: set 2 60
 // run: blind 2 6
 // threads: all 4 0 1
 // threads: fit 4 0 2
@@ -268,6 +270,58 @@ static void blind(unsigned threads) {
     if (seen.n) { AT(seen, 0).name = "nostrum"; if (rough_fit(m, &a, true, &eyes, &seen, threads, &no, &why)) wrong(&a, "a place it has not is taken"); AT(seen, 0).name = AT(is, 0).name; AT(seen, 0).at[0] = 0. / (double)(eyes.n - eyes.n); if (rough_fit(m, &a, true, &eyes, &seen, threads, &no, &why)) wrong(&a, "no number is taken"); }
     mem_close(m);
 }
+/// A part between places anywhere, and the same one twice as large and turned: every step where the turn has it.
+static void set_in(unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
+    const char *k = rough_KINDS[die((uint32_t)rough_MANY)];
+    const RoughNames parts = rough_parts(m, k);
+    RoughNames ours = {0};
+    for (size_t i = 0; i < parts.n; i++) if (rough_set_in(k, AT(parts, i))) PUSH(m, ours, AT(parts, i));
+    if (!ours.n) { mem_close(m); return; }
+    const char *part_ = AT(ours, die((uint32_t)ours.n));
+    size_t most_;
+    const size_t least_ = rough_joints(part_, &most_), many = least_ + (most_ > least_ ? die(2) : 0);
+    const bool skin = rough_on_skin(part_), leg = many > 2;
+    const float unit_ = (float[]){0.01f, 0.3f, 40.f}[die(3)];
+    RoughAsk a = {.kind = k, .part = part_, .pose = "stand", .like = "", .laid = skin, .size = skin ? unit_ : 0.f};
+    const RoughSliders all = rough_sliders_of(m, k, part_);
+    for (size_t j = 0; j < all.n; j++) { const RoughSlider *l = &AT(all, j); const float t = (float[]){0.f, 1.f, part()}[die(3)]; if (die(2)) PUSH(m, a.sets, ((RoughSet){l->name, l->least + (l->most - l->least) * t})); }
+    V3 p = any3(1.f, 1.f, 1.f);
+    if (!skin) for (size_t i = 0; i < many; i++) {
+        PUSH(m, a.pts, mul(p, unit_));
+        const V3 on = any3(.3f, .3f, .15f);
+        p = add(p, i + 2 < many ? add(on, v3(0.f, 0.f, -1.f)) : add(on, v3(0.f, -.6f, leg ? -.3f : -.25f)));
+    }
+    RoughSteps s = {0}, t = {0};
+    RoughSpots at = {0};
+    const char *why = "";
+    made(&a, threads, false);
+    if (!rough_steps(m, &a, threads, &s, &why) || !rough_spots(m, &a, &at, &why)) { wrong(&a, why); mem_close(m); return; }
+    // Nothing of it lies far off the places it goes by.
+    const V3 mid = skin ? v3(0.f, 0.f, 0.f) : mul(add(AT(a.pts, 0), AT(a.pts, many - 1)), 0.5f);
+    float far = unit_;
+    for (size_t i = 0; i < a.pts.n; i++) far = mostf(far, len(sub(AT(a.pts, i), mid)));
+    for (size_t i = 0; i < at.n; i++) doubt(len(sub(AT(at, i).at, mid)) < 3.f * far, &a, AT(at, i).name, (double)(len(sub(AT(at, i).at, mid)) / far));
+    if (!skin) {
+        // Turned about the upright and twice as large, it is the same part there.
+        const float g = any(3.f), c = cosf(g), n = sinf(g);
+        RoughAsk b = a;
+        b.pts = (V3s){0};
+        #define TURNED(q) mul(v3(c * (q).c[0] - n * (q).c[1], n * (q).c[0] + c * (q).c[1], (q).c[2]), 2.f)
+        for (size_t i = 0; i < a.pts.n; i++) { const V3 q = AT(a.pts, i); PUSH(m, b.pts, TURNED(q)); }
+        const bool side = (AT(a.pts, 0).c[0] < 0.f) == (AT(b.pts, 0).c[0] < 0.f);
+        if (!rough_steps(m, &b, threads, &t, &why)) wrong(&a, why);
+        else if (s.n != t.n) wrong(&a, "turned, it has other steps");
+        // Which side of a leg is out goes by where it is: only one that stays on its side is the same.
+        else if (side && !strcmp(part_, "muzzle")) for (size_t i = 0; i < s.n; i++) for (size_t j = 0; j < AT(s, i).at.n; j++) { const V3 q = AT(AT(s, i).at, j), w = TURNED(q); if (len(sub(w, AT(AT(t, i).at, j))) > 0.01f * far) { doubt(false, &a, "turned, a step lies elsewhere", (double)i); break; } }
+    }
+    RoughAsk no = a;
+    if (!skin) { PUSH(m, no.pts, v3(9.f, 9.f, 9.f)); PUSH(m, no.pts, v3(8.f, 9.f, 9.f)); PUSH(m, no.pts, v3(7.f, 9.f, 9.f)); why = NULL; if (rough_steps(m, &no, threads, &t, &why) || !why) wrong(&no, "too many places are taken"); }
+    no = a; no.size = -1.f; why = NULL;
+    if (rough_steps(m, &no, threads, &t, &why) || !why) wrong(&no, "a size below nothing is taken");
+    mem_close(m);
+}
 int main(int n, char **v) {
     if (n < 2) return 2;
     Mem own, *m = &own;
@@ -300,6 +354,7 @@ int main(int n, char **v) {
     }
     else if (!strcmp(v[1], "fit") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) found((size_t)i, threads);
     else if (!strcmp(v[1], "ground") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) grounded((size_t)i, threads);
+    else if (!strcmp(v[1], "set") && n > 3) for (; many < atoi(v[3]); many++) set_in(threads);
     else if (!strcmp(v[1], "blind") && n > 3) for (; many < atoi(v[3]); many++) blind(threads);
     mem_close(m);
     printf("%d made, %d wrong, %016llx\n", many, bad, (unsigned long long)sum);
