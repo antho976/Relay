@@ -122,6 +122,32 @@ static void lit_room(const Build *b, double x, double z, double y, double s, dou
     }
 }
 static bool post(size_t i, size_t cols) { return cols > 2 && i > 0 && i < cols && (i * 2 == cols || (cols % 2 == 1 && cols > 4 && (i == cols / 3 || i == cols - cols / 3))); }
+/// Something turned that stands out of a wall towards the street: its axis along -y.
+typedef struct { double x, y, z; } Out;
+static D3 outward(const void *of, D3 p) { const Out *q = of; return d3(q->x + p.c[0], q->y - p.c[2], q->z + p.c[1]); }
+/// Laid on a wall with a corner up.
+static D3 cornered(const void *of, D3 p) { const Out *q = of; return d3(q->x + (p.c[0] - p.c[2]) * 0.70710678, q->y + p.c[1], q->z + (p.c[0] + p.c[2]) * 0.70710678); }
+/// What a door hangs on and is opened by: two straps that end in a point, nailed on, and a ring on a plate at its other side.
+static void fittings_put(const Build *b, double x0, double x1, double y, double z, double high) {
+    Works *w = b->w; Mem *m = w->m; double wide_ = x1 - x0, rx = x1 - wide_ * 0.10, rz = z + least(1.02, high * 0.5), r = 0.052;
+    for (int i = 0; i < 2; i++) {
+        double q = z + high * (i ? 0.78 : 0.22), end = x0 + wide_ * 0.76;
+        block(w, IRON, x0, y - 0.010, q - 0.022, end, y + 0.006, q + 0.022, b->bar);
+        mason_block(w, IRON, d3(-0.026, -0.010, -0.026), d3(0.026, 0.006, 0.026), &b->bar, MAP(cornered, (Out){end + 0.012, y, q}));
+        if (b->level) continue;
+        for (int j = 0; j < 5; j++) mason_turned(w, IRON, D2S(d2(0.0095, 0.), d2(0.0095, 0.003), d2(0.006, 0.007), d2(0., 0.0085)), 8, (Swell){0}, MAP(outward, (Out){x0 + 0.05 + (end - x0 - 0.05) * (double)j / 4., y - 0.009, q}));
+    }
+    mason_turned(w, IRON, D2S(d2(0., -0.004), d2(0.046, -0.004), d2(0.046, 0.003), d2(0.030, 0.007), d2(0.016, 0.009), d2(0.015, 0.024), d2(0.010, 0.030), d2(0., 0.031)), 14, (Swell){0}, MAP(outward, (Out){rx, y, rz}));
+    if (b->level > 1) return;
+    Sections at = {0}; Reals us = {0}; int n = b->level ? 10 : 20;
+    for (int i = 0; i <= n; i++) {
+        double a = TAU64 * (double)i / (double)n; Section o;
+        for (int k = 0; k < 4; k++) { double out = r + (k == 1 || k == 2 ? 0.006 : -0.006), dy = k < 2 ? -0.006 : 0.006; o.p[k] = d3(rx + out * sin(a), y - 0.021 + dy, rz - r * 0.9 + out * cos(a)); }
+        PUSH(m, at, o);
+        PUSH(m, us, r * a);
+    }
+    mason_strap(w, IRON, at, us);
+}
 static void hole_put(const Build *b, const Hole *h) {
     Works *w = b->w; const Front *f = b->f; double s = f->back ? -1. : 1., ow = h->wide, oh = h->high, x = (h->x - b->h->size.c[0] / 2.) * s, z = f->z + h->up, a = x - ow / 2., e = x + ow / 2., y = f->y + s * f->thick * 0.45, t = 0.065; Cut thin = b->up, flat = b->old;
     // A frame a hand's breadth behind the face of the wall.
@@ -131,8 +157,7 @@ static void hole_put(const Build *b, const Hole *h) {
     block(w, WOOD, a + t, y - 0.06, z, e - t, y + 0.06, z + (h->door ? 0. : t), b->old);
     if (h->door) {
         double yy = f->y + f->thick * 0.42;
-        // Hinges across it, a ring to pull it by.
-        for (int i = 0; i < 2; i++) { double q = i ? 0.78 : 0.22; block(w, IRON, a + t, yy - 0.055, z + oh * q - 0.022, a + ow * 0.80, yy - 0.038, z + oh * q + 0.022, b->bar); }
+        fittings_put(b, a + t, e - t, yy - 0.042, z, oh);
         // Battens and boards the other way behind it: between boards alone the lamps inside shine out.
         block(w, WOOD, a + 0.01, yy + 0.082, z, e - 0.01, yy + 0.112, z + oh, b->old);
         block(w, STONE, a - 0.12, f->y - 0.38, 0., e + 0.12, f->y + f->thick, 0.05, CUT(0.012, 0.006, 0.003, 0, 0.2));
@@ -220,7 +245,8 @@ static void gable_put(const Build *b, double y0) {
     block(w, WOOD, -0.02, y0 - 0.045, z, 0.02, y0 - 0.02, z + h, b->old);
     for (int q = 1; q < 4; q++) { double zz = z + h * (double)q / 4.; block(w, WOOD, -hw, y0 - 0.04, zz - 0.01, hw, y0 - 0.022, zz + 0.01, b->bar); }
     mason_pane(w, GLASS, d2(-hw, z), d2(hw, z + h), y0 - 0.024, FLAT_);
-    block(w, IRON, -hw, y0 - 0.016, z, hw, y0 - 0.012, z + h, b->bar);
+    // It is dark behind it: a sheet of iron there would mirror the sky.
+    block(w, WOOD, -hw, y0 - 0.016, z, hw, y0 - 0.012, z + h, b->bar);
 }
 Mesh house_mesh(Mem *m, const RHouse *h, uint8_t part, uint8_t level) {
     Works w = mason_new(m, h->seed, 0x4006, level, HOUSE_PARTS); Fronts all = fronts(m, h); double wide_ = h->size.c[0], deep = h->size.c[1], knock = 0.04 + 0.12 * h->age;
@@ -231,7 +257,8 @@ Mesh house_mesh(Mem *m, const RHouse *h, uint8_t part, uint8_t level) {
     double y0 = -deep / 2. - h->jetty * (double)(h->storeys - 1), side = h->seed & 1 ? 1. : -1., mid = (y0 + deep / 2.) / 2.; bool gabled = IS(h->front, "gable");
     if (gabled && h->ridge > 1.9) gable_put(&b, y0);
     // Pots on the chimney.
-    double cx = side * wide_ * (gabled ? 0.26 : 0.33), cy = gabled ? deep * 0.16 : mid + (deep / 2. - y0) * 0.16, top = foot_of(h, h->storeys) + h->ridge * 1.10 + 1.1;
+    // The middle of its stack, which is a wall that stands across (call/house.c).
+    double cx = side * wide_ * (gabled ? 0.26 : 0.33) - 0.25, cy = gabled ? deep * 0.16 : mid + (deep / 2. - y0) * 0.16, top = foot_of(h, h->storeys) + h->ridge * 1.10 + 1.1;
     block(&w, STONE, cx - 0.33, cy - 0.55, top - 0.02, cx + 0.33, cy + 0.55, top + 0.09, CUT(0.012, 0.006, 0., 1, 0.2));
     for (int q = 0; q < 2; q++) { double t = FROM(w.d, 0.32, 0.5); mason_turned(&w, CLAY, D2S(d2(0., 0.), d2(0.13, 0.), d2(0.105, t * 0.8), d2(0.135, t * 0.86), d2(0.135, t), d2(0.09, t), d2(0.085, t * 0.5), d2(0., t * 0.5)), 14, (Swell){0}, MOVED(cx, cy + (q ? 0.24 : -0.24), top + 0.08)); }
     if (!gabled && level < 3) gutter_put(&b, y0, side);
@@ -239,6 +266,7 @@ Mesh house_mesh(Mem *m, const RHouse *h, uint8_t part, uint8_t level) {
     const Front *f = &all.p[0]; const Hole *door = &AT(f->holes, 0), *shown = f->holes.n > 1 ? &f->holes.p[1] : NULL; double x = door->x - wide_ / 2., s = x < 0. ? 1. : -1.;
     if (h->lit > 0.) lantern_put(&b, x + s * (door->wide / 2. + 0.30), f->y, 1.95);
     if (shown && h->shop && h->lit > 0.) awning_put(&b, shown, f->y);
-    if (h->shop) board_put(&b, x + s * (door->wide / 2. + 0.42), f->y);
+    // On the door's other side: here it would hang through the awning.
+    if (h->shop) board_put(&b, x - s * (door->wide / 2. + 0.28), f->y);
     return mason_lent(&w, part);
 }

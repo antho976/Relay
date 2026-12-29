@@ -43,6 +43,13 @@ static D2s outline(Mem *m, const Open *o, double more, size_t seg) {
     return v;
 }
 
+/// How far behind the stones round a hole what holds them lies: `back`, but where another hole, an end or the top is too near for that.
+static double clear_of(const RKit *k, Opens opens, const Open *o, double back) {
+    double a = o->x - o->w / 2., b = o->x + o->w / 2., top = o->z + o->h, gap = least(least(a, k->size.c[0] - b), least(peak(k, a), peak(k, b)) - top);
+    for (size_t i = 0; i < opens.n; i++) { const Open *q = &opens.p[i]; if (q != o) gap = least(gap, most(q->x - q->w / 2. - b, a - q->x - q->w / 2.)); }
+    return gap < back * 2.5 ? -back : back;
+}
+
 /// What is left of a wall's height over each place, after its years.
 static double wild(const RKit *k, double x, double f, uint32_t s) { return (double)noise_smooth(v3((float)(x * f), 0.37f, 0.f), (uint32_t)k->seed ^ s, (Wrap){0}); }
 static double left_of(const RKit *k, double x) {
@@ -135,6 +142,12 @@ static bool stands(const RKit *k, const Open *o, double ring) {
 static void framed(Works *w, const RKit *k, Opens opens);
 typedef struct { double a, b, z0, z1; } Laid;
 LIST(Laid, Laids);
+/// Whether an end of what is laid there is seen: at the wall's own ends, and beside its doors and windows.
+static bool ends_there(Opens opens, const Laid *t, double lx) {
+    if (t->a < 1e-6 || t->b > lx - 1e-6) return true;
+    for (size_t i = 0; i < opens.n; i++) { const Open *o = &opens.p[i]; if (t->z1 > o->z && t->z0 < o->z + o->h && (fabs(o->x - o->w / 2. - t->b) < 1e-6 || fabs(o->x + o->w / 2. - t->a) < 1e-6)) return true; }
+    return false;
+}
 static void by_x(Opens l) { for (size_t i = 1; i < l.n; i++) { Open x = l.p[i]; size_t j = i; for (; j && before64(x.x, l.p[j - 1].x); j--) l.p[j] = l.p[j - 1]; l.p[j] = x; } }
 static void wall(Works *w, const RKit *k) {
     Mem *m = w->m; double lx = k->size.c[0], ly = k->size.c[1], lz = k->size.c[2]; bool brick = IS(k->kind, "brick"), plaster = IS(k->kind, "plaster"), rubble = IS(k->kind, "rubble");
@@ -143,7 +156,7 @@ static void wall(Works *w, const RKit *k) {
     if (IS(k->kind, "timber") || IS(k->kind, "planks")) { framed(w, k, opens); return; }
     size_t seg = (size_t[]){16, 10, 6, 4}[lower_n(w->level, 3)];
     Cut stone = mason_cut(brick ? ASHLAR : k->kind, k->age);
-    // Its middle, a little behind the faces of its stones: what holds them, and all there is of it from afar.
+    // Its middle, a little behind the faces of its stones all round, at its ends and in its doors too: what holds them, and all there is of it from afar.
     bool bare = w->level >= 2 || plaster;
     double back = bare ? 0. : (rubble ? 0.022 : 0.010) * (w->level > 0 ? 2. : 1.);
     size_t core = plaster ? 0 : 1, trim = plaster ? 1 : brick ? 2 : 0;
@@ -183,24 +196,24 @@ static void wall(Works *w, const RKit *k) {
     size_t n = within_n(many_of(ceil(lx / 0.12)), 8, 400);
     D2s top = {0};
     if (k->age < 0.3 || (plaster && w->level > 1)) {
-        PUSH(m, top, d2(lx, lz - k->gable));
-        if (!(k->gable <= 0.)) PUSH(m, top, d2(lx / 2., lz));
-        PUSH(m, top, d2(0., lz - k->gable));
+        PUSH(m, top, d2(lx - back, lz - k->gable - back));
+        if (!(k->gable <= 0.)) PUSH(m, top, d2(lx / 2., lz - back));
+        PUSH(m, top, d2(back, lz - k->gable - back));
     } else for (size_t i = n; i-- > 0;) {
         double x = lx * ((double)i + 0.5) / (double)n, z = 0.05;
         for (size_t t = 0; t < tops.n; t++) if (tops.p[t].c[0] <= x && x <= tops.p[t].c[1]) z = most(z, tops.p[t].c[2]);
         z = most(least(z, peak(k, x) - (k->gable > 0. ? 0.06 : 0.)), 0.05) - (bare ? 0. : 0.03);
-        double a = lx * (double)(i + 1) / (double)n, b = lx * (double)i / (double)n;
+        double a = least(lx * (double)(i + 1) / (double)n, lx - back), b = most(lx * (double)i / (double)n, back);
         if (top.n && fabs(LAST(top).c[1] - z) < 1e-6) LAST(top) = d2(b, z);
         else { PUSH(m, top, d2(a, z)); PUSH(m, top, d2(b, z)); }
     }
     // Doors cut its foot; windows are holes in it.
-    D2s foot = D2S(d2(0., 0.)); RD2sList loops = {0}; Opens doors = {0}; D2s fallen = {0};
+    D2s foot = D2S(d2(back, 0.)); RD2sList loops = {0}; Opens doors = {0}; D2s fallen = {0};
     PUSH(m, loops, foot);
     for (size_t i = 0; i < opens.n; i++) if (opens.p[i].z < 0.02) PUSH(m, doors, opens.p[i]);
     by_x(doors);
     for (size_t i = 0; i < doors.n; i++) {
-        D2s v = outline(m, &doors.p[i], -back, seg); double a = v.p[0].c[0], b = v.p[1].c[0];
+        D2s v = outline(m, &doors.p[i], clear_of(k, doors, &doors.p[i], back), seg); double a = v.p[0].c[0], b = v.p[1].c[0];
         PUSH(m, foot, d2(a, 0.));
         if (stands(k, &doors.p[i], ring)) for (size_t j = v.n; j-- > 2;) PUSH(m, foot, v.p[j]);
         // Its top has fallen: only its sides stand.
@@ -209,10 +222,10 @@ static void wall(Works *w, const RKit *k) {
     }
     for (size_t i = 0; i < opens.n; i++) {
         const Open *o = &opens.p[i]; bool up = stands(k, o, ring);
-        if (o->z >= 0.02 && up) PUSH(m, loops, outline(m, o, -back, seg));
+        if (o->z >= 0.02 && up) PUSH(m, loops, outline(m, o, clear_of(k, opens, o, back), seg));
         if (!up) PUSH(m, fallen, d2(o->x - o->w / 2., o->x + o->w / 2.));
     }
-    PUSH(m, foot, d2(lx, 0.));
+    PUSH(m, foot, d2(lx - back, 0.));
     for (size_t i = 0; i < top.n; i++) PUSH(m, foot, top.p[i]);
     loops.p[0] = wild_dedup(foot, 1e-9);
     // A fallen door leaves the wall in two: each side of it alone.
@@ -224,7 +237,7 @@ static void wall(Works *w, const RKit *k) {
         PUSH(m, cuts, 0.); PUSH(m, cuts, lx);
         wild_sorted(cuts);
         for (size_t i = 0; i + 1 < cuts.n; i += 2) {
-            double c0 = cuts.p[i], c1 = cuts.p[i + 1];
+            double c0 = cuts.p[i] + back, c1 = cuts.p[i + 1] - back;
             if (!(c1 - c0 > 0.05)) continue;
             size_t many = upper_n(many_of(ceil((c1 - c0) / 0.12)), 2);
             D2s v = D2S(d2(c0, 0.), d2(c1, 0.));
@@ -238,14 +251,23 @@ static void wall(Works *w, const RKit *k) {
             mason_slab(w, core, &v, 1, -y, y, FLAT_);
         }
     }
-    Cut c = mason_cut(k->kind, k->age);
+    Cut c = mason_cut(k->kind, k->age); bool one_deep = brick && k->n == KIT_ASIDE;
+    if (one_deep) c = CUT(0., c.rough, 0., 0, 0.);
     if (!bare) {
         double out = rubble ? 0.022 : brick ? 0.0025 : 0.006, joint = rubble ? 0.007 : brick ? 0.005 : 0.003;
         for (size_t i = 0; i < laid.n; i++) {
             Laid t = laid.p[i]; double f = FROM(w->d, -out, out), g = FROM(w->d, -out, out);
             // Flush with the next piece at its ends.
-            double a = t.a < 1e-6 ? 0. : t.a + joint, b = t.b > lx - 1e-6 ? lx : t.b - joint;
-            mason_block(w, 0, d3(a, -ly / 2. + f, t.z0 + joint), d3(b, ly / 2. + g, t.z1 - joint), &c, (Map){under, &own});
+            double a = t.a < 1e-6 ? 0. : t.a + joint, b = t.b > lx - 1e-6 ? lx : t.b - joint, y0 = -ly / 2. + f, y1 = ly / 2. + g;
+            // Of a side nobody comes near one brick deep is laid, to the street.
+            if (one_deep) { mason_block(w, 0, d3(a, y0, t.z0 + joint), d3(b, y0 + 0.10, t.z1 - joint), &c, (Map){under, &own}); continue; }
+            // Where it is seen from its end a thick wall is of several stones, which meet elsewhere in every other course.
+            size_t deep = 1; bool odd = false;
+            if (ends_there(opens, &t, lx)) { deep = upper_n(many_of(round(ly / (brick ? 0.225 : 0.62))), 1); odd = deep > 1 && many_of(round(t.z0 / (t.z1 - t.z0))) % 2; }
+            for (size_t j = 0; j < deep + odd; j++) {
+                double p = most(((double)j - (odd ? 0.5 : 0.)) / (double)deep, 0.), q = least(((double)j + (odd ? 0.5 : 1.)) / (double)deep, 1.);
+                mason_block(w, 0, d3(a, j ? y0 + (y1 - y0) * p + joint : y0, t.z0 + joint), d3(b, j + 1 < deep + odd ? y0 + (y1 - y0) * q - joint : y1, t.z1 - joint), &c, (Map){under, &own});
+            }
         }
     }
     // What goes round its doors and windows.
@@ -383,18 +405,22 @@ static void arch(Works *w, const RKit *k) {
 }
 
 static void torus(Mem *m, D2s *v, double r, double z0, double z1) { double h = (z1 - z0) / 2.; for (int i = 0; i <= 8; i++) { double a = -HALF_PI + PI64 * i / 8.; PUSH(m, *v, d2(r - h + h * cos(a), z0 + h + h * sin(a))); } }
-typedef struct { size_t flutes, rows; bool twist, last; const double *zs; double r, a, b, s, c; uint32_t seed; } Drum;
+typedef struct { size_t flutes, rows; bool twist, last; const double *zs; double r, a, b, s, c; uint32_t seed; D2 winds; } Drum;       // `winds`: where the shaft that winds begins and ends
 static double fluted(const void *of, double t, size_t row) {
     const Drum *d = of;
-    if (!d->flutes || !row || row + 1 == d->rows) return 1.;
-    if (d->twist) return 1. + 0.10 * cos((t + d->zs[row] / d->r * 0.9) * 3.);
+    if (!d->flutes || d->twist || !row || row + 1 == d->rows) return 1.;
     // Hollows that meet in sharp edges.
     double x = rest64(t / TAU64 * (double)d->flutes, 1.) * 2. - 1.;
     return 1. - 0.045 * sqrt(most(1. - x * x, 0.)) * least(20. / (double)d->flutes, 2.);
 }
-/// Where it broke it is not level.
+/// Where it broke it is not level. One that winds goes round its own middle like a rope of one strand, and stands straight on its foot and under its head.
 static D3 drummed(const void *of, D3 p) {
     const Drum *d = of; double z = p.c[2], a = d->a, b = d->b;
+    if (d->twist) {
+        double turn = d->r * 2.9, far = d->r * 0.17 * square(sin(HALF_PI * least(least(z - d->winds.c[0], d->winds.c[1] - z) / (turn * 0.45), 1.))), q = TAU64 * (z - d->winds.c[0]) / turn;
+        p.c[0] = p.c[0] * 0.84 + far * cos(q);
+        p.c[1] = p.c[1] * 0.84 + far * sin(q);
+    }
     if (d->last && z > a + (b - a) * 0.5) { double t = (z - a - (b - a) * 0.5) / ((b - a) * 0.5); z = z + t * least(b - a, d->r) * 0.4 * (double)noise_smooth(v3((float)(p.c[0] / d->r * 1.7), (float)(p.c[1] / d->r * 1.7), 0.4f), d->seed ^ 7, (Wrap){0}); }
     return d3(p.c[0] * d->c - p.c[1] * d->s, p.c[0] * d->s + p.c[1] * d->c, z);
 }
@@ -432,13 +458,13 @@ static void column(Works *w, const RKit *k) {
         double a = z0 + (z1 - z0) * (double)i / (double)n + 0.0012, b = least(z0 + (z1 - z0) * (double)(i + 1) / (double)n, top) - 0.0012;
         if (b - a < 0.02) break;
         // Their edges have gone round, more with age: the joint between two drums is seen from afar.
-        double e = most(r * (0.012 + 0.030 * k->age), 0.002), zs[11]; bool last = broken && b >= top - 1e-3; D2s p = D2S(d2(0., a), d2(shaft_wide(shaft, z0, z1, a) - e, a));
-        for (int j = 0; j <= 6; j++) { double z = a + e + (b - a - 2. * e) * j / 6.; PUSH(m, p, d2(shaft_wide(shaft, z0, z1, z), z)); }
+        double e = most(r * (0.012 + 0.030 * k->age), 0.002), zs[31]; int rows = IS(k->kind, "twisted") ? 26 >> lower_n(w->level, 2) : 6; bool last = broken && b >= top - 1e-3; D2s p = D2S(d2(0., a), d2(shaft_wide(shaft, z0, z1, a) - e, a));
+        for (int j = 0; j <= rows; j++) { double z = a + e + (b - a - 2. * e) * j / rows; PUSH(m, p, d2(shaft_wide(shaft, z0, z1, z), z)); }
         PUSH(m, p, d2(shaft_wide(shaft, z0, z1, b) - e, b)); PUSH(m, p, d2(0., b));
         for (size_t j = 0; j < p.n; j++) SPOT(zs, j) = p.p[j].c[1];
         double turn = last || k->age > 0.4 ? FROM(w->d, -0.06, 0.06) : 0.;
-        Drum d = {flutes, p.n, IS(k->kind, "twisted"), last, zs, r, a, b, sin(turn), cos(turn), (uint32_t)k->seed};
-        mason_turned(w, 0, p, d.twist ? 60 : upper_n(flutes * 6, 48), (Swell){fluted, &d}, (Map){drummed, &d});
+        Drum d = {flutes, p.n, IS(k->kind, "twisted"), last, zs, r, a, b, sin(turn), cos(turn), (uint32_t)k->seed, d2(z0, z1)};
+        mason_turned(w, 0, p, d.twist ? 48 : upper_n(flutes * 6, 48), (Swell){fluted, &d}, (Map){drummed, &d});
     }
     if (broken) { fell(w, 0, d2(-r, -r), d2(r, r), 6, d3(shaft * 1.5, shaft * 1.3, r * 0.9), &c); return; }
     // Head: a cushion and a square slab.

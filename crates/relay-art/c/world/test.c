@@ -2,14 +2,18 @@
 // that clash (check.sh).
 //   test kinds         one of each kind and each word (said.h), each from two distances, on one thread and on four
 //   test spoilt <n>    n of them with some of their numbers and words changed: refused with a reason, or made
+//   test masons        what holds a wall's stones lies behind them at its ends and in its doors; a brick house is of bricks all round; one can walk
+//                      into a castle; a chimney's cap lies on its stack; a twisted column winds
 //   test race <n>      n threads at once, with one memory of what was raised
 // run: kinds
+// run: masons
 // run: spoilt 500
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
+#include "call/house.h"
 #include "world/tree.h"
 #include "world/world.h"
 
@@ -131,8 +135,118 @@ static void bare(void) {
         mem_close(m);
     }
 }
+// ---- what masons make
+static Mesh made(Mem *m, RGrown *g) {
+    const WorldNeeds needs = {NULL, 2, NULL, thinned}; Mesh out = {0}; Why why = wild_grow(m, g, &needs, &out);
+    if (why) give_up(why);
+    return out;
+}
+typedef struct { float lo[3], hi[3]; } Boxed;
+static Boxed room_of(const Mesh *of) {
+    Boxed r = {{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+    for (size_t i = 0; i < of->at.n; i++) for (int k = 0; k < 3; k++) { r.lo[k] = leastf(r.lo[k], AT(of->at, i).c[k]); r.hi[k] = mostf(r.hi[k], AT(of->at, i).c[k]); }
+    return r;
+}
+static void walls(void) {
+    static const char *const KINDS[] = {"brick", "rubble", "ashlar"};
+    for (size_t i = 0; i < COUNT(KINDS) * 2; i++) {
+        Mem mem, *m = &mem; mem_open(m);
+        RReal4 open[] = {{{1.6, 1., 2.1, 0.}}, {{3.3, 0.9, 1.1, 1.}}};
+        RGrown g = {.what = {.is = GROWN_KIND_KIT, .kit = {.what = recipe_words("wall"), .kind = recipe_words(KINDS[i / 2]), .size = d3(4.4, 0.4, 2.9), .seed = 3, .age = 0.2, .open = {open, 2, 0}, .round = i % 2, .end = true}}};
+        Mesh stones = made(m, &g); g.part = 1; Mesh core = made(m, &g); Boxed a = room_of(&stones), b = room_of(&core); const char *wrong = NULL;
+        if (b.lo[0] < 0.003f || b.hi[0] > 4.397f || b.hi[2] > 2.897f) wrong = "at its ends or its top";
+        if (a.lo[0] > 0.012f || a.hi[0] < 4.388f) wrong = "since no stone reaches its ends";
+        for (size_t p = 0; p < core.at.n; p++) {
+            V3 at = AT(core.at, p);
+            for (int o = 0; o < 2; o++) if (fabs((double)at.c[0] - open[o].c[0]) < open[o].c[1] / 2. + 0.003 && at.c[2] > (float)open[o].c[3] + 0.02f && at.c[2] < (float)(open[o].c[3] + open[o].c[2] - (i % 2 ? open[o].c[1] / 2. : 0.)) - 0.02f) wrong = o ? "in its window" : "in its door";
+        }
+        if (wrong) { fprintf(stderr, "%s%s: its mortar shows %s\n", KINDS[i / 2], i % 2 ? ", round" : "", wrong); give_up("a wall's mortar is before its stones"); }
+        mem_close(m);
+    }
+}
+static void houses(void) {
+    static const char *const KINDS[] = {"brick", "stone", "timber"};
+    for (size_t i = 0; i < 6; i++) {
+        Mem mem, *m = &mem; mem_open(m);
+        const RHouse h = {.kind = recipe_words(KINDS[i / 2]), .roof = recipe_words("slate"), .front = recipe_words(i % 2 ? "gable" : "eaves"), .size = d3(6.5, 8., 2.9), .storeys = 2, .ridge = 3.2, .lit = 0.5, .age = 0.3, .seed = 7 + i};
+        CallPieces of = call_house(m, &h); const CallPiece *stack = NULL; size_t sides = 0;
+        for (size_t k = 0; k < of.n; k++) {
+            const CallPiece *p = &of.p[k];
+            if (!recipe_is(p->kit.what, "wall")) continue;
+            if (recipe_is(p->kit.kind, "brick") && p->kit.size.c[0] < 1. && p->kit.size.c[2] > 2.) { stack = p; continue; }
+            if (i >= 2 || p->kit.size.c[0] < 4. || p->kit.kind.n == 6) continue;     // a brick house's walls, not its doors
+            if (!recipe_is(p->kit.kind, "brick")) give_up("a brick house has a wall that is not of bricks");
+            RGrown g = {.what = {.is = GROWN_KIND_KIT, .kit = p->kit}}; Mesh wall = made(m, &g); double bricks = p->kit.size.c[0] * p->kit.size.c[2] / (0.23 * 0.075);
+            if ((double)(wall.from.n - 1) < bricks * 2.) give_up("a wall of a brick house has no bricks laid in it");
+            sides++;
+        }
+        if (i < 2 && sides < 6) give_up("a brick house has too few walls");
+        if (!stack) give_up("a house has no chimney");
+        // What lies highest of the house's own parts is the cap and its pots.
+        double mid[2] = {0., 0.}, top = 0.; const double (*t)[4] = stack->xf.m; D3 s = stack->kit.size;
+        for (int k = 0; k < 2; k++) mid[k] = t[k][0] * s.c[0] / 2. + t[k][3];
+        top = t[2][3] + s.c[2];
+        Boxed cap = {{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+        for (uint8_t part = 0; part < 8; part++) {
+            RGrown g = {.what = {.is = GROWN_KIND_HOUSE, .house = h}, .part = part}; const WorldNeeds needs = {NULL, 2, NULL, thinned}; Mesh one = {0};
+            if (wild_grow(m, &g, &needs, &one)) break;
+            for (size_t p = 0; p < one.at.n; p++) if ((double)AT(one.at, p).c[2] > top) for (int k = 0; k < 3; k++) { cap.lo[k] = leastf(cap.lo[k], AT(one.at, p).c[k]); cap.hi[k] = mostf(cap.hi[k], AT(one.at, p).c[k]); }
+        }
+        for (int k = 0; k < 2; k++) if (!(fabs((double)(cap.lo[k] + cap.hi[k]) / 2. - mid[k]) < 0.03)) { fprintf(stderr, "%s: the cap is %.3f off along %c\n", KINDS[i / 2], (double)(cap.lo[k] + cap.hi[k]) / 2. - mid[k], "xy"[k]); give_up("a chimney's cap does not lie on its stack"); }
+        mem_close(m);
+    }
+}
+/// Whether a way along +y, there, meets any of it between two places.
+static bool barred(const Mesh *of, double x, double z, double y0, double y1) {
+    for (size_t f = 0; f + 1 < of->from.n; f++) for (uint32_t c = of->from.p[f] + 1; c + 1 < of->from.p[f + 1]; c++) {
+        const V3 v[3] = {AT(of->at, of->corners.p[of->from.p[f]]), AT(of->at, of->corners.p[c]), AT(of->at, of->corners.p[c + 1])}; double w[3], sum = 0., y = 0.;
+        for (int k = 0; k < 3; k++) { const float *a = v[(k + 1) % 3].c, *b = v[(k + 2) % 3].c; w[k] = ((double)a[0] - x) * ((double)b[2] - z) - ((double)b[0] - x) * ((double)a[2] - z); sum += w[k]; }
+        if (!((w[0] >= 0. && w[1] >= 0. && w[2] >= 0.) || (w[0] <= 0. && w[1] <= 0. && w[2] <= 0.)) || fabs(sum) < 1e-12) continue;
+        for (int k = 0; k < 3; k++) y += w[k] / sum * (double)v[k].c[1];
+        if (y > y0 && y < y1) return true;
+    }
+    return false;
+}
+static void gates(void) {
+    for (uint64_t seed = 1; seed < 7; seed++) {
+        Mem mem, *m = &mem; mem_open(m);
+        RCastle c = {.what = recipe_words("castle"), .size = d3(60., 50., 45.), .seed = seed, .n = 9, .roof = recipe_words("spire"), .root = 1., .point = 0.8, .lit = 0.3};
+        RGrown g = {.what = {.is = GROWN_KIND_CASTLE, .castle = &c}};
+        Mesh all[5]; size_t parts = 0; const WorldNeeds needs = {NULL, 2, NULL, thinned};
+        for (; parts < COUNT(all); parts++) { g.part = (uint8_t)parts; if (wild_grow(m, &g, &needs, &all[parts])) break; }
+        // Somewhere along its front one gets in: past the outer wall, as high as a head and as wide as shoulders.
+        Boxed r = room_of(&all[0]); bool in = false;
+        for (double x = -20.; x < 20. && !in; x += 0.25) {
+            // Through the wall, not past its corner: there is wall over it.
+            bool free_ = false;
+            for (size_t p = 0; p < parts && !free_; p++) free_ = barred(&all[p], x, 4.6, (double)r.lo[1] - 1., (double)r.lo[1] + 6.);
+            for (int k = 0; k < 6 && free_; k++) for (size_t p = 0; p < parts && free_; p++) free_ = !barred(&all[p], x + 0.4 * (k % 3 - 1), k / 3 ? 1.8 : 0.5, (double)r.lo[1] - 1., (double)r.lo[1] + 6.);
+            in = free_;
+        }
+        if (!in) { fprintf(stderr, "seed %llu\n", (unsigned long long)seed); give_up("nobody can get into a castle"); }
+        mem_close(m);
+    }
+}
+static void winds(void) {
+    Mem mem, *m = &mem; mem_open(m);
+    RGrown g = {.what = {.is = GROWN_KIND_KIT, .kit = {.what = recipe_words("column"), .kind = recipe_words("twisted"), .size = d3(0.6, 0.6, 3.2), .seed = 3, .age = 0.1}}};
+    Mesh all = made(m, &g); double far = 0.; int ways = 0;
+    // Its middle goes round, a slice at a time; and nowhere is it wider than the foot it stands on.
+    for (int i = 0; i < 40; i++) {
+        double z = 0.8 + 1.6 * i / 40., lo[2] = {9., 9.}, hi[2] = {-9., -9.}; int n = 0;
+        for (size_t p = 0; p < all.at.n; p++) if (fabs((double)AT(all.at, p).c[2] - z) < 0.022) { n++; for (int k = 0; k < 2; k++) { double v = (double)AT(all.at, p).c[k]; lo[k] = least(lo[k], v); hi[k] = most(hi[k], v); } }
+        if (n < 12) continue;
+        double x = (lo[0] + hi[0]) / 2., y = (lo[1] + hi[1]) / 2.;
+        far = most(far, hypot(x, y)); ways |= 1 << ((x > 0.) + 2 * (y > 0.));
+    }
+    Boxed r = room_of(&all);
+    if (far < 0.02 || ways != 15) { fprintf(stderr, "its middle goes %.4f out, ways %d\n", far, ways); give_up("a twisted column does not wind"); }
+    if (r.hi[0] - r.lo[0] > 0.62f) give_up("a twisted column stands out over its foot");
+    mem_close(m);
+}
+static void masons(void) { walls(); houses(); gates(); winds(); printf("walls, houses, castles and columns as masons make them\n"); }
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "kinds"; int n = argc > 2 ? atoi(argv[2]) : 100;
-    if (!strcmp(what, "kinds")) { rooted(); bare(); laid(); kinds(); } else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
+    if (!strcmp(what, "kinds")) { rooted(); bare(); laid(); kinds(); } else if (!strcmp(what, "masons")) masons(); else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
     return 0;
 }

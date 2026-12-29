@@ -194,13 +194,36 @@ static void hall(const Mason *b, D2 from, D2 to_, double wide_, double foot, dou
     size_t n = many_of(within(l / (wide_ * 0.09), 4., 90.)); Draw d = on(b, (Map){along, &to});
     for (size_t i = 0; i < n; i++) { double x = thick + (l - 2. * thick) * ((double)i + 0.5) / (double)n, s = wide_ * 0.018; gothic_block(&d, d3(x - s, -s, ridge - s), d3(x + s, s, ridge + s * (i % 4 ? 3. : 6.))); }
 }
+/// The way through a wall: how high its floor lies, and how high its gatehouse is; none: 0.
+typedef struct { double z, high; } Gateway;
+static Arch way_arch(const Gateway *q, double point) { return gothic_arch(q->high * 0.30, q->z, q->z + q->high * 0.42, point); }
+/// Its gate: a face of stone round the way through, before the wall.
+static void gate(const Mason *b, const Gateway *q, double foot, double thick, Map at) {
+    Mem *m = b->w->m; Draw d = on(b, at); Arch a = way_arch(q, b->point); double h = q->high, z = q->z; D2s hole = gothic_plain(m, &a, 0., b->fine), face = {0};
+    // The way goes down to its foot, so the outline goes up round it.
+    PUSH(m, face, d2(-h * 0.55, z));
+    PUSH(m, face, d2(-a.half, z));
+    for (size_t i = 1; i + 1 < hole.n; i++) PUSH(m, face, hole.p[i]);
+    PUSH(m, face, d2(a.half, z));
+    PUSH(m, face, d2(h * 0.55, z));
+    PUSH(m, face, d2(h * 0.55, z + h * 1.05));
+    PUSH(m, face, d2(-h * 0.55, z + h * 1.05));
+    mason_slab(b->w, STONE, &face, 1, -thick * 0.55, thick * 0.02, d.at);
+    for (int i = 0; i < 2; i++) { double k = i ? 0.03 : 0.035; gothic_mould(&d, gothic_plain(m, &a, h * (i ? 0.11 : 0.04), b->fine), false, -thick * 0.55, h * k, h * k * 1.4); }
+    // What it stands on, down to where the wall does.
+    gothic_block(&d, d3(-h * 0.60, -thick * 0.62, least(foot, z - thick * 0.1)), d3(h * 0.60, thick * 0.02, z));
+}
 /// A wall one walks on, from a to b, its foot at `f`, its outside to the right.
-static void rampart(const Mason *b, D2 from, D2 to_, double f, double top, double thick) {
+static void rampart(const Mason *b, D2 from, D2 to_, double f, double top, double thick, const Gateway *way) {
     Along to = along_of(from, to_), own = lying(to, WALK, 0.); double l = to.l, edge = thick * 0.26; Draw d = on(b, (Map){along, &own});
     if (l < thick * 2.) return;
-    mason_slab(b->w, STONE, &ALL_OF(d2(-l / 2., top), d2(l / 2., top), d2(l / 2., f), d2(-l / 2., f)), 1, 0., thick, d.at);
+    D2s loops[2] = {ALL_OF(d2(-l / 2., top), d2(l / 2., top), d2(l / 2., f), d2(-l / 2., f))};
+    // One can walk through where its gate is.
+    if (way) { Arch a = way_arch(way, b->point); loops[1] = gothic_plain(b->w->m, &a, 0., b->fine); gate(b, way, f, thick, d.at); }
+    mason_slab(b->w, STONE, loops, way ? 2 : 1, 0., thick, d.at);
     for (size_t i = 0, n = many_of(most(round(l / most(thick * 5., 5.)), 1.)); i < n; i++) {
         double x = (((double)i + 0.5) / (double)n - 0.5) * l, low = f + (f - f) * ((double)i + 0.5) / (double)n, h = thick * 0.42, o = thick * 0.7;
+        if (way && fabs(x) < way->high * 0.62 + h) continue;             // none stands in the way
         gothic_wedge(&d, x - h, x + h, ALL_OF(d2(-o - (top - low) * 0.10, low), d2(thick * 0.5, low), d2(thick * 0.5, top - thick), d2(-o * 0.1, top - thick), d2(-o, top - thick * 2.4)));
     }
     // Little arches carry what the walk stands out.
@@ -297,23 +320,6 @@ static void put(Plan *q, D2 at, double h, double r, size_t sides, Ends roof, dou
 }
 static D2 halfway(D2 a, D2 b) { return d2((a.c[0] + b.c[0]) / 2., (a.c[1] + b.c[1]) / 2.); }
 static double lowest(const Plan *q, D2 a, D2 b, double r) { double x = foot_of(q, a, r), y = foot_of(q, b, r), z = foot_of(q, halfway(a, b), r); return least(least(x, y), z); }
-typedef struct { D2 mid; double thick, z; } Gate;
-static D3 gate_at(const void *of, D3 x) { const Gate *q = of; return d3(q->mid.c[0] + x.c[0], q->mid.c[1] + x.c[1] - q->thick * 0.55, x.c[2] + q->z); }
-/// Its gate, in the wall at the front.
-static void gate(const Mason *b, const Tower *p, const Tower *q, double h, double thick, double point) {
-    Mem *m = b->w->m; Gate own = {halfway(p->at, q->at), thick, (p->base + q->base) / 2.}; Draw d = on(b, (Map){gate_at, &own}); Arch a = gothic_arch(h * 0.30, 0., h * 0.42, point); D2s hole = gothic_plain(m, &a, 0., b->fine), face = {0};
-    // The door goes down to its foot, so the wall's outline goes up round it.
-    PUSH(m, face, d2(-h * 0.55, 0.));
-    PUSH(m, face, d2(-a.half, 0.));
-    for (size_t i = 1; i + 1 < hole.n; i++) PUSH(m, face, hole.p[i]);
-    PUSH(m, face, d2(a.half, 0.));
-    PUSH(m, face, d2(h * 0.55, 0.));
-    PUSH(m, face, d2(h * 0.55, h * 1.05));
-    PUSH(m, face, d2(-h * 0.55, h * 1.05));
-    mason_slab(b->w, STONE, &face, 1, 0., thick * 0.7, d.at);
-    for (int i = 0; i < 2; i++) { double k = i ? 0.03 : 0.035; gothic_mould(&d, gothic_plain(m, &a, h * (i ? 0.11 : 0.04), b->fine), false, 0., h * k, h * k * 1.4); }
-    mason_slab(b->w, GLASS, &ALL_OF(d2(-h * 0.32, gothic_top(&a, 0.)), d2(h * 0.32, gothic_top(&a, 0.)), d2(h * 0.32, 0.), d2(-h * 0.32, 0.)), 1, thick * 0.50, thick * 0.54, d.at);
-}
 /// Gives how far its middle is from the rock's.
 static Why castle(const Mason *b, const RCastle *c, const WorldNeeds *needs, D2 *shift) {
     Mem *m = b->w->m; Seat ground; double high = c->size.c[2], got[3]; Why why = seat_of(m, c->on, needs, &ground);
@@ -341,9 +347,13 @@ static Why castle(const Mason *b, const RCastle *c, const WorldNeeds *needs, D2 
         else put(&q, at, h, r, 8, roof, least(h * FROM(luck, 0.30, 0.42), r * 6.), true, base);
     }
     // Seen from outside the way from one to the next is to the right.
-    for (size_t k = 0; k < outer; k++) { const Tower *s = &AT(q.all, from + k), *t = &AT(q.all, from + (k + 1) % outer); rampart(b, s->at, t->at, lowest(&q, s->at, t->at, thick), (s->base + t->base) / 2. + high * 0.115, thick); }
+    // The last of them runs along the front, and has the gate; as high as the walk's corbels leave it.
+    for (size_t k = 0; k < outer; k++) {
+        const Tower *s = &AT(q.all, from + k), *t = &AT(q.all, from + (k + 1) % outer); double z = (s->base + t->base) / 2., tall = high * 0.115; Gateway way = {z, least(high * 0.10, (tall - thick * 0.70) / 1.06)};
+        bool goes = k + 1 == outer && way.high > 0. && hypot(t->at.c[0] - s->at.c[0], t->at.c[1] - s->at.c[1]) > way.high * 1.3 + s->r + t->r;
+        rampart(b, s->at, t->at, lowest(&q, s->at, t->at, thick), z + tall, thick, goes ? &way : NULL);
+    }
     for (size_t i = 0; i < q.all.n; i++) tower(b, &q.all.p[i]);
-    gate(b, &AT(q.all, from + outer - 1), &AT(q.all, from), high * 0.10, thick, c->point);
     *shift = ground.shift;
     return NULL;
 }
