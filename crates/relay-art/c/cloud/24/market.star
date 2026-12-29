@@ -52,7 +52,7 @@ def cloth(u, v):
     return (x, -.89 - .014 * math.sin(2 * math.pi * 12 * u + 1) * t - .012 * math.sin(math.pi * t), 2.037 - drop * t)
 aw.add(solid.surface(cloth, nu=192, nv=64).thicken(.0022), "Canvas")
 stripe = (tex.axis("x") + 10.0).wave(.51).step(.48, .52)
-aw.texture({"Canvas": tex.like("canvas", color="#e6dcc3", dirt=.35, wear=.3, age=.4).add(tex.layer(color=tex.ramp(n("fbm", .5, rough=.6), ["#8f2a22", "#a93a2c"]), mask=stripe))}, size=4096)
+aw.texture({"Canvas": tex.like("canvas", color="#e6dcc3", dirt=.35, wear=.3, age=.4).add(tex.layer(color=tex.ramp(n("fbm", .5, rough=.6), ["#7d2a22", "#94382c"]), mask=stripe))}, size=4096)
 aw.done(collide="none")
 material("Canvas", sheer=.10)
 put("SM_Awning", at=(0, 0, 0))
@@ -230,7 +230,7 @@ for i in range(20):
     z = -.12 - .026 * i
     bs.append(bulb.move(rot=(-62, 0, 0), scale=q.uniform(.85, 1.08)).move(at=(0, -.044, 0)).move(rot=(0, 0, a)).move(at=(0, 0, z)))
 on.add(bs[0].add(*bs[1:]), "Onion")
-on.texture({"Straw": tex.like("rope", color="#b79a5c"), "Onion": tex.like("paper", color="#b06a2c", rough=.35).add(tex.layer(color="#7a3d17", mask=n("fibres", .02).step(.5, .8) * .5))}, size=2048)
+on.texture({"Straw": tex.like("rope", color="#b79a5c"), "Onion": tex.like("paper", color="#9a5626", rough=.38).add(tex.layer(color="#5e2a12", mask=n("fibres", .02).step(.45, .8) * .6), tex.layer(color="#cfa568", mask=n("fbm", .04, seed=6).step(.6, .75) * .5))}, size=2048)
 on.done(collide="none")
 put("SM_OnionPlait", at=(-1.20, -.80, 1.95)); put("SM_OnionPlait", at=(-.97, -.80, 1.95), yaw=120)
 

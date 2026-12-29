@@ -141,12 +141,12 @@ p.put(rock[0], at=(-2.7, -1.0), sink=.25)
 p.put(rock[1], at=(2.3, .4), sink=.15)
 for (i, (x, y, w)) in enumerate([(0, -2.0, 5), (.12, -2.75, 80), (-.15, -3.5, 20), (-.05, -4.25, 110), (.2, -5.0, 60)]):
     p.put(step, at=(x, y), sink=.10, yaw=w)
-p.strew({OAKS[0]: 2, OAKS[1]: 2, OAKS[2]: 2}, n=95, off={"SM_Shrine": 6, "path": 2.5}, keep=4.5, sink=.1, seed=3)
+p.strew({OAKS[0]: 2, OAKS[1]: 2, OAKS[2]: 2}, n=70, off={"SM_Shrine": 6, "path": 2.5}, keep=4.5, sink=.1, seed=3)
 p.strew(bush, n=260, off={"SM_Shrine": 3.2, "path": 1.6}, clump=.5, keep=.8, seed=4)
 p.strew({fern: 2, fern2: 3}, per_m2=1.1, far=(0, 28), thin=12, off={"SM_Shrine": .3, "path": .45, "SM_PathStone": .2}, clump=.55, seed=5)
 p.strew(lit, per_m2=1.2, far=(0, 22), thin=10, off={"SM_Shrine": .1}, seed=6)
 p.mist((0, 12), r=14, much=.5)
-p.sky("fair", sun=(128, 36), air="soft")
-render("shrine", size=[1600, 1200], effects=[{"kind": "flame", "like": "candle", "at": (-1.55, -1.75, LZ)}, {"kind": "flame", "like": "candle", "at": (1.60, -1.70, LZ)},
+p.sky("fair", sun=(128, 40), air="soft", power=1.6)
+render("shrine", size=[1600, 1200], exposure=.5, effects=[{"kind": "flame", "like": "candle", "at": (-1.55, -1.75, LZ)}, {"kind": "flame", "like": "candle", "at": (1.60, -1.70, LZ)},
        {"kind": "flame", "like": "candle", "at": (-.30, -.42, BASE + 1.095)}, {"kind": "flame", "like": "candle", "at": (.34, -.39, BASE + 1.115)}, {"kind": "flame", "like": "candle", "at": (-.23, -.48, BASE + 1.055)}, {"kind": "flame", "like": "candle", "at": (.27, -.45, BASE + 1.075)}],
        lights=[{"ball": (-1.55, -1.75, LZ + .03), "r": .015, "power": 5, "color": "#ffa850"}, {"ball": (1.60, -1.70, LZ + .03), "r": .015, "power": 5, "color": "#ffa850"}, {"ball": (0, -.35, BASE + 1.20), "r": .02, "power": 7, "color": "#ffa850"}])

@@ -241,4 +241,4 @@ put("SM_Sea", at=(0, 0, 0))
 
 render("cabin", sky={"kind": "torn", "sun": [27, 17], "ranges": 0}, effects=[{"kind": "flame", "like": "candle", "at": "Wick"}],
        lights=[{"ball": (.21, -1.55, 1.78), "r": .03, "power": 14, "color": "#ffc48a"}],
-       camera={"from": (.25, -4.15, 1.62), "to": (-.10, -.6, .98), "lens": 22}, size=[1600, 1200], exposure=.6, haze=.06)
+       camera={"from": (.25, -4.15, 1.62), "to": (-.10, -.6, .98), "lens": 22}, size=[1600, 1200], exposure=.85, haze=.06)

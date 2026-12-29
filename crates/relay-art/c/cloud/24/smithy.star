@@ -148,7 +148,7 @@ t = Asset("SM_SlackTub")
 t.add(solid.lathe([(0, .02), (.25, .02), (.25, 0), (.27, 0), (.31, .30), (.315, .52), (.29, .52), (.285, .30), (.25, .05), (0, .05)], seg=96), "Oak")
 for (z, r) in ((.10, .286), (.42, .3155)):
     t.add(solid.lathe([(r - .004, z - .018), (r + .004, z - .018), (r + .006, z + .018), (r, z + .018)], seg=96), "Iron")
-t.add(solid.cyl(.287, .004, at=(0, 0, .44), seg=96), "Water")
+t.add(solid.cyl(.287, .004, at=(0, 0, .47), seg=96), "Water")
 t.texture({"Oak": OAK, "Iron": IRON}, size=2048)
 t.done()
 material("Water", like="water")
@@ -189,7 +189,7 @@ for (x, y) in ((-.051, -.015), (-.052, .012), (-.044, .040), (.051, -.015), (.05
 hs.add(body.worn(.001), "Iron")
 hs.texture({"Iron": tex.like("iron", rust=.3, wear=.5, dirt=.4)}, size=512)
 hs.done()
-for (x, z, r) in ((1.86, 1.50, 4), (2.06, 1.46, -7), (1.96, 1.31, 2)):
+for (x, z, r) in ((1.60, 1.50, 4), (1.75, 1.46, -7), (1.67, 1.31, 2)):
     put("SM_Horseshoe", at=(x, -.012, z), rot=(90, r, 0))
 for i in range(3):
     put("SM_Horseshoe", at=(BX + .10 + .02 * i, BY + .03 - .01 * i, .004 + BH + .0045 + .0092 * i), yaw=35 * i)
@@ -238,7 +238,7 @@ bw.add(solid.box((1.06, .07, .08), at=(0, -.62, .40), bev=.004).weather("wood", 
 bw.add(solid.box((1.06, .07, .08), at=(0, -.62, 1.21), bev=.004).weather("wood", grain="x", age=.6), "Oak")
 bw.add(solid.rope([(0, -.62, 1.17), (0, -.62, .82)], r=.009), "Rope")
 bw.add(forge.handle("ring", wide=.05).move(at=(0, -1.23, .62)))
-bw.texture({"Oak": OAK, "Leather": tex.like("leather", color="#84502c", wear=.55, dirt=.5, age=.6), "Iron": IRON, "Rope": tex.like("rope")}, size=2048)
+bw.texture({"Oak": OAK, "Leather": tex.like("leather", color="#7a5232", wear=.35, dirt=.35, age=.3), "Iron": IRON, "Rope": tex.like("rope")}, size=2048)
 bw.done(collide="convex")
 put("SM_Bellows", at=(-1.44, -1.32, 0))
 
@@ -264,4 +264,4 @@ room.build("Chains", room.things("medieval", "chains"), at=(2.25, 0, 2.2, 0))
 render("smithy", light="none", lights=[{"area": (-2.6, -1.9, 2.1), "to": (.2, -1.6, .3), "size": [.9, 1.1], "power": 420, "color": "#c3d8ee"},
        {"ball": (HX, -.55, 1.02), "r": .10, "power": 75, "color": "#ff7a2a"}, {"area": (2.6, -3.8, 2.5), "to": (.4, -.4, 1), "size": 2, "power": 110, "color": "#ffdcb8"}],
        effects=[{"kind": "flame", "like": "campfire", "at": (HX, -.52, .90), "size": .24, "wide": .5, "coals": 0, "light": .3}],
-       motes={"kind": "embers", "many": .4}, haze=.10, exposure=.95, camera={"from": (2.25, -3.95, 1.62), "to": (-.18, -.7, 1.02), "lens": 30}, size=[1600, 1200], background="#9fb4c4")
+       motes={"kind": "embers", "many": .4}, haze=.10, exposure=1.2, camera={"from": (2.25, -3.95, 1.62), "to": (-.18, -.7, 1.02), "lens": 30}, size=[1600, 1200], background="#9fb4c4")

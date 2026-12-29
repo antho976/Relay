@@ -1,0 +1,19 @@
+diff --git a/crates/relay-art/c/call/world.c b/crates/relay-art/c/call/world.c
+index 059aef9..c9a4e09 100644
+--- a/crates/relay-art/c/call/world.c
++++ b/crates/relay-art/c/call/world.c
+@@ -55,9 +55,11 @@ CallKit call_joined(Star *s, const CallLots *all) {
+ static const CallPart *part_named(const CallKit *k, Text name) { for (size_t i = 0; i < k->parts.n; i++) if (recipe_alike(k->parts.p[i].name, name)) return &k->parts.p[i]; return NULL; }
+ CALL(kit_solid) {
+     UNUSED_;
+-    const CallKit *k = self.host->of; const CallPart *p = part_named(k, said(a[0]));
+-    if (!p) STOP("solid(): it has no %q; it is of %t", said(a[0]), call_kit_names(s, k));
+-    return call_solid(s, p->shape);
++    // All it has of that stuff: a chest has thirty parts named Wood.
++    const CallKit *k = self.host->of; CallLots one = {0};
++    for (size_t i = 0; i < k->parts.n; i++) if (recipe_alike(k->parts.p[i].name, said(a[0]))) call_lot(s, &one, k->parts.p[i].name, k->parts.p[i].shape);
++    if (!one.n) STOP("solid(): it has no %q; it is of %t", said(a[0]), call_kit_names(s, k));
++    return call_solid(s, call_joined(s, &one).parts.p[0].shape);
+ }
+ CALL(kit_move) {
+     UNUSED_;

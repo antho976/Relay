@@ -159,7 +159,7 @@ for x in (-1.1, .3, 1.6):
         du.add(solid.box((.16, .16, .03), at=(x, y, .0), bev=.003), "Steel")
 du.texture({"Tin": GALV, "Steel": RUST}, size=2048)
 du.done(collide="convex")
-put("SM_Duct", at=(-1.0, -3.05, .02), yaw=0)
+put("SM_Duct", at=(-.35, -3.05, .02), yaw=0)
 
 # ---- pipes along the parapet, a valve, two flues with cowls, a cable, an aerial
 pp = Asset("SM_Pipes")
