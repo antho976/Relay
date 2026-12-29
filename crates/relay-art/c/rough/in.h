@@ -16,6 +16,8 @@ void limber_turned(RoughPose *p, const RoughTurns *by);                       //
 void limber_shift(RoughPose *p, V3 by);
 V3 limber_at(const RoughPose *p, size_t b, V3 rest);                          // where a place that stood there is now, on that bone
 void limber_skin(const RoughPose *p, HumanGroup *g, unsigned threads);
+void limber_point(RoughPose *p, size_t b, size_t next, V3 to);                // turned so that `next` lies that way from it
+void limber_even(HumanGroup *g, const Floats *much, int times, unsigned threads);       // smoothed, each point so much, 0 to 1
 Quat limber_pitch(float degrees);                                             // the front up
 
 // ---- knead.c: steps
@@ -24,6 +26,7 @@ void knead_limb(Mem *m, RoughSteps *s, const V3 *at, const V3 *by, size_t n, V3 
 void knead_flap(Mem *m, RoughSteps *s, const V3 *rim, size_t n, const V3 *in, size_t more, V3 to, float thick, float join, bool both);
 void knead_line(Mem *m, RoughSteps *s, const V3 *at, size_t n, float wide, float high, bool both);
 void knead_mesh(Mem *m, RoughSteps *s, V3s at, Tris tris, const char *mark);
+void knead_shut(Mem *m, V3s *at, Tris *tris);
 void knead_keep(Mem *m, RoughSteps *s, V3 at, V3 way, float far);            // only what lies on that side of a plane is kept
 RoughStep *knead_last(RoughSteps *s);
 void knead_move(RoughSteps *s, V3 by);
@@ -32,6 +35,10 @@ void knead_size(RoughSteps *s, float by);
 float rough_set(const RoughAsk *a, const char *name, float usual);
 void rough_spot(Mem *m, RoughSpots *s, const char *name, V3 at, bool both); // `name` with * for its side
 void rough_moved(RoughSpots *s, Quat q, V3 by, float size);
+
+/// What of a body's group is had, as a body of its own that is shut: with its mouth closed, nothing of its inside; and only what is in `within`, where
+/// that is said.
+void knead_group(Mem *m, RoughSteps *s, const HumanGroup *g, bool open, const Box3 *within);
 
 // ---- by what they are: beast.c, person.c, bird.c, fish.c, skull.c
 typedef struct {

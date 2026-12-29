@@ -257,12 +257,6 @@ static void lips_put(Mem *m, const Herded *k, RoughSteps *out) {
     knead_limb(m, out, skin, fat, 4, quat_turn(AT(k->b.turn, limber_bone(&k->b, "neck_02")), under), 0.05f, false);
 }
 
-/// What of a group is to be had: with its mouth shut, nothing of its inside.
-static void put_group(Mem *m, const HumanGroup *g, bool open, const char *mark, RoughSteps *out) {
-    Tris t = {0};
-    for (size_t i = 0; i < g->tris.n; i++) if (open || (strcmp(AT(g->mats, i), "Mouth") != 0 && strcmp(AT(g->mats, i), "Teeth") != 0)) PUSH(m, t, AT(g->tris, i));
-    knead_mesh(m, out, g->at, t, mark);
-}
 /// A wing's sheet is thinner than the grain of a clay that large, and would come out in holes: as thick as holds, by how each point faces.
 static void thickened(Mem *m, HumanGroup *g, float by) {
     V3s way = {0};
@@ -275,7 +269,6 @@ static void thickened(Mem *m, HumanGroup *g, float by) {
     }
     for (size_t i = 0; i < way.n; i++) if (len(AT(way, i)) > 1e-12f) AT(g->at, i) = add(AT(g->at, i), mul(unit(AT(way, i)), by));
 }
-static const char *mark_of(const char *mat) { return !strcmp(mat, "Eye") ? "eye" : !strcmp(mat, "Claw") ? "claw" : !strcmp(mat, "Horn") ? "horn" : !strcmp(mat, "Teeth") ? "teeth" : NULL; }
 
 static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, const char **why) {
     Herded k;
@@ -315,7 +308,7 @@ static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps,
         limber_skin(&still, x, threads);
         if (strcmp(a->pose, "stand") != 0) for (size_t i = 0; i < x->at.n; i++) AT(x->at, i).c[2] = mostf(AT(x->at, i).c[2], 0.f);
         if (x->tris.n && !strcmp(AT(x->mats, 0), "Membrane")) thickened(m, x, 0.0045f);
-        if (x->tris.n) put_group(m, x, a->jaw > 0.f, mark_of(AT(x->mats, 0)), steps);
+        knead_group(m, steps, x, a->jaw > 0.f, NULL);
     }
     fold_put(m, &k, a->pose, steps);
     lips_put(m, &k, steps);

@@ -32,6 +32,10 @@ void limber_turned(RoughPose *p, const RoughTurns *by) {
     }
 }
 void limber_shift(RoughPose *p, V3 by) { for (size_t i = 0; i < p->at.n; i++) AT(p->at, i) = add(AT(p->at, i), by); }
+void limber_point(RoughPose *p, size_t b, size_t next, V3 to) {
+    if (b == NO_BONE || next == NO_BONE) return;
+    limber_turn(p, b, quat_between(unit(sub(AT(p->bones, next).at, AT(p->bones, b).at)), unit(to)));
+}
 Quat limber_pitch(float degrees) { return quat_axis(v3(1.f, 0.f, 0.f), -to_radians(degrees)); }
 
 typedef struct { const RoughPose *p; HumanGroup *g; Quats way; } Skinning;
@@ -69,5 +73,35 @@ void limber_skin(const RoughPose *p, HumanGroup *g, unsigned threads) {
         PUSH(&own, w.way, e);
     }
     if (g->hang.n == g->at.n) share(g->at.n, 1024, threads, skin_some, &w);
+    mem_close(&own);
+}
+
+typedef struct { const HumanGroup *g; const Ids *from, *to; const Floats *much; V3s out; } Evening;
+static void even_some(void *of, size_t a, size_t to) {
+    Evening *w = of;
+    for (size_t v = a; v < to; v++) {
+        V3 p = AT(w->g->at, v), sum = v3(0.f, 0.f, 0.f);
+        uint32_t f = AT(*w->from, v), e = AT(*w->from, v + 1);
+        if (AT(*w->much, v) > 0.f && e > f) {
+            for (uint32_t i = f; i < e; i++) sum = add(sum, AT(w->g->at, AT(*w->to, i)));
+            p = lerp(p, mul(sum, 1.f / (float)(e - f)), 0.6f * AT(*w->much, v));
+        }
+        AT(w->out, v) = p;
+    }
+}
+void limber_even(HumanGroup *g, const Floats *much, int times, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Ids from = {0}, to = {0}, room = {0};
+    size_t n = g->at.n;
+    SIZED(&own, from, n + 1); FILL(from, 0);
+    SIZED(&own, to, g->tris.n * 6); FILL(to, 0);
+    for (size_t t = 0; t < g->tris.n; t++) for (int i = 0; i < 3; i++) AT(from, AT(g->tris, t).v[i] + 1) += 2;
+    for (size_t i = 0; i < n; i++) AT(from, i + 1) += AT(from, i);
+    for (size_t i = 0; i < n; i++) PUSH(&own, room, AT(from, i));
+    for (size_t t = 0; t < g->tris.n; t++) for (int i = 0; i < 3; i++) for (int k = 1; k < 3; k++) AT(to, AT(room, AT(g->tris, t).v[i])++) = AT(g->tris, t).v[(i + k) % 3];
+    Evening w = {.g = g, .from = &from, .to = &to, .much = much};
+    SIZED(&own, w.out, n);
+    for (int i = 0; i < times; i++) { share(n, 4096, threads, even_some, &w); for (size_t v = 0; v < n; v++) AT(g->at, v) = AT(w.out, v); }
     mem_close(&own);
 }

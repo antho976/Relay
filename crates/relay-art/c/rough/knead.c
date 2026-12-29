@@ -53,6 +53,71 @@ void knead_mesh(Mem *m, RoughSteps *s, V3s at, Tris tris, const char *mark) {
     o.body = one.p, o.mark = mark;
     PUSH(m, *s, o);
 }
+/// Every rim of an open mesh shut, by a fan to its middle: what has no hole has an inside for certain.
+void knead_shut(Mem *m, V3s *at, Tris *tris) {
+    Mem own;
+    mem_open(&own);
+    // Where the edges that leave each point are told, one after another.
+    Ids first = {0}, to = {0}, room = {0};
+    size_t many = at->n, edges = tris->n * 3;
+    SIZED(&own, first, many + 1); FILL(first, 0);
+    SIZED(&own, to, edges); FILL(to, 0);
+    for (size_t t = 0; t < tris->n; t++) for (int i = 0; i < 3; i++) AT(first, AT(*tris, t).v[i] + 1)++;
+    for (size_t i = 0; i < many; i++) AT(first, i + 1) += AT(first, i);
+    for (size_t i = 0; i <= many; i++) PUSH(&own, room, AT(first, i));
+    for (size_t t = 0; t < tris->n; t++) for (int i = 0; i < 3; i++) AT(to, AT(room, AT(*tris, t).v[i])++) = AT(*tris, t).v[(i + 1) % 3];
+    #define LEADS(a, b) ({ bool is_ = false; for (uint32_t e_ = AT(first, a); e_ < AT(first, (a) + 1); e_++) is_ = is_ || AT(to, e_) == (b); is_; })
+    for (uint32_t a = 0; a < many; a++) for (uint32_t e = AT(first, a); e < AT(first, a + 1); e++) {
+        uint32_t b = AT(to, e);
+        if (b == UINT32_MAX || LEADS(b, a)) continue;
+        // Along the rim until it comes round.
+        Ids rim = {0};
+        PUSH(&own, rim, a);
+        AT(to, e) = UINT32_MAX;
+        V3 sum = AT(*at, a);
+        while (b != a && rim.n <= edges) {
+            PUSH(&own, rim, b);
+            sum = add(sum, AT(*at, b));
+            uint32_t next = UINT32_MAX;
+            for (uint32_t g = AT(first, b); g < AT(first, b + 1) && next == UINT32_MAX; g++) if (AT(to, g) != UINT32_MAX && !LEADS(AT(to, g), b)) next = AT(to, g), AT(to, g) = UINT32_MAX;
+            if (next == UINT32_MAX) break;
+            b = next;
+        }
+        if (rim.n < 3) continue;
+        uint32_t mid = (uint32_t)at->n;
+        PUSH(m, *at, mul(sum, 1.f / (float)rim.n));
+        for (size_t i = 0; i < rim.n; i++) PUSH(m, *tris, ((Tri){{AT(rim, (i + 1) % rim.n), AT(rim, i), mid}}));
+    }
+    #undef LEADS
+    mem_close(&own);
+}
+static const char *mark_of(const char *mat) { return !strcmp(mat, "Eye") ? "eye" : !strcmp(mat, "Claw") ? "claw" : !strcmp(mat, "Horn") ? "horn" : !strcmp(mat, "Teeth") ? "teeth" : NULL; }
+void knead_group(Mem *m, RoughSteps *s, const HumanGroup *g, bool open, const Box3 *within) {
+    Tris t = {0};
+    V3s at = {0};
+    Ids now = {0};
+    if (!g->tris.n) return;
+    const char *is = AT(g->mats, 0);
+    if (!strcmp(is, "Hair") || !strcmp(is, "Fur") || !strcmp(is, "Whisker")) return;
+    SIZED(m, now, g->at.n);
+    FILL(now, UINT32_MAX);
+    for (size_t i = 0; i < g->tris.n; i++) {
+        const uint32_t *v = AT(g->tris, i).v;
+        const char *mat = AT(g->mats, i);
+        if (!open && (!strcmp(mat, "Mouth") || !strcmp(mat, "Teeth"))) continue;
+        if (within) {
+            V3 c = mul(add(AT(g->at, v[0]), add(AT(g->at, v[1]), AT(g->at, v[2]))), 1.f / 3.f);
+            bool in = true;
+            for (int k = 0; k < 3; k++) in = in && c.c[k] > within->lo.c[k] && c.c[k] < within->hi.c[k];
+            if (!in) continue;
+        }
+        Tri one;
+        for (int k = 0; k < 3; k++) { if (AT(now, v[k]) == UINT32_MAX) { AT(now, v[k]) = (uint32_t)at.n; PUSH(m, at, AT(g->at, v[k])); } one.v[k] = AT(now, v[k]); }
+        PUSH(m, t, one);
+    }
+    knead_shut(m, &at, &t);
+    knead_mesh(m, s, at, t, mark_of(is));
+}
 void knead_keep(Mem *m, RoughSteps *s, V3 at, V3 way, float far) {
     // A box whose one side is the plane.
     V3 z = unit(way), x = unit(cross(fabsf(z.c[2]) < 0.9f ? WAYS[2] : WAYS[1], z)), y = cross(z, x);
