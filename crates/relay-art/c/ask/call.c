@@ -1076,6 +1076,7 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Set *set, N
         for (size_t k = 0; k < mats.n; k++) {
             if (mats.p[k].guessed) PUSH(m, guess, (Guess){&mats.p[k], t.figure ? t.figure : t.of});
             Material x = mats.p[k].mat;
+            if (x.live.how != LIVE_NONE && !(dot(x.emit, x.emit) > 0.f)) PUSH(m, *notes, ask_say(m, "material(%s) has live= and no light to change: give it glow=\"#ffd9a0\", or like=\"neon\"", quoted(r, x.name)));
             material_ready(m, &x, r->t->threads);
             PUSH(m, g.mats, x);
         }
