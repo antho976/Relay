@@ -10,6 +10,7 @@
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
+//   test marks <n>       marks on a wall handed to both engines three times, painted on n threads, from the disk and on one: the same files, soft-edged each time
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
 //                        there and cannot be opened is not taken for none; a file's stuffs are counted as its model has them
@@ -28,6 +29,7 @@
 // run: sweep 60
 // run: spoilt 1
 // run: tiles 4
+// run: marks 3
 // run: adopts 1
 // run: clay 2
 // run: lean 1
@@ -41,6 +43,7 @@
 // threads: daemon 25
 // threads: turns 5
 // threads: tiles 4
+// threads: marks 3
 // threads: alone 4
 #define _GNU_SOURCE
 #include "service/daemon.h"
@@ -448,6 +451,55 @@ static void tiles(unsigned threads) {
     walk(dir, true);
     mem_close(&m);
     printf("tiles: the same painted side by side, from the disk and one by one\n");
+}
+static bool in_file(Mem *m, const char *path, const char *what) {
+    Bytes b = {0};
+    Wrong w;
+    if (!file_load(m, path, 1 << 28, &b, &w)) SAY("%s\n", w.why);
+    return memmem(b.p, b.n, what, strlen(what));
+}
+/// A sheet's edge is in its picture, and an engine is to be told that it is soft: also of one that was not painted this time.
+static void marks(unsigned threads) {
+    static const char RECIPE[] = "w = Asset('SM_Wall')\nw.box((6, .3, 3), at=(0, 3.15, 1.5), mat='Plaster')\nw.box((6, 6, .2), at=(0, 0, -.1), mat='Oak')\nw.done('mesh')\nput(w, (0, 0, 0))\n"
+        "put(tex.decal('T_Mud', 'footprint', n=2, size=256), along=[(-2, -2), (2, -2)])\nput(tex.decal('T_Glow', 'sigil', like='glow', n=1, size=256), at=(0, 0))\n"
+        "put(tex.decal('T_Rust', 'own', mat=tex.like('rust'), n=2, size=1024), at=(0, 3, 2.2))\n";
+    static const char *const IS[] = {"Mud", "Glow", "Rust"};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    Wrong bad;
+    size_t files = 0;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *shelf = fmt3(&m, dir, "shelf");
+    put(fmt3(&m, root, "room.star"), RECIPE, sizeof RECIPE - 1);
+    for (int e = 0; e < 2; e++) for (int k = 0; k < 3; k++) {
+        const char *name = e ? "godot" : "unreal", *to = jot_fmt(&m, "%s/%s%d", root, name, k);
+        Service *v = service_open(&(ServiceSet){.threads = k < 2 ? threads : 1, .shelf = k < 2 ? shelf : NULL, .keep = 64 << 20});
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"room.star\",\"engine\":\"%s\",\"dir\":\"%s%d\",\"root\":\"%s\"}", name, name, k, root)), &w), -1);
+        if (!jot_yes(jot_get(a, "ok"))) SAY("marks are not exported: %s\n", jot_text(&m, a, false).p);
+        service_close(v);
+        DIR *d = opendir(to);
+        if (!d) SAY("no %s\n", to);
+        for (struct dirent *f; (f = readdir(d));) {
+            struct stat s;
+            Bytes one = {0}, first = {0};
+            if (stat(fmt3(&m, to, f->d_name), &s) || !S_ISREG(s.st_mode)) continue;
+            files++;
+            if (!file_load(&m, fmt3(&m, to, f->d_name), 1 << 28, &one, &bad) || !file_load(&m, jot_fmt(&m, "%s/%s0/%s", root, name, f->d_name), 1 << 28, &first, &bad)) SAY("%s: %s\n", f->d_name, bad.why);
+            if (one.n != first.n || memcmp(one.p, first.p, one.n)) SAY("%s for %s is another %s\n", f->d_name, name, k == 1 ? "from the disk" : "on one thread");
+        }
+        closedir(d);
+        for (size_t i = 0; i < sizeof IS / sizeof *IS; i++) {
+            const char *mat = jot_fmt(&m, "Marks_%s", IS[i]);
+            // Unreal makes its materials from the manifest, below.
+            if (e && !in_file(&m, jot_fmt(&m, "%s/%s.tres", to, mat), "transparency = 1")) SAY("%s has a hard edge, time %d\n", mat, k);
+            if (!in_file(&m, jot_fmt(&m, "%s/SM_Room_%s.glb", to, mat), mat)) SAY("%s wears another material\n", mat);
+        }
+        if (!in_file(&m, fmt3(&m, to, "manifest.json"), "\"marks\"")) SAY("the manifest does not say which are marks\n");
+    }
+    walk(dir, true);
+    mem_close(&m);
+    printf("marks: %zu files for two engines, the same each time and soft-edged\n", files);
 }
 
 // ---- turns
@@ -1115,6 +1167,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();

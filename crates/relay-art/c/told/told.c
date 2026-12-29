@@ -102,6 +102,9 @@ static const char materials_[] = {
 static const char covers_[] = {
 #embed "covers.txt"
 };
+static const char decals_[] = {
+#embed "decals.txt"
+};
 static const char water_[] = {
 #embed "water.txt"
 };
@@ -171,6 +174,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"review", {review_, sizeof review_}},
     {"materials", {materials_, sizeof materials_}}, {"material", {materials_, sizeof materials_}}, {"look", {materials_, sizeof materials_}}, {"looks", {materials_, sizeof materials_}},
     {"covers", {covers_, sizeof covers_}}, {"cover", {covers_, sizeof covers_}},
+    {"decals", {decals_, sizeof decals_}}, {"decal", {decals_, sizeof decals_}}, {"marks", {decals_, sizeof decals_}}, {"blood", {decals_, sizeof decals_}}, {"posters", {decals_, sizeof decals_}}, {"graffiti", {decals_, sizeof decals_}}, {"footprints", {decals_, sizeof decals_}}, {"puddles", {decals_, sizeof decals_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
     {"buildings", {buildings_, sizeof buildings_}}, {"building", {buildings_, sizeof buildings_}}, {"ruins", {buildings_, sizeof buildings_}}, {"gothic", {buildings_, sizeof buildings_}},
     {"places", {places_, sizeof places_}}, {"place", {places_, sizeof places_}}, {"scene", {places_, sizeof places_}}, {"scenery", {places_, sizeof places_}},

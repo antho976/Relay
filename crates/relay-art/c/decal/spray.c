@@ -178,7 +178,7 @@ static void drawn(Canvas *c, Luck *l, Strokes *s, float r, float run_, const cha
     // Wet: it runs together where strokes cross, and down where there is too much.
     Strokes loose = {0}, ends = {0};
     const size_t n = s->n;
-    for (int i = 0; i < 9 && run_ > 0.f && n; i++) { const Stroke q = s->p[(size_t)(luck(l) * (float)n) % n]; decal_run(c, l, q.bx, q.by, run_ * luck_to(l, .15f, 1.f), r * luck_to(l, .8f, 1.4f), &loose, &ends); }
+    for (int i = 0; i < 9 && run_ > 0.f && n; i++) { const Stroke q = s->p[(size_t)(luck(l) * (float)n) % n]; decal_run(c, l, q.bx, q.by, run_ * luck_to(l, .15f, 1.f), r * luck_to(l, .42f, .80f), &loose, &ends); }
     for (size_t i = 0; i < loose.n; i++) PUSH(c->m, *s, loose.p[i]);
     for (size_t i = 0; i < ends.n; i++) PUSH(c->m, *s, ends.p[i]);
     const Field2 off = decal_blend(c, s, r * .22f);

@@ -294,8 +294,10 @@ static bool strewn(Lying *l, DecalLaids *out, RTexts *said) {
         const uint32_t nth = (uint32_t)(out->n - from);
         const float wide = k->wide.is ? (float)k->wide.v : (float)l->decal->wide * (l->as.says || l->as.runs ? 1.f : .75f + .5f * chance(l, i, 4)), tall = wide * (float)l->decal->tall;
         if (!open_at(l, h.at, h.out, .12f)) continue;
-        // A roof is no floor: nothing over it, and a floor under it.
+        // What the level itself stands on is seen by nobody from below: a ceiling has something under it, or was asked for by name.
         Struck low;
+        if (h.out.c[2] < -.3f && !(want == ON_CEILING && k->on.n) && !strike(l, add(h.at, v3(0.f, 0.f, -.02f)), v3(0.f, 0.f, -1.f), 1e5f, false, &low)) continue;
+        // A roof is no floor: nothing over it, and a floor under it.
         if (want == ON_FLOOR && !strike(l, add(h.at, v3(0.f, 0.f, .02f)), v3(0.f, 0.f, 1.f), 40.f, false, &low) && floor_at(l, add(h.at, v3(0.f, 0.f, .01f)), &low) && low.at.c[2] < h.at.c[2] - 1.f) continue;
         if (foot && !to_foot(l, &h, wide, tall, floors, chance(l, i, 6))) continue;
         if (beneath && !to_under(l, &h, tall)) continue;
