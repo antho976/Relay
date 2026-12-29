@@ -559,7 +559,7 @@ static void backs(Craft *b, bool fine) {
     // in it lies goes by the size of the whole.
     double span = 0.;
     EACH(D3, p, all) span = most(span, dlen(dsub(p, AT(all, 0))));
-    double behind = fine ? span * 1.5e-4 : 0.0015;
+    double behind = fine ? least(span * 1.5e-4, 0.0025) : 0.0015;
     size_t which = 0, point = 0;
     Flags take = {0};
     EACH(PartAt, p, b->parts) PUSH(&own, take, fine && p->of != GLASS);

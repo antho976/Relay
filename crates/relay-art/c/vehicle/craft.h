@@ -37,4 +37,4 @@ void craft_pair(Craft *k, const Craft *half);
 D3 craft_at(const Craft *k, const char *bone);
 size_t craft_tris(const Craft *k);
 size_t craft_count(const Craft *k);                                            // how many it has in the end
-double craft_share_of(const Craft *k, Stuff m);
+double craft_share_of(const Craft *k, const Part *of);

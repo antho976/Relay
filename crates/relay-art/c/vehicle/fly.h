@@ -146,6 +146,8 @@ void copter_whole(Craft *b);
 void lighter_airship(Craft *b);
 void lighter_balloon(Craft *b);
 D3s lighter_seam(Mem *mem, size_t i);
+D3 lighter_foot(double round);
+D3s lighter_wire(Mem *mem, size_t i);
 void drone_whole(Craft *b);
 
 // ---- what they do by themselves, what becomes of them

@@ -219,10 +219,10 @@ static D3 foot_at(const void *of, D2 at) {
     return d3(k.c[0] - me->side * (0.003 + me->in), k.c[1], k.c[2]);
 }
 /// What shuts it in front and behind, from its edge down to the skin.
-typedef struct { const Bubble *s; double y, e; bool back; } Sill;
+typedef struct { const Bubble *s; double y, in, e; bool back; } Sill;
 static D3 sill_at(const void *of, D2 at) {
     const Sill *me = of;
-    D2 q = d2(mix(-me->e, me->e, me->back ? 1. - at.c[0] : at.c[0]), me->y);
+    D2 q = d2(mix(-me->e, me->e, me->back ? 1. - at.c[0] : at.c[0]), me->y + me->in * (1. - at.c[1]));
     D3 p = surf_at(fly_on(me->s->k), q), t = bubble_at(me->s, q);
     return dlerp(d3(p.c[0] * 1.004, p.c[1], p.c[2] - 0.004), d3(t.c[0], t.c[1], t.c[2] - 0.002), at.c[1]);
 }
@@ -252,7 +252,7 @@ void fly_hood(Craft *b, const char *parent, const FlyBody *k, const FlyHood *h) 
         if (i == 0 || i + 1 == n) FOR(double, behind, 0., 1.) {
             if (behind > 0. ? i + 1 < n : i > 0) continue;
             FOR(double, in, 0., 0.005) {
-                Sill f = {&s, behind > 0. ? z - 0.004 - in : a + 0.004 + in, e * 0.995, (behind > 0.) != (in > 0.)};
+                Sill f = {&s, behind > 0. ? z - 0.004 : a + 0.004, behind > 0. ? -in : in, e * 0.995, (behind > 0.) != (in > 0.)};
                 shell_grid(craft_on(b, bone, h->of), (Surf){sill_at, &f}, m * 2, 1, true);
             }
         }

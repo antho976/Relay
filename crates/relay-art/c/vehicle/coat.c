@@ -350,6 +350,8 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
 /// What a stuff of a vehicle in some state is called: one that is clean shines, and has other names than one that is not.
 const char *vehicle_called(const char *kind, RVehicleState state, Stuff m) {
     if (m == PAINT) return looks(kind)->shines && state == CLEAN ? "Paint" : "OldPaint";
+    // A canopy is clearer than the windows of a car: one is to see who sits in it.
+    if (m == GLASS && flown(kind)) return state == WRECKED ? "BrokenCanopy" : state == CLEAN ? "Canopy" : "DustyCanopy";
     if (m == GLASS && state != CLEAN) return state == WRECKED ? "BrokenPane" : "DustyPane";
     if (state == WRECKED && (m == LAMP || m == GLOW)) return m == LAMP ? "DeadLamp" : "DeadGlow";
     return craft_stuff(m);
@@ -364,6 +366,9 @@ static bool beyond(RStuff *s) {
         {.name = "Pane", .colored = true, .color = {{0.66, 0.74, 0.72}}, .rough = 0., .glass = 1.},
         {.name = "BrokenPane", .colored = true, .color = {{0.62, 0.70, 0.67}}, .rough = 0.12, .glass = 0.9},
         {.name = "DustyPane", .colored = true, .color = {{0.56, 0.54, 0.47}}, .rough = 0.09, .glass = 0.88},
+        {.name = "Canopy", .colored = true, .color = {{0.94, 0.97, 0.96}}, .rough = 0., .glass = 1.},
+        {.name = "BrokenCanopy", .colored = true, .color = {{0.84, 0.89, 0.87}}, .rough = 0.09, .glass = 0.94},
+        {.name = "DustyCanopy", .colored = true, .color = {{0.86, 0.85, 0.80}}, .rough = 0.04, .glass = 0.96},
         {.name = "Lamp", .colored = true, .color = {{0.9, 0.92, 1.}}, .rough = 0.2, .glows = true, .glow = {{1., 0.97, 0.90}}, .power = 1.6},
         {.name = "DeadLamp", .colored = true, .color = {{0.35, 0.34, 0.30}}, .rough = 0.5},
         {.name = "Glow", .colored = true, .color = {{0.01, 0.03, 0.06}}, .rough = 0.12, .glows = true, .glow = {{0.16, 0.55, 1.}}, .power = 1.1},

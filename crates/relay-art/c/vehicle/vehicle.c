@@ -79,7 +79,7 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
     if (!n) return "there is nothing of it in that stuff";
     *out = shell_mesh(mem, &p->s);
     // Little things keep all they have: there is nothing in them to spare.
-    double share = craft_share_of(b, p->of);
+    double share = craft_share_of(b, p);
     if (share <= 0.97 && n >= 40) {
         size_t want = place((double)n * share);
         Mesh thin;

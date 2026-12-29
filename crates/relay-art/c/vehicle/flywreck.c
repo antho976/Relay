@@ -130,7 +130,9 @@ static D3 spread(const void *of, D3 p) {
     double rise = (0.10 + 0.62 * fold * hill + 0.20 * small) * ease(1.02, 0.80, fabs(p.c[0]) / most(out, 0.3) * ease(23.2, 20., y));
     double over = 0.5 - 0.5 * p.c[1] / most(out, 1e-6), flat = 0.02 + (0.12 + 0.88 * over) * rise + 0.07 * over;
     double x1 = x + side + 0.22 * wreck_noise(on, 1.4, seed + 7) * t, y1 = e + y - 0.09 * most(y - 6., 0.) + 0.3 * wreck_noise(on, 1.7, seed + 8) * t;
-    return d3(mix(p.c[0], x1, t), mix(e + y, y1, t), most(mix(e - p.c[1], flat, t), 0.004));
+    // Nothing goes into the ground, and nothing that lies on it is quite flat.
+    double z = mix(e - p.c[1], flat, t);
+    return d3(mix(p.c[0], x1, t), mix(e + y, y1, t), z > 0.03 ? z : 0.03 * exp((z - 0.03) / 0.03));
 }
 static void balloon(Craft *b, uint64_t seed) {
     unsigned cloth = SKIN | 1u << SAIL;
@@ -139,24 +141,34 @@ static void balloon(Craft *b, uint64_t seed) {
     double z = 14.;
     const D4s torn = THE(D4s, {{3.5, -6., z, 1.5}}, {{-5.0, -4.6, z + 4.5, 1.2}}, {{1.0, -5.0, z - 3.5, 0.9}}, {{-2., -7.2, z + 3., 0.8}}, {{4.8, -4.8, z + 6., 1.0}});
     holes(b, seed, cloth, torn);
-    // The bands sewn on it are drawn again where the cloth comes to lie, as far as they are on top and whole.
+    // What is round, pressed flat, would be nothing: the bands sewn on it, the hem of its mouth and the wires to it are drawn again where
+    // the cloth comes to lie, the bands as far as they are on top and whole.
     Mem *mem = b->mem;
-    EACH(PartAt, p, b->parts) if (p->of == TRIM && craft_is(p->bone, "envelope")) p->s = (Shell){.mem = p->s.mem};
+    EACH(PartAt, p, b->parts) if (1u << p->of & (ON_TRIM | 1u << ROPE | 1u << STEEL) && craft_is(p->bone, "envelope")) p->s = (Shell){.mem = p->s.mem};
     wreck_finer(b, "envelope", 0.42 * b->coarse);
     const char *const cloths[] = {"envelope"}, *const rest[] = {"hull"};
     wreck_bent(b, rest, 1, (Bend3){tipped, NULL});
     wreck_bent(b, cloths, 1, (Bend3){spread, &seed});
     for (size_t i = 0; i < 24; i++) {
         D3s all = lighter_seam(mem, i), run = {0};
-        for (size_t j = 0; j < all.n * 4; j++) {
-            bool ends = j + 4 >= all.n * 4;
-            D3 p = ends ? AT(all, all.n - 1) : dlerp(AT(all, j / 4), AT(all, j / 4 + 1), (double)(j % 4) / 4.);
+        for (size_t j = 0; j < all.n * 2; j++) {
+            bool ends = j + 2 >= all.n * 2;
+            D3 p = ends ? AT(all, all.n - 1) : dlerp(AT(all, j / 2), AT(all, j / 2 + 1), (double)(j % 2) / 2.);
             bool there = !ends && p.c[1] < 0.35 * hypot(p.c[0], p.c[1]);
             EACH(D4, h, torn) there = there && dlen(dsub(p, d3(h.c[0], h.c[1], h.c[2]))) > h.c[3] * 1.15;
             if (there) PUSH(mem, run, dadd(spread(&seed, p), d3(0., 0., 0.004)));
             if (!there && run.n > 3) shell_swept(craft_on(b, "envelope", TRIM), run, drawn_boxed(mem, -0.030, -0.006, 0.030, 0.010, 0.), d3(0., 0., 1.), false);
             if (!there) run = (D3s){0};
         }
+    }
+    D3s hem = {0};
+    for (size_t i = 0; i < 48; i++) PUSH(mem, hem, dadd(spread(&seed, dlerp(lighter_foot((double)i / 48.), d3(0., 0., 5.3), 0.01)), d3(0., 0., 0.02)));
+    shell_swept(craft_on(b, "envelope", ROPE), hem, drawn_disc(mem, 0., 0., 0.022, 6), d3(0., 0., 1.), true);
+    for (size_t i = 0; i < 24; i++) {
+        D3s l = lighter_wire(mem, i);
+        D3s bent = {0};
+        for (size_t j = 0; j < l.n; j += 2) PUSH(mem, bent, dadd(spread(&seed, AT(l, j)), d3(0., 0., 0.02)));
+        shell_tube(craft_on(b, "envelope", STEEL), bent, 0.007, 3);
     }
     wreck_lined(b, "envelope", cloth, 0.004);
     wreck_hit(b, seed, THE(Blows, {{{0.5, 1.6, 1.1}}, 0.5, {{-0.08, 0., -0.16}}}, {{{-0.3, 3.5, 1.0}}, 0.6, {{0.10, -0.14, -0.18}}}));

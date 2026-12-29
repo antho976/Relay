@@ -201,6 +201,10 @@ static Stuff gore_of(size_t i, size_t j, size_t rows) {
     return k % 6 < 3 ? PAINT : k % 6 < 5 ? SECOND : SAIL;
 }
 
+/// Half its frame's width and length, how high it hangs.
+#define FRAME_W 0.78
+#define FRAME_L 0.58
+#define FRAME_Z 2.95
 static Skin skin_of(Mem *mem) {
     return (Skin){KEPT(mem, D2s, {{1.45, 5.3}}, {{2.45, 6.75}}, {{3.55, 8.3}}, {{4.75, 9.95}}, {{5.95, 11.75}}, {{6.95, 13.7}}, {{7.55, 15.7}}, {{7.62, 17.7}}, {{7.10, 19.55}}, {{5.95, 21.1}}, {{4.25, 22.25}}, {{2.20, 22.90}}, {{0.55, 23.08}}), 24., 0.055};
 }
@@ -209,6 +213,17 @@ D3s lighter_seam(Mem *mem, size_t i) {
     Skin skin = skin_of(mem);
     D3s l = {0};
     for (size_t j = 0; j <= 30; j++) { D3 p = envelope(&skin, d2((double)i / 24., (double)j / 30.)); PUSH(mem, l, dmad(p, dunit(d3(p.c[0], p.c[1], (p.c[2] - 15.) * 0.6)), 0.004)); }
+    return l;
+}
+/// A place on the rim of its mouth.
+D3 lighter_foot(double round) { return d3(1.45 * cos(TAU * round), 1.45 * sin(TAU * round), 5.3); }
+/// One of the 24 wires from the frame with the burners to the mouth, six from each corner.
+D3s lighter_wire(Mem *mem, size_t i) {
+    double x = i / 6 % 2 ? 1. : -1., y = i / 12 ? 1. : -1., a = floor(atan2(y, x) / TAU * 24. - 2.5 + (double)(i % 6) + 0.5) / 24.;
+    Skin skin = skin_of(mem);
+    D3 head = d3(x * FRAME_W * 0.70, y * FRAME_L * 0.70, FRAME_Z + 0.03), to = envelope(&skin, d2(a, 0.004));
+    D3s l = {0};
+    for (int j = 0; j <= 8; j++) PUSH(mem, l, dlerp(head, to, (double)j / 8.));
     return l;
 }
 
@@ -220,9 +235,9 @@ void lighter_balloon(Craft *b) {
     // ---- the envelope
     Skin skin = skin_of(mem);
     Surf s = {envelope, &skin};
-    size_t gores = 24, rows = 24, nu = b->coarse > 1.5 ? 2 : 4;
+    size_t gores = 24, rows = 24, nu = b->coarse > 1.5 ? 3 : 6;
     for (size_t j = 0; j < rows; j++) for (size_t i = 0; i < gores; i++)
-        fly_cloth(b, top, s, d2((double)i / 24., (double)j / 24.), d2((double)(i + 1) / 24., (double)(j + 1) / 24.), nu, b->coarse > 1.5 ? 1 : 2, gore_of(i, j, rows));
+        fly_cloth(b, top, s, d2((double)i / 24., (double)j / 24.), d2((double)(i + 1) / 24., (double)(j + 1) / 24.), nu, b->coarse > 1.5 ? 1 : 3, gore_of(i, j, rows));
     // Seen from below through its mouth.
     shell_grid(craft_on(b, top, SAIL), (Surf){envelope, &skin}, 48, 18, true);
     {   // that last one turned inward, a hand's breadth within
@@ -256,7 +271,7 @@ void lighter_balloon(Craft *b) {
     shell_loft(craft_on(b, top, SECOND), out, true, false, false);
     shell_loft(craft_on(b, top, SECOND), in, true, false, false);
     // ---- the frame with its burners, on four poles
-    double w = 0.78, l = 0.58, z0 = 0.10, z1 = 1.20, zf = 2.95;
+    double w = FRAME_W, l = FRAME_L, z0 = 0.10, z1 = 1.20, zf = FRAME_Z;
     D3s frame = {0};
     { D2s o = drawn_boxed(mem, -w * 0.72, -l * 0.72, w * 0.72, l * 0.72, 0.14); EACH(D2, q, o) PUSH(mem, frame, d3(q.c[0], q.c[1], zf)); }
     shell_swept(craft_on(b, c, METAL), frame, drawn_disc(mem, 0., 0., 0.022, 8), d3(0., 0., 1.), true);
@@ -278,12 +293,8 @@ void lighter_balloon(Craft *b) {
         shell_rod(craft_on(b, c, SEAT), foot, dlerp(foot, head, 0.93), 0.034, 10);
         shell_rod(craft_on(b, c, METAL), dlerp(foot, head, 0.92), head, 0.020, 8);
         shell_stud(craft_on(b, c, STEEL), dadd(head, d3(0., 0., 0.02)), d3(0., 0., 1.), 0.028, 6);
-        // From its corner six lines go up to the mouth.
-        for (int i = 0; i < 6; i++) {
-            double a = floor(atan2(y, x) / TAU * 24. - 2.5 + (double)i + 0.5) / 24.;
-            fly_wire(b, top, dadd(head, d3(0., 0., 0.03)), surf_at(s, d2(a, 0.004)), 0.006);
-        }
     }
+    for (size_t i = 0; i < 24; i++) { D3s wire = lighter_wire(mem, i); fly_wire(b, top, AT(wire, 0), AT(wire, wire.n - 1), 0.006); }
     // ---- the basket: willow woven round canes, leather on its rim, boards below
     D2s plan = drawn_boxed(mem, -w, -l, w, l, 0.16);
     Reals far = {0};
@@ -310,7 +321,7 @@ void lighter_balloon(Craft *b) {
             D2 p = AT(ring, i), n = AT(way, i);
             PUSH(mem, line, d3(p.c[0] * lean + n.c[0] * o, p.c[1] * lean + n.c[1] * o, z + 0.003 * sin((double)i * 1.7 + (double)j)));
         }
-        shell_swept(craft_on(b, c, ROPE), line, drawn_boxed(mem, -0.013, -pitch * 0.52, 0.013, pitch * 0.52, 0.008), d3(0., 0., 1.), true);
+        shell_swept(craft_on(b, c, ROPE), line, THE(D2s, {{-0.011, -pitch * 0.34}}, {{0., -pitch * 0.54}}, {{0.011, -pitch * 0.34}}, {{0.011, pitch * 0.34}}, {{0., pitch * 0.54}}, {{-0.011, pitch * 0.34}}), d3(0., 0., 1.), true);
     }
     for (size_t i = 0; i < canes; i++) { D2 p = AT(ring, i * per + 1); shell_rod(craft_on(b, c, WOOD), d3(p.c[0] * 0.95, p.c[1] * 0.95, z0), d3(p.c[0], p.c[1], z1), 0.010, 5); }
     D3s rim = {0}, foot = {0};
