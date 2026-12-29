@@ -2,9 +2,11 @@
 //   test bodies <n>   n bodies with garments, a plate and hair, sound and spoilt        test shared   the same from many threads at once
 //   test into          a hollow ball the size of a head with a slot, with a few faces turned round, and with a slit: what is told, how large, what stops
 //   test hid           a hole under a coat: whose hide= made it
+//   test drawn         what is drawn out: clothes cut from the skin have soft=, the skin itself has not
 // run: bodies 12
 // run: into
 // run: hid
+// run: drawn
 // threads: shared
 #include "over/dressed.h"
 #include "over/over.h"
@@ -175,6 +177,38 @@ static bool hid(void) {
     mem_close(&m);
     return good;
 }
+/// A face of the body and one of clothes cut from it, both drawn out: what is told to do about each.
+static bool drawn(void) {
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Data part = {.kind = OF_U32}, worn = {.kind = OF_U32};
+    for (uint32_t p = 0; p < 2; p++) {
+        for (int k = 0; k < 3; k++) PUSH(&m, at, v3(k == 1 ? .1f : 0.f, -.1f - .02f * (float)p, k == 2 ? 1.1f : 1.f));
+        PUSH(&m, tris, ((Tri){{p * 3, p * 3 + 1, p * 3 + 2}}));
+        PUSH(&m, part.u32, p);
+        PUSH(&m, worn.u32, 0);
+    }
+    Figure f = {.name = "SK_Drawn", .dress = 1, .cut = 1, .sewn = 2, .mesh = mesh_of_tris(&m, at, tris)};
+    PUSH(&m, f.parts, "Skin");
+    PUSH(&m, f.parts, "Jerkin");
+    for (size_t j = 0; j < 2; j++) PUSH(&m, f.joints, ((Joint){.name = j ? "spine_01" : "root", .parent = j ? 0 : NO_BONE, .rest = {.t = v3(0.f, 0.f, (float)j), .r = {{0.f, 0.f, 0.f, 1.f}}, .s = v3(1.f, 1.f, 1.f)}}));
+    SIZED(&m, f.skin, at.n);
+    FILL(f.skin, rig_whole(1));
+    if (!mesh_set(&m, &f.mesh, "part", BY_FACE, &part) || !mesh_set(&m, &f.mesh, "worn", BY_FACE, &worn)) give_up("no such layer");
+    const BrokenWhole w = broken_whole(&m, &f, 1);
+    bool good = true;
+    for (size_t t = 0; t < 2; t++) {
+        const BrokenSpot s = {.kind = BROKEN_DRAWN, .cm2 = 20.f, .times = 6.f, .face = t, .layer = w.layer.p[t]};
+        const RigFinding x = broken_finding(&m, &w, &s, NULL, 1);
+        const bool is = !strstr(x.fix, "soft= higher") == !t;
+        printf("%s: %s%s\n", x.message, x.fix, is ? "" : "  WRONG");
+        good &= is;
+    }
+    mem_close(&m);
+    return good;
+}
 /// A coat that swings, skin that comes 2 mm through it and a button that lies 2 mm out on it: the skin goes, the button stays.
 static bool button(void) {
     static const struct { uint32_t part, worn, swing; float wide, y, z; } IS[3] = {{0, 0, 0, .01f, -.202f, 1.3f}, {1, 2, 1, .2f, -.2f, 1.2f}, {2, 0, 0, .01f, -.202f, 1.1f}};
@@ -209,6 +243,7 @@ static bool button(void) {
 }
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
+    if (argc > 1 && !strcmp(argv[1], "drawn")) return !drawn();
     if (argc > 1 && !strcmp(argv[1], "into")) {
         const bool all[] = {into("whole", 0.f, 0.f, false, NULL, false), into("a slot", .16f, .08f, false, "through an opening", true), into("turned", .1f, .08f, true, "turned round", true),
             into("a slit", .08f, .0045f, false, NULL, false)};

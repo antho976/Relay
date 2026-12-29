@@ -87,7 +87,7 @@ const char *advice_torn(Mem *m, AdviceHow h, bool twisted) {
         case ON_PLATE: return "a strap or a lame of it goes from one plate to another that moves away: straps=False on that piece, or bend that joint less";
         case ON_SKIN: return rig_words(m, "it is cut from the skin and goes as that does: %ssoft= higher, or bend that joint less", twist);
         case ON_SWINGS: return "it swings through itself, or what is under it comes through: a thicker fabric= (\"felt\", \"wool\"), less swing= (.3) or another skirt=, one of them at a time";
-        case ON_CLOTH: case ON_OTHER: default: return rig_words(m, "it is held by bones that part there: %smore room (ease=), a finer one (tris=), or swing= for what should hang", twist);
+        case ON_CLOTH: case ON_OTHER: default: return rig_words(m, "it is held by bones that part there: %smore room (ease=), a finer one (tris=), or swing= for what hangs below the hips", twist);
     }
 }
 /// A joint that turns further than its skin follows.
