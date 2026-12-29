@@ -298,7 +298,7 @@ static void plumb(Mem *m, const Figure *body, unsigned threads) {
         PUSH(m, clips, c);
         f.clips = clips;
         Swings o = {0};
-        const Why why = swing_all(m, &f, sways, clips, NULL, true, threads, &o);
+        const Why why = swing_all(m, &f, sways, clips, NULL, true, threads, NULL, &o);
         if (why) bad(why);
         swing_onto(m, &o, &f, threads);
         Pose now = {0};

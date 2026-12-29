@@ -111,7 +111,7 @@ static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
     return sum;
 }
 /// A pipe round the way up, its faces in a layer's numbers.
-static void pipe(Mem *m, V3s *at, Tris *tris, Hangs *skin, Ids of[3], float r, float low, float high, uint16_t bone, const uint32_t is[3]) {
+static void trouser(Mem *m, V3s *at, Tris *tris, Hangs *skin, Ids of[3], float r, float low, float high, uint16_t bone, const uint32_t is[3]) {
     enum { ROUND = 24, UP = 12 };
     const uint32_t from = (uint32_t)at->n;
     for (int i = 0; i <= UP; i++) for (int k = 0; k < ROUND; k++) { const float a = (float)k * 6.2831853f / (float)ROUND; PUSH(m, *at, v3(cosf(a) * r, sinf(a) * r, low + (high - low) * (float)i / (float)UP)); PUSH(m, *skin, ((Hang){{{bone, 1.f}}})); }
@@ -135,11 +135,11 @@ static size_t burst(float wide, bool over) {
     V3s at = {0};
     Tris tris = {0};
     Ids of[3] = {{0}, {0}, {0}};
-    pipe(&m, &at, &tris, &f.skin, of, .06f, .1f, .45f, 1, (const uint32_t[]){over ? 2 : 4, 1, 1});
-    pipe(&m, &at, &tris, &f.skin, of, .055f, .02f, .12f, 2, (const uint32_t[]){over ? 2 : 4, 1, 1});
+    trouser(&m, &at, &tris, &f.skin, of, .06f, .1f, .45f, 1, (const uint32_t[]){over ? 2 : 4, 1, 1});
+    trouser(&m, &at, &tris, &f.skin, of, .055f, .02f, .12f, 2, (const uint32_t[]){over ? 2 : 4, 1, 1});
     // Its lining shuts under its top, over the cloth in it: nobody's outside.
-    pipe(&m, &at, &tris, &f.skin, of, .02f, .3f, .39f, 1, (const uint32_t[]){over ? 3 : 5, 1, 1});
-    pipe(&m, &at, &tris, &f.skin, of, wide, .2f, 1.f, 1, (const uint32_t[]){over ? 4 : 2, 2, 2});
+    trouser(&m, &at, &tris, &f.skin, of, .02f, .3f, .39f, 1, (const uint32_t[]){over ? 3 : 5, 1, 1});
+    trouser(&m, &at, &tris, &f.skin, of, wide, .2f, 1.f, 1, (const uint32_t[]){over ? 4 : 2, 2, 2});
     f.mesh = mesh_of_tris(&m, at, tris);
     for (int l = 0; l < 3; l++) if (!mesh_set(&m, &f.mesh, LAYERS[l], BY_FACE, &(Data){.kind = OF_U32, .u32 = of[l]})) give_up("no such layer");
     const RigFindings l = judge_figure(&m, &f, (RigFindings){0}, 2);
@@ -171,8 +171,8 @@ static bool sunk(float low) {
     V3s at = {0};
     Tris tris = {0};
     Ids of[3] = {{0}, {0}, {0}};
-    pipe(&m, &at, &tris, &f.skin, of, .2f, 0.f, 1.8f, 0, (const uint32_t[]){0, 0, 0});
-    pipe(&m, &at, &tris, &f.skin, of, .02f, -low, 2.f - low, 0, (const uint32_t[]){0, 1, 1});
+    trouser(&m, &at, &tris, &f.skin, of, .2f, 0.f, 1.8f, 0, (const uint32_t[]){0, 0, 0});
+    trouser(&m, &at, &tris, &f.skin, of, .02f, -low, 2.f - low, 0, (const uint32_t[]){0, 1, 1});
     f.mesh = mesh_of_tris(&m, at, tris);
     for (int l = 0; l < 3; l++) if (!mesh_set(&m, &f.mesh, LAYERS[l], BY_FACE, &(Data){.kind = OF_U32, .u32 = of[l]})) give_up("no such layer");
     const RigFindings l = judge_figure(&m, &f, (RigFindings){0}, 2);
@@ -314,6 +314,8 @@ static int kept(uint32_t which) {
     shelf_trim(dir, 0, &freed);
     snprintf(sub, sizeof sub, "%s/judged", dir);
     rmdir(sub);
+    snprintf(sub, sizeof sub, "%s/short", dir);   // the note a store leaves of what it let go while new (paint/shelf.c, shelf_went)
+    unlink(sub);
     if (rmdir(dir)) { printf("something is left in %s\n", dir); return 1; }
     printf("%zu bodies kept, %zu changes, %zu of them seen\n", read, tried, other);
     return !read || other * 4 < tried;
