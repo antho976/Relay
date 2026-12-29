@@ -27,6 +27,7 @@ void fx_cost(const FxAsk *a, float *particles, float *times_over) {
     case FX_SPLASH: many = 4.f + 77.f * a->sparks; layers = 1.8f; break;
     // Its cloud on one card; the arms of its pieces and its dust lie over that.
     case FX_EXPLOSION: many = 5.f + 190.f * a->sparks + 195.f * a->many + 130.f * a->dust; layers = 1.4f + 1.2f * a->many + 1.5f * a->dust; break;
+    case FX_MUZZLE: many = 8.f + 5.f * a->many + 26.f * a->sparks; layers = 2.5f; break;
     case FX_WATER: many = 66.f + 35.f * a->sparks / slow; layers = 1.1f; break;
     case FX_LEAVES: case FX_PETALS: case FX_FEATHERS: case FX_ASH: case FX_SNOW: case FX_RAIN: case FX_DUST:
         many = (float)(round((double)fx_flying_many(a) * 1e4) / 1e4) * 4.f; break;

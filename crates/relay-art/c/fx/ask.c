@@ -4,7 +4,7 @@
 #include "render/opts.h"
 #include "star/in.h"
 
-const char *const fx_kinds[FX_KINDS] = {"orb", "beam", "lightning", "stream", "ring", "trail", "aura", "shield", "flame", "leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water", "explosion"};
+const char *const fx_kinds[FX_KINDS] = {"orb", "beam", "lightning", "stream", "ring", "trail", "aura", "shield", "flame", "leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water", "explosion", "muzzle"};
 bool fx_flies(FxKind k) { return k >= FX_LEAVES && k <= FX_DUST; }
 bool fx_small(FxKind k) { return k == FX_SNOW || k == FX_RAIN || k == FX_DUST; }
 bool fx_faced(FxKind k) { return k == FX_SPLASH || k == FX_WATER || (fx_flies(k) && !fx_small(k)); }
@@ -59,6 +59,7 @@ static const char *const *own(uint32_t kind) {
         case FX_SPLASH: TAKES("at", "off", "rings")
         case FX_WATER: TAKES("at", "off", "to", "path", "twist", "bend")
         case FX_EXPLOSION: TAKES("at", "off", "many", "wind", "smoke", "dust", "bursts")
+        case FX_MUZZLE: TAKES("at", "off", "facing", "many", "rate")
         default: give_up("an effect of no kind");
     }
 #undef TAKES
@@ -131,7 +132,7 @@ bool fx_read(Star *s, const Json *v, Text name, FxAsk *a) {
     opts_text(&o, "like", &t);
     a->like = fx_likes[picked(s, SAY("%.*s `like`: ", WHAT), "flame", t, likes, FX_LIKES, "")];
     const Json *c = opts_get(&o, "color");
-    a->fiery = (a->kind == FX_FLAME || a->kind == FX_EXPLOSION) && (!c || json_is(c, "fire"));
+    a->fiery = (a->kind == FX_FLAME || a->kind == FX_EXPLOSION || a->kind == FX_MUZZLE) && (!c || json_is(c, "fire"));
     ramp_read(&o, what, a, a->ramp);
     opts_color(&o, "core", &a->ramp[0]);
     opts_color(&o, "edge", &a->ramp[2]);
@@ -159,7 +160,8 @@ bool fx_read(Star *s, const Json *v, Text name, FxAsk *a) {
     if (at && !to && (a->kind == FX_BEAM || a->kind == FX_LIGHTNING || a->kind == FX_STREAM || a->kind == FX_TRAIL || a->kind == FX_WATER)) { star_fail(s, "%t goes from `at` to `to`: say `to` too, a place or a name", what); return false; }
     if (opts_get(&o, "on") && at) { star_fail(s, "%t is told `on` and `at`: one of them says where it is", what); return false; }
 
-    a->facing = v3(0.f, 0.f, 1.f);
+    // A gun looks to the front, as all that is made here does.
+    a->facing = a->kind == FX_MUZZLE ? v3(0.f, -1.f, 0.f) : v3(0.f, 0.f, 1.f);
     const Json *facing = opts_get(&o, "facing");
     if (facing && facing->kind == JSON_TEXT) {
         static const char *const ways[] = {"up", "front", "side", "eye"};
@@ -175,13 +177,13 @@ bool fx_read(Star *s, const Json *v, Text name, FxAsk *a) {
     }
     opts_v3(&o, "wind", &a->wind);
     if (!star_failed(s) && len(a->wind) > 60.f) star_fail(s, "%t `wind` is metres a second, [x, y, z]: 1 is a breeze, 10 a storm, 60 the most, not %g", what, opts_short(roundf(len(a->wind))));
-    static const float sizes[FX_KINDS] = {[FX_ORB] = 0.24f, [FX_BEAM] = 0.16f, [FX_LIGHTNING] = 0.04f, [FX_STREAM] = 0.3f, [FX_RING] = 1.6f, [FX_TRAIL] = 1.f, [FX_AURA] = 0.12f, [FX_SHIELD] = 2.4f, [FX_SPLASH] = 0.5f, [FX_EXPLOSION] = 3.f, [FX_WATER] = 0.07f};
+    static const float sizes[FX_KINDS] = {[FX_ORB] = 0.24f, [FX_BEAM] = 0.16f, [FX_LIGHTNING] = 0.04f, [FX_STREAM] = 0.3f, [FX_RING] = 1.6f, [FX_TRAIL] = 1.f, [FX_AURA] = 0.12f, [FX_SHIELD] = 2.4f, [FX_SPLASH] = 0.5f, [FX_EXPLOSION] = 3.f, [FX_WATER] = 0.07f, [FX_MUZZLE] = 0.4f};
     a->size = opts_part(&o, "size", flies ? usual(a->kind) : a->kind == FX_FLAME ? a->like.size : sizes[a->kind], fx_small(a->kind) ? 1e-4f : 1e-3f, 1e3f);
     a->on = text_or_none(&o, "on");
     a->glow = opts_part(&o, "glow", 1.f, 0.f, 50.f);
     a->light = opts_part(&o, "light", 1.f, 0.f, 50.f);
     a->speed = opts_part(&o, "speed", 1.f, 0.f, 10.f) * m[1];
-    a->round = opts_part(&o, "loop", flies ? 8.f : a->kind == FX_SPLASH ? fx_water_lasts(a->size) : a->kind == FX_EXPLOSION ? fx_blast_lasts(a->size) : 4.f, 0.5f, 30.f);
+    a->round = opts_part(&o, "loop", flies ? 8.f : a->kind == FX_SPLASH ? fx_water_lasts(a->size) : a->kind == FX_EXPLOSION ? fx_blast_lasts(a->size) : a->kind == FX_MUZZLE ? 1.f : 4.f, 0.5f, 30.f);
     a->seed = to_u32(opts_part(&o, "seed", 1.f, 0.f, 1e6f));
     a->time = opts_part(&o, "time", 0.f, 0.f, 600.f);
     a->many = opts_part(&o, "many", 1.f, 0.f, 10.f);

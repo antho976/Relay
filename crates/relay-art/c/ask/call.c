@@ -965,7 +965,7 @@ static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Vale *v, Stands *things, 
         PUSH(m, *things, (Stand){one, xf_none(), {0}});
     }
     // Fire is brighter than a screen, as a sky is: with the tone that keeps a product's colours it is pink.
-    for (size_t i = 0; i < fx->n && ask->own_tone; i++) if (fx->p[i].kind == FX_ORB || (fx->p[i].fiery && (fx->p[i].kind == FX_FLAME || fx->p[i].kind == FX_EXPLOSION))) ask->tone = TONE_ACES;
+    for (size_t i = 0; i < fx->n && ask->own_tone; i++) if (fx->p[i].kind == FX_ORB || (fx->p[i].fiery && (fx->p[i].kind == FX_FLAME || fx->p[i].kind == FX_EXPLOSION || fx->p[i].kind == FX_MUZZLE))) ask->tone = TONE_ACES;
     for (size_t i = 0; i < ask->mood.smoke.n && ask->own_tone; i++) {
         const SmokeAsk *s = &ask->mood.smoke.p[i];
         if (!s->burns && s->glow > 0.f && (!strcmp(s->kind, "fire") || !strcmp(s->kind, "torch") || !strcmp(s->kind, "explosion"))) ask->tone = TONE_ACES;

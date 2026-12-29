@@ -108,6 +108,7 @@ static bool places(Mem *m, const DrawSet *all, const FxAsk *a, const DrawCell *c
         return true;
     }
     case FX_LEAVES: case FX_PETALS: case FX_FEATHERS: case FX_ASH: case FX_SNOW: case FX_RAIN: case FX_DUST: ONE(r->things ? mid : v3(0.f, 0.f, 1.f)); return true;
+    case FX_MUZZLE: if (!r->things) { ONE(none); return true; } break;
     case FX_KINDS: break;
     }
     ONE(mid);
@@ -189,6 +190,7 @@ void draw_reach(Mem *m, const FxAsk *a, const FxHere *h, bool alone, V3s *out) {
     float r = a->size;
     if (fx_flies(k)) { if (!alone) return; r = a->has_at ? a->wide : .8f; }
     if (k == FX_ORB) r = a->size * .72f;
+    if (k == FX_MUZZLE) r = a->size * (alone ? 1.1f : .5f);
     if (k == FX_RING || k == FX_SHIELD) r = a->size * .57f;
     if (k == FX_TRAIL) r = .02f;
     if (k == FX_AURA) r = 0.f;

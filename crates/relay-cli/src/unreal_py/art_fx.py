@@ -780,6 +780,27 @@ class Effect(object):
                     ("Particles.Color", "color", "float4(User.Color.rgb, saturate((Particles.NormalizedAge - Particles.Late) * 12) * saturate(1 - Particles.NormalizedAge) * saturate(1 - Particles.NormalizedAge))"), FX_COLORS[1], fx_edge())
             r.draw("Sprite", Material=self.looks["Ripple"], FacingMode="CustomFacingVector", Alignment="CustomAlignment")
 
+    def muzzle(self):
+        """Shots, each gone in a twentieth of a second. For one shot at a time: activate it as the gun fires, and take it away after `lasts_s`."""
+        f, size = self.f, "(User.Size * Engine.Owner.Scale.x)"
+        # Which way it looks is said with it: Unreal's y runs the other way.
+        ahead = "float3(0, 1, 0)" if f["facing"] == "eye" else "float3(%g, %g, %g)" % (f["facing"][0], -f["facing"][1], f["facing"][2])
+        life, sides = (f["rate"] * f["speed"], "%g" % f["lasts_s"]), max(int(round(5 * f["many"])), 0)
+        fades = "saturate(1 - Particles.NormalizedAge) * saturate(1 - Particles.NormalizedAge)"
+        # Its tongues: long flecks that lie along their way, one ahead and the rest aside.
+        tongues = self.emitter("Tongues").rate(life[0] * (1 + sides))
+        tongues.born(FX_LUCK, ("Particles.Lifetime", "float", life[1]), ("Particles.Ahead", "float", "step(fmod(float(Particles.UniqueID), %d.0), 0.5)" % (1 + sides)), ("Particles.Way", "three", FX_ANY))
+        tongues.born(("Particles.Goes", "three", fx_out("normalize(%s + (Particles.Way - %s * dot(Particles.Way, %s)) * 1.6 * (1 - Particles.Ahead))" % (ahead, ahead, ahead))), ("Particles.Far", "float", "lerp(0.3 + 0.3 * Particles.Luck, 1.0, Particles.Ahead)"))
+        tongues.frame(("Particles.Position", "place", FX_OWNER + " + Particles.Goes * Particles.Far * 0.5 * " + size), ("Particles.SpriteAlignment", "three", "Particles.Goes"),
+                      ("Particles.SpriteSize", "two", "float2(0.3, 1.1) * Particles.Far * (0.85 + 0.3 * Particles.NormalizedAge) * " + size),
+                      ("Particles.Color", "color", "float4(User.Color.rgb, %s)" % fades), FX_COLORS[1], fx_edge())
+        tongues.draw("Sprite", Material=self.looks["Spark"], FacingMode="FaceCamera", Alignment="CustomAlignment")
+        at = [[("Particles.Position", "place", FX_OWNER + " + " + fx_out(ahead) + " * 0.06 * " + size)]]
+        self.star("Glare", at, size + " * 1.5", 0, life, fades)
+        self.sparks("Powder", 26 * life[0], [[("Particles.Position", "place", FX_OWNER), ("Particles.Lifetime", "float", "lerp(0.07, 0.19, rand(1.0))"),
+                    ("Particles.Velocity", "three", fx_out("normalize(%s + Particles.Way * 0.4)" % ahead) + " * %s * lerp(6, 26, Particles.Other)" % size)]], size + " * 0.012", 6, "float3(0, 0, 0)", 0.012)
+        self.lamp("Lamp", [], at, self.lit("%s * %s" % (size, size), self.cm ** 2), life=life, flicker=fades)
+
     def explosion(self):
         """Once, by a clock of its own, a second of which is longer the larger it is: every place is worked out from how old it is."""
         f, size, second = self.f, "(User.Size * Engine.Owner.Scale.x)", self.f["second_s"]
@@ -944,9 +965,9 @@ class Effect(object):
             e.draw("Sprite", Material=self.looks["Drop"], FacingMode="FaceCamera", Alignment="Unaligned")
 
 
-FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff", "Scorch", "Lump"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals", "Rag", "Soot", "Lump"], "orb": ["Orb", "Spark", "Flow", "Drop"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
+FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "muzzle": ["Star", "Spark"], "explosion": ["Blast", "Spark", "Puff", "Scorch", "Lump"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals", "Rag", "Soot", "Lump"], "orb": ["Orb", "Spark", "Flow", "Drop"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Way", "Sides", "Shapes", "Burns", "Drift")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "20"  # raised when what a system is made of changes
+FX_VERSION = "21"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):
@@ -1026,6 +1047,7 @@ def fx_lost(system):
 
 def effect(facts):
     """One effect: its pictures, its looks, and its system made or filled anew. Why not, in words."""
+    facts.setdefault("pictures", {})  # not said of a kind that has none
     kind_, shared = facts["kind"], {}
     pictures = dict((called, fx_picture(file, called in FX_OWN)) for called, file in facts["pictures"].items())
     looks_ = {}

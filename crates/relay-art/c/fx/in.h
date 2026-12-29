@@ -187,6 +187,7 @@ bool fx_bed_chars(const FxNow *n, V3 foot, const V3 ramp[3], FxChar *out);
 // ---- the kinds
 FxGlow fx_flame(Mem *mem, const FxNow *n);
 FxGlow fx_blast(Mem *mem, const FxNow *n);
+FxGlow fx_muzzle(Mem *mem, const FxNow *n);
 FxMoments fx_flecks(Mem *mem, const FxNow *n);
 FxMoments fx_spray(Mem *mem, const FxNow *n);
 bool fx_flying_solid(Mem *mem, const FxNow *n, const float *offs, size_t many, FxSolid *out);
