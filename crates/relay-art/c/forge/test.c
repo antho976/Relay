@@ -5,18 +5,21 @@
 //   test worn <n>          n hats, n helmets and n sheets, each on a head of its own or bent its own way, and their light makes
 //   test spoil <file> <n>  n things of that file whose words were changed: each is made, or refused with a reason
 //   test race <file> <n>   n threads, each with every fifth line of the file and 3 threads of its own
+//   test close             what was wrong when each was looked at from arm's length (cloud/19.md): how far from it each is now
 //   test speed <words>     one call, ten times: `test speed 'forge.sword("arming")' 1`
 // run: all ../tests/c_recipe/forged.txt
 // run: all ../tests/c_recipe/worn.txt
 // run: kinds
 // run: worn 6
+// run: close
 // run: spoil ../tests/c_recipe/forged.txt 250
 // threads: race ../tests/c_recipe/forged.txt 2
+#include <float.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include "forge/in.h"
+#include "forge/arm.h"
 #include "call/call.h"
 
 /// What was made: how many points, and a sum of all their bits.
@@ -226,6 +229,257 @@ static void worn(Tally *t, uint32_t i) {
     mem_close(&m);
 }
 
+// ---- looked at close
+static size_t faults;
+static void wants(bool good, const char *what, const char *of, double is) { if (getenv("TOLD") || !good) printf("%s %s, %s: %.4g\n", good ? "ok  " : "BAD ", of, what, is); faults += !good; }
+/// The thing a call makes, and one stuff of it.
+static RForgedThing made(Mem *m, CallStore *said, const char *text) {
+    if (!run(m, text, strlen(text), said) || !said->recipe.assets.n) give_up(text);
+    const RAssetRecipe *a = &LAST(said->recipe.assets);
+    for (size_t p = 0; p < a->parts.n; p++) { const RForged *f = forge_of(&a->parts.p[p].shape); if (f) return f->what; }
+    give_up(text);
+}
+static Mesh stuff(Mem *m, const RForgedThing *of, const char *name) {
+    ForgeMats mats = forge_mats(m, of); ForgeNeeds by = {2, NULL, letters}; Mesh out = {0};
+    for (size_t i = 0; i < mats.n; i++) if (!strcmp(mats.p[i].name, name)) { RForged f = {*of, mats.p[i].part}; const char *why = forge_make(m, &f, &by, &out); if (why) give_up(why); }
+    return out;
+}
+/// Which solid each point is of, by a point of it: those whose faces hang together. Points at one place are one.
+static Ids solids(Mem *m, const Mesh *a) {
+    Mesh w = *a; Ids o = MANY_OF(Ids, w.at.n, i, (uint32_t)i);
+    #define TOP(i) ({ uint32_t t_ = (i); while (o.p[t_] != t_) t_ = o.p[t_] = o.p[o.p[t_]]; t_; })
+    for (size_t f = 0; f < faces_of(&w); f++) for (uint32_t c = w.from.p[f] + 1; c < w.from.p[f + 1]; c++) o.p[TOP(w.corners.p[c])] = TOP(w.corners.p[w.from.p[f]]);
+    for (size_t i = 0; i < o.n; i++) o.p[i] = TOP((uint32_t)i);
+    #undef TOP
+    return o;
+}
+static Box3 box_of(const Mesh *a, const Ids *of, uint32_t top) {
+    Box3 b = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)};
+    for (size_t i = 0; i < a->at.n; i++) if (of->p[i] == top) for (int k = 0; k < 3; k++) { b.lo.c[k] = leastf(b.lo.c[k], a->at.p[i].c[k]); b.hi.c[k] = mostf(b.hi.c[k], a->at.p[i].c[k]); }
+    return b;
+}
+/// A string let go: no joint turns far in one frame that hardly turned in those beside it (judge/clip.c, "jump").
+static void loosed(const char *kind) {
+    Mem m; mem_open(&m); CallStore said; char text[80]; snprintf(text, sizeof text, "forge.bow(\"%s\")", kind);
+    RForgedThing t = made(&m, &said, text); ForgeWeapon w = {0}; const char *why = forge_weapon(&m, t.arm, true, &w); double worst = 0.;
+    if (why) give_up(why);
+    for (size_t c = 0; c < w.motions.n; c++) for (size_t j = 0; j < w.joints.n; j++) {
+        const ArmMotion *a = &w.motions.p[c]; double fps = a->fps > 0. ? a->fps : 30.; size_t n = (size_t)(a->seconds * fps + 0.5); Floats step = {0}; ArmTurns keys = {0};
+        for (size_t i = 0; i < a->turns.n; i++) if (!strcmp(a->turns.p[i].part, w.joints.p[j].name)) PUSH(&m, keys, a->turns.p[i]);
+        if (!keys.n) continue;
+        V3 was = keys.p[0].by;
+        for (size_t f = 1; f <= n; f++) {
+            double at = (double)f / fps; size_t k = 0; while (k + 1 < keys.n && keys.p[k + 1].t < at - 1e-6) k++;
+            ArmTurn x = keys.p[k], y = keys.p[k + 1 < keys.n ? k + 1 : k]; float s = y.t > x.t ? (float)within((at - x.t) / (y.t - x.t), 0., 1.) : 0.f;
+            V3 now = lerp(x.by, y.by, s); PUSH(&m, step, len(sub(now, was))); was = now;
+        }
+        for (size_t f = 0; f < step.n; f++) {
+            float round = 0.f;
+            for (int d = -2; d <= 2; d++) if (d && f + (size_t)(d + 2) >= 2 && f + (size_t)(d + 2) - 2 < step.n) round = mostf(round, step.p[f + (size_t)(d + 2) - 2]);
+            if ((double)step.p[f] * fps / 30. > 12. && step.p[f] > round * 3.5f + 2.f) worst = most(worst, (double)step.p[f]);
+        }
+    }
+    wants(worst == 0., "degrees jumped in one frame", text, worst);
+    // Thread goes with the limbs: at the hand it would be drawn out between the two.
+    snprintf(text, sizeof text, "forge.bow(\"%s\", dress=\"plain\", arrow=\"none\")", kind);
+    t = made(&m, &said, text); Mesh thread = stuff(&m, &t, "Thread"); double near = 1.;
+    for (size_t i = 0; i < thread.at.n; i++) if (X(thread.at.p[i]) > -0.06f) near = least(near, fabs((double)Z(thread.at.p[i])));
+    wants(near > 0.11, "metres from the hand to the nearest thread", text, near);
+    mem_close(&m);
+}
+/// Metres of edges between triangles that turn hardly at all from each other and are edges all the same: a zigzag in its shine.
+static void edges(const char *call, const char *mat) {
+    Mem m; mem_open(&m); CallStore said; RForgedThing t = made(&m, &said, call); Mesh a = stuff(&m, &t, mat); Layer *l = mesh_layer(&a, "soft"); double long_ = 0.;
+    EdgeMap e = edges_of(&m, &a, 2);
+    for (size_t i = 0; l && i < e.ends.n; i++) {
+        uint32_t f[2];
+        if (!edge_twins(&e, i, f)) continue;
+        float x = l->data.f32.p[f[0]], y = l->data.f32.p[f[1]], turn = deg(acosf(withinf(dot(unit(face_way(&a, f[0])), unit(face_way(&a, f[1]))), -1.f, 1.f)));
+        if (x < 0.f && y < 0.f && turn > 0.5f && turn < 25.f) long_ += (double)len(sub(a.at.p[e.ends.p[i].v[0]], a.at.p[e.ends.p[i].v[1]]));
+    }
+    char what[80]; snprintf(what, sizeof what, "metres of zigzag in its %s", mat);
+    wants(long_ < 0.1, what, call, long_);
+    mem_close(&m);
+}
+/// The solids of a gun's stuff, each by its box.
+typedef struct { Box3 box; uint32_t top; } Solid1;
+LIST(Solid1, Solids1);
+static Solids1 pieces(Mem *m, const Mesh *a, Ids *of) {
+    Solids1 o = {0}; *of = solids(m, a);
+    for (uint32_t i = 0; i < of->n; i++) if (of->p[i] == i) PUSH(m, o, ((Solid1){box_of(a, of, i), i}));
+    return o;
+}
+/// How long all edges along `way` are that turn by `least_` to `most_` degrees.
+static double turning(Mem *m, const Mesh *a, int way, float least_, float most_) {
+    EdgeMap e = edges_of(m, a, 2); double long_ = 0.;
+    for (size_t i = 0; i < e.ends.n; i++) {
+        uint32_t f[2]; V3 d = sub(a->at.p[e.ends.p[i].v[1]], a->at.p[e.ends.p[i].v[0]]);
+        if (!(fabsf(d.c[way]) > len(d) * 0.98f) || !edge_twins(&e, i, f)) continue;
+        float turn = deg(acosf(withinf(dot(unit(face_way(a, f[0])), unit(face_way(a, f[1]))), -1.f, 1.f)));
+        if (turn >= least_ && turn < most_) long_ += (double)len(d);
+    }
+    return long_;
+}
+/// How high over a mesh a place is, straight down; FLT_MAX: over nothing.
+static float over(const Mesh *a, V3 p) {
+    float o = FLT_MAX;
+    for (size_t f = 0; f < faces_of(a); f++) for (uint32_t c = a->from.p[f] + 2; c < a->from.p[f + 1]; c++) {
+        V3 q[3] = {a->at.p[a->corners.p[a->from.p[f]]], a->at.p[a->corners.p[c - 1]], a->at.p[a->corners.p[c]]}; float w[3], all = 0.f;
+        for (int k = 0; k < 3; k++) { V3 x = sub(q[(k + 1) % 3], p), y = sub(q[(k + 2) % 3], p); w[k] = X(x) * Y(y) - Y(x) * X(y); all += w[k]; }
+        if (fabsf(all) < 1e-12f || w[0] / all < 0.f || w[1] / all < 0.f || w[2] / all < 0.f) continue;
+        float z = (w[0] * Z(q[0]) + w[1] * Z(q[1]) + w[2] * Z(q[2])) / all;
+        if (z <= Z(p) + 1e-3f) o = leastf(o, Z(p) - z);
+    }
+    return o;
+}
+static void guns(void) {
+    Mem m; mem_open(&m); CallStore said; Ids of; double long_;
+    // Its rings hold a scope by the bare tube: no drum, bell or eyepiece in them.
+    const char *call = "forge.gun(\"rifle\", fit=[\"scope\"])"; RForgedThing t = made(&m, &said, call); Mesh a = stuff(&m, &t, "Gear"); Solids1 all = pieces(&m, &a, &of);
+    size_t tube = 0; double wide = 0.; int rings = 0;
+    for (size_t i = 0; i < all.n; i++) if (Y(all.p[i].box.hi) - Y(all.p[i].box.lo) > Y(all.p[tube].box.hi) - Y(all.p[tube].box.lo)) tube = i;
+    V3 mid = mul(add(all.p[tube].box.lo, all.p[tube].box.hi), 0.5f); float bare_ = FLT_MAX;
+    #define FAR(p) hypotf(X(p) - X(mid), Z(p) - Z(mid))
+    #define INSIDE(q, box) (Y(q) > Y((box).lo) - 1e-3f && Y(q) < Y((box).hi) + 1e-3f)
+    // Along its length: what stands on the tube between two rings of points counts by its faces.
+    for (size_t f = 0; f < faces_of(&a); f++) if (of.p[a.corners.p[a.from.p[f]]] == all.p[tube].top) for (uint32_t c = a.from.p[f]; c < a.from.p[f + 1]; c++) { V3 p = a.at.p[a.corners.p[c]]; if (fabsf(Y(p) - Y(mid)) < 0.07f) bare_ = leastf(bare_, FAR(p)); }
+    for (size_t i = 0; i < all.n; i++) {
+        Box3 k = all.p[i].box;
+        if (i == tube || !(X(k.lo) < X(mid) - bare_ && X(k.hi) > X(mid) + bare_ && Z(k.lo) < Z(all.p[tube].box.lo))) continue;
+        rings++;
+        for (size_t p = 0; p < a.at.n; p++) if (of.p[p] == all.p[tube].top && INSIDE(a.at.p[p], k)) wide = most(wide, (double)(FAR(a.at.p[p]) / bare_));
+    }
+    wants(rings == 2 && wide < 1.05, "times the bare tube, the thickest a ring of the scope is round", call, wide);
+    #undef FAR
+    #undef INSIDE
+    // What is looked through, or at against the light, a hand from the eye.
+    call = "forge.gun(\"rifle\", fit=[\"reddot\"], detail=\"game\")"; t = made(&m, &said, call); a = stuff(&m, &t, "Glass"); long_ = turning(&m, &a, 1, 11.f, 89.f);
+    wants(long_ < 0.015, "metres of edge at corners of the lens", call, long_);
+    // Guards, whose edges lie across the gun: in steps of twelve degrees they are corners.
+    static const struct { const char *call, *mat; double most_; } G[] = {{"forge.gun(\"pistol\")", "Polymer", 0.15}, {"forge.gun(\"revolver\")", "Steel", 0.10}, {"forge.gun(\"shotgun\")", "Bright", 0.30}};
+    for (size_t i = 0; i < COUNT(G); i++) { t = made(&m, &said, G[i].call); a = stuff(&m, &t, G[i].mat); long_ = turning(&m, &a, 0, 10.5f, 13.f); wants(long_ < G[i].most_, "metres of corners of twelve degrees across it", G[i].call, long_); }
+    // The lever lies on what it locks.
+    call = "forge.gun(\"shotgun\")"; t = made(&m, &said, call); Mesh body = stuff(&m, &t, "Bright"); RGun lever = *t.gun; lever.only = (RTextOpt){true, T("lever")}; t.gun = &lever; a = stuff(&m, &t, "Steel");
+    float gap = 0.f, low = FLT_MAX;
+    for (size_t i = 0; i < a.at.n; i++) if (Z(a.at.p[i]) < low) { low = Z(a.at.p[i]); gap = over(&body, a.at.p[i]); }
+    wants(gap < 0.0015f, "metres between the lowest of its lever and the body", call, (double)gap);
+    mem_close(&m);
+}
+/// Something round drawn by five places is round: no corner of more than so many degrees along it.
+static void knob(void) {
+    Mem own; mem_open(&own); Mem *m = &own; V2s prof = LINE2(7, i, v2(0.02f * sinf(FPI * (float)i / 6.f), -0.02f * cosf(FPI * (float)i / 6.f))); ArmBody *b = arm_body(m); float worst = 0.f;
+    arm_turned(b, v3(0.f, 0.f, 0.f), AXIS_Z, AXIS_X, prof, 24, 0.f, SOFT(1));
+    Mesh a = arm_skin(b, 1); V2s l = {0};
+    for (size_t i = 0; i < a.at.n; i++) { V3 p = a.at.p[i]; V2 q = v2(hypotf(X(p), Y(p)), Z(p)); size_t at = 0; while (at < l.n && Y(l.p[at]) < Y(q) - 1e-6f) at++; if (at < l.n && fabsf(Y(l.p[at]) - Y(q)) < 1e-5f) continue; PUSH(m, l, q); for (size_t k = l.n - 1; k > at; k--) l.p[k] = l.p[k - 1]; l.p[at] = q; }
+    for (size_t i = 1; i + 1 < l.n; i++) { V2 x = v2(X(l.p[i]) - X(l.p[i - 1]), Y(l.p[i]) - Y(l.p[i - 1])), y = v2(X(l.p[i + 1]) - X(l.p[i]), Y(l.p[i + 1]) - Y(l.p[i])); worst = mostf(worst, deg(fabsf(atan2f(X(x) * Y(y) - Y(x) * X(y), X(x) * X(y) + Y(x) * Y(y))))); }
+    wants(worst < 18.f, "degrees at the worst corner of a knob drawn by seven places", "arm_turned", (double)worst);
+    mem_close(m);
+}
+/// What a stuff of it is painted with.
+static RLayers coats(Mem *m, CallStore *said, const char *call, const char *mat) {
+    RForgedThing t = made(m, said, call); RLayers l = {0}; ForgePaints p = {.wear = .5, .dirt = .4, .age = .3, .seed = 4, .color = {true, d3(.35, .02, .02)}, .second = {true, d3(.6, .5, .3)}, .field = T("quarterly")};
+    if (t.is == FORGED_THING_GUN) { RTextMats all = forge_gun_paint(m, t.gun); for (size_t i = 0; i < all.n; i++) if (recipe_is(all.p[i].a, mat)) l = all.p[i].b.layers; }
+    else if (!forge_arm_paint(m, t.arm, mat, &p, &l)) l.n = 0;
+    if (!l.n) give_up(call);
+    return l;
+}
+/// The numbers in the words of a coat after `word`, three by three; how many threes.
+static size_t threes(Text x, const char *word, D3 *out, size_t most_) {
+    size_t n = 0, w = strlen(word);
+    for (size_t i = 0; i + w < x.n; i++) if (!memcmp(x.p + i, word, w)) {
+        // As far as this value goes: to where its brackets close.
+        int deep = 0;
+        for (size_t k = i + w; k < x.n; k++) {
+            if (x.p[k] == '(' || x.p[k] == '{') deep++;
+            if ((x.p[k] == ')' || x.p[k] == '}') && --deep <= 0) break;
+            D3 v; if (x.p[k] == '[' && n < most_ && sscanf(x.p + k, "[%lf, %lf, %lf]", &v.c[0], &v.c[1], &v.c[2]) == 3 && v.c[0] != 1.) out[n++] = v;
+        }
+        break;
+    }
+    return n;
+}
+/// How much of a coat there is where it is whole, the last number of its mask; and how far from the middle of a wave it begins.
+static double part_of(Text x) { double o = 1.; bool in = false; for (size_t i = 0; i + 8 < x.n; i++) { in |= !memcmp(x.p + i, "mask: ", 6); if (!memcmp(x.p + i, "fill: ", 6)) in = false; if (in && !memcmp(x.p + i, "Num(", 4)) o = strtod(x.p + i + 4, NULL); } return o; }
+static double from_of(Text x) { double o = 0.; bool in = false; for (size_t i = 0; i + 8 < x.n; i++) { in |= !memcmp(x.p + i, "period: ", 8); if (in && o <= 0. && !memcmp(x.p + i, ", a: ", 5)) o = strtod(x.p + i + 5, NULL); } return o; }
+#define EACH_COAT(call, mat, l, seen, n, ...) do { Mem m; mem_open(&m); CallStore said; RLayers all_ = coats(&m, &said, call, mat); \
+    for (size_t i_ = 0; i_ < all_.n; i_++) { RLayers one_ = {0}; const RLayer *l = &all_.p[i_]; (void)l; PUSH(&m, one_, all_.p[i_]); D3 seen[12]; Text text = recipe_debug(&m, recipe_way_RLayers(), &one_); size_t n = threes(text, "color: Some", seen, 12); (void)n; (void)text; __VA_ARGS__; } mem_close(&m); } while (0)
+static bool no_metal(const RLayer *l) { return l->metal && l->metal->is == FIELD_NUM && l->metal->num <= 0.; }
+static void painted(void) {
+    double green = 0., dust = 0., pale = 0., first = -1., hide = 0., stripe = 0.;
+    // A round lies in its chamber, in shelter, and does not go green there.
+    EACH_COAT("forge.gun(\"revolver\")", "Brass", l, c, n, for (size_t i = 0; i < n; i++) green = most(green, c[i].c[1] / c[i].c[0]));
+    wants(green < 1., "times as green as red, its greenest coat", "forge.gun(\"revolver\"), Brass", green);
+    // Grime on dark steel takes light away: a coat of its own that is no metal shines brighter than the steel.
+    EACH_COAT("forge.gun(\"pistol\")", "Steel", l, c, n, if (!l->multiply && no_metal(l)) dust += 1.);
+    wants(dust == 0., "coats of dust on dark steel", "forge.gun(\"pistol\"), Steel", dust);
+    EACH_COAT("forge.gun(\"rifle\")", "Polymer", l, c, n, if (no_metal(l)) for (size_t i = 0; i < n; i++) pale = most(pale, c[i].c[0]));
+    wants(pale < 0.08, "how bright the dust in its grooves is", "forge.gun(\"rifle\"), Polymer", pale);
+    // Dark steel is a skin on bright steel: a stain on steel that is dark itself is paler than it.
+    EACH_COAT("forge.axe(\"bearded\", dress=\"plain\")", "Blade", l, c, n, if (first < 0. && n) first = c[0].c[0]);
+    // A round grip is an edge all over to what finds edges: worn as a bag is, half of it was bare hide.
+    EACH_COAT("forge.sword(\"arming\")", "Grip", l, c, n, if (!l->multiply) for (size_t i = 0; i < n; i++) if (c[i].c[0] > 0.35) hide = most(hide, part_of(text)));
+    wants(hide < 0.3, "how much of bare hide shows where it does", "forge.sword(\"arming\"), Grip", hide);
+    // A joint under paint is a hair wide, not a stripe of three centimetres laid over chips and all.
+    EACH_COAT("forge.shield(\"heater\")", "Face", l, c, n, if (l->multiply && l->height) stripe = most(stripe, from_of(text)));
+    wants(stripe < 0.004, "metres from a joint its dark begins", "forge.shield(\"heater\"), Face", stripe);
+    wants(first > 0.3, "how bright the steel under its skin is", "forge.axe(\"bearded\"), Blade", first);
+}
+/// Helmets: no skin of the head comes through the steel; no plate is folded over itself; and few faces round a hole look the way the metal does.
+static void helmets(void) {
+    Mem m; mem_open(&m); V3s pts = {0}; Skull s;
+    // A head with a high square brow, as many have.
+    for (int i = 0; i < 60; i++) for (int j = 0; j < 60; j++) {
+        float e = FPI * ((float)i + .5f) / 60.f, a = FTAU * (float)j / 60.f, r = powf(sinf(e), .62f);
+        PUSH(&m, pts, v3(sinf(a) * r * .076f, -cosf(a) * r * .098f, 1.62f + signum(cosf(e)) * powf(fabsf(cosf(e)), .8f) * .118f));
+    }
+    const char *why = helm_skull(&m, pts, v3(0.f, .02f, 1.5f), &s);
+    if (why) give_up(why);
+    for (size_t k = 0; k < COUNT(HELM_KINDS); k++) {
+        const char *plates[4]; size_t n = helm_plates(HELM_KINDS[k], plates); float low = FLT_MAX, off = 0.f; size_t folds = 0;
+        for (size_t p = 0; p < n; p++) {
+            HelmAsk a = {.kind = HELM_KINDS[k], .plate = plates[p], .thick = .0016f, .roll = .002f, .border = .008f, .step = .001f, .fine = .008f, .trim = 1, .few = true}; HelmMade o = {0};
+            if ((why = helm_make(&m, &a, &s, 2, &o))) give_up(why);
+            size_t ways[2] = {0};
+            for (size_t f = 0; f < o.outer.n; f++) { const V3 *q = o.outer.p[f].p; V3 w = cross(sub(q[1], q[0]), sub(q[2], q[0])); if (len(w) > 1e-9f) ways[dot(w, sub(q[0], s.at)) < 0.f]++; }
+            folds += least_of(ways[0], ways[1]);
+            // From the middle of the head out through each place of the skin above the brow: how far on the steel is.
+            if (!*plates[p]) for (size_t i = 0; i < pts.n; i++) {
+                V3 d = sub(pts.p[i], s.at); float r = len(d); if (Z(d) < r * .3f) continue;
+                d = mul(d, 1.f / r);
+                for (size_t f = 0; f < o.outer.n; f++) {
+                    const V3 *q = o.outer.p[f].p; V3 e1 = sub(q[1], q[0]), e2 = sub(q[2], q[0]), h = cross(d, e2), at = sub(s.at, q[0]); float det = dot(e1, h);
+                    if (fabsf(det) < 1e-12f) continue;
+                    float u = dot(at, h) / det; V3 x = cross(at, e1); float v = dot(d, x) / det, t = dot(e2, x) / det;
+                    if (u >= 0.f && v >= 0.f && u + v <= 1.f && t > 0.f) low = leastf(low, t - r);
+                }
+            }
+            // Of the light make: a point by a hole, against the nearest face of the whole one.
+            Layer *way = mesh_layer(&o.light, "normal"); Layer *worn = mesh_layer(&o.light, "worn"); double far_ = 0.; size_t many = 0;
+            if (strcmp(plates[p], "front") && strcmp(plates[p], "visor")) continue;
+            for (size_t f = 0; way && way->by == BY_POINT && worn && f < faces_of(&o.light); f++) if (!worn->data.u32.p[f]) for (uint32_t c = o.light.from.p[f]; c < o.light.from.p[f + 1]; c++) {
+                V3 at = o.light.at.p[o.light.corners.p[c]], on = {{0.f, 0.f, 0.f}}; float round = fabsf(X(at) - X(s.at));
+                if (round < .012f || round > .06f || Z(at) > Z(s.at) - .01f || Z(at) < Z(s.at) - .06f) continue;
+                for (size_t g = 0; g < o.outer.n; g++) { const V3 *q = o.outer.p[g].p; V3 mid = mul(add(add(q[0], q[1]), q[2]), 1.f / 3.f); float d = len(sub(mid, at)); if (d < .006f) on = add(on, cross(sub(q[1], q[0]), sub(q[2], q[0]))); }
+                if (len(on) < 1e-12f) continue;
+                float is = deg(acosf(withinf(dot(unit(on), way->data.v3.p[o.light.corners.p[c]]), -1.f, 1.f)));
+                if (is < 45.f) { far_ += (double)is; many++; }                  // past that it is a wall of the hole
+            }
+            if (many) off = mostf(off, (float)(far_ / (double)many));
+        }
+        wants(low > .0025f, "metres from its steel to the skin of the brow", HELM_KINDS[k], (double)low);
+        // The others curve in under the jaw by themselves.
+        if (!strcmp(HELM_KINDS[k], "barbute")) wants(!folds, "faces folded under", HELM_KINDS[k], (double)folds);
+        wants(off < 5.f, "degrees a point round its holes looks away from the metal, on the whole", HELM_KINDS[k], (double)off);
+    }
+    mem_close(&m);
+}
+static void close_(void) {
+    static const char *const BOWS[] = {"longbow", "flatbow", "recurve", "horse"};
+    for (size_t i = 0; i < COUNT(BOWS); i++) loosed(BOWS[i]);
+    painted(); guns(); knob(); helmets();
+    edges("forge.halberd(\"halberd\")", "Blade"); edges("forge.hammer(\"war\")", "Steel"); edges("forge.axe(\"battle\")", "Blade");
+}
+
 /// A thing's words with some of them changed: a number for another, a word for another, a piece gone.
 static void spoil(Tally *t, const Lines *l) {
     // Larger by a half at most: the calls hold sizes within limits, and past those both languages fill the memory.
@@ -267,6 +521,7 @@ int main(int n, char **a) {
     Tally t = {.bits = 14695981039346656037u};
     if (n < 2) return 1;
     if (!strcmp(a[1], "kinds")) kinds(&t);
+    else if (!strcmp(a[1], "close")) { close_(); printf("%zu faults\n", faults); return faults > 0; }
     else if (!strcmp(a[1], "worn") && n > 2) for (uint32_t i = 0; i < (uint32_t)atoi(a[2]); i++) worn(&t, i);
     else if (!strcmp(a[1], "speed") && n > 3) {
         ForgeNeeds by = {(unsigned)atoi(a[3]), NULL, letters}; struct timespec from, to; double best = 1e9;

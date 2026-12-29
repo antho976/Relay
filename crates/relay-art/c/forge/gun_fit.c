@@ -92,7 +92,7 @@ static void bench_reddot(Bench *b, const char *bone, D2 x, double z, bool small)
     double wall = (small ? 1.7 : 2.3);
     #define arch(o_, r_) QS(Q(-w + (o_), z + base - 3. + ((o_) > 0. ? 4.4 : 0.), ((o_) > 0. ? 2. : 0.)), Q(w - (o_), z + base - 3. + ((o_) > 0. ? 4.4 : 0.), ((o_) > 0. ? 2. : 0.)), Q(w - (o_), top - (o_), (r_)), Q(-w + (o_), top - (o_), (r_)))
     // It is looked through, a hand from the eye: rounder than the rest.
-    Bench near = *b; near.fine.turn = least(b->fine.turn, b->fine.loft == 24 ? 9. : 28.);
+    Bench near = *b; if (b->fine.loft == 24) { near.fine.turn = 9.; near.fine.off = 0.03; }
     Shape hood = bench_drawn(&near, arch(0., w * 0.62), HOLES(arch(wall, w * 0.62 - wall)), P(a, e), (small ? 0.5 : 0.8));
     Shape behind = bench_mill(b, QS(Q(a - 2., z + base + h * 0.30, 0.), Q(a + 5., top + 2., 0.), Q(a - 2., top + 2., 0.)), NONE, P(-60., 60.), 0.);
     // Its nose leans back a little to the top in one plane.
