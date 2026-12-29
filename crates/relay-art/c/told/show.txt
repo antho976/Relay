@@ -1,17 +1,17 @@
 art_show puts a model in the Viewport tab of the person's window: they turn it, play its clips, isolate and point at
-parts, hold it against a reference or against what it was, and answer from there ("this part, line 14"). It returns no
-picture to you: art_view, art_film and art_render do. Call it when there is something to see and at each real step.
-After it, art_build, art_export and art_convert put the newest version there by themselves; do not call it again for that.
-  path       a recipe, a .glb or an .fbx     of   an asset, figure or tile of the recipe, or a list of them
-             left out: the scene as the recipe places it, or everything it makes side by side
-  title, note   what it is, and one line on what to look at or what changed
-  clip, time    the clip that plays; with time it stands still there
-  overlay    lit (default), clay, wire, normals, checker, parts, colour, rough, metal or bones: they can change it
-  turn, tilt, zoom, at   the camera, as art_view takes them; left out, all of it from three-quarter front
-  pins       up to 24 of {"on": a part, or a bone for what it carries, "text": ...} or {"at": [x, y, z], "text": ...}: they stay on it as it moves
+parts, hold it against a reference or what it was, and answer from there ("this part, line 14"). No picture comes back to
+you: art_view, art_film and art_render do that. For each real step; art_build, art_export and art_convert then put the newest
+version there by themselves.
+  path  a recipe, a .glb or an .fbx  of  an asset, figure or tile of the recipe, or a list of them
+    left out: the scene as the recipe places it, or everything it makes side by side
+  title, note  what it is (80 letters), and what to look at or what changed (280)
+  clip, time  the clip that plays; with time (s) it stands still there
+  overlay  lit (default) clay wire normals checker parts colour rough metal bones: they can change it
+  turn, tilt (degrees), zoom (.1 to 200), at  the camera, as in art_view; left out: all of it from three-quarter front
+  pins  up to 24 of {"on": a part, or a bone for what it carries, "text": 120 letters} or {"at": [x, y, z], "text": ..}: they stay on it as it moves
   reference  a PNG, JPEG or WebP in the worktree, shown beside it or laid over it
-  before     true opens it held against the version before, with a slider; a .glb or another recipe is held against instead
+  before  true: held against the version before, with a slider; or against a .glb or another recipe
 {"path": "art/saint.star", "of": "Saint", "clip": "Walk", "note": "Pauldrons sit 1 cm lower", "reference": "art/ref/saint.png",
  "pins": [{"on": "hand_r", "text": "Grip closed on the hilt"}], "before": true}
-The last eight stay there as steps. A part is named for its material and shape ("Oak box", its line beside it), a
-figure's for its material; a name that is not there answers with the ones that are.
+The last eight stay there as steps. A part is named for its material and shape ("Oak box"), a figure's for its material; a
+name that is not there answers with those that are.
