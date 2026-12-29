@@ -81,6 +81,9 @@ static const char guns_[] = {
 static const char robots_[] = {
 #embed "robots.txt"
 };
+static const char serpents_[] = {
+#embed "serpents.txt"
+};
 static const char rooms_[] = {
 #embed "rooms.txt"
 };
@@ -164,6 +167,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"forge", {forge_, sizeof forge_}}, {"swords", {forge_, sizeof forge_}}, {"sword", {forge_, sizeof forge_}}, {"scabbard", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
     {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
     {"robots", {robots_, sizeof robots_}}, {"robot", {robots_, sizeof robots_}}, {"drone", {robots_, sizeof robots_}}, {"mech", {robots_, sizeof robots_}},
+    {"serpents", {serpents_, sizeof serpents_}}, {"serpent", {serpents_, sizeof serpents_}}, {"snake", {serpents_, sizeof serpents_}}, {"snakes", {serpents_, sizeof serpents_}}, {"worm", {serpents_, sizeof serpents_}}, {"tentacle", {serpents_, sizeof serpents_}}, {"tentacles", {serpents_, sizeof serpents_}}, {"slime", {serpents_, sizeof serpents_}}, {"kraken", {serpents_, sizeof serpents_}}, {"tail", {serpents_, sizeof serpents_}},
     {"rooms", {rooms_, sizeof rooms_}}, {"room", {rooms_, sizeof rooms_}}, {"furniture", {rooms_, sizeof rooms_}}, {"chair", {rooms_, sizeof rooms_}}, {"table", {rooms_, sizeof rooms_}}, {"interior", {rooms_, sizeof rooms_}},
     {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},
     {"layout", {layout_, sizeof layout_}},
