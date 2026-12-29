@@ -13,7 +13,7 @@ enum { ICONS = 1 << DECK_ICONS, FACES = 1 << DECK_PORTRAITS, CARDS = 1 << DECK_C
 /// Which kinds a word goes with.
 static const struct { const char *name; int of; } WORDS_OF[] = {
     {"kind", ALL}, {"gap", ALL & ~MAPS}, {"apart", ALL & ~MAPS}, {"engine", ALL}, {"frame", ICONS | FACES | CARDS}, {"outline", ALL & ~CARDS & ~MAPS}, {"pixel", ALL & ~CARDS}, {"scale", ICONS},
-    {"clips", MOVES}, {"fps", MOVES}, {"mirror", MOVES}, {"ways", MOVES | TILES}, {"metre", MOVES | MAPS}, {"grid", TILES}, {"cell", TILES}, {"blend", TILES}, {"style", MAPS}, {"cut", MAPS}};
+    {"clips", MOVES}, {"layers", 1 << DECK_DOLL}, {"fps", MOVES}, {"mirror", MOVES}, {"ways", MOVES | TILES}, {"metre", MOVES | MAPS}, {"grid", TILES}, {"cell", TILES}, {"blend", TILES}, {"style", MAPS}, {"cut", MAPS}};
 
 static bool one_of(Star *s, const char *what, Text said, const char *const *there, size_t n, uint8_t *out) {
     for (size_t i = 0; i < n; i++) if (strlen(there[i]) == said.n && !memcmp(there[i], said.p, said.n)) { *out = (uint8_t)i; return true; }
@@ -109,6 +109,18 @@ static void clips(Star *s, const Json *v, DeckNames *out) {
         PUSH(s->mem, *out, opts_zero(s, (Text){c->text, c->n}));
     }
 }
+/// Read here so that it is told before anything is made; which there are only the figure knows.
+static const Json *layers(Star *s, const Json *v) {
+    if (!v || star_failed(s) || v->kind == JSON_NULL) return NULL;
+    bool good = (v->kind == JSON_LIST || v->kind == JSON_OBJECT) && v->n;
+    for (size_t i = 0; good && i < v->n; i++) {
+        const Json *c = v->kind == JSON_LIST ? &v->list[i] : &v->pairs[i].is;
+        good = c->kind == JSON_TEXT || (v->kind == JSON_OBJECT && c->kind == JSON_LIST && c->n);
+        for (size_t k = 0; good && c->kind == JSON_LIST && k < c->n; k++) good = c->list[k].kind == JSON_TEXT;
+    }
+    if (!good) star_fail(s, "set `layers` is what the figure has on, by its material: [\"Boots\", \"Coat\"], or {\"Outfit\": [\"Shirt\", \"Trousers\"]}, not %t", opts_json(s, v));
+    return v;
+}
 static void blended(Star *s, const Json *v, DeckAsk *a) {
     if (!v || star_failed(s) || v->kind == JSON_FALSE) return;
     a->blend = true;
@@ -183,6 +195,7 @@ bool deck_read(Star *s, const Json *v, DeckAsk *out, Json *rest) {
     if (opts_text(&o, "scale", &t)) one_of(s, "set `scale`", t, SCALES, COUNT(SCALES), &which);
     a.same = which == 1;
     clips(s, opts_get(&o, "clips"), &a.clips);
+    a.layers = layers(s, opts_get(&o, "layers"));
     round_ways(s, opts_get(&o, "ways"), &a.ways);
     a.fps = opts_part(&o, "fps", a.fps, 1.f, 60.f);
     a.mirror = opts_flag(&o, "mirror", false);

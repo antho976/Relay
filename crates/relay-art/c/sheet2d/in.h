@@ -20,7 +20,9 @@ typedef struct {
     Doc *no;                             // why there is none
 } DeckJob;
 /// A thing of `of`: as c/ask takes it, and what it is called here.
-typedef struct { const Json *is; const DeckOne *own; const char *name; bool figure; } DeckThing;
+/// `part`: of a doll, what of its figure this is: the body with nothing on, with all of it, or with one layer, which then lies on that body.
+typedef enum { DOLL_NOT, DOLL_BODY, DOLL_ALL, DOLL_LAYER } DollPart;
+typedef struct { const Json *is; const DeckOne *own; const char *name; bool figure; DollPart part; } DeckThing;
 LIST(DeckThing, DeckThings);
 
 bool set_failed(DeckJob *j, const char *why);
@@ -31,6 +33,19 @@ bool set_said(const DeckJob *j, const char *k);
 /// The ask of one picture: what was said for all, and this thing (NULL: none).
 Doc *set_ask(DeckJob *j, Mem *m, const DeckThing *of);
 Doc *set_thing(Mem *m, const DeckThing *of);                              // as an object, to be added to
+const Json *set_written(Mem *m, const Doc *d);
+/// doll.c: of each figure its body, all of it and each of its layers, in this order; empty: it failed.
+DeckThings set_worn(DeckJob *j, const DeckThings *figures);
+/// Of a layer's every pixel: 0 it is not there, 1 it is, 2 it is what is seen there of all that is worn.
+LIST(uint8_t, DollSeen);
+LIST(DollSeen, DollSeens);
+/// Which layer lies on which, by what is seen where two of them are: `over`: n times n, how often the one is seen and not the other.
+typedef struct { DeckNames names; Floats over; size_t seen; } DollOrder;
+DollOrder doll_order(Mem *m, const DeckThings *all);
+/// `from`: the first of those of this figure.
+void doll_counts(DollOrder *o, const DollSeens *on, size_t from);
+/// Puts the clips told in the order they lie in, from the body up, and tells it.
+void doll_ordered(DeckJob *j, const DollOrder *o);
 void set_num(Mem *m, Doc *d, const char *k, double x);
 void set_nums(Mem *m, Doc *d, const char *k, const float *x, size_t n);
 /// Light from the left above, the same from wherever a tile or a sprite is looked at, so that they go together.

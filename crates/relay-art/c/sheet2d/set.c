@@ -32,7 +32,7 @@ DeckThings set_things(DeckJob *j) {
     for (size_t i = 0; i < (many ? of->n : of->kind == JSON_NULL ? 0 : 1); i++) {
         const Json *is = many ? &of->list[i] : of, *figure = json_get(is, "figure");
         const char *called = is->kind == JSON_TEXT ? word(j->m, is) : figure->kind == JSON_TEXT ? word(j->m, figure) : word(j->m, json_get(is, "of"));
-        DeckThing t = {is, &AT(j->a->ones, i), NULL, called && !strncmp(called, "SK_", 3)};
+        DeckThing t = {is, &AT(j->a->ones, i), NULL, called && !strncmp(called, "SK_", 3), DOLL_NOT};
         t.name = t.own->name ? t.own->name : plain(j->m, called ? called : "picture");
         // Two of one name are told apart: their clips, their looks.
         size_t twice = 1;
@@ -99,7 +99,7 @@ void set_flat(Mem *m, Doc *ask, float turn, float tilt, const size_t size[2], co
 }
 
 // ---- asked
-static const Json *written(Mem *m, const Doc *d) {
+const Json *set_written(Mem *m, const Doc *d) {
     Bytes b = folder_text(m, d);
     JsonWrong w;
     Json *j = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *j);
@@ -110,7 +110,7 @@ static const Json *written(Mem *m, const Doc *d) {
 static bool answered(DeckJob *j, Mem *m, const Json *v, const char *of) {
     const Json *e = json_get(v, "error"), *why = json_get(e, "message");
     if (e->kind != JSON_OBJECT) return true;
-    j->no = stuff_doc_copy(j->m, stuff_doc(j->m, written(j->m, stuff_doc(m, v))));
+    j->no = stuff_doc_copy(j->m, stuff_doc(j->m, set_written(j->m, stuff_doc(m, v))));
     if (of && json_get(e, "at")->kind == JSON_NULL && why->kind == JSON_TEXT) j->no = folder_fail(j->m, ask_say(j->m, "%s: %.*s", of, (int)why->n, why->text));
     return false;
 }
@@ -134,7 +134,7 @@ bool set_seen(DeckJob *j, Mem *m, Doc *ask, DeckSeen *out) {
     Doc *d = stuff_doc_copy(&own, ask);
     stuff_doc_set(&own, d, "fresh", stuff_doc_true(&own, true));
     stuff_doc_set(&own, d, "name", stuff_doc_text(&own, ask_say(&own, "%s.measure", j->name)));
-    const Json *v = written(&own, ask_render(&own, &t, written(&own, d)));
+    const Json *v = set_written(&own, ask_render(&own, &t, set_written(&own, d)));
     const bool good = out->moments > 0;
     if (!good) answered(j, &own, v, NULL);
     mem_close(&own);
@@ -147,12 +147,13 @@ static bool read_print(Mem *m, const Bytes *b, bool number, Print *out, const ch
     if (!png_read(m, b->p, b->n, false, &p, &w)) { *why = ask_say(m, "%s", w.why); return false; }
     const size_t many = png_channels(p.kind), step = p.bits / 8u;
     *out = print_empty(m, p.wide, p.high);
-    if ((p.kind != PNG_RGB && p.kind != PNG_RGBA) || !step) { *why = "a picture of another kind than was asked for"; return false; }
+    if (many < 2 || !step) { *why = "a picture of another kind than was asked for"; return false; }
     for (size_t y = 0; y < p.high; y++) for (size_t x = 0; x < p.wide; x++) {
         const uint8_t *q = SPAN(p.px, y * p.row + x * many * step, many * step);
         RenderPixel *o = &AT(out->px, y * p.wide + x);
         float c[4] = {0.f, 0.f, 0.f, 1.f};
-        for (size_t k = 0; k < many; k++) c[k] = step == 2 ? (float)(q[k * 2] << 8 | q[k * 2 + 1]) / 65535.f : (float)q[k] / 255.f;
+        // A depth is one number and how much of it is there.
+        for (size_t k = 0; k < many; k++) c[many == 2 && k ? 3 : k] = step == 2 ? (float)(q[k * 2] << 8 | q[k * 2 + 1]) / 65535.f : (float)q[k] / 255.f;
         for (int k = 0; k < 3; k++) o->c[k] = (number ? c[k] : material_to_linear(c[k])) * c[3];
         o->c[3] = c[3];
     }
@@ -174,7 +175,7 @@ bool set_drawn(DeckJob *j, Mem *m, Doc *ask, size_t by, const char *called, cons
     if (!set_said(j, "seconds")) set_num(m, ask, "seconds", 900.);
     // Each of its pixels is the mean of `by` times `by` that were drawn, and so is their noise.
     if (by > 1 && !set_said(j, "noise") && !set_said(j, "samples") && !set_said(j, "draft")) set_num(m, ask, "noise", by > 3 ? .14 : .07);
-    const Json *v = out->answer = written(m, ask_render(m, j->t, written(m, ask)));
+    const Json *v = out->answer = set_written(m, ask_render(m, j->t, set_written(m, ask)));
     if (!answered(j, m, v, shown) || !read_at(j, m, json_get(v, "path"), false, &out->pic)) return false;
     if (j->relief) {
         double span[2] = {0., 0.};
@@ -492,7 +493,7 @@ Doc *deck_made(Mem *m, const AskTool *t, const char *rel, const char *name, cons
     Star *s = star_open(m, NULL);
     DeckAsk a;
     Json rest;
-    if (!deck_read(s, written(m, said), &a, &rest)) { const Text no = star_wrong(s)->why; return folder_fail(m, ask_say(m, "%.*s", (int)no.n, no.p)); }
+    if (!deck_read(s, set_written(m, said), &a, &rest)) { const Text no = star_wrong(s)->why; return folder_fail(m, ask_say(m, "%.*s", (int)no.n, no.p)); }
     DeckJob j = {.m = m, .t = t, .rel = rel, .said = &rest, .a = &a, .fresh = fresh};
     const Json *size = json_get(&rest, "size");
     double x, y;

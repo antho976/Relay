@@ -70,9 +70,18 @@ static NamedMats mats(Star *s, const Json *v, Text what) {
     return out;
 }
 
+static Without without(Star *s, const Json *v, Text what) {
+    Without out = {.is = v && v->kind != JSON_NULL};
+    for (size_t i = 0; out.is && i < (v->kind == JSON_LIST ? v->n : 1); i++) {
+        const Json *c = v->kind == JSON_LIST ? &v->list[i] : v;
+        if (c->kind != JSON_TEXT) { star_fail(s, "%t `without` is a list of what a figure has on, as [\"Coat\", \"Boots\"], not %t", what, shown(s, v)); break; }
+        PUSH(s->mem, out.names, opts_zero(s, (Text){c->text, c->n}));
+    }
+    return out;
+}
 ThingAsk ask_plain(const char *of) { return (ThingAsk){.of = of, .scale = 1.f, .seen = true, .scene = true}; }
 static ThingAsk thing(Star *s, const Json *v, size_t i) {
-    static const char *const NAMES[] = {"of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "cards", "figure", "speed", "spin", "rest", "scene"};
+    static const char *const NAMES[] = {"of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "cards", "figure", "speed", "spin", "rest", "scene", "without"};
     if (v->kind == JSON_TEXT) return ask_plain(opts_zero(s, (Text){v->text, v->n}));
     ThingAsk t = ask_plain(NULL);
     Text what = opts_say(s, "of[%zu]", i);
@@ -91,6 +100,7 @@ static ThingAsk thing(Star *s, const Json *v, size_t i) {
     t.scene = opts_flag(&o, "scene", true);
     t.cards = flag(&o, "cards");
     t.figure = word(&o, "figure");
+    t.without = without(s, opts_get(&o, "without"), what);
     opts_v3(&o, "speed", &t.speed);
     opts_v3(&o, "spin", &t.spin);
     return t;

@@ -37,6 +37,7 @@ typedef struct {
     bool apart, godot, unreal;       // each picture a file too; the files of one engine
     bool same;                       // all at one scale
     DeckNames clips;                 // empty: all there are
+    const Json *layers;              // of a doll, what lies on it by itself: names, or {name: [names]}; NULL: all it has on
     Floats ways;                     // degrees; empty: as many as the kind has
     float fps, cell;                 // cell: a tile's side in metres
     bool mirror, blend;

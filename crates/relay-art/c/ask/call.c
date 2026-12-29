@@ -242,9 +242,14 @@ static bool covered(Reader *r, const RRecipe *of, LookMats *mats, const char **w
 
 // ---- the things
 static bool same_text(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
+static bool same_worn(const Without *a, const Without *b) {
+    bool same = a->is == b->is && a->names.n == b->names.n;
+    for (size_t i = 0; same && i < a->names.n; i++) same = !strcmp(a->names.p[i], b->names.p[i]);
+    return same;
+}
 typedef struct { ThingAsk ask; Xf put; Twins many; } Stand;                        // many: where it is, there many times
 LIST(Stand, Stands);
-typedef struct { const char *of, *figure; MaybeOn cards; const DrawModel *model, *combed; const struct Figure *made; LookMats mats; } Dressed;
+typedef struct { const char *of, *figure; MaybeOn cards; const DrawModel *model, *combed; const struct Figure *made; LookMats mats; Without without; } Dressed;
 LIST(Dressed, Dresseds);
 static DrawNames made_by(Reader *r, const RRecipe *of) {
     DrawNames all = {0};
@@ -330,6 +335,7 @@ static bool a_figure(Reader *r, const ThingAsk *t, const RRecipe *of, const char
     ShownFigure f;
     const char *why;
     if (!r->t->maker->figure) return fail(r, "not in C yet: a figure in a picture");           // a test's maker: ask_maker and service/join.c have all of it
+    if (t->without.is) of = shown_whole(m, of, name);
     if (!r->t->maker->figure(r->t->maker->of, m, r->t->root, bodies_of(r, rel), of, &ask, &made, &w)) return wrongly(r, rel, &w);
     for (size_t i = 0; i < made.unmade.n; i++) {
         bool had = false;
@@ -339,6 +345,7 @@ static bool a_figure(Reader *r, const ThingAsk *t, const RRecipe *of, const char
     if (made.draft) PUSH(m, r->told, ask_say(m, "%s is a draft: cloth that had to fall anew fell as a coarser sheet, so its folds are not the ones it will have, nothing is mended where it comes through in a pose, and its hair hangs still. Without draft it is made whole", name));
     if (r->shown && !r->small && made.maps.n && made.maps.p[0].size < made.asked)
         PUSH(m, r->told, ask_say(m, "%s is painted at %u px here, all that a picture of this size can show of its %u: a nearer or larger one, and its file, have it whole", name, made.maps.p[0].size, made.asked));
+    if (t->without.names.n && !(made.is = (struct Figure *)(uintptr_t)shown_without(m, made.is, &t->without.names, &why))) return fail(r, why);
     if (!shown_figure(m, made.is, &made.maps, name, r->t->threads, &f, &why)) return fail(r, why);
     r->folds |= made.unmade.n && f.folds;
     bodied(r, t, &f, made.draft, out, notes);
@@ -354,6 +361,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
     Look look;
     Notes unsaid = {0};
     if (folder_figure(t->of)) {
+        if (t->without.is) return fail(r, ask_say(r->m, "%s is a file: `without` leaves off what a figure of a recipe has on; of a file, mats={\"Coat\": {\"alpha\": 0}} hides a material", t->of));
         if (!bytes_of(r, t->of, &b, &why)) return fail(r, why);
         file = file ? file + 1 : t->of;
         name = ask_say(r->m, "%.*s", (int)(strlen(file) - 4), file);
@@ -370,6 +378,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         AskWrong w = {0};
         if (!run_of(r, rel, &of) || !known(r, of, name, &a)) return false;
         for (size_t i = 0; i < of->figures.n; i++) if (recipe_is(of->figures.p[i].name, name)) return a_figure(r, t, of, rel, name, want, to, notes);
+        if (t->without.is) return fail(r, ask_say(r->m, "%s is no figure: `without` leaves off what a figure of a recipe has on", t->of));
         to->model = out;
         bool again = a && a->texture && recipe_is(a->name, name);
         Mesh own = {0};
@@ -1042,11 +1051,11 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Set *set, N
         ThingAsk t = things->p[i].ask;
         Xf put = things->p[i].put;
         size_t at = 0;
-        while (at < read.n && !(!strcmp(read.p[at].of, t.of) && same_text(read.p[at].figure, t.figure) && read.p[at].cards.is == t.cards.is && (!t.cards.is || read.p[at].cards.on == t.cards.on))) at++;
+        while (at < read.n && !(!strcmp(read.p[at].of, t.of) && same_text(read.p[at].figure, t.figure) && same_worn(&read.p[at].without, &t.without) && read.p[at].cards.is == t.cards.is && (!t.cards.is || read.p[at].cards.on == t.cards.on))) at++;
         if (at == read.n) {
             const size_t n = strlen(t.of);
             const FigWant want = wanted_of(r, ask, things, &t);
-            Dressed d = {.of = t.of, .figure = t.figure, .cards = t.cards};
+            Dressed d = {.of = t.of, .figure = t.figure, .cards = t.cards, .without = t.without};
             if (!model_of(r, &t, &want, &d, notes)) return false;
             const RRecipe *of = folder_figure(t.of) ? NULL : r->recipe;
             if (n > 5 && !strcmp(t.of + n - 5, ".star") && !run_of(r, t.of, &of)) return false;

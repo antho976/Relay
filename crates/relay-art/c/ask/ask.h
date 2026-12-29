@@ -29,6 +29,7 @@ typedef struct {
 typedef struct { const char *name; MatAsk mat; } NamedMat;
 LIST(NamedMat, NamedMats);
 
+typedef struct { bool is; Notes names; } Without;
 typedef struct {
     const char *of;            // an asset or a figure of the recipe, or a file
     V3 at, rot;
@@ -41,6 +42,7 @@ typedef struct {
     const char *figure;
     V3 speed, spin;            // metres a second, and degrees a second about its own X, Y and Z
     bool scene;                // what `scene()` has round it in its clip is drawn too
+    Without without;           // what a figure wears and is left off, by its names; said, with none in it too, its skin is whole under all of it
 } ThingAsk;
 LIST(ThingAsk, ThingAsks);
 ThingAsk ask_plain(const char *of);          // it alone, as it is
