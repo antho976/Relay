@@ -1,0 +1,1 @@
+s.cracks(size=.1, deep=1e30, share=.3, grain="y", seed=2, fine=.01)

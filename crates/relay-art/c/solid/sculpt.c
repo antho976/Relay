@@ -497,7 +497,14 @@ static Why pushed(Work *w, const Makers *by, Mem *own, const Step *x) {
     }
     float far = 0.f;
     V3 at;
-    for (size_t i = 0; i < h.n; i++) far = mostf(far, fabsf(h.p[i]));
+    for (size_t i = 0; i < h.n; i++) {
+        if (!isfinite(h.p[i])) return solid_why(w->say, "the field gives something that is no number: what it is worked out from is too large");
+        far = mostf(far, fabsf(h.p[i]));
+    }
+    // Every place within that far of the skin is looked at: a box of a metre pushed out by kilometres, for a field that was meant as a share, took minutes.
+    const Box3 b = net_box(net);
+    const float size = len(sub(b.hi, b.lo));
+    if (!(far <= size * 10.f)) return solid_why(w->say, "the field pushes %.4g m, and the body is %.4g m across: it is in metres, and no more than ten times the body", (double)far, (double)size);
     if (!(far > w->cell * 2.5f && net_steep(net, h) && net_closed(net, w->threads, &at))) {
         net_push(held(w), net, normals, &round_, h, w->threads);
         return NULL;
@@ -620,6 +627,12 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
         const double MOST = 5e7, side = (double)cell * 1.9, fits = sqrt((double)area / (0.4331 * MOST)) / 1.9;
         if (!((double)area / (0.4331 * side * side) <= MOST)) return s->fine.has ? solid_why(mem, "fine=%s makes too many points for a body this large; %.4f fits", solid_real(plan, s->fine.x), fits)
             : solid_why(mem, "a body this large and this thin has too many points to be sculpted; fine=%.4f fits", fits);
+    }
+    // A crack or a pit deeper than the body many times over leaves points that are no numbers.
+    const float size = len(sub(start.hi, start.lo));
+    for (size_t i = 0; i < p.ops.n; i++) for (size_t k = 0; p.ops.p[i].is == OP_SKIN && k < p.ops.p[i].stuff.n; k++) {
+        const float deep = p.ops.p[i].stuff.p[k].deep;
+        if (!(deep <= size * 10.f)) return solid_why(mem, "deep=%.4g on a body %.4g m across: it is in metres, and no more than ten times the body", (double)deep, (double)size);
     }
     w->cell = cell;
     w->band = band + cell * 3.f;

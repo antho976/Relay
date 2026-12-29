@@ -39,6 +39,10 @@ static inline Val got(Bound *b, const char *n) { return star_in_bound(b, n); }
 static inline bool has(Bound *b, const char *n) { return given(star_in_bound(b, n)); }
 static inline double real(Bound *b, const char *n, double or) { bound_num(b->s, b, n, &or); return or; }
 static inline uint32_t count(Bound *b, const char *n, uint32_t or, uint32_t least_) { bound_count(b->s, b, n, least_, &or); return or; }
+/// How many come of a sum. One that is no number (endless less endless, nothing by nothing) is the least: C says nothing of what whole number it would be.
+static inline uint32_t call_whole(double x, double least_, double most_) { return x > least_ ? (uint32_t)(x < most_ ? x : most_) : (uint32_t)least_; }
+/// One that goes both ways, so that there are as many triangles as its square: `most_` of them are finer than is seen. 1000 for the edge of a box took 9 GB.
+static inline uint32_t count_both(Bound *b, const char *n, uint32_t or, uint32_t least_, uint32_t most_) { or = count(b, n, or, least_); return or > most_ ? most_ : or; }
 static inline bool flag(Bound *b, const char *n, bool or) { bound_bool(b->s, b, n, &or); return or; }
 static inline Text text(Bound *b, const char *n, const char *or) { Text t = recipe_words(or); bound_text(b->s, b, n, &t); return t; }
 static inline D3 three(Bound *b, const char *n, D3 or) { bound_nums(b->s, b, n, or.c, 3); return or; }

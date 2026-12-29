@@ -3,6 +3,7 @@
 //   test planted        each fault, and the sound one
 //   test again          what a second reader found
 //   test odd            files made elsewhere, one for each odd thing they say (odd.h); their pictures, colours and materials
+//   test crowd <n>      n times two triangles in one and the same place: told of soon, not after so many times so many looks
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
 //   test places <n>     n places apart, all of which are told of
 //   test broken <n>     n of the odd ones with bytes wrong
@@ -10,6 +11,7 @@
 // run: planted
 // run: again
 // run: odd
+// run: crowd 30000
 // run: spoilt 60
 // run: places 5000
 // run: broken 1200
@@ -18,6 +20,7 @@
 #include <stdlib.h>
 #include <sys/resource.h>
 #include <unistd.h>
+#include <time.h>
 #include "file/png.h"
 #include "probe/odd.h"
 #include "probe/probe.h"
@@ -593,6 +596,22 @@ static void places(uint32_t many) {
     }
     mem_close(m);
 }
+static void crowd(uint32_t n) {
+    Mem own, *m = &own;
+    mem_open(m);
+    Parts l = {0};
+    Part o = {.name = "Crowd"};
+    const uint32_t a = point(m, &o, v3(0.f, 0.f, 0.f), 0.f, 0.f), b = point(m, &o, v3(1.f, 0.f, 0.f), 1.f, 0.f), c = point(m, &o, v3(0.f, 1.f, 0.2f), 0.f, 1.f), d = point(m, &o, v3(1.f, 1.f, 0.f), 1.f, 1.f);
+    for (uint32_t i = 0; i < n; i++) { face(m, &o, a, b, c); face(m, &o, b, d, c); }
+    PUSH(m, l, o);
+    const Bytes file = written(m, &l, NULL, false, NULL);
+    const clock_t from = clock();
+    Told t = {0};
+    hold(!told(m, &file, 2, &t), "a crowd of triangles in one place is read");
+    // The tools of check.sh take ten times as long as the program; without a bound on the looks it is minutes for the program itself.
+    hold(clock() - from < 60 * CLOCKS_PER_SEC, "a crowd of triangles in one place is told of soon");
+    mem_close(m);
+}
 int main(int argc, char **argv) {
     const char *how = argc > 1 ? argv[1] : "planted";
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
@@ -602,6 +621,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(how, "broken")) broken(n);
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
     else if (!strcmp(how, "places")) places(n);
+    else if (!strcmp(how, "crowd")) crowd(n);
     else if (!strcmp(how, "race")) planted(n);
     else return 2;
     if (bad) printf("%u wrong\n", bad); else printf("all as it was put\n");

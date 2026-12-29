@@ -374,6 +374,10 @@ static void all(void) {
     static const char FAR_SKIN[] = "{\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":1}}]}],\"nodes\":[{\"mesh\":0,\"skin\":65536}],\"scenes\":[{\"nodes\":[0]}],\"skins\":[{\"joints\":[0]}],\"accessors\":[{\"count\":3,\"type\":\"VEC3\"},{\"count\":3,\"type\":\"VEC4\"}]}";
     b = only_said(&m, FAR_SKIN);
     CHECK(!glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w) && strstr(w.why, "a skin it does not have"));
+    // A grey picture of a gigabyte is four of them in red, green, blue: it is told so before it is unpacked, and not for what else is wrong with it.
+    static const uint8_t WIDE[] = {137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 125, 0, 0, 0, 128, 232, 8, 0, 0, 0, 0};
+    Png wide;
+    CHECK(!png_rgba(&m, WIDE, sizeof WIDE, &wide, &w) && strstr(w.why, "take more"));
     // A deep one is refused, a small one that says it is large too.
     Bytes deep = {0};
     for (int i = 0; i < 100000; i++) PUSH(&m, deep, '[');
@@ -411,6 +415,12 @@ static void saving(void) {
     alarm(20);
     CHECK(!file_load(&m, link, 10, &back, &w) && !file_save(link, "x", 1, &w));
     alarm(0);
+    // What is wrong with a file of a long name is said in whole letters, or the answer it goes into were no JSON.
+    for (size_t odd = 0; odd < 2; odd++) {
+        char name[402] = "a";
+        for (size_t i = odd; i + 2 < sizeof name; i += 2) memcpy(name + i, "\xc3\xa9", 2);
+        CHECK(!file_wrong(&w, "%s: not a file", name) && strlen(w.why) >= sizeof w.why - 2 && utf8_good((const uint8_t *)w.why, strlen(w.why)) == strlen(w.why));
+    }
     // What another left half done under the same name is not touched.
     snprintf(part, sizeof part, "%s.part-%ld-0", path, (long)getpid());
     FILE *f = fopen(part, "w");

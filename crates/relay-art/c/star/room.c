@@ -105,6 +105,19 @@ void put_how(Buf *b, const char *how, va_list with) {
         }
     }
 }
+/// What is said of a mistake. One that repeats a list of millions leaves its middle out: it is quoted several times over on its way out, and 30 MB
+/// of it took 4.6 GB.
+static Text why_of(const Buf *b) {
+    enum { MOST = 1 << 14, TAIL = 1 << 12 };
+    if (b->n <= MOST) return buf_text(b);
+    static const char GAP[] = "<<...>>";
+    size_t head = MOST - TAIL, tail = b->n - TAIL;
+    while ((b->p[head] & 0xC0) == 0x80) head--;
+    while (tail < b->n && (b->p[tail] & 0xC0) == 0x80) tail++;
+    memcpy(b->p + head, GAP, sizeof GAP - 1);
+    memmove(b->p + head + sizeof GAP - 1, b->p + tail, b->n - tail);
+    return (Text){b->p, head + sizeof GAP - 1 + b->n - tail};
+}
 bool star_failed(const Star *s) { return s->failed; }
 void star_forgive(Star *s) { s->failed = false; s->wrong = (StarWrong){0}; }
 Val star_fail(Star *s, const char *how, ...) {
@@ -119,7 +132,7 @@ Val star_fail(Star *s, const char *how, ...) {
     if (s->used < used) s->used = used;
     if (s->failed && !b.n) return WRONG;         // a text too long to be told: that there is no room for it was told in its place
     s->failed = true;
-    s->wrong = (StarWrong){.wrong = true, .why = buf_text(&b)};
+    s->wrong = (StarWrong){.wrong = true, .why = why_of(&b)};
     return WRONG;
 }
 Val star_fail_in(Star *s, const char *how, ...) {
@@ -131,7 +144,7 @@ Val star_fail_in(Star *s, const char *how, ...) {
     put_how(&b, how, with);
     va_end(with);
     star_in_put(&b, was.why.p, was.why.n);
-    s->wrong.why = buf_text(&b);
+    s->wrong.why = why_of(&b);
     s->wrong.at = false;                         // it is told where the call is, not in what was called
     return WRONG;
 }
@@ -148,6 +161,6 @@ Val fail_at(Star *s, uint32_t from, uint32_t to, const char *how, ...) {
     va_end(with);
     if (s->failed && !b.n) { tell_at(s, from, to); return WRONG; }
     s->failed = true;
-    s->wrong = (StarWrong){.wrong = true, .at = true, .from = from, .to = to, .why = buf_text(&b)};
+    s->wrong = (StarWrong){.wrong = true, .at = true, .from = from, .to = to, .why = why_of(&b)};
     return WRONG;
 }

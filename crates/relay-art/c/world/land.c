@@ -655,13 +655,15 @@ bool terra_unpack(Mem *m, ShelfRead *r, Ground *g) {
     g->lake = lake != 0;
     Floats *all[] = {&g->h, &g->flow, &g->soil, &g->rock, &g->wet, &g->way};
     for (int i = 0; i < 6; i++) if (!SHELF_NEXT(m, r, *all[i]) || !(all[i]->n == n * n || (i > 3 && !all[i]->n))) return false;
+    // Land with water or a way on it says of each place how near it is to either (brook_lay); other land says neither.
+    if (g->wet.n != g->way.n || ((lines || stills || lake) && !g->wet.n)) return false;
     for (uint64_t i = 0; i < lines; i++) {
         Course c = {0};
         if (!SHELF_NEXT(m, r, c.p) || !SHELF_NEXT(m, r, c.z) || !SHELF_NEXT(m, r, c.half) || !SHELF_NEXT(m, r, c.leaps) || c.p.n < 2 || c.z.n != c.p.n || c.half.n != c.p.n) return false;
         if (!SHELF_THAT(r, c.step) || !SHELF_THAT(r, c.ragged) || !SHELF_THAT(r, c.seed) || !SHELF_THAT(r, c.first) || !SHELF_THAT(r, c.gentle) || !SHELF_THAT(r, c.width)) return false;
         PUSH(m, g->lines, c);
     }
-    for (uint64_t i = 0; i < stills; i++) { Still w = {0}; if (!SHELF_THAT(r, w.at) || !SHELF_NEXT(m, r, w.rim)) return false; PUSH(m, g->stills, w); }
+    for (uint64_t i = 0; i < stills; i++) { Still w = {0}; if (!SHELF_THAT(r, w.at) || !SHELF_NEXT(m, r, w.rim) || !w.rim.n) return false; PUSH(m, g->stills, w); }
     if (!SHELF_NEXT(m, r, g->feet) || !SHELF_THAT(r, stones)) return false;
     for (uint64_t i = 0; i < stones; i++) { Boulder b = {0}; if (!SHELF_THAT(r, b.at) || !SHELF_THAT(r, b.half) || !SHELF_THAT(r, b.yaw) || !SHELF_THAT(r, b.wet) || !SHELF_THAT(r, b.kind)) return false; PUSH(m, g->stones, b); }
     return !r->n;

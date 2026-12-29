@@ -1,7 +1,7 @@
 // For targets whose bytes are a .glb: its JSON and its numbers are changed each by itself, and how long they are is said right again. Bytes changed
 // anywhere break those lengths or the JSON nearly every time, and then nothing behind the first look at a file is ever reached.
 #pragma once
-#define FUZZ_OWN_CHANGES
+#define OWN_CHANGES
 #include "fuzz/fuzz_text.h"
 static uint32_t model_u32(const uint8_t *p) { uint32_t x; memcpy(&x, p, 4); return x; }
 static void model_put(uint8_t *p, size_t x) { const uint32_t y = (uint32_t)x; memcpy(p, &y, 4); }

@@ -21,10 +21,9 @@ static size_t text_odd(uint8_t *p, size_t n, size_t most, unsigned seed, const c
     memcpy(p + from, with, k);
     return n - (to - from) + k;
 }
-#ifndef FUZZ_OWN_CHANGES
-size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most, unsigned seed) {
-    static const char *const ODD[] = {"0", "-0.0", "-1", "1", "2", "3", ".5", "1e-9", "1e-300", "1e300", "1e18", "1e9", "4294967295", "4294967296", "2147483647", "2147483648", "-2147483649", "9223372036854775807", "9223372036854775808", "65535", "65536",
+static const char *const TEXT_ODD[] = {"0", "-0.0", "-1", "1", "2", "3", ".5", "1e-9", "1e-300", "1e300", "1e18", "1e9", "4294967295", "4294967296", "2147483647", "2147483648", "-2147483649", "9223372036854775807", "9223372036854775808", "65535", "65536",
         "100000", "float(\"nan\")", "float(\"inf\")", "-float(\"inf\")", "None", "True", "[]", "()", "{}", "\"\"", "\"x\"", "(0, 0, 0)", "(1, 1, 1)", "[0] * 100000", "[(0, 0, 0)] * 3", "(0, 0)"};
-    return seed % 3 ? LLVMFuzzerMutate(p, n, most) : text_odd(p, n, most, seed / 3, ODD, sizeof ODD / sizeof *ODD);
-}
+static inline size_t text_changed(uint8_t *p, size_t n, size_t most, unsigned seed) { return seed % 3 ? LLVMFuzzerMutate(p, n, most) : text_odd(p, n, most, seed / 3, TEXT_ODD, sizeof TEXT_ODD / sizeof *TEXT_ODD); }
+#ifndef OWN_CHANGES         // a target that says itself how its bytes are changed
+size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most, unsigned seed) { return text_changed(p, n, most, seed); }
 #endif

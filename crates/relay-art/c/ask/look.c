@@ -7,6 +7,8 @@ double stuff_nap(double x);          // stuff/stuff.h, which has words that pain
 #include "src/webp/decode.h"
 #include <stdio.h>
 
+/// As wide or high as a still WebP can be: 14 bits.
+enum { WEBP_MOST = 16383 };
 #define COUNT_(list) (sizeof(list) / sizeof *(list))
 typedef struct { const char *of; uint32_t color; float metal, rough; } Word;
 /// Words a material's name may hold, the first that fits deciding: colour, metal, roughness.
@@ -44,6 +46,9 @@ static bool picture_in(Mem *m, const void *file, size_t n, Picture *out, const c
         WebPBitstreamFeatures is;
         Rgbas px = {0};
         if (WebPGetFeatures(p, n, &is) != VP8_STATUS_OK || is.width <= 0 || is.height <= 0) { *why = "a broken WebP: it cannot be read"; return false; }
+        // A size is told before the picture it is of has been seen: of a moving one, which is not read, and of one that ends there. 30 bytes asked for 15 GB.
+        if (is.has_animation) { *why = "a WebP that moves: only a still one is read"; return false; }
+        if (!is.format || is.width > WEBP_MOST || is.height > WEBP_MOST) { *why = "a broken WebP: it is not whole"; return false; }
         SIZED(m, px, (size_t)is.width * (size_t)is.height);
         if (!WebPDecodeRGBAInto(p, n, &px.p->c[0], px.n * sizeof *px.p, is.width * 4)) { *why = "a broken WebP: it is not whole"; return false; }
         *out = (Picture){(size_t)is.width, (size_t)is.height, px.p};

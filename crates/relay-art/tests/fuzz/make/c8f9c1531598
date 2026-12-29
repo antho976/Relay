@@ -1,0 +1,1 @@
+render(name="shot", of="SM_A", size=([0] * 10000020 ,0))

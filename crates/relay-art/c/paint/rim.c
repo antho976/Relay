@@ -66,7 +66,9 @@ static void lay(Mem *m, Lot *l, float small, float reach) {
     Finding f = {0};
     Edges pairs = {0};               // a cell, and a length that comes by it
     spots_sized(&own, &f, 64);
-    size_t left = (size_t)1 << 26;   // steps: an edge past that is as if it were none, or a point far out in space would take all memory there is
+    // Steps: an edge past that is as if it were none, or a point far out in space would take all memory there is. A step takes 600 bytes, and the most
+    // seen of the recipes is 670,000 (a robot's): four million are 2.5 GB, where 2^26 were 40.
+    size_t left = (size_t)1 << 22;
     for (uint32_t i = 0; i < l->segs.n; i++) {
         const Rim *s = &l->segs.p[i];
         const size_t of_small = steps_of(s, small);

@@ -3,6 +3,7 @@
 //   test spoilt <n>   n steps of numbers that make none: refused, or made
 //   test files <n>    n .glb, .stl, fonts and texts with a byte or some wrong
 //   test odd          .glb files made elsewhere, one for each odd thing they say (probe/odd.h)
+//   test room <n>     a hilly sheet of n by n is finished in no more memory than its triangles want
 //   test race <n>     n threads at once, each finishing assets with one memory of what is shut in
 //   test npz 1        numpy's arrays read: of two kinds of numbers, packed and not, the same body with and without colours
 // run: npz 1
@@ -10,6 +11,7 @@
 // run: spoilt 400
 // run: files 400
 // run: odd
+// run: room 240
 // threads: steps 42
 // threads: race 4
 #include <stdio.h>
@@ -365,6 +367,21 @@ static void *racing(void *of) {
     }
     return NULL;
 }
+static void room(uint32_t n) {
+    Mem mem; mem_open(&mem);
+    V3s at = {0}; Tris t = {0};
+    for (uint32_t i = 0; i <= n; i++) for (uint32_t j = 0; j <= n; j++) PUSH(&mem, at, v3((float)i * 0.1f, (float)j * 0.1f, sinf((float)i * 0.9f) * cosf((float)j * 0.7f) * 0.2f));
+    for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j < n; j++) { uint32_t a = i * (n + 1) + j; PUSH(&mem, t, (Tri){{a, a + n + 1, a + 1}}); PUSH(&mem, t, (Tri){{a + 1, a + n + 1, a + n + 2}}); }
+    Mesh m = mesh_of_tris(&mem, at, t);
+    const Done d = {COLLIDE_NO, 1, 0.4, 30.};
+    mem_most();
+    const size_t before = mem_held(&mem);
+    finish_asset(&mem, "SM_A", &m, &d, NULL, 0, NULL, 4);
+    const size_t each = (mem_most() - before) / t.n;
+    printf("%zu triangles, %zu bytes each while they were finished\n", t.n, each); fflush(stdout);
+    if (each > 700) give_up("what an asset is finished with is kept longer than it is wanted");
+    mem_close(&mem);
+}
 static void race(int n) {
     Mem home; mem_open(&home);
     pthread_t t[16];
@@ -386,6 +403,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "npz")) npz();
     else if (!strcmp(what, "files")) files((uint32_t)n);
     else if (!strcmp(what, "odd")) odd();
+    else if (!strcmp(what, "room")) room((uint32_t)n);
     else if (!strcmp(what, "one")) { wild = argc > 3; steps((uint32_t)n, 1, 1, true); }
     else {
         wild = !strcmp(what, "spoilt");

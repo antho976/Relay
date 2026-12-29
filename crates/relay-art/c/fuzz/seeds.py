@@ -29,14 +29,16 @@ def read(p):
         return f.read()
 
 
-def dict_of(words):
+def dict_of(words, plain=()):
     with open(to + ".dict", "w") as f:
         for w in sorted(set(words)):
             if 0 < len(w) <= 60:
                 f.write('"' + "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "".join(f"\\x{b:02x}" for b in c.encode()) for c in w) + '"\n')
+        for b in plain:         # that are no text
+            f.write('"' + "".join(f"\\x{c:02x}" for c in b) + '"\n')
 
 
-def png(kind, bits, laced, wide=13, high=9):
+def png(kind, bits, laced, wide=13, high=9, before=(), after=()):
     ch = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[kind]
     def rows(w, h):
         out = b""
@@ -50,6 +52,7 @@ def png(kind, bits, laced, wide=13, high=9):
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     more = chunk(b"PLTE", bytes(range(48))) + chunk(b"tRNS", b"\0\x80\xff") if kind == 3 else chunk(b"tRNS", bytes(2 * ch)) if kind in (0, 2) else b""
+    more = b"".join(chunk(t, d) for t, d in before) + more + b"".join(chunk(t, d) for t, d in after)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wide, high, bits, kind, 0, 0, laced)) + more + chunk(b"IDAT", zlib.compress(raw, rng.randrange(10))) + chunk(b"IEND", b"")
 
 
@@ -58,6 +61,10 @@ def pngs():
         for bits in all_bits:
             for laced in (0, 1):
                 yield png(kind, bits, laced)
+    # What may lie before the pixels: words, a background, colours told, a film's first step.
+    yield png(6, 8, 0, before=((b"tEXt", b"key\0words"), (b"zTXt", b"key\0\0" + zlib.compress(b"words")), (b"iTXt", b"key\0\0\0\0\0words"), (b"cICP", bytes((9, 16, 0, 1))), (b"bKGD", bytes(6)), (b"eXIf", b"MM\0*"), (b"gAMA", struct.pack(">I", 45455))))
+    yield png(2, 8, 0, before=((b"acTL", struct.pack(">II", 1, 0)), (b"fcTL", struct.pack(">IIIIIHHBB", 0, 13, 9, 0, 0, 1, 10, 0, 0))))
+    yield png(3, 8, 0, after=((b"bKGD", b"\1"),))
 
 
 def glb(doc, data):
@@ -382,6 +389,49 @@ def asks_more():
     for i, (k, v) in enumerate(own.items()):
         put_(effects=[{"kind": k, **v}])
         put_(effects={"kind": k, **v, **({} if "color" in v else {"color": ("fire", "storm", "#8af")[i % 3]} if k not in ("leaves", "ash", "snow", "rain", "dust") else {"color": "green"}), **every})
+def looked_glbs():
+    """Each with one more of what a surface can say of its look, and the rarer ways to say a mesh."""
+    data, views, acc = b"", [], []
+    def view(b):
+        nonlocal data
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(b)})
+        data += b + b"\0" * (-len(b) % 4)
+        return len(views) - 1
+    def add(b, kind, comp, count, **more):
+        acc.append({"bufferView": view(b), "componentType": comp, "count": count, "type": kind, **more})
+        return len(acc) - 1
+    at = add(struct.pack("<15f", 0, 0, 0, 1, 0, 0, 1, 1, .2, 0, 1, 0, .5, .5, .6), "VEC3", 5126, 5)
+    uv = add(struct.pack("<10H", 0, 0, 65535, 0, 65535, 65535, 0, 65535, 32768, 32768), "VEC2", 5123, 5, normalized=True)
+    col = add(struct.pack("<15f", *[.5, 1, .25] * 5), "VEC3", 5126, 5)
+    wide = add(struct.pack("<9I", 0, 1, 4, 1, 2, 4, 2, 3, 4), "SCALAR", 5125, 9)
+    small = add(bytes([0, 1, 4, 2, 3, 0]), "SCALAR", 5121, 6)
+    pics = [view(b) for b in (png(6, 8, 0), png(2, 8, 1), png(3, 4, 0), png(0, 16, 0, 16, 16))]
+    images = [{"bufferView": v, "mimeType": "image/png"} for v in pics]
+    attributes = {"POSITION": at, "TEXCOORD_0": uv, "COLOR_0": col}
+    base = {"asset": {"version": "2.0"}, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}], "textures": [{"source": i} for i in range(3)] + [{"extensions": {"EXT_texture_webp": {"source": 3}}}], "images": images, "scene": 0}
+    moved = {"extensions": {"KHR_texture_transform": {"offset": [.25, -.5], "scale": [2, 3], "rotation": .5}}}
+    whole = {"name": "Skin", "doubleSided": True, "alphaMode": "MASK", "alphaCutoff": .3, "emissiveFactor": [1, .5, 0], "normalTexture": {"index": 1, "scale": .5, **moved}, "emissiveTexture": {"index": 2}, "occlusionTexture": {"index": 3},
+        "pbrMetallicRoughness": {"baseColorFactor": [.5, .6, .7, .8], "metallicFactor": .5, "roughnessFactor": .4, "baseColorTexture": {"index": 0, **moved}, "metallicRoughnessTexture": {"index": 3}}}
+    for m in (whole, {**whole, "alphaMode": "BLEND", "extras": {"relay": {"soft": .0025, "soft_on": 2, "other": [1, 0, 0], "hair": {"coat": True}}, "relay_grain": {"library": 1, "texture": 0, "metres": .2, "strength": 1}}},
+              {**whole, "extras": {"relay": {"fur": {}, "hair": {"dense": 2, "shine": 1, "wet": .5, "thin": .1}}}},
+              {"name": "Glass", "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1}, "KHR_materials_ior": {"ior": 1.4}, "KHR_materials_volume": {"thicknessFactor": .1, "attenuationDistance": .5, "attenuationColor": [1, .5, .5]}, "KHR_materials_clearcoat": {"clearcoatFactor": 1, "clearcoatRoughnessFactor": .1},
+                  "KHR_materials_sheen": {"sheenColorFactor": [.1, .2, .3]}, "KHR_materials_specular": {"specularFactor": .5}, "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": .5}, "KHR_materials_emissive_strength": {"emissiveStrength": 4},
+                  "KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [1, 1, 1, 1], "diffuseTexture": {"index": 0}}}}, {"name": "Head"}):
+        yield glb({**base, "materials": [m, {"name": "Rusty steel"}], "meshes": [{"name": "SM_A", "primitives": [{"attributes": attributes, "indices": wide, "material": 0}, {"attributes": attributes, "indices": small, "material": 1}]}], "nodes": [{"mesh": 0, "matrix": [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]}], "scenes": [{"nodes": [0]}]}, data)
+    # Changes to an accessor, a morph, moves along a curve, bones that size, and pictures that lie beside it.
+    rarer = [*acc, {**acc[at], "sparse": {"count": 2, "indices": {"bufferView": len(views), "componentType": 5121}, "values": {"bufferView": len(views) + 1}}}, {"componentType": 5126, "count": 5, "type": "VEC3", "sparse": {"count": 2, "indices": {"bufferView": len(views), "componentType": 5121}, "values": {"bufferView": len(views) + 1}}},
+             {"bufferView": len(views) + 2, "componentType": 5126, "count": 2, "type": "SCALAR"}, {"bufferView": len(views) + 2, "componentType": 5126, "count": 6, "type": "VEC3"}, {"bufferView": len(views) + 2, "componentType": 5126, "count": 2, "type": "SCALAR"}, {"bufferView": len(views) + 2, "componentType": 5120, "count": 5, "type": "VEC4", "normalized": True}]
+    more = bytes([1, 3, 0, 0]) + struct.pack("<6f", 1, 0, .5, 0, 1, .5) + struct.pack("<18f", *[i / 9 for i in range(18)])
+    held = [*views, *({"buffer": 0, "byteOffset": len(data) + a, "byteLength": n} for a, n in ((0, 2), (4, 24), (28, 72)))]
+    k, long = len(acc), len(data) + len(more)
+    moving = {**base, "accessors": rarer, "bufferViews": held, "buffers": [{"byteLength": long}], "materials": [whole]}
+    turned = {"nodes": [{"mesh": 0, "weights": [.5]}, {"children": [0]}], "scenes": [{"nodes": [1]}], "animations": [{"name": "A", "samplers": [{"input": k + 2, "output": k + 3, "interpolation": "CUBICSPLINE"}, {"input": k + 2, "output": k + 4}],
+        "channels": [{"sampler": 0, "target": {"node": 1, "path": "scale"}}, {"sampler": 0, "target": {"node": 0, "path": "translation"}}, {"sampler": 1, "target": {"node": 0, "path": "weights"}}]}]}
+    for where in (k, k + 1):
+        yield glb({**moving, **turned, "meshes": [{"extras": {"targetNames": ["smile"]}, "primitives": [{"attributes": {**attributes, "POSITION": where, "COLOR_1": k + 5}, "indices": wide, "material": 0, "targets": [{"POSITION": k + 1}]}]}]}, data + more)
+    yield glb({**base, "images": [{"uri": "a.png"}] * 4, "materials": [whole], "meshes": [{"primitives": [{"attributes": attributes, "indices": wide, "material": 0}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}]}, data)
+    for mode in (5, 6):
+        yield glb({**base, "materials": [whole], "meshes": [{"primitives": [{"attributes": attributes, "mode": mode, "material": 0}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}]}, data)
 
 
 def by_pil(kinds):
@@ -423,11 +473,14 @@ elif of == "picture":
     for b in pngs():
         put(b)
     by_pil([("WEBP", {"quality": 60}), ("WEBP", {"lossless": True}), ("JPEG", {"quality": 60}), ("JPEG", {"progressive": True}), ("JPEG", {"subsampling": 2, "restart_marker_blocks": 2})])
-    dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT", "\\xff\\xda"])
+    dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT"], [b"\xff\xda", b"\xff\xc0", b"\xff\xc2", b"\xff\xc4", b"\xff\xdb", b"\xff\xdd", b"\xff\xd0", b"\xff\xd9", b"\xff\xee\0\x0eAdobe"])
 elif of in ("glb", "model"):
     for b in list(glbs()) + (list(glbs_more()) if of == "glb" else []):
         put(b)
     if of == "model":
+        for b in looked_glbs():
+            put(b)
+        put(read(os.path.join(top, "tests/c_fig/body.fbx")))
         tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
         put(bytes(80) + struct.pack("<I", 3) + tri * 3)
         put("solid a\n" + "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1e0 .5\nendloop\nendfacet\n" * 2 + "endsolid a\n")
@@ -500,9 +553,12 @@ elif of == "star":
             put(t[t.rfind("\n", 0, i) + 1:i + 3000])
     dict_of(KEYS + OPS)
 elif of in ("recipe", "make"):
+    # Made whole, these take 6 to 50 s each before any checker looks on: an hour went by with nothing but them. Their words are in the dictionary.
+    long_ = re.compile(r'castle\(|streams=|lake=|"medieval"|weather\(|"rowboat"|"scope"|room\.build\(.*(chair|door|cupboard|wall)\(|room\.bed\(\)|"ribbed"|hollow=\[|ivy\(|plan=|gone=\.4|"jetty|kind="cliff"')
     for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt"):
         for x in lines(name):
-            put(x)
+            if of == "recipe" or not long_.search(x):
+                put(x)
     if of == "recipe":
         for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt"):
             for x in lines(name):
@@ -538,6 +594,13 @@ elif of == "kept":
     put(b"\1" + struct.pack("<6Q4fQ", 2, 2, 2, 1, 1, 1, 0, 0, 0, .1, 0) + lst(bytes(32), 4) + lst(bytes(32), 4) + lst(bytes(4), 4))
     put(b"\2" + struct.pack("<4Qf", 8, 4, 0, 0, 1) + struct.pack("<Q", 1) + lst(b"ab") + struct.pack("<Q", 1) + lst(b"cd") + lst(b"") + lst(b"x") + lst(png(0, 8, 0, 8, 8)) + struct.pack("<Q", 1) + bytes(10) + lst(bytes(32), 32) + b"\0\xff" + struct.pack("<Q", 1) + lst(b"PNG") + struct.pack("<Q", 1) + lst(b"note\0"))
 elif of in ("whole", "hair", "baked", "once", "strips", "fallen", "land"):
+    # A sculpted mesh of two faces, with a layer of each kind.
+    floats, ids = (lambda *a: struct.pack(f"<{len(a)}f", *a)), (lambda *a: struct.pack(f"<{len(a)}I", *a))
+    layers = [(b"normal", 2, 2, lst(floats(*[0, 0, 1] * 6), 12)), (b"uv", 2, 1, lst(floats(*[.5] * 12), 8)), (b"color", 0, 3, lst(bytes(range(16)), 4)), (b"mat", 1, 4, lst(ids(0, 1), 4)), (b"wear", 0, 0, lst(floats(0, .5, 1, 2), 4))]
+    whole = b"\3" + lst(floats(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1), 12) + lst(ids(0, 3, 6), 4) + lst(ids(0, 1, 2, 0, 2, 3), 4)
+    for some in (layers, layers[:1], []):
+        put(whole + struct.pack("<Q", len(some)) + b"".join(b"\1" + lst(name + b"\0") + struct.pack("<II", by, kind) + rest for name, by, kind, rest in some))
+elif of in ("whole", "hair", "baked", "land"):
     put(b"\0")        # the target writes itself the ones that are well
     put(b"\1")
     if of == "once":
@@ -570,6 +633,7 @@ elif of == "left":
     state = {"id": 3, "at": 1, "items": [{"id": 1, "title": "A crate", "file": "1.glb", "path": "crate.star"}], "list": [{"id": 2, "file": "2.glb", "pins": [{"at": [0, 0, 1], "text": "x", "part": 1}]}], "title": "A crate", "file": "1.glb"}
     first = [brief(must)] * 5 + [snaps] * 3 + [{"looks": [look, {**look, "id": 2}]}] * 2 + [state] * 2 + [manifest] * 2 + [{"accepted": [{"check": "poke", "of": "SM_Pole", "why": "w", "file": "out/SM_Pole.glb"}]}]
     for i, d in enumerate(first):
+        i = {8: 26, 9: 27}.get(i, i)        # 8, 9, 22 and 25 look for a camera each time, which takes ten seconds
         put(bytes([i]) + json.dumps(d).encode())
     for i in range(5):
         put(bytes([i]) + json.dumps(brief(["a round top", 1])).encode())
@@ -577,14 +641,21 @@ elif of == "left":
         put(bytes([i]) + json.dumps(as_lists).encode())
     for p in files("**/art.toml", 4000):
         put(b"\x0f" + read(p))
-    put(b"\x0f[rules]\ntexel = 512\n[classes.pole]\nmatch = [\"SM_P*\"]\nbudget = 100\nsize_max = 3.0\n[palette]\nsteel = \"#ff8800\"\n")
+    rules = b"[defaults]\nbudget = 60000\ncollision = \"optional\"\ntexels = [200, 900.5]\n[[class]]\nname = \"pole\"\nmatch = [\"SM_P*\", 'SK_*']\nbudget = 100\nmax_materials = 1\nmax_hull_verts = 8\nclosed = true\nsize_min = [0.1, 0.1, 0.1]\nsize_max = [3.0, 3.0, 3.0]\npivot = \"base\"\nname_prefix = \"SM_\"\ntexel = 512\ntexture_max = 1024\ntexture_mb = 1.5\nclose = false\n[room]\nmin = [-1, -1, 0]\nmax = [1, 1, 1]\n[layout]\nembed = [\"SM_Shell\"]\ngap = 0.1\n"
+    for i in (15, 35, 36):
+        put(bytes([i]) + rules)
+    origin = {"from": "a generator", "name": "gen", "licence": "CC0", "seed": 3, "picture": "ref.png", "command": "x", "at": 1, "sha": "00"}
+    for i in (33, 34):
+        put(bytes([i]) + json.dumps(origin).encode())
     put(b"\x10" + json.dumps({"time": 1, "of": ["SM_Pole"], "size": 16}).encode())
     seen = {"ref": {"photo": "ref.png", "from": [.75, -.75, .15], "right": [.70710678, .70710678, 0], "up": [0, 0, 1], "back": [.70710678, -.70710678, 0], "f": 90, "c": [16, 16], "away": 1.06, "mid": "x", "points": {"top": [0, 0, .3], "foot": [0, 0, 0]}, "seen": {"nose": [22, 6], "crown": [19, 3], "withers": [15, 7], "tail": [6, 9], "paw_l": [15, 27], "paw_r": [14, 28], "hindpaw_r": [5, 27], "top": [16, 2]}}}
-    for i in (26, 27, 28):
+    for i in (37, 38, 39):
         put(bytes([i]) + json.dumps(seen).encode())
     for b in list(glbs()):
-        for i in range(17, 22):
+        for i in (*range(17, 22), 24):
             put(bytes([i]) + b)
+    for k, b in enumerate(looked_glbs()):
+        put(bytes([(17, 18, 19, 20, 21, 24)[k % 6]]) + b)
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "review", "check", "godot") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + ["SM_Pole", "SM_Crate", "Steel", "crate.star", "[]", "{}", "null", "1", "-1", "1e300", "[[1]]", "[1]", '"bufferViews":[1]'])
 elif of == "figure":

@@ -566,6 +566,8 @@ static ROrnSet *set_of(Bound *b) {
         if (!given(v)) { star_fail(s, "%s needs across=, how large its panel is in metres: one number for a round one, (wide, high) for a square one", call_what(b, "at")); return o; }
         if (p.round) { double x = num(s, v, "across"); p.size = (D2){{x, x}}; } else p.size = vec2(s, v, call_what(b, "across"));
         if (p.size.c[0] <= 0. || p.size.c[1] <= 0.) star_fail(s, "%s should be above zero", call_what(b, "across"));
+        // Under a fifth of a millimetre, or past what a number of the drawing holds, orn/ has no panel to draw on and would stop the program.
+        for (int k = 0; k < 2; k++) if (!BAD && !(p.size.c[k] >= 0.0002 && p.size.c[k] <= 1e6)) star_fail(s, "%s is in metres: a panel %g across is none", call_what(b, "across"), p.size.c[k]);
         p.at = vec3(s, at, call_what(b, "at")); p.up = three(b, "up", d3(0., 0., 1.));
         if (has(b, "dir")) p.dir = (RD3Opt){true, vec3(s, got(b, "dir"), call_what(b, "dir"))};
         o->place = (ROrnPlace){.is = ORN_PLACE_AT, .at = p};

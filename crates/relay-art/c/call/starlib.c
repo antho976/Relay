@@ -63,7 +63,10 @@ double call_turned(Star *s, double v, const char *what) {
 D3 call_turned3(Star *s, D3 v, const char *what) { for (int k = 0; k < 3; k++) call_turned(s, v.c[k], what); return v; }
 Json call_json(Star *s, Val v) {
     Text t; Json j = {0}; JsonWrong w;
-    if (star_json(s, v, &t) && !json_read(store(s)->m, t.p, t.n, &j, &w)) star_fail(s, "%s", call_say(s, "%s", w.why));
+    if (!star_json(s, v, &t)) return j;
+    // A list of ten million noughts for a picture's size was 4.6 GB by the time it was told that it is no size.
+    if (t.n > 1 << 22) star_fail(s, "that is %i MB of options; they are a dict of a few numbers and words", (int64_t)(t.n >> 20));
+    else if (!json_read(store(s)->m, t.p, t.n, &j, &w)) star_fail(s, "%s", call_say(s, "%s", w.why));
     return j;
 }
 uint64_t call_seed(Text t) { uint64_t h = 0xcbf29ce484222325; for (size_t i = 0; i < t.n; i++) h = (h ^ (uint8_t)t.p[i]) * 0x100000001b3; return h; }
@@ -230,7 +233,7 @@ CALL(do_box) {
     if (BAD) return WRONG_;
     if (flat_box(size)) STOP("box() size should be above zero on every axis, is %t", show(s, recipe_way_D3(), &size));
     double bev = real(&b, "bev", 0.0015);
-    uint32_t seg = count(&b, "seg", 2, 1);
+    uint32_t seg = count_both(&b, "seg", 2, 1, 64);
     RShape shape = {.is = SHAPE_BOX, .box = {size, most(least(bev, shortest(size) * 0.45), 0.), seg}};
     Xf xf = call_place(&b);
     return call_add_part(s, self, &b, shape, text(&b, "mat", "BlackSteel"), xf, UV_BOX) ? self : WRONG_;
@@ -243,7 +246,7 @@ CALL(do_span) {
     if (BAD) return WRONG_;
     if (flat_box(size)) STOP("span() corners should differ on every axis: %t and %t", show(s, recipe_way_D3(), &p), show(s, recipe_way_D3(), &q));
     double bev = real(&b, "bev", 0.0015);
-    uint32_t seg = count(&b, "seg", 2, 1);
+    uint32_t seg = count_both(&b, "seg", 2, 1, 64);
     RShape shape = {.is = SHAPE_BOX, .box = {size, most(least(bev, shortest(size) * 0.45), 0.), seg}};
     Xf xf = xf_at(at, three(&b, "rot", (D3){0}));
     return call_add_part(s, self, &b, shape, text(&b, "mat", "BlackSteel"), xf, UV_BOX) ? self : WRONG_;
@@ -320,7 +323,7 @@ CALL(do_ply) {
     UNUSED_;
     OPTIONS(b, "ply", 5, "w", "d", "t", "mat", "bend", "k", "n", "at", "rot", "edge", "grain", "uv", "wear_all", "offset", "uvscale");
     double w = real(&b, "w", 1.), d = real(&b, "d", 1.), t = real(&b, "t", 0.01), k = within(real(&b, "k", 0.3), 0., 0.95);
-    uint32_t n = count(&b, "n", 18, 2);
+    uint32_t n = count_both(&b, "n", 18, 2, 256);
     Val bend = got(&b, "bend");
     double slip = least(0.0012, t * 0.25);
     if (BAD) return WRONG_;

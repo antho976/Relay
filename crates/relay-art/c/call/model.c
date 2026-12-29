@@ -498,9 +498,14 @@ CALL(do_spring) {
     o.seg = count(&b, "seg", 10, 3);
     return call_set(s, (RShape){.is = SHAPE_TUBE, .tube = o}, &b);
 }
+/// From one turn of a thread `h` long to the next. A bolt's and a nut's are bounded as one by itself is: a thousandth of a millimetre was minutes and gigabytes.
+static double pitch_of(Bound *b, double r, double h) {
+    double o = call_above(b, "pitch", r * 0.3);
+    if (h / o > 2000.) star_fail(b->s, "%s of %g makes %s turns; that is a job for a picture", call_what(b, "pitch"), o, call_say(b->s, "%.0f", h / o));
+    return o;
+}
 static RShape thread(Bound *b, double r, double h) {
-    Star *s = b->s; RThread o = {.r = r, .h = h, .pitch = call_above(b, "pitch", r * 0.3)};
-    if (h / o.pitch > 2000.) star_fail(s, "%s of %g makes %s turns; that is a job for a picture", call_what(b, "pitch"), o.pitch, call_say(s, "%.0f", h / o.pitch));
+    Star *s = b->s; RThread o = {.r = r, .h = h, .pitch = pitch_of(b, r, h)};
     o.deep = call_above(b, "deep", o.pitch * 0.55);
     if (o.deep >= r * 0.9) star_fail(s, "%s should be less than its radius", call_what(b, "deep"));
     o.seg = count(b, "seg", 24, 8);
@@ -537,7 +542,7 @@ CALL(do_bolt) {
     ADD(all, LATHE(seg, {{0., -hh * 0.3}}, {{r, -hh * 0.3}}, {{r, most(foot - deep, 0.)}}, {{(r - deep) * 0.97, most(foot, deep)}}, {{(r - deep) * 0.97, least(foot + r * 0.1, l)}}, {{0., least(foot + r * 0.1, l)}}));
     RU32Xfs at = as_they_are(s, 2);
     if (cut > 0.) {
-        double pitch = call_above(&b, "pitch", r * 0.3);
+        double pitch = pitch_of(&b, r, cut);
         ADD(all, model(s, (ROp){.is = OP_THREAD, .thread = {r, cut, pitch, deep, seg, false}}));
         ADD(at, (RU32Xf){2, xf_move(d3(0., 0., foot))});
     }
@@ -548,7 +553,7 @@ CALL(do_nut) {
     OPTIONS(b, "solid.nut", 1, "r", "h", "sides", "pitch", "seg", "at", "rot", "m");
     double r = call_above(&b, "r", 0.005), h = call_above(&b, "h", r * 1.6); uint32_t n = count(&b, "sides", 6, 3), seg = count(&b, "seg", 24, 8);
     if (n > 12) n = 12;
-    double hr = r * 1.8, k = hr / cos(PI_ / n), pitch = call_above(&b, "pitch", r * 0.3);
+    double hr = r * 1.8, k = hr / cos(PI_ / n), pitch = pitch_of(&b, r, h * 1.5);
     if (BAD) return WRONG_;
     RShape body = LATHE(n, {{0., 0.}}, {{k, 0.}}, {{k, h}}, {{0., h}}), round = LATHE(seg > 24 ? seg : 24, {{0., -h * 0.01}}, {{hr * 0.97, -h * 0.01}}, {{hr * 1.3, h * 0.2}}, {{hr * 1.3, h * 0.8}}, {{hr * 0.97, h * 1.01}}, {{0., h * 1.01}});
     RShape bore = moved(s, model(s, (ROp){.is = OP_THREAD, .thread = {r * 1.02, h * 1.5, pitch, r * 0.17, seg, false}}), xf_move(d3(0., 0., -h * 0.25)));
@@ -709,7 +714,8 @@ CALL(do_spline) {
 CALL(do_arc) {
     UNUSED_;
     OPTIONS(b, "path.arc", 3, "r", "a0", "a1", "n", "at", "rot");
-    double r = call_above(&b, "r", 1.), from = call_turned(s, real(&b, "a0", 0.), "path.arc() `a0`"), to = call_turned(s, real(&b, "a1", 90.), "path.arc() `a1`"); uint32_t n = count(&b, "n", (uint32_t)within(ceil(fabs(to - from) / 7.5), 2., 4096.), 1); D3s p = {0};
+    double r = call_above(&b, "r", 1.), from = call_turned(s, real(&b, "a0", 0.), "path.arc() `a0`"), to = call_turned(s, real(&b, "a1", 90.), "path.arc() `a1`"); uint32_t n = count(&b, "n", call_whole(ceil(fabs(to - from) / 7.5), 2., 4096.), 1); D3s p = {0};
+    if (!BAD && !isfinite(to - from)) star_fail(s, "path.arc() goes from `a0` to `a1` in degrees, not from %g to %g", from, to);
     if (BAD) return WRONG_;
     for (uint32_t i = 0; i <= n; i++) { double t = radians(from + (to - from) * i / n); ADD(p, d3(r * cos(t), r * sin(t), 0.)); }
     return told_at(&b, p);
