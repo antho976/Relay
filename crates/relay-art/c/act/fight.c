@@ -915,6 +915,9 @@ void fight_jump(Show *s, const RPlay *p) {
             DollFoot o = hung(s, k, s->base.at, leg * b.hips[2] - z, tuck, ankle[k], stand);
             o.c[2] += z;
             if (!land && i < 4) { static const float SOFT[3] = {0.25f, 0.6f, 0.9f}; float w = SOFT[i - 1]; o.c[6] *= w; o.c[4] = 0.15f + (o.c[4] - 0.15f) * w; }
+            // A foot that stood turned far out comes round over those, not in the first of them.
+            const float turned = s->spot[k][2] - o.c[5];
+            if (!land && i < 5 && fabsf(turned) > 40.f) o.c[5] += turned * (1.f - quick((float)i / 5.f));
             put_foot(s, k, tt, o, EASE_SMOOTH);
         }
     }

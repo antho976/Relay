@@ -8,7 +8,7 @@
 static const float THROWN[5] = {0.35f, 0.8f, 1.f, 1.15f, 1.35f}, QUICK[5] = {5.2f, 4.4f, 4.0f, 3.7f, 3.4f};
 #define FAR_ 17.f                                       // no finger is thrown further than this, in degrees at its knuckle
 
-typedef struct { const Figure *f; Clip *c; Pose rest; const Hand *h; Mem *m; } Loose;
+typedef struct { const Figure *f; Clip *c; Pose rest; const Hand *h; Mem *m; const Floats *let; } Loose;     // `let`: how much of each frame it is let go of what it held
 typedef struct { size_t from, to; } Ours;
 
 static bool has(Ats all, size_t j) { for (size_t i = 0; i < all.n; i++) if (all.p[i] == j) return true; return false; }
@@ -82,7 +82,7 @@ static void press_down(const Loose *l) {
     size_t n = frames.n;
     Flags near = {0};
     bool any = false;
-    for (size_t i = 0; i < n; i++) { bool is = member_at(f, frames.p[i], h->joint).t.c[2] < floor_ + 0.24f * h->k; PUSH(m, near, is); any |= is; }
+    for (size_t i = 0; i < n; i++) { bool is = member_at(f, frames.p[i], h->joint).t.c[2] < floor_ + 0.24f * h->k && (!l->let || AT(*l->let, i) > 0.9f); PUSH(m, near, is); any |= is; }
     if (!any) return;
     Ats all_joints = {0};
     Ids all_skin = {0};
@@ -223,14 +223,18 @@ void loose_lay(Mem *mem, const Figure *f, Clip *c, Pose rest, float fist, bool l
     for (size_t side = 0; side < 2; side++) {
         bool busy = false;
         for (size_t i = 0; i < f->holds.n; i++) busy |= f->holds.p[i]->hand->side == side;
-        if (busy) continue;
+        // One that lets go for good, as of somebody who falls, comes down on its palm like any other.
+        const Floats *let = NULL;
+        for (size_t i = 0; busy && i < c->free.n; i++) { const Free *l = &c->free.p[i]; if (l->side == side && l->by.n == c->frames.n && l->by.n && l->by.p[l->by.n - 1] > 0.9f) let = &l->by; }
+        if (busy && !let) continue;
         Mem own_, *m = &own_;
         mem_open(m);
         Hand h;
         const char *why;
         Pose local = rig_rest(m, f), was = {0};
         if (!fingers_of(m, f, side ? "hand_r" : "hand_l", (Ids){0}, &h, &why) || !fingers_has_fingers(&h)) { mem_close(m); continue; }
-        Loose l = {f, c, rest, &h, m};
+        Loose l = {f, c, rest, &h, m, let};
+        if (let) { press_down(&l); mem_close(m); continue; }
         // Fingers the clip moves are its own.
         Ats own = {0};
         for (size_t j = 0; j < f->joints.n; j++) if (j != h.joint && rig_under(f, j, h.joint)) PUSH(m, own, j);

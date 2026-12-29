@@ -342,7 +342,7 @@ static bool beside(const Figure *f, size_t a, size_t b) {
     return a == b || x == b || y == a || (x != NO_BONE && x == y);
 }
 static int by_number(const void *a, const void *b) { uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return (x > y) - (x < y); }
-typedef struct { size_t part; Ids own, pts; } Held;
+typedef struct { size_t part; Ids own, pts; size_t hand; } Held;      // hand: the bone it is in, NO_BONE where that is none
 LIST(Held, Helds);
 /// Something worn that moves with one bone (a sword, a cup): how far it goes into the body, at up to sixteen times. The hand that holds it, and
 /// the bones beside, do not count; nor does cloth that swings, which goes aside. Which way the nearest face looks only says where to look
@@ -359,6 +359,9 @@ static bool held(const Sensing *o) {
     if (!rigid.n) return false;
     // The body: faces of parts that bend, but not what hangs on bones of its own. Armour is of the body by its outer side alone: the skin
     // under it is left out.
+    // The other hand, where that is on it too.
+    size_t second = NO_BONE;
+    for (size_t i = 0; i < f->holds.n; i++) if (f->holds.p[i]->has_on && f->holds.p[i]->follows) second = f->holds.p[i]->hand->joint;
     Flags sways = rig_added(m, f), loose = {0};
     SIZED(m, loose, parts_in(part));
     FILL(loose, 0);
@@ -384,7 +387,8 @@ static bool held(const Sensing *o) {
     // Each held thing: the body's faces it may meet, and up to 64 of its points.
     Helds what = {0};
     for (size_t i = 0; i < rigid.n; i++) {
-        Held h = {.part = rigid.p[i].part};
+        Held h = {.part = rigid.p[i].part, .hand = rigid.p[i].bone};
+        while (h.hand != NO_BONE && strncmp(f->joints.p[h.hand].name, "hand_", 5)) h.hand = f->joints.p[h.hand].parent;
         for (size_t q = 0; q < body.n; q++) { bool near = false; for (size_t k = 0; k < CORNERS(body.p[q]) && !near; k++) near = beside(f, AT(f->skin, CORNER(body.p[q], k)).c[0].bone, rigid.p[i].bone); if (!near) PUSH(m, h.own, body.p[q]); }
         if (!h.own.n) continue;
         Ids pts = {0};
@@ -404,6 +408,7 @@ static bool held(const Sensing *o) {
         V3s at = rig_posed(once, f, c->frames.p[i], i < c->morphs.n ? c->morphs.p[i] : (Floats){0}, o->s->threads);
         Winding whole_;
         bool made = false;
+        const Pose stands_ = rig_where(once, f, c->frames.p[i]);
         for (size_t w = 0; w < what.n; w++) {
             const Held *h = &what.p[w];
             // Only the body near it is looked through: a box round its points, as far again as it looks.
@@ -427,6 +432,10 @@ static bool held(const Sensing *o) {
                 if (!bvh_nearest(&tree, q, reach, &near)) continue;
                 const Tri3 *t = &AT(tris, near.tri);
                 if (!(dot(sub(q, near.at), cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]))) < 0.f && near.d > 0.01f * o->scale && (of == NO_BONE || near.d > worst))) continue;
+                // A handle lies against the heel of the hand, whose skin goes with the wrist.
+                bool heel = false;
+                for (int e = 0; e < 2 && h->hand != NO_BONE; e++) { const size_t j = e ? second : h->hand; heel |= j != NO_BONE && len(sub(near.at, AT(stands_, j).t)) < 0.13f * o->scale; }
+                if (heel) continue;
                 if (!made) {
                     Tri3s skin = {0};
                     for (size_t b = 0; b < body.n; b++) for (size_t v = 2; v < CORNERS(body.p[b]); v++) PUSH(once, skin, (Tri3){{AT(at, CORNER(body.p[b], 0)), AT(at, CORNER(body.p[b], v - 1)), AT(at, CORNER(body.p[b], v))}});
