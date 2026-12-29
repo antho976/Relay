@@ -1,4 +1,5 @@
-// A model's file looked at through and through (c/probe): a .glb, or, where it begins with a brace, a .gltf that is made one first.
+// A model's file looked at through and through (c/probe): a .glb, or, where it begins with a brace, a .gltf that is made one first; said plainly as every one
+// from outside is.
 #include "fuzz/fuzz.h"
 #include "probe/probe.h"
 #include "probe/pack.h"
@@ -13,8 +14,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     mem_open(m);
     const char *why = NULL;
     ProbeFile f;
+    Bytes all = {0};
     if (n && *p == '{') { Bytes b; why = probe_pack(m, p, n, (ProbeFrom){NULL, beside}, &b); p = b.p; n = b.n; }
-    if (!why) why = probe_read(m, p, n, &f);
+    if (!why) bytes_put(m, &all, p, n);
+    if (!why) why = probe_plain(m, &all, false);
+    if (!why) why = probe_gloss(m, &all);
+    if (!why) why = probe_read(m, all.p, all.n, &f);
     if (why) { if (!*why) give_up("refused without a reason"); }
     else {
         ProbeFinds l = {0};

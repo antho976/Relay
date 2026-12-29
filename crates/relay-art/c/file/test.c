@@ -237,6 +237,20 @@ static Bytes only_said(Mem *m, const char *json) {
     return b;
 }
 
+/// A triangle whose places are nothing but changes (sparse), or changes to those of a view: corner 1 to (4, 5, 6). `other`: its numbers are in a second buffer.
+static Bytes changes(Mem *m, bool on_view, bool other) {
+    const char *base = on_view ? "\"bufferView\":2," : "";
+    char json[900];
+    snprintf(json, sizeof json, "{\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+        "\"accessors\":[{%s\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"sparse\":{\"count\":1,\"indices\":{\"bufferView\":0,\"componentType\":5123},\"values\":{\"bufferView\":1}}}],"
+        "\"bufferViews\":[{\"byteLength\":2},{\"byteOffset\":4,\"byteLength\":12},{\"buffer\":%d,\"byteOffset\":16,\"byteLength\":36}],\"buffers\":[{\"byteLength\":52}]}", base, other);
+    Bytes b = only_said(m, json);
+    static const uint16_t WHICH[2] = {1, 0};
+    static const float TO[3] = {4.f, 5.f, 6.f}, AT[9] = {7.f, 0.f, 0.f, 7.f, 0.f, 0.f, 7.f, 1.f, 0.f};
+    bytes_u32(m, &b, 52); bytes_put(m, &b, "BIN", 4); bytes_put(m, &b, WHICH, 4); bytes_put(m, &b, TO, 12); bytes_put(m, &b, AT, 36);
+    return b;
+}
+
 // ---- spoiling
 
 /// The file with one to four things done to it.
@@ -273,7 +287,8 @@ static void spoil(size_t times) {
     }
     glb[0] = model(&keep, 3, GLB_GAME);
     glb[1] = model(&keep, 2, GLB_PARTS);
-    glb[2] = glb[3] = figure(&keep);
+    glb[2] = figure(&keep);
+    glb[3] = changes(&keep, true, false);
     size_t good[3] = {0};
     for (size_t i = 0; i < times; i++) {
         Mem m;
@@ -342,6 +357,16 @@ static void all(void) {
     Glb g;
     Wrong w;
     CHECK(try_glb(b.p, b.n) && !glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w));
+    // Places that are changes to others, or to none; and numbers of a buffer that is not in the file.
+    for (int on = 0; on < 2; on++) {
+        b = changes(&m, on, false);
+        CHECK(try_glb(b.p, b.n) && glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w) && g.at.n == 3);
+        float most = -1e9f, least = 1e9f;
+        for (size_t i = 0; i < 3; i++) for (int k = 0; k < 3; k++) { const float x = g.at.p[i].v[k]; most = x > most ? x : most; if (!k) least = x < least ? x : least; }
+        CHECK(most == (on ? 7.f : 6.f) && least == (on ? 4.f : 0.f));
+    }
+    b = changes(&m, true, true);
+    CHECK(!try_glb(b.p, b.n));
     // A deep one is refused, a small one that says it is large too.
     Bytes deep = {0};
     for (int i = 0; i < 100000; i++) PUSH(&m, deep, '[');

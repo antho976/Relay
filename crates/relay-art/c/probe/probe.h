@@ -20,6 +20,7 @@ LIST(ProbePart, ProbeParts);
 typedef struct { const uint8_t *p; size_t n; const char *why; } ProbeImage;
 LIST(ProbeImage, ProbeImages);
 LIST(Mesh, ProbeHulls);
+LIST(const char *, ProbeSaid);
 typedef enum { PROBE_COLOR, PROBE_ROUGH, PROBE_NORMAL, PROBE_DARK, PROBE_GLOW, PROBE_KINDS } ProbeKind;
 /// Of a material: which picture, on which set of UVs, and what the file lays between them (KHR_texture_transform).
 typedef struct { uint32_t image; unsigned set; double by[2], size[2], turn; } ProbeTex;
@@ -28,6 +29,7 @@ LIST(ProbeMat, ProbeMats);
 typedef struct {
     V3s at, way;                 // of each point; `way` its normal, nothing where the file has none
     V2s uv;                      // of each point, of the set its pictures lie on
+    Rgbas color;                 // of each point, white where the file has none
     V3s tan;                     // the file's tangents, as long as 1 or, where the third way is turned over (w = -1), 2; nothing where it has none
     Tris tris;
     Ids part;                    // of each triangle
@@ -36,6 +38,7 @@ typedef struct {
     ProbeImages images;
     ProbeHulls hulls;            // what is named UCX_ and the like: for a game to bump into, not seen
     size_t nodes, clips, bones, lines;       // lines: how many surfaces of points or lines there are, which are not looked at
+    ProbeSaid left;              // what of it is not looked at, in words (probe_plain)
     const char *name;            // of its first mesh that is seen; NULL: it has none
     bool ours;                   // this tool wrote it
     bool marked;                 // whoever looks at pictures sets it: what is found says its faces and edges too

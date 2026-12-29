@@ -36,11 +36,23 @@ static const char *get(Mem *m, Text uri, ProbeFrom from, Bytes *out) {
 }
 static bool pad(Mem *m, Bytes *b, uint8_t with) { while (b->n % 4) PUSH(m, *b, with); return b->n <= MOST; }
 
-const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, Bytes *out) {
-    JsonWrong w;
-    Tree *doc = jot_read(m, (Text){(const char *)gltf, n}, &w);
-    if (!doc) return jot_fmt(m, "its JSON is broken: %s", w.why);
-    if (doc->kind != JSON_OBJECT) return "it is no glTF";
+const char *probe_bound(Mem *m, const Tree *doc, const Bytes *bin, Bytes *out) {
+    const Text t = jot_text(m, doc, false);
+    const size_t text = (t.n + 3) & ~(size_t)3, long_ = 20 + text + (bin->n ? 8 + bin->n : 0);
+    if (text > MOST || bin->n > MOST || long_ > MOST) return "it is larger than 1 GB";
+    *out = (Bytes){0};
+    bytes_put(m, out, "glTF", 4);
+    bytes_u32(m, out, 2);
+    bytes_u32(m, out, (uint32_t)long_);
+    bytes_u32(m, out, (uint32_t)text);
+    bytes_u32(m, out, 0x4E4F534A);
+    bytes_put(m, out, t.p, t.n);
+    while (out->n < 20 + text) PUSH(m, *out, ' ');
+    if (bin->n) { bytes_u32(m, out, (uint32_t)bin->n); bytes_u32(m, out, 0x004E4942); bytes_put(m, out, bin->p, bin->n); }
+    return NULL;
+}
+/// `own`: the numbers a .glb has in itself, which are those of its first buffer when that names no file.
+static const char *packed(Mem *m, Tree *doc, const uint8_t *own, size_t many_own, ProbeFrom from, Bytes *out) {
     Bytes bin = {0};
     struct { size_t *p, n, cap; } begins = {0}, sizes = {0};
     const Tree *buffers = jot_get(doc, "buffers");
@@ -48,8 +60,13 @@ const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, By
         Text uri;
         Bytes b = {0};
         const char *why;
-        if (!jot_word(jot_get(buffers->p[i].is, "uri"), &uri)) return "it names no file for its numbers";
-        if ((why = get(m, uri, from, &b))) return why;
+        const Tree *x = jot_get(buffers->p[i].is, "extensions");
+        // One that stands for what is packed, for readers that cannot unpack it, need not be there.
+        const bool spare = jot_yes(jot_get(jot_get(x, "EXT_meshopt_compression"), "fallback")) || jot_yes(jot_get(jot_get(x, "KHR_meshopt_compression"), "fallback"));
+        if (spare) {}
+        else if (jot_word(jot_get(buffers->p[i].is, "uri"), &uri)) { if ((why = get(m, uri, from, &b))) return why; }
+        else if (!i && own) bytes_put(m, &b, own, many_own);
+        else return "it names no file for its numbers";
         PUSH(m, begins, bin.n);
         PUSH(m, sizes, b.n);
         if (b.n > MOST - bin.n) return "it is larger than 1 GB";
@@ -60,6 +77,17 @@ const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, By
     for (size_t i = 0; views && views->kind == JSON_LIST && i < views->n; i++) {
         Tree *v = views->p[i].is;
         uint64_t of = 0, off = 0, many;
+        // What is packed says where by itself: the other place is the spare one's.
+        for (int k = 0; k < 2; k++) {
+            Tree *x = jot_there(v, "extensions");
+            if (x && x->kind == JSON_OBJECT) x = jot_there(x, k ? "KHR_meshopt_compression" : "EXT_meshopt_compression");
+            if (!x || x->kind != JSON_OBJECT) continue;
+            jot_set(m, v, "buffer", jot_copy(m, jot_get(x, "buffer")));
+            jot_set(m, v, "byteOffset", jot_copy(m, jot_get(x, "byteOffset")));
+            jot_set(m, v, "byteLength", jot_copy(m, jot_get(x, "byteLength")));
+            v = x;
+            break;
+        }
         jot_u64(jot_get(v, "buffer"), &of);
         jot_u64(jot_get(v, "byteOffset"), &off);
         if (v->kind != JSON_OBJECT || of >= begins.n || !jot_u64(jot_get(v, "byteLength"), &many) || off > sizes.p[of] || many > sizes.p[of] - off) return "it is cut short";
@@ -89,19 +117,14 @@ const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, By
     jot_set(m, one, "byteLength", jot_whole(m, (int64_t)bin.n));
     if (bin.n) jot_push(m, l, one);
     jot_set(m, doc, "buffers", l);
-    const Text t = jot_text(m, doc, false);
-    Bytes text = {0};
-    bytes_put(m, &text, t.p, t.n);
-    if (!pad(m, &text, ' ')) return "it is larger than 1 GB";
-    *out = (Bytes){0};
-    bytes_put(m, out, "glTF", 4);
-    bytes_u32(m, out, 2);
-    bytes_u32(m, out, (uint32_t)(20 + text.n + (bin.n ? 8 + bin.n : 0)));
-    bytes_u32(m, out, (uint32_t)text.n);
-    bytes_u32(m, out, 0x4E4F534A);
-    bytes_put(m, out, text.p, text.n);
-    if (bin.n) { bytes_u32(m, out, (uint32_t)bin.n); bytes_u32(m, out, 0x004E4942); bytes_put(m, out, bin.p, bin.n); }
-    return NULL;
+    return probe_bound(m, doc, &bin, out);
+}
+const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, Bytes *out) {
+    JsonWrong w;
+    Tree *doc = jot_read(m, (Text){(const char *)gltf, n}, &w);
+    if (!doc) return jot_fmt(m, "its JSON is broken: %s", w.why);
+    if (doc->kind != JSON_OBJECT) return "it is no glTF";
+    return packed(m, doc, NULL, 0, from, out);
 }
 
 bool probe_gltf(const char *path) { const size_t n = strlen(path); return n >= 5 && !strcasecmp(path + n - 5, ".gltf"); }
@@ -115,15 +138,47 @@ static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {
     if (strncmp(is, dir, n) || is[n] != '/') return "it lies outside its folder";
     return file_load(m, is, MOST, out, &w) ? NULL : jot_fmt(m, "%s", w.why);
 }
+/// Whether a .glb has some of its numbers or pictures in files of their own.
+static Tree *parted(Mem *m, const Bytes *b, const uint8_t **own, size_t *n) {
+    JsonWrong w;
+    if (b->n < 20 || memcmp(b->p, "glTF", 4)) return NULL;
+    const size_t long_ = (size_t)b->p[12] | (size_t)b->p[13] << 8 | (size_t)b->p[14] << 16 | (size_t)b->p[15] << 24;
+    if (long_ > b->n - 20 || !memmem(b->p + 20, long_, "\"uri\"", 5)) return NULL;
+    Tree *doc = jot_read(m, (Text){(const char *)b->p + 20, long_}, &w);
+    Text by;
+    // This tool leaves its pictures beside a .glb on purpose, and knows where they are.
+    if (!doc || doc->kind != JSON_OBJECT || (jot_word(jot_get(jot_get(doc, "asset"), "generator"), &by) && jot_starts(by, "relay-art"))) return NULL;
+    static const char *const LISTS[] = {"buffers", "images"};
+    bool any = false;
+    for (int k = 0; k < 2; k++) { const Tree *l = jot_get(doc, LISTS[k]); for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) any |= jot_get(l->p[i].is, "uri")->kind == JSON_TEXT; }
+    *own = b->p + 20 + long_;
+    *n = 0;
+    if (b->n - 20 - long_ >= 8) {
+        const uint8_t *p = *own;
+        const size_t says = (size_t)p[0] | (size_t)p[1] << 8 | (size_t)p[2] << 16 | (size_t)p[3] << 24, there = b->n - 28 - long_;
+        *own = p + 8;
+        *n = says < there ? says : there;
+    }
+    return any ? doc : NULL;
+}
+static const char *whole_file(Mem *m, const char *path, Bytes *b);
 const char *probe_whole(Mem *m, const char *path, Bytes *b) {
+    const char *why = whole_file(m, path, b);
+    if (!why) why = probe_plain(m, b, false);
+    return why ? why : probe_gloss(m, b);
+}
+static const char *whole_file(Mem *m, const char *path, Bytes *b) {
     char is[PATH_MAX];
-    if (!probe_gltf(path)) return NULL;
+    const uint8_t *own = NULL;
+    size_t many_own = 0;
+    Tree *doc = probe_gltf(path) ? NULL : parted(m, b, &own, &many_own);
+    if (!probe_gltf(path) && !doc) return NULL;
     if (!realpath(path, is)) return "there is no such file";
     char *cut = strrchr(is, '/');
     if (!cut) return "it lies in no folder";
     *cut = 0;
     Bytes out;
-    const char *why = probe_pack(m, b->p, b->n, (ProbeFrom){is, beside}, &out);
+    const char *why = doc ? packed(m, doc, own, many_own, (ProbeFrom){is, beside}, &out) : probe_pack(m, b->p, b->n, (ProbeFrom){is, beside}, &out);
     if (!why) *b = out;
     return why;
 }

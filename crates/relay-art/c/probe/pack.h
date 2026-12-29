@@ -1,5 +1,5 @@
-// A .gltf and what lies beside it, its numbers and its pictures, as the one .glb that all else here reads. It leans on JSON alone (c/tree), so that whoever
-// reads files may ask it.
+// A .gltf and what lies beside it, its numbers and its pictures, as the one .glb that all else here reads, and that said in the one way all readers here
+// know. But for probe_gloss it leans on JSON alone (c/tree), so that whoever reads files may ask it.
 #pragma once
 #include "file/bytes.h"
 #include "tree/tree.h"
@@ -7,6 +7,16 @@
 /// `read`: a file beside it by its name; NULL or why not.
 typedef struct { void *of; const char *(*read)(void *of, Mem *m, const char *name, Bytes *out); } ProbeFrom;
 const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, Bytes *out);
-/// What was read of `path`, made one file where that is a .gltf, and left as it is where not. NULL or why not.
+/// A .glb said plainly, so that each reader here knows all of it: without packing (meshopt), numbers that are changes to others (sparse), whole numbers for places,
+/// ways and UVs, strips, copies (EXT_mesh_gpu_instancing), nodes outside its scene or hidden, nodes whose matrix leans, shapes that are on from the start, and a
+/// second set of UVs. One that has none of these, and any this tool wrote, stays as it is. NULL or why it cannot be read: Draco, and
+/// pictures nobody here reads (KTX2), unless it is wanted `bare`.
+const char *probe_plain(Mem *m, Bytes *b, bool bare);
+/// Materials of the older kind (KHR_materials_pbrSpecularGlossiness), which nothing here reads, as colour, roughness and metal, their pictures painted anew. It
+/// leans on what reads pictures (c/ask).
+const char *probe_gloss(Mem *m, Bytes *b);
+/// What was read of `path`, one file where that is a .gltf or a .glb with files beside it, and then both of the above; what is no model stays as it is. NULL or why not.
 const char *probe_whole(Mem *m, const char *path, Bytes *b);
+/// A .glb of its JSON and its numbers.
+const char *probe_bound(Mem *m, const Tree *doc, const Bytes *bin, Bytes *out);
 bool probe_gltf(const char *path);               // a name that ends so

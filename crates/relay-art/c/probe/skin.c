@@ -421,45 +421,66 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
     }
 }
 
-// ---- pictures are unpacked side by side
-typedef struct { const ProbeFile *f; Pictures out; Whys why; Flags want; struct { Mem *p; size_t n, cap; } own; } Unpack;
+// ---- pictures are unpacked side by side, those of one stuff at a time, and go once no other shows them
+typedef struct { const ProbeFile *f; Pictures out; Whys why; Ids last; struct { Mem *p; size_t n, cap; } own; Flags is; const ProbeMat *mat; } Unpack;
 static void unpack(void *of, size_t from, size_t to) {
     Unpack *u = of;
-    for (size_t i = from; i < to; i++) {
+    for (size_t k = from; k < to; k++) {
+        const uint32_t i = SPOT(u->mat->tex, k).image;
+        // Two of its kinds may be one picture, as occlusion and roughness often are: the first of them has it unpacked.
+        for (size_t j = 0; j < k && i != PROBE_NONE; j++) if (u->mat->tex[j].image == i) goto next;
+        if (i == PROBE_NONE || AT(u->is, i)) continue;
         const ProbeImage *x = &AT(u->f->images, i);
         const char *why = x->why;
-        if (!AT(u->want, i)) continue;
-        if (x->p && !look_picture(&u->own.p[i], x->p, x->n, &AT(u->out, i), &why)) AT(u->out, i) = (Picture){0};
+        if (x->p && !look_picture(&AT(u->own, i), x->p, x->n, &AT(u->out, i), &why)) AT(u->out, i) = (Picture){0};
         AT(u->why, i) = why;
+        next:;
     }
 }
-ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *out) {
+ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *all_out) {
+    Mem *m = to;
     static const char *const CALLED[PROBE_KINDS] = {"colour", "roughness and metal", "normal", "occlusion", "glow"};
     ProbeSkins all = {0};
     Unpack u = {.f = f};
     const ProbeSpots none = {0};
     SIZED(m, u.out, f->images.n);
     SIZED(m, u.why, f->images.n);
-    SIZED(m, u.want, f->images.n);
+    SIZED(m, u.last, f->images.n);
+    SIZED(m, u.is, f->images.n);
     SIZED(m, u.own, f->images.n);
-    FILL(u.want, 0);
+    FILL(u.last, 0);
+    FILL(u.is, 0);
     Flags worn = {0};
     SIZED(m, worn, f->mats.n + 1);
     FILL(worn, 0);
     for (size_t i = 0; i < f->parts.n; i++) AT(worn, f->parts.p[i].mat == PROBE_NONE ? f->mats.n : f->parts.p[i].mat) = 1;
     for (size_t i = 0; i < f->images.n; i++) { mem_open(&u.own.p[i]); u.out.p[i] = (Picture){0}; u.why.p[i] = NULL; }
-    for (size_t i = 0; i < f->mats.n; i++) for (int k = 0; worn.p[i] && k < PROBE_KINDS; k++) if (f->mats.p[i].tex[k].image != PROBE_NONE) AT(u.want, f->mats.p[i].tex[k].image) = 1;
-    share(f->images.n, 1, threads, unpack, &u);
+    for (size_t i = 0; i < f->mats.n; i++) for (int k = 0; worn.p[i] && k < PROBE_KINDS; k++) if (f->mats.p[i].tex[k].image != PROBE_NONE) AT(u.last, f->mats.p[i].tex[k].image) = (uint32_t)i;
+    // Which of a stuff's own triangles each of the file's is: made once, for a file may have thousands of stuffs.
+    Mem lasting;
+    Ids mine = {0};
+    mem_open(&lasting);
+    SIZED(&lasting, mine, f->tris.n);
+    FILL(mine, PROBE_NONE);
     size_t used = 0, bare = 0;
     for (size_t i = 0; i < worn.n; i++) used += worn.p[i];
     for (size_t is = 0; is < worn.n; is++) {
         if (!worn.p[is]) continue;
+        // What one stuff was looked at with goes before the next: only what was found stays.
+        Mem step;
+        ProbeFinds found = {0}, *out = &found;
+        mem_open(&step);
+        m = &step;
         const ProbeMat *mat = is < f->mats.n ? &f->mats.p[is] : NULL;
         ProbeSkin o = {.name = mat ? mat->name : "no material", .maps = ""};
         Laid l = {.m = m, .f = f, .s = s, .mat = mat, .is = (uint32_t)is};
         const char *of = used > 1 ? F("%s: ", o.name) : "";
         const ProbeTex *first = first_of(mat);
-        const size_t told = out->n;
+        if (mat) {
+            u.mat = mat;
+            share(PROBE_KINDS, 1, threads, unpack, &u);
+            for (int k = 0; k < PROBE_KINDS; k++) if (mat->tex[k].image != PROBE_NONE) AT(u.is, mat->tex[k].image) = 1;
+        }
         for (int k = 0; mat && k < PROBE_KINDS; k++) {
             const uint32_t at = mat->tex[k].image;
             if (at == PROBE_NONE) continue;
@@ -470,12 +491,9 @@ ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned t
             if (!o.wide) { o.wide = p->wide; o.high = p->high; }
         }
         // Which of its triangles lie in the picture.
-        Ids mine = {0};
         ProbeSpots without = {0};
         bool colored = false;
         float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
-        SIZED(m, mine, f->tris.n);
-        FILL(mine, PROBE_NONE);
         for (size_t i = 0; i < f->parts.n; i++) {
             const ProbePart *p = &f->parts.p[i];
             if ((p->mat == PROBE_NONE ? f->mats.n : p->mat) != is) continue;
@@ -542,10 +560,28 @@ ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned t
             if (l.maps[PROBE_COLOR] && !l.maps[PROBE_ROUGH] && !mat->clear) tell(m, out, "rough_none", false, F("%sno roughness picture: %.2g all over", of, (double)mat->rough), "one that has rubbed places smoother and hollows rougher", none, NULL);
         }
         // What is wrong with a stuff that is hardly there is told to who asks; and that of UVs no picture lies on.
-        if (o.area < .02 * s->area || !first) for (size_t i = told; i < out->n; i++) if (!out->p[i].error) out->p[i].quiet = true;
+        if (o.area < .02 * s->area || !first) for (size_t i = 0; i < out->n; i++) if (!out->p[i].error) out->p[i].quiet = true;
+        for (size_t i = 0; i < l.tris.n; i++) mine.p[l.tris.p[i]] = PROBE_NONE;
+        MEM_KEEP(to, &step, MEM_ROOT(found), MEM_ROOT(o));
+        m = to;
+        for (size_t i = 0; i < found.n; i++) PUSH(m, *all_out, found.p[i]);
         PUSH(m, all, o);
+        for (int k = 0; mat && k < PROBE_KINDS; k++) {
+            const uint32_t at = mat->tex[k].image;
+            if (at == PROBE_NONE || u.last.p[at] != is || !u.is.p[at]) continue;
+            mem_close(&u.own.p[at]);
+            mem_open(&u.own.p[at]);
+            u.out.p[at] = (Picture){0};
+            u.is.p[at] = 0;
+        }
     }
-    if (bare && bare == used) tell(m, out, "bare", false, "nothing is painted on it: no pictures and no colour at its points", "unwrap it and paint it, if it is to be more than a raw shape", none, NULL);
+    mem_close(&lasting);
+    if (f->left.n) {
+        const char *t = "";
+        for (size_t i = 0; i < f->left.n && i < 3; i++) t = F("%s%s%s", t, i ? "; " : "", f->left.p[i]);
+        tell(m, all_out, "left_out", false, f->left.n > 3 ? F("%s; %zu more", t, f->left.n - 3) : t, "lay all pictures of a material on one set of UVs", none, NULL);
+    }
+    if (bare && bare == used) tell(m, all_out, "bare", false, "nothing is painted on it: no pictures and no colour at its points", "unwrap it and paint it, if it is to be more than a raw shape", none, NULL);
     for (size_t i = 0; i < f->images.n; i++) mem_close(&u.own.p[i]);
     return all;
 }

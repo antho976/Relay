@@ -449,8 +449,10 @@ static void loose(Work *w) {
     o->groups = n;
     if (n < 2) return;
     for (size_t i = 1; i < n; i++) if (o->pieces.p[i].area > o->pieces.p[largest].area) largest = (uint32_t)i;
-    Touch t = {.w = w, .reach = mostf(0.002f * o->big, 0.001f)};
-    t.at = strewn(w, mostf(0.004f * o->big, 0.001f), largest, false);
+    // A millimetre, but of what is a few centimetres large no more than a fiftieth of it: else all of it touches all.
+    const float near_ = leastf(0.001f, 0.02f * o->big);
+    Touch t = {.w = w, .reach = mostf(0.002f * o->big, near_)};
+    t.at = strewn(w, mostf(0.004f * o->big, near_), largest, false);
     SIZED(m, t.own, t.at.n / TOUCHES + 1);
     for (size_t i = 0; i < t.own.n; i++) { t.own.p[i] = (Own){0}; mem_open(&t.own.p[i].mem); }
     share(t.at.n, TOUCHES, w->threads, touches, &t);
@@ -497,7 +499,7 @@ static void loose(Work *w) {
     // The largest piece is mostly in the main group, of which nothing is asked. Where it is not, its points are wanted too.
     Spots asks = t.at;
     if (AT(slot, AT(group, largest)) != main_) {
-        const Spots more = strewn(w, mostf(0.004f * o->big, 0.001f), largest, true);
+        const Spots more = strewn(w, mostf(0.004f * o->big, near_), largest, true);
         asks = (Spots){0};
         for (size_t i = 0; i < t.at.n; i++) PUSH(m, asks, t.at.p[i]);
         for (size_t i = 0; i < more.n; i++) PUSH(m, asks, more.p[i]);
@@ -507,7 +509,7 @@ static void loose(Work *w) {
         enum { ASKS = 300 };
         const Spot s = asks.p[i];
         const uint32_t g = AT(group, s.piece), k = AT(slot, g);
-        if (k == main_ || groups.p[k].low <= w->floor + 0.002f || AT(asked, k)++ % (points.p[k] / ASKS + 1)) continue;
+        if (k == main_ || groups.p[k].low <= w->floor + 2.f * near_ || AT(asked, k)++ % (points.p[k] / ASKS + 1)) continue;
         const Others x = {w, &group, g};
         Near h;
         if (probe_near(&o->tree, s.at, gap.p[k], other, &x, &h)) gap.p[k] = h.d;
@@ -516,7 +518,7 @@ static void loose(Work *w) {
     Ids aloft = {0};
     for (size_t i = 0; i < groups.n; i++) {
         const Group *x = &groups.p[i];
-        if (i == main_ || x->low <= w->floor + 0.002f || gap.p[i] <= mostf(0.003f * o->big, 0.0015f)) continue;
+        if (i == main_ || x->low <= w->floor + 2.f * near_ || gap.p[i] <= mostf(0.003f * o->big, 1.5f * near_)) continue;
         const float down = x->low - w->floor;
         const ProbePiece *p = &AT(o->pieces, x->piece);
         PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("%s from the nearest thing%s", probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));

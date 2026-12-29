@@ -2,20 +2,31 @@
 // nothing else; pictures of normals the right way round and not; two models a known way apart; a .gltf in pieces; and files with some bytes wrong.
 //   test planted        each fault, and the sound one
 //   test again          what a second reader found
+//   test odd            files made elsewhere, one for each odd thing they say (odd.h); their pictures, colours and materials
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
 //   test places <n>     n places apart, all of which are told of
+//   test broken <n>     n of the odd ones with bytes wrong
 //   test race <n>       the same on n threads
 // run: planted
 // run: again
+// run: odd
 // run: spoilt 60
 // run: places 5000
+// run: broken 1200
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #include "file/png.h"
+#include "probe/odd.h"
 #include "probe/probe.h"
 #include "probe/pack.h"
+#include "probe/unpack.h"
 
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
 #define F(...) jot_fmt(m, __VA_ARGS__)
 static unsigned bad;
 static void hold(bool is, const char *what) { if (!is) { bad++; printf("BAD  %s\n", what); } }
@@ -345,6 +356,203 @@ static void again(unsigned threads) {
       hold(why && mem_held(m) - before < (size_t)700 << 20, "a file of 100 KB takes a gigabyte"); }
     mem_close(m);
 }
+// ---- made elsewhere
+static const char *read_odd(Mem *m, Bytes *b, ProbeFile *f) {
+    const char *why = probe_plain(m, b, false);
+    if (!why) why = probe_gloss(m, b);
+    return why ? why : probe_read(m, b->p, b->n, f);
+}
+/// The box with places on the picture and one material: `more` of its attributes, `mats` and what goes with them.
+static const char *painted(Mem *m, Odd *o, const char *more, const char *rest, ProbeFile *f) {
+    static const float UV[8][2] = {{0.f, 0.f}, {.25f, 0.f}, {0.f, .5f}, {.25f, .5f}, {.5f, 0.f}, {.75f, 0.f}, {.5f, .5f}, {.75f, .5f}}, TWO[8][2] = {{1.f, 1.f}, {.5f, 1.f}, {1.f, .5f}, {.5f, .5f}, {.25f, 1.f}, {0.f, 1.f}, {.25f, .5f}, {0.f, .5f}};
+    odd_box(o);
+    odd_put(o, UV, sizeof UV, 5126, "VEC2", 8);
+    odd_put(o, TWO, sizeof TWO, 5126, "VEC2", 8);
+    Bytes b = odd_done(o, F("\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":2,\"TEXCOORD_1\":3%s},\"indices\":1,\"material\":0}]}],%s", more, rest));
+    return read_odd(m, &b, f);
+}
+static Odd bare_(Mem *m) { return (Odd){.m = m, .views = "", .acc = ""}; }
+static Bytes one_color(Mem *m, uint32_t w, const uint8_t by[4]) {
+    Bytes px = {0}, out = {0};
+    Wrong no = {{0}};
+    for (size_t i = 0; i < (size_t)w * w * 4; i++) PUSH(m, px, by[i % 4]);
+    const PngAsk ask = {.wide = w, .high = w, .kind = PNG_RGBA, .bits = 8};
+    if (!png_write(m, &ask, px.p, px.n, &out, &no)) give_up("a picture that cannot be written");
+    return out;
+}
+#define COLOR "\"materials\":[{\"name\":\"skin\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0%s}}%s}],\"textures\":[{%s}],\"images\":[%s]"
+static void odd(void) {
+    for (size_t i = 0; i < ODD_MANY; i++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        OddWant want;
+        ProbeFile f;
+        Bytes b = odd_file(m, i, &want);
+        const char *why = read_odd(m, &b, &f);
+        if (why) { printf("%s: refused, %s\n", want.name, why); hold(want.why && strstr(why, want.why), F("%s: refused, %s", want.name, why)); }
+        else { const OddWant is = odd_seen(f.at.p, f.tris.p, f.tris.n); printf("%s: %s\n", want.name, odd_said(m, &is)); hold(!want.why && odd_same(&is, &want), F("%s: %s; not %s", want.name, odd_said(m, &is), want.why ? "refused" : odd_said(m, &want))); }
+        mem_close(m);
+    }
+    Mem own, *m = &own;
+    mem_open(m);
+    static const uint8_t RED[4] = {200, 30, 20, 255};
+    const Bytes red = one_color(m, 64, RED);
+    ProbeFile f;
+    Odd o;
+    const char *why;
+    // A picture that is named and is not there is told of, not taken as none.
+    { o = bare_(m);
+      why = painted(m, &o, "", F(COLOR, "", "", "\"source\":3", ""), &f);
+      hold(!why && AT(f.mats, 0).tex[PROBE_COLOR].image != PROBE_NONE && AT(f.images, AT(f.mats, 0).tex[PROBE_COLOR].image).why, "a material that names a picture the file does not have is read as one without");
+      Told t = {.f = f}; if (!why) { t.s = probe_form(m, &f, 2, &t.l); t.skins = probe_skin(m, &f, &t.s, 2, &t.l); }
+      const ProbeFind *l = found(&t, "picture"); printf("a picture that is not there: %s\n", l ? l->message : "nothing"); hold(l != NULL, "nothing is said of a picture that is not there"); }
+    { o = bare_(m);
+      why = painted(m, &o, "", F(COLOR, "", "", "\"source\":0", "{\"uri\":\"skin.png\"}"), &f);
+      const char *is = why ? why : AT(f.images, 0).why;
+      printf("a picture that is not beside it: %s\n", is ? is : "nothing");
+      hold(!why && is && strstr(is, "skin.png"), "nothing is said of a picture that is not beside its file"); }
+    // Pictures nobody here reads.
+    { static const uint8_t KTX[16] = "\253KTX 20\273\r\n\032\n\0\0\0"; o = bare_(m); const size_t v = odd_view(&o, KTX, sizeof KTX, "");
+      why = painted(m, &o, "", F(COLOR, "", "", "\"extensions\":{\"KHR_texture_basisu\":{\"source\":0}}", F("{\"mimeType\":\"image/ktx2\",\"bufferView\":%zu}", v)), &f);
+      printf("KTX2: %s\n", why ? why : "read"); hold(why && strstr(why, "KTX2"), "KTX2 pictures are not refused");
+      o = bare_(m); const size_t a = odd_view(&o, KTX, sizeof KTX, ""), b = odd_view(&o, red.p, red.n, "");
+      why = painted(m, &o, "", F(COLOR, "", "", "\"source\":1,\"extensions\":{\"KHR_texture_basisu\":{\"source\":0}}", F("{\"mimeType\":\"image/ktx2\",\"bufferView\":%zu},{\"mimeType\":\"image/png\",\"bufferView\":%zu}", a, b)), &f);
+      hold(!why && AT(f.images, AT(f.mats, 0).tex[PROBE_COLOR].image).n == red.n, "a PNG beside a KTX2 is not taken"); }
+    // The second set of UVs, moved, made smaller and turned; and a picture on the other set, which is left out and told of.
+    { o = bare_(m); const size_t v = odd_view(&o, red.p, red.n, "");
+      why = painted(m, &o, "", F(COLOR, ",\"extensions\":{\"KHR_texture_transform\":{\"texCoord\":1,\"offset\":[0.5,0.25],\"scale\":[2,3],\"rotation\":0.5}}", ",\"occlusionTexture\":{\"index\":0}", "\"source\":0", F("{\"mimeType\":\"image/png\",\"bufferView\":%zu}", v)), &f);
+      const ProbeTex *t = &AT(f.mats, 0).tex[PROBE_COLOR];
+      hold(!why && !t->set && t->by[0] == .5 && t->by[1] == .25 && t->size[0] == 2. && t->size[1] == 3. && t->turn == .5, "how a picture is laid is lost");
+      hold(!why && AT(f.uv, 0).c[0] == 1.f && AT(f.uv, 0).c[1] == 1.f, "the first set of UVs is taken for the second");
+      hold(!why && AT(f.mats, 0).tex[PROBE_DARK].image == PROBE_NONE && f.left.n == 1, "a picture on another set of UVs is not told of");
+      printf("on another set: %s\n", why ? why : f.left.n ? f.left.p[0] : "nothing"); }
+    // A glow left out does not leave the whole of it aglow.
+    { o = bare_(m); odd_box(&o); Bytes b = odd_done(&o, "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}]," ODD_MESH ",\"materials\":[{\"emissiveFactor\":[1,1,1],\"emissiveTexture\":{\"index\":0,\"texCoord\":1},\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],\"textures\":[{}]");
+      why = probe_plain(m, &b, false); hold(!why && !memmem(b.p, b.n, "emissive", 8), "a glow that is left out leaves all of it aglow"); }
+    // Colours of the points: whole numbers, sixteen bits of them, and none.
+    { uint16_t by[8][4]; for (int i = 0; i < 8; i++) { by[i][0] = 65535; by[i][1] = 32896; by[i][2] = 0; by[i][3] = 65535; }
+      o = bare_(m); const size_t a = odd_acc(&o, F("\"bufferView\":%zu,\"componentType\":5123,\"normalized\":true,\"type\":\"VEC4\",\"count\":8", odd_view(&o, by, sizeof by, "")));
+      // Its places are now numbers 1.
+      odd_box(&o);
+      Bytes b = odd_done(&o, F("\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":1,\"COLOR_0\":%zu},\"indices\":2},{\"attributes\":{\"POSITION\":1},\"indices\":2}]}]", a));
+      why = read_odd(m, &b, &f);
+      hold(!why && f.color.n == f.at.n && AT(f.color, 0).c[0] == 255 && AT(f.color, 0).c[1] == 128 && !AT(f.color, 0).c[2] && AT(f.color, f.at.n - 1).c[2] == 255 && AT(f.parts, 0).has_color && !AT(f.parts, 1).has_color, "the colours of its points are lost"); }
+    // The older kind of material: what shines like gold is metal, what shines a little is none.
+    { static const char SHINES[] = "\"materials\":[{\"name\":\"gold\",\"extensions\":{\"KHR_materials_pbrSpecularGlossiness\":{\"diffuseFactor\":[0,0,0,1],\"specularFactor\":[1,0.77,0.34],\"glossinessFactor\":0.7}}},"
+          "{\"name\":\"red\",\"extensions\":{\"KHR_materials_pbrSpecularGlossiness\":{\"diffuseFactor\":[0.8,0.1,0.1,1],\"specularFactor\":[0.04,0.04,0.04],\"glossinessFactor\":0.2}}}]";
+      o = bare_(m); why = painted(m, &o, "", SHINES, &f);
+      if (why) hold(false, why); else {
+          const ProbeMat *a = &AT(f.mats, 0), *b = &AT(f.mats, 1);
+          printf("gold: %.2f %.2f %.2f, metal %.2f, rough %.2f; red: %.2f %.2f %.2f, metal %.2f, rough %.2f\n", (double)a->color[0], (double)a->color[1], (double)a->color[2], (double)a->metal, (double)a->rough, (double)b->color[0], (double)b->color[1], (double)b->color[2], (double)b->metal, (double)b->rough);
+          hold(a->metal > .95f && fabsf(a->color[1] - .77f) < .03f && fabsf(a->rough - .3f) < .01f && b->metal < .02f && fabsf(b->color[0] - .8f) < .05f && fabsf(b->rough - .8f) < .01f, "a material of the older kind is read as white"); } }
+    // A .glb with its picture and more of its numbers beside it.
+    { char dir[] = "/tmp/relay-odd-XXXXXX";
+      if (!mkdtemp(dir)) give_up("no folder to write in");
+      const char *glb = F("%s/a.glb", dir), *png = F("%s/a skin.png", dir), *bin = F("%s/more.bin", dir);
+      o = bare_(m); odd_box(&o);
+      Bytes b = odd_done(&o, "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"material\":0}]}],\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],\"textures\":[{\"source\":0}],\"images\":[{\"uri\":\"a%20skin.png\"}]");
+      // The corners in the other file: its view says the second buffer.
+      uint8_t *view = memmem(b.p, b.n, "{\"buffer\":0,\"byteOffset\":96,", 28), *end = memmem(b.p, b.n, "\"buffers\":[{\"byteLength\":168}]", 30);
+      hold(view && end, "the file to be parted is not as thought");
+      if (view && end) view[10] = '1';
+      Bytes parted_ = {0};
+      if (end) {
+          const size_t to = (size_t)(end - b.p) + 29;
+          static const char MORE[] = ",{\"uri\":\"more.bin\",\"byteLength\":168}";
+          bytes_put(m, &parted_, b.p, to); bytes_put(m, &parted_, MORE, sizeof MORE - 1); bytes_put(m, &parted_, b.p + to, b.n - to);
+          size_t text = b.p[12] | (size_t)b.p[13] << 8;
+          text += sizeof MORE - 1;
+          while (text % 4) { bytes_put(m, &parted_, "", 1); memmove(parted_.p + 21 + text, parted_.p + 20 + text, parted_.n - 21 - text); parted_.p[20 + text++] = ' '; }
+          parted_.p[12] = (uint8_t)text; parted_.p[13] = (uint8_t)(text >> 8);
+      }
+      Bytes numbers = {0};
+      bytes_put(m, &numbers, b.p + b.n - 168, 168);
+      const struct { const char *path; const Bytes *is; } ALL[3] = {{glb, &parted_}, {png, &red}, {bin, &numbers}};
+      for (int k = 0; k < 3; k++) { FILE *to = fopen(ALL[k].path, "wb"); if (!to || fwrite(ALL[k].is->p, 1, ALL[k].is->n, to) != ALL[k].is->n || fclose(to)) give_up("no file could be written"); }
+      why = probe_whole(m, glb, &parted_);
+      if (!why) why = probe_read(m, parted_.p, parted_.n, &f);
+      if (why) hold(false, why); else { const OddWant is = odd_seen(f.at.p, f.tris.p, f.tris.n); printf("with files beside it: %s\n", odd_said(m, &is)); hold(is.tris == 12 && AT(f.images, 0).n == red.n, "a .glb with files beside it is not read whole"); }
+      for (int k = 0; k < 3; k++) unlink(ALL[k].path);
+      rmdir(dir); }
+    // As small as a ring, with a crumb in the air three quarters of a millimetre from it: near is a matter of how large it is.
+    { Parts l = sound(m);
+      box(m, &l.p[0], v3(.215f, 0.f, .2f), v3(.225f, .01f, .21f), 1, false, .3f);
+      for (size_t i = 0; i < l.p[0].at.n; i++) l.p[0].at.p[i] = mul(l.p[0].at.p[i], .05f);
+      put(m, "a crumb beside a ring", &l, NULL, "in_air", v3(.011f, .00025f, .01025f), .0005f, 2); }
+    // Forty pictures of four megabytes: one after the other.
+    { o = bare_(m); const Bytes large = one_color(m, 1024, RED); const size_t v = odd_view(&o, large.p, large.n, "");
+      const char *mats = "", *pics = "", *tex = "", *prims = "";
+      for (int i = 0; i < 40; i++) {
+          mats = F("%s%s{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":%d}}}", mats, i ? "," : "", i); tex = F("%s%s{\"source\":%d}", tex, i ? "," : "", i); pics = F("%s%s{\"bufferView\":%zu,\"mimeType\":\"image/png\"}", pics, i ? "," : "", v);
+          prims = F("%s%s{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":2},\"indices\":1,\"material\":%d}", prims, i ? "," : "", i);
+      }
+      odd_box(&o);
+      const float uv[8][2] = {{0.f, 0.f}, {.25f, 0.f}, {0.f, .5f}, {.25f, .5f}, {.5f, 0.f}, {.75f, 0.f}, {.5f, .5f}, {.75f, .5f}};
+      odd_put(&o, uv, sizeof uv, 5126, "VEC2", 8);
+      Bytes b = odd_done(&o, F("\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[%s]}],\"materials\":[%s],\"textures\":[%s],\"images\":[%s]", prims, mats, tex, pics));
+      Told t; struct rusage was, is;
+      getrusage(RUSAGE_SELF, &was);
+      why = told(m, &b, 2, &t);
+      getrusage(RUSAGE_SELF, &is);
+      hold(!why && t.skins.n == 40, why ? why : "forty materials are not forty");
+#if !defined __SANITIZE_ADDRESS__ && !__has_feature(address_sanitizer)
+      // That checker keeps what was given back.
+      hold(is.ru_maxrss - was.ru_maxrss < 90000, "all pictures of a file are unpacked at once");
+#endif
+    }
+    // What this tool wrote, and what is plain, stays as it is.
+    for (int k = 0; k < 2; k++) {
+        OddWant w;
+        Bytes b = odd_file(m, 0, &w), was = {0};
+        if (k) { o = bare_(m); o.by = "relay-art 1"; odd_box(&o); b = odd_done(&o, "\"scenes\":[{\"nodes\":[0]},{\"nodes\":[1]}],\"nodes\":[{\"mesh\":0},{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"mode\":5}]}]"); }
+        bytes_put(m, &was, b.p, b.n);
+        why = probe_plain(m, &b, false);
+        hold(!why && b.n == was.n && !memcmp(b.p, was.p, b.n), "a file that is plain, or of this tool, is written anew");
+    }
+    mem_close(m);
+}
+static void broken(uint32_t many) {
+    uint32_t s = 11, read_ = 0;
+    for (uint32_t i = 0; i < many; i++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        OddWant want;
+        size_t which = next(&s) % ODD_MANY;
+        if (which == 31 && i > 60) which = 5;
+        Bytes b = odd_file(m, which, &want);
+        const size_t json = b.n < 4000 ? b.n : 4000;
+        for (uint32_t k = 0; k <= next(&s) % 4; k++) { const size_t at = next(&s) % (k % 2 ? b.n : json); if (at >= 20) AT(b, at) = next(&s) % 3 ? (uint8_t)"0919-e.,\"]}"[next(&s) % 11] : (uint8_t)next(&s); }
+        uint8_t *exact = malloc(b.n);
+        if (!exact) give_up("no memory");
+        memcpy(exact, b.p, b.n);
+        b = (Bytes){exact, b.n, b.n};
+        ProbeFile f;
+        const char *why = read_odd(m, &b, &f);
+        if (!why) read_++; else hold(*why, "refused without a reason");
+        mem_close(m);
+        free(exact);
+    }
+    // Packed numbers with bytes wrong, by themselves.
+    for (uint32_t i = 0; i < many * 4; i++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        float at[8][3];
+        odd_places(at);
+        Bytes b = i % 2 ? odd_tris(m, ODD_CORNERS, 36) : odd_rows(m, (const uint8_t *)at, 8, 12), out = {0};
+        for (uint32_t k = 0; k <= next(&s) % 5; k++) AT(b, next(&s) % (k ? b.n : 3)) = (uint8_t)next(&s);
+        if (i % 16 == 0) b.n = next(&s) % b.n;
+        uint8_t *exact = malloc(b.n + !b.n);
+        if (!exact) give_up("no memory");
+        memcpy(exact, b.p, b.n);
+        static const char *const HOW[] = {"NONE", "OCTAHEDRAL", "QUATERNION", "EXPONENTIAL", "COLOR"};
+        const uint32_t how = next(&s) % 5;
+        const char *why = i % 2 ? probe_unpack(m, exact, b.n, next(&s) % 4 ? "TRIANGLES" : "INDICES", "NONE", 36, 4, &out) : probe_unpack(m, exact, b.n, "ATTRIBUTES", HOW[how], how == 0 || how == 3 ? 8 : 12, how == 0 || how == 3 ? 12 : 8, &out);
+        if (why) hold(*why, "refused without a reason");
+        free(exact);
+        mem_close(m);
+    }
+    printf("%u of %u odd files with bytes wrong were read all the same\n", read_, many);
+}
 static void spoilt(uint32_t many, unsigned threads) {
     uint32_t s = 7, read_ = 0;
     for (uint32_t i = 0; i < many; i++) {
@@ -390,6 +598,8 @@ int main(int argc, char **argv) {
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
     if (!strcmp(how, "planted")) planted(4);
     else if (!strcmp(how, "again")) again(4);
+    else if (!strcmp(how, "odd")) odd();
+    else if (!strcmp(how, "broken")) broken(n);
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
     else if (!strcmp(how, "places")) places(n);
     else if (!strcmp(how, "race")) planted(n);

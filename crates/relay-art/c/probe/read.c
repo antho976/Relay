@@ -2,8 +2,8 @@
 #include <stdio.h>
 #include "probe/probe.h"
 
-enum { MOST_TRIS = 8000000, MOST_NODES = 1000000, MOST_BYTES = 1 << 30 };
-typedef struct { Mem *m; Json doc; const uint8_t *bin; size_t n; const char *why; const Json *accessors, *views, *nodes, *meshes; size_t left; } File;
+enum { MOST_TRIS = 8000000, MOST_COPIED = 2000000, MOST_NODES = 1000000, MOST_BYTES = 1 << 30 };
+typedef struct { Mem *m; Json doc; const uint8_t *bin; size_t n; const char *why; const Json *accessors, *views, *nodes, *meshes; size_t left, bytes; } File;
 #define NO(f, ...) ((f)->why = jot_fmt((f)->m, __VA_ARGS__), false)
 
 static const Json *deep(const Json *j, const char *a, const char *b) { return json_get(json_get(j, a), b); }
@@ -162,9 +162,9 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     Mem *m = f->m;
     const Json *is = json_get(p, "attributes"), *more = json_get(p, "extensions"), *which = json_get(p, "indices");
     const uint64_t mode = json_u64_or(json_get(p, "mode"), 4), mat = json_u64_or(json_get(p, "material"), UINT64_MAX);
-    Floats at = {0}, way = {0}, uv = {0}, joints = {0}, weights = {0}, tan = {0};
+    Floats at = {0}, way = {0}, uv = {0}, color = {0}, joints = {0}, weights = {0}, tan = {0};
     Ids corner = {0};
-    size_t each, base = o->at.n;
+    size_t each, shades = 0, base = o->at.n;
     if (mode < 4 || mode > 6) { o->lines++; return true; }
     if (json_get(more, "KHR_draco_mesh_compression")->kind == JSON_OBJECT) return NO(f, "its shape is packed with Draco, which is not read: export it without mesh compression");
     if (json_get(is, "POSITION")->kind != JSON_NUMBER) return NO(f, "a surface has no points");
@@ -173,11 +173,13 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     if (!hull) {
         char set[24];
         snprintf(set, sizeof set, "TEXCOORD_%u", set_of(&o->mats, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE));
-        const Json *w = json_get(is, "NORMAL"), *t = json_get(is, set), *g = json_get(is, "TANGENT");
+        const Json *w = json_get(is, "NORMAL"), *t = json_get(is, set), *g = json_get(is, "TANGENT"), *c = json_get(is, "COLOR_0");
         if (w->kind == JSON_NUMBER && !numbers(f, w, 3, 3, &each, &way, NULL)) return false;
         if (t->kind == JSON_NUMBER && !numbers(f, t, 2, 2, &each, &uv, NULL)) return false;
         if (g->kind == JSON_NUMBER && !numbers(f, g, 4, 4, &each, &tan, NULL)) return false;
+        if (c->kind == JSON_NUMBER && !numbers(f, c, 3, 4, &shades, &color, NULL)) return false;
         if (tan.n != n * 4) tan.n = 0;
+        if (color.n != n * shades) color.n = 0;
         if ((way.n && way.n != n * 3) || (uv.n && uv.n != n * 2)) return NO(f, "a surface has another count of normals or UVs than of points");
     }
     if (skin->n) {
@@ -191,6 +193,8 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     Tris tris = {0};
     const size_t count = mode == 4 ? corner.n / 3 : corner.n > 2 ? corner.n - 2 : 0;
     if (count > MOST_TRIS || o->tris.n + count > MOST_TRIS) return NO(f, "it has more triangles than are read (8 million)");
+    // Each copy of a mesh costs what the first does, and nothing in the file.
+    if (o->tris.n + count > MOST_COPIED && (o->tris.n + count) / 2 > f->bytes) return NO(f, "its copies come to more triangles than are read of so small a file (two million): join what is far off, or leave some out");
     double turn[3][3];
     xf_ways(stood, turn);
     const bool mirrored = !skin->n && xf_size(stood) < 0.;
@@ -198,7 +202,7 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     V3s *points = hull ? &hull_.at : &o->at;
     const size_t first = points->n;
     SIZED(m, *points, first + n);
-    if (!hull) { SIZED(m, o->way, base + n); SIZED(m, o->uv, base + n); SIZED(m, o->tan, base + n); }
+    if (!hull) { SIZED(m, o->way, base + n); SIZED(m, o->uv, base + n); SIZED(m, o->tan, base + n); SIZED(m, o->color, base + n); }
     for (size_t i = 0; i < n; i++) {
         V3 x = three(&at, i), w = way.n ? three(&way, i) : v3(0.f, 0.f, 0.f);
         if (!isfinite(x.c[0]) || !isfinite(x.c[1]) || !isfinite(x.c[2])) return NO(f, "%s: a point is not a number (NaN or infinite)", name);
@@ -231,6 +235,8 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
         if (tan.n) for (int r = 0; r < 3; r++) for (size_t k = 0; k < 3 && !skin->n; k++) t.c[r] += (float)stood->m[r][k] * tan.p[i * 4 + k];
         t = unit(t);
         o->tan.p[base + i] = isfinite(t.c[0] + t.c[1] + t.c[2]) ? z_up(mul(t, (tan.n && tan.p[i * 4 + 3] < 0.f) != (!skin->n && xf_size(stood) < 0.) ? 2.f : 1.f)) : v3(0.f, 0.f, 0.f);
+        Rgba *shade = &o->color.p[base + i];
+        for (size_t k = 0; k < 4; k++) { const float v = color.n && k < shades ? color.p[i * shades + k] : 1.f; shade->c[k] = v > 0.f ? v < 1.f ? (uint8_t)(v * 255.f + .5f) : 255 : 0; }
         o->uv.p[base + i] = uv.n ? (V2){{uv.p[i * 2], uv.p[i * 2 + 1]}} : (V2){{0.f, 0.f}};
     }
     for (size_t t = 0; t < count; t++) {
@@ -248,38 +254,43 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
 }
 
 // ---- its materials and pictures
-static void texture(File *f, const Json *t, ProbeTex *o) {
+static void texture(File *f, ProbeFile *to, const Json *t, ProbeTex *o) {
     uint64_t which, image;
     *o = (ProbeTex){.image = PROBE_NONE, .size = {1., 1.}};
     if (!json_u64(json_get(t, "index"), &which)) return;
     const Json *x = json_at(json_get(&f->doc, "textures"), which), *more = json_get(x, "extensions"), *laid = deep(t, "extensions", "KHR_texture_transform");
-    if (!json_u64(deep(more, "EXT_texture_webp", "source"), &image) && !json_u64(json_get(x, "source"), &image) && !json_u64(deep(more, "KHR_texture_basisu", "source"), &image)) return;
-    if (image < many(json_get(&f->doc, "images"))) o->image = (uint32_t)image;
+    if (!json_u64(deep(more, "EXT_texture_webp", "source"), &image) && !json_u64(json_get(x, "source"), &image) && !json_u64(deep(more, "KHR_texture_basisu", "source"), &image)) image = UINT64_MAX;
+    // One that names a picture the file has not is no material without one.
+    if (image >= many(json_get(&f->doc, "images"))) { image = to->images.n; PUSH(f->m, to->images, ((ProbeImage){.why = "it names one that the file does not have"})); }
+    o->image = (uint32_t)image;
     o->set = (unsigned)json_u64_or(json_get(laid, "texCoord"), json_u64_or(json_get(t, "texCoord"), 0)) % 1000u;
     for (size_t k = 0; k < 2; k++) { o->by[k] = real(json_at(json_get(laid, "offset"), k), 0.); o->size[k] = real(json_at(json_get(laid, "scale"), k), 1.); }
     o->turn = real(json_get(laid, "rotation"), 0.);
 }
 static void materials(File *f, ProbeFile *o) {
     const Json *l = json_get(&f->doc, "materials"), *pictures = json_get(&f->doc, "images");
+    for (size_t i = 0; i < many(pictures); i++) {
+        uint64_t v;
+        ProbeImage x = {0};
+        if (!json_u64(json_get(json_at(pictures, i), "bufferView"), &v)) {
+            const Json *at = json_get(json_at(pictures, i), "uri");
+            x.why = at->kind == JSON_TEXT && at->n < 200 && (at->n < 5 || memcmp(at->text, "data:", 5)) ? jot_fmt(f->m, "%.*s, which it names, is not beside it", (int)at->n, at->text) : "it is not in the file";
+        }
+        else if (!view_of(f, v, &x.p, &x.n, NULL)) { x = (ProbeImage){.why = f->why}; f->why = NULL; }
+        PUSH(f->m, o->images, x);
+    }
     for (size_t i = 0; i < many(l); i++) {
         const Json *j = json_at(l, i), *b = json_get(j, "pbrMetallicRoughness"), *c = json_get(b, "baseColorFactor"), *mode = json_get(j, "alphaMode"), *name = json_get(j, "name");
         ProbeMat x = {.name = name->kind == JSON_TEXT && name->n ? word(f, name) : jot_fmt(f->m, "material %zu", i), .metal = (float)real(json_get(b, "metallicFactor"), 1.), .rough = (float)real(json_get(b, "roughnessFactor"), 1.),
             .bump = (float)real(deep(j, "normalTexture", "scale"), 1.), .cut = json_is(mode, "MASK"), .both = json_get(j, "doubleSided")->kind == JSON_TRUE};
         for (size_t k = 0; k < 4; k++) x.color[k] = (float)real(json_at(c, k), 1.);
         x.clear = json_is(mode, "BLEND") || real(json_get(deep(j, "extensions", "KHR_materials_transmission"), "transmissionFactor"), 0.) > .5;
-        texture(f, json_get(b, "baseColorTexture"), &x.tex[PROBE_COLOR]);
-        texture(f, json_get(b, "metallicRoughnessTexture"), &x.tex[PROBE_ROUGH]);
-        texture(f, json_get(j, "normalTexture"), &x.tex[PROBE_NORMAL]);
-        texture(f, json_get(j, "occlusionTexture"), &x.tex[PROBE_DARK]);
-        texture(f, json_get(j, "emissiveTexture"), &x.tex[PROBE_GLOW]);
+        texture(f, o, json_get(b, "baseColorTexture"), &x.tex[PROBE_COLOR]);
+        texture(f, o, json_get(b, "metallicRoughnessTexture"), &x.tex[PROBE_ROUGH]);
+        texture(f, o, json_get(j, "normalTexture"), &x.tex[PROBE_NORMAL]);
+        texture(f, o, json_get(j, "occlusionTexture"), &x.tex[PROBE_DARK]);
+        texture(f, o, json_get(j, "emissiveTexture"), &x.tex[PROBE_GLOW]);
         PUSH(f->m, o->mats, x);
-    }
-    for (size_t i = 0; i < many(pictures); i++) {
-        uint64_t v;
-        ProbeImage x = {0};
-        if (!json_u64(json_get(json_at(pictures, i), "bufferView"), &v)) x.why = "it is not in the file";
-        else if (!view_of(f, v, &x.p, &x.n, NULL)) { x = (ProbeImage){.why = f->why}; f->why = NULL; }
-        PUSH(f->m, o->images, x);
     }
 }
 
@@ -308,6 +319,8 @@ static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
     for (size_t i = 0; i < many(f->views); i++) if (json_get(json_get(json_at(f->views, i), "extensions"), "EXT_meshopt_compression")->kind == JSON_OBJECT) return NO(f, "its shape is packed with meshopt, which is not read: export it without mesh compression");
     const char *by = word(f, deep(&f->doc, "asset", "generator"));
     o->ours = by && begins(by, "relay-art");
+    const Json *left = json_get(deep(&f->doc, "asset", "extras"), "relay_left");
+    for (size_t i = 0; i < many(left); i++) { const char *t = word(f, json_at(left, i)); if (t) PUSH(m, o->left, t); }
     o->clips = many(json_get(&f->doc, "animations"));
     for (size_t i = 0; i < many(json_get(&f->doc, "skins")); i++) o->bones += many(json_get(json_at(json_get(&f->doc, "skins"), i), "joints"));
     materials(f, o);
@@ -345,7 +358,7 @@ static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
     return o->tris.n ? true : NO(f, o->lines ? "it has only points and lines, no triangles" : "there is no mesh in its scene");
 }
 const char *probe_read(Mem *m, const uint8_t *file, size_t n, ProbeFile *out) {
-    File f = {.m = m, .left = 100000000};
+    File f = {.m = m, .left = 100000000, .bytes = n};
     *out = (ProbeFile){0};
     if (n > MOST_BYTES) return "it is larger than 1 GB";
     return read(&f, file, n, out) ? NULL : f.why;

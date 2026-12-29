@@ -2,6 +2,7 @@
 #include "make/in.h"
 #include "fig/ask.h"
 #include "model/npz.h"
+#include "probe/pack.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -50,6 +51,9 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         Bytes b = {0};
         Wrong w;
         if (!file_load(m, p, (size_t)1 << 30, &b, &w)) return make_say(m, "%s: %s", path, w.why);
+        // What lies beside it put in, and said plainly, as all else that is read from outside.
+        const char *no = probe_whole(m, p, &b);
+        if (no) return make_say(m, "%s: %s", path, no);
         const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.'), *name = make_word(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
         const ShelfKey sum = shelf_key(b.p, b.n);
         Bytes as = b;
