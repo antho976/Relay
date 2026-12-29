@@ -231,8 +231,8 @@ static V3 leaves(const Neck *n, V3 to) {
 #undef ALONG
 }
 static float over_z(const void *of, V3 p) { return p.c[2] - *(const float *)of; }
-/// Over a slender neck's middle, but clear of heavy shoulders.
-float cast_parting(SkelBones b, const FleshField *body, float cm) {
+/// Over a slender neck's middle, but clear of heavy shoulders. side: how far off the middle the skin is there, in the head's centimetres.
+float cast_parting(SkelBones b, const FleshField *body, float cm, float *side) {
     float a = body_bone(b, "neck_01").c[2], c = body_bone(b, "head").c[2], wide[8], least_ = FLT_MAX;
     for (int i = 0; i < 8; i++) {
         float z = a + (c - a) * (0.60f + 0.05f * (float)i);
@@ -240,8 +240,10 @@ float cast_parting(SkelBones b, const FleshField *body, float cm) {
         wide[i] = leaves(&n, v3(1.f, within_neck(&n, z).c[1], z)).c[0];
         least_ = leastf(least_, wide[i]);
     }
-    for (int i = 0; i < 8; i++) if (wide[i] < 1.16f * least_) return 0.60f + 0.05f * (float)i;
-    return 0.60f;
+    int at = 0;
+    while (at < 7 && !(wide[at] < 1.16f * least_)) at++;
+    *side = wide[at] / cm;
+    return 0.60f + 0.05f * (float)at;
 }
 static V3 on_neck(const Neck *n, V3 q) {
     float cm = n->cm;
@@ -317,26 +319,28 @@ static void cast_fine(void *of, size_t a, size_t end) {
         AT(j->fine, i) = v3(q.c[0] == 0.f ? 0.f : mostf(to.c[0], 1e-5f), to.c[1], to.c[2]);
     }
 }
-typedef struct { V3s at, next; Ids on, from, near; Floats by; } Relax;
+/// behind: the first number of a place in the middle at the back, where places are said by the way round; 0 where they are not.
+typedef struct { V3s at, next; Ids on, from, near; Floats by; float behind; } Relax;
 static void relax_some(void *of, size_t a, size_t to) {
     Relax *r = of;
     for (size_t j = a; j < to; j++) {
         uint32_t i = AT(r->on, j);
         V3 p = AT(r->at, i), sum = none3();
         // Beside the middle what is off it is there twice, once on the other side.
-        bool mid = p.c[0] == 0.f;
+        bool mid = p.c[0] == 0.f || (r->behind > 0.f && p.c[0] == r->behind);
         float all = 0.f;
-        for (uint32_t e = AT(r->from, i); e < AT(r->from, i + 1); e++) { V3 q = AT(r->at, AT(r->near, e)); float k = mid && q.c[0] != 0.f ? 2.f : 1.f; sum = add(sum, mul(v3(mid ? 0.f : q.c[0], q.c[1], q.c[2]), k)); all += k; }
+        for (uint32_t e = AT(r->from, i); e < AT(r->from, i + 1); e++) { V3 q = AT(r->at, AT(r->near, e)); float k = mid && q.c[0] != p.c[0] ? 2.f : 1.f; sum = add(sum, mul(v3(mid ? p.c[0] : q.c[0], q.c[1], q.c[2]), k)); all += k; }
         AT(r->next, j) = lerp(p, mul(sum, 1.f / all), AT(r->by, j));
+        if (mid) AT(r->next, j).c[0] = p.c[0];
     }
 }
 /// The neck's rows drawn even between jaw and rim: a scan has them as its shoulders were, close here and wide there, and laid on another
 /// body they would crease.
-static void relax_by(const BustBase *b, V3s at, Floats much, int rounds, unsigned threads) {
+static void relax_by(const BustBase *b, V3s at, Floats much, float behind, int rounds, unsigned threads) {
     const CageNet *net = &AT(b->nets, b->nets.n - 1);
     Mem own;
     mem_open(&own);
-    Relax r = {.at = at};
+    Relax r = {.at = at, .behind = behind};
     Ids room = {0};
     for (uint32_t i = 0; i < at.n; i++) if (AT(much, i) > 0.f) { PUSH(&own, r.on, i); PUSH(&own, r.by, AT(much, i)); }
     SIZED(&own, r.from, at.n + 1);
@@ -357,7 +361,7 @@ static void relax(const BustBase *b, V3s at, Floats is, int rounds, unsigned thr
     Floats much = {0};
     SIZED(&own, much, at.n);
     for (size_t i = 0; i < at.n; i++) { float k = AT(is, i * 4 + 1); AT(much, i) = k > 0.05f && k < 0.999f ? 0.6f * easef((k - 0.05f) / 0.3f) : 0.f; }
-    relax_by(b, at, much, rounds, threads);
+    relax_by(b, at, much, 0.f, rounds, threads);
     mem_close(&own);
 }
 typedef struct { const Casting *j; V3s row; Floats much; } Throat;
@@ -366,30 +370,38 @@ static void throat_some(void *of, size_t a, size_t to) {
     const Casting *j = t->j;
     for (size_t i = a; i < to; i++) {
         V3 q = AT(j->fine, i);
-        float k = AT(j->is, i * 4 + 1), front = easef((1.25f - fabsf(round_it(j, q))) / 0.6f), far = FLT_MAX;
-        if (front <= 0.f || k >= 0.999f || AT(j->is, i * 4 + 2) > 0.02f) { AT(t->much, i) = 0.f; continue; }
+        // A head that hangs before its shoulders has a nape laid by its own columns.
+        float k = AT(j->is, i * 4 + 1), round = fabsf(round_it(j, q)), front = easef((1.25f - round) / 0.6f), far = FLT_MAX;
+        float on = j->n->has_axis ? front : 1.f, reach = 2.4f + 0.4f * front;
+        if (on <= 0.f || k >= 0.999f || AT(j->is, i * 4 + 2) > 0.02f) { AT(t->much, i) = 0.f; continue; }
         if (k <= 0.05f) for (size_t e = 0; e < t->row.n; e++) { V3 d = sub(AT(t->row, e), q); far = leastf(far, dot(d, d)); }
-        AT(t->much, i) = 0.6f * front * (k > 0.05f ? 1.f : easef((2.8f - sqrtf(far) / j->cm) / 2.f));
+        AT(t->much, i) = 0.6f * on * (k > 0.05f ? 1.f : easef((reach - sqrtf(far) / j->cm) / 2.f));
     }
 }
+#define BEHIND 3.14159274f
 /// Under the chin a scan's skin goes in as far as its own neck was thin, and the body's throat stands before that: a fold and a step on every
-/// neck. From the floor of the mouth to the body's first row the throat is one drawn skin.
+/// neck. From the floor of the mouth to the body's first row the throat is one drawn skin. So is the nape, from the skull down: a scan's is
+/// 6.5 cm high, and squeezed into two under a head that sits low it stood out over the shoulders in a rim that crossed itself.
 static void throat(const Casting *j, unsigned threads) {
     Mem own;
     mem_open(&own);
     Throat t = {.j = j};
-    for (size_t i = 0; i < j->fine.n; i++) { float k = AT(j->is, i * 4 + 1); if (k > 0.05f && k < 0.30f && fabsf(round_it(j, AT(j->fine, i))) < 1.4f) PUSH(&own, t.row, AT(j->fine, i)); }
+    float most_ = j->n->has_axis ? 1.4f : FLT_MAX;
+    for (size_t i = 0; i < j->fine.n; i++) { float k = AT(j->is, i * 4 + 1); if (k > 0.05f && k < 0.30f && fabsf(round_it(j, AT(j->fine, i))) < most_) PUSH(&own, t.row, AT(j->fine, i)); }
     SIZED(&own, t.much, j->fine.n);
     share(j->fine.n, 256, threads, throat_some, &t);
     // Drawn by the way round, how far out and how high: drawn as it stands in the room it would go in round the neck as a film does.
-    const float mid = j->at.c[1] + 1.2f * j->cm;
+    // About the middle of its own neck: under a large head a thin one stands wholly before the middle of a usual one.
+    float ends[2] = {FLT_MAX, -FLT_MAX};
+    for (size_t i = 0; i < j->fine.n && !j->n->has_axis; i++) if (AT(j->is, i * 4 + 1) > 0.999f && AT(j->fine, i).c[0] == 0.f) { float y = AT(j->fine, i).c[1]; ends[0] = leastf(ends[0], y); ends[1] = mostf(ends[1], y); }
+    const float mid = ends[0] < ends[1] ? 0.5f * (ends[0] + ends[1]) : j->at.c[1] + 1.2f * j->cm;
     V3s by = {0};
     SIZED(&own, by, j->fine.n);
-    for (size_t i = 0; i < by.n; i++) { V3 q = AT(j->fine, i); AT(by, i) = v3(q.c[0] == 0.f ? 0.f : round_it(j, q), hypotf(q.c[0], mid - q.c[1]), q.c[2]); }
-    relax_by(j->c, by, t.much, 160, threads);
+    for (size_t i = 0; i < by.n; i++) { V3 q = AT(j->fine, i); AT(by, i) = v3(q.c[0] != 0.f ? atan2f(q.c[0], mid - q.c[1]) : q.c[1] > mid ? BEHIND : 0.f, hypotf(q.c[0], mid - q.c[1]), q.c[2]); }
+    relax_by(j->c, by, t.much, BEHIND, 160, threads);
     for (size_t i = 0; i < by.n; i++) if (AT(t.much, i) > 0.f) {
         V3 b = AT(by, i);
-        AT(j->fine, i) = v3(b.c[0] == 0.f ? 0.f : b.c[1] * sinf(b.c[0]), mid - b.c[1] * cosf(b.c[0]), b.c[2]);
+        AT(j->fine, i) = v3(b.c[0] == 0.f || b.c[0] == BEHIND ? 0.f : b.c[1] * sinf(b.c[0]), mid - b.c[1] * cosf(b.c[0]), b.c[2]);
     }
     mem_close(&own);
 }

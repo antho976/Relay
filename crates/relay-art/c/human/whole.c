@@ -3,12 +3,13 @@
 #include <stdio.h>
 #include "human/head.h"
 
-/// The plane head and body part at: how far over it a place is. low: that of one made of the field, cut lower.
-typedef struct { float z, drop, lean, neck_y, slope_from, throat, s; bool low, brute; } Parting;
+/// The plane head and body part at: how far over it a place is. low: that of one made of the field, cut lower. rise: how fast it goes up at the
+/// sides, where the shoulders of one with hardly a neck stand up to its jaw: a level one ran out over them, in a corner and a fold.
+typedef struct { float z, drop, lean, neck_y, slope_from, throat, s, rise; bool low, brute; } Parting;
 static float at_neck(const void *of, V3 p) {
     const Parting *c = of;
     float x = p.c[2] - c->z, side = fabsf(p.c[0]);
-    x -= c->low ? 1.1f * mostf(side - c->slope_from, 0.f) : c->lean * (p.c[1] - c->neck_y) + (c->brute ? 1.1f * mostf(side - 0.15f * c->s, 0.f) : 0.f);
+    x -= c->low ? 1.1f * mostf(side - c->slope_from, 0.f) : c->lean * (p.c[1] - c->neck_y) + (c->brute ? 1.1f * mostf(side - 0.15f * c->s, 0.f) : c->rise * mostf(side - c->slope_from, 0.f));
     return x + (c->drop > 0.f ? withinf(1.5f * (c->throat - p.c[1]), 0.f, c->drop) : 0.f);
 }
 
@@ -351,7 +352,9 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     if (caged) body = flesh_field(m, make.pieces, threads);
     float cm, drop = fat ? 0.14f * s : 0.f;
     if (caged) cast_place(h, b, &cm);
-    o.neck.z = brute ? plane[1] : UP_NECK(caged ? cast_parting(b, &body, cm) : 0.42f);
+    float wide = 0.f;
+    o.neck.z = brute ? plane[1] : UP_NECK(caged ? cast_parting(b, &body, cm, &wide) : 0.42f);
+    if (!brute) o.neck.rise = 1.1f * easef((wide - 7.8f) / 2.f);
     o.neck.drop = caged ? 0.f : drop;
     PlaceNumber cut = {at_neck, &o.neck};
     HeadCast *cast = NULL;
@@ -598,7 +601,9 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     w.twin = rind_mirror(m, &skin);
     w.at = skin.at;
     HumanGroup g = {.at = skin.at, .tris = skin.tris};
-    g.hang = hang_new(m, &f, h, b, names, skin.at, threads);
+    Flags heads_own = {0};
+    if (cast) for (size_t v = 0; v < skin.at.n; v++) { uint32_t own = own_of(&w, of_left(&w, v)); PUSH(m, heads_own, own != UINT32_MAX && AT(cast->is, 4 * (size_t)own + 1) < 0.02f); }
+    g.hang = hang_new(m, &f, h, b, names, skin.at, heads_own, threads);
     hang_even(m, g.hang, skin.tris, names, hang_HAND, 6, 4, threads);
     HangRound round[4];
     size_t rounds = 0;

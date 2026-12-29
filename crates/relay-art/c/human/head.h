@@ -14,7 +14,7 @@ BustHead cast_blocked(Mem *m, const HeadLore *l, const HumanRecipe *h, unsigned 
 SkullMouth cast_mouth(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, uint32_t tris);
 V3 cast_place(const HumanRecipe *h, SkelBones b, float *cm);        // where a head's middle is on its body, and the length of its centimetre
 RHumanFace cast_face(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, unsigned threads);
-float cast_parting(SkelBones b, const FleshField *body, float cm);  // how high up the neck head and body part, as a share of it
+float cast_parting(SkelBones b, const FleshField *body, float cm, float *side);  // how high up the neck head and body part, as a share of it
 
 /// The left half of a head on its body. `cut`, here and below, is the plane the two part at: how far above it a place is.
 typedef struct {

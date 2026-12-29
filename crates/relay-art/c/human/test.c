@@ -4,6 +4,7 @@
 // run: words
 // run: stand 1
 // run: throat 6
+// run: nape 6
 // run: toon 6
 // run: troll 6
 // run: goblin 6
@@ -250,11 +251,69 @@ static void throats(unsigned threads) {
         mem_close(m);
     }
 }
+/// Behind, a neck goes from skull to shoulders without lying over itself, however low the head sits; and a head as wide as its shoulders moves
+/// with the neck and the head alone: a goblin's ears hung on its arms, and were drawn out into spikes by each step.
+static void napes(unsigned threads) {
+    static const struct { const char *kind; double head, neck; } OF[6] = {{"goblin", 0., 0.}, {"giant", 0., 0.}, {"child", 0., 0.}, {"dwarf", 0., 0.}, {"human", 1.4, 0.}, {"goblin", 1.4, 0.6}};
+    bool bad = false;
+    for (int k = 0; k < 6; k++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        HumanRecipe h = of_kind(OF[k].kind, 20000);
+        if (OF[k].head > 0.) h.head = OF[k].head;
+        if (OF[k].neck > 0.) h.neck = OF[k].neck;
+        Human o;
+        SkelBones b;
+        const char *why = NULL;
+        if (!whole_make(m, skull_lore(m, threads), &h, (HumanMores){0}, threads, &o, &why) || !human_bones(m, &h, &b, &why)) { puts(why); exit(1); }
+        const HumanGroup *g = &AT(o.parts, 0);
+        const V3 head = body_bone(b, "head");
+        const float s = (float)h.height / 1.8f;
+        // The seam: points that faces of both have.
+        Flags of = {0};
+        V3s rim = {0};
+        V3 mid = v3(0.f, 0.f, 0.f);
+        SIZED(m, of, g->at.n);
+        FILL(of, 0);
+        for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) AT(of, AT(g->tris, t).v[e]) |= !strcmp(AT(g->mats, t), "Head") ? 1 : !strcmp(AT(g->mats, t), "Skin") ? 2 : 0;
+        for (size_t v = 0; v < g->at.n; v++) if (AT(of, v) == 3) { PUSH(m, rim, AT(g->at, v)); mid = add(mid, AT(g->at, v)); }
+        if (rim.n < 8) { puts("head and body do not meet"); exit(1); }
+        mid = mul(mid, 1.f / (float)rim.n);
+        // Two faces beside each other behind it, neither a splinter: how far one turns from the other.
+        Map3 sides = {0};
+        float worst = 1.f;
+        for (uint32_t t = 0; t < g->tris.n; t++) {
+            const uint32_t *v = AT(g->tris, t).v;
+            const V3 p = AT(g->at, v[0]), n = cross(sub(AT(g->at, v[1]), p), sub(AT(g->at, v[2]), p));
+            float near = FLT_MAX;
+            for (size_t i = 0; i < rim.n; i++) near = leastf(near, len(sub(AT(rim, i), p)));
+            if (!AT(of, v[0]) || !AT(of, v[1]) || !AT(of, v[2]) || p.c[1] < mid.c[1] || near > 0.03f * s || len(n) < 2.f * 9e-6f * s * s) continue;
+            for (int e = 0; e < 3; e++) {
+                const uint32_t a = v[e], c = v[(e + 1) % 3], other = map_get(&sides, c, a, 0);
+                if (len(sub(AT(g->at, a), AT(g->at, c))) < 0.004f * s) continue;
+                if (other == UINT32_MAX) { map_set(m, &sides, a, c, 0, t); continue; }
+                const uint32_t *w = AT(g->tris, other).v;
+                worst = leastf(worst, dot(unit(n), unit(cross(sub(AT(g->at, w[1]), AT(g->at, w[0])), sub(AT(g->at, w[2]), AT(g->at, w[0]))))));
+            }
+        }
+        float astray = 0.f;
+        for (size_t v = 0; v < g->at.n; v++) if (AT(of, v) == 1 && AT(g->at, v).c[2] > head.c[2] + 0.045f * s) for (size_t i = 0; i < AT(g->hang, v).n; i++) {
+            const Share x = AT(AT(g->hang, v), i);
+            const char *bone = AT(o.names, x.bone);
+            if (strcmp(bone, "head") && strncmp(bone, "neck_", 5)) astray = mostf(astray, x.by);
+        }
+        printf("%s: faces at the nape turn %.0f degrees at most, %.2f of a head hangs elsewhere\n", h.kind, (double)(acosf(withinf(worst, -1.f, 1.f)) * 57.29578f), (double)astray);
+        bad |= worst < -0.3f || astray > 0.15f;
+        mem_close(m);
+    }
+    if (bad) { puts("a nape lies over itself at 107 degrees and more, a head hangs on neck and head"); exit(1); }
+}
 int main(int n, char **a) {
     unsigned threads = n > 2 ? (unsigned)atoi(a[2]) : 1;
     if (n < 2) return 1;
     if (!strcmp(a[1], "words")) { words(); return 0; }
     if (!strcmp(a[1], "throat")) { throats(threads); return 0; }
+    if (!strcmp(a[1], "nape")) { napes(threads); return 0; }
     if (!strcmp(a[1], "stand")) { stand(threads); return 0; }
     if (!strcmp(a[1], "odd")) { odd(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
     Mem own, *m = &own;

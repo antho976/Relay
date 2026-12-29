@@ -89,7 +89,7 @@ Spine spine_new(SkelBones b);
 V3 spine_height(const Spine *o, float z);                           // its middle at a height
 
 // ---- hang.c: which bones hold each point
-SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones b, Words names, V3s points, unsigned threads);
+SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones b, Words names, V3s points, Flags skull, unsigned threads);
 extern const char *const hang_HAND[6];                              // a hand's bones, by how their names begin
 void hang_even(Mem *m, SharesList hang, Tris tris, Words names, const char *const *bones, size_t many, int rounds, unsigned threads);
 typedef struct { V3 at; float r, wide; } HangRound;
