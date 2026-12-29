@@ -16,11 +16,11 @@ D3 seat_usual(Text kind, Text style) {
     else return d3(2.10, 0.92, 0.80);
 }
 static D2 f(double t, double k, double r, double a, double l) { return d2(r * k, a + l * t); }
-/// A leg turned from square stock: blocks where rails go in, beads and a vase between them.
-void seat_turned_leg(Shop *s, const char *mat, D2 p, double z0, double z1, double w) {
+/// A leg turned from square stock: blocks where rails go in, beads and a vase between them. `low`: how high up the lower block goes.
+static void blocked_leg(Shop *s, const char *mat, D2 p, double z0, double z1, double w, double low) {
     double h = z1 - z0;
     Cut c = cut_bevel(s->cut, w * 0.07);
-    double low = h * 0.22, high = h * 0.24;
+    double high = h * 0.24;
     double r = w / 2.;
     joiner_block(s, mat, d3(p.c[0] - r, p.c[1] - r, z0 + h * 0.06), d3(p.c[0] + r, p.c[1] + r, z0 + low), c);
     joiner_block(s, mat, d3(p.c[0] - r, p.c[1] - r, z1 - high), d3(p.c[0] + r, p.c[1] + r, z1), c);
@@ -30,9 +30,10 @@ void seat_turned_leg(Shop *s, const char *mat, D2 p, double z0, double z1, doubl
         joiner_turned(s, mat, ALL_OF(f(0., 0.86, r, a, l), f(0.03, 0.98, r, a, l), f(0.06, 0.98, r, a, l), f(0.085, 0.74, r, a, l), f(0.11, 0.70, r, a, l), f(0.14, 0.90, r, a, l), f(0.17, 0.96, r, a, l), f(0.20, 0.90, r, a, l), f(0.23, 0.62, r, a, l), f(0.30, 0.66, r, a, l), f(0.45, 0.84, r, a, l), f(0.58, 0.96, r, a, l), f(0.68, 0.94, r, a, l), f(0.76, 0.76, r, a, l), f(0.80, 0.62, r, a, l), f(0.83, 0.62, r, a, l), f(0.86, 0.90, r, a, l), f(0.89, 0.98, r, a, l), f(0.92, 0.90, r, a, l), f(0.95, 0.72, r, a, l), f(0.97, 0.92, r, a, l), f(1., 0.92, r, a, l)), 24);
     }
 }
+void seat_turned_leg(Shop *s, const char *mat, D2 p, double z0, double z1, double w) { blocked_leg(s, mat, p, z0, z1, w, (z1 - z0) * 0.22); }
 static double mid(size_t k, D3 lo, D3 hi) { return (lo.c[k] + hi.c[k]) / 2.; }
-/// A rail let into two posts, with the pegs that hold it.
-static void rail(Shop *s, const char *mat, D3 lo, D3 hi, size_t along, D3 face) {
+/// A rail let into two posts, with the pegs that hold it, `half` of a post out of its middle: on the post's face.
+static void rail(Shop *s, const char *mat, D3 lo, D3 hi, size_t along, D3 face, double half) {
     joiner_board(s, mat, lo, hi);
     if (same_D3(face, d3(0., 0., 0.))) return;
     const double of2[] = {lo.c[along] - 0.022, hi.c[along] + 0.022};
@@ -43,7 +44,7 @@ static void rail(Shop *s, const char *mat, D3 lo, D3 hi, size_t along, D3 face) 
             double dz = of4[i3];
             D3 p = d3(mid(0, lo, hi), mid(1, lo, hi), mid(2, lo, hi) + dz * (hi.c[2] - lo.c[2]));
             p.c[along] = e;
-            for (size_t k = 0; k < 3; k++) { if (face.c[k] != 0.) p.c[k] = (face.c[k] > 0. ? hi.c[k] : lo.c[k]) + face.c[k] * 0.0095; }
+            for (size_t k = 0; k < 3; k++) { if (face.c[k] != 0.) p.c[k] += face.c[k] * half; }
             joiner_stud(s, "Trim", p, face, 0.0052, 0.0022);
         }
     }
@@ -115,12 +116,16 @@ static void settle(Shop *s, const RRoomPiece *p) {
     seat_shaped(s, "Wood", -i, i, y - 0.017, 0.034, (Curve){settle_2, &(struct settle_2){h}}, (Curve){settle_3, &(struct settle_3){h}});
     // The seat is the chest's lid.
     ShopMover m_ = {.name = TEXT("Seat"), .at = d3(0., y - l / 2. - 0.01, sz), .axis = d3(-1., 0., 0.), .slides = false, .most = 72.};
-    MOVES(s, m_) joiner_boards(s, "Wood", d3(-i, -d / 2. - 0.022, sz - 0.004), d3(i, y - l / 2. - 0.012, sz + 0.022), 1, 2, 0.002, 0.);
+    int lid = -1;
+    MOVES(s, m_) { joiner_boards(s, "Wood", d3(-i, -d / 2. - 0.022, sz - 0.004), d3(i, y - l / 2. - 0.012, sz + 0.022), 1, 2, 0.002, 0.); lid = s->now; }
     D2s l7 = {0};
     const D2 of9[] = {d2(-0.42, -0.08), d2(0.0, 0.06), d2(0.42, -0.07), d2(-0.21, 0.07), d2(0.21, -0.08)};
     for (size_t i8 = 0; i8 < COUNT(of9); i8++) PUSH(s->w.m, l7, d2(of9[i8].c[0] * w / 1.7, of9[i8].c[1]));
     Pad pad = {.r = 0.026, .crown = 0.018, .bulge = 0.008, .folds = 0.005, .deep = 0.016, .tufts = l7};
+    // What lies on the lid goes up with it.
+    s->now = lid;
     joiner_pad(s, "Cloth", d3(-i + 0.01, -d / 2. - 0.004, sz + 0.022), d3(i - 0.01, y - l / 2. - 0.02, sz + 0.082), pad);
+    s->now = -1;
 }
 static void sofa_modern(Shop *s, const RRoomPiece *p) {
     double w = p->size.c[0], d = p->size.c[1], h = p->size.c[2];
@@ -211,8 +216,11 @@ static void sofa_rolled(Shop *s, const RRoomPiece *p) {
             D3 q = ring.p[i6];
             if (!(worn && ((k == 5 || k == 6 || k == 19)))) joiner_stud(s, "Brass", q, d3(0., -1., 0.), 0.0055, 0.003);
         }
-        joiner_studs(s, "Brass", ALL3(d3(x - 0.042, y0_ + 0.024, zc - r - 0.004), d3(x - 0.042, y0_ + 0.024, base + 0.08)), 0.017, d3(0., -1., 0.), 0.0055);
-        joiner_studs(s, "Brass", ALL3(d3(x + 0.042, y0_ + 0.024, zc - r - 0.004), d3(x + 0.042, y0_ + 0.024, base + 0.08)), 0.017, d3(0., -1., 0.), 0.0055);
+        // The nails go through a strip along each edge: the leather under it is too round to hold them in a line.
+        for (double at = -1.; at < 2.; at += 2.) {
+            joiner_soft_box(s, "Leather", d3(x + at * 0.036 - 0.009, y0_ + 0.022, base + 0.065), d3(x + at * 0.036 + 0.009, y0_ + 0.060, zc - r + 0.012), 0.004, 0.003);
+            joiner_studs(s, "Brass", ALL3(d3(x + at * 0.036, y0_ + 0.022, zc - r - 0.004), d3(x + at * 0.036, y0_ + 0.022, base + 0.08)), 0.017, d3(0., -1., 0.), 0.0055);
+        }
     }
     double x0 = -w / 2. + arm + 0.012, x1 = w / 2. - arm - 0.012;
     // The back, deep buttoned in a diamond.
@@ -518,7 +526,7 @@ static void chair_medieval(Shop *s, const RRoomPiece *p, bool arms) {
     double w = p->size.c[0], d = p->size.c[1], h = p->size.c[2];
     double x = w / 2. - 0.024, y = d / 2. - 0.024, sz = 0.45;
     double l = 0.048;
-    for (double sx = -1.; sx < 2.; sx += 2.) seat_turned_leg(s, "Wood", d2(sx * x, -y), 0., sz - 0.022 + (arms ? 0.24 : 0.), l);
+    for (double sx = -1.; sx < 2.; sx += 2.) blocked_leg(s, "Wood", d2(sx * x, -y), 0., sz - 0.022 + (arms ? 0.24 : 0.), l, 0.152);
     // The posts behind go up into the back and lean with it.
     for (double sx = -1.; sx < 2.; sx += 2.) {
         joiner_block(s, "Wood", d3(sx * x - l / 2., y - l / 2., 0.), d3(sx * x + l / 2., y + l / 2., sz), cut_bevel(s->cut, 0.004));
@@ -533,10 +541,11 @@ static void chair_medieval(Shop *s, const RRoomPiece *p, bool arms) {
     seat_shaped(s, "Wood", -i, i, -y - 0.012, 0.024, (Curve){chair_medieval_1, &(struct chair_medieval_1){sz}}, (Curve){chair_medieval_2, &(struct chair_medieval_2){sz}});
     for (double sx = -1.; sx < 2.; sx += 2.) {
         joiner_board(s, "Wood", d3(sx * x - 0.011, -iy, sz - 0.085), d3(sx * x + 0.011, iy, sz - 0.022));
-        rail(s, "Wood", d3(sx * x - 0.012, -iy, 0.10), d3(sx * x + 0.012, iy, 0.138), 1, d3(sx, 0., 0.));
+        rail(s, "Wood", d3(sx * x - 0.012, -iy, 0.10), d3(sx * x + 0.012, iy, 0.138), 1, d3(sx, 0., 0.), l / 2.);
     }
     joiner_board(s, "Wood", d3(-i, y - 0.011, sz - 0.085), d3(i, y + 0.011, sz - 0.022));
-    rail(s, "Wood", d3(-i, -0.013, 0.108), d3(i, 0.013, 0.142), 0, d3(0., 0., 0.));
+    // Let into those at the sides, not into the legs.
+    rail(s, "Wood", d3(0.011 - x, -0.013, 0.104), d3(x - 0.011, 0.013, 0.134), 0, d3(0., 0., 0.), 0.);
     joiner_boards(s, "Wood", d3(-w / 2. - 0.008, -d / 2. - 0.012, sz - 0.022), d3(w / 2. + 0.008, d / 2. - l - 0.002, sz + 0.004), 1, 3, 0.0025, 0.002);
     joiner_board(s, "Wood", d3(-i, d / 2. - l, sz - 0.022), d3(i, d / 2. - 0.006, sz + 0.003));
     // Its back: a crest cut to a bow, a rail, and turned spindles between.
@@ -672,13 +681,13 @@ static void throne(Shop *s, const RRoomPiece *p) {
         for (size_t k = 0; k < 3; k++) {
             double v = -y + l + (2. * y - 2. * l) * ((double)k + 0.5) / 3.;
             D3s l1 = {0};
-            for (size_t i2 = 0; i2 <= 10; i2++) PUSH(s->w.m, l1, d3(sx * x, v, sz + 0.24 * (double)i2 / 10.));
+            for (size_t i2 = 0; i2 <= 10; i2++) PUSH(s->w.m, l1, d3(sx * x, v, sz - 0.034 + 0.286 * (double)i2 / 10.));       // let into the board below and the arm
             joiner_taper(s, "Wood", l1, (Curve){throne_1, NULL}, 12);
         }
     }
     double i = x - l / 2. + 0.001;
     seat_shaped(s, "Wood", -i, i, -y - 0.013, 0.026, (Curve){throne_2, &(struct throne_2){sz}}, (Curve){throne_3, &(struct throne_3){sz}});
-    rail(s, "Wood", d3(-i, -y - 0.015, 0.09), d3(i, -y + 0.015, 0.135), 0, d3(0., -1., 0.));
+    rail(s, "Wood", d3(-i, -y - 0.015, 0.09), d3(i, -y + 0.015, 0.135), 0, d3(0., -1., 0.), l / 2.);
     joiner_board(s, "Wood", d3(-i, y - 0.014, 0.09), d3(i, y + 0.014, 0.135));
     joiner_boards(s, "Wood", d3(-i - l * 0.4, -d / 2. - 0.015, sz - 0.03), d3(i + l * 0.4, y - l / 2., sz - 0.006), 1, 3, 0.002, 0.);
     // The back: three panels in rails, and a crest.
@@ -698,7 +707,7 @@ static void throne(Shop *s, const RRoomPiece *p) {
     }
     Pad c = {.r = 0.022, .crown = 0.028, .bulge = 0.006, .folds = 0.003, .deep = 0.02, .sag = 0.006};
     joiner_pad(s, "Leather", d3(-i + 0.004, -y - 0.012, sz - 0.008), d3(i - 0.004, y - l / 2. - 0.006, sz + 0.048), c);
-    joiner_studs(s, "Brass", ALL3(d3(-i + 0.012, -y - 0.0135, sz + 0.004), d3(i - 0.012, -y - 0.0135, sz + 0.004)), 0.026, d3(0., -1., 0.), 0.0065);
+    joiner_studs(s, "Brass", ALL3(d3(-i + 0.030, -y - 0.0125, sz + 0.020), d3(i - 0.030, -y - 0.0125, sz + 0.020)), 0.026, d3(0., -1., 0.), 0.0065);
 }
 static D3 back(double t, double d, double h) { return d3(0., d * (0.24 + 0.215 * t), 0.30 + (h - 0.33) * t); }
 static void lounge(Shop *s, const RRoomPiece *p) {
@@ -738,7 +747,7 @@ static void chair_modern(Shop *s, const RRoomPiece *p) {
     for (double sx = -1.; sx < 2.; sx += 2.) {
         joiner_limb(s, "Wood", ALL3(d3(sx * (x + 0.012), -y - 0.02, 0.), d3(sx * x, -y, sz * 0.6), d3(sx * (x - 0.012), -y + 0.012, sz - 0.012)), ALL_OF(d2(0.020, 0.020), d2(0.031, 0.031), d2(0.036, 0.036)), 1., d3(0., 1., 0.));
         // A leg behind that sweeps up into the back.
-        joiner_limb(s, "Wood", ALL3(d3(sx * (x - 0.006), y + 0.055, 0.), d3(sx * (x - 0.03), y + 0.012, sz * 0.62), d3(sx * (x - 0.036), y + 0.004, sz), d3(sx * (x - 0.018), y + 0.035, sz + 0.2), d3(sx * (x + 0.004), y + 0.062, h - 0.055)), ALL_OF(d2(0.020, 0.022), d2(0.032, 0.036), d2(0.034, 0.042), d2(0.027, 0.030), d2(0.020, 0.022)), 1., d3(0., 1., 0.));
+        joiner_limb(s, "Wood", ALL3(d3(sx * (x - 0.006), y + 0.055, 0.), d3(sx * (x - 0.03), y + 0.012, sz * 0.62), d3(sx * (x - 0.036), y + 0.004, sz), d3(sx * (x - 0.024), y + 0.022, sz + 0.2), d3(sx * (x - 0.012), y + 0.026, h - 0.055)), ALL_OF(d2(0.020, 0.022), d2(0.032, 0.036), d2(0.034, 0.042), d2(0.027, 0.030), d2(0.020, 0.022)), 1., d3(0., 1., 0.));
         joiner_limb(s, "Wood", ALL3(d3(sx * (x - 0.012), -y + 0.02, sz - 0.052), d3(sx * (x - 0.034), y - 0.006, sz - 0.052)), ALL_OF(d2(0.020, 0.044), d2(0.020, 0.044)), 0.5, d3(0., 0., 1.));
     }
     const struct { double f0; double f1; } of2[] = {{-y + 0.012, x - 0.014}, {y - 0.004, x - 0.038}};
@@ -855,8 +864,8 @@ static void chair_scifi(Shop *s, const RRoomPiece *p) {
     joiner_plate(s, "Dark", o, 0., 0.022, 0.005, 0.);
     D2s o2 = joiner_cut8(s->w.m, w * 0.60, d * 0.60, 0.08);
     joiner_plate(s, "Panel", o2, 0.022, 0.036, 0.006, 0.);
-    for (double sx = -1.; sx < 2.; sx += 2.) for (double sy = -1.; sy < 2.; sy += 2.) ON(s, xf_move(d3(sx * w * 0.255, sy * d * 0.255, 0.036))) {
-        joiner_turned(s, "Steel", ALL_OF(d2(0.013, 0.), d2(0.013, 0.006), d2(0.011, 0.009), d2(0.006, 0.009), d2(0.006, 0.004)), 6);
+    for (double sx = -1.; sx < 2.; sx += 2.) for (double sy = -1.; sy < 2.; sy += 2.) ON(s, xf_move(d3(sx * w * 0.255, sy * d * 0.255, 0.0215))) {
+        joiner_turned(s, "Steel", ALL_OF(d2(0.007, -0.012), d2(0.007, 0.), d2(0.013, 0.), d2(0.013, 0.006), d2(0.011, 0.009), d2(0.006, 0.009), d2(0.006, 0.004)), 6);
     }
     joiner_turned(s, "Dark", ALL_OF(d2(0.075, 0.034), d2(0.062, 0.050), d2(0.048, 0.075), d2(0.046, 0.20), d2(0.052, 0.205), d2(0.052, 0.235), d2(0.046, 0.24), d2(0.046, 0.30)), 32);
     joiner_turned(s, "Glow", ALL_OF(d2(0.0525, 0.213), d2(0.0535, 0.215), d2(0.0535, 0.225), d2(0.0525, 0.227)), 32);

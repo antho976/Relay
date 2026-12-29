@@ -64,8 +64,19 @@ void desk_pull(Shop *s, Text how, double x, double y, double z, double w) {
         }
     }
 }
-/// A drawer: its front, its sides and floor, and what it is pulled by. The front's middle is at (x, y, z).
+/// What a drawer runs on: a batten along each side of its hole, that its own side rests against. It stays when the drawer comes out.
+void desk_runners(Shop *s, D2 x, D2 z, double y, double deep, Text how) {
+    if (s->w.level >= 2) return;
+    const char *inner = IS(how, "scifi") ? "Steel" : "Trim"; double zc = (z.c[0] + z.c[1]) / 2.;
+    joiner_board(s, inner, d3(x.c[0] - 0.004, y + 0.03, zc - 0.009), d3(x.c[0] + 0.0125, y + deep, zc + 0.009));
+    joiner_board(s, inner, d3(x.c[1] - 0.0125, y + 0.03, zc - 0.009), d3(x.c[1] + 0.004, y + deep, zc + 0.009));
+}
 void desk_drawer(Shop *s, Text name, const char *mat, D2 x, D2 z, double y, double deep, Text how) {
+    desk_runners(s, x, z, y, deep, how);
+    desk_loose_drawer(s, name, mat, x, z, y, deep, how);
+}
+/// A drawer: its front, its sides and floor, and what it is pulled by. The front's middle is at (x, y, z).
+void desk_loose_drawer(Shop *s, Text name, const char *mat, D2 x, D2 z, double y, double deep, Text how) {
     ShopMover m_ = {.name = name, .at = d3((x.c[0] + x.c[1]) / 2., y, (z.c[0] + z.c[1]) / 2.), .axis = d3(0., -1., 0.), .slides = true, .most = deep * 0.72};
     double w = x.c[1] - x.c[0], h = z.c[1] - z.c[0];
     double c = (x.c[0] + x.c[1]) / 2.;
@@ -94,7 +105,8 @@ void desk_drawer(Shop *s, Text name, const char *mat, D2 x, D2 z, double y, doub
             joiner_board(s, inner, d3(a + t, y + deep - t, z0), d3(b - t, y + deep, z1 - 0.004));
             joiner_board(s, inner, d3(a + t, y + 0.016, z0 + 0.006), d3(b - t, y + deep - t, z0 + 0.013));
         }
-        desk_pull(s, how, c, y - 0.004, zc, w);
+        // On the face of its front, which the old one has a panel's depth further in.
+        desk_pull(s, how, c, IS(how, "old") ? y + 0.001 : IS(how, "worn") || IS(how, "scifi") ? y - 0.004 : y - 0.0015, zc, w);
     }
 }
 static void desk_old(Shop *s, const RRoomPiece *p) {
@@ -234,7 +246,10 @@ static void desk_scifi(Shop *s, const RRoomPiece *p) {
             ON(s, xf_at(d3(k * 0.60, y - 0.175 - k * k * 0.10, h + 0.27), d3(0., 0., turn_))) ON(s, xf_at(d3(0., 0., 0.), d3(84., 0., 0.))) {
                 joiner_plate(s, "Dark", joiner_cut8(s->w.m, 0.575, 0.345, 0.022), -0.022, 0., 0.003, 0.008);
                 joiner_plate(s, "Screen", joiner_cut8(s->w.m, 0.555, 0.325, 0.016), 0., 0.0022, 0.0008, 0.);
+                joiner_plate(s, "Dark", joiner_cut8(s->w.m, 0.11, 0.11, 0.012), -0.030, -0.021, 0., 0.002);
             }
+            // The arm that holds it.
+            joiner_limb(s, "Dark", ALL3(d3(k * 0.60, y - 0.10 - k * k * 0.03, h + 0.23), d3(k * 0.60, y - 0.147 - k * k * 0.10, h + 0.268)), ALL_OF(d2(0.030, 0.022), d2(0.030, 0.022)), 0.5, d3(0., 0., 1.));
         }
         ON(s, xf_at(d3(0., -y + 0.30, h + 0.0015), d3(3., 0., 0.))) {
             joiner_plate(s, "Dark", joiner_cut8(s->w.m, 0.44, 0.14, 0.018), 0., 0.012, 0.003, 0.);
@@ -289,8 +304,10 @@ static void bar_old(Shop *s, const RRoomPiece *p) {
     double z = 0.17;
     joiner_bar(s, "Brass", ALL3(d3(-x + 0.06, f - 0.115, z), d3(0., f - 0.115, z), d3(x - 0.06, f - 0.115, z)), 0.017, 18);
     for (size_t k = 0; k < n; k++) {
+        // From a rose on the plinth: over it there is only the panel, and that lies deeper.
         double u = -x + 0.075 + (w - 0.15) * ((double)k + 0.5) / (double)n;
-        joiner_taper(s, "Brass", ALL3(d3(u, f - 0.028, z - 0.03), d3(u, f - 0.075, z - 0.04), d3(u, f - 0.115, z - 0.016)), (Curve){bar_old_1, NULL}, 10);
+        joiner_taper(s, "Brass", ALL3(d3(u, f - 0.028, 0.072), d3(u, f - 0.082, 0.084), d3(u, f - 0.115, z - 0.016)), (Curve){bar_old_1, NULL}, 10);
+        ON(s, xf_at(d3(u, f - 0.0295, 0.072), d3(90., 0., 0.))) joiner_turned(s, "Brass", ALL_OF(d2(0.024, 0.), d2(0.024, 0.0025), d2(0.017, 0.006), d2(0.009, 0.008)), 18);
         ON(s, xf_at(d3(u, f - 0.115, z), d3(0., 90., 0.))) {
             joiner_turned(s, "Brass", ALL_OF(d2(0.0175, -0.014), d2(0.0215, -0.012), d2(0.0215, 0.012), d2(0.0175, 0.014)), 18);
         }

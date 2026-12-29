@@ -200,12 +200,18 @@ void joiner_book(Shop *s, double t, double d, double h) {
     arc(m, &all, t, round, round + c, c, true);
     PUSH(m, all, d2(c, d));
     for (size_t i = 0; i < all.n; i++) if (!o.n || !(fabs(all.p[i].c[0] - LAST(o).c[0]) + fabs(all.p[i].c[1] - LAST(o).c[1]) < 1e-9)) PUSH(m, o, all.p[i]);
+    // Its cover and the bands on it are of one leather.
+    size_t own = joiner_part(s, "Books") + 1;
+    s->one = own;
     joiner_plate(s, "Books", o, 0., h, 0., 0.);
+    s->one = 0;
     joiner_block(s, "Paper", d3(c, round + c * 0.4, e), d3(t - c, d - e, h - e), CUT(0.0004, 0., 0., 2, 0.));
     // Bands across its back.
+    s->one = own;
     if (s->w.level == 0 && t > 0.022 && NEXT(s->w.d) < 0.55) for (int i = 0; i < 4; i++) {
         double z = h * (0.16 + 0.68 * (double)i / 3.); D2s back = {0};
         arc(m, &back, t, round, round - 0.0002, 0.0006, false);
         band(s, "Books", back, z - 0.0022, z + 0.0022, 0.0014);
     }
+    s->one = 0;
 }

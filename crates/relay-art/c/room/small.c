@@ -385,7 +385,7 @@ void trinket_things(Shop *s, const RRoomPiece *p) {
             // Bread, broken, and a bowl on every second plate.
             if (k % 2 == 0) {
                 double t = FROM(s->w.d, -60., 60.);
-                trinket_loaf(s, d3(x - 0.01, y, 0.014), 0.075, 0.040, t);
+                trinket_loaf(s, d3(x - 0.01, y, 0.007), 0.075, 0.040, t);
             } else {
                 trinket_pot(s, old ? "Clay" : "Ceramic", d3(x, y, 0.009), ALL_OF(d2(0.035, 0.), d2(0.038, 0.006), d2(0.062, 0.026), d2(0.074, 0.050)), 0.005, 28);
                 ON(s, xf_move(d3(x, y, 0.045))) joiner_plate(s, "Broth", joiner_disc(s->w.m, 0.066, 24), 0., 0.002, 0., 0.);
@@ -607,6 +607,8 @@ void trinket_things(Shop *s, const RRoomPiece *p) {
                 PUSH(s->w.m, ring, d3(x + 0.032 * sin(a), -0.022 - 0.006 * (1. - cos(a)), h - 0.028 + 0.032 * cos(a)));
             }
             joiner_hoop(s, "Iron", ring, 0.0060, 10);
+            // The staple that it hangs in.
+            joiner_bar(s, "Iron", ALL3(d3(x, -0.002, h + 0.0148), d3(x, -0.022, h + 0.0148), d3(x, -0.0296, h + 0.0116), d3(x, -0.0328, h + 0.004), d3(x, -0.0296, h - 0.0036), d3(x, -0.022, h - 0.0068), d3(x, -0.002, h - 0.0068)), 0.0046, 8);
             double low = h * (e < 0. ? 0.42 : 0.30);
             joiner_chain(s, "Iron", d3(x, -0.030, h - 0.050), d3(x + e * 0.01, -0.045, low), 0.0046, 0.046);
             // The cuff, open on one side.
@@ -727,7 +729,7 @@ void trinket_things(Shop *s, const RRoomPiece *p) {
             }
         }
         ON(s, xf_at(d3(0.30, y + 0.01, 0.), d3(0., 0., -8.))) {
-            joiner_pad(s, k0, d3(-0.030, -0.052, 0.), d3(0.030, 0.052, 0.030), (Pad){.r = 0.014, .crown = 0.006, .bulge = 0.002, .folds = 0., .deep = 0.02});
+            joiner_pad(s, k0, d3(-0.030, -0.052, 0.006), d3(0.030, 0.052, 0.030), (Pad){.r = 0.012, .crown = 0.006, .bulge = 0.002, .folds = 0., .deep = 0.02});
         }
     } else {
         // Straw thrown down, thicker in its middle.
