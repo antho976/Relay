@@ -94,7 +94,7 @@ static void walk(Mem *m, const RInsect *r, const InsectBuilt *b, const char *kin
     LIST(uint8_t, Downs); Downs down = {0}; V3s at = {0}; SIZED(m, down, legs * (n + 1)); SIZED(m, at, legs * (n + 1));
     for (size_t i = 0; i <= n; i++) {
         size_t stand = 0;
-        for (size_t k = 0; k < legs; k++) { V3 p = quat_turn(back, tip_of(b, &c, &b->legs.p[k], i)); AT(at, i * legs + k) = p; bool is = Z(p) < 0.004f * long_; AT(down, i * legs + k) = is; stand += is; off = mostf(off, -Z(p)); if (i && is && down.p[(i - 1) * legs + k]) slid = mostf(slid, hypotf(X(p) - X(at.p[(i - 1) * legs + k]), Y(p) - Y(at.p[(i - 1) * legs + k]))); }
+        for (size_t k = 0; k < legs; k++) { V3 p = quat_turn(back, tip_of(b, &c, &b->legs.p[k], i)); Z(p) -= Z(b->legs.p[k].tip); AT(at, i * legs + k) = p; bool is = Z(p) < 0.004f * long_; AT(down, i * legs + k) = is; stand += is; off = mostf(off, -Z(p)); if (i && is && down.p[(i - 1) * legs + k]) slid = mostf(slid, hypotf(X(p) - X(at.p[(i - 1) * legs + k]), Y(p) - Y(at.p[(i - 1) * legs + k]))); }
         fewest = least_of(fewest, stand);
     }
     if (off > 0.004f * long_) SAY("a foot is %.4f of its length in the ground", (double)(off / long_));

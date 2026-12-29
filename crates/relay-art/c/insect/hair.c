@@ -18,7 +18,7 @@ static void grown(Mem *m, InsectBuilt *b, Pile w, float much, bool limb) {
     float all = 0.f, due = 0.f; size_t had = b->parts.n;
     for (size_t i = 0; i < had; i++) if (grows(&b->parts.p[i], limb)) for (size_t t = 0; t < b->parts.p[i].tris.n; t++) all += area_of(&b->parts.p[i], t);
     if (all <= 0.f || w.many <= 0.f) return;
-    float floor_ = FLT_MAX; for (size_t i = 0; i < b->legs.n; i++) floor_ = leastf(floor_, Z(b->legs.p[i].tip));
+    const float floor_ = b->legs.n ? insect_ground(b) : -FLT_MAX;
     float each = w.many * leastf(much, 2.f) / all, tall = w.long_ * sqrtf(withinf(much, 0.3f, 2.f)); uint32_t s = limb ? 7919u : 104729u;
     for (size_t i = 0; i < had; i++) {
         const InsectPart p = b->parts.p[i]; if (!grows(&p, limb)) continue;

@@ -226,7 +226,8 @@ void insect_winged(Bug *b, const char *bone, V3 at, V3 span, Quat open, float be
 void insect_wing(Bug *b, const Chord *c, size_t n, WingLay how, size_t along_, size_t across) {
     Blade w = {c, n, how.hump, how.veins, how.at, how.rest};
     insect_bone(b, how.bone, how.parent, how.at); insect_end(b, how.bone, add(how.at, quat_turn(how.rest, v3(c[n - 1].x * 0.92f, (c[n - 1].lead + c[n - 1].trail) / 2.f, 0.f)))); b->on = how.bone;
-    sheet(b, blade, &w, rounds(b, along_, 5), rounds(b, across, 2), how.thick, v2(0.f, 1.f), false);
+    // Never so thin that its two sides are one to whoever looks at them in metres.
+    sheet(b, blade, &w, rounds(b, along_, 5), rounds(b, across, 2), mostf(how.thick, 5e-5f / s_of(b->r->long_)), v2(0.f, 1.f), false);
     // From how it lies to how it is held: what undoes the one, then the other.
     insect_winged(b, how.bone, how.at, quat_turn(how.open, v3(1.f, 0.f, 0.f)), quat_norm(quat_mul(how.open, quat_inv(how.rest))), how.beat, how.late, how.casing);
 }

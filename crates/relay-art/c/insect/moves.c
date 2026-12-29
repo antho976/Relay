@@ -54,22 +54,25 @@ static Own own_of(const Body *p, size_t j) {
 
 // ---- legs
 /// How a leg is held: turned about the upright, and how much steeper each of its parts is than at rest, its foot last. All radians.
-typedef struct { float yaw, by[INSECT_LEG + 1]; } Held;
+typedef struct { float yaw, by[INSECT_LEG + 1]; Quat roll; bool rolled; } Held;      // roll: what its foot turns by besides, if it does
 typedef struct { Quat q; V3 t, at; } Hull;                  // how the body is turned and moved, and where it is at rest
 static float slope_of(V3 a, V3 b, V3 out) { V3 d = sub(b, a); return atan2f(Z(d), X(d) * X(out) + Y(d) * Y(out)); }
 static float wrapped(float a) { return a - FTAU * roundf(a / FTAU); }
 static V3 out_of(const InsectLeg *l) { return unit(v3(X(l->tip) - X(l->hip), Y(l->tip) - Y(l->hip), 0.f)); }
 /// Its foot at `to` on the ground, the body as it is; `droop` tips the toes down (radians). False: out of its reach.
 static bool stands(const InsectLeg *l, const Hull *h, V3 to, float droop, Held *out) {
-    Quat back = quat_inv(h->q); V3 x = add(quat_turn(back, sub(to, add(h->at, h->t))), h->at), up = quat_turn(back, v3(0.f, 0.f, 1.f)), d = sub(x, l->hip), o0 = out_of(l); float a0 = atan2f(X(o0), Y(o0)), a = atan2f(X(d), Y(d));
+    // It lies on the ground as it did at rest, turned about the upright alone, however the body leans: so none of it goes in.
+    V3 up = v3(0.f, 0.f, 1.f), o0 = out_of(l), hinge = v3(Y(o0), -X(o0), 0.f), from = add(add(h->at, h->t), quat_turn(h->q, sub(l->hip, h->at)));
+    Quat back = quat_inv(h->q), flat = quat_mul(quat_axis(up, wrapped(atan2f(X(o0), Y(o0)) - atan2f(X(to) - X(from), Y(to) - Y(from)))), quat_axis(hinge, -droop));
+    V3 d = quat_turn(back, sub(add(to, quat_turn(flat, sub(l->ankle, l->tip))), from)); float a0 = atan2f(X(o0), Y(o0)), a = atan2f(X(d), Y(d));
     float yaw = withinf(wrapped(a0 - a), rad(-78.f), rad(78.f)), a1 = a0 - yaw; V3 e = v3(sinf(a1), cosf(a1), 0.f);
-    float cross_ = hypotf(X(l->knee) - X(l->hip), Y(l->knee) - Y(l->hip)), sole = len(sub(l->tip, l->ankle)), rest = slope_of(l->ankle, l->tip, o0);
-    // The foot lies on the ground however the body leans.
-    float lean = atan2f(-dot(up, e), mostf(Z(up), 0.05f)), foot = rest + lean - droop; V2 want = v2(dot(d, e) - sole * cosf(foot) - cross_, Z(d) - sole * sinf(foot) - (Z(l->knee) - Z(l->hip))); float way[INSECT_LEG];
-    bool there = insect_reach(l->long_, l->bend, l->n, want, way);
+    float cross_ = hypotf(X(l->knee) - X(l->hip), Y(l->knee) - Y(l->hip)), way[INSECT_LEG];
+    bool there = insect_reach(l->long_, l->bend, l->n, v2(dot(d, e) - cross_, Z(d) - (Z(l->knee) - Z(l->hip))), way);
     *out = (Held){.yaw = yaw};
     for (size_t i = 0; i < l->n; i++) out->by[i] = wrapped(way[i] - l->way[i]);
-    out->by[l->n] = foot - rest;
+    // What its foot turns by in the leg's plane, and what is left over.
+    Quat foot = quat_mul(quat_inv(quat_axis(up, yaw)), quat_mul(back, flat)); float by = 2.f * atan2f(dot(v3(foot.c[0], foot.c[1], foot.c[2]), hinge), foot.c[3]);
+    out->by[l->n] = wrapped(by); out->roll = quat_mul(quat_inv(quat_axis(hinge, by)), foot); out->rolled = true;
     return there;
 }
 /// Held in the air: the first part so steep, each other bent so far from the one before; `ahead`: turned so far to the front (all radians).
@@ -81,12 +84,12 @@ static Held lifted(const InsectLeg *l, float steep, const float *bend, float ahe
     h.by[l->n] = w - bend[l->n - 1] - slope_of(l->ankle, l->tip, o);
     return h;
 }
-static Held mixed(Held a, Held b, float t) { Held o = {.yaw = a.yaw + (b.yaw - a.yaw) * t}; for (int i = 0; i <= INSECT_LEG; i++) o.by[i] = a.by[i] + (b.by[i] - a.by[i]) * t; return o; }
+static Held mixed(Held a, Held b, float t) { Held o = {.yaw = a.yaw + (b.yaw - a.yaw) * t}; for (int i = 0; i <= INSECT_LEG; i++) o.by[i] = a.by[i] + (b.by[i] - a.by[i]) * t; o.rolled = a.rolled || b.rolled; if (o.rolled) o.roll = quat_slerp(a.rolled ? a.roll : STILL, b.rolled ? b.roll : STILL, t); return o; }
 static void held(Body *p, const InsectLeg *l, Held h) {
     V3 o = out_of(l), hinge = v3(Y(o), -X(o), 0.f); float was = 0.f;
     turn(p, l->coxa, quat_axis(v3(0.f, 0.f, 1.f), h.yaw));
     for (size_t i = 0; i < l->n; i++) { turn(p, l->limb[i], quat_axis(hinge, h.by[i] - was)); was = h.by[i]; }
-    turn(p, l->foot, quat_axis(hinge, h.by[l->n] - was));
+    Quat q = quat_axis(hinge, h.by[l->n] - was); turn(p, l->foot, h.rolled ? quat_mul(q, h.roll) : q);
 }
 /// Drawn in under the body, as they are when nothing holds them open.
 static Held curled(const InsectLeg *l, float much) {
@@ -215,7 +218,7 @@ static void frame(Body *p, const Ctx *c, float u) {
             both(p, "arm_1_*", m * (8.f * back - 74.f * out - 16.f * shut), 0.f, 0.f); both(p, "arm_2_*", m * (-6.f * back + 28.f * out + 6.f * shut), 0.f, 0.f); both(p, "hand_*", m * (-10.f * back - 128.f * out), 0.f, 0.f);
         } else if (buzzes) {
             // It lifts its fore part and brings its sting round under it.
-            float curl = go(u, 0.10f, 0.34f) * (1.f - go(u, 0.60f, 0.92f)); o.t = v3(0.f, s * (0.05f * back - 0.09f * hit) * m, high * (0.62f * curl)); o.lean = v3(-(16.f * curl + 6.f * hit) * m, 0.f, 0.f);
+            float curl = go(u, 0.10f, 0.34f) * (1.f - go(u, 0.60f, 0.92f)); o.t = v3(0.f, s * (0.13f * curl - 0.07f * hit) * m, high * (0.46f * curl)); o.lean = v3(-(16.f * curl + 6.f * hit) * m, 0.f, 0.f);
             for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -m * (9.f * curl + 4.f * hit), 0.f, 0.f); swung(p, "sting", -8.f * hit * m, 0.f, 0.f); winged(p, b, 0.85f * curl, u * c->beats, 0.55f * curl, 0.f); gaping(p, c, 0.8f * curl, 0.f);
         } else if (is == IS_BUTTERFLY || is == IS_MOTH) {
             o.t = v3(0.f, s * (0.03f * back - 0.05f * hit), high * 0.10f * back); o.lean = v3(-9.f * back + 5.f * hit, 0.f, 0.f); winged(p, b, back + hit, 0.f, 0.f, 0.f);
@@ -301,7 +304,7 @@ static void frame(Body *p, const Ctx *c, float u) {
     p->r[base] = quat_norm(quat_mul(ground, quat_mul(faces, quat_inv(ground)))); p->t[base] = quat_turn(ground, root);
     if (!strcmp(w, "dead") || !strcmp(w, "jump") || insect_aloft(w)) {
         // Nothing of it goes through the floor as it rolls, or as its feet leave that.
-        float low = 0.f; for (size_t i = 0; i < n; i++) { const InsectLeg *l = &b->legs.p[i]; Own f = own_of(p, named(p->f, l->foot)), k = own_of(p, named(p->f, l->limb[1])); V3 tip = add(f.b, quat_turn(f.a, sub(l->tip, l->ankle))); low = leastf(low, strcmp(w, "dead") != 0 ? Z(tip) : leastf(Z(tip) - 0.012f * s, leastf(Z(f.b), Z(k.b)) - (is == IS_CRAB ? 0.045f : 0.012f) * s)); }
+        float low = 0.f; for (size_t i = 0; i < n; i++) { const InsectLeg *l = &b->legs.p[i]; Own f = own_of(p, named(p->f, l->foot)), k = own_of(p, named(p->f, l->limb[1])); V3 tip = add(f.b, quat_turn(f.a, sub(l->tip, l->ankle))); low = leastf(low, strcmp(w, "dead") != 0 ? Z(tip) - 0.012f * s * leastf(12.f * (1.f - Z(quat_turn(f.a, v3(0.f, 0.f, 1.f)))), 1.f) : leastf(Z(tip) - 0.012f * s, leastf(Z(f.b), Z(k.b)) - (is == IS_CRAB ? 0.045f : 0.012f) * s)); }
         if (!strcmp(w, "dead")) { Own h_ = own_of(p, named(p->f, "head")); low = leastf(low, Z(h_.b) - 0.07f * s); }
         Z(p->t[body]) -= low;
     }
@@ -338,7 +341,7 @@ static void gait(Ctx *c, float *usual) {
 }
 
 InsectMoved insect_moved(Mem *m, const RInsect *r, const InsectBuilt *b, const char *what, const InsectAsk *ask, double fps) {
-    const InsectKind *k = insect_of_kind(r); float s = b->scale, slow = sqrtf(s), usual = 0.f; bool idle = !strcmp(what, "idle"), walk = !strcmp(what, "walk"), fly = !strcmp(what, "fly"), jump = !strcmp(what, "jump"); size_t many = b->bones.n;
+    const InsectKind *k = insect_of_kind(r); float s = b->scale, slow = mostf(sqrtf(s), 0.75f), usual = 0.f; bool idle = !strcmp(what, "idle"), walk = !strcmp(what, "walk"), fly = !strcmp(what, "fly"), jump = !strcmp(what, "jump"); size_t many = b->bones.n;
     Ctx c = {.r = r, .b = b, .k = k, .what = what, .ask = ask, .s = s, .much = s_of(ask->much), .spin = rad(s_of(ask->turn)), .way = rad(ask->has_way ? s_of(ask->way) : k->is == IS_CRAB ? 90.f : 0.f)}; InsectMoved out = {.looped = idle || walk || fly}; Ids none = {0}; (void)none;
     c.speed = 0.f; gait(&c, &usual); c.speed = ask->has_speed ? s_of(ask->speed) : fly ? 0.f : ask->turn != 0. && !ask->has_way ? 0.f : usual; if (walk && c.speed <= 0.f && c.spin == 0.f) c.speed = usual * 0.2f;
     if (walk) gait(&c, &usual);

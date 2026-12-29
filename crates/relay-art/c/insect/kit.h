@@ -70,6 +70,7 @@ static inline Rings rings_of(Mem *m, const Ring *r, size_t n) { Rings o = {0}; S
 #define RINGS(...) ({ const Ring r_[] = {__VA_ARGS__}; rings_of(m, r_, sizeof r_ / sizeof *r_); })
 static inline float s_of(double x) { return (float)x; }
 
+float insect_ground(const InsectBuilt *b);       // how low its feet come, before it is put on them
 void insect_haired(Mem *m, const RInsect *r, InsectBuilt *b);      // hair.c: on all of it that is Fuzz, and on a spider's legs
 
 // ---- the bodies: six.c, winged.c, eight.c. Each about its own middle, `out->high` over the ground, a body's length 1.

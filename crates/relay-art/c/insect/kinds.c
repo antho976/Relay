@@ -1,5 +1,6 @@
 // What kinds there are, and one built: its bones and its parts, no more finely than its triangles allow (insect.h).
 #include "insect/kit.h"
+#include <float.h>
 
 Mesh form_joined(Mem *mem, const Mesh *of, size_t n);       // c/model's: one mesh of several
 
@@ -50,6 +51,12 @@ static InsectBuilt *works(Mem *m, const RInsect *r, float fine) {
     return out;
 }
 size_t insect_faces(const InsectBuilt *b) { size_t n = 0; for (size_t i = 0; i < b->parts.n; i++) n += b->parts.p[i].tris.n; return n; }
+float insect_ground(const InsectBuilt *b) {
+    float low = FLT_MAX;
+    for (size_t i = 0; i < b->legs.n; i++) low = leastf(low, Z(b->legs.p[i].tip));
+    for (size_t i = 0; i < b->parts.n; i++) if (!strncmp(b->parts.p[i].bone, "foot_", 5)) for (size_t j = 0; j < b->parts.p[i].pts.n; j++) low = leastf(low, Z(b->parts.p[i].pts.p[j]));
+    return low;
+}
 const InsectBuilt *insect_built(Mem *m, const RInsect *r) {
     static const float FINE[] = {2.6f, 2.2f, 1.9f, 1.65f, 1.45f, 1.3f, 1.15f, 1.f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.44f, 0.36f, 0.3f, 0.24f};
     float fine = 0.24f;
@@ -57,7 +64,7 @@ const InsectBuilt *insect_built(Mem *m, const RInsect *r) {
     for (size_t i = 0; i + 1 < COUNT(FINE); i++) { Mem work; mem_open(&work); size_t faces = insect_faces(works(&work, r, FINE[i])); mem_close(&work); if (faces <= r->tris) { fine = FINE[i]; break; } }
     InsectBuilt *o = works(m, r, fine); insect_haired(m, r, o); float k = s_of(r->long_), low = 0.f;
     // The ground is where its feet came to: under the legs that are longer it stands higher.
-    if (o->legs.n) { low = 1e9f; for (size_t i = 0; i < o->legs.n; i++) low = leastf(low, Z(o->legs.p[i].tip)); }
+    if (o->legs.n) low = insect_ground(o);
     V3 by = v3(0.f, 0.f, -low); o->scale = k; o->high = -low * k;
 #define SET_(p_) ((p_) = mul(add(p_, by), k))
     for (size_t i = 0; i < o->bones.n; i++) { if (!o->bones.p[i].parent) Z(o->bones.p[i].at) = low; SET_(o->bones.p[i].at); }
