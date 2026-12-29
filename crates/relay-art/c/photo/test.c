@@ -525,11 +525,16 @@ static int points(int n) {
         if (!isfinite(at.c[0])) SAY("a kept camera sees nothing\n");
     }
     if (!strstr(text(&m, d), "brow in c: read at")) SAY("the point read wrong is not told: %s\n", text(&m, d));
+    // What to do once there is a model: short, with the photographs' own names, and what it says to ask is answered by these cameras.
+    static const char NEXT[] = "\"next\":\"match out.glb reference=[\\\"a.png\\\", \\\"b.png\\\", \\\"c.png\\\"]: lays its outline over these photos by these cameras and says in mm what to move\"}";
+    const char *all = text(&m, d);
+    if (sizeof NEXT > 180 || strlen(all) < sizeof NEXT - 1 || strcmp(all + strlen(all) - (sizeof NEXT - 1), NEXT)) SAY("the answer does not end with what to do next: %s\n", all);
     h = said(&m, h, top, d);
     // A rough model does not move a camera that points gave; what is in git has the points.
     const Eye was = k.eye;
     d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BF\",\"reference\":[{\"path\":\"c.png\",\"turn\":-45}]}", 2);
     if (!photo_named(&m, top, "c", &k, &why) || memcmp(&was, &k.eye, sizeof was)) SAY("a model that is still rough moved the camera: %s\n", text(&m, d));
+    if (strstr(text(&m, d), "match out.glb")) SAY("an answer with a model says to match one\n");
     Bytes kept;
     if (!folder_read(&m, top, PHOTO_POINTS, &kept, &why) || !memmem(kept.p, kept.n, "ear tip", 7)) SAY("the points are not kept for a recipe\n");
     for (size_t i = 0; i < sizeof WRONG / sizeof *WRONG; i++) { d = asked(&m, top, SPOT(WRONG, i)[0], 1); if (!d || !strstr(text(&m, d), WRONG[i][1])) SAY("ask %zu does not say what is right: %s\n", i, d ? text(&m, d) : "nothing"); }
