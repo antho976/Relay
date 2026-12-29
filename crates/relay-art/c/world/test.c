@@ -79,7 +79,11 @@ static void laid(void) {
     for (int k = 0; k < 2; k++) wild_forget(&had[k]);
     shelf_trim(dir, 0, &freed);
     snprintf(in, sizeof in, "%s/land", dir);
-    if (rmdir(in) || rmdir(dir) || !freed) give_up("no land was kept");
+    if (!freed || rmdir(in)) give_up("no land was kept");
+    // A store that lets go of what is hours old at most leaves a note of it (paint/shelf.c, shelf_went).
+    snprintf(in, sizeof in, "%s/short", dir);
+    unlink(in);
+    if (rmdir(dir)) give_up("a store leaves more than its note");
     printf("%d on the disk; ", many);
 }
 /// Digits changed for others, a sign put before a number, words cut: what is read of it is odd, but not so large that it takes for ever.
