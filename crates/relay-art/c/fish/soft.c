@@ -54,7 +54,7 @@ static void webbed(const Arms *a, size_t i, size_t next) {
     Fish *f = a->f; Leaves g = {0}; const size_t n = part_many(f, 7.f, 3), m = part_many(f, 8.f, 4);
     for (size_t u = 0; u <= n; u++) for (size_t v = 0; v <= m; v++) {
         // Its rim hangs in between them.
-        const float s = (float)v / (float)m, x = (float)u / (float)n, dip = 1.f - 0.52f * sinf(s * FPI), t = 0.27f * x * dip; const V3 p = arm_place(f, i, t), q = arm_place(f, next, t); const Hang h = arm_hang(a, i, t), k = arm_hang(a, next, t);
+        const float s = (float)v / (float)m, x = (float)u / (float)n, dip = 1.f - 0.52f * sinf(s * FPI), t = 0.27f * x * dip * leastf(0.30f + 0.70f * (float)f->r->tail, 1.f); const V3 p = arm_place(f, i, t), q = arm_place(f, next, t); const Hang h = arm_hang(a, i, t), k = arm_hang(a, next, t);
         V3 at = add(mul(p, 1.f - s), mul(q, s));
         const float far = len(v3(X(p), Y(p), 0.f)), now = len(v3(X(at), Y(at), 0.f));
         if (now > 1e-6f) { X(at) *= far / now; Y(at) *= far / now; }
@@ -63,14 +63,18 @@ static void webbed(const Arms *a, size_t i, size_t next) {
     }
     part_shell(f, FISH_SKIN, &g, n, m);
 }
+/// How large its head is made: a small one shrinks by half as much, or the roots of its arms show under it.
+static float head_of(const Fish *f) { const float h = (float)f->r->head; return h < 1.f ? 0.5f + 0.5f * h : h; }
+/// How stout it is where its eyes and its pipe stand: half as much so as its sack.
+static float stout_of(const Fish *f) { return 0.5f + 0.5f * (float)f->r->bulk; }
 /// Head and sack: rings round a line that rises from between the arms and leans back.
 static void sacked(Fish *f, const size_t bones[4], const float starts[4]) {
     static const float Y_[][2] = {{0.f, 0.f}, {0.18f, 0.f}, {0.36f, 0.010f}, {0.52f, 0.052f}, {0.68f, 0.125f}, {0.86f, 0.205f}, {1.f, 0.262f}}, Z_[][2] = {{0.f, 0.020f}, {0.18f, 0.054f}, {0.36f, 0.098f}, {0.52f, 0.122f}, {0.68f, 0.134f}, {0.86f, 0.130f}, {1.f, 0.118f}},
         W_[][2] = {{0.f, 0.052f}, {0.14f, 0.053f}, {0.30f, 0.047f}, {0.44f, 0.042f}, {0.56f, 0.058f}, {0.72f, 0.0735f}, {0.86f, 0.062f}, {0.96f, 0.032f}, {1.f, 0.f}}, H_[][2] = {{0.f, 0.052f}, {0.14f, 0.050f}, {0.30f, 0.045f}, {0.44f, 0.038f}, {0.56f, 0.048f}, {0.72f, 0.0580f}, {0.86f, 0.050f}, {0.96f, 0.026f}, {1.f, 0.f}};
-    const size_t n = part_many(f, 34.f, 12), m = part_many(f, 32.f, 10); Ids last = {0}; const float big = (float)f->r->head; uint32_t pole = 0;
+    const size_t n = part_many(f, 34.f, 12), m = part_many(f, 32.f, 10); Ids last = {0}; const float big = head_of(f); uint32_t pole = 0;
     for (size_t i = 0; i <= n; i++) {
         const float t = (float)i / (float)n, u = to(t, 1.f - (1.f - t) * (1.f - t), 0.35f), y = curve(Y_, COUNT(Y_), u) * big, z = 0.020f + (curve(Z_, COUNT(Z_), u) - 0.020f) * big, dy = curve(Y_, COUNT(Y_), leastf(u + 0.02f, 1.f)) - curve(Y_, COUNT(Y_), mostf(u - 0.02f, 0.f)), dz = curve(Z_, COUNT(Z_), leastf(u + 0.02f, 1.f)) - curve(Z_, COUNT(Z_), mostf(u - 0.02f, 0.f));
-        const V3 d = unit(v3(0.f, dy, dz)), up = v3(0.f, -Z(d), Y(d)); const float w = curve(W_, COUNT(W_), u) * big * (float)f->r->bulk, h = curve(H_, COUNT(H_), u) * big * (float)f->r->bulk; const Hang on = part_chain(bones, starts, 4, u); Ids row = {0};
+        const V3 d = unit(v3(0.f, dy, dz)), up = v3(0.f, -Z(d), Y(d)); const float wide = big * to(stout_of(f), (float)f->r->bulk, ease_(0.42f, 0.70f, u)), w = curve(W_, COUNT(W_), u) * wide, h = curve(H_, COUNT(H_), u) * wide; const Hang on = part_chain(bones, starts, 4, u); Ids row = {0};
         if (i == n) { pole = part_point(f, FISH_SKIN, v3(0.f, y, z), (Told){{[SEA_ALONG] = 0.f, [SEA_ROUND] = 0.7f}}, &on); break; }
         for (size_t j = 0; j < m; j++) {
             const float a = FTAU * (float)j / (float)m, c = -cosf(a); float bump = 1.f;
@@ -92,7 +96,7 @@ static void sacked(Fish *f, const size_t bones[4], const float starts[4]) {
 static Told pipe_is(const void *of, float along, float round_) { (void)of; return (Told){{[SEA_ALONG] = 0.4f, [SEA_ROUND] = 0.4f + 0.2f * round_, [SEA_OUT] = 0.f, [SEA_LIP] = along > 0.86f ? 0.5f : 0.f}}; }
 static Told beak_is(const void *of, float along, float round_) { (void)of; (void)round_; return (Told){{[SEA_OUT] = along}}; }
 void sea_armed(Fish *f) {
-    Mem *m = f->m; Arms a = {.f = f}; const float big = (float)f->r->head;
+    Mem *m = f->m; Arms a = {.f = f}; const float big = head_of(f), wide = big * stout_of(f);
     f->at = 0.f;
     part_bone(f, "root", NULL, v3(0.f, 0.f, 0.f));
     const size_t body = part_bone(f, "body", "root", v3(0.f, 0.f, 0.040f)), head = part_bone(f, "head", "body", v3(0.f, 0.f, 0.020f + 0.050f * big)), sack = part_bone(f, "sack_01", "head", v3(0.f, 0.042f * big, 0.020f + 0.098f * big)), tip = part_bone(f, "sack_02", "sack_01", v3(0.f, 0.145f * big, 0.020f + 0.114f * big));
@@ -110,12 +114,12 @@ void sea_armed(Fish *f) {
     // ---- eyes on two mounds, the pipe it blows through, and a beak between its arms
     const Hang on = rig_whole(head), under = rig_whole(body);
     for (int side = 0; side < 2; side++) {
-        const float e = side ? -1.f : 1.f, r = 0.0105f * big, ball = r * 1.12f; const V3 at = v3(e * 0.049f * big, -0.006f * big, 0.020f + 0.098f * big), way = unit(v3(e, -0.38f, 0.42f));
+        const float e = side ? -1.f : 1.f, r = 0.0105f * big, ball = r * 1.12f; const V3 at = v3(e * 0.049f * wide, -0.006f * wide, 0.020f + 0.098f * big), way = unit(v3(e, -0.38f, 0.42f));
         part_eye(f, sub(at, mul(way, ball * 0.55f)), way, ball, 1.05f, &on);
         part_dome(f, at, way, r, v3(e * -2.0f, 0.67f, -0.82f), &on, (Told){{[SEA_ALONG] = 0.33f, [SEA_ROUND] = 0.85f}});
     }
     Knots l = {0};
-    for (int i = 0; i <= 6; i++) { const float t = (float)i / 6.f; PUSH(m, l, ((Knot){v3(0.030f + 0.022f * t, (0.030f - 0.052f * t) * big, 0.020f + (0.066f - 0.016f * t) * big), 0.0135f * (1.f - 0.45f * t), on})); }
+    for (int i = 0; i <= 6; i++) { const float t = (float)i / 6.f; PUSH(m, l, ((Knot){v3((0.030f + 0.022f * t) * wide, (0.030f - 0.052f * t) * wide, 0.020f + (0.066f - 0.016f * t) * big), 0.0135f * (1.f - 0.45f * t), on})); }
     part_tube(f, FISH_SKIN, &l, part_many(f, 10.f, 6), v3(0.f, 0.f, 1.f), 1.f, pipe_is, NULL);
     Knots b = {0};
     for (int i = 0; i <= 4; i++) { const float t = (float)i / 4.f; PUSH(m, b, ((Knot){v3(0.f, 0.004f * t * t, 0.030f - 0.022f * t), 0.0085f * (1.f - 0.85f * t * t), under})); }

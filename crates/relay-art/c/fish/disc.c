@@ -169,12 +169,12 @@ void sea_disc(Fish *f) {
         const V3 at = d.devil ? v3(e * 0.1145f, 0.036f, 0.004f) : v3(e * 0.058f, 0.172f, 0.066f), way = d.devil ? unit(v3(e, -0.35f, 0.10f)) : unit(v3(e * 0.92f, -0.25f, 0.42f));
         const float ball = r * 1.15f;
         part_eye(f, sub(at, mul(way, ball * 0.62f)), way, ball, 0.98f, &on);
-        part_dome(f, at, way, r, d.devil ? mul(way, -2.2f) : v3(e * -0.7f, 0.30f, -2.6f), &on, (Told){{[SEA_ALONG] = 0.15f, [SEA_ROUND] = d.devil ? 0.62f : 0.9f, [SEA_OUT] = 0.1f}});
+        part_dome(f, at, way, r, d.devil ? mul(way, -2.2f - 2.4f * mostf(1.f - (float)f->r->bulk, 0.f)) : v3(e * -0.7f, 0.30f, -2.6f), &on, (Told){{[SEA_ALONG] = 0.15f, [SEA_ROUND] = d.devil ? 0.62f : 0.9f, [SEA_OUT] = 0.1f}});
         if (!d.devil) continue;
         Knots k = {0}; const Hang own = rig_whole(part_named(f, side ? "lobe_r" : "lobe_l")); const size_t steps = part_many(f, 9.f, 5); const float big = (float)f->r->head;
         for (size_t i = 0; i <= steps; i++) {
             const float t = (float)i / (float)steps, u = t * 1.05f; const Hang h = part_mixed(&on, &own, ease_(0.05f, 0.45f, t));
-            PUSH(m, k, ((Knot){v3(e * (0.100f + 0.010f * sinf(u * 2.6f) - 0.020f * u * u), 0.042f - 0.118f * u * big, -0.004f - 0.020f * u * u), 0.0085f * (1.f - 0.55f * t * t) * sqrtf(mostf(1.f - powf(t, 6.f), 0.05f)), h}));
+            PUSH(m, k, ((Knot){v3(e * (0.100f + 0.010f * sinf(u * 2.6f) - 0.020f * u * u), 0.042f - 0.118f * u * big, -0.004f - 0.020f * u * u), 0.0085f * leastf((float)f->r->bulk, 1.f) * (1.f - 0.55f * t * t) * sqrtf(mostf(1.f - powf(t, 6.f), 0.05f)), h}));
         }
         part_tube(f, FISH_SKIN, &k, part_many(f, 12.f, 6), v3(0.f, 0.f, 1.f), 2.6f, lobe_is, NULL);
     }
