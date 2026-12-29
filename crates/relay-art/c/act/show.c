@@ -385,7 +385,7 @@ static void led_out(Mem *m, const Show *s, const Figure *f, Poses frames, Pose a
     const Doll *d = &s->d;
     size_t n = frames.n;
     Pose was = rig_where(m, f, a), begins = rig_where(m, f, frames.p[0]), g = {0}, now = {0};
-    typedef struct { Trs c[2]; } Two;
+    typedef struct { Trs c[2]; Quat toe[2]; } Two;
     LIST(Two, Twos);
     Twos to = {0};
     Floats over = {0};
@@ -410,6 +410,8 @@ static void led_out(Mem *m, const Show *s, const Figure *f, Poses frames, Pose a
             float flat = leastf(hypot2(hip.c[0] - own.t.c[0], hip.c[1] - own.t.c[1]), long_);
             over.p[i] = mostf(over.p[i], hip.c[2] - own.t.c[2] - sqrtf(long_ * long_ - flat * flat));
             to.p[i].c[k] = own;
+            // Its toes lie as they are planned to, however far the foot is tipped over them by then: bent by their share alone they would be in the floor.
+            if (d->toes[k] != NO_BONE) { size_t e = d->toes[k]; to.p[i].toe[k] = quat_norm(quat_mul(quat_slerp(quat_mul(AT(was, e).r, quat_inv(AT(begins, e).r)), STILL, x), AT(g, e).r)); }
         }
     }
     size_t up = AT(f->joints, d->pelvis).parent;
@@ -430,7 +432,7 @@ static void led_out(Mem *m, const Show *s, const Figure *f, Poses frames, Pose a
             at.t = sub(at.t, v3(0.f, 0.f, by));
             AT(p, d->pelvis) = up == NO_BONE ? at : trs_from(&at, &AT(g, up));
         }
-        for (int k = 0; k < 2; k++) { const Trs *t = &AT(to, i).c[k]; member_bend(f, p, d->legs[k], t->t, NULL, 1.f, 0.f); member_turned(f, p, d->legs[k][2], t->r, 1.f); }
+        for (int k = 0; k < 2; k++) { const Trs *t = &AT(to, i).c[k]; member_bend(f, p, d->legs[k], t->t, NULL, 1.f, 0.f); member_turned(f, p, d->legs[k][2], t->r, 1.f); if (d->toes[k] != NO_BONE) member_turned(f, p, d->toes[k], AT(to, i).toe[k], 1.f); }
     }
 }
 

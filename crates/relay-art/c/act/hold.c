@@ -292,6 +292,73 @@ static void nearer(const Figure *f, const Hold *h, Pose rest, Pose p) {
     }
 }
 static float freed(const Clip *c, size_t side, size_t i) { for (size_t k = 0; k < c->free.n; k++) if (c->free.p[k].side == side) return i < c->free.p[k].by.n ? c->free.p[k].by.p[i] : 0.f; return 0.f; }
+/// The most of what is told near a frame, less the further off it is: what is needed at one moment is come to and left again in time.
+static float in_time(const Floats *need, const Clip *c, size_t i, size_t reach) {
+    size_t n = need->n, whole_ = c->looped && n > 1 ? n - 1 : 0;
+    float o = 0.f;
+    for (size_t k = 0; k < 2 * reach + 1; k++) {
+        size_t at = i + k + whole_ * (reach / (whole_ ? whole_ : 1) + 1);
+        if (at < reach || (!whole_ && at - reach >= n)) continue;
+        at -= reach;
+        if (whole_) at %= whole_;
+        float x = 1.f - fabsf((float)k - (float)reach) / (float)(reach + 1);
+        o = mostf(o, need->p[at] * x * x * (3.f - 2.f * x));
+    }
+    return o;
+}
+/// What is long in a hand, a sword and its pommel, does not go into the floor when the body goes down with it or its arm swings low: the hand turns
+/// it up, and goes up itself where that is not enough.
+static void kept_over(Mem *m, const Figure *f, const Doll *d, Clip *c, int k) {
+    const DollHand *h = &d->hands[k];
+    size_t n = c->frames.n, line[3], reach = place(ceilf(0.22f * sqrtf(d->size) * c->fps));
+    if (!h->has_long || !d->has_arm[k] || !member_of(f, d->arms[k][2], line)) return;
+    float floor = roamed_stands(c), thick = 0.03f * d->size, l[3] = {mostf(h->long_[0], 0.01f * d->size), mostf(h->long_[1], 0.01f * d->size), 0.f};
+    Quat back = quat_inv(AT(d->rest, line[2]).r);
+    Floats lows = {0}, in[3] = {{0}};                                       // for either end and for the hand itself, how far it is in
+    SIZED(m, lows, n);
+    for (int e = 0; e < 3; e++) SIZED(m, in[e], n);
+    bool any = false;
+    for (size_t i = 0; i < n; i++) {
+        Pose p = c->frames.p[i];
+        Trs g = member_at(f, p, line[2]);
+        Quat q = quat_mul(g.r, back);
+        V3 at = add(g.t, quat_turn(q, h->grip)), way = quat_turn(q, h->blade);
+        // Where a foot stands lower than that, on stairs or on a hill, the ground is there.
+        lows.p[i] = floor;
+        for (int s = 0; s < 2; s++) { float z = member_at(f, p, d->legs[s][2]).t.c[2] - AT(d->rest, d->legs[s][2]).t.c[2]; if (z < floor - 0.1f * d->size) lows.p[i] = leastf(lows.p[i], z); }
+        for (int e = 0; e < 3; e++) {
+            in[e].p[i] = freed(c, (size_t)k, i) > 0.5f ? 0.f : mostf(lows.p[i] + thick * (e == 2 ? 1.5f : 1.f) - at.c[2] - way.c[2] * (e == 1 ? -l[1] : l[e]), 0.f);
+            any |= in[e].p[i] > 0.f;
+        }
+    }
+    for (size_t i = 0; any && i < n; i++) {
+        float up[3];
+        for (int e = 0; e < 3; e++) up[e] = in_time(&in[e], c, i, reach);
+        // A turn of some twenty degrees does it for most; only what is more than that lifts the hand, for an arm that hangs all but straight throws its
+        // elbow far out for a little of that.
+        float raise = mostf(mostf(mostf(up[0] - 0.36f * l[0], up[1] - 0.36f * l[1]), up[2]), 0.f);
+        if (up[0] <= 0.f && up[1] <= 0.f && raise <= 0.f) continue;
+        Pose p = c->frames.p[i];
+        Trs g = member_at(f, p, line[2]);
+        V3 to = g.t;
+        to.c[2] += raise;
+        member_bend(f, p, line, to, NULL, 1.f, 0.f);
+        // Turned up as much as is left after the hand went up, and never so far that its other end is in.
+        Quat q = quat_mul(g.r, back);
+        V3 way = quat_turn(q, h->blade), side = v3(way.c[0], way.c[1], 0.f);
+        // One that points all but straight down goes out to its own side, away from the body.
+        side.c[0] += 0.4f * SIDE_OF(k) * mostf(0.4f - len(side), 0.f);
+        float went = member_at(f, p, line[2]).t.c[2] - g.t.c[2], off = g.t.c[2] + went + quat_turn(q, h->grip).c[2] - lows.p[i] - thick, z = way.c[2];
+        z += mostf(up[0] - went, 0.f) / l[0];
+        z -= mostf(up[1] - went, 0.f) / l[1];
+        z = off < 0.f ? 0.f : withinf(z, -off / l[0], off / l[1]);
+        z = withinf(z, -0.99f, 0.99f);
+        float flat = len(side);
+        if (fabsf(z - way.c[2]) < 1e-5f || flat < 1e-4f) continue;
+        V3 on = add(mul(side, sqrtf(1.f - z * z) / flat), v3(0.f, 0.f, z));
+        member_turned(f, p, line[2], quat_norm(quat_mul(quat_between(way, unit(on)), g.r)), 1.f);
+    }
+}
 void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
     Mem own, *m = &own;
     mem_open(m);
@@ -310,6 +377,11 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
         for (size_t i = 0; i < n; i++) if (freed(c, h->hand->side, i) < 0.5f) nearer(f, h, rest, c->frames.p[i]);
         break;
     }
+    Doll body;
+    const char *none;
+    bool has = false;
+    for (size_t k = 0; k < f->holds.n; k++) has |= f->holds.p[k]->has_on && !f->holds.p[k]->follows;
+    if (has && doll_new(m, f, &body, &none)) for (int k = 0; k < 2; k++) kept_over(m, f, &body, c, k);
     float far = 0.02f, when = 0.f;
     const char *who = NULL;
     for (size_t k = 0; k < f->holds.n; k++) for (size_t i = 0; i < n; i++) {

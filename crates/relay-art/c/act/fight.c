@@ -705,6 +705,14 @@ static DollSet balled(const DollSet *g, float lean, float chest, float z) {
     loose_hands(&s);
     return s;
 }
+/// What is long in a hand goes out to that side, along the line it rolls about: any other way it would go into the floor each time round.
+static DollSet blades_out(const Show *s, DollSet o) {
+    for (int k = 0; k < 2; k++) if (long_of(s, show_side(s, k))) {
+        doll_aim(&o, k, v3(-0.97f, -0.10f, 0.22f), v3(0.f, -0.91f, -0.41f));
+        PUTS(o.arm[k], 34.f, -30.f, 0.62f, 34.f);
+    }
+    return o;
+}
 /// Over the shoulders and up again.
 static void tumbles(Show *s, const RPlay *p) {
     const Doll *d = &s->d;
@@ -725,11 +733,14 @@ static void tumbles(Show *s, const RPlay *p) {
     // The hands on their way down to the floor from wherever they were, drawn in a little.
     for (int k = 0; k < 2; k++) PUTS(w.arm[k], (g.arm[k][0] + 12.f) / 2.f, (g.arm[k][1] - 46.f) / 2.f, 0.62f, 12.f);
     KEY(A(0.16), &w, &doll_TOGETHER);
+    DollSet out = blades_out(s, w);
+    KEY(A(0.25), &out, &doll_TOGETHER);
     float low = -1.f + 0.40f;
     s->base.at = HIP(back ? 0.20f : 0.24f);
     DollSet dive = balled(&g, back ? -14.f : 62.f, back ? 44.f : 36.f, back ? low + 0.12f : -0.38f);
     if (back) PUTS2(dive.arm, 10.f, -20.f, 0.6f, 10.f); else PUTS2(dive.arm, 12.f, -46.f, 0.86f, 14.f);
     PUTS(dive.head, back ? 20.f : 40.f, 0.f, 0.f);
+    dive = blades_out(s, dive);
     KEY(A(0.34), &dive, &doll_TOGETHER);
     double a = 0.34, z = 0.92;
     enum { N = 14 };
@@ -745,6 +756,7 @@ static void tumbles(Show *s, const RPlay *p) {
         s->base.at = HIP(0.24f + 0.68f * x);
         DollSet b = balled(&g, lean + (end - lean) * x, x < 1.f ? 62.f : 36.f, low + 0.02f);
         if (x == 1.f) { PUTS(b.head, 10.f, 0.f, 0.f); PUTS2(b.arm, 14.f, -36.f, 0.7f, 10.f); }
+        b = blades_out(s, b);
         KEY(A(a + (z - a) * (double)x), &b, &doll_TOGETHER);
     }
     // Legs drawn in, turning with it.
@@ -753,7 +765,8 @@ static void tumbles(Show *s, const RPlay *p) {
         const float *v = s->spot[k];
         show_plant(s, k, A(0.20));
         put_foot(s, k, A(0.36), flat_at(v[0], v[1], back ? 0.f : 46.f, v[2]), EASE_SMOOTH);
-        for (int i = 2; i <= 11; i++) {
+        // From when they are up behind it until they are over it: before that and after they step, not drawn along the floor.
+        for (int i = 4; i <= (back ? 7 : 9); i++) {
             double x = (double)i / (double)N;
             float fx = (float)x, e = (float)((x + (double)quick(fx)) / 2.), th = round_ * 360.f * e + lean + (end - lean) * fx, tuck = sinf(fx * PIf);
             V3 q = v3(d->half * 0.95f * SIDE_OF(k), -(0.16f + 0.24f * tuck) * leg, -(0.60f - 0.16f * tuck) * leg), h = add(HIP(0.24f + 0.68f * fx), v3(0.f, 0.f, 0.40f * leg));
@@ -769,6 +782,8 @@ static void tumbles(Show *s, const RPlay *p) {
         int kk = show_side(s, 1 - i);
         float v[3];
         show_stood(s, kk, s->stance.feet[1 - i], v);
+        V3 near = add(v3(v[0], v[1], 0.f), mul(u, (back ? -0.05f : 0.10f) * leg));
+        put_foot(s, kk, A(0.81 + 0.05 * (double)i), (DollFoot){{near.c[0], near.c[1], 0.13f * leg, 10.f, 0.3f, v[2], 0.35f}}, EASE_SMOOTH);
         put_foot(s, kk, A(0.90 + 0.05 * (double)i), flat_at(v[0], v[1], 16.f, v[2]), EASE_SMOOTH);
         put_foot(s, kk, A(0.97 + 0.05 * (double)i), flat_at(v[0], v[1], 0.f, v[2]), EASE_STOP);
         memcpy(s->spot[kk], v, sizeof v);
@@ -884,9 +899,10 @@ void fight_jump(Show *s, const RPlay *p) {
         float z = whole ? (float)(v * q - pull * q * q / 2.) : 0.f, e = quick((float)least(x / 0.28, 1.)) * quick((float)least((1. - x) / 0.30, 1.));
         // Its arms go on from how it left.
         DollSet b = has_left ? doll_mix(&left, &top, quick((float)(x / 0.36))) : top;
-        // Straight as it leaves and as it comes down.
+        // Straight as it leaves; it comes down on knees that are bent a little already, to take it up.
+        float give = x > 0.5 ? 0.045f * (1.f - e) : 0.f;
         b.pelvis[0] = 3.f + 5.f * e;
-        PUTS(b.hips, 0.f, 0.f, 0.05f * (1.f - e) + z / leg - 0.02f * e);
+        PUTS(b.hips, 0.f, 0.f, 0.05f * (1.f - e) + z / leg - 0.02f * e - give);
         if (x > 0.7) { float down = quick((float)((x - 0.7) / 0.3)); b.chest[0] += 5.f * down; for (int k = 0; k < 2; k++) b.arm[k][1] -= 14.f * down; }
         s->base.at = add(from, mul(u, far * (float)x));
         double tt = t1 + q - x0 * air;
@@ -894,7 +910,7 @@ void fight_jump(Show *s, const RPlay *p) {
         KEY(tt, &b, &doll_TOGETHER);
         for (int k = 0; k < 2; k++) {
             // Hung under it, drawn up a little at the top.
-            float tuck = 0.02f + (0.10f + 0.05f * leastf(high_, 1.5f)) * e + (0.03f + 0.05f * odd) * e * SIDE_OF(k);
+            float tuck = 0.02f + (0.10f + 0.05f * leastf(high_, 1.5f)) * e + (0.03f + 0.05f * odd) * e * SIDE_OF(k) + give;
             if (i >= n && !start) continue;
             DollFoot o = hung(s, k, s->base.at, leg * b.hips[2] - z, tuck, ankle[k], stand);
             o.c[2] += z;
@@ -925,7 +941,8 @@ void fight_jump(Show *s, const RPlay *p) {
     PUTS(l.chest, 18.f, 4.f + 3.f * odd, 0.f);
     PUTS(l.head, 2.f, 0.f, 0.f);
     PUTS(l.arm[0], 34.f, -48.f, 0.86f, 14.f);
-    if (!s->stance.aims[1]) PUTS(l.arm[1], 38.f, -50.f, 0.86f, 14.f); else l.arm[1][1] -= 10.f;
+    // What it holds it keeps where that is, as in all of the leap: flung out for balance with the other, the arm would whip it round.
+    if (!right_kept(s)) PUTS(l.arm[1], 38.f, -50.f, 0.86f, 14.f); else l.arm[1][1] -= 10.f;
     static const Lag LAND = {.pelvis = 0.02, .chest = 0.03, .head = 0.05, .shoulder = 0.03, .arm = {0.03, 0.04}, .wrist = {0.07, 0.07}};
     KEY(down + 0.17 * pace, &l, &LAND);
     // Up again as weight comes up, slower the further it fell; a little past how it stands, and back.

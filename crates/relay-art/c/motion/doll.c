@@ -493,8 +493,18 @@ static void stand(const Doll *d, Pose o, const DollFoot feet[2]) {
         float loose = clamp01f(feet[k].c[6]);
         Quat shin = member_at(f, o, leg[1]).r;
         Quat hung = quat_norm(quat_mul(quat_mul(shin, quat_inv(AT(d->rest, leg[1]).r)), turn_by(LEFT_, (float)sole_worn(&d->soles[k], (double)feet[k].c[3]))));
-        member_turned(f, o, leg[2], quat_mul(quat_slerp(q, hung, loose), AT(d->rest, leg[2]).r), 1.f);
-        if (d->toes[k] != NO_BONE) member_turned(f, o, d->toes[k], quat_mul(quat_slerp(toe, hung, loose), AT(d->rest, d->toes[k]).r), 1.f);
+        q = quat_slerp(q, hung, loose);
+        toe = quat_slerp(toe, hung, loose);
+        // Letting go it goes from how it stands to how it hangs, and between the two its toes would be in the floor: up as far as they are.
+        float held = clamp01f((0.95f - loose) / 0.35f);
+        held *= held * (3.f - 2.f * held);
+        if (loose > 0.f && held > 0.f && feet[k].c[2] > -0.02f * d->size) {
+            float tip = to_degrees(asinf(withinf(-quat_turn(q, v3(0.f, -1.f, 0.f)).c[2], -1.f, 1.f))), toes = to_degrees(asinf(withinf(-quat_turn(toe, v3(0.f, -1.f, 0.f)).c[2], -1.f, 1.f)));
+            float up = sole_clear(&d->soles[k], (double)tip, tip > 1.f ? (double)withinf(toes / tip, 0.f, 1.f) : 1.) - ankle.c[2];
+            if (up > 0.f) { ankle.c[2] += up * held; member_bend(f, o, leg, ankle, &pole, 1.f, 0.f); }
+        }
+        member_turned(f, o, leg[2], quat_mul(q, AT(d->rest, leg[2]).r), 1.f);
+        if (d->toes[k] != NO_BONE) member_turned(f, o, d->toes[k], quat_mul(toe, AT(d->rest, d->toes[k]).r), 1.f);
     }
 }
 static void at_rest(const Doll *d, Pose o) { for (size_t j = 0; j < o.n; j++) o.p[j] = AT(d->f->joints, j).rest; }

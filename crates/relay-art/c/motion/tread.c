@@ -340,8 +340,13 @@ static V3 let_out(const Lay_ *t, const Leg *l, V3 hip, V3 to, double *tipped, do
     float soft = 0.14f * l->long_ * (float)within(6. * least(p, 1. - p), 0.01, 1.), near = 0.985f * l->long_ - soft;
     float out = far > near ? near + soft * (1.f - expf(-(far - near) / soft)) : far;
     V3 on = add(hip, mul(d, (far < low ? low - (low - far) * 0.25f : out) / far));
-    if (t->w->slope.c[0] == 0. && t->w->slope.c[1] == 0.) on.c[2] = mostf(on.c[2], leastf(to.c[2], sole_clear(&l->sole, *tipped, with) + 0.02f * l->long_));
-    return on;
+    float above = sole_clear(&l->sole, *tipped, with) + 0.02f * l->long_;
+    if (t->w->slope.c[0] == 0. && t->w->slope.c[1] == 0.) { on.c[2] = mostf(on.c[2], leastf(to.c[2], above)); return on; }
+    // On a hill the ground is that hill.
+    Quat level = quat_inv(s->tilt);
+    V3 up = quat_turn(level, on);
+    up.c[2] = mostf(up.c[2], leastf(quat_turn(level, to).c[2], above));
+    return quat_turn(s->tilt, up);
 }
 
 bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const WalkHelp *help, const char **why) {

@@ -24,10 +24,11 @@ typedef struct { bool is; size_t limb[3], toe; Sole sole; } Paw;
 /// `legs`: fore left and right, hind left and right; of one on two legs the first two are its arms, that never stand, or none. `leg`: how long a
 /// hind leg is; `slow`: how much slower or quicker its size makes it than a large dog (none is quicker than a cat's). `mid`: between its feet;
 /// `long_`: how far the fore are from the hind. `down`: how high it is on its belly, and on its side, against how it stands. `under`: how far ahead
-/// a hind foot goes for its heel, laid down, to be under the hip. `steep`: how each foot stands, from its toes up, in degrees.
+/// a hind foot goes for its heel, laid down, to be under the hip. `steep`: how each foot stands, from its toes up, in degrees. `thick`: how far the
+/// skin goes from each bone of its tail.
 typedef struct {
     const Figure *f; Pose rest;
-    size_t pelvis, head, jaw; Ats spine, neck, tail; Ears ears;
+    size_t pelvis, head, jaw; Ats spine, neck, tail; Floats thick; Ears ears;
     Paw legs[4]; bool two;
     float leg; double slow;
     V3 mid; float long_, down[2], under, steep[4];
@@ -104,6 +105,16 @@ static bool beast_new(Mem *m, const Figure *f, Beast *b, const char **why) {
     b->tail = chain_of(m, plains, "tail");
     size_t j = member_find(plains, "tail");
     if (!b->tail.n && j != NO_BONE) PUSH(m, b->tail, j);
+    for (size_t k = 0; k < b->tail.n; k++) {
+        size_t at = b->tail.p[k];
+        V3 a = AT(b->rest, at).t, d = sub(k + 1 < b->tail.n ? AT(b->rest, b->tail.p[k + 1]).t : a, a);
+        float r = 0.f;
+        // The tip has no bone after it: as its last bone goes, so does it.
+        if (k + 1 == b->tail.n && k) d = sub(a, AT(b->rest, b->tail.p[k - 1]).t);
+        d = unit(d);
+        for (size_t i = 0; i < f->skin.n && i < f->mesh.at.n; i++) if (f->skin.p[i].c[0].bone == at) { V3 v = sub(f->mesh.at.p[i], a); r = mostf(r, len(sub(v, mul(d, dot(v, d))))); }
+        PUSH(m, b->thick, leastf(r, 0.2f * size));
+    }
     b->jaw = member_find(plains, "jaw");
     b->gear = wings_new(m, f);
     b->leg = size;
@@ -172,6 +183,23 @@ static void off_floor(const Figure *f, Pose p, const size_t limb[3], float floor
 /// Nose down about its left, to its left about up, its left side up about ahead.
 static Quat turned3(float down, float left, float up) { return quat_mul(turn_by(ZWAY, left), quat_mul(turn_by(XWAY, down), turn_by(v3(0.f, -1.f, 0.f), up))); }
 static void turn_on(const Beast *b, Pose p, size_t j, Quat q) { AT(p, j).r = quat_norm(quat_mul(AT(b->f->joints, j).rest.r, quat_mul(quat_inv(AT(b->rest, j).r), quat_mul(q, AT(b->rest, j).r)))); }
+/// A tail lies on the floor and does not go through it: each bone of it goes up as far as its end has to.
+static void tail_lies(const Beast *b, Pose p, float floor) {
+    for (size_t k = 0; k < b->tail.n; k++) {
+        size_t j = b->tail.p[k];
+        Trs g = member_at(b->f, p, j);
+        V3 to = k + 1 < b->tail.n ? member_at(b->f, p, b->tail.p[k + 1]).t : k ? add(g.t, sub(g.t, member_at(b->f, p, b->tail.p[k - 1]).t)) : g.t, d = sub(to, g.t);
+        float l = len(d), low = floor + (k + 1 < b->tail.n ? mostf(b->thick.p[k], b->thick.p[k + 1]) : b->thick.p[k]);
+        if (to.c[2] >= low || l < 1e-5f) continue;
+        // Where it goes from is not below that but by the little that the bones before it could not do.
+        V3 flat = v3(d.c[0], d.c[1], 0.f);
+        float up = withinf((low - g.t.c[2]) / l, -0.94f, 0.94f);
+        flat = len(flat) < 1e-4f * l ? quat_turn(g.r, v3(0.f, 1.f, 0.f)) : flat;
+        flat.c[2] = 0.f;
+        V3 way = add(mul(unit(flat), sqrtf(1.f - up * up)), v3(0.f, 0.f, up));
+        member_turned(b->f, p, j, quat_norm(quat_mul(quat_between(unit(d), way), g.r)), 1.f);
+    }
+}
 static V3 pivot_of(const Beast *b) { return v3(b->mid.c[0], b->mid.c[1], AT(b->rest, b->pelvis).t.c[2]); }
 /// Of a chain each joint has its share of a turn, and each later than the one before it. `p`: where it goes, already as long as its bones are many.
 static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const Trs *from, float floor, Pose p) {
@@ -202,6 +230,7 @@ static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const T
         ask->wave(ask->of, k, w);
         turn_on(b, p, b->tail.p[k], quat_mul(turn_by(ZWAY, (o.tail[1] + w[1]) * 1.3f / n), turn_by(XWAY, (o.tail[0] + w[0]) * 1.3f / n)));
     }
+    tail_lies(b, p, floor);
     PawAt foot[4];
     for (int k = 0; k < 4; k++) if (b->legs[k].is) foot[k] = ask->foot(ask->of, k, &s);
     // Where its forefeet are to be, seen from the body: its blades go with them.
@@ -229,10 +258,10 @@ static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const T
         if (loose > 0.f) {
             leg_hinged(b, o, l->limb, own);
             for (int i = 0; i < 3; i++) AT(p, l->limb[i]).r = quat_slerp(AT(p, l->limb[i]).r, AT(o, l->limb[i]).r, loose);
-            // In the air or not, none of it is in the floor; what falls is lifted whole.
+            // In the air or not, none of it is in the floor; what has gone over on its side is lifted whole.
             V3 to = member_at(f, p, l->limb[2]).t;
             float low = floor + sole_clear(&l->sole, (double)(tip + s.body[0] * loose), (double)loose);
-            if (to.c[2] < low && fabsf(s.body[2]) < 6.f) leg_hinged(b, p, l->limb, v3(to.c[0], to.c[1], low));
+            if (to.c[2] < low && (fabsf(s.body[2]) < 6.f || loose < 0.999f)) leg_hinged(b, p, l->limb, v3(to.c[0], to.c[1], low));
         }
         if (loose < 0.7f) off_floor(f, p, l->limb, from->t.c[2] + 0.07f * b->leg, SIDE_OF(k % 2), from->r, quick((0.7f - loose) / 0.6f));
         Quat body = quat_slerp(STILL, q, loose);
@@ -446,6 +475,10 @@ static void claws(Acts *s, const RPlay *p) {
     MIXED(A(0.32), w, g, -0.05f);
     KEY(A(0.44), h);
     KEY(A(0.52), o);
+    // It is put down where it stands, not drawn there along the ground.
+    Stood back = stood_mix(&o, &g, 0.6f);
+    FOOT(back, k, -0.04f, 0.05f, 0.13f, 14.f, 0.f);
+    KEY(A(0.67), back);
     KEY(A(0.80), g);
     acts_event(s, "hit", A(0.40), 0.10 * pace, foot_name(s, k));
     acts_event(s, "footstep", A(0.80), -1., foot_name(s, k));
@@ -602,13 +635,17 @@ static void falls(Acts *s, const RPlay *p) {
     const Stood g = {0};
     double t = s->now, pace = s->b->slow;
     float m = p->side.is && p->side.v == 0 ? 1.f : -1.f, lie = s->b->down[1];
-    Stood a = g, k = g, d = g, hit, bounce;
+    Stood a = g, k = g, over, d = g, hit, bounce;
     PUTS(a.at, 0.05f * m, 0.02f, -0.10f); PUTS(a.body, 8.f, 0.f, 8.f * -m); PUTS(a.neck, -14.f, 10.f * m); PUTS(a.head, 8.f, 0.f, 14.f * m); a.jaw = 18.f; a.ears = 34.f;
     KEY(A(0.16), a);
     PUTS(k.at, 0.16f * m, 0.f, -0.45f); PUTS(k.body, 6.f, 0.f, -34.f * m); PUTS(k.back, 6.f, 6.f * m); PUTS(k.neck, 8.f, 14.f * m); PUTS(k.head, 4.f, 0.f, 0.f); k.jaw = 12.f; k.ears = 26.f;
-    // They fold under it: what bore it gives way first.
-    for (int i = 0; i < 4; i++) FOOT(k, i, 0.f, FOLD[i], 2.2f, 24.f, 0.9f);
-    KEY(A(0.42), k);
+    // They fold under it where they stand: what bore it gives way first, and is thrown clear as it goes over.
+    for (int i = 0; i < 4; i++) FOOT(k, i, 0.f, 0.f, 2.8f, 18.f, 0.f);
+    KEY(A(0.40), k);
+    over = k;
+    PUTS(over.at, 0.27f * m, 0.f, -0.45f + 0.42f * (lie + 0.45f)); over.body[2] = -58.f * m;
+    for (int i = 0; i < 4; i++) FOOT(over, i, 0.f, FOLD[i], 2.8f, 24.f, 0.7f);
+    KEY(A(0.54), over);
     PUTS(d.at, 0.42f * m, 0.f, lie); PUTS(d.body, 0.f, 4.f * m, -86.f * m); PUTS(d.back, 4.f, 0.f); PUTS(d.neck, 6.f, 0.f); PUTS(d.head, 4.f, 0.f, 0.f); d.jaw = 9.f;
     for (int i = 0; i < 4; i++) FOOT(d, i, 0.f, AHEAD[i], UP[i], 20.f, 1.f);
     hit = bounce = d;
@@ -619,7 +656,7 @@ static void falls(Acts *s, const RPlay *p) {
     PUTS(bounce.neck, 2.f, 6.f * m);
     KEY(A(0.82), bounce);
     KEY(A(0.98), d);
-    acts_event(s, "fall", A(0.68), -1., NULL);
+    acts_event(s, "land", A(0.68), -1., NULL);
     key1(s->m, &s->wings, t, 0.f, EASE_SMOOTH);
     key1(s->m, &s->wings, A(0.45), 0.35f, EASE_SMOOTH);
     key1(s->m, &s->wings, A(1.0), 0.16f, EASE_SMOOTH);
@@ -942,7 +979,20 @@ static bool acted(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *plays
         // Led out of the pose it had.
         size_t k = place(0.25 * pace * fps);
         k = k < 1 ? 1 : k > n ? n : k;
-        for (size_t i = 0; i < k; i++) { float x = quick((float)i / (float)k); Pose p = q.frames.p[i]; for (size_t j = 0; j < p.n && j < first.n; j++) p.p[j] = trs_mix(&first.p[j], &p.p[j], x); }
+        for (size_t i = 0; i < k; i++) {
+            float x = quick((float)i / (float)k);
+            Pose p = q.frames.p[i];
+            Trs to[4] = {0};
+            // Its feet stay where they stand meanwhile, or take a step to where they are to.
+            for (int g = 0; g < 4; g++) if (b->legs[g].is) {
+                Trs a = member_at(f, first, b->legs[g].limb[2]), z = member_at(f, p, b->legs[g].limb[2]);
+                V3 over = sub(z.t, a.t);
+                to[g] = trs_mix(&a, &z, x);
+                to[g].t.c[2] += 0.25f * hypotf(over.c[0], over.c[1]) * 4.f * x * (1.f - x);
+            }
+            for (size_t j = 0; j < p.n && j < first.n; j++) p.p[j] = trs_mix(&first.p[j], &p.p[j], x);
+            for (int g = 0; g < 4; g++) if (b->legs[g].is) { leg_hinged(b, p, b->legs[g].limb, to[g].t); member_turned(f, p, b->legs[g].limb[2], to[g].r, 1.f); }
+        }
     }
     c->frames = frames;
     for (size_t i = 0; i < s->events.n; i++) { Event e = s->events.p[i]; e.t += begin; e.name = rig_words(mem, "%s", e.name); if (e.bone) e.bone = rig_words(mem, "%s", e.bone); ADDED(mem, c->events, e); }
