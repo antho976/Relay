@@ -4,12 +4,14 @@
 void insect_eye(Bug *b, const char *on, V3 at, V3 r, V3 way, size_t sides) { insect_on(b, on, INSECT_EYE); insect_ball(b, at, r, way, sides * 3 / 5, sides); }
 
 void insect_jaw(Bug *b, V3 at, V3 tip, float r, float bow, size_t teeth) {
-    Mem *m = b->m; Grown was = insect_grown(b, at, b->r->jaws); V3 d = sub(tip, at), out = v3(1.f, 0.f, 0.f); float far = len(d);
+    Mem *m = b->m; Grown was = insect_grown(b, at, b->r->jaws); V3 d = sub(tip, at), out = v3(1.f, 0.f, 0.f); float far = len(d), tooth = r;
+    // Larger ones are longer more than they are thicker: a stag's are antlers.
+    r *= powf(mostf(s_of(b->r->jaws), 1.f), -0.55f); tooth = (tooth + 2.f * r) / 3.f;
     insect_bone(b, "jaw_*", "head", at); insect_on(b, "jaw_*", INSECT_CLAW);
     V3s line = KEPT(V3s, mad(at, d, -0.08f), add(lerp(at, tip, 0.30f), mul(out, bow * far)), add(lerp(at, tip, 0.62f), mul(out, bow * far * 0.95f)), add(lerp(at, tip, 0.88f), mul(out, bow * far * 0.35f)), tip);
     insect_hook(b, line, v3(0.f, 0.f, 1.f), r, 0.f, 1.45f, 8);
     if (b->fine > 0.4f) for (size_t i = 0; i < teeth; i++) {
-        float t = 0.34f + 0.46f * (float)i / (float)mostf((float)teeth - 1.f, 1.f), l = r * (1.7f - 0.9f * (float)(i % 2)) * (1.2f - t * 0.5f); V3 p = add(lerp(at, tip, t), mul(out, bow * far * (0.95f - 0.9f * wob(t, 1.f, 0.3f)) - r * 0.5f));
+        float t = 0.34f + 0.46f * (float)i / (float)mostf((float)teeth - 1.f, 1.f), l = tooth * (1.7f - 0.9f * (float)(i % 2)) * (1.2f - t * 0.5f); V3 p = add(lerp(at, tip, t), mul(out, bow * far * (0.95f - 0.9f * wob(t, 1.f, 0.3f)) - r * 0.5f));
         insect_spike(b, p, unit(v3(-1.f, Y(d) / far * 0.35f, Z(d) / far * 0.35f)), l, r * 0.5f, v3(0.f, 0.f, 0.f));
     }
     insect_ungrown(b, was);

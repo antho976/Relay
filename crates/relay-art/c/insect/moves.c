@@ -218,7 +218,7 @@ static void frame(Body *p, const Ctx *c, float u) {
             both(p, "arm_1_*", m * (8.f * back - 74.f * out - 16.f * shut), 0.f, 0.f); both(p, "arm_2_*", m * (-6.f * back + 28.f * out + 6.f * shut), 0.f, 0.f); both(p, "hand_*", m * (-10.f * back - 128.f * out), 0.f, 0.f);
         } else if (buzzes) {
             // It lifts its fore part and brings its sting round under it.
-            float curl = go(u, 0.10f, 0.34f) * (1.f - go(u, 0.60f, 0.92f)); o.t = v3(0.f, s * (0.13f * curl - 0.07f * hit) * m, high * (0.46f * curl)); o.lean = v3(-(16.f * curl + 6.f * hit) * m, 0.f, 0.f);
+            float curl = go(u, 0.10f, 0.34f) * (1.f - go(u, 0.60f, 0.92f)); o.t = v3(0.f, s * (0.13f * curl - 0.07f * hit) * m, high * (0.60f * curl)); o.lean = v3(-(7.f * curl + 4.f * hit) * m, 0.f, 0.f);
             for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -m * (9.f * curl + 4.f * hit), 0.f, 0.f); swung(p, "sting", -8.f * hit * m, 0.f, 0.f); winged(p, b, 0.85f * curl, u * c->beats, 0.55f * curl, 0.f); gaping(p, c, 0.8f * curl, 0.f);
         } else if (is == IS_BUTTERFLY || is == IS_MOTH) {
             o.t = v3(0.f, s * (0.03f * back - 0.05f * hit), high * 0.10f * back); o.lean = v3(-9.f * back + 5.f * hit, 0.f, 0.f); winged(p, b, back + hit, 0.f, 0.f, 0.f);
@@ -229,7 +229,7 @@ static void frame(Body *p, const Ctx *c, float u) {
             EVERY(l, i) if (l->pair < 3) { float up = rear * (l->pair == 1 ? 1.f : 0.55f) * m, d = l->right ? -1.f : 1.f; feet.p[i] = add(feet.p[i], mul(v3(-d * 0.14f * s, -0.10f * s, 0.f), hit * m)); Z(feet.p[i]) += 0.16f * s * home * (1.f - home) * m; high_.p[i] = up; }
             both(p, "palp_1_*", -24.f * rear - 12.f * hit, 0.f, 10.f * rear); swung(p, "abdomen_1", 9.f * rear - 12.f * hit, 0.f, 0.f);
         } else {
-            float horn = b->legs.n && c->r->horn > 0. ? 1.f : 0.f; o.t = v3(0.f, s * (0.08f * back - (is == IS_FLY || is == IS_DRAGONFLY ? 0.09f : 0.17f) * hit) * m, high * (0.05f * back - (horn > 0.f ? 0.05f : 0.10f) * hit)); o.lean = v3((-7.f * back + 6.f * hit) * m - 5.f * jolt, 0.f, 0.f); swung(p, "head", (horn > 0.f ? 16.f * back - 24.f * hit : -13.f * back + 6.f * hit) * m, 0.f, 0.f);
+            float horn = b->legs.n && c->r->horn > 0. ? 1.f : 0.f; o.t = v3(0.f, s * (0.08f * back - (is == IS_FLY || is == IS_DRAGONFLY ? 0.09f : 0.17f) * hit) * m, high * (0.05f * back - (horn > 0.f ? 0.05f : is == IS_BEETLE ? 0.f : 0.10f) * hit)); o.lean = v3((-7.f * back + (is == IS_BEETLE ? 3.f : 6.f) * hit) * m - 5.f * jolt, 0.f, 0.f); swung(p, "head", (horn > 0.f ? 16.f * back - 24.f * hit : -13.f * back + 6.f * hit) * m, 0.f, 0.f);
             // With a horn it gets under and throws up.
             if (horn > 0.f) X(o.lean) -= 15.f * go(u, 0.42f, 0.50f) * (1.f - go(u, 0.60f, 0.90f)) * m;
             gaping(p, c, 1.05f * go(u, 0.05f, 0.22f) * (1.f - go(u, 0.385f, 0.42f)) - hit, 0.f);
@@ -250,8 +250,10 @@ static void frame(Body *p, const Ctx *c, float u) {
         }
         if (c->k->flies) { bool shows = is == IS_BUTTERFLY || is == IS_MOTH || is == IS_MANTIS; winged(p, b, (shows ? 1.f : is == IS_BEETLE ? 0.5f : 0.8f) * up, u * c->beats, shows ? 0.f : 0.35f * up, cased); }
     } else if (!strcmp(w, "hurt")) {
-        float j = go(u, 0.f, 0.32f) * (1.f - go(u, 0.34f, 0.92f)) * m * (is == IS_DRAGONFLY ? 0.5f : 1.f), q = go(u, 0.f, 0.15f) * (1.f - go(u, 0.15f, 0.70f)) * m; alive(p, c, u, 1.f, 0.4f); o.t = v3(0.015f * s * j, 0.075f * s * j, -high * 0.12f * j); o.lean = v3(-8.f * j + 5.f * q * sinf(u * 24.f), 9.f * j, -7.f * j); gaping(p, c, 0.8f * j, 0.7f * j); swung(p, "head", -10.f * j, 0.f, 8.f * j);
-        both(p, "feeler_1_*", 24.f * j, 0.f, 12.f * j); both(p, "arm_1_*", -6.f * j, -8.f * j, 8.f * j); for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -12.f / (float)b->plates * j, 0.f, 0.f); for (size_t i = 1; i <= b->tail; i++) swung(p, rig_words(p->m, "tail_%zu", i), -5.f * j, 0.f, 3.f * j);
+        float j = go(u, 0.f, 0.32f) * (1.f - go(u, 0.34f, 0.92f)) * m * (is == IS_DRAGONFLY ? 0.5f : 1.f), q = go(u, 0.f, 0.15f) * (1.f - go(u, 0.15f, 0.70f)) * m; alive(p, c, u, 1.f, 0.4f); // What carries its belly low is thrown back flat: none of it goes into the floor.
+        const bool low = is == IS_BEETLE || is == IS_SCORPION || is == IS_WASP || is == IS_BEE || is == IS_MOTH || is == IS_BUTTERFLY; const float dip = low ? 0.35f : 1.f;
+        o.t = v3(0.015f * s * j, 0.075f * s * j, high * (low ? 0.10f : -0.12f) * j); o.lean = v3((-8.f * j + 5.f * q * sinf(u * 24.f)) * dip, (low ? 5.f : 9.f) * j, -7.f * j); gaping(p, c, 0.8f * j, 0.7f * j); swung(p, "head", -10.f * j, 0.f, 8.f * j);
+        both(p, "feeler_1_*", 24.f * j, 0.f, 12.f * j); both(p, "arm_1_*", -6.f * j, -8.f * j, 8.f * j); for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), (low ? 5.f : -12.f) / (float)b->plates * j, 0.f, 0.f); for (size_t i = 1; i <= b->tail; i++) swung(p, rig_words(p->m, "tail_%zu", i), -5.f * j, 0.f, 3.f * j);
         EVERY(l, i) if (l->pair == 1) { feet.p[i] = add(feet.p[i], mul(v3(0.f, 0.f, high * (is == IS_DRAGONFLY || is == IS_BUTTERFLY || is == IS_FLY ? 0.f : 0.22f)), j)); droop.p[i] = 0.4f * j; }
         if (c->k->flies) winged(p, b, 0.35f * j, u * 12.f, 0.15f * j, 0.4f * j);
     } else if (!strcmp(w, "dead")) {

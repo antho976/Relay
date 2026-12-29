@@ -24,7 +24,7 @@ static RField line_at(Mem *m, RField f, double at, double w) { return UPTO(TIMES
 
 /// Horn: tones over tones, rubbed where it stands out, dark where plates end, dull in its hollows.
 static void horn(const Pot *p, RLayers *v, D3 c, double shine, uint32_t which, double grain) {
-    Mem *m = p->m; const double s = p->s, rough = 0.66 - 0.50 * shine; double metal = p->c->metal;
+    Mem *m = p->m; const double s = p->s, rough = 0.66 - 0.50 * shine; double metal = p->k->is == IS_BUTTERFLY || p->k->is == IS_MOTH ? 0. : p->c->metal;       // of those only the wings are of metal
     RField tone = PLUS(PLUS(PLUS(NUM(0.44), BY(OFF(FBM(0.34, 0.55, which)), 0.55)), BY(OFF(FBM(0.045, 0.66, which + 1)), 0.45)), BY(OFF(FBM(0.008, 0.6, which + 2)), 0.20));
     // Darker along the ridge of its back, paler to its sides.
     tone = PLUS(tone, BY(OFF(STEPS(ACROSS, 0.05, 0.62)), 0.22));
@@ -104,7 +104,7 @@ static RMat wing(const Pot *p) {
             LAYER(.color = ONE(made_to(d, c, 0.35)), .mask = MAYBE(BY(STEPS(PLUS(ALONG, BY(OFF(FBM(0.04, 0.6, 57)), 0.08)), 0.90, 0.97), 0.7)));
         } else {
             LAYER(.color = ONE(d), .rough = MAYBE(NUM(0.7)), .mask = MAYBE(MOST(STEPS(WAVES(across, 1. / many), 0.86, 0.95), rim)));
-            RPattern n = made_pattern(PATTERN_KIND_SPOTS, 0.045 * s); n.seed = 7; n.share = 0.9;
+            RPattern n = made_pattern(PATTERN_KIND_SPOTS, 0.030 * s); n.seed = 7; n.share = 0.95;
             LAYER(.color = ONE(d3(0.86, 0.82, 0.72)), .mask = MAYBE(TIMES(STEPS(made_noise(n), 0.42, 0.52), TIMES(rim, STEPS(ACROSS, 0.08, 0.12)))));
         }
         if (!strcmp(w, "eyes")) for (size_t i = 0; i < p->b->spots.n; i++) {
@@ -165,6 +165,15 @@ RTexture insect_texture(Mem *m, const RInsect *r, const InsectBuilt *b, const In
         // Its face is of its colour too.
         RField face = TIMES(STEPS(Y_AXIS, -0.330 * s, -0.350 * s), STEPS(Z_AXIS, b->high * 1.28, b->high * 1.18)); LAYER(.color = RAMP(FBM(0.03, 0.6, 21), shade(body, 0.8), shade(body, 1.1)), .rough = MAYBE(NUM(0.4)), .mask = MAYBE(BY(face, 0.95)));
     }
+    if (is == IS_BEETLE && !strcmp(c->pattern, "spots")) {
+        // A ladybird's fore part and head are of its other colour, with a pale patch to either side.
+        LAYER(.color = RAMP(FBM(0.05, 0.6, 23), shade(c->second, 0.8), shade(c->second, 1.3)));
+        for (int i = 0; i < 2; i++) {
+            RField ball = {.is = FIELD_BALL, .ball = {d3((i ? -0.175 : 0.175) * s, -0.268 * s, b->high + 0.075 * s), d3(0.062 * s, 0.066 * s, 0.085 * s)}};
+            LAYER(.color = RAMP(FBM(0.03, 0.6, 24), d3(0.62, 0.56, 0.42), d3(0.80, 0.75, 0.62)), .mask = MAYBE(STEPS(PLUS(ball, BY(OFF(FBM(0.05, 0.5, 22)), 0.15)), 1., 0.93)));
+        }
+        lived(p, v, c->second, 20);
+    }
     MAT(INSECT_SHELL, {shell});
     if (there[INSECT_CASE]) {
         if (is == IS_BEETLE) {
@@ -182,7 +191,7 @@ RTexture insect_texture(Mem *m, const RInsect *r, const InsectBuilt *b, const In
         RLayers o = {0}; v = &o; horn(p, v, c->limbs, c->shine * 0.85, 8, 0.8);
         // Darker at each joint; a spider's legs are ringed.
         LAYER(.color = ONE(shade(c->limbs, 0.45)), .mask = MAYBE(BY(MOST(STEPS(ALONG, 0.12, 0.03), STEPS(ALONG, 0.90, 0.98)), 0.75)));
-        if (is == IS_SPIDER || is == IS_LOCUST || !strcmp(c->pattern, "bands")) if (!turned) LAYER(.color = RAMP(FBM(0.03, 0.6, 41), shade(c->second, 0.8), shade(c->second, 1.15)), .mask = MAYBE(BY(TIMES(STEPS(PLUS(WAVES(ALONG, 0.46), BY(OFF(FBM(0.012, 0.66, 42)), 0.5)), 0.52, 0.66), STEPS(PLATE, 0.99, 0.9)), 0.85)));
+        if (is == IS_SPIDER || is == IS_LOCUST || !strcmp(c->pattern, "bands")) if (!turned && strcmp(c->pattern, "hourglass") != 0) LAYER(.color = RAMP(FBM(0.03, 0.6, 41), shade(c->second, 0.8), shade(c->second, 1.15)), .mask = MAYBE(BY(TIMES(STEPS(PLUS(WAVES(ALONG, 0.46), BY(OFF(FBM(0.012, 0.66, 42)), 0.5)), 0.52, 0.66), STEPS(PLATE, 0.99, 0.9)), 0.85)));
         if (is == IS_TARANTULA) LAYER(.color = ONE(c->second), .mask = MAYBE(BY(TIMES(line_at(m, ACROSS, 0.09, 0.035), TIMES(STEPS(ALONG, 0.15, 0.3), STEPS(ALONG, 0.95, 0.8))), 0.55)));
         lived(p, v, c->limbs, 44); MAT(INSECT_LIMB, {o});
     }

@@ -59,10 +59,10 @@ void insect_beetle(Bug *b) {
     Rings dome = RINGS({{{0.f, -0.128f, 0.f}}, 0.186f, 0.132f, 0.05f}, {{{0.f, -0.060f, 0.f}}, 0.226f, 0.156f, 0.05f}, {{{0.f, 0.080f, 0.f}}, 0.248f, 0.178f, 0.05f}, {{{0.f, 0.230f, 0.f}}, 0.242f, 0.170f, 0.05f}, {{{0.f, 0.370f, 0.f}}, 0.186f, 0.126f, 0.05f}, {{{0.f, 0.455f, 0.f}}, 0.100f, 0.066f, 0.04f}, {{{0.f, 0.492f, 0.f}}, 0.f, 0.f, 0.f});
     insect_ridged(b, dome, UPRIGHT, 1, "trunk", 0.05f, CUTS(-0.9f, 0.f));
     // Each case a hair to its own side: where the two end in one point they would be one piece.
-    Rings half = rings_of(m, dome.p, dome.n); for (size_t i = 0; i < half.n; i++) X(half.p[i].at) = 0.003f;
+    Rings half = rings_of(m, dome.p, dome.n); for (size_t i = 0; i < half.n; i++) X(half.p[i].at) = 0.0015f;
     BOTH(b) {
         insect_bone(b, "case_*", "trunk", v3(0.060f, -0.118f, 0.100f)); insect_on(b, "case_*", INSECT_CASE);
-        insect_shield(b, half, UPRIGHT, (Form){.rings = 20, .sides = 20, .square = 2.15f, .bump = cased, .of = &deep}, v2(2.2f, 100.f), 0.012f);
+        insect_shield(b, half, UPRIGHT, (Form){.rings = 20, .sides = 20, .square = 2.15f, .bump = cased, .of = &deep}, v2(0.15f, 100.f), 0.012f);
         insect_end(b, "case_*", v3(0.080f, 0.400f, 0.040f)); insect_winged(b, "case_*", v3(0.060f, -0.118f, 0.100f), v3(0.8f, 0.4f, 0.45f), quat_mul(insect_turned(0.f, -38.f, 0.f), insect_turned(30.f, 0.f, -62.f)), 5.f, 0.f, true);
         if (r->wings > 0.) {
             Grown was = insect_grown(b, v3(0.090f, -0.070f, 0.075f), r->wings); b->stuff = INSECT_WING;
