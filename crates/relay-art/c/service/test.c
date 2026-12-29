@@ -11,6 +11,7 @@
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
 //   test torn <n>        where one sees into a thing is the first place of its faults view
 //   test own <n>         the surface under each pixel written out by n threads, a paint made on it taken in, seen when it is changed, refused on another shape
+//   test photo 1         a clay without pictures looked at on its photograph, whole and close up
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
@@ -35,6 +36,7 @@
 // run: torn 2
 // run: own 2
 // run: own 5
+// run: photo 1
 // run: lean 1
 // run: alone 4
 // run: starts 16
@@ -83,6 +85,8 @@ static const char *work_in(Mem *m, char dir[]) {
     if (mkdir(root, 0777) || mkdir(fmt3(m, dir, "else"), 0777)) SAY("no folder\n");
     put(fmt3(m, root, "crate.star"), CRATE_, sizeof CRATE_ - 1);
     put(fmt3(m, root, "bad.star"), "a = Asset(\n", 11);
+    static const char EGG_[] = "c = solid.clay(seen=\"right\", unit=.01, at=(16, 26)).ball((16, 16), 8).ball((22, 16), 3, mark=\"nose\")\na = Asset(\"SM_Egg\")\na.add(c, \"Clay\")\na.done()\n";
+    put(fmt3(m, root, "egg.star"), EGG_, sizeof EGG_ - 1);
     static const char MORE_[] = "b = Asset(\"SM_Pole\")\nb.lathe([(0, 0), (.03, 0), (.03, .3), (0, .3)], \"Steel\")\nb.done()\n";
     put(fmt3(m, root, "more.star"), MORE_, sizeof MORE_ - 1);
     if (!file_load(m, "../tests/whole/crate.glb", 1 << 24, &b, &w)) SAY("%s\n", w.why);
@@ -132,6 +136,8 @@ static const char *const ASKED[] = {
     // Any file looked at, and the photograph's camera by its name.
     "{\"op\":\"view\",\"path\":\"crate.glb\",\"overlay\":\"all\",\"size\":40,\"root\":\"@\"}", "{\"op\":\"view\",\"recipe\":\"crate.star\",\"asset\":\"SM_Pole\",\"near\":[[0,0,0.2],\"Steel\"],\"light\":\"grazing\",\"size\":40,\"root\":\"@\"}", "{\"op\":\"view\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"from\":\"photo:ref\",\"size\":40,\"root\":\"@\"}",
     "{\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"camera\":\"photo:ref\",\"size\":32,\"samples\":1,\"root\":\"@\"}",
+    // On the photograph it is made after.
+    "{\"op\":\"view\",\"path\":\"egg.star\",\"photo\":\"ref.png\",\"near\":[[16,16],\"nose\",[0,0,0.1]],\"across\":9,\"size\":64,\"root\":\"@\"}", "{\"op\":\"view\",\"path\":\"egg.star\",\"overlay\":\"clay\",\"size\":40,\"root\":\"@\"}",
 };
 enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 27 };
 /// One of them with its folder in it, and spoilt `k` times.
@@ -1073,6 +1079,41 @@ static void torn(unsigned threads) {
     mem_close(&m);
     puts("torn: where one sees in comes first");
 }
+/// A clay without any picture on its photograph, whole and close up; what cannot be done is said with what can.
+static void on_photo(void) {
+    static const struct { const char *ask, *has; bool well; } OF[] = {
+        {"\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Crate\"],\"size\":64,\"samples\":1,\"out\":\"ref.png\"", "", true},
+        {"\"op\":\"view\",\"recipe\":\"clay.star\",\"asset\":\"SM_Clay\",\"photo\":\"ref.png\"", ", y 24 to 56 of", true},
+        {"\"op\":\"view\",\"path\":\"clay.star\",\"photo\":\"ref.png\",\"near\":[[32,40],\"nose\",[0,0,0.16]],\"across\":20", "nose: x ", true},
+        {"\"op\":\"view\",\"path\":\"clay.star\",\"photo\":\"ref.png\",\"near\":\"nose\",\"inline\":true", "png_base64", true},
+        {"\"op\":\"view\",\"path\":\"clay.star\",\"photo\":\"ref.png\",\"near\":\"tail\"", "marks nose", false},
+        {"\"op\":\"view\",\"path\":\"clay.star\",\"photo\":\"ref.png\",\"near\":[[900,40]]", "64 x 64", false},
+        {"\"op\":\"view\",\"path\":\"clay.star\",\"photo\":\"none.png\"", "none.png", false},
+        {"\"op\":\"view\",\"path\":\"clay.star\",\"photo\":\"photo:ref\"", "ref", false},
+        {"\"op\":\"view\",\"recipe\":\"crate.star\",\"asset\":\"SM_Crate\",\"photo\":\"ref.png\"", "art_match", false},
+        {"\"op\":\"view\",\"path\":\"crate.glb\",\"photo\":\"ref.png\"", "art_match", false},
+        {"\"op\":\"view\",\"recipe\":\"clay.star\",\"asset\":\"SM_Clay\",\"overlay\":\"clay\",\"size\":48", "metres", true},
+        {"\"op\":\"view\",\"path\":\"clay.star\",\"overlay\":\"clay\",\"near\":[\"nose\",[0,0,0.1]],\"size\":48", "metres", true},
+        {"\"op\":\"build\",\"recipe\":\"clay.star\"", "on_photo", true},
+    };
+    static const char CLAY[] = "c = solid.clay(seen=\"right\", unit=.005, at=(32, 56)).ball((32, 40), 16).ball((44, 40), 5, mark=\"nose\").soften([(32, 30, 6)])\na = Asset(\"SM_Clay\")\na.add(c, \"Clay\")\na.done()\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    put(fmt3(&m, root, "clay.star"), CLAY, sizeof CLAY - 1);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        JsonWrong w;
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"root\":\"%s\"}", OF[i].ask, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (jot_yes(jot_get(a, "ok")) != OF[i].well || !strstr(said, OF[i].has)) SAY("%s: %s\n", OF[i].ask, said);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("clay on its photograph, whole and close up");
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -1200,6 +1241,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "photo")) on_photo();
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();
     else if (!strcmp(argv[1], "lean")) lean();

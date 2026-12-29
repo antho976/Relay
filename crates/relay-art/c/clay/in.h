@@ -22,13 +22,16 @@ typedef struct {
     uint32_t from, to;                      // a limb's and a dab's pieces in `segs`
     uint32_t strands; float deep, turn;
     const ClayFlap *flap;
-    const ClayBody *body;
+    const ClayBody *body, *part;            // part: what a close look sees of it, finer, for the skin that is cut to its frames
     bool soft, step; float high;            // a dab that is a swelling: its pieces are places, `x` which way the skin faces there, `y` to its higher side, `rx` how far it goes, `ry` its share
     Box3 box;                               // of all it changes
     float more;                             // how much farther it is felt than it joins: a set part's, as far as that joins
 } ClayPiece;
 LIST(ClayPiece, ClayPieces);
-typedef struct { uint32_t piece, from, to; } ClayTold;     // a piece that is felt somewhere, and which of its segments
+/// For a look alone: how far a body is at 5 x 5 x 5 places of a block, between which it goes on evenly.
+enum { CLAY_NEAR = 5 };
+typedef struct { V3 lo; float over; float d[CLAY_NEAR][CLAY_NEAR][CLAY_NEAR]; } ClayNear;
+typedef struct { uint32_t piece, from, to; const ClayNear *near; } ClayTold;     // a piece that is felt somewhere, and which of its segments
 LIST(ClayTold, ClayTolds);
 typedef struct { V3 lo; float size; int n[3]; Ids *cell; size_t cells; float slack; uint32_t done; } ClayBins;     // which pieces are felt in each box of a coarse grid
 typedef struct {
@@ -40,6 +43,8 @@ typedef struct {
     bool soft;                              // there are swellings: the distance without strokes is kept beside the other
     float lift;                             // and they may carry the skin so far from the forms it is reckoned from, which are felt from as far (0 until the skin is made)
     unsigned threads;
+    bool look;                              // for a look alone (Makers.look)
+    const SolidClose *close;                // the skin that is made is cut off outside of these; NULL: whole
 } ClayField;
 
 /// Eight places, how far each is from the skin, and how much of each mark is there (`marks` 0: not asked).
@@ -49,6 +54,8 @@ void clay_hard(const ClayField *f, const ClayTold *told, size_t n, const Clay8 *
 /// The pieces felt within `r` of a place, from `first` on; `r` no more than the bins' slack. `bare`: without strokes.
 void clay_felt(const ClayField *f, Mem *mem, V3 at, float r, uint32_t first, bool bare, ClayTolds *out);
 void clay_binned(ClayField *f, Box3 all, float slack);     // sorts in the pieces that came since
+/// Lays those of a body for a block from `lo` on, `side` long, felt within `far` of it.
+void clay_nears(const ClayField *f, const ClayPiece *q, V3 lo, float side, ClayNear *out);
 /// Those of a list that are felt within a smaller `r` of a place inside its own.
 void clay_fewer(const ClayField *f, Mem *mem, const ClayTolds *of, V3 at, float r, ClayTolds *out);
 /// The distance at one place from the forms without strokes, felt `r` far, and which way it grows. `room` is used again from call to call.

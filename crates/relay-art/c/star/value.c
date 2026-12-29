@@ -677,7 +677,7 @@ Val val_op(Star *s, uint32_t op, Val a, Val b) {
     }
     if (given(v)) return v;
     if (a.kind == V_HOST && a.host->type->op) v = a.host->type->op(s, op, a, b, false);
-    if (!given(v) && b.kind == V_HOST && b.host->type->op && (op == OP_ADD || op == OP_MUL)) v = b.host->type->op(s, op, b, a, true);
+    if (!given(v) && b.kind == V_HOST && b.host->type->op && (op == OP_ADD || op == OP_MUL || op == OP_SUB)) v = b.host->type->op(s, op, b, a, true);
     return given(v) ? v : no_op(s, op_name(op), a, b);
 }
 Val val_change(Star *s, uint32_t op, Val a, Val b) {

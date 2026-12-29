@@ -42,4 +42,10 @@ LIST(SightPanel, SightPanels);
 SeePaper sight_sheet(Mem *m, SightPanels *all, bool laid);      // `laid`: they have their places
 /// A camera on all of these points, whose picture is as large as `side` squared and no wider or higher than what it shows.
 SeeCam sight_sized(Mem *m, const View *v, const V3 *p, size_t n, size_t side, size_t size[2]);
+/// A place that has a name: what a mark of its clay covers (`of`: its points), or a point named in the photographs (art.photos.json), `of` empty. False: there is none; what there is goes
+/// on to `why`.
+bool sight_named(Mem *m, const char *root, const Mesh *s, const char *name, V3 *at, V3s *of, const char **why);
+/// The way a word or two angles look from, as `from` has it; false: `why`.
+bool sight_way(Mem *m, const char *root, const Json *j, V3 *toward, const char **why);
+bool sight_light(const Json *j, SeeLight *out);                 // by its word
 V3 sight_toward(float turn, float tilt);                       // where a camera at those angles is

@@ -176,5 +176,16 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     }
     return true;
 }
+bool built_draft(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const RAssetRecipe *a, uint32_t look, const SolidClose *close, Mesh *out, Words *mats, MakeWrong *wrong) {
+    MakeNeeds needs;
+    RSpan at = {0};
+    *wrong = (MakeWrong){0};
+    make_needs(&needs, t, t->threads);
+    Why why = make_files(m, root, &r->recipe->files, &needs.files, &at);
+    if (!why) { make_cloths(&needs, &r->said); why = make_draft(m, a, &needs, look, close, out, mats, &at); }
+    if (why) told(m, wrong, at, why);
+    make_needs_done(&needs);
+    return !why;
+}
 const BuiltFar *built_far(const Built *b, size_t *n) { *n = b->far.n; return b->far.p; }
 size_t built_size(void) { return sizeof(BuiltRecipe); }

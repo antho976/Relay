@@ -66,6 +66,8 @@ typedef struct {
 } BuiltHow;
 /// The assets named, or their pieces; all where `many` is 0. Those of a recipe that was made before are taken as they were left (`BuiltHow` or no).
 bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const char *const *only, size_t many, const BuiltHow *how, BuiltOnes *out, MakeWrong *wrong);
+/// An asset's form alone, for a look at it (make/in.h, make_draft): of the recipe `r`, that asset of it.
+bool built_draft(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const RAssetRecipe *a, uint32_t look, const SolidClose *close, Mesh *out, Words *mats, MakeWrong *wrong);
 /// For who holds one without knowing how it is laid out.
 const BuiltFar *built_far(const Built *b, size_t *n);
 size_t built_size(void);                                       // of a BuiltRecipe

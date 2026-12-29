@@ -58,6 +58,7 @@ arc(0, 0, 1, 0, math.pi / 2) # is 90 degrees in radians || use `90`
 put(a, (0, 0, 0), yaw=math.pi / 4) # is 45 degrees in radians || use `45`
 xf(rot=(math.pi, 0, 0)) # is 180 degrees in radians || use `180`
 tex.layer(height=tex.noise("fbm", .02)) # this field goes from 0 to 1
+2 / tex.edge(.004) # not supported || field.pow(-1)
 tex.layer(height=1 * tex.edge(.004)) # this field goes from 0 to 1
 s.push(tex.noise("fbm", .1).step(.4, .6)) # this field goes from 0 to 1
 solid.spring(.03, .5, 6, wire=.07) # nothing is left inside

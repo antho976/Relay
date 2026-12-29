@@ -129,6 +129,7 @@ Tree *duty_do_diff(Duty *a);
 Tree *duty_do_show(Duty *a);
 // pictures.c
 Tree *duty_do_view(Duty *a);
+bool duty_do_form(Duty *a, const char *rel, Tree **out);      // judge.c: a look at the form alone, made as a draft; false: it is made whole as ever
 Tree *duty_do_sight(Duty *a);                     // the same of a file, or asked as c/sight has it
 Tree *duty_do_film(Duty *a);
 Tree *duty_do_render(Duty *a);

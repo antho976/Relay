@@ -22,4 +22,5 @@ Then clay in the photo's own pixels, right under them however near and tilted it
 Paint by it: tex.punch(tex.marks(along=[(640, 660), (820, 638)], seen="photo:2", both=True, shape="cut", size=(.0035, .0004), turn=90)): a hatched lip;
   tex.marks(on=tex.seen("photo:2", [outline]), shape="scale"): scales within it.
 With a model: art_match(path, reference=..) lays its outline over the photos, by these cameras, shows the head and the worst places large beside them and
-says in mm what to move where: in each round. art_view(path, from="photo:2") looks through one.
+says in mm what to move where: in each round. art_view(path, photo="photo:2"): the outline on it,
+the clay beside, in seconds; near=[[x, y], "ear"]: close up. from="photo:2" looks through one.

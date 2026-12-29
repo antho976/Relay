@@ -39,11 +39,17 @@ static const Json *list_of(const Json *j, Json *one, bool numbers) {
     return one;
 }
 bool sight_is(const Json *req) {
-    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams", "faults"};
+    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams", "faults"};
     const Json *o = json_get(req, "overlay");
     for (size_t i = 0; i < COUNT(OWN); i++) if (json_get(req, OWN[i])->kind != JSON_NULL) return true;
     for (size_t i = 0; i < COUNT(LOOK); i++) if (json_is(o, LOOK[i])) return true;
     return o->kind == JSON_LIST;
+}
+bool sight_only_form(const Json *req) {
+    const Json *o = json_get(req, "overlay");
+    if (o->kind == JSON_NULL) return sight_on_photo(req);
+    for (size_t i = 0; o->kind == JSON_LIST && i < o->n; i++) if (!json_is(json_at(o, i), "clay")) return false;
+    return o->kind == JSON_LIST ? o->n > 0 : json_is(o, "clay");
 }
 bool sight_for_faults(const Json *req) {
     const Json *o = json_get(req, "overlay");
@@ -98,6 +104,14 @@ static bool way_of(Call *c, const Json *j, Stance *out) {
     c->why = "from is front (-y), left (+x), back (+y), right (-x), top (+z), below (-z), 3/4, 3/4 back, 3/4 below, [turn, tilt] in degrees (turn 0 the front, 90 its left, tilt above 0 from above), \"photo:<name>\", or a list of those";
     return false;
 }
+bool sight_way(Mem *m, const char *root, const Json *j, V3 *toward, const char **why) {
+    Call c = {.m = m, .root = root};
+    Stance is;
+    if (!way_of(&c, j, &is)) { *why = c.why; return false; }
+    *toward = sight_toward(is.turn, is.tilt);
+    return true;
+}
+bool sight_light(const Json *j, SeeLight *out) { for (size_t k = 0; k < COUNT(LIGHTS); k++) if (json_is(j, LIGHTS[k].word)) { *out = LIGHTS[k].is; return true; } return false; }
 V3 sight_toward(float turn, float tilt) { const float t = to_radians(turn), u = to_radians(tilt); return v3(sinf(t) * cosf(u), -cosf(t) * cosf(u), sinf(u)); }
 static void angles_of(V3 n, float *turn, float *tilt) { *turn = 57.29578f * atan2f(n.c[0], -n.c[1]); *tilt = 57.29578f * asinf(withinf(n.c[2], -1.f, 1.f)); if (fabsf(*tilt) > 80.f) *tilt = *tilt < 0.f ? -80.f : 80.f; }
 /// The place of the surface nearest a point.
@@ -140,13 +154,32 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
     const char *name;
     V3s of = {0};
     Flags in = {0};
-    if (j->kind == JSON_LIST && j->n == 3) {
-        for (size_t k = 0; k < 3; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) { c->why = "near is a place [x, y, z] in metres, the name of a part or a material, or a list of those"; return false; } at.c[k] = (float)x; }
+    Ids parts = {0};
+    size_t bone = 0;
+    const size_t joints = review_joints(c->b);
+    bool part = false, place_ = j->kind == JSON_LIST && j->n == 3;
+    name = j->kind == JSON_TEXT ? SAY("%.*s", (int)j->n, j->text) : "";
+    if (j->kind == JSON_TEXT) {
+        while (bone < joints && strcmp(review_joint(c->b, bone), name)) bone++;
+        part = review_find(m, c->s, c->b, name, &parts, &c->why);
+        if (!part && (bone == joints || bone >= c->bones->n)) {
+            V3s all = {0};
+            if (!sight_named(m, c->root, s, name, &at, &all, &c->why)) { if (joints > 1) c->why = SAY("%s, and bones such as head and hand_l", c->why); return false; }
+            place_ = true;
+            if (all.n && !(across > 0.f)) {
+                Box3 b = {at, at};
+                for (size_t i = 0; i < all.n; i++) { b.lo = lower(b.lo, all.p[i]); b.hi = upper(b.hi, all.p[i]); }
+                across = mostf(1.6f * len(sub(b.hi, b.lo)), 0.02f * c->side);
+            }
+        }
+    }
+    if (place_) {
+        for (size_t k = 0; k < 3 && j->kind == JSON_LIST; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) { c->why = "near is a place [x, y, z] in metres, the name of a part or a material, or a list of those"; return false; } at.c[k] = (float)x; }
         const V3 said = at;
         const size_t tri = nearest(s, said, &at);
         const Tri3 q = review_tri(s, tri);
         face = unit(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])));
-        name = SAY("[%.3g, %.3g, %.3g]", (double)said.c[0], (double)said.c[1], (double)said.c[2]);
+        if (j->kind == JSON_LIST) name = SAY("[%.3g, %.3g, %.3g]", (double)said.c[0], (double)said.c[1], (double)said.c[2]);
         if (len(sub(at, said)) > 0.1f * c->side) name = SAY("%s (%.3g m off it)", name, (double)len(sub(at, said)));
         // The way the surface looks round there, not only the one triangle.
         const float r = (across > 0.f ? across : 0.15f * c->side) / 3.f;
@@ -155,14 +188,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         face = unit(sum);
         t.across = across > 0.f ? across : 0.15f * c->side;
     } else if (j->kind == JSON_TEXT) {
-        Ids parts;
         Box3 box = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)};
-        name = SAY("%.*s", (int)j->n, j->text);
-        size_t bone = 0;
-        const size_t joints = review_joints(c->b);
-        while (bone < joints && strcmp(review_joint(c->b, bone), name)) bone++;
-        const bool part = review_find(m, c->s, c->b, name, &parts, &c->why);
-        if (!part && (bone == joints || bone >= c->bones->n)) { if (joints > 1) c->why = SAY("%s, and bones such as head and hand_l", c->why); return false; }
         if (!part) {
             // A bone lies within: what is round it, from the front, a little aside.
             at = c->bones->p[bone];
@@ -213,7 +239,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
                     for (size_t q = 0; q < g.tri.n; q++) { any += g.tri.p[q] != SEE_NONE; is += g.tri.p[q] != SEE_NONE && in.p[g.tri.p[q]]; }
                     worth = (0.3f + 0.7f * mostf(dot(to, face), 0.f)) * (float)is / (float)(any ? any : 1);
                     mem_close(&own);
-                } else if (j->kind == JSON_LIST && blocked(s, at, to, dist, SIZE_MAX)) worth *= 0.2f;
+                } else if (place_ && blocked(s, at, to, dist, SIZE_MAX)) worth *= 0.2f;
                 if (worth > best) { best = worth; v.turn = a; v.tilt = b; }
             }
         }

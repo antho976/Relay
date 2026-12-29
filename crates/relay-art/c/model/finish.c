@@ -287,6 +287,19 @@ static Rgbas colours(Mem *mem, const Mesh *tri, const Floats *dirt) {
     }
     return out;
 }
+Mesh finish_form(Mem *mem, const Mesh *m, double sharp, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Mesh mesh = mesh_weld(&own, m, 1e-6f, threads);
+    Ways w = {.m = &mesh};
+    SIZED(&own, w.n, faces_of(&mesh));
+    share(w.n.n, 4096, threads, ways, &w);
+    Data normal = {.kind = OF_V3, .v3 = corner_ways(&own, &mesh, sharp, &w.n, threads)};
+    if (!mesh_set(&own, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
+    Mesh out = mesh_triangulate(mem, &mesh);
+    mem_close(&own);
+    return out;
+}
 Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads) {
     Mem own, welded;
     mem_open(&own);

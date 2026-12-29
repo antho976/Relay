@@ -75,6 +75,8 @@ bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
 // ---- clayed.c
+/// The frames of a close look as the clay `s` is lies in them; `of` NULL: it is no clay.
+SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose *by);
 Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out);
 Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out);
 
@@ -106,6 +108,12 @@ Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);
 
 // ---- glb.c
 Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why);
+
+// ---- draft.c
+/// An asset's form alone, for a look at it: its parts where they lie, sculpted skins no finer than their longest side over `look`; nothing thinned, laid out, painted or
+/// checked, and nothing of it is kept. Triangles with corner "normal", face "part" and "mat", points' marks. `mats`: the names "mat" counts.
+/// `close` (NULL: all of it): the frames of a close look, `of` not said; clays are fine there and cut off beyond.
+Why make_draft(Mem *m, const RAssetRecipe *a, MakeNeeds *needs, uint32_t look, const SolidClose *close, Mesh *out, Words *mats, RSpan *at);
 
 // ---- kept.c: whole assets on the shelf
 ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read);
