@@ -58,6 +58,8 @@ static void stands(Mem *m, const char *dir, const Built *x) {
         godot_done(k, true, &write, &gone);
         (void)file(&write, "relay_art_far.gdshader");
         (void)file(&write, "relay_art_turn.gdshader");
+        (void)file(&write, "relay_art_import_far.gd");
+        if (!says(file(&write, "SM_Far.glb.import"), "import_script/path=\"relay_art_import_far.gd\"")) SAY("it is imported as any other\n");
         for (int h = 0; h < 6; h++) {
             bool is = false;
             for (size_t f = 0; f < write.n; f++) is |= (jot_ends(jot_t(write.p[f].name), ".tres") || jot_ends(jot_t(write.p[f].name), ".tscn")) && says(&write.p[f].b, HAS[i][h]);

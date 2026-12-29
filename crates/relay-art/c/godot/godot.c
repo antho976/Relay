@@ -7,6 +7,7 @@
 #define FAR "relay_art_far.gdshader"
 #define TURN "relay_art_turn.gdshader"
 #define NEAR_FAR "relay_art_far.gd"
+#define IMPORT_FAR "relay_art_import_far.gd"
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #else
@@ -24,11 +25,13 @@ static const uint8_t SCRIPT[] = {
 #embed "../../src/godot/relay_art_turn.gdshader"
 }, BOTH[] = {
 #embed "../../src/godot/relay_art_far.gd"
+}, SCRIPT_FAR[] = {
+#embed "../../src/godot/relay_art_import_far.gd"
 };
 /// What each of them is, for every export the same.
 static const struct { const char *name; const uint8_t *p; size_t n; } OURS[3] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}};
 /// The same, for what stands far away alone (c/far).
-static const struct { const char *name; const uint8_t *p; size_t n; } THEIRS[3] = {{FAR, SHADER_FAR, sizeof SHADER_FAR}, {TURN, SHADER_TURN, sizeof SHADER_TURN}, {NEAR_FAR, BOTH, sizeof BOTH}};
+static const struct { const char *name; const uint8_t *p; size_t n; } THEIRS[4] = {{FAR, SHADER_FAR, sizeof SHADER_FAR}, {TURN, SHADER_TURN, sizeof SHADER_TURN}, {NEAR_FAR, BOTH, sizeof BOTH}, {IMPORT_FAR, SCRIPT_FAR, sizeof SCRIPT_FAR}};
 /// How much of the light a sheer cloth stops goes on through it: src/tex/stuff.rs.
 #define THROUGH 0.45
 
@@ -494,17 +497,17 @@ static Text swapped(Mem *m, Text t, const char *was, const char *is) {
     if (at == SIZE_MAX) return t;
     return jot_t(jot_fmt(m, "%.*s%s%.*s", (int)at, t.p, is, (int)(t.n - at - n), t.p + at + n));
 }
-static void told(GodotKit *k, const char *of, const GodotBody *body) {
+static void told(GodotKit *k, const char *of, const GodotBody *body, bool stands) {
     Mem *m = k->m;
     const char *name = jot_fmt(m, "%s.import", of), *text;
     Bytes b;
 #define ALL_KEYS "{\n\"nodes\": {\n\"PATH:AnimationPlayer\": {\n\"optimizer/enabled\": false\n}\n}\n}"
-#define RUNS "import_script/path=\"" IMPORT "\""
+    const char *const ours = stands ? IMPORT_FAR : IMPORT, *const runs = jot_fmt(m, "import_script/path=\"%s\"", ours);
     const bool moves = body && body->fps > 0.;
     // Its root keeps its name, a figure's clips their own frames, and what moves is not lit as a wall. Clips have only the keys they need already: what Godot
     // would leave out of them besides, a hundredth of a radian a bone, comes to 8 mm at a foot that stands and 15 at one that falls.
     if (!load(m, beneath(k, name), &b) || utf8_good(b.p, b.n) != b.n) {
-        text = jot_fmt(m, "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n" RUNS "\ngltf/naming_version=2\n%s", moves ? jot_fmt(m, "animation/fps=%s\nmeshes/light_baking=3\n_subresources=" ALL_KEYS "\n", num(m, body->fps)) : "");
+        text = jot_fmt(m, "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n%s\ngltf/naming_version=2\n%s", runs, moves ? jot_fmt(m, "animation/fps=%s\nmeshes/light_baking=3\n_subresources=" ALL_KEYS "\n", num(m, body->fps)) : "");
         freshen(k, name, text, strlen(text), false);
         return;
     }
@@ -517,16 +520,16 @@ static void told(GodotKit *k, const char *of, const GodotBody *body) {
         if (jot_starts((Text){t.p + i, end - i}, "import_script/path=")) at = i;
     }
     size_t from, long_;
-    const char *in_ = RUNS;
+    const char *in_ = runs;
     if (at == SIZE_MAX) {
         if ((from = jot_find(t, "[params]\n")) == SIZE_MAX) return;
         long_ = strlen("[params]\n");
-        in_ = "[params]\n\n" RUNS "\n";
+        in_ = jot_fmt(m, "[params]\n\n%s\n", runs);
     } else {
         Text line = {t.p + at, end - at};
         if (line.n && line.p[line.n - 1] == '\r') line.n--;
         if (!recipe_is(line, "import_script/path=\"\"")) {
-            if (jot_find(line, IMPORT) == SIZE_MAX) PUSH(m, k->notes, jot_fmt(m, "%s has an import script of its own, so ours does not run: begin it with `extends \"" IMPORT "\"`, and _post_import with `super(scene)`", of));
+            if (jot_find(line, ours) == SIZE_MAX) PUSH(m, k->notes, jot_fmt(m, "%s has an import script of its own, so ours does not run: begin it with `extends \"%s\"`, and _post_import with `super(scene)`", of, ours));
             return;
         }
         // Imported before there was a script for it, by what Godot does when it is told nothing.
@@ -622,7 +625,7 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     // A sparser version of a body has no clips: it is a skin for the same bones, and only wears what it wears.
     PUSH(m, *out, (GodotFile){jot_fmt(m, "%s.glb", of->name), file_of(m, of->glb, loops, &beside, front, said_)});
     for (size_t i = 0; i < of->far.n; i++) PUSH(m, *out, (GodotFile){of->far.p[i].name, file_of(m, &of->far.p[i].b, loops, &beside, front, jot_copy(m, worn_))});
-    for (size_t i = from; i < out->n; i++) told(k, out->p[i].name, of->body);
+    for (size_t i = from; i < out->n; i++) told(k, out->p[i].name, of->body, of->stands != NULL);
     return wears;
 }
 /// Packed for the card in the better way, with smaller copies, from the first time on. Left to itself Godot holds it unpacked until someone looks
@@ -639,7 +642,7 @@ Tree *godot_done(GodotKit *k, bool whole, GodotFiles *write, Words *gone) {
     Bytes b;
     bool cloth = false;
     for (size_t i = 0; i < k->fresh.n; i++) cloth |= jot_ends(jot_t(k->fresh.p[i].name), ".tres") && jot_find((Text){(const char *)k->fresh.p[i].b.p, k->fresh.p[i].b.n}, CLOTH) != SIZE_MAX;
-    for (int i = 0; i < 3; i++) if (k->stands) freshen(k, THEIRS[i].name, THEIRS[i].p, THEIRS[i].n, false);
+    for (int i = 0; i < 4; i++) if (k->stands) freshen(k, THEIRS[i].name, THEIRS[i].p, THEIRS[i].n, false);
     for (int i = 0; i < 3; i++) if (i == 2 ? cloth : k->models > 0) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
     Mines all = {0};
     for (size_t i = 0; i < k->before.n; i++) {

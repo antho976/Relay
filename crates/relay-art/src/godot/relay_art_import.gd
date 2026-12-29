@@ -44,21 +44,7 @@ func _post_import(scene: Node) -> Object:
 	if player:
 		for blend in said.get("blend_spaces", []):
 			_blend(scene, player, blend, folder)
-	if said.has("far"):
-		_far(scene, said.far)
 	return scene
-
-
-## What stands for others is drawn from where it takes over (`metres`). A picture that turns goes out of the box of its
-## mesh at rest. SM_X_Far.tscn has the thing itself with it, and shows the one or the other.
-func _far(scene: Node, said: Dictionary) -> void:
-	for shown: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
-		shown.visibility_range_begin = said.metres
-		shown.visibility_range_begin_margin = said.metres * 0.05
-		if said.has("reach"):
-			var far: float = maxf(said.reach, said.get("high", said.reach)) * 1.5
-			var mid := Vector3(said.mid[0], said.mid[2], -said.mid[1])
-			shown.custom_aabb = AABB(mid - Vector3.ONE * far, Vector3.ONE * 2.0 * far)
 
 
 ## The file's own words: a .glb is a header and then a JSON text.
