@@ -49,7 +49,7 @@ static void counts(void *of, const Mesh *finished, const RAssetRecipe *a) {
 static void seen(const char *text, size_t n, const char *shelf, uint64_t same) {
     _Atomic size_t many = 0;
     size_t f = 0, b = 0;
-    MakeTool *t = make_open(&(MakeSet){2, shelf});
+    MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = shelf});
     t->seen = counts;
     t->seen_of = &many;
     if (make(t, text, n, &f, &b, true) != same) SAY("seen, it is another\n");
@@ -58,7 +58,7 @@ static void seen(const char *text, size_t n, const char *shelf, uint64_t same) {
     make_close(t);
 }
 static uint64_t alone(const char *text, size_t n, unsigned threads, const char *shelf, size_t *files, size_t *bytes) {
-    MakeTool *t = make_open(&(MakeSet){threads, shelf});
+    MakeTool *t = make_open(&(MakeSet){.threads = threads, .shelf = shelf});
     uint64_t a = make(t, text, n, files, bytes, true);
     size_t f = 0, b = 0;
     if (make(t, text, n, &f, &b, true) != a) SAY("a second time it is another\n");
@@ -135,7 +135,7 @@ static Seen1 filed(const char *root, const char *text, const char *why, const ch
     MakeNotes notes;
     MakeWrong wrong;
     Seen1 is = {0};
-    MakeTool *t = make_open(&(MakeSet){2, NULL});
+    MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = NULL});
     t->seen = looked; t->seen_of = &is; t->limits = limits;
     mem_open(&m);
     const bool ok = make_recipe(t, &m, &(MakeAsk){.file = "test.star", .text = text, .n = strlen(text), .root = root}, &out, &notes, &wrong);
@@ -211,7 +211,7 @@ int main(int argc, char **argv) {
         printf("%zu files, %zu bytes, %016llx\n", files, bytes, (unsigned long long)one);
     } else if (!strcmp(argv[1], "race")) {
         if (!mkdtemp(shelf)) SAY("no folder to be had\n");
-        MakeTool *tool = make_open(&(MakeSet){2, shelf});
+        MakeTool *tool = make_open(&(MakeSet){.threads = 2, .shelf = shelf});
         pthread_t on[16];
         Run r[16];
         if (many > 16) many = 16;
@@ -225,7 +225,7 @@ int main(int argc, char **argv) {
         static const char *const ODD[] = {"None", "-1", "0", "1e300", "1e-9", "\"x\"", "()", "[]", "(0, 0)", "a", ")", "(", ",", "=", "99999", "*", "float(\"nan\")", "2.5"};
         LIST(Line1, Lines);
         Lines l = {0};
-        MakeTool *tool = make_open(&(MakeSet){2, NULL});
+        MakeTool *tool = make_open(&(MakeSet){.threads = 2, .shelf = NULL});
         int good = 0;
         for (size_t from = 0, i = 0; i < text.n; i++) if (t[i] == '\n') { if (i > from && t[from] != '#') PUSH(&m, l, (Line1){t + from, i - from}); from = i + 1; }
         for (int i = 0; i < many; i++) {

@@ -30,6 +30,10 @@ void shelf_end(Mem *m, Shelf *s, const char *kind, const ShelfKey *key, Bytes *a
 /// Holds what `shelf_put` wrote in a folder within `cap` bytes, what was used longest ago gone first; what else lies there is not counted
 /// and stays. How many files went, and how many bytes.
 size_t shelf_trim(const char *dir, uint64_t cap, uint64_t *freed);
+/// Whoever makes room there says what went: the file's name and when it was last used. Where this build of the program put it there and used it within
+/// hours, whoever works there has too little room: that is written down, and `shelf_short` is true of it once, and not again for a day.
+void shelf_went(const char *dir, const char *name, int64_t used);
+bool shelf_short(const char *dir);
 
 // ---- lists as bytes, each with its length before it
 typedef struct { const uint8_t *p; size_t n; } ShelfRead;

@@ -205,7 +205,7 @@ static Tree *headed(Lean *l, const Tree *t, const char *key, const char *head, c
 static Tree *object(Lean *l, const char *key, const Tree *t) {
     static const char *const NEVER[] = {"ms", "eval_ms", "paint_ms", "draw_ms", "render_ms", "encode_ms", "cached", "scene_mb", "tokens", "memory_mb", "memory_mb_all", "coverage", "worst_stretch", "missed", NULL};
     static const char *const WELL[] = {"ok", "rig_ok", "clip_ok", NULL};
-    static const char *const CLIP[] = {"clip", "seconds", "fps", "ok", "looped", "ground_speed", "goes", "turn_rate", NULL}, *const ASSET[] = {"asset", "ok", "tris", "lods", "cached", "ms", NULL};
+    static const char *const CLIP[] = {"clip", "seconds", "fps", "ok", "looped", "ground_speed", "goes", "turn_rate", NULL}, *const ASSET[] = {"asset", "ok", "tris", "lods", "cached", "ms", NULL}, *const NAMED[] = {"asset", NULL};
     static const char *const PANE[] = {"view", "across", "up", "area", NULL}, *const WARNED[] = {"at", "message", "fix", NULL}, *const PICTURED[] = {"samples", "noise", "noise_worst", NULL};
     Mem *m = l->m;
     if (is_span(t)) return jot_words(m, jot_t(span(l, t)));
@@ -215,7 +215,7 @@ static Tree *object(Lean *l, const char *key, const Tree *t) {
         return jot_say(m, "%s%s%s%s", at, said, *to ? stopped(said) : "", to);
     }
     if (!strcmp(key, "clips") && text_at(m, t, "clip") && has(t, "seconds")) return headed(l, t, "clip", clip(l, t), CLIP);
-    if (!strcmp(key, "assets") && text_at(m, t, "asset") && has(t, "tris")) return headed(l, t, "asset", asset(l, t), ASSET);
+    if (!strcmp(key, "assets") && text_at(m, t, "asset") && has(t, "tris")) return only(t, ASSET) ? jot_words(m, jot_t(asset(l, t))) : headed(l, t, "asset", text_at(m, t, "asset"), NAMED);
     if (!strcmp(key, "panes") && text_at(m, t, "view") && only(t, PANE)) return jot_words(m, jot_t(pane(l, t)));
     const bool changed = !strcmp(key, "changed"), clean = jot_is(jot_get(t, "stopped_by"), "clean");
     Tree *o = jot_object(m);
@@ -239,7 +239,7 @@ static Tree *object(Lean *l, const char *key, const Tree *t) {
         if ((new->kind == JSON_LIST || new->kind == JSON_OBJECT) && !new->n && strcmp(l->op, "query")) continue;
         jot_set_text(m, o, k, new);
     }
-    if (took(t) > 0.) jot_set(m, o, "took_s", jot_whole(m, (int64_t)round(took(t))));
+    if (took(t) > 0.) jot_set(m, o, "ms", jot_whole(m, (int64_t)round(took(t) * 1e3)));
     return o;
 }
 static Tree *leaner(Lean *l, const char *key, const Tree *t) {
@@ -321,6 +321,8 @@ Tree *service_lean(Mem *m, const Tree *req, const Tree *v, bool seen, bool mcp) 
         Text w;
         if (!strcmp(k, "id") || !strcmp(k, "ok") || (!strcmp(k, "s") && has(v, "ms")) || (seen && !strcmp(k, "preview"))) continue;
         if (jot_word(is, &w) && echoed(&l, k, w)) continue;
+        uint64_t none;
+        if (!strcmp(k, "failed") && jot_u64(is, &none) && !none) continue;
         if (!strcmp(k, "unfinished") && jot_word(is, &w) && jot_find(w, ": cut shapes with") != SIZE_MAX) {
             jot_set(m, top, k, jot_say(m, "%.*s: cut shapes and repeating tiles only. If seen close: art_spec(\"sculpt\"); if never: close = false in art.toml", (int)jot_find(w, ": cut shapes with"), w.p));
             continue;

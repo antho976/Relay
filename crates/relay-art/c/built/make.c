@@ -78,7 +78,7 @@ static const char *others(const Job1 *w, const One *first) {
     enum { MOST = 8 };
     const char *more = "";
     size_t n = 0, left = 0;
-    RSpan told_[MOST] = {{0}};
+    RSpan told_[MOST] = {0};
     const double from = make_now();
     for (size_t i = 0; i < w->all->n; i++) {
         One *o = &AT(*w->all, i);

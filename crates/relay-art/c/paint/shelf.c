@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include "base/vec.h"
 #include "paint/shelf.h"
@@ -157,10 +158,40 @@ size_t shelf_trim(const char *dir, uint64_t cap, uint64_t *freed) {
         if ((left.p[i].n <= NOTE) != notes || unlink(left.p[i].path)) continue;
         held -= left.p[i].n;
         gone++;
+        shelf_went(dir, left.p[i].path, left.p[i].sec);
         *freed += left.p[i].n;
     }
     mem_close(&m);
     return gone;
+}
+static const char SHORT[] = "/short", SHORT_TOLD[] = "/short.told";
+enum { SOON = 6 * 3600, DAY = 24 * 3600 };
+void shelf_went(const char *dir, const char *path, int64_t used) {
+    char own[24];
+    const int64_t now = (int64_t)time(NULL);
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    snprintf(own, sizeof own, "%016llx-", (unsigned long long)shelf_build());
+    if (now - used > SOON || strncmp(name, own, 17)) return;
+    Mem m;
+    mem_open(&m);
+    struct stat s;
+    if (stat(said(&m, dir, SHORT_TOLD, ""), &s) || now - (int64_t)s.st_mtim.tv_sec > DAY) {
+        const int f = open(said(&m, dir, SHORT, ""), O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
+        if (f >= 0) close(f);
+    }
+    mem_close(&m);
+}
+bool shelf_short(const char *dir) {
+    if (!dir) return false;
+    Mem m;
+    mem_open(&m);
+    // Of several calls that look at once one gets it.
+    const char *told = said(&m, dir, SHORT_TOLD, "");
+    const bool is = !rename(said(&m, dir, SHORT, ""), told);
+    if (is) (void)!utimensat(AT_FDCWD, told, NULL, 0);
+    mem_close(&m);
+    return is;
 }
 
 void shelf_list(Mem *m, Bytes *to, const void *p, size_t n, size_t size) {
