@@ -1,6 +1,7 @@
-// What a picture is asked for with: JSON, read as `render` does, and its lamps and world.
+// What a picture is asked for with, or a set of them: JSON, read as `render` does, and its lamps and world.
 #include "fuzz/fuzz_nest.h"
 #include "ask/ask.h"
+#include "sheet2d/deck.h"
 /// A text of it, quotes and all, becomes another that stands elsewhere.
 static void nest_said(Mem *m, Bytes *t, unsigned *seed) {
     size_t at[2], end[2];
@@ -47,6 +48,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
             for (size_t i = 0; i < a.lights.n; i++) (void)ask_light(&a.lights.p[i], v3(0.f, 0.f, 0.f));
             if (a.has_env && a.env.kind != ENV_FILE) (void)ask_world(&m, &a.env);
         } else if (!star_wrong(s)->why.n) give_up("refused without a reason");
+        // The same as a set of pictures; what is left of it is an ask of one.
+        Star *z = star_open(&m, &r);
+        DeckAsk d;
+        Json rest;
+        if (json_get(&j, "set")->kind != JSON_NULL) { if (!deck_read(z, &j, &d, &rest)) { if (!star_wrong(z)->why.n) give_up("a set refused without a reason"); } else if (json_get(&rest, "set")->kind != JSON_NULL) give_up("a set in a set"); }
     }
     mem_close(&m);
     return 0;

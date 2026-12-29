@@ -87,7 +87,7 @@ void deck_ink(Mem *m, Print *p, const Print *normal, const Print *depth, float d
     const size_t w = p->size[0], h = p->size[1];
     Print on = print_empty(m, w, h);
     const size_t step[2] = {1, w};
-    for (size_t y = 2; y + 2 < h; y++) for (size_t x = 2; x + 2 < w; x++) {
+    for (size_t y = 2; y + 3 < h; y++) for (size_t x = 2; x + 3 < w; x++) {
         const size_t i = y * w + x;
         const Near_ c = side(normal, depth, deep, i);
         bool edge = false;
@@ -97,7 +97,9 @@ void deck_ink(Mem *m, Print *p, const Print *normal, const Print *depth, float d
             // A slope goes on evenly; where the shape breaks off, its nearer side has the line.
             edge = b.z - c.z - (c.z - a.z) > fold && b.z > c.z;
             edge |= a.z - c.z - (c.z - b.z) > fold && a.z > c.z;
-            edge |= dot(a.n, b2.n) < .35f && fabsf(b.z - c.z) < fold;
+            // It turns there and hardly beside it: a thin round thing turns as fast everywhere, and has no fold.
+            const Near_ a2 = side(normal, depth, deep, i - 2 * step[k]), b3 = side(normal, depth, deep, i + 3 * step[k]);
+            edge |= dot(a.n, b2.n) < .5f && a2.is && b3.is && dot(a2.n, a.n) > .97f && dot(b2.n, b3.n) > .97f && fabsf(b.z - c.z) < fold;
         }
         if (edge) AT(on.px, i).c[3] = 1.f;
     }

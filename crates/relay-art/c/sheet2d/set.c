@@ -216,7 +216,7 @@ void set_cell(DeckJob *j, Mem *m, DeckDrawn *d, size_t by, const DeckOne *own, c
     const float px = (float)by, reach = hypotf((float)d->pic.size[0], (float)d->pic.size[1]);
     if (a->line.is && a->line.ink && d->normal.px.n) {
         // What counts as a break is told by how large all of it is.
-        deck_ink(m, &d->pic, &d->normal, &d->depth, d->deep, d->deep * 6.f / mostf(reach, 1.f), a->line.color, mostf(a->line.width * .6f, 1.f) * (a->pixel.is ? 1.f : px));
+        deck_ink(m, &d->pic, &d->normal, &d->depth, d->deep, d->deep * 6.f / mostf(reach, 1.f), a->line.color, mostf(a->line.width * .4f, 1.f) * (a->pixel.is ? 1.f : px));
     }
     if (d->normal.px.n && j->normals) c.normal = print_smaller(j->m, &d->normal, w, h, j->t->threads);
     if (a->pixel.is) {

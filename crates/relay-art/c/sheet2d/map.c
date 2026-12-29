@@ -62,8 +62,9 @@ static void brushed(void *of, size_t first, size_t last) {
 }
 /// A step in height that is a wall and no slope: as high as this, and far more than the ground goes up from one pixel to the next about there.
 static float wall(const Ground_ *g, int64_t x, int64_t y, int64_t dx, int64_t dy) {
-    const float a = at_z(g, x, y), b = at_z(g, x + dx, y + dy), step = fabsf(a - b), on = fabsf(b - at_z(g, x + 2 * dx, y + 2 * dy)), back = fabsf(at_z(g, x - dx, y - dy) - a);
-    return mostf(step - 2.f * mostf(on, back), 0.f);
+    // Over three pixels: the one an edge goes through is as high as something between the two.
+    const float a = at_z(g, x - dx, y - dy), b = at_z(g, x + 2 * dx, y + 2 * dy), step = fabsf(a - b), on = fabsf(b - at_z(g, x + 3 * dx, y + 3 * dy)), back = fabsf(at_z(g, x - 2 * dx, y - 2 * dy) - a);
+    return mostf(step - 3.f * mostf(on, back), 0.f);
 }
 /// Between two lines of height there is a whole number of this; about ten of them on a map.
 static float between(float high) {

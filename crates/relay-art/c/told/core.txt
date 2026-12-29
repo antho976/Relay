@@ -11,7 +11,7 @@ What do you make? The topics for it, art_spec("<topic>"), with their tokens; eac
   Moving: clips 2200, acting 1800 (grips, fights, faces, walks), moving 1100 (slopes, stairs, water), physics 1100 (falls, breaking, ragdolls)
   Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, places 1000 (forests), covers 800 (moss, snow, grass), water 700, sky 400
   Surface: textures 2900, materials 900
-  Pictures of it: render 2000, atmosphere 1000, effects 1300, show 500
+  Pictures of it: render 2000, sets 700 (icons, sprites, tiles, pixel art, maps), atmosphere 1000, effects 1300, show 500
   Rules and cost: checks 600, layout 200, perf 200
 What a call takes is mixed freely: a mesh of your own beside solids, clay cut by solids, any of it painted by textures.
 What judges of game art scored highest: form far finer than what is delivered, edges and hollows shaped in it, then baked; paint laid as thousands
