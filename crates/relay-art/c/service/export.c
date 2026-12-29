@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
+void retarget_worded(const struct Figure *f, Tree *v);          // retarget/retarget.h, whose skeletons are not known here
 
 /// The lists of a manifest, and what names an entry of each; what is put somewhere has no name.
 static const char *const LISTS[8][2] = {{"assets", "asset"}, {"figures", "figure"}, {"landscapes", "landscape"}, {"effects", "effect"}, {"placed", ""}, {"covers", "name"}, {"waters", "name"}, {"scenes", "scene"}};
@@ -389,6 +390,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
             for (size_t k = 0; k < r->figures.n; k++) for (size_t q = 0; recipe_is(r->figures.p[k].name, b->name) && q < r->figures.p[k].bones.n; q++) if (r->figures.p[k].bones.p[q].socket) PUSH(m, sockets, jot_word_of(m, r->figures.p[k].bones.p[q].name));
             sockets = service_there(m, b->all.is, &sockets);
             const GodotBody body = godot_body(m, b->all.is, &sockets);
+            retarget_worded(b->all.is, body.said);
             jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = &files.p[0].b, .far = far, .maps = b->maps, .body = &body, .front = front_of(r, b->name, true)}, &out_));
             for (size_t k = 0; k < out_.n; k++) if (!stage(s, out_.p[k].name, out_.p[k].b.p, out_.p[k].b.n)) return false;
             continue;

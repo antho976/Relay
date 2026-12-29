@@ -30,6 +30,15 @@ RBoneRecipes fig_bones(Mem *m, const Figure *f, Pose g) {
         const Joint *x = &f->joints.p[j]; RBoneRecipe b = {.name = recipe_words(x->name), .at = {.is = SPOT_AT, .at = wide(AT(g, j).t)}};
         if (x->parent != NO_BONE) b.parent = (RTextOpt){true, recipe_words(AT(f->joints, x->parent).name)};
         PUSH(m, o, b);
+        // Bones of our back that a body from elsewhere has not stand between those it has.
+        for (size_t i = 0; f->also.n && x->parent != NO_BONE && (!strncmp(x->name, "spine_", 6) || !strncmp(x->name, "neck_", 5) || !strcmp(x->name, "head")) && i < f->also.n; i++) {
+            const Alias *a = &f->also.p[i]; const V3 lo = AT(g, x->parent).t;
+            if (strcmp(a->is, AT(f->joints, x->parent).name) || (strncmp(a->said, "spine_", 6) && strncmp(a->said, "neck_", 5))) continue;
+            const RBoneRecipe last = o.p[o.n - 1];
+            o.p[o.n - 1] = (RBoneRecipe){.name = recipe_words(a->said), .parent = last.parent, .at = {.is = SPOT_AT, .at = wide(lerp(lo, AT(g, j).t, a->along))}};
+            PUSH(m, o, last);
+            o.p[o.n - 1].parent = (RTextOpt){true, recipe_words(a->said)};
+        }
     }
     return o;
 }

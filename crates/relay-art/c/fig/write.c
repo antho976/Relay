@@ -2,6 +2,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include "fig/fig.h"
+#include "retarget/retarget.h"
 #include "motion/move.h"
 #include "stuff/stuff.h"
 
@@ -578,6 +579,9 @@ static Bytes pack(Buf *b, Doc *doc) {
     return out;
 }
 Bytes fig_write(Mem *m, const Figure *f, const FigMaps *maps, bool skinned) {
+    // A body from elsewhere goes back with its own bones, for its own game.
+    Figure theirs;
+    if (f->guest.n) { theirs = retarget_out(m, f); f = &theirs; }
     Buf buf = {.m = m, .views = stuff_doc_list(m), .says = stuff_doc_list(m)}, *b = &buf;
     bool meshed = skinned && faces_of(&f->mesh);
     size_t first = meshed;

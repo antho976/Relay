@@ -1,6 +1,7 @@
 // The body of a figure: src/rig/make.rs `body`, from top to bottom. What cloth does on it is in garb.c.
 #include "fig/body.h"
 #include "fig/kept.h"
+#include "retarget/retarget.h"
 #include "call/figure.h"
 #include "call/worn.h"
 #include "human/grow.h"
@@ -86,10 +87,25 @@ static bool based(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, 
     if (!is) return told(at, b->span, why, rig_words(m, "%s was not read", fig_word(m, b->path)));
     *f = *is;
     f->mesh = fig_lent(m, &is->mesh);
-    if (b->turn != 0. || b->scale != 1.) *f = judge_turned(m, is, (float)b->turn, (float)b->scale);
+    // A person's bones get our names; where nothing was said it is turned and sized as one too.
+    Pair2s map = {0}; RetargetWay way = {(float)b->turn, (float)b->scale, 0.f}; const char *seen = NULL;
+    for (size_t i = 0; i < b->map.n; i++) PUSH(m, map, ((Pair2){fig_word(m, b->map.p[i].a), fig_word(m, b->map.p[i].b)}));
+    if (way.turn != 0.f || way.scale != 1.f) *f = judge_turned(m, is, way.turn, way.scale);
+    const bool said = b->turn != 0. || b->scale != 1.;
+    if (said && b->fit && !retarget_fit(m, f, n->threads, NULL, why)) { *at = b->span; return false; }
+    // As often as it finds it turned: to a side, then to the back.
+    for (int again = 0; !b->as_is && !said && again < (b->fit ? 4 : 1); again++) {
+        way = retarget_way(m, f, map);
+        if (b->fit && !retarget_fit(m, f, n->threads, &way, why)) { *at = b->span; return false; }
+        if (way.turn != 0.f) seen = rig_words(m, "it looked %s and is turned to look to -Y as all do here: base(turn=) says another way", again ? "another way" : fabsf(way.turn) > 135.f ? "to the back" : "to a side");
+        if (way.scale != 1.f) seen = rig_words(m, "%s%sit was %.4g m tall, taken for %s: %.2f m; base(scale=) says another size", seen ? seen : "", seen ? "; " : "", (double)way.tall, way.scale > 1.f ? "a hundredth" : way.scale > 0.02f ? "inches" : "centimetres", (double)(way.tall * way.scale));
+        if (way.turn == 0.f && way.scale == 1.f) break;
+        *f = judge_turned(m, f, way.turn, way.scale);
+    }
     if (!b->clips) f->clips = (Clips){0};
     f->clips = COPY_OF(m, f->clips);
     for (size_t i = 0; i < f->clips.n; i++) rounds(&f->clips.p[i]);
+    if (!b->as_is && !retarget_in(m, f, map, true, n->threads, why)) { *at = b->span; return false; }
     for (size_t i = 0; i < b->drop.n; i++) {
         size_t s = 0; const char *all = "";
         while (s < f->mats.n && !recipe_is(b->drop.p[i], f->mats.p[s])) s++;
@@ -108,6 +124,7 @@ static bool based(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, 
     for (size_t i = 0; i < f->joints.n; i++) PUSH(m, joints, f->joints.p[i]);
     for (size_t i = 0; i < f->mats.n; i++) PUSH(m, mats, f->mats.p[i]);
     for (size_t i = 0; i < f->notes.n; i++) PUSH(m, notes, f->notes.p[i]);
+    if (seen) PUSH(m, notes, seen);
     for (size_t i = 0; i < f->skin.n; i++) PUSH(m, skin, f->skin.p[i]);
     for (size_t i = 0; i < f->morphs.n; i++) PUSH(m, morphs, f->morphs.p[i]);
     for (size_t i = 0; i < f->look.materials.n; i++) PUSH(m, look, f->look.materials.p[i]);

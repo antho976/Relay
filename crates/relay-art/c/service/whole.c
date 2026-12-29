@@ -5,6 +5,7 @@
 #include "judge/judge.h"
 #include "fig/fallen.h"
 #include "physics/physics.h"
+#include "retarget/retarget.h"
 
 NearAsk call_near(Star *s);                                              // call/figure.h
 void mech_collision(Mem *m, const Figure *f, JsonOut *o);                // mech/mech.h
@@ -302,4 +303,5 @@ void service_entry(FigureCall *k, const FigAll *b, const FigureWith *with, Tree 
     FleshSaid flesh;
     if (!whole && flop_said(own, &bare, &flesh)) PUT(v, "ragdoll", ragdoll(m, &flesh));
     if (with->accepted) PUT(v, "accepted", with->accepted);
+    retarget_worded(f, v);
 }

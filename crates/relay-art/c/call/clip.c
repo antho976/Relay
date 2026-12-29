@@ -223,11 +223,11 @@ DO(do_turn, "turn", 1, "by", "stand")
     o.stand = text(&b, "stand", "");
     return ACT(ACT_TURN, turn, o);
 }
-DO(do_use, "use", 0, "path", "clip", "feet", "map")
+DO(do_use, "use", 0, "path", "clip", "feet", "map", "hands")
     RActUse o = {.path = maybe_text(&b, "path")}; Val d; const Val *p; size_t n;
     if (BAD || (o.path.is && !call_reads(s, o.path.v))) return WRONG_;
     if (pairs(&b, "map", &d, &p, &n)) for (size_t i = 0; i < n && named(&b, "map", p[i]); i++) { Val v = star_get(s, d, p[i]); if (!is_text(v)) STOP("use() `map` is names to names"); ADD(o.map, (RTextText){said(p[i]), said(v)}); }
-    o.clip = maybe_text(&b, "clip"); o.feet = flag(&b, "feet", true);
+    o.clip = maybe_text(&b, "clip"); o.feet = flag(&b, "feet", true); o.apart = !flag(&b, "hands", true);
     return ACT(ACT_USE, use, o);
 }
 DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add")

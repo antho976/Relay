@@ -3,6 +3,7 @@
 #include "act/act.h"
 #include "dress/harness.h"
 #include "judge/judge.h"
+#include "retarget/retarget.h"
 #include "over/over.h"
 
 const char *seam_wrong(Mem *m, const Figure *f, const char **fix);              // c/human/seam.c: neck.rs
@@ -149,7 +150,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     for (size_t j = 0; j < bones; j++) {
         const Joint *b = &f->joints.p[j];
         if (b->parent == NO_BONE) PUSH(m, roots, b->name);
-        if (strpbrk(b->name, " :|")) PUSH(m, odd, b->name);
+        if (strpbrk(b->name, " :|") && j >= f->guest.n) PUSH(m, odd, b->name);
         for (int k = 0; k < 3; k++) if (fabsf(b->rest.s.c[k] - 1.f) > 1e-3f) { PUSH(m, sized, b->name); break; }
     }
     if (roots.n > 1) SAY("root", true, rig_words(m, "%zu bones hang on nothing (%s); a game wants one root", roots.n, some(m, roots)), "hang them all on one root bone at the origin");
@@ -260,6 +261,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     for (size_t i = 0; i < f->notes.n; i++) {
         static const char *const UNPAINTED = "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there";
         bool skin = !strcmp(f->notes.p[i], UNPAINTED);
+        if (retarget_told(f->notes.p[i])) continue;
         SAY(skin ? "skin" : "file", false, f->notes.p[i], skin ? "f.texture(tex.body(f)) for a human(), f.texture({\"its skin material\": tex.like(\"skin\")}) for another" : "see to it where the file was made, if it matters");
     }
     broken_sort(m, &out);

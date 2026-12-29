@@ -253,6 +253,13 @@ static bool sound(const Figure *f, size_t n) {
     const size_t points = f->mesh.at.n;
     for (size_t i = 0; i < f->joints.n; i++) if (f->joints.p[i].parent != NO_BONE && f->joints.p[i].parent >= i) return false;
     if (f->skin.n != points) return false;
+    Mem own; bool each = f->guest.n <= f->joints.n; Flags had = {0};
+    mem_open(&own);
+    SIZED(&own, had, f->guest.n);
+    FILL(had, 0);
+    for (size_t i = 0; i < f->guest.n && each; i++) { const Guest *x = &f->guest.p[i]; each = x->was < f->guest.n && !had.p[x->was] && (x->up == NO_BONE || x->up < f->guest.n); if (each) had.p[x->was] = 1; }
+    mem_close(&own);
+    if (!each) return false;
     for (size_t i = 0; i < f->skin.n; i++) for (int k = 0; k < HANGS; k++) if (f->skin.p[i].c[k].bone >= n && f->skin.p[i].c[k].by != 0.f) return false;
     for (size_t i = 0; i < f->morphs.n; i++) for (size_t k = 0; k < f->morphs.p[i].moves.n; k++) if (f->morphs.p[i].moves.p[k].v >= points) return false;
     for (size_t i = 0; i < f->clips.n; i++) for (size_t k = 0; k < f->clips.p[i].frames.n; k++) if (f->clips.p[i].frames.p[k].n != n) return false;
@@ -268,6 +275,8 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     mesh(k, &f->mesh);
     hangs(k, &f->skin);
     WORDS_IO(k, f->mats);
+    EACH(k, f->guest, g, { must(k, &g.name); size(k, &g.up); size(k, &g.was); });
+    EACH(k, f->also, a, { must(k, &a.said); must(k, &a.is); ONE(k, a.along); });
     EACH(k, f->morphs, x, { must(k, &x.name); NUMBERS(k, x.moves); });
     clips(k, &f->clips);
     JSONS_IO(k, f->look.materials); JSONS_IO(k, f->look.textures); JSONS_IO(k, f->look.samplers);
