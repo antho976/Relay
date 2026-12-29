@@ -187,11 +187,11 @@ void fly_leg(Craft *b, const char *name, const char *parent, const FlyLeg *l) {
         shell_block(craft_on(b, hub, l->of), stand_at(head), d3(-out - r * 0.4, -r, -r * 0.8), d3(out + r * 0.4, r, r * 0.7), r * 0.3);
         FOR(double, x, -out, out) fly_strut(b, hub, dadd(head, d3(x, 0., 0.)), dadd(foot, d3(x, 0., -r * 0.7)), r * 1.7, r * 0.8, d3(0., 1., 0.), l->of);
         shell_rod(h, dadd(foot, d3(-out - r * 0.7, 0., 0.)), dadd(foot, d3(out + r * 0.7, 0., 0.)), r * 0.55, 10);
-        // Its other side is as good.
+        // Its other side is as good, a hair away: in the middle the two would have one edge.
         Craft *q = craft_half(b);
         q->coarse = k->coarse;
         gear_wheel(q, name, d3(0., l->axle.c[1], l->axle.c[2]), (Wheel){l->w.r, l->w.wide * 0.96, l->w.rim, l->w.tread, l->w.kind, 0., l->w.painted, l->w.of}, false);
-        EACH(PartAt, p, q->parts) if (p->of != RUBBER) { Shell o = shell_other_side(&p->s); shell_add(craft_on(b, wheel, p->of), &o); }
+        EACH(PartAt, p, q->parts) if (p->of != RUBBER) { Shell o = shell_other_side(&p->s); for (size_t i = 0; i < o.p.n; i++) AT(o.p, i).c[0] -= 0.0015; shell_add(craft_on(b, wheel, p->of), &o); }
     } else {
         shell_rod(h, dadd(foot, d3(l->off > 0. ? -r : r, 0., 0.)), l->axle, r * 0.85, 12);
         shell_rod(h, dadd(foot, d3(0., 0., -r * 0.9)), dadd(foot, d3(0., 0., r * 1.6)), r * 1.15, n);
@@ -297,7 +297,7 @@ void fly_board(Craft *b, const char *bone, Stand f, double w, double h, bool mod
     // A hood against the sun over it.
     D3s line = {0};
     FOR(D2, q, {{-0.99, 0.30}}, {{-0.93, 0.56}}, {{-0.48, 1.04}}, {{0., 1.10}}, {{0.48, 1.04}}, {{0.93, 0.56}}, {{0.99, 0.30}}) PUSH(mem, line, stand_of(f, d3(q.c[0] * w, q.c[1] * h, 0.02)));
-    shell_swept(craft_on(b, bone, TRIM), line, THE(D2s, {{-0.070, -0.008}}, {{0.060, -0.004}}, {{0.060, 0.006}}, {{-0.070, 0.004}}), stand_dir(f, d3(0., 1., 0.)), false);
+    shell_swept(craft_on(b, bone, TRIM), line, THE(D2s, {{-0.070, -0.024}}, {{0.060, -0.018}}, {{0.060, 0.006}}, {{-0.070, 0.004}}), stand_dir(f, d3(0., 1., 0.)), false);
     if (modern) {
         double a = least(w * 0.29, h * 0.52);
         FOR(double, x, -0.64, 0., 0.64) gear_screen(b, bone, stand_move(f, d3(x * w, -h * 0.05, 0.004)), a, a * 1.02);

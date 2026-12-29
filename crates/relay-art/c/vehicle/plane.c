@@ -112,7 +112,7 @@ void plane_fighter(Craft *whole_) {
     FlyWing fin = fly_wing(mem, KEPT(mem, FlyCuts, {{{0., 3.25, 0.30}}, {{0., 5.12, 0.10}}, 0.085, 0.}, {{{0., 3.95, 0.66}}, {{0., 5.16, 0.60}}, 0.085, 0.}, {{{0., 4.36, 1.40}}, {{0., 5.10, 1.40}}, 0.085, 0.}, {{{0., 4.50, 1.60}}, {{0., 5.02, 1.60}}, 0.08, 0.}));
     fly_wing_draw(b, c, &fin, &(FlyHow){.u = THE(Reals, 0., 0.60, fly_wing_long(&fin)), .v = THE(Reals, 0.06, 0.60), .of = FLY_CHOSEN(fly_paint), .flaps = THE(FlyFlaps, {"rudder", 0.10, fly_wing_long(&fin) - 0.03, SECOND}), .nose = PAINT, .trail = PAINT, .tip = PAINT, .round = 0.16, .step = 0.16, .seed = 34});
     D3 tail_axle = d3(0., 4.32, -0.36);
-    fly_leg(b, "tail", c, &(FlyLeg){.top = d3(0., 4.18, 0.02), .axle = tail_axle, .about = d3(1., 0., 0.), .r = 0.028, .w = {.r = 0.15, .wide = 0.085, .rim = 0.08, .tread = TREAD_ROAD, .kind = RIM_STEEL, .painted = true, .of = METAL}, .fork = true, .of = METAL});
+    fly_leg(b, "tail", c, &(FlyLeg){.top = d3(0., 4.18, 0.02), .axle = tail_axle, .about = d3(1., 0., 0.), .r = 0.028, .w = {.r = 0.15, .wide = 0.085, .rim = 0.08, .tread = TREAD_ROAD, .kind = RIM_CAST, .painted = true, .of = METAL}, .fork = true, .of = METAL});
     // ---- the cockpit
     double front = -0.85, back = 1.45;
     fly_tub(b, c, &k, drawn_boxed(mem, -u0, fly_along(&k, front), u0, fly_along(&k, back), 0.07), -0.24, TRIM, 0.018);
@@ -136,6 +136,7 @@ void plane_fighter(Craft *whole_) {
     craft_point(b, "smoke", c, d3(0.55, -1.7, 0.18), d3(0., 0., 180.));
     FOR(double, s, 1., -1.) craft_point(b, s > 0. ? "muzzle_l" : "muzzle_r", c, d3(s * 2.36, -1.95, -0.25), d3(0., 0., 0.));
     stands(whole_, b, axle, 0.335, tail_axle, 0.15);
+    fly_sewn(whole_);
 }
 
 // ---- the biplane: cloth over ribs and stringers, two open cockpits, nine cylinders in the wind
@@ -290,7 +291,7 @@ void plane_biplane(Craft *whole_) {
     fin.sag = 0.005; fin.rib = 0.24;
     fly_wing_draw(b, c, &fin, &(FlyHow){.u = THE(Reals, 0., fly_wing_long(&fin)), .v = THE(Reals, 0.06, 0.60), .of = FLY_CHOSEN(fly_paint), .flaps = THE(FlyFlaps, {"rudder", 0.03, fly_wing_long(&fin) - 0.03, SECOND}), .nose = PAINT, .trail = PAINT, .tip = PAINT, .round = 0.24, .step = 0.2, .cloth = true});
     D3 skid = d3(0., 3.86, -0.36);
-    fly_leg(b, "tail", c, &(FlyLeg){.top = d3(0., 3.58, -0.08), .axle = skid, .about = d3(1., 0., 0.), .r = 0.020, .w = {.r = 0.115, .wide = 0.06, .rim = 0.06, .tread = TREAD_ROAD, .kind = RIM_STEEL, .painted = true, .of = METAL}, .fork = true, .of = STEEL});
+    fly_leg(b, "tail", c, &(FlyLeg){.top = d3(0., 3.58, -0.08), .axle = skid, .about = d3(1., 0., 0.), .r = 0.020, .w = {.r = 0.115, .wide = 0.06, .rim = 0.06, .tread = TREAD_ROAD, .kind = RIM_CAST, .painted = true, .of = METAL}, .fork = true, .of = STEEL});
     // ---- two to sit in
     for (int i = 0; i < 2; i++) {
         double y = SEATS[i];
@@ -453,4 +454,5 @@ void plane_transport(Craft *whole_) {
     craft_point(b, "cargo", c, d3(0., 0.5, -1.03), d3(0., 0., 0.));
     craft_point(b, "ramp_foot", "ramp", surf_at(s, d2(h, v1)), d3(0., 0., 0.));
     fly_down(whole_, b, stand_at(d3(0., 0., 2.59)));
+    fly_sewn(whole_);
 }

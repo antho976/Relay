@@ -161,7 +161,7 @@ void lighter_airship(Craft *whole_) {
     shell_block(craft_on(car, c, CABIN), HERE, d3(0.34, -8.46, -0.88), d3(0.46, -8.24, -0.18), 0.02);
     // What it hangs by, a wheel it lands on, lamps.
     FOR(double, y, -8.3, -5.6, -2.9, -0.2) FOR(double, x, -0.62, 0.62) fly_strut(car, c, d3(x, y, 0.98), d3(x * 1.35, y, 1.62), 0.13, 0.05, d3(0., 1., 0.), METAL);
-    FlyLeg leg = {.top = d3(0., -4.2, -0.98), .axle = d3(0., -4.0, -1.66), .about = d3(1., 0., 0.), .r = 0.055, .w = {.r = 0.31, .wide = 0.20, .rim = 0.16, .tread = TREAD_ROAD, .kind = RIM_STEEL, .painted = true, .of = METAL}, .fork = true, .of = METAL};
+    FlyLeg leg = {.top = d3(0., -4.2, -0.98), .axle = d3(0., -4.0, -1.66), .about = d3(1., 0., 0.), .r = 0.055, .w = {.r = 0.31, .wide = 0.20, .rim = 0.16, .tread = TREAD_ROAD, .kind = RIM_CAST, .painted = true, .of = METAL}, .fork = true, .of = METAL};
     fly_leg(car, "belly", c, &leg);
     fly_headlamp(car, c, stand_along(d3(0., -9.25, -0.78), d3(0., -0.9, -0.45), d3(1., 0., 0.)), 0.13);
     craft_point(car, "pilot", c, d3(0.52, -7.35, -0.14), d3(0., 0., 0.));

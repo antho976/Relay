@@ -161,3 +161,4 @@ enum { LIGHTER_LINING = 48 * 18 * 2 };
 void lighter_ribs(Craft *whole_);
 /// Set down: its lowest point on the floor.
 void fly_down(Craft *whole_, const Craft *b, Stand f);
+void fly_sewn(Craft *b);                                                      // a last look: no sliver lies turned over

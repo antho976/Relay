@@ -88,6 +88,7 @@ static bool smooth(Stuff m) { return m == PAINT || m == SECOND || m == GLASS || 
 /// so near each other that they would go through one another.
 double craft_share_of(const Craft *k, const Part *of_) {
     // The thin blades of what turns in the air have nothing to spare.
+    if (k->whole >> of_->of & 1) return 1.;
     if (!strncmp(of_->bone, "propeller", 9) || !strncmp(of_->bone, "rotor", 5)) return 1.;
     size_t of = 0;
     EACH(PartAt, p, k->parts) if (smooth(p->of)) of += p->s.t.n;

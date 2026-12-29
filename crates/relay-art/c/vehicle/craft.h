@@ -18,6 +18,7 @@ struct Craft {
     VehiclePoints points;
     double coarse;        // how coarse it is made: 1 as it is meant, 2 with points twice as far apart
     double share;         // which share of its triangles is kept in the end
+    unsigned whole;       // stuffs that keep all they have, a bit for each
 };
 
 Craft craft_new(Mem *mem, double coarse);

@@ -109,9 +109,10 @@ void jet_whole(Craft *whole_) {
     FOR(double, y, -6.35, -5.95) { D2 q = fly_side(&k, y, -0.10); D3 p = surf_at(s, q); shell_tube(craft_on(half, c, STEEL), drawn_curve(mem, THE(D3s, p, dadd(p, d3(0.05, -0.02, 0.)), dadd(p, d3(0.07, -0.12, 0.))), 3), 0.008, 6); }
     fly_strut(half, c, d3(0.0, -0.6, fly_ridge(&k, -0.6) - 0.02), d3(0.0, -0.45, fly_ridge(&k, -0.6) + 0.20), 0.16, 0.02, d3(0., 1., 0.), TRIM);
     craft_pair(b, half);
-    fly_leg(b, "front", c, &(FlyLeg){.top = d3(0., -5.10, -0.30), .axle = d3(0.12, -4.92, -1.48), .about = d3(1., 0., 0.), .r = 0.046, .w = {.r = 0.27, .wide = 0.13, .rim = 0.145, .tread = TREAD_ROAD, .kind = RIM_STEEL, .painted = true, .of = PLATE}, .off = 0.12, .twin = true, .of = PLATE});
+    fly_leg(b, "front", c, &(FlyLeg){.top = d3(0., -5.10, -0.30), .axle = d3(0.12, -4.92, -1.48), .about = d3(1., 0., 0.), .r = 0.046, .w = {.r = 0.27, .wide = 0.13, .rim = 0.145, .tread = TREAD_ROAD, .kind = RIM_CAST, .painted = true, .of = PLATE}, .off = 0.12, .twin = true, .of = PLATE});
     fly_headlamp(b, "gear_front", stand_along(d3(0., -5.16, -0.86), d3(0., -1., 0.), d3(1., 0., 0.)), 0.07);
     craft_point(b, "pilot", c, d3(0., -3.84, 0.24), d3(0., 0., 0.));
     FOR(double, x, 0.555, -0.555) craft_point(b, x > 0. ? "flame_l" : "flame_r", x > 0. ? "nozzle_l" : "nozzle_r", d3(x, 7.2, -0.02), d3(0., 0., 180.));
     fly_down(whole_, b, stand_at(d3(0., 0., 1.77)));
+    fly_sewn(whole_);
 }

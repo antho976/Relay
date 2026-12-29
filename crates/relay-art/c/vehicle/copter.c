@@ -1,8 +1,6 @@
 // A helicopter for all work: a round glass nose, doors in front that swing and behind that slide, a cabin with seats, blades on a head that turns, skids.
 #include "vehicle/fly.h"
 
-static Stuff case_skin(size_t i, size_t j) { (void)i; return j == 0 ? TRIM : PAINT; }
-
 static void head(Craft *b, const char *c, D3 at) {
     craft_bone(b, "rotor", c, at, d3(0., 0., 1.));
     shell_turned(craft_on(b, c, STEEL), stand_at(dadd(at, d3(0., 0., -0.62))), THE(D2s, {{0.24, 0.}}, {{0.20, 0.10}}, {{0.13, 0.16}}, {{0.11, 0.34}}, {{0.17, 0.36}}, {{0.17, 0.42}}, {{0.08, 0.44}}, {{0.08, 0.50}}), 20);
@@ -132,4 +130,5 @@ void copter_whole(Craft *whole_) {
     fly_headlamp(b, c, stand_along(d3(0., -2.55, -1.045), d3(0., -0.6, -0.8), d3(1., 0., 0.)), 0.10);
     fly_lamp(b, c, d3(0., 7.0, 0.655), d3(0., 0., 1.), 0.045, RED);
     fly_down(whole_, b, stand_at(d3(0., 0., 1.72)));
+    fly_sewn(whole_);
 }

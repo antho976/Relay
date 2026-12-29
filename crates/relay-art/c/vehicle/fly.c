@@ -1,4 +1,5 @@
 // What flies has much in common: bodies skinned with plates, wings, the marks on them (fly.h). Legs, propellers and cockpits are in flygear.c.
+#include <stdlib.h>
 #include <float.h>
 #include "vehicle/fly.h"
 
@@ -526,4 +527,49 @@ void fly_down(Craft *whole_, const Craft *b, Stand f) {
     EACH(PartAt, p, b->parts) EACH(Tri, t, p->s.t) for (int k = 0; k < 3; k++) low = least(low, stand_of(f, AT(p->s.p, t.v[k])).c[2]);
     if (isfinite(low)) f.o.c[2] -= low;
     fly_put(whole_, b, f);
+}
+
+// ---- sewn
+/// An edge of a triangle, its ends in order; `turned` when the triangle has them the other way.
+typedef struct { D3 a, b; double area; uint32_t part, tri; bool turned; } Hem;
+LIST(Hem, Hems);
+static int by_at(const D3 *x, const D3 *y) { for (int k = 0; k < 3; k++) if (x->c[k] != y->c[k]) return x->c[k] < y->c[k] ? -1 : 1; return 0; }
+static int by_hem(const void *x, const void *y) { const Hem *p = x, *q = y; int o = by_at(&p->a, &q->a); return o ? o : by_at(&p->b, &q->b); }
+/// Where an opening comes within a hair of a panel's edge a sliver may lie turned over against its neighbour: the smaller of the two goes.
+void fly_sewn(Craft *b) {
+    b->whole = 1u << GLASS;   // two thin sheets, which thinned come through each other
+    for (int again = 0; again < 4; again++) {
+        Mem own;
+        mem_open(&own);
+        Hems all = {0};
+        for (size_t p = 0; p < b->parts.n; p++) {
+            const Shell *s = &AT(b->parts, p)->s;
+            for (size_t i = 0; i < s->t.n; i++) {
+                Tri t = AT(s->t, i);
+                D3 q[3] = {AT(s->p, t.v[0]), AT(s->p, t.v[1]), AT(s->p, t.v[2])};
+                double area = dlen(dcross(dsub(q[1], q[0]), dsub(q[2], q[0])));
+                for (int k = 0; k < 3; k++) {
+                    Hem h = {q[k], q[(k + 1) % 3], area, (uint32_t)p, (uint32_t)i, false};
+                    if (by_at(&h.a, &h.b) > 0) { D3 x = h.a; h.a = h.b; h.b = x; h.turned = true; }
+                    PUSH(&own, all, h);
+                }
+            }
+        }
+        if (all.n) qsort(all.p, all.n, sizeof *all.p, by_hem);
+        size_t gone = 0;
+        for (size_t i = 0, j; i < all.n; i = j) {
+            for (j = i + 1; j < all.n && !by_hem(&AT(all, i), &AT(all, j)); j++) {}
+            if (j - i != 2 || AT(all, i).turned != AT(all, i + 1).turned) continue;
+            Hem h = AT(all, i).area < AT(all, i + 1).area ? AT(all, i) : AT(all, i + 1);
+            AT(AT(b->parts, h.part)->s.t, h.tri).v[1] = AT(AT(b->parts, h.part)->s.t, h.tri).v[0];
+            gone++;
+        }
+        mem_close(&own);
+        if (!gone) return;
+        EACH(PartAt, p, b->parts) {
+            size_t to = 0;
+            for (size_t i = 0; i < p->s.t.n; i++) if (AT(p->s.t, i).v[0] != AT(p->s.t, i).v[1]) { AT(p->s.t, to) = AT(p->s.t, i); AT(p->s.soft, to) = AT(p->s.soft, i); to++; }
+            p->s.t.n = p->s.soft.n = to;
+        }
+    }
 }
