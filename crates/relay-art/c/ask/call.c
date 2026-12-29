@@ -130,6 +130,15 @@ static bool unpacked(Mem *m, const Bytes *b, const Picture **out, const char **w
     *out = p;
     return true;
 }
+/// The pictures of a tile side by side; the first that will not is told of.
+typedef struct { Mem *m; const Bytes *maps; const Picture **out; const char *why[4]; bool bad[4]; } Unpacking;
+static void unpack_some(void *of, size_t from, size_t to) { Unpacking *w = of; for (size_t k = from; k < to; k++) SPOT(w->bad, k) = !unpacked(w->m, &w->maps[k], &w->out[k], &SPOT(w->why, k)); }
+static bool unpacked_all(Mem *m, unsigned threads, const Bytes *maps, const Picture **out, size_t n, const char **why) {
+    Unpacking w = {.m = m, .maps = maps, .out = out};
+    share(n, 1, threads, unpack_some, &w);
+    for (size_t k = 0; k < n; k++) if (SPOT(w.bad, k)) { *why = SPOT(w.why, k); return false; }
+    return true;
+}
 static const RTile *tile_named(const RRecipe *r, const char *name) { for (size_t i = 0; r && i < r->tiles.n; i++) if (recipe_is(r->tiles.p[i].name, name)) return &r->tiles.p[i]; return NULL; }
 static bool tile_in(Reader *r, const RTile *t, LookTile *out, const char **why) {
     for (size_t i = 0; i < r->tiles.n; i++) if (r->tiles.p[i].of == t) { *out = r->tiles.p[i].is; return true; }
@@ -139,7 +148,7 @@ static bool tile_in(Reader *r, const RTile *t, LookTile *out, const char **why) 
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, 0, &a);
     if (!ok) *why = "it was stopped";
     *out = (LookTile){.metres = (float)t->metres};
-    for (int k = 0; k < 4 && ok; k++) ok = unpacked(r->m, &a.maps[k], &out->maps[k], why);
+    if (ok) ok = unpacked_all(r->m, r->t->threads, a.maps, out->maps, 4, why);
     if (ok && a.grain.n) look_grain(&r->look, a.grain.p, a.grain.n, out->metres, a.strength, &out->grain);
     mem_close(&own);
     if (!ok) return false;
@@ -170,9 +179,9 @@ static bool wide_tile(Reader *r, const RRecipe *of, Text name, bool holes, const
     mem_open(&own);
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, r->small ? 256 : 0, &a);
     if (!ok) *why = "it was stopped";
-    for (int k = 0; k < 3 && ok; k++) ok = unpacked(&own, &a.maps[k], &p[k], why);
+    if (ok) ok = unpacked_all(&own, r->t->threads, a.maps, p, 3, why);
     if (ok && !p[0]) { *why = "a tile without colour"; ok = false; }
-    if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes);
+    if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes, r->t->threads);
     else *why = ask_say(r->m, "%s", *why);
     mem_close(&own);
     if (!ok) return false;
@@ -367,7 +376,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         // Of what it is made of only what is drawn stays: no file, no picture in its packed form.
         Mem made;
         mem_open(&made);
-        if (a && !r->t->maker->asset(r->t->maker->of, &made, r->t->root, &of->files, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) {
+        if (a && !r->t->maker->asset(r->t->maker->of, &made, r->t->root, of, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) {
             MEM_KEEP(r->m, &made, MEM_ROOT(w));
             r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message);
             return false;

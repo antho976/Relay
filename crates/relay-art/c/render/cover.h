@@ -2,7 +2,7 @@
 // water. The C of src/render/cover.rs and src/render/water.rs. The same arithmetic is in the Unreal material that the importer builds
 // (`unreal_py/art_grown.py`): a change to one is a change to the other.
 //
-//   Tile *t = laid_tile(&mem, &color, &normal, &orm, false);
+//   Tile *t = laid_tile(&mem, &color, &normal, &orm, false, threads);
 //   material.cover = laid_cover(&mem, &said, tiles, n);     material.water = laid_water(&mem, &said, ripples, white);
 #pragma once
 #include "gpu/lists.h"
@@ -22,7 +22,7 @@ bool laid_water_told(Mem *mem, const Water *w, GpuWater *out);
 GpuTile laid_tile_told(Mem *mem, const Tile *t);
 /// `color` is square. `normal` and `orm` may be null, and are left out where they are not as large. `holes`: how open it lies is how much
 /// of it there is, its picture's alpha.
-Tile *laid_tile(Mem *mem, const Picture *color, const Picture *normal, const Picture *orm, bool holes);
+Tile *laid_tile(Mem *mem, const Picture *color, const Picture *normal, const Picture *orm, bool holes, unsigned threads);
 /// At a place in turns of it, as coarse as `foot` turns.
 TileAt laid_at(const Tile *t, float u, float v, float foot);
 size_t laid_bytes(const Tile *t);

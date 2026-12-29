@@ -31,7 +31,7 @@ const RClothFall *call_garb_fall(const RShape *of) { const RCloth *c = cloth_of(
 bool call_garb_cord(const RShape *of) { const RCloth *c = itself(of); return c && (c->cord.is || c->extra); }
 bool call_garb_worn(const RShape *of) { const RCloth *c = cloth_of(of); return c && (c->fall.cut.is == CUT_WEAR || c->fall.cut.is == CUT_SEWN); }
 bool call_garb_sewn(const RShape *of) { const RCloth *c = cloth_of(of); return c && c->fall.cut.is == CUT_SEWN; }
-bool call_garb_hangs(const RShape *of) { const RCloth *c = cloth_of(of); return c && !c->cord.is && !c->extra && c->fall.cut.is == CUT_WEAR && c->fall.cut.wear->skirt.is && !recipe_is(c->fall.cut.wear->kind, "shawl"); }
+bool call_garb_hangs(const RShape *of) { const RCloth *c = cloth_of(of); return c && !c->cord.is && !c->extra && c->fall.cut.is == CUT_HANG ? true : c && !c->cord.is && !c->extra && c->fall.cut.is == CUT_WEAR && c->fall.cut.wear->skirt.is && !recipe_is(c->fall.cut.wear->kind, "shawl"); }
 bool call_garb_buttons(const RShape *of, uint32_t *n) { const RCloth *c = itself(of); if (!c || !c->extra || c->extra->is != EXTRA_BUTTONS) return false; *n = c->extra->buttons.n; return true; }
 static bool cut_as(const RCloth *c, const char *kind) { return c->fall.cut.is == CUT_WEAR && recipe_is(c->fall.cut.wear->kind, kind); }
 static RShape dressed(Star *s, const RCloth *c, RExtra x) { RCloth o = *c; o.extra = NEW(RExtra, x); return as_cloth(s, o); }

@@ -6,6 +6,9 @@
 #include "dress/swing.h"
 #include "dress/moves.h"
 #include "fig/hair.h"
+#include "fig/kept.h"
+#include "fig/swayed.h"
+#include "groom/look.h"
 #include "beast/beast.h"
 #include "fig/people.h"
 
@@ -51,7 +54,10 @@ static bool tone(const void *of, const char *mat, D3 *out) { const Toned *t = of
 /// have made another. src/engine.rs, `hair`.
 static RecipeKey ground_of(Mem *m, const RGroomRecipe *g, const Figure *f) {
     Bytes b = {0}; RecipeKey key;
-    recipe_say_whole(m, &b, recipe_way_RGroomRecipe(), g);
+    // Its colours are only put on what grew (`grown_once`).
+    RGroomRecipe plain = *g;
+    plain.look = groom_LOOK;
+    recipe_say_whole(m, &b, recipe_way_RGroomRecipe(), &plain);
     for (size_t i = 0; i < f->joints.n; i++) { const Joint *j = &f->joints.p[i]; const uint64_t up = j->parent; bytes_put(m, &b, j->name, strlen(j->name) + 1); SHELF_ONE(m, &b, up); SHELF_ONE(m, &b, j->rest); }
     for (size_t i = 0; i < f->morphs.n; i++) bytes_put(m, &b, f->morphs.p[i].name, strlen(f->morphs.p[i].name) + 1);
     const ShelfKey said = shelf_key(b.p, b.n);
@@ -66,11 +72,66 @@ static bool grown_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const 
     const RecipeKey on = ground_of(&own, g, f);
     bool ok = l->had(n->ask->of, &own, r, "hair", on.c, &there) && groom_near_unpack(m, &there, out);
     mem_close(&own);
-    if (ok) return true;
+    if (ok) { (*out)->look = g->look; return true; }
     const double begun = l->now();
     ok = groom_grow(m, g, f, f->bare, who, with, out, why);
     if (ok) l->keep(n->ask->of, r, "hair", on.c, begun, packed, *out);
     return ok;
+}
+
+/// What hangs of it, through all clips, or what an earlier run made of the very same: the figure with all its clips, and its hair but for the colours.
+static bool swayed_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Figure *f, GroomSwayed *out, const char **why) {
+#define LAID(to, l) (to) = (typeof(to)){(l).p, (l).n, (l).cap}
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; const GroomFall by = {n, fall}; FigSwayed s; Mem own; Bytes there; uint8_t key[32];
+    if (!l) return groom_swayed(m, f, &by, n->threads, out, why);
+    mem_open(&own);
+    Figure plain = *f;
+    plain.look = (FileLook){0};
+    plain.grooms = (Grooms){0};
+    for (size_t i = 0; i < f->grooms.n; i++) {
+        size_t cap = 0; Groom *g = mem_grow(&own, NULL, &cap, 1, sizeof *g);
+        *g = *f->grooms.p[i];
+        g->look = groom_LOOK;
+        g->tones = (V3s){0};
+        PUSH(&own, plain.grooms, g);
+    }
+    const bool known = fig_known(&plain, key);
+    bool ok = known && l->had(n->ask->of, &own, r, "sway", key, &there) && fig_swayed_kept(m, &there, f, &s);
+    for (size_t i = 0; ok && i < s.hang.n; i++) ok = !s.hang.p[i].n || s.hang.p[i].n == f->grooms.p[i]->guides.n;
+    mem_close(&own);
+    if (ok) { *out = (GroomSwayed){.joints = s.joints, .chains = s.chains, .swung = s.swung}; LAID(out->clips, s.clips); LAID(out->hang, s.hang); return true; }
+    const double begun = l->now();
+    ok = groom_swayed(m, f, &by, n->threads, out, why);
+    if (ok && known) {
+        s = (FigSwayed){.joints = out->joints, .chains = out->chains, .swung = out->swung};
+        LAID(s.clips, out->clips); LAID(s.hang, out->hang);
+        l->keep(n->ask->of, r, "sway", key, begun, fig_swayed_keep, &s);
+    }
+    return ok;
+#undef LAID
+}
+/// Its strips and their pictures the same way: of the hair with its colours, and of the figure only where a coat's layers are cut from its skin.
+static GroomCardsList cards_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Figure *f, Reals lods, RU32Opt most, const GroomCardsWith *with) {
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; const char *name = fig_word(m, r->name); Mem own; Bytes there, is = {0}; uint8_t key[32] = {0}; bool known = true, coat = false;
+    if (!l) return groom_cards_all(m, name, f, f->grooms, lods, most, with);
+    mem_open(&own);
+    for (size_t i = 0; i < f->grooms.n; i++) { coat |= groom_is_coat(f->grooms.p[i]); groom_near_pack(&own, &is, f->grooms.p[i]); }
+    if (coat) { Figure plain = *f; plain.look = (FileLook){0}; plain.grooms = (Grooms){0}; known = fig_known(&plain, key); }
+    bytes_put(&own, &is, name, strlen(name) + 1);
+    SHELF_LIST(&own, &is, lods);
+    const uint32_t most_ = most.is ? most.v : UINT32_MAX;
+    SHELF_ONE(&own, &is, most_);
+    bytes_put(&own, &is, key, sizeof key);
+    const ShelfKey said = shelf_key(is.p, is.n);
+    memcpy(key, said.b, sizeof key);
+    GroomCardsList out;
+    const bool ok = known && l->had(n->ask->of, &own, r, "cards", key, &there) && groom_cards_unpack(m, &there, &out);
+    mem_close(&own);
+    if (ok) return out;
+    const double begun = l->now();
+    out = groom_cards_all(m, name, f, f->grooms, lods, most, with);
+    if (known) l->keep(n->ask->of, r, "cards", key, begun, groom_cards_pack, &out);
+    return out;
 }
 
 bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, struct FigHair **out, size_t *tris, RSpan *at, const char **why) {
@@ -114,9 +175,9 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
     const bool draft = r->draft == DRAFT_IS;
     if (swings && f->clips.n && !draft) {
         // What hangs of it goes by bones of its own in every clip.
-        GroomFall by = {n, fall}; GroomSwayed s;
+        GroomSwayed s;
         *at = r->span;
-        if (!groom_swayed(m, f, &by, n->threads, &s, why)) return false;
+        if (!swayed_once(m, r, n, f, &s, why)) return false;
         fig_owned(m, f);
         groom_swayed_onto(m, &s, f);
         for (size_t i = 0; i < many; i++) { fig_owned(m, &lods[i]); groom_swayed_onto(m, &s, &lods[i]); }
@@ -125,7 +186,7 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
     *tris = 0;
     if (f->grooms.n && !draft) {
         GroomCardsWith by = {n, fewer, n->threads}; Reals none = {0};
-        h->of = groom_cards_all(m, fig_word(m, r->name), f, f->grooms, r->done ? r->done->lods : none, r->done ? r->done->tris : (RU32Opt){0}, &by);
+        h->of = cards_once(m, r, n, f, r->done ? r->done->lods : none, r->done ? r->done->tris : (RU32Opt){0}, &by);
         for (size_t i = 0; i < h->of.n; i++) if (h->of.p[i].lods.n) *tris += h->of.p[i].lods.p[0].tris.n;
     }
     *out = h;

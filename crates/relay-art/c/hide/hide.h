@@ -53,6 +53,9 @@ HideStroke hide_even(Mem *m, HideLine line, V3s at, float wide, float deep, uint
 V3s hide_smooth(Mem *m, V3s p, size_t times);           // points between the points, on a curve through them
 HideMarks hide_marks(Mem *m, const uint8_t key[32], HideStrokes strokes, HideDots dots, unsigned threads);
 void hide_run(const HideMarks *h, V3s p, V3s n, float px, float (*out)[MARKED_SAYS]);
+/// disk.c: marks as bytes, but for drawings, and again, on a mesh of so many points; false when they are none.
+bool hide_marks_pack(Mem *m, Bytes *to, const void *marks);
+bool hide_marks_unpack(Mem *m, const Bytes *from, size_t points, HideMarks *out);
 Marked hide_marked(const HideMarks *h);                 // `h` is to stay where it is
 
 // ---- a face, and where its lids and lips run on a head made from the cage

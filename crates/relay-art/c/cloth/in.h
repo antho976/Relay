@@ -11,6 +11,7 @@ double solid_random(const char *asset, uint32_t index, uint32_t which);
 #define HALF_PI 1.57079632679489661923132169163975144
 #define MOST 1.7976931348623157e308
 #define NOT_ONE UINT32_MAX
+#define TOO_DEEP 0.002                                // cloth further than this inside what it lies on is a fault, metres
 /// Why something cannot be, as printf writes it.
 #define cloth_why(m, ...) rig_words(m, __VA_ARGS__)
 
@@ -111,7 +112,8 @@ ClothLines cloth_borders(Mem *m, Tris tris, RimNames rim);
 /// The outermost surface where `far` goes above zero (see wear.rs): `shut` may be NULL.
 typedef struct {
     void *of;
-    double (*far)(void *of, size_t row, D3 p);
+    /// `clear`: how far off the wall is at the least, as known from the place before; and as it is from here on.
+    double (*far)(void *of, size_t row, D3 p, double *clear);
     bool (*shut)(void *of, D3 a, D3 b);
     double (*then)(void *of, D3 p, double d);
 } OuterAsk;

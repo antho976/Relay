@@ -167,9 +167,12 @@ static void lock_on(const Spot *o, V3 p, V3 n, float long_, Row5 *best) {
     float a = dot(d, o->way) / (o->size * long_) + 0.12f;
     if (!(a >= 0.f && a < 1.f)) return;
     // Bent a little to one side, as locks are.
-    float x = dot(d, cross(o->n, o->way)) / o->size - (o->own - 0.5f) * 0.7f * a * a, w = 0.78f * mostf(1.f - powf(a, 2.2f), 0.f) * (0.72f + 0.28f * leastf(a * 5.f, 1.f)), k = x / mostf(w, 1e-4f);
+    float x = dot(d, cross(o->n, o->way)) / o->size - (o->own - 0.5f) * 0.7f * a * a, most = (0.22f + 0.78f * a) * (0.86f + 0.14f * o->own);
+    // Beside the widest a lock is, or under the one on top already: no need to know how wide this one is here.
+    if (fabsf(x) > 0.7801f || most <= best->c[0]) return;
+    float w = 0.78f * mostf(1.f - powf(a, 2.2f), 0.f) * (0.72f + 0.28f * leastf(a * 5.f, 1.f)), k = x / mostf(w, 1e-4f);
     if (fabsf(k) >= 1.f) return;
-    float high = (0.22f + 0.78f * a) * (0.86f + 0.14f * o->own) - 0.22f * k * k;
+    float high = most - 0.22f * k * k;
     if (high > best->c[0]) *best = (Row5){{high, k, a, o->own, o->size}};
 }
 /// The lock that lies on top at a place: how high it stands (0 its root, 1 its tip), where in it across (-1 to 1) and along (0 to 1), its own

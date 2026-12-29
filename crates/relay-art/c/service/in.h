@@ -80,6 +80,10 @@ LIST(CheckSaid, CheckSaids);
 CheckSaids duty_checked(Duty *a, const Made *of, const CheckConfig *cfg);       // what check_asset says of each of its `ones`; side by side
 bool duty_figure_file(const char *path);
 Tree *duty_probed(Duty *a, const char *rel);                              // probed.c: `check` of a model's file
+/// Of a model's file, or of the bytes of one, each place of each finding that has one, for a picture; those named in `more` alone where it names any. `checks`: the
+/// findings are these, of a recipe's model, and the file says only where they are and which faces. What has no place is named in `rest`.
+struct SightFaultsOf;
+bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckFindings *checks, struct SightFaultsOf *out);
 bool duty_probe_found(Duty *a, const char *rel, Tree **out);              // its findings as `check` has them of a recipe
 bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out);  // its parts as what a recipe makes; `all`: as one
 Tree *duty_maps_told(Mem *m, const Maps *maps);
@@ -105,6 +109,8 @@ Tree *flaw_refusal(Mem *m, const Sifted *s, bool force);
 Tree *flaw_accepted(Mem *m, const Sifted *s, const char *name);           // NULL for nothing
 /// What stood there of these models and passes now; NULL with `wrong`.
 Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, const Sifted *now);
+
+Tree *duty_do_faults(Duty *a);                    // faults.c: `view` with overlay="faults"
 
 // ---- the calls: each NULL with `wrong`
 Tree *duty_wrong(Duty *a, const char *op);  // NULL when it is asked as it is to be

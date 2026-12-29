@@ -474,7 +474,7 @@ static void usual(void *of, const HideFoot *f, void *into) {
     float fair = leastf(MOST_OF(belly, 0.6f * chest, palms, soles, 0.75f * arms * (1.f - arm), 0.55f * legs * (1.f - leg), 0.5f * neck * (1.f - nape)), 1.f);
     float flush = leastf(MOST_OF(0.8f * elbows, 0.8f * knees, knuckles, 0.8f * W("toes"), W("ears"), rosy * (thick > 0.9f ? cube(nose) : 0.9f * nose), 0.6f * cheeks, lips, 0.7f * eyes, 0.35f * belly), 1.f);
     // Of two noughts the Rust's compiler left the first here, 0 and never -0.
-    float wet = leastf(MOST_OF(lips * lips, 0.7f * rosy * nose * nose, 0.6f * cube(eyes), 0.35f * brow, 0.25f * nape, 0.08f * chest), 1.f);
+    float wet = leastf(MOST_OF(lips * lips, 0.7f * rosy * nose * nose, 0.35f * brow * (1.f - eyes), 0.25f * nape, 0.08f * chest), 1.f);
     if (wet == 0.f) wet = 0.f;
 #undef W
     // Skin that is much bent lies in folds, and thick skin everywhere but where it is soft.

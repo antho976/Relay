@@ -3,6 +3,7 @@
 //   test spoil <file> <n>  n of them cut and mixed: each runs, or is refused with a reason
 //   test race <file> <n>   n threads, each with all of them
 //   test speed <file> <n>  a recipe's text, n times
+//   test refused <file>    each call says what stands behind its #, and nothing else ends it
 // run: all ../tests/c_recipe/calls.txt
 // run: all ../tests/c_recipe/written.txt
 // run: all ../tests/c_recipe/forged.txt
@@ -12,6 +13,7 @@
 // run: all ../tests/c_recipe/robots.txt
 // run: all ../tests/c_recipe/cloth.txt
 // run: all ../tests/c_recipe/clay.txt
+// run: refused ../tests/c_recipe/refused.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
@@ -163,6 +165,17 @@ int main(int n, char **a) {
         struct timespec from, to; double best = 1e9; size_t len = strlen(all.text);
         for (size_t i = 0; i < many; i++) { clock_gettime(CLOCK_MONOTONIC, &from); good = run(all.text, len, false, &HELP); clock_gettime(CLOCK_MONOTONIC, &to); best = least(best, (double)(to.tv_sec - from.tv_sec) + (double)(to.tv_nsec - from.tv_nsec) * 1e-9); }
         printf("%.3f ms%s\n", best * 1e3, good ? "" : ", refused");
+    } else if (!strcmp(a[1], "refused")) {
+        char *room = malloc(ROOM); if (!room) return 1;
+        for (size_t i = 0; i < all.n; i++) {
+            Line l = all.line[i]; const char *want = memchr(l.p, '#', l.n); if (!want) { printf("nothing is said to be answered to: %.*s\n", (int)l.n, l.p); return 1; }
+            int k = snprintf(room, ROOM, "%s%skeep(%.*s)\n", BEFORE, before(l), (int)(want - l.p), l.p); if (k < 0 || k >= ROOM) return 1;
+            Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0}; want += 2;
+            const bool ran = call_run(&m, &rules, room, (size_t)k, &HELP, &said, &wrong); Text w = {want, (size_t)(l.p + l.n - want)};
+            if (ran || !wrong.message.n || !memmem(wrong.message.p, wrong.message.n, w.p, w.n)) { printf("%.*s\n  should say: %.*s\n  says: %.*s\n", (int)l.n, l.p, (int)w.n, w.p, ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); return 1; }
+            mem_close(&m);
+        }
+        free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }
         every(&all, &good, &bytes);

@@ -332,13 +332,13 @@ static void relax_some(void *of, size_t a, size_t to) {
 }
 /// The neck's rows drawn even between jaw and rim: a scan has them as its shoulders were, close here and wide there, and laid on another
 /// body they would crease.
-static void relax(const BustBase *b, V3s at, Floats is, int rounds, unsigned threads) {
+static void relax_by(const BustBase *b, V3s at, Floats much, int rounds, unsigned threads) {
     const CageNet *net = &AT(b->nets, b->nets.n - 1);
     Mem own;
     mem_open(&own);
     Relax r = {.at = at};
     Ids room = {0};
-    for (uint32_t i = 0; i < at.n; i++) { float k = AT(is, (size_t)i * 4 + 1); if (k > 0.05f && k < 0.999f) { PUSH(&own, r.on, i); PUSH(&own, r.by, 0.6f * easef((k - 0.05f) / 0.3f)); } }
+    for (uint32_t i = 0; i < at.n; i++) if (AT(much, i) > 0.f) { PUSH(&own, r.on, i); PUSH(&own, r.by, AT(much, i)); }
     SIZED(&own, r.from, at.n + 1);
     FILL(r.from, 0);
     for (size_t i = 0; i < net->sides.n; i++) { AT(r.from, AT(net->sides, i).a + 1)++; AT(r.from, AT(net->sides, i).b + 1)++; }
@@ -349,6 +349,48 @@ static void relax(const BustBase *b, V3s at, Floats is, int rounds, unsigned thr
     for (size_t i = 0; i < net->sides.n; i++) { const CageSide *s = &AT(net->sides, i); AT(r.near, AT(room, s->a)++) = s->b; AT(r.near, AT(room, s->b)++) = s->a; }
     SIZED(&own, r.next, r.on.n);
     for (int t = 0; t < rounds; t++) { share(r.on.n, 512, threads, relax_some, &r); for (size_t j = 0; j < r.on.n; j++) AT(at, AT(r.on, j)) = AT(r.next, j); }
+    mem_close(&own);
+}
+static void relax(const BustBase *b, V3s at, Floats is, int rounds, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Floats much = {0};
+    SIZED(&own, much, at.n);
+    for (size_t i = 0; i < at.n; i++) { float k = AT(is, i * 4 + 1); AT(much, i) = k > 0.05f && k < 0.999f ? 0.6f * easef((k - 0.05f) / 0.3f) : 0.f; }
+    relax_by(b, at, much, rounds, threads);
+    mem_close(&own);
+}
+typedef struct { const Casting *j; V3s row; Floats much; } Throat;
+static void throat_some(void *of, size_t a, size_t to) {
+    Throat *t = of;
+    const Casting *j = t->j;
+    for (size_t i = a; i < to; i++) {
+        V3 q = AT(j->fine, i);
+        float k = AT(j->is, i * 4 + 1), front = easef((1.25f - fabsf(round_it(j, q))) / 0.6f), far = FLT_MAX;
+        if (front <= 0.f || k >= 0.999f || AT(j->is, i * 4 + 2) > 0.02f) { AT(t->much, i) = 0.f; continue; }
+        if (k <= 0.05f) for (size_t e = 0; e < t->row.n; e++) { V3 d = sub(AT(t->row, e), q); far = leastf(far, dot(d, d)); }
+        AT(t->much, i) = 0.6f * front * (k > 0.05f ? 1.f : easef((2.8f - sqrtf(far) / j->cm) / 2.f));
+    }
+}
+/// Under the chin a scan's skin goes in as far as its own neck was thin, and the body's throat stands before that: a fold and a step on every
+/// neck. From the floor of the mouth to the body's first row the throat is one drawn skin.
+static void throat(const Casting *j, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Throat t = {.j = j};
+    for (size_t i = 0; i < j->fine.n; i++) { float k = AT(j->is, i * 4 + 1); if (k > 0.05f && k < 0.30f && fabsf(round_it(j, AT(j->fine, i))) < 1.4f) PUSH(&own, t.row, AT(j->fine, i)); }
+    SIZED(&own, t.much, j->fine.n);
+    share(j->fine.n, 256, threads, throat_some, &t);
+    // Drawn by the way round, how far out and how high: drawn as it stands in the room it would go in round the neck as a film does.
+    const float mid = j->at.c[1] + 1.2f * j->cm;
+    V3s by = {0};
+    SIZED(&own, by, j->fine.n);
+    for (size_t i = 0; i < by.n; i++) { V3 q = AT(j->fine, i); AT(by, i) = v3(q.c[0] == 0.f ? 0.f : round_it(j, q), hypotf(q.c[0], mid - q.c[1]), q.c[2]); }
+    relax_by(j->c, by, t.much, 160, threads);
+    for (size_t i = 0; i < by.n; i++) if (AT(t.much, i) > 0.f) {
+        V3 b = AT(by, i);
+        AT(j->fine, i) = v3(b.c[0] == 0.f ? 0.f : b.c[1] * sinf(b.c[0]), mid - b.c[1] * cosf(b.c[0]), b.c[2]);
+    }
     mem_close(&own);
 }
 typedef struct { const Bvh *tree; Tris shut; V3s at, up; Mold *far; PlaceNumber cut; float cm; } Off;
@@ -472,6 +514,7 @@ HeadCast cast_new(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, 
         j.fine = chin_fatten(m, c, j.fine, body, at, cm, heavy, threads);
         if (c->has_chains) relax(c, j.fine, j.is, 8, threads);
     }
+    if (c->has_chains) throat(&j, threads);
     HeadCast out = {.at = j.fine, .is = j.is, .lore = l, .base = c, .head = made, .cm = cm};
     faced(m, &out, whole_net(&own, &out));
     out.far = off(m, &out, cut, threads);

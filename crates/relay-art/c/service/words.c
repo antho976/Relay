@@ -172,7 +172,10 @@ static int run(Mem *m, Args a) {
         if (overlay) say(m, req, "overlay", overlay);
         if (count(size, &u)) jot_set(m, req, "size", jot_whole(m, (int64_t)u));
     } else if (!strcmp(cmd, "view") && n >= 2) {
-        req = op(m, cmd);
+        // Words behind the asset are said, not left out: overlay=faults.
+        req = n > 2 ? more(m, rest + 2, n - 2) : op(m, cmd);
+        if (!req) { fputs("what follows the asset is words such as overlay=clay from=below\n", stderr); return 2; }
+        say(m, req, "op", cmd);
         say(m, req, "recipe", rest[0]);
         say(m, req, "asset", rest[1]);
         if (overlay) say(m, req, "overlay", overlay);

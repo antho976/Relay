@@ -207,7 +207,10 @@ static double pieces(Laid *l, const Ids *mine) {
     return seams;
 }
 
-static void tell(Mem *m, ProbeFinds *out, const char *check, bool error, const char *message, const char *fix, ProbeSpots at, const char *unit) { PUSH(m, *out, ((ProbeFind){check, error, message, fix, at, unit, false})); }
+static void tell(Mem *m, ProbeFinds *out, const char *check, bool error, const char *message, const char *fix, ProbeSpots at, const char *unit) { PUSH(m, *out, ((ProbeFind){check, error, message, fix, at, unit, false, {{0}, {0}, 0.f}})); }
+/// For pictures: the faces of what was told last.
+static void faced(const ProbeFile *f, float reach, ProbeFinds *out, Tri3s faces) { if (f->marked) AT(*out, out->n - 1).marks = (ProbeMarks){faces, {0}, reach}; }
+#define FACE(l_, t) do { if (f->marked) PUSH(m, l_, t); } while (0)
 static const char *per_cent(Mem *m, double x) { x *= 100.; return x >= 10. ? F("%.0f %%", x) : F("%.2g %%", x); }
 
 /// How finely and how evenly the picture lies on the surface.
@@ -220,6 +223,7 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
     Ids across = {0};
     Keyeds keyed = {0}, spare = {0};
     ProbeSpots lost = {0}, coarse = {0}, pulled = {0}, outside = {0};
+    Tri3s lost_ = {0}, coarse_ = {0}, pulled_ = {0}, outside_ = {0};
     double all = 0., beyond = 0., low = 0., far = 0., by[3] = {0., 0., 0.};
     const double px = (double)o->wide * (double)o->high;
     for (size_t i = 0; i < l->tris.n; i++) {
@@ -237,9 +241,9 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         if (!l->tiles) {
             bool past = false;
             for (int k = 0; k < 3; k++) for (int c = 0; c < 2; c++) past |= u->p[k].c[c] < -1e-4f || u->p[k].c[c] > 1.f + 1e-4f;
-            if (past) { beyond += a; PUSH(m, outside, at); }
+            if (past) { beyond += a; PUSH(m, outside, at); FACE(outside_, p); }
         }
-        if (fabs(det) / 2. < 1e-14) { PUSH(m, lost, at); continue; }
+        if (fabs(det) / 2. < 1e-14) { PUSH(m, lost, at); FACE(lost_, p); continue; }
         PUSH(m, keyed, ((Keyed){(uint64_t)(uint32_t)rank((float)sqrt(fabs(det) / 2. * px / a)), (uint32_t)i}));
         // How far a pixel goes on the surface to its right and down, and so the longest and shortest way across it.
         const double du1 = (double)(u->p[1].c[0] - u->p[0].c[0]), dv1 = (double)(u->p[1].c[1] - u->p[0].c[1]), du2 = (double)(u->p[2].c[0] - u->p[0].c[0]), dv2 = (double)(u->p[2].c[1] - u->p[0].c[1]);
@@ -255,6 +259,7 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         far += a;
         at.much = (float)a * ratio.p[i];
         PUSH(m, pulled, at);
+        FACE(pulled_, p);
     }
     if (keyed.n) sort_keyed(m, &keyed, &spare, 1);
     double sum = 0., whole_ = 0.;
@@ -286,15 +291,17 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         const Tri3 p = tri_at(f, l->tris.p[t]);
         low += area.p[t];
         PUSH(m, coarse, ((ProbeSpot){middle(&p), (float)area.p[t], 1, f->part.p[l->tris.p[t]], NULL}));
+        FACE(coarse_, p);
     }
     const float reach = l->s->big * 0.08f;
-    if (lost.n) { const ProbeSpots g = probe_grouped(m, &lost, reach); tell(m, out, "uv_lost", false, F("%s%zu triangles have no place in the picture: %s", of, lost.n, probe_where(m, f, &g, 3, NULL)), "give them UVs with an area: they show one pixel's colour", g, "m2"); }
-    if (beyond > 0. && all > 0.) { const ProbeSpots g = probe_grouped(m, &outside, reach); tell(m, out, "uv_outside", false, F("%sthe UVs of %s of the surface lie outside 0..1: %s", of, per_cent(m, beyond / all), probe_where(m, f, &g, 3, NULL)), "move them inside: past the edge the picture begins again, on what was painted for something else", g, "m2"); }
-    if (all > 0. && low > .02 * all) { const ProbeSpots g = probe_grouped(m, &coarse, reach); tell(m, out, "texels_uneven", false, F("%s%s of the surface has less than half the usual %.0f pixels a metre: %s", of, per_cent(m, low / all), o->texel[1], probe_where(m, f, &g, 3, NULL)), "larger UV pieces there", g, "m2"); }
+    if (lost.n) { const ProbeSpots g = probe_grouped(m, &lost, reach); tell(m, out, "uv_lost", false, F("%s%zu triangles have no place in the picture: %s", of, lost.n, probe_where(m, f, &g, 3, NULL)), "give them UVs with an area: they show one pixel's colour", g, "m2"); faced(f, reach, out, lost_); }
+    if (beyond > 0. && all > 0.) { const ProbeSpots g = probe_grouped(m, &outside, reach); tell(m, out, "uv_outside", false, F("%sthe UVs of %s of the surface lie outside 0..1: %s", of, per_cent(m, beyond / all), probe_where(m, f, &g, 3, NULL)), "move them inside: past the edge the picture begins again, on what was painted for something else", g, "m2"); faced(f, reach, out, outside_); }
+    if (all > 0. && low > .02 * all) { const ProbeSpots g = probe_grouped(m, &coarse, reach); tell(m, out, "texels_uneven", false, F("%s%s of the surface has less than half the usual %.0f pixels a metre: %s", of, per_cent(m, low / all), o->texel[1], probe_where(m, f, &g, 3, NULL)), "larger UV pieces there", g, "m2"); faced(f, reach, out, coarse_); }
     if (o->stretched > .05 || (o->worst > 3.f && o->stretched > .005)) {
         const ProbeSpots g = probe_grouped(m, &pulled, reach);
         const int k = by[0] >= by[1] && by[0] >= by[2] ? 0 : by[1] >= by[2] ? 1 : 2;
         tell(m, out, "uv_stretch", false, F("%sstretched more than 1.35 to 1 on %s of the surface, up to %.2g to 1, mostly along %c: %s", of, per_cent(m, o->stretched), (double)o->worst, "xyz"[k], probe_where(m, f, &g, 3, NULL)), F("cut its UVs so that %c has as many pixels a metre as the rest", "xyz"[k]), g, "m2 x stretch");
+        faced(f, reach, out, pulled_);
     }
 }
 
@@ -328,10 +335,13 @@ static double leaning(double s[5][5], V3 *b) {
 static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds *out) {
     Mem *m = l->m;
     Band *all = &AT(g->bands, 0);
+    const ProbeFile *f = l->f;
+    const float reach = l->s->big * 0.08f;
     ProbeSpots twos = {0};
+    Tri3s twos_ = {0}, bent_ = {0};
     for (size_t i = 0; i < g->bands.n; i++) {
         Band *b = &g->bands.p[i];
-        for (size_t k = 0; k < b->twos.n; k++) { const Tri3 p = tri_at(l->f, AT(l->tris, b->twos.p[k].tri)); PUSH(m, twos, ((ProbeSpot){middle(&p), (float)b->twos.p[k].many, 1, AT(l->f->part, l->tris.p[b->twos.p[k].tri]), NULL})); }
+        for (size_t k = 0; k < b->twos.n; k++) { const Tri3 p = tri_at(l->f, AT(l->tris, b->twos.p[k].tri)); PUSH(m, twos, ((ProbeSpot){middle(&p), (float)b->twos.p[k].many, 1, AT(l->f->part, l->tris.p[b->twos.p[k].tri]), NULL})); FACE(twos_, p); }
         if (!i) continue;
         all->used += b->used; all->twice += b->twice; all->seen += b->seen; all->tilted += b->tilted; all->odd += b->odd; all->flat += b->flat;
         for (int k = 0; k < 4; k++) for (int v = 0; v < 256; v++) all->counts[k][v] += b->counts[k][v];
@@ -345,6 +355,7 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
         if ((double)all->twice > most((double)all->used * 1e-3, 16.)) {
             const ProbeSpots at = probe_grouped(m, &twos, l->s->big * 0.08f);
             tell(m, out, "uv_overlap", false, F("%s%s of the pixels in use lie under two faces: %s", of, per_cent(m, least(o->twice, 1.)), probe_where(m, l->f, &at, 3, NULL)), "fine for copies meant to look alike; else paint on one shows on both: lay each face by itself", at, "pixels");
+            faced(f, reach, out, twos_);
         }
     }
     const ProbeSpots none = {0};
@@ -382,10 +393,12 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
                 const float a = len(cross(sub(p.p[1], p.p[0]), sub(p.p[2], p.p[0]))) / 2.f;
                 area += (double)a;
                 PUSH(m, at, ((ProbeSpot){middle(&p), a, 1, l->f->part.p[l->tris.p[i]], NULL}));
+                FACE(bent_, p);
             }
             const ProbeSpots at_ = probe_grouped(m, &at, l->s->big * 0.08f);
             tell(m, out, "normal_mirrored", false, F("%sits normal picture is wrong on the %s UV pieces (%zu of %zu, %s of the surface): there dents read as bumps. %s", of, bad ? "mirrored" : "unmirrored", many[bad], many[0] + many[1], per_cent(m, o->area > 0. ? area / o->area : 0.), probe_where(m, l->f, &at_, 3, NULL)),
                 "bake with the third axis turned over where a UV piece is mirrored, or turn green over on those pieces", at_, "m2");
+            faced(f, reach, out, bent_);
         } else if (px[0] + px[1] > 0. && wrong[0] + wrong[1] > .3 * (px[0] + px[1]) && (fabs(way[0]) > .05 || fabs(way[1]) > .05)) tell(m, out, "normal_odd", false, F("%sits normal picture is no relief on %s of it: it bends as no height does", of, per_cent(m, (wrong[0] + wrong[1]) / (px[0] + px[1]))), "look at it by itself: pieces baked with other tangents, or two pictures laid over each other", none, NULL);
         o->bends[0] = way[0];
         o->bends[1] = way[1];

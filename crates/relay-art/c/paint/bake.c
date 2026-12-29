@@ -256,10 +256,10 @@ static Tree tree_of(Mem *mem, const Mesh *m, Ids face, unsigned threads) {
     mem_close(&own);
     return t;
 }
-typedef struct { Mem *mem; const Mesh *m; Kin *k; } Planting;
+typedef struct { Mem *mem; const Mesh *m; Kin *k; unsigned threads; } Planting;
 static void plant(void *of, size_t from, size_t to) {
     Planting *w = of;
-    for (size_t i = from; i < to; i++) w->k->trees.p[i] = tree_of(w->mem, w->m, w->k->trees.p[i].face, 1);
+    for (size_t i = from; i < to; i++) w->k->trees.p[i] = tree_of(w->mem, w->m, w->k->trees.p[i].face, w->threads);
 }
 /// Of the parts numbered less than `below`.
 static Kin kin_of(Mem *mem, const Mesh *m, uint32_t below, unsigned threads) {
@@ -285,7 +285,7 @@ static Kin kin_of(Mem *mem, const Mesh *m, uint32_t below, unsigned threads) {
     }
     // A few large ones are made one after another by all threads, many small ones each by one.
     if (k.trees.n < threads) for (size_t i = 0; i < k.trees.n; i++) k.trees.p[i] = tree_of(mem, m, k.trees.p[i].face, threads);
-    else { Planting w = {mem, m, &k}; share(k.trees.n, 1, threads, plant, &w); }
+    else { Planting w = {mem, m, &k, threads}; share(k.trees.n, 1, threads, plant, &w); }
     mem_close(&own);
     return k;
 }
@@ -372,19 +372,23 @@ static V3 high_way(const High *h, uint32_t face, V3 p) {
     return unit(blend(n[0], n[1], n[2], v3(r.w[0], r.w[1], r.w[2])));
 }
 typedef struct { float t; uint32_t face; V3 n; } Found;
+/// What the first two rays of `own_met` meet, FLT_MAX for nothing: asked for some neighbours together before (`soon_of`).
+typedef struct { bool is; Hit out, in; } Soon;
 /// What of the detailed model's own part is over or under a place.
-static bool own_met(const High *h, const Tree *t, const Spot *s, V3 out, V3 from, V3 way, Hit *o) {
+static bool own_met(const High *h, const Tree *t, const Spot *s, V3 out, V3 from, V3 way, const Soon *soon, Hit *o) {
     if (t->folds) return tree_met(t, from, way, h->cage, o);
     // Under a chin or between two fingers it starts within the other, whose far side, or the inside of a mouth in it, may face the ray
     // too: there what lies nearest to the light surface is what it is of.
     const Tree *l = kin_get(&h->light, s);
     Hit a;
     float hair = h->cage * 1e-3f + 1e-6f;
-    if (l && wide_ray(&l->wide, add(s->p, mul(out, hair)), out, h->cage, &a) && dot(AT(l->way, a.tri), out) < 0.f && tree_closest(t, from, way, h->cage, o)) return true;
+    if (soon) a = soon->out;
+    if (l && (soon ? a.t < FLT_MAX : wide_ray(&l->wide, add(s->p, mul(out, hair)), out, h->cage, &a)) && dot(AT(l->way, a.tri), out) < 0.f && tree_closest(t, from, way, h->cage, o)) return true;
     // A ray that starts within something of the same part, as one from a thigh does in the other, leaves that first: what it finds after is
     // what it is of, if there is anything.
     Hit first;
-    if (!wide_ray(&t->wide, from, way, h->cage * 2.f, &first)) return false;
+    if (soon) first = soon->in;
+    if (soon ? !(first.t < FLT_MAX) : !wide_ray(&t->wide, from, way, h->cage * 2.f, &first)) return false;
     a = first;
     float on = first.t;
     for (int i = 0; i < 4; i++) {
@@ -398,17 +402,39 @@ static bool own_met(const High *h, const Tree *t, const Spot *s, V3 out, V3 from
     *o = first;
     return true;
 }
-static bool high_hit(const High *h, const Spot *s, V3 out, Found *o) {
+static bool high_met(const High *h, const Spot *s, V3 out, const Soon *soon, Found *o) {
     V3 from = add(s->p, mul(out, h->cage)), way = mul(out, -1.f);
     Hit a;
     const Tree *t = h->has_more ? &h->more : NULL;
     if (!t || !tree_met(t, from, way, h->cage, &a)) {
         t = kin_get(&h->parts, s);
-        if (!t || !own_met(h, t, s, out, from, way, &a)) return false;
+        if (!t || !own_met(h, t, s, out, from, way, soon && soon->is ? soon : NULL, &a)) return false;
     }
     uint32_t face = AT(t->face, a.tri);
     *o = (Found){a.t, face, high_way(h, face, add(from, mul(way, a.t)))};
     return true;
+}
+static bool high_hit(const High *h, const Spot *s, V3 out, Found *o) { return high_met(h, s, out, NULL, o); }
+/// The first rays of up to FAN neighbours, those of each part together.
+static void soon_of(const High *h, const Spot *s, const V3 *out, size_t n, Soon *soon) {
+    const float hair = h->cage * 1e-3f + 1e-6f;
+    for (size_t i = 0; i < n; i++) soon[i].is = false;
+    for (size_t from = 0, to; from < n; from = to) {
+        for (to = from + 1; to < n && s[to].part == s[from].part && s[to].leaf == s[from].leaf; to++) {}
+        const Tree *t = kin_get(&h->parts, &s[from]), *l = kin_get(&h->light, &s[from]);
+        if (!t || t->folds || to - from < 3) continue;
+        const size_t many = to - from;
+        V3 o[FAN], way[FAN];
+        Hit hit[FAN];
+        if (l) {
+            for (size_t i = 0; i < many; i++) SPOT(o, i) = add(s[from + i].p, mul(out[from + i], hair));
+            wide_near(&l->wide, o, out + from, many, h->cage, BUNCH_WHICH, hit);
+            for (size_t i = 0; i < many; i++) soon[from + i].out = SPOT(hit, i);
+        }
+        for (size_t i = 0; i < many; i++) { SPOT(o, i) = add(s[from + i].p, mul(out[from + i], h->cage)); SPOT(way, i) = mul(out[from + i], -1.f); }
+        wide_near(&t->wide, o, way, many, h->cage * 2.f, BUNCH_WHICH, hit);
+        for (size_t i = 0; i < many; i++) { soon[from + i].in = SPOT(hit, i); soon[from + i].is = true; }
+    }
 }
 Spot bake_moved(const High *h, Spot s, V3 out, const Under *u) {
     if (u->face == NONE) return s;
@@ -426,26 +452,39 @@ static void under_rows(void *of, size_t from, size_t to) {
         const uint32_t *faces = SPAN(w->faces, y * side, side);
         Under *row = SPAN(w->out, y * side, side);
         size_t all = 0, lost = 0;
-        for (size_t x = 0; x < side; x++) {
-            row[x] = (Under){0.f, NONE, {{0.f, 0.f}}};
-            uint32_t face = faces[x];
-            if (face == NONE) continue;
-            float px = (float)x + 0.5f, py = (float)y + 0.5f;
-            V3 way, n = {{0.f, 0.f, 0.f}}, frame[3];
-            Spot s = bake_spot(w->model, face, side, px, py, true, &way);
-            Found hit, h;
-            all++;
-            if (!high_hit(w->high, &s, way, &hit)) { lost++; continue; }
-            for (int k = 0; k < 4; k++) {
-                float ax = px + TRY[k][0], ay = py + TRY[k][1];
-                s = bake_spot(w->model, face, side, ax, ay, true, &way);
-                if (!high_hit(w->high, &s, way, &h)) continue;
-                bake_frame(w->model, face, side, ax, ay, frame);
-                n = add(n, into_frame(frame, h.n));
+        // A few pixels at a time: the middle of each and four places round it, whose rays go together.
+        enum { AT_ONCE = 3, EACH = 5 };
+        for (size_t x = 0; x < side;) {
+            size_t xs[AT_ONCE], many = 0;
+            Spot s[AT_ONCE * EACH];
+            V3 way[AT_ONCE * EACH];
+            Soon soon[AT_ONCE * EACH];
+            for (; x < side && many < AT_ONCE; x++) {
+                row[x] = (Under){0.f, NONE, {{0.f, 0.f}}};
+                if (faces[x] == NONE) continue;
+                for (size_t k = 0; k < EACH; k++) {
+                    const float ax = (float)x + 0.5f + (k ? TRY[k - 1][0] : 0.f), ay = (float)y + 0.5f + (k ? TRY[k - 1][1] : 0.f);
+                    SPOT(s, many * EACH + k) = bake_spot(w->model, faces[x], side, ax, ay, true, &SPOT(way, many * EACH + k));
+                }
+                SPOT(xs, many) = x;
+                many++;
             }
-            // Never quite flat along the surface: such a place has no light of its own.
-            n = unit(v3(n.c[0], n.c[1], mostf(n.c[2], len(n) * 0.05f)));
-            row[x] = (Under){hit.t, hit.face, {{n.c[0], n.c[1]}}};
+            soon_of(w->high, s, way, many * EACH, soon);
+            for (size_t i = 0; i < many; i++) {
+                const size_t at = SPOT(xs, i), first = i * EACH;
+                V3 n = {{0.f, 0.f, 0.f}}, frame[3];
+                Found hit, h;
+                all++;
+                if (!high_met(w->high, &SPOT(s, first), SPOT(way, first), &SPOT(soon, first), &hit)) { lost++; continue; }
+                for (size_t k = 1; k < EACH; k++) {
+                    if (!high_met(w->high, &SPOT(s, first + k), SPOT(way, first + k), &SPOT(soon, first + k), &h)) continue;
+                    bake_frame(w->model, faces[at], side, (float)at + 0.5f + TRY[k - 1][0], (float)y + 0.5f + TRY[k - 1][1], frame);
+                    n = add(n, into_frame(frame, h.n));
+                }
+                // Never quite flat along the surface: such a place has no light of its own.
+                n = unit(v3(n.c[0], n.c[1], mostf(n.c[2], len(n) * 0.05f)));
+                row[at] = (Under){hit.t, hit.face, {{n.c[0], n.c[1]}}};
+            }
         }
         AT(w->all, y) = all;
         AT(w->lost, y) = lost;
@@ -568,11 +607,14 @@ static void rays_look(const Rays *r, const Spot *s, float a, Mem *mem, Ids *near
         float ts[OUT];
         for (int i = 0; i < OUT; i++) ways[i] = WAY(r->outs[i]);
         bool lamed = r->lames.n && s->leaf > 0 && s->leaf != NONE;
-        // All at once where little lies near, else one by one: the same answers.
-        if (lamed || !wide_fan(mem, &r->whole, from, s->n, ways, OUT, r->far_out, 48, near, ts)) for (int i = 0; i < OUT; i++) {
-            Hit h;
-            ts[i] = wide_ray(&r->whole, from, ways[i], r->far_out, &h) ? h.t : FLT_MAX;
-            if (lamed && ts[i] < FLT_MAX) { Lame l = AT(r->lames, h.tri); if (l.part == s->part && l.leaf != 0 && l.leaf != s->leaf) ts[i] = FLT_MAX; }
+        // Against the little that lies near, else down the tree: the same answers.
+        if (lamed || !wide_fan(mem, &r->whole, from, s->n, ways, OUT, r->far_out, 48, near, ts)) {
+            Hit h[FAN];
+            wide_bunch(&r->whole, from, ways, OUT, r->far_out, lamed ? BUNCH_WHICH : BUNCH_FAR, h);
+            for (int i = 0; i < OUT; i++) {
+                ts[i] = h[i].t;
+                if (lamed && ts[i] < FLT_MAX) { Lame l = AT(r->lames, h[i].tri); if (l.part == s->part && l.leaf != 0 && l.leaf != s->leaf) ts[i] = FLT_MAX; }
+            }
         }
         for (size_t i = 0; i < many; i++) {
             if (w[i].is != F_AO && w[i].is != F_CAVITY) continue;
@@ -585,17 +627,24 @@ static void rays_look(const Rays *r, const Spot *s, float a, Mem *mem, Ids *near
             float far = (float)w[i].a;
             int gone = 0;
             from = add(s->p, mul(s->n, far * 0.25f + r->lift));
-            for (int k = 0; k < DOWN; k++) { Hit h; gone += !wide_ray(&r->whole, from, WAY(r->downs[k]), far * 1.6f, &h); }
+            V3 down[DOWN];
+            Hit h[FAN];
+            for (int k = 0; k < DOWN; k++) down[k] = WAY(r->downs[k]);
+            wide_bunch(&r->whole, from, down, DOWN, far * 1.6f, BUNCH_ANY, h);
+            for (int k = 0; k < DOWN; k++) gone += !(h[k].t < FLT_MAX);
             got[i] += (float)gone / (float)DOWN;
         }
     }
     const Tree *tree = r->has_parts ? kin_get(&r->parts, s) : NULL;
     if (tree) {
-        V3 from = sub(s->p, mul(s->n, r->lift));
-        for (int i = 0; i < IN; i++) {
-            if (!(i < 8 ? r->edges : i < 14 ? r->edges || r->thins : r->thins)) continue;
-            Hit h;
-            if (!wide_ray(&tree->wide, from, WAY(r->ins[i]), r->far_in, &h)) continue;
+        V3 from = sub(s->p, mul(s->n, r->lift)), ways[IN];
+        Hit in[IN + FAN];
+        const int first = r->edges ? 0 : 8, last = r->thins ? IN : r->edges ? 14 : 8;
+        for (int i = first; i < last; i++) ways[i] = WAY(r->ins[i]);
+        for (int i = first; i < last; i += FAN) wide_bunch(&tree->wide, from, &SPOT(ways, i), (size_t)(last - i < FAN ? last - i : FAN), r->far_in, BUNCH_WHICH, &SPOT(in, i));
+        for (int i = first; i < last; i++) {
+            const Hit h = SPOT(in, i);
+            if (!(h.t < FLT_MAX)) continue;
             // The far side of a thin sheet is no edge; what turns away from here is.
             float turned_ = withinf((dot(AT(tree->way, h.tri), s->n) + 0.985f) / 0.12f, 0.f, 1.f);
             for (size_t k = 0; k < many; k++) {

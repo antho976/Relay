@@ -259,6 +259,7 @@ static void *watch(void *of) {
         if (none && ((quiet >= 3 && at != given) || (quiet >= 100 && at != late))) {
 #ifdef __GLIBC__
             malloc_trim(0);
+            mem_rest();
 #endif
             given = at;
             if (quiet >= 100) late = at;

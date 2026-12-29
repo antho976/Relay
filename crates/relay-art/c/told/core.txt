@@ -1,4 +1,21 @@
-relay-art recipes: Starlark (Python syntax, no imports/files/clock). Metres, +Z up. kit.py's API.
+relay-art: from a recipe, or a mesh you have, to a game asset: form, UVs, painted pictures, LODs, collision, checks, .glb.
+What do you make? The topics for it, art_spec("<topic>"), with their tokens; each before that kind of work:
+  Like a photograph or a picture: photo 800 (before there is a model: the cameras, and places in metres, from points you name), review 1700 (the model
+    laid over the photo, what is off in mm and where)
+  Form by hand (statue, beast, relief, root, anything soft): clay 1200 (limbs, joins and strokes, placed by pixels of a view or photo)
+  Chipped, worn, cracked, seen close: sculpt 800
+  A mesh there is already (your own program's, AI-made, scanned, bought): adopt 700 (mended, thinned, laid out, its fine form baked, painted, checked)
+  A prop of parts: solids 700 (cuts, bevels, bends), modelling 1200 (rope, chain, sweeps, bolts, gears, text), forge 2200 (blades, hinges, rivets, welds), weapons 1300, guns 900, robots 900, vehicles 700, rooms 1000 (furniture too)
+  A person, a creature, clothes: figures 4000, cloth 2100, sewing 900, hair 800, armour 2600 (ornament on anything too)
+  Moving: clips 2200, acting 1800 (grips, fights, faces, walks), moving 1100 (slopes, stairs, water), physics 1100 (falls, breaking, ragdolls)
+  Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, places 1000 (forests), covers 800 (moss, snow, grass), water 700, sky 400
+  Surface: textures 2900, materials 900
+  Pictures of it: render 2000, atmosphere 1000, effects 1300, show 500
+  Rules and cost: checks 600, layout 200, perf 200
+  Never written a recipe: start 800 (a person and a prop, whole)
+What a call takes is mixed freely: a mesh of your own beside solids, clay cut by solids, any of it painted by textures.
+
+Recipes are Starlark (Python syntax, no imports/files/clock). Metres, +Z up, the front looks to -Y. Hard parts, right here:
 
 a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
 a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")
@@ -13,6 +30,8 @@ a.hull(size, at, rot)                     # a collision box, for done("boxes")
 a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
   # with a texture() what forge makes comes out light, its fine shape in the pictures; full=True keeps every triangle
   # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
+Your own sculpt, by any program, millions of triangles: np.savez("raw.npz", v=V, f=F, c=RGB) (metres, Z up; c by point, optional) or a .glb, then
+  a.add(solid.file("raw.npz"), "Bronze"); a.done(tris=56000): mended, thinned, unwrapped, its fine form and colours baked; texture() paints it
 Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
 Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
 
@@ -29,6 +48,7 @@ art_query(recipe, q)         numbers instead of pictures, q one of:
   {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} {"layout": true} {"physics": asset}
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(path, asset?, overlay="lit"|"clay"|"color"|"normal"|"rough"|"metal"|"ao"|"uv"|"stretch"|"texels"|"faces"|"parts"|"all" or a list,
+  "faults": what art_check found, numbered and coloured where it is, the worst close up; more=["hole"]: one check's alone;
   from="front"|"below"|"3/4"|[turn, tilt]|"photo:<name>", near=[x,y,z]|"part", light="studio"|"day"|"grazing", away=metres)   any file; what is
   amiss in words too. art_view(recipe, asset) alone: a sheet of four; overlay="materials"|"wear"|"dirt"|"textured" there
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
@@ -40,5 +60,3 @@ art_match(path, reference), art_review(path), art_brief, art_snap: is it like th
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
-Never written one? art_spec("start") first: a person and a prop, whole. Topics, each read before that kind of work, with its
-tokens: start (a first person or prop, whole) 800, photo (a thing made after photographs: read it first) 800, solids (cuts, bevels, bends, files, fewer triangles, broken pieces) 700, modelling (rope, chain, sweeps, copies, bolts, gears, text) 1200, adopt (a model from outside: AI-made, scanned, bought; or a photo through a generator) 700, sculpt (any prop seen close: worn, chipped, cracked) 800, clay (statues, beasts, roots, whatever is modelled by hand; carving a raw .glb) 1200, generators (rocks, land, trees, walls, roofs, barrels) 1700, buildings (portals, tracery, temples, ruins) 800, figures (people, beasts, anything with bones) 4000, cloth (clothes, blankets, curtains, pillows) 2100, sewing (pleats, ruffles, puffed sleeves, trims) 900, hair (hair, beards, brows, fur) 800, armour (plates that fit a body, ornament on anything) 2600, forge (swords, hinges, handles, rivets, welds) 2200, weapons (axes, bows, staffs, shields) 1300, guns (pistols to rifles, that move) 900, robots (drone, spider, humanoid, mech) 900, vehicles (cars, boats, ships) 700, rooms (furniture, whole rooms) 1000, textures (painted maps) 2900, materials (glass, silk, skin, glow) 900, clips (animation and looking at it) 2200, acting (grips, fights, idles, faces, walk sets) 1800, moving (slopes, stairs, climbing, water, air) 1100, physics (heaps, falls, breaking, chains, ragdolls) 1100, render (finished pictures) 2000, atmosphere (haze, smoke, fire) 1000, effects (orbs, beams, lightning, trails) 1300, sky (weather, clouds, sun) 400, places (forests, fields: copies without number) 1000, covers (moss, snow, grass on what is there) 800, water (streams, falls, pools, the sea) 700, review (is it like the picture or photos, is it done) 1700, show (in front of the person) 500, checks (art.toml, accepting a finding) 600, layout (a level's things) 200, perf (what costs time) 200.

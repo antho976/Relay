@@ -74,7 +74,7 @@ size_t kept_down(Service *s, size_t bytes, bool all) {
     pthread_mutex_lock(&s->kept_lock);
     if (!all || s->held >= bytes) while (gone < bytes && s->oldest) { gone += s->oldest->b.n; let_go(s, s->oldest); }
     pthread_mutex_unlock(&s->kept_lock);
-    if (gone) malloc_trim(0);
+    if (gone) { mem_rest(); malloc_trim(0); }
     return gone;
 }
 void kept_put(Service *s, const uint8_t key[32], const Bytes *b) {

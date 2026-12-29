@@ -799,7 +799,7 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
     double many = 0.;
     if (good) {
         if (s->strands && a.lash) many = (double)s->strands;
-        else if (s->strands) many = (double)s->strands * least(a.area / a.full, 1.3) * (s->comb.is == COMB_BROW ? (0.42 + 0.68 * (double)a.head.brows) * (double)a.head.full : 1.);
+        else if (s->strands) many = (double)s->strands * least(a.area / a.full, 1.3) * (s->comb.is == COMB_BROW ? (0.30 + 0.46 * (double)a.head.brows) * (double)a.head.full : 1.);
         else many = a.area * 1e4 * 95. / ((double)s->wide / 40.);
         if (many > (double)GROOM_MOST) {
             *why = rig_words(m, "%.0f strands is more than a figure is given (%d): thick=%.2f, or on= a smaller part of it", many, GROOM_MOST, (double)GROOM_MOST / many * 0.95);

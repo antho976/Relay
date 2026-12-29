@@ -87,12 +87,15 @@ void built_key(Mem *m, const RAssetRecipe *a, const MakeReads *read, uint8_t out
 }
 
 void built_whole(Mem *m, Built *b, unsigned threads) {
-    Mem own;
-    mem_open(&own);
-    Mesh w = mesh_weld(&own, &b->mesh, 1e-6f, threads);
-    b->report = mesh_report(&w, threads);
-    mem_close(&own);
-    b->looks = built_looks(m, &b->mesh);
+    if (!b->told) {
+        Mem own;
+        mem_open(&own);
+        Mesh w = mesh_weld(&own, &b->mesh, 1e-6f, threads);
+        b->report = mesh_report(&w, threads);
+        mem_close(&own);
+        b->looks = built_looks(m, &b->mesh);
+        b->told = true;
+    }
     b->worn = (Words){0};
     if (b->painted) for (size_t i = 0; i < 1 + b->maps.others.n; i++) PUSH(m, b->worn, i ? b->maps.others.p[i - 1].material : b->maps.material);
 }
@@ -122,6 +125,7 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
         Bytes held = {0};
         b->stuffs = stuff_worn(m, a->name, a->texture, &a->stuffs);
         make_cloths_said(needs, m, a, &b->cloth);
+        make_own_said(needs, m, a, &b->came);
         for (size_t i = 0; i < b->pieces.n; i++) if (i < middles.n) b->pieces.p[i].at = middles.p[i];
         built_write(&c.out, &held, b);
         Built *whole_one = NEW(m, Built, {0});

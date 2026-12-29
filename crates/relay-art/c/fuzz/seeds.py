@@ -149,6 +149,25 @@ elif of in ("glb", "model"):
         dict_of(["solid", "facet", "vertex", "nan", "inf", "endsolid", "1e99", "POSITION", "indices", "\"count\":", "\"byteStride\":", "4294967295", "18446744073709551615"])
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+elif of == "npz":
+    def npy(kind, shape, values, turned=False):
+        h = f"{{'descr': '{kind}', 'fortran_order': {turned}, 'shape': {shape}, }}"
+        h += " " * (-(len(h) + 11) % 64) + "\n"
+        fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q", "<u4": "I", "|u1": "B", "<u2": "H"}[kind]
+        return b"\x93NUMPY\1\0" + struct.pack("<H", len(h)) + h.encode() + struct.pack(f"<{len(values)}{fmt}", *values)
+    import zipfile
+    def npz(how, **arrays):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", how) as z:
+            for k, a in arrays.items():
+                with z.open(zipfile.ZipInfo(k + ".npy"), "w", force_zip64=True) as f: f.write(a)
+        return b.getvalue()
+    v, f = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
+    for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<i8", (4, 3), f)))
+        put(npz(how, verts=npy("<f8", (4, 3), v, True), faces=npy("<u4", (3, 4), f), colors=npy("|u1", (4, 3), [200] * 12)))
+        put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<u2", (4, 3), f), c=npy("<f4", (4, 4), [.5] * 16), other=npy("<i4", (3,), [1, 2, 3])))
+    dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "'<f8'", "'<i8'", "4294967295", "v.npy", "f.npy", "c.npy"])
 elif of == "probe":
     for b in glbs():
         put(b)
@@ -222,9 +241,11 @@ elif of == "kept":
     put(b"\0" + struct.pack("<Q", 2) + lst(b"SM_A.glb\0") + lst(b"glTFabc") + lst(b"B.png\0") + lst(b""))
     put(b"\1" + struct.pack("<6Q4fQ", 2, 2, 2, 1, 1, 1, 0, 0, 0, .1, 0) + lst(bytes(32), 4) + lst(bytes(32), 4) + lst(bytes(4), 4))
     put(b"\2" + struct.pack("<4Qf", 8, 4, 0, 0, 1) + struct.pack("<Q", 1) + lst(b"ab") + struct.pack("<Q", 1) + lst(b"cd") + lst(b"") + lst(b"x") + lst(png(0, 8, 0, 8, 8)) + struct.pack("<Q", 1) + bytes(10) + lst(bytes(32), 32) + b"\0\xff" + struct.pack("<Q", 1) + lst(b"PNG") + struct.pack("<Q", 1) + lst(b"note\0"))
-elif of in ("whole", "hair", "baked"):
+elif of in ("whole", "hair", "baked", "once", "strips", "fallen", "land"):
     put(b"\0")        # the target writes itself the ones that are well
     put(b"\1")
+    if of == "once":
+        put(b"\2")
 elif of == "service":
     asks = re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode()) + re.findall(r'"(\{\\"op.*?\})"\}', read(os.path.join(top, "c/fuzz/fuzz_left.c")).decode())
     for a in asks:

@@ -66,11 +66,31 @@ static void cloth_io(Io *o, ClothTold *s) {
         if (!o->to && o->ok) PUSH(o->m, s->wrong, one);
     }
 }
+/// How its mesh is and what is to be seen of it, once somebody has looked: that takes longer than all else on the way back.
+static void told_io(Io *o, Built *b) {
+    flag_io(o, &b->told);
+    if (!b->told || !o->ok) return;
+    Report *r = &b->report;
+    size_t *n[] = {&r->points, &r->faces, &r->tris, &r->edges, &r->open, &r->crowded, &r->flipped, &r->flat, &r->shells, &r->inside_out};
+    for (size_t i = 0; i < sizeof n / sizeof *n; i++) size_io(o, SPOT(n, i));
+    ONE_IO(o, r->genus); ONE_IO(o, r->volume); ONE_IO(o, r->area); ONE_IO(o, r->lo); ONE_IO(o, r->hi); ONE_IO(o, r->leak);
+    flag_io(o, &r->closed); flag_io(o, &r->leaks);
+    const size_t many = many_io(o, b->looks.n), faces = faces_of(&b->mesh);
+    if (!o->to) b->looks = (BuiltLooks){0};
+    for (size_t i = 0; i < many && o->ok; i++) {
+        BuiltLook one = {0};
+        if (o->to) one = AT(b->looks, i);
+        word_io(o, &one.check); word_io(o, &one.message); word_io(o, &one.fix); size_io(o, &one.face);
+        if (!one.check || !one.message || !one.fix || (one.face != SIZE_MAX && one.face >= faces)) o->ok = false;
+        if (!o->to && o->ok) PUSH(o->m, b->looks, one);
+    }
+}
 static void built_io(Io *o, Built *b, bool deeper) {
     word_io(o, &b->name);
     if (!b->name) { o->ok = false; return; }
     bytes_io(o, b->key, sizeof b->key);
     mesh_io(o, &b->mesh);
+    told_io(o, b);
     words_io(o, &b->mats);
     size_t n = many_io(o, b->collision.n);
     if (!o->to) b->collision = (Meshes){0};
@@ -78,6 +98,7 @@ static void built_io(Io *o, Built *b, bool deeper) {
     flag_io(o, &b->painted);
     if (b->painted && o->ok) maps_io(o, &b->maps, true);
     words_io(o, &b->notes);
+    words_io(o, &b->came);
     LIST_IO(o, b->glb);
     n = many_io(o, b->far.n);
     if (!o->to) b->far = (BuiltFars){0};

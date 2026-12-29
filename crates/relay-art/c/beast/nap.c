@@ -2,6 +2,7 @@
 // baked: small hairs, each lying the way and as long as the coat has it, one over the next like slates, and at a place of the picture the one
 // on top. They run over a texture's seams.
 #include "beast/work.h"
+#include "tex/eight.h"
 
 /// So many hairs at most, whatever beast in whatever picture: on a larger one each is wider.
 #define HAIRS 420000.f
@@ -78,6 +79,9 @@ static void pass_some(void *data, size_t a, size_t to) {
     }
 }
 
+/// How long a hair is, by itself: as `nap_on` has it, to the last bit.
+static inline float square_of(V3 to) { float long_ = len(to); return long_ * long_; }
+
 /// `like` says which way hair lies at a place and how long it is, `px` how wide a pixel of the picture is on each triangle, `fine` how wide the
 /// thinnest hair may be, in metres.
 Nap nap_over(Mem *m, V3s at, Tris tris, NapAsk like, Floats px, float fine, uint32_t seed, unsigned threads) {
@@ -123,31 +127,80 @@ Nap nap_over(Mem *m, V3s at, Tris tris, NapAsk like, Floats px, float fine, uint
     copy(next.p, s.from.p, p.buckets * sizeof *next.p);
     SIZED(m, s.of, AT(s.from, p.buckets));
     for (size_t i = 0; i < n; i++) { const Passes *o = &AT(p.all, i); for (uint32_t k = 0; k < o->n; k++) AT(s.of, AT(next, o->b[k])++) = (uint32_t)i; }
+    SIZED(m, s.eights, (s.of.n + 7) / 8);
+    FILL(s.eights, (NapEight){0});
+    for (size_t i = 0; i < s.of.n; i++) {
+        const NapHair *h = &AT(s.hairs, AT(s.of, i));
+        NapEight *e = &AT(s.eights, i / 8);
+        for (int k = 0; k < 3; k++) { e->at[k][i % 8] = h->at.c[k]; e->to[k][i % 8] = h->to.c[k]; e->side[k][i % 8] = h->side.c[k]; }
+        e->far[i % 8] = square_of(h->to);
+        e->reach[i % 8] = 1.0001f * (h->wide + fabsf(h->bow)) + 1e-7f;
+    }
     mem_close(&own);
     return s;
 }
 
 static float cleared(float x, float all, float clear) { return all + (x - all) * clear; }
+/// Whether hair `h` grows over a place this side of the skin; `a`: how far along it that is.
+static inline bool over_it(const NapHair *h, V3 p, V3 n, V3 *d, float *a) {
+    *d = sub(p, h->at);
+    float long_ = len(h->to);
+    *a = dot(*d, h->to) / (long_ * long_);
+    return *a >= 0.f && *a < 1.f && !(dot(n, h->n) < 0.25f || fabsf(dot(*d, h->n)) > 0.45f * long_);
+}
+typedef struct { Row4 best; float clear; bool coat; } Top;
+static inline void top_with(const Nap *s, size_t i, V3 p, V3 n, Top *o) {
+    const NapHair *h = &AT(s->hairs, AT(s->of, i));
+    V3 d;
+    float a;
+    if (!over_it(h, p, n, &d, &a)) return;
+    o->coat = true;
+    float most = 0.18f + 0.44f * a + 0.38f * h->own;
+    if (most <= o->best.c[0]) return;
+    float w = h->wide * (0.55f + 0.45f * leastf(a * 4.f, 1.f)) * (1.f - a * a * a), k = (dot(d, h->side) - h->bow * a * a) / mostf(w, 1e-7f);
+    if (fabsf(k) >= 1.f) return;
+    // Its end lies over the roots of the next; which of two beside each other is on top is luck.
+    float high = most - 0.16f * k * k;
+    if (high > o->best.c[0]) o->best = (Row4){{high, a, h->own, k}}, o->clear = h->clear;
+}
+/// Which hairs of one eight may lie at a place, a bit each: those it is beside, no farther to a side than they are wide and bent.
+static inline __attribute__((always_inline)) void may_body(const NapEight *e, const V3 *p, unsigned *out) {
+    F8 along = ALL8(0.f), side = ALL8(0.f), far, reach;
+    for (int k = 0; k < 3; k++) {
+        F8 at, to, by, d;
+        load8(e->at[k], &at); load8(e->to[k], &to); load8(e->side[k], &by);
+        d = ALL8(p->c[k]) - at;
+        if (k) { along += d * to; side += d * by; } else { along = d * to; side = d * by; }
+    }
+    load8(e->far, &far); load8(e->reach, &reach);
+    I8 is = (along >= ALL8(0.f)) & (along < far) & (ABS8(side) <= reach);
+    unsigned bits = 0;
+#if defined(__AVX__)
+    bits = (unsigned)__builtin_ia32_movmskps256((F8)is);
+#else
+    for (unsigned l = 0; l < LANES; l++) bits |= (unsigned)(is[l] & 1) << l;
+#endif
+    *out = bits;
+}
+static inline __attribute__((always_inline)) void nap_top_body(const Nap *s, size_t from, size_t to, const V3 *p, const V3 *n, Top *o) {
+    for (size_t b = from / 8; b * 8 < to; b++) {
+        unsigned bits;
+        may_body(&AT(s->eights, b), p, &bits);
+        if (b * 8 < from) bits &= 255u << (from - b * 8);
+        if (b * 8 + 8 > to) bits &= 255u >> (b * 8 + 8 - to);
+        for (; bits; bits &= bits - 1) top_with(s, b * 8 + (unsigned)__builtin_ctz(bits), *p, *n, o);
+    }
+}
+TWICE(nap_top, (const Nap *s, size_t from, size_t to, const V3 *p, const V3 *n, Top *o), (s, from, to, p, n, o))
 /// The hair on top at a place: how high it lies there (0 none, 1 the top of all), how far along it that is, its own number, and where across it,
 /// -1 to 1.
 Row4 nap_on(const Nap *s, V3 p, V3 n) {
-    size_t b = bucket_of(boxed(p, s->cell), s->from.n - 1);
+    size_t b = bucket_of(boxed(p, s->cell), s->from.n - 1), from = AT(s->from, b), to = AT(s->from, b + 1);
     // Between the hairs of a coat their roots show softly; where none grows on this side there is nothing.
-    Row4 best = {{0.f, 0.f, 0.5f, 0.f}};
-    float clear = 0.6f;
-    bool coat = false;
-    for (size_t i = AT(s->from, b); i < AT(s->from, b + 1); i++) {
-        const NapHair *h = &AT(s->hairs, AT(s->of, i));
-        V3 d = sub(p, h->at);
-        float long_ = len(h->to), a = dot(d, h->to) / (long_ * long_);
-        if (!(a >= 0.f && a < 1.f) || dot(n, h->n) < 0.25f || fabsf(dot(d, h->n)) > 0.45f * long_) continue;
-        coat = true;
-        float w = h->wide * (0.55f + 0.45f * leastf(a * 4.f, 1.f)) * (1.f - a * a * a), k = (dot(d, h->side) - h->bow * a * a) / mostf(w, 1e-7f);
-        if (fabsf(k) >= 1.f) continue;
-        // Its end lies over the roots of the next; which of two beside each other is on top is luck.
-        float high = 0.18f + 0.44f * a + 0.38f * h->own - 0.16f * k * k;
-        if (high > best.c[0]) best = (Row4){{high, a, h->own, k}}, clear = h->clear;
-    }
-    if (!coat) return best;
-    return (Row4){{cleared(best.c[0], 0.72f, clear), cleared(best.c[1], 0.7f, clear), cleared(best.c[2], 0.5f, clear), best.c[3]}};
+    Top o = {{{0.f, 0.f, 0.5f, 0.f}}, 0.6f, false};
+    nap_top(s, from, to, &p, &n, &o);
+    // None lies on it: does one grow beside it, however far to its side?
+    for (size_t i = from; i < to && !o.coat; i++) { V3 d; float a; o.coat = over_it(&AT(s->hairs, AT(s->of, i)), p, n, &d, &a); }
+    if (!o.coat) return o.best;
+    return (Row4){{cleared(o.best.c[0], 0.72f, o.clear), cleared(o.best.c[1], 0.7f, o.clear), cleared(o.best.c[2], 0.5f, o.clear), o.best.c[3]}};
 }

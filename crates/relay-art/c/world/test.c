@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
 #include "world/tree.h"
 #include "world/world.h"
 
@@ -57,6 +58,22 @@ static void kinds(void) {
     }
     wild_forget(&kept);
     printf("%d kinds from two distances, %zu made: %016llx\n", MANY, made, (unsigned long long)h);
+}
+/// A land another call raised lies on the disk: what is read back grows the same.
+static void laid(void) {
+    char dir[] = "/tmp/art-land-XXXXXX", in[64];
+    if (!mkdtemp(dir)) give_up("no folder to be had");
+    Shelf shelf = {.dir = dir, .cap = 1 << 30};
+    WorldKept had[2];
+    uint64_t freed = 0;
+    int many = 0;
+    for (int k = 0; k < 2; k++) { wild_keep(&had[k]); had[k].shelf = &shelf; }
+    for (int i = 0; i < MANY; i++) if (strstr(SAID[i], "Land")) { if (grown(SAID[i], 1, 2, &had[0], false, NULL) != grown(SAID[i], 1, 2, &had[1], false, NULL)) { printf("%s\n", SAID[i]); give_up("a land from the disk is another"); } many++; }
+    for (int k = 0; k < 2; k++) wild_forget(&had[k]);
+    shelf_trim(dir, 0, &freed);
+    snprintf(in, sizeof in, "%s/land", dir);
+    if (rmdir(in) || rmdir(dir) || !freed) give_up("no land was kept");
+    printf("%d on the disk; ", many);
 }
 /// Digits changed for others, a sign put before a number, words cut: what is read of it is odd, but not so large that it takes for ever.
 static void spoil(char *t, uint32_t *s) {
@@ -116,6 +133,6 @@ static void bare(void) {
 }
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "kinds"; int n = argc > 2 ? atoi(argv[2]) : 100;
-    if (!strcmp(what, "kinds")) { rooted(); bare(); kinds(); } else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
+    if (!strcmp(what, "kinds")) { rooted(); bare(); laid(); kinds(); } else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
     return 0;
 }

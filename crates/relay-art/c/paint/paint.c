@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include "base/eight.h"
 #include "base/sort.h"
 #include "file/png.h"
 #include "paint/again.h"
@@ -153,55 +154,72 @@ Frames paint_frames(Mem *m, const Mesh *mesh) {
 }
 
 // ---- pictures of numbers
-typedef struct { const float *src, *w; float *rows, *a, *b; size_t side, r; bool wrap; } Blur;
-static void blur_rows(void *of, size_t from, size_t to) {
-    Blur *b = of;
-    size_t n = b->side;
-    int64_t side = (int64_t)n, r = (int64_t)b->r;
-    for (size_t y = from; y < to; y++) {
-        const float *s = b->src + y * n, *w = b->w + y * n;
-        float *o = b->rows + y * n * 2;
-        double sum = 0., all = 0., by = (double)(2 * r + 1);
-#define SPOT_(i) ({ int64_t p_ = (i); if (b->wrap) { p_ %= side; if (p_ < 0) p_ += side; } p_; })
-        for (int64_t i = -r; i <= r; i++) { int64_t p = SPOT_(i); if (p >= 0 && p < side) { sum += (double)(s[p] * w[p]); all += (double)w[p]; } }
-        for (int64_t x = 0; x < side; x++) {
-            o[x * 2] = all > 1e-6 ? (float)(sum / all) : 0.f;
-            o[x * 2 + 1] = (float)(all / by);
-            int64_t p = SPOT_(x + r + 1), q = SPOT_(x - r);
-            if (p >= 0 && p < side) { sum += (double)(s[p] * w[p]); all += (double)w[p]; }
-            if (q >= 0 && q < side) { sum -= (double)(s[q] * w[q]); all -= (double)w[q]; }
-        }
+typedef struct { const float *src, *w; float *a, *b; size_t side, r; bool wrap; } Blur;
+enum { STRIP = 64, ROWS = 16 };
+/// Up to STRIP lines side by side, each blurred down: `n` places of each, `row` numbers from one to the next. `a` is the mean, `b` how much there was.
+HOT void paint_blur_body(const float *src, const float *w, float *a, float *b, size_t n, size_t row, size_t wide_, size_t r0, bool wrap) {
+    double sum[STRIP] = {0.}, all[STRIP] = {0.};
+    const int64_t side = (int64_t)n, r = (int64_t)r0;
+    const double by = (double)(2 * r + 1);
+#define SPOT_(i) ({ int64_t p_ = (i); if (wrap) { p_ %= side; if (p_ < 0) p_ += side; } p_; })
+#define ALONG(p, sign) if (p >= 0 && p < side) { const float *s_ = src + (size_t)p * row, *w_ = w + (size_t)p * row; for (size_t x = 0; x < wide_; x++) { sum[x] = sum[x] sign (double)(s_[x] * w_[x]); all[x] = all[x] sign (double)w_[x]; } }
+    for (int64_t i = -r; i <= r; i++) { const int64_t p = SPOT_(i); ALONG(p, +) }
+    for (int64_t y = 0; y < side; y++) {
+        float *a_ = a + (size_t)y * row, *b_ = b + (size_t)y * row;
+        for (size_t x = 0; x < wide_; x++) { a_[x] = all[x] > 1e-6 ? (float)(sum[x] / all[x]) : 0.f; b_[x] = (float)(all[x] / by); }
+        const int64_t p = SPOT_(y + r + 1), q = SPOT_(y - r);
+        ALONG(p, +)
+        ALONG(q, -)
+    }
+#undef ALONG
 #undef SPOT_
-    }
 }
-/// Rows laid down as columns, sixteen of these at a time.
-static void blur_turn(void *of, size_t from, size_t to) {
-    Blur *b = of;
-    size_t n = b->side;
-    for (size_t k = from; k < to; k += 16) for (size_t y = 0; y < n; y++) for (size_t x = k; x < k + 16 && x < to; x++) {
-        b->a[x * n + y] = b->rows[(y * n + x) * 2];
-        b->b[x * n + y] = b->rows[(y * n + x) * 2 + 1];
+TWICE(paint_blur, (const float *src, const float *w, float *a, float *b, size_t n, size_t row, size_t wide_, size_t r0, bool wrap), (src, w, a, b, n, row, wide_, r0, wrap))
+/// Down the picture, a strip at a time.
+static void blur_down(void *of, size_t from, size_t to) {
+    const Blur *b = of;
+    for (size_t k = from; k < to; k++) { const size_t x = k * STRIP; paint_blur(b->src + x, b->w + x, b->a + x, b->b + x, b->side, b->side, b->side - x < STRIP ? b->side - x : STRIP, b->r, b->wrap); }
+}
+/// `many` lines of `n` numbers laid down as columns ROWS apart, or up again.
+static void turn_in(const float *from, size_t n, size_t many, float *to) { for (size_t x0 = 0; x0 < n; x0 += 16) for (size_t y = 0; y < many; y++) for (size_t x = x0; x < x0 + 16 && x < n; x++) to[x * ROWS + y] = from[y * n + x]; }
+static void turn_out(const float *from, size_t n, size_t many, float *to) { for (size_t x0 = 0; x0 < n; x0 += 16) for (size_t y = 0; y < many; y++) for (size_t x = x0; x < x0 + 16 && x < n; x++) to[y * n + x] = from[x * ROWS + y]; }
+/// Along its rows, some of them at a time, which stand as columns while they are blurred.
+static void blur_along(void *of, size_t from, size_t to) {
+    const Blur *b = of;
+    const size_t n = b->side;
+    Mem own;
+    mem_open(&own);
+    Floats room = {0};
+    SIZED(&own, room, n * ROWS * 4);
+    float *s = room.p, *w = s + n * ROWS, *a = w + n * ROWS, *o = a + n * ROWS;
+    for (size_t k = from; k < to; k++) {
+        const size_t y = k * ROWS, many = n - y < ROWS ? n - y : ROWS;
+        turn_in(b->src + y * n, n, many, s);
+        turn_in(b->w + y * n, n, many, w);
+        paint_blur(s, w, a, o, n, ROWS, many, b->r, b->wrap);
+        turn_out(a, n, many, b->a + y * n);
+        turn_out(o, n, many, b->b + y * n);
     }
+    mem_close(&own);
 }
 typedef struct { const uint32_t *faces; float *to; const float *h; } Filling;
 static void weigh(void *of, size_t from, size_t to) { Filling *w = of; for (size_t i = from; i < to; i++) w->to[i] = w->faces[i] != NONE ? 1.f : 0.f; }
-/// The mean of a picture over squares `r` pixels either way, of the places that have one, twice over: rows, laid down as columns, twice, which
-/// is rows and columns, the right way up again. In `out`, which is then of `mem`.
+/// The mean of a picture over squares `r` pixels either way, of the places that have one, twice over: along its rows, then
+/// down its columns.
 static Floats blurred(Mem *mem, Floats h, const PaintAsk *ask, float wide_, float px, unsigned threads) {
     size_t side = ask->side, all = side * side, r = place((double)(wide_ / px / 2.f)), most_ = side / 4 > 1 ? side / 4 : 1;
     r = r < 1 ? 1 : r > most_ ? most_ : r;
     Mem own;
     mem_open(&own);
-    Floats rows = {0}, w = {0}, a = {0}, b = {0}, c = {0};
-    SIZED(&own, rows, all * 2); SIZED(&own, w, all); SIZED(&own, b, all); SIZED(&own, c, all); SIZED(mem, a, all);
+    Floats w = {0}, a = {0}, b = {0}, c = {0};
+    SIZED(&own, w, all); SIZED(&own, b, all); SIZED(&own, c, all); SIZED(mem, a, all);
     share(all, 1 << 16, threads, weigh, &(Filling){ask->faces.p, w.p, NULL});
-    Blur q = {.rows = rows.p, .side = side, .r = r, .wrap = ask->tiled};
+    Blur q = {.side = side, .r = r, .wrap = ask->tiled};
     const float *src = h.p, *by = w.p;
     float *to[2] = {b.p, a.p}, *has[2] = {c.p, w.p};
     for (int pass = 0; pass < 4; pass++) {
         q.src = src; q.w = by; q.a = to[pass % 2]; q.b = has[pass % 2];
-        share(side, 8, threads, blur_rows, &q);
-        share(side, 16, threads, blur_turn, &q);
+        if (pass % 2) share((side + STRIP - 1) / STRIP, 1, threads, blur_down, &q); else share((side + ROWS - 1) / ROWS, 1, threads, blur_along, &q);
         src = q.a; by = q.b;
     }
     mem_close(&own);

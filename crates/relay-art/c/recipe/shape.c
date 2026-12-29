@@ -164,7 +164,8 @@ bool recipe_is_fine(const RShape *s) {
     return o->is != SOLID_FEWER && under(o) && recipe_is_fine(under(o));
 }
 RU32Opt recipe_usual(const RShape *s) {
-    if (recipe_adopt(s)) return (RU32Opt){true, 20000};
+    const RAdopt *a = recipe_adopt(s);
+    if (a) return a->own ? (RU32Opt){0} : (RU32Opt){true, 20000};
     const RGrown *g = recipe_grown(s);
     if (!g) return (RU32Opt){0};
     if (g->what.is == GROWN_KIND_MASSIF) return (RU32Opt){true, 160000};
@@ -182,6 +183,29 @@ bool recipe_fine(const RShape *s, RU32Opt *tris) {
     if (!o) return false;
     if (o->is == SOLID_FEWER && o->fewer.tris > 0) { bool is = recipe_fine(&o->fewer.of, tris); *tris = (RU32Opt){true, o->fewer.tris}; return is; }
     return o->is == SOLID_MOVED && recipe_fine(&o->moved.of, tris);
+}
+RShape recipe_refiled(Mem *m, const RShape *s, bool top, bool sculpted, RecipeRefile by, void *of) {
+    const RSolid *o = solid(s);
+    if (!o) return *s;
+    if (o->is == SOLID_FILE) return by(of, &o->file, s);
+    if (!under(o) || (o->is == SOLID_FEWER && (!top || !o->fewer.tris || o->fewer.error > 0.)) || (o->is == SOLID_SCULPT && !sculpted)) return *s;
+    top &= o->is == SOLID_MOVED;
+    size_t cap = 0;
+    RSolid *n = mem_grow(m, NULL, &cap, 1, sizeof *n);
+    *n = *o;
+    if (o->is == SOLID_SCULPT) { cap = 0; n->sculpt = mem_grow(m, NULL, &cap, 1, sizeof *n->sculpt); *n->sculpt = *o->sculpt; }
+    if (o->is == SOLID_MIX) { n->mix.with = (RShapes){0}; for (size_t i = 0; i < o->mix.with.n; i++) PUSH(m, n->mix.with, recipe_refiled(m, &o->mix.with.p[i], false, sculpted, by, of)); }
+    *(RShape *)(uintptr_t)under(n) = recipe_refiled(m, under(o), top, sculpted, by, of);
+    return (RShape){.is = SHAPE_SOLID, .solid = n};
+}
+static RShape seen_file(void *of, const RSolidFile *f, const RShape *as) { (void)f; *(bool *)of = true; return *as; }
+bool recipe_filed(const RShape *s) {
+    Mem own;
+    bool any = false;
+    mem_open(&own);
+    (void)recipe_refiled(&own, s, true, true, seen_file, &any);
+    mem_close(&own);
+    return any;
 }
 RShape recipe_shared(Mem *m, const RShape *s, uint32_t by) {
     const RSolid *o = solid(s);

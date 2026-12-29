@@ -43,6 +43,8 @@ struct MakeTool {
     // is there only for the call. With it nothing is taken from the shelf, as only files lie there.
     void (*seen)(void *of, const Mesh *finished, const RAssetRecipe *a);
     void *seen_of;
+    // What an asset of that name may have by the art.toml of the worktree `root`; NULL: 120,000 triangles, and open as it likes.
+    void (*limits)(const char *root, const char *asset, uint64_t *budget, bool *closed);
     CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it
 };
 
@@ -51,7 +53,7 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 
 // ---- needs.c: what those ask of the parts above them
 /// A model that was read, by the name a recipe has for it.
-typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; } MakeRead;       // name: the file's own, for a body in it
+typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; bool plain; } MakeRead;       // name: the file's own, for a body in it
 LIST(MakeRead, MakeReads);
 struct MakeCrafts; struct FigCloths; struct MakeCloth;
 typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; StuffKit kit; Stuffs stuffs; } MakeNeeds;   // kit: the tool's, and what this recipe's files are
@@ -77,6 +79,13 @@ Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out)
 
 // ---- files.c: the models a recipe reads, from under `root` alone
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
+
+// ---- own.c: dense models of the maker's own, which `solid.file()` names
+/// Once a recipe's files are read: a model too fine for the game becomes one that is thinned, mended and baked as what is sculpted here is, with its
+/// own look where nobody painted it. In `one`, or in all of `r`'s assets for NULL. Asked again it changes nothing.
+Why make_own(MakeTool *t, Mem *m, const char *root, const RRecipe *r, RAssetRecipe *one, const MakeReads *read, RSpan *at);
+/// What was wrong with such models as they came, each in a line.
+void make_own_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, Words *out);
 
 // ---- help.c: what the calls of a recipe, and the stuffs of a file, ask
 Design gild_design(Mem *m, const RDesign *d);                    // stuff/gild.c, whose header knows nothing of either

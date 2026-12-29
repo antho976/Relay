@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "check/check.h"
 #include "forge/forge.h"
+#include "probe/probe.h"
 #include <float.h>
 
 #define WIND "mark:wind"
@@ -282,12 +283,116 @@ CheckFindings check_file(Mem *m, const uint8_t *glb, size_t n, const CheckRules 
     return check_pictures(m, &f);
 }
 
+// ---- where
+bool check_place(const char *s, V3 *out) {
+    for (; *s; s++) {
+        if (*s != '(' && *s != '[') continue;
+        const char *at = s + 1;
+        V3 p;
+        int k = 0;
+        for (; k < 3; k++) {
+            char *end;
+            // Not all that strtod takes for a number: no `nan`, no `inf`, no 0x1p3.
+            const size_t digits = strspn(at, " -+.0123456789e");
+            const double x = strtod(at, &end);
+            if (end == at || (size_t)(end - at) > digits || !(fabs(x) < 1e9) || *end != (k < 2 ? ',' : *s == '(' ? ')' : ']')) break;
+            p.c[k] = (float)x;
+            at = end + 1;
+        }
+        if (k == 3) { *out = p; return true; }
+    }
+    return false;
+}
+/// Says where a finding is, unless its words do.
+static void put_at(Mem *m, CheckFinding *f, V3 p) {
+    V3 said;
+    if (!isfinite(p.c[0] + p.c[1] + p.c[2])) return;
+    f->has_put = true;
+    f->put = p;
+    if (!check_place(f->message, &said)) f->message = jot_fmt(m, "%s, at %s", f->message, probe_at(m, p));
+}
+/// Edges of a kind: their places, the most first.
+static ProbeSpots edges_at(Mem *m, const Mesh *of, const EdgeMap *e, EdgeKind kind) {
+    ProbeSpots l = {0};
+    Box3 box;
+    for (size_t i = 0; i < e->ends.n; i++) if (edge_kind(e, of, i) == kind) { const Edge v = e->ends.p[i]; PUSH(m, l, ((ProbeSpot){lerp(AT(of->at, v.v[0]), AT(of->at, v.v[1]), .5f), 1.f, 1, 0, NULL})); }
+    return mesh_box(of, &box) ? probe_grouped(m, &l, len(sub(box.hi, box.lo)) * 0.06f) : l;
+}
+static const char *said_at(Mem *m, const ProbeSpots *l) { static const ProbeFile NO_PARTS; return l->n ? jot_fmt(m, ", at %s", probe_where(m, &NO_PARTS, l, 2, NULL)) : ""; }
+
+/// The face whose picture is pulled the longest one way, or the first with a corner outside it; `mat` UINT32_MAX: of any material.
+static size_t pulled(const Mesh *s, const V2s *uv, const Ids *slot, uint32_t mat, bool outside) {
+    size_t at = SIZE_MAX;
+    double worst = 0.;
+    for (size_t f = 0; f < faces_of(s); f++) {
+        if (mat != UINT32_MAX && AT(*slot, f) != mat) continue;
+        const V2 *c = SPAN(*uv, f * 3, 3);
+        if (outside) { for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) if (!(c[k].c[x] >= -1e-4f && c[k].c[x] <= 1.f + 1e-4f)) return f; continue; }
+        const V3 o = AT(s->at, AT(s->corners, f * 3)), a = sub(AT(s->at, AT(s->corners, f * 3 + 1)), o), b = sub(AT(s->at, AT(s->corners, f * 3 + 2)), o);
+        const double u1 = (double)(c[1].c[0] - c[0].c[0]), v1 = (double)(c[1].c[1] - c[0].c[1]), u2 = (double)(c[2].c[0] - c[0].c[0]), v2 = (double)(c[2].c[1] - c[0].c[1]), det = u1 * v2 - u2 * v1;
+        const D3 du = dsub(dmul(wide(a), v2), dmul(wide(b), v1)), dv = dsub(dmul(wide(b), u1), dmul(wide(a), u2));
+        const double e = ddot(du, du), g = ddot(dv, dv), h = sqrt((e - g) * (e - g) + 4. * ddot(du, dv) * ddot(du, dv)), area = (double)len(face_way(s, f));
+        // By how much of it one sees too: a sliver pulled a hundred times says nothing.
+        const double much = det != 0. && e + g - h > 0. ? (least(sqrt((e + g + h) / (e + g - h)), 20.) - 1.35) * area : 0.;
+        if (much > worst) { worst = much; at = f; }
+    }
+    return at;
+}
+/// Where most faces lie on a place of the picture that another has too.
+static size_t twice(const Mesh *s, const V2s *uv, const Ids *slot, uint32_t mat) {
+    enum { SIDE = 1024 };
+    Mem own;
+    mem_open(&own);
+    Ids of = {0}, many = {0};
+    SIZED(&own, of, SIDE * SIDE);
+    SIZED(&own, many, faces_of(s));
+    FILL(of, UINT32_MAX);
+    FILL(many, 0);
+    const double side = (double)SIDE;
+    size_t at = SIZE_MAX;
+    for (size_t f = 0; f < faces_of(s); f++) {
+        if (mat != UINT32_MAX && AT(*slot, f) != mat) continue;
+        const V2 *c = SPAN(*uv, f * 3, 3);
+        double q[3][2], lo[2] = {side, side}, hi[2] = {0., 0.};
+        for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) { q[k][x] = (double)c[k].c[x] * side; lo[x] = least(lo[x], q[k][x]); hi[x] = most(hi[x], q[k][x]); }
+        const double all = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]);
+        if (!(fabs(all) > 1e-9) || !(lo[0] >= 0. && lo[1] >= 0. && hi[0] <= side && hi[1] <= side)) continue;
+        for (size_t y = place(lo[1]); y < SIDE && (double)y + .5 < hi[1]; y++) for (size_t x = place(lo[0]); x < SIDE && (double)x + .5 < hi[0]; x++) {
+            bool in = true;
+            for (int k = 0; k < 3 && in; k++) { const double *a = q[(k + 1) % 3], *b = q[(k + 2) % 3]; in = ((b[0] - a[0]) * ((double)y + .5 - a[1]) - (b[1] - a[1]) * ((double)x + .5 - a[0])) / all > 1e-6; }
+            if (!in) continue;
+            uint32_t *was = &AT(of, y * SIDE + x);
+            if (*was != UINT32_MAX) { many.p[f]++; if (at == SIZE_MAX || many.p[f] > many.p[at]) at = f; }
+            *was = (uint32_t)f;
+        }
+    }
+    mem_close(&own);
+    return at;
+}
+void check_drawn(Mem *m, CheckFindings *of, const Mesh *s, const Words *mats, const Maps *maps) {
+    const Data *uv = layer_of(s, "uv", OF_V2), *slot = layer_of(s, "mat", OF_U32);
+    if (!uv || uv->v2.n != s->corners.n || s->corners.n != faces_of(s) * 3) return;
+    for (size_t i = 0; i < of->n; i++) {
+        CheckFinding *f = &of->p[i];
+        const bool out = !strcmp(f->check, "uv_outside"), two = !strcmp(f->check, "uv_overlap");
+        if (f->has_put || !(out || two || !strcmp(f->check, "uv_stretch"))) continue;
+        // Of a model with several sets of pictures its words begin with whose set it is.
+        uint32_t mat = UINT32_MAX;
+        for (size_t k = 0; maps->others.n && slot && k < mats->n; k++) { const size_t n = strlen(mats->p[k]); if (!strncmp(f->message, mats->p[k], n) && f->message[n] == ':') mat = (uint32_t)k; }
+        if (maps->others.n && mat == UINT32_MAX) continue;
+        const size_t at = two ? twice(s, &uv->v2, slot ? &slot->u32 : NULL, mat) : pulled(s, &uv->v2, slot ? &slot->u32 : NULL, mat, out);
+        if (at != SIZE_MAX) put_at(m, f, middle_of(s, at));
+    }
+}
+
 // ---- all of it
 typedef struct { Mem *m; const Mesh *of; const RAssetRecipe *recipe; CheckFindings out; } Told;
 static void tell(Told *t, const char *check, bool error, const char *message, const char *fix, size_t face) {
     CheckFinding f = {.check = check, .error = error, .message = message, .fix = fix};
     const Data *part = layer_of(t->of, "part", OF_U32);
     if (face != SIZE_MAX && part && t->recipe) { uint32_t p = AT(part->u32, face); if (p < t->recipe->parts.n) { f.has_at = true; f.at = t->recipe->parts.p[p].span; } }
+    V3 at;
+    if (face != SIZE_MAX) put_at(t->m, &f, middle_of(t->of, face)); else if (check_place(message, &at)) { f.has_put = true; f.put = at; }
     PUSH(t->m, t->out, f);
 }
 static float round4(float x) { return roundf(x * 1e4f) / 1e4f; }
@@ -362,7 +467,14 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     // Two among a hundred thousand of a portal's are no fault of a line, and cost nothing.
     if (flats && (!scenic || flats * 1000 > faces))
         tell(&t, "degenerate", false, F("%zu triangles have no area, the first at %s", flats, rounded(m, AT(of->at, AT(of->corners, flat * 3)))), "look for a lathe point on the axis repeated, or a zero-length span", flat);
-    if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other", r->flipped), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
+    ProbeSpots back = {0}, three = {0};
+    const bool shared = r->crowded && !(whole_all && r->crowded * 200 < faces);
+    if (r->flipped || shared) {
+        const EdgeMap e = edges_of(m, of, threads);
+        if (r->flipped) back = edges_at(m, of, &e, EDGE_FLIPPED);
+        if (shared) three = edges_at(m, of, &e, EDGE_CROWDED);
+    }
+    if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", r->flipped, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
     if (r->inside_out) {
         size_t face;
         bool hidden;
@@ -371,7 +483,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over (inside=False on a lathe)", face);
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
-    if (r->crowded && !(whole_all && r->crowded * 200 < faces)) tell(&t, "non_manifold", false, F("%zu edges have three faces or more", r->crowded), "two parts share an edge exactly; move one by 0.1 mm", WHERE_NONE);
+    if (shared) tell(&t, "non_manifold", false, F("%zu edges have three faces or more%s", r->crowded, said_at(m, &three)), "two parts share an edge exactly; move one by 0.1 mm", WHERE_NONE);
     if (rules->closed && r->open)
         tell(&t, "open", true, F("%zu open edges; class %s must be closed, the first at %s", r->open, rules->name, r->leaks ? F("Some(%s)", rounded(m, r->leak)) : "None"), "cap the tube or loft there (cap=True)", WHERE_NONE);
     // Size and pivot. Land is as large as it is, and a tree as tall.
@@ -433,7 +545,8 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
                 sculpted ? "a.texture({\"Mat\": tex.like(..)}) bakes them" : "a.texture({\"Mat\": tex.like(..)}) paints it", WHERE_NONE);
     }
     for (size_t i = 0; i < b->notes.n; i++) tell(&t, "collision", false, b->notes.p[i], "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
-    if (b->painted) { CheckFindings f = check_maps(m, &b->maps, rules, false, &b->stuffs); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
+    for (size_t i = 0; i < b->came.n; i++) tell(&t, "file", false, b->came.p[i], !strncmp(b->came.p[i], "done(", 5) ? ".fewer(tris=) thins one solid, or leave tris= out" : r->closed ? "mended: every edge has its two faces now" : "what could be mended is; the rest is to be closed where the file is made", WHERE_NONE);
+    if (b->painted) { CheckFindings f = check_maps(m, &b->maps, rules, false, &b->stuffs); check_drawn(m, &f, of, &b->mats, &b->maps); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
     bool ok = true;
     for (size_t i = 0; i < t.out.n; i++) ok = ok && !t.out.p[i].error;
     check_sort(&t.out);

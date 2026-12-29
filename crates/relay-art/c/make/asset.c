@@ -112,11 +112,16 @@ static const Fault *make_parts(const Making *w, const RParts *parts, const Shape
 static double at_wide(const size_t n[6], double wide) { size_t k = place(wide) < 4 ? place(wide) : 4; return (double)n[k] + ((double)n[k + 1] - (double)n[k]) * (wide - (double)k); }
 static float size_of(const Mesh *m) { Box3 b; return mesh_box(m, &b) ? len(sub(b.hi, b.lo)) : 0.f; }
 typedef struct { size_t n[6]; } Needs;
+LIST(Needs, NeedsList);
+typedef struct { const Making *w; const MeshRefs *parts; const Fines *fine; float whole; NeedsList out; } Needing;
+static void need_some(void *of, size_t from, size_t to) {
+    Needing *q = of;
+    for (size_t i = from; i < to; i++) if (AT(*q->fine, i).is) net_needs(q->w->m, q->parts->p[i], sqrtf(q->whole * size_of(q->parts->p[i])) * 1.5e-4f, q->w->threads, AT(q->out, i).n);
+}
 static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, bool has_most, uint32_t most_) {
     Mem own;
     mem_open(&own);
     Reals areas = {0};
-    LIST(Needs, NeedsList);
     NeedsList needs = {0};
     double all = 0., sum = 0., need = 0.;
     float whole = 0.f;
@@ -131,11 +136,10 @@ static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, boo
     sum = most(sum, 1e-12);
     // Forty thousand hold a prop's outline close up; what is larger than a man gets more.
     double much = has_most ? (double)most_ : 40000. * within(pow(all / 2.2, 0.4), 1., 3.);
-    for (size_t i = 0; i < parts->n; i++) {
-        Needs n = {{0}};
-        if (AT(*fine, i).is && parts->n > 1) net_needs(&own, parts->p[i], sqrtf(whole * size_of(parts->p[i])) * 1.5e-4f, w->threads, n.n);
-        PUSH(&own, needs, n);
-    }
+    SIZED(&own, needs, parts->n);
+    FILL(needs, (Needs){{0}});
+    // One mesh is thinned by one thread: some side by side.
+    if (parts->n > 1) { Needing q = {w, parts, fine, whole, needs}; share(parts->n, 1, w->threads, need_some, &q); }
     double lo = 0., hi = 5.;
     for (int k = 0; k < 12; k++) {
         double mid = (lo + hi) / 2., of = 0.;
@@ -390,6 +394,56 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     return true;
 }
 
+/// Sculpted parts thinned for the game, and as they were made; a thread each.
+typedef struct { const Making *w; const Fines *fine; Ids counts; bool has_tris; MeshRefs parts, whole; } Thinning;
+static void thin_some(void *of, size_t from, size_t to) {
+    static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
+    Thinning *q = of;
+    const Making *w = q->w;
+    for (size_t i = from; i < to; i++) {
+        if (!AT(*q->fine, i).is) continue;
+        const RPart *p = &AT(w->a->parts, i);
+        const Fine *one = &AT(*q->fine, i);
+        Mesh own = mesh_copy(w->m, AT(q->parts, i));
+        // A model from outside may have few faces, or many small ones with a box's few beside them: what is within its number stays as it is, and
+        // the rest is thinned and painted well only when all of them are small. One of flat sides (few faces, and long ones) keeps its edges.
+        RTexts files = {0};
+        recipe_adopted(w->m, &p->shape, &files);
+        Box3 box;
+        Mesh flat = {0};
+        const size_t had = faces_of(&own);
+        const bool few = files.n && !p->inside.is && faces_of(&own) <= AT(q->counts, i);
+        if (files.n && !few && !p->inside.is && mesh_box(&own, &box)) {
+            Net even = net_of(w->m, &own, w->threads);
+            net_split(w->m, &even, len(sub(box.hi, box.lo)) / 150.f, w->threads);
+            if (had <= 5000 && even.tris.n > had * 3 && solid_fewer(w->m, &own, AT(q->counts, i), 0.f, &flat)) flat = (Mesh){0};
+            own = net_mesh(w->m, &even);
+            Floats inner = {0};
+            SIZED(w->m, inner, faces_of(&own));
+            FILL(inner, 0.f);
+            const Data laid = {.kind = OF_F32, .f32 = inner};
+            (void)mesh_set(w->m, &own, "inner", BY_FACE, &laid);
+        }
+        // Which faces a cut made matters only where they are of another stuff.
+        if (!p->inside.is) bare_of(&own, INNER, 1);
+        Mesh low;
+        const uint32_t want[3] = {AT(q->counts, i), one->asked || q->has_tris, p->inside.is};
+        const ShelfKey key = shelf_key_with(&one->key, want, sizeof want);
+        double began = make_now();
+        if (few) low = mesh_copy(w->m, &own);
+        else if (faces_of(&flat)) low = flat;
+        else if (!one->named || !make_fine_had(w->m, &w->t->shelf, &key, &low)) {
+            low = net_thin(w->m, &own, want[0], want[1], w->threads);
+            if (one->named && (make_now() - began) * 1e3 >= w->t->shelf.worth) make_fine_keep(&w->t->shelf, &key, &low);
+        }
+        if (files.n && !few) (void)adopt_hollows(w->m, &low, w->threads);
+        placed(w, &low, p, i, &w->mats);
+        placed(w, &own, p, i, &w->mats);
+        bare_of(&own, LAID, 3);
+        AT(q->parts, i) = NEW(w->m, Mesh, low);
+        AT(q->whole, i) = NEW(w->m, Mesh, own);
+    }
+}
 static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     const RAssetRecipe *a = w->a;
     Finish done = finish_of(a->done);
@@ -411,50 +465,8 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
     // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
     if (sculpted) {
-        static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
-        Ids counts = shares(w, &parts, &fine, done.has_tris, done.tris);
-        for (size_t i = 0; i < parts.n; i++) {
-            if (!fine.p[i].is) continue;
-            const RPart *p = &a->parts.p[i];
-            Mesh own = mesh_copy(w->m, parts.p[i]);
-            // A model from outside may have few faces, or many small ones with a box's few beside them: what is within its number stays as it is, and
-            // the rest is thinned and painted well only when all of them are small. One of flat sides (few faces, and long ones) keeps its edges.
-            RTexts files = {0};
-            recipe_adopted(w->m, &p->shape, &files);
-            Box3 box;
-            Mesh flat = {0};
-            const size_t had = faces_of(&own);
-            const bool few = files.n && !p->inside.is && faces_of(&own) <= AT(counts, i);
-            if (files.n && !few && !p->inside.is && mesh_box(&own, &box)) {
-                Net even = net_of(w->m, &own, w->threads);
-                net_split(w->m, &even, len(sub(box.hi, box.lo)) / 150.f, w->threads);
-                if (had <= 5000 && even.tris.n > had * 3 && solid_fewer(w->m, &own, AT(counts, i), 0.f, &flat)) flat = (Mesh){0};
-                own = net_mesh(w->m, &even);
-                Floats inner = {0};
-                SIZED(w->m, inner, faces_of(&own));
-                FILL(inner, 0.f);
-                const Data laid = {.kind = OF_F32, .f32 = inner};
-                (void)mesh_set(w->m, &own, "inner", BY_FACE, &laid);
-            }
-            // Which faces a cut made matters only where they are of another stuff.
-            if (!p->inside.is) bare_of(&own, INNER, 1);
-            Mesh low;
-            const uint32_t want[3] = {AT(counts, i), fine.p[i].asked || done.has_tris, p->inside.is};
-            const ShelfKey key = shelf_key_with(&fine.p[i].key, want, sizeof want);
-            double from = make_now();
-            if (few) low = mesh_copy(w->m, &own);
-            else if (faces_of(&flat)) low = flat;
-            else if (!fine.p[i].named || !make_fine_had(w->m, &w->t->shelf, &key, &low)) {
-                low = net_thin(w->m, &own, want[0], want[1], w->threads);
-                if (fine.p[i].named && (make_now() - from) * 1e3 >= w->t->shelf.worth) make_fine_keep(&w->t->shelf, &key, &low);
-            }
-            if (files.n && !few) (void)adopt_hollows(w->m, &low, w->threads);
-            placed(w, &low, p, i, &w->mats);
-            placed(w, &own, p, i, &w->mats);
-            bare_of(&own, LAID, 3);
-            parts.p[i] = NEW(w->m, Mesh, low);
-            whole.p[i] = NEW(w->m, Mesh, own);
-        }
+        Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole};
+        share(parts.n, 1, w->threads, thin_some, &q);
     }
     LIST(HullBox, HullBoxes);
     HullBoxes hulls = {0};

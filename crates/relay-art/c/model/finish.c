@@ -130,7 +130,7 @@ static V3s corner_ways(Mem *mem, const Mesh *m, double sharp, const V3s *face_n,
 
 // ---- how shut in
 enum { RAYS = 14,
-       CROWD = 128,            // past this many triangles near a point its rays are walked one at a time
+       CROWD = 128,            // past this many triangles near a point its rays go down the tree
        THICKET = 60000 };      // more points of leaves than this are not asked one by one: what a ray tells of one needle is chance
 /// 14 ways round +Z: a spiral over the half, cosine-weighted.
 static void rays(V3 out[RAYS]) {
@@ -162,10 +162,13 @@ static void asked(void *of, size_t from, size_t to) {
         if (len(n) < 0.1f) continue;
         V3 o = add(AT(r->at, v), mul(n, 4e-4f));
         for (int i = 0; i < RAYS; i++) turned_[i] = from_z(n, dirs[i]);
-        // All of them at once against what lies near and above its plane, or, where that is a crowd, one walk of the tree each.
+        // All of them at once against what lies near and above its plane, or, where that is a crowd, down the tree together.
         float hits[FAN], sum = -0.f;
-        Hit h;
-        if (!wide_fan(&own, r->tree, o, n, turned_, RAYS, r->reach, CROWD, &near, hits)) for (int i = 0; i < RAYS; i++) hits[i] = wide_ray(r->tree, o, turned_[i], r->reach, &h) ? h.t : FLT_MAX;
+        Hit h[FAN];
+        if (!wide_fan(&own, r->tree, o, n, turned_, RAYS, r->reach, CROWD, &near, hits)) {
+            wide_bunch(r->tree, o, turned_, RAYS, r->reach, BUNCH_FAR, h);
+            for (int i = 0; i < RAYS; i++) hits[i] = h[i].t;
+        }
         for (int i = 0; i < RAYS; i++) if (hits[i] < r->reach) sum += 1.f - hits[i] / r->reach;
         AT(r->out, v) = sum / 14.f;
     }

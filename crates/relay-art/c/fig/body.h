@@ -14,6 +14,7 @@
 #include "fig/paint.h"
 #include "fig/built.h"
 #include "stuff/stuff.h"
+#include "human/kept.h"
 struct HeadLore; struct Hollows; struct HumanMore; struct WholeBody; struct FigCloths;
 /// What is made elsewhere. `part`: a part's mesh with all the layers a part has (shapes::part_mesh): `index` its number, `slot` its material's and
 /// `inner` that of what a cut made. `shape`: a shape alone, for what stands round a clip. `file`: a figure that was read, NULL for none.
@@ -30,6 +31,7 @@ typedef struct {
     const StuffHelp *stuffs;
     uint8_t key[32];                     // of all the figure is made from
     struct FigCloths *cloths;
+    StandKept *kept;                     // what the makes of one body have in common; may be NULL
     const struct FigAsk *ask;            // whose needs they are; NULL: nobody's, and nothing is kept
 } FigNeeds;
 /// Said where what a figure needs was not handed in, as in a test of c/fig by itself. make/figure.c hands in all of it.
@@ -82,6 +84,9 @@ void fig_box_uv(Mem *m, Mesh *mesh);
 /// Whole bodies; false with why. fluff: how much of a beast is its coat.
 typedef struct { void *of; uint32_t (*slot)(void *of, const char *mat); } FigSlot;
 struct FigPerson;
+/// A body on the shelf. What is read may be anything: every place in it is one there is, or it is refused.
+bool fig_human_keep(Mem *m, Bytes *to, const void *of);
+bool fig_human_kept(Mem *m, Bytes from, void *out);                       // `out`: a Human
 bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why);
 size_t fig_person_meshes(const struct FigPerson *p);
 Mesh fig_person_mesh(const struct FigPerson *p, size_t i);

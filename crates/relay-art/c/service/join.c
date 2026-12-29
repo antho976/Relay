@@ -62,10 +62,10 @@ static const Made *run_of(const DutyAsk *k, const RAssetRecipe *x) {
     return NULL;
 }
 /// The same model an export has; only one painted smaller than it will be, or whose pictures lie beside it, is made for this picture alone.
-static bool asset(void *of, Mem *m, const char *root, const RTextSpans *files, const RAssetRecipe *x, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *w) {
+static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RAssetRecipe *x, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *w) {
     DutyAsk *k = of;
     const Made *from = run_of(k, x);
-    if (!from || (x->texture && (quick || x->texture->out != TEX_OUT_GLB))) return k->plain.asset(k->plain.of, m, root, files, x, name, quick, glb, own, w);
+    if (!from || (x->texture && (quick || x->texture->out != TEX_OUT_GLB))) return k->plain.asset(k->plain.of, m, root, r, x, name, quick, glb, own, w);
     Words only = {0};
     Made made = *from;
     made.ones = (BuiltOnes){0};                  // a list of its own: the run is kept for the next asset

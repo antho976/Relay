@@ -192,7 +192,7 @@ static Why apron(Mem *m, const RWear *w, const WornOn *s, double step, double ga
     uint32_t start = grid(m, p, at, flat, (const char *const[3]){"waist", "hem", "front"});
     hold(m, p, start, 2 * (cols + 1));
     SlackLimbs none = {0};
-    p->slack = cloth_slack(m, &none, (double[2]){0., 0.}, (double[2]){waist, s->neck.c[2] - 0.05 * k}, 1., 9, true);
+    p->slack = cloth_slack(m, &none, (double[2]){0., 0.}, (double[2]){waist, s->neck.c[2] - 0.05 * k}, 1., 9);
     return NULL;
 }
 
@@ -481,7 +481,7 @@ Why cloth_worn(Mem *mem, const RWear *w, const Figure *body, const ClothWall *wa
     ClothLines lines = {0};
     for (size_t i = 0; i < p->lines.n; i++) { ClothLine l = AT(p->lines, i); l.v = COPY_OF(mem, l.v); PUSH(mem, lines, l); }
     *p = (ClothPattern){.at = COPY_OF(mem, p->at), .tris = COPY_OF(mem, p->tris), .flat = COPY_OF(mem, p->flat), .sided = true, .sides = COPY_OF(mem, p->sides), .held = COPY_OF(mem, p->held), .woven = true, .lines = lines, .arms = COPY_OF(mem, p->arms),
-        .slack = p->slack ? cloth_slack(mem, &p->slack->limbs, p->slack->ends, p->slack->trunk, 1., 9, true) : NULL};
+        .slack = p->slack ? cloth_slack(mem, &p->slack->limbs, p->slack->ends, p->slack->trunk, 1., 9) : NULL};
     mem_close(&own);
     return NULL;
 }

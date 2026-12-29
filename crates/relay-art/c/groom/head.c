@@ -161,7 +161,7 @@ float groom_head_scalp(const GroomHead *h, V3 p) {
         float off = 0.4f * groom_drift(mul(u.at, 0.7f), 51).c[0] + 0.25f * groom_drift(mul(u.at, 2.1f), 52).c[0];
         V3 at = v3(u.at.c[0], u.at.c[1], u.at.c[2] + off);
         // Behind its edge it is thin for a finger's width yet.
-        return growth_scalp(at, u.ear) * (0.35f + 0.65f * ease(growth_hairline(at) / 2.4f));
+        return growth_scalp(at, u.ear) * (0.20f + 0.80f * ease(growth_hairline(at) / 3.2f));
     }
     if (h->rims) return 0.f;
     if (h->has_face) return facial_is(&h->face, FACE_IS_SCALP, sub(p, h->lift));

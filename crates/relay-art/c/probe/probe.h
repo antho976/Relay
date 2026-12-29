@@ -38,6 +38,7 @@ typedef struct {
     size_t nodes, clips, bones, lines;       // lines: how many surfaces of points or lines there are, which are not looked at
     const char *name;            // of its first mesh that is seen; NULL: it has none
     bool ours;                   // this tool wrote it
+    bool marked;                 // whoever looks at pictures sets it: what is found says its faces and edges too
 } ProbeFile;
 /// NULL, or why it cannot be read. It points into `file`.
 const char *probe_read(Mem *m, const uint8_t *file, size_t n, ProbeFile *out);
@@ -46,7 +47,9 @@ const char *probe_read(Mem *m, const uint8_t *file, size_t n, ProbeFile *out);
 /// One line of an answer. `check`: its short name; `worth`: how much of it there is, for the order; `at`: every place it is at, the worst first, for who asks for more.
 typedef struct { V3 at; float much; uint32_t many, part; const char *also; } ProbeSpot;
 LIST(ProbeSpot, ProbeSpots);
-typedef struct { const char *check; bool error; const char *message, *fix; ProbeSpots at; const char *unit; bool quiet; } ProbeFind;      // quiet: told only to who asks, for it is mostly right as it is
+/// `faces`, `lines` (two points each): the faulty ones of all its places, of a file that is `marked`; `reach`: how far from a place its own lie, 0 where that is what `much` says.
+typedef struct { Tri3s faces; V3s lines; float reach; } ProbeMarks;
+typedef struct { const char *check; bool error; const char *message, *fix; ProbeSpots at; const char *unit; bool quiet; ProbeMarks marks; } ProbeFind;      // quiet: told only to who asks, for it is mostly right as it is
 LIST(ProbeFind, ProbeFinds);
 
 /// The points that lie together made one, and what hangs together by them.
