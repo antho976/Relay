@@ -56,6 +56,8 @@ typedef struct { const void *of; Xf (*place)(const void *of, float t); } DrawCar
 typedef struct { const DrawModel *model, *combed; Materials mats; ThingAsk ask; Xf put; bool beside; DrawCarried carried; Twins many; } Given;
 LIST(Given, Givens);
 
+/// Asked in place of a picture: where all that would be in it is at each of its moments, one after the other, and what it is of (sheet2d/set.c).
+typedef struct { void *of; void (*told)(void *of, const V3 *points, size_t n, size_t moments, const Given *given, size_t many); } DrawMeasure;
 typedef struct {
     Star *star;                  // whose words for a name that is not there
     const SceneTables *tables;
@@ -63,6 +65,7 @@ typedef struct {
     unsigned threads;
     Stop stop;
     void *shelf;                 // the GrainShelf that fine tiles are of, for the graphics card; or NULL
+    const DrawMeasure *measure;  // or NULL
 } DrawKit;
 LIST(Print, Prints);
 typedef struct {

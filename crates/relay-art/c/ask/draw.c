@@ -732,6 +732,7 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     if (!points.n) { points = shapes; shapes = (V3s){0}; }
     if (!points.n) { *why = "nothing in the picture is seen: every part of `of` is empty or has seen=False"; return false; }
     if (!number_all(&points)) { *why = "a point of what is drawn is not a number"; return false; }
+    if (kit->measure) { kit->measure->told(kit->measure->of, points.p, points.n, t.cells.n, given, n); *why = "measured, not drawn"; return false; }
     Ball ball = ball_of(&points);
     a.mid = ball.mid;
     a.r = ball.r;

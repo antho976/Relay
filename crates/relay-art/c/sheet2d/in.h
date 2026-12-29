@@ -1,0 +1,61 @@
+// What the files that make a set share among themselves (set.c, moves.c, tiles.c, map.c).
+#pragma once
+#include "sheet2d/set.h"
+#include "view/folder.h"
+
+/// All of one set. What one picture needs on its way lives in a `Mem` of that step.
+typedef struct {
+    Mem *m;
+    const AskTool *t;
+    const char *rel, *name, *out;        // out: the .png of all of them
+    const Json *said;                    // the ask without what is of the set alone
+    const DeckAsk *a;
+    bool fresh, relief, normals;         // relief: every picture with its shape; normals: that was asked for
+    size_t size[2];                      // of one picture; 0: not said
+    DeckTold told;
+    DeckCells cells;
+    DeckCels cels;                       // of pixel art, a cell each
+    Notes findings, notes;
+    size_t drawn;
+    Doc *no;                             // why there is none
+} DeckJob;
+/// A thing of `of`: as c/ask takes it, and what it is called here.
+typedef struct { const Json *is; const DeckOne *own; const char *name; bool figure; } DeckThing;
+LIST(DeckThing, DeckThings);
+
+bool set_failed(DeckJob *j, const char *why);
+DeckThings set_things(DeckJob *j);
+/// A recipe that was run; NULL for a file, or one that does not run, of which the first picture tells why.
+const RRecipe *set_recipe(DeckJob *j, const char *rel);
+bool set_said(const DeckJob *j, const char *k);
+/// The ask of one picture: what was said for all, and this thing (NULL: none).
+Doc *set_ask(DeckJob *j, Mem *m, const DeckThing *of);
+Doc *set_thing(Mem *m, const DeckThing *of);                              // as an object, to be added to
+void set_num(Mem *m, Doc *d, const char *k, double x);
+void set_nums(Mem *m, Doc *d, const char *k, const float *x, size_t n);
+/// Light from the left above, the same from wherever a tile or a sprite is looked at, so that they go together.
+void set_sun(DeckJob *j, Mem *m, Doc *ask, float turn);
+/// The camera of a flat view whose `pivot` (pixels of a picture `size`) is the world's origin.
+void set_flat(Mem *m, Doc *ask, float turn, float tilt, const size_t size[2], const float pivot[2], float metre);
+
+/// What would be in a picture, of each of its moments; it goes with `m`.
+typedef struct { V3s points; size_t moments; DrawClips clips; bool body; } DeckSeen;
+bool set_seen(DeckJob *j, Mem *m, Doc *ask, DeckSeen *out);
+/// One picture asked for and read again: `by` times as large as it is wanted. `depth`: metres from its nearest to its farthest.
+typedef struct { Print pic, normal, depth; float deep; const Json *answer; } DeckDrawn;
+bool set_drawn(DeckJob *j, Mem *m, Doc *ask, size_t by, const char *called, const char *shown, DeckDrawn *out);
+/// A finished cell put to the set. `d`: `by` times as large, its lines not drawn yet.
+void set_cell(DeckJob *j, Mem *m, DeckDrawn *d, size_t by, const DeckOne *own, const char *name, const char *clip, uint32_t frame, const float pivot[2]);
+size_t set_by(const DeckJob *j, size_t long_);
+void set_note(DeckJob *j, Notes *l, const char *what);
+/// ground.c: of each pair of grounds the fourteen tiles between them. `ones`: every ground with where in the cells it begins, `parts` by `parts` of them.
+typedef struct { const char *of, *name; uint32_t parts; size_t first; } DeckGround;
+LIST(DeckGround, DeckGrounds);
+bool set_blends(DeckJob *j, const DeckGrounds *ones, const float step[2][2], const long at[2]);
+/// Whether the middle of a pixel is on the ground of a cell, `at` past its picture's corner.
+bool set_on(const DeckJob *j, long x, long y);
+Print set_part(Mem *m, const Print *p, size_t x, size_t y, size_t w, size_t h);
+
+bool set_moves(DeckJob *j);              // moves.c
+bool set_tiles(DeckJob *j);              // tiles.c
+Doc *set_map(DeckJob *j);                // map.c: a picture and no sheet

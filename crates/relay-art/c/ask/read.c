@@ -1,5 +1,6 @@
 // The options of a picture, read. See ask.h.
 #include "ask/in.h"
+#include "sheet2d/deck.h"
 
 const char *const ask_presets[] = {"studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "even", "none"};
 static const char *const TOP[] = {
@@ -364,7 +365,9 @@ bool ask_read(Star *s, const Json *v, Ask *out) {
     Ask a = {0};
     *out = a;
     if (star_failed(s)) return false;
-    Json merged;
+    Json merged, alone;
+    // A set's own words are read by whoever makes it; what is left is asked of each of its pictures.
+    if (json_get(v, "set")->kind != JSON_NULL) { DeckAsk set; if (!deck_read(s, v, &set, &alone)) return false; v = &alone; }
     const Json *m = json_get(v, "mood"), *x;
     if (m->kind != JSON_NULL) { merged = over_mood(s, v, m); v = &merged; }
     Opts o = opts_of(s, v, T("render()"), TOP, COUNT(TOP));

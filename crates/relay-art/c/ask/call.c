@@ -775,7 +775,7 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
 
     double asked = s->asked, now = shoot_now(), made = now - asked;
     s->asked = now;
-    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf};
+    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf, .measure = r->t->measure};
     DrawOut d;
     if (!draw_ask(m, &kit, s->given.p, s->given.n, s->fx.p, s->fx.n, ask, lit ? &world : NULL, s->floor, &d, &why)) { fail(r, why); return NULL; }
     Doc *found = stuff_doc_get(d.report, "findings");
@@ -1178,6 +1178,10 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     for (size_t i = 0; i < sizeof NOT / sizeof *NOT; i++) stuff_doc_take(own, NOT[i]);
     if (!folder_figure(r->rel) && !run_of(r, r->rel, &r->recipe)) return NULL;
     if (!ask_of(r, req, own, named, &pick, &said)) return NULL;
+    if (stuff_doc_get(said, "set") && stuff_doc_get(said, "set")->kind != JSON_NULL) {
+        if (!r->t->set) { fail(r, "a set of pictures is not made here"); return NULL; }
+        return r->t->set(m, r->t, r->rel, pick ? pick : named, said, json_get(req, "fresh")->kind == JSON_TRUE);
+    }
     // A place's own sky and its eye stand for what is not said.
     Vale vale = {0};
     if (!before(r, said, &vale)) return NULL;
@@ -1248,7 +1252,7 @@ static Doc *rendered(Mem *m, const AskTool *t, const Json *req, double asked, bo
         if (r->runs.p[i].keep) t->maker->over(r->runs.p[i].keep);
         if (r->runs.p[i].bodies) t->maker->dressed(r->runs.p[i].bodies);
     }
-    *again = !v && r->left.n;
+    *again = !v && r->left.n && !t->measure;
     if (v && r->left.n) {
         const char *clips = r->left.p[0];
         for (size_t i = 1; i < r->left.n; i++) clips = ask_say(m, "%s, %s", clips, r->left.p[i]);

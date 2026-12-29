@@ -11,13 +11,17 @@
 #include "ask/made.h"
 #include "view/film.h"
 
-typedef struct {
+typedef struct AskTool AskTool;
+struct AskTool {
     const char *root;             // the folder: nothing outside it is read or written
     const AskMaker *maker;
     const FilmBy *film;           // what starts ffmpeg; NULL: a film is a PNG that moves
     unsigned threads;
     Stop stop;
-} AskTool;
+    /// Who makes a set of pictures (`set=`): `said` is all of the ask, `name` what the recipe calls it, or NULL. NULL: nobody does (sheet2d/set.h).
+    Doc *(*set)(Mem *m, const AskTool *t, const char *rel, const char *name, const Doc *said, bool fresh);
+    const DrawMeasure *measure;   // or NULL
+};
 Doc *ask_render(Mem *m, const AskTool *t, const Json *req);
 
 // early.c: a name that is not there is said at once, not after all that is in the picture was built and painted.
