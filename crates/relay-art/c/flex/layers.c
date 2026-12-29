@@ -4,6 +4,12 @@
 #define HANGS_FREE 0.20f                                     // what swings hangs free from this far over the hips; higher up it lies on what it lay on at rest
 #define SEWN 0.014f                                          // how far off a garment's own cloth a pocket may lie all over and still be sewn on it
 #define WHOLE_ 0.046f                                        // a piece no larger than this from its middle, a button or a buckle, goes whole
+#define HELD_BY 0.03f                                        // an upper end that lies this near to what is under it is held to it: a waistband
+#define HELD_WIDE 0.15f                                      // the least such an end is across: not the lip of a slash
+#define HELD_WHOLE 0.02f                                     // so far down from there it is held as much,
+#define HELD_TO 0.06f                                        // and from here on not at all
+#define BELTED 0.012f                                        // what has a belt no further over it is held by that,
+#define BELT_HIGH 0.15f                                      // and this is the most a belt is from its lowest to its highest
 enum { UNDER_MOST = 120 };
 
 V3s flex_outs(Mem *m, V3s x, Tris tris) {
@@ -137,7 +143,8 @@ static void on_some(void *of, size_t from, size_t to) {
         for (size_t q = 0; q < l.n; q++) PUSH(w->m, o, l.p[q].v);
         w->g->on.p[i] = o;
         float first = 0.f;
-        if (l.n) { const uint32_t b = (uint32_t)l.p[0].key; memcpy(&first, &b, 4); first = withinf(first, APART[0] * k, APART[1] * k); }
+        w->g->rest.p[i] = FLT_MAX;
+        if (l.n) { const uint32_t b = (uint32_t)l.p[0].key; memcpy(&first, &b, 4); w->g->rest.p[i] = first; first = withinf(first, APART[0] * k, APART[1] * k); }
         w->g->gap.p[i] = first;
     }
     mem_close(&own);
@@ -303,6 +310,84 @@ static void sewn_with(Telling *w, uint32_t g, Tris patches) {
     for (size_t i = 0; i < all.n; i++) if (!i || by_ends(&all.p[i - 1], &all.p[i])) PUSH(m, w->g->seams, all.p[i]);
 }
 
+/// How far along the cloth each point is from those marked, no more than `most_`.
+static Floats along_from(Mem *m, const Garment *g, Flags from, float most_) {
+    Floats o = {0};
+    SIZED(m, o, from.n);
+    for (size_t v = 0; v < o.n; v++) o.p[v] = from.p[v] ? 0.f : most_;
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t i = 0; i < g->sides.n; i++) {
+            const Side_ *s = &g->sides.p[i];
+            float *a = &AT(o, s->a), *b = &AT(o, s->b);
+            if (*a + s->long_ < *b) { *b = *a + s->long_; more = true; }
+            if (*b + s->long_ < *a) { *a = *b + s->long_; more = true; }
+        }
+    }
+    return o;
+}
+/// What the points marked hold, and less and less of what is beside them.
+static void hold_from(Mem *m, Garment *g, Flags from, float k) {
+    const Floats far = along_from(m, g, from, HELD_TO * k);
+    for (size_t v = 0; v < far.n; v++) if (g->on.p[v].n) g->held.p[v] = mostf(g->held.p[v], ease01((HELD_TO * k - far.p[v]) / ((HELD_TO - HELD_WHOLE) * k)));
+}
+/// The upper end of a garment, if it lies close all round, holds it to the body: a waistband, the top of a stocking, a belt.
+static void held_up(Mem *m, Garment *g, V3s here, Edges hem, float k) {
+    Ids up = {0};
+    Flags top = {0};
+    SIZED(m, up, here.n);
+    ZEROES(m, top, here.n);
+    for (size_t v = 0; v < up.n; v++) up.p[v] = (uint32_t)v;
+    for (size_t v = 0; v < here.n; v++) {
+        if (!g->ends.p[v] || g->rest.p[v] > HELD_BY * k) continue;
+        // The cloth goes down from there.
+        V3 to = v3(0.f, 0.f, 0.f);
+        const Ids l = g->round.p[v];
+        for (size_t i = 0; i < l.n; i++) to = add(to, sub(AT(here, l.p[i]), here.p[v]));
+        top.p[v] = unit(to).c[2] < -0.5f;
+    }
+    for (size_t e = 0; e < hem.n; e++) {
+        if (!AT(top, hem.p[e].v[0]) || !AT(top, hem.p[e].v[1])) continue;
+        const uint32_t a = root(up, hem.p[e].v[0]), b = root(up, hem.p[e].v[1]);
+        if (a != b) up.p[a > b ? a : b] = a > b ? b : a;
+    }
+    V3s low = {0}, high = {0};
+    SIZED(m, low, here.n);
+    SIZED(m, high, here.n);
+    for (size_t v = 0; v < here.n; v++) low.p[v] = high.p[v] = here.p[v];
+    for (size_t v = 0; v < here.n; v++) { const uint32_t r = root(up, (uint32_t)v); for (int i = 0; i < 3; i++) { low.p[r].c[i] = leastf(low.p[r].c[i], here.p[v].c[i]); high.p[r].c[i] = mostf(high.p[r].c[i], here.p[v].c[i]); } }
+    for (size_t v = 0; v < here.n; v++) if (top.p[v]) { const uint32_t r = root(up, (uint32_t)v); top.p[v] = mostf(high.p[r].c[0] - low.p[r].c[0], high.p[r].c[1] - low.p[r].c[1]) > HELD_WIDE * k; }
+    hold_from(m, g, top, k);
+}
+/// What was put on over a garment and is of no garment itself: a pouch, a dagger, a belt. Cloth is not laid on it.
+static bool carried_over(const Dressing *d, size_t t, uint32_t part) { return !d->worn.p[t] && d->part.n && AT(d->part, t) > part && d->part.p[t] < d->tris.n; }
+/// What lies close under a belt is held by it.
+static void held_belted(const Dressing *d, Garment *g, V3s here, uint32_t part) {
+    const float k = d->k;
+    LIST(Box3, Boxes);
+    Boxes box = {0};
+    for (size_t t = 0; t < d->tris.n; t++) {
+        if (!carried_over(d, t, part)) continue;
+        while (box.n <= d->part.p[t]) PUSH(d->m, box, ((Box3){v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)}));
+        Box3 *b = &AT(box, d->part.p[t]);
+        for (int i = 0; i < 3; i++) { const V3 p = AT(d->at, d->tris.p[t].v[i]); b->lo = lower(b->lo, p); b->hi = upper(b->hi, p); }
+    }
+    Tris belts = {0};
+    for (size_t t = 0; t < d->tris.n; t++) {
+        if (!carried_over(d, t, part)) continue;
+        const Box3 *b = &AT(box, d->part.p[t]);
+        const V3 size = sub(b->hi, b->lo);
+        if (leastf(size.c[0], size.c[1]) > HELD_WIDE * k && size.c[2] < BELT_HIGH * k) PUSH(d->m, belts, d->tris.p[t]);
+    }
+    if (!belts.n) return;
+    const Bvh tree = tree_of(d->m, d->at, belts, d->threads);
+    Flags under = {0};
+    ZEROES(d->m, under, here.n);
+    bool any = false;
+    for (size_t v = 0; v < under.n; v++) { Near q; under.p[v] = g->rest.p[v] < HELD_BY * k && bvh_nearest(&tree, here.p[v], BELTED * k, &q); any |= under.p[v]; }
+    if (any) hold_from(d->m, g, under, k);
+}
+
 static bool garment(const Dressing *d, uint32_t g, Garment *o) {
     Mem *m = d->m;
     const float k = d->k;
@@ -346,12 +431,15 @@ static bool garment(const Dressing *d, uint32_t g, Garment *o) {
         for (size_t i = 0; i < d->foot.p[l].n; i++) under += over_point(&w, d->foot.p[l].p[i], &far, &q);
         within_.p[l] = under * 2 > d->foot.p[l].n;
     }
+    uint32_t part = 0;
+    for (size_t t = 0; d->part.n && t < n; t++) if (d->worn.p[t] == g * 2) { part = AT(d->part, t); break; }
     // What it lies on: all that is under it and stays by it. An arm that hangs beside a shirt's side does not.
     Flags below = {0}, in = {0};
     ZEROES(m, below, d->at.n);
     ZEROES(m, in, d->at.n);
     for (size_t t = 0; t < n; t++) {
         const uint32_t on = d->worn.p[t];
+        if (carried_over(d, t, part)) continue;
         const bool moves = swings(d, t), of_it = AT(within_, on / 2) && !moves;
         if (of_it) for (int i = 0; i < 3; i++) AT(in, d->tris.p[t].v[i]) = 1;
         if (on / 2 >= g || on % 2 || moves || of_it || (w.loose && !bare(d, (uint32_t)t))) continue;
@@ -362,7 +450,10 @@ static bool garment(const Dressing *d, uint32_t g, Garment *o) {
     w.out = flex_outs(m, w.here, o->tris);
     ZEROES(m, o->on, many);
     SIZED(m, o->gap, many);
+    SIZED(m, o->rest, many);
+    ZEROES(m, o->held, many);
     share(many, 64, d->threads, on_some, &w);
+    if (!w.loose) { held_up(m, o, w.here, hem, k); held_belted(d, o, w.here, part); }
     o->under = told_lids(&w, marked(m, below), under_some);
     o->tucked = told_lids(&w, marked(m, in), tucked_some);
     SIZED(m, o->lid, many);
@@ -461,6 +552,8 @@ void flex_say_garments(HoardAsk *a, const Garments *all) {
         HOARD_LIST(a, l->thin);
         say_ids(a, l->on);
         HOARD_LIST(a, l->gap);
+        HOARD_LIST(a, l->held);
+        HOARD_LIST(a, l->rest);
         say_lids(a, l->under);
         say_lids(a, l->tucked);
         HOARD_LIST(a, l->lid);

@@ -9,7 +9,10 @@ Flags harness_lames(Mem *m, const Figure *f);               // dress/harness.h, 
 
 #define ASIDE 35.f
 #define GIVES 1.6f                                           // cloth gives by this much before it draws what is beside it along
-#define EVEN 0.3f                                            // how much each point goes with those round it
+#define EVEN 0.3f                                            // how much each point goes with those round it,
+#define HELD_EVEN 0.7f                                       // and one of a band, which is stiff
+#define HELD_GIVES 0.001f                                    // a band may stand off by this much more than it does at rest
+#define ARM_NEAR 0.30f                                       // cloth no further than this from where an arm begins is let go with it
 #define DEEP 0.06f                                           // what has a garment over it by no more than this has come through it
 #define TURNS_BY 0.5f                                        // cloth whose way out is further round than this once it is settled was turned over
 #define LEAST 3e-4f                                          // under this it is not worth a move
@@ -18,9 +21,10 @@ enum { HIPS = 6, RAISES = 2, KNEES = 4, TIMES = 60, LOOK = 5, LAST = 8, POSES = 
 static const float AHEAD[HIPS] = {-30.f, 0.f, 30.f, 60.f, 90.f, 120.f}, RAISED[RAISES] = {0.f, 75.f}, KNEE[KNEES] = {0.f, 60.f, 110.f, 140.f};
 
 /// An angle a joint is set at, or two hips together: how much of its shape a pose has goes by how near it is to that.
-typedef enum { SET_HIPS, SET_ASIDE, SET_ASTRIDE, SET_KNEE } SetIs;
-typedef struct { SetIs is; size_t i, k; } Set;               // both thighs, by AHEAD; one out to its side, by RAISED; both out at once; a knee, by KNEE
-typedef struct { size_t thigh[2], calf[2], hips; Pose rest; } Legs;
+typedef enum { SET_HIPS, SET_ASIDE, SET_ASTRIDE, SET_KNEE, SET_ARM } SetIs;
+typedef struct { SetIs is; size_t i, k; } Set;               // both thighs, by AHEAD; one out to its side, by RAISED; both out at once; a knee, by KNEE; an arm has no
+                                                             // shapes of its own, cloth about it is let go only as it lies at some moment
+typedef struct { size_t thigh[2], calf[2], hips, arm[2], fore[2]; Pose rest; } Legs;
 typedef struct { float ahead[2], aside[2], knee[2]; } Bent;
 LIST(Bent, Bents);
 LIST(Bents, BentsList);
@@ -39,7 +43,8 @@ static float shared(const float *knots, size_t n, size_t i, float x) {
     return x < knots[i] && i ? share_to(knots, i, i - 1, x) : x > knots[i] && i + 1 < n ? share_to(knots, i, i + 1, x) : 1.f;
 }
 static bool legs_of(Mem *m, const Figure *f, Words names, Legs *o) {
-    static const char *const T[2] = {"thigh_l", "thigh_r"}, *const C[2] = {"calf_l", "calf_r"};
+    static const char *const T[2] = {"thigh_l", "thigh_r"}, *const C[2] = {"calf_l", "calf_r"}, *const A[2] = {"upperarm_l", "upperarm_r"}, *const E[2] = {"lowerarm_l", "lowerarm_r"};
+    for (int i = 0; i < 2; i++) { o->arm[i] = moved_find(names, A[i]); o->fore[i] = moved_find(names, E[i]); }
     for (int i = 0; i < 2; i++) if ((o->thigh[i] = moved_find(names, T[i])) == NO_BONE || (o->calf[i] = moved_find(names, C[i])) == NO_BONE) return false;
     o->hips = f->joints.p[o->thigh[0]].parent;
     if (o->hips == NO_BONE || f->joints.p[o->thigh[1]].parent != o->hips) return false;
@@ -79,6 +84,7 @@ static Pose set_pose(Mem *m, const Legs *l, const Figure *f, Set s) {
         case SET_HIPS: for (int i = 0; i < 2; i++) { bone[i] = l->thigh[i]; by[i] = leg_turn(l, i, AHEAD[i ? s.k : s.i], 0.f); } break;
         case SET_ASIDE: bone[0] = l->thigh[s.i]; by[0] = leg_turn(l, (int)s.i, RAISED[s.k], ASIDE); break;
         case SET_ASTRIDE: for (int i = 0; i < 2; i++) { bone[i] = l->thigh[i]; by[i] = leg_turn(l, i, RAISED[s.k], ASIDE); } break;
+        case SET_ARM: break;
         case SET_KNEE: bone[0] = l->calf[s.i]; by[0] = quat_axis(v3(1.f, 0.f, 0.f), to_radians(KNEE[s.k])); break;
     }
     Pose g = {0};
@@ -116,12 +122,14 @@ static float set_much(Set s, const Bent *b) {
         case SET_HIPS: return shared(AHEAD, HIPS, s.i, b->ahead[0]) * shared(AHEAD, HIPS, s.k, b->ahead[1]);
         case SET_ASIDE: return goes_out(b, s.i, s.k);
         case SET_ASTRIDE: return leastf(goes_out(b, 0, s.k), 1.f) * leastf(goes_out(b, 1, s.k), 1.f);
+        case SET_ARM: return 0.f;
         default: return shared(KNEE, KNEES, s.k, b->knee[s.i]);
     }
 }
 /// How much of what is at a place at rest is let go: about the joint, and none of it further off.
 static float set_goes(Set s, const Legs *l, V3 p, float k) {
     if (s.is == SET_KNEE) return p.c[0] * leg_out(l, (int)s.i) <= 0.f ? 0.f : ease01((0.21f * k - len(sub(p, l->rest.p[l->calf[s.i]].t))) / (0.06f * k));
+    if (s.is == SET_ARM) return l->arm[s.i] == NO_BONE ? 0.f : ease01((ARM_NEAR * k - len(sub(p, l->rest.p[l->arm[s.i]].t))) / (0.08f * k));
     const float up = p.c[2] - l->rest.p[l->thigh[0]].t.c[2];
     return ease01((up + 0.36f * k) / (0.08f * k)) * ease01((0.20f * k - up) / (0.08f * k));
 }
@@ -195,7 +203,8 @@ static void even_some(void *of, size_t from, size_t to) {
         const Ids n = w->l->round.p[v];
         V3 s = v3(0.f, 0.f, 0.f);
         for (size_t i = 0; i < n.n; i++) s = add(s, sub(AT(w->x, n.p[i]), AT(w->was, n.p[i])));
-        w->next.p[v] = add(w->was.p[v], add(mul(sub(w->x.p[v], w->was.p[v]), 1.f - EVEN), mul(mul(s, 1.f / (float)(n.n ? n.n : 1)), EVEN)));
+        const float even = EVEN + (HELD_EVEN - EVEN) * w->l->held.p[v];
+        w->next.p[v] = add(w->was.p[v], add(mul(sub(w->x.p[v], w->was.p[v]), 1.f - even), mul(mul(s, 1.f / (float)(n.n ? n.n : 1)), even)));
     }
 }
 static void deeper_some(void *of, size_t from, size_t to) {
@@ -269,6 +278,8 @@ static void settled(Mem *m, const Figure *f, const Tris *tris, const Garments *a
             }
             // How far it went is evened out along the cloth, but for the last few times.
             if (i + 6 < TIMES) { share(n, 512, threads, even_some, &w); const V3s t = w.x; w.x = w.next; w.next = t; }
+            // What is held stays about as near to what is under it as it lay: evened out with the cloth below it a waistband would be carried off the body.
+            if (i + 6 < TIMES) for (size_t v = 0; v < n; v++) if (l->held.p[v] > 0.f && w.lies.p[v].is) { const Lain *o = &w.lies.p[v]; const float s = dot(sub(w.x.p[v], o->at), o->way), far = mostf(l->rest.p[v], l->gap.p[v]) + HELD_GIVES * k; if (s > far) w.x.p[v] = add(w.x.p[v], mul(o->way, (far - s) * l->held.p[v])); }
             for (size_t v = 0; v < n; v++) if (w.lies.p[v].is) { const Lain *o = &w.lies.p[v]; const float s = dot(sub(w.x.p[v], o->at), o->way), gap = l->gap.p[v]; if (s < gap) w.x.p[v] = add(w.x.p[v], mul(o->way, gap - s)); }
             for (size_t u = 0; u < l->under.n; u++) {
                 const Held *h = &w.holds.p[u];
@@ -347,7 +358,7 @@ typedef struct { const FollowSim *s; SwingPlaces placed; FollowTurns turns; } Ha
 LIST(Hangs_, HangsList);
 typedef struct {
     Mem *m; const Figure *f; Legs legs; Tris tris; Garments layers; float k; Floats on_arm; BentsList bent; Shapes shapes; Set *used; size_t *used_at; Shape *made;
-    Moments looks, poses; LookWorn eye; LookSide sides[LOOK_SIDES]; Lefts left; MoveList *found; Flags better; HangsList hung;
+    Moments looks, poses; LookWorn eye; LookSide sides[LOOK_SIDES]; Lefts left; MoveList *found; Flags better; HangsList hung; bool plated[2];
     Hoard *hoard; HoardAsk ground, seen; HoardKey of[SETS];   // what all of a hoard's keys here begin with, the same with what one looks by, and what names each of `shapes`
 } Flexing;
 
@@ -415,9 +426,12 @@ static MoveList lain(Mem *m, Mem *keep, const Flexing *w, Pose pose, const Offs 
     const V3s was = put_at(m, w->f, by, on, &each), at = SAME_OF(m, was);
     SIZED(m, goes, at.n);
     for (size_t v = 0; v < at.n; v++) {
-        float most_ = 0.f;
-        for (size_t i = 0; i < many; i++) { const float x = set_goes(about[i], &w->legs, w->f->mesh.at.p[v], w->k); most_ = many > 1 ? mostf(most_, x) : x; }
-        goes.p[v] = most_ * mostf(1.f - w->on_arm.p[v] / 0.3f, 0.f);
+        float most_ = 0.f, arm = 0.f;
+        for (size_t i = 0; i < many; i++) {
+            const float x = set_goes(about[i], &w->legs, w->f->mesh.at.p[v], w->k);
+            if (about[i].is == SET_ARM) arm = mostf(arm, x); else most_ = many > 1 ? mostf(most_, x) : x;
+        }
+        goes.p[v] = mostf(most_ * mostf(1.f - w->on_arm.p[v] / 0.3f, 0.f), arm);
     }
     settled(m, w->f, &w->tris, &w->layers, false, at, goes, w->k, 1);
     went(keep, w, each, at, was, &o);
@@ -451,9 +465,15 @@ static void shape_some(void *of, size_t from, size_t to) {
         mem_close(m);
     }
 }
+/// Whether an arm goes up from its shoulder, so that cloth about it is let go: not under a plate, which that would come up through.
+static bool arm_up(const Flexing *w, Xfs by, size_t i) {
+    const size_t up = w->legs.arm[i], fore = w->legs.fore[i];
+    if (up == NO_BONE || fore == NO_BONE || w->plated[i]) return false;
+    return xf_point(&AT(by, up), AT(w->legs.rest, fore).t).c[2] > xf_point(&AT(by, up), AT(w->legs.rest, up).t).c[2];
+}
 static void look_some(void *of, size_t from, size_t to) {
     Flexing *w = of;
-    const Set about[3] = {{SET_HIPS, 0, 0}, {SET_KNEE, 0, 1}, {SET_KNEE, 1, 1}};
+    Set about[5] = {{SET_HIPS, 0, 0}, {SET_KNEE, 0, 1}, {SET_KNEE, 1, 1}};
     for (size_t n = from; n < to; n++) {
         const Moment at = w->looks.p[n];
         const Pose pose = AT(AT(w->f->clips, at.clip).frames, at.frame);
@@ -478,7 +498,9 @@ static void look_some(void *of, size_t from, size_t to) {
         const V3s x = put_at(m, w->f, by, &on, NULL);
         const float was = is_out(m, &w->layers, &w->tris, x, w->k) ? poke_bare(m, w->f, &w->eye, w->sides, LOOK_SIDES, x) : 0.f;
         if (was > 0.f) {
-            const MoveList l = lain(m, m, w, pose, &on, about, 3);
+            size_t many = 3;
+            for (size_t i = 0; i < 2; i++) if (arm_up(w, by, i)) about[many++] = (Set){SET_ARM, i, 0};
+            const MoveList l = lain(m, m, w, pose, &on, about, many);
             offs_more(&on, l, 1.f, true);
             // Only one that betters it.
             if (poke_bare(m, w->f, &w->eye, w->sides, LOOK_SIDES, put_at(m, w->f, by, &on, NULL)) < was * 0.7f) { w->better.p[n] = 1; for (size_t i = 0; i < l.n; i++) PUSH(w->m, w->found[n], l.p[i]); }
@@ -644,6 +666,8 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Hoa
         for (int i = 0; i < HANGS; i++) s += AT(arm, h->c[i].bone) ? h->c[i].by : AT(lame, h->c[i].bone) ? h->c[i].by * 0.6f : 0.f;
         w.on_arm.p[v] = s;
     }
+    const Ids plate = dress_layer(&f->mesh, "plate");
+    for (size_t t = 0; t < plate.n; t++) for (int c = 0; plate.p[t] > 0 && c < 3; c++) for (size_t i = 0; i < 2; i++) w.plated[i] |= set_goes((Set){SET_ARM, i, 0}, &w.legs, AT(f->mesh.at, w.tris.p[t].v[c]), k) > 0.f;
     if (hoard) {
         HoardAsk a = hoard_ask("fold");
         HOARD_ONE(&a, k);
@@ -652,6 +676,7 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Hoa
         hoard_skin(&a, f->skin, (Ids){0});
         HOARD_LIST(&a, w.on_arm);
         flex_say_garments(&a, &w.layers);
+        HOARD_ONE(&a, w.legs.arm); HOARD_ONE(&a, w.legs.fore); HOARD_LIST(&a, w.legs.rest); HOARD_ONE(&a, w.plated);
         for (int i = 0; i < 2; i++) { HOARD_ONE(&a, AT(w.legs.rest, w.legs.thigh[i]).t); HOARD_ONE(&a, AT(w.legs.rest, w.legs.calf[i]).t); }
         w.ground = a;
     }

@@ -971,7 +971,7 @@ static RigFinding finding_of(Mem *m, const BrokenWhole *w, const BrokenSpot *s, 
             } else if (hand) {
                 what = rig_words(m, "%s is torn out in shards, %.0f times its length, %s", name, times, cm2);
                 fix = "the hand is bent further than its skin goes: a thicker or thinner thing to hold, roll= or seat= of the grip, or fingers less closed";
-            } else { what = rig_words(m, "%s is drawn out to %.0f times its length, %s", name, times, cm2); fix = skin ? advice_skin(m, twisted, "") : advice_torn(m, how, twisted); }
+            } else { what = rig_words(m, "%s is drawn out to %.0f times its length, %s", name, times, cm2); fix = skin && how != ON_SKIN ? advice_skin(m, twisted, "") : advice_torn(m, how, twisted); }
             break;
         case BROKEN_FOLDED: what = rig_words(m, "%s lies folded in blades, %s", name, cm2); fix = skin ? advice_skin(m, twisted, "more tris=, ") : "the cloth lies crumpled into itself: less wide= or long=, fewer things under it, or a smaller step="; break;
         case BROKEN_BACK:
