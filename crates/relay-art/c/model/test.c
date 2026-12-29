@@ -2,15 +2,18 @@
 //   test steps <n>    n steps of numbers that make sense, on small bodies, each finished with tangents; one thread and four the same
 //   test spoilt <n>   n steps of numbers that make none: refused, or made
 //   test files <n>    n .glb, .stl, fonts and texts with a byte or some wrong
+//   test odd          .glb files made elsewhere, one for each odd thing they say (probe/odd.h)
 //   test race <n>     n threads at once, each finishing assets with one memory of what is shut in
 // run: steps 260
 // run: spoilt 400
 // run: files 400
+// run: odd
 // threads: steps 42
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
 #include "model/model.h"
+#include "probe/odd.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 /// Throws that change nothing, each place in this file its own: several may stand in one list, whose things C makes in any order.
@@ -246,6 +249,40 @@ static void shared(void) {
     if (!why || strcmp(why, "too many points")) give_up("one list of points in sixty surfaces was read sixty times");
     mem_close(&mem);
 }
+/// Each where its nodes put it, all of its meshes, or refused; and with bytes wrong.
+static void odd(void) {
+    unsigned bad = 0;
+    for (size_t i = 0; i < ODD_MANY; i++) {
+        Mem mem; mem_open(&mem);
+        OddWant want;
+        Imported im = {0};
+        const Bytes b = odd_file(&mem, i, &want);
+        const Why why = import_glb(&mem, b.p, b.n, (Named){"given", 5}, &im);
+        if (why) { printf("%s: refused, %s\n", want.name, why); if (!want.why || !strstr(why, want.why)) { bad++; printf("BAD  it is to be read\n"); } }
+        else {
+            const char *wrong = mesh_wrong(&im.mesh);
+            if (wrong) give_up(wrong);
+            const Mesh cut = mesh_triangulate(&mem, &im.mesh);
+            Tris t = {0};
+            for (size_t f = 0; f < cut.corners.n / 3; f++) PUSH(&mem, t, ((Tri){{cut.corners.p[f * 3], cut.corners.p[f * 3 + 1], cut.corners.p[f * 3 + 2]}}));
+            const OddWant is = odd_seen(cut.at.p, t.p, t.n);
+            printf("%s: %s\n", want.name, odd_said(&mem, &is));
+            if (want.why || !odd_same(&is, &want)) { bad++; printf("BAD  not %s\n", want.why ? "refused" : odd_said(&mem, &want)); }
+        }
+        // The same with bytes wrong: refused, or read as a mesh that holds together.
+        for (uint32_t k = 0; k < 12 && i != 31; k++) {
+            uint32_t s = (uint32_t)(i * 64 + k) * 2654435761u | 1;
+            size_t n;
+            Flags all = {b.p, b.n, b.n};
+            uint8_t *x = spoil(&mem, &all, &s, &n);
+            Imported o = {0};
+            if (!import_glb(&mem, x, n, (Named){"given", 5}, &o) && mesh_wrong(&o.mesh)) give_up(mesh_wrong(&o.mesh));
+            free(x);
+        }
+        mem_close(&mem);
+    }
+    if (bad) { printf("%u wrong\n", bad); exit(1); }
+}
 static void files(uint32_t n) {
     shared();
     Mem fonts; mem_open(&fonts);
@@ -321,6 +358,7 @@ int main(int argc, char **argv) {
     int n = argc > 2 ? atoi(argv[2]) : 40;
     if (!strcmp(what, "race")) race(n);
     else if (!strcmp(what, "files")) files((uint32_t)n);
+    else if (!strcmp(what, "odd")) odd();
     else if (!strcmp(what, "one")) { wild = argc > 3; steps((uint32_t)n, 1, 1, true); }
     else {
         wild = !strcmp(what, "spoilt");

@@ -474,7 +474,7 @@ static void loose(Work *w) {
         enum { ASKS = 300 };
         const Spot s = asks.p[i];
         const uint32_t g = AT(group, s.piece), k = AT(slot, g);
-        if (k == main_ || groups.p[k].low <= w->floor + 0.002f || AT(asked, k)++ % (points.p[k] / ASKS + 1)) continue;
+        if (k == main_ || groups.p[k].low <= w->floor + 2.f * near_ || AT(asked, k)++ % (points.p[k] / ASKS + 1)) continue;
         const Others x = {w, &group, g};
         Near h;
         if (probe_near(&o->tree, s.at, gap.p[k], other, &x, &h)) gap.p[k] = h.d;
@@ -482,7 +482,7 @@ static void loose(Work *w) {
     ProbeSpots air = {0};
     for (size_t i = 0; i < groups.n; i++) {
         const Group *x = &groups.p[i];
-        if (i == main_ || x->low <= w->floor + 0.002f || gap.p[i] <= mostf(0.003f * o->big, 0.0015f)) continue;
+        if (i == main_ || x->low <= w->floor + 2.f * near_ || gap.p[i] <= mostf(0.003f * o->big, 1.5f * near_)) continue;
         const float down = x->low - w->floor;
         const ProbePiece *p = &AT(o->pieces, x->piece);
         PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("%s from the nearest thing%s", probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));

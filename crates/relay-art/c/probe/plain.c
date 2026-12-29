@@ -406,6 +406,9 @@ static void sets(Plain *f, Ids *first) {
             if (set_of(t) != main_) {
                 PUSH(f->m, f->left, jot_say(f->m, "%s: its %s picture lies on another set of UVs than its %s, and is left out", called(f, mat, "a material"), PICTURES[k][2], PICTURES[by][2]));
                 jot_drop(of, PICTURES[k][1]);
+                // What the picture would have made less is all there without it: all aglow, all of it metal.
+                if (k == 3) jot_drop(of, "emissiveFactor");
+                if (k == 1) jot_set(f->m, of, "metallicFactor", jot_whole(f->m, 0));
                 f->changed = true;
             } else if (main_) {
                 jot_drop(t, "texCoord");
