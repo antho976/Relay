@@ -254,7 +254,13 @@ CALL(do_mark) {
     OPTIONS(b, "mark", 2, "name", "by", "fine");
     RStepMark o = {.name = text(&b, "name", "")}; size_t k = 0;
     while (k < COUNT(MARKS) && !recipe_is(o.name, MARKS[k])) k++;
-    if (k == COUNT(MARKS)) star_fail(s, "mark() is one of %t, not %q", call_listed(s, MARKS, COUNT(MARKS)), o.name);
+    if (k == COUNT(MARKS)) {
+        // Any other word is a mark of the recipe's own, unless it reads like one of these.
+        if (!o.name.n || star_nearest(s, o.name, MARKS, COUNT(MARKS))) star_fail(s, "mark() is one of %t, not %q", call_listed(s, MARKS, COUNT(MARKS)), o.name);
+        RTexts *all = &store(s)->marks; bool there = false;
+        for (size_t i = 0; i < all->n; i++) there = there || recipe_alike(all->p[i], o.name);
+        if (!there) ADD(*all, o.name);
+    }
     o.by = call_on_skin(s, got(&b, "by"), "mark() `by`");
     return sculpted(&b, self, (RStep){.is = STEP_MARK, .mark = o});
 }
@@ -363,8 +369,8 @@ CALL(do_surface) {
 /// Paper that knows where on it each place is, for tex.print: u goes across and v up as it is read, from 0 to 1.
 CALL(do_label) {
     UNUSED_;
-    OPTIONS(b, "solid.label", 1, "size", "r", "fn", "n", "lie", "back", "at", "rot", "m");
-    const D2 size = vec2(s, got(&b, "size"), "solid.label() `size`"); Val r = got(&b, "r"), f = got(&b, "fn"); const double back = real(&b, "back", 0.); const bool lie = flag(&b, "lie", false);
+    OPTIONS(b, "solid.label", 1, "size", "r", "round", "closed", "swell", "fn", "n", "lie", "disc", "back", "at", "rot", "m");
+    const D2 size = vec2(s, got(&b, "size"), "solid.label() `size`"); Val r = got(&b, "r"), f = got(&b, "fn"); const double back = real(&b, "back", 0.); const bool lie = flag(&b, "lie", false), disc = flag(&b, "disc", false);
     D2 round = {{0., 0.}}, n = {{1., 1.}}; RShapeMesh o = {.uvs = {.is = true}};
     if (BAD) return WRONG_;
     for (int i = 0; i < 2; i++) if (!(size.c[i] > 0. && size.c[i] < 100.)) STOP("solid.label() `size` is (across, up) in metres, above 0, not %g", size.c[i]);
@@ -377,11 +383,36 @@ CALL(do_label) {
         n.c[0] = most(ceil(size.c[0] / wide * 9.), 2.);
     }
     if (given(f)) n = (D2){{16., 8.}};
+    if (disc && !has(&b, "n")) n = (D2){{most(n.c[0], 10.), most(n.c[1], 10.)}};
     if (has(&b, "n")) n = numeric(got(&b, "n")) ? (D2){{num(s, got(&b, "n"), "solid.label() `n`"), n.c[1]}} : vec2(s, got(&b, "n"), "solid.label() `n`");
     if (BAD) return WRONG_;
+    if (has(&b, "round")) {
+        // Round something with corners: each side has points of its own, so that a corner stays sharp.
+        const D2s p = call_points2(s, got(&b, "round"), "solid.label() `round`"); const double swell = real(&b, "swell", 0.); double all = 0., had = 0.; uint32_t k = 0;
+        if (BAD) return WRONG_;
+        if (p.n < 3 || p.n > 64) STOP("solid.label() `round` is the outline it goes round, 3 to 64 points seen from above, against the clock");
+        const size_t sides = p.n - (flag(&b, "closed", true) ? 0 : 1);
+        for (size_t i = 0; i < sides; i++) all += hypot(p.p[(i + 1) % p.n].c[0] - p.p[i].c[0], p.p[(i + 1) % p.n].c[1] - p.p[i].c[1]);
+        if (!(all > 0.)) STOP("solid.label() `round` has no length");
+        const uint32_t across = swell != 0. ? 6 : 1, up = swell != 0. ? 6 : 1;
+        for (size_t i = 0; i < sides; i++) {
+            const D2 q = p.p[i], e = {{p.p[(i + 1) % p.n].c[0] - q.c[0], p.p[(i + 1) % p.n].c[1] - q.c[1]}}; const double side = hypot(e.c[0], e.c[1]);
+            if (!(side > 0.)) continue;
+            for (uint32_t j = 0; j <= up; j++) for (uint32_t x = 0; x <= across; x++) {
+                const double u = (double)x / across, v = (double)j / up, out = swell * sin(3.141592653589793 * u) * sin(3.141592653589793 * v) * (i % 3 == 1 ? -.6 : 1.);
+                ADD(o.positions, v3((float)(q.c[0] + e.c[0] * u + e.c[1] / side * out), (float)(q.c[1] + e.c[1] * u - e.c[0] / side * out), (float)(v * size.c[1]))); ADD(o.uvs.v, ((V2){{(float)((had + side * u) / all), (float)v}}));
+            }
+            for (uint32_t j = 0; j < up; j++) for (uint32_t x = 0; x < across; x++) { const uint32_t c = k + j * (across + 1) + x, w = across + 1; ADD(o.tris, (Tri){{c, c + 1, c + w + 1}}); ADD(o.tris, (Tri){{c, c + w + 1, c + w}}); }
+            k += (across + 1) * (up + 1); had += side;
+        }
+        return call_set(s, (RShape){.is = SHAPE_MESH, .mesh = o}, &b);
+    }
     const uint32_t nu = (uint32_t)within(n.c[0], 1., 256.), nv = (uint32_t)within(n.c[1], 1., 256.), row = nu + 1;
     for (uint32_t j = 0; j <= nv; j++) for (uint32_t i = 0; i <= nu; i++) {
-        const double u = (double)i / nu, v = (double)j / nv; D3 at = lie ? d3((u - .5) * size.c[0], (v - .5) * size.c[1], 0.) : d3((u - .5) * size.c[0], 0., v * size.c[1]);
+        double u = (double)i / nu, v = (double)j / nv;
+        // A round piece is cut out of the same drawing: the square's rim drawn in to the circle.
+        if (disc) { const double x = u * 2. - 1., y = v * 2. - 1.; u = .5 + .5 * x * sqrt(1. - y * y / 2.); v = .5 + .5 * y * sqrt(1. - x * x / 2.); }
+        D3 at = lie ? d3((u - .5) * size.c[0], (v - .5) * size.c[1], 0.) : d3((u - .5) * size.c[0], 0., v * size.c[1]);
         if (given(f)) {
             const Val p = star_call(s, f, (const Val[]){star_num(u), star_num(v)}, 2);
             if (wrong(p)) return star_fail_in(s, "solid.label() `fn`: ");

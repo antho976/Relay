@@ -150,6 +150,7 @@ typedef struct StarBook StarBook;
 StarBook *star_book(Star *s, const char *name, const char *text, size_t n);          // NULL: told. The text is to last as long as the run
 Val star_book_has(const StarBook *b, const char *name);                              // what it calls so; V_UNSET: nothing
 Val star_book_call(Star *s, StarBook *b, const char *name, const Val *args, size_t n);
+bool star_book_runs(const Star *s);
 void *star_of(Star *s);                                              // whatever the tool keeps with a run
 void star_keep(Star *s, void *of);
 /// `math` and `vec`, as src/starlib.rs has them.

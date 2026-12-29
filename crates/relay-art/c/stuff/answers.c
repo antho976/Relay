@@ -28,7 +28,7 @@ typedef struct {
     Courses courses;
     Laid1s laid;                   // on beasts
     Drawn1s drawn;                 // on faces
-    V2s paper;                     // where each point of the body is on its label, where anything is printed
+    Paper paper;                   // where each point of the body is on its label, where anything is printed
 } StuffFound;
 
 /// A word that outlives the painting that said it.
@@ -369,7 +369,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
             return;
         }
         case STUFF_PRINT: {
-            const V2s *uv = o && o->paper.n ? &o->paper : NULL;
+            const Paper *uv = o && o->paper.uv.n ? &o->paper : NULL;
             if (((const PrintAsk *)what)->color) printed_color(uv, what, b, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else printed_run(uv, what, b, out);
             return;
         }

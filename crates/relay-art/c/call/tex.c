@@ -640,7 +640,7 @@ CALL(tex_mark) {
     UNUSED_;
     static const char *const LAND[] = {"rock", "soil", "flow", "high", "wind"}; static const CallNames LANDS = {"", LAND, 5}; Text name = said(a[0]);
     const RTexts *own = &store(s)->marks;
-    bool clay = false; const char *all = "";
+    bool clay = star_book_runs(s); const char *all = "";
     for (size_t i = 0; i < own->n; i++) { clay = clay || recipe_alike(own->p[i], name); all = call_say(s, "%s%s%.*s", all, i ? ", " : "", (int)own->p[i].n, own->p[i].p); }
     if (!clay && own->n && !in(&call_MARKS, name) && !in(&LANDS, name)) STOP("mark() is one of %t, %t, or what clay above was marked with (%s), not %q", call_listed(s, call_MARKS.of, call_MARKS.n), call_listed(s, LAND, 5), all, name);
     if (!clay && !in(&call_MARKS, name) && !in(&LANDS, name)) STOP("mark() is one of %t, %t, not %q", call_listed(s, call_MARKS.of, call_MARKS.n), call_listed(s, LAND, 5), name);

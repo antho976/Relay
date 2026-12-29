@@ -808,6 +808,7 @@ Val star_book_has(const StarBook *b, const char *name) {
     for (size_t i = 0; i < b->n_module; i++) if (same_text(text_of(b->module_names[i]), t)) return b->module[i];
     return UNSET;
 }
+bool star_book_runs(const Star *s) { return s->book != NULL; }
 Val star_book_call(Star *s, StarBook *b, const char *name, const Val *args, size_t n) {
     if (s->failed) return WRONG;
     Val f = star_book_has(b, name);

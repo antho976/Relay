@@ -2,8 +2,13 @@
 #pragma once
 #include "stuff/asks.h"
 
-/// Finds where each point of the body is on its paper, where any coat has a print, and draws them all before the first pixel.
-void printed_ready(const Painting *p, V2s *uv);
-/// `uv` NULL: there is no paper, and all has the print's mean.
-void printed_run(const V2s *uv, const PrintAsk *a, Batch *b, Floats out);
-void printed_color(const V2s *uv, const PrintAsk *a, Batch *b, V3s out);
+/// Where each point of a body is on its paper. A point where two sides of a box meet is in two places of it: `edge` has the faces round such a one,
+/// from `first` of it on, and their three points and places.
+typedef struct { uint32_t v[3]; V2 at[3]; } PaperFace;
+LIST(PaperFace, PaperFaces);
+typedef struct { V2s uv; Ids first; PaperFaces edge; } Paper;
+/// Finds that, where any coat has a print, and draws them all before the first pixel.
+void printed_ready(const Painting *p, Paper *paper);
+/// `paper` NULL: there is none, and all has the print's mean.
+void printed_run(const Paper *paper, const PrintAsk *a, Batch *b, Floats out);
+void printed_color(const Paper *paper, const PrintAsk *a, Batch *b, V3s out);

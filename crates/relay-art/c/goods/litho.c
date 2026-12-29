@@ -262,7 +262,7 @@ static void paint(Ink *k) {
     const D3 main_ = INK(0, 0x2f6a8a), white = HEX(f4f2ea); const double m = X / 2., w = least(X * .24, .7);
     sheet(k, white); ink_rect(k, 0, .66, X, 1, main_, 1.);
     BLOB(k, main_, 1., d2(-.1, .60), d2(X * .1, .50), d2(X * .2, .62), d2(X * .33, .49), d2(X * .45, .60), d2(X * .6, .48), d2(X * .72, .61), d2(X * .88, .50), d2(X + .1, .60), d2(X + .1, .8), d2(-.1, .8));
-    name_in(k, OR(0, "HARBOUR"), m, .08, .36, w * 1.8, SANS, .06, HEX(20262c), NULL); ink_text(k, OR(1, "gloss for wood and metal"), m, .445, .045, SANS, .5, w * 1.7, HEX(20262c), 1.);
+    name_in(k, OR(0, "HARBOUR"), m, .08, .36, w * 1.3, SANS, .06, HEX(20262c), NULL); ink_text(k, OR(1, "gloss for wood and metal"), m, .445, .045, SANS, .5, w * 1.35, HEX(20262c), 1.);
     ink_round(k, m - .17, .64, m + .17, .82, .03, white, 1.); ink_text(k, W("2.5 L"), m, .765, .09, SANS, .5, 0., HEX(20262c), 1.); ink_text(k, OR(2, "SKY BLUE"), m, .93, .05, SANS, .5, w * 1.6, on(main_, white, HEX(20262c)), 1.);
     ink_lines(k, SAYS_HOW, 0, X * .05, .62, X * .22, .94, MM(1.8), SANS, false, on(main_, white, HEX(20262c)), 1.); ink_bars(k, X * .80, .64, X * .94, .90, k->a->seed);
 }
@@ -270,7 +270,7 @@ static void oil(Ink *k) {
     const D3 main_ = INK(0, 0xb8261c), second = INK(1, 0xf0c22a); const double m = X / 2.;
     sheet(k, main_); ink_rect(k, 0, .62, X, .68, second, 1.); ink_rect(k, 0, .72, X, .74, second, 1.);
     ink_disc(k, m, .34, least(.26, X * .4), second, 1.); picture(k, SOME(2), "gear", m, .34, least(.20, X * .3), main_, true);
-    name_in(k, OR(0, "ATLAS"), m, .76, .92, X * .8, SANS, .1, HEX(fdf6e2), NULL); ink_text(k, OR(1, "MOTOR OIL"), m, .67, .04, SANS, .5, X * .7, main_, 1.);
+    name_in(k, OR(0, "ATLAS"), m, .76, .92, X > 1.2 ? X * .30 : X * .8, SANS, .1, HEX(fdf6e2), NULL); ink_text(k, OR(1, "MOTOR OIL"), m, .67, .04, SANS, .5, X * .7, main_, 1.);
 }
 static void parts(Ink *k) {
     const D3 main_ = INK(0, 0x1f4a78), second = INK(1, 0xe0912a), white = HEX(f4f2ea); const double fold = k->a->fold > 0. ? k->a->fold : 1., half = fold < 1. ? X / 2. : X, front = half * fold;
@@ -416,6 +416,21 @@ static void cover(Ink *k) {
     sheet(k, main_); ink_fade(k, 0, .24, X, 1, ink_mix(main_, white, .55), ink_dim(main_, .6)); picture(k, SOME(2), "head", X * .5, .66, least(X * .44, .34), dark, false);
     ink_rect(k, 0, 0, X, .21, white, 1.); name_in(k, OR(0, "HOME"), X / 2., .03, .19, X * .9, SANS, 0., main_, NULL); ink_text(k, OR(1, "31 things to mend yourself"), X * .06, .30, .036, SANS, 0., X * .85, dark, 1.); ink_text(k, W("No. 8"), X * .94, .96, .03, SANS, 1., 0., white, 1.); ink_bars(k, X * .06, .88, X * .30, .97, k->a->seed);
 }
+/// The paper round a novel: a flat picture that runs over all of it, its name on the front and down the spine.
+static void jacket(Ink *k) {
+    static const uint32_t SKY[] = {0xe8a23a, 0x1f3a5a, 0xc8d4cc, 0xd8553a, 0x24504a, 0xe6d6b4, 0x3a2a4e, 0x9ab8c8}, LAND[] = {0x2a2f4a, 0xd8694a, 0x2f5a4c, 0x1c1a28, 0xe8c25a, 0x8a3a2c, 0xd8a8a0, 0x24344a};
+    const unsigned s = k->a->seed; const D3 sky = INK(0, SKY[s % 8]), land = INK(1, LAND[s % 8]), pale = HEX(f6efdc), dark = HEX(17151a); const double f = k->a->fold > 0. ? k->a->fold : .8, spine = X * (1. - f) / (1. + f), front = (X - spine) / 2., x = X - front, m = x + front / 2., sx = front, c = sx + spine / 2.;
+    const D3 type = on(sky, pale, dark); const int how = (int)(s / 3 % 5); sheet(k, sky);
+    if (how == 0) { ink_disc(k, m, .60, front * .26, land, 1.); for (int i = 0; i < 4; i++) ink_rect(k, 0, .66 + i * .085, X, 1., ink_mix(land, dark, .18 * i), 1.); }
+    if (how == 1) { ink_disc(k, m + front * .16, .46, front * .10, pale, 1.); for (int i = 0; i < 3; i++) { const double y = .62 + i * .11; const D3 c_ = ink_mix(ink_mix(sky, land, .4 + .3 * i), dark, .08 * i); for (int j = -1; j < 7; j++) { const double w = X * .22, q = w * (j + .5 * (i % 2)); BLOB(k, c_, 1., d2(q - w * .3, 1.2), d2(q, y + .06), d2(q + w * .4, y - .05), d2(q + w * .8, y + .05), d2(q + w * 1.4, 1.2)); } } }
+    if (how == 2) { for (int i = 0; i < 7; i++) ink_ring(k, m, .62, front * (.05 + .055 * i), front * .016, i % 2 ? land : pale, 1.); picture(k, SOME(2), "ship", m, .62, front * .10, on(sky, pale, dark), true); }
+    if (how == 3) { ink_rect(k, 0, .44, X, 1., land, 1.); picture(k, SOME(2), "castle", m, .60, front * .28, on(land, pale, dark), true); }
+    if (how == 4) for (int i = 0; i < 9; i++) ink_line(k, x - front * .1 + i * front * .16, 1.02, x + front * .1 + i * front * .16, .48 + .05 * (i * 5 % 7), front * .045, i % 3 ? land : pale, 1.);
+    name_in(k, OR(0, "THE LONG NIGHT"), m, .07, how == 3 ? .30 : .34, front * .82, how % 2 ? SERIF : SANS, 0., type, NULL); const D3 low = how == 2 || how == 4 ? type : how == 3 ? on(land, pale, dark) : pale; ink_text(k, OR(1, "A. Marlowe"), m, .94, front * .075, how % 2 ? SERIF : SANS, .5, front * .8, low, 1.);
+    ink_round(k, front * .12, .10, front * .88, .52, .01, ink_mix(sky, pale, .75), 1.); ink_lines(k, SAYS_LETTER, s * 3, front * .18, .14, front * .82, .48, .017, SERIF, true, dark, 1.); ink_bars(k, front * .60, .84, front * .88, .93, s);
+    if (how == 1 || how == 3) ink_rect(k, sx, 0, sx + spine, 1., how == 3 ? land : sky, 1.);
+    const D3 back = how == 3 ? on(land, pale, dark) : type; const LithoWord t = OR(0, "THE LONG NIGHT"); const double z = least(spine * .55, .56 / most(ink_long(k, t, 1., SANS), 1e-6)); k->turn = 90.; k->about[0] = c; k->about[1] = .38; ink_text(k, t, c, .38 + z * .36, z, how % 2 ? SERIF : SANS, .5, 0., back, 1.); k->turn = 0.; ink_disc(k, c, .88, least(spine * .24, .03), back, 1.);
+}
 static void ledger(Ink *k) {
     const D3 paper = INK(1, 0xeee6d0), c = INK(0, 0x22304e), red = HEX(b05048); sheet(k, paper); for (int i = 0; i < 30; i++) ink_line(k, 0, .10 + i * .030, X, .10 + i * .030, .0012, HEX(7a9ab0), .8); static const double V[] = {.12, .66, .80, .94}; for (int i = 0; i < 4; i++) ink_line(k, X * V[i], .06, X * V[i], 1, .0018, red, .8);
     ink_text(k, OR(0, "ACCOUNTS"), X * .14, .075, .030, SERIF, 0., X * .5, c, 1.); for (int i = 0; i < 26; i++) { const double y = .10 + i * .030; ink_hand(k, SAYS_LETTER, (size_t)i * 5, X * .14, y + .002, X * (.36 + .26 * NEXT_(k->d)), y + .026, .013, c, .95); for (int j = 0; j < 2; j++) { char t[12]; snprintf(t, sizeof t, "%u.%02u", (unsigned)(NEXT_(k->d) * 240.), (unsigned)(NEXT_(k->d) * 99.)); if (NEXT_(k->d) < .7) ink_slant(k, W(t), X * V[j + 2] - .012, y + .024, .015, SERIF, 1., 0., .2, c, .95); } }
@@ -492,7 +507,7 @@ static void globe(Ink *k) {
     for (size_t j = 0; j < k->h; j++) for (size_t i = 0; i < k->w; i++) { const double a = TAU64 * (double)i / (double)k->w, b = PI64 * (double)j / (double)k->h, p[3] = {sin(b) * cos(a), sin(b) * sin(a), cos(b)}; double h = cloud(p[0] * 1.7 + 9., p[1] * 1.7 + p[2] * 1.1 + 9., s) * .5 + cloud(p[2] * 1.9 + 5., p[0] * 1.2 - p[1] * 1.3 + 7., s + 3) * .5; const double d = h - .50, ice = within((fabs(p[2]) - .90 + (cloud(p[0] * 4. + 9., p[1] * 4. + 9., s + 11) - .5) * .16) * 40., 0., 1.), shore = within(1. - fabs(d) * 70., 0., 1.); D3 c = d > 0. ? ink_mix(land, HEX(7a8a4a), within(cloud(a * 3., b * 3., s + 7) * 2. - .6, 0., 1.)) : sea; c = ink_mix(c, HEX(eae6da), ice); c = ink_mix(c, line, shore * .7 * (1. - ice)); LithoDot *q = &k->px.p[j * k->w + i]; for (int z = 0; z < 3; z++) q->c[z] = (float)c.c[z]; q->c[3] = 1.f; }
     for (int i = 0; i < 24; i++) ink_line(k, X * i / 24., 0, X * i / 24., 1, .0022, line, .45); for (int i = 1; i < 12; i++) ink_line(k, 0, i / 12., X, i / 12., i == 6 ? .006 : .0022, line, .45); grow_old(k, k->a->age * .3);
 }
-static void plain(Ink *k) { sheet(k, INK(1, 0xf4efe2)); name_in(k, SOME(0), X / 2., SOME(1).n ? .14 : .18, SOME(1).n ? .62 : .82, X * .88, SANS, 0., INK(0, 0x1c1a18), NULL); if (SOME(1).n) ink_text(k, SOME(1), X / 2., .84, .13, SANS, .5, X * .88, INK(0, 0x1c1a18), 1.); }
+static void plain(Ink *k) { if (k->a->inks.n != 1) sheet(k, INK(1, 0xf4efe2)); name_in(k, SOME(0), X / 2., SOME(1).n ? .14 : .18, SOME(1).n ? .62 : .82, X * .88, SANS, 0., INK(0, 0x1c1a18), NULL); if (SOME(1).n) ink_text(k, SOME(1), X / 2., .84, .13, SANS, .5, X * .88, INK(0, 0x1c1a18), 1.); }
 static void sign_only(Ink *k) { if (k->a->inks.n > 1) sheet(k, k->a->inks.p[1]); if (!sign_put(k, SOME(0), X / 2., .5, least(X, 1.) * .46, INK(0, 0x1c1a18), k->a->inks.n > 0)) name_in(k, SOME(0), X / 2., .1, .9, X * .92, SERIF, 0., INK(0, 0x1c1a18), NULL); }
 static void coin(Ink *k) {
     // What stands out of it, and nothing else: whoever paints raises it.
@@ -503,7 +518,7 @@ static void coin(Ink *k) {
 static const struct { const char *name; void (*draw)(Ink *k); double wide; } ALL[] = {
     {"can", can, 2.3}, {"carton", carton, .7}, {"milk", milk, 1.4}, {"wine", wine, .8}, {"beer", beer, 1.1}, {"jar", jar, 1.1}, {"spice", spice, 1.}, {"soda", soda, 1.7}, {"water", water, 3.6}, {"crisps", crisps, .72}, {"bar", bar, 2.2}, {"sack", sack, .8}, {"medicine", medicine, 2.}, {"pills", pills, 2.6},
     {"poison", poison, .8}, {"soap", soap, 1.5}, {"matches", matches, 1.4}, {"paint", paint, 3.}, {"oil", oil, .8}, {"parts", parts, 1.8}, {"battery", battery, .9}, {"hazard", hazard, 6.}, {"rule", rule, 12.}, {"tag", tag, 1.6}, {"stencil", stencil, 1.6}, {"parcel", parcel, 1.4},
-    {"page", page, .68}, {"pages", pages, 1.36}, {"letter", letter, .74}, {"envelope", envelope, 1.6}, {"news", news, .74}, {"map", map, 1.4}, {"blueprint", blueprint, 1.4}, {"music", music, .75}, {"book", book, 1.5}, {"cover", cover, .74}, {"ledger", ledger, .74}, {"receipt", receipt, .4}, {"ticket", ticket, 2.}, {"wanted", wanted, .72}, {"poster", poster, .68}, {"calendar", calendar, .8}, {"photo", photo, 1.4},
+    {"page", page, .68}, {"pages", pages, 1.36}, {"letter", letter, .74}, {"envelope", envelope, 1.6}, {"news", news, .74}, {"map", map, 1.4}, {"blueprint", blueprint, 1.4}, {"music", music, .75}, {"book", book, 1.5}, {"cover", cover, .74}, {"jacket", jacket, 1.5}, {"ledger", ledger, .74}, {"receipt", receipt, .4}, {"ticket", ticket, 2.}, {"wanted", wanted, .72}, {"poster", poster, .68}, {"calendar", calendar, .8}, {"photo", photo, 1.4},
     {"bank", bank, 2.1}, {"card", card, .68}, {"board", board, 1.}, {"dots", dots, 1.}, {"block", block, 1.}, {"clock", clock_face, 1.}, {"compass", compass, 1.}, {"gauge", gauge, 1.}, {"keys", keys, 3.}, {"screen", screen, 1.6}, {"globe", globe, 2.}, {"plain", plain, 2.}, {"sign", sign_only, 1.}, {"coin", coin, 1.}};
 enum { DESIGNS = sizeof ALL / sizeof *ALL };
 const char *litho_name(size_t i) { return i < DESIGNS ? ALL[i].name : NULL; }
