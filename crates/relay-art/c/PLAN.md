@@ -282,8 +282,7 @@ Whose relief is odd was not caught. Where only a solid box throws the shadow no 
 driver is taken to have more than one machine code for a program and to change them by itself (inferred, not seen; programs made afresh did not show it in 6 runs).
 tests/c_gpu lets these two be 1e-5 apart, counts and tells it. As whole programs (`service/beside.sh card`) a PNG may then have a few numbers one step off.
 The same few numbers of a picture in the mood crypt change from one drawing to the next in both programs alike; what in it does that was not looked into.
-The programs themselves are the Rust's shaders as wgpu gives them to the card, in gpu/spirv/ with the hash of the WGSL each is of:
-`c/against.sh spirv` says when they are not those of the WGSL any more. Handed in: all lists of gpu.h; gpu/told.h, fx.h (`fx_told`) and far.h
+The programs themselves are GLSL, gpu/glsl, made by its build.sh into gpu/glsl/spirv (`build.sh check` holds them to their sources). Handed in: all lists of gpu.h; gpu/told.h, fx.h (`fx_told`) and far.h
 (`far_told`) make them of what the C has, hair with `hair_combs`. ask/card.c asks for a picture by it (nothing else does,
 as in the Rust); why the processor drew instead stands in `drawn_by`, in the Rust's words. `service_rest` calls `gpu_rest` before a daemon ends, and `stop` tells what it said.
 
@@ -469,11 +468,8 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
-- The card's programs without the Rust: today naga makes SPIR-V of src/render/gpu/wgsl for tests/c_spirv.rs, which keeps it in gpu/spirv/. Once there is
-  no Rust the shaders are to be written in GLSL (`GL_EXT_ray_query`, `GL_EXT_buffer_reference` is not needed) and made by `glslc --target-env=vulkan1.3
-  -fshader-stage=compute`, which is on this PC (package shaderc) and is a tool of whoever builds, as the compiler is; what is built is kept beside its hash as now. File by file: a
-  shader's pictures by the old words against those by the new. The bits will not all stay: another compiler orders sums otherwise, and naga
-  puts checks round each list and each loop that GLSL leaves out (the card's robustBufferAccess2 stays on).
+- gpu/spirv/ (the Rust's shaders as wgpu gives them) is only what gpu/glsl/held.sh holds the GLSL to since 28 Dec 2026: 20 made-up scenes on an RTX 4070 word for
+  word the same, as quick. With the Rust it goes, and held.sh, tests/c_spirv.rs and src/render/gpu/wgsl; gpu/vk.c then need not ask for `shaderInt8`.
 - Vulkan's own checker found nothing in 111 pictures by lavapipe (cloud/11.md; `c/gpu/checked.py <program>` does it again, 10 to 15 minutes); on a real
   card it was never on: `pacman -S vulkan-validation-layers`, then the same. A barrier for all stages before every step is wider than needed: not measured.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is

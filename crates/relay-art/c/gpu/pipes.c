@@ -1,6 +1,6 @@
-// The programs the card runs: the same words wgpu gives it for the shaders of src/render/gpu/wgsl (gpu/spirv/from.txt; tests/c_spirv.rs makes
-// them and holds them to what the Rust makes). One for a picture with other things in it differs from the first of its kind in a few words,
-// which others.bin has. The driver makes them ready when a picture first needs them, and what it made may be kept in a folder.
+// The programs the card runs, made of the shaders in gpu/glsl by its build.sh. One for a picture with other things in it differs from the first
+// of its kind in a few words, which others.bin has. The driver makes them ready when a picture first needs them, and what it made may be kept
+// in a folder.
 #pragma GCC diagnostic ignored "-Wpragmas"
 #pragma GCC diagnostic ignored "-Wunknown-warning-option"
 #pragma GCC diagnostic ignored "-Wc23-extensions"
@@ -13,91 +13,91 @@
 
 #define A static _Alignas(4) const unsigned char
 A f_paths[] = {
-#embed "spirv/paths.spv"
+#embed "glsl/spirv/paths.spv"
 };
 A f_scouting[] = {
-#embed "spirv/scouting.spv"
+#embed "glsl/spirv/scouting.spv"
 };
 A f_parted[] = {
-#embed "spirv/parted.spv"
+#embed "glsl/spirv/parted.spv"
 };
 A f_joined[] = {
-#embed "spirv/joined.spv"
+#embed "glsl/spirv/joined.spv"
 };
 A f_kept[] = {
-#embed "spirv/kept.spv"
+#embed "glsl/spirv/kept.spv"
 };
 A f_wanting[] = {
-#embed "spirv/wanting.spv"
+#embed "glsl/spirv/wanting.spv"
 };
 A f_telling[] = {
-#embed "spirv/telling.spv"
+#embed "glsl/spirv/telling.spv"
 };
 A f_resolve[] = {
-#embed "spirv/resolve.spv"
+#embed "glsl/spirv/resolve.spv"
 };
 A f_settle[] = {
-#embed "spirv/settle.spv"
+#embed "glsl/spirv/settle.spv"
 };
 A f_ready[] = {
-#embed "spirv/ready.spv"
+#embed "glsl/spirv/ready.spv"
 };
 A f_over[] = {
-#embed "spirv/over.spv"
+#embed "glsl/spirv/over.spv"
 };
 A f_spread[] = {
-#embed "spirv/spread.spv"
+#embed "glsl/spirv/spread.spv"
 };
 A f_graven[] = {
-#embed "spirv/graven.spv"
+#embed "glsl/spirv/graven.spv"
 };
 A f_apart_from[] = {
-#embed "spirv/apart_from.spv"
+#embed "glsl/spirv/apart_from.spv"
 };
 A f_near[] = {
-#embed "spirv/near.spv"
+#embed "glsl/spirv/near.spv"
 };
 A f_level[] = {
-#embed "spirv/level.spv"
+#embed "glsl/spirv/level.spv"
 };
 A f_given[] = {
-#embed "spirv/given.spv"
+#embed "glsl/spirv/given.spv"
 };
 A f_mist_around[] = {
-#embed "spirv/mist_around.spv"
+#embed "glsl/spirv/mist_around.spv"
 };
 A f_mist_on[] = {
-#embed "spirv/mist_on.spv"
+#embed "glsl/spirv/mist_on.spv"
 };
 A f_mist_eye[] = {
-#embed "spirv/mist_eye.spv"
+#embed "glsl/spirv/mist_eye.spv"
 };
 A f_mist_down[] = {
-#embed "spirv/mist_down.spv"
+#embed "glsl/spirv/mist_down.spv"
 };
 A f_mist_even[] = {
-#embed "spirv/mist_even.spv"
+#embed "glsl/spirv/mist_even.spv"
 };
 A f_goes_boxes[] = {
-#embed "spirv/goes_boxes.spv"
+#embed "glsl/spirv/goes_boxes.spv"
 };
 A f_hair_boxes[] = {
-#embed "spirv/hair_boxes.spv"
+#embed "glsl/spirv/hair_boxes.spv"
 };
 A f_far_down[] = {
-#embed "spirv/far_down.spv"
+#embed "glsl/spirv/far_down.spv"
 };
 A f_motes[] = {
-#embed "spirv/motes.spv"
+#embed "glsl/spirv/motes.spv"
 };
 A f_relief[] = {
-#embed "spirv/relief.spv"
+#embed "glsl/spirv/relief.spv"
 };
 A others[] = {
-#embed "spirv/others.bin"
+#embed "glsl/spirv/others.bin"
 };
 A from[] = {
-#embed "spirv/from.txt"
+#embed "glsl/spirv/from.txt"
 };
 static const struct { const unsigned char *p; size_t n; } whole_[PIPES] = {
     [PIPE_PATHS] = {f_paths, sizeof f_paths},
