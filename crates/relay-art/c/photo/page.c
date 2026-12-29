@@ -120,7 +120,7 @@ static void drawn(Mem *m, SeePaper *p, const PhotoRow *r, size_t left, size_t to
         for (size_t i = 0; i < f->n; i++) { const uint8_t x = f->p[i] ? 255 : 0; on[k].p[i] = (Rgba){{x, x, x, 255}}; }
         on[k] = snap_shrink(m, g->w, g->h, &AT(on[k], 0), r->to, threads);
     }
-    const int64_t next = (int64_t)w + 3, l = (int64_t)left, t = (int64_t)top + HEAD;
+    const int64_t next = (int64_t)w + 3, from = (int64_t)left, l = r->less ? from - next : from, t = (int64_t)top + HEAD;
     const Rgba pale = {{230, 232, 236, 255}};
     const Rgbas want = snap_shrink(m, g->w, g->h, &AT(g->want.px, 0), r->to, threads), mine = snap_shrink(m, g->w, g->h, &AT(r->stage->shot.px, 0), r->to, threads);
     if (r->across) {
@@ -141,7 +141,7 @@ static void drawn(Mem *m, SeePaper *p, const PhotoRow *r, size_t left, size_t to
         const int64_t px = l + (int64_t)x, py = (int64_t)y + t;
         const Rgba a = want.p[i], b = mine.p[i];
         const bool theirs = IN(0, i), own = IN(1, i);
-        see_dot(p, px, py, a);
+        if (!r->less) see_dot(p, px, py, a);
         see_dot(p, px + next, py, b);
         const float ga = (float)grey(a), gb = own ? leastf((float)grey(b) * by, 255.f) : ga;
         const uint8_t v = (uint8_t)place((double)((ga + gb) * 0.5f * (theirs || own ? 1.f : 0.45f)));
@@ -152,10 +152,17 @@ static void drawn(Mem *m, SeePaper *p, const PhotoRow *r, size_t left, size_t to
     }
 #undef IN
 #undef EDGE
-    see_say(p, r->head, l + 1, (int64_t)top + 1, 1, pale);
-    see_say(p, "YOURS", l + next + 1, (int64_t)top + 1, 1, pale);
+    if (!r->less) see_say(p, r->head, l + 1, (int64_t)top + 1, 1, pale);
+    see_say(p, r->less ? ask_say(m, "YOURS AS %s", r->head) : "YOURS", l + next + 1, (int64_t)top + 1, 1, pale);
     see_say(p, w > 150 ? "BOTH: RED MISSING, BLUE TOO MUCH" : "RED MISSING", l + 2 * next + 1, (int64_t)top + 1, 1, pale);
-    for (size_t i = r->marks.n; i; i--) for (int k = 0; k < 3; k += 2) {
+    for (size_t i = 0; i < r->frames.n; i++) for (int k = r->less ? 1 : 0; k < 2; k++) {
+        const PhotoFrame *f = &r->frames.p[i];
+        const float kx = (float)w / (float)g->w, ky = (float)h / (float)g->h;
+        const int64_t x = whole((double)(f->box[0] * kx)) + l + k * next, y = whole((double)(f->box[1] * ky)) + t, wide = whole((double)((f->box[2] - f->box[0]) * kx)), high = whole((double)((f->box[3] - f->box[1]) * ky));
+        see_frame(p, x, y, wide, high, (Rgba){{120, 235, 160, 255}});
+        see_say(p, ask_say(m, "%c", f->letter), x + 3, y + 3, 2, (Rgba){{120, 235, 160, 255}});
+    }
+    for (size_t i = r->marks.n; i; i--) for (int k = r->less ? 1 : 0; k < 3; k += r->less ? 1 : 2) {
         const float kx = (float)w / (float)g->w, ky = (float)h / (float)g->h;
         const int64_t x = whole((double)(r->marks.p[i - 1].c[0] * kx)) + l + k * next, y = whole((double)(r->marks.p[i - 1].c[1] * ky)) + t, right = l + (int64_t)w - 10 + k * next, end = t + (int64_t)h - 14;
         // Beside the place, not on it.
@@ -172,7 +179,7 @@ SeePaper photo_paper(Mem *m, const PhotoRows *rows, unsigned threads) {
     struct { size_t x, y; } *at = mem_grow(m, NULL, &(size_t){0}, rows->n + 1, sizeof *at);
     size_t w = 1, h = 1;
     for (size_t i = 0, x = 0, y = 0, high = 0; i < rows->n; i++) {
-        const size_t wide = rows->p[i].to[0] * 3 + 6, tall = rows->p[i].to[1] + HEAD;
+        const size_t wide = rows->p[i].to[0] * (rows->p[i].less ? 2 : 3) + 6, tall = rows->p[i].to[1] + HEAD;
         if (x && x + wide > WIDE) { x = 0; y += high + 2; high = 0; }
         at[i].x = x;
         at[i].y = y;

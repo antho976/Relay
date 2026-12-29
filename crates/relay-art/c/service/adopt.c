@@ -171,7 +171,7 @@ static double judged(Duty *a, const char *glb, const char *picture, const char *
     jot_set(m, q, "reference", jot_words(m, jot_t(picture)));
     const Tree *v = asked_of(a, duty_do_match, q);
     double shape = 50.;
-    const bool seen = v && jot_f64(jot_get(jot_get(v, "score"), "shape"), &shape);
+    const bool seen = v && (jot_f64(jot_get(jot_get(v, "score"), "outline"), &shape) || jot_f64(jot_get(jot_get(v, "score"), "shape"), &shape));
     a->wrong = NULL;
     const double open = (double)told.open / (double)(told.tris * 3 / 2 + 1), torn = least(open * 400., 30.) + least((double)told.left * .5, 20.) + least((double)told.crumbs * .5, 5.);
     *said = jot_fmt(m, "%s%.0f of 100 like the picture's outline, %zu open edges%s", seen ? "" : "not measured: ", shape, told.open, told.left ? ", some past mending" : "");

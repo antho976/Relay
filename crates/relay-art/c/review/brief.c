@@ -345,7 +345,7 @@ static Doc *told(Mem *m, Star *s, const char *root, const DocPart *p, const Doc 
         return out;
     }
     if (!strcmp(k, "score")) {
-        static const char *const OF[] = {"all", "shape", "colour", "detail", "light"};
+        static const char *const OF[] = {"all", "shape", "colour", "detail", "light", "inside", "outline"};
         Doc *out = p->is;
         if (stuff_doc_f64(v, &x)) {
             out = stuff_doc_object(m);
@@ -358,8 +358,8 @@ static Doc *told(Mem *m, Star *s, const char *root, const DocPart *p, const Doc 
         for (size_t i = 0; i < out->of.n; i++) {
             const char *key = key_of(m, &out->of.p[i]);
             size_t j = 0;
-            while (j < 5 && strcmp(OF[j], key)) j++;
-            if (j == 5 || !stuff_doc_f64(out->of.p[i].is, &x) || !(x >= 1. && x <= 95.)) NO("score holds all, shape, colour, detail or light, each 1 to 95");
+            while (j < sizeof OF / sizeof *OF && strcmp(OF[j], key)) j++;
+            if (j == sizeof OF / sizeof *OF || !stuff_doc_f64(out->of.p[i].is, &x) || !(x >= 1. && x <= 95.)) NO("score holds all, inside, outline, colour, shape (the outline of a figure), detail or light, each 1 to 95");
         }
         return out;
     }

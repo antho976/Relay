@@ -6,19 +6,23 @@
 //                     little wrong, by another light: never the wrong side; one with the same on both is taken for its front; one with nothing on it that
 //                     tells is told as undecided, with nothing said of its outline and no camera kept, until the agent says which side it is
 //   test gap <n>      a handle whose hole the cut has shut, beside a model without the handle: the hole is ground again, the handle is not
+//   test inside <n>   the same outline with and without what lies within it: told by the number for the inside and not by the outline's, shown close up where that
+//                     is; and what the numbers are made with says the same as the plain way of it
 // run: cameras 5
+// run: inside 2
 // run: gap 1
 // run: sides 3
 // run: calls 40
 // threads: cameras 1
 // threads: sides 1
 // threads: calls 6
+// threads: inside 1
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include "file/png.h"
-#include "photo/in.h"
+#include "photo/inside.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -284,6 +288,77 @@ static int sides(int n) {
     return 0;
 }
 
+/// One number of an answer's score, or -1.
+static double score(const Doc *d, const char *key) { double x; return stuff_doc_f64(stuff_doc_get(stuff_doc_get(d, "score"), key), &x) ? x : -1.; }
+static void plain(uint32_t *s) {
+    enum { W = 37, H = 29 };
+    Mem m;
+    mem_open(&m);
+    Floats v = {0};
+    Flags on = {0};
+    Rgbas px = {0};
+    for (size_t i = 0; i < W * H; i++) { PUSH(&m, v, real(s)); PUSH(&m, on, next(s) % 5 > 0); PUSH(&m, px, ((Rgba){{(uint8_t)next(s), (uint8_t)next(s), (uint8_t)next(s), 255}})); }
+    const float soft = .5f + 5.f * real(s);
+    const int r = (int)ceilf(soft * 2.5f);
+    const Floats got = sides_blur(&m, &v, &on, W, H, soft, 3);
+    float a[2][W * H], b[2][W * H];
+    for (int i = 0; i < W * H; i++) { b[0][i] = AT(on, i) ? 1.f : 0.f; a[0][i] = AT(v, i) * b[0][i]; }
+    for (int turn = 0; turn < 2; turn++) {
+        for (int i = 0; i < W * H; i++) {
+            float x = 0.f, y = 0.f;
+            for (int j = -r; j <= r; j++) {
+                const int u = i % W + (turn ? 0 : j), t = i / W + (turn ? j : 0);
+                if (u < 0 || t < 0 || u >= W || t >= H) continue;
+                const float k = expf(-(float)(j * j) / (2.f * soft * soft));
+                x += a[turn][t * W + u] * k;
+                y += b[turn][t * W + u] * k;
+            }
+            a[!turn][i] = x;
+            b[!turn][i] = y;
+            if (turn && memcmp(&AT(got, i), &(float){y > 1e-4f ? x / y : 0.f}, sizeof(float))) SAY("softened by %.2f, pixel %d is %.9g, not %.9g\n", (double)soft, i, (double)AT(got, i), (double)(x / y));
+        }
+        // The second goes from what the first left; a[1] is that already.
+    }
+    V3 lab[W * H];
+    subject_labs(px.p, px.n, 2, lab);
+    for (size_t i = 0; i < px.n; i++) { const V3 one = subject_lab(px.p[i]); if (memcmp(&one, &lab[i], sizeof one)) SAY("a colour by itself is another than among many\n"); }
+    mem_close(&m);
+}
+static int inside(int n) {
+    static const float FROM[2][3] = {{4.f, 6.f, 85.f}, {-24.f, 10.f, 70.f}};
+    char top[] = "/tmp/art-photo-XXXXXX";
+    uint32_t s = 3;
+    for (int i = 0; i < 20; i++) plain(&s);
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        const float *f = SPOT(FROM, (size_t)i % 2);
+        const char *why;
+        const Eye eye = picture_of(&m, board(&m, "SM_BF", 'F', .09f), SEE_LIGHT, top, "a.png", f[0], f[1], 0.f, f[2], (size_t[2]){600, 680});
+        double in[2], out[2];
+        for (int bare = 0; bare < 2; bare++) {
+            const Doc *d = asked(&m, top, ask_say(&m, "{\"path\":\"a.star\",\"asset\":\"SM_B%s\",\"reference\":{\"path\":\"a.png\",\"turn\":%.0f},\"camera\":\"new\"}", bare ? "N" : "F", (double)f[0]), 2);
+            const Doc *places = stuff_doc_get(d, "inside");
+            Bytes png;
+            in[bare] = score(d, "inside");
+            out[bare] = score(d, "outline");
+            float x = 0.f, y = 0.f;
+            const char *a = text(&m, stuff_doc_at(places, 0));
+            const char *at = strstr(a, "photo [");
+            if (!at || sscanf(at, "photo [%f, %f]", &x, &y) != 2) SAY("inside %d, %d: no place is shown: %s\n", i, bare, text(&m, d));
+            const V2 mid = photo_at(&eye, v3(0.f, -.03f, .18f), 600, 680);
+            if (hypotf(x - mid.c[0], y - mid.c[1]) > 120.f) SAY("inside %d, %d: the first place is %.0f, %.0f, not about the bars at %.0f, %.0f\n", i, bare, (double)x, (double)y, (double)mid.c[0], (double)mid.c[1]);
+            if (!folder_read(&m, top, ".relay-art/match/SM_BF.png", &png, &why) || png.n < 24 || (png.p[18] << 8 | png.p[19]) < 3 * PHOTO_FIRST || (png.p[22] << 8 | png.p[23]) < PHOTO_FIRST + 200) SAY("inside %d, %d: the picture has no close-ups\n", i, bare);
+        }
+        if (!(in[0] >= 60. && in[1] <= in[0] - 25.) || fabs(out[0] - out[1]) > 5. || out[1] < 85.) SAY("inside %d: %.0f with what lies within and %.0f without it, the outline %.0f and %.0f\n", i, in[0], in[1], out[0], out[1]);
+        printf("inside %.0f and %.0f\n", in[0], in[1]);
+        mem_close(&m);
+    }
+    gone(top);
+    return 0;
+}
+
 /// Puts something odd in the place of a value or more of a text of JSON.
 static void spoil(Mem *m, uint32_t *s, Bytes *b, int many) {
     static const char *const ODD[] = {"null", "-1", "0", "1e300", "\"x\"", "[]", "{}", "true", "[1,2,3]", "\"\"", "1e-30", "\"new\""};
@@ -332,5 +407,5 @@ static int calls(int n) {
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "inside") ? inside(n) : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }

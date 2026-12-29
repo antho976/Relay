@@ -8,8 +8,12 @@ art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path
   where this one stood. The model may be a .glb of any origin. It answers
   outline   the five worst places of all photos, the worst first: where on the photo (px), where on the model (metres), what is wrong and
             the move that mends it: "2. right, a tip, photo [814, 780], model [0, -0.034, 0.152]: lies 4.1 mm too low; move by [0, 0, 4.1] mm";
-            or missing, too much, a gap to close. The numbers are on the picture: photo, yours, both (red missing, blue too much)
-  photos    each one's camera, how far the outline is off on the whole, and what it `was` last time     score  of 100: all, shape, colour, detail, light
+            or missing, too much, a gap to close. The numbers are on the picture: photo, yours, both (red missing, blue too much; of several photos yours and both)
+  score     of 100. outline says nothing of the face; inside: how many of the photo's lines within the outline (edges, creases, eyes) yours has where they lie.
+            Never near 100: the best makers' came to 55 (smooth bronze) and 36 (scaly, worn), poor ones to 40 and 15; so watch it rise
+  inside    A, B, C: the places in the picture close up, the photo beside yours as clay, the head or face first, then where the lines are least alike, with that
+            number. LOOK: a wrong skull, eye or edge is plain there
+  photos    each one's camera, how far the outline is off on the whole, and what it `was` last time
   colour    on the whole, then by place beside the rest     unsure  read it first: a wrong cut or camera makes every number wrong
   undecided  photos taken from one of two sides, A or B in the picture: nothing is said of those until you say `turn`, about (0 front, 90 its left, 180 back)
   points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off; one read wrong is told. camera="new" finds it again, when much of the model has changed.
@@ -17,7 +21,7 @@ art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path
   The camera anywhere else: art_view(from="photo:side"), art_render(camera="photo:side"); its numbers in .relay-art/cameras.json.
   A body that stands otherwise than the picture has it: one reference, clip= time= and
   landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: places in the reference (its pixels, or shares of 0 to 1); it answers shape by part,
-  widths_cm and `since`.
+  widths_cm and `since`; its score has `shape` for outline, and no inside.
   In a painted scene give these first: the subject is grown from them, and they hold the camera when the pose differs. Five or six do
   (head_top chin shoulder_l shoulder_r pelvis, and the wrists). They give proportions too ("neck 15% too long"). A body has head_top chin neck shoulder elbow
   wrist pelvis hip knee ankle sole (_l is ITS left, on your right from the front); any bone or part name does too.
@@ -34,7 +38,7 @@ art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)
   worst first: part, what is seen, the fix, `also` where else. stops: it is not done with that. One sheet: all sides, close where it is
   worst (numbered as the findings), and as small as in the game. LOOK at it: no check knows what you meant.
 art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behind the head", "gold trim on the robe"],
-          "size": [w, d, h], "tris": 60000, "clips": ["Walk"], "score": {"all": 70, "shape": 80}})   kept in art.brief.json, in git
+          "size": [w, d, h], "tris": 60000, "clips": ["Walk"], "score": {"inside": 45, "outline": 85}})   kept in art.brief.json, in git
   met={"halo": {"part": "halo"}}     a proof that is there and can be seen: part, material, bone, clip, or region (of the match: colour 60, detail 50)
   drop={"gold trim": "the owner wants plain cloth, said on Monday"}    stays listed. art_brief(path): how it stands.
   art_export writes nothing while the brief is unmet, as with a failing check; accept=[{"check": "brief", "of": "SK_X", "why": ..}] is said in your report.

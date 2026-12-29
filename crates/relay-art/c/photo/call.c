@@ -1,5 +1,5 @@
 // See photo.h.
-#include "photo/in.h"
+#include "photo/inside.h"
 #include "review/bones.h"
 #include "review/match_in.h"
 #include "review/measure.h"
@@ -26,7 +26,11 @@ typedef struct {
     PhotoOffs offs;
     PhotoToned toned;
     MatchInside inside;
+    PhotoInner inner;
     SeeLight light;
+    bool fine;                                   // the file's own pixels are read:
+    PlateOf all;
+    CutOf all_cut;
     bool kept;
 } Photo;
 LIST(Photo, Photos);
@@ -216,6 +220,17 @@ static const char *beside(Mem *m, Rgba mine, Rgba theirs) {
     const char *light = fabsf(d.c[0]) < 0.02f ? "" : d.c[0] > 0.f ? "lighter" : "darker";
     return *hue && *light ? SAY("%s, %s", light, hue) : *hue ? hue : *light ? light : "about alike";
 }
+static size_t hundred(float x) { return place((double)roundf(withinf(x, 0.f, 1.f) * 100.f)); }
+/// `of`: outline, colour. `inside` below 0: the photograph shows nothing there to tell by.
+static Doc *scored(Mem *m, const float of[4], float inside) {
+    const float out = withinf(of[0], 0.f, 1.f), colour = withinf(of[1], 0.f, 1.f), in = withinf(inside, 0.f, 1.f);
+    Doc *d = stuff_doc_object(m);
+    stuff_doc_set(m, d, "all", stuff_doc_whole(m, hundred(inside < -0.5f ? 0.7f * out + 0.3f * colour : 0.4f * in + 0.4f * out + 0.2f * colour)));
+    if (inside >= -0.5f) stuff_doc_set(m, d, "inside", stuff_doc_whole(m, hundred(in)));
+    stuff_doc_set(m, d, "outline", stuff_doc_whole(m, hundred(out)));
+    stuff_doc_set(m, d, "colour", stuff_doc_whole(m, hundred(colour)));
+    return d;
+}
 static void add_all(Mem *m, Doc *l, const BodyNames *n) { for (size_t i = 0; i < n->n; i++) stuff_doc_add(m, l, stuff_doc_text(m, n->p[i])); }
 static void set_all(Mem *m, Doc *d, const char *key, const BodyNames *n) { if (n->n) { Doc *l = stuff_doc_list(m); add_all(m, l, n); stuff_doc_set(m, d, key, l); } }
 
@@ -228,6 +243,45 @@ static void sized(const float box[4], size_t side, bool larger, size_t to[2]) {
 }
 typedef struct { size_t shot; const PhotoPlace *is; } Worst;
 LIST(Worst, Worsts);
+/// The photograph as fine as the file has it, not as the numbers were taken.
+static bool finely(Mem *m, Photo *s, unsigned threads, const char **why) {
+    if (s->fine) return true;
+    s->fine = true;
+    s->all = s->plate;
+    if (s->plate.by > 1.f && !snap_read(m, s->file.p, s->file.n, CLOSE, threads, &s->all, why)) return false;
+    const PlateOf *p = &s->all;
+    const PhotoStage *t = &s->stage;
+    CutOf c = {.w = p->w, .h = p->h, .how = s->cut.how};
+    SIZED(m, c.mask, p->w * p->h);
+    // Where the numbers were taken, the outline they were taken of: with its gaps.
+    for (size_t k = 0; k < c.mask.n; k++) {
+        const float x_ = ((float)(k % p->w) + 0.5f) * (float)s->plate.w / (float)p->w, y_ = ((float)(k / p->w) + 0.5f) * (float)s->plate.h / (float)p->h;
+        const float u = (x_ - t->box[0]) / (t->box[2] - t->box[0]), v = (y_ - t->box[1]) / (t->box[3] - t->box[1]);
+        c.mask.p[k] = u >= 0.f && v >= 0.f && u < 1.f && v < 1.f ? AT(t->g.want.on, place((double)(v * (float)t->g.h)) * t->g.w + place((double)(u * (float)t->g.w)))
+            : AT(s->cut.mask, place((double)y_) * s->plate.w + place((double)x_));
+    }
+    s->all_cut = c;
+    return true;
+}
+/// The places within the outline to look at, drawn from the file's own pixels.
+static bool cells_of(Mem *m, const BodyOf *b, const BodyOf *clay, const Mesh *mesh, Photos *all, const PhotoCloses *close, unsigned threads, PhotoCells *out, const char **why) {
+    for (size_t i = 0; i < close->n; i++) {
+        const PhotoClose *c = &close->p[i];
+        Photo *s = &AT(*all, c->shot);
+        if (!finely(m, s, threads, why)) return false;
+        const V2 lo = on_file(s, (V2){{c->box[0], c->box[1]}}), hi = on_file(s, (V2){{c->box[2], c->box[3]}});
+        const float box[4] = {lo.c[0] / s->all.by, lo.c[1] / s->all.by, leastf(hi.c[0] / s->all.by, (float)s->all.w), leastf(hi.c[1] / s->all.by, (float)s->all.h)};
+        PhotoCell e = {.letter = (char)('A' + i), .lit = !i, .grey = s->toned.grey, .head = all->n > 1 ? SAY("PHOTO %s", s->name) : "PHOTO"};
+        size_t to[2];
+        sized(box, i ? PHOTO_NEXT : PHOTO_FIRST, true, to);
+        // Never so far from the side or so low that form is lost in its own shadow.
+        SeeLight soft = {withinf(s->light.turn, -50.f, 50.f), withinf(s->light.tilt, 25.f, 60.f), 1.f, true};
+        e.stage = photo_stage(m, i ? clay : b, mesh, &s->all, &s->all_cut, &s->eye, box, to, false, i ? &soft : &s->light, true, threads);
+        e.clay = i ? e.stage.shot : see_photo(m, clay, mesh, &e.stage.cam, to, 2, soft, threads);
+        PUSH(m, *out, e);
+    }
+    return true;
+}
 /// Close to places of the photographs, each by its number in the answer or as a place of the first, in its file's pixels.
 static bool close_rows(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, const Json *req, Photos *all, const Worsts *worst, unsigned threads, PhotoRows *rows, const char **why) {
     static const char RIGHT[] = "near is the number of a place in `outline`, [x, y] in the photograph's pixels, or a list of those; across= how many pixels it shows";
@@ -236,7 +290,6 @@ static bool close_rows(Mem *m, const char *root, const BodyOf *b, const Mesh *me
     const bool list = near->kind == JSON_LIST && !(near->n == 2 && json_at(near, 0)->kind == JSON_NUMBER && json_at(near, 1)->kind == JSON_NUMBER && json_f64(json_at(near, 0), &x) && (x > (double)worst->n || !json_u64(json_at(near, 0), &(uint64_t){0})));
     const size_t n = list ? near->n : 1;
     if (n > MANY) { *why = SAY("near has %zu places: %d at most", n, MANY); return false; }
-    struct { bool is; PlateOf plate; CutOf cut; } *fine = mem_grow(m, NULL, &(size_t){0}, all->n, sizeof *fine);
     for (size_t i = 0; i < n; i++) {
         const Json *j = list ? json_at(near, i) : near;
         uint64_t at;
@@ -255,25 +308,9 @@ static bool close_rows(Mem *m, const char *root, const BodyOf *b, const Mesh *me
             head = SAY("%s %.0f, %.0f", all->p[0].name, x, y);
         }
         Photo *s = &all->p[of];
-        // As fine as the file has it, not as the numbers were taken.
-        if (!fine[of].is) {
-            fine[of].is = true;
-            fine[of].plate = s->plate;
-            if (s->plate.by > 1.f && !snap_read(m, s->file.p, s->file.n, CLOSE, threads, &fine[of].plate, why)) return false;
-            const PlateOf *p = &fine[of].plate;
-            const PhotoStage *t = &s->stage;
-            CutOf c = {.w = p->w, .h = p->h, .how = s->cut.how};
-            SIZED(m, c.mask, p->w * p->h);
-            // Where the numbers were taken, the outline they were taken of: with its gaps.
-            for (size_t k = 0; k < c.mask.n; k++) {
-                const float x_ = ((float)(k % p->w) + 0.5f) * (float)s->plate.w / (float)p->w, y_ = ((float)(k / p->w) + 0.5f) * (float)s->plate.h / (float)p->h;
-                const float u = (x_ - t->box[0]) / (t->box[2] - t->box[0]), v = (y_ - t->box[1]) / (t->box[3] - t->box[1]);
-                c.mask.p[k] = u >= 0.f && v >= 0.f && u < 1.f && v < 1.f ? AT(t->g.want.on, place((double)(v * (float)t->g.h)) * t->g.w + place((double)(u * (float)t->g.w)))
-                    : AT(s->cut.mask, place((double)y_) * s->plate.w + place((double)x_));
-            }
-            fine[of].cut = c;
-        }
-        const PlateOf *p = &fine[of].plate;
+        if (!finely(m, s, threads, why)) return false;
+        if (!finely(m, s, threads, why)) return false;
+        const PlateOf *p = &s->all;
         size_t sub_[4];
         subject_bounds(&s->cut, sub_);
         const float whole_ = (float)(sub_[2] - sub_[0] > sub_[3] - sub_[1] ? sub_[2] - sub_[0] : sub_[3] - sub_[1]) * s->plate.by;
@@ -283,7 +320,7 @@ static bool close_rows(Mem *m, const char *root, const BodyOf *b, const Mesh *me
         PhotoRow r = {.head = head};
         sized(box, 300, true, r.to);
         PhotoStage *g = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *g);
-        *g = photo_stage(m, b, mesh, p, &fine[of].cut, &s->eye, box, r.to, false, &s->light, true, threads);
+        *g = photo_stage(m, b, mesh, p, &s->all_cut, &s->eye, box, r.to, false, &s->light, true, threads);
         r.stage = g;
         PUSH(m, *rows, r);
     }
@@ -313,6 +350,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     BodyNames unsure = {0};
     if (!review_stand(m, star, b, review_when(m, b, req), threads, &st, &why) || !shots_of(m, root, req, threads, &all, &why)) return folder_fail(m, why);
     Worsts worst = {0};
+    const BodyOf clay = photo_clay(m, b);
     for (size_t i = 0; i < all.n; i++) {
         Photo *s = &all.p[i];
         const char *said = text_at(m, s->says, "camera");
@@ -343,6 +381,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         const PhotoRim rim = photo_rim_of(m, s->stage.rim.seen, &s->stage.cam, threads);
         s->stage.rim = rim;
         s->offs = photo_offs(m, &s->stage.g, &s->stage.rim, &s->stage.cam, 6, threads);
+        s->inner = photo_inner(m, &clay, st.mesh, &s->stage, threads);
         s->toned = photo_toned(m, &s->stage.g, &s->stage.rim.seen, &s->stage.cam, 3);
         Ids region = {0};
         SIZED(m, region, to[0] * to[1]);
@@ -360,9 +399,9 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     const Unit u = unit_of(side);
     const bool tagged = all.n > 1;
     Doc *said = stuff_doc_object(m), *photos = stuff_doc_list(m);
-    BodyNames open = {0}, lines = {0}, colour = {0}, detail = {0};
+    BodyNames open = {0}, lines = {0}, colour = {0}, inside = {0};
     struct { MatchLook *p; size_t n, cap; } looks = {0};
-    float of[4] = {0.f};
+    float of[4] = {0.f}, within_ = 0.f, seen = 0.f;
     for (size_t i = 0; i < worst.n; i++) PUSH(m, lines, SAY("%zu. %s", i + 1, place_line(m, &all.p[worst.p[i].shot], b, worst.p[i].is, u, tagged)));
     for (size_t i = 0; i < all.n; i++) {
         const Photo *s = &all.p[i];
@@ -375,7 +414,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
                 near_(aim_wrap(a->turn), 1.), near_(a->tilt, 1.), near_(aim_wrap(b_->turn), 1.), near_(b_->tilt, 1.), again, near_(aim_wrap(b_->turn), 1.)));
             continue;
         }
-        const size_t some = tagged ? 1 : 3;
+        const size_t some = 1;
         const float more = s->toned.lighter;
         if (s->toned.grey) PUSH(m, unsure, SAY("%sthe photograph has no colour: only light and dark are told apart, and score.colour says little", tag));
         PUSH(m, colour, SAY("%son the whole photo %s, yours %s: %s%s", tag, hex(m, s->toned.theirs), hex(m, s->toned.mine), beside(m, s->toned.mine, s->toned.theirs), fabsf(more) > 0.1f ? SAY(" (%.0f%% %s light)", (double)fabsf(more * 100.f), more > 0.f ? "more" : "less") : ""));
@@ -385,10 +424,14 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
             const char *part = whose(s, b, t->at, t->tri, s->offs.side);
             PUSH(m, colour, SAY("%s%s%sphoto [%.0f, %.0f], model %s: beside the rest yours is %s (photo %s, yours made as light %s)", tag, part ? part : "", part ? ", " : "", (double)px.c[0], (double)px.c[1], place_said(m, t->at, s->offs.side), beside(m, t->mine, t->theirs), hex(m, t->theirs), hex(m, t->mine)));
         }
-        for (size_t q = 0; q < s->inside.detail.n && q < some; q++) PUSH(m, detail, SAY("%s%s", tag, s->inside.detail.p[q]));
         for (int q = 0; q < 4; q++) of[q] += withinf(s->inside.of[q], 0.f, 1.f) / (float)sure;
         Doc *kept = stuff_doc_object(m), *look = stuff_doc_object(m), *faults = stuff_doc_list(m);
-        stuff_doc_set(m, look, "score", match_scores(m, s->inside.of));
+        if (s->inner.is) { within_ += mostf(s->inner.alike, 0.f); seen += 1.f; }
+        // Under the names a brief may ask for: `shape` is what the outline's was called.
+        Doc *score = scored(m, s->inside.of, s->inner.is ? mostf(s->inner.alike, 0.f) : -1.f);
+        static const char *const OLD[3] = {"shape", "detail", "light"};
+        for (int q = 0; q < 3; q++) stuff_doc_set(m, score, OLD[q], stuff_doc_get(match_scores(m, s->inside.of), OLD[q]));
+        stuff_doc_set(m, look, "score", score);
         stuff_doc_set(m, kept, "zones", s->inside.zones);
         stuff_doc_set(m, kept, "faults", faults);
         stuff_doc_set(m, kept, "off", stuff_doc_real(m, (double)s->offs.mean));
@@ -410,27 +453,51 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         stuff_doc_set(m, o, "roll", stuff_doc_real(m, near_(a->roll, 10.)));
         stuff_doc_set(m, o, "lens", stuff_doc_real(m, near_(aim_lens(a, &shape, (float)s->plate.w / (float)s->plate.h), 1.)));
         stuff_doc_set(m, o, "off", stuff_doc_text(m, SAY("%s %s on the whole, %s at most; %.0f%% of the outline is within 1%% of its size", length(m, u, s->offs.mean), u.unit, length(m, u, s->offs.most), (double)(s->offs.within * 100.f))));
-        if (then && stuff_doc_f64(stuff_doc_get(stuff_doc_get(then, "kept"), "off"), &x)) stuff_doc_set(m, o, "was", stuff_doc_text(m, SAY("%s %s", length(m, u, (float)x), u.unit)));
+        if (tagged && s->inner.is) stuff_doc_set(m, o, "inside", stuff_doc_whole(m, hundred(s->inner.alike)));
+        if (then && stuff_doc_f64(stuff_doc_get(stuff_doc_get(then, "kept"), "off"), &x)) {
+            double in;
+            const bool is = stuff_doc_f64(stuff_doc_get(stuff_doc_get(then, "score"), "inside"), &in);
+            stuff_doc_set(m, o, "was", stuff_doc_text(m, SAY("%s %s%s", length(m, u, (float)x), u.unit, is ? SAY(", inside %.0f", in) : "")));
+        }
         stuff_doc_add(m, photos, o);
     }
     stuff_doc_set(m, said, "asset", stuff_doc_text(m, b->name));
     set_all(m, said, "undecided", &open);
-    if (sure) { stuff_doc_set(m, said, "score", match_scores(m, of)); stuff_doc_set(m, said, "photos", photos); }
+    if (sure) { stuff_doc_set(m, said, "score", scored(m, of, seen > 0.f ? within_ / seen : -1.f)); stuff_doc_set(m, said, "photos", photos); }
+    PhotoShown *shown = mem_grow(m, NULL, &(size_t){0}, all.n, sizeof *shown);
+    for (size_t i = 0; i < all.n; i++) shown[i] = (PhotoShown){&all.p[i].stage, &all.p[i].inner};
+    const bool near = json_get(req, "near")->kind != JSON_NULL && !all.p[0].found.open;
+    const PhotoCloses close = near ? (PhotoCloses){0} : photo_closest(m, shown, all.n, 3);
+    for (size_t i = 0; i < close.n; i++) {
+        const PhotoClose *c = &close.p[i];
+        const Photo *s = &all.p[c->shot];
+        const V2 px = on_file(s, (V2){{0.5f * (c->box[0] + c->box[2]), 0.5f * (c->box[1] + c->box[3])}});
+        const char *part = whose(s, b, c->at, c->tri, s->offs.side);
+        PUSH(m, inside, SAY("%c %s%s%s%sphoto [%.0f, %.0f], model %s: %zu", (char)('A' + i), tagged ? s->name : "", tagged ? ", " : "", part ? part : "", part ? ", " : "", (double)px.c[0], (double)px.c[1], place_said(m, c->at, s->offs.side), hundred(c->alike)));
+    }
+    set_all(m, said, "inside", &inside);
     if (lines.n) set_all(m, said, "outline", &lines);
     set_all(m, said, "colour", &colour);
-    set_all(m, said, "detail", &detail);
     set_all(m, said, "unsure", &unsure);
     PhotoRows rows = {0};
-    if (json_get(req, "near")->kind != JSON_NULL && !all.p[0].found.open) { if (!close_rows(m, root, b, st.mesh, req, &all, &worst, threads, &rows, &why)) return folder_fail(m, why); }
+    // Above the close-ups all of them in one line.
+    float across = 0.f;
+    for (size_t i = 0; i < all.n; i++) { const float *x = all.p[i].stage.box, w = x[2] - x[0], h = x[3] - x[1]; across += (all.p[i].found.open ? 3.f : 2.f) * w / mostf(w, h); }
+    const size_t side_ = !close.n ? all.n < 2 ? 440 : all.n < 4 ? 360 : 280 : !tagged ? PHOTO_FIRST : place((double)withinf((3.f * (float)PHOTO_FIRST - 12.f * (float)all.n) / mostf(across, 1.f), 180.f, 300.f));
+    if (near) { if (!close_rows(m, root, b, st.mesh, req, &all, &worst, threads, &rows, &why)) return folder_fail(m, why); }
     else for (size_t i = 0; i < all.n; i++) {
-        PhotoRow r = {.head = tagged ? SAY("PHOTO %s", all.p[i].name) : "PHOTO", .stage = &all.p[i].stage};
+        PhotoRow r = {.head = tagged ? SAY("PHOTO %s", all.p[i].name) : "PHOTO", .stage = &all.p[i].stage, .less = close.n && tagged};
+        for (size_t q = 0; q < close.n; q++) if (close.p[q].shot == i) PUSH(m, r.frames, ((PhotoFrame){(char)('A' + q), {close.p[q].box[0], close.p[q].box[1], close.p[q].box[2], close.p[q].box[3]}}));
         if (all.p[i].found.open && !all.p[i].found.weak) r.across = &all.p[i].across;
         for (int q = 0; q < 2; q++) r.turn[q] = (float)near_(aim_wrap(q ? all.p[i].found.other.aim.turn : all.p[i].found.cam.aim.turn), 1.);
-        sized(all.p[i].stage.box, all.n < 2 ? 440 : all.n < 4 ? 360 : 280, false, r.to);
+        sized(all.p[i].stage.box, side_, false, r.to);
         for (size_t q = 0; q < worst.n; q++) if (worst.p[q].shot == i) { PUSH(m, r.marks, worst.p[q].is->seen); PUSH(m, r.numbers, (uint32_t)q + 1); }
         PUSH(m, rows, r);
     }
-    const SeePaper paper = photo_paper(m, &rows, threads);
+    SeePaper paper = photo_paper(m, &rows, threads);
+    PhotoCells cells = {0};
+    if (!cells_of(m, b, &clay, st.mesh, &all, &close, threads, &cells, &why)) return folder_fail(m, why);
+    if (cells.n) paper = photo_cells(m, &paper, &cells);
     const Bytes png = see_png(m, &paper);
     const char *out = SAY(".relay-art/match/%s.png", match_file(m, b->name));
     if (!folder_write(m, root, out, png.p, png.n, &why)) return folder_fail(m, why);
