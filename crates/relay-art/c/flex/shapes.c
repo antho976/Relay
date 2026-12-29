@@ -24,7 +24,7 @@ static const float AHEAD[HIPS] = {-30.f, 0.f, 30.f, 60.f, 90.f, 120.f}, RAISED[R
 typedef enum { SET_HIPS, SET_ASIDE, SET_ASTRIDE, SET_KNEE, SET_ARM } SetIs;
 typedef struct { SetIs is; size_t i, k; } Set;               // both thighs, by AHEAD; one out to its side, by RAISED; both out at once; a knee, by KNEE; an arm has no
                                                              // shapes of its own, cloth about it is let go only as it lies at some moment
-typedef struct { size_t thigh[2], calf[2], hips, arm[2]; Pose rest; } Legs;
+typedef struct { size_t thigh[2], calf[2], hips, arm[2], fore[2]; Pose rest; } Legs;
 typedef struct { float ahead[2], aside[2], knee[2]; } Bent;
 LIST(Bent, Bents);
 LIST(Bents, BentsList);
@@ -43,8 +43,8 @@ static float shared(const float *knots, size_t n, size_t i, float x) {
     return x < knots[i] && i ? share_to(knots, i, i - 1, x) : x > knots[i] && i + 1 < n ? share_to(knots, i, i + 1, x) : 1.f;
 }
 static bool legs_of(Mem *m, const Figure *f, Words names, Legs *o) {
-    static const char *const T[2] = {"thigh_l", "thigh_r"}, *const C[2] = {"calf_l", "calf_r"}, *const A[2] = {"upperarm_l", "upperarm_r"};
-    for (int i = 0; i < 2; i++) o->arm[i] = moved_find(names, A[i]);
+    static const char *const T[2] = {"thigh_l", "thigh_r"}, *const C[2] = {"calf_l", "calf_r"}, *const A[2] = {"upperarm_l", "upperarm_r"}, *const E[2] = {"lowerarm_l", "lowerarm_r"};
+    for (int i = 0; i < 2; i++) { o->arm[i] = moved_find(names, A[i]); o->fore[i] = moved_find(names, E[i]); }
     for (int i = 0; i < 2; i++) if ((o->thigh[i] = moved_find(names, T[i])) == NO_BONE || (o->calf[i] = moved_find(names, C[i])) == NO_BONE) return false;
     o->hips = f->joints.p[o->thigh[0]].parent;
     if (o->hips == NO_BONE || f->joints.p[o->thigh[1]].parent != o->hips) return false;
@@ -358,7 +358,7 @@ typedef struct { const FollowSim *s; SwingPlaces placed; FollowTurns turns; } Ha
 LIST(Hangs_, HangsList);
 typedef struct {
     Mem *m; const Figure *f; Legs legs; Tris tris; Garments layers; float k; Floats on_arm; BentsList bent; Shapes shapes; Set *used; size_t *used_at; Shape *made;
-    Moments looks, poses; LookWorn eye; LookSide sides[LOOK_SIDES]; Lefts left; MoveList *found; Flags better; HangsList hung;
+    Moments looks, poses; LookWorn eye; LookSide sides[LOOK_SIDES]; Lefts left; MoveList *found; Flags better; HangsList hung; bool plated[2];
 } Flexing;
 
 static Offs offs_none(Mem *m, size_t n) { Offs o = {0}; ZEROES(m, o.by, n); ZEROES(m, o.is, n); return o; }
@@ -427,9 +427,15 @@ static void shape_some(void *of, size_t from, size_t to) {
         mem_close(m);
     }
 }
+/// Whether an arm goes up from its shoulder, so that cloth about it is let go: not under a plate, which that would come up through.
+static bool arm_up(const Flexing *w, Xfs by, size_t i) {
+    const size_t up = w->legs.arm[i], fore = w->legs.fore[i];
+    if (up == NO_BONE || fore == NO_BONE || w->plated[i]) return false;
+    return xf_point(&AT(by, up), AT(w->legs.rest, fore).t).c[2] > xf_point(&AT(by, up), AT(w->legs.rest, up).t).c[2];
+}
 static void look_some(void *of, size_t from, size_t to) {
     Flexing *w = of;
-    const Set about[] = {{SET_HIPS, 0, 0}, {SET_KNEE, 0, 1}, {SET_KNEE, 1, 1}, {SET_ARM, 0, 0}, {SET_ARM, 1, 0}};
+    Set about[5] = {{SET_HIPS, 0, 0}, {SET_KNEE, 0, 1}, {SET_KNEE, 1, 1}};
     for (size_t n = from; n < to; n++) {
         const Moment at = w->looks.p[n];
         const Pose pose = AT(AT(w->f->clips, at.clip).frames, at.frame);
@@ -441,7 +447,9 @@ static void look_some(void *of, size_t from, size_t to) {
         const V3s x = put_at(m, w->f, by, &on, NULL);
         const float was = is_out(m, &w->layers, &w->tris, x, w->k) ? poke_bare(m, w->f, &w->eye, w->sides, LOOK_SIDES, x) : 0.f;
         if (was > 0.f) {
-            const MoveList l = lain(m, m, w, pose, &on, about, sizeof about / sizeof *about);
+            size_t many = 3;
+            for (size_t i = 0; i < 2; i++) if (arm_up(w, by, i)) about[many++] = (Set){SET_ARM, i, 0};
+            const MoveList l = lain(m, m, w, pose, &on, about, many);
             offs_more(&on, l, 1.f, true);
             // Only one that betters it.
             if (poke_bare(m, w->f, &w->eye, w->sides, LOOK_SIDES, put_at(m, w->f, by, &on, NULL)) < was * 0.7f) { w->better.p[n] = 1; for (size_t i = 0; i < l.n; i++) PUSH(w->m, w->found[n], l.p[i]); }
@@ -606,6 +614,8 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Mor
         for (int i = 0; i < HANGS; i++) s += AT(arm, h->c[i].bone) ? h->c[i].by : AT(lame, h->c[i].bone) ? h->c[i].by * 0.6f : 0.f;
         w.on_arm.p[v] = s;
     }
+    const Ids plate = dress_layer(&f->mesh, "plate");
+    for (size_t t = 0; t < plate.n; t++) for (int c = 0; plate.p[t] > 0 && c < 3; c++) for (size_t i = 0; i < 2; i++) w.plated[i] |= set_goes((Set){SET_ARM, i, 0}, &w.legs, AT(f->mesh.at, w.tris.p[t].v[c]), k) > 0.f;
     // Those out to a side are what is left once the thighs' own are on, and those of both sides what is left of that.
     w.used = now;
     w.used_at = now_at;

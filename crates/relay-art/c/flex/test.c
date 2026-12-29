@@ -93,7 +93,7 @@ static Figure trunk(Trial *t, int hung) {
     for (uint32_t layer = 0; layer < 2; layer++) {
         const uint32_t from = (uint32_t)at.n;
         for (uint32_t z = 0; z <= (layer ? UP : UP + HIGHER); z++) for (uint32_t k = 0; k < ROUND; k++) {
-            const float a = (float)k * 6.2831853f / ROUND, h = (float)z / UP;
+            const float a = (float)k * 6.2831853f / (float)ROUND, h = (float)z / (float)UP;
             PUSH(m, at, on_trunk(a, low + .25f * k_ * h, layer ? .004f : 0.f, k_));
             // The flesh goes with the thigh, the cloth less: what is raised comes out through it.
             const float with = (.3f * ease01((1.5f - h) / .4f) + .7f * ease01((.9f - h) / .6f)) * fabsf(cosf(a)) * (layer ? .3f : 1.f);
@@ -111,7 +111,7 @@ static Figure trunk(Trial *t, int hung) {
     if (hung == HUNG_BELT) {
         const uint32_t from = (uint32_t)at.n;
         for (uint32_t z = 0; z < 2; z++) for (uint32_t k = 0; k < ROUND; k++) {
-            PUSH(m, at, on_trunk((float)k * 6.2831853f / ROUND, low + (.15f + .03f * (float)z) * k_, .008f, k_));
+            PUSH(m, at, on_trunk((float)k * 6.2831853f / (float)ROUND, low + (.15f + .03f * (float)z) * k_, .008f, k_));
             PUSH(m, f.skin, rig_whole(hips));
             if (z) for (int q = 0; q < 2; q++) { const uint32_t i = from + ROUND + k, n = from + ROUND + (k + 1) % ROUND; PUSH(m, tris, q ? (Tri){{i - ROUND, n, i}} : (Tri){{i - ROUND, n - ROUND, n}}); PUSH(m, worn, 0); PUSH(m, part, 2); }
         }
@@ -174,14 +174,14 @@ static int held(void) {
         const Bvh tree = bvh_new(&m, body, 1);
         float sum = 0.f;
         for (size_t k = 0; k < ROUND; k++) { Near q; sum += bvh_nearest(&tree, at.p[band + k], 1.f, &q) ? q.d : 1.f; }
-        worst = mostf(worst, sum / ROUND / dress_size(&m, &f));
+        worst = mostf(worst, sum / (float)ROUND / dress_size(&m, &f));
     }
     printf("%zu shapes; its band is %.1f mm off, 4.0 at rest\n", shapes.n, (double)worst * 1e3);
     mem_close(&m);
     return shapes.n && worst < .006f ? 0 : 1;
 }
-/// An arm in a sleeve that goes half as far as it does, raised.
-static int arm(void) {
+/// An arm in a sleeve that does not go as far as it does, turned by so much a frame, with a plate on it or not: how many shapes it gets.
+static size_t arm_turned(float by, bool plated) {
     Mem m;
     mem_open(&m);
     Trial own = {.s = 11, .m = &m};
@@ -199,7 +199,7 @@ static int arm(void) {
     for (uint32_t layer = 0; layer < 2; layer++) {
         const uint32_t from = (uint32_t)at.n;
         for (uint32_t z = 0; z <= UP; z++) for (uint32_t k = 0; k < ROUND; k++) {
-            const float a = (float)k * 6.2831853f / ROUND, h = (float)z / UP, r = (layer ? .054f : .05f) * k_;
+            const float a = (float)k * 6.2831853f / (float)ROUND, h = (float)z / (float)UP, r = (layer ? .054f : .05f) * k_;
             PUSH(&m, at, add(add(g.p[up].t, mul(along, .18f * h * k_)), add(mul(side, cosf(a) * r), mul(over_, sinf(a) * r))));
             const float with = ease01(h * 2.f) * (layer ? .8f : 1.f);
             Share s[2] = {{(uint16_t)up, with}, {(uint16_t)f.joints.p[up].parent, 1.f - with}};
@@ -210,17 +210,24 @@ static int arm(void) {
     f.mesh = mesh_of_tris(&m, at, tris);
     const Data w = {.kind = OF_U32, .u32 = worn}, p = {.kind = OF_U32, .u32 = part};
     if (!mesh_set(&m, &f.mesh, "worn", BY_FACE, &w) || !mesh_set(&m, &f.mesh, "part", BY_FACE, &p)) give_up("no such layer");
+    Ids plate = {0};
+    for (size_t t = 0; t < tris.n; t++) PUSH(&m, plate, plated && t < 4);
+    const Data on = {.kind = OF_U32, .u32 = plate};
+    if (!mesh_set(&m, &f.mesh, "plate", BY_FACE, &on)) give_up("no such layer");
     Clip c = {.name = "Raise", .fps = 30.f, .frames = member_still(&m, &f, 7)};
-    for (size_t k = 0; k < c.frames.n; k++) c.frames.p[k].p[up].r = quat_mul(quat_axis(v3(0.f, 1.f, 0.f), (float)k * .15f), c.frames.p[k].p[up].r);
+    for (size_t k = 0; k < c.frames.n; k++) c.frames.p[k].p[up].r = quat_mul(quat_axis(v3(0.f, 1.f, 0.f), (float)k * -signf(along.c[0]) * by), c.frames.p[k].p[up].r);
     f.clips = (Clips){0};
     PUSH(&m, f.clips, c);
     Morphs shapes;
     MendAmounts much;
     flex_shapes(&m, &f, (FollowSims){0}, 1, &shapes, &much);
-    // Only what betters what one sees is kept.
-    printf("%zu shapes for a raised arm\n", shapes.n);
     mem_close(&m);
-    return shapes.n ? 0 : 1;
+    return shapes.n;                                         // (only what betters what one sees is one)
+}
+static int arm(void) {
+    const size_t up = arm_turned(.25f, false), down = arm_turned(-.12f, false), under = arm_turned(.25f, true);
+    printf("%zu shapes for a raised arm, %zu for one that hangs, %zu under a plate\n", up, down, under);
+    return up && !down && !under ? 0 : 1;
 }
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "carried")) return carried();
