@@ -68,7 +68,7 @@ static void by_thickness(Mem *m, const Thinning *t, const Ids *corners, Thicks *
         // A round bar is twice its room to its skin thick from the middle. What is open has no room: there it is how wide it is.
         const V3 q = lean.p[a];
         const bool open = (double)sqrtf(dot(q, q)) * .5 > skin.p[a] * .02 || room.p[a] <= 0.;
-        const float may = open ? .15f * sqrtf((float)skin.p[a]) : (float)(.9 * room.p[a] / fmax(skin.p[a], 1e-30));
+        const float may = open ? .15f * sqrtf((float)skin.p[a]) : (float)(.9 * room.p[a] / most(skin.p[a], 1e-30));
         const int i = (int)withinf(ceilf(-2.f * (log2f(mostf(may, 1e-12f) / t->large) + 1.f)), 0.f, (float)(THICKS - 1));
         for (int k = 0; k < 3; k++) PUSH(m, out->of[i], corners->p[c + (size_t)k]);
     }
@@ -879,7 +879,7 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
     const size_t all = w.may.kb * 1024;
     // Where the mesh leaves the pictures too little, there are fewer triangles, not more bytes than were given. Clips stay what they are.
     for (int k = 0; k < 4 && !want->plain && !want->tris && files[0].n > all * 6 / 10 && w.may.tris > 200; k++) {
-        const double room = fmax((double)all * .55 - (double)report.clips, (double)all * .2);
+        const double room = most((double)all * .55 - (double)report.clips, (double)all * .2);
         const size_t fewer = (size_t)((double)w.may.tris * room / (double)(files[0].n - report.clips));
         if (fewer >= w.may.tris) break;
         w.may.tris = fewer > 200 ? fewer : 200;

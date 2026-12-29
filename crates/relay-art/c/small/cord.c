@@ -90,7 +90,7 @@ bool slim_corded(Mem *m, SlimPoints *points, Ids *corners) {
             room += (double)dot(x, cross(y, z)) / 6.; skin += (double)sqrtf(dot(l, l)) * .5;
             for (size_t k = 0; k < 3; k++) one = one && points->p[c.p[i + k]].mat == mat && !points->p[c.p[i + k]].moves;
         }
-        const float thick = (float)(2. * room / fmax(skin, 1e-30));
+        const float thick = (float)(2. * room / most(skin, 1e-30));
         if (!one || thick <= 0.f || thick > large * .008f || (float)skin < 24.f * 6.2832f * thick * thick) continue;
         uint32_t end = 0, other = 0;
         (void)along_from(points, c, spot, AT(spot, c.p[0]), to, &end);
