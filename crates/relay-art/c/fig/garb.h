@@ -29,6 +29,7 @@ typedef struct {
     GarbMoves pressed;
     Sways sways; Ids sway;                                   // what swings, and of each mesh which of those it is or goes along with, from 1
     Ids sheet_of; GarbSewns sheet;                           // the garments that swing already, for cords along them
+    Mesh one; size_t one_of; uint16_t one_by;                // the last thing that hangs by a bone, all its parts so far, the mesh of its last and that bone
 } FigGarb;
 FigGarb fig_garb(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Figure *f, Pose g, const Fits *fits, const FigMeshes *meshes, size_t shod, size_t base);
 bool fig_garb_any(const FigGarb *b);

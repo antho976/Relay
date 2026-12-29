@@ -336,12 +336,26 @@ bool fig_garb_hang(FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs s
     PUSH(m, b->sheet, worn_at(b, k));
     return true;
 }
+/// Whether this part and the one before it are one thing in two stuffs, the iron of a lamp and its glass: one place, and they swing alike.
+static bool same_thing(const FigGarb *b, size_t k, GarbHolder by) {
+    if (by.is != GARB_BONE || k <= b->first || b->one_of != k - 1 || b->one_by != by.bone) return false;
+    const RWorn *x = &b->r->parts.p[k - b->first], *w = x - 1;
+    if (x->with) return true;
+    return x->on && w->on && recipe_same(recipe_way_RSpot(), x->on, w->on) && x->swing && w->swing && recipe_same(recipe_way_RSwing(), x->swing, w->swing);
+}
+/// What hangs from a hand straight down hangs so however the hand is turned.
+static bool plumb(const Figure *f, const struct Sway *s) {
+    bool hand = false;
+    for (size_t j = s->holder; j != NO_BONE; j = AT(f->joints, j).parent) hand |= !strncmp(AT(f->joints, j).name, "hand_", 5);
+    const V3 along = sub(AT(s->nodes, s->nodes.n - 1), AT(s->nodes, 0));
+    return hand && -along.c[2] > 0.94f * len(along);
+}
 static bool sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, GarbHolder by, struct Sway *made, const char **why) {
     const RSwing *s = swings(b, k); Flags keep = {0}; Why bad;
     const RPart *p = &b->r->parts.p[k - b->first].part; const char *name = small(m, p->mat);
     for (size_t t = 0; t < part.n; t++) PUSH(m, keep, !AT(side, t) && AT(hung, part.p[t]));
     const Figure on = fig_garb_bare(b, m, f, all, skin, part, keep);
-    if (sheet(&p->shape)) {
+    if (sheet(&p->shape) && of_cloth(&p->shape)) {       // a rope of a solid keeps its uv too, and hangs as solids do
         DressSewn sewn = fig_cloth_sewn(b->n->cloths, m, &p->shape); Ats every = {0}; SharesList own = {0};
         sewn.at = COPY_OF(m, sewn.at);
         for (size_t i = 0; i < sewn.at.n; i++) sewn.at.p[i] = xf_point(&AT(b->at, k - b->first), sewn.at.p[i]);
@@ -362,6 +376,7 @@ static bool sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, 
             if (any) { from = best.at; j = AT(on.skin, AT(on.mesh.corners, on.mesh.from.p[best.tri])).c[0].bone; }
         }
         bad = swing_rope(m, name, *s, alone, j, from, &on, f, b->n->threads, made);
+        if (!bad) made->plumb = plumb(f, made);
     }
     if (bad) *why = bad;
     return !bad;
@@ -370,10 +385,22 @@ bool fig_garb_sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all
     const size_t edge = fig_garb_edge(b, k); struct Sway made = {0}; Mem own;
     if (edge != NO_BONE) { swayed(b, m, k, edge < b->sway.n ? b->sway.p[edge] : 0); return true; }
     if (!swings(b, k) || worn_at(b, k)) return true;
+    const bool same = same_thing(b, k, by), hung_by = by.is == GARB_BONE && !of_cloth(&b->r->parts.p[k - b->first].part.shape);
+    if (hung_by) {
+        Mesh one = same ? b->one : (Mesh){0};
+        const uint32_t base = (uint32_t)one.at.n;
+        if (!one.from.n) PUSH(m, one.from, 0);
+        for (size_t v = 0; v < alone->at.n; v++) PUSH(m, one.at, alone->at.p[v]);
+        for (size_t c = 0; c < alone->corners.n; c++) PUSH(m, one.corners, base + alone->corners.p[c]);
+        for (size_t t = 0; t < faces_of(alone); t++) PUSH(m, one.from, (uint32_t)(one.corners.n - alone->corners.n) + alone->from.p[t + 1]);
+        b->one = one; b->one_of = k; b->one_by = (uint16_t)by.bone;
+        alone = &b->one;
+    }
     mem_open(&own);
     const bool ok = sways(b, &own, f, g, all, skin, part, side, hung, k, alone, by, &made, why);
     MEM_KEEP(m, &own, MEM_ROOT(made), MEM_ROOT(*why));
     if (!ok) return false;
+    if (hung_by && same) AT(b->sways, b->sways.n - 1) = made; else
     PUSH(m, b->sways, made);
     swayed(b, m, k, (uint32_t)b->sways.n);
     return true;
