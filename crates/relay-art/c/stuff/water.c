@@ -2,7 +2,7 @@
 #include "stuff/made.h"
 #include "stuff/stuff.h"
 
-const char *const water_names[WATER_KINDS] = {"stream", "turquoise", "milky", "sea", "dark", "swamp", "falls"};
+const char *const water_names[WATER_KINDS] = {"stream", "turquoise", "milky", "sea", "dark", "swamp", "falls", "puddle"};
 static const WaterReady ready[WATER_KINDS] = {
     {{{0.52, 0.70, 0.60}}, 1.2, 0.03, 1., 1.},
     {{{0.16, 0.74, 0.70}}, 1.5, 0.34, 0.5, 0.7},
@@ -11,6 +11,7 @@ static const WaterReady ready[WATER_KINDS] = {
     {{{0.34, 0.36, 0.28}}, 1.0, 0.05, 0.6, 0.8},
     {{{0.30, 0.34, 0.14}}, 0.5, 0.35, 0.25, 0.3},
     {{{0.86, 0.92, 0.94}}, 1., 0.5, 1., 1.},
+    {{{0.30, 0.23, 0.15}}, 0.10, 0.45, 0.06, 0.},
 };
 bool water_ready(Text kind, WaterReady *out) {
     for (int i = 0; i < WATER_KINDS; i++) if (recipe_is(kind, water_names[i])) { *out = ready[i]; return true; }

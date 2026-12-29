@@ -51,6 +51,17 @@ static bool beside(const Strewing *w, const Beside *b, V3 p, bool within_) {
     for (size_t i = 0; i < b->some.n; i++) if (stead_near(&b->some.p[i], p, (float)b->d)) return true;
     return b->many && stead_many_near(b->many, p, (float)b->d);
 }
+/// Whether something went over that spot of the land (c/trod): nothing stands there.
+static bool trodden(const Strewing *w, V3 p) {
+    const RRecipe *r = w->l->recipe;
+    for (size_t i = 0; i < r->assets.n; i++) {
+        const RPart *of = place_part(&r->assets.p[i], GROWN_KIND_GROUND); const RGround *g = of ? place_kind(of, GROWN_KIND_GROUND)->ground : NULL;
+        if (!g || !g->on) continue;
+        const double x = 2. * ((double)p.c[0] - g->at.c[0]) / g->size.c[0], y = 2. * ((double)p.c[1] - g->at.c[1]) / g->size.c[1];
+        if (x * x + y * y < 0.8) return true;
+    }
+    return false;
+}
 /// Moss lies on a stone as a skin: as wide as the stone goes on under it, turned as that is, and let in as far as that is round.
 static bool skin(const Stood *g, V3 p, V3 n, const Lie *of, float *size, V3 *way, float *let) {
     float high = of->high * *size / 2.f, wide_ = of->wide * *size * 0.40f;
@@ -122,6 +133,7 @@ static bool find(const Strewing *w, size_t i, Found *out) {
     }
     if (luck(i, 4, seed) > (1.f - clump) * (wood ? 1.f - leastf(1.4f * clump, 0.97f) * (1.f - there_is) : 1.f) + clump * there_is) return false;
     for (size_t k = 0; k < w->near.n; k++) if (!beside(w, &w->near.p[k], p, true)) return false;
+    if (w->on.n && recipe_alike(w->on.p[0].mesh, w->l->place->land) && trodden(w, p)) return false;
     for (size_t k = 0; k < w->off.n; k++) if (beside(w, &w->off.p[k], p, false)) return false;
     // Inside something that was put there: the first of it straight up is met from within.
     V3 o = add(p, add(mul(n, 0.02f), v3(0.f, 0.f, 0.01f)));

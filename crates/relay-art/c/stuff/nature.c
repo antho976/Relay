@@ -2,7 +2,7 @@
 #include "stuff/made.h"
 #include "stuff/scans.h"
 
-const char *const nature_names[NATURE_KINDS] = {"oak bark", "pine bark", "hewn", "cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter"};
+const char *const nature_names[NATURE_KINDS] = {"oak bark", "pine bark", "hewn", "cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "bare mud", "bare sand", "fresh snow", "bare earth"};
 
 static D3 by(D3 c, double k) { return d3(least(c.c[0] * k, 0.95), least(c.c[1] * k, 0.95), least(c.c[2] * k, 0.95)); }
 
@@ -118,6 +118,28 @@ bool nature_layers(Mem *m, Text name, const NatureLook *l, RLayers *out) {
         D3 c = OWN("#dfe6ec");
         RField big = FBM(1.2, 0.55, 0.5, 71), fine = FBM(0.03, 0.7, 0., 72);
         COAT(.color = RAMP(SUM({big, 0.6}, {fine, 0.4}), by(c, 0.8), c, d3(0.88, 0.9, 0.92)), .rough = MAYBE(PLUS(NUM(ROUGH(0.6) - 0.08), BY(big, 0.16))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(big, 0.05), BY(fine, 0.004))));
+    } else if (recipe_is(name, "bare mud") || recipe_is(name, "bare earth")) {
+        // With nothing lying on it and nothing modelled into it: what is trodden is a mesh, and its own stuff only its grain (c/trod).
+        const bool earth = recipe_is(name, "bare earth"); const double crumbs = earth ? 1.8 : 1.; D3 c = OWN(earth ? "#5f4a34" : "#4d3b29");
+        RField big = FBM(0.55, 0.55, 0.4, 111), mid = FBM(0.075, 0.62, 0.3, 112), fine = FBM(0.014, 0.72, 0.2, 113), crumb = noise(l, PATTERN_KIND_CELLS, 0.011, 0.5, 0.35, 114), bits = noise(l, PATTERN_KIND_GRIT, 0.016, 0.5, 0., 115), pits = noise(l, PATTERN_KIND_SPOTS, 0.020, 0.5, 0.4, 116);
+        RField film = STEPS(PLUS(BY(mid, 0.6), BY(big, 0.4)), 0.52, 0.36);
+        COAT(.grain = made_grain("concrete", l->scale), .color = RAMP(SUM({big, 0.40}, {mid, 0.34}, {fine, 0.34}, {crumb, 0.10}), by(c, 0.58), by(c, 0.82), c, by(c, 1.16), by(made_to(c, made_hex("#8d7a5f"), 0.35), 1.25)),
+            .rough = MAYBE(PLUS(PLUS(NUM(ROUGH(earth ? 0.95 : 0.80) - 0.04), BY(film, earth ? 0. : -0.22)), BY(fine, 0.08))), .metal = MAYBE(NUM(0.)),
+            .height = MAYBE(PLUS(PLUS(PLUS(BY(mid, 0.0035), BY(fine, 0.0016 * crumbs)), BY(crumb, -0.0011 * crumbs)), BY(STEPS(pits, 0.45, 0.), -0.0012))));
+        // Small stones, a few, and bits of straw and root gone dark.
+        COAT(.color = ONE(made_to(by(c, 1.5), made_hex("#8f8779"), 0.6)), .mask = MAYBE(BY(STEPS(bits, 0.84, 0.94), 0.6)));
+        COAT(.color = ONE(by(c, 0.55)), .mask = MAYBE(BY(STEPS(bits, 0.16, 0.06), 0.6)));
+    } else if (recipe_is(name, "bare sand")) {
+        D3 c = OWN("#b39a72");
+        RField big = FBM(0.8, 0.55, 0.4, 121), fine = FBM(0.018, 0.65, 0., 122), grain = noise(l, PATTERN_KIND_CRYSTALS, 0.0026, 0.5, 0.2, 123), bits = noise(l, PATTERN_KIND_GRIT, 0.0065, 0.5, 0., 124);
+        COAT(.grain = made_grain("sandstone", l->scale), .color = RAMP(SUM({big, 0.34}, {fine, 0.30}, {grain, 0.42}), by(c, 0.62), by(c, 0.85), c, by(c, 1.16), by(c, 1.32)), .rough = MAYBE(PLUS(NUM(ROUGH(0.94) - 0.04), BY(fine, 0.08))), .metal = MAYBE(NUM(0.)),
+            .height = MAYBE(PLUS(BY(fine, 0.0012), BY(grain, 0.00035))));
+        COAT(.color = ONE(by(made_to(c, made_hex("#5a4a3a"), 0.7), 0.7)), .height = MAYBE(NUM(0.0003)), .mask = MAYBE(BY(STEPS(bits, 0.24, 0.12), 0.7)));
+        COAT(.color = ONE(made_to(by(c, 1.4), made_hex("#e6dcc8"), 0.5)), .height = MAYBE(NUM(0.0003)), .mask = MAYBE(BY(STEPS(bits, 0.80, 0.90), 0.7)));
+    } else if (recipe_is(name, "fresh snow")) {
+        D3 c = OWN("#e4eaf0");
+        RField big = FBM(1.0, 0.55, 0.4, 131), fine = FBM(0.020, 0.75, 0., 132), grain = noise(l, PATTERN_KIND_CRYSTALS, 0.0034, 0.5, 0.2, 133);
+        COAT(.color = RAMP(SUM({big, 0.4}, {fine, 0.35}, {grain, 0.25}), by(c, 0.90), c, d3(0.90, 0.92, 0.94)), .rough = MAYBE(PLUS(NUM(ROUGH(0.62) - 0.08), BY(grain, 0.16))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(fine, 0.0016), BY(grain, 0.0006))));
     } else return false;
     return true;
 }

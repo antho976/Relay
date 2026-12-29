@@ -3,7 +3,7 @@
 #pragma once
 #include "recipe/recipe.h"
 
-enum { WATER_KINDS = 7 };
+enum { WATER_KINDS = 8 };
 extern const char *const water_names[WATER_KINDS];
 typedef struct { D3 color; double clear, murk, ripple, foam; } WaterReady;
 bool water_ready(Text kind, WaterReady *out);

@@ -4,6 +4,7 @@
 #include "call/figure.h"
 #include "call/robot.h"
 #include "stuff/stuff.h"
+#include "stuff/water.h"
 #include "vehicle/vehicle.h"
 
 static const CallHelp *help(Star *s) { return store(s)->help; }
@@ -36,10 +37,67 @@ static RShape grown_as(Star *s, const RShape *of, RGrown g) {
 static void asked(Star *s) {
     EVERY_PART(a, p) {
         const RGrown *g = recipe_grown(&p->shape);
+        if (g && g->what.is == GROWN_KIND_GROUND && a->done && a->done->tris.is && !g->what.ground->fine) {
+            RGrown n = *g; RGround o = *g->what.ground;
+            o.tris = a->done->tris.v < 200 ? 200 : a->done->tris.v > 1000000 ? 1000000 : a->done->tris.v;
+            n.what.ground = NEW(RGround, o);
+            p->shape = grown_as(s, &p->shape, n);
+        }
+        // Painted, its fine form goes into its pictures: it is made whole and thinned.
+        if ((g = recipe_grown(&p->shape)) && g->what.is == GROWN_KIND_GROUND && !g->part && !g->what.ground->fine && painted(a->texture, p->mat)) {
+            RGrown n = *g; RGround o = *g->what.ground;
+            o.fine = true;
+            n.what.ground = NEW(RGround, o);
+            p->shape = grown_as(s, &p->shape, n);
+            if (p->uv == UV_KEPT) p->uv = UV_BOX;
+        }
+        if (!g || g->what.is == GROWN_KIND_GROUND) continue;
         if (!a->done || !a->done->tris.is || !g || g->what.is != GROWN_KIND_LAND) continue;
         RGrown n = *g; uint32_t t = a->done->tris.v;
         n.what.land.tris = t < 200 ? 200 : t > 1000000 ? 1000000 : t;
         p->shape = grown_as(s, &p->shape, n);
+    }
+}
+static void laid(Star *s, Text name, const char *like, RSpan span) { if (help(s)->cover) help(s)->cover(s, name, recipe_words(like), span); else call_later(s, "star_cover::plain"); }
+/// The land's own cover with its soft ground laid bare where the mesh says a path is; what lies in a stream's bed is not in this.
+static void laid_bare(Star *s, RPart *p, Text land) {
+    const char *like = recipe_stony(&p->shape); static const char *const KIND[] = {"Mud", "Sand", "Snow", "Earth"}; const char *kind = "Mud"; RCover *own = NULL, all = {0};
+    for (size_t i = 0; i < COUNT(KIND); i++) if (strstr(like, KIND[i] + 1)) kind = KIND[i];
+    const Text name = recipe_words(call_say(s, "%.*s%s", (int)land.n, land.p, kind));
+    p->mat = name;
+    if (covered(s, name)) return;
+    laid(s, name, like, p->span);
+    for (size_t i = 0; i < recipe(s)->covers.n; i++) { RCover *c = &recipe(s)->covers.p[i]; if (recipe_alike(c->name, name)) own = c; if (recipe_alike(c->name, land)) all = *c; }
+    if (!own || !own->coats.n) return;
+    RCoat soft = own->coats.p[0]; RCoats coats = {0};
+    for (size_t i = 0; i < all.coats.n; i++) {
+        RCoat c = all.coats.p[i];
+        if (i && all.coats.n > 3 && c.path > 0. && coats.n == i) continue;
+        c.bed = c.path = 0.;
+        if (coats.n < 3) ADD(coats, c);
+    }
+    soft.up = (D2){{1.5, 1.6}}; soft.path = 1.; soft.ragged = 1.;
+    ADD(coats, soft);
+    all.name = name; all.coats = coats; all.span = p->span;
+    *own = all;
+}
+/// Soft ground on a land nothing else is said of is of that land's own stuff, with its own where it is trodden.
+static void as_its_land(Star *s) {
+    EVERY_PART(a, p) {
+        const RGrown *g = recipe_grown(&p->shape);
+        if (!g || g->what.is != GROWN_KIND_GROUND || g->part || !g->what.ground->on) continue;
+        const bool said_ = covered(s, p->mat) || painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat); bool done = false;
+        EVERY_PART(b, q) {
+            const RGrown *l = recipe_grown(&q->shape);
+            if (done || !l || l->what.is != GROWN_KIND_LAND || l->what.land.seed != g->what.ground->on->seed || l->what.land.size != g->what.ground->on->size) continue;
+            RGrown n = *g; RGround o = *g->what.ground; RLand land = l->what.land;
+            // It lies on that land as it is made: with so many triangles.
+            o.on = NEW(RLand, land);
+            n.what.ground = NEW(RGround, o);
+            p->shape = grown_as(s, &p->shape, n);
+            if (!said_ && covered(s, q->mat)) laid_bare(s, p, q->mat);
+            done = true;
+        }
     }
 }
 /// world::modest: a tree that is no scenery has no more triangles than this.
@@ -54,14 +112,13 @@ static void modest(Star *s) {
 }
 
 // ---- covers and water
-static void laid(Star *s, Text name, const char *like, RSpan span) { if (help(s)->cover) help(s)->cover(s, name, recipe_words(like), span); else call_later(s, "star_cover::plain"); }
 /// `Cover::plain`: one colour and one roughness for all of it.
 static RReal4 plain(const RCover *c) {
     double n = (double)c->coats.n; RReal4 o;
     for (int k = 0; k < 4; k++) { o.c[k] = -0.; for (size_t i = 0; i < c->coats.n; i++) o.c[k] += c->coats.p[i].mean.c[k] * (n == 1. ? 1. : i == 0 ? 0.55 : 0.45 / (n - 1.)); }
     return o;
 }
-typedef struct { Text name; const char *like; bool falls; RSpan span; } Part;
+typedef struct { Text name; const char *like; bool falls, still; RSpan span; } Part;
 typedef struct { Part *p; size_t n, cap; } Parts;
 
 // ---- leaves
@@ -414,6 +471,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
     if (!call_bones_there(s, wrong)) return false;
     asked(s);
+    as_its_land(s);
     if (!BAD && !furred(s, wrong)) return false;
     if (r->place && !help(s)->grow) { call_later(s, "place::near"); return true; }
     if (r->place) help(s)->grow(s);
@@ -445,10 +503,13 @@ bool call_settled(Star *s, CallWrong *wrong) {
         if (!help(s)->water) { call_later(s, "tex::water"); return true; }
         help(s)->water(s, &told.p[i], (Text){0}, false, (RSpan){0});
     }
-    EVERY_PART(a, p) if (recipe_watery(&p->shape, &falls)) ADD(wet, (Part){.name = p->mat, .falls = falls, .span = p->span});
+    EVERY_PART(a, p) if (recipe_watery(&p->shape, &falls)) ADD(wet, (Part){.name = p->mat, .falls = falls, .still = recipe_grown(&p->shape)->what.is == GROWN_KIND_GROUND, .span = p->span});
     for (size_t i = 0; i < wet.n; i++) if (!watered(s, wet.p[i].name) && !stuff_of(s, wet.p[i].name)) {
         if (!help(s)->water) { call_later(s, "tex::water"); return true; }
-        help(s)->water(s, NULL, wet.p[i].name, wet.p[i].falls, wet.p[i].span);
+        // What stands in a print or a rut is brown and still.
+        WaterReady w; RWater still = {.name = wet.p[i].name, .ripples = T(""), .white = T(""), .span = wet.p[i].span};
+        if (wet.p[i].still && water_ready(T("puddle"), &w)) { still.color = w.color; still.clear = w.clear; still.murk = w.murk; still.ripple = w.ripple; still.foam = w.foam; help(s)->water(s, &still, (Text){0}, false, (RSpan){0}); }
+        else help(s)->water(s, NULL, wet.p[i].name, wet.p[i].falls, wet.p[i].span);
     }
     // Leaves nothing is said of are leaves all the same.
     EVERY_PART(a, p) {

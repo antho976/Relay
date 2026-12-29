@@ -3180,6 +3180,38 @@ STRUCT(RProp, "Prop",
 BOX(RGrownWaterBox, RGrownWater)
 BOX(RRoomPieceBox, RRoomPiece)
 
+// c/trod: soft ground, and what went over it or lies on it. No part of the Rust.
+STRUCT(RTread, "Tread",
+    // boot, dog, cart ..; "solid": what lies there itself, `of`.
+    F(Text, kind, 0)
+    F(RShapes, of, ANY)
+    // The way it went, or each foot by itself: x, y and the degrees it is turned.
+    F(D2s, line, ANY)
+    F(D3s, feet, ANY)
+    // Metres from one foot to the next, and between the left and the right; how large, and how deep it goes, times its own; degrees turned out. 0: its own.
+    F(double, stride, ANY)
+    F(double, wide, ANY)
+    F(double, size, 0)
+    F(double, deep, 0)
+    F(RRealOpt, out, ANY))
+MANY(RTreads, RTread)
+MAY(RLandMay, RLand)
+STRUCT(RGround, "Ground",
+    F(Text, kind, 0)
+    F(D2, size, 0)
+    F(uint64_t, seed, 0)
+    F(double, wet, 0)
+    // How high the water in it stands over its even top, below 0; none: by how wet it is.
+    F(RRealOpt, water, ANY)
+    F(RTreads, pressed, ANY)
+    // The land it lies on, and where its middle is on that.
+    F(RLandMay, on, ANY)
+    F(D2, at, ANY)
+    // Triangles of its model, about; `fine`: all its fine form instead, to be baked.
+    F(uint32_t, tris, 0)
+    F(bool, fine, ANY))
+BOX(RGroundBox, RGround)
+
 // src/world.rs
 ENUM(RGrownKind, "Kind", AS_IS,
     V(GROWN_KIND_ROCK, "Rock", RRock, rock)
@@ -3195,7 +3227,8 @@ ENUM(RGrownKind, "Kind", AS_IS,
     V(GROWN_KIND_RUIN, "Ruin", RRuin, ruin)
     V(GROWN_KIND_PROP, "Prop", RProp, prop)
     V(GROWN_KIND_WATER, "Water", RGrownWaterBox, water)
-    V(GROWN_KIND_ROOM, "Room", RRoomPieceBox, room))
+    V(GROWN_KIND_ROOM, "Room", RRoomPieceBox, room)
+    V(GROWN_KIND_GROUND, "Ground", RGroundBox, ground))
 
 STRUCT(RGrown, "Grown",
     F(RGrownKind, what, 0)

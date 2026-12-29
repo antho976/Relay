@@ -133,6 +133,7 @@ static inline RShape lathe_of(Star *s, const D2 *p, size_t n, uint32_t seg) { RS
 typedef struct { CallParts parts; RTextOpt plumb; } CallKit;           // `plumb`: what it is called on a body it hangs from, plumb and free to turn
 extern const HostType call_KIT;
 Val call_kit(Star *s, CallKit k);
+Val call_ground(CALL_ARGS);                                 // trodden.c: world.ground()
 Text call_kit_names(Star *s, const CallKit *k);               // of what it is, for a mistake
 const Text *call_kit_named(Star *s, const CallKit *k, Val mats);      // what each part is of, `mats` asked. NULL: told
 int call_piece_added(Star *s, Val self, Val first, const Val *a);   // star_room `added`

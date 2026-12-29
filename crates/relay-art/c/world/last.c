@@ -82,7 +82,7 @@ bool last_at_level(Mem *m, const RShape *s, uint8_t level, RShape *out) {
     if (s->solid->is != SOLID_MODEL) return false;
     const ROp *was = s->solid->model;
     if (was->is == OP_GROWN) {
-        if (was->grown.what.is == GROWN_KIND_ROCK || was->grown.what.is == GROWN_KIND_MASSIF) return false;
+        if (was->grown.what.is == GROWN_KIND_ROCK || was->grown.what.is == GROWN_KIND_MASSIF || (was->grown.what.is == GROWN_KIND_GROUND && was->grown.what.ground->fine)) return false;
         *out = solid_of(m, s, &o);
         o->model = op_of(m, was);
         o->model->grown.level = level;
