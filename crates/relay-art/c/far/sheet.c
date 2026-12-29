@@ -76,6 +76,8 @@ static void row_of(const Shooting *w, const AfarShot *s, uint32_t y) {
         }
         if (sum.n == 0.f) continue;
         sum.shade = afar_open(s->of, first.at, face, s->reach * .5f, dice, OPEN_RAYS, &sum.lit);
+        // What stands behind a leaf shades it too, whose light would come through from there (an oak beside its picture was a fifth lighter in it).
+        sum.lit *= .8f;
         afar_dot(w->p, at, &sum, w->glow);
     }
 }
