@@ -56,7 +56,8 @@ static Shape_ of_way(const CavernNear *n, V3 q, V3 as, uint32_t way, size_t from
     // No stretch of it is like the next: here it is wide and low, there a cleft.
     if (!p->mine) { const float a = wild(p, v3(q.c[0], q.c[1], floor_), 4.2f, 59), b = wild(p, v3(q.c[0], q.c[1], floor_), 5.1f, 60); half *= 1.f + 0.38f * a; high *= 1.f + 0.34f * b; }
     const float z = q.c[2] - floor_;
-    Shape_ o = {.wall = p->mine ? bored(side, z, half, high) : egg(side, z, half, high, 2.4f)};
+    Shape_ o = {0};
+    o.wall = p->mine ? bored(side, z, half, high) : egg(side, z, half, high, 2.4f);
     // Its floor: trodden in the middle, rising to its sides.
     const float u = withinf(side / half, 0.f, 1.2f), rise = (p->mine ? 0.10f : 0.34f) * half * grid_smoothstep(0.5f, 1.1f, u) * (0.6f + wild(p, q, 1.9f, 52));
     o.floor = floor_ + (n->plain ? 0.f : bumpy(p, q) * (p->mine ? 0.5f : 0.45f + 0.8f * u) + rise) - q.c[2];
@@ -70,7 +71,8 @@ static Shape_ of_room(const CavernNear *n, const CavernRoom *r, V3 q, V3 as) {
     const CavernPlan *p = n->of; const float x = as.c[0] - r->at.c[0], y = as.c[1] - r->at.c[1], far = hypotf(x, y), z = q.c[2] - r->at.c[2], l = mostf(far, 1e-3f);
     // No room is round: its wall goes in and out.
     const float half = r->r * (1.f + (p->mine ? 0.16f : 0.30f) * noise_smooth(v3(x / l * 1.1f + r->at.c[0], y / l * 1.1f + r->at.c[1], 0.6f), p->seed + 53, (Wrap){0}) + 0.10f * noise_smooth(v3(x / l * 2.9f, y / l * 2.9f, z * 0.2f), p->seed + 54, (Wrap){0})), u = withinf(far / half, 0.f, 1.2f);
-    Shape_ o = {.wall = p->mine ? bored(far, z, half, r->high) : egg(far, z, half, r->high * (1.f + 0.22f * noise_smooth(v3(x / r->r * 1.3f, y / r->r * 1.3f, 0.2f), p->seed + 55, (Wrap){0})), 2.2f)};
+    Shape_ o = {0};
+    o.wall = p->mine ? bored(far, z, half, r->high) : egg(far, z, half, r->high * (1.f + 0.22f * noise_smooth(v3(x / r->r * 1.3f, y / r->r * 1.3f, 0.2f), p->seed + 55, (Wrap){0})), 2.2f);
     float ground = r->at.c[2];
     if (!n->plain) {
         ground += bumpy(p, q) * (0.6f + u) + (p->mine ? 0.12f : 0.26f) * r->r * 0.55f * powf(grid_smoothstep(0.45f, 1.1f, u), 1.5f) * (0.7f + 1.2f * wild(p, q, 2.6f, 56));
@@ -317,6 +319,7 @@ static Why hewn(Mem *to, const RCave *c, const CavernPlan *p, uint8_t level, con
     Mesh fine; const Whole_ of = {p, c->piece}; const Text said = needs->kept ? recipe_debug(m, recipe_way_RCave(), c) : (Text){0}; const Why why = last_part(m, needs, said, 0, 0, whole_piece, &of, &fine);
     if (why) { Why w = wild_why(to, "%s", why); mem_close(m); return w; }
     const Floats *side = f32s(&fine, SLAB_SKIN), *edge = f32s(&fine, MARK "edge"), *low = f32s(&fine, MARK "low"); const V3s *way = v3s(&fine, "normal"); Ids near = {0}, back_ = {0}, kept = {0}, to_ = {0};
+    if (!side || !edge || !low || !way) { mem_close(m); return "what is kept of the cave is not whole: empty the store, and it is worked out anew"; }
     for (size_t i = 0; i < fine.corners.n; i++) PUSH(m, *(AT(*side, i / 3) > 0.f ? &near : &back_), fine.corners.p[i]);
     const float much = SHARE[level < 3 ? level : 3];
     fewer(m, &fine.at, way, &near, 135.f * much, level ? 0.5f : 0.05f, &kept);

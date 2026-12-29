@@ -213,7 +213,8 @@ RTexture insect_texture(Mem *m, const RInsect *r, const InsectBuilt *b, const In
         // Dark in the depth of it, pale at the tips, and banded as the skin it stands on.
         RLayers o = {0}; v = &o; bool eight = is == IS_SPIDER || is == IS_TARANTULA; D3 u = is == IS_BUTTERFLY ? c->second : body, tip = made_to(shade(u, eight ? 2.4 : 1.35), eight ? d3(0.42, 0.30, 0.20) : d3(0.85, 0.66, 0.38), eight ? 0.35 : 0.25);
         LAYER(.color = RAMP(PLUS(PLATE, BY(OFF(FBM(0.02, 0.6, 90)), 0.5)), shade(u, 0.40), shade(u, 0.85), tip), .rough = MAYBE(NUM(0.62)), .metal = MAYBE(NUM(0.)));
-        if (is == IS_SPIDER) marked(p, v, c->second); if (is == IS_BEE) marked(p, v, dark);
+        if (is == IS_SPIDER) marked(p, v, c->second);
+        if (is == IS_BEE) marked(p, v, dark);
         if (eight) LAYER(.color = RAMP(PLUS(PLATE, BY(OFF(FBM(0.02, 0.6, 91)), 0.4)), shade(c->limbs, 0.6), c->limbs, is == IS_TARANTULA ? made_to(c->second, tip, 0.3) : tip), .mask = MAYBE(STEPS(ACROSS, 1.4, 1.6)));
         MAT(INSECT_BRISTLE, {o});
     }

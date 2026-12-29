@@ -30,7 +30,7 @@ static size_t open_at(Mem *m, const InsectPart *p) {
         int c = memcmp(&a, &b, sizeof a); if (!c) continue;
         PUSH(m, all, (c < 0 ? (Rim){a, b, 1} : (Rim){b, a, -1}));
     }
-    qsort(all.p, all.n, sizeof *all.p, by_rim);
+    if (all.n) qsort(all.p, all.n, sizeof *all.p, by_rim);
     for (size_t i = 0; i < all.n;) { size_t j = i; int way = 0; while (j < all.n && !memcmp(&all.p[i], &all.p[j], 2 * sizeof(V3))) way += all.p[j++].way; open += way != 0; i = j; }
     return open;
 }
@@ -112,7 +112,9 @@ static void walk(Mem *m, const RInsect *r, const InsectBuilt *b, const char *kin
 static void borne(Mem *m) {
     static const char *const BONES[] = {"trunk", "coxa_2_l", "femur_3_r"}; const char *kind = "cues", *what = "borne";
     for (int other = 0; other < 2; other++) {
-        Figure f = {.name = "SK_X"}; for (int i = 0; i < 3 - other; i++) PUSH(m, f.joints, ((Joint){BONES[i], NO_BONE, {0}}));
+        Figure f = {.name = "SK_X"};
+        const Trs none = {0};
+        for (int i = 0; i < 3 - other; i++) PUSH(m, f.joints, ((Joint){BONES[i], NO_BONE, none}));
         static const struct { const char *cue; float t; bool air; float from, to; } ALL[] = {{"wings", 0.f, true, 0.f, 1.f}, {"take_off", 0.4f, true, 0.4f, 1.f}, {"land", 0.6f, true, 0.f, 0.6f}, {"die", 0.1f, false, 0.1f, 1.f}};
         for (size_t i = 0; i < COUNT(ALL); i++) {
             Clip c = {.name = "C", .fps = 30.f}; SIZED(m, c.frames, 30); PUSH(m, c.events, ((Event){.name = ALL[i].cue, .t = ALL[i].t, .bone = "trunk"})); insect_borne(m, &f, &c);
@@ -163,7 +165,10 @@ int main(int argc, char **argv) {
         uint32_t s = 5;
         for (int i = 0; i < n; i++) {
             static const double AT_[6] = {.3, .3, 1., 3., 3., 1.7}; mem_open(m); const InsectKind *k = &insect_KINDS[i % INSECT_KINDS]; RInsect r = insect_usual(k); double *of[] = {&r.legs, &r.thick, &r.head, &r.jaws, &r.feelers, &r.abdomen, &r.claws, &r.spikes};
-            for (size_t j = 0; j < COUNT(of); j++) *of[j] = AT_[next(&s) % 6]; if (next(&s) % 3 == 0) r.wings = 0.; if (next(&s) % 3 == 0) r.spikes = 0.; r.horn = next(&s) % 2 ? 3. : 0.; r.hair = AT_[next(&s) % 6]; r.long_ = next(&s) % 2 ? .005 : 12.; r.tris = next(&s) % 2 ? INSECT_LEAST : 20000;
+            for (size_t j = 0; j < COUNT(of); j++) *of[j] = AT_[next(&s) % 6];
+            if (next(&s) % 3 == 0) r.wings = 0.;
+            if (next(&s) % 3 == 0) r.spikes = 0.;
+            r.horn = next(&s) % 2 ? 3. : 0.; r.hair = AT_[next(&s) % 6]; r.long_ = next(&s) % 2 ? .005 : 12.; r.tris = next(&s) % 2 ? INSECT_LEAST : 20000;
             const InsectBuilt *b = body(m, &r, k->name, 1, false); InsectAsk a = {.has_speed = true, .speed = next(&s) % 2 ? 60. : 0., .has_seconds = true, .seconds = next(&s) % 2 ? .1 : 1., .much = (double)(next(&s) % 3), .turn = next(&s) % 2 ? 360. : 0., .slope = (double)(next(&s) % 361) - 180., .side = (double)(next(&s) % 181) - 90., .travel = next(&s) % 2};
             const char *kind = k->name, *what = insect_ACTS[next(&s) % INSECT_ACTS].name; if (insect_cannot(k, what) || (r.wings <= 0. && insect_aloft(what))) what = "walk";
             InsectMoved c = insect_moved(m, &r, b, what, &a, 30.); for (size_t j = 0; j < c.keys.n; j++) for (size_t q = 0; q < c.keys.p[j].keys.n; q++) { const InsectKey *y = &c.keys.p[j].keys.p[q]; for (int w = 0; w < 3; w++) if (!isfinite(y->rot.c[w]) || !isfinite(y->at.c[w])) { SAY("a key that is none on %s", c.keys.p[j].bone); goto done; } }

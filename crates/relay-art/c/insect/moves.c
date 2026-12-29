@@ -68,6 +68,7 @@ static bool stands(const InsectLeg *l, const Hull *h, V3 to, float droop, Held *
     float yaw = withinf(wrapped(a0 - a), rad(-78.f), rad(78.f)), a1 = a0 - yaw; V3 e = v3(sinf(a1), cosf(a1), 0.f);
     float cross_ = hypotf(X(l->knee) - X(l->hip), Y(l->knee) - Y(l->hip)), way[INSECT_LEG];
     bool there = insect_reach(l->long_, l->bend, l->n, v2(dot(d, e) - cross_, Z(d) - (Z(l->knee) - Z(l->hip))), way);
+    if (l->n > INSECT_LEG) give_up("a leg of more parts than there is room for");
     *out = (Held){.yaw = yaw};
     for (size_t i = 0; i < l->n; i++) out->by[i] = wrapped(way[i] - l->way[i]);
     // What its foot turns by in the leg's plane, and what is left over.
@@ -191,7 +192,8 @@ static void frame(Body *p, const Ctx *c, float u) {
         (void)pairs; float w2 = 2.f * body, k = leastf(m, 1.5f);
         o.t = v3(0.008f * s * k * sinf(body), 0.f, high * k * (0.030f * cosf(w2 - 0.6f) - 0.02f)); o.lean = v3(1.2f * k * sinf(w2 + 0.4f), 2.0f * k * sinf(body + 0.3f), 2.4f * k * cosf(body));
         float round_ = 1.f; alive(p, c, u, round_, 0.8f * m);
-        for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), 0.f, 0.f, -k * (b->plates == 1 ? 4.f : 7.f / (float)b->plates) * cosf(body - 0.5f)); if (!eight) swung(p, "head", 0.f, 0.f, -k * 2.4f * cosf(body));
+        for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), 0.f, 0.f, -k * (b->plates == 1 ? 4.f : 7.f / (float)b->plates) * cosf(body - 0.5f));
+        if (!eight) swung(p, "head", 0.f, 0.f, -k * 2.4f * cosf(body));
         if (eight) swung(p, "head", 0.f, 0.f, -k * 0.9f * cosf(body - 0.4f));
         if (is == IS_CRAB || is == IS_SCORPION) both(p, "arm_1_*", 0.f, k * 2.5f * sinf(w2), 0.f);
         if (c->ask->travel) {
@@ -219,7 +221,8 @@ static void frame(Body *p, const Ctx *c, float u) {
         } else if (buzzes) {
             // It lifts its fore part and brings its sting round under it.
             float curl = go(u, 0.10f, 0.34f) * (1.f - go(u, 0.60f, 0.92f)); o.t = v3(0.f, s * (0.13f * curl - 0.07f * hit) * m, high * (0.60f * curl)); o.lean = v3(-(7.f * curl + 4.f * hit) * m, 0.f, 0.f);
-            for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -m * (9.f * curl + 4.f * hit), 0.f, 0.f); swung(p, "sting", -8.f * hit * m, 0.f, 0.f); winged(p, b, 0.85f * curl, u * c->beats, 0.55f * curl, 0.f); gaping(p, c, 0.8f * curl, 0.f);
+            for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), -m * (9.f * curl + 4.f * hit), 0.f, 0.f);
+            swung(p, "sting", -8.f * hit * m, 0.f, 0.f); winged(p, b, 0.85f * curl, u * c->beats, 0.55f * curl, 0.f); gaping(p, c, 0.8f * curl, 0.f);
         } else if (is == IS_BUTTERFLY || is == IS_MOTH) {
             o.t = v3(0.f, s * (0.03f * back - 0.05f * hit), high * 0.10f * back); o.lean = v3(-9.f * back + 5.f * hit, 0.f, 0.f); winged(p, b, back + hit, 0.f, 0.f, 0.f);
             for (size_t i = 0; i < b->wings.n; i++) turn(p, b->wings.p[i].bone, quat_axis(v3(0.f, 1.f, 0.f), rad((b->wings.p[i].right ? 1.f : -1.f) * m * (40.f * back - (is == IS_MOTH ? 4.f : 34.f) * hit))));
@@ -284,7 +287,8 @@ static void frame(Body *p, const Ctx *c, float u) {
         float loop = fly ? 1.f : 0.f, thrust = sinf(u * c->beats * FTAU) * (is == IS_BUTTERFLY || is == IS_MOTH ? 1.f : 0.25f);
         o.t = v3(0.030f * s * loop * wave(u, 1.f, 2.f, 0.2f), 0.024f * s * loop * wave(u, 1.f, 3.f, 0.5f), s * up + s * loop * (0.040f * wave(u, 1.f, 2.f, 0.f)) - 0.05f * s * thrust * beat * go(up, 0.05f, 0.5f) - high * 0.30f * (fly ? 0.f : hold(x, 0.14f, 0.24f, 0.10f)));
         o.lean = v3((is == IS_BEE || is == IS_WASP || is == IS_BEETLE ? -16.f : -5.f) * up + 22.f * lean * m, 3.f * loop * wave(u, 1.f, 2.f, 0.6f), 2.f * loop * wave(u, 1.f, 2.f, 0.1f)); o.air = up > 0.f ? go(up, 0.08f, 0.80f) : 0.f; o.off = go(up, 0.f, 0.26f); o.sway = 0.08f * wave(u, 1.f, 2.f, 0.f);
-        for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), (is == IS_DRAGONFLY ? 0.f : 14.f / (float)b->plates) * -up + (is == IS_BUTTERFLY || is == IS_MOTH ? 1.4f : 0.3f) * thrust * beat, 0.f, 0.f); winged(p, b, open, u * c->beats, beat * mostf(m, 0.2f), open);
+        for (size_t i = 1; i <= b->plates; i++) swung(p, rig_words(p->m, "abdomen_%zu", i), (is == IS_DRAGONFLY ? 0.f : 14.f / (float)b->plates) * -up + (is == IS_BUTTERFLY || is == IS_MOTH ? 1.4f : 0.3f) * thrust * beat, 0.f, 0.f);
+        winged(p, b, open, u * c->beats, beat * mostf(m, 0.2f), open);
         if (c->ask->travel && fly) root = v3(X(root), -c->speed * u * c->seconds, 0.f);
     }
     // On a slope it keeps close to it, and hangs back a little from where its feet hold.

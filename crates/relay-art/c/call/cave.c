@@ -68,7 +68,7 @@ static void walked(Star *s, Val v, const Usual *u, Cave *c, bool open) {
     // One gets into it somewhere: where nothing is said, at its first spot.
     bool out = false;
     for (size_t i = 0; i < c->cave.ways.n; i++) out |= c->cave.ways.p[i].from || c->cave.ways.p[i].to;
-    if (!BAD && !out && open) c->cave.ways.p[0].from = true;
+    if (!BAD && !out && open) AT(c->cave.ways, 0).from = true;
 }
 
 // ---- the ways drawn from a seed
