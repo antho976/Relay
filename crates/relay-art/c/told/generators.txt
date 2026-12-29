@@ -32,7 +32,7 @@ world.wall(kind="ashlar", length=4 (from x = 0), height=3, thick, door, window, 
 world.arch(width=3, height, thick)  world.column(kind="doric"|"tuscan"|"square"|"twisted", height=4, width, flutes)
 world.stairs(kind="stone"|"wood"|"spiral", height=1.4, width, run, steps)  up along +y
 world.roof(kind="slate"|"shingle"|"clay", length=4, span=4, height)  its ridge along x over y = 0
-world.floor(kind="flagstone"|"cobble"|"planks", length=4, width, thick)  world.fence(kind="picket"|"rail"|"iron", length=4, height, thick, rails, end=True)  end: its last post
+world.floor(kind="flagstone"|"cobble"|"planks", length=4, width, thick)  world.fence(kind="picket"|"rail"|"iron"|"chainlink"|"barbed", length=4, height, thick, rails, end=True)  wire: rails= strands of barbed wire (over a net 3; 0: none)  end: its last post
 world.portal .window .temple .paving .ruin(any kit or solid): art_spec("buildings")
 world.goods(width=2.4, depth=1.3, height=1.6)  barrels, crates, sacks, jars before a wall at y = 0: Wood, Iron, Sack, Rope, Clay
 world.prop(kind, size, style, age=.2)  barrel crate chest bucket book ladder sack cart tent (pitched, its door to -y: Canvas, Rope, Wood); bottle style wine potion flask jug;

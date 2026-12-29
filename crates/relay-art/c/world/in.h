@@ -91,6 +91,8 @@ Mesh mason_lent(Works *w, size_t part);                          // the mesh of 
 Tris mason_whole(Mem *m, D2s points, Ids holes);
 Cut mason_cut(Text kind, double age);
 
+// ---- wire.c
+void wire_fence(Works *w, const RKit *k);                      // "chainlink" and "barbed"
 // ---- kit.c, grime.c
 Mesh kit_mesh(Mem *m, const RKit *k, uint8_t part, uint8_t level);
 size_t kit_parts(Text what, Text kind);
