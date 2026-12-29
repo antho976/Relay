@@ -508,7 +508,9 @@ static void screen(Ink *k) {
 static void globe(Ink *k) {
     const D3 sea = INK(1, 0x3a6a8a), land = INK(0, 0xb89a5a), line = HEX(20303a); const uint32_t s = k->a->seed;
     for (size_t j = 0; j < k->h; j++) for (size_t i = 0; i < k->w; i++) { const double a = TAU64 * (double)i / (double)k->w, b = PI64 * (double)j / (double)k->h, p[3] = {sin(b) * cos(a), sin(b) * sin(a), cos(b)}; double h = cloud(p[0] * 1.7 + 9., p[1] * 1.7 + p[2] * 1.1 + 9., s) * .5 + cloud(p[2] * 1.9 + 5., p[0] * 1.2 - p[1] * 1.3 + 7., s + 3) * .5; const double d = h - .50, ice = within((fabs(p[2]) - .90 + (cloud(p[0] * 4. + 9., p[1] * 4. + 9., s + 11) - .5) * .16) * 40., 0., 1.), shore = within(1. - fabs(d) * 70., 0., 1.); D3 c = d > 0. ? litho_ink_mix(land, HEX(7a8a4a), within(cloud(a * 3., b * 3., s + 7) * 2. - .6, 0., 1.)) : sea; c = litho_ink_mix(c, HEX(eae6da), ice); c = litho_ink_mix(c, line, shore * .7 * (1. - ice)); LithoDot *q = &k->px.p[j * k->w + i]; for (int z = 0; z < 3; z++) q->c[z] = (float)c.c[z]; q->c[3] = 1.f; }
-    for (int i = 0; i < 24; i++) litho_ink_line(k, X * i / 24., 0, X * i / 24., 1, .0022, line, .45); for (int i = 1; i < 12; i++) litho_ink_line(k, 0, i / 12., X, i / 12., i == 6 ? .006 : .0022, line, .45); grow_old(k, k->a->age * .3);
+    for (int i = 0; i < 24; i++) litho_ink_line(k, X * i / 24., 0, X * i / 24., 1, .0022, line, .45);
+    for (int i = 1; i < 12; i++) litho_ink_line(k, 0, i / 12., X, i / 12., i == 6 ? .006 : .0022, line, .45);
+    grow_old(k, k->a->age * .3);
 }
 static void plain(Ink *k) { if (k->a->inks.n != 1) sheet(k, INK(1, 0xf4efe2)); name_in(k, SOME(0), X / 2., SOME(1).n ? .14 : .18, SOME(1).n ? .62 : .82, X * .88, SANS, 0., INK(0, 0x1c1a18), NULL); if (SOME(1).n) litho_ink_text(k, SOME(1), X / 2., .84, .13, SANS, .5, X * .88, INK(0, 0x1c1a18), 1.); }
 static void litho_sign_only(Ink *k) { if (k->a->inks.n > 1) sheet(k, k->a->inks.p[1]); if (!litho_sign_put(k, SOME(0), X / 2., .5, least(X, 1.) * .46, INK(0, 0x1c1a18), k->a->inks.n > 0)) name_in(k, SOME(0), X / 2., .1, .9, X * .92, SERIF, 0., INK(0, 0x1c1a18), NULL); }

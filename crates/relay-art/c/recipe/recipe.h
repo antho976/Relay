@@ -156,7 +156,7 @@ bool recipe_same(const Way *w, const void *a, const void *b);
 bool recipe_nothing(const Way *w, const void *of);
 
 static inline Text recipe_words(const char *zero_ended) { return (Text){zero_ended, strlen(zero_ended)}; }
-static inline bool recipe_is(Text t, const char *word) { size_t n = strlen(word); return t.n == n && !memcmp(t.p, word, n); }
+static inline bool recipe_is(Text t, const char *word) { size_t n = strlen(word); return t.n == n && (!n || !memcmp(t.p, word, n)); }
 static inline bool recipe_alike(Text a, Text b) { return a.n == b.n && (!a.n || !memcmp(a.p, b.p, a.n)); }
 
 // ---- what a shape is, asked of its description alone (shape.c)
