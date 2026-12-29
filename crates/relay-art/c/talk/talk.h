@@ -12,7 +12,7 @@ bool talk_act(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *a, con
 void talk_lives(void *of, Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, Jsons did, double begin);
 double talk_seconds(Mem *m, Text said);                      // how long a text takes to say
 const char *talk_sound(Mem *m, Text sound);                  // the mouth of a sound as the ARPAbet has it, or as one of ours; NULL: none
-extern const char *const talk_FEELINGS[12];
+extern const char *const talk_FEELINGS[30];
 Ats talk_shapes(Mem *m, const Figure *f, const char *name);  // a shape of the face by its name, or its two sides
 /// Two eye bones found in what a figure's eyes are made of, each at the middle of its ball, and the eyes hung on them.
 bool talk_eyes(Mem *m, Figure *f, const char *mat, const char **why);

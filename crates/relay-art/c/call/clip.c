@@ -1,5 +1,6 @@
 // What a recipe does to a clip of a figure: the second half of src/star_figure.rs. Every call is one more thing done to it, in the order written.
 #include "call/figure.h"
+#include "human/spoken.h"
 #include "call/robot.h"
 #include <float.h>
 
@@ -105,6 +106,10 @@ CALL(do_face) {
     RActFace o = {.name = said(a[0])};
     if (numeric(a[1])) ADD(o.keys, (RRealReal){0., num(s, a[1], "")});
     else { D2s l = call_points2(s, a[1], "face() `amount`"); for (size_t i = 0; i < l.n; i++) ADD(o.keys, (RRealReal){AT(l, i).c[0], AT(l, i).c[1]}); }
+    // A shape of the few that every face had is so many of the 52 on one that has those.
+    const CallClip *c = BAD ? NULL : clip_of(s, self); const RFigureRecipe *f = c ? &AT(store(s)->recipe.figures, c->figure) : NULL; bool close = false; const char *is, *old = call_say(s, "%.*s", (int)o.name.n, o.name.p);
+    if (f && f->human) for (size_t i = 0; i < f->human->shapes.n; i++) close |= recipe_is(AT(f->human->shapes, i), speak_NAMES[0]);
+    if (close && speak_also(old, 0)) { for (int k = 0; (is = speak_also(old, k)); k++) { o.name = recipe_words(is); if (!call_act(s, self, &(RAct){.is = ACT_FACE, .face = o})) return WRONG_; } return self; }
     return BAD ? WRONG_ : ACT(ACT_FACE, face, o);
 }
 /// How reach() holds a hand: a word or a way for its palm, and for its fingers.

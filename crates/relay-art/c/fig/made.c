@@ -9,6 +9,7 @@
 #include "dress/moves.h"
 #include "roam/roam.h"
 #include "talk/talk.h"
+#include "talk/take.h"
 #include "dress/lap.h"
 #include "flex/flex.h"
 #include "dress/swing.h"
@@ -39,7 +40,14 @@ static void lives(void *of, Mem *m, const Figure *f, Clip *c, const RPlay *plays
     talk_lives(&near, m, f, c, plays, n, did, begin);
 }
 static bool face(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *how, const char **why) {
-    NearAsk near = ((const Clipping *)of)->n->near;
+    const FigNeeds *n = ((const Clipping *)of)->n; NearAsk near = n->near;
+    if (how->how == FACE_HOW_TAKE) {
+        // Read each time: no file of it is held.
+        Bytes b = {0}; const char *stem = NULL, *path = fig_word(m, how->text), *bad = NULL; Take take;
+        if (!n->ask || !n->ask->bytes || !n->ask->bytes(n->ask->of, how->text, &b, &stem)) { *why = rig_words(m, "capture(): %s cannot be read", path); return false; }
+        if (!take_read(m, b.p, b.n, how->fps.is ? how->fps.v : 0., &take, &bad) || !talk_took(m, f, c, how, &take, &bad)) { *why = rig_words(m, "%s: %s", path, bad); return false; }
+        return true;
+    }
     return talk_act(&near, m, f, c, how, why);
 }
 static size_t arms_of(const size_t (*arms)[3], size_t many, LapArm out[2]) {
@@ -102,6 +110,8 @@ static bool staged(Mem *m, const RClipRecipe *r, const FigNeeds *n, Stage *out, 
     }
     return true;
 }
+/// Whether an act plays a recorded face out of a file.
+static bool taped(const RAct *a) { return a->is == ACT_FACE2 && a->face2->how == FACE_HOW_TAKE; }
 /// Kept when it took a quarter of a second, less so much: a clip is small, and all of them are asked for whenever one is another.
 #define CLIP_SOONER 0.19
 /// `body`: what names `f` (`fig_known`), NULL: nothing is kept of it. `whose`: the recipe of it.
@@ -112,7 +122,7 @@ static bool clipped(Mem *m, const Figure *f, const RFigureRecipe *whose, const u
     if (!staged(m, r, n, &stage, at, why)) return false;
     // One an earlier run made is there. What is taken out of a file is not kept: the file may be another by now.
     const FigShelf *l = body && n->ask ? n->ask->shelf : NULL; uint8_t key[32];
-    for (size_t i = 0; l && i < r->acts.n; i++) if (r->acts.p[i].a.is == ACT_USE) l = NULL;
+    for (size_t i = 0; l && i < r->acts.n; i++) if (r->acts.p[i].a.is == ACT_USE || taped(&r->acts.p[i].a)) l = NULL;
     if (l && !fig_clip_known(body, f, r, &stage, &done, key)) l = NULL;
     if (l) {
         Mem own; Bytes there;
@@ -511,6 +521,9 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
         const RAct *x = &r->clips.p[i].acts.p[k].a;
         *at = r->clips.p[i].acts.p[k].b.a;
         if (x->is == ACT_USE && x->use.path.is && !read_in(m, a, x->use.path.v, why)) return false;
+        // What a recording holds is part of what the figure is made of.
+        Bytes b = {0}; const char *stem = NULL;
+        if (taped(x) && ask->bytes && ask->bytes(ask->of, x->face2->text, &b, &stem)) { blake3_hasher h; blake3_hasher_init(&h); blake3_hasher_update(&h, a->sum, 32); blake3_hasher_update(&h, b.p, b.n); blake3_hasher_finalize(&h, a->sum, 32); }
     }
     // All its body is made from but the lines it stands on: no two bodies one tool paints may have marks of one key. JSON leaves out what is no part of a
     // body, its clips and hair and what is painted on it: marks say that themselves (skin.c). What its materials are and look like is left out here:

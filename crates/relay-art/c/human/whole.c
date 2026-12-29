@@ -252,6 +252,12 @@ static void lay_aside(const AsideTo *t, Aside x) {
         bool still = !strcmp(x.mat, "Eye") || (x.has_down && strcmp(move.name, "jaw_open") && said < 0);
         for (size_t v = 0; v < g.at.n; v++) {
             V3 p = AT(g.at, v), d = v3(0.f, 0.f, 0.f);
+            float yaw, up;
+            if (still && t->close && !strcmp(x.mat, "Eye") && speak_look(said, p.c[0] > 0.f, &yaw, &up)) {
+                V3 mid = p.c[0] > 0.f ? t->face->eye : over_x(t->face->eye), o = sub(p, mid);
+                AT(move.by, v) = sub(quat_turn(quat_mul(quat_axis(v3(0.f, 0.f, 1.f), to_radians(yaw)), quat_axis(v3(1.f, 0.f, 0.f), to_radians(-up))), o), o);
+                continue;
+            }
             if (still) { AT(move.by, v) = d; continue; }
             if (said >= 0 && x.has_down) {
                 V3 q = facial_cm(t->face, v < n ? p : over_x(p));

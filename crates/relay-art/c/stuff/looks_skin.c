@@ -339,7 +339,7 @@ static void teeth_of(Mem *m, const Own *o, RLayers *out) {
         SHADE(d3(0.30, 0.17, 0.09), BY(PLUS(STEPS(axis(2), mid + 0.15 * tall, mid + 0.75 * tall), STEPS(axis(2), mid - 0.55 * tall, mid - 1.1 * tall)), 0.85));
     } else if (o->r->caged && f->iris < 0.50f) {
         // Real ones are ivory, yellower to the gum and clear at their edge, and dark only where one meets the next.
-        D3 ivory = HEX("#efe6d4");
+        D3 ivory = o->r->close ? HEX("#e0d4ba") : HEX("#efe6d4");
         COAT(.color = RAMP(PLUS(BY(FBM(0.005, 61), 0.6), BY(FBM(0.0015, 65), 0.4)), made_to(ivory, HEX("#c9ab7c"), 0.42), ivory, made_to(ivory, white, 0.25)),
             .rough = MAYBE(NUM(0.16)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(FBM(0.0012, 66), 6e-5)));
         // Seen close, only what is nearer than the lips that lie on them.

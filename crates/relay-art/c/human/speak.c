@@ -25,6 +25,18 @@ static size_t bare_of(const char *name, char *side) {
     *side = n > 4 && !strcmp(name + n - 4, "Left") ? 'L' : n > 5 && !strcmp(name + n - 5, "Right") ? 'R' : 0;
     return n - (*side == 'L' ? 4 : *side == 'R' ? 5 : 0);
 }
+const char *speak_also(const char *old, int k) {
+    static const struct { const char *old, *is[4]; } ALSO[9] = {{"blink", {"eyeBlinkLeft", "eyeBlinkRight"}}, {"smile", {"mouthSmileLeft", "mouthSmileRight"}}, {"frown", {"mouthFrownLeft", "mouthFrownRight"}}, {"jaw_open", {"jawOpen"}}, {"pucker", {"mouthPucker"}},
+        {"brow_up", {"browInnerUp", "browOuterUpLeft", "browOuterUpRight"}}, {"brow_down", {"browDownLeft", "browDownRight"}}, {"squint", {"eyeSquintLeft", "eyeSquintRight"}}, {"sneer", {"noseSneerLeft", "noseSneerRight"}}};
+    size_t n = strlen(old);
+    char side, want = n > 2 && !strcmp(old + n - 2, "_l") ? 'L' : n > 2 && !strcmp(old + n - 2, "_r") ? 'R' : 0;
+    if (want) n -= 2;
+    for (int i = 0; i < 9; i++) if (strlen(ALSO[i].old) == n && !memcmp(ALSO[i].old, old, n)) for (int j = 0; j < 4 && ALSO[i].is[j]; j++) {
+        bare_of(ALSO[i].is[j], &side);
+        if ((!want || !side || side == want) && !k--) return ALSO[i].is[j];
+    }
+    return NULL;
+}
 int speak_twin(int shape) {
     char side, other;
     size_t n = bare_of(speak_NAMES[shape], &side);
@@ -296,6 +308,19 @@ Rind speak_own_tongue(Mem *m, uint32_t rows, uint32_t round) {
         PUSH(m, out.tris, ((Tri){{a + 1, b + 1, b}}));
     }
     return out;
+}
+
+// ---- where an eye looks
+bool speak_look(int shape, bool left, float *yaw, float *up) {
+    const char *name = shape < 0 ? "" : speak_NAMES[shape];
+    size_t n = strlen(name);
+    *yaw = *up = 0.f;
+    if (strncmp(name, "eyeLook", 7) || (name[n - 1] == 't' && name[n - 2] == 'f') != left) return false;
+    const char *way = name + 7;
+    if (!strncmp(way, "Up", 2)) *up = 25.f;
+    else if (!strncmp(way, "Down", 4)) *up = -30.f;
+    else *yaw = (!strncmp(way, "Out", 3)) == left ? 30.f : -30.f;
+    return true;
 }
 
 // ---- the wet of an eye

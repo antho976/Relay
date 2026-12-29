@@ -5,11 +5,8 @@
 // recording has and speech needs.
 #pragma once
 #include "human/skull.h"
+#include "human/spoken.h"
 
-enum { SPEAK_SHAPES = 53, SPEAK_RECORDED = 52 };
-extern const char *const speak_NAMES[SPEAK_SHAPES];                 // in the order of a Live Link Face file
-int speak_shape(const char *name);                                  // which one a name is, -1 for none
-int speak_twin(int shape);                                          // the same of the other side; itself for one of both
 const char *speak_across(const char *name);                         // the name of what the right half does as the left one does `name`
 bool speak_close(const HumanRecipe *h);                             // whether somebody's face is made to be seen close: it has these shapes
 
