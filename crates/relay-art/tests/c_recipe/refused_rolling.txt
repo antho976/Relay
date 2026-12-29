@@ -1,0 +1,16 @@
+forge.rails() # needs `path`
+forge.rails([(0, 0, 0)]) # is 2 to 64 places (x, y, z) that the rails go through, z the top of them, not 1
+forge.rails([(0, 0, 0), (0, 0, 0)]) # has two places that are one, or is longer than 400 m
+forge.rails([(0, 0, 0), (0, 70, 0)]) # rails of 70 m are one piece too long for its pictures: 30 m at most
+forge.rails([(0, 0, 0), (0, 6, 0), (6, 6, 0)]) # too tight for what runs on them: 25 m at least for kind="wood"
+forge.rails([(0, 0, 0), (0, 20, 0)], kind="steel") # is one of wood, concrete, mine, not "steel"
+forge.rails([(0, 0, 0), (0, 20, 0)], tris=9) # is about how many triangles it gets, 2000 to 400000, not 9
+forge.rails([(0, 0, 0), (0, 20, 0)], texture=300) # is the size of its pictures
+forge.rails([(0, 0, 0), (0, 20, 0)], seed=-1) # is a whole number, not -1
+forge.on_rails([(0, 0, 0), (0, 20, 0)]) # needs `at`
+forge.on_rails([(0, 0, 0), (0, 20, 0)], at=21) # is how far along the rails its middle is, 0 to 20 here, not 21
+forge.on_rails([(0, 0, 0), (0, 20, 0)], at=9, apart=0) # is how far its bogies or axles are from each other, .1 to 60 m, not 0
+forge.vehicle("tractr") # no kind of vehicle named "tractr" || "tractor"
+forge.rails([(0, 0, 0), (0, 50, 0)], part=(40, 60)) # is (from, to), metres along the path, 1 apart at least and within 0 to 50, not (40, 60)
+forge.rails([(0, 0, 0), (0, 50, 0)], part=(9, 9)) # not (9, 9)
+forge.rails([(0, 0, 0), (0, 50, 0)], part=3) # `part`

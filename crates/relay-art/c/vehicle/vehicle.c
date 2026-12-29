@@ -1,5 +1,5 @@
 #include "vehicle/coat.h"
-#include "vehicle/parts.h"
+#include "vehicle/roll.h"
 
 static const VehicleKind KINDS[] = {
     {"car", {"hatchback"}},
@@ -11,14 +11,32 @@ static const VehicleKind KINDS[] = {
     {"ship", {"sailing ship"}},
     {"hovercraft", {NULL}},
     {"spaceship", {"starfighter"}},
+    {"tank", {"battle tank"}},
+    {"digger", {"excavator", "power shovel"}},
+    {"tractor", {"farm tractor"}},
+    {"bus", {"city bus", "omnibus"}},
+    {"bicycle", {"push bike", "cycle"}},
+    {"carriage", {"horse carriage", "horse-drawn carriage", "stagecoach"}},
+    {"cart", {"horse cart", "farm cart"}},
+    {"locomotive", {"steam engine", "steam locomotive", "steam train"}},
+    {"coach", {"passenger coach", "passenger wagon"}},
+    {"wagon", {"goods wagon", "freight car", "boxcar"}},
+    {"train", {"modern train", "electric train"}},
+    {"railcar", {"train car", "middle car"}},
+    {"minecart", {"mine cart", "mine wagon"}},
 };
 enum { MANY = sizeof KINDS / sizeof *KINDS };
 /// How many triangles each has as it is meant, and what draws it.
-static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole}};
+static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole},
+    {170000, tank_whole}, {110000, digger_whole}, {69000, tractor_whole}, {174000, bus_whole}, {34000, cycle_bicycle}, {54000, wain_carriage}, {16000, wain_cart}, {113000, steam_engine}, {117000, wagon_coach}, {71000, wagon_goods}, {176000, train_front},
+    {165000, train_middle}, {18000, wagon_mine}};
 
 static size_t find(Text kind) { for (size_t i = 0; i < MANY; i++) if (recipe_is(kind, KINDS[i].name)) return i; return MANY; }
 /// Its kind as a word of this part's; one it does not know is no word.
-static const char *word(Text kind) { size_t i = find(kind); return i < MANY ? KINDS[i].name : ""; }
+static const char *rails_word(Text kind);
+static const char *word(Text kind) { size_t i = find(kind); return i < MANY ? KINDS[i].name : rails_word(kind) ? rails_word(kind) : ""; }
+/// Rails are drawn as vehicles are, but along a line, and are none that one can drive.
+static const char *rails_word(Text kind) { static const char *const RAILS[] = {"rails", "rails_new", "rails_mine"}; int i; return rails_kind(kind, &i) ? RAILS[i] : NULL; }
 static uint32_t meant(Text kind) { size_t i = find(kind); return i < MANY ? HOW[i].tris : 60000; }
 
 const VehicleKind *vehicle_kinds(size_t *n) { *n = MANY; return KINDS; }
@@ -35,17 +53,29 @@ Craft *vehicle_drawn(Mem *mem, Text kind, double coarse) {
     size_t cap = 0, i = find(kind);
     Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
     *b = craft_new(mem, coarse);
+    b->rolls = i < MANY && i >= find(recipe_words("tank"));      // from the tank on; what was there before is thinned as it always was
     HOW[i < MANY ? i : 0].draw(b);
     return b;
 }
 
+static Craft *drawn(Mem *mem, const RVehicleSpec *s, double coarse) {
+    int rails;
+    if (!rails_kind(s->kind, &rails)) return vehicle_drawn(mem, s->kind, coarse);
+    size_t cap = 0;
+    Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
+    *b = craft_new(mem, coarse);
+    rails_whole(b, rails, s->way.p, s->way.n, s->wrecked, s->seed);
+    return b;
+}
+
 Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
-    double want = (double)(s->tris ? s->tris : 1), few = (double)meant(s->kind) / want;
+    bool rails = rails_word(s->kind) != NULL;
+    double want = (double)(s->tris ? s->tris : 1), few = (double)(rails ? craft_tris(drawn(mem, s, 1.)) : meant(s->kind)) / want;
     // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points.
     double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., 2.2);
-    Craft *b = vehicle_drawn(mem, s->kind, coarse);
-    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = vehicle_drawn(mem, s->kind, coarse); }
-    if (s->wrecked) wreck_of(b, word(s->kind), s->seed);
+    Craft *b = drawn(mem, s, coarse);
+    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = drawn(mem, s, coarse); }
+    if (s->wrecked && !rails) wreck_of(b, word(s->kind), s->seed);
     size_t n = craft_tris(b);
     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
     return b;
@@ -68,14 +98,25 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
     // Little things keep all they have: there is nothing in them to spare.
     double share = craft_share_of(b, p->of);
     if (share <= 0.97 && n >= 40) {
-        size_t want = place((double)n * share);
-        Mesh thin;
+        size_t want = place((double)n * share), whole = 0;
+        Mesh thin, plain = {0};
+        // A plain box has nothing to spare either: with a face less it is a wedge, which one sees into.
+        if (b->rolls) {
+            Flags boxes = wreck_boxes(mem, out), rest = {0};
+            EACH(uint8_t, is, boxes) { PUSH(mem, rest, !is); whole += is; }
+            if (whole && (double)(want > whole ? want - whole : 0) > 0.3 * (double)(n - whole)) { plain = mesh_keep(mem, out, boxes); *out = mesh_keep(mem, out, rest); want -= whole; }
+            else whole = 0;
+        }
         if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) *out = thin;
+        if (whole) mesh_add(mem, out, &plain);
     }
+    if (b->torn) *out = wreck_sound(mem, out);
     // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a
     // few thousandths of a millimetre from the rest.
     while (!craft_is(AT(b->parts, bone)->bone, p->bone)) bone++;
     for (size_t i = 0; i < out->at.n; i++) { V3 *at = &AT(out->at, i); at->c[0] += (float)bone * 4e-6f; at->c[1] += (float)bone * 3e-6f; }
+    // And in what is torn, stuffs lie edge on edge any way round: each stands as far from the others.
+    if (b->torn) for (size_t i = 0; i < out->at.n; i++) AT(out->at, i).c[2] += (float)p->of * 4e-6f;
     return NULL;
 }
 

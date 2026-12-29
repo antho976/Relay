@@ -2,7 +2,7 @@
 // lifts, hatches, a ramp at the back, and all that is hung on such a thing.
 // The C of src/vehicle/armour.rs.
 #include <float.h>
-#include "vehicle/parts.h"
+#include "vehicle/roll.h"
 
 typedef struct { Stand a; D2s b; } Tup1;
 typedef struct { size_t a; double b; } Tup2;
@@ -422,3 +422,7 @@ void carrier_basket(Craft *b, const char *bone, D3 at, D3 s) {
         d3(0., 0., 1.), d3(1., 0., 0.)}, THE(D2s, {{0.02, 0.}}, {{0.10, 0.004}}, {{0.115, 0.03}}, {{0.108, 0.10}}, {{0.118, 0.2}},
         {{0.112, s.c[0] * 0.55}}, {{0.02, s.c[0] * 0.58}}), 14);
 }
+
+// ---- for the tank (roll.h)
+void carrier_hatch(Craft *b, const char *bone, Stand f, double r, bool round_) { hatch(b, bone, f, r, round_); }
+void carrier_plate(Craft *b, const char *bone, Stand f, D2s o, double t, double bolts) { applique(b, bone, f, o, t, bolts); }

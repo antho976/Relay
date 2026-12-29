@@ -2,6 +2,7 @@
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
 //   test wheel        what turns by as much as its shape repeats has met its beginning; what has no spine need not breathe
+//   test belt         the links of a track, a few on with every loop: no loop that does not meet; one of them lost is
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 //   test kept <n>     what was found of a body and its clips is written down and read again: the same as looked at anew, and so with anything of
 //                     the body or of one clip changed after it was written;
@@ -13,6 +14,7 @@
 // run: kept 1
 // run: kept 2
 // run: wheel
+// run: belt
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -358,8 +360,43 @@ static int wheels(void) {
     if (!bad) printf("a square wheel comes round every 90 degrees, a door need not breathe\n");
     return bad;
 }
+/// Twelve links on a wheel of one metre go three places on in a loop, or, `lost`, one of them somewhere else.
+static bool belt_wrong(bool lost) {
+    Mem m; mem_open(&m);
+    Figure f = {.name = "SK_Belt"};
+    PUSH(&m, f.joints, ((Joint){"root", NO_BONE, trs_at(v3(0.f, 0.f, 0.f))}));
+    Clip c = {.name = "drive", .fps = 8.f, .looped = true};
+    #define LINK(i, by) v3(0.f, cosf(((float)(i) + (by)) * 0.5235988f), 1.f + sinf(((float)(i) + (by)) * 0.5235988f))
+    for (int i = 0; i < 12; i++) PUSH(&m, f.joints, ((Joint){rig_words(&m, "track_%02d_l", i + 1), 0, trs_at(LINK(i, 0.f))}));
+    for (int k = 0; k <= 6; k++) {
+        Pose p = {0};
+        PUSH(&m, p, trs_at(v3(0.f, 0.f, 0.f)));
+        for (int i = 0; i < 12; i++) {
+            float by = (float)k * 0.5f;
+            Trs t = trs_at(LINK(i, by));
+            t.r = quat_euler(d3((double)by * 30., 0., 0.));
+            if (lost && i == 4 && k == 6) t.t = v3(0.f, 3.f, 0.f);
+            PUSH(&m, p, t);
+        }
+        PUSH(&m, c.frames, p);
+    }
+    PUSH(&m, f.clips, c);
+    const NearAsk near = {NULL, near_any};
+    JudgeMotion o = judge_clip(&m, &f, &c, near, 1);
+    bool is = false;
+    for (size_t i = 0; i < o.findings.n; i++) is |= !strcmp(o.findings.p[i].check, "loop");
+    mem_close(&m);
+    return is;
+}
+static int belt(void) {
+    if (belt_wrong(false)) SAY_("a belt's loop does not meet, it says\n");
+    if (!belt_wrong(true)) SAY_("a belt with a link lost meets, it says\n");
+    printf("a belt meets, a torn one does not\n");
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "wheel")) return wheels();
+    if (argc > 1 && !strcmp(argv[1], "belt")) return belt();
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
     if (argc > 1 && !strcmp(argv[1], "kept")) return kept(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);

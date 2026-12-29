@@ -5,7 +5,7 @@
 #include "vehicle/vehicle.h"
 
 /// What its parts are of.
-typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, NO_STUFF } Stuff;
+typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, BRASS, COAL, CLOTH, STONE, NO_STUFF } Stuff;
 const char *craft_stuff(Stuff m);
 
 typedef struct { const char *bone; Stuff of; Shell s; } Part;
@@ -18,6 +18,8 @@ struct Craft {
     VehiclePoints points;
     double coarse;        // how coarse it is made: 1 as it is meant, 2 with points twice as far apart
     double share;         // which share of its triangles is kept in the end
+    bool rolls;           // of the later kinds, whose plain boxes are never thinned (wreck_boxes)
+    bool torn;            // a wreck of what rolls: its sheets have holes and linings, which thinning may turn over (wreck_sound)
 };
 
 Craft craft_new(Mem *mem, double coarse);

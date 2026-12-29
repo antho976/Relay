@@ -262,6 +262,33 @@ static bool looks_same(const Figure *f, Pose rest, size_t j, Quat turn) {
     return same;
 }
 
+/// A link of a belt: there are eight and more of its name but for the number, and at the end of the clip each of them stands where one of them stood
+/// at its beginning. A tank's track goes round so, a few links on with every loop, and nobody sees which is which.
+static bool alike(const char *a, const char *b) {
+    for (;; a++, b++) {
+        while (*a >= '0' && *a <= '9') a++;
+        while (*b >= '0' && *b <= '9') b++;
+        if (*a != *b) return false;
+        if (!*a) return true;
+    }
+}
+static Flags belts(Mem *m, const Figure *f, const Clip *c) {
+    size_t n = f->joints.n, last = c->frames.n - 1;
+    Flags is = {0};
+    ZEROES(m, is, n);
+    for (size_t j = 0; j < n; j++) {
+        if (AT(is, j)) continue;
+        Ids all = {0};
+        for (size_t k = 0; k < n; k++) if (AT(f->joints, k).parent == AT(f->joints, j).parent && alike(AT(f->joints, k).name, AT(f->joints, j).name)) PUSH(m, all, (uint32_t)k);
+        // The first of them has looked at them all.
+        if (all.n < 8 || AT(all, 0) != j) continue;
+        size_t met = 0;
+        for (size_t k = 0; k < all.n; k++) for (size_t to = 0; to < all.n; to++) if (len(sub(AT(c->frames.p[last], AT(all, k)).t, AT(c->frames.p[0], AT(all, to)).t)) < 0.005f) { met++; break; }
+        if (met == all.n) for (size_t k = 0; k < all.n; k++) AT(is, AT(all, k)) = true;
+    }
+    return is;
+}
+
 static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near, unsigned threads) {
     JudgeMotion o = {.clip = c->name, .fps = c->fps, .looped = c->looped, .did = c->did};
     Say s = {m, &o.findings, c->fps};
@@ -297,10 +324,11 @@ static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near
     // ---- a loop that meets
     float seam = 0.f;
     size_t seam_at = 0;
-    if (n > 2) for (size_t j = 0; j < f->joints.n; j++) {
+    const Flags links = n > 2 ? belts(m, f, c) : (Flags){0};
+    if (n > 2) for (size_t j = 0; j < f->joints.n; j++) if (!AT(links, j)) {
         float d = turn_between(AT(c->frames.p[0], j).r, AT(c->frames.p[n - 1], j).r);
         if (d > 6.f && looks_same(f, rest, j, quat_mul(quat_inv(AT(c->frames.p[0], j).r), AT(c->frames.p[n - 1], j).r))) d = 0.f;
-        if (!j || rank(d) >= rank(seam)) { seam = d; seam_at = j; }
+        if (rank(d) >= rank(seam)) { seam = d; seam_at = j; }
     }
     bool named = HAS(c->name, "walk", "run", "idle", "loop", "cycle") && !HAS(c->name, "start", "stop", "turn");
     bool bodied = false;

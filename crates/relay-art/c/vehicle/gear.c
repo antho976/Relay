@@ -150,9 +150,11 @@ static double rim_z(const RimZ *me, double q) {
         t) : me->h * (0.36 + 0.22 * ease(0.30, 0.46, t) - 0.42 * ease(0.62, 0.98, t));
 }
 
-typedef struct { Mem *mem; size_t holes; double r; bool truck; } RimHole;
+typedef struct { Mem *mem; size_t holes; double r; bool truck, parted; } RimHole;
 static D2s rim_hole(const RimHole *me, size_t i) {
     double a = TAU * ((double)i + 0.5) / (double)me->holes, q = me->r * 0.745, k = me->truck ? me->r * 0.115 : me->r * 0.072;
+    // A truck's holes go over the disc's own edge, and what is cut there lies on itself.
+    if (me->parted) { q = me->r * 0.735; k = me->r * 0.095; }
     D2s o = {0};
     for (size_t j = 0; j < 10; j++) {
         double t = TAU * (double)j / 10., x = q + k * cos(t), y = k * 1.05 * sin(t);
@@ -231,9 +233,11 @@ static void rim(Craft *b, const char *bone, Stand f, Wheel w) {
         // A dished disc with holes to lift it by: a sector for each, unrolled, so that its rows go round it as a pressed one's do.
         RimZ z = {r, truck, h};
         size_t holes = truck ? 8 : 10;
-        RimHole hole = {mem, holes, r, truck};
+        RimHole hole = {mem, holes, r, truck, w.parted};
         RimS s = {f, &z, r * 0.6};
-        double from = r * 0.23, to = r - (truck ? 0.044 : 0.032), half = PI / (double)holes * s.at;
+        double from = r * 0.23, to = r - (truck ? 0.044 : 0.032), half = w.parted ? PI * s.at - 8e-4 : PI / (double)holes * s.at;
+        // Sectors share their seams, which thinning turns over: `parted`, it is one piece with all its holes and a hair's gap where it meets.
+        Outlines all = {0};
         for (size_t i = 0; i < holes; i++) {
             double mid = -TAU * ((double)i + 0.5) / (double)holes * s.at;
             D2s o = {0}, l = rim_hole(&hole, i);
@@ -243,8 +247,12 @@ static void rim(Craft *b, const char *bone, Stand f, Wheel w) {
                 while (a > mid + PI * s.at) a -= TAU * s.at;
                 PUSH(mem, o, d2(a, hypot(q.c[0], q.c[1]) * RIM_LONG));
             }
+            PUSH(mem, all, o);
+            if (w.parted && i + 1 < holes) continue;
+            if (w.parted) mid = -PI * s.at;
             shell_panel(craft_on(b, bone, of), (Surf){rim_s, &s}, THE(D2s, {{mid - half, from * RIM_LONG}}, {{mid + half, from * RIM_LONG}}, {{mid + half, to * RIM_LONG}},
-                {{mid - half, to * RIM_LONG}}), THE(Outlines, o), (Lay){.step = r * 0.15 * b->coarse, .deep = 0.007});
+                {{mid - half, to * RIM_LONG}}), all, (Lay){.step = r * 0.15 * b->coarse, .deep = 0.007});
+            all = (Outlines){0};
         }
         double c = rim_z(&z, 0.), hub = truck ? 0.075 * r / 0.28 : 0.03;
         shell_turned(craft_on(b, bone, truck ? STEEL : TRIM), f, THE(D2s, {{r * 0.25, c - 0.05}}, {{r * 0.25, c + 0.004}}, {{r * 0.225,

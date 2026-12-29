@@ -137,7 +137,7 @@ bool shoal_make(Mem *m, const RFishPiece *p, unsigned threads, Mesh *out, const 
 // ---- how it looks and moves
 RSwims shoal_swims(const RFishPiece *p) {
     const FishKind *k = fish_kind(p->fish.kind); const RShoal *w = p->shoal; const double size = p->fish.long_; const bool disc = k->build == FISH_DISC;
-    const double often = (double)moves_beats(k, (float)size, false), usual = often * (double)k->stride * size, speed = w->speed > 0. ? w->speed : usual;
+    const double often = (double)fish_beats(k, (float)size, false), usual = often * (double)k->stride * size, speed = w->speed > 0. ? w->speed : usual;
     // Faster is more beats and a little wider ones, as in a clip.
     const double beat = often * pow(most(speed / most(usual, 1e-6), 0.05), 0.85), wide_ = within(pow(speed / most(usual, 1e-6), 0.25), 0.6, 1.35);
     RSwims o = {.beat = beat, .waves = (double)k->waves, .long_ = size, .drift = size * 0.35 * (0.4 + w->vary), .up = k->wave == WAVE_UP && !disc};

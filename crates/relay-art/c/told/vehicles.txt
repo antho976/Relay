@@ -4,9 +4,10 @@ f = Figure("SK_Apc")
 f.vehicle("armoured", state="dirty", color="#4b5320")
 ```
 f.vehicle(kind="car", state="clean", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure: it makes the bones; forge.vehicle(..) the same but clips=, still, a kit
-  kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship  state: clean, dirty, wrecked
+  kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship; tank, digger, tractor, bus, bicycle, carriage, cart,
+    locomotive, coach, wagon, train, railcar, minecart and rails that bend: art_spec("rolling")  state: clean, dirty, wrecked
   color: its paint; second: stripes, box, underwater body; untold, the kind's own. seed: how it was wrecked, where the dirt lies
-  tris: about how many triangles, 4000 to 400000 (untold 46000 to 130000)
+  tris: about how many triangles, 4000 to 400000 (untold: 16000 to 130000 by the kind)
   texture: its pictures' pixels (256 to 8192), or False for plain colours; f.texture(...) or material(...) after it wins
   clips=False: without the ready ones; a wreck has none. It does f.done(lods=[.5, .2, .06]) by itself
 a.add(forge.vehicle("car", state="wrecked", tris=60000)); a.done(collide="hull")  in an Asset

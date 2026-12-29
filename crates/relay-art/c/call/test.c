@@ -28,6 +28,9 @@
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
 // run: shown ../tests/c_recipe/refused.txt
+// run: all ../tests/c_recipe/rolling.txt
+// run: refused ../tests/c_recipe/refused_rolling.txt
+// run: spoil ../tests/c_recipe/rolling.txt 2000
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000

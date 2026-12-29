@@ -292,12 +292,17 @@ static bool nailed(const Lies *l, size_t i, size_t j, float small) {
     return is;
 }
 
+/// Out of a vehicle or of rails, whose maker says what is bolted to what.
+static bool of_vehicle(const RShape *s) {
+    while (s->is == SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    return s->is == SHAPE_SOLID && s->solid->is == SOLID_MODEL && s->solid->model->is == OP_VEHICLE;
+}
 static void unfastened(const Lies *l, ForgeLooks *out) {
     Mem *m = l->m; const RParts *parts = l->parts; size_t many = 0, first = 0, under = 0;
     for (size_t i = 0; i < parts->n; i++) {
         const One *a = &l->all[i]; const RShape *s = &parts->p[i].shape;
         // A sheet or a band of metal, large enough for one to look for its nails.
-        if (!a->is || !metal(parts->p[i].mat) || forge_of(s) || holds(s) || a->long_ < 0.05f || !(a->thick >= 0.0004f && a->thick < 0.012f) || a->thick > a->long_ * 0.12f) continue;
+        if (!a->is || !metal(parts->p[i].mat) || forge_of(s) || holds(s) || of_vehicle(s) || a->long_ < 0.05f || !(a->thick >= 0.0004f && a->thick < 0.012f) || a->thick > a->long_ * 0.12f) continue;
         // Anything small on it, or anything that is there to hold.
         Whichs near = {0}; bool is_held = false; float small = leastf(a->long_ * 0.3f, 0.06f);
         for (size_t j = 0; j < parts->n && !is_held; j++) {

@@ -13,7 +13,7 @@ LIST(Placed, Placeds);
 // ---- gear.c
 typedef enum { TREAD_ROAD, TREAD_ROUGH, TREAD_TRUCK, TREAD_BIKE } Tread;
 typedef enum { RIM_ALLOY, RIM_STEEL, RIM_TRUCK, RIM_SPOKES, RIM_CAST } Rim;
-typedef struct { double r, wide; double rim; Tread tread; Rim kind; double disc; bool painted; Stuff of; } Wheel;   // painted: with `of`, else bright
+typedef struct { double r, wide; double rim; Tread tread; Rim kind; double disc; bool painted; Stuff of; bool parted; } Wheel;   // painted: with `of`, else bright
 /// A road wheel on `wheel_<name>`, which turns, on `hub_<name>`, which steers and springs. Its left: out is +x.
 void gear_wheel(Craft *b, const char *name, D3 at, Wheel w, bool twin);
 /// A coil spring round a damper, from its foot to its head.
@@ -92,6 +92,8 @@ void starship_whole(Craft *b);
 
 // ---- wreck.c
 void wreck_of(Craft *b, const char *kind, uint64_t seed);
+Flags wreck_boxes(Mem *mem, const Mesh *m);                                 // the faces of pieces that have twelve triangles or fewer
+Mesh wreck_sound(Mem *mem, const Mesh *m);                                   // a torn mesh that was thinned, without the faces that turned over
 typedef struct { D3 at; double far; } Fire;
 typedef struct { const Fire *p; size_t n; } Fires;
 Fires wreck_burnt(const char *kind);          // where fire was, for the paint

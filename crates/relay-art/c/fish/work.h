@@ -48,5 +48,5 @@ size_t sea_other(const Fish *f, size_t j);                                      
 Hang sea_mirrored(const Fish *f, Hang h);
 void sea_finned(Fish *f), sea_disc(Fish *f), sea_armed(Fish *f), sea_bell(Fish *f);
 const FishBuilt *sea_plain(Mem *m, const RFish *r);                                 // one of a shoal
-float moves_beats(const FishKind *k, float size, bool crawl);                        // how often a second it swings when it takes its time
+float fish_beats(const FishKind *k, float size, bool crawl);                        // how often a second it swings when it takes its time
 RLayers wet_plain(Mem *m, const RFish *r);                                          // the paint of one of a shoal, all in one
