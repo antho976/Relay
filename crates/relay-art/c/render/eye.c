@@ -132,8 +132,5 @@ void eye_pixels(const Eye *e, uint32_t across, float out[2]) {
 }
 float eye_pixel(const Eye *e, V3 p, uint32_t across) { return 2.f * e->half[0] / (float)across * (e->flat ? 1.f : mostf(-dot(sub(p, e->at), e->back), 1e-6f)); }
 void eye_see(const Eye *e, V3 p, float out[2]) {
-    V3 q = sub(p, e->at);
-    float z = e->flat ? 1.f : mostf(-dot(q, e->back), 1e-9f);
-    out[0] = ((dot(q, e->right) / z - e->off[0]) / e->half[0] + 1.f) / 2.f;
-    out[1] = (1.f - (dot(q, e->up) / z - e->off[1]) / e->half[1]) / 2.f;
+    eye_saw(e, p, out);
 }

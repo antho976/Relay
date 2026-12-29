@@ -83,11 +83,17 @@ typedef struct { Mem m; V2s pts; Flags out; } AimRoom;
 /// The silhouette of a shape, on a small picture. Pixels are 1 where it is, 2 where only its arms are.
 static void shadow(const AimShape *s, const Eye *e, size_t w, size_t h, AimRoom *r) {
     SIZED(&r->m, r->pts, s->at.n);
-    for (size_t i = 0; i < s->at.n; i++) {
+    const Eye eye = *e;
+    const V3 *restrict at = s->at.p;
+    V2 *restrict to = r->pts.p;
+    for (size_t i = 0; i < r->pts.n; i++) {
         float c[2];
-        eye_see(e, s->at.p[i], c);
+        const V3 p = at[i];
+        eye_saw(&eye, p, c);
         // A place behind the camera is on no picture.
-        r->pts.p[i] = dot(sub(s->at.p[i], e->at), e->back) >= -1e-6f ? (V2){{NAN, NAN}} : (V2){{c[0] * (float)w - 0.5f, c[1] * (float)h - 0.5f}};
+        const bool behind = dot(sub(p, eye.at), eye.back) >= -1e-6f;
+        to[i].c[0] = behind ? NAN : c[0] * (float)w - 0.5f;
+        to[i].c[1] = behind ? NAN : c[1] * (float)h - 0.5f;
     }
     SIZED(&r->m, r->out, w * h);
     FILL(r->out, 0);
@@ -98,6 +104,14 @@ static void shadow(const AimShape *s, const Eye *e, size_t w, size_t h, AimRoom 
         float y0 = leastf(leastf(p[0].c[1], p[1].c[1]), p[2].c[1]), y1 = mostf(mostf(p[0].c[1], p[1].c[1]), p[2].c[1]);
         float x0 = leastf(leastf(p[0].c[0], p[1].c[0]), p[2].c[0]), x1 = mostf(mostf(p[0].c[0], p[1].c[0]), p[2].c[0]);
         if (!(y1 >= 0.f && y0 <= mh && x1 >= 0.f && x0 <= mw) || isnan(y0 + y1 + x0 + x1)) continue;
+        const float tx = leastf(floorf(x1 + 0.25f), mw), ty = leastf(floorf(y1 + 0.25f), mh);
+        if (tx < 0.f || ty < 0.f) continue;
+        const size_t fx = (size_t)(int32_t)mostf(ceilf(x0 - 0.25f), 0.f), fy = (size_t)(int32_t)mostf(ceilf(y0 - 0.25f), 0.f), ex = (size_t)(int32_t)tx, ey = (size_t)(int32_t)ty;
+        if (ex < fx || ey < fy) continue;
+        // Most of a fine model lies where it is dark already.
+        bool dark = ex - fx < 4 && ey - fy < 4;
+        for (size_t y = fy; dark && y <= ey; y++) for (size_t x = fx; x <= ex; x++) dark &= r->out.p[y * w + x] == 1;
+        if (dark) continue;
         // A hair wide, so that thin things do not fall between the pixels.
         float area = (p[1].c[0] - p[0].c[0]) * (p[2].c[1] - p[0].c[1]) - (p[1].c[1] - p[0].c[1]) * (p[2].c[0] - p[0].c[0]), sg = area < 0.f ? -1.f : 1.f, dx[3], dy[3], k[3];
         for (int j = 0; j < 3; j++) {
@@ -106,14 +120,11 @@ static void shadow(const AimShape *s, const Eye *e, size_t w, size_t h, AimRoom 
             dy[j] = (b.c[1] - a.c[1]) * sg;
             k[j] = -(dx[j] * -a.c[1] - dy[j] * -a.c[0]) - 0.25f * (fabsf(dx[j]) + fabsf(dy[j]));
         }
-        float tx = leastf(floorf(x1 + 0.25f), mw), ty = leastf(floorf(y1 + 0.25f), mh);
-        size_t fx = place((double)mostf(ceilf(x0 - 0.25f), 0.f)), fy = place((double)mostf(ceilf(y0 - 0.25f), 0.f));
-        if (tx < 0.f || ty < 0.f) continue;
-        for (size_t y = fy; y <= place((double)ty); y++) {
+        for (size_t y = fy; y <= ey; y++) {
             uint8_t *row = SPAN(r->out, y * w, w);
             float py = (float)y;
-            for (size_t x = fx; x <= place((double)tx); x++) {
-                float px = (float)x;
+            for (size_t x = fx; x <= ex; x++) {
+                float px = (float)(int32_t)x;
                 if (dx[0] * py - dy[0] * px >= k[0] && dx[1] * py - dy[1] * px >= k[1] && dx[2] * py - dy[2] * px >= k[2]) row[x] = !s->loose.p[t] ? 1 : row[x] ? row[x] : 2;
             }
         }
@@ -259,7 +270,7 @@ static void placed(const First *f, AimCam *a, float k, int hold) {     // hold: 
     for (int i = 0; i < 2; i++) {
         Eye e = aim_eye(a, s, f->wide);
         float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
-        for (size_t p = 0; p < s->at.n; p++) { float q[2]; eye_see(&e, s->at.p[p], q); for (int c = 0; c < 2; c++) { lo[c] = leastf(lo[c], q[c]); hi[c] = mostf(hi[c], q[c]); } }
+        for (size_t p = 0; p < s->at.n; p++) { float q[2]; eye_saw(&e, s->at.p[p], q); for (int c = 0; c < 2; c++) { lo[c] = leastf(lo[c], q[c]); hi[c] = mostf(hi[c], q[c]); } }
         float is[2] = {(hi[0] - lo[0]) * f->wide, hi[1] - lo[1]};
         if (!(is[0] > 0.f && is[1] > 0.f)) return;
         // By height and width both, whichever way arms are held.
@@ -323,25 +334,35 @@ static void first_some(void *of, size_t from, size_t to) {
     mem_close(&r.m);
 }
 
+AimPlate aim_plate(Mem *m, const CutOf *cut, const Rgbas *px, unsigned threads) {
+    AimPlate p = {.size = {across(cut, 112), 112}};
+    Mem own;
+    mem_open(&own);
+    const Rgbas all = as_picture(&own, &cut->mask), mask = snap_shrink(&own, cut->w, cut->h, &AT(all, 0), p.size, threads), small = snap_shrink(&own, cut->w, cut->h, &AT(*px, 0), p.size, threads);
+    SIZED(m, p.on, mask.n);
+    SIZED(m, p.lab, mask.n);
+    for (size_t i = 0; i < mask.n; i++) { p.on.p[i] = mask.p[i].c[0] >= 128; }
+    subject_labs(&AT(small, 0), mask.n, threads, p.lab.p);
+    mem_close(&own);
+    return p;
+}
 /// How alike the insides are: light and colour as laid out over both, each made even first.
-static float inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads) {
+float aim_inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const AimPlate *plate, unsigned threads) {
     Mem own = {0};
-    size_t size[2] = {across(cut, 112), 112}, w = size[0], h = size[1];
+    const size_t *size = plate->size, w = size[0], h = size[1];
     SeeCam cam = {aim_eye(a, shape, (float)w / (float)h), {0.f, 0.f}};
-    SeePhoto mine = see_photo(&own, b, s, &cam, size, 1, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f, false}, threads);
-    Rgbas mask = as_picture(&own, &cut->mask), theirs = snap_shrink(&own, cut->w, cut->h, &AT(*px, 0), size, threads);
-    mask = snap_shrink(&own, cut->w, cut->h, &AT(mask, 0), size, threads);
+    SeePhoto mine = see_lit(&own, b, s, &cam, size, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f, false}, &plate->on, threads, NULL);
     Ids on = {0};
     Flags set = {0};
     V3s of[2] = {{0}, {0}};
     SIZED(&own, set, w * h);
-    for (size_t i = 0; i < w * h; i++) { set.p[i] = mask.p[i].c[0] >= 128 && mine.px.p[i].c[3] >= 128; if (set.p[i]) PUSH(&own, on, (uint32_t)i); }
+    for (size_t i = 0; i < w * h; i++) { set.p[i] = AT(plate->on, i) && mine.px.p[i].c[3] >= 128; if (set.p[i]) PUSH(&own, on, (uint32_t)i); }
     if (on.n < 20) { mem_close(&own); return 0.f; }
     // Softened a little: a painting's detail is never where the model's is.
     for (int k = 0; k < 2; k++) {
         V3s lab = {0};
         SIZED(&own, lab, w * h);
-        for (size_t i = 0; i < on.n; i++) lab.p[on.p[i]] = subject_lab(k ? theirs.p[on.p[i]] : mine.px.p[on.p[i]]);
+        if (k) copy(lab.p, plate->lab.p, lab.n * sizeof *lab.p); else subject_labs(mine.px.p, lab.n, threads, lab.p);
         SIZED(&own, of[k], on.n);
         for (size_t i = 0; i < on.n; i++) {
             int64_t x = (int64_t)(on.p[i] % w), y = (int64_t)(on.p[i] / w);
@@ -377,13 +398,13 @@ static float inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const 
 }
 
 /// Several cameras looked at closer, each by itself.
-typedef struct { const Try *t; const Goal *g; int steps; float wide; const Founds *from; Found *out; float *inner; const BodyOf *b; const Mesh *s; const CutOf *cut; const Rgbas *px; } Closer;
+typedef struct { const Try *t; const Goal *g; int steps; float wide; const Founds *from; Found *out; float *inner; const BodyOf *b; const Mesh *s; const AimPlate *plate; } Closer;
 static void closer_some(void *of, size_t from, size_t to) {
     const Closer *c = of;
     AimRoom r = {0};
     for (size_t i = from; i < to; i++) {
         c->out[i] = refine(c->t, c->g, c->from->p[i].a, c->steps, c->wide, &r);
-        if (c->inner) c->inner[i] = inner(c->b, c->s, c->t->shape, &c->out[i].a, c->cut, c->px, 1);
+        if (c->inner) c->inner[i] = aim_inner(c->b, c->s, c->t->shape, &c->out[i].a, c->plate, 1);
     }
     mem_close(&r.m);
 }
@@ -456,7 +477,6 @@ AimFounds aim_ways(Mem *m, const AimShape *shape, const CutOf *cut, const AimPin
     const Goal g = goal_of(m, cut, 72, threads);
     return first_look(m, &t, &g, cut, threads);
 }
-float aim_inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads) { return inner(b, s, shape, a, cut, px, threads); }
 Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, const CutOf *cut, const Rgbas *px, const AimPins *pins, AimHint hint, const AimCam *before, unsigned threads) {
     static const float STEPS3[3] = {-8.f, 0.f, 8.f}, DEEPS[4] = {0.06f, 0.12f, 0.2f, 0.32f};
     Try t = {shape, pins, hint, false};
@@ -472,10 +492,11 @@ Aimed aim_find(Mem *m, const BodyOf *b, const Mesh *s, const AimShape *shape, co
         if (k == kept.n) PUSH(m, kept, near.p[i]);
     }
     Goal fine = goal_of(m, cut, 150, threads);
+    const AimPlate plate = aim_plate(m, cut, px, threads);
     Floats in = {0};
     SIZED(m, last, kept.n);
     SIZED(m, in, kept.n);
-    share(kept.n, 1, threads, closer_some, &(Closer){&t, &fine, 70, 0.35f, &kept, last.p, in.p, b, s, cut, px});
+    share(kept.n, 1, threads, closer_some, &(Closer){&t, &fine, 70, 0.35f, &kept, last.p, in.p, b, s, &plate});
     if (before) last.p[0].c -= 0.012f;
     // By how it fits and what is inside it.
     for (size_t i = 1; i < last.n; i++) {

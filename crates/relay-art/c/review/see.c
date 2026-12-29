@@ -1,6 +1,10 @@
 // See see.h.
 #include "review/see.h"
 #include "file/png.h"
+#if defined(__AVX512F__) && !defined(WIDE_LANES)
+#define WIDE_LANES 16
+#endif
+#include "base/eight.h"
 #include <float.h>
 
 enum { BAND = 32, LAMP = 512 };          // rows drawn by one thread at a time; pixels a side of the main light's own view
@@ -54,50 +58,190 @@ SeeCam see_eye(Mem *m, const Mesh *s, float turn, float tilt, const size_t size[
 // ---- which triangle is at each pixel
 /// The place on the picture, and how near: larger is nearer, and even across a triangle on the picture.
 typedef struct { float x, y, near; } At;
-/// `is`: 0 is not drawn, 1 whole, 2 cut where the camera stands.
-typedef struct { At p[3]; uint32_t t; uint8_t is; } Tile3;
+typedef struct { At p[3]; uint32_t t; } Tile3;
 typedef struct { Tile3 *p; size_t n, cap; } Tiles3;
-typedef struct { const Mesh *s; const SeeCam *cam; const SeeAsk *ask; size_t w, h; V3s at; Tiles3 made; Ids *bins; uint32_t *tri; float *depth; } Draw;
+/// Every point as the camera has it, `n` of each: where it is on the picture and how near, and between the middles of which two pixels, across and down: no number on the
+/// middle of one, and for all that is not before the camera.
+typedef struct { size_t n; float *x, *y, *near, *across, *down; } Points3;
+typedef struct { const Mesh *s; const SeeCam *cam; const SeeAsk *ask; size_t w, h; Points3 at; Tiles3 made; Ids *bins; uint32_t *tri; float *depth; } Draw;
 #define NEAR 1e-4f
-static At put(const Draw *d, V3 c) {
+static inline At put(const Draw *d, V3 c) {
     const Eye *e = &d->cam->eye;
     float z = e->flat ? 1.f : c.c[2];
     return (At){(c.c[0] / z / e->half[0] + 1.f - d->cam->off[0]) / 2.f * (float)d->w, (1.f - c.c[1] / z / e->half[1] + d->cam->off[1]) / 2.f * (float)d->h, e->flat ? -c.c[2] : 1.f / c.c[2]};
 }
+static inline V3 seen_by(const Eye *e, V3 p) { const V3 q = sub(p, e->at); return v3(dot(q, e->right), dot(q, e->up), -dot(q, e->back)); }
 static void draw_points(void *of, size_t from, size_t to) {
-    const Draw *d = of;
-    const Eye *e = &d->cam->eye;
-    for (size_t i = from; i < to; i++) { V3 q = sub(d->s->at.p[i], e->at); d->at.p[i] = v3(dot(q, e->right), dot(q, e->up), -dot(q, e->back)); }
-}
-static void corners_of(const Draw *d, size_t t, V3 c[3]) { for (size_t k = 0; k < 3; k++) c[k] = AT(d->at, d->s->corners.p[t * 3 + k]); }
-static void draw_tris(void *of, size_t from, size_t to) {
-    const Draw *d = of;
-    for (size_t t = from; t < to; t++) {
-        Tile3 *o = &d->made.p[t];
-        V3 c[3];
-        o->t = (uint32_t)t;
-        o->is = 0;
-        if (d->ask && d->ask->only && !d->ask->only(d->ask->of, (uint32_t)t)) continue;
-        corners_of(d, t, c);
-        if (!is_finite(c[0]) || !is_finite(c[1]) || !is_finite(c[2])) continue;
-        int n = (c[0].c[2] > NEAR) + (c[1].c[2] > NEAR) + (c[2].c[2] > NEAR);
-        o->is = n == 3 ? 1 : n ? 2 : 0;
-        for (int k = 0; n == 3 && k < 3; k++) o->p[k] = put(d, c[k]);
+    const Draw d = *(const Draw *)of;
+    const SeeCam cam = *d.cam;
+    const V3 *restrict p = SPAN(d.s->at, 0, to);
+    float *restrict x = d.at.x, *restrict y = d.at.y, *restrict near = d.at.near, *restrict across = d.at.across, *restrict down = d.at.down;
+    Draw own = d;
+    own.cam = &cam;
+    for (size_t i = from; i < to; i++) {
+        const V3 c = seen_by(&cam.eye, p[i]);
+        const At a = put(&own, c);
+        // What is no number is so here too, times nothing.
+        const float is = (c.c[0] + c.c[1] + c.c[2]) * 0.f == 0.f && c.c[2] > NEAR ? 0.f : NAN, u = a.x - 0.5f, v = a.y - 0.5f, fu = floorf(u), fv = floorf(v);
+        x[i] = a.x;
+        y[i] = a.y;
+        near[i] = a.near;
+        across[i] = fu == u ? NAN : fu + is;
+        down[i] = fv == v ? NAN : fv + is;
     }
 }
-static void bin(Mem *m, Draw *d, size_t bands, size_t i) {
-    const At *p = AT(d->made, i).p;
-    float lo = FLT_MAX, hi = -FLT_MAX, x0 = FLT_MAX, x1 = -FLT_MAX;
-    for (int k = 0; k < 3; k++) { lo = leastf(lo, p[k].y); hi = mostf(hi, p[k].y); x0 = leastf(x0, p[k].x); x1 = mostf(x1, p[k].x); }
-    if (hi < 0.f || lo > (float)d->h || x1 < 0.f || x0 > (float)d->w) return;
-    size_t a = place((double)mostf(lo, 0.f)) / BAND, b = place((double)mostf(leastf(hi, (float)d->h - 1.f), 0.f)) / BAND;
-    for (size_t k = a; k <= b && k < bands; k++) PUSH(m, d->bins[k], (uint32_t)i);
-}
-/// One that the camera stands in, cut where it stands: one or two of them, put after all others and drawn in its own turn.
-static void cut(Mem *m, Draw *d, size_t bands, size_t t) {
-    V3 c[3], poly[4];
+enum { FLOCK = 64 };
+/// Of the triangles from `t` on those that may be on the picture, at most FLOCK. Most are done with here: all three points between the same two rows or columns of
+/// pixels, as they are in a fine model seen small.
+static size_t some_of(const Draw *d, size_t t, size_t many, uint32_t out[FLOCK]) {
+    const uint32_t *restrict k = SPAN(d->s->corners, t * 3, many * 3);
+    const float *restrict x = d->at.across, *restrict y = d->at.down;
+    uint32_t may[FLOCK];
     size_t n = 0;
-    corners_of(d, t, c);
+    for (size_t i = 0; i < many; i++) {
+        const uint32_t a = k[i * 3], b = k[i * 3 + 1], c = k[i * 3 + 2];
+        may[i] = !(((x[a] == x[b]) & (x[b] == x[c])) | ((y[a] == y[b]) & (y[b] == y[c])));
+    }
+    for (size_t i = 0; i < many; i++) { out[n] = (uint32_t)(t + i); n += may[i]; }
+    return n;
+}
+/// Whether a triangle is drawn: 0 not, as it is no number or behind; 1 whole; 2 cut where the camera stands.
+static int tile_of(const Draw *d, size_t t, Tile3 *o) {
+    const uint32_t *k = SPAN(d->s->corners, t * 3, 3);
+    int before = 0;
+    if (d->ask && d->ask->only && !d->ask->only(d->ask->of, (uint32_t)t)) return 0;
+    for (int i = 0; i < 3; i++) { o->p[i] = (At){d->at.x[k[i]], d->at.y[k[i]], d->at.near[k[i]]}; before += !isnan(d->at.across[k[i]]); }
+    o->t = (uint32_t)t;
+    if (before == 3) return 1;
+    // On the middle of a pixel, or not before the camera.
+    before = 0;
+    for (int i = 0; i < 3; i++) { const V3 c = seen_by(&d->cam->eye, d->s->at.p[k[i]]); if (!is_finite(c)) return 0; before += c.c[2] > NEAR; }
+    return before == 3 ? 1 : before ? 2 : 0;
+}
+#if WIDE_LANES == 16
+static const U8 STEPS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+#else
+static const U8 STEPS = {0, 1, 2, 3, 4, 5, 6, 7};
+#endif
+/// Four side by side, wherever they begin.
+typedef float R4 __attribute__((vector_size(16), aligned(4)));
+typedef int32_t I4 __attribute__((vector_size(16), aligned(4), may_alias));
+#if WIDE_LANES == 16
+#define TWO(a, b) __builtin_shufflevector(a, b, 0, 1, 2, 3, 4, 5, 6, 7)
+#define FOUR(a, b) __builtin_shufflevector(a, b, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+#endif
+static inline float less_of(float a, float b) { return a < b ? a : b; }
+static inline float more_of(float a, float b) { return a > b ? a : b; }
+typedef F8 LineF __attribute__((aligned(4)));
+typedef U8 LineU __attribute__((aligned(4)));
+/// The pixels whose middles lie in the box round a triangle: across, then down from `top` to before `end`. False: there are none, or it is no number.
+static inline bool boxed(const Draw *d, const Tile3 *q, size_t top, size_t end, uint32_t from[2], uint32_t to[2]) {
+    const At *a = &q->p[0], *b = &q->p[1], *c = &q->p[2];
+    const float x0 = ceilf(more_of(less_of(less_of(a->x, b->x), c->x) - 0.5f, 0.f)), x1 = floorf(less_of(more_of(more_of(a->x, b->x), c->x) - 0.5f, (float)(int32_t)d->w - 1.f));
+    const float y0 = ceilf(more_of(less_of(less_of(a->y, b->y), c->y) - 0.5f, (float)(int32_t)top)), y1 = floorf(less_of(more_of(more_of(a->y, b->y), c->y) - 0.5f, (float)(int32_t)end - 1.f));
+    if (!(x1 >= x0) || !(y1 >= y0)) return false;
+    from[0] = (uint32_t)(int32_t)x0; from[1] = (uint32_t)(int32_t)y0;
+    to[0] = (uint32_t)(int32_t)x1; to[1] = (uint32_t)(int32_t)y1;
+    return true;
+}
+/// Draws one triangle that is more than two pixels wide or high, or one of which each place is asked for: `from` and `to` as `boxed` has them, `by`: one over its area, twice.
+static __attribute__((noinline)) void fill_more(const Draw *d, const Tile3 *q, const uint32_t from[2], const uint32_t to[2], float by) {
+    const At a = q->p[0], b = q->p[1], c = q->p[2];
+    const size_t w = d->w, fx = from[0], ex = to[0], fy = from[1], ey = to[1];
+    const bool lets = d->ask && d->ask->lets;
+#if WIDE_LANES == 16
+    // Most are four pixels wide and high at most: all of it at once. A row that is not its own is as near as can be, so that nothing is drawn there.
+    if (ex - fx < 4 && ey - fy < 4 && w >= 4 && !lets) {
+        const size_t left = fx + 4 <= w ? fx : w - 4, rows = ey - fy + 1;
+        float *z = d->depth + fy * w + left;
+        uint32_t *of = d->tri + fy * w + left;
+        const U8 lane = (STEPS & 3u) + (uint32_t)left, in = (U8)(lane >= (uint32_t)fx) & (U8)(lane <= (uint32_t)ex);
+        const F8 px = __builtin_convertvector((I8)lane, F8) + 0.5f, py = __builtin_convertvector((I8)((STEPS >> 2) + (uint32_t)fy), F8) + 0.5f;
+        const F8 ax = a.x - px, bx = b.x - px, cx = c.x - px, ay = a.y - py, by_ = b.y - py, cy = c.y - py;
+        const F8 u = (bx * cy - by_ * cx) * by, v = (cx * ay - cy * ax) * by, r = 1.f - u - v, near = u * a.near + v * b.near + r * c.near;
+        const U8 on = in & ~((U8)(u < 0.f) | (U8)(v < 0.f) | (U8)(r < 0.f));
+        const R4 none = {INFINITY, INFINITY, INFINITY, INFINITY}, r0 = *(const R4 *)z, r1 = rows > 1 ? *(const R4 *)(z + w) : none, r2 = rows > 2 ? *(const R4 *)(z + 2 * w) : none, r3 = rows > 3 ? *(const R4 *)(z + 3 * w) : none;
+        const F8 was = FOUR(TWO(r0, r1), TWO(r2, r3));
+        const U8 is = on & (U8)(near > was);
+        const F8 now = PICK(is, near, was);
+#define ROW(y) do { \
+            *(R4 *)(z + y * w) = __builtin_shufflevector(now, now, y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3); \
+            const I4 is_ = (I4)__builtin_shufflevector(is, is, y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3), t_ = *(const I4 *)(of + y * w); \
+            *(I4 *)(of + y * w) = (is_ & (int32_t)q->t) | (t_ & ~is_); \
+        } while (0)
+        ROW(0);
+        if (rows > 1) ROW(1);
+        if (rows > 2) ROW(2);
+        if (rows > 3) ROW(3);
+#undef ROW
+        return;
+    }
+#endif
+    const bool some = w >= WIDE_LANES && !lets;
+    // Many pixels of a row at once: also of one three pixels wide, for the same sums cost less so than one by one.
+    for (size_t x = fx; some && x <= ex; x += WIDE_LANES) {
+        const size_t at = x + WIDE_LANES <= w ? x : w - WIDE_LANES;
+        const U8 lane = STEPS + (uint32_t)at, in = (U8)(lane >= (uint32_t)x) & (U8)(lane <= (uint32_t)ex);
+        const F8 px = __builtin_convertvector((I8)lane, F8) + 0.5f, ax = a.x - px, bx = b.x - px, cx = c.x - px;
+        for (size_t y = fy; y <= ey; y++) {
+            const float py = (float)(int32_t)y + 0.5f, ay = a.y - py, by_ = b.y - py, cy = c.y - py;
+            const F8 u = (bx * cy - by_ * cx) * by, v = (cx * ay - cy * ax) * by, r = 1.f - u - v, near = u * a.near + v * b.near + r * c.near;
+            LineF *z = (LineF *)(d->depth + y * w + at);
+            LineU *of = (LineU *)(d->tri + y * w + at);
+            const F8 was = *z;
+            const U8 is = in & ~((U8)(u < 0.f) | (U8)(v < 0.f) | (U8)(r < 0.f)) & (U8)(near > was);
+            *z = PICK(is, near, was);
+            *of = (q->t & is) | (*of & ~is);
+        }
+    }
+    if (some) return;
+    for (size_t y = fy; y <= ey; y++) {
+        const float py = (float)y + 0.5f, ay = a.y - py, by_ = b.y - py, cy = c.y - py;
+        float *depth = d->depth + y * w;
+        uint32_t *tri = d->tri + y * w;
+        for (size_t x = fx; x <= ex; x++) {
+            const float px = (float)x + 0.5f, u = ((b.x - px) * cy - by_ * (c.x - px)) * by, v = ((c.x - px) * ay - cy * (a.x - px)) * by, r = 1.f - u - v;
+            if (u < 0.f || v < 0.f || r < 0.f) continue;
+            const float near = u * a.near + v * b.near + r * c.near;
+            if (!(near > depth[x]) || (lets && !d->ask->lets(d->ask->of, q->t, v3(u, v, r), x, y))) continue;
+            depth[x] = near;
+            tri[x] = q->t;
+        }
+    }
+}
+/// Draws one triangle on the rows from `top` to before `end`.
+static inline void fill_in(const Draw *d, const Tile3 *q, size_t top, size_t end) {
+    const At a = q->p[0], b = q->p[1], c = q->p[2];
+    const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    uint32_t from[2], to[2];
+    if (area == 0.f || !isfinite(area) || !boxed(d, q, top, end, from, to)) return;
+    const float by = 1.f / area;
+    const uint32_t wide = to[0] - from[0], high = to[1] - from[1];
+    if (wide > 1 || high > 1 || (d->ask && d->ask->lets)) { fill_more(d, q, from, to, by); return; }
+    // Most of a fine model seen small are one or two pixels wide and high: those here, the same sums in as few steps as there are.
+    const float px = (float)(int32_t)from[0] + 0.5f, py = (float)(int32_t)from[1] + 0.5f;
+    float *z = d->depth + from[1] * d->w + from[0];
+    uint32_t *of = d->tri + from[1] * d->w + from[0];
+    if (!(wide | high)) {
+        const float u = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * by, v = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * by, r = 1.f - u - v, near = u * a.near + v * b.near + r * c.near;
+        if (u < 0.f || v < 0.f || r < 0.f || !(near > *z)) return;
+        *z = near;
+        *of = q->t;
+        return;
+    }
+    const R4 x = {px, px + (float)(int32_t)wide, px, px + (float)(int32_t)wide}, y = {py, py, py + (float)(int32_t)high, py + (float)(int32_t)high}, cx = c.x - x, cy = c.y - y;
+    const R4 u = ((b.x - x) * cy - (b.y - y) * cx) * by, v = (cx * (a.y - y) - cy * (a.x - x)) * by, r = 1.f - u - v, near = u * a.near + v * b.near + r * c.near;
+    // A box one pixel wide or high has the same pixel twice, and draws it twice.
+    const size_t at[4] = {0, wide, high * d->w, high * d->w + wide};
+    const R4 was = {z[at[0]], z[at[1]], z[at[2]], z[at[3]]};
+    const I4 is = ~((I4)(u < 0.f) | (I4)(v < 0.f) | (I4)(r < 0.f)) & (I4)(near > was);
+    for (int k = 0; k < 4; k++) if (is[k]) { z[at[k]] = near[k]; of[at[k]] = q->t; }
+}
+/// One that the camera stands in, cut where it stands: one or two of them.
+static size_t cut(const Draw *d, size_t t, Tile3 out[2]) {
+    V3 c[3], poly[4];
+    size_t n = 0, many = 0;
+    for (size_t k = 0; k < 3; k++) c[k] = seen_by(&d->cam->eye, AT(d->s->at, AT(d->s->corners, t * 3 + k)));
     for (int k = 0; k < 3; k++) {
         V3 a = c[k], b = c[(k + 1) % 3];
         if (a.c[2] > NEAR) { SPOT(poly, n) = a; n++; }
@@ -107,36 +251,30 @@ static void cut(Mem *m, Draw *d, size_t bands, size_t t) {
             n++;
         }
     }
-    for (size_t i = 1; i + 1 < n; i++) {
-        PUSH(m, d->made, (Tile3){{put(d, poly[0]), put(d, SPOT(poly, i)), put(d, SPOT(poly, i + 1))}, (uint32_t)t, 1});
-        bin(m, d, bands, d->made.n - 1);
+    for (size_t i = 1; i + 1 < n && many < 2; i++) out[many++] = (Tile3){{put(d, poly[0]), put(d, SPOT(poly, i)), put(d, SPOT(poly, i + 1))}, (uint32_t)t};
+    return many;
+}
+static void draw_tris(void *of, size_t from, size_t to) {
+    const Draw *d = of;
+    uint32_t some[FLOCK];
+    for (size_t t = from; t < to; t++) { d->made.p[t].t = SEE_NONE; d->made.p[t].p[0].near = 0.f; }
+    for (size_t t = from; t < to; t += FLOCK) for (size_t i = 0, n = some_of(d, t, to - t < FLOCK ? to - t : FLOCK, some); i < n; i++) {
+        Tile3 *o = &d->made.p[some[i]];
+        // One that is to be cut is told by a place that is no number.
+        const int is = tile_of(d, some[i], o);
+        if (is != 1) { o->t = SEE_NONE; o->p[0].near = is ? NAN : 0.f; }
     }
+}
+static void bin(Mem *m, Draw *d, size_t i) {
+    uint32_t from[2], to[2];
+    if (!boxed(d, &AT(d->made, i), 0, d->h, from, to)) return;
+    for (size_t k = from[1] / BAND, end = to[1] / BAND; k <= end; k++) PUSH(m, d->bins[k], (uint32_t)i);
 }
 static void draw_bands(void *of, size_t from, size_t to) {
     const Draw *d = of;
-    size_t w = d->w;
     for (size_t band = from; band < to; band++) {
-        size_t top = band * BAND, rows = d->h - top < BAND ? d->h - top : BAND;
-        for (size_t j = 0; j < d->bins[band].n; j++) {
-            const Tile3 *q = &AT(d->made, d->bins[band].p[j]);
-            At a = q->p[0], b = q->p[1], c = q->p[2];
-            float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            if (area == 0.f || !isfinite(area)) continue;
-            float x0 = leastf(leastf(a.x, b.x), c.x), x1 = mostf(mostf(a.x, b.x), c.x), y0 = leastf(leastf(a.y, b.y), c.y), y1 = mostf(mostf(a.y, b.y), c.y);
-            float tx = leastf(floorf(x1 - 0.5f), (float)w - 1.f), ty = leastf(floorf(y1 - 0.5f), (float)(top + rows) - 1.f), by = 1.f / area;
-            if (tx < 0.f || ty < 0.f) continue;
-            size_t fx = place((double)mostf(ceilf(x0 - 0.5f), 0.f)), fy = place((double)mostf(ceilf(y0 - 0.5f), (float)top)), ex = place((double)tx), ey = place((double)ty);
-            for (size_t y = fy; y <= ey; y++) for (size_t x = fx; x <= ex; x++) {
-                float py = (float)y + 0.5f, px = (float)x + 0.5f;
-                float u = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * by, v = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * by, r = 1.f - u - v;
-                if (u < 0.f || v < 0.f || r < 0.f) continue;
-                float near = u * a.near + v * b.near + r * c.near;
-                size_t at = y * w + x;
-                if (!(near > d->depth[at]) || (d->ask && d->ask->lets && !d->ask->lets(d->ask->of, q->t, v3(u, v, r), x, y))) continue;
-                d->depth[at] = near;
-                d->tri[at] = q->t;
-            }
-        }
+        const size_t top = band * BAND, end = d->h - top < BAND ? d->h : top + BAND;
+        for (size_t j = 0; j < d->bins[band].n; j++) fill_in(d, &AT(d->made, d->bins[band].p[j]), top, end);
     }
 }
 SeeSeen see_seen(Mem *m, const Mesh *s, const SeeCam *cam, const size_t size[2], const SeeAsk *ask, unsigned threads) {
@@ -144,21 +282,39 @@ SeeSeen see_seen(Mem *m, const Mesh *s, const SeeCam *cam, const size_t size[2],
     mem_open(&own);
     size_t w = size[0], h = size[1], n = s->corners.n / 3, bands = (h + BAND - 1) / BAND;
     SeeSeen out = {.w = w, .h = h};
-    struct { Ids *p; size_t n, cap; } bins = {0};
+    Floats at = {0};
+    Ids later = {0};
+    Tile3 two[2];
     SIZED(m, out.tri, w * h);
     SIZED(m, out.z, w * h);
     FILL(out.tri, SEE_NONE);
     FILL(out.z, -FLT_MAX);
-    SIZED(&own, bins, bands);
-    FILL(bins, (Ids){0});
-    Draw d = {.s = s, .cam = cam, .ask = ask, .w = w, .h = h, .bins = bins.p, .tri = out.tri.p, .depth = out.z.p};
-    SIZED(&own, d.at, s->at.n);
+    const size_t many = s->at.n;
+    SIZED(&own, at, many * 5);
+    uint32_t last = 0;
+    for (size_t i = 0; i < s->corners.n; i++) last = s->corners.p[i] > last ? s->corners.p[i] : last;
+    if (s->corners.n) (void)AT(s->at, last);
+    Draw d = {.s = s, .cam = cam, .ask = ask, .w = w, .h = h, .at = {many, at.p, SPAN(at, many, many), SPAN(at, many * 2, many), SPAN(at, many * 3, many), SPAN(at, many * 4, many)}, .tri = out.tri.p, .depth = out.z.p};
     share(s->at.n, 4096, threads, draw_points, &d);
-    SIZED(&own, d.made, n);
-    share(n, 1024, threads, draw_tris, &d);
-    for (size_t t = 0; t < n; t++) if (d.made.p[t].is == 1) bin(&own, &d, bands, t); else if (d.made.p[t].is) cut(&own, &d, bands, t);
-    if (w) share(bands, 1, threads, draw_bands, &d);
-    for (size_t i = 0; i < out.z.n; i++) { float z = out.z.p[i]; out.z.p[i] = z == -FLT_MAX ? INFINITY : cam->eye.flat ? -z : 1.f / z; }
+    // Those that are cut come after all others, as many threads as there are.
+    if (threads < 2 && w && h) {
+        uint32_t some[FLOCK];
+        for (size_t t = 0; t < n; t += FLOCK) for (size_t i = 0, k = some_of(&d, t, n - t < FLOCK ? n - t : FLOCK, some); i < k; i++) { const int is = tile_of(&d, some[i], two); if (is == 1) fill_in(&d, two, 0, h); else if (is) PUSH(&own, later, some[i]); }
+        for (size_t i = 0; i < later.n; i++) for (size_t k = 0, pieces = cut(&d, later.p[i], two); k < pieces; k++) fill_in(&d, &two[k], 0, h);
+    } else if (w && h) {
+        struct { Ids *p; size_t n, cap; } bins = {0};
+        SIZED(&own, bins, bands);
+        FILL(bins, (Ids){0});
+        d.bins = bins.p;
+        SIZED(&own, d.made, n);
+        share(n, 1024, threads, draw_tris, &d);
+        for (size_t t = 0; t < n; t++) { const Tile3 *q = &d.made.p[t]; if (q->t != SEE_NONE) bin(&own, &d, t); else if (isnan(q->p[0].near)) PUSH(&own, later, (uint32_t)t); }
+        for (size_t i = 0; i < later.n; i++) for (size_t k = 0, pieces = cut(&d, later.p[i], two); k < pieces; k++) { PUSH(&own, d.made, two[k]); bin(&own, &d, d.made.n - 1); }
+        share(bands, 1, threads, draw_bands, &d);
+    }
+    float *z = out.z.p;
+    if (cam->eye.flat) for (size_t i = 0; i < out.z.n; i++) z[i] = z[i] == -FLT_MAX ? INFINITY : -z[i];
+    else for (size_t i = 0; i < out.z.n; i++) { const float far = 1.f / z[i]; z[i] = z[i] == -FLT_MAX ? INFINITY : far; }
     mem_close(&own);
     return out;
 }
@@ -191,6 +347,7 @@ typedef struct {
     size_t w, h, bw, bh, fine;
     float (*lit)[4];
     Rgba *out;
+    const uint8_t *only;
 } Shot;
 static const Material *mat_of(const Shot *s, size_t t) {
     size_t i = s->slot && t < s->slot->n ? s->slot->p[t] : 0;
@@ -308,7 +465,7 @@ static void light_pixel(const Shot *s, size_t i, float out[4]) {
         out[j] = f->color.c[j] * (1.f - f->metal) * dif + fr * (env * (1.f - 0.6f * rough * (1.f - f->metal)) + glint) + r.emit.c[j] + f->coat * (0.04f + 0.96f * fr5) * env * 0.6f;
     }
 }
-static void light_some(void *of, size_t from, size_t to) { const Shot *s = of; for (size_t i = from; i < to; i++) light_pixel(s, i, s->lit[i]); }
+static void light_some(void *of, size_t from, size_t to) { const Shot *s = of; for (size_t i = from; i < to; i++) if (!s->only || s->only[i]) light_pixel(s, i, s->lit[i]); else for (int k = 0; k < 4; k++) s->lit[i][k] = 0.f; }
 static void shown_some(void *of, size_t from, size_t to) {
     const Shot *s = of;
     float k = 1.f / (float)(s->fine * s->fine);
@@ -333,12 +490,12 @@ static V3 from_side(const Eye *e, float turn, float tilt) {
     float st = sinf(to_radians(turn)), ct = cosf(to_radians(turn)), sp = sinf(to_radians(tilt)), cp = cosf(to_radians(tilt));
     return unit(add(add(mul(e->right, st * cp), mul(e->back, ct * cp)), mul(e->up, sp)));
 }
-SeePhoto see_photo(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, unsigned threads) {
+static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, const Flags *only, unsigned threads, SeeSeen *seen) {
     Mem own;
     mem_open(&own);
     fine = fine < 1 ? 1 : fine > 4 ? 4 : fine;
     SeePhoto out = {.w = size[0], .h = size[1]};
-    Shot t = {.b = b, .s = s, .cam = cam, .w = size[0], .h = size[1], .bw = size[0] * fine, .bh = size[1] * fine, .fine = fine, .power = light.key, .clean = light.clean};
+    Shot t = {.b = b, .s = s, .cam = cam, .w = size[0], .h = size[1], .bw = size[0] * fine, .bh = size[1] * fine, .fine = fine, .power = light.key, .clean = light.clean, .only = only ? SPAN(*only, 0, size[0] * fine * size[1] * fine) : NULL};
     const Data *l;
     if ((l = layer(s, "mat", OF_U32))) t.slot = &l->u32;
     if ((l = layer(s, "uv", OF_V2))) t.uv = &l->v2;
@@ -372,9 +529,19 @@ SeePhoto see_photo(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, co
     t.out = out.px.p;
     share(lit.n, 2048, threads, light_some, &t);
     share(out.px.n, 1024, threads, shown_some, &t);
+    if (seen && asks) *seen = see_seen(m, s, cam, (size_t[2]){t.bw, t.bh}, NULL, threads);
+    else if (seen) {
+        *seen = (SeeSeen){.w = g.w, .h = g.h};
+        SIZED(m, seen->tri, g.tri.n);
+        SIZED(m, seen->z, g.z.n);
+        copy(seen->tri.p, g.tri.p, g.tri.n * sizeof *g.tri.p);
+        copy(seen->z.p, g.z.p, g.z.n * sizeof *g.z.p);
+    }
     mem_close(&own);
     return out;
 }
+SeePhoto see_photo(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, unsigned threads) { return shot_of(m, b, s, cam, size, fine, light, NULL, threads, NULL); }
+SeePhoto see_lit(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], SeeLight light, const Flags *only, unsigned threads, SeeSeen *seen) { return shot_of(m, b, s, cam, size, 1, light, only, threads, seen); }
 typedef struct { const Mesh *s; const SeeCam *cam; const SeeSeen *g; const V3s *normal; V3 *out; } Facing;
 static void facing_some(void *of, size_t from, size_t to) {
     const Facing *f = of;

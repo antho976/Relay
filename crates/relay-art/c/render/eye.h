@@ -41,6 +41,13 @@ Eye eye_part(const Eye *e, const float part[4]);
 void eye_pixels(const Eye *e, uint32_t across, float out[2]);
 float eye_pixel(const Eye *e, V3 p, uint32_t across);
 void eye_see(const Eye *e, V3 p, float out[2]);
+/// The same, for where very many are asked for.
+static inline void eye_saw(const Eye *e, V3 p, float out[2]) {
+    const V3 q = sub(p, e->at);
+    const float z = e->flat ? 1.f : mostf(-dot(q, e->back), 1e-9f);
+    out[0] = ((dot(q, e->right) / z - e->off[0]) / e->half[0] + 1.f) / 2.f;
+    out[1] = (1.f - (dot(q, e->up) / z - e->off[1]) / e->half[1]) / 2.f;
+}
 static inline void eye_slope(const Eye *e, float x, float y, float out[2]) {
     out[0] = (x * 2.f - 1.f) * e->half[0] + e->off[0]; out[1] = (1.f - y * 2.f) * e->half[1] + e->off[1];
 }
