@@ -307,6 +307,7 @@ void plane_biplane(Craft *whole_) {
     }
     craft_point(b, "smoke", c, d3(0.44, -1.25, -0.47), d3(0., 0., 180.));
     stands(whole_, b, axle, 0.33, skid, 0.115);
+    fly_sewn(whole_);
 }
 
 // ---- the transport: high wing, two engines that turn broad propellers, a hold one drives into from behind

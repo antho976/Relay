@@ -175,6 +175,7 @@ void lighter_airship(Craft *whole_) {
     fly_lamp(b, c, d3(0., 0., 4.46), d3(0., 0., 1.), 0.09, RED);
     craft_point(b, "mooring", c, d3(0., -19.55, 0.), d3(0., 0., 0.));
     fly_down(whole_, b, stand_at(d3(0., 0., 5.62 + 1.97)));
+    fly_sewn(whole_);
 }
 
 // ---- the balloon
@@ -345,4 +346,5 @@ void lighter_balloon(Craft *b) {
     keel_coil(craft_on(b, c, ROPE), d3(-0.22, 0.30, z0 + 0.02), 0.15, 0.014, 6, 1.);
     craft_point(b, "pilot", c, d3(0., 0., z0 + 0.02), d3(0., 0., 0.));
     FOR(double, x, -0.21, 0.21) craft_point(b, x < 0. ? "burner_r" : "burner_l", c, d3(x, 0., zf + 0.38), d3(0., 0., 0.));
+    fly_sewn(b);
 }

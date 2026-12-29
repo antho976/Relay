@@ -536,7 +536,8 @@ LIST(Hem, Hems);
 static int by_at(const D3 *x, const D3 *y) { for (int k = 0; k < 3; k++) if (x->c[k] != y->c[k]) return x->c[k] < y->c[k] ? -1 : 1; return 0; }
 static int by_hem(const void *x, const void *y) { const Hem *p = x, *q = y; int o = by_at(&p->a, &q->a); return o ? o : by_at(&p->b, &q->b); }
 /// Where an opening comes within a hair of a panel's edge a sliver may lie turned over against its neighbour: the smaller of the two goes.
-void fly_sewn(Craft *b) {
+size_t fly_sewn(Craft *b) {
+    size_t sum = 0;
     b->whole = 1u << GLASS;   // two thin sheets, which thinned come through each other
     for (int again = 0; again < 4; again++) {
         Mem own;
@@ -565,11 +566,13 @@ void fly_sewn(Craft *b) {
             gone++;
         }
         mem_close(&own);
-        if (!gone) return;
+        if (!gone) break;
+        sum += gone;
         EACH(PartAt, p, b->parts) {
             size_t to = 0;
             for (size_t i = 0; i < p->s.t.n; i++) if (AT(p->s.t, i).v[0] != AT(p->s.t, i).v[1]) { AT(p->s.t, to) = AT(p->s.t, i); AT(p->s.soft, to) = AT(p->s.soft, i); to++; }
             p->s.t.n = p->s.soft.n = to;
         }
     }
+    return sum;
 }
