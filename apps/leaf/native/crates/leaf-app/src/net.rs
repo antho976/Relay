@@ -1425,7 +1425,7 @@ mod tests {
         let detail = br#"{"series":{"id":7,"title":"T","author":null,"source":"S","status":"ongoing","chapters":2,"read_upto":null,"unread":2,"latest":2,"gaps":[],"updated_at":0,"note":null,"paid":{"from":9,"to":23,"url":"https://w"}},"description":null,"chapters":[{"id":70,"number":1,"name":"","group":null,"pages":3,"read":false,"last_page":0,"downloaded":true,"uploaded_at":0,"thumb":true},{"id":71,"number":2,"name":"","group":null,"pages":3,"read":false,"last_page":0,"downloaded":false,"uploaded_at":0}]}"#;
         assert!(serde_json::from_slice::<SeriesDetail>(detail).is_ok(), "the struct ignores what it lacks");
         let e = detail_extras(detail);
-        assert_eq!(e.paid, Some(PaidAhead { from: 9.0, to: 23.0, url: "https://w".into() }));
+        assert_eq!(e.paid, Some(PaidAhead { from: 9.0, to: 23.0, url: "https://w".into(), ..Default::default() }));
         assert_eq!(e.thumbs, vec![(70, true), (71, false)], "no thumb field: none");
         let lib = br#"[{"id":7,"paid":null},{"id":8,"paid":{"from":1,"to":2,"url":"u"}}]"#;
         let l = library_extras(lib);

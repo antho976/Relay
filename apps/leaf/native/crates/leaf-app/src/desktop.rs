@@ -14,7 +14,8 @@
 //!   answers with N works made from the library instead of asking the server's sources; `--meant
 //!   TITLE` offers "Did you mean TITLE?"), `series` (`--id`, default 1; `--preview 1` shows it as a
 //!   title not added yet; `--tab also`; `--sheet shelf|wrong|menu|info|range|rec`; `--select N` selects N
-//!   chapters from where you are; `--paid FROM-TO` shows paid episodes ahead on the shot's copy,
+//!   chapters from where you are; `--paid FROM-TO` shows paid episodes ahead on the shot's copy
+//!   (free, the last one called NAME, with `--webtoon-name NAME`),
 //!   `--webtoon-asked 1` with it the question back from Webtoon),
 //!   `--fake-novel N` gives the series a made-up novel of N chapters and `--tab novel` shows it;
 //!   `search --novels 1 --fake-novels 1` the Novels option with made-up results; `novel` the
@@ -533,7 +534,7 @@ fn fake_search(app: &mut App, n: usize, gfx: &Gfx, clock: &mut u64) {
         .iter()
         .take(n)
         .enumerate()
-        .map(|(i, s)| leaf_proto::Candidate { title: s.title.clone(), cover_of: None, hits: (0..(i % 3 + 1)).map(|k| leaf_proto::Hit { manga_id: s.id * 10 + k as i64, source: format!("S{k}") }).collect(), followed: (i == 0).then_some(s.id), paid: (i == 1).then(|| leaf_proto::PaidAhead { from: 9.0, to: 23.0, url: String::new() }) })
+        .map(|(i, s)| leaf_proto::Candidate { title: s.title.clone(), cover_of: None, hits: (0..(i % 3 + 1)).map(|k| leaf_proto::Hit { manga_id: s.id * 10 + k as i64, source: format!("S{k}") }).collect(), followed: (i == 0).then_some(s.id), paid: (i == 1).then(|| leaf_proto::PaidAhead { from: 9.0, to: 23.0, ..Default::default() }) })
         .collect();
     app.st.search.asked = Some(q.clone());
     app.st.search.all = false;
@@ -995,7 +996,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
         settle(&mut app, &gfx, &mut clock, 30.0);
     }
     if let Some((from, to)) = arg(args, "--paid").and_then(|v| v.split_once('-').and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)))) {
-        app.paid.insert(id, leaf_proto::PaidAhead { from, to, url: "https://www.webtoons.com/".into() });
+        app.paid.insert(id, leaf_proto::PaidAhead { from, to, url: "https://www.webtoons.com/".into(), free_to: arg(args, "--webtoon-name").map(|_| to), name: arg(args, "--webtoon-name") });
         // `--webtoon-asked 1`: back from Webtoon a minute ago, the page asks whether they were read.
         if arg(args, "--webtoon-asked").is_some() {
             app.webtoon_opened = Some((id, to, crate::shelf::now_ms() - 60_000));

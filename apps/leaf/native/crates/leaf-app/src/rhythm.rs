@@ -1,7 +1,8 @@
 //! When a series' chapters come out (the owner, 2026-11-25), read from the dates of its newest
 //! chapters (`uploads`, sent beside the series: no request of its own): its usual day ("New
 //! chapter usually Wednesday"), whether one is due today, and a break, six weeks or more without
-//! a chapter ([`leaf_proto::BREAK_MS`]), which moves it down in Updates.
+//! a chapter ([`leaf_proto::BREAK_MS`]), which moves it down in Updates. A series well past its
+//! usual gap ([`late`]) or on hiatus says how long it has been instead of promising the next.
 //!
 //! A source that dates every chapter the day it was copied (many chapters on one day) gives no
 //! rhythm: `uploads` keeps one a day, and fewer than [`MIN_UPLOADS`] say nothing.
@@ -56,12 +57,29 @@ pub fn on_break(uploads: &[i64], status: &str, now_ms: i64) -> bool {
     status != "completed" && uploads.first().is_some_and(|last| now_ms - last >= leaf_proto::BREAK_MS)
 }
 
+/// More than one chapter was missed: over twice the usual gap since the last, and at least a week
+/// past it. The usual day is no longer a promise (the owner, 2026-12-29: "every 7 days" was still
+/// said 25 days after the last).
+pub fn late(u: &Usual, now_ms: i64, offset_s: i64) -> bool {
+    let every = u.every as i64;
+    local_day(now_ms, offset_s) - local_day(u.last_at, offset_s) > (2 * every).max(every + 7)
+}
+
+/// "9 days", "3 weeks": how long since `last_at`.
+fn since(last_at: i64, now_ms: i64) -> String {
+    match ((now_ms - last_at) / DAY).max(0) {
+        1 => "1 day".into(),
+        d @ ..14 => format!("{d} days"),
+        d => format!("{} weeks", d / 7),
+    }
+}
+
 /// A chapter is due today: a weekly series on its day, or one whose usual gap ends today, and
-/// none came today yet. Never while on a break.
+/// none came today yet. Never while on a break or [`late`].
 pub fn due_today(u: &Usual, now_ms: i64, offset_s: i64) -> bool {
     let today = local_day(now_ms, offset_s);
     let last = local_day(u.last_at, offset_s);
-    if last >= today || now_ms - u.last_at >= leaf_proto::BREAK_MS {
+    if last >= today || now_ms - u.last_at >= leaf_proto::BREAK_MS || late(u, now_ms, offset_s) {
         return false;
     }
     match u.weekday {
@@ -71,16 +89,23 @@ pub fn due_today(u: &Usual, now_ms: i64, offset_s: i64) -> bool {
 }
 
 /// The words under a series' title: "New chapter usually Wednesday", "About every 2 weeks",
-/// "On a break · last chapter 9 weeks ago".
+/// "On hiatus · last chapter 3 weeks ago", "No new chapter in 3 weeks", "On a break · last chapter
+/// 9 weeks ago".
 pub fn words(uploads: &[i64], status: &str, now_ms: i64, offset_s: i64) -> Option<String> {
     if status == "completed" {
         return None;
+    }
+    if status == "hiatus" {
+        return uploads.first().map(|last| format!("On hiatus · last chapter {} ago", since(*last, now_ms)));
     }
     if on_break(uploads, status, now_ms) {
         let weeks = (now_ms - uploads[0]) / (7 * DAY);
         return Some(format!("On a break · last chapter {weeks} weeks ago"));
     }
     let u = usual(uploads, offset_s)?;
+    if late(&u, now_ms, offset_s) {
+        return Some(format!("No new chapter in {}", since(u.last_at, now_ms)));
+    }
     if due_today(&u, now_ms, offset_s) {
         return Some("New chapter due today".into());
     }
@@ -132,6 +157,19 @@ mod tests {
         assert_eq!(words(&ups, "ongoing", at(101), 0).as_deref(), Some("New chapter about every 7 days"));
         let ups = vec![at(100), at(86), at(72), at(58)];
         assert_eq!(words(&ups, "ongoing", at(101), 0).as_deref(), Some("New chapter about every 2 weeks"));
+    }
+
+    #[test]
+    fn a_late_series_or_one_on_hiatus_says_how_long_it_has_been() {
+        let ups = vec![at(100), at(93), at(85), at(78), at(72)];
+        assert_eq!(words(&ups, "ongoing", at(114), 0).as_deref(), Some("New chapter about every 7 days"), "one missed");
+        assert_eq!(words(&ups, "ongoing", at(115), 0).as_deref(), Some("No new chapter in 2 weeks"));
+        assert_eq!(words(&ups, "ongoing", at(125), 0).as_deref(), Some("No new chapter in 3 weeks"));
+        assert_eq!(words(&ups, "hiatus", at(125), 0).as_deref(), Some("On hiatus · last chapter 3 weeks ago"));
+        assert_eq!(words(&ups, "hiatus", at(105), 0).as_deref(), Some("On hiatus · last chapter 5 days ago"));
+        // A weekly series three weeks gone isn't due on its day.
+        let ups: Vec<i64> = (0..8).map(|k| at(200 - 7 * k)).collect();
+        assert!(!due_today(&usual(&ups, 0).unwrap(), at(221), 0));
     }
 
     #[test]

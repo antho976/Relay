@@ -10,7 +10,8 @@
 //!   holds of it ("Saved", "Saving · 12 of 40 pages", "Waiting", "Didn't save · Retry"), and Read
 //!   or Continue; read rows dimmed. Never what the server keeps: that is its own business. Smaller than drawn (the owner, 2026-11-23): 72 × 54, so more fit. A run of
 //!   chapters no source has gets a row of its own. Newer episodes Webtoon sells ahead get a row at
-//!   the newest end, "Chapters 9–23 are on Webtoon (paid)", whose Open hands the link to the
+//!   the newest end, "Chapters 9–23" over "On Webtoon · paid" (or the episode's own name: "Hiatus
+//!   Notice" over "On Webtoon · free", [`logic::webtoon_words`]), whose Open hands the link to the
 //!   Webtoon app (or the browser). No paid episode is ever fetched. A series only Webtoon has gets
 //!   a row under it, "Tell me when another source has it": one notice when one does.
 //! - **Readers also like**: AniList's recommendations from this series' readers that your sources
@@ -630,17 +631,23 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 let paid_row = |cx: &mut kit::Ctx, y: f32, p: &leaf_proto::PaidAhead| -> Option<String> {
                     let (px, py) = (x0, y + (PAID_H - PIC.1) / 2.0);
                     cx.c.rect(px, py, PIC.0, PIC.1, 6.0, t::S2);
-                    cx.c.icon("coins", px + PIC.0 / 2.0, py + PIC.1 / 2.0, 20.0, t::WARN);
-                    let range = if p.from == p.to { format!("Chapter {}", logic::num(p.from)) } else { format!("Chapters {}–{}", logic::num(p.from), logic::num(p.to)) };
+                    let sold = p.free_to.is_none_or(|f| f < p.to);
+                    cx.c.icon(if sold { "coins" } else { "globe" }, px + PIC.0 / 2.0, py + PIC.1 / 2.0, 20.0, if sold { t::WARN } else { t::INK3 });
+                    let (title, under) = logic::webtoon_words(p);
                     let (kw, tapped) = kit::pill(cx, WIDTH - PAD, y + (PAID_H - 32.0) / 2.0, "Open", false);
                     let tx = px + PIC.0 + 14.0;
                     let tw = WIDTH - PAD - kw - 12.0 - tx;
                     let title_t = Text::new(14.5, t::INK).semi().line(1.3);
-                    let lines = cx.c.wrap(&format!("{range} are on Webtoon (paid)"), tw, title_t, 2);
-                    let mut ty0 = y + (PAID_H - lines.len() as f32 * title_t.lh()) / 2.0;
+                    let under_t = Text::new(12.5, t::INK3);
+                    let lines = cx.c.wrap(&title, tw, title_t, if under.len() > 1 { 1 } else { 2 });
+                    let mut ty0 = y + (PAID_H - lines.len() as f32 * title_t.lh() - under.len() as f32 * under_t.lh()) / 2.0;
                     for l in &lines {
                         cx.c.text(l, tx, ty0, title_t);
                         ty0 += title_t.lh();
+                    }
+                    for l in &under {
+                        cx.c.text_fit(l, tx, ty0, tw, under_t);
+                        ty0 += under_t.lh();
                     }
                     (tapped || cx.tap(0.0, y, WIDTH, PAID_H)).then(|| p.url.clone())
                 };

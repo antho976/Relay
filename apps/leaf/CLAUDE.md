@@ -323,7 +323,13 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   Settings ends with "Check for updates" under the build (`update::check_now`): it asks at once,
   offers a build put off with Later again, and says "You have the newest Leaf" or why the server
   didn't answer; asks the app makes by itself stay silent. Later still hides a build for a day.
-- Webtoon (2026-11-23): a series' paid row ("Chapters 9–23 are on Webtoon (paid)") is cut at send
+- Hiatus (the owner, 2026-12-29): sources keep saying "ongoing" through one, so the server calls a
+  series on hiatus when Webtoon's newest entry is a notice of it (`leaf_proto::hiatus_notice`),
+  or when neither Webtoon's total nor any source has grown in three weeks (`webtoon::stalled`;
+  `Ctx::on_hiatus`). Names of paid episodes are nowhere public: only their count is. The row for what only Webtoon has goes by the episode's own name and never
+  calls a free one paid (`logic::webtoon_words`). A usual day is promised only while chapters keep
+  to it: past twice the gap the page says "No new chapter in 3 weeks" (`rhythm::late`).
+- Webtoon (2026-11-23): a series' paid row ("Chapters 9–23" over "On Webtoon · paid") is cut at send
   time to what the series has (`webtoon::still_paid`), so a chapter another source brings drops out
   of it at once; each Webtoon list page is read at most once a day (`wt:{url}`). A search result
   only Webtoon has, whose newer chapters are sold, says "Webtoon only, chapters 8–23 paid" under its

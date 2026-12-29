@@ -499,6 +499,10 @@ impl Ctx {
     /// them once for every series).
     fn detail_with(&self, w: &Work, m: &Manga, extras: &[Manga], moved: &HashMap<i64, String>) -> SeriesDetail {
         let mut d = detail_of(w, m, extras, &self.prefs());
+        // Sources go on calling a series ongoing through its hiatus; Webtoon's list tells.
+        if matches!(d.series.status.as_str(), "ongoing" | "unknown") && self.on_hiatus(w.id, d.series.latest, &uploads(&d.chapters), now_ms()) {
+            d.series.status = "hiatus".into();
+        }
         // A chapter moved to another copy is downloaded when that copy is.
         if !moved.is_empty() {
             for c in &mut d.chapters {
@@ -814,10 +818,12 @@ impl Ctx {
                     // Only on Webtoon: its paid episodes ahead, and the watch for another source.
                     if manga_ids.len() == 1 && manga.source_name.eq_ignore_ascii_case(WEBTOONS) {
                         let numbers: Vec<f64> = manga.chapters.iter().map(|c| c.number).collect();
-                        let paid = self.webtoon_url(m).and_then(|url| {
-                            let l = self.listing(&url, lane, now).ok().flatten()?;
-                            crate::webtoon::paid_ahead(&l, plausible_latest(&numbers), &url)
-                        });
+                        let url = self.webtoon_url(m);
+                        let l = url.as_ref().and_then(|url| self.listing(url, lane, now).ok().flatten());
+                        let paid = url.zip(l.as_ref()).and_then(|(url, l)| crate::webtoon::paid_ahead(l, plausible_latest(&numbers), &url));
+                        if l.is_some_and(|l| l.hiatus()) && matches!(manga.status.as_str(), "ongoing" | "unknown") {
+                            v["series"]["status"] = "hiatus".into();
+                        }
                         v["series"]["paid"] = serde_json::to_value(paid).unwrap_or(Value::Null);
                         v["series"]["watch"] = Value::Bool(false);
                     }

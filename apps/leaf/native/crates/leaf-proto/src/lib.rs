@@ -463,14 +463,29 @@ pub struct AnilistToken {
 // - every `SourceHealth` (`/v1/health`): `"paused_until": ms` (0 when not paused) and
 //   `"requests_today": {"fore": n, "back": n}`.
 
-/// Newer episodes the Webtoons.com app sells ahead of the free ones (`Series.paid`): "Chapters
-/// 9–23 are on Webtoon (paid)", with a link that opens the Webtoon app or site. Leaf never fetches
-/// a paid episode.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// Newer episodes on Webtoons.com than any of your sources has (`Series.paid`), with a link that
+/// opens the Webtoon app or site: the ones its app sells ahead, and free ones (a hiatus notice is
+/// one) up to `free_to`. Leaf never fetches a paid episode.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PaidAhead {
     pub from: f64,
     pub to: f64,
     pub url: String,
+    /// The newest of them that is free to read there; None when all are sold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_to: Option<f64>,
+    /// What Webtoon calls `free_to`: "Ep. 59 - The Gate", "Hiatus Notice".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Whether an episode's name says the series is pausing: "Hiatus Notice", "Season 2 Break". Not
+/// one that says it is back.
+pub fn hiatus_notice(name: &str) -> bool {
+    let n = name.to_lowercase();
+    let pausing = ["hiatus", "season break", "on break"].iter().any(|w| n.contains(w)) || (n.contains("season") && n.ends_with(" break"));
+    let back = ["return", "back from", "end of hiatus", "hiatus over", "hiatus is over"].iter().any(|w| n.contains(w));
+    pausing && !back
 }
 
 /// A series recommended from AniList, carried by at least one of your sources (`hits`, to add

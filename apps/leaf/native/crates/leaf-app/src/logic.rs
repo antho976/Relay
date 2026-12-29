@@ -86,6 +86,25 @@ pub fn num(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e9 { format!("{}", n as i64) } else { format!("{n}") }
 }
 
+/// The row for the episodes on Webtoon that no source has: its title and the lines under it. One
+/// goes by Webtoon's own name for it, so a hiatus notice reads as one; several by their numbers,
+/// with the name of the newest free one.
+pub fn webtoon_words(p: &leaf_proto::PaidAhead) -> (String, Vec<String>) {
+    let one = p.from == p.to;
+    let range = if one { format!("Chapter {}", num(p.from)) } else { format!("Chapters {}–{}", num(p.from), num(p.to)) };
+    let cost = match p.free_to {
+        None => "paid".to_string(),
+        Some(f) if f >= p.to => "free".to_string(),
+        Some(f) => format!("paid from {}", num(f.floor() + 1.0)),
+    };
+    let place = format!("On Webtoon · {cost}");
+    match (&p.name, p.free_to) {
+        (Some(n), _) if one => (n.clone(), vec![place]),
+        (Some(n), Some(f)) => (range, vec![format!("{}: {n}", num(f)), place]),
+        _ => (range, vec![place]),
+    }
+}
+
 /// The line under a cover in the library.
 pub fn library_line(s: &Series) -> String {
     library_lines(s).swap_remove(0)
@@ -2222,6 +2241,18 @@ mod fold_tests {
     fn u(series: i64, number: f64, read: bool) -> leaf_proto::Update {
         leaf_proto::Update { series, title: format!("S{series}"), chapter: (series * 1000) + number as i64, number, name: String::new(), at: 0, read, bell: true }
     }
+    #[test]
+    fn an_episode_on_webtoon_goes_by_its_name_and_says_whether_it_is_paid() {
+        let p = |from: f64, to: f64, free_to: Option<f64>, name: Option<&str>| {
+            let (t, u) = webtoon_words(&leaf_proto::PaidAhead { from, to, url: String::new(), free_to, name: name.map(Into::into) });
+            format!("{t} | {}", u.join(" | "))
+        };
+        assert_eq!(p(60.0, 60.0, Some(60.0), Some("Hiatus Notice")), "Hiatus Notice | On Webtoon · free");
+        assert_eq!(p(60.0, 60.0, None, None), "Chapter 60 | On Webtoon · paid");
+        assert_eq!(p(9.0, 23.0, None, None), "Chapters 9–23 | On Webtoon · paid");
+        assert_eq!(p(60.0, 63.0, Some(61.0), Some("Ep. 61")), "Chapters 60–63 | 61: Ep. 61 | On Webtoon · paid from 62");
+    }
+
     #[test]
     fn two_or_more_of_a_series_fold_into_one_row() {
         let mut list: Vec<_> = (1..=86).rev().map(|n| u(1, n as f64, false)).collect();

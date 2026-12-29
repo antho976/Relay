@@ -17,15 +17,23 @@ use crate::budget::Lane;
 const DAY: i64 = 86_400_000;
 
 /// What a series' list page says.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Listing {
     /// The newest free episode ("#8" on the first entry of the list).
     pub free: f64,
     /// Episodes the app has ahead of it ("Read 15 new episodes").
     pub ahead: u32,
+    /// What the newest free episode is called ("Ep. 8 - In Search of Talent", "Hiatus Notice").
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 impl Listing {
+    /// The newest episode is a notice that the series is on hiatus, with none sold after it.
+    pub fn hiatus(&self) -> bool {
+        self.ahead == 0 && self.name.as_deref().is_some_and(leaf_proto::hiatus_notice)
+    }
+
     /// The newest episode there is, free or paid.
     pub fn newest(&self) -> f64 {
         self.free + self.ahead as f64
@@ -49,7 +57,16 @@ pub fn parse(html: &str) -> Option<Listing> {
     let numbered = item.find("data-episode-no=\"").and_then(|i| digits_after(item, i + "data-episode-no=\"".len()));
     let free = shown.or(numbered)? as f64;
     let ahead = ahead_of(html).unwrap_or(0);
-    Some(Listing { free, ahead })
+    Some(Listing { free, ahead, name: name_of(item) })
+}
+
+/// The episode's name in its list entry: the first span in `<span class="subj">` (the "UP" mark
+/// comes after it).
+fn name_of(item: &str) -> Option<String> {
+    let at = item.find("class=\"subj\"")?;
+    let inner = &item[at + item[at..].find('>')? + 1..];
+    let name = crate::novel::text_of(&inner[..inner.find("</span>")?]);
+    (!name.is_empty()).then_some(name)
 }
 
 fn ahead_of(html: &str) -> Option<u32> {
@@ -97,12 +114,13 @@ pub fn fetch(url: &str) -> Result<String, String> {
     resp.body_mut().with_config().limit(4 << 20).read_to_string().map_err(|e| format!("webtoons: {e}"))
 }
 
-/// The paid episodes ahead, if the newest on Webtoon is beyond the highest chapter any of your
+/// The episodes ahead, free or paid, if the newest on Webtoon is beyond the highest chapter any of your
 /// sources has.
 pub fn paid_ahead(l: &Listing, highest: Option<f64>, url: &str) -> Option<PaidAhead> {
     let newest = l.newest();
     let have = highest.unwrap_or(0.0).floor();
-    (newest > have).then(|| PaidAhead { from: have + 1.0, to: newest, url: url.to_string() })
+    let free = l.free > have;
+    (newest > have).then(|| PaidAhead { from: have + 1.0, to: newest, url: url.to_string(), free_to: free.then_some(l.free), name: l.name.clone().filter(|_| free) })
 }
 
 /// The paid range as it stands now: what the series has (`latest`) taken off its start, none
@@ -110,7 +128,24 @@ pub fn paid_ahead(l: &Listing, highest: Option<f64>, url: &str) -> Option<PaidAh
 pub fn still_paid(p: PaidAhead, latest: Option<f64>) -> Option<PaidAhead> {
     let have = latest.map_or(0.0, |l| l.floor() + 1.0);
     let from = p.from.max(have);
-    (from <= p.to).then_some(PaidAhead { from, ..p })
+    let free_to = p.free_to.filter(|f| *f >= from);
+    let name = p.name.filter(|_| free_to.is_some());
+    (from <= p.to).then_some(PaidAhead { from, to: p.to, url: p.url, free_to, name })
+}
+
+/// Webtoon's total (free and sold) and every source must have stood still this long.
+const STALLED_MS: i64 = 21 * DAY;
+
+/// Webtoon sells the next episode as each free one comes out, so a running series' total grows
+/// with every release. It has not since `grew_at`, and no source has had a chapter (`uploads`,
+/// newest first) for as long, nor for three of the series' usual gaps: on hiatus. A sold episode's
+/// name is nowhere public (2026-12-29: the pages and the mobile list give only how many), so a
+/// notice among them can only be seen this way.
+pub fn stalled(grew_at: i64, uploads: &[i64], now: i64) -> bool {
+    let mut gaps: Vec<i64> = uploads.windows(2).map(|w| w[0] - w[1]).collect();
+    gaps.sort_unstable();
+    let need = STALLED_MS.max(3 * gaps.get(gaps.len() / 2).copied().unwrap_or(0));
+    now - uploads.iter().copied().fold(grew_at, i64::max) >= need
 }
 
 /// At most this many series looked at for the first time in one pass, beside the day's share,
@@ -133,13 +168,26 @@ impl Ctx {
             return Ok(k.listing);
         }
         let listing = parse(&self.ask(WEBTOONS, lane, || fetch(url))?);
-        self.store().set(&key, &serde_json::to_string(&Kept { at: now, listing }).unwrap_or_default());
+        self.store().set(&key, &serde_json::to_string(&Kept { at: now, listing: listing.clone() }).unwrap_or_default());
         Ok(listing)
     }
 
     /// The list page of a Webtoon entry, if it is one.
     pub fn webtoon_url(&self, manga_id: i64) -> Option<String> {
         self.suwa.manga_url(manga_id).ok().and_then(|u| list_url(&u))
+    }
+
+    /// Webtoon's newest entry for the series is a hiatus notice and no source has a chapter past
+    /// it, or nothing new has come anywhere for weeks ([`stalled`]).
+    pub fn on_hiatus(&self, work: i64, latest: Option<f64>, uploads: &[i64], now: i64) -> bool {
+        let notice = self.store().get(&format!("hiatus:{work}")).and_then(|v| v.parse::<f64>().ok());
+        let grew = self.grew(work);
+        notice.is_some_and(|n| latest.is_none_or(|l| l.floor() <= n)) || grew.is_some_and(|(_, at)| stalled(at, uploads, now))
+    }
+
+    /// Webtoon's total for the series, and when it was first seen (`wt_new:{work}`).
+    fn grew(&self, work: i64) -> Option<(f64, i64)> {
+        self.store().get(&format!("wt_new:{work}")).and_then(|v| serde_json::from_str(&v).ok())
     }
 
     /// Once a day per series with a Webtoons.com copy (its own or a linked one), spread over the
@@ -153,6 +201,8 @@ impl Ctx {
             let copy = if w.source.eq_ignore_ascii_case(WEBTOONS) { Some(w.manga_id) } else { links.iter().find(|(_, s)| s.eq_ignore_ascii_case(WEBTOONS)).map(|(id, _)| *id) };
             let Some(copy) = copy else {
                 self.store().del(&format!("paid:{}", w.id));
+                self.store().del(&format!("hiatus:{}", w.id));
+                self.store().del(&format!("wt_new:{}", w.id));
                 continue;
             };
             with_copy += 1;
@@ -178,6 +228,16 @@ impl Ctx {
             };
             self.store().set(&format!("paid_at:{}", w.id), &now.to_string());
             let Some(l) = listing else { continue };
+            // Its newest entry is a hiatus notice: kept with its number, so a source that brings
+            // chapters past it ends the hiatus at once (`Ctx::on_hiatus`).
+            if self.grew(w.id).is_none_or(|(n, _)| l.newest() > n) {
+                self.store().set(&format!("wt_new:{}", w.id), &serde_json::to_string(&(l.newest(), now)).unwrap_or_default());
+            }
+            if l.hiatus() {
+                self.store().set(&format!("hiatus:{}", w.id), &l.newest().to_string());
+            } else {
+                self.store().del(&format!("hiatus:{}", w.id));
+            }
             let Ok(m) = self.suwa.manga(w.manga_id) else { continue };
             let d = self.detail_now(&w, &m);
             let numbers: Vec<f64> = d.chapters.iter().map(|c| c.number).collect();
@@ -222,22 +282,22 @@ mod tests {
     #[test]
     fn the_desktop_page_tells_the_paid_episodes_ahead() {
         let l = parse(DESKTOP).unwrap();
-        assert_eq!(l, Listing { free: 8.0, ahead: 15 });
+        assert_eq!(l, Listing { free: 8.0, ahead: 15, name: Some("Ep. 8 - In Search of Talent".into()) });
         assert_eq!(l.newest(), 23.0);
     }
 
     #[test]
     fn the_mobile_page_and_a_series_with_none_paid() {
         let mobile = r#"<li class="_episodeItem" data-episode-no="41"><span class="tx">#40</span></li> dto: {"title":{"previewProductEpisodeCount":3,"x":1}}"#;
-        assert_eq!(parse(mobile), Some(Listing { free: 40.0, ahead: 3 }), "the number shown, not the episode's id");
+        assert_eq!(parse(mobile), Some(Listing { free: 40.0, ahead: 3, name: None }), "the number shown, not the episode's id");
         let free = r#"<li class="_episodeItem" data-episode-no="120"></li><p>Read Episode 1</p>"#;
-        assert_eq!(parse(free), Some(Listing { free: 120.0, ahead: 0 }), "'Read Episode 1' is not a count");
+        assert_eq!(parse(free), Some(Listing { free: 120.0, ahead: 0, name: None }), "'Read Episode 1' is not a count");
         assert_eq!(parse("<html>Access denied</html>"), None);
     }
 
     #[test]
     fn a_chapter_another_source_brings_leaves_the_paid_range() {
-        let p = PaidAhead { from: 9.0, to: 23.0, url: "u".into() };
+        let p = PaidAhead { from: 9.0, to: 23.0, url: "u".into(), ..Default::default() };
         assert_eq!(still_paid(p.clone(), Some(8.0)).map(|p| (p.from, p.to)), Some((9.0, 23.0)));
         assert_eq!(still_paid(p.clone(), Some(12.0)).map(|p| p.from), Some(13.0), "chapters 9 to 12 came");
         assert_eq!(still_paid(p.clone(), Some(22.5)).map(|p| p.from), Some(23.0));
@@ -247,11 +307,61 @@ mod tests {
 
     #[test]
     fn paid_is_what_none_of_your_sources_has() {
-        let l = Listing { free: 8.0, ahead: 15 };
-        assert_eq!(paid_ahead(&l, Some(8.0), "u"), Some(PaidAhead { from: 9.0, to: 23.0, url: "u".into() }));
+        let l = Listing { free: 8.0, ahead: 15, name: None };
+        assert_eq!(paid_ahead(&l, Some(8.0), "u"), Some(PaidAhead { from: 9.0, to: 23.0, url: "u".into(), ..Default::default() }));
         assert_eq!(paid_ahead(&l, Some(15.5), "u").map(|p| p.from), Some(16.0), "another source has up to 15");
         assert_eq!(paid_ahead(&l, Some(23.0), "u"), None, "another source has them all");
-        assert_eq!(paid_ahead(&Listing { free: 8.0, ahead: 0 }, Some(8.0), "u"), None);
+        assert_eq!(paid_ahead(&Listing { free: 8.0, ahead: 0, name: None }, Some(8.0), "u"), None);
+    }
+
+    #[test]
+    fn a_free_hiatus_notice_is_named_and_not_called_paid() {
+        let page = r#"<li class="_episodeItem" data-episode-no="61"><span class="subj"><span>Hiatus Notice &amp; Q&amp;A</span><em class="tx_up">UP</em></span><span class="tx">#60</span></li>"#;
+        let l = parse(page).unwrap();
+        assert_eq!(l.name.as_deref(), Some("Hiatus Notice & Q&A"));
+        assert!(l.hiatus());
+        assert!(!Listing { ahead: 3, ..l.clone() }.hiatus(), "episodes are sold after it");
+        let p = paid_ahead(&l, Some(59.0), "u").unwrap();
+        assert_eq!((p.from, p.to, p.free_to, p.name.as_deref()), (60.0, 60.0, Some(60.0), Some("Hiatus Notice & Q&A")));
+        // Sold ones after a free one: the name leaves with its episode.
+        let l = Listing { free: 60.0, ahead: 2, name: Some("Ep. 60".into()) };
+        let p = paid_ahead(&l, Some(59.0), "u").unwrap();
+        assert_eq!((p.to, p.free_to), (62.0, Some(60.0)));
+        let p = still_paid(p, Some(60.0)).unwrap();
+        assert_eq!((p.from, p.free_to, p.name), (61.0, None, None));
+        assert_eq!(paid_ahead(&l, Some(60.0), "u").unwrap().name, None, "you have the free one");
+        // What was kept before names were read still opens.
+        assert_eq!(serde_json::from_str::<Listing>(r#"{"free":8.0,"ahead":1}"#).unwrap().name, None);
+    }
+
+    #[test]
+    fn a_notice_is_a_hiatus_until_a_source_has_chapters_past_it() {
+        for n in ["Hiatus Notice", "[Notice] Season 2 Hiatus", "Season Break Announcement", "Season 1 Break"] {
+            assert!(leaf_proto::hiatus_notice(n), "{n}");
+        }
+        for n in ["Ep. 60 - The Break", "Return from Hiatus", "Back from hiatus!", "Season 2 Finale"] {
+            assert!(!leaf_proto::hiatus_notice(n), "{n}");
+        }
+        let ctx = Ctx::for_test(std::env::temp_dir());
+        assert!(!ctx.on_hiatus(1, Some(59.0), &[], 0));
+        ctx.store().set("hiatus:1", "60");
+        assert!(ctx.on_hiatus(1, Some(59.0), &[], 0));
+        assert!(ctx.on_hiatus(1, Some(60.0), &[], 0), "the notice itself, brought in as chapter 60");
+        assert!(!ctx.on_hiatus(1, Some(61.0), &[], 0));
+    }
+
+    #[test]
+    fn a_total_that_stops_growing_everywhere_is_a_hiatus() {
+        let weekly: Vec<i64> = (0..6).map(|k| (100 - 7 * k) * DAY).collect();
+        assert!(!stalled(100 * DAY, &weekly, 120 * DAY));
+        assert!(stalled(100 * DAY, &weekly, 121 * DAY));
+        assert!(!stalled(110 * DAY, &weekly, 121 * DAY), "Webtoon sold a new one since");
+        assert!(!stalled(80 * DAY, &weekly, 120 * DAY), "a source had one since");
+        let monthly: Vec<i64> = (0..6).map(|k| (100 - 30 * k) * DAY).collect();
+        assert!(!stalled(100 * DAY, &monthly, 140 * DAY), "a slow series is only slow");
+        let ctx = Ctx::for_test(std::env::temp_dir());
+        ctx.store().set("wt_new:1", &format!("[60.0,{}]", 100 * DAY));
+        assert!(ctx.on_hiatus(1, Some(59.0), &weekly, 121 * DAY));
     }
 
     #[test]

@@ -357,7 +357,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             let now_ms = crate::shelf::now_ms();
             let due: Vec<(&Series, String)> = series
                 .iter()
-                .filter(|s| (!belled_only || s.bell) && logic::title_matches(&s.title, &query) && s.status != "completed")
+                .filter(|s| (!belled_only || s.bell) && logic::title_matches(&s.title, &query) && !matches!(s.status.as_str(), "completed" | "hiatus"))
                 .filter_map(|s| {
                     let m = app.more.get(&s.id)?;
                     let u = crate::rhythm::usual(&m.uploads, offset)?;

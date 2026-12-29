@@ -90,8 +90,11 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
   (`/v1/series/{id}/also`, kept a day, searches no source).
 - **Paid on Webtoon** (`webtoon.rs`): Webtoons.com's source lists only free episodes; once a day
   the series' own list page says how many the app sells ahead ("Read 15 new episodes"), and a
-  series whose newest is beyond every source's gets `paid` ("Chapters 9–23 are on Webtoon",
-  with the link). No paid episode is ever fetched.
+  series whose newest is beyond every source's gets `paid` ("Chapters 9–23 · On Webtoon · paid",
+  with the link, how far it is free, and the newest free one's name). When that newest entry is a
+  hiatus notice, the series' status is "hiatus" until a source has a chapter past it or Webtoon
+  lists a newer one; so it is when Webtoon's total and every source have stood still for three
+  weeks (a paid episode's name can't be read, only how many there are). No paid episode is ever fetched.
 - **A comic's novel** (`novel.rs`, 2026-12-07, a first build): the web novel a series was drawn
   from, attached to that series. The server reads one novel site itself, as it reads Webtoon's
   list pages: one request for a search (`GET /v1/novels/search?q=`, kept 10 minutes), two to
@@ -187,7 +190,8 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     are on, what the phone holds ("Saved", "Saving · 12 of 40 pages", "Waiting", "Didn't save ·
     Retry"), and Read or Continue; read rows are dimmed. Offline with chapters downloaded, the list
     is those alone, under an "Offline" note. When Webtoon sells episodes ahead (`paid`), a row at the newest end says "Chapters
-    9–23 are on Webtoon (paid)" and Open hands its link to the Webtoon app or the browser.
+    9–23" over "On Webtoon · paid", or the episode's own name ("Hiatus Notice" over "On Webtoon ·
+    free"), and Open hands its link to the Webtoon app or the browser.
     Readers also like is `/v1/series/{id}/also`, three across and two rows (six picks), "Yours"
     on ones in My space; the answer is kept on the phone six hours (`also/<id>.json`), and Back
     from a pick returns to the tab.

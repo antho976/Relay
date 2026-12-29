@@ -2806,9 +2806,11 @@ impl App {
         }
     }
 
-    /// The paid chapters of `series` handed to Webtoon now: remembered to ask on its page.
+    /// The paid chapters of `series` handed to Webtoon now: remembered to ask on its page. Not for
+    /// a hiatus notice: its number is the next chapter's, which would come in read.
     pub fn opened_webtoon(&mut self, series: i64) {
-        if let Some(p) = self.paid.get(&series) {
+        let notice = |p: &&PaidAhead| p.free_to == Some(p.to) && p.name.as_deref().is_some_and(leaf_proto::hiatus_notice);
+        if let Some(p) = self.paid.get(&series).filter(|p| !notice(p)) {
             self.webtoon_opened = Some((series, p.to, crate::shelf::now_ms()));
         }
     }

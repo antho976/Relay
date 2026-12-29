@@ -1087,14 +1087,22 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
             y += BELL_ROW_H;
         }
         if let Some(p) = &r.end.paid {
-            let range = if p.from == p.to { format!("Chapter {}", logic::num(p.from)) } else { format!("Chapters {}–{}", logic::num(p.from), logic::num(p.to)) };
+            let (title, under) = logic::webtoon_words(p);
+            let sold = p.free_to.is_none_or(|f| f < p.to);
             let kt = Text::new(13.0, t::INK).semi();
             let (kw, kh) = (cx.c.measure("Open", kt) + 24.0, 34.0);
             let (kx, ky) = (WIDTH - PAD - kw, y + (PAID_ROW_H - kh) / 2.0);
-            cx.c.icon("coins", PAD + 10.0, y + PAID_ROW_H / 2.0, 18.0, t::WARN);
+            cx.c.icon(if sold { "coins" } else { "globe" }, PAD + 10.0, y + PAID_ROW_H / 2.0, 18.0, if sold { t::WARN } else { t::INK3 });
             let tx = PAD + 32.0;
             let tt = Text::new(ty::UI, t::INK2);
-            cx.c.text_fit(&format!("{range} are on Webtoon (paid)"), tx, y + (PAID_ROW_H - tt.lh()) / 2.0, kx - 12.0 - tx, tt);
+            let ut = Text::new(12.5, t::INK3);
+            let mut ty0 = y + (PAID_ROW_H - tt.lh() - under.len() as f32 * ut.lh()) / 2.0;
+            cx.c.text_fit(&title, tx, ty0, kx - 12.0 - tx, tt);
+            ty0 += tt.lh();
+            for l in &under {
+                cx.c.text_fit(l, tx, ty0, kx - 12.0 - tx, ut);
+                ty0 += ut.lh();
+            }
             cx.c.outline(kx, ky, kw, kh, 8.0, 1.0, t::INK.a(0.28));
             cx.c.text("Open", kx + 12.0, ky + (kh - kt.lh()) / 2.0, kt);
             if tappable && cx.ui.tapped(0.0, y, WIDTH, PAID_ROW_H) {

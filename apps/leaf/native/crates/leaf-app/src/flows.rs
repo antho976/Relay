@@ -669,7 +669,7 @@ fn the_continue_key_at_the_bottom_takes_its_tap_not_the_row_under_it() {
 fn paid_episodes_ahead_open_their_link_from_a_row_at_the_newest_end() {
     let (mut app, mut t, dir) = app("paid");
     app.series.insert(1, loaded(detail(1, 10)));
-    app.paid.insert(1, leaf_proto::PaidAhead { from: 11.0, to: 23.0, url: "https://www.webtoons.com/x".into() });
+    app.paid.insert(1, leaf_proto::PaidAhead { from: 11.0, to: 23.0, url: "https://www.webtoons.com/x".into(), ..Default::default() });
     app.push(Route::Series(1));
     step(&mut app, &mut t);
     step(&mut app, &mut t);
@@ -1779,7 +1779,7 @@ fn the_end_of_the_newest_chapter_offers_the_bell_says_when_the_next_comes_and_sh
     let week = 7 * 86_400_000;
     let uploads: Vec<i64> = (0..8).map(|i| now - 86_400_000 - i * week).collect();
     app.more.insert(1, crate::net::More { uploads, ..Default::default() });
-    app.paid.insert(1, leaf_proto::PaidAhead { from: 3.0, to: 9.0, url: "https://webtoons.example/s".into() });
+    app.paid.insert(1, leaf_proto::PaidAhead { from: 3.0, to: 9.0, url: "https://webtoons.example/s".into(), ..Default::default() });
     app.open_chapter(&d, 0, 0);
     step(&mut app, &mut t);
     let e = reader(&app).end.clone();
@@ -1815,7 +1815,7 @@ fn back_from_webtoon_its_page_asks_once_and_mark_read_counts_what_was_read_there
     let (mut app, mut t, dir) = app("webtoon-read");
     let d = comic(1, &[2; 8]);
     app.series.insert(1, loaded(d.clone()));
-    app.paid.insert(1, leaf_proto::PaidAhead { from: 6.0, to: 23.0, url: "https://webtoons.example/s".into() });
+    app.paid.insert(1, leaf_proto::PaidAhead { from: 6.0, to: 23.0, url: "https://webtoons.example/s".into(), ..Default::default() });
     app.opened_webtoon(1);
     let at = app.webtoon_opened.unwrap().2;
     assert_eq!(app.webtoon_asks(1, at + 5_000), None, "not while still going there");
@@ -1827,6 +1827,10 @@ fn back_from_webtoon_its_page_asks_once_and_mark_read_counts_what_was_read_there
     let d = app.series.get(&1).and_then(|l| l.data.as_ref()).unwrap();
     assert!(d.chapters.iter().all(|c| c.read), "the chapters here to 23 read at once");
     assert_eq!(app.webtoon_opened, None, "asked once");
+    // A hiatus notice is no chapter to have read.
+    app.paid.insert(1, leaf_proto::PaidAhead { from: 24.0, to: 24.0, free_to: Some(24.0), name: Some("Hiatus Notice".into()), ..Default::default() });
+    app.opened_webtoon(1);
+    assert_eq!(app.webtoon_opened, None);
     let _ = std::fs::remove_dir_all(dir);
 }
 
