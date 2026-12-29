@@ -209,7 +209,7 @@ static void tail_lies(const Beast *b, Pose p, float floor) {
         size_t j = b->tail.p[k];
         Trs g = member_at(b->f, p, j);
         V3 to = k + 1 < b->tail.n ? member_at(b->f, p, b->tail.p[k + 1]).t : k ? add(g.t, sub(g.t, member_at(b->f, p, b->tail.p[k - 1]).t)) : g.t, d = sub(to, g.t);
-        float l = len(d), low = floor + (k + 1 < b->tail.n ? mostf(b->thick.p[k], b->thick.p[k + 1]) : b->thick.p[k]);
+        float l = len(d), low = floor + (k + 1 < b->tail.n ? mostf(b->thick.p[k], b->thick.p[k + 1]) : b->thick.p[k]) + (b->f->gait ? 0.01f * b->leg : 0.f);
         if (to.c[2] >= low || l < 1e-5f) continue;
         // Where it goes from is not below that but by the little that the bones before it could not do.
         V3 flat = v3(d.c[0], d.c[1], 0.f);
