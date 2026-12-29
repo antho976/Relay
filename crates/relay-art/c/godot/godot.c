@@ -4,6 +4,7 @@
 
 #define IMPORT "relay_art_import.gd"
 #define CLOTH "relay_art_cloth.gdshader"
+#define TOON "relay_art_toon.gdshader"
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #else
@@ -15,9 +16,11 @@ static const uint8_t SCRIPT[] = {
 #embed "../../src/godot/relay_art_events.gd"
 }, SHADER[] = {
 #embed "../../src/godot/relay_art_cloth.gdshader"
+}, DRAWN[] = {
+#embed "../../src/godot/relay_art_toon.gdshader"
 };
 /// What each of them is, for every export the same.
-static const struct { const char *name; const uint8_t *p; size_t n; } OURS[3] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}};
+static const struct { const char *name; const uint8_t *p; size_t n; } OURS[4] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}, {TOON, DRAWN, sizeof DRAWN}};
 /// How much of the light a sheer cloth stops goes on through it: src/tex/stuff.rs.
 #define THROUGH 0.45
 
@@ -122,6 +125,21 @@ static const char *napped(Mem *m, const Tree *of, Text name, const Worn *worn, D
     return jot_fmt(m, "%s\n[resource]\n%s\n", top, o.lines);
 }
 
+/// Light in steps, for a drawn look.
+static const char *stepped(Mem *m, const Tree *of, Text name, const Worn *worn, double steps, D3 base, bool glows, D3 glow, double power, const char *scale) {
+    static const struct { PicIs is; const char *at; } PICS[] = {{PIC_COLOR, "albedo_texture"}, {PIC_NORMAL, "normal_texture"}, {PIC_GLOW, "emission_texture"}};
+    Res o = {.m = m, .kind = "ShaderMaterial", .lines = ""};
+    (void)of;
+    SET(&o, "resource_name", "%s", jot_quoted(m, name));
+    file(&o, "shader", "Shader", TOON);
+    SET(&o, "shader_parameter/steps", "%s", num(m, steps));
+    SET(&o, "shader_parameter/albedo", "%s", color(m, base, 1.));
+    for (int i = 0; i < 3; i++) { const char *p = picture(worn, PICS[i].is); if (p) file(&o, jot_fmt(m, "shader_parameter/%s", PICS[i].at), "Texture2D", p); }
+    if (glows) { SET(&o, "shader_parameter/emission", "%s", color(m, glow, 1.)); SET(&o, "shader_parameter/emission_energy", "%s", num(m, power)); }
+    if (scale) SET(&o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    return written(&o);
+}
+
 /// What a slot of a model is, as a Godot material: `of` as the .glb has it, `worn` its pictures or NULL. NULL is for one Godot had better read
 /// itself: it came with a file made elsewhere, and what is known of it is in the .glb.
 static const char *material(Mem *m, const Tree *of, const Worn *worn) {
@@ -142,6 +160,9 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
     double power = real(jot_get(ext(of, "KHR_materials_emissive_strength"), "emissiveStrength"), 1.);
     // One picture goes over so many metres, and a UV over one.
     const char *scale = worn && worn->metres != 0. ? num(m, 1. / worn->metres) : NULL;
+    const double steps = real(jot_get(own, "bands"), 0.);
+    const bool ink = jot_yes(jot_get(own, "ink")), crisp = jot_yes(jot_get(own, "crisp"));
+    if (steps >= 1. && there == 1. && glass == 0. && !cut) return stepped(m, of, name, worn, steps, base, glows, glow, power, scale);
     if (napping && there == 1. && glass == 0. && soft == 0. && coat == 0. && !cut) return napped(m, of, name, worn, base, sheen, glows, glow, power, scale);
     Res o = {.m = m, .kind = picture(worn, PIC_ORM) ? "ORMMaterial3D" : "StandardMaterial3D", .lines = ""};
     SET(&o, "resource_name", "%s", jot_quoted(m, name));
@@ -224,8 +245,13 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
     if (scale) {
         SET(&o, "uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
         // Floors and walls go off into the distance.
-        SET(&o, "texture_filter", "5");
+        if (!crisp) SET(&o, "texture_filter", "5");
     }
+    // Each pixel of a picture a square, as an old console drew it.
+    if (crisp) SET(&o, "texture_filter", "2");
+    if (steps >= 1.) { SET(&o, "diffuse_mode", "3"); SET(&o, "specular_mode", "2"); }
+    // The line round a drawn thing is a shell turned inside out: only its far side is seen, and no light falls on it.
+    if (ink) { SET(&o, "shading_mode", "0"); SET(&o, "disable_receive_shadows", "true"); }
     return written(&o);
 }
 
@@ -539,9 +565,10 @@ void godot_picture(GodotKit *k, const char *of) {
 Tree *godot_done(GodotKit *k, bool whole, GodotFiles *write, Words *gone) {
     Mem *m = k->m;
     Bytes b;
-    bool cloth = false;
-    for (size_t i = 0; i < k->fresh.n; i++) cloth |= jot_ends(jot_t(k->fresh.p[i].name), ".tres") && jot_find((Text){(const char *)k->fresh.p[i].b.p, k->fresh.p[i].b.n}, CLOTH) != SIZE_MAX;
-    for (int i = 0; i < 3; i++) if (i == 2 ? cloth : k->models > 0) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
+    // The scripts go with every model, a shader only where a material is of it.
+    bool with[4] = {k->models > 0, k->models > 0, false, false};
+    for (size_t i = 0; i < k->fresh.n; i++) for (int s = 2; s < 4; s++) with[s] |= jot_ends(jot_t(k->fresh.p[i].name), ".tres") && jot_find((Text){(const char *)k->fresh.p[i].b.p, k->fresh.p[i].b.n}, OURS[s].name) != SIZE_MAX;
+    for (int i = 0; i < 4; i++) if (with[i]) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
     Mines all = {0};
     for (size_t i = 0; i < k->before.n; i++) {
         Mine x = k->before.p[i];

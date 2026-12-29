@@ -266,6 +266,9 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     let color = |value: &Value, or: f64| -> Vec<f64> { (0..3).map(|n| number(&value[n], or)).collect() };
     let (glass, coat, sheen) = (&more["KHR_materials_transmission"], &more["KHR_materials_clearcoat"], &more["KHR_materials_sheen"]);
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
+    // Of a drawn look: the line round a thing, which no light falls on, and light that falls in steps.
+    if own["ink"] == true { return Some(json!({"kind": "Ink"})) }
+    if own["bands"].is_number() && seen == "OPAQUE" { return Some(json!({"kind": "Toon", "Steps": number(&own["bands"], 3.)})) }
     // A beast's coat, its layers or its strips: a graph of its own, that no hair of a head has.
     let cut = number(&material["alphaCutoff"], 0.5);
     if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.1})) }
@@ -454,6 +457,8 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
         let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
+        // Each pixel of its pictures is a square: an old console's.
+        if material["extras"]["relay"]["crisp"] == true { one["crisp"] = json!(true) }
         // A leaf's own picture goes into the material that moves leaves in the wind.
         if pictured && one["special"]["kind"] == "Plant" { one["special"]["maps"] = json!({"LeafMap": color, "LeafWay": normal}); }
         if let (true, "MASK", Some(picture)) = (pictured, one["alpha"].as_str().unwrap_or_default(), &color) { holed.insert(picture.clone(), number(&material["alphaCutoff"], 0.5)); }
