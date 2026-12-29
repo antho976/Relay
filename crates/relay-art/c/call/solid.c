@@ -305,7 +305,7 @@ CALL(do_box) {
     if (BAD) return WRONG_;
     if (z[0] <= 0. || z[1] <= 0. || z[2] <= 0.) STOP("solid.box() size should be above zero on every axis, is %t", show(s, recipe_way_D3(), &o.size));
     o.bev = most(least(real(&b, "bev", 0.), least(least(z[0], z[1]), z[2]) * 0.45), 0.);
-    o.seg = count(&b, "seg", 2, 1);
+    o.seg = count_both(&b, "seg", 2, 1, 64);
     return call_set(s, (RShape){.is = SHAPE_BOX, .box = o}, &b);
 }
 CALL(do_cyl) {
@@ -325,7 +325,7 @@ CALL(do_ball) {
     Val v = got(&b, "r"); D3 r;
     if (numeric(v)) { double x = num(s, v, "r"); r = d3(x, x, x); } else r = vec3(s, v, "solid.ball() `r`");
     if (r.c[0] <= 0. || r.c[1] <= 0. || r.c[2] <= 0.) star_fail(s, "solid.ball() `r` should be above zero");
-    RShapeLathe o = {.seg = count(&b, "seg", 24, 4)};
+    RShapeLathe o = {.seg = count_both(&b, "seg", 24, 4, 1024)};
     Xf at = call_place(&b), by = xf_scale(r);
     if (BAD) return WRONG_;
     uint32_t half = o.seg / 2;

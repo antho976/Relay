@@ -216,7 +216,7 @@ CALL(do_box) {
     if (BAD) return WRONG_;
     if (flat_box(size)) STOP("box() size should be above zero on every axis, is %t", show(s, recipe_way_D3(), &size));
     double bev = real(&b, "bev", 0.0015);
-    uint32_t seg = count(&b, "seg", 2, 1);
+    uint32_t seg = count_both(&b, "seg", 2, 1, 64);
     RShape shape = {.is = SHAPE_BOX, .box = {size, most(least(bev, shortest(size) * 0.45), 0.), seg}};
     Xf xf = call_place(&b);
     return call_add_part(s, self, &b, shape, text(&b, "mat", "BlackSteel"), xf, UV_BOX) ? self : WRONG_;
@@ -229,7 +229,7 @@ CALL(do_span) {
     if (BAD) return WRONG_;
     if (flat_box(size)) STOP("span() corners should differ on every axis: %t and %t", show(s, recipe_way_D3(), &p), show(s, recipe_way_D3(), &q));
     double bev = real(&b, "bev", 0.0015);
-    uint32_t seg = count(&b, "seg", 2, 1);
+    uint32_t seg = count_both(&b, "seg", 2, 1, 64);
     RShape shape = {.is = SHAPE_BOX, .box = {size, most(least(bev, shortest(size) * 0.45), 0.), seg}};
     Xf xf = xf_at(at, three(&b, "rot", (D3){0}));
     return call_add_part(s, self, &b, shape, text(&b, "mat", "BlackSteel"), xf, UV_BOX) ? self : WRONG_;
@@ -306,7 +306,7 @@ CALL(do_ply) {
     UNUSED_;
     OPTIONS(b, "ply", 5, "w", "d", "t", "mat", "bend", "k", "n", "at", "rot", "edge", "grain", "uv", "wear_all", "offset", "uvscale");
     double w = real(&b, "w", 1.), d = real(&b, "d", 1.), t = real(&b, "t", 0.01), k = within(real(&b, "k", 0.3), 0., 0.95);
-    uint32_t n = count(&b, "n", 18, 2);
+    uint32_t n = count_both(&b, "n", 18, 2, 256);
     Val bend = got(&b, "bend");
     double slip = least(0.0012, t * 0.25);
     if (BAD) return WRONG_;
