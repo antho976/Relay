@@ -43,7 +43,7 @@ def crisps(o):
 def laid(g, z): g["parts"] = [(s.move(at=a, rot=r), m, (0, 0, z), (-90, 0, 0)) for s, m, a, r in g["parts"]]; return g
 def coffee(o): return pouch(o, .095, .19, .062, "spice", words(o, pick(o, ["COFFEE", "DARK ROAST", "MOKKA"]), "ground", "cup"), [own(o, pick(o, ["#4a2412", "#1c1a18", "#8a1c18"])), pick(o, ["#d8b878", "#e8e0d0"])], rough=.35)
 def chocolate(o):
-    w, d, h = .155, .074, .010; g = new(o); c = own(o, pick(o, ["#5a1f1a", "#1f3f7a", "#5a2a6a", "#1f5a3a"])); names = words(o, pick(o, ["NOBLE", "Mirabel", "TROPICANTE"]), pick(o, ["milk chocolate", "dark 70 %", "with nuts"]), "chocolate"); pr = printed(o, "bar", (w, d), names, [c], c, .35)
+    w, d, h = .155, .074, .010; g = new(o); c = own(o, pick(o, ["#5a1f1a", "#1f3f7a", "#5a2a6a", "#1f5a3a"])); names = words(o, pick(o, ["NOBLE", "Mirabel", "SUNGROVE"]), pick(o, ["milk chocolate", "dark 70 %", "with nuts"]), "chocolate"); pr = printed(o, "bar", (w, d), names, [c], c, .35)
     if is_(o, "new"): put_(g, solid.box((w, d, h - .0006), bev=.0012, at=(0, 0, h / 2)), "Wrap", [layer(color=c, rough=.35, metal=0)]); put_(g, solid.label((w - .002, d - .002), lie=True), "Label", pr, at=(0, 0, h + .0001)); return g
     choc = [layer(color=tex.ramp(n("fbm", .02), ["#2e140a", "#43200f"]), rough=.28, metal=0), layer(color="#7a4a2c", rough=.8, mask=tex.mark("bite").step(.4, .6), height=n("fbm", .003) * .0005)]; k = .55 if is_(o, "eaten") else 1
     c_ = clay(.0009).meld(solid.box((.075 + .070 * (k - .55) / .45, d - .006, h - .002), bev=.001, at=(-.030, 0, h / 2)), join=0)
@@ -128,7 +128,7 @@ def soap(o):
     if is_(o, "new"): return boxed(o, .088, .032, .058, "soap", words(o, pick(o, ["Rosaline", "Lavanda", "MARINE"]), "fine soap"), [c], c, rough=.35)
     return put_(new(o), clay(.0008).meld(solid.box((.082, .052, .026), bev=.011, seg=4, at=(0, 0, .013)), join=0).ball((0, 0, .058), (.05, .034, .036), cut=True, join=.006).fewer(tris=500), "Soap", [layer(color=tex.ramp(n("fbm", .03), [c, c, "#f2ece0"]), rough=.2, metal=0)])
 def detergent(o):
-    c = own(o, pick(o, ["#2459a0", "#2a7a44", "#d9801c", "#c03a70"])); g = new(o); names = words(o, pick(o, ["BRILLO", "Klaro", "WHITE WAVE"]), "washes all", "bubble")
+    c = own(o, pick(o, ["#2459a0", "#2a7a44", "#d9801c", "#c03a70"])); g = new(o); names = words(o, pick(o, ["LUMIRA", "Klaro", "WHITE WAVE"]), "washes all", "bubble")
     put_(g, solid.loft([[(x * a, y * b, z) for x, y in rr(.13, .07, .028, 6)] for a, b, z in ((.94, .92, 0), (1, 1, .006), (1, 1, .15), (.86, .92, .20), (.40, .62, .232), (.34, .58, .236))], cap=(True, True)), "Plastic", [layer(color=c, rough=.28, metal=0)])
     put_(g, turned(mm((0, 0), (19, 0), (19.5, 1), (18, 34), (16, 36), (0, 36)), 32), "Cap", [layer(color="#e8e6e0", rough=.35, metal=0)], at=(0, 0, .236)); return put_(g, solid.label((.10, .115), fn=lambda u, v: ((u - .5) * .094, -.0353, .022 + v * .115), n=(1, 1)), "Label", printed(o, "carton", (.10, .115), names, [c], c, .35))
 def matches(o):

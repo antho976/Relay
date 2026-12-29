@@ -41,7 +41,7 @@ def drill(o):
     b = b.draw([(.003, -.0016, [(-.066, q * .024, .195 + i * .007), (-.050, q * .027, .195 + i * .007)]) for q in (1, -1) for i in range(-3, 2)], taper=.1)
     put_(g, b.fewer(tris=1800), "Body", pl); put_(g, solid.box((.114, .072, .042), bev=.006, seg=3), "Black", black, at=(-.036, 0, .0225)); put_(g, clay(.0010).limb([(-.022, 0, .150, .007), (-.026, 0, .130, .006)]).fewer(tris=120), "Black")
     put_(g, turned(mm((0, 0), (24, 0), (24, 14), (20, 16), (19, 36), (13, 46), (6, 48), (0, 48)), 28), "Black", at=(.055, 0, .182), rot=(0, 90, 0)); put_(g, solid.cyl(.0032, .055, seg=12, rot=(0, 90, 0)).twist(40, axis="x"), "Steel", steel(o), at=(.128, 0, .182))
-    lab = printed(o, "plain", (.062, .020), words(o, pick(o, ["TORQ 18", "KRAFT", "BORA"])), ["#f4f2ec", c], c, .38)
+    lab = printed(o, "plain", (.062, .020), words(o, pick(o, ["TORQ 18", "HALDOR", "BRUNA"])), ["#f4f2ec", c], c, .38)
     return put_(put_(g, solid.label((.062, .020), fn=lambda u, v: ((u - .5) * .062 - .008, -.0302 * cos((v - .5) * .68), .182 + .0302 * sin((v - .5) * .68)), n=(1, 4)), "Label", lab), solid.label((.062, .020), fn=lambda u, v: ((.5 - u) * .062 - .008, .0302 * cos((v - .5) * .68), .182 + .0302 * sin((v - .5) * .68)), n=(1, 4)), "Label")
 def tape_measure(o):
     c = own(o, "#e2b21c"); g = new(o); put_(g, clay(.0009).meld(solid.sheet(rr(.066, .062, .016, 8), holes=[], t=.032, bev=.004, seg=3), rot=(90, 0, 0), at=(0, .016, .031), join=0).fewer(tris=700), "Case", [layer(color=c, rough=.4, metal=0)]); put_(g, solid.cyl(.022, .034, seg=36, rot=(90, 0, 0)).bevel(.002), "Black", [layer(color="#1b1c1e", rough=.6, metal=0)], at=(0, 0, .031))

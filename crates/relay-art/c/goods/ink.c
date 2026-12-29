@@ -1,9 +1,9 @@
 #include "goods/ink.h"
 #include "goods/words.h"
 
-D3 ink_hex(uint32_t n) { D3 o; for (int k = 0; k < 3; k++) { double x = (double)(n >> (16 - 8 * k) & 255) / 255.; o.c[k] = x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); } return o; }
-D3 ink_mix(D3 a, D3 b, double t) { return d3(a.c[0] + (b.c[0] - a.c[0]) * t, a.c[1] + (b.c[1] - a.c[1]) * t, a.c[2] + (b.c[2] - a.c[2]) * t); }
-double ink_light(D3 c) { return 0.2126 * c.c[0] + 0.7152 * c.c[1] + 0.0722 * c.c[2]; }
+D3 litho_ink_hex(uint32_t n) { D3 o; for (int k = 0; k < 3; k++) { double x = (double)(n >> (16 - 8 * k) & 255) / 255.; o.c[k] = x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); } return o; }
+D3 litho_ink_mix(D3 a, D3 b, double t) { return d3(a.c[0] + (b.c[0] - a.c[0]) * t, a.c[1] + (b.c[1] - a.c[1]) * t, a.c[2] + (b.c[2] - a.c[2]) * t); }
+double litho_ink_light(D3 c) { return 0.2126 * c.c[0] + 0.7152 * c.c[1] + 0.0722 * c.c[2]; }
 
 // ---- how much of each dot a shape covers: every edge leaves its area to the right of it, and the sums along a row are the shape
 static void edge(Ink *k, D2 a, D2 b, int *top, int *low) {
@@ -42,7 +42,7 @@ static D2 turned(const Ink *k, D2 p) {
     const double a = k->turn * PI64 / 180., s = sin(a), c = cos(a), x = p.c[0] - k->about[0], y = p.c[1] - k->about[1];
     return d2(k->about[0] + x * c - y * s, k->about[1] + x * s + y * c);
 }
-void ink_fill(Ink *k, InkLoops l, D3 c, double cover) {
+void litho_ink_fill(Ink *k, InkLoops l, D3 c, double cover) {
     int top = (int)k->h, low = -1;
     for (size_t i = 0; i < l.n; i++) { const D2s *q = &l.p[i]; for (size_t j = 0; j < q->n; j++) edge(k, turned(k, q->p[j]), turned(k, q->p[(j + 1) % q->n]), &top, &low); }
     for (int row = top; row <= low; row++) {
@@ -56,9 +56,9 @@ void ink_fill(Ink *k, InkLoops l, D3 c, double cover) {
     }
 }
 static D2s own(Ink *k, const D2 *p, size_t n) { D2s l = {0}; for (size_t i = 0; i < n; i++) PUSH(k->m, l, p[i]); return l; }
-static void fill1(Ink *k, D2s a, D3 c, double cover) { InkLoops l = {0}; PUSH(k->m, l, a); ink_fill(k, l, c, cover); }
-void ink_poly(Ink *k, const D2 *p, size_t n, D3 c, double cover) { fill1(k, own(k, p, n), c, cover); }
-void ink_rect(Ink *k, double x0, double y0, double x1, double y1, D3 c, double cover) { POLY(k, c, cover, d2(x0, y0), d2(x1, y0), d2(x1, y1), d2(x0, y1)); }
+static void fill1(Ink *k, D2s a, D3 c, double cover) { InkLoops l = {0}; PUSH(k->m, l, a); litho_ink_fill(k, l, c, cover); }
+void litho_ink_poly(Ink *k, const D2 *p, size_t n, D3 c, double cover) { fill1(k, own(k, p, n), c, cover); }
+void litho_ink_rect(Ink *k, double x0, double y0, double x1, double y1, D3 c, double cover) { POLY(k, c, cover, d2(x0, y0), d2(x1, y0), d2(x1, y1), d2(x0, y1)); }
 static D2s oval(Ink *k, double x, double y, double rx, double ry, bool back) {
     D2s l = {0}; const size_t n = within_n((size_t)(most(rx, ry) * (double)k->h * .8) + 10, 12, 160);
     for (size_t i = 0; i < n; i++) { const double a = TAU64 * (double)(back ? n - i : i) / (double)n; PUSH(k->m, l, d2(x + rx * cos(a), y + ry * sin(a))); }
@@ -71,19 +71,19 @@ static D2s rounded(Ink *k, double x0, double y0, double x1, double y1, double r,
     for (size_t i = l.n; i-- > 0;) PUSH(k->m, o, l.p[i]);
     return o;
 }
-void ink_round(Ink *k, double x0, double y0, double x1, double y1, double r, D3 c, double cover) { fill1(k, rounded(k, x0, y0, x1, y1, least(r, least(x1 - x0, y1 - y0) / 2.), false), c, cover); }
-void ink_frame(Ink *k, double x0, double y0, double x1, double y1, double t, D3 c, double cover) {
+void litho_ink_round(Ink *k, double x0, double y0, double x1, double y1, double r, D3 c, double cover) { fill1(k, rounded(k, x0, y0, x1, y1, least(r, least(x1 - x0, y1 - y0) / 2.), false), c, cover); }
+void litho_ink_frame(Ink *k, double x0, double y0, double x1, double y1, double t, D3 c, double cover) {
     InkLoops l = {0};
     D2s a = rounded(k, x0, y0, x1, y1, 1e-5, false), b = rounded(k, x0 + t, y0 + t, x1 - t, y1 - t, 1e-5, true);
-    PUSH(k->m, l, a); PUSH(k->m, l, b); ink_fill(k, l, c, cover);
+    PUSH(k->m, l, a); PUSH(k->m, l, b); litho_ink_fill(k, l, c, cover);
 }
-void ink_oval(Ink *k, double x, double y, double rx, double ry, D3 c, double cover) { fill1(k, oval(k, x, y, rx, ry, false), c, cover); }
-void ink_ring(Ink *k, double x, double y, double r, double t, D3 c, double cover) {
+void litho_ink_oval(Ink *k, double x, double y, double rx, double ry, D3 c, double cover) { fill1(k, oval(k, x, y, rx, ry, false), c, cover); }
+void litho_ink_ring(Ink *k, double x, double y, double r, double t, D3 c, double cover) {
     InkLoops l = {0};
     D2s a = oval(k, x, y, r, r, false), b = oval(k, x, y, most(r - t, 1e-6), most(r - t, 1e-6), true);
-    PUSH(k->m, l, a); PUSH(k->m, l, b); ink_fill(k, l, c, cover);
+    PUSH(k->m, l, a); PUSH(k->m, l, b); litho_ink_fill(k, l, c, cover);
 }
-void ink_path(Ink *k, const D2 *p, size_t n, double t, bool closed, D3 c, double cover) {
+void litho_ink_path(Ink *k, const D2 *p, size_t n, double t, bool closed, D3 c, double cover) {
     // One piece a stretch, a round end on each: they overlap, so all of it goes down as one shape.
     InkLoops l = {0};
     for (size_t i = 0; i + (closed ? 0 : 1) < n; i++) {
@@ -94,15 +94,15 @@ void ink_path(Ink *k, const D2 *p, size_t n, double t, bool closed, D3 c, double
         for (int j = 0; j <= m; j++) { const double g = w - PI64 / 2. + PI64 * j / m; PUSH(k->m, q, d2(b.c[0] + r * cos(g), b.c[1] + r * sin(g))); }
         PUSH(k->m, l, q);
     }
-    ink_fill(k, l, c, cover);
+    litho_ink_fill(k, l, c, cover);
 }
-void ink_line(Ink *k, double x0, double y0, double x1, double y1, double t, D3 c, double cover) { const D2 p[] = {d2(x0, y0), d2(x1, y1)}; ink_path(k, p, 2, t, false, c, cover); }
-void ink_star(Ink *k, double x, double y, double r, double r1, int n, double turn, D3 c, double cover) {
+void litho_ink_line(Ink *k, double x0, double y0, double x1, double y1, double t, D3 c, double cover) { const D2 p[] = {d2(x0, y0), d2(x1, y1)}; litho_ink_path(k, p, 2, t, false, c, cover); }
+void litho_ink_star(Ink *k, double x, double y, double r, double r1, int n, double turn, D3 c, double cover) {
     D2s l = {0};
     for (int i = 0; i < 2 * n; i++) { const double a = (turn - 90.) * PI64 / 180. + PI64 * i / n, q = i % 2 ? r1 : r; PUSH(k->m, l, d2(x + q * cos(a), y + q * sin(a))); }
     fill1(k, l, c, cover);
 }
-void ink_blob(Ink *k, const D2 *p, size_t n, D3 c, double cover) {
+void litho_ink_blob(Ink *k, const D2 *p, size_t n, D3 c, double cover) {
     D2s l = {0};
     for (size_t i = 0; i < n; i++) {
         const D2 a = p[(i + n - 1) % n], b = p[i], e = p[(i + 1) % n], f = p[(i + 2) % n];
@@ -133,28 +133,28 @@ static void pen_bend(void *of, V2 a, V2 q) {
     p->at = e;
 }
 static double scale_of(const Ink *k, int font, double size) { return size / most((double)k->fonts[font].high, 1.); }
-double ink_long(Ink *k, LithoWord t, double size, int font) {
+double litho_ink_long(Ink *k, LithoWord t, double size, int font) {
     double x = 0.;
     if (!k->has[font]) return 0.;
     for (size_t i = 0; i < t.n;) { uint16_t id = 0; const uint32_t c = letter_in(t, &i); if (font_letter(&k->fonts[font], c, &id)) x += font_wide(&k->fonts[font], id); }
     return x * scale_of(k, font, size);
 }
-void ink_slant(Ink *k, LithoWord t, double x, double y, double size, int font, double align, double most_, double lean, D3 c, double cover) {
+void litho_ink_slant(Ink *k, LithoWord t, double x, double y, double size, int font, double align, double most_, double lean, D3 c, double cover) {
     if (!k->has[font] || !t.n) return;
-    const double all = ink_long(k, t, size, font), by = most_ > 0. && all > most_ ? most_ / all : 1.;
+    const double all = litho_ink_long(k, t, size, font), by = most_ > 0. && all > most_ ? most_ / all : 1.;
     Pen p = {.k = k, .x = x - align * all * by, .y = y, .s = scale_of(k, font, size), .squeeze = by, .lean = lean};
     const FontPen pen = {&p, pen_start, pen_line, pen_bend};
     for (size_t i = 0; i < t.n;) { uint16_t id = 0; const uint32_t code = letter_in(t, &i); if (!font_letter(&k->fonts[font], code, &id)) continue; font_draw(&k->fonts[font], id, &pen); p.x += font_wide(&k->fonts[font], id) * p.s * by; }
-    ink_fill(k, p.l, c, cover);
+    litho_ink_fill(k, p.l, c, cover);
 }
-double ink_text(Ink *k, LithoWord t, double x, double y, double size, int font, double align, double most_, D3 c, double cover) {
-    ink_slant(k, t, x, y, size, font, align, most_, 0., c, cover);
-    const double all = ink_long(k, t, size, font);
+double litho_ink_text(Ink *k, LithoWord t, double x, double y, double size, int font, double align, double most_, D3 c, double cover) {
+    litho_ink_slant(k, t, x, y, size, font, align, most_, 0., c, cover);
+    const double all = litho_ink_long(k, t, size, font);
     return most_ > 0. ? least(all, most_) : all;
 }
-void ink_arc(Ink *k, LithoWord t, double x, double y, double r, double size, int font, bool under, D3 c, double cover) {
+void litho_ink_arc(Ink *k, LithoWord t, double x, double y, double r, double size, int font, bool under, D3 c, double cover) {
     if (!k->has[font] || !t.n) return;
-    const double all = ink_long(k, t, size, font) * 1.06, way = under ? -1. : 1.; double a = under ? PI64 + all / r / 2. : -all / r / 2.;
+    const double all = litho_ink_long(k, t, size, font) * 1.06, way = under ? -1. : 1.; double a = under ? PI64 + all / r / 2. : -all / r / 2.;
     Pen p = {.k = k, .s = scale_of(k, font, size), .squeeze = 1.};
     const FontPen pen = {&p, pen_start, pen_line, pen_bend};
     if (all / r > 6.) return;
@@ -171,7 +171,7 @@ void ink_arc(Ink *k, LithoWord t, double x, double y, double r, double size, int
         }
         a += way * w * 1.06 / r;
     }
-    ink_fill(k, p.l, c, cover);
+    litho_ink_fill(k, p.l, c, cover);
 }
 
 // ---- writing
@@ -188,10 +188,10 @@ typedef struct { Ink *k; int which; size_t at; double x0, x1, size; int font; } 
 static size_t fits(const Row *r, double gap, double *all) {
     size_t n = 0; double x = 0.;
     *all = 0.;
-    for (; n < 40; n++) { const double w = ink_long(r->k, nth(r->which, r->at + n), r->size, r->font); if (n && x + w > r->x1 - r->x0) break; x += w + gap; *all += w; }
+    for (; n < 40; n++) { const double w = litho_ink_long(r->k, nth(r->which, r->at + n), r->size, r->font); if (n && x + w > r->x1 - r->x0) break; x += w + gap; *all += w; }
     return n;
 }
-void ink_lines(Ink *k, int which, size_t from, double x0, double y0, double x1, double y1, double size, int font, bool even, D3 c, double cover) {
+void litho_ink_lines(Ink *k, int which, size_t from, double x0, double y0, double x1, double y1, double size, int font, bool even, D3 c, double cover) {
     const double step = size * 1.75, gap = size * .42; Row r = {k, which, from, x0, x1, size, font};
     if (!k->has[font] || !(size > 0.) || x1 - x0 < size * 4.) return;
     // What is under two dots high cannot be read anyway: a bar for each word.
@@ -202,15 +202,15 @@ void ink_lines(Ink *k, int which, size_t from, double x0, double y0, double x1, 
         if (even && NEXT_(k->d) < .4) for (size_t i = n; i > 1 && many == n; i--) { const LithoWord w = nth(which, r.at + i - 1); if (w.n && w.p[w.n - 1] == '.') many = i; }
         const double wide_ = even && many == n && n > 2 ? (x1 - x0 - all) / (double)(n - 1) : gap;
         for (size_t i = 0; i < many; i++) {
-            const LithoWord w = nth(which, r.at + i); const double l = ink_long(k, w, size, font);
+            const LithoWord w = nth(which, r.at + i); const double l = litho_ink_long(k, w, size, font);
             if (x + l > x1 + size) break;
-            if (bars) ink_rect(k, x, y - size * .75, x + l, y, c, cover * .55); else ink_text(k, w, x, y, size, font, 0., 0., c, cover);
+            if (bars) litho_ink_rect(k, x, y - size * .75, x + l, y, c, cover * .55); else litho_ink_text(k, w, x, y, size, font, 0., 0., c, cover);
             x += l + least(wide_, gap * 4.);
         }
         r.at += many;
     }
 }
-void ink_hand(Ink *k, int which, size_t from, double x0, double y0, double x1, double y1, double size, D3 c, double cover) {
+void litho_ink_hand(Ink *k, int which, size_t from, double x0, double y0, double x1, double y1, double size, D3 c, double cover) {
     // Joined up: each letter a few strokes of a wave whose height goes by the letter, so that it is somebody's hand and no print.
     size_t at = from;
     for (double y = y0 + size; y <= y1; y += size * 2.3) {
@@ -234,7 +234,7 @@ void ink_hand(Ink *k, int which, size_t from, double x0, double y0, double x1, d
             if (smooth.n > 2) {
                 D3s fine = curve_spline(k->m, smooth, false, 4); D2s q = {0};
                 for (size_t i = 0; i < fine.n; i++) PUSH(k->m, q, d2(fine.p[i].c[0], fine.p[i].c[1]));
-                ink_path(k, q.p, q.n, most(size * .075, 1.1 / (double)k->h), false, c, cover);
+                litho_ink_path(k, q.p, q.n, most(size * .075, 1.1 / (double)k->h), false, c, cover);
             }
             x += size * .55;
         }
@@ -242,19 +242,19 @@ void ink_hand(Ink *k, int which, size_t from, double x0, double y0, double x1, d
 }
 
 // ---- fields
-void ink_each(Ink *k, LithoDot (*f)(const void *of, double x, double y, LithoDot was), const void *of) {
+void litho_ink_each(Ink *k, LithoDot (*f)(const void *of, double x, double y, LithoDot was), const void *of) {
     for (size_t j = 0; j < k->h; j++) for (size_t i = 0; i < k->w; i++) { LithoDot *p = &k->px.p[j * k->w + i]; *p = f(of, ((double)i + .5) / (double)k->h, ((double)j + .5) / (double)k->h, *p); }
 }
-void ink_fade(Ink *k, double x0, double y0, double x1, double y1, D3 a, D3 b) {
+void litho_ink_fade(Ink *k, double x0, double y0, double x1, double y1, D3 a, D3 b) {
     const double h = (double)k->h; const size_t i0 = (size_t)within(x0 * h + .5, 0., (double)k->w), i1 = (size_t)within(x1 * h + .5, 0., (double)k->w), j0 = (size_t)within(y0 * h + .5, 0., h), j1 = (size_t)within(y1 * h + .5, 0., h);
-    for (size_t j = j0; j < j1; j++) { const D3 c = ink_mix(a, b, within((((double)j + .5) / h - y0) / (y1 - y0), 0., 1.)); for (size_t i = i0; i < i1; i++) k->px.p[j * k->w + i] = (LithoDot){{(float)c.c[0], (float)c.c[1], (float)c.c[2], 1.f}}; }
+    for (size_t j = j0; j < j1; j++) { const D3 c = litho_ink_mix(a, b, within((((double)j + .5) / h - y0) / (y1 - y0), 0., 1.)); for (size_t i = i0; i < i1; i++) k->px.p[j * k->w + i] = (LithoDot){{(float)c.c[0], (float)c.c[1], (float)c.c[2], 1.f}}; }
 }
-void ink_bars(Ink *k, double x0, double y0, double x1, double y1, uint32_t seed) {
+void litho_ink_bars(Ink *k, double x0, double y0, double x1, double y1, uint32_t seed) {
     Rolls r = rolls_new(seed, 0x4007); const double t = y1 - y0, one = (x1 - x0) / 66.; double x = x0 + one * 5.;
-    ink_rect(k, x0, y0, x1, y1, d3(.86, .86, .84), 1.);
-    while (x < x1 - one * 6.) { const double w = one * (1. + floor(rolls_next(&r) * 3.)), g = one * (1. + floor(rolls_next(&r) * 2.6)); ink_rect(k, x, y0 + t * .08, least(x + w, x1 - one * 4.), y1 - t * .2, HEX(111111), 1.); x += w + g; }
+    litho_ink_rect(k, x0, y0, x1, y1, d3(.86, .86, .84), 1.);
+    while (x < x1 - one * 6.) { const double w = one * (1. + floor(rolls_next(&r) * 3.)), g = one * (1. + floor(rolls_next(&r) * 2.6)); litho_ink_rect(k, x, y0 + t * .08, least(x + w, x1 - one * 4.), y1 - t * .2, HEX(111111), 1.); x += w + g; }
     char digits[14];
     for (int i = 0; i < 13; i++) digits[i] = (char)('0' + (int)(rolls_next(&r) * 9.99));
     digits[13] = 0;
-    ink_text(k, W(digits), (x0 + x1) / 2., y1 - t * .04, t * .12, SANS, .5, (x1 - x0) * .9, HEX(111111), 1.);
+    litho_ink_text(k, W(digits), (x0 + x1) / 2., y1 - t * .04, t * .12, SANS, .5, (x1 - x0) * .9, HEX(111111), 1.);
 }
