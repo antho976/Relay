@@ -136,7 +136,7 @@ void mason_block(Works *w, size_t part, D3 lo, D3 hi, const Cut *c, Map at) {
                 D3 q[4], face = {{0., 0., 0.}};
                 for (int i = 0; i < 4; i++) q[i] = on_face(corner, off, s << a | ROUND[i][0] << u | ROUND[i][1] << v, a);
                 face.c[a] = s ? 1. : -1.;
-                if (bulge > 0.) {
+                if (bulge > 0. && !(c->joined >> a & 1)) {
                     D3 m;
                     for (int k = 0; k < 3; k++) m.c[k] = (q[0].c[k] + q[1].c[k] + q[2].c[k] + q[3].c[k]) / 4.;
                     m.c[a] += face.c[a] * bulge;

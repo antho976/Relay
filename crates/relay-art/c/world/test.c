@@ -166,6 +166,19 @@ static void walls(void) {
         mem_close(m);
     }
 }
+/// Stones laid behind each other are paid for where they are seen, at ends and in doors: a town's gate must stay within what one may cost.
+static void thick(void) {
+    Mem mem, *m = &mem; mem_open(m);
+    size_t many[2];
+    for (int i = 0; i < 2; i++) {
+        RReal4 open = {{4., 3., 3.6, 0.}};
+        RGrown g = {.what = {.is = GROWN_KIND_KIT, .kit = {.what = recipe_words("wall"), .kind = recipe_words("ashlar"), .size = d3(8., i ? 1.4 : 0.4, 6.), .seed = 3, .age = 0.2, .open = {&open, 1, 0}, .round = true, .end = true}}};
+        many[i] = made(m, &g).from.n - 1;
+    }
+    if (many[1] <= many[0]) give_up("a thick wall is of single stones where one sees its end");
+    if (many[1] * 100 > many[0] * 115) { fprintf(stderr, "%zu faces, a thin one %zu\n", many[1], many[0]); give_up("a thick wall costs far more than a thin one"); }
+    mem_close(m);
+}
 static void houses(void) {
     static const char *const KINDS[] = {"brick", "stone", "timber"};
     for (size_t i = 0; i < 6; i++) {
@@ -246,7 +259,7 @@ static void winds(void) {
     if (r.hi[0] - r.lo[0] > 0.62f) give_up("a twisted column stands out over its foot");
     mem_close(m);
 }
-static void masons(void) { walls(); houses(); gates(); winds(); printf("walls, houses, castles and columns as masons make them\n"); }
+static void masons(void) { walls(); thick(); houses(); gates(); winds(); printf("walls, houses, castles and columns as masons make them\n"); }
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "kinds"; int n = argc > 2 ? atoi(argv[2]) : 100;
     if (!strcmp(what, "kinds")) { rooted(); bare(); laid(); kinds(); } else if (!strcmp(what, "masons")) masons(); else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);

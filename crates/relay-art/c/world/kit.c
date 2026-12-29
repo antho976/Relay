@@ -262,11 +262,15 @@ static void wall(Works *w, const RKit *k) {
             // Of a side nobody comes near one brick deep is laid, to the street.
             if (one_deep) { mason_block(w, 0, d3(a, y0, t.z0 + joint), d3(b, y0 + 0.10, t.z1 - joint), &c, (Map){under, &own}); continue; }
             // Where it is seen from its end a thick wall is of several stones, which meet elsewhere in every other course.
+            // Of bricks there is half a one more in each of those, of stones one less: a mason lays long ones through.
             size_t deep = 1; bool odd = false;
-            if (ends_there(opens, &t, lx)) { deep = upper_n(many_of(round(ly / (brick ? 0.225 : 0.62))), 1); odd = deep > 1 && many_of(round(t.z0 / (t.z1 - t.z0))) % 2; }
+            if (ends_there(opens, &t, lx)) { deep = upper_n(many_of(round(ly / (brick ? 0.225 : ly < 1.5 ? 0.62 : 0.87))), 1); odd = deep > 1 && many_of(round(t.z0 / (t.z1 - t.z0))) % 2; if (odd && !brick) { deep--; odd = false; } }
+            // In a joint as narrow as between cut stones it is flat; the last course is seen from above.
+            Cut own_ = c;
+            if (!brick && !rubble) own_.joined = (t.z1 < lz - k->gable - 0.01 ? 4 : 0) | (ends_there(opens, &t, lx) ? 0 : 1);
             for (size_t j = 0; j < deep + odd; j++) {
                 double p = most(((double)j - (odd ? 0.5 : 0.)) / (double)deep, 0.), q = least(((double)j + (odd ? 0.5 : 1.)) / (double)deep, 1.);
-                mason_block(w, 0, d3(a, j ? y0 + (y1 - y0) * p + joint : y0, t.z0 + joint), d3(b, j + 1 < deep + odd ? y0 + (y1 - y0) * q - joint : y1, t.z1 - joint), &c, (Map){under, &own});
+                mason_block(w, 0, d3(a, j ? y0 + (y1 - y0) * p + joint : y0, t.z0 + joint), d3(b, j + 1 < deep + odd ? y0 + (y1 - y0) * q - joint : y1, t.z1 - joint), &own_, (Map){under, &own});
             }
         }
     }
