@@ -26,9 +26,10 @@ static D3 on(const void *of, D3 p) { const On *o = of; double n = p.c[2] + (o->l
 static void tile(Bench *b, const Slope *s, const Lie *l, long k, long j) {
     Works *w = &b->w; long rows = (long)l->rows, many = (long)l->across; double wide = b->c / (double)many, row = b->c / (double)rows / l->cos_, half = s->kind != 1 && k & 1 ? 0.5 : 0.; long at = ((j % many) + many) % many;
     // The other way round it is the same: a hip has half its slope mirrored.
-    long back = half > 0. ? (many - at) % many : many - 1 - at; if (back < at) at = back;
-    // Whatever lies across a cell's rim, or ends there, is the same in all of them.
-    snap_seed(b, 0x10000 + (uint64_t)(((k % rows) + rows) % rows) * 512 + (uint64_t)at, SHARED);
+    long back = half > 0. ? (many - at) % many : many - 1 - at, r = ((k % rows) + rows) % rows;
+    // Whatever lies across a cell's rim, or ends there, is the same in all of them. What is amid it is the piece's own, or one sees the cells; but two eaves meet amid theirs.
+    bool rim = (b->is >= P_EAVE && b->is <= P_EAVE_RIGHT) || !at || !back || !r || r == rows - 1; if (rim && back < at) at = back;
+    snap_seed(b, 0x10000 + (uint64_t)r * 512 + (uint64_t)at, rim ? SHARED : ITS_OWN);
     double off = FROM(w->d, 0., s->kind == 2 ? 0.006 : 0.004), down = s->kind == 1 ? 0. : FROM(w->d, -0.012, 0.012), x0 = wide * ((double)j - half), y0 = row * (double)k + down, long_ = row * 1.12 - down; On o = {l, y0, long_, s->kind == 1 ? 0.030 : s->kind == 2 ? 0.026 : 0.017};
     if (s->kind != 1) {
         double t = s->kind == 2 ? 0.013 : 0.009;

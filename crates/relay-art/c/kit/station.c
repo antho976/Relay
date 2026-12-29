@@ -168,7 +168,7 @@ static D2s chamfered(Mem *m, double lo, double hi, double cut) { return D2S(d2(l
 static void corner_out(Bench *b) {
     static const double ROW[4] = {0., 1.34, 2.72, 4.}; Mem *m = b->w.m; double t = b->t, cut = t * 0.42;
     snap_seed(b, 1, ITS_OWN);
-    snap_prism(b, FRAME, chamfered(m, 0.004, t - 0.045, cut - 0.026), 0., b->h - 0.03, 0.);
+    snap_prism(b, FRAME, chamfered(m, 0.004, t - 0.045, cut - 0.026), 0., b->h - 0.03, 0.); snap_lean(b, NULL, true);
     if (b->w.level >= 2) return;
     for (int r = 0; r < 3; r++) {
         // As the walls' own plates are cut off here, so do these begin: one skin round the corner, bevelled above and below.
@@ -197,7 +197,7 @@ static void end(Bench *b, bool left) {
     Mem *m = b->w.m; double e = 0.30, t = b->t, a = left ? -e : 0.004, c = left ? -0.004 : e, cut = 0.08;
     D2s o = left ? D2S(d2(a, -0.06 + cut), d2(a + cut, -0.06), d2(c, -0.06), d2(c, t + 0.02), d2(a + cut, t + 0.02), d2(a, t + 0.02 - cut)) : D2S(d2(a, -0.06), d2(c - cut, -0.06), d2(c, -0.06 + cut), d2(c, t + 0.02 - cut), d2(c - cut, t + 0.02), d2(a, t + 0.02));
     snap_seed(b, 1, ITS_OWN);
-    snap_prism(b, FRAME, o, -0.006, b->h - 0.02, 0.);
+    snap_prism(b, FRAME, o, -0.006, b->h - 0.02, 0.); snap_lean(b, NULL, false);
     if (b->w.level >= 2) return;
     D2s p = {0};
     for (size_t i = 0; i < o.n; i++) PUSH(m, p, d2(o.p[i].c[0] + (left ? (o.p[i].c[0] < c - 0.01 ? -0.022 : 0.) : o.p[i].c[0] > a + 0.01 ? 0.022 : 0.), o.p[i].c[1] + (o.p[i].c[1] < t / 2. ? -0.022 : 0.022)));

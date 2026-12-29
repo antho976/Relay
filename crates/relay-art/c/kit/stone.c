@@ -170,7 +170,7 @@ static void core(Bench *b, const Laid *l, D3 lo, D3 hi) { snap_seed(b, 2, ITS_OW
 /// The post outside a corner: x and y from 0 to the walls' thickness, a wall's right end at x = 0 and the next one's left end at y = 0.
 void stone_out(Bench *b, const Laid *l, double high) {
     Reals z = stone_courses(b, l, high); double t = b->t, in = b->w.level >= 2 ? 0. : 0.013;
-    core(b, l, d3(0.004, 0.004, 0.), d3(t - in, t - in, high - 0.03));
+    const Mark fill = snap_mark(b); core(b, l, d3(0.004, 0.004, 0.), d3(t - in, t - in, high - 0.03)); snap_lean(b, &fill, true);
     if (b->w.level >= 2) return;
     for (size_t j = 0; j + 1 < z.n; j++) {
         double left, right; const Mark a = snap_mark(b);
@@ -201,7 +201,7 @@ void stone_in(Bench *b, const Laid *l, double high) {
 void stone_end(Bench *b, const Laid *l, bool left) {
     Reals z = stone_courses(b, l, b->h); double t = b->t, e = most(t * 0.86, 0.3), in = b->w.level >= 2 ? 0. : 0.013, s = left ? -1. : 1.;
     double lo = least(s * 0.004, s * (e - in)), hi = most(s * 0.004, s * (e - in));
-    core(b, l, d3(lo, in, 0.), d3(hi, t - in, b->h - 0.03));
+    const Mark fill = snap_mark(b); core(b, l, d3(lo, in, 0.), d3(hi, t - in, b->h - 0.03)); snap_lean(b, &fill, false);
     if (b->w.level >= 2) return;
     for (size_t j = 0; j + 1 < z.n; j++) {
         double reach = 0.;

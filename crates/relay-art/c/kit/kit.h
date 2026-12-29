@@ -67,3 +67,7 @@ LIST(SnapFault, SnapFaults);
 typedef struct { size_t pairs, places; double worst; SnapFaults faults; } SnapFit;         // places: looked at; worst: the largest step there is, in millimetres
 SnapFit snap_fit(Mem *m, const RSnap *s, SnapOfs of, unsigned threads);
 SnapFit snap_fit_placed(Mem *m, const RSnap *s, SnapOfs of, const SnapPuts *puts, unsigned threads);     // the same of what somebody put
+/// So many looks at a building from outside and from its rooms: how many met something, and how many of those a face from behind, which an engine does not
+/// draw. `worst`: the piece that shows the most of them; NULL for none.
+typedef struct { size_t met, behind; const char *worst; } SnapSeen;
+SnapSeen snap_seen(Mem *m, const RSnap *s, SnapOfs of, const SnapPlan *plan, size_t looks, unsigned threads);

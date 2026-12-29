@@ -54,6 +54,7 @@ void snap_split(Bench *b, const Mark *from, int axis, double step);
 typedef D3 (*Move)(const void *of, D3 p);
 void snap_move(Bench *b, const Mark *from, Move f, const void *of);
 void snap_shift(Bench *b, const Mark *from, D3 by);
+void snap_lean(Bench *b, const Mark *from, bool both);                                 // the top of what fills a post, as that of the wall beside it is; `both`: round a corner
 void snap_swap(Bench *b, const Mark *from);                                          // x for y, and right side out again
 D3 snap_by_xf(const void *xf, D3 p);
 D3 snap_lying(const void *of, D3 p);                                                 // a plate laid on its back, its front up: (x, y deep, z) to (x, z, -y)

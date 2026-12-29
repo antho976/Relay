@@ -153,13 +153,13 @@ static void leaf(Bench *b) {
 // ---- posts, floors, stairs
 static void corner_out(Bench *b) {
     double t = b->t, k = wide_(b), h = b->h; Hew w = oak(b, 2, Z0);
-    snap_seed(b, 1, ITS_OWN); snap_block(b, PLASTER, d3(0.004, 0.004, 0.), d3(t - 0.05, t - 0.05, h - 0.03), (Hew){.along = 2}, FLAT_);
+    snap_seed(b, 1, ITS_OWN); snap_block(b, PLASTER, d3(0.004, 0.004, 0.), d3(t - 0.05, t - 0.05, h - 0.03), (Hew){.along = 2}, FLAT_); snap_lean(b, NULL, true);
     snap_seed(b, 2, ITS_OWN); snap_block(b, BEAM, d3(0.003, 0.003, k * 0.9), d3(t + 0.016, t + 0.016, h - k * 0.9), w, FLAT_);
     // The beams that lie under and over it, halved over each other: one stands out past the other.
     for (int i = 0; i < 2; i++) for (int e = 0; e < 2; e++) {
         double z0 = i ? h - k : 0.002, z1 = i ? h - 0.012 : k, out = (i + e) % 2 ? 0.012 : 0.055; const Mark a = snap_mark(b);
         snap_seed(b, 0x10 + (uint64_t)i, SHARED);
-        snap_block(b, BEAM, d3(-0.3, t - 0.12, z0 + (e ? 0.0015 : 0.)), d3(t + out, t + 0.012, z1 - (e ? 0.0015 : 0.)), through(b, 0), FLAT_);
+        snap_block(b, BEAM, d3(-0.3, t - 0.12, z0 + (e ? 0.0011 : 0.)), d3(t + out, t + 0.012, z1 - (e ? 0.0011 : 0.)), through(b, 0), FLAT_);
         snap_cut(b, &a, d3(-1., 0., 0.), 0.);
         if (e) snap_swap(b, &a);
     }
@@ -172,9 +172,11 @@ static void corner_in(Bench *b, double foot) {
 }
 static void end(Bench *b, bool left) {
     double e = most(b->t * 0.86, 0.3), t = b->t, h = b->h, a = left ? -e : 0.002, c = left ? -0.002 : e, k = wide_(b), p = left ? -e - 0.012 : e - k, q = left ? -e + k : e + 0.012;
-    snap_seed(b, 1, ITS_OWN); snap_block(b, PLASTER, d3(least(a, c) + (left ? 0.02 : 0.), 0., 0.), d3(most(a, c) - (left ? 0. : 0.02), t - 0.032, h - 0.03), (Hew){.along = 2}, FLAT_);
+    snap_seed(b, 1, ITS_OWN); snap_block(b, PLASTER, d3(least(a, c) + (left ? 0.02 : 0.), 0., 0.), d3(most(a, c) - (left ? 0. : 0.02), t - 0.032, h - 0.03), (Hew){.along = 2}, FLAT_); snap_lean(b, NULL, false);
     snap_seed(b, 2, ITS_OWN); snap_block(b, BEAM, d3(p, -0.012, 0.), d3(q, t + 0.010, h - 0.012), oak(b, 2, Z0), FLAT_);
     for (int i = 0; i < 2; i++) { snap_seed(b, 0x10 + (uint64_t)i, SHARED); snap_block(b, BEAM, d3(least(a, c), t - 0.12, i ? h - k : 0.002), d3(most(a, c), t + 0.012, i ? h - 0.012 : k), through(b, Y0 | (left ? X1 : X0)), FLAT_); }
+    // The other half of the post that stands across the wall's end.
+    if (b->w.level < 2) { const Mark from = snap_mark(b); post(b, 0., k, k * 0.95, h - k * 0.95, 0x12, SHARED); snap_cut(b, &from, d3(left ? 1. : -1., 0., 0.), 0.); }
     if (b->w.level < 2) { Mem *m = b->w.m; snap_seed(b, 0x40, SHARED); snap_draw(b, WOOD, D2S(d2(0.02, 0.13), d2(-0.010, 0.13), d2(-0.022, 0.105), d2(-0.022, -0.004), d2(0.02, -0.004)), least(a, c) + (left ? k * 0.7 : -0.002), most(a, c) - (left ? -0.002 : k * 0.7), true, FLAT_); snap_block(b, BEAM, d3(0. - (left ? e * 0.55 : -e * 0.45), t - 0.10, k), d3(0. - (left ? e * 0.45 : -e * 0.55), t - 0.004, h - k), oak(b, 2, Y0 | Z0 | Z1), FLAT_); }
 }
 static void floored(Bench *b) {

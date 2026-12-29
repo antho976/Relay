@@ -275,6 +275,9 @@ void snap_move(Bench *b, const Mark *from, Move f, const void *of) {
 }
 static D3 shifted(const void *of, D3 p) { return dadd(p, *(const D3 *)of); }
 void snap_shift(Bench *b, const Mark *from, D3 by) { snap_move(b, from, shifted, &by); }
+typedef struct { double high, thick; bool both; } Top_;
+static D3 topped(const void *of, D3 p) { const Top_ *t = of; if (p.c[2] > t->high - 0.05) p.c[2] = t->high - 0.004 - 0.03 * within(most(p.c[1], t->both ? p.c[0] : 0.) / t->thick, 0., 1.); return p; }
+void snap_lean(Bench *b, const Mark *from, bool both) { Top_ t = {b->h, b->t, both}; snap_move(b, from, topped, &t); }
 D3 snap_by_xf(const void *of, D3 p) { const Xf *x = of; D3 o; for (int k = 0; k < 3; k++) o.c[k] = x->m[k][0] * p.c[0] + x->m[k][1] * p.c[1] + x->m[k][2] * p.c[2] + x->m[k][3]; return o; }
 D3 snap_lying(const void *of, D3 p) { (void)of; return d3(p.c[0], p.c[2], -p.c[1]); }
 /// What was laid face up on z = 0 as it is seen in a mirror at the floor, and moved: a ceiling at `z`.

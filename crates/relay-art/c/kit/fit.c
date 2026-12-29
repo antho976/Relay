@@ -58,7 +58,7 @@ static void shape_some(void *of, size_t from, size_t to) {
     Lot *l = of;
     for (size_t i = from; i < to; i++) {
         Shape_ *o = &l->shapes[i]; Mem *m = &l->each[i]; size_t like = i < P_MANY ? i : l->of.p[i - P_MANY].like; RSnap one = *l->s; Meshes all = {0};
-        if (i < P_MANY && (!snap_has(l->s->style, i) || (i == P_ROOF && false))) continue;
+        if (i < P_MANY && !snap_has(l->s->style, i)) continue;
         o->name = i < P_MANY ? snap_piece(i)->name : l->of.p[i - P_MANY].name;
         if (i < P_MANY) {
             one.what = recipe_words(o->name);
@@ -322,5 +322,48 @@ SnapFit snap_fit(Mem *m, const RSnap *s, SnapOfs of, unsigned threads) {
     }
     once(&o); shut(&l);
     o.pairs = pairs.n;
+    return o;
+}
+
+// ---- what is seen from behind
+typedef struct { const Lot *l; const Stands *all; const Ids *every; const SnapPlan *plan; const Rolls *d; First *found; uint8_t *met; } Eyes;
+static void look_about(void *of, size_t from, size_t to) {
+    const Eyes *e = of; const RSnap *s = e->l->s; double c = s->size.c[0], h = s->size.c[2], w = 0., deep = (double)e->plan->rows.n; size_t rows = e->plan->rows.n;
+    for (size_t y = 0; y < rows; y++) w = most(w, (double)e->plan->rows.p[y].n);
+    for (size_t i = from; i < to; i++) {
+        Rolls d = rolls_new(e->d->at, i); double a = NEXT(d), b = NEXT(d), up = NEXT(d); D3 eye, at;
+        if (i % 2) {
+            // From within a room, any way.
+            size_t x = many_of(floor(a * w)), y = many_of(floor(b * deep)); bool stairs = false; const Text *row = &e->plan->rows.p[rows - 1 - y];
+            for (size_t q = 0; q < rows; q++) stairs |= x < e->plan->rows.p[q].n && e->plan->rows.p[q].p[x] == 'S';
+            if (x >= row->n || row->p[x] == '.' || row->p[x] == ' ' || stairs) continue;
+            double dx = FROM(d, 0.3, 0.7), dy = FROM(d, 0.3, 0.7), dz = FROM(d, 0.9, 2.1), wx = FROM(d, -0.5, 0.5), wy = FROM(d, -0.5, 0.5), wz = FROM(d, -0.5, 0.5);
+            eye = d3(((double)x + dx) * c, ((double)y + dy) * c, floor(up * e->plan->storeys) * h + dz); at = dadd(eye, d3(wx, wy, wz));
+        } else {
+            double far = (w + deep) * c, dx = NEXT(d), dy = NEXT(d), dz = NEXT(d);
+            eye = d3(w * c / 2. + far * cos(a * TAU64), deep * c / 2. + far * sin(a * TAU64), 1. + b * h * e->plan->storeys * 2.5); at = d3(dx * w * c, dy * deep * c, dz * h * (e->plan->storeys + 0.8));
+        }
+        e->met[i] = meets(e->l, e->all, e->every, 0, small(eye), unit(small(dsub(at, eye))), 1e3f, &e->found[i]);
+    }
+}
+SnapSeen snap_seen(Mem *m, const RSnap *s, SnapOfs of, const SnapPlan *plan, size_t looks, unsigned threads) {
+    SnapSeen o = {0}; SnapPuts puts = {0}; Lot l; Stands all = {0}; Ids every = {0}; Tallies by = {0}; LIST(First, Firsts); Firsts found = {0}; Flags met = {0}; Rolls d = rolls_new(s->seed, 0x5ee); size_t most_ = 0;
+    if (snap_lay(m, s, plan, &puts) || !puts.n || !plan->rows.n) return o;
+    opened(&l, m, s, of, threads); stands_of(&l, &puts, &all);
+    for (size_t i = 1; i < all.n; i++) PUSH(m, every, (uint32_t)i);
+    SIZED(m, by, l.n); SIZED(m, found, looks); SIZED(m, met, looks);
+    for (size_t i = 0; i < l.n; i++) by.p[i] = 0;
+    for (size_t i = 0; i < looks; i++) { met.p[i] = false; found.p[i] = (First){0}; }
+    Eyes e = {&l, &all, &every, plan, &d, found.p, met.p};
+    if (all.n) share(looks, 64, threads, look_about, &e);
+    for (size_t i = 0; i < looks; i++) {
+        if (!met.p[i]) continue;
+        size_t is = all.p[found.p[i].stand].shape; o.met++;
+        // A pane is one sheet, seen from both sides.
+        if (!found.p[i].back || is == P_PANE || is == P_PANE2 || is == P_BASE_PANE) continue;
+        o.behind++;
+        if (++by.p[is] > most_) { most_ = by.p[is]; o.worst = l.shapes[is].name; }
+    }
+    shut(&l);
     return o;
 }
