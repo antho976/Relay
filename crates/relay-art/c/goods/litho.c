@@ -81,7 +81,7 @@ static void border(Ink *k, double by, double t, D3 c) { ink_frame(k, by, by, X -
 
 // ---- on food
 static void can(Ink *k) {
-    static const uint32_t M[] = {0xa8211b, 0x1f4a7a, 0x2c6a3a, 0xb8761a, 0x7a2348, 0x25606a}; const D3 main_ = INK(0, ANY(M)), paper = INK(1, 0xf0e4c8), gold = HEX(c79a3c); const double c = X / 2., f = least(X * .27, .62);
+    static const uint32_t M[] = {0xa8211b, 0x1f4a7a, 0x2c6a3a, 0xb8761a, 0x7a2348, 0x25606a}; const D3 main_ = INK(0, ANY(M)), paper = INK(1, 0xf0e4c8), gold = HEX(c79a3c); const double c = X / 2., f = least(X * (X > 1.6 ? .19 : .27), .62);
     sheet(k, main_);
     ink_rect(k, 0, .50, X, 1, paper, 1.);
     ink_rect(k, 0, .485, X, .515, gold, 1.); ink_rect(k, 0, 0, X, .035, gold, 1.); ink_rect(k, 0, .965, X, 1, gold, 1.); ink_rect(k, 0, .905, X, .945, main_, 1.);
@@ -186,7 +186,7 @@ static void soda(Ink *k) {
         BLOB(k, white, 1., d2(c - w, .60), d2(c - w * .4, .52), d2(c + w * .2, .74), d2(c + w, .62), d2(c + w, .70), d2(c + w * .2, .82), d2(c - w * .4, .62), d2(c - w, .68));
         if (!k->a->words.n || k->a->seed % 2) for (int j = 0; j < 9; j++) { const double x = c + (NEXT_(k->d) - .5) * w * 1.6, y = .10 + NEXT_(k->d) * .8; ink_ring(k, x, y, .02 + .02 * NEXT_(k->d), .006, white, .45); }
         k->turn = -14.; k->about[0] = c; k->about[1] = .42;
-        name_in(k, OR(0, "ZING"), c, .22, .56, w * 1.42, SANS, .22, white, &(D3){{.02, .02, .03}});
+        name_in(k, OR(0, "ZING"), c, .22, .56, w * 1.12, SANS, .22, white, &(D3){{.02, .02, .03}});
         k->turn = 0.;
         ink_text(k, OR(1, "cola"), c + w * .2, .92, .06, SANS, .5, w, white, 1.);
     }
@@ -548,6 +548,8 @@ const LithoPic *litho_made(Mem *m, const LithoAsk *a, double dot) {
     for (int i = 0; i < 2; i++) k.has[i] = a->fonts && !font_open(a->fonts[i].p, a->fonts[i].n, &k.fonts[i]);
     ALL[is].draw(&k);
     mem_close(&mine);
+    // An ink made lighter by its age may have come to more than white.
+    for (size_t i = 0; i < top->px.n; i++) for (int z = 0; z < 4; z++) top->px.p[i].c[z] = mostf(0.f, leastf(1.f, top->px.p[i].c[z]));
     // Bare paper has the colour of the ink beside it, so that no edge is dark where it is read between two dots.
     LithoPic *was = top;
     while (was->w > 8 && was->h > 8) {

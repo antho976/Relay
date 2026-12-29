@@ -103,8 +103,8 @@ def bucket_(o): return None
 def basket(o, w=.36, d=.26, h=.14, handle=True):
     g = new(o); wk = like(o, "wood", own(o, "#a87a42"), kind="oak", boards=0); rows = 11
     def at_(a, z): k = 1 + .16 * z / h; q = 1 / pow(pow(abs(cos(a)), 3.2) + pow(abs(sin(a)), 3.2), 1 / 3.2); return (w / 2. / 1.16 * k * q * cos(a), d / 2. / 1.16 * k * q * sin(a), z)
-    ns = 30
-    for r_ in range(rows): z = .008 + (h - .016) * r_ / (rows - 1); put_(g, solid.tube([tuple([p * (1 + (.016 if j % 2 else -.016) * (1 if r_ % 2 else -1)) if t < 2 else p for t, p in enumerate(at_(2 * pi * j / (2 * ns), z))]) for j in range(2 * ns)], .0062, seg=6, closed=True), "Wicker", wk)
+    ns = 24
+    for r_ in range(rows): z = .008 + (h - .016) * r_ / (rows - 1); put_(g, solid.tube([tuple([p * (1 + (.016 if j % 2 else -.016) * (1 if r_ % 2 else -1)) if t < 2 else p for t, p in enumerate(at_(2 * pi * j / (2 * ns), z))]) for j in range(2 * ns)], .0062, seg=5, closed=True), "Wicker", wk)
     for i in range(ns): a = 2 * pi * (i + .5) / ns; put_(g, solid.tube([at_(a, .002), at_(a, h)], .0036, seg=5), "Wicker")
     put_(g, solid.tube([at_(2 * pi * j / 48, h) for j in range(48)], .0095, seg=8, closed=True), "Wicker"); put_(g, solid.tube([at_(2 * pi * j / 48 + .06, h + .008) for j in range(48)], .0058, seg=6, closed=True), "Wicker")
     put_(g, plate_([at_(2 * pi * j / 32, 0)[:2] for j in range(32)], .006), "Wicker")

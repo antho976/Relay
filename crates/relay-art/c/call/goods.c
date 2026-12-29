@@ -106,12 +106,14 @@ static bool state_there(Star *s, Text kind, Text state, bool tell) {
 Val call_ware(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "room.goods", 1, "kind", "state", "seed", "label", "color", "scale");
-    const Text kind = meant(s, text(&b, "kind", ""), false), state = text(&b, "state", "new"); const Val label = got(&b, "label"), color = got(&b, "color"), *p; const uint32_t seed = call_seeded(&b); const double scale = real(&b, "scale", 1.); size_t n = 0;
+    const Text kind = meant(s, text(&b, "kind", ""), false); Text state = low(s, text(&b, "state", "new")); const Val label = got(&b, "label"), color = got(&b, "color"), *p; const uint32_t seed = call_seeded(&b); const double scale = real(&b, "scale", 1.); size_t n = 0;
     if (BAD) return WRONG_;
     if (!among(scale, .05, 20.)) STOP("%s is how many times as large as it usually is, .05 to 20, not %g", call_what(&b, "scale"), scale);
     if (has(&b, "color")) call_color(s, color, call_what(&b, "color"));
     if (has(&b, "color") && !is_text(color)) STOP("%s is as \"#b8322a\"", call_what(&b, "color"));
     if (has(&b, "label") && !is_text(label)) { if (!star_a_list(s, label, call_what(&b, "label"), &p, &n)) return WRONG_; for (size_t i = 0; i < n; i++) if (!is_text(p[i])) STOP("%s is what is printed on it: a word or a list of them, not %v", call_what(&b, "label"), p[i]); }
+    const Val as = in_book(s, "SAID", state);
+    if (given(as) && !state_there(s, kind, state, false)) state = said(as);
     if (!state_there(s, kind, state, true)) return WRONG_;
     return made(s, kind, state, seed, color, label, scale);
 }
@@ -158,6 +160,8 @@ static bool built(Star *s, Text name, Val v, uint32_t size, bool lods, uint32_t 
     const Val asked[] = {star_text(s, name), v, star_int(size), star_bool(lods), star_text(s, hulls > 1 ? T("convex") : T("hull")), star_int(hulls)};
     star_book_call(s, book(s), "asset_", asked, COUNT(asked));
     if (BAD) return false;
+    RAssetRecipes *all = &store(s)->recipe.assets;
+    if (all->n) AT(*all, all->n - 1).itself = true;
     ADD(*to, (CallStood){.mesh = name, .xf = xf_none(), .kind = "Static", .props = {.kind = JSON_OBJECT}});
     return true;
 }
@@ -182,7 +186,7 @@ Val call_stock(CALL_ARGS) {
     UNUSED_;
     static const char *const HOW[] = {"rows", "loose", "heap"};
     OPTIONS(b, "room.stock", 3, "name", "on", "of", "at", "full", "how", "state", "seed", "size", "lods");
-    const Text name = call_built_name(&b), state = text(&b, "state", "new"), how = has(&b, "how") ? call_one_of(&b, "how", "rows", HOW, 3) : T(""); const Val on = got(&b, "on"), of_ = got(&b, "of"), *p = &of_; size_t n = 1; const uint32_t seed = call_seeded(&b), size = pixels(&b);
+    const Text name = call_built_name(&b), asked_ = low(s, text(&b, "state", "new")), as = said(in_book(s, "SAID", asked_)), state = as.n ? as : asked_, how = has(&b, "how") ? call_one_of(&b, "how", "rows", HOW, 3) : T(""); const Val on = got(&b, "on"), of_ = got(&b, "of"), *p = &of_; size_t n = 1; const uint32_t seed = call_seeded(&b), size = pixels(&b);
     const double full = call_share(&b, "full", .9); const bool lods = flag(&b, "lods", true); GoodsTops tops = {0}; CallSet all = {0}; Text holds = T("");
     if (BAD) return WRONG_;
     if (on.kind == V_TEXT || held(on, &GOODS)) {
@@ -202,8 +206,8 @@ Val call_stock(CALL_ARGS) {
     if (BAD) return WRONG_;
     // Nobody reaches the top of a bookcase when it has boards.
     Val *where = star_room(s, (tops.n + 1) * sizeof *where); size_t many = 0; bool low_ = false;
-    for (size_t i = 0; i < tops.n; i++) low_ |= tops.p[i].z < 1.65;
-    for (size_t i = 0; i < tops.n; i++) { const GoodsTop *t = &tops.p[i]; if (t->z > 1.65 && t->high > 8. && low_) continue; where[many++] = star_tuple(s, (const Val[]){star_num(t->lo.c[0]), star_num(t->lo.c[1]), star_num(t->hi.c[0]), star_num(t->hi.c[1]), star_num(t->z), star_num(t->high)}, 6); }
+    for (size_t i = 0; i < tops.n; i++) low_ |= tops.p[i].z < 1.85;
+    for (size_t i = 0; i < tops.n; i++) { const GoodsTop *t = &tops.p[i]; if (t->z > 1.85 && t->high > 8. && low_) continue; where[many++] = star_tuple(s, (const Val[]){star_num(t->lo.c[0]), star_num(t->lo.c[1]), star_num(t->hi.c[0]), star_num(t->hi.c[1]), star_num(t->z), star_num(t->high)}, 6); }
     if (!holds.n && !many) STOP("%s has nowhere flat to put anything on", call_what(&b, "on"));
     if (of_.kind == V_LIST || of_.kind == V_TUPLE) star_a_list(s, of_, call_what(&b, "of"), &p, &n);
     Val *what = star_room(s, (n + 1) * sizeof *what);

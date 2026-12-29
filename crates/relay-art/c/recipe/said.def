@@ -497,6 +497,8 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     F(RStuffs, stuffs, ANY)
     // Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
     F(bool, scenic, OUT)
+    // Made by the tool's own recipe: what is said of how to mend one is not for whoever asked for it.
+    F(bool, itself, OUT)
     // Where it is handled, 0 to 1: in its materials once it is done.
     F(RFields, used, OUT)
     F(RSpan, span, 0))

@@ -1,0 +1,16 @@
+room.goods("lofe") # there are no goods called "lofe"; a family's name lists its own: bakery, fruit
+room.goods("kitchen") # "kitchen" is a family of goods, one of: plate, small plate, bowl
+room.goods("loaf", "open") # room.goods() `state`: a loaf is new, cut, eaten, rotten, not "open"
+room.goods() # room.goods() needs `kind`
+room.goods("can", label=3) # `label` should be a list
+room.stock("A", "loaf", "apple") # nothing goes into a loaf
+room.stock("A", (50, 1), "apple") # a place is (width, depth) in metres, .1 to 20, not (50, 1)
+room.stock("A", (1, 1), []) # `of` is empty
+room.stock("A", (1, 1), "grocr") # there are no goods called "grocr"; did you mean "grocer"?
+room.stock("A", (1, 1), 4) # is the name of a set or of goods
+room.stock("A", room.shelf(), "books", how="piled") # `how` is one of rows, loose, heap, not "piled"
+room.stock("A", (1, 1), "books", size=300) # the side of its pictures, 256, 512, 1024, 2048 or 4096, not 300
+room.build("A", room.goods("can"), size=77) # the side of its pictures, 256, 512, 1024, 2048 or 4096, not 77
+solid.label((0, .1)) # `size` is (across, up) in metres, above 0, not 0
+solid.label((.2, .1), r=.03, disc=True) # round a radius of 0.03 goes no more than 0.188
+tex.print("cann", size=(.1, .1)) # not "cann"

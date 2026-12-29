@@ -59,8 +59,8 @@ PIECES = {"pawn": (mm((0, 0), (13, 0), (13, 4), (11, 6), (10, 8), (6, 14), (4.6,
 def piece_(g, name, mat, at, m, turn=0):
     k = PIECES.get(name)
     if k:
-        put_(g, solid.lathe(k[0], seg=18), mat, m, at=at)
-        if k[1]: put_(g, solid.ball(k[1], seg=12), mat, m, at=(at[0], at[1], at[2] + k[2]))
+        put_(g, solid.lathe(k[0], seg=14), mat, m, at=at)
+        if k[1]: put_(g, solid.ball(k[1], seg=10), mat, m, at=(at[0], at[1], at[2] + k[2]))
         if name == "king": put_(g, solid.box((.0028, .0022, .013), bev=.0005), mat, m, at=(at[0], at[1], at[2] + .078)); put_(g, solid.box((.0088, .0022, .0028), bev=.0005), mat, m, at=(at[0], at[1], at[2] + .0795))
         return g
     c = clay(.0010).meld(solid.lathe(mm((0, 0), (14, 0), (14, 5), (11, 8), (8.5, 12), (0, 13)), seg=28), join=0).limb([(0, .002, .010, .0088, .0070), (0, .003, .028, .0085, .0062), (0, -.001, .044, .0070, .0052)], join=.003, up=(1, 0, 0)).limb([(0, -.001, .045, .0062, .0050), (0, -.010, .040, .0052, .0044), (0, -.0155, .0345, .0042, .0038)], join=.002, up=(1, 0, 0)).limb([(.0022, .003, .047, .0018), (.0026, .003, .054, .0008)], join=.001).limb([(-.0022, .003, .047, .0018), (-.0026, .003, .054, .0008)], join=.001)
@@ -127,8 +127,8 @@ def doll(o):
     for q in (1, -1): put_(g, solid.cyl(.0036, .0022, seg=14, rot=(90, 0, 0)).bevel(.0007), "Eyes", bk, at=(q * .0115, -.0298, .2035), rot=(0, 0, q * 18)); put_(g, clay(.0008).limb([(q * .017, -.012, .012, .0115), (q * .018, -.022, .011, .0118)]).fewer(tris=140), "Shoes", bk); put_(g, clay(.0008).ball((q * .0445, -.006, .172), (.0075, .0060, .0060)).fewer(tris=90), "Bows", lacquer(c))
     return put_(g, bar([(-.0080, -.0300, .1905), (0, -.0318, .1870), (.0080, -.0300, .1905)], .0009, 6, bend=.004), "Mouth", [layer(color="#a83a34", rough=.8, metal=0)])
 def kite(o):
-    c = [own(o, bright(o)), bright(o, 1), bright(o, 3), bright(o, 2)]; g = new(o); w, h = .36, .46; O = (0, .06, .018); P = [(0, h * .5, .003), (-w / 2, .10, .003), (0, -h * .5, .003), (w / 2, .10, .003)]
-    for i in range(4): a, b = P[i], P[(i + 1) % 4]; put_(g, solid.mesh([O, a, b] + [(x, y, z - .0006) for x, y, z in (O, a, b)], [(0, 1, 2), (3, 5, 4), (0, 3, 4), (0, 4, 1), (1, 4, 5), (1, 5, 2), (2, 5, 3), (2, 3, 0)]), "Paper%d" % i, [layer(color=c[i], rough=.8, metal=0, height=n("fbm", .02) * .0004)])
+    c = [own(o, bright(o)), bright(o, 1), bright(o, 3), bright(o, 2)]; g = new(o); w, h = .36, .46; O = (0, .06, .018); inn = lambda p, m_: tuple([p[q] + (m_[q] - p[q]) * .004 for q in range(3)]); P = [(0, h * .5, .003), (-w / 2, .10, .003), (0, -h * .5, .003), (w / 2, .10, .003)]
+    for i in range(4): a, b = P[i], P[(i + 1) % 4]; m_ = tuple([(O[q] + a[q] + b[q]) / 3 for q in range(3)]); T = [inn(v, m_) for v in (O, a, b)]; put_(g, solid.mesh(T + [(x, y, z - .0006) for x, y, z in T], [(0, 1, 2), (3, 5, 4), (0, 3, 4), (0, 4, 1), (1, 4, 5), (1, 5, 2), (2, 5, 3), (2, 3, 0)]), "Paper%d" % i, [layer(color=c[i], rough=.8, metal=0, height=n("fbm", .02) * .0004)])
     m = like(o, "wood", kind="pine"); put_(g, bar([P[0], O, P[2]], .0024, 8), "Wood", m); put_(g, bar([P[1], O, P[3]], .0024, 8), "Wood"); t = [(.03 * sin(i * .9), -h * .5 - .028 * i, .0014) for i in range(12)]; put_(g, bar(t, .0009, 6, bend=.01), "String", [layer(color="#ece6d4", rough=.95, metal=0)])
     for i in range(2, 11, 2): x, y, z = t[i]; k = clay(.0011).ball((x, y, z + .002), (.004, .004, .003)).flap([(x, y, z + .001), (x - .022, y + .010, z + .003), (x - .024, y - .009, z)], .0010, join=.001).flap([(x, y, z + .001), (x + .022, y + .008, z), (x + .023, y - .011, z + .003)], .0010, join=.001); put_(g, k.fewer(tris=110), "Bow%d" % (i % 4), [layer(color=c[i // 2 % 4], rough=.8, metal=0)])
     return g

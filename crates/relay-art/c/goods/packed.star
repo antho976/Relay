@@ -64,7 +64,7 @@ def jar(o, what=None):
         if pick_:
             m = [layer(color=tex.ramp(n("fbm", .012, rough=.6, seed=s) * .7 + tex.part() * .3, ["#3f5a1c", "#6f8a2c", "#93a24a"] if "ONION" not in name[0] else ["#d8cfae", "#efe8cc"]), rough=.15, metal=0, height=n("spots", .005) * .0005)]
             g["stuff"]["Brine"] = {"glass": 1, "ior": 1.33, "depth": .12, "color": "#dfe6b0", "rough": .02}; put_(g, turned(q, 32), "Brine")
-            for i in range(13): a_ = i * 2.4; put_(g, clay(.0010).limb([(0, 0, -.026, .005), (.001, 0, -.012, .0095), (.002, 0, .012, .0098), (0, 0, .026, .005)]).fewer(tris=140) if "GHERK" in name[0] or o["label"] else solid.ball(.0115, seg=12), "Pickle", m, at=(.024 * cos(a_) * (1 if i % 4 else 0), .024 * sin(a_) * (1 if i % 4 else 0), .034 + (i % 3) * .034), rot=(8 * (i % 3), 12 * (i % 2), 40 * i))
+            for i in range(13): a_ = i * 2.4; put_(g, clay(.0010).limb([(0, 0, -.026, .005), (.001, 0, -.012, .0095), (.002, 0, .012, .0098), (0, 0, .026, .005)]).fewer(tris=140) if "GHERK" in name[0] or o["label"] else solid.ball(.0115, seg=12), "Pickle", m, at=(.024 * cos(a_) * (1 if i % 4 else .1), .024 * sin(a_) * (1 if i % 4 else .1), .034 + (i % 3) * .034 + .0006 * i), rot=(8 * (i % 3), 12 * (i % 2), 40 * i))
         else: put_(g, turned(q, 32), "Jam", [layer(color=tex.ramp(n("fbm", .010, rough=.6, seed=s), [c, c, "#2a0608"] if b == "berry" else [c, c]), rough=.07, metal=0, height=(n("cells", .009) * .001 if b == "berry" else 0))])
     put_(g, wrapped((.074 * k, .044 * v), r + .0002, (0, 0, .013 * v)), "Label", printed(o, "jar", (.074 * k, .044 * v), name, [c] if not pick_ else ["#2f5a2a"]))
     cloth = s % 2 == 0 and not pick_ and lid
@@ -141,7 +141,7 @@ def matches(o):
 def tissue(o):
     g = new(o); used = is_(o, "used", "empty"); r = .054 if not used else .030; z = .10
     p = [layer(color="#f0eee8", rough=1, metal=0, height=n("fbm", .004, rough=.7) * .0004)]
-    if not is_(o, "empty"): put_(g, solid.lathe([(.021, 0), (r, .0005), (r + .001, .002), (r + .001, z - .002), (r, z), (.021, z), (.021, 0)], seg=40), "Paper", p); put_(g, solid.surface(lambda u, v: (r + .0014 + .006 * u * u, -.045 * u, .001 + v * (z - .002)), nu=5, nv=1).thicken(.0004), "Paper")
+    if not is_(o, "empty"): put_(g, solid.lathe([(.0212, 0), (r, .0005), (r + .001, .002), (r + .001, z - .002), (r, z), (.0212, z), (.0212, 0)], seg=40), "Paper", p); put_(g, solid.surface(lambda u, v: (r + .0014 + .006 * u * u, -.045 * u, .001 + v * (z - .002)), nu=5, nv=1).thicken(.0004), "Paper")
     return put_(g, solid.lathe([(.0195, 0), (.021, 0), (.021, z), (.0195, z), (.0195, 0)], seg=28), "Card", [layer(color="#a8865a", rough=.9, metal=0)])
 P_ = ["new", "open", "empty", "old"]
 for name, fn, states in [("cereal", cereal, P_), ("tea", tea, P_), ("milk", milk, ["new", "open"]), ("crisps", crisps, ["new", "empty"]), ("coffee", coffee, ["new"]), ("chocolate", chocolate, ["new", "open", "eaten"]), ("jam", jar, ["new", "open", "empty"]), ("pickles", lambda o: jar(o, "pickles"), ["new", "open", "empty"]), ("spice", spice, ["new", "used", "open", "empty"]), ("sack", sack, ["new", "open", "used", "old"]), ("flour", flour_bag, ["new", "old"]),

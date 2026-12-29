@@ -2,7 +2,7 @@
 def white(o, c="#eceae4", rough=.35): return [layer(color=c, rough=rough, metal=0)]
 def pills(o):
     g = new(o); r = .024; c = own(o, "#b8641c"); glass(g, "Glass", c, .010, .05); h = .068; put_(g, turned(mm((0, 0), (23, 0), (24, 1), (24, 58), (22, 61), (22, 68), (20.8, 68), (20.8, 60), (22.8, 57), (22.8, 2), (0, 2)), 32), "Glass"); P = white(o, pick(o, ["#f2efe8", "#e8c8c0", "#d8e2ec"]), .45); R = o["rng"]
-    one = solid.cyl(.0044, .0030, seg=14).bevel(.0008); full = 0 if is_(o, "empty") else 26 if not is_(o, "used", "open") else 13
+    one = turned([(0, -.0015), (.0036, -.0015), (.0044, -.0007), (.0044, .0007), (.0036, .0015), (0, .0015)], 10); full = 0 if is_(o, "empty") else 26 if not is_(o, "used", "open") else 13
     for i in range(full): a = R.uniform(0, 6.283); d = .0165 * pow(R.random(), .5); put_(g, one, "Pills", P, at=(d * cos(a), d * sin(a), .0050 + .0014 * i * (1.2 if full > 20 else 1)), rot=(R.uniform(-40, 40), R.uniform(-40, 40), 0))
     put_(g, wrapped((.120, .040), .0242, (0, 0, .010)), "Label", printed(o, "pills", (.120, .040), words(o), [], "#f4f1e8", .5)); cap = turned([(0, .0598), (.0250, .0598)] + [(.0252 - .0006 * (i % 2), .0606 + .0010 * i) for i in range(12)] + [(.0244, .0740), (0, .0745)], 32)
     if is_(o, "open", "empty"): put_(g, cap, "Cap", white(o), at=(.052, .012, -.0598)); return g if is_(o, "empty") else spill_(g, one, 3, R)
@@ -13,7 +13,7 @@ def spill_(g, one, n_, R):
 def medicine(o): g = boxed(o, .095, .026, .055, "medicine", words(o), [own(o, pick(o, ["#2a6aa8", "#2f8a6a", "#b8322a", "#6a4a9a"]))] if o["color"] != None or o["seed"] % 2 else [], rough=.4); return g
 def syrup(o):
     c = own(o, "#6a2c10"); g = new(o); glass(g, "Glass", c, .008, .04); put_(g, turned(mm((0, 0), (27, 0), (29, 2), (29, 92), (26, 102), (13, 110), (11.5, 113), (11.5, 124), (10, 124), (10, 112), (24, 101), (27, 92), (27, 3), (0, 3)), 32), "Glass"); lv = .080 if is_(o, "new") else .035; put_(g, turned([(0, .0034), (.0266, .0034), (.0266, lv), (0, lv)], 28), "Syrup", [layer(color="#4a1408", rough=.05, metal=0)])
-    put_(g, wrapped((.150, .062), .0292, (0, 0, .018)), "Label", printed(o, "medicine", (.150, .062), words(o, pick(o, ["Tussol", "Balmex", "Coldrin"])), [], None, .5, seed=o["seed"] + 3)); return put_(g, turned([(0, .112), (.0140, .112)] + [(.0142 - .0005 * (i % 2), .1125 + .0010 * i) for i in range(16)] + [(.0134, .1290), (0, .1293)], 28), "Cap", white(o))
+    put_(g, wrapped((.150, .062), .0292, (0, 0, .018)), "Label", printed(o, "pills", (.150, .062), words(o, pick(o, ["Tussol", "Balmex", "Coldrin"]), "syrup 100 ml"), [pick(o, ["#7a4aa0", "#2a8a5a", "#c03a30"])], None, .5, seed=o["seed"] + 3)); return put_(g, turned([(0, .112), (.0140, .112)] + [(.0142 - .0005 * (i % 2), .1125 + .0010 * i) for i in range(16)] + [(.0134, .1290), (0, .1293)], 28), "Cap", white(o))
 def syringe(o):
     g = new(o); glass(g, "Glass", "#eef6f6", .05, .03); z = .0088; rt = (0, 90, 0); used = is_(o, "used", "empty"); put_(g, turned(mm((3, 38), (5, 36), (6.6, 35), (6.6, -34), (6, -34), (6, 34), (3, 36), (3, 38)), 24), "Glass", at=(0, 0, z), rot=rt); w = white(o); put_(g, solid.box((.0022, .026, .012), bev=.001), "White", w, at=(-.035, 0, z)); x0 = .034 - (.046 if not used else .002)
     put_(g, solid.cyl(.0059, .006, seg=20, rot=rt), "Rubber", [layer(color="#1b1c1e", rough=.7, metal=0)], at=(x0, 0, z)); L = x0 + .070 - (.030 if used else 0); put_(g, solid.box((L, .0070, .0018)).join(solid.box((L, .0018, .0070))), "White", at=(x0 - .003 - L / 2, 0, z)); put_(g, solid.cyl(.0085, .0024, seg=20, rot=rt).bevel(.0006), "White", at=(x0 - .003 - L, 0, z))
@@ -39,7 +39,7 @@ def mortar(o):
 METAL = {"gold": ("#e0b040", .28), "silver": ("#c8ccd0", .26), "copper": ("#b86a3c", .34), "bronze": ("#8a6234", .4)}
 def coin_metal(o, which=None): c, r = METAL[which or ["gold", "silver", "copper"][o["seed"] % 3]]; return [layer(color=own(o, c), rough=r, metal=1), layer(color="#241a10", rough=.8, metal=0, mask=(tex.cavity(.002) * .8 + n("fbm", .006, rough=.7, seed=o["seed"]) * .5).step(.55, .9) * (.75 if is_(o, "old", "used") else .35))]
 def one_coin(o, g, m, r=.0125, t=.0020, at=(0, 0, 0), rot=(0, 0, 0)):
-    put_(g, turned([(0, 0), (r * .96, 0), (r, t * .15), (r, t * .85), (r * .96, t), (r * .88, t * .97), (r * .86, t * .80), (0, t * .80)], 28), "Metal", m, at=at, rot=rot); face = solid.label((r * 1.74, r * 1.74), lie=True, disc=True, n=(6, 6)).move(at=(0, 0, t * .80 + .00003))
+    put_(g, turned([(0, 0), (r * .96, 0), (r, t * .2), (r, t * .8), (r * .96, t), (r * .87, t * .97), (r * .85, t * .78)], 22), "Metal", m, at=at, rot=rot); face = solid.label((r * 1.74, r * 1.74), lie=True, disc=True, n=(4, 4)).move(at=(0, 0, t * .80 + .00003))
     return put_(g, face, "Face", COIN(o, m, r), at=at, rot=rot)
 def COIN(o, m, r): return m + [tex.print("coin", words=words(o, pick(o, ["REGNUM", "NORTHMARK", "LIBERTAS"])), inks=[own(o, METAL[["gold", "silver", "copper"][o["seed"] % 3]][0])], size=(r * 1.74, r * 1.74), seed=1 + o["seed"], raised=.0005, metal=1, rough=.3)]
 def coin(o): return one_coin(o, new(o), coin_metal(o))
@@ -51,9 +51,9 @@ def coins(o):
     return g
 def hoard(o):
     g = new(o); m = coin_metal(o); R = o["rng"]; H = .055; W_ = .13; c = clay(.0022).meld(solid.lathe([(0, 0), (W_ * .92, 0), (W_ * .70, H * .24), (W_ * .40, H * .66), (W_ * .16, H * .88), (0, H * .92)], seg=36), join=0); put_(g, c.fewer(tris=260), "Metal", m)
-    rim = turned([(.0115, 0), (.0125, .0004), (.0125, .0016), (.0108, .0018)], 12); face = solid.label((.0224, .0224), lie=True, disc=True, n=(4, 4)); f = COIN(o, m, .0125)
-    for i in range(280):
-        k = pow((i + R.random()) / 280, .56); a = i * 2.39996 + R.uniform(-.3, .3); d = W_ * k * 1.02; z = H * pow(max(0, 1 - k), .85); s = (20 + 18 * k) * (1 if k < .9 else 0); at = (d * cos(a), d * sin(a), max(.0002, z + .0016 * R.random())); rt = (R.uniform(-13, 13) - s * sin(a), R.uniform(-13, 13) + s * cos(a), 0); put_(g, rim, "Metal", at=at, rot=rt); put_(g, face.move(at=(0, 0, .0016)), "Face", f, at=at, rot=rt)
+    rim = turned([(.0118, 0), (.0125, .0009), (.0108, .0018)], 12); face = solid.label((.0224, .0224), lie=True, disc=True, n=(3, 3)); f = COIN(o, m, .0125)
+    for i in range(230):
+        k = pow((i + R.random()) / 230, .56); a = i * 2.39996 + R.uniform(-.3, .3); d = W_ * k * 1.02; z = H * pow(max(0, 1 - k), .85); s = (20 + 18 * k) * (1 if k < .9 else 0); at = (d * cos(a), d * sin(a), max(.0002, z + .0016 * R.random())); rt = (R.uniform(-13, 13) - s * sin(a), R.uniform(-13, 13) + s * cos(a), 0); put_(g, rim, "Metal", at=at, rot=rt); put_(g, face.move(at=(0, 0, .0016)), "Face", f, at=at, rot=rt)
     return g
 def note_(o, g, z, turn, at=(0, 0), k=0, curl=.004): w, h = .146, .068; ca, sa = cos(radians(turn)), sin(radians(turn)); return put_(g, solid.label((w, h), fn=lambda u, v: (at[0] + (u - .5) * w * ca - (v - .5) * h * sa, at[1] + (u - .5) * w * sa + (v - .5) * h * ca, z + curl * pow(abs(u - .5) * 2, 3) * (1 if (u > .5) == (k % 2 == 0) else .3)), n=(8, 1), back=.00015), "Note", printed(o, "bank", (w, h), words(o), [own(o, pick(o, ["#3f6a4a", "#7a4a3a", "#3a5a8a", "#6a4a7a"]))], None, .8))
 def banknote(o): return note_(o, new(o), .0004, -9, curl=.010)

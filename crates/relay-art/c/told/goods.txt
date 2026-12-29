@@ -1,0 +1,26 @@
+What fills rooms and shops: 219 things by name, painted, labelled, with LODs and collision; and shelves, tables, crates filled in one call.
+room.goods(kind, state="new", seed=0, label=None, color=None, scale=1)   seed= another of its kind (colour, brand, dents); .size
+  families; one as kind tells all it has: bakery (loaf roll croissant pie ..) fruit (apple melon potato carrot ..) meat (ham fish cheese egg
+  pizza ..) kitchen (plate mug pot fork basket ..) drink (wine beer soda potion ..) packed (can cereal jam sack crate soap ..) workshop (hammer
+  saw drill toolbox rope ..) desk (book books papers map candle clock globe laptop ..) chemist (pills syringe flask ..) money (coins hoard
+  banknotes gem ..) house (umbrella skull ..) toys (teddy_bear toy_train chess ..) music (guitar drum ..)
+  state= used old; food: cut "half eaten" rotten; what holds something: open empty; lit on off broken where it can be
+  label="PEACHES" or ["PEACHES", "in syrup"] is printed on it
+room.build(name, goods, at=..)  one asset, put as often as you like; or a.add(goods, at=, rot=), a.texture(goods.paint())
+room.stock(name, on, of, at=, full=.9, how=, state=, seed=, size=, lods=True)  filled; each kind an asset of its own, put many times
+  on= room.shelf, table, desk, cupboard .. (emptied first), "crate" "basket" "bowl" "plate" "pot", or a place (width, depth[, height])
+  of= sets: grocer pantry household baker butcher dairy drinks bar alchemist crockery kitchen supper tavern workshop paint desk study books
+    chemist medicine treasure money toys playroom music bathroom fruit vegetables; a kind, room.goods(..), or a list of them
+  how= "rows" as a shop has them, "loose" as they are left lying, "heap" tipped in; each set has its own
+Prints on anything: solid.label((width, height), r=radius | round=[outline], swell=, closed=) is paper that knows its places; lie=True flat, disc=True
+  round, back= thick, fn=lambda u, v: (x, y, z) bent, n= pieces, at=, rot=. tex.print(kind, words, inks, size, fold, seed, age, rough, metal, raised, glow) is a layer drawn on it
+  (tex.printed(kind, words, inks, size, fold, seed, age, rough, metal, raised, glow) the same as a mask): can
+  carton jar wine beer soda sack medicine poison paint page letter news map blueprint book cover poster calendar photo bank card clock gauge sign plain ..
+```
+room.build("Loaf", room.goods("loaf", "cut"), at=[(0, 0, .9), (.4, 0, .9, 30)])
+room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 0, 0), (1.3, 0, 0)])
+room.stock("Apples", "crate", "apple", at=(-1, 0, 0))
+a = Asset("SM_Tin")
+a.add(solid.cyl(.0368, .108, seg=48), "Steel").add(solid.label((.23, .1), r=.037, at=(0, 0, -.05)), "Print")
+a.texture({"Steel": tex.like("tin"), "Print": [tex.layer(color="#f0e4c8"), tex.print("can", words=["PEACHES"], size=(.23, .1))]}).done()
+```
