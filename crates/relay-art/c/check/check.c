@@ -581,7 +581,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         }
     }
     // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
-    bool itself = !strncmp(b->name, "SM_Near", 7) || (recipe && recipe->itself), sculpted = net_marked(of), close = rules->has_close ? rules->close : !scenic && (sculpted || b->painted);
+    bool ready = recipe && recipe->itself, itself = ready || !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = rules->has_close ? rules->close : !scenic && (sculpted || b->painted);
     for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if (recipe && !(rules->has_close && !rules->close)) {
@@ -592,8 +592,8 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             bool coarse = !strcmp(l.p[i].check, "coarse");
             if (!itself && (!coarse || !whole_all) && (close || (coarse && !scenic))) tell(&t, l.p[i].check, false, l.p[i].message, l.p[i].fix, l.p[i].face);
         }
-        if (close && !itself) { ForgeLooks f = unheld_looks(m, of, &recipe->parts, threads); for (size_t i = 0; i < f.n; i++) tell(&t, f.p[i].check, false, f.p[i].message, f.p[i].fix, f.p[i].face); }
-        if (close && !itself && !b->painted && !b->worn.n)
+        if (close && !ready) { ForgeLooks f = unheld_looks(m, of, &recipe->parts, threads); for (size_t i = 0; i < f.n; i++) tell(&t, f.p[i].check, false, f.p[i].message, f.p[i].fix, f.p[i].face); }
+        if (close && !ready && !b->painted && !b->worn.n)
             tell(&t, "unbaked", false, sculpted ? "it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it" : "only repeating tiles are on it: seen close, nothing on it is its own",
                 sculpted ? "a.texture({\"Mat\": tex.like(..)}) bakes them" : "a.texture({\"Mat\": tex.like(..)}) paints it", WHERE_NONE);
     }
