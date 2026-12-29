@@ -29,6 +29,9 @@ static void nums(const float *x, size_t n) { for (size_t i = 0; i < n; i++) { ui
 static uint32_t dice = 11;
 static uint32_t die(uint32_t n) { dice = dice * 1664525u + 1013904223u; return (dice >> 8) % n; }
 static float part(void) { return (float)die(10000) / 10000.f; }
+/// Up to so much either way; and three of them one after another, as C leaves the order inside one call to the compiler: gcc and clang would try different things.
+static float any(float x) { return (part() * 2.f - 1.f) * x; }
+static V3 any3(float x, float y, float z) { const float most_[3] = {x, y, z}; V3 o = v3(0.f, 0.f, 0.f); for (int k = 0; k < 3; k++) if (most_[k] != 0.f) o.c[k] = any(most_[k]); return o; }
 static int bad = 0;
 static void wrong(const RoughAsk *a, const char *what) { printf("%s %s %s: %s\n", a->kind, a->pose, a->part, what); bad++; }
 /// About how far a place is from what the steps are: 0 inside a ball or a limb, by the nearest point of a body or a leaf's rim.
@@ -124,12 +127,12 @@ static void found(size_t i, unsigned threads) {
     dice = (uint32_t)i * 7u + 3u;
     RoughAsk a = {.kind = ALL[i].kind, .part = "", .pose = ALL[i].pose, .like = "", .height = ALL[i].height};
     const char *why = "", *hidden = ALL[i].turn < 0.f ? "_l" : "_r";
-    #define ANY(x) ((part() * 2.f - 1.f) * (x))
+    #define ANY(x) any(x)
     if (!strcmp(a.kind, "human")) {
-        PUSH(m, a.turns, ((RoughTurn){"upperarm_r", v3(-40.f + ANY(20.f), ANY(20.f), ANY(20.f))})); PUSH(m, a.turns, ((RoughTurn){"lowerarm_r", v3(-50.f, 0.f, 0.f)}));
+        PUSH(m, a.turns, ((RoughTurn){"upperarm_r", add(v3(-40.f, 0.f, 0.f), any3(20.f, 20.f, 20.f))})); PUSH(m, a.turns, ((RoughTurn){"lowerarm_r", v3(-50.f, 0.f, 0.f)}));
         PUSH(m, a.turns, ((RoughTurn){"head", v3(10.f, 0.f, ANY(30.f))})); PUSH(m, a.sets, ((RoughSet){"legs", 1.f + ANY(.12f)}));
     } else if (strcmp(a.kind, "eagle") != 0) {
-        PUSH(m, a.turns, ((RoughTurn){"neck_01", v3(15.f + ANY(12.f), 0.f, ANY(20.f))})); PUSH(m, a.turns, ((RoughTurn){"head", v3(ANY(15.f), 0.f, ANY(25.f))})); PUSH(m, a.turns, ((RoughTurn){"calf_r", v3(ANY(12.f), 0.f, 0.f)}));
+        PUSH(m, a.turns, ((RoughTurn){"neck_01", add(v3(15.f, 0.f, 0.f), any3(12.f, 0.f, 20.f))})); PUSH(m, a.turns, ((RoughTurn){"head", any3(15.f, 0.f, 25.f)})); PUSH(m, a.turns, ((RoughTurn){"calf_r", v3(ANY(12.f), 0.f, 0.f)}));
         PUSH(m, a.sets, ((RoughSet){"legs", .9f + ANY(.1f)})); PUSH(m, a.sets, ((RoughSet){"muzzle", 1.f + ANY(.2f)}));
     }
     RoughSpots is = {0}, got = {0};
@@ -145,7 +148,9 @@ static void found(size_t i, unsigned threads) {
             double at[2];
             if ((l > 2 && !strcmp(name + l - 2, hidden) && !strstr(name, "paw") && !strstr(name, "wrist") && !strstr(name, "ankle")) || !die(3)) continue;
             onto(&AT(eyes, (size_t)e), wide(AT(is, k).at), at);
-            PUSH(m, seen, ((RoughSeen){name, (size_t)e, {at[0] + (double)ANY(2.f), at[1] + (double)ANY(2.f)}}));
+            at[0] += (double)ANY(2.f);
+            at[1] += (double)ANY(2.f);
+            PUSH(m, seen, ((RoughSeen){name, (size_t)e, {at[0], at[1]}}));
         }
     }
     const size_t spoilt = ALL[i].spoilt ? die((uint32_t)seen.n) : SIZE_MAX;
@@ -173,7 +178,8 @@ static void found(size_t i, unsigned threads) {
     const KneadPull pull = knead_pull(m, &fit.ask);
     float least_ = 1.f;
     for (int k = 0; k < 4000; k++) {
-        const V3 p = add(AT(fit.ask.pulls, die((uint32_t)fit.ask.pulls.n)).at, mul(v3(ANY(1.f), ANY(1.f), ANY(1.f)), fit.ask.reach)), o = knead_drawn(&pull, p);
+        const V3 from = AT(fit.ask.pulls, die((uint32_t)fit.ask.pulls.n)).at;
+        const V3 p = add(from, mul(any3(1.f, 1.f, 1.f), fit.ask.reach)), o = knead_drawn(&pull, p);
         const float e = fit.ask.reach * .01f;
         V3 by[3];
         for (int q = 0; q < 3; q++) { V3 x = p; x.c[q] += e; by[q] = mul(sub(knead_drawn(&pull, x), o), 1.f / e); }
@@ -242,9 +248,16 @@ static void blind(unsigned threads) {
     RoughSeens seen = {0};
     RoughFit fit;
     if (!rough_spots(m, &a, &is, &why)) { wrong(&a, why); mem_close(m); return; }
-    PUSH(m, eyes, eye_at((double)ANY(180.f), (double)part() * 3. + 1e-4));
+    const double round_ = (double)ANY(180.f), high = (double)part() * 3. + 1e-4;
+    PUSH(m, eyes, eye_at(round_, high));
     if (die(2)) PUSH(m, eyes, eye_at((double)ANY(180.f), 1.));
-    for (size_t i = 0; i < is.n; i++) if (die(2)) PUSH(m, seen, ((RoughSeen){AT(is, i).name, die((uint32_t)eyes.n), {die(9) ? (double)ANY(2000.f) : 0., die(9) ? (double)ANY(2000.f) : 1e5}}));
+    for (size_t i = 0; i < is.n; i++) if (die(2)) {
+        RoughSeen one = {.name = AT(is, i).name};
+        one.eye = die((uint32_t)eyes.n);
+        one.at[0] = die(9) ? (double)ANY(2000.f) : 0.;
+        one.at[1] = die(9) ? (double)ANY(2000.f) : 1e5;
+        PUSH(m, seen, one);
+    }
     if (rough_fit(m, &a, die(2), &eyes, &seen, threads, &fit, &why)) {
         for (size_t i = 0; i < fit.ask.pulls.n; i++) { const RoughPull *p = &AT(fit.ask.pulls, i); if (!(len(p->at) < 1e4f && len(p->to) < 1e6f)) wrong(&fit.ask, "a pull that is none"); nums(p->to.c, 3); }
         RoughSteps s = {0};
