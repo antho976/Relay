@@ -35,7 +35,9 @@ static V3s put_together(Mem *m, const BustBase *b, const BustHead *h, int shape)
         V3s x = bust_feel(m, b, h, of[k].name);
         for (size_t i = 0; i < d.n; i++) AT(d, i) = add(AT(d, i), mul(AT(x, i), of[k].by * (of[k].side ? cast_sided(right ? "_r" : "_l", AT(b->on, i).c[0], 1.f) : 1.f)));
     }
-    V3 aside = speak_aside(shape, 1.f);
+    V3 aside = speak_aside(shape, 1.f), lips = AT(h->on, bust_point(b, "Lb10"));
+    lips.c[0] = 0.f;
+    for (size_t i = 0; i < d.n; i++) AT(d, i) = add(AT(d, i), speak_lips(shape, sub(AT(h->on, i), lips)));
     if (!closes && len(aside) == 0.f) return d;
     // What goes with the jaw goes with it here too; and lips that meet over an open one come from both sides.
     V3s jaw = bust_feel(m, b, h, "jaw_open");
@@ -48,7 +50,7 @@ static V3s put_together(Mem *m, const BustBase *b, const BustHead *h, int shape)
         V3 p = AT(h->on, i);
         bool under = o->is == OF_LIP || o->is == OF_BAG ? o->k > 5 : p.c[2] < line.c[2];
         float off = fabsf(p.c[2] - line.c[2]), in = 1.f - square1(leastf(p.c[0] / mostf(line.c[0], 0.5f), 1.f));
-        AT(d, i) = under ? mul(AT(jaw, i), -0.62f * 1.30f * (1.f - easef((off - 0.6f) / 2.6f))) : mul(low, 0.38f * in * (1.f - easef((off - 0.5f) / 1.9f)));
+        AT(d, i) = under ? mul(AT(jaw, i), -0.62f * 1.30f * (1.f - easef((off - 0.6f) / 2.6f))) : mul(low, 0.40f * in * (1.f - easef((off - 0.5f) / 1.9f)));
     }
     return d;
 }
@@ -103,7 +105,7 @@ SkullMouth cast_mouth(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones
     // Every tooth by itself, and the tongue round.
     if (speak_close(h)) k = tris / 20 < k ? k : tris / 20 > 4200 ? 4200 : tris / 20;
     BustLike by = like(h);
-    return skull_mouth(m, l, h, &by, at, cm, (size_t[4]){k, k * 3 / 5, k / 5, speak_close(h) ? k / 7 : k * 2 / 5});
+    return skull_mouth(m, l, h, &by, at, cm, (size_t[4]){k, k * 3 / 5, k / 5, speak_close(h) ? k / 4 : k * 2 / 5});
 }
 
 // ---- where the parts of such a head are

@@ -525,6 +525,14 @@ elif of == "exr":
     put(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nEXPOSURE=2\n\n-Y 2 +X 4\n" + bytes(range(100, 132)))
     put(b"#?RADIANCE\n\n-Y 3 +X 9\n" + (b"\2\2\0\x09" + (b"\x03abc" + b"\x86\x40") * 4) * 3)
     dict_of(["compression", "channels", "chlist", "dataWindow", "box2i", "tiles", "tiledesc", "lineOrder", "#?RADIANCE", "#?RGBE", "FORMAT=32-bit_rle_rgbe", "-Y ", "+X ", "+Y ", "-X ", "EXPOSURE="])
+elif of == "take":
+    some = "JawOpen,MouthClose,EyeBlinkLeft,EyeBlinkRight,EyeLookOutLeft,EyeLookDownRight,TongueOut,HeadYaw,HeadPitch,HeadRoll,LeftEyeYaw".split(",")
+    for how in (0, 1, 4, 8, 32 + 64, 128 + 16):
+        rows = ["23:59:%02d:%02d.%03d,61," % (58 + i // 5, i % 5, i * 7) + ",".join("%.4f" % ((i * k % 7) / 6 - .1 * (k > 6)) for k in range(len(some))) for i in range(9)]
+        put(bytes([how]) + ("Timecode,BlendShapeCount," + ",".join(some) + "\r\n" + "\r\n".join(rows) + "\r\n").encode())
+    put(b"\0\xef\xbb\xbfmade by a tool; v2\nframe;jaw_open;\"eyeBlink_L\";eyeblink_r\n0;.1;.2;1e9\n1;nan;-3;inf\n7;;;\n\n3;1;1;1")
+    put(b"\2time\tjawOpen\theadYaw\n0\t.5\t90\n0.5\t.25\t-170\n0:01.5\t1\t20\n1\t0\t0")
+    put(b"\0mouthSmileLeft\n.1\n.2\n.3")
 elif of == "font":
     for p in files("assets/fonts/*.ttf"):
         put(read(p))

@@ -278,6 +278,38 @@ static bool hides_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const 
     return ok;
 }
 
+/// Teeth, gums and tongue of a face to be seen close, held in the middle of its chest while it is painted: at rest they lie in the dark behind shut
+/// lips, and that dark would stay on them in an open mouth. There no skin is near them, and nothing of the skin looks at them (anywhere outside
+/// something does). The wet corner of an eye is of the mouth's stuff, and stays. `by`: how far, found if it is
+/// nothing yet. `was`: where all lay.
+static bool mouth_out(Mem *m, const RFigureRecipe *r, const Figure *f, Mesh *mesh, const Words *mats, V3 *by, V3s *was) {
+    bool close = false; size_t teeth = slot_of(mats, "Teeth"), mouth = slot_of(mats, "Mouth"); const Ids *mat = u32s(mesh, "mat"); V3 lo = v3(1e9f, 1e9f, 1e9f), hi = mul(lo, -1.f); Flags is = {0};
+    for (size_t i = 0; r->human && i < r->human->shapes.n; i++) close |= recipe_is(r->human->shapes.p[i], "jawOpen");
+    const size_t chest = rig_joint(f, "spine_04");
+    if (!close || !mat || teeth >= mats->n || chest == NO_BONE || r->human->without.n) return false;
+    SIZED(m, is, mesh->at.n);
+    FILL(is, 0);
+    for (int go = 0; go < 2; go++) {
+        const float round = go ? 0.35f * (hi.c[0] - lo.c[0]) : 0.f;
+        for (size_t t = 0; t < faces_of(mesh); t++) {
+            if (mat->p[t] != (go ? mouth : teeth)) continue;
+            for (uint32_t c = AT(mesh->from, t); c < AT(mesh->from, t + 1); c++) {
+                const uint32_t v = AT(mesh->corners, c); const V3 p = AT(mesh->at, v);
+                if (!go) { lo = lower(lo, p); hi = upper(hi, p); }
+                // All of it, or what joins the moved to the rest is drawn out between them: only the eyes are so far up.
+                AT(is, v) |= p.c[2] <= hi.c[2] + round;
+            }
+        }
+    }
+    // The finer one that is baked from goes the very same way.
+    if (len(*by) == 0.f) { *by = sub(rig_stands(m, f).p[chest].t, mul(add(lo, hi), 0.5f)); by->c[0] = 0.f; }
+    *was = mesh->at;
+    V3s to = {0};
+    SIZED(m, to, was->n);
+    for (size_t v = 0; v < to.n; v++) AT(to, v) = AT(is, v) ? add(AT(*was, v), *by) : AT(*was, v);
+    mesh->at = to;
+    return true;
+}
 bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, RSpan *at, const char **why) {
     RTexture small = *r->texture; const RTexture *t = &small; High high = {0}; uint32_t own = 1;
     if ((t->quick.is || t->shown.is) && n->paint) { FigNotes had = {0}; for (size_t i = 0; i < f->mats.n; i++) PUSH(m, had, f->mats.p[i]); n->paint->sized(n->paint->of, m, &small, &f->mesh, &had); }
@@ -372,7 +404,11 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     FigNotes names = {0}, fine = {0}; FigHigh from = {&high.mesh, &fine, own}; Words was = f->mats; Jsons said = f->look.materials;
     for (size_t i = 0; i < f->mats.n; i++) PUSH(m, names, f->mats.p[i]);
     for (size_t i = 0; i < high.mats.n; i++) PUSH(m, fine, high.mats.p[i]);
+    V3s lay_ = {0}, fine_ = {0}; V3 by = {{0}};
+    const bool out = mouth_out(m, r, f, &f->mesh, &f->mats, &by, &lay_);
+    if (out && high.is) (void)mouth_out(m, r, f, &high.mesh, &high.mats, &by, &fine_);
     if (!n->paint->paint(n->paint->of, m, f->name, &f->mesh, &names, &paint, high.is ? &from : NULL, shade, maps, why)) return false;
+    if (out) { if (f->mesh.at.n != lay_.n) give_up("a painted mesh of other points"); f->mesh.at = lay_; }
     without(&f->mesh, "close");
     without(&f->mesh, "seen");
     f->mats = (Words){0};

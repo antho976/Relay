@@ -699,13 +699,14 @@ static V3 put_together(const RHumanFace *f, int shape, V3 p, const MienMark *mar
     V3 d = v3(0.f, 0.f, 0.f), aside = mul(speak_aside(shape, 1.f), f->cm);
     for (int k = 0; k < 4 && of[k].name; k++) d = add(d, mul(mien_moved(f, of[k].name, p, mark), of[k].by * (of[k].side ? cast_sided(right ? "_r" : "_l", p.c[0], f->cm) : 1.f)));
     bool closes = !strcmp(speak_NAMES[shape], "mouthClose");
+    if (!mark->has_inside) d = add(d, mul(speak_lips(shape, mul(sub(p, f->mouth.c[1]), 1.f / f->cm)), f->cm));
     if (!closes && len(aside) == 0.f) return d;
     V3 jaw = mien_moved(f, "jaw_open", p, mark), low = mien_moved(f, "jaw_open", f->mouth.c[1], &(MienMark){.lip = 1});
     if (!closes) return mul(aside, easef(leastf(len(jaw) / mostf(len(low) * 1.6f, 1e-6f), 1.f)));
     float off = p.c[2] - facial_lips_at(f, fabsf(p.c[0])), x = leastf(fabsf(p.c[0]) / f->mouth.c[0].c[0], 1.f);
     bool under = mark->lip ? mark->lip > 0 : mark->has_inside ? mark->inside > 0.5f : off < 0.f;
     off = fabsf(off) / f->cm;
-    return under ? mul(jaw, -0.62f * 1.30f * (1.f - easef((off - 0.6f) / 2.6f))) : mul(low, 0.38f * 1.30f * (1.f - x * x) * (1.f - easef((off - 0.5f) / 1.9f)));
+    return under ? mul(jaw, -0.62f * 1.30f * (1.f - easef((off - 0.6f) / 2.6f))) : mul(low, 0.42f * 1.30f * (1.f - x * x) * (1.f - easef((off - 0.5f) / 1.9f)));
 }
 V3 mien_moved(const RHumanFace *f, const char *name, V3 p, const MienMark *mark) {
     V3 none = v3(0.f, 0.f, 0.f), q = v3(fabsf(p.c[0]), p.c[1], p.c[2]), corner = f->mouth.c[0], mid = f->mouth.c[1], d = none;

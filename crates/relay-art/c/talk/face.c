@@ -253,6 +253,8 @@ static bool speak(Mem *m, const Figure *f, Clip *c, Saids said, float much, cons
 // ---- eyes
 static Ats eyes_of(Mem *m, const Figure *f) { Ats o = {0}; for (int s = 0; s < 2; s++) { size_t j = talk_bone(m, f, s ? "eye_r" : "eye_l"); if (j != NO_BONE) PUSH(m, o, j); } return o; }
 static float soft_to(float x, float most_) { return most_ * tanhf(x / most_); }
+/// The very angle up to `whole`, and past it no more than `more` of it.
+static float eased_to(float x, float whole, float more) { float a = fabsf(x); return a <= whole ? x : copysignf(whole + soft_to(a - whole, more), x); }
 /// Eyes that go where the head will be a moment later, and stay on what they look at while it catches up; or on a place (`at`, NULL for none).
 bool talk_aim(NearAsk near, Mem *m, const Figure *f, Clip *c, const RSpot *at, double from, double to, double fade, float much, uint64_t seed, const char **why) {
     Ats all = eyes_of(m, f);
@@ -301,7 +303,7 @@ bool talk_aim(NearAsk near, Mem *m, const Figure *f, Clip *c, const RSpot *at, d
             if (len(d) < 1e-5f) continue;
             float yaw = to_degrees(atan2f(d.c[0], -d.c[1])), up = to_degrees(atan2f(d.c[2], hypotf(d.c[0], d.c[1])));
             // As far as an eye goes with ease; what is behind the head is not looked at.
-            if (fabsf(yaw) > 100.f) yaw = up = 0.f; else { yaw = soft_to(yaw, 34.f) + darts.p[i].c[0]; up = soft_to(up, 24.f) + darts.p[i].c[1]; }
+            if (fabsf(yaw) > 100.f) yaw = up = 0.f; else { yaw = (close ? eased_to(yaw, 22.f, 14.f) : soft_to(yaw, 34.f)) + darts.p[i].c[0]; up = (close ? eased_to(up, 16.f, 10.f) : soft_to(up, 24.f)) + darts.p[i].c[1]; }
             Quat q = close ? talk_look(c, f, i, starts_with(moved_plain(m, f->joints.p[j].name), "eye_l"), yaw * on, up * on) : quat_mul(quat_axis(ZWAY, to_radians(yaw * on)), quat_axis(XWAY, to_radians(-up * on))), r = AT(rest, j).r;
             AT(c->frames.p[i], j).r = quat_norm(quat_mul(f->joints.p[j].rest.r, quat_mul(quat_inv(r), quat_mul(q, r))));
         }

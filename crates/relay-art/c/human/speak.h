@@ -24,6 +24,8 @@ float speak_deep(const HumanRecipe *h);                             // how deep 
 typedef struct { const char *name; float by; char side; } SpeakPart;
 const SpeakPart *speak_made(int shape);                             // four, those of no name last; NULL where it is not made so
 V3 speak_aside(int shape, float jaw);                               // and how far what goes with the jaw goes besides, in centimetres
+/// How far mouthLeft and mouthRight draw what is `off` the middle of the lips, both in centimetres; nothing for any other shape.
+V3 speak_lips(int shape, V3 off);
 /// Teeth, gums and tongue: how far a place goes, in the head's centimetres. down: how much it is the jaw's. usual: where that point of the tongue
 /// is on the usual head, or NULL for what is none. jaw: how far that turns when it is wide open.
 V3 speak_inside(int shape, V3 q, float down, const V3 *usual, float jaw, V3 hinge);

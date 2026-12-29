@@ -11,6 +11,9 @@
 // run: toon 6
 // run: troll 6
 // run: goblin 6
+// run: speak 6 0
+// run: speak 6 1
+// run: speak 6 2
 // run: odd 6 0
 // run: odd 6 1
 // run: odd 6 2
@@ -21,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "human/beside.h"
+#include "human/speak.h"
 
 static uint64_t sum = 14695981039346656037u;
 static void told(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
@@ -380,6 +384,70 @@ static void collars(unsigned threads) {
     }
     if (bad) { puts("the skin at a collar bone is a row of dents at 20 degrees and more"); exit(1); }
 }
+/// How much one sees into a mouth from before it, in millimetres one over the other, the most of nine places across; `v`: how much of each shape.
+static float mouth_open(Mem *m, const Human *o, const RHumanFace *face, const float v[SPEAK_SHAPES]) {
+    const HumanGroup *g = &AT(o->parts, 0);
+    Tri3s tris = {0};
+    V3s at = {0};
+    SIZED(m, at, g->at.n);
+    for (size_t i = 0; i < at.n; i++) { V3 p = AT(g->at, i); for (size_t k = 0; k < SPEAK_SHAPES; k++) if (v[k] > 0.f) p = add(p, mul(AT(AT(g->moves, k).by, i), v[k])); AT(at, i) = p; }
+    const float cm = face->cm;
+    const V3 mid = face->mouth.c[1];
+    for (size_t t = 0; t < g->tris.n; t++) { const uint32_t *c = AT(g->tris, t).v; Tri3 x = {{AT(at, c[0]), AT(at, c[1]), AT(at, c[2])}}; if (len(sub(x.p[0], mid)) < 9.f * cm) PUSH(m, tris, x); }
+    Bvh b = bvh_new(m, tris, 1);
+    float most_ = 0.f;
+    for (int i = -4; i <= 4; i++) {
+        // What lies in front there, and what is far behind it: between the lips, not under a nose.
+        const float x = mid.c[0] + 0.45f * cm * (float)i, step = 0.01f * cm;
+        // From the upper lip down to the lower one: what is under the chin has none under it.
+        float open = 0.f;
+        bool lip = false;
+        for (float z = mid.c[2] + 1.6f * cm; z > mid.c[2] - 6.5f * cm; z -= step) {
+            Hit h;
+            const bool hit = bvh_ray(&b, v3(x, mid.c[1] - 8.f * cm, z), v3(0.f, 1.f, 0.f), 30.f * cm, &h), skin = hit && h.t < 9.6f * cm + 0.12f * cm * (float)(i * i);
+            if (skin && lip) { most_ = mostf(most_, open / cm * 10.f); open = 0.f; }
+            lip |= skin;
+            if (lip && !skin) open += step;
+        }
+    }
+    return most_;
+}
+/// Faces with the 52 shapes: each moves something and what is one side's moves that side; lips lie on each other at rest and, with
+/// mouthClose, however far the jaw is down.
+static void speaks(unsigned threads, int third) {
+    static const struct { const char *kind; double masc, age; uint32_t seed; } WHO[6] = {{"human", .85, 30., 3}, {"human", .1, 28., 9}, {"toon", .5, 30., 1}, {"human", .6, 80., 5}, {"child", .4, 8., 2}, {"ogre", .9, 40., 4}};
+    for (int w = third; w < 6; w += 3) {
+        Mem own, *m = &own;
+        mem_open(m);
+        HumanRecipe h = of_kind(WHO[w].kind, 40000);
+        h.masc = WHO[w].masc; h.age = WHO[w].age; h.seed = WHO[w].seed;
+        for (int k = 0; k < SPEAK_SHAPES; k++) PUSH(m, h.shapes, speak_NAMES[k]);
+        const HeadLore *l = skull_lore(m, threads);
+        Human o;
+        const char *why = NULL;
+        SkelBones b;
+        if (!whole_make(m, l, &h, (HumanMores){0}, threads, &o, &why) || !human_bones(m, &h, &b, &why)) { puts(why); exit(1); }
+        const RHumanFace face = whole_face(m, l, &h, b, threads);
+        for (int k = 0; k < SPEAK_SHAPES; k++) {
+            float far[2] = {0.f, 0.f}, near_ = 0.f;
+            for (size_t i = 0; i < o.parts.n; i++) { const HumanGroup *g = &AT(o.parts, i); for (size_t v = 0; v < g->at.n; v++) { float d = len(AT(AT(g->moves, k).by, v)) / face.cm, x = AT(g->at, v).c[0] / face.cm; if (!isfinite(d)) { puts("a move that is no number"); exit(1); } if (fabsf(x) > 2.2f) SPOT(far, x < 0.f) = mostf(SPOT(far, x < 0.f), d); else if (speak_twin(k) == k || !strncmp(speak_NAMES[k], "mouth", 5) || !strncmp(speak_NAMES[k], "eye", 3)) near_ = mostf(near_, d); } }
+            const char *name = speak_NAMES[k];
+            size_t n = strlen(name);
+            bool moves_mouth = !strcmp(name, "mouthLeft") || !strcmp(name, "mouthRight") || !strncmp(name, "jaw", 3), left = !moves_mouth && !strcmp(name + n - 4, "Left"), right = !moves_mouth && !strcmp(name + n - 5, "Right");
+            if (mostf(near_, mostf(far[0], far[1])) < 0.04f) { printf("%s: %s moves nothing: %g cm\n", h.kind, name, mostf(near_, mostf(far[0], far[1]))); exit(1); }
+            if ((left && far[1] > 0.12f + 0.12f * far[0]) || (right && far[0] > 0.12f + 0.12f * far[1])) { printf("%s: %s moves %g cm on the left and %g on the right\n", h.kind, name, far[0], far[1]); exit(1); }
+            told(far, sizeof far);
+        }
+        float v[SPEAK_SHAPES] = {0.f}, rest = mouth_open(m, &o, &face, v), wide, shut = 0.f;
+        const int jaw = speak_shape("jawOpen"), close = speak_shape("mouthClose");
+        v[jaw] = 0.6f;
+        wide = mouth_open(m, &o, &face, v);
+        for (int k = 1; k < 5; k++) { v[jaw] = v[close] = 0.2f * (float)k; shut = mostf(shut, mouth_open(m, &o, &face, v)); }
+        printf("%s, masc %g, %g years: the mouth is open %.1f mm at rest, %.1f with its jaw down, %.1f with its lips shut then\n", h.kind, h.masc, h.age, rest, wide, shut);
+        if (((rest > 0.3f || shut > 0.7f) && !brute_of(h.kind)) || wide < 8.f) { puts("lips that do not do as they should"); exit(1); }
+        mem_close(m);
+    }
+}
 int main(int n, char **a) {
     unsigned threads = n > 2 ? (unsigned)atoi(a[2]) : 1;
     if (n < 2) return 1;
@@ -389,6 +457,7 @@ int main(int n, char **a) {
     if (!strcmp(a[1], "fork")) { forks(threads); return 0; }
     if (!strcmp(a[1], "collar")) { collars(threads); return 0; }
     if (!strcmp(a[1], "stand")) { stand(threads); return 0; }
+    if (!strcmp(a[1], "speak")) { speaks(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
     if (!strcmp(a[1], "odd")) { odd(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
     Mem own, *m = &own;
     mem_open(m);

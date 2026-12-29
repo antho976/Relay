@@ -257,6 +257,13 @@ V3 speak_aside(int shape, float jaw) {
     return none3();
 }
 
+V3 speak_lips(int shape, V3 off) {
+    char side;
+    if (bare_of(speak_NAMES[shape], &side) != 5 || strncmp(speak_NAMES[shape], "mouth", 5) || !side) return none3();
+    float far = len(v3(off.c[0] * 0.75f, off.c[1] * 0.6f, off.c[2]));
+    return v3((side == 'R' ? -0.62f : 0.62f) * (1.f - easef((far - 0.7f) / 2.9f)), 0.f, 0.f);
+}
+
 // ---- inside
 /// How much of the tongue's a point is and not of the gum it is of one piece with: how far it is outside the tongue on the usual mouth, whose half
 /// width and lowest are read here by how far back.

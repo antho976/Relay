@@ -342,8 +342,8 @@ static void teeth_of(Mem *m, const Own *o, RLayers *out) {
         D3 ivory = o->r->close ? HEX("#e0d4ba") : HEX("#efe6d4");
         COAT(.color = RAMP(PLUS(BY(FBM(0.005, 61), 0.6), BY(FBM(0.0015, 65), 0.4)), made_to(ivory, HEX("#c9ab7c"), 0.42), ivory, made_to(ivory, white, 0.25)),
             .rough = MAYBE(NUM(0.16)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(FBM(0.0012, 66), 6e-5)));
-        // Seen close, only what is nearer than the lips that lie on them.
-        SHADE(d3(0.42, 0.26, 0.18), BY(STEPS(cavity(o->r->close ? 0.0004 : 0.0016), 0.25, 0.9), 0.75));
+        // Seen close, the light finds the gaps itself, and a flat tooth so near the lips would be taken for one.
+        if (!o->r->close) SHADE(d3(0.42, 0.26, 0.18), BY(STEPS(cavity(0.0016), 0.25, 0.9), 0.75));
     } else {
         D3 ivory = HEX("#e8dfcb");
         COAT(.color = RAMP(FBM(0.006, 61), made_dim(ivory, 0.82), ivory), .rough = MAYBE(NUM(0.24)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(STEPS(is(o, FACE_IS_TEETH), 0., 0.35), 4e-4)));
