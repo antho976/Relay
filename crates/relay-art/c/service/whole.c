@@ -135,6 +135,11 @@ Tree *service_budget(Mem *m, const Figure *f, const char *class_, size_t most_) 
 }
 
 // ---- a manifest's entry
+/// Whether its root goes or turns.
+static bool root_goes(const Clip *c) {
+    const Trs *a = &c->frames.p[0].p[0], *b = &c->frames.p[c->frames.n - 1].p[0], *half = &c->frames.p[c->frames.n / 2].p[0];
+    return len(sub(b->t, a->t)) > 0.01f || len(sub(half->t, a->t)) > 0.01f || quat_degrees(quat_mul(b->r, quat_inv(a->r))) > 2.f;
+}
 static Tree *clip_said(FigureCall *k, const Figure *f, const Figure *own, size_t i, NearAsk near) {
     Mem *m = k->m, one;
     const Clip *c = &f->clips.p[i];
@@ -270,6 +275,54 @@ void service_entry(FigureCall *k, const FigAll *b, const FigureWith *with, Tree 
             jot_push(m, l, x);
         }
         PUT(v, "blend_spaces", l);
+    }
+    // What a controller plays when, by what for and what it comes out of and leads into; and where it can aim without its feet.
+    if (f->sets.n) {
+        Tree *aims = jot_list(m);
+        size_t spaces = 0;
+        l = jot_list(m);
+        for (size_t i = 0; i < f->sets.n; i++) {
+            const MoveSet *s = &f->sets.p[i];
+            Tree *x = jot_object(m), *all = jot_list(m), *at = jot_list(m);
+            size_t aimed = 0;
+            for (size_t j = 0; j < s->of.n; j++) {
+                const SetMove *a = &s->of.p[j];
+                Tree *one = jot_object(m);
+                const Clip *c = NULL;
+                for (size_t q = 0; q < f->clips.n && !c; q++) if (!strcmp(f->clips.p[q].name, a->clip)) c = &f->clips.p[q];
+                PUT(one, "clip", jot_words(m, jot_t(a->clip)));
+                PUT(one, "for", jot_words(m, jot_t(a->group)));
+                if (a->speed > 0.) PUT(one, "speed", jot_real(m, a->speed));
+                if (a->direction != 0.) PUT(one, "direction", jot_real(m, a->direction));
+                if (c) {
+                    PUT(one, "loop", jot_bool(m, c->looped));
+                    PUT(one, "root_motion", jot_bool(m, c->frames.n > 1 && root_goes(c)));
+                    if (!c->looped) { PUT(one, "from", jot_words(m, jot_t(a->from))); if (*a->to) PUT(one, "to", jot_words(m, jot_t(a->to))); }
+                }
+                jot_push(m, all, one);
+                if (!a->aims) continue;
+                aimed++;
+                one = jot_object(m);
+                PUT(one, "clip", jot_words(m, jot_t(a->clip)));
+                PUT(one, "yaw", jot_real(m, a->aim.c[0]));
+                PUT(one, "pitch", jot_real(m, a->aim.c[1]));
+                jot_push(m, at, one);
+            }
+            PUT(x, "name", jot_words(m, jot_t(s->name)));
+            PUT(x, "with", jot_words(m, jot_t(s->kind)));
+            PUT(x, "first_person", jot_bool(m, s->first));
+            PUT(x, "moves", all);
+            jot_push(m, l, x);
+            if (!aimed) continue;
+            x = jot_object(m);
+            PUT(x, "name", jot_say(m, "%sAim", s->name));
+            PUT(x, "units", jot_words(m, jot_t("degrees to its right, degrees up; one pose each")));
+            PUT(x, "samples", at);
+            jot_push(m, aims, x);
+            spaces++;
+        }
+        PUT(v, "move_sets", l);
+        if (spaces) PUT(v, "aim_spaces", aims);
     }
     // The clips move them already; this is for a game that would rather move them itself.
     if (f->chains.n) {

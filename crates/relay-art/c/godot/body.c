@@ -91,6 +91,23 @@ static const char *blend(Mem *m, const Figure *f, const Samples *all) {
     return t;
 }
 
+/// Where it aims as a space: a pose for each, by degrees to its right and up.
+static const char *aimed(Mem *m, const MoveSet *s) {
+    double most_[2] = {1., 1.};
+    size_t n = 0;
+    const char *t = "[gd_resource type=\"AnimationNodeBlendSpace2D\" format=3]\n", *points = "";
+    for (size_t i = 0; i < s->of.n; i++) {
+        const SetMove *a = &s->of.p[i];
+        if (!a->aims) continue;
+        for (int k = 0; k < 2; k++) most_[k] = most(most_[k], fabs(a->aim.c[k]));
+        t = jot_fmt(m, "%s\n[sub_resource type=\"AnimationNodeAnimation\" id=\"%zu\"]\nanimation = &%s\n", t, n + 1, jot_quoted(m, jot_t(a->clip)));
+        points = jot_fmt(m, "%sblend_point_%zu/node = SubResource(\"%zu\")\nblend_point_%zu/pos = Vector2(%s, %s)\nblend_point_%zu/name = &%s\n", points, n, n + 1, n, jot_r64(m, a->aim.c[0]), jot_r64(m, a->aim.c[1]), n, jot_quoted(m, jot_t(a->clip)));
+        n++;
+    }
+    if (!n) return NULL;
+    return jot_fmt(m, "%s\n[resource]\nmin_space = Vector2(%s, %s)\nmax_space = Vector2(%s, %s)\nx_label = \"right\"\ny_label = \"up\"\n%s", t, jot_r64(m, -most_[0]), jot_r64(m, -most_[1]), jot_r64(m, most_[0]), jot_r64(m, most_[1]), points);
+}
+
 GodotBody godot_body(Mem *m, const Figure *f, const FigNotes *sockets) {
     GodotBody o = {.said = jot_object(m)};
     const char *root = root_motion(m, f);
@@ -174,6 +191,17 @@ GodotBody godot_body(Mem *m, const Figure *f, const FigNotes *sockets) {
         Tree *v = jot_object(m);
         jot_set(m, v, "name", jot_say(m, "%sLocomotion", b->name));
         jot_set(m, v, "file", jot_words(m, jot_t(file)));
+        jot_push(m, spaces, v);
+    }
+    for (size_t i = 0; i < f->sets.n; i++) {
+        const char *t = aimed(m, &f->sets.p[i]);
+        if (!t) continue;
+        FigFile x = {jot_fmt(m, "%s_%sAim.tres", f->name, f->sets.p[i].name), {0}};
+        bytes_put(m, &x.b, t, strlen(t));
+        PUSH(m, o.spaces, x);
+        Tree *v = jot_object(m);
+        jot_set(m, v, "name", jot_say(m, "%sAim", f->sets.p[i].name));
+        jot_set(m, v, "file", jot_words(m, jot_t(x.name)));
         jot_push(m, spaces, v);
     }
     if (spaces->n) jot_set(m, o.said, "blend_spaces", spaces);

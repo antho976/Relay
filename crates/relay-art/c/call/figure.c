@@ -93,7 +93,7 @@ bool call_body_of(Star *s, const RFigureRecipe *f, RShape *out) {
     // Cloth lies on the body, not on its hair.
     if (r.human) { RHumanRecipe *h = NEW(RHumanRecipe, *r.human); h->hair = (RHumanHairOpt){0}; h->shapes = (RTexts){0}; h->bare_brow = h->bare_lid = false; OWN(h->fat); r.human = h; }
     if (r.beast) { RBeastRecipe *h = NEW(RBeastRecipe, *r.beast); h->shapes = (RTexts){0}; h->strands = false; r.beast = h; }
-    OWN(r.lumps); OWN(r.panels); OWN(r.hides); OWN(r.stains); OWN(r.inks); OWN(r.grafts); OWN(r.hung); OWN(r.stuffs); OWN(r.holds); OWN(r.clips); OWN(r.blend);
+    OWN(r.lumps); OWN(r.panels); OWN(r.hides); OWN(r.stains); OWN(r.inks); OWN(r.grafts); OWN(r.hung); OWN(r.stuffs); OWN(r.holds); OWN(r.clips); OWN(r.blend); OWN(r.sets);
     for (size_t i = 0; i < r.clips.n; i++) { RActNoSpans *l = &AT(r.clips, i).acts; OWN(*l); for (size_t j = 0; j < l->n; j++) if (AT(*l, j).a.is == ACT_KEY) OWN(AT(*l, j).a.key.keys); }
     r.grooms = (__typeof__(r.grooms)){0}; r.hairs = (__typeof__(r.hairs)){0}; r.twist = NULL;
     for (size_t i = 0; i < f->bones.n; i++) {
@@ -125,11 +125,16 @@ METHOD(do_skeleton, "skeleton", SKELETON, 1,
 static bool begun(const RFigureRecipe *f) { return f->base || f->bones.n || f->lumps.n; }
 METHOD(do_human, "human", call_HUMAN, 0,
     RHumanRecipe h = {0}; call_human(&b, &h); h.without = call_without(&b);
+    for (size_t i = 0; i < h.without.n; i++) if (recipe_is(h.without.p[i], "body")) { if (h.without.n > 1) STOP("human(without=\"body\") leaves the arms alone: nothing else to leave out"); h.arms_alone = true; }
+    if (h.arms_alone) h.without = (RTexts){0};
     if (BAD) return WRONG_;
     if (begun(f)) STOP("human() comes first: it makes the skeleton and the skin, and %t already has some", f->name);
     call_human_bones(s, &h, at, &f->bones);
     // Brows and lashes are single hairs, but on a toon.
-    h.bare_brow = h.bare_lid = !recipe_is(h.kind, "toon");
+    h.bare_brow = h.bare_lid = !recipe_is(h.kind, "toon") && !h.arms_alone;
+    if (h.arms_alone) h.brows = false;
+    // Where it looks from.
+    if (h.arms_alone) { const double k = h.height / 1.75; ADD(f->bones, (RBoneRecipe){.name = T("camera"), .at = {.is = SPOT_ON, .on = SAY("head+0,%.*s,%.*s", TX(forge_real(store(s)->m, -.085 * k)), TX(forge_real(store(s)->m, .117 * k)))}, .parent = {true, T("head")}, .socket = true, .span = at}); }
     f->human = NEW(RHumanRecipe, h);)
 METHOD(do_beast, "beast", call_BEAST, 1,
     RBeastRecipe h = {0}; call_beast(&b, &h);
@@ -530,7 +535,7 @@ static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_so
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
     TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot),
-    TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion)};
+    TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion), TAKES("moves", call_moves)};
 static Text show_figure(Star *s, Val v) { const Handle *h = v.host->of; Text t = show(s, recipe_way_Text(), &h->name); return SAY("Figure(%.*s)", TX(t)); }
 static Val attr_figure(Star *s, Val v, Text name) { return recipe_is(name, "name") ? star_text(s, ((const Handle *)v.host->of)->name) : call_missing(s, "Figure", name); }
 const HostType call_FIGURE = {.name = "Figure", .methods = ON_FIGURE, .n = COUNT(ON_FIGURE), .attr = attr_figure, .show = show_figure};
