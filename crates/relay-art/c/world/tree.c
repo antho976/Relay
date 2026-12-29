@@ -23,14 +23,14 @@ typedef struct {
 
 #define KIND_IS(word) (!strcmp(kind, word))
 static Habit kind_of(const char *kind) {
-    Habit h = {.clear = 0.20, .leader = 0.36, .belly = 0.40, .full = 0.5, .thick = 0.040, .pipe = 2.15, .rises = 0.10, .tall = 1., .gnarl = 0.34, .points = 2300, .stems = 1, .leaf = BLADE_OVAL, .size = 0.23, .count = 66000., .each = 12, .shoot = 0.05, .hangs = 0.15, .crown = CROWN_ROUND, .clumps = 46};
-    if (KIND_IS("birch")) { h.leader = 0.93; h.belly = 0.30; h.full = 0.62; h.thick = 0.015; h.pipe = 2.1; h.rises = 0.25; h.tall = 1.5; h.gnarl = 0.16; h.points = 1500; h.size = 0.125; h.count = 52000.; h.each = 14; h.shoot = 0.062; h.hangs = 0.9; h.clumps = 38; }
+    Habit h = {.clear = 0.20, .leader = 0.36, .belly = 0.40, .full = 0.5, .thick = 0.040, .pipe = 2.15, .rises = 0.10, .tall = 1., .gnarl = 0.34, .points = 2300, .stems = 1, .leaf = BLADE_LOBED, .size = 0.23, .count = 66000., .each = 12, .shoot = 0.05, .hangs = 0.15, .crown = CROWN_ROUND, .clumps = 46};
+    if (KIND_IS("birch")) { h.leader = 0.93; h.belly = 0.30; h.full = 0.62; h.thick = 0.015; h.pipe = 2.1; h.rises = 0.25; h.tall = 1.5; h.gnarl = 0.16; h.points = 2400; h.leaf = BLADE_OVAL; h.size = 0.105; h.count = 52000.; h.each = 14; h.shoot = 0.085; h.hangs = 2.6; h.clumps = 120; }
     else if (KIND_IS("maple")) { h.clear = 0.17; h.leader = 0.5; h.belly = 0.38; h.full = 0.45; h.thick = 0.030; h.rises = 0.22; h.tall = 1.25; h.gnarl = 0.18; h.size = 0.24; h.count = 60000.; h.clumps = 54; }
-    else if (KIND_IS("poplar")) { h.clear = 0.07; h.leader = 0.95; h.belly = 0.35; h.thick = 0.016; h.rises = 0.3; h.tall = 2.9; h.gnarl = 0.10; h.points = 1900; h.size = 0.155; h.count = 46000.; h.each = 11; h.shoot = 0.032; h.hangs = -0.25; h.clumps = 64; }
+    else if (KIND_IS("poplar")) { h.clear = 0.07; h.leader = 0.95; h.belly = 0.35; h.thick = 0.016; h.rises = 0.3; h.tall = 2.9; h.gnarl = 0.10; h.points = 1900; h.leaf = BLADE_OVAL; h.size = 0.155; h.count = 46000.; h.each = 11; h.shoot = 0.032; h.hangs = -0.25; h.clumps = 64; }
     else if (KIND_IS("willow")) { h.clear = 0.18; h.leader = 0.4; h.belly = 0.55; h.full = 0.45; h.thick = 0.045; h.rises = 0.25; h.gnarl = 0.24; h.points = 900; h.leaf = BLADE_NARROW; h.size = 0.19; h.count = 30000.; h.each = 30; h.shoot = 0.42; h.hangs = 7.; h.clumps = 0; }
     else if (KIND_IS("pine")) { h.clear = 0.46; h.leader = 0.88; h.belly = 0.55; h.full = 0.42; h.thick = 0.020; h.rises = 0.12; h.tall = 0.8; h.gnarl = 0.36; h.points = 900; h.leaf = BLADE_TUFT; h.size = 0.27; h.count = 6200.; h.each = 3; h.shoot = 0.024; h.hangs = -0.3; h.clumps = 22; }
     else if (KIND_IS("dead")) { h.clear = 0.22; h.leader = 0.6; h.thick = 0.034; h.rises = 0.16; h.tall = 1.2; h.gnarl = 0.55; h.points = 900; h.leaf = BLADE_NONE; h.count = 0.; h.clumps = 0; }
-    else if (KIND_IS("bush")) { h.clear = 0.02; h.leader = 0.12; h.full = 0.45; h.thick = 0.014; h.pipe = 2.3; h.rises = 0.3; h.tall = 1.3; h.gnarl = 0.3; h.points = 600; h.stems = 6; h.size = 0.054; h.count = 12000.; h.each = 11; h.shoot = 0.19; h.hangs = 0.5; h.clumps = 11; }
+    else if (KIND_IS("bush")) { h.clear = 0.02; h.leader = 0.12; h.full = 0.45; h.thick = 0.014; h.pipe = 2.3; h.rises = 0.3; h.tall = 1.3; h.gnarl = 0.3; h.points = 600; h.stems = 6; h.leaf = BLADE_OVAL; h.size = 0.054; h.count = 12000.; h.each = 11; h.shoot = 0.19; h.hangs = 0.5; h.clumps = 11; }
     // A twisted trunk that forks low, and one flat dome of needles on top of all its limbs.
     else if (KIND_IS("umbrella")) { h.clear = 0.72; h.leader = 0.30; h.belly = 0.10; h.thick = 0.036; h.pipe = 2.2; h.rises = 0.05; h.gnarl = 0.8; h.points = 2600; h.leaf = BLADE_TUFT; h.size = 0.185; h.count = 26000.; h.each = 7; h.shoot = 0.062; h.hangs = -0.5; h.crown = CROWN_UMBRELLA; h.twist = 1.2; h.roots = 0.22; }
     else if (KIND_IS("cloud")) { h.clear = 0.22; h.leader = 0.80; h.thick = 0.030; h.rises = 0.02; h.gnarl = 0.8; h.points = 1300; h.leaf = BLADE_TUFT; h.size = 0.17; h.count = 13000.; h.each = 7; h.shoot = 0.055; h.hangs = -0.5; h.crown = CROWN_LAYERS; h.twist = 0.7; h.roots = 0.12; }
@@ -257,7 +257,11 @@ static Wood wood_of(Mem *m, const RTree *s, const Habit *h) {
 /// A limb: places along it with how thick it is at each.
 typedef struct { D3s p; Reals r; bool trunk; } Limb;
 LIST(Limb, Limbs);
-static double limb_r(const RTree *s, const Habit *h, const Wood *w, double all, size_t i) { return most(s->high * h->thick * pow(AT(w->carries, i) / all, 1. / h->pipe), s->high * 0.0007); }
+/// A stem is also thinner the higher it is, not only past each fork: one that is bare half its way up was a pipe. Most of all one that runs on up to its top.
+static double limb_r(const RTree *s, const Habit *h, const Wood *w, double all, size_t i) {
+    double up = within(AT(w->p, i).c[2] / s->high, 0., 1.);
+    return most(s->high * h->thick * (1. - 0.60 * h->leader * up) * pow(AT(w->carries, i) / all, 1. / h->pipe), s->high * 0.0007);
+}
 static Limbs limbs_of(Mem *m, const RTree *s, const Habit *h, const Wood *w) {
     double all = 1.; Ids heir = {0}; Limbs out = {0}; size_t n = w->p.n;
     for (size_t i = 0; i < n; i++) if (w->from.p[i] == i) all = most(all, w->carries.p[i]);
@@ -360,7 +364,7 @@ static double far_out(const Stem *q, const Frame *f, double r, double a) {
         r *= 0.70 + 0.40 * strand(a, 3., far) + 0.18 * strand(a, 5., far * 1.35 + 0.8);
     }
     if (q->l->trunk) {
-        double z = (f->at.c[2] - AT(q->l->p, 0).c[2]) / q->foot, lobe = 0.;
+        double z = most((f->at.c[2] - AT(q->l->p, 0).c[2]) / q->foot, -0.3), lobe = 0.;
         // Its roots run out from its foot.
         if (!q->splay.n) lobe = pow(0.5 + 0.5 * cos(a * 5. + (double)s->seed * 0.7 + 0.8 * sin(a * 2.)), 1.6);
         else for (size_t i = 0; i < q->splay.n; i++) { double off = rest64(a - q->splay.p[i] + PI64, TAU64) - PI64; lobe = most(lobe, exp(-square(off / 0.34))); }
@@ -390,6 +394,7 @@ static void bark(Mem *m, const RTree *s, Limbs limbs, double foot, double flare,
         if (l->trunk) {
             // More places near its foot, and the foot itself in the ground.
             D3s q = {0}; Reals t = {0}; D3 way = dsub(AT(p, 1), p.p[0]), first = dway(way); double near = dlen(way); static const double UP[] = {0.22, 0.5, 0.9, 1.5, 2.4, 3.8};
+            PUSH(m, q, dadd(p.p[0], dmul(first, -0.8 * foot))); PUSH(m, t, r.p[0]);
             PUSH(m, q, p.p[0]); PUSH(m, t, r.p[0]);
             for (size_t i = 0; i < COUNT(UP); i++) if (UP[i] * foot < near * 0.9) { PUSH(m, q, dadd(p.p[0], dmul(first, UP[i] * foot))); PUSH(m, t, r.p[0]); }
             for (size_t i = 1; i < p.n; i++) { PUSH(m, q, p.p[i]); PUSH(m, t, r.p[i]); }
@@ -741,9 +746,15 @@ static void palm(Mem *m, const RTree *s, uint8_t level, uint8_t part, Skin *k, L
     q.top = s->high * 0.80;
     if (part == 0) {
         Limb stem = {.trunk = true}; Limbs all = {0};
-        for (int i = 0; i <= 40; i++) { double t = i / 40.; PUSH(m, stem.p, palm_at(s, &q, t)); PUSH(m, stem.r, foot * (0.62 + 0.38 * square(1. - t) + (i % 2 == 0 ? 0.05 : 0.) + (t > 0.94 ? 0.22 : 0.))); }
+        // It stands on a swollen foot with no roots to be seen. Each leaf that fell has left a ring: out where it sat, and in again up to the next.
+        const int rings = level ? 20 : (int)within(q.top / 0.14, 24., 90.);
+        for (int i = 0; i <= rings; i++) for (int k = 0; k < (i < rings ? 2 : 1); k++) {
+            const double t = (i + 0.24 * k) / rings, scar = k ? 0.045 : -0.035;
+            PUSH(m, stem.p, palm_at(s, &q, t));
+            PUSH(m, stem.r, foot * (0.60 + 0.16 * square(1. - t) + 0.48 * exp(-t * 15.) + scar + (t > 0.94 ? 0.22 : 0.)));
+        }
         PUSH(m, all, stem);
-        bark(m, s, all, foot, 0.5, (Reals){0}, 0., level, false, k);
+        bark(m, s, all, foot, 0., (Reals){0}, 0., level, false, k);
         return;
     }
     D3 head = palm_at(s, &q, 1.); size_t count = within_n(many_of(26. * s->leaves), 3, 80);

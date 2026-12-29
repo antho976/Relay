@@ -38,6 +38,46 @@ Floats land_grown(Mem *m, Floats h, size_t n, size_t to, unsigned threads) {
     return g.to;
 }
 
+// ---- a map that is not square to the land
+/// Water goes from a place of the map to one of the eight round it, so on a plain map every stream ran along its rows, down its columns or
+/// across them, and all ridges between them too: a land laid out with a ruler. So the map water runs over is bent: where its place x, y lies in
+/// the land, in places; `far`: how many it is off at most, about, 0 for a plain one. Its rim is the land's.
+typedef struct { size_t n; float far; uint32_t seed; } Bent;
+static V2 bent_at(Bent b, V2 p) {
+    if (b.far <= 0.f) return p;
+    float x = p.c[0], y = p.c[1], end = (float)(b.n - 1), in = grid_smoothstep(0.f, 20.f, leastf(leastf(x, y), leastf(end - x, end - y))) * b.far, o[2];
+    for (uint32_t k = 0; k < 2; k++) o[k] = in * (1.9f * noise2(x / 47.f, y / 47.f, 0.13f, b.seed + 4 + k) + 0.85f * noise2(x / 21.f, y / 21.f, 0.37f, b.seed + k) + 0.24f * noise2(x / 8.f, y / 8.f, 0.71f, b.seed + 2 + k));
+    return uv2(x + o[0], y + o[1]);
+}
+/// Which place of the map lies there.
+static V2 bent_from(Bent b, V2 to) {
+    V2 p = to;
+    if (b.far > 0.f) for (int i = 0; i < 24; i++) { V2 q = bent_at(b, p); const float x = to.c[0] - q.c[0], y = to.c[1] - q.c[1]; if (fabsf(x) + fabsf(y) < 0.03f) break; p = uv2(p.c[0] + x * 0.9f, p.c[1] + y * 0.9f); }
+    return p;
+}
+/// The places of one map in another, each fourth of them looked for and the rest between those: it bends far more slowly than that.
+typedef struct { Floats from, to; Bent was, is; V2s at; size_t many; } Rebent;
+static void rebend_look(void *of, size_t a, size_t b) {
+    Rebent *g = of; float k = (float)(g->was.n - 1) / (float)(g->is.n - 1);
+    for (size_t o = a; o < b; o++) { V2 p = bent_at(g->is, uv2((float)(o % g->many * 4), (float)(o / g->many * 4))); AT(g->at, o) = bent_from(g->was, uv2(p.c[0] * k, p.c[1] * k)); }
+}
+static void rebend_job(void *of, size_t a, size_t b) {
+    Rebent *g = of; const size_t n = g->is.n, many = g->many;
+    for (size_t o = a; o < b; o++) {
+        size_t x = o % n, y = o / n, i = lower_n(x / 4, many - 2), j = lower_n(y / 4, many - 2); float u = (float)(x - i * 4) / 4.f, v = (float)(y - j * 4) / 4.f, at[2];
+        V2 p = AT(g->at, j * many + i), q = AT(g->at, j * many + i + 1), r = AT(g->at, (j + 1) * many + i), s = AT(g->at, (j + 1) * many + i + 1);
+        for (int c = 0; c < 2; c++) at[c] = (p.c[c] * (1.f - u) + q.c[c] * u) * (1.f - v) + (r.c[c] * (1.f - u) + s.c[c] * u) * v;
+        AT(g->to, o) = cubic(g->from, g->was.n, at[0], at[1]);
+    }
+}
+/// Both maps of it, from one that is bent so to one that is bent otherwise.
+static void rebent(Mem *m, Floats *const of[2], Bent was, Bent is, unsigned threads) {
+    Rebent g = {.was = was, .is = is, .many = (is.n - 1) / 4 + 1};
+    SIZED(m, g.at, g.many * g.many);
+    share(g.at.n, 512, threads, rebend_look, &g);
+    for (int i = 0; i < 2; i++) { g.from = *of[i]; g.to = (Floats){0}; SIZED(m, g.to, is.n * is.n); share(g.to.n, 4096, threads, rebend_job, &g); *of[i] = g.to; }
+}
+
 typedef enum { MOUNTAINS, HILLS, VALLEY, CANYON, ISLAND, VOLCANO, DUNES } LandIs;
 /// How a kind of land is made.
 typedef struct {
@@ -110,7 +150,9 @@ static uint64_t heap_take(Heap *h) {
     if (n) h->p[i] = x;
     return least_;
 }
-typedef struct { const Run *r; const Flags *out; size_t n; } Falling;
+/// `loose`: a step across is as long as it is only on the whole, longer at one place and shorter at the next (Fairfield and Leymarie's way). By the
+/// steepest of eight alone the water of an even slope ran in lines side by side to its foot; so it wanders, meets and is a tree.
+typedef struct { const Run *r; const Flags *out; size_t n; bool loose; } Falling;
 static void falling(void *of, size_t from, size_t to) {
     Falling *q = of; size_t n = q->n;
     for (size_t i = from; i < to; i++) {
@@ -119,13 +161,13 @@ static void falling(void *of, size_t from, size_t to) {
             size_t j = next_to(i, n, k);
             if (j == n * n) continue;
             // The numbers of the place keep even ground from draining in rows.
-            float fall = (z - AT(q->r->full, j)) * (k < 4 ? 1.f : 0.707106781186547524400844362104849039f) * (0.94f + 0.12f * noise_unit(noise_hash((int32_t)i, k, 5, 9)));
+            float luck = noise_unit(noise_hash((int32_t)i, k, 5, 9)), fall = (z - AT(q->r->full, j)) * (k < 4 ? 1.f : q->loose ? 1.f / (2.f - luck) : 0.707106781186547524400844362104849039f) * (0.94f + 0.12f * luck);
             if (fall > best) { best = fall; at = (uint32_t)j; }
         }
         AT(q->r->to, i) = at;
     }
 }
-static Run runs(Mem *m, Floats h, size_t n, float step, Flags out, unsigned threads) {
+static Run runs(Mem *m, Floats h, size_t n, float step, Flags out, bool loose, unsigned threads) {
     // Low to high from where water leaves, every hollow filled to its brim and a hair more (Barnes' flood).
     Run r = {0}; float low = 3.40282347e38f, hair = step * 1e-4f, z; Heap heap = {0}; uint32_t bits;
     for (size_t i = 0; i < h.n; i++) low = leastf(low, h.p[i]);
@@ -144,13 +186,13 @@ static Run runs(Mem *m, Floats h, size_t n, float step, Flags out, unsigned thre
         }
     }
 #undef KEY
-    Falling q = {&r, &out, n};
+    Falling q = {&r, &out, n, loose};
     share(h.n, 4096, threads, falling, &q);
     return r;
 }
 static bool on_rim(size_t i, size_t n) { size_t x = i % n, y = i / n; return !x || !y || x == n - 1 || y == n - 1; }
 static Flags rims(Mem *m, size_t n) { Flags o = {0}; SIZED(m, o, n * n); for (size_t i = 0; i < n * n; i++) o.p[i] = on_rim(i, n); return o; }
-Ids terra_drains(Mem *m, const Ground *g, unsigned threads) { return runs(m, g->h, g->n, g->step, rims(m, g->n), threads).to; }
+Ids terra_drains(Mem *m, const Ground *g, unsigned threads) { return runs(m, g->h, g->n, g->step, rims(m, g->n), false, threads).to; }
 /// How much land drains through each place, in square metres.
 static Floats drained(Mem *m, const Run *r, float step) {
     Floats a = {0};
@@ -336,7 +378,7 @@ static void crags(Floats *h, size_t n, float step, float high, float much, uint3
 }
 
 // ---- one job for each thing said of every place
-typedef struct { const RLand *l; LandIs is; Floats h, a, b; size_t n; uint32_t seed; float x, y, z, w; } Each;
+typedef struct { const RLand *l; LandIs is; Floats h, a, b; size_t n; uint32_t seed; float x, y, z, w; Bent bent; } Each;
 /// A desert's ground: waves with a long side to the wind and a short steep one away from it.
 static float dune(float u, float v, float k, float turn, uint32_t seed) {
     float sn = sinf(turn), cs = cosf(turn), a = u * cs + v * sn, b = v * cs - u * sn;
@@ -354,7 +396,7 @@ static void dunes(void *of, size_t from, size_t to) {
         AT(q->h, i) = (big * 0.62f + fine * 0.10f * (0.3f + big) + ground * 0.42f) * (float)q->l->high;
     }
 }
-static void base_job(void *of, size_t from, size_t to) { Each *q = of; size_t n = q->n; for (size_t i = from; i < to; i++) AT(q->h, i) = plan(q->l, q->is, U_OF(i), V_OF(i)); }
+static void base_job(void *of, size_t from, size_t to) { Each *q = of; size_t n = q->n; for (size_t i = from; i < to; i++) { V2 p = bent_at(q->bent, uv2((float)(i % n), (float)(i / n))); AT(q->h, i) = plan(q->l, q->is, p.c[0] / (float)(n - 1), p.c[1] / (float)(n - 1)); } }
 static float rough(size_t i, size_t n, uint32_t seed) { return noise2((float)(i % n) * 0.43f, (float)(i / n) * 0.43f, 0.2f, seed); }
 /// Ground is as uneven as it is steep.
 static void uneven_job(void *of, size_t from, size_t to) {
@@ -400,8 +442,9 @@ typedef struct {
     uint32_t seed;
     Floats h, up, laid;
     Flags out;
+    Bent bent;
 } Rising;
-static void each(Rising *q, Job job, Each e) { e.l = q->l; e.is = q->is; e.n = q->n; e.seed = q->seed; share(q->n * q->n, 1024, q->threads, job, &e); }
+static void each(Rising *q, Job job, Each e) { e.l = q->l; e.is = q->is; e.n = q->n; e.seed = q->seed; e.bent = q->bent; share(q->n * q->n, 1024, q->threads, job, &e); }
 static Floats base(Rising *q) { Floats o = {0}; SIZED(q->m, o, q->n * q->n); each(q, base_job, (Each){.h = o}); return o; }
 /// Water leaves at the sides, but where they are high.
 static Flags leaves(Rising *q) {
@@ -417,7 +460,7 @@ static Flags leaves(Rising *q) {
 static void deepen(Rising *q, float lift, float keep) {
     Mem own;
     mem_open(&own);
-    size_t n = q->n; Run r = runs(&own, q->h, n, q->step, q->out, q->threads); Floats a = drained(&own, &r, q->step); float *h = q->h.p, low = q->w.rising ? 0.f : -0.02f * q->high;
+    size_t n = q->n; Run r = runs(&own, q->h, n, q->step, q->out, true, q->threads); Floats a = drained(&own, &r, q->step); float *h = q->h.p, low = q->w.rising ? 0.f : -0.02f * q->high;
     for (size_t j = 0; j < r.order.n; j++) {
         size_t i = r.order.p[j], t = AT(r.to, i);
         if (t == i) { if (!q->w.rising) h[i] = leastf(h[i], h[i] * 0.94f + low * 0.06f); continue; }
@@ -434,8 +477,52 @@ static void deepen(Rising *q, float lift, float keep) {
 }
 static float highest(Floats h) { float o = 0.f; for (size_t i = 0; i < h.n; i++) o = mostf(o, h.p[i]); return o; }
 
+/// What comes down a mountain comes to rest at its foot: gravel fills what lies between the last spurs, and the floor runs up to the walls in even
+/// fans. Water alone left a comb of thin ridges out over it from both sides. The ground at large, by twice the mean of what is `r` places round.
+typedef struct { Floats h, wide, half; size_t n, r; float step; } Wash;
+static void mean_row(const float *of, size_t by, float *to, size_t n, size_t r) {
+    double sum = 0.;
+    for (size_t i = 0; i < r && i < n; i++) sum += (double)of[i * by];
+    for (size_t i = 0; i < n; i++) {
+        if (i + r < n) sum += (double)of[(i + r) * by];
+        if (i > r) sum -= (double)of[(i - r - 1) * by];
+        const size_t a = i < r ? 0 : i - r, b = lower_n(i + r, n - 1);
+        to[i] = (float)(sum / (double)(b - a + 1));
+    }
+}
+/// Along each row, and turned over as it is written: twice is back again.
+static void mean_job(void *of, size_t from, size_t to) {
+    Wash *q = of; const size_t n = q->n; Mem own; Floats row = {0};
+    mem_open(&own);
+    SIZED(&own, row, n);
+    for (size_t y = from; y < to; y++) { mean_row(&AT(q->wide, y * n), 1, row.p, n, q->r); for (size_t x = 0; x < n; x++) AT(q->half, x * n + y) = row.p[x]; }
+    mem_close(&own);
+}
+static void wash_job(void *of, size_t from, size_t to) {
+    Wash *q = of; const size_t n = q->n;
+    for (size_t i = from; i < to; i++) {
+        const size_t x = i % n, y = i / n, a = lower_n(x + 2, n - 1), b = x < 2 ? 0 : x - 2, c = lower_n(y + 2, n - 1), d = y < 2 ? 0 : y - 2;
+        const float slope = hypotf((AT(q->wide, y * n + a) - AT(q->wide, y * n + b)) / ((float)(a - b) * q->step), (AT(q->wide, c * n + x) - AT(q->wide, d * n + x)) / ((float)(c - d) * q->step));
+        // The top of a ridge and the bed of a ravine are level on the whole too, but far off it.
+        const float off = AT(q->wide, i) - AT(q->h, i), far = fabsf(off) / ((float)q->r * q->step);
+        AT(q->h, i) += off * 0.92f * (1.f - grid_smoothstep(0.14f, 0.46f, slope)) * (1.f - grid_smoothstep(0.08f, 0.24f, far));
+    }
+}
+static void washed(Floats h, size_t n, float step, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Wash q = {.h = h, .n = n, .r = upper_n(n / 80, 1), .step = step};
+    q.wide = floats_like(&own, h);
+    SIZED(&own, q.half, h.n);
+    for (int turn = 0; turn < 4; turn++) { share(n, 16, threads, mean_job, &q); const Floats t = q.wide; q.wide = q.half; q.half = t; }
+    share(h.n, 1024, threads, wash_job, &q);
+    mem_close(&own);
+}
+
+#define BENT 3.4f
 static void carved(Rising *q, size_t full, float size) {
     Mem *m = q->m; const RLand *l = q->l; Way_ w = q->w; size_t n = q->n; float high = q->high, erode = (float)l->erode; unsigned threads = q->threads; uint32_t seed = q->seed;
+    q->bent = (Bent){n, l->erode > 0. ? BENT : 0.f, seed ^ 0xBE17};
     q->up = base(q);
     q->out = leaves(q);
     // So that a stream from across the map cuts ten times what one at its head does.
@@ -459,8 +546,10 @@ static void carved(Rising *q, size_t full, float size) {
     FILL(q->laid, 0.f);
     while (n < full) {
         size_t to = (n - 1) * 2 + 1;
-        q->h = land_grown(m, q->h, n, to, threads);
-        q->laid = land_grown(m, q->laid, n, to, threads);
+        // The last one is plain: what cuts there cuts little, and nothing fine is lost by laying it straight.
+        Bent is = {to, l->erode > 0. && to < full ? BENT : 0.f, q->bent.seed + 7};
+        rebent(m, (Floats *[]){&q->h, &q->laid}, q->bent, is, threads);
+        q->bent = is;
         q->n = n = to;
         q->step = size / (float)(n - 1);
         q->up = base(q);
@@ -481,6 +570,8 @@ static void carved(Rising *q, size_t full, float size) {
         for (int i = 0; i < cut; i++) { deepen(q, q->lift * 0.5f, 0.5f); slide(&q->h, n, q->step, 0.f, hold, mostf(w.creep, 0.12f), 1, q->laid, threads); }
         slide(&q->h, n, q->step, 0.f, hold, mostf(w.creep, 0.25f), let, q->laid, threads);
     }
+    if (q->bent.far > 0.f) { const Bent plain = {.n = n}; rebent(m, (Floats *[]){&q->h, &q->laid}, q->bent, plain, threads); q->bent = plain; }
+    if (w.crag > 0.f && l->erode > 0.) washed(q->h, n, q->step, threads);
     if (w.crag > 0.f && l->erode > 0.) crags(&q->h, n, q->step, high, w.crag, seed, threads);
     if (q->is == CANYON) { each(q, beds_job, (Each){.h = q->h, .x = high}); slide(&q->h, n, q->step, 3.f, EVEN, 0.05f, 3, q->laid, threads); }
     // Its top fell in: a rim, broken lower at one side, and a floor.
@@ -524,7 +615,7 @@ static Why raise_land(Mem *m, const RLand *l, unsigned threads, Ground *g) {
     if (!brook_none(&l->marks)) why = brook_lay(m, g, &l->marks, q.seed, threads);
     if (!why) {
         // What water is there, on the ground as it now lies.
-        Run r = runs(&own, g->h, n, g->step, rims(&own, n), threads); Floats a = drained(&own, &r, g->step);
+        Run r = runs(&own, g->h, n, g->step, rims(&own, n), false, threads); Floats a = drained(&own, &r, g->step);
         // Water still finds its way off every ledge: what would hold a puddle is full of what came down.
         if (q.w.crag > 0.f && l->erode > 0. && brook_none(&l->marks)) copy(g->h.p, r.full.p, r.full.n * sizeof(float));
         float all = logf(size * size * 0.25f), first = logf(g->step * g->step * 24.f), deep = mostf(high * 0.02f, 1e-6f);

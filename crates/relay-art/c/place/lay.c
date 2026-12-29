@@ -226,8 +226,15 @@ static bool put_under(Laying *l, const RPlacePut *p, const PlaceBuilt *b, double
     // Where its water leaves it the rim is far lower: that is not what is seen of it.
     float low = rim.n ? rim.p[rim.n / 12] : 0.f;
     for (size_t i = 0; i < b->mesh->at.n; i++) { V3 q = b->mesh->at.p[i]; float d = hypotf(q.c[0], q.c[1]); if (!i || rank(d) < rank(best)) { best = d; mid = q.c[2]; } }
-    // In a land far deeper than its rim it would lie over the floor like a lid: there it goes under all of it.
-    if (least_ < low - 8.f) low = least_ - 1.f;
+    // Over a floor that is deeper than the rim it would lie like a lid, and whoever stands there sees neither sky nor sun: then it goes under all of it.
+    double under = 0., whole = 0.;
+    for (size_t i = 0; i < t->n; i++) {
+        const V3 *q = t->p[i].p;
+        double wide = fabs((double)(q[1].c[0] - q[0].c[0]) * (double)(q[2].c[1] - q[0].c[1]) - (double)(q[2].c[0] - q[0].c[0]) * (double)(q[1].c[1] - q[0].c[1]));
+        whole += wide;
+        if ((q[0].c[2] + q[1].c[2] + q[2].c[2]) / 3.f < low) under += wide;
+    }
+    if (under > whole * 0.005) low = least_ - 1.f;
     *z = rounded((double)(low - mid) - 0.25);
     return true;
 }

@@ -2,9 +2,11 @@
 // (said.h) are run, settled with what grows there by itself, worked out with meshes of its own, and written for an engine.
 //   test all           each of them, on one thread and on three
 //   test spoilt <n>    n of them with some of their numbers and words changed: refused with a reason, or laid
+//   test lid           the hills round a small valley do not lie over its floor
 //   test race <n>      n threads at once, with one memory of what was raised
 // run: all
 // run: spoilt 60
+// run: lid
 // threads: race 3
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +34,18 @@ static bool built(void *of, Text name, PlaceBuilt *out) {
     for (size_t i = 0; i < a->n; i++) if (recipe_alike(a->p[i].name, name)) { *out = (PlaceBuilt){&a->p[i].mesh, a->p[i].mats, a->p[i].box.lo, a->p[i].box.hi}; return true; }
     return false;
 }
-typedef struct { uint64_t h; bool laid; size_t twins, files; } Came;
+typedef struct { uint64_t h; bool laid; size_t twins, files; float lid; } Came;
+/// How much of the first thing, the land, lies under the hills round it, of 1: those are flat there, as high as they are in their middle.
+static float lidded(const Mades *a, const PlaceLaid *out) {
+    const Mesh *far_ = NULL, *land = &a->p[0].mesh; float high = 0.f, mid = 0.f, best = FLT_MAX;
+    for (size_t i = 0; i < a->n; i++) if (recipe_alike(a->p[i].name, recipe_words("SM_NearHorizon"))) far_ = &a->p[i].mesh;
+    if (!far_) return -1.f;
+    for (size_t i = 0; i < out->placed.n; i++) if (recipe_alike(out->placed.p[i].mesh, recipe_words("SM_NearHorizon"))) high = (float)out->placed.p[i].at.c[2];
+    for (size_t i = 0; i < far_->at.n; i++) { V3 q = far_->at.p[i]; float d = hypotf(q.c[0], q.c[1]); if (d < best) { best = d; mid = q.c[2]; } }
+    size_t under = 0;
+    for (size_t i = 0; i < land->at.n; i++) under += land->at.p[i].c[2] < high + mid;
+    return (float)under / (float)land->at.n;
+}
 static Came lain(Mem *m, const CallHelp *help, const char *text, unsigned threads, WorldKept *kept) {
     Came c = {.h = 7}; CallStore said; CallWrong wrong = {0}; StarRules rules = star_rules();
     rules.file = "place.star";
@@ -70,6 +83,7 @@ static Came lain(Mem *m, const CallHelp *help, const char *text, unsigned thread
         for (size_t i = 0; i < files.n; i++) c.h = more(c.h, files.p[i].data.p, files.p[i].data.n);
         for (size_t i = 0; i < out.said.n; i++) c.h = more(c.h, out.said.p[i].p, out.said.p[i].n);
         for (size_t i = 0; i < out.placed.n; i++) c.h = more(more(c.h, &out.placed.p[i].at, sizeof(D3)), &out.placed.p[i].rot, sizeof(D3));
+        c.lid = lidded(&mades, &out);
         for (size_t i = 0; i < out.strewn.n; i++) c.twins += out.strewn.p[i].twins.n;
     }
     return c;
@@ -95,6 +109,20 @@ static void all(void) {
     }
     wild_forget(&kept); make_close(one); make_close(three);
     printf("%d places, %zu laid, %zu copies, %zu files: %016llx\n", MANY, laid, sum.twins, sum.files, (unsigned long long)sum.h);
+}
+/// recipes/brook.star was drawn black for it: the hills lay 7.6 m over the stream, and only from 8 m on were they put lower.
+static void lid(void) {
+    MakeTool *tool = make_open(&(MakeSet){.threads = 3}); char t[600];
+    for (int high = 25; high <= 55; high += 30) {
+        snprintf(t, sizeof t, "tex.cover(\"Land\", \"valley\")\nland = Asset(\"SM_Land\")\nland.add(world.terrain(300, %d, \"valley\", seed=4, res=129), \"Land\")\nland.done()\n"
+            "p = world.place(land, eye=(9, -8), look=(-1, 30), up=1.7)\np.sky(\"fair\", sun=(60, 40))\n", high);
+        Came a = lie(tool, t, 3, NULL);
+        if (getenv("TELL")) fprintf(stderr, "%d m high: %.4f of it under the hills round it\n", high, (double)a.lid);
+        if (!a.laid || a.lid < 0.f) give_up("a valley with nothing round it");
+        if (a.lid > 0.01f && !getenv("TELL")) give_up("the hills round a valley lie over its floor");
+    }
+    make_close(tool);
+    printf("lid: 2 valleys, open to the sky\n");
 }
 static void spoilt(int n) {
     uint64_t h = 1; size_t laid = 0; static char t[8192]; MakeTool *tool = make_open(&(MakeSet){.threads = 1});
@@ -130,6 +158,6 @@ static void race(int n) {
 }
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "all"; int n = argc > 2 ? atoi(argv[2]) : 100;
-    if (!strcmp(what, "all")) all(); else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
+    if (!strcmp(what, "all")) all(); else if (!strcmp(what, "lid")) lid(); else if (!strcmp(what, "spoilt")) spoilt(n); else race(n);
     return 0;
 }
