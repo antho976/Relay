@@ -21,5 +21,6 @@ done
 if [ -n "$BUILD" ]; then exit; fi
 # A program for each picture and side: some of these numbers keep a card at it without end, and then that one is stopped and left out.
 seq "$from" $((to - 1)) | xargs -P "${AT_ONCE:-1}" -I{} bash -c 'for k in old new; do timeout "$2" "$0/$k" "$1" $(($1 + 1)) "$0/$k.$1.bin" $3 2> "$0/$k.$1.said" > /dev/null & done; wait' "$t" {} "${EACH:-120}" $3
+echo "programs that ran: $(grep -h "^ran " "$t"/new.*.said | sort -u | wc -l) of 27"
 grep -h "^[0-9]*:" "$t"/old.*.said | sort -n
 python3 -I gpu/glsl/held.py "$t" "$from" "$to"

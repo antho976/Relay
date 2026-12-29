@@ -74,6 +74,10 @@ int main(int argc, char **argv) {
             }
         }
         mem_close(&mem);
+        GpuCard *c = gpu_hold(NULL, &w);
+        if (!c) continue;
+        for (int p = 0; p < PIPES; p++) for (int k = 0; k < WITHS; k++) if (c->pipes.made[p][k]) { fprintf(stderr, "ran %s\n", gpu_pipes[p].entry); break; }
+        gpu_let(c);
     }
     fclose(f);
     printf("%u of %u drawn on %s\n", drawn, all, name);

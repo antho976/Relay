@@ -14,8 +14,8 @@ def lists(path):
         i += 32 + 4 * int(n)
 
 
-# Places in here are taken by whoever comes first: the same ones, in another order.
-SORTED = {'list'}
+# Places in here are taken by whoever comes first, so two runs of the same program differ in it too (SAME=1 shows it); what the places are for does not.
+BY_LUCK = {'list'}
 old, new, left, no = {}, {}, [], []
 for seed in range(int(sys.argv[2]), int(sys.argv[3])):
     two = []
@@ -38,8 +38,6 @@ for k in old.keys() & new.keys():
     if a.size != b.size:
         t[6].add(k[0]); print(f'{k}: {a.size} and {b.size} words'); continue
     t[1] += a.size
-    if k[1] in SORTED:
-        a, b = np.sort(a), np.sort(b)
     d = a != b
     if not d.any():
         continue
@@ -52,4 +50,4 @@ for k in old.keys() & new.keys():
         t[5] = max(t[5], float(np.nanquantile(np.where(np.isfinite(share), share, np.inf), .5)))
 print(f'{"list":14} {"of":>4} {"words":>10} {"lists differ":>12} {"words differ":>12} {"most apart":>11} {"half within":>11}  seeds')
 for name, (n, words, lists_, words_, apart, share, seeds) in sorted(all_.items()):
-    print(f'{name:14} {n:4} {words:10} {lists_:12} {words_:12} {apart:11.3g} {share:11.3g}  {" ".join(map(str, sorted(seeds)[:12]))}')
+    print(f'{name:14} {n:4} {words:10} {lists_:12} {words_:12} {apart:11.3g} {share:11.3g}  {" ".join(map(str, sorted(seeds)[:12]))}{" (by who came first)" * (name in BY_LUCK)}')

@@ -2,6 +2,8 @@
 # build.sh [check]: the card's programs (glsl/spirv/) out of these shaders, by glslc (package shaderc or glslc) and pack.py. Nobody needs it who builds
 # the tool: what it makes is kept in git. After a shader is changed it is run once, and both are committed.
 #   check   writes nothing: are the kept programs those of these shaders? By their hashes; and word for word too where glslc is the one that made them.
+# The tool runs gpu/spirv, which the Rust made, until gpu/pipes.c says `#embed "glsl/spirv/..` for `#embed "spirv/..`: layout, names and kinds are the same.
+# `ALL` in pack.py and `gpu_alike` in pipes.c say the same thing, and held.sh looks whether they do.
 # Without optimising (-O): the driver does that, and spirv-opt would order sums anew. AT_ONCE=<n>: that many at a time, else one a core.
 set -e; export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")"
