@@ -3,16 +3,16 @@
 #include "world/props.h"
 #include <stdlib.h>
 
-void snap_seed(Bench *b, uint64_t id, bool shared) {
+void snug_seed(Bench *b, uint64_t id, bool shared) {
     uint64_t of = shared ? b->set : b->own;
     b->w.cut = rolls_new(of, id * 2 + 1);
     b->w.d = rolls_new(of, id * 2);
 }
-Map snap_flat(void) { return FLAT_; }
+Map snug_flat(void) { return FLAT_; }
 
 /// One place along a block: where, how far in its section is there, and how uneven.
 typedef struct { double at, in; bool mid; } Station;
-void snap_block(Bench *b, size_t mat, D3 lo, D3 hi, Hew h, Map at) {
+void snug_block(Bench *b, size_t mat, D3 lo, D3 hi, Hew h, Map at) {
     Works *w = &b->w; Mem *m = w->m; Skin *k = mason_part(w, mat); D3 half, mid;
     for (int a = 0; a < 3; a++) { half.c[a] = (hi.c[a] - lo.c[a]) / 2.; mid.c[a] = (hi.c[a] + lo.c[a]) / 2.; }
     float shift[2]; shift[0] = (float)(NEXT(w->cut) * 7.); shift[1] = (float)(NEXT(w->cut) * 7.);
@@ -90,7 +90,7 @@ void snap_block(Bench *b, size_t mat, D3 lo, D3 hi, Hew h, Map at) {
     mason_settle(w, mat, from, mid, at);
 }
 
-D2s snap_oct(Mem *m, double x0, double x1, double z0, double z1, double cut) {
+D2s snug_oct(Mem *m, double x0, double x1, double z0, double z1, double cut) {
     cut = least(cut, least(x1 - x0, z1 - z0) * 0.45);
     if (cut < 1e-5) return D2S(d2(x0, z0), d2(x1, z0), d2(x1, z1), d2(x0, z1));
     return D2S(d2(x0 + cut, z0), d2(x1 - cut, z0), d2(x1, z0 + cut), d2(x1, z1 - cut), d2(x1 - cut, z1), d2(x0 + cut, z1), d2(x0, z1 - cut), d2(x0, z0 + cut));
@@ -105,7 +105,7 @@ static D2s drawn_in(Mem *m, D2s o, double by) {
     }
     return out;
 }
-void snap_plate(Bench *b, size_t mat, D2s o, double y, double deep, double bevel, Map at) {
+void snug_plate(Bench *b, size_t mat, D2s o, double y, double deep, double bevel, Map at) {
     Works *w = &b->w; Mem *m = w->m; Skin *k = mason_part(w, mat); size_t from = k->tris.n, n = o.n;
     if (n < 3) return;
     float su = (float)(NEXT(w->cut) * 7.), sv = (float)(NEXT(w->cut) * 7.);
@@ -132,7 +132,7 @@ void snap_plate(Bench *b, size_t mat, D2s o, double y, double deep, double bevel
     }
     mason_settle(w, mat, from, d3(mid.c[0], y + deep / 2., mid.c[1]), at);
 }
-void snap_draw(Bench *b, size_t mat, D2s line, double x0, double x1, bool closed, Map at) {
+void snug_draw(Bench *b, size_t mat, D2s line, double x0, double x1, bool closed, Map at) {
     Works *w = &b->w; Mem *m = w->m; Skin *k = mason_part(w, mat); size_t from = k->tris.n, n = line.n; uint32_t first = (uint32_t)k->p.n; double run = 0.;
     if (n < 2) return;
     // What is closed is given either way round.
@@ -163,10 +163,10 @@ void snap_draw(Bench *b, size_t mat, D2s line, double x0, double x1, bool closed
 /// A plate laid flat, or a column of that outline over x and y: from z0 up to z1, its top bevelled.
 typedef struct { double top; } Standing;
 static D3 stood(const void *of, D3 p) { return d3(p.c[0], p.c[2], ((const Standing *)of)->top - p.c[1]); }
-void snap_prism(Bench *b, size_t mat, D2s o, double z0, double z1, double bevel) { Standing at = {z1}; snap_plate(b, mat, o, 0., z1 - z0, bevel, MAP(stood, at)); }
+void snug_prism(Bench *b, size_t mat, D2s o, double z0, double z1, double bevel) { Standing at = {z1}; snug_plate(b, mat, o, 0., z1 - z0, bevel, MAP(stood, at)); }
 static double same(const void *of, double t) { (void)t; return *(const double *)of; }
-void snap_bar(Bench *b, size_t mat, D3s line, double r, size_t seg) { wares_cord(&b->w, mat, line, same, &r, upper_n(seg >> b->w.level, 3), true); }
-void snap_face(Bench *b, size_t mat, const D3 p[4], V2 from, V2 to) {
+void snug_bar(Bench *b, size_t mat, D3s line, double r, size_t seg) { wares_cord(&b->w, mat, line, same, &r, upper_n(seg >> b->w.level, 3), true); }
+void snug_face(Bench *b, size_t mat, const D3 p[4], V2 from, V2 to) {
     Skin *k = mason_part(&b->w, mat); uint32_t id[4];
     for (int i = 0; i < 4; i++) id[i] = skin_point(b->w.m, k, small(p[i]));
     skin_quad(b->w.m, k, id, (V2[]){from, uv2(to.c[0], from.c[1]), to, uv2(from.c[0], to.c[1])});
@@ -174,7 +174,7 @@ void snap_face(Bench *b, size_t mat, const D3 p[4], V2 from, V2 to) {
 }
 
 // ---- cut off
-Mark snap_mark(const Bench *b) { Mark o = {{0}, {0}}; for (size_t i = 0; i < b->w.n && i < 16; i++) { o.tris[i] = b->w.parts[i].tris.n; o.points[i] = b->w.parts[i].p.n; } return o; }
+Mark snug_mark(const Bench *b) { Mark o = {{0}, {0}}; for (size_t i = 0; i < b->w.n && i < 16; i++) { o.tris[i] = b->w.parts[i].tris.n; o.points[i] = b->w.parts[i].p.n; } return o; }
 typedef struct { V3 p; V2 uv; float d; } Cor;
 static Cor between_(Cor a, Cor b) {
     // From the point inside to the one outside, whichever way round the triangle has them: the same place from both of the triangles at a line.
@@ -234,8 +234,8 @@ static D3 aslant(const void *of, D3 p) {
     p.c[2] -= out > 0. ? out * (IS(b->s->style, "station") ? 0.045 : 0.11) : 0.;
     return p;
 }
-void snap_aslant(Bench *b) { snap_move(b, NULL, aslant, b); }
-void snap_tidy(Bench *b) {
+void snug_aslant(Bench *b) { snug_move(b, NULL, aslant, b); }
+void snug_tidy(Bench *b) {
     // The points of what was cut off are of nothing any more: they would count for how large the piece is.
     for (size_t i = 0; i < b->w.n; i++) {
         // Nor has a sliver that a cut left with no width.
@@ -258,35 +258,35 @@ void snap_tidy(Bench *b) {
     }
 }
 static void cut_all(Bench *b, const Mark *from, D3 n, double far, bool below, bool above) { for (size_t i = 0; i < b->w.n; i++) cut(b, i, from ? from->tris[i] : 0, n, far, below, above); }
-void snap_cut(Bench *b, const Mark *from, D3 n, double far) { cut_all(b, from, n, far, true, false); }
-void snap_between(Bench *b, const Mark *from, int axis, double lo, double hi) {
+void snug_cut(Bench *b, const Mark *from, D3 n, double far) { cut_all(b, from, n, far, true, false); }
+void snug_between(Bench *b, const Mark *from, int axis, double lo, double hi) {
     D3 n = {{0., 0., 0.}};
-    n.c[axis] = 1.; snap_cut(b, from, n, hi);
-    n.c[axis] = -1.; snap_cut(b, from, n, -lo);
+    n.c[axis] = 1.; snug_cut(b, from, n, hi);
+    n.c[axis] = -1.; snug_cut(b, from, n, -lo);
 }
-void snap_split(Bench *b, const Mark *from, int axis, double step) {
+void snug_split(Bench *b, const Mark *from, int axis, double step) {
     double lo = 1e9, hi = -1e9; D3 n = {{0., 0., 0.}};
     for (size_t i = 0; i < b->w.n; i++) for (size_t t = from ? from->tris[i] : 0; t < b->w.parts[i].tris.n; t++) for (int c = 0; c < 3; c++) { double x = (double)AT(b->w.parts[i].p, b->w.parts[i].tris.p[t].v[c]).c[axis]; lo = least(lo, x); hi = most(hi, x); }
     n.c[axis] = 1.;
     for (double x = step * ceil(lo / step + 1e-6); x < hi - 1e-6; x += step) cut_all(b, from, n, x, true, true);
 }
-void snap_move(Bench *b, const Mark *from, Move f, const void *of) {
+void snug_move(Bench *b, const Mark *from, Move f, const void *of) {
     for (size_t i = 0; i < b->w.n; i++) { Skin *k = &b->w.parts[i]; for (size_t j = from ? from->points[i] : 0; j < k->p.n; j++) { V3 p = k->p.p[j]; k->p.p[j] = small(f(of, d3((double)p.c[0], (double)p.c[1], (double)p.c[2]))); } }
 }
 static D3 shifted(const void *of, D3 p) { return dadd(p, *(const D3 *)of); }
-void snap_shift(Bench *b, const Mark *from, D3 by) { snap_move(b, from, shifted, &by); }
+void snug_shift(Bench *b, const Mark *from, D3 by) { snug_move(b, from, shifted, &by); }
 typedef struct { double high, thick; bool both; } Top_;
 static D3 topped(const void *of, D3 p) { const Top_ *t = of; if (p.c[2] > t->high - 0.05) p.c[2] = t->high - 0.004 - 0.03 * within(most(p.c[1], t->both ? p.c[0] : 0.) / t->thick, 0., 1.); return p; }
-void snap_lean(Bench *b, const Mark *from, bool both) { Top_ t = {b->h, b->t, both}; snap_move(b, from, topped, &t); }
-D3 snap_by_xf(const void *of, D3 p) { const Xf *x = of; D3 o; for (int k = 0; k < 3; k++) o.c[k] = x->m[k][0] * p.c[0] + x->m[k][1] * p.c[1] + x->m[k][2] * p.c[2] + x->m[k][3]; return o; }
-D3 snap_lying(const void *of, D3 p) { (void)of; return d3(p.c[0], p.c[2], -p.c[1]); }
+void snug_lean(Bench *b, const Mark *from, bool both) { Top_ t = {b->h, b->t, both}; snug_move(b, from, topped, &t); }
+D3 snug_by_xf(const void *of, D3 p) { const Xf *x = of; D3 o; for (int k = 0; k < 3; k++) o.c[k] = x->m[k][0] * p.c[0] + x->m[k][1] * p.c[1] + x->m[k][2] * p.c[2] + x->m[k][3]; return o; }
+D3 snug_lying(const void *of, D3 p) { (void)of; return d3(p.c[0], p.c[2], -p.c[1]); }
 /// What was laid face up on z = 0 as it is seen in a mirror at the floor, and moved: a ceiling at `z`.
 static D3 under(const void *of, D3 p) { return d3(p.c[0], p.c[1], *(const double *)of - p.c[2]); }
 static void flipped(Bench *b, const Mark *from) { for (size_t i = 0; i < b->w.n; i++) { Skin *k = &b->w.parts[i]; for (size_t t = from ? from->tris[i] : 0; t < k->tris.n; t++) { uint32_t v = k->tris.p[t].v[1]; k->tris.p[t].v[1] = k->tris.p[t].v[2]; k->tris.p[t].v[2] = v; V2 u = k->uv.p[t * 3 + 1]; k->uv.p[t * 3 + 1] = k->uv.p[t * 3 + 2]; k->uv.p[t * 3 + 2] = u; } } }
-void snap_under(Bench *b, const Mark *from, double z) { snap_move(b, from, under, &z); flipped(b, from); }
+void snug_under(Bench *b, const Mark *from, double z) { snug_move(b, from, under, &z); flipped(b, from); }
 static D3 swapped(const void *of, D3 p) { (void)of; return d3(p.c[1], p.c[0], p.c[2]); }
-void snap_swap(Bench *b, const Mark *from) { snap_move(b, from, swapped, NULL); flipped(b, from); }
-void snap_hipped(Bench *b, size_t mat, D2 lo, D2 hi, double z, double rim, double high) {
+void snug_swap(Bench *b, const Mark *from) { snug_move(b, from, swapped, NULL); flipped(b, from); }
+void snug_hipped(Bench *b, size_t mat, D2 lo, D2 hi, double z, double rim, double high) {
     Mem *m = b->w.m; double dx = (hi.c[0] - lo.c[0]) / 2., dy = (hi.c[1] - lo.c[1]) / 2., tip = least(dx, dy) - 0.03; Skin *k = mason_part(&b->w, mat); size_t from = k->tris.n; uint32_t id[4][4];
     const double in[4] = {0.02, 0., 0., tip}, at[4] = {z, z + 0.02, z + rim, z + high};
     float s = (float)(NEXT(b->w.cut) * 7.);
@@ -297,7 +297,7 @@ void snap_hipped(Bench *b, size_t mat, D2 lo, D2 hi, double z, double rim, doubl
     mason_settle(&b->w, mat, from, d3(lo.c[0] + dx, lo.c[1] + dy, z + rim), FLAT_);
 }
 
-double snap_arc(const Bench *b) { return b->c * HALF_PI; }
+double snug_arc(const Bench *b) { return b->c * HALF_PI; }
 static D3 bent(const void *of, D3 p) { double c = *(const double *)of, a = p.c[0] / c, r = c + p.c[1]; if (fabs(p.c[0]) < 1e-7) return d3(0., r, p.c[2]); if (fabs(a - HALF_PI) < 1e-7) return d3(r, 0., p.c[2]); return d3(r * sin(a), r * cos(a), p.c[2]); }
 typedef struct { V3 p; uint32_t corner; } Spot;
 LIST(Spot, Spots);
@@ -364,8 +364,8 @@ static void thinned(Bench *b, const Mark *from, double step) {
 #undef AFTER_
     }
 }
-void snap_round(Bench *b, const Mark *from) {
-    double step = snap_arc(b) / (double)(size_t[]){16, 10, 6, 4}[lower_n(b->w.level, 3)];
-    snap_split(b, from, 0, step); thinned(b, from, step);
-    snap_move(b, from, bent, &b->c);
+void snug_round(Bench *b, const Mark *from) {
+    double step = snug_arc(b) / (double)(size_t[]){16, 10, 6, 4}[lower_n(b->w.level, 3)];
+    snug_split(b, from, 0, step); thinned(b, from, step);
+    snug_move(b, from, bent, &b->c);
 }

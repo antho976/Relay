@@ -152,7 +152,7 @@ Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call
 Val call_form(CALL_ARGS), call_on_place(CALL_ARGS);
 extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_PLACES[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;
 extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_PLACES, call_N_ROOMS, call_N_FORGES, call_N_FORGED, forged_N_ARMS, call_N_CARRIED;
-Val snap_pieces(CALL_ARGS);                                                   // c/kit/calls.c
+Val snug_pieces(CALL_ARGS);                                                   // c/kit/calls.c
 Val call_later(Star *s, const char *name);
 /// `attr` of a kind: a call the Rust has on it and the C has not yet.
 Val call_missing(Star *s, const char *kind, Text name);

@@ -27,13 +27,13 @@ typedef enum { INSIDE, OUTSIDE } Face;
 /// One stone of a wall's face.
 static void faced(Bench *b, const Laid *l, Face f, double x0, double x1, double z0, double z1, Map at) {
     double by = l->rubble ? 0.016 : 0.006, more = FROM(b->w.d, -by, by); bool in = f == INSIDE;
-    snap_block(b, l->stone, d3(x0 + JOINT, in ? -more : b->t - DEEP, z0 + JOINT), d3(x1 - JOINT, in ? DEEP : b->t + more, z1 - JOINT), hew(b, l, in ? Y1 : Y0), at);
+    snug_block(b, l->stone, d3(x0 + JOINT, in ? -more : b->t - DEEP, z0 + JOINT), d3(x1 - JOINT, in ? DEEP : b->t + more, z1 - JOINT), hew(b, l, in ? Y1 : Y0), at);
 }
 /// The stone across the joint at x: the same wherever it is drawn.
 static void astride(Bench *b, const Laid *l, Face f, size_t j, double x, double z0, double z1, Map at) {
     double left, right;
     across(b, j, f, &left, &right);
-    snap_seed(b, 0x3000 + j * 4 + f, SHARED);
+    snug_seed(b, 0x3000 + j * 4 + f, SHARED);
     faced(b, l, f, x - left, x + right, z0, z1, at);
 }
 
@@ -73,7 +73,7 @@ Hole stone_hole(Bench *b, const Laid *l, Hole h, double high) {
 }
 static Holes on_courses(Bench *b, const Laid *l, const Stretch *s) { Holes o = {0}; for (size_t i = 0; i < s->holes.n; i++) PUSH(b->w.m, o, stone_hole(b, l, s->holes.p[i], s->high)); return o; }
 void stone_wall(Bench *b, const Laid *l, const Stretch *s) {
-    Works *w = &b->w; Mem *m = w->m; Reals z = stone_courses(b, l, s->high); Holes holes = on_courses(b, l, s); const Mark from = snap_mark(b);
+    Works *w = &b->w; Mem *m = w->m; Reals z = stone_courses(b, l, s->high); Holes holes = on_courses(b, l, s); const Mark from = snug_mark(b);
     bool bare = w->level >= 2; double back = bare ? 0. : 0.013; size_t seg = (size_t[]){16, 10, 6, 4}[lower_n(w->level, 3)];
     // What is behind the stones; all there is from afar.
     D2s foot = D2S(d2(s->x0 - 0.3, -0.0)); RD2sList loops = {0}; Holes doors = {0};
@@ -83,7 +83,7 @@ void stone_wall(Bench *b, const Laid *l, const Stretch *s) {
     for (size_t i = 0; i < doors.n; i++) { D2s v = hole_line(m, &doors.p[i], back, seg); PUSH(m, foot, v.p[0]); for (size_t j = v.n; j-- > 2;) PUSH(m, foot, v.p[j]); PUSH(m, foot, v.p[1]); }
     PUSH(m, foot, d2(s->x1 + 0.3, 0.)); PUSH(m, foot, d2(s->x1 + 0.3, s->high - 0.004)); PUSH(m, foot, d2(s->x0 - 0.3, s->high - 0.004));
     loops.p[0] = foot;
-    snap_seed(b, 1, ITS_OWN);
+    snug_seed(b, 1, ITS_OWN);
     Lean lean = {b->t, s->high};
     mason_slab(w, bare ? l->stone : l->mortar, loops.p, loops.n, back, b->t - back, MAP(leant, lean));
     Reals last = {0};
@@ -113,7 +113,7 @@ void stone_wall(Bench *b, const Laid *l, const Stretch *s) {
                 for (size_t i = 0; i <= at.n; i++) {
                     double v = i < at.n ? at.p[i] : e;
                     if (i < at.n && (v < u + (l->rubble ? 0.19 : 0.15) || v > e - (l->rubble ? 0.19 : 0.15))) continue;
-                    snap_seed(b, 0x4000 + j * 256 + n * 4 + (size_t)f, ITS_OWN); n++;
+                    snug_seed(b, 0x4000 + j * 256 + n * 4 + (size_t)f, ITS_OWN); n++;
                     faced(b, l, (Face)f, u, v, z0, z1, FLAT_);
                     u = v;
                 }
@@ -128,10 +128,10 @@ void stone_wall(Bench *b, const Laid *l, const Stretch *s) {
         double a = s->x0 + 0.42, e = s->x1 - 0.42; size_t n = upper_n(many_of(round((e - a) / 1.1)), 1); D2s runs = {0};
         for (size_t i = 0; i < n; i++) PUSH(m, runs, d2(a + (e - a) * (double)i / (double)n, a + (e - a) * (double)(i + 1) / (double)n));
         for (size_t i = 0; i < doors.n; i++) runs = wild_split(m, runs, doors.p[i].x - doors.p[i].w / 2. - 0.02, doors.p[i].x + doors.p[i].w / 2. + 0.02, 0.03);
-        for (int e2 = 0; e2 < 2; e2++) { double x = e2 ? s->x1 : s->x0; snap_seed(b, 0x60, SHARED); snap_block(b, l->stone, d3(x - 0.42 + 0.003, -0.045, -0.006), d3(x + 0.42 - 0.003, 0.03, l->skirt), k, FLAT_); }
-        for (size_t i = 0; i < runs.n; i++) { snap_seed(b, 0x70 + i, ITS_OWN); snap_block(b, l->stone, d3(runs.p[i].c[0] + 0.003, -0.045, -0.006), d3(runs.p[i].c[1] - 0.003, 0.03, l->skirt), k, FLAT_); }
+        for (int e2 = 0; e2 < 2; e2++) { double x = e2 ? s->x1 : s->x0; snug_seed(b, 0x60, SHARED); snug_block(b, l->stone, d3(x - 0.42 + 0.003, -0.045, -0.006), d3(x + 0.42 - 0.003, 0.03, l->skirt), k, FLAT_); }
+        for (size_t i = 0; i < runs.n; i++) { snug_seed(b, 0x70 + i, ITS_OWN); snug_block(b, l->stone, d3(runs.p[i].c[0] + 0.003, -0.045, -0.006), d3(runs.p[i].c[1] - 0.003, 0.03, l->skirt), k, FLAT_); }
     }
-    snap_between(b, &from, 0, s->x0, s->x1);
+    snug_between(b, &from, 0, s->x0, s->x1);
 }
 
 /// Round over a door: along x the way round it, z from its middle out.
@@ -146,43 +146,43 @@ void stone_frame(Bench *b, const Laid *l, const Hole *o, double high) {
         if (z1 - z0 < 0.03) continue;
         for (int e = 0; e < 2; e++) {
             double out = jamb_of(b, j) + 0.004;
-            snap_seed(b, 0x8000 + j * 2 + (size_t)e + (uint64_t)round(o->x * 100.) * 4096, ITS_OWN);
+            snug_seed(b, 0x8000 + j * 2 + (size_t)e + (uint64_t)round(o->x * 100.) * 4096, ITS_OWN);
             h.along = 1;
-            snap_block(b, l->stone, d3(e ? o->x + half : o->x - half - out, y0, z0 + 0.003), d3(e ? o->x + half + out : o->x - half, y1, z1 - 0.003), h, FLAT_);
+            snug_block(b, l->stone, d3(e ? o->x + half : o->x - half - out, y0, z0 + 0.003), d3(e ? o->x + half + out : o->x - half, y1, z1 - 0.003), h, FLAT_);
         }
     }
-    snap_seed(b, 0x9000 + (uint64_t)round(o->x * 100.) * 64, ITS_OWN);
+    snug_seed(b, 0x9000 + (uint64_t)round(o->x * 100.) * 64, ITS_OWN);
     if (o->arch) {
         size_t many = upper_n(many_of(round(PI64 * (half + ring / 2.) / 0.30)) | 1, 5); Bow at = {o->x, spring, half + ring / 2.};
         for (size_t i = 0; i < many; i++) {
             bool key = i == many / 2; double a = PI64 * (double)i / (double)many * at.at, e = PI64 * (double)(i + 1) / (double)many * at.at, more = key ? 0.05 : FROM(w->d, 0., 0.018);
             h.along = 1; h.steps = 1;
-            snap_block(b, l->stone, d3(a + 0.003, y0 - more * 0.4, half), d3(e - 0.003, y1 + more * 0.4, half + ring + more), h, MAP(bowed, at));
+            snug_block(b, l->stone, d3(a + 0.003, y0 - more * 0.4, half), d3(e - 0.003, y1 + more * 0.4, half + ring + more), h, MAP(bowed, at));
         }
-    } else { h.along = 0; snap_block(b, l->stone, d3(o->x - half - b->t * 0.33 - 0.004, y0, spring), d3(o->x + half + b->t * 0.33 + 0.004, y1, least(spring + ring + 0.04, high - 0.004)), h, FLAT_); }
+    } else { h.along = 0; snug_block(b, l->stone, d3(o->x - half - b->t * 0.33 - 0.004, y0, spring), d3(o->x + half + b->t * 0.33 + 0.004, y1, least(spring + ring + 0.04, high - 0.004)), h, FLAT_); }
     h.along = 0; h.steps = 2;
-    if (o->z >= 0.02) snap_block(b, l->stone, d3(o->x - half - 0.10, y0 - 0.045, o->z - 0.12), d3(o->x + half + 0.10, y1 + 0.045, o->z), h, FLAT_);
-    else snap_block(b, l->stone, d3(o->x - half - 0.01, y0 - 0.030, -0.14), d3(o->x + half + 0.01, y1 + 0.030, 0.013), h, FLAT_);
+    if (o->z >= 0.02) snug_block(b, l->stone, d3(o->x - half - 0.10, y0 - 0.045, o->z - 0.12), d3(o->x + half + 0.10, y1 + 0.045, o->z), h, FLAT_);
+    else snug_block(b, l->stone, d3(o->x - half - 0.01, y0 - 0.030, -0.14), d3(o->x + half + 0.01, y1 + 0.030, 0.013), h, FLAT_);
 }
 
 static D3 to_east(const void *of, D3 p) { (void)of; return d3(p.c[1], -p.c[0], p.c[2]); }
-static void core(Bench *b, const Laid *l, D3 lo, D3 hi) { snap_seed(b, 2, ITS_OWN); snap_block(b, b->w.level >= 2 ? l->stone : l->mortar, lo, hi, (Hew){.bare = Z0}, FLAT_); }
+static void core(Bench *b, const Laid *l, D3 lo, D3 hi) { snug_seed(b, 2, ITS_OWN); snug_block(b, b->w.level >= 2 ? l->stone : l->mortar, lo, hi, (Hew){.bare = Z0}, FLAT_); }
 /// The post outside a corner: x and y from 0 to the walls' thickness, a wall's right end at x = 0 and the next one's left end at y = 0.
 void stone_out(Bench *b, const Laid *l, double high) {
     Reals z = stone_courses(b, l, high); double t = b->t, in = b->w.level >= 2 ? 0. : 0.013;
-    const Mark fill = snap_mark(b); core(b, l, d3(0.004, 0.004, 0.), d3(t - in, t - in, high - 0.03)); snap_lean(b, &fill, true);
+    const Mark fill = snug_mark(b); core(b, l, d3(0.004, 0.004, 0.), d3(t - in, t - in, high - 0.03)); snug_lean(b, &fill, true);
     if (b->w.level >= 2) return;
     for (size_t j = 0; j + 1 < z.n; j++) {
-        double left, right; const Mark a = snap_mark(b);
+        double left, right; const Mark a = snug_mark(b);
         across(b, j, OUTSIDE, &left, &right);
         astride(b, l, OUTSIDE, j, 0., z.p[j], z.p[j + 1], FLAT_);
-        snap_cut(b, &a, d3(-1., 0., 0.), 0.);
-        const Mark c = snap_mark(b);
+        snug_cut(b, &a, d3(-1., 0., 0.), 0.);
+        const Mark c = snug_mark(b);
         astride(b, l, OUTSIDE, j, 0., z.p[j], z.p[j + 1], (Map){to_east, NULL});
-        snap_cut(b, &c, d3(0., -1., 0.), 0.);
-        snap_seed(b, 0x5000 + j, ITS_OWN);
+        snug_cut(b, &c, d3(0., -1., 0.), 0.);
+        snug_seed(b, 0x5000 + j, ITS_OWN);
         Hew h = hew(b, l, X0 | Y0); h.pillow = 0.; h.bevel *= 1.3;
-        snap_block(b, l->stone, d3(right + JOINT, left + JOINT, z.p[j] + JOINT), d3(t + 0.014, t + 0.014, z.p[j + 1] - JOINT), h, FLAT_);
+        snug_block(b, l->stone, d3(right + JOINT, left + JOINT, z.p[j] + JOINT), d3(t + 0.014, t + 0.014, z.p[j + 1] - JOINT), h, FLAT_);
     }
 }
 /// The stones on the edge where two walls turn into a room: it stands at the origin, the walls go off along +x and +y.
@@ -192,41 +192,41 @@ void stone_in(Bench *b, const Laid *l, double high) {
     core(b, l, d3(-0.018, -0.018, 0.), d3(b->t * 0.36, b->t * 0.36, high - 0.006));
     for (size_t j = 0; j + 1 < z.n; j++) {
         double a = b->t * (j % 2 ? 0.60 : 0.38), c = b->t * (j % 2 ? 0.38 : 0.60);
-        snap_seed(b, 0x5000 + j, ITS_OWN);
-        snap_block(b, l->stone, d3(-0.030, -0.030, z.p[j] + JOINT), d3(a, c, z.p[j + 1] - JOINT), h, FLAT_);
+        snug_seed(b, 0x5000 + j, ITS_OWN);
+        snug_block(b, l->stone, d3(-0.030, -0.030, z.p[j] + JOINT), d3(a, c, z.p[j + 1] - JOINT), h, FLAT_);
     }
-    if (l->skirt > 0.) { snap_seed(b, 3, ITS_OWN); snap_block(b, l->stone, d3(-0.062, -0.062, -0.006), d3(b->t * 0.66, b->t * 0.66, l->skirt + 0.015), h, FLAT_); }
+    if (l->skirt > 0.) { snug_seed(b, 3, ITS_OWN); snug_block(b, l->stone, d3(-0.062, -0.062, -0.006), d3(b->t * 0.66, b->t * 0.66, l->skirt + 0.015), h, FLAT_); }
 }
 /// What shuts a wall that ends in the open: beyond its right end, x from 0 on; beyond its left one, x from 0 back.
 void stone_end(Bench *b, const Laid *l, bool left) {
     Reals z = stone_courses(b, l, b->h); double t = b->t, e = most(t * 0.86, 0.3), in = b->w.level >= 2 ? 0. : 0.013, s = left ? -1. : 1.;
     double lo = least(s * 0.004, s * (e - in)), hi = most(s * 0.004, s * (e - in));
-    const Mark fill = snap_mark(b); core(b, l, d3(lo, in, 0.), d3(hi, t - in, b->h - 0.03)); snap_lean(b, &fill, false);
+    const Mark fill = snug_mark(b); core(b, l, d3(lo, in, 0.), d3(hi, t - in, b->h - 0.03)); snug_lean(b, &fill, false);
     if (b->w.level >= 2) return;
     for (size_t j = 0; j + 1 < z.n; j++) {
         double reach = 0.;
         for (int f = 0; f < 2; f++) {
-            double l_, r_; const Mark a = snap_mark(b);
+            double l_, r_; const Mark a = snug_mark(b);
             across(b, j, f, &l_, &r_);
             astride(b, l, (Face)f, j, 0., z.p[j], z.p[j + 1], FLAT_);
-            snap_cut(b, &a, d3(-s, 0., 0.), 0.);
+            snug_cut(b, &a, d3(-s, 0., 0.), 0.);
             reach = most(reach, left ? l_ : r_);
             // To where the stone that goes through begins.
             double to = left ? l_ : r_, wide = b->t * 0.63;
-            if (wide - to > 0.05) { snap_seed(b, 0x5800 + j * 2 + (size_t)f, ITS_OWN); double p = least(s * to, s * wide), q = most(s * to, s * wide); faced(b, l, (Face)f, p, q, z.p[j], z.p[j + 1], FLAT_); }
+            if (wide - to > 0.05) { snug_seed(b, 0x5800 + j * 2 + (size_t)f, ITS_OWN); double p = least(s * to, s * wide), q = most(s * to, s * wide); faced(b, l, (Face)f, p, q, z.p[j], z.p[j + 1], FLAT_); }
         }
-        snap_seed(b, 0x5000 + j, ITS_OWN);
+        snug_seed(b, 0x5000 + j, ITS_OWN);
         double p = least(s * b->t * 0.63, s * (e + 0.014)), q = most(s * b->t * 0.63, s * (e + 0.014));
         Hew h = hew(b, l, 0); h.pillow = 0.; h.along = 1;
-        snap_block(b, l->stone, d3(p + (left ? 0. : JOINT), -0.014, z.p[j] + JOINT), d3(q - (left ? JOINT : 0.), t + 0.014, z.p[j + 1] - JOINT), h, FLAT_);
+        snug_block(b, l->stone, d3(p + (left ? 0. : JOINT), -0.014, z.p[j] + JOINT), d3(q - (left ? JOINT : 0.), t + 0.014, z.p[j + 1] - JOINT), h, FLAT_);
     }
     if (l->skirt > 0.) {
-        const Mark a = snap_mark(b); Hew k = {0.012, 0.002, 0., 2, Y1 | Z0, 0};
-        snap_seed(b, 0x60, SHARED);
-        snap_block(b, l->stone, d3(-0.42 + 0.003, -0.045, -0.006), d3(0.42 - 0.003, 0.03, l->skirt), k, FLAT_);
-        snap_cut(b, &a, d3(-s, 0., 0.), 0.); snap_cut(b, &a, d3(s, 0., 0.), e - 0.05);
+        const Mark a = snug_mark(b); Hew k = {0.012, 0.002, 0., 2, Y1 | Z0, 0};
+        snug_seed(b, 0x60, SHARED);
+        snug_block(b, l->stone, d3(-0.42 + 0.003, -0.045, -0.006), d3(0.42 - 0.003, 0.03, l->skirt), k, FLAT_);
+        snug_cut(b, &a, d3(-s, 0., 0.), 0.); snug_cut(b, &a, d3(s, 0., 0.), e - 0.05);
         double p2 = least(s * (e - 0.05), s * (e + 0.045)), q2 = most(s * (e - 0.05), s * (e + 0.045));
         k.bare = Z0; k.along = 1;
-        snap_block(b, l->stone, d3(p2, -0.045, -0.006), d3(q2, t + 0.045, l->skirt), k, FLAT_);
+        snug_block(b, l->stone, d3(p2, -0.045, -0.006), d3(q2, t + 0.045, l->skirt), k, FLAT_);
     }
 }

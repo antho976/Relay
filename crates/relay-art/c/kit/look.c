@@ -13,8 +13,8 @@ static const Said SAID[] = {
     {"townhouse", "Mortar", "plaster", NULL, "#847a66", NULL, 0.5, 0.3, 0.7, 0.8, 0.94f}, {"townhouse", "Tile", "clay", NULL, "#8f4a32", "#7a4230", 1., 0.3, 0.45, 0.7, 0.f}, {"townhouse", "Wood", "wood", "oak", "#7d5a3a", "#94714c", 1., 0.45, 0.35, 0.5, 0.f},
     {"townhouse", "Paint", "paint", NULL, "#3f5a4d", NULL, 0.5, 0.4, 0.35, 0.6, 0.f}, {"townhouse", "Iron", "iron", NULL, "#2f2d2b", NULL, 0.5, 0.3, 0.3, 0.4, 0.f}};
 
-bool snap_look(Mem *m, const RSnap *s, const char *stuff, const RD3Opt *color, SnapLook *out) {
-    *out = (SnapLook){.metres = s->size.c[0] / most(round(s->size.c[0] / 2.), 1.)};
+bool snug_look(Mem *m, const RSnap *s, const char *stuff, const RD3Opt *color, SnugLook *out) {
+    *out = (SnugLook){.metres = s->size.c[0] / most(round(s->size.c[0] / 2.), 1.)};
     out->stuff.name = recipe_words(stuff);
     if (!strcmp(stuff, "Glass")) {
         bool lit = IS(s->style, "station");

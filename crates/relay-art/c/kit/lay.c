@@ -7,40 +7,40 @@ static size_t side_of(char c) { const char *p = c ? strchr(SIDES, c) : NULL; ret
 static const double YAW[4] = {0., -90., 180., 90.};
 /// A corner of a cell: 0 where a piece's own x and y begin when it is turned that way, going round.
 static void at_corner(D3 *at, double c, size_t k) { static const double X[4] = {0., 0., 1., 1.}, Y[4] = {0., 1., 1., 0.}; at->c[0] += X[k % 4] * c; at->c[1] += Y[k % 4] * c; }
-void snap_where(const RSnap *s, size_t piece, double x, double y, double storey, char side, D3 *at, double *yaw) {
+void snug_where(const RSnap *s, size_t piece, double x, double y, double storey, char side, D3 *at, double *yaw) {
     double c = s->size.c[0]; size_t k = side_of(side);
     *at = d3(x * c, y * c, storey * s->size.c[2]); *yaw = YAW[k];
     if (piece >= P_MANY) return;
-    switch (snap_piece(piece)->is) {
-        case SNAP_WALL: case SNAP_GABLE: case SNAP_END: at_corner(at, c, k + 1); break;                                  // the left end of that side, seen from within
-        case SNAP_POST: at_corner(at, c, k + 2); break;
-        case SNAP_TOP: at_corner(at, c, k + (piece == P_TOP_OUT || piece == P_TOP_IN || piece == P_TRIM_OUT ? 2 : piece == P_TOP_ROUND || piece == P_TRIM_ROUND ? 0 : 1)); break;
-        case SNAP_ALONE: if (piece != P_PILLAR) at_corner(at, c, k + 1); break;
+    switch (snug_piece(piece)->is) {
+        case SNUG_WALL: case SNUG_GABLE: case SNUG_END: at_corner(at, c, k + 1); break;                                  // the left end of that side, seen from within
+        case SNUG_POST: at_corner(at, c, k + 2); break;
+        case SNUG_TOP: at_corner(at, c, k + (piece == P_TOP_OUT || piece == P_TOP_IN || piece == P_TRIM_OUT ? 2 : piece == P_TOP_ROUND || piece == P_TRIM_ROUND ? 0 : 1)); break;
+        case SNUG_ALONE: if (piece != P_PILLAR) at_corner(at, c, k + 1); break;
         default: at_corner(at, c, piece == P_RAIL ? k + 1 : k); break;
     }
     if (piece == P_END_RIGHT) { double a = radians(*yaw); at->c[0] += c * cos(a); at->c[1] += c * sin(a); }
 }
-size_t snap_sided(size_t piece, char side) { return piece == P_FLOOR_ROUND ? piece + side_of(side) : piece; }
+size_t snug_sided(size_t piece, char side) { return piece == P_FLOOR_ROUND ? piece + side_of(side) : piece; }
 /// What goes into a piece: the leaf of its door, the glass of its window. P_MANY: nothing.
-size_t snap_filled(Mem *m, const RSnap *s, size_t piece, D3 *at) {
+size_t snug_filled(Mem *m, const RSnap *s, size_t piece, D3 *at) {
     size_t o = piece == P_WINDOW ? P_PANE : piece == P_WINDOW2 ? P_PANE2 : piece == P_BASE_WINDOW ? P_BASE_PANE : piece == P_DOOR || piece == P_BASE_DOOR ? P_LEAF : P_MANY;
     *at = d3(0., 0., 0.);
-    if (o == P_MANY || !snap_has(s->style, o)) return P_MANY;
-    if (o == P_LEAF) { RSnap one = *s; one.what = recipe_words(snap_piece(piece)->name); SnapSockets l = snap_sockets(m, &one); for (size_t i = 0; i < l.n; i++) if (!strcmp(l.p[i].name, "DoorLeaf")) *at = l.p[i].at; }
+    if (o == P_MANY || !snug_has(s->style, o)) return P_MANY;
+    if (o == P_LEAF) { RSnap one = *s; one.what = recipe_words(snug_piece(piece)->name); SnugSockets l = snug_sockets(m, &one); for (size_t i = 0; i < l.n; i++) if (!strcmp(l.p[i].name, "DoorLeaf")) *at = l.p[i].at; }
     return o;
 }
 
 // ---- a building
-typedef struct { Mem *m; const RSnap *s; const SnapPlan *p; SnapPuts *out; int32_t w, h; char *cell; int32_t *high; Rolls d; } Site;
+typedef struct { Mem *m; const RSnap *s; const SnugPlan *p; SnugPuts *out; int32_t w, h; char *cell; int32_t *high; Rolls d; } Site;
 static char at_(const Site *t, int32_t x, int32_t y) { return x < 0 || y < 0 || x >= t->w || y >= t->h ? '.' : t->cell[y * t->w + x]; }
 static bool in_(const Site *t, int32_t x, int32_t y) { return at_(t, x, y) != '.'; }
 static const int32_t DX[4] = {0, 1, 0, -1}, DY[4] = {1, 0, -1, 0};                  // n e s w
 static void put(Site *t, size_t piece, double x, double y, double storey, size_t side) {
-    SnapPut o = {.piece = piece}; size_t like = piece < P_MANY ? piece : t->p->likes.p[piece - P_MANY];
-    if (!snap_has(t->s->style, like)) return;
-    snap_where(t->s, like, x, y, storey, SIDES[side % 4], &o.at, &o.yaw);
+    SnugPut o = {.piece = piece}; size_t like = piece < P_MANY ? piece : t->p->likes.p[piece - P_MANY];
+    if (!snug_has(t->s->style, like)) return;
+    snug_where(t->s, like, x, y, storey, SIDES[side % 4], &o.at, &o.yaw);
     PUSH(t->m, *t->out, o);
-    D3 in; size_t fill = snap_filled(t->m, t->s, piece, &in);
+    D3 in; size_t fill = snug_filled(t->m, t->s, piece, &in);
     if (fill < P_MANY) { double a = radians(o.yaw); o.piece = fill; o.at = dadd(o.at, d3(in.c[0] * cos(a) - in.c[1] * sin(a), in.c[0] * sin(a) + in.c[1] * cos(a), in.c[2])); PUSH(t->m, *t->out, o); }
 }
 /// The same at a height of its own.
@@ -53,10 +53,10 @@ static size_t round_of(const Site *t, int32_t x, int32_t y) {
     return open == 2 ? found : 4;
 }
 static bool rounded(const Site *t, int32_t x, int32_t y, size_t side) { size_t r = round_of(t, x, y); return r < 4 && (side == r || side == (r + 1) % 4); }
-static uint32_t run_up(const Site *t, int32_t x, int32_t y) { uint32_t n = (uint32_t)snap_run(t->s); for (uint32_t i = 0; i < n; i++) if (at_(t, x, y - (int32_t)i) == 'S') return i + 1; return 0; }
+static uint32_t run_up(const Site *t, int32_t x, int32_t y) { uint32_t n = (uint32_t)snug_run(t->s); for (uint32_t i = 0; i < n; i++) if (at_(t, x, y - (int32_t)i) == 'S') return i + 1; return 0; }
 
 static void storey(Site *t, uint32_t at) {
-    const RSnap *s = t->s; bool foot = at == 0 && snap_has(s->style, P_BASE), cone = IS(t->p->roof, "cone"); (void)cone;
+    const RSnap *s = t->s; bool foot = at == 0 && snug_has(s->style, P_BASE), cone = IS(t->p->roof, "cone"); (void)cone;
     size_t last_side[2] = {P_MANY, P_MANY}; (void)last_side;
     for (int32_t y = 0; y < t->h; y++) for (int32_t x = 0; x < t->w; x++) {
         size_t r = round_of(t, x, y);
@@ -67,13 +67,13 @@ static void storey(Site *t, uint32_t at) {
         if (r < 4) { put(t, P_ROUND, x, y, at, r); if (at) put(t, P_TRIM_ROUND, x, y, at, r); }
         for (size_t k = 0; k < 4; k++) {
             bool out = !in_(t, x + DX[k], y + DY[k]); double roll = NEXT(t->d), other = NEXT(t->d);
-            if (!out) { if (at > 0 && !hole && run_up(t, x + DX[k], y + DY[k]) && !(k == 2 && run_up(t, x, y - 1) == snap_run(s))) put(t, P_RAIL, x, y, at, k); continue; }
+            if (!out) { if (at > 0 && !hole && run_up(t, x + DX[k], y + DY[k]) && !(k == 2 && run_up(t, x, y - 1) == snug_run(s))) put(t, P_RAIL, x, y, at, k); continue; }
             if (rounded(t, x, y, k)) continue;
             size_t is = roll < t->p->windows ? (other < 0.3 ? P_WINDOW2 : P_WINDOW) : other < 0.4 ? P_WALL2 : P_WALL;
             if (foot) is = roll < t->p->windows ? P_BASE_WINDOW : P_BASE;
             // Nobody looks out of a window amid the stairs.
             if (!foot && is != P_WALL && is != P_WALL2 && run_up(t, x, y)) is = P_WALL;
-            for (size_t i = 0; i < t->p->marks.n; i++) { const SnapMark *q = &t->p->marks.p[i]; if (q->x == x && q->y == y && q->storey == at && side_of(q->side) == k) is = q->piece; }
+            for (size_t i = 0; i < t->p->marks.n; i++) { const SnugMark *q = &t->p->marks.p[i]; if (q->x == x && q->y == y && q->storey == at && side_of(q->side) == k) is = q->piece; }
             if (foot && is == P_DOOR) is = P_BASE_DOOR;
             put(t, is, x, y, at, k);
             if (at) put(t, P_TRIM, x, y, at, k);
@@ -87,7 +87,7 @@ static void storey(Site *t, uint32_t at) {
         // A stairwell's corner: two rails end there.
         if (at && run_up(t, cx, cy)) {
             size_t c = (k + 2) % 4; int32_t ox = x + CX[c], oy = y + CY[c], ax = cx + DX[a], ay = cy + DY[a], bx = cx + DX[b], by = cy + DY[b];
-            if (in_(t, ox, oy) && in_(t, ax, ay) && in_(t, bx, by) && !run_up(t, ox, oy) && !run_up(t, ax, ay) && !run_up(t, bx, by) && !((k == 0 || k == 3) && run_up(t, cx, cy) == snap_run(s))) put(t, P_RAIL_POST, ox, oy, at, c);
+            if (in_(t, ox, oy) && in_(t, ax, ay) && in_(t, bx, by) && !run_up(t, ox, oy) && !run_up(t, ax, ay) && !run_up(t, bx, by) && !((k == 0 || k == 3) && run_up(t, cx, cy) == snug_run(s))) put(t, P_RAIL_POST, ox, oy, at, c);
         }
         if (in_(t, cx, cy)) {
             if (in_(t, cx + DX[a], cy + DY[a]) || in_(t, cx + DX[b], cy + DY[b]) || round_of(t, cx, cy) == k) continue;
@@ -105,7 +105,7 @@ static Why flat(Site *t) {
     for (int32_t y = 0; y < t->h; y++) for (int32_t x = 0; x < t->w; x++) {
         size_t r = round_of(t, x, y);
         if (!in_(t, x, y)) continue;
-        put(t, r < 4 ? P_FLOOR_ROUND + r : snap_has(t->s->style, P_ROOF) && t->s->rise <= 0. ? P_ROOF : P_FLOOR, x, y, top, r < 4 ? r : 0);
+        put(t, r < 4 ? P_FLOOR_ROUND + r : snug_has(t->s->style, P_ROOF) && t->s->rise <= 0. ? P_ROOF : P_FLOOR, x, y, top, r < 4 ? r : 0);
         if (r < 4) put(t, P_TOP_ROUND, x, y, top, r);
         for (size_t k = 0; k < 4; k++) if (!in_(t, x + DX[k], y + DY[k]) && !rounded(t, x, y, k)) put(t, P_TOP, x, y, top, k);
     }
@@ -190,11 +190,11 @@ static Why hipped(Site *t) {
 }
 static Why coned(Site *t) {
     double top = t->p->storeys * t->s->size.c[2];
-    if (!snap_has(t->s->style, P_CONE)) return "only a castle has a pointed roof for a round tower";
+    if (!snug_has(t->s->style, P_CONE)) return "only a castle has a pointed roof for a round tower";
     for (int32_t y = 0; y < t->h; y++) for (int32_t x = 0; x < t->w; x++) if (in_(t, x, y)) { size_t r = round_of(t, x, y); if (r == 4) return "roof=\"cone\" goes over a round tower: [\"oo\", \"oo\"]"; put_at(t, P_FLOOR_ROUND + r, x, y, top, r); put_at(t, P_CONE, x, y, top, r); }
     return NULL;
 }
-Why snap_lay(Mem *m, const RSnap *s, const SnapPlan *p, SnapPuts *out) {
+Why snug_lay(Mem *m, const RSnap *s, const SnugPlan *p, SnugPuts *out) {
     Site t = {.m = m, .s = s, .p = p, .out = out, .h = (int32_t)p->rows.n, .d = rolls_new(p->seed * 7919u + 5, 1)};
     if (!p->rows.n || p->rows.n > 64) return "a plan is 1 to 64 rows";
     if (!p->storeys || p->storeys > 32) return "a building has 1 to 32 storeys";
@@ -215,16 +215,16 @@ Why snap_lay(Mem *m, const RSnap *s, const SnapPlan *p, SnapPuts *out) {
     }
     if (!any) return "a plan with no room in it";
     for (int32_t y = 0; y < t.h; y++) for (int32_t x = 0; x < t.w; x++) {
-        if (at_(&t, x, y) == 'o' && !snap_has(s->style, P_ROUND)) return "this style has no round corners";
+        if (at_(&t, x, y) == 'o' && !snug_has(s->style, P_ROUND)) return "this style has no round corners";
         if (at_(&t, x, y) == 'o' && round_of(&t, x, y) == 4) return "a round corner (o) has rooms at two sides next to each other and nothing at the other two";
         if (at_(&t, x, y) != 'S') continue;
-        for (int32_t i = 1; i <= (int32_t)snap_run(s); i++) if (!in_(&t, x, y + i) || (at_(&t, x, y + i) == 'o') || (at_(&t, x, y + i) == 'S')) return snap_run(s) > 1 ? "stairs (S) go two cells north and need a third to arrive at" : "stairs (S) go one cell north and need the next to arrive at";
+        for (int32_t i = 1; i <= (int32_t)snug_run(s); i++) if (!in_(&t, x, y + i) || (at_(&t, x, y + i) == 'o') || (at_(&t, x, y + i) == 'S')) return snug_run(s) > 1 ? "stairs (S) go two cells north and need a third to arrive at" : "stairs (S) go one cell north and need the next to arrive at";
     }
-    for (size_t i = 0; i < p->marks.n; i++) { const SnapMark *q = &p->marks.p[i]; if (!in_(&t, q->x, q->y) || in_(&t, q->x + DX[side_of(q->side)], q->y + DY[side_of(q->side)]) || rounded(&t, q->x, q->y, side_of(q->side)) || q->storey >= p->storeys) return "a door or a window is said of a cell's side that has no straight outer wall: (column from the west, row from the south, side)"; }
+    for (size_t i = 0; i < p->marks.n; i++) { const SnugMark *q = &p->marks.p[i]; if (!in_(&t, q->x, q->y) || in_(&t, q->x + DX[side_of(q->side)], q->y + DY[side_of(q->side)]) || rounded(&t, q->x, q->y, side_of(q->side)) || q->storey >= p->storeys) return "a door or a window is said of a cell's side that has no straight outer wall: (column from the west, row from the south, side)"; }
     for (uint32_t i = 0; i < p->storeys; i++) storey(&t, i);
     if (IS(p->roof, "none")) return NULL;
     if (IS(p->roof, "flat")) return flat(&t);
     if (IS(p->roof, "cone")) return coned(&t);
-    if (s->rise <= 0. || !snap_has(s->style, P_EAVE)) return "this style's roofs are flat";
+    if (s->rise <= 0. || !snug_has(s->style, P_EAVE)) return "this style's roofs are flat";
     return IS(p->roof, "gable") ? gabled(&t) : IS(p->roof, "hip") ? hipped(&t) : "a roof is \"gable\", \"hip\", \"flat\", \"cone\" or \"none\"";
 }

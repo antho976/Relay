@@ -831,6 +831,6 @@ CALL(world_prop) {
 
 static const Param OF[] = {{"of", P_ANY}};
 const Native call_WORLDS[] = {TAKES("rock", world_rock), TAKES("terrain", world_terrain), TAKES("water", world_water), TAKES("falls", world_falls), TAKES("terraces", world_terraces), TAKES("tree", world_tree), TAKES("plant", world_plant), TAKES("ivy", world_ivy), TAKES("portal", world_portal),
-    TAKES("window", world_window), TAKES("temple", world_temple), TAKES("tower", world_tower), TAKES("castle", world_castle), TAKES("aqueduct", world_aqueduct), TAKES("paving", world_paving), {"kit", world_kit, PARAMS(OF), NULL, NULL}, TAKES("pieces", snap_pieces), TAKES("ruin", world_ruin), TAKES("pier", world_pier),
+    TAKES("window", world_window), TAKES("temple", world_temple), TAKES("tower", world_tower), TAKES("castle", world_castle), TAKES("aqueduct", world_aqueduct), TAKES("paving", world_paving), {"kit", world_kit, PARAMS(OF), NULL, NULL}, TAKES("pieces", snug_pieces), TAKES("ruin", world_ruin), TAKES("pier", world_pier),
     TAKES("wall", world_wall), TAKES("arch", world_arch), TAKES("column", world_column), TAKES("stairs", world_stairs), TAKES("house", world_house), TAKES("goods", world_goods), TAKES("sign", world_sign), TAKES("roof", world_roof), TAKES("floor", world_floor), TAKES("fence", world_fence), TAKES("prop", world_prop)};
 const size_t call_N_WORLDS = COUNT(call_WORLDS);
