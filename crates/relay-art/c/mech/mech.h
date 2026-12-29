@@ -53,7 +53,9 @@ typedef struct { const char *bone; MechKeys keys; } MechTrack;
 LIST(MechTrack, MechTracks);
 typedef struct { const char *name; double at; bool lasts; double long_; const char *bone; } MechCue;
 LIST(MechCue, MechCues);
-typedef struct { double seconds; bool looped; MechTracks keys; MechCues cues; } MechMoved;
+typedef struct MechMoved { double seconds; bool looped; MechTracks keys; MechCues cues; } MechMoved;
+/// Keys for what `frame` does to the bones in each of `n` + 1 frames: it is given all at rest, one turn and one way for each, against the bone it hangs on.
+MechTracks mech_tracked(Mem *m, const MechBones *b, size_t n, double fps, void (*frame)(void *of, Mem *work, size_t i, Quat *r, V3 *t), void *of);
 MechMoved mech_moved(Mem *m, const RRobot *r, const MechBuilt *b, const char *what, const MechAsk *ask, double fps);
 
 // ---- paint.c

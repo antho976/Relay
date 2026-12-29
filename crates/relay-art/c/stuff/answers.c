@@ -4,6 +4,7 @@
 #include "stuff/face.h"
 #include "stuff/plank.h"
 #include "stuff/visage.h"
+#include "fish/scales.h"
 #include "paint/again.h"
 #include <float.h>
 
@@ -343,6 +344,20 @@ static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s
     return true;
 }
 
+/// Read off the two marks as any mark is; none on a shape that is no fish.
+static void run_scales(const ScalesAsk *a, const Batch *b, const Scene *s, Floats out) {
+    const Mark *on[2] = {NULL, NULL}; const RFieldScales *f = &a->of;
+    for (int k = 0; k < 2; k++) for (size_t i = 0; i < s->marks.n && !on[k]; i++) if (!strcmp(AT(s->marks, i).name, k ? "sea.round" : "sea.along")) on[k] = &AT(s->marks, i);
+    FILL(out, 0.f);
+    if (!on[0] || !on[1]) return;
+    for (size_t i = 0; i < out.n && i < b->of.n; i++) {
+        const Round r = AT(b->of, i); float at[2];
+        for (int k = 0; k < 2; k++) at[k] = AT(on[k]->v, r.v[0]) * r.w[0] + AT(on[k]->v, r.v[1]) * r.w[1] + AT(on[k]->v, r.v[2]) * r.w[2];
+        const FishScale c = fish_scale(at[0] * (float)f->along, at[1] * (float)f->round_, b->px * (float)(f->along / most(f->long_, 1e-6)));
+        out.p[i] = f->is_ == SCALE_IS_RISE ? c.rise : f->is_ == SCALE_IS_EACH ? c.each : c.edge;
+    }
+}
+
 static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats out) {
     const StuffFound *o = of;
     switch (((const What *)what)->is) {
@@ -355,6 +370,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_VISAGE: run_visage(o, what, b, s, out); return;
         case STUFF_HIDE: { const HideAsk *a = what; marked_run(a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL, a->is, b, out); return; }
         case STUFF_PELT: run_pelt(o, what, b, out); return;
+        case STUFF_SCALES: run_scales(what, b, s, out); return;
         case STUFF_ADOPT: {
             const Mesh *body = o ? o->p->body : NULL;
             if (((const AdoptedAsk *)what)->color) adopted_color(body, what, b, s, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else adopted_run(body, what, b, s, out);
@@ -401,6 +417,7 @@ static bool grain_of(const void *found, uint32_t face, V3 at, V3 n, Grain *out) 
 static const PaintWay *along_of(void *of, const What *what) { (void)of; return what->is == STUFF_ORNAMENT ? ((const OrnAsk *)(const void *)what)->along : NULL; }
 static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
     (void)of;
+    if (what->is == STUFF_SCALES) { PUSH(m, *add_, "sea.along"); PUSH(m, *add_, "sea.round"); return true; }
     if (what->is == STUFF_VISAGE) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);
     if (what->is == STUFF_ADOPT) {
         const AdoptMarks names = adopt_marks(((const AdoptedAsk *)(const void *)what)->path);

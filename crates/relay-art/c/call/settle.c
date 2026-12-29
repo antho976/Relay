@@ -3,6 +3,7 @@
 #include <math.h>
 #include "call/figure.h"
 #include "call/robot.h"
+#include "call/fish.h"
 #include "stuff/stuff.h"
 #include "vehicle/vehicle.h"
 
@@ -183,6 +184,20 @@ static void adopted(Star *s) {
         if (!of.n || painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || covered(s, p->mat)) continue;
         if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
         also_painted(s, &a->texture, (RTextMat){p->mat, {call_adopted(s, &of)}});
+    }
+}
+/// What lives in the sea comes in its own colours. Its fins, which let light through, and a shoal, which moves, have pictures of their own.
+static void fished(Star *s) {
+    EVERY_PART(a, p) {
+        RMat paint = {0}; RStuff stuff = {0}; bool apart = false;
+        if (painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || covered(s, p->mat) || !call_fish_mat(s, p, &paint, &stuff, &apart)) continue;
+        if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
+        also_painted(s, &a->texture, (RTextMat){p->mat, paint});
+        if (stuff.name.n) say(s, stuff);
+        if (!apart) continue;
+        RTexture *t = a->texture; RTexSets sets = {0}; RTexSet own = {.name = p->mat, .size = t->size > 512 ? t->size / 2 : t->size, .margin = t->size > 2048 ? t->size / 1024 : 2};
+        for (size_t i = 0; i < t->sets.n; i++) ADD(sets, t->sets.p[i]);
+        ADD(own.mats, p->mat); ADD(sets, own); t->sets = sets;
     }
 }
 /// A strap on a painted thing is woven, or a hide, and its thread and rivets are painted too: left bare it is a stiff ribbon of one colour.
@@ -459,6 +474,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
         say(s, o);
     }
     adopted(s);
+    fished(s);
     parted(s);
     lit(s);
     signs(s);

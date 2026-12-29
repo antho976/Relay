@@ -1097,6 +1097,18 @@ FIELDS(RFieldAdopt,
     F(D3, to, 0)
     F(double, by, 0))
 
+// No Rust has it: a fish's scales, by where on it a place is (marks `sea.along` and `sea.round`). along, round: how many there are from snout to tail and
+// from belly to back; long_: metres from snout to tail.
+WORDS(RScaleIs, "ScaleIs", LOWER,
+    U(SCALE_IS_RISE, "Rise")
+    U(SCALE_IS_EACH, "Each")
+    U(SCALE_IS_EDGE, "Edge"))
+FIELDS(RFieldScales,
+    F(double, along, 0)
+    F(double, round_, 0)
+    F(double, long_, 0)
+    F(RScaleIs, is_, 0))
+
 // src/tex/field.rs
 ENUM(RField, "Field", LOWER,
     V(FIELD_NUM, "Num", double, num)
@@ -1170,7 +1182,8 @@ ENUM(RField, "Field", LOWER,
     // A sine of that many metres, 0 to 1.
     V(FIELD_WAVE, "Wave", RFieldWave, wave)
     V(FIELD_POW, "Pow", RFieldPow, pow)
-    V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt))
+    V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt)
+    V(FIELD_SCALES, "Scales", RFieldScales, scales))
 
 // src/recipe.rs
 // A body from a file, to add to.
@@ -3501,6 +3514,37 @@ STRUCT(RForm, "Form",
     F(double, reach, ANY)
     F(bool, free_, ANY))
 
+// No Rust has these: what lives in the sea, c/fish.
+// What a fish is. coat: its colours by name, or "" for its kind's.
+STRUCT(RFish, "Fish",
+    F(Text, kind, 0)
+    F(Text, coat, 0)
+    F(double, long_, 0)
+    F(double, bulk, 0)
+    F(double, head, 0)
+    F(double, fins, 0)
+    F(double, tail, 0)
+    F(uint32_t, tris, 0)
+    F(uint32_t, seed, 0))
+WORDS(RShoalForm, "ShoalForm", LOWER,
+    U(SHOAL_FORM_SCHOOL, "School")
+    U(SHOAL_FORM_BALL, "Ball")
+    U(SHOAL_FORM_RING, "Ring"))
+// Many of them in one mesh. radius: of all of it; vary: how much one differs from the next; speed: metres a second, 0 as fast as its kind swims.
+STRUCT(RShoal, "Shoal",
+    F(RShoalForm, form, 0)
+    F(uint32_t, many, 0)
+    F(double, radius, 0)
+    F(double, vary, 0)
+    F(double, speed, 0)
+    F(uint32_t, seed, 0))
+MAY(RShoalMay, RShoal)
+// All of one that is of one stuff, or, with a shoal, all of the shoal.
+STRUCT(RFishPiece, "FishPiece",
+    F(RFish, fish, 0)
+    F(uint32_t, piece, 0)
+    F(RShoalMay, shoal, ANY))
+
 // src/model.rs
 // One step of a solid that this module makes.
 ENUM(ROp, "Op", AS_IS,
@@ -3536,7 +3580,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle)
     V(OP_ADOPT, "Adopt", RAdopt, adopt)
     V(OP_CLAY, "Clay", RClay, clay)
-    V(OP_FORM, "Form", RForm, form))
+    V(OP_FORM, "Form", RForm, form)
+    V(OP_FISH, "Fish", RFishPiece, fish))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

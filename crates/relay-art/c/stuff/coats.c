@@ -117,6 +117,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
             const bool near = f->adopt.is_ == ADOPT_IS_NEAR;
             return above(&NEW(m, AdoptedAsk, {.what = {STUFF_ADOPT, keyed(m, SAID, path, kit)}, .kit = kit, .path = path, .is = f->adopt.is_, .to = {near, f->adopt.to}, .by = (float)f->adopt.by})->what, 12);
         }
+        case FIELD_SCALES: return above(&NEW(m, ScalesAsk, {.what = {STUFF_SCALES, SAID}, .of = f->scales})->what, 1);
         default: give_up("a field of a kind there is not");
     }
 }

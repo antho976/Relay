@@ -57,6 +57,7 @@ static double usual(const RField *f) {
         case FIELD_NOISE: return f->noise.kind == PATTERN_KIND_SPOTS || f->noise.kind == PATTERN_KIND_SCRATCHES ? 0. : 0.5;
         case FIELD_PART: case FIELD_TALL: case FIELD_WAVE: return 0.5;
         case FIELD_AO: return 1.;
+        case FIELD_SCALES: return f->scales.is_ == SCALE_IS_RISE ? .6 : f->scales.is_ == SCALE_IS_EACH ? .5 : .16;
         case FIELD_ADOPT: return f->adopt.is_ == ADOPT_IS_ROUGH ? .6 : f->adopt.is_ == ADOPT_IS_OWN ? 1. : 0.;
         case FIELD_OP: {
             if (!f->op.of.n) return 0.;

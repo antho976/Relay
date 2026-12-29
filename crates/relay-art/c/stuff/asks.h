@@ -6,6 +6,7 @@
 typedef struct { What what; const StuffKit *kit; const RHumanFace *of; RFaceIs is; } FaceAsk;
 typedef struct { What what; const StuffKit *kit; const RHumanFace *of; float much, length; uint32_t seed; } HairsAsk;
 typedef struct { What what; const StuffKit *kit; const RUnder *of; } UnderAsk;
+typedef struct { What what; RFieldScales of; } ScalesAsk;
 typedef struct { What what; const StuffKit *kit; const RVisage *of; } VisageAsk;
 typedef struct { What what; const StuffKit *kit; const RHideMarks *of; uint32_t is; } HideAsk;
 /// `beast`: which one it is, in words.
