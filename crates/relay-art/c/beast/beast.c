@@ -358,6 +358,21 @@ static void put_horns(Making *k) {
     }
     for (size_t i = 0; i < all.n; i++) put_aside(k, AT(all, i).s, "Horn", !AT(all, i).middle, part(m, k, AT(all, i).chin), AT(all, i).chin);
 }
+/// The tongue: its tip goes with the jaw, its root as the throat's skin under it does, or it would come down through that.
+static void put_tongue(Making *k, Rind s) {
+    const BeastHead *h = &k->h;
+    Mem *m = k->m;
+    Floats goes = {0};
+    SharesList hang = {0};
+    for (size_t v = 0; v < s.at.n; v++) {
+        V3 p = AT(s.at, v), q = beast_of_place(h, p);
+        float under = beast_of_jaw(h, beast_head_p(h, q.c[0], q.c[1], beast_outline(h, q.c[1]).bottom)), j = leastf(beast_of_jaw(h, p), 0.3f + 0.7f * under);
+        PUSH(m, goes, j);
+        PUSH(m, hang, part(m, k, j));
+    }
+    HumanMoves moves = moves_of(k, s.at, goes, NULL, (Ids){0});
+    PUSH(m, k->out.parts, (HumanGroup){.at = s.at, .tris = s.tris, .mats = mats_of(m, "Mouth", s.tris.n), .hang = hang, .moves = moves, .up = nowhere(m, s.at.n)});
+}
 static void put_locks(Making *k, const BeastLocks *l, const char *mat) {
     if (!l->skin.at.n) return;
     // On the face it goes with the skin under it.
@@ -472,6 +487,18 @@ static void name_some(void *of, size_t a, size_t to) {
         AT(w->mats, t) = AT(w->wet, t % w->wet.n) ? "Mouth" : mat ? mat : w->hoofed && q.c[2] < 0.12f && hoof_rim(&k->p, q) > 0.f ? "Hoof" : at_neck(&k->c, q) > 0.f ? "Head" : "Skin";
     }
 }
+/// What was unfolded of the jaw's skin goes a little less than it did: the mouth's floor right over it goes no further, or it comes through.
+static void floor_stays(const Making *k, V3s at, Flags wet, Floats goes, V3s by) {
+    const float l = k->h.long_;
+    for (size_t v = 0; v < at.n; v++) if (AT(wet, v) == 1 && AT(goes, v) > 0.5f) {
+        float near = 0.055f * l;
+        size_t on = SIZE_MAX;
+        for (size_t w = 0; w < at.n; w++) if (AT(wet, w) == 2 && AT(goes, w) > 0.3f) { float d = len(sub(AT(at, w), AT(at, v))); if (d < near) near = d, on = w; }
+        if (on == SIZE_MAX) continue;
+        const float less = withinf(len(AT(by, on)) / mostf(len(AT(by, v)), 1e-6f), 0.f, 1.f);
+        AT(by, v) = mul(AT(by, v), 1.f + (less - 1.f) * ease((0.055f - near / l) / 0.030f));
+    }
+}
 /// The skin with all that is said of its points, once it is cut open: made whole with its mirror.
 static void put_skin(Making *k, Rind s, const MienCut *cut, Stuffs stuff, bool hoofed) {
     Mem *m = k->m;
@@ -516,7 +543,15 @@ static void put_skin(Making *k, Rind s, const MienCut *cut, Stuffs stuff, bool h
     HumanMoves moves = moves_of(k, s.at, goes, marks, of);
     Flags on = {0};
     for (size_t t = 0; t < s.tris.n; t++) PUSH(m, on, strcmp(AT(names.mats, t), "Mouth") != 0);
-    for (size_t i = 0; i < moves.n; i++) if (!strcmp(AT(moves, i).name, "jaw_open")) unfold_moves(s.at, s.tris, on.p, AT(moves, i).by);
+    for (size_t i = 0; i < moves.n; i++) if (!strcmp(AT(moves, i).name, "jaw_open")) {
+        unfold_moves(s.at, s.tris, on.p, AT(moves, i).by);
+        // 1: of the lining alone, 2: of the skin.
+        Flags wet = {0};
+        SIZED(m, wet, s.at.n);
+        FILL(wet, 0);
+        for (int skin = 0; skin < 2; skin++) for (size_t t = 0; t < s.tris.n; t++) if (AT(on, t) == skin) for (int e = 0; e < 3; e++) AT(wet, AT(s.tris, t).v[e]) = (uint8_t)(1 + skin);
+        floor_stays(k, s.at, wet, goes, AT(moves, i).by);
+    }
     PUSH(m, k->out.parts, (HumanGroup){.at = s.at, .tris = s.tris, .mats = names.mats, .hang = hang, .moves = moves, .up = up});
 }
 
@@ -634,7 +669,7 @@ bool beast_make(Mem *m, const RBeastRecipe *r, HumanMores more, unsigned threads
     mouth_teeth(m, h, &gums, &upper, &lower, &tongue);
     put_aside(&k, upper, "Teeth", true, alone(m, k.skull), 0.f);
     put_aside(&k, lower, "Teeth", true, alone(m, k.jaw), 1.f);
-    put_aside(&k, tongue, "Mouth", false, alone(m, k.jaw), 1.f);
+    put_tongue(&k, tongue);
     V3s roots = {0};
     Rind whiskers = bits_whiskers(m, &k.f, h, r->seed, some(&k, 5.f, 3), &roots);
     put_claws(&k, claws);

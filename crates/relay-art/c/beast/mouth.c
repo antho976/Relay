@@ -187,9 +187,9 @@ static float rooted(const Inside *o, float s, bool low) {
     for (int j = 0; j < 5; j++) front = mostf(front, at_root(s, cheek(j, low), 0.054f));
     return front;
 }
+/// How far in each row is, in shares of the head, or of the way to the middle when over 1; how far from the line, of the room there is.
+static const float IN[ROWS][2] = {{0.012f, 0.03f}, {0.028f, 0.12f}, {0.034f, 0.62f}, {0.052f, 0.24f}, {0.070f, 0.70f}, {1.5f, 0.95f}, {2.f, 1.f}};
 static V3 inside_at(const Inside *o, size_t i, int k, bool low) {
-    // (how far in, in shares of the head, or of the way to the middle when over 1; how far from the line, of the room there is)
-    static const float IN[ROWS][2] = {{0.012f, 0.03f}, {0.028f, 0.12f}, {0.034f, 0.62f}, {0.052f, 0.24f}, {0.070f, 0.70f}, {1.5f, 0.95f}, {2.f, 1.f}};
     const BeastHead *h = o->h;
     float share_ = AT(o->share, i), front = beast_front(h), corner = beast_corner(h), t = front - 0.10f + (corner - 0.05f - (front - 0.10f)) * share_;
     V3 p = AT(o->at, i), d = sub(v3(0.f, t, beast_lips_at(h, t)), p);
@@ -203,10 +203,13 @@ static V3 inside_at(const Inside *o, size_t i, int k, bool low) {
     room = room * (0.35f + 0.65f * ease((1.f - share_) / 0.25f));
     return v3(q.c[0], q.c[1], m + (low ? -1.f : 1.f) * room * (IN[k][1] + (o->hunts && k == 3 ? 0.20f * root : 0.f)));
 }
-/// How much each goes with the jaw: as the skin beside it does.
-static float inside_goes(const Inside *o, size_t i, bool low) {
-    float on = 0.5f * ease((AT(o->at, i).c[1] - beast_corner(o->h)) / 0.14f);
-    return i + 1 == o->at.n ? 0.5f : low ? 0.5f + on : 0.5f - on;
+/// How much each goes with the jaw: as the skin beside it does, and the deeper it lies over the chin the more as the skin under it, which
+/// further back stays with the throat: a horse's opened jaw came down through that.
+static float inside_goes(const Inside *o, size_t i, int k, bool low, V3 q) {
+    float on = 0.5f * ease((AT(o->at, i).c[1] - beast_corner(o->h)) / 0.14f), own = i + 1 == o->at.n ? 0.5f : low ? 0.5f + on : 0.5f - on;
+    if (!low) return own;
+    float under = beast_of_jaw(o->h, beast_head_p(o->h, q.c[0], q.c[1], beast_outline(o->h, q.c[1]).bottom));
+    return own + (leastf(own, under) - own) * leastf(1.6f * SPOT(IN, k)[1], 1.f);
 }
 static uint32_t inside_put(Mem *m, Rind *s, MienMarks *marks, const BeastHead *h, V3 q, float jaw) {
     PUSH(m, s->at, beast_head_p(h, q.c[0], q.c[1], q.c[2]));
@@ -276,7 +279,7 @@ const char *mouth_open(Mem *m, Rind *s, const BeastHead *h, MienCut *cut, Gums *
             for (size_t i = 0; i <= n; i++) {
                 V3 q = inside_at(&in, i, k, under);
                 if (i == 0 || k + 1 == ROWS) q.c[0] = 0.f;
-                uint32_t v = inside_put(m, s, marks, h, q, inside_goes(&in, i, under));
+                uint32_t v = inside_put(m, s, marks, h, q, inside_goes(&in, i, k, under, q));
                 PUSH(m, row, v);
             }
             if (k == 3) for (size_t i = 0; i <= n; i++) PUSH(m, *(under ? &out->low : &out->up), AT(s->at, AT(row, i)));

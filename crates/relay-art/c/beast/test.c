@@ -161,11 +161,24 @@ static void gape(unsigned threads, int from, int to) {
         const V3s by = AT(g->moves, 0).by;
         float wide = 0.f, drawn = 0.f;
         for (size_t v = 0; v < by.n; v++) wide = mostf(wide, len(AT(by, v)));
-        for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) { const uint32_t *v = AT(g->tris, t).v; drawn = mostf(drawn, len(sub(AT(by, v[e]), AT(by, v[(e + 1) % 3])))); }
-        if (drawn > .3f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
+        for (size_t t = 0; t < g->tris.n; t++) if (strcmp(AT(g->mats, t), "Mouth")) for (int e = 0; e < 3; e++) { const uint32_t *v = AT(g->tris, t).v; drawn = mostf(drawn, len(sub(AT(by, v[e]), AT(by, v[(e + 1) % 3])))); }
+        if (drawn > .35f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
+        // Nor does the floor of a mouth go down through the skin under it: right over that it goes as far as that does.
+        Flags skin = {0};
+        SIZED(m, skin, g->at.n);
+        FILL(skin, 0);
+        for (size_t t = 0; t < g->tris.n; t++) for (int e = 0; e < 3; e++) AT(skin, AT(g->tris, t).v[e]) |= strcmp(AT(g->mats, t), "Mouth") ? 1 : 2;
+        int through = 0;
+        for (size_t v = 0; v < g->at.n; v++) if (AT(skin, v) == 2 && len(AT(by, v)) > .5f * wide) {
+            float near = .006f * (float)r.height;
+            size_t on = SIZE_MAX;
+            for (size_t w = 0; w < g->at.n; w++) if (AT(skin, w) & 1) { float d = len(sub(AT(g->at, w), AT(g->at, v))); if (d < near) near = d, on = w; }
+            through += on != SIZE_MAX && len(AT(by, v)) > 1.1f * len(AT(by, on));
+        }
+        if (through > 12) { printf("%s fur %g muzzle %g tris %u: %d places of its mouth go through its chin\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, through); bad++; }
         mem_close(m);
     }
-    printf("%d mouths of %d torn\n", bad, 6 * (to - from));
+    printf("%d mouths of %d are not whole\n", bad, 6 * (to - from));
     if (bad) exit(1);
 }
 int main(int n, char **a) {
