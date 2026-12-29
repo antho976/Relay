@@ -203,7 +203,7 @@ static double pieces(Laid *l, const Ids *mine) {
             l->turned.p[c] += much > 0.f ? fabs((double)det) : much < 0.f ? -fabs((double)det) : 0.;
         }
     }
-    for (size_t c = 0; c < l->charts; c++) PUSH(m, l->mirrored, way.p[c] > 0.);
+    for (size_t c = 0; c < way.n; c++) PUSH(m, l->mirrored, AT(way, c) > 0.);
     return seams;
 }
 
