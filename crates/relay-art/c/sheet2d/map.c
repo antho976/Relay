@@ -79,6 +79,16 @@ static void drawn(DeckJob *j, Mem *m, Ground_ *g, Print *pic, float lo, float hi
     Print flat = print_empty(m, g->w, g->h);
     Brush b = {g, pic, &flat, 3 * g->by};
     share(g->h, 8, j->t->threads, brushed, &b);
+    // As light as paper is, whatever it is of.
+    Ids many = {0};
+    SIZED(m, many, 256);
+    FILL(many, 0);
+    size_t is = 0, sum = 0, mid = 0;
+    #define GREY(p) (.3f * (p)->c[0] + .6f * (p)->c[1] + .1f * (p)->c[2])
+    for (size_t i = 0; i < flat.px.n; i++) if (AT(g->there, i)) { many.p[place((double)(sqrtf(withinf(GREY(&flat.px.p[i]), 0.f, 1.f)) * 255.f))]++; is++; }
+    while (mid < 255 && (sum += many.p[mid]) * 2 < is) mid++;
+    const float half = (float)(mid + 1) / 256.f, gain = withinf(.36f / (half * half), .75f, 2.6f);
+    #undef GREY
     const Floats soft = spread(m, g, &g->z, 2 * g->by), wide_ = spread(m, g, &g->z, 6 * g->by);
     const float pixel = 1.f / (g->metre * (float)g->by), step = between(hi - lo), least_ = mostf(.12f, 1.5f * pixel);
     const bool hills = hi - lo > 3.f;
@@ -90,7 +100,7 @@ static void drawn(DeckJob *j, Mem *m, Ground_ *g, Print *pic, float lo, float hi
         const float a = o->c[3], here = g->z.p[i];
         float c[3];
         const float grey = .3f * flat.px.p[i].c[0] + .6f * flat.px.p[i].c[1] + .1f * flat.px.p[i].c[2];
-        for (int k = 0; k < 3; k++) c[k] = paper(paper(flat.px.p[i].c[k], grey, .08f) * 1.3f, PAPER.c[k], .16f);
+        for (int k = 0; k < 3; k++) c[k] = paper(paper(flat.px.p[i].c[k], grey, .04f) * gain, PAPER.c[k], .16f);
         // Its slopes, lit from the upper left.
         const size_t l = x ? x - 1 : 0, r = x + 1 < g->w ? x + 1 : x, u = y ? y - 1 : 0, d = y + 1 < g->h ? y + 1 : y;
         const float gx = (AT(soft, y * g->w + r) - AT(soft, y * g->w + l)) / (2.f * pixel), gy = (AT(soft, d * g->w + x) - AT(soft, u * g->w + x)) / (2.f * pixel);
@@ -185,8 +195,24 @@ bool set_map(DeckJob *j) {
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
     for (size_t i = 0; i < seen.points.n; i++) { lo = lower(lo, seen.points.p[i]); hi = upper(hi, seen.points.p[i]); }
     if (cuts && lo.c[2] >= cut) return set_failed(j, ask_say(m, "all of it is above the cut at %g m: it begins %.2f m up", (double)cut, (double)lo.c[2]));
+    const V3 all[2] = {lo, hi};
+    if (a->has_area) {
+        if (a->area[0] >= hi.c[0] || a->area[1] >= hi.c[1] || a->area[2] <= lo.c[0] || a->area[3] <= lo.c[1]) return set_failed(j, ask_say(m, "set `area`: nothing lies there; all of it goes from [%.1f, %.1f] to [%.1f, %.1f]", (double)lo.c[0], (double)lo.c[1], (double)hi.c[0], (double)hi.c[1]));
+        for (int k = 0; k < 2; k++) lo.c[k] = a->area[k], hi.c[k] = a->area[k + 2];
+    } else {
+        // A place has land all round it that is there to be looked at from afar: what was put lies in the middle of that.
+        V3 in[2] = {v3(FLT_MAX, FLT_MAX, 0.f), v3(-FLT_MAX, -FLT_MAX, 0.f)};
+        for (size_t i = 0; i < seen.marks.n; i++) {
+            const DeckMark *k = &seen.marks.p[i];
+            if (k->many > 1 || k->hi.c[0] - k->lo.c[0] > .6f * (hi.c[0] - lo.c[0]) || k->hi.c[1] - k->lo.c[1] > .6f * (hi.c[1] - lo.c[1])) continue;
+            in[0] = lower(in[0], k->lo);
+            in[1] = upper(in[1], k->hi);
+        }
+        if (in[1].c[0] > in[0].c[0] && in[1].c[0] - in[0].c[0] < .5f * (hi.c[0] - lo.c[0]) && in[1].c[1] - in[0].c[1] < .5f * (hi.c[1] - lo.c[1]))
+            set_note(j, &j->notes, ask_say(m, "what was put lies in the middle of %.0f by %.0f m: set={\"kind\": \"map\", \"area\": [%.0f, %.0f, %.0f, %.0f]} for that alone", (double)(hi.c[0] - lo.c[0]), (double)(hi.c[1] - lo.c[1]), floor((double)in[0].c[0]), floor((double)in[0].c[1]), ceil((double)in[1].c[0]), ceil((double)in[1].c[1])));
+    }
     // As large as was said, or as many pixels a metre as were; and no larger than it is.
-    const float wide_ = mostf(hi.c[0] - lo.c[0], 1e-3f), high = mostf(hi.c[1] - lo.c[1], 1e-3f), edge = plan ? 8.f : 4.f;
+    const float wide_ = mostf(hi.c[0] - lo.c[0], 1e-3f), high = mostf(hi.c[1] - lo.c[1], 1e-3f), edge = a->has_area ? 0.f : plan ? 8.f : 4.f;
     float metre = a->metre.is ? a->metre.x : leastf(((float)j->size[0] - 2.f * edge) / wide_, ((float)j->size[1] - 2.f * edge) / high);
     const size_t size[2] = {place(ceil((double)(wide_ * metre + 2.f * edge))), place(ceil((double)(high * metre + 2.f * edge)))};
     if (size[0] > 4096 || size[1] > 4096) return set_failed(j, ask_say(m, "at %g pixels a metre the map is %zu by %zu pixels, and 4096 are the most: a smaller metre, or size", (double)metre, size[0], size[1]));
@@ -232,7 +258,7 @@ bool set_map(DeckJob *j) {
     }
     set_cell(j, m, &d, by, NULL, j->name, NULL, 0, pivot);
     // Where in it a place of the level is: x = origin[0] + X * pixels_per_metre, y = origin[1] - Y * pixels_per_metre.
-    Doc *more = j->told.more, *l = stuff_doc_list(m), *heights = corner(m, lo.c[2], hi.c[2]);
+    Doc *more = j->told.more, *l = stuff_doc_list(m), *heights = corner(m, all[0].c[2], all[1].c[2]);
     stuff_doc_set(m, more, "origin", corner(m, pivot[0], pivot[1]));
     stuff_doc_set(m, more, "north", stuff_doc_text(m, "+Y is up"));
     stuff_doc_set(m, more, "heights", heights);
@@ -248,6 +274,7 @@ bool set_map(DeckJob *j) {
             stuff_doc_set(m, o, "at", corner(m, pivot[0] + k->at.c[0] * metre, pivot[1] - k->at.c[1] * metre));
             set_nums(m, o, "box", box, 4);
         }
+        if (k->many < 2 && (k->hi.c[0] < lo.c[0] || k->hi.c[1] < lo.c[1] || k->lo.c[0] > hi.c[0] || k->lo.c[1] > hi.c[1])) continue;
         stuff_doc_add(m, l, o);
     }
     j->told.marks = l;

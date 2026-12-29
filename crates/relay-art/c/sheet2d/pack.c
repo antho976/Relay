@@ -14,7 +14,8 @@ static void cut(DeckCell *c) {
         if (y >= hi[1]) hi[1] = y + 1;
     }
     // One with nothing in it is a single clear pixel.
-    for (int k = 0; k < 2; k++) if (!hi[0]) lo[k] = 0, hi[k] = 1;
+    const bool none = !hi[0];
+    for (int k = 0; k < 2 && none; k++) lo[k] = 0, hi[k] = 1;
     for (int k = 0; k < 2; k++) c->off[k] = lo[k], c->cut[k] = hi[k] - lo[k];
 }
 static bool alike(const DeckCell *a, const DeckCell *b) {

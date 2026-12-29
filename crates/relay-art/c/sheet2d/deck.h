@@ -43,6 +43,8 @@ typedef struct {
     bool mirror, blend;
     DeckBlends blends;      // grounds that go over into each other; empty with `blend`: each with the next
     MaybeF metre;                    // pixels a metre has
+    bool has_area;
+    float area[4];                   // of a map: from X and Y to X and Y
     DeckOnes ones;                   // one for each of `of`
 } DeckAsk;
 /// `v`: all of an ask, its `set` in it. `rest`: what is left of it for c/ask. False: what is wrong was told to `s`.
