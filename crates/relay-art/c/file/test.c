@@ -342,6 +342,10 @@ static void all(void) {
     Glb g;
     Wrong w;
     CHECK(try_glb(b.p, b.n) && !glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w));
+    // A grey picture of a gigabyte is four of them in red, green, blue: it is told so before it is unpacked, and not for what else is wrong with it.
+    static const uint8_t WIDE[] = {137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 125, 0, 0, 0, 128, 232, 8, 0, 0, 0, 0};
+    Png wide;
+    CHECK(!png_rgba(&m, WIDE, sizeof WIDE, &wide, &w) && strstr(w.why, "take more"));
     // A deep one is refused, a small one that says it is large too.
     Bytes deep = {0};
     for (int i = 0; i < 100000; i++) PUSH(&m, deep, '[');

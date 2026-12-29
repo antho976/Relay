@@ -343,6 +343,9 @@ bool png_read(Mem *m, const void *file, size_t n, bool as8, Png *out, Wrong *w) 
 }
 
 bool png_rgba(Mem *m, const void *file, size_t n, Png *out, Wrong *w) {
+    // A grey one of a gigabyte would be four: known from its first part, before any of it is unpacked.
+    const uint8_t *p = file;
+    if (n >= 24 && !memcmp(p + 12, "IHDR", 4) && (uint64_t)be32(p + 16) * be32(p + 20) > PNG_MOST / 4) return file_wrong(w, "its pixels take more than the %zu bytes that are read", PNG_MOST);
     if (!png_read(m, file, n, true, out, w)) return false;
     if (out->kind == PNG_RGBA) return true;
     unsigned c = png_channels(out->kind);
