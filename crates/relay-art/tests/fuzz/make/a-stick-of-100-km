@@ -1,0 +1,1 @@
+a = Asset("SM_B"); a.add(solid.box((.2, 100000, .1)), "Wood"); a.texture({"Wood": tex.like("wood")}, size=64).done()

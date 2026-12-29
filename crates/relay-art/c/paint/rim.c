@@ -35,7 +35,9 @@ static void lay(Mem *m, Lot *l, float cell, float reach) {
     mem_open(&own);
     Edges pairs = {0};               // a cell, and a length that comes by it
     spots_sized(m, l, 64);
-    size_t left = (size_t)1 << 26;   // steps: an edge past that is as if it were none, or a point far out in space would take all memory there is
+    // Steps: an edge past that is as if it were none, or a point far out in space would take all memory there is. A step takes 600 bytes, and the rooms of
+    // recipes/ come to 42,000: two million are 1.3 GB, where 2^26 were 40.
+    size_t left = (size_t)1 << 21;
     for (uint32_t i = 0; i < l->segs.n; i++) {
         const Rim *s = &l->segs.p[i];
         size_t n = place((double)mostf(ceilf(len(s->e) / cell * 2.f), 1.f));
