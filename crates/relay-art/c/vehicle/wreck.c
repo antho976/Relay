@@ -215,7 +215,7 @@ Fires wreck_burnt(const char *kind) {
         {"motorbike", 1, {{{{0., 0.0, 0.55}}, 0.55}}}, {"ship", 2, {{{{-3.0, -5.0, 6.8}}, 3.6}, {{{2.0, 8.0, 7.5}}, 3.0}}},
         {"hovercraft", 2, {{{{-0.5, 1.9, 1.3}}, 1.7}, {{{0.9, 3.0, 1.9}}, 0.9}}}, {"spaceship", 2, {{{{1.6, 2.6, 1.4}}, 1.9}, {{{-0.6, -3.8, 1.7}}, 1.0}}}};
     for (size_t i = 0; i < sizeof FIRES / sizeof *FIRES; i++) if (craft_is(FIRES[i].kind, kind)) return (Fires){FIRES[i].at, FIRES[i].n};
-    return roll_burnt(kind);
+    return wreck_scorched(kind);
 }
 
 // ---- each kind
@@ -496,7 +496,7 @@ void wreck_of(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
-    bool rolls = roll_wreck(b, kind, seed);
+    bool rolls = wreck_rolling(b, kind, seed);
     backs(b, rolls ? 16 : 10, rolls);
 }
 

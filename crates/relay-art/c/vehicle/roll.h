@@ -119,9 +119,9 @@ void bus_whole(Craft *b);
 void bus_sign(Craft *b, const char *bone, Surf s, D2 mid, const uint8_t (*letters)[7], size_t n, double dot);
 
 // ---- roll_moves.c, roll_wreck.c: their clips, and what becomes of them
-void roll_moves(Clips *k, const char *kind);
+void moves_rolling(Clips *k, const char *kind);
 /// The bones of the digger's arm, each before what hangs on it, and how far each is turned (degrees) when boom, stick and bucket are.
 extern const char *const DIGGER_ARM[13];
 void digger_posed(const Craft *b, double boom, double stick, double bucket, double out[13]);
-bool roll_wreck(Craft *b, const char *kind, uint64_t seed);
-Fires roll_burnt(const char *kind);
+bool wreck_rolling(Craft *b, const char *kind, uint64_t seed);
+Fires wreck_scorched(const char *kind);

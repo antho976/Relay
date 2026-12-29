@@ -112,6 +112,21 @@ static void bicycle(Craft *b, uint64_t seed) {
     wreck_lay(b, 82., 0.);
 }
 
+/// The right one of its two shafts is broken off, and what was before the break is lost.
+static void snapped(Craft *b, uint64_t seed, D3 at, double r) {
+    wreck_hole(b, seed, ON_WOOD, at, r);
+    EACH(PartAt, p, b->parts) if (craft_is(p->bone, "shafts") || craft_is(p->bone, "chassis")) {
+        Shell *s = &p->s;
+        size_t n = 0;
+        for (size_t i = 0; i < s->t.n; i++) {
+            Tri t = AT(s->t, i);
+            D3 c = dmul(dadd(dadd(AT(s->p, t.v[0]), AT(s->p, t.v[1])), AT(s->p, t.v[2])), 1. / 3.);
+            if (c.c[0] < -0.2 && c.c[1] < at.c[1]) continue;
+            AT(s->t, n) = t; AT(s->soft, n) = AT(s->soft, i); n++;
+        }
+        s->t.n = s->soft.n = n;
+    }
+}
 static double lame(double x, double y) { return y < 0. ? 0.30 * within((x + 0.76) / 1.52, 0., 1.) * within(-y / 1.32, 0., 1.4) : 0.; }
 static void carriage(Craft *b, uint64_t seed) {
     wreck_hit(b, seed, THE(Blows, {{{0.62, 0.7, 1.1}}, 0.55, {{-0.13, 0., 0.02}}}, {{{-0.2, 0.2, 2.15}}, 0.60, {{0., 0., -0.16}}}, {{{0.35, -1.5, 1.15}}, 0.40, {{-0.05, 0.13, 0.}}}));
@@ -119,7 +134,7 @@ static void carriage(Craft *b, uint64_t seed) {
     wreck_hole(b, seed, wood, d3(0.65, 0.72, 1.12), 0.17);
     wreck_hole(b, seed, wood, d3(-0.25, 0.35, 2.13), 0.24);
     wreck_hole(b, seed, wood | ON_CLOTH, d3(-0.55, 0.8, 1.0), 0.16);
-    wreck_hole(b, seed, ON_WOOD, d3(-0.36, -2.75, 1.10), 0.13);
+    snapped(b, seed, d3(-0.36, -2.75, 1.10), 0.13);
     turn(b, "door_l", 68.);
     wreck_turn(b, "door_l", &(D3){{1., 0., 0.}}, -9.);
     gone(b, "wheel_front_l");
@@ -133,7 +148,7 @@ static void cart(Craft *b, uint64_t seed) {
     wreck_hole(b, seed, wood, d3(0.59, -0.45, 1.25), 0.17);
     wreck_hole(b, seed, wood, d3(-0.15, 0.4, 0.97), 0.20);
     wreck_hole(b, seed, wood, d3(-0.59, 0.75, 1.32), 0.14);
-    wreck_hole(b, seed, ON_WOOD, d3(-0.36, -2.15, 1.04), 0.12);
+    snapped(b, seed, d3(-0.36, -2.15, 1.04), 0.12);
     turn(b, "tailboard", -104.);
     gone(b, "wheel_r");
     gone(b, "prop");
@@ -209,13 +224,13 @@ static void minecart(Craft *b, uint64_t seed) {
     wreck_lay(b, 3., 8.);
 }
 
-bool roll_wreck(Craft *b, const char *kind, uint64_t seed) {
+bool wreck_rolling(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"tank", tank}, {"digger", digger}, {"tractor", tractor}, {"bus", bus}, {"bicycle", bicycle}, {"carriage", carriage}, {"cart", cart},
         {"locomotive", locomotive}, {"coach", coach}, {"wagon", wagon}, {"train", train}, {"railcar", train}, {"minecart", minecart}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) { HOW[i].to(b, seed); return true; }
     return false;
 }
-Fires roll_burnt(const char *kind) {
+Fires wreck_scorched(const char *kind) {
     static const struct { const char *kind; size_t n; Fire at[2]; } FIRES[] = {
         {"tank", 2, {{{{0.2, 2.4, 1.5}}, 1.7}, {{{0.8, -0.2, 2.0}}, 1.0}}}, {"digger", 1, {{{{-0.6, 1.4, 1.9}}, 1.5}}}, {"tractor", 1, {{{{-0.2, -1.3, 1.3}}, 1.1}}},
         {"bus", 2, {{{{0.3, 4.2, 2.3}}, 2.4}, {{{0.3, -0.5, 2.8}}, 1.4}}}, {"carriage", 1, {{{{-0.3, 0.6, 1.9}}, 0.75}}}, {"cart", 1, {{{{-0.3, 0.6, 1.1}}, 0.6}}},

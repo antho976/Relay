@@ -168,7 +168,7 @@ static void lift(Craft *b) {
     bow_box(b, C, STEEL, d3(-0.055, 1.33, 0.455), d3(0.055, 1.39, 0.56), 0.008);
     shell_rod(craft_on(b, C, METAL), d3(0., 1.47, 0.40), d3(0., 1.47, 0.62), 0.018, 12);
     craft_point(b, "hitch", C, d3(0., 1.47, 0.49), d3(0., 0., 0.));
-    craft_point(b, "lift", k, d3(0., 1.95, 0.50), d3(0., 0., 0.));
+    craft_point(b, "tool", k, d3(0., 1.95, 0.50), d3(0., 0., 0.));
 }
 
 void tractor_whole(Craft *b) {

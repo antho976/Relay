@@ -210,7 +210,7 @@ RClipRecipes vehicle_moves(Mem *mem, const Craft *b, const char *kind, RSpan spa
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     Clips k = {.mem = mem, .craft = b, .span = span};
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (craft_is(ALL[i].kind, kind)) ALL[i].of(&k);
-    if (!k.out.n) roll_moves(&k, kind);
+    if (!k.out.n) moves_rolling(&k, kind);
     return k.out;
 }
 

@@ -14,7 +14,7 @@ static void running(Craft *b) {
     Craft *half = craft_half(b);
     const char *c = "chassis";
     double z = 0.040 + PIN + WHEEL_R;
-    D3 idler = d3(-3.02, 0.76, 0.30), drive = d3(2.93, 0.76, 1.92 / TAU);
+    D3 idler = d3(-3.02, 0.76, 0.30), drive = d3(2.93, 0.76, 2.08 / TAU);
     D3s discs = KEPT(mem, D3s, {{-2.32, z, WHEEL_R + PIN}}, {{2.12, z, WHEEL_R + PIN}}, drive, {{1.85, 0.955, 0.124}}, {{0.70, 0.955, 0.124}}, {{-0.50, 0.955, 0.124}}, {{-1.75, 0.955, 0.124}},
         {{idler.c[0], idler.c[1], idler.c[2] + PIN}});
     Tracks t = track_new(mem, &discs, 7, 0.16, 0.58, TRACK_X, LINK_TANK, "running");
@@ -25,7 +25,7 @@ static void running(Craft *b) {
     // The first link's pin that lies on it says how its teeth stand.
     double pin = 0.;
     for (size_t i = 0; i < t.n; i++) { D2 p = bow_at(&t.way, t.pitch * (double)i); double y = p.c[0] - drive.c[0], h = p.c[1] - drive.c[1]; if (y > 0.2 && fabs(h) < 0.12) pin = atan2(h, y); }
-    track_sprocket(half, "wheel_drive_l", at, drive.c[2], 12, 0.44, pin);
+    track_sprocket(half, "wheel_drive_l", at, drive.c[2], 13, 0.44, pin);
     at = d3(TRACK_X, idler.c[0], idler.c[1]);
     craft_bone(half, "wheel_idler_l", "running", at, d3(1., 0., 0.));
     track_wheel(half, "wheel_idler_l", at, idler.c[2], 0.42, 0.11, false, PAINT);

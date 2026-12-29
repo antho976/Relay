@@ -121,9 +121,30 @@ static void tracks_run(Mem *m, const char *kind, double pitch) {
         if (same != n || stay) WRONG("%s, %.*s: %zu of %zu links end where another began, %zu where they were", kind, (int)r->name.n, r->name.p, same, n, stay);
     }
 }
+/// A figure's bones and points are one list of names.
+static void named_once(Mem *m) {
+    size_t n;
+    const VehicleKind *all = vehicle_kinds(&n);
+    for (size_t i = 0; i < n; i++) {
+        Craft *b = vehicle_drawn(m, recipe_words(all[i].name), 2.);
+        for (size_t p = 0; p < b->points.n; p++) {
+            if (bone_at(b, AT(b->points, p).name) != NO_BONE) WRONG("%s: a bone and a point are both called %s", all[i].name, AT(b->points, p).name);
+            for (size_t q = 0; q < p; q++) if (craft_is(AT(b->points, p).name, AT(b->points, q).name)) WRONG("%s: two points are called %s", all[i].name, AT(b->points, p).name);
+        }
+        // What goes round and round ends as it began, but for the links of a track.
+        RClipRecipes clips = vehicle_clips(m, b, recipe_words(all[i].name), (RSpan){0});
+        EACH(RClipRecipe, r, clips) if (r.looped) EACH(VehicleBone, x, b->bones) if (strncmp(x.name, "track_", 6)) {
+            D3 far = dadd(x.at, d3(0.3, 0.4, 0.5));
+            double off = dlen(dsub(gone_to(b, &r, 0., x.name, far), gone_to(b, &r, r.seconds.v, x.name, far)));
+            if (off > 0.01) WRONG("%s, %.*s: %s ends %.2f m from where it began", all[i].name, (int)r.name.n, r.name.p, x.name, off);
+        }
+        for (size_t p = 0; p < b->bones.n; p++) for (size_t q = 0; q < p; q++) if (craft_is(AT(b->bones, p).name, AT(b->bones, q).name)) WRONG("%s: two bones are called %s", all[i].name, AT(b->bones, p).name);
+    }
+}
 static void rolls(void) {
     Mem mem, *m = &mem;
     mem_open(m);
+    named_once(m);
     steam_joined(m);
     digger_joined(m);
     tracks_run(m, "tank", 0.16);

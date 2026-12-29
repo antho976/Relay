@@ -24,8 +24,9 @@ static void swings(Clips *k, const char *name, double seconds, const char *bone,
     moves_turn(k, bone, THE(D2s, {{0., 0.}}, {{seconds * 0.75, deg * 1.03}}, {{seconds, deg}}), EASE_SMOOTH);
 }
 static void also(Clips *k, double seconds, const char *bone, double deg) { moves_turn(k, bone, THE(D2s, {{0., 0.}}, {{seconds * 0.75, deg * 1.03}}, {{seconds, deg}}), EASE_SMOOTH); }
-static void sway(Clips *k, const char *bone, double much, double lift) {
-    moves_rock(k, bone, THE(Rocks, {0., {{0., 0., 0.}}, {{0., 0., 0.}}}, {0.5, {{0.3 * much, 0.4 * much, 0.}}, {{0., 0., lift}}}, {1., {{-0.2 * much, 0., 0.}}, {{0., 0., 0.}}}, {1.5, {{0.15 * much, -0.4 * much, 0.}}, {{0., 0., lift}}}, {2., {{0., 0., 0.}}, {{0., 0., 0.}}}));
+static void sway(Clips *k, const char *bone, double seconds, double much, double lift) {
+    double q = seconds / 4.;
+    moves_rock(k, bone, THE(Rocks, {0., {{0., 0., 0.}}, {{0., 0., 0.}}}, {q, {{0.3 * much, 0.4 * much, 0.}}, {{0., 0., lift}}}, {q * 2., {{-0.2 * much, 0., 0.}}, {{0., 0., 0.}}}, {q * 3., {{0.15 * much, -0.4 * much, 0.}}, {{0., 0., lift}}}, {seconds, {{0., 0., 0.}}, {{0., 0., 0.}}}));
 }
 /// To the left, to the right, back.
 static D2s about_both(Mem *mem, double deg) { return KEPT(mem, D2s, {{0., 0.}}, {{0.8, deg}}, {{1.1, deg}}, {{2.2, -deg}}, {{2.5, -deg}}, {{3.2, 0.}}); }
@@ -36,19 +37,19 @@ static void each_wheel(Clips *k, const char *with, double seconds, double times)
 // ---- tracks
 static void tank(Clips *k) {
     Mem *mem = k->mem;
-    // 24 links of 0.16 m are 3.84 m: the sprocket's twelve teeth twice round, 1.75 times a road wheel.
+    // 26 links of 0.16 m are 4.16 m: the sprocket's thirteen teeth twice round, and the road wheels too, to a fortieth.
     FOR(int, way, 0, 1) {
         moves_clip(k, way ? "steer" : "drive", 2., true);
         FOR(int, s, 0, 1) {
             const char *side = s ? "r" : "l";
             int to = way && !s ? -1 : 1;
-            track_run(k, side, 2., 24 * to);
+            track_run(k, side, 2., 26 * to);
             moves_spin(k, craft_name(mem, "wheel_drive_%s", side), 2., 2. * to);
             moves_spin(k, craft_name(mem, "wheel_idler_%s", side), 2., 2. * to);
-            for (int i = 1; i <= 7; i++) moves_spin(k, craft_name(mem, "wheel_%d_%s", i, side), 2., 1.75 * to);
-            for (int i = 1; i <= 3; i++) moves_spin(k, craft_name(mem, "wheel_top_%d_%s", i, side), 2., 6. * to);
+            for (int i = 1; i <= 7; i++) moves_spin(k, craft_name(mem, "wheel_%d_%s", i, side), 2., 2. * to);
+            for (int i = 1; i <= 3; i++) moves_spin(k, craft_name(mem, "wheel_top_%d_%s", i, side), 2., 7. * to);
         }
-        sway(k, "chassis", way ? 0.3 : 0.7, 0.006);
+        sway(k, "chassis", 2., way ? 0.3 : 0.7, 0.006);
     }
     moves_clip(k, "aim", 5., true);
     moves_turn(k, "turret", THE(D2s, {{0., 0.}}, {{1.5, 52.}}, {{2.3, 52.}}, {{4., -30.}}, {{5., 0.}}), EASE_SMOOTH);
@@ -199,7 +200,7 @@ static void rolling(Clips *k, double deg) {
     // Four turns of wheels 0.92 m high are 11.56 m.
     moves_clip(k, "drive", 2., true);
     each_wheel(k, "wheel_", 2., 4.);
-    sway(k, "chassis", 0.35, 0.002);
+    sway(k, "chassis", 2., 0.35, 0.002);
     bends(k, deg);
 }
 static void slides(Clips *k, const char *bone, double seconds, double out, double along) {
@@ -248,10 +249,13 @@ static void minecart(Clips *k) {
 // ---- a horse
 static void carriage(Clips *k) {
     Mem *mem = k->mem;
-    moves_clip(k, "drive", 2., true);
-    FOR(int, s, 0, 1) { moves_spin(k, s ? "wheel_rear_r" : "wheel_rear_l", 2., 2.); moves_spin(k, s ? "wheel_front_r" : "wheel_front_l", 2., 2.5); }
-    sway(k, "chassis", 0.5, 0.003);
-    moves_turn(k, "shafts", THE(D2s, {{0., 0.}}, {{0.25, -0.8}}, {{0.5, 0.}}, {{0.75, -0.8}}, {{1., 0.}}, {{1.25, -0.8}}, {{1.5, 0.}}, {{1.75, -0.8}}, {{2., 0.}}), EASE_SMOOTH);
+    // Four turns of the great wheels are five of the small ones, at a trot.
+    moves_clip(k, "drive", 4., true);
+    FOR(int, s, 0, 1) { moves_spin(k, s ? "wheel_rear_r" : "wheel_rear_l", 4., 4.); moves_spin(k, s ? "wheel_front_r" : "wheel_front_l", 4., 5.); }
+    sway(k, "chassis", 4., 0.6, 0.004);
+    D2s nod = {0};
+    for (int i = 0; i <= 32; i++) PUSH(mem, nod, d2(i * 0.125, i % 2 ? -0.8 : 0.));
+    moves_turn(k, "shafts", nod, EASE_SMOOTH);
     moves_clip(k, "steer", 3.2, true);
     moves_turn(k, "steer", about_both(mem, 32.), EASE_SMOOTH);
     moves_clip(k, "open_doors", 1.3, false);
@@ -287,7 +291,7 @@ static void tractor(Clips *k) {
     Mem *mem = k->mem;
     // The wheels before are two thirds as high as those behind.
     moves_clip(k, "drive", 2., true);
-    FOR(int, s, 0, 1) { moves_spin(k, s ? "wheel_rear_r" : "wheel_rear_l", 2., 1.); moves_spin(k, s ? "wheel_front_r" : "wheel_front_l", 2., 1.5); }
+    FOR(int, s, 0, 1) { moves_spin(k, s ? "wheel_rear_r" : "wheel_rear_l", 2., 2.); moves_spin(k, s ? "wheel_front_r" : "wheel_front_l", 2., 3.); }
     moves_turn(k, "axle_front", THE(D2s, {{0., 0.}}, {{0.5, 2.}}, {{1.2, -1.6}}, {{2., 0.}}), EASE_SMOOTH);
     moves_spin(k, "beacon", 2., 2.);
     moves_clip(k, "steer", 3.2, true);
@@ -326,7 +330,7 @@ static void bus(Clips *k) {
     swings(k, "open_gate", 1., "gate", 80.);
 }
 
-void roll_moves(Clips *k, const char *kind) {
+void moves_rolling(Clips *k, const char *kind) {
     static const struct { const char *kind; void (*of)(Clips *); } ALL[] = {{"tank", tank}, {"digger", digger}, {"tractor", tractor}, {"bus", bus}, {"bicycle", bicycle}, {"carriage", carriage}, {"cart", cart},
         {"locomotive", locomotive}, {"coach", coach}, {"wagon", wagon}, {"train", train}, {"railcar", train}, {"minecart", minecart}};
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (craft_is(ALL[i].kind, kind)) ALL[i].of(k);

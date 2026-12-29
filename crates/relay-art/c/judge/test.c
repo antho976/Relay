@@ -1,10 +1,12 @@
 // What is wrong with rigs and clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
+//   test belt         the links of a track, a few on with every loop: no loop that does not meet; one of them lost is
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 // run: bodies 10
 // run: boots
 // run: small
+// run: belt
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -228,7 +230,42 @@ static int small_ones(void) {
     printf("six small files that ask for much\n");
     return 0;
 }
+/// Twelve links on a wheel of one metre go three places on in a loop, or, `lost`, one of them somewhere else.
+static bool belt_wrong(bool lost) {
+    Mem m; mem_open(&m);
+    Figure f = {.name = "SK_Belt"};
+    PUSH(&m, f.joints, ((Joint){"root", NO_BONE, trs_at(v3(0.f, 0.f, 0.f))}));
+    Clip c = {.name = "drive", .fps = 8.f, .looped = true};
+    #define LINK(i, by) v3(0.f, cosf(((float)(i) + (by)) * 0.5235988f), 1.f + sinf(((float)(i) + (by)) * 0.5235988f))
+    for (int i = 0; i < 12; i++) PUSH(&m, f.joints, ((Joint){rig_words(&m, "track_%02d_l", i + 1), 0, trs_at(LINK(i, 0.f))}));
+    for (int k = 0; k <= 6; k++) {
+        Pose p = {0};
+        PUSH(&m, p, trs_at(v3(0.f, 0.f, 0.f)));
+        for (int i = 0; i < 12; i++) {
+            float by = (float)k * 0.5f;
+            Trs t = trs_at(LINK(i, by));
+            t.r = quat_euler(d3((double)by * 30., 0., 0.));
+            if (lost && i == 4 && k == 6) t.t = v3(0.f, 3.f, 0.f);
+            PUSH(&m, p, t);
+        }
+        PUSH(&m, c.frames, p);
+    }
+    PUSH(&m, f.clips, c);
+    const NearAsk near = {NULL, near_any};
+    JudgeMotion o = judge_clip(&m, &f, &c, near, 1);
+    bool is = false;
+    for (size_t i = 0; i < o.findings.n; i++) is |= !strcmp(o.findings.p[i].check, "loop");
+    mem_close(&m);
+    return is;
+}
+static int belt(void) {
+    if (belt_wrong(false)) SAY_("a belt's loop does not meet, it says\n");
+    if (!belt_wrong(true)) SAY_("a belt with a link lost meets, it says\n");
+    printf("a belt meets, a torn one does not\n");
+    return 0;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "belt")) return belt();
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
     if (argc > 1 && !strcmp(argv[1], "shared")) {

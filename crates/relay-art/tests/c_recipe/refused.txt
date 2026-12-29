@@ -354,7 +354,7 @@ h.add(forge.axe("bearded"), at="grip_r") # no socket named grip_r || f.socket("g
 forge.gun("ak47") # gun() `kind` is one of pistol, revolver, rifle, shotgun, smg, sniper, flintlock, scifi, we || use "rifle"
 forge.gun("rifle", scope=True) # gun() has no option `scope` || fit=["scope"]
 forge.gun("rifle", wear=50) # gun() `wear` is from 0 to 1, not 50 || 50 % is 0.5
-forge.robot("tank") # robot() has no kind "tank"; there are drone, spider, humanoid, mech || forge.vehicle("armoured")
+forge.robot("tank") # robot() has no kind "tank"; there are drone, spider, humanoid, mech || forge.vehicle("tank")
 h.armor() # armor() needs `pieces` || such as f.armor("full", "Plate")
 h.armor("plate", "Steel") # no piece of armour named "plate". Pieces: gorget, breastplate, backplate, plackart, faulds || use "full"
 h.armor("full") # armor() needs `mat` || such as f.armor("full", "Plate")
