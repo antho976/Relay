@@ -16,7 +16,7 @@ f.armor(pieces, mat, trim=, strap="Strap", without=[..], every=, under=, and for
   Lames slide on bones of their own; faulds and tassets hang and lift off the thigh: a finding "plate" names one that stands up by itself or bends. Straps with buckles close what is open (straps=False: none). Bare hands and feet get gloves,
   shoes under gauntlets, sabatons (under=False: not).
 f.helmet(kind, mat, trim=, open=0, border, step, roped, rivets, head, thick, rim, fine, hide)  on this head: armet (bevor, visor) bascinet (pointed, snouted visor)
-  sallet (tail, half visor) barbute (one piece, open in a T) great. open=40 (to 60): visor up; c.key(t, "visor", (-40, 0, 0)) turns it in a clip.
+  sallet (tail, half visor) barbute (one piece, open in a T) great combat (a soldier's or a SWAT officer's today, a plate on its brow). open=40 (to 60): visor up; c.key(t, "visor", (-40, 0, 0)) turns it in a clip.
 f.plate("breastplate", mat, trim=, keel=.02, ...)  one piece with any word said again; strap= every= under= as armor()
 f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold="lowerarm_l", both=True, ...)  one of your own:
   along: places its line runs through, inside the limb, upper end first: "bone", "bone:0.4" (that far along it), "bone+x,y,z".

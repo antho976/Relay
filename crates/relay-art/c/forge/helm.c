@@ -3,7 +3,7 @@
 #include "forge/helm.h"
 
 const char *solid_why(Mem *mem, const char *how, ...) __attribute__((format(printf, 2, 3)));
-const char *const HELM_KINDS[5] = {"armet", "sallet", "bascinet", "barbute", "great"};
+const char *const HELM_KINDS[6] = {"armet", "sallet", "bascinet", "barbute", "great", "combat"};
 
 Why helm_skull(Mem *m, V3s pts, V3 neck, Skull *out) {
     float top = -FLT_MAX;
@@ -68,6 +68,12 @@ static const HelmKind KINDS[] = {
         {.name = "back", .mid = N_(127.f, 155.f, 180.f, 205.f, 227.f), .via = {{{134.f, 53.f}, {134.f, 26.f}, {134.f, 0.f}, {134.f, -28.f}, {134.f, -53.f}}, 5}, .side = {{{88.f, 53.f}, {88.f, 26.f}, {88.f, 0.f}, {88.f, -28.f}, {88.f, -53.f}}, 5}},
         {.name = "front", .mid = N_(53.f, 27.f, 2.f, -26.f, -55.f), .side = {{{95.f, 53.f}, {95.f, 26.f}, {95.f, 0.f}, {95.f, -28.f}, {95.f, -53.f}}, 5}, .over = 0.0035f, .snout = N_(0.f, 0.004f, 0.010f, 0.012f, 0.006f), .ridge = 1.1f, .sight = 0.5f, .breaths = true},
     }, 3},
+    // A soldier's today: a shell with room for its pads, level over the brow, up over the ears where a headset sits, and down behind; and the plate
+    // on its brow that night glasses hang on.
+    {"combat", {{0.030f, 0.027f, 0.030f, 0.027f}, 2.35f, 0.002f, N_(1.f, 1.f, 1.f, 0.99f, 0.98f, 0.98f), N_(1.f, 1.f, 1.f, 1.f, 1.f, 1.f), N_(1.f, 1.f, 0.99f, 0.97f, 0.95f, 0.95f)}, {
+        {.name = "", .mid = N_(26.f, 90.f, 150.f, 186.f, 204.f), .side = {{{64.f, 22.f}, {76.f, 14.f}, {92.f, 11.f}, {112.f, -2.f}, {132.f, -18.f}}, 5}, .flare = {0.f, 0.003f}},
+        {.name = "shroud", .mid = N_(55.f, 44.f, 32.f), .side = {{{10.f, 53.f}, {12.f, 44.f}, {9.f, 33.f}}, 3}, .over = 0.004f},
+    }, 2},
 };
 static const HelmKind *kind_of(const char *name) { for (size_t i = 0; i < COUNT(KINDS); i++) if (!strcmp(KINDS[i].name, name)) return &KINDS[i]; return NULL; }
 size_t helm_plates(const char *kind, const char *out[4]) { const HelmKind *k = kind_of(kind); for (size_t i = 0; k && i < k->n; i++) out[i] = k->plates[i].name; return k ? k->n : 0; }
@@ -181,7 +187,7 @@ static V3 opened(V3 p, V3 on, float s, float c) { float y = Y(p) - Y(on), z = Z(
 
 Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMade *out) {
     const HelmKind *kind = kind_of(a->kind); const Patch *p = NULL, *under = NULL;
-    if (!kind) return solid_why(m, "no kind of helmet named \"%s\": armet, sallet, bascinet, barbute, great", a->kind);
+    if (!kind) return solid_why(m, "no kind of helmet named \"%s\": armet, sallet, bascinet, barbute, great, combat", a->kind);
     for (size_t i = 0; i < kind->n; i++) { if (!p && !strcmp(kind->plates[i].name, a->plate)) p = &kind->plates[i]; if (!under && !*kind->plates[i].name) under = &kind->plates[i]; }
     if (!p) return solid_why(m, "a %s has no %s", a->kind, a->plate);
     float k = h->side / 0.078f; const Form fits = cleared(&kind->form, h, 0.003f), *form = &fits;

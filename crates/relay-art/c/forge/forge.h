@@ -105,7 +105,7 @@ bool forge_arm_paint(Mem *m, const RArm *a, const char *mat, const ForgePaints *
 Text forge_real(Mem *m, double x);                                          // a number as `{}` writes it
 /// Of helm.h and hat.c: the kinds, a helmet's plates in the order they go on and whether one turns; whether a hat has a band, a cord or a
 /// bound edge, whether it is of metal round the brow and open above, and the words that say something of a kind.
-extern const char *const HELM_KINDS[5], *const HAT_KINDS[12];
+extern const char *const HELM_KINDS[6], *const HAT_KINDS[12];
 size_t helm_plates(const char *kind, const char *out[4]);
 bool helm_turns(const char *kind, const char *plate);
 bool hat_trimmed(const RHat *h), hat_open(Text kind), hat_takes(Text kind, const char *word);
