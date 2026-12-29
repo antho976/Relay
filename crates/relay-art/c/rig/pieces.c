@@ -156,25 +156,36 @@ RigFindings pieces_floating(Mem *m, const Figure *f, unsigned threads) {
     }
     for (size_t i = 0; i < all.n; i++) {
         if (held.p[i]) continue;
-        grown(m, &all.p[i], threads);
-        // The others from the nearest box on, those as near as each other as they stand.
-        Flags seen = {0};
-        SIZED(m, seen, all.n);
-        FILL(seen, 0);
-        seen.p[i] = 1;
+        // What hangs together floats as one thing, the steel and the wood of an axe: told once.
+        Ats one = {0};
+        PUSH(m, one, i);
+        held.p[i] = 2;
+        for (size_t at = 0; at < one.n; at++) for (size_t q = 0; q < all.n; q++) {
+            if (held.p[q] || pieces_gap(m, &all, one.p[at], q, near, threads) > near) continue;
+            held.p[q] = 2;
+            PUSH(m, one, q);
+        }
         float gap = FLT_MAX;
-        for (size_t left = all.n - 1; left > 0; left--) {
-            size_t k = NO_BONE;
-            for (size_t q = 0; q < all.n; q++) if (!seen.p[q] && (k == NO_BONE || rank(clear(&all.p[i], &all.p[q])) < rank(clear(&all.p[i], &all.p[k])))) k = q;
-            AT(seen, k) = 1;
-            if (clear(&all.p[i], &all.p[k]) >= gap) break;
-            grown(m, &all.p[k], threads);
-            gap = leastf(gap, apart(&all.p[i], &all.p[k], 0.f));
+        for (size_t at = 0; at < one.n; at++) {
+            // The others from the nearest box on, those as near as each other as they stand.
+            const Piece *own = &all.p[one.p[at]];
+            Flags seen = {0};
+            SIZED(m, seen, all.n);
+            size_t left = 0;
+            for (size_t q = 0; q < all.n; q++) { bool of_it = false; for (size_t k = 0; k < one.n; k++) of_it |= one.p[k] == q; seen.p[q] = of_it; left += !of_it; }
+            for (; left > 0; left--) {
+                size_t k = NO_BONE;
+                for (size_t q = 0; q < all.n; q++) if (!seen.p[q] && (k == NO_BONE || rank(clear(own, &all.p[q])) < rank(clear(own, &all.p[k])))) k = q;
+                AT(seen, k) = 1;
+                if (clear(own, &all.p[k]) >= gap) break;
+                gap = leastf(gap, pieces_gap(m, &all, one.p[at], k, 0.f, threads));
+            }
         }
         const char *name = all.p[i].name ? all.p[i].name : "";
-        RigFinding o = {.check = "floats", .message = rig_words(m, "%s floats %s cm from everything else of %s", name, rig_num(m, roundf(gap * 1000.f) / 10.f), f->name),
+        if (one.n > 1) name = rig_words(m, "%s (with %s%s)", name, all.p[one.p[1]].name ? all.p[one.p[1]].name : "", one.n > 2 ? rig_words(m, " and %zu more", one.n - 2) : "");
+        RigFinding o = {.check = "floats", .message = rig_words(m, "%s floats %s cm from the rest of %s", name, rig_num(m, roundf(gap * 1000.f) / 10.f), f->name),
             .fix = "move it onto what holds it (at=\"spine_03+0,-.1,.05\" is a place off a bone), or leave it if it hovers there on purpose"};
-        PUSH(m, o.of, name);
+        for (size_t k = 0; k < one.n; k++) PUSH(m, o.of, all.p[one.p[k]].name ? all.p[one.p[k]].name : "");
         PUSH(m, out, o);
     }
     return out;

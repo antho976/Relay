@@ -398,6 +398,16 @@ static int hangs(void) {
         const double z = AT(out.pattern.at, AT(AT(out.pattern.lines, i).v, k)).c[2];
         foot[0] = least(foot[0], z); foot[1] = most(foot[1], z);
     }
+    // A dress with no room goes into who wears it: it is named, and told the next wider way to cut it.
+    w = wear_of(m, "dress");
+    *w.fit = cloth_FITS[0].fit; w.ease = 0.;
+    cut = (RCut){.is = CUT_WEAR, .wear = &w};
+    fall = fall_of(cut, 0.03);
+    o = (ClothFalls){.f = &fall, .on = &f.mesh, .worn = &worn, .body = &f, .whole = &f.mesh, .ask = o.ask};
+    const Why slim = cloth_fallen(m, &o, &out);
+    bool named = false;
+    for (size_t i = 0; !slim && i < out.said.findings.n; i++) named |= strstr(out.said.findings.p[i].message, "the cloth of the dress goes ") && strstr(out.said.findings.p[i].fix, "fit=\"slim\" (now \"tight\")");
+    if (!named) { printf("a dress with no room is not told so: %s\n", slim ? slim : out.said.findings.n ? out.said.findings.p[0].message : "nothing found"); bad = 1; }
     // Five buttons down a shut coat with its hood up: down all of its front, not on the hood's own point under the chin.
     w = wear_of(m, "coat");
     w.open.is = false; w.vee = false; w.hood = true;

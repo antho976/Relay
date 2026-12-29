@@ -107,6 +107,20 @@ static void out_of_boots(Mem *m, const Figure *f, Pose g, const Ids *worn, float
     mem_close(&own);
 }
 
+/// Whether a hand is brought to one of these in every clip (a pike beside a guard): it stands by itself only while nothing moves.
+static bool reached(const Figure *f, Words of) {
+    const Layer *part = mesh_layer(&f->mesh, "part");
+    for (size_t k = 0; k < f->holds.n && part && part->data.kind == OF_U32; k++) {
+        const Hold *h = f->holds.p[k];
+        if (!h->has_on || !h->follows) continue;
+        for (size_t t = 0; t < f->mesh.corners.n / 3; t++) {
+            if (AT(f->skin, f->mesh.corners.p[t * 3]).c[0].bone != h->joint) continue;
+            const char *name = AT(f->parts, AT(part->data.u32, t));
+            for (size_t i = 0; i < of.n; i++) if (!strcmp(of.p[i], name)) return true;
+        }
+    }
+    return false;
+}
 typedef struct { int is; uint16_t bone; } Whole;             // 0: not known, 1: of no one bone, 2: all of one
 LIST(Whole, Wholes);
 RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned threads) {
@@ -114,7 +128,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     hold_check(m, f, &out);
     bool let_go = false;
     for (size_t i = 0; i < f->clips.n; i++) let_go |= baked_whole(&f->clips.p[i]);
-    if (!let_go) { RigFindings l = pieces_floating(m, f, threads); for (size_t i = 0; i < l.n; i++) PUSH(m, out, l.p[i]); }
+    if (!let_go) { RigFindings l = pieces_floating(m, f, threads); for (size_t i = 0; i < l.n; i++) if (!reached(f, l.p[i].of)) PUSH(m, out, l.p[i]); }
     #define SAY(check_, bad_, message_, fix_) PUSH(m, out, (RigFinding){.check = check_, .error = bad_, .message = message_, .fix = fix_})
     size_t faces = f->mesh.corners.n / 3, bones = f->joints.n;
     Pose g = rig_stands(m, f);
