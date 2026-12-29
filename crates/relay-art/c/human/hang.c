@@ -43,7 +43,19 @@ static Shares held_by(const Hanging *g, V3 p, bool skull) {
     if (g->own.n) {
         // The legs of a body that has none are cut away from it, and still there to be asked for.
         float all = mostf(flesh_from_part(f, p, PART_ALL & ~PART_BIT(PART_OWN)), g->ends - p.c[2]);
-        for (size_t i = 0; i < g->own.n; i++) {
+        // Along a tail that takes the place of legs one bone hands over to the next; what is added to a whole body goes with the first of them.
+        const bool tail = g->ends > -1e8f;
+        float near = 1.f, sum = 0.f;
+        #define BESIDE(i) expf((near - flesh_from_own(f, p, (uint16_t)AT(g->own, i))) / (0.03f * s))
+        if (tail) {
+            for (size_t i = 0; i < g->own.n; i++) near = leastf(near, flesh_from_own(f, p, (uint16_t)AT(g->own, i)));
+            for (size_t i = 0; i < g->own.n; i++) { const float x = BESIDE(i); if (x > 0.02f) sum += x; }
+            all = ease_mid((all - near) / (0.02f * s) - 0.3f);
+            for (size_t i = 0; i < g->own.n; i++) { const float x = BESIDE(i); if (x > 0.02f) GIVE((uint16_t)AT(g->own, i), all * x / sum); }
+            left -= all;
+        }
+        #undef BESIDE
+        else for (size_t i = 0; i < g->own.n; i++) {
             float w = ease_mid((all - flesh_from_own(f, p, (uint16_t)AT(g->own, i))) / (0.02f * s) - 0.3f) * left;
             GIVE((uint16_t)AT(g->own, i), w);
             left -= w;

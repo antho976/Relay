@@ -433,6 +433,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     V3 lo = all.lo, hi = all.hi, hlo = top_box.lo, hhi = top_box.hi;
     float cell = (h->tris > 120000 ? 0.0043f : 0.0052f) * s, hc = 0.155f * cm, fc = 0.0017f * k, nc = 0.0019f * mostf(k, s * 0.7f);
     side = unit(sub(side, mul(long_, dot(side, long_))));
+    if (!legged) foot_z = lo.c[2] - 8.f * cell;                     // no foot to be sewn on: what goes on from its hips goes down as far as it likes
     V3 ahead = cross(long_, side);
     // As far under the floor as the feet go: great ones melt deeper than a person's. By whole cells, so that his are as they were.
     float under = -0.01f * s - withinf(ceilf((-0.01f * s - lo.c[2]) / nc + 3.f), 0.f, 60.f) * nc, feet = (float)h->feet;
