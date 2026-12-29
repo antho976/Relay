@@ -2,7 +2,7 @@
 #include "stuff/made.h"
 #include "stuff/scans.h"
 
-const char *const nature_names[NATURE_KINDS] = {"oak bark", "pine bark", "hewn", "cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "bare mud", "bare sand", "fresh snow", "bare earth", "asphalt", "setts", "slabs", "kerbs"};
+const char *const nature_names[NATURE_KINDS] = {"oak bark", "pine bark", "hewn", "cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "bare mud", "bare sand", "fresh snow", "bare earth", "tarmac", "setts", "slabs", "kerbs"};
 
 static D3 by(D3 c, double k) { return d3(least(c.c[0] * k, 0.95), least(c.c[1] * k, 0.95), least(c.c[2] * k, 0.95)); }
 
@@ -114,7 +114,7 @@ bool nature_layers(Mem *m, Text name, const NatureLook *l, RLayers *out) {
         STAIN(made_hex("#7d6646"), BY(SUNK(0.05, 0.010), 0.55));
 #undef RUN
 #undef ONE_WAY
-    } else if (recipe_is(name, "asphalt")) {
+    } else if (recipe_is(name, "tarmac")) {
         // Stones no larger than a nail in tar, polished pale where wheels go; mended in one place and cracked in the next.
         D3 c = OWN("#4b4a49");
         RField big = FBM(1.3, 0.55, 0.4, 111), mid = FBM(0.19, 0.6, 0.2, 112), stones = noise(l, PATTERN_KIND_CRYSTALS, 0.0075, 0.5, 0.35, 113), bits = noise(l, PATTERN_KIND_GRIT, 0.011, 0.5, 0., 114), fine = FBM(0.004, 0.7, 0., 115);
