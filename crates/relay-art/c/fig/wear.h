@@ -14,7 +14,8 @@ bool fig_boot_top(Mem *m, const RFigureRecipe *r, const Figure *f, Pose g, float
 void fig_boot_finer(Mem *m, Figure *f, const float near[2]);
 SharesList fig_fit_held(Mem *m, const Fits *fits, size_t which, const Mesh *mesh, Ats own);
 /// A garment, by its mesh: how many parts were on when it was put on, how thick it is, whether it hides what is under it.
-typedef struct { size_t mesh, nth; float thick; bool hide; } FigWorn;
+typedef struct { size_t mesh, nth; float thick; bool hide, legs; } FigWorn;                 // legs: trousers
 LIST(FigWorn, FigWorns);
+bool fig_trousers(const RShape *s);
 /// The skin in shoes and gloves gives way to them and is covered by them; parts from `shod` on are theirs. Trousers go into a boot or lie over a shoe.
-void fig_shod(Mem *m, const Fits *fits, FigWorns worn, Figure *f, Mesh *mesh, Hangs *skin, Ids part, uint32_t shod, Flags *covered, unsigned threads);
+void fig_shod(Mem *m, const Fits *fits, FigWorns worn, Figure *f, Mesh *mesh, Hangs *skin, Ids part, uint32_t shod, Ids *covered, unsigned threads);

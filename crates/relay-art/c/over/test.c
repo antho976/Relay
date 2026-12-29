@@ -1,8 +1,10 @@
 // What lies over a body, by itself for the checkers, on bodies of dressed.h:
 //   test bodies <n>   n bodies with garments, a plate and hair, sound and spoilt        test shared   the same from many threads at once
 //   test into          a hollow ball the size of a head with a slot, with a few faces turned round, and with a slit: what is told, how large, what stops
+//   test hid           a hole under a coat: whose hide= made it
 // run: bodies 12
 // run: into
+// run: hid
 // threads: shared
 #include "over/dressed.h"
 #include "over/over.h"
@@ -134,7 +136,47 @@ static bool into(const char *name, float wide, float high, bool turned, const ch
     mem_close(&m);
     return good;
 }
+/// A hole in a jumper under a coat, seen from outside: who left it out is named, where nothing was left out near nobody is, and hide= is no help.
+static bool hid(void) {
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Data part = {.kind = OF_U32}, worn = {.kind = OF_U32};
+    for (uint32_t p = 0; p < 3; p++) for (uint32_t i = 0; i < 4; i++) {
+        const float r = .2f + .02f * (float)p, z = .3f * (float)i;
+        for (int k = 0; k < 4; k++) PUSH(&m, at, v3(k % 3 ? r : -r, k < 2 ? -r : r, z + 1.f));
+        for (uint32_t k = 0; i && k < 4; k++) {
+            const uint32_t to = p * 16 + i * 4, a = to + k, b = to + (k + 1) % 4;
+            PUSH(&m, tris, ((Tri){{a - 4, b - 4, b}}));
+            PUSH(&m, tris, ((Tri){{a - 4, b, a}}));
+            for (int q = 0; q < 2; q++) { PUSH(&m, part.u32, p); PUSH(&m, worn.u32, p * 2); }
+        }
+    }
+    Figure f = {.name = "SK_Hid", .dress = 1, .sewn = 1, .mesh = mesh_of_tris(&m, at, tris)};
+    static const char *const PARTS[3] = {"", "Jumper", "Raincoat"};
+    for (int i = 0; i < 3; i++) PUSH(&m, f.parts, PARTS[i]);
+    for (size_t j = 0; j < 2; j++) PUSH(&m, f.joints, ((Joint){.name = j ? "spine_01" : "root", .parent = j ? 0 : NO_BONE, .rest = {.t = v3(0.f, 0.f, (float)j), .r = {{0.f, 0.f, 0.f, 1.f}}, .s = v3(1.f, 1.f, 1.f)}}));
+    SIZED(&m, f.skin, at.n);
+    FILL(f.skin, rig_whole(1));
+    if (!mesh_set(&m, &f.mesh, "part", BY_FACE, &part) || !mesh_set(&m, &f.mesh, "worn", BY_FACE, &worn)) give_up("no such layer");
+    PUSH(&m, f.hid, ((RigHid){0, 2, v3(0.f, -.2f, 1.15f)}));
+    PUSH(&m, f.hid, ((RigHid){1, 3, v3(.07f, -.22f, 1.12f)}));
+    const BrokenWhole w = broken_whole(&m, &f, 1);
+    bool good = true;
+    static const struct { size_t face; const char *says, *not; } TRIED[] = {{24, "Raincoat covers it", "Jumper covers"}, {41, "", "covers it"}, {0, "", "Raincoat"}, {13, "hide= does not help", "covers it"}};
+    for (size_t i = 0; i < 4; i++) {
+        const BrokenSpot s = {.kind = BROKEN_BACK, .cm2 = 20.f, .face = TRIED[i].face, .layer = w.layer.p[TRIED[i].face], .view = 0};
+        const RigFinding x = broken_finding(&m, &w, &s, NULL, 1);
+        const bool is = strstr(x.fix, TRIED[i].says) && !strstr(x.fix, TRIED[i].not);
+        printf("%s: %s%s\n", x.message, x.fix, is ? "" : "  WRONG");
+        good &= is;
+    }
+    mem_close(&m);
+    return good;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "hid")) return !hid();
     if (argc > 1 && !strcmp(argv[1], "into")) {
         const bool all[] = {into("whole", 0.f, 0.f, false, NULL, false), into("a slot", .16f, .08f, false, "through an opening", true), into("turned", .1f, .08f, true, "turned round", true),
             into("a slit", .08f, .0045f, false, NULL, false)};

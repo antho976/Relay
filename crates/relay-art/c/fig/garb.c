@@ -7,6 +7,7 @@
 #include "over/over.h"
 #include "dress/swung.h"
 #include "fig/copy.h"
+#include "base/sort.h"
 
 static const float MOST = 3.40282347e+38f;
 /// So far under a waistband what is tucked in is kept, for a back that bends. A dress with a wide skirt is one gathered at its waist, by a tape within.
@@ -461,7 +462,7 @@ static Tri3 corners(const Mesh *x, size_t t) { const uint32_t *v = &AT(x->corner
 static bool armed_at(const Mesh *x, size_t t, Flags arm) { for (uint32_t c = x->from.p[t]; c < x->from.p[t + 1]; c++) if (AT(arm, AT(x->corners, c))) return true; return false; }
 static bool kept(const Mesh *x, size_t t, float from, float to) { for (uint32_t c = x->from.p[t]; c < x->from.p[t + 1]; c++) { const float z = AT(x->at, AT(x->corners, c)).c[2]; if (!(z >= from && z < to)) return true; } return false; }
 static Flags on_arms(Mem *m, Hangs skin, Flags arms) { Flags o = {0}; for (size_t v = 0; v < skin.n; v++) { float s = 0.f; for (int k = 0; k < HANGS; k++) { const Share *x = &skin.p[v].c[k]; if (x->by > 0.f && AT(arms, x->bone)) s += x->by; } PUSH(m, o, s > 0.5f); } return o; }
-void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Flags *covered) {
+void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Ids *covered) {
     bool any = false;
     for (size_t i = 0; i < b->worn.n; i++) any |= b->worn.p[i] && b->r->parts.p[i].hide;
     (void)side;
@@ -488,7 +489,7 @@ void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all
         const bool armed = count * 50 > of.n * 3; const Bvh tree = bvh_new(m, of, b->n->threads); Floats c = {0}, w = {0}; Flags out = {0};
         for (size_t t = 0; t < at; t++) { PUSH(m, c, came); PUSH(m, w, armed || !armed_at(&f->mesh, t, arm_a) ? 1.f : 0.f); }
         Ids gone = over_under(m, &bare, &tree, s->edges, c, w, b->n->threads);
-        for (size_t t = 0; t < gone.n; t++) if (!kept(&f->mesh, gone.p[t], from, to)) AT(*covered, gone.p[t]) = 1;
+        for (size_t t = 0; t < gone.n; t++) if (!kept(&f->mesh, gone.p[t], from, to)) AT(*covered, gone.p[t]) = (uint32_t)k + 1;
         c = w = (Floats){0};
         for (size_t t = 0; t < part.n; t++) {
             const size_t p = part.p[t]; const bool is = p < k && !on_top(b, p, k) && (armed || !armed_at(all, t, arm_b));
@@ -497,16 +498,28 @@ void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all
             PUSH(m, out, is && worn_at(b, p));
         }
         gone = over_under(m, &dressed, &tree, s->edges, c, w, b->n->threads);
-        for (size_t t = 0; t < gone.n; t++) if (!kept(all, gone.p[t], from, to)) AT(*covered, at + gone.p[t]) = 1;
+        for (size_t t = 0; t < gone.n; t++) if (!kept(all, gone.p[t], from, to)) AT(*covered, at + gone.p[t]) = (uint32_t)k + 1;
         // In an armpit two layers have no room and the inner one is squeezed out between sleeve and side: that is cloth nobody has seen come out of a coat.
         const Bvh seen = bvh_new(m, outer, b->n->threads);
         gone = over_out(m, all, &seen, s->edges, out, b->n->threads);
-        for (size_t t = 0; t < gone.n; t++) if (!kept(all, gone.p[t], from, to)) AT(*covered, at + gone.p[t]) = 1;
+        for (size_t t = 0; t < gone.n; t++) if (!kept(all, gone.p[t], from, to)) AT(*covered, at + gone.p[t]) = (uint32_t)k + 1;
         mem_close(&own);
     }
 }
+RigHids fig_garb_hid(Mem *m, const Mesh *all, Ids covered) {
+    // One of those in 2.5 cm, or a dressed figure would carry each of them.
+    const Ids part = dress_layer(all, "part"); Keyeds keys = {0}, spare = {0}; RigHids o = {0};
+    for (size_t t = 0; t < covered.n && t < part.n; t++) if (covered.p[t]) {
+        const V3 p = AT(all->at, AT(all->corners, all->from.p[t])); uint64_t key = (uint64_t)(part.p[t] & 1023) << 10 | (covered.p[t] & 1023);
+        for (int i = 0; i < 3; i++) key = key << 14 | ((uint64_t)whole((double)floorf(p.c[i] * 40.f)) & 16383);
+        PUSH(m, keys, ((Keyed){key, (uint32_t)t}));
+    }
+    sort_keyed(m, &keys, &spare, 1);
+    for (size_t i = 0; i < keys.n; i++) if (!i || keys.p[i].key != keys.p[i - 1].key) { const uint32_t t = keys.p[i].v; PUSH(m, o, ((RigHid){part.p[t], covered.p[t], AT(all->at, AT(all->corners, all->from.p[t]))})); }
+    return o;
+}
 static void ends(const PressLayer *l, float out[2]) { out[0] = MOST; out[1] = -MOST; for (size_t i = 0; i < l->at.n; i++) { out[0] = leastf(out[0], l->at.p[i].c[2]); out[1] = mostf(out[1], l->at.p[i].c[2]); } }
-void fig_garb_tails(const FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Flags *covered) {
+void fig_garb_tails(const FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Ids *covered) {
     static const char *const LIMB[] = {"pelvis", "spine", "thigh", "calf"};
     for (size_t x = 0; x < b->layers.n; x++) {
         const size_t i = AT(b->own, x); float own[2], over[2] = {MOST, -MOST}; size_t o = x + 1; Flags limb = {0}; const Words names = moved_plains(m, f);
@@ -518,7 +531,7 @@ void fig_garb_tails(const FigGarb *b, Mem *m, const Figure *f, const Mesh *all, 
         for (size_t t = 0; t < part.n; t++) {
             bool in = part.p[t] >= b->first && falls(b, part.p[t] - b->first) == falls(b, i);
             for (uint32_t c = all->from.p[t]; in && c < all->from.p[t + 1]; c++) { const uint32_t v = AT(all->corners, c); in = AT(all->at, v).c[2] < to && AT(limb, AT(skin, v).c[0].bone); }
-            if (in) AT(*covered, at + t) = 1;
+            if (in) AT(*covered, at + t) = (uint32_t)(b->first + b->own.p[o]) + 1;
         }
     }
 }

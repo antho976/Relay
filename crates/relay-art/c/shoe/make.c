@@ -336,17 +336,18 @@ typedef struct {
 } Shoe;
 static float beside_leg(const Foot *f, V3 q) { const V3 c = shoe_foot_axis(f, mostf(q.c[2], f->ankle.c[2])); return hypotf(q.c[0] - c.c[0], (q.c[1] - c.c[1]) * 0.5f); }
 static float along_top(const Shoe *s, float y) { return shoe_top_at(&s->top, (y - s->ends[0]) / mostf(s->ends[1] - s->ends[0], 1e-4f)); }
-/// How far below its top edge a place on the body is, if it is this leg's.
-static bool under_top(const Shoe *s, V3 p, float *out) {
+/// How far below its top edge a place on the body is, if it is this leg's; `own`: known to be. Baggy trousers stand out further than a hand hangs.
+static bool under_edge(const Shoe *s, V3 p, bool own, float *out) {
     const Foot *f = &s->foot;
     const V3 q = foot_local(f, p);
-    if (s->has_other && beside_leg(&s->other, foot_local(&s->other, p)) < beside_leg(f, q)) return false;
+    if (!own && s->has_other && beside_leg(&s->other, foot_local(&s->other, p)) < beside_leg(f, q)) return false;
     // Beside a high one a long arm's hand may hang as low.
     const V3 c = shoe_foot_axis(f, q.c[2]);
-    if (q.c[2] > f->ankle.c[2] + 0.16f * f->k && hypotf(q.c[0] - c.c[0], q.c[1] - c.c[1]) > shoe_foot_reach(f, q.c[2], 0.19f)) return false;
+    if (!own && q.c[2] > f->ankle.c[2] + 0.16f * f->k && hypotf(q.c[0] - c.c[0], q.c[1] - c.c[1]) > shoe_foot_reach(f, q.c[2], 0.19f)) return false;
     *out = along_top(s, q.c[1]) - q.c[2];
     return true;
 }
+static bool under_top(const Shoe *s, V3 p, float *out) { return under_edge(s, p, false, out); }
 static bool hides(const void *of, V3 p) {
     const Shoe *s = of;
     const float k = s->foot.k, deep = s->slim ? 0.012f : 0.026f;
@@ -395,12 +396,12 @@ static bool holds(const void *of, Mem *m, V3 p, Shares *on, float *much) {
     return true;
 }
 /// Into the shaft, and a little full above it.
-static V3 tucked(const void *of, V3 p) {
+static V3 tucked(const void *of, V3 p, bool leg) {
     const Shoe *w = of;
     const Foot *f = &w->foot;
     const float k = f->k, long_ = 0.12f * k;
     float d;
-    if (!under_top(w, p, &d) || !(d > -long_)) return p;
+    if (!under_edge(w, p, leg, &d) || !(d > -long_)) return p;
     const V3 q = foot_local(f, p), c = shoe_foot_axis(f, q.c[2]), way = v3(q.c[0] - c.c[0], q.c[1] - c.c[1], 0.f);
     const float r = hypotf(way.c[0], way.c[1]);
     if (r < 1e-4f) return p;

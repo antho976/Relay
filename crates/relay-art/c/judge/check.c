@@ -51,8 +51,9 @@ static void out_of_boots(Mem *m, const Figure *f, Pose g, const Ids *worn, float
                 o.top = mostf(o.top, x.p[c].c[2]);
                 for (int i = 0; i < HANGS; i++) if (AT(f->skin, v).c[i].by > 0.3f) AT(o.held, f->skin.p[v].c[i].bone) = 1;
             }
-            PUSH(&own, l, x);
             o.number = AT(*worn, t) / 2;
+            // Its lining shuts a hand under its top, over the cloth in it: that is no outside.
+            if (AT(*worn, t) % 2 == 0) PUSH(&own, l, x);
         }
         for (size_t j = 0; j < o.held.n; j++) foot |= o.held.p[j] && !strncmp(f->joints.p[j].name, "foot_", 5);
         if (!foot || o.number < 2) continue;                 // a glove, or nothing under it

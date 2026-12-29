@@ -177,7 +177,7 @@ static void ways(Mem *m, const Figure *f, Flags *left, Flags *clavicle, Flags *b
         PUSH(m, *below, h);
     }
 }
-void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs skin, Ids part, Ids side, Ats below_, Floats turned, Flags *covered, unsigned threads) {
+void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs skin, Ids part, Ids side, Ats below_, Floats turned, Ids *covered, unsigned threads) {
     bool any = false;
     for (size_t i = 0; i < r->plates.n; i++) any |= r->plates.p[i].hide;
     if (!any) return;
@@ -197,9 +197,9 @@ void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const F
         for (size_t t = 0; t < part.n; t++) PUSH(m, b, AT(below_, part.p[t]) != NO_BONE && r->plates.p[i].after >= below_.p[part.p[t]] && !OTHER(mesh, skin, t) ? AT(turned, t) : 0.f);
         const Bvh tree = bvh_new(m, tris, threads);
         Ids gone = over_under(m, &own, &tree, x->rim, (Floats){0}, a, threads);
-        for (size_t t = 0; t < gone.n; t++) AT(*covered, gone.p[t]) = 1;
+        for (size_t t = 0; t < gone.n; t++) AT(*covered, gone.p[t]) = (uint32_t)(l->first + i) + 1;
         gone = over_under(m, &worn, &tree, x->rim, (Floats){0}, b, threads);
-        for (size_t t = 0; t < gone.n; t++) AT(*covered, was + gone.p[t]) = 1;
+        for (size_t t = 0; t < gone.n; t++) AT(*covered, was + gone.p[t]) = (uint32_t)(l->first + i) + 1;
         mem_close(&own_);
     }
 }

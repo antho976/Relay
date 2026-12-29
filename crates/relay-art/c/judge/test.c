@@ -125,6 +125,8 @@ static size_t burst(float wide, bool over) {
     Ids of[3] = {{0}, {0}, {0}};
     pipe(&m, &at, &tris, &f.skin, of, .06f, .1f, .45f, 1, (const uint32_t[]){over ? 2 : 4, 1, 1});
     pipe(&m, &at, &tris, &f.skin, of, .055f, .02f, .12f, 2, (const uint32_t[]){over ? 2 : 4, 1, 1});
+    // Its lining shuts under its top, over the cloth in it: nobody's outside.
+    pipe(&m, &at, &tris, &f.skin, of, .02f, .3f, .39f, 1, (const uint32_t[]){over ? 3 : 5, 1, 1});
     pipe(&m, &at, &tris, &f.skin, of, wide, .2f, 1.f, 1, (const uint32_t[]){over ? 4 : 2, 2, 2});
     f.mesh = mesh_of_tris(&m, at, tris);
     for (int l = 0; l < 3; l++) if (!mesh_set(&m, &f.mesh, LAYERS[l], BY_FACE, &(Data){.kind = OF_U32, .u32 = of[l]})) give_up("no such layer");
