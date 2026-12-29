@@ -187,8 +187,6 @@ static inline Meet4 meet(const Leaf4 *x, const F43 *o, const F43 *d) {
 }
 #define BOTH _mm_and_ps
 
-/// A list for one walk that is written before it is read: the builds in use set all else to nothing first, 1,500 bytes for each ray.
-#define UNSET __attribute__((uninitialized))
 /// A ray as four boxes at once are asked with it. Which side of a box comes first is the same for all of them, and is found once: `near` and
 /// `far` are where that side lies in a node.
 typedef struct { F43 o, d, per, from; size_t near[3], far[3]; } Ray4;
@@ -240,15 +238,15 @@ typedef float (*Told)(void *to, const Met *m);
 typedef void (*Soon)(const void *tree, uint32_t child);
 static inline __attribute__((always_inline)) void walk(const void *tree, NodeAt node, LeafAt leaf, Soon soon, uint32_t from, V3 o, V3 d, float far, Told met, void *to) {
     const Ray4 r = ray4(o, d, 1e-20f, 1e20f);
-    UNSET Way stack[STACK];
+    UNMADE Way stack[STACK];
     stack[0] = (Way){from, 0.f};
     size_t sp = 1;
     while (sp) {
         const Way at = SPOT(stack, --sp);
         if (at.at > far) continue;
         for (uint32_t here = at.child;;) {
-            UNSET Node4 room;
-            UNSET Way hits[4];
+            UNMADE Node4 room;
+            UNMADE Way hits[4];
             size_t n;
             const Node4 *x = node(tree, here, &room);
             const Into i = into(x, &r, far);
@@ -267,7 +265,7 @@ static inline __attribute__((always_inline)) void walk(const void *tree, NodeAt 
             // Leaves first, the nearest first, so the limit is lower before the rest is put by.
             for (size_t h = n; h--;) {
                 if (!(hits[h].child & LEAF_BIT) || hits[h].at > far) continue;
-                UNSET Leaf4 own;
+                UNMADE Leaf4 own;
                 const Leaf4 *y = leaf(tree, hits[h].child & WHICH_LEAF, &own);
                 Meet4 m = meet(y, &r.o, &r.d);
                 // A hair wide, so a ray at an edge two triangles share is not let through between them. An empty lane has no number here.
@@ -321,7 +319,7 @@ bool wide_ray(const Wide *w, V3 o, V3 d, float far, Hit *out) {
     if (!w->leaves.n) return false;
     const Ray4 r = ray4(o, d, 1e-30f, 1e30f);
     bool any = false;
-    UNSET Way stack[STACK];
+    UNMADE Way stack[STACK];
     stack[0] = (Way){0, 0.f};
     size_t sp = 1;
     while (sp) {
@@ -336,7 +334,7 @@ bool wide_ray(const Wide *w, V3 o, V3 d, float far, Hit *out) {
             }
             unsigned in = (unsigned)_mm_movemask_ps(_mm_cmple_ps(t0, t1));
             if (!in) break;
-            UNSET Way hits[4], inner[4];
+            UNMADE Way hits[4], inner[4];
             size_t n = 0, m = 0;
             if (!(in & (in - 1))) {
                 // One alone: straight on to it, with nothing put by.
@@ -477,7 +475,7 @@ Boxes boxes_new(Mem *mem, Box3s of_, unsigned threads) {
 void boxes_walk(const Boxes *b, V3 o, V3 d, float far, Reached met, void *to) {
     if (!b->nodes.n) return;
     const Ray4 r = ray4(o, d, 1e-20f, 1e20f);
-    UNSET Way stack[STACK];
+    UNMADE Way stack[STACK];
     stack[0] = (Way){0, 0.f};
     size_t sp = 1;
     while (sp) {
@@ -489,7 +487,7 @@ void boxes_walk(const Boxes *b, V3 o, V3 d, float far, Reached met, void *to) {
             continue;
         }
         // The farthest are put by first, so the nearest is looked at next.
-        UNSET Way hits[4];
+        UNMADE Way hits[4];
         const Node4 *x = &AT(b->nodes, at.child);
         const Into i = into(x, &r, far);
         size_t n = in_turn(x, &i, hits);

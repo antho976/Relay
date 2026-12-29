@@ -94,7 +94,10 @@ bool moving_passes(const Moving *m, V3 o, V3 d, float far, float when, Sees lets
 bool moving_box(const Moving *m, Box3 *out);
 size_t moving_bytes(const Moving *m);
 
-// ---- inside bvh.c, for boxes: a tree by boxes and middles
+// ---- inside mesh/
+/// A list for one walk that is written before it is read: the builds in use set all else to nothing first, 1,500 bytes for each ray.
+#define UNMADE __attribute__((uninitialized))
+// A tree by boxes and middles, of bvh.c for boxes.
 typedef struct { _Alignas(16) Lanes lo, hi; } Bx;
 LIST(Bx, Bxs);
 LIST(Lanes, Lanes4s);

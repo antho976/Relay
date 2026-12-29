@@ -1,5 +1,5 @@
 // Many rays at once, out of one point or from near one another: all go down the tree of fours together, so that a node is looked at once for all that
-// come into it. Two rays at a time are held against its four boxes, or a leaf's four triangles.
+// come into it. Two rays at a time are held against its four boxes, or a leaf's four triangles; where many are left, all against one box after another.
 #include <float.h>
 #include <emmintrin.h>
 #include "base/eight.h"
@@ -9,6 +9,20 @@ enum { STACK = 192 };
 typedef struct { uint32_t child, rays; float far2; } Way;
 /// One number of a ray, four times over, as a box's or a triangle's four lie.
 typedef struct { __m128 o[3], d[3], per[3], from[3], room; } Ray4;
+/// All rays side by side, a number of each: where many come to a node each of its boxes is asked for all of them at once, and so are a leaf's triangles.
+typedef float F16 __attribute__((vector_size(4 * FAN)));
+typedef uint32_t U16 __attribute__((vector_size(4 * FAN)));
+typedef struct { F16 o[3], d[3], per[3], from[3], room; } Side16;
+/// Whether all of them go up an axis, all down it, or some each way: which side of a box comes first.
+typedef enum { GOES_UP, GOES_DOWN, GOES_BOTH } Goes;
+#ifdef __AVX512F__
+enum { MANY_BOXES = 4, MANY_TRIS = 5 };
+#else
+enum { MANY_BOXES = 5, MANY_TRIS = 8 };                      // from so many on that is quicker than two by two
+#endif
+#define PICK16(m, a, b) ((F16)(((U16)(m) & (U16)(a)) | (~(U16)(m) & (U16)(b))))
+#define LESS16(a, b) ({ F16 p_ = (a), q_ = (b); PICK16(p_ < q_, p_, q_); })
+#define MORE16(a, b) ({ F16 p_ = (a), q_ = (b); PICK16(p_ > q_, p_, q_); })
 /// What each ray knows: how far its nearest triangle is and which, where it came into the box of that one's leaf, and how far the next nearest is.
 typedef struct { float slack, best, into, next; uint32_t id; bool any, maybe; } Best;
 /// `apart`: each ray has a point of its own in `o`; else the first is all's.
@@ -21,8 +35,57 @@ HOT unsigned bits_of(const U8 *m) {
     memcpy(x, m, sizeof x);
     return (unsigned)(_mm_movemask_ps(x[0]) | _mm_movemask_ps(x[1]) << 4);
 }
+HOT unsigned bits_of16(const U16 *m) {
+    U8 x[2];
+    memcpy(x, m, sizeof x);
+    return bits_of(&x[0]) | bits_of(&x[1]) << LANES;
+}
+/// Which of the rays come into one box, and how far on.
+HOT unsigned box16(const Side16 *r, const Goes goes[3], const Node4 *x, int l, float into[FAN]) {
+    F16 t0 = {0.f}, t1 = FLT_MAX - (F16){0.f};
+    for (int k = 0; k < 3; k++) {
+        const F16 u = x->lo[k].c[l] * r->per[k] - r->from[k], v = x->hi[k].c[l] * r->per[k] - r->from[k];
+        if (goes[k] == GOES_UP) { t0 = MORE16(u, t0); t1 = LESS16(v, t1); }
+        else if (goes[k] == GOES_DOWN) { t0 = MORE16(v, t0); t1 = LESS16(u, t1); }
+        else { t0 = MORE16(LESS16(u, v), t0); t1 = LESS16(MORE16(u, v), t1); }
+    }
+    const U16 yes = (U16)(t0 <= t1) & (U16)(t0 <= r->room);
+    memcpy(into, &t0, sizeof t0);
+    return bits_of16(&yes);
+}
+/// Which of the rays meet one triangle, and how far on.
+HOT unsigned tri16(const Side16 *r, const Leaf4 *y, int l, float reach, float ts[FAN]) {
+    float e[3], f[3];
+    F16 o[3];
+    for (int k = 0; k < 3; k++) { e[k] = y->edges[0][k].c[l]; f[k] = y->edges[1][k].c[l]; o[k] = r->o[k] - y->corner[k].c[l]; }
+    const F16 *d = r->d;
+    const F16 p0 = d[1] * f[2] - d[2] * f[1], p1 = d[2] * f[0] - d[0] * f[2], p2 = d[0] * f[1] - d[1] * f[0];
+    const F16 q0 = o[1] * e[2] - o[2] * e[1], q1 = o[2] * e[0] - o[0] * e[2], q2 = o[0] * e[1] - o[1] * e[0];
+    const F16 det = e[0] * p0 + e[1] * p1 + e[2] * p2, inv = 1.f / det;
+    const F16 t = (f[0] * q0 + f[1] * q1 + f[2] * q2) * inv, u = (o[0] * p0 + o[1] * p1 + o[2] * p2) * inv, v = (d[0] * q0 + d[1] * q1 + d[2] * q2) * inv;
+    const U16 hit = (U16)((F16)((U16)det & 0x7fffffffu) >= 1e-14f) & (U16)(u >= 0.f) & (U16)(v >= 0.f) & (U16)(u + v <= 1.f) & (U16)(t > 0.f) & (U16)(t < reach);
+    memcpy(ts, &t, sizeof t);
+    return bits_of16(&hit);
+}
 #define LESS8(a, b) ({ F8 p_ = (a), q_ = (b); PICK(p_ < q_, p_, q_); })
 #define MORE8(a, b) ({ F8 p_ = (a), q_ = (b); PICK(p_ > q_, p_, q_); })
+
+/// A ray has met a triangle `far` on, whose leaf's box it came into at `came`; true when that is its nearest so far.
+HOT bool told(const Asked *q, Best *g, float far, float came, uint32_t id, unsigned bit, unsigned *on) {
+    if (q->how == BUNCH_ANY) {
+        // One whose box begins beyond the end may be met or not.
+        if (came <= q->reach) { g->any = true; *on &= ~bit; } else g->maybe = true;
+        return false;
+    }
+    if (far < g->best) {
+        // The one that was nearest is the next now.
+        if (g->best < q->reach) g->next = g->best;
+        g->best = far; g->into = came; g->id = id; g->maybe = false;
+        return true;
+    }
+    if (far == g->best) { g->maybe = true; g->into = leastf(g->into, came); } else g->next = leastf(g->next, far);
+    return false;
+}
 
 /// Which triangle `wide_ray` ends with hangs on its order in one case only: when the box of the nearest one's leaf is come into, by the last bits,
 /// behind another triangle that is met. Every box a ray may come into before its nearest is gone through here, with room for those last bits, so
@@ -32,8 +95,10 @@ HOT void wide_bunch_all_body(Asked *q) {
     const float reach = q->reach;
     V3 low = q->o[0], high = low;
     if (q->apart) for (size_t i = 1; i < q->n; i++) { low = lower(low, q->o[i]); high = upper(high, q->o[i]); }
-    Ray4 rays[FAN];
-    Best best[FAN];
+    UNMADE Ray4 rays[FAN];
+    UNMADE Best best[FAN];
+    union { Side16 of; float at[13][FAN]; } all = {0};
+    Goes goes[3];
     for (size_t i = 0; i < q->n; i++) {
         Ray4 *r = &SPOT(rays, i);
         const V3 o = q->o[q->apart ? i : 0], d = q->dirs[i];
@@ -44,15 +109,19 @@ HOT void wide_bunch_all_body(Asked *q) {
             r->d[k] = _mm_set1_ps(d.c[k]);
             r->per[k] = _mm_set1_ps(per);
             r->from[k] = _mm_set1_ps(o.c[k] * per);
+            all.at[k][i] = o.c[k]; all.at[3 + k][i] = d.c[k]; all.at[6 + k][i] = per; all.at[9 + k][i] = o.c[k] * per;
+            const Goes its = per < 0.f ? GOES_DOWN : GOES_UP;
+            goes[k] = !i || goes[k] == its ? its : GOES_BOTH;
             slack = mostf(slack, fabsf(per) * ((mostf(fabsf(low.c[k]), fabsf(high.c[k])) + reach) * 1e-6f));
         }
         r->room = _mm_set1_ps(reach * 1.01f + slack);
+        all.at[12][i] = reach * 1.01f + slack;
         SPOT(best, i) = (Best){.slack = slack, .best = reach, .next = FLT_MAX};
     }
     float far2 = reach * reach * 1.02f;
     const __m128 at[3] = {_mm_set1_ps(low.c[0]), _mm_set1_ps(low.c[1]), _mm_set1_ps(low.c[2])}, till[3] = {_mm_set1_ps(high.c[0]), _mm_set1_ps(high.c[1]), _mm_set1_ps(high.c[2])};
     unsigned on = (1u << q->n) - 1;
-    Way stack[STACK];
+    UNMADE Way stack[STACK];
     size_t sp = 1;
     stack[0] = (Way){0, on, 0.f};
     while (sp) {
@@ -60,12 +129,15 @@ HOT void wide_bunch_all_body(Asked *q) {
         unsigned here = top.rays & on;
         if (top.far2 > far2 || !here) continue;
         const Node4 *x = &AT(w->nodes, top.child);
-        F8 lo[3], hi[3];
-        for (int k = 0; k < 3; k++) { twice(&x->lo[k], &lo[k]); twice(&x->hi[k], &hi[k]); }
         unsigned in[4] = {0};
-        float into[FAN][4];
+        // How far on: by ray and box two by two, by box and ray where all are asked at once.
+        const bool many = __builtin_popcount(here) >= MANY_BOXES;
+        UNMADE float into[FAN][4], into16[4][FAN];
         // Which rays come into which box.
-        while (here) {
+        if (many) for (int l = 0; l < 4; l++) if (x->child[l] != NO_CHILD) in[l] = here & box16(&all.of, goes, x, l, into16[l]);
+        F8 lo[3], hi[3];
+        if (!many) for (int k = 0; k < 3; k++) { twice(&x->lo[k], &lo[k]); twice(&x->hi[k], &hi[k]); }
+        while (here && !many) {
             const int a = __builtin_ctz(here);
             here &= here - 1;
             const int b = here ? __builtin_ctz(here) : a;
@@ -102,48 +174,50 @@ HOT void wide_bunch_all_body(Asked *q) {
             for (; j && away.c[SPOT(kids, j - 1)] > away.c[l]; j--) SPOT(kids, j) = SPOT(kids, j - 1);
             SPOT(kids, j) = l;
         }
-        Way inner[4];
+        UNMADE Way inner[4];
         for (size_t h = 0; h < n; h++) {
             const int l = SPOT(kids, h);
             if (SPOT(away.c, l) > far2) continue;
             const uint32_t child = SPOT(x->child, l);
             if (!(child & LEAF_BIT)) { SPOT(inner, m) = (Way){child, SPOT(in, l), SPOT(away.c, l)}; m++; continue; }
             const Leaf4 *y = &AT(w->leaves, child & WHICH_LEAF);
-            F8 c[3], e[3], f[3];
-            for (int k = 0; k < 3; k++) { twice(&y->corner[k], &c[k]); twice(&y->edges[0][k], &e[k]); twice(&y->edges[1][k], &f[k]); }
-            const unsigned lanes = (1u << (child >> 28 & 7)) - 1;
+            const unsigned lanes = (1u << (child >> 28 & 7)) - 1, come = SPOT(in, l) & on;
             bool nearer = false;
-            for (unsigned left = SPOT(in, l) & on; left;) {
-                const int a = __builtin_ctz(left);
-                left &= left - 1;
-                const int b = left ? __builtin_ctz(left) : a;
-                left &= left - 1;
-                const Ray4 *r = &SPOT(rays, a), *s = &SPOT(rays, b);
-                F8 o[3], d[3];
-                for (int k = 0; k < 3; k++) { two(&r->o[k], &s->o[k], &o[k]); two(&r->d[k], &s->d[k], &d[k]); o[k] -= c[k]; }
-                const F8 p0 = d[1] * f[2] - d[2] * f[1], p1 = d[2] * f[0] - d[0] * f[2], p2 = d[0] * f[1] - d[1] * f[0];
-                const F8 q0 = o[1] * e[2] - o[2] * e[1], q1 = o[2] * e[0] - o[0] * e[2], q2 = o[0] * e[1] - o[1] * e[0];
-                const F8 det = e[0] * p0 + e[1] * p1 + e[2] * p2, inv = 1.f / det;
-                const F8 t = (f[0] * q0 + f[1] * q1 + f[2] * q2) * inv, u = (o[0] * p0 + o[1] * p1 + o[2] * p2) * inv, v = (d[0] * q0 + d[1] * q1 + d[2] * q2) * inv;
-                const U8 hit = (U8)(ABS8(det) >= 1e-14f) & (U8)(u >= 0.f) & (U8)(v >= 0.f) & (U8)(u + v <= 1.f) & (U8)(t > 0.f) & (U8)(t < reach);
-                unsigned bits = bits_of(&hit) & (a == b ? lanes : lanes | lanes << 4);
-                if (!bits) continue;
-                float ts[LANES];
-                memcpy(ts, &t, sizeof ts);
-                for (; bits; bits &= bits - 1) {
-                    const int at_ = __builtin_ctz(bits), i = at_ < 4 ? a : b;
-                    Best *g = &SPOT(best, i);
-                    const float far = SPOT(ts, at_), came = SPOT(SPOT(into, i), l);
-                    if (q->how == BUNCH_ANY) {
-                        // One whose box begins beyond the end may be met or not.
-                        if (came <= reach) { g->any = true; on &= ~(1u << i); } else g->maybe = true;
-                    } else if (far < g->best) {
-                        // The one that was nearest is the next now.
-                        if (g->best < reach) g->next = g->best;
-                        g->best = far; g->into = came; g->id = SPOT(y->ids, at_ & 3); g->maybe = false;
-                        SPOT(rays, i).room = _mm_set1_ps(far * 1.01f + g->slack);
-                        nearer = true;
-                    } else if (far == g->best) { g->maybe = true; g->into = leastf(g->into, came); } else g->next = leastf(g->next, far);
+#define CAME(i) (many ? SPOT(SPOT(into16, l), i) : SPOT(SPOT(into, i), l))
+#define TOLD(i, far_, lane) do { \
+    Best *g_ = &SPOT(best, i); \
+    const float at_ = (far_); \
+    if (told(q, g_, at_, CAME(i), SPOT(y->ids, lane), 1u << (i), &on)) { const float room_ = at_ * 1.01f + g_->slack; SPOT(rays, i).room = _mm_set1_ps(room_); SPOT(all.at[12], i) = room_; nearer = true; } \
+} while (0)
+            if (__builtin_popcount(come) >= MANY_TRIS) {
+                for (int lane = 0; lane < 4 && lanes >> lane & 1; lane++) {
+                    UNMADE float ts[FAN];
+                    for (unsigned bits = tri16(&all.of, y, lane, reach, ts) & come & on; bits; bits &= bits - 1) { const int i = __builtin_ctz(bits); TOLD(i, SPOT(ts, i), lane); }
+                }
+            } else if (come) {
+                F8 c[3], e[3], f[3];
+                for (int k = 0; k < 3; k++) { twice(&y->corner[k], &c[k]); twice(&y->edges[0][k], &e[k]); twice(&y->edges[1][k], &f[k]); }
+                for (unsigned left = come; left;) {
+                    const int a = __builtin_ctz(left);
+                    left &= left - 1;
+                    const int b = left ? __builtin_ctz(left) : a;
+                    left &= left - 1;
+                    const Ray4 *r = &SPOT(rays, a), *s = &SPOT(rays, b);
+                    F8 o[3], d[3];
+                    for (int k = 0; k < 3; k++) { two(&r->o[k], &s->o[k], &o[k]); two(&r->d[k], &s->d[k], &d[k]); o[k] -= c[k]; }
+                    const F8 p0 = d[1] * f[2] - d[2] * f[1], p1 = d[2] * f[0] - d[0] * f[2], p2 = d[0] * f[1] - d[1] * f[0];
+                    const F8 q0 = o[1] * e[2] - o[2] * e[1], q1 = o[2] * e[0] - o[0] * e[2], q2 = o[0] * e[1] - o[1] * e[0];
+                    const F8 det = e[0] * p0 + e[1] * p1 + e[2] * p2, inv = 1.f / det;
+                    const F8 t = (f[0] * q0 + f[1] * q1 + f[2] * q2) * inv, u = (o[0] * p0 + o[1] * p1 + o[2] * p2) * inv, v = (d[0] * q0 + d[1] * q1 + d[2] * q2) * inv;
+                    const U8 hit = (U8)(ABS8(det) >= 1e-14f) & (U8)(u >= 0.f) & (U8)(v >= 0.f) & (U8)(u + v <= 1.f) & (U8)(t > 0.f) & (U8)(t < reach);
+                    unsigned bits = bits_of(&hit) & (a == b ? lanes : lanes | lanes << 4);
+                    if (!bits) continue;
+                    UNMADE float ts[LANES];
+                    memcpy(ts, &t, sizeof ts);
+                    for (; bits; bits &= bits - 1) {
+                        const int lane = __builtin_ctz(bits), i = lane < 4 ? a : b;
+                        TOLD(i, SPOT(ts, lane), lane & 3);
+                    }
                 }
             }
             if (!on) { m = sp = 0; break; }

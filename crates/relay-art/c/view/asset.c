@@ -1,6 +1,7 @@
 // See asset.h.
 #include "view/asset.h"
 #include "view/folder.h"
+#include "view/lit.h"
 #include <time.h>
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
@@ -93,9 +94,9 @@ static Doc *textured(Mem *m, const char *root, unsigned threads, const ViewAsk *
     double t = now();
     ShotPicture p;
     const char *why;
-    if (show <= SHOT_CHECKER) why = shot_lit(m, f, show, (ShotViews)(a->eye.is_at && !a->sheeted ? VIEW_SOLID : views), a->size, a->eye, threads, &p);
+    if (show <= SHOT_CHECKER) why = view_lit(m, f, show, (ShotViews)(a->eye.is_at && !a->sheeted ? VIEW_SOLID : views), a->size, a->eye, threads, &p);
     else if (show == SHOT_UV) why = shot_layout(m, f, a->size, threads, &p);
-    else why = f->maps ? shot_maps(m, f->maps, show, a->size, threads, &p) : "it has no pictures";
+    else why = f->maps ? view_maps(m, f->maps, show, a->size, threads, &p) : "it has no pictures";
     if (why) return folder_fail(m, why);
     double drawn = ms(t);
     bool is;
