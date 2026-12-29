@@ -72,6 +72,9 @@ static const char weapons_[] = {
 static const char vehicles_[] = {
 #embed "vehicles.txt"
 };
+static const char rolling_[] = {
+#embed "rolling.txt"
+};
 static const char forge_[] = {
 #embed "forge.txt"
 };
@@ -161,6 +164,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"physics", {physics_, sizeof physics_}},
     {"weapons", {weapons_, sizeof weapons_}}, {"weapon", {weapons_, sizeof weapons_}}, {"axe", {weapons_, sizeof weapons_}}, {"mace", {weapons_, sizeof weapons_}}, {"hammer", {weapons_, sizeof weapons_}}, {"spear", {weapons_, sizeof weapons_}}, {"halberd", {weapons_, sizeof weapons_}}, {"dagger", {weapons_, sizeof weapons_}}, {"bow", {weapons_, sizeof weapons_}}, {"arrow", {weapons_, sizeof weapons_}}, {"crossbow", {weapons_, sizeof weapons_}}, {"staff", {weapons_, sizeof weapons_}}, {"shield", {weapons_, sizeof weapons_}},
     {"vehicles", {vehicles_, sizeof vehicles_}}, {"vehicle", {vehicles_, sizeof vehicles_}}, {"cars", {vehicles_, sizeof vehicles_}}, {"ships", {vehicles_, sizeof vehicles_}},
+    {"rolling", {rolling_, sizeof rolling_}}, {"rails", {rolling_, sizeof rolling_}}, {"trains", {rolling_, sizeof rolling_}}, {"tanks", {rolling_, sizeof rolling_}},
     {"forge", {forge_, sizeof forge_}}, {"swords", {forge_, sizeof forge_}}, {"sword", {forge_, sizeof forge_}}, {"scabbard", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
     {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
     {"robots", {robots_, sizeof robots_}}, {"robot", {robots_, sizeof robots_}}, {"drone", {robots_, sizeof robots_}}, {"mech", {robots_, sizeof robots_}},

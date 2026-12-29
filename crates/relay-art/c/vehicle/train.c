@@ -129,7 +129,7 @@ static void body(Craft *b, bool cab) {
         FOR(double, x, -0.92, -0.68, 0.68, 0.92) {
             D2 q = d2(bow_face(&k, x), bow_up(&k, 1.55));
             D3 p = bow_wall_at(&k, q), n = surf_way(s, q);
-            gear_bowl(b, c, stand_along(dmad(p, n, -0.035), dadd(n, d3(0., -0.8, 0.)), d3(1., 0., 0.)), 0.074, LAMP);
+            bow_lamp(b, c, stand_along(dmad(p, n, -0.035), dadd(n, d3(0., -0.8, 0.)), d3(1., 0., 0.)), 0.074, LAMP);
         }
         FOR(double, x, -0.80, 0.80) { D2 q = d2(bow_face(&k, x), bow_up(&k, 1.375)); D3 p = bow_wall_at(&k, q), n = surf_way(s, q); shell_block(craft_on(b, c, RED), stand_along(p, n, d3(1., 0., 0.)), d3(-0.15, -0.020, -0.02), d3(0.15, 0.020, 0.004), 0.006); }
         truck_wipers(b, c, s, THE(D2s, {{0.10, 0.40}}), bow_up(&k, 1.93), 0.95);

@@ -1,6 +1,7 @@
 // src/star_room.rs: furniture, the pieces of rooms and whole rooms; and `forge.vehicle` of src/star_vehicle.rs. What a piece is made of is worked
 // out where its boards are cut, and handed in (CallHelp).
 #include "call/in.h"
+#include "vehicle/railway.h"
 
 static const CallHelp *help(Star *s) { return store(s)->help; }
 typedef struct { RRoomPiece piece; CallLooks looks; } Piece;
@@ -496,10 +497,15 @@ const char *const call_VEHICLE[8] = {"kind", "state", "color", "second", "seed",
 void call_vehicle(Bound *b, RVehicleSpec *out) {
     Star *s = b->s;
     #define TOLD(...) do { star_fail(s, __VA_ARGS__); return; } while (0)
-    static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000}};
+    static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000},
+        {"tank", 112000}, {"digger", 110000}, {"tractor", 69000}, {"bus", 112000}, {"bicycle", 34000}, {"carriage", 54000}, {"cart", 16000}, {"locomotive", 112000}, {"coach", 112000}, {"wagon", 71000}, {"train", 112000}, {"railcar", 112000}, {"minecart", 18000}};
     // Every name there is, and whose it is.
-    static const char *const ALL[] = {"car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "motorcycle", "bike", "armoured", "armored", "carrier", "apc", "rowboat", "rowing boat", "ship", "sailing ship", "hovercraft", "spaceship", "starfighter"};
-    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8};
+    static const char *const ALL[] = {"car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "motorcycle", "bike", "armoured", "armored", "carrier", "apc", "rowboat", "rowing boat", "ship", "sailing ship", "hovercraft", "spaceship", "starfighter",
+        "tank", "battle tank", "digger", "excavator", "power shovel", "tractor", "farm tractor", "bus", "city bus", "omnibus", "bicycle", "push bike", "cycle", "carriage", "horse carriage", "horse-drawn carriage", "stagecoach", "cart", "horse cart", "farm cart",
+        "locomotive", "steam engine", "steam locomotive", "steam train", "coach", "passenger coach", "passenger wagon", "wagon", "goods wagon", "freight car", "boxcar", "train", "modern train", "electric train", "railcar", "train car", "middle car", "minecart", "mine cart", "mine wagon"};
+    static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8,
+        9, 9, 10, 10, 10, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 20, 20, 20, 21, 21, 21};
+    _Static_assert(sizeof WHOSE / sizeof *WHOSE == sizeof ALL / sizeof *ALL, "each name is somebody's");
     static const char *const STATES[] = {"clean", "dirty", "wrecked"}; static const uint32_t IS[] = {VEHICLE_STATE_CLEAN, VEHICLE_STATE_DIRTY, VEHICLE_STATE_WRECKED};
     Text name = text(b, "kind", "car"); size_t at = SPOT_IN(name, ALL); RVehicleSpec v = {0}; const uint32_t top = 130000;
     if (BAD) return;
@@ -540,5 +546,61 @@ CALL(forge_vehicle) {
     for (size_t i = 0; i < parts.n; i++) ADD(k.parts, (CallPart){parts.p[i].stuff, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_VEHICLE, .vehicle = {v, parts.p[i].part}})})});
     return call_kit(s, k);
 }
-const Native call_FORGES[] = {TAKES("vehicle", forge_vehicle)};
+
+// ---- rails that bend, and where a train stands on them (vehicle/rails.c, vehicle/railway.h)
+static bool laid(Bound *b, D3s *line, Railway *way) {
+    Star *s = b->s;
+    Val v = got(b, "path"); const Val *p; size_t n;
+    if (!star_a_list(s, v, call_what(b, "path"), &p, &n)) return false;
+    for (size_t i = 0; i < n && !BAD; i++) ADD(*line, vec3(s, p[i], call_what(b, "path")));
+    if (BAD) return false;
+    if (line->n < 2 || line->n > RAILWAY_PLACES) { star_fail(s, "%s is 2 to %i places (x, y, z) that the rails go through, z the top of them, not %i", call_what(b, "path"), (int64_t)RAILWAY_PLACES, (int64_t)line->n); return false; }
+    if (!railway_laid(line->p, line->n, way)) { star_fail(s, "%s has two places that are one, or is longer than %g m: lay several pieces, each from where the last one ends", call_what(b, "path"), RAILWAY_LONG); return false; }
+    return true;
+}
+CALL(forge_rails) {
+    UNUSED_;
+    static const char *const KINDS[] = {"wood", "concrete", "mine"}, *const NAMES[] = {"rails", "rails_new", "rails_mine"}, *const STATES[] = {"clean", "dirty", "wrecked"};
+    static const double TIGHT[] = {25., 25., 3.}, EACH_METRE[] = {3000., 3400., 2200.};
+    OPTIONS(b, "forge.rails", 1, "path", "kind", "state", "seed", "tris", "texture");
+    D3s line = {0}; Railway *way = star_room(s, sizeof *way);
+    size_t kind = one_of(&b, "kind", "wood", KINDS, 3), at = one_of(&b, "state", "clean", STATES, 3);
+    if (BAD || !laid(&b, &line, way)) return WRONG_;
+    if (way->all > 60.) STOP("rails of %g m are one piece too long for its pictures: 60 m at most, best 10 to 25; lay several, each from where the last one ends", round(way->all * 10.) / 10.);
+    if (way->tight < TIGHT[kind]) STOP("the rails bend round %g m somewhere, too tight for what runs on them: %g m at least for kind=\"%s\"; put the places of %s further out, or fewer of them", round(way->tight * 10.) / 10., TIGHT[kind], KINDS[kind], call_what(&b, "path"));
+    RVehicleSpec v = {.kind = recipe_words(NAMES[kind]), .wrecked = at == 2, .way = line};
+    v.look.state = (RVehicleState)at;
+    double tris = real(&b, "tris", within(way->all * EACH_METRE[kind], 4000., 130000.)), usual = way->all > 8. && kind != 2 ? 4096. : 2048., pixels = usual, seed = real(&b, "seed", 1.);
+    tris = trunc(tris);
+    if (!among(tris, 2000., 400000.)) star_fail(s, "%s is about how many triangles it gets, 2000 to 400000, not %g", call_what(&b, "tris"), tris);
+    Val t = got(&b, "texture");
+    if (t.kind == V_BOOL) pixels = t.b ? usual : 0.; else pixels = real(&b, "texture", usual);
+    if (pixels != 0. && !(among(pixels, 256., 8192.) && pixels == trunc(pixels) && !((uint32_t)pixels & ((uint32_t)pixels - 1)))) star_fail(s, "%s is the size of its pictures, 256, 512, 1024, 2048, 4096 or 8192, or False for none; not %g", call_what(&b, "texture"), pixels);
+    if (seed != trunc(seed) || !among(seed, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(&b, "seed"), seed);
+    if (BAD) return WRONG_;
+    v.tris = (uint32_t)tris; v.seed = (uint64_t)seed; v.look.pixels = (uint32_t)pixels;
+    if (!help(s)->vehicle) return call_later(s, "forge.rails");
+    CallRoomParts parts = {0}; CallKit k = {0};
+    help(s)->vehicle(s, &v, &parts);
+    for (size_t i = 0; i < parts.n; i++) ADD(k.parts, (CallPart){parts.p[i].stuff, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_VEHICLE, .vehicle = {v, parts.p[i].part}})})});
+    return call_kit(s, k);
+}
+/// Where a car stands whose bogies are `apart` metres from each other when its middle is `at` metres along: ((x, y, z), (pitch, 0, yaw)).
+CALL(forge_on_rails) {
+    UNUSED_;
+    OPTIONS(b, "forge.on_rails", 2, "path", "at", "apart");
+    D3s line = {0}; Railway *way = star_room(s, sizeof *way);
+    double at = real(&b, "at", 0.), apart = real(&b, "apart", 12.);
+    if (BAD || !laid(&b, &line, way)) return WRONG_;
+    if (!among(apart, 0.1, 60.)) STOP("%s is how far its bogies or axles are from each other, .1 to 60 m, not %g", call_what(&b, "apart"), apart);
+    if (!way->round && !among(at, -1e-6, way->all + 1e-6)) STOP("%s is how far along the rails its middle is, 0 to %g here, not %g", call_what(&b, "at"), round(way->all * 100.) / 100., at);
+    // Both of its ends on the line, its middle between them: as a long car cuts a bend.
+    D3 f = railway_at(way, at + apart / 2.), r = railway_at(way, at - apart / 2.);
+    double dx = f.c[0] - r.c[0], dy = f.c[1] - r.c[1], dz = f.c[2] - r.c[2];
+    Val place[3], turn[3] = {star_num(-atan2(dz, hypot(dx, dy)) * 180. / 3.14159265358979323846), star_num(0.), star_num(atan2(dx, -dy) * 180. / 3.14159265358979323846)}, both[2];
+    for (int c = 0; c < 3; c++) place[c] = star_num((f.c[c] + r.c[c]) / 2.);
+    both[0] = star_tuple(s, place, 3); both[1] = star_tuple(s, turn, 3);
+    return star_tuple(s, both, 2);
+}
+const Native call_FORGES[] = {TAKES("vehicle", forge_vehicle), TAKES("rails", forge_rails), TAKES("on_rails", forge_on_rails)};
 const size_t call_N_FORGES = COUNT(call_FORGES);

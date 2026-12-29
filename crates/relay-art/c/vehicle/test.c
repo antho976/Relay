@@ -7,6 +7,20 @@
 // run: shut truck hovercraft
 // run: shut ship spaceship
 // run: right car pickup truck motorbike armoured rowboat ship hovercraft spaceship
+// run: tank digger
+// run: tractor bus bicycle
+// run: carriage cart minecart wagon
+// run: locomotive coach
+// run: train railcar
+// run: rails rails_new rails_mine
+// run: shut tank tractor cart
+// run: shut digger bicycle minecart
+// run: shut locomotive wagon carriage
+// run: shut bus coach
+// run: shut train railcar
+// run: right tank digger tractor bus bicycle carriage cart locomotive coach wagon train railcar minecart
+// run: rolls
+// run: lie
 // Every vehicle by itself: drawn, wrecked, made into meshes, its clips and its paint, with a sum of all of it for the two compilers
 // to agree on; and what nobody ought to ask for. "shut": no back of anything is seen from round it, whole in every clip and wrecked,
 // for with one an export is refused. "right": what looked wrong once: rust on a clean one, wheels that sink into the road, that steer apart
@@ -42,6 +56,8 @@ static void told_of(Text kind, RVehicleState state, uint64_t seed, uint32_t many
     mem_open(&m);
     RVehicleSpec s = {.kind = kind, .wrecked = state == VEHICLE_STATE_WRECKED, .seed = seed, .tris = many, .look = {.state = state, .pixels = 1024}};
     RSpan span = {.file = recipe_words("a.star"), .line = 1, .col = 2};
+    static D3 way[] = {{{0., 0., 0.}}, {{0., 6., 0.}}, {{0.5, 12., 0.2}}};
+    if (kind.n >= 5 && !memcmp(kind.p, "rails", 5)) s.way = (D3s){.p = way, .n = 3, .cap = 3};
     Craft *b = vehicle_built(&m, &s);
     for (size_t i = 0; i <= vehicle_parts(b); i++) {
         Mesh mesh = {0};
@@ -251,6 +267,7 @@ static void parts_right(void) {
     if (__builtin_popcount(ways) < 12) WRONG("a plate's letters are blocks: their sides face %d ways", __builtin_popcount(ways));
     mem_close(m);
 }
+#include "vehicle/test_roll.h"
 int main(int n, char **words) {
     // A run's words come as one.
     char *w = n > 1 ? words[1] : (char[]){"rowboat"};
@@ -267,6 +284,8 @@ int main(int n, char **words) {
         for (double coarse = 0.3; coarse < 40.; coarse *= 5.) for (int i = 0; i < 2; i++) tris += craft_tris(vehicle_drawn(&m, recipe_words(i ? "motorbike" : "car"), coarse));
         mem_close(&m);
     } else if (!strcmp(w, "shut")) for (int i = 2; i < n; i++) { is_shut(recipe_words(words[i]), false); is_shut(recipe_words(words[i]), true); }
+    else if (!strcmp(w, "rolls")) rolls();
+    else if (!strcmp(w, "lie")) rails_lie();
     else if (!strcmp(w, "right")) { parts_right(); for (int i = 2; i < n; i++) is_right(recipe_words(words[i])); }
     else for (int i = 1; i < n; i++) {
         told_of(recipe_words(words[i]), VEHICLE_STATE_CLEAN, 1, 24000, true);

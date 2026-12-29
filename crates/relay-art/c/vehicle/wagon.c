@@ -130,13 +130,13 @@ static void over(Craft *b) {
     PUSH(mem, low, d2(-W - 0.09, TOP + 0.025));
     bar(b, C, TRIM, low, -L - 0.08, L + 0.08, 0.006);
     double y = 7.9;
-    bow_box(b, C, PAINT, d3(-0.66, -y, TOP + 0.40), d3(0.66, y, TOP + 0.68), 0.004);
+    bow_box(b, C, PAINT, d3(-0.66, -y, TOP + 0.40), d3(0.66, y, TOP + 0.672), 0.004);
     bar(b, C, TRIM, vault(mem, 0.76, TOP + 0.68, TOP + 0.86, 0.02, n), -y - 0.07, y + 0.07, 0.006);
     Craft *h = craft_half(b);
     for (int i = 0; i < 14; i++) {
         double at = (i - 6.5) * 1.08;
         sheet(h, C, SECOND, 0.675, square(mem, at - 0.46, at + 0.46, TOP + 0.47, TOP + 0.655, 0.03), THE(Outlines, square(mem, at - 0.42, at - 0.02, TOP + 0.50, TOP + 0.63, 0.02), square(mem, at + 0.02, at + 0.42, TOP + 0.50, TOP + 0.63, 0.02)), 0.02);
-        FOR(double, d, -0.22, 0.22) bow_box(h, C, LAMP, d3(0.655, at + d - 0.21, TOP + 0.49), d3(0.664, at + d + 0.21, TOP + 0.64), 0.);
+        FOR(double, d, -0.22, 0.22) { bow_box(h, C, CABIN, d3(0.655, at + d - 0.21, TOP + 0.49), d3(0.6615, at + d + 0.21, TOP + 0.64), 0.); bow_box(h, C, GLASS, d3(0.6635, at + d - 0.21, TOP + 0.49), d3(0.667, at + d + 0.21, TOP + 0.64), 0.); }
     }
     bow_both(b, h);
     for (int i = 0; i < 7; i++) {
@@ -149,7 +149,7 @@ static void room(Craft *b) {
     Mem *mem = b->mem;
     bow_box(b, C, WOOD, d3(-W + 0.06, -L + 0.06, SOLE + 0.031), d3(W - 0.06, L - 0.06, FLOOR_AT), 0.);
     bow_box(b, C, SECOND, d3(-W + 0.055, -L + 0.055, TOP - 0.03), d3(W - 0.055, L - 0.055, TOP - 0.001), 0.);
-    bow_box(b, C, CLOTH, d3(-0.27, -7.2, FLOOR_AT), d3(0.27, 7.2, FLOOR_AT + 0.008), 0.);
+    bow_box(b, C, CLOTH, d3(-0.27, -7.2, FLOOR_AT - 0.01), d3(0.27, 7.2, FLOOR_AT + 0.008), 0.);
     Craft *h = craft_half(b);
     Outlines eyes = {0};
     for (int i = 0; i < 8; i++) { double y = (i - 3.5) * 1.80; PUSH(mem, eyes, square(mem, y - 0.60, y + 0.60, 2.02, 2.86, 0.10)); }
@@ -159,13 +159,13 @@ static void room(Craft *b) {
         FOR(double, s, -1., 1.) {
             // Two benches that look at each other under each window.
             double at = y + s * 0.62, x0 = 0.38, x1 = W - 0.08, m = (x0 + x1) / 2., w = x1 - x0;
-            bow_box(h, C, WOOD, d3(x0, at - 0.22, FLOOR_AT), d3(x1, at + 0.24, FLOOR_AT + 0.30), 0.008);
+            bow_box(h, C, WOOD, d3(x0, at - 0.22, FLOOR_AT - 0.01), d3(x1, at + 0.24, FLOOR_AT + 0.30), 0.008);
             Stand f = stand_at(d3(m, at, FLOOR_AT + 0.365));
             gear_cushion(craft_on(h, C, CLOTH), f, d3(w - 0.02, 0.50, 0.14), 5., craft_sides(b, 16, 8));
             Stand k = stand_turn(stand_at(d3(m, at + s * 0.215, FLOOR_AT + 0.80)), 0, s * -7.);
             gear_cushion(craft_on(h, C, CLOTH), k, d3(w - 0.02, 0.12, 0.72), 5., craft_sides(b, 16, 8));
         }
-        bow_box(h, C, WOOD, d3(0.36, y + 0.875, FLOOR_AT), d3(W - 0.07, y + 0.925, FLOOR_AT + 1.24), 0.01);
+        bow_box(h, C, WOOD, d3(0.36, y + 0.875, FLOOR_AT - 0.01), d3(W - 0.07, y + 0.925, FLOOR_AT + 1.24), 0.01);
         bow_box(h, C, WOOD, d3(W - 0.40, y - 0.02, FLOOR_AT + 0.66), d3(W - 0.06, y + 0.24, FLOOR_AT + 0.69), 0.008);
         // Racks of brass over them.
         FOR(double, x, 0.86, 0.96, 1.06, 1.16, 1.26) shell_rod(craft_on(h, C, BRASS), d3(x, y - 0.88, 2.93), d3(x, y + 0.88, 2.93), 0.008, 6);

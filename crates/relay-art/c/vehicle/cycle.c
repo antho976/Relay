@@ -201,8 +201,8 @@ void cycle_bicycle(Craft *b) {
     PUSH(mem, over, d3(cx - 0.006, AXLE_R - 0.03, R + COG + 0.026));
     shell_swept(craft_on(b, C, PAINT), over, THE(D2s, {{-0.022, -0.017}}, {{-0.020, -0.018}}, {{-0.017, -0.001}}, {{0.012, -0.001}}, {{0.012, 0.001}}, {{-0.019, 0.001}}), d3(0., 0., 1.), false);
     // A stand on the left.
-    craft_bone(b, "stand", C, d3(0.040, CRANK_Y + 0.115, 0.290), d3(1., 0., 0.));
-    shell_rod(craft_on(b, C, METAL), d3(-0.030, CRANK_Y + 0.115, 0.295), d3(0.050, CRANK_Y + 0.115, 0.290), 0.012, 12);
-    bow_pipe(b, "stand", METAL, THE(D3s, {{0.045, CRANK_Y + 0.115, 0.290}}, {{0.075, CRANK_Y + 0.140, 0.20}}, {{0.135, CRANK_Y + 0.175, 0.030}}, {{0.165, CRANK_Y + 0.180, 0.012}}), 0.0065, true);
-    shell_rod(craft_on(b, "stand", RUBBER), d3(0.130, CRANK_Y + 0.174, 0.036), d3(0.172, CRANK_Y + 0.182, 0.0095), 0.0095, 10);
+    craft_bone(b, "stand", C, d3(0.040, CRANK_Y + 0.085, 0.290), d3(1., 0., 0.));
+    shell_rod(craft_on(b, C, METAL), d3(-0.030, CRANK_Y + 0.085, 0.295), d3(0.050, CRANK_Y + 0.085, 0.290), 0.012, 12);
+    bow_pipe(b, "stand", METAL, THE(D3s, {{0.045, CRANK_Y + 0.085, 0.290}}, {{0.075, CRANK_Y + 0.110, 0.20}}, {{0.135, CRANK_Y + 0.145, 0.030}}, {{0.165, CRANK_Y + 0.150, 0.012}}), 0.0065, true);
+    shell_rod(craft_on(b, "stand", RUBBER), d3(0.130, CRANK_Y + 0.144, 0.036), d3(0.172, CRANK_Y + 0.152, 0.0095), 0.0095, 10);
 }

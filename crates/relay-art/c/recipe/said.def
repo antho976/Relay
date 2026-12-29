@@ -3402,7 +3402,9 @@ STRUCT(RVehicleSpec, "Spec",
     F(bool, wrecked, 0)
     F(uint64_t, seed, 0)
     F(uint32_t, tris, 0)
-    F(RVehiclePainted, look, OUT))
+    F(RVehiclePainted, look, OUT)
+    // The places rails go through (kinds "rails.."); of a vehicle none. No Rust has it.
+    F(D3s, way, ANY))
 
 // All of it that is on one bone and of one stuff.
 STRUCT(RVehiclePiece, "Piece",

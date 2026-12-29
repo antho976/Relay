@@ -28,12 +28,15 @@ static const VehicleKind KINDS[] = {
 enum { MANY = sizeof KINDS / sizeof *KINDS };
 /// How many triangles each has as it is meant, and what draws it.
 static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole},
-    {100000, tank_whole}, {100000, digger_whole}, {100000, tractor_whole}, {100000, bus_whole}, {60000, cycle_bicycle}, {80000, wain_carriage}, {40000, wain_cart}, {120000, steam_engine}, {120000, wagon_coach}, {60000, wagon_goods}, {120000, train_front},
-    {100000, train_middle}, {20000, wagon_mine}};
+    {170000, tank_whole}, {110000, digger_whole}, {69000, tractor_whole}, {174000, bus_whole}, {34000, cycle_bicycle}, {54000, wain_carriage}, {16000, wain_cart}, {113000, steam_engine}, {117000, wagon_coach}, {71000, wagon_goods}, {176000, train_front},
+    {165000, train_middle}, {18000, wagon_mine}};
 
 static size_t find(Text kind) { for (size_t i = 0; i < MANY; i++) if (recipe_is(kind, KINDS[i].name)) return i; return MANY; }
 /// Its kind as a word of this part's; one it does not know is no word.
-static const char *word(Text kind) { size_t i = find(kind); return i < MANY ? KINDS[i].name : ""; }
+static const char *rails_word(Text kind);
+static const char *word(Text kind) { size_t i = find(kind); return i < MANY ? KINDS[i].name : rails_word(kind) ? rails_word(kind) : ""; }
+/// Rails are drawn as vehicles are, but along a line, and are none that one can drive.
+static const char *rails_word(Text kind) { static const char *const RAILS[] = {"rails", "rails_new", "rails_mine"}; int i; return rails_kind(kind, &i) ? RAILS[i] : NULL; }
 static uint32_t meant(Text kind) { size_t i = find(kind); return i < MANY ? HOW[i].tris : 60000; }
 
 const VehicleKind *vehicle_kinds(size_t *n) { *n = MANY; return KINDS; }
@@ -54,13 +57,24 @@ Craft *vehicle_drawn(Mem *mem, Text kind, double coarse) {
     return b;
 }
 
+static Craft *drawn(Mem *mem, const RVehicleSpec *s, double coarse) {
+    int rails;
+    if (!rails_kind(s->kind, &rails)) return vehicle_drawn(mem, s->kind, coarse);
+    size_t cap = 0;
+    Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
+    *b = craft_new(mem, coarse);
+    rails_whole(b, rails, s->way.p, s->way.n, s->wrecked, s->seed);
+    return b;
+}
+
 Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
-    double want = (double)(s->tris ? s->tris : 1), few = (double)meant(s->kind) / want;
+    bool rails = rails_word(s->kind) != NULL;
+    double want = (double)(s->tris ? s->tris : 1), few = (double)(rails ? craft_tris(drawn(mem, s, 1.)) : meant(s->kind)) / want;
     // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points.
     double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., 2.2);
-    Craft *b = vehicle_drawn(mem, s->kind, coarse);
-    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = vehicle_drawn(mem, s->kind, coarse); }
-    if (s->wrecked) wreck_of(b, word(s->kind), s->seed);
+    Craft *b = drawn(mem, s, coarse);
+    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = drawn(mem, s, coarse); }
+    if (s->wrecked && !rails) wreck_of(b, word(s->kind), s->seed);
     size_t n = craft_tris(b);
     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
     return b;

@@ -128,7 +128,7 @@ static void body(Craft *b) {
         FOR(double, x, 0.77, 0.93, 1.07) {
             D2 q = d2(m * bow_face(&k, x), bow_up(&k, 0.82));
             D3 p = bow_wall_at(&k, q), n = surf_way(s, q);
-            gear_bowl(b, C, stand_along(dmad(p, n, -0.050), dadd(n, d3(0., -1.2, 0.)), d3(1., 0., 0.)), x_i == 2 ? 0.045 : 0.066, x_i == 2 ? AMBER : LAMP);
+            bow_lamp(b, C, stand_along(dmad(p, n, -0.050), dadd(n, d3(0., -1.2, 0.)), d3(1., 0., 0.)), x_i == 2 ? 0.045 : 0.066, x_i == 2 ? AMBER : LAMP);
         }
     }
     truck_wipers(b, C, s, THE(D2s, {{-0.06, 0.52}}, {{0.98, 0.52}}), bow_up(&k, 1.05), 0.95);

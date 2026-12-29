@@ -159,7 +159,7 @@ static void train(Craft *b, uint64_t seed) {
     bool cab = false;
     EACH(VehicleBone, k, b->bones) cab |= craft_is(k.name, "throttle");
     wreck_hit(b, seed, THE(Blows, {{{0.75, -9.7, 1.4}}, 1.5, {{-0.12, cab ? 0.55 : 0.30, 0.04}}}, {{{-1.42, 1.0, 1.6}}, 1.4, {{0.30, 0., 0.}}}, {{{1.42, 5.6, 2.6}}, 1.2, {{-0.24, 0., -0.05}}}, {{{0.3, -1.6, 3.7}}, 1.4, {{0., 0., -0.24}}}));
-    wreck_hole(b, seed, ON_PAINT | ON_SECOND, d3(-0.3, 1.8, 3.7), 0.45);
+    wreck_hole(b, seed, ON_PAINT | ON_SECOND, d3(1.05, 1.8, 3.5), 0.42);
     wreck_hole(b, seed, ON_PAINT | ON_SECOND, d3(1.42, 7.8, 1.5), 0.32);
     // One leaf pushed open, one hangs, one lies somewhere.
     wreck_turn(b, "door_front_1_l", &(D3){{0., 1., 0.}}, -7.);

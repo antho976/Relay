@@ -3,7 +3,7 @@
 #include "vehicle/craft.h"
 
 const char *craft_stuff(Stuff m) {
-    static const char *const NAMES[] = {"Paint", "Trim", "Second", "Metal", "Steel", "Rubber", "Cabin", "Seat", "Pane", "Lamp", "RedLamp", "AmberLamp", "Wood", "Deck", "Sail", "Rope", "Glow", "Plate", "Brass", "Coal", "Cloth"};
+    static const char *const NAMES[] = {"Paint", "Trim", "Second", "Metal", "Steel", "Rubber", "Cabin", "Seat", "Pane", "Lamp", "RedLamp", "AmberLamp", "Wood", "Deck", "Sail", "Rope", "Glow", "Plate", "Brass", "Coal", "Cloth", "Stone"};
     return SPOT(NAMES, m);
 }
 

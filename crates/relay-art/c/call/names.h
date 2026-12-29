@@ -2,7 +2,7 @@
 // A list is counted by the compiler: a count by hand that two branches each made one more stays one short when they are joined.
 #define N(of) (sizeof (of) / sizeof *(of))
 static const char *const IN_cloth[] = {"tabard", "curtain", "rect", "hang", "veil", "cape", "scarf", "sheet", "pillow", "cushion", "wear", "band", "skirt", "frill", "puff", "drape"};
-static const char *const IN_forge[] = {"cage", "typebars", "keyhole", "flask", "handle", "wire", "hinge", "pouch", "scabbard", "chest", "quiver", "chimney", "knob", "sword", "burner", "boards", "strap", "hasp", "clock", "dial", "switch", "column", "nameplate", "fasten", "wing", "tassel", "blade", "ornament", "medallion", "carving", "gun", "moving", "mace", "dagger", "halberd", "spear", "hold", "arrow", "grips", "axe", "paint", "hammer", "shield", "rig", "crossbow", "bow", "staff", "robot", "vehicle"};
+static const char *const IN_forge[] = {"cage", "typebars", "keyhole", "flask", "handle", "wire", "hinge", "pouch", "scabbard", "chest", "quiver", "chimney", "knob", "sword", "burner", "boards", "strap", "hasp", "clock", "dial", "switch", "column", "nameplate", "fasten", "wing", "tassel", "blade", "ornament", "medallion", "carving", "gun", "moving", "mace", "dagger", "halberd", "spear", "hold", "arrow", "grips", "axe", "paint", "hammer", "shield", "rig", "crossbow", "bow", "staff", "robot", "vehicle", "rails", "on_rails"};
 static const char *const IN_json[] = {"encode", "decode"};
 static const char *const IN_math[] = {"atan2", "cos", "degrees", "tan", "copysign", "radians", "ceil", "tau", "fabs", "log", "floor", "sqrt", "pi", "asin", "sin", "atan", "pow", "exp", "acos", "hypot"};
 static const char *const IN_path[] = {"length", "circle", "spline", "arc", "round", "helix", "hang", "svg", "even"};

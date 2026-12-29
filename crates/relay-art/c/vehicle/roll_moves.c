@@ -8,7 +8,7 @@ static D2 plus(D2 a, D2 b) { return d2(a.c[0] + b.c[0], a.c[1] + b.c[1]); }
 static D2 spun(D2 a, double by) { return d2(a.c[0] * cos(by) - a.c[1] * sin(by), a.c[0] * sin(by) + a.c[1] * cos(by)); }
 /// A bone's place seen from its left: (y, z).
 static D2 flat(const Clips *k, const char *bone) { const VehicleBone *b = moves_bone(k, bone); return b ? d2(b->at.c[1], b->at.c[2]) : d2(0., 0.); }
-static double wrapped(double a) { return remainder(a, TAU); }
+static double wrapped(double a) { return a - TAU * round(a / TAU); }
 /// The place that is `r` from `a` and `s` from `b`, on the side where `near` is.
 static D2 joined(D2 a, double r, D2 b, double s, D2 near) {
     D2 d = less(b, a);

@@ -45,6 +45,8 @@ void bow_ram(Craft *b, const char *barrel, const char *on, D3 from, const char *
 void bow_box(Craft *b, const char *bone, Stuff m, D3 lo, D3 hi, double cut);
 void bow_rod(Craft *b, const char *bone, Stuff m, D3 from, D3 to, double r);
 void bow_pipe(Craft *b, const char *bone, Stuff m, D3s through, double r, bool curved);
+/// A lamp with a cup behind it, for where one sees it from inside.
+void bow_lamp(Craft *b, const char *bone, Stand f, double r, Stuff lit);
 void bow_both(Craft *b, const Craft *half);  // craft_pair under a name that says it: what is on the left goes on both sides
 
 // ---- track.c: endless tracks
@@ -93,6 +95,11 @@ void wain_cart(Craft *b);
 /// A lid on its hinge at a frame's +y, with its handle; a plate of armour `t` thick, bolted every `bolts` metres (0: not).
 void carrier_hatch(Craft *b, const char *bone, Stand f, double r, bool round_);
 void carrier_plate(Craft *b, const char *bone, Stand f, D2s o, double t, double bolts);
+
+// ---- rails.c: what they run on
+/// Whether a kind is one of rails: "rails" on wood, "rails_new" on concrete, "rails_mine".
+bool rails_kind(Text kind, int *which);
+void rails_whole(Craft *b, int which, const D3 *line, size_t n, bool wrecked, uint64_t seed);
 
 // ---- each by itself
 void tank_whole(Craft *b);

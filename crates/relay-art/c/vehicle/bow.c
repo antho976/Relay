@@ -237,3 +237,8 @@ void bow_ram(Craft *b, const char *barrel, const char *on, D3 from, const char *
     D3 up = f.y;
     shell_tube(craft_on(b, barrel, STEEL), THE(D3s, dadd(dmad(from, f.z, l * 0.14), dmul(up, r)), dadd(dmad(from, f.z, l * 0.15), dmul(up, r * 1.35)), dadd(dmad(from, f.z, l * 0.56), dmul(up, r * 1.35)), dadd(dmad(from, f.z, l * 0.575), dmul(up, r))), r * 0.16, 6);
 }
+
+void bow_lamp(Craft *b, const char *bone, Stand f, double r, Stuff lit) {
+    gear_bowl(b, bone, f, r, lit);
+    shell_turned(craft_on(b, bone, TRIM), f, THE(D2s, {{0., -r * 0.86}}, {{r * 0.36, -r * 0.84}}, {{r * 0.80, -r * 0.52}}, {{r * 1.04, -r * 0.16}}), craft_sides(b, 16, 2));
+}

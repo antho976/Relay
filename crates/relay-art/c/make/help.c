@@ -228,7 +228,7 @@ static void vehicle(Star *s, const RVehicleSpec *of, CallRoomParts *out) {
     *out = (CallRoomParts){0};
     for (size_t i = 0; i < vehicle_parts(c); i++) {
         VehiclePart p = vehicle_part(c, i, of->kind, of->look.state);
-        if (p.tris) PUSH(m, *out, (CallRoomPart){(uint8_t)i, recipe_words(p.mat), -1});
+        if (p.tris) PUSH(m, *out, (CallRoomPart){(uint16_t)i, recipe_words(p.mat), -1});
     }
 }
 static RLayers made(void *of, Mem *m, const char *name, const VehicleLook *l) {

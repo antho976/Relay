@@ -143,7 +143,7 @@ void track_run(Clips *k, const char *side, double seconds, int links) {
             double t = degrees(atan2(c.c[2] - a.c[2], c.c[1] - a.c[1]));
             if (!j) first = was = t;
             // It turns on and on: no key is told half a turn from the last.
-            t = was + remainder(t - was, 360.);
+            t -= 360. * round((t - was) / 360.);
             was = t;
             PUSH(k->mem, keys, ((RKeyAt){.t = seconds * (double)j / (double)half, .rot = {true, d3(t - first, 0., 0.)}, .at = {true, dsub(a, from)}, .ease = EASE_LINEAR}));
         }

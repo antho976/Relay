@@ -1,5 +1,6 @@
 // What becomes of a vehicle that was run into something, burnt and left: sheet pushed in and creased, glass gone but for its shards,
 // tyres flat, doors hanging, planks stove in, sails in rags. The C of src/vehicle/wreck.rs.
+#include <stdlib.h>
 #include <float.h>
 #include "vehicle/keel.h"
 #include "vehicle/roll.h"
@@ -381,18 +382,48 @@ static void drawn_in(Picture *to, const D3 *at, uint32_t which) {
     }
     double all = (x[1] - x[0]) * (y[2] - y[0]) - (y[1] - y[0]) * (x[2] - x[0]);
     if (fabs(all) < 1e-9) return;
-    for (size_t j = place(most(ceil(y0 - 0.5), 0.)); (double)j + 0.5 <= y1 && j < to->h; j++) for (size_t i = place(most(ceil(x0 - 0.5), 0.)); (double)i + 0.5 <= x1 && i < to->w; i++) {
-        double px = (double)i + 0.5, py = (double)j + 0.5;
-        double b = ((px - x[0]) * (y[2] - y[0]) - (py - y[0]) * (x[2] - x[0])) / all, c = ((x[1] - x[0]) * (py - y[0]) - (y[1] - y[0]) * (px - x[0])) / all;
-        if (b < -1e-9 || c < -1e-9 || b + c > 1. + 1e-9) continue;
-        float z = (float)(at[0].c[2] + b * (at[1].c[2] - at[0].c[2]) + c * (at[2].c[2] - at[0].c[2]));
-        float *near = &AT(to->near, j * to->w + i);
-        if (z > *near) { *near = z; AT(to->of, j * to->w + i) = which; }
+    // How fast each of its three shares changes along a row: what of a row is in it is found, not looked for.
+    const double grow[3] = {(y[2] - y[0]) / all, (y[0] - y[1]) / all, (y[1] - y[2]) / all};
+    for (size_t j = place(most(ceil(y0 - 0.5), 0.)); (double)j + 0.5 <= y1 && j < to->h; j++) {
+        double py = (double)j + 0.5, from = x0, last = x1;
+        const double rest[3] = {(-x[0] * (y[2] - y[0]) - (py - y[0]) * (x[2] - x[0])) / all, ((x[1] - x[0]) * (py - y[0]) + (y[1] - y[0]) * x[0]) / all, 0.};
+        for (int k = 0; k < 3; k++) {
+            double at0 = k < 2 ? rest[k] : 1. - rest[0] - rest[1], g = grow[k];
+            if (g > 0.) from = most(from, -at0 / g - 1.); else if (g < 0.) last = least(last, -at0 / g + 1.);
+        }
+        for (size_t i = place(most(ceil(from - 0.5), 0.)); (double)i + 0.5 <= last && i < to->w; i++) {
+            double px = (double)i + 0.5;
+            double b = ((px - x[0]) * (y[2] - y[0]) - (py - y[0]) * (x[2] - x[0])) / all, c = ((x[1] - x[0]) * (py - y[0]) - (y[1] - y[0]) * (px - x[0])) / all;
+            if (b < -1e-9 || c < -1e-9 || b + c > 1. + 1e-9) continue;
+            float z = (float)(at[0].c[2] + b * (at[1].c[2] - at[0].c[2]) + c * (at[2].c[2] - at[0].c[2]));
+            float *near = &AT(to->near, j * to->w + i);
+            if (z > *near) { *near = z; AT(to->of, j * to->w + i) = which; }
+        }
     }
 }
+/// Which corners of triangles lie at one place: a number for each corner, the same for those within a twentieth of a millimetre.
+typedef struct { int64_t at[3]; size_t of; } Corner;
+LIST(Corner, Corners);
+static int by_place(const void *a, const void *b) {
+    const Corner *x = a, *y = b;
+    for (int k = 0; k < 3; k++) if (x->at[k] != y->at[k]) return x->at[k] < y->at[k] ? -1 : 1;
+    return (x->of > y->of) - (x->of < y->of);
+}
+static Ids places(Mem *mem, const D3s *all) {
+    Corners c = {0};
+    for (size_t i = 0; i < all->n; i++) PUSH(mem, c, ((Corner){{(int64_t)round(AT(*all, i).c[0] * 2e4), (int64_t)round(AT(*all, i).c[1] * 2e4), (int64_t)round(AT(*all, i).c[2] * 2e4)}, i}));
+    if (c.n) qsort(c.p, c.n, sizeof *c.p, by_place);
+    Ids to = {0};
+    SIZED(mem, to, all->n);
+    uint32_t n = 0;
+    for (size_t i = 0; i < c.n; i++) { if (i && memcmp(AT(c, i).at, AT(c, i - 1).at, sizeof c.p->at)) n++; AT(to, AT(c, i).of) = n; }
+    return to;
+}
 /// Sheet that is bent over, holed or gone shows its other side. Every triangle whose back is seen from one of `views` places round the thing
-/// gets one, a little behind it; no other does, for each costs triangles and room in the picture.
-static void backs(Craft *b, size_t views) {
+/// gets one, a little behind it; no other does, for each costs triangles and room in the picture. `wide`: and those beside one that lie the same
+/// way, for in what is torn small many a one is thinner than a pixel; and closer behind it, for past the
+/// edge of a long roof seen flat a centimetre of the other's back would show.
+static void backs(Craft *b, size_t views, bool wide) {
     static const double FROM[16][2] = {{0., 8.}, {45., 25.}, {90., 8.}, {135., 25.}, {180., 8.}, {225., 25.}, {270., 8.}, {315., 25.}, {20., 62.}, {200., -20.}, {75., 45.}, {165., 50.}, {255., 45.}, {345., 50.}, {110., 75.}, {290., 75.}};
     Mem own;
     mem_open(&own);
@@ -401,29 +432,42 @@ static void backs(Craft *b, size_t views) {
     Flags seen = {0};
     SIZED(&own, seen, all.n / 3);
     FILL(seen, false);
+    Ids corner = {0};
+    Flags near = {0};
+    if (wide) { corner = places(&own, &all); SIZED(&own, near, all.n); }
     for (size_t v = 0; v < views && all.n; v++) {
         Mem one;
         mem_open(&one);
-        double t = radians(FROM[v][0]), up = radians(FROM[v][1]);
+        // Roofs and floors seen flat show their other side in slits a millimetre high and metres long: from there the picture is finer upward.
+        const double t = radians(FROM[v][0]), up = radians(FROM[v][1]), tall = wide && FROM[v][1] == 8. ? 6. : 1.;
         D3 to = d3(sin(t) * cos(up), -cos(t) * cos(up), sin(up)), x = dunit(dcross(d3(0., 0., 1.), to)), y = dcross(to, x);
         D3s at = {0};
         double lo[2] = {DBL_MAX, DBL_MAX}, hi[2] = {-DBL_MAX, -DBL_MAX};
         EACH(D3, p, all) {
-            D3 q = d3(ddot(p, x), ddot(p, y), ddot(p, to));
+            D3 q = d3(ddot(p, x), ddot(p, y) * tall, ddot(p, to));
             PUSH(&one, at, q);
             for (int k = 0; k < 2; k++) { lo[k] = least(lo[k], q.c[k]); hi[k] = most(hi[k], q.c[k]); }
         }
-        Picture pic = {.lo = {lo[0], lo[1]}, .pixel = most(most(hi[0] - lo[0], hi[1] - lo[1]) / 2400., 0.002)};
+        Picture pic = {.lo = {lo[0], lo[1]}, .pixel = most(most(hi[0] - lo[0], (hi[1] - lo[1]) / tall) / 2400., 0.002)};
         pic.w = place((hi[0] - lo[0]) / pic.pixel) + 1; pic.h = place((hi[1] - lo[1]) / pic.pixel) + 1;
         SIZED(&one, pic.near, pic.w * pic.h);
         SIZED(&one, pic.of, pic.w * pic.h);
         FILL(pic.near, -FLT_MAX);
         FILL(pic.of, UINT32_MAX);
         for (size_t i = 0; i < seen.n; i++) drawn_in(&pic, &AT(at, i * 3), (uint32_t)i);
+        if (wide) FILL(near, false);
         EACH(uint32_t, i, pic.of) {
-            if (i == UINT32_MAX || AT(seen, i)) continue;
+            if (i == UINT32_MAX || (AT(seen, i) && !wide)) continue;
             D3 a = AT(at, i * 3), n = dcross(dsub(AT(at, i * 3 + 1), a), dsub(AT(at, i * 3 + 2), a));
-            if (n.c[2] < 0.) AT(seen, i) = true;
+            if (n.c[2] >= 0.) continue;
+            AT(seen, i) = true;
+            if (wide) for (size_t k = 0; k < 3; k++) AT(near, AT(corner, i * 3 + k)) = true;
+        }
+        if (wide) for (size_t i = 0; i < seen.n; i++) {
+            int touch = 0;
+            for (size_t k = 0; k < 3; k++) touch += AT(near, AT(corner, i * 3 + k));
+            D3 a = AT(at, i * 3), n = dcross(dsub(AT(at, i * 3 + 1), a), dsub(AT(at, i * 3 + 2), a));
+            if (touch > 1 && n.c[2] < 0.) AT(seen, i) = true;
         }
         mem_close(&one);
     }
@@ -439,7 +483,7 @@ static void backs(Craft *b, size_t views) {
             uint32_t to[3];
             for (int k = 0; k < 3; k++) {
                 D3 way = AT(s->n, t.v[k]);
-                to[k] = shell_own(s, dmad(AT(s->p, t.v[k]), w, -0.0015), dmul(dlen(way) < 1e-9 ? w : way, -1.));
+                to[k] = shell_own(s, dmad(AT(s->p, t.v[k]), w, wide ? -0.0004 : -0.0015), dmul(dlen(way) < 1e-9 ? w : way, -1.));
             }
             PUSH(s->mem, s->t, ((Tri){{to[0], to[2], to[1]}}));
             PUSH(s->mem, s->soft, AT(s->soft, i));
@@ -452,7 +496,8 @@ void wreck_of(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
-    backs(b, roll_wreck(b, kind, seed) ? 16 : 10);
+    bool rolls = roll_wreck(b, kind, seed);
+    backs(b, rolls ? 16 : 10, rolls);
 }
 
 // ---- for the vehicles of other files (clips.h)

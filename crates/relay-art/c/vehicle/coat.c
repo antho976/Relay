@@ -30,6 +30,9 @@ static const Looks LOOKS[] = {
     {"train", 0xe3e6e8, 0x1b4f8f, true, 0.90},
     {"railcar", 0xe3e6e8, 0x1b4f8f, true, 0.90},
     {"minecart", 0x5b5348, 0x3a3631, false, 0.60},
+    {"rails", 0x6b4a36, 0x8f8a80, false, 0.},
+    {"rails_new", 0x6b4a36, 0x9b968c, false, 0.},
+    {"rails_mine", 0x6b4a36, 0x8f8a80, false, 0.},
 };
 static const Looks *looks(const char *kind) { for (size_t i = 0; i < sizeof LOOKS / sizeof *LOOKS; i++) if (craft_is(LOOKS[i].kind, kind)) return &LOOKS[i]; return LOOKS; }
 
@@ -232,7 +235,69 @@ static VehicleLook ready(const Of *k, uint32_t color) {
 static RLayers made(const Of *k, const char *name, VehicleLook l) { return k->mats->made(k->mats->of, k->mem, name, &l); }
 static RLayers colour(const Of *k, D3 color, double r) { RLayers v = {0}; PUSH(k->mem, v, one(k, color, r, 0., num(1.))); return v; }
 
+/// Rails and what they lie on: rusty but for the strip that wheels run on, creosote gone grey, broken stone brown with what falls from trains.
+static bool of_rails(const Of *k) { return !strncmp(k->kind, "rails", 5); }
+static RLayers railed(const Of *k, Stuff m, D3 first, D3 second) {
+    uint32_t s = k->seed;
+    bool clean = k->state == CLEAN, wreck = k->state == WRECKED, mine = craft_is(k->kind, "rails_mine");
+    RLayers v = {0};
+    VehicleLook l = ready(k, 0);
+    D3 dust = c(mine ? 0x4a3c30 : 0x7d6a54);
+    switch (m) {
+    case METAL:
+        l.color.v = c(0xb4b6b8);
+        l.rough = (RRealOpt){true, pick(k, 0.24, 0.36, 0.7)};
+        v = made(k, "steel", l);
+        if (!clean) rust(k, &v, wreck ? 0.85 : 0.22);
+        return v;
+    case STEEL: case TRIM:
+        PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, cloud(0.22, 0.6, 0.4, s + 91), 0.5), times(k, cloud(0.012, 0.72, 0.2, s + 92), 0.5)), THE(D3s, shade(first, 0.45, 0.1), shade(first, 0.8, 0.), first, shade(first, 1.35, 0.1))),
+            .rough = is(k, num(m == TRIM ? 0.88 : 0.80)), .metal = is(k, num(0.12)), .height = is(k, times(k, cloud(0.005, 0.74, 0., s + 93), 2.5e-4)), .grain = grain(k, "rust", 1.)}));
+        break;
+    case WOOD:
+        l.color.v = c(clean ? (mine ? 0x6b4c30 : 0x4a3a2c) : 0x5a5046);
+        l.age = pick(k, 0.45, 0.75, 0.95);
+        v = made(k, "wood", l);
+        // Oil and iron in the middle, sun at the ends.
+        PUSH(k->mem, v, stain(k, c(0x2a211a), times(k, step(k, cloud(0.35, 0.62, 0.4, s + 94), 0.42, 0.80), 0.6)));
+        break;
+    case SECOND:
+        l.color.v = second;
+        v = made(k, "concrete", l);
+        break;
+    case STONE: {
+        // Broken stone: each with a tone and faces of its own, dark where they meet. One seed says where the stones lie, so that tone and height agree.
+        double size = mine ? 0.034 : 0.056;
+        D3 base = c(mine ? 0x62564c : 0x86817a);
+        RPattern p = pattern(PATTERN_KIND_CELLS, size, s + 95);
+        p.warp = 0.25;
+        RField round = noise(p);
+        p.kind = PATTERN_KIND_CRYSTALS;
+        RField own = noise(p);
+        RField gap = step(k, round, 0.62, 0.98);
+        RPattern f = pattern(PATTERN_KIND_FACETS, size * 0.62, s + 96);
+        RField face = noise(f);
+        PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, own, 0.8), times(k, cloud(0.006, 0.65, 0., s + 101), 0.2)), THE(D3s, shade(base, 0.42, 0.), to(shade(base, 0.75, 0.), c(0x5a4030), 0.3), base, to(shade(base, 1.0, 0.), c(0x8a6a50), 0.35), shade(base, 1.55, 0.3))),
+            .rough = is(k, num(0.9)), .metal = is(k, num(0.)), .height = is(k, plus(k, times(k, op(k, FIELD_HOW_SUB, num(1.), step(k, round, 0.30, 1.0)), size * 0.42), times(k, face, size * 0.22))), .grain = grain(k, "stone", 1.)}));
+        PUSH(k->mem, v, stain(k, c(0x17130f), times(k, gap, 0.92)));
+        // Browner toward the rails, with what falls from trains and grinds off their wheels.
+        PUSH(k->mem, v, stain(k, c(0x7a5238), times(k, step(k, cloud(0.9, 0.62, 0.4, s + 97), 0.30, 0.75), pick(k, 0.45, 0.75, 0.75))));
+        // Earth lies between the stones and leaves their tops bare.
+        if (!clean) PUSH(k->mem, v, one(k, dust, 0.96, 0., times(k, both(k, step(k, round, 0.40, 0.75), step(k, cloud(0.7, 0.6, 0.5, s + 99), 0.36, 0.60)), 0.85)));
+        if (wreck) burnt(k, &v, 1.);
+        return v;
+    }
+    default: return colour(k, c(0x18181a), 0.85);
+    }
+    RField turned = op(k, FIELD_HOW_SUB, num(1.), (RField){.is = FIELD_AO, .ao = 0.05});
+    PUSH(k->mem, v, one(k, c(0x1d1814), 0.95, 0., times(k, step(k, plus(k, turned, rough(k, cloud(0.03, 0.65, 0.3, s + 98), 0.4)), 0.30, 1.0), 0.75)));
+    if (!clean) PUSH(k->mem, v, one(k, dust, 0.96, 0., times(k, both(k, step(k, upward(), 0.1, 0.9), step(k, plus(k, cloud(0.5, 0.6, 0.5, s + 99), times(k, cloud(0.02, 0.72, 0.2, s + 100), 0.4)), 0.50, 1.10)), 0.7)));
+    if (wreck) burnt(k, &v, 1.);
+    return v;
+}
+
 static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
+    if (of_rails(k)) return railed(k, m, first, second);
     bool big = is_ship(k), bike = craft_is(k->kind, "motorbike"), wreck = k->state == WRECKED;
     // Mud does not stay on what a wiper goes over or what is within.
     double takes = 1.;
@@ -315,6 +380,7 @@ static RLayers coats(const Of *k, Stuff m, D3 first, D3 second, bool shines) {
         l = ready(k, craft_is(k->kind, "bus") ? 0x1f3f78 : craft_is(k->kind, "coach") ? 0x6b1f22 : craft_is(k->kind, "carriage") ? 0x7a1a24 : 0x24505e);
         v = made(k, "wool", l);
         break;
+    case STONE: v = made(k, "granite", ready(k, 0x7f7a73)); break;
     case NO_STUFF: break;
     }
     if (takes > 0.) weather(k, &v, takes);
@@ -385,7 +451,7 @@ RTexture vehicle_texture(Mem *mem, const Craft *b, const RVehicleSpec *s, RSpan 
         if (dense > 0.) PUSH(mem, out.dense, ((RTextReal){name, dense}));
         if (m == PAINT || (m == SECOND && !(look->shines && state == CLEAN))) PUSH(mem, body.mats, name);
     }
-    PUSH(mem, out.sets, body);
+    if (body.mats.n) PUSH(mem, out.sets, body);
     return out;
 }
 
@@ -395,7 +461,7 @@ LIST(Named, Nameds);
 static Named usual(Stuff m, D3 first, D3 second) {
     static const struct { uint32_t rgb; double rough, metal; } ALL[] = {[TRIM] = {0x1b1c1e, 0.6, 0.}, [CABIN] = {0x1b1c1e, 0.6, 0.}, [METAL] = {0xc3c5c8, 0.3, 1.}, [STEEL] = {0x56575a, 0.5, 1.}, [RUBBER] = {0x1c1c1d, 0.85, 0.},
         [SEAT] = {0x2c2724, 0.7, 0.}, [WOOD] = {0x6f4526, 0.55, 0.}, [DECK] = {0xa27b4c, 0.65, 0.}, [SAIL] = {0xd8ccb0, 0.92, 0.}, [ROPE] = {0x8a744f, 0.95, 0.}, [RED] = {0x8c0a08, 0.16, 0.}, [AMBER] = {0xc8620a, 0.16, 0.},
-        [PLATE] = {0xdcdcd4, 0.42, 0.}, [BRASS] = {0xb98b3a, 0.25, 1.}, [COAL] = {0x151517, 0.5, 0.}, [CLOTH] = {0x24505e, 0.9, 0.}};
+        [PLATE] = {0xdcdcd4, 0.42, 0.}, [BRASS] = {0xb98b3a, 0.25, 1.}, [COAL] = {0x151517, 0.5, 0.}, [CLOTH] = {0x24505e, 0.9, 0.}, [STONE] = {0x77716a, 0.9, 0.}};
     if (m == PAINT) return (Named){.color = first, .rough = 0.4};
     if (m == SECOND) return (Named){.color = second, .rough = 0.5};
     if (m == GLASS || m == LAMP || m == GLOW) return (Named){.color = {{1., 1., 1.}}, .rough = 0.1};

@@ -5,7 +5,7 @@
 #include "vehicle/vehicle.h"
 
 /// What its parts are of.
-typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, BRASS, COAL, CLOTH, NO_STUFF } Stuff;
+typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, BRASS, COAL, CLOTH, STONE, NO_STUFF } Stuff;
 const char *craft_stuff(Stuff m);
 
 typedef struct { const char *bone; Stuff of; Shell s; } Part;

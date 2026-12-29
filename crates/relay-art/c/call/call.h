@@ -25,7 +25,7 @@ extern const CallLook call_LOOK;                                     // when not
 typedef struct { Text style; RD3Opt color, cloth, glow; double age; uint32_t seed; D2 half; Text kind; } CallLooks;
 /// What a piece of a room is made of (`room::split`, `room::mats`, `soft::covers`): each part's number, its stuff and what moves it (-1: it stands
 /// still), all that moves, and the shapes that are laid on it. `lo`, `hi`: the corners of all of it, or of one thing that moves.
-typedef struct { uint8_t part; Text stuff; int32_t mover; } CallRoomPart;
+typedef struct { uint16_t part; Text stuff; int32_t mover; } CallRoomPart;
 typedef struct { CallRoomPart *p; size_t n, cap; } CallRoomParts;
 typedef struct { Text name; D3 at, axis; bool slides; double most; D3 lo, hi; } CallMover;
 typedef struct { CallMover *p; size_t n, cap; } CallMovers;
