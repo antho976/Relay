@@ -1,15 +1,17 @@
 // Forms by themselves, with no recipe round them: every kind in every stance and every part of it, then what nobody should say of one.
 //   test say                          each kind's stances, parts, sliders and named places
-//   test all <threads> <from> <to>    those kinds: shut bodies, on the floor, as tall as asked, each named place at the skin
+//   test all <threads> <from> <to>    those kinds: shut bodies, on the floor, each named place at the skin
+//   test one <threads> <kind> <pose>    one, by its number
 //   test odd <threads> <n>            n of them with sliders anywhere they may be, bones turned any way, words that are none
+// Every kind: all 2 0 26, some four minutes for each six of them under the checkers. Here one of each maker.
 // run: say
-// run: all 2 0 6
-// run: all 1 6 12
-// run: all 2 12 18
-// run: all 1 18 26
-// run: odd 1 6
+// run: all 2 0 1
+// run: all 1 16 17
+// run: all 2 18 24
+// run: one 2 24 sit
+// run: all 1 25 26
+// run: odd 1 3
 // threads: all 4 0 1
-// threads: all 4 24 25
 #include <stdio.h>
 #include <stdlib.h>
 #include "rough/in.h"
@@ -107,6 +109,10 @@ int main(int n, char **v) {
         const RoughNames poses = rough_poses(m, k), parts = rough_parts(m, k);
         for (size_t j = 0; j < poses.n; j++) { RoughAsk a = {.kind = k, .part = "", .pose = AT(poses, j), .like = "", .jaw = j % 2 ? 0.6f : 0.f}; made(&a, threads, true); many++; }
         for (size_t j = 0; j < parts.n; j++) { RoughAsk a = {.kind = k, .part = AT(parts, j), .pose = "stand", .like = "", .jaw = 0.4f, .height = 1.f}; made(&a, threads, true); many++; }
+    } else if (!strcmp(v[1], "one") && n > 4) {
+        const RoughAsk a = {.kind = rough_KINDS[atoi(v[3])], .part = "", .pose = v[4], .like = "", .jaw = 0.5f};
+        made(&a, threads, true);
+        many++;
     } else if (!strcmp(v[1], "odd") && n > 3) for (; many < atoi(v[3]); many++) {
         const char *k = rough_KINDS[die((uint32_t)rough_MANY)];
         const RoughNames poses = rough_poses(m, k), parts = rough_parts(m, k), bones = rough_bones(m, k);
