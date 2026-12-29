@@ -393,7 +393,7 @@ typedef struct { size_t j; float side; WingPart part; Quat folded; } Wing;
 LIST(Wing, Wings);
 typedef struct { size_t j; float side; } Ear;
 LIST(Ear, Ears);
-typedef struct { Pose rest; size_t blades[2]; float under[2]; Ats spine, neck; size_t head; Ears ears; Ats tail; Wings wings; Ats arms; bool stiff; } Gear;     // under: how long the leg under a blade is
+typedef struct { Pose rest; size_t blades[2]; float under[2]; Ats spine, neck; size_t head; Ears ears; Ats tail; Wings wings; Ats arms; bool stiff; Ats trunk; } Gear;     // under: how long the leg under a blade is
 Gear wings_new(Mem *m, const Figure *f);
 void wings_fold(const Gear *g, const Figure *f, Pose p, float open);
 void wings_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]);
@@ -422,7 +422,19 @@ typedef struct {
     Air air;
 } Leg;
 LIST(Leg, Legs);
-typedef struct { Legs legs; bool person, run; double long_, stand, lift, bob, sway, speed, cycle, step, strike, push; GaitWay way; bool gallop; double heel, off; Quat tilt; double behind; } WalkSteps;
+// ---- four.c: ways of going on four legs, by name
+typedef enum { FOUR_WALK, FOUR_AMBLE, FOUR_PACE, FOUR_TROT, FOUR_CANTER, FOUR_GALLOP, FOUR_HOP, FOUR_LEAP, FOUR_CRAWL, FOUR_KNUCKLE, FOUR_GAITS } FourGait;
+extern const char *const four_WORDS[FOUR_GAITS];
+/// `when` each foot lands: hind left and right, fore left and right. `stand`: the share of a cycle it is down, `least_` at the least. Lift, bob and
+/// sway in lengths of its legs; how far hock and wrist fold, degrees the hips turn, the body rolls and the head nods; how much its back bows and
+/// rocks beside a horse's at a gallop; `once`: it is up once in a cycle, highest at `peak`, off the ground for `air` of it; `splay`: its knees go out.
+typedef struct { FourGait is; double when[4], stand, least_, lift, bob, sway, fold[2], twist, roll, nod, wag, bow, rock, peak, air, stride; bool quick, leaps, once, splay; } FourWay;
+bool four_word(Text said);
+bool four_of(const Figure *f, const RWalk *w, double high, double stretched, FourWay *out, double *long_);       // false: it goes as its speed has it, as ever
+typedef struct { Legs legs; bool person, run; double long_, stand, lift, bob, sway, speed, cycle, step, strike, push; GaitWay way; bool gallop; double heel, off; Quat tilt; double behind; bool named; FourWay four; } WalkSteps;
+bool four_evened(const Clip *c, size_t j, const Flags *down, float from, int rounds);
+void four_eased(Mem *m, const Figure *f, const Clip *c, const size_t bones[4], const Flags *down, int rounds);
+void four_follow(const FourWay *w, const Gear *g, Pose p, double beat, double dives);
 Air air_new(Mem *m, const WalkSteps *s, const Leg *l, double lift, const Cycle *seen);
 bool stride_seen(Mem *m, const RWalk *w, bool run, double long_, Cycle *out);
 typedef struct {

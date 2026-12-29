@@ -222,7 +222,7 @@ static const char *letter(const char *e) {
         // What a body is made by comes first on a figure.
         {"f.bones", "f = Figure(\"SK_F\").human()\n"}, {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.bird", NULL}, {"f.robot", NULL}, {"f.serpent", NULL}, {"f.fish", NULL}, {"f.insect", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
     for (size_t i = 0; i < COUNT(FIRST); i++) if (!strncmp(e, FIRST[i].of, strlen(FIRST[i].of))) return FIRST[i].is ? FIRST[i].is : "f = Figure(\"SK_F\")\n";
-    return "f = Figure(\"SK_F\").human()\n";
+    return !strncmp(e, "f.saddle", 8) ? "f = Figure(\"SK_F\").beast(\"horse\")\n" : "f = Figure(\"SK_F\").human()\n";
 }
 static bool told_of(const char *text, Text *why, Mem *m, CallWrong *wrong) {
     StarRules rules = star_rules(); CallStore said;

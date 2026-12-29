@@ -42,6 +42,22 @@ void trunk_coat(const BeastPlan *p, const BeastHead *h, BodyMake *b);
 /// What the skin of a plan would be, without making it: for who asks where on it a place is (c/rough).
 bool beast_flesh_as(Mem *m, const BeastPlan *p, const RBeastRecipe *r, unsigned threads, FleshField *out, const char **why);
 
+// ---- extra.c: what only the kinds of flock.c, wild.c and low.c have
+float extra_wool(V3 at);                                             // how far out a fleece stands at a place beside its thickest, in clumps
+/// A trunk's middle line, how thick it is at each of its places, and on it: how far along a place is, and how far off its middle, in its thicknesses.
+typedef struct { V3s at; Floats r, far; } Snout;
+Snout extra_snout(Mem *m, const BeastHead *h);
+void extra_snout_bones(Mem *m, const BeastHead *h, SkelBones *out);
+void extra_snout_flesh(const BeastHead *h, BodyMake *b);
+void extra_lumps(const BeastPlan *p, BodyMake *b);
+void extra_feet(const BeastPlan *p, BodyMake *b, V3 hock, Claws *claws);         // PAD, FIST and WEB
+Rind extra_nail(Mem *m, const Claw *c, float wide, float high, float thick, size_t sides);
+Rind extra_coil(Mem *m, const BeastHead *h, const BeastHorn *x, V3 at, float long_, float r, size_t rows, size_t sides);
+Rind extra_shell(Mem *m, const BeastPlan *p, float fine);
+/// How long the hair under its chin hangs, in heights.
+static inline float plan_beard(const BeastPlan *p) { return p->skull.beard * p->long_ * leastf(p->fur, 1.6f); }
+static inline bool foot_new(const BeastPlan *p) { return p->foot.is >= FOOT_PAD; }
+
 // ---- bits.c: what is hard and has no skin
 Rind bits_tube(Mem *m, const V3 *line, const Row2 *r, size_t n, V3 over, size_t sides);
 Rind bits_spike(Mem *m, V3 at, V3 way, V3 bend, float long_, Row2 r, size_t rows, size_t sides);
@@ -73,7 +89,7 @@ void wing_claw(const BeastWing *w, V3 *at, V3 *way, V3 *bend);
 // ---- holds.c: src/rig/beast/hang.rs
 /// Bones one after another, and how far along them all each starts; over how many metres each joint lets go.
 typedef struct { Ids ids; V3s at; Floats far, wide; } BoneChain;
-typedef struct { BoneChain back, tail, fore[2], hind[2], wing[2]; bool has_wing; uint16_t scapula[2], ear[2], jaw, head; } BeastBones;
+typedef struct { BoneChain back, tail, fore[2], hind[2], wing[2]; bool has_wing; uint16_t scapula[2], ear[2], jaw, head; Snout snout; Ids trunk; } BeastBones;
 BeastBones holds_bones(Mem *m, const BeastPlan *p, Words names);
 /// Weights by bone, each a place in the body's names.
 SharesList holds_hang(Mem *m, const FleshField *f, const BeastPlan *p, const BeastHead *h, const BeastBones *b, V3s points, unsigned threads);

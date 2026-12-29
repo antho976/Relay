@@ -67,6 +67,7 @@ Gear wings_new(Mem *m, const Figure *f) {
     g.spine = line(m, names, "spine");
     g.neck = line(m, names, "neck");
     g.tail = line(m, names, "tail");
+    g.trunk = line(m, names, "trunk");
     g.head = bone(m, names, "head");
     if (g.head != NO_BONE) for (size_t k = 0; k < names.n; k++) if (starts_with(names.p[k], "ear")) PUSH(m, g.ears, (Ear){k, signf(AT(g.rest, k).t.c[0] - AT(g.rest, g.head).t.c[0])});
     for (int k = 0; k < 2; k++) { size_t j = bone(m, names, k ? "upperarm_r" : "upperarm_l"); if (j != NO_BONE) PUSH(m, g.arms, j); }

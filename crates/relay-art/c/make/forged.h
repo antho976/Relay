@@ -12,6 +12,8 @@ LIST(MakeRobot, MakeRobots);
 const char *make_forged(void *writer, Mem *m, const RForged *f, MakeRobots *kept, Mem *long_, pthread_mutex_t *lock, unsigned threads, Mesh *out);
 /// A hat on a head, by the points of its skin and where its bone is; `with`: what is hung at a side of it, if anything is. `out` NULL: only whether there is a head.
 const char *make_hatted(Mem *m, const RHat *h, V3s pts, V3 neck, const Mesh *with, unsigned threads, Mesh *out);
+/// A saddle or a pack on the back it is for.
+const char *make_saddled(Mem *m, const RSaddle *s, unsigned threads, Mesh *out);
 /// A wire or a strap on what it is tied to; what holds two things together.
 const char *make_tied(void *writer, Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out);
 const char *make_fastened(void *writer, Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out);

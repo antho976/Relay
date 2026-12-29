@@ -43,7 +43,9 @@ static inline Figure floor_beast(Mem *m, const char *kind) {
     if (!beast_of(kind, &r)) exit(1);
     r.tris = 3000;
     if (!beast_make(m, &r, (HumanMores){0}, 2, &made, &why) || !beast_bones(m, &r, &b, &why)) { printf("%s: %s\n", kind, why); exit(1); }
-    return floor_body(m, &b, &made);
+    Figure f = floor_body(m, &b, &made);
+    f.gait = beast_kind(r.kind)->gait;
+    return f;
 }
 static inline Figure floor_person(Mem *m, const char *kind) {
     HumanRecipe h;

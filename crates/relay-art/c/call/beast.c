@@ -19,13 +19,13 @@ void call_beast(Bound *b, RBeastRecipe *out) {
     char *word = star_room(s, kind.n + 1);
     copy(word, kind.p, kind.n);
     if (memchr(word, 0, kind.n) || !beast_of(word, &r)) {
-        const char *all[BEAST_KINDS];
-        for (size_t i = 0; i < BEAST_KINDS; i++) all[i] = beast_KINDS[i].name;
-        const char *near = star_nearest(s, kind, all, BEAST_KINDS);
+        const char *all[BEAST_ALL];
+        for (size_t i = 0; i < BEAST_ALL; i++) all[i] = beast_EVERY[i]->name;
+        const char *near = star_nearest(s, kind, all, BEAST_ALL);
         RBirdRecipe bird;
         if (bird_of(word, &bird)) star_fail(s, "a %q is a bird and not a beast(): f.bird(%q)", kind, kind);
         else if (near) star_fail(s, "beast() has no kind %q; did you mean %q?", kind, recipe_words(near));
-        else star_fail(s, "beast() has no kind %q; there are %t", kind, call_listed(s, all, BEAST_KINDS));
+        else star_fail(s, "beast() has no kind %q; there are %t", kind, call_listed(s, all, BEAST_ALL));
         return;
     }
     r.kind = kind;

@@ -39,6 +39,8 @@ static float corners(const Pelt *h, V3 e) {
 typedef enum { ROUND, BAR, SLIT } PupilIs;
 typedef struct { const char *kind; PupilIs is; float w, h; } Pupil;
 static const Pupil PUPILS[] = {{"horse", BAR, 0.42f, 0.20f}, {"deer", BAR, 0.42f, 0.20f}, {"bear", ROUND, 0.36f, 0.f}, {"boar", ROUND, 0.36f, 0.f}, {"rat", ROUND, 0.36f, 0.f},
+    {"cow", BAR, 0.42f, 0.20f}, {"ox", BAR, 0.42f, 0.20f}, {"sheep", BAR, 0.44f, 0.15f}, {"ram", BAR, 0.44f, 0.15f}, {"goat", BAR, 0.46f, 0.13f}, {"pig", ROUND, 0.32f, 0.f}, {"camel", BAR, 0.38f, 0.22f}, {"bactrian", BAR, 0.38f, 0.22f},
+    {"rabbit", ROUND, 0.44f, 0.f}, {"fox", SLIT, 0.14f, 0.40f}, {"elephant", ROUND, 0.30f, 0.f}, {"crocodile", SLIT, 0.10f, 0.72f}, {"turtle", ROUND, 0.42f, 0.f}, {"frog", BAR, 0.46f, 0.22f}, {"ape", ROUND, 0.24f, 0.f},
     {"dragon", SLIT, 0.13f, 0.80f}, {"raptor", SLIT, 0.13f, 0.80f}, {"wyvern", SLIT, 0.13f, 0.80f}, {"cat", ROUND, 0.20f, 0.f}, {"lion", ROUND, 0.20f, 0.f}, {"dog", ROUND, 0.27f, 0.f}, {"wolf", ROUND, 0.19f, 0.f}, {NULL, ROUND, 0.25f, 0.f}};
 static float outside(const Pupil *u, float x, float y, float far) {
     if (u->is == ROUND) return far - u->w;

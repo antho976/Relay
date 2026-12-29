@@ -5,20 +5,24 @@
 const BodySlider beast_BODY[BEAST_BODY] = {{"bulk", 0., 1.}, {"muscle", 0., 1.}, {"age", 0., 1.}, {"legs", 0.6, 1.5}, {"neck", 0.6, 1.6}, {"head", 0.6, 1.6}, {"muzzle", 0.6, 1.5}, {"ears", 0.4, 2.},
     {"tail", 0.3, 2.}, {"claws", 0., 2.5}, {"fur", 0., 2.}, {"horns", 0., 2.5}, {"wings", 0., 2.}};
 
+#define KIND(i) &beast_KINDS[i]
+const BeastKind *const beast_EVERY[BEAST_ALL] = {KIND(0), KIND(1), KIND(2), KIND(3), KIND(4), KIND(5), KIND(6), KIND(7), KIND(8), KIND(9), KIND(10), KIND(11),
+    &beast_COW, &beast_OX, &beast_SHEEP, &beast_RAM, &beast_GOAT, &beast_PIG,
+    &beast_RABBIT, &beast_FOX, &beast_ELEPHANT, &beast_CAMEL, &beast_BACTRIAN, &beast_CROCODILE, &beast_TURTLE, &beast_FROG, &beast_APE};
 const BeastKind *beast_kind(Text name) {
-    for (size_t i = 0; i < BEAST_KINDS; i++) {
-        size_t n = strlen(beast_KINDS[i].name);
-        if (n == name.n && !memcmp(name.p, beast_KINDS[i].name, n)) return &beast_KINDS[i];
+    for (size_t i = 0; i < BEAST_ALL; i++) {
+        size_t n = strlen(beast_EVERY[i]->name);
+        if (n == name.n && !memcmp(name.p, beast_EVERY[i]->name, n)) return beast_EVERY[i];
     }
     return NULL;
 }
 bool beast_has_mane(const RBeastRecipe *r) {
     const BeastKind *k = beast_kind(r->kind);
-    return k && r->fur > 0. && (k->mane > 0.f || k->brush > 0.f);
+    return k && r->fur > 0. && (k->mane > 0.f || k->brush > 0.f || k->skull.beard > 0.f);
 }
 bool beast_furred(const RBeastRecipe *r) {
     const BeastKind *k = beast_kind(r->kind);
-    return r->fur > 0. && !r->solid && k && k->skull.ear_size[0] > 0.f;
+    return r->fur > 0. && !r->solid && k && beast_haired(k);
 }
 bool beast_winged(const RBeastRecipe *r) {
     const BeastKind *k = beast_kind(r->kind);
@@ -144,6 +148,12 @@ BeastPlan beast_plan_as(Mem *m, const BeastKind *k, const RBeastRecipe *r) {
         V2 q = two(&l, c[0], c[1]);
         PUSH(m, p.coat, (PlanCoat){aside(q.c[0], q.c[1], c[2] * size), c[3] * size, c[4] * size * fur});
     }
+    for (size_t i = 0; i < k->lumps.n; i++) {
+        BeastLump x = AT(k->lumps, i);
+        float full = size * (1.f + x.lean * fat);
+        x.at = three(&l, x.at), x.r = mul(x.r, full), x.melt *= size, x.raise *= full;
+        PUSH(m, p.lumps, x);
+    }
     p.has_wing = k->has_wing && r->wings > 0.;
     if (p.has_wing) {
         const BeastWing *w = &k->wing;
@@ -196,6 +206,7 @@ SkelBones beast_plan_bones(Mem *m, const BeastPlan *p) {
     BeastHead head = beast_head(p);
     PUSH(m, out, (SkelBone){"jaw", "head", beast_hinge(&head)});
     if (p->skull.ear_size[0] > 0.f) pair(m, &out, "ear_*", "head", beast_ear_root(&head));
+    extra_snout_bones(m, &head, &out);
     // On two legs it has arms, by the names a person's go by, or wings alone.
     const char *const *before = p->kind->stands == STANDS_ARMS ? ARMS : FORE;
     if (plan_arms(p)) for (int i = 0; i < 5; i++) pair(m, &out, before[i], i ? before[i - 1] : spine, joint(p->fore[i]));
@@ -240,6 +251,8 @@ static float longest(const BeastPlan *p) {
 float beast_coat_at(const BeastPlan *p, V3 at, V3 q) {
     // Before the ears the face is short haired, whatever the neck beside it has.
     float face = p->skull.ear_size[0] > 0.f ? standing(mostf(q.c[1] - 0.02f, 0.f), 0.42f) : 1.f;
+    // The fleece goes on over the breast, however far the head hangs down before it.
+    if (p->kind->cover == HIDE_WOOL) face = mostf(face, ease((-0.42f - q.c[2]) / 0.16f));
     // As the Rust's sum of none, which is -0.
     float sum = -0.f, over = -0.f;
     for (size_t i = 0; i < p->coat.n; i++) { const PlanCoat *c = &p->coat.p[i]; sum += cube(c->thick * standing(from(at, c->at), c->r)); }
@@ -279,6 +292,7 @@ float beast_ruff(const BeastPlan *p, V3 q) {
 }
 float beast_stuffed(const BeastPlan *p, V3 at, V3 q) {
     float all = beast_coat_at(p, at, q), x = withinf((all - 0.008f) / 0.022f, 0.f, 1.f);
+    if (p->kind->cover == HIDE_WOOL) return all * extra_wool(at);
     return p->strands ? all * (1.f - 0.62f * x * x * (3.f - 2.f * x)) : all;
 }
 V3 plan_along(const V3 *joints, size_t n, float t) {

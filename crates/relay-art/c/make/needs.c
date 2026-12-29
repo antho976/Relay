@@ -83,6 +83,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             f.fish.tris = (uint32_t)((double)f.fish.tris * SPOT(LEVEL, op->other.level < 3 ? op->other.level : 3));
             return fish_asked(mem, &f, &n->crafts->fish, &n->crafts->mem, &n->crafts->lock, by->threads, out);
         }
+        case R_OP_SADDLE: return make_saddled(mem, o->saddle, by->threads, out);
         case R_OP_HAT: return make_hat(n, mem, o->hat, by->threads, out);
         default: return not_yet(mem, "a step of a solid");
     }

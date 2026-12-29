@@ -618,6 +618,7 @@ bool fig_glb(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned 
     const Json *heels = path3(&f->doc, "asset", "extras", "heels");
     double turned_, lift;
     if (json_f64(json_get(heels, "degrees"), &turned_) && json_f64(json_get(heels, "lift"), &lift)) { out->pitch = withinf((float)turned_, 0.f, 90.f); out->high = (float)lift; }
+    out->gait = text(f, path3(&f->doc, "asset", "extras", "gait"), NULL);
     // Which of its materials are strips of hair, said where they were made.
     Words called = {0};
     for (size_t k = 0; k < out->look.materials.n; k++) PUSH(m, called, text(f, json_get(&out->look.materials.p[k], "name"), NULL));

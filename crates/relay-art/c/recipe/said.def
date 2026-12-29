@@ -3054,7 +3054,9 @@ STRUCT(RWalk, "Walk",
     // It goes over what the scene holds: these things of it, or all when none is named.
     F(RTextsOpt, over, ANY)
     // Kilograms of what it carries: before it, on its shoulder or on its back, as its stance has them.
-    F(RRealOpt, load, ANY))
+    F(RRealOpt, load, ANY)
+    // On four legs, how it goes: a word of motion/four.c. None is told: as its kind does at that speed.
+    F(RTextOpt, gait, ANY))
 SPREAD(RPaintRamp, F(RField, a, 0) F(D3s, b, 0))
 
 // src/tex/scan.rs
@@ -4015,6 +4017,7 @@ STRUCT(RFasten, "Fasten",
     // Only here, each put on the nearest of the first part.
     F(D3s, at, 0))
 BOX(RHatBox, RHat)
+BOX(RSaddleBox, RSaddle)
 
 // src/vehicle.rs
 // How it is painted: nothing its shape hangs on.
@@ -4201,6 +4204,7 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_TIED, "Tied", RTie, tied)
     V(OP_FASTEN, "Fasten", RFasten, fasten)
     V(OP_HAT, "Hat", RHatBox, hat)
+    V(OP_SADDLE, "Saddle", RSaddleBox, saddle)
     V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle)
     V(OP_ADOPT, "Adopt", RAdopt, adopt)
     V(OP_CLAY, "Clay", RClay, clay)
@@ -4768,6 +4772,18 @@ STRUCT(RHat, "Hat",
     // What stands on its front or hangs at its sides, and which: 0, 1 its left, 2 its right.
     F(RShapeU8Opt, with, 0)
     F(double, fine, 0)
+    // Which of its stuffs this is.
+    F(uint8_t, part, 0))
+
+// What an animal carries, made to its back (c/forge/tack.c). No Rust has it.
+STRUCT(RSaddle, "Saddle",
+    F(Text, kind, 0)
+    // Who carries it.
+    F(RBeastRecipe, on, 0)
+    // Beside one for a grown rider; none: a pack as large as who bears it can bear.
+    F(RRealOpt, size, 0)
+    F(bool, stirrups, 0)
+    F(bool, bags, 0)
     // Which of its stuffs this is.
     F(uint8_t, part, 0))
 

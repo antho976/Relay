@@ -94,12 +94,15 @@ V2s join_wire(Mem *m, float r, size_t n);
 void join_ring(Loft *k, V3 at, V3 up, float r, float thick);
 void join_rivet(Loft *k, V3 at, V3 up, float r, bool washer);
 void join_stitches(Loft *t, V3s line, V3s up, float every, float r);
+/// The same for what is long and seen from a few steps off: each a short ridge of three sides, and no more of them on a line than `most`.
+void join_dashes(Loft *t, V3s line, V3s up, float every, float r, size_t most);
 void join_buckle(Loft *k, V3 at, V3 along, V3 up, float wide);
 typedef struct {
     V3s line, up;                                                           // along the outer side of what it lies on, and the way out there
     float wide, thick;
     bool has_buckle, rivets, sewn;
     float buckle;                                                           // where along it a buckle is, 0 to 1
+    float every;                                                            // how far apart its cuts are, if it is long: its seams are dashes then. 0: as fine as it is narrow
     Outs on[2];                                                             // where the same piece goes on past its two ends: the middle of its thickness
 } Strap;
 void join_strap(const Strap *s, Loft *hide, Loft *metal, Loft *thread);

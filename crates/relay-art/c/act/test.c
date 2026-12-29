@@ -16,11 +16,13 @@ static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe
 }
 /// What a beast does on its feet it does on them: nothing of it in the floor, no paw drawn along that stands.
 static void beasts(Mem *m) {
-    static const struct { const char *kind; RPlayWhat what; const char *how; float slid; } ALL[7] = {{"wolf", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"wolf", PLAY_WHAT_HIT, "left", 0.01f}, {"wolf", PLAY_WHAT_FALL, "", 0.15f},
-        {"horse", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"horse", PLAY_WHAT_FALL, "", 0.30f}, {"cat", PLAY_WHAT_GESTURE, "sit", 0.02f}, {"cat", PLAY_WHAT_GESTURE, "lie", 0.02f}};
+    static const struct { const char *kind; RPlayWhat what; const char *how; float slid; } ALL[15] = {{"wolf", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"wolf", PLAY_WHAT_HIT, "left", 0.01f}, {"wolf", PLAY_WHAT_FALL, "", 0.15f},
+        {"horse", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"horse", PLAY_WHAT_FALL, "", 0.30f}, {"cat", PLAY_WHAT_GESTURE, "sit", 0.02f}, {"cat", PLAY_WHAT_GESTURE, "lie", 0.02f},
+        {"cow", PLAY_WHAT_STRIKE, "butt", 0.02f}, {"cow", PLAY_WHAT_GESTURE, "graze", 0.02f}, {"cow", PLAY_WHAT_GESTURE, "lie", 0.05f}, {"camel", PLAY_WHAT_GESTURE, "lie", 0.05f}, {"elephant", PLAY_WHAT_FALL, "", 0.30f}, {"crocodile", PLAY_WHAT_FALL, "", 0.30f},
+        {"ape", PLAY_WHAT_GESTURE, "drum", 0.02f}, {"rabbit", PLAY_WHAT_FALL, "", 0.30f}};
     Figure f = {0};
     Clips done = {0};
-    for (int k = 0; k < 7; k++) {
+    for (int k = 0; k < 15; k++) {
         if (!k || strcmp(ALL[k].kind, ALL[k - 1].kind)) {
             f = floor_beast(m, ALL[k].kind);
             done.n = 0;

@@ -11,7 +11,7 @@ int groom_coat_of(Mem *m, const RGroomRecipe *r, const GroomHide *hide, const Fi
         return -1;
     }
     if (hide->ear_size <= 0.f) { *why = rig_words(m, "a %s has scales, no fur", hide->kind); return -1; }
-    if (long_ && hide->mane <= 0.f && !hide->brush) { *why = rig_words(m, "a %s has no mane, nor a tail of long hair: its fur is groom(\"fur\")", hide->kind); return -1; }
+    if (long_ && hide->mane <= 0.f && !hide->brush && !hide->beard) { *why = rig_words(m, "a %s has no mane, nor a tail of long hair: its fur is groom(\"fur\")", hide->kind); return -1; }
     float own = (long_ ? mostf(hide->mane, 0.2f) : mostf(0.01f, hide->coat) * 1.9f) * hide->size;
     GroomCoat c = {.hide = hide, .long_ = long_, .times = r->metres.c[0].is ? withinf((float)r->metres.c[0].v / own, 0.05f, 8.f) : 1.f};
     Pose g = rig_stands(m, f);
@@ -27,7 +27,7 @@ RStyle groom_coat_style(const GroomCoat *c, RStyle s) {
     s.fly = 0.05f;
     if (c->long_) {
         s.long_ = 24.f; s.points = 22; s.clump = (V2){{0.40f, 0.62f}}; s.from = 0.12f; s.loose = 0.55f; s.wave = (V2){{0.25f, 11.f}}; s.untidy = 0.8f; s.frizz = 0.10f;
-        s.stray = 0.9f; s.layers = 0.45f; s.strands = s.strands ? s.strands : 60000; s.wide = mostf(s.wide, 56.f); s.locks = (RU32Two){{340, 8}};
+        s.stray = 0.9f; s.layers = 0.45f; s.strands = s.strands ? s.strands : !c->hide->tufted ? 60000 : c->hide->brush ? 9000 : 4000; s.wide = mostf(s.wide, 56.f); s.locks = (RU32Two){{340, 8}};
         return s;
     }
     // As many on a bear as on a wolf, so thicker: they are to cover it.

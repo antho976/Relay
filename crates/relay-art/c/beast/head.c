@@ -73,7 +73,13 @@ float beast_in_eye(const BeastHead *h, V3 p) {
     float ra = (w * w + over * over) / (2.f * over), ca = over - ra, rb = (w * w + under * under) / (2.f * under), cb = under - rb;
     return leastf(ra - sqrtf(q.c[0] * q.c[0] + sq(q.c[1] - ca)), rb - sqrtf(q.c[0] * q.c[0] + sq(-q.c[1] - cb)));
 }
-float beast_lips_at(const BeastHead *h, float t) { return line(&(Told){h->of.lips.p->c, h->of.lips.n, 2, 1}, t); }
+float beast_lips_at(const BeastHead *h, float t) {
+    float at = line(&(Told){h->of.lips.p->c, h->of.lips.n, 2, 1}, t);
+    if (!h->of.snout.n || t <= beast_front(h)) return at;
+    // What goes on before the lips of one with a trunk is all of its nose: the line falls to the trunk's under side and follows it.
+    const float *of = h->of.snout.p->c;
+    return mostf(at - 5.f * (t - beast_front(h)), line(&(Told){of, h->of.snout.n, 3, 1}, t) - 1.7f * line(&(Told){of, h->of.snout.n, 3, 2}, t));
+}
 Axes3 beast_ear_axes(const BeastHead *h) {
     float out = to_radians(h->of.ear_way.c[0]), back = to_radians(h->of.ear_way.c[1]), open = to_radians(h->of.ear_way.c[2]);
     // An ear stands up from the head as it is held, whichever way the nose points.
@@ -183,6 +189,7 @@ void head_skull(const BeastHead *h, BodyMake *b) {
         PUSH(b->m, nodes, n);
     }
     body_put(b, path(b->m, nodes, h->up, 0.05f * l, 0.028f * l), flesh_join(0.16f * l), false);
+    if (k->snout.n) extra_snout_flesh(h, b);
     for (size_t i = 0; i < k->lumps.n; i++) {
         const float *q = AT(k->lumps, i).c;
         float how = q[6] * l * (q[6] > 0.f ? 0.7f + 0.3f * h->muscle : 1.f);
@@ -228,6 +235,7 @@ static const Pressing *pressing(Mem *m, const BeastHead *h, float back) {
 static void nose(const BeastHead *h, BodyMake *b) {
     const BeastSkull *k = &h->of;
     Mem *m = b->m;
+    if (k->snout.n) return;
     float l = h->long_, nt = k->nose[0], nu = k->nose[1], nw = k->nose[2], nh = k->nose[3];
     PathNodes nodes = {0};
     if (nh > 0.9f * nw && k->fang > 0.f) {
@@ -286,7 +294,7 @@ void head_pieces(const BeastHead *h, TableHorn horns, float much, BodyMake *b) {
     Axes3 axes = beast_eye_axes(h);
     bool eared = k->ear_size[0] > 0.f;
     // One that hunts looks from under its brow.
-    float fierce = k->fang > 0.09f ? 0.55f : leastf(k->fang / 0.075f, 1.f);
+    float fierce = k->fang > 0.09f ? 0.55f : withinf(k->fang / 0.075f, 0.f, 1.f);
     body_put(b, egg(add(eye, mul(axes.c[2], r * 0.6f)), v3(r * 2.3f, r * 1.7f, r * 1.6f), axes), raised(-(0.18f + 0.12f * fierce) * r), true);
     body_put(b, egg(eye, all3(r * 1.14f), axes), flesh_join(0.8f * r), true);
     body_put(b, egg(add(eye, add(mul(axes.c[1], r * 1.15f), mul(axes.c[2], r * 0.5f))), v3(r * 2.7f, r * 1.15f, r * 1.6f), axes), raised((eared ? 0.10f + 0.16f * fierce : 0.08f + 0.09f * fierce) * r), true);
@@ -314,14 +322,17 @@ void head_pieces(const BeastHead *h, TableHorn horns, float much, BodyMake *b) {
         const BeastHorn *x = &AT(horns, i);
         V3 at = beast_head_p(h, x->root.c[2], x->root.c[0], x->root.c[1]), way = unit(beast_head_way(h, x->way.c[0], x->way.c[1], x->way.c[2]));
         float thick = x->thick * l * sqrtf(much);
-        body_put(b, bar(sub(at, mul(way, 0.8f * thick)), add(at, mul(way, 0.75f * thick)), 1.42f * thick, 1.08f * thick), flesh_join(0.8f * thick), x->root.c[2] > 1e-4f);
+        // A tusk comes out of a long sheath of skin.
+        body_put(b, bar(sub(at, mul(way, 0.8f * thick)), add(at, mul(way, (k->snout.n ? 4.6f : 0.75f) * thick)), (x->coil != 0.f ? 1.10f : 1.42f) * thick, (x->coil != 0.f ? 0.96f : k->snout.n ? 1.16f : 1.08f) * thick), flesh_join((x->coil != 0.f ? 0.4f : 0.8f) * thick), x->root.c[2] > 1e-4f);
     }
     if (!eared) return;
     // ---- ears: a leaf, hollow toward where it opens
     b->part = part_of(PART_EAR);
     Axes3 ways = beast_ear_axes(h);
     Ear e = {beast_ear_root(h), ways.c[0], ways.c[2], beast_ear_long(h), ear_wide(h)};
-    body_put(b, path(m, leaf(m, k, &e, -0.10f, 0.985f, 1.f, 0.30f, 0.55f, 3.f), e.face, 0.02f * l, 0.012f * l), flesh_join(0.03f * l), true);
+    float thin = k->ear_thin > 0.f ? k->ear_thin : 1.f;
+    body_put(b, path(m, leaf(m, k, &e, -0.10f, 0.985f, 1.f, 0.30f * thin, 0.55f * thin, 3.f), e.face, 0.02f * l, 0.012f * l), flesh_join(0.03f * l), true);
+    if (k->ear_thin > 0.f) return;
     // A slender tip is whole.
     float top = 0.93f - 0.55f * mostf(0.35f - AT(k->ear_shape, k->ear_shape.n - 1).c[1], 0.f);
     // It begins as softly as the ear is long: further down it would cut a short one off at its root. Its two edges run together toward the root,

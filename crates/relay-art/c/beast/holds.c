@@ -78,12 +78,13 @@ BeastBones holds_bones(Mem *m, const BeastPlan *p, Words names) {
     SkelBones all = beast_plan_bones(m, p);
     Finding f = {m, &all, names};
     BeastHead h = beast_head(p);
-    BeastBones b = {.jaw = id_of(&f, "jaw"), .head = id_of(&f, "head"), .has_wing = p->has_wing};
+    BeastBones b = {.jaw = id_of(&f, "jaw"), .head = id_of(&f, "head"), .has_wing = p->has_wing, .snout = extra_snout(m, &h)};
+    for (size_t i = 1; i + 1 < b.snout.at.n; i++) PUSH(m, b.trunk, id_of(&f, rig_words(m, "trunk_%02zu", i)));
     Words back = {0}, tails = {0};
     for (size_t i = 0; i < p->back.n; i++) PUSH(m, back, AT(p->back, i).name);
     for (size_t i = 0; i < all.n; i++) if (!strncmp(AT(all, i).name, "tail", 4)) PUSH(m, tails, AT(all, i).name);
     b.back = chain_of(&f, back, beast_head_p(&h, 0.f, 1.f, 0.f));
-    for (size_t i = 0; i < back.n; i++) PUSH(m, b.back.wide, i + 1 == back.n ? 0.045f : bone_long(&b.back, i) * 0.55f);
+    for (size_t i = 0; i < back.n; i++) PUSH(m, b.back.wide, i + 1 == back.n ? (p->kind->cover == HIDE_WOOL ? 0.090f : 0.045f) : bone_long(&b.back, i) * 0.55f);
     V3 end = v3(0.f, 0.f, 0.f);
     if (p->brush.n) end = AT(p->brush, p->brush.n - 1);
     else if (p->tail.n) end = aside(AT(p->tail, p->tail.n - 1).c[0], AT(p->tail, p->tail.n - 1).c[1], 0.f);
@@ -170,7 +171,8 @@ static Shares held(const Holding *o, V3 at) {
     // ---- an ear, from its root on
     float ear = flesh_from_part(f, q, BIT(EAR));
     if (ear < 0.02f) {
-        float w = ease((body - ear) / 0.018f + 0.35f) * ease((beast_up_ear(o->h, q) + 0.06f) / 0.16f);
+        // One as wide as an elephant's hangs on all along its front edge, and gives there over a hand's breadth.
+        float w = ease((body - ear) / (o->h->of.ear_thin > 0.f ? 0.070f : 0.018f) + (o->h->of.ear_thin > 0.f ? 0.f : 0.35f)) * ease((beast_up_ear(o->h, q) + 0.06f) / 0.16f);
         give(m, &out, b->ear[side], left * w);
         left *= 1.f - w;
     }
@@ -180,6 +182,26 @@ static Shares held(const Holding *o, V3 at) {
         float s = chain_along(&b->wing[0], q, 0.02f), on = ease((leastf(body, flesh_from_part(f, q, BIT(ARM))) - arm) / 0.05f + 0.35f) * ease(s / 0.12f + 0.35f);
         give_chain(m, &out, &b->wing[side], s, left * on);
         left *= 1.f - on;
+    }
+    // ---- a trunk, down from the face
+    if (b->trunk.n) {
+        const Snout *s = &b->snout;
+        float near = FLT_MAX, far = 0.f, r = 1.f;
+        for (size_t i = 0; i + 1 < s->at.n; i++) {
+            V3 a = AT(s->at, i), d = sub(AT(s->at, i + 1), a), e = sub(at, a);
+            float t = withinf(dot(e, d) / mostf(dot(d, d), 1e-9f), 0.f, 1.f), off = len(sub(e, mul(d, t)));
+            if (off < near) near = off, far = AT(s->far, i) + (AT(s->far, i + 1) - AT(s->far, i)) * t, r = AT(s->r, i) + (AT(s->r, i + 1) - AT(s->r, i)) * t;
+        }
+        // Each joint lets go over its own thickness, from half way through the piece before it.
+        // The lip under its root is the jaw's, and nothing of the trunk itself is.
+        float jaw = beast_of_jaw(o->h, at) * ease((near / r - 1.05f) / 0.35f) * ease(2.f - 2.f * far / mostf(AT(s->far, 2), 1e-6f)), whole = ease(3.f - 1.6f * near / r) * (1.f - jaw), was = 1.f, by = 0.f;
+        for (size_t i = 0; i < b->trunk.n; i++) {
+            float on = ease(0.5f + (far - AT(s->far, i + 1)) / (2.6f * AT(s->r, i + 1)));
+            if (i) give(m, &out, AT(b->trunk, i - 1), left * whole * (was - on)), by += whole * (was - on);
+            was = on;
+        }
+        give(m, &out, AT(b->trunk, b->trunk.n - 1), left * whole * was), by += whole * was;
+        left *= 1.f - by;
     }
     // ---- the legs: their own shapes', and as they rise into the trunk, shared with it
     arm = flesh_from_part(f, q, BIT(ARM));
@@ -191,6 +213,8 @@ static Shares held(const Holding *o, V3 at) {
         left *= 1.f - on;
     } else if (leg < 0.12f) {
         float s = chain_along(&b->hind[0], q, 0.02f), on = ease((body - leg) / 0.09f + 0.45f) * ease((hip.c[1] + 0.080f - q.c[2] - 0.25f * mostf(q.c[1] + hip.c[0], 0.f)) / 0.23f);
+        // A thigh that stands out to the side is as high as the hip all along: what is out from that is its own.
+        if (p->hind[1].c[2] > hip.c[2] + 0.16f) on = ease((body - leg) / 0.05f + 0.45f) * ease((q.c[0] - hip.c[2]) / 0.20f + 0.35f);
         give_chain(m, &out, &b->hind[side], s, left * on);
         left *= 1.f - on;
     }

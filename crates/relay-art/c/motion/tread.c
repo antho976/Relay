@@ -37,6 +37,18 @@ bool tread_gait(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Beats *ou
     // The feet of a limp: the hurt one lands early after the other and is soon off the ground again.
     if (!w->legs.n && gait_style(w, "limp") && legs.n == 2) legs.p[1].when = 0.44;
     size_t a = rig_joint(f, "forefoot_l"), b = rig_joint(f, "forefoot_r");
+    bool four = !w->legs.n && a != NO_BONE && b != NO_BONE;
+    if (w->gait.is && !four) { *why = w->legs.n ? "walk() takes a `gait` or `legs`, which say when each foot comes down: leave out one" : "walk(gait=) is for a body on four legs, with forefoot_l and forefoot_r: on two it walks, and runs when it is fast"; return false; }
+    FourWay how;
+    if (four && four_of(f, w, high, l, &how, &l)) {
+        PUSH(m, legs, ((Beat){a, 0.}));
+        PUSH(m, legs, ((Beat){b, 0.}));
+        for (int i = 0; i < 4; i++) legs.p[i].when = how.when[i];
+        *out = legs;
+        *run = how.quick;
+        *long_ = l;
+        return true;
+    }
     if (!w->legs.n && wings_two(m, f)) l = high;
     else if (!w->legs.n && a != NO_BONE && b != NO_BONE) {
         // On its toes, how long it strides goes by how high its hips are, long feet and all.
@@ -54,6 +66,14 @@ bool tread_gait(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Beats *ou
     *long_ = l;
     return true;
 }
+/// The way with a name that it goes on its four feet, if it has one.
+static bool four_as(Mem *m, const Figure *f, const RWalk *w, FourWay *out) {
+    size_t foot = moved_find(moved_plains(m, f), "foot_l"), leg[3];
+    if (w->legs.n || foot == NO_BONE || rig_joint(f, "forefoot_l") == NO_BONE || rig_joint(f, "forefoot_r") == NO_BONE || !member_of(f, foot, leg)) return false;
+    Pose rest = rig_stands(m, f);
+    double l, long_ = (double)(len(sub(AT(rest, leg[0]).t, AT(rest, leg[1]).t)) + len(sub(AT(rest, leg[1]).t, AT(rest, leg[2]).t)));
+    return four_of(f, w, (double)AT(rest, leg[0]).t.c[2], long_, out, &l);
+}
 /// How far a cycle goes: what animals of any size do at that speed (Alexander's rule).
 bool tread_stride(Mem *m, const Figure *f, const RWalk *w, NearAsk near, double *out, const char **why) {
     Beats legs;
@@ -69,6 +89,8 @@ bool tread_stride(Mem *m, const Figure *f, const RWalk *w, NearAsk near, double 
     // And of one in high heels, by a fifth in heels of ten centimetres.
     shorter = shorter * most(1. - 0.21 * rig_heels(f), 0.6);
     shorter = shorter * ground_shorter(w);
+    FourWay how;
+    if (legs.n == 4 && four_as(m, f, w, &how)) shorter *= how.stride;
     *out = legs.n == 2 ? long_ * plain * shorter : 2.3 * long_ * pow(w->speed * w->speed / (9.81 * long_), 0.3) * shorter;
     return true;
 }
@@ -87,9 +109,18 @@ bool tread_steps(Mem *m, const Figure *f, Pose rest, const RWalk *told, double c
     const RWalk *w = &own;
     s.gallop = !two && gallops(w, long_);
     double stand = or_else(w->stand, run, two ? 0.62 : 0.66, two ? 0.36 : s.gallop ? 0.27 : 0.45);
+    s.named = !two && four_as(m, f, told, &s.four);
+    if (s.named) { s.gallop = s.four.leaps; if (!w->stand.is) stand = s.four.stand; }
     s.lift = or_else(w->lift, run, 0.05 * long_, 0.2 * long_);
     s.bob = or_else(w->bob, run, 0.022 * long_, 0.045 * long_);
     s.sway = or_else(w->sway, run, 0.025 * long_, 0.012 * long_);
+    if (s.named) {
+        // Off the ground it goes up as far as it falls again in that time.
+        double up = s.four.air * cycle;
+        s.lift = w->lift.is ? w->lift.v : s.four.lift * long_;
+        s.bob = w->bob.is ? w->bob.v : s.four.air > 0. ? least(0.65 * 9.81 * up * up / 8., 0.30 * long_) : s.four.bob * long_;
+        s.sway = w->sway.is ? w->sway.v : s.four.sway * long_;
+    }
     Words names = moved_plains(m, f);
     Flags soled = {0};
     SIZED(m, soled, f->joints.n);
@@ -103,12 +134,14 @@ bool tread_steps(Mem *m, const Figure *f, Pose rest, const RWalk *told, double c
         for (size_t k = f->joints.n; k-- > 0;) if (f->joints.p[k].parent == j && AT(rest, k).t.c[2] < a.c[2]) l.toe = k;
         bool fore = starts_with(AT(names, j), "forefoot");
         l.fold = s.person ? 0. : two ? (run ? 44. : 26.) : s.gallop ? (fore ? 84. : 58.) : run ? (fore ? 74. : 44.) : fore ? 50. : 32.;
+        // No quicker than a hock turns.
+        if (s.named) l.fold = least(s.four.fold[fore], 126. * cycle * (1. - s.four.stand));
         // Only where toes have a skin of their own to stand on: else it rolls over the foot's end.
         if (l.toe != NO_BONE && !s.person && soled.p[l.toe]) {
             l.digit = sub(AT(rest, l.toe).t, a);
             l.has_digit = -l.digit.c[2] > fabsf(l.digit.c[1]);
         }
-        l.home = v3(a.c[0] * (float)w->narrow, a.c[1], 0.f);
+        l.home = v3(a.c[0] * (float)(s.named && s.four.splay && w->narrow == 0.75 ? 1. : w->narrow), a.c[1], 0.f);
         l.sole = sole_new(m, f, rest, j, l.toe);
         l.thigh = len(sub(up, mid));
         l.long_ = len(sub(up, mid)) + len(sub(mid, a));
@@ -126,7 +159,7 @@ bool tread_steps(Mem *m, const Figure *f, Pose rest, const RWalk *told, double c
             float blade = b != NO_BONE && starts_with(AT(names, b), "scapula") ? 0.2f * len(sub(AT(rest, b).t, l->hip)) : 0.f;
             far = least(far, (double)(2.f * (flat + blade + (l->has_digit ? -0.42f * l->digit.c[2] : 0.f))));
         }
-        stand = least(stand, most(far / most(stride, 1e-6), run ? 0.15 : 0.52));
+        stand = least(stand, most(far / most(stride, 1e-6), s.named ? s.four.least_ : run ? 0.15 : 0.52));
     }
     s.stand = stand;
     s.step = w->speed * cycle * stand;
@@ -137,6 +170,7 @@ bool tread_steps(Mem *m, const Figure *f, Pose rest, const RWalk *told, double c
         double half = s.step / 2. / (double)mostf(-l->digit.c[2], 1e-3f), top = 340. * cycle * stand;
         l->lean[0] = -least(dto_degrees(asin(least(0.30 * half, 0.42))), top);
         l->lean[1] = least(dto_degrees(asin(least(0.55 * half, 0.70))), top);
+        if (s.named && s.four.splay) for (int k = 0; k < 2; k++) l->lean[k] *= 0.5;
     }
     double p = stride_pace(w->speed, long_), tips[2] = {0., 20.};
     s.way = gait_way(w->way);
@@ -221,7 +255,7 @@ FootAt tread_foot(const WalkSteps *s, const Leg *l, double at) {
     V3 a = on_ground(s, l, push, s->step / 2.), b = on_ground(s, l, strike, -s->step / 2.), q;
     // It leaves and lands going back as fast as the ground does.
     float v = (float)(s->speed * s->cycle * (1. - stand)), x = (float)p, x2 = x * x, x3 = x * x * x;
-    // Four legs at speed are drawn in at once: they do not trail behind by half a stride.
+    // FourWay legs at speed are drawn in at once: they do not trail behind by half a stride.
     if (!s->person) v = leastf(v, 1.5f * (float)s->step);
     for (int k = 0; k < 3; k++) q.c[k] = (2.f * x3 - 3.f * x2 + 1.f) * a.c[k] + (3.f * x2 - 2.f * x3) * b.c[k];
     v = (x3 - 2.f * x2 + x) * v + (x3 - x2) * v;
@@ -261,21 +295,24 @@ static void lay_body(const Lay_ *t, Pose p, double at, double through, float sin
     // Lowest just after a foot lands, highest as it passes under; a runner's lowest is there.
     double rise = two ? -bob * cos(2. * beat - TAUd * (run ? stand : 0.12)) : -bob * cos(2. * beat) * 0.5;
     if (s->gallop) rise = bob * 0.7 * cos(2. * (beat - TAUd * 0.43));
+    if (s->named && s->four.once) rise = bob * cos(beat - TAUd * s->four.peak);
     double side_on = two ? s->sway * sin(beat - TAUd * (stand / 2. - 0.25)) : s->sway * sin(beat) * 0.5;
     V3 d = v3((float)side_on, 0.f, (float)rise - sink), own = AT(f->joints, t->body).rest.t;
     AT(p, t->body).t = add(own, quat_turn(quat_inv(t->up), d));
-    double yaw = -t->twist * cos(beat), roll = two ? t->twist * 0.4 * sin(beat - TAUd * (stand / 2. - 0.25)) : 0., more[3] = {0., 0., 0.}, dip = 0.;
+    double yaw = -t->twist * cos(beat), rolls = s->named ? s->four.roll * sin(beat) : 0., roll = two ? t->twist * 0.4 * sin(beat - TAUd * (stand / 2. - 0.25)) : 0., more[3] = {0., 0., 0.}, dip = 0.;
     if (t->manner) {
         dip = gait_hips(t->w, at, s->long_, more);
         p.p[t->body].t = add(own, quat_turn(quat_inv(t->up), add(quat_turn(degd(more[2], ZWAY), v3(d.c[0], 0.f, 0.f)), v3(0.f, 0.f, d.c[2] - (float)dip))));
     }
-    give(t, p, t->body, quat_mul(degd(yaw + more[2], ZWAY), quat_mul(degd(roll + more[1], YWAY), degd(t->lean * 0.3, XWAY))));
+    give(t, p, t->body, quat_mul(degd(yaw + more[2], ZWAY), quat_mul(degd(roll + rolls + more[1], YWAY), degd(t->lean * 0.3, XWAY))));
     p.p[t->body].t = add(p.p[t->body].t, quat_turn(quat_inv(t->up), v3(0.f, behind, 0.f)));
     // At a gallop the back bows as the legs gather and stretches as they part, and all of it rocks.
     double supple = t->gear && t->gear->stiff ? 0.38 : 1., bow = 0., rock = 0.;
     if (s->gallop) {
         bow = 17. * supple * cos(beat - TAUd * 0.95);
         rock = 5. * sin(beat - TAUd * 0.4);
+        // One that is thrown up by its hind legs has its nose up as it leaves the ground, and down as it comes to it.
+        if (s->named) { bow *= s->four.bow; rock = s->four.rock * (s->four.once ? 5. * sin(beat - TAUd * (stand + 0.26)) : rock); }
         give(t, p, t->body, quat_mul(degd(yaw * 0.3, ZWAY), degd(rock - bow * 0.4, XWAY)));
     }
     double n = (double)(t->spine.n ? t->spine.n : 1);
@@ -307,7 +344,8 @@ static void lay_body(const Lay_ *t, Pose p, double at, double through, float sin
     }
     if (t->manner) gait_lay(t->manner, f, p, t->w, at, through);
     if (!t->gear) return;
-    wings_follow(t->gear, f, p, (float)beat, run, s->gallop, (float)(bow * 0.6 + rock));
+    wings_follow(t->gear, f, p, (float)beat, run, s->gallop && !(s->named && s->four.splay), (float)(bow * 0.6 + rock));
+    if (s->named) four_follow(&s->four, t->gear, p, beat, s->four.splay ? rock : 0.);
     float to[2][2] = {{0.f, 0.f}, {0.f, 0.f}};
     for (size_t i = 0; i < s->legs.n; i++) {
         const Leg *l = &s->legs.p[i];
@@ -334,7 +372,7 @@ static V3 let_out(const Lay_ *t, const Leg *l, V3 hip, V3 to, double *tipped, do
     // Nor does it fold up past what its flesh lets it: a stifle never comes over the back. One that stands bent folds from there, and what it is
     // let out by never puts it in the floor.
     V3 d = sub(to, hip);
-    float far = mostf(len(d), 1e-4f), low = leastf(0.66f * l->long_, 0.82f * across);
+    float far = mostf(len(d), 1e-4f), low = leastf(0.66f * l->long_, 0.82f * across) * (s->named && s->four.is == FOUR_HOP ? 0.70f : 1.f);
     // What trails is drawn in a little before it is straight: a straight knee folds all at once.
     double p = (remd(at - l->phase, 1.) - s->stand) / (1. - s->stand);
     float soft = 0.14f * l->long_ * (float)within(6. * least(p, 1. - p), 0.01, 1.), near = 0.985f * l->long_ - soft;
@@ -384,7 +422,7 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
     if (!ok) { *why = rig_words(mem, "%s", said); mem_close(m); return false; }
     const RWalk *w = &suited;
     bool run = s.run, two = s.legs.n == 2, level = w->slope.c[0] == 0. && w->slope.c[1] == 0.;
-    t.twist = or_else(w->twist, run, 5., 8.);
+    t.twist = s.named && !w->twist.is ? s.four.twist : or_else(w->twist, run, 5., 8.);
     t.swing = or_else(w->swing, run, 20., 38.);
     t.lean = or_else(w->lean, run, 2., 9.);
     t.head = moved_find(names, "head");
@@ -453,6 +491,17 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
                 Quat toes = l->toes == 0.f ? gait_toe_turn(&s.way) : quat_mul(gait_toe_turn(&s.way), quat_axis(ZWAY, l->toes));
                 if (!s.person && !foot.down) to = let_out(&t, l, hip, to, &tip, foot.with, at);
                 V3 pole = add(l->hip, quat_turn(toes, v3(0.f, member_knee_back(l->limb, rest) ? 9.f : -9.f, two && !s.person ? -3.5f : 0.f)));
+                // One that goes low has its elbows and knees out to its sides, where they are as it stands.
+                if (s.named && s.four.splay) {
+                    V3 knee = sub(AT(rest, l->limb[1]).t, l->hip), line = unit(sub(AT(rest, l->limb[2]).t, l->hip));
+                    knee = sub(knee, mul(line, dot(knee, line)));
+                    if (len(knee) > 0.05f * l->thigh) pole = add(hip, mul(unit(knee), 9.f));
+                } else if (s.named) {
+                    // A foot thrown out ahead as high as its hip is would have its knee flip over: that stays on the same side of the leg, wherever
+                    // the leg points.
+                    const V3 over = cross(sub(to, hip), quat_turn(toes, XWAY));
+                    if (len(over) > 1e-6f) pole = add(hip, mul(unit(over), member_knee_back(l->limb, rest) ? -9.f : 9.f));
+                }
                 member_bend(f, p, l->limb, to, &pole, 1.f, 0.f);
                 if (!level) toes = quat_mul(s.tilt, toes);
                 member_turned(f, p, l->limb[2], quat_mul(quat_mul(toes, degd(tip, XWAY)), AT(rest, l->limb[2]).r), 1.f);
@@ -467,6 +516,14 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
             if (!level) p.p[0].t = add(from, quat_turn(s.tilt, v3(-d * sinf(a), d * cosf(a), 0.f)));
         }
         if (pass == 0) sink = worst + (float)w->crouch;
+    }
+    for (size_t q = 0; s.named && q < s.legs.n; q++) {
+        const Leg *l = &s.legs.p[q];
+        Flags down = {0};
+        for (size_t i = 0; i < n; i++) PUSH(m, down, tread_foot(&s, l, remd(fractd((double)i / last * (double)w->cycles) - l->phase, 1.)).down);
+        four_eased(m, f, c, (size_t[4]){l->limb[0], l->limb[1], l->limb[2], l->toe}, &down, 4);
+        // Toes that hang and are flat again within a frame or two.
+        if (l->toe != NO_BONE && !s.four.once) four_evened(c, l->toe, NULL, 8.f, 4);
     }
     if (!level) {
         float a = to_radians((float)w->way), far = (float)w->speed * clip_length(c);

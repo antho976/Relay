@@ -17,13 +17,16 @@ static const struct { const char *kind, *name, *c[10]; double sock, saddle; cons
 #include "stuff/pelts.h"
 };
 enum { PELTS_MANY = sizeof PELTS / sizeof *PELTS };
-const char *const looks_patterns[7] = {"plain", "stripes", "spots", "rosettes", "dapples", "patches", "brindle"};
+const char *const looks_patterns[8] = {"plain", "stripes", "spots", "rosettes", "dapples", "patches", "brindle", "bands"};
 const char *const looks_beast_marks[5] = {"star", "blaze", "socks", "mask", "ridge"};
 static const struct { const char *kind, *names[8]; } COATS[] = {
     {"wolf", {"grey", "black", "white", "tan"}}, {"horse", {"bay", "chestnut", "black", "grey", "palomino", "dun", "white"}}, {"dog", {"fawn", "black", "brindle", "brown", "white"}},
     {"cat", {"tawny", "tiger", "leopard", "panther", "snow"}}, {"lion", {"tawny", "white"}}, {"boar", {"brown", "black", "red"}}, {"deer", {"red", "grey", "spotted", "white"}},
     {"bear", {"brown", "black", "grizzled", "white"}}, {"rat", {"brown", "black", "grey", "white"}}, {"raptor", {"green", "sand", "grey", "red"}},
-    {"dragon", {"red", "green", "black", "blue", "gold", "white"}}, {"wyvern", {"red", "green", "black", "blue", "gold", "white"}}, {NULL, {"brown"}}};
+    {"dragon", {"red", "green", "black", "blue", "gold", "white"}}, {"wyvern", {"red", "green", "black", "blue", "gold", "white"}},
+    {"cow", {"pied", "brown", "red", "white", "black"}}, {"ox", {"dun", "brown", "black", "white"}}, {"sheep", {"white", "blackface", "brown"}}, {"ram", {"white", "brown"}}, {"goat", {"white", "brown", "black", "pied"}},
+    {"pig", {"pink", "spotted", "black", "red"}}, {"rabbit", {"brown", "grey", "white", "black"}}, {"fox", {"red", "grey", "white", "silver"}}, {"elephant", {"grey", "dusty", "white"}}, {"camel", {"tan", "brown", "white"}},
+    {"bactrian", {"brown", "tan"}}, {"crocodile", {"olive", "sand", "black", "white"}}, {"turtle", {"olive", "brown", "green"}}, {"frog", {"green", "brown", "red", "blue"}}, {"ape", {"black", "silver", "brown", "orange"}}, {NULL, {"brown"}}};
 const char *const *looks_coats(Text kind) {
     int i = 0;
     while (COATS[i].kind && !recipe_is(kind, COATS[i].kind)) i++;
@@ -127,8 +130,13 @@ static void face_of(Mem *m, const Own *o, RLayers *out) {
         RField pad = TIMES(TIMES(TIMES(STEPS(far, 0.80, 0.85), STEPS(far, 0.965, 0.93)), STEPS(high, -0.150, -0.125)), STEPS(high, 0.015, -0.010));
         PLATE(made_dim(c.face, 0.22), BY(TIMES(STEPS(TIMES(WAVES(far, 0.032), WAVES(high, 0.030)), 0.62, 0.86), pad), 0.62));
     }
+    // A fox's ears are black behind, and a dark line runs from its eye's corner to the lip.
+    if (KIND("fox")) {
+        PLATE(c.foot, BY(TIMES(TIMES(STEPS(high, 0.30, 0.38), STEPS(far, 0.36, 0.26)), STEPS(IS(EAR), 0.30, 0.10)), 0.92));
+        PLATE(c.foot, BY(TIMES(TIMES(TIMES(STEPS(far, 0.52, 0.57), STEPS(far, 0.74, 0.66)), STEPS(high, -0.03, 0.01)), STEPS(high, 0.075, 0.045)), 0.45));
+    }
     // Down the throat and the front of the chest it is pale as its cheeks are.
-    if (wolf) {
+    if (wolf || KIND("fox")) {
         RField fore = TIMES(STEPS(IS(ALONG), 0.95, 0.70), STEPS(IS(HEAD), 0.95, 0.70));
         PLATE(made_to(c.cheek, c.belly, 0.35), BY(TIMES(TIMES(STEPS(o->over, 0.05, -0.45), fore), STEPS(o->down, 0.10, -0.20)), 0.80));
     }
@@ -143,7 +151,7 @@ static void hairs_of(Mem *m, const Own *o, RLayers *out) {
     double shares[2];
     if (o->wolf) { wool = made_to(c.side, c.cheek, 0.62); guard = made_dim(c.ink, 1.1); shares[0] = 0.36; shares[1] = 0.30; }
     else if (o->bear) { wool = made_dim(c.side, 0.62); guard = made_to(c.side, HEX("#a87b4c"), 0.50); shares[0] = 0.30; shares[1] = 0.20; }
-    else if (KIND("boar") || KIND("rat") || KIND("deer")) { wool = made_to(c.side, c.belly, 0.5); guard = made_dim(c.back, 0.6); shares[0] = 0.24; shares[1] = 0.22; }
+    else if (KIND("boar") || KIND("rat") || KIND("deer") || KIND("rabbit") || KIND("fox") || KIND("goat") || KIND("camel") || KIND("bactrian")) { wool = made_to(c.side, c.belly, 0.5); guard = made_dim(c.back, 0.6); shares[0] = 0.24; shares[1] = 0.22; }
     else return;
     RField deep = STEPS(IS(THICK), 0.006, 0.022);
 #define ONE_IN(share, s) STEPS(FBM(0.0024 * size, s), 0.58 - 0.30 * share, 0.74 - 0.30 * share)
@@ -157,7 +165,7 @@ static void saddle_of(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;
     const double size = o->size, deep = fabs(c.saddle);
     const RField over = o->over;
-    D3 ink = c.saddle > 0. ? c.ink : HEX("#a8957a");
+    D3 ink = c.saddle > 0. ? c.ink : HEX(KIND("ape") || KIND("fox") || KIND("ox") ? "#a39e98" : "#a8957a");
     // Hair by hair: more of them are dark at their ends the nearer the back's middle, none half dark.
     // A wolf's cape lies on its back and shoulders alone and is even; it thins out down the ruff and the haunch.
     const bool cape = o->wolf;
@@ -193,7 +201,13 @@ static void pattern_of(Mem *m, const Own *o, RLayers *out) {
         PLATE(made_dim(c.side, 0.62), BY(TIMES(STEPS(cells, 0.32, 0.72), on), 0.75));
         PLATE(made_to(c.side, d3(0.9, 0.89, 0.86), 0.5), BY(TIMES(STEPS(cells, 0.40, 0.10), on), 0.6));
     } else if (recipe_is(p, "patches")) {
-        PLATE(HEX("#e6e0d4"), STEPS(FBM(0.42 * size, 27), 0.505, 0.525));
+        // Of those that are known for them each has the ink of its own.
+        const bool own = KIND("cow") || KIND("pig") || KIND("goat");
+        PLATE(own ? c.ink : HEX("#e6e0d4"), STEPS(FBM((own ? 0.50 : 0.42) * size, 27), KIND("cow") ? 0.485 : own ? 0.515 : 0.505, KIND("cow") ? 0.500 : own ? 0.530 : 0.525));
+    } else if (recipe_is(p, "bands")) {
+        // Broad and ragged, over the back and round the tail.
+        RField ragged = PLUS(WAVES(along, 0.46), BY(LESS(FBM(0.11 * size, 22), NUM(0.5)), 1.3));
+        PLATE(c.ink, BY(TIMES(TIMES(STEPS(ragged, 0.62, 0.80), STEPS(o->over, -0.25, 0.25)), STEPS(o->far, 0.3, 0.1)), 0.62));
     }
 }
 static void marks_of(Mem *m, const Own *o, RLayers *out) {
@@ -269,6 +283,8 @@ static void ears_of(Mem *m, const Own *o, RLayers *out) {
     const double size = o->size;
     const bool catty = o->catty, wolf = o->wolf, bear = o->bear;
     RField ear = IS(EAR);
+    // So narrow a one as a hare's is thinly haired over its whole length, and its skin shows through.
+    if (KIND("rabbit")) { PLATE(made_to(c.cheek, HEX("#a06a5c"), 0.45), BY(STEPS(ear, 0.10, 0.50), 0.72)); return; }
     // Pale hair fills an ear from its edge in, and thins out over the skin at its bottom; round the edge itself it is dark.
     // A cat's is pale nearly to its bottom, under long thin hair.
     PLATE(made_to(c.cheek, c.face, bear ? 0.7 : 0.25), BY(STEPS(ear, catty ? 0.30 : wolf ? 0.22 : 0.56, catty ? 0.62 : wolf ? 0.52 : 0.78), catty ? 0.92 : 0.80));
@@ -297,8 +313,9 @@ static void scales_of(Mem *m, const Own *o, RLayers *out) {
 
 // ---- bare skin: the nose's leather, the lips, the lids, the pads; eyes; mouth; horn
 /// The edges of lips and lids are black on most whose nose is not.
-static D3 leather_of(const Own *o) { return o->k->nose.is ? o->k->nose.v : HEX(o->catty ? "#5e453d" : KIND("rat") ? "#8c5a52" : "#1b1817"); }
-static D3 rim_of(const Own *o) { return o->catty ? HEX("#1d1716") : leather_of(o); }
+static D3 leather_of(const Own *o) { return o->k->nose.is ? o->k->nose.v : HEX(o->catty ? "#5e453d" : KIND("rat") ? "#8c5a52" : KIND("rabbit") ? "#a8766a" : KIND("pig") ? "#b97a69" : KIND("sheep") || KIND("ram") ? "#4a3733" : KIND("goat") ? "#5a4640"
+    : KIND("camel") || KIND("bactrian") ? "#5b4532" : KIND("elephant") ? "#4b413b" : KIND("cow") && !recipe_is(o->k->coat, "black") ? "#4a3a36" : "#1b1817"); }
+static D3 rim_of(const Own *o) { return o->catty || KIND("rabbit") ? HEX("#1d1716") : leather_of(o); }
 static void leather(Mem *m, const Own *o, double ball, RLayers *out) {
     const Dress c = o->c;
     const uint32_t seed = o->seed;
@@ -319,7 +336,9 @@ static void pads(Mem *m, const Own *o, RLayers *out) {
 static void eyes_of(Mem *m, const Own *o, double ball, RLayers *out) {
     // How far the coloured ring goes, and its colour.
     static const struct { const char *kind; double ring; const char *color; } OF[] = {{"horse", 1.15, "#3a1d0c"}, {"deer", 1.15, "#3a1d0c"}, {"bear", 1.30, "#2c170b"}, {"boar", 1.30, "#2c170b"}, {"rat", 1.30, "#2c170b"},
-        {"dragon", 1.05, "#e0a018"}, {"raptor", 1.05, "#e0a018"}, {"wyvern", 1.05, "#e0a018"}, {"cat", 0.92, "#b98a2c"}, {"lion", 0.92, "#b98a2c"}, {"dog", 0.88, "#6a3d18"}, {"wolf", 0.92, "#7d6640"}, {NULL, 0.82, "#6b3f1a"}};
+        {"dragon", 1.05, "#e0a018"}, {"raptor", 1.05, "#e0a018"}, {"wyvern", 1.05, "#e0a018"}, {"cat", 0.92, "#b98a2c"}, {"lion", 0.92, "#b98a2c"}, {"dog", 0.88, "#6a3d18"}, {"wolf", 0.92, "#7d6640"},
+        {"cow", 1.20, "#2e180c"}, {"ox", 1.20, "#2e180c"}, {"sheep", 1.10, "#8f6c30"}, {"ram", 1.10, "#8f6c30"}, {"goat", 1.10, "#a88232"}, {"pig", 1.10, "#4b3322"}, {"camel", 1.25, "#2c170b"}, {"bactrian", 1.25, "#2c170b"}, {"rabbit", 1.35, "#2a150b"},
+        {"fox", 0.92, "#a8651f"}, {"elephant", 1.05, "#5c3a1c"}, {"crocodile", 1.10, "#a3913a"}, {"turtle", 1.15, "#5a3517"}, {"frog", 1.05, "#b98a2a"}, {"ape", 1.10, "#42210e"}, {NULL, 0.82, "#6b3f1a"}};
     int i = 0;
     while (OF[i].kind && !KIND(OF[i].kind)) i++;
     D3 e = o->k->eyes.is ? o->k->eyes.v : HEX(OF[i].color), lit;
@@ -338,8 +357,8 @@ static void teeth_of(Mem *m, const Own *o, RLayers *out) {
 static void mouth_of(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;
     const double size = o->size;
-    const bool grazes = KIND("horse") || KIND("deer") || KIND("rat");
-    const bool hunts = o->wolf || o->bear || o->catty || KIND("dragon") || KIND("wyvern") || KIND("raptor") || KIND("dog") || KIND("boar");
+    const bool grazes = KIND("horse") || KIND("deer") || KIND("rat") || KIND("elephant") || KIND("rabbit") || KIND("camel") || KIND("bactrian") || KIND("pig");
+    const bool hunts = o->wolf || o->bear || o->catty || KIND("dragon") || KIND("wyvern") || KIND("raptor") || KIND("dog") || KIND("boar") || KIND("fox") || KIND("crocodile") || KIND("ape");
     const D3 a = HEX(hunts ? "#74443f" : "#7a3c3a"), b = HEX(hunts ? "#b07c74" : "#a86560"), c = HEX(hunts ? "#c99d93" : "#b87a72");
     COAT(.color = RAMP(FBM(0.022 * size, 62), a, b, c), .rough = MAYBE(NUM(0.26)), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(noise(PATTERN_KIND_CELLS, 0.0035 * size, seed + 63), 3e-4 * size), BY(FBM(0.012 * size, 64), 9e-4 * size))));
     // Black patches in the pink, as nearly every hunting beast has them.
@@ -382,13 +401,101 @@ static void membrane(Mem *m, const Own *o, RLayers *out) {
     SHADE(d3(0.42, 0.36, 0.35), BY(cavity(0.05 * size), 0.7));
 }
 
+// ---- skins that are neither hair nor scales, and what lies over them
+/// Thick skin that has folded all its life: deep creases with finer ones between, dust on what stands out.
+static void wrinkled(Mem *m, const Own *o, RLayers *out) {
+    const Dress c = o->c;
+    const uint32_t seed = o->seed;
+    const double size = o->size;
+    RField deep = shaped(PATTERN_KIND_RIDGE, 0.060 * size, d3(1.9, 1.9, 0.60), 3, seed + 91), fine = noise(PATTERN_KIND_CRACKS, 0.017 * size, seed + 92), grain = noise(PATTERN_KIND_CELLS, 0.0055 * size, seed + 93);
+    SHADE(d3(0.56, 0.53, 0.51), BY(STEPS(deep, 0.66, 0.92), 0.70));
+    SHADE(d3(0.60, 0.57, 0.55), BY(STEPS(fine, 0.18, 0.), 0.62));
+    PLATE(made_to(c.back, d3(0.42, 0.34, 0.26), 0.45), BY(TIMES(STEPS(FBM(0.16 * size, 94), 0.42, 0.72), STEPS(o->over, -0.5, 0.7)), 0.42));
+    // Where it is worn thin round ears, face and trunk its colour is gone in freckles.
+    PLATE(made_to(c.side, HEX("#a07767"), 0.55), BY(TIMES(TIMES(STEPS(FBM(0.020 * size, 95), 0.50, 0.72), STEPS(FBM(0.13 * size, 96), 0.46, 0.66)), MOST(STEPS(IS(EAR), 0.05, 0.5), STEPS(o->far, 0.62, 1.0))), 0.34));
+    COAT(.rough = MAYBE(PLUS(BY(FBM(0.08 * size, 97), 0.14), NUM(o->k->rough.is ? o->k->rough.v - 0.07 : 0.74))),
+        .height = MAYBE(PLUS(PLUS(BY(STEPS(deep, 0.95, 0.45), 0.0036 * size), BY(STEPS(fine, 0., 0.34), 0.0017 * size)), BY(grain, 0.0004 * size))));
+}
+/// Thin wet skin with small warts, dark bars over the legs.
+static void slick(Mem *m, const Own *o, RLayers *out) {
+    const Dress c = o->c;
+    const uint32_t seed = o->seed;
+    const double size = o->size;
+    RField warts = noise(PATTERN_KIND_SPOTS, 0.055 * size, seed + 91), fine = noise(PATTERN_KIND_CELLS, 0.014 * size, seed + 92), up = STEPS(o->over, -0.35, 0.25);
+    PLATE(made_dim(c.back, 0.85), BY(TIMES(STEPS(FBM(0.20 * size, 93), 0.46, 0.68), up), 0.55));
+    PLATE(made_to(c.side, c.mane, 0.6), BY(TIMES(STEPS(FBM(0.12 * size, 94), 0.52, 0.72), up), 0.45));
+    if (recipe_is(o->pattern, "spots")) {
+        PLATE(c.ink, BY(TIMES(TIMES(STEPS(PLUS(WAVES(IS(DOWN), 0.52), BY(LESS(FBM(0.08 * size, 95), NUM(0.5)), 0.8)), 0.66, 0.80), STEPS(IS(DOWN), -0.2, 0.05)), STEPS(o->over, -0.3, 0.2)), 0.72));
+        // From the nose through the eye to the drum behind it.
+        PLATE(c.ink, BY(TIMES(TIMES(STEPS(o->high, 0.020, 0.055), STEPS(o->high, 0.150, 0.105)), TIMES(STEPS(IS(HEAD), 0.55, 0.9), STEPS(IS(AHEAD), -0.02, 0.08))), 0.60));
+    }
+    SHADE(d3(1.22, 1.20, 1.12), BY(TIMES(STEPS(warts, 0.55, 0.85), up), 0.5));
+    COAT(.rough = MAYBE(PLUS(BY(fine, 0.10), NUM(o->k->rough.is ? o->k->rough.v - 0.05 : 0.20))), .height = MAYBE(PLUS(BY(TIMES(STEPS(warts, 0.45, 0.95), up), 0.0065 * size), BY(fine, 0.0013 * size))));
+}
+/// Wool: clumps of crimped locks, dirty in the clefts and paler where it is newest. Off the fleece its hair is short.
+static void fleece(Mem *m, const Own *o, RLayers *out) {
+    const Dress c = o->c;
+    const uint32_t seed = o->seed;
+    const double size = o->size, by = size / 0.75;
+    RField on = STEPS(IS(THICK), 0.010, 0.026), lock = noise(PATTERN_KIND_CELLS, 0.021 * by, seed + 91), bend = LESS(FBM(0.024 * by, 92), NUM(0.5)), crimp = WAVES(PLUS(FBM(0.050 * by, 93), BY(bend, 0.30)), 0.085), hair = shaped(PATTERN_KIND_FBM, 0.0032 * by, d3(1., 1., 2.6), 3, seed + 94);
+    COAT(.color = RAMP(PLUS(BY(lock, 0.55), BY(crimp, 0.45)), made_dim(c.side, 0.62), c.side, made_to(c.side, d3(0.92, 0.88, 0.80), 0.18)), .rough = MAYBE(NUM(0.94)), .mask = MAYBE(on));
+    PLATE(made_to(c.side, HEX("#6b5636"), 0.55), BY(TIMES(STEPS(FBM(0.17 * by, 95), 0.50, 0.74), on), 0.42));
+    PLATE(made_to(c.side, HEX("#5c4a31"), 0.60), BY(TIMES(STEPS(o->over, -0.2, -0.95), on), 0.5));
+    SHADE(d3(0.52, 0.46, 0.38), BY(TIMES(cavity(0.030 * by), on), 0.80));
+    SHADE(d3(0.72, 0.68, 0.62), BY(TIMES(STEPS(hair, 0.62, 0.30), on), 0.55));
+    COAT(.height = MAYBE(PLUS(PLUS(BY(lock, 0.0050 * by), BY(crimp, 0.0026 * by)), BY(hair, 0.0011 * by))), .mask = MAYBE(on));
+}
+/// Rows of bony shields over the back, each with a keel; they stand apart from the scales of the flanks.
+static void shields(Mem *m, const Own *o, RLayers *out) {
+    const Dress c = o->c;
+    const uint32_t seed = o->seed;
+    const double size = o->size;
+    // One wave is one shield: along the body, and from its middle down each side.
+    RField on = TIMES(TIMES(STEPS(IS(OVER), 0.22, 0.40), STEPS(IS(DOWN), 0.05, -0.15)), STEPS(IS(HEAD), 0.75, 0.35)), a = WAVES(IS(ALONG), 0.165), b = WAVES(IS(OVER), 0.150);
+    RField shield = STEPS(TIMES(STEPS(a, 0.04, 0.42), STEPS(b, 0.04, 0.42)), 0., 0.85), keel = TIMES(STEPS(b, 0.55, 1.), STEPS(a, 0.10, 0.75));
+    PLATE(made_dim(c.back, 0.85), BY(on, 0.35));
+    SHADE(d3(0.34, 0.31, 0.29), BY(TIMES(TURNED(shield), on), 0.72));
+    PLATE(made_to(c.side, HEX("#8f8465"), 0.45), BY(TIMES(TIMES(keel, STEPS(FBM(0.05 * size, 96), 0.35, 0.6)), on), 0.45));
+    COAT(.height = MAYBE(PLUS(BY(shield, 0.0130 * size), BY(keel, 0.0170 * size))), .mask = MAYBE(on));
+    // Mud and weed that dried on it.
+    PLATE(HEX("#5a5238"), BY(TIMES(STEPS(FBM(0.30 * size, 97), 0.55, 0.75), STEPS(FBM(0.03 * size, 98), 0.4, 0.6)), 0.35));
+}
+/// The shell of one that has it: horn in plates, each grown in rings round its first small one, rays of a paler colour, worn at the top.
+static void shell(Mem *m, const Own *o, RLayers *out) {
+    const Dress c = o->c;
+    const uint32_t seed = o->seed;
+    const double size = o->size;
+    const D3 horn = c.mane, dark = c.ink;
+    RPattern of = made_pattern(PATTERN_KIND_CELLS, 0.50 * size);
+    of.seed = o->k->seed + 91;
+    RField cell = made_noise(of), rings = WAVES(PLUS(cell, BY(LESS(FBM(0.05 * size, 92), NUM(0.5)), 0.05)), 0.060), seam = STEPS(noise(PATTERN_KIND_CRACKS, 0.50 * size, o->k->seed + 91), 0.10, 0.015), rays = shaped(PATTERN_KIND_FBM, 0.030 * size, d3(1., 1., 1.), 2, seed + 93), under = STEPS(o->over, -0.10, -0.40);
+    COAT(.color = RAMP(PLUS(BY(cell, 0.9), BY(LESS(rays, NUM(0.5)), 0.5)), horn, made_to(horn, dark, 0.35), dark, made_dim(dark, 0.7)), .rough = MAYBE(PLUS(BY(FBM(0.10 * size, 94), 0.25), NUM(o->k->rough.is ? o->k->rough.v - 0.12 : 0.30))), .metal = MAYBE(NUM(0.)),
+        .height = MAYBE(PLUS(BY(rings, 0.0035 * size), BY(rays, 0.0014 * size))));
+    PLATE(made_to(horn, HEX("#c9ab62"), 0.55), BY(TIMES(STEPS(rays, 0.58, 0.72), STEPS(cell, 0.10, 0.45)), 0.55));
+    SHADE(d3(0.62, 0.58, 0.54), BY(STEPS(rings, 0.40, 0.05), 0.45));
+    COAT(.color = ONE(made_dim(dark, 0.5)), .rough = MAYBE(NUM(0.75)), .height = MAYBE(NUM(-0.0110 * size)), .mask = MAYBE(seam));
+    // The plate below is pale, and dirty.
+    PLATE(made_to(c.belly, HEX("#b79a58"), 0.35), BY(under, 0.85));
+    PLATE(dark, BY(TIMES(under, STEPS(FBM(0.16 * size, 95), 0.55, 0.62)), 0.7));
+    PLATE(HEX("#7d7360"), BY(TIMES(STEPS(FBM(0.12 * size, 96), 0.50, 0.72), STEPS(FBM(0.012 * size, 97), 0.42, 0.62)), 0.35));
+}
+/// Where its hair stops, a skin like worn leather: an ape's face, breast, hands and feet.
+static void leathern(Mem *m, const Own *o, RLayers *out) {
+    const uint32_t seed = o->seed;
+    const double size = o->size;
+    const D3 hide = made_to(HEX("#2a211e"), o->c.side, 0.35);
+    RField on = STEPS(IS(THICK), 0.0080, 0.0030), fine = noise(PATTERN_KIND_CRACKS, 0.0085 * size, seed + 91), deep = shaped(PATTERN_KIND_RIDGE, 0.036 * size, d3(0.55, 1.5, 1.7), 3, seed + 92);
+    COAT(.color = RAMP(FBM(0.05 * size, 93), made_dim(hide, 0.75), hide, made_to(hide, HEX("#4c433e"), 0.30)), .rough = MAYBE(NUM(o->k->rough.is ? o->k->rough.v : 0.48)), .height = MAYBE(PLUS(BY(STEPS(fine, 0., 0.30), 0.0004 * size), BY(STEPS(deep, 0.96, 0.62), 0.0013 * size))), .mask = MAYBE(on), .fill = 1.);
+    SHADE(d3(0.55, 0.50, 0.48), BY(TIMES(STEPS(deep, 0.74, 0.95), on), 0.5));
+}
+
 static RLayers same(Mem *m, RLayers of) { return (RLayers){.p = made_copy(m, of.p, of.n, sizeof(RLayer)), .n = of.n, .cap = of.n ? of.n : 1}; }
 static void named(Mem *m, RTextMats *all, const char *name, RLayers of) { PUSH(m, *all, (RTextMat){recipe_words(name), {of}}); }
 void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all) {
     Own own = {.r = r, .k = k, .size = r->height, .old = (double)r->old, .scaled = r->ear <= 0.f, .seed = k->seed * 97, .wolf = recipe_is(r->kind, "wolf"), .bear = recipe_is(r->kind, "bear"), .lion = recipe_is(r->kind, "lion")};
     const Own *o = &own;
     const uint32_t seed = own.seed;
-    const bool horse = KIND("horse"), scaled = own.scaled;
+    const bool horse = KIND("horse") || KIND("pig"), scaled = own.scaled;
     own.pawed = r->foot == LOOKS_PAW && !scaled;
     own.catty = own.lion || KIND("cat");
     Dress c = k->dye.is ? dress_dyed(r->kind, r->ear > 0.f ? hairy(as_hair(k->dye.v)) : k->dye.v) : dress_of(r->kind, k->coat.n ? k->coat : recipe_words(looks_coats(r->kind)[0]));
@@ -405,7 +512,9 @@ void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all
     RLayers zones = {0}, eyes = {0}, teeth = {0}, mouth = {0};
     zones_of(m, o, &zones);
     RLayers skin = same(m, zones), head = same(m, zones);
-    if (scaled) { scales_of(m, o, &skin); head = same(m, skin); }
+    if (r->cover == LOOKS_SLICK) { slick(m, o, &skin); head = same(m, skin); }
+    else if (r->cover == LOOKS_WRINKLED) { wrinkled(m, o, &skin); head = same(m, skin); }
+    else if (scaled) { scales_of(m, o, &skin); if (r->cover == LOOKS_PLATED) shields(m, o, &skin); head = same(m, skin); }
     else {
         ears_of(m, o, &head);
         // The longer the coat, the more its locks part.
@@ -413,6 +522,8 @@ void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all
         short_hair(m, o, horse ? 0.62 : 1., &skin);
         over_it(m, o, horse ? 0.30 : 1., false, &head);
         short_hair(m, o, horse ? 0.62 : 1., &head);
+        if (KIND("ape")) leathern(m, o, &skin), leathern(m, o, &head);
+        if (r->cover == LOOKS_WOOL) fleece(m, o, &skin), fleece(m, o, &head);
     }
     const double ball = (double)r->ball * own.size;
     leather(m, o, ball, &head);
@@ -425,17 +536,19 @@ void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all
     named(m, all, "Mouth", mouth);
     named(m, all, "Eye", eyes);
     named(m, all, "Teeth", teeth);
-    const D3 horn = k->horn.is ? k->horn.v : scaled ? made_to(HEX("#4b4038"), c.back, 0.25) : HEX(KIND("boar") ? "#d2c3a0" : "#5d4732");
+    const D3 horn = k->horn.is ? k->horn.v : scaled ? made_to(HEX("#4b4038"), c.back, 0.25) : HEX(KIND("boar") ? "#d2c3a0" : KIND("elephant") ? "#ddd0ae" : KIND("cow") || KIND("ox") ? "#b9a886" : KIND("ram") ? "#8f7a58" : KIND("goat") ? "#5a4a3b" : "#5d4732");
     if (r->whisk > 0.f) {
         RLayers of = {0}, *out = &of;
         COAT(.color = ONE(HEX(own.catty ? "#e9e3d8" : KIND("rat") ? "#6a5f54" : "#2b2521")), .rough = MAYBE(NUM(0.35)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(0.)));
         named(m, all, "Whisker", of);
     }
     if (r->foot == LOOKS_HOOF || r->foot == LOOKS_CLOVEN) { RLayers of = {0}; horny(m, o, HEX("#4a3f35"), 0.42, 41, &of); named(m, all, "Hoof", of); }
-    else if (r->claws > 0.f) { RLayers of = {0}; horny(m, o, scaled ? made_dim(horn, 0.6) : HEX(own.catty ? "#8d7f69" : own.bear ? "#4f3f2c" : "#332b25"), 0.38, 43, &of); named(m, all, "Claw", of); }
+    else if (r->claws > 0.f) { RLayers of = {0}; horny(m, o, scaled ? made_dim(horn, 0.6) : HEX(own.catty ? "#8d7f69" : own.bear ? "#4f3f2c" : KIND("elephant") ? "#a3917a" : KIND("camel") || KIND("bactrian") ? "#4a3b2e" : "#332b25"), 0.38, 43, &of); named(m, all, "Claw", of); }
     if (r->horned && r->horns > 0.f) { RLayers of = {0}; horny(m, o, horn, 0.40, 45, &of); named(m, all, "Horn", of); }
+    if (r->cover == LOOKS_SHELLED) { RLayers of = {0}; shell(m, o, &of); named(m, all, "Shell", of); }
     if (r->winged) { RLayers of = {0}; membrane(m, o, &of); named(m, all, "Membrane", of); }
-    if (!(r->fur > 0.) || scaled) return;
+    if (!(r->fur > 0.) || scaled || r->cover == LOOKS_WOOL) return;
+    if (r->cover == LOOKS_WRINKLED) { if (r->brush) { RLayers of = {0}; hanging(m, o, &of); named(m, all, "Hair", of); } return; }
     // Hair with a shape of its own: its strands run along each lock. What fills an ear is pale.
     RLayers fur = same(m, zones), *out = &fur;
     if (own.pawed) PLATE(made_to(c.cheek, c.face, own.bear ? 0.7 : 0.25), BY(STEPS(IS(EAR), 0.03, 0.20), 0.85));
@@ -445,7 +558,7 @@ void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all
     if (r->mane > 0.f || r->brush) { RLayers of = {0}; hanging(m, o, &of); named(m, all, "Hair", of); }
 }
 double looks_beast_dense(Text mat) {
-    static const struct { const char *name; double by; } OF[10] = {{"Whisker", 0.2}, {"Head", 2.0}, {"Eye", 5.}, {"Teeth", 0.8}, {"Mouth", 0.6}, {"Fur", 0.75}, {"Hair", 0.9}, {"Membrane", 0.45}, {"Horn", 1.2}, {"Claw", 2.0}};
-    for (int i = 0; i < 10; i++) if (recipe_is(mat, OF[i].name)) return OF[i].by;
+    static const struct { const char *name; double by; } OF[11] = {{"Whisker", 0.2}, {"Head", 2.0}, {"Eye", 5.}, {"Teeth", 0.8}, {"Mouth", 0.6}, {"Fur", 0.75}, {"Hair", 0.9}, {"Membrane", 0.45}, {"Horn", 1.2}, {"Claw", 2.0}, {"Shell", 1.3}};
+    for (int i = 0; i < 11; i++) if (recipe_is(mat, OF[i].name)) return OF[i].by;
     return 0.;
 }

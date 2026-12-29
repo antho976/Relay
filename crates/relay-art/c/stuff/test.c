@@ -357,11 +357,11 @@ static int all(void) {
         if (!looks_person(&m, &p, &look, &help, &mats)) { printf("no coats for a person\n"); return 1; }
         h = h * 31 + mats_painted(s, &mats, &k, "a person", i);
     }
-    static const char *const BEASTS[4] = {"wolf", "horse", "dragon", "lion"};
-    for (int i = 0; i < 4; i++) {
-        LooksBeast b = {.kind = recipe_words(BEASTS[i]), .height = 0.8, .fur = 0.5, .ear = 0.1f, .old = 0.3f, .ball = 0.02f, .whisk = 0.5f, .claws = 0.5f, .foot = i == 1 ? LOOKS_HOOF : i == 2 ? LOOKS_TALON : LOOKS_PAW, .horned = i == 2, .winged = i == 2, .brush = true};
+    static const char *const BEASTS[10] = {"wolf", "horse", "dragon", "lion", "sheep", "elephant", "crocodile", "cow", "turtle", "frog"};
+    for (int i = 0; i < 10; i++) {
+        LooksBeast b = {.kind = recipe_words(BEASTS[i]), .height = 0.8, .fur = 0.5, .ear = 0.1f, .old = 0.3f, .ball = 0.02f, .whisk = 0.5f, .claws = 0.5f, .foot = i == 1 || i == 4 || i == 7 ? LOOKS_HOOF : i == 2 ? LOOKS_TALON : LOOKS_PAW, .horned = i == 2, .winged = i == 2, .brush = true};
         const char *const *coats = looks_coats(b.kind);
-        LooksPelt look = {.coat = recipe_words(coats && coats[0] ? coats[0] : ""), .pattern = recipe_words(looks_patterns[i]), .seed = 3};
+        LooksPelt look = {.coat = recipe_words(coats && coats[0] ? coats[0] : ""), .pattern = recipe_words(looks_patterns[i % 8]), .seed = 3};
         for (int j = 0; j < 5; j++) PUSH(&m, look.marks, recipe_words(looks_beast_marks[j]));
         RTextMats mats = {0};
         looks_beast(&m, &b, &look, &mats);

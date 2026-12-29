@@ -114,7 +114,7 @@ bool show_play(Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, b
 float show_toward(V3 from, V3 to);                                          // the way from one place to another, degrees to the left of straight ahead
 bool creature_acts(Mem *m, const Figure *f);                                   // whether a body goes as a beast does
 bool creature_play(Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why);
-extern const char *const creature_STRIKES[3], *const creature_GESTURES[6];
+extern const char *const creature_STRIKES[5], *const creature_GESTURES[10];
 
 // ---- weigh.c: hips brought over what carries a body (go.rs's `carried`)
 /// Adds to how far its hips go over, a frame; false where they are over it already. `w`, `slow`: how tall and slow it is; `may`: how much they may go.

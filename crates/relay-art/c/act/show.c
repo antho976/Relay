@@ -548,7 +548,7 @@ static bool played(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *play
     static const char *const WHATS[11] = {"stance", "idle", "look", "strike", "block", "dodge", "jump", "hit", "fall", "gesture", "face"};
     for (size_t i = 0; i < many; i++) {
         const char *kind = member_text(m, plays[i].kind);
-        if ((plays[i].what == PLAY_WHAT_STRIKE && one_of(kind, creature_STRIKES, 3)) || (plays[i].what == PLAY_WHAT_GESTURE && one_of(kind, creature_GESTURES, 6))) { *why = rig_words(mem, "%s is for a body on four legs, with forefeet", rig_quoted(m, kind)); return false; }
+        if ((plays[i].what == PLAY_WHAT_STRIKE && one_of(kind, creature_STRIKES, 5) && !one_of(kind, show_STRIKES, 13)) || (plays[i].what == PLAY_WHAT_GESTURE && one_of(kind, creature_GESTURES, 10) && !one_of(kind, show_GESTURES, 28))) { *why = rig_words(mem, "%s is for a body on four legs, with forefeet", rig_quoted(m, kind)); return false; }
     }
     Show show = {.m = m, .keep = mem, .help = help, .looped = c->looped, .style = ""}, *s = &show;
     Doll *d = &s->d;

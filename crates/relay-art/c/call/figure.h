@@ -36,7 +36,7 @@ typedef struct { double way; RTextOpt style, stance; } CallManner;
 CallManner call_manner(Bound *b);
 /// Of c/motion/move.h and c/act/act.h, whose types have names that those of c/human have too, so both cannot be read at once.
 extern const char *const stance_ALL[15], *const manner_STYLES[19], *const show_STRIKES[13], *const show_BLOCKS[6], *const show_DODGES[5], *const show_FALLS[4], *const show_GESTURES[28],
-    *const creature_STRIKES[3], *const creature_GESTURES[6], *const grip_KINDS[7], *const fingers_READY[12], *const wield_ACTS[21];
+    *const creature_STRIKES[5], *const creature_GESTURES[10], *const four_WORDS[10], *const grip_KINDS[7], *const fingers_READY[12], *const wield_ACTS[21];
 int fingers_side(const char *name);                                            // 0 left, 1 right, -1 neither
 bool palm_way(const char *word, bool fingers, bool left, D3 *out);
 

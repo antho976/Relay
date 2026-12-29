@@ -115,7 +115,7 @@ static bool kept(const RShape *s) { return recipe_uv(s) == UV_KEPT || s->is == S
 static bool all_kept(const RShapes *l) { for (size_t i = 0; i < l->n; i++) if (!kept(&l->p[i])) return false; return true; }
 static bool keeps(const ROp *o) {
     switch (o->is) {
-        case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: case OP_FORGED: case OP_FASTEN: case OP_HAT: case OP_TIED: return true;
+        case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: case OP_FORGED: case OP_FASTEN: case OP_HAT: case OP_SADDLE: case OP_TIED: return true;
         case OP_COPIES: return all_kept(&o->copies.of);
         case OP_SCATTER: return all_kept(&o->scatter.of);
         case OP_STUDS: return kept(&o->studs.of);

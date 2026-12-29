@@ -1,6 +1,7 @@
 // Beasts by themselves, with no Rust round them, for the tools check.sh has: some made whole, their hides asked and strewn on, and then what
 // nobody should say of a beast.
 //   test made <threads> <from> <to>   those kinds      test odd <threads> <n>   n of them with sliders past their ends
+//   test saddle <from> <to>   a saddle of each sort on those kinds, on usual ones and on fat, thin, small and large ones: it lies there or is refused with a reason
 //   test fly <threads> <n>   flights of a wyvern and a dragon, right and wrong
 // run: made 1 0 2
 // run: made 2 2 4
@@ -8,17 +9,33 @@
 // run: made 2 6 8
 // run: made 1 8 10
 // run: made 2 10 12
+// run: made 1 12 14
+// run: made 2 14 16
+// run: made 1 16 18
+// run: made 2 18 20
+// run: made 1 20 22
+// run: made 2 22 24
+// run: made 1 24 26
+// run: made 2 26 27
 // run: odd 1 5
+// run: saddle 0 14
+// run: saddle 14 27
 // run: fly 1 60
 // run: gape 6 0 3
 // run: gape 6 3 6
 // run: gape 6 6 9
 // run: gape 6 9 12
+// run: gape 6 12 15
+// run: gape 6 15 18
+// run: gape 6 18 21
+// run: gape 6 21 24
+// run: gape 6 24 27
 // threads: made 4 4 6
 #include <stdio.h>
 #include <stdlib.h>
 #include "beast/pelt.h"
 #include "beast/flight.h"
+#include "beast/back.h"
 
 static uint64_t sum = 14695981039346656037u;
 static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
@@ -169,16 +186,16 @@ static void gape(unsigned threads, int from, int to) {
         RBeastRecipe r;
         Human o;
         const char *why = "";
-        if (!beast_of(beast_KINDS[k].name, &r)) exit(1);
+        if (!beast_of(beast_EVERY[k]->name, &r)) exit(1);
         r.fur = OF[i][0], r.muzzle = OF[i][1], r.tris = (uint32_t)OF[i][2];
         PUSH(m, r.shapes, ((Text){"jaw_open", 8}));
-        if (!beast_make(m, &r, (HumanMores){0}, threads, &o, &why)) { printf("%s fur %g muzzle %g tris %u: %s\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, why); bad++; mem_close(m); continue; }
+        if (!beast_make(m, &r, (HumanMores){0}, threads, &o, &why)) { printf("%s fur %g muzzle %g tris %u: %s\n", beast_EVERY[k]->name, r.fur, r.muzzle, r.tris, why); bad++; mem_close(m); continue; }
         const HumanGroup *g = &AT(o.parts, 0);
         const V3s by = AT(g->moves, 0).by;
         float wide = 0.f, drawn = 0.f;
         for (size_t v = 0; v < by.n; v++) wide = mostf(wide, len(AT(by, v)));
         for (size_t t = 0; t < g->tris.n; t++) if (strcmp(AT(g->mats, t), "Mouth")) for (int e = 0; e < 3; e++) { const uint32_t *v = AT(g->tris, t).v; drawn = mostf(drawn, len(sub(AT(by, v[e]), AT(by, v[(e + 1) % 3])))); }
-        if (drawn > .45f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
+        if (drawn > .45f * wide) { printf("%s fur %g muzzle %g tris %u: a face is drawn out over %.2f of the gape\n", beast_EVERY[k]->name, r.fur, r.muzzle, r.tris, (double)(drawn / wide)); bad++; }
         // Nor does the floor of a mouth go down through the skin under it: right over that it goes as far as that does.
         Flags skin = {0};
         SIZED(m, skin, g->at.n);
@@ -191,29 +208,70 @@ static void gape(unsigned threads, int from, int to) {
             for (size_t w = 0; w < g->at.n; w++) if (AT(skin, w) & 1) { float d = len(sub(AT(g->at, w), AT(g->at, v))); if (d < near) near = d, on = w; }
             through += on != SIZE_MAX && len(AT(by, v)) > 1.1f * len(AT(by, on));
         }
-        if (through > 12) { printf("%s fur %g muzzle %g tris %u: %d places of its mouth go through its chin\n", beast_KINDS[k].name, r.fur, r.muzzle, r.tris, through); bad++; }
+        if (through > 12) { printf("%s fur %g muzzle %g tris %u: %d places of its mouth go through its chin\n", beast_EVERY[k]->name, r.fur, r.muzzle, r.tris, through); bad++; }
         mem_close(m);
     }
     printf("%d mouths of %d are not whole\n", bad, 6 * (to - from));
+    if (bad) exit(1);
+}
+/// Whoever carries wears its saddle on its skin, all three sorts; who cannot is refused with a reason, whatever its size.
+static void saddle(int from, int to) {
+    static const double OF[4][5] = {{1., .5, .5, 1., 1.}, {1., 1., 1., .8, 1.}, {1., 0., 0., 1.25, .7}, {.2, .5, .5, 1., 3.}};
+    int bad = 0, lies = 0, no = 0;
+    for (int k = from; k < to; k++) for (int i = 0; i < 4; i++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        RSaddle s = {.kind = {"riding", 6}, .size = {.is = i == 1 || i == 2, .v = OF[i][4]}, .stirrups = true, .bags = true};
+        if (!beast_of(beast_EVERY[k]->name, &s.on)) exit(1);
+        s.on.height *= OF[i][0], s.on.bulk = OF[i][1], s.on.muscle = OF[i][2], s.on.legs = OF[i][3];
+        TackBack b;
+        const char *why = NULL;
+        if (!beast_back_of(m, &s.on, 2, &b, &why)) { if (!why || !*why) { printf("%s: refused without a word\n", beast_EVERY[k]->name); bad++; } no++; mem_close(m); continue; }
+        for (int j = 0; j < TACK_KINDS; j++) {
+            s.kind = (Text){TACK_KIND[j], strlen(TACK_KIND[j])};
+            TackSpots at;
+            if ((why = tack_fits(m, &s, &b, &at))) {
+                if (!*why) { printf("%s, a %s saddle: refused without a word\n", beast_EVERY[k]->name, TACK_KIND[j]); bad++; }
+                // One of the size it names lies there.
+                const char *said_ = strstr(why, "size=0"), *second = NULL;
+                RSaddle o = s;
+                if (said_) o.size = (RRealOpt){true, atof(said_ + 5)};
+                if (said_ && (second = tack_fits(m, &o, &b, &at))) { printf("%s, a %s saddle: %s; and then: %s\n", beast_EVERY[k]->name, TACK_KIND[j], why, second); bad++; }
+                no++;
+                continue;
+            }
+            for (uint8_t q = 0; q < TACK_PARTS; q++) {
+                s.part = q;
+                if (!tack_has(&s, q)) continue;
+                Mesh out = {0};
+                if ((why = tack_make(m, &s, &b, 2, &out)) || (why = mesh_wrong(&out))) { printf("%s, a %s saddle's %s: %s\n", beast_EVERY[k]->name, TACK_KIND[j], TACK_MATS[q], why); bad++; continue; }
+                num((float)out.corners.n);
+            }
+            lies++;
+        }
+        mem_close(m);
+    }
+    printf("%d saddles lie, %d are refused, %d are not right\n", lies, no, bad);
     if (bad) exit(1);
 }
 int main(int n, char **a) {
     if (n < 4) return 1;
     unsigned threads = (unsigned)atoi(a[2]);
     if (!strcmp(a[1], "gape")) { gape(threads, atoi(a[3]), n > 4 ? atoi(a[4]) : 12); return 0; }
+    if (!strcmp(a[1], "saddle")) { saddle(atoi(a[2]), atoi(a[3])); return 0; }
     if (!strcmp(a[1], "fly")) { fly(atoi(a[3])); return 0; }
     Mem own, *m = &own;
     mem_open(m);
     RBeastRecipe r;
     if (beast_of("nobody", &r)) return 1;
     if (!strcmp(a[1], "made")) for (int k = atoi(a[3]); k < atoi(a[4]); k++) {
-        if (!beast_of(beast_KINDS[k].name, &r)) return 1;
+        if (!beast_of(beast_EVERY[k]->name, &r)) return 1;
         r.tris = 6000;
         r.strands = k % 2;
         for (int s = 0; s < BEAST_SHAPES; s++) PUSH(m, r.shapes, ((Text){beast_SHAPES[s], strlen(beast_SHAPES[s])}));
         made(&r, (HumanMores){0}, threads, false);
     } else for (int i = 0; i < atoi(a[3]); i++) {
-        if (!beast_of(beast_KINDS[die(BEAST_KINDS)].name, &r)) return 1;
+        if (!beast_of(beast_EVERY[die(BEAST_ALL)]->name, &r)) return 1;
         double *const all[13] = {&r.bulk, &r.muscle, &r.age, &r.legs, &r.neck, &r.head, &r.muzzle, &r.ears, &r.tail, &r.claws, &r.fur, &r.horns, &r.wings};
         for (int k = 0; k < 13; k++) if (die(2)) *all[k] = .3 + part() * 2.2;
         if (!die(3)) *all[die(13)] = (double[]){0., -1., 4., 1e-9}[die(4)];

@@ -548,6 +548,7 @@ METHOD(do_plate, "plate", call_PLATE, 2, call_plate(f, &b, at);)
 METHOD(do_armor, "armor", call_ARMOR, 2, call_armor(f, &b, at);)
 METHOD(do_helmet, "helmet", call_HELMET, 2, call_helmet(f, &b, at);)
 METHOD(do_gun, "gun", call_GUN, 0, call_gun(f, &b, at);)
+METHOD(do_saddle, "saddle", call_SADDLE, 0, call_saddle(f, &b, at);)
 METHOD(do_hat, "hat", call_HAT, 2, RShape on; if (call_body_of(s, f, &on)) call_hat(f, &b, &on, at);)
 
 METHOD(do_flag, "flag", call_FLAG, 1, call_flag(f, &b, at);)
@@ -563,7 +564,7 @@ METHOD(do_shoes, "shoes", call_SHOES, 2, call_shoes(f, &b, at);)
 METHOD(do_gloves, "gloves", call_GLOVES, 2, call_gloves(f, &b, at);)
 
 static const Param PLACE[] = {{"place", P_TEXT}}, PATH[] = {{"path", P_TEXT}}, REST[] = {{"args", P_REST}};
-static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("strap", do_strap), TAKES("shoes", do_shoes), TAKES("gloves", do_gloves), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat),
+static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("strap", do_strap), TAKES("shoes", do_shoes), TAKES("gloves", do_gloves), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat), TAKES("saddle", do_saddle),
     TAKES("skeleton", do_skeleton), TAKES("human", do_human), TAKES("beast", do_beast), TAKES("fat", do_fat), TAKES("maw", do_maw), TAKES("eye", do_eye), TAKES("crust", do_crust), TAKES("horn", do_horn), TAKES("skin", do_skin),
     TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("bandage", do_bandage), TAKES("chain", do_chain), TAKES("necklace", do_necklace),

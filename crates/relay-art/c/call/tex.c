@@ -957,7 +957,7 @@ static RTexture *call_texture_of(Star *s, const Val *a, bool named) {
     static const char *const N[] = {"mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap", "sets", "grain"};
     static const Out WAYS[] = {{"glb", TEX_OUT_GLB, "in the file"}, {"png", TEX_OUT_PNG, "beside it"}, {"both", TEX_OUT_BOTH, "in it and beside it"}, {"png16", TEX_OUT_PNG16, "beside it, normals in 16 bits"}, {"dds", TEX_OUT_DDS, "beside it, packed for the graphics card"}};
     // tex.body()'s own: a face is looked at closest.
-    static const struct { const char *name; double by; } PELT[] = {{"Whisker", 0.2}, {"Head", 2.0}, {"Eye", 5.}, {"Teeth", 0.8}, {"Mouth", 0.6}, {"Fur", 0.75}, {"Hair", 0.9}, {"Membrane", 0.45}, {"Horn", 1.2}, {"Claw", 2.0}}, SKIN[] = {{"Head", 3.6}, {"Eye", 5.}, {"Hair", 1.2}, {"Teeth", 0.8}, {"Mouth", 0.5}};
+    static const struct { const char *name; double by; } PELT[] = {{"Whisker", 0.2}, {"Head", 2.0}, {"Eye", 5.}, {"Teeth", 0.8}, {"Mouth", 0.6}, {"Fur", 0.75}, {"Hair", 0.9}, {"Membrane", 0.45}, {"Horn", 1.2}, {"Claw", 2.0}, {"Shell", 1.3}}, SKIN[] = {{"Head", 3.6}, {"Eye", 5.}, {"Hair", 1.2}, {"Teeth", 0.8}, {"Mouth", 0.5}};
     BOUND(b);
     if (!star_bind(s, &b, "texture", N, COUNT(N), named, a[0], a[1])) return NULL;
     RTexture *t = NEW(RTexture, (RTexture){.span = here(s)}); Val v = got(&b, "mats"); const Val *p; size_t n = 0;

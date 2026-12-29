@@ -197,7 +197,7 @@ DO(do_scene, "scene", 0, "things", "floor")
 }
 /// True, or the clip it stands as.
 static RTextOpt stands(Bound *b, const char *n) { Val v = got(b, n); if (!given(v)) return (RTextOpt){0}; if (is_text(v)) return (RTextOpt){true, said(v)}; return (RTextOpt){flag(b, n, false), T("")}; }
-DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance", "slope", "over", "kg")
+DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance", "slope", "over", "kg", "gait")
     RWalk o = {0}; bool path = has(&b, "path"); Val v, d; const Val *p; size_t n;
     if (path) o.path = call_points2(s, got(&b, "path"), "walk() `path`");
     if (path && !BAD && !o.path.n) star_fail(s, "walk() `path` needs a point to go to, such as [(0, -2), (2, -4)]");
@@ -222,6 +222,8 @@ DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway"
     if (!BAD && o.load.is && !among(o.load.v, 0., 300.)) star_fail(s, "walk() `kg` is how heavy what it carries is, 10 a crate, 40 a sack, 75 a person: up to 300");
     o.turn = real(&b, "turn", 0.); o.speed = call_over_none(s, real(&b, "speed", 1.), "walk() `speed`"); o.cycles = count(&b, "cycles", least_, least_);
     if (pairs(&b, "legs", &d, &p, &n)) for (size_t i = 0; i < n && named(&b, "legs", p[i]); i++) ADD(o.legs, (RTextReal){said(p[i]), num(s, star_get(s, d, p[i]), "walk() `legs`")});
+    o.gait = maybe_text(&b, "gait");
+    if (!BAD && o.gait.is) WORD(o.gait.v, four_WORDS, "walk() `gait`");
     o.stand = maybe(&b, "stand"); o.lift = maybe(&b, "lift");
     if (!BAD && o.lift.is && !among(o.lift.v, 0., 0.6)) star_fail(s, "walk() `lift` is how many metres a foot rises, .05 in a walk and .2 in a run, not %g", o.lift.v);
     o.bob = maybe(&b, "bob"); o.sway = maybe(&b, "sway"); o.twist = maybe(&b, "twist"); o.swing = maybe(&b, "swing"); o.lean = maybe(&b, "lean"); o.narrow = real(&b, "narrow", 0.75); o.crouch = real(&b, "crouch", 0.);

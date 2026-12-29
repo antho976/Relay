@@ -234,8 +234,10 @@ float beast_between(const BeastHide *h, V3 q) {
 Row2 beast_leather(const BeastHide *h, V3 q) {
     const BeastHead *d = &h->head;
     V3 t = beast_of_place(d, q);
-    if (t.c[1] < 0.2f || fabsf(t.c[0]) > 0.8f || fabsf(t.c[2]) > 1.f) return (Row2){{0.f, 0.f}};
-    bool nosed = h->plan.skull.ear_size[0] > 0.f && h->plan.foot.is != FOOT_HOOF;
+    // A trunk is skin like the rest of it, from the lip's end on, and so is an ear so large that it lies over the cheek.
+    const bool trunked = d->of.snout.n > 0;
+    if (t.c[1] < 0.2f || fabsf(t.c[0]) > 0.8f || fabsf(t.c[2]) > 1.f || (trunked && (t.c[1] > beast_front(d) || fabsf(t.c[0]) > beast_side(d, t.c[1], t.c[2]) + 0.05f))) return (Row2){{0.f, 0.f}};
+    bool nosed = !trunked && h->plan.skull.ear_size[0] > 0.f && h->plan.foot.is != FOOT_HOOF;
     float nt = d->of.nose[0], nu = d->of.nose[1], corner = beast_corner(d);
     // Down from the nose to the lip runs its cleft.
     float cleft = t.c[1] > nt - 0.03f && t.c[2] < nu && t.c[2] > beast_lips_at(d, t.c[1]) ? ease((0.012f - fabsf(t.c[0])) / 0.006f) : 0.f;
@@ -253,7 +255,7 @@ float beast_bare(const BeastHide *h, V3 p) {
     V3 q = mul(p, 1.f / h->size), e = beast_at_eye(d, q);
     float ball = beast_ball(d), lid = e.c[2] < 0.f || len(e) > 3.f * ball ? 0.f : ease(1.4f + beast_in_eye(d, q) / (ball * (d->of.ball < 0.045f ? 0.09f : 0.16f)));
     Row2 l = beast_leather(h, q);
-    return mostf(mostf(mostf(l.c[0], l.c[1]), lid), ease((0.009f - q.c[2]) / 0.006f));
+    return mostf(h->worn ? h->worn(h->tack, p) : 0.f, mostf(mostf(mostf(l.c[0], l.c[1]), lid), ease((0.009f - q.c[2]) / 0.006f)));
 }
 
 // ---- hair that hangs
@@ -288,15 +290,23 @@ bool beast_hangs(const BeastHide *h, V3 p, LongHair *out) {
         OnLine o = nearest(mid, 1, pl->tail.n, q);
         if (len(o.off) < mostf(AT(pl->tail, o.i).c[2], AT(pl->tail, o.i + 1).c[2]) * 1.6f) {
             float rest = -0.f, much = 0.45f * ease(((float)o.i + o.t) / 0.35f - 0.1f);
+            // A cow's tail is bare as its flank to near its end, and has a switch there; a horse's is hair from the dock on.
+            const bool switch_ = pl->kind->gait != NULL;
+            if (switch_) much = 0.45f * ease((((float)o.i + o.t) / (float)(pl->tail.n - 1) - 0.55f) / 0.20f);
             for (size_t i = o.i + 1; i + 1 < all; i++) rest += len(sub(mid[i + 1], mid[i]));
             float left = len(sub(mid[o.i + 1], mid[o.i])) * (1.f - o.t) + rest;
             V3 along = unit(sub(mid[o.i + 1], mid[o.i]));
-            *out = (LongHair){much, left * 1.04f * size, unit(add(mul(unit(o.off), 0.55f), along)), 0.05f * size, 0.004f * size, v3(0.f, 0.05f, -1.f), true};
+            *out = (LongHair){much, left * 1.04f * size, unit(add(mul(unit(o.off), switch_ ? 0.30f : 0.55f), along)), 0.05f * size, 0.004f * size, v3(0.f, 0.05f, -1.f), true};
             return much > 0.f;
         }
     }
-    if (pl->mane <= 0.f) return false;
     V3 t = beast_of_place(d, q);
+    if (d->of.beard > 0.f && t.c[1] > beast_front(d) - 0.32f && t.c[1] < beast_front(d) + 0.02f && fabsf(t.c[0]) < 0.075f && t.c[2] < beast_lips_at(d, t.c[1]) - 0.035f && t.c[2] > -0.45f) {
+        float on = (t.c[1] - beast_front(d) + 0.17f) / 0.15f, much = ease((0.075f - fabsf(t.c[0])) / 0.03f) * ease((1.f - on * on) * 2.f);
+        *out = (LongHair){much, plan_beard(pl) * (1.f - 5.f * fabsf(t.c[0])) * (1.f - 0.3f * on * on) * size, unit(v3(0.6f * t.c[0], -0.10f, -1.f)), 0.02f * size, 0.004f * size, unit(v3(t.c[0], 0.12f, -1.f)), false};
+        return much > 0.f;
+    }
+    if (pl->mane <= 0.f) return false;
     if (t.c[2] > 0.f && fabsf(t.c[0]) < 0.06f && t.c[1] >= -0.005f && t.c[1] < 0.09f) {
         float much = ease((0.06f - fabsf(t.c[0])) / 0.015f) * ease((t.c[1] + 0.005f) / 0.01f) * ease((0.09f - t.c[1]) / 0.02f);
         *out = (LongHair){much, pl->mane * 0.56f * (1.f - 5.f * fabsf(t.c[0])) * size, unit(add(mul(d->ahead, 0.7f), mul(d->up, 0.6f))), 0.030f * size, 0.007f * size, unit(v3(t.c[0] * 1.6f, -0.16f, -1.f)), false};

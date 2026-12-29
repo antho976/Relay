@@ -10,7 +10,7 @@
 #include "fig/kept.h"
 #include "fig/swayed.h"
 #include "groom/look.h"
-#include "beast/beast.h"
+#include "beast/back.h"
 #include "fig/people.h"
 
 struct FigHair { GroomCardsList of; };
@@ -141,10 +141,10 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
     RGroomRecipes all = groom_all_of(m, r, r->human ? &who : NULL, (GroomPaint){&toned, tone});
     if (r->beast && all.n) {
         *at = r->span;
-        if (!beast_hide(m, r->beast, &hide, why)) return false;
+        if (!beast_hide(m, r->beast, &hide, why) || !beast_saddled(m, r, n->threads, &hide, why)) return false;
         float coat = 0.f;
         for (size_t i = 0; i < hide.plan.coat.n; i++) coat = mostf(coat, hide.plan.coat.p[i].thick);
-        skin = (GroomHide){&hide, hair, hangs, falls, way, tuft, close_, bare, long_of, fig_word(m, r->beast->kind), hide.size, hide.plan.skull.ear_size[0], hide.plan.mane, coat, hide.plan.brush.n != 0, beast_ear_axes(&hide.head).c[2]};
+        skin = (GroomHide){&hide, hair, hangs, falls, way, tuft, close_, bare, long_of, fig_word(m, r->beast->kind), hide.size, hide.plan.skull.ear_size[0], hide.plan.mane, coat, hide.plan.brush.n != 0, beast_ear_axes(&hide.head).c[2], hide.plan.skull.beard > 0.f, hide.plan.kind->gait && hide.plan.mane <= 0.f};
         with.hide = &skin;
     }
     if (r->human && all.n) { with.lore = n->lore(n->of); with.ground = with.lore->ground; }

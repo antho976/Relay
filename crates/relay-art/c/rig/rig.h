@@ -224,6 +224,7 @@ struct Figure {
     float stoop;
     Guests guest;                   // one for each of its first joints; none for a body of our own
     Aliases also;
+    const char *gait;               // the way of going of its own that it has on four legs, a word of motion/four.c; NULL: none
 };
 
 // ---- rig.c
