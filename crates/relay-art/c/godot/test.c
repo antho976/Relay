@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
     PUSH(&m, b, 0);
     b.n--;
     if (!built_read(t, &m, "small.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
-    if (strcmp(argv[1], "kit")) {
+    if (!strcmp(argv[1], "told") || !strcmp(argv[1], "live")) {
         if (!strcmp(argv[1], "told")) told(&m, dir, &ones); else live(&m, dir, &ones);
         for (size_t i = 0; i < ones.n; i++) if (ones.p[i].built->painted) { stands(&m, dir, ones.p[i].built); break; }
         make_close(t);
