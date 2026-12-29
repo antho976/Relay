@@ -2,11 +2,12 @@
 # check.sh [folder ..]: strict warnings from two compilers, gcc's analyzer, then each folder's test.c by itself (no Rust round it) under the
 # tools that find a read or write outside a list, memory used after it is freed or never freed, memory read before it was written, undefined arithmetic, and
 # threads that clash. `fuzz` is a part too: what c/fuzz/run.sh ever found (tests/fuzz), played again under the first two. A test.c says its own runs in lines `// run: <words>` (memory and both compilers), `// threads: <words>`.
+# `gme` is gcc's own look at memory: clang keeps a constant list made in a loop for good, gcc does not, and a pointer kept to one is seen by gcc's alone.
 # `mem` also looks at every list that grows whether it is in its own memory (base/safe.h, MEM_STRICT).
 # (Where unwritten memory came from: build it once by hand with -fsanitize-memory-track-origins, three times as slow.)
 # LONG=<seconds> each run may take, 300 if not said: more of them on a PC that is busy. AT_ONCE=<n> folders at a time, all if not said: some runs take 6 GB.
-# BUILD="<kinds>" (gcc clang mem new thr): builds what those need and tries nothing, so that several machines can share the work (.github/workflows/relay-art.yml).
-# Every file of c/ is built for each of the five every time, but what has not changed is taken as it was (kept.sh).
+# BUILD="<kinds>" (gcc clang mem gme new thr): builds what those need and tries nothing, so that several machines can share the work (.github/workflows/relay-art.yml).
+# Every file of c/ is built for each of the six every time, but what has not changed is taken as it was (kept.sh).
 cd "$(dirname "$0")" || exit 1
 [ $# = 0 ] && set -- $(for t in */test.c; do dirname "$t"; done) fuzz
 fuzz=; [[ " $* " = *" fuzz "* ]] && { fuzz=$(cd fuzz && ls fuzz_*.c | sed 's/^fuzz_//;s/\.c$//' | grep -v '^play$'); set -- $(printf '%s\n' "$@" | grep -vx fuzz); }
@@ -18,15 +19,16 @@ declare -A how=(
   [gcc]="gcc $base -O2 $analyzer"
   [clang]="clang $base -O2"
   [mem]="clang $base -O1 -g -DMEM_STRICT -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
+  [gme]="gcc $base -O1 -g -DMEM_STRICT -fsanitize=address -fsanitize-address-use-after-scope -Wno-error"
   [new]="clang $base -O1 -g -fsanitize=memory -fno-sanitize-recover=all"
   [thr]="clang $base -O1 -g -fsanitize=thread")
 # The C++ others wrote, if there is any (other/build.sh), under the checkers too, so that what we hand it is seen.
 cpp() { [ -x other/build.sh ] || return 0; case $1 in gcc) other/build.sh g++ -O2;; clang) other/build.sh clang++ -O2;;
-  mem) other/build.sh clang++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all;; new) other/build.sh clang++ -O1 -g -fsanitize=memory -fno-sanitize-recover=all;;
+  mem) other/build.sh clang++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all;; gme) other/build.sh g++ -O1 -g -fsanitize=address;; new) other/build.sh clang++ -O1 -g -fsanitize=memory -fno-sanitize-recover=all;;
   thr) other/build.sh clang++ -O1 -g -fsanitize=thread;; esac; }
 ls */*.c | grep -vE '/(test|fuzz)' > "$o/all"
 [ -n "$BUILD" ] || ./names.sh || bad=1
-for k in ${BUILD:-gcc clang mem new thr}; do
+for k in ${BUILD:-gcc clang mem gme new thr}; do
   ./kept.sh ${how[$k]} < "$o/all" > "$o/$k.list" 2> "$o/$k.err" && x=$(cpp $k 2>> "$o/$k.err") || { echo "BAD  $k does not build"; grep -m5 -A3 -E 'error|warning' "$o/$k.err"; echo "NOT CLEAN"; exit 1; }
   [ -z "$BUILD" ] || { echo "ok   $k is built"; continue; }
   ar rcsT "$o/$k.a" $(cat "$o/$k.list") $x
@@ -40,7 +42,7 @@ one() { # one <name> <program> <words>: its last line, or its head if it fails, 
   if [ $end = 0 ]; then echo "ok   $1 $3: $(tail -1 "$o/$1" | cut -c1-140)$t"; return; fi
   touch "$o/bad"; if [ $end = 124 ]; then echo "BAD  $1 $3: not done in ${LONG:-300} s, so not known"; else echo "BAD  $1 $3"; head -24 "$o/$1"; [ "$(wc -l < "$o/$1")" -le 24 ] || { echo "..."; tail -n +25 "$o/$1" | tail -6; }; fi; }
 for d in "$@"; do while [ "$(jobs -rp | wc -l)" -ge "${AT_ONCE:-999}" ]; do wait -n; done; (
-  n=0; while read -r w; do n=$((n+1)); for c in gcc clang mem new; do one "$d.$n.$c" "$o/$d.$c" "$w" & done; wait
+  n=0; while read -r w; do n=$((n+1)); for c in gcc clang mem gme new; do one "$d.$n.$c" "$o/$d.$c" "$w" & done; wait
     cmp -s "$o/$d.$n.gcc" "$o/$d.$n.clang" || { echo "BAD  $d $w: gcc and clang do not say the same"; touch "$o/bad"; }
   done < <(sed -n 's|^// run: ||p' "$d/test.c")
   while read -r w; do n=$((n+1)); TSAN_OPTIONS=halt_on_error=1 one "$d.$n.thr" "$o/$d.thr" "$w"; done < <(sed -n 's|^// threads: ||p' "$d/test.c")
