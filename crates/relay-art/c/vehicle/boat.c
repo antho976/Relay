@@ -218,6 +218,7 @@ void boat_rowing(Craft *b) {
         shell_block(craft_on(b, c, WOOD), stand_at(d3(0., y3, z - 0.018)), d3(-w2, -0.018, 0.), d3(w2, 0.018, 0.018), 0.003);
     }
     shell_block(craft_on(b, c, WOOD), stand_turn(stand_at(d3(0., 0.70, z + 0.075)), 0, 38.), d3(-0.27, -0.045, -0.010), d3(0.27, 0.045, 0.010), 0.004);
+    FOR(double, x3, -0.2, 0.2) shell_block(craft_on(b, c, WOOD), stand_at(d3(x3, 0.70, z)), d3(-0.014, -0.022, 0.006), d3(0.014, 0.022, 0.078), 0.003);
     // ---- the rudder, hung on the stern
     D3 p = stand_of(f, d3(0., 0.10, 0.075));
     craft_bone(b, "rudder", c, p, f.y);

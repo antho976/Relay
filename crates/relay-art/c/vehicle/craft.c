@@ -83,8 +83,9 @@ size_t craft_count(const Craft *k) {
     EACH(PartAt, p, k->parts) n += (double)p->s.t.n * craft_share_of(k, p->of);
     return place(n);
 }
-static bool smooth(Stuff m) { return m == PAINT || m == SECOND || m == GLASS; }
-/// Light runs over painted panels, where every triangle that goes shows, so they lose theirs last.
+static bool smooth(Stuff m) { return m == PAINT || m == SECOND || m == GLASS || m == SAIL; }
+/// Light runs over painted panels, where every triangle that goes shows, so they lose theirs last; so does a sail, whose two sides lie
+/// so near each other that they would go through one another.
 double craft_share_of(const Craft *k, Stuff m) {
     size_t of = 0;
     EACH(PartAt, p, k->parts) if (smooth(p->of)) of += p->s.t.n;

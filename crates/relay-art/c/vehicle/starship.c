@@ -150,25 +150,27 @@ static void foil(Craft *b, const char *bone, const Foil *f, Reals cuts, Tup2 fla
     Mem *mem = b->mem;
     double w = foil_span(f), h = foil_chord(f), back = 0.80;
     Lay l = craft_lay(b, 0.24);
-    Lay l2 = (Lay){.step = l.step, .gap = 0.0035, .r = 0.004, .deep = 0.014, .out = l.out, .back = l.back, .flip = l.flip};
+    Lay l2 = (Lay){.step = l.step, .gap = 0.0035, .r = 0.004, .deep = 0.014, .out = l.out, .back = l.back, .flip = l.flip, .shut = true};
     Reals us = {0};
     EACH(double, c, cuts) PUSH(mem, us, c * w);
     FOR(double, side, 1., -1.) {
         FoilS s = {f, w, h, side};
-        Lay l3 = (Lay){.step = l2.step, .gap = l2.gap, .r = l2.r, .deep = l2.deep, .out = l2.out, .back = l2.back, .flip = side < 0.};
+        Lay l3 = (Lay){.step = l2.step, .gap = l2.gap, .r = l2.r, .deep = l2.deep, .out = l2.out, .back = l2.back, .flip = side < 0., .shut = true};
         Reals vs = {0};
         FOR(double, v, 0.055, 0.27, 0.52, back) PUSH(mem, vs, v * h);
         FoilFn of_ = {stripe};
         plates(b, bone, (Surf){foil_s, &s}, us, vs, (Choice){foil_fn, &of_}, l3, seed + (size_t)(side > 0.));
-        // What does not move beside the flap.
+        // What does not move beside the flap: one sees behind it when that is up.
+        Lay beside = l3;
+        beside.shut = false;
         FOR(D2, q, {{0., flap.b.c[0]}}, {{flap.b.c[1], 1.}}) {
             double a = q.c[0], e = q.c[1];
             if (e - a > 0.02) {
-                shell_panel(craft_on(b, bone, PAINT), (Surf){foil_s, &s}, drawn_boxed(mem, a * w, back * h, e * w, h * 0.995, 0.005), (Outlines){0}, l3);
+                shell_panel(craft_on(b, bone, PAINT), (Surf){foil_s, &s}, drawn_boxed(mem, a * w, back * h, e * w, h * 0.995, 0.005), (Outlines){0}, beside);
             }
         }
         shell_panel(craft_on(b, flap.a, PAINT), (Surf){foil_s, &s}, drawn_boxed(mem, flap.b.c[0] * w, (back + 0.012) * h, flap.b.c[1] * w, h * 0.995,
-            0.01), (Outlines){0}, (Lay){.step = l3.step, .gap = 0.006, .r = l3.r, .deep = l3.deep, .out = l3.out, .back = l3.back, .flip = l3.flip});
+            0.01), (Outlines){0}, (Lay){.step = l3.step, .gap = 0.006, .r = l3.r, .deep = l3.deep, .out = l3.out, .flip = l3.flip});
     }
     size_t n = craft_sides(b, 10, 1);
     FoilCore core = {mem, n, f};
@@ -216,7 +218,7 @@ void starship_whole(Craft *b) {
     SpaceshipS s = {k};
     double long_ = wrap_long(&k.w);
     Lay l = craft_lay(b, 0.16);
-    Lay l2 = (Lay){.step = l.step, .gap = 0.004, .r = 0.005, .deep = 0.022, .out = l.out, .flip = l.flip};
+    Lay l2 = (Lay){.step = l.step, .gap = 0.004, .r = 0.005, .deep = 0.022, .out = l.out, .flip = l.flip, .shut = true};
     // ---- the body's plates; the canopy's place is left open
     Reals us = {0};
     FOR(double, u, 0., 0.235, 0.46, 0.66, 0.83, 1.) PUSH(mem, us, u * long_);
@@ -261,9 +263,13 @@ void starship_whole(Craft *b) {
     cockpit(b, &k, cu, d2(c0, c1), AT(vs, 4));
     // ---- the back of the body: a dark wall with pipes
     D3s ring = {0};
-    for (size_t i = 0; i < 40; i++) PUSH(mem, ring, spaceship_s(&s, d2(2. * long_ * (double)i / 40. - long_, AT(vs, 14) - 0.02)));
+    for (size_t i = 0; i < 40; i++) {
+        // As far out as the dark sheet under the plates, and a little more, so that they meet.
+        D2 q = d2(2. * long_ * (double)i / 40. - long_, AT(vs, 14) - 0.02);
+        PUSH(mem, ring, dmad(spaceship_s(&s, q), surf_way((Surf){spaceship_s, &s}, q), -0.014));
+    }
     D2s o = {0};
-    EACH(D3, p, ring) PUSH(mem, o, d2(-p.c[0] * 0.97, (p.c[2] - 1.84) * 0.97));
+    EACH(D3, p, ring) PUSH(mem, o, d2(-p.c[0], p.c[2] - 1.84));
     double y3 = AT(ring, 0).c[1];
     Stand f = (Stand){d3(0., y3 - 0.06, 1.84), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)};
     shell_slab(craft_on(b, c, TRIM), f, o, -0.05, 0., 0.01);
@@ -304,7 +310,7 @@ void starship_whole(Craft *b) {
     }
     FOR(double, a, 45., 135., 225., 315.) {
         double a2 = radians(a), s2 = sin(a2), q2 = cos(a2);
-        shell_slab(craft_on(half2, c, PAINT), (Stand){f2.o, f2.z, dadd(dmul(f2.x, q2), dmul(f2.y, s2)), dadd(dmul(f2.x, s2), dmul(f2.y, -q2))},
+        shell_slab(craft_on(half2, c, PAINT), (Stand){f2.o, f2.z, dadd(dmul(f2.x, q2), dmul(f2.y, s2)), dadd(dmul(f2.x, -s2), dmul(f2.y, q2))},
             THE(D2s, {{0.80, 0.10}}, {{1.22, 0.05}}, {{1.30, 0.24}}, {{1.10, 0.24}}), -0.006, 0.006, 0.002);
     }
     w = (Foil){.r = KEPT(mem, D3s, {{0.80, 2.35, 2.36}}, {{0.80, 4.70, 2.22}}), .t = KEPT(mem, D3s, {{1.62, 4.25, 4.02}}, {{1.62, 5.25, 4.02}}),
@@ -373,7 +379,7 @@ static void cockpit(Craft *b, const Body *k, double cu, D2 v, double split) {
     Lay l = craft_lay(b, 0.075);
     Lay fine = (Lay){.step = l.step, .gap = 0.002, .r = 0.004, .deep = 0.022, .out = l.out, .back = true, .flip = l.flip};
     Lay l2 = craft_lay(b, 0.075);
-    Lay glass = (Lay){.step = l2.step, .out = -0.007, .back = l2.back, .flip = l2.flip};
+    Lay glass = (Lay){.step = l2.step, .r = 0.002, .deep = 0.004, .out = -0.007, .back = l2.back, .flip = l2.flip};
     double e = 0.975 * cu;
     FOR(Tup3, k2, {c, v.c[0] + 0.02, cut}, {"canopy", cut, v.c[1] - 0.02}) {
         const char *bone = k2.a;
@@ -410,7 +416,7 @@ static void cockpit(Craft *b, const Body *k, double cu, D2 v, double split) {
     }
     // ---- in it
     gear_seat(b, c, stand_turn(stand_at(d3(0., -2.12, 1.66)), 0, 8.), 0.74, true);
-    shell_block(craft_on(b, c, CABIN), HERE, d3(-0.24, -2.34, 1.42), d3(0.24, -1.86, 1.58), 0.03);
+    shell_block(craft_on(b, c, CABIN), HERE, d3(-0.24, -2.34, 1.42), d3(0.24, -1.46, 1.58), 0.03);
     shell_block(craft_on(b, c, CABIN), stand_turn(stand_at(d3(0., -1.62, 1.98)), 0, 12.), d3(-0.24, -0.02, -0.55), d3(0.24, 0.08, 0.42), 0.03);
     FOR(double, x, -0.17, 0.17) shell_rod(craft_on(b, c, METAL), d3(x, -1.58, 1.5), d3(x, -1.50, 2.42), 0.018, 8);
     FOR(double, x2, -0.055, 0.055) {
@@ -418,7 +424,7 @@ static void cockpit(Craft *b, const Body *k, double cu, D2 v, double split) {
             {{x2, -2.05, 1.74}}), 4), drawn_boxed(mem, -0.018, -0.003, 0.018, 0.003, 0.001), d3(0., -1., 0.2), false);
     }
     D3 g = cockpit_s(&s, d2(0., mix(v.c[0], split, 0.55)));
-    Stand desk = (Stand){d3(0., g.c[1] + 0.05, g.c[2] - 0.07), d3(1., 0., 0.), dunit(d3(0., -0.42, 0.90)), dunit(d3(0., 0.90, 0.42))};
+    Stand desk = (Stand){d3(0., g.c[1] + 0.05, g.c[2] - 0.07), d3(-1., 0., 0.), dunit(d3(0., -0.42, 0.90)), dunit(d3(0., 0.90, 0.42))};
     shell_slab(craft_on(b, c, CABIN), desk, drawn_round(mem, THE(D3s, {{-0.40, -0.34, 0.05}}, {{0.40, -0.34, 0.05}}, {{0.36, 0.05, 0.08}},
         {{0.14, 0.11, 0.08}}, {{-0.14, 0.11, 0.08}}, {{-0.36, 0.05, 0.08}}), 3), -0.16, 0., 0.012);
     FOR(D4, k3, {{-0.215, -0.10, 0.105, 0.080}}, {{0.215, -0.10, 0.105, 0.080}}, {{0., -0.05, 0.085, 0.100}}, {{0., -0.24, 0.150, 0.055}}) {
@@ -426,7 +432,7 @@ static void cockpit(Craft *b, const Body *k, double cu, D2 v, double split) {
         shell_block(craft_on(b, c, TRIM), desk, d3(x3 - w - 0.01, y3 - h - 0.01, 0.), d3(x3 + w + 0.01, y3 + h + 0.01, 0.010), 0.004);
         gear_screen(b, c, (Stand){stand_of(desk, d3(x3, y3, 0.011)), d3(-1., 0., 0.), desk.y, desk.z}, w, h);
     }
-    shell_slab(craft_on(b, c, GLASS), (Stand){dadd(stand_of(desk, d3(0., 0.18, -0.02)), d3(0., 0., 0.)), d3(1., 0., 0.), dunit(d3(0., -0.55, 0.84)),
+    shell_slab(craft_on(b, c, GLASS), (Stand){dadd(stand_of(desk, d3(0., 0.18, -0.02)), d3(0., 0., 0.)), d3(-1., 0., 0.), dunit(d3(0., -0.55, 0.84)),
         dunit(d3(0., 0.84, 0.55))}, drawn_round(mem, THE(D3s, {{-0.10, -0.07, 0.02}}, {{0.10, -0.07, 0.02}}, {{0.10, 0.10, 0.02}},
         {{-0.10, 0.10, 0.02}}), 3), 0., 0.005, 0.);
     FOR(double, x3, -1., 1.) {
@@ -603,6 +609,11 @@ static void engine(Craft *b) {
     FOR(double, r, 0.22, 0.32, 0.41) {
         shell_hoop(craft_on(b, p, STEEL), g, THE(D2s, {{r - 0.012, 0.02}}, {{r, 0.0}}, {{r + 0.012, 0.02}}, {{r, 0.05}}, {{r - 0.012, 0.02}}), n / 2);
     }
+    // Four arms hold the rings.
+    for (int i = 0; i < 4; i++) {
+        EngineQ3 q3 = {g};
+        shell_rod(craft_on(b, p, STEEL), engine_q3(&q3, TAU * i / 4., 0.10, 0.022), engine_q3(&q3, TAU * i / 4., 0.455, 0.022), 0.007, 6);
+    }
 }
 
 typedef struct { D3 at; D3 d; double x; } LegO;
@@ -643,10 +654,10 @@ static void leg(Craft *b, const char *n, D3 at, double out, const char *c) {
     const char *door = door_of(mem, n);
     double x2 = at.c[0] + 0.185, z = at.c[2] - 0.12;
     craft_bone(b, door, c, d3(x2, at.c[1] + 0.2, z), d3(0., 1., 0.));
-    Stand f = (Stand){d3(x2, 0., z), d3(0., 1., 0.), dunit(d3(0.30, 0., -1.)), dunit(d3(1., 0., 0.30))};
+    Stand f = (Stand){d3(x2, 0., z), d3(0., 1., 0.), dunit(d3(0.30, 0., -1.)), dunit(d3(-1., 0., -0.30))};
     shell_slab(craft_on(b, door, PAINT), f, drawn_round(mem, THE(D3s, {{at.c[1] - 0.20, 0., 0.01}}, {{at.c[1] + 0.68, 0., 0.01}},
-        {{at.c[1] + 0.60, 0.34, 0.06}}, {{at.c[1] - 0.10, 0.34, 0.06}}), 3), 0., 0.022, 0.006);
+        {{at.c[1] + 0.60, 0.34, 0.06}}, {{at.c[1] - 0.10, 0.34, 0.06}}), 3), -0.022, 0., 0.006);
     shell_slab(craft_on(b, door, TRIM), f, drawn_round(mem, THE(D3s, {{at.c[1] - 0.12, 0.05, 0.01}}, {{at.c[1] + 0.58, 0.05, 0.01}},
-        {{at.c[1] + 0.53, 0.29, 0.05}}, {{at.c[1] - 0.05, 0.29, 0.05}}), 3), -0.012, 0.004, 0.004);
-    shell_rod(craft_on(b, door, STEEL), stand_of(f, d3(at.c[1] + 0.1, 0.16, -0.01)), d3(at.c[0] + 0.05, at.c[1] + 0.12, at.c[2] - 0.06), 0.012, 7);
+        {{at.c[1] + 0.53, 0.29, 0.05}}, {{at.c[1] - 0.05, 0.29, 0.05}}), 3), -0.004, 0.012, 0.004);
+    shell_rod(craft_on(b, door, STEEL), stand_of(f, d3(at.c[1] + 0.1, 0.16, 0.01)), d3(at.c[0] + 0.05, at.c[1] + 0.12, at.c[2] - 0.06), 0.012, 7);
 }

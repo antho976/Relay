@@ -76,6 +76,7 @@ D2s drawn_boxed(Mem *mem, double x0, double y0, double x1, double y1, double r);
 D2s drawn_disc(Mem *mem, double x, double y, double r, size_t n);
 D2s drawn_arc(Mem *mem, double x, double y, double r, double a, double b, size_t n);   // from one angle to another in degrees
 D2s drawn_walked(Mem *mem, D2s o, double step);           // its long sides parted, each corner kept
+D2s drawn_uncrossed(Mem *mem, D2s o);                      // without the little loops it makes where it goes over itself
 bool drawn_within(D2 p, Outlines loops);
 D3s drawn_curve(Mem *mem, D3s p, size_t per);             // a line through places with no corners, `per` points between two
 D2s drawn_reversed(Mem *mem, D2s l);
@@ -107,8 +108,9 @@ D3 surf_way(Surf s, D2 q);
 
 /// How a panel is laid: the metres between its points (infinite for what is flat); half of what is left between it and the next, the
 /// radius its rim is rolled by, how far that goes in; so far out of the surface, less than 0 for in; whether it has an inside too,
-/// `deep` behind its face; whether the surface is drawn the other way round, its outside where it is clockwise.
-typedef struct { double step, gap, r, deep, out; bool back, flip; } Lay;
+/// `deep` behind its face, with as many points as that; whether the surface is drawn the other way round, its outside where it is
+/// clockwise; whether it lies on something shut, so that nobody sees its inside and it has none.
+typedef struct { double step, gap, r, deep, out; bool back, flip, shut; } Lay;
 #define LAY ((Lay){.step = 0.07, .gap = 0.0022, .r = 0.0025, .deep = 0.018})
 
 /// Triangles of one stuff. A point's own way out is nought where its faces' angles say it.

@@ -41,6 +41,18 @@ static void pod(Shell *s, D4s l, double k, size_t nu, size_t nv) {
     PodE e = {k};
     PodSkin of_ = {&at, p, y, &e};
     shell_grid(s, (Surf){pod_skin, &of_}, nu, nv, true);
+    // Its two ends, shut.
+    Rings rings = {0};
+    FOR(double, v, 0., 1.) {
+        D3s ring = {0};
+        for (size_t i = 0; i < nu; i++) PUSH(mem, ring, pod_skin(&of_, d2((double)i / (double)nu, v)));
+        PUSH(mem, rings, ring);
+    }
+    Shell ends = {.mem = mem};
+    shell_loft(&ends, rings, true, true, true);
+    ends.t = PART(ends.t, 2 * nu, ends.t.n);
+    ends.soft = PART(ends.soft, 2 * nu, ends.soft.n);
+    shell_add(s, &ends);
 }
 
 static D3 motorbike_pad(const void *of, D2 q) {
@@ -204,7 +216,7 @@ void bike_motorbike(Craft *b) {
         D3 at = k2.b;
         double z = k2.c;
         shell_rod(craft_on(half5, bone, TRIM), at, dadd(at, d3(0.070, 0., 0.)), 0.006, 8);
-        Stand f2 = (Stand){dadd(at, d3(0.090, 0., 0.)), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., z, 0.)};
+        Stand f2 = (Stand){dadd(at, d3(0.090, 0., 0.)), d3(-z, 0., 0.), d3(0., 0., 1.), d3(0., z, 0.)};
         D2s e = KEPT(mem, D2s, {{0.010, -0.040}}, {{0.018, -0.030}}, {{0.022, -0.010}}, {{0.022, 0.006}});
         shell_turned(craft_on(half5, bone, TRIM), f2, e, 14);
         shell_turned(craft_on(half5, bone, AMBER), f2, THE(D2s, {{0.021, 0.004}}, {{0.020, 0.014}}, {{0.012, 0.021}}, {{0., 0.023}}), 14);
@@ -213,7 +225,7 @@ void bike_motorbike(Craft *b) {
     front(b, head, rake);
     // Stand, down on its left when it is parked.
     craft_bone(b, "stand", c, d3(0.12, 0.10, 0.275), d3(0., 1., 0.));
-    shell_tube(craft_on(b, "stand", TRIM), THE(D3s, {{0.12, 0.10, 0.275}}, {{0.20, 0.14, 0.15}}, {{0.265, 0.17, 0.022}}), 0.010, 8);
+    shell_tube(craft_on(b, "stand", TRIM), THE(D3s, {{0.12, 0.10, 0.275}}, {{0.20, 0.14, 0.15}}, {{0.268, 0.171, 0.012}}), 0.010, 8);
     shell_slab(craft_on(b, "stand", TRIM), stand_at(d3(0.275, 0.175, 0.)), drawn_round(mem, THE(D3s, {{-0.03, -0.04, 0.015}}, {{0.03, -0.04, 0.015}},
         {{0.03, 0.04, 0.015}}, {{-0.03, 0.04, 0.015}}), 3), 0.004, 0.016, 0.003);
     craft_point(b, "seat_rider", c, d3(0., 0.27, 0.85), d3(0., 0., 0.));

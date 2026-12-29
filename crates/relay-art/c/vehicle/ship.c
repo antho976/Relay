@@ -431,9 +431,18 @@ static void sail(Craft *b, const char *bone, Surf s, Spots n, Reals reefs) {
     Shell *k = craft_on(b, bone, SAIL);
     SailE e = {s};
     SailSkin of_ = {s, &e};
-    shell_grid(k, (Surf){sail_skin, &of_}, AT(n, 0), AT(n, 1), true);
+    // Its other side is cut into the very same triangles: two that were cut otherwise would go through each other where it bellies.
     SailSkin2 of2 = {s, &e};
-    shell_grid(k, (Surf){sail_skin2, &of2}, AT(n, 0), AT(n, 1), true);
+    Shell front = {.mem = mem}, back = {.mem = mem};
+    shell_grid(&front, (Surf){sail_skin, &of_}, AT(n, 0), AT(n, 1), true);
+    shell_grid(&back, (Surf){sail_skin2, &of2}, AT(n, 0), AT(n, 1), true);
+    uint32_t w = (uint32_t)AT(n, 0);
+#define ACROSS(x) ((x) / (w + 1) * (w + 1) + w - (x) % (w + 1))
+    back.t.n = back.soft.n = 0;
+    for (size_t i = 0; i < front.t.n; i++) { Tri t = AT(front.t, i); PUSH(mem, back.t, ((Tri){{ACROSS(t.v[0]), ACROSS(t.v[2]), ACROSS(t.v[1])}})); PUSH(mem, back.soft, true); }
+#undef ACROSS
+    shell_add(k, &front);
+    shell_add(k, &back);
     D3s l = (D3s){0};
     for (size_t i = 0; i < AT(n, 0); i++) PUSH(mem, l, surf_at(s, d2((double)i / (double)AT(n, 0), 0.)));
     for (size_t i2 = 0; i2 < AT(n, 1); i2++) PUSH(mem, l, surf_at(s, d2(1., (double)i2 / (double)AT(n, 1))));
@@ -780,11 +789,12 @@ static void decks(Craft *b, const Keel *h) {
     shell_hoop(craft_on(b, "helm", ROPE), stand_along(d3(0., y - 0.2, z + 1.02), d3(0., 1., 0.), d3(1., 0., 0.)), o2, 14);
     size_t n = craft_sides(b, 18, 2);
     shell_block(craft_on(b, c, WOOD), stand_at(d3(0., y - 1.75, z - 0.02)), d3(-0.30, -0.22, 0.), d3(0.30, 0.22, 0.92), 0.03);
-    shell_turned(craft_on(b, c, METAL), stand_at(d3(0., y - 1.75, z + 0.90)), THE(D2s, {{0.17, 0.}}, {{0.17, 0.05}}, {{0.15, 0.13}}, {{0.08, 0.20}},
+    shell_turned(craft_on(b, c, METAL), stand_at(d3(0., y - 1.75, z + 0.90)), THE(D2s, {{0.17, -0.02}}, {{0.17, 0.05}}, {{0.15, 0.13}}, {{0.08, 0.20}},
         {{0., 0.22}}), n);
     D3 by = d3(0., yf + 0.25, decks_fore(&fore, yf) + 0.80);
     shell_turned(craft_on(b, c, METAL), stand_at(by), THE(D2s, {{0.20, -0.02}}, {{0.205, 0.}}, {{0.15, 0.06}}, {{0.115, 0.18}}, {{0.10, 0.28}},
         {{0.05, 0.33}}, {{0., 0.34}}), n);
+    shell_rod(craft_on(b, c, METAL), dadd(by, d3(0., 0., 0.31)), dadd(by, d3(0., 0., 0.50)), 0.022, 8);   // what it hangs by
     FOR(double, s, -1., 1.) {
         shell_tube(craft_on(b, c, WOOD), drawn_curve(mem, THE(D3s, {{s * 0.34, by.c[1], decks_fore(&fore, yf)}}, {{s * 0.34, by.c[1], by.c[2] + 0.15}},
             {{s * 0.20, by.c[1], by.c[2] + 0.42}}, {{0., by.c[1], by.c[2] + 0.50}}), 4), 0.045, 8);

@@ -216,6 +216,31 @@ static D3 body_top(const Body *k, D2 q) {
     return d3(p.c[0] * (q.c[0] < 0. ? -1. : 1.), p.c[1], p.c[2]);
 }
 
+/// An outline whose gentle corners are a curve through them: only what turns by more than fifty degrees stays a corner.
+static D2s eased(Mem *mem, Surf s, D2s o) {
+    size_t n = o.n, first = n;
+    Flags sharp = {0};
+    for (size_t i = 0; i < n; i++) {
+        D3 a = surf_at(s, AT(o, (i + n - 1) % n)), b = surf_at(s, AT(o, i)), c = surf_at(s, AT(o, (i + 1) % n));
+        bool is = ddot(dunit(dsub(b, a)), dunit(dsub(c, b))) < 0.64;
+        PUSH(mem, sharp, is);
+        if (is && first == n) first = i;
+    }
+    if (first == n) return o;
+    D2s to = {0};
+    D3s run = {0};
+    for (size_t k = 0; k <= n; k++) {
+        size_t i = (first + k) % n;
+        D2 q = AT(o, i);
+        PUSH(mem, run, d3(q.c[0], q.c[1], 0.));
+        if (!k || !AT(sharp, i)) continue;
+        D3s line = run.n > 2 ? drawn_curve(mem, run, 4) : run;
+        for (size_t j = 0; j + 1 < line.n; j++) PUSH(mem, to, d2(AT(line, j).c[0], AT(line, j).c[1]));
+        run = KEPT(mem, D3s, {{q.c[0], q.c[1], 0.}});
+    }
+    return to;
+}
+
 /// Glass in an opening, with the black seal round it.
 void car_glaze(Craft *b, const char *bone, Surf s, D2s hole, double seal, double step) {
     Mem *mem = b->mem;
@@ -249,7 +274,7 @@ D2s car_drawn_in(Mem *mem, Surf s, D2s o, double by) {
         double d = aa * bb - ab * ab;
         PUSH(mem, o2, d2(q.c[0] + (p * bb - r * ab) / d, q.c[1] + (r * aa - p * ab) / d));
     }
-    return o2;
+    return drawn_uncrossed(mem, o2);
 }
 
 static const double HATCH_R = 0.325;
@@ -434,6 +459,14 @@ static void pillars(Craft *b, Surf s, D2s cage, Outlines open, Lay l) {
     PUSH(mem, o, end);
     APPEND(mem, o, PART(cage, 2, cage.n));
     o = car_dedup(mem, o);
+    // Where two doors meet there is nothing between them: the way down their seam and up again is no part of the outline.
+    for (size_t i = 1; i + 1 < o.n;) {
+        D2 p = AT(o, i - 1), q = AT(o, i + 1);
+        if (hypot(p.c[0] - q.c[0], p.c[1] - q.c[1]) > 1e-3) { i++; continue; }
+        for (size_t j = i; j + 2 < o.n; j++) AT(o, j) = AT(o, j + 2);
+        o.n -= 2;
+        if (i > 1) i--;
+    }
     shell_panel(craft_on(b, "chassis", PAINT), s, o, (Outlines){0}, l);
     shell_panel(craft_on(b, "chassis", CABIN), s, o, (Outlines){0}, (Lay){.step = l.step, .gap = 0.003, .out = 0.030, .flip = true});
     Rings rim = {0};
@@ -734,9 +767,11 @@ void car_hatchback(Craft *b) {
     D2s ff = car_dedup(mem, THE(D2s, hatchback_post(&post, -0.735), hatchback_g(&g, -0.60, 1.035), hatchback_g(&g, -0.38, 1.185),
         hatchback_g(&g, -0.16, 1.312), hatchback_g(&g, -0.02, 1.352), hatchback_g(&g, 0.106, 1.363), hatchback_g(&g, 0.112, 1.15),
         hatchback_post(&post, 0.112)));
+    ff = eased(mem, (Surf){hatchback_house, &house}, ff);
     D2s rf = car_dedup(mem, THE(D2s, hatchback_post(&post, 0.112), hatchback_g(&g, 0.112, 1.15), hatchback_g(&g, 0.106, 1.363),
         hatchback_g(&g, 0.45, 1.368), hatchback_g(&g, 0.78, 1.352), hatchback_g(&g, 1.00, 1.300), hatchback_g(&g, 1.17, 1.185),
         hatchback_g(&g, 1.21, 1.09), hatchback_post(&post, 1.045)));
+    rf = eased(mem, (Surf){hatchback_house, &house}, rf);
     Lay l5 = craft_lay(b, 0.10);
     Lay lay_f = (Lay){.step = l5.step, .gap = l5.gap, .r = l5.r, .deep = 0.022, .out = l5.out, .back = true, .flip = l5.flip};
     D2s wf = car_drawn_in(mem, (Surf){hatchback_house, &house}, ff, 0.034);
@@ -886,7 +921,7 @@ void car_hatchback(Craft *b) {
         surf_way((Surf){hatchback_hull, &hull}, d2(0., hatchback_row(&row, 0.485))), 1.);
     // ---- under it, in it, and what it rolls on
     Seating k3 = (Seating){.front = -0.92, .wide = 0.70, .floor = 0.27, .dash = 0.905, .seats = KEPT(mem, Placeds, {0.36, -0.02, true}, {0.36, 0.84,
-        false}), .bench = true, .back = 1.55, .drive = 0.36};
+        false}), .bench = true, .back = 1.55, .drive = 0.36, .arch = yr - r - 0.02};
     car_cabin(b, &k3);
     HatchbackTrack of5 = {&house, body};
     shelf(b, (Track){hatchback_track, &of5}, -0.92, 0.905);
@@ -900,49 +935,63 @@ static Lay b_lay(double step, Lay l) {
     return (Lay){.step = step * l.step / 0.075, .gap = l.gap, .r = l.r, .deep = l.deep, .out = l.out, .back = l.back, .flip = l.flip};
 }
 
-typedef struct { Spots glyphs; size_t i; } PlateBit;
-static bool plate_bit(const PlateBit *me, size_t r, size_t c) { return r < 5 && ((AT(me->glyphs, me->i * 5 + r) >> (2 - c)) & 1) == 1; }
 
-/// A number plate with nothing on it, in its frame.
+typedef struct { D2s line; bool round; } PlateStroke;
+LIST(PlateStroke, PlateStrokes);
+static D2s plate_arc(Mem *mem, D2 mid, D2 r, double from, double to, size_t n) {
+    D2s o = {0};
+    for (size_t i = 0; i <= n; i++) { double a = radians(mix(from, to, (double)i / (double)n)); PUSH(mem, o, d2(mid.c[0] + r.c[0] * cos(a), mid.c[1] + r.c[1] * sin(a))); }
+    return o;
+}
+/// The strokes of a letter, in a box as wide and as high as 1.
+static PlateStrokes plate_letter(Mem *mem, char c) {
+    PlateStrokes o = {0};
+#define STROKE(round_, ...) PUSH(mem, o, ((PlateStroke){__VA_ARGS__, round_}))
+    switch (c) {
+    case 'R': {
+        D2s bowl = KEPT(mem, D2s, {{0.07, 0.96}});
+        APPEND(mem, bowl, plate_arc(mem, d2(0.55, 0.72), d2(0.40, 0.24), 90., -90., 6));
+        PUSH(mem, bowl, d2(0.07, 0.48));
+        STROKE(false, bowl);
+        STROKE(false, KEPT(mem, D2s, {{0.07, 0.}}, {{0.07, 1.}}));
+        STROKE(false, KEPT(mem, D2s, {{0.52, 0.47}}, {{0.95, 0.}}));
+        break;
+    }
+    case 'L': STROKE(false, KEPT(mem, D2s, {{0.10, 1.}}, {{0.10, 0.045}}, {{0.95, 0.045}})); break;
+    case 'Y':
+        STROKE(false, KEPT(mem, D2s, {{0.02, 1.}}, {{0.5, 0.46}}, {{0.98, 1.}}));
+        STROKE(false, KEPT(mem, D2s, {{0.5, 0.48}}, {{0.5, 0.}}));
+        break;
+    case '2': {
+        D2s all = plate_arc(mem, d2(0.5, 0.70), d2(0.43, 0.26), 160., -28., 8);
+        APPEND(mem, all, THE(D2s, {{0.09, 0.045}}, {{0.97, 0.045}}));
+        STROKE(false, all);
+        break;
+    }
+    case '0': { D2s all = plate_arc(mem, d2(0.5, 0.5), d2(0.43, 0.46), 0., 345., 23); STROKE(true, all); break; }
+    case '4': STROKE(false, KEPT(mem, D2s, {{0.98, 0.26}}, {{0.06, 0.26}}, {{0.70, 0.98}}, {{0.70, 0.}})); break;
+    default: break;
+    }
+#undef STROKE
+    return o;
+}
+/// A number plate in its frame.
 void car_plate(Craft *b, const char *bone, D3 at, D3 out, double k) {
     Mem *mem = b->mem;
     Stand f = stand_along(at, out, dcross(d3(0., 0., 1.), out));
     f = (Stand){f.o, dmul(f.x, k), dmul(f.y, k), dmul(f.z, k)};
     shell_block(craft_on(b, bone, TRIM), f, d3(-0.265, -0.062, -0.01), d3(0.265, 0.062, 0.006), 0.004);
     shell_block(craft_on(b, bone, PLATE), f, d3(-0.255, -0.052, 0.004), d3(0.255, 0.052, 0.0085), 0.001);
-    // Its letters stand up a little, as pressed ones do: rows of five, three wide.
-    Spots glyphs = KEPT(mem, Spots, 6, 5, 6, 5, 5, 4, 4, 4, 4, 7, 5, 5, 2, 2, 2, 0, 0, 0, 0, 0, 6, 1, 2, 4, 7, 7, 5, 5, 5, 7, 5, 5, 7, 1, 1);
-    double w = 0.0172, h = 0.0150;
+    // Its letters stand up a little, as pressed ones do, each drawn as a sign's are: strokes of one breadth, round where they are round.
+    const double wide = 0.036, high = 0.070, pitch = 0.0585;
     Shell *s = craft_on(b, bone, TRIM);
     for (size_t i = 0; i < 7; i++) {
-        double x0 = ((double)i * 4. - (7. * 4. - 1.) / 2.) * w;
-        PlateBit bit = {glyphs, i};
-        // A stroke down where two lie over one another, and one across what is left.
-        for (size_t c = 0; c < 3; c++) {
-            size_t r = 0;
-            while (r < 5) {
-                size_t e = r;
-                while (plate_bit(&bit, e, c)) e += 1;
-                if (e > r + 1 || (e == r + 1 && !(c > 0 && plate_bit(&bit, r, c - 1)) && !(c < 2 && plate_bit(&bit, r, c + 1)))) {
-                    shell_block(s, f, d3(x0 + (double)c * w, (2.5 - (double)e) * h, 0.008),
-                        d3(x0 + (double)(c + 1) * w, (2.5 - (double)r) * h, 0.0098), 0.);
-                }
-                size_t i2 = r + 1;
-                r = e > i2 ? e : i2;
-            }
-        }
-        for (size_t r = 0; r < 5; r++) {
-            size_t c2 = 0;
-            while (c2 < 3) {
-                size_t e = c2;
-                while (e < 3 && plate_bit(&bit, r, e)) e += 1;
-                if (e > c2 + 1) {
-                    shell_block(s, f, d3(x0 + (double)c2 * w, (1.5 - (double)r) * h, 0.008), d3(x0 + (double)e * w, (2.5 - (double)r) * h, 0.00985),
-                        0.);
-                }
-                size_t i2 = c2 + 1;
-                c2 = e > i2 ? e : i2;
-            }
+        double x0 = ((double)i - 3.) * pitch;
+        PlateStrokes strokes = plate_letter(mem, "RLY 204"[i]);
+        EACH(PlateStroke, q, strokes) {
+            D3s line = {0};
+            EACH(D2, p, q.line) PUSH(mem, line, stand_of(f, d3(x0 + (p.c[0] - 0.5) * wide, (p.c[1] - 0.5) * high, 0.0085)));
+            shell_swept(s, line, drawn_boxed(mem, -0.0049 * k, -0.0012 * k, 0.0049 * k, 0.0012 * k, 0.), f.z, q.round);
         }
     }
 }
@@ -962,7 +1011,10 @@ void car_cabin(Craft *b, const Seating *r) {
     double w = r->wide;
     // Floor, tunnel, bulkhead.
     Shell *s = craft_on(b, c, CABIN);
-    shell_block(s, HERE, d3(-w - 0.11, r->front + 0.12, r->floor - 0.03), d3(w + 0.11, r->back, r->floor), 0.005);
+    // Beside the hind wheels it is as wide as they leave it.
+    double arch_ = r->arch > 0. ? r->arch : r->back, out = w + 0.11, inn = r->arch > 0. ? w - 0.10 : out;
+    shell_slab(s, stand_at(d3(0., 0., r->floor - 0.03)), car_dedup(mem, THE(D2s, {{-out, r->front + 0.12}}, {{out, r->front + 0.12}}, {{out, arch_}},
+        {{inn, arch_}}, {{inn, r->back}}, {{-inn, r->back}}, {{-inn, arch_}}, {{-out, arch_}})), 0., 0.03, 0.005);
     shell_block(s, HERE, d3(-w - 0.09, r->front - 0.04, r->floor), d3(w + 0.09, r->front + 0.13, r->dash - 0.08), 0.02);
     shell_block(s, HERE, d3(-0.13, r->front + 0.2, r->floor), d3(0.13, r->front + 1.45, r->floor + 0.20), 0.03);
     // The dash: one long moulding, its hood over the dials, a screen, vents.
@@ -1003,6 +1055,7 @@ void car_cabin(Craft *b, const Seating *r) {
     FOR(double, x2, -0.11, 0., 0.10) {
         shell_block(craft_on(b, c, STEEL), stand_turn(stand_at(d3(r->drive + x2, y + 0.24, r->floor + 0.12)), 0, 35.), d3(-0.03, -0.006, -0.045),
             d3(0.03, 0.006, 0.045), 0.003);
+        shell_rod(craft_on(b, c, STEEL), d3(r->drive + x2, y + 0.232, r->floor + 0.13), d3(r->drive + x2, y + 0.09, r->floor + 0.34), 0.007, 8);
     }
     Stand f = stand_along(d3(r->drive, y + 0.53, r->dash - 0.075), d3(0., 0.90, 0.43), d3(1., 0., 0.));
     craft_bone(b, "steering", c, f.o, f.z);
@@ -1150,7 +1203,10 @@ void car_axles(Craft *b, Wheel w, double x, D2 y) {
             shell_rod(s, d3(root.c[0], y2 + d - 0.03, root.c[2]), d3(root.c[0], y2 + d + 0.03, root.c[2]), 0.020, 10);
         }
         Shell spring = (Shell){.mem = mem};
-        gear_strut(craft_on(half, "chassis", STEEL), &spring, d3(x - 0.12, y2, z - 0.02), d3(x - 0.20, y2 + 0.03, z + 0.36), 0.050, 0.0065, 5.);
+        // In front it stands clear of a wheel that turns, at the back between the wheel and its box.
+        bool steers = y2 < 0.;
+        gear_strut(craft_on(half, "chassis", STEEL), &spring, d3(x - 0.165, y2, z - 0.02), d3(x - (steers ? 0.27 : 0.175), y2 + 0.03, z + 0.36),
+            steers ? 0.050 : 0.037, 0.0065, 5.);
         shell_add(craft_on(half, "chassis", SECOND), &spring);
     }
     craft_pair(b, half);
@@ -1365,7 +1421,13 @@ void car_pickup(Craft *b) {
         {{body_side(&body, -2.365, 1.005).c[0], body_side(&body, -2.365, 1.005).c[1], 0.02}},
         {{pickup_ln(&ln, 0.635, 1.005).c[0], pickup_ln(&ln, 0.635, 1.005).c[1], 0.015}}), 3);
     o = KEPT(mem, D2s, {{0., g0}});
-    PUSH(mem, o, d2(LAST(behind_lamp).c[0] - 0.02, g0));
+    // Its lower corner is where the wing's front edge comes down to it: further back it would lie in the wing.
+    double corner_ = LAST(behind_lamp).c[0];
+    for (size_t j = 0; j + 1 < behind_lamp.n; j++) {
+        D2 q = AT(behind_lamp, j), p = AT(behind_lamp, j + 1);
+        if (q.c[1] >= g0 && p.c[1] < g0) corner_ = mix(q.c[0], p.c[0], (q.c[1] - g0) / (q.c[1] - p.c[1]));
+    }
+    PUSH(mem, o, d2(corner_, g0));
     D2s l4 = pickup_back(&back, behind_lamp), l5 = PART(l4, 1, l4.n);
     EACH(D2, q6, l5) { if (q6.c[1] > g0 + 0.02) PUSH(mem, o, q6); }
     APPEND(mem, o, pickup_back(&back, lid_front));
@@ -1461,25 +1523,23 @@ void car_pickup(Craft *b) {
     D2s post2 = car_dedup(mem, post);
     double gate = body_tail(&body, 0.805, 0.8).c[0];
     D2s bed_front = KEPT(mem, D2s, body_side(&body, 1.105, 0.47), body_side(&body, 1.105, 0.8), body_side(&body, 1.105, 1.05));
-    D2s bed = {0};
-    APPEND(mem, bed, THE(D2s, AT(bed_front, 0)));
-    APPEND(mem, bed, pickup_back(&back, (D2s){0}));
-    D2s o3 = {0}, l8 = pickup_cut(&cut, ra, -9., 9.);
-    for (size_t j2 = l8.n; j2--;) PUSH(mem, o3, AT(l8, j2));
-    APPEND(mem, bed, o3);
-    D2s bed2 = car_dedup(mem, bed), o4 = KEPT(mem, D2s, {{AT(bed_front, 0).c[0], body_side(&body, 1.105, 0.47).c[1]}});
-    APPEND(mem, o4, pickup_cut(&cut, ra, -9., 9.));
-    D2 foot = body_side(&body, 2.30, 0.60);
-    PUSH(mem, o4, foot);
-    PUSH(mem, o4, d2(gate, foot.c[1]));
+    // The wheel's arch from the bed's front edge on: it begins before that, under the cab, and would cross it.
+    D2s arch = pickup_cut(&cut, ra, -9., 9.), o4 = {0};
+    EACH(D2, q, arch) if (q.c[0] > AT(bed_front, 0).c[0] + 0.004) {
+        if (!o4.n && q_i) { D2 was = AT(arch, q_i - 1); PUSH(mem, o4, d2(AT(bed_front, 0).c[0], mix(was.c[1], q.c[1], (AT(bed_front, 0).c[0] - was.c[0]) / (q.c[0] - was.c[0])))); }
+        PUSH(mem, o4, q);
+    }
+    // Its lower edge behind the wheel, rising evenly to the bumper.
+    FOR(D2, q, {{2.06, 0.470}}, {{2.16, 0.505}}, {{2.28, 0.545}}, {{2.42, 0.580}}, {{2.54, 0.600}}) PUSH(mem, o4, body_side(&body, q.c[0], q.c[1]));
+    PUSH(mem, o4, d2(gate, LAST(o4).c[1]));
     PUSH(mem, o4, d2(gate, belt));
     PUSH(mem, o4, d2(AT(bed_front, 2).c[0], belt));
     APPEND(mem, o4, pickup_back(&back, PART(bed_front, 1, 2)));
-    bed2 = car_dedup(mem, o4);
+    D2s bed2 = car_dedup(mem, o4);
     D2s tl = drawn_round(mem, THE(D3s, {{body_side(&body, 2.585, 0.80).c[0], body_side(&body, 2.585, 0.80).c[1], 0.02}},
         {{gate - 0.018, body_side(&body, 2.585, 0.80).c[1], 0.02}}, {{gate - 0.018, body_side(&body, 2.585, 1.07).c[1], 0.02}},
         {{body_side(&body, 2.585, 1.07).c[0], body_side(&body, 2.585, 1.07).c[1], 0.02}}), 3);
-    D2 cap = body_side(&body, 1.52, 0.985);
+    D2 cap = body_side(&body, 1.265, 1.005);   // before the flare over the wheel, which would cover half of it
     Lay doors = (Lay){.step = panel.step, .gap = panel.gap, .r = panel.r, .deep = 0.034, .out = panel.out, .back = true, .flip = panel.flip};
     PickupG g = {body};
     double g1 = wrap_row(&body.glass, 0.02);
@@ -1488,6 +1548,7 @@ void car_pickup(Craft *b) {
         pickup_g(&g, -0.20, 1.692), pickup_g(&g, -0.02, 1.706), pickup_g(&g, 0.092, 1.708), pickup_g(&g, 0.098, 1.40), pickup_post(&post3, 0.100)));
     D2s rf = car_dedup(mem, THE(D2s, pickup_post(&post3, 0.100), pickup_g(&g, 0.098, 1.40), pickup_g(&g, 0.092, 1.708), pickup_g(&g, 0.45, 1.708),
         pickup_g(&g, 0.66, 1.700), pickup_g(&g, 0.735, 1.655), pickup_g(&g, 0.80, 1.45), pickup_post(&post3, 0.900)));
+    ff = eased(mem, (Surf){pickup_house, &house}, ff); rf = eased(mem, (Surf){pickup_house, &house}, rf);
     Lay l9 = craft_lay(b, 0.10);
     Lay lay_f = (Lay){.step = l9.step, .gap = l9.gap, .r = l9.r, .deep = 0.024, .out = l9.out, .back = true, .flip = l9.flip};
     D2s wf = car_drawn_in(mem, (Surf){pickup_house, &house}, ff, 0.036), wr = car_drawn_in(mem, (Surf){pickup_house, &house}, rf, 0.036);
@@ -1506,9 +1567,9 @@ void car_pickup(Craft *b) {
         (Lay){.step = panel.step, .r = panel.r, .deep = 0.008, .out = 0.006, .back = panel.back, .flip = panel.flip});
     shell_panel(craft_on(half4, c, TRIM), (Surf){pickup_hull, &hull}, sill3, (Outlines){0}, panel);
     shell_panel(craft_on(half4, c, PAINT), (Surf){pickup_hull, &hull}, post2, (Outlines){0}, panel);
-    shell_panel(craft_on(half4, c, PAINT), (Surf){pickup_hull, &hull}, bed2, THE(Outlines, AGAIN(mem, tl), drawn_disc(mem, cap.c[0], cap.c[1], 0.080,
+    shell_panel(craft_on(half4, c, PAINT), (Surf){pickup_hull, &hull}, bed2, THE(Outlines, AGAIN(mem, tl), drawn_disc(mem, cap.c[0], cap.c[1], 0.068,
         20)), panel);
-    shell_panel(craft_on(half4, c, TRIM), (Surf){pickup_hull, &hull}, drawn_disc(mem, cap.c[0], cap.c[1], 0.080, 20), (Outlines){0}, panel);
+    shell_panel(craft_on(half4, c, TRIM), (Surf){pickup_hull, &hull}, drawn_disc(mem, cap.c[0], cap.c[1], 0.068, 20), (Outlines){0}, panel);
     lampset(half4, (Surf){pickup_hull, &hull}, tl, panel);
     FOR(D3, p3, {{yf, 180. - pickup_ang(&ang, 0.52), pickup_ang(&ang, low + 0.01)}}, {{yr, 180. - pickup_ang(&ang, low + 0.02), pickup_ang(&ang,
         0.56)}}) {
@@ -1642,6 +1703,15 @@ static void lampset(Craft *b, Surf s, D2s o, Lay l) {
     }
 }
 
+static void haul_floor(Shell *k, D2s l, double from, double to) {
+    Rings rings = {0};
+    FOR(double, y, from, to) {
+        D3s ring = {0};
+        for (size_t j = l.n; j--;) { D2 q = AT(l, j); PUSH(k->mem, ring, d3(q.c[0], y, q.c[1])); }
+        PUSH(k->mem, rings, ring);
+    }
+    shell_loft(k, rings, false, false, false);
+}
 /// The bed: a ribbed floor, inner walls with the wheels' boxes, rails on top with hooks.
 static void haul_bed(Craft *b, const Body *body, D2 y, double gate) {
     Mem *mem = b->mem;
@@ -1655,29 +1725,31 @@ static void haul_bed(Craft *b, const Body *body, D2 y, double gate) {
         APPEND(mem, l, THE(D2s, {{a, z}}, {{a + w * 0.14, z + 0.013}}, {{a + w * 0.60, z + 0.013}}, {{a + w * 0.74, z}}));
     }
     PUSH(mem, l, d2(x, z));
-    double y2 = y.c[0] + 0.03;
-    D3s ring = {0};
-    for (size_t j = l.n; j--;) { D2 q = AT(l, j); PUSH(mem, ring, d3(q.c[0], y2, q.c[1])); }
-    double y3 = y.c[1] - 0.05;
-    D3s ring2 = {0};
-    for (size_t j2 = l.n; j2--;) { D2 q = AT(l, j2); PUSH(mem, ring2, d3(q.c[0], y3, q.c[1])); }
-    Rings rings = {0};
-    FOR(double, y4, y.c[0] + 0.03, y.c[1] - 0.05) {
-        D3s ring3 = {0};
-        for (size_t j3 = l.n; j3--;) { D2 q = AT(l, j3); PUSH(mem, ring3, d3(q.c[0], y4, q.c[1])); }
-        PUSH(mem, rings, ring3);
-    }
-    shell_loft(craft_on(b, c, TRIM), rings, false, false, false);
+    // Beside the wheels it is as wide as their boxes leave it: a floor that went on under them would lie in the tyres.
+    const double box = 0.58, at0 = 1.12, at1 = 1.92;
+    D2s narrow = KEPT(mem, D2s, {{-box - 0.005, z}});
+    EACH(D2, q, l) if (fabs(q.c[0]) < box) PUSH(mem, narrow, q);
+    PUSH(mem, narrow, d2(box + 0.005, z));
+    haul_floor(craft_on(b, c, TRIM), narrow, y.c[0] + 0.03, at1 - 0.01);
+    haul_floor(craft_on(b, c, TRIM), l, at1 - 0.01, y.c[1] - 0.05);
     shell_block(craft_on(b, c, TRIM), HERE, d3(-x, y.c[0], z - 0.02), d3(x, y.c[0] + 0.03, 1.12), 0.008);
-    shell_block(craft_on(b, c, STEEL), HERE, d3(-x, y.c[0] + 0.02, z - 0.05), d3(x, y.c[1] - 0.06, z - 0.005), 0.004);
+    double y0 = y.c[0] + 0.02, y1 = y.c[1] - 0.06, inn = box + 0.01;
+    shell_slab(craft_on(b, c, STEEL), stand_at(d3(0., 0., z - 0.05)), THE(D2s, {{-inn, y0}}, {{inn, y0}}, {{inn, at1 - 0.01}}, {{x, at1 - 0.01}}, {{x, y1}},
+        {{-x, y1}}, {{-x, at1 - 0.01}}, {{-inn, at1 - 0.01}}), 0., 0.045, 0.004);
     Craft *half = craft_half(b);
-    shell_block(craft_on(half, c, TRIM), HERE, d3(x - 0.012, y.c[0] + 0.02, z - 0.02), d3(x + 0.012, y.c[1] - 0.045, 1.125), 0.004);
+    Stand side = {d3(x - 0.012, 0., 0.), d3(0., 1., 0.), d3(0., 0., 1.), d3(1., 0., 0.)};
+    shell_slab(craft_on(half, c, TRIM), side, THE(D2s, {{y0, z - 0.02}}, {{at0 + 0.03, z - 0.02}}, {{1.215, 0.885}}, {{1.825, 0.885}}, {{at1 - 0.015, z - 0.02}},
+        {{y.c[1] - 0.045, z - 0.02}}, {{y.c[1] - 0.045, 1.125}}, {{y0, 1.125}}), 0., 0.024, 0.004);
     for (size_t i2 = 0; i2 < 3; i2++) {
         double zz = 0.78 + 0.11 * (double)i2;
-        shell_block(craft_on(half, c, TRIM), HERE, d3(x - 0.022, y.c[0] + 0.06, zz), d3(x - 0.008, y.c[1] - 0.09, zz + 0.045), 0.007);
+        shell_block(craft_on(half, c, TRIM), HERE, d3(x - 0.022, i2 ? y.c[0] + 0.06 : at1, zz), d3(x - 0.008, y.c[1] - 0.09, zz + 0.045), 0.007);
     }
-    shell_slab(craft_on(half, c, TRIM), (Stand){d3(0.58, 0., 0.), d3(0., 1., 0.), d3(0., 0., 1.), d3(1., 0., 0.)},
-        drawn_round(mem, THE(D3s, {{1.12, z, 0.}}, {{1.92, z, 0.}}, {{1.84, 0.90, 0.07}}, {{1.20, 0.90, 0.07}}), 4), 0., x - 0.58, 0.012);
+    // The wheel's box: a cheek and what goes over the wheel, open to it below.
+    side.o.c[0] = box;
+    shell_slab(craft_on(half, c, TRIM), side, drawn_round(mem, THE(D3s, {{at0, z, 0.}}, {{at1, z, 0.}}, {{1.84, 0.90, 0.07}}, {{1.20, 0.90, 0.07}}), 4),
+        0., 0.015, 0.006);
+    shell_slab(craft_on(half, c, TRIM), side, drawn_round(mem, THE(D3s, {{at0, z, 0.}}, {{at0 + 0.02, z, 0.}}, {{1.214, 0.882, 0.055}}, {{1.826, 0.882, 0.055}},
+        {{at1 - 0.02, z, 0.}}, {{at1, z, 0.}}, {{1.84, 0.90, 0.07}}, {{1.20, 0.90, 0.07}}), 4), 0.001, x - box, 0.004);
     // A cap along the top: from the skin's edge in over the wall.
     double s0 = body_side(body, y.c[0] + 0.005, 1.08).c[0];
     size_t m = 14;
