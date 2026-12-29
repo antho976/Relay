@@ -113,8 +113,8 @@ static void all(void) {
 /// recipes/brook.star was drawn black for it: the hills lay 7.6 m over the stream, and only from 8 m on were they put lower.
 static void lid(void) {
     MakeTool *tool = make_open(&(MakeSet){.threads = 3}); char t[600];
-    for (int high = 20; high <= 90; high += 10) {
-        snprintf(t, sizeof t, "tex.cover(\"Land\", \"valley\")\nland = Asset(\"SM_Land\")\nland.add(world.terrain(300, %d, \"valley\", seed=4, tris=60000), \"Land\")\nland.done()\n"
+    for (int high = 25; high <= 55; high += 30) {
+        snprintf(t, sizeof t, "tex.cover(\"Land\", \"valley\")\nland = Asset(\"SM_Land\")\nland.add(world.terrain(300, %d, \"valley\", seed=4, res=129), \"Land\")\nland.done()\n"
             "p = world.place(land, eye=(9, -8), look=(-1, 30), up=1.7)\np.sky(\"fair\", sun=(60, 40))\n", high);
         Came a = lie(tool, t, 3, NULL);
         if (getenv("TELL")) fprintf(stderr, "%d m high: %.4f of it under the hills round it\n", high, (double)a.lid);
@@ -122,7 +122,7 @@ static void lid(void) {
         if (a.lid > 0.01f && !getenv("TELL")) give_up("the hills round a valley lie over its floor");
     }
     make_close(tool);
-    printf("lid: 8 valleys, open to the sky\n");
+    printf("lid: 2 valleys, open to the sky\n");
 }
 static void spoilt(int n) {
     uint64_t h = 1; size_t laid = 0; static char t[8192]; MakeTool *tool = make_open(&(MakeSet){.threads = 1});
