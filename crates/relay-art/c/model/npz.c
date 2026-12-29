@@ -63,7 +63,7 @@ uint16_t import_half(float x) {
     if (!isfinite(x)) return (uint16_t)(sign | (isnan(x) ? 0x7e00u : 0x7c00u));
     if (x >= 65520.f) return (uint16_t)(sign | 0x7c00u);
     int e = 0;
-    (void)frexpf(x, &e);
+    (void)frexp((double)x, &e);
     // Under the smallest whole one all have the same step.
     const int at = e - 1 < -14 ? -14 : e - 1;
     const uint32_t m = (uint32_t)lrintf(ldexpf(x, 10 - at));

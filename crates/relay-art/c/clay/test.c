@@ -435,21 +435,24 @@ static void looks(void) {
         for (size_t i = 0; i < m.at.n; i++) for (int d = 0; d < 3; d++) { uint32_t u; memcpy(&u, &m.at.p[i].c[d], 4); h = h * 31 + u; }
         if (k % 3 == 0) first = h; else if (k % 3 == 1 && h != first) stop("a look by one thread is another", k);
     }
-    // A body of its own set in and felt as far as it runs into the rest: a look has the same soft way over, not an edge where it is felt no more.
-    Clay b = {.fine = 0.0005f}, set = {.fine = 0.0005f};
+    // A body of its own set into a broad one and felt as far as it runs into that: a look has the same soft way over, not an edge where it is felt no more.
+    Clay b = {.fine = 0.0008f}, set = {.fine = 0.0008f};
     PUSH(&mem, b.steps, round_(&mem, v3(0.f, 0.f, 0.045f), v3(0.012f, 0.012f, 0.012f)));
     const Mesh knob = sure(&mem, &b);
-    PUSH(&mem, set.steps, c.steps.p[0]);
+    PUSH(&mem, set.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(0.12f, 0.12f, 0.05f)));
     PUSH(&mem, set.steps, (ClayStep){.is = CLAY_OPEN});
     PUSH(&mem, set.steps, ((ClayStep){.is = CLAY_BODY, .body = &knob}));
-    PUSH(&mem, set.steps, ((ClayStep){.is = CLAY_CLOSE, .join = 0.025f, .spread = 1.f}));
+    PUSH(&mem, set.steps, ((ClayStep){.is = CLAY_CLOSE, .join = 0.08f, .spread = 1.f}));
     const Mesh full = sure(&mem, &set);
     for (int k = 0; k < 2; k++) {
         Makers by = {.threads = 2, .sculpt = &NEEDS, .look = 0.001f, .close = k ? &close : NULL};
         Mesh m = {0};
         const Why why = clay_made(&mem, &set, &by, &m);
         if (why) stop(why, k);
-        for (int i = -5; i <= 5; i++) { const float x = 0.002f * (float)i, at = stands(&m, x, 0.f), is = stands(&full, x, 0.f); if (fabsf(at - is) > 6e-4f) { printf("%g m from the middle: %g and %g\n", (double)x, (double)at, (double)is); stop("a look of what is set in shows another form", k); } }
+        for (int i = -16; i <= 16; i++) {
+            const float x = (k ? 0.0006f : 0.005f) * (float)i, at = stands(&m, x, 0.f), is = stands(&full, x, 0.f);
+            if (fabsf(at - is) > 6e-4f) { printf("%g m from the middle: %g and %g\n", (double)x, (double)at, (double)is); stop("a look of what is set in shows another form", k); }
+        }
     }
     // Where nothing is, that is said.
     for (int i = 0; i < 4; i++) frame.d[i] = i ? -0.012f : 0.4f;
