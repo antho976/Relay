@@ -1,12 +1,15 @@
 // What a recipe does to a clip of a figure: the second half of src/star_figure.rs. Every call is one more thing done to it, in the order written.
 #include "call/figure.h"
 #include "call/robot.h"
+#include "call/bird.h"
 #include <float.h>
 
 static CallClip *clip_of(Star *s, Val self) { CallClip *c = held(self, &call_CLIP); if (!c) star_fail(s, "not a clip"); return c; }
 bool call_act(Star *s, Val self, const RAct *a) {
     const CallClip *c = BAD ? NULL : clip_of(s, self);
     if (!c) return false;
+    const RFigureRecipe *f = &AT(store(s)->recipe.figures, c->figure);
+    if (f->bird && (a->is == ACT_WALK || a->is == ACT_ROAM || a->is == ACT_PLAY)) { star_fail(s, "that is for a body with arms or four legs; %t is a bird, whose moves are c.bird(\"walk\"), hop, peck, flap, glide .., art_spec(\"birds\")", f->name); return false; }
     RActNoSpans *acts = &AT(AT(store(s)->recipe.figures, c->figure).clips, c->index).acts;
     // Keys of one bone given one by one are one curve, until something else is done.
     if (a->is == ACT_KEY) for (size_t i = acts->n; i-- && AT(*acts, i).a.is == ACT_KEY;) {
@@ -276,7 +279,13 @@ CALL(do_robot) {
     const CallClip *c = clip_of(s, self);
     return c && call_robot_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
 }
-static const Native ON_CLIP[] = {TAKES("robot", do_robot), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
+CALL(do_bird) {
+    UNUSED_; BOUND(b);
+    if (!star_bind(s, &b, "bird", call_BIRD_ACT, COUNT(call_BIRD_ACT), 1, a[0], a[1])) return WRONG_;
+    const CallClip *c = clip_of(s, self);
+    return c && call_bird_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
+}
+static const Native ON_CLIP[] = {TAKES("robot", do_robot), TAKES("bird", do_bird), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
     TAKES("plant", do_plant), TAKES("touch", do_touch), TAKES("go", do_go), TAKES("scene", do_scene), TAKES("walk", do_walk), TAKES("turn", do_turn), TAKES("use", do_use), TAKES("layer", do_layer), TAKES("spring", do_spring),
     TAKES("clean", do_clean), {"loop", do_loop, PARAMS(BLEND), NULL, NULL}, TAKES("expect", do_expect), TAKES("ragdoll", do_ragdoll), {"speed", do_speed, PARAMS(BY), NULL, NULL}, {"trim", do_trim, PARAMS(ENDS), NULL, NULL},
     {"reverse", do_reverse, NULL, 0, NULL, NULL}, {"mirror", do_mirror, NULL, 0, NULL, NULL}, {"root_motion", do_root_motion, PARAMS(TURN), NULL, NULL}, {"in_place", do_in_place, PARAMS(TURN), NULL, NULL}};

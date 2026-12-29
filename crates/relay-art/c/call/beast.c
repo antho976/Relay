@@ -1,5 +1,6 @@
 // src/star_beast.rs in C: an animal or a monster asked for in a call.
 #include "call/flesh.h"
+#include "bird/bird.h"
 #include "beast/beast.h"
 
 const char *const call_BEAST[18] = {"kind", "height", "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "fur", "hair", "horns", "wings", "tris", "seed"};
@@ -21,7 +22,9 @@ void call_beast(Bound *b, RBeastRecipe *out) {
         const char *all[BEAST_KINDS];
         for (size_t i = 0; i < BEAST_KINDS; i++) all[i] = beast_KINDS[i].name;
         const char *near = star_nearest(s, kind, all, BEAST_KINDS);
-        if (near) star_fail(s, "beast() has no kind %q; did you mean %q?", kind, recipe_words(near));
+        RBirdRecipe bird;
+        if (bird_of(word, &bird)) star_fail(s, "a %q is a bird and not a beast(): f.bird(%q)", kind, kind);
+        else if (near) star_fail(s, "beast() has no kind %q; did you mean %q?", kind, recipe_words(near));
         else star_fail(s, "beast() has no kind %q; there are %t", kind, call_listed(s, all, BEAST_KINDS));
         return;
     }
