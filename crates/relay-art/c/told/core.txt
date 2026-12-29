@@ -8,6 +8,7 @@ What do you make? The topics for it, art_spec("<topic>"), with their tokens; eac
   A mesh there is already (your own program's, AI-made, scanned, bought): adopt 700 (mended, thinned, laid out, its fine form baked, painted, checked)
   A prop of parts: solids 700 (cuts, bevels, bends), modelling 1200 (rope, chain, sweeps, bolts, gears, text), forge 2200 (blades, hinges, rivets, welds), weapons 1300, guns 900, robots 900, vehicles 700, rooms 1000 (furniture too)
   A person, a creature, clothes: figures 4000, cloth 2100, sewing 900, hair 800, armour 2600 (ornament on anything too)
+  A character you have (bought, Mixamo, MetaHuman, VRM, a scan with no bones), our clothes and clips on it, its on ours: bought 700
   Moving: clips 2200, acting 1800 (grips, fights, faces, walks), moving 1100 (slopes, stairs, water), physics 1100 (falls, breaking, ragdolls)
   Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, places 1000 (forests), covers 800 (moss, snow, grass), water 700, sky 400
   Surface: textures 2900, materials 900
