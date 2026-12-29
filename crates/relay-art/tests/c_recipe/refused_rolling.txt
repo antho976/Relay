@@ -3,7 +3,7 @@ forge.rails([(0, 0, 0)]) # is 2 to 64 places (x, y, z) that the rails go through
 forge.rails([(0, 0, 0), (0, 0, 0)]) # has two places that are one, or is longer than 400 m
 forge.rails([(0, 0, 0), (0, 70, 0)]) # rails of 70 m are one piece too long for its pictures: 30 m at most
 forge.rails([(0, 0, 0), (0, 6, 0), (6, 6, 0)]) # too tight for what runs on them: 25 m at least for kind="wood"
-forge.rails([(0, 0, 0), (0, 20, 0)], kind="steel") # no kind "steel"
+forge.rails([(0, 0, 0), (0, 20, 0)], kind="steel") # is one of wood, concrete, mine, not "steel"
 forge.rails([(0, 0, 0), (0, 20, 0)], tris=9) # is about how many triangles it gets, 2000 to 400000, not 9
 forge.rails([(0, 0, 0), (0, 20, 0)], texture=300) # is the size of its pictures
 forge.rails([(0, 0, 0), (0, 20, 0)], seed=-1) # is a whole number, not -1

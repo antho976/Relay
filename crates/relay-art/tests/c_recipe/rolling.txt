@@ -1,7 +1,7 @@
 forge.rails([(0, 0, 0), (0, 20, 0)])
 forge.rails(path=[(0, 0, 0), (0, 12, 0), (2, 24, .3)], kind="concrete", state="dirty", seed=4, tris=20000, texture=1024)
 forge.rails([(0, 0, 0), (0, 3, 0), (1, 6, 0)], "mine", "wrecked", texture=False)
-forge.rails([(9, 0, 0), (0, 9, 0), (-9, 0, 0), (0, -9, 0), (9, 0, 0)], kind="mine", texture=True).move((0, 0, .5))
+forge.rails([(4.5, 0, 0), (0, 4.5, 0), (-4.5, 0, 0), (0, -4.5, 0), (4.5, 0, 0)], kind="mine", texture=True).move((0, 0, .5))
 forge.on_rails([(0, 0, 0), (0, 20, 0)], 9)
 forge.on_rails(path=[(0, 0, 0), (0, 12, 0), (2, 24, .3)], at=20, apart=13.8)
 forge.on_rails([(9, 0, 0), (0, 9, 0), (-9, 0, 0), (0, -9, 0), (9, 0, 0)], at=-400, apart=.68)
