@@ -6,8 +6,10 @@
 // run: shapes 60
 // run: films 120
 // run: paths 4000
+// run: lit 90
 // threads: shapes 8
 // threads: films 20
+// threads: lit 6
 #include <dirent.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -17,6 +19,9 @@
 #include <unistd.h>
 #include "view/film.h"
 #include "view/folder.h"
+#include "file/png.h"
+#include "paint/paint.h"
+#include "view/lit.h"
 #include "view/view.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
@@ -80,6 +85,93 @@ static int shapes(int n) {
         mem_close(&m);
     }
     printf("%d shapes, %d of them nothing to draw, %016llx\n", n, none, (unsigned long long)h);
+    return 0;
+}
+// ---- the lit pictures
+/// A picture of blocks of one colour, some of them black, white or at the ends of what a map can say, with some of its pixels anything at all.
+static Bytes blocks(Mem *m, uint32_t *s, size_t n, bool holes) {
+    const size_t by = holes ? 4 : 3, side = 1 + next(s) % 20;
+    Bytes px = {0};
+    Rgba c[16];
+    for (int i = 0; i < 16; i++) { c[i] = dyed(s); c[i].c[3] = (uint8_t)next(s); if (next(s) % 3 == 0) for (int k = 0; k < 4; k++) c[i].c[k] = next(s) % 2 ? 255 : 0; }
+    for (size_t y = 0; y < n; y++) for (size_t x = 0; x < n; x++) for (size_t k = 0; k < by; k++) PUSH(m, px, next(s) % 9 ? SPOT(SPOT(c, (y / side * 5 + x / side) % 16).c, k) : (uint8_t)next(s));
+    return paint_png(m, px.p, n, n, holes ? PNG_RGBA : PNG_RGB, false);
+}
+static Maps set_of(Mem *m, uint32_t *s, const char *name) {
+    Maps o = {.size = 1u << (3 + next(s) % 5), .material = name, .green = next(s) % 2};
+    const bool holes = next(s) % 3 == 0;
+    for (int k = 0; k < PIC_GRAIN; k++) if (next(s) % 6) { Bytes png = blocks(m, s, o.size, k == PIC_COLOR && holes); PUSH(m, o.files, (Pic){(PicIs)k, png}); }
+    return o;
+}
+static bool as_said(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
+static bool same(const ShotPicture *a, const ShotPicture *b) {
+    if (a->wide != b->wide || a->high != b->high || a->rgba.n != b->rgba.n || (a->rgba.n && memcmp(a->rgba.p, b->rgba.p, a->rgba.n)) || a->panes.n != b->panes.n) return false;
+    for (size_t i = 0; i < a->panes.n; i++) if (strcmp(AT(a->panes, i).view, AT(b->panes, i).view) || AT(a->panes, i).flat != AT(b->panes, i).flat || memcmp(&AT(a->panes, i).across, &AT(b->panes, i).across, 8) || memcmp(AT(a->panes, i).area, AT(b->panes, i).area, 16)) return false;
+    return true;
+}
+/// What `view_lit` and `view_maps` draw is what the plain ones of paint/shot.c do, to the byte, on one thread and on four.
+static int lit(int n) {
+    static const char *const NAMES[4] = {"Wood", "Iron", "Glass", "Bare"};
+    uint32_t s = 5;
+    uint64_t h = 1;
+    int none = 0;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        Mesh a = shape(&m, &s, i % 30 == 29 ? 0 : 1 + next(&s) % 120);
+        const size_t corners = a.corners.n;
+        if (next(&s) % 6) {
+            const float wide = next(&s) % 2 ? 1.f : 6.f;   // the pictures large in the picture, or far smaller than its pixels
+            V2s uv = {0};
+            for (size_t k = 0; k < corners; k++) { const float x = real(&s) * wide - 0.3f, y = real(&s) * wide - 0.3f; PUSH(&m, uv, ((V2){{x, y}})); }
+            mesh_set(&m, &a, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = uv});
+        }
+        if (next(&s) % 4) {
+            V3s along = {0};
+            Floats side = {0};
+            for (size_t k = 0; k < corners; k++) { PUSH(&m, along, unit(sub(three(&s), v3(.5f, .5f, .5f)))); PUSH(&m, side, next(&s) % 2 ? 1.f : -1.f); }
+            mesh_set(&m, &a, "tangent", BY_CORNER, &(Data){.kind = OF_V3, .v3 = along});
+            if (next(&s) % 4) mesh_set(&m, &a, "tangent_w", BY_CORNER, &(Data){.kind = OF_F32, .f32 = side});
+        }
+        ShotOf f = {.mesh = &a};
+        for (uint32_t k = 0, many = next(&s) % 5; k < many; k++) PUSH(&m, f.mats, SPOT(NAMES, k));
+        Maps maps = set_of(&m, &s, "Wood");
+        if (next(&s) % 2) { Maps other = set_of(&m, &s, "Iron"); PUSH(&m, maps.others, other); }
+        if (next(&s) % 5) f.maps = &maps;
+        for (size_t k = 0; next(&s) % 3 && k < f.mats.n; k++) {
+            ShotStuff x = {.is = next(&s) % 5 != 0, .rough = next(&s) % 4 ? (double)real(&s) : 1., .metal = next(&s) % 2 ? 1. : (double)real(&s), .power = (double)real(&s) * 3., .cut = 0.5};
+            for (int c = 0; c < 3; c++) { x.color.c[c] = (double)real(&s); x.glow.c[c] = next(&s) % 3 ? 0. : (double)real(&s); }
+            if (next(&s) % 4 == 0) x.glass = (double)real(&s);
+            if (next(&s) % 4 == 0) x.sheer = (double)real(&s);
+            PUSH(&m, f.stuffs, x);
+        }
+        const ShotShow show = (ShotShow)(next(&s) % 2 ? SHOT_TEXTURED : next(&s) % 3);
+        const ShotViews views = (ShotViews)(i % 5);
+        ShotEye eye = shot_eye();
+        eye.turn = real(&s) * 360.f;
+        eye.tilt = real(&s) * 180.f - 90.f;
+        eye.zoom = next(&s) % 3 ? 1.f : 1.f + real(&s) * 9.f;
+        const uint32_t size = 64 + next(&s) % 60;
+        ShotPicture x, y;
+        const char *why = shot_lit(&m, &f, show, views, size, eye, 4, &x);
+        for (unsigned t = 1; t <= 4; t += 3) {
+            const char *too = view_lit(&m, &f, show, views, size, eye, t, &y);
+            if (!as_said(why, too)) SAY("lit %d: one says %s, the other %s\n", i, why ? why : "nothing", too ? too : "nothing");
+            if (!why && !same(&x, &y)) SAY("lit %d on %u threads: another picture\n", i, t);
+        }
+        if (why) none++; else h = hashed(h, x.rgba.p, x.rgba.n);
+        const ShotShow flat = (ShotShow)(SHOT_MAPS + next(&s) % (SHOT_KINDS - SHOT_MAPS));
+        const uint32_t wide = 64 + next(&s) % 200;
+        why = shot_maps(&m, &maps, flat, wide, 4, &x);
+        for (unsigned t = 1; t <= 4; t += 3) {
+            const char *too = view_maps(&m, &maps, flat, wide, t, &y);
+            if (!as_said(why, too)) SAY("maps %d: one says %s, the other %s\n", i, why ? why : "nothing", too ? too : "nothing");
+            if (!why && !same(&x, &y)) SAY("maps %d on %u threads: another picture\n", i, t);
+        }
+        if (!why) h = hashed(h, x.rgba.p, x.rgba.n);
+        mem_close(&m);
+    }
+    printf("%d lit, %d of them nothing to draw, %016llx\n", n, none, (unsigned long long)h);
     return 0;
 }
 static int films(int n) {
@@ -205,5 +297,5 @@ int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "paths")) kept();
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "shapes") ? shapes(n) : !strcmp(argv[1], "films") ? films(n) : !strcmp(argv[1], "paths") ? paths(n) : 2;
+    return !strcmp(argv[1], "shapes") ? shapes(n) : !strcmp(argv[1], "lit") ? lit(n) : !strcmp(argv[1], "films") ? films(n) : !strcmp(argv[1], "paths") ? paths(n) : 2;
 }
