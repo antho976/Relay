@@ -37,7 +37,14 @@ static double wanted(const RoughAsk *a, const RoughSliders *all, const char *nam
     for (size_t i = 0; i < all->n; i++) if (!strcmp(AT(*all, i).name, name)) usual = AT(*all, i).usual;
     return (double)rough_set(a, name, usual);
 }
-typedef struct { const HerdKind *of; const BeastKind *kind; RBeastRecipe r; HerdHead head; BeastPlan p; BeastHead h; RoughPose b; } Herded;
+typedef struct { const HerdKind *of; const BeastKind *kind; RBeastRecipe r; HerdHead head; BeastPlan p; BeastHead h; RoughPose b; float floor_; } Herded;
+/// How low its lowest foot is.
+static float footing(const RoughPose *b) {
+    static const char *const FEET[] = {"ball_l", "ball_r", "foretoe_l", "foretoe_r"};
+    float low = 1e9f;
+    for (int i = 0; i < 4; i++) { size_t k = limber_bone(b, FEET[i]); if (k != NO_BONE) low = leastf(low, AT(b->at, k).c[2]); }
+    return low;
+}
 static bool herded(Mem *m, const RoughAsk *a, Herded *o, const char **why) {
     RoughSliders all = sliders(m, a->kind);
     struct { BeastKind *p; size_t n, cap; } one = {0};
@@ -52,21 +59,23 @@ static bool herded(Mem *m, const RoughAsk *a, Herded *o, const char **why) {
     o->h = beast_head(&o->p);
     o->b = limber_still(m, beast_plan_bones(m, &o->p));
     if (!herd_stand(&o->p, &o->b, a->pose)) { *why = rig_words(m, "a %s with these sliders does not %s: its legs are too short or too long for it", a->kind, a->pose); return false; }
+    float stood = footing(&o->b);
     limber_turned(&o->b, &a->turns);
+    if (a->free) o->floor_ = footing(&o->b) - stood;
     return true;
 }
 
 // ---- where things are
 typedef struct { Mem *m; const Herded *k; RoughSpots *out; FleshField flesh; } Naming;
 static V3 there(const Herded *k, const char *bone, V3 at) { size_t b = limber_bone(&k->b, bone); return b == NO_BONE ? at : limber_at(&k->b, b, at); }
-static void spot(const Naming *n, const char *name, const char *bone, V3 at) { rough_spot(n->m, n->out, name, there(n->k, bone, at), false); }
+static void spot(const Naming *n, const char *name, const char *bone, V3 at) { rough_spot_on(n->m, n->out, name, there(n->k, bone, at), &n->k->b, limber_bone(&n->k->b, bone)); }
 /// On both sides, each with its own bone.
 static void spots(const Naming *n, const char *name, const char *bone, V3 at) {
     char a[2][48];
     for (int i = 0; i < 2; i++) {
         snprintf(a[0], sizeof a[0], "%s_%c", name, i ? 'r' : 'l');
         snprintf(a[1], sizeof a[1], strchr(bone, '*') ? "%.*s%c" : "%.*s", (int)strcspn(bone, "*"), bone, i ? 'r' : 'l');
-        rough_spot(n->m, n->out, rig_words(n->m, "%s", a[0]), there(n->k, a[1], i ? mirrored(at) : at), false);
+        rough_spot_on(n->m, n->out, rig_words(n->m, "%s", a[0]), there(n->k, a[1], i ? mirrored(at) : at), &n->k->b, limber_bone(&n->k->b, a[1]));
     }
 }
 /// From a place out that way until the skin is there; from outside it, back until it is.
@@ -231,20 +240,32 @@ static void fold_put(Mem *m, const Herded *k, const char *pose, RoughSteps *out)
     bool sits = !strcmp(pose, "sit");
     if (!sits && strcmp(pose, "lie") != 0) return;
     const RoughPose *b = &k->b;
-    V3 hip = AT(b->at, limber_bone(b, "thigh_l")), knee = AT(b->at, limber_bone(b, "calf_l")), hock = AT(b->at, limber_bone(b, "foot_l"));
     float round_ = AT(k->p.hind_r, 0).c[1] * 0.95f;
-    V3 a = add(mul(hip, 0.45f), add(mul(knee, 0.30f), mul(hock, 0.25f))), to = add(mul(hip, 0.12f), add(mul(knee, 0.62f), mul(hock, 0.26f)));
-    float deep = 0.5f * len(sub(hip, hock)) + 0.35f * round_;
-    // None of it under the floor.
-    a.c[2] = mostf(a.c[2], 0.06f), to.c[2] = mostf(to.c[2], 0.06f);
-    deep = leastf(deep, leastf(a.c[2], to.c[2]) - 0.01f);
-    V3 at[2] = {a, to}, by[2] = {v3(round_, deep, 0.f), v3(round_ * 0.92f, deep * 0.98f, 0.f)}, along = unit(sub(to, a)), side = v3(1.f, 0.f, 0.f);
-    knead_limb(m, out, at, by, 2, cross(side, along), 0.05f, true);
+    // Alike on both sides, as long as nobody turned one of them.
+    static const char *const ON[2][3] = {{"thigh_l", "calf_l", "foot_l"}, {"thigh_r", "calf_r", "foot_r"}};
+    V3 j[2][3];
+    bool alike = true;
+    for (int s = 0; s < 2; s++) for (int i = 0; i < 3; i++) j[s][i] = AT(b->at, limber_bone(b, ON[s][i]));
+    for (int i = 0; i < 3; i++) alike = alike && len(sub(j[0][i], mirrored(j[1][i]))) < 1e-3f;
+    for (int s = 0; s < (alike ? 1 : 2); s++) {
+        V3 hip = j[s][0], knee = j[s][1], hock = j[s][2];
+        V3 a = add(mul(hip, 0.45f), add(mul(knee, 0.30f), mul(hock, 0.25f))), to = add(mul(hip, 0.12f), add(mul(knee, 0.62f), mul(hock, 0.26f)));
+        float deep = 0.5f * len(sub(hip, hock)) + 0.35f * round_;
+        // None of it under the floor.
+        a.c[2] = mostf(a.c[2], k->floor_ + 0.06f), to.c[2] = mostf(to.c[2], k->floor_ + 0.06f);
+        deep = leastf(deep, leastf(a.c[2], to.c[2]) - k->floor_ - 0.01f);
+        V3 at[2] = {a, to}, by[2] = {v3(round_, deep, 0.f), v3(round_ * 0.92f, deep * 0.98f, 0.f)}, along = unit(sub(to, a)), side = v3(1.f, 0.f, 0.f);
+        knead_limb(m, out, at, by, 2, cross(side, along), 0.05f, alike);
+    }
     if (sits) {
         // The keel of the chest, from between the points of the shoulders down to between the elbows.
         V3 top = AT(b->at, limber_bone(b, "foreleg_upper_l")), low = AT(b->at, limber_bone(b, "foreleg_lower_l"));
+        const V3 top_r = AT(b->at, limber_bone(b, "foreleg_upper_r")), low_r = AT(b->at, limber_bone(b, "foreleg_lower_r"));
+        const bool same = len(sub(top, mirrored(top_r))) < 1e-3f && len(sub(low, mirrored(low_r))) < 1e-3f;
+        if (!same) top = lerp(top, top_r, 0.5f), low = lerp(low, low_r, 0.5f);
+        const float mid[2] = {same ? 0.f : top.c[0], same ? 0.f : low.c[0]};
         float wide = k->p.fore[1].c[2];
-        V3 keel[3] = {v3(0.f, top.c[1] + 0.035f, top.c[2] + 0.02f), v3(0.f, lerp(top, low, 0.55f).c[1] - 0.005f, lerp(top, low, 0.55f).c[2] - 0.01f), v3(0.f, low.c[1] + 0.02f, low.c[2] - 0.01f)};
+        V3 keel[3] = {v3(mid[0], top.c[1] + 0.035f, top.c[2] + 0.02f), v3(mid[0] + (mid[1] - mid[0]) * 0.55f, lerp(top, low, 0.55f).c[1] - 0.005f, lerp(top, low, 0.55f).c[2] - 0.01f), v3(mid[1], low.c[1] + 0.02f, low.c[2] - 0.01f)};
         V3 thick[3] = {v3(wide * 0.75f, 0.075f, 0.f), v3(wide * 1.0f, 0.088f, 0.f), v3(wide * 1.05f, 0.082f, 0.f)};
         knead_limb(m, out, keel, thick, 3, v3(0.f, -1.f, 0.f), 0.06f, false);
     }
@@ -288,7 +309,7 @@ static void thickened(Mem *m, HumanGroup *g, float by) {
     for (size_t i = 0; i < way.n; i++) if (len(AT(way, i)) > 1e-12f) AT(g->at, i) = add(AT(g->at, i), mul(unit(AT(way, i)), by));
 }
 
-static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, const char **why) {
+static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, RoughPose *pose, const char **why) {
     Herded k;
     if (!herded(m, a, &k, why)) return false;
     bool head = !strcmp(a->part, "head");
@@ -311,6 +332,7 @@ static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps,
         }
         rough_moved(out, STILL, off, high);
     }
+    if (pose) *pose = limber_laid(m, &k.b, STILL, off, high);
     if (!steps) return true;
     if (a->jaw > 0.f) { static const char OPEN[] = "jaw_open"; PUSH(m, k.r.shapes, ((Text){OPEN, sizeof OPEN - 1})); }
     Human body = {0};
@@ -325,7 +347,7 @@ static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps,
         HumanGroup *x = &AT(body.parts, g);
         if (a->jaw > 0.f) for (size_t j = 0; j < x->moves.n; j++) for (size_t i = 0; i < x->at.n; i++) AT(x->at, i) = add(AT(x->at, i), mul(AT(AT(x->moves, j).by, i), a->jaw));
         limber_skin(&still, x, threads);
-        if (strcmp(a->pose, "stand") != 0) for (size_t i = 0; i < x->at.n; i++) AT(x->at, i).c[2] = mostf(AT(x->at, i).c[2], 0.f);
+        if (strcmp(a->pose, "stand") != 0) for (size_t i = 0; i < x->at.n; i++) AT(x->at, i).c[2] = mostf(AT(x->at, i).c[2], k.floor_);
         if (x->tris.n && !strcmp(AT(x->mats, 0), "Membrane")) thickened(m, x, 0.0045f);
         knead_group(m, steps, x, a->jaw > 0.f, NULL);
     }

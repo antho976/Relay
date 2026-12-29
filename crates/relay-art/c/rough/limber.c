@@ -32,6 +32,11 @@ void limber_turned(RoughPose *p, const RoughTurns *by) {
     }
 }
 void limber_shift(RoughPose *p, V3 by) { for (size_t i = 0; i < p->at.n; i++) AT(p->at, i) = add(AT(p->at, i), by); }
+RoughPose limber_laid(Mem *m, const RoughPose *p, Quat q, V3 by, float size) {
+    RoughPose o = {.bones = p->bones};
+    for (size_t i = 0; i < p->at.n; i++) { PUSH(m, o.turn, quat_norm(quat_mul(q, AT(p->turn, i)))); PUSH(m, o.at, mul(add(quat_turn(q, AT(p->at, i)), by), size)); }
+    return o;
+}
 void limber_point(RoughPose *p, size_t b, size_t next, V3 to) {
     if (b == NO_BONE || next == NO_BONE) return;
     limber_turn(p, b, quat_between(unit(sub(AT(p->bones, next).at, AT(p->bones, b).at)), unit(to)));

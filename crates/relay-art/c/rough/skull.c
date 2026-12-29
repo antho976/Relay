@@ -123,8 +123,8 @@ static void jaw(Mem *m, RoughSteps *s, float masc) {
     knead_limb(m, s, at, by, 6, UP, 0.004f, true);
     teeth(m, s, false);
 }
-static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, const char **why) {
-    (void)threads; (void)why;
+static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, RoughPose *pose, const char **why) {
+    (void)pose; (void)threads; (void)why;
     bool top = strcmp(a->part, "jaw") != 0, low = strcmp(a->part, "cranium") != 0;
     float masc = rough_set(a, "masc", 0.5f);
     // Open by up to 28 degrees, the front down.

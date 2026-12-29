@@ -22,6 +22,17 @@ solid.form("dog", turn={"hed": (0, 0, 1)}) # did you mean "head"?
 solid.form("dog", turn=3) # solid.form() `turn` is a dict of bones
 solid.form("cat").place("wither") # did you mean "withers"?
 solid.box((1, 1, 1)).place("eye_l") # place() is where a named place of a solid.form() is
+solid.form("hound", seen="photo:9") # no photograph "9"
+solid.form("hound", seen="photo:2") # does not say where in "photo:2" the points are
+solid.form("hound", seen="front") # `seen` is "photo:<name>"
+solid.form("hound", seen=3) # `seen` is "photo:<name>"
+solid.form("hound", seen=["photo:1", "photo:1"]) # "photo:1" twice
+solid.form("hound", seen="photo:1", height=.6) # `height` is the photographs' own
+solid.form("shark", seen="photo:1") # places of a shark; it takes 4
+solid.form("hound", seen={"photo:1": {"noze": (1, 2)}}) # did you mean "nose"
+solid.form("hound", seen={"photo:1": {"nose": (1, 2)}}) # it takes 4
+solid.form("hound", seen={"photo:1": [1, 2]}) # not `[1, 2]`
+solid.form("hound", seen={"photo:1": {"nose": (1, 2, 3)}}) # `seen`
 # in the language itself
 (0, 0, 1) - (1, 0, 0) # not supported for types `tuple` and `tuple` || vec.sub(a, b)
 (0, 0, 1) * 2. # not supported for types `tuple` and `float` || vec.mul(a, 2)

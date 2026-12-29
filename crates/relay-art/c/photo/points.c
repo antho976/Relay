@@ -217,6 +217,10 @@ static bool put(Mem *m, const char *root, const Asked *a, const Solved *is, cons
             stuff_doc_set(m, o, "mid", stuff_doc_text(m, a->mirror ? "y" : "x"));
             for (size_t p = 0; p < a->points.n; p++) stuff_doc_set(m, points, a->points.p[p].name, numbers(m, is->places.p[p].at.c, 3, 1e6));
             stuff_doc_set(m, o, "points", points);
+            // Where each was named, in this photograph's pixels: solid.form(seen=) reads it.
+            Doc *seen = stuff_doc_object(m);
+            for (size_t p = 0; p < a->seen.n; p++) if (a->seen.p[p].shot == i) stuff_doc_set(m, seen, a->points.p[a->seen.p[p].point].name, numbers(m, a->seen.p[p].at, 2, 100.));
+            stuff_doc_set(m, o, "seen", seen);
             stuff_doc_set(m, d, s->name, o);
         }
         const Bytes t = folder_text(m, d);

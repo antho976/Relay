@@ -21,8 +21,12 @@ LIST(RoughSet, RoughSets);
 typedef struct { const char *bone; V3 by; } RoughTurn;                      // degrees about x, y, z, with all that hangs on it
 LIST(RoughTurn, RoughTurns);
 /// part: "" for all of it. height: 0 for the kind's own. jaw: how far open, 0 to 1. like: a person in words, "" for none.
-typedef struct { const char *kind, *part, *pose, *like; float height, jaw; RoughSets sets; RoughTurns turns; uint32_t seed; } RoughAsk;
-typedef struct { const char *name; V3 at; } RoughSpot;
+typedef struct { V3 at, to; } RoughPull;                                     // on the finished form, metres
+LIST(RoughPull, RoughPulls);
+/// `pulls`: places drawn to others at the end, all else with them the less the farther off, nothing at three times `reach`. `free`: its feet stand where its turns bring them, not on z = 0.
+typedef struct { const char *kind, *part, *pose, *like; float height, jaw; RoughSets sets; RoughTurns turns; uint32_t seed; RoughPulls pulls; float reach; bool free; } RoughAsk;
+/// `bone`: the one it goes with; NULL where a form has none.
+typedef struct { const char *name; V3 at; const char *bone; } RoughSpot;
 LIST(RoughSpot, RoughSpots);
 /// A slider and what it may be; `usual` is this kind's.
 typedef struct { const char *name; float least, most, usual; } RoughSlider;
@@ -42,3 +46,21 @@ RoughNames rough_bones(Mem *m, const char *kind);                               
 bool rough_like(Mem *m, const char *like, RoughNear near, const char **why);  // whether these words say somebody
 bool rough_spots(Mem *m, const RoughAsk *a, RoughSpots *out, const char **why);
 bool rough_steps(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *out, const char **why);
+
+// ---- a form as a photograph has it (fit.c)
+/// A photograph's camera: p is at x = c[0] + f * dot(p - from, right) / dot(from - p, back), y = c[1] - f * dot(p - from, up) / dot(from - p, back). `away`: how far off the thing's middle is.
+typedef struct { const char *name; D3 right, up, back, from; double f, c[2], away; } RoughEye;
+LIST(RoughEye, RoughEyes);
+typedef struct { const char *name; size_t eye; double at[2]; } RoughSeen;       // a named place, in that photograph's pixels
+LIST(RoughSeen, RoughSeens);
+/// How far a place was from its pixel before the pull, and after it; metres: that at the thing. `odd`: read wrong, as the rest has it, and not pulled to; `by`: where the rest has it.
+typedef struct { size_t seen; double px, metres, left, by[2]; bool odd; } RoughOff;
+LIST(RoughOff, RoughOffs);
+/// `ask`: the form that fits, with a height, sliders, turns and pulls; `turn` and `at`: how it lies in the photographs' metres, turned first. `offs`: worst first, the odd ones before all.
+/// `mean`: pixels, of those that are not odd. `far`: places named on the side that no photograph shows. `alike`: stances that come about as near. `lifted`: feet that the stance has on the floor and these points do not.
+typedef struct { const char *bone; double degrees; const char *by[2]; } RoughStrain;      // bent far from the stance, by the places next to it; NULL: none
+LIST(RoughStrain, RoughStrains);
+typedef struct { RoughAsk ask; D3 turn, at; RoughOffs offs; double mean, metres; RoughNames far, alike, lifted; RoughStrains strained; } RoughFit;
+enum { ROUGH_FEWEST = 4 };                                                     // places that a fit takes
+/// `a`: what is said of it is kept: sliders, turns to begin from. `poses`: any of its stances may be it, the nearest is taken.
+bool rough_fit(Mem *m, const RoughAsk *a, bool poses, const RoughEyes *eyes, const RoughSeens *seen, unsigned threads, RoughFit *out, const char **why);

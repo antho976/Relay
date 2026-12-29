@@ -177,7 +177,100 @@ static const char *sided(Mem *m, const char *name, const char *side) {
     return star ? rig_words(m, "%.*s%s%s", (int)(star - name), name, side, star + 1) : name;
 }
 void rough_spot(Mem *m, RoughSpots *s, const char *name, V3 at, bool both) {
-    PUSH(m, *s, (RoughSpot){sided(m, name, "l"), at});
-    if (both) PUSH(m, *s, (RoughSpot){sided(m, name, "r"), over(at)});
+    PUSH(m, *s, (RoughSpot){sided(m, name, "l"), at, NULL});
+    if (both) PUSH(m, *s, (RoughSpot){sided(m, name, "r"), over(at), NULL});
 }
+void rough_spot_on(Mem *m, RoughSpots *s, const char *name, V3 at, const RoughPose *p, size_t bone) { PUSH(m, *s, (RoughSpot){name, at, bone == NO_BONE ? NULL : AT(p->bones, bone).name}); }
 void rough_moved(RoughSpots *s, Quat q, V3 by, float size) { for (size_t i = 0; i < s->n; i++) AT(*s, i).at = mul(add(quat_turn(q, AT(*s, i).at), by), size); }
+
+// ---- drawn to where they are to be
+/// A bell: 1 in its middle, 0 and level from 1 on.
+static float bell(float r) { float a = 1.f - r; return r < 1.f ? a * a * a * a * (4.f * r + 1.f) : 0.f; }
+bool knead_solved(double *a, double *b, size_t n, size_t sides) {
+    for (size_t i = 0; i < n; i++) for (size_t k = 0; k <= i; k++) {
+        double x = a[i * n + k];
+        for (size_t j = 0; j < k; j++) x -= a[i * n + j] * a[k * n + j];
+        if (i == k) { if (!(x > 1e-300)) return false; a[i * n + i] = sqrt(x); } else a[i * n + k] = x / a[k * n + k];
+    }
+    for (size_t s = 0; s < sides; s++) {
+        for (size_t i = 0; i < n; i++) { double x = b[i * sides + s]; for (size_t j = 0; j < i; j++) x -= a[i * n + j] * b[j * sides + s]; b[i * sides + s] = x / a[i * n + i]; }
+        for (size_t i = n; i-- > 0;) { double x = b[i * sides + s]; for (size_t j = i + 1; j < n; j++) x -= a[j * n + i] * b[j * sides + s]; b[i * sides + s] = x / a[i * n + i]; }
+    }
+    return true;
+}
+static V3 of_bell(const KneadPull *p, int l, V3 at) {
+    V3 o = v3(0.f, 0.f, 0.f);
+    for (size_t i = 0; i < p->by[l].n; i++) { float r = len(sub(at, AT(*p->pulls, i).at)) / p->wide[l]; if (r < 1.f) o = add(o, mul(AT(p->by[l], i), bell(r))); }
+    return o;
+}
+/// By how much a step at a place is changed, at the most, by the bells down to round l.
+static float steep(const KneadPull *p, int l, V3 at) {
+    float g[3][3] = {{0.f}}, sum = 0.f;
+    for (int q = 0; q <= l; q++) for (size_t i = 0; i < p->by[q].n; i++) {
+        V3 d = mul(sub(at, AT(*p->pulls, i).at), 1.f / p->wide[q]);
+        float r = len(d), a = 1.f - r;
+        if (!(r < 1.f)) continue;
+        for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) g[j][k] += AT(p->by[q], i).c[j] * -20.f * a * a * a * d.c[k] / p->wide[q];
+    }
+    for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) sum += g[j][k] * g[j][k];
+    return sqrtf(sum);
+}
+KneadPull knead_pull(Mem *m, const RoughAsk *a) {
+    static const float WIDE[KNEAD_BELLS] = {3.f, 1.5f, 0.75f, 0.4f}, STIFF[KNEAD_BELLS] = {0.5f, 0.2f, 0.05f, 0.01f}, STEEP[KNEAD_BELLS] = {0.50f, 0.65f, 0.75f, 0.80f};
+    KneadPull p = {.pulls = &a->pulls};
+    Mem own;
+    size_t n = a->pulls.n;
+    mem_open(&own);
+    for (int l = 0; l < KNEAD_BELLS; l++) {
+        Reals k = {0}, b = {0};
+        p.wide[l] = WIDE[l] * a->reach;
+        SIZED(&own, k, n * n); SIZED(&own, b, n * 3);
+        for (size_t i = 0; i < n; i++) {
+            V3 left = sub(AT(a->pulls, i).to, AT(a->pulls, i).at);
+            for (int q = 0; q < l; q++) left = sub(left, of_bell(&p, q, AT(a->pulls, i).at));
+            for (int q = 0; q < 3; q++) AT(b, i * 3 + (size_t)q) = (double)left.c[q];
+            for (size_t j = 0; j < n; j++) AT(k, i * n + j) = (double)bell(len(sub(AT(a->pulls, i).at, AT(a->pulls, j).at)) / p.wide[l]) + (i == j ? (double)STIFF[l] : 0.);
+        }
+        if (!knead_solved(k.p, b.p, n, 3)) break;
+        for (size_t i = 0; i < n; i++) PUSH(m, p.by[l], v3((float)AT(b, i * 3), (float)AT(b, i * 3 + 1), (float)AT(b, i * 3 + 2)));
+        // Steepest a quarter out from a middle, and between two of them: where it is too steep, the bells that reach there are made lower, a round's as a whole at last.
+        V3s at = {0};
+        for (size_t i = 0; i < n; i++) {
+            const V3 mid = AT(a->pulls, i).at;
+            PUSH(&own, at, mid);
+            for (int q = 0; q < 6; q++) { V3 o = mid; o.c[q % 3] += (q < 3 ? 0.25f : -0.25f) * p.wide[l]; PUSH(&own, at, o); }
+            for (size_t j = 0; j < i; j++) if (len(sub(mid, AT(a->pulls, j).at)) < p.wide[l]) for (int q = 1; q < 4; q++) PUSH(&own, at, lerp(mid, AT(a->pulls, j).at, 0.25f * (float)q));
+        }
+        for (int t = 0; t < 24; t++) {
+            Floats lower = {0};
+            float most_ = 0.f;
+            SIZED(&own, lower, n); FILL(lower, 1.f);
+            for (size_t i = 0; i < at.n; i++) {
+                const float s = steep(&p, l, AT(at, i));
+                most_ = mostf(most_, s);
+                if (s > STEEP[l]) for (size_t j = 0; j < n; j++) if (len(sub(AT(a->pulls, j).at, AT(at, i))) < 0.6f * p.wide[l]) AT(lower, j) = leastf(AT(lower, j), mostf(STEEP[l] / s, 0.7f));
+            }
+            if (!(most_ > STEEP[l])) break;
+            for (size_t j = 0; j < n; j++) AT(p.by[l], j) = mul(AT(p.by[l], j), t < 20 ? AT(lower, j) : 0.5f);
+        }
+    }
+    mem_close(&own);
+    return p;
+}
+V3 knead_drawn(const KneadPull *p, V3 at) {
+    V3 o = at;
+    for (int l = 0; l < KNEAD_BELLS; l++) o = add(o, of_bell(p, l, at));
+    return o;
+}
+typedef struct { const KneadPull *p; V3s at; } Drawing;
+static void draw_some(void *of, size_t a, size_t to) { Drawing *w = of; for (size_t i = a; i < to; i++) AT(w->at, i) = knead_drawn(w->p, AT(w->at, i)); }
+void knead_pulled(const KneadPull *p, RoughSteps *steps, unsigned threads) {
+    for (size_t i = 0; i < steps->n; i++) {
+        RoughStep *x = &AT(*steps, i);
+        // What only cuts something off stays straight.
+        if (x->keep) continue;
+        Mesh *b = own_mesh(x);
+        Drawing of[3] = {{p, b ? b->at : (V3s){0}}, {p, x->at}, {p, x->more}};
+        for (int k = 0; k < 3; k++) if (of[k].at.n) share(of[k].at.n, 1024, threads, draw_some, &of[k]);
+    }
+}

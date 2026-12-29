@@ -3480,7 +3480,8 @@ STRUCT(RClay, "Clay",
     F(D3s, ways, ANY)
     F(RClaySteps, steps, 0))
 
-// A form to begin from in clay (c/rough): an animal, a person, a skull. `sets`: its sliders; `turns`: bones, in degrees.
+// A form to begin from in clay (c/rough): an animal, a person, a skull. `sets`: its sliders; `turns`: bones, in degrees. As photographs have it: `from`, places of it, are drawn to `to`, so far round (`reach`);
+// `free_`: its feet are where its turns bring them.
 TUPLE(RFormSet, F(Text, a, 0) F(double, b, 0))
 MANY(RFormSets, RFormSet)
 TUPLE(RFormTurn, F(Text, a, 0) F(D3, b, 0))
@@ -3494,7 +3495,11 @@ STRUCT(RForm, "Form",
     F(double, jaw, ANY)
     F(uint32_t, seed, ANY)
     F(RFormSets, sets, ANY)
-    F(RFormTurns, turns, ANY))
+    F(RFormTurns, turns, ANY)
+    F(D3s, from, ANY)
+    F(D3s, to, ANY)
+    F(double, reach, ANY)
+    F(bool, free_, ANY))
 
 // src/model.rs
 // One step of a solid that this module makes.

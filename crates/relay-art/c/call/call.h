@@ -70,6 +70,7 @@ typedef struct {
     void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
     Text photos;                                                    // art.photos.json of the worktree, which solid.clay(seen="photo:..") reads (c/photo writes it); none: there is no such file
+    unsigned threads;                                               // that a call may share its work over; 0: one
 } CallHelp;
 
 /// The most copies one place holds.

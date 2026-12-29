@@ -1,0 +1,5 @@
+solid.form("hound", seen="photo:1")
+solid.form("hound", seen=["photo:1"], pose="sit", legs=.8, turn={"head": (0, 0, 10)}).move((0, 0, 1))
+solid.form("horse", seen={"photo:1": {"nose": (640, 700), "crown": (640, 540), "hoof_l": (700, 1300), "hoof_r": (580, 1300), "withers": (640, 600)}, "photo:2": {"nose": (300, 700), "croup": (900, 620), "tail": (930, 700)}})
+solid.clay().meld(solid.form("cat", seen="photo:1", pose="stand"), join=0).ball((0, 0, 0), .01)
+solid.box((.1, .1, .1), at=solid.form("hound", seen="photo:1", pose="stand").place("nose"))

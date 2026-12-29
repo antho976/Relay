@@ -100,8 +100,8 @@ static void lines(const Plan *p) {
 }
 /// A fish that swims is bent to one side and the other, the more the nearer its tail.
 static V3 bent(V3 q) { float y = q.c[1] + 0.48f; return v3(q.c[0] + (0.018f + 0.085f * y * y) * sinf(5.6f * y - 1.1f) + 0.016f, q.c[1], q.c[2]); }
-static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, const char **why) {
-    (void)threads; (void)why;
+static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, RoughPose *pose, const char **why) {
+    (void)pose; (void)threads; (void)why;
     Plan p = {.m = m, .s = steps, .out = out, .shark = !strcmp(a->kind, "shark"), .bulk = rough_set(a, "bulk", 1.f), .head = rough_set(a, "head", 1.f), .fins = rough_set(a, "fins", 1.f), .tail = rough_set(a, "tail", 1.f)};
     V3 line[11], by[11];
     for (int i = 0; i < 11; i++) {

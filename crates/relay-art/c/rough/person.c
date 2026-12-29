@@ -91,12 +91,12 @@ static void spots(Mem *m, const Person *p, RoughSpots *out, const char *name, co
         snprintf(n, sizeof n, "%s_%c", name, l ? 'l' : 'r');
         size_t b = bone(&p->b, on, l);
         V3 q = l ? left : v3(-left.c[0], left.c[1], left.c[2]);
-        rough_spot(m, out, rig_words(m, "%s", n), b == NO_BONE ? q : limber_at(&p->b, b, q), false);
+        rough_spot_on(m, out, rig_words(m, "%s", n), b == NO_BONE ? q : limber_at(&p->b, b, q), &p->b, b);
     }
 }
 static void spot(Mem *m, const Person *p, RoughSpots *out, const char *name, const char *on, V3 at) {
     size_t b = limber_bone(&p->b, on);
-    rough_spot(m, out, name, b == NO_BONE ? at : limber_at(&p->b, b, at), false);
+    rough_spot_on(m, out, name, b == NO_BONE ? at : limber_at(&p->b, b, at), &p->b, b);
 }
 static void named(Mem *m, const Person *p, RoughSpots *out, unsigned threads) {
     const HumanRecipe *h = &p->h;
@@ -185,7 +185,7 @@ static void necked(Mem *m, const Person *p, HumanGroup *skin, unsigned threads) 
     limber_even(skin, &collar, 9, threads);
     limber_even(skin, &neck, 100, threads);
 }
-static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, const char **why) {
+static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps, RoughSpots *out, RoughPose *pose, const char **why) {
     Person p;
     if (!someone(m, a, &p, why)) return false;
     bool part = a->part[0] != 0, hand = !strcmp(a->part, "hand");
@@ -214,6 +214,7 @@ static bool make(Mem *m, const RoughAsk *a, unsigned threads, RoughSteps *steps,
             rough_moved(out, q, off, 1.f);
         }
     }
+    if (pose) *pose = limber_laid(m, &p.b, part ? q : STILL, part ? off : v3(0.f, 0.f, 0.f), 1.f);
     if (!steps) return true;
     static const char OPEN[] = "jaw_open";
     if (a->jaw > 0.f) PUSH(m, p.h.shapes, &OPEN[0]);

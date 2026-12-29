@@ -105,6 +105,10 @@ uint32_t call_seeded(Bound *b);
 bool call_reads(Star *s, Text path);
 Text call_listed(Star *s, const char *const *p, size_t n);    // "a, b, c"
 
+// ---- the photographs whose cameras match found (clay.c)
+const Json *call_photo(Star *s, Text name);                   // what is kept of one. NULL: told
+void call_photo_eye(Star *s, const Json *j, RClay *c);        // `c` seen by its camera: `ways` right, up, back, from and {f}, `at` the picture's middle and how far off; told where it has none
+
 double call_above(Bound *b, const char *n, double usual);     // a number above zero
 RRealOpt call_maybe(Bound *b, const char *n);                 // the same, or none
 D3s call_line(Star *s, Val v, const char *what);              // star_model `line`

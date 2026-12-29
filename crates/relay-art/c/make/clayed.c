@@ -40,9 +40,10 @@ static void lain(const Xf *x, ClayStep *s) {
 /// A form's steps, as it lies.
 static Why formed(Mem *m, const RForm *f, unsigned threads, const Xf *lies, ClaySteps *out) {
     static const ClayIs IS[] = {[ROUGH_BALL] = CLAY_BALL, [ROUGH_LIMB] = CLAY_LIMB, [ROUGH_FLAP] = CLAY_FLAP, [ROUGH_LINE] = CLAY_LINE, [ROUGH_BODY] = CLAY_BODY};
-    RoughAsk ask = {.kind = make_word(m, f->kind), .part = make_word(m, f->part), .pose = make_word(m, f->pose), .like = make_word(m, f->like), .height = (float)f->height, .jaw = (float)f->jaw, .seed = f->seed};
+    RoughAsk ask = {.kind = make_word(m, f->kind), .part = make_word(m, f->part), .pose = make_word(m, f->pose), .like = make_word(m, f->like), .height = (float)f->height, .jaw = (float)f->jaw, .seed = f->seed, .reach = (float)f->reach, .free = f->free_};
     for (size_t i = 0; i < f->sets.n; i++) PUSH(m, ask.sets, ((RoughSet){make_word(m, f->sets.p[i].a), (float)f->sets.p[i].b}));
     for (size_t i = 0; i < f->turns.n; i++) PUSH(m, ask.turns, ((RoughTurn){make_word(m, f->turns.p[i].a), of3(f->turns.p[i].b)}));
+    for (size_t i = 0; i < f->from.n && i < f->to.n; i++) PUSH(m, ask.pulls, ((RoughPull){of3(f->from.p[i]), of3(f->to.p[i])}));
     RoughSteps steps = {0};
     const char *why = NULL;
     if (!rough_steps(m, &ask, threads, &steps, &why)) return why;
