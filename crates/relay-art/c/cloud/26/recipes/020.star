@@ -1,0 +1,10 @@
+# 20. A centaur: a man's trunk on a horse with no neck. Two figures, for there is no body of both
+h = Figure("SK_Centaur")
+h.beast("horse", height=1.5, neck=.6, head=.6)
+m = Asset("SM_Trunk")
+t = solid.form("human", pose="open", height=1.8, masc=1, muscle=.8).cut(solid.box((3, 3, 2), at=(0, 0, -.1)))
+h.add(t, "Man", at="spine_03+0,-.15,-.75", bone="spine_03")
+h.texture(tex.body(h, coat="bay") | {"Man": tex.like("skin")}, size=2048)
+h.done()
+h.clip("Walk", loop=True).walk(1.5)
+render("r", of={"of": "SK_Centaur", "clip": "Walk"}, light="soft", background="#2a2622", size=[900, 900])

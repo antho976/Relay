@@ -1,0 +1,12 @@
+# 99. A mage casting with both hands; a bard's bow to the crowd
+f = Figure("SK_Mage")
+f.human(masc=.2, age=30, tris=12000)
+f.hair("bun", "auburn")
+f.shoes("turnshoe", "Boot")
+f.add(cloth.wear("dress", on=f, fabric="wool", leg=.95, sleeve=1), "Robe")
+f.eyes()
+f.texture(tex.body(f) | {"Boot": tex.like("leather"), "Robe": tex.like("wool", color="#3a1f5a")}, size=1024)
+f.done()
+c = f.clip("Cast"); c.gesture("cast", hold=.5)
+b = f.clip("Bow"); b.gesture("bow", hold=.4)
+render("r", of=[{"of": "SK_Mage", "clip": "Cast", "time": .9}, {"of": "SK_Mage", "clip": "Bow", "time": 1, "at": (1.7, 0, 0)}], effects={"kind": "orb", "at": "hand_r", "color": "arcane"}, light="hero", background="#1c1a22", floor="#33302c", size=[1100, 900])

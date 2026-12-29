@@ -1,0 +1,11 @@
+# 92. A secret door behind a bookcase that slides open. A room's piece goes in no Figure, so the bookcase slides as a physics clip
+a = Asset("SM_Case")
+k = room.shelf("medieval", "bookcase", fill=1, seed=2)
+a.add(k)
+a.texture(k.paint(), size=2048).done()
+w = Asset("SM_Wall2"); w.add(world.wall("ashlar", length=4, height=3, door=(1.5, 1.0, 2.0))); w.done(collide="mesh"); tex.cover("Stone", "dark masonry")
+s = physics.sim("Secret_Opens", seconds=3)
+n = s.add("SM_Case", at=(0, 0, 0))
+s.slide(n, at=(0, 0, .9), axis="x", limits=(0, 1.15))
+s.push(n, (1.6, 0, 0), start=.3)
+render("r", of=[{"of": "Secret_Opens", "clip": "Secret_Opens", "time": 2.8}, {"of": "SM_Wall2", "at": (-2, .30, 0)}], light="soft", background="#0c0a0c", floor="#3a3630", size=[1000, 900])

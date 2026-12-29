@@ -1,0 +1,13 @@
+# 7. A skeleton warrior in rusty armour with a notched sword. bones() in place of the flesh, the armour fitted to the body it had
+f = Figure("SK_Bones")
+f.human(height=1.8, masc=.9)
+f.bones(jaw=.12, tris=24000)
+f.add(cloth.wear("trousers", on=f, fabric="burlap", torn=.9, leg=.42), "Rag")
+f.armor(["pauldron", "vambrace"], "Plate", without=[])
+f.helmet("sallet", "Plate")
+sword = forge.sword("arming")
+forge.hold(f, sword)
+f.texture({"Bone": tex.like("bone", dirt=.7, age=.8), "Plate": tex.like("steel", rust=.75, wear=.7), "Strap": tex.like("leather", wear=.9), "Rag": tex.like("canvas", color="#4d4230", dirt=.9)} | forge.paint(sword, wear=.9, dirt=.8, age=1), size=2048)
+f.done()
+f.clip("Idle", loop=True).idle(4)
+render("r", of={"of": "SK_Bones", "clip": "Idle"}, light="crypt", background="#15161a", size=[700, 900])

@@ -1,0 +1,11 @@
+# 83. A ruined temple, broken pillars, overgrown with ivy
+tex.cover("Stone", "mossy masonry"); tex.cover("Carved", "mossy ruin")
+t = Asset("SM_Temple")
+k = world.ruin(world.temple(height=9, columns=4), gone=.4)
+t.add(k)
+t.add(world.ivy(on=k.solid("Stone"), height=5, width=6, n=12, at=(-3, -1, 0)))
+t.done(collide="mesh")
+c = Asset("SM_Broken")
+c.add(world.ruin(world.column("doric", height=6), gone=.5, tilt=4)); c.done(collide="mesh")
+material("Leaves", like="ivy")
+render("r", of=["SM_Temple", {"of": "SM_Broken", "at": (-9, -5, 0)}, {"of": "SM_Broken", "at": (9, -6, 0), "yaw": 70}], light="day", background="#7a8a9a", floor="#4a5a3a", size=[1200, 800], camera={"turn": -25, "tilt": 8})

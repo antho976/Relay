@@ -1,0 +1,15 @@
+# 26. A ghost you can see through, floats, fades out at the bottom
+f = Figure("SK_Ghost")
+f.human(height=1.7, masc=.2, weight=.2, age=30, face="gaunt")
+f.hair("long", "white", float=True)
+f.add(cloth.wear("dress", on=f, fabric="gauze", leg=1, sleeve=1, torn=.8, skirt=.4), "Shroud")
+f.eyes()
+fade = (tex.axis("z") * 1.2 - .15).clamp(0, 1)
+f.texture(tex.body(f, skin="#bcd6de") | {"Shroud": tex.mat(tex.layer(color="#cfe6ee", rough=.8), tex.layer(alpha=fade))}, size=2048)
+for m in ["Skin", "Head", "Shroud"]:
+    material(m, sheer=.6, color="#cfe8f2", glow="#8fc8e0", power=.4)
+f.done()
+c = f.clip("Float", loop=True)
+c.fly("hover", seconds=3)
+wall = Asset("SM_Wall"); wall.add(world.wall("brick", length=4, height=3)); wall.done()
+render("r", of=[{"of": "SK_Ghost", "clip": "Float", "time": 1}, {"of": "SM_Wall", "at": (-2, 1.2, 0)}], light="moon", background="#15161a", floor="#2c2824", size=[700, 900])

@@ -1,0 +1,22 @@
+# 77. A village well with a rope that goes down with a bucket
+f = Figure("SK_Well")
+f.bone("root"); f.bone("drum", "root", at=(0, 0, 1.55)); f.bone("bucket", "root", at=(0, 0, 1.0)); f.bone("rope_top", "root", at=(0, 0, 1.52))
+r = Rng("w")
+for k in range(5):
+    for i in range(16):
+        t = 360 / 16 * (i + .5 * (k % 2))
+        f.add(solid.box((.255 + r.uniform(-.01, .01), .22, .155), bev=.022).rough(.008, .06, seed=i + 16 * k + 1), "Stone", at=(.68 * sin(radians(t)), -.68 * cos(radians(t)), .085 + .165 * k), rot=(0, 0, t), bone="root")
+f.add(solid.box((.11, .11, 1.7), at=(.72, 0, 1.05), bev=.006).mirror("x"), "Oak", bone="root")
+f.add(solid.cyl(.07, 1.3, rot=(0, 90, 0), seg=24), "Oak", at="drum", bone="drum")
+f.add(solid.tube([(.75, 0, 0), (.86, 0, 0), (.86, -.2, 0), (1.0, -.2, 0)], .012, seg=12), "Iron", at="drum", bone="drum")
+f.add(solid.rope(path.helix(.082, .22, 7), .011, strands=3).move(rot=(0, 90, 0), at=(-.11, 0, 0)), "Rope", at="drum", bone="drum")
+f.add(world.roof("shingle", length=1.9, span=1.5, height=.5), at=(-.95, 0, 1.9), bone="root")
+f.add(world.prop("bucket"), at=(0, 0, .62), bone="bucket")
+f.add(solid.rope([(0, 0, .95), (0, 0, 1.5)], .011), "Rope", bone="bucket")
+f.texture({"Stone": tex.like("limestone", moss=.4), "Oak": tex.like("oak", age=.6), "Beams": tex.like("oak"), "Wood": tex.like("oak"), "Iron": tex.like("iron", rust=.4), "Rope": tex.like("rope"), "Shingle": tex.like("wood", kind="weathered")}, size=2048)
+f.done(tris=200000)
+c = f.clip("Lower", 4)
+c.keys("bucket", [(0, (0, 0, 0)), (4, (0, 0, 0))])
+c.key(0, "bucket", (0, 0, 0), at=(0, 0, 0)); c.key(4, "bucket", (0, 0, 0), at=(0, 0, -2.4))
+c.keys("drum", [(0, (0, 0, 0)), (4, (1440, 0, 0))])
+render("r", of=[{"of": "SK_Well", "clip": "Lower", "time": 0}, {"of": "SK_Well", "clip": "Lower", "time": 3, "at": (2.8, 0, 0)}], light="day", background="#55606a", floor="#5a5f45", size=[1100, 900], camera={"turn": -20, "tilt": 12})

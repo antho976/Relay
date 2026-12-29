@@ -1,0 +1,10 @@
+# 91. A harbour with a wooden sailing ship
+s = Figure("SK_Ship")
+s.vehicle("ship", state="dirty")
+q = Asset("SM_Quay")
+q.add(solid.box((.32, 5, .08), bev=.008).weather("wood", grain="y").array(60, step=(.34, 0, 0)), "Planks", at=(-10, 0, 2))
+q.add(solid.cyl(.18, 6, seg=20).array((6, 2, 1), step=(3.9, 4.6, 0)), "Planks", at=(-9.6, -2.3, 0))
+q.texture({"Planks": tex.like("wood", kind="weathered", moss=.2)}, size=2048).done(collide="convex", tris=60000)
+wt = Asset("SM_Sea"); wt.add(solid.surface(lambda u, v: (-80 + 160 * u, -80 + 160 * v, 0), nu=2, nv=2), "Water"); wt.done(collide="none")
+tex.water("Water", like="sea")
+render("r", of=[{"of": "SK_Ship", "at": (0, 0, 0), "yaw": 90}, {"of": "SM_Quay", "at": (0, -9, 0)}, "SM_Sea"], sky="dusk", size=[1200, 800], camera={"from": [-32, -42, 6], "to": [0, 0, 11], "lens": 28})

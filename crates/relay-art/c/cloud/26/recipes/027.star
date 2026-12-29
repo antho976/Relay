@@ -1,0 +1,23 @@
+# 27. A stone golem with moss and glowing cracks
+f = Figure("SK_Golem")
+f.skeleton("giant", height=3.2, arms=1.1, width=1.3)
+def st(a, b, w, s, both=True, k=1.02):
+    p, q = f.at(a), f.at(b)
+    d = vec.length(vec.sub(q, p))
+    r = world.rock((w, w * .9, d * k), "boulder", rough=.6, seed=s)
+    f.add(r.move(at=(0, 0, -d / 2)), "Rock", at=vec.lerp(p, q, .5), rot=(0, 0, 0) if abs(q[0] - p[0]) < .15 else (0, degrees(atan2(q[0] - p[0], q[2] - p[2])), 0), bone=a, both=both)
+st("upperarm_l", "lowerarm_l", .42, 1); st("lowerarm_l", "hand_l", .5, 2)
+st("thigh_l", "calf_l", .5, 3); st("calf_l", "foot_l", .46, 4)
+f.add(world.rock((.5, .75, .3), "slab", seed=5), "Rock", at="foot_l+0,-.12,-.26", bone="foot_l", both=True)
+f.add(world.rock((.5, .5, .55), "boulder", seed=6), "Rock", at="hand_l+.05,0,-.42", bone="hand_l", both=True)
+f.add(world.rock((1.5, .95, 1.1), "crag", seed=7), "Rock", at="spine_04+0,0,-.5", bone="spine_04")
+f.add(world.rock((.9, .7, .7), "boulder", seed=8), "Rock", at="spine_02+0,0,-.35", bone="spine_02")
+f.add(world.rock((.95, .7, .5), "boulder", seed=9), "Rock", at="pelvis+0,0,-.3", bone="pelvis")
+f.add(world.rock((.45, .5, .5), "crag", seed=10), "Rock", at="head+0,-.15,-.1", bone="head")
+f.add(solid.ball(.035), "Eye", at="head+.1,-.40,.17", bone="head", both=True)
+n = tex.noise
+f.texture({"Rock": tex.like("granite", moss=.6, age=.7).add(tex.layer(color="#241008", glow=("#ff7a1e"), mask=n("cracks", .45, warp=.3).step(.02, .004)))}, size=2048)
+material("Eye", glow="#ff8a2a", power=10)
+f.done()
+f.clip("Walk", loop=True).walk(1.2, style="heavy")
+render("r", of={"of": "SK_Golem", "clip": "Walk", "time": .3}, light="moon", background="#15161a", floor="#2c2824", size=[900, 1000])
