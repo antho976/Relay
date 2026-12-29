@@ -58,7 +58,7 @@ double phbody_low(const PhBody *b);
 #define PH_FREE ((D2){{-1e9, 1e9}})
 #define PH_LOCK ((D2){{0., 0.}})
 typedef struct { bool is; Dq to; double hertz, damp, most; } PhDrive;    // a muscle: turned towards `to`
-typedef struct { bool is; size_t axis; double speed, most; } PhMotor;
+typedef struct { bool is; size_t axis; double speed, most; bool along; } PhMotor;      // about that axis, or along it: metres a second and newtons
 /// Two bodies held to each other. `lin` and `ang` say how far the second may go and turn from the first along and about each axis of the joint.
 typedef struct {
     const char *name;

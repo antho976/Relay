@@ -176,8 +176,8 @@ static bool joint(Sim *k, const RSimJoint *j) {
         made.is_rope = true; made.rope = (D2){{0., most(j->limits.is ? j->limits.v.c[1] : dlen(dsub(to, j->at)), 0.001)}};
     } else if (j->limits.is) { made.ang[0] = made.ang[1] = deg; made.ang[2] = PH_FREE; }
     // Hinges drag a little, or a door that was kicked would swing for a minute.
-    if (hinge) made.motor = (PhMotor){true, 2, 0., 0.12 * AT(w->bodies, b).mass};
-    if (j->motor.is) made.motor = (PhMotor){true, 2, in_radians(j->motor.v.c[0]), j->motor.v.c[1]};
+    if (hinge) made.motor = (PhMotor){.is = true, .axis = 2, .most = 0.12 * AT(w->bodies, b).mass};
+    if (j->motor.is) made.motor = (PhMotor){.is = true, .along = slide, .axis = 2, .speed = slide ? j->motor.v.c[0] : in_radians(j->motor.v.c[0]), .most = fabs(j->motor.v.c[1])};
     if (j->snaps.is) made.snaps = j->snaps.v;
     made.name = kind;
     if (!rope) phworld_pass(w, a, b);

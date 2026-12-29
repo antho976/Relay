@@ -481,6 +481,10 @@ static double row(PhNow *a, PhNow *b, D3 ra, D3 rb, double ih, const Soft *k, D3
     push(a, b, ra, rb, dmul(u, (j - was) * sign));
     return j * sign;
 }
+static D3 motor_way(const PhJoint *o, const PhNow *a) {
+    D3 e = D0; SPOT(e.c, o->motor.axis) = 1.;
+    return dq_turn(dq_mul(a->q, o->fa.q), e);
+}
 static void joint_turns(PhJoint *o, PhNow *a, PhNow *b, double h, double ih, const Soft *k, bool held) {
     Dq qa = dq_mul(a->q, o->fa.q), qb = dq_mul(b->q, o->fb.q), rel = dq_mul(dq_inv(qa), qb);
     D3 v = dq_log(rel); D33 frame = dq_mat(qa), ii = d33_add(&a->ii, &b->ii);
@@ -494,9 +498,8 @@ static void joint_turns(PhJoint *o, PhNow *a, PhNow *b, double h, double ih, con
         o->jd = j;
         spin(a, b, dsub(j, was));
     }
-    if (o->motor.is) {
-        D3 e = D0; SPOT(e.c, o->motor.axis) = 1.;
-        D3 u = d33_on(&frame, e);
+    if (o->motor.is && !o->motor.along) {
+        const D3 u = motor_way(o, a);
         double w = ddot(dsub(b->w, a->w), u), was = o->jm;
         o->jm = within(was - (w - o->motor.speed) / most(ddot(u, d33_on(&ii, u)), 1e-300), -o->motor.most * h, o->motor.most * h);
         spin(a, b, dmul(u, o->jm - was));
@@ -523,7 +526,7 @@ static void joint_turns(PhJoint *o, PhNow *a, PhNow *b, double h, double ih, con
 static void joint_solve(PhJoint *o, PhNow *a, PhNow *b, const Held *at, double h, const Soft *k) {
     double ih = 1. / h; D3 ra = at->ra, rb = at->rb;
     bool held = !is_free(o->ang[0]) || !is_free(o->ang[1]) || !is_free(o->ang[2]);
-    if (o->drive.is || o->motor.is || held) joint_turns(o, a, b, h, ih, k, held);
+    if (o->drive.is || (o->motor.is && !o->motor.along) || held) joint_turns(o, a, b, h, ih, k, held);
     // From the first place to the second.
     D3 far = dadd(dsub(rb, ra), dadd(dsub(b->dx, a->dx), o->between));
     bool locked = !o->is_rope;
@@ -547,6 +550,12 @@ static void joint_solve(PhJoint *o, PhNow *a, PhNow *b, const Held *at, double h
         push(a, b, ra, rb, dsub(dmul(u, own), o->jl));
         o->jl = dmul(u, j);
         return;
+    }
+    if (o->motor.is && o->motor.along) {
+        const D3 u = motor_way(o, a), x = dcross(ra, u), y = dcross(rb, u);
+        const double m = a->im + b->im + ddot(x, d33_on(&a->ii, x)) + ddot(y, d33_on(&b->ii, y)), was = o->jm;
+        o->jm = within(was - (ddot(speed_of(a, b, ra, rb), u) - o->motor.speed) / most(m, 1e-300), -o->motor.most * h, o->motor.most * h);
+        push(a, b, ra, rb, dmul(u, o->jm - was));
     }
     D33 frame = dq_mat(dq_mul(a->q, o->fa.q)); D3 all = D0;
     for (int x = 0; x < 3; x++) {
@@ -680,7 +689,11 @@ static void solve(World *w) {
             D33 x = gives(a, r->ra); D33 y = gives(b, r->rb); D33 s = d33_add(&x, &y);
             r->give = d33_inverse(&s);
         })
-        JOINTS({ push(a, b, r->ra, r->rb, j->jl); spin(a, b, dadd(d33_back(&j->ways, j->ja), j->jd)); })
+        JOINTS({
+            push(a, b, r->ra, r->rb, j->jl); spin(a, b, dadd(d33_back(&j->ways, j->ja), j->jd));
+            // A motor too goes on as hard as it was, or one at its full strength would find that it has given all and give no more.
+            if (j->motor.is) { const D3 by = dmul(motor_way(j, a), j->jm); if (j->motor.along) push(a, b, r->ra, r->rb, by); else spin(a, b, by); }
+        })
         TOUCHES(touch_warm(t, a, b))
         JOINTS(joint_solve(j, a, b, r, h, &stiff))
         // What keeps things out of each other has the last word; but what has only just met is held off first, or it would slide a moment without grip.
