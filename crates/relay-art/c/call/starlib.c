@@ -740,8 +740,7 @@ CALL(do_put) {
     // Whatever else is said is handed on to the engine by its name; these are no such thing.
     for (size_t i = 0; i < p.props.n; i++) {
         const Text k = {p.props.pairs[i].key, p.props.pairs[i].len};
-        if (recipe_is(k, "scale")) star_fail(s, "put() has no option `scale`; it takes mesh, at, yaw, kind, rot");
-        else if (recipe_is(k, "rotation") || recipe_is(k, "position")) star_fail(s, "put() has no option `%t`; it takes mesh, at, yaw, kind, rot; did you mean `%s`?", k, *k.p == 'r' ? "rot" : "at");
+        if (recipe_is(k, "rotation") || recipe_is(k, "position")) star_fail(s, "put() has no option `%t`; it takes mesh, at, yaw, kind, rot; did you mean `%s`?", k, *k.p == 'r' ? "rot" : "at");
     }
     if (BAD) return WRONG_;
     for (int k = 0; k < 3; k++) p.at.c[k] = to_tenths(p.at.c[k]);

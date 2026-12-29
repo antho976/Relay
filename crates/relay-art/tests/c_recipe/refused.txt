@@ -131,7 +131,6 @@ rng.uniform() # Missing parameter `a` for call to `uniform` || such as rng.unifo
 put(s, (0, 0, 0)) # put() mesh is an asset or its name, not solid `solid(box)` || a = Asset("SM_Crate"); a.add(solid, "Pine"); a.done(), then a
 put(a, (0, 0)) # put() at should have 3 numbers, has 2: `(0, 0)` || such as put(a, (0, 0, 0), yaw=90)
 put(a, at=(0, 0, 0), rot=90) # put() rot should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
-put(a, at=(0, 0, 0), scale=2) # put() has no option `scale` || a copy is as large as its mesh: .move(scale=2) on what is added to it
 put(a) # Missing parameter `at` for call to `put` || such as put(a, (0, 0, 0), yaw=90)
 shatter() # Missing parameter `n` for call to `shatter` || such as shatter(8)
 math.pow(2) # Missing parameter `y` for call to `pow` || such as math.pow(x, 2)
@@ -427,3 +426,12 @@ c.climb("wall") # climb() is ladder, mantle, hang, pull_up, shimmy, drop, vault,
 c.swim("freestyle") # swim() is tread, crawl, breast, under, dive, not "freestyle" || use "crawl"
 c.swim() # swim() needs `how` || such as c.swim("crawl")
 c.fly("up") # fly() is hover, forward, glide, flap, fall, skydive, parachute, take_off, land, not "up" || use "take_off"
+# what agents asked for in the recipes of earlier rounds
+r.beast("cow") # beast() has no kind "cow" || use "deer"
+r.beast("spider") # beast() has no kind "spider" || f.bone("root")
+r.beast("bird", height=1) # beast() has no kind "bird" || f.egg("body", .1)
+r.beast("wolf", fangs=1) # beast() has no option `fangs` || its teeth are the kind's own
+r.beast("dragon", beak=1) # beast() has no option `beak` || f.add(solid.cyl
+r.beast("dragon", feelers=1) # beast() has no option `feelers` || f.cap("head"
+put(a, (0, 0, 0), rotation=(0, 0, 90)) # put() has no option `rotation` || use `rot`
+room.things("worn", kind="casks") # things() `kind` is one of || use "barrel"
