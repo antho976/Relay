@@ -140,6 +140,26 @@ static void bare_file(void) {
     if (b.cap != b.n || mem_held(&m) > b.n + 1024) SAY("a file of %zu bytes in a room of %zu, and %zu are held\n", b.n, b.cap, mem_held(&m));
     mem_close(&own); mem_close(&m);
 }
+/// A rock is cut from a field many times as large as itself, which goes with the step that made it.
+static void bare_step(void) {
+    static const char SAID[] = "a = Asset(\"SM_R\"); a.add(world.rock((2, 2, 2), \"boulder\", seed=9), \"Rock\"); a.done(\"none\")\n";
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    Mem m, own;
+    mem_open(&m); mem_open(&own);
+    CallStore said; CallWrong wrong = {0}; StarRules rules = star_rules();
+    rules.file = "rock.star";
+    if (!call_eval(&own, &rules, SAID, sizeof SAID - 1, make_helped(t), &said, &wrong) || !call_settle(&said, &wrong)) SAY("no recipe: %.*s\n", (int)wrong.message.n, wrong.message.p);
+    MakeNeeds needs;
+    make_needs(&needs, t, 2);
+    const Shape of = make_shape(&own, &said.recipe.assets.p[0].parts.p[0].shape, &needs.kit);
+    Mesh out;
+    const Why why = shape_mesh(&m, &of, &needs.by, &out);
+    if (why) SAY("no rock: %s\n", why);
+    if (mem_held(&m) > mesh_bytes(&out) + (17 << 20)) SAY("a rock of %zu bytes leaves %zu behind\n", mesh_bytes(&out), mem_held(&m));
+    make_needs_done(&needs);
+    mem_close(&m); mem_close(&own);
+    make_close(t);
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "room")) return room(atoi(argv[2]));
@@ -155,6 +175,7 @@ int main(int argc, char **argv) {
     char shelf[] = "/tmp/art-make-XXXXXX";
     if (!strcmp(argv[1], "all")) {
         bare_file();
+        bare_step();
         if (!mkdtemp(shelf)) SAY("no folder to be had\n");
         uint64_t one = alone(t, text.n, 1, NULL, &files, &bytes);
         size_t f = 0, b = 0;

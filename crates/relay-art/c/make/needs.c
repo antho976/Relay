@@ -107,13 +107,16 @@ static Why made_in(MakeNeeds *n, Mem *mem, const Shape *s, const Makers *by, Mes
         default: return make_cloth(n, mem, s, out);
     }
 }
+/// So much more than the body it made may a step leave behind: to look through less is not worth the time.
+static const size_t LEFT_MOST = (size_t)16 << 20;
 /// What a step works with goes when it is done: a rock's field alone is some hundred megabytes, and `mem` most often stays till the asset is whole.
 static Why make(void *of, Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
     Mem own;
     mem_open(&own);
     Why why = made_in(of, &own, s, by, out);
     if (why) *out = (Mesh){0};
-    MEM_KEEP(mem, &own, MEM_ROOT(*out), MEM_ROOT(why));
+    if (mem_held(&own) > LEFT_MOST + mesh_bytes(out)) MEM_KEEP(mem, &own, MEM_ROOT(*out), MEM_ROOT(why));
+    else { mem_over(mem, &own); mem_close(&own); }
     return why;
 }
 static bool fine(void *of, const Shape *s) { (void)of; return model_is_fine(s); }
