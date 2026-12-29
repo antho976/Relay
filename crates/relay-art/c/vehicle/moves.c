@@ -224,3 +224,4 @@ void moves_rock(Clips *k, const char *bone, Rocks at) { rock(k, bone, at); }
 void moves_keys(Clips *k, const char *bone, RKeyAts all) { keys(k, bone, all); }
 const VehicleBone *moves_bone(const Clips *k, const char *name) { return bone_of(k, name); }
 void moves_steer(Clips *k) { steered(k); }
+void moves_rolls(Clips *k, double body) { rolls(k, body); }

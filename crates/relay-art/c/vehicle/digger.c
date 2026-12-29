@@ -283,3 +283,4 @@ void digger_whole(Craft *b) {
     cab(b);
     arm(b);
 }
+D2 digger_heel(void) { return HEEL; }

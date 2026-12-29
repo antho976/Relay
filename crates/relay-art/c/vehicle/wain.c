@@ -85,6 +85,19 @@ static D2s clipped(Mem *mem, D2s o, double z, bool over) {
         if (ina) PUSH(mem, r, a);
         if (ina != inc) PUSH(mem, r, d2(mix(a.c[0], c.c[0], (z - a.c[1]) / (c.c[1] - a.c[1])), z));
     }
+    return car_dedup(mem, r);
+}
+
+/// An outline that ends at a height, with a door's cut into that edge: no hole, so nothing of it is left across the door.
+static D2s notched(Mem *mem, D2s o, D2s door, double z) {
+    D2s r = {0};
+    size_t n = o.n, m = door.n, at = 0;
+    for (size_t j = 0; j < m; j++) if (fabs(AT(door, j).c[1] - z) < 1e-9 && fabs(AT(door, (j + 1) % m).c[1] - z) < 1e-9) at = j;
+    for (size_t i = 0; i < n; i++) {
+        PUSH(mem, r, AT(o, i));
+        if (fabs(AT(o, i).c[1] - z) > 1e-9 || fabs(AT(o, (i + 1) % n).c[1] - z) > 1e-9) continue;
+        for (size_t j = 0; j < m; j++) PUSH(mem, r, AT(door, (at + m - j) % m));
+    }
     return r;
 }
 
@@ -136,8 +149,8 @@ void wain_carriage(Craft *b) {
     Craft *h = craft_half(b);
     D2s low = clipped(mem, line, BELT, false), up = clipped(mem, line, BELT, true);
     // Cut round the door, which is as wide as what is between: the piece before it and the one behind.
-    shell_panel(craft_on(h, C, PAINT), flank, low, THE(Outlines, clipped(mem, door, BELT - 0.0005, false)), l);
-    shell_panel(craft_on(h, C, TRIM), flank, up, THE(Outlines, clipped(mem, door, BELT + 0.0005, true)), l);
+    shell_panel(craft_on(h, C, PAINT), flank, notched(mem, low, clipped(mem, door, BELT, false), BELT), (Outlines){0}, l);
+    shell_panel(craft_on(h, C, TRIM), flank, notched(mem, up, clipped(mem, door, BELT, true), BELT), (Outlines){0}, l);
     const char *d = "door_l";
     craft_bone(h, d, C, d3(broad(1.4), dy1, 1.35), d3(0., 0., 1.));
     D2s leaf = car_drawn_in(mem, flank, door, 0.005);

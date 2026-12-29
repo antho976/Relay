@@ -15,6 +15,8 @@ void moves_shift(Clips *k, const char *bone, D4s at);
 void moves_rock(Clips *k, const char *bone, Rocks at);
 void moves_keys(Clips *k, const char *bone, RKeyAts all);
 const VehicleBone *moves_bone(const Clips *k, const char *name);
+/// Its wheels rolled three times in two seconds over bumps, and steered as moves_steer does.
+void moves_rolls(Clips *k, double body);
 /// Its front wheels steered, each about its own middle of the turn, and its steering wheel.
 void moves_steer(Clips *k);
 
@@ -26,6 +28,7 @@ typedef double (*Lower)(double x, double y);
 #define WRECK_ON(m) (1u << (m))
 void wreck_hit(Craft *b, uint64_t seed, Blows blows);
 void wreck_turn(Craft *b, const char *bone, const D3 *about, double deg);   // `about` NULL: its own hinge
+void wreck_put(Craft *b, const char *bone, Stand from, Stand to);         // what is on a bone, from one place to another
 void wreck_gone(Craft *b, const char *bone, Stuff of);                      // NO_STUFF: all that is on it
 void wreck_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r);
 void wreck_glass(Craft *b, uint64_t seed, double share);

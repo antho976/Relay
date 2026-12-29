@@ -106,7 +106,7 @@ static void under(Craft *b) {
     bow_box(h, "hub_front_l", STEEL, d3(0.50, -1.56, 0.42), d3(0.56, -1.28, 0.47), 0.01);
     bow_rod(h, "axle_front", METAL, d3(0., -1.30, 0.445), d3(0.53, -1.30, 0.445), 0.017);
     craft_bone(h, "wheel_front_l", "hub_front_l", d3(0.88, -1.55, 0.56), d3(1., 0., 0.));
-    lugged(h, "wheel_front_l", d3(0.88, -1.55, 0.56), 0.56, 0.36, 0.335, 17);
+    lugged(h, "wheel_front_l", d3(0.88, -1.55, 0.56), 0.56, 0.36, 0.335, 18);
     craft_bone(h, "wheel_rear_l", C, d3(0.95, 0.80, 0.84), d3(1., 0., 0.));
     lugged(h, "wheel_rear_l", d3(0.95, 0.80, 0.84), 0.84, 0.50, 0.505, 21);
     // Over the hind wheel a guard, over the front one a small one that steers with it.

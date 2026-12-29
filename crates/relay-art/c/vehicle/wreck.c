@@ -118,14 +118,16 @@ static D3 pushed(const void *of, D3 p) {
     }
     return q;
 }
-static void hit(Craft *b, uint64_t seed, Blows blows) {
+/// `fold`: how long the edges are in what was hit, by how wide the blow was.
+static void hit_by(Craft *b, uint64_t seed, Blows blows, double fold) {
     EACH(PartAt, p, b->parts) {
         if (p->of == RUBBER || p->of == ROPE || p->of == SAIL || p->of == GLOW) continue;
-        EACH(Blow, w, blows) { Ball near = {w.at, w.r * 1.05}; finer(&p->s, most(w.r * 0.11, 0.05) * b->coarse, (Which){in_ball, &near}); }
+        EACH(Blow, w, blows) { Ball near = {w.at, w.r * 1.05}; finer(&p->s, most(w.r * fold, 0.05) * b->coarse, (Which){in_ball, &near}); }
     }
     Pushed of = {blows, seed};
     moved(b, NULL, (Bend3){pushed, &of});
 }
+static void hit(Craft *b, uint64_t seed, Blows blows) { hit_by(b, seed, blows, 0.11); }
 
 typedef struct { Stand from, to; } Swung;
 static D3 swung(const void *of, D3 p) {
@@ -388,10 +390,10 @@ static void drawn_in(Picture *to, const D3 *at, uint32_t which) {
         if (z > *near) { *near = z; AT(to->of, j * to->w + i) = which; }
     }
 }
-/// Sheet that is bent over, holed or gone shows its other side. Every triangle whose back is seen from one of ten places round the thing
+/// Sheet that is bent over, holed or gone shows its other side. Every triangle whose back is seen from one of `views` places round the thing
 /// gets one, a little behind it; no other does, for each costs triangles and room in the picture.
-static void backs(Craft *b) {
-    static const double FROM[10][2] = {{0., 8.}, {45., 25.}, {90., 8.}, {135., 25.}, {180., 8.}, {225., 25.}, {270., 8.}, {315., 25.}, {20., 62.}, {200., -20.}};
+static void backs(Craft *b, size_t views) {
+    static const double FROM[16][2] = {{0., 8.}, {45., 25.}, {90., 8.}, {135., 25.}, {180., 8.}, {225., 25.}, {270., 8.}, {315., 25.}, {20., 62.}, {200., -20.}, {75., 45.}, {165., 50.}, {255., 45.}, {345., 50.}, {110., 75.}, {290., 75.}};
     Mem own;
     mem_open(&own);
     D3s all = {0};
@@ -399,7 +401,7 @@ static void backs(Craft *b) {
     Flags seen = {0};
     SIZED(&own, seen, all.n / 3);
     FILL(seen, false);
-    for (size_t v = 0; v < 10 && all.n; v++) {
+    for (size_t v = 0; v < views && all.n; v++) {
         Mem one;
         mem_open(&one);
         double t = radians(FROM[v][0]), up = radians(FROM[v][1]);
@@ -450,15 +452,24 @@ void wreck_of(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
-    roll_wreck(b, kind, seed);
-    backs(b);
+    backs(b, roll_wreck(b, kind, seed) ? 16 : 10);
 }
 
 // ---- for the vehicles of other files (clips.h)
-void wreck_hit(Craft *b, uint64_t seed, Blows blows) { hit(b, seed, blows); }
+/// Long triangles that only pass by a place are cut there too, though the middle of no edge of theirs is near it.
+static void cut_near(Craft *b, D3 at, double r) {
+    EACH(PartAt, p, b->parts) for (double l = 8.; l > r * 0.45; l /= 2.) { Ball near = {at, r + l}; finer(&p->s, l, (Which){in_ball, &near}); }
+}
+void wreck_hit(Craft *b, uint64_t seed, Blows blows) { EACH(Blow, w, blows) cut_near(b, w.at, w.r); hit_by(b, seed, blows, 0.18); }
 void wreck_turn(Craft *b, const char *bone, const D3 *about, double deg) { turn(b, bone, about, deg); }
+void wreck_put(Craft *b, const char *bone, Stand from, Stand to) {
+    Names all = {0};
+    PUSH(b->mem, all, bone);
+    Swung of = {from, to};
+    moved(b, &all, (Bend3){swung, &of});
+}
 void wreck_gone(Craft *b, const char *bone, Stuff of) { gone(b, bone, of); }
-void wreck_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) { hole(b, seed, stuffs, at, r); }
+void wreck_hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) { cut_near(b, at, r); hole(b, seed, stuffs, at, r); }
 void wreck_glass(Craft *b, uint64_t seed, double share) { glass(b, seed, share); }
 void wreck_sink(Craft *b, Lower f) { sink(b, f); }
 void wreck_lay(Craft *b, double over, double fore) { lay(b, over, fore); }

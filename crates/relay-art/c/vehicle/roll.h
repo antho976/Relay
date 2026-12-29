@@ -20,8 +20,8 @@ static inline D2 bow_out(const Bow *k, double s) { D2 w = bow_way(k, s); return 
 double bow_where(const Bow *k, int axis, double v);   // the first place on it where x (0) or y (1) is `v`, else the nearest
 
 /// Walls standing on a plan: the left half of the plan from the middle of the front to the middle of the back, the wall from its foot to
-/// its head as (how far in, how high), and how much further back its front stands at a height, its back further forward.
-typedef struct { Bow plan, wall; double (*front)(double z); double (*back)(double z); } Walls;
+/// its head as (how far in, how high), and how much further back its front stands at a height: all of that at the very front, less and less until `deep` behind it, none there.
+typedef struct { Bow plan, wall; double (*front)(double z); double deep; } Walls;
 /// On it (metres round it from the middle of the front, less than 0 to the right, and past the middle of the back likewise; metres up it).
 Surf bow_walls(const Walls *k);
 D3 bow_wall_at(const Walls *k, D2 q);
@@ -97,6 +97,8 @@ void carrier_plate(Craft *b, const char *bone, Stand f, D2s o, double t, double 
 // ---- each by itself
 void tank_whole(Craft *b);
 void digger_whole(Craft *b);
+D2 digger_heel(void);                        // where the bucket's link holds it, by (y, z)
+#define STEAM_CRANK 0.33                     // how far out the pins are that drive the engine's wheels
 void steam_engine(Craft *b);
 void train_front(Craft *b);
 void train_middle(Craft *b);
@@ -106,8 +108,13 @@ void wagon_mine(Craft *b);
 void cycle_bicycle(Craft *b);
 void tractor_whole(Craft *b);
 void bus_whole(Craft *b);
+/// Letters of lit dots, five wide and seven high, in the middle of a dark sign on a surface.
+void bus_sign(Craft *b, const char *bone, Surf s, D2 mid, const uint8_t (*letters)[7], size_t n, double dot);
 
 // ---- roll_moves.c, roll_wreck.c: their clips, and what becomes of them
 void roll_moves(Clips *k, const char *kind);
+/// The bones of the digger's arm, each before what hangs on it, and how far each is turned (degrees) when boom, stick and bucket are.
+extern const char *const DIGGER_ARM[13];
+void digger_posed(const Craft *b, double boom, double stick, double bucket, double out[13]);
 bool roll_wreck(Craft *b, const char *kind, uint64_t seed);
 Fires roll_burnt(const char *kind);

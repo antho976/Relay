@@ -114,10 +114,10 @@ D3 bow_wall_at(const Walls *k, D2 q) {
     if (u > all) { u = 2. * all - u; side = -1.; }
     if (u < 0.) { u = -u; side = -side; }
     D2 p = bow_at(&k->plan, u), out = bow_out(&k->plan, u), w = bow_at(&k->wall, q.c[1]);
-    double front = most(-out.c[1], 0.), back = most(out.c[1], 0.), z = w.c[1];
+    double z = w.c[1];
     double y = p.c[1] - out.c[1] * w.c[0];
-    if (k->front) y += k->front(z) * front * (2. - front);
-    if (k->back) y -= k->back(z) * back * (2. - back);
+    // Pressed together along y, so that it folds nowhere however tight its corners are.
+    if (k->front) y += k->front(z) * within(1. - (p.c[1] - AT(k->plan.of, 0).a.c[1]) / k->deep, 0., 1.);
     return d3(side * (p.c[0] - out.c[0] * w.c[0]), y, z);
 }
 static D3 on_walls(const void *of, D2 q) { return bow_wall_at(of, q); }

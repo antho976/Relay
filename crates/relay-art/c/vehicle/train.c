@@ -6,11 +6,11 @@ static const double FLOOR_Z = 1.15, FOOT = 0.42, EAVE = 3.52, HALF_W = 1.42, END
 static double door_at(bool cab, int i) { return i ? 3.6 : cab ? -2.6 : -3.6; }
 static double pivot_at(bool cab, int i) { return i ? PIVOT : cab ? -5.2 : -PIVOT; }
 
-static double nose(double z) { return 1.02 * power(within((z - 1.35) / 2.45, 0., 1.), 2) * 1.05 + 0.10 * power(within((1.35 - z) / 0.95, 0., 1.), 2); }
+static double nose(double z) { return 1.30 * power(within((z - 1.35) / 2.45, 0., 1.), 2) * 1.05 + 0.10 * power(within((1.35 - z) / 0.95, 0., 1.), 2); }
 static Walls shell_of(Mem *mem, bool cab) {
     return (Walls){.plan = cab ? bow_new(mem, THE(D3s, {{0., -END - 0.10, 0.}}, {{0.32, -END - 0.10, 1.4}}, {{0.64, -END - 0.03, 1.2}}, {{0.98, -END + 0.16, 1.1}}, {{1.25, -END + 0.56, 1.1}}, {{1.385, -END + 1.2, 2.0}}, {{HALF_W, -END + 2.1, 4.0}}, {{HALF_W, END, 0.50}}, {{0., END, 0.}}), false)
             : bow_new(mem, THE(D3s, {{0., -END, 0.}}, {{HALF_W, -END, 0.50}}, {{HALF_W, END, 0.50}}, {{0., END, 0.}}), false),
-        .wall = bow_new(mem, THE(D3s, {{0.06, FOOT, 0.}}, {{0., 1.25, 1.2}}, {{0.02, 2.60, 1.5}}, {{0.10, EAVE - 0.12, 0.32}}, {{0.46, EAVE + 0.16, 0.}}), false), .front = cab ? nose : NULL};
+        .wall = bow_new(mem, THE(D3s, {{0.06, FOOT, 0.}}, {{0., 1.25, 1.2}}, {{0.02, 2.60, 1.5}}, {{0.10, EAVE - 0.12, 0.32}}, {{0.46, EAVE + 0.16, 0.}}), false), .front = cab ? nose : NULL, .deep = 2.2};
 }
 
 /// A pane of the side between two places along it and two heights.
@@ -28,6 +28,9 @@ static void seat_pair(Craft *b, D3 at, double way) {
     bow_box(b, "chassis", CABIN, dadd(at, d3(-0.44, -0.20, 0.33)), dadd(at, d3(0.46, 0.20, 0.39)), 0.012);
     bow_box(b, "chassis", STEEL, dadd(at, d3(-0.05, -0.10, 0.)), dadd(at, d3(0.03, 0.10, 0.34)), 0.012);
 }
+
+/// Just before the walls, where a sign is.
+static D3 lifted(const void *of, D2 q) { Surf s = bow_walls(of); return dmad(bow_wall_at(of, q), surf_way(s, q), 0.017); }
 
 static void body(Craft *b, bool cab) {
     Mem *mem = b->mem;
@@ -132,7 +135,8 @@ static void body(Craft *b, bool cab) {
         truck_wipers(b, c, s, THE(D2s, {{0.10, 0.40}}), bow_up(&k, 1.93), 0.95);
         // Where it says where it goes.
         shell_panel(craft_on(b, c, TRIM), s, drawn_round(mem, THE(D3s, {{-0.62, bow_up(&k, 3.24), 0.04}}, {{0.62, bow_up(&k, 3.24), 0.04}}, {{0.60, bow_up(&k, 3.46), 0.04}}, {{-0.60, bow_up(&k, 3.46), 0.04}}), 3), (Outlines){0}, (Lay){.step = craft_step(b, 0.08), .r = 0.003, .deep = 0.012, .out = 0.006});
-        for (int i = 0; i < 9; i++) { double x = -0.48 + 0.12 * i; D2 q = d2(x, bow_up(&k, 3.35)); D3 p = bow_wall_at(&k, q), n = surf_way(s, q); shell_block(craft_on(b, c, AMBER), stand_along(dmad(p, n, 0.008), n, d3(1., 0., 0.)), d3(-0.038, i % 3 == 1 ? -0.045 : -0.05, -0.004), d3(i % 2 ? 0.010 : 0.034, i % 3 == 2 ? 0.02 : 0.05, 0.0035), 0.); }
+        static const uint8_t CITY[6][7] = {{14, 17, 1, 2, 4, 8, 31}, {0}, {14, 17, 16, 16, 16, 17, 14}, {14, 4, 4, 4, 4, 4, 14}, {31, 4, 4, 4, 4, 4, 4}, {17, 17, 10, 4, 4, 4, 4}};
+        bus_sign(b, c, (Surf){lifted, &k}, d2(0., bow_up(&k, 3.35)), CITY, 6, 0.0245);
     }
     double crown = 0.13;
     bow_roof(b, c, PAINT, &k, crown, 0.4, (Outlines){0});

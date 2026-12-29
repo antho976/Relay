@@ -271,7 +271,7 @@ void wagon_goods(Craft *b) {
     // A wheel for the brake, up at one end.
     shell_rod(craft_on(b, C, STEEL), d3(-0.92, l + 0.12, 0.95), d3(-0.92, l + 0.12, 3.35), 0.017, 10);
     craft_bone(b, "brake", C, d3(-0.92, l + 0.12, 3.36), d3(0., 0., 1.));
-    shell_hoop(craft_on(b, "brake", STEEL), stand_at(d3(-0.92, l + 0.12, 3.36)), drawn_reversed(mem, drawn_disc(mem, 0.20, 0., 0.014, 8)), 28);
+    shell_hoop(craft_on(b, "brake", STEEL), stand_at(d3(-0.92, l + 0.12, 3.36)), ({ D2s o = drawn_disc(mem, 0.20, 0., 0.014, 8); PUSH(mem, o, AT(o, 0)); o; }), 28);
     for (int i = 0; i < 5; i++) shell_rod(craft_on(b, "brake", STEEL), d3(-0.92, l + 0.12, 3.36), d3(-0.92 + 0.20 * cos(i * TAU / 5.), l + 0.12 + 0.20 * sin(i * TAU / 5.), 3.36), 0.010, 8);
     shell_rod(craft_on(b, "brake", STEEL), d3(-0.92, l + 0.12, 3.33), d3(-0.92, l + 0.12, 3.39), 0.035, 12);
     // The roof, its joints, planks to walk on.

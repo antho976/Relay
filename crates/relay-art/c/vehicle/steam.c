@@ -3,7 +3,7 @@
 // go when the wheels turn is worked out in roll_moves.c from where those stand.
 #include "vehicle/roll.h"
 
-static const double AXIS = 2.62, BOARD = 1.66, DRIVE_R = 0.90, CRANK = 0.33, ROD = 3.25, LEVEL = 0.96, REACH = 1.10;   // the boiler's middle, the footboard, wheels, crank, rod, the cylinders' height and how far out they are
+static const double AXIS = 2.62, BOARD = 1.66, DRIVE_R = 0.90, CRANK = STEAM_CRANK, ROD = 3.25, LEVEL = 0.96, REACH = 1.10;   // the boiler's middle, the footboard, wheels, crank, rod, the cylinders' height and how far out they are
 static const double DRIVE[3] = {-0.70, 1.45, 3.60};
 
 static void side(Craft *b, const char *bone, Stuff m, D2s o, double x0, double x1, double cut) { shell_slab(craft_on(b, bone, m), stand_axle(d3(0., 0., 0.)), o, x0, x1, cut); }

@@ -27,10 +27,18 @@ static D2s arched(Mem *mem, const Walls *k, double s, double y0, double y1, doub
     return s > 0. ? o : drawn_reversed(mem, o);
 }
 
+void bus_sign(Craft *b, const char *bone, Surf s, D2 mid, const uint8_t (*letters)[7], size_t n, double dot) {
+    for (size_t c = 0; c < n; c++) for (int r = 0; r < 7; r++) for (int i = 0; i < 5; i++) if (letters[c][r] >> (4 - i) & 1) {
+        D2 q = d2(mid.c[0] + dot * (6.3 * ((double)c - (double)(n - 1) / 2.) + i - 2), mid.c[1] + dot * 1.04 * (3 - r));
+        D3 way = surf_way(s, q);
+        shell_turned(craft_on(b, bone, AMBER), stand_along(dmad(s.f(s.of, q), way, -0.010), way, d3(1., 0., 0.)), THE(D2s, {{dot * 0.39, 0.}}, {{dot * 0.39, 0.003}}, {{0., 0.0035}}), 6);
+    }
+}
+
 static void body(Craft *b) {
     Mem *mem = b->mem;
     Walls k = {.plan = bow_new(mem, THE(D3s, {{0., FRONT, 0.}}, {{0.55, FRONT, 2.2}}, {{1.02, FRONT + 0.09, 0.6}}, {{W, FRONT + 0.45, 0.55}}, {{W, REAR, 0.30}}, {{0., REAR, 0.}}), false),
-        .wall = bow_new(mem, THE(D3s, {{0.03, FOOT, 0.}}, {{0., 0.70, 0.8}}, {{0., 1.6, 3.}}, {{0.04, 2.88, 0.20}}, {{0.19, 3.02, 0.}}), false), .front = lean};
+        .wall = bow_new(mem, THE(D3s, {{0.03, FOOT, 0.}}, {{0., 0.70, 0.8}}, {{0., 1.6, 3.}}, {{0.04, 2.88, 0.20}}, {{0.19, 3.02, 0.}}), false), .front = lean, .deep = 0.55};
     Surf s = bow_walls(&k);
     Lay l = craft_lay(b, 0.16);
     l.gap = 0.0008;
@@ -111,15 +119,8 @@ static void body(Craft *b) {
     Lay deep = fine;
     deep.out = -0.012;
     shell_panel(craft_on(b, C, TRIM), s, sign, (Outlines){0}, deep);
-    for (int c = 0; c < 6; c++) {
-        // Letters of dots, five wide and seven high.
-        static const uint8_t DOTS[6][7] = {{31, 1, 2, 4, 8, 8, 8}, {0, 0, 0, 0, 0, 0, 0}, {30, 17, 17, 30, 16, 16, 16}, {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 20, 18, 17}, {17, 18, 20, 24, 20, 18, 17}};
-        for (int r = 0; r < 7; r++) for (int i = 0; i < 5; i++) if (DOTS[c][r] >> (4 - i) & 1) {
-            D2 q = d2(-0.47 + 0.165 * c + 0.026 * i, bow_up(&k, 2.785 - 0.027 * r));
-            D3 p = bow_wall_at(&k, d2(q.c[0], q.c[1])), n = surf_way(s, q);
-            shell_turned(craft_on(b, C, AMBER), stand_along(dmad(p, n, -0.010), n, d3(1., 0., 0.)), THE(D2s, {{0.0100, 0.}}, {{0.0100, 0.003}}, {{0., 0.0035}}), 6);
-        }
-    }
+    static const uint8_t PARK[6][7] = {{31, 1, 2, 4, 8, 8, 8}, {0}, {30, 17, 17, 30, 16, 16, 16}, {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 20, 18, 17}, {17, 18, 20, 24, 20, 18, 17}};
+    bus_sign(b, C, s, d2(0., bow_up(&k, 2.704)), PARK, 6, 0.026);
     EACH(D2s, o, lit) {
         double m = o_i ? 1. : -1.;
         shell_panel(craft_on(b, C, TRIM), s, o, (Outlines){0}, (Lay){.step = craft_step(b, 0.08), .out = -0.055, .r = 0.001, .deep = 0.004});
