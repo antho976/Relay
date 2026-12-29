@@ -289,7 +289,7 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     EACH(k, f->holds, h, { POINTED(k, OF_HOLD, Hold, h, hold); if (!h) k->io.ok = false; });
     ONE(k, f->lift);
     EACH(k, f->arches, a, { ONE(k, a.o); ONE(k, a.out); ONE(k, a.ahead); ONE(k, a.k); ONE(k, a.long_); ONE(k, a.ankle); ONE(k, a.tendon); NUMBERS(k, a.line); ONE(k, a.turn); });
-    ONE(k, f->pitch); ONE(k, f->high); ONE(k, f->fluff);
+    ONE(k, f->pitch); ONE(k, f->high); ONE(k, f->fluff); word(k, &f->gait);
     EACH(k, f->blend, b, { must(k, &b.name); EACH(k, b.of, s, { must(k, &s.clip); ONE(k, s.speed); ONE(k, s.direction); }); });
     EACH(k, f->fine, p, { ONE(k, p.part); ONE(k, p.slot); POINTED(k, OF_MESH, Mesh, p.mesh, mesh); });
     NUMBERS(k, f->keeps); NUMBERS(k, f->hid);

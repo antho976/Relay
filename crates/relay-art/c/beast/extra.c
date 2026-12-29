@@ -49,7 +49,7 @@ void extra_snout_flesh(const BeastHead *h, BodyMake *b) {
     laid(b, nodes, h->up, 0.05f * h->long_, 0.35f * tip, 0.10f * h->long_, false);
     // Two nostrils in its end, and over them the finger it takes hold with.
     V3 end = AT(s.at, n - 1), way = unit(sub(end, AT(s.at, n - 2))), over = unit(sub(h->up, mul(way, dot(h->up, way))));
-    body_put(b, as_form((Form){.is = FORM_BAR, .a = add(end, add(v3(0.42f * tip, 0.f, 0.f), mul(way, -0.6f * tip))), .b = add(end, add(v3(0.46f * tip, 0.f, 0.f), mul(way, 1.5f * tip))), .ra = 0.20f * tip, .rb = 0.34f * tip}), flesh_take(0.10f * tip), true);
+    body_put(b, as_form((Form){.is = FORM_BAR, .a = add(end, add(v3(0.42f * tip, 0.f, 0.f), mul(way, 0.10f * tip))), .b = add(end, add(v3(0.44f * tip, 0.f, 0.f), mul(way, 1.5f * tip))), .ra = 0.16f * tip, .rb = 0.26f * tip}), flesh_take(0.14f * tip), true);
     body_put(b, as_form((Form){.is = FORM_BAR, .a = add(end, add(mul(over, 0.62f * tip), mul(way, -0.3f * tip))), .b = add(end, add(mul(over, 0.74f * tip), mul(way, 0.85f * tip))), .ra = 0.36f * tip, .rb = 0.16f * tip}), flesh_join(0.25f * tip), false);
 }
 

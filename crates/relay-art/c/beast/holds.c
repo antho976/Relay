@@ -192,7 +192,8 @@ static Shares held(const Holding *o, V3 at) {
             if (off < near) near = off, far = AT(s->far, i) + (AT(s->far, i + 1) - AT(s->far, i)) * t, r = AT(s->r, i) + (AT(s->r, i + 1) - AT(s->r, i)) * t;
         }
         // Each joint lets go over its own thickness, from half way through the piece before it.
-        float whole = ease(3.f - 1.6f * near / r) * (1.f - beast_of_jaw(o->h, at)), was = 1.f, by = 0.f;
+        // The lip under its root is the jaw's, and nothing of the trunk itself is.
+        float jaw = beast_of_jaw(o->h, at) * ease((near / r - 1.05f) / 0.35f) * ease(2.f - 2.f * far / mostf(AT(s->far, 2), 1e-6f)), whole = ease(3.f - 1.6f * near / r) * (1.f - jaw), was = 1.f, by = 0.f;
         for (size_t i = 0; i < b->trunk.n; i++) {
             float on = ease(0.5f + (far - AT(s->far, i + 1)) / (2.6f * AT(s->r, i + 1)));
             if (i) give(m, &out, AT(b->trunk, i - 1), left * whole * (was - on)), by += whole * (was - on);

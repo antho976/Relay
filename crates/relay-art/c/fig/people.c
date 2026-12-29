@@ -125,6 +125,7 @@ static bool person_in(Mem *m, const RFigureRecipe *r, const Figure *f, const voi
     *out = p;
     return true;
 }
+const char *fig_gait(const RFigureRecipe *r) { const BeastKind *k = r->beast ? beast_kind(r->beast->kind) : NULL; return k ? k->gait : NULL; }
 bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why) {
     Mem own;
     mem_open(&own);

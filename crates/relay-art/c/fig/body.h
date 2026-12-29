@@ -87,6 +87,7 @@ struct FigPerson;
 /// A body on the shelf. What is read may be anything: every place in it is one there is, or it is refused.
 bool fig_human_keep(Mem *m, Bytes *to, const void *of);
 bool fig_human_kept(Mem *m, Bytes from, void *out);                       // `out`: a Human
+const char *fig_gait(const RFigureRecipe *r);                         // the way of going its beast has of its own (motion/four.c); NULL for none
 bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why);
 size_t fig_person_meshes(const struct FigPerson *p);
 Mesh fig_person_mesh(const struct FigPerson *p, size_t i);

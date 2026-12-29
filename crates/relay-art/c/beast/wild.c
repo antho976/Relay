@@ -104,7 +104,7 @@ const BeastKind beast_FOX = {.name = "fox", .height = 0.38, .foot = {FOOT_PAW, 0
     .fore = {{{0.23f, 0.93f, 0.045f}}, {{0.400f, 0.680f, 0.075f}}, {{0.262f, 0.550f, 0.078f}}, {{0.280f, 0.210f, 0.062f}}, {{0.312f, 0.056f, 0.064f}}, {{0.390f, 0.0140f, 0.066f}}},
     .hind = {{{-0.480f, 0.780f, 0.062f}}, {{-0.370f, 0.555f, 0.086f}}, {{-0.590f, 0.310f, 0.070f}}, {{-0.548f, 0.055f, 0.071f}}, {{-0.474f, 0.0140f, 0.073f}}},
     .tail = ROWS(V3, FOX_TAIL), .trunk = ROWS(Row6, FOX_TRUNK), .neck = ROWS(Row4, FOX_NECK), .fore_r = ROWS(Row5, FOX_FORE), .hind_r = ROWS(Row5, FOX_HIND), .flesh = &beast_KINDS[0],
-    .coat = ROWS(Row5, FOX_COAT), .mane = 0.f, .brush = 0.f, .bushy = 0.f, .shows = 0.35f,
+    .coat = ROWS(Row5, FOX_COAT), .mane = 0.f, .gait = "trot", .brush = 0.f, .bushy = 0.f, .shows = 0.35f,
     .skull = {.long_ = 0.365f, .down = 20.f, .rings = ROWS(Row5, FOX_RINGS), .eye = {{0.475f, 0.074f, 0.64f}}, .ball = 0.0600f, .looks = {{38.f, 6.f, 34.f}}, .lids = {{0.94f, 0.42f, 0.36f}},
         .ear = {{0.14f, 0.160f, 0.140f}}, .ear_size = {0.500f, 0.150f}, .ear_way = {{17.f, 0.f, 24.f}}, .ear_shape = ROWS(Row2, FOX_EAR), .nose = {0.968f, 0.026f, 0.036f, 0.029f}, .nostril = {0.990f, 0.024f, 0.019f, 0.011f},
         .lips = ROWS(Row2, FOX_LIPS), .hinge = {0.20f, -0.075f}, .lumps = ROWS(Row7, FOX_LUMPS), .fang = 0.060f, .whisk = 0.34f, .coat = ROWS(Row5, FOX_FACE)}};

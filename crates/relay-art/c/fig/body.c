@@ -346,6 +346,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     if (r->human || r->beast) {
         *at = r->span;
         if (!fig_person(m, r, &f, &lumps, (FigSlot){&mats, slot_asked}, n, &person, &f.fluff, why)) return false;
+        if (r->beast) f.gait = fig_gait(r);
         for (size_t k = 0; k < fig_person_meshes(person); k++) { Mesh x = fig_person_mesh(person, k), own = fig_lent(m, &x); fig_all(m, &own, "part", (uint32_t)k); PUSH(m, meshes, own); PUSH(m, holders, (Holder){.by = BY_WHOLE}); }
     }
     // A leg of few long faces cannot bend with a boot that lies on it: up to where that ends it gets more.

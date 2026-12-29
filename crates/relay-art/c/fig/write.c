@@ -612,6 +612,8 @@ Bytes fig_write(Mem *m, const Figure *f, const FigMaps *maps, bool skinned) {
         SET(h, "lift", real32(m, f->high));
         SET(stuff_doc_in(m, asset, "extras"), "heels", h);
     }
+    // And how it goes on its four legs, where its kind does not go as a dog and a horse do.
+    if (f->gait) SET(stuff_doc_in(m, asset, "extras"), "gait", stuff_doc_text(m, f->gait));
     if (meshed) { skin_doc(b, f, first, doc); looks(b, f, maps, look, doc); }
     Doc *clips = stuff_doc_list(m);
     for (size_t i = 0; i < f->clips.n; i++) if (AT(f->clips, i).frames.n) stuff_doc_add(m, clips, clip_doc(b, f, &AT(f->clips, i), first));

@@ -105,7 +105,7 @@ struct BeastKind {
     BeastSkull skull;
     // ---- of the kinds of flock.c, wild.c and low.c only: none of it, 0, for the others
     TableLump lumps;
-    const char *gait;               // whose way of going it has, by a word of `walk(gait=)` (motion/gaits.c); NULL: a dog's or a horse's
+    const char *gait;               // whose way of going it has, by a word of `walk(gait=)` (motion/four.c); NULL: a dog's or a horse's
     BeastCover cover;
     BeastShell shell;               // of one that is SHELLED
     float tail_flat;                // how wide a tail is beside its height; 0: round

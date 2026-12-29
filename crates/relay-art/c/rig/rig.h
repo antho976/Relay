@@ -208,6 +208,7 @@ struct Figure {
     uint32_t dress, cut, sewn;
     const struct Girth *girth;
     float stoop;
+    const char *gait;               // the way of going of its own that it has on four legs, a word of motion/four.c; NULL: none
 };
 
 // ---- rig.c

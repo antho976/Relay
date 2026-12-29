@@ -2544,7 +2544,9 @@ STRUCT(RWalk, "Walk",
     // It goes over what the scene holds: these things of it, or all when none is named.
     F(RTextsOpt, over, ANY)
     // Kilograms of what it carries: before it, on its shoulder or on its back, as its stance has them.
-    F(RRealOpt, load, ANY))
+    F(RRealOpt, load, ANY)
+    // On four legs, how it goes: a word of motion/four.c. None is told: as its kind does at that speed.
+    F(RTextOpt, gait, ANY))
 SPREAD(RPaintRamp, F(RField, a, 0) F(D3s, b, 0))
 
 // src/tex/scan.rs

@@ -129,7 +129,7 @@ const BeastKind beast_FROG = {.name = "frog", .height = 0.09, .foot = {FOOT_WEB,
     .fore = {{{0.14f, 0.660f, 0.220f}}, {{0.200f, 0.470f, 0.370f}}, {{0.080f, 0.280f, 0.560f}}, {{0.330f, 0.110f, 0.480f}}, {{0.400f, 0.056f, 0.460f}}, {{0.660f, 0.024f, 0.400f}}},
     .hind = {{{-0.780f, 0.400f, 0.200f}}, {{-0.200f, 0.330f, 0.640f}}, {{-0.920f, 0.105f, 0.580f}}, {{-0.600f, 0.056f, 0.690f}}, {{-0.140f, 0.024f, 0.860f}}},
     .tail = {0}, .trunk = ROWS(Row6, FROG_TRUNK), .neck = ROWS(Row4, FROG_NECK), .fore_r = ROWS(Row5, FROG_FORE), .hind_r = ROWS(Row5, FROG_HIND),
-    .mane = 0.f, .brush = 0.f, .bushy = 0.f, .shows = 0.f, .lumps = ROWS(BeastLump, FROG_LUMPS_ON), .gait = "hop", .melt = 0.10f, .cover = HIDE_SLICK,
+    .mane = 0.f, .brush = 0.f, .bushy = 0.f, .shows = 0.f, .lumps = ROWS(BeastLump, FROG_LUMPS_ON), .gait = "leap", .melt = 0.10f, .cover = HIDE_SLICK,
     .skull = {.long_ = 0.640f, .down = 10.f, .rings = ROWS(Row5, FROG_RINGS), .eye = {{0.390f, 0.300f, 0.05f}}, .ball = 0.1300f, .looks = {{66.f, 20.f, 4.f}}, .lids = {{0.96f, 0.80f, 0.62f}},
         .ear = {{0.05f, 0.05f, 0.10f}}, .ear_size = {0.f, 0.f}, .ear_way = {{0.f, 0.f, 0.f}}, .ear_shape = ROWS(Row2, NO_EAR), .nose = {0.930f, 0.040f, 0.090f, 0.050f}, .nostril = {0.880f, 0.100f, 0.100f, 0.0150f},
         .lips = ROWS(Row2, FROG_LIPS), .hinge = {0.03f, -0.13f}, .lumps = ROWS(Row7, FROG_LUMPS), .fang = -0.001f, .whisk = 0.f, .coat = {0}}};
