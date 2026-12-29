@@ -26,6 +26,7 @@ static size_t named(Star *s, const RSnapSet *k, Text name, const char *who) {
     return 0;
 }
 
+static RShape part_of(Star *s, const RSnap *one, uint8_t part) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_GROWN, .grown = {.what = {.is = GROWN_KIND_SNAP, .snap = *one}, .part = part}})}); }
 /// Makes the asset of a piece where there is none yet, and says what it is called.
 static Text raised(Star *s, const RSnapSet *k, size_t piece) {
     if (piece >= snap_many()) return k->own.p[piece - snap_many()].mesh;
@@ -37,7 +38,7 @@ static Text raised(Star *s, const RSnapSet *k, size_t piece) {
     if (why) { star_fail(s, "%s", why); return name; }
     RAssetRecipe a = {.name = name, .span = here(s)};
     for (size_t i = 0; i < parts.n; i++) {
-        RShape shape = solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_GROWN, .grown = {.what = {.is = GROWN_KIND_SNAP, .snap = one}, .part = (uint8_t)parts.p[i]}})});
+        RShape shape = part_of(s, &one, (uint8_t)parts.p[i]);
         ADD(a.parts, (RPart){.shape = shape, .mat = joined(s, "", k->name, snap_stuff(k->snap.style, parts.p[i]), ""), .xf = xf_none(), .uv = recipe_uv(&shape), .uvscale = 1., .offset = true, .span = a.span});
     }
     SnapBoxes b = snap_boxes(store(s)->m, &one);
@@ -197,6 +198,19 @@ CALL(set_build) {
     for (size_t i = 0; i < out.n && !BAD; i++) placed(s, k, &out.p[i], &to);
     return BAD ? WRONG_ : star_int((int64_t)out.n);
 }
+/// The solids of one of its pieces, each called what its material is: what a piece of one's own begins with, so that it fits as that one does.
+CALL(set_shape) {
+    UNUSED_;
+    OPTIONS(b, "shape", 1, "piece");
+    const RSnapSet *k = set_of(s, self); size_t piece = named(s, k, text(&b, "piece", ""), call_what(&b, "piece")); Ids parts = {0}; CallKit o = {0};
+    if (BAD) return WRONG_;
+    if (piece >= snap_many()) STOP("%s: %q is an asset of yours, not one of the pieces it makes", call_what(&b, "piece"), k->own.p[piece - snap_many()].name);
+    RSnap one = k->snap; one.what = recipe_words(snap_piece(piece)->name);
+    Why why = snap_parts(store(s)->m, &one, &parts);
+    if (why) STOP("%s", why);
+    for (size_t i = 0; i < parts.n; i++) ADD(o.parts, (CallPart){joined(s, "", k->name, snap_stuff(one.style, parts.p[i]), ""), part_of(s, &one, (uint8_t)parts.p[i])});
+    return call_kit(s, o);
+}
 CALL(set_own) {
     UNUSED_;
     OPTIONS(b, "own", 2, "name", "asset", "like");
@@ -235,5 +249,5 @@ static Val attr_set(Star *s, Val v, Text name) {
     for (size_t i = 0; i < n; i++) p[i] = star_text(s, recipe_words(all[i]));
     return star_list(s, p, n);
 }
-static const Native ON_SET[] = {TAKES("put", set_put), TAKES("build", set_build), TAKES("own", set_own), TAKES("spread", set_spread)};
+static const Native ON_SET[] = {TAKES("put", set_put), TAKES("build", set_build), TAKES("own", set_own), TAKES("shape", set_shape), TAKES("spread", set_spread)};
 static const HostType PIECES = {.name = "pieces", .methods = ON_SET, .n = COUNT(ON_SET), .attr = attr_set, .show = show_set};

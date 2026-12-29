@@ -112,6 +112,11 @@ static void pillar(Bench *b) {
     Hew k = {0.016, 0.003, 0., 1, 0, 2};
     snap_seed(b, 1, ITS_OWN);
     snap_block(b, STONE, d3(-r * 1.55, -r * 1.55, -0.01), d3(r * 1.55, r * 1.55, foot * 0.45), k, FLAT_);
+    if (w->level >= 2) {
+        mason_turned(w, STONE, D2S(d2(r * 1.4, foot * 0.45), d2(r, foot), d2(r, h - head), d2(r * 1.46, h - head * 0.36)), 8, (Swell){0}, FLAT_);
+        snap_block(b, STONE, d3(-r * 1.55, -r * 1.55, h - head * 0.36), d3(r * 1.55, r * 1.55, h + 0.004), k, FLAT_);
+        return;
+    }
     D2s base = D2S(d2(0., foot * 0.45), d2(r * 1.42, foot * 0.45), d2(r * 1.46, foot * 0.55), d2(r * 1.40, foot * 0.68), d2(r * 1.20, foot * 0.76), d2(r * 1.24, foot * 0.88), d2(r * 1.05, foot), d2(0., foot));
     mason_turned(w, STONE, base, seg, (Swell){0}, FLAT_);
     for (size_t i = 0; i < n; i++) {
@@ -153,7 +158,7 @@ static void stairs(Bench *b) {
     }
     // A low wall on each side: large blocks laid up the slope, and a coping.
     for (int e = 0; e < 2; e++) {
-        double p = e ? x1 : 0.02, q = e ? b->c - 0.02 : x0; size_t parts = upper_n(many_of(round(run / 0.9)), 1);
+        double p = e ? x1 : 0.02, q = e ? b->c - 0.02 : x0; size_t parts = b->w.level >= 2 ? 1 : upper_n(many_of(round(run / 0.9)), 1);
         for (size_t i = 0; i < parts; i++) {
             double y0 = run * (double)i / (double)parts + 0.002, y1 = run * (double)(i + 1) / (double)parts - 0.002, top = 0.62;
             snap_seed(b, 0x800 + i * 4 + (size_t)e, ITS_OWN);
@@ -165,7 +170,7 @@ static void stairs(Bench *b) {
             double y0 = run * (double)i / (double)parts + 0.002, y1 = run * (double)(i + 1) / (double)parts - 0.002; const D2 o[6] = {{{p - 0.03 * (e ? 1. : 0.), 0.}}, {{q + 0.03 * (e ? 0. : 1.), 0.}}, {{q + 0.03 * (e ? 0. : 1.), 0.06}}, {{mid + 0.03, 0.13}}, {{mid - 0.03, 0.13}}, {{p - 0.03 * (e ? 1. : 0.), 0.06}}};
             Skin *k = mason_part(&b->w, STONE); size_t from = k->tris.n; uint32_t id[2][6];
             for (int s = 0; s < 2; s++) for (int j = 0; j < 6; j++) { double y = s ? y1 : y0; id[s][j] = skin_point(m, k, small(d3(o[j].c[0], y, y * slope + z + o[j].c[1]))); }
-            for (int j = 0; j < 6; j++) { int j1 = (j + 1) % 6; float u0 = (float)j * 0.07f, u1 = u0 + 0.07f, v0 = (float)y0, v1 = (float)y1; skin_quad(m, k, (uint32_t[]){id[0][j], id[0][j1], id[1][j1], id[1][j]}, (V2[]){uv2(v0, u0), uv2(v0, u1), uv2(v1, u1), uv2(v1, u0)}); }
+            for (int j = 0; j < 6; j++) { int j1 = (j + 1) % 6; float u0 = (float)j * 0.07f, u1 = u0 + 0.07f, v0 = (float)y0, v1 = (float)y1; skin_quad(m, k, (uint32_t[]){id[0][j], id[1][j], id[1][j1], id[0][j1]}, (V2[]){uv2(v0, u0), uv2(v1, u0), uv2(v1, u1), uv2(v0, u1)}); }
             for (int s = 0; s < 2; s++) for (int j = 1; j < 5; j++) { int j1 = s ? j : j + 1, j2 = s ? j + 1 : j; skin_tri(m, k, (uint32_t[]){id[s][0], id[s][j2], id[s][j1]}, (V2[]){uv2(0.f, 0.f), uv2((float)o[j2].c[0], (float)o[j2].c[1]), uv2((float)o[j1].c[0], (float)o[j1].c[1])}); }
             mason_settle(&b->w, STONE, from, d3(mid, y0, y0 * slope + z), FLAT_);
         }
@@ -185,7 +190,8 @@ static void rail(Bench *b) {
         D2s p = D2S(d2(r, z0), d2(r, z0 + 0.05), d2(r * 0.72, z0 + 0.07), d2(r * 0.95, z0 + h * 0.25), d2(r * 1.02, z0 + h * 0.36), d2(r * 0.60, z0 + h * 0.62), d2(r * 0.52, z0 + h * 0.78), d2(r * 0.8, z1 - 0.07), d2(r, z1 - 0.05), d2(r, z1));
         snap_seed(b, 0x20 + i, ITS_OWN);
         const Mark a = snap_mark(b); D3 by = d3(x, y, 0.);
-        mason_turned(w, STONE, p, 12, (Swell){0}, FLAT_);
+        if (w->level >= 2) snap_block(b, STONE, d3(-r * 0.8, -r * 0.8, z0), d3(r * 0.8, r * 0.8, z1), (Hew){.bare = Z0 | Z1, .along = 2}, FLAT_);
+        else mason_turned(w, STONE, p, 12, (Swell){0}, FLAT_);
         snap_shift(b, &a, by);
     }
     snap_fascia(b, STONE, 0., 0., false);

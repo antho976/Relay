@@ -43,7 +43,7 @@ static void framed(Bench *b, size_t mat, D2s in, D2s out, double y0, double y1, 
     double run = 0.;
     for (size_t i = 0; i < n; i++) {
         size_t j = (i + 1) % n; double far = hypot(out.p[j].c[0] - out.p[i].c[0], out.p[j].c[1] - out.p[i].c[1]);
-        if (shut || j) for (int r = 0; r < ROWS; r++) {
+        if (shut || i) for (int r = 0; r < ROWS; r++) {
             float u0 = s + (float)run, u1 = s + (float)(run + far), v0 = s + (float)r * 0.08f, v1 = v0 + 0.08f;
             skin_quad(m, k, (uint32_t[]){id[r][i], id[r][j], id[r + 1][j], id[r + 1][i]}, (V2[]){uv2(u0, v0), uv2(u1, v0), uv2(u1, v1), uv2(u0, v1)});
             if (r == 1 || r == 3) for (size_t f = k->tris.n - 2; f < k->tris.n; f++) k->wear.p[f] = 1.f;
@@ -79,7 +79,7 @@ static void lit(Bench *b, double x0, double x1, double z, double high, double y,
 static void pipes(Bench *b, double x0, double x1) {
     Mem *m = b->w.m;
     static const struct { double y, z, r; size_t mat; } P[] = {{-0.030, 3.66, 0.036, STEEL}, {-0.022, 3.77, 0.024, STEEL}, {-0.022, 3.835, 0.024, ACCENT}};
-    for (size_t i = 0; i < COUNT(P); i++) { D2s v = {0}; size_t n = b->w.level ? 6 : 12; for (size_t k = 0; k < n; k++) { double a = -TAU64 * (double)k / (double)n; PUSH(m, v, d2(P[i].y + P[i].r * cos(a), up(b, P[i].z) + P[i].r * sin(a))); } snap_seed(b, 0x40 + i, SHARED); snap_draw(b, P[i].mat, v, x0, x1, false, FLAT_); }
+    for (size_t i = 0; i < COUNT(P); i++) { D2s v = {0}; size_t n = b->w.level ? 6 : 12; for (size_t k = 0; k < n; k++) { double a = -TAU64 * (double)k / (double)n; PUSH(m, v, d2(P[i].y + P[i].r * cos(a), up(b, P[i].z) + P[i].r * sin(a))); } snap_seed(b, 0x40 + i, SHARED); snap_draw(b, P[i].mat, v, x0, x1, true, FLAT_); }
 }
 static void walled(Bench *b, double long_) {
     Works *w = &b->w; Mem *m = w->m; const Port p = port_of(b); const Mark from = snap_mark(b); double t = b->t, h = b->h; bool second = b->is == P_WALL2, far = w->level >= 2;
@@ -110,7 +110,7 @@ static void walled(Bench *b, double long_) {
                 snap_plate(b, ACCENT, snap_oct(m, x0 + 0.40, mid - 0.40, up(b, 1.98), up(b, 2.03), 0.), -0.027, 0.02, 0.002, FLAT_);
                 for (int i = 0; i < 2; i++) snap_block(b, STEEL, d3(mid - 0.42, -0.055, up(b, i ? 1.75 : 1.45)), d3(mid - 0.36, -0.015, up(b, i ? 1.90 : 1.60)), (Hew){0.006, 0., 0., 1, Y1, 2}, FLAT_);
                 framed(b, FRAME, snap_oct(m, g0 + 0.09, g1 - 0.09, up(b, 1.15), up(b, 2.34), 0.08), snap_oct(m, g0, g1, up(b, 0.98), up(b, 2.51), 0.12), -0.012, 0.045, 0.012, true, FLAT_);
-                for (int i = 0; i < 11; i++) { double z = up(b, 1.19) + (up(b, 2.30) - up(b, 1.19)) * i / 10.; snap_draw(b, STEEL, D2S(d2(-0.002, z - 0.028), d2(0.004, z - 0.032), d2(0.040, z + 0.024), d2(0.034, z + 0.028)), g0 + 0.09, g1 - 0.09, false, FLAT_); }
+                for (int i = 0; i < 11; i++) { double z = up(b, 1.19) + (up(b, 2.30) - up(b, 1.19)) * i / 10.; snap_draw(b, STEEL, D2S(d2(-0.002, z - 0.028), d2(0.004, z - 0.032), d2(0.040, z + 0.024), d2(0.034, z + 0.028)), g0 + 0.09, g1 - 0.09, true, FLAT_); }
             } else plates(b, &p, HULL, x0, x1, up(b, 0.97), up(b, 2.52), 0., 0.05, 0.10, 2, FLAT_);
         } else plates(b, &p, HULL, x0, x1, up(b, 0.97), up(b, 2.52), 0., 0.05, 0.06, 1, FLAT_);
         if (p.z1 < up(b, 2.52) || p.z0 > up(b, 2.7)) lit(b, x0, x1, up(b, 2.60), 0.05, 0., FLAT_);
@@ -275,7 +275,7 @@ static void stairs(Bench *b) {
     for (int e = 0; e < 2; e++) {
         double p = e ? x1 : 0.02, q = e ? b->c - 0.02 : x0;
         snap_seed(b, 1 + (uint64_t)e, ITS_OWN);
-        snap_draw(b, FRAME, D2S(d2(0.02, 0.), d2(0.30 / g, 0.), d2(run, b->h - 0.30), d2(run, b->h - 0.004), d2(run - 0.08, b->h + 0.01), d2(0.02, 0.14)), p, q, true, FLAT_);
+        snap_draw(b, FRAME, D2S(d2(0.02, 0.), d2(0.30 / g, 0.), d2(run, b->h - 0.30), d2(run, b->h - 0.004), d2(run - 0.04, b->h + 0.05), d2(run - tread, b->h + 0.05), d2(0.02, rise + 0.05 + 0.02 * g)), p, q, true, FLAT_);
         double x = (p + q) / 2.;
         for (int k = 0; k < 2; k++) { double z = k ? 0.55 : 1.02, r = k ? 0.014 : 0.024; D3s l = {0}; PUSH(m, l, d3(x, 0.10, z * 0.15 + 0.2)); PUSH(m, l, d3(x, 0.10, z + 0.10 * g)); PUSH(m, l, d3(x, run - 0.10, z + (run - 0.10) * g)); PUSH(m, l, d3(x, run - 0.10, b->h - 0.02)); snap_bar(b, k ? STEEL : ACCENT, l, r, 10); }
         size_t posts = upper_n(many_of(round(run / 1.3)), 1);

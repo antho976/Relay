@@ -9,7 +9,8 @@
 #include <unistd.h>
 
 /// The lists of a manifest, and what names an entry of each; what is put somewhere has no name.
-static const char *const LISTS[8][2] = {{"assets", "asset"}, {"figures", "figure"}, {"landscapes", "landscape"}, {"effects", "effect"}, {"placed", ""}, {"covers", "name"}, {"waters", "name"}, {"scenes", "scene"}};
+static const char *const LISTS[][2] = {{"assets", "asset"}, {"figures", "figure"}, {"landscapes", "landscape"}, {"effects", "effect"}, {"placed", ""}, {"covers", "name"}, {"waters", "name"}, {"scenes", "scene"}, {"kits", "kit"}};
+enum { LISTED = sizeof LISTS / sizeof *LISTS };
 
 /// Every file is written under a temporary name first, then all are moved in at once. Files that were not moved in are removed again, however the
 /// export ends.
@@ -114,8 +115,8 @@ static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree
     if ((!jot_same(jot_get(before, "for"), jot_get(manifest, "for")) && !jot_is(jot_get(before, "recipe"), rel))) return true;
     const char *whose = jot_word(jot_get(before, "recipe"), &t) ? jot_word_of(m, t) : "";
     bool shared = strcmp(whose, rel) != 0;
-    for (int k = 0; k < 8; k++) { const Tree *l = list_of(before, LISTS[k][0]); for (size_t i = 0; i < l->n; i++) shared |= !own(l->p[i].is, whose, rel); }
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < LISTED; k++) { const Tree *l = list_of(before, LISTS[k][0]); for (size_t i = 0; i < l->n; i++) shared |= !own(l->p[i].is, whose, rel); }
+    for (int k = 0; k < LISTED; k++) {
         const char *key = LISTS[k][1];
         const Tree *was = list_of(before, LISTS[k][0]), *is = list_of(manifest, LISTS[k][0]);
         Tree *fresh = jot_copy(m, is), *kept = jot_list(m);
@@ -147,9 +148,9 @@ static bool merge(Duty *a, const char *target, const char *rel, bool whole, Tree
     }
     if (fresh->n) jot_set(m, manifest, "textures", fresh);
     if (!whole) return true;
-    for (int k = 0; k < 9; k++) {
-        Tree *l = jot_there(before, k < 8 ? LISTS[k][0] : "textures");
-        if (!l || l->kind != (k < 8 ? JSON_LIST : JSON_OBJECT)) continue;
+    for (int k = 0; k <= LISTED; k++) {
+        Tree *l = jot_there(before, k < LISTED ? LISTS[k][0] : "textures");
+        if (!l || l->kind != (k < LISTED ? JSON_LIST : JSON_OBJECT)) continue;
         size_t to = 0;
         for (size_t i = 0; i < l->n; i++) if (own(l->p[i].is, whose, rel)) l->p[to++] = l->p[i];
         l->n = to;
@@ -534,6 +535,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < r->waters.n; i++) if (duty_among(&worn, jot_word_of(m, r->waters.p[i].name))) jot_push(m, waters, said_by(m, recipe_way_RWater(), &r->waters.p[i]));
     if (covers->n) jot_set(m, manifest, "covers", covers);
     if (waters->n) jot_set(m, manifest, "waters", waters);
+    if (r->kits.n) { Tree *kits = duty_kits(m, r); if (kits->n) jot_set(m, manifest, "kits", kits); }
     if (r->place && whole && !x->godot && !scene(a, x, level, &ground, manifest)) return false;
     for (size_t i = 0; i < ground.n; i++) if (!stage(s, ground.p[i].name, ground.p[i].b.p, ground.p[i].b.n)) return false;
     Words removed = {0}, beside = {0};

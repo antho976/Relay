@@ -1,6 +1,7 @@
 // What every style is put together with: blocks, plates and profiles, and the planes they are cut off at.
 #include "kit/in.h"
 #include "world/props.h"
+#include <stdlib.h>
 
 void snap_seed(Bench *b, uint64_t id, bool shared) {
     uint64_t of = shared ? b->set : b->own;
@@ -134,6 +135,8 @@ void snap_plate(Bench *b, size_t mat, D2s o, double y, double deep, double bevel
 void snap_draw(Bench *b, size_t mat, D2s line, double x0, double x1, bool closed, Map at) {
     Works *w = &b->w; Mem *m = w->m; Skin *k = mason_part(w, mat); size_t from = k->tris.n, n = line.n; uint32_t first = (uint32_t)k->p.n; double run = 0.;
     if (n < 2) return;
+    // What is closed is given either way round.
+    if (closed) { double all = 0.; for (size_t i = 0; i < n; i++) { D2 p = line.p[i], q = line.p[(i + 1) % n]; all += p.c[0] * q.c[1] - q.c[0] * p.c[1]; } if (all < 0.) { D2s back = {0}; for (size_t i = n; i-- > 0;) PUSH(m, back, line.p[i]); line = back; } }
     float sv = (float)(NEXT(w->cut) * 7.);
     for (size_t i = 0; i < n; i++) for (int e = 0; e < 2; e++) skin_point(m, k, small(map_at(at, d3(e ? x1 : x0, line.p[i].c[0], line.p[i].c[1]))));
     for (size_t i = 0; i + !closed < n; i++) {
@@ -235,7 +238,16 @@ void snap_aslant(Bench *b) { snap_move(b, NULL, aslant, b); }
 void snap_tidy(Bench *b) {
     // The points of what was cut off are of nothing any more: they would count for how large the piece is.
     for (size_t i = 0; i < b->w.n; i++) {
-        Skin *k = &b->w.parts[i]; Ids to = {0}; V3s p = {0};
+        // Nor has a sliver that a cut left with no width.
+        Skin *k = &b->w.parts[i]; Ids to = {0}; V3s p = {0}; size_t left = 0;
+        for (size_t t = 0; t < k->tris.n; t++) {
+            const uint32_t *v = k->tris.p[t].v;
+            if (len(cross(sub(k->p.p[v[1]], k->p.p[v[0]]), sub(k->p.p[v[2]], k->p.p[v[0]]))) < 1e-9f) continue;
+            k->tris.p[left] = k->tris.p[t]; k->wear.p[left] = k->wear.p[t]; k->softs.p[left] = k->softs.p[t]; AT(b->w.own[i], left) = AT(b->w.own[i], t);
+            for (size_t c = 0; c < 3; c++) k->uv.p[left * 3 + c] = k->uv.p[t * 3 + c];
+            left++;
+        }
+        k->tris.n = left; k->wear.n = left; k->softs.n = left; b->w.own[i].n = left; k->uv.n = left * 3;
         for (size_t j = 0; j < k->p.n; j++) PUSH(b->w.m, to, UINT32_MAX);
         for (size_t t = 0; t < k->tris.n; t++) for (int c = 0; c < 3; c++) {
             uint32_t *v = &k->tris.p[t].v[c];
@@ -284,7 +296,73 @@ void snap_hipped(Bench *b, size_t mat, D2 lo, D2 hi, double z, double rim, doubl
 
 double snap_arc(const Bench *b) { return b->c * HALF_PI; }
 static D3 bent(const void *of, D3 p) { double c = *(const double *)of, a = p.c[0] / c, r = c + p.c[1]; if (fabs(p.c[0]) < 1e-7) return d3(0., r, p.c[2]); if (fabs(a - HALF_PI) < 1e-7) return d3(r, 0., p.c[2]); return d3(r * sin(a), r * cos(a), p.c[2]); }
+typedef struct { V3 p; uint32_t corner; } Spot;
+LIST(Spot, Spots);
+LIST(Ids, Idss);
+static int by_spot(const void *x, const void *y) { const Spot *a = x, *b = y; for (int i = 0; i < 3; i++) if (a->p.c[i] != b->p.c[i]) return a->p.c[i] < b->p.c[i] ? -1 : 1; return (a->corner > b->corner) - (a->corner < b->corner); }
+/// Of what was split at every `step` the points that only its triangles' own diagonals made there: amid one flat face, so without them it is the same face.
+static void thinned(Bench *b, const Mark *from, double step) {
+    Mem *m = b->w.m;
+    for (size_t i = 0; i < b->w.n; i++) {
+        Skin *k = &b->w.parts[i]; Floats *own = &b->w.own[i]; size_t t0 = from ? from->tris[i] : 0; Spots all = {0}; Ids at = {0}; Idss of = {0}; V3s p = {0};
+        for (size_t c = t0 * 3; c < k->tris.n * 3; c++) { PUSH(m, all, ((Spot){AT(k->p, k->tris.p[c / 3].v[c % 3]), (uint32_t)c})); PUSH(m, at, 0u); }
+        if (all.n > 1) qsort(all.p, all.n, sizeof *all.p, by_spot);
+        for (size_t j = 0; j < all.n; j++) {
+            if (!j || memcmp(&all.p[j].p, &all.p[j - 1].p, sizeof(V3))) { PUSH(m, p, all.p[j].p); PUSH(m, of, (Ids){0}); }
+            at.p[all.p[j].corner - t0 * 3] = (uint32_t)p.n - 1; PUSH(m, LAST(of), all.p[j].corner);
+        }
+#define SPOT_(c) at.p[(c) - t0 * 3]
+#define AFTER_(c, n) ((c) / 3 * 3 + ((c) + (n)) % 3)
+        Flags gone = {0};
+        for (size_t t = 0; t < k->tris.n; t++) PUSH(m, gone, false);
+        for (uint32_t v = 0; v < p.n; v++) {
+            double x = (double)p.p[v].c[0] / step; const Ids here = of.p[v]; Ids ring = {0};
+            if (fabs(x - round(x)) > 1e-5) continue;
+            for (size_t j = 0; j < here.n; j++) if (!gone.p[here.p[j] / 3] && SPOT_(here.p[j]) == v) PUSH(m, ring, here.p[j]);
+            if (ring.n < 3 || ring.n > 24) continue;
+            uint32_t c0 = ring.p[0]; V3 a0 = p.p[SPOT_(AFTER_(c0, 1u))], b0 = p.p[SPOT_(AFTER_(c0, 2u))], e = sub(a0, p.p[v]), f = sub(b0, p.p[v]), n = cross(e, f); float big = len(n);
+            if (big < 1e-9f) continue;
+            n = mul(n, 1.f / big);
+            V2 u0 = k->uv.p[c0], ue = k->uv.p[AFTER_(c0, 1u)], uf = k->uv.p[AFTER_(c0, 2u)]; bool good = true; float ee = dot(e, e), ff = dot(f, f), ef = dot(e, f), det = ee * ff - ef * ef;
+            for (size_t j = 0; j < ring.n && good; j++) {
+                uint32_t c = ring.p[j], next = SPOT_(AFTER_(c, 1u)), last = SPOT_(AFTER_(c, 2u)); size_t t = c / 3; V3 w = cross(sub(p.p[next], p.p[v]), sub(p.p[last], p.p[v])); float l = len(w); int met = 0;
+                good = l > 1e-10f && dot(w, n) > l * 0.99999f && k->wear.p[t] == k->wear.p[c0 / 3] && k->softs.p[t] == k->softs.p[c0 / 3] && own->p[t] == own->p[c0 / 3];
+                for (size_t q = 0; q < ring.n; q++) met += SPOT_(AFTER_(ring.p[q], 2u)) == next;
+                good &= met == 1;                                                                // all round it
+                for (uint32_t q = 0; q < 2 && good; q++) {                                         // and one picture goes on over all of them
+                    uint32_t z = q ? AFTER_(c, 1u) : c; V3 d = sub(p.p[SPOT_(z)], p.p[v]); float de = dot(d, e), df = dot(d, f), s = (de * ff - df * ef) / det, r = (df * ee - de * ef) / det;
+                    for (int y = 0; y < 2; y++) good &= fabsf(u0.c[y] + (ue.c[y] - u0.c[y]) * s + (uf.c[y] - u0.c[y]) * r - k->uv.p[z].c[y]) < 2e-3f;
+                }
+            }
+            for (size_t j = 0; j < ring.n && good; j++) {
+                uint32_t to = AFTER_(ring.p[j], 1u), u = SPOT_(to); bool fits = p.p[u].c[0] == p.p[v].c[0];
+                for (size_t q = 0; q < ring.n && fits; q++) {
+                    uint32_t x1 = SPOT_(AFTER_(ring.p[q], 1u)), x2 = SPOT_(AFTER_(ring.p[q], 2u));
+                    if (x1 != u && x2 != u) fits = dot(cross(sub(p.p[x1], p.p[u]), sub(p.p[x2], p.p[u])), n) > 1e-7f;
+                }
+                if (!fits) continue;
+                for (size_t q = 0; q < ring.n; q++) {
+                    uint32_t c = ring.p[q];
+                    if (SPOT_(AFTER_(c, 1u)) == u || SPOT_(AFTER_(c, 2u)) == u) { gone.p[c / 3] = true; continue; }
+                    k->tris.p[c / 3].v[c % 3] = k->tris.p[to / 3].v[to % 3]; k->uv.p[c] = k->uv.p[to]; SPOT_(c) = u; PUSH(m, of.p[u], c);
+                }
+                break;
+            }
+        }
+        size_t left = t0;
+        for (size_t t = t0; t < k->tris.n; t++) {
+            if (gone.p[t]) continue;
+            k->tris.p[left] = k->tris.p[t]; k->wear.p[left] = k->wear.p[t]; k->softs.p[left] = k->softs.p[t]; own->p[left] = own->p[t];
+            for (size_t c = 0; c < 3; c++) k->uv.p[left * 3 + c] = k->uv.p[t * 3 + c];
+            left++;
+        }
+        k->tris.n = left; k->wear.n = left; k->softs.n = left; own->n = left; k->uv.n = left * 3;
+#undef SPOT_
+#undef AFTER_
+    }
+}
 void snap_round(Bench *b, const Mark *from) {
-    snap_split(b, from, 0, snap_arc(b) / (double)(size_t[]){20, 12, 8, 6}[lower_n(b->w.level, 3)]);
+    double step = snap_arc(b) / (double)(size_t[]){16, 10, 6, 4}[lower_n(b->w.level, 3)];
+    snap_split(b, from, 0, step); thinned(b, from, step);
     snap_move(b, from, bent, &b->c);
 }

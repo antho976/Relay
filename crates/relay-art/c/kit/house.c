@@ -186,20 +186,25 @@ static void floored(Bench *b) {
     snap_between(b, &from, 0, 0., c); snap_between(b, &from, 1, 0., c);
 }
 static D3 up_(const void *of, D3 p) { return d3(p.c[0], p.c[1], p.c[2] + p.c[1] * *(const double *)of); }
+static void baluster(Bench *b, double r, double h) {
+    Mem *m = b->w.m;
+    if (b->w.level >= 2) snap_block(b, WOOD, d3(-r * 0.7, -r * 0.7, 0.), d3(r * 0.7, r * 0.7, h), (Hew){.bare = Z0 | Z1, .along = 2}, FLAT_);
+    else mason_turned(&b->w, WOOD, D2S(d2(r, 0.), d2(r, h * 0.14), d2(r * 0.62, h * 0.17), d2(r * 0.95, h * 0.32), d2(r * 0.6, h * 0.62), d2(r * 0.6, h * 0.80), d2(r, h * 0.84), d2(r, h)), 8, (Swell){0}, FLAT_);
+}
 static void stairs(Bench *b) {
     Works *w = &b->w; Mem *m = w->m; size_t n = snap_steps(b->s); double run = (double)snap_run(b->s) * b->c, tread = run / (double)n, rise = b->h / (double)n, g = rise / tread, x0 = 0.09, x1 = b->c - 0.09;
     for (int e = 0; e < 2; e++) {
         double p = e ? x1 : 0.025, q = e ? b->c - 0.025 : x0, x = (p + q) / 2.;
         snap_seed(b, 1 + (uint64_t)e, ITS_OWN);
-        snap_draw(b, BEAM, D2S(d2(0.02, 0.), d2(0.26 / g, 0.), d2(run, b->h - 0.26), d2(run, b->h - 0.002), d2(run - 0.05, b->h + 0.02), d2(0.02, 0.13)), p, q, true, FLAT_);
+        snap_draw(b, BEAM, D2S(d2(0.02, 0.), d2(0.26 / g, 0.), d2(run, b->h - 0.26), d2(run, b->h - 0.002), d2(run - 0.03, b->h + 0.04), d2(run - tread, b->h + 0.04), d2(0.02, rise + 0.04 + 0.02 * g)), p, q, true, FLAT_);
         // Posts, a rail, and turned balusters, two to a step.
         for (int k = 0; k < 2; k++) { double y = k ? run - 0.075 : 0.075, z = k ? b->h - 0.35 : -0.004, top = (k ? b->h : 0.) + 1.12; snap_block(b, BEAM, d3(x - 0.048, y - 0.048, z), d3(x + 0.048, y + 0.048, top), (Hew){0.007, 0.001, 0., 2, 0, 2}, FLAT_); snap_hipped(b, BEAM, d2(x - 0.062, y - 0.062), d2(x + 0.062, y + 0.062), top, 0.03, 0.075); }
         snap_block(b, WOOD, d3(x - 0.036, 0.12, 0.88), d3(x + 0.036, run - 0.12, 0.945), (Hew){0.012, 0., 0., 1, Y0 | Y1, 1}, MAP(up_, g));
         size_t many = w->level ? n / 2 : n * 2 - 2;
         for (size_t i = 0; i < many; i++) {
-            double y = 0.17 + (run - 0.34) * ((double)i + 0.5) / (double)many, z0 = y * g + 0.05, z1 = y * g + 0.90, h = z1 - z0; const Mark a = snap_mark(b); D3 by = d3(x, y, z0); double r = 0.021;
+            double y = 0.17 + (run - 0.34) * ((double)i + 0.5) / (double)many, z0 = y * g + rise * 0.8, z1 = y * g + 0.90, h = z1 - z0; const Mark a = snap_mark(b); D3 by = d3(x, y, z0); double r = 0.021;
             snap_seed(b, 0x200 + i + (uint64_t)e * 256, ITS_OWN);
-            mason_turned(w, WOOD, D2S(d2(r, 0.), d2(r, h * 0.14), d2(r * 0.62, h * 0.17), d2(r * 0.95, h * 0.32), d2(r * 0.6, h * 0.62), d2(r * 0.6, h * 0.80), d2(r, h * 0.84), d2(r, h)), 8, (Swell){0}, FLAT_);
+            baluster(b, r, h);
             snap_shift(b, &a, by);
         }
     }
@@ -220,7 +225,7 @@ static void rail(Bench *b) {
     for (size_t i = 0; i < n; i++) {
         double x = c * ((double)i + 0.5) / (double)n, z0 = 0.045, h = 0.865, r = 0.022; const Mark a = snap_mark(b); D3 by = d3(x, y, z0);
         snap_seed(b, 0x20 + i, ITS_OWN);
-        mason_turned(w, WOOD, D2S(d2(r, 0.), d2(r, h * 0.14), d2(r * 0.62, h * 0.17), d2(r * 0.95, h * 0.32), d2(r * 0.6, h * 0.62), d2(r * 0.6, h * 0.80), d2(r, h * 0.84), d2(r, h)), 8, (Swell){0}, FLAT_);
+        baluster(b, r, h);
         snap_shift(b, &a, by);
     }
     snap_fascia(b, WOOD, 0., 0., false);

@@ -37,7 +37,7 @@ void snap_slab(Bench *b, size_t mat, double z0, double z1) { snap_seed(b, 0x11, 
 static D3 from_corner(const void *of, D3 p) { const Bench *b = of; double c = b->c; return b->is == P_FLOOR_ROUND_E ? d3(c - p.c[1], p.c[0], p.c[2]) : b->is == P_FLOOR_ROUND_S ? d3(c - p.c[0], c - p.c[1], p.c[2]) : b->is == P_FLOOR_ROUND_W ? d3(p.c[1], c - p.c[0], p.c[2]) : p; }
 void snap_quarter(Bench *b, const Mark *from) {
     snap_move(b, from, from_corner, b);
-    size_t n = (size_t[]){20, 12, 8, 6}[lower_n(b->w.level, 3)];
+    size_t n = (size_t[]){16, 10, 6, 4}[lower_n(b->w.level, 3)];
     // As many flat sides as the wall round it has, each through the same two points of the circle.
     for (size_t i = 0; i < n; i++) { double a = HALF_PI * ((double)i + 0.5) / (double)n; snap_cut(b, from, d3(sin(a), cos(a), 0.), b->c * cos(HALF_PI / 2. / (double)n)); }
 }

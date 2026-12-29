@@ -40,7 +40,7 @@ static void tile(Bench *b, const Slope *s, const Lie *l, long k, long j) {
     Mem *m = w->m; Skin *q = mason_part(w, s->tile); size_t from = q->tris.n; uint32_t id[3][N + 1]; double high = 0.062; float su = (float)(NEXT(w->cut) * 7.), sv = (float)(NEXT(w->cut) * 7.);
     for (int i = 0; i <= N; i++) {
         double u = (double)i / (double)N, z = high * (0.5 - 0.5 * cos(TAU64 * u)); z = high * pow(z / high, 0.72);
-        for (int e = 0; e < 3; e++) id[e][i] = skin_point(m, q, small(on(&o, d3(x0 + wide * u, e == 2 ? y0 + long_ : y0, z + off + (e ? 0.014 : -0.004)))));
+        for (int e = 0; e < 3; e++) id[e][i] = skin_point(m, q, small(on(&o, d3(x0 + wide * u, e == 2 ? y0 + long_ : y0, z + off + (e ? 0.014 : -0.018)))));
     }
     for (int i = 0; i < N; i++) {
         float u0 = su + (float)(wide * i / (double)N), u1 = su + (float)(wide * (i + 1) / (double)N);
@@ -49,6 +49,12 @@ static void tile(Bench *b, const Slope *s, const Lie *l, long k, long j) {
         skin_quad(m, q, (uint32_t[]){id[1][i], id[1][i + 1], id[2][i + 1], id[2][i]}, (V2[]){uv2(u0, sv), uv2(u1, sv), uv2(u1, sv + (float)long_), uv2(u0, sv + (float)long_)});
     }
     mason_settle(w, s->tile, from, d3(x0, y0, 0.), MAP(on, o));
+    if (y0 * l->cos_ > l->end + 0.02) return;
+    // The lowest has nothing under its hollows: a board cut to them shuts those, for the birds.
+    Skin *c = mason_part(w, s->wood); from = c->tris.n;
+    for (int i = 0; i <= N; i++) { double u = (double)i / (double)N, z = high * pow(0.5 - 0.5 * cos(TAU64 * u), 0.72); for (int e = 0; e < 2; e++) id[e][i] = skin_point(m, c, small(on(&o, d3(x0 + wide * u, y0 + 0.004, e ? z + off + 0.0135 : -0.034)))); }
+    for (int i = 0; i < N; i++) { float u0 = su + (float)(wide * i / (double)N), u1 = su + (float)(wide * (i + 1) / (double)N); skin_quad(m, c, (uint32_t[]){id[0][i], id[0][i + 1], id[1][i + 1], id[1][i]}, (V2[]){uv2(u0, sv), uv2(u1, sv), uv2(u1, sv + 0.06f), uv2(u0, sv + 0.06f)}); }
+    mason_settle(w, s->wood, from, d3(x0, y0, 0.), MAP(on, o));
 }
 /// All that lies on, in and under the slope between those places.
 static void field(Bench *b, const Slope *s, const Lie *l, double x0, double x1, double y0, double y1) {
@@ -73,10 +79,11 @@ static void field(Bench *b, const Slope *s, const Lie *l, double x0, double x1, 
         for (long j = j0; j < j1 + 1; j++) tile(b, s, l, k, j);
     }
     // Boards, seen from below, and the rafters that carry them.
-    size_t n = upper_n(many_of(round(b->c / l->cos_ / 0.24)), 1); double by = b->c / l->cos_ / (double)n;
+    const Mark wood = snap_mark(b); size_t n = upper_n(many_of(round(b->c / l->cos_ / 0.24)), 1); double by = b->c / l->cos_ / (double)n;
     for (long i = lround(floor(s0 / by)); (double)i * by < s1; i++) { snap_seed(b, 0x300 + (uint64_t)(((i % (long)n) + (long)n) % (long)n), SHARED); snap_block(b, s->wood, d3(x0 - 0.01, by * (double)i + 0.003, -0.028), d3(x1 + 0.01, by * (double)(i + 1) - 0.003, -0.002), (Hew){.bare = Z1 | X0 | X1, .along = 0}, MAP(on, flat)); }
     snap_seed(b, 0x2ff, SHARED);
-    snap_block(b, s->wood, d3(x0 - 0.01, s0 - 0.05, -0.012), d3(x1 + 0.01, s1 + 0.05, -0.004), (Hew){.bare = 63 & ~Z0, .along = 0}, MAP(on, flat));     // no light between them
+    snap_block(b, s->wood, d3(x0 - 0.01, s0 - 0.05, -0.012), d3(x1 + 0.01, s1 + 0.05, -0.004), (Hew){.bare = X0 | X1 | Y0 | Y1, .along = 0}, MAP(on, flat));     // no light between them, and what one sees through a joint of the slates
+    if (y0 < l->end + 1e-6) snap_cut(b, &wood, d3(0., -1., 0.), -(y0 + 0.032));               // they end within the board at the foot
     size_t r = upper_n(many_of(round(b->c / 0.8)), 1);
     for (long i = lround(floor(x0 / b->c * (double)r)); i < lround(ceil(x1 / b->c * (double)r)); i++) {
         double x = b->c * ((double)i + 0.5) / (double)r;
@@ -168,7 +175,7 @@ static void to_far_side(Bench *b, const Mark *from) { snap_move(b, from, round_a
 
 /// A quarter of a pointed round roof about the origin.
 static void cone(Bench *b, const Slope *s) {
-    Works *w = &b->w; Mem *m = w->m; double big = b->c + b->t + s->over * 0.8, high = b->c * 1.55 * big / b->c, low = -s->over * 0.55, slant = hypot(big, high), row = s->kind == 1 ? 0.33 : 0.235, wide = s->kind == 1 ? 0.25 : 0.30; size_t rows = upper_n(many_of(round(slant / row)), 3), seg = (size_t[]){20, 12, 8, 6}[lower_n(w->level, 3)];
+    Works *w = &b->w; Mem *m = w->m; double big = b->c + b->t + s->over * 0.8, high = b->c * 1.55 * big / b->c, low = -s->over * 0.55, slant = hypot(big, high), row = s->kind == 1 ? 0.33 : 0.235, wide = s->kind == 1 ? 0.25 : 0.30; size_t rows = upper_n(many_of(round(slant / row)), 3), seg = (size_t[]){16, 10, 6, 4}[lower_n(w->level, 3)];
     if (w->level >= 1) rows = w->level == 1 ? rows / 3 : 1;
     const Mark all = snap_mark(b);
 #define CONE_(f, off, an) d3((big * (1. - (f)) + (off) * high / slant) * sin(an), (big * (1. - (f)) + (off) * high / slant) * cos(an), low + high * (f) + (off) * big / slant)
