@@ -655,10 +655,16 @@ static void fill(Flags img, Ids from, size_t each, const uint8_t *rest, unsigned
 
 // ---- files
 Bytes paint_png(Mem *m, const uint8_t *px, size_t wide_, size_t high, uint8_t kind, bool deep) {
-    Bytes out = {0};
+    // It is packed into room for all its pixels, a few times what comes out; of that no more is kept than there is.
+    Mem own;
+    mem_open(&own);
+    Bytes all = {0}, out = {0};
     Wrong w;
     PngAsk ask = {.wide = (uint32_t)wide_, .high = (uint32_t)high, .kind = kind, .bits = deep ? 16 : 8, .how = PNG_QUICK};
-    if (!png_write(m, &ask, px, wide_ * high * png_channels(kind) * (deep ? 2 : 1), &out, &w)) give_up(w.why);
+    if (!png_write(&own, &ask, px, wide_ * high * png_channels(kind) * (deep ? 2 : 1), &all, &w)) give_up(w.why);
+    SIZED(m, out, all.n);
+    copy(out.p, all.p, all.n);
+    mem_close(&own);
     return out;
 }
 V3s paint_fine(Mem *m, Bytes file) {
@@ -939,8 +945,11 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     const Layout *layout = ask->model->layout;
     if (!side || side > 32768 || ask->faces.n != all || (ask->hits.n && ask->hits.n != all)) give_up("a painting whose pictures are not as large as it says");
     Done out = {.probes = probes};
-    Mem own;
+    // The heights go once the colours are there, and the pictures once they are files.
+    Mem own, high, pix;
     mem_open(&own);
+    mem_open(&high);
+    mem_open(&pix);
     Ctx w = {.ask = ask, .stuffs = stuffs, .threads = threads};
     SIZED(&own, w.metres, faces_of(mesh));
     for (size_t f = 0; f < w.metres.n; f++) {
@@ -984,7 +993,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     Over under = {0};
     const Over *fine = NULL;
     if (tall) {
-        SIZED(&own, h.height, all);
+        SIZED(&high, h.height, all);
         FILL(h.height, 0.f);
         share(side, 4, threads, height_rows, &h);
         Reals list = {0};
@@ -1009,24 +1018,24 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         w.only = some;
         w.kinds = ask->last->kinds;
         c.kinds = ask->last->kinds;
-        c.color = unpacked(&own, file_of(ask->last->files, PIC_COLOR), side, 0, 3);
-        c.orm = unpacked(&own, file_of(ask->last->files, PIC_ORM), side, 0, 3);
-        if (glows) c.glow = unpacked(&own, file_of(ask->last->files, PIC_GLOW), side, 0, 3);
+        c.color = unpacked(&pix, file_of(ask->last->files, PIC_COLOR), side, 0, 3);
+        c.orm = unpacked(&pix, file_of(ask->last->files, PIC_ORM), side, 0, 3);
+        if (glows) c.glow = unpacked(&pix, file_of(ask->last->files, PIC_GLOW), side, 0, 3);
         if (clear) {
             Png p;
             Wrong wrong;
             const Bytes *f = file_of(ask->last->files, PIC_COLOR);
-            if (png_read(&own, f->p, f->n, false, &p, &wrong) && p.kind == PNG_RGBA) c.there = unpacked(&own, f, side, 3, 1);
-            else { SIZED(&own, c.there, all); FILL(c.there, 255); }
+            if (png_read(&own, f->p, f->n, false, &p, &wrong) && p.kind == PNG_RGBA) c.there = unpacked(&pix, f, side, 3, 1);
+            else { SIZED(&pix, c.there, all); FILL(c.there, 255); }
         }
         // Where two stuffs meet, as each was before they were made to share their pixels.
         for (size_t i = 0; i < ask->last->raw.n; i++) { const Raw *r = &ask->last->raw.p[i]; memcpy(SPAN(c.color, (size_t)r->at * 3, 3), r->color, 3); memcpy(SPAN(c.orm, (size_t)r->at * 3, 3), r->orm, 3); }
     } else {
-        SIZED(&own, c.color, all * 3); SIZED(&own, c.orm, all * 3); SIZED(&own, c.normal, all * (ask->deep ? 6 : 3)); SIZED(&own, c.kinds, all);
+        SIZED(&pix, c.color, all * 3); SIZED(&pix, c.orm, all * 3); SIZED(&pix, c.normal, all * (ask->deep ? 6 : 3)); SIZED(&own, c.kinds, all);
         FILL(c.color, 0); FILL(c.orm, 0); FILL(c.normal, 128); FILL(c.kinds, NOTHING);
-        if (glows) { SIZED(&own, c.glow, all * 3); FILL(c.glow, 0); }
-        if (clear) { SIZED(&own, c.there, all); FILL(c.there, 255); }
-        if (c.grain) { SIZED(&own, c.marks, (side / 2) * (side / 2)); FILL(c.marks, ((FineMark){0})); }
+        if (glows) { SIZED(&pix, c.glow, all * 3); FILL(c.glow, 0); }
+        if (clear) { SIZED(&pix, c.there, all); FILL(c.there, 255); }
+        if (c.grain) { SIZED(&pix, c.marks, (side / 2) * (side / 2)); FILL(c.marks, ((FineMark){0})); }
     }
     SIZED(&own, c.sums, side * (many + 1));
     FILL(c.sums, ((Sum){0}));
@@ -1039,7 +1048,14 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     if (again) for (size_t k = 0; k < each.n && k < ask->last->sums.n; k++) if (k >= some.n || !some.p[k]) each.p[k] = ask->last->sums.p[k];
     Sum sum = {0};
     for (size_t i = 0; i < each.n; i++) sum_with(&sum, &each.p[i]);
-    if (stopped(ask)) { again_drop(found); mem_close(&own); return (Done){.stopped = true}; }
+    if (stopped(ask)) { again_drop(found); mem_close(&own); mem_close(&high); mem_close(&pix); return (Done){.stopped = true}; }
+    Bytes stands = {0};
+    if (tall && !again) {
+        float lo = 0.f, hi = 0.f;
+        for (size_t i = 0; i < all; i++) { lo = leastf(lo, h.height.p[i]); hi = mostf(hi, h.height.p[i]); }
+        stands = gray(m, h.height.p, side, ask->faces.p, lo, hi);
+    }
+    mem_close(&high);
 
     Bytes tiles = {0};
     bool tiled = false;
@@ -1070,28 +1086,26 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     if (holes) {
         if (!ask->tiled) fill(c.there, from, 1, (const uint8_t[1]){0}, threads);
         Flags four = {0};
-        SIZED(&own, four, all * 4);
+        SIZED(&pix, four, all * 4);
         for (size_t i = 0; i < all; i++) { memcpy(four.p + i * 4, c.color.p + i * 3, 3); four.p[i * 4 + 3] = c.there.p[i]; }
         c.color = four;
     }
     static const PicIs IS[4] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};
     Writing files = {.m = m, .side = side, .px = {c.color.p, again ? NULL : c.normal.p, c.orm.p, glows ? c.glow.p : NULL}, .kind = {holes ? PNG_RGBA : PNG_RGB, PNG_RGB, PNG_RGB, PNG_RGB}, .deep = {false, ask->deep, false, false}};
     share(4, 1, threads, write_some, &files);
+    const bool wrote[4] = {files.px[0] != NULL, files.px[1] != NULL, files.px[2] != NULL, files.px[3] != NULL};
+    mem_close(&pix);
     if (again) {
         // One that came out as it was is the one there was.
         for (size_t i = 0; i < ask->last->files.n; i++) {
             Pic f = {ask->last->files.p[i].is, {0}};
-            for (int k = 0; k < 4; k++) if (IS[k] == f.is && files.px[k]) f.png = files.out[k];
+            for (int k = 0; k < 4; k++) if (IS[k] == f.is && wrote[k]) f.png = files.out[k];
             if (!f.png.n) bytes_put(m, &f.png, ask->last->files.p[i].png.p, ask->last->files.p[i].png.n);
             PUSH(m, out.files, f);
         }
     } else {
-        for (int k = 0; k < 4; k++) if (files.px[k]) PUSH(m, out.files, (Pic){IS[k], files.out[k]});
-        if (tall) {
-            float lo = 0.f, hi = 0.f;
-            for (size_t i = 0; i < all; i++) { lo = leastf(lo, h.height.p[i]); hi = mostf(hi, h.height.p[i]); }
-            PUSH(m, out.files, (Pic){PIC_HEIGHT, gray(m, h.height.p, side, ask->faces.p, lo, hi)});
-        }
+        for (int k = 0; k < 4; k++) if (wrote[k]) PUSH(m, out.files, (Pic){IS[k], files.out[k]});
+        if (tall) PUSH(m, out.files, (Pic){PIC_HEIGHT, stands});
         for (size_t i = 0; i < probes.n; i++) if (probes.p[i].f.is == F_EDGE) { PUSH(m, out.files, (Pic){PIC_EDGE, gray(m, probes.p[i].small.v.p, probes.p[i].small.side, NULL, 0.f, 1.f)}); break; }
         if (tiled) PUSH(m, out.files, (Pic){PIC_GRAIN, tiles});
     }
