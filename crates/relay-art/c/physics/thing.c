@@ -95,9 +95,33 @@ Heft thing_weigh(Mem *mem, const Mesh *mesh, Words mats, const PhStuff *all, con
     mem_close(m);
     return heft;
 }
+/// A thing that is one ball, with nothing on it that stands out by more than a seam: it rolls as a ball does. The hull of its triangles has flat
+/// sides, and each it rolled over took some of its speed: a marble let go at 1 m/s lay still after 35 cm.
+static bool is_ball(const Mesh *mesh, Tris t, const PhLumps *l, Convex *out, Mem *mem) {
+    size_t best = 0; double wide_ = 0.; D3 lo = D0, hi = D0;
+    for (size_t i = 0; i + 1 < l->from.n; i++) {
+        D3 a = d3(MOST_D, MOST_D, MOST_D), b = d3(-MOST_D, -MOST_D, -MOST_D);
+        for (uint32_t k = l->from.p[i]; k < l->from.p[i + 1]; k++) { PhTri q = tri_at(mesh, t, l->tri.p[k]); for (int c = 0; c < 3; c++) { a = dlower(a, q.p[c]); b = dupper(b, q.p[c]); } }
+        if (dlen(dsub(b, a)) > wide_) { wide_ = dlen(dsub(b, a)); best = i; lo = a; hi = b; }
+    }
+    const D3 mid = dmul(dadd(lo, hi), 0.5), size = dsub(hi, lo); const double r = (size.c[0] + size.c[1] + size.c[2]) / 6.;
+    for (int k = 0; k < 3; k++) if (!(fabs(size.c[k] / 2. - r) < 0.01 * r)) return false;
+    if (!(r > 0.) || !isfinite(r)) return false;
+    // The corners of a cube are as far from its middle as a ball's: the middles of the faces are not.
+    for (uint32_t k = l->from.p[best]; k < l->from.p[best + 1]; k++) {
+        const PhTri q = tri_at(mesh, t, l->tri.p[k]);
+        if (!(dlen(dsub(dmul(dadd(dadd(q.p[0], q.p[1]), q.p[2]), 1. / 3.), mid)) > 0.95 * r)) return false;
+        for (int c = 0; c < 3; c++) if (!(fabs(dlen(dsub(q.p[c], mid)) - r) < 0.02 * r)) return false;
+    }
+    for (size_t v = 0; v < mesh->at.n; v++) if (!(dlen(dsub(wide(mesh->at.p[v]), mid)) < 1.04 * r)) return false;
+    *out = convex_ball(mem, mid, r);
+    return true;
+}
 static Convexes shapes_of(Mem *mem, const Mesh *mesh, size_t most_, unsigned threads) {
     Mem own_, *m = &own_; mem_open(m);
     Tris t = thing_tris(m, mesh); PhLumps l = lumps_of(m, mesh, t); PhTris all = {0};
+    Convex ball; Convexes one = {0};
+    if (is_ball(mesh, t, &l, &ball, mem)) { mem_close(m); PUSH(mem, one, ball); return one; }
     SIZED(m, all, l.tri.n);
     for (size_t i = 0; i < all.n; i++) all.p[i] = tri_at(mesh, t, l.tri.p[i]);
     Convexes o = convex_pieces(mem, all, l.from, most_, threads);

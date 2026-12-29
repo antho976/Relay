@@ -2,9 +2,11 @@
 //   test worlds <threads>   heaps, chains, joints of each kind, wind and water, stepped: every place at every step, in one number
 //   test asked <threads>    what a recipe asks: levels let go of, clips of what falls and breaks, what hangs on a body, a body let go
 //   test bad <n>            n of all that spoilt: numbers that are none, sizes of nothing, names nobody has, meshes of one point
+//   test rolls 1          a ball rolls on as a ball does, with a seam on it too; a cube and a pebble with a knob are none
 //   test motors 1           a motor lifts what it has the strength for, as fast as it is told, along a slide and about a hinge; too weak a one does not
 // run: worlds 1
 // run: motors 1
+// run: rolls 1
 // run: asked 1
 // run: bad 48
 // threads: worlds 8
@@ -276,9 +278,49 @@ static bool motor_is(bool hinge, double much, bool goes) {
     mem_close(m);
     return good_;
 }
+/// A ball of triangles, `knob` metres of one point drawn out; or a cube.
+static Mesh lump(Mem *m, double r, double knob, bool cube) {
+    enum { ROUND = 32, UP = 16 };
+    V3s at = {0}; Tris t = {0};
+    if (cube) {
+        for (int i = 0; i < 8; i++) PUSH(m, at, v3((float)(i & 1 ? r : -r), (float)(i & 2 ? r : -r), (float)(i & 4 ? r : -r)));
+        static const Tri OF[12] = {{{0, 2, 1}}, {{1, 2, 3}}, {{4, 5, 6}}, {{5, 7, 6}}, {{0, 1, 4}}, {{1, 5, 4}}, {{2, 6, 3}}, {{3, 6, 7}}, {{0, 4, 2}}, {{2, 4, 6}}, {{1, 3, 5}}, {{3, 7, 5}}};
+        for (int i = 0; i < 12; i++) PUSH(m, t, OF[i]);
+        return mesh_of_tris(m, at, t);
+    }
+    PUSH(m, at, v3(0.f, 0.f, (float)-r));
+    for (int i = 1; i < UP; i++) for (int k = 0; k < ROUND; k++) { const double a = PI_ * i / (int)UP - PI_ / 2., b = 2. * PI_ * k / (int)ROUND; PUSH(m, at, v3((float)(r * cos(a) * cos(b)), (float)(r * cos(a) * sin(b)), (float)(r * sin(a)))); }
+    PUSH(m, at, v3(0.f, 0.f, (float)(r + knob)));
+    const uint32_t top = (uint32_t)at.n - 1;
+    for (uint32_t k = 0; k < ROUND; k++) {
+        const uint32_t e = (k + 1) % ROUND, last = 1 + (UP - 2) * ROUND;
+        PUSH(m, t, ((Tri){{0, 1 + e, 1 + k}})); PUSH(m, t, ((Tri){{top, last + k, last + e}}));
+        for (uint32_t i = 0; i + 2 < UP; i++) { const uint32_t a = 1 + i * ROUND; PUSH(m, t, ((Tri){{a + k, a + e, a + ROUND + e}})); PUSH(m, t, ((Tri){{a + k, a + ROUND + e, a + ROUND + k}})); }
+    }
+    return mesh_of_tris(m, at, t);
+}
+static bool rolls(void) {
+    Mem own, *m = &own; mem_open(m);
+    bool all = true; Words mats = {0}; PUSH(m, mats, "Glass");
+    for (int i = 0; i < 4; i++) {
+        const Mesh mesh = lump(m, .02, i == 1 ? .0005 : i == 2 ? .004 : 0., i == 3); const PhMade made = {.of = "glass"};
+        PhThing *t = thing_new(m, "Ball", &mesh, mats, &made, 32, 1);
+        const bool ball = t->shapes.n == 1 && t->shapes.p[0].p.n == 1, want = i < 2;
+        World w = phworld_new(m, 1); w.has_floor = true;
+        const size_t b = phworld_add(&w, thing_body(m, t, "Ball", (DPose){d3(0., 0., .02), DQ_STILL}));
+        w.bodies.p[b].v = d3(1., 0., 0.);
+        for (int k = 0; k < 360 && i < 2; k++) phworld_step(&w);
+        const double far = AT(w.bodies, b).at.x.c[0]; const bool good_ = ball == want && (!want || far > 1.4);
+        printf("%s: %s, %.2f m\n", (const char *[]){"a ball", "one with a seam", "one with a knob", "a cube"}[i], ball ? "a ball" : "no ball", far);
+        all &= good_;
+    }
+    mem_close(m);
+    return all;
+}
 int main(int n, char **a) {
     if (n < 3) return 1;
     unsigned threads = (unsigned)atoi(a[2]); uint32_t s = 7;
+    if (!strcmp(a[1], "rolls")) return !rolls();
     if (!strcmp(a[1], "motors")) {
         const bool all[] = {motor_is(false, 1.5, true), motor_is(false, .5, false), motor_is(true, 1.5, true), motor_is(true, .5, false)};
         return !(all[0] && all[1] && all[2] && all[3]);
