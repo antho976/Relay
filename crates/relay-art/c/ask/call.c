@@ -14,7 +14,7 @@
 #include <stdlib.h>
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-#define DRAWN_BY "render in C 3"
+#define DRAWN_BY "render in C 4"
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 enum { SHOWN = 768 };
 
@@ -966,6 +966,10 @@ static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Vale *v, Stands *things, 
     }
     // Fire is brighter than a screen, as a sky is: with the tone that keeps a product's colours it is pink.
     for (size_t i = 0; i < fx->n && ask->own_tone; i++) if (fx->p[i].kind == FX_ORB || (fx->p[i].fiery && (fx->p[i].kind == FX_FLAME || fx->p[i].kind == FX_EXPLOSION))) ask->tone = TONE_ACES;
+    for (size_t i = 0; i < ask->mood.smoke.n && ask->own_tone; i++) {
+        const SmokeAsk *s = &ask->mood.smoke.p[i];
+        if (!s->burns && s->glow > 0.f && (!strcmp(s->kind, "fire") || !strcmp(s->kind, "torch") || !strcmp(s->kind, "explosion"))) ask->tone = TONE_ACES;
+    }
     if (things->n || fx->n > ask->effects.n) return true;
     if (!r->recipe) { PUSH(m, *things, (Stand){ask_plain(r->rel), xf_none(), {0}}); return true; }
     LevelAll l;

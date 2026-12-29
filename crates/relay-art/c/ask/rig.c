@@ -74,7 +74,9 @@ void ask_lights(Mem *m, const RigAsk *rig, V3 mid, float r, V3 back, Lamps *lamp
         lamp(&s, v3(0.f, -7.8f, 1.f), 8.4f, 8.4f, false, 80.f, v3(1.f, 0.95f, 0.88f));
         lamp(&s, v3(-3.2f, 1.2f, -0.4f), 2.1f, 2.1f, false, 225.f, v3(0.62f, 0.86f, 1.f));
         lamp(&s, v3(3.2f, 1.2f, 1.3f), 2.1f, 2.1f, false, 225.f, v3(1.f, 0.72f, 0.6f));
-        even(&s, v3(0.15f, 0.15f, 0.22f));
+        // A coin or a blade seen from above mirrors what is behind and over it: with nothing there gold is brown.
+        window(&s, v3(0.10f, 0.72f, 0.70f), 14.f, 50.f, v3(1.0f, 0.96f, 0.9f));
+        sky(&s, v3(0.15f, 0.15f, 0.22f), v3(0.15f, 0.15f, 0.22f), v3(0.15f, 0.15f, 0.22f), 1.f);
     }
     else if (!strcmp(p, "day")) {
         sun(&s, v3(-0.55f, -0.6f, 0.85f), 1.5f, 3.4f, v3(1.f, 0.95f, 0.86f));
