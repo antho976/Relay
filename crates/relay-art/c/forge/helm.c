@@ -19,7 +19,7 @@ Why helm_skull(Mem *m, V3s pts, V3 neck, Skull *out) {
     // The chin: the lowest of what is well forward.
     EACH(V3, p, pts) if (Y(p) < fore + (back - fore) * 0.22f && fabsf(X(p) - X(neck)) < side * 0.35f) chin = leastf(chin, Z(p));
     float tall = withinf(top - chin, (back - fore) * 0.8f, (back - fore) * 1.6f);
-    *out = (Skull){.at = v3(X(neck), mid, top - tall * 0.5f), .up = tall * 0.5f, .down = tall * 0.5f, .fore = mid - fore, .back = back - mid, .side = side};
+    *out = (Skull){.at = v3(X(neck), mid, top - tall * 0.5f), .up = tall * 0.5f, .down = tall * 0.5f, .fore = mid - fore, .back = back - mid, .side = side, .skin = pts};
     return NULL;
 }
 
@@ -59,8 +59,9 @@ static const HelmKind KINDS[] = {
         {.name = "visor", .mid = N_(36.f, 9.f, -13.f), .side = {{{98.f, 16.f}, {102.f, 4.f}, {98.f, -10.f}}, 3}, .over = 0.0055f, .snout = N_(0.003f, 0.010f, 0.014f), .ridge = 1.3f, .sight = 0.56f, .pivot = true, .flare = {0.f, 0.004f}},
     }, 2},
     {"barbute", {{0.018f, 0.017f, 0.019f, 0.013f}, 2.1f, 0.004f, N_(1.f, 1.f, 0.98f, 0.94f, 0.92f, 0.95f), N_(1.f, 1.02f, 1.04f, 1.02f, 0.98f, 0.96f), N_(1.f, 0.99f, 0.94f, 0.86f, 0.82f, 0.86f)}, {
-        {.name = "", .mid = N_(9.f, 45.f, 90.f, 145.f, 195.f, 230.f), .via = {{{18.f, 8.f}, {52.f, 26.f}, {84.f, 20.f}, {92.f, -4.f}, {97.f, -30.f}, {104.f, -54.f}}, 6},
-         .side = {{{34.f, 5.f}, {32.f, -6.f}, {13.f, -15.f}, {10.f, -29.f}, {11.f, -43.f}, {17.f, -55.f}}, 6}, .comb = 0.009f, .flare = {0.f, 0.008f}},
+        // Its upper edge goes over the brow, round the eye and in to the cheek; its sides are the edges beside the mouth.
+        {.name = "", .mid = N_(9.f, 45.f, 90.f, 145.f, 195.f, 230.f), .via = {{{33.f, 6.f}, {58.f, 22.f}, {84.f, 18.f}, {92.f, -4.f}, {97.f, -30.f}, {104.f, -54.f}}, 6},
+         .side = {{{14.f, -14.f}, {10.5f, -22.f}, {10.f, -30.f}, {10.f, -38.f}, {11.5f, -47.f}, {17.f, -55.f}}, 6}, .comb = 0.009f, .flare = {0.f, 0.008f}},
     }, 1},
     {"great", {{0.024f, 0.024f, 0.022f, 0.017f}, 5.f, 0.f, N_(1.f, 1.02f, 1.03f, 1.02f, 1.f, 0.99f), N_(1.f, 1.03f, 1.05f, 1.05f, 1.03f, 1.f), N_(1.f, 1.01f, 1.01f, 1.f, 0.98f, 0.96f)}, {
         {.name = "", .mid = N_(50.f, 90.f, 130.f), .via = {{{34.f, 50.f}, {90.f, 72.f}, {146.f, 50.f}}, 3}, .side = {{{68.f, 50.f}, {90.f, 50.f}, {112.f, 50.f}}, 3}, .over = 0.003f},
@@ -115,6 +116,22 @@ static float far_of(const Form *o, const Skull *h, V3 d) {
     return lo;
 }
 
+/// The form as this head may wear it: a crown that leans back or narrows to a point lets a high brow through, and then leans and narrows
+/// less, until all the skin above the eyes is `off` inside it.
+static Form cleared(const Form *of, const Skull *h, float off) {
+    Form o = *of; size_t step = h->skin.n / 4000 + 1;
+    for (int again = 0; again < 14; again++) {
+        float low = FLT_MAX;
+        for (size_t i = 0; i < h->skin.n; i += step) {
+            V3 p = sub(h->skin.p[i], h->at); float r = len(p);
+            if (Z(p) > r * 0.3f) low = leastf(low, far_of(&o, h, mul(p, 1.f / r)) - r);
+        }
+        if (low >= off) break;
+        o.lean *= 0.8f; o.crown += 0.05f;
+    }
+    return o;
+}
+
 /// All a place of a plate is worked out from.
 typedef struct {
     const HelmAsk *a; const Skull *h; const Form *form; const Patch *p;
@@ -167,7 +184,7 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
     if (!kind) return solid_why(m, "no kind of helmet named \"%s\": armet, sallet, bascinet, barbute, great", a->kind);
     for (size_t i = 0; i < kind->n; i++) { if (!p && !strcmp(kind->plates[i].name, a->plate)) p = &kind->plates[i]; if (!under && !*kind->plates[i].name) under = &kind->plates[i]; }
     if (!p) return solid_why(m, "a %s has no %s", a->kind, a->plate);
-    const Form *form = &kind->form; float k = h->side / 0.078f;
+    float k = h->side / 0.078f; const Form fits = cleared(&kind->form, h, 0.003f), *form = &fits;
     Plate o = {.a = a, .h = h, .form = form, .p = p, .k = k, .over = p->over * k, .great = !strcmp(a->kind, "great")};
     for (size_t i = 0; i < p->mid.n; i++) { o.mid.p[i] = way(0.f, p->mid.p[i]); o.over_top |= p->mid.p[i] > 80.f; }
     for (size_t i = 0; i < p->side.n; i++) { o.side.p[i] = way(p->side.p[i][0], p->side.p[i][1]); o.side_a.p[i] = p->side.p[i][0]; o.side_z.p[i] = p->side.p[i][1]; }
@@ -210,6 +227,10 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
     if (sight > 0.f) {
         float a0 = 0.012f * k / half, a1 = leastf(0.070f * k / half, 0.72f), high = 0.0044f * k / tall;
         SIDES(side) PUSH(m, holes, smith_slot(m, v2(a0 * side + 0.004f * k / half * side, sight), v2(a1 * side, sight), high * tall / half, high, 8));
+        // Cells of its own, as the breaths have: long thin faces from its ends shine every which way.
+        PUSH(m, marks_s, a0 * half + 0.004f * k - high * tall - 0.0014f);
+        PUSH(m, marks_s, a1 * half + high * tall + 0.0014f);
+        if (o.great) SIDES(side) PUSH(m, marks_v, (sight + high * side) * tall + 0.0014f * side);
     }
     if (p->breaths) {
         float r = 0.0030f * k, from = o.great ? 0.62f : sight + (1.f - sight) * 0.3f; int rows = o.great ? 5 : 4, per = o.great ? 5 : 6;

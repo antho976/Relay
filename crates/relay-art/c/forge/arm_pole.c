@@ -213,8 +213,8 @@ static void headed(const RArm *a, ArmMake *o, Head *h, int kind, int fine, float
     } else {
         float t = bill ? w * 0.9f : w * 0.72f, zc = bill ? c + e * 0.10f : c + e * 0.18f, drop = bill ? -t * 0.10f : t * 0.42f, hh = bill ? 0.017f : e * 0.62f; size_t n = arm_many(a, 14, 5);
         // As thick as the socket where it leaves it.
-        SWEEP(arm_of(o, "Blade"), LINE(n + 1, i, ({ float x = (float)i / (float)n; v3(-x0 - t * x, 0.f, zc - drop * powf(x, 2.2f)); })), AXIS_Y, k, ALL_HARD, true, ({
-            float g = mostf(1.f - powf(k, 1.25f), 0.004f), root = sq(1.f - leastf(k * t / (q * 1.7f), 1.f)), x = 0.0068f * g + q * 0.58f * root, y = hh * g * (1.f + 0.12f * root); V2S(v2(x, 0.f), v2(0.f, y), v2(-x, 0.f), v2(0.f, -y)); }));
+        SWEEP(arm_of(o, "Blade"), LINE(n + 1, i, ({ float x = (float)i / (float)n; v3(-x0 - t * x, 0.f, zc - drop * powf(x, 2.2f)); })), AXIS_Y, k, BY_ANGLE, true, ({
+            float g = mostf(1.f - powf(k, 1.25f), 0.004f), root = sq(1.f - leastf(k * t / (q * 1.7f), 1.f)), x = 0.0068f * g + q * 0.58f * root, y = hh * g * (1.f + 0.12f * root); arm_ridged(m, V2S(v2(x, 0.f), v2(0.f, y), v2(-x, 0.f), v2(0.f, -y)), 0.0009f); }));
     }
     // ---- the point over it
     if (spike > 0.02f) {

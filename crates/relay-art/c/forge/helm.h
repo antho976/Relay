@@ -6,7 +6,8 @@
 
 extern const char *const HELM_KINDS[5];                                     // armet, sallet, bascinet, barbute, great
 /// How large a head is and where: its middle at the height of its eyes, and how far from there it goes.
-typedef struct { V3 at; float up, down, fore, back, side; } Skull;
+/// `skin`: the points it was measured by, none of which may come through.
+typedef struct { V3 at; float up, down, fore, back, side; V3s skin; } Skull;
 /// Measured by the points of it, from the crown down to the chin; `neck` is where its bone begins.
 const char *helm_skull(Mem *m, V3s pts, V3 neck, Skull *out);
 

@@ -77,6 +77,17 @@ void arm_cap(ArmBody *o, V3s ring, V3 out, ArmKind kind) {
     #undef ON
 }
 
+V2s arm_ridged(Mem *m, V2s p, float w) {
+    V2s out = {0};
+    for (size_t i = 0; i < p.n; i++) {
+        V2 a = p.p[(i + p.n - 1) % p.n], b = p.p[i], c = p.p[(i + 1) % p.n];
+        #define BACK(to) mix2(b, to, leastf(w / mostf(hypotf(X(to) - X(b), Y(to) - Y(b)), 1e-9f), 0.3f))
+        PUSH(m, out, BACK(a)); PUSH(m, out, BACK(c));
+        #undef BACK
+    }
+    return out;
+}
+
 /// Twice what is between an outline that runs up and its axis: below 0 when it runs down.
 static float under(V2s p) { float a = -0.f; for (size_t i = 1; i < p.n; i++) a += (X(p.p[i - 1]) + X(p.p[i])) * (Y(p.p[i]) - Y(p.p[i - 1])); return a; }
 
@@ -84,7 +95,7 @@ static float under(V2s p) { float a = -0.f; for (size_t i = 1; i < p.n; i++) a +
 /// off it: held at arm's length a knob of seven places is a stack of cones. Where it turns by more than 50 degrees it has a corner, and goes
 /// straight to that. As it was for what is drawn coarse, `n` round.
 static V2s curved(Mem *m, V2s p, size_t n, ArmKind kind) {
-    if (n < 20 || kind == ALL_HARD || p.n < 4) return p;
+    if (n < 20 || kind < 0.f || p.n < 4) return p;
     for (int round = 0; round < 2; round++) {
         V2s out = {0}; Floats turns = FLOATS(p.n, i, ({
             // How far it turns at each place, radians, none at its ends.

@@ -94,7 +94,7 @@ static V2 rag_half(const void *of, float z) { const Rag *w = of; float k = withi
 /// Rags soaked in pitch behind a long point.
 static void burning(const Shaft *w, ArmBody *b, float from, float length) {
     const RArm *a = w->a; Mem *m = w->o->m; float r = w->r; ArmBody *c = arm_body(m), *t = arm_body(m), *u = arm_body(m); Rag rag = {from - 0.022f, from + 0.028f, r}; float lo = rag.lo, hi = rag.hi;
-    SWEEP(b, arm_line(m, v3(0.f, 0.f, from), v3(0.f, 0.f, length), 6), AXIS_X, k, ALL_HARD, true, ({ float q = r * 0.86f * mostf(1.f - powf(k, 1.4f), 0.01f); V2S(v2(q, 0.f), v2(0.f, q), v2(-q, 0.f), v2(0.f, -q)); }));
+    SWEEP(b, arm_line(m, v3(0.f, 0.f, from), v3(0.f, 0.f, length), 6), AXIS_X, k, BY_ANGLE, true, ({ float q = r * 0.86f * mostf(1.f - powf(k, 1.4f), 0.01f); V2S(v2(q, 0.f), v2(0.f, q), v2(-q, 0.f), v2(0.f, -q)); }));
     Stem s = {{0}, {rag_half, &rag}, 1.f}; size_t per = arm_many(a, 18, 8);
     STEM(&s, c, arm_steps(m, lo, hi, 18), most_of(w->n, 16), z, g, 0.0010f);
     stem_wound(&s, c, v2(lo + 0.002f, hi - 0.004f), 0.0095f, per, V2S(v2(0.f, 0.0002f), v2(0.06f, 0.0018f), v2(0.5f, 0.0015f), v2(1.0f, 0.0012f), v2(1.08f, 0.0002f)), 0.4f, 1.f);

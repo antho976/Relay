@@ -35,11 +35,13 @@ enum { LIES = 8 };
 static void boards(Mem *m, double wide, bool painted, RLayers *v) {
     RField x = PLUS(LAID_AT("lay.u"), BY(LESS(FBM(0.09, 61), NUM(0.5)), 0.0024));
     if (painted) {
-        RField torn = MADE(PATTERN_KIND_FBM, 0.060, p_.octaves = 0; p_.rough = 0.72; p_.warp = 0.4; p_.seed = 62;);
+        RField torn = MADE(PATTERN_KIND_FBM, 0.060, p_.octaves = 5; p_.rough = 0.72; p_.warp = 0.4; p_.seed = 62;);
         // Broad where it has flaked, down to nothing along the seam.
-        ADD_COAT(.color = RAMP(FBM(0.012, 63), H("#4a3521"), H("#8a6844")), .rough = SAID(0.8), .metal = SAID(0.), .height = SAID(-0.00022), .mask = MAYBE(STEPS(LESS(torn, BY(WAVES(x, wide), 0.95)), 0.545, 0.590)));
+        ADD_COAT(.color = RAMP(FBM(0.012, 63), H("#4a3521"), H("#8a6844")), .rough = SAID(0.8), .metal = SAID(0.), .height = SAID(-0.00022), .mask = MAYBE(STEPS(LESS(torn, BY(WAVES(x, wide), 0.95)), 0.525, 0.610)));
     }
-    ADD_COAT(.color = PALE(0.10, 0.08, 0.065), .multiply = true, .height = SAID(-0.0013), .mask = MAYBE(BY(STEPS(WAVES(x, wide), 0.0150, 0.0060), painted ? 0.72 : 0.92)));
+    // Paint goes over a joint and cracks along it, a hair wide, open in lengths: a grey stripe lay over chips and all.
+    if (painted) ADD_COAT(.color = PALE(0.12, 0.10, 0.08), .multiply = true, .height = SAID(-0.0009), .mask = MAYBE(TIMES(BY(STEPS(WAVES(x, wide), 0.0024, 0.0001), 0.85), STEPS(MADE(PATTERN_KIND_FBM, 0.050, p_.octaves = 4; p_.seed = 64;), 0.36, 0.56))));
+    else ADD_COAT(.color = PALE(0.10, 0.08, 0.065), .multiply = true, .height = SAID(-0.0013), .mask = MAYBE(BY(STEPS(WAVES(x, wide), 0.0150, 0.0060), 0.92)));
 }
 
 static double odd(uint32_t i, uint32_t k, uint32_t seed) { return (double)((i * 73u + k * 151u + seed * 31u) % 101u) / 101.; }
@@ -52,7 +54,7 @@ static RField cut(Mem *m, uint32_t i, double w, double h, uint32_t seed) {
     double long_ = 0.030 + 0.045 * odd(i, 4, seed);
     // Broad in its middle, nothing at its ends.
     RField end = STEPS(BY(MOST(on, BY(on, -1.)), 1. / long_), 1., 0.2);
-    return TIMES(STEPS(LESS(MOST(off, BY(off, -1.)), BY(end, 0.0016)), 0.0002, -0.0004), STEPS(end, 0.02, 0.1));
+    return TIMES(STEPS(LESS(MOST(off, BY(off, -1.)), BY(end, 0.0016)), 0.0006, -0.0008), STEPS(end, 0.02, 0.1));
 }
 /// What swords have done to a shield: cuts across it, each with pale wood in it.
 static void cuts(Mem *m, double w, double h, uint32_t seed, RLayers *v) {
@@ -174,7 +176,7 @@ bool forge_arm_paint(Mem *m, const RArm *a, const char *mat, const ForgePaints *
                 float tall = arm_n(a, "tall"), mid = KIND("kite") ? tall * 0.14f : KIND("heater") ? tall * 0.07f : 0.f;
                 if (device(m, p->field, w, h, (double)mid, &on) && p->second.is) {
                     // The same paint in the other colour, only where the device is.
-                    D3 o = p->second.v; RField kept = STEPS(MADE(PATTERN_KIND_FBM, 0.05, p_.octaves = 0; p_.rough = 0.70; p_.warp = 0.4; p_.seed = 21;), 0.82 - 0.14 * p->wear, 0.76 - 0.14 * p->wear);
+                    D3 o = p->second.v; RField kept = STEPS(MADE(PATTERN_KIND_FBM, 0.05, p_.octaves = 5; p_.rough = 0.70; p_.warp = 0.4; p_.seed = 21;), 0.84 - 0.14 * p->wear, 0.74 - 0.14 * p->wear);
                     ADD_COAT(.color = RAMP(MADE(PATTERN_KIND_FBM, 0.16, p_.octaves = 0; p_.rough = 0.62; p_.seed = 22;), made_lit(o, 0.72), made_lit(o, 0.92), o, made_lit(o, 1.12)), .rough = MAYBE(PLUS(BY(FBM(0.04, 23), 0.2), NUM(0.42))), .metal = SAID(0.), .height = SAID(0.00016), .mask = MAYBE(TIMES(on, kept)));
                 }
             }

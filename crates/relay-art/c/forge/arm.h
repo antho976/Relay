@@ -45,6 +45,9 @@ void arm_take(ArmBody *o, const Loft *s);                                   // w
 Mesh arm_skin(const ArmBody *o, unsigned threads);
 
 #define ease eased
+/// An outline whose corners are taken off, `w` of each side: a ridge as low as a beak's is no edge to what finds edges, and a narrow face along it
+/// takes the light as one. Hard sides in its place are hard triangles, where a thing bends and tapers.
+V2s arm_ridged(Mem *m, V2s p, float w);
 static inline float mix(float a, float b, float t) { return a + (b - a) * t; }
 static inline V2 mix2(V2 a, V2 b, float t) { return v2(mix(X(a), X(b), t), mix(Y(a), Y(b), t)); }
 Floats arm_steps(Mem *m, float a, float b, size_t n);                       // from `a` to `b` in `n` steps

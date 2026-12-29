@@ -222,7 +222,7 @@ static void pick(const RArm *a, ArmMake *o, float head, float f, float at, float
     // Its beak: four-sided, bent a little down.
     if (beak > 0.01f) {
         size_t n = arm_many(a, 14, 5);
-        SWEEP(b, LINE(n + 1, i, ({ float x = (float)i / (float)n; v3(-x0 * 0.7f - beak * x, 0.f, at + f * 0.10f - beak * 0.26f * powf(x, 2.1f)); })), AXIS_Y, k, ALL_HARD, true, ({ float w = mostf(1.f - powf(k, 1.25f), 0.012f), p = eye * 0.80f * w, q = f * 0.80f * w; V2S(v2(p, 0.f), v2(p * 0.2f, q), v2(-p * 0.2f, q), v2(-p, 0.f), v2(-p * 0.2f, -q), v2(p * 0.2f, -q)); }));
+        SWEEP(b, LINE(n + 1, i, ({ float x = (float)i / (float)n; v3(-x0 * 0.7f - beak * x, 0.f, at + f * 0.10f - beak * 0.26f * powf(x, 2.1f)); })), AXIS_Y, k, BY_ANGLE, true, ({ float w = mostf(1.f - powf(k, 1.25f), 0.012f), p = eye * 0.80f * w, q = f * 0.80f * w; arm_ridged(m, V2S(v2(p, 0.f), v2(p * 0.2f, q), v2(-p * 0.2f, q), v2(-p, 0.f), v2(-p * 0.2f, -q), v2(p * 0.2f, -q)), 0.0009f); }));
         if (fine > 0) SWEEP(arm_of(o, "Brass"), V3S(v3(-x0 - 0.010f, 0.f, at + f * 0.10f), v3(-x0 - 0.003f, 0.f, at + f * 0.10f)), AXIS_Y, k, BY_ANGLE, true, arm_boxed(m, eye * 0.92f, f * 0.94f, f * 0.24f));
     }
     if (fine > 0) BODY(arm_of(o, "Brass"), EVEN(head * 0.626f, g * 0.86f, g * 0.28f), EVEN(head * 0.630f, g * 1.03f, g * 0.31f), EVEN(head * 0.640f, g * 1.09f, g * 0.33f), EVEN(head * 0.686f, g * 1.09f, g * 0.33f), EVEN(head * 0.696f, g * 1.03f, g * 0.31f), EVEN(head * 0.699f, g * 0.86f, g * 0.28f));
