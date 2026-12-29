@@ -3,10 +3,12 @@
 //   test over         the other side of cloth whose faces turn over as it is settled
 //   test carried      a box hung over trousers changes nothing of how they lie, and a belt pushes them hardly further out
 //   test held         a waistband stays by the body with a thigh raised under it
+//   test arm          flesh of a raised arm comes through its sleeve: the cloth is settled as it lies then
 // run: bodies 8
 // run: over
 // run: carried
 // run: held
+// run: arm
 // threads: shared
 #include "flex/in.h"
 #define rank64 move_rank64                                   // cloth/in.h has one too
@@ -178,8 +180,51 @@ static int held(void) {
     mem_close(&m);
     return shapes.n && worst < .006f ? 0 : 1;
 }
+/// An arm in a sleeve that goes half as far as it does, raised.
+static int arm(void) {
+    Mem m;
+    mem_open(&m);
+    Trial own = {.s = 11, .m = &m};
+    Figure f = trial_body(&own, 0);
+    const Pose g = rig_stands(&m, &f);
+    const size_t up = rig_joint(&f, "upperarm_l"), low = rig_joint(&f, "lowerarm_l");
+    if (up == NO_BONE || low == NO_BONE) give_up("no arm");
+    const float k_ = dress_size(&m, &f);
+    const V3 along = unit(sub(g.p[low].t, g.p[up].t)), side = unit(cross(along, v3(0.f, 1.f, 0.f))), over_ = cross(side, along);
+    V3s at = {0};
+    Tris tris = {0};
+    Ids worn = {0}, part = {0};
+    f.skin = (Hangs){0};
+    f.morphs = (Morphs){0};
+    for (uint32_t layer = 0; layer < 2; layer++) {
+        const uint32_t from = (uint32_t)at.n;
+        for (uint32_t z = 0; z <= UP; z++) for (uint32_t k = 0; k < ROUND; k++) {
+            const float a = (float)k * 6.2831853f / ROUND, h = (float)z / UP, r = (layer ? .054f : .05f) * k_;
+            PUSH(&m, at, add(add(g.p[up].t, mul(along, .18f * h * k_)), add(mul(side, cosf(a) * r), mul(over_, sinf(a) * r))));
+            const float with = ease01(h * 2.f) * (layer ? .8f : 1.f);
+            Share s[2] = {{(uint16_t)up, with}, {(uint16_t)f.joints.p[up].parent, 1.f - with}};
+            PUSH(&m, f.skin, rig_hang((Shares){s, 2, 2}));
+            if (z) for (int q = 0; q < 2; q++) { const uint32_t i = from + z * ROUND + k, n = from + z * ROUND + (k + 1) % ROUND; PUSH(&m, tris, q ? (Tri){{i - ROUND, i, n}} : (Tri){{i - ROUND, n, n - ROUND}}); PUSH(&m, worn, layer * 2); PUSH(&m, part, layer); }
+        }
+    }
+    f.mesh = mesh_of_tris(&m, at, tris);
+    const Data w = {.kind = OF_U32, .u32 = worn}, p = {.kind = OF_U32, .u32 = part};
+    if (!mesh_set(&m, &f.mesh, "worn", BY_FACE, &w) || !mesh_set(&m, &f.mesh, "part", BY_FACE, &p)) give_up("no such layer");
+    Clip c = {.name = "Raise", .fps = 30.f, .frames = member_still(&m, &f, 7)};
+    for (size_t k = 0; k < c.frames.n; k++) c.frames.p[k].p[up].r = quat_mul(quat_axis(v3(0.f, 1.f, 0.f), (float)k * .15f), c.frames.p[k].p[up].r);
+    f.clips = (Clips){0};
+    PUSH(&m, f.clips, c);
+    Morphs shapes;
+    MendAmounts much;
+    flex_shapes(&m, &f, (FollowSims){0}, 1, &shapes, &much);
+    // Only what betters what one sees is kept.
+    printf("%zu shapes for a raised arm\n", shapes.n);
+    mem_close(&m);
+    return shapes.n ? 0 : 1;
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "carried")) return carried();
+    if (argc > 1 && !strcmp(argv[1], "arm")) return arm();
     if (argc > 1 && !strcmp(argv[1], "held")) return held();
     if (argc > 1 && !strcmp(argv[1], "over")) return over();
     if (argc > 1 && !strcmp(argv[1], "shared")) {
