@@ -123,6 +123,9 @@ static const char atmosphere_[] = {
 static const char effects_[] = {
 #embed "effects.txt"
 };
+static const char small_[] = {
+#embed "small.txt"
+};
 static const char perf_[] = {
 #embed "perf.txt"
 };
@@ -182,6 +185,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"atmosphere", {atmosphere_, sizeof atmosphere_}}, {"smoke", {atmosphere_, sizeof atmosphere_}}, {"fire", {atmosphere_, sizeof atmosphere_}},
     {"effects", {effects_, sizeof effects_}}, {"effect", {effects_, sizeof effects_}}, {"orb", {effects_, sizeof effects_}}, {"beam", {effects_, sizeof effects_}}, {"lightning", {effects_, sizeof effects_}},
     {"perf", {perf_, sizeof perf_}},
+    {"small", {small_, sizeof small_}},
 };
 bool told_topic(Text name, Text *out) {
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (strlen(ALL[i].name) == name.n && !strncmp(ALL[i].name, name.n ? name.p : "", name.n)) { *out = ALL[i].text; return true; }

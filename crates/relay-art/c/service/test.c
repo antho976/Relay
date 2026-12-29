@@ -33,6 +33,7 @@
 // run: spoilt 1
 // run: tiles 4
 // run: marks 3
+// run: small 2
 // run: adopts 1
 // run: clay 2
 // run: torn 2
@@ -508,6 +509,18 @@ static void marks(unsigned threads) {
             if (!in_file(&m, jot_fmt(&m, "%s/SM_Room_%s.glb", to, mat), mat)) SAY("%s wears another material\n", mat);
         }
         if (!in_file(&m, fmt3(&m, to, "manifest.json"), "\"marks\"")) SAY("the manifest does not say which are marks\n");
+    }
+    // Made small for an engine its sheets go along; for the web only models do.
+    for (int web = 0; web < 2; web++) {
+        Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = shelf, .keep = 64 << 20});
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"room.star\",%s,\"dir\":\"small%d\",\"root\":\"%s\"}", web ? "\"engine\":\"web\"" : "\"small\":\"prop\"", web, root)), &w), -1);
+        if (!jot_yes(jot_get(a, "ok"))) SAY("marks beside small models are not exported: %s\n", jot_text(&m, a, false).p);
+        service_close(v);
+        for (size_t i = 0; i < 2 * sizeof IS / sizeof *IS; i++) {
+            const char *is = jot_fmt(&m, i % 2 ? "T_%s_BC.png" : "SM_Room_Marks_%s.glb", IS[i / 2]);
+            if (access(jot_fmt(&m, "%s/unreal0/%s", root, is), F_OK)) SAY("no %s is written at all\n", is);
+            if (!access(jot_fmt(&m, "%s/small%d/%s", root, web, is), F_OK) == (web > 0)) SAY("%s is %s\n", is, web ? "written for the web" : "left out beside small models");
+        }
     }
     walk(dir, true);
     mem_close(&m);
@@ -1276,6 +1289,64 @@ static void lean(void) {
     mem_close(&m);
 }
 
+/// Small files for phones and the web: by itself, together, for an engine, from a file and of a picture; and what is no such ask is refused in words.
+static void smalls(unsigned threads) {
+    static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=512)\na.done()\n"
+        "b = Asset(\"SM_Pole\")\nb.lathe([(0, 0), (.02, 0), (.02, .5), (0, .5)], \"Steel\")\nb.done()\n";
+    static const struct { const char *req, *want, *file; size_t most_; } ASK[] = {
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"web\",\"engine\":\"web\"", NULL, "web/SM_Pot.glb", 256000},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"all\",\"engine\":\"web\",\"together\":\"Set\",\"side\":256,\"kb\":60", NULL, "all/Set.glb", 61440},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"ue\",\"small\":\"far\"", NULL, "ue/SM_Pot.glb", 1 << 20},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"gd\",\"engine\":\"godot\",\"small\":\"prop\",\"side\":128", NULL, "gd/SM_Pole.glb", 1 << 20},
+        {"\"op\":\"convert\",\"path\":\"gd/SM_Pot.glb\",\"out\":\"b.glb\",\"small\":\"far\"", NULL, "b.glb", 61440},
+        {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A_N.ktx2\"", NULL, "T_A_N.ktx2", 2000},
+        {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A.ktx2\",\"pictures\":\"astc6\",\"fine\":20", NULL, "T_A.ktx2", 1500},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"phone\"", "\"unreal\", \"godot\" or \"web\"", "no/SM_Pot.glb", 0},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"kb\":100", "say small=", "no/SM_Pot.glb", 0},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"small\":\"tiny\"", "\"far\", \"prop\", \"hero\" or \"figure\"", "no/SM_Pot.glb", 0},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"small\":\"prop\",\"together\":\"Set\"", "a file for each", "no/SM_Pot.glb", 0},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"web\",\"together\":\"../Set\"", "together", "no/SM_Pot.glb", 0},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"web\",\"side\":100", "128, 256", "no/SM_Pot.glb", 0},
+        {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"pictures\":\"bc7\"", "etc1s", "no.ktx2", 0},
+        {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"fine\":0", "1 to 100", "no.ktx2", 0},
+    };
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 28});
+    put(fmt3(&m, root, "pot.star"), OF, sizeof OF - 1);
+    uint8_t px[32 * 32 * 3];
+    for (size_t i = 0; i < sizeof px; i++) px[i] = i % 3 == 2 ? 240 : (uint8_t)(128 + (int)(i / 3 % 32) % 9 * 4 - 16);
+    Bytes png = {0};
+    Wrong no;
+    if (!png_write(&m, &(PngAsk){.wide = 32, .high = 32, .kind = PNG_RGB, .bits = 8}, px, sizeof px, &png, &no)) SAY("%s\n", no.why);
+    put(fmt3(&m, root, "T_A_N.png"), png.p, png.n);
+    for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"root\":\"%s\"}", ASK[i].req, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        Bytes b = {0};
+        const bool ok = jot_yes(jot_get(a, "ok")), is = file_load(&m, fmt3(&m, root, ASK[i].file), 1 << 24, &b, &no);
+        if (ASK[i].want) {
+            const Tree *why = jot_get(jot_get(a, "error"), "message");
+            if (ok || is || why->kind != JSON_TEXT || !strstr(jot_word_of(&m, why->text), ASK[i].want)) SAY("not refused as it should be: %s\n%s\n", ASK[i].req, said);
+        } else if (!ok || !is || !b.n || b.n > ASK[i].most_) SAY("%s: %zu bytes, %zu at most\n%s\n", ASK[i].req, b.n, ASK[i].most_, said);
+    }
+    // What a manifest says of them is told by the same words as the answer.
+    const char *const OFS[] = {"web/manifest.json", "all/manifest.json", "ue/manifest.json"}, *const HAS[] = {"\"small\"", "\"node\": \"SM_Pole\"", "SM_Pot_LOD1.glb"};
+    for (int i = 0; i < 3; i++) {
+        Bytes b = {0};
+        if (!file_load(&m, fmt3(&m, root, OFS[i]), 1 << 24, &b, &no)) { SAY("%s\n", no.why); continue; }
+        PUSH(&m, b, 0);
+        if (i < 2 && !strstr((const char *)b.p, HAS[i])) SAY("%s does not say %s:\n%s\n", OFS[i], HAS[i], (const char *)b.p);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    printf("small: %zu asked\n", sizeof ASK / sizeof *ASK);
+}
+
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
@@ -1291,6 +1362,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));

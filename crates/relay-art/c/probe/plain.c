@@ -568,9 +568,10 @@ static bool readable(Plain *f) {
         const bool other = jot_u64(jot_get(x, "source"), &image) || (webp && jot_u64(jot_get(webp, "source"), &image));
         const Tree *im = other ? nth(images, image) : NULL;
         const uint8_t *p = im && jot_u64(jot_get(im, "bufferView"), &view) ? held(f, view, 0, 12, 1, true, &stride) : NULL;
-        const char *kind = p && !memcmp(p + 1, "KTX", 3) ? "KTX2" : p && !memcmp(p, "DDS ", 4) ? "DDS" : p && !memcmp(p + 4, "ftypavif", 8) ? "AVIF" : NULL;
-        if (!f->bare && (kind || (!other && basis))) return NO(f, "its pictures are %s, which is not read: export it with PNG, JPEG or WebP", kind ? kind : "KTX2 (Basis Universal)");
-        if (basis && other) { without(x, "KHR_texture_basisu"); f->changed = true; }
+        const char *kind = p && !memcmp(p, "DDS ", 4) ? "DDS" : p && !memcmp(p + 4, "ftypavif", 8) ? "AVIF" : NULL;
+        if (!f->bare && kind) return NO(f, "its pictures are %s, which is not read: export it with PNG, JPEG or WebP", kind);
+        if (basis && !other && jot_u64(jot_get(basis, "source"), &image)) jot_set(f->m, x, "source", jot_whole(f->m, (int64_t)image));
+        if (basis) { without(x, "KHR_texture_basisu"); f->changed = true; }
     }
     return true;
 }

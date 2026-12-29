@@ -110,6 +110,18 @@ FigFiles service_glbs(Mem *m, const FigAll *b) {
     for (size_t i = 0; i < b->many; i++) PUSH(m, o, ((FigFile){jot_fmt(m, "%s_LOD%zu.glb", b->is->name, i + 1), fig_write(m, &b->lods[i], b->lent ? &b->lent[i] : &NONE_, true)}));
     return o;
 }
+/// For a small file: the first version that has no more triangles than `most_` and not far fewer than `tris`, for whoever thinned it knew a face from a sleeve; else the
+/// sparsest that has more. Its pictures are within it and its clips with it.
+Bytes service_for_small(Mem *m, const FigAll *b, size_t tris, size_t most_) {
+    Figure f = *b->is;
+    FigMaps maps = {0};
+    for (size_t i = 0; i < b->many && faces_of(&f.mesh) > most_; i++) {
+        const size_t many = faces_of(&b->lods[i].mesh);
+        if (b->lods[i].joints.n == b->is->joints.n && (many > most_ || many * 10 >= tris * 7)) { f = b->lods[i]; f.clips = b->is->clips; f.name = b->is->name; }
+    }
+    for (size_t i = 0; i < b->maps.n; i++) { FigMap x = b->maps.p[i]; x.within = true; PUSH(m, maps, x); }
+    return fig_write(m, &f, &maps, true);
+}
 Tree *service_strands(Mem *m, const Figure *f, unsigned threads, FigFiles *out) {
     static const FigMaps NONE_;
     Bytes b;

@@ -118,7 +118,7 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
 }
 static int run(Mem *m, Args a) {
     static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", "adopt", NULL};
-    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot");
+    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot"), web = flag(&a, "--web");
     const char *root = opt(&a, "--root"), *overlay = opt(&a, "--overlay"), *views = opt(&a, "--views"), *size = opt(&a, "--size"), *idle = opt(&a, "--idle-secs"), *acc = opt(&a, "--accept"), *eye[4];
     static const char *const EYE[] = {"turn", "tilt", "zoom", "at"};
     JsonWrong w;
@@ -206,10 +206,22 @@ static int run(Mem *m, Args a) {
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
         say(m, req, "dir", rest[1]);
-        jot_set(m, req, "assets", said(m, rest + 2, n - 2));
+        // small=prop and the like may stand among the assets.
+        static const char *const LIGHT[] = {"small=", "kb=", "tris=", "side=", "together="};
+        size_t kept = 2;
+        for (size_t i = 2; i < n; i++) {
+            size_t k = 0;
+            while (k < sizeof LIGHT / sizeof *LIGHT && strncmp(rest[i], LIGHT[k], strlen(LIGHT[k]))) k++;
+            if (k == sizeof LIGHT / sizeof *LIGHT) { rest[kept++] = rest[i]; continue; }
+            const char *is = strchr(rest[i], '=') + 1;
+            char *end;
+            const double x = strtod(is, &end);
+            jot_set(m, req, jot_word_of(m, (Text){rest[i], strlen(LIGHT[k]) - 1}), *is && !*end && k ? jot_real(m, x) : jot_words(m, jot_t(is)));
+        }
+        jot_set(m, req, "assets", said(m, rest + 2, kept - 2));
         jot_set(m, req, "accept", accept);
         jot_set(m, req, "force", jot_bool(m, force));
-        say(m, req, "engine", godot ? "godot" : "unreal");
+        say(m, req, "engine", web ? "web" : godot ? "godot" : "unreal");
     } else return usage();
     say(m, req, "root", root);
     Tree *roots = service_write_roots(m), *v;

@@ -449,10 +449,12 @@ static void odd(void) {
       const char *is = why ? why : AT(f.images, 0).why;
       printf("a picture that is not beside it: %s\n", is ? is : "nothing");
       hold(!why && is && strstr(is, "skin.png"), "nothing is said of a picture that is not beside its file"); }
-    // Pictures nobody here reads.
+    // Pictures packed for a graphics card are taken as they lie (c/small reads them), and a PNG beside one before it; DDS is read by nobody here.
     { static const uint8_t KTX[16] = "\253KTX 20\273\r\n\032\n\0\0\0"; o = bare_(m); const size_t v = odd_view(&o, KTX, sizeof KTX, "");
       why = painted(m, &o, "", F(COLOR, "", "", "\"extensions\":{\"KHR_texture_basisu\":{\"source\":0}}", F("{\"mimeType\":\"image/ktx2\",\"bufferView\":%zu}", v)), &f);
-      printf("KTX2: %s\n", why ? why : "read"); hold(why && strstr(why, "KTX2"), "KTX2 pictures are not refused");
+      printf("KTX2: %s\n", why ? why : "read"); hold(!why && AT(f.images, AT(f.mats, 0).tex[PROBE_COLOR].image).n == sizeof KTX, "a KTX2 picture is not taken");
+      static const uint8_t DDS[16] = "DDS "; o = bare_(m); const size_t d = odd_view(&o, DDS, sizeof DDS, "");
+      why = painted(m, &o, "", F(COLOR, "", "", "\"source\":0", F("{\"bufferView\":%zu}", d)), &f); hold(why && strstr(why, "DDS"), "DDS pictures are not refused");
       o = bare_(m); const size_t a = odd_view(&o, KTX, sizeof KTX, ""), b = odd_view(&o, red.p, red.n, "");
       why = painted(m, &o, "", F(COLOR, "", "", "\"source\":1,\"extensions\":{\"KHR_texture_basisu\":{\"source\":0}}", F("{\"mimeType\":\"image/ktx2\",\"bufferView\":%zu},{\"mimeType\":\"image/png\",\"bufferView\":%zu}", a, b)), &f);
       hold(!why && AT(f.images, AT(f.mats, 0).tex[PROBE_COLOR].image).n == red.n, "a PNG beside a KTX2 is not taken"); }

@@ -10,6 +10,7 @@
 #include "over/over.h"
 #include "reel/reel.h"
 #include "probe/pack.h"
+#include "service/small.h"
 #include <strings.h>
 
 // service/service.h and view/folder.h, whose words do not stand beside those of a figure.
@@ -576,11 +577,46 @@ Tree *service_film(FigureCall *k) {
 }
 
 // ---- convert
+/// Any .glb as a small one for phones and the web; what it is made of stays as it is.
+static Tree *made_small(FigureCall *k, const ServiceSmall *how, const char *rel, const char *out) {
+    Mem *m = k->m, *own = k->own;
+    const char *p = service_inside(m, k->root, jot_t(rel), &k->wrong), *why, *stem = strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel;
+    Bytes b;
+    ServiceMade one;
+    if (!p) return NULL;
+    if ((why = service_read(own, p, false, &b)) || (why = probe_whole(own, p, &b))) return WRONG(k, "%s: %s", rel, why);
+    const char *name = jot_word_of(own, (Text){stem, strlen(stem) - 4});
+    if ((why = service_small_of(own, how, &name, &b, 1, &one))) return WRONG(k, "%s", why);
+    if (!written(k, out, &one.glb)) return NULL;
+    Tree *v = jot_copy(m, one.said);
+    jot_set(m, v, "written", jot_words(m, jot_t(out)));
+    return v;
+}
+static Tree *picture_packed(FigureCall *k, const char *rel, const char *out) {
+    Mem *m = k->m, *own = k->own;
+    const char *p = service_inside(m, k->root, jot_t(rel), &k->wrong), *why;
+    Bytes b, to = {0};
+    Tree *v;
+    double fine;
+    if (!p) return NULL;
+    if (!jot_f64(get(k, "fine"), &fine)) fine = 75.;
+    if (!(fine >= 1. && fine <= 100.)) return WRONG(k, "fine is 1 to 100: how much of a file it may be for how like it stays");
+    if ((why = service_read(own, p, false, &b)) || (why = service_ktx(own, b.p, b.n, said(k, "pictures"), rel, fine, k->threads, &to, &v))) return WRONG(k, "%s: %s", rel, why);
+    if (!written(k, out, &to)) return NULL;
+    v = jot_copy(m, v);
+    jot_set(m, v, "written", jot_words(m, jot_t(out)));
+    return v;
+}
 Tree *service_convert(FigureCall *k) {
     Mem *m = k->m, *own = k->own;
     const char *rel = said(k, "path"), *out = said(k, "out"), *why;
     if (!rel) return WRONG(k, "convert needs path");
-    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree");
+    if (out && jot_ends(jot_t(out), ".ktx2")) return picture_packed(k, rel, out);
+    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree, or a .ktx2 for a picture");
+    ServiceSmall light;
+    if ((why = service_small_ask(m, k->req, false, k->threads, &light))) return WRONG(k, "%s", why);
+    light.want.plain = false;
+    if (light.is && jot_ends(jot_t(rel), ".glb")) return made_small(k, &light, rel, out);
     Figure f;
     FigMaps maps;
     FigNotes unmade;
@@ -598,7 +634,15 @@ Tree *service_convert(FigureCall *k) {
         for (size_t i = 0; i < f.clips.n; i++) for (size_t j = 0; j < keep.n; j++) if (!strcmp(f.clips.p[i].name, keep.p[j])) { PUSH(own, some, f.clips.p[i]); break; }
         f.clips = some;
     }
-    const Bytes b = fig_write(own, &f, &maps, true);
+    Bytes b = fig_write(own, &f, &maps, true);
+    if (light.is) {
+        ServiceMade one;
+        if ((why = service_small_of(own, &light, &f.name, &b, 1, &one))) return WRONG(k, "%s: %s", rel, why);
+        if (!written(k, out, &one.glb)) return NULL;
+        Tree *v = jot_copy(m, one.said);
+        jot_set(m, v, "written", jot_words(m, jot_t(out)));
+        return v;
+    }
     if (!written(k, out, &b)) return NULL;
     Tree *v = service_figure_said(k, &f, false);
     jot_out(v, "tree");

@@ -10,7 +10,7 @@ const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, By
 /// A .glb said plainly, so that each reader here knows all of it: without packing (meshopt), numbers that are changes to others (sparse), whole numbers for places,
 /// ways and UVs, strips, copies (EXT_mesh_gpu_instancing), nodes outside its scene or hidden, nodes whose matrix leans, shapes that are on from the start, and a
 /// second set of UVs. One that has none of these, and any this tool wrote, stays as it is. NULL or why it cannot be read: Draco, and
-/// pictures nobody here reads (KTX2), unless it is wanted `bare`.
+/// pictures nobody here reads (DDS, AVIF), unless it is wanted `bare`.
 const char *probe_plain(Mem *m, Bytes *b, bool bare);
 /// Materials of the older kind (KHR_materials_pbrSpecularGlossiness), which nothing here reads, as colour, roughness and metal, their pictures painted anew. It
 /// leans on what reads pictures (c/ask).
