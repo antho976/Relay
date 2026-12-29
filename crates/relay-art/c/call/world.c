@@ -140,7 +140,7 @@ static const RKit *steps(Bound *b, const char *name) {
 static RGrownKind watery(Star *s, RGrownWater w) { return (RGrownKind){.is = GROWN_KIND_WATER, .water = NEW(RGrownWater, w)}; }
 /// The water that runs down over them.
 static Val over_steps(Bound *b, const RKit *k) {
-    Star *s = b->s; RDown o = {.size = k->size, .n = k->n ? k->n : (uint32_t)least(most(round(k->size.c[2] / 0.175), 1.), 4294967295.)};
+    Star *s = b->s; RDown o = {.size = k->size, .n = k->n ? k->n : whole_of(round(k->size.c[2] / 0.175), 1., 4294967295.)};
     o.wide = ranged(b, "width", k->size.c[0] * 0.86, 0.1, k->size.c[0], "metres, no wider than its steps,");
     o.at = ranged(b, "at", k->size.c[0] / 2., 0., k->size.c[0], "metres along its steps,");
     o.low = ranged(b, "low", 0., 0., 50., "metres it goes on falling under them,");
@@ -487,7 +487,7 @@ CALL(world_terraces) {
     t.run = above(&b, "run", t.wide * 0.8); t.size = above(&b, "size", sqrt(t.wide * t.run) * 0.17);
     if (t.size > most(t.wide, t.run) * 1.2 || most(t.wide, t.run) > 5000.) star_fail(s, "world.terraces(): pools %g metres across do not fit on %g by %g metres", t.size, t.wide, t.run);
     if (BAD) return WRONG_;
-    t.n = counted(&b, "n", (uint32_t)within((t.wide * t.run) / (t.size * t.size) * 1.3, 1., 400.), 1, 400);
+    t.n = counted(&b, "n", whole_of((t.wide * t.run) / (t.size * t.size) * 1.3, 1., 400.), 1, 400);
     t.drop = ranged(&b, "drop", t.run * 0.28, 0., t.run * 2., "metres, no more than twice run;"); t.seed = call_seeded(&b);
     return BAD ? WRONG_ : kit(s, watery(s, (RGrownWater){.is = GROWN_WATER_TERRACES, .terraces = t}), ENDED("Stone", "Water", "Falls"));
 }
@@ -616,7 +616,7 @@ CALL(world_aqueduct) {
     double far = above(&b, "length", 120.), high = above(&b, "height", far * 0.25), rows = 0.; uint32_t tiers = counted(&b, "tiers", high > 24. ? 2 : 1, 1, 4);
     if (BAD) return WRONG_;
     for (uint32_t k = 0; k < tiers; k++) rows += raised(0.62, k);
-    double row = 1. / rows * high; uint32_t arches = counted(&b, "arches", (uint32_t)within(round(far / (row * 0.62)), 1., 200.), 1, 200); double bay = far / arches;
+    double row = 1. / rows * high; uint32_t arches = counted(&b, "arches", whole_of(round(far / (row * 0.62)), 1., 200.), 1, 200); double bay = far / arches;
     if (far > 5000.) star_fail(s, "%s is up to 5000 metres, not %g", call_what(&b, "length"), far);
     if (row < bay * 0.42) star_fail(s, "%s: arches %s metres wide do not fit under %s metres; more arches=, fewer tiers= or a larger height=", call_what(&b, "arches"), call_say(s, "%.1f", bay), call_say(s, "%.1f", row));
     double wide = above(&b, "width", most(bay * 0.34, 1.2));

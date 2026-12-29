@@ -697,7 +697,8 @@ CALL(do_spline) {
 CALL(do_arc) {
     UNUSED_;
     OPTIONS(b, "path.arc", 3, "r", "a0", "a1", "n", "at", "rot");
-    double r = call_above(&b, "r", 1.), from = real(&b, "a0", 0.), to = real(&b, "a1", 90.); uint32_t n = count(&b, "n", (uint32_t)within(ceil(fabs(to - from) / 7.5), 2., 4096.), 1); D3s p = {0};
+    double r = call_above(&b, "r", 1.), from = real(&b, "a0", 0.), to = real(&b, "a1", 90.); uint32_t n = count(&b, "n", whole_of(ceil(fabs(to - from) / 7.5), 2., 4096.), 1); D3s p = {0};
+    if (!BAD && !isfinite(to - from)) star_fail(s, "path.arc() goes from `a0` to `a1` in degrees, not from %g to %g", from, to);
     if (BAD) return WRONG_;
     for (uint32_t i = 0; i <= n; i++) { double t = radians(from + (to - from) * i / n); ADD(p, d3(r * cos(t), r * sin(t), 0.)); }
     return told_at(&b, p);
