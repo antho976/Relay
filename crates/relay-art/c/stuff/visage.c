@@ -136,7 +136,9 @@ static void moles(Mem *m, const RDrawn *d, const GrowthGround *g, Strokes *all) 
         PUSH(m, *all, (Stroke){x.at, add(x.at, v3(0.01f, 0.f, 0.02f)), {w, w}, 0.28f + 0.52f * square(DIE(x.own, 22)), x.out});
     }
 }
-const VisageStrokes *visage_strokes(Mem *m, const RDrawn *d, const GrowthGround *g) {
+const VisageStrokes *visage_strokes(Mem *m, const RDrawn *said, const GrowthGround *g) {
+    // A recipe asks for 0 to about 1; what asks for a million hairs would be drawing them for hours.
+    const RDrawn held = {.what = said->what, .much = within(said->much, 0., 8.), .long_ = said->long_, .masc = within(said->masc, -2., 4.), .seed = said->seed, .cm = said->cm}, *d = &held;
     size_t cap = 0;
     VisageStrokes *s = mem_grow(m, NULL, &cap, 1, sizeof *s);
     switch (d->what) {
