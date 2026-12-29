@@ -51,6 +51,7 @@ typedef struct {
     FieldRefs named;               // every F_ABOVE, F_LINE, F_STITCH, F_STAMP, F_RAISED, F_SUNK and F_NOISE of all coats, each once, in the Rust's order
     CoatRefs coats;                // all of them, each slot's in turn, then `over`
     Frames frames;                 // of the body's parts
+    const Scene *scene;            // what is known of it already: frames, marks, stamps; no rays
     Laids lines;                   // laid already, those the parts above asked for (`along`) too
     float px;                      // metres a pixel, the middle of all faces'
     Floats metres;                 // and on each face of the model

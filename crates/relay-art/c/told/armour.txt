@@ -72,7 +72,7 @@ tex.engrave(fill="filigree", border=["line"], centre=None, size=.05, line=.0016,
   at=(x, y, z), across=.1, dir=, up=: one medallion there  along=[points], wide=: a band along a line
 tex.ornament(same, what="mask"|"crest"|"off"|"ground")  the same as a number, for your own layers, glow or sculpt()
 Lines on a body: a suit's seams in gold, a hood's edge, a tattoo, on the material that asks.
-tex.inlay(lines, wide=.0035, metal="gold", rise=.0012, sunk=False, double=, rough, shade=.5, glow)  a bead of metal; sunk: a groove; double: two, so many metres apart
+tex.inlay(lines, wide=.0035, metal="gold", rise=.0012, sunk=False, double=, rough, shade=.5, glow, seen, both)  a bead of metal; sunk: a groove; double: two, so many metres apart
   "Suit": tex.like("porcelain", dirt=.1, wear=0).add(tex.inlay(f.seams("suit"), wide=.003))
 f.seams(names...)  on both sides: suit bodice sleeves legs head, or centre_front centre_back princess princess_back side yoke
   bust chevron basque waist belt hips neck collar armhole sleeve forearm elbow cuff wrist thigh stocking knee kneecap shin calf

@@ -605,8 +605,110 @@ static int cuts(void) {
     if (!good) printf("no small picture: %s\n", w.why);
     return !good;
 }
+// ------------------------------------------------------------------ small marks
+enum { LAWN = 121 };
+/// What marks are at every millimetre of a board 12 cm wide with a wall standing on it, on so many threads.
+static Floats marked_at(Mem *m, const Mesh *board, V3s up, const RField *f, unsigned threads, float cell) {
+    StuffKit kit = {0};
+    const Stuffs ways = stuff_ways(&kit);
+    const Field is = stuff_field(m, f, &kit), *of[1] = {&is};
+    Floats out = {0};
+    paint_numbers(m, board, (Marks){0}, up, of, 1, cell, &ways, threads, &out);
+    return out;
+}
+static float board_at(const Floats *f, double x, double y) { return AT(*f, (size_t)lround((y + .06) * 1000.) * LAWN + (size_t)lround((x + .06) * 1000.)); }
+static bool amiss(bool is, const char *what) { if (is) printf("marks: %s\n", what); return is; }
+static int marks(void) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    V3s at = {0}, up = {0};
+    Tris tris = {0};
+    for (int y = 0; y < LAWN; y++) for (int x = 0; x < LAWN; x++) { PUSH(m, at, v3((float)(x - 60) * .001f, (float)(y - 60) * .001f, 0.f)); PUSH(m, up, v3(0.f, 0.f, 1.f)); }
+    for (uint32_t y = 0; y + 1 < LAWN; y++) for (uint32_t x = 0; x + 1 < LAWN; x++) { const uint32_t a = y * LAWN + x; PUSH(m, tris, ((Tri){{a, a + 1, a + LAWN + 1}})); PUSH(m, tris, ((Tri){{a, a + LAWN + 1, a + LAWN}})); }
+    // A lid over one corner, which a lens above sees and the board under it does not get.
+    const uint32_t k = (uint32_t)at.n;
+    static const float LID[4][2] = {{.03f, .03f}, {.06f, .03f}, {.06f, .06f}, {.03f, .06f}};
+    for (int i = 0; i < 4; i++) { PUSH(m, at, v3(LID[i][0], LID[i][1], .02f)); PUSH(m, up, v3(0.f, 0.f, 1.f)); }
+    PUSH(m, tris, ((Tri){{k, k + 1, k + 2}})); PUSH(m, tris, ((Tri){{k, k + 2, k + 3}}));
+    const Mesh board = mesh_of_tris(m, at, tris);
+    int bad = 0;
+    // One ring 20 mm across: 1 on the middle of its groove, nothing in its middle, nothing beside it.
+    RPunches one = {.shape = PUNCH_RING, .wide = .004, .soft = .5};
+    PUSH(m, one.at, ((RLineOn){.is = LINE_ON_NEAR, .near = {{0., 0., .01}}}));
+    PUSH(m, one.size, ((D2){{.02, .02}}));
+    RField f = {.is = FIELD_PUNCH, .punch = {&one, PUNCH_IS_CUT}};
+    Floats v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(!(board_at(&v, .008, 0.) > .95f && board_at(&v, 0., -.008) > .95f), "a ring is not cut where its groove is");
+    bad |= amiss(board_at(&v, 0., 0.) != 0.f || board_at(&v, .015, 0.) != 0.f, "a ring is cut where it is not");
+    // The same with a quarter of it open behind, pointing along +X.
+    one.shape = PUNCH_SCALE; one.gap = 90.;
+    PUSH(m, one.dir, d3(1., 0., 0.));
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(!(board_at(&v, .008, 0.) > .95f && board_at(&v, -.008, 0.) == 0.f), "a scale is open on the wrong side");
+    f.punch.is_ = PUNCH_IS_IN;
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(board_at(&v, 0., 0.) != 1.f || board_at(&v, .012, 0.) != 0.f, "what is within a mark");
+    // Strewn over the half of the board with x > 0: none on the other, all of that covered, no two nearer than was asked.
+    RPunches many = {.shape = PUNCH_DOT, .soft = .5, .uneven = .3, .seed = 7, .every = {{.006, .006}}};
+    PUSH(m, many.size, ((D2){{.005, .005}}));
+    RField ball = {.is = FIELD_BALL, .ball = {.at = {{.03, -.03, 0.}}, .r = {{.025, .025, .025}}}};
+    RField within = {.is = FIELD_STEP, .step = {&ball, 1.01, 1.}};
+    many.on = &within;
+    f = (RField){.is = FIELD_PUNCH, .punch = {&many, PUNCH_IS_EACH}};
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    const Floats w = marked_at(m, &board, up, &f, 8, .0005f);
+    bad |= amiss(memcmp(v.p, w.p, v.n * 4) != 0, "others on eight threads");
+    size_t in = 0, out = 0;
+    Floats seen = {0};
+    for (size_t i = 0; i < v.n; i++) if (v.p[i] > 0.f) {
+        bool had = false;
+        for (size_t j = 0; j < seen.n && !had; j++) had = seen.p[j] == v.p[i];
+        if (!had) PUSH(m, seen, v.p[i]);
+        if (len(sub(at.p[i], v3(.03f, -.03f, 0.f))) < .029f) in++; else out++;
+    }
+    // The ball has 1963 mm2; packed as tightly as can be, one takes 31 of them, and loosely 60.
+    bad |= amiss(out || seen.n < 1963 / 60 || seen.n > 1963 / 28, "as many over a place as lie there");
+    if (bad) printf("%zu marks, %zu in, %zu out\n", seen.n, in, out);
+    // Three rows along a line, and what turns them across it.
+    RPunches rows = {.shape = PUNCH_CUT, .soft = .5, .every = {{.01, .01}}, .rows = 3};
+    PUSH(m, rows.size, ((D2){{.008, .004}}));
+    RLineOns line = {0};
+    PUSH(m, line, ((RLineOn){.is = LINE_ON_NEAR, .near = {{-.05, -.03, 0.}}}));
+    PUSH(m, line, ((RLineOn){.is = LINE_ON_NEAR, .near = {{.05, -.03, 0.}}}));
+    PUSH(m, rows.along.a, line);
+    f = (RField){.is = FIELD_PUNCH, .punch = {&rows, PUNCH_IS_CUT}};
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(!(board_at(&v, -.05, -.03) > .9f && board_at(&v, 0., -.03) > .9f && board_at(&v, .005, -.04) > .9f && board_at(&v, -.005, -.02) > .9f), "rows along a line");
+    bad |= amiss(board_at(&v, .005, -.03) != 0.f || board_at(&v, 0., -.05) != 0.f, "marks between the rows");
+    PUSH(m, rows.turn, 90.);
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(!(board_at(&v, 0., -.027) > .3f) || board_at(&v, .003, -.03) != 0.f, "marks turned across a line");
+    // Through a lens straight above, a pixel a millimetre: up in it is +Y. The lid hides the board under it, and pixels beside the board show nothing.
+    const RFieldSeen lens = {.right = {{1., 0., 0.}}, .up = {{0., 1., 0.}}, .back = {{0., 0., 1.}}, .from = {{0., 0., 1.}}, .f = 1000., .middle = {{500., 500.}}, .soft = 1.};
+    RFieldSeen s = lens;
+    D2s all = {0};
+    static const double WHOLE[4][2] = {{430., 430.}, {570., 430.}, {570., 570.}, {430., 570.}};
+    for (int i = 0; i < 4; i++) PUSH(m, all, ((D2){{WHOLE[i][0], WHOLE[i][1]}}));
+    PUSH(m, s.loops, all);
+    f = (RField){.is = FIELD_SEEN, .seen = s};
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(!(board_at(&v, 0., 0.) > .99f && board_at(&v, .05, -.05) > .99f) || board_at(&v, .045, .045) != 0.f || !(AT(v, k) > .9f), "what a photograph shows");
+    RPunches px = {.shape = PUNCH_DOT, .soft = .2};
+    PUSH(m, px.size, ((D2){{.01, .01}}));
+    static const double PX[3][2] = {{480., 520.}, {900., 500.}, {480., 480.}};
+    for (int i = 0; i < 3; i++) PUSH(m, px.at, ((RLineOn){.is = LINE_ON_SEEN, .seen = {{{0., 0., 1.}}, {{(PX[i][0] - 500.) / 1000., -(PX[i][1] - 500.) / 1000., -1.}}, {{PX[i][0], PX[i][1]}}}}));
+    f = (RField){.is = FIELD_PUNCH, .punch = {&px, PUNCH_IS_CUT}};
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(!(board_at(&v, -.02, -.02) > .9f && board_at(&v, -.02, .02) > .9f) || board_at(&v, .02, .02) != 0.f, "marks at pixels of a photograph");
+    px.both = 1;
+    v = marked_at(m, &board, up, &f, 1, .0005f);
+    bad |= amiss(!(board_at(&v, .02, .02) > .9f && board_at(&v, -.02, .02) > .9f), "their like in a mirror");
+    mem_close(m);
+    return bad;
+}
 int main(int n, char **arg) {
-    if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || all();
+    if (n > 1 && !strcmp(arg[1], "marks")) return marks();
+    if (n > 1 && !strcmp(arg[1], "all")) return torn() || hides() || cuts() || marks() || all();
     if (n > 2 && !strcmp(arg[1], "fields")) return fields((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "moved")) return moved();
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoil((unsigned)atoi(arg[2]));

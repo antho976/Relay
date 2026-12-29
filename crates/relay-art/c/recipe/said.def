@@ -1097,6 +1097,64 @@ FIELDS(RFieldAdopt,
     F(D3, to, 0)
     F(double, by, 0))
 
+// Many small marks, each laid on the surface as it stands there: c/stuff/punch.h. No Rust has these.
+WORDS(RPunchShape, "Shape", LOWER,
+    U(PUNCH_RING, "Ring")
+    U(PUNCH_SCALE, "Scale")
+    U(PUNCH_DOT, "Dot")
+    U(PUNCH_CUT, "Cut")
+    // The outline in `loops`.
+    U(PUNCH_LOOPS, "Loops"))
+WORDS(RPunchIs, "Is", LOWER,
+    // How deep it is cut, 0 to 1.
+    U(PUNCH_IS_CUT, "Cut")
+    // 1 within its outline.
+    U(PUNCH_IS_IN, "In")
+    // The lip beside the cut.
+    U(PUNCH_IS_RIM, "Rim")
+    // A number for each mark, 0 to 1; 0 off them.
+    U(PUNCH_IS_EACH, "Each"))
+MAY(RFieldMay, RField)
+STRUCT(RPunches, "Marks",
+    // Places; or along lines, in rows beside them; or as many as go over what `on` says (with a line: the way they lie).
+    F(RLineOns, at, ANY)
+    F(RLines, along, ANY)
+    F(RFieldMay, on, ANY)
+    F(RPunchShape, shape, 0)
+    F(RD2sList, loops, ANY)
+    // One for all, or one for each place: metres along and across, which way it points, and degrees it is turned.
+    F(D2s, size, 0)
+    F(D3s, dir, ANY)
+    F(Reals, turn, ANY)
+    // Metres from one to the next, along and across, and how many rows; 0 rows: as many as there is room for.
+    F(D2, every, 0)
+    F(uint32_t, rows, 0)
+    // How broad what is cut is, how much of a ring is left open in degrees, how rounded the cut is, how unlike they are.
+    F(double, wide, 0)
+    F(double, gap, 0)
+    F(double, soft, 0)
+    F(double, uneven, 0)
+    F(uint32_t, seed, 0)
+    // The same in a mirror across this axis, from 1; lines have theirs in their second half.
+    F(uint8_t, both, ANY))
+BOX(RPunchesBox, RPunches)
+FIELDS(RFieldPunch,
+    F(RPunchesBox, of, 0)
+    F(RPunchIs, is_, 0))
+// What an outline drawn on a photograph shows of the model.
+FIELDS(RFieldSeen,
+    F(D3, right, 0)
+    F(D3, up, 0)
+    F(D3, back, 0)
+    F(D3, from, 0)
+    F(double, f, 0)
+    F(D2, middle, 0)
+    F(RD2sList, loops, 0)
+    // Pixels over which its edge runs out.
+    F(double, soft, 0)
+    // Across which axis the same is seen in a mirror, from 1; 0 for none.
+    F(uint8_t, both, 0))
+
 // src/tex/field.rs
 ENUM(RField, "Field", LOWER,
     V(FIELD_NUM, "Num", double, num)
@@ -1170,7 +1228,9 @@ ENUM(RField, "Field", LOWER,
     // A sine of that many metres, 0 to 1.
     V(FIELD_WAVE, "Wave", RFieldWave, wave)
     V(FIELD_POW, "Pow", RFieldPow, pow)
-    V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt))
+    V(FIELD_ADOPT, "Adopt", RFieldAdopt, adopt)
+    V(FIELD_PUNCH, "Marks", RFieldPunch, punch)
+    V(FIELD_SEEN, "Seen", RFieldSeen, seen))
 
 // src/recipe.rs
 // A body from a file, to add to.
@@ -2058,7 +2118,6 @@ ENUM(RPlaceItem, "Item", LOWER,
     V(PLACE_ITEM_STREW, "Strew", RStrew, strew)
     V(PLACE_ITEM_MIST, "Mist", RMist, mist))
 MAY(RPaintMay, RPaint)
-MAY(RFieldMay, RField)
 TUPLE(RU8Real, F(uint8_t, a, 0) F(double, b, 0))
 OPT(RU8RealOpt, RU8Real)
 ROW(RField3, RField, 3)
@@ -2242,13 +2301,17 @@ STRUCT(RTexSet, "Set",
     F(uint32_t, size, 0)
     F(uint32_t, margin, 0))
 SPREAD(RLineOnOut, F(D3, a, 0) F(D3, b, 0))
+// The lens of a photograph, which way its pixel looks (one farther from the lens along its axis), and the pixel itself.
+SPREAD(RLineOnSeen, F(D3, from, 0) F(D3, to, 0) F(D2, px, 0))
 
 // src/tex/way.rs
 ENUM(RLineOn, "On", AS_IS | UNTAGGED,
     // The nearest of the surface to it.
     V(LINE_ON_NEAR, "Near", D3, near)
     // What is met from there on the way out.
-    V(LINE_ON_OUT, "Out", RLineOnOut, out))
+    V(LINE_ON_OUT, "Out", RLineOnOut, out)
+    // What a pixel of a photograph shows. No Rust has these.
+    V(LINE_ON_SEEN, "Seen", RLineOnSeen, seen))
 TUPLE(RTextRealReal, F(Text, a, 0) F(double, b, 0) F(double, c, 0))
 OPT(RTextRealRealOpt, RTextRealReal)
 OPT(RTextRealOpt, RTextReal)

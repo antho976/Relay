@@ -13,7 +13,7 @@ PaintWay stuff_way(Mem *m, const RLines *of) {
         Strand one = {0};
         for (size_t k = 0; k < of->a.p[i].n; k++) {
             const RLineOn *p = &of->a.p[i].p[k];
-            PUSH(m, one, p->is == LINE_ON_OUT ? (On){.out = true, .at = p->out.a, .dir = p->out.b} : (On){.at = p->near});
+            PUSH(m, one, p->is == LINE_ON_SEEN ? (On){.seen = true, .at = p->seen.from, .dir = p->seen.to, .px = p->seen.px} : p->is == LINE_ON_OUT ? (On){.out = true, .at = p->out.a, .dir = p->out.b} : (On){.at = p->near});
         }
         PUSH(m, out.of, one);
     }
@@ -112,6 +112,15 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_CURVE: return field_curve(m, stuff_field(m, f->curve.of, kit), f->curve.points);
         case FIELD_WAVE: { ONE_IN(f->wave.of); return (Field){.is = F_WAVE, .a = f->wave.period, .of = in}; }
         case FIELD_POW: return field_pow(m, stuff_field(m, f->pow.of, kit), f->pow.by);
+        case FIELD_PUNCH: {
+            PunchAsk a = {.what = {STUFF_PUNCH, SAID}, .of = f->punch.of, .is = f->punch.is_, .set = word_of(m, call_json_text(m, recipe_way_RPunches(), f->punch.of)), .on = may(m, f->punch.of->on, kit)};
+            if (f->punch.of->along.a.n) { PaintWay w = stuff_way(m, &f->punch.of->along); a.along = NEW(m, PaintWay, w); }
+            Field all = above(&NEW(m, PunchAsk, a)->what, 12);
+            // Where they lie is found as all other fields are, by those who look through a field for what is in it.
+            if (a.on) PUSH(m, all.of, *a.on);
+            return all;
+        }
+        case FIELD_SEEN: return above(&NEW(m, SeenAsk, {.what = {STUFF_SEEN, SAID}, .of = &f->seen})->what, 12);
         case FIELD_ADOPT: {
             const char *path = word_of(m, f->adopt.of);
             const bool near = f->adopt.is_ == ADOPT_IS_NEAR;
