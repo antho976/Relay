@@ -458,7 +458,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         if far.is_object() {
             // Its pictures lie beside it, so the file says neither that its corners are dark in one nor how bright another glows.
             one["dark"] = json!(true);
-            if let Some(glow) = far["glow"].as_f64() { one["glows"] = json!([glow; 3]); }
+            if let Some(glow) = far["glow"].as_f64() { one["glows"] = json!([glow, glow, glow]); }
             if let Some(special) = grown::stands(&far) { one["special"] = special; }
         }
         // A leaf's own picture goes into the material that moves leaves in the wind.
