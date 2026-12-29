@@ -84,6 +84,11 @@ static void storey(Site *t, uint32_t at) {
         // The cell this point is that corner of, k: its north-east one, then on round.
         static const int32_t CX[4] = {-1, -1, 0, 0}, CY[4] = {-1, 0, 0, -1};
         int32_t cx = x + CX[k], cy = y + CY[k]; size_t a = k, b = (k + 1) % 4;
+        // A stairwell's corner: two rails end there.
+        if (at && run_up(t, cx, cy)) {
+            size_t c = (k + 2) % 4; int32_t ox = x + CX[c], oy = y + CY[c], ax = cx + DX[a], ay = cy + DY[a], bx = cx + DX[b], by = cy + DY[b];
+            if (in_(t, ox, oy) && in_(t, ax, ay) && in_(t, bx, by) && !run_up(t, ox, oy) && !run_up(t, ax, ay) && !run_up(t, bx, by) && !((k == 0 || k == 3) && run_up(t, cx, cy) == snap_run(s))) put(t, P_RAIL_POST, ox, oy, at, c);
+        }
         if (in_(t, cx, cy)) {
             if (in_(t, cx + DX[a], cy + DY[a]) || in_(t, cx + DX[b], cy + DY[b]) || round_of(t, cx, cy) == k) continue;
             put(t, foot ? P_BASE_OUT : P_CORNER_OUT, cx, cy, at, k);

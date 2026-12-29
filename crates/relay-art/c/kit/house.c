@@ -216,11 +216,23 @@ static void stairs(Bench *b) {
     }
     snap_fascia(b, WOOD, run, b->h, true);
 }
-static void rail(Bench *b) {
-    Works *w = &b->w; Mem *m = w->m; double y = -0.13, c = b->c; size_t n = upper_n(many_of(round(c / 0.145)), 1);
+static const double RAIL_AT = -0.13;
+static void railing(Bench *b, double x0, double x1) {
+    Mem *m = b->w.m; double y = RAIL_AT;
     snap_seed(b, 1, SHARED);
-    snap_draw(b, WOOD, D2S(d2(y - 0.045, -0.004), d2(y + 0.045, -0.004), d2(y + 0.045, 0.045), d2(y, 0.058), d2(y - 0.045, 0.045)), 0., c, true, FLAT_);
-    snap_draw(b, WOOD, D2S(d2(y - 0.028, 0.905), d2(y + 0.028, 0.905), d2(y + 0.044, 0.935), d2(y + 0.036, 0.968), d2(y, 0.980), d2(y - 0.036, 0.968), d2(y - 0.044, 0.935)), 0., c, true, FLAT_);
+    snap_draw(b, WOOD, D2S(d2(y - 0.045, -0.004), d2(y + 0.045, -0.004), d2(y + 0.045, 0.045), d2(y, 0.058), d2(y - 0.045, 0.045)), x0, x1, true, FLAT_);
+    snap_draw(b, WOOD, D2S(d2(y - 0.028, 0.905), d2(y + 0.028, 0.905), d2(y + 0.044, 0.935), d2(y + 0.036, 0.968), d2(y, 0.980), d2(y - 0.036, 0.968), d2(y - 0.044, 0.935)), x0, x1, true, FLAT_);
+}
+static void rail_post(Bench *b) {
+    double a = RAIL_AT;
+    for (int e = 0; e < 2; e++) { const Mark from = snap_mark(b); railing(b, a, 0.003); if (e) snap_swap(b, &from); }
+    snap_seed(b, 2, ITS_OWN);
+    snap_block(b, BEAM, d3(a - 0.048, a - 0.048, -0.004), d3(a + 0.048, a + 0.048, 1.08), (Hew){0.007, 0.001, 0., 2, 0, 2}, FLAT_);
+    snap_hipped(b, BEAM, d2(a - 0.062, a - 0.062), d2(a + 0.062, a + 0.062), 1.08, 0.03, 0.075);
+}
+static void rail(Bench *b) {
+    Works *w = &b->w; double y = RAIL_AT, c = b->c; size_t n = upper_n(many_of(round(c / 0.145)), 1);
+    railing(b, 0., c);
     if (w->level) n = upper_n(n / 2, 1);
     for (size_t i = 0; i < n; i++) {
         double x = c * ((double)i + 0.5) / (double)n, z0 = 0.045, h = 0.865, r = 0.022; const Mark a = snap_mark(b); D3 by = d3(x, y, z0);
@@ -294,6 +306,7 @@ bool snap_house_make(Bench *b) {
         case P_FLOOR: case P_FLOOR2: floored(b); return true;
         case P_STAIRS: stairs(b); return true;
         case P_RAIL: rail(b); return true;
+        case P_RAIL_POST: rail_post(b); return true;
         case P_TRIM: { const Mark a = snap_mark(b); snap_seed(b, 1, SHARED); snap_draw(b, BEAM, string(b), -0.1, b->c + 0.1, false, FLAT_); snap_between(b, &a, 0, 0., b->c); return true; }
         case P_TRIM_OUT: for (int e = 0; e < 2; e++) { const Mark a = snap_mark(b); snap_seed(b, 1, SHARED); snap_draw(b, BEAM, string(b), 0., b->t + 0.13, false, FLAT_); snap_cut(b, &a, d3(0.70710678118654752, -0.70710678118654752, 0.), 0.); if (e) snap_swap(b, &a); } return true;
         case P_LEAF: leaf(b); return true;

@@ -162,7 +162,7 @@ static void stairs(Bench *b) {
         for (size_t i = 0; i < parts; i++) {
             double y0 = run * (double)i / (double)parts + 0.002, y1 = run * (double)(i + 1) / (double)parts - 0.002, top = 0.62;
             snap_seed(b, 0x800 + i * 4 + (size_t)e, ITS_OWN);
-            snap_draw(b, STONE, D2S(d2(y0, most(y0 * slope - 0.05, 0.)), d2(y1, y1 * slope - 0.05), d2(y1, y1 * slope + top), d2(y0, y0 * slope + top)), p, q, true, FLAT_);
+            snap_draw(b, STONE, D2S(d2(y0, most(y0 * slope - rise - 0.02, 0.)), d2(y1, y1 * slope - rise - 0.02), d2(y1, y1 * slope + top), d2(y0, y0 * slope + top)), p, q, true, FLAT_);
         }
         snap_seed(b, 0x8f0 + (size_t)e, ITS_OWN);
         double z = 0.62, mid = (p + q) / 2.;
@@ -178,11 +178,26 @@ static void stairs(Bench *b) {
     snap_fascia(b, STONE, run, b->h, true);
 }
 /// A stone rail along the rim of a floor: its top is a low ridge.
-static void rail(Bench *b) {
-    Works *w = &b->w; Mem *m = w->m; double y = -0.15, high = 0.98; size_t n = upper_n(many_of(round(b->c / 0.34)), 1);
+static const double RAIL_AT = -0.15, RAIL_HIGH = 0.98;
+static void railing(Bench *b, double x0, double x1) {
+    Mem *m = b->w.m; double y = RAIL_AT, high = RAIL_HIGH;
     snap_seed(b, 0x10, SHARED);
-    snap_draw(b, STONE, D2S(d2(y - 0.13, -0.004), d2(y + 0.12, -0.004), d2(y + 0.12, 0.09), d2(y, 0.13), d2(y - 0.13, 0.09)), 0., b->c, true, FLAT_);
-    snap_draw(b, STONE, D2S(d2(y - 0.085, high - 0.15), d2(y + 0.085, high - 0.15), d2(y + 0.13, high - 0.09), d2(y + 0.12, high - 0.03), d2(y, high), d2(y - 0.12, high - 0.03), d2(y - 0.13, high - 0.09)), 0., b->c, true, FLAT_);
+    snap_draw(b, STONE, D2S(d2(y - 0.13, -0.004), d2(y + 0.12, -0.004), d2(y + 0.12, 0.09), d2(y, 0.13), d2(y - 0.13, 0.09)), x0, x1, true, FLAT_);
+    snap_draw(b, STONE, D2S(d2(y - 0.085, high - 0.15), d2(y + 0.085, high - 0.15), d2(y + 0.13, high - 0.09), d2(y + 0.12, high - 0.03), d2(y, high), d2(y - 0.12, high - 0.03), d2(y - 0.13, high - 0.09)), x0, x1, true, FLAT_);
+}
+/// Where two rails meet: what is left of each up to a pier.
+static void rail_post(Bench *b) {
+    double a = RAIL_AT, r = 0.115;
+    for (int e = 0; e < 2; e++) { const Mark from = snap_mark(b); railing(b, a, 0.003); if (e) snap_swap(b, &from); }
+    snap_seed(b, 1, ITS_OWN);
+    snap_block(b, STONE, d3(a - r - 0.03, a - r - 0.03, -0.004), d3(a + r + 0.025, a + r + 0.025, 0.16), (Hew){0.012, 0.002, 0., 1, Z0, 2}, FLAT_);
+    snap_block(b, STONE, d3(a - r, a - r, 0.15), d3(a + r, a + r, RAIL_HIGH - 0.02), (Hew){0.012, 0.002, 0., 2, Z0 | Z1, 2}, FLAT_);
+    snap_block(b, STONE, d3(a - r - 0.035, a - r - 0.035, RAIL_HIGH - 0.03), d3(a + r + 0.03, a + r + 0.03, RAIL_HIGH + 0.05), (Hew){0.012, 0.002, 0., 1, 0, 2}, FLAT_);
+    snap_hipped(b, STONE, d2(a - r - 0.01, a - r - 0.01), d2(a + r + 0.01, a + r + 0.01), RAIL_HIGH + 0.05, 0.02, 0.09);
+}
+static void rail(Bench *b) {
+    Works *w = &b->w; Mem *m = w->m; double y = RAIL_AT, high = RAIL_HIGH; size_t n = upper_n(many_of(round(b->c / 0.34)), 1);
+    railing(b, 0., b->c);
     if (w->level >= 2) n = upper_n(n / 3, 1);
     double r = 0.062, z0 = 0.10, z1 = high - 0.14;
     for (size_t i = 0; i < n; i++) {
@@ -245,6 +260,7 @@ bool snap_castle_make(Bench *b) {
         case P_FLOOR_ROUND: case P_FLOOR_ROUND_E: case P_FLOOR_ROUND_S: case P_FLOOR_ROUND_W: floored(b); snap_quarter(b, NULL); return true;
         case P_STAIRS: stairs(b); return true;
         case P_RAIL: rail(b); return true;
+        case P_RAIL_POST: rail_post(b); return true;
         case P_TRIM: case P_TRIM_ROUND: {
             double l = b->is == P_TRIM ? b->c : arc, by = l / most(round(l / 1.), 1.); const Mark a = snap_mark(b);
             strung(b, string(b, b->t, 0.13, 0., 0.26), 0., l, by, -by / 2.); snap_between(b, &a, 0, 0., l);

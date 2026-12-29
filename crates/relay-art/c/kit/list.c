@@ -15,7 +15,7 @@ static const struct { SnapPiece p; int in; } LIST_[P_MANY] = {
     [P_BASE_OUT] = {{"BaseOut", SNAP_POST, "CornerOut of the ground storey"}, H}, [P_BASE_IN] = {{"BaseIn", SNAP_POST, "CornerIn of the ground storey"}, H},
     [P_FLOOR] = {{"Floor", SNAP_FLOOR, "a cell's floor, the ceiling of the one below"}, ALL}, [P_FLOOR2] = {{"Floor2", SNAP_FLOOR, "another"}, ALL}, [P_FLOOR_ROUND] = {{"FloorRound", SNAP_FLOOR, "for a Round on side n; its boards run on into the next cell's, so each side has its own"}, C | S},
     [P_FLOOR_ROUND_E] = {{"FloorRoundE", SNAP_FLOOR, "for a Round on side e"}, C | S}, [P_FLOOR_ROUND_S] = {{"FloorRoundS", SNAP_FLOOR, "on side s"}, C | S}, [P_FLOOR_ROUND_W] = {{"FloorRoundW", SNAP_FLOOR, "on side w"}, C | S},
-    [P_STAIRS] = {{"Stairs", SNAP_STAIRS, "up one storey along +y"}, ALL}, [P_RAIL] = {{"Rail", SNAP_FLOOR, "along a floor's open side"}, ALL},
+    [P_STAIRS] = {{"Stairs", SNAP_STAIRS, "up one storey along +y"}, ALL}, [P_RAIL] = {{"Rail", SNAP_FLOOR, "along a floor's open side"}, ALL}, [P_RAIL_POST] = {{"RailPost", SNAP_POST, "where two rails meet round the corner of a stairwell"}, ALL},
     [P_TRIM] = {{"Trim", SNAP_TOP, "along the outside of a wall, at any height"}, ALL}, [P_TRIM_OUT] = {{"TrimOut", SNAP_TOP, "round a CornerOut"}, ALL}, [P_TRIM_ROUND] = {{"TrimRound", SNAP_TOP, "along a Round"}, C | S},
     [P_TOP] = {{"Top", SNAP_TOP, "what a wall under the sky ends with"}, C | S}, [P_TOP_OUT] = {{"TopOut", SNAP_TOP, "over a CornerOut"}, C | S}, [P_TOP_IN] = {{"TopIn", SNAP_TOP, "over a CornerIn"}, C | S}, [P_TOP_ROUND] = {{"TopRound", SNAP_TOP, "over a Round"}, C | S},
     [P_ROOF] = {{"Roof", SNAP_ROOF, "one cell of a slope, up along +y; a station's is flat"}, ALL}, [P_ROOF_PEAK] = {{"RoofPeak", SNAP_ROOF, "a cell with the ridge along its middle, for an odd number across"}, C | H},
@@ -134,6 +134,7 @@ SnapBoxes snap_boxes(Mem *m, const RSnap *s) {
             break;
         }
         case P_RAIL: box(m, &o, 0., -0.24, 0., c, -0.04, 1.); break;
+        case P_RAIL_POST: box(m, &o, -0.26, -0.26, 0., -0.02, -0.02, 1.1); break;
         case P_TOP: box(m, &o, 0., t * 0.45, 0., c, t, 1.5); break;
         case P_TOP_OUT: case P_TOP_IN: box(m, &o, 0., 0., 0., t, t, 1.9); break;
         case P_TOP_ROUND: bent_boxes(m, &o, c + t * 0.45, c + t, 0., 1.5); break;

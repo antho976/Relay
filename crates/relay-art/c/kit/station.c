@@ -289,11 +289,23 @@ static void stairs(Bench *b) {
     }
     snap_fascia(b, FRAME, run, b->h, true);
 }
-static void rail(Bench *b) {
-    Mem *m = b->w.m; double y = -0.14, c = b->c; size_t n = upper_n(many_of(round(c / 1.) * 1.), 1);
+static const double RAIL_AT = -0.14;
+static void railing(Bench *b, double x0, double x1) {
+    Mem *m = b->w.m; double y = RAIL_AT;
     snap_seed(b, 1, SHARED);
-    snap_draw(b, FRAME, D2S(d2(y - 0.06, -0.004), d2(y + 0.06, -0.004), d2(y + 0.035, 0.07), d2(y, 0.085), d2(y - 0.035, 0.07)), 0., c, true, FLAT_);
-    for (int k = 0; k < 4; k++) { double z = (const double[]){1.04, 0.76, 0.50, 0.26}[k], r = k ? 0.012 : 0.026; D2s v = {0}; size_t s = b->w.level ? 6 : 12; for (size_t i = 0; i < s; i++) { double a = -TAU64 * (double)i / (double)s; PUSH(m, v, d2(y + r * cos(a), z + r * sin(a))); } snap_draw(b, k ? STEEL : ACCENT, v, 0., c, true, FLAT_); }
+    snap_draw(b, FRAME, D2S(d2(y - 0.06, -0.004), d2(y + 0.06, -0.004), d2(y + 0.035, 0.07), d2(y, 0.085), d2(y - 0.035, 0.07)), x0, x1, true, FLAT_);
+    for (int k = 0; k < 4; k++) { double z = (const double[]){1.04, 0.76, 0.50, 0.26}[k], r = k ? 0.012 : 0.026; D2s v = {0}; size_t s = b->w.level ? 6 : 12; for (size_t i = 0; i < s; i++) { double a = -TAU64 * (double)i / (double)s; PUSH(m, v, d2(y + r * cos(a), z + r * sin(a))); } snap_draw(b, k ? STEEL : ACCENT, v, x0, x1, true, FLAT_); }
+}
+static void rail_post(Bench *b) {
+    double a = RAIL_AT;
+    for (int e = 0; e < 2; e++) { const Mark from = snap_mark(b); railing(b, a, 0.003); if (e) snap_swap(b, &from); }
+    snap_seed(b, 2, ITS_OWN);
+    snap_block(b, FRAME, d3(a - 0.040, a - 0.040, 0.02), d3(a + 0.040, a + 0.040, 1.075), (Hew){0.010, 0., 0., 1, Z0, 2}, FLAT_);
+    snap_block(b, STEEL, d3(a - 0.07, a - 0.07, -0.004), d3(a + 0.07, a + 0.07, 0.10), (Hew){0.012, 0., 0., 1, Z0, 0}, FLAT_);
+}
+static void rail(Bench *b) {
+    double y = RAIL_AT, c = b->c; size_t n = upper_n(many_of(round(c)), 1);
+    railing(b, 0., c);
     for (size_t i = 0; i < n; i++) { double x = c * ((double)i + 0.5) / (double)n; snap_seed(b, 0x10 + i, ITS_OWN); snap_block(b, FRAME, d3(x - 0.035, y - 0.022, 0.02), d3(x + 0.035, y + 0.022, 1.02), (Hew){0.010, 0., 0., 1, Z0, 2}, FLAT_); snap_block(b, STEEL, d3(x - 0.07, y - 0.055, -0.004), d3(x + 0.07, y + 0.055, 0.10), (Hew){0.012, 0., 0., 1, Z0, 0}, FLAT_); }
     snap_fascia(b, FRAME, 0., 0., false);
 }
@@ -344,6 +356,7 @@ bool snap_station_make(Bench *b) {
         case P_ROOF: roofed(b); return true;
         case P_STAIRS: stairs(b); return true;
         case P_RAIL: rail(b); return true;
+        case P_RAIL_POST: rail_post(b); return true;
         case P_TRIM: along(b, b->c, false); return true;
         case P_TRIM_ROUND: { const Mark a = snap_mark(b); along(b, arc, false); snap_round(b, &a); return true; }
         case P_TRIM_OUT: round_corner(b, false); return true;
