@@ -217,6 +217,7 @@ static bool tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
         TileAsk ask = {.name = name, .size = t->size, .metres = t->metres, .coats = stuff_coats(&own, &t->layers, &tool->kit), .green = t->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL, .out = (OutTo)t->out};
         SheetWith with = {.stuffs = &tool->stuffs, .kept = tool->kept, .threads = tool->threads};
         ok = sheet_tile(a->m, &ask, &with, out);
+        if (ok) make_guise_tile(a->m, t, tool->threads, out);
         service_done(a->s, id);
         if (ok) {
             Bytes b = {0};

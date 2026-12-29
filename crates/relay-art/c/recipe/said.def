@@ -471,6 +471,8 @@ STRUCT(RGuise, "Guise",
     F(uint64_t, seed, ANY)
     // What stays as it is.
     F(RTexts, leave, OUT)
+    // Materials with a picture that repeats or a cover of the recipe's own (tex.tile, tex.cover): those are what is painted.
+    F(RTexts, tiled, 0)
     F(RSpan, span, OUT))
 MAY(RGuiseMay, RGuise)
 // Everything a recipe file said.

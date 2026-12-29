@@ -386,9 +386,75 @@ static void soften(Floats d, const size_t n[3], int times, Mem *m) {
         }
     }
 }
+/// Each point to the middle of those round it, over and over; a rim stays where it is.
+static void eased(Mem *m, Mesh *io, int times, unsigned threads) {
+    const EdgeMap e = edges_of(m, io, threads);
+    Flags rim = {0};
+    Floats many = {0};
+    V3s sum = {0};
+    SIZED(m, rim, io->at.n); SIZED(m, many, io->at.n); SIZED(m, sum, io->at.n);
+    FILL(rim, 0);
+    uint32_t two[2];
+    for (size_t i = 0; i < e.ends.n; i++) if (!edge_twins(&e, i, two)) AT(rim, e.ends.p[i].v[0]) = AT(rim, e.ends.p[i].v[1]) = 1;
+    for (int t = 0; t < times; t++) {
+        FILL(many, 0.f);
+        FILL(sum, v3(0.f, 0.f, 0.f));
+        for (size_t i = 0; i < e.ends.n; i++) for (int k = 0; k < 2; k++) {
+            const uint32_t a = e.ends.p[i].v[k], b = e.ends.p[i].v[1 - k];
+            AT(sum, a) = add(AT(sum, a), AT(io->at, b));
+            AT(many, a) += 1.f;
+        }
+        for (size_t i = 0; i < io->at.n; i++) if (!rim.p[i] && many.p[i] > 0.f) io->at.p[i] = add(mul(io->at.p[i], .4f), mul(sum.p[i], .6f / many.p[i]));
+    }
+}
+/// Ground, a sail: a wide sheet with no back fills no cells. It is thumbed as it lies: its own points, thinned, and moved by what a hand would.
+/// `rest`: `s` without it.
+static bool sheeted(Mem *m, const Skin *s, float cell, float soft, uint32_t seed, unsigned threads, Skin *rest, Mesh *out) {
+    Mem own;
+    mem_open(&own);
+    const Mesh of = guise_form_solid(&own, s, SLOT_SOLID, 0.f);
+    const Parted all = told(&own, &of);
+    Mesh o = {0};
+    Tri3s left = {0};
+    bool any = false;
+    for (size_t i = 0; i < all.of.n; i++) {
+        const Piece *p = &all.of.p[i];
+        V3 way = v3(0.f, 0.f, 0.f);
+        for (size_t k = 0; k < p->faces; k++) way = add(way, face_way(&of, AT(all.face, p->first + k)));
+        if (p->area < 900.f * cell * cell || len(way) < .5f * p->area) { for (size_t k = 0; k < p->faces; k++) PUSH(m, left, guise_tone_tri(&of, AT(all.face, p->first + k))); continue; }
+        Mesh a = one_of(&own, &of, &all, i), b;
+        eased(&own, &a, 6, threads);
+        if (!guise_form_near(&own, &a, cell * .35f, &b)) b = a;
+        const V3s to = guise_form_ways(&own, &b);
+        for (size_t k = 0; k < b.at.n; k++) b.at.p[k] = add(b.at.p[k], mul(AT(to, k), soft * .30f * (noise_smooth(mul(b.at.p[k], .35f / (soft + 2.f * cell)), seed, (Wrap){{0, 0, 0}}) - .5f)));
+        b.layers = (Layers){0};
+        if (any) mesh_add(&own, &o, &b); else o = b;
+        any = true;
+    }
+    if (any) {
+        *rest = *s;
+        rest->tris = left;
+        if (left.n) rest->tree = bvh_new(m, left, threads);
+        // Which face each is of the thing is asked of `s`, not here.
+        rest->face = (Ids){0};
+        for (size_t i = 0; i < left.n; i++) PUSH(m, rest->face, 0);
+        *out = o;
+        MEM_KEEP(m, &own, MEM_ROOT(*out));
+    }
+    mem_close(&own);
+    return any;
+}
 const char *guise_form_clay(Mem *m, const Skin *s, float cell, float soft, size_t tris, float swell, uint32_t seed, unsigned threads, Mesh *out) {
     *out = (Mesh){0};
     if (!s->tris.n) return NULL;
+    Skin rest;
+    Mesh sheets;
+    const bool wide = sheeted(m, s, cell, soft, seed, threads, &rest, &sheets);
+    if (wide) {
+        s = &rest;
+        if (faces_of(&sheets) > 6 * tris) { Mesh low; if (guise_form_fewer(m, &sheets, 6 * tris, &low)) sheets = low; sheets.layers = (Layers){0}; }
+        if (!s->tris.n) { *out = sheets; return NULL; }
+    }
     Cells c = guise_cells_of(m, s, cell, 4, .6f, threads);
     const Flags whole_ = filled(m, s, &c, threads);
     Floats d = {0};
@@ -408,12 +474,14 @@ const char *guise_form_clay(Mem *m, const Skin *s, float cell, float soft, size_
     Grid g = g0;
     Net net = grid_net(m, &g, true, threads);
     net_drop_crumbs(m, &net, 24);
+    if (!net.tris.n && wide) { *out = sheets; return NULL; }
     if (!net.tris.n) return "nothing of it is as large as a lump of clay: say a smaller cell= for look()";
     net_eased(m, &net, 2, threads);
     Mesh all = net_mesh(m, &net);
     all.layers = (Layers){0};
     if (faces_of(&all) > tris) { Mesh low = net_thin(m, &all, tris, false, threads); if (faces_of(&low)) all = low; }
     all.layers = (Layers){0};
+    if (wide) mesh_add(m, &all, &sheets);
     *out = all;
     return NULL;
 }

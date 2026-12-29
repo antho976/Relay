@@ -22,3 +22,4 @@ f.human(head=1.3) or beast(head=1.3) goes over what the look would do. Terrain, 
 In Godot all of it is in the materials. In Unreal light in steps is M_Art_Steps, made by the import: put it into a Post Process Volume.
 look("toon", palette="autumn", ink=.01, steps=2)
 look("voxel", cell=.1, leave=["SM_Moon"])
+look("retro", size=64, fps=12, detail=.7, chunky=.5)

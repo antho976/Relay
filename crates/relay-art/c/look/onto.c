@@ -136,13 +136,12 @@ static bool looked(const Skin *s, V3 p, V3 way, uint32_t kin, uint32_t *f, V3 *a
 static bool tinted(V3 c) { return c.c[0] > 0.f || c.c[1] > 0.f || c.c[2] > 0.f; }
 static void unlayered(Mesh *io, const char *name) { size_t n = 0; for (size_t i = 0; i < io->layers.n; i++) if (strcmp(io->layers.p[i].name, name)) io->layers.p[n++] = io->layers.p[i]; io->layers.n = n; }
 #define CLEARER(body) ((body) ? 1.3f : 1.16f)        // how much stronger a colour is than life: a body's cloth is painted dusty
-typedef struct { const Guised *g; const Skin *s; const Hues *h; const Mesh *to; V2s *uv; Ids *mat; const Ids *slots; bool body; const Parts *parts; } Swatching;
+typedef struct { const Guised *g; const Skin *s; const Hues *h; const Mesh *to; Labs *had; Ids *fin; V2s *uv; Ids *mat; const Ids *slots; bool body; const Parts *parts; } Swatching;
 static void swatch_some(void *of, size_t from, size_t to) {
     const Swatching *q = of;
     for (size_t f = from; f < to; f++) {
         const uint32_t slot = mat_of(q->to, f);
-        V2 uv = {{.5f, .5f}};
-        uint32_t mat = AT(*q->slots, slot);
+        const uint32_t mat = AT(*q->slots, slot);
         if (!mat) {
             const V3 tint = tint_of(q->to, f);
             const Tri3 t = guise_tone_tri(q->to, (uint32_t)f);
@@ -189,14 +188,64 @@ static void swatch_some(void *of, size_t from, size_t to) {
                 o.l *= q->body ? .95f + .05f * shade : .82f + .18f * shade;
                 const uint32_t bit = bit_of(q->to, f);
                 if (bit) o.l += .11f * (chance01(bit * 2654435761u + 43u) - .42f);
-                else if (!q->body) o.l += .022f * (chance01((uint32_t)f * 2654435761u + 41u) - .5f);
                 o.a *= CLEARER(q->body); o.b *= CLEARER(q->body);
             }
-            uv = guise_hue_place(guise_hue_nearest(q->h, o), fin);
+            AT(*q->had, f) = o;
+            AT(*q->fin, f) = fin;
         }
         AT(*q->mat, f) = mat;
-        for (size_t k = 0; k < 3; k++) AT(*q->uv, f * 3 + k) = uv;
+        for (size_t k = 0; k < 3; k++) AT(*q->uv, f * 3 + k) = (V2){{.5f, .5f}};
     }
+}
+/// A flat side is of one colour however many triangles it is cut into: `had`, one a face, is evened over it. Which face each face's side began with.
+static Ids sided(Mem *m, const Mesh *to, const Ids *fin, Labs *had, unsigned threads) {
+    Ids which = {0};
+    for (uint32_t f = 0; f < faces_of(to); f++) PUSH(m, which, f);
+    Mem own;
+    mem_open(&own);
+    const size_t n = faces_of(to);
+    Mesh bare = mesh_of_tris(&own, to->at, (Tris){0});
+    bare.from = to->from; bare.corners = to->corners;
+    bare = mesh_weld(&own, &bare, 1e-6f, 1);
+    if (faces_of(&bare) == n) {
+        const EdgeMap e = edges_of(&own, &bare, threads);
+        Ids next = {0}, side = {0}, todo = {0};
+        SIZED(&own, next, n * 3);
+        SIZED(&own, side, n);
+        FILL(next, UINT32_MAX);
+        FILL(side, UINT32_MAX);
+        for (size_t i = 0; i < e.ends.n; i++) {
+            uint32_t two[2];
+            if (!edge_twins(&e, i, two)) continue;
+            const uint32_t k = AT(e.start, i), a = AT(e.corners, k), b = AT(e.corners, k + 1);
+            AT(next, a) = b / 3; AT(next, b) = a / 3;
+        }
+        for (uint32_t f = 0; f < n; f++) {
+            if (side.p[f] != UINT32_MAX) continue;
+            const V3 way = unit(face_way(to, f));
+            const size_t from = todo.n;
+            PUSH(&own, todo, f);
+            side.p[f] = f;
+            Lab sum = {0.f, 0.f, 0.f};
+            float all = 0.f;
+            for (size_t i = from; i < todo.n; i++) {
+                const uint32_t x = AT(todo, i);
+                const float by = len(face_way(to, x)) + 1e-12f;
+                const Lab c = AT(*had, x);
+                sum.l += c.l * by; sum.a += c.a * by; sum.b += c.b * by; all += by;
+                for (size_t k = 0; k < 3; k++) {
+                    const uint32_t y = AT(next, (size_t)x * 3 + k);
+                    if (y == UINT32_MAX || side.p[y] != UINT32_MAX || mat_of(to, y) != mat_of(to, f) || kin_of(to, y) != kin_of(to, f) || bit_of(to, y) != bit_of(to, f) || AT(*fin, y) != AT(*fin, f)) continue;
+                    if (dot(unit(face_way(to, y)), way) < .9998f || guise_hue_far(AT(*had, y), AT(*had, f)) > .008f) continue;
+                    side.p[y] = f;
+                    PUSH(&own, todo, y);
+                }
+            }
+            for (size_t i = from; i < todo.n; i++) { AT(*had, AT(todo, i)) = (Lab){sum.l / all, sum.a / all, sum.b / all}; AT(which, AT(todo, i)) = f; }
+        }
+    }
+    mem_close(&own);
+    return which;
 }
 /// The materials a form keeps: `first` for all that is painted here, and those that are seen through as they were. `to`: each slot's new place.
 static void kept(Mem *m, const Guised *g, const Skin *s, const char *first, Guised *out, Ids *to) {
@@ -221,8 +270,22 @@ void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin
     SIZED(m, uv.v2, n * 3);
     SIZED(m, mat.u32, n);
     const Parts parts = g->hangs.n ? guise_tone_parts(m, s, h, CLEARER(true)) : (Parts){0};
-    Swatching q = {g, s, h, &out->mesh, &uv.v2, &mat.u32, &slots, g->hangs.n > 0, &parts};
+    Labs had = {0};
+    Ids fin = {0};
+    SIZED(m, had, n);
+    SIZED(m, fin, n);
+    FILL(had, ((Lab){0.f, 0.f, 0.f}));
+    FILL(fin, 0);
+    Swatching q = {g, s, h, &out->mesh, &had, &fin, &uv.v2, &mat.u32, &slots, g->hangs.n > 0, &parts};
     share(n, 64, threads, swatch_some, &q);
+    // No two sides of a thing are quite alike; a body's are.
+    const Ids side = g->hangs.n ? (Ids){0} : sided(m, &out->mesh, &fin, &had, threads);
+    for (size_t f = 0; f < n; f++) {
+        if (AT(mat.u32, f)) continue;
+        const float by = side.n && !bit_of(&out->mesh, f) ? .05f * (chance01(AT(side, f) * 2654435761u + 41u) - .5f) : 0.f;
+        const V2 at = guise_hue_place(guise_hue_beside(h, AT(had, f), by), (Finish_)AT(fin, f));
+        for (size_t k = 0; k < 3; k++) AT(uv.v2, f * 3 + k) = at;
+    }
     unlayered(&out->mesh, "tint");
     unlayered(&out->mesh, "bit");
     unlayered(&out->mesh, "kin");
@@ -241,7 +304,7 @@ typedef struct {
     uint8_t *color, *normal, *orm, *glow;
     float large;
     const Guised *after;                     // what it is painted for, with what its points hang on
-    const V3s *lump;                         // for each face of the old form the colour of the piece it is of, all in all; NULL: none
+    float own; const V3s *lump;                         // for each face of the old form the colour of the piece it is of, all in all; NULL: none
 } Painting;
 static V3s lumps_of(Mem *m, const Skin *s) {
     const Mesh *of = &s->g->mesh;
@@ -315,7 +378,7 @@ static void paint_rows(void *of, size_t from, size_t to) {
                     if (k == 3) tone.color = mul(tone.color, .2f);
                 }
             }
-            if (q->lump) tone.color = add(mul(tone.color, .3f), mul(AT(*q->lump, g), .7f));
+            if (q->lump) tone.color = add(mul(tone.color, q->own), mul(AT(*q->lump, g), 1.f - q->own));
         }
         const float u = px / (float)q->side, v = py / (float)q->side;
         const float dark = q->dark ? 1.f - small_at(q->dark, u, v) : 0.f, edge = q->edge ? small_at(q->edge, u, v) : 0.f;
@@ -467,7 +530,7 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     Painting q = {.after = out, .look = look, .is = is, .g = g, .s = s, .h = h, .model = &model, .to = to, .faces = &faces, .dark = &seen.p[0].small, .edge = &seen.p[1].small, .side = side,
         .metres = 1.f / mostf(l.said.density, 1e-6f), .crease = &crease, .color = px[0].p, .normal = px[1].p, .orm = px[2].p, .glow = px[3].p, .large = is == GUISE_RETRO ? large : withinf(large, .3f, 4.f)};
     V3s lump = {0};
-    if (is == GUISE_CLAY && !g->hangs.n) { lump = lumps_of(&own, s); q.lump = &lump; }
+    if (is == GUISE_CLAY && !g->hangs.n) { lump = lumps_of(&own, s); q.lump = &lump; q.own = large > 15.f ? .85f : .3f; }     // a whole valley is not of one lump
     share(side, 8, threads, paint_rows, &q);
     for (int k = 0; k < 4; k++) if (px[k].n) spread(&own, px[k].p, &faces, side);
     GuiseSheet o = {.material = material, .size = side};

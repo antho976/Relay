@@ -406,8 +406,7 @@ static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float c
         for (size_t at = 0; at < lab.n; at++) if (lab.p[at].l >= 0.f) {
             Lab o = lab.p[at];
             // A field of one colour is not one colour.
-            if (!g->hangs.n) o.l += .028f * (chance01((uint32_t)at * 2654435761u + 99) - .5f);
-            part.is.p[at] += (uint32_t)guise_hue_nearest(h, o);
+            part.is.p[at] += (uint32_t)guise_hue_beside(h, o, g->hangs.n ? 0.f : .03f * (chance01((uint32_t)at * 2654435761u + 99) - .5f));
         }
         // One cube alone of its colour among others of another is a speck.
         Ids was = {0};

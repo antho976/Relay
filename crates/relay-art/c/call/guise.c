@@ -111,8 +111,12 @@ void call_guised(Star *s) {
     }
     for (size_t i = 0; i < r->figures.n; i++) { LEFT(r->figures.p[i].name); if (!left_out(l, r->figures.p[i].name)) r->figures.p[i].look = l; }
     if (is == GUISE_PAINTED || is == GUISE_TOON || is == GUISE_RETRO) {
-        for (size_t i = 0; i < r->tiles.n; i++) r->tiles.p[i].look = l;
-        for (size_t i = 0; i < r->covers.n; i++) r->covers.p[i].look = l;
+        for (size_t i = 0; i < r->tiles.n; i++) {
+            const Text t = r->tiles.p[i].name;
+            r->tiles.p[i].look = l;
+            if (t.n > 2 && !memcmp(t.p, "T_", 2)) ADD(l->tiled, ((Text){t.p + 2, t.n - 2}));
+        }
+        for (size_t i = 0; i < r->covers.n; i++) { r->covers.p[i].look = l; ADD(l->tiled, r->covers.p[i].name); }
     }
     for (size_t i = 0; i < l->leave.n; i++) if (!used.p[i]) ADD(r->warnings, (RWarning){l->span, recipe_words(call_say(s, "look() leaves %.*s as it is, but this recipe makes no such thing", (int)l->leave.p[i].n, l->leave.p[i].p)), {0}});
 }

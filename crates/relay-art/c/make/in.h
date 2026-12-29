@@ -107,6 +107,7 @@ LIST(MakeFar, MakeFars);
 /// `bare`: it without the line round it, which is what is broken. `maps` where `painted`, and the sparser versions wear the same.
 typedef struct { Mesh mesh, bare; Words mats; RStuffs worn; Maps maps; bool painted; MakeFars far; } MakeLooked;
 Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *maps, const RStuffs *worn, unsigned threads, MakeLooked *out);
+void make_guise_tile(Mem *m, const RTile *x, unsigned threads, Maps *io);      // a picture that repeats, just made
 
 // ---- sheet.c: a.texture(..) as what paints has it
 Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);

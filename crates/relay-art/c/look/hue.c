@@ -27,7 +27,21 @@ V3 guise_hue_light(Lab c) {
     }
     return v3(withinf(o.c[0], 0.f, 1.f), withinf(o.c[1], 0.f, 1.f), withinf(o.c[2], 0.f, 1.f));
 }
-float guise_hue_far(Lab x, Lab y) { const float l = x.l - y.l, a = x.a - y.a, b = x.b - y.b; return l * l + 1.6f * (a * a + b * b); }
+/// The swatch for a colour that is `by` lighter than `c` and else the same: of the swatch's own hue and strength, or grey stone is speckled with blue.
+size_t guise_hue_beside(const Hues *h, Lab c, float by) {
+    const size_t at = guise_hue_nearest(h, c);
+    if (h->own) return at;
+    const Lab to = SPOT(h->c, at);
+    size_t o = at;
+    float best = fabsf(by);
+    for (size_t i = 0; i < h->n; i++) {
+        const Lab x = SPOT(h->c, i);
+        const float a = x.a - to.a, b = x.b - to.b, far = fabsf(x.l - to.l - by);
+        if (a * a + b * b < 1.2e-4f * (1.f + 12.f * sqrtf(to.a * to.a + to.b * to.b)) && far < best) { best = far; o = i; }
+    }
+    return o;
+}
+float guise_hue_far(Lab x, Lab y) { const float l = x.l - y.l, a = x.a - y.a, b = x.b - y.b; return l * l + 2.6f * (a * a + b * b); }
 
 static Lab polar(float l, float c, float degrees) { const float t = degrees * .0174532925f; return (Lab){l, c * cosf(t), c * sinf(t)}; }
 Hues guise_hue_all(const RGuise *l) {

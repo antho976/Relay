@@ -25,7 +25,8 @@ static void fill_rows(void *of, size_t from, size_t to) {
             // Farther from the skin than the way to the next cell: that one is in when this one is.
             const bool by = bvh_nearest(&q->s->tree, p, c->cell * 1.01f, &near);
             if (!by) { if (!known) in = winding_inside(q->w, p); known = true; AT(c->in, at) = in; continue; }
-            in = winding_inside(q->w, p);
+            // One whose middle lies on the skin itself is in, or a flat top is a sieve.
+            in = near.d < .01f * c->cell || winding_inside(q->w, p);
             known = false;
             bool full = in;
             if (!in && near.d < q->thin * c->cell) {

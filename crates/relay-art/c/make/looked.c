@@ -103,3 +103,12 @@ void make_guise_maps(void *of, Mem *m, const GuiseSheets *s, const FigMaps *was,
     const Maps all = maps_of(m, s, had.material ? &had : NULL, godot ? GREEN_GODOT : GREEN_UNREAL, OUT_BOTH);
     make_figure_maps(m, &all, out, 1);
 }
+/// A picture that repeats, in its game's look; as it was where the look has nothing to say of it.
+void make_guise_tile(Mem *m, const RTile *x, unsigned threads, Maps *io) {
+    if (!x->look) return;
+    GuiseSheet s;
+    make_guise_sheet(io, &s);
+    if (guise_tile(m, x->look, &s, x->metres, threads)) return;
+    const bool painted = guise_is(x->look) == GUISE_PAINTED || guise_is(x->look) == GUISE_TOON || guise_is(x->look) == GUISE_RETRO;
+    if (painted) *io = map_of(m, &s, io, io->green, io->out);
+}

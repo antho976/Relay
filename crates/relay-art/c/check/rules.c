@@ -203,6 +203,7 @@ Tree *check_rules_tree(Mem *m, const CheckRules *r) {
     if (r->has_close) jot_set(m, o, "close", jot_bool(m, r->close));
     return o;
 }
+const char *check_look(Mem *m, Text toml) { CheckConfig c; return check_config(m, toml, &c) ? NULL : c.look; }
 /// All that was read of one, or why it is none.
 Tree *check_config_said(Mem *m, Text toml);
 Tree *check_config_said(Mem *m, Text toml) {

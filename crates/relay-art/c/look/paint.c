@@ -243,6 +243,8 @@ static void plain_rows(void *of, size_t from, size_t to) {
     }
 }
 static void painted_plain(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, Redoing q, float large, unsigned threads);
+/// Whether the picture that repeats over all of that material is what is painted, not the thing.
+static bool tiled(const RGuise *l, const char *mat) { for (size_t i = 0; mat && i < l->tiled.n; i++) if (recipe_is(l->tiled.p[i], mat)) return true; return false; }
 
 void guise_paint_over(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
     const GuiseIs is = guise_is(look);
@@ -322,7 +324,7 @@ static void painted_plain(Mem *m, const RGuise *look, const Guised *g, const Ski
         const uint32_t k = mats ? AT(mats->data.u32, f) : 0;
         const Slot *x = k < s->slots.n ? &s->slots.p[k] : NULL;
         // What is seen through, glows or is water keeps its stuff: that is more than a colour.
-        on.p[f] = own_color(mesh, f) || (x && x->is == SLOT_SOLID && !x->pictured && !x->inked && !(x->stuff && x->stuff->cut.is) && len(x->plain.glow) < .05f);
+        on.p[f] = own_color(mesh, f) || (x && !tiled(look, k < g->mats.n ? g->mats.p[k] : NULL) && x->is == SLOT_SOLID && !x->pictured && !x->inked && !(x->stuff && x->stuff->cut.is) && len(x->plain.glow) < .05f);
         any += on.p[f];
         if (on.p[f]) area += (double)len(face_way(mesh, f)) * .5;
     }

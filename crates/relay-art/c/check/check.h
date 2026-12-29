@@ -27,6 +27,8 @@ CheckRules check_usual(void);
 CheckConfig check_plain(void);
 /// A project's art.toml (rules.c); why it is none, or NULL.
 const char *check_config(Mem *m, Text toml, CheckConfig *out);
+/// What `[look]` of it says, as the call that every recipe of the project begins with; NULL: nothing, or it is no art.toml.
+const char *check_look(Mem *m, Text toml);
 const CheckRules *check_rules(const CheckConfig *c, const char *name);
 bool check_glob(const char *pattern, const char *text);
 bool check_embeds(const CheckConfig *c, const char *name);

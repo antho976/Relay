@@ -18,6 +18,7 @@ enum { HUES = 1024 };
 typedef struct { Lab c[HUES]; size_t n; bool own; } Hues;
 Hues guise_hue_all(const RGuise *l);
 size_t guise_hue_nearest(const Hues *h, Lab c);
+size_t guise_hue_beside(const Hues *h, Lab c, float by);
 typedef enum { FINISH_MATTE, FINISH_GLOSS, FINISH_METAL, FINISH_GLOW } Finish_;
 V2 guise_hue_place(size_t which, Finish_ f);                   // where a swatch lies in the picture, v up
 GuiseSheet guise_hue_sheet(Mem *m, const Hues *h, const char *material);
