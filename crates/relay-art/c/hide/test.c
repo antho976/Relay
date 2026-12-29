@@ -38,7 +38,7 @@ int main(int n, char **a) {
     unsigned threads = (unsigned)atoi(a[2]);
     dice = (uint32_t)atoi(a[3]);
     static const char *const KINDS[22] = {"pores", "wrinkles", "veins", "sag", "drawn", "scar", "cut", "stitches", "stretchmarks", "cords", "freckles", "moles", "spots", "warts", "pits", "boils", "sores", "bumps", "blotches", "pale", "bruises", "none such"};
-    static const char *const STAINS[12] = {"blood", "spatter", "runs", "smear", "soaked", "wet", "sweat", "mud", "grime", "dust", "dead", "none such"}, *const FONTS[3] = {"serif", "sans", "runes"}, *const INKS[3] = {"tattoo", "paint", "brand"};
+    static const char *const STAINS[14] = {"blood", "spatter", "runs", "smear", "soaked", "wet", "sweat", "mud", "grime", "dust", "dead", "snow", "frost", "none such"}, *const FONTS[3] = {"serif", "sans", "runes"}, *const INKS[3] = {"tattoo", "paint", "brand"};
     size_t good = 0, told = 0;
     for (int body = 0; body < (bad ? 2 : 1); body++) {
         Mem own, *m = &own;
@@ -69,7 +69,7 @@ int main(int n, char **a) {
                 PUSH(m, all, r);
             }
             throw_all();
-            RStainRecipe s = {.kind = said(STAINS[PICK(bad ? 12 : 11)]), .much = ODD(PART), .reach = (RRealOpt){PICK(2), .01 + PART * .3}, .turn = (RRealOpt){PICK(2), ODD(PART * 360.)}, .dry = PART, .size = .5 + PART, .both = PICK(2), .seed = PICK(99)};
+            RStainRecipe s = {.kind = said(STAINS[PICK(bad ? 14 : 13)]), .much = ODD(PART), .reach = (RRealOpt){PICK(2), .01 + PART * .3}, .turn = (RRealOpt){PICK(2), ODD(PART * 360.)}, .dry = PART, .size = .5 + PART, .both = PICK(2), .seed = PICK(99)};
             PUSH(m, s.at, said(any(&own_face)));
             throw_all();
             RInkRecipe i = {.at = said(any(&own_face)), .kind = said(INKS[PICK(3)]), .size = (RRealOpt){PICK(2), .01 + PART * .3}, .turn = PART * 360., .round = PICK(2), .much = PART, .worn = PART, .both = PICK(2), .seed = PICK(99)};

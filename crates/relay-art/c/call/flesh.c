@@ -17,7 +17,7 @@ static const char *const SKINS[] = {"pores", "wrinkles", "veins", "sag", "drawn"
 static const char *const STAINS[] = {"blood", "spatter", "runs", "smear", "soaked", "wet", "sweat", "mud", "grime", "dust", "snow", "frost", "dead"};
 static const char *const INKS[] = {"tattoo", "paint", "brand"};
 static const char *const FATS[] = {"belly", "waist", "chest", "back", "chins", "jowls", "neck", "hump", "shoulders", "arms", "forearms", "seat", "hips", "thighs", "knees", "ankles", "cheeks", "brow"};
-static const char *const PARTS[] = {"head", "arms", "trunk"};
+static const char *const PARTS[] = {"head", "face", "arms", "trunk"};
 
 static bool in(Text t, const char *const *all, size_t n) { for (size_t i = 0; i < n; i++) if (recipe_is(t, all[i])) return true; return false; }
 #define IN(t, list) in(t, list, COUNT(list))

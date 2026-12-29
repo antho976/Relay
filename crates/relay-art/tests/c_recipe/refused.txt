@@ -297,7 +297,7 @@ room.shelf("modern", fill=50) # shelf() `fill` is from 0 to 1, not 50 || 50 % is
 room.cupboard("modern", open=90) # cupboard() `open` is from 0 to 1, not 90 || 90 % is 0.9
 room.kitchen("modern", units="sink") # kitchen() `units` should be a list or tuple, not string `"sink"` || such as room.kitchen("modern", units=["base", "sink", "stove"])
 room.things("cup") # things() `style` is one of medieval, modern, worn, scifi, not "cup" || the style comes first: room.things("medieval")
-room.wall("medieval", of="wood") # wall() `of` is one of timber, stone, plaster, panelled, brick, tile, panel, not "wood" || use "timber", or "panelled"
+room.wall("medieval", of="wood") # wall() `of` is one of timber, stone, plaster, panelled, brick, tile, panel, papered, not "wood" || use "timber", or "panelled"
 room.floor("medieval", 4) # floor() `size` should be a list or tuple, not int `4` || such as room.floor("medieval", size=(4, 3))
 room.floor("medieval", of="wood") # floor() `of` is one of planks, flagstone, tile, concrete, deck, not "wood" || use "planks"
 room.door("medieval", "wooden") # door() `kind` is one of plank, bars, flush, glazed, slide, not "wooden" || use "plank"
@@ -476,3 +476,8 @@ solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places ar
 solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle
 solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
 solid.ball(1).on() # on() needs `at`
+f.human("orc", without=["face"]) # a head with no face for human, child, elf
+h.bandage("nose") # bandage() goes round
+h.bandage("head", wide=.5) # `wide`
+c.jerk(much=9) # `much`
+forge.boards((1, 1), crooked=.5, battens=2) # `crooked`

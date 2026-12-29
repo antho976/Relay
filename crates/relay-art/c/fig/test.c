@@ -13,6 +13,7 @@
 //                               missing, and n times spoilt it is refused, or read whole. Then with a word of it changed
 //   test drafts <recipes> <n>   one that stands for a quick look: with nothing kept as it is by itself; once all of it was made with what its clothes were
 //                               given for its clips, the same whatever was made of it in between; and what lies there of that n times spoilt
+//   test haunted <recipes>      a lid on its box, strips round a head, a head without a face, boards nailed over a hole: what the files say of them
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
 // run: fuzz ../tests/c_fig/light.star 300
@@ -24,6 +25,7 @@
 // run: parts ../tests/c_fig/light.star 40
 // run: parts ../tests/c_fig/swung.star 10
 // run: drafts ../tests/c_fig/drafts.star 6
+// run: haunted ../tests/c_fig/haunted.star
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 #include "make/figure.h"
@@ -118,6 +120,67 @@ static void files(const Bytes *of, size_t kinds, size_t times) {
         mem_close(&m);
     }
     printf("%zu files spoilt, %zu read all the same, %zu points\n", times, good, points);
+}
+/// What an old house wants (tests/c_fig/haunted.star), as it stands in the files: a lid that lies on its box is not one with it, strips go round a head and
+/// stay on its bone, a head without a face has nothing left of one, and every board has the stuff it was given.
+typedef struct { char mat[40]; V3 lo, hi; size_t n, by[4], parted; } Worn;                // by: points that hang on this bone more than on others; parted: on more than one
+static size_t worn_of(Mem *m, const char *of, Worn out[8]) {
+    Bytes b = {0}; Json j; JsonWrong w; size_t files = 0, bytes = 0, n = 0;
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    make(t, of, &files, &bytes, true, &b, m);
+    make_close(t);
+    uint32_t words = 0;
+    if (b.n > 28) memcpy(&words, b.p + 12, 4);
+    if (!words || words > b.n - 28 || !json_read(m, b.p + 20, words, &j, &w)) SAY("no words in the .glb\n");
+    const Json *prims = json_get(json_at(json_get(&j, "meshes"), 0), "primitives");
+    for (size_t i = 0; i < prims->n && n < 8; i++) {
+        static const char *const OF[4] = {"POSITION", "JOINTS_0", "WEIGHTS_0", "its corners"};
+        const Json *p = json_at(prims, i), *name = json_get(json_at(json_get(&j, "materials"), json_u64_or(json_get(p, "material"), 1000)), "name"); const uint8_t *at[4] = {0}; size_t many_[4] = {0}, wide[4]; uint64_t kind[4] = {0};
+        for (int k = 0; k < 4; k++) {
+            const Json *a = json_at(json_get(&j, "accessors"), json_u64_or(k < 3 ? json_get(json_get(p, "attributes"), OF[k]) : json_get(p, "indices"), 100000)), *v = json_at(json_get(&j, "bufferViews"), json_u64_or(json_get(a, "bufferView"), 100000));
+            kind[k] = json_u64_or(json_get(a, "componentType"), 0); many_[k] = json_u64_or(json_get(a, "count"), 0);
+            wide[k] = (k == 0 ? 3u : k == 3 ? 1u : 4u) * (kind[k] == 5121 ? 1u : kind[k] == 5123 ? 2u : 4u);
+            const uint64_t from = 28 + words + json_u64_or(json_get(v, "byteOffset"), 0) + json_u64_or(json_get(a, "byteOffset"), 0); wide[k] = json_u64_or(json_get(v, "byteStride"), wide[k]);
+            if (many_[k] && from + many_[k] * wide[k] > b.n) SAY("%s goes past the end of the file\n", OF[k]);
+            at[k] = b.p + from;
+        }
+        Worn *o = &out[n++]; *o = (Worn){.lo = v3(9.f, 9.f, 9.f), .hi = v3(-9.f, -9.f, -9.f)};
+        Flags of_it = {0}; SIZED(m, of_it, many_[0]); FILL(of_it, 0);           // the pieces share one list of points
+        for (size_t c = 0; c < many_[3]; c++) { uint32_t x = 0; memcpy(&x, at[3] + c * wide[3], wide[3]); AT(of_it, x) = 1; }
+        snprintf(o->mat, sizeof o->mat, "%.*s", (int)name->n, name->n ? name->text : "");
+        for (size_t v = 0; v < many_[0]; v++) {
+            if (!of_it.p[v]) continue;
+            V3 q; memcpy(&q, at[0] + v * wide[0], 12); o->n++; o->lo = lower(o->lo, q); o->hi = upper(o->hi, q);
+            if (!many_[1] || !many_[2]) continue;
+            uint32_t on = 0, held = 0; float most_ = 0.f;
+            for (size_t c = 0; c < 4; c++) {
+                const uint8_t *g = at[2] + v * wide[2], *h = at[1] + v * wide[1]; float x; uint16_t s, bone; uint32_t is;
+                if (kind[2] == 5121) x = (float)g[c] / 255.f; else if (kind[2] == 5123) { memcpy(&s, g + 2 * c, 2); x = (float)s / 65535.f; } else memcpy(&x, g + 4 * c, 4);
+                if (kind[1] == 5121) is = h[c]; else { memcpy(&bone, h + 2 * c, 2); is = bone; }
+                held += x > 0.02f;
+                if (x > most_) { most_ = x; on = is; }
+            }
+            o->by[on < 3 ? on : 3]++; o->parted += held > 1;
+        }
+        if (getenv("SAID")) printf("  %s: %zu points, %.3f %.3f %.3f to %.3f %.3f %.3f, %zu %zu %zu %zu, %zu\n", o->mat, o->n, (double)o->lo.c[0], (double)o->lo.c[1], (double)o->lo.c[2], (double)o->hi.c[0], (double)o->hi.c[1], (double)o->hi.c[2], o->by[0], o->by[1], o->by[2], o->by[3], o->parted);
+    }
+    return n;
+}
+static const Worn *named(const Worn *of, size_t n, const char *part) { for (size_t i = 0; i < n; i++) if (strstr(of[i].mat, part)) return &of[i]; return NULL; }
+static void haunted(void) {
+    Mem m; Worn w[8]; size_t n;
+    mem_open(&m);
+    n = worn_of(&m, text[0], w);
+    if (n != 1 || w[0].by[0] < 8 || w[0].by[1] != w[0].by[0] || w[0].parted) SAY("a lid and its box are not two\n");
+    n = worn_of(&m, text[1], w);
+    const Worn *wrap = named(w, n, "Bandage"), *gauze = named(w, n, "Gauze");
+    if (!wrap || !gauze || wrap->n < 400 || wrap->parted) SAY("no strips round a head, or they bend with more than its bone\n");
+    n = worn_of(&m, text[2], w);
+    if (!n || named(w, n, "Eye") || named(w, n, "Teeth") || named(w, n, "Brow") || named(w, n, "Lash")) SAY("something of a face is left\n");
+    n = worn_of(&m, text[3], w);
+    if (!named(w, n, "Old") || named(w, n, "Wood")) SAY("a board has not the stuff it was given\n");
+    mem_close(&m);
+    puts("a lid of its own, strips, no face, painted boards");
 }
 // ---- what is kept
 Bytes fig_write(Mem *m, const struct Figure *f, const FigMaps *maps, bool skinned);      // fig/fig.h, whose words do not go with c/make's
@@ -534,6 +597,7 @@ int main(int n, char **a) {
     } else if (!strcmp(a[1], "kept")) kept(times);
     else if (!strcmp(a[1], "parts")) parts(times);
     else if (!strcmp(a[1], "drafts")) drafts(times);
+    else if (!strcmp(a[1], "haunted")) haunted();
     else if (!strcmp(a[1], "fuzz")) fuzz(times);
     else files(kinds, 2, times);
     snprintf(path, sizeof path, "%s/body.glb", folder); unlink(path);

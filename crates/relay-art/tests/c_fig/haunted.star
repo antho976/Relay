@@ -1,0 +1,33 @@
+# What an old house wants of a figure, for `haunted` of c/fig/test.c: each says there what is looked at.
+# ---
+f = Figure("SK_Lid")
+f.bone("root")
+f.bone("lid", "root", at=(0, .06, .07))
+f.add(solid.box((.18, .12, .07), at=(0, 0, .035)), "Wood", bone="root")
+f.add(solid.box((.18, .12, .014), at=(0, 0, .077)), "Wood", bone="lid")
+f.clip("Open", 1).keys("lid", [(0, (0, 0, 0)), (1, (-105, 0, 0))])
+f.done()
+# ---
+f = Figure("SK_Wrapped")
+f.bone("root")
+f.bone("spine_01", "root", (0, 0, .2))
+f.bone("neck_01", "spine_01", (0, 0, .7))
+f.bone("head", "neck_01", (0, 0, .8))
+f.cap("spine_01", "neck_01", .14, .12)
+f.cap("neck_01", "head", .07, .07)
+f.egg("head+0,0,.1", (.09, .1, .12))
+f.grow(.016, tris=3000)
+f.bandage("head", seed=3)
+f.bandage("neck", much=.5, mat="Gauze")
+f.clip("Nod", 1.5).keys("head", [(0, (0, 0, 0)), (.7, (30, 0, 0)), (1.5, (0, 0, 0))]).jerk(1, every=.3, seed=2)
+f.done()
+# ---
+f = Figure("SK_Faceless")
+f.human("child", without=["face"], tris=4000)
+f.stain("snow", at="all")
+f.stain("frost", at="all", much=.5)
+f.done()
+# ---
+a = Asset("SM_Boards")
+a.add(forge.boards((1.2, 1.4), crooked=.6, seed=3), mats={"Wood": "Old"})
+a.done()

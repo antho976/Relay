@@ -125,6 +125,12 @@ METHOD(do_skeleton, "skeleton", SKELETON, 1,
 static bool begun(const RFigureRecipe *f) { return f->base || f->bones.n || f->lumps.n; }
 METHOD(do_human, "human", call_HUMAN, 0,
     RHumanRecipe h = {0}; call_human(&b, &h); h.without = call_without(&b);
+    for (size_t i = 0; i < h.without.n; i++) if (recipe_is(h.without.p[i], "face")) {
+        static const char *const PLAIN[] = {"human", "child", "elf"};
+        bool is = false; for (size_t k = 0; k < COUNT(PLAIN); k++) is |= recipe_is(h.kind, PLAIN[k]);
+        if (!is) STOP("human() has a head with no face for %t, not for %q: its neck and jaw are too thick to be made plain", call_listed(s, PLAIN, COUNT(PLAIN)), h.kind);
+        h.brows = false;
+    }
     if (BAD) return WRONG_;
     if (begun(f)) STOP("human() comes first: it makes the skeleton and the skin, and %t already has some", f->name);
     call_human_bones(s, &h, at, &f->bones);
@@ -379,6 +385,7 @@ METHOD(do_wear, "wear", WEAR, 2,
     if (!BAD) ADD(f->clothes, o);)
 METHOD(do_panel, "panel", call_LAID, 3, call_panel(f, &b, at);)
 METHOD(do_cord, "cord", call_CORD, 2, call_cord(f, &b, at);)
+METHOD(do_bandage, "bandage", call_BANDAGE, 1, call_bandage(f, &b, at);)
 CALL(do_chain) { UNUSED_; RFigureRecipe *f = call_figure(s, self); if (f) call_said_hung(s, f, false, a); return BAD ? WRONG_ : self; }
 CALL(do_necklace) { UNUSED_; RFigureRecipe *f = call_figure(s, self); if (f) call_said_hung(s, f, true, a); return BAD ? WRONG_ : self; }
 CALL(do_weights) { UNUSED_; RFigureRecipe *f = call_figure(s, self); if (!f || !call_reads(s, said(a[0]))) return WRONG_; f->weights = (RTextOpt){true, said(a[0])}; return self; }
@@ -527,7 +534,7 @@ static const Param PLACE[] = {{"place", P_TEXT}}, PATH[] = {{"path", P_TEXT}}, R
 static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("strap", do_strap), TAKES("shoes", do_shoes), TAKES("gloves", do_gloves), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat),
     TAKES("skeleton", do_skeleton), TAKES("human", do_human), TAKES("beast", do_beast), TAKES("fat", do_fat), TAKES("maw", do_maw), TAKES("eye", do_eye), TAKES("crust", do_crust), TAKES("horn", do_horn), TAKES("skin", do_skin),
     TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
-    TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
+    TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("bandage", do_bandage), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
     TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot),
     TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion)};

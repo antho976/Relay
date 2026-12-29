@@ -1,5 +1,6 @@
 // The body of a figure: src/rig/make.rs `body`, from top to bottom. What cloth does on it is in garb.c.
 #include "fig/body.h"
+#include "fig/blank.h"
 #include "fig/kept.h"
 #include "call/figure.h"
 #include "call/worn.h"
@@ -17,11 +18,18 @@
 
 static const float MOST = 3.40282347e+38f;
 /// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is.
-typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE } HeldBy;
-typedef struct { HeldBy by; size_t bone; V3 seat; size_t which; } Holder;
+typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_HEAD } HeldBy;
+typedef struct { HeldBy by; size_t bone; V3 seat; size_t which; float low; char side; } Holder;
 LIST(Holder, Holders);
 typedef struct { Mem *m; Words names; } Slots;
 
+/// This bone, or the one of that name on the side asked for if it is of the other.
+static size_t of_side(const Figure *f, size_t bone, char side) {
+    const char *is = AT(f->joints, bone).name; const size_t n = strlen(is); const char own = fig_side(is);
+    if (!own || own == side) return bone;
+    for (size_t j = 0; j < f->joints.n; j++) { const char *x = f->joints.p[j].name; if (strlen(x) == n && !memcmp(x, is, n - 1) && x[n - 1] == side) return j; }
+    return bone;
+}
 static uint32_t slot(Slots *s, const char *mat) {
     for (size_t i = 0; i < s->names.n; i++) if (!strcmp(s->names.p[i], mat)) return (uint32_t)i;
     PUSH(s->m, s->names, rig_words(s->m, "%s", mat));                    // who asks may have it in memory that goes sooner
@@ -378,6 +386,24 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         if (!fig_person(m, r, &f, &lumps, (FigSlot){&mats, slot_asked}, n, &person, &f.fluff, why)) return false;
         for (size_t k = 0; k < fig_person_meshes(person); k++) { Mesh x = fig_person_mesh(person, k), own = fig_lent(m, &x); fig_all(m, &own, "part", (uint32_t)k); PUSH(m, meshes, own); PUSH(m, holders, (Holder){.by = BY_WHOLE}); }
     }
+    bool faceless = false; Mesh plain = {0}; size_t plain_on = 0;
+    if (r->human && person && meshes.n) for (size_t i = 0; i < r->human->without.n; i++) faceless |= recipe_is(r->human->without.p[i], "face");
+    if (faceless) {
+        size_t head = fig_bone(m, &f, n->near, "head", why); Flags held = {0}; Mesh blank;
+        if (head == NO_BONE) return false;
+        for (size_t v = 0; v < meshes.p[0].at.n; v++) PUSH(m, held, fig_person_held(m, person, meshes.p[0].at.p[v]).c[0].bone == head);
+        if (!fig_blank(m, &meshes.p[0], held, AT(g, head).t, (float)r->human->height / 1.8f, slot_asked(&mats, "Head"), n->threads, &blank)) { *why = "human(without=[\"face\"]) finds no head to make plain"; return false; }
+        // Nor what stood in it.
+        for (size_t k = 0; k < meshes.n; k++) {
+            const Ids of = layer_of(&meshes.p[k], "mat"); Flags keep = {0}; bool all = true;
+            for (size_t t = 0; t < of.n; t++) { const char *mat = AT(mats.names, of.p[t]); bool is = strcmp(mat, "Eye") && strcmp(mat, "Teeth") && strcmp(mat, "Mouth"); all &= is; PUSH(m, keep, is); }
+            if (!all) meshes.p[k] = mesh_keep(m, &meshes.p[k], keep);
+        }
+        fig_box_uv(m, &blank);
+        fig_all(m, &blank, "part", (uint32_t)meshes.n);
+        PUSH(m, meshes, blank); plain = blank; plain_on = head;
+        PUSH(m, holders, ((Holder){.by = BY_HEAD, .bone = head, .low = AT(g, head).t.c[2] - 0.037f * (float)r->human->height / 1.8f}));
+    }
     // A leg of few long faces cannot bend with a boot that lies on it: up to where that ends it gets more.
     float near[2]; bool booted = fig_boot_top(m, r, &f, g, near);
     if (booted && faces_of(&f.mesh)) fig_boot_finer(m, &f, near);
@@ -390,7 +416,10 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     // ---- clothes, cut from the skin there is
     bool skinned = true;
     if (faces_of(&f.mesh)) { under.mesh = f.mesh; under.skin = f.skin; }
-    else if (person && meshes.n) { under.mesh = meshes.p[0]; for (size_t v = 0; v < under.mesh.at.n; v++) PUSH(m, under.skin, fig_person_held(m, person, under.mesh.at.p[v])); }
+    else if (person && meshes.n) { under.mesh = meshes.p[0]; for (size_t v = 0; v < under.mesh.at.n; v++) PUSH(m, under.skin, fig_person_held(m, person, under.mesh.at.p[v]));
+        // What is worn lies on the plain front too.
+        if (faceless) { under.mesh = mesh_copy(m, &under.mesh); mesh_add(m, &under.mesh, &plain); while (under.skin.n < under.mesh.at.n) PUSH(m, under.skin, ((Hang){.c = {{(uint16_t)plain_on, 1.f}}})); }
+    }
     else if (meshes.n && lumps.n) {
         const Mesh *x = &meshes.p[0]; SharesList w = grow_soften(m, x, grow_held(m, lumps, x->at, n->threads), 3, (Ids){0}, n->threads);
         for (size_t v = 0; v < w.n; v++) PUSH(m, under.skin, rig_hang_on(w.p[v], 4));
@@ -403,7 +432,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     // ---- panels and cords, each over the clothes and those before it
     FigHolds laid = {0};
     if (!fig_panels(m, r, n, &f, g, skinned ? &under : NULL, (FigSlot){&mats, slot_asked}, &meshes, &laid, at, why)) return false;
-    for (size_t i = 0; i < laid.n; i++) PUSH(m, holders, ((Holder){.by = laid.p[i] == NO_BONE ? BY_SKIN : BY_BONE, .bone = laid.p[i]}));
+    for (size_t i = 0; i < laid.n; i++) PUSH(m, holders, ((Holder){.by = laid.p[i] == NO_BONE ? BY_SKIN : BY_BONE, .bone = laid.p[i], .side = r->panels.p[i].beside.is ? fig_side(fig_word(m, r->panels.p[i].beside.v)) : 0}));
     if (hidden.n) {
         // Well inside a hem, so no gap shows.
         const Mesh *x = faces_of(&f.mesh) ? &f.mesh : &meshes.p[0]; Flags keep = {0};
@@ -509,8 +538,18 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
                 Shares had = {0}, s = {0};
                 if (garment) had = AT(w, i);
                 else if (h->by == BY_BONE) PUSH(&one_, had, ((Share){(uint16_t)h->bone, 1.f}));
+                else if (h->by == BY_HEAD) {
+                    // The head's, and under the jaw more and more its neck's.
+                    float x = withinf((here.p[i].c[2] - h->low) / (AT(g, h->bone).t.c[2] - h->low), 0.f, 1.f); size_t neck = AT(f.joints, h->bone).parent;
+                    x = neck == NO_BONE ? 1.f : x * x * (3.f - 2.f * x);
+                    if (x > 0.f) PUSH(&one_, had, ((Share){(uint16_t)h->bone, x}));
+                    if (x < 1.f) PUSH(&one_, had, ((Share){(uint16_t)neck, 1.f - x}));
+                }
                 else if (h->by == BY_WHOLE) { Hang y = fig_person_held(&one_, person, here.p[i]); for (int c = 0; c < HANGS; c++) if (y.c[c].by > 0.f) PUSH(&one_, had, y.c[c]); }
                 else had = h->by == BY_SEAT ? AT(seat, 0) : AT(w, i);
+                // What is wound round one leg goes with that, though the other's skin may be nearer where they touch.
+                for (size_t c = 0; h->side && c < had.n; c++) had.p[c].bone = (uint16_t)of_side(&f, had.p[c].bone, h->side);
+                for (size_t c = 0; h->side && c < had.n; c++) for (size_t k_ = 0; k_ < c; k_++) if (had.p[k_].bone == had.p[c].bone) { had.p[k_].by += had.p[c].by; had.p[c].by = 0.f; }
                 for (size_t c = 0; c < had.n; c++) if (had.p[c].by > 0.004f) PUSH(&one_, s, had.p[c]);
                 PUSH(&one_, held, rig_hang_on(dress_few(&one_, s, 4, back), 4));
             }
@@ -546,7 +585,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
             for (size_t t = 0; t < faces_of(&mesh); t++) {
                 const uint32_t *v = &AT(mesh.corners, mesh.from.p[t]); HeldBy by = AT(holders, AT(part, t)).by;
                 if (part.p[t] == k) PUSH(m, tris, ((Tri3){{AT(mesh.at, v[0]), AT(mesh.at, v[1]), AT(mesh.at, v[2])}}));
-                PUSH(m, on, part.p[t] != k && (by == BY_SKIN || by == BY_WHOLE || by == BY_GROWN || fig_garb_worn(&garb, part.p[t])));
+                PUSH(m, on, part.p[t] != k && (by == BY_SKIN || by == BY_WHOLE || by == BY_GROWN || by == BY_HEAD || fig_garb_worn(&garb, part.p[t])));
             }
             Bvh tree = bvh_new(m, tris, n->threads);
             inside(m, &f.mesh, &tree, (Flags){0}, &gone);
