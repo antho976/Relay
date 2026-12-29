@@ -194,7 +194,7 @@ static void named(const Naming *n) {
         size_t e = p->tail.n - 1;
         char on[24];
         spot(n, "tail", "tail_01", aside(AT(p->tail, 0).c[0], AT(p->tail, 0).c[1] + AT(p->tail, 0).c[2], 0.f));
-        snprintf(on, sizeof on, "tail_%02zu", p->brush.n ? e + 1 : e);
+        snprintf(on, sizeof on, "tail_%02u", (unsigned)(p->brush.n ? e + 1 : e) % 100u);
         spot(n, "tail_tip", on, aside(AT(p->tail, e).c[0], AT(p->tail, e).c[1], 0.f));
     }
 }
