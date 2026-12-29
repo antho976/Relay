@@ -150,6 +150,7 @@ Tree *duty_do_brief(Duty *a);
 Tree *duty_do_snap(Duty *a);
 Tree *duty_since(Duty *a, const char *rel, const char *with);              // a recipe now, against `last` or `HEAD`
 Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
+Tree *duty_walk(Duty *a, const char *rel, const Tree *q);            // tread.c
 /// What a brief asks for and is not there, as faults that hold an export back; `by`: the recipe as it was run. False with `wrong`.
 bool duty_brief(Duty *a, const char *rel, const Made *by, const Words *only, Flaws *out);
 void duty_do_shown_again(Duty *a, Tree *answer);

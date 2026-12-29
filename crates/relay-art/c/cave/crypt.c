@@ -260,6 +260,7 @@ Mesh crypt_mesh(Mem *m, const RCrypt *c, uint8_t part, uint8_t level) {
     Works w = mason_new(m, c->seed, 0xC497, level, CRYPT_PARTS); const double r = c->size.c[0] / 2.;
     Bay b = {.w = &w, .m = m, .half = r, .high = c->size.c[2], .spring = c->size.c[2] - r, .drop = c->drop, .age = c->age, .level = level};
     b.cut = (Cut){.bevel = 0.016 + 0.014 * c->age, .rough = 0.006 + 0.006 * c->age, .bulge = 0.010, .grain = 0, .knock = 0.04 + 0.25 * c->age};
+    if (!(crypt_parts(c->what) >> part & 1)) return (Mesh){0};
     if (IS(c->what, "water")) return pool(m, &b);
     if (IS(c->what, "floor")) { flagged(&b, -r, r, -r, r, 0.12); sheet(&b, 1, 1, flat_at, &(Flat){d3(-r - 0.1, -r - 0.1, -0.022), d3(2. * r + 0.2, 0., 0.), d3(0., 2. * r + 0.2, 0.)}, FLAT_); }
     else if (IS(c->what, "vault")) vaulted(&b);

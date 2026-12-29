@@ -9,7 +9,7 @@ What do you make? The topics for it, art_spec("<topic>"), with their tokens; eac
   A prop of parts: solids 700 (cuts, bevels, bends), modelling 1200 (rope, chain, sweeps, bolts, gears, text), forge 2200 (blades, hinges, rivets, welds), weapons 1300, guns 900, robots 900, vehicles 700, rooms 1000 (furniture too)
   A person, a creature, clothes: figures 4000, cloth 2100, sewing 900, hair 800, armour 2600 (ornament on anything too)
   Moving: clips 2200, acting 1800 (grips, fights, faces, walks), moving 1100 (slopes, stairs, water), physics 1100 (falls, breaking, ragdolls)
-  Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, places 1000 (forests), covers 800 (moss, snow, grass), water 700, sky 400
+  Land and places: generators 1700 (rocks, trees, walls, roofs, barrels), buildings 800, caves 700 (mines, dungeons), places 1000 (forests), covers 800 (moss, snow, grass), water 700, sky 400
   Surface: textures 2900, materials 900
   Pictures of it: render 2000, atmosphere 1000, effects 1300, show 500
   Rules and cost: checks 600, layout 200, perf 200
@@ -47,7 +47,7 @@ art_build(recipe, assets?)   builds what changed; a line per asset, what fails f
 art_check(path, beside?, size?, more?)  the same checks on a recipe; of any .glb or .gltf all it is and where it is wrong
 art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
-  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} (the top, and the ground) {"layout": true} {"physics": asset}
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} (the top, and the ground) {"layout": true} {"physics": asset} {"walk": [x,y,z]} (caves)
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(path, asset?, overlay="lit"|"clay"|"color"|"normal"|"rough"|"metal"|"ao"|"uv"|"stretch"|"texels"|"faces"|"parts"|"all" or a list,
   "faults": what art_check found, numbered and coloured where it is, the worst close up; more=["hole"]: one check's alone;

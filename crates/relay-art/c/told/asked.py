@@ -12,10 +12,10 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 C = os.path.dirname(HERE)
 # Where a list of calls belongs: how a recipe writes them; a_..: of a value, whatever that is called there.
 WHOSE = {"call_SOLIDS": "solid", "call_MODELS": "solid", "call_PATHS": "path", "call_TEXS": "tex", "call_BODIES": "tex", "call_SUITS": "tex", "call_WORLDS": "world", "call_PLACES": "world",
-    "call_ROOMS": "room", "call_FORGES": "forge", "call_FORGED": "forge", "forged_ARMS": "forge", "forged_GUNS": "forge", "call_ROBOTS": "forge", "call_CARRIED": "forge", "call_CLOTHS": "cloth", "call_SEWS": "cloth",
+    "call_ROOMS": "room", "call_CAVES": "cave", "call_FORGES": "forge", "call_FORGED": "forge", "forged_ARMS": "forge", "forged_GUNS": "forge", "call_ROBOTS": "forge", "call_CARRIED": "forge", "call_CLOTHS": "cloth", "call_SEWS": "cloth",
     "call_PHYSICS": "physics", "call_ALONES": "", "call_START_FIGURE": "", "call_ASSETS": "a", "ON_FIGURE": "f", "ON_PLACE": "p", "call_ON_SOLID": "a_solid", "ON_CLIP": "a_clip", "ON_SIM": "a_sim", "ON_FIELD": "a_field",
-    "ON_MAT": "a_material", "ON_KIT": "a_kit", "ON_PIECE": "a_piece", "ON_SET": "a_set", "ON_XF": "an_xf", "ON_RNG": "an_rng"}
-SPACES = {"solid", "path", "tex", "world", "room", "forge", "cloth", "physics", "vec", "math", "json"}
+    "ON_MAT": "a_material", "ON_KIT": "a_kit", "ON_PIECE": "a_piece", "ON_CAVE": "a_cave", "ON_DUNGEON": "a_dungeon", "ON_SET": "a_set", "ON_XF": "an_xf", "ON_RNG": "an_rng"}
+SPACES = {"cave", "solid", "path", "tex", "world", "room", "forge", "cloth", "physics", "vec", "math", "json"}
 ENGLISH = set("a at b by both of on to up low high long wide deep each every even fit fine half hold how into is just last left like line lines many mark more much name near new off one only open or out over part "
     "path same side size so stand still than that the them then thin this top turn under until wear what when where which with word words way ways as be do go in it no not all any end first from start "
     "cut set run rise fall sink lean bend face hand head foot body bed band border back front high kind ring light dark dry wet age old round flat gap share size step time times top point points".split())

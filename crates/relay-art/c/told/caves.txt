@@ -1,0 +1,25 @@
+Closed places one walks into, each one call that makes its assets, puts and paints them. Metres; z is what one stands on.
+c = cave.natural("Grotto", ways=[[(0,0,0), (2,8,-.5), cave.room((0,18,-1.5), 12, high=7, sky=3, name="hall"), (-6,28,-3)], [(0,18,-1.5), (10,22,-2)]])
+  ways  each from spot to spot: (x, y, z), (x, y, z, wide, high), or cave.room(at, across, high=, sky=, name=), sky= a hole so wide up into the
+    light. One that begins on another branches off it. "out" first or last in it: it comes into the open there; none said, the first spot does,
+    open=False nowhere. Steep ones lie in steps; over 45 degrees is refused
+  or by a seed: seed=, long=55, rooms=2, sides=2 blind ways
+  wide=2.6 high=2.8 of a way  rough=.5  drip=.6 dripstone  pools=.5 of the rooms  water= a height it stands at everywhere
+  Rock Dripstone Water are painted; tex.cover("Rock", "karst") says other
+c = cave.mine("Pit", ways=)  the same, hewn; or seed=, long=60, rooms=1, sides=3. wide=2.6 high=2.5 rough=
+  props=1.8 from set to set, 0 none  rails=True  lamps=9 from one to the next, 0 none
+Both also take open=, water=, piece=14 long, each an asset an engine culls by itself, its rims the next one's at every distance, fine=.10 cells
+c = cave.dungeon("Keep", plan=["#######", "#C#..b#", "#.D..##", "#E##.##"])  a letter a vaulted bay, the first row the northernmost
+  # rock  . floor  E the way in  D door  G gate  C prison cell  ~ channel  > < ^ v a stair down that way, rock at its sides  a b .. floor so named
+  Or by a seed: seed=, rooms=4, size=(13, 11) bays; c.plan is what came, to copy and change
+  bay=3  high=3.2 in a vault's middle  drop=1.65 a stair  age=.4  open=.3 its doors  lamps=6 between torches  dress=True straw, chains
+c.names  c.at("hall") a named spot  c.lamps their flames  c.ends blind ends  c.spots
+c.walk  {high, low (where), wide, narrow, steep, steepest, long, drop, ends} of the rock alone
+art_query(recipe, {"walk": [x,y,z], "to": [[x,y,z], ..]}) goes there on what the engine collides with, all that is put with it: how far, how high and
+  wide and where, the highest step, where one falls. wide=.6 high=1.8 step=.45 slope=45: the body
+```
+c = cave.mine("Pit", seed=4)
+L = [{"ball": p, "r": .05, "power": 60, "color": "#ffb870"} for p in c.lamps[:16]]
+render("pit", camera={"from": (0, 3, 1.5), "to": (0, 14, .9), "lens": 20}, lights=L)
+```
+In Unreal its lamps give light where the recipe has a world.place() with a sky.

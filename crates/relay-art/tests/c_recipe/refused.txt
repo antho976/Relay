@@ -476,3 +476,29 @@ solid.clay().ball((0, 0, 1), 1, both=((0, 0, 1), (0, 0, 1))) # its two places ar
 solid.clay().ball((0, 0, 1), 1, both="w") # which way its mirror image lies over the middle
 solid.ball(1).on((0, 0, 3), way=(0, 0, 0)) # on() `way` is the direction to look in
 solid.ball(1).on() # on() needs `at`
+# Caves, mines, dungeons.
+cave.natural("a b") # `name` is a file name: letters, digits and _, not "a b"
+cave.natural() # needs `name`
+cave.natural("G", ways=[]) # a cave has one way at least
+cave.natural("G", ways=[(0,0,0)]) # a way goes from one spot to another: it has two at least, not 1
+cave.natural("G", ways=[(0,0,0), (1,1)]) # a spot on a way is (x, y, z), or (x, y, z, wide, high), not (1, 1)
+cave.natural("G", ways=[(0,0,0), (0,.2,-3)]) # lie less than half a metre apart on the map
+cave.natural("G", ways=[(0,0,0), (0,2,-3)]) # is steeper than 45 degrees, which nobody walks
+cave.natural("G", ways=[(0,0,0), "out", (0,9,0)]) # the word "out" stands before the first or after the last
+cave.natural("G", ways=[(0,0,0), (0,9,0,.2,2)]) # a way is 0.7 to 20 metres wide and 0.9 to 20 high
+cave.natural("G", ways=[(0,0,0), (0,9000,0)]) # lies within 2000 metres of the origin
+cave.natural("G", rough=3) # `rough`
+cave.natural("G", fine=3) # `fine` is from 0.05 to 0.4, not 3
+cave.room((0,0,0), 9, sky=8) # `sky` is how wide a hole goes up to the sky, at most 0.7 of the room
+cave.mine("P", wide=30) # `wide` is from 1.4 to 8, not 30
+cave.mine("P", ways=[(0,0,0), (0,9,0)], fine=.4).at("x") # no room is named "x"; there is none with a name
+cave.dungeon("K", ["###"]) # that plan is all rock
+cave.dungeon("K", ["E.Q"]) # is no letter of one: # rock
+cave.dungeon("K", ["E>b", "..#"]) # the stair in row 1, letter 2 of the plan has walls
+cave.dungeon("K", ["D."]) # is in a passage: floor at two sides
+cave.dungeon("K", ["E.>.", ".##.", "...."]) # of the plan lie beside each other, and by its stairs their floors are 1.65 metres apart
+cave.dungeon("K", bay=9) # `bay` is how wide one letter of the plan is, 2.4 to 6 metres, not 9
+cave.dungeon("K", high=9) # `high` is how high its vaults are in their middle
+cave.dungeon("K", drop=9) # `drop` is how far one stair goes down
+cave.dungeon("K", rooms=99) # a dungeon of its own has 1 to 20 rooms
+cave.dungeon("K", ["Ea"]).at("z") # the plan has no floor named "z"; there is

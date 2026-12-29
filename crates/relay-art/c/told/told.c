@@ -81,6 +81,9 @@ static const char guns_[] = {
 static const char robots_[] = {
 #embed "robots.txt"
 };
+static const char caves_[] = {
+#embed "caves.txt"
+};
 static const char rooms_[] = {
 #embed "rooms.txt"
 };
@@ -164,6 +167,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"forge", {forge_, sizeof forge_}}, {"swords", {forge_, sizeof forge_}}, {"sword", {forge_, sizeof forge_}}, {"scabbard", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
     {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
     {"robots", {robots_, sizeof robots_}}, {"robot", {robots_, sizeof robots_}}, {"drone", {robots_, sizeof robots_}}, {"mech", {robots_, sizeof robots_}},
+    {"caves", {caves_, sizeof caves_}}, {"cave", {caves_, sizeof caves_}}, {"mine", {caves_, sizeof caves_}}, {"tunnel", {caves_, sizeof caves_}}, {"dungeon", {caves_, sizeof caves_}}, {"walk", {caves_, sizeof caves_}},
     {"rooms", {rooms_, sizeof rooms_}}, {"room", {rooms_, sizeof rooms_}}, {"furniture", {rooms_, sizeof rooms_}}, {"chair", {rooms_, sizeof rooms_}}, {"table", {rooms_, sizeof rooms_}}, {"interior", {rooms_, sizeof rooms_}},
     {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},
     {"layout", {layout_, sizeof layout_}},

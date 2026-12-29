@@ -3,6 +3,7 @@
 #include "cave/cave.h"
 #include "base/sort.h"
 #include "world/ground.h"
+#include "solid/hull.h"
 
 static const float SHELL = 1.3f;            // how thick the rock is that is made round it all
 static inline float wild(const CavernPlan *p, V3 q, float wide_, uint32_t k) { return noise_smooth(mul(q, 1.f / wide_), p->seed + k, (Wrap){0}); }
@@ -62,7 +63,7 @@ static Shape_ of_way(const CavernNear *n, V3 q, V3 as, uint32_t way, size_t from
     o.deep = parted(o.wall, o.floor, p->mine ? 0.10f : 0.30f);
     o.off = side / own;
     // As much as somebody needs to go through upright is always free.
-    if (clear) *clear = mostf(mostf(side - leastf(own * 0.62f, 0.62f), z - leastf(2.15f, high * 0.9f)), 0.13f - z);
+    if (clear) *clear = mostf(mostf(side - leastf(own * 0.68f, 0.72f), z - leastf(2.35f, high * 0.96f)), 0.13f - z);
     return o;
 }
 static Shape_ of_room(const CavernNear *n, const CavernRoom *r, V3 q, V3 as) {
@@ -298,12 +299,12 @@ static Why hewn(Mem *to, const CavernPlan *p, size_t piece, uint8_t level, unsig
     for (size_t c = 0; c < kept.n; c++) {
         const uint32_t v = kept.p[c];
         if (AT(to_, v) == UINT32_MAX) { to_.p[v] = (uint32_t)at.n; PUSH(to, at, net.p.p[v]); PUSH(to, way, q.way.p[v]); PUSH(to, edge, q.edge.p[v]); PUSH(to, low, q.low.p[v]); }
-        if (c % 3 == 2) { PUSH(to, tris, (Tri){{to_.p[kept.p[c - 2]], to_.p[kept.p[c - 1]], to_.p[v]}}); PUSH(to, soft, 1.f); PUSH(to, side, c / 3 < face ? 1.f : 0.f); }
+        if (c % 3 == 2) { PUSH(to, tris, (Tri){{to_.p[kept.p[c - 2]], to_.p[kept.p[c - 1]], to_.p[v]}}); PUSH(to, soft, 1.f); PUSH(to, side, c / 3 < face ? 1.f : -1.f); }
     }
     *out = mesh_of_tris(to, at, tris);
     set_v3(to, out, "normal", BY_POINT, way);
     set_f32(to, out, "soft", BY_FACE, soft);
-    set_f32(to, out, "skin", BY_FACE, side);
+    set_f32(to, out, SLAB_SKIN, BY_FACE, side);
     set_f32(to, out, MARK "edge", BY_POINT, edge);
     set_f32(to, out, MARK "low", BY_POINT, low);
     set_f32(to, out, "mark:own_r", BY_POINT, edge);

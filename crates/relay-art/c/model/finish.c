@@ -323,7 +323,7 @@ Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *don
     }
     if (!bare) switch (done->collide) {
         // The model itself in convex pieces: an engine that reads only such hulls would otherwise wrap it whole in one block.
-        case COLLIDE_MESH: { size_t k; Mesh *all = hull_pieces(mem, body, threads, &k); for (size_t i = 0; i < k; i++) PUSH(mem, out.collision, all[i]); break; }
+        case COLLIDE_MESH: { size_t k; Mesh *all = f32s(body, SLAB_SKIN) ? slab_pieces(mem, body, &k) : hull_pieces(mem, body, threads, &k); for (size_t i = 0; i < k; i++) PUSH(mem, out.collision, all[i]); break; }
         case COLLIDE_BOXES: for (size_t i = 0; i < n; i++) PUSH(mem, out.collision, box_of(mem, &boxes[i])); break;
         case COLLIDE_BOX: case COLLIDE_BALL: case COLLIDE_CAPSULE: { Mesh one; if (order_round(mem, body, done->collide == COLLIDE_BOX ? "box" : done->collide == COLLIDE_BALL ? "ball" : "capsule", &one)) PUSH(mem, out.collision, one); break; }
         case COLLIDE_CONVEX: out.collision = order_convex(mem, body, done->pieces, threads); break;

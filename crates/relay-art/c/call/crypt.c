@@ -30,7 +30,7 @@ static bool read(Star *s, Val v, Plan *p) {
     p->wide = (int)wide; p->high = (int)all.n; p->c = star_room(s, wide * all.n * sizeof *p->c);
     for (int y = 0; y < p->high; y++) for (int x = 0; x < p->wide; x++) {
         const Text t = all.p[p->high - 1 - y]; const char c = (size_t)x < t.n ? t.p[x] : '#';
-        if (!(c == ' ' || (c >= 'a' && c <= 'z') || strchr("#.EDGC<>^~", c)) || !c) { star_fail(s, "%q in %s of the plan is no letter of one: # rock, . floor, E the way in, D door, G gate, C prison cell, > < ^ v a stair that goes down that way, ~ a channel, any other small letter a floor with that name", ((Text){&t.p[x], 1}), recipe_words(where(s, p, x, y))); return false; }
+        if (!(c == ' ' || (c >= 'a' && c <= 'z') || strchr("#.EDGC<>^~", c)) || !c) { star_fail(s, "%q in %s of the plan is no letter of one: # rock, . floor, E the way in, D door, G gate, C prison cell, > < ^ v a stair that goes down that way, ~ a channel, any other small letter a floor with that name", ((Text){&t.p[x], 1}), where(s, p, x, y)); return false; }
         p->c[y * p->wide + x] = (Cell){.is = c == ' ' ? '#' : c};
     }
     return true;
@@ -52,14 +52,14 @@ static bool levelled(Star *s, Plan *p) {
             if (!joined(p, x, y, d)) continue;
             Cell *b = cell(p, x + DX[d], y + DY[d]); const int bd = down_of(b->is), at = a->level + (ad == d), to = bd == 4 ? at : bd == d ? at : at - 1;
             if (!b->seen) { b->seen = true; b->level = to; queue[n++] = (y + DY[d]) * p->wide + x + DX[d]; }
-            else if (b->level != to) { star_fail(s, "%s and %s of the plan lie beside each other, and by its stairs their floors are %g metres apart: rock between them, or a stair less", recipe_words(where(s, p, x, y)), recipe_words(where(s, p, x + DX[d], y + DY[d])), fabs((b->level - to) * p->drop)); return false; }
+            else if (b->level != to) { star_fail(s, "%s and %s of the plan lie beside each other, and by its stairs their floors are %s metres apart: rock between them, or a stair less", where(s, p, x, y), where(s, p, x + DX[d], y + DY[d]), call_say(s, "%.4g", fabs((b->level - to) * p->drop))); return false; }
         }
     }
     for (int y = 0; y < p->high; y++) for (int x = 0; x < p->wide; x++) {
         const Cell *a = cell(p, x, y); const int down = down_of(a->is);
         if (!open_(a->is)) continue;
-        for (int d = 0; d < 4 && down < 4; d++) if (d % 2 != down % 2 && open_(cell(p, x + DX[d], y + DY[d])->is)) { star_fail(s, "the stair in %s of the plan has walls: rock at both its sides, and floor before and after it", recipe_words(where(s, p, x, y))); return false; }
-        if (passage(a->is)) { const bool ns = joined(p, x, y, 0) && joined(p, x, y, 2), ew = joined(p, x, y, 1) && joined(p, x, y, 3); if (ns == ew) { star_fail(s, "the %s in %s of the plan is in a passage: floor at two sides across from each other, rock at the others", recipe_words(a->is == 'D' ? "door" : "gate"), recipe_words(where(s, p, x, y))); return false; } }
+        for (int d = 0; d < 4 && down < 4; d++) if (d % 2 != down % 2 && open_(cell(p, x + DX[d], y + DY[d])->is)) { star_fail(s, "the stair in %s of the plan has walls: rock at both its sides, and floor before and after it", where(s, p, x, y)); return false; }
+        if (passage(a->is)) { const bool ns = joined(p, x, y, 0) && joined(p, x, y, 2), ew = joined(p, x, y, 1) && joined(p, x, y, 3); if (ns == ew) { star_fail(s, "the %s in %s of the plan is in a passage: floor at two sides across from each other, rock at the others", a->is == 'D' ? "door" : "gate", where(s, p, x, y)); return false; } }
         if (!a->seen) ADD(store(s)->recipe.warnings, (RWarning){here(s), recipe_words(call_say(s, "%s of the plan is not reached from its way in", where(s, p, x, y))), T("floor, a door or a stair between them")});
     }
     return true;
