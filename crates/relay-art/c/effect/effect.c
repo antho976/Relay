@@ -11,11 +11,11 @@ EffectUsual effect_usual(Text kind) {
     if (is(kind, "incense")) u.color = v3(0.86f, 0.87f, 0.9f), u.thick = 1.f;
     else if (is(kind, "steam")) u.color = v3(0.95f, 0.95f, 0.95f), u.pace = 1.5f, u.thick = 0.8f;
     else if (is(kind, "chimney")) u.color = v3(0.34f, 0.33f, 0.33f), u.thick = 1.5f;
-    else if (is(kind, "dust")) FILLS(0.54f, 0.46f, 0.1f), u.color = v3(0.62f, 0.52f, 0.4f), u.pace = 1.2f, u.looped = false, u.thick = 0.8f;
+    else if (is(kind, "dust")) FILLS(0.62f, 0.46f, 0.1f), u.color = v3(0.62f, 0.52f, 0.4f), u.pace = 1.2f, u.looped = false, u.thick = 0.8f;
     else if (is(kind, "fire")) FILLS(0.22f, 1.0f, 0.09f), u.color = v3(0.09f, 0.08f, 0.08f), u.pace = 1.6f, u.thick = 0.7f, u.glow = 7.f;
     else if (is(kind, "torch")) FILLS(0.16f, 0.92f, 0.04f), u.color = v3(0.09f, 0.08f, 0.08f), u.pace = 1.6f, u.thick = 0.6f, u.glow = 6.f;
     else if (is(kind, "explosion") || is(kind, "blast")) {
-        if (is(kind, "blast")) FILLS(0.48f, 1.0f, 0.068f); else FILLS(0.69f, 1.0f, 0.54f);
+        if (is(kind, "blast")) FILLS(0.48f, 1.0f, 0.068f); else FILLS(0.84f, 1.0f, 0.54f);
         u.fire[0] = v3(1.f, 0.55f, 0.2f), u.fire[1] = v3(0.95f, 0.2f, 0.025f);
         u.color = v3(0.17f, 0.15f, 0.14f), u.pace = 1.5f, u.looped = false, u.thick = 1.6f, u.glow = 2.f;
     } else if (is(kind, "magic")) {
@@ -466,7 +466,7 @@ static bool drawn(Mem *mem, Sheet *g, EffectMade *out, Wrong *wrong_) {
     Plume plume;
     if (!effect_plume(ask, g->size[1] > g->size[0] ? g->size[1] : g->size[0], &plume)) return file_wrong(wrong_, "no such effect");
     // One that goes round begins when it has settled, and its last frames give way to those before its first.
-    size_t over = 0, first = ask->looped ? plume.full : 1;
+    size_t over = 0, first = ask->looped ? plume.full : ask->pace > 2.f ? 1 + whole_of(ask->pace * 0.5f) : 1;
     if (ask->looped) { over = n * 3 / 8; over = over < 1 ? 1 : over; }
     PlumeSteps steps = {0};
     for (size_t i = 0; i < n + over; i++) PUSH(g->own, steps, first + whole_of(roundf((float)i * ask->pace)));
@@ -510,7 +510,7 @@ static bool drawn(Mem *mem, Sheet *g, EffectMade *out, Wrong *wrong_) {
 }
 bool effect_draw(Mem *mem, const EffectAsk *ask, unsigned threads, EffectMade *out, Wrong *w) {
     *out = (EffectMade){0};
-    if (!ask->frames || ask->frames > 256 || ask->cols > 256 || (ask->cols & (ask->cols - 1)) || ask->size > 8192 || !(ask->pace <= 16.f)) return file_wrong(w, "an effect of more, or less, than there is room for");
+    if (!ask->frames || ask->frames > 256 || ask->cols > 256 || (ask->cols & (ask->cols - 1)) || ask->size > 8192 || !(ask->pace * (float)ask->frames <= 4096.f)) return file_wrong(w, "an effect of more, or less, than there is room for");
     Mem own;
     mem_open(&own);
     Sheet g = {.own = &own, .ask = ask, .threads = threads};

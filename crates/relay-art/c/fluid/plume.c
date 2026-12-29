@@ -25,7 +25,8 @@ bool plume_named(Text kind, Plume *out) {
     if (is(kind, "incense")) {
         // A thread that stands straight, then sways, then folds.
     } else if (is(kind, "smoke")) {
-        BOX(64, 64, 128), p.from = 5.f, p.tall = 0.7f, p.rim = 0.1f, p.rise = 0.035f, p.curl = 0.034f, p.stir = 0.60f, p.stirs = 7.f, p.calm = -4.f, p.gust = 0.12f, p.stray = 0.03f, THINS(50.f, 70.f), p.points = 2200000, p.full = 200;
+        // Stirred no harder than its billows hold together: more makes lace of it.
+        BOX(64, 64, 128), p.from = 5.f, p.tall = 0.7f, p.rim = 0.1f, p.rise = 0.035f, p.curl = 0.034f, p.stir = 0.42f, p.stirs = 7.f, p.calm = -4.f, p.gust = 0.12f, p.stray = 0.05f, THINS(50.f, 70.f), p.points = 2200000, p.full = 200;
     } else if (is(kind, "steam")) {
         BOX(64, 64, 96), p.from = 6.f, p.tall = 0.5f, p.rim = 0.1f, p.rise = 0.024f, p.curl = 0.030f, p.cool = 0.02f, p.stir = 0.32f, p.stirs = 6.f, p.calm = -5.f, p.gust = 0.05f, p.stray = 0.09f, THINS(45.f, 40.f), p.full = 160;
     } else if (is(kind, "chimney")) {
@@ -34,7 +35,8 @@ bool plume_named(Text kind, Plume *out) {
         BOX(96, 80, 56), p.from = 7.f, p.tall = 0.4f, p.rim = 0.2f, p.heat = 0.7f, p.rise = 0.02f, p.curl = 0.05f, p.cool = 0.03f, p.drag = 0.03f, p.stir = 0.55f, p.stirs = 6.f, p.calm = -8.f, p.gust = 0.10f, p.gusts = 14.f, p.stray = 0.09f;
         THINS(26.f, 26.f), p.points = 1800000, p.burst = 10, p.blast = 0.95f, p.full = 90, p.tongues = 0.9f, p.open = false;
     } else if (is(kind, "fire")) {
-        BOX(64, 64, 96), p.from = 9.5f, p.tall = 0.32f, p.rim = 0.1f, p.rise = 0.13f, p.curl = 0.055f, p.cool = 0.04f, p.drag = 0.02f, p.stir = 0.50f, p.stirs = 6.f, p.calm = -2.f, p.gust = 0.16f, p.gusts = 14.f, p.stray = 0.03f;
+        // It burns on a bed and not in a ball: flat at its foot, torn above it.
+        BOX(64, 64, 96), p.from = 11.f, p.tall = 0.14f, p.rim = 0.1f, p.rise = 0.13f, p.curl = 0.075f, p.cool = 0.04f, p.drag = 0.02f, p.stir = 0.70f, p.stirs = 6.f, p.calm = 1.f, p.gust = 0.22f, p.gusts = 14.f, p.stray = 0.04f;
         THINS(16.f, 6.f), p.full = 100, p.tongues = 1.1f, p.burns = true, p.open = false;
     } else if (is(kind, "torch")) {
         BOX(48, 48, 96), p.from = 5.f, p.tall = 0.4f, p.rim = 0.1f, p.rise = 0.17f, p.curl = 0.045f, p.cool = 0.045f, p.drag = 0.02f, p.stir = 0.42f, p.stirs = 5.f, p.calm = 1.f, p.gust = 0.10f, p.gusts = 12.f, p.stray = 0.02f;
