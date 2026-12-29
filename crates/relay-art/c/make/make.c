@@ -21,6 +21,7 @@ MakeTool *make_open(const MakeSet *set) {
     t->grown.shelf = &t->shelf;
     t->levels = level_kept_new(&t->mem);
     t->help = make_help;
+    t->help.threads = t->threads;
     stead_help(&t->help);
     return t;
 }

@@ -7,12 +7,16 @@ for s, k in [("_l", 1), ("_r", -1)]:
     c = c.draw([(.007, -.003, [f.place("lip" + s, (0, .004, .016)), f.place("lip" + s, (0, .018, -.020))])])   # the fold behind it
 a = Asset("SM_Hound"); a.add(c, "Coat"); a.done(tris=120000)
 ```
-solid.form(kind, pose="stand", part="", height, jaw=0, turn={}, like="", seed=0, at, rot, m, and its sliders)   metres, on z = 0, facing -Y, its
+solid.form(kind, pose="stand", part="", height, jaw=0, turn={}, like="", seed=0, seen, at, rot, m, and its sliders)   metres, on z = 0, facing -Y, its
   left at +X. height: of a beast to its withers, of a bird, a person, a skull to the crown, of a fish its length; of a part, that of the whole.
   jaw: open, 0 to 1 (beasts, human, skull). turn: {bone: degrees about (x, y, z)}, with all that hangs on it: x nods it down, z turns it to its
   left. An unknown name or slider is answered with those there are.
 .place(name, by=(0, 0, 0))   where that is, (x, y, z), `by` farther on; asked of the form, or of the clay it went into, moved and turned as it
   is. It stays what it was before a .pull.
+seen="photo:1": the pose and build a photograph shows. First art_match (topic photo) with 8 to 25 points called as the places below, _l and _r its own;
+  then solid.form("hound", seen="photo:1"), or a list of photos, or {"photo:1": {"nose": (1105, 420), ..}}, pixels. Its bones and sliders come as near
+  as they can, the rest is pulled there softly; it lies and is as large as match has it. pose=, sliders and turn= you give stay: say pose= if you know it.
+  Build answers under `printed` how far off each was and which look misread. One photo tells no depth: look from the other sides.
 part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn.
 
 Beasts: hound dog wolf fox cat panther lion bear boar pig rat horse cow goat deer dragon wyvern raptor. Bald: hair is strokes, tufts or

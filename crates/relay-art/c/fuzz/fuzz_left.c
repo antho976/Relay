@@ -31,6 +31,7 @@ static const struct { const char *file, *ask; } LEFT[] = {
     {"some.glb", "{\"op\":\"match\",\"path\":\"some.glb\",\"reference\":\"ref.png\"}"},
     {"art.photos.json", "{\"op\":\"build\",\"recipe\":\"photo.star\"}"},
     {"art.photos.json", "{\"op\":\"match\",\"reference\":\"ref.png\",\"points\":{\"foot\":{\"ref\":[16,30],\"z\":0},\"rim_l\":[18,2],\"rim_r\":[14,2],\"top\":{\"ref\":[16,2],\"x\":0}},\"size\":{\"height\":0.3}}"},
+    {"art.photos.json", "{\"op\":\"build\",\"recipe\":\"fits.star\"}"},
 };
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     if (!n) return 0;

@@ -45,7 +45,7 @@ static D3 placed(const RClay *c, const double *p) {
 }
 // ---- the photographs whose cameras match found by points
 /// What is kept of a photograph: NULL told.
-static const Json *kept(Star *s, Text name) {
+const Json *call_photo(Star *s, Text name) {
     const Text t = store(s)->help->photos;
     Json *all = NEW(Json, (Json){0}); JsonWrong w; Text there = {0};
     if (!t.n) { star_fail(s, "no photograph's camera is known: match with reference=.. and points=.. by name finds it and keeps it in art.photos.json (art_spec topic photo)"); return NULL; }
@@ -63,7 +63,7 @@ static bool kept_v3(const Json *j, D3 *out) {
     return true;
 }
 /// The clay's camera of what is kept; its points are found again by the photograph's name, which `at` is too small for: they lie behind the ways.
-static void stands(Star *s, const Json *j, RClay *c) {
+void call_photo_eye(Star *s, const Json *j, RClay *c) {
     static const char *const WAYS[] = {"right", "up", "back", "from"};
     double f, away, mid[2]; bool ok = json_f64(json_get(j, "f"), &f) && f > 1. && f < 1e9 && json_f64(json_get(j, "away"), &away) && away > 1e-6 && away < 1e6;
     for (size_t k = 0; k < 2 && ok; k++) ok = json_f64(json_at(json_get(j, "c"), k), &mid[k]) && fabs(mid[k]) < 1e6;
@@ -210,9 +210,9 @@ Val call_clay(CALL_ARGS) {
     RClay c = {.unit = call_above(&b, "unit", 1.), .fine = has(&b, "fine") ? call_above(&b, "fine", 1.) : 0.};
     if (has(&b, "seen") && is_text(got(&b, "seen")) && said(got(&b, "seen")).n > 6 && !memcmp(said(got(&b, "seen")).p, "photo:", 6)) {
         Text t = said(got(&b, "seen"));
-        const Json *j = kept(s, (Text){t.p + 6, t.n - 6});
+        const Json *j = call_photo(s, (Text){t.p + 6, t.n - 6});
         if (!j) return WRONG_;
-        stands(s, j, &c);
+        call_photo_eye(s, j, &c);
         if (has(&b, "at") || has(&b, "tilt") || has(&b, "unit")) star_fail(s, "solid.clay() `at`, `tilt` and `unit` are the photograph's own here: places are its pixels");
     } else if (has(&b, "seen")) {
         Text t = call_one_of(&b, "seen", "front", SEEN, COUNT(SEEN));

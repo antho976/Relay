@@ -14,6 +14,7 @@
 // run: all ../tests/c_recipe/cloth.txt
 // run: all ../tests/c_recipe/clay.txt
 // run: all ../tests/c_recipe/form.txt
+// run: all ../tests/c_recipe/form_seen.txt
 // run: refused ../tests/c_recipe/refused.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
@@ -22,6 +23,7 @@
 // run: spoil ../tests/c_recipe/cloth.txt 3000
 // run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/form.txt 600
+// run: spoil ../tests/c_recipe/form_seen.txt 300
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000
@@ -86,7 +88,7 @@ static Val any_tex(CALL_ARGS) {
 static void any_vehicles(Star *s) { (void)s; }
 static void any_water(Star *s, const RWater *told, Text name, bool falls, RSpan span) { RStuff o = {.name = told ? told->name : name, .sheer = falls ? .3 : 0., .span = span}; CallStore *of = star_of(s); PUSH(of->m, of->stuffs, o); }
 static bool any_made(Star *s, RSpan *at, Text *why) { CallStore *of = star_of(s); for (size_t i = 0; i < of->recipe.assets.n; i++) of->recipe.assets.p[i].stuffs = of->stuffs; (void)at; (void)why; return true; }
-static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 0, 0], \"up\": [0, 0, 1], \"back\": [0, -1, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"ear_l\": [0.03, 0.02, 0.26], \"beak\": [0, -0.08, 0.17]}},"
+static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 0, 0], \"up\": [0, 0, 1], \"back\": [0, -1, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"ear_l\": [0.03, 0.02, 0.26], \"beak\": [0, -0.08, 0.17]}, \"seen\": {\"eye_l\": [700, 640], \"ear_l\": [720, 560], \"ear_r\": [560, 565], \"nose\": [640, 700], \"paw_l\": [690, 1300], \"paw_r\": [600, 1300], \"beak\": [630, 900]}},"
     "\"2\": {\"from\": [-1, 0, 0.2], \"right\": [0, -1, 0], \"up\": [0, 0, 1], \"back\": [-1, 0, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"beak\": [0, -0.08, 0.17]}}, \"bad\": {\"from\": [0, 1]}}";
 static const CallHelp HELP = {.photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
