@@ -16,7 +16,8 @@ const void *beast_strew(const void *bodies, Mem *m, const RBeast *of, PeltRow ro
 const void *bird_plumes(Mem *m, const RBird *of, V3s at, Tris tris, unsigned threads);     // bird/plume.h, the same
 void bird_plume(const RBird *of, Text marks, const void *laid, V3s p, V3s n, const float (*still)[6], float px, PlumeSaid *out);
 const GrowthGround *fig_ground(const struct HeadLore *l);       // fig/people.c
-typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; FolkAsk folk; } Ask;
+typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; FolkAsk folk; FigMaps crowd; uint8_t crowd_is[32]; } Ask;
+// crowd: the pictures of the crowd that was asked for last, and which one that is.
 
 static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lore = skull_lore(a->m, a->needs->tool->threads); return a->lore; }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {
@@ -204,9 +205,10 @@ static void folk_pictures(void *of, Mem *m, const char *material, const FolkShee
     taken(m, &x, out, a->needs->tool->threads);
     out->p[out->n - 1].drawings = drawings;
 }
+static bool crowd_maps(Ask *a, Mem *m, const RFigureRecipe *r, FigMaps *out, const char **why);
 static bool one_of_folk(void *of, Mem *m, const RFigureRecipe *r, struct Figure *out, struct Figure **lods, size_t *many, FigMaps *maps, const char **why) {
     Ask *a = of; struct Figure *less; size_t n;
-    return folk_person(&a->folk, m, r, out, lods ? lods : &less, many ? many : &n, why) && (!maps || folk_maps(&a->folk, m, r, maps, why));
+    return folk_person(&a->folk, m, r, out, lods ? lods : &less, many ? many : &n, why) && (!maps || crowd_maps(a, m, r, maps, why));
 }
 /// Who asks for figures, for as long as a recipe is made: its assets ask for bodies too, for what falls on them.
 struct MakeCloth { Ask a; FigPaint painting; FigShop shop; FigAsk with; };
@@ -350,6 +352,34 @@ static bool lies(Mem *m, const Shelf *shelf, const ShelfKey *key, FigAll *out, F
     mem_close(&own);
     return is;
 }
+// ---- the pictures that a crowd shares
+/// By all that its pieces are made on, and what that names; and by the crowd, which says who wears them.
+static ShelfKey crowd_key(Mem *m, const Ask *a, const RFigureRecipe *r, const FolkSaid *said) {
+    Bytes is = {0};
+    for (size_t i = 0; i < said->pieces.n; i++) if (said->pieces.p[i].on) recipe_say_whole(m, &is, recipe_way_RFigureRecipe(), said->pieces.p[i].on);
+    const ShelfKey key = made_as_said(m, a, is, NULL);
+    return shelf_key_with(&key, r->folk->of.key, 32);
+}
+static bool maps_fill(Mem *m, Bytes *to, const void *of) { return fig_maps_keep(m, to, of); }
+/// They lie there by themselves, once for all of the crowd, and are read once for as long as a recipe is made. Who asked to see one of them waited
+/// until every coat of the village was cut and painted again: 9 s for a crowd of four.
+static bool crowd_maps(Ask *a, Mem *m, const RFigureRecipe *r, FigMaps *out, const char **why) {
+    Shelf *shelf = &a->needs->tool->shelf; const FolkSaid *said = folk_of(r, NULL); Mem own; Bytes there;
+    if (!shelf->dir || !said) return folk_maps(&a->folk, m, r, out, why);
+    if (!a->crowd.n || memcmp(a->crowd_is, r->folk->of.key, 32)) {
+        mem_open(&own);
+        const ShelfKey key = crowd_key(&own, a, r, said);
+        a->crowd = (FigMaps){0};
+        const bool is = shelf_get(&own, shelf, "crowd", &key, &there) && fig_maps_kept(a->m, there.p, there.n, &a->crowd);
+        if (!is && folk_maps(&a->folk, a->m, r, &a->crowd, why)) shelved(&own, shelf, "crowd", &key, maps_fill, &a->crowd);
+        mem_close(&own);
+        if (!a->crowd.n) return false;
+        memcpy(a->crowd_is, r->folk->of.key, 32);
+    }
+    *out = (FigMaps){0};
+    for (size_t i = 0; i < a->crowd.n; i++) PUSH(m, *out, a->crowd.p[i]);
+    return true;
+}
 /// Whether so much of it as is wanted lies there; `key`: under which name it does or would, `whole`: under which all of it does.
 /// `mark`: what else a draft hangs on, NULL for none.
 static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, const FigWant *want, const Bytes *mark, FigAll *out, FigNotes *unmade, ShelfKey *key, ShelfKey *whole) {
@@ -365,7 +395,7 @@ static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, co
     const uint8_t like = want->still ? FIG_STILL : FIG_ANY_CLIP;
     if (part && shelf_get(own, shelf, "alike", whole, &said) && said.n == 1 && said.p[0] & like) *key = *whole;
     const char *why;
-    return lies(m, shelf, key, out, unmade) && (!r->folk || folk_maps((FolkAsk *)&needs->cloth->a.folk, m, r, &out->maps, &why));
+    return lies(m, shelf, key, out, unmade) && (!r->folk || crowd_maps(&needs->cloth->a, m, r, &out->maps, &why));
 }
 // ---- for a quick look
 static bool size_fill(Mem *m, Bytes *to, const void *of) { bytes_put(m, to, of, sizeof(uint32_t)); return true; }

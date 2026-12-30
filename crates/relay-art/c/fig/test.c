@@ -13,6 +13,8 @@
 //                               missing, and n times spoilt it is refused, or read whole. Then with a word of it changed
 //   test drafts <recipes> <n>   one that stands for a quick look: with nothing kept as it is by itself; once all of it was made with what its clothes were
 //                               given for its clips, the same whatever was made of it in between; and what lies there of that n times spoilt
+//   test crowd <recipes> <n>    the pictures that a crowd shares lie on the shelf by themselves: each of the crowds the same off it as before, one never with
+//                               what another has on; n times spoilt they are refused, or read whole
 //   test mouth <recipes>        what goes out of a close face while it is painted goes in whole pieces
 //   test haunted <recipes>      a lid on its box, strips round a head, a head without a face, boards nailed over a hole: what the files say of them
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
@@ -29,6 +31,7 @@
 // run: parts ../tests/c_fig/swung.star 10
 // run: all ../tests/c_fig/rows.star
 // run: drafts ../tests/c_fig/drafts.star 6
+// run: crowd ../tests/c_fig/crowd.star 300
 // run: mouth ../tests/c_fig/light.star
 // run: haunted ../tests/c_fig/haunted.star
 // threads: all ../tests/c_fig/light.star
@@ -559,6 +562,37 @@ static void drafts(size_t times) {
     make_close(t);
     printf("%zu figures, %zu of %zu spoilt read all the same\n", many, good, many * times);
 }
+static void crowd(size_t times) {
+    char path[64]; uint64_t is[MOST] = {0}; uint32_t s = 5;
+    snprintf(path, sizeof path, "%s/shelf", folder);
+    MakeTool *t = make_open(&(MakeSet){.threads = 3, .shelf = path});
+    t->shelf.worth = 0.;
+    for (size_t i = 1; i < many; i++) {
+        is[i] = filed(t, text[i]);
+        if (i > 1 && is[i] == is[i - 1]) SAY("another vest and the same files\n");
+    }
+    for (size_t i = 1; i < many; i++) if (filed(t, text[i]) != is[i]) SAY("another crowd off the shelf\nof%s\n", text[i]);
+    if (of_kind("crowd", NULL, NULL, NULL) != many - 1) SAY("not each crowd lies there once\n");
+    if (filed(t, text[1]) != is[1]) SAY("another crowd when its pictures are gone\n");
+    // Its people from the shelf, its pictures too: what they are as bytes, spoilt.
+    Run k; Bytes all = {0}, was = {0}; FigMaps read; size_t good = 0;
+    run(&k, t, text[1]);
+    const FigAll one = entire(&k, 0, &all);
+    if (one.maps.n != 1 || !fig_maps_keep(&k.m, &was, &one.maps) || !fig_maps_kept(&k.m, was.p, was.n, &read) || read.n != one.maps.n) SAY("the pictures of a crowd cannot be kept\n");
+    for (size_t x = 0; x < times; x++) {
+        Mem m; Bytes bad = {0};
+        mem_open(&m);
+        bytes_put(&m, &bad, was.p, was.n);
+        for (uint32_t i = 0, n = 1 + next(&s) % 4; i < n; i++) bad.p[next(&s) % (next(&s) % 2 && bad.n > 400 ? 400 : bad.n)] = (uint8_t)(next(&s) % 3 ? next(&s) % 4 : next(&s));
+        if (next(&s) % 8 == 0) bad.n = next(&s) % bad.n;
+        if (fig_maps_kept(&m, bad.p, bad.n, &read)) { Bytes to = {0}; good++; fig_maps_keep(&m, &to, &read); }
+        mem_close(&m);
+    }
+    ran(&k);
+    make_close(t);
+    lying(true);
+    printf("%zu crowds kept; %zu of %zu spoilt read all the same\n", many - 1, good, times);
+}
 bool fig_mouth_goes(Mem *m, const Mesh *mesh, const Words *mats, Flags *is, V3 *lo, V3 *hi);     // fig/skin.h, for the same reason as fig_write
 /// What goes out of a close face while it is painted. A lining of three rows that hangs on the skin at its first: when some of that went, triangles were
 /// drawn out from the lips to the chest and showed at the throat. A tongue by itself, a tooth, and the wet corner of an eye high above.
@@ -621,6 +655,7 @@ int main(int n, char **a) {
     } else if (!strcmp(a[1], "kept")) kept(times);
     else if (!strcmp(a[1], "parts")) parts(times);
     else if (!strcmp(a[1], "drafts")) drafts(times);
+    else if (!strcmp(a[1], "crowd")) crowd(times);
     else if (!strcmp(a[1], "haunted")) haunted();
     else if (!strcmp(a[1], "fuzz")) fuzz(times);
     else files(kinds, 2, times);
