@@ -223,6 +223,45 @@ static BodySpots corners(Mem *m, const SincePart *p, size_t most_) {
     for (size_t i = 0; i < n; i += step) { const Tri3 *t = &p->tris.p[i / 3]; PUSH(m, o, ((BodySpot){t->p[i % 3], unit(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]))), (uint32_t)(i / 3)})); }
     return o;
 }
+/// The three ways a surface lies along, the longest first: of a table of three by three.
+static void ways_of(const BodySpots *l, V3 mid, V3 out[3]) {
+    double t[3][3] = {{0.}}, v[3][3] = {{1., 0., 0.}, {0., 1., 0.}, {0., 0., 1.}};
+    for (size_t i = 0; i < l->n; i++) { const V3 d = sub(l->p[i].at, mid); for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) t[j][k] += (double)d.c[j] * (double)d.c[k]; }
+    for (int round_ = 0; round_ < 24; round_++) for (int i = 0; i < 2; i++) for (int j = i + 1; j < 3; j++) {
+        if (fabs(t[i][j]) < 1e-300) continue;
+        const double th = (t[j][j] - t[i][i]) / (2. * t[i][j]), ta = (th < 0. ? -1. : 1.) / (fabs(th) + sqrt(th * th + 1.)), c = 1. / sqrt(ta * ta + 1.), d = ta * c;
+        for (int k = 0; k < 3; k++) { const double x = t[k][i], y = t[k][j]; t[k][i] = c * x - d * y; t[k][j] = d * x + c * y; }
+        for (int k = 0; k < 3; k++) { const double x = t[i][k], y = t[j][k]; t[i][k] = c * x - d * y; t[j][k] = d * x + c * y; }
+        for (int k = 0; k < 3; k++) { const double x = v[k][i], y = v[k][j]; v[k][i] = c * x - d * y; v[k][j] = d * x + c * y; }
+    }
+    int by[3] = {0, 1, 2};
+    for (int i = 0; i < 2; i++) for (int j = i + 1; j < 3; j++) if (t[by[j]][by[j]] > t[by[i]][by[i]]) { const int x = by[i]; by[i] = by[j]; by[j] = x; }
+    for (int i = 0; i < 2; i++) out[i] = v3((float)v[0][by[i]], (float)v[1][by[i]], (float)v[2][by[i]]);
+    out[2] = cross(out[0], out[1]);
+}
+/// The long ways of one on those of the other; `which` of the four that do not mirror it.
+static SinceMove laid(const BodySpots *a, const BodySpots *b, V3 ma, V3 mb, int which) {
+    V3 x[3], y[3], p[4], q[4];
+    ways_of(a, ma, x);
+    ways_of(b, mb, y);
+    const float s0 = which & 1 ? -1.f : 1.f, s1 = which & 2 ? -1.f : 1.f, sign[3] = {s0, s1, s0 * s1};
+    p[3] = ma;
+    q[3] = mb;
+    for (int i = 0; i < 3; i++) { p[i] = add(ma, x[i]); q[i] = add(mb, mul(y[i], sign[i])); }
+    // Of middles and ways: three points and where they meet say the turn.
+    SinceMove o = fitted(p, q, 4, false);
+    return o;
+}
+/// How far places are from the other surface on average, once moved.
+static float off_by(Mem *m, const Sides *s, const V3s *from, const SinceMove *by, Nearby *out) {
+    V3s at = {0};
+    double sum = 0.;
+    for (size_t i = 0; i < from->n; i++) PUSH(m, at, since_moved(by, from->p[i]));
+    const Nearby r = reached(m, s->b, &at, s->threads);
+    for (size_t i = 0; i < at.n; i++) sum += (double)r.d.p[i] / (double)at.n;
+    if (out) *out = r;
+    return isfinite(sum) ? (float)sum : FLT_MAX;
+}
 static SinceMove found(Mem *m, const SincePart *a, const SincePart *b, const Sides *s) {
     V3s p = {0}, q = {0};
     const size_t n = a->tris.n * 3;
@@ -234,26 +273,40 @@ static SinceMove found(Mem *m, const SincePart *a, const SincePart *b, const Sid
         for (size_t i = 0; i < p.n; i++) far = mostf(far, len(sub(since_moved(&o, p.p[i]), q.p[i])));
         if (far < 1e-3f * mostf(longest(&b->box), 1e-9f)) return o;
     }
-    // Else step by step: each place goes with the nearest one of the other surface, begun from both middles on each other, or from where they are.
-    SinceMove best = STAYS;
-    float least_ = FLT_MAX;
+    // Else step by step: each place goes with the nearest one of the other surface, begun from where they are, from both middles on each other, and from
+    // their long ways on each other, which lie on one another four ways. The first three of those that begin nearest go on.
+    enum { STARTS = 6, STEPS = 14 };
     V3s from = {0};
+    SinceMove start[STARTS] = {STAYS, STAYS, STAYS, STAYS, STAYS, STAYS};
+    float begun[STARTS];
     for (size_t i = 0, step = s->of_a->n / 400 + 1; i < s->of_a->n; i += step) PUSH(m, from, s->of_a->p[i].at);
-    for (int start = 0; start < 2; start++) {
-        SinceMove o = STAYS;
-        if (!start) { for (int k = 0; k < 3; k++) { o.from.c[k] = (a->box.lo.c[k] + a->box.hi.c[k]) / 2.f; o.to.c[k] = (b->box.lo.c[k] + b->box.hi.c[k]) / 2.f; } }
-        for (int step = 0; step < 14; step++) {
-            V3s at = {0}, kept_a = {0}, kept_b = {0};
-            for (size_t i = 0; i < from.n; i++) PUSH(m, at, since_moved(&o, from.p[i]));
-            const Nearby r = reached(m, s->b, &at, s->threads);
-            double sum = 0.;
-            for (size_t i = 0; i < at.n; i++) sum += (double)r.d.p[i] / (double)at.n;
-            if (sum < (double)least_) { least_ = (float)sum; best = o; }
+    for (int k = 0; k < 3; k++) { start[1].from.c[k] = (a->box.lo.c[k] + a->box.hi.c[k]) / 2.f; start[1].to.c[k] = (b->box.lo.c[k] + b->box.hi.c[k]) / 2.f; }
+    for (int i = 0; i < 4; i++) start[i + 2] = laid(s->of_a, s->of_b, a->mid, b->mid, i);
+    for (int i = 0; i < STARTS; i++) begun[i] = off_by(m, s, &from, &start[i], NULL);
+    // What is as near as that is as near: of a thing that is the same turned round, the way that turns it least is taken.
+    const float same = 0.004f * len(sub(b->box.hi, b->box.lo));
+    SinceMove best = STAYS;
+    float best_is = FLT_MAX;
+    for (int go = 0; go < 3; go++) {
+        int top = -1;
+        for (int i = 0; i < STARTS; i++) if (begun[i] < FLT_MAX && (top < 0 || begun[i] < begun[top] - same || (begun[i] < begun[top] + same && start[i].degrees < start[top].degrees - 1.f))) top = i;
+        if (top < 0) break;
+        SinceMove o = start[top], mine = o;
+        float least_ = FLT_MAX;
+        begun[top] = FLT_MAX;
+        for (int step = 0; step < STEPS; step++) {
+            Nearby r;
+            const float is = off_by(m, s, &from, &o, &r);
+            const bool nearer = is < 0.98f * least_;
+            if (is < least_) { least_ = is; mine = o; }
+            if (!nearer && step > 3) break;
+            V3s x = {0}, y = {0};
             // What is far off is what changed, not what moved.
-            for (size_t i = 0; i < at.n; i++) if ((double)r.d.p[i] <= 2.5 * sum + 1e-9) { PUSH(m, kept_a, from.p[i]); PUSH(m, kept_b, r.on.p[i]); }
-            if (kept_a.n < 6) break;
-            o = fitted(kept_a.p, kept_b.p, kept_a.n, false);
+            for (size_t i = 0; i < from.n; i++) if (r.d.p[i] <= 2.5f * is + 1e-9f) { PUSH(m, x, from.p[i]); PUSH(m, y, r.on.p[i]); }
+            if (x.n < 6) break;
+            o = fitted(x.p, y.p, x.n, false);
         }
+        if (least_ < best_is - same || (least_ < best_is + same && mine.degrees < best.degrees - 1.f)) { best_is = least_; best = mine; }
     }
     return best;
 }
