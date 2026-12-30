@@ -1152,6 +1152,10 @@ def instance(material, folder, body, path=None):
             unsure.add(path)
     if named is None and ("GrainMap" in maps) != edit.get_material_instance_static_switch_parameter_value(mi, "Grain"):
         edit.set_material_instance_static_switch_parameter_value(mi, "Grain", "GrainMap" in maps)
+    for index, name in GRAIN_SETS if named is None and "GrainMap" in maps else ():
+        on = material["grain"].get("set") == index if material.get("grain") else False
+        if on != edit.get_material_instance_static_switch_parameter_value(mi, name):
+            edit.set_material_instance_static_switch_parameter_value(mi, name, on)
     over = mi.get_editor_property("base_property_overrides")
     blend = {"MASK": unreal.BlendMode.BLEND_MASKED, "BLEND": unreal.BlendMode.BLEND_TRANSLUCENT}.get(material["alpha"])
     for key, value in (("override_blend_mode", blend is not None), ("blend_mode", blend or unreal.BlendMode.BLEND_OPAQUE), ("override_two_sided", material["two_sided"]), ("two_sided", material["two_sided"]),

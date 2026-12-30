@@ -63,6 +63,7 @@ BRANCH if (Much > 0 || Rests > 0.5)
     Out = float4(mul(Round, Lean), 1 + Is.b / 128, Is.a / 256);
 }
 return Out;"""
+GRAIN_SETS = ((2, "GrainThirdUVs"), (3, "GrainFourthUVs"))
 ROUGHER = "float R = clamp(Rough + Fine.a, 0.03, 1); return pow(R * R * R * R + Spread, 0.25);"
 # Where one tile lies: light goes under the skin of a set, and not under the clothes in it.
 ONLY = """float Side, High;
@@ -92,6 +93,9 @@ def bring_grain():
         say("notes", said["why"])
     if not said.get("tiles") or not have and not said.get("file"):
         return None
+    if have and kind(load(GRAIN)) == "Texture2DArray" and not load(GRAIN).get_editor_property("never_stream"):
+        at_once(load(GRAIN), (("never_stream", True),))
+        touch(load(GRAIN))
     if have and (tag(load(GRAIN), "RelayGrain") == str(said["library"]) or not said.get("file")):
         return load(GRAIN)
     for file, name in ((said["none"], GRAIN + "_None"), (said["file"], GRAIN)):
@@ -106,7 +110,9 @@ def bring_grain():
     if kind(array) != "Texture2DArray":
         say("notes", "the fine tiles did not come in as one array of textures, so painted things are without their last millimetre")
         return None
-    at_once(array, (("srgb", False), ("compression_settings", unreal.TextureCompressionSettings.TC_BC7), ("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)))
+    # How often a tile repeats is said in code, where what streams textures cannot see it: it kept 64 pixels of 512, and threads of half a
+    # millimetre became ribs of a whole one. So all of it is always there, 20 MB a game.
+    at_once(array, (("srgb", False), ("compression_settings", unreal.TextureCompressionSettings.TC_BC7), ("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD), ("never_stream", True)))
     tag(array, "RelayGrain", str(said["library"]))
     touch(array)
     say("renewed" if have else "new", short(GRAIN))
@@ -135,6 +141,9 @@ def grain_of(material, beside, at):
     if not said and material["bare"] and asset_exists(at(beside + "_Grain")):
         said = dict(json.loads(tag(load(at(beside + "_Grain")), "RelayGrainSays") or "{}"), picture=beside + "_Grain")
     if not said or not said.get("picture") or "metres" not in said:
+        return {}, {}
+    if said.get("set", 1) > 3:
+        say("notes", "%s: its fine tiles lie by UV set %d, and only sets 1 to 3 are read here, so it is without them; take a set of UVs it does not use from the model" % (material["name"], said["set"]))
         return {}, {}
     # What is in the game counts, though relay-art may be gone from this machine since.
     grain_library()
@@ -186,7 +195,13 @@ def with_grain(new, link, number, uv, face, normal, rough):
     spread.set_editor_property("output_name", "Spread")
     spread.set_editor_property("output_type", T.CMOT_FLOAT1)
     fine = code(text, T.CMOT_FLOAT4, "Fine tiles", 2700, "UV", "UV2", "DX1", "DY1", "DX2", "DY2", "Map", "Tiles", "Own1", "Own2", "OwnSize", "Metres", "Strength", "Second", "Rests", additional_outputs=[spread])
-    second = new(unreal.MaterialExpressionTextureCoordinate, -1500, 3300, coordinate_index=1)
+    # The set in metres is the one after those the model has of its own: each further one behind a switch, so only who has it pays for it.
+    second = new(unreal.MaterialExpressionTextureCoordinate, -1900, 3300, coordinate_index=1)
+    for index, name in GRAIN_SETS:
+        further = new(unreal.MaterialExpressionStaticSwitchParameter, -1700, 3200 + 100 * index, parameter_name=name, default_value=False)
+        link(new(unreal.MaterialExpressionTextureCoordinate, -1900, 3300 + 100 * index, coordinate_index=index), "", further, "True")
+        link(second, "", further, "False")
+        second = further
     for of, last, y in ((uv, "1", 2700), (second, "2", 3300)):
         for name, cls, under in (("DX", unreal.MaterialExpressionDDX, 0), ("DY", unreal.MaterialExpressionDDY, 100)):
             change = new(cls, -1100, y + under)

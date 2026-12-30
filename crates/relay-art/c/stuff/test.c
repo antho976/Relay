@@ -327,6 +327,13 @@ static int all(void) {
     uint64_t h = 0;
     grain_ready(k.tiles, ~(uint64_t)0 >> (64 - GRAIN_TILES), 8);
     for (uint32_t i = 1; i < GRAIN_TILES; i++) { const GrainDrawn *d = grain_drawn(k.tiles, i); h = hashed(h, &d->size, sizeof d->size); }
+    // 44 threads a tile: where 64 pixels cannot hold them they are gone, and not there as 20 wider ones.
+    {
+        const GrainDrawn *d = grain_drawn(k.tiles, (uint32_t)grain_number("cordura"));
+        double was[2] = {0., 0.};
+        for (int i = 0; i < 2; i++) { const size_t n = (size_t)PLOT >> (2 + i); for (size_t j = 0; j < n * n; j++) { const double x = (double)d->copies[2 + i][j].c[0] - 128.; was[i] += x * x / (double)(n * n); } }
+        if (was[0] < 400. || was[1] > 20.) { printf("a weave's copies: %g and %g\n", was[0], was[1]); return 1; }
+    }
     Bytes array = {0};
     grain_array(&m, k.tiles, 8, &array);
     h = hashed(h, array.p, array.n);

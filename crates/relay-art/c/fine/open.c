@@ -178,6 +178,8 @@ static bool all_there(FineFile *f) {
     for (size_t i = 0; i < weft_many(mats); i++) if (!textures_in(f, mats->p[i].is, 0)) return false;
     return true;
 }
+/// What stands for a thing where others bump into it is not seen, by the names Unreal has for it.
+static bool hull(const char *name) { return !strncmp(name, "UCX_", 4) || !strncmp(name, "UBX_", 4) || !strncmp(name, "USP_", 4) || !strncmp(name, "UCP_", 4); }
 bool weft_open(Mem *m, const uint8_t *glb, size_t n, FineFile *f) {
     JsonWrong w;
     *f = (FineFile){.m = m};
@@ -208,6 +210,7 @@ bool weft_open(Mem *m, const uint8_t *glb, size_t n, FineFile *f) {
         Tree *mesh = nth(meshes, which);
         if (!seen.p[i] || !mesh || done.p[which]) continue;
         done.p[which] = 1;
+        if (hull(weft_called(f, node, "")) || hull(weft_called(f, mesh, ""))) continue;
         const Xf in = jot_none(jot_get(node, "skin")) ? put.p[i] : by_bones(f, node, &put);
         Tree *prims = there(mesh, "primitives");
         for (size_t k = 0; k < weft_many(prims); k++) {

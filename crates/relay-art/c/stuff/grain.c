@@ -11,14 +11,39 @@ int grain_number(const char *name) {
 static uint8_t byte(float x, float by) { return (uint8_t)fwithin(128.5f + x * by, 1.f, 255.f); }
 
 /// Each half as large behind the first, down to one pixel, in the room that `to` has for them.
-static void copied(GrainDrawn *d, Rgba *to) {
+/// One half the size of the other. A plain mean of four keeps threads finer than its pixels as threads of another width: 44 of them in 64 pixels
+/// were ribs of twice their size. This one, twelve pixels wide (Lanczos), lets them go.
+static void halved(const Rgba *from, size_t n, Rgba *to) {
+    static const float much[6] = {0.446385f, 0.135505f, -0.066637f, -0.033999f, 0.015056f, 0.003689f};
+    const size_t half = n / 2;
+    Mem own;
+    mem_open(&own);
+    typedef struct { float c[4]; } Four;
+    Four *rows = NULL;
+    size_t cap = 0;
+    rows = mem_grow(&own, NULL, &cap, half * n, sizeof *rows);
+    for (size_t y = 0; y < n; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
+        float sum = 0.f;
+        for (size_t k = 0; k < 6; k++) sum += much[k] * (float)(from[y * n + (x * 2 + 1 + k) % n].c[c] + from[y * n + (x * 2 + n * 6 - k) % n].c[c]);
+        rows[y * half + x].c[c] = sum;
+    }
+    for (size_t y = 0; y < half; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
+        float sum = 0.f;
+        for (size_t k = 0; k < 6; k++) sum += much[k] * (rows[(y * 2 + 1 + k) % n * half + x].c[c] + rows[(y * 2 + n * 6 - k) % n * half + x].c[c]);
+        to[y * half + x].c[c] = (uint8_t)fwithin(sum + 0.5f, 0.f, 255.f);
+    }
+    mem_close(&own);
+}
+/// The tiles from before `halved` keep the copies they had: what is painted with them stays as it was.
+static void copied(GrainDrawn *d, Rgba *to, bool old) {
     d->copies[0] = to;
     size_t n = N;
     for (int k = 1; k < GRAIN_COPIES; k++) {
         const Rgba *from = to;
         to += n * n;
         size_t half = n / 2;
-        for (size_t y = 0; y < half; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
+        if (!old) halved(from, n, to);
+        else for (size_t y = 0; y < half; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
             const Rgba *q = from + y * 2 * n + x * 2;
             to[y * half + x].c[c] = (uint8_t)((float)((unsigned)q[0].c[c] + q[1].c[c] + q[n].c[c] + q[n + 1].c[c]) / 4.f + 0.5f);
         }
@@ -40,7 +65,7 @@ GrainDrawn grain_given(Mem *m, const Rgba *px, const float size[2]) {
     size_t cap = 0;
     to = mem_grow(m, NULL, &cap, (PLOT_ALL * 4 - 1) / 3, sizeof *to);
     copy(to, px, PLOT_ALL * sizeof *px);
-    copied(&d, to);
+    copied(&d, to, false);
     return d;
 }
 
@@ -80,7 +105,7 @@ GrainDrawn grain_draw(Mem *m, uint32_t number) {
     to = mem_grow(m, NULL, &cap, (PLOT_ALL * 4 - 1) / 3, sizeof *to);
     for (size_t i = 0; i < PLOT_ALL; i++) to[i] = (Rgba){{byte(lean[0][i] - whole[0], 127.f), byte(lean[1][i] - whole[1], 127.f), byte(p.tone[i], 256.f), byte(p.rough[i], 256.f)}};
     mem_close(&own);
-    copied(&d, to);
+    copied(&d, to, number <= GRAIN_FIRST);
     return d;
 }
 

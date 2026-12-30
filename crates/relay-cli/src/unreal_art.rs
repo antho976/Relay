@@ -491,7 +491,11 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             one["grain"] = json!({"picture": picture, "metres": grain["metres"], "strength": grain["strength"], "library": grain["library"]});
             used.entry(picture).or_insert("grain");
             // Laid by `relay-art fine`: on the second set of UVs, in metres, and with tiles of the maker's own.
-            if grain["texCoord"] == 1 { (one["grain"]["second"], one["grain"]["rests"]) = (json!(true), json!(grain["rests"] == true)); }
+            // A model with more sets of its own has it on the one after them.
+            if let Some(set) = grain["texCoord"].as_u64().filter(|set| *set > 0) {
+                (one["grain"]["second"], one["grain"]["rests"]) = (json!(true), json!(grain["rests"] == true));
+                if set > 1 { one["grain"]["set"] = json!(set); }
+            }
             let own: Vec<Value> = grain["own"].as_array().into_iter().flatten().take(2).filter_map(|tile| Some(json!({"picture": glb.picture(&json!({"index": tile["texture"]}))?, "metres": tile["metres"]}))).collect();
             for tile in &own { used.entry(tile["picture"].as_str().unwrap_or_default().to_string()).or_insert("own_tile"); }
             if !own.is_empty() { one["grain"]["own"] = json!(own); }

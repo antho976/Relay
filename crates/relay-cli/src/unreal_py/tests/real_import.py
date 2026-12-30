@@ -282,6 +282,20 @@ def grounds():
     check(run("vale", all=True)["ok"] and [by.get_landscape_resolution(one).x for one in by.get_landscapes()] == [253], "and is when all is asked for")
 
 
+def laid():
+    """A tile laid by relay-art's `fine`: it lies by the second set of UVs, which is in metres, so in full precision."""
+    first = run("laid")
+    check(first["ok"] and not first.get("wrong"), "a model with a tile laid on it comes in: %s" % first.get("wrong"))
+    mesh = unreal.load_asset("/Game/Laid/SM_Laid")
+    build = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).get_lod_build_settings(mesh, 0)
+    check(build.get_editor_property("use_full_precision_u_vs"), "its UVs are kept in full")
+    look, E = mesh.get_material(0), unreal.MaterialEditingLibrary
+    number = lambda name: E.get_material_instance_scalar_parameter_value(look, name)
+    check(E.get_material_instance_static_switch_parameter_value(look, "Grain") and (number("GrainSecond"), number("GrainRests"), number("GrainMetres")) == (1.0, 1.0, 1.0), "its material lays it so: %s" % [number(n) for n in ("GrainSecond", "GrainRests", "GrainMetres")])
+    check(E.get_statistics(look).num_pixel_shader_instructions > 0, "and compiles")
+    check("new" not in run("laid"), "and again changes nothing")
+
+
 def shod():
     """Somebody in boots and gloves comes in whole."""
     first = run("shod")
@@ -480,6 +494,8 @@ try:
         dolls()
         if os.path.exists(os.path.join(STEPS, "shod")):
             grounds()
+            if os.path.exists(os.path.join(STEPS, "laid")):
+                laid()
             shod()
             goes_on = Moving()
     else:

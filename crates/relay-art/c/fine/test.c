@@ -252,6 +252,15 @@ static void refused(void) {
         const char *why = weft_put(m, b.p, b.n, &w, 1, &out, &told);
         hold(why && strstr(why, SAYS[i]), F("refusal %d says: %s", i, why ? why : "nothing"));
     }
+    // A hull is no surface, whatever it wears.
+    Bytes dull = {0}, never = {0};
+    FineTold none = {0};
+    FineWish any = {0};
+    PUSH(m, any.lays, lay_of("cordura"));
+    bytes_put(m, &dull, b.p, b.n);
+    for (size_t i = 0; i + 6 < dull.n; i++) if (!memcmp(dull.p + i, "SM_Bag", 6)) memcpy(dull.p + i, "UCX_Ba", 6);
+    const char *hull = weft_put(m, dull.p, dull.n, &any, 1, &never, &none);
+    hold(hull && strstr(hull, "no surface"), F("a hull says: %s", hull ? hull : "nothing"));
     Bytes bare = {0}, clad = {0};
     bytes_put(m, &bare, b.p, b.n);
     for (size_t i = 0; i + 12 < bare.n; i++) if (!memcmp(bare.p + i, "\"material\":0", 12)) memcpy(bare.p + i, "\"no_matter\":", 12), bare.p[i + 11] = '0', bare.p[i + 10] = ':', bare.p[i + 9] = '"';

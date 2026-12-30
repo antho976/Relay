@@ -134,7 +134,7 @@ class Texture2D(Asset):
 
 class Texture2DArray(Asset):
     def __init__(self):
-        Asset.__init__(self, srgb=True, compression_settings="TC_DEFAULT", lod_group="TEXTUREGROUP_WORLD")
+        Asset.__init__(self, srgb=True, never_stream=False, compression_settings="TC_DEFAULT", lod_group="TEXTUREGROUP_WORLD")
 
 
 class Material(Asset):
@@ -925,10 +925,10 @@ for version in (8, 9):
     check(chest["ok"] and "relay-art is not installed" in chest["notes"] and not wood.values.get("Grain", False) and short(plain.path) == "M_Art" and drawn() == "2", [chest, tags[plain.path]])
     chest = run("chest")
     tiles = world.get("/Game/Relay/T_ArtGrain")
-    check(chest["ok"] and "wrong" not in chest and tiles is not None and type(tiles).__name__ == "Texture2DArray" and not tiles.srgb and tiles.compression_settings == "TC_BC7", chest)
+    check(chest["ok"] and "wrong" not in chest and tiles is not None and type(tiles).__name__ == "Texture2DArray" and not tiles.srgb and tiles.compression_settings == "TC_BC7" and tiles.never_stream, chest)
     check(wood.values["Grain"] is True and wood.values["GrainMap"] is mine and (wood.values["GrainMetres"], wood.values["GrainStrength"]) == (0.75, 1.5), wood.values)
     check((mine.srgb, mine.compression_settings, mine.mip_gen_settings, mine.never_stream) == (False, "TC_VECTOR_DISPLACEMENTMAP", "TMGS_NO_MIPMAPS", True), "the picture that says which tile lies where is numbers: %s" % mine.__dict__)
-    check(drawn() == "2g1.2" and [n.cls.name for n in plain.nodes].count("MaterialExpressionStaticSwitchParameter") == 3, [tags[plain.path], [n.cls.name for n in plain.nodes]])
+    check(drawn() == "2g1.2" and [n.cls.name for n in plain.nodes].count("MaterialExpressionStaticSwitchParameter") == 5, [tags[plain.path], [n.cls.name for n in plain.nodes]])
     # The code that lays them is compiled by hlsl.py, which the test runs after this.
     fine = next(n for n in plain.nodes if getattr(n, "description", "") == "Fine tiles")
     shapes = dict(UV=2, UV2=2, DX1=2, DY1=2, DX2=2, DY2=2, Map="picture", Tiles="array", Own1="picture", Own2="picture", OwnSize=4, Metres=1, Strength=1, Second=1, Rests=1)
