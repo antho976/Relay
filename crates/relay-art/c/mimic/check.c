@@ -38,19 +38,21 @@ static void eye_looks(Mem *m, const Judge *j, int side, V3s at, bool shuts, Mimi
     if (!e->is) return;
     if (shuts && l->open >= 12) {
         const Bvh skin = bvh_new(m, laid(m, at, l->cover), 1); V3 sum = mimic_none(); size_t many = 0;
-        for (size_t i = 0; i < WAYS; i++) { const V3 w = way_of(e, i); if (mimic_seen(e, &skin, w)) { many++; sum = add(sum, w); } }
-        // The very corner, where the wet of an eye lies, is let be.
-        if (many * 40 > l->open) { o->bare = (float)many * l->each; o->bare_at = add(e->mid, mul(unit(sum), e->r)); }
+        for (size_t i = 0; i < WAYS; i++) { const V3 w = way_of(e, i); if (mimic_seen(e, &skin, w) && mimic_seen(e, &skin, unit(add(w, mul(e->up, 0.04f))))) { many++; sum = add(sum, w); } }
+        // The very corner, where the wet of an eye lies, is let be, and a line as thin as a hair.
+        if (many * 16 > l->open) { o->bare = (float)many * l->each; o->bare_at = add(e->mid, mul(unit(sum), e->r)); }
     }
     size_t many = 0; float deep = 0.f; V3 where = mimic_none(); Bvh skin = {0};
     for (size_t i = 0; i < l->near.n; i++) {
         const uint32_t v = l->near.p[i]; const V3 a = sub(j->f->mesh.at.p[v], e->mid), b = sub(at.p[v], e->mid); const float was = len(a), is = len(b);
         if (!(is > 1e-9f) || dot(b, e->ahead) < 0.3f * is || was < mimic_round(e, mul(a, 1.f / was)) - 0.01f * e->r) continue;
         const float in = mimic_round(e, mul(b, 1.f / is)) - is;
-        if (in <= 0.03f * e->r) continue;
+        if (in <= 0.08f * e->r) continue;
         // In a fold nobody sees it: it is one where the ball comes out there.
         if (!skin.nodes.n) skin = bvh_new(m, laid(m, at, l->cover), 1);
-        if (mimic_seen(e, &skin, mul(b, 1.f / is))) { many++; if (in > deep) { deep = in; where = at.p[v]; } }
+        // Nor that a lid's edge has it before itself: farther on it is hidden then.
+        const V3 way = mul(b, 1.f / is), off = sub(way, mul(e->ahead, dot(way, e->ahead))), on = unit(add(way, mul(unit(off), len(off) > 0.f ? 0.14f : 0.f)));
+        if (mimic_seen(e, &skin, way) && mimic_seen(e, &skin, on)) { many++; if (in > deep) { deep = in; where = at.p[v]; } }
     }
     if (many >= 3 && deep > o->sunk) { o->sunk = deep; o->sunk_at = where; }
 }
@@ -122,7 +124,16 @@ MimicLooks mimic_looks(Mem *to, const Figure *f, unsigned threads) {
             PUSH(m, j.skin, ((Tri){{v[0], v[1], v[2]}}));
             for (int c = 0; c < 3; c++) if (!on.p[v[c]]) { on.p[v[c]] = 1; PUSH(m, j.lips, v[c]); }
         }
-        const Bvh teeth = bvh_new(m, laid(m, g->at, j.teeth), threads), skin = bvh_new(m, laid(m, g->at, j.skin), threads); const V3s up = outward(m, g->at, j.skin);
+        const Bvh skin = bvh_new(m, laid(m, g->at, j.skin), threads); const V3s up = outward(m, g->at, j.skin);
+        // A tusk is to stand out: what does at rest is no tooth that comes through.
+        { size_t many; const Ids of = mimic_pieces(m, g, &many); const Bvh all = bvh_new(m, laid(m, g->at, j.teeth), threads); Flags out_ = {0}; Tris in = {0}; SIZED(m, out_, many); FILL(out_, 0);
+          for (size_t i = 0; i < j.lips.n; i++) {
+              const uint32_t v = j.lips.p[i]; const V3 u = up.p[v]; const float l = len(u); Hit t;
+              if (l > 0.f && u.c[1] < -0.35f * l && bvh_ray(&all, add(g->at.p[v], mul(u, 1e-4f * j.size / l)), mul(u, 1.f / l), 0.1f * j.size, &t) && !bvh_meets(&skin, add(g->at.p[v], mul(u, 1e-4f * j.size / l)), mul(u, 1.f / l), t.t)) out_.p[AT(of, AT(j.teeth, t.tri).v[0])] = 1;
+          }
+          for (size_t i = 0; i < j.teeth.n; i++) if (!out_.p[of.p[j.teeth.p[i].v[0]]]) PUSH(m, in, j.teeth.p[i]);
+          j.teeth = in; }
+        const Bvh teeth = bvh_new(m, laid(m, g->at, j.teeth), threads);
         // What has teeth before it as it stands is made so: a tusk, the back of a lip.
         for (size_t i = 0; i < j.lips.n; i++) { const V3 u = up.p[j.lips.p[i]]; const float l = len(u); PUSH(m, j.behind, l > 0.f && before(&teeth, &skin, g->at.p[j.lips.p[i]], mul(u, 1.f / l), j.size) > 0.f); }
     }

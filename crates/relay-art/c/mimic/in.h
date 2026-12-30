@@ -57,6 +57,7 @@ float mimic_outer(const MimicHead *h, const MimicMouth *k, float angle, float z)
 Ids mimic_is(const MimicHead *h);
 Ids mimic_weld(Mem *m, const MimicHead *h, Flags *above);                 // by point the first of its place; of the lips each its own, though they lie on each other. above: it is of the skin over the line between them
 Floats mimic_sides(Mem *m, const MimicHead *h);                          // of a mouth that is open: by point 1 for the upper lip's to -1 for the lower's, 0 for neither
+Ids mimic_pieces(Mem *m, const Mesh *g, size_t *many);                    // by point the piece it is of, of faces that hang together by whole edges
 void mimic_skin(Mem *m, MimicHead *h);                                   // the tree over its skin, made anew
 bool mimic_said(const MimicAsk *a, const char *name, size_t many, V3 *out);
 void mimic_note(Mem *m, MimicHead *h, const char *how, ...) __attribute__((format(printf, 3, 4)));

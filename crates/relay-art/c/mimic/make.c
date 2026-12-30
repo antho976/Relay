@@ -107,7 +107,7 @@ static bool sorted(Mem *m, MimicHead *h, const char **why) {
     return true;
 }
 /// By point the piece it is of, where faces hang together by whole edges: gums that only touch each other are two.
-static Ids pieces(Mem *m, const Mesh *g, size_t *many) {
+Ids mimic_pieces(Mem *m, const Mesh *g, size_t *many) {
     const Ids same = open_same(m, g->at); const OpenEdges edges = open_edges(m, g, same, NULL); Ids up = {0}, of = {0};
     for (size_t t = 0; t < faces_of(g); t++) PUSH(m, up, (uint32_t)t);
     #define TOP(x) ({ uint32_t r_ = (x); while (up.p[r_] != r_) { up.p[r_] = up.p[up.p[r_]]; r_ = up.p[r_]; } r_; })
@@ -129,7 +129,7 @@ static float with_jaw(const V3s teeth[2], float line, float w, V3 p) {
 }
 /// Teeth of its own by where they stand; and of a mouth that has walls already which points those are.
 static void inner(Mem *m, MimicHead *h) {
-    const Mesh *g = &h->f->mesh; const Ids is = mimic_is(h); const MimicMouth *k = &h->mouth; size_t many; const Ids shell = pieces(m, g, &many); Floats z = {0}, n = {0}; float reach; const float line = mimic_line(k, 0.f, &reach), w = k->wide, front = k->axis.c[1] - reach;
+    const Mesh *g = &h->f->mesh; const Ids is = mimic_is(h); const MimicMouth *k = &h->mouth; size_t many; const Ids shell = mimic_pieces(m, g, &many); Floats z = {0}, n = {0}; float reach; const float line = mimic_line(k, 0.f, &reach), w = k->wide, front = k->axis.c[1] - reach;
     SIZED(m, z, many); SIZED(m, n, many); FILL(z, 0.f); FILL(n, 0.f);
     Floats over = {0}; SIZED(m, over, many); FILL(over, 0.f);
     for (size_t v = 0; v < g->at.n; v++) { z.p[AT(shell, v)] += g->at.p[v].c[2]; n.p[shell.p[v]] += 1.f; over.p[shell.p[v]] += g->at.p[v].c[2] > mimic_line(k, mimic_angle(k, g->at.p[v], NULL), NULL) ? 1.f : 0.f; }

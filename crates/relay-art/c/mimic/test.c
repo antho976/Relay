@@ -25,18 +25,18 @@ static const V3 EYE = {{3.2f, -7.2f, 0.f}};
 static const float BIG = 1.2f;
 static float mixed(float a, float b, float k) { const float h = withinf(0.5f + 0.5f * (b - a) / k, 0.f, 1.f); return b + (a - b) * h - k * h * (1.f - h); }
 static float egg(V3 p, V3 c, V3 r) { const V3 d = sub(p, c), q = v3(d.c[0] / r.c[0], d.c[1] / r.c[1], d.c[2] / r.c[2]); const float l = len(q), g = len(v3(q.c[0] / r.c[0], q.c[1] / r.c[1], q.c[2] / r.c[2])); return l * (l - 1.f) / mostf(g, 1e-6f); }
-static float bar(V3 p, V3 a, V3 b, float r) { const V3 d = sub(b, a); return len(sub(p, add(a, mul(d, withinf(dot(sub(p, a), d) / dot(d, d), 0.f, 1.f))))) - r; }
-static V3 lip(float t) { return v3(2.65f * t, -10.35f + 1.35f * t * t, -7.05f - 0.1f * t); }
-static float lips(V3 p, V3 off, float rise, float r) { float d = FAR_OFF; for (int i = 0; i < 6; i++) { const float a = (float)i / 6.f, b = (float)(i + 1) / 6.f; V3 x = add(lip(a), off), y = add(lip(b), off); x.c[2] += rise * (1.f - a); y.c[2] += rise * (1.f - b); d = leastf(d, bar(p, x, y, r)); } return d; }
+static float bar(V3 p, V3 a, V3 b, float r, float to) { const V3 d = sub(b, a); const float t = withinf(dot(sub(p, a), d) / dot(d, d), 0.f, 1.f); return len(sub(p, add(a, mul(d, t)))) - (r + (to - r) * t); }
+static V3 lip(float t) { return v3(2.65f * t, -10.35f + 1.35f * t * t, -7.05f - 0.1f * t + 0.12f * sinf(3.1f * t)); }
+static float lips(V3 p, V3 off, float rise, float r, float to) { float d = FAR_OFF; for (int i = 0; i < 6; i++) { const float a = (float)i / 6.f, b = (float)(i + 1) / 6.f; V3 x = add(lip(a), off), y = add(lip(b), off); x.c[2] += rise * (1.f - a); y.c[2] += rise * (1.f - b); d = leastf(d, bar(p, x, y, r + (to - r) * a, r + (to - r) * b)); } return d; }
 static float head(V3 p) {
     p.c[0] = fabsf(p.c[0]);
     float d = egg(p, v3(0.f, 1.f, 3.3f), v3(7.3f, 9.4f, 8.4f));
     d = mixed(d, egg(p, v3(0.f, -2.7f, -4.2f), v3(5.9f, 6.7f, 7.4f)), 2.f);
-    d = mixed(d, bar(p, v3(0.f, -8.3f, 0.9f), v3(0.f, -10.6f, -3.6f), 0.95f), 1.1f);
+    d = mixed(d, bar(p, v3(0.f, -8.3f, 0.9f), v3(0.f, -10.6f, -3.6f), 0.95f, 0.95f), 1.1f);
     d = mixed(d, egg(p, v3(0.f, -7.2f, -7.f), v3(3.4f, 2.7f, 3.f)), 1.6f);
     d = mixed(d, len(sub(p, v3(0.f, -8.4f, -9.9f))) - 1.3f, 1.4f);
-    d = mixed(d, lips(p, v3(0.f, 0.34f, 0.f), 0.40f, 0.42f), 0.4f); d = mixed(d, lips(p, v3(0.f, 0.34f, 0.f), -0.48f, 0.48f), 0.4f);
-    d = -mixed(-d, lips(p, v3(0.f, -0.12f, 0.f), 0.f, 0.14f), 0.12f);
+    d = mixed(d, lips(p, v3(0.f, 0.34f, 0.f), 0.40f, 0.5f, 0.22f), 0.4f); d = mixed(d, lips(p, v3(0.f, 0.34f, 0.f), -0.48f, 0.58f, 0.22f), 0.4f);
+    d = -mixed(-d, lips(p, v3(0.f, -0.12f, 0.f), 0.f, 0.13f, 0.07f), 0.12f);
     d = -mixed(-d, egg(p, add(EYE, v3(0.f, -2.2f, 0.f)), v3(2.f, 1.75f, 1.05f)), 1.f);
     // A lid's shell over the ball, and in it an opening down to a little under the ball's face.
     { const float far = len(sub(p, EYE)), x = (p.c[0] - EYE.c[0]) / 1.45f, z = p.c[2] - 0.1f * (p.c[0] - EYE.c[0]), k = 1.f - x * x, lens = 0.8f * mostf(z - 0.5f * k, -0.42f * k - z);

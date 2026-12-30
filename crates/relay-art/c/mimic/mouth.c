@@ -78,7 +78,7 @@ static void about(MimicMouth *k, const V3 at[2]) {
 }
 /// The corners, found: of all valleys across the middle of the face below its eyes the one that goes on farthest to both sides.
 static bool corners(const MimicHead *h, V3 out[2], bool *plain) {
-    enum { MANY = 260 }; float o[MANY]; const float e = 0.5f * fabsf(h->eye[0].mid.c[0] - h->eye[1].mid.c[0]), top = h->middle.c[2] - 0.45f * e, step = 2.9f * e / (float)MANY; float best = 0.f, next = 0.f;
+    enum { MANY = 260 }; float o[MANY]; const float e = 0.5f * fabsf(h->eye[0].mid.c[0] - h->eye[1].mid.c[0]), top = h->middle.c[2] - 0.45f * e, step = 2.9f * e / (float)MANY; float best = 0.f, next = 0.f, all[MANY][2]; int n = 0;
     MimicMouth k = {.wide = e};
     k.axis = v3(h->mid, h->middle.c[1] + 0.7f * e, 0.f);
     const int by = (int)(0.13f * e / step);
@@ -105,8 +105,11 @@ static bool corners(const MimicHead *h, V3 out[2], bool *plain) {
         }
         // Under a nose there is a valley too: what is over it stands out far more than what is under it.
         const float over = o[i - by] - o[i + by], score = wide * (0.2f * e + leastf(d, 0.12f * e)) * (1.f - 0.75f * mimic_soft((over / e - 0.12f) / 0.15f));
-        if (score > best && wide > 0.22f * e) { next = best; best = score; out[0] = end[0]; out[1] = end[1]; } else next = mostf(next, score);
+        if (wide > 0.22f * e && score > best) { best = score; out[0] = end[0]; out[1] = end[1]; }
+        all[n][0] = 0.5f * (end[0].c[2] + end[1].c[2]); all[n++][1] = score;
     }
+    // Two that end at one height are one.
+    for (int i = 0; i < n; i++) if (fabsf(all[i][0] - 0.5f * (out[0].c[2] + out[1].c[2])) > 0.12f * e) next = mostf(next, all[i][1]);
     *plain = next < 0.95f * best;
     return best > 0.f;
 }
