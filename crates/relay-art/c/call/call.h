@@ -33,8 +33,8 @@ typedef struct { CallMover *p; size_t n, cap; } CallMovers;
 typedef struct { Text name; RShape shape; } CallPart;
 typedef struct { CallPart *p; size_t n, cap; } CallParts;
 typedef struct { CallRoomParts parts, mats; CallMovers movers; CallParts covers; D3 lo, hi; } CallRoom;
-/// A whole room (`plan::whole`): its pieces, how large the pictures of each and all the places it stands at: x, y, z and its yaw; and its renders.
 typedef struct { RShapes on; D3s through; D3 way; bool sided, closed; double wide, gap, step; } CallTaut;       // path.taut, as drape_taut has it
+/// A whole room (`plan::whole`): its pieces, how large the pictures of each and all the places it stands at: x, y, z and its yaw; and its renders.
 typedef struct { Text name; RRoomPiece piece; CallLooks looks; RReal4s at; uint32_t size; } CallItem;
 typedef struct { CallItem *p; size_t n, cap; } CallItems;
 /// A cave (`cavern_plan`): how many pieces it is cut into and which parts each has (a bit each), where its lamps hang and which way they face, whether
