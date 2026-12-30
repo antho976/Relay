@@ -166,7 +166,8 @@ Doc *since_look(Mem *m, Star *s, const char *root, const char *rel, const char *
     if (!k->things(k->of, m, &(SinceAt){.root = root, .rel = rel}, &now, &files, &bad)) return bad;
     since_note(root, rel, &files);
     if (!then_of(m, s, root, rel, with, &at, &how.then, &is, &bad)) return bad;
-    if (!is) return folder_fail(m, SAY("%s has no version before this one yet: art_snap(path) before the edit, or against=\"HEAD\"", rel));
+    // The only one there is lies there now: nothing is another, and it is said that there was none before.
+    if (!is) { Doc *v = stuff_doc_object(m); stuff_doc_set(m, v, "first", stuff_doc_true(m, true)); stuff_doc_set(m, v, "same", stuff_doc_whole(m, now.n)); stuff_doc_set(m, v, "changed", stuff_doc_list(m)); return v; }
     if (!k->things(k->of, m, &at, &was, &none, &bad)) return bad;
     return compared(m, s, root, rel, &was, &now, &how, k, threads);
 }
