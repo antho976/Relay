@@ -1,5 +1,6 @@
 // The body of an RHewn. Each outline is laid on a raster with how far every pixel is from it. A place is in the body if it lies within all outlines and, where two of them tell the form,
 // within the oval that touches the four sides which the two leave it in each plane through both cameras: by how far along its row it lies in the one and in the other. See hewn.h.
+#include <stdlib.h>
 #include "hull/in.h"
 #include "review/cut.h"
 
@@ -232,6 +233,7 @@ void hewn_thick(Mem *m, HewnPlate *p, unsigned threads) {
 typedef struct {
     const RHewn *h; HewnPlate plate[HEWN_MOST]; size_t n;
     size_t nx, ny; D3 lo; double cell;
+    bool skew;                              // the slices they are seen in are not square to the thing, or the two see it from about the same side: then what lies beside each other in one tells nothing
     double lean, over;                      // how the two ways to the cameras lean on each other (their cosine, turned round), and what that divides by
     double deep, bulge; float most;         // one alone: half of how deep it is, how much its thickness follows the outline's, and the thickest there
     Floats *d, *g, *r;                      // of each place: how far within all outlines; how far out in its oval (1: on it), and how large that is; metres
@@ -273,7 +275,7 @@ static void places(void *of, size_t from, size_t to) {
         double half[2], part[2], s[2];
         for (int k = 0; k < 2; k++) { const size_t v = k ? h->second : h->first; s[k] = along(&b->plate[v], q[v], metre[v], &half[k], &part[k]); }
         // Beside something wider on the same line it is not that one which the other picture shows: it is as much less deep.
-        const double a = least(half[0], most(half[1], half[0] * part[1])), c = least(half[1], most(half[0], half[1] * part[0]));
+        const double a = b->skew ? half[0] : least(half[0], most(half[1], half[0] * part[1])), c = b->skew ? half[1] : least(half[1], most(half[0], half[1] * part[0]));
         s[0] *= half[0] / a; s[1] *= half[1] / c;
         const double square = most(fabs(s[0]), fabs(s[1])), oval = sqrt(most((s[0] * s[0] + s[1] * s[1] - 2. * b->lean * s[0] * s[1]) / b->over, 0.));
         AT(*b->g, i) = (float)within(h->round >= 1. ? oval : square <= 0. ? 0. : pow(square, 1. - h->round) * pow(oval, h->round), 0., 1e9);
@@ -341,6 +343,83 @@ static void told(void *of, size_t from, size_t to) {
         AT(*b->d, i) = mostf(-in, (float)within(((double)AT(*b->g, i) / out - 1.) * (double)AT(*b->r, i), -1e6, 1e6));
     }
 }
+/// One piece of the body by itself: where its places begin in the list of all, how many there are, how far its middle is from the largest one's.
+typedef struct { size_t from, n; double off; } Bit;
+LIST(Bit, Bits);
+static int by_off(const void *a, const void *b) { const Bit *x = a, *y = b; return x->off != y->off ? (x->off > y->off ? -1 : 1) : (x->from > y->from) - (x->from < y->from); }
+/// A piece's pixels in one picture, each once: into `now` goes `mark` where it was there. `add` to how many pieces cover each. How many there are, and how many of them no other covers.
+static size_t covers(const Body *b, size_t v, const Bit *p, const Ids *at, Ids *now, uint32_t mark, Ids *many, int add, size_t *alone) {
+    const struct Least *l = &b->low[v];
+    size_t all = 0;
+    *alone = 0;
+    for (size_t i = p->from; i < p->from + p->n; i++) {
+        double px[2];
+        hewn_at(b->plate[v].of, spot(b, AT(*at, i)), px);
+        const size_t x = place((px[0] - l->from[0]) / l->by), y = place((px[1] - l->from[1]) / l->by), k = y * l->w + x;
+        if (x >= l->w || y >= l->h || AT(*now, k) == mark) continue;
+        AT(*now, k) = mark;
+        all++; *alone += AT(*many, k) == 1;
+        AT(*many, k) = (uint32_t)((int64_t)AT(*many, k) + add);
+    }
+    return all;
+}
+/// Takes out the pieces that no picture asks for: what they cover in each is covered by the others too. Outlines crossing each other leave such where the thing has nothing.
+static void unasked(const Body *b, const size_t n[3]) {
+    static const double ALONE = .1;                 // which share of a piece's pixels no other covers, in one picture, for it to stay
+    Mem own, *m = &own;
+    mem_open(m);
+    Flags had = {0};
+    Ids at = {0};
+    Bits all = {0};
+    SIZED(m, had, b->d->n); FILL(had, 0);
+    const size_t step[3] = {1, n[0], n[0] * n[1]};
+    for (size_t i = 0; i < b->d->n; i++) {
+        if (AT(had, i) || !(AT(*b->d, i) < 0.f)) continue;
+        Bit p = {.from = at.n};
+        AT(had, i) = 1; PUSH(m, at, (uint32_t)i);
+        for (size_t k = p.from; k < at.n; k++) {
+            const size_t is = at.p[k], c[3] = {is % n[0], is / n[0] % n[1], is / step[2]};
+            for (size_t w = 0; w < 6; w++) {
+                const size_t a = w / 2;
+                if (w % 2 ? c[a] + 1 >= n[a] : !c[a]) continue;
+                const size_t to = w % 2 ? is + step[a] : is - step[a];
+                if (AT(had, to) || !(AT(*b->d, to) < 0.f)) continue;
+                AT(had, to) = 1; PUSH(m, at, (uint32_t)to);
+            }
+        }
+        p.n = at.n - p.from;
+        PUSH(m, all, p);
+    }
+    if (all.n > 1) {
+        Ids now[HEWN_MOST] = {{0}}, many[HEWN_MOST] = {{0}};
+        size_t alone;
+        for (size_t v = 0; v < b->n; v++) {
+            const size_t px = b->low[v].w * b->low[v].h;
+            SIZED(m, now[v], px); FILL(now[v], UINT32_MAX);
+            SIZED(m, many[v], px); FILL(many[v], 0);
+            for (size_t p = 0; p < all.n; p++) (void)covers(b, v, &all.p[p], &at, &now[v], (uint32_t)p, &many[v], 1, &alone);
+        }
+        // The farthest from the largest first; what is out covers nothing any more.
+        D3s mid = {0};
+        size_t main_ = 0;
+        for (size_t p = 0; p < all.n; p++) {
+            D3 sum = {0};
+            for (size_t i = all.p[p].from; i < all.p[p].from + all.p[p].n; i++) sum = dadd(sum, spot(b, at.p[i]));
+            PUSH(m, mid, dmul(sum, 1. / (double)all.p[p].n));
+            if (all.p[p].n > all.p[main_].n) main_ = p;
+        }
+        for (size_t p = 0; p < all.n; p++) all.p[p].off = p == main_ ? -1. : dlen(dsub(mid.p[p], mid.p[main_]));
+        qsort(all.p, all.n, sizeof *all.p, by_off);
+        for (size_t p = 0; p + 1 < all.n; p++) {
+            bool asked = false;
+            for (size_t v = 0; v < b->n && !asked; v++) { const size_t px = covers(b, v, &all.p[p], &at, &now[v], (uint32_t)(all.n + p * 2), &many[v], 0, &alone); asked = (double)alone > ALONE * (double)px; }
+            if (asked) continue;
+            for (size_t v = 0; v < b->n; v++) (void)covers(b, v, &all.p[p], &at, &now[v], (uint32_t)(all.n + p * 2 + 1), &many[v], -1, &alone);
+            for (size_t i = all.p[p].from; i < all.p[p].from + all.p[p].n; i++) AT(*b->d, at.p[i]) = (float)b->cell / 2.f;
+        }
+    }
+    mem_close(m);
+}
 Grid hewn_grid(Mem *m, const RHewn *h, double cell, double side, unsigned threads, HewnLoose *loose) {
     Mem own;
     mem_open(&own);
@@ -369,6 +448,8 @@ Grid hewn_grid(Mem *m, const RHewn *h, double cell, double side, unsigned thread
         hewn_runs(&own, &b.plate[h->second], a, mid, threads);
         b.lean = -ddot(a->back, c->back);
         b.over = most(1. - b.lean * b.lean, .05);
+        const D3 x = dcross(a->back, c->back);
+        b.skew = b.over < .8 || most(fabs(x.c[0]), most(fabs(x.c[1]), fabs(x.c[2]))) < .97 * dlen(x);
     }
     Floats d = {0}, g = {0}, r = {0};
     SIZED(m, d, n);
@@ -414,6 +495,7 @@ Grid hewn_grid(Mem *m, const RHewn *h, double cell, double side, unsigned thread
         if (loose) { loose->share[v] = all > 0. ? none / all : 0.; for (int k = 0; k < 2; k++) loose->at[v][k] = none > 0. ? sum[k] / none : 0.; }
     }
     share(n, 4096, threads, told, &b);
+    unasked(&b, many);
     mem_close(&own);
     return grid_filled(many, v3((float)b.lo.c[0], (float)b.lo.c[1], (float)b.lo.c[2]), (float)cell, d);
 }

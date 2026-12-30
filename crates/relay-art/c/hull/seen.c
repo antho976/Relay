@@ -311,52 +311,85 @@ static double roundness(Mem *m, const RHewn *h, const Pair *p, unsigned threads,
     mem_close(&own);
     return round_;
 }
-/// From where to where an outline goes along a way across its picture, in metres, in the plane through the thing's middle.
-static void spans(const Sight *s, D3 way, double out[2]) {
-    const RHewnView *v = &s->v;
+/// The same picture of its mirror image: what a camera on its other side sees, where its left is as its right.
+static RHewnView mirrored(Mem *m, const RHewnView *v, double wide, bool loops) {
+    RHewnView o = *v;
+    o.right = d3(v->right.c[0], -v->right.c[1], -v->right.c[2]); o.up.c[0] = -v->up.c[0]; o.back.c[0] = -v->back.c[0]; o.from.c[0] = -v->from.c[0];
+    o.mid.c[0] = wide - v->mid.c[0];
+    if (!loops) return o;
+    o.loops = (RD2sList){0};
+    for (size_t l = 0; l < v->loops.n; l++) { D2s q = {0}; for (size_t k = 0; k < v->loops.p[l].n; k++) PUSH(m, q, ((D2){{wide - v->loops.p[l].p[k].c[0], v->loops.p[l].p[k].c[1]}})); PUSH(m, o.loops, q); }
+    return o;
+}
+/// Between which planes through a line in space an outline lies: how far each is turned about it, from `ahead`. `line` and `ahead` are of length one and square to each other.
+static void spans(const RHewnView *v, D3 line, D3 ahead, double out[2]) {
+    const D3 side = dcross(line, ahead);
     out[0] = INFINITY; out[1] = -INFINITY;
     for (size_t l = 0; l < v->loops.n; l++) for (size_t i = 0; i < v->loops.p[l].n; i++) {
         const D2 q = v->loops.p[l].p[i];
-        const D3 at = dadd(v->from, dmul(dsub(dadd(dmul(v->right, (q.c[0] - v->mid.c[0]) / v->f), dmul(v->up, (v->mid.c[1] - q.c[1]) / v->f)), v->back), v->away));
-        const double x = ddot(at, way);
+        const D3 ray = dsub(dadd(dmul(v->right, (q.c[0] - v->mid.c[0]) / v->f), dmul(v->up, (v->mid.c[1] - q.c[1]) / v->f)), v->back);
+        const double x = atan2(ddot(ray, side), ddot(ray, ahead));
         out[0] = least(out[0], x); out[1] = most(out[1], x);
     }
 }
-/// Lays one that shows the thing aslant by the others: of any two pictures both have it from the same end to the same end along the way that is across both. That says how large it is there, and
-/// where it is along each such way; where it is along what is left nobody knows of two pictures, nor does it matter.
-static void tied(Sight *s, size_t n, size_t which, D3 mid, double longest) {
+/// How much two pictures contradict each other, in metres: every plane through both cameras that touches the thing in one touches it in the other. False: they stand too much in one line with it.
+static bool contradict(const RHewnView *a, const RHewnView *b, D3 mid, double by[2]) {
+    if (dlen(dcross(a->back, b->back)) < .25) return false;
+    D3 line = dsub(b->from, a->from), ahead = dsub(mid, a->from);
+    double one[2], two[2];
+    line = dmul(line, 1. / dlen(line));
+    ahead = dsub(ahead, dmul(line, ddot(ahead, line)));
+    const double far = dlen(ahead);
+    if (!(far > 0.)) return false;
+    ahead = dmul(ahead, 1. / far);
+    spans(a, line, ahead, one); spans(b, line, ahead, two);
+    for (int k = 0; k < 2; k++) by[k] = (two[k] - one[k]) * far;
+    return true;
+}
+/// Lays one that shows the thing aslant by the others: how large it has it, and where, so that they contradict each other the least. Two pictures leave one way open, which does not matter either.
+static void tied(Mem *m, Sight *s, size_t n, size_t which, bool mirror, D3 mid, double longest) {
+    enum { WAYS = 3 };
     Sight *q = &s[which];
-    D3 move = {0};
-    for (int times = 0; times < 4; times++) {
-        double sum = 0., many = 0., a[3] = {0., 0., 0.}, b[2] = {0., 0.};
-        for (int step = 0; step < 2; step++) {
-            for (size_t i = 0; i < n; i++) {
-                // By those that stand already.
-                if (i == which || (i > which && axis_of(s[i].v.right) == 3 && axis_of(s[i].v.up) == 3)) continue;
-                D3 w = dcross(q->v.back, s[i].v.back);
-                const double sharp = dlen(w);
-                double to[2], is[2];
-                if (sharp < .25) continue;
-                w = dmul(w, 1. / sharp);
-                spans(&s[i], w, to); spans(q, w, is);
-                if (!step) { sum += sharp * log((to[1] - to[0]) / most(is[1] - is[0], 1e-12)); many += sharp; continue; }
-                const double x = ddot(w, q->v.right), y = ddot(w, q->v.up), off = (to[0] + to[1] - is[0] - is[1]) / 2.;
-                a[0] += x * x; a[1] += x * y; a[2] += y * y; b[0] += x * off; b[1] += y * off;
-            }
-            if (!(many > 0.)) return;
-            if (!step) {
-                q->metre *= exp(within(sum / many, -1., 1.));
-                stands(q, mid, longest);
-                q->v.from = dadd(q->v.from, move);
+    const double metre = q->metre;
+    const RHewnView over = mirrored(m, &q->v, q->wide, true);
+    double is[WAYS] = {0., 0., 0.}, best[WAYS] = {0., 0., 0.}, had = INFINITY, slow = 1e-3;       // how much larger, and how far aside and up, in shares of its longest side
+    double step[WAYS] = {0., 0., 0.};
+    for (int times = 0; times < 40; times++) {
+        double a[WAYS][WAYS + 1] = {{0.}}, now[HEWN_MOST][2] = {{0.}}, slope[HEWN_MOST][WAYS][2] = {{{0.}}}, cost = 0.;
+        bool on[HEWN_MOST] = {false}, any = false;
+        for (int k = -1; k < WAYS; k++) {
+            static const double STEP = 1e-4;
+            double at[WAYS];
+            for (int c = 0; c < WAYS; c++) at[c] = is[c] + (c == k ? STEP : 0.);
+            q->metre = metre * exp(at[0]);
+            stands(q, dadd(mid, dadd(dmul(q->v.right, at[1] * longest), dmul(q->v.up, at[2] * longest))), longest);
+            // By those that stand already, and by its own mirror image.
+            for (size_t i = 0; i < n; i++) if (i == which ? mirror : i < which || axis_of(s[i].v.right) < 3 || axis_of(s[i].v.up) < 3) {
+                double by[2];
+                if (k >= 0 && !on[i]) continue;
+                RHewnView other = s[i].v;
+                if (i == which) { other = mirrored(m, &q->v, q->wide, false); other.loops = over.loops; }
+                if (!contradict(&other, &q->v, mid, by)) continue;
+                if (k < 0) { on[i] = any = true; for (int c = 0; c < 2; c++) { now[i][c] = by[c] / longest; cost += now[i][c] * now[i][c]; } continue; }
+                for (int c = 0; c < 2; c++) slope[i][k][c] = (by[c] / longest - now[i][c]) / STEP;
             }
         }
-        // The least move that does it.
-        const double small = 1e-3 * (a[0] + a[2]), over = (a[0] + small) * (a[2] + small) - a[1] * a[1];
-        const double x = ((a[2] + small) * b[0] - a[1] * b[1]) / over, y = ((a[0] + small) * b[1] - a[1] * b[0]) / over;
-        const D3 by = dadd(dmul(q->v.right, x), dmul(q->v.up, y));
-        move = dadd(move, by);
-        q->v.from = dadd(q->v.from, by);
+        if (!any) break;
+        // A step that made it worse is taken back, and the next one is shorter.
+        if (cost > had) { slow *= 8.; copy(is, best, sizeof is); for (int k = 0; k < WAYS; k++) is[k] += step[k] / 8.; for (int k = 0; k < WAYS; k++) step[k] /= 8.; if (slow > 1e6) break; continue; }
+        slow = most(slow / 3., 1e-6); had = cost; copy(best, is, sizeof is);
+        for (size_t i = 0; i < n; i++) if (on[i]) for (int c = 0; c < 2; c++) for (int k = 0; k < WAYS; k++) {
+            for (int l = 0; l < WAYS; l++) a[k][l] += slope[i][k][c] * slope[i][l][c];
+            a[k][WAYS] -= slope[i][k][c] * now[i][c];
+        }
+        for (int k = 0; k < WAYS; k++) a[k][k] += slow + 1e-6;
+        for (int k = 0; k < WAYS; k++) for (int l = 0; l < WAYS; l++) if (l != k) { const double by = a[l][k] / a[k][k]; for (int c = k; c <= WAYS; c++) a[l][c] -= by * a[k][c]; }
+        double most_ = 0.;
+        for (int k = 0; k < WAYS; k++) { const double by = within(a[k][WAYS] / a[k][k], -.2, .2); is[k] = within(is[k] + by, -1.5, 1.5); step[k] = by; most_ = most(most_, fabs(by)); }
+        if (most_ < 1e-6) break;
     }
+    q->metre = metre * exp(best[0]);
+    stands(q, dadd(mid, dadd(dmul(q->v.right, best[1] * longest), dmul(q->v.up, best[2] * longest))), longest);
 }
 static Box3 filled(const Grid *g, double *many) {
     Box3 b = {v3(INFINITY, INFINITY, INFINITY), v3(-INFINITY, -INFINITY, -INFINITY)};
@@ -440,7 +473,7 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
         }
         h.lo = d3(-size[0] / 2., -size[1] / 2., 0.); h.hi = d3(size[0] / 2., size[1] / 2., size[2]);
     }
-    if (!held) for (size_t i = 0; i < n; i++) if (axis_of(s[i].v.right) == 3 || axis_of(s[i].v.up) == 3) tied(s, n, i, d3(0., 0., size[2] / 2.), longest);
+    if (!held) for (size_t i = 0; i < n; i++) if (axis_of(s[i].v.right) == 3 || axis_of(s[i].v.up) == 3) tied(m, s, n, i, mirror, d3(0., 0., size[2] / 2.), longest);
     for (size_t i = 0; i < n; i++) PUSH(m, h.views, s[i].v);
     // Nor so long where that is only a bound that it would reach to a camera.
     if (!held) for (int k = 0; k < 2; k++) {
@@ -452,13 +485,9 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
     // One alone, seen aslant: its mirror image is a second picture. Beside others one from near by or above is not: it would cut away what they have a little otherwise.
     if (mirror) for (size_t i = 0; i < n && h.views.n < HEWN_MOST; i++) {
         const RHewnView v = h.views.p[i];
-        if (s[i].self || fabs(v.back.c[0]) > SQUARE || (n > 1 && (held || s[i].lens > 0. || fabs(s[i].tilt) > 3.))) continue;
-        RHewnView o = v;
+        if (s[i].self || fabs(v.back.c[0]) > SQUARE || (n > 1 && held)) continue;
+        RHewnView o = mirrored(m, &h.views.p[i], s[i].wide, true);
         o.name = recipe_words(SAY("%s, mirrored", s[i].pic->name));
-        o.right = d3(v.right.c[0], -v.right.c[1], -v.right.c[2]); o.up.c[0] = -v.up.c[0]; o.back.c[0] = -v.back.c[0]; o.from.c[0] = -v.from.c[0];
-        o.mid.c[0] = s[i].wide - v.mid.c[0];
-        o.loops = (RD2sList){0};
-        for (size_t l = 0; l < v.loops.n; l++) { D2s q = {0}; for (size_t k = 0; k < v.loops.p[l].n; k++) PUSH(m, q, ((D2){{s[i].wide - v.loops.p[l].p[k].c[0], v.loops.p[l].p[k].c[1]}})); PUSH(m, o.loops, q); }
         PUSH(m, h.views, o);
     }
     const Pair p = pair_of(&h.views, size, n);
@@ -468,7 +497,7 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
     if (!p.is) h.deep = a->deep;
     if ((*why = hewn_wrong(&h))) return false;
     if (a->round >= 0.) h.round = a->round;
-    else { h.round = p.is ? roundness(m, &h, &p, threads, &by) : -1.; if (h.round < 0.) { h.round = 1.; guessed = true; } }
+    else { h.round = p.is ? roundness(m, &h, &p, threads, &by) : -1.; if (h.round < 0.) { h.round = p.is && (dlen(dcross(h.views.p[p.a].back, h.views.p[p.b].back)) < .9 || axis_of(p.axis) == 3) ? .5 : 1.; guessed = true; } }     // an oval between two that see it from about the same side is a thin one, askew
     h.round = round(h.round * 20.) / 20.;
 
     // A first look, for its box and what does not fit.
@@ -508,7 +537,7 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
         h.lo.c[k] = mid - r; h.hi.c[k] = mid + r;
         if (k == 2) { const double up = -h.lo.c[2]; h.lo.c[2] += up; h.hi.c[2] += up; for (size_t i = 0; i < h.views.n; i++) h.views.p[i].from.c[2] += up; }
     }
-    for (int k = 0; k < 3; k++) said->size[k] = (double)(box.hi.c[k] - box.lo.c[k]) + cell;
+    for (int k = 0; k < 3; k++) said->size[k] = least((double)(box.hi.c[k] - box.lo.c[k]) + cell, h.hi.c[k] - h.lo.c[k]);
     said->litres = many * cell * cell * cell * 1e3;
 
     // ---- in words
@@ -524,21 +553,29 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
     NOTE("pictures: %s x %s x %s (x, y, z), %.3g litres, from %s", length(m, said->size[0]), length(m, said->size[1]), length(m, said->size[2]), said->litres, from);
     // What nobody saw.
     const char *g_ = "";
-    if (!sized) g_ = listed(m, g_, "its size (say height=, width= or length=)");
-    if (!p.is) g_ = listed(m, g_, a->deep > 0. ? "its form in depth, puffed up from the outline to deep=" : SAY("all its depth, %s: as thick as its outline is wide (deep= says it, a picture from another side shows it)", length(m, said->size[fabs(h.views.p[0].back.c[0]) > .7 ? 0 : fabs(h.views.p[0].back.c[2]) > .7 ? 2 : 1])));
-    else if (guessed) g_ = listed(m, g_, SAY("that it is oval where %s and %s cross (round=0: square, as a box; a picture from %s tells)", text_of(m, h.views.p[p.a].name), text_of(m, h.views.p[p.b].name), fabs(p.axis.c[2]) > .7 ? "above" : fabs(p.axis.c[1]) > .7 ? "the front" : "the side"));
-    if (p.is) g_ = listed(m, g_, "the depth of parts that lie side by side in one picture (arms, legs), by how wide they are");
-    if (*level) g_ = listed(m, g_, SAY("that the camera was level: %s (tilt=)", level));
-    if (*flat) g_ = listed(m, g_, SAY("that it stood far off: %s (lens=)", flat));
-    if (mirror && a->mirror < 0) g_ = listed(m, g_, SAY("that its left is as its right, %.0f%% alike (mirror=False)", even * 100.));
+    #define GUESS(...) (g_ = *g_ ? SAY("%s; %s", g_, SAY(__VA_ARGS__)) : SAY(__VA_ARGS__))
+    size_t levels = 0, flats = 0;
+    for (size_t i = 0; i < n && !held; i++) { levels += !s[i].tilted && fabs(s[i].tilt) < 1.; flats += !(s[i].lens > 0.); }
+    if (!sized) GUESS("its size (say height=, width= or length=)");
+    if (!p.is && a->deep > 0.) GUESS("its form in depth, puffed up from the outline to deep=");
+    else if (!p.is) GUESS("all its depth, %s, by how wide its outline is (deep=, or a picture from another side)", length(m, said->size[fabs(h.views.p[0].back.c[0]) > .7 ? 0 : fabs(h.views.p[0].back.c[2]) > .7 ? 2 : 1]));
+    else if (guessed) GUESS("%s where %s and %s cross (round=0: square, as a box; a picture from %s tells)", h.round > .9 ? "oval" : "half square", text_of(m, h.views.p[p.a].name), text_of(m, h.views.p[p.b].name), fabs(p.axis.c[2]) > .7 ? "above" : fabs(p.axis.c[1]) > .7 ? "the front" : "the side");
+    if (p.is) GUESS("arms, legs and such as deep as they are wide");
+    if (levels) GUESS("%s level (tilt=)", levels == n ? n > 1 ? "cameras" : "the camera" : level);
+    if (flats) GUESS("%s far off (lens=)", flats == n ? n > 1 ? "cameras" : "the camera" : flat);
+    if (mirror && a->mirror < 0) GUESS("left as right, %.0f%% alike (mirror=False)", even * 100.);
+    #undef GUESS
     if (*g_) NOTE("guessed: %s", g_);
     if (by && p.is) NOTE("%s where %s and %s cross, by %s: round=%.2g", h.round > .66 ? "oval" : h.round < .34 ? "square" : "half square", text_of(m, h.views.p[p.a].name), text_of(m, h.views.p[p.b].name), by, h.round);
+    bool aslant = false;
+    for (size_t i = 0; i < n; i++) aslant = aslant || (axis_of(s[i].v.right) == 3 && !held);
+    if (aslant && n < 3) NOTE("aslant a picture says little of the far side: %sone straight from the front and one from the side say most", mirror ? "" : "mirror=True helps where its left is as its right; ");
     if (*unsure) NOTE("look at the outline of %s: it is hardly told from what is behind it; box= or polygon= says where it is", unsure);
     if (*out_) NOTE("%s: the thing runs out of the picture, it is cut off there", out_);
     for (size_t i = 0; i < n; i++) if (off[i] > .03) NOTE("%s has it %.0f%% %s than the others, and was %s: %s", s[i].pic->name, (exp(off[i]) - 1.) * 100., "otherwise proportioned", off[i] < .16 ? "stretched to fit" : "stretched by 15% only", off[i] < .16 ? "a camera that was not level or near does that" : "is it the same thing, whole, and the side right?");
     size_t bad = 0;
     for (size_t i = 0; i < n; i++) if (loose.share[i] > loose.share[bad]) bad = i;
-    if (loose.share[bad] > .015) NOTE("%.0f%% of the outline in %s, round (%.0f, %.0f), has no room in the others: a side said wrong, another pose, or it is hidden there", loose.share[bad] * 100., s[bad].pic->name, loose.at[bad][0], loose.at[bad][1]);
+    if (loose.share[bad] > .015) NOTE("%.0f%% of the outline in %s, round (%.0f, %.0f), has no room in the others: a side said wrong, another pose, or too thin to be seen there", loose.share[bad] * 100., s[bad].pic->name, loose.at[bad][0], loose.at[bad][1]);
     else if (worst < .97) NOTE("%.0f%% of the outline in %s is not covered", (1. - worst) * 100., s[least_].pic->name);
     #undef NOTE
     *out = h;
