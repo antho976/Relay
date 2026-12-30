@@ -275,9 +275,12 @@ bool rig_add_helpers(Mem *m, Figure *to, Twist r, float lift, unsigned threads, 
         }
     }
     for (size_t i = 0; r.bend && i < r.at.n; i++) {
-        const size_t j = r.at.p[i], on = AT(own, j).parent, l = strlen(names.p[j]); const bool sided = l > 2 && (!strcmp(names.p[j] + l - 2, "_l") || !strcmp(names.p[j] + l - 2, "_r"));
-        Boner b = {m, f, sided ? names.p[j] + l - 2 : ""};
-        PUSH(m, s.halves, (Half){j, bone(&b, rig_words(m, "%.*s_half", (int)(sided ? l - 2 : l), names.p[j]), on, own.p[j].rest, j, v3(1.f, 0.f, 0.f), HOW_HALF, 0.f, none), NO_BONE, {0}});
+        const size_t j = r.at.p[i], on = AT(own, j).parent, l = strlen(own.p[j].name); const bool sided = l > 2 && (!strcmp(own.p[j].name + l - 2, "_l") || !strcmp(own.p[j].name + l - 2, "_r"));
+        bool has = false; for (size_t k = 0; k < s.halves.n; k++) has |= s.halves.p[k].joint == j;
+        if (has) continue;
+        Boner b = {m, f, sided ? own.p[j].name + l - 2 : ""};
+        const size_t half = bone(&b, rig_words(m, "%.*s_half", (int)(sided ? l - 2 : l), own.p[j].name), on, own.p[j].rest, j, v3(1.f, 0.f, 0.f), HOW_HALF, 0.f, none);
+        PUSH(m, s.halves, (Half){j, half, NO_BONE, {0}});
     }
     for (size_t i = 0; i < adopted.n; i++) PUSH(m, f->driven, adopted.p[i]);
     if (!f->driven.n) {

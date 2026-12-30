@@ -335,6 +335,19 @@ static bool put(Mem *m, BonesFound *b, V3s *stand, const char *name, size_t pare
     PUSH(m, *stand, at);
     return true;
 }
+/// "leg" is each of leg_1, leg_2 .., "leg_2" that one.
+static bool meant(const char *name, const char *word, size_t n) {
+    if (strncmp(name, word, n)) return false;
+    if (!name[n]) return true;
+    if (name[n] != '_' || !name[n + 1] || !((n == 3 && (!strncmp(word, "leg", 3) || !strncmp(word, "arm", 3))) || (n == 4 && (!strncmp(word, "tail", 4) || !strncmp(word, "head", 4))))) return false;
+    for (const char *c = name + n + 1; *c; c++) if (*c < '0' || *c > '9') return false;
+    return true;
+}
+static uint32_t wanted(const BonesAsk *ask, const BonesRow *r, size_t row) {
+    uint32_t want = row ? ask->each : 0; bool own = false;
+    for (size_t k = 0; k < ask->many.n; k++) { const char *w = ask->many.p[k].limb; const bool is = !strcmp(r->name, w); if (is || (!own && meant(r->name, w, strlen(w)))) want = ask->many.p[k].many; own |= is; }
+    return want > AT_MOST ? AT_MOST : want;
+}
 bool bones_name(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) {
     sided(m, b);
     bones_called(m, b);
@@ -342,18 +355,16 @@ bool bones_name(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) {
     SIZED(m, gone, b->rows.n); FILL(gone, 0);
     for (size_t k = 0; k < ask->drop.n; k++) {
         bool any = false; size_t n; const char side = side_of(ask->drop.p[k], &n);
-        for (size_t i = 1; i < b->rows.n; i++) { const BonesRow *r = &b->rows.p[i]; if ((strlen(r->name) == n && !strncmp(r->name, ask->drop.p[k], n) && (!side || side == r->side))) { gone.p[i] = 1; any = true; } }
+        for (size_t i = 1; i < b->rows.n; i++) { const BonesRow *r = &b->rows.p[i]; if (meant(r->name, ask->drop.p[k], n) && (!side || side == r->side)) { gone.p[i] = 1; any = true; } }
         if (!any) { *why = rig_words(m, "drop=: no limb %s was found; there are %s", ask->drop.p[k], listed(m, b)); return false; }
     }
     for (size_t k = 0; k < ask->many.n; k++) {
         bool any = !strcmp(ask->many.p[k].limb, "body");
-        for (size_t i = 1; i < b->rows.n; i++) any |= !strcmp(b->rows.p[i].name, ask->many.p[k].limb);
+        for (size_t i = 1; i < b->rows.n; i++) any |= meant(b->rows.p[i].name, ask->many.p[k].limb, strlen(ask->many.p[k].limb));
         if (!any) { *why = rig_words(m, "bones=: no limb %s was found; there are body, %s", ask->many.p[k].limb, listed(m, b)); return false; }
     }
     for (size_t i = 0; i < b->rows.n; i++) {
-        BonesRow *r = &b->rows.p[i]; uint32_t want = i ? ask->each : 0;
-        for (size_t k = 0; k < ask->many.n; k++) if (!strcmp(r->name, ask->many.p[k].limb)) want = ask->many.p[k].many;
-        if (want > AT_MOST) want = AT_MOST;
+        BonesRow *r = &b->rows.p[i]; const uint32_t want = wanted(ask, r, i);
         if (r->side == 'r') continue;
         if (i) jointed(m, r, want); else trunk_jointed(m, r, want);
     }
@@ -367,7 +378,7 @@ bool bones_name(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) {
             for (size_t j = 0; j < q->joints.n; j++) { PUSH(m, r->joints, q->joints.p[j]); PUSH(m, r->names, NULL); }
             is = true;
         }
-        if (r->side == 'r' && !is) jointed(m, r, ask->each);
+        if (r->side == 'r' && !is) jointed(m, r, wanted(ask, r, i));
     }
     // What is left out goes with all that grows on it.
     BonesRows left = {0}; Ats to = {0};
