@@ -145,6 +145,19 @@ enum { MOST_POSES = 10 };
 Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out);
 Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
 Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
+// ---- sparse.c
+/// How something is thinned to so many triangles.
+typedef Why (*SolidThin)(void *of, Mem *mem, const Mesh *m, size_t tris, Mesh *out);
+Why solid_thin_far(void *of, Mem *mem, const Mesh *m, size_t tris, Mesh *out);          // solid_fewer_far, as one of those
+/// By `thin`; where that took a whole kind of small pieces, or a large form for their sake, each kind by itself (`fair`): of what is small and many some
+/// are left out and the others grown. `kind`: of what each triangle is, or none.
+Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of, Ids kind, bool *fair, Mesh *out);
+/// What of `was` lies too far from all of `is` to be told as still there: of each kind the share, how much of the whole that kind is, and one place.
+typedef struct { uint32_t kind; double share, of_all; V3 at; } SolidGone;
+LIST(SolidGone, SolidGones);
+SolidGones solid_gone(Mem *mem, const Mesh *was, const Mesh *is, Ids kind, unsigned threads);
+/// Of the places `was` had skin at, a twelfth of it across each, how many have little of it left, as a wall that is laths now, and where most went.
+double solid_bare(const Mesh *was, const Mesh *is, V3 *at);
 /// `which`: a byte a triangle once it is triangulated.
 Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
 

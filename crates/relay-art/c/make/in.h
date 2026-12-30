@@ -187,6 +187,8 @@ Text make_dressed_as(const RAssetRecipe *a);
 Why make_staged(Mem *m, const RAssetRecipe *a, const Mesh *whole, Words *mats, unsigned threads, double *sharp, Mesh *out);
 
 // ---- asset.c
+/// Of what each triangle is as the recipe has it, before all of them became one painted material: the first part with that material. None where it can't be told.
+Ids make_kinds(Mem *m, const RAssetRecipe *a, const Mesh *of);
 /// One as it was built, for what hangs on a figure or is let go. All of `m`.
 typedef struct { Mesh mesh; Words mats; V3 at; } MakePiece;
 LIST(MakePiece, MakePieces);

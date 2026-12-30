@@ -1,0 +1,60 @@
+prop	an old brass diving helmet with a cracked window
+prop	a hand-cranked coffee grinder
+prop	a wooden rowing boat with two oars
+prop	a pocket watch lying open
+prop	a cast-iron wood stove with a kettle on it
+prop	a pair of worn leather boots
+prop	a treasure chest half full of coins
+prop	an accordion
+prop	a red fire hydrant
+prop	a typewriter with a sheet of paper in it
+prop	a hot-air balloon
+prop	a ship's wheel
+creature	a hermit crab living in a teapot
+creature	an axolotl
+creature	a dragon hatchling coming out of its egg
+creature	a moth the size of a dog
+creature	a tortoise with a small forest on its back
+creature	a deep-sea anglerfish
+creature	a stag with antlers of coral
+creature	an armadillo rolled half up
+creature	a swamp monster made of roots and mud
+creature	a sea cucumber
+creature	a pack mule with loaded saddlebags
+creature	a griffin sitting down
+people	a retired boxer
+people	a beekeeper in a veil
+people	an old fisherman mending a net
+people	a child in a raincoat
+people	a clockwork knight
+people	a street violinist
+people	a blacksmith at rest
+people	an astronaut from 1890
+people	a fortune teller
+people	a scarecrow that is alive
+plant	a giant pitcher plant
+plant	a bonsai pine in a shallow pot
+plant	a cactus in flower
+plant	a pumpkin patch
+plant	a mangrove tree with its roots in water
+plant	a cluster of glowing mushrooms on a log
+plant	a sunflower past its best
+plant	a venus flytrap that has caught a key
+room	an alchemist's workshop
+room	a small train station waiting room
+room	a lighthouse lamp room
+room	a treehouse
+room	a noodle stall at night
+room	a flooded library
+room	a greenhouse with broken panes
+room	a submarine's control room
+odd	a teapot shaped like an elephant
+odd	a chair that is walking away
+odd	a cathedral inside a bottle
+odd	a clock made of bones
+odd	a cloud on a leash
+odd	a whale carrying a village
+odd	a sandwich with a door in it
+odd	a violin that is also a boat
+odd	a snail with a caravan for a shell
+odd	a heart made of plumbing

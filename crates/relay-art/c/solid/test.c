@@ -23,6 +23,7 @@
 // run: dense 1
 // run: sharp 1
 // run: far 1
+// run: kinds 2
 // run: folded 1
 // run: worn 12
 // run: spare 1
@@ -802,6 +803,74 @@ static int strokes(unsigned n) {
     printf("%u strokes: %u made, %u refused, %016llx\n", n, well, n - well, (unsigned long long)all);
     return 0;
 }
+static Why thin_far(void *of, Mem *mem, const Mesh *m, size_t tris, Mesh *out) { (void)of; return solid_fewer_far(mem, m, tris, out); }
+static double skin_of(const Mesh *t, const Ids *kind, uint32_t which) {
+    double sum = 0.;
+    for (size_t f = 0; f < faces_of(t); f++) { const Tri3 v = tri3_at(t, f); if (AT(*kind, f) == which) sum += (double)len(cross(sub(v.p[1], v.p[0]), sub(v.p[2], v.p[0]))) * .5; }
+    return sum;
+}
+/// A ball full of spines, each of four triangles: sparser versions keep both, where thinning alone took all of the one; and what is not there any more is found.
+static bool kept_kinds(unsigned threads) {
+    enum { N = 80, M = 40, SPINES = 1500, AIM = 1200 };
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Ids kind = {0};
+    for (int j = 0; j <= M; j++) for (int i = 0; i < (j % M ? N : 1); i++) {
+        const float a = (float)i * 6.2831853f / (float)N, b = (float)j * 3.1415927f / (float)M;
+        PUSH(&m, at, v3(.5f * sinf(b) * cosf(a), .5f * sinf(b) * sinf(a), .5f * cosf(b)));
+    }
+    for (uint32_t j = 0; j < M; j++) for (uint32_t i = 0; i < N; i++) {
+        const uint32_t k = (i + 1) % N, up = j ? 1 + (j - 1) * N : 0, low = 1 + j * N;
+        if (j < M - 1) { PUSH(&m, tris, ((Tri){{j ? up + i : 0, low + i, low + k}})); PUSH(&m, kind, 0); }
+        if (j) { PUSH(&m, tris, ((Tri){{up + i, j < M - 1 ? low + k : low, up + k}})); PUSH(&m, kind, 0); }
+    }
+    for (uint32_t i = 0; i < SPINES; i++) {
+        const float z = 1.f - 2.f * ((float)i + .5f) / (float)SPINES, r = sqrtf(1.f - z * z), a = (float)i * 2.3999632f;
+        const V3 way = v3(r * cosf(a), r * sinf(a), z), x = unit(cross(way, v3(.3f, .5f, .81f))), y = cross(way, x);
+        const uint32_t from = (uint32_t)at.n;
+        for (int k = 0; k < 3; k++) PUSH(&m, at, add(mul(way, .5f), add(mul(x, .004f * cosf((float)k * 2.0943951f)), mul(y, .004f * sinf((float)k * 2.0943951f)))));
+        PUSH(&m, at, mul(way, .66f));
+        static const uint32_t C[4][3] = {{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {2, 1, 0}};
+        for (int k = 0; k < 4; k++) { PUSH(&m, tris, ((Tri){{from + C[k][0], from + C[k][1], from + C[k][2]}})); PUSH(&m, kind, 1); }
+    }
+    Mesh whole = mesh_of_tris(&m, at, tris), low[2];
+    set_u32(&m, &whole, "kind", BY_FACE, kind);
+    bool fair = false;
+    const char *why = solid_fewer_far(&m, &whole, AIM, &low[0]);
+    if (!why) why = solid_sparser(&m, &whole, AIM, thin_far, NULL, kind, &fair, &low[1]);
+    if (why) { printf("kinds: %s  WRONG\n", why); mem_close(&m); return false; }
+    double share[2][2];
+    size_t told[2] = {0, 0};
+    for (int q = 0; q < 2; q++) {
+        const Layer *l = mesh_layer(&low[q], "kind");
+        for (uint32_t k = 0; k < 2; k++) share[q][k] = l ? skin_of(&low[q], &l->data.u32, k) / skin_of(&whole, &kind, k) : 0.;
+        const SolidGones gone = solid_gone(&m, &whole, &low[q], kind, threads);
+        for (size_t k = 0; k < gone.n; k++) told[q] += gone.p[k].share > .5;
+    }
+    // Of a wall of planks every third is gone, then nearly all of one half: only the second has places with next to nothing.
+    Tris some[3] = {{0}, {0}, {0}};
+    V3s wall = {0};
+    for (uint32_t i = 0; i < 60; i++) for (uint32_t j = 0; j < 20; j++) {
+        const uint32_t from = (uint32_t)wall.n;
+        const float x = (float)i * .05f, z = (float)j * .15f;
+        PUSH(&m, wall, v3(x, 0.f, z)); PUSH(&m, wall, v3(x + .04f, 0.f, z)); PUSH(&m, wall, v3(x + .04f, 0.f, z + .15f)); PUSH(&m, wall, v3(x, 0.f, z + .15f));
+        for (int q = 0; q < 3; q++) {
+            if ((q == 1 && i % 3 == 1) || (q == 2 && i > 30 && i % 5)) continue;
+            PUSH(&m, some[q], ((Tri){{from, from + 1, from + 2}})); PUSH(&m, some[q], ((Tri){{from, from + 2, from + 3}}));
+        }
+    }
+    const Mesh full = mesh_of_tris(&m, wall, some[0]), half = mesh_of_tris(&m, wall, some[1]), few = mesh_of_tris(&m, wall, some[2]);
+    V3 where = v3(0.f, 0.f, 0.f);
+    const double bare[3] = {solid_bare(&full, &full, &where), solid_bare(&full, &half, &where), solid_bare(&full, &few, &where)};
+    const bool good = fair && share[1][0] > .8 && share[1][1] > .15 && share[0][1] < .02 && told[0] == 1 && !told[1] && faces_of(&low[1]) < AIM * 5 / 4
+        && bare[0] == 0. && bare[1] < .1 && bare[2] > .4 && bare[2] < .6 && where.c[0] > 1.5f;
+    printf("a ball with %d spines made %d triangles: thinned alone it keeps %.2f of the ball and %.2f of the spines (%zu told gone), by kinds %.2f and %.2f (%zu) in %zu; planks gone at %.2f, %.2f, %.2f of the wall%s\n", SPINES, AIM,
+        share[0][0], share[0][1], told[0], share[1][0], share[1][1], told[1], faces_of(&low[1]), bare[0], bare[1], bare[2], good ? "" : "  WRONG");
+    mem_close(&m);
+    return good;
+}
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "worn")) return worn((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spare")) return spare((unsigned)atoi(arg[2]) > 1 ? 8 : 4);
@@ -813,6 +882,7 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "dense")) return dense();
     if (n > 2 && !strcmp(arg[1], "sharp")) return sharp();
     if (n > 2 && !strcmp(arg[1], "far")) return !far_off(2);
+    if (n > 2 && !strcmp(arg[1], "kinds")) return !kept_kinds((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

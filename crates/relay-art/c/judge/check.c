@@ -264,6 +264,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
         static const char *const UNPAINTED = "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there";
         bool skin = !strcmp(f->notes.p[i], UNPAINTED);
         if (retarget_told(f->notes.p[i])) continue;
+        if (!strncmp(f->notes.p[i], "LOD", 3)) { SAY("lod_lost", false, f->notes.p[i], "a larger share of the triangles in lods=, or fewer, simpler parts of it"); continue; }
         SAY(skin ? "skin" : "file", false, f->notes.p[i], skin ? "f.texture(tex.body(f)) for a human(), f.texture({\"its skin material\": tex.like(\"skin\")}) for another" : "see to it where the file was made, if it matters");
     }
     broken_sort(m, &out);

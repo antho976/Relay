@@ -5,6 +5,7 @@
 #include "service/in.h"
 #include "make/figure.h"
 #include "service/figure.h"
+#include "service/onefile.h"
 
 /// `needs`: what the figure given was made with. It lies there, and goes when the call is over.
 typedef struct { Duty *a; FigureCall call; Mem own; Made recipe; MakeNeeds needs; bool open; } Mover;
@@ -52,4 +53,8 @@ static Tree *moved(Duty *a, Tree *(*by)(FigureCall *k)) {
 Tree *duty_do_rig(Duty *a) { return moved(a, service_rig); }
 Tree *duty_film_figure(Duty *a) { return moved(a, service_film); }
 Tree *duty_do_trace(Duty *a) { return moved(a, service_trace); }
-Tree *duty_do_convert(Duty *a) { return moved(a, service_convert); }
+Tree *duty_do_convert(Duty *a) {
+    const char *rel = duty_said(a, a->req, "path");
+    Made made = {0};
+    return rel && duty_one_file_is(a, rel, &made) ? duty_one_file(a, rel, &made) : moved(a, service_convert);
+}

@@ -19,6 +19,8 @@ bool duty_sound(const Tree *measured);
 void duty_figure_faults(Duty *a, const Tree *measured, Flaws *out);
 /// Once a recipe: where an Unreal project's agent reads how a body moves and a hand holds. NULL: there is no need to say it.
 const char *duty_body_hint(Duty *a, const char *rel, const DutyBodies *made);
+/// Pictures as a file has them that holds them all itself (show.c).
+Maps duty_within(Mem *m, const Maps *x);
 /// A figure as a call about figures has it, for a file (.glb, .fbx).
 FigureCall *duty_figures(Duty *a);
 

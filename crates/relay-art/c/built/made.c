@@ -6,7 +6,7 @@
 #include "built/built.h"
 
 /// What is caught of one asset. `out` and `own` come first in what the makers are handed, so that they are found again by it.
-typedef struct { Mem out; Built *b; Mem *m; unsigned threads; pthread_mutex_t lock; } Caught;
+typedef struct { Mem out; Built *b; Mem *m; unsigned threads; pthread_mutex_t lock; const RAssetRecipe *a; } Caught;
 typedef struct { Mem own; V3s *middles; Mem *m; } Inner;
 static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, const RSockets *sockets, Why *why);
 static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
@@ -30,11 +30,25 @@ static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, c
 
 static const char *word(Mem *m, const char *w) { return w ? jot_word_of(m, jot_t(w)) : NULL; }
 static Words words_kept(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, word(m, of->p[i])); return o; }
+/// What a sparser version lost of the thing: a kind of its parts, or half of one. A note begins with ! when nobody would take it for the same thing.
+static void far_lost(Caught *c, const Mesh *far) {
+    Mem own;
+    mem_open(&own);
+    const SolidGones g = solid_gone(&own, &c->b->mesh, far, make_kinds(&own, c->a, &c->b->mesh), c->threads);
+    for (size_t i = 0; i < g.n; i++) {
+        const SolidGone *x = &g.p[i];
+        if (x->share < .5 || x->kind >= c->a->parts.n) continue;
+        const RPart *p = &c->a->parts.p[x->kind];
+        PUSH(c->m, c->b->notes, jot_fmt(c->m, "%sLOD%zu, %zu triangles, has lost %.0f%% of %.*s (line %u), such as at (%.3g, %.3g, %.3g)", x->share > .75 && x->of_all > .05 ? "!" : "", c->b->far.n, faces_of(far), x->share * 100.,
+            (int)p->mat.n, p->mat.p, p->span.line, (double)x->at.c[0], (double)x->at.c[1], (double)x->at.c[2]));
+    }
+    mem_close(&own);
+}
 static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, const RSockets *sockets, Why *why) {
     Caught *c = (Caught *)(void *)m;
     Bytes b = make_glb(c->m, name, mesh, mats, collision, maps, worn, sockets, why);
     if (*why) return b;
-    if (!collision) { pthread_mutex_lock(&c->lock); PUSH(c->m, c->b->far, (BuiltFar){faces_of(mesh), b}); pthread_mutex_unlock(&c->lock); return b; }
+    if (!collision) { pthread_mutex_lock(&c->lock); PUSH(c->m, c->b->far, (BuiltFar){faces_of(mesh), b}); far_lost(c, mesh); pthread_mutex_unlock(&c->lock); return b; }
     // Each is handed the collision of a `Finished`, where a word on it stands beside.
     const Finished *f = (const Finished *)(const void *)((const char *)collision - offsetof(Finished, collision));
     bool whole_one = !strcmp(name, c->b->name);
@@ -111,7 +125,7 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
     // What is caught lives in `caught`, with much that only led to it.
     Mem caught;
     mem_open(&caught);
-    Caught c = {.b = b, .m = &caught, .threads = needs->by.threads};
+    Caught c = {.b = b, .m = &caught, .threads = needs->by.threads, .a = a};
     Inner in = {.middles = &middles, .m = &caught};
     mem_open(&c.out);
     mem_open(&in.own);
