@@ -1,0 +1,30 @@
+// Clean meshes from any shape: a body with a million faces that lie as they fell (sculpted, scanned, cut out of solids, made by a program from a photo)
+// comes back as one a game bends and lights well: four-sided faces in rows that follow the form, rows round what is round, finer where it bends, sharp edges
+// and thin parts kept, both halves alike where they were, as many triangles as were asked for. What goes on it as a picture is baked by who asked.
+//
+// How: form.c takes the body as it is (halves that are alike, its creases, how round it is); weave.c lays an even net over it; field.c finds for each
+// place of that net which way rows go there, and where in its row it lies; rows.c draws together what lies in one place of the rows, and pairs triangles to
+// faces of four; settle.c lets the points glide to where the form is met best and brings the number to what was asked.
+#pragma once
+#include "mesh/mesh.h"
+
+/// Rows go round `at`, as far out as `r`: an eye, a mouth, a knee, an opening.
+typedef struct { V3 at; float r; } RetopoRing;
+LIST(RetopoRing, RetopoRings);
+typedef struct {
+    size_t tris;                // how many triangles it is to have
+    int halves;                 // below 0: looked for; else 1 across x, 2 across y, 4 across z, or some of them together; 0 none
+    float sharp;                // an edge that turns by more degrees than this stays one; 0: 40
+    float bend;                 // how much finer where it is round: 0 all alike, 1 as is usual
+    RetopoRings rings;
+    Floats much;                // for each point of the body how many times as many faces it gets there; none: all alike
+    unsigned threads;
+} RetopoAsk;
+typedef struct {
+    size_t tris, quads;         // triangles in all; faces of four among them, two triangles each
+    size_t inner, odd;          // points inside the skin, and those of them where not four rows meet
+    int halves;                 // as in RetopoAsk, what was found or asked
+    float off, far;             // how far the body's skin is from it, in the mean and at the 99th of a hundred, metres
+} RetopoTold;
+/// The mesh, triangles only, a face's two side by side, with a layer "four" (face, U32): the number of the face each is of. `body`: triangles. Why not, or NULL.
+const char *retopo_mesh(Mem *mem, const Mesh *body, const RetopoAsk *ask, Mesh *out, RetopoTold *told);
