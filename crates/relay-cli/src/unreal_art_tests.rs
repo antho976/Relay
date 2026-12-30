@@ -225,6 +225,15 @@ fn a_picture_says_which_fine_tiles_lie_where() {
     let material = &plan["models"][0]["materials"][0];
     assert_eq!(material["grain"], json!({"picture": "T_Chest_Grain", "metres": 0.75, "strength": 1.5, "library": 1}), "{plan}");
     assert!(plan["models"][0]["pictures"].as_array().unwrap().iter().any(|one| one["name"] == "T_Chest_Grain" && one["role"] == "grain"), "{plan}");
+    // Laid by `relay-art fine`: by the second set of UVs; where one stands in for the relief, for plain viewers, the material's own is brought.
+    let mut laid = Draw::chest();
+    let fine = json!({"texture": 3, "metres": 1.0, "strength": 1.0, "library": 10, "texCoord": 1, "rests": true, "plain": true, "normal": {"index": 1}, "own": [{"texture": 2, "metres": [0.02, 0.03]}]});
+    (laid.stuffs[0]["extras"]["relay_grain"], laid.stuffs[0]["normalTexture"]) = (fine, json!({"index": 2, "texCoord": 1}));
+    std::fs::write(dir.path().join("SM_Laid.glb"), laid.glb()).unwrap();
+    let plan = super::plan(&[dir.path().join("SM_Laid.glb")], "/Game/Laid", &json!({})).unwrap();
+    let material = &plan["models"][0]["materials"][0];
+    assert_eq!((&material["grain"]["second"], &material["grain"]["rests"], &material["grain"]["own"][0]["metres"]), (&json!(true), &json!(true), &json!([0.02, 0.03])), "{plan}");
+    assert!(material["pictures"]["normal"].as_str().is_some_and(|name| name == "T_Chest_N"), "{plan}");
 }
 
 /// The steps the stand-in and the real editor are both put through: a file, and what `import_art.py` gets for it.

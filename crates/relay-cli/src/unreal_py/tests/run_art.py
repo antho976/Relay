@@ -675,7 +675,7 @@ fake.__dict__.update(
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
     MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR", "MSM_UNLIT"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
-    MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT1", "CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
+    MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomOutput=lambda: Obj(output_name=None, output_type=None), CustomMaterialOutputType=names("CMOT_FLOAT1", "CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
     TextureMipValueMode=names("TMVM_NONE", "TMVM_MIP_BIAS"), MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR", "TF_NEAREST"), MaterialDomain=names("MD_SURFACE", "MD_POST_PROCESS"), BlendableLocation=names("BL_SCENE_COLOR_AFTER_TONEMAPPING", "BL_SCENE_COLOR_AFTER_DOF"), SceneTextureId=names("PPI_POST_PROCESS_INPUT0", "PPI_BASE_COLOR", "PPI_SPECULAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
@@ -690,7 +690,7 @@ fake.__dict__.update(
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
     **nodes(MaterialExpressionTextureCoordinate=("coordinate_index",), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
             MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type", "mip_value_mode", "const_mip_value"),
-            MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLocalPosition=(), MaterialExpressionNoise=("scale", "levels", "output_min", "output_max", "turbulence", "quality"), MaterialExpressionLandscapeLayerBlend=("layers",),
+            MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description", "additional_outputs"), MaterialExpressionSceneDepth=(), MaterialExpressionLocalPosition=(), MaterialExpressionNoise=("scale", "levels", "output_min", "output_max", "turbulence", "quality"), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
             MaterialExpressionShadowReplace=(), MaterialExpressionSceneTexture=("scene_texture_id",), MaterialExpressionVertexColor=(),
@@ -928,17 +928,25 @@ for version in (8, 9):
     check(chest["ok"] and "wrong" not in chest and tiles is not None and type(tiles).__name__ == "Texture2DArray" and not tiles.srgb and tiles.compression_settings == "TC_BC7", chest)
     check(wood.values["Grain"] is True and wood.values["GrainMap"] is mine and (wood.values["GrainMetres"], wood.values["GrainStrength"]) == (0.75, 1.5), wood.values)
     check((mine.srgb, mine.compression_settings, mine.mip_gen_settings, mine.never_stream) == (False, "TC_VECTOR_DISPLACEMENTMAP", "TMGS_NO_MIPMAPS", True), "the picture that says which tile lies where is numbers: %s" % mine.__dict__)
-    check(drawn() == "2g1" and [n.cls.name for n in plain.nodes].count("MaterialExpressionStaticSwitchParameter") == 3, [tags[plain.path], [n.cls.name for n in plain.nodes]])
+    check(drawn() == "2g1.2" and [n.cls.name for n in plain.nodes].count("MaterialExpressionStaticSwitchParameter") == 3, [tags[plain.path], [n.cls.name for n in plain.nodes]])
+    # The code that lays them is compiled by hlsl.py, which the test runs after this.
+    fine = next(n for n in plain.nodes if getattr(n, "description", "") == "Fine tiles")
+    shapes = dict(UV=2, UV2=2, DX1=2, DY1=2, DX2=2, DY2=2, Map="picture", Tiles="array", Own1="picture", Own2="picture", OwnSize=4, Metres=1, Strength=1, Second=1, Rests=1)
+    named = [pin.input_name for pin in fine.inputs]
+    check(named == list(shapes), named)
+    os.makedirs(os.path.join(STEPS, "hlsl"), exist_ok=True)
+    with open(os.path.join(STEPS, "hlsl", "fine.json"), "w") as out:
+        json.dump({"code": fine.code, "gives": 4, "inputs": shapes, "more": [["Spread", 1]]}, out)
     check("new" not in run("chest") and saved == [] and not builds, "and again changes nothing")
     # Newer tiles take the older ones' place; and those that are in the game stay in use where relay-art is gone.
     newer_tiles = run("chest", grain=dict(with_tiles, library=2))
-    check(newer_tiles["ok"] and "T_ArtGrain" in newer_tiles["renewed"] and tags["/Game/Relay/T_ArtGrain"]["RelayGrain"] == "2" and drawn() == "2g2", newer_tiles)
+    check(newer_tiles["ok"] and "T_ArtGrain" in newer_tiles["renewed"] and tags["/Game/Relay/T_ArtGrain"]["RelayGrain"] == "2" and drawn() == "2g2.2", newer_tiles)
     gone = run("chest", grain={"why": "relay-art is not installed"})
-    check(gone["ok"] and saved == [] and wood.values["Grain"] is True and drawn() == "2g2" and "relay-art is not installed" not in gone.get("notes", []), gone)
+    check(gone["ok"] and saved == [] and wood.values["Grain"] is True and drawn() == "2g2.2" and "relay-art is not installed" not in gone.get("notes", []), gone)
     # Tiles that somebody deleted are made again, and the parent that stood on them is drawn anew: without them it does not compile.
     del world["/Game/Relay/T_ArtGrain"], tags["/Game/Relay/T_ArtGrain"]
     back = run("chest", grain=dict(with_tiles, library=2))
-    check(back["ok"] and "T_ArtGrain" in back["new"] and "M_Art" in back.get("renewed", []) and drawn() == "2g2", back)
+    check(back["ok"] and "T_ArtGrain" in back["new"] and "M_Art" in back.get("renewed", []) and drawn() == "2g2.2", back)
     check("new" not in run("chest", grain=dict(with_tiles, library=2)) and saved == [], "and only once")
     # Without its parent an instance is made anew; a profile that somebody turned keeps what they gave it.
     wax.parent, wax.subsurface_profile.settings.mean_free_path_distance = None, 3.0

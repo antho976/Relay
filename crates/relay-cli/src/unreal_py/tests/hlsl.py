@@ -9,17 +9,19 @@ ENGINE = """#define BRANCH [branch]
 #define Texture2DSampleLevel(T, S, U, L) T.SampleLevel(S, U, L)
 struct FMaterialPixelParameters { float3x3 TangentToWorld; float3 CameraVector; };
 struct FViewed { float4x4 ViewToClip; float3 ViewForward; float RenderingReflectionCaptureMask; float RealTimeReflectionCapture; float MaterialTextureDerivativeMultiply; };
+static const float PI = 3.14159265;
 static FViewed ResolvedView = (FViewed)0, View = (FViewed)0;
 """
 FLOATS = {1: "float", 2: "float2", 3: "float3", 4: "float4", "CMOT_FLOAT1": "float", "CMOT_FLOAT2": "float2", "CMOT_FLOAT3": "float3"}
+PICTURES = {"picture": "Texture2D", "array": "Texture2DArray"}
 
 
 def function(said):
     """The node as a function, and the call of it with what `main` has by the same names."""
     takes, call = ["FMaterialPixelParameters Parameters"], ["Parameters"]
     for name, kind in said["inputs"].items():
-        takes += ["Texture2D %s" % name, "SamplerState %sSampler" % name] if kind == "picture" else ["%s %s" % (FLOATS[kind], name)]
-        call += [name, name + "Sampler"] if kind == "picture" else [name]
+        takes += ["%s %s" % (PICTURES[kind], name), "SamplerState %sSampler" % name] if kind in PICTURES else ["%s %s" % (FLOATS[kind], name)]
+        call += [name, name + "Sampler"] if kind in PICTURES else [name]
     takes += ["inout %s %s" % (FLOATS[kind], name) for name, kind in said["more"]]
     call += [name for name, _ in said["more"]]
     # Unreal's compiler takes a struct with functions inside a function, as this has it; glslang then takes the outer one for
@@ -31,13 +33,13 @@ def function(said):
 def shader(said):
     """All of it as a pixel's shader with its numbers in a buffer."""
     body, call = function(said)
-    pictures = [name for name, kind in said["inputs"].items() if kind == "picture"]
-    numbers = ["    %s %s;" % (FLOATS[kind], name) for name, kind in said["inputs"].items() if kind != "picture"]
+    pictures = [(PICTURES[kind], name) for name, kind in said["inputs"].items() if kind in PICTURES]
+    numbers = ["    %s %s;" % (FLOATS[kind], name) for name, kind in said["inputs"].items() if kind not in PICTURES]
     out = [ENGINE, "cbuffer Told : register(b0)\n{\n%s\n};" % "\n".join(numbers)]
-    out += ["Texture2D %s : register(t%d); SamplerState %sSampler : register(s%d);" % (name, at, name, at) for at, name in enumerate(pictures)]
+    out += ["%s %s : register(t%d); SamplerState %sSampler : register(s%d);" % (of, name, at, name, at) for at, (of, name) in enumerate(pictures)]
     out += [body, "float4 main(float4 Where : SV_Position) : SV_Target\n{\n    FMaterialPixelParameters Parameters = (FMaterialPixelParameters)0;"]
     out += ["    %s %s = 0;" % (FLOATS[kind], name) for name, kind in said["more"]]
-    out += ["    float3 Got = %s;" % call, "    return float4(Got, 0)%s;\n}" % "".join(" + %s.xxxx" % name if FLOATS[kind] == "float" else " + float4(%s, 0)" % name for name, kind in said["more"])]
+    out += ["    float3 Got = (%s).xyz;" % call, "    return float4(Got, 0)%s;\n}" % "".join(" + %s.xxxx" % name if FLOATS[kind] == "float" else " + float4(%s, 0)" % name for name, kind in said["more"])]
     return "\n".join(out)
 
 
