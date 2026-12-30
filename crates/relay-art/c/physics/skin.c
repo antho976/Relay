@@ -92,7 +92,7 @@ static bool signed_in(const PhSkin *s, const SkinLump *l, V3 p, float most_, dou
 }
 static float grid_at(const PhSkin *s, V3 p, float *off) {
     int at[3]; V3 q;
-    for (int k = 0; k < 3; k++) { const float x = (p.c[k] - s->first.c[k]) / s->cell; at[k] = (int)withinf(roundf(x), 0.f, (float)(s->side[k] - 1)); q.c[k] = s->first.c[k] + (float)at[k] * s->cell; }
+    for (int k = 0; k < 3; k++) { const float x = (p.c[k] - s->first.c[k]) / s->cell; at[k] = x > 0.f ? (int)leastf(roundf(x), (float)(s->side[k] - 1)) : 0; q.c[k] = s->first.c[k] + (float)at[k] * s->cell; }
     *off = len(sub(p, q));
     return AT(s->field, ((size_t)at[2] * (size_t)s->side[1] + (size_t)at[1]) * (size_t)s->side[0] + (size_t)at[0]);
 }
@@ -316,12 +316,26 @@ bool husk_new(Mem *m, PhTris of, SkinAs as, double thick, unsigned threads, PhSk
         const D3 o = wide(s.lo), a = dsub(wide(at.p[i * 3]), o), b = dsub(wide(at.p[i * 3 + 1]), o), c = dsub(wide(at.p[i * 3 + 2]), o);
         holds.p[*l] += ddot(a, dcross(b, c));
     }
+    // One turned inside out is a space shut in another when it lies in it; else it is a part of the thing, turned wrong.
+    LIST(Box3, Boxes); Boxes room = {0};
+    for (size_t l = 0; l < lots.n; l++) {
+        Box3 b = {at.p[lots.p[l].p[0] * 3], at.p[lots.p[l].p[0] * 3]};
+        for (size_t i = 0; i < lots.p[l].n; i++) for (size_t c = 0; c < 3; c++) { const V3 p = at.p[lots.p[l].p[i] * 3 + c]; for (int k = 0; k < 3; k++) { b.lo.c[k] = leastf(b.lo.c[k], p.c[k]); b.hi.c[k] = mostf(b.hi.c[k], p.c[k]); } }
+        PUSH(own, room, b);
+    }
+    Flags wrong = {0}; SIZED(own, wrong, lots.n); FILL(wrong, 0);
+    for (size_t l = 0; closed && l < lots.n; l++) if (holds.p[l] < 0.) {
+        bool shut = false;
+        for (size_t o = 0; o < lots.n && !shut; o++) { shut = holds.p[o] > 0.; for (int k = 0; k < 3; k++) shut = shut && room.p[o].lo.c[k] <= room.p[l].lo.c[k] && room.p[o].hi.c[k] >= room.p[l].hi.c[k]; }
+        wrong.p[l] = !shut;
+    }
     V3s mid = {0};
     Grow g = {.m = own, .s = &s, .order = &order};
     PhSkin raw = {0};
     for (size_t l = 0; l < lots.n; l++) for (size_t i = 0; i < lots.p[l].n; i++) {
         const size_t t = lots.p[l].p[i]; SkinTri x = {.n = way.p[t]};
         for (size_t c = 0; c < 3; c++) { x.p[c] = at.p[t * 3 + c]; x.edge[c] = edge.p[t * 3 + c]; const V3 w = corner.p[id.p[t * 3 + c]]; x.corner[c] = d2(w) > 1e-12f ? unit(w) : x.n; x.open |= (uint8_t)(open.p[t * 3 + c] << c); }
+        if (wrong.p[l]) { x.n = mul(x.n, -1.f); for (size_t c = 0; c < 3; c++) { x.edge[c] = mul(x.edge[c], -1.f); x.corner[c] = mul(x.corner[c], -1.f); } }
         PUSH(own, raw.tris, x);
         PUSH(own, mid, mul(add(add(x.p[0], x.p[1]), x.p[2]), 1.f / 3.f));
         PUSH(own, order, (uint32_t)order.n);
@@ -331,13 +345,9 @@ bool husk_new(Mem *m, PhTris of, SkinAs as, double thick, unsigned threads, PhSk
     s.tris = laid; g.mid = mid.p;
     for (size_t l = 0, from = 0; l < lots.n; l++) {
         const size_t to = from + lots.p[l].n; const uint32_t r = grow(&g, from, to);
-        PUSH(m, s.lumps, ((SkinLump){AT(s.nodes, r).lo, AT(s.nodes, r).hi, r, closed && holds.p[l] < 0. && lots.n > 1}));
+        PUSH(m, s.lumps, ((SkinLump){AT(s.nodes, r).lo, AT(s.nodes, r).hi, r, holds.p[l] < 0. && closed && !wrong.p[l]}));
         from = to;
     }
-    // One that is all turned inside out is meant to be a thing.
-    bool any = false;
-    for (size_t l = 0; l < s.lumps.n; l++) any = any || !s.lumps.p[l].hollow;
-    if (!any) for (size_t l = 0; l < s.lumps.n; l++) s.lumps.p[l].hollow = false;
     s.tris = (SkinTris){0};
     SIZED(m, s.tris, laid.n); SIZED(m, nodes, s.nodes.n);
     for (size_t i = 0; i < laid.n; i++) s.tris.p[i] = laid.p[order.p[i]];

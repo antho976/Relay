@@ -295,6 +295,9 @@ AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid"
 WORDS = set("x y z slides turns stones v f c tri".split())        # v, f, c, tri: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
+physics.pile: breaks  # physics.drop alone takes it: the others let down gently
+physics.scatter: breaks
+physics.settle: breaks
 a_clip.attack: kind at hand far high seconds hold power stance style seed start  # another word for strike
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
 material: emit  # another word for glow

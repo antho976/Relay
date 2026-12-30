@@ -75,30 +75,41 @@ static Dq turned_by(const RFall *f, PhDice *d) {
     Dq about = dq_exp(DUP(phdice_from(d, 0., TAU_))); double x = phdice_from(d, -0.12, 0.12), y = phdice_from(d, -0.12, 0.12);
     return dq_mul(about, dq_mul(dq_exp(d3(x, y, 0.)), base));
 }
+/// All let go of at once, what they weigh coming back bit by bit: none knows yet what it bears.
+static void weigh_in(World *w, const Whos *who) {
+    const size_t steps = place(0.15 / w->dt);
+#define EACH(b) for (size_t i = 0; i < who->n; i++) for (PhBody *b = &w->bodies.p[AT(*who, i).body]; b; b = NULL) if (!b->gone)
+    EACH(b) { b->asleep = false; b->still = 0.; b->damp = 30.; }
+    for (size_t k = 0; k < steps; k++) { w->gravity = DUP(-9.81 * least(0.05 + 1.5 * (double)k / (double)steps, 1.)); EACH(b) b->still = 0.; phworld_step(w); }
+    w->gravity = DUP(-9.81);
+}
+/// How often a heap is let go of that did not hold still yet: a great one less often.
+static int held_by(size_t n) { return (int)within(800. / (double)most((double)n, 1.), 1., 8.); }
 /// Until all is at rest; what rocks on and on is held back more and more. `heaped`: nobody asks how each came to where it lies.
 static bool rested(Mem *m, World *w, const Whos *who, const Takens *things, double last, bool heaped, int asks, double floor_) {
-    const double end = w->time + 25.; double from = w->time; int asked = 0; DPoses was = {0}; Flags in = {0};
+    const double end = w->time + (heaped ? 15. : 25.); double from = w->time; int asked = 0; DPoses was = {0}; Flags in = {0};
     SIZED(m, was, who->n); SIZED(m, in, w->bodies.n);
     double deep = MOST_D;
     for (size_t i = 0; i < things->n; i++) deep = least(deep, 0.02 * things->p[i].worn.far);
     phworld_alone(w, heaped);
-#define EACH(b) for (size_t i = 0; i < who->n; i++) for (PhBody *b = &w->bodies.p[AT(*who, i).body]; b; b = NULL) if (!b->gone)
     EACH(b) was.p[i] = b->at;
     for (size_t quiet = 1; w->time < end; quiet++) {
         if (phworld_rests(w)) {
-            // Held one by one: does it hold with all of them let go of at once? What they weigh comes back bit by bit, since none knows yet what it bears.
+            // Held one by one: does it hold with all of them let go of at once?
             if (!heaped || asked == asks) break;
             asked++;
-            const size_t steps = place(0.15 / w->dt);
-            EACH(b) { b->asleep = false; b->still = 0.; b->damp = 30.; was.p[i] = b->at; }
-            for (size_t k = 0; k < steps; k++) { w->gravity = DUP(-9.81 * least(0.05 + 1.5 * (double)k / (double)steps, 1.)); EACH(b) b->still = 0.; phworld_step(w); }
-            w->gravity = DUP(-9.81);
+            EACH(b) was.p[i] = b->at;
+            weigh_in(w, who);
+            // One on its edge begins to fall slowly; a great heap is not watched for as long.
+            EACH(b) b->damp = 0.1;
+            for (size_t k = 0, steps = place(1.2 * least(100. / (double)most((double)who->n, 1.), 1.) / w->dt); k < steps; k++) { EACH(b) b->still = 0.; phworld_step(w); }
             size_t went = 0;
-            EACH(b) went += dlen(dsub(b->at.x, was.p[i].x)) > 0.03 * AT(*things, who->p[i].thing).worn.far;
+#define SHIFTED(b) ({ const Went g_ = gone_from(&(b)->at, &was.p[i], i); g_.far > 0.03 * AT(*things, who->p[i].thing).worn.far || g_.turned > 4.; })
+            EACH(b) went += SHIFTED(b);
             from = w->time;
             // It holds, but for a few that find their place while the others are held again.
             const bool holds = went <= who->n / 50;
-            EACH(b) { b->asleep = holds && dlen(dsub(b->at.x, was.p[i].x)) <= 0.03 * AT(*things, who->p[i].thing).worn.far; was.p[i] = b->at; }
+            EACH(b) { b->asleep = holds && !SHIFTED(b); was.p[i] = b->at; }
             if (!went) break;
             if (holds) asks = asked;
         }
@@ -126,11 +137,26 @@ static bool rested(Mem *m, World *w, const Whos *who, const Takens *things, doub
     return w->time < end;
 }
 /// Weight has pressed them a hair into each other: hardly heavy for a moment, they part.
-static void parted(World *w, const Whos *who) {
+static void parted(World *w, const Whos *all, const Whos *who) {
     w->gravity = DUP(-9.81 * 0.04);
-    w->sleeps = false;
-    for (size_t i = 0; i < who->n; i++) { PhBody *b = &w->bodies.p[who->p[i].body]; b->asleep = false; b->damp = 25.; b->v = b->w = D0; }
-    for (int i = 0; i < 40; i++) phworld_step(w);
+    for (size_t i = 0; i < all->n; i++) { PhBody *b = &w->bodies.p[all->p[i].body]; b->asleep = true; b->v = b->w = D0; }
+    for (size_t i = 0; i < who->n; i++) { PhBody *b = &w->bodies.p[who->p[i].body]; b->asleep = false; b->damp = 25.; }
+    for (int i = 0; i < 40; i++) { for (size_t k = 0; k < who->n; k++) w->bodies.p[who->p[k].body].still = 0.; phworld_step(w); }
+}
+/// Those that lie elsewhere than they did, and all near them.
+static Whos shaken(Mem *m, const World *w, const Whos *who, const Takens *things, const DPoses *was, double by) {
+    Whos o = {0}; Ats went = {0};
+#define FAR(i) AT(*things, who->p[i].thing).worn.far
+#define IS(i) AT(w->bodies, who->p[i].body).at.x
+    for (size_t i = 0; i < who->n; i++) if (dlen(dsub(IS(i), was->p[i].x)) > by * FAR(i)) PUSH(m, went, i);
+    for (size_t i = 0; i < who->n; i++) {
+        bool near = false;
+        for (size_t k = 0; k < went.n && !near; k++) near = dlen(dsub(IS(i), IS(went.p[k]))) < 1.02 * (FAR(i) + FAR(went.p[k]));
+        if (near) PUSH(m, o, who->p[i]);
+    }
+#undef FAR
+#undef IS
+    return o;
 }
 /// Of each two that lie in each other the upper one is put over the heap, a little to one side, and let go of.
 static void again(Mem *m, World *w, const Whos *who, const Takens *things, const Ats *still, const PhDepths *deep, PhDice *d, int go) {
@@ -208,6 +234,13 @@ static void put_went(JsonOut *o, const Went *g, const char *mesh, const char *wh
     json_open(o, '{'); put_text(o, "asset", mesh); put_d3(o, where, at); put_real(o, "went_cm", phys_round(g->far * 100., 10.)); put_real(o, "turned", phys_round(g->turned, 1.)); json_close(o, '}');
 }
 
+/// The world for them: `small` the size of the smallest, `thin_` how thick the thinnest wall is.
+static void lying(World *w, double small, double thin_) {
+    phworld_lying(w, within(small * 0.0015, 1e-5, PH_SKIN), within(small * 3., 0.05, 1.5));
+    // The wall of a bowl is not to be passed in one step.
+    const double fine = ceil(within(1. / (120. * most(thin_ * 1.2, 1e-9)), 1., 4.));
+    w->dt = 1. / (120. * fine); w->steps = fine > 1. ? 2 : 4;
+}
 static bool fall(Mem *mem, Mem *m, const RFall *f, Stoods *all, const PhShop *shop, unsigned threads, Json *out, PhWrong *wrong) {
 #define NO(why, fix) do { phys_wrong(wrong, f->span, why, fix); return false; } while (0)
     static const char *const WORDS[] = {"drop", "pile", "scatter", "settle"};
@@ -256,10 +289,7 @@ static bool fall(Mem *mem, Mem *m, const RFall *f, Stoods *all, const PhShop *sh
     double small = MOST_D, thin_ = MOST_D;
     for (size_t i = 0; i < things.n; i++) { small = least(small, dlen(dsub(things.p[i].t->hi, things.p[i].t->lo))); if (!things.p[i].worn.full && things.p[i].worn.skin) thin_ = least(thin_, things.p[i].skin->thin); }
     for (size_t i = 0; settle && i < loose.n; i++) { const Stood *s = &all->p[loose.p[i]]; small = least(small, (double)len(sub(s->a->hi, s->a->lo))); }
-    phworld_lying(&w, within(small * 0.0015, 1e-5, PH_SKIN), within(small * 3., 0.05, 1.5));
-    // The wall of a bowl is not to be passed in one step.
-    const double fine = ceil(within(1. / (120. * most(thin_ * 1.2, 1e-9)), 1., 4.));
-    w.dt = 1. / (120. * fine); w.steps = fine > 1. ? 2 : 4;
+    lying(&w, small, thin_);
     if ((pile || scatter) && f->n > 1) phworld_slow(&w, within(0.5 * least(thin_, size) / w.dt, 0.1, 3.));
     // What stands still under and round it, near enough to be met.
     double widest = most(spread[0], spread[1]), far = 3. + widest / 2. + size; Lands ground = {0}; Ats still = {0};
@@ -412,18 +442,31 @@ static bool fall(Mem *mem, Mem *m, const RFall *f, Stoods *all, const PhShop *sh
         if (!broke) PUSH(m, notes, rig_words(m, "nothing broke: none came down at %.1f m/s", f->breaks.v));
     }
     const bool heaped = ((pile || scatter) && count > 1) || broke;
-    bool rests = rested(m, &w, &who, &things, last, heaped, 1, floor_);
+    bool rests = rested(m, &w, &who, &things, last, heaped, held_by(who.n), floor_);
     const double settled_ = w.time; double high = -MOST_D; size_t lost = 0, off = 0;
-    parted(&w, &who);
+    parted(&w, &who, &who);
     // One that was driven through the wall of another lies in it for good: it is taken out and let go of again.
-    PhDepths deep = {0};
+    PhDepths deep = {0}; DPoses held = {0}, lay_ = {0}; bool shook = false, once_more = heaped;
+    SIZED(m, held, who.n); SIZED(m, lay_, who.n);
+#define LIE(to) for (size_t i = 0; i < who.n; i++) (to).p[i] = w.bodies.p[who.p[i].body].at
+    LIE(held);
     for (int go = 0; go < 9; go++) {
         deep = phworld_depths(m, &w, 0.006);
-        if (!deep.n || go == 8) break;
-        w.gravity = DUP(-9.81); w.sleeps = true;
-        again(m, &w, &who, &things, &still, &deep, &d, go);
-        rests = rested(m, &w, &who, &things, w.time, true, 0, floor_) && rests;
-        parted(&w, &who);
+        if (go == 8 || (!deep.n && !(once_more && shook))) break;
+        LIE(lay_);
+        w.gravity = DUP(-9.81);
+        Whos some = who;
+        if (deep.n) again(m, &w, &who, &things, &still, &deep, &d, go);
+        else {
+            // What was taken out changed what others lean on: do they hold still?
+            once_more = false;
+            some = shaken(m, &w, &who, &things, &held, 0.2);
+            for (size_t i = 0; i < who.n; i++) { PhBody *b = &w.bodies.p[who.p[i].body]; b->asleep = true; b->v = b->w = D0; }
+        }
+        shook = deep.n > 0;
+        rests = rested(m, &w, &some, &things, w.time, true, shook ? 0 : held_by(who.n), floor_) && rests;
+        some = shaken(m, &w, &who, &things, &lay_, 0.03);
+        parted(&w, &who, &some);
     }
     for (size_t i = 0; i < who.n; i++) {
         const PhBody *b = &w.bodies.p[who.p[i].body]; D3 x = b->at.x;
@@ -431,7 +474,7 @@ static bool fall(Mem *mem, Mem *m, const RFall *f, Stoods *all, const PhShop *sh
         off += (!into && x.c[2] < hi.c[2] - 0.02) || x.c[0] < lo.c[0] || x.c[0] > hi.c[0] || x.c[1] < lo.c[1] || x.c[1] > hi.c[1];
     }
     if (lost) PUSH(m, notes, rig_words(m, "%zu fell out of the level and are left out: put() a floor under them, or leave floor=0", lost));
-    if (!rests) PUSH(m, notes, "some still rocked after 25 s and were stopped where they were");
+    if (!rests) PUSH(m, notes, "some still rocked at the end and were stopped where they were");
     if (deep.n) {
         const PhDepth *x = &deep.p[0]; const char *in = w.bodies.p[x->b].name, *is = w.bodies.p[x->a].name; const D3 c = w.bodies.p[x->a].at.x;
         PUSH(m, notes, rig_words(m, "%zu still lie in another by more than 1/160 of their size, the worst %s in %s by %.1f mm at (%.3f, %.3f, %.3f): fewer of them, or wide=", deep.n, is, in, x->deep * 1e3, c.c[0], c.c[1], c.c[2]));
@@ -511,17 +554,38 @@ bool phys_level(Mem *m, RPlaceds placed, RFalls falls, const PhShop *shop, unsig
 }
 Json phys_holds(Mem *mem, RPlaceds placed, const PhShop *shop, double seconds, unsigned threads) {
     Mem own_, *m = &own_; mem_open(m);
-    World w = phworld_new(m, threads); Whos who = {0}; DPoses before = {0}; Wents went = {0}, moved = {0}; PhThings kept = {0}; PhMade plain = {0};
+    World w = phworld_new(m, threads); Whos who = {0}; DPoses before = {0}; Wents went = {0}, moved = {0}; Takens kept = {0}, things = {0}; PhMade plain = {0};
+    double small = MOST_D, thin_ = MOST_D;
+    // As they are let go of, each by its own skin: what lies in a chest is not lifted by the hull of the chest.
     for (size_t i = 0; i < placed.n; i++) {
-        const RPlaced *p = &placed.p[i]; const char *n = plain_text(m, p->mesh); const PhAsset *a = shop->built ? shop->built(shop->of, n) : NULL; DPose at = stands_at(p);
+        const RPlaced *p = &placed.p[i]; const char *n = plain_text(m, p->mesh); const PhAsset *a = shop->built ? shop->built(shop->of, n) : NULL; const DPose at = stands_at(p);
         if (!a) continue;
-        if (a->level) { PhGround *g = FRESH(m, PhGround); *g = terrain_new(m, phys_soup(m, a->mesh, &at)); PUSH(m, w.ground, (PhLand){g, 0.6, 0.1}); continue; }
-        size_t b = phworld_add(&w, thing_body(m, thing_kept(m, &kept, a, &plain, false, threads), n, at));
-        PUSH(m, who, (Who){b, i});
+        const Taken t = taken(m, &kept, a, &plain, a->level, threads);
+        if (a->level && !t.worn.skin) continue;
+        PhBody one = thing_body(m, t.t, n, at);
+        if (a->level) one.mass = 0.;
+        const size_t b = phworld_add(&w, one);
+        if (t.worn.skin) phworld_wear(&w, b, t.worn);
+        if (a->level) continue;
+        small = least(small, dlen(dsub(t.t->hi, t.t->lo)));
+        if (!t.worn.full && t.worn.skin) thin_ = least(thin_, t.skin->thin);
+        PUSH(m, things, t);
+        PUSH(m, who, (Who){b, things.n - 1});
         PUSH(m, before, w.bodies.p[b].at);
     }
-    bool quiet = phworld_settle(&w, seconds);
-    for (size_t k = 0; k < who.n; k++) { Went g = gone_from(&AT(w.bodies, who.p[k].body).at, &before.p[k], who.p[k].thing); if (g.far > 0.02 || g.turned > 6.) PUSH(m, went, g); }
+    lying(&w, small, thin_);
+    weigh_in(&w, &who);
+    for (size_t i = 0; i < who.n; i++) w.bodies.p[who.p[i].body].damp = 4.;
+    const bool quiet = phworld_settle(&w, seconds);
+    size_t k = 0;
+    for (size_t i = 0; i < placed.n && k < who.n; i++) {
+        const RPlaced *p = &placed.p[i]; const PhAsset *a = shop->built ? shop->built(shop->of, plain_text(m, p->mesh)) : NULL;
+        if (!a || a->level) continue;
+        const Went g = gone_from(&AT(w.bodies, who.p[k].body).at, &before.p[k], i);
+        // A coin that turned a little is no level that falls down.
+        if (g.far > 0.02 || (g.turned > 6. && in_radians(g.turned) * AT(things, k).worn.far > 0.005)) PUSH(m, went, g);
+        k++;
+    }
     moved = farthest(m, went);
     JsonOut o = json_out(mem, false);
     json_open(&o, '{');
