@@ -187,8 +187,8 @@ static void cracks(CheckSpoilt *w) {
         // On the rim itself: the middle of a bent one lies in the air.
         for (size_t i = 0; i < g.n; i++) {
             size_t best = 0;
-            for (size_t k = 1; k < l.n; k++) if (len(sub(l.p[k].at, g.p[i].at)) < len(sub(l.p[best].at, g.p[i].at))) best = k;
-            g.p[i].at = l.p[best].at;
+            for (size_t k = 1; k < l.n; k++) if (len(sub(AT(l, k).at, AT(g, i).at)) < len(sub(AT(l, best).at, AT(g, i).at))) best = k;
+            AT(g, i).at = AT(l, best).at;
         }
         check_told(w, "crack", F("a crack %s wide, %s long: two rims of one surface that do not meet: %s", probe_mm(m, wide_ / along), probe_mm(m, along / 2.), probe_where(m, w->f, &g, 3, NULL)), "bring the points of the two rims together", g, "m long")->marks = marks;
     }
