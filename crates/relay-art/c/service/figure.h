@@ -25,6 +25,7 @@ typedef struct {
     Tree *wrong;
     bool bought;                         // the figure is a file another tool wrote (service_figure sets it): its findings are judge_bought's
     const char *const *more; size_t asks; // the kinds of findings that are asked for by name, or `all`
+    bool filed;                          // the figure asked for last came from a file as it is, not from a recipe
 } FigureCall;
 const char *figure_mark(const FigureCall *k, const char *but);           // folder_mark of the call
 Tree *service_rig(FigureCall *k);           // each NULL with `wrong`
