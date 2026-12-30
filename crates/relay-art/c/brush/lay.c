@@ -18,7 +18,9 @@ static float broad(const Reals *w, float q) {
     if (w->n < 2) return w->n ? (float)w->p[0] : 0.f;
     const float x = withinf(q, 0.f, 1.f) * (float)(w->n - 1);
     const size_t i = (size_t)x < w->n - 2 ? (size_t)x : w->n - 2;
-    return (float)w->p[i] + ((float)w->p[i + 1] - (float)w->p[i]) * (x - (float)i);
+    // A curve through all of them, so that it swells and thins without a corner.
+    const float u = x - (float)i, a = (float)w->p[i ? i - 1 : 0], b = (float)w->p[i], c = (float)w->p[i + 1], d = (float)w->p[i + 2 < w->n ? i + 2 : i + 1];
+    return mostf(b + .5f * u * (c - a + u * (2.f * a - 5.f * b + 4.f * c - d + u * (3.f * (b - c) + d - a))), 0.f);
 }
 static double broadest(const Reals *w) { double o = 0.; for (size_t i = 0; i < w->n; i++) o = most(o, w->p[i]); return o; }
 
@@ -125,8 +127,8 @@ static void run_down(const Laying *w, Found *f, const PunchMark *k, uint32_t own
         if (len(way) < .05f) { const float t = luck(own, 9, 2) * 6.2831853f; const V3 u = any_across(n); way = add(mul(u, cosf(t)), mul(cross(n, u), sinf(t))); }
         way = on_plane(way, n);
         // It strays a little to one side and the other, over some widths at a time.
-        const float s = along / (w->step * 7.f), u = s - floorf(s), a = luck(own, 20 + (int32_t)s, 3), b = luck(own, 21 + (int32_t)s, 3);
-        way = on_plane(add(way, mul(cross(n, way), (a + (b - a) * u - .5f) * uneven * .9f)), n);
+        const float s = along / (w->step * 16.f), u = s - floorf(s), a = luck(own, 20 + (int32_t)s, 3), b = luck(own, 21 + (int32_t)s, 3);
+        way = on_plane(add(way, mul(cross(n, way), (a + (b - a) * u - .5f) * uneven * .35f)), n);
         if (!(len(way) > .5f)) break;
         const V3 q = add(p, mul(way, w->step));
         V3 m = v3(0.f, 0.f, 0.f);
@@ -263,7 +265,7 @@ static const PunchLaid *begun(Mem *own, const RStrokes *o, const BrushOn *on, Wo
 const BrushLaid *brush_laid(Mem *m, const RStrokes *of, const BrushOn *on, Words *notes) {
     size_t cap = 0;
     BrushLaid *l = mem_grow(m, NULL, &cap, 1, sizeof *l);
-    l->hair = (float)of->hair; l->soft = (float)of->soft; l->load = (float)of->load; l->much = (float)of->much; l->uneven = (float)of->uneven;
+    l->hair = (float)of->hair; l->soft = (float)of->soft; l->load = (float)of->load; l->much = (float)of->much; l->uneven = (float)of->uneven; l->runs = of->how == STROKES_RUNS;
     const Bvh *tree = paint_tree(on->on.p);
     if (!tree->tris.n || !of->wide.n) return l;
     Mem own;

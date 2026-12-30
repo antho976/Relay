@@ -35,9 +35,11 @@ static Lies lies(const BrushLaid *l, const BrushStroke *s, float v, float over, 
     const float dry = l->load < 1.f ? ease(l->load * .55f, l->load * 1.25f + .05f, q) : 0.f, bare = l->hair * (.10f + .28f * v * v * v * v) + dry * (.25f + .65f * mostf(l->hair, .3f));
     const float full = bare > 0.f ? ease(bare - .16f, bare + .16f, h * .72f + slow * .28f + .04f) : 1.f;
     const float thin = 1.f - dry * (1.f - l->hair) * .85f;
-    Lies o = {.much = rim * full * thin * l->much, .stray = (h - .5f) * l->hair};
+    // What runs begins as a wet place, not at a line.
+    const float from = l->runs ? ease(-.2f, 3.f, along / mostf(half, 1e-9f)) : 1.f;
+    Lies o = {.much = rim * full * thin * l->much * from, .stray = (h - .5f) * l->hair};
     const float side = fabsf(v), lip = ease(.62f, .86f, side) * (1.f - ease(.90f, 1.02f, side));
-    o.thick = o.much * withinf((.38f + .5f * l->hair * (h - .5f) * 2.f + .45f * lip * (1.f - .5f * l->soft)) * (1.f - .6f * dry) + (s->ends && l->load >= 1.f ? .25f * ease(.85f, 1.f, q) : 0.f), 0.f, 1.f);
+    o.thick = o.much * withinf((.42f + .22f * l->hair * (h - .5f) * 2.f + .45f * lip * (1.f - .5f * l->soft)) * (1.f - .6f * dry) + (s->ends && l->load >= 1.f ? .25f * ease(.85f, 1.f, q) : 0.f), 0.f, 1.f);
     return o;
 }
 

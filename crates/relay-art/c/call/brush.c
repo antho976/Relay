@@ -99,7 +99,7 @@ Val call_strokes(CALL_ARGS) {
     if (has(&b, "turn") && o.how != STROKES_DABS) STOP("strokes() `turn` is of dabs, on=<a field>: degrees off the way they lie");
     o.turn = call_turned(s, real(&b, "turn", 0.), "strokes() `turn`");
     // ---- the brush
-    o.hair = call_share(&b, "hair", run ? 0. : .5); o.soft = call_share(&b, "soft", run ? .4 : .15); o.load = call_share(&b, "lasts", 1.); o.much = call_share(&b, "much", 1.); o.uneven = call_share(&b, "uneven", .3);
+    o.hair = call_share(&b, "hair", run ? .3 : .5); o.soft = call_share(&b, "soft", run ? .4 : .15); o.load = call_share(&b, "lasts", 1.); o.much = call_share(&b, "much", 1.); o.uneven = call_share(&b, "uneven", .3);
     o.seed = count(&b, "seed", 1, 0);
     if (BAD) return WRONG_;
     if (l.both && on) o.both = l.both;
@@ -224,9 +224,13 @@ Val call_cause(CALL_ARGS) {
         case 5: {
             // Many threads of water down whatever stands steep, each begun somewhere else.
             const RField steep = product(s, stepped(s, up, .75, .4), stepped(s, up, -.6, -.2));
-            RStrokes w = {.how = STROKES_RUNS, .on = NEW(RField, product(s, steep, stepped(s, large, .62 - .35 * much, .68 - .35 * much))), .long_ = hand * 4.5, .every = hand * (.42 - .22 * much), .soft = 1., .load = .55, .much = .55, .uneven = .9, .seed = k};
-            ADD(w.wide, hand * .03); ADD(w.wide, hand * .09); ADD(w.wide, hand * .05);
-            o = product(s, (RField){.is = FIELD_STROKES, .strokes = {NEW(RStrokes, w), STROKES_IS_PAINT}}, plus(s, times(s, mid, .9), number(.35 + .3 * much))); break; }
+            // broad and faint ones under narrow ones, both gone before their end.
+            const RField begins = NEW(RField, product(s, steep, stepped(s, large, .62 - .35 * much, .68 - .35 * much)))[0];
+            RStrokes w = {.how = STROKES_RUNS, .on = NEW(RField, begins), .long_ = hand * 5., .every = hand * (.75 - .35 * much), .hair = .5, .soft = 1., .load = .35, .much = .5, .uneven = .8, .seed = k}, n = w;
+            ADD(w.wide, hand * .10); ADD(w.wide, hand * .34); ADD(w.wide, hand * .26);
+            n.every = hand * (.55 - .25 * much); n.much = .75; n.seed = k + 1; n.hair = .2;
+            ADD(n.wide, hand * .02); ADD(n.wide, hand * .08); ADD(n.wide, hand * .03);
+            o = product(s, plus(s, (RField){.is = FIELD_STROKES, .strokes = {NEW(RStrokes, w), STROKES_IS_PAINT}}, (RField){.is = FIELD_STROKES, .strokes = {NEW(RStrokes, n), STROKES_IS_PAINT}}), plus(s, times(s, mid, 1.1), number(.1 + .4 * much))); break; }
         case 6: {
             const RField high = stepped(s, plus(s, (RField){.is = FIELD_AXIS, .axis = 2}, times(s, plus(s, broken, number(-.5)), -hand * 6. * much)), hand * (.4 + 5. * much), 0.), drops = {.is = FIELD_NOISE, .noise = {.kind = PATTERN_KIND_SPOTS, .size = hand * .12, .stretch = {{1., 1., 1.}}, .octaves = 5, .rough = .5, .warp = .3, .seed = k + 3, .share = .45}};
             o = upper_of(s, stepped(s, high, .35, .95), product(s, stepped(s, high, .02, .3), drops)); break; }

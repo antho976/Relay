@@ -19,6 +19,7 @@ typedef struct {
     float cell;
     size_t many[3];
     float hair, soft, load, much, uneven;
+    bool runs;
 } BrushLaid;
 
 /// What is handed in: as for punched marks; `much` answers for `on`, `tone` for which colour (NULL: each its own).
