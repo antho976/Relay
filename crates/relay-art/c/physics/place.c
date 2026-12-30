@@ -112,7 +112,7 @@ static size_t pushed_over(Mem *m, World *w, const Whos *who, const Takens *thing
 static int held_by(size_t n) { return (int)within(800. / (double)most((double)n, 1.), 1., 8.); }
 /// Until all is at rest; what rocks on and on is held back more and more. `heaped`: nobody asks how each came to where it lies.
 static bool rested(Mem *m, World *w, const Whos *who, const Takens *things, double last, bool heaped, int asks, double floor_) {
-    const double end = w->time + (heaped ? 15. : 25.); double from = w->time; int asked = 0; DPoses was = {0}; Flags in = {0}, had = {0};
+    const double end = w->time + (heaped ? within(2400. / (double)most((double)who->n, 1.), 15., 30.) : 25.); double from = w->time; int asked = 0; DPoses was = {0}; Flags in = {0}, had = {0};
     SIZED(m, had, who->n); FILL(had, 0); SIZED(m, was, who->n); SIZED(m, in, w->bodies.n);
     double deep = MOST_D;
     for (size_t i = 0; i < things->n; i++) deep = least(deep, 0.02 * things->p[i].worn.far);
@@ -134,7 +134,7 @@ static bool rested(Mem *m, World *w, const Whos *who, const Takens *things, doub
             from = w->time;
             // It holds, but for a few that find their place while the others are held again.
             const bool holds = went <= who->n / 50;
-            EACH(b) { b->asleep = holds && !SHIFTED(b); was.p[i] = b->at; }
+            EACH(b) { b->asleep = holds && !SHIFTED(b); b->damp = 2.; was.p[i] = b->at; }
             const bool pushed = pushed_over(m, w, who, things, &had) > 0;
             if (!went && !pushed) break;
             // Where the pushed ones came to lie is asked once more, but in a great heap, whose rest holds as it is.
