@@ -831,6 +831,17 @@ static void places(uint32_t many) {
     }
     mem_close(m);
 }
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(MEM_STRICT)
+enum { SOON = 200 };
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || __has_feature(thread_sanitizer)
+enum { SOON = 200 };
+#else
+enum { SOON = 30 };
+#endif
+#else
+enum { SOON = 30 };
+#endif
 /// `at`: where the third corner is. By that a ray that begins in one of them meets all, or none and has tried them all.
 static void crowd(uint32_t n, V3 at) {
     Mem own, *m = &own;
@@ -844,8 +855,8 @@ static void crowd(uint32_t n, V3 at) {
     const clock_t from = clock();
     Told t = {0};
     hold(!told(m, &file, 2, &t), "a crowd of triangles in one place is read");
-    // The tools of check.sh take ten times as long as the program; without a bound on the looks it is minutes for the program itself.
-    hold(clock() - from < 60 * CLOCKS_PER_SEC, "a crowd of triangles in one place is told of soon");
+    // 5 s for the program itself, and over two minutes without a bound on the looks (seen.c). The tools of check.sh take over ten times as long.
+    hold(clock() - from < SOON * CLOCKS_PER_SEC, "a crowd of triangles in one place is told of soon");
     mem_close(m);
 }
 /// A door on a pin, before a wire so thin that a step goes past it: met at the degree the numbers say, and what turns with it as well.
