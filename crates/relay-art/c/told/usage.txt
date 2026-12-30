@@ -10,6 +10,7 @@ relay-art convert <file|recipe> <out.glb> [more ..]
 relay-art adopt <file.glb|picture> [more ..] a model no recipe made becomes an asset (relay-art spec adopt)
 relay-art render <recipe|file> [more ..]    finished pictures (relay-art spec render)
 relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> [more ..]
+relay-art eye <recipe|file> [asset=SM_X] [numbers=true]   what a stranger would find wrong with it: the worst three, with place, number, picture
 relay-art match '{"reference": [..], "points": {..}}'    photographs and no model yet (relay-art spec photo)
 relay-art show <recipe|file> [more ..]      into the window's Viewport tab (relay-art spec show)
 relay-art grain <dir> [--pictures]          the fine tiles of the ready materials for an engine: one array of textures

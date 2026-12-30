@@ -150,6 +150,7 @@ Tree *duty_do_match(Duty *a);
 Tree *duty_do_review(Duty *a);
 Tree *duty_do_brief(Duty *a);
 Tree *duty_do_snap(Duty *a);
+Tree *duty_do_eye(Duty *a);
 Tree *duty_since(Duty *a, const char *rel, const char *with);              // a recipe now, against `last` or `HEAD`
 Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
 Tree *duty_walk(Duty *a, const char *rel, const Tree *q);            // tread.c
