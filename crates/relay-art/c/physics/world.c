@@ -28,7 +28,7 @@ struct WorldRoom {
     // Things that lie on their own skins (lying.h): how thick the air is between two at rest, 0 where bodies are the hulls they are made of.
     double hair, out, fastest; bool alone; Worns worn; Looks looks, looks_was; Anchors anchors, anchors_was;
     PhTouches old, kept; PhBodies bodies; PhJoints joints;
-    PhLongs pairs; Ids live, up; Keyeds order, spare; Mats turns, backs; Rows rows, rows2; Reals least;
+    PhLongs pairs; Ids live, up, moving; Keyeds order, spare; Mats turns, backs; Rows rows, rows2; Reals least;
     PhNows now; Flags alive; Helds ready; PhHits met; Work work[PARTS];
 };
 typedef struct { double bias, mass, impulse; } Soft;
@@ -179,13 +179,19 @@ static void find_pairs(World *w) {
     SIZED(w->mem, o->order, o->live.n);
     for (size_t i = 0; i < o->live.n; i++) o->order.p[i] = (Keyed){dkey(all[o->live.p[i]].lo.c[k]), o->live.p[i]};
     sort_keyed(w->mem, &o->order, &o->spare, 1);
+    size_t next = 0; o->moving.n = 0;
+    for (size_t i = 0; i < o->order.n; i++) if (phbody_moves(&all[o->order.p[i].v])) PUSH(w->mem, o->moving, (uint32_t)i);
     for (size_t i = 0; i < o->order.n; i++) {
         uint32_t ia = o->order.p[i].v; const PhBody *a = &all[ia];
-        for (size_t j = i + 1; j < o->order.n; j++) {
+        // What lies still meets only what moves.
+        const bool still = !phbody_moves(a);
+        while (next < o->moving.n && o->moving.p[next] <= i) next++;
+        for (size_t at_ = still ? next : i + 1; at_ < (still ? o->moving.n : o->order.n); at_++) {
+            const size_t j = still ? o->moving.p[at_] : at_;
             uint32_t ib = o->order.p[j].v; const PhBody *b = &all[ib];
             if (b->lo.c[k] > a->hi.c[k]) break;
             if (a->lo.c[0] > b->hi.c[0] || b->lo.c[0] > a->hi.c[0] || a->lo.c[1] > b->hi.c[1] || b->lo.c[1] > a->hi.c[1] || a->lo.c[2] > b->hi.c[2] || b->lo.c[2] > a->hi.c[2]) continue;
-            if (!(phbody_moves(a) || phbody_moves(b)) || (a->group && a->group == b->group)) continue;
+            if (a->group && a->group == b->group) continue;
             uint64_t x = pair_of(ia, ib);
             if (w->apart.n) { size_t at = pair_at(&w->apart, x); if (at < w->apart.n && w->apart.p[at] == x) continue; }
             PUSH(w->mem, o->pairs, x);

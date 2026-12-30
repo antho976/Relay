@@ -6,20 +6,25 @@
 //                           air, measured here from the triangles themselves
 //   test rolls 1          a ball rolls on as a ball does, with a seam on it too; a cube and a pebble with a knob are none
 //   test motors 1           a motor lifts what it has the strength for, as fast as it is told, along a slide and about a hinge; too weak a one does not
+//   test heap <threads> <n> n bricks, stones and corners of wall poured before a wall (heap.h): none in the ground or in the wall, few in each other, as steep as told
 // run: worlds 1
 // run: motors 1
 // run: rolls 1
 // run: asked 1
 // run: bad 48
 // run: piles 1
+// run: heap 1 300
+// run: heap 4 1500
 // threads: worlds 8
 // threads: asked 8
 // threads: piles 8
+// threads: heap 8 400
 #include <stdio.h>
 #include <stdlib.h>
 #include "solid/layers.h"
 #include "physics/work.h"
 #include "rig/motion.h"
+#include "physics/heap.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static double real(uint32_t *s) { return (double)next(s) / 16777216.; }
@@ -478,9 +483,63 @@ static bool piles(unsigned threads) {
     mem_close(m);
     return well;
 }
+// ---- a heap
+static void block_on(Mem *m, V3s *at, Tris *tris, D3 lo, D3 hi) {
+    static const uint32_t F[12][3] = {{0, 2, 3}, {0, 3, 1}, {4, 5, 7}, {4, 7, 6}, {0, 1, 5}, {0, 5, 4}, {2, 6, 7}, {2, 7, 3}, {0, 4, 6}, {0, 6, 2}, {1, 3, 7}, {1, 7, 5}};
+    const uint32_t from_ = (uint32_t)at->n;
+    for (int k = 0; k < 8; k++) PUSH(m, *at, thin(d3((k & 1 ? hi : lo).c[0], (k & 2 ? hi : lo).c[1], (k & 4 ? hi : lo).c[2])));
+    for (int k = 0; k < 12; k++) PUSH(m, *tris, ((Tri){{from_ + F[k][0], from_ + F[k][1], from_ + F[k][2]}}));
+}
+/// A box in a closed box is not seen; of one on the ground every side but the lowest is, and of an open sheet both.
+static bool shows(unsigned threads) {
+    Mem own, *m = &own; mem_open(m);
+    PhTris all = {0}, ground = {0}; Tri3s t = {0}; const D3 a = d3(-5., -5., 0.), b = d3(5., -5., 0.), c = d3(0., 9., 0.);
+    PUSH(m, ground, ((PhTri){{a, b, c}}));
+    for (int k = 0; k < 3; k++) {
+        const D3 lo = k == 0 ? d3(-1., -1., 0.) : k == 1 ? d3(-.5, -.5, .3) : d3(2., 0., .5), hi = k == 0 ? d3(1., 1., 2.) : k == 1 ? d3(.5, .5, 1.) : d3(3., 1., .5);
+        for (int f = 0; f < (k == 2 ? 1 : 6); f++) {
+            const int x = k == 2 ? 2 : f / 2, y = (x + 1) % 3, z = (x + 2) % 3; const bool up = f & 1; D3 p[4];
+            for (int i = 0; i < 4; i++) { p[i].c[x] = up ? hi.c[x] : lo.c[x]; const bool u = i == 1 || i == 2, v = i >= 2; p[i].c[y] = u ? hi.c[y] : lo.c[y]; p[i].c[z] = v ? hi.c[z] : lo.c[z]; }
+            for (int i = 0; i < 2; i++) { const PhTri q = {{p[0], p[up ? 1 + i : 2 + i], p[up ? 2 + i : 1 + i]}}; PUSH(m, all, i && !up ? ((PhTri){{p[0], p[3], p[2]}}) : i ? q : up ? q : ((PhTri){{p[0], p[2], p[1]}})); }
+        }
+    }
+    for (size_t i = 0; i < all.n; i++) PUSH(m, t, ((Tri3){{thin(all.p[i].p[0]), thin(all.p[i].p[1]), thin(all.p[i].p[2])}}));
+    Ids open = {0}; for (size_t i = 0; i < t.n; i++) PUSH(m, open, i >= 24);
+    const Flags is = heap_shown(m, t, threads & 1 ? NULL : &open, ground, threads); bool right = is.n == 26;
+    for (size_t i = 0; i < is.n; i++) { const bool want = i >= 24 || (i < 12 && i / 2 != 4); if (is.p[i] != want) { printf("triangle %zu: seen %d\n", i, is.p[i]); right = false; } }
+    mem_close(m);
+    return right;
+}
+static bool heaped(unsigned threads, size_t n) {
+    Mem own_, *m = &own_; mem_open(m); V3s at[4] = {{0}}; Tris tris[4] = {{0}}; Mesh of[4]; bool well = true;
+    block_on(m, &at[0], &tris[0], d3(-.12, -.0575, -.0355), d3(.12, .0575, .0355));
+    block_on(m, &at[1], &tris[1], d3(-.05, -.04, -.03), d3(.05, .04, .03));
+    block_on(m, &at[2], &tris[2], d3(-.4, -.3, -.1), d3(.4, 0., .1)); block_on(m, &at[2], &tris[2], d3(-.4, 0., -.1), d3(-.1, .3, .1));
+    block_on(m, &at[3], &tris[3], d3(-8., -8., -.5), d3(8., 8., 0.)); block_on(m, &at[3], &tris[3], d3(-3., 1., -.1), d3(3., 1.4, 2.5));
+    for (int k = 0; k < 4; k++) of[k] = mesh_of_tris(m, at[k], tris[k]);
+    HeapAsk ask = {.on = phys_soup(m, &of[3], NULL), .steep = 35., .core = true, .seed = 3, .threads = threads, .stuff = "brick"}; Heap h;
+    PUSH(m, ask.of, ((HeapKind){&of[0], n / 2, .8, 1.1, false, 1.})); PUSH(m, ask.of, ((HeapKind){&of[1], n / 2, .6, 1.4, false, 1.})); PUSH(m, ask.of, ((HeapKind){&of[2], 1 + n / 100, .7, 1.2, false, 1.}));
+    PUSH(m, ask.at, ((HeapSpot){.at = d3(0., 0., 1.8), .high = true, .wide = 1.5, .much = 1.}));
+    const char *why = heap_pour(m, &ask, &h);
+    if (why) { printf("%s\n", why); return false; }
+    size_t low = 0, in = 0; double high = 0.;
+    for (size_t i = 0; i < h.lie.n; i++) {
+        const HeapPiece *p = &h.lie.p[i]; const DPose is = p->at; const V3s *v = &at[p->of]; double down = MOST_D; bool walled = false;
+        for (size_t k = 0; k < v->n; k++) { const D3 q = dpose_point(&is, dmul(wide(v->p[k]), p->size)); down = least(down, q.c[2]); high = most(high, q.c[2]); walled = walled || (fabs(q.c[0]) < 2.98 && q.c[1] > 1.02 && q.c[1] < 1.38 && q.c[2] < 2.48); }
+        low += down < -.012; in += walled;
+        nums(p->at.x.c, 3); nums(p->at.q.c, 4); num((double)p->seen);
+    }
+    for (size_t i = 0; i < h.core.n; i++) { const D3 q = wide(h.core.p[i]); nums(q.c, 3); }
+    printf("%zu lie, %zu in the core, %zu lost, %zu rock, as high as %.2f, %.0f s of falling\n", h.lie.n, h.under, h.lost, h.rock, high, h.seconds);
+    if (h.lie.n + h.under + h.lost != n / 2 * 2 + 1 + n / 100 || low || in || h.lost || h.rock > n / 100 + 1 || !(high > .1)) { printf("%zu in the ground, %zu in the wall\n", low, in); well = false; }
+    if (getenv("WHERE")) for (size_t i = 0; i < h.lie.n; i++) { const HeapPiece *p = &h.lie.p[i]; const DPose is = p->at; double far = -9., z = 0.; const V3s *v = &at[p->of]; for (size_t k = 0; k < v->n; k++) { const D3 q = dpose_point(&is, dmul(wide(v->p[k]), p->size)); if (q.c[1] < 1.2 && q.c[1] > far) { far = q.c[1]; z = q.c[2]; } } if (far > 1.02) printf("%zu of %u: y %.3f at z %.3f, size %.2f\n", i, p->of, far, z, p->size); }
+    mem_close(m);
+    return well;
+}
 int main(int n, char **a) {
     if (n < 3) return 1;
     unsigned threads = (unsigned)atoi(a[2]); uint32_t s = 7;
+    if (!strcmp(a[1], "heap")) { if (!shows(threads) || !heaped(threads, n > 3 ? (size_t)atoi(a[3]) : 300)) return 1; printf("%016llx\n", (unsigned long long)sum); return 0; }
     if (!strcmp(a[1], "rolls")) return !rolls();
     if (!strcmp(a[1], "piles")) { if (!piles(threads)) return 1; printf("%016llx\n", (unsigned long long)sum); return 0; }
     if (!strcmp(a[1], "motors")) {

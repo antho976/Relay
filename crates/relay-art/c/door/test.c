@@ -96,6 +96,13 @@ static const Asked JOBS[] = {
     {"{\"do\": \"far\", \"tris\": [0.5, 100]}", 1, {"v", "each", "n"}, 300, 400},
     {"{\"do\": \"collide\", \"how\": \"convex\", \"pieces\": 4}", 1, {"v", "each"}, 20, 600},
     {"{\"do\": \"collide\", \"how\": \"box\"}", 1, {"v", "each"}, 12, 12},
+    {"{\"do\": \"heap\", \"n\": [30], \"sizes\": [[0.1, 0.4]], \"at\": [[0.1, 0.05, null, 0.2, 1.0]], \"core\": true, \"stuff\": \"brick\", \"mats\": [\"A\"]}", 1, {"of", "at", "turn", "seen"}, 0, 0},
+    {"{\"do\": \"heap\", \"sizes\": [[1, 1]], \"core\": false}", 1, {"of", "at", "turn", "size"}, 0, 0},
+    {"{\"do\": \"shown\"}", 2, {"shown"}, 0, 0},
+    {"{\"do\": \"broken\", \"stuff\": \"brick\", \"along\": [[0.05, 0, -1], [0, 0, 1]], \"bite\": 0.15, \"brick\": [[0.1, 0.05, 0.03]], \"joint\": 0.004, \"slot\": 1}", 1, {"v", "each", "fell", "lump"}, 300, 60000},
+    {"{\"do\": \"broken\", \"stuff\": \"stone\", \"at\": [[0, -0.3, 0]], \"bite\": 0.3, \"slot\": 1}", 1, {"v", "each", "fell", "mat"}, 300, 120000},
+    {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]]}", 1, {"v", "each", "fell", "mat"}, 300, 60000},
+    {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]], \"seed\": 3}", 2, {"v", "each", "fell", "mat"}, 0, 60000},
 };
 static void jobs(unsigned most_) {
     MakeTool *t = make_open(&(MakeSet){.threads = most_});
@@ -109,6 +116,7 @@ static void jobs(unsigned most_) {
             Ball a = ball(&m, .3f, v3(0.f, 0.f, 0.f)), b = ball(&m, .2f, v3(.25f, 0.f, .05f));
             // What is read into the pictures of the first lies close about it.
             if (strstr(JOBS[i].req, "bake")) b = ball(&m, .31f, v3(0.f, 0.f, 0.f));
+            if (strstr(JOBS[i].req, "heap") || strstr(JOBS[i].req, "broken")) { Ids each = {0}; PUSH(&m, each, (uint32_t)a.v.n); PUSH(&m, each, (uint32_t)a.f.n); lay(&a, "each", each.p, 1, 1, 2, 'u', 4); }
             // Where every triangle lies by itself in the picture no two can become one.
             if (strstr(JOBS[i].req, "fewer") || strstr(JOBS[i].req, "far")) of(&a, "uv")->name[0] = 'x';
             const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};

@@ -1,15 +1,20 @@
 // Things broken and dented by themselves, for the checkers:
 //   test apart <threads>    a box, a wall, a plank, a pane, a pot, a chair of ten boxes, each broken as every stuff: closed, all of it there, broken faces told
 //   test dents <threads>    the same hit in two places as every stuff
+//   test torn <threads>     a wall, one of single bricks, a coat, a plank, a slab and a pot torn off along a line, through at a place (torn.h): closed, as much as
+//                           there was, all of one side there and none of the other, and nothing hanging in the air
 //   test bad <n>            n of all that spoilt: numbers that are none, meshes open or of nothing
 // run: apart 1
 // run: dents 1
+// run: torn 1
 // run: bad 60
 // threads: apart 8
 // threads: dents 8
+// threads: torn 8
 #include <stdio.h>
 #include <stdlib.h>
 #include "crack/in.h"
+#include "crack/torn.h"
 
 static uint64_t sum = 14695981039346656037u;
 static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
@@ -99,7 +104,56 @@ static bool dents_all(unsigned threads) {
     }
     return true;
 }
+/// A wall of single bricks, two skins of it, a hair between them.
+static size_t bricks_of(Mem *m, Mesh *out, size_t most_) {
+    size_t n = 0;
+    for (int c = 0; c < 20; c++) for (int s = 0; s < 2; s++) for (int i = 0; i < 9 && n < most_; i++) {
+        const double x = i * .25 + (c % 2 ? -.125 : 0.), y = s * .125, z = c * .075; V3s at = {0}; Tris t = {0}; Ids mat = {0};
+        box(m, &at, &t, d3(x, y, z), d3(x + .24, y + .115, z + .065));
+        for (size_t f = 0; f < t.n; f++) PUSH(m, mat, 2);
+        out[n] = mesh_of_tris(m, at, t); set_u32(m, &out[n], "mat", BY_FACE, mat); solid_box_uv(m, &out[n], 3, 1., (D2){{0., 0.}}); n++;
+    }
+    return n;
+}
+enum { TORNS = 9, SINGLES = 360 };
+static bool torn_all(unsigned threads) {
+    static const int OF[TORNS] = {CRACK_BRICK, CRACK_BRICK, CRACK_BRICK, CRACK_PLASTER, CRACK_PLASTER, CRACK_WOOD, CRACK_STONE, CRACK_STONE, CRACK_GLASS};
+    for (int k = 0; k < TORNS; k++) {
+        Mem own, *m = &own; mem_open(m); Mesh single[SINGLES]; const Mesh *parts[SINGLES]; size_t many = 1; V3s at = {0}; Tris t = {0};
+        if (k == 2) many = bricks_of(m, single, SINGLES);
+        else if (k == 3 || k == 4) { box(m, &at, &t, d3(0., -.015, 0.), d3(2., 0., 1.5)); single[0] = mesh_of_tris(m, at, t); solid_box_uv(m, &single[0], 3, 1., (D2){{0., 0.}}); }
+        else single[0] = thing(m, k < 2 ? 1 : k == 5 ? 2 : k == 6 ? 1 : k == 7 ? 4 : 3);
+        for (size_t i = 0; i < many; i++) parts[i] = &single[i];
+        Torn_ how = {.of = (CrackStuff)OF[k], .bite = k == 7 ? .1 : k == 8 ? .2 : .4, .joint = .01, .seed = 3 + (uint64_t)k, .most_ = 300, .slot = 7, .threads = threads, .mortar = k == 2, .mortar_slot = 9}; TornPieces out = {0}; TornParts was = {0};
+        const D3 lo = k == 2 ? d3(1.1, 0., -.1) : k == 3 ? d3(1., 0., -.1) : d3(.2, 0., -.1), hi = k == 2 ? d3(.9, 0., 1.7) : k == 3 ? d3(.8, 0., 1.7) : d3(.3, 0., 1.9);
+        if (k == 1) PUSH(m, how.at, d3(0., 0., .8)); else if (k == 5) PUSH(m, how.at, d3(.1, 0., .0125)); else if (k == 4) how.much = .3; else if (k == 7) { PUSH(m, how.along, d3(-.3, 0., .2)); PUSH(m, how.along, d3(.3, 0., .22)); } else { PUSH(m, how.along, lo); PUSH(m, how.along, hi); }
+        if (k == 3 || k == 4) { how.faces = true; how.out = d3(0., -1., 0.); }
+        // Behind this coat the wall ends before the line does: nothing of it hangs far out there.
+        if (k == 3) { V3s w = {0}; Tris b = {0}; box(m, &w, &b, d3(1.2, .01, 0.), d3(2., .1, 1.5)); for (size_t i = 0; i < b.n; i++) PUSH(m, how.on, ((Tri3){{w.p[b.p[i].v[0]], w.p[b.p[i].v[1]], w.p[b.p[i].v[2]]}})); }
+        const Why why = torn_off(m, parts, many, &how, &out, &was);
+        if (why) { printf("%s\n", why); return bad_("refused", k, OF[k]); }
+        double all = 0., stands = 0., left = 0.; size_t shown = 0, fell = 0;
+        for (size_t i = 0; i < many; i++) all += holds(parts[i]);
+        for (size_t i = 0; i < was.n; i++) if (was.p[i].is != TORN_CUT) { *(was.p[i].is == TORN_FELL ? &left : &stands) += holds(parts[i]); fell += was.p[i].is == TORN_FELL; put(&was.p[i].is, sizeof was.p[i].is); put(&was.p[i].by, sizeof was.p[i].by); }
+        for (size_t i = 0; i < out.n; i++) {
+            const Mesh *p = &out.p[i].mesh; const Ids *mat = u32s(p, "mat");
+            if (!shut_(p)) return bad_("a piece is open", k, OF[k]);
+            if (out.p[i].from != UINT32_MAX) *(out.p[i].fell ? &left : &stands) += holds(p);
+            fell += out.p[i].fell;
+            for (size_t v = 0; k == 3 && !out.p[i].fell && v < p->at.n; v++) if (p->at.p[v].c[0] < 1.f) return bad_("plaster where there is no wall", k, OF[k]);
+            for (size_t f = 0; mat && f < mat->n; f++) shown += mat->p[f] == 7;
+            put(p->at.p, p->at.n * sizeof *p->at.p); put(p->corners.p, p->corners.n * sizeof *p->corners.p);
+        }
+        // Joints opened and cracks sawn take a little; what fell deep in the gone part may be more than was asked for.
+        printf("%d as %s: %.3f stand, %.3f fell of %.3f, %zu pieces\n", k, crack_stuffs[OF[k]], stands, left, all, fell);
+        if (!(stands + left < all * 1.04) || (k != 7 && stands + left < all * (k == 3 ? .7 : k < 2 || k == 4 ? .8 : .95)) || !fell || !shown || !(stands > all * .2) || !(left > all * .005)) return bad_("too much or too little of it", k, OF[k]);
+        if (k == 4 && fabs(stands / all - .7) > .12) return bad_("not as much off as was asked for", k, OF[k]);
+        mem_close(m);
+    }
+    return true;
+}
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+#define D3_NONE_ d3(0., 0., 0.)
 static void spoilt(uint32_t s) {
     static const double BAD[8] = {0., -1., 1e30, -1e30, NAN, INFINITY, -INFINITY, 1e-30};
     Mem own, *m = &own; mem_open(m);
@@ -112,7 +166,11 @@ static void spoilt(uint32_t s) {
     Dented hurt = {.of = (int)(next(&s) % CRACK_STUFFS), .seed = s, .way = d3(0., BAD[next(&s) % 8], 0.), .r = next(&s) % 2 ? 0. : BAD[next(&s) % 8], .deep = next(&s) % 2 ? 0. : BAD[next(&s) % 8]}; Mesh o = {0};
     PUSH(m, hurt.at, hit);
     const Why b = crack_dent(m, &it, &hurt, 1, &o);
-    const uint8_t told[2] = {a != NULL, b != NULL}; put(told, 2);
+    Torn_ off = {.of = (CrackStuff)(next(&s) % CRACK_SHEET), .bite = next(&s) % 4 ? .4 : BAD[next(&s) % 8], .much = next(&s) % 3 ? 0. : .4, .brick = next(&s) % 3 ? D3_NONE_ : d3(.25, BAD[next(&s) % 8], .075), .joint = next(&s) % 4 ? .01 : BAD[next(&s) % 8], .seed = s, .most_ = 20, .slot = 3, .threads = 1, .keeps = next(&s) % 2, .keep = hit}; TornPieces got = {0}; TornParts was = {0};
+    const uint32_t line = next(&s) % 4; for (uint32_t i = 0; i < line; i++) PUSH(m, off.along, d3(.1, 0., (double)i * .3));
+    if (next(&s) % 2) PUSH(m, off.at, next(&s) % 4 ? d3(0., 0., .2) : hit);
+    const Why c = torn_off(m, parts, 1 + next(&s) % 2, &off, &got, &was);
+    const uint8_t told[3] = {a != NULL, b != NULL, c != NULL}; put(told, 3);
     mem_close(m);
 }
 int main(int n, char **a) {
@@ -120,6 +178,7 @@ int main(int n, char **a) {
     const unsigned threads = (unsigned)atoi(a[2]);
     if (!strcmp(a[1], "apart")) { if (!apart_all(threads)) return 1; }
     else if (!strcmp(a[1], "dents")) { if (!dents_all(threads)) return 1; }
+    else if (!strcmp(a[1], "torn")) { if (!torn_all(threads)) return 1; }
     else if (!strcmp(a[1], "bad")) for (unsigned i = 0; i < threads; i++) spoilt(1000 + i * 7);
     else return 1;
     printf("%s: %016llx\n", a[1], (unsigned long long)sum);
