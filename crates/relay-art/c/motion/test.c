@@ -38,6 +38,13 @@ static int seam(void) {
     if (!motion_comes_round(&once)) { puts("a walk of one round does not come round"); return 1; }
     sole_hold(&m, &f, &once, stands, way);
     if (once.looped || !motion_comes_round(&once)) { puts("held on the floor, one round of a walk ends otherwise than it began"); return 1; }
+    // One that begins in the midst of the walk says what came before it, and that leads into its first frame.
+    *w = (RWalk){.speed = 1.4, .cycles = 1, .narrow = 1., .travel = true, .stop = {.is = true}};
+    const Clip ends = floor_clip(&m, &f, "Walk_Stop", (RAct){.is = ACT_WALK, .walk = w}, NULL, (Clips){0}, false);
+    if (ends.before.n != f.joints.n) { puts("a walk that stops does not say what came before it"); return 1; }
+    const size_t calf = rig_joint(&f, "calf_l");
+    const float turn = quat_degrees(quat_mul(quat_inv(AT(ends.before, calf).r), AT(ends.frames.p[0], calf).r));
+    if (!(turn < 25.f)) { printf("its calf turns %.1f degrees into its first frame\n", (double)turn); return 1; }
     mem_close(&m);
     puts("it ends as it began");
     return 0;

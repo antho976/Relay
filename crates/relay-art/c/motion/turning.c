@@ -798,6 +798,8 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
         clear_hands(m, f, frames, c->fps, c->looped, (bool[2]){both, both}, true, (MuchAsk){&edge, edge_much}, help->threads);
     }
     for (size_t i = 0; i < edge.own; i++) copy(c->frames.p[i].p, frames.p[edge.past[0] + i].p, f->joints.n * sizeof(Trs));
+    // Out of the midst of a walk: how fast a leg came to its first frame is no jump.
+    if (edge.past[0]) c->before = member_copy(mem, frames.p[edge.past[0] - 1]);
     Trs at[2] = {root_at(&g, begin), root_at(&g, whole_)};
     if (!flat) {
         V3 goes = w->travel || g.starts || g.stops || path ? v3(0.f, 0.f, 0.f) : sub(at[1].t, at[0].t);
