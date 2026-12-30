@@ -158,7 +158,6 @@ void fragment() {
 	// What lies deep in a crown mirrors no sky.
 	SPECULAR = 0.5 * (1.0 - 2.3 * through);
 	EMISSION = glow / a * emission_energy;
-	BACKLIGHT = ALBEDO * through;
 	mat3 model = mat3(model_x, model_y, model_z);
 	NORMAL = normalize(mat3(VIEW_MATRIX) * (model * godots(n)));
 	// Where it really is before the square: for its own shadow, and for what it stands in.
@@ -171,4 +170,19 @@ void fragment() {
 #else
 	DEPTH = screen.z / screen.w;
 #endif
+}
+
+/// A leaf sends a part of a lamp's light back and lets a part through. Godot's own BACKLIGHT is as bright whichever way a leaf hangs, and is
+/// times its colour twice where that is told to it, so what comes through is summed here.
+void light() {
+	float nl = dot(NORMAL, LIGHT), nv = max(dot(NORMAL, VIEW), 0.001);
+	vec3 much = LIGHT_COLOR * ATTENUATION;
+	DIFFUSE_LIGHT += much / PI * (nl > 0.0 ? 1.0 * nl : through * -nl);
+	if (nl > 0.0) {
+		vec3 h = normalize(VIEW + LIGHT);
+		float nh = clamp(dot(NORMAL, h), 0.0, 1.0), lh = 1.0 - clamp(dot(LIGHT, h), 0.0, 1.0);
+		float a = max(ROUGHNESS * ROUGHNESS, 0.002), d = nh * nh * (a * a - 1.0) + 1.0;
+		vec3 shine = mix(vec3(0.04 * (1.0 - 2.3 * through)), ALBEDO, METALLIC);
+		SPECULAR_LIGHT += much * nl * (a * a / (PI * d * d)) * (0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 0.001)) * mix(shine, min(25.0 * shine, vec3(1.0)), pow(lh, 5.0)) * SPECULAR_AMOUNT;
+	}
 }

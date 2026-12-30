@@ -74,6 +74,7 @@ def function(called, one):
 
 # ---- Godot's: the same with GLSL's words, and what a renderer does with it left out
 text = open(os.path.join(GODOT, "relay_art_turn.gdshader" if turning else "relay_art_far.gdshader")).read()
+text = text[:text.index("\n/// A leaf sends")]  # how it is lit is Godot's
 for old, new in ((r"^(shader_type|render_mode|#).*$", ""), (r"^.*(LIGHT_VERTEX|DEPTH|MODEL_MATRIX\[\d\]\.xyz|vec4 screen|mat3 model =|vec3 seen =|mat4 back).*$", ""), (r"mat3\(VIEW_MATRIX\) \* \((mat3\(\w+, \w+, \w+\)|model) \* godots\((.*)\)\)\);", r"\2);"),
                  (r"uniform sampler2D (\w+)[^;]*;", r"static Texture2D \1;"), (r"uniform (\w+) (\w+)\s*(:[^=;]*)?(=[^;]*)?;", r"static \1 \2 \4;"), (r"varying (flat )?(\w+) (\w+);", r"static \2 \3;"), (r"\b(in)?out (\w+) ", r"\2&"),
                  (r"\bvec(\d)\(", r"mk\1("), (r"\bvec(\d)\b", r"float\1"), (r"\bany\((less|greater)Than\((\w+), (mk2\([\d.]+\))\)\)", lambda m: "any2(%s%s%s)" % (m[2], "<" if m[1] == "less" else ">", m[3])),

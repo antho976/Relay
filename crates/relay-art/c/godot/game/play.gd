@@ -345,14 +345,17 @@ func levels() -> void:
 		if not f.ends_with(".tscn"):
 			continue
 		var words: String = FileAccess.get_file_as_string(art[f])
-		if not words.contains("relay_art_place.gd"):
+		if not words.contains("[node name=\"Things\""):
 			continue
 		any = true
 		var it := made(f)
 		await frames(3)
 		var copies := 0
-		for m: MultiMeshInstance3D in it.find_children("*", "MultiMeshInstance3D", true, false):
-			copies += m.multimesh.instance_count
+		for of: Node in it.get_node("Copies").get_children() if it.has_node("Copies") else []:
+			# What it draws is made as it comes in and is not of the scene.
+			for m: Node in of.get_children(true):
+				if m is MultiMeshInstance3D:
+					copies += m.multimesh.instance_count
 		say(it.get_child_count() > 0, "%s stands" % f, "%d things, %d copies" % [it.get_child_count(), copies])
 		var down := it.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(1, 200, 1), Vector3(1, -50, 1)))
 		say(not down.is_empty() and down.collider != ground, "%s: one stands on it" % f, down.get("position", ""))

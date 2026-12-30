@@ -38,6 +38,20 @@ void fragment() {
 	NORMAL_MAP = vec3(clamp(0.5 + 0.5 * g * ripple, 0.0, 1.0), 1.0);
 	// Light goes through it as well as back from it.
 	vec3 face = c.rgb * mix(0.05, 1.0, much);
-	ALBEDO = face * 0.50;
-	BACKLIGHT = face * 0.34;
+	ALBEDO = face * 0.84;
+}
+
+/// A leaf sends a part of a lamp's light back and lets a part through. Godot's own BACKLIGHT is as bright whichever way a leaf hangs, and is
+/// times its colour twice where that is told to it, so what comes through is summed here.
+void light() {
+	float nl = dot(NORMAL, LIGHT), nv = max(dot(NORMAL, VIEW), 0.001);
+	vec3 much = LIGHT_COLOR * ATTENUATION;
+	DIFFUSE_LIGHT += much / PI * (nl > 0.0 ? (0.50 / 0.84) * nl : (0.34 / 0.84) * -nl);
+	if (nl > 0.0) {
+		vec3 h = normalize(VIEW + LIGHT);
+		float nh = clamp(dot(NORMAL, h), 0.0, 1.0), lh = 1.0 - clamp(dot(LIGHT, h), 0.0, 1.0);
+		float a = max(ROUGHNESS * ROUGHNESS, 0.002), d = nh * nh * (a * a - 1.0) + 1.0;
+		float shine = 0.08 * 0.5;
+		SPECULAR_LIGHT += much * nl * (a * a / (PI * d * d)) * (0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 0.001)) * mix(shine, min(25.0 * shine, 1.0), pow(lh, 5.0)) * SPECULAR_AMOUNT;
+	}
 }
