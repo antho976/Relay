@@ -167,6 +167,12 @@ static void refused(void) {
     bytes_put(&m, &b, SCAN, sizeof SCAN - 1);
     why = read_as(&m, "a.ply", &b, &glb, &f);
     hold(!why && f.tris.n == 1, "a scan's hole", why ? why : "not one face of two");
+    // Letters of one byte each, as older programs write them.
+    static const char OLD[] = "o St\xFChle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    b.n = 0;
+    bytes_put(&m, &b, OLD, sizeof OLD - 1);
+    why = read_as(&m, "a.obj", &b, &glb, &f);
+    hold(!why && !strcmp(AT(f.parts, 0).name, "St\xC3\xBChle"), "a name of old", why ? why : AT(f.parts, 0).name);
     b.n = 0;
     bytes_put(&m, &b, NONE, sizeof NONE - 1);
     why = read_as(&m, "a.obj", &b, &glb, &f);

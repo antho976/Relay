@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <strings.h>
 #include "base/sort.h"
+#include "file/json.h"
 #include "mesh/mesh.h"
 #include "others/brought.h"
 
@@ -424,6 +425,13 @@ static bool stl(Body *b, const uint8_t *file, size_t n) {
 }
 
 // ---- as a .glb
+/// A name as a .glb may say it: older programs write their letters one byte each (Latin 1), which is no UTF-8.
+static Text called(Mem *m, Text name) {
+    Bytes b = {0};
+    if (utf8_good((const uint8_t *)name.p, name.n) == name.n) return name;
+    for (size_t i = 0; i < name.n; i++) { const uint8_t c = (uint8_t)name.p[i]; if (c < 0x80) PUSH(m, b, c); else { PUSH(m, b, (uint8_t)(0xC0 | c >> 6)); PUSH(m, b, (uint8_t)(0x80 | (c & 0x3F))); } }
+    return (Text){(const char *)b.p, b.n};
+}
 typedef struct { Mem *m; Bytes bin; Tree *views, *says, *images, *textures; } File;
 #define SET(o, key, is) jot_set(f->m, o, key, is)
 #define WHOLE(x) jot_whole(f->m, (int64_t)(x))
@@ -451,12 +459,12 @@ static Tree *texture(File *f, const Body *b, Text name) {
     Bytes p;
     if (!name.n) return NULL;
     // Each picture once, by its name.
-    for (size_t i = 0; i < f->images->n; i++) if (jot_same(jot_get(f->images->p[i].is, "name"), jot_words(f->m, name))) { Tree *t = jot_object(f->m); SET(t, "index", WHOLE(i)); return t; }
+    for (size_t i = 0; i < f->images->n; i++) if (jot_same(jot_get(f->images->p[i].is, "name"), jot_words(f->m, called(f->m, name)))) { Tree *t = jot_object(f->m); SET(t, "index", WHOLE(i)); return t; }
     if (!besides(b, name, &p) || p.n < 12) return NULL;
     const char *kind = !memcmp(p.p, "\x89PNG", 4) ? "image/png" : p.p[0] == 0xff && p.p[1] == 0xd8 ? "image/jpeg" : !memcmp(p.p + 8, "WEBP", 4) ? "image/webp" : NULL;
     if (!kind) return NULL;
     Tree *i = jot_object(f->m), *t = jot_object(f->m), *at = jot_object(f->m);
-    SET(i, "name", jot_words(f->m, name));
+    SET(i, "name", jot_words(f->m, called(f->m, name)));
     SET(i, "mimeType", jot_words(f->m, jot_t(kind)));
     SET(i, "bufferView", WHOLE(viewed(f, p.p, p.n, 0)));
     jot_push(f->m, f->images, i);
@@ -467,7 +475,7 @@ static Tree *texture(File *f, const Body *b, Text name) {
 }
 static Tree *material(File *f, const Body *b, const Stuff *s) {
     Tree *o = jot_object(f->m), *pbr = jot_object(f->m), *t;
-    SET(o, "name", jot_words(f->m, s->name));
+    SET(o, "name", jot_words(f->m, called(f->m, s->name)));
     if (!s->told) return o;
     Tree *color = texture(f, b, s->file[MAP_COLOR]);
     const bool white = color || b->tint.n;                          // what its picture or its points say is its colour
@@ -605,7 +613,7 @@ static const char *written(Mem *m, Body *b, Bytes *out) {
         if (!i || at != AT(*of, AT(order, i - 1).v)) {
             Tree *n = jot_object(own), *x = jot_object(own);
             const Text name = AT(b->parts, at);
-            if (name.n) { SET(n, "name", jot_words(own, name)); SET(x, "name", jot_words(own, name)); }
+            if (name.n) { SET(n, "name", jot_words(own, called(own, name))); SET(x, "name", jot_words(own, called(own, name))); }
             prims = jot_list(own);
             SET(n, "mesh", WHOLE(meshes->n));
             SET(x, "primitives", prims);
