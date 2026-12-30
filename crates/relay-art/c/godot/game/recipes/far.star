@@ -1,0 +1,8 @@
+a = Asset("SM_Oak"); a.add(world.tree("oak", seed=2), "Bark"); a.done(lods=[.3])
+far.impostor(a, name="SM_Oak_Far", views=8, size=1024)
+far.cards(a, name="SM_Oak_Cards", size=512)
+f = Figure("SK_Walker"); f.human(masc=.5, tris=8000); f.add(cloth.wear("tshirt", on=f), "Cotton"); f.add(cloth.wear("trousers", on=f), "Denim"); f.done()
+f.clip("Walk", loop=True).walk(1.4)
+far.turning(f, name="SM_Walker_Far", sides=8, clip="Walk", frames=8, size=1024)
+b = Asset("SM_Rock"); b.add(world.rock(2, "boulder"), "Rock"); b.done()
+far.whole("SM_Group_Far", [(a, (0, 0, 0)), (b, (6, 0, 0)), (b, (9, 2, 0), 40, 1.3)], size=1024)

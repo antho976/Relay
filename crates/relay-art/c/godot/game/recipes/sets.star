@@ -1,0 +1,6 @@
+tex.tile("T_Grass", tex.like("grass"), size=512); tex.tile("T_Sand", tex.like("sand"), size=512)
+a = Asset("SM_Axe"); a.box((.04, .04, .6), at=(0, 0, .3), mat="Oak"); a.box((.2, .03, .12), at=(.08, 0, .55), mat="Steel", bev=.005); a.done()
+f = Figure("SK_Runner"); f.human(masc=.5, tris=8000); f.done(); f.clip("Walk", loop=True).walk(1.4)
+render("Icons", set="icons", of=["SM_Axe"], size=128)
+render("Runs", set={"kind": "sprites", "clips": ["Walk"], "ways": 4, "fps": 8}, of=["SK_Runner"], size=96)
+render("Ground", set={"kind": "tiles", "grid": "square", "blend": [["T_Grass", "T_Sand"]]}, of=["T_Grass", "T_Sand"], size=64)
