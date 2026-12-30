@@ -1,0 +1,1 @@
+s.comb("fur", 200, tris=600, curl=10, turns=1e30, frizz=1, wet=1, cut=s)

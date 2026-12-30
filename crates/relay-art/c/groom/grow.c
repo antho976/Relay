@@ -13,6 +13,9 @@ typedef struct {
     const char *kind;
     RStyle s;
     const GroomCoat *coat;          // NULL: it is no beast's
+    const GroomOwn *own;            // NULL: no maker's own numbers
+    Figure skin_of;                 // the skin those are of
+    Floats grown;                   // how much grows at each of its points
     GroomHead head;
     const Figure *bare, *f;
     float cm;
@@ -42,6 +45,7 @@ static float between_rows(V3 l) { float x = row_round(l) / ROW_; return fabsf(x 
 // ---- where it grows
 static bool may_grow(const void *of, size_t t) {
     const Growing *a = of;
+    if (a->own) return true;
     if (!a->coat && a->r->on.is) return a->slots && t < a->slots->data.u32.n && AT(a->slots->data.u32, t) == a->on;
     if (!a->mat || t >= a->mat->data.u32.n) return !a->coat;
     uint32_t k = AT(a->mat->data.u32, t);
@@ -169,7 +173,7 @@ static void sieve_some(void *of, size_t from, size_t to) {
 }
 static void strewn(Mem *m, const Growing *a, size_t many, uint32_t salt, GroomSeeds *out) {
     const uint32_t seed = a->r->seed + salt;
-    if (!a->coat && !a->brow) { groom_skin_scatter(m, &a->skin, many, seed, a->threads, out); return; }
+    if (a->own || (!a->coat && !a->brow)) { groom_skin_scatter(m, &a->skin, many, seed, a->threads, out); return; }
     Mem own;
     mem_open(&own);
     GroomSeeds all = {0};
@@ -195,9 +199,12 @@ static MayId below(const Growing *a, const GroomSeed *s) {
 }
 static bool of_group(const void *of, uint32_t i, uint32_t g) { return AT(((const Growing *)of)->groups, i) == g; }
 static bool of_like_group(const void *of, uint32_t i, uint32_t g) { return AT(((const Growing *)of)->groups, i) % 10 == g % 10; }
-static GroomRoot led(const Growing *a, V3 p, MayId group) {
+/// Of a maker's own skin, which may be as thin as an ear: only what grows on the side it faces itself.
+typedef struct { const Growing *a; V3 up; } Facing;
+static bool of_facing(const void *of, uint32_t i, uint32_t with) { (void)with; const Facing *f = of; return dot(AT(f->a->seeds, i).up, f->up) > 0.2f; }
+static GroomRoot led(const Growing *a, V3 p, MayId group, const V3 *up) {
     GroomFound few[5];
-    size_t n = group.is ? groom_near_few(&a->near, p, 4, of_group, a, group.v, few) : 0;
+    size_t n = a->own && up ? groom_near_few(&a->near, p, 4, of_facing, &(Facing){a, *up}, 0, few) : group.is ? groom_near_few(&a->near, p, 4, of_group, a, group.v, few) : 0;
     if (!n) n = groom_near_few(&a->near, p, 4, NULL, NULL, 0, few);
     // By how near, down to nothing where another takes its place.
     float far = mostf(n == 4 ? few[3].d : n ? few[n - 1].d * 1.3f : 1.f, 1e-6f), w[3] = {0.f, 0.f, 0.f}, sum = -0.f;
@@ -225,7 +232,7 @@ static void centre_some(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) {
         const GroomSeed *x = &AT(*c->from, i);
         MayId g = below(c->a, x);
-        c->out[i] = led(c->a, x->at, g.is ? g : side_of(c->a, x->at));
+        c->out[i] = led(c->a, x->at, g.is ? g : side_of(c->a, x->at), &x->up);
     }
 }
 static void centres(Mem *m, const Growing *a, size_t many, uint32_t salt, GroomRoots *out) {
@@ -239,8 +246,10 @@ static void centres(Mem *m, const Growing *a, size_t many, uint32_t salt, GroomR
     mem_close(&own);
 }
 /// The lock each place is of: nearest, of its own side, and a large one takes from those round it.
-typedef struct { const Growing *a; const GroomRoots *to; const V3s *at; const MayIds *side; GroomNear near; float wobble; uint32_t salt; bool bulky; uint32_t *out; } Locking;
+typedef struct { const Growing *a; const GroomRoots *to; const V3s *at; const MayIds *side; GroomNear near; float wobble; uint32_t salt; bool bulky; const V3s *up; uint32_t *out; } Locking;
 static bool of_side(const void *of, uint32_t i, uint32_t g) { const Locking *l = of; return AT(l->a->groups, AT(*l->to, i).by[0]) == g; }
+typedef struct { const Locking *l; V3 up; } LockFacing;
+static bool of_facing_lock(const void *of, uint32_t i, uint32_t with) { (void)with; const LockFacing *f = of; return dot(AT(f->l->a->seeds, AT(*f->l->to, i).by[0]).up, f->up) > 0.2f; }
 static void lock_some(void *of, size_t from, size_t to) {
     const Locking *l = of;
     const uint32_t seed = l->a->r->seed;
@@ -250,7 +259,8 @@ static void lock_some(void *of, size_t from, size_t to) {
         V3 p = AT(*l->at, i), q = add(p, mul(groom_drift(mul(p, 1.f / (0.9f * cm)), seed + 31), 0.25f * l->wobble));
         MayId g = AT(*l->side, i);
         GroomFound few[5];
-        size_t n = groom_near_few(&l->near, q, 5, g.is ? of_side : NULL, l, g.v, few);
+        const LockFacing facing = {l, l->up ? AT(*l->up, i) : v3(0.f, 0.f, 0.f)};
+        size_t n = l->up ? groom_near_few(&l->near, q, 5, of_facing_lock, &facing, 0, few) : groom_near_few(&l->near, q, 5, g.is ? of_side : NULL, l, g.v, few);
         uint32_t best = 0;
         int32_t least_ = 0;
         for (size_t k = 0; k < n; k++) {
@@ -263,11 +273,11 @@ static void lock_some(void *of, size_t from, size_t to) {
         l->out[i] = best;
     }
 }
-static void nearest_lock(Mem *m, const Growing *a, const GroomRoots *to, const V3s *at, const MayIds *side, Ids *out) {
+static void nearest_lock(Mem *m, const Growing *a, const GroomRoots *to, const V3s *at, const MayIds *side, const V3s *up, Ids *out) {
     Mem own;
     mem_open(&own);
     float cell = (float)sqrt(a->area / (double)most_of(to->n, 1));
-    Locking l = {a, to, at, side, near_new(mostf(cell, 1e-5f) * 1.2f), cell, 92 + (uint32_t)(to->n % 7), a->scalp || a->beard, NULL};
+    Locking l = {a, to, at, side, near_new(mostf(cell, 1e-5f) * 1.2f), cell, 92 + (uint32_t)(to->n % 7), a->scalp || a->beard || a->own, up, NULL};
     for (size_t i = 0; i < to->n; i++) groom_near_put(&own, &l.near, AT(*to, i).at, (uint32_t)i);
     SIZED(m, *out, at->n);
     l.out = out->p;
@@ -288,6 +298,17 @@ static void side_some(void *of, size_t from, size_t to) {
         }
         b->side[i] = g;
     }
+}
+/// Of a maker's own: short fine wool, long hairs over it, and a few that go beyond.
+static GroomRoot root_own(const Growing *a, const GroomSeed *x, GroomRoot o, uint32_t i) {
+    const uint32_t seed = a->r->seed;
+    const Tri t = AT(a->skin.tris, x->tri);
+    const float usual = 2.f * a->s.wide * 1e-6f, wide_ = groom_own_at(&a->own->wide, &t, x->on, usual), kind = luck_of(seed, i, 70);
+    o.under = kind < groom_own_at(&a->own->under, &t, x->on, 0.5f);
+    o.loose = !o.under && luck_of(seed, i, 60) < a->s.fly;
+    o.long_ = o.under ? 0.34f + 0.30f * luck_of(seed, i, 71) : o.loose ? 1.02f + 0.22f * luck_of(seed, i, 62) : 1.f - 0.32f * powf(luck_of(seed, i, 61), 1.6f);
+    o.wide = wide_ / usual * mostf(1.f + 0.20f * chance(seed, i, 63), 0.5f) * (o.under ? 0.62f : 1.f);
+    return o;
 }
 static void root_some(void *of, size_t from, size_t to) {
     const Rooting *b = of;
@@ -312,8 +333,9 @@ static void root_some(void *of, size_t from, size_t to) {
             uint32_t by = groom_near_few(&a->near, x->at, 1, NULL, NULL, 0, one) ? one[0].i : 0;
             uint16_t k = (uint16_t)by;
             o = (GroomRoot){.at = x->at, .by = {k, k, k}, .w = {1.f, 0.f, 0.f}, .lock = {by, by}};
-        } else o = led(a, x->at, g);
+        } else o = led(a, x->at, g, &x->up);
         if (!ropes) { uint32_t small = AT(*b->of_small, at); o.lock[0] = AT(*b->little, small).lock[0]; o.lock[1] = small; }
+        if (a->own) { b->out[at] = root_own(a, x, o, i); continue; }
         // Beside the face few are, or they are a net over the cheek.
         float face = scalp && s->long_ > 12.f ? ease((head_l(&a->head, x->at).c[1] + 5.f) / 5.f) : 1.f;
         o.loose = luck_of(seed, i, 60) < s->fly * mix(0.2f, 1.f, face);
@@ -390,7 +412,8 @@ static void guide_some(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) {
         const GroomSeed *s = &AT(b->a->seeds, i);
         GroomGuide *g = &b->g[i];
-        if (b->a->coat) groom_coat_guide(b->a->coat, b->c, s, (uint32_t)i, &on, g);
+        if (b->a->own) groom_own_guide(b->a->own, b->c, s, AT(b->a->skin.tris, s->tri), (uint32_t)i, &on, g);
+        else if (b->a->coat) groom_coat_guide(b->a->coat, b->c, s, (uint32_t)i, &on, g);
         else groom_guide(b->c, s, (uint32_t)i, &on, g);
         if (b->n_lines) drawn_guide(b, s, &on, g);
     }
@@ -626,6 +649,18 @@ static void under_hat(Groom *g, const GroomLand *land, unsigned threads) {
 static bool where_grows(Mem *m, Mem *own, Growing *a, const GroomWith *with, const HumanRecipe *human, GroomCoat *coat, const char **why) {
     const RGroomRecipe *r = a->r;
     const Figure *f = a->f, *bare = a->bare;
+    if (with->own) {
+        a->own = with->own;
+        a->s = groom_own_style(a->own, r->style, r->strands.is ? r->strands.v : 0, &a->cm);
+        if (!groom_own_stands(own, a->own, f, a->threads, &a->skin_of, why)) { *why = rig_words(m, "%s", *why); return false; }
+        a->head = groom_head_none(v3(0.f, 0.f, 0.f), a->cm);
+        SIZED(own, a->grown, a->own->at.n);
+        for (size_t v = 0; v < a->grown.n; v++) AT(a->grown, v) = groom_own_much(a->own, v);
+        a->skin = groom_skin_new(own, &a->skin_of, &(GroomGrows){.of = a, .may = may_grow, .at = &a->grown}, a->threads);
+        a->area = a->full = skin_area(&a->skin);
+        if (a->area <= 0.) { *why = "nothing grows: `density` is 0 wherever `length` is not, or its triangles have no area"; return false; }
+        return true;
+    }
     int is = groom_coat_of(own, r, with->hide, f, coat, why);
     if (is < 0) { *why = rig_words(m, "%s", *why); return false; }        // out of what goes with this call
     if (is) a->coat = coat;
@@ -678,7 +713,7 @@ static bool where_grows(Mem *m, Mem *own, Growing *a, const GroomWith *with, con
         }
         if (!a->coat && !a->scalp && !a->lash && !a->head.has_face && !r->lines.n) { *why = rig_words(m, "%s grows on the face human() makes; elsewhere draw it: lines=[[..]]", a->kind); return false; }
     }
-    GroomGrows how = {a, may_grow, much_grows};
+    GroomGrows how = {a, may_grow, much_grows, NULL};
     a->skin = groom_skin_new(own, from, &how, a->threads);
     double grows = skin_area(&a->skin);
     if (grows <= 0. && !a->lash) { *why = rig_words(m, "no %s grows there: %s", a->kind, r->places.n ? "where= leaves none of the head" : "nothing of its skin is where it would"); return false; }
@@ -745,6 +780,14 @@ static bool guided(Mem *m, Mem *own, Growing *a, Groom *g, GroomLand *land, Groo
         groom_near_put(own, &a->near, AT(a->at, i), (uint32_t)i);
     }
     a->groups = g->side;
+    if (a->own) {
+        SIZED(m, g->own, seeds.n);
+        for (size_t i = 0; i < seeds.n; i++) {
+            const GroomSeed *x = &AT(seeds, i);
+            const Tri t = AT(a->skin.tris, x->tri);
+            AT(g->own, i) = v3(groom_own_at(&a->own->clump, &t, x->on, 0.5f), groom_own_at(&a->own->curl, &t, x->on, 0.f), groom_own_at(&a->own->stiff, &t, x->on, 0.5f));
+        }
+    }
     if (!seeds.n) { *why = rig_words(m, "no room for %s there", a->kind); return false; }
     return true;
 }
@@ -765,20 +808,21 @@ static void rooted(Mem *m, const Growing *a, Groom *g, size_t many) {
         if (!a->lash && !a->rows) for (size_t i = 0; i < a->at.n; i++) {
             uint32_t side = AT(a->groups, i);
             if (side < GROOM_WISP) continue;
-            GroomRoot x = led(a, AT(a->at, i), (MayId){true, side});
+            GroomRoot x = led(a, AT(a->at, i), (MayId){true, side}, NULL);
             PUSH(m, *big, x);
             PUSH(m, *little, x);
         }
         for (size_t i = 0; i < big->n; i++) AT(*big, i).lock[0] = AT(*big, i).lock[1] = (uint32_t)i;
     }
-    V3s at = {0};
+    V3s at = {0}, up = {0};
     MayIds side = {0};
     Ids of_big = {0}, of_small = {0};
     if (!a->ropes) {
         SIZED(&own, at, little->n);
         SIZED(&own, side, little->n);
         for (size_t i = 0; i < little->n; i++) { AT(at, i) = AT(*little, i).at; AT(side, i) = (MayId){true, AT(a->groups, AT(*little, i).by[0])}; }
-        nearest_lock(&own, a, big, &at, &side, &of_big);
+        if (a->own) for (size_t i = 0; i < little->n; i++) PUSH(&own, up, AT(a->seeds, AT(*little, i).by[0]).up);
+        nearest_lock(&own, a, big, &at, &side, a->own ? &up : NULL, &of_big);
         for (size_t i = 0; i < little->n; i++) { AT(*little, i).lock[0] = AT(of_big, i); AT(*little, i).lock[1] = (uint32_t)i; }
     }
     SIZED(&own, side, seeds.n);
@@ -791,7 +835,9 @@ static void rooted(Mem *m, const Growing *a, Groom *g, size_t many) {
     if (!a->ropes) {
         SIZED(&own, at, seeds.n);
         for (size_t i = 0; i < seeds.n; i++) AT(at, i) = AT(seeds, i).at;
-        nearest_lock(&own, a, little, &at, &side, &of_small);
+        up.n = 0;
+        if (a->own) for (size_t i = 0; i < seeds.n; i++) PUSH(&own, up, AT(seeds, i).up);
+        nearest_lock(&own, a, little, &at, &side, a->own ? &up : NULL, &of_small);
     }
     share(seeds.n, 256, a->threads, root_some, &b);
     // In the order of its locks, so that what is near is near in memory too.
@@ -801,6 +847,14 @@ static void rooted(Mem *m, const Growing *a, Groom *g, size_t many) {
     sort_keyed(&own, &order, &spare, a->threads);
     SIZED(m, g->roots, roots.n);
     for (size_t i = 0; i < roots.n; i++) AT(g->roots, i) = AT(roots, AT(order, i).v);
+    if (a->own) for (int end = 0; end < 2; end++) {
+        const V3s *of = end ? &a->own->tip : &a->own->root;
+        V3s to = {0};
+        if (!of->n) continue;
+        SIZED(m, to, roots.n);
+        for (size_t i = 0; i < roots.n; i++) { const GroomSeed *x = &AT(seeds, AT(order, i).v); const Tri t = AT(a->skin.tris, x->tri); AT(to, i) = groom_own_way(of, &t, x->on); }
+        if (end) g->tips = to; else groom_painted(g, to);
+    }
     mem_close(&own);
 }
 /// The share of each guide's length from which on it hangs free of the head.
@@ -823,6 +877,50 @@ static void freed(Mem *m, const Growing *a, Groom *g) {
         AT(g->free, i) = leastf(mostf((float)k / (float)(n - 1), tie < 1.f ? tie : 0.f), 1.f);
     }
 }
+/// Lines that are the hairs themselves: each goes by itself, just as it was drawn.
+static bool lined(Mem *m, Mem *own, const RGroomRecipe *r, const Figure *f, const GroomWith *with, Groom **out, const char **why) {
+    const GroomOwn *o = with->own;
+    const size_t n = o->points, many = o->lines.n / n;
+    Figure stands;
+    if (!groom_own_stands(own, o, f, with->threads, &stands, why)) { *why = rig_words(m, "%s", *why); return false; }
+    struct { Groom *p; size_t n, cap; } one = {0};
+    PUSH(m, one, ((Groom){.kind = rig_words(m, "%.*s", (int)r->kind.n, r->kind.p), .mat = rig_words(m, "%.*s", (int)r->mat.n, r->mat.p), .style = r->style, .look = r->look, .seed = r->seed, .n = n, .tris = r->tris}));
+    Groom *g = one.p;
+    double sum = 0.;
+    for (size_t i = 0; i < many; i++) sum += (double)groom_long(SPAN(o->lines, i * n, n), n);
+    if (!(sum > 0.)) { *why = "its lines have no length"; return false; }
+    RStyle *s = &g->style;
+    // Two of its centimetres long: each is by itself, and nothing makes it stray.
+    g->lone = true;
+    g->cm = (float)(sum / (double)many) / 2.f;
+    s->comb = (RComb){.is = COMB_DOWN};
+    s->long_ = 2.f; s->points = (uint32_t)n; s->wide = 1.f; s->cut = 99.f; s->strands = (uint32_t)many;
+    s->wave = s->curl = s->clump = (V2){{0.f, 5.f}};
+    s->clump.c[1] = 0.f;
+    s->loose = s->frizz = s->stray = s->fly = s->layers = s->spike = 0.f;
+    SIZED(m, g->guides, o->lines.n);
+    copy(g->guides.p, o->lines.p, o->lines.n * sizeof *o->lines.p);
+    SIZED(m, g->ground, o->lines.n);
+    SIZED(m, g->roof, o->lines.n);
+    SIZED(m, g->hang, o->lines.n);
+    FILL(g->roof, FLT_MAX);
+    for (size_t i = 0; i < many; i++) {
+        const V3 *at = SPAN(o->lines, i * n, n), along = unit(sub(at[1], at[0])), up = unit(cross(along, fabsf(along.c[2]) < 0.8f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f)));
+        for (size_t k = 0; k < n; k++) { AT(g->ground, i * n + k) = (V4){{up.c[0], up.c[1], up.c[2], 1.f}}; AT(g->hang, i * n + k) = AT(stands.skin, i); }
+        const uint16_t by = (uint16_t)i;
+        const GroomRoot x = {.at = at[0], .by = {by, by, by}, .w = {1.f, 0.f, 0.f}, .lock = {(uint32_t)i, (uint32_t)i}, .long_ = 1.f, .wide = o->wide.n ? AT(o->wide, i) * 0.5e6f : 40.f};
+        PUSH(m, g->roots, x);
+        PUSH(m, g->locks[0], x);
+        PUSH(m, g->locks[1], x);
+        PUSH(m, g->tie, v3(1.f, 0.f, groom_long(at, n)));
+        PUSH(m, g->side, 0);
+        PUSH(m, g->free, 1.f);
+    }
+    if (o->root.n) { V3s to = {0}; SIZED(m, to, many); copy(to.p, o->root.p, many * sizeof *to.p); groom_painted(g, to); }
+    if (o->tip.n) { SIZED(m, g->tips, many); copy(g->tips.p, o->tip.p, many * sizeof *o->tip.p); }
+    *out = g;
+    return true;
+}
 bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *bare, const HumanRecipe *human, const GroomWith *with, Groom **out, const char **why) {
     Mem own;
     mem_open(&own);
@@ -832,14 +930,16 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
     GroomLand land;
     GroomCombing combing;
     GroomRoom room = ROOM_NONE;
+    if (with->own && with->own->points) { const bool good = lined(m, &own, r, f, with, out, why); mem_close(&own); return good; }
     bool good = where_grows(m, &own, &a, with, human, &coat, why);
     const RStyle *s = &a.s;
     double many = 0.;
     if (good) {
-        if (s->strands && a.lash) many = (double)s->strands * (double)a.head.many;
+        if (s->strands && a.lash) many = (double)s->strands;
+        else if (a.own) many = (double)s->strands * (double)a.head.many;
         else if (s->strands) many = (double)s->strands * least(a.area / a.full, 1.3 * (double)a.head.many) * (s->comb.is == COMB_BROW ? (0.30 + 0.46 * (double)a.head.brows) * (double)a.head.full : 1.);
         else many = a.area * 1e4 * 95. / ((double)s->wide / 40.);
-        if (many > (double)GROOM_MOST) {
+        if (many > (double)(a.own ? GROOM_OWN_MOST : GROOM_MOST)) {
             // What to say in place of what was said. Of a coat, thick= makes half as many of a quarter: the rest is in how wide each is. And under
             // a tenth they grow no wider, so that its strands are as many as at that.
             RGroomRecipe u;
@@ -854,7 +954,7 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
     if (good && a.coat) for (size_t j = 0; j < f->joints.n && a.jaw == NO_BONE; j++) if (!strcmp(moved_plain(&own, AT(f->joints, j).name), "jaw")) a.jaw = j;
     struct { Groom *p; size_t n, cap; } one = {0};
     PUSH(m, one, ((Groom){.kind = a.kind, .mat = rig_words(m, "%.*s", (int)r->mat.n, r->mat.p), .style = a.s, .look = r->look, .seed = r->seed, .cm = a.cm, .n = a.s.points, .tris = r->tris,
-        .wind = v3((float)r->wind.c[0], (float)r->wind.c[1], (float)r->wind.c[2]), .float_ = r->float_, .varied = a.coat != NULL}));
+        .wind = v3((float)r->wind.c[0], (float)r->wind.c[1], (float)r->wind.c[2]), .float_ = r->float_, .varied = a.coat || a.own}));
     Groom *g = one.p;
     if (good && !guided(m, &own, &a, g, &land, &combing, &room, why)) good = false;
     if (good) {

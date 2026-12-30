@@ -102,6 +102,9 @@ Why make_opened(MakeNeeds *n, Mem *m, const ROp *o, const Makers *by, Mesh *out)
 /// The boxes a mesh's pieces lie in, the largest first.
 void make_shells(Mem *m, const Mesh *of, V3s *lo, V3s *hi);
 
+/// Finishing's marks taken off what is painted; but combed hair keeps its second colour's (asset.c).
+void make_untinted(Mem *m, Mesh *mesh, const Words *mats, const RStuffs *worn);
+
 // ---- clayed.c
 /// The frames of a close look as the clay `s` is lies in them; `of` NULL: it is no clay.
 SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose *by);

@@ -13,10 +13,11 @@
 #include "human/human.h"
 #include "human/skull.h"
 #include "groom/look.h"
+#include "groom/own.h"
 #include "stuff/growth.h"
 
 /// Most strands in one call, and in all of a figure: about 40 bytes each kept and 12 a point drawn.
-enum { GROOM_MOST = 400000 };
+enum { GROOM_MOST = 400000, GROOM_OWN_MOST = 1000000 };
 /// A lock that hangs in the face goes by its own guide alone: so many groups on from its side's.
 enum { GROOM_WISP = 1000 };
 #define GROOM_FAR 9.f               /* further than hair is asked about, in its centimetres */
@@ -50,6 +51,7 @@ typedef struct {
     const GrowthGround *ground;                 // where hair grows on the usual head
     const GroomHide *hide;                      // the beast it grows on, or NULL
     const GroomMoved *moved;                    // NULL: its body is as it was made
+    const GroomOwn *own;                        // of a groom with a file of its own numbers: those
     unsigned threads;
 } GroomWith;
 
@@ -59,6 +61,7 @@ typedef struct {
     V3 at;
     uint16_t by[3];
     bool loose;                 // it goes its own way, out of its lock
+    bool under;                 // it is wool, under the long hair of a coat
     float w[3];
     uint32_t lock[2];           // its large lock and its small one
     float long_, wide;          // how long it is, a share of its guides, and how thick, of the usual
@@ -98,7 +101,9 @@ struct Groom {
     V3 wind;
     bool float_;
     bool varied;                // its guides are not all as long: what is shorter waves and strays the less
-    V3s tones;                  // each strand's own colour, linear; empty where all are of the look's
+    V3s tones, tips;            // each strand's own colour, linear, and that of its tip; empty where all are of the look's
+    bool lone;                  // its strands are lines somebody drew, each by itself
+    V3s own;                    // of each guide by a maker's own numbers: how much hair clumps there, how much it curls, how stiff it is; empty otherwise
     bool has_room; Box3 room;   // the room in which it asked what else is there; none where it lies on what is worn
 };
 

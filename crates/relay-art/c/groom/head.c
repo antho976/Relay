@@ -273,7 +273,8 @@ GroomSkin groom_skin_new(Mem *m, const Figure *from, const GroomGrows *how, unsi
         for (int k = 0; k < 3; k++) AT(near, v[k]) = 1;
     }
     SIZED(&own, grows, x->at.n);
-    share(x->at.n, 256, threads, ask_some, &(Asking){how, &x->at, &near, &grows});
+    if (how->at) for (size_t i = 0; i < x->at.n; i++) AT(grows, i) = AT(*how->at, i);
+    else share(x->at.n, 256, threads, ask_some, &(Asking){how, &x->at, &near, &grows});
     double sum = 0.;
     for (size_t i = 0; i < all.n; i++) {
         Tri t = AT(all, i);

@@ -1293,6 +1293,18 @@ static void own(unsigned threads) {
     if (why || of.n != 6) SAY("the texels %s\n", why ? why : "are not six arrays");
     const ImportArray *p = &of.p[2], *n = &of.p[3], *part = &of.p[4], *mat = &of.p[5];
     if (strcmp(p->name, "position") || strcmp(mat->name, "material") || p->rows != 256 || p->deep != 256) SAY("other arrays than were asked for\n");
+    // Hair by a maker's own numbers, combed on a prop.
+    static const float FLAT[4][3] = {{-.2f, -.15f, .1f}, {.2f, -.15f, .1f}, {.2f, .15f, .1f}, {-.2f, .15f, .1f}}, LIE[4][3] = {{0.f, 1.f, .4f}, {0.f, 1.f, .4f}, {0.f, 1.f, .4f}, {1.f, 0.f, .4f}}, LONG[4] = {.02f, .02f, .04f, .04f};
+    static const uint32_t TWO[2][3] = {{0, 1, 2}, {0, 2, 3}};
+    const ImportArray coat[] = {{.name = "v", .p = (const uint8_t *)FLAT, .rows = 4, .deep = 1, .each = 3, .kind = 'f', .size = 4}, {.name = "f", .p = (const uint8_t *)TWO, .rows = 2, .deep = 1, .each = 3, .kind = 'u', .size = 4},
+        {.name = "length", .p = (const uint8_t *)LONG, .rows = 4, .deep = 1, .each = 1, .kind = 'f', .size = 4}, {.name = "lie", .p = (const uint8_t *)LIE, .rows = 4, .deep = 1, .each = 3, .kind = 'f', .size = 4}};
+    const Bytes hair = import_npz_of(&m, coat, 4), bald = import_npz_of(&m, coat, 2);
+    static const char *const RUG = "b = solid.box((.4, .3, .01), at=(0, 0, .095))\na = Asset(\"SM_Rug\")\na.add(b, \"Hide\")\na.add(b.comb(\"fur\", skin=\"w/coat.npz\", tris=2000), \"Fur\")\na.done()\n";
+    put(fmt3(&m, root, "w/coat.npz"), hair.p, hair.n);
+    put(fmt3(&m, root, "rug.star"), RUG, strlen(RUG));
+    adopting(v, &m, root, "\"op\":\"build\",\"recipe\":\"rug.star\"", NULL);
+    put(fmt3(&m, root, "w/coat.npz"), bald.p, bald.n);
+    adopting(v, &m, root, "\"op\":\"build\",\"recipe\":\"rug.star\"", "coat.npz");
     size_t on[3] = {0};
     static uint8_t color[256][256][3];
     for (size_t y = 0; y < 256; y++) for (size_t x = 0; x < 256; x++) {

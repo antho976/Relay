@@ -153,6 +153,12 @@ static RStyle own_style(const Groom *g, const GroomRoot *r) {
 }
 /// How closely a lock of either size holds together, of what is usual: some are ropes, others fall open.
 static float held(const Groom *g, uint32_t size, uint32_t i) { return groom_scalp(&g->style) ? 0.62f + 0.68f * luck_of(g->seed, i, 18 + 3 * size) : 1.f; }
+/// By a maker's own numbers: how much hair clumps at a root, how much it curls and how stiff it is.
+static V3 own_of(const Groom *g, const GroomRoot *r) {
+    V3 o = {{0.f, 0.f, 0.f}};
+    for (int k = 0; k < 3; k++) o = add(o, mul(AT(g->own, r->by[k]), r->w[k]));
+    return o;
+}
 /// How far round its curl a small lock is, of the middle of the band.
 float groom_behind(const Groom *g, uint32_t i) { return TAU_ * g->style.band * (luck_of(g->seed, i, 16) - 0.5f); }
 
@@ -228,7 +234,7 @@ static void line_small(void *of, size_t from, size_t to) {
         V3 *raw = SPAN(a->small->raw, at * n, n), *lie = SPAN(a->small->lie, at * n, n);
         const V3 *raws = SPAN(a->large->raw, r->lock[0] * n, n), *lies = SPAN(a->large->lie, r->lock[0] * n, n), *coil = SPAN(a->large->coil, r->lock[0] * n * 3, n * 3);
         // A curl is a band wound up: what is of it goes round behind one another, not all on one line. One that hangs in the face is only bent.
-        float behind = groom_behind(g, i), wide_ = 1.08f - 0.34f * luck_of(g->seed, i, 17), own = held(g, 0, r->lock[0]);
+        float behind = groom_behind(g, i), wide_ = 1.08f - 0.34f * luck_of(g->seed, i, 17), own = held(g, 0, r->lock[0]) * (g->own.n ? own_of(g, r).c[0] : 1.f);
         if (AT(g->side, r->by[0]) >= GROOM_WISP) wide_ = 0.4f * wide_;
         for (size_t k = 0; k < n; k++) {
             raw[k] = led_at(&led, SHARE(k), false);
@@ -291,13 +297,17 @@ static void strand_make(const Groom *g, const GroomPosed *p, const Lines *locks,
     // A hair's own small bends: two slow waves of its own each way, larger toward the tip.
     float f[8];
     for (uint32_t k = 0; k < 8; k++) f[k] = luck_of(g->seed, i, 30 + k);
-    const float frizz = s->frizz * cm;
+    const V3 mine = g->own.n ? own_of(g, r) : v3(0.f, 0.f, 0.f);
+    // Wool is crimped; a hair of a coat has a bend and a height of its own, or all of them lie like bristles of one brush.
+    const float frizz = r->under ? 0.05f * long_ : s->frizz * cm, rises = g->own.n ? long_ * (r->under ? 0.10f * f[1] : (0.02f + 0.20f * f[0] * f[0]) * (1.f - 0.55f * mine.c[0]) + (r->loose ? 0.10f : 0.f)) : 0.f;
+    const float bends = g->own.n ? long_ * (0.22f - 0.12f * mine.c[0]) * (f[3] - 0.5f) : 0.f, winds = g->own.n && !r->under ? mine.c[1] : 0.f;
+    const float round_ = TAU_ * (0.75f + 3.f * winds) * r->long_;
     // One out of its lock goes wide, slowly.
     const float wide_ = r->loose ? s->stray * cm * (0.3f + 0.7f * luck_of(g->seed, i, 44)) : 0.f;
     const float stands = r->loose ? (0.1f + 0.5f * luck_of(g->seed, i, 40)) * s->stray * cm : 0.f;
     // One lock that hangs in the face is close, or its hairs are a net over the cheek.
     const bool alone = groom_scalp(&g->style) && AT(g->side, r->by[0]) >= GROOM_WISP && s->comb.is != COMB_ROWS;
-    const float close = alone ? (r->loose ? 0.8f : 1.35f) : r->loose ? 0.25f : held(g, 1, r->lock[1]);
+    const float close = alone ? (r->loose ? 0.8f : 1.35f) : r->loose ? 0.25f : held(g, 1, r->lock[1]) * (g->own.n ? (r->under ? 0.25f : 1.f) * mine.c[0] : 1.f);
     const bool roped = s->rope > 0.f, knot = s->comb.is == COMB_KNOT;
     V3 row = {{0.f, 0.f, 0.f}};
     for (int k = 0; k < 3; k++) row = add(row, mul(AT(g->tie, r->by[k]), r->w[k]));
@@ -334,6 +344,16 @@ static void strand_make(const Groom *g, const GroomPosed *p, const Lines *locks,
             q = add(q, v3(far * STRAY(f[0], f[4]), far * STRAY(f[1], f[5]), 0.6f * far * STRAY(f[2], f[6])));
         }
         Lies l = lies_at(&led, x, q);
+        if (g->own.n) {
+            const V3 way = sub(led_at(&led, u + 0.05f, true), led_at(&led, u - 0.05f, true)), across = unit(cross(unit(way), l.up));
+            q = add(q, add(mul(l.up, rises * u * (2.f - u) * 0.6f), mul(across, bends * u * u)));
+            if (winds > 0.f) {
+                // The hairs of a lock wind together, and the next lock begins elsewhere.
+                const float t = round_ * u + TAU_ * luck_of(g->seed, r->lock[1], 16), far = 0.11f * winds * long_ * ease(u * 4.f);
+                q = add(q, add(mul(across, far * (cosf(t) - 1.f)), mul(l.up, far * (0.8f + sinf(t)))));
+            }
+            l = lies_at(&led, x, q);
+        }
         if (stands > 0.f) q = add(q, mul(l.up, stands * ease(u * 2.f)));
         // Never into what is under it, nor through what lies on it.
         float least_ = 0.012f * cm * ease(u * 12.f) * (0.5f + 1.5f * f[2]);
@@ -400,11 +420,14 @@ GroomStrands groom_strands(Mem *m, const Groom *g, const GroomPosed *p, size_t o
 GroomTint groom_tint(const Groom *g, uint32_t i) {
     GroomTint t = groom_tinted(&g->look, g->seed, i, AT(g->roots, i).lock[1]);
     if (i < g->tones.n) t.own = (RV3Opt){true, AT(g->tones, i)};
+    if (i < g->tips.n) t.tip = (RV3Opt){true, AT(g->tips, i)};
     return t;
 }
 /// A coat is a finger deep and lies over skin: of the light that meets it more comes back from its first hairs than from a head's, so each has
 /// to be darker than even a brow's for the whole to be seen in the colour it was painted.
 float groom_thin(const Groom *g) {
+    // By a maker's own numbers it has wool under it, and is a mass as a head of hair is.
+    if (g->own.n) return 0.f;
     if (g->varied && !strcmp(g->kind, "fur")) return 2.4f;
     if (!strcmp(g->kind, "beard") || !strcmp(g->kind, "moustache") || !strcmp(g->kind, "goatee")) return 0.9f;
     // A crop of some centimetres is as thick as any head of hair; only what is shorn has the skin behind it.
@@ -414,7 +437,7 @@ GroomLines groom_lines(Mem *m, const Groom *g, Xfs moves, Floats amounts, size_t
     Mem own;
     mem_open(&own);
     GroomPosed p = groom_posed(&own, g, moves, amounts, groom_points(g), threads);
-    GroomLines o = {.s = groom_strands(m, g, &p, of, threads), .look = &g->look, .tones = g->tones, .seed = g->seed, .thin = groom_thin(g)};
+    GroomLines o = {.s = groom_strands(m, g, &p, of, threads), .look = &g->look, .tones = g->tones, .tips = g->tips, .seed = g->seed, .thin = groom_thin(g)};
     mem_close(&own);
     SIZED(m, o.lock, o.s.which.n);
     for (size_t i = 0; i < o.lock.n; i++) AT(o.lock, i) = AT(g->roots, AT(o.s.which, i)).lock[0];

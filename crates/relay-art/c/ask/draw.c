@@ -84,6 +84,10 @@ static bool hair(Mem *m, const DrawSet *all, const Things *things, const DrawCel
     LIST(Sheaf, Sheaves);
     Tresses made = {0};
     Sheaves sheaves = {0};
+    // A picture has numbers for a million hairs: of more, in several coats, every so many are drawn and thicker.
+    size_t crowd = 0;
+    for (size_t i = 0; i < all->n; i++) if (all->given[i].ask.seen) for (size_t k = 0; k < grooms(all->given[i].model); k++) crowd += all->given[i].model->body->groom(all->given[i].model->of, k).roots;
+    crowd = crowd / 1000000 + 1;
     for (size_t i = 0; i < all->n; i++) {
         const Given *g = &all->given[i];
         if (!g->ask.seen) continue;
@@ -102,6 +106,7 @@ static bool hair(Mem *m, const DrawSet *all, const Things *things, const DrawCel
             // As many as hold the look of a lock at least.
             float of = mostf(leastf(FINEST * pixel / own, (float)o.roots / 2500.f), 1.f);
             size_t fewer = exact ? 1 : place((double)floorf(of));
+            if (fewer < crowd) fewer = crowd;
             Tress t;
             a->body->strands(a->of, m, at, k, fewer, &t);
             for (size_t j = 0; j < t.at.n; j++) t.at.p[j] = xf_point(&xf, t.at.p[j]);

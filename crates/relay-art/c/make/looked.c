@@ -43,6 +43,21 @@ static void guised(Mem *m, const char *name, const Mesh *mesh, const Words *mats
     for (size_t i = 0; i < worn->n; i++) PUSH(m, g->worn, worn->p[i]);
     if (maps && maps->material) for (size_t i = 0; i <= maps->others.n; i++) { GuiseSheet s; make_guise_sheet(i ? &maps->others.p[i - 1] : maps, &s); PUSH(m, g->sheets, s); }
 }
+void make_untinted(Mem *m, Mesh *mesh, const Words *mats, const RStuffs *worn) {
+    Data d = {.kind = OF_RGBA8};
+    d.rgba = (Rgbas){0};
+    SIZED(m, d.rgba, mesh->corners.n);
+    memset(d.rgba.p, 255, d.rgba.n * sizeof *d.rgba.p);
+    // Combed hair has its second colour there, painted or not.
+    const Layer *was = mesh_layer(mesh, "color"), *slot = mesh_layer(mesh, "mat");
+    const bool there = was && was->data.kind == OF_RGBA8 && was->data.rgba.n == d.rgba.n && slot && slot->data.kind == OF_U32 && slot->data.u32.n == faces_of(mesh);
+    for (size_t k = 0; there && k < mats->n; k++) {
+        bool hair = false;
+        for (size_t i = 0; i < worn->n && !hair; i++) hair = worn->p[i].combed && worn->p[i].other.is && recipe_is(worn->p[i].name, mats->p[k]);
+        for (size_t f = 0; hair && f < faces_of(mesh); f++) if (AT(slot->data.u32, f) == k) for (uint32_t c = AT(mesh->from, f); c < AT(mesh->from, f + 1); c++) AT(d.rgba, c) = AT(was->data.rgba, c);
+    }
+    if (!mesh_set(m, mesh, "color", BY_CORNER, &d)) give_up("a colour for each corner that is not");
+}
 static void back(Mem *m, const Guised *g, MakeLooked *out) {
     out->mesh = g->mesh;
     out->mats = (Words){0};
@@ -50,11 +65,7 @@ static void back(Mem *m, const Guised *g, MakeLooked *out) {
     for (size_t i = 0; i < g->mats.n; i++) PUSH(m, out->mats, g->mats.p[i]);
     for (size_t i = 0; i < g->worn.n; i++) PUSH(m, out->worn, g->worn.p[i]);
     // Finishing's marks say nothing where pictures say all; and an engine would show them.
-    Data d = {.kind = OF_RGBA8};
-    d.rgba = (Rgbas){0};
-    SIZED(m, d.rgba, out->mesh.corners.n);
-    memset(d.rgba.p, 255, d.rgba.n * sizeof *d.rgba.p);
-    if (!mesh_set(m, &out->mesh, "color", BY_CORNER, &d)) give_up("a colour for each corner that is not");
+    make_untinted(m, &out->mesh, &out->mats, &out->worn);
 }
 /// What a state wears by itself. States of one thing share its pictures; a look that draws each anew (all but those with one palette for a game) makes
 /// others for each, and two sets under one name are one set to an engine.

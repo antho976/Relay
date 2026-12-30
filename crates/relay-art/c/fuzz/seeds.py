@@ -527,7 +527,7 @@ elif of in ("glb", "model", "small", "retopo", "eye", "onlook"):
         dict_of(["solid", "facet", "vertex", "nan", "inf", "endsolid", "1e99", "POSITION", "indices", "\"count\":", "\"byteStride\":", "4294967295", "18446744073709551615"])
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
-elif of in ("npz", "own"):
+elif of in ("npz", "own", "coat"):
     v, f = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
     if of == "own":
         # Two triangles on a picture of twenty pixels, its arrays of every kind; and one with a picture beside it.
@@ -539,6 +539,19 @@ elif of in ("npz", "own"):
             b = read(f)
             if len(b) < 4000: put(bytes([1, len(b) % 256, len(b) // 256]) + npz(zipfile.ZIP_STORED, tri=tri, uv=uv) + b)
         dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (20, 20, 3)", "'<f2'", "tri.npy", "uv.npy", "color.npy", "rough.npy", "height.npy", "clear.npy", "IHDR", "IDAT"])
+        sys.exit()
+    if of == "coat":
+        one = lambda x: npy("<f4", (4,), [x] * 4)
+        three = npy("<f4", (4, 3), [.2, .4, .6] * 4)
+        put(npz(zipfile.ZIP_STORED, v=npy("<f4", (4, 3), v), f=npy("<i8", (4, 3), f), length=one(.02)))
+        put(npz(zipfile.ZIP_STORED, v=npy("<f8", (4, 3), v, True), f=npy("<u2", (4, 3), f), length=one(.02), density=one(1), clump=one(.5), curl=one(.5), stiff=one(.5), under=one(.5), wide=one(.0001), lie=three, root=three, tip=npy("|u1", (4, 3), [200] * 12)))
+        put(npz(zipfile.ZIP_DEFLATED, lines=npy("<f4", (2, 4, 3), [i * .1 for i in range(24)]), wide=npy("<f4", (2,), [.0003] * 2), tip=npy("<f4", (2, 3), [.5] * 6)))
+        at = struct.pack("<21f", 0, 0, 0, .1, 0, 0, 0, .1, 0, .01, .02, .03, 0, 1, 0, 0, 1, 0, 0, 1, 0)
+        j = json.dumps({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "_LENGTH": 1, "_LIE": 2}}]}], "buffers": [{"byteLength": 84}], "bufferViews": [{"buffer": 0, "byteLength": 84}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [.1, .1, 0]}, {"bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 3, "type": "SCALAR"}, {"bufferView": 0, "byteOffset": 48, "componentType": 5126, "count": 3, "type": "VEC3"}]}).encode()
+        j += b" " * (-len(j) % 4)
+        put(struct.pack("<5I", 0x46546C67, 2, 28 + len(j) + 84, len(j), 0x4E4F534A) + j + struct.pack("<2I", 84, 0x004E4942) + at)
+        dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'shape': (", "length.npy", "lines.npy", "density.npy", "lie.npy", "wide.npy", "root.npy", "_LENGTH", "_LIE", "_DENSITY", "_CLUMP", "_ROOT", "_WIDE", "POSITION", "4294967295"])
         sys.exit()
     for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<i8", (4, 3), f)))
@@ -624,7 +637,7 @@ elif of == "star":
 elif of in ("recipe", "make"):
     # Made whole, these take 6 to 50 s each before any checker looks on: an hour went by with nothing but them. Their words are in the dictionary.
     long_ = re.compile(r'castle\(|streams=|lake=|"medieval"|weather\(|"rowboat"|"scope"|room\.build\(.*(chair|door|cupboard|wall)\(|room\.bed\(\)|"ribbed"|hollow=\[|ivy\(|plan=|gone=\.4|"jetty|kind="cliff"')
-    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt", "brushes.txt") + (("goods.txt", "goods_refused.txt", "painting.txt", "refused_painting.txt") if of == "recipe" else ()):
+    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt", "brushes.txt", "comb.txt") + (("goods.txt", "goods_refused.txt", "painting.txt", "refused_painting.txt") if of == "recipe" else ()):
         for x in lines(name):
             if of == "recipe" or not long_.search(x):
                 put(x.split(" # ")[0] if "goods" in name else x)
@@ -638,7 +651,7 @@ elif of in ("recipe", "make"):
     for x in read(os.path.join(top, "tests/whole/small.star")).decode().splitlines():
         if len(x) < 590 and "Asset(" in x:
             put(x)
-    words = " ".join(lines("calls.txt") + lines("brushes.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt", "painting.txt")), []) if of == "recipe" else []))
+    words = " ".join(lines("calls.txt") + lines("brushes.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + lines("comb.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt", "painting.txt")), []) if of == "recipe" else []))
     dict_of(re.findall(r"[A-Za-z_]\w*\.\w+\(|\w+=|\"[^\"]{1,20}\"|\b\w{2,20}\b", words))
 elif of == "ask":
     src = "".join(read(p).decode() for q in ("c/ask/*.c", "c/sheet2d/read.c") for p in files(q, 200000))

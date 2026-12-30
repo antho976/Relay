@@ -7,6 +7,8 @@ enum { TILES = 21, TONED = 32, PLAITED = 14 };                   // different pi
 #define ALL_OF(list) (list).p, (list).n
 
 size_t groom_budget(const Groom *g) {
+    if (g->lone) return least_of(g->roots.n * 12, 24000);
+    if (g->own.n) return 48000;
     const struct { const char *kind; size_t n; } OF[] = {{"brows", 1400}, {"lashes", 600}, {"moustache", 1200}, {"goatee", 2000}, {"beard", 12000}, {"fur", 30000}, {"buzz", 3000}, {"stubble", 3200}};
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) if (!strcmp(g->kind, OF[i].kind)) return OF[i].n;
     const RStyle *s = &g->style;
@@ -23,7 +25,7 @@ static Groom tall_of(Mem *m, const Groom *g, float least_) {
     Ids to = {0};
     SIZED(&own, to, g->locks[1].n);
     o.locks[1] = o.roots = (GroomRoots){0};
-    o.tones = (V3s){0};
+    o.tones = o.tips = (V3s){0};
     for (size_t i = 0; i < g->locks[1].n; i++) {
         GroomRoot r = AT(g->locks[1], i);
         float long_ = -0.f;
@@ -40,6 +42,7 @@ static Groom tall_of(Mem *m, const Groom *g, float least_) {
         r.lock[1] = AT(to, r.lock[1]);
         PUSH(m, o.roots, r);
         if (i < g->tones.n) PUSH(m, o.tones, AT(g->tones, i));
+        if (i < g->tips.n) PUSH(m, o.tips, AT(g->tips, i));
     }
     mem_close(&own);
     return o;
@@ -145,7 +148,7 @@ typedef struct {
     const Groom *g;
     GroomPosed p;
     GroomDrawns drawn; GroomLocksList lods; GroomStripsList coat;
-    Row rows[ROWS]; size_t n_rows;
+    Row rows[ROWS + 1]; size_t n_rows;
     GroomRopes ropes; bool roped; size_t rope_first;
     GroomSheets sheets; Sets sets; V3s tones;
     size_t cap;                                                  // which picture is its cap's, SIZE_MAX for none
@@ -179,24 +182,25 @@ static void made_stubble(const How *h, Made *o) {
 typedef struct { const How *h; const Made *o; Ids picked; GroomSheet *to; } Drawing;
 static void draw_coat(void *of, size_t from, size_t to) {
     const Drawing *a = of;
-    for (size_t i = from; i < to; i++) { uint32_t k = AT(a->picked, i); a->to[i] = groom_strip_sheet(a->h->pics, a->o->g, &AT(AT(a->o->coat, 0), k), a->o->g->seed + k, 128, 512, groom_rough(a->o->g)); }
+    for (size_t i = from; i < to; i++) { uint32_t k = AT(a->picked, i); a->to[i] = (a->o->g->own.n ? groom_bunch_sheet : groom_strip_sheet)(a->h->pics, a->o->g, &AT(AT(a->o->coat, 0), k), a->o->g->seed + k, 128, a->o->g->own.n ? 256 : 512, groom_rough(a->o->g)); }
 }
 static void made_coat(const How *h, Made *o) {
     const Groom *g = o->g;
-    const double all = g->tris.is ? (double)g->tris.v * (1. - LAYERED) : (double)groom_budget(g);
-    for (size_t x = 0; x < h->shares.n; x++) PUSH(h->m, o->coat, groom_strips(h->m, g, &o->p, place(all * AT(h->shares, x)), h->threads));
+    const bool own_ = g->own.n || g->lone;
+    const double all = own_ ? tris_of(g) : g->tris.is ? (double)g->tris.v * (1. - LAYERED) : (double)groom_budget(g);
+    for (size_t x = 0; x < h->shares.n; x++) PUSH(h->m, o->coat, (own_ ? groom_bunches : groom_strips)(h->m, g, &o->p, place(all * AT(h->shares, x)), h->threads));
     // ---- pictures of them: for each number of rows some of every tone
     Mem own;
     mem_open(&own);
     const GroomStrips *first = &AT(o->coat, 0);
     Drawing a = {.h = h, .o = o};
-    for (uint32_t rows = 1; rows <= ROWS; rows++) {
+    for (uint32_t rows = 0; rows <= ROWS; rows++) {
         V3s tone = {0};
         Ids of = {0};
         for (size_t i = 0; i < first->n; i++) if (AT(*first, i).rows == rows) { PUSH(&own, tone, AT(*first, i).tone); PUSH(&own, of, (uint32_t)i); }
         if (!of.n) continue;
         const size_t had = a.picked.n;
-        by_tone(&own, tone.p, of.p, of.n, least_of(PLAITED, of.n), &a.picked);
+        by_tone(&own, tone.p, of.p, of.n, least_of(own_ && rows ? TONED : PLAITED, of.n), &a.picked);
         SPOT(o->rows, o->n_rows) = (Row){rows, had, a.picked.n - had};
         o->n_rows++;
     }
@@ -363,7 +367,7 @@ static Made made_of(const How *h, const Groom *g) {
     // ---- strips
     const bool strips = !too_short(g) && g->locks[1].n && (!o.roped || s->comb.is == COMB_KNOT);
     if (!strcmp(g->kind, "stubble") && g->locks[1].n) made_stubble(h, &o);
-    else if (strips && g->varied && !strcmp(g->kind, "fur")) made_coat(h, &o);
+    else if (g->lone || g->own.n || (strips && g->varied && !strcmp(g->kind, "fur"))) made_coat(h, &o);
     else if (strips && groom_tufted(g)) made_tufts(h, &o, scalp);
     else if (strips) made_plain(h, &o, scalp);
     // ---- ropes
@@ -656,7 +660,7 @@ GroomCards groom_cards(Mem *m, Grooms given, const char *mat, double of, Reals l
     for (size_t i = 0; i < given.n; i++) {
         const Groom *g = AT(given, i);
         Groom *tall = NULL;
-        if (g->varied) { size_t cap = 0; tall = mem_grow(&own, NULL, &cap, 1, sizeof *tall); *tall = tall_of(&own, g, TALL_); }
+        if (g->varied && !g->own.n) { size_t cap = 0; tall = mem_grow(&own, NULL, &cap, 1, sizeof *tall); *tall = tall_of(&own, g, TALL_); }
         PUSH(&own, made, made_of(&h, tall ? tall : g));
         const GroomSheets *s = &AT(made, i).sheets;
         for (size_t k = 0; k < s->n; k++) PUSH(&own, spots, (GroomSpot){.wide = AT(*s, k).wide, .high = AT(*s, k).high});

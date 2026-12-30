@@ -10,6 +10,7 @@ static void of_model(Mem *m, const ROp *o, RTexts *out) {
     switch (o->is) {
         case OP_COPIES: every(m, &o->copies.of, out); break;
         case OP_SCATTER: every(m, &o->scatter.of, out); recipe_files(m, &o->scatter.on, out); break;
+        case OP_COMB: recipe_files(m, &o->comb.on, out); every(m, &o->comb.cut, out); every(m, &o->comb.within, out); if (o->comb.skin.is) PUSH(m, *out, o->comb.skin.v); break;
         case OP_STUDS: recipe_files(m, &o->studs.of, out); recipe_files(m, &o->studs.on, out); break;
         case OP_LATTICE: recipe_files(m, &o->lattice.of, out); break;
         case OP_FOLLOW: recipe_files(m, &o->follow.of, out); break;

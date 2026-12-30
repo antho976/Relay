@@ -5,7 +5,7 @@
 #pragma once
 #include "call/in.h"
 
-extern const char *const call_GROOM[39], *const call_HAIR[40];      // the options of groom() and of hair(), in order
+extern const char *const call_GROOM[41], *const call_HAIR[40];      // the options of groom() and of hair(), in order
 /// A colour of hair, linear: as any other is said, or by the word for it.
 D3 call_tone(Star *s, Val v, const char *what);
 /// hair()'s second word was the name of its material once, and one that can only be that is so still. Before anything else is read of it.

@@ -90,7 +90,7 @@ static bool own_sides(const RShape *s) {
     if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL) return false;
     const ROp *o = s->solid->model;
     switch (o->is) {
-        case R_OP_GROWN: case R_OP_FORGED: case R_OP_FASTEN: case R_OP_HAT: case R_OP_SADDLE: case R_OP_TIED: case R_OP_VEHICLE: case OP_SERPENT: return true;
+        case R_OP_GROWN: case R_OP_FORGED: case R_OP_FASTEN: case R_OP_HAT: case R_OP_SADDLE: case R_OP_TIED: case R_OP_VEHICLE: case OP_SERPENT: case OP_COMB: return true;
         case R_OP_ROPE: return o->rope.seg == 0;
         case R_OP_CHAIN: return o->chain.seg == 0;
         default: return false;
@@ -326,6 +326,7 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
         const RShape *s = &is->shape;
         const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
             : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
+        if (!how && recipe_combed(s)) how = jot_fmt(m, "tris=%llu in its comb()", (unsigned long long)(c * budget / (faces ? faces : 1)));
         if (!how) { uint64_t t = c * budget / (faces ? faces : 1) / AT(like, p); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > (AT(like, p) > 1 ? 20u : 100u) ? t : AT(like, p) > 1 ? 20u : 100u)); }
         const char *one = jot_fmt(m, "%s%s%s at line %u%s, %llu (%s)", said.n ? "; " : "", AT(like, p) > 1 ? jot_fmt(m, "%u times ", AT(like, p)) : "", recipe_shape_name(s), is->span.line, is->span.by && is->span.by != is->span.line ? jot_fmt(m, " (called from line %u)", is->span.by) : "", (unsigned long long)c, how);
         bytes_put(m, &said, one, strlen(one));

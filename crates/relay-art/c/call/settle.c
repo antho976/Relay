@@ -157,11 +157,52 @@ static void parted(Star *s) {
     // And have a picture of what they are, where all that wear a material are leaves of one kind.
     for (size_t i = 0; i < store(s)->stuffs.n; i++) {
         RStuff *o = &store(s)->stuffs.p[i]; RLeafageOpt one = {0}; bool any = false, same = true;
-        if (o->cut.is || o->glass != 0. || o->sheer != 0.) continue;
+        if (o->combed || o->cut.is || o->glass != 0. || o->sheer != 0.) continue;
         EVERY_PART(a, p) if (recipe_alike(p->mat, o->name)) { RLeafageOpt l = recipe_leafage(&p->shape); if (!any) one = l; any = true; same &= l.is && one.is && l.v == one.v; }
         if (!any || !same) continue;
         o->leaf = one;
         if (cut(one.v)) o->cut = some(0.4);
+    }
+}
+
+// ---- combed hair
+typedef struct { RPart *part; const RTexture *on; } Wearer;
+typedef struct { Wearer *p; size_t n, cap; } Wearers;
+/// Combed hair (c/comb) brings its look along: a material nothing is said of has it, one that is shared with what is none, or with hair of another
+/// look, is parted, and each keeps the colour its call has. What a recipe says of such a material beside its colour stays.
+static void combed(Star *s) {
+    Wearers all = {0};
+    EVERY_PART(a, p) ADD(all, (Wearer){p, a->texture});
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) { RFigureRecipe *f = &recipe(s)->figures.p[i]; for (size_t k = 0; k < f->parts.n; k++) ADD(all, (Wearer){&f->parts.p[k].part, f->texture}); }
+    bool any = false;
+    for (size_t i = 0; i < all.n && !any; i++) any = recipe_combed(&all.p[i].part->shape) != NULL;
+    if (!any) return;
+    for (size_t i = 0; i < all.n; i++) {
+        RPart *p = all.p[i].part; const RCombed *c = recipe_combed(&p->shape); RStuff o = {0};
+        if (!c) continue;
+        Text name = p->mat; bool alone = !painted(all.p[i].on, name) && !covered(s, name) && !watered(s, name) && !tiled(s, name);
+        const RStuff *now = stuff_of(s, name);
+        for (size_t k = 0; k < all.n && alone; k++) if (recipe_alike(all.p[k].part->mat, name)) alone = recipe_combed(&all.p[k].part->shape) != NULL;
+        const bool same = now && now->combed && recipe_same(recipe_way_RCombLook(), now->combed, &c->look) && recipe_same(recipe_way_RD3Opt(), &now->other, &c->other);
+        if (same) continue;
+        if (now && !now->combed && alone) o = *now;
+        else if (now || !alone) {
+            // A name of its own, the same for all of one look.
+            for (uint32_t k = 1; k < 100; k++) {
+                Text own = recipe_words(k > 1 ? call_say(s, "%.*sCombed%u", (int)name.n, name.p, k) : call_say(s, "%.*sCombed", (int)name.n, name.p)); const RStuff *had = stuff_of(s, own);
+                p->mat = own;
+                if (!had) { now = NULL; break; }
+                if (had->combed && recipe_same(recipe_way_RCombLook(), had->combed, &c->look) && recipe_same(recipe_way_RD3Opt(), &had->other, &c->other)) { now = had; break; }
+            }
+            if (now) continue;
+        }
+        o.name = p->mat; o.span = p->span; o.combed = NEW(RCombLook, c->look); o.leaf = (RLeafageOpt){0};
+        o.color = (RD3Opt){true, c->look.color}; o.other = c->other; o.two_sided = (RBoolOpt){true, true};
+        if (!o.cut.is) o.cut = some(recipe_is(c->look.of, "hair") ? 0.36 : 0.42);
+        if (!o.rough.is) o.rough = some(1. - 0.6 * c->look.wet);
+        if (o.through == 0. && !recipe_is(c->look.of, "slices")) o.through = recipe_is(c->look.of, "blades") ? 0.4 : c->look.hair ? 0. : 0.15;
+        const RStuff *was = stuff_of(s, o.name);
+        if (was) *stuff_of(s, o.name) = o; else say(s, o);
     }
 }
 
@@ -610,6 +651,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
         o.name = p->mat; o.span = p->span;
         say(s, o);
     }
+    combed(s);
     adopted(s);
     fished(s);
     parted(s);

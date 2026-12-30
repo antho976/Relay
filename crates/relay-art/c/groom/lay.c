@@ -271,6 +271,17 @@ static void draw_hair(Drawing *d, uint32_t hair, float from, float end, float id
 GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide_, size_t high, float rough) {
     GroomSheet out = groom_sheet_new(m, wide_, high);
     if (!s->n_hairs) return out;
+    if (!s->rows) {
+        // A hair by itself is all of its strip.
+        const GroomTint tint = groom_tint(g, s->hairs[0]);
+        for (int j = 0; j < STEPS; j++) {
+            V3 glow, color = groom_look_at(&g->look, &tint, ((float)j + 0.5f) / (float)STEPS, &glow);
+            const GroomInk ink = {color, glow, 1.f, 0.5f, rough, 0.f};
+            groom_sheet_line(&out, (V2){{(float)wide_ / 2.f, (float)high * (float)j / (float)STEPS}}, (V2){{(float)wide_ / 2.f, (float)high * (float)(j + 1) / (float)STEPS}}, (float)wide_, 1.f, &ink);
+        }
+        groom_sheet_fill(&out);
+        return out;
+    }
     const uint32_t rows = s->rows;
     const float w = (float)wide_, h = (float)high, room = w / (float)LOCKS, step = h / ((float)rows + 0.9f), long_ = 1.9f * step;
     Drawing d = {.g = g, .to = &out, .s = s, .rough = rough};

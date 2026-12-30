@@ -21,6 +21,9 @@ typedef struct { const uint8_t *p; size_t n; const char *why; } ProbeImage;
 LIST(ProbeImage, ProbeImages);
 LIST(Mesh, ProbeHulls);
 LIST(const char *, ProbeSaid);
+/// Numbers of the file's own at its points, those a maker says hair by (groom/own.h): `each` a point; `has`: whether its surface has them. A way is turned as the file is.
+typedef struct { const char *name; size_t each; Floats of; Flags has; } ProbeMark;
+LIST(ProbeMark, ProbeMarkeds);
 typedef enum { PROBE_COLOR, PROBE_ROUGH, PROBE_NORMAL, PROBE_DARK, PROBE_GLOW, PROBE_KINDS } ProbeKind;
 /// Of a material: which picture, on which set of UVs, and what the file lays between them (KHR_texture_transform).
 typedef struct { uint32_t image; unsigned set; double by[2], size[2], turn; } ProbeTex;
@@ -36,6 +39,7 @@ typedef struct {
     ProbeParts parts;
     ProbeMats mats;
     ProbeImages images;
+    ProbeMarkeds marks;
     ProbeHulls hulls;            // what is named UCX_ and the like: for a game to bump into, not seen
     size_t nodes, clips, bones, lines;       // lines: how many surfaces of points or lines there are, which are not looked at
     ProbeSaid left;              // what of it is not looked at, in words (probe_plain)

@@ -88,6 +88,7 @@ static RSide side_of(Bound *b, const char *usual) {
     while (i + 1 < COUNT(NAMES) && !recipe_is(t, NAMES[i])) i++;
     return i == 4 ? (RSide){.is = SIDE_SIDES} : i == 5 ? (RSide){.is = SIDE_ALL} : (RSide){.is = SIDE_WAY, .way = v3(WAYS[i][0], WAYS[i][1], WAYS[i][2])};
 }
+RSide call_side(Bound *b, const char *usual) { return side_of(b, usual); }
 static RD32Opt within_of(Bound *b) {
     RD32Opt o = {0};
     if (!has(b, "within")) return o;

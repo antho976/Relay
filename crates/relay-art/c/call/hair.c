@@ -5,9 +5,9 @@
 #include "tex/vec.h"
 #include <math.h>
 
-const char *const call_GROOM[39] = {
+const char *const call_GROOM[41] = {
     "kind", "color", "tip", "root", "streaks", "gray", "glow", "wet", "shine", "vary", "length", "thick", "high", "part", "back", "wave", "curl", "clump", "frizz", "layers", "cut", "fringe", "wisps", "stand", "knot", "tied", "under",
-    "where", "on", "lines", "reach", "way", "wind", "float", "swing", "bones", "mat", "seed", "tris"};
+    "where", "on", "lines", "reach", "way", "wind", "float", "swing", "bones", "mat", "seed", "tris", "skin", "strands"};
 const char *const call_HAIR[40] = {
     "style", "color", "mat", "long", "thick", "beard", "seed", "tris", "solid", "tip", "root", "streaks", "gray", "glow", "wet", "shine", "vary", "length", "high", "part", "back", "wave", "curl", "clump", "frizz", "layers", "cut", "fringe", "wisps", "stand",
     "knot", "tied", "under", "where", "lines", "reach", "wind", "float", "swing", "bones"};
@@ -107,7 +107,7 @@ static bool is_flag(Val v) { return v.kind == V_BOOL; }
 RGroomRecipe call_groom(Bound *b, RSpan span, const char *known, bool furred) {
     Star *s = b->s;
     RGroomRecipe r = {.span = span};
-    const char *kind = known ? known : ended(s, text(b, "kind", has(b, "lines") ? "long" : ""));
+    const char *kind = known ? known : ended(s, text(b, "kind", has(b, "lines") ? "long" : has(b, "skin") ? "fur" : ""));
     RStyle y = {0};
     if (BAD) return r;
     if (!groom_style_of(kind, &y)) {
@@ -118,6 +118,17 @@ RGroomRecipe call_groom(Bound *b, RSpan span, const char *known, bool furred) {
         else star_fail(s, "groom() has no kind %q; on a head there are %t; and %t", recipe_words(kind), call_listed(s, groom_HAIR, 22), call_listed(s, groom_OTHER, 8));
         return r;
     }
+    if (!known && has(b, "skin")) {
+        static const char *const IN_IT[] = {"length", "thick", "high", "part", "back", "wave", "curl", "clump", "frizz", "layers", "cut", "fringe", "wisps", "stand", "knot", "tied", "under", "where", "on", "lines", "reach", "way", "swing", "bones"};
+        r.skin = (RTextOpt){true, text(b, "skin", "")};
+        if (strcmp(kind, "fur")) star_fail(s, "groom(skin=) is of kind \"fur\", whatever hair it is: how it goes is in the file, not %s", kind);
+        for (size_t i = 0; i < COUNT(IN_IT); i++) if (!BAD && has(b, IN_IT[i])) star_fail(s, "groom() `%s` does not go with skin=: length, density, lie, clump, curl, stiff, under, wide, root and tip are numbers at the file's points; beside it go strands, color, tip, root, vary, shine, seed, tris, mat", IN_IT[i]);
+        if (BAD || !call_reads(s, r.skin.v)) return r;
+        const RRealOpt many = call_maybe(b, "strands");
+        if (many.is && !among(many.v, 100., (double)GROOM_OWN_MOST)) star_fail(s, "groom() `strands` is how many hairs in all, 100 to 1,000,000, not %g", many.v);
+        else if (many.is) r.strands = (RU32Opt){true, call_whole(many.v, 100., (double)GROOM_OWN_MOST)};
+    } else if (!known && has(b, "strands")) star_fail(s, "groom() `strands` goes with skin=, hair by your own numbers; elsewhere thick= says how much there is");
+    if (BAD) return r;
 #define SAID(x, n) const Maybe x = share_(b, n); if (x.is)
     const Val cut = got(b, "cut");
     r.metres.c[0] = wide_(within_(b, "length", 0.0005, 20., "how long its longest hair is, metres"));
@@ -223,7 +234,7 @@ RGroomRecipe call_groom(Bound *b, RSpan span, const char *known, bool furred) {
         if (!BAD && !good) star_fail(s, "groom() `lines` is a list of lines, each of two points and more from the root on: [[(0, -.1, 1.7), (.05, -.12, 1.5)]]");
     }
     if (!known) r.on = maybe_text(b, "on");
-    if (!BAD && y.strands == 0 && !r.on.is && !furred) star_fail(s, "groom(\"fur\") needs on= the material it grows on: on=\"Collar\"");
+    if (!BAD && y.strands == 0 && !r.on.is && !r.skin.is && !furred) star_fail(s, "groom(\"fur\") needs on= the material it grows on: on=\"Collar\"");
     r.reach = (double)or_(within_(b, "reach", 0.001, 1., "how far round a drawn line hair goes by it, metres"), 0.025f);
     r.wind = three(b, "wind", (D3){0});
     if (!BAD && sqrt(r.wind.c[0] * r.wind.c[0] + r.wind.c[1] * r.wind.c[1] + r.wind.c[2] * r.wind.c[2]) > 60.) star_fail(s, "groom() `wind` is metres a second, (3, 0, 0) a breeze and 15 a gale: %t is more than any", show(s, recipe_way_D3(), &r.wind));

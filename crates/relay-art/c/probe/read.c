@@ -158,6 +158,36 @@ static unsigned set_of(const ProbeMats *l, uint32_t mat) {
     if (mat < l->n) for (int k = 0; k < PROBE_KINDS; k++) if (l->p[mat].tex[k].image != PROBE_NONE) return l->p[mat].tex[k].set;
     return 0;
 }
+/// The numbers of its own at the points of one surface, from `base` on: only by these names, and nothing for the points before.
+static bool marks(File *f, ProbeFile *o, const Json *is, const Xf *stood, size_t base, size_t n) {
+    static const char *const NAMES[] = {"_LENGTH", "_DENSITY", "_CLUMP", "_CURL", "_STIFF", "_UNDER", "_WIDE", "_LIE", "_ROOT", "_TIP"};
+    for (size_t k = 0; k < sizeof NAMES / sizeof *NAMES; k++) {
+        const Json *which = json_get(is, NAMES[k]);
+        Floats x = {0};
+        size_t each, at = 0;
+        if (which->kind != JSON_NUMBER) continue;
+        if (!numbers(f, which, 1, 4, &each, &x, NULL)) return false;
+        if (x.n != n * each) return NO(f, "a surface has another count of %s than of points", NAMES[k]);
+        while (at < o->marks.n && strcmp(AT(o->marks, at).name, NAMES[k])) at++;
+        if (at == o->marks.n) PUSH(f->m, o->marks, ((ProbeMark){.name = NAMES[k], .each = each}));
+        ProbeMark *to = &AT(o->marks, at);
+        if (to->each != each) return NO(f, "%s has another count of numbers on one surface than on the next", NAMES[k]);
+        while (to->has.n < base) { PUSH(f->m, to->has, 0); for (size_t c = 0; c < each; c++) PUSH(f->m, to->of, 0.f); }
+        SIZED(f->m, to->has, base + n);
+        SIZED(f->m, to->of, (base + n) * each);
+        for (size_t i = 0; i < n; i++) {
+            float *p = SPAN(to->of, (base + i) * each, each);
+            copy(p, SPAN(x, i * each, each), each * sizeof *p);
+            AT(to->has, base + i) = 1;
+            if (strcmp(NAMES[k], "_LIE") || each != 3) continue;
+            V3 w = {{0.f, 0.f, 0.f}};
+            for (int r = 0; r < 3; r++) for (size_t c = 0; c < 3; c++) w.c[r] += (float)stood->m[r][c] * p[c];
+            w = z_up(w);
+            copy(p, w.c, sizeof w.c);
+        }
+    }
+    return true;
+}
 static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const Xfs *skin, const char *name, bool hull) {
     Mem *m = f->m;
     const Json *is = json_get(p, "attributes"), *more = json_get(p, "extensions"), *which = json_get(p, "indices");
@@ -202,6 +232,7 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     V3s *points = hull ? &hull_.at : &o->at;
     const size_t first = points->n;
     SIZED(m, *points, first + n);
+    if (!hull && !marks(f, o, is, stood, base, n)) return false;
     if (!hull) { SIZED(m, o->way, base + n); SIZED(m, o->uv, base + n); SIZED(m, o->tan, base + n); SIZED(m, o->color, base + n); }
     for (size_t i = 0; i < n; i++) {
         V3 x = three(&at, i), w = way.n ? three(&way, i) : v3(0.f, 0.f, 0.f);

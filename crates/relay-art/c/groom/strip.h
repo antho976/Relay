@@ -132,11 +132,13 @@ void groom_shaven(Mem *m, const Groom *g, size_t many, GroomOf of, GroomDrawns *
 // ---- lay.c: a coat's strips, cut along the lie of the hair
 enum { PIECES = 6, ROWS = 4 };                                   // pieces a strip is bent in; rows of locks a picture may have
 typedef struct { uint32_t lock; float u; } GroomFollows;
-/// wide: half as wide as it is at each point; of: the small lock whose way it goes there, and how far along that; hairs: whose colours it has.
-typedef struct { V3 line[PIECES + 1], side[PIECES + 1], up[PIECES + 1]; float wide[PIECES + 1]; GroomFollows of[PIECES + 1]; const uint32_t *hairs; size_t n_hairs; V3 tone; uint32_t rows; } GroomStrip;
+/// pieces: how many it is bent in, 0 for all; rows: 0 for one that is a hair itself. wide: half as wide as it is at each point; of: the small lock whose way it goes there, and how far along that; hairs: whose colours it has.
+typedef struct { V3 line[PIECES + 1], side[PIECES + 1], up[PIECES + 1]; float wide[PIECES + 1]; GroomFollows of[PIECES + 1]; const uint32_t *hairs; size_t n_hairs; V3 tone; uint32_t rows, pieces; } GroomStrip;
 LIST(GroomStrip, GroomStrips);
 LIST(GroomStrips, GroomStripsList);
 GroomStrips groom_strips(Mem *m, const Groom *g, const GroomPosed *p, size_t tris, unsigned threads);
+GroomStrips groom_bunches(Mem *m, const Groom *g, const GroomPosed *p, size_t tris, unsigned threads);        // bunch.c: of a maker's own numbers
+GroomSheet groom_bunch_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
 GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
 
 // ---- piece.c
