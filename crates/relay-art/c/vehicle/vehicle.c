@@ -97,9 +97,9 @@ static size_t left_of(const Craft *b, float off) {
 Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
     bool rails = rails_word(s->kind) != NULL;
     double want = (double)(s->tris ? s->tris : 1), few = (double)(rails ? craft_tris(drawn(mem, s, 1.)) : meant(s->kind)) / want;
-    // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points. A whole one with too few has its lamps and
-    // frames come through its panels, so past that the rest goes by thinning again.
-    const double coarsest = rails || s->wrecked ? 2.2 : 1.5;
+    // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points. With too few its lamps and frames
+    // come through its panels, so of what moves the rest goes by thinning again.
+    const double coarsest = rails || s->wrecked || !s->whole ? 2.2 : 1.5;
     double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., coarsest);
     Craft *b = drawn(mem, s, coarse);
     while ((double)craft_tris(b) > want * 1.55 && coarse < coarsest) { coarse = least(coarse * 1.4, coarsest); b = drawn(mem, s, coarse); }
@@ -107,6 +107,7 @@ Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
     // A wreck of what flies is skin seen from both sides, which thins badly: with too much of it it is drawn again with fewer points.
     double over = (double)craft_tris(b) / (want * 1.15);
     if (flies && over > 1. && coarse < 2.2) { b = drawn(mem, s, least(coarse * sqrt(over), 2.2)); wreck_of(b, word(s->kind), s->seed); }
+    b->fallen |= !s->whole && !s->wrecked && !rails;
     size_t n = craft_tris(b);
     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
     // With much to go a like share of each part makes wedges of its wheels while its panels have plenty. Each gives up what moves its skin least then, and

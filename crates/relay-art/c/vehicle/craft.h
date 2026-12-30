@@ -21,7 +21,7 @@ struct Craft {
     unsigned whole;       // stuffs that keep all they have, a bit for each
     bool rolls;           // of the later kinds, whose plain boxes are never thinned (wreck_boxes)
     float off;            // how far its skin may move where it is thinned much, in metres; 0: every part gives up the same share
-    bool fallen;          // a wreck of what flies: skin with its back, thinned as one sheet, folds over at its edges here and there
+    bool fallen;          // a wreck of what flies, or a prop: where thinning folds a face over, that face goes (wreck_sound)
     bool torn;            // a wreck of what rolls: its sheets have holes and linings, which thinning may turn over (wreck_sound)
 };
 
