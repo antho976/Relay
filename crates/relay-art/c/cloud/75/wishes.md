@@ -5,7 +5,7 @@ ran `finished`, which asked them the questions; nobody had told them before that
 started in this session, so the half that should have been Sonnet is missing. Three to five ran at the same time on four cores, so the minutes hold waiting for
 each other. All twenty handed over a model; `made.jpg` has them on one sheet.
 
-Together 5.4 million tokens and 14 hours of work of theirs; on the whole 270,000 tokens, 55 calls and 40 minutes each.
+Together 5.4 million tokens and 13 hours of work of theirs; on the whole 270,000 tokens, 55 calls and 40 minutes each.
 
 ## The wishes, each tried by me
 
@@ -17,7 +17,7 @@ Numbers are the strangers who said it. "True": I did the same and saw the same, 
 | A placed room as one .glb | 1 7 9 11 | True: `convert room.star room.glb` said "makes no Figure" | Yes, for every room and street | **Built, 2 of 5** |
 | Paint by angle, radius and height round a thing's own middle | 2 10 11 16 | True: only boxes, balls and x, y, z | Yes: wheels, shields, clocks, balloons, pots | **Built, 3 of 5** |
 | Where the triangles and the picture memory go | 1 10 11 12 20 | True: `parts` stops at 80, in the order they were made | Yes: every one of them guessed | **Built, 4 of 5** |
-| Collision one can see and trust | 7 10 12 14 | True that it cannot be seen. "`mesh` fills holes" I did not see on a gate; on a railing of rings it does | Yes | **Built, 5 of 5** |
+| Collision one can see and trust | 7 10 12 14 | True that it cannot be seen. "`mesh` fills holes": not on a gate, but a round hatch was shut, and rings had no collision at all, without a word | Yes | **Built, 5 of 5** |
 | Aim a thing along a line or between two places; `m=` in Figure.add | 2 6 11 13 15 20 | True | Yes | Numbers 73 and 74 built it (`xf(to=)`) |
 | A small change makes the whole figure anew | 2 4 6 10 13 15 18 | True: 30 to 60 s | Yes, and hard | Number 64's work |
 | `build` does not say what `export` and `check` of the .glb say later | 1 3 4 5 6 16 17 19 20 | In part: `build` now tells a lost LOD; memory is in `{"cost"}`; holes and floating pieces of the file still come late | Yes | Half of it by 1 and 4 |
