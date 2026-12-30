@@ -18,6 +18,7 @@ static double holds(const Coat *c, double u, double v) {
 }
 static void about(Plate *p) {
     double u = 0., v = 0., area = 0.;
+    if (!p->p.p || !p->p.n) { p->mid = (D2){{0., 0.}}; p->r = 0.; return; }
     for (size_t i = 0; i < p->p.n; i++) { const D2 a = p->p.p[i], b = p->p.p[(i + 1) % p->p.n]; const double x = a.c[0] * b.c[1] - b.c[0] * a.c[1]; area += x; u += (a.c[0] + b.c[0]) * x; v += (a.c[1] + b.c[1]) * x; }
     p->mid = area > 1e-12 ? (D2){{u / (3. * area), v / (3. * area)}} : p->p.p[0]; p->r = sqrt(most(area, 0.) / 2.);
 }
@@ -73,6 +74,7 @@ static bool hangs(const Coat *c, const Bvh *on, const Plate *p) {
     for (size_t i = 0; i <= p->p.n * 2; i++) {
         const double t = i ? (i & 1 ? 0.45 : 0.85) : 0.; const D2 q = p->p.p[i ? (i - 1) / 2 : 0]; const double u = p->mid.c[0] + (q.c[0] - p->mid.c[0]) * t, v = p->mid.c[1] + (q.c[1] - p->mid.c[1]) * t; const V3 at = stages_thin(in_room(&c->f, u, v, c->f.lw / 2.));
         bool is = false;
+        if (u < 0. || v < 0. || u > c->f.lu || v > c->f.lv) continue;       // plates are cut out of more than the coat
         for (int k = 0; k < 2 && !is; k++) { const double way = k ? 1. : -1.; if (!c->how->faces || way * c->side < 0.) is = bvh_meets(on, at, stages_thin(dmul(c->f.w, way)), (float)far); }
         held += is; all++;
     }

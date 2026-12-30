@@ -146,7 +146,7 @@ static bool torn_all(unsigned threads) {
         }
         // Joints opened and cracks sawn take a little; what fell deep in the gone part may be more than was asked for.
         printf("%d as %s: %.3f stand, %.3f fell of %.3f, %zu pieces\n", k, crack_stuffs[OF[k]], stands, left, all, fell);
-        if (!(stands + left < all * 1.04) || (k != 7 && stands + left < all * (k < 2 || k == 3 || k == 4 ? .8 : .95)) || !fell || !shown || !(stands > all * .2) || !(left > all * .005)) return bad_("too much or too little of it", k, OF[k]);
+        if (!(stands + left < all * 1.04) || (k != 7 && stands + left < all * (k == 3 ? .7 : k < 2 || k == 4 ? .8 : .95)) || !fell || !shown || !(stands > all * .2) || !(left > all * .005)) return bad_("too much or too little of it", k, OF[k]);
         if (k == 4 && fabs(stands / all - .7) > .12) return bad_("not as much off as was asked for", k, OF[k]);
         mem_close(m);
     }

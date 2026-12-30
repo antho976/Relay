@@ -13,3 +13,10 @@ What it does and how it is called: `told/heaps.txt` (topic heaps). Where it is:
 The trial: `~/.local/share/relay-art-lessons/non-procedural/round7/tries/heap/`: `house3.py` (vabovole's house with rubble, a wall end and its plaster by these calls),
 `run.sh house3.py new.glb 60000`, `comp.py` lays `three.png` together, `t1.py` a slope of 17 m, `t2.py` walls, plaster, wood, stone each alone.
 
+Weak or left:
+- Within a small `tris=` a heap shows its core between the bricks: 40 bricks to a square metre hide it, about 400 triangles. The house stands at 316,000 triangles,
+  the brief's limit is 250,000: the rubble is 50,000 of them, the wall end 35,000, its plaster 26,000 (`fewer` stops at some 4,000 a sheet: every crack is an edge).
+- A chip costs as many triangles as a brick, so within `tris=` there are few chips; dust and grit are the picture on the core.
+- A broken wall end keeps whole courses: seen close, some lumps are held by one brick. No weight is reckoned, only what touches what.
+- Wood is snapped through; it does not split along its length into long splinters as a torn joist does.
+- Great lumps are let fall by themselves after the rubble (told so in heaps.txt); in one go with it they are kept from spots with little room.
