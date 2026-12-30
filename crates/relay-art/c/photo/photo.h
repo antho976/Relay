@@ -24,3 +24,9 @@ typedef struct { Eye eye; double unit; size_t on, all; } PhotoClay;
 bool photo_by_clay(const RAssetRecipe *a, double wide, double high, const V3 *toward, PhotoClay *out);
 /// The whole call. NULL: this is one for match_call, asked the same.
 Doc *photo_call(Mem *m, Star *s, const char *root, const Json *req, const MatchMaker *k, unsigned threads);
+/// Two versions of one thing beside each photograph it was matched with (`match` keeps which, and their cameras), both by that same camera: metres between the outlines,
+/// and how alike what lies within them is, -1 to 1 (`in` false: the photograph shows no lines). beside.c
+typedef struct { const char *name; float off[2], inside[2], side; bool in; } PhotoBeside;
+LIST(PhotoBeside, PhotoBesides);
+/// `name`: of the thing; `only`: one photograph's path, or NULL; `a`: its recipe now, whose clay may say the camera of `only`, or NULL. False: `why`; nothing to say is no fault but where `only` is said.
+bool photo_beside(Mem *m, const char *root, const char *name, const char *only, const RAssetRecipe *a, const BodyOf *const of[2], unsigned threads, PhotoBesides *out, const char **why);

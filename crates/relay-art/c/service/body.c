@@ -7,8 +7,10 @@
 #include "view/folder.h"
 #include <dirent.h>
 
+/// What a recipe's figures were made with. A figure still reads there while it is looked at.
+typedef struct Needed { MakeNeeds is; struct Needed *before; } Needed;
 /// What was made in a call, until it is over.
-struct DutyMore { Mem own; FigureCall call; const RRecipe *of; MakeNeeds needs; bool open, still; DutyBodies bodies; Tree **said; const RRecipe *laid; LevelMade *by; LevelAll level; };
+struct DutyMore { Mem own; FigureCall call; const RRecipe *of; Needed *needs, *past; bool still; DutyBodies bodies; Tree **said; const RRecipe *laid; LevelMade *by; LevelAll level; };
 static struct DutyMore *more(Duty *a) {
     if (a->more) return a->more;
     struct DutyMore *k = a->more = NEW(a->m, struct DutyMore, {0});
@@ -16,11 +18,17 @@ static struct DutyMore *more(Duty *a) {
     k->call = (FigureCall){.m = a->m, .own = &k->own, .req = a->req, .root = a->root, .threads = a->tool->threads, .shelf = &a->tool->shelf};
     return k;
 }
-static void forgotten(struct DutyMore *k) { if (k->open) make_needs_done(&k->needs); k->open = false; k->bodies = (DutyBodies){0}; }
+/// `later`: another recipe's come next, to be laid beside these, which stay until the call is over.
+static void forgotten(struct DutyMore *k, bool later) {
+    if (k->needs && later) { k->needs->before = k->past; k->past = k->needs; } else if (k->needs) make_needs_done(&k->needs->is);
+    k->needs = NULL;
+    k->bodies = (DutyBodies){0};
+}
 void duty_over(Duty *a) {
     struct DutyMore *k = a->more;
     if (!k) return;
-    forgotten(k);
+    forgotten(k, false);
+    for (; k->past; k->past = k->past->before) make_needs_done(&k->past->is);
     level_made_done(k->by);
     mem_close(&k->own);
     a->more = NULL;
@@ -40,7 +48,7 @@ bool duty_bodies(Duty *a, const char *rel, const Made *of, const Words *only, bo
     const RRecipe *r = of->r.recipe;
     struct DutyMore *k = more(a);
     *out = (DutyBodies){0};
-    if (k->of != r || k->still != still) forgotten(k);
+    if (k->of != r || k->still != still) forgotten(k, a->past);
     k->of = r;
     k->still = still;
     for (size_t i = 0; i < r->figures.n; i++) {
@@ -53,19 +61,19 @@ bool duty_bodies(Duty *a, const char *rel, const Made *of, const Words *only, bo
         MakeWrong w = {0};
         RSpan span = {0};
         Why bad = NULL;
-        if (!k->open) {
-            make_needs(&k->needs, a->tool, a->tool->threads);
-            k->open = true;
-            bad = make_files(&k->needs.mem, a->root, &r->files, &k->needs.files, &span);
-            if (bad) { w = (MakeWrong){span.line, span.col, bad, NULL}; a->wrong = duty_told(m, rel, &w); forgotten(k); return false; }
-            make_cloths(&k->needs, &of->r.said);
+        if (!k->needs) {
+            k->needs = NEW(&k->own, Needed, {0});
+            make_needs(&k->needs->is, a->tool, a->tool->threads);
+            bad = make_files(&k->needs->is.mem, a->root, &r->files, &k->needs->is.files, &span);
+            if (bad) { w = (MakeWrong){span.line, span.col, bad, NULL}; a->wrong = duty_told(m, rel, &w); forgotten(k, false); return false; }
+            make_cloths(&k->needs->is, &of->r.said);
         }
         if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
         const double begun = service_clock();
         const uint64_t id = service_doing(a->s, a->job, a->job ? a->job->file : "", jot_fmt(m, "%s: its body and what it wears", name));
         const FigWant want = {.still = still};
         DutyBody b = {.name = name, .recipe = f};
-        const bool ok = make_figure_all(&k->needs, &k->own, f, &want, &b.all, &b.unmade, &w);
+        const bool ok = make_figure_all(&k->needs->is, &k->own, f, &want, &b.all, &b.unmade, &w);
         service_done(a->s, id);
         if (!ok) { a->wrong = duty_told(m, rel, &w); return false; }
         const FigureMesh is = service_mesh(b.all.is);

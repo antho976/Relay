@@ -38,8 +38,9 @@ art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behin
   met={"halo": {"part": "halo"}}     a proof that is there and can be seen: part, material, bone, clip, or region (of the match: colour 60, detail 50)
   drop={"gold trim": "the owner wants plain cloth"}    stays listed. art_brief(path): how it stands
   art_export writes nothing while the brief is unmet, as with a failing check; accept=[{"check": "brief", "of": "SK_X", "why": ..}] is said in your report
-art_snap(path, meant=["SM_Door"])     keeps what the recipe makes and says what changed since the last time; not_meant marks what you
-  did not name. against="HEAD" | a label | an id; keep=false only looks. art_diff(a="art/x.star", b="HEAD" | "snap") is the look alone
+art_snap(path)     after each round: what your change did since the last art_snap (or the build before), ten lines at most, the largest first, with now and before by one camera: LOOK.
+  meant=["SM_Door"]: what else moved is not_meant. Versions are kept by themselves: label="good" names this one, against="good" | "before" | 3 | "HEAD" | "other.glb" looks from there,
+  back="good" writes it back; keep=false only looks. A .glb of your own too
 art_review names them back_faces z_fight shading texel_uneven one_shine flat_paint never_seen buried (a plate half under its robe) real_size pivot_off lod_outline
   through and comes_off (parts against each other over the clips) melts one_tone (at game size) mirrored platform
 art_query(path, q) besides: {"sizes": "SK_X", "round": "neck_01:.3"} points of a line on its skin there, for solid.tube   {"fit": .., "clip", "time"}: in that pose

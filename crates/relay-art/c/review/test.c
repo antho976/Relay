@@ -1,7 +1,7 @@
 // The looking of a review by itself, with no Rust round it, for the tools that find memory errors and threads that clash (check.sh).
 //   test cut <n>      n made-up pictures, their subject cut out by what is said of it, some of that odd: and two of them told apart
 //   test bodies <n>   n made-up bodies, some with points that are no numbers and parts of nothing: seen, asked of, and found fault with
-//   test calls <n>    n calls of a snapshot, a brief and a review in a folder of its own, asked and kept with odd things in them
+//   test calls <n>    n calls of a brief and a review in a folder of its own, asked and kept with odd things in them
 //   test rounds <n>   n made-up pipes with a second beside them, whose way round is asked for and is known
 //   test matches <n>  n matches of a picture with a made-up body or another picture, asked and kept with odd things in them
 //   test plain <n>    n heaps of triangles of every size, drawn many pixels at once, beside one pixel after the other; and pictures made smaller likewise
@@ -9,12 +9,12 @@
 // run: plain 60
 // run: bodies 24
 // run: rounds 40
-// run: calls 400
+// run: calls 220
 // run: matches 36
 // threads: cut 6
 // threads: plain 4
 // threads: bodies 4
-// threads: calls 27
+// threads: calls 15
 // threads: matches 4
 #include <dirent.h>
 #include <stdio.h>
@@ -26,7 +26,6 @@
 #include "review/apart.h"
 #include "review/brief.h"
 #include "review/match.h"
-#include "review/snap.h"
 #include "review/verdict.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
@@ -340,12 +339,6 @@ static BodyOf *made_of(Mem *m, uint32_t seed, const char *name) {
     return b;
 }
 static const char *key_of(Mem *m, uint32_t n) { return ask_say(m, "%064x", n); }
-static bool prints(const void *of, Mem *m, const char *rel, Text recipe, SnapPrints *out, Doc **bad) {
-    (void)of;
-    if (recipe.n % 7 == 6) { *bad = folder_fail(m, rel); return false; }
-    for (uint32_t i = 0; i < recipe.n % 7; i++) PUSH(m, *out, snap_print(m, made_of(m, (uint32_t)recipe.n / 9 + i, ask_say(m, "SM_%u", i)), key_of(m, (uint32_t)recipe.n), 2));
-    return true;
-}
 static bool thing(const void *of, Mem *m, const char *rel, const char *name, BriefBody *out, Doc **bad) {
     (void)of;
     if (!name || strncmp(name, "SM_", 3)) { *bad = folder_fail(m, rel); return false; }
@@ -380,8 +373,7 @@ static void spoil(Mem *m, uint32_t *s, Bytes *b, int many) {
     }
 }
 static int calls(int n) {
-    static const char *const ASKS[] = {"{\"path\":\"a.star\",\"label\":\"one\"}", "{\"path\":\"a.star\",\"meant\":[\"SM_0\",\"SM_9\"],\"against\":\"last\"}", "{\"path\":\"a.star\",\"against\":\"one\",\"keep\":false}", "{\"path\":\"a.star\",\"against\":\"3\"}",
-        "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"set\":{\"must\":[\"a gold lid\",\"a halo behind\"],\"size\":[1,2,3],\"tris\":9,\"clips\":[\"Walk\"],\"reference\":\"a.star\",\"score\":{\"all\":50}}}", "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"met\":{\"lid\":{\"part\":\"Gold\"},\"2\":{\"material\":\"glass\"}}}",
+    static const char *const ASKS[] = {"{\"path\":\"a.star\",\"asset\":\"SM_0\",\"set\":{\"must\":[\"a gold lid\",\"a halo behind\"],\"size\":[1,2,3],\"tris\":9,\"clips\":[\"Walk\"],\"reference\":\"a.star\",\"score\":{\"all\":50}}}", "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"met\":{\"lid\":{\"part\":\"Gold\"},\"2\":{\"material\":\"glass\"}}}",
         "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"drop\":{\"halo\":\"the owner wants plain cloth, said on Monday\"}}", "{\"path\":\"a.star\"}", "{\"path\":\"a.star\",\"accept\":[{\"check\":\"z_fight\",\"of\":\"gold\",\"why\":\"the player never sees that lining under its lid\"}]}"};
     char top[] = "/tmp/art-review-XXXXXX", at[64];
     uint32_t s = 91;
@@ -392,20 +384,20 @@ static int calls(int n) {
         Mem m;
         mem_open(&m);
         Star *star = star_open(&m, NULL);
-        size_t which = (size_t)i % 9;
+        size_t which = (size_t)i % 5;
         const char *a = SPOT(ASKS, which);
         Bytes b = {0};
         bytes_put(&m, &b, a, strlen(a));
-        spoil(&m, &s, &b, i / 9 % 3);
+        spoil(&m, &s, &b, i / 5 % 3);
         if (i % 4 == 0) {
             FILE *f = fopen(at, "wb");
             for (uint32_t k = next(&s) % 60; f && k; k--) fputc('#', f);
             if (!f || fclose(f)) SAY("no file to be had\n");
             // And what was kept is gone now and then, or once it is spoilt nothing would be answered any more.
-            if (i % 16 == 0) { unlink(ask_say(&m, "%s/art.brief.json", top)); unlink(ask_say(&m, "%s/.relay-art/snap/a/snaps.json", top)); }
+            if (i % 16 == 0) unlink(ask_say(&m, "%s/art.brief.json", top));
         }
         // What is kept may be anything too.
-        const char *file = i % 2 ? "art.brief.json" : ".relay-art/snap/a/snaps.json", *why = NULL;
+        const char *file = "art.brief.json", *why = NULL;
         Bytes was;
         if (i % 11 == 10 && folder_read(&m, top, file, &was, &why) && was.n) {
             for (int t = 0; t < 3; t++) { size_t q = next(&s) % was.n; was.p[q] = (uint8_t)(next(&s) % 2 ? '0' + next(&s) % 10 : next(&s)); }
@@ -414,18 +406,16 @@ static int calls(int n) {
         Json j;
         JsonWrong w;
         if (json_read(&m, b.p, b.n, &j, &w)) {
-            const SnapMaker snaps = {NULL, prints};
             const BriefMaker briefs = {NULL, thing};
             Doc *d;
-            if (which < 4) d = snap_call(&m, star, top, &j, &snaps);
-            else if (which < 8) d = brief_call(&m, star, top, &j, &briefs, 2);
+            if (which < 4) d = brief_call(&m, star, top, &j, &briefs, 2);
             else {
                 Leaves l;
                 if (!leave_read(&m, star, &j, &l, &why)) d = folder_fail(&m, why);
                 else {
                     VerdictOf of[2];
                     for (uint32_t k = 0; k < 2; k++) { Doc *cost; of[k].body = made_of(&m, (uint32_t)i + k, k ? "SM_B" : "SM_A"); of[k].found = fault_look(&m, of[k].body, NULL, 0, NULL, 2, &cost); of[k].cost = cost; }
-                    d = verdict_of(&m, top, "a.star", i % 2, of, 1 + (size_t)i / 9 % 2, &l, NULL, false, 3);
+                    d = verdict_of(&m, top, "a.star", i % 2, of, 1 + (size_t)i / 5 % 2, &l, NULL, false, 3);
                 }
             }
             bool no = stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE);
