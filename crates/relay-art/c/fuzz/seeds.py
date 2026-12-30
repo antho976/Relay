@@ -502,7 +502,7 @@ elif of in ("glb", "model", "small"):
         dict_of(["solid", "facet", "vertex", "nan", "inf", "endsolid", "1e99", "POSITION", "indices", "\"count\":", "\"byteStride\":", "4294967295", "18446744073709551615"])
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
-elif of in ("npz", "own"):
+elif of in ("npz", "own", "drape"):
     def npy(kind, shape, values, turned=False):
         h = f"{{'descr': '{kind}', 'fortran_order': {turned}, 'shape': {shape}, }}"
         h += " " * (-(len(h) + 11) % 64) + "\n"
@@ -526,6 +526,22 @@ elif of in ("npz", "own"):
             b = read(f)
             if len(b) < 4000: put(bytes([1, len(b) % 256, len(b) // 256]) + npz(zipfile.ZIP_STORED, tri=tri, uv=uv) + b)
         dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (20, 20, 3)", "'<f2'", "tri.npy", "uv.npy", "color.npy", "rough.npy", "height.npy", "IHDR", "IDAT"])
+        sys.exit()
+    if of == "drape":
+        # A rag of 5 x 5 points with all that is told by point, each way it is asked; and a model of the ones that lie here.
+        g = 5; n = g * g
+        v = [x for i in range(g) for j in range(g) for x in (i * .1, j * .1, .3 + .01 * (i * j % 3))]
+        f = [x for i in range(g - 1) for j in range(g - 1) for a in [i * g + j] for x in (a, a + g, a + g + 1, a, a + g + 1, a + 1)]
+        more = dict(uv=npy("<f4", (n, 2), [k / 50 for k in range(n * 2)]), pin=npy("<i4", (2,), [0, 4]), slack=npy("<f4", (n,), [.05] * n), press=npy("<f4", (n,), [20] * n), packed=npy("<f4", (n,), [.004] * n), stiff=npy("<f8", (n,), [2] * n),
+            weight=npy("<f4", (n,), [1.5] * n), rest=npy("<f4", (n, 3), v), way=npy("<f4", (n, 3), [1, 0, 0] * n), seams=npy("<i4", (2, 2), [20, 24, 21, 23]), cords=npy("<i4", (9,), [2, 7, 12, -1, 10, 11, 16, 15, 10]), tight=npy("<f4", (2,), [.1, .2]))
+        for way in range(5):
+            put(bytes([way]) + npz(zipfile.ZIP_STORED, v=npy("<f4", (n, 3), v), f=npy("<i4", (len(f) // 3, 3), f), o=npy("<f4", (n, 3), v), d=npy("<f4", (n, 3), [0, 0, -1] * n), **more))
+        two = dict(more, slack=npy("<f4", (n, 2), [.05, .1] * n))
+        put(b"\0" + npz(zipfile.ZIP_DEFLATED, verts=npy("<f8", (n, 3), v, True), faces=npy("<u2", (len(f) // 3, 3), f), **two))
+        put(b"\2" + npz(zipfile.ZIP_STORED, v=npy("<f4", (n, 3), v), f=npy("<i8", (len(f) // 3, 3), f)))
+        for b in glbs():
+            if len(b) < 20000: put(b"\0" + b); put(b"\3" + b)
+        dict_of(["PK\x01\x02", "PK\x05\x06", "'descr'", "'fortran_order': True", "'shape': (25,", "'<f8'", "4294967295", "v.npy", "f.npy", "pin.npy", "slack.npy", "press.npy", "packed.npy", "stiff.npy", "weight.npy", "rest.npy", "way.npy", "seams.npy", "cords.npy", "tight.npy", "POSITION", "\"matrix\"", "\"scale\"", "\"byteStride\":"])
         sys.exit()
     for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<i8", (4, 3), f)))

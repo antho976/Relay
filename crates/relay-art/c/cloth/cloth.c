@@ -171,9 +171,10 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
     qsort(keys.p, b->n, sizeof *keys.p, by_place);
     ClothBody o = *b;
     D3s at = {0}, pull = {0};
-    Reals mass = {0};
+    Reals mass = {0}, press = {0};
     Flags held = {0};
     SIZED(m, at, b->n);
+    if (b->n_press) SIZED(m, press, b->n);
     SIZED(m, mass, b->n);
     SIZED(m, held, b->n);
     if (b->n_pull) SIZED(m, pull, b->n);
@@ -183,8 +184,9 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
         AT(to, v) = (uint32_t)i;
         AT(at, i) = b->at[v]; AT(mass, i) = b->mass[v]; AT(held, i) = b->held[v];
         if (b->n_pull) AT(pull, i) = v < b->n_pull ? b->pull[v] : d3(0., 0., -1.);
+        if (b->n_press) AT(press, i) = v < b->n_press ? b->press[v] : 0.;
     }
-    o.at = at.p; o.mass = mass.p; o.held = held.p; o.pull = pull.p; o.n_pull = pull.n;
+    o.at = at.p; o.mass = mass.p; o.held = held.p; o.pull = pull.p; o.n_pull = pull.n; o.press = press.p; o.n_press = press.n;
     o.tris = resorted(m, b->tris, b->n_tris, sizeof(Tri), 3, to);
     o.ties = resorted(m, b->ties, b->n_ties, sizeof(Tie), 2, to);
     o.bends = resorted(m, b->bends, b->n_bends, sizeof(Bend), 4, to);
@@ -249,6 +251,15 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
                 double at = ddot(blow, up);
                 D3 by = dmul(up, 0.6 * 1.2 * at * fabs(at) * l * 0.5 / 3. * dt * 4.);
                 for (int j = 0; j < 3; j++) AT(v, q.v[j]) = dadd(AT(v, q.v[j]), dmul(by, AT(w, q.v[j])));
+            }
+        }
+        // ---- pushed from within, or from without where it is below zero
+        if (b->n_press) {
+            const double by = dt / 6. * (r->from > 0. ? 1. : least(t / 0.3, 1.));
+            for (size_t i = 0; i < tris.n; i++) {
+                const Tri q = AT(tris, i);
+                const D3 area2 = dcross(dsub(AT(x, q.v[1]), AT(x, q.v[0])), dsub(AT(x, q.v[2]), AT(x, q.v[0])));
+                for (int j = 0; j < 3; j++) AT(v, q.v[j]) = dadd(AT(v, q.v[j]), dmul(area2, by * b->press[q.v[j]] * AT(w, q.v[j])));
             }
         }
         // ---- lengths and bends

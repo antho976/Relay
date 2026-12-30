@@ -19,6 +19,7 @@ typedef struct {
     size_t n_seams; const Edge *seams;
     size_t n_tethers; const Tether *tethers;
     size_t n_pull; const D3 *pull;
+    size_t n_press; const double *press;   // how hard each point is pushed along the way its cloth faces, N a square metre; none: not at all
     double step, air; bool blown;
 } ClothBody;
 
