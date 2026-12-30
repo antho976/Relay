@@ -282,7 +282,21 @@ static RLayers rope_(Mem *m, const MatsLook *l, Text name) {
     return v;
 }
 
+/// A braided cord: strands that go round it both ways, over and under one another, by the metres along it and round it that a cord is laid out in.
+static RLayers cord_(Mem *m, const MatsLook *l, Text name) {
+    (void)name;
+    const D3 c = OWN("#8d8468"); const double across = 0.00125 * l->scale, along = 0.0021 * l->scale;
+    const RField u = BY(FLAT(0), 1. / across), v_ = BY(FLAT(1), 1. / along), one = WAVES(PLUS(u, v_), 2.), other = WAVES(LESS(u, v_), 2.), braid = TIMES(one, other), strand = POWER(braid, 0.5);
+    const RField hair = STREAK(0.0009, 9., 0, 0.3, 721); RLayers v = {0};
+    PUSH(m, v, ON("rope", .color = RAMP(SUM({strand, 0.9}, {hair, 0.35}, {CLOUD(0.05, 0.6, 0.3, 722), 0.3}), shade(c, 0.30, 0.), shade(c, 0.72, 0.), c, shade(c, 1.12, 0.03), shade(c, 1.3, 0.08)),
+        .rough = MAYBE(BETWEEN(strand, 0.92, ROUGH(0.74))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(strand, 3.2e-4 * l->scale), BY(hair, 5e-5)))));
+    PUSH(m, v, STAIN(made_hex("#6f5b3e"), BY(STEPS(CLOUD(0.05, 0.68, 0.3, 723), 0.46, 0.85), l->dirt * 0.7)));
+    ADD(v, .color = ONE(shade(c, 1.5, 0.2)), .rough = MAYBE(NUM(0.92)), .mask = MAYBE(BY(WORN(0.003, 0.01), 0.35 * l->wear)));
+    PUSH(m, v, ON_IT("dirt", coat(m, made_hex(DIRT), 0.95, 0., BY(HIDDEN(0.008), 0.6 * l->dirt))));
+    return v;
+}
+
 static RLayers bark_(Mem *m, const MatsLook *l, Text name) { (void)name; return bark(m, l, KIND_OR("oak")); }
 static RLayers leaf_(Mem *m, const MatsLook *l, Text name) { (void)name; return leaf(m, l, KIND_OR("summer")); }
 static RLayers land_(Mem *m, const MatsLook *l, Text name) { (void)name; return land(m, l, KIND_OR("temperate")); }
-const MatsStuff mats_of_wild[] = {{"grass", grass_}, {"moss", moss_}, {"snow", snow_}, {"crystal", crystal_}, {"rope", rope_}, {"bark", bark_}, {"leaf", leaf_}, {"land", land_}, {NULL, NULL}};
+const MatsStuff mats_of_wild[] = {{"grass", grass_}, {"moss", moss_}, {"snow", snow_}, {"crystal", crystal_}, {"rope", rope_}, {"cord", cord_}, {"bark", bark_}, {"leaf", leaf_}, {"land", land_}, {NULL, NULL}};

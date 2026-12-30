@@ -5,7 +5,7 @@
 const char *const mats_names[MATS_NAMES] = {
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "webbing", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
-    "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
+    "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land", "cord",
     "flesh", "fang", "horn", "eyeball",
     "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "cobbles",
     "paper", "glass", "bread", "lava", "blood", "cork", "asphalt",

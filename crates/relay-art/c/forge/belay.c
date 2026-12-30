@@ -142,7 +142,8 @@ Why belay_first(const Taut *t, V3s places, const V3 *out, bool closed, Laid *to)
         PUSH(m, at, lies && off < reach ? add(on, mul(n, t->gap)) : places.p[i]);
         PUSH(m, ways, out ? *out : lies ? n : NO_AXIS);
     }
-    for (size_t i = 0; i < ways.n; i++) if (len(ways.p[i]) < 0.5f) ways.p[i] = any_side(unit(sub(AT(at, (i + 1) % at.n), at.p[i])));
+    // In the air one way for all of it: up, but where it goes up itself.
+    { const V3 goes_ = sub(LAST(at), at.p[0]), up = closed || len(goes_) < 1e-6f || fabsf(Z(goes_)) > 0.9f * len(goes_) ? AXIS_Y : AXIS_Z; for (size_t i = 0; i < ways.n; i++) if (len(ways.p[i]) < 0.5f) ways.p[i] = up; }
     const size_t spans = closed ? at.n : at.n - 1;
     for (size_t i = 0; i < spans; i++) {
         const size_t j = (i + 1) % at.n; const V3 a = at.p[i], b = at.p[j], u = ways.p[i], v = ways.p[j]; const float far = len(sub(b, a));
@@ -257,7 +258,7 @@ static void boxed(Loft *thread, Outs on, float a, float b, float wide, float up,
     for (int r = 0; r < (cross_ ? 6 : 4); r++) {
         const float *q = ROWS_[r]; V3s l = {0}, u = {0};
         for (int i = 0; i <= 10; i++) {
-            const float k = 0.012f * (float)(r + 1) + (1.f - 0.024f * (float)(r + 1)) * (float)i / 10.f, x = q[0] + (q[2] - q[0]) * k, z = q[1] + (q[3] - q[1]) * k; const Out o = along(on, x), p = along(on, x + 0.002f), w = along(on, mostf(x - 0.002f, 0.f));
+            const float k = 0.006f * (float)(r + 2) + (1.f - 0.012f * (float)(r + 2)) * (float)i / 10.f, x = q[0] + (q[2] - q[0]) * k, z = q[1] + (q[3] - q[1]) * k; const Out o = along(on, x), p = along(on, x + 0.002f), w = along(on, mostf(x - 0.002f, 0.f));
             PUSH(m, l, add(add(o.p, mul(o.n, up)), mul(unit(cross(o.n, sub(p.p, w.p))), z))); PUSH(m, u, o.n);
         }
         join_dashes(thread, l, u, every, 0.00042f, 200);
@@ -397,9 +398,12 @@ static void piece(Loft o[4], const RBelay *b, const Taut *t, const Laid *l, cons
     bool tip[2]; for (int e = 0; e < 2; e++) tip[e] = !web && (IS(ends[e].how, "tail") || ends[e].loose);
     const V3s line = EACH_OF(V3s, q, whole, q.p); const float so_far = long_of(line);
     if (tip[0] || tip[1]) {
-        Outs fine = {0};
-        for (int e = 0; e < 1; e++) for (size_t i = 0; i < whole.n; i++) PUSH(m, fine, whole.p[i]);
-        BAND(&o[0], line, EACH_OF(V3s, q, fine, q.n), thick, true, k, wide * (0.35f + 0.65f * powf(leastf(leastf(tip[0] ? k * so_far : 1.f, tip[1] ? (1.f - k) * so_far : 1.f) / (wide * 0.5f), 1.f), 0.6f)));
+        // Its places by the tip are where the point turns.
+        Floats far = FLOATS(whole.n, i, 0.f); for (size_t i = 1; i < whole.n; i++) far.p[i] = far.p[i - 1] + len(sub(whole.p[i].p, whole.p[i - 1].p));
+        FOR(float, q, 0.03f, 0.08f, 0.16f, 0.28f, 0.42f, 0.52f) for (int e = 0; e < 2; e++) if (tip[e]) PUSH(m, far, e ? so_far - q * wide : q * wide);
+        loft_sort(far);
+        Outs fine = {0}; for (size_t i = 0; i < far.n; i++) if (!i || far.p[i] - far.p[i - 1] > 1e-5f) PUSH(m, fine, along(whole, far.p[i]));
+        BAND(&o[0], EACH_OF(V3s, q, fine, q.p), EACH_OF(V3s, q, fine, q.n), thick, true, k, wide * (0.30f + 0.70f * powf(leastf(leastf(tip[0] ? k * so_far : 1.f, tip[1] ? (1.f - k) * so_far : 1.f) / (wide * 0.5f), 1.f), 0.55f)));
     } else BAND(&o[0], line, EACH_OF(V3s, q, whole, q.n), thick, true, k, wide);
     if (b->sewn) SIDES(s) {
         V3s l1 = {0}, u1 = {0}; const float a = mostf(ends[0].latch ? 0.004f : 0.002f, 0.f), z = all - a; const int cuts = (int)few(spot(all / 0.006f), 4, 400);
@@ -513,7 +517,7 @@ Why belay_strap(Loft o[4], const RBelay *b, const Bvh *g) {
             for (size_t j = 0; j < l.p.n; j++) {
                 const V3 d = sub(l.p.p[j], seat.at); const float off = fabsf(dot(d, seat.x)); if (len(d) > q->of.half * 2.f + wide) continue;
                 const float flat = 1.f - eased((off - q->of.half) / (wide * 0.7f)), over = 1.f - eased((off - q->of.r * 1.1f) / (q->of.half * 0.62f - q->of.r * 1.1f));
-                const float level = dot(d, lie_out(&seat)); l.p.p[j] = mad(l.p.p[j], lie_out(&seat), -level * flat + over * (q->of.high + q->of.r));
+                const float level = dot(d, lie_out(&seat)); l.p.p[j] = mad(l.p.p[j], lie_out(&seat), -level * flat + over * (q->of.high + q->of.r + thick));
             }
         }
         piece(o, b, &t, &l, two);

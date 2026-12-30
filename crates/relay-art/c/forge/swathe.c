@@ -64,16 +64,20 @@ Why swathe_round(Loft o[4], const RSwathe *w, const Bvh *g) {
     for (int k = 1; k < 5; k++) { const float edge = h - (float)k * step; if (edge > -h + t * 3.f && edge < h) { PUSH(m, across, edge - t * 0.2f); PUSH(m, across, edge + t * 1.1f); PUSH(m, across, edge + t * 2.6f); } }
     PUSH(m, across, h * 0.45f); PUSH(m, across, h - t * 1.6f); PUSH(m, across, h - e); PUSH(m, across, h);
     loft_sort(across);
+    const float broad = leastf(0.007f, wide * 0.4f);
     for (size_t i = 0; i <= n; i++) {
         const float k = (float)i / (float)n * turns, q = k * FTAU, mid = from + k * step; V3s ring = {0};
         // The last of it goes in under the turn before.
-        const float last = 1.f - eased((k - turns + 0.12f) / 0.12f), slack = 0.10f * t * sway(k * 1.7f);
+        const float last = 1.f - 0.88f * eased((k - turns + 0.12f) / 0.12f), slack = 0.10f * t * sway(k * 1.7f);
         for (int face = 0; face < 2; face++) for (size_t j = 0; j < across.n; j++) {
             const float y = across.p[face ? across.n - 1 - j : j], x = mid + y; float under = 0.f;
-            for (int p = 1; p < 6; p++) if (k - (float)p > -0.02f) under += 1.f - eased((y - (h - (float)p * step)) / (t * 2.2f));
+            for (int p = 1; p < 6; p++) if (k - (float)p > -0.02f) under += 1.f - eased((y - (h - (float)p * step) + t * 0.2f) / (t * 1.3f));
             // Its edges are thinner: it was pared there.
-            const float rim = 1.f - 0.45f * eased((fabsf(y) - h + t * 1.6f) / (t * 1.6f)), high = skin_at(&c, withinf(x, 0.f, c.long_), q) + (under * t * 0.92f + (face ? 0.02f * t : t * rim) + slack) * last + (face ? 0.f : 0.0001f);
-            PUSH(m, ring, round_at(&c, withinf(x, 0.f, c.long_), q, high));
+            const float rim = 1.f - 0.45f * eased((fabsf(y) - h + t * 1.6f) / (t * 1.6f)), end = leastf(x, c.long_ - x);
+            // Thread draws it in; what would go past its end is cut there.
+            const float drawn = w->bound ? eased((end - broad - 0.0012f) / 0.004f) : 1.f, cut = mostf(end, 0.f) + leastf(end, 0.f) * 0.02f, put = x < c.long_ - x ? cut : c.long_ - cut;
+            const float high = skin_at(&c, put, q) + (under * t * 0.92f * (0.25f + 0.75f * drawn) + (face ? 0.02f * t : t * rim) + slack * drawn) * last + (face ? 0.f : 0.0001f);
+            PUSH(m, ring, round_at(&c, put, q, high));
         }
         PUSH(m, rings, ring);
     }
@@ -81,8 +85,8 @@ Why swathe_round(Loft o[4], const RSwathe *w, const Bvh *g) {
     loft_rings(&o[0], rings, true, false, PLAIN);
     loft_cap(&o[0], rings.p[0], unit(sub(rings.p[0].p[0], rings.p[1].p[0])), PLAIN); loft_cap(&o[0], LAST(rings), unit(sub(LAST(rings).p[0], rings.p[rings.n - 2].p[0])), PLAIN);
     if (w->bound) for (int end = 0; end < 2; end++) {
-        const float r = 0.0005f, broad = leastf(0.007f, wide * 0.4f), at = end ? c.long_ - broad - 0.0012f : 0.0012f; const int many = (int)few(spot(broad / (r * 2.f)), 3, 12); const size_t cuts = (size_t)many * 32; V3s l = {0}, u = {0};
-        for (size_t i = 0; i <= cuts; i++) { const float k = (float)i / (float)cuts, q = k * (float)many * FTAU, x = at + k * broad; PUSH(m, l, round_at(&c, x, q, skin_at(&c, x, q) + t * 1.9f + r * 0.7f)); PUSH(m, u, sub(round_at(&c, x, q, 1.f), round_at(&c, x, q, 0.f))); }
+        const float r = 0.0005f, at = end ? c.long_ - broad - 0.0012f : 0.0012f; const int many = (int)few(spot(broad / (r * 2.f)), 3, 12); const size_t cuts = (size_t)many * 32; V3s l = {0}, u = {0};
+        for (size_t i = 0; i <= cuts; i++) { const float k = (float)i / (float)cuts, q = k * (float)many * FTAU, x = at + k * broad; PUSH(m, l, round_at(&c, x, q, skin_at(&c, x, q) + t * 1.12f + r * 0.7f)); PUSH(m, u, sub(round_at(&c, x, q, 1.f), round_at(&c, x, q, 0.f))); }
         hitch_bar(&o[2], (Laid){.p = l, .n = u}, r, 0.f);
     }
     return NULL;
@@ -93,7 +97,7 @@ void swathe_roll(Loft *k, const RRolled *s) {
     const float turns = mostf((big - t / 2.f - start) / gap, 1.f); Floats xs = {0};
     // Along it: close at its ends and where it is tied.
     PUSH(m, xs, -h); PUSH(m, xs, -h + t * 0.5f); PUSH(m, xs, -h * 0.86f); PUSH(m, xs, -h * 0.5f); PUSH(m, xs, 0.f); PUSH(m, xs, h * 0.5f); PUSH(m, xs, h * 0.86f); PUSH(m, xs, h - t * 0.5f); PUSH(m, xs, h);
-    for (size_t i = 0; i < s->ties.n; i++) for (int j = -2; j <= 2; j++) { const float x = (float)s->ties.p[i] + (float)j * mostf(big * 0.16f, 0.006f); if (fabsf(x) < h - t) PUSH(m, xs, x); }
+    for (size_t i = 0; i < s->ties.n; i++) for (int j = -4; j <= 4; j++) { const float x = (float)s->ties.p[i] + (float)j * mostf(big * 0.11f, 0.004f); if (fabsf(x) < h - t) PUSH(m, xs, x); }
     loft_sort(xs);
     { Floats o = {0}; for (size_t i = 0; i < xs.n; i++) if (!o.n || xs.p[i] - LAST(o) > t * 0.2f) PUSH(m, o, xs.p[i]); xs = o; }
     const size_t each = few(fit_steps(big) / 2, 28, 56), n = few(spot(turns * (float)each), 24, 2400); Rows rings = {0};

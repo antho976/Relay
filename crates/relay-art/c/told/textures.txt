@@ -9,7 +9,7 @@ a.texture(mats, size=2048, over=[], high=[], grain=1, ..)  before .done(); f.tex
 tex.like(name, kind, color="#8a6b4f" or "brown", wear=.4, dirt=.4, age=.4, moss, damp=0, rust, heat=0, snow, rough=.5, scale=1, seed=1, weave, boards)  ready: start here
   steel iron brass bronze copper gold silver chrome aluminium titanium tin lead rust paint(under="steel") wood cork leather suede cloth wool linen cotton denim canvas felt velvet knit silk satin webbing
   clay ceramic porcelain terracotta lacquer wax bone plastic rubber glass paper bread limestone (stone) sandstone granite marble slate concrete plaster brick shingle asphalt earth soil
-  skin hair lava blood bark leaf grass moss snow crystal rope. The same words in material(like=), fabric=, grain= and weave=
+  skin hair lava blood bark leaf grass moss snow crystal rope cord (braided). The same words in material(like=), fabric=, grain= and weave=
   latex (polished|satin|powdered) vinyl (gloss|matt) neoprene (jersey|smooth) spandex wetcloth: sheets with no weave, for a tight suit, a glove, a balloon, a raincoat
   kind: wood oak|pine|walnut|ash|mahogany|weathered; steel polished|plate (hammered)|brushed|black|blued|browned|parkerized; bark oak|birch|pine|palm|dead;
     leaf summer|spring|autumn|dry|needle|willow; weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet

@@ -90,7 +90,7 @@ static void on_down(const Taut *t, V3s *l, V3 way, float long_, float stiff, flo
 static V3s fair(Mem *m, V3s l, size_t n) {
     // Evened, or the corners where one thing goes on into the next would show.
     V3s o = loft_even(m, l, n);
-    for (int k = 0; k < 3; k++) { const V3s was = AGAIN(o); for (size_t i = 1; i + 1 < o.n; i++) o.p[i] = add(mul(was.p[i], 0.5f), mul(add(was.p[i - 1], was.p[i + 1]), 0.25f)); }
+    for (int k = 0; k < 5; k++) { const V3s was = AGAIN(o); for (size_t i = 1; i + 1 < o.n; i++) o.p[i] = add(mul(was.p[i], 0.5f), mul(add(was.p[i - 1], was.p[i + 1]), 0.25f)); }
     return o;
 }
 /// Ways out for a line that has none: each the one before it, carried on.
@@ -144,7 +144,8 @@ static void looped(const Taut *t, V3s *l, const Knot *k, float side, float big, 
     l2 = loft_even(m, loft_curve(m, l2, 6), few(spot(big * 2.3f / (r * 1.4f)), 18, 64));
     for (size_t i = 1; i < l2.n; i++) PUSH(m, *l, l2.p[i]);
     // Under the knot, and out on its own side below the bow.
-    PUSH(m, *l, in_knot(k, v3(side * 2.6f, -4.0f, -2.3f))); PUSH(m, *l, in_knot(k, v3(side * 1.1f, -5.2f, -2.1f))); PUSH(m, *l, in_knot(k, v3(side * 1.6f, -8.0f, -2.2f)));
+const float low = side < 0.f ? -3.1f : -2.2f;
+    PUSH(m, *l, in_knot(k, v3(side * 2.8f, -2.6f, low))); PUSH(m, *l, in_knot(k, v3(side * 0.6f, -1.6f, low - 0.2f))); PUSH(m, *l, in_knot(k, v3(-side * 1.2f, -2.8f, low - 0.1f))); PUSH(m, *l, in_knot(k, v3(-side * 2.2f, -5.4f, low + 0.2f))); PUSH(m, *l, in_knot(k, v3(-side * 3.0f, -8.4f, low + 0.2f)));
 }
 
 /// The two ends of a cord that goes round something, tied where they meet.
@@ -191,7 +192,7 @@ Why hitch_cord(Loft o[4], const RBelay *b, const Bvh *g) {
     if (why) return why;
     belay_drawn(&t, &l, withinf(r * 1.5f, 0.0012f, 0.008f));
     if (b->closed) { if (IS(b->tie, "none")) { hitch_bar(&o[0], l, r, r); return NULL; } return tied(o, b, &t, &l, r); }
-    V3s line = LINE(l.p.n, i, mad(l.p.p[i], l.n.p[i], r));
+    V3s line = LINE(l.p.n, i, mad(l.p.p[i], l.n.p[i], g ? r : 0.f));
     for (int e = 0; e < 2; e++) { turned_back(line); ended(o, b, &t, &line, e ? &b->last : &b->first, r); }
     line = fair(m, line, few(spot(long_of(line) / (r * 0.7f)), 8, 1600)); V3s up = carried(m, line, l.n.p[0]);
     fewer(m, &line, &up, r); drawn(&o[0], line, up, r, false);

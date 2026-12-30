@@ -37,7 +37,7 @@ static const struct { const char *of; uint32_t color; float metal, rough; } WORD
     {"rock", 0x77736c, 0.0f, 0.85f}, {"sand", 0xd6c08e, 0.0f, 0.95f}, {"dirt", 0x6b4f36, 0.0f, 0.95f}, {"snow", 0xf2f5fa, 0.0f, 0.8f},
     {"mortar", 0xa59d90, 0.0f, 0.95f}, {"slate", 0x4a5058, 0.0f, 0.6f}, {"shingle", 0x6a4c35, 0.0f, 0.8f}, {"clay", 0xb0603c, 0.0f, 0.75f},
     {"terracotta", 0xb0603c, 0.0f, 0.75f}, {"beam", 0x5d4128, 0.0f, 0.7f}, {"mushroomcap", 0x9c4a2c, 0.0f, 0.45f}, {"mushroom", 0xdccfb4, 0.0f, 0.8f},
-    {"cork", 0xb98d5f, 0.0f, 0.9f}, {"rope", 0xa98a5a, 0.0f, 0.9f}, {"moss", 0x5c6f33, 0.0f, 0.95f}, {"ceramic", 0xf0ede6, 0.0f, 0.12f},
+    {"cork", 0xb98d5f, 0.0f, 0.9f}, {"rope", 0xa98a5a, 0.0f, 0.9f}, {"cord", 0x8d8468, 0.0f, 0.8f}, {"moss", 0x5c6f33, 0.0f, 0.95f}, {"ceramic", 0xf0ede6, 0.0f, 0.12f},
     {"porcelain", 0xf4f2ee, 0.0f, 0.1f}, {"tile", 0xe6e4de, 0.0f, 0.2f}, {"plaster", 0xe8e4dc, 0.0f, 0.9f}, {"paper", 0xefebe2, 0.0f, 0.9f},
     {"skin", 0xd9a184, 0.0f, 0.45f}, {"bone", 0xe6dcc4, 0.0f, 0.5f}, {"plastic", 0xd8d8d8, 0.0f, 0.35f}, {"paint", 0xdcdcda, 0.0f, 0.35f},
     {"lacquer", 0x1a1a1e, 0.0f, 0.12f},

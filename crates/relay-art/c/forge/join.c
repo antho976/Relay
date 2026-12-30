@@ -55,7 +55,7 @@ void join_dashes(Loft *t, V3s line, V3s up, float every, float r, size_t most) {
         // As long as the thread is taken to be, however far apart they are.
         const float mid = ((float)i + 0.5f) * all / (float)n, half = leastf(0.34f * all / (float)n, 1.2f * every);
         loft_rings(t, ROWS(3, j, ({
-            const float x = withinf(mid + half * (float)(j - 1), 0.f, all);
+            const float x = withinf(mid + half * ((float)j - 1.f), 0.f, all);
             float u, v;
             const size_t a = before(far, line.n, x, &u), b = before(far, line.n, withinf(x + 0.0008f, 0.f, all), &v);
             const V3 p = lerp(line.p[a - 1], line.p[a], u), o = unit(lerp(AT(up, a - 1), AT(up, a), u)), w = sub(lerp(line.p[b - 1], line.p[b], v), p);
