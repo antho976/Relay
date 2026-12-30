@@ -890,7 +890,9 @@ static float runs(const CutOf *c, size_t n, size_t first, size_t step) {
 }
 /// What was found, kept for the caller.
 static bool done(Mem *m, CutOf *out, const PlateOf *p, const Flags *mask, const char *how, float sure, const CutNotes *notes) {
+    const CutOf was = *out;
     *out = (CutOf){.w = p->w, .h = p->h, .how = how, .sure = sure};
+    copy(out->box, was.box, sizeof was.box);
     SIZED(m, out->mask, mask->n);
     copy(out->mask.p, mask->p, mask->n);
     for (size_t i = 0; notes && i < notes->n; i++) PUSH(m, out->notes, notes->p[i]);
@@ -958,12 +960,25 @@ static bool found(Mem *m, Mem *own, const PlateOf *p, const Json *says, const vo
         }
         box[0] = lo.c[0]; box[1] = lo.c[1]; box[2] = hi.c[0]; box[3] = hi.c[1];
         within = box;
+        copy(out->box, box, sizeof box);
     }
     Bones bones = skeleton(own, p, says);
     Found first;
     bool is = by_colour(own, p, within, false, threads, &first);
     // One that runs out of the picture was taken for its ground.
     if ((!is || first.sure < 0.5f) && !within && !bones.n) { Found by; if (by_colour(own, p, NULL, true, threads, &by) && some(&by.mask) < 0.85f && (!is || by.sure > first.sure)) { first = by; is = true; } }
+    // A box close round a thing has little ground in it to go by. Where the rim of the whole picture is plain, that says more: then the box only says which of what lies before it.
+    if (within) {
+        Found all;
+        if (by_colour(own, p, NULL, false, threads, &all) && all.sure >= 0.5f) {
+            CutOf c = {.w = w, .h = h, .mask = all.mask};
+            copy(c.box, box, sizeof box);
+            subject_boxed(&c);
+            size_t both = 0, one = 0, its = 0;
+            for (size_t i = 0; i < n; i++) { both += c.mask.p[i] && is && first.mask.p[i]; one += is && first.mask.p[i]; its += c.mask.p[i] != 0; }
+            if ((float)its > 0.1f * (box[2] - box[0]) * (box[3] - box[1]) && (!is || (float)both > 0.6f * (float)one)) { first = all; is = true; }
+        }
+    }
     const char *how = within ? "box and colour" : "colour";
     // A plain ground says all by itself; a painted scene does not, and then the body's lines do.
     if ((is && first.sure >= 0.5f) || (!bones.n && !within)) {
@@ -983,6 +998,10 @@ static bool found(Mem *m, Mem *own, const PlateOf *p, const Json *says, const vo
     }
     if (guessed) PUSH(own, by.notes, "the subject was guessed from the middle of the box, before a ground as rich as it is: a polygon finds it better, or, of a person's body, landmarks (head_top, chin, shoulder_l, shoulder_r, pelvis, wrist_l, ..)");
     return done(m, out, p, &by.mask, how, leastf(by.sure, 0.7f), &by.notes);
+}
+void subject_boxed(CutOf *c) {
+    if (!(c->box[2] > c->box[0]) || c->mask.n != c->w * c->h) return;
+    for (size_t i = 0; i < c->mask.n; i++) { const float x = (float)(i % c->w), y = (float)(i / c->w); if (x < c->box[0] || y < c->box[1] || x >= c->box[2] || y >= c->box[3]) c->mask.p[i] = 0; }
 }
 bool subject_of(Mem *m, const PlateOf *p, const Json *says, const void *mask, size_t n, unsigned threads, CutOf *out, const char **why) {
     Mem own;

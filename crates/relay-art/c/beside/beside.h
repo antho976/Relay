@@ -7,16 +7,6 @@
 // the way: one that was found by a model with a wrong part has given in to it a little.
 #pragma once
 #include "photo/in.h"
-#ifdef PHOTO_TELL
-#include <stdio.h>
-#include <stdlib.h>
-#include <time.h>
-#define TICK(w) do { static struct timespec o_; struct timespec n_; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &n_); TELL("TICK %s %.2f\n", w, (double)(n_.tv_sec - o_.tv_sec) + 1e-9 * (double)(n_.tv_nsec - o_.tv_nsec)); (void)o_; } while (0)
-#define TELL(...) do { FILE *f_ = fopen(getenv("PHOTO_TELL"), "a"); if (f_) { fprintf(f_, __VA_ARGS__); fclose(f_); } } while (0)
-#else
-#define TELL(...) ((void)0)
-#define TICK(w) ((void)0)
-#endif
 
 /// One photograph: `g` the ground c/photo looks at it on, `cut`, `px` (its pixels, or NULL), `doubt` (where it may be wrong, or nothing) and `wide` (over high) of the whole picture, `box` the part of it `g` shows, in shares of it; `hint`: what the agent said of its
 /// view. `cam`: as it was found, `other` the next best where there `is` one; after: as it stands with what is wrong taken into account. `held`: it stays as it is (by points). `open`: nobody
@@ -49,8 +39,9 @@ Flags differ_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads);
 /// Glass, what is in it: what lies behind is seen in its place.
 bool differ_clear(const BodyOf *b, uint32_t part);
 /// Of the places where the outlines are apart, those that the photograph itself bears out: it has an edge there, the ground's colours where the thing is not, and none of the cameras that are nearly
-/// as good (`other`: the model by each, on `g`) has it right. `then`: the model on `g` as it was when the places were taken.
-void differ_sure(Mem *m, const ApartGround *g, const Flags *then, const BodyOf *b, const Flags *other, size_t others, PhotoPlaces *places);
+/// as good (`other`: the model by each, on `g`) has it right. `grown`: the outline is from differ_grow.
+/// `then`: the model on `g` as it was when the places were taken.
+void differ_sure(Mem *m, const ApartGround *g, const Flags *then, const BodyOf *b, const Flags *other, size_t others, bool grown, PhotoPlaces *places);
 /// The outline found anew round where the model is seen (`mine`, of the plate's size), for a photograph whose ground says little by itself: glass before a dark shelf, a thing in a room. What is near
 /// the model's outline goes to the side whose colours right there it has, and is parted where the picture has an edge; where it has none it is the model's, and nobody should go by it.
 void differ_grow(Mem *m, const PlateOf *p, const Flags *mine, CutOf *c, unsigned threads);

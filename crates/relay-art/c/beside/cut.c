@@ -296,6 +296,8 @@ Flags differ_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         }
         for (size_t i = 0; turn && i < thread.n; i++) c->mask.p[thread.p[i]] = 0;
     }
+    // A box that somebody drew holds all of it: the same bag beside it is another.
+    subject_boxed(c);
     SIZED(m, doubt, n);
     for (size_t i = 0; i < n; i++) doubt.p[i] = unsure.p[i] && !c->mask.p[i];
     mem_close(&own);
@@ -414,6 +416,8 @@ void differ_grow(Mem *m, const PlateOf *p, const Flags *mine, CutOf *c, unsigned
         o.mask.p[i] = (AT(is, y0 * w + x0) * (1.f - fx) + AT(is, y0 * w + x1) * fx) * (1.f - fy) + (AT(is, y1 * w + x0) * (1.f - fx) + AT(is, y1 * w + x1) * fx) * fy > 0.5f;
     }
     memcpy(o.runs, c->runs, sizeof o.runs);
+    memcpy(o.box, c->box, sizeof o.box);
+    subject_boxed(&o);
     *c = o;
     mem_close(&own);
 }

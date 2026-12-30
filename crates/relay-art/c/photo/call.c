@@ -38,6 +38,7 @@ typedef struct {
     CutOf all_cut;
     bool kept, held;
     size_t things;                               // of how many things that lie apart in the picture it is one; 0: of one
+    bool grown;                                  // the outline of `cut` was found round the model
     bool ready;                                  // `found` is known already
 } Photo;
 LIST(Photo, Photos);
@@ -168,7 +169,6 @@ static void one_of(Mem *m, const BodyOf *b, const Mesh *mesh, Photo *s, unsigned
         its.reach = f.cam.reach;
         const AimPlate plate = aim_plate(m, cut, &s->plate.px, threads);
         const float now = (whole ? 0.1f : 0.f) + f.alike + 0.5f * f.meets + aim_inner(b, mesh, &its, &f.cam.aim, &plate, threads);
-        TELL("ONE_OF %zu of %zu: alike %.2f meets %.2f now %.2f turn %.0f\n", i, all.n, (double)f.alike, (double)f.meets, (double)now, (double)f.cam.aim.turn);
         if (best == SIZE_MAX || now > worth) { best = whole ? all.n : i; found = f; worth = now; }
     }
     if (best == SIZE_MAX) return;
@@ -193,12 +193,13 @@ static void grown(Mem *m, const Mesh *mesh, Photo *s, const PhotoAsk *ask, unsig
         differ_grow(m, &s->plate, &rim.on, &cut, threads);
         mem_close(&own);
         const PhotoFound f = photo_near(mesh, &cut, ask, &now.cam, threads);
-        TELL("GROWN %d: sure %.2f meets %.2f to %.2f, off %.4f to %.4f, turn %.1f tilt %.1f alike %.2f\n", turn, (double)s->cut.sure, (double)now.meets, (double)f.meets, (double)now.off, (double)f.off, (double)f.cam.aim.turn, (double)f.cam.aim.tilt, (double)was.alike);
         now.cam = f.cam; now.meets = f.meets; now.off = f.off;
     }
-    if (now.meets < was.meets) return;
+    // A part that is too long is off the outline too: then the cut was right, and an outline taken from the model would only hide it.
+    if (now.meets < 0.8f || now.meets < leastf(was.meets + 0.08f, 0.86f) || now.off > 0.8f * was.off) return;
     cut.notes = (CutNotes){0};
     s->cut = cut;
+    s->grown = true;
     s->dim = (Flags){0};
     s->found = now;
     s->found.weak = now.meets < 0.8f;
@@ -628,18 +629,13 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     for (size_t i = 0; i < all.n; i++) {
         const char *said = text_at(m, all.p[i].says, "camera");
         if (!said && cam->kind == JSON_TEXT && (all.n == 1 || json_is(cam, "new"))) said = SAY("%.*s", (int)cam->n, cam->text);
-        TICK("cut");
         one_of(m, b, st.mesh, &all.p[i], threads);
-        TICK("one of");
         if (!aimed(m, root, b, st.mesh, &all, i, said, threads, &unsure, &why)) return folder_fail(m, why);
     }
-    TICK("aimed");
     went(m, st.mesh, &all, threads, &unsure);
     one_set(m, b, st.mesh, &all, threads, &unsure);
     for (size_t i = 0; i < all.n; i++) if (!staged(m, b, st.mesh, &all.p[i], threads, &why)) return folder_fail(m, why);
-    TICK("staged");
     const BesideForm form = parted(m, b, st.mesh, &all, threads);
-    TICK("parted");
     for (size_t i = 0; i < all.n; i++) {
         Photo *s = &all.p[i];
         if (!aim_done(m, root, &all, i, &unsure, &why)) return folder_fail(m, why);
@@ -674,7 +670,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
             SPOT(other, others++) = photo_rim_of(m, see_seen(m, st.mesh, &at, (size_t[2]){then.w, then.h}, NULL, threads), &at, threads).on;
         }
         for (int q = 0; q < 2 && all.n == 1; q++) if (form.tipped[q].at.n) SPOT(other, others++) = photo_rim_of(m, see_seen(m, &form.tipped[q], &s->stage.cam, (size_t[2]){then.w, then.h}, NULL, threads), &s->stage.cam, threads).on;
-        differ_sure(m, &s->stage.g, form.all.n ? &then.mine.on : &s->stage.g.mine.on, b, other, others, &s->offs.places);
+        differ_sure(m, &s->stage.g, form.all.n ? &then.mine.on : &s->stage.g.mine.on, b, other, others, s->grown, &s->offs.places);
         s->inner = photo_inner(m, &clay, st.mesh, &s->stage, threads);
         s->toned = photo_toned(m, &s->stage.g, &s->stage.rim.seen, &s->stage.cam, 3);
         Ids region = {0};
@@ -684,7 +680,6 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         s->inside.of[0] = 1.f - (1.f - sides_meets(&s->stage.g)) * 2.2f;
         for (size_t q = 0; q < s->offs.places.n; q++) PUSH(m, worst, ((Worst){i, &s->offs.places.p[q]}));
     }
-    TICK("places");
     // ---- the answer: the worst of all photographs first
     for (size_t i = 1; i < worst.n; i++) { const Worst x = worst.p[i]; size_t j = i; for (; j && x.is->far > worst.p[j - 1].is->far; j--) worst.p[j] = worst.p[j - 1]; worst.p[j] = x; }
     if (worst.n > 5) worst.n = 5;
