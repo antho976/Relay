@@ -27,6 +27,8 @@ static inline size_t faces_of(const Mesh *m) { return m->from.n ? m->from.n - 1 
 /// What is wrong with a mesh from outside, in words; NULL when nothing is.
 const char *mesh_wrong(const Mesh *m);
 Mesh mesh_copy(Mem *mem, const Mesh *m);
+/// The same mesh as it lies, with one of its layers or (NULL) none: what asks for its shape alone need not copy how it is painted.
+Mesh mesh_bare(Mem *mem, const Mesh *m, const char *but);
 Mesh mesh_of_tris(Mem *mem, V3s at, Tris tris);
 Mesh mesh_of_faces(Mem *mem, V3s at, Ids from, Ids corners);
 

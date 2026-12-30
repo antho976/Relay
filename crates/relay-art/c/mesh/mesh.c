@@ -102,6 +102,12 @@ const char *mesh_wrong(const Mesh *m) {
     return NULL;
 }
 
+Mesh mesh_bare(Mem *mem, const Mesh *m, const char *but) {
+    Mesh o = {.at = m->at, .from = m->from, .corners = m->corners};
+    const Layer *l = but ? mesh_layer(m, but) : NULL;
+    if (l) PUSH(mem, o.layers, *l);
+    return o;
+}
 Mesh mesh_copy(Mem *mem, const Mesh *m) {
     Mesh o = mesh_of_faces(mem, m->at, m->from, m->corners);
     for (size_t l = 0; l < m->layers.n; l++) {

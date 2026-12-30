@@ -94,7 +94,8 @@ void built_whole(Mem *m, Built *b, unsigned threads) {
     if (!b->told) {
         Mem own;
         mem_open(&own);
-        Mesh w = mesh_weld(&own, &b->mesh, 1e-6f, threads);
+        const Mesh bare = mesh_bare(&own, &b->mesh, NULL);
+        Mesh w = mesh_weld(&own, &bare, 1e-6f, threads);
         b->report = mesh_report(&w, threads);
         mem_close(&own);
         b->looks = built_looks(m, &b->mesh);

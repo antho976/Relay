@@ -94,6 +94,14 @@ static uint64_t whole_of(const Mesh *m, float dist, size_t asks, unsigned thread
     Sum o = {1469598103934665603u};
     Mesh w = mesh_weld(&mem, m, dist, threads), c = mesh_compact(&mem, &w), t = mesh_triangulate(&mem, m);
     take_mesh(&o, &w); take_mesh(&o, &c); take_mesh(&o, &t);
+    // Without what lies on it a mesh is sewn up the same: its points, its corners and the layer that was asked for.
+    const Mesh bare = mesh_bare(&mem, m, m->layers.n ? m->layers.p[0].name : NULL), sewn = mesh_weld(&mem, &bare, dist, threads);
+    Mesh one = w;
+    if (one.layers.n) one.layers.n = 1;
+    Sum its = {1}, all_ = {1};
+    take_mesh(&its, &sewn);
+    take_mesh(&all_, &one);
+    if (its.h != all_.h) give_up("a bare mesh is sewn up another way");
     // A mesh that goes while it is cut comes to the same one, and nothing of it is left.
     Mem gone;
     mem_open(&gone);
