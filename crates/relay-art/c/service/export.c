@@ -31,7 +31,7 @@ static bool stage(Staged *s, const char *name, const void *p, size_t n) {
         Mem own;
         Bytes b;
         mem_open(&own);
-        const bool same = !service_read(&own, to, false, &b) && b.n == n && !memcmp(b.p, p, n);
+        const bool same = !service_read(&own, to, false, &b) && b.n == n && (!n || !memcmp(b.p, p, n));
         mem_close(&own);
         if (same) return true;
     }
