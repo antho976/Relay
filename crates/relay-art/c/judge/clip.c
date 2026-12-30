@@ -195,6 +195,8 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             if (blow) continue;
             // One cut out of a loop may begin as a heel comes down: a calf at 13 degrees a frame stops in the next, and was at 10 before it.
             if (j < c->before.n && i < 2 && !c->looped) round = mostf(round, turn_between(c->before.p[j].r, AT(c->frames.p[0], j).r));
+            // A whole blow lies between two of them; a limb that turns right round does not.
+            if (loose > 1.f && steps.p[i] < 120.f) continue;
             if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f * loose + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
         }
         if (AT(swings, j) || AT(lames, j) || b->parent == NO_BONE || AT(f->joints, b->parent).parent == NO_BONE) continue;

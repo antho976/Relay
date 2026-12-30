@@ -314,12 +314,19 @@ static bool web(const char *name, bool stops) {
     Tris tris = {0};
     Figure f = {.name = "SK_Web"};
     for (uint32_t side = 0; side < 2; side++) for (uint32_t x = 0; x < 9; x++) for (uint32_t z = 0; z < 19; z++) {
-        PUSH(&m, at, v3(.1f * (float)x - .4f, side ? .002f : -.002f, .1f * (float)z));
+        PUSH(&m, at, v3(.1f * (float)x - .4f, side ? .0006f : -.0006f, .1f * (float)z));
         PUSH(&m, f.skin, rig_whole((uint16_t)(side + 1)));
         const uint32_t k = side * 171 + x * 19 + z;
         if (x == 8 || z == 18) continue;
         PUSH(&m, tris, (side ? (Tri){{k, k + 20, k + 19}} : (Tri){{k, k + 19, k + 20}}));
         PUSH(&m, tris, (side ? (Tri){{k, k + 1, k + 20}} : (Tri){{k, k + 20, k + 1}}));
+    }
+    // Its rim, that makes the two one.
+    for (uint32_t i = 0; i < 52; i++) {
+        uint32_t e[2];
+        for (uint32_t q = 0; q < 2; q++) { const uint32_t k = (i + q) % 52; e[q] = k < 18 ? k : k < 26 ? (k - 18) * 19 + 18 : k < 44 ? 8 * 19 + 44 - k : (52 - k) * 19; }
+        PUSH(&m, tris, ((Tri){{e[0], e[1], e[1] + 171}}));
+        PUSH(&m, tris, ((Tri){{e[0], e[1] + 171, e[0] + 171}}));
     }
     f.mesh = mesh_of_tris(&m, at, tris);
     PUSH(&m, f.parts, name);
@@ -329,12 +336,13 @@ static bool web(const char *name, bool stops) {
     static const char *const BONES[3] = {"root", "front", "back"};
     for (size_t j = 0; j < 3; j++) PUSH(&m, f.joints, ((Joint){.name = BONES[j], .parent = j ? 0 : NO_BONE, .rest = TRS_HERE}));
     Clip c = {.name = "Shut", .fps = 30.f};
-    for (int i = 0; i < 4; i++) { Pose p = rig_rest(&m, &f); p.p[1].t = v3(0.f, .01f * (float)(i > 0), 0.f); PUSH(&m, c.frames, p); }
+    for (int i = 0; i < 4; i++) { Pose p = rig_rest(&m, &f); p.p[1].t = v3(0.f, .004f * (float)(i > 0), 0.f); PUSH(&m, c.frames, p); }
     const BrokenWhole w = broken_whole(&m, &f, 1);
     const BrokenSpots l = broken_check(&m, &w, &c, 1);
     bool is = false;
-    for (size_t i = 0; i < l.n; i++) is |= broken_finding(&m, &w, &l.p[i], &c, c.frames.n).error;
-    printf("%s of two sides that changed places: %s%s\n", name, is ? "stops" : "is well", is == stops ? "" : "  WRONG");
+    const char *told = "";
+    for (size_t i = 0; i < l.n; i++) { const RigFinding x = broken_finding(&m, &w, &l.p[i], &c, c.frames.n); if (x.error) { is = true; told = x.message; } }
+    printf("%s of two sides that changed places: %s%s%s\n", name, is ? "stops, " : "is well", told, is == stops ? "" : "  WRONG");
     mem_close(&m);
     return is == stops;
 }
