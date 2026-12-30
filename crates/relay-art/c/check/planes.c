@@ -138,6 +138,11 @@ static void cracks(CheckSpoilt *w) {
         near_.p[i] = PROBE_NONE;
         // Across the gap goes on what this side leaves off, and the gap lies straight across.
         if (!(len(sub(b, a)) > 0.f) || !probe_near(&tree, p, upto, facing, &r, &h) || !(h.d > 1e-7f) || fabsf(dot(sub(h.at, p), dir)) > .3f * h.d) continue;
+        // A strip or a plank behind it or over it closes it: nothing is seen through.
+        const V3 between = lerp(p, h.at, .5f);
+        const float deep = 3.f * h.d + .002f * w->s->big;
+        Hit shut;
+        if (bvh_ray(&w->s->tree, between, way, deep, &shut) || bvh_ray(&w->s->tree, between, mul(way, -1.f), deep, &shut)) continue;
         gap.p[i] = h.d;
         near_.p[i] = h.tri;
         uint32_t x = rim.p[i].v[0], y = rim.p[i].v[1];
@@ -168,7 +173,8 @@ static void cracks(CheckSpoilt *w) {
         // One long run, as wide at one end as at the other: gaps that are drawn (letters, tiles, panels, the folds of cloth) are neither.
         const Run *r = &AT(runs, whose.p[i]);
         const double mean = r->wide_ / r->along, uneven = r->square / r->along - mean * mean;
-        if (r->along < .15 * (double)w->s->big || uneven > .06 * mean * mean) continue;
+        // A hair in a boat is none either.
+        if (r->along < .15 * (double)w->s->big || mean < 2e-4 * (double)w->s->big || uneven > .06 * mean * mean) continue;
         const V3 a = thin.p[i].p[0], b = thin.p[i].p[1];
         const double long_ = (double)len(sub(b, a));
         along += long_;
@@ -178,6 +184,12 @@ static void cracks(CheckSpoilt *w) {
     }
     if (along > 0.) {
         const ProbeSpots g = probe_grouped(m, &l, w->s->big * .15f);
+        // On the rim itself: the middle of a bent one lies in the air.
+        for (size_t i = 0; i < g.n; i++) {
+            size_t best = 0;
+            for (size_t k = 1; k < l.n; k++) if (len(sub(AT(l, k).at, AT(g, i).at)) < len(sub(AT(l, best).at, AT(g, i).at))) best = k;
+            AT(g, i).at = AT(l, best).at;
+        }
         check_told(w, "crack", F("a crack %s wide, %s long: two rims of one surface that do not meet: %s", probe_mm(m, wide_ / along), probe_mm(m, along / 2.), probe_where(m, w->f, &g, 3, NULL)), "bring the points of the two rims together", g, "m long")->marks = marks;
     }
     mem_close(&own);

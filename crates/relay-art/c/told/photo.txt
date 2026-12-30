@@ -1,7 +1,7 @@
 A first rough shape from pictures of a thing, in seconds, in the right proportion; sculpt and clay go on from it:
   s = solid.pictures({"front": "refs/front.png", "right": "refs/side.png"}, height=1.8)
   solid.pictures(of, height, width, length, round=, deep=, mirror=, fine=, at=, rot=): one size is enough, in metres; the others are measured.
-  of: front (it looks at you), right (ITS right: it looks to your right), back, left, top, below; any other in a list:
+  of: front, right (ITS right: it looks to your right), back, left, top, below; any other in a list:
   [{"path": "refs/1.jpg", "turn": 40, "tilt": 15, "lens": 50, "box": [x, y, x, y]}, ..], turn and tilt as below; polygon= instead of box where it is hardly told
   from what is behind it; or ["photo:1", "photo:2"], whose cameras art_match found.
   Front and right say most, then top; one alone is puffed up: deep= is its depth. round=0 cut square (furniture, houses) to 1 oval; mirror=True: its left is as its right,

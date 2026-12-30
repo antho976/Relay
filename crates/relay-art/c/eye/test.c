@@ -151,6 +151,7 @@ static const Put PUT[] = {
     {"a pin through a plate", NULL},
     {"an axle through a wheel", NULL},
     {"a strap that lies on a pouch", NULL},
+    {"a beam through a wall of a house", NULL},
 };
 enum { PUTS = sizeof PUT / sizeof *PUT, PUT_AT = 20 };       // PUT_AT: its shapes in `thing`
 static void leaned(Heap *h, size_t from, V3 about, float by) {
@@ -174,6 +175,12 @@ static void put(Heap *h, int which) {
         return;
     }
     if (which == 3) board(h, v3(.03f, .05f, .09f), mid, .003f, 1, 0.f, 1); else board(h, v3(.12f, .08f, .3f), mid, .003f, 1, 0.f, 1);
+    if (which == 8) {
+        // As the strap through a magazine, eight times as large.
+        board(h, v3(.6f, .01f, .05f), mid, .001f, 0, 0.f, 1);
+        for (size_t i = 0; i < h->at.n; i++) h->at.p[i] = mul(h->at.p[i], 8.f);
+        return;
+    }
     board(h, v3(.6f, .01f, .05f), which == 4 ? v3(.3f, 0.f, .4f) : which == 7 ? v3(0.f, -.046f, .4f) : mid, .001f, 0, 0.f, 1);
 }
 

@@ -93,6 +93,13 @@ static void filled(Shelf1 *s) {
     Rag hung = sheet(m, 21, 0.6f, 0.f);
     for (uint32_t i = 0; i < 21; i++) { PUSH(m, hung.pin, i * 21); PUSH(m, hung.cords, i * 21 + 10); }
     keep(s, "hung.npz", &hung);
+    // To one side of the ball, and beside it.
+    for (int k = 0; k < 2; k++) {
+        Rag off = rag;
+        off.at = COPY_OF(m, rag.at);
+        for (size_t i = 0; i < off.at.n; i++) AT(off.at, i).c[0] += k ? 0.65f : 0.5f;
+        keep(s, k ? "past.npz" : "off.npz", &off);
+    }
     Rag big = b;
     big.at = COPY_OF(m, b.at);
     for (size_t i = 0; i < big.at.n; i++) AT(big.at, i) = mul(AT(big.at, i), 100.f);
@@ -103,7 +110,7 @@ static void filled(Shelf1 *s) {
     PUSH(m, three.uvs, ((V2){{0.f, 0.f}}));
     PUSH(m, three.tris, (Tri){{312, 313, (uint32_t)three.at.n - 1}});
     keep(s, "three.npz", &three);
-    const Kept *of = &AT(s->files, 2);
+    const Kept *of = &AT(s->files, 2);                      // rag.npz
     Bytes glb = {0};
     if (import_npz(m, of->b.p, of->b.n, NULL, &glb)) give_up("a rag that is no .glb");
     PUSH(m, s->files, ((Kept){"rag.glb", glb}));
@@ -122,6 +129,8 @@ static int falls(Shelf1 *s) {
         {"{\"path\": \"hung.npz\", \"data\": \"hung.npz\"}", 441, NULL, -0.7, 0.05},
         {"{\"path\": \"cm.npz\", \"scale\": 0.01, \"floor\": -0.3}", 325, NULL, -30.1, 20.},
         {"{\"path\": \"rag.glb\", \"on\": [\"ball.npz\"], \"floor\": -0.2}", 625, NULL, -0.2, 0.21},
+        {"{\"path\": \"off.npz\", \"on\": [\"ball.npz\"], \"floor\": -0.2, \"rough\": true}", 625, "slid off ball.npz", -0.21, 0.1},
+        {"{\"path\": \"past.npz\", \"on\": [\"ball.npz\"], \"rough\": true}", 625, "fell past all", -100., 0.1},
     };
     int bad = 0;
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {

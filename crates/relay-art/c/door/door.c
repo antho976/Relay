@@ -80,7 +80,8 @@ static const char *mesh_in(Door *d, DoorIn *o) {
     } else if (why) return why;
     if ((a = door_array(m, o, "mat", f->rows, 1, 1, &why))) {
         Ids l = {0};
-        const size_t many = jot_get(d->req, "mats")->kind == JSON_LIST ? jot_get(d->req, "mats")->n : 1;
+        const Tree *lows = jot_get(d->req, "lows"), *names = !d->in.n && lows->kind == JSON_LIST ? lows : jot_get(d->req, "mats");        // the first of a bake has its own
+        const size_t many = names->kind == JSON_LIST ? names->n : 1;
         SIZED(m, l, f->rows);
         for (size_t i = 0; i < f->rows; i++) {
             const double x = import_at(a, i, 0, 0);

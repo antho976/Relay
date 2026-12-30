@@ -1,5 +1,6 @@
 // Lets a maker's mesh fall: joined where its picture's seams part it, thinned to an even sheet, let fall, and that taken back to every point it had.
 #include "drape/in.h"
+#include "drape/taut.h"
 #include <stdlib.h>
 DrapeSet drape_usual(void) {
     return (DrapeSet){.fabric = {.weight = 0.18, .stretch = 3000., .shear = 60., .bend = 1.5e-5, .air = 1.2}, .gap = 0.0025, .friction = 0.4, .gravity = 1., .points = 24000, .time = 3.};
@@ -440,6 +441,56 @@ static DrapeFew all_of(Mem *m, const DrapeCloth *c, double apart) {
     for (size_t i = 0; i < c->at.n; i++) { PUSH(m, f.from, (uint32_t)i); PUSH(m, f.label, (uint32_t)i); }
     return f;
 }
+/// What it would have come down on first, and lies on no longer: it slid off, or fell past all there is.
+static void slid(Mem *m, const DrapeCloth *c, D3s now, Ids own, const DrapeSet *set, const Mesh *on, const char *const *names, size_t many, double wide_, double side, unsigned threads, DrapeFaults *to) {
+    enum { LOOKS = 4000 };
+    if (!many || !(set->gravity > 0.)) return;
+    V3s from = {0}, down = {0}, end = {0}, places = {0};
+    Ids who = {0};
+    size_t pins = 0;
+    double low = MOST;
+    const size_t each = now.n / LOOKS + 1;
+    for (size_t i = 0; i < now.n; i++) { pins += AT(c->pin, i) != 0; low = least(low, AT(now, i).c[2]); }
+    for (size_t i = 0; i < now.n; i += each) if (!AT(c->pin, i)) { PUSH(m, from, narrow(AT(c->at, i))); PUSH(m, down, v3(0.f, 0.f, -1.f)); PUSH(m, end, narrow(AT(now, i))); PUSH(m, who, (uint32_t)i); }
+    if (!from.n) return;
+    const DrapeHit *h = drape_rays(m, on, many, from, down, (float)(wide_ * 4.), threads);
+    typedef struct { V3 at; float far; uint32_t body, point; } Under;
+    LIST(Under, Unders);
+    Unders under = {0};
+    for (size_t i = 0; i < from.n; i++) if (h[i].body != UINT32_MAX) PUSH(m, under, ((Under){h[i].at, h[i].far, h[i].body, AT(who, i)}));
+    // A thin rail goes between its points: up from the rail as well.
+    V3s begins = {0}, up = {0}, tops = {0};
+    Ids of = {0};
+    for (size_t i = 0; i < c->at.n; i++) PUSH(m, begins, narrow(AT(c->at, i)));
+    const Mesh as = mesh_of_tris(m, begins, c->tris);
+    for (size_t b = 0; b < many; b++) for (size_t i = 0; i < on[b].at.n; i += on[b].at.n / LOOKS + 1) { PUSH(m, tops, AT(on[b].at, i)); PUSH(m, up, v3(0.f, 0.f, 1.f)); PUSH(m, of, (uint32_t)b); }
+    const DrapeHit *over = drape_rays(m, &as, 1, tops, up, (float)(wide_ * 4.), threads);
+    size_t rail = 0;
+    for (size_t i = 0; i < tops.n; i++) if (over[i].body != UINT32_MAX) { rail++; PUSH(m, under, ((Under){AT(tops, i), over[i].far, AT(of, i), AT(c->tris, over[i].face).v[0]})); }
+    double first = MOST;
+    for (size_t i = 0; i < under.n; i++) if (!set->floored || (double)AT(under, i).at.c[2] > set->floor + set->gap) first = least(first, (double)AT(under, i).far);
+    size_t at = SIZE_MAX, met = 0;
+    for (size_t i = 0; i < under.n; i++) if ((double)AT(under, i).far <= first + wide_ * 0.02) { met += i < under.n - rail; PUSH(m, places, AT(under, i).at); if (at == SIZE_MAX || AT(under, i).far < AT(under, at).far) at = i; }
+    // What hangs by its pins beside a sill was never laid on it.
+    const bool laid = places.n >= 3 && (!pins || (met * 33 > from.n && first < wide_ * 0.05));
+    if (places.n && !laid) return;
+    const float touch = (float)(set->gap * 4.);
+    const DrapeHit *lies = drape_rays(m, on, many, end, (V3s){0}, touch, threads);
+    size_t held = SIZE_MAX;
+    for (size_t i = 0; i < end.n && held == SIZE_MAX; i++) if (lies[i].body != UINT32_MAX) held = i;
+    const bool floored = set->floored && low < set->floor + set->gap * 4.;
+    const char *now_ = held != SIZE_MAX ? drape_why(m, "lies against %s", names[lies[held].body]) : floored ? "fell to the floor" : pins ? "hangs free from its pins" : "falls on, with nothing under it";
+    if (!laid) {
+        if (held == SIZE_MAX && !floored && !pins) FAULT(m, *to, AT(own, AT(who, 0)), AT(now, AT(who, 0)), 2., "it fell past all it was to lie on, and falls on: begin it over that, or give floor=");
+        return;
+    }
+    V3s sheet = {0};
+    for (size_t i = 0; i < now.n; i++) PUSH(m, sheet, narrow(AT(now, i)));
+    const Mesh cloth = mesh_of_tris(m, sheet, c->tris);
+    const DrapeHit *still = drape_rays(m, &cloth, 1, places, (V3s){0}, (float)(set->gap * 4. + side), threads);
+    for (size_t i = 0; i < places.n; i++) if (still[i].body != UINT32_MAX) return;
+    FAULT(m, *to, AT(own, AT(under, at).point), wide(AT(under, at).at), 2., "it slid off %s, where it lay at %s, and %s: pin two points of it there, or lay as much of it to each side", names[AT(under, at).body], spot3(m, wide(AT(under, at).at)), now_);
+}
 static int by_fault(const void *a, const void *b) {
     const DrapeFault *x = a, *y = b;
     if (x->size != y->size) return x->size > y->size ? -1 : 1;
@@ -479,7 +530,9 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
     // ---- what it lies on
     Ground g = {.set = set, .on = {.floored = set->floored, .floor = set->floor, .gap = set->gap, .least = set->gap * 0.4, .threads = threads}};
     LIST(const char *, Names);
-    Names names = {0};
+    Names names = {0}, near_of = {0};
+    LIST(Mesh, Nears);
+    Nears nears = {0};
     Holes holes = {0};
     for (size_t i = 0; i < many; i++) {
         Mesh body = mesh_triangulate(m, &bodies[i].mesh);
@@ -508,6 +561,8 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
                 FAULT(m, faults, 0, AT(at, 0), 0.3, "%s was inside out, its faces looking inward: it was turned", bodies[i].name);
             }
         }
+        PUSH(m, nears, near);
+        PUSH(m, near_of, bodies[i].name);
         PUSH(m, g.list, near.corners.n < body.corners.n ? cloth_wall_part(m, &near, &body, threads) : cloth_wall(m, &body, threads));
         PUSH(m, names, bodies[i].name);
     }
@@ -607,6 +662,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
         const uint32_t p = AT(last.few.from, tight);
         FAULT(m, faults, AT(j.own, p), AT(now, p), 0.2 + AT(last.tight, tight), "stretched over %.0f%% at %.0f%% of it, the most %.0f%% at point %u %s: more slack there, or less that holds it", much * 100., 100. * (double)far / (double)last.tight.n, AT(last.tight, tight) * 100., AT(j.own, p), spot3(m, AT(now, p)));
     }
+    slid(m, c, now, j.own, set, nears.p, near_of.p, nears.n, wide_, side, threads, &faults);
     out->moving = last.fell.speed[1];
     if (!set->rough && out->moving > 0.05) FAULT(m, faults, 0, AT(now, 0), 0.2 + out->moving, "still moving, %.0f mm a second, after %.1f s: time=%g", out->moving * 1e3, last.fell.seconds, set->time * 2.);
     Apart *self = apart_new(m, now.n, c->tris, c->seams, 1e-4, side, threads);

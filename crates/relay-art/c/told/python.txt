@@ -1,4 +1,4 @@
-Your own Python goes straight in: arrays over, one job a line, arrays back; no recipe. relay-art door relay_art.py writes the module (numpy is all it needs).
+Your own Python: arrays over, one job a line, arrays back; no recipe. relay-art door relay_art.py writes the module (needs numpy).
 ```
 import relay_art as ra
 high = ra.Mesh(v, f, c=colours, mat="Bronze")      # v (n, 3) metres, Z up, front to -Y; f (m, 3), anticlockwise from outside; uv, n by corner or point
@@ -7,14 +7,17 @@ maps = low.bake(high, 2048, want="normal ao edge=.006 cavity p n")      # p, n: 
 low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["normal"], "ao": maps["ao"]}}
 low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look("3/4", near=[0, 0, 1])
 ```
-A mesh is its arrays: v f uv n c mat (a number of mats for each triangle). Change them as you like. What is wrong with one: ra.Wrong, with row and number
-Any call of a solid is one of a mesh, meshes of yours among what it takes: m.cut(b) .bevel(.004) .retopo(6000) .weather("stone") ..; colours, mats and bones stay with
+Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open
+What is wrong with a bake or an unwrap is printed, and in low.told["wrong"]
+A mesh is its arrays: v f uv n c mat (a number of mats for each triangle). A wrong one: ra.Wrong, with row and number
+Any call of a solid is one of a mesh: m.cut(b) .bevel(.004) .retopo(6000) .weather("stone") ..; colours, mats and bones stay with
   their places. ra.solid.blend([a, b, ..], r=.02) one smooth skin over parts; ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
   mat= names what comes of it. A function of a share of the way (how thick a tube is) goes over, others as words: ra.said("lambda u, v: (u, v, 0)")
   Arrays for a call that reads a .npz: skin=ra.npz(v=m.v, f=m.f, length=numbers_by_point)
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint   m.point_ways() to push points along   ra.read("x.glb") with its looks
-m.unwrap(size, dense=finer_by_triangle)  m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
+m + card: laid together as they are, open sheets too, where join wants closed ones
+m.fewer(tris=) keeps uv, tiled too  m.unwrap(size, dense=finer_by_triangle)  m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; b.posed({"arm_l_01": (0, 0, 40)})
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})
-Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; as large as you like) or numbers, and all of material(): glass=1, cut=.4 ..
-ra.ask("render", path="SM_Bell.glb", light="product")  any other call of the program; ra.picture(path) its picture as an array
+Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1) or numbers, and all of material(): glass=1, cut=.4 ..
+ra.ask("render", path="SM_Bell.glb", light="product")  any other call, "match" for the camera of a photo; ra.picture(path) a picture as an array

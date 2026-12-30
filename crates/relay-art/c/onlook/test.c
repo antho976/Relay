@@ -18,6 +18,7 @@
 
 #define FAIL(...) do { printf(__VA_ARGS__); printf("\n"); fflush(stdout); exit(1); } while (0)
 static char top[40];
+static const char *aglow = "";               // what the first ball's material has besides
 static void words(Mem *m, Bytes *b, const char *t) { bytes_put(m, b, (const uint8_t *)t, strlen(t)); }
 /// Balls of a base colour each, .2 m wide and .25 m apart along x, one node each: "b0", "b1", ..
 static void balls(Mem *m, const char *rel, const float (*color)[3], size_t n, float wide_) {
@@ -45,7 +46,7 @@ static void balls(Mem *m, const char *rel, const float (*color)[3], size_t n, fl
     words(m, &js, "],\"meshes\":[");
     for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"indices\":2,\"material\":%zu}]}", i ? "," : "", i));
     words(m, &js, "],\"materials\":[");
-    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"M%zu\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%g,%g,%g,1],\"metallicFactor\":0,\"roughnessFactor\":1}}", i ? "," : "", i, (double)color[i][0], (double)color[i][1], (double)color[i][2]));
+    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"M%zu\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%g,%g,%g,1],\"metallicFactor\":0,\"roughnessFactor\":1}%s}", i ? "," : "", i, (double)color[i][0], (double)color[i][1], (double)color[i][2], i ? "" : aglow));
     words(m, &js, ask_say(m, "],\"buffers\":[{\"byteLength\":%zu}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu},{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}],", bin.n, each, each, each, each * 2, is.n * 4));
     words(m, &js, ask_say(m, "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\",\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]},{\"bufferView\":1,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\"},{\"bufferView\":2,\"componentType\":5125,\"count\":%zu,\"type\":\"SCALAR\"}]}",
         points, (double)-wide_ / 2., (double)-wide_ / 2., (double)-wide_ / 2., (double)wide_ / 2., (double)wide_ / 2., (double)wide_ / 2., points, is.n));
@@ -102,6 +103,17 @@ static int asks(void) {
     balls(&m, "a.glb", THREE, 1, .2f);
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "fitted anew", "it is a third as wide");
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"inline\":true}"), "png_base64", "the picture itself");
+    // An orange glow is salmon at 4: said once, in a lit look; at 1.5 it is orange, and a white one is white at any.
+    #define GLOW(c, power) ",\"emissiveFactor\":" c ",\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":" power "}}"
+    static const struct { const char *is; bool tells; } LIT[] = {{GLOW("[1,0.1946,0.0103]", "4"), true}, {GLOW("[1,0.1946,0.0103]", "1.5"), false}, {GLOW("[1,0.8,0.6]", "12"), false}, {GLOW("[0.03,0.35,1]", "6"), true}};
+    for (size_t i = 0; i < sizeof LIT / sizeof *LIT; i++) {
+        aglow = LIT[i].is;
+        balls(&m, "a.glb", THREE, 1, .2f);
+        q = ASK("{\"path\":\"a.glb\",\"show\":\"lit\"}");
+        if (LIT[i].tells) { has(q, "M0 at power", "a glow of another colour"); hasnt(ASK("{\"path\":\"a.glb\",\"show\":\"lit\"}"), "\"glow\"", "said once"); } else hasnt(q, "\"glow\"", "a glow of its own colour");
+        if (!i) has(q, "shows as #fdb097, not #ff7a1a: power=1.5 keeps it", "with its numbers");
+    }
+    aglow = "";
     onlook_let(k);
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "\"path\":", "what was let go is read again");
     onlook_let(k);

@@ -350,12 +350,14 @@ static Ids layer_or(Mem *m, const Mesh *mesh, const char *name, size_t n) {
     return o;
 }
 bool broken_thin(const Json *material) { return json_get(json_get(json_get(material, "extras"), "relay"), "tint")->kind == JSON_TRUE; }
+/// Drawn on both its sides. Of a thing without bones that is its maker's word that one may see into it: an engine shows a wall there and no hole.
+static bool two_sided(const Json *material) { return json_get(material, "doubleSided")->kind == JSON_TRUE; }
 FileLook broken_look(Mem *m, const FileLook *of) {
-    static const char THIN[] = "{\"extras\":{\"relay\":{\"tint\":true}}}"; FileLook o = {0}; bool any = false; Json thin; JsonWrong w;
-    for (size_t i = 0; i < of->materials.n; i++) any |= broken_thin(&of->materials.p[i]);
+    static const char THIN[] = "{\"extras\":{\"relay\":{\"tint\":true}}}", TWO[] = "{\"doubleSided\":true}"; FileLook o = {0}; bool any = false; Json thin, two; JsonWrong w;
+    for (size_t i = 0; i < of->materials.n; i++) any |= broken_thin(&of->materials.p[i]) || two_sided(&of->materials.p[i]);
     if (!any) return o;
-    if (!json_read(m, THIN, sizeof THIN - 1, &thin, &w)) give_up("a material that was written cannot be read");
-    for (size_t i = 0; i < of->materials.n; i++) PUSH(m, o.materials, broken_thin(&of->materials.p[i]) ? thin : (Json){0});
+    if (!json_read(m, THIN, sizeof THIN - 1, &thin, &w) || !json_read(m, TWO, sizeof TWO - 1, &two, &w)) give_up("a material that was written cannot be read");
+    for (size_t i = 0; i < of->materials.n; i++) PUSH(m, o.materials, broken_thin(&of->materials.p[i]) ? thin : two_sided(&of->materials.p[i]) ? two : (Json){0});
     return o;
 }
 BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
@@ -432,6 +434,7 @@ BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
     // A crowd's cloth is of one thickness, in a material that is drawn on both its sides: its back is meant to be seen. A file does not say what is cloth.
     const Ids slots = layer_or(m, &f->mesh, "mat", n);
     for (size_t s = 0; s < f->look.materials.n; s++) if (broken_thin(&f->look.materials.p[s])) for (size_t t = 0; t < n; t++) if (slots.p[t] == s && (worn.p[t] > 0 || !mesh_layer(&f->mesh, "worn"))) w.thin.p[w.piece.p[t]] = 1;
+    for (size_t s = 0; f->joints.n < 2 && s < f->look.materials.n; s++) if (two_sided(&f->look.materials.p[s])) for (size_t t = 0; t < n; t++) if (slots.p[t] == s) w.thin.p[w.piece.p[t]] = 1;
     // Within a lock of hair is hair.
     Ids of = {0};
     ZEROES(m, of, n);

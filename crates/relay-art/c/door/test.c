@@ -2,11 +2,13 @@
 //   test jobs            every job on two balls: what comes back is what was asked, the same on one thread and on four
 //   test wrong           arrays that cannot be: refused with the row and the number
 //   test boned           bones, a clip and a shape into a file, and colours by place through a cut
+//   test told            what a bake and an unwrap say is wrong: of each fault its line, of a sound one nothing
 //   test spoilt <n>      n asks with bytes and numbers of their arrays spoilt: refused with a reason or done, and no memory touched but their own
 //   test race <n>        n threads, each with all of it
 // run: jobs
 // run: wrong
 // run: boned
+// run: told
 // run: spoilt 120
 // threads: race 3
 #define _GNU_SOURCE
@@ -187,6 +189,14 @@ static void boned(unsigned threads) {
     const Bytes still[] = {on, import_npz_of(&m, pics.p, 1)};
     o = asked(&m, t, threads, STILL_, still, 2);
     if (o.why || !memmem(o.glb.p, o.glb.n, "SOCKET_grip", 11) || !memmem(o.glb.p, o.glb.n, "clearcoat", 9) || !memmem(o.glb.p, o.glb.n, "IHDR", 4)) SAY("a still one: %s", o.why ? o.why : "another file");
+    // Two materials that share a picture have it once.
+    Ball both = {.m = &m};
+    lay(&both, "color0", color, 2, 2, 3, 'u', 1); lay(&both, "color1", color, 2, 2, 3, 'u', 1);
+    const Bytes twice[] = {on, import_npz_of(&m, both.all.p, both.all.n)};
+    o = asked(&m, t, threads, "{\"do\": \"write\", \"name\": \"SM_It\", \"mats\": [\"Oak\", \"Elm\"]}", twice, 2);
+    size_t held = 0;
+    for (const uint8_t *p = o.glb.p; !o.why && (p = memmem(p, o.glb.n - (size_t)(p - o.glb.p), "IHDR", 4)); p++) held++;
+    if (o.why || held != 1) SAY("one picture for two materials: %s, %zu in the file", o.why ? o.why : "written", held);
     mem_close(&m);
     make_close(t);
 }
@@ -217,6 +227,36 @@ static void spoilt(uint32_t many) {
     if (many > 50 && (done < many / 5 || done == many)) SAY("%zu of %u were done", done, many);
 }
 
+/// Every fault a bake can have has its line in `wrong`, and a sound one has none.
+static void told(void) {
+    enum { SOUND, AWAY, GIANT, TWICE, LONE };
+    static const struct { int how; const char *req, *tells, *also; } TRY[] = {
+        {SOUND, "{\"do\": \"bake\", \"size\": 256, \"want\": [\"normal\", \"ao\"]}", NULL, NULL},
+        {SOUND, "{\"do\": \"unwrap\", \"size\": 256}", NULL, NULL},
+        {AWAY, "{\"do\": \"bake\", \"size\": 128, \"want\": [\"normal\"]}", "bake_apart", "both in one place"},
+        {GIANT, "{\"do\": \"bake\", \"size\": 128, \"want\": [\"normal\"]}", "bake_apart", "100 times as large"},
+        {TWICE, "{\"do\": \"bake\", \"size\": 128, \"want\": [\"normal\"]}", "bake_twice", ""},
+        {LONE, "{\"do\": \"bake\", \"size\": 256, \"want\": [\"edge=.0001\"]}", "bake_thin", "or a larger size"},
+        {LONE, "{\"do\": \"bake\", \"size\": 256, \"want\": [\"cavity\", \"ao\"]}", NULL, NULL},
+    };
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
+        Mem m;
+        mem_open(&m);
+        const float by = TRY[i].how == GIANT ? 100.f : 1.f;
+        Ball a = ball(&m, .3f, v3(0.f, 0.f, 0.f)), b = ball(&m, .3f * by, v3(TRY[i].how == AWAY ? 3.f : 0.f, 0.f, 0.f));
+        if (TRY[i].how == TWICE) for (size_t k = 0; k < a.uv.n; k++) a.uv.p[k].c[1] = a.uv.p[k].c[1] < .5f ? a.uv.p[k].c[1] : a.uv.p[k].c[1] * .73f - .2f;
+        const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};
+        const Done o = asked(&m, t, 2, TRY[i].req, files, strstr(TRY[i].req, "bake") && TRY[i].how != LONE ? 2 : 1);
+        if (o.why) SAY("%s: %s", TRY[i].req, o.why);
+        const Tree *l = jot_get(o.d.say, "wrong");
+        const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
+        if (!TRY[i].tells ? *said != 0 : !strstr(said, TRY[i].tells) || !strstr(said, TRY[i].also) || !strstr(said, ". Fix: ")) SAY("%s, %d: said \"%s\"", TRY[i].req, TRY[i].how, said);
+        mem_close(&m);
+    }
+    make_close(t);
+}
+
 static void *one(void *_) { (void)_; jobs(1); boned(1); return NULL; }
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
@@ -224,6 +264,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "jobs")) jobs(4);
     else if (!strcmp(argv[1], "wrong")) refused();
     else if (!strcmp(argv[1], "boned")) boned(2);
+    else if (!strcmp(argv[1], "told")) told();
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {
         pthread_t t[8];

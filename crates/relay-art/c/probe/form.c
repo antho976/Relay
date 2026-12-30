@@ -730,7 +730,9 @@ static void loose(Work *w) {
         const char *names = small != large ? F("%s into %s", AT(w->f->parts, small).name, AT(w->f->parts, large).name) : NULL;
         const uint32_t less = a->area < b->area ? x.a : x.b;
         if (most_ > 0.0003f) { PUSH(m, deep, ((ProbeSpot){at, most_, 1, small, names})); PUSH(m, pushed, less); }
-        if ((ma && ma->clear) == (mb && mb->clear)) continue;
+        // A flame is seen through too, and no pane: what it burns on stands in it.
+        const bool pane_a = ma && ma->clear && !(ma->blend && ma->glows), pane_b = mb && mb->clear && !(mb->blend && mb->glows);
+        if (pane_a == pane_b) continue;
         // Glass: does an edge of the one go through a face of the other?
         float cut = 0.f;
         V3 where = {{0.f, 0.f, 0.f}};
@@ -756,13 +758,13 @@ static void loose(Work *w) {
         }
         if (!cuts) continue;
         // Where a pane ends it is held: only what goes through the middle of it is seen.
-        const ProbePiece *pane = ma && ma->clear ? a : b;
+        const ProbePiece *pane = pane_a ? a : b;
         where = mul(where, 1.f / (float)cuts);
         const V3 size = sub(pane->hi, pane->lo);
         const float widest = mostf(size.c[0], mostf(size.c[1], size.c[2]));
         bool held = false;
         for (int j = 0; j < 3; j++) held |= size.c[j] > 0.25f * widest && (where.c[j] < pane->lo.c[j] + 0.12f * size.c[j] || where.c[j] > pane->hi.c[j] - 0.12f * size.c[j]);
-        const uint32_t through = ma && ma->clear ? x.b : x.a;
+        const uint32_t through = pane_a ? x.b : x.a;
         if (held) { PUSH(m, rims, ((ProbeSpot){where, cut, 1, small, names})); PUSH(m, held_, through); } else { PUSH(m, glass, ((ProbeSpot){where, cut, 1, small, names})); PUSH(m, cutting, through); }
     }
     if (glass.n) {

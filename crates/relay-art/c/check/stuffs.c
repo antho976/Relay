@@ -51,7 +51,9 @@ static void one(CheckSpoilt *w, const ProbeMat *x, const Ids *tris, double area,
     const char *of = lone ? "" : F("%s: ", x->name);
     const double share_ = area / w->s->area;
     const bool drawn = x->tex[PROBE_COLOR].image != PROBE_NONE;
-    if (!x->metal_said && !x->bare_light && share_ > .02) check_told(w, "metal_unsaid", F("%sit says neither how metal nor how rough it is, and glTF takes 1 for both: a rough metal, dark but where it mirrors something", of), "metallicFactor 0 for all that is no metal, and a roughnessFactor", none(), NULL);
+    bool twice = false;                                        // skin_of/colour.c may have said it of the same stuff
+    for (size_t i = 0; i < w->out->n; i++) twice |= !strcmp(w->out->p[i].check, "metal_unsaid") && !strncmp(w->out->p[i].message, of, strlen(of));
+    if (!x->metal_said && !x->bare_light && share_ > .02 && !twice) check_told(w, "metal_unsaid", F("%sit says neither how metal nor how rough it is, and glTF takes 1 for both: a rough metal, dark but where it mirrors something", of), "metallicFactor 0 for all that is no metal, and a roughnessFactor", none(), NULL);
     const float glow = mostf(x->glow[0], mostf(x->glow[1], x->glow[2]));
     if (glow > .45f && x->tex[PROBE_GLOW].image == PROBE_NONE && drawn && share_ > .2 && !x->bare_light) check_told(w, "glow_all", F("%sall of it glows (emissiveFactor %.2g, no picture of what does), over its colour picture, on %s of the surface: it is flat and bright in the dark", of, (double)glow, share_of(m, share_)), "emissiveFactor 0, or an emissiveTexture that is black where nothing glows", none(), NULL);
     if (!uv) { if (x->blend && !drawn && x->color[3] > .985f && share_ > .02) check_told(w, "blend", F("%salphaMode is BLEND and nothing of it can be seen through (alpha %.2g)", of, (double)x->color[3]), "alphaMode OPAQUE: what is blended is drawn in no sure order, so its far side shows through its near one, and it casts no shadow", none(), NULL); return; }

@@ -76,8 +76,10 @@ static bool ruled(Duty *a, Probed *g) {
     // What no class of the project's is for may be a hero's car or a whole chess set: it is told of only where it is plainly too much for one thing in a game
     // (of 150 good models four are over 120,000 triangles and one over four times that, two have more than 12 stuffs and none more than 23), and it is no fault.
     CheckRules wide_ = *rules;
-    const bool any = rules == &cfg.defaults && !g->file.ours;
-    if (any) { wide_.budget *= 4; if (wide_.max_materials < 32) wide_.max_materials = 32; rules = &wide_; }
+    // A building, a ship is many things in one: it has as much as four of them.
+    const V3 lies = sub(g->form.hi, g->form.lo);
+    const bool any = rules == &cfg.defaults && !g->file.ours, large = rules == &cfg.defaults && mostf(lies.c[0], mostf(lies.c[1], lies.c[2])) > 4.f;
+    if (any || large) { wide_.budget *= 4; wide_.texture_mb *= 4.f; if (wide_.max_materials < 32) wide_.max_materials = 32; rules = &wide_; }
     Built *b = built(a, g, name, NULL, &(Once){0});
     Mesh welded = mesh_weld(m, &b->mesh, 1e-6f, a->tool->threads);
     b->report = mesh_report(&welded, a->tool->threads);
@@ -89,6 +91,10 @@ static bool ruled(Duty *a, Probed *g) {
         for (size_t k = 0; OTHERS[k]; k++) told |= !strcmp(f->check, OTHERS[k]);
         const bool much = !strcmp(f->check, "budget");
         const char *t = any && much ? jot_fmt(m, "%zu triangles, more than four times what a thing of no class of its own may have here (%llu)", b->report.tris, (unsigned long long)cfg.defaults.budget) : f->message;
+        // Which stuffs have the most of them, where there is more than one.
+        size_t most_[3] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
+        for (size_t k = 0; much && g->skins.n > 1 && k < g->skins.n; k++) for (size_t q = 0, x = k; q < 3; q++) if (x != SIZE_MAX && (SPOT(most_, q) == SIZE_MAX || g->skins.p[SPOT(most_, q)].tris < g->skins.p[x].tris)) { const size_t was = SPOT(most_, q); SPOT(most_, q) = x; x = was; }
+        for (size_t q = 0; q < 3; q++) if (SPOT(most_, q) != SIZE_MAX) t = jot_fmt(m, "%s%s%s %zu", t, q ? ", " : "; the most are of ", g->skins.p[SPOT(most_, q)].name, g->skins.p[SPOT(most_, q)].tris);
         if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error && !(any && (much || !strcmp(f->check, "materials"))), t, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false, {{0}, {0}, 0.f}}));
     }
     return true;
@@ -209,6 +215,8 @@ Tree *duty_probed(Duty *a, const char *rel) {
         const ProbeFind *x = &g.finds.p[i];
         failed += x->error;
         if (x->quiet && !asks(&more, x->check)) {
+            // One that there is nothing to do about is told to who asks, and not hinted at.
+            if (!strncmp(x->fix, "nothing", 7)) continue;
             // Each kind once, where it is first met.
             size_t many = 0;
             bool first = true;

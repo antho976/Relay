@@ -580,6 +580,25 @@ bool bake_reached(const High *h, const Spot *s, V3 out, Spot *there, float *up, 
 void bake_high_grown(High *h, unsigned threads) { grow(h, threads); }
 bool bake_buried(const High *h, V3 p, V3 n) { return buried(h, p, n); }
 bool bake_slit(const High *h, V3 p, V3 n, float gap) { return in_slit(h, p, n, gap); }
+bool bake_hidden(const High *h, V3 p, V3 n) {
+    enum { LOOKS = 24 };
+    const V3 from = add(p, mul(n, h->cage * 1e-3f + 1e-6f)), side = unit(fabsf(n.c[2]) < .9f ? cross(v3(0.f, 0.f, 1.f), n) : cross(v3(1.f, 0.f, 0.f), n)), up = cross(n, side);
+    for (int i = 0; i < LOOKS; i++) {
+        const float u = ((float)i + .5f) / (float)LOOKS, a = 2.399963f * (float)i, r = sqrtf(u);
+        Hit hit;
+        if (!wide_ray(&h->below, from, add(add(mul(side, cosf(a) * r), mul(up, sinf(a) * r)), mul(n, sqrtf(1.f - u))), FLT_MAX, &hit)) return false;
+    }
+    return true;
+}
+bool bake_beside(const High *h, V3 p, float reach) {
+    enum { LOOKS = 48 };
+    for (int i = 0; i < LOOKS && h->has_more; i++) {
+        const float z = 1.f - ((float)i + .5f) * 2.f / (float)LOOKS, a = 2.399963f * (float)i, r = sqrtf(mostf(1.f - z * z, 0.f));
+        Hit hit;
+        if (wide_ray(&h->more.wide, p, v3(cosf(a) * r, sinf(a) * r, z), reach, &hit)) return true;
+    }
+    return false;
+}
 bool bake_high_laid(const High *h, uint32_t part) { return is_laid(h, part); }
 float bake_high_share(const High *h, uint32_t part) { return part < h->own ? h->laid[part].share : 0.f; }
 size_t bake_high_own(const High *h) { return h->own; }

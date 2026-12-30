@@ -109,7 +109,7 @@ static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
 typedef struct { uint64_t sum[6]; size_t found[6]; } Shared;
 static void some(void *of, size_t from, size_t to) { Shared *s = of; for (size_t i = from; i < to; i++) s->sum[i] = body((uint32_t)i, &s->found[i], 1); }
 /// A ball .28 m across. `slot`: faces left out at its front, so wide and high; `turned`: these lie the other way round instead.
-/// `cloth`: it is a garment of one thickness, 1, and of a material that is drawn on both its sides, 2.
+/// `cloth`: it is a garment of one thickness, 1, and of a material that is drawn on both its sides, 2; 3: any thing drawn on both its sides.
 static bool into(const char *name, float wide, float high, bool turned, bool walled, const char *want, bool stops, int cloth) {
     enum { N = 96, M = 64 };
     Mem m;
@@ -151,15 +151,15 @@ static bool into(const char *name, float wide, float high, bool turned, bool wal
     Figure f = {.name = "SM_Ball", .mesh = mesh_of_tris(&m, at, tris)};
     PUSH(&m, f.parts, "Steel");
     if (cloth) {
-        Data worn = {.kind = OF_U32}, mat = {.kind = OF_U32}; const char *said = cloth > 1 ? "{\"doubleSided\":true,\"extras\":{\"relay\":{\"tint\":true}}}" : "{}"; Json is = {0}; JsonWrong wrong;
+        Data worn = {.kind = OF_U32}, mat = {.kind = OF_U32}; const char *said = cloth > 2 ? "{\"doubleSided\":true}" : cloth > 1 ? "{\"doubleSided\":true,\"extras\":{\"relay\":{\"tint\":true}}}" : "{}"; Json is = {0}; JsonWrong wrong;
         for (size_t t = 0; t < tris.n; t++) { PUSH(&m, worn.u32, 2); PUSH(&m, mat.u32, 0); }
-        if (!mesh_set(&m, &f.mesh, "worn", BY_FACE, &worn) || !mesh_set(&m, &f.mesh, "mat", BY_FACE, &mat) || !json_read(&m, said, strlen(said), &is, &wrong)) return false;
-        f.dress = 1;
+        if ((cloth < 3 && !mesh_set(&m, &f.mesh, "worn", BY_FACE, &worn)) || !mesh_set(&m, &f.mesh, "mat", BY_FACE, &mat) || !json_read(&m, said, strlen(said), &is, &wrong)) return false;
+        f.dress = cloth < 3;
         PUSH(&m, f.mats, "Wool");
         PUSH(&m, f.look.materials, is);
         // Who judges it without its colours still knows which cloth is of one thickness: once it did not, and half a crowd was refused.
         f.look = broken_look(&m, &f.look);
-        if (f.look.materials.n != (cloth > 1) || (cloth > 1 && !broken_thin(&f.look.materials.p[0]))) { printf("%s: of its look %zu are left  WRONG\n", name, f.look.materials.n); return false; }
+        if (f.look.materials.n != (cloth > 1) || (cloth == 2 && !broken_thin(&f.look.materials.p[0]))) { printf("%s: of its look %zu are left  WRONG\n", name, f.look.materials.n); return false; }
     }
     PUSH(&m, f.joints, ((Joint){.name = "root", .parent = NO_BONE, .rest = {.r = {{0.f, 0.f, 0.f, 1.f}}}}));
     SIZED(&m, f.skin, at.n);
@@ -439,7 +439,7 @@ int main(int argc, char **argv) {
         const bool all[] = {into("whole", 0.f, 0.f, false, false, NULL, false, 0), into("a slot", .16f, .08f, false, false, "through an opening", true, 0), into("turned", .1f, .08f, true, false, "turned round", true, 0),
             into("a slit", .08f, .0045f, false, false, NULL, false, 0), into("a wall through it", .1f, .08f, false, true, "its skin goes through itself", true, 0),
             into("two walls", 0.f, 0.f, false, true, NULL, false, 0), into("cloth of one side", .16f, .08f, false, false, "through an opening", true, 1),
-            into("a crowd's cloth", .16f, .08f, false, false, NULL, false, 2)};
+            into("a crowd's cloth", .16f, .08f, false, false, NULL, false, 2), into("a wall drawn on both its sides", .16f, .08f, false, false, NULL, false, 3)};
         for (size_t i = 0; i < sizeof all; i++) if (!all[i]) return 1;
         return 0;
     }

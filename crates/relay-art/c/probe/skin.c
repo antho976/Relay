@@ -479,7 +479,7 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
     if (l->maps[PROBE_ROUGH] && all->used) {
         const double half = between(all->counts[2], 50, 205);
         const Picture *p = l->maps[PROBE_ROUGH];
-        if (p != dark_of(l) && evenly(p, 1, 2, 3)) tell(m, out, "rough_flat", false, F("%sits roughness is %.2g all over, and its metal %.2g: the picture does nothing", of, (double)p->px[0].c[1] / 255. * (double)l->mat->rough, (double)p->px[0].c[2] / 255. * (double)l->mat->metal), "say both by roughnessFactor and metallicFactor and leave it out; or rubbed edges and touched places smoother, dust and hollows rougher", none, NULL);
+        if (p != dark_of(l) && p->wide > 32 && evenly(p, 1, 2, 3)) tell(m, out, "rough_flat", false, F("%sits roughness is %.2g all over, and its metal %.2g: the picture does nothing", of, (double)p->px[0].c[1] / 255. * (double)l->mat->rough, (double)p->px[0].c[2] / 255. * (double)l->mat->metal), "say both by roughnessFactor and metallicFactor and leave it out; or rubbed edges and touched places smoother, dust and hollows rougher", none, NULL);
         if (half > .15 && l->mat->metal > .5f && !l->copied) { tell(m, out, "metal_half", false, F("%s%s of its metal picture lies between 0.2 and 0.8: neither metal nor not", of, per_cent(m, half)), "0 or 1 for each stuff; only a thin border or dust lies between", none, NULL); hush(out, false); }
     }
     if (l->maps[PROBE_COLOR] && all->used) {
@@ -507,6 +507,34 @@ static void unpack(void *of, size_t from, size_t to) {
         AT(u->why, i) = why;
         next:;
     }
+}
+/// Whether two pictures of the file are one, by their bytes: many a writer puts one in again for each stuff.
+static bool one_picture(const ProbeFile *f, uint32_t a, uint32_t b) {
+    if (a == PROBE_NONE || b == PROBE_NONE) return false;
+    const ProbeImage *x = &AT(f->images, a), *y = &AT(f->images, b);
+    return a == b || (x->p && y->p && x->n == y->n && !memcmp(x->p, y->p, x->n));
+}
+/// How much of a picture is used is a matter of all the stuffs that wear it: one line for them, and none where they fill it together.
+static void shared(Mem *m, const ProbeFile *f, ProbeFinds *l, size_t from, Ids *by, const Ids *wears, const ProbeSkins *all) {
+    size_t n = from;
+    for (size_t i = from; i < l->n; i++) {
+        const uint32_t own = AT(*by, i - from);
+        size_t with = 0;
+        double used = 0.;
+        bool first = true;
+        if (!strcmp(l->p[i].check, "uv_waste")) for (size_t k = 0; k < all->n; k++) if (k == own || one_picture(f, AT(*wears, own), AT(*wears, k))) { with++; used += all->p[k].used; }
+        // (Only one of them may have been told: the others may each fill a quarter.)
+        for (size_t k = from; with > 1 && k < n; k++) first = first && !(!strcmp(l->p[k].check, "uv_waste") && one_picture(f, AT(*wears, own), AT(*wears, AT(*by, k - from))));
+        if (with > 1 && (used >= .25 || !first)) continue;
+        if (with > 1) {
+            const ProbeSkin *o = &AT(*all, own);
+            l->p[i].message = F("%s and %zu more share a %zux%zu picture, and use %.0f %% of it together", o->name, with - 1, o->wide, o->high, used * 100.);
+            l->p[i].fix = "lay their UVs larger and closer: well laid they fill 60 % or more, or a picture half as wide does";
+        }
+        l->p[n] = l->p[i]; by->p[n - from] = own;
+        n++;
+    }
+    l->n = n; by->n = n - from;
 }
 /// One fault of its pictures in many stuffs is one line: told of the largest, the others by name, and each by itself to who asks.
 static void once(Mem *m, ProbeFinds *l, size_t from, const Ids *by, const ProbeSkins *all) {
@@ -559,7 +587,7 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
     FILL(mine, PROBE_NONE);
     size_t used = 0, bare = 0;
     DyedWhole whole_ = {.m = &lasting};
-    Ids by = {0};
+    Ids by = {0}, wears = {0};
     const size_t begun = all_out->n;
     for (size_t i = 0; i < worn.n; i++) used += worn.p[i];
     for (size_t is = 0; is < worn.n; is++) {
@@ -670,6 +698,7 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
         m = to;
         for (size_t i = 0; i < found.n; i++) { PUSH(m, *all_out, found.p[i]); PUSH(&lasting, by, (uint32_t)all.n); }
         PUSH(m, all, o);
+        PUSH(&lasting, wears, first ? first->image : PROBE_NONE);
         for (int k = 0; mat && k < PROBE_KINDS; k++) {
             const uint32_t at = mat->tex[k].image;
             if (at == PROBE_NONE || u.last.p[at] != is || !u.is.p[at]) continue;
@@ -679,6 +708,7 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             u.is.p[at] = 0;
         }
     }
+    shared(m, f, all_out, begun, &by, &wears, &all);
     once(m, all_out, begun, &by, &all);
     DyedNumbers lit = {0};
     dyed_light(to, s, &whole_, &lit, all_out);
