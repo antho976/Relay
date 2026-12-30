@@ -1,0 +1,51 @@
+// One clip through all of it, the worst first.
+#include <float.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include "played/played.h"
+
+const char *played_far(const Play *p, float d) {
+    const float metres = d * p->b->unit, high = p->b->high * p->b->unit;
+    if (high < 0.03f || high > 60.f) return rig_words(p->to, "%.1f %% of its height", (double)(d / p->b->high * 100.f));
+    return metres < 0.01f ? rig_words(p->to, "%.1f mm", (double)(metres * 1000.f)) : metres < 2.f ? rig_words(p->to, "%.1f cm", (double)(metres * 100.f)) : rig_words(p->to, "%.1f m", (double)metres);
+}
+void played_tell(const Play *p, const PlayedFault *l, const char *check, bool error, const char *fix, const char *how, ...) {
+    PlayedFault o = *l;
+    va_list a;
+    va_start(a, how);
+    char text[1200];
+    vsnprintf(text, sizeof text, how, a);
+    va_end(a);
+    o.is = (RigFinding){.check = check, .error = error, .message = rig_words(p->to, "%s", text), .fix = fix};
+    PUSH(p->to, *p->out, o);
+}
+
+PlayedFaults played_clip(Mem *to, const PlayedBody *b, const Clip *c) {
+    PlayedFaults out = {0};
+    const Figure *f = b->f;
+    if (c->frames.n < 2 || !(c->fps > 0.f)) return out;
+    for (size_t i = 0; i < c->frames.n; i++) if (c->frames.p[i].n < f->joints.n) return out;
+    Mem own, *m = &own;
+    mem_open(m);
+    Play p = {.m = m, .to = to, .b = b, .c = c, .n = c->frames.n, .fps = c->fps, .out = &out};
+    p.airy = SAYS(c->name, "fly", "swim", "float", "hover", "fall", "jump", "leap", "climb", "hang", "glide", "dive", "flip", "ladder", "zip", "air", "vault");
+    p.propped = SAYS(c->name, "sit", "lean", "ride", "drive", "push", "pull", "wall", "ledge", "death", "die", "dead", "knock", "hit", "roll", "dodge", "stumble", "wounded", "sleep", "lie", "lay", "cover", "carry", "drag", "slide", "crawl", "kick");
+    for (size_t i = 0; i < p.n; i++) PUSH(m, p.g, rig_where(m, f, c->frames.p[i]));
+    if (b->some.n) for (size_t i = 0; i < p.n; i++) { const V3s x = rig_points(m, f, c->frames.p[i], b->some); for (size_t q = 0; q < x.n; q++) PUSH(m, p.some, x.p[q]); }
+    for (size_t k = 0; k < b->feet.n; k++) {
+        V3s all = {0};
+        for (size_t i = 0; i < p.n; i++) { const V3s x = rig_points(m, f, c->frames.p[i], b->soles.p[k]); for (size_t q = 0; q < x.n; q++) PUSH(m, all, x.p[q]); }
+        PUSH(m, p.feet, all);
+    }
+    // A number that is none says nothing of anything: whoever reads the file has said so.
+    bool sound = true;
+    for (size_t i = 0; i < p.some.n && sound; i++) sound = dot(p.some.p[i], p.some.p[i]) < 1e24f;
+    if (sound) {
+        played_ground(&p);
+        played_joints(&p);
+        played_meets(&p);
+    }
+    mem_close(m);
+    for (size_t i = 1; i < out.n; i++) for (size_t k = i; k && out.p[k - 1].far < out.p[k].far; k--) { const PlayedFault x = out.p[k]; out.p[k] = out.p[k - 1]; out.p[k - 1] = x; }
+    return out;
+}
