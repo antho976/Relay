@@ -25,7 +25,7 @@ static bool one_said(Star *s, Text t, RPosedSays *out) {
         else wrong = true;
     }
     if (!words) return true;
-    if (!wrong && !strcmp(how, "rest")) { if (way || has) wrong = true; else return true; }
+    if (!wrong && !strcmp(how, "rest")) { if (way || has) wrong = true; else { ADD(*out, (RPosedSay){recipe_words("rest"), recipe_words(""), 0.}); return true; } }
     if (wrong || !has || (!way) != (!strcmp(how, "twist") || !strcmp(how, "fold"))) { star_fail(s, "pose() %q: a part is told such things as %s", t, SAYS); return false; }
     if (!strcmp(how, "fold") && !among(much, 0.05, 1.5)) { star_fail(s, "pose() %q: fold is how much of its length is left, .05 to 1.5: 1 as it is, .7 bent, 1.1 stretched", t); return false; }
     if (!strcmp(how, "move") ? !among(much, -1000., 1000.) : !among(much, -1440., 1440.)) { star_fail(s, "pose() %q: move is in metres, all else in degrees, up to four times round", t); return false; }

@@ -191,10 +191,15 @@ static void ended(Finding *s, KeysRow *row, const Ids *of, uint32_t is) {
     row->line = len(row->line) < 1e-5f ? v3(0.f, -1.f, 0.f) : unit(row->line);
     row->way = row->front ? v3(0.f, -1.f, 0.f) : row->line;
     row->foot = row->bones.n;
-    if (!row->stands) return;
     // What of it is so low already lies on the ground: from there on it is a foot. A long last bone that comes down on its point is none.
     const float high = mostf(row->root.c[2] - row->tip.c[2], 1e-4f);
-    for (size_t i = row->bones.n; i-- > 1;) { if (AT(b->rest, row->bones.p[i]).t.c[2] - row->tip.c[2] > 0.2f * high) break; row->foot = i; }
+    for (size_t i = row->stands ? row->bones.n : 0; i-- > 1;) { if (AT(b->rest, row->bones.p[i]).t.c[2] - row->tip.c[2] > 0.2f * high) break; row->foot = i; }
+    // As its parent has it, so that it turns with that.
+    const size_t up = b->f->joints.p[row->bones.p[0]].parent;
+    V3 fold = v3(0.f, 0.f, 0.f);
+    if (row->foot < row->bones.n && row->foot) { const V3 toe = sub(row->tip, AT(b->rest, row->bones.p[row->foot]).t); fold = v3(toe.c[0], toe.c[1], 0.f); }
+    else if (starts_with(b->f->joints.p[row->bones.p[0]].name, "upperarm")) fold = v3(0.3f * (float)row->side, 1.f, -0.4f);
+    if (len(fold) > 1e-5f) row->fold = quat_turn(up == NO_BONE ? STILL : quat_inv(AT(b->rest, up).r), unit(fold));
 }
 static void rows_of(Finding *s) {
     const Figure *f = s->f;
@@ -343,6 +348,10 @@ bool keys_find(Mem *m, const KeysBody *b, const char *word, KeysRows *out, const
     }
     *why = rig_words(m, "no part named %s; it has %s%s, or any bone by its name", word, all, b->rows.n > 24 ? " .." : "");
     return false;
+}
+float keys_long(const KeysBody *b, size_t j) {
+    for (size_t i = 0; i < b->rows.n; i++) for (size_t k = 0; k < b->rows.p[i].bones.n; k++) if (b->rows.p[i].bones.p[k] == j) return len(sub(k + 1 < b->rows.p[i].bones.n ? AT(b->rest, b->rows.p[i].bones.p[k + 1]).t : b->rows.p[i].tip, AT(b->rest, j).t));
+    return 0.f;
 }
 bool keys_known(Mem *m, const Figure *f, const RWalk *w) {
     const Words names = moved_plains(m, f);

@@ -17,11 +17,13 @@ typedef struct {
     Flags told;                 // of each row: something is said of it
 } Posing;
 
-static bool way_of(const char *w, int side, V3 *out) {
+/// `from`: where the part hangs, from the middle of the body: with no side of its own, out is away from that.
+static bool way_of(const char *w, int side, V3 from, float size, V3 *out) {
     static const struct { const char *w; V3 v; } ALL[] = {{"ahead", {{0.f, -1.f, 0.f}}}, {"back", {{0.f, 1.f, 0.f}}}, {"left", {{1.f, 0.f, 0.f}}}, {"right", {{-1.f, 0.f, 0.f}}}, {"up", {{0.f, 0.f, 1.f}}}, {"down", {{0.f, 0.f, -1.f}}}};
     for (size_t i = 0; i < 6; i++) if (!strcmp(w, ALL[i].w)) { *out = ALL[i].v; return true; }
-    if (!side) return false;
-    *out = v3((float)side * (strcmp(w, "in") ? 1.f : -1.f), 0.f, 0.f);
+    const V3 away = side ? v3((float)side, 0.f, 0.f) : v3(from.c[0], from.c[1], 0.f);
+    if (!side && len(away) < 0.02f * size) return false;
+    *out = mul(unit(away), strcmp(w, "in") ? 1.f : -1.f);
     return true;
 }
 /// What turns `d` toward a way; false: it already lies along it.
@@ -33,9 +35,10 @@ static bool said_of(Posing *s, const KeysRow *r, const RPosedPart *a, Quats now,
         const RPosedSay *q = &a->says.p[i];
         const char *how = member_text(s->m, q->how), *w = member_text(s->m, q->way);
         const bool lean = !strcmp(how, "lean"), curl = !strcmp(how, "curl"), twist = !strcmp(how, "twist");
+        if (!strcmp(how, "rest")) { for (size_t k = r->from; k < n; k++) AT(is, AT(r->bones, k)) = 1; continue; }
         if (!strcmp(how, "fold")) { *fold *= (float)q->much; *led = true; continue; }
         V3 way = v3(0.f, 0.f, 0.f), about;
-        if (*w && !way_of(w, r->side, &way)) { *why = rig_words(s->m, "%s has no side to go %s of: say left or right", r->name, w); return false; }
+        if (*w && !way_of(w, r->side, sub(r->root, AT(s->b->rest, s->b->body).t), s->b->size, &way)) { *why = rig_words(s->m, "%s has no side to go %s of: say left or right", r->name, w); return false; }
         if (!strcmp(how, "move")) { *off = add(*off, mul(way, (float)q->much)); *led = true; continue; }
         const size_t many = curl || twist ? n - r->from : 1;
         const V3 d = lean && r->front ? v3(0.f, 0.f, 1.f) : curl && many > 1 ? r->line : curl && r->front ? v3(0.f, 0.f, 1.f) : r->way;
@@ -69,6 +72,15 @@ static bool read_poses(Posing *s, const RPosed *a, double whole_, const char **w
         PUSH(m, order, &a->at.p[i]);
         for (size_t q = i; q && rank64(order.p[q - 1]->t) > rank64(order.p[q]->t); q--) { const RPosedAt *x = order.p[q]; order.p[q] = order.p[q - 1]; order.p[q - 1] = x; }
     }
+    // What is turned in any of the poses: told of in another, but not that, it is as it rests there.
+    Flags ever = {0};
+    SIZED(m, ever, n);
+    FILL(ever, 0);
+    for (size_t i = 0; i < order.n; i++) for (size_t q = 0; q < order.p[i]->parts.n; q++) {
+        KeysRows rows;
+        if (!keys_find(m, s->b, member_text(m, order.p[i]->parts.p[q].part), &rows, why)) return false;
+        for (size_t r = 0; r < rows.n; r++) { V3 off = {0}; float fold = 1.f; bool led = false; if (!said_of(s, &rows.p[r], &order.p[i]->parts.p[q], now, ever, &off, &fold, &led, why)) return false; }
+    }
     for (size_t i = 0; i < order.n; i++) {
         const RPosedAt *at = order.p[i];
         FILL(now, STILL);
@@ -85,6 +97,7 @@ static bool read_poses(Posing *s, const RPosed *a, double whole_, const char **w
                 float fold = 1.f;
                 bool led = part->to != NULL || part->free;
                 if (!said_of(s, row, part, now, is, &off, &fold, &led, why)) return false;
+                for (size_t k = row->from; k < row->bones.n; k++) if (AT(ever, row->bones.p[k])) is.p[row->bones.p[k]] = 1;
                 bool leg = false;
                 for (size_t k = 0; k < s->b->rows.n; k++) {
                     const KeysRow *o = &s->b->rows.p[k];
@@ -148,11 +161,12 @@ static bool led_to(Posing *s, const Lead *l, Pose g, V3 base, V3 root, double t,
         if (l->leg && p.c[2] < floor_ + low && q.c[2] < floor_ + low) {
             const float d = hypotf(q.c[0] - p.c[0], q.c[1] - p.c[1]);
             if (d > low) to.c[2] += leastf(0.22f * d, 0.25f * len(sub(base, root))) * sinf(PIf * (float)x) * arc;
-        } else if (!l->slides && !l->leg) {
+        } else if (!l->slides) {
             const float want = limb_along1(far, t, round), is = len(sub(to, root));
             // A way that goes through the joint itself has no side to go round.
             const float by = arc * soft01f(clamp01f((is / mostf(want, 1e-5f) - 0.25f) / 0.35f));
             if (is > 1e-5f) to = add(root, mul(sub(to, root), 1.f + (want / is - 1.f) * by));
+            if (l->leg) to.c[2] = mostf(to.c[2], leastf(p.c[2], q.c[2]));
         }
     }
     *out = to;
@@ -207,7 +221,7 @@ bool keys_pose(Mem *mem, const Figure *f, Clip *c, const RPosed *a, NearAsk near
             const V3 root = AT(g, first).t, base = l->leg && a->hold ? trs_point(&AT(was, last), r->end) : trs_point(&AT(g, last), r->end);
             if (!led_to(&s, l, g, base, root, t, round, (float)a->arc, &to, &said)) { *why = rig_words(mem, "pose(): %s", said); mem_close(m); return false; }
             const Quat foot = r->foot < r->bones.n ? (a->hold ? AT(was, r->bones.p[r->foot]).r : AT(g, r->bones.p[r->foot]).r) : STILL;
-            const float off = keys_put(f, r, p, g, l->leg && r->foot && r->foot < r->bones.n ? &foot : NULL, to, NULL);
+            const float off = keys_put(f, r, p, g, l->leg && r->foot && r->foot < r->bones.n ? &foot : NULL, to);
             if (nearest_of(l, t) <= 0.5 / fps && off > l->short_) { l->short_ = off; l->when = t; }
             keys_under(f, p, g, first);
         }
@@ -218,7 +232,7 @@ bool keys_pose(Mem *mem, const Figure *f, Clip *c, const RPosed *a, NearAsk near
             const V3 to = keys_tip(r, was);
             const size_t j = r->foot < r->bones.n && r->foot ? r->bones.p[r->foot] : r->bones.p[r->bones.n - 1];
             if (len(sub(keys_tip(r, g), to)) < 1e-6f && len(sub(AT(g, j).t, AT(was, j).t)) < 1e-6f) continue;
-            const float off = keys_put(f, r, p, g, r->foot && r->foot < r->bones.n ? &was.p[j].r : NULL, to, NULL);
+            const float off = keys_put(f, r, p, g, r->foot && r->foot < r->bones.n ? &was.p[j].r : NULL, to);
             if (off > lifted) { lifted = off; who = r->name; when = t; }
         }
     }

@@ -22,7 +22,7 @@ void keys_under(const Figure *f, Pose p, Pose g, size_t j) {
 }
 
 enum { LINE = 64 };
-float keys_lead(const Figure *f, Pose p, Pose g, const size_t *bones, size_t n, V3 end, V3 to, const V3 *pole) {
+float keys_lead(const Figure *f, Pose p, Pose g, const size_t *bones, size_t n, V3 end, V3 to, V3 fold) {
     if (!n) return 0.f;
     // Of more than so many only the last: a chain of a hundred links is led by its end.
     if (n > LINE) { bones += n - LINE; n = LINE; }
@@ -36,11 +36,11 @@ float keys_lead(const Figure *f, Pose p, Pose g, const size_t *bones, size_t n, 
     V3 line = sub(at[n], at[0]);
     line = len(line) > 0.02f * all ? unit(line) : len(own[0]) > 0.f ? own[0] : v3(0.f, 0.f, -1.f);
     for (size_t i = 0; i < n; i++) { if (long_[i] < 1e-7f) own[i] = line; by[i] = turned_by(line, own[i]); most_ = mostf(most_, len(by[i])); }
-    // All but straight it would not know which way to fold: a little of a bow, to the pole, or up and away from the middle of the body.
+    // All but straight it would not know which way to fold: a little of a bow, as it is told, or up and away from the middle of the body.
     const float seed = 1.f - soft01f(clamp01f(most_ / 0.12f));
     if (seed > 0.f && n > 1) {
-        V3 out = pole ? across(sub(*pole, at[0]), line) : v3(0.f, 0.f, 0.f);
-        if (len(out) < 1e-5f) out = across(v3(at[0].c[0], at[0].c[1] * 0.2f, 0.6f * all), line);
+        V3 out = across(fold, line);
+        if (len(out) < 0.1f) out = across(v3(at[0].c[0], at[0].c[1] * 0.2f, 0.6f * all), line);
         if (len(out) < 0.05f * all) out = across(v3(0.f, -1.f, 0.01f), line);
         const V3 hinge = unit(cross(line, unit(out)));
         most_ = 0.f;
@@ -61,14 +61,9 @@ float keys_lead(const Figure *f, Pose p, Pose g, const size_t *bones, size_t n, 
     }
     const float bent = (a + b) / 2.f;
     sum = v3(0.f, 0.f, 0.f);
-    V3 bulge = v3(0.f, 0.f, 0.f);
-    for (size_t i = 0; i < n; i++) { sum = add(sum, mul(quat_turn(turn_of(mul(by[i], bent)), line), long_[i])); if (i + 1 < n) bulge = add(bulge, sum); }
+    for (size_t i = 0; i < n; i++) { sum = add(sum, mul(quat_turn(turn_of(mul(by[i], bent)), line), long_[i])); }
     const V3 dir = asked > 1e-6f ? unit(want) : line, now = len(sum) > 1e-6f ? unit(sum) : line;
-    Quat all_ = quat_between(now, dir);
-    if (pole && n > 1) {
-        const V3 x = across(quat_turn(all_, bulge), dir), y = across(sub(*pole, at[0]), dir);
-        if (len(x) > 1e-4f * all && len(y) > 1e-5f) all_ = quat_mul(quat_axis(dir, atan2f(dot(cross(unit(x), unit(y)), dir), dot(unit(x), unit(y)))), all_);
-    }
+    const Quat all_ = quat_between(now, dir);
     // Each bone turned as its line is, and no further about it.
     for (size_t i = 0; i < n; i++) {
         const size_t j = bones[i], up = AT(f->joints, j).parent;
@@ -81,15 +76,17 @@ float keys_lead(const Figure *f, Pose p, Pose g, const size_t *bones, size_t n, 
     }
     return len(sub(trs_point(&AT(g, bones[n - 1]), end), to));
 }
-float keys_put(const Figure *f, const KeysRow *row, Pose p, Pose g, const Quat *foot, V3 to, const V3 *pole) {
-    const size_t n = row->bones.n;
-    if (!foot || row->foot >= n) return keys_lead(f, p, g, row->bones.p, n, row->end, to, pole);
+float keys_put(const Figure *f, const KeysRow *row, Pose p, Pose g, const Quat *foot, V3 to) {
+    const size_t n = row->bones.n, up = AT(f->joints, row->bones.p[0]).parent;
+    // As the body is turned, so is the way it folds.
+    const V3 fold = up == NO_BONE ? row->fold : quat_turn(AT(g, up).r, row->fold);
+    if (!foot || row->foot >= n) return keys_lead(f, p, g, row->bones.p, n, row->end, to, fold);
     // The foot is turned as it is told, whole; what is above it brings its joint there.
     const size_t j = AT(row->bones, row->foot), last = row->bones.p[n - 1];
     const Quat q = quat_mul(*foot, quat_inv(AT(g, j).r));
     const V3 joint = sub(to, quat_turn(q, sub(trs_point(&AT(g, last), row->end), g.p[j].t)));
     const size_t above = AT(f->joints, j).parent;
-    keys_lead(f, p, g, row->bones.p, row->foot, trs_from(&AT(g, j), &AT(g, above)).t, joint, pole);
+    keys_lead(f, p, g, row->bones.p, row->foot, trs_from(&AT(g, j), &AT(g, above)).t, joint, fold);
     AT(p, j).r = quat_norm(quat_mul(quat_inv(AT(g, above).r), *foot));
     keys_under(f, p, g, j);
     return len(sub(trs_point(&AT(g, last), row->end), to));

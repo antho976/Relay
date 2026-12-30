@@ -19,6 +19,7 @@ typedef struct {
     bool trunk, front;          // front: it has a face that looks ahead (a trunk, a head), so it turns that way and leans with its top
     bool stands;                // its end is on the floor at rest
     size_t foot;                // of `bones`: from here on it lies on the ground as a foot does; bones.n: it stands on its tip
+    V3 fold;                    // the way its middle goes as it folds, where it is too straight to tell: a knee over its toes, an elbow behind; none
     int side;                   // 1 left, -1 right, 0 neither
 } KeysRow;
 LIST(KeysRow, KeysRows);
@@ -34,15 +35,17 @@ typedef struct {
 KeysBody keys_body(Mem *m, const Figure *f);
 /// The parts a word means: a bone's name, a row's, the body, or many of a kind ("legs", "legs_l"). False: none, and what there is.
 bool keys_find(Mem *m, const KeysBody *b, const char *word, KeysRows *out, const char **why);
+/// How long a bone is: to the next of its row, or to where its skin ends.
+float keys_long(const KeysBody *b, size_t j);
 /// Whether a body goes on legs the older walk knows: a person's, or four with the names of those.
 bool keys_known(Mem *m, const Figure *f, const RWalk *w);
 
 // ---- limb.c
 /// Brings the end of `bones` (of the figure `p` with its globals `g`), `end` in the last one's space, to a place: they bend as they are bent, more or less.
-/// `pole`: the way the middle of it bulges, or NULL. How far short of it that stops. `g` of these bones is as it then is.
-float keys_lead(const Figure *f, Pose p, Pose g, const size_t *bones, size_t n, V3 end, V3 to, const V3 *pole);
+/// `fold`: the way the middle of it bulges where it is all but straight; none: up and away from the middle of the body. How far short of it that stops. `g` of these bones is as it then is.
+float keys_lead(const Figure *f, Pose p, Pose g, const size_t *bones, size_t n, V3 end, V3 to, V3 fold);
 /// The same for a leg: its foot turned as `foot` has the first bone of it (NULL: it stands on its tip), its end at a place.
-float keys_put(const Figure *f, const KeysRow *row, Pose p, Pose g, const Quat *foot, V3 to, const V3 *pole);
+float keys_put(const Figure *f, const KeysRow *row, Pose p, Pose g, const Quat *foot, V3 to);
 V3 keys_tip(const KeysRow *row, Pose g);                                     // where its far end is
 void keys_under(const Figure *f, Pose p, Pose g, size_t j);                  // the globals of all that hangs under a bone, once it was moved
 

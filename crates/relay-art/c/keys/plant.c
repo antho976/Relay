@@ -116,7 +116,7 @@ static void see(Mem *m, const KeysBody *b, const Clip *c, Standings all, float e
 }
 static void put(const KeysBody *b, const Standing *s, Pose p, Pose g, V3 to, Quat turned) {
     const KeysRow *r = &b->rows.p[s->of];
-    keys_put(b->f, r, p, g, r->foot && r->foot < r->bones.n ? &turned : NULL, to, NULL);
+    keys_put(b->f, r, p, g, r->foot && r->foot < r->bones.n ? &turned : NULL, to);
 }
 /// Each stay of a foot on the floor at one place: where it is slowest first.
 static void hold(Mem *m, const KeysBody *b, Clip *c, Standings all, const Floats *much, float fade) {

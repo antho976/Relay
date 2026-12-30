@@ -7,7 +7,7 @@
 // lizard's walk on four and an ant's three and three on six; one leg, or none, hops.
 
 #define FALL 9.81
-typedef struct { V3 at; double yaw, from, to, mid; } Stay_;          // one foot down at a place: from when to when
+typedef struct { V3 at; double yaw, from, to, mid, rise; } Stay_;    // one foot down at a place: from when to when; rise: how high it goes after it
 LIST(Stay_, Stays_);
 typedef struct { size_t row; double lands; V3 home; float long_, high; bool stiff; Stays_ stays; } Leg_;
 LIST(Leg_, Legs_);
@@ -109,6 +109,7 @@ static void steps_of(Gait *g, const char *how) {
     for (; by > 1; by--) { size_t a = by, b = n; while (b) { const size_t r = a % b; a = b; b = r; } if (a == 1) break; }
     for (size_t i = 0; i < n; i++) g->legs.p[round.p[i]].lands = (double)(i * (by ? by : 1) % n) / (double)n;
 }
+static bool all_stiff(const Gait *g) { bool all = g->legs.n > 1; for (size_t i = 0; i < g->legs.n; i++) all &= g->legs.p[i].stiff; return all; }
 /// How far a foot can go to and fro under a body let down a little, so that its leg is never out.
 static double can_go(const Gait *g, const Leg_ *l) {
     const KeysRow *r = &g->b.rows.p[l->row];
@@ -215,12 +216,14 @@ static bool gait_of(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Gait 
         g->cycle = sqrt(8. * up / FALL) / (1. - g->stand);
         if (n && w->speed * g->cycle * g->stand > can) g->cycle = can / (w->speed * g->stand);
     } else {
-        g->stand = w->stand.is ? w->stand.v : !strcmp(how, "crawl") ? most(1. - 1. / (double)n, 0.75) : !strcmp(how, "trot") ? 0.52 : within(0.80 - 0.30 * pow(fast, 0.35), n == 2 ? 0.36 : n == 3 ? 0.6 : 0.42, 0.80);
+        // Legs that do not bend cannot be drawn up: it rocks from those of one side onto those of the other.
+        if (!*how && n > 1 && n % 2 == 0 && all_stiff(g)) { how = "pace"; if (!w->stand.is) g->stand = 0.52; }
+        if (g->stand <= 0.) g->stand = w->stand.is ? w->stand.v : !strcmp(how, "crawl") ? most(1. - 1. / (double)n, 0.75) : !strcmp(how, "trot") ? 0.52 : within(0.80 - 0.30 * pow(fast, 0.35), n == 2 ? 0.36 : n == 3 ? 0.6 : 0.42, 0.80);
         double stay = 2.3 * g->high * pow(fast, 0.3) * g->stand;
         // Many legs behind each other: none steps on the next one's foot.
         for (size_t i = 0; n > 4 && i < n; i++) for (size_t k = 0; k < i; k++) {
             const V3 a = g->legs.p[i].home, c = g->legs.p[k].home;
-            if ((a.c[0] >= 0.f) == (c.c[0] >= 0.f)) can = least(can, most(1.1 * (double)hypotf(a.c[0] - c.c[0], a.c[1] - c.c[1]), 0.15 * longest));
+            if ((a.c[0] >= 0.f) == (c.c[0] >= 0.f)) can = least(can, most(0.85 * (double)hypotf(a.c[0] - c.c[0], a.c[1] - c.c[1]), 0.15 * longest));
         }
         stay = least(stay, can);
         g->cycle = stay / (g->stand * w->speed);
@@ -246,6 +249,7 @@ bool keys_takes(Mem *mem, const Figure *f, const RWalk *w, NearAsk near, double 
 }
 
 // ---- the plan of a clip
+static double risen(double x) { return sin(PId * pow(x, 0.8)); }
 /// Every stay of a foot in the clip, and one before and after it.
 static void plan_leg(Gait *g, Leg_ *l) {
     const double c = g->cycle, down = g->stand * c, up = c - down;
@@ -269,6 +273,19 @@ static void plan_leg(Gait *g, Leg_ *l) {
         if (l->stays.n && l->stays.p[l->stays.n - 1].from < -1e8 && s.from < -1e8) l->stays.n--;
         PUSH(g->m, l->stays, s);
     }
+    // Over what lies between two places it goes in one curve that clears all of it.
+    for (size_t k = 0; k < l->stays.n; k++) {
+        Stay_ *s = &l->stays.p[k];
+        s->rise = g->lift;
+        if (g->flat || k + 1 == l->stays.n) continue;
+        const V3 a = s->at, b = l->stays.p[k + 1].at;
+        for (int i = 1; i < 24; i++) {
+            const double x = (double)i / 24.;
+            const V3 q = lerp(a, b, (float)soft01(x));
+            const double over = (double)(ground_at(g, q.c[0], q.c[1], mostf(a.c[2], b.c[2])) - q.c[2]);
+            if (over > 0.01 * g->high) s->rise = most(s->rise, least((over + 0.35 * g->lift) / most(risen(x), 0.25), 0.7 * (double)l->high));
+        }
+    }
 }
 typedef struct { V3 at; double yaw; bool down; double load, up; } Foot_;     // load: how much of the body it carries; up: how far through the air it is, 0 to 1
 static Foot_ foot_at(const Gait *g, const Leg_ *l, double t) {
@@ -283,9 +300,7 @@ static Foot_ foot_at(const Gait *g, const Leg_ *l, double t) {
     const double x = clamp01((t - s->to) / most(n->from - s->to, 1e-9)), e = soft01(x);
     Foot_ o = {.at = lerp(s->at, n->at, (float)e), .yaw = s->yaw + (n->yaw - s->yaw) * e, .load = 0., .up = x};
     // Up at once and forward after, and down onto its place, not along the ground to it.
-    double rise = g->lift * sin(PId * pow(x, 0.8));
-    const float over = g->flat ? 0.f : ground_at(g, o.at.c[0], o.at.c[1], mostf(s->at.c[2], n->at.c[2]));
-    o.at.c[2] = mostf(o.at.c[2], g->flat ? o.at.c[2] : over) + (float)rise;
+    o.at.c[2] += (float)(s->rise * risen(x));
     return o;
 }
 /// A row of numbers over a clip smoothed, round where it goes round.
@@ -330,6 +345,25 @@ static void events_of(Mem *mem, const Gait *g, Clip *c) {
     c->events = all;
 }
 static Quat about(V3 v, double degrees) { return turn_by(v, (float)degrees); }
+/// A body on legs that do not bend: as high, and leaning as much, as brings each leg's end onto its place; what is planned stays where they leave it.
+static void on_stiff(const Gait *g, const V3 *feet, const double *load, Trs *to) {
+    const Trs rest = AT(g->b.rest, g->b.body);
+    for (int turn = 0; turn < 6; turn++) {
+        double a[3][4] = {{1e-9, 0., 0., 0.}, {0., 1e-3 * g->high * g->high, 0., 0.}, {0., 0., 1e-3 * g->high * g->high, 0.}};
+        for (size_t k = 0; k < g->legs.n; k++) {
+            const Leg_ *l = &g->legs.p[k];
+            const V3 hip = trs_point(to, quat_turn(quat_inv(rest.r), sub(g->b.rows.p[l->row].root, rest.t))), d = sub(hip, feet[k]);
+            const double flat = least((double)hypotf(d.c[0], d.c[1]), 0.95 * (double)l->long_), by = load[k] * load[k];
+            const double up = (double)feet[k].c[2] + sqrt((double)l->long_ * (double)l->long_ - flat * flat) - (double)hip.c[2];
+            const double row[3] = {1., (double)(hip.c[0] - to->t.c[0]), (double)(hip.c[1] - to->t.c[1])};
+            for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) a[i][j] += by * row[i] * row[j]; a[i][3] += by * row[i] * up; }
+        }
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { if (j == i) continue; const double by = a[j][i] / a[i][i]; for (int k = i; k < 4; k++) a[j][k] -= by * a[i][k]; }
+        const double z = a[0][3] / a[0][0], x = a[1][3] / a[1][1], y = a[2][3] / a[2][2];
+        to->t.c[2] += (float)z;
+        to->r = quat_norm(quat_mul(quat_mul(about(XWAY, dto_degrees(atan(y))), about(YWAY, -dto_degrees(atan(x)))), to->r));
+    }
+}
 static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, NearAsk near, const char **why) {
     Gait g;
     if (!gait_of(m, f, w, near, &g, why)) return false;
@@ -370,7 +404,7 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
     for (size_t i = 0; i < legs; i++) plan_leg(&g, &g.legs.p[i]);
     if (g.bare) plan_leg(&g, &spot);
     // How its feet share the body, a frame: the middle of those that carry, how far each side is ahead, how high the ground is and how it leans.
-    Floats cx = {0}, cy = {0}, twist = {0}, floor_ = {0}, lean_[2] = {{0}, {0}}, ride = {0};
+    Floats cx = {0}, cy = {0}, twist = {0}, floor_ = {0}, lean_[2] = {{0}, {0}};
     float wide = 1e-3f, long_ = 1e-3f;
     for (size_t i = 0; i < legs; i++) { wide = mostf(wide, fabsf(g.legs.p[i].home.c[0])); long_ = mostf(long_, fabsf(g.legs.p[i].home.c[1])); }
     for (size_t i = 0; i < n; i++) {
@@ -390,15 +424,17 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
         PUSH(m, cy, (float)(y / all));
         PUSH(m, floor_, (float)(z / all));
         PUSH(m, twist, many[0] > 0. && many[1] > 0. ? (float)(ahead[1] / many[1] - ahead[0] / many[0]) : 0.f);
-        double sx = 1e-9, sy = 1e-9, xz = 0., yz = 0.;
+        double sx = 1e-9, sy = 1e-9, xy = 0., xz = 0., yz = 0.;
         for (size_t k = 0; !g.flat && k < legs; k++) {
             const Foot_ q = foot_at(&g, &g.legs.p[k], t);
             const V3 own = round_z(-at.yaw, v3(q.at.c[0] - at.at.c[0], q.at.c[1] - at.at.c[1], 0.f));
             const double by = q.load + 1e-4, dx = (double)own.c[0] - x / all, dy = (double)own.c[1] - y / all, dz = (double)(q.down ? q.at.c[2] : ground_at(&g, q.at.c[0], q.at.c[1], q.at.c[2])) - z / all;
-            sx += by * dx * dx; sy += by * dy * dy; xz += by * dx * dz; yz += by * dy * dz;
+            sx += by * dx * dx; sy += by * dy * dy; xy += by * dx * dy; xz += by * dx * dz; yz += by * dy * dz;
         }
-        PUSH(m, lean_[0], !g.flat && legs > 2 && (double)long_ > 0.1 * g.high ? (float)(-dto_degrees(atan(yz / sy))) : 0.f);
-        PUSH(m, lean_[1], !g.flat && legs > 2 && (double)wide > 0.1 * g.high ? (float)(-dto_degrees(atan(xz / sx))) : 0.f);
+        // The plane through them: how it rises ahead and to its side, each without the other. All but in a row they tell only one of the two.
+        const double det = sx * sy - xy * xy, along = det > 0.05 * sx * sy ? (yz * sx - xz * xy) / det : yz / sy, over_ = det > 0.05 * sx * sy ? (xz * sy - yz * xy) / det : xz / sx;
+        PUSH(m, lean_[0], !g.flat && legs > 2 && (double)long_ > 0.1 * g.high ? (float)dto_degrees(atan(along)) : 0.f);
+        PUSH(m, lean_[1], !g.flat && legs > 2 && (double)wide > 0.1 * g.high ? (float)(-dto_degrees(atan(over_))) : 0.f);
     }
     const double frame = g.whole / (double)(n - 1), soft = 0.11 * g.cycle / frame;
     evened(m, &cx, c->looped, soft); evened(m, &cy, c->looped, soft); evened(m, &twist, c->looped, 0.5 * soft);
@@ -423,16 +459,20 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
     const double fly = most(1. / (double)g.beats - g.stand, 0.) * g.cycle;
     g.bob = w->bob.is ? w->bob.v : least((g.stand < 0.5 ? 0.045 : 0.05 / (double)g.beats) * g.high + FALL * fly * fly / 16., 0.2 * g.high);
     // Legs that do not bend are swung over: the body rolls off the one that must come up.
-    bool stiff = legs > 1;
-    for (size_t i = 0; i < legs; i++) stiff &= g.legs.p[i].stiff;
+    const bool stiff = all_stiff(&g);
     const double rolls = stiff ? dto_degrees(atan(least(0.8 * g.lift, 0.16 * (double)wide) / (double)wide)) : least(2.2 * g.high / (double)wide, 3.), twists = w->twist.is ? w->twist.v : -1.;
     const KeysRow *stalk = b->rows.n > 1 && b->rows.p[1].trunk ? &b->rows.p[1] : NULL;
     for (size_t k = 0; g.bare && !stalk && k < b->rows.n; k++) if (!b->rows.p[k].trunk && b->rows.p[k].bones.n > 1 && (!stalk || b->rows.p[k].tip.c[2] > stalk->tip.c[2])) stalk = &b->rows.p[k];
     Pose p, at = {0};
+    // What one with no legs stands on, ahead and behind: tilted it stands on an edge of that, not in the ground.
+    float edge[2] = {0.f, 0.f}, deep = 0.f;
+    for (size_t v = 0; g.bare && v < f->skin.n && v < f->mesh.at.n; v++) {
+        const V3 q = sub(f->mesh.at.p[v], AT(b->rest, body).t);
+        if (f->mesh.at.p[v].c[2] > b->low + 0.03f * b->size) continue;
+        edge[0] = leastf(edge[0], q.c[1]); edge[1] = mostf(edge[1], q.c[1]); deep = leastf(deep, q.c[2]);
+    }
     float sink = 0.f, short_ = 0.f;
     double short_at = 0.;
-    SIZED(m, ride, n);
-    FILL(ride, 0.f);
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; i < n; i++) {
             const double t = g.whole * (double)i / (double)(n - 1), phase = t / g.cycle, by = pace_at(&g, t);
@@ -456,7 +496,7 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
                 yaw = twists >= 0. ? twists * within((double)twist.p[i] / most(stay, 1e-6) * 2., -1., 1.) : within(0.25 * dto_degrees(atan2((double)twist.p[i], 2. * (double)wide)), -8., 8.);
                 yaw *= by;
             }
-            off.c[2] = (float)(z - w->crouch) - sink + ride.p[i];
+            off.c[2] = (float)(z - w->crouch) - sink;
             // Where the body is, and how it is turned, from how it rests.
             const Trs rest = AT(b->rest, body);
             Quat q = quat_mul(about(ZWAY, yaw), quat_mul(about(YWAY, roll), about(XWAY, pitch)));
@@ -465,11 +505,25 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
             if (g.bare) {
                 // It stands on its own end: that stays where it came down, and what is above it goes on.
                 const Foot_ s = foot_at(&g, &spot, t);
-                const V3 own = OWN(v3(s.at.c[0], s.at.c[1], s.down ? s.at.c[2] : s.at.c[2] - (float)(g.lift * sin(PId * pow(s.up, 0.8)))));
+                const V3 own = OWN(v3(s.at.c[0], s.at.c[1], s.down ? s.at.c[2] : s.at.c[2] - (float)(g.lift * risen(s.up))));
                 const V3 local = g.moves ? round_z(-o.yaw, sub(own, up)) : own;
                 const double behind = (double)(local.c[1] - rest.t.c[1]) / g.high;
                 q = quat_mul(about(XWAY, within(dto_degrees(atan(behind)) * 0.55, -24., 24.)), about(XWAY, w->lean.is ? w->lean.v : 0.));
+                const V3 a = quat_turn(q, v3(0.f, edge[0], deep)), z_ = quat_turn(q, v3(0.f, edge[1], deep));
+                flies += (double)(deep - leastf(leastf(a.c[2], z_.c[2]), deep));
                 to = (Trs){v3(local.c[0], local.c[1], rest.t.c[2] + local.c[2] + (float)flies), quat_norm(quat_mul(q, rest.r)), rest.s};
+            }
+            if (stiff && !g.hop) {
+                V3 feet[64];
+                double load[64];
+                for (size_t k = 0; k < legs; k++) {
+                    const Foot_ s = foot_at(&g, &g.legs.p[k], t);
+                    const V3 own = OWN(s.at);
+                    feet[k] = g.moves ? round_z(-o.yaw, sub(own, up)) : own;
+                    feet[k].c[2] += b->rows.p[g.legs.p[k].row].tip.c[2] - mostf(b->low, 0.f);
+                    load[k] = s.load;
+                }
+                on_stiff(&g, feet, load, &to);
             }
             // The root goes over the ground, the body on it as it does on its spot.
             if (g.moves && body != 0) AT(p, 0) = trs_then(&base, &f->joints.p[0].rest);
@@ -485,9 +539,8 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
                 // Pressed down it folds as it is bent.
                 const V3 tip = keys_tip(stalk, at);
                 const float down = (float)leastf(mostf((float)-z, 0.f), 0.4f * len(sub(tip, AT(at, stalk->bones.p[0]).t)));
-                keys_lead(f, p, at, stalk->bones.p, stalk->bones.n, stalk->end, add(tip, v3(0.f, 0.f, -down)), NULL);
+                keys_lead(f, p, at, stalk->bones.p, stalk->bones.n, stalk->end, add(tip, v3(0.f, 0.f, -down)), v3(0.f, 0.f, 0.f));
             }
-            double asked = 0., all = 0.;
             for (size_t k = 0; k < legs; k++) {
                 const Leg_ *l = &g.legs.p[k];
                 const KeysRow *r = &b->rows.p[l->row];
@@ -504,20 +557,19 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
                         return false;
                     }
                     const float drop = root.c[2] - goes.c[2] - sqrtf(full * full - flat * flat);
-                    if (l->stiff) { asked -= s.load * (double)drop; all += s.load; } else sink = mostf(sink, drop);
+                    if (!stiff || g.hop) sink = mostf(sink, drop);
                     continue;
                 }
                 const Quat turned = quat_mul(quat_axis(ZWAY, (float)(g.moves ? s.yaw : s.yaw - o.yaw)), AT(b->rest, r->bones.p[r->foot && r->foot < r->bones.n ? r->foot : r->bones.n - 1]).r);
                 // In the air a foot hangs a little, its toes last.
-                const Quat hangs = quat_mul(quat_axis(ZWAY, (float)(g.moves ? s.yaw : s.yaw - o.yaw)), quat_mul(about(XWAY, 26. * sin(PId * s.up) * (1. - s.up)), quat_axis(ZWAY, (float)(g.moves ? -s.yaw : o.yaw - s.yaw))));
+                const Quat hangs = quat_mul(quat_axis(ZWAY, (float)(g.moves ? s.yaw : s.yaw - o.yaw)), quat_mul(about(XWAY, 20. * sin(PId * s.up) * (1. - s.up)), quat_axis(ZWAY, (float)(g.moves ? -s.yaw : o.yaw - s.yaw))));
                 const Quat foot = quat_norm(quat_mul(s.down ? STILL : hangs, turned));
-                const float off_ = keys_put(f, r, p, at, r->foot && r->foot < r->bones.n ? &foot : NULL, goes, NULL);
+                const float off_ = keys_put(f, r, p, at, r->foot && r->foot < r->bones.n ? &foot : NULL, goes);
                 if (s.down && off_ > short_) { short_ = off_; short_at = t; }
             }
-            if (pass == 0 && all > 0.) ride.p[i] = (float)(asked / all);
             #undef OWN
         }
-        if (pass == 0) { evened(m, &ride, c->looped, 0.3 * soft); if (sink > 0.35f * (float)g.high) { *why = rig_words(m, "walk(): to reach its steps of %.2f m the body would come down %.2f m: slower, or more cycles in that time", stay, (double)sink); return false; } }
+        if (pass == 0) { if (sink > 0.35f * (float)g.high) { *why = rig_words(m, "walk(): to reach its steps of %.2f m the body would come down %.2f m: slower, or more cycles in that time", stay, (double)sink); return false; } }
     }
     events_of(mem, &g, c);
     if (short_ > 0.03f * (float)g.high) ADDED(mem, c->notes, rig_words(mem, "a foot stops %.1f cm short of the ground it stands on at %.2f s", (double)short_ * 100., short_at));
