@@ -118,7 +118,7 @@ def calls():
 def topics():
     out = {}
     for p in sorted(glob.glob("*.txt", root_dir=HERE)):
-        if p not in ("topics.txt", "usage.txt", "ways.txt", "python.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
+        if p not in ("topics.txt", "usage.txt", "ways.txt", "python.txt", "heaps.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
     return out
 def named(whose, name):
     """How a topic writes that call."""
@@ -264,6 +264,9 @@ def main():
                 if k and k[1] not in takes: bad.append(f"no such: {t}.txt:{x[:at].count(chr(10)) + 1}: {n}({k[1]}=)")
         for m in re.finditer(r"(?<![\w.\"/&?-])([a-z]\w*)=(?!=)", x):
             if m[1] not in options: bad.append(f"no such: {t}.txt:{x[:m.start()].count(chr(10)) + 1}: {m[1]}=")
+    # heaps.txt tells of two calls of a maker's own Python: every option of theirs, and none that they have not.
+    x = open(os.path.join(HERE, "heaps.txt"), encoding="utf-8").read(); own = set(re.findall(r"(\w+)=", " ".join(re.findall(r"^def [a-z]\w*\((.*)\):", open(os.path.join(HERE, "../door/heap.py"), encoding="utf-8").read(), re.M))))
+    bad += [f"not told: heaps.txt: {o}=" for o in sorted(own) if not re.search(rf"\b{o}\b", x)] + [f"no such: heaps.txt: {o}=" for o in sorted(set(re.findall(r"(?<!\w)([a-z]\w*)=(?!=)", x)) - own)]
     print("\n".join(bad)) if bad else None
     stale = {}
     for (who, o), hit in left.items():

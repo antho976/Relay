@@ -54,14 +54,14 @@ static void split(Coat *c) {
 /// Every crack a little bent, the same for the two plates beside it.
 static D2 bent(const Coat *c, double u, double v) {
     const uint64_t s = c->e.seed + 90; const double b = least(c->how->bite * 0.03, 0.012), f = least(b * 0.4, 0.0025);
-    return (D2){{u + b * torn_lumps(s, u, v, 0.16) + f * torn_lumps(s + 1, u, v, 0.022), v + b * torn_lumps(s + 2, u, v, 0.16) + f * torn_lumps(s + 3, u, v, 0.022)}};
+    return (D2){{u + b * torn_lumps(s, u, v, 0.16) + f * torn_lumps(s + 1, u, v, 0.05), v + b * torn_lumps(s + 2, u, v, 0.16) + f * torn_lumps(s + 3, u, v, 0.05)}};
 }
 static D2s outline(const Coat *c, Mem *m, const Plate *p) {
     D2s o = {0};
     // Amid what is gone nobody sees how it ran.
     if (p->d < -p->r * 2.5 - c->how->bite * 0.1) return p->p;
     for (size_t i = 0; i < p->p.n; i++) {
-        const D2 a = p->p.p[i], b = p->p.p[(i + 1) % p->p.n]; const size_t n = place(within(ceil(hypot(b.c[0] - a.c[0], b.c[1] - a.c[1]) / most(0.016, p->r * 0.12)), 1., 40.));
+        const D2 a = p->p.p[i], b = p->p.p[(i + 1) % p->p.n]; const size_t n = place(within(ceil(hypot(b.c[0] - a.c[0], b.c[1] - a.c[1]) / most(0.03, p->r * 0.25)), 1., 24.));
         for (size_t k = 0; k < n; k++) { const double t = (double)k / (double)n; PUSH(m, o, bent(c, a.c[0] + (b.c[0] - a.c[0]) * t, a.c[1] + (b.c[1] - a.c[1]) * t)); }
     }
     return o;
@@ -88,7 +88,7 @@ static Mesh plate(const Coat *c, Mem *m, const Plate *p, double grow, double sla
 }
 /// A hair crack along one side of a plate, widest where it begins.
 static Mesh hair(const Coat *c, Mem *m, const Plate *p, size_t side, double wide_) {
-    const D2 a = p->p.p[side % p->p.n], b = p->p.p[(side + 1) % p->p.n]; const double l = hypot(b.c[0] - a.c[0], b.c[1] - a.c[1]), nu = -(b.c[1] - a.c[1]) / most(l, 1e-9), nv = (b.c[0] - a.c[0]) / most(l, 1e-9), over = 0.02; const uint32_t n = (uint32_t)within(ceil(l / 0.02), 2., 60.);
+    const D2 a = p->p.p[side % p->p.n], b = p->p.p[(side + 1) % p->p.n]; const double l = hypot(b.c[0] - a.c[0], b.c[1] - a.c[1]), nu = -(b.c[1] - a.c[1]) / most(l, 1e-9), nv = (b.c[0] - a.c[0]) / most(l, 1e-9), over = 0.02; const uint32_t n = (uint32_t)within(ceil(l / 0.06), 2., 40.);
     V3s at = {0}; Tris t = {0}; const bool turned = holds(c, a.c[0], a.c[1]) > holds(c, b.c[0], b.c[1]);
     for (uint32_t i = 0; i <= n; i++) {
         const double x = (double)i / n, w = wide_ * (0.12 + 0.88 * (turned ? x : 1. - x)) / 2.; const D2 q = bent(c, a.c[0] + (b.c[0] - a.c[0]) * x, a.c[1] + (b.c[1] - a.c[1]) * x);
@@ -121,7 +121,7 @@ Why torn_flakes(Mem *mem, const Mesh *m_, const Torn_ *how, TornPieces *out) {
         if (p->gone || p->loose) { const Mesh k = plate(&c, m, p, p->gone ? 0.003 : 0.0004, p->gone ? slant : 0.); if (!shop_body(shop, &k, true, "a plate", &x)) PUSH(m, cut, x); }
         else if (p->d < how->bite * 0.4 && hash_unit(p->id, 7) < 0.4) { const Mesh k = hair(&c, m, p, (size_t)(hash_unit(p->id, 8) * (double)p->p.n), 0.0012 + 0.002 * hash_unit(p->id, 10)); if (!shop_body(shop, &k, true, "a crack", &x)) PUSH(m, cut, x); }
     }
-    const Body stands = cut.n ? torn_whole(shop, m, shop_mix(shop, coat, shop_mix_all(shop, cut.p, cut.n, BODY_JOIN), BODY_CUT), thick * how->bite * how->bite * 0.004) : coat;
+    const Body stands = cut.n ? torn_whole(shop, m, shop_mix(shop, coat, torn_joined(shop, cut.p, cut.n), BODY_CUT), thick * how->bite * how->bite * 0.004) : coat;
     if (torn_mesh(shop, m, stands, how->slot, &one)) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one)}));
     for (size_t i = 0; i < c.all.n; i++) {
         // Loose ones hang on by one side and lean out.
@@ -134,12 +134,10 @@ Why torn_flakes(Mem *mem, const Mesh *m_, const Torn_ *how, TornPieces *out) {
         PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one)}));
     }
     sort_keyed(m, &order, &spare, 1);
-    size_t made = 0;
-    for (size_t i = 0; i < order.n && made < how->most_; i++) {
-        const Mesh k = plate(&c, m, &c.all.p[order.p[i].v], -0.0004, 0.);
-        if (shop_body(shop, &k, true, "a plate", &x) || !torn_mesh(shop, m, shop_mix(shop, coat, x, BODY_KEEP), how->slot, &one)) continue;
-        PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one), .lump = order.p[i].v, .fell = true})); made++;
-    }
+    Bodies in = {0}; TornPieces made = {0};
+    for (size_t i = 0; i < order.n && in.n < how->most_; i++) { const Mesh k = plate(&c, m, &c.all.p[order.p[i].v], -0.0004, 0.); if (!shop_body(shop, &k, true, "a plate", &x)) PUSH(m, in, x); }
+    torn_each(shop, mem, coat, in.p, in.n, how->slot, how->threads, &made);
+    for (size_t i = 0; i < in.n; i++) if (faces_of(&made.p[i].mesh)) { made.p[i].lump = (uint32_t)i; made.p[i].fell = true; PUSH(mem, *out, made.p[i]); }
     shop_close(shop); mem_close(m);
     return NULL;
 }

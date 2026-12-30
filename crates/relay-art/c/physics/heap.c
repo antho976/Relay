@@ -95,8 +95,10 @@ static void cored(Mem *m, const Net *g, const Reals *core, Heap *out) {
             if (step < g->cell * 2.5 && OPEN(edge[e][0], edge[e][1], h)) { const int l = lot[a] < lot[b] ? lot[a] : lot[b]; lot[a] = lot[b] = l; }
         }
         for (int l = 0; l < 4; l++) {
-            double sum = 0., many = 0.; bool with = false;
-            for (int k = 0; k < 4; k++) if (is[k] && lot[k] == l) { sum += g->ground.p[c[k]] + core->p[c[k]]; many += 1.; with = with || core->p[c[k]] > 0.; }
+            double sum = 0., many = 0.; bool with = false, ends_ = false;
+            for (int k = 0; k < 4; k++) if (is[k] && lot[k] == l) { sum += g->ground.p[c[k]] + core->p[c[k]]; many += 1.; with = with || core->p[c[k]] > 0.; ends_ = ends_ || !(core->p[c[k]] > 0.); }
+            // Where it ends it goes down into the ground.
+            if (ends_ && with) { sum = 0.; for (int k = 0; k < 4; k++) if (is[k] && lot[k] == l) sum += g->ground.p[c[k]] - 0.03; }
             if (!with || !(sum / many > -1e8)) continue;
             for (int k = 0; k < 4; k++) if (is[k] && lot[k] == l) at[k].p[c[k]] = (uint32_t)out->core.n;
             PUSH(m, out->core, thin(d3(g->x + (double)i * g->cell, g->y + (double)j * g->cell, sum / many)));
@@ -138,14 +140,22 @@ static void kinds_some(void *of, size_t a, size_t b) {
         PhThing *t = thing_new(w->m, "piece", k->mesh, (Words){w->ask->mats.p, w->ask->mats.n, w->ask->mats.cap}, &made, big < 0.45 ? 1 : big < 1.2 ? 4 : 10, 1);
         // What a hull has more corners than a stone needs is left out: the outermost some ways round stay.
         for (size_t s = 0; s < t->shapes.n; s++) {
-            Convex *c = &t->shapes.p[s], less; D3s few = {0}; Ids had = {0};
-            if (c->p.n <= 24 || c->r > 1e-6) continue;
-            for (int q = 0; q < 26; q++) {
-                const double z = 1. - (2. * q + 1.) / 26., r = sqrt(1. - z * z), an = q * 2.399963229728653; const uint32_t at = (uint32_t)convex_far(c, d3(cos(an) * r, sin(an) * r, z), 0); bool is = false;
-                for (size_t h = 0; h < had.n; h++) is = is || had.p[h] == at;
-                if (!is) { PUSH(w->m, had, at); PUSH(w->m, few, c->p.p[at]); }
+            Convex *c = &t->shapes.p[s], less;
+            if (c->p.n <= 8 || c->r > 1e-6) continue;
+            // A brick with its edges off is a box of eight; else the six ways between as well; else some all round.
+            const D3 l = dsub(c->hi, c->lo); const double was = convex_volume(c);
+            for (int how = 0; how < 3; how++) {
+                D3s few = {0}; Ids had = {0}; const int many = how == 0 ? 8 : how == 1 ? 14 : 26;
+                if ((size_t)many >= c->p.n + 8) break;
+                for (int q = 0; q < many; q++) {
+                    const double z = 1. - (2. * q + 1.) / 26., r = sqrt(1. - z * z), an = q * 2.399963229728653; D3 way = d3(cos(an) * r, sin(an) * r, z); bool is = false;
+                    if (how < 2) way = q < 8 ? d3((q & 1 ? 1. : -1.) / most(l.c[0], 1e-6), (q & 2 ? 1. : -1.) / most(l.c[1], 1e-6), (q & 4 ? 1. : -1.) / most(l.c[2], 1e-6)) : d3((q - 8) / 2 == 0 ? q % 2 * 2. - 1. : 0., (q - 8) / 2 == 1 ? q % 2 * 2. - 1. : 0., (q - 8) / 2 == 2 ? q % 2 * 2. - 1. : 0.);
+                    const uint32_t at = (uint32_t)convex_far(c, way, 0);
+                    for (size_t h = 0; h < had.n; h++) is = is || had.p[h] == at;
+                    if (!is) { PUSH(w->m, had, at); PUSH(w->m, few, c->p.p[at]); }
+                }
+                if (few.n >= 4 && convex_hull(w->m, few, &less) && (how == 2 || convex_volume(&less) > was * 0.88)) { *c = less; break; }
             }
-            if (few.n >= 4 && convex_hull(w->m, few, &less)) *c = less;
         }
         double volume = 0., far = 0.;
         for (size_t s = 0; s < t->shapes.n; s++) { volume += convex_volume(&t->shapes.p[s]); far = most(far, dlen(dsub(t->shapes.p[s].middle, t->heft.at)) + t->shapes.p[s].reach); }
@@ -179,7 +189,7 @@ static bool span_of(const Net *g, D3 lo, D3 hi, Span *s) {
     return true;
 }
 #define CELLS(g, s, c) for (size_t j_ = (s).j0; j_ <= (s).j1; j_++) for (size_t c = CELL(g, (s).i0, j_); c <= CELL(g, (s).i1, j_); c++)
-typedef struct { PhBody b; uint32_t of; double size; D3 lo, hi; bool own; } Lying;
+typedef struct { PhBody b; uint32_t of; double size; D3 lo, hi; int tries; } Lying;
 LIST(Lying, Lyings);
 
 static int by_order(const Next *a, const Next *b) { return a->turn != b->turn ? a->turn < b->turn ? -1 : 1 : a->order < b->order ? -1 : a->order > b->order; }
@@ -194,7 +204,8 @@ static void in_turn(Mem *m, Nexts *l) {
 }
 /// So deep a cover, in pieces: the large ones as many as are told, of the small ones what is left of it.
 static Nexts chosen(Mem *m, const HeapAsk *ask, const Kinds *kinds, double room, PhDice *d, size_t *under) {
-    Keyeds k = {0}, spare = {0}; Nexts o = {0}; double left = room, all = 0.; Reals each = {0};
+    Keyeds k = {0}, spare = {0}; Nexts o = {0}; double left = room, all = 0.; Reals each = {0}, num = {0};
+    SIZED(m, num, kinds->n); FILL(num, 0.);
     for (size_t i = 0; i < kinds->n; i++) {
         const HeapKind *h = &ask->of.p[i]; const double s = cbrt((square(h->lo) + square(h->hi)) * (h->lo + h->hi) / 4.);
         PUSH(m, each, kinds->p[i].volume * s * s * s); all += each.p[i] * (double)h->n;
@@ -208,6 +219,21 @@ static Nexts chosen(Mem *m, const HeapAsk *ask, const Kinds *kinds, double room,
         if (all > left && !h->as_it_is) n = place(ceil((double)h->n * most(left / all, least(1., left * 0.4 / own))));
         if (n > h->n) n = h->n;
         *under += h->n - n; left = most(left - each.p[i] * (double)n, 0.); all = most(all - own, 1e-12);
+        num.p[i] = (double)n;
+    }
+    // Too many to be drawn: each kind gets of the triangles what it would cover of the heap.
+    Reals few = {0}; double rest = ask->tris; bool full = false;
+    for (size_t i = 0; i < num.n; i++) PUSH(m, few, ask->tris > 0. ? -1. : num.p[i]);
+    while (ask->tris > 0. && !full) {
+        double sum = 0.; full = true;
+        for (size_t i = 0; i < num.n; i++) if (few.p[i] < 0.) sum += num.p[i] * square(cbrt(each.p[i]));
+        const double now = rest;
+        for (size_t i = 0; i < num.n; i++) if (few.p[i] < 0. && (!(sum > 0.) || now * square(cbrt(each.p[i])) / sum >= ask->of.p[i].tris)) { few.p[i] = num.p[i]; rest = most(rest - num.p[i] * ask->of.p[i].tris, 0.); full = false; }
+        if (full) for (size_t i = 0; i < num.n; i++) if (few.p[i] < 0.) few.p[i] = ceil(rest * num.p[i] * square(cbrt(each.p[i])) / sum / ask->of.p[i].tris);
+    }
+    for (size_t q = 0; q < k.n; q++) {
+        const size_t i = k.p[q].v; const HeapKind *h = &ask->of.p[i]; const size_t n = (size_t)(h->as_it_is ? num.p[i] : least(num.p[i], few.p[i]));
+        *under += (size_t)num.p[i] - n;
         for (size_t c = 0; c < n; c++) {
             const double s = h->lo * pow(h->hi / h->lo, phdice_one(d)), turn = phdice_one(d), order = phdice_from(d, 0.75, 1.33);
             PUSH(m, o, ((Next){(uint32_t)i, s, h->as_it_is ? 0 : (int)floor(turn * turn * 4.), -kinds->p[i].size * s * order}));
@@ -217,19 +243,27 @@ static Nexts chosen(Mem *m, const HeapAsk *ask, const Kinds *kinds, double room,
     return o;
 }
 
-typedef struct { const HeapAsk *ask; Net *g; const Kinds *kinds; const PhGround *ground, *core; PhDice *d; double floor_; Heap *out; Mem *keep; Lyings all; } Pour;
+typedef struct { const HeapAsk *ask; Net *g; const Kinds *kinds; const PhGround *ground, *core; PhDice *d; double floor_; Heap *out; Mem *keep; Lyings all, on_way; } Pour;       // on_way: those of the last lot that had not come to rest: they go on in the next
 /// One lot: let go of side by side over what lies there, and left to come to rest.
 static bool lot(Pour *w, Nexts *next, size_t *from) {
     Net *g = w->g; Mem own_, *m = &own_; mem_open(m);
     World o = phworld_new(m, w->ask->threads); Flags taken_ = {0}; Reals sum = {0}; Lyings fall = {0}; Ats body = {0}; double total = 0., high = -MOST_D;
     enum { LOT = 700, TRIES = 14 };
     o.has_floor = !w->ground; o.floor = w->floor_;
+    o.dt = 1. / 100.; o.steps = 2;
     phworld_alone(&o, true); phworld_slow(&o, 3.5);
     if (w->ground) PUSH(m, o.ground, ((PhLand){w->ground, 0.75, 0.05}));
-    if (w->core) PUSH(m, o.ground, ((PhLand){w->core, 0.85, 0.02}));
+    if (w->core) PUSH(m, o.ground, ((PhLand){w->core, 1.7, 0.02}));
     SIZED(m, taken_, g->top.n); FILL(taken_, 0);
     for (size_t c = 0; c < g->need.n; c++) { total += most(g->need.p[c], 0.) + 1e-9 * g->sand.p[c]; PUSH(m, sum, total); }
-    size_t failed = 0;
+    size_t failed = 0; const bool last = *from >= next->n;
+    for (size_t i = 0; i < w->on_way.n; i++) {
+        Lying l = w->on_way.p[i]; Span s; D3 lo, hi;
+        l.b.damp = last ? 3. : 0.4; box_of(&l.b, &lo, &hi);
+        if (span_of(g, lo, hi, &s)) CELLS(g, s, c) taken_.p[c] = 1;
+        PUSH(m, fall, l); PUSH(m, body, phworld_add(&o, l.b));
+    }
+    w->on_way.n = 0;
     while (*from < next->n && fall.n < LOT && failed < 40) {
         Next *x = &next->p[*from]; const Kind_ *k = &w->kinds->p[x->of]; const HeapKind *h = &w->ask->of.p[x->of]; bool is = false;
         const Convexes *shapes = sized(w->keep, &k->t->shapes, x->size); Heft heft = k->t->heft; const double s3 = x->size * x->size * x->size;
@@ -296,7 +330,7 @@ static bool lot(Pour *w, Nexts *next, size_t *from) {
         CELLS(g, s, c) shows = shows || g->top.p[c] < l->hi.c[2] + 0.02;
         if (shows) phworld_add(&o, l->b);
     }
-    const double end = 5.; bool going = true;
+    const double end = 3.; bool going = true;
     for (size_t step = 0; going && o.time < end; step++) {
         phworld_step(&o);
         size_t loud = 0;
@@ -309,13 +343,14 @@ static bool lot(Pour *w, Nexts *next, size_t *from) {
             if (o.time > 0.35 && ddot(b->v, b->v) < 0.09) b->damp = least(b->damp + 0.15, 14.);
         }
         // The last few of many are held where they are.
-        going = loud > moving / 100;
+        going = loud > (o.time > 1.5 ? moving / 25 : moving / 100);
         if (step % 16 == 0 && w->ask->go_on && !w->ask->go_on(w->ask->of_)) { mem_close(m); return false; }
     }
     w->out->seconds += o.time;
     for (size_t i = 0; i < fall.n; i++) {
         PhBody b = o.bodies.p[body.p[i]]; Lying l = fall.p[i]; Span s;
         if (b.gone) { if (!w->out->lost++) w->out->lost_at = l.b.at.x; continue; }
+        if (!b.asleep && (dlen(b.v) > 0.06 || dlen(b.w) > 0.8) && l.tries < 6) { l.b = b; l.tries++; PUSH(w->keep, w->on_way, l); continue; }
         if (!b.asleep && dlen(b.v) > 0.25) { if (!w->out->rock++) w->out->rock_at = b.at.x; }
         b.mass = 0.; b.inertia = D33_NONE; b.v = b.w = D0; b.asleep = false;
         l.b = b;
@@ -336,18 +371,19 @@ static bool lot(Pour *w, Nexts *next, size_t *from) {
 
 const char *heap_pour(Mem *mem, const HeapAsk *ask, Heap *out) {
     Mem own_, *m = &own_; mem_open(m);
-    const char *why = NULL; Kinds kinds = {0}; Net g = {0}; double volume = 0., span = 0., many = 0.; bool all_own = true; PhDice d = {ask->seed * 0x9E3779B97F4A7C15ull + 71};
+    const char *why = NULL; Kinds kinds = {0}; Net g = {0}; double volume = 0., span = 0., cover_ = 0., many = 0.; bool all_own = true; PhDice d = {ask->seed * 0x9E3779B97F4A7C15ull + 71};
     *out = (Heap){0};
     SIZED(m, kinds, ask->of.n); FILL(kinds, ((Kind_){0}));
     share(ask->of.n, 1, ask->threads, kinds_some, &(Making){ask, m, &kinds});
     for (size_t i = 0; i < kinds.n; i++) {
         const HeapKind *h = &ask->of.p[i]; const double s = cbrt((square(h->lo) + square(h->hi)) * (h->lo + h->hi) / 4.);
-        volume += kinds.p[i].volume * s * s * s * (double)h->n; span += cbrt(most(kinds.p[i].volume, 0.)) * s * (double)h->n; many += (double)h->n; all_own = all_own && h->as_it_is;
+        volume += kinds.p[i].volume * s * s * s * (double)h->n; many += (double)h->n; { const double r = cbrt(most(kinds.p[i].volume, 0.)) * s; span += r * r * r * (double)h->n; cover_ += r * r * (double)h->n; } all_own = all_own && h->as_it_is;
     }
 #define NO(...) do { why = rig_words(mem, __VA_ARGS__); mem_close(m); return why; } while (0)
     if (!(many > 0.) || !(volume > 0.)) NO("there is nothing to let fall: the pieces have no volume, or n is 0");
     if (!ask->at.n && !all_own) NO("heap() is not told where: at=[(x, y), ..]");
-    const double usual = span / many;
+    // As large as what covers most: a thousand chips are not what a heap is made of, nor is its one slab.
+    const double usual = span / cover_;
     // As far as sand of that much could lie about each place.
     D3 lo = d3(MOST_D, MOST_D, MOST_D), hi = d3(-MOST_D, -MOST_D, -MOST_D), glo = lo, ghi = hi; double much = 0.;
     for (size_t i = 0; i < ask->on.n; i++) for (int k = 0; k < 3; k++) { glo = dlower(glo, ask->on.p[i].p[k]); ghi = dupper(ghi, ask->on.p[i].p[k]); }
@@ -418,7 +454,24 @@ const char *heap_pour(Mem *mem, const HeapAsk *ask, Heap *out) {
     if (under.n) inner = terrain_new(m, under);
     Nexts next = chosen(m, ask, &kinds, all_own ? MOST_D : room * square(g.cell) * 0.55, &d, &out->under);
     Pour w = {.ask = ask, .g = &g, .kinds = &kinds, .ground = near.n ? &ground : NULL, .core = under.n ? &inner : NULL, .d = &d, .floor_ = near.n ? glo.c[2] : 0., .out = out, .keep = m};
-    for (size_t at = 0; at < next.n;) if (!lot(&w, &next, &at)) NO("stopped");
+    for (size_t at = 0; at < next.n || w.on_way.n;) if (!lot(&w, &next, &at)) NO("stopped");
+    // Where the core still shows, some of those that were to lie in it, the small ones.
+    size_t more = ask->tris > 0. ? next.n / 6 : SIZE_MAX;
+    for (int go = 0; go < 4 && out->under && more && heaped > 0.; go++) {
+        size_t bare = 0; double small = 0., all = 0.; Nexts few = {0};
+        for (size_t c = 0; c < cells; c++) { const bool is = core.p[c] > 0. && g.top.p[c] < g.ground.p[c] + core.p[c] + 0.3 * usual; g.need.p[c] = is ? 1. : 0.; g.sand.p[c] = 0.; bare += is; }
+        for (size_t i = 0; i < kinds.n; i++) if (kinds.p[i].t && kinds.p[i].size * ask->of.p[i].lo < usual * 2.5) small += (double)ask->of.p[i].n;
+        const size_t n = (size_t)least((double)(out->under < more ? out->under : more), ceil((double)bare * square(g.cell / usual) * 0.9));
+        if (n < 3 || !(small > 0.)) break;
+        for (size_t c = 0; c < n; c++) {
+            const double t = phdice_one(&d) * small, u = phdice_one(&d); size_t i = 0; all = 0.;
+            for (size_t q = 0; q < kinds.n; q++) if (kinds.p[q].t && kinds.p[q].size * ask->of.p[q].lo < usual * 2.5 && ask->of.p[q].n) { i = q; all += (double)ask->of.p[q].n; if (all > t) break; }
+            const HeapKind *h = &ask->of.p[i]; const double hi = most(h->lo, least(h->hi, usual * 2.5 / kinds.p[i].size));
+            PUSH(m, few, ((Next){(uint32_t)i, h->lo * pow(hi / h->lo, u), 0, 0.}));
+        }
+        out->under -= n; more -= n;
+        for (size_t at = 0; at < few.n || w.on_way.n;) if (!lot(&w, &few, &at)) NO("stopped");
+    }
     // Where each point of its mesh went; and how much of it one sees.
     Tri3s seen = {0}; Ids from = {0};
     for (size_t i = 0; i < w.all.n; i++) {

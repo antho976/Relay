@@ -214,6 +214,9 @@ static const char fine_[] = {
 static const char small_[] = {
 #embed "small.txt"
 };
+static const char heaps_[] = {
+#embed "heaps.txt"
+};
 static const char crowds_[] = {
 #embed "crowds.txt"
 };
@@ -298,6 +301,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
     {"open", {open_, sizeof open_}}, {"apart", {open_, sizeof open_}}, {"take", {open_, sizeof open_}}, {"detach", {open_, sizeof open_}}, {"part", {open_, sizeof open_}},
     {"python", {python_, sizeof python_}}, {"numpy", {python_, sizeof python_}}, {"arrays", {python_, sizeof python_}},
+    {"heaps", {heaps_, sizeof heaps_}}, {"heap", {heaps_, sizeof heaps_}}, {"rubble", {heaps_, sizeof heaps_}}, {"debris", {heaps_, sizeof heaps_}}, {"broken", {heaps_, sizeof heaps_}},
     {"stages", {stages_, sizeof stages_}}, {"states", {stages_, sizeof stages_}}, {"damage", {stages_, sizeof stages_}}, {"season", {stages_, sizeof stages_}},
     {"roads", {roads_, sizeof roads_}}, {"road", {roads_, sizeof roads_}}, {"bridge", {roads_, sizeof roads_}}, {"bridges", {roads_, sizeof roads_}}, {"town", {roads_, sizeof roads_}}, {"towns", {roads_, sizeof roads_}}, {"railway", {roads_, sizeof roads_}},
     {"kits", {kits_, sizeof kits_}}, {"kit", {kits_, sizeof kits_}}, {"pieces", {kits_, sizeof kits_}}, {"modular", {kits_, sizeof kits_}}, {"snap", {kits_, sizeof kits_}},

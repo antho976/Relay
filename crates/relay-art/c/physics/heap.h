@@ -11,12 +11,13 @@ LIST(const char *, HeapNames);
 typedef struct { D3 at; bool high; double wide, much; } HeapSpot;
 LIST(HeapSpot, HeapSpots);
 /// One mesh, how many of it, from what size to what size.
-typedef struct { const Mesh *mesh; size_t n; double lo, hi; bool as_it_is; } HeapKind;       // as_it_is: each falls from where it is
+typedef struct { const Mesh *mesh; size_t n; double lo, hi; bool as_it_is; double tris; } HeapKind;       // as_it_is: each falls from where it is; tris: what one of them costs of `tris`
 LIST(HeapKind, HeapKinds);
 typedef struct {
     HeapKinds of; PhTris on; HeapSpots at; double steep;        // steep: degrees, how it lies as sand
     HeapNames mats; const char *stuff;                              // by the names of their materials, or all of one (NULL: none told)
     bool core; double cover;                                    // cover: how deep pieces lie over the core, metres; 0: as their size wants
+    double tris;                                                // about so many triangles are to be seen in the end: of the commonest kinds fewer fall then; 0: any
     uint64_t seed; unsigned threads;
     bool (*go_on)(void *of); void *of_;
 } HeapAsk;

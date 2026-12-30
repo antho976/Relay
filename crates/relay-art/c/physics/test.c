@@ -498,7 +498,7 @@ static bool heaped(unsigned threads, size_t n) {
     block_on(m, &at[3], &tris[3], d3(-8., -8., -.5), d3(8., 8., 0.)); block_on(m, &at[3], &tris[3], d3(-3., 1., -.1), d3(3., 1.4, 2.5));
     for (int k = 0; k < 4; k++) of[k] = mesh_of_tris(m, at[k], tris[k]);
     HeapAsk ask = {.on = phys_soup(m, &of[3], NULL), .steep = 35., .core = true, .seed = 3, .threads = threads, .stuff = "brick"}; Heap h;
-    PUSH(m, ask.of, ((HeapKind){&of[0], n / 2, .8, 1.1, false})); PUSH(m, ask.of, ((HeapKind){&of[1], n / 2, .6, 1.4, false})); PUSH(m, ask.of, ((HeapKind){&of[2], 1 + n / 100, .7, 1.2, false}));
+    PUSH(m, ask.of, ((HeapKind){&of[0], n / 2, .8, 1.1, false, 1.})); PUSH(m, ask.of, ((HeapKind){&of[1], n / 2, .6, 1.4, false, 1.})); PUSH(m, ask.of, ((HeapKind){&of[2], 1 + n / 100, .7, 1.2, false, 1.}));
     PUSH(m, ask.at, ((HeapSpot){.at = d3(0., 0., 1.8), .high = true, .wide = 1.5, .much = 1.}));
     const char *why = heap_pour(m, &ask, &h);
     if (why) { printf("%s\n", why); return false; }

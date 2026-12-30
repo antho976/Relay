@@ -638,6 +638,9 @@ elif of == "door":
     for f in sorted(files("tests/png/*.png"))[:4]:
         b = read(f)
         if len(b) < 4000: said(10, b)
+    loose = npz(zipfile.ZIP_STORED, **{k: box[k] for k in ("v", "f", "uv", "mat")}, each=npy("<u4", (1, 2), [8, 12]))
+    for k in (11, 12, 13): said(k, loose)
+    said(11, loose, npz(zipfile.ZIP_STORED, v=npy("<f4", (4, 3), [-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0]), f=npy("<u4", (2, 3), [0, 1, 2, 0, 2, 3])))
     dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "v.npy", "f.npy", "uv.npy", "n.npy", "mat.npy", "dense.npy", "each.npy", "color0.npy", "orm0.npy", "turn.npy", "4294967295", "\xff\xff\x7f\x7f"])
 elif of in ("probe", "onto"):
     for b in glbs():

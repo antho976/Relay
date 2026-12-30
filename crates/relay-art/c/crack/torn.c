@@ -105,11 +105,32 @@ bool torn_mesh(Shop *s, Mem *m, Body b, uint32_t slot, Mesh *out) {
     return true;
 }
 
+Body torn_joined(Shop *s, const Body *of, size_t n) {
+    if (n < 3) return shop_mix_all(s, of, n, BODY_JOIN);
+    const Body a = torn_joined(s, of, n / 2), b = torn_joined(s, of + n / 2, n - n / 2), o = shop_mix(s, a, b, BODY_JOIN);
+    if (n > 3) shop_drop(s, a);
+    shop_drop(s, b);
+    return o;
+}
+typedef struct { Shop *s; Mem *mem; Body of; const Body *in; uint32_t slot; TornPieces *out; } Eachs;
+static void each_some(void *of, size_t from, size_t to) {
+    const Eachs *e = of;
+    for (size_t i = from; i < to; i++) {
+        Mem own; mem_open(&own); Mesh one; const Body b = shop_mix(e->s, e->of, e->in[i], BODY_KEEP);
+        e->out->p[i] = (TornPiece){0};
+        if (torn_mesh(e->s, &own, b, e->slot, &one)) e->out->p[i].mesh = mesh_copy(e->mem, &one);
+        shop_drop(e->s, b); mem_close(&own);
+    }
+}
+void torn_each(Shop *s, Mem *mem, Body of, const Body *in, size_t n, uint32_t slot, unsigned threads, TornPieces *out) {
+    SIZED(mem, *out, n);
+    share(n, 1, threads, each_some, &(Eachs){s, mem, of, in, slot, out});
+}
 /// Without the crumbs and slivers of less than so much; what is left over of nothing is empty.
 Body torn_whole(Shop *s, Mem *m, Body b, double least_) {
     const Bodies all = shop_apart(s, m, b); Bodies keep = {0};
     for (size_t i = 0; i < all.n; i++) if (shop_volume(s, all.p[i]) >= least_) PUSH(m, keep, all.p[i]);
-    return keep.n == all.n ? b : shop_mix_all(s, keep.p, keep.n, BODY_JOIN);
+    return keep.n == all.n ? b : torn_joined(s, keep.p, keep.n);
 }
 
 // ---- bricks
@@ -354,7 +375,7 @@ static Body blocks(Wall_ *w, Shop *shop, Mem *m, const Ids *of, double grow, dou
         if (!shop_body(shop, &b, true, "a break", &x)) PUSH(m, all, x);
         i = j;
     }
-    return shop_mix_all(shop, all.p, all.n, BODY_JOIN);
+    return torn_joined(shop, all.p, all.n);
 }
 static Why wall_off(Mem *mem, Wall_ *w, const Mesh *part, TornPieces *out) {
     Mem *m = w->m; Shop *shop = shop_open(m, w->how->threads); Body wall, gone; Ids fell = {0}; Mesh one; const double j = w->how->joint; uint32_t lumps = 0; const D3 step = w->how->brick;
@@ -392,7 +413,7 @@ static Why wall_off(Mem *mem, Wall_ *w, const Mesh *part, TornPieces *out) {
             if (!shop_body(shop, &k, true, "a joint", &x)) PUSH(m, more, x);
         }
     }
-    const Body tool = shop_mix_all(shop, more.p, more.n, BODY_JOIN); Body stands = shop_mix(shop, wall, tool, BODY_CUT);
+    const Body tool = torn_joined(shop, more.p, more.n); Body stands = shop_mix(shop, wall, tool, BODY_CUT);
     for (size_t i = 0; i < w->all.n; i++) {
         const Brick *b = &w->all.p[i]; V3s about = {0}; Body by, there;
         if (b->is != TORN_CUT) continue;
@@ -415,10 +436,10 @@ static Why wall_off(Mem *mem, Wall_ *w, const Mesh *part, TornPieces *out) {
     for (size_t i = 0; i < fell.n; i++) { const Brick *b = &w->all.p[fell.p[i]]; near.p[b->lump] = least(near.p[b->lump], fabs(b->d)); PUSH(m, lot.p[b->lump], fell.p[i]); }
     for (size_t i = 0; i < lumps; i++) if (lot.p[i].n) PUSH(m, k, ((Keyed){dkey(near.p[i]), (uint32_t)i}));
     sort_keyed(m, &k, &spare, 1);
-    for (size_t i = 0; i < k.n && i < w->how->most_; i++) {
-        Mesh piece; const Body b = shop_mix(shop, wall, blocks(w, shop, m, &lot.p[k.p[i].v], -j * 0.25, 0.05), BODY_KEEP);
-        if (torn_mesh(shop, m, b, w->how->slot, &piece)) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &piece), .lump = k.p[i].v, .fell = true}));
-    }
+    Bodies in = {0}; TornPieces piece = {0};
+    for (size_t i = 0; i < k.n && i < w->how->most_; i++) PUSH(m, in, blocks(w, shop, m, &lot.p[k.p[i].v], -j * 0.25, 0.05));
+    torn_each(shop, mem, wall, in.p, in.n, w->how->slot, w->how->threads, &piece);
+    for (size_t i = 0; i < in.n; i++) if (faces_of(&piece.p[i].mesh)) { piece.p[i].lump = k.p[i].v; piece.p[i].fell = true; PUSH(mem, *out, piece.p[i]); }
     shop_close(shop);
     return NULL;
 }
@@ -446,7 +467,7 @@ static Why others_off(Mem *mem, Mem *m, const Mesh *part, const Torn_ *how, Torn
     else if (stay.n) {
         Mesh one;
         bad = torn_body(shop, m, part, &all);
-        if (!bad) { Body b = all; if (gone.n) b = torn_whole(shop, m, shop_mix(shop, all, shop_mix_all(shop, gone.p, gone.n, BODY_JOIN), BODY_CUT), shop_volume(shop, all) / (double)most_u(made.n, 1) * 0.15); if (torn_mesh(shop, m, b, how->slot, &one)) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one)})); }
+        if (!bad) { Body b = all; if (gone.n) b = torn_whole(shop, m, shop_mix(shop, all, torn_joined(shop, gone.p, gone.n), BODY_CUT), shop_volume(shop, all) / (double)most_u(made.n, 1) * 0.15); if (torn_mesh(shop, m, b, how->slot, &one)) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one)})); }
         else bad = solid_why(mem, "%s", bad);
     }
     shop_close(shop);

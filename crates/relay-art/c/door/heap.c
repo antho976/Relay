@@ -42,20 +42,20 @@ static void told_at(Door *d, const char *key, size_t n, D3 at) {
     jot_set(m, d->say, key, l);
 }
 const char *door_heap(Door *d) {
-    Mem *m = d->m; DoorMeshes each = {0}; const char *why = door_each(d, &d->in.p[0], &each); const Tree *n = jot_get(d->req, "n"), *size = jot_get(d->req, "sizes"), *at = jot_get(d->req, "at");
-    HeapAsk ask = {.steep = door_real(d, "steep", 35.), .core = jot_yes(jot_get(d->req, "core")), .cover = door_real(d, "cover", 0.), .seed = (uint64_t)within(door_real(d, "seed", 1.), 0., 4e9), .threads = d->threads, .go_on = d->go_on, .of_ = d->of};
+    Mem *m = d->m; DoorMeshes each = {0}; const char *why = door_each(d, &d->in.p[0], &each); const Tree *n = jot_get(d->req, "n"), *size = jot_get(d->req, "sizes"), *at = jot_get(d->req, "at"), *cost = jot_get(d->req, "cost");
+    HeapAsk ask = {.steep = door_real(d, "steep", 35.), .core = jot_yes(jot_get(d->req, "core")), .cover = door_real(d, "cover", 0.), .seed = (uint64_t)within(door_real(d, "seed", 1.), 0., 4e9), .threads = d->threads, .go_on = d->go_on, .tris = within(door_real(d, "tris", 0.), 0., 1e12), .of_ = d->of};
     double total = 0.; Text stuff;
     if (why) return why;
     if (!(ask.steep >= 5. && ask.steep <= 60.)) return "steep is how steep it lies, 5 to 60 degrees";
     if (!(ask.cover >= 0. && ask.cover < 1e3)) return "cover is how deep the pieces lie over the core, in metres";
     if (jot_word(jot_get(d->req, "stuff"), &stuff)) { ask.stuff = jot_word_of(m, stuff); if (!phys_stuff_named(ask.stuff)) return jot_fmt(m, "nothing is known of %s: stone, brick, wood, glass, steel ..", ask.stuff); }
-    if (size->kind != JSON_LIST || size->n != each.n || (!jot_none(n) && (n->kind != JSON_LIST || n->n != each.n))) return "heap() wants a size from and to, and a number, for each piece";
+    if (size->kind != JSON_LIST || size->n != each.n || (!jot_none(n) && (n->kind != JSON_LIST || n->n != each.n)) || (!jot_none(cost) && (cost->kind != JSON_LIST || cost->n != each.n))) return "heap() wants a size from and to, and a number, for each piece";
     for (size_t i = 0; i < each.n; i++) {
         double s[2], many = 1.;
         if (!reals_at(jot_at(size, i), 2, s) || !(s[0] > 1e-3 && s[1] >= s[0] && s[1] <= 1e3)) return jot_fmt(m, "size of piece %zu is from and to, over 0, the smaller first", i);
         if (!jot_none(n) && (!jot_f64(jot_at(n, i), &many) || !(many >= 0. && many <= 1e7))) return jot_fmt(m, "n of piece %zu is how many of it, 0 to 10 million", i);
         total += many;
-        PUSH(m, ask.of, ((HeapKind){.mesh = &each.p[i], .n = (size_t)many, .lo = s[0], .hi = s[1], .as_it_is = jot_none(at)}));
+        PUSH(m, ask.of, ((HeapKind){.mesh = &each.p[i], .n = (size_t)many, .lo = s[0], .hi = s[1], .as_it_is = jot_none(at), .tris = jot_none(cost) ? 1. : (jot_f64(jot_at(cost, i), &many) ? within(many, 1., 1e9) : 1.)}));
     }
     if (total > 1e7) return "that is more than 10 million pieces";
     for (size_t i = 0; at->kind == JSON_LIST && i < at->n; i++) {
@@ -69,7 +69,7 @@ const char *door_heap(Door *d) {
     if (d->in.n > 1) { const Mesh *on = &d->in.p[1].mesh; for (size_t f = 0; f < faces_of(on); f++) { PhTri t; for (size_t k = 0; k < 3; k++) t.p[k] = wide(AT(on->at, AT(on->corners, f * 3 + k))); PUSH(m, ask.on, t); } }
     Heap h;
     if ((why = heap_pour(m, &ask, &h))) return why;
-    if (!h.lie.n) return "none of it came to lie anywhere: what is under at= in on=?";
+    if (!h.lie.n) return h.lost ? "all of it fell off what is in on=, or down beside it" : "none of it came to lie anywhere: what is under at= in on=?";
     Ids of = {0}; Floats x = {0}, q = {0}, s = {0}, seen = {0};
     for (size_t i = 0; i < h.lie.n; i++) {
         const HeapPiece *p = &h.lie.p[i];

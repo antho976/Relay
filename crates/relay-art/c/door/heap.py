@@ -99,15 +99,17 @@ def heap(pieces, on=(), n=None, at=None, over=1., size=1., tris=None, core=True,
     elif n is not None:
         raise Wrong("heap(n=) goes with at=, where they fall", "at=(x, y), over=2")
     a, names = _one_behind_another(pieces)
-    r = _job("heap", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), n=n, sizes=[[float(x) for x in s] for s in size], at=at, core=bool(core), cover=cover, steep=steep, stuff=of, seed=seed, mats=names)
+    r = _job("heap", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), n=n, sizes=[[float(x) for x in s] for s in size], at=at, core=bool(core), cover=cover, steep=steep, stuff=of, tris=None if tris is None else tris * 1.1, cost=[min(len(p.f), max(12, len(p.f) * .3)) for p in pieces], seed=seed, mats=names)
     o = Heap(pieces, pieces, np.zeros(len(r["arrays"]["of"]), np.int64), r)
     o.told = {x: r[x] for x in ("in_core", "lost", "rocking") if x in r}
+    if o.core is not None and len(o.core.f) > 400:       # a smooth thing, and mostly covered
+        o.core = o.core.fewer(tris=max(200, min(len(o.core.f) // 3, tris // 6 if tris else 10**9)))
     shown = o.seen > 0
     if at is not None:
         o.told["hidden"] = int((~shown).sum())
         o._only(shown)
     if tris is not None:
-        o._no_more_than(int(tris))
+        o._no_more_than(int(tris) - (0 if o.core is None else len(o.core.f)))
     return o
 
 

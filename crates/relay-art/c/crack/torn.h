@@ -42,7 +42,10 @@ TornEdge torn_edge(Mem *m, const TornFlat *f, const Torn_ *how);
 double torn_from(const TornEdge *e, double u, double v);     // how far inside what stands a place is, below 0 past the break
 double torn_lumps(uint64_t seed, double x, double y, double size);
 Why torn_body(Shop *s, Mem *m, const Mesh *of, Body *out);   // its materials kept through what is done to it
+Body torn_joined(Shop *s, const Body *of, size_t n);         // two and two: many small ones in one go would each be sewn to all before it
 Body torn_whole(Shop *s, Mem *m, Body b, double least_);
+/// What of `of` lies in each of many cutters, by themselves on many threads: a piece for each, empty where there is nothing.
+void torn_each(Shop *s, Mem *mem, Body of, const Body *in, size_t n, uint32_t slot, unsigned threads, TornPieces *out);
 bool torn_mesh(Shop *s, Mem *m, Body b, uint32_t slot, Mesh *out);
 /// All past a rough face through `at`, for what lies about there: apart.c
 Mesh crack_rough(Mem *m, uint64_t seed, const V3s *about, D3 at, D3 way, double high);
