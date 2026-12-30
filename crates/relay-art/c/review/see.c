@@ -363,7 +363,14 @@ static bool lets(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
     const Shot *s = of;
     const Material *m = mat_of(s, t);
     if (!m || !gone(m)) return true;
-    return material_there(m, &s->line, uv_at(s, t, c), 1.f) * (1.f - 0.65f * m->glass) > DITHER[y % 4 * 4 + x % 4];
+    const V2 uv = uv_at(s, t, c);
+    float there = material_there(m, &s->line, uv, 1.f);
+    if (m->glass > 0.f) {
+        // Of a pane as much is seen as it holds back: hardly a thing of clear glass, or the eye behind its cornea is all milk.
+        const V3 k = material_tint(m, &s->line, uv);
+        there *= 1.f - material_clear(m, uv) * (0.65f + 0.27f * withinf(leastf(leastf(k.c[0], k.c[1]), k.c[2]), 0.f, 1.f));
+    }
+    return there > DITHER[y % 4 * 4 + x % 4];
 }
 /// Two large lamps, wider the rougher.
 static float lamp_at(V3 d, float rough, V3 to, float wide_) { float k = 1.f + 60.f * cube(1.f - rough); return expf((dot(d, to) - 1.f) * k / wide_); }

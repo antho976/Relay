@@ -182,6 +182,9 @@ bool duty_do_form(Duty *a, const char *rel, Tree **out) {
     return true;
 }
 Tree *duty_do_sight(Duty *a) {
+    const bool moved = !jot_none(jot_get(a->req, "clip")) || !jot_none(jot_get(a->req, "time"));
+    if (moved && sight_for_faults(duty_json(a->m, a->req))) return WRONG(a, "overlay=\"faults\" shows each fault at its own moment by itself: leave out clip and time");
+    if (moved && sight_on_photo(duty_json(a->m, a->req))) return WRONG(a, "beside a photograph it is shown at rest: leave out clip and time");
     if (sight_for_faults(duty_json(a->m, a->req))) return duty_do_faults(a);
     One o = {.k = {.a = a}};
     BriefBody made;

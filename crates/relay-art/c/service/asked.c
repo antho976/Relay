@@ -3,7 +3,7 @@
 
 /// What each call reads beside what its tool says of it.
 static const struct { const char *op, *more[5]; } MORE[] = {
-    {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh"}}, {"export", {"force"}},
+    {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh", "clip", "time"}}, {"export", {"force"}},
     {"diff", {"size"}}, {"rig", {NULL}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}},
 };
 /// What another call has, or another word for it: what to do instead.
@@ -17,7 +17,6 @@ static const char *const INSTEAD[][3] = {
     {"rig", "time", "times=[..], with bones=[..]"},
     {"view", "camera", "from= is where it is seen from: \"front\", \"below\", [turn, tilt], \"photo:<name>\""},
     {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
-    {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
 };
 /// The same thing by another name, where it can mean nothing else: `is` takes its place, unless that is said too.
 static const char *const SAME[][3] = {
