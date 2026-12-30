@@ -319,7 +319,7 @@ static void detailed(void) {
     const Mesh low = model(&own, 4, 8, 0.f), fine = model(&own, 6, 40, 0.002f);
     Flags on = {0}; Floats dense = {0};
     for (size_t f = 0; f < faces_of(&low); f++) { PUSH(&own, on, 1); PUSH(&own, dense, 1.f); }
-    const Layout l = uv_unwrap(&own, &low, on, (UvAsk){SIDE, 2}, dense, 2);
+    const Layout l = uv_unwrap(&own, &low, on, (UvAsk){.size = SIDE, .margin = 2}, dense, 2);
     const Model of = bake_model(&own, &low, &l, bake_tangents(&own, &low, l.uv));
     size_t twice; float missed[2];
     const Ids faces = bake_raster(&own, &l, SIDE, 2, 2, &twice);
@@ -340,7 +340,67 @@ static void detailed(void) {
     for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(b, k).small.v.p, a.p[k].small.v.n * 4)) SAY("the shape is felt otherwise the second time\n");
     mem_close(&m); mem_close(&own);
 }
+/// A ball with waves on it, `long_` times as high as wide, and a crack drawn into its shading where `cracked`.
+static Mesh wavy(Mem *m, uint32_t rings, float long_, float waves, bool cracked) {
+    V3s at = {0}, normal = {0};
+    Tris t = {0};
+    const uint32_t round_ = rings * 2;
+    for (uint32_t i = 0; i <= rings; i++) for (uint32_t k = 0; k < round_; k++) {
+        const float a = 3.14159265f * (float)i / (float)rings, b = 6.28318531f * (float)k / (float)round_, r = 1.f + waves * sinf(a * 5.f) * cosf(b * 4.f);
+        PUSH(m, at, v3(r * sinf(a) * cosf(b), r * sinf(a) * sinf(b), r * cosf(a) * long_));
+    }
+    for (uint32_t i = 0; i < rings; i++) for (uint32_t k = 0; k < round_; k++) {
+        const uint32_t a = i * round_ + k, b = i * round_ + (k + 1) % round_, c = a + round_, d = b + round_;
+        if (i) PUSH(m, t, (Tri){{a, c, b}});
+        if (i + 1 < rings) PUSH(m, t, (Tri){{b, c, d}});
+    }
+    const Mesh raw = mesh_of_tris(m, at, t);
+    Mesh o = mesh_weld(m, &raw, 1e-6f, 1);
+    for (size_t c = 0; c < o.corners.n; c++) {
+        V3 n = unit(AT(o.at, o.corners.p[c]));
+        // One face in the middle of nowhere has a shading of its own, and a line of edges breaks.
+        if (cracked && (c / 3 == faces_of(&o) / 2 || (c / 3 > faces_of(&o) / 4 && c / 3 < faces_of(&o) / 4 + 12 && c / 3 % 2))) n = unit(face_way(&o, c / 3));
+        PUSH(m, normal, n);
+    }
+    mesh_set(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = normal});
+    return o;
+}
+/// Layouts by what they are for: nothing lies over anything, pieces are as far apart as was asked, the picture is well filled, the pieces are few, little
+/// is stretched, and the same comes out on any number of threads.
+static void laid_out(void) {
+    enum { SIDE = 1024, GAP = 6 };
+    static const struct { float long_, waves; bool cracked; size_t pieces; float fill; } HAS[] = {{1.f, 0.f, false, 9, .6f}, {1.f, .1f, false, 11, .6f}, {4.f, .05f, true, 20, .6f}, {.2f, 0.f, true, 22, .6f}};
+    for (size_t is = 0; is < sizeof HAS / sizeof *HAS; is++) {
+        Mem m;
+        mem_open(&m);
+        const Mesh mesh = wavy(&m, 40, HAS[is].long_, HAS[is].waves, HAS[is].cracked);
+        Flags on = {0};
+        Floats dense = {0};
+        for (size_t f = 0; f < faces_of(&mesh); f++) { PUSH(&m, on, 1); PUSH(&m, dense, 1.f); }
+        const UvAsk ask = {.size = SIDE, .margin = GAP};
+        const Layout l = uv_unwrap(&m, &mesh, on, ask, dense, 1), other = uv_unwrap(&m, &mesh, on, ask, dense, 8);
+        if (memcmp(l.uv.p, other.uv.p, l.uv.n * sizeof *l.uv.p) || memcmp(l.piece.p, other.piece.p, l.piece.n * 4)) SAY("layout %zu: another on eight threads\n", is);
+        for (size_t c = 0; c < l.uv.n; c++) for (int k = 0; k < 2; k++) if (!(l.uv.p[c].c[k] >= 0.f && l.uv.p[c].c[k] <= 1.f)) SAY("layout %zu: a corner outside the picture\n", is);
+        size_t twice = 0, near = 0;
+        const Ids faces = bake_raster(&m, &l, SIDE, 0, 2, &twice);
+        for (size_t y = 0; y < SIDE; y++) for (size_t x = 0; x < SIDE; x++) {
+            const uint32_t f = AT(faces, y * SIDE + x);
+            if (f == NONE) continue;
+            for (size_t d = 1; d < GAP; d++) for (int way = 0; way < 2; way++) {
+                const size_t i = way ? x + d : x, j = way ? y : y + d;
+                if (i >= SIDE || j >= SIDE) continue;
+                const uint32_t g = AT(faces, j * SIDE + i);
+                near += g != NONE && l.piece.p[g] != l.piece.p[f];
+            }
+        }
+        printf("layout %zu: %zu pieces, %.2f filled, stretch %.3f, worst %.2f, %zu twice, %zu too near\n", is, l.said.pieces, (double)l.said.coverage, (double)l.said.stretch, (double)l.said.worst, twice, near);
+        if (twice > 8 || near) SAY("layout %zu: pieces over one another, or too near\n", is);
+        if (l.said.pieces > HAS[is].pieces || l.said.coverage < HAS[is].fill || l.said.stretch > 1.061f) SAY("layout %zu: worse than it was\n", is);
+        mem_close(&m);
+    }
+}
 static void all(void) {
+    laid_out();
     far_out();
     edges();
     left_over();

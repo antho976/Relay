@@ -430,9 +430,9 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
         }
     } else if (t->rough) {
         // Its pieces are put on a coarser square, which wastes a little of it.
-        b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){256, 1}, by_face, threads);
+        b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){256, 1, t->size}, by_face, threads);
         b->layout.said.density *= (float)t->size / 256.f;
-    } else b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){t->size, t->margin}, by_face, threads);
+    } else b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){.size = t->size, .margin = t->margin}, by_face, threads);
     b->tangent = bake_tangents(&b->mem, c->mesh, b->layout.uv);
     *uv_ms = ms(start);
     double at = now();
@@ -910,7 +910,7 @@ static const char *apply(Call *c, Mesh *mesh, Words *mats, SheetPaint paint, Map
         Flags on = {0};
         Floats dense = {0};
         for (size_t f = 0; f < faces; f++) { PUSH(own, on, 1); PUSH(own, dense, 1.f); }
-        set_values(m, mesh, "uv2", BY_CORNER, (Data){.kind = OF_V2, .v2 = uv_unwrap(own, mesh, on, (UvAsk){256, 2}, dense, c->with->threads).uv});
+        set_values(m, mesh, "uv2", BY_CORNER, (Data){.kind = OF_V2, .v2 = uv_unwrap(own, mesh, on, (UvAsk){.size = 256, .margin = 2}, dense, c->with->threads).uv});
     }
     size_t n = mesh->corners.n;
     const V2 *was = layer_of(mesh, "uv", OF_V2, BY_CORNER);
