@@ -97,7 +97,7 @@ V3 scene_unpacked(uint32_t p) {
 // ------------------------------------------------------------------ whether glass closes
 /// Every edge is met once each way. What is set in it closes it as well, eyes in a slime, as long as it goes most of the way round by
 /// itself: a pane in a wall does not.
-bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float reach) {
+bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float reach, unsigned threads) {
     Ids3 points = ids3_new(m, n * 3);
     typedef struct { bool own; int turn; } Side;
     LIST(Side, Sides);
@@ -115,7 +115,7 @@ bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float rea
             PUSH(m, sides, (Side){own[i], a < b ? 1 : -1});
         }
     }
-    sort_keyed(m, &keys, &spare, 1);
+    sort_keyed(m, &keys, &spare, threads);
     size_t of = 0, open = 0, opener = 0;
     for (size_t i = 0; i < keys.n;) {
         uint64_t k = AT(keys, i).key;
@@ -277,7 +277,8 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
     if (moments.n % 2 != 1) give_up("the same things, at an odd number of moments");
     for (size_t k = 0; k < moments.n; k++) if (AT(moments, k).n != AT(moments, 0).n) give_up("the same things, at an odd number of moments");
     const Things things = AT(moments, moments.n / 2);
-    RenderScene s = {.tables = tables, .catch_ = catch_};
+    static _Atomic uint64_t made_so_far;
+    RenderScene s = {.tables = tables, .catch_ = catch_, .id = ++made_so_far};
     Going going = {0}; Glowing glows = {0}; Kinds kinds = {0};
     const Xf stays = xf_none();
     // Room for all of them at once: lists of millions that grow lie there twice.
@@ -333,7 +334,7 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
                 SIZED(&own_, mine, n);
                 float reach = 0.f;
                 for (size_t i = 0; i < n; i++) { mine.p[i] = faces[i].mat == k; for (int c = 0; c < 9; c++) reach = mostf(reach, fabsf(tris[i].p[c / 3].c[c % 3])); }
-                const bool closes = scene_closes(&own_, tris, mine.p, n, reach);
+                const bool closes = scene_closes(&own_, tris, mine.p, n, reach, threads);
                 mem_close(&own_);
                 if (!closes) {
                     PUSH(m, s.notes, say(m, a->name, " is glass on a surface that does not close, so it is drawn as a thin pane; close it, or say thin=True"));

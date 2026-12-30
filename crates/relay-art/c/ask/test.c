@@ -183,7 +183,19 @@ static int files(int n) {
         // Most often in its words, which are at its beginning.
         for (uint32_t t = (uint32_t)i % 5; t; t--) AT(b, next(&s) % (next(&s) % 4 ? 1500 : b.n)) = (uint8_t)(next(&s) % 3 ? '0' + next(&s) % 10 : next(&s));
         if (i % 7 == 6) b.n = next(&s) % b.n;
-        if (viewed_read(&o, b.p, b.n, "x", &a, &look, &notes, &why)) { good++; h = hashed(h, a.mesh.at.p, a.mesh.at.n * 12); }
+        if (viewed_read(&o, b.p, b.n, "x", &a, &look, &notes, &why)) {
+            // On more threads the same comes of it.
+            DrawModel also;
+            Look its;
+            const char *no = NULL;
+            if (!viewed_read_by(&o, b.p, b.n, "x", 3, &also, &its, &notes, &no) || also.mesh.at.n != a.mesh.at.n || also.mesh.corners.n != a.mesh.corners.n || (a.mesh.at.n && memcmp(also.mesh.at.p, a.mesh.at.p, a.mesh.at.n * 12))
+                || (a.mesh.corners.n && memcmp(also.mesh.corners.p, a.mesh.corners.p, a.mesh.corners.n * 4)) || also.mesh.layers.n != a.mesh.layers.n) SAY("three threads read another thing than one\n");
+            for (size_t l = 0; l < a.mesh.layers.n; l++) {
+                const Data *x = &a.mesh.layers.p[l].data, *y = &also.mesh.layers.p[l].data;
+                if (x->kind != y->kind || data_len(x) != data_len(y) || (x->kind == OF_V3 && x->v3.n && memcmp(x->v3.p, y->v3.p, x->v3.n * 12)) || (x->kind == OF_V2 && x->v2.n && memcmp(x->v2.p, y->v2.p, x->v2.n * 8))
+                    || (x->kind == OF_U32 && x->u32.n && memcmp(x->u32.p, y->u32.p, x->u32.n * 4)) || (x->kind == OF_RGBA8 && x->rgba.n && memcmp(x->rgba.p, y->rgba.p, x->rgba.n * 4))) SAY("three threads read other %s than one\n", a.mesh.layers.p[l].name);
+            }
+            good++; h = hashed(h, a.mesh.at.p, a.mesh.at.n * 12); }
         else if (!why || !*why) SAY("refused without a reason\n");
         else h = hashed(h, why, strlen(why));
         mem_close(&o);

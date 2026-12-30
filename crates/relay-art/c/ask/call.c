@@ -406,7 +406,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         LookKit kit;                         // of its own: the pictures it unpacks go with `made`
         look_kit(&kit, &made, r->look.shelf, r->look.threads);
         Notes said = {0};
-        if (!viewed_read(&made, b.p, b.n, name, out, &look, &unsaid, &why)) { MEM_KEEP(r->m, &made, MEM_ROOT(why)); return fail(r, why); }
+        if (!viewed_read_by(&made, b.p, b.n, name, r->t->threads, out, &look, &unsaid, &why)) { MEM_KEEP(r->m, &made, MEM_ROOT(why)); return fail(r, why); }
         if (again) named_again(&made, out, &own, a);
         AfarFacts far;
         if (stands && afar_facts(a, &own, &far)) { size_t one = 0; AfarFacts *f = mem_grow(&made, NULL, &one, 1, sizeof *f); *f = far; out->stand = f; }

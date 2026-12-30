@@ -3,12 +3,15 @@
 //   test told 1               what a recipe that is wrong in several places is told, and what a ray meets of a solid
 // run: back ../tests/whole/small.star 150
 // run: told 1
+//   test form              the form a look is of, made and then taken from the shelf: the same
+// run: form
 //   test within               a ball in a ball, hundreds of metres and kilometres out: it is in it, and that is found in the end
 // run: within
 // threads: back ../tests/whole/small.star 5
 #define _GNU_SOURCE
 #include "built/built.h"
 #include "paint/shelf.h"
+#include <dirent.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,7 +140,38 @@ static void wrongs(void) {
     says(GOOD_ "for i in range(3): tex.stamp((0, 0, 0), .1, ring=.05)\ntex.stamp((0, 0, 0), .1, ring=.02)\n", NULL, 1, 1);
     puts("each mistake told");
 }
+static void form(void) {
+    char dir[] = "/tmp/art-form-XXXXXX";
+    static const char TEXT[] = "b = Asset(\"SM_B\")\nb.add(solid.box((1, 1, 1)).cut(solid.ball(.6)), \"Oak\")\nb.box((2, 2, .1), (0, 0, -.5), \"Iron\")\nb.done()\n";
+    Bytes said[3] = {{0}};
+    Mem m;
+    mem_open(&m);
+    if (!mkdtemp(dir)) SAY("no folder to be had\n");
+    // Made, taken from the shelf, and made with no shelf at all.
+    for (int k = 0; k < 3; k++) {
+        MakeWrong w = {0};
+        BuiltRecipe r;
+        Mesh mesh = {0};
+        Words mats = {0};
+        MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = k < 2 ? dir : NULL});
+        t->shelf.worth = 0.;
+        if (!built_read(t, &m, "form.star", TEXT, sizeof TEXT - 1, &r, &w) || !built_draft(t, &m, &r, NULL, &AT(r.recipe->assets, 0), 200, NULL, &mesh, &mats, &w)) SAY("%s\n", w.message);
+        if (!mesh.corners.n || mats.n != 2) SAY("a form of %zu corners and %zu materials\n", mesh.corners.n, mats.n);
+        built_write(&m, &said[k], &(Built){.name = "form", .mesh = mesh, .mats = mats});
+        make_close(t);
+        if (said[k].n != said[0].n || memcmp(said[k].p, said[0].p, said[0].n)) SAY("a form is another %s\n", k == 1 ? "from the shelf" : "without one");
+    }
+    size_t kept = 0;
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d));) { kept += strstr(e->d_name, "form") != NULL; if (e->d_name[0] != '.') unlinkat(dirfd(d), e->d_name, 0); }
+    if (d) closedir(d);
+    rmdir(dir);
+    if (kept != 1) SAY("%zu forms on the shelf\n", kept);
+    printf("a form comes back, %zu bytes\n", said[0].n);
+    mem_close(&m);
+}
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "form")) { form(); return 0; }
     if (argc == 3 && !strcmp(argv[1], "told")) { wrongs(); return 0; }
     if (argc == 4 && !strcmp(argv[1], "back")) back(argv[2], atoi(argv[3]));
     else if (argc == 2 && !strcmp(argv[1], "within")) within_();

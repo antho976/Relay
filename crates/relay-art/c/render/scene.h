@@ -110,6 +110,7 @@ typedef struct {
     const SceneHair *hair;
     const SceneGlows *glows;
     float pixel[2];
+    uint64_t id;               // of its own among all that this process ever had
 } RenderScene;
 
 LIST(Things, Moments);
@@ -136,7 +137,7 @@ bool scene_clear(const RenderScene *s, V3 o, V3 d, float far, float when);
 uint32_t scene_packed(V3 n);
 V3 scene_unpacked(uint32_t p);
 /// All triangles of a thing, `own` of which are of a material: whether that closes round an inside.
-bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float reach);
+bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float reach, unsigned threads);
 #define NOT_ALIKE(a) ((a).c[0] != 0.f || (a).c[1] != 0.f || (a).c[2] != 0.f)
 
 // ---- trace.c: one path of light, from the eye back to what lit it

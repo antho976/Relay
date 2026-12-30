@@ -71,7 +71,7 @@ void wide_bunch(const Wide *w, V3 o, const V3 *dirs, size_t n, float reach, Bunc
 void wide_near(const Wide *w, const V3 *o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]);
 size_t wide_bytes(const Wide *w);
 /// All triangles that come within `reach` of a place, side by side, for many short rays there; false: they are more than NOOK, and it holds nothing.
-enum { NOOK = 64 };
+enum { NOOK = 128 };
 typedef struct { size_t n; V3 mid; float reach; uint32_t ids[NOOK]; float corner[3][NOOK], edges[2][3][NOOK]; } Nook;
 bool wide_nook(const Wide *w, V3 mid, float reach, Nook *out);
 /// Whether a ray stays where all there is lies in it.
