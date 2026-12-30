@@ -100,7 +100,8 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
         back(m, &far, &one);
         PUSH(m, out->far, ((MakeFar){one.mesh, one.mats, one.worn}));
     }
-    out->bare = o.mesh;
+    // Its own lists: the line goes on in the ones this has, and what is broken read past what was its.
+    out->bare = a->done && a->done->shatter ? mesh_copy(m, &o.mesh) : o.mesh;
     guise_dressed(m, a->look, &o);
     guise_inked(m, a->look, &o, threads);
     back(m, &o, out);

@@ -14,6 +14,7 @@
 // run: all ../tests/whole/swell.star
 // run: all ../tests/whole/stages.star
 // run: all ../tests/whole/broken.star
+// run: all ../tests/whole/broken_toon.star
 // run: all ../tests/whole/insect.star
 // run: all ../tests/whole/comb.star
 // run: fuzz ../tests/whole/small.star 120
