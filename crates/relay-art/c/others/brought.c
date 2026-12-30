@@ -483,6 +483,41 @@ static Tree *material(File *f, const Body *b, const Stuff *s) {
     SET(o, "doubleSided", jot_bool(f->m, true));
     return o;
 }
+/// A file that says no normals, as every .stl and many a .ply: each corner's own, of the faces round its point that lean less than 40 degrees from it, so that a
+/// box has edges and a ball none. Round a point of very many faces each keeps its own.
+static void shaded(Body *b, Mesh *t) {
+    enum { MANY = 64 };
+    const size_t faces = faces_of(t), corners = t->corners.n;
+    for (size_t c = 0; c < b->corner_way.n; c++) if (b->corner_way.p[c] != NONE_) return;
+    Mem own;
+    mem_open(&own);
+    Ids first = {0}, at = {0}, now = {0};
+    V3s way = {0};
+    SIZED(&own, first, t->at.n + 1);
+    FILL(first, 0);
+    SIZED(&own, at, corners);
+    SIZED(&own, way, faces);
+    SIZED(b->m, now, corners);
+    SIZED(b->m, b->way, corners);
+    for (size_t i = 0; i < faces; i++) way.p[i] = face_way(t, i);          // as long as twice its area
+    for (size_t c = 0; c < corners; c++) AT(first, AT(t->corners, c) + (size_t)1)++;
+    for (size_t p = 0; p < t->at.n; p++) first.p[p + 1] += first.p[p];
+    for (size_t c = corners; c--;) at.p[--AT(first, AT(t->corners, c) + (size_t)1)] = (uint32_t)c;
+    // Now a point's own begin where the one after it says.
+    for (size_t c = 0; c < corners; c++) {
+        const size_t p = AT(t->corners, c), from = AT(first, p + 1), to = p + 2 < first.n ? AT(first, p + 2) : corners;
+        const V3 mine = way.p[c / 3];
+        V3 sum = mine;
+        if (to - from <= MANY) {
+            sum = v3(0.f, 0.f, 0.f);
+            for (size_t i = from; i < to; i++) { const V3 w = way.p[AT(at, i) / 3]; if (dot(w, mine) >= .766f * len(w) * len(mine)) sum = add(sum, w); }
+        }
+        b->way.p[c] = sum;
+        now.p[c] = (uint32_t)c;
+    }
+    if (!mesh_set(b->m, t, "w", BY_CORNER, &(Data){.kind = OF_U32, .u32 = now})) give_up("a normal for each corner that is not");
+    mem_close(&own);
+}
 typedef struct { uint32_t next; V3 at, way; V2 uv; uint16_t tint[4]; } Vert;
 _Static_assert(sizeof(Vert) == 44, "no holes: compared as bytes");
 LIST(Vert, Verts);
@@ -545,9 +580,10 @@ static const char *written(Mem *m, Body *b, Bytes *out) {
     if (!mesh_set(own, &whole, "u", BY_CORNER, &uv) || !mesh_set(own, &whole, "w", BY_CORNER, &way) || !mesh_set(own, &whole, "m", BY_FACE, &mat) || !mesh_set(own, &whole, "p", BY_FACE, &part)) give_up("a list that is not as long as its mesh");
     const char *wrong = mesh_wrong(&whole);
     if (wrong) return jot_fmt(m, "%s", wrong);
-    const Mesh t = mesh_triangulate(own, &whole);
+    Mesh t = mesh_triangulate(own, &whole);
     const size_t faces = faces_of(&t);
     if (!faces) return "it has no face that has an area";
+    shaded(b, &t);
     Keyeds order = {0}, spare = {0};
     const Ids *of = &mesh_layer(&t, "p")->data.u32, *with = &mesh_layer(&t, "m")->data.u32;
     for (size_t i = 0; i < faces; i++) PUSH(own, order, ((Keyed){(uint64_t)AT(*of, i) << 32 | AT(*with, i), (uint32_t)i}));

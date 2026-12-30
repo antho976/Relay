@@ -112,6 +112,10 @@ static void forms(void) {
         // An .obj stands as it is said to, y up; its front, +z there, comes to -y here.
         const OddWant want = {.tris = 12, .lo = {0.f, i ? 0.f : -3.f, 0.f}, .hi = {1.f, i ? 3.f : 0.f, 2.f}, .volume = 6.f}, is = odd_seen(f.at.p, f.tris.p, f.tris.n);
         hold(odd_same(&is, &want), of, odd_said(&m, &is));
+        // None says a normal, and a box has edges: each corner looks along one of the three ways.
+        size_t bent = 0;
+        for (size_t k = 0; k < f.way.n; k++) { const V3 w = f.way.p[k]; bent += fabsf(fabsf(w.c[0]) + fabsf(w.c[1]) + fabsf(w.c[2]) - 1.f) > 1e-4f; }
+        hold(f.way.n && !bent, of, jot_fmt(&m, "%zu of %zu normals go round its edges", bent, f.way.n));
         if (!i) {
             hold(f.parts.n == 2 && !strcmp(AT(f.parts, 0).name, "Lid") && !strcmp(AT(f.parts, 1).name, "Sides"), of, "its objects are not its parts");
             const ProbeMat *a = f.mats.n == 2 ? &f.mats.p[0] : NULL, *c = a ? a + 1 : NULL;
