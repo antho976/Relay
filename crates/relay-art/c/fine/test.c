@@ -182,7 +182,7 @@ static void plain(void) {
         hold(!why && p.tris.n == s.corners.n / 3 && !p.left.n, "others read it, and leave nothing out");
     } else hold(false, "it is read again");
     // Laid again, and then not for plain viewers: its own relief is what it was. Two surfaces of one material wear one more, not two.
-    const Bytes own_ = glb(m, &s, "Cloth\",\"normalTexture\":{\"index\":0,\"scale\":0.25},\"doubleSided\":true,\"alphaMode\":\"OPAQUE");
+    const Bytes own_ = glb(m, &s, "Cloth\",\"normalTexture\":{\"index\":0,\"scale\":0.25},\"doubleSided\":true,\"alphaMode\":\"OPAQUE\"}],\"textures\":[{}],\"more\":[{\"x\":\"");
     FineWish all = {.plain = true};
     PUSH(m, all.lays, lay_of("cordura"));
     Bytes now = own_;
@@ -269,6 +269,12 @@ static void refused(void) {
     PUSH(m, w.lays, lay_of("cordura"));
     const char *why = weft_put(m, odd.p, odd.n, &w, 1, &out, &told);
     hold(why && strstr(why, "has material 5"), F("a material that is not there says: %s", why ? why : "nothing"));
+    LET_GO(m, odd);
+    odd = (Bytes){0};
+    bytes_put(m, &odd, b.p, b.n);
+    for (size_t i = 0; i + 11 < odd.n; i++) if (!memcmp(odd.p + i, "\"nodes\":[0]", 11)) odd.p[i + 9] = '1';
+    why = weft_put(m, odd.p, odd.n, &w, 1, &out, &told);
+    hold(why && strstr(why, "names number 1 of its nodes"), F("a node that is not there says: %s", why ? why : "nothing"));
     mem_close(m);
     printf("refused: 6\n");
 }

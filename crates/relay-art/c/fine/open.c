@@ -134,6 +134,36 @@ static bool part(FineFile *f, FinePart *o, const Xf *put) {
     }
     return true;
 }
+// What is added goes last in its list: a number past the end, which named nothing, would name that. So such a file is refused.
+/// Whether `at`, a number or some of them, names only what is in the list `of`.
+static bool in_list(FineFile *f, const Tree *at, const char *of, const char *who) {
+    if (!at) return true;
+    if (at->kind == JSON_LIST || at->kind == JSON_OBJECT) {
+        for (size_t i = 0; i < at->n; i++) if (at->p[i].is->kind != JSON_LIST && at->p[i].is->kind != JSON_OBJECT && !in_list(f, at->p[i].is, of, who)) return false;
+        return true;
+    }
+    uint64_t x;
+    if (!jot_u64(at, &x)) return true;
+    const size_t many = weft_many(there(f->doc, of));
+    return x < many || weft_no(f, "one of its %s names number %llu of its %s, and there are %zu", who, (unsigned long long)x, of, many);
+}
+static bool textures_in(FineFile *f, Tree *t, int deep) {
+    if (deep > 6 || (t->kind != JSON_OBJECT && t->kind != JSON_LIST)) return true;
+    if (t->kind == JSON_OBJECT && !in_list(f, there(t, "index"), "textures", "materials")) return false;
+    for (size_t i = 0; i < t->n; i++) if (!textures_in(f, t->p[i].is, deep + 1)) return false;
+    return true;
+}
+static bool all_there(FineFile *f) {
+    Tree *nodes = there(f->doc, "nodes"), *scenes = there(f->doc, "scenes"), *meshes = there(f->doc, "meshes"), *mats = there(f->doc, "materials");
+    for (size_t i = 0; i < weft_many(nodes); i++) if (!in_list(f, there(nodes->p[i].is, "children"), "nodes", "nodes") || !in_list(f, there(nodes->p[i].is, "mesh"), "meshes", "nodes")) return false;
+    for (size_t i = 0; i < weft_many(scenes); i++) if (!in_list(f, there(scenes->p[i].is, "nodes"), "nodes", "scenes")) return false;
+    for (size_t i = 0; i < weft_many(meshes); i++) {
+        Tree *prims = there(meshes->p[i].is, "primitives");
+        for (size_t k = 0; k < weft_many(prims); k++) if (!in_list(f, there(prims->p[k].is, "attributes"), "accessors", "meshes") || !in_list(f, there(prims->p[k].is, "indices"), "accessors", "meshes")) return false;
+    }
+    for (size_t i = 0; i < weft_many(mats); i++) if (!textures_in(f, mats->p[i].is, 0)) return false;
+    return true;
+}
 bool weft_open(Mem *m, const uint8_t *glb, size_t n, FineFile *f) {
     JsonWrong w;
     *f = (FineFile){.m = m};
@@ -151,6 +181,7 @@ bool weft_open(Mem *m, const uint8_t *glb, size_t n, FineFile *f) {
         SIZED(m, f->bin, had);
         copy(f->bin.p, glb + at + 8, had);
     }
+    if (!all_there(f)) return false;
     Places put = {0};
     Flags seen = {0}, done = {0};
     stand(f, &put, &seen);
