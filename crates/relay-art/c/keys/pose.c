@@ -166,7 +166,8 @@ static bool led_to(Posing *s, const Lead *l, Pose g, V3 base, V3 root, double t,
             // A way that goes through the joint itself has no side to go round.
             const float by = arc * soft01f(clamp01f((is / mostf(want, 1e-5f) - 0.25f) / 0.35f));
             if (is > 1e-5f) to = add(root, mul(sub(to, root), 1.f + (want / is - 1.f) * by));
-            if (l->leg) to.c[2] = mostf(to.c[2], leastf(p.c[2], q.c[2]));
+            // Not into the floor on its way.
+            if (l->leg) to.c[2] = mostf(to.c[2], leastf(mostf(s->b->low, 0.f), leastf(p.c[2], q.c[2])));
         }
     }
     *out = to;

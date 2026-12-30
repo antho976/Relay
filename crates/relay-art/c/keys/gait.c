@@ -291,8 +291,8 @@ static void plan_leg(Gait *g, Leg_ *l) {
 }
 typedef struct { V3 at; double yaw; bool down; double load, up; } Foot_;     // load: how much of the body it carries; up: how far through the air it is, 0 to 1
 static Foot_ foot_at(const Gait *g, const Leg_ *l, double t) {
-    size_t k = 0;
-    while (k + 1 < l->stays.n && l->stays.p[k + 1].from <= t + 1e-9) k++;
+    size_t k = 0, past = l->stays.n;
+    while (past - k > 1) { const size_t mid = (k + past) / 2; if (l->stays.p[mid].from <= t + 1e-9) k = mid; else past = mid; }
     const Stay_ *s = &AT(l->stays, k);
     if (t <= s->to + 1e-9 || k + 1 == l->stays.n) {
         const double soft = 0.2 * g->stand * g->cycle, in = s->from < -1e8 ? 1. : soft01(clamp01((t - s->from) / soft)), out = s->to > 1e8 ? 1. : soft01(clamp01((s->to - t) / soft));
@@ -309,12 +309,14 @@ static Foot_ foot_at(const Gait *g, const Leg_ *l, double t) {
 static void evened(Mem *m, Floats *v, bool looped, double wide) {
     const int64_t n = (int64_t)v->n, r = (int64_t)place(ceil(2.5 * wide));
     if (n < 3 || wide < 0.2) return;
+    // Of a very slow walk not every frame is asked: a step of a minute would take as long to even out.
+    const int64_t each = (int64_t)most(floor(wide / 12.), 1.);
     Floats was = {0};
     SIZED(m, was, v->n);
     copy(was.p, v->p, v->n * sizeof *v->p);
     for (int64_t i = 0; i < n; i++) {
         double sum = 0., all = 0.;
-        for (int64_t k = -r; k <= r; k++) {
+        for (int64_t k = -(r / each) * each; k <= r; k += each) {
             const int64_t j = looped ? remi(i + k, n - 1) : i + k < 0 ? 0 : i + k > n - 1 ? n - 1 : i + k;
             const double u = (double)k / wide, by = exp(-0.5 * u * u);
             sum += (double)AT(was, j) * by;
