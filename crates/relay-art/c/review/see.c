@@ -359,23 +359,17 @@ static V2 uv_at(const Shot *s, size_t t, V3 c) {
     return o;
 }
 static bool gone(const Material *m) { return m->holes != HOLES_NONE || m->glass > 0.f; }
+/// What lets light through is not in the first picture: it is laid over it, or it would be a grid of dots.
 static bool lets(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
     const Shot *s = of;
     const Material *m = mat_of(s, t);
-    if (!m || !gone(m)) return true;
-    const V2 uv = uv_at(s, t, c);
-    float there = material_there(m, &s->line, uv, 1.f);
-    if (m->glass > 0.f) {
-        // Of a pane as much is seen as it holds back or throws back: hardly a thing of clear glass looked at straight, or the eye behind its cornea is
-        // all milk; and its rim, where one looks along it.
-        const Tri3 q = review_tri(s->s, t);
-        V3 at = v3(0.f, 0.f, 0.f), n = s->normal ? v3(0.f, 0.f, 0.f) : cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0]));
-        for (size_t k = 0; k < 3; k++) { at = add(at, mul(q.p[k], c.c[k])); if (s->normal) n = add(n, mul(AT(*s->normal, t * 3 + k), c.c[k])); }
-        const V3 k = material_tint(m, &s->line, uv);
-        const float slant = 1.f - leastf(fabsf(dot(unit(n), s->cam->eye.flat ? s->cam->eye.back : unit(sub(at, s->cam->eye.at)))), 1.f), least = withinf(leastf(leastf(k.c[0], k.c[1]), k.c[2]), 0.f, 1.f);
-        there *= 1.f - material_clear(m, uv) * (0.65f + 0.27f * least) * (1.f - 0.75f * cube(slant));
-    }
-    return there > DITHER[y % 4 * 4 + x % 4];
+    return !m || !gone(m) || (!(m->glass > 0.f) && material_there(m, &s->line, uv_at(s, t, c), 1.f) > DITHER[y % 4 * 4 + x % 4]);
+}
+static bool panes(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
+    const Shot *s = of;
+    const Material *m = mat_of(s, t);
+    (void)c; (void)x; (void)y;
+    return m && m->glass > 0.f;
 }
 /// Two large lamps, wider the rougher.
 static float lamp_at(V3 d, float rough, V3 to, float wide_) { float k = 1.f + 60.f * cube(1.f - rough); return expf((dot(d, to) - 1.f) * k / wide_); }
@@ -431,7 +425,8 @@ static float crease(const Shot *s, size_t i, V3 n) {
     }
     return 1.f - leastf(hid / 12.f * 1.5f, 0.85f);
 }
-static void light_pixel(const Shot *s, size_t i, float out[4]) {
+/// `through`: of a pane, how much of what is behind it comes through; NULL: it is a thing like others.
+static void light_pixel(const Shot *s, size_t i, float out[4], V3 *through) {
     const Eye *e = &s->cam->eye;
     size_t t = s->g->tri.p[i], x = i % s->bw, y = i / s->bw;
     out[0] = out[1] = out[2] = out[3] = 0.f;
@@ -472,12 +467,39 @@ static void light_pixel(const Shot *s, size_t i, float out[4]) {
     float nh = mostf(dot(n, half), 0.f), nl = mostf(dot(n, key), 0.f), a2 = mostf(f->alpha * f->alpha, 1e-4f);
     float glint = leastf(a2 / (3.14159265358979323846264338327950288f * sq(nh * nh * (a2 - 1.f) + 1.f)) * 0.25f / mostf(mostf(nv, nl), 0.1f), 6.f) * nl * lit * s->power;
     float fr5 = fifth(1.f - nv);
+    // How much of the room a rough thing gives back (Karis's fit): along a rough skin far less than a mirror does, or every edge that turns away is white.
+    const float fit[2] = {rough * -0.0275f + 0.0425f, rough * -0.572f + 1.04f}, a004 = leastf(sq(1.f - rough), exp2f(-9.28f * nv)) * (1.f - rough) + fit[0], sa = -1.04f * a004 + fit[1], sb = 1.04f * a004 + rough * 0.022f - 0.04f;
+    if (through) {
+        // Clear glass gives nothing back of its own but what is mirrored in it.
+        const V3 k = material_tint(m, &s->line, uv_at(s, t, c));
+        const float clear_ = withinf(material_clear(m, uv_at(s, t, c)), 0.f, 1.f) * (1.f - withinf(f->shine + (1.f - f->shine) * fr5, 0.f, 1.f));
+        for (int j = 0; j < 3; j++) through->c[j] = clear_ * withinf(k.c[j], 0.f, 1.f);
+        dif *= 1.f - withinf(material_clear(m, uv_at(s, t, c)), 0.f, 1.f);
+    }
+    // What a bump throws back into the skin itself does not come from the room.
+    const float over = dot(back, behind ? mul(flat, -1.f) : flat), clear = over < 0.f ? sq(mostf(1.f + 2.f * over, 0.f)) : 1.f;
     for (int j = 0; j < 3; j++) {
         float f0 = f->shine * (1.f - f->metal) + f->color.c[j] * f->metal, fr = f0 + mostf(mostf(1.f - rough, f0), 0.f) * fr5 - f0 * fr5;
-        out[j] = f->color.c[j] * (1.f - f->metal) * dif + fr * (env * (1.f - 0.6f * rough * (1.f - f->metal)) + glint) + r.emit.c[j] + f->coat * (0.04f + 0.96f * fr5) * env * 0.6f;
+        out[j] = f->color.c[j] * (1.f - f->metal) * dif + (f0 * sa + sb) * env * clear + fr * glint + r.emit.c[j] + f->coat * (0.04f + 0.96f * fr5) * env * 0.6f;
     }
 }
-static void light_some(void *of, size_t from, size_t to) { const Shot *s = of; for (size_t i = from; i < to; i++) if (!s->only || s->only[i]) light_pixel(s, i, s->lit[i]); else for (int k = 0; k < 4; k++) s->lit[i][k] = 0.f; }
+typedef struct { const Shot *s; Shot over; const SeeSeen *under; } Panes;
+/// The nearest pane before what stands there: what it throws back, and what comes through it, in its colour.
+static void pane_some(void *of, size_t from, size_t to) {
+    const Panes *w = of;
+    const Shot *s = w->s;
+    for (size_t i = from; i < to; i++) {
+        const size_t t = w->over.g->tri.p[i];
+        if (t == SEE_NONE || (s->only && !s->only[i]) || (w->under->tri.p[i] != SEE_NONE && w->under->z.p[i] < w->over.g->z.p[i])) continue;
+        V3 through = v3(0.f, 0.f, 0.f);
+        float *under = s->lit[i], own[4];
+        light_pixel(&w->over, i, own, &through);
+        const float holds = 1.f - (through.c[0] + through.c[1] + through.c[2]) / 3.f, all = withinf(mostf(holds + under[3] * (1.f - holds), mostf(mostf(own[0], own[1]), own[2])), 1e-3f, 1.f);
+        for (int j = 0; j < 3; j++) under[j] = (own[j] + under[j] * under[3] * through.c[j]) / all;
+        under[3] = all;
+    }
+}
+static void light_some(void *of, size_t from, size_t to) { const Shot *s = of; for (size_t i = from; i < to; i++) if (!s->only || s->only[i]) light_pixel(s, i, s->lit[i], NULL); else for (int k = 0; k < 4; k++) s->lit[i][k] = 0.f; }
 static void shown_some(void *of, size_t from, size_t to) {
     const Shot *s = of;
     float k = 1.f / (float)(s->fine * s->fine);
@@ -514,8 +536,8 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     if ((l = layer(s, "normal", OF_V3))) t.normal = &l->v3;
     if ((l = layer(s, "color", OF_RGBA8))) t.color = &l->rgba;
     material_linear(&t.line);
-    bool asks = false;
-    for (size_t i = 0; i < b->looks.n; i++) asks |= gone(&b->looks.p[i]);
+    bool asks = false, glass = false;
+    for (size_t i = 0; i < b->looks.n; i++) { asks |= gone(&b->looks.p[i]); glass |= b->looks.p[i].glass > 0.f; }
     SeeSeen g = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, asks ? &(SeeAsk){&t, NULL, lets} : NULL, threads);
     // The main light's own view, for shadows.
     t.key = from_side(&cam->eye, light.turn, light.tilt);
@@ -527,7 +549,8 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     v.fill = 0.98f;
     size_t side[2] = {LAMP, LAMP};
     SeeCam lamp = see_around(&own, s->at.p, s->at.n, &v, side);
-    SeeSeen shade = see_seen(&own, s, &lamp, side, NULL, threads);
+    // Glass throws no shadow on what lies in it.
+    SeeSeen shade = see_seen(&own, s, &lamp, side, glass ? &(SeeAsk){&t, NULL, lets} : NULL, threads);
     Box3 box;
     t.reach = mesh_box(s, &box) ? len(sub(box.hi, box.lo)) : 1.f;
     for (int i = 0; i < 12; i++) { float a = (float)i * 2.399963f, r = sqrtf(((float)i + 0.5f) / 12.f); t.ring[i] = (V2){{r * cosf(a), r * sinf(a)}}; }
@@ -540,6 +563,12 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     t.lit = lit.p;
     t.out = out.px.p;
     share(lit.n, 2048, threads, light_some, &t);
+    if (glass) {
+        const SeeSeen before = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, &(SeeAsk){&t, NULL, panes}, threads);
+        Panes over = {.s = &t, .over = t, .under = &g};
+        over.over.g = &before;
+        share(lit.n, 2048, threads, pane_some, &over);
+    }
     share(out.px.n, 1024, threads, shown_some, &t);
     if (seen && asks) *seen = see_seen(m, s, cam, (size_t[2]){t.bw, t.bh}, NULL, threads);
     else if (seen) {
