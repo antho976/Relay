@@ -155,6 +155,7 @@ static Why by_place(MakeNeeds *n, Mem *m, const RCombed *c, const Makers *by, Co
 }
 Why comb_made(struct MakeNeeds *n, Mem *m, const RCombed *c, uint8_t level, const struct Makers *by, Mesh *out, CombCost *cost) {
     CombAsk a = comb_asked(m, c, level);
+    a = comb_counted(m, &a);
     CombCost own;
     Mesh on;
     Why why = mesh_of_shape(n, m, &c->on, by, 60000, &on);
@@ -174,6 +175,8 @@ Why comb_made(struct MakeNeeds *n, Mem *m, const RCombed *c, uint8_t level, cons
     why = comb_ground(m, &on, &a, close, by->threads, &g);
     if (!why) why = by_place(n, m, c, by, &a, &g);
     if (why) return why;
+    // What a field said is in it now too.
+    a = comb_counted(m, &a);
     comb_combed(m, &a, &g, by->threads);
     return comb_grown(m, &a, &g, by->threads, out, cost ? cost : &own);
 }

@@ -265,11 +265,12 @@ static CombSpots bald(Mem *m, const CombAsk *a, const CombGround *g, const CombG
     for (size_t i = 0; i < l->locks.n; i++) {
         const CombLock *k = &AT(l->locks, i);
         const float half = strip_wide(a, k, wide_) * (a->sort == COMB_FEATHER ? 0.36f : 0.4f);
+        if (!(half > 0.f)) continue;
         // Its last part is thin and lets the skin through.
         for (size_t j = 0; j + 1 < points && k->n; j++) {
             V3 p = AT(l->at, k->first + j), q = AT(l->at, k->first + j + 1);
-            int steps = 1 + (int)(len(sub(q, p)) / (half * 0.7f));
-            for (int s = 0; s < steps && s < 64; s++) if ((float)j + (float)s / (float)steps < 0.72f * (float)(points - 1)) covers(m, &c, lerp(p, q, (float)s / (float)steps), half);
+            int steps = 1 + (int)leastf(len(sub(q, p)) / (half * 0.7f), 63.f);
+            for (int s = 0; s < steps; s++) if ((float)j + (float)s / (float)steps < 0.72f * (float)(points - 1)) covers(m, &c, lerp(p, q, (float)s / (float)steps), half);
         }
     }
     CombSpots look = comb_sown(m, g, NULL, l->locks.n * 12, a->seed + 9, true);

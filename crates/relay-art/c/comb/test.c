@@ -102,8 +102,9 @@ static CombAsk any_ask(Mem *m) {
     }
     return a;
 }
-static const char *grown(Mem *m, const Mesh *on, const CombAsk *a, bool fields, unsigned threads, Mesh *out, CombCost *cost) {
+static const char *grown(Mem *m, const Mesh *on, const CombAsk *asked, bool fields, unsigned threads, Mesh *out, CombCost *cost) {
     CombGround g;
+    const CombAsk held = comb_counted(m, asked), *a = &held;
     Why why = comb_ground(m, on, a, true, threads, &g);
     if (why) return why;
     if (fields) for (size_t i = 0; i < g.at.n; i++) {
@@ -139,6 +140,7 @@ static int made(uint32_t n, uint32_t seed) {
         if ((why == NULL) != (same == NULL)) SAY("%u: refused on one thread alone: %s", i, why ? why : same);
         if (why) { refused++; if (!*why) SAY("refused and not said why"); mem_close(&m); continue; }
         size_t t = faces_of(&one);
+        for (size_t p = 0; p < one.at.n; p++) if (!isfinite(len(AT(one.at, p)))) SAY("%u: hair of %s has a point that is no place", i, comb_sorts[a.sort]);
         if (!odd) for (size_t p = 0; p < one.at.n; p++) if (!(len(AT(one.at, p)) < 10.f)) SAY("%u: hair of %s that is nowhere", i, comb_sorts[a.sort]);
         // A third more for what was still bare; slices are cut along their tiles.
         if (!odd && t > (size_t)a.tris * 2 + 6000) SAY("%u: %zu triangles of %s as %s, where %u may be", i, t, comb_sorts[a.sort], comb_hows[a.how], a.tris);

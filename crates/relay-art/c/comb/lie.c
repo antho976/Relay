@@ -25,6 +25,29 @@ CombAsk comb_usual(CombSort sort) {
     return a;
 }
 
+static float held(float x, float lo, float hi, float usual) { return isfinite(x) ? withinf(x, lo, hi) : usual; }
+static V3 held3(V3 p) { return v3(held(p.c[0], -1e5f, 1e5f, 0.f), held(p.c[1], -1e5f, 1e5f, 0.f), held(p.c[2], -1e5f, 1e5f, 0.f)); }
+static CombLines held_lines(Mem *m, const CombLines *l) {
+    CombLines o = {0};
+    for (size_t i = 0; i < l->n; i++) { V3s one = {0}; for (size_t k = 0; k < AT(*l, i).n; k++) PUSH(m, one, held3(AT(AT(*l, i), k))); PUSH(m, o, one); }
+    return o;
+}
+CombAsk comb_counted(Mem *m, const CombAsk *asked) {
+    CombAsk a = *asked;
+    const CombAsk usual = comb_usual(a.sort);
+#define HELD(x, lo, hi) a.x = held(a.x, lo, hi, usual.x)
+    HELD(density, 0.f, 1e10f); HELD(length, 1e-6f, 1e4f); HELD(wide, 1e-7f, 1e3f); HELD(lock, 1e-6f, 1e3f); HELD(cover, 0.01f, 20.f);
+    HELD(lift, 0.f, 90.f); HELD(fall, 0.f, 10.f); HELD(stiff, 0.f, 1.f); HELD(uneven, 0.f, 1.f); HELD(frizz, 0.f, 2.f); HELD(clump, -1.f, 1.f); HELD(wet, 0.f, 1.f);
+    HELD(wave, 0.f, 10.f); HELD(curl, 0.f, 1e3f); HELD(turns, 0.f, 1e6f); HELD(reach, 0.f, 1e6f); HELD(thick, 0.f, 1e3f);
+#undef HELD
+    a.lines = held_lines(m, &asked->lines);
+    a.parts = held_lines(m, &asked->parts);
+    a.into = held_lines(m, &asked->into);
+    a.swirls = (CombSwirls){0};
+    for (size_t i = 0; i < asked->swirls.n; i++) { CombSwirl w = asked->swirls.p[i]; PUSH(m, a.swirls, (CombSwirl){held3(w.at), held(w.turn, -1e4f, 1e4f, 0.f), held(w.reach, 1e-6f, 1e6f, 1.f)}); }
+    return a;
+}
+
 // ---- points of the skin
 static float box_long(const Net *n) { Box3 b = net_box(n); return len(sub(b.hi, b.lo)); }
 static void treed(Mem *m, CombGround *g, unsigned threads) {

@@ -49,6 +49,8 @@ typedef struct {
     uint8_t level;                                              // 0 near by, up to 3
 } CombAsk;
 CombAsk comb_usual(CombSort sort);
+/// The same with every number one that can be worked with: none where it is none, no place farther off than 100 km. First of all, whoever asks.
+CombAsk comb_counted(Mem *m, const CombAsk *a);
 
 /// The skin it grows on, points close enough to show each field: for each how much grows there (0 to 1), how long (a share of `length`), and the shares by
 /// which lift, curl and the second colour are said by place; and which way hair lies there, no longer than one. bare:
