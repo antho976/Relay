@@ -24,7 +24,7 @@ static void across(GroomStrip *s, uint32_t pieces, V3 ground, float turn) {
         side = len(side) > 1e-4f ? unit(side) : unit(cross(way, fabsf(way.c[2]) < 0.8f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f)));
         s->side[j] = unit(add(mul(side, cosf(turn)), mul(cross(side, way), sinf(turn))));
         const V3 up = cross(s->side[j], way);
-        s->up[j] = unit(add(mul(dot(up, ground) < 0.f ? mul(up, -1.f) : up, 0.35f), mul(ground, 0.65f)));
+        s->up[j] = unit(add(mul(dot(up, ground) < 0.f ? mul(up, -1.f) : up, 0.12f), mul(ground, 0.88f)));
     }
 }
 static V3 place_on(const V3 *l, size_t n, float u) { const Along x = along_of(withinf(u, 0.f, 1.f), n); return lerp(l[x.k], l[x.k + 1], x.t); }
@@ -105,11 +105,11 @@ GroomStrips groom_bunches(Mem *m, const Groom *g, const GroomPosed *p, size_t tr
         const V3 *l = SPAN(b.lie, (size_t)i * b.n, b.n), ground = AT(up, i);
         GroomStrip s = {.rows = 1, .pieces = pieces};
         // Where there is less than one for each lock they are wider, and all of it is under one still.
-        const float half = 0.5f * leastf(wide_for(&b, i, slim) * mostf(much, 1.f), 0.9f * long_), high = 0.04f + 0.12f * luck_of(g->seed, i, 123), turn = 0.7f * (luck_of(g->seed, i, 121) - 0.5f), dips = half * fabsf(sinf(turn));
+        const float half = 0.5f * leastf(wide_for(&b, i, slim) * mostf(much, 1.f), 0.9f * long_), high = 0.01f + 0.07f * luck_of(g->seed, i, 123), turn = 0.3f * (luck_of(g->seed, i, 121) - 0.5f), dips = half * fabsf(sinf(turn));
         for (size_t j = 0; j <= pieces; j++) {
             const float v = (float)j / (float)pieces;
-            s.line[j] = add(place_on(l, b.n, v), mul(ground, long_ * high * v + (dips + 0.03f * long_) * ease(v / 0.35f) - 0.04f * long_ * (1.f - ease(v / 0.2f))));
-            s.wide[j] = half * mix(0.8f, 1.f, ease(v / 0.3f)) * mix(1.f, 0.6f, ease((v - 0.5f) / 0.5f));
+            s.line[j] = add(place_on(l, b.n, v), mul(ground, long_ * high * v + (dips + 0.02f * long_) * ease(v / 0.6f) - 0.05f * long_ * (1.f - ease(v / 0.3f))));
+            s.wide[j] = half * mix(0.8f, 1.f, ease(v / 0.3f)) * mix(1.f, 0.85f, ease((v - 0.5f) / 0.5f));
             s.of[j] = (GroomFollows){i, v};
         }
         across(&s, pieces, ground, turn);
@@ -136,22 +136,23 @@ GroomSheet groom_bunch_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32
         const bool guard = k >= WOOL;
         const uint32_t many = guard ? GUARDS : WOOL, at = (guard ? k - WOOL : k) * 17 % many;
 #define OWN(i) luck_of(seed, k, i)
-        const float x = ((float)at + OWN(1)) / (float)many * 2.f - 1.f, begin = h * (guard ? 0.55f : 0.42f) * powf(OWN(2), 1.4f);
+        const float x = ((float)at + OWN(1)) / (float)many * 2.f - 1.f, begin = h * (guard ? 0.60f : 0.45f) * OWN(2);
         // The longest in the middle, and few of them to the end of it: its tip is hairs and no edge.
-        const float end = h * (guard ? mix(0.50f, 1.f, powf(OWN(3), 0.8f)) * (1.f - 0.30f * x * x) : mix(0.50f, 0.80f, OWN(3)));
+        const float end = h * (guard ? mix(0.55f, 1.f, OWN(3)) * (1.f - 0.15f * x * x) : mix(0.50f, 0.80f, OWN(3)));
         const float half = w / (float)many * (guard ? mix(0.30f, 0.62f, OWN(4)) : 0.62f), shade = guard ? mix(0.88f, 1.12f, OWN(5)) : mix(0.86f, 1.f, OWN(5));
         const float bends = 0.30f * (OWN(6) - 0.5f), waves = guard ? 0.f : 0.05f * (OWN(7) - 0.5f);
         const GroomTint tint = groom_tint(g, s->hairs[least_of(of_many(OWN(8), s->n_hairs), s->n_hairs - 1)]);
         V2 was = {{0.f, 0.f}};
         for (int j = 0; j <= STEPS; j++) {
-            const float t = (float)j / (float)STEPS, closes = 1.f - 0.45f * ease(t);
+            const float t = (float)j / (float)STEPS, closes = 1.f - 0.15f * ease(t);
             const V2 now = {{w * (0.5f + 0.47f * (x * closes + bends * t * t + waves * sinf(9.f * t))), begin + (end - begin) * t}};
             if (j) {
-                V3 glow, color = groom_look_at(&g->look, &tint, t, &glow);
+                // Half of each strip lies open to its root, which is dark on a hair that stands among others.
+                V3 glow, color = groom_look_at(&g->look, &tint, mix(0.45f, 1.f, t), &glow);
                 const float thick = half * (1.f - 0.85f * t * t), light = shade * mix(1.f, 1.06f, t);
                 bright += bright_of(color) * thick;
                 all += thick;
-                const GroomInk ink = {mul(groom_among(color), light), glow, light, OWN(9), rough, 0.7f * x};
+                const GroomInk ink = {mul(groom_among(color), light), glow, 1.f, OWN(9), rough, 0.3f * x};
                 groom_sheet_line(&out, was, now, mostf(thick, 0.6f), 1.f, &ink);
             }
             was = now;
