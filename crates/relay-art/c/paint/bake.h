@@ -35,10 +35,14 @@ void bake_frame(const Model *m, uint32_t face, size_t side, float x, float y, V3
 
 /// A detailed model over the light one: the same parts with their bevels, and more laid on them.
 typedef struct High High;
+/// The ways a detailed model's corners face, where they are no layer of its mesh: `corner` those of its first faces, three each; `point` those of its last points,
+/// one each, for all other faces. Neither: its "normal", if it has one.
+typedef struct { V3s corner, point; } HighWays;
 /// Parts from `own` on are laid over whatever they touch. `cage`: how far out of the light surface rays start; 0 or less to find it. Both
 /// meshes are read where they are for as long as it lives. The trees rays need are ten times as large as the mesh: they are made when first
 /// asked for, and stay until `bake_high_bare`, which is to be the end of it too.
 High *bake_high(Mem *m, const Mesh *mesh, uint32_t own, const Mesh *low, float cage, unsigned threads);
+void bake_high_ways(High *h, HighWays ways);
 void bake_high_bare(High *h);
 const Mesh *bake_high_mesh(const High *h);
 float bake_cage(const High *h);
@@ -55,6 +59,8 @@ Spot bake_moved(const High *h, Spot s, V3 out, const Under *u);
 
 /// Works out every field that asks for rays (F_AO .. F_BESIDE), on a square `side` wide.
 Probes bake_probes(Mem *m, const Model *model, High *h, Fields wanted, size_t side, unsigned threads);
+/// The same for the last who asks `h` anything: its trees go as soon as they have been (bake_high_bare), before those for the rays that go out are made.
+Probes bake_probes_last(Mem *m, const Model *model, High *h, Fields wanted, size_t side, unsigned threads);
 /// What the rays round some places of a mesh meet, for each place a number for each field, before `bake_told`: each place turns its own way,
 /// so neighbours are to be averaged first.
 Floats bake_asked(Mem *m, const Mesh *mesh, Fields wanted, V3s p, V3s n, unsigned threads);

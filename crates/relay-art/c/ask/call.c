@@ -784,11 +784,17 @@ static const char *key_by(const Set *s, const char *name, const char *out, const
     blake3_hasher_update(&h, s->said.p, s->said.n);
     return hex(s->r->m, &h);
 }
-/// Its scene has all the triangles: those of the models go.
-static void lighter(void *of) {
+/// The scene has all the triangles of a mesh, or of all of them for NULL: the model's own go.
+static void lighter(void *of, const Mesh *mesh) {
     Reader *r = of;
-    for (size_t i = 0; i < r->heavy.n; i++) { viewed_bare(r->heavy.p[i]->model); mem_close(&r->heavy.p[i]->mem); }
-    r->heavy.n = 0;
+    size_t left = 0;
+    for (size_t i = 0; i < r->heavy.n; i++) {
+        Heavy *h = r->heavy.p[i];
+        if (mesh && h->model->mesh.at.p != mesh->at.p) { r->heavy.p[left++] = h; continue; }
+        viewed_bare(h->model);
+        mem_close(&h->mem);
+    }
+    r->heavy.n = left;
 }
 static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     Reader *r = s->r;
@@ -1313,7 +1319,7 @@ static Doc *rendered(Mem *m, const AskTool *t, const Json *req, double asked, bo
         if (r->runs.p[i].bodies) t->maker->dressed(r->runs.p[i].bodies);
     }
     *again = !v && r->left.n && !t->measure;
-    lighter(r);
+    lighter(r, NULL);
     if (v && r->left.n) {
         const char *clips = r->left.p[0];
         for (size_t i = 1; i < r->left.n; i++) clips = ask_say(m, "%s, %s", clips, r->left.p[i]);

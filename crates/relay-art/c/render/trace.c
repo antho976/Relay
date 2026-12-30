@@ -24,14 +24,17 @@ static inline V3 blend(const Tri3 *n, const CrowdMet *m) {
     for (int k = 0; k < 3; k++) o.c[k] = n->p[0].c[k] * w + n->p[1].c[k] * m->u + n->p[2].c[k] * m->v;
     return o;
 }
-static inline V2 uv_at(const Face *f, const CrowdMet *m) {
+static inline V2 uv_at(const RenderScene *s, const Face *f, const CrowdMet *m) {
     float w = 1.f - m->u - m->v;
-    return (V2){{f->uv[0].c[0] * w + f->uv[1].c[0] * m->u + f->uv[2].c[0] * m->v, f->uv[0].c[1] * w + f->uv[1].c[1] * m->u + f->uv[2].c[1] * m->v}};
+    const float *a = scene_nook(s, f, 0)->uv.c, *b = scene_nook(s, f, 1)->uv.c, *c = scene_nook(s, f, 2)->uv.c;
+    return (V2){{a[0] * w + b[0] * m->u + c[0] * m->v, a[1] * w + b[1] * m->u + c[1] * m->v}};
 }
 /// One channel of what the mesh's colour says at a place.
-static inline float mark(const Face *f, const CrowdMet *m, int k) { return ((float)f->color[0].c[k] * (1.f - m->u - m->v) + (float)f->color[1].c[k] * m->u + (float)f->color[2].c[k] * m->v) / 255.f; }
+static inline float mark(const RenderScene *s, const Face *f, const CrowdMet *m, int k) {
+    return ((float)scene_nook(s, f, 0)->color.c[k] * (1.f - m->u - m->v) + (float)scene_nook(s, f, 1)->color.c[k] * m->u + (float)scene_nook(s, f, 2)->color.c[k] * m->v) / 255.f;
+}
 /// What a picture is multiplied by there: one of a crowd has its own colours in its points.
-static inline V3 dye(const Material *a, const Face *f, const CrowdMet *m) { return a->dyed ? v3(mark(f, m, 0), mark(f, m, 1), mark(f, m, 2)) : WHOLE; }
+static inline V3 dye(const RenderScene *s, const Material *a, const Face *f, const CrowdMet *m) { return a->dyed ? v3(mark(s, f, m, 0), mark(s, f, m, 1), mark(s, f, m, 2)) : WHOLE; }
 
 /// A point moved off its surface, by as little as numbers can tell there (Wächter and Binder 2019).
 static V3 off(V3 p, V3 n) {
@@ -109,9 +112,9 @@ static inline float breadth(const RenderScene *s, float on) { return s->pixel[0]
 /// How much of a surface is there: of water that falls, and of a coat's layers, what the mesh's colour says and how much a look covers
 /// count too.
 static float there_on(const RenderScene *s, const Material *a, const Face *f, const CrowdMet *m, V3 d, float foot, float when) {
-    V2 uv = uv_at(f, m);
-    if (a->water && a->water->falls) return a->water->there(a->water->of, uv, v3(mark(f, m, 0), mark(f, m, 1), mark(f, m, 2)), foot);
-    float t = material_there(a, &s->tables->linear, uv, a->layered ? mark(f, m, 3) : 1.f);
+    V2 uv = uv_at(s, f, m);
+    if (a->water && a->water->falls) return a->water->there(a->water->of, uv, v3(mark(s, f, m, 0), mark(s, f, m, 1), mark(s, f, m, 2)), foot);
+    float t = material_there(a, &s->tables->linear, uv, a->layered ? mark(s, f, m, 3) : 1.f);
     return !a->layered && material_slants(a, t) ? material_from(t, slant(s, m, d, when)) : t;
 }
 
@@ -154,7 +157,7 @@ static bool lets_by(void *of, const CrowdMet *m) {
         float c = slant(w->s, m, w->d, w->when), once = surface_fresnel(c, a->ior);
         if (a->thin) once = 2.f * once / (1.f + once);
         V3 color = a->color;
-        if (a->color_map.of) { Read r; material_read(a, &w->s->tables->linear, uv_at(f, m), dye(a, f, m), 1.5f, 0.f, FLT_MAX, &r); color = r.surface.color; }
+        if (a->color_map.of) { Read r; material_read(a, &w->s->tables->linear, uv_at(w->s, f, m), dye(w->s, a, f, m), 1.5f, 0.f, FLT_MAX, &r); color = r.surface.color; }
         for (int k = 0; k < 3; k++) lets.c[k] = (a->thin ? color.c[k] : sqrtf(color.c[k])) * (1.f - once) * a->glass;
         if (!a->thin) for (int k = 0; k < 3; k++) w->in.c[k] += a->absorb.c[k] * (c < 0.f ? -m->t : m->t);
     }
@@ -180,14 +183,15 @@ V3 trace_open(const RenderScene *s, V3 o, V3 d, float far, bool caustics, float 
 }
 
 /// Which way a picture's u goes along a surface that faces `ns`, and its v; false where the picture has no size there.
-static bool along_uv(const Face *f, V3 e1, V3 e2, V3 ns, V3 out[2]) {
-    float a0 = f->uv[1].c[0] - f->uv[0].c[0], a1 = f->uv[1].c[1] - f->uv[0].c[1], b0 = f->uv[2].c[0] - f->uv[0].c[0], b1 = f->uv[2].c[1] - f->uv[0].c[1];
-    float det = a0 * b1 - b0 * a1, s = copysignf(1.f, det);
+static bool along_uv(const RenderScene *s, const Face *f, V3 e1, V3 e2, V3 ns, V3 out[2]) {
+    const V2 q = scene_nook(s, f, 0)->uv, a = scene_nook(s, f, 1)->uv, b = scene_nook(s, f, 2)->uv;
+    float a0 = a.c[0] - q.c[0], a1 = a.c[1] - q.c[1], b0 = b.c[0] - q.c[0], b1 = b.c[1] - q.c[1];
+    float det = a0 * b1 - b0 * a1, sign = copysignf(1.f, det);
     if (!(fabsf(det) > 1e-20f)) return false;
     V3 t;
-    for (int k = 0; k < 3; k++) t.c[k] = (e1.c[k] * b1 - e2.c[k] * a1) * s;
+    for (int k = 0; k < 3; k++) t.c[k] = (e1.c[k] * b1 - e2.c[k] * a1) * sign;
     out[0] = unit(sub(t, mul(ns, dot(t, ns))));
-    out[1] = mul(cross(ns, out[0]), s);
+    out[1] = mul(cross(ns, out[0]), sign);
     return true;
 }
 static V3 plane_up(V3 at, V3 p, V3 n) { return sub(at, mul(n, leastf(dot(sub(at, p), n), 0.f))); }
@@ -204,8 +208,8 @@ static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *i
     float side = front ? 1.f : -1.f, ior = mat->ior;
     if (!mat->thin && front) ior = mat->ior / (inside->n ? AT(s->mats, inside->mats[inside->n - 1]).ior : 1.f);
     else if (!mat->thin) { Inside rest = *inside; glass_take(&rest, f->mat); ior = (rest.n ? AT(s->mats, rest.mats[rest.n - 1]).ior : 1.f) / mat->ior; }
-    V2 uv = uv_at(f, m);
-    for (int k = 0; k < 3; k++) color.c[k] = mark(f, m, k);
+    V2 uv = uv_at(s, f, m);
+    for (int k = 0; k < 3; k++) color.c[k] = mark(s, f, m, k);
     Read read;
     // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
     material_read(mat, &s->tables->linear, uv, color, ior, least, .6f * wide / sqrtf(mostf(fabsf(dot(face, d)), .05f)), &read);
@@ -223,17 +227,17 @@ static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *i
         if (w->falls || pick < top.white) { read.surface = surface_matte(top.color); read.surface.over = w->falls ? .5f : 0.f; read.surface.alpha = mostf(top.rough, least); }
     }
     V3 smooth = f->flat ? face : unit(blend(&normal, m)), ns = smooth, ab[2];
-    if (read.bumped && along_uv(f, e1, e2, ns, ab)) ns = unit(add(add(mul(ab[0], read.bump.c[0]), mul(ab[1], read.bump.c[1])), mul(ns, read.bump.c[2])));
+    if (read.bumped && along_uv(s, f, e1, e2, ns, ab)) ns = unit(add(add(mul(ab[0], read.bump.c[0]), mul(ab[1], read.bump.c[1])), mul(ns, read.bump.c[2])));
     V3 ng = mul(face, side);
     ns = mul(ns, side);
     bool round = !f->flat && front && read.surface.glass <= 0.f && read.surface.over <= 0.f;
     float flat = f->flat && !round ? 0.f : longest(&t);
     if (mat->cover) {
         const Cover *c = mat->cover;
-        bool own = c->follows && along_uv(f, e1, e2, ns, ab);
+        bool own = c->follows && along_uv(s, f, e1, e2, ns, ab);
         // A land with water or paths says so in its B and A; anything else has a full A.
-        bool land = f->color[0].c[3] < 140 && f->color[1].c[3] < 140 && f->color[2].c[3] < 140;
-        float marks[5] = {color.c[0], color.c[1], land ? color.c[2] : 0.f, land ? leastf(mark(f, m, 3) * 2.f, 1.f) : 0.f, color.c[2]};
+        bool land = scene_nook(s, f, 0)->color.c[3] < 140 && scene_nook(s, f, 1)->color.c[3] < 140 && scene_nook(s, f, 2)->color.c[3] < 140;
+        float marks[5] = {color.c[0], color.c[1], land ? color.c[2] : 0.f, land ? leastf(mark(s, f, m, 3) * 2.f, 1.f) : 0.f, color.c[2]};
         Lies l;
         c->lies(c->of, at, ns, marks, wide, whole, own ? &uv : NULL, own ? ab : NULL, &l);
         read.surface.color = tinted ? each_mul(l.color, stain) : l.color; ns = l.ns;
@@ -303,7 +307,7 @@ static V3 glows(const RenderScene *s, const LampFound *f) {
     const Material *m = &AT(s->mats, a->mat);
     if (!m->emit_map.of) return f->aim.glow;
     Read r; CrowdMet at = {0.f, f->at.c[0], f->at.c[1], f->tri, ONCE};
-    material_read(m, &s->tables->linear, uv_at(a, &at), WHOLE, 1.5f, 0.f, FLT_MAX, &r);
+    material_read(m, &s->tables->linear, uv_at(s, a, &at), WHOLE, 1.5f, 0.f, FLT_MAX, &r);
     return r.emit;
 }
 static inline float short_of(float far) { return far == FLT_MAX ? FLT_MAX : far * .9998f; }
@@ -520,12 +524,13 @@ static void strip(const RenderScene *s, const CrowdMet *m, uint32_t kind, Sample
     const Face *f = &AT(s->faces, m->tri);
     const Material *a = &AT(s->mats, f->mat);
     Tri3 t = scene_corners_of(s, m, r->when), q = scene_ways_of(s, m, r->when);
-    V2 uv = uv_at(f, m);
+    V2 uv = uv_at(s, f, m);
     Read read;
-    material_read(a, &s->tables->linear, uv, dye(a, f, m), 1.5f, 0.f, FLT_MAX, &read);
+    material_read(a, &s->tables->linear, uv, dye(s, a, f, m), 1.5f, 0.f, FLT_MAX, &read);
     V3 down = unit(blend(&q, m)), across = NOUGHT, e = sub(t.p[1], t.p[0]), g = sub(t.p[2], t.p[0]);
     // The way across a triangle's picture, by its own ways.
-    float a1 = f->uv[1].c[1] - f->uv[0].c[1], b1 = f->uv[2].c[1] - f->uv[0].c[1], det = (f->uv[1].c[0] - f->uv[0].c[0]) * b1 - (f->uv[2].c[0] - f->uv[0].c[0]) * a1;
+    const V2 u0 = scene_nook(s, f, 0)->uv, u1 = scene_nook(s, f, 1)->uv, u2 = scene_nook(s, f, 2)->uv;
+    float a1 = u1.c[1] - u0.c[1], b1 = u2.c[1] - u0.c[1], det = (u1.c[0] - u0.c[0]) * b1 - (u2.c[0] - u0.c[0]) * a1;
     if (!(fabsf(det) <= 1e-20f)) { float sign = copysignf(1.f, det); for (int k = 0; k < 3; k++) across.c[k] = (e.c[k] * b1 - g.c[k] * a1) * sign; across = unit(across); }
     V3 way = unit(material_runs(a, uv, unit(sub(across, mul(down, dot(across, down)))), down));
     *met = (HairMet){.t = m->t, .h = withinf(draw_one(r) * 2.f - 1.f, -.999f, .999f), .way = way, .wide = PAINTED};
@@ -593,7 +598,7 @@ static bool wander(const RenderScene *s, const Point *p, V3 color, float soft, S
                 // It has the color of where it comes out.
                 const Material *m = &AT(s->mats, f->mat);
                 V3 own = m->color;
-                if (m->color_map.of) { Read a; material_read(m, &s->tables->linear, uv_at(f, &h), WHOLE, 1.5f, 0.f, FLT_MAX, &a); own = a.surface.color; }
+                if (m->color_map.of) { Read a; material_read(m, &s->tables->linear, uv_at(s, f, &h), WHOLE, 1.5f, 0.f, FLT_MAX, &a); own = a.surface.color; }
                 for (int i = 0; i < 3; i++) keep[i] = keep[i] * leastf(own.c[i] / withinf(color.c[i], .002f, .995f), 8.f);
             }
             Tri3 normal = scene_ways_of(s, &h, r->when);

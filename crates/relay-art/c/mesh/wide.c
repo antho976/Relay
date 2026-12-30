@@ -29,6 +29,8 @@ static void put_child(Node4s *nodes, uint32_t at, size_t lane, V3 lo, V3 hi, uin
 
 /// Where the next node and the next leaf go. How many a tree comes to is counted before it is made, so each lies in its place from the
 /// beginning: made side by side and then joined, it lay there twice.
+/// `of`: the tree it is made of, and where its triangles lie.
+typedef struct { const BvhNodes *nodes; const Ids *order; TriPlaces tris; } Narrow;
 typedef struct { Wide *w; size_t node, leaf; } Laying;
 static uint32_t next_node(Laying *l) {
     Node4 *x = &AT(l->w->nodes, l->node);
@@ -43,19 +45,19 @@ static void count_leaf(uint32_t many, Counted *n) {
     n->nodes++;
     for (uint32_t k = 0; k * part < many; k++) { const uint32_t rest = many - k * part; count_leaf(rest < part ? rest : part, n); }
 }
-static void count_wide(const Bvh *b, const uint32_t *kids, size_t n, Counted *out) {
+static void count_wide(const Narrow *b, const uint32_t *kids, size_t n, Counted *out) {
     out->nodes++;
     for (size_t lane = 0; lane < n; lane++) {
-        const BvhNode *x = &AT(b->nodes, kids[lane]);
+        const BvhNode *x = &AT(*b->nodes, kids[lane]);
         if (x->count) { count_leaf(x->count, out); continue; }
         uint32_t grand[4];
-        const size_t many = tree_kids(&b->nodes, kids[lane], grand);
+        const size_t many = tree_kids(b->nodes, kids[lane], grand);
         count_wide(b, grand, many, out);
     }
 }
 
 /// A leaf of these triangles; more than four (a tree as deep as it may go) are a node of leaves, each as large as `n`.
-static uint32_t put_leaf(Laying *w, const Bvh *b, uint32_t from, uint32_t many, const BvhNode *n) {
+static uint32_t put_leaf(Laying *w, const Narrow *b, uint32_t from, uint32_t many, const BvhNode *n) {
     if (many > LEAF) {
         uint32_t at = next_node(w), part = (many + 3) / 4;
         for (uint32_t k = 0; k * part < many; k++) {
@@ -67,8 +69,8 @@ static uint32_t put_leaf(Laying *w, const Bvh *b, uint32_t from, uint32_t many, 
     Leaf4 x;
     memset(&x, 0, sizeof x);
     for (uint32_t l = 0; l < many; l++) {
-        uint32_t t = AT(b->order, from + l);
-        const Tri3 *q = &AT(b->tris, t);
+        uint32_t t = AT(*b->order, from + l);
+        const Tri3 own = tri_place(&b->tris, t), *q = &own;
         V3 e = sub(q->p[1], q->p[0]), f = sub(q->p[2], q->p[0]);
         for (int k = 0; k < 3; k++) { SPOT(x.corner[k].c, l) = q->p[0].c[k]; SPOT(x.edges[0][k].c, l) = e.c[k]; SPOT(x.edges[1][k].c, l) = f.c[k]; }
         SPOT(x.ids, l) = t;
@@ -80,12 +82,12 @@ static uint32_t put_leaf(Laying *w, const Bvh *b, uint32_t from, uint32_t many, 
 /// Subtrees made side by side, each where one thread would have come to it: `at` is told by whoever makes what is above them.
 typedef struct { Counted n; Laying at; } Sprig;
 LIST(Sprig, Sprigs);
-typedef struct { Mem *mem; const Bvh *b; Ids of; Sprigs made; size_t next; } Aside;
+typedef struct { Mem *mem; const Narrow *b; Ids of; Sprigs made; size_t next; } Aside;
 
-static uint32_t put_wide(Laying *w, const Bvh *b, const uint32_t *kids, size_t n, size_t depth, Aside *apart) {
+static uint32_t put_wide(Laying *w, const Narrow *b, const uint32_t *kids, size_t n, size_t depth, Aside *apart) {
     uint32_t at = next_node(w);
     for (size_t lane = 0; lane < n; lane++) {
-        const BvhNode *x = &AT(b->nodes, kids[lane]);
+        const BvhNode *x = &AT(*b->nodes, kids[lane]);
         uint32_t child;
         if (x->count) child = put_leaf(w, b, x->first, x->count, x);
         else if (apart && depth + 1 == APART) {
@@ -96,7 +98,7 @@ static uint32_t put_wide(Laying *w, const Bvh *b, const uint32_t *kids, size_t n
             w->leaf += s->n.leaves;
         } else {
             uint32_t grand[4];
-            size_t many = tree_kids(&b->nodes, kids[lane], grand);
+            size_t many = tree_kids(b->nodes, kids[lane], grand);
             child = put_wide(w, b, grand, many, depth + 1, apart);
         }
         put_child(&w->w->nodes, at, lane, x->lo, x->hi, child);
@@ -108,11 +110,11 @@ static uint32_t put_wide(Laying *w, const Bvh *b, const uint32_t *kids, size_t n
 static void find_apart(Aside *a, const uint32_t *kids, size_t n, size_t depth, Counted *above) {
     above->nodes++;
     for (size_t k = 0; k < n; k++) {
-        const uint32_t many_ = AT(a->b->nodes, kids[k]).count;
+        const uint32_t many_ = AT(*a->b->nodes, kids[k]).count;
         if (many_) { count_leaf(many_, above); continue; }
         if (depth + 1 == APART) { PUSH(a->mem, a->of, kids[k]); continue; }
         uint32_t grand[4];
-        size_t many = tree_kids(&a->b->nodes, kids[k], grand);
+        size_t many = tree_kids(a->b->nodes, kids[k], grand);
         find_apart(a, grand, many, depth + 1, above);
     }
 }
@@ -120,7 +122,7 @@ static void count_apart(void *of, size_t from, size_t to) {
     Aside *a = of;
     for (size_t i = from; i < to; i++) {
         uint32_t kids[4];
-        size_t n = tree_kids(&a->b->nodes, AT(a->of, i), kids);
+        size_t n = tree_kids(a->b->nodes, AT(a->of, i), kids);
         AT(a->made, i) = (Sprig){0};
         count_wide(a->b, kids, n, &AT(a->made, i).n);
     }
@@ -129,17 +131,17 @@ static void make_apart(void *of, size_t from, size_t to) {
     Aside *a = of;
     for (size_t i = from; i < to; i++) {
         uint32_t kids[4];
-        size_t n = tree_kids(&a->b->nodes, AT(a->of, i), kids);
+        size_t n = tree_kids(a->b->nodes, AT(a->of, i), kids);
         Laying at = AT(a->made, i).at;
         put_wide(&at, a->b, kids, n, 0, NULL);
     }
 }
 
-Wide bvh_wide(Mem *mem, const Bvh *b, unsigned threads) {
+static Wide widened(Mem *mem, const Narrow *b, unsigned threads) {
     Wide w = {0};
     if (!b->tris.n) return w;
     uint32_t kids[4] = {0};
-    size_t n = AT(b->nodes, 0).count ? 1 : tree_kids(&b->nodes, 0, kids);
+    size_t n = AT(*b->nodes, 0).count ? 1 : tree_kids(b->nodes, 0, kids);
     Laying at = {.w = &w};
     Counted all = {0};
     if (threads > 1 && b->tris.n > WIDE_PASS) {
@@ -164,14 +166,17 @@ Wide bvh_wide(Mem *mem, const Bvh *b, unsigned threads) {
     if (at.node != w.nodes.n || at.leaf != w.leaves.n) give_up("a tree of another size than was counted");
     return w;
 }
-Wide bvh_wide_over(Mem *mem, Tri3s tris, unsigned threads) {
+Wide bvh_wide(Mem *mem, const Bvh *b, unsigned threads) { return widened(mem, &(Narrow){&b->nodes, &b->order, tri_places(b->tris)}, threads); }
+Wide bvh_wide_of(Mem *mem, TriPlaces tris, unsigned threads) {
     Mem own;
+    Ids order = {0};
     mem_open(&own);
-    Bvh b = bvh_on(&own, tris, threads);
-    Wide w = bvh_wide(mem, &b, threads);
+    const BvhNodes nodes = tree_places(&own, &tris, &order, threads);
+    const Wide w = widened(mem, &(Narrow){&nodes, &order, tris}, threads);
     mem_close(&own);
     return w;
 }
+Wide bvh_wide_over(Mem *mem, Tri3s tris, unsigned threads) { return bvh_wide_of(mem, tri_places(tris), threads); }
 
 size_t wide_bytes(const Wide *w) { return w->nodes.n * sizeof(Node4) + w->leaves.n * sizeof(Leaf4); }
 

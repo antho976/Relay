@@ -245,11 +245,11 @@ BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned th
     return out;
 }
 
-typedef struct { Tri3s tris; Bxs boxes; Lanes4s middles; } Boxing;
+typedef struct { const TriPlaces *tris; Bxs boxes; Lanes4s middles; } Boxing;
 static void box_tris(void *of, size_t from, size_t to) {
     Boxing *w = of;
     for (size_t i = from; i < to; i++) {
-        const Tri3 *t = &AT(w->tris, i);
+        const Tri3 own = tri_place(w->tris, i), *t = &own;
         Bx x;
         Lanes c;
         for (int k = 0; k < 3; k++) {
@@ -269,16 +269,21 @@ Bvh bvh_new(Mem *mem, Tri3s tris, unsigned threads) {
     copy(own.p, tris.p, tris.n * sizeof *tris.p);
     return bvh_on(mem, own, threads);
 }
-Bvh bvh_on(Mem *mem, Tri3s tris, unsigned threads) {
-    Bvh b = {.tris = tris};
+BvhNodes tree_places(Mem *mem, const TriPlaces *tris, Ids *order, unsigned threads) {
     Mem own;
     mem_open(&own);
     Boxing w = {.tris = tris};
-    SIZED(&own, w.boxes, tris.n);
-    SIZED(&own, w.middles, tris.n);
-    share(tris.n, CHUNK, threads, box_tris, &w);
-    b.nodes = tree_over(mem, w.boxes, w.middles, &b.order, threads);
+    SIZED(&own, w.boxes, tris->n);
+    SIZED(&own, w.middles, tris->n);
+    share(tris->n, CHUNK, threads, box_tris, &w);
+    const BvhNodes nodes = tree_over(mem, w.boxes, w.middles, order, threads);
     mem_close(&own);
+    return nodes;
+}
+Bvh bvh_on(Mem *mem, Tri3s tris, unsigned threads) {
+    const TriPlaces at = tri_places(tris);
+    Bvh b = {.tris = tris};
+    b.nodes = tree_places(mem, &at, &b.order, threads);
     return b;
 }
 

@@ -25,7 +25,7 @@ typedef struct { CrowdKinds kinds; CrowdPuts put; Edges parts; Boxes tree; } Cro
 
 typedef struct { Xf xf; Rgba tint; } CrowdPlace;
 LIST(CrowdPlace, CrowdPlaces);
-typedef struct { Tri3s tris; uint32_t first; CrowdPlaces places; } CrowdMany;
+typedef struct { TriPlaces tris; uint32_t first; CrowdPlaces places; } CrowdMany;
 LIST(CrowdMany, CrowdManys);
 
 /// `more`: how many more boxes than things its tree may have, CROWD_MORE for a picture's.

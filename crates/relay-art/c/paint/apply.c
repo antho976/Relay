@@ -258,6 +258,11 @@ static void told_mesh(blake3_hasher *h, const Mesh *m, bool few) {
         if (is) told_layer(h, l);
     }
 }
+static void told_ways(blake3_hasher *h, const HighWays *w) {
+    if (!w->corner.n && !w->point.n) return;
+    told(h, w->corner.p, w->corner.n * sizeof(V3));
+    told(h, w->point.p, w->point.n * sizeof(V3));
+}
 static void told_coats(blake3_hasher *h, Mem *own, const Coats *c) {
     Bytes b = {0};
     for (size_t i = 0; i < c->n; i++) paint_words(own, &b, &c->p[i]);
@@ -304,6 +309,7 @@ static const char *detail_made(Call *c) {
 }
 static void ready(Call *c, float cage) {
     c->detail->ready = bake_high(&c->own, c->detail->mesh, c->detail->from->own, c->mesh, cage, c->with->threads);
+    bake_high_ways(c->detail->ready, c->detail->from->ways);
 }
 
 static Coat coat_copy(Mem *m, const Coat *c);
@@ -475,7 +481,8 @@ static void probe_in(Call *c, Mem *own, const Sheet *t, Baked *b, const Model *m
     for (size_t i = 0; i < wanted->n; i++) if (!found_out(&all, &wanted->p[i])) PUSH(own, missing, wanted->p[i]);
     if (had == b->probes.n && all.n == had && !missing.n) return;
     size_t side = t->rough ? 256 : t->size == 4096 ? 1536 : t->size / 2 > 256 ? t->size / 2 : 256;
-    Probes made = bake_probes(own, model, c->detail ? c->detail->ready : NULL, missing, side, c->with->threads);
+    Detail *d = c->detail;
+    Probes made = (d && d->sets == 1 ? bake_probes_last : bake_probes)(own, model, d ? d->ready : NULL, missing, side, c->with->threads);
     bool worth = shelf && shelf->dir && now() - at >= shelf->worth;
     for (size_t i = 0; i < made.n; i++) {
         PUSH(own, all, made.p[i]);
@@ -603,7 +610,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     told(&h, dense.p, dense.n * 4);
     told(&h, s->on.p, s->on.n);
     told_mesh(&h, c->mesh, true);
-    if (d) { TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); }
+    if (d) { TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); told_ways(&h, &d->from->ways); }
     ShelfKey key = told_all(&h);
     float uv_ms = 0.f, bake_ms = 0.f;
     Baked *b = bake(c, t, s->on, dense, &key, &uv_ms, &bake_ms, &why);
@@ -855,6 +862,7 @@ static const char *apply(Call *c, Mesh *mesh, Words *mats, SheetPaint paint, Map
             for (size_t i = 0; i < d->names.n; i++) told(&h, d->names.p[i], strlen(d->names.p[i]));
             if (mesh_wrong(d->mesh)) return "the detailed model is no mesh of triangles";
             told_mesh(&h, d->mesh, false);
+            told_ways(&h, &d->ways);
             high = told_all(&h);
         }
     }

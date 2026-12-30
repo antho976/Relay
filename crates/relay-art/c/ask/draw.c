@@ -304,7 +304,7 @@ static void note(Mem *m, Made *o, const char *what) { PUSH(m, o->notes, what); }
 static float wide_at(const float at[2]) { return mostf(at[0], at[1]); }
 /// Pixels of a picture that goes with its Mem, for one that stays.
 static Print print_kept(Mem *m, const Print *p) { Print o = {0}; o.size[0] = p->size[0]; o.size[1] = p->size[1]; SIZED(m, o.px, p->px.n); copy(o.px.p, p->px.p, p->px.n * sizeof *o.px.p); return o; }
-static size_t bytes_of(const RenderScene *s, const Air *air) { return s->tree.nodes.n * sizeof *s->tree.nodes.p + s->tris.n * sizeof *s->tris.p + s->faces.n * sizeof *s->faces.p + s->crowd.put.n * sizeof *s->crowd.put.p + (s->pool ? s->pool->table.n * sizeof(PoolPatch) : 0) + (air ? volume_bytes(air) : 0) + (s->plate ? ((const Plate *)s->plate->of)->px.n * sizeof(V3) : 0); }
+static size_t bytes_of(const RenderScene *s, const Air *air) { return s->tree.nodes.n * sizeof *s->tree.nodes.p + s->nooks.n * sizeof *s->nooks.p + s->faces.n * sizeof *s->faces.p + s->crowd.put.n * sizeof *s->crowd.put.p + (s->pool ? s->pool->table.n * sizeof(PoolPatch) : 0) + (air ? volume_bytes(air) : 0) + (s->plate ? ((const Plate *)s->plate->of)->px.n * sizeof(V3) : 0); }
 static Rules rules_of(const Ask *a, float exposure) { return (Rules){.depth = a->depth, .caustics = a->caustics, .clamp = 6.f / exposure, .world = a->back == BACK_WORLD, .behind = a->back == BACK_COLOR ? a->back_color : v3(.4f, .4f, .4f)}; }
 Shot draw_shot(const Ask *a, MeterLook more, double until) {
     float e = exp2f(a->exposure + more.stops);
@@ -504,7 +504,9 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
         lap(a->took, TOOK_CARD, &from);
     } else {
         out->by_hand = ask_say(a->m, "%s", no);
-        scene = scene_new(m, tables, moments, least, lights, a->world, a->catch_, threads);
+        // An effect may lie on what is drawn, and is asked where it is until the end.
+        const SceneOver over = a->only && !a->fxs && a->kit->over ? (SceneOver){a->kit->over, a->kit->of} : (SceneOver){0};
+        scene = scene_over(m, tables, moments, least, lights, a->world, a->catch_, threads, over);
         glowing = (Glowing){.of = glows};
         of_glows = (SceneGlows){.of = &glowing, .of_tile = of_tile, .on = chars_on, .along = glow_along, .share = glow_share};
         if (glows) {
@@ -514,8 +516,7 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
             of_glows.chars = glowing.chars.n;
             scene.glows = &of_glows;
         }
-        // An effect may lie on what is drawn, and is asked where it is until the end.
-        if (a->only && !a->fxs && a->kit->over) a->kit->over(a->kit->of);
+        if (over.over) over.over(over.of, NULL);
         if (hairy) { hair_grown(m, &combed, parts, ask->exact, threads); hair_name(&combed, scene.mats.p, scene.mats.n); of_hair = hair_hooks(&combed); scene.hair = &of_hair; }
         if (!volume_empty(air)) {
             Rules rules = rules_of(ask, plain_);

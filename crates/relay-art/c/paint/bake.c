@@ -240,38 +240,22 @@ LIST(Tree, Trees);
 /// The parts of a mesh, and each lame of one that has lames, with a tree of its own; `key`: by part and lame, going up.
 typedef struct { Trees trees; Ids key; uint32_t leaves; } Kin;
 struct High {
-    const Mesh *mesh, *low; uint32_t own; float cage; const V3 *normal; const uint32_t *part, *leaf, *mat;
+    const Mesh *mesh, *low; uint32_t own; float cage; HighWays ways; const V3 *normal; const uint32_t *part, *leaf, *mat;
     Mem trees; bool grown, has_more; Kin parts, light; Tree more;      // the last three only while it is grown
 };
 
-/// A tree over these, no larger than it is: made in the room of twice as many leaves, it would keep that. What it is made of goes before.
-static Wide tree_wide(Mem *mem, Mem *tris_in, Tri3s tris, unsigned threads) {
-    Mem own, whole;
-    mem_open(&own); mem_open(&whole);
-    const Bvh b = bvh_new(&own, tris, threads);
-    mem_close(tris_in);
-    const Wide w = bvh_wide(&whole, &b, threads);
-    mem_close(&own);
-    Wide o = {0};
-    SIZED(mem, o.nodes, w.nodes.n);
-    copy(o.nodes.p, w.nodes.p, w.nodes.n * sizeof *w.nodes.p);
-    SIZED(mem, o.leaves, w.leaves.n);
-    copy(o.leaves.p, w.leaves.p, w.leaves.n * sizeof *w.leaves.p);
-    mem_close(&whole);
-    return o;
+static TriPlaces lies_of(const Mesh *m, const Ids *face) {
+    TriPlaces t = mesh_places(m->at, m->corners);
+    if (face) { t.n = face->n; t.which = face->p; }
+    return t;
 }
-
 static Tree tree_of(Mem *mem, const Mesh *m, Ids face, unsigned threads) {
-    Mem own;
-    mem_open(&own);
     Tree t = {.face = face};
-    Tri3s tris = {0};
-    SIZED(&own, tris, face.n);
     SIZED(mem, t.way, face.n);
-    for (size_t i = 0; i < face.n; i++) { tris.p[i] = tri_of(m, face.p[i]); t.way.p[i] = unit(face_way(m, face.p[i])); }
+    for (size_t i = 0; i < face.n; i++) t.way.p[i] = unit(face_way(m, AT(face, i)));
     const Layer *sewn = mesh_layer(m, "sewn");
     t.folds = sewn && sewn->data.kind == OF_F32 && face.n && face.p[0] < sewn->data.f32.n && sewn->data.f32.p[face.p[0]] >= 1.f;
-    t.wide = tree_wide(mem, &own, tris, threads);
+    t.wide = bvh_wide_of(mem, lies_of(m, &face), threads);
     return t;
 }
 typedef struct { Mem *mem; const Mesh *m; Kin *k; unsigned threads; } Planting;
@@ -364,6 +348,10 @@ High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, fl
     }
     return h;
 }
+void bake_high_ways(High *h, HighWays ways) {
+    if (ways.point.n > h->mesh->at.n || ways.corner.n > h->mesh->corners.n || ways.corner.n % 3) give_up("ways of more than the detailed model has");
+    h->ways = ways;
+}
 static void grow(High *h, unsigned threads) {
     if (h->grown) return;
     Mem *mem = &h->trees;
@@ -410,9 +398,13 @@ Round bake_high_points(const High *h, uint32_t face, V3 p) {
 }
 static V3 high_way(const High *h, uint32_t face, V3 p) {
     Tri3 t = tri_of(h->mesh, face);
-    if (!h->normal) return unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
+    const size_t c = (size_t)face * 3, before = h->mesh->at.n - h->ways.point.n;
+    V3 n[3];
+    if (c < h->ways.corner.n) for (size_t k = 0; k < 3; k++) n[k] = AT(h->ways.corner, c + k);
+    else if (h->ways.point.n) for (size_t k = 0; k < 3; k++) n[k] = AT(h->ways.point, AT(h->mesh->corners, c + k) - before);
+    else if (h->normal) for (size_t k = 0; k < 3; k++) n[k] = h->normal[c + k];
+    else return unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
     Round r = bake_high_points(h, face, p);
-    const V3 *n = &h->normal[(size_t)face * 3];
     return unit(blend(n[0], n[1], n[2], v3(r.w[0], r.w[1], r.w[2])));
 }
 typedef struct { float t; uint32_t face; V3 n; } Found;
@@ -572,8 +564,11 @@ typedef struct {
     V3 outs[OUT], ins[IN], downs[DOWN];
 } Rays;
 static inline bool outer(const Field *f) { return f->is == F_AO || f->is == F_CAVITY || f->is == F_PROUD; }
+/// The rays that go out look at the whole of a mesh, those that go in at the part they are in: of a detailed model either is a gigabyte of trees, and
+/// no field asks for both, so one is made, asked and gone before the other. RAYS_BOTH is for a small one.
+typedef enum { RAYS_OUT = 1, RAYS_IN = 2, RAYS_BOTH = 3 } RaysWhich;
 /// `high`: whose mesh it is, NULL for a plain one.
-static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, unsigned threads) {
+static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, RaysWhich which, unsigned threads) {
     Mem own;
     mem_open(&own);
     size_t faces = faces_of(m);
@@ -590,33 +585,38 @@ static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, un
         if (f->is != F_BESIDE) { float *far = outer(f) ? &r.far_out : &r.far_in; *far = mostf(*far, (float)f->a); }
         r.edges |= f->is == F_EDGE;
         r.thins |= f->is == F_THIN;
-        if (f->is != F_BESIDE || !f->mats.n || !slot) continue;
+        if (f->is != F_BESIDE || !f->mats.n || !slot || !(which & RAYS_OUT)) continue;
         Tri3s t = {0};
         for (uint32_t x = 0; x < faces; x++) for (size_t k = 0; k < f->mats.n; k++) if (f->mats.p[k] == slot[x]) { PUSH(&own, t, tri_of(m, x)); break; }
         if (t.n) r.metal.p[i] = bvh_new(mem, t, threads);
     }
-    if (r.far_out > 0.f) {
+    if (r.far_out > 0.f && which & RAYS_OUT) {
         // What is printed on a thing is as thin as its ink: no dirt gathers under a letter.
         const Layer *ink = mesh_layer(m, "mark:print");
         if (ink && (ink->data.kind != OF_F32 || ink->data.f32.n != m->at.n)) ink = NULL;
+        TriPlaces t = lies_of(m, NULL);
         Mem in;
         mem_open(&in);
-        Tri3s t = {0};
-        SIZED(&in, t, faces);
-        for (uint32_t f = 0; f < faces; f++) {
-            t.p[f] = tri_of(m, f);
-            const uint32_t *v = &m->corners.p[f * 3];
-            if (ink && ink->data.f32.p[v[0]] > 0.5f && ink->data.f32.p[v[1]] > 0.5f && ink->data.f32.p[v[2]] > 0.5f) t.p[f].p[1] = t.p[f].p[2] = t.p[f].p[0];
+        Ids flat = {0};
+        if (ink) {
+            SIZED(&in, flat, faces * 3);
+            for (uint32_t f = 0; f < faces; f++) {
+                const uint32_t *v = &m->corners.p[f * 3];
+                const bool is = ink->data.f32.p[v[0]] > 0.5f && ink->data.f32.p[v[1]] > 0.5f && ink->data.f32.p[v[2]] > 0.5f;
+                for (size_t k = 0; k < 3; k++) flat.p[f * 3 + k] = v[is ? 0 : k];
+            }
+            t.corner = flat.p;
         }
-        r.whole = tree_wide(mem, &in, t, threads);
+        r.whole = bvh_wide_of(mem, t, threads);
+        mem_close(&in);
         r.has_whole = true;
     }
-    if (leaf) for (size_t f = 0; f < faces; f++) if (leaf[f] > 1) {
+    if (leaf && which & RAYS_OUT) for (size_t f = 0; f < faces; f++) if (leaf[f] > 1) {
         SIZED(mem, r.lames, faces);
         for (size_t x = 0; x < faces; x++) r.lames.p[x] = (Lame){part ? part[x] : 0, leaf[x]};
         break;
     }
-    if (r.far_in > 0.f) { r.parts = high ? high_kin(mem, high, threads) : kin_of(mem, m, 0, UINT32_MAX, threads); r.has_parts = true; }
+    if (r.far_in > 0.f && which & RAYS_IN) { r.parts = high ? high_kin(mem, high, threads) : kin_of(mem, m, 0, UINT32_MAX, threads); r.has_parts = true; }
     // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge soon, and a few straight in for how
     // thick it is.
     for (int i = 0; i < OUT; i++) {
@@ -714,7 +714,11 @@ static float rays_told(FieldIs is, float got) {
     }
 }
 
-typedef struct { const Model *model; const High *high; Rays *rays; Ids faces; size_t side, n; Floats found; Probes *out; Flags left_out; } Probing;
+/// Where on a detailed model a pixel looks from: found once, by its trees, and asked again when they are gone.
+typedef struct { V3 p, n; uint32_t part, leaf; } Stand;
+LIST(Stand, Stands);
+/// `begins`: the first time over the pixels, which finds what is left out and where the others stand. `rays` NULL: no more than that.
+typedef struct { const Model *model; const High *high; const Rays *rays; Ids faces; size_t side, n; Floats found; Probes *out; Flags left_out; bool begins; Stands at; Fields wanted; } Probing;
 static inline uint32_t piece_at(const Probing *w, size_t x, size_t y) { uint32_t f = w->faces.p[y * w->side + x]; return f == NONE ? NONE : w->model->layout->piece.p[f]; }
 /// On a large picture the averaging has rays enough from every other pixel, as on a chess board: each has four beside it that were worked
 /// out. One that is alone in its piece is worked out whichever it is.
@@ -734,11 +738,17 @@ static void probe_rows(void *of, size_t from, size_t to) {
         const uint32_t *faces = SPAN(w->faces, y * side, side);
         float *row = SPAN(w->found, y * side * n, side * n);
         uint8_t *out = SPAN(w->left_out, y * side, side);
-        memset(row, 0, side * n * sizeof *row);
+        if (w->begins) memset(row, 0, side * n * sizeof *row);
         for (size_t x = 0; x < side; x++) {
-            out[x] = 0;
-            if (faces[x] == NONE) continue;
-            if (left_out(w, x, y)) { out[x] = 1; continue; }
+            if (w->begins) out[x] = faces[x] != NONE && left_out(w, x, y);
+            if (faces[x] == NONE || out[x]) continue;
+            Stand *at = w->high ? &AT(w->at, y * side + x) : NULL;
+            const float turn = scatter(x, y) * 6.28318530717958647692528676655900577f;
+            if (!w->begins && at) {
+                const Spot s = {.p = at->p, .n = at->n, .part = at->part, .leaf = at->leaf};
+                rays_look(w->rays, &s, turn, &own, &near, &row[x * n]);
+                continue;
+            }
             float dx = 0.f, dy = 0.f;
             // Where in itself a pixel reads the detailed model: any three by three together read nine even places. All in their middles would
             // beat with wire or mail as fine as the pixels, in dark bands across it.
@@ -747,7 +757,8 @@ static void probe_rows(void *of, size_t from, size_t to) {
             Spot s = bake_spot(w->model, faces[x], side, (float)x + 0.5f + dx, (float)y + 0.5f + dy, true, &way);
             Found h;
             if (w->high && high_hit(w->high, &s, way, &h)) s = bake_moved(w->high, s, way, &(Under){h.t, h.face, {{0.f, 0.f}}});
-            rays_look(w->rays, &s, scatter(x, y) * 6.28318530717958647692528676655900577f, &own, &near, &row[x * n]);
+            if (at) *at = (Stand){s.p, s.n, s.part, s.leaf};
+            if (w->rays) rays_look(w->rays, &s, turn, &own, &near, &row[x * n]);
         }
     }
     mem_close(&own);
@@ -775,12 +786,12 @@ static void smooth_rows(void *of, size_t from, size_t to) {
                 for (size_t k = 0; k < n; k++) sum[k] += f[k];
                 all += 1.f;
             }
-            for (size_t k = 0; k < n; k++) w->out->p[k].small.v.p[y * side + x] = rays_told(w->rays->wanted.p[k].is, all > 0.f ? sum[k] / all : 0.f);
+            for (size_t k = 0; k < n; k++) w->out->p[k].small.v.p[y * side + x] = rays_told(w->wanted.p[k].is, all > 0.f ? sum[k] / all : 0.f);
         }
     }
     mem_close(&own_);
 }
-Probes bake_probes(Mem *mem, const Model *model, High *high, Fields wanted, size_t side, unsigned threads) {
+static Probes probed(Mem *mem, const Model *model, High *high, Fields wanted, size_t side, bool last, unsigned threads) {
     Probes out = {0};
     if (!wanted.n) return out;
     if (high) grow(high, threads);
@@ -788,20 +799,37 @@ Probes bake_probes(Mem *mem, const Model *model, High *high, Fields wanted, size
     mem_open(&own);
     size_t twice;
     Ids faces = bake_raster(&own, model->layout, side, 1, threads, &twice);
-    Rays rays = rays_of(&own, high ? high->mesh : model->mesh, high, wanted, threads);
     for (size_t k = 0; k < wanted.n; k++) {
         Probe p = {.f = wanted.p[k], .small = {.side = side}};
         SIZED(mem, p.small.v, side * side);
         PUSH(mem, out, p);
     }
-    Probing w = {.model = model, .high = high, .rays = &rays, .faces = faces, .side = side, .n = wanted.n, .out = &out};
+    Probing w = {.model = model, .high = high, .begins = true, .wanted = wanted, .faces = faces, .side = side, .n = wanted.n, .out = &out};
     SIZED(&own, w.found, side * side * wanted.n);
     SIZED(&own, w.left_out, side * side);
+    Mem trees;
+    mem_open(&trees);
+    Rays rays = rays_of(&trees, high ? high->mesh : model->mesh, high, wanted, high ? RAYS_IN : RAYS_BOTH, threads);
+    if (high) SIZED(&own, w.at, side * side);
+    w.rays = high && !rays.has_parts ? NULL : &rays;
     share(side, 4, threads, probe_rows, &w);
+    mem_close(&trees);
+    if (high) {
+        if (last) bake_high_bare(high);
+        mem_open(&trees);
+        rays = rays_of(&trees, high->mesh, high, wanted, RAYS_OUT, threads);
+        w.rays = &rays;
+        w.begins = false;
+        share(side, 4, threads, probe_rows, &w);
+        mem_close(&trees);
+    }
     share(side, 16, threads, smooth_rows, &w);
     mem_close(&own);
     return out;
 }
+
+Probes bake_probes(Mem *mem, const Model *model, High *high, Fields wanted, size_t side, unsigned threads) { return probed(mem, model, high, wanted, side, false, threads); }
+Probes bake_probes_last(Mem *mem, const Model *model, High *high, Fields wanted, size_t side, unsigned threads) { return probed(mem, model, high, wanted, side, true, threads); }
 
 // ---- the same for places of a mesh that has no picture yet
 typedef struct { const Rays *rays; V3s p, n; Floats *got; } Asking;
@@ -820,7 +848,7 @@ static void ask_some(void *of, size_t from, size_t to) {
 Floats bake_asked(Mem *m, const Mesh *mesh, Fields wanted, V3s p, V3s n, unsigned threads) {
     Mem own;
     mem_open(&own);
-    Rays r = rays_of(&own, mesh, NULL, wanted, threads);
+    Rays r = rays_of(&own, mesh, NULL, wanted, RAYS_BOTH, threads);
     Floats got = {0};
     SIZED(m, got, p.n * wanted.n);
     FILL(got, 0.f);

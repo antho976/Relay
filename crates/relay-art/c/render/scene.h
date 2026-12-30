@@ -15,9 +15,13 @@
 typedef struct { const Mesh *mesh; Materials mats; Xf xf; bool seen, subject; Twins many; } Thing;
 LIST(Thing, Things);
 
-/// What a triangle holds besides its corners. `group`: where its light is aimed for, or LAMP_NONE. `flat`: its normals all face as it
-/// does.
-typedef struct { Tri3 normal; V2 uv[3]; Rgba color[3]; uint32_t mat, group; bool seen, subject, flat; } Face;
+/// A corner of a surface: where it is, the way it faces, and what is painted there. Triangles side by side that say the same of a point
+/// have one between them: a scene of eight million is held in half of what it takes with all three written down for each.
+typedef struct { V3 at, way; V2 uv; Rgba color; } Nook;
+LIST(Nook, Nooks);
+/// A triangle: which corners it has. `group`: where its light is aimed for, or LAMP_NONE. `flat`: its corners all face as it does.
+typedef struct { uint32_t nook[3], group, mat : 29; bool seen : 1, subject : 1, flat : 1; } Face;
+_Static_assert(sizeof(Face) == 20 && sizeof(Nook) == 36, "there are millions of them");
 LIST(Face, Faces);
 
 /// What goes about while the picture is taken: the last of the scene's own triangles, from `first` on. `normals`: the way of each corner
@@ -86,7 +90,7 @@ typedef struct { Shine shine; Linear linear; } SceneTables;
 void scene_tables(SceneTables *out);
 
 LIST(const char *, Notes);
-/// `tris`: where each triangle is; one that goes about, half way through the time the picture takes. `whose`: which of the things each
+/// `nooks`: the corners of its triangles; of one that goes about, half way through the time the picture takes. `whose`: which of the things each
 /// material is of. `asks`: some surface has holes, or glass, or is not for the camera: rays have to ask. `pixel`: how wide a pixel is at
 /// the eye, and how much wider a metre on, in metres; 0 is not known.
 typedef struct {
@@ -94,7 +98,7 @@ typedef struct {
     Wide tree;
     SceneGoes goes;
     Crowd crowd;
-    Tri3s tris;
+    Nooks nooks;
     Faces faces;
     Materials mats;
     Ids whose;
@@ -111,11 +115,15 @@ typedef struct {
     const SceneGlows *glows;
     float pixel[2];
 } RenderScene;
+static inline const Nook *scene_nook(const RenderScene *s, const Face *f, int c) { return &AT(s->nooks, SPOT(f->nook, c)); }
 
 LIST(Things, Moments);
 /// The same things at each of an odd number of moments, evenly through the time the picture takes; between two of them all goes
 /// straight. A point that never gets `least` metres from its middle place stands still.
 RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float least, Lamps list, const World *world, Catch catch_, unsigned threads);
+/// Told of each mesh as soon as the scene has all it wants of it, for whoever would let it go then: of a scene that stands still, and once for each.
+typedef struct { void (*over)(void *of, const Mesh *mesh); void *of; } SceneOver;
+RenderScene scene_over(Mem *m, const SceneTables *tables, Moments moments, float least, Lamps list, const World *world, Catch catch_, unsigned threads, SceneOver over);
 /// What flames drawn as things cast: no more than `room` lights.
 Lamps scene_cast(Mem *m, const SceneTables *tables, Things things, size_t room);
 static inline bool scene_moves(const RenderScene *s) { return s->goes.is || (s->glows && s->glows->moves); }
