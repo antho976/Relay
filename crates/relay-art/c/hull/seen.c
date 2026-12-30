@@ -206,6 +206,8 @@ static bool sizes(Mem *m, const HewnAsk *a, Sight *s, size_t n, double size[3], 
             double along = 0., by[2] = {0., 0.}, sum = 0., many = 0.;
             for (int c = 0; c < 2; c++) if (reach(size, c ? q->v.up : q->v.right, &along)) by[c] = along / (q->box[c + 2] - q->box[c]);
             if (!*said && !i) continue;                     // what all others go by
+            // One that shows no side straight is as large as its height says, until `tied` lays it by the others.
+            if (axis_of(q->v.right) == 3 && axis_of(q->v.up) == 3 && size[2] > 0. && fabs(q->v.up.c[2]) > .3) { q->metre = size[2] * fabs(q->v.up.c[2]) / (q->box[3] - q->box[1]); continue; }
             // By the sides it shows straight, else by any.
             for (int straight = 1; straight >= 0 && !(many > 0.); straight--) for (int c = 0; c < 2; c++) if (by[c] > 0. && (!straight || axis_of(c ? q->v.up : q->v.right) < 3)) { sum += log(by[c]); many += 1.; }
             if (!(many > 0.) && size[2] > 0. && fabs(q->v.up.c[2]) > .3) { sum = log(size[2] * fabs(q->v.up.c[2]) / (q->box[3] - q->box[1])); many = 1.; }
@@ -216,9 +218,9 @@ static bool sizes(Mem *m, const HewnAsk *a, Sight *s, size_t n, double size[3], 
             if (given[k] > 0.) continue;
             for (size_t i = 0; i < n; i++) for (int c = 0; c < 2; c++) if (s[i].metre > 0. && axis_of(c ? s[i].v.up : s[i].v.right) == k) { sum += log(s[i].metre * (s[i].box[c + 2] - s[i].box[c])); many += 1.; }
             if (many > 0.) { size[k] = exp(sum / many); continue; }
-            // Seen only aslant: as large as it looks there.
+            // Seen only aslant: no more than it could be there.
             double most_ = 0.;
-            for (size_t i = 0; i < n; i++) for (int c = 0; c < 2; c++) if (s[i].metre > 0. && times > 1 && fabs((c ? s[i].v.up : s[i].v.right).c[k]) > .25) most_ = most(most_, s[i].metre * (s[i].box[c + 2] - s[i].box[c]));
+            for (size_t i = 0; i < n && times; i++) for (int c = 0; c < 2; c++) if (s[i].metre > 0. && fabs((c ? s[i].v.up : s[i].v.right).c[k]) > .25) most_ = most(most_, s[i].metre * (s[i].box[c + 2] - s[i].box[c]) / fabs((c ? s[i].v.up : s[i].v.right).c[k]));
             if (most_ > 0.) size[k] = most_;
         }
     }
@@ -263,7 +265,8 @@ static double fitted(Mem *m, Sight *s, const double size[3]) {
 
 // ---- which of them tell its form
 typedef struct { bool is; size_t a, b; D3 axis; } Pair;
-static Pair pair_of(const RHewnViews *v, const double size[3]) {
+/// `n`: from there on they are mirror images, which say less.
+static Pair pair_of(const RHewnViews *v, const double size[3], size_t n) {
     Pair o = {0};
     double best = 0., longest = most(most(size[0], size[1]), size[2]);
     for (size_t i = 0; i < v->n; i++) for (size_t k = i + 1; k < v->n; k++) {
@@ -275,6 +278,7 @@ static Pair pair_of(const RHewnViews *v, const double size[3]) {
         double s = 0.;
         for (int c = 0; c < 3; c++) s += w.c[c] * w.c[c] * size[c] * size[c];
         s = sharp * (.3 + sqrt(s) / most(longest, 1e-12));
+        if (k >= n) s *= .6;
         if (s > best * 1.001) { best = s; o = (Pair){true, i, k, w}; }
     }
     return o;
@@ -291,7 +295,7 @@ static double roundness(Mem *m, const RHewn *h, const Pair *p, unsigned threads,
     mem_open(&own);
     Grid g = {0};
     for (size_t i = 0; i < h->views.n; i++) {
-        if (i == p->a || i == p->b || fabs(ddot(h->views.p[i].back, h->views.p[p->a].back)) > SQUARE || fabs(ddot(h->views.p[i].back, h->views.p[p->b].back)) > SQUARE) continue;
+        if (i == p->a || i == p->b || fabs(ddot(h->views.p[i].back, p->axis)) < .6) continue;            // only who looks along the slices sees their form
         double past;
         if (!g.d.n) g = hewn_grid(&own, &two, coarse(h), 160., threads, NULL);
         hewn_covers(&own, &g, &h->views.p[i], &past);
@@ -301,32 +305,52 @@ static double roundness(Mem *m, const RHewn *h, const Pair *p, unsigned threads,
     mem_close(&own);
     return round_;
 }
-/// Lays one that shows the thing aslant where the others together have it: its middle and its size, by what of its outline their body covers.
-static void laid(Mem *m, RHewn *h, size_t which, Sight *s, unsigned threads) {
-    RHewn rest = *h;
-    rest.views = (RHewnViews){0};
-    for (size_t i = 0; i < h->views.n; i++) if (i != which) PUSH(m, rest.views, h->views.p[i]);
-    const double size[3] = {h->hi.c[0] - h->lo.c[0], h->hi.c[1] - h->lo.c[1], h->hi.c[2] - h->lo.c[2]};
-    const Pair p = pair_of(&rest.views, size);
-    if (!p.is) return;
-    rest.first = (uint32_t)p.a; rest.second = (uint32_t)p.b; rest.round = .7;
-    Mem own;
-    mem_open(&own);
-    const Grid g = hewn_grid(&own, &rest, coarse(h) * 1.5, 128., threads, NULL);
-    RHewnView *v = &h->views.p[which];
-    double step[3] = {.06, .06, .06}, past, best = hewn_covers(&own, &g, v, &past);
-    best -= past;
-    for (int times = 0; times < 8; times++) {
-        bool any = false;
-        for (int c = 0; c < 3; c++) for (int way = -1; way <= 1; way += 2) {
-            RHewnView t = *v;
-            if (c < 2) t.mid.c[c] += way * step[c] * (s->box[c + 2] - s->box[c]); else { t.f *= 1. + way * step[2]; }
-            const double is = hewn_covers(&own, &g, &t, &past) - past;
-            if (is > best + 1e-4) { best = is; *v = t; any = true; }
-        }
-        if (!any) for (int c = 0; c < 3; c++) step[c] /= 2.;
+/// From where to where an outline goes along a way across its picture, in metres, in the plane through the thing's middle.
+static void spans(const Sight *s, D3 way, double out[2]) {
+    const RHewnView *v = &s->v;
+    out[0] = INFINITY; out[1] = -INFINITY;
+    for (size_t l = 0; l < v->loops.n; l++) for (size_t i = 0; i < v->loops.p[l].n; i++) {
+        const D2 q = v->loops.p[l].p[i];
+        const D3 at = dadd(v->from, dmul(dsub(dadd(dmul(v->right, (q.c[0] - v->mid.c[0]) / v->f), dmul(v->up, (v->mid.c[1] - q.c[1]) / v->f)), v->back), v->away));
+        const double x = ddot(at, way);
+        out[0] = least(out[0], x); out[1] = most(out[1], x);
     }
-    mem_close(&own);
+}
+/// Lays one that shows the thing aslant by the others: of any two pictures both have it from the same end to the same end along the way that is across both. That says how large it is there, and
+/// where it is along each such way; where it is along what is left nobody knows of two pictures, nor does it matter.
+static void tied(Sight *s, size_t n, size_t which, D3 mid, double longest) {
+    Sight *q = &s[which];
+    D3 move = {0};
+    for (int times = 0; times < 4; times++) {
+        double sum = 0., many = 0., a[3] = {0., 0., 0.}, b[2] = {0., 0.};
+        for (int step = 0; step < 2; step++) {
+            for (size_t i = 0; i < n; i++) {
+                // By those that stand already.
+                if (i == which || (i > which && axis_of(s[i].v.right) == 3 && axis_of(s[i].v.up) == 3)) continue;
+                D3 w = dcross(q->v.back, s[i].v.back);
+                const double sharp = dlen(w);
+                double to[2], is[2];
+                if (sharp < .25) continue;
+                w = dmul(w, 1. / sharp);
+                spans(&s[i], w, to); spans(q, w, is);
+                if (!step) { sum += sharp * log((to[1] - to[0]) / most(is[1] - is[0], 1e-12)); many += sharp; continue; }
+                const double x = ddot(w, q->v.right), y = ddot(w, q->v.up), off = (to[0] + to[1] - is[0] - is[1]) / 2.;
+                a[0] += x * x; a[1] += x * y; a[2] += y * y; b[0] += x * off; b[1] += y * off;
+            }
+            if (!(many > 0.)) return;
+            if (!step) {
+                q->metre *= exp(within(sum / many, -1., 1.));
+                stands(q, mid, longest);
+                q->v.from = dadd(q->v.from, move);
+            }
+        }
+        // The least move that does it.
+        const double small = 1e-3 * (a[0] + a[2]), over = (a[0] + small) * (a[2] + small) - a[1] * a[1];
+        const double x = ((a[2] + small) * b[0] - a[1] * b[1]) / over, y = ((a[0] + small) * b[1] - a[1] * b[0]) / over;
+        const D3 by = dadd(dmul(q->v.right, x), dmul(q->v.up, y));
+        move = dadd(move, by);
+        q->v.from = dadd(q->v.from, by);
+    }
 }
 static Box3 filled(const Grid *g, double *many) {
     Box3 b = {v3(INFINITY, INFINITY, INFINITY), v3(-INFINITY, -INFINITY, -INFINITY)};
@@ -410,12 +434,19 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
         }
         h.lo = d3(-size[0] / 2., -size[1] / 2., 0.); h.hi = d3(size[0] / 2., size[1] / 2., size[2]);
     }
+    if (!held) for (size_t i = 0; i < n; i++) if (axis_of(s[i].v.right) == 3 || axis_of(s[i].v.up) == 3) tied(s, n, i, d3(0., 0., size[2] / 2.), longest);
     for (size_t i = 0; i < n; i++) PUSH(m, h.views, s[i].v);
-    if (!held && n > 2) for (size_t i = 0; i < n; i++) if (axis_of(s[i].v.right) == 3 || axis_of(s[i].v.up) == 3) laid(m, &h, i, &s[i], threads);
-    // Seen aslant, its mirror image is one more picture.
+    // Nor so long where that is only a bound that it would reach to a camera.
+    if (!held) for (int k = 0; k < 2; k++) {
+        double near = INFINITY;
+        for (size_t i = 0; i < n; i++) near = least(near, fabs(s[i].v.back.c[k]) > .25 ? s[i].v.away * .8 : INFINITY);
+        for (int q = 0; q < 3; q++) if (q != k) near = most(sqrt(most(near * near - size[q] * size[q] / 4., 0.)), size[q] / 4.);
+        if (size[k] / 2. > near) { size[k] = 2. * near; h.lo.c[k] = -near; h.hi.c[k] = near; }
+    }
+    // One alone, seen aslant: its mirror image is a second picture. Beside others one from near by or above is not: it would cut away what they have a little otherwise.
     if (mirror) for (size_t i = 0; i < n && h.views.n < HEWN_MOST; i++) {
         const RHewnView v = h.views.p[i];
-        if (s[i].self || fabs(v.back.c[0]) > SQUARE) continue;
+        if (s[i].self || fabs(v.back.c[0]) > SQUARE || (n > 1 && (held || s[i].lens > 0. || fabs(s[i].tilt) > 3.))) continue;
         RHewnView o = v;
         o.name = recipe_words(SAY("%s, mirrored", s[i].pic->name));
         o.right = d3(v.right.c[0], -v.right.c[1], -v.right.c[2]); o.up.c[0] = -v.up.c[0]; o.back.c[0] = -v.back.c[0]; o.from.c[0] = -v.from.c[0];
@@ -424,7 +455,7 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
         for (size_t l = 0; l < v.loops.n; l++) { D2s q = {0}; for (size_t k = 0; k < v.loops.p[l].n; k++) PUSH(m, q, ((D2){{s[i].wide - v.loops.p[l].p[k].c[0], v.loops.p[l].p[k].c[1]}})); PUSH(m, o.loops, q); }
         PUSH(m, h.views, o);
     }
-    const Pair p = pair_of(&h.views, size);
+    const Pair p = pair_of(&h.views, size, n);
     const char *by = NULL;
     bool guessed = false;
     h.first = p.is ? (uint32_t)p.a : 0; h.second = p.is ? (uint32_t)p.b : 0;
@@ -441,11 +472,19 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
     double many;
     Grid g = hewn_grid(&own, &h, coarse(&h), 160., threads, &loose);
     Box3 box = filled(&g, &many);
-    if (held && many > 0.) {
+    // A way that no picture shows straight: how long it is there was only a bound, and where its middle is comes out now.
+    bool open_[3] = {held, held, held};
+    for (int k = 0; k < 3 && !held && p.is; k++) { open_[k] = true; for (size_t i = 0; i < n; i++) if (axis_of(s[i].v.right) == k || axis_of(s[i].v.up) == k) open_[k] = false; }
+    if ((open_[0] || open_[1] || open_[2]) && many > 0.) {
         // Its box was only a guess: once more in the one that was found.
         const D3 pad = d3(2. * (double)g.cell, 2. * (double)g.cell, 2. * (double)g.cell);
         const D3 mid = dmul(dadd(h.lo, h.hi), .5);
-        h.lo = dsub(wide(box.lo), pad); h.hi = dadd(wide(box.hi), pad);
+        for (int k = 0; k < 3; k++) if (open_[k]) { h.lo.c[k] = (double)box.lo.c[k] - pad.c[k]; h.hi.c[k] = (double)box.hi.c[k] + pad.c[k]; }
+        for (int k = 0; k < 2 && !held; k++) if (open_[k] && !(k == 0 && mirror)) {
+            const double by = -(h.lo.c[k] + h.hi.c[k]) / 2.;
+            h.lo.c[k] += by; h.hi.c[k] += by;
+            for (size_t i = 0; i < h.views.n; i++) h.views.p[i].from.c[k] += by;
+        }
         // The depth of one alone counts from its middle.
         if (!p.is) for (int k = 0; k < 3; k++) { const double r = most(mid.c[k] - h.lo.c[k], h.hi.c[k] - mid.c[k]); h.lo.c[k] = mid.c[k] - r; h.hi.c[k] = mid.c[k] + r; }
         g = hewn_grid(&own, &h, coarse(&h), 160., threads, &loose);

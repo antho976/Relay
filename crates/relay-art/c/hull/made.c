@@ -4,6 +4,7 @@
 #include "review/cut.h"
 
 enum { EDGE = 4 };                          // pixels round the outline on a plate
+static const double EVEN = .02;             // over how much of its length, to each side and twice, the ovals are evened out
 double hewn_at(const RHewnView *v, D3 p, double at[2]) {
     const D3 to = dsub(p, v->from);
     const double deep = most(-ddot(to, v->back), 1e-6 * v->away);
@@ -171,6 +172,16 @@ void hewn_runs(Mem *m, HewnPlate *p, const RHewnView *other, D3 mid, unsigned th
 }
 
 // ---- one picture alone
+/// Each pixel evened out with its neighbours.
+static void smoothed(Mem *m, Floats *f, size_t w, size_t h) {
+    Floats o = {0};
+    SIZED(m, o, f->n);
+    for (size_t i = 0; i < f->n; i++) {
+        const size_t x = i % w, y = i / w;
+        AT(o, i) = (AT(*f, i) * 4.f + AT(*f, x ? i - 1 : i) + AT(*f, x + 1 < w ? i + 1 : i) + AT(*f, y ? i - w : i) + AT(*f, y + 1 < h ? i + w : i)) / 8.f;
+    }
+    copy(f->p, o.p, f->n * sizeof *f->p);
+}
 /// Half as thick as the largest balls that fit into the outline, put side by side along its middle.
 typedef struct { const HewnPlate *p; const Ids *mid; Floats *out; } Rounds;
 static void balls_some(void *of, size_t from, size_t to) {
@@ -209,13 +220,10 @@ void hewn_thick(Mem *m, HewnPlate *p, unsigned threads) {
     // Evened out over its neighbours, but never past the outline.
     for (size_t i = 0; i < n; i++) AT(a, i) = sqrtf(AT(a, i));
     for (int times = 0; times < 3; times++) {
-        for (size_t i = 0; i < n; i++) {
-            const size_t x = i % w, y = i / w;
-            const float l = AT(a, x ? i - 1 : i), r = AT(a, x + 1 < w ? i + 1 : i), u = AT(a, y ? i - w : i), d = AT(a, y + 1 < p->h ? i + w : i);
-            AT(p->thick, i) = AT(p->off, i) > 0.f ? (AT(a, i) * 4.f + l + r + u + d) / 8.f : 0.f;
-        }
-        copy(a.p, p->thick.p, n * sizeof *a.p);
+        smoothed(&own, &a, w, p->h);
+        for (size_t i = 0; i < n; i++) if (!(AT(p->off, i) > 0.f)) AT(a, i) = 0.f;
     }
+    copy(p->thick.p, a.p, n * sizeof *a.p);
     mem_close(&own);
 }
 
@@ -269,6 +277,33 @@ static void places(void *of, size_t from, size_t to) {
         AT(*b->g, i) = (float)within(h->round >= 1. ? oval : square <= 0. ? 0. : pow(square, 1. - h->round) * pow(oval, h->round), 0., 1e9);
         AT(*b->r, i) = (float)least(a, c);
     }
+}
+/// Where one arm more comes into a row, or two legs become one, the oval would leap from one slice to the next: it is evened out across the slices, over those places that lie within the outlines.
+typedef struct { const Floats *d; Floats *g; const size_t *n; float cell; int axis; size_t far; } Even;
+static void evened_some(void *of, size_t from, size_t to) {
+    const Even *w = of;
+    const size_t step[3] = {1, w->n[0], w->n[0] * w->n[1]}, a = (size_t)w->axis, b = (a + 1) % 3, c = (a + 2) % 3, many = w->n[a], far = w->far;
+    Mem own;
+    mem_open(&own);
+    LIST(double, Sums);
+    Sums sum = {0}, all = {0};
+    SIZED(&own, sum, many + 1); SIZED(&own, all, many + 1);
+    for (size_t j = from; j < to; j++) for (size_t i = 0; i < w->n[b]; i++) for (int times = 0; times < 2; times++) {
+        const size_t first = i * step[b] + j * step[c];
+        AT(sum, 0) = AT(all, 0) = 0.;
+        for (size_t k = 0; k < many; k++) {
+            const size_t at = first + k * step[a];
+            const bool in = AT(*w->d, at) >= -w->cell && AT(*w->g, at) < 1e8f;
+            AT(sum, k + 1) = sum.p[k] + (in ? (double)leastf(AT(*w->g, at), 3.f) : 0.);
+            AT(all, k + 1) = all.p[k] + (in ? 1. : 0.);
+        }
+        for (size_t k = 0; k < many; k++) {
+            const size_t at = first + k * step[a], lo = k > far ? k - far : 0, hi = k + far + 1 < many ? k + far + 1 : many;
+            const double n = AT(all, hi) - AT(all, lo);
+            if (n > 0. && AT(*w->g, at) < 1e8f) AT(*w->g, at) = (float)((AT(sum, hi) - AT(sum, lo)) / n);
+        }
+    }
+    mem_close(&own);
 }
 /// Of each picture's pixels the place under them that is the least far out.
 static void leasts(void *of, size_t from, size_t to) {
@@ -338,6 +373,13 @@ Grid hewn_grid(Mem *m, const RHewn *h, double cell, double side, unsigned thread
     SIZED(&own, g, n); SIZED(&own, r, n);
     b.d = &d; b.g = &g; b.r = &r;
     share(n, 4096, threads, places, &b);
+    if (h->first != h->second) {
+        const D3 x = dcross(h->views.p[h->first].back, h->views.p[h->second].back);
+        Even w = {.d = &d, .g = &g, .n = many, .cell = (float)cell};
+        for (int k = 1; k < 3; k++) if (fabs(x.c[k]) > fabs(x.c[w.axis])) w.axis = k;
+        w.far = place(EVEN * (h->hi.c[w.axis] - h->lo.c[w.axis]) / cell);
+        if (w.far) share(many[(w.axis + 2) % 3], 1, threads, evened_some, &w);
+    }
     for (size_t v = 0; v < b.n; v++) {
         const HewnPlate *p = &b.plate[v];
         struct Least *l = &b.low[v];
@@ -363,8 +405,10 @@ Grid hewn_grid(Mem *m, const RHewn *h, double cell, double side, unsigned thread
             float *is = &AT(l->g, i);
             if (off > 0.) all += 1.;
             if (off > 1. && !(*is < 1e8f)) { none += 1.; for (int k = 0; k < 2; k++) sum[k] += px[k]; }
-            if (!(*is < 1e8f) || off < 0.) *is = 1.f;
+            *is = off < 0. || !(*is < 1e8f) ? 1.f : mostf(*is, 1.f);
         }
+        // So that what is taken in there has no rim of its own.
+        for (int times = 0; times < 3; times++) smoothed(&own, &l->g, l->w, l->h);
         if (loose) { loose->share[v] = all > 0. ? none / all : 0.; for (int k = 0; k < 2; k++) loose->at[v][k] = none > 0. ? sum[k] / none : 0.; }
     }
     share(n, 4096, threads, told, &b);
