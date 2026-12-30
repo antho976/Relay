@@ -391,7 +391,11 @@ static uint64_t pictured(const char *dir, const char *ask, const char *out, cons
     if (!said) {
         Bytes b;
         const char *no;
-        if (!folder_read(&m, dir, ask_say(&m, ".relay-art/renders/%s.png", out), &b, &no)) SAY("%s: %s\n", ask, no);
+        // Under its own name, with a mark of what was asked for behind it.
+        const Doc *at = stuff_doc_get(d, "path");
+        const char *rel = at ? ask_say(&m, "%.*s", (int)at->n, at->text) : "";
+        if (!strstr(rel, ask_say(&m, "renders/%s", out))) SAY("%s: drawn as %s\n", ask, rel);
+        if (!folder_read(&m, dir, rel, &b, &no)) SAY("%s: %s\n", ask, no);
         h = hashed(1, b.p, b.n);
     }
     make_close(k.t);

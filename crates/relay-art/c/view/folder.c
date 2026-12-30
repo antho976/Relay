@@ -172,7 +172,7 @@ Doc *folder_wrong(Mem *m, const char *file, uint32_t line, uint32_t col, const c
 Bytes folder_text(Mem *m, const Doc *d) { JsonOut o = json_out(m, false); stuff_doc_put(&o, d); return o.to; }
 enum { MARK = 5, CALLS = 24 };
 const char *folder_mark(Mem *m, const Json *req, const char *but) {
-    static const char *const OF[] = {"op", "root", "id", "write_roots", "path", "recipe", "asset", "figure", "name", "out", "fresh", "inline", "full", "cache"};
+    static const char *const OF[] = {"op", "root", "id", "write_roots", "path", "recipe", "asset", "figure", "name", "out", "fresh", "inline", "full", "cache", "gpu"};
     uint64_t sum = 0;
     if (req->kind != JSON_OBJECT) return "";
     // In whatever order it is said.

@@ -553,7 +553,9 @@ static Ids seams_cost(Mem *mem, const Sheeted *sh, Ids twin) {
         const float l = len(e), turn = 1.f - dot(a, b);                     // 0 flat, .3 at 45 degrees, 1 at a right angle
         const bool in = dot(cross(a, b), e) < 0.f;
         const float sharp = 1.f / (1.f + (in ? 9.f : 5.f) * turn), shown = 1.f + .12f * ((a.c[2] + b.c[2]) * .7f - (a.c[1] + b.c[1]) * .7f);
-        cost.p[c] = cost.p[t] = (uint32_t)within(l * by * sharp * shown, 0.f, 1e6f) + 1;
+        const float is = l * by * sharp * shown;
+        // Points that are no numbers cost nothing.
+        cost.p[c] = cost.p[t] = is > 0.f ? (uint32_t)leastf(is, 1e6f) + 1 : 1;
     }
     mem_close(&own);
     return cost;
