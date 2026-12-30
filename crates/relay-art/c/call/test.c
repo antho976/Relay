@@ -413,6 +413,35 @@ static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
 
 /// Recipes that must run, and what must stand in what was read of them.
+/// Every call of a figure on one that is none any more, as each example has it: refused, each of them.
+static int gone_figure(void) {
+    static const char GONE[] = "kept = []\ndef dress(f):\n    kept.append(f)\n    f.add(cloth.wear(\"shirt\", on=f), \"Linen\").texture({\"Linen\": tex.like(\"linen\")})\nfolk.piece(\"shirt\", dress)\nf = kept[0]\n";
+    static char room[ROOM]; int bad = 0; size_t n = 0;
+    for (size_t i = 0; i < call_N_EXAMPLES; i++) {
+        const char *e = call_EXAMPLES[i]; Mem m; CallWrong wrong = {0}; Text why;
+        if (strncmp(e, "f.", 2) && !strstr(e, "(f") && !strstr(e, "=f")) continue;
+        mem_open(&m);
+        snprintf(room, ROOM, "%s%s%s\n", LETTERS, GONE, e); n++;
+        if (!told_of(room, &why, &m, &wrong) && !strncmp(e, "f.", 2)) { printf("a figure that is gone takes %s\n", e); bad = 1; }
+        mem_close(&m);
+    }
+    if (n < 50) { printf("only %zu examples are of a figure\n", n); bad = 1; }
+    return bad;
+}
+/// An edit of very many steps holds each step once, and two that go on from the same place know nothing of each other.
+static int long_edit(void) {
+    static const char LONG_ONE[] = "e = solid.box((1, 1, 1)).edit()\nfor i in range(1500):\n    e = e.move(\"top\", at=(0, 0, .001))\n", TWO[] = "e = solid.box((1, 1, 1)).edit().inset(\"top\", .1)\nb = e.extrude(\"top\", .2)\nc = e.bevel(\"top\", .01)\nb = b.flatten(\"x\")\na = Asset(\"SM_A\")\na.add(b, \"Steel\")\na.done()";
+    int bad = 0; Mem m; Text why; CallWrong wrong = {0}; StarRules rules = star_rules(); CallStore said;
+    mem_open(&m);
+    if (told_of(LONG_ONE, &why, &m, &wrong)) { printf("an edit of many steps: %.*s\n", (int)why.n, why.p); bad = 1; }
+    if (mem_held(&m) > (size_t)64 << 20) { printf("an edit of 1500 steps holds %zu MB\n", mem_held(&m) >> 20); bad = 1; }
+    mem_close(&m);
+    mem_open(&m);
+    if (!call_eval(&m, &rules, TWO, sizeof TWO - 1, &HELP, &said, &wrong)) { printf("two edits: %.*s\n", (int)wrong.message.n, wrong.message.p); bad = 1; }
+    else { const Text t = recipe_debug(&m, recipe_way_RRecipe(), &said.recipe); if (!memmem(t.p, t.n, "\"extrude\"", 9) || !memmem(t.p, t.n, "\"flatten\"", 9) || memmem(t.p, t.n, "\"bevel\"", 7)) { printf("two edits from one: a step of the other is in it\n"); bad = 1; } }
+    mem_close(&m);
+    return bad;
+}
 static int asked(void) {
     #define BODY "f = Figure(\"SK_F\").human()\n"
     static const char *const OF[][2] = {
@@ -428,6 +457,8 @@ static int asked(void) {
         *const NOT[][2] = {{"f = Figure(\"SK_F\")\nf.maw(\"spine_02\")", "beast(), cap() and egg()"}, {"f = Figure(\"SK_F\").human(without=\"head\")\nf.horn(\"head:.5@0\")", "no head"},
         {BODY "f.clip(\"W\", 2, loop=True).walk(1.4, slope=(0, 10), turn=90)", "in a loop goes straight on"}, {BODY "f.clip(\"W\", 2, loop=True).walk(1.4, over=[\"a\"])", "goes over what stands there once"}, {BODY "f.hair(\"wavy\", solid=True)", "of solid locks"},
         {BODY "forge.hold(f, forge.spear(\"leaf\"), hand=\"left\")\nf.done()\nf.moves()", "in the right hand"},
+        // What a function of folk.piece() keeps of the figure it was given is no other figure's.
+        {"kept = []\ndef dress(f):\n    kept.append(f)\n    f.add(cloth.wear(\"shirt\", on=f), \"Linen\").texture({\"Linen\": tex.like(\"linen\")})\nfolk.piece(\"shirt\", dress)\nkept[0].hair(\"short\")", "dressed in there"}, {"kept = []\ndef dress(f):\n    kept.append(f)\n    f.add(cloth.wear(\"shirt\", on=f), \"Linen\").texture({\"Linen\": tex.like(\"linen\")})\nfolk.piece(\"shirt\", dress)\ng = Figure(\"SK_G\").human()\nkept[0].hair(\"short\")", "dressed in there"},
         {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", wind=0)", "0.1 (it stirs)"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\")\nf.flag(\"Silk\")", "say name="}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", bones=99)", "3 to 24"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", size=(0, 1))", "0.05 to 40"},
         {BODY "forge.hold(f, solid.cyl(.016, .9))", "mats="}, {BODY "forge.hold(f, {})", "nothing in it"}, {BODY "forge.hold(f, {\"A\": solid.ball(1)}, mats=\"B\")", "leave out mats="}, {BODY "forge.hold(f, {\"A\": 3})", "`weapon`"}, {BODY "forge.hold(f, solid.cyl(.016, .9), mats=\"Ash\", both=(0, 0, .01))", "no room"}, {BODY "forge.hold(f, forge.axe(\"bearded\"), at=(0, 0, 1))", "knows where"}, {BODY "forge.hold(f, forge.handle(\"drop\"))", "forge.sword"}};
     int bad = 0;
@@ -438,6 +469,7 @@ static int asked(void) {
         if (ran != good || !memmem(t.p, t.n, is[1], strlen(is[1]))) { bad = 1; printf("%s\n  should %s with %s, %s%.*s\n", is[0], good ? "run" : "be refused", is[1], ran ? "it says " : "is told ", (int)least((double)t.n, 6000.), t.p); }
         mem_close(&m);
     }
+    bad |= long_edit() | gone_figure();
     if (!bad) printf("%zu asked and made, %zu refused\n", COUNT(OF), COUNT(NOT));
     return bad;
 }
