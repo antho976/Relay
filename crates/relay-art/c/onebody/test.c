@@ -144,7 +144,11 @@ static void spoilt(int many) {
             float c[6];
             for (int j = 0; j < 6; j++) c[j] = some(&d, -.2f, .2f);
             const float r = some(&d, .01f, .1f);
-            of[k] = bar(mem, v3(c[0], c[1], c[2]), v3(c[3], c[4], c[5] + .3f), r, 5 + (int)(next(&d) % 16), 2 + (int)(next(&d) % 12), next(&d) % 6 == 0);
+            // One draw a line: gcc and clang take those of one call in another order.
+            const int sides = 5 + (int)(next(&d) % 16);
+            const int along = 2 + (int)(next(&d) % 12);
+            const bool open = next(&d) % 6 == 0;
+            of[k] = bar(mem, v3(c[0], c[1], c[2]), v3(c[3], c[4], c[5] + .3f), r, sides, along, open);
             if (next(&d) % 6 == 0) { static const float BAD[4] = {NAN, INFINITY, 1e30f, 0.f}; const size_t v = next(&d) % of[k].at.n; const uint32_t which = next(&d) % 4; of[k].at.p[v].c[next(&d) % 3] = BAD[which]; }
             PUSH(mem, ask.of, ((OnePart){"bar", &of[k]}));
         }

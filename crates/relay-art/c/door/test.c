@@ -232,7 +232,8 @@ static void spoilt(uint32_t many) {
             case 2: AT(b.f, next(&s) % b.f.n) = AT(b.f, next(&s) % b.f.n); break;
             case 3: AT(a.uv, next(&s) % a.uv.n).c[0] = (float)(next(&s) % 100) - 50.f; break;
             default: of(&a, "f")->rows -= next(&s) % 5; of(&a, "uv")->rows = of(&a, "f")->rows; }
-        Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};
+        const Ball said = both(&m, 2);
+        Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n), import_npz_of(&m, said.all.p, said.all.n)};
         if (next(&s) % 4 == 0) for (int n = 0; n < 3; n++) files[0].p[next(&s) % files[0].n] = (uint8_t)next(&s);
         done += !asked(&m, t, 2, req, files, k < 4 ? k == 2 ? 2 : 1 : JOBS[k - 4].files).why;
         mem_close(&m);
