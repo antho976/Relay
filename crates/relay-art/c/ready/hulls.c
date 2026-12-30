@@ -540,7 +540,15 @@ static void parted(Mem *m, const Cells *g, const Sides *faces, Pieces *out, Knot
     for (size_t i = 0; i < l.n; i++) largest = l.p[i].many > largest ? l.p[i].many : largest;
     for (size_t i = 0; i < l.n && out->n < MOST_FIRST; i++) {
         Piece *p = &l.p[i];
-        if (p->many < largest / 400) continue;
+        if (p->many < largest / 400) {
+            uint16_t lo[3] = {UINT16_MAX, UINT16_MAX, UINT16_MAX}, hi[3] = {0};
+            size_t wide_ = 0;
+            for (size_t r = 0; r < p->runs.n; r++) { const Run *q = &p->runs.p[r]; const uint16_t a[3] = {q->x0, q->y, q->z}, b[3] = {q->x1, q->y, q->z}; for (int k = 0; k < 3; k++) { if (a[k] < lo[k]) lo[k] = a[k]; if (b[k] > hi[k]) hi[k] = b[k]; } }
+            for (int k = 0; k < 3; k++) if ((size_t)(hi[k] - lo[k] + 1) > wide_) wide_ = (size_t)(hi[k] - lo[k] + 1);
+            size_t all_ = 0;
+            for (int k = 0; k < 3; k++) if (g->n[k] > all_) all_ = g->n[k];
+            if (wide_ * 40 < all_) continue;
+        }
         weighed(m, g, ends_of(m, &p->runs), &p->at, &p->air, &p->deep);
         p->node = (uint32_t)tree->n;
         PUSH(m, tree->p[0].side[0], p->node);
@@ -719,12 +727,29 @@ static void goes_down(Down *w, uint32_t node, const Poly *p) {
 }
 /// How far a place is out of a hull; below 0 in it.
 static double out_of(const Sides *s, D3 p) { double d = -INFINITY; for (size_t i = 0; i < s->n; i++) d = most(d, ddot(s->p[i].n, p) - s->p[i].d); return s->n ? d : INFINITY; }
+/// Of very many places those that lie furthest out some way, a thousand of them all round: the others are within a thousandth of what these hold.
+static V3s outer(Mem *m, V3s at) {
+    enum { ROUND = 1200 };
+    if (at.n < 3 * ROUND) return at;
+    V3s out = {0};
+    uint32_t last = UINT32_MAX;
+    for (int w = 0; w < ROUND; w++) {
+        const double z = 1. - (2. * w + 1.) / (double)ROUND, r = sqrt(most(1. - z * z, 0.)), a = w * 2.399963229728653;
+        const V3 way = v3((float)(r * cos(a)), (float)(r * sin(a)), (float)z);
+        uint32_t best = 0;
+        float far = -INFINITY;
+        for (size_t i = 0; i < at.n; i++) { const float d = dot(at.p[i], way); if (d > far) { far = d; best = (uint32_t)i; } }
+        if (best != last) PUSH(m, out, at.p[best]);
+        last = best;
+    }
+    return out;
+}
 /// A hull of fewer corners: from its ends on, always the corner that stands out most.
 static bool plainer(Mem *m, V3s points, size_t corners, double near, ReadyHull *out) {
     Mem own;
     mem_open(&own);
     Hull full, h = {0};
-    bool good = hull_sound(&own, points, &full);
+    bool good = hull_sound(&own, outer(&own, points), &full);
     if (good && full.at.n > corners) {
         V3s some = {0};
         Flags in = {0};

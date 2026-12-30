@@ -162,18 +162,16 @@ static bool surface(Taken *r, const Tree *p, const Xf *at, Whole *o) {
 static void layer(Mem *m, Mesh *o, const char *name, uint32_t by, Data d) { if (!mesh_give(m, o, name, by, &d)) give_up("a layer that does not fit its body"); }
 static const char *const SETS[READY_SETS] = {"uv", "uv1", "uv2", "uv3", "uv4", "uv5"};
 static Mesh meshed(Mem *m, Mem *own, const Whole *w, unsigned threads) {
-    // Points that lie in one place are one: what tells them apart is by corner.
-    const Mesh loose = mesh_of_tris(own, w->at, w->tris), one = mesh_weld(own, &loose, 0.f, threads);
-    Mesh o = mesh_of_faces(m, one.at, one.from, one.corners);
-#define GIVEN(T, list) ({ T l_ = {0}; for (size_t i_ = 0; i_ < (list).n; i_++) PUSH(m, l_, (list).p[i_]); l_; })
-    if (o.corners.n != w->way.n) give_up("a body with other corners than it had");
-    if (w->ways) layer(m, &o, "normal", BY_CORNER, (Data){.kind = OF_V3, .v3 = GIVEN(V3s, w->way)});
-    if (w->tans) { layer(m, &o, "tan", BY_CORNER, (Data){.kind = OF_V3, .v3 = GIVEN(V3s, w->tan)}); layer(m, &o, "tan_w", BY_CORNER, (Data){.kind = OF_F32, .f32 = GIVEN(Floats, w->hand)}); }
-    if (w->colors) { layer(m, &o, "color", BY_CORNER, (Data){.kind = OF_V3, .v3 = GIVEN(V3s, w->color)}); layer(m, &o, "alpha", BY_CORNER, (Data){.kind = OF_F32, .f32 = GIVEN(Floats, w->alpha)}); }
-    for (int s = 0; s < w->sets; s++) layer(m, &o, SETS[s], BY_CORNER, (Data){.kind = OF_V2, .v2 = GIVEN(V2s, w->uv[s])});
-    layer(m, &o, "mat", BY_FACE, (Data){.kind = OF_U32, .u32 = GIVEN(Ids, w->mat)});
+    Mesh o = mesh_of_tris(own, w->at, w->tris);
+#define GIVEN(T, list) ({ T l_ = {0}; for (size_t i_ = 0; i_ < (list).n; i_++) PUSH(own, l_, (list).p[i_]); l_; })
+    if (w->ways) layer(own, &o, "normal", BY_CORNER, (Data){.kind = OF_V3, .v3 = GIVEN(V3s, w->way)});
+    if (w->tans) { layer(own, &o, "tan", BY_CORNER, (Data){.kind = OF_V3, .v3 = GIVEN(V3s, w->tan)}); layer(own, &o, "tan_w", BY_CORNER, (Data){.kind = OF_F32, .f32 = GIVEN(Floats, w->hand)}); }
+    if (w->colors) { layer(own, &o, "color", BY_CORNER, (Data){.kind = OF_V3, .v3 = GIVEN(V3s, w->color)}); layer(own, &o, "alpha", BY_CORNER, (Data){.kind = OF_F32, .f32 = GIVEN(Floats, w->alpha)}); }
+    for (int s = 0; s < w->sets; s++) layer(own, &o, SETS[s], BY_CORNER, (Data){.kind = OF_V2, .v2 = GIVEN(V2s, w->uv[s])});
+    layer(own, &o, "mat", BY_FACE, (Data){.kind = OF_U32, .u32 = GIVEN(Ids, w->mat)});
 #undef GIVEN
-    return o;
+    // Points that lie in one place are one: what tells them apart is by corner. A triangle that is none after that goes.
+    return mesh_weld(m, &o, 0.f, threads);
 }
 
 typedef struct { uint32_t node; Xf at; size_t deep, thing; } Visit;
@@ -291,6 +289,7 @@ static bool read_in(Taken *r, Mem *to, size_t only, unsigned threads) {
     t->moves |= t->clips > 0 || t->shapes > 0;
     if (names[0]) t->name = jot_fmt(to, "%s", names[0]);
     t->body = meshed(to, m, &all[0], threads);
+    if (!faces_of(&t->body)) return NO(r, "its triangles are all of no size");
     for (int k = 1; k < 10; k++) if (all[k].tris.n) PUSH(to, t->far, ((ReadyFar){jot_fmt(to, "LOD%d", k), meshed(to, m, &all[k], threads)}));
     return true;
 }

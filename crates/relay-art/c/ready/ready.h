@@ -107,7 +107,7 @@ typedef struct {
 const char *ready_made(Mem *m, const uint8_t *file, size_t n, const ReadyAsk *ask, Bytes *out, ReadyTold *told);
 
 // ---- tidy.c
-typedef struct { size_t mats, pics, wide; double mb, texel[2]; } ReadyWorn;          // of what is left: mb on the graphics card; texel: pixels a metre, middle and most
+typedef struct { size_t mats, pics, wide; double mb, px, texel; } ReadyWorn;          // of what is left: mb on the graphics card; px: pixels of its colours; texel: pixels a metre, the middle one
 /// Materials and pictures as few as they can be without a change to be seen. `told` may get lines; `names`, `pictures`: what may be done.
 const char *ready_tidy(Mem *m, ReadyModel *t, const ReadyAsk *ask, const char *name, ReadyPics *pics, ReadyWorn *worn, ReadyFinds *told);
 const char *ready_name(Mem *m, const char *front, const char *stem);

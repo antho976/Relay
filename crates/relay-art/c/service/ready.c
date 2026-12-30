@@ -70,7 +70,8 @@ static bool shown(Duty *a, const ReadyTold *t, const char **out) {
     Ids mat = {0};
     Box3 b;
     if (!t->hulls.n || !mesh_box(&t->body, &b)) return false;
-    bytes_put(m, &json, "{\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,0.5,0.5,1],\"metallicFactor\":0}}", 94);
+    const char *grey = "{\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,0.5,0.5,1],\"metallicFactor\":0}}";
+    bytes_put(m, &json, grey, strlen(grey));
     for (int i = 0; i < 8; i++) { const char *s = jot_fmt(m, ",{\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorFactor\":%s,\"metallicFactor\":0,\"roughnessFactor\":0.8}}", COLOR[i]); bytes_put(m, &json, s, strlen(s)); }
     bytes_put(m, &json, "]}", 2);
     is.doc = jot_read(m, (Text){(const char *)json.p, json.n}, &w);
@@ -114,7 +115,7 @@ Tree *duty_do_ready(Duty *a) {
     ReadyAsk q;
     int each = 0;
     if (!path) return WRONG(a, "ready needs path: a model from anywhere (.glb, .gltf, .obj, .ply, .stl, .npz)");
-    if (jot_ends(jot_t(path), ".star")) return WRONG(a, "%s is a recipe: it says all of this itself, a.done(collide=True, lightmap=True), and art_export writes it", path);
+    if (jot_ends(jot_t(path), ".star")) return WRONG(a, "%s is a recipe: it says all of this itself, a.texture(.., lightmap=True).done(collide=\"mesh\"), and art_export writes it", path);
     if (jot_ends(jot_t(path), ".fbx")) return WRONG(a, "%s: art_convert(\"%s\", \"%s.glb\") first, then this", path, path, stem_of(m, path));
     if (!asked(a, path, &q) || !wanted(a, "each", &each)) return NULL;
     if (out && !each && !jot_ends(jot_t(out), ".glb")) return WRONG(a, "ready's out is a .glb inside the worktree (with each=true a folder)");
@@ -125,8 +126,7 @@ Tree *duty_do_ready(Duty *a) {
     if (!p) return NULL;
     Bytes b = {0};
     if ((why = brought_no(m, path)) || (why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", path, why);
-    if (import_is_npz(b.p, b.n)) { Bytes glb = {0}; if ((why = import_npz(m, b.p, b.n, &q.screen, &glb))) return WRONG(a, "%s: it %s", path, why); b = glb; }
-    if ((why = probe_whole(m, p, &b))) return WRONG(a, "%s: %s", path, why);
+    if (import_is_npz(b.p, b.n)) { Bytes glb = {0}; if ((why = import_npz(m, b.p, b.n, &q.screen, &glb))) return WRONG(a, "%s: it %s", path, why); b = glb; if ((why = probe_plain(m, &b, false))) return WRONG(a, "%s: %s", path, why); }
     if (b.n < 20 || memcmp(b.p, "glTF", 4)) return WRONG(a, "%s is no model that is read here: .glb, .gltf, .obj, .ply, .stl or .npz", path);
     q.write = out != NULL;
     const double begun = service_clock();
@@ -162,7 +162,7 @@ Tree *duty_do_ready(Duty *a) {
             if (why) why = jot_fmt(&own, "what was made of it cannot be read again: %s", why);
         }
         if (why) { a->wrong = service_fail(m, "%s: %s", path, why); mem_close(&own); return NULL; }
-        if (one.ours && out) { mem_close(&own); return WRONG(a, "%s was written by this tool: its recipe says all of this, a.done(collide=True, lightmap=True), a.socket(..); without out= this says what it lacks", path); }
+        if (one.ours && out) { mem_close(&own); return WRONG(a, "%s was written by this tool: its recipe says all of this, a.texture(.., lightmap=True).done(collide=\"mesh\"), a.socket(..); without out= this says what it lacks", path); }
         const char *to = out;
         if (each && out) {
             // Two of one name are two files.

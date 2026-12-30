@@ -16,6 +16,8 @@ typedef struct { Mem *m; const ReadyAsk *ask; ReadyModel t; ReadyTold *o; const 
 static size_t many(const Tree *l) { return l->kind == JSON_LIST ? l->n : 0; }
 /// As one says it: 12 mm, 1.4 m.
 static const char *metres(Mem *m, double x) { return fabs(x) < .0995 ? jot_fmt(m, "%.*f mm", fabs(x) < .00995 ? 1 : 0, x * 1000.) : jot_fmt(m, "%.*f m", fabs(x) < 9.995 ? 2 : fabs(x) < 99.95 ? 1 : 0, x); }
+/// How far something is off, as one says it.
+static const char *off_by(Mem *m, double x) { return x < 5e-4 ? "right on it" : jot_fmt(m, "%s off it at most", metres(m, x)); }
 static const char *spot(Mem *m, V3 p) { return jot_fmt(m, "[%.2f, %.2f, %.2f]", (double)p.c[0] + 0., (double)p.c[1] + 0., (double)p.c[2] + 0.); }
 static void measured(Made *k) {
     if (!mesh_box(&k->t.body, &k->box)) k->box = (Box3){0};
@@ -94,8 +96,11 @@ static const char *sized(Made *k) {
     const char *is = jot_fmt(k->m, "%s x %s x %s", metres(k->m, (double)k->size.c[0]), metres(k->m, (double)k->size.c[1]), metres(k->m, (double)k->size.c[2]));
     const double x = k->large;
     const V3 mid = mul(add(k->box.lo, k->box.hi), .5f);
-    const bool one = fabs(x - 1.) < 1e-3 || fabs(x - 2.) < 2e-3, centred = (double)len(mid) < .02 * x;
-    if (x > 100.) FIND(k, "size", .95, NULL, "it is %s: its numbers are centimetres or millimetres told as metres (scale=.01 makes it %s high, scale=.001 %s)", is, metres(k->m, (double)k->size.c[2] * .01), metres(k->m, (double)k->size.c[2] * .001));
+    // Who builds by hand has round numbers on its other sides too.
+    int odd = 0;
+    for (int i = 0; i < 3; i++) { const double q = (double)k->size.c[i] * 200.; odd += fabs(q - round(q)) > .02; }
+    const bool one = odd > 1 && (fabs(x - 1.) < 1e-3 || fabs(x - 2.) < 2e-3), centred = (double)len(mid) < .02 * x;
+    if (x > 99.) FIND(k, "size", .8, NULL, "it is %s: if it is no building and no land, its numbers are centimetres or millimetres told as metres (scale=.01 makes it %s high, scale=.001 %s)", is, metres(k->m, (double)k->size.c[2] * .01), metres(k->m, (double)k->size.c[2] * .001));
     else if (x < .004) FIND(k, "size", .95, NULL, "it is %s: too small to be meant so (scale=100 makes it %s high, scale=1000 %s)", is, metres(k->m, (double)k->size.c[2] * 100.), metres(k->m, (double)k->size.c[2] * 1000.));
     else if (one && centred && !k->t.ours) FIND(k, "size", .5, NULL, "it is exactly %s long, with its middle at 0: a program has fitted it into a box, its true size is lost (height= says it)", metres(k->m, round(x)));
     return NULL;
@@ -114,11 +119,11 @@ static const char *rooted(Made *k) {
         else if (!strcmp(to, "back")) at = v3(mid.c[0], hi.c[1], mid.c[2]);
         else if (strcmp(to, "base")) return "pivot is \"base\", \"top\", \"centre\", \"corner\", \"back\" (for what hangs on a wall), \"keep\" or [x, y, z]";
     } else {
-        const float over = (float)k->large * .05f;
+        const float over = (float)k->large * .25f;
         bool out = false, middle = true;
         for (int i = 0; i < 3; i++) { out |= lo.c[i] > over || hi.c[i] < -over; middle &= fabsf(mid.c[i]) < (float)k->large * .01f; }
         if (out) { float far = 0.f; for (int i = 0; i < 3; i++) { const float d = mostf(lo.c[i], -hi.c[i]); if (d > 0.f) far += d * d; } FIND(k, "pivot", .7, "moved to the middle of its base", "it lies %s away from its own pivot: it turns and scales about a place beside it", metres(k->m, sqrt((double)far))); }
-        else if (middle && stands(k, 2, false) > .2 && k->size.c[2] > (float)k->large * .05f) FIND(k, "pivot", .4, "moved to the middle of its base", "its pivot is in its middle, so it stands half in the ground: %s of it", metres(k->m, -(double)lo.c[2]));
+        else if (middle && stands(k, 2, false) > .2 && k->size.c[2] > (float)k->large * .15f && leastf(k->size.c[0], k->size.c[1]) > k->size.c[2] * .15f) FIND(k, "pivot", .4, "moved to the middle of its base", "its pivot is in its middle, so it stands half in the ground: %s of it", metres(k->m, -(double)lo.c[2]));
         else return NULL;
     }
     Xf by = xf_none();
@@ -138,23 +143,21 @@ static const char *thinned(Made *k) {
     Mesh less;
     const char *why = NULL;
     Mem own;
-    if (k->ask->write) {
-        mem_open(&own);
-        why = solid_fewer(&own, &k->t.body, want, 0.f, &less);
-        if (!why && faces_of(&less) < n) {
-            // Directions along the UVs are the engine's to make anew.
-            for (size_t i = 0; i < less.layers.n;) { if (!strncmp(less.layers.p[i].name, "tan", 3)) less.layers.p[i] = less.layers.p[--less.layers.n]; else i++; }
-            k->t.body = mesh_copy(k->m, &less);
-        }
-        mem_close(&own);
+    mem_open(&own);
+    why = solid_fewer(&own, &k->t.body, want, 0.f, &less);
+    if (!why && faces_of(&less) < n) {
+        // Directions along the UVs are the engine's to make anew.
+        for (size_t i = 0; i < less.layers.n;) { if (!strncmp(less.layers.p[i].name, "tan", 3)) less.layers.p[i] = less.layers.p[--less.layers.n]; else i++; }
+        k->t.body = mesh_copy(k->m, &less);
     }
+    mem_close(&own);
     const size_t now = faces_of(&k->t.body);
-    if (!said) FIND(k, "triangles", .5, why ? NULL : k->ask->write ? jot_fmt(k->m, "thinned to %zu", now) : "thinned to that", "%zu triangles, and a %s has %zu", n, b->name, want);
-    if (k->ask->write && now > want + want / 5) FIND(k, "triangles", .4, NULL, "it could not be thinned below %zu triangles: its seams and pieces hold it", now);
+    if (!said) FIND(k, "triangles", .5, why ? NULL : jot_fmt(k->m, "thinned to %zu", now), "%zu triangles, and a %s has %zu", n, b->name, want);
+    if (now > want + want / 5) FIND(k, "triangles", .4, NULL, "it could not be thinned below %zu triangles: its seams and pieces hold it", now);
     return NULL;
 }
 /// A file of the body alone, and what is made of it on as few sheets as it goes.
-static bool joined(Made *k, const ReadyPics *pics, size_t mats, size_t *now) {
+static bool joined(Made *k, const ReadyPics *pics, size_t mats, uint32_t side) {
     Mem own;
     mem_open(&own);
     ReadyModel alone = k->t, one;
@@ -162,17 +165,15 @@ static bool joined(Made *k, const ReadyPics *pics, size_t mats, size_t *now) {
     SlimReport said = {0};
     alone.far.n = 0;
     bool good = false;
-    const uint32_t side = ready_BUDGETS[k->ask->kind].side;
     const size_t tris = faces_of(&k->t.body);
     const char *why = ready_written(&own, &alone, k->name, &(ReadyHulls){0}, &(ReadySpots){0}, pics, &file);
-    if (!why) why = slim_glb(&own, &(SlimFile){k->name, file.p, file.n}, 1, &(SlimWant){.class = SLIM_HERO, .tris = tris + tris / 8 + 12, .kb = 100000, .side = side && side < 4096 ? side : 4096, .plain = true, .name = jot_fmt(&own, "M_%s", k->name + 3), .threads = k->ask->threads}, &out, far, &said);
+    if (!why) why = slim_glb(&own, &(SlimFile){k->name, file.p, file.n}, 1, &(SlimWant){.class = SLIM_HERO, .tris = tris + tris / 8 + 12, .kb = 100000, .side = side, .plain = true, .name = jot_fmt(&own, "M_%s", k->name + 3), .threads = k->ask->threads}, &out, far, &said);
     if (!why && said.draws < mats) {
         Bytes kept = {0};
         bytes_put(k->m, &kept, out.p, out.n);
         why = ready_read(k->m, kept.p, kept.n, SIZE_MAX, k->ask->threads, &one);
         if (!why && faces_of(&one.body) + tris / 50 >= tris) {
             k->t.doc = one.doc; k->t.bin = one.bin; k->t.bin_n = one.bin_n; k->t.body = one.body;
-            *now = said.draws;
             good = true;
         }
     }
@@ -235,6 +236,15 @@ static bool right_name(const char *hull, const char *of) {
     const size_t n = of ? strlen(of) : 0;
     return n && strlen(hull) >= 4 && hull[3] == '_' && !strncmp(hull + 4, of, n) && (!hull[4 + n] || hull[4 + n] == '_');
 }
+/// What is wrong with how hulls lie on it, or NULL.
+static const char *lie_ill(const Made *k, const ReadyLies *l, double *worth) {
+    Mem *m = k->m;
+    const double deep = l->near * l->near * l->near * 1000., all = (double)k->size.c[0] * (double)k->size.c[1] * (double)k->size.c[2] * 1000.;
+    if (l->shut > most(2., most(4. * deep, .02 * all)) && l->out > 1.5 * l->near) { *worth = .75; return jot_fmt(m, "its own collision fills what is open: %.0f litres, up to %s off the model at %s", l->shut, metres(m, l->out), spot(m, l->out_at)); }
+    if (l->bare > most(2. * l->near, .1 * k->large)) { *worth = .65; return jot_fmt(m, "its own collision leaves out what stands %s beyond it at %s", metres(m, l->bare), spot(m, l->bare_at)); }
+    if (l->out > most(3. * l->near, .15 * k->large)) { *worth = .5; return jot_fmt(m, "its own collision stands %s off the model at %s", metres(m, l->out), spot(m, l->out_at)); }
+    return NULL;
+}
 static void bumped(Made *k) {
     const ReadyAsk *a = k->ask;
     const ReadyBudget *b = &ready_BUDGETS[a->kind];
@@ -264,13 +274,7 @@ static void bumped(Made *k) {
             PUSH(m, o->hulls, h);
             wrong |= !right_name(k->t.hulls.p[i].name, k->t.name);
         }
-        if (o->hulls.n && ready_hulls_lie(m, k->t.body.at, tris, &o->hulls, &(ReadyBump){.near = bump.near, .threads = a->threads}, &o->lies)) {
-            const ReadyLies *l = &o->lies;
-            const double deep = l->near * l->near * l->near * 1000.;
-            if (l->shut > most(4. * deep, .02 * (double)k->size.c[0] * (double)k->size.c[1] * (double)k->size.c[2] * 1000.) && l->out > 1.5 * l->near) { said = jot_fmt(m, "its own collision fills what is open: %.*f litres, up to %s off the model at %s", l->shut < 10. ? 1 : 0, l->shut, metres(m, l->out), spot(m, l->out_at)); worth = .75; }
-            else if (l->bare > most(2. * l->near, .1 * k->large)) { said = jot_fmt(m, "its own collision leaves out what stands %s beyond it at %s", metres(m, l->bare), spot(m, l->bare_at)); worth = .65; }
-            else if (l->out > most(3. * l->near, .15 * k->large)) { said = jot_fmt(m, "its own collision stands %s off the model at %s", metres(m, l->out), spot(m, l->out_at)); worth = .5; }
-        }
+        if (o->hulls.n && ready_hulls_lie(m, k->t.body.at, tris, &o->hulls, &(ReadyBump){.near = bump.near, .threads = a->threads}, &o->lies)) said = lie_ill(k, &o->lies, &worth);
         if (!o->hulls.n) { said = "what it has to be bumped into by is flat or empty: an engine drops it"; worth = .8; }
         good = !said || a->keep;
         if (good && wrong && !k->t.ours) FIND(k, "collision", .6, "named after it", "its own collision has names Unreal does not take for it (%s): that comes in as something to see", k->t.hulls.p[0].name);
@@ -278,14 +282,21 @@ static void bumped(Made *k) {
     }
     if (a->collision > 0 && !a->keep && a->pieces) good = false;
     if (!good && !k->t.ours) {
+        const ReadyHulls had = o->hulls;
+        const ReadyLies lay = o->lies;
         o->hulls = (ReadyHulls){0};
         const char *why = ready_hulls(m, k->t.body.at, tris, &bump, &o->hulls, &o->lies);
-        const char *does = why ? NULL : jot_fmt(m, "%zu convex piece%s, %s off it at most", o->hulls.n, o->hulls.n == 1 ? "" : "s", metres(m, o->lies.out));
+        const char *does = why ? NULL : jot_fmt(m, "%zu convex piece%s, %s", o->hulls.n, o->hulls.n == 1 ? "" : "s", off_by(m, o->lies.out));
+        double ill = 0.;
+        const char *still = why ? NULL : lie_ill(k, &o->lies, &ill);
+        // New ones that have the same fault are no better: those it has stay.
+        if (still && said && had.n && ill >= worth) { o->hulls = had; o->lies = lay; mem_close(&own); return; }
+        if (still && ill == .65) FIND(k, "collision", .4, NULL, "what stands %s beyond it at %s is left out of the collision: too small beside the rest", metres(m, o->lies.bare), spot(m, o->lies.bare_at));
         if (why) FIND(k, "collision", .7, NULL, "nothing to bump into can be made for it: %s", why);
         else if (said) FIND(k, "collision", worth, does, "%s", said);
         else if (!k->t.hulls.n) FIND(k, "collision", .9, does, "there is nothing to bump into: one walks and shoots through it");
-        if (!why && o->lies.shut > most(20. * o->lies.near * o->lies.near * o->lies.near * 1000., .02 * (double)k->size.c[0] * (double)k->size.c[1] * (double)k->size.c[2] * 1000.)) FIND(k, "collision", .4, NULL, "%.0f litres of what is open in it are shut by its %zu pieces (collision=%zu)", o->lies.shut, o->hulls.n, (size_t)READY_PIECES);
-    } else if (!good) { if (said) FIND(k, "collision", worth, NULL, "%s", said); else FIND(k, "collision", .9, NULL, "there is nothing to bump into: a.done(collide=True) in its recipe"); }
+        if (!why && o->lies.shut > most(20. * o->lies.near * o->lies.near * o->lies.near * 1000., .02 * (double)k->size.c[0] * (double)k->size.c[1] * (double)k->size.c[2] * 1000.)) FIND(k, "collision", .4, NULL, "%zu pieces still fill what is open in it, up to %s off the model at %s: a land or a house to walk about in wants Use Complex Collision As Simple on its mesh in Unreal", o->hulls.n, metres(m, o->lies.out), spot(m, o->lies.out_at));
+    } else if (!good) { if (said) FIND(k, "collision", worth, NULL, "%s", said); else FIND(k, "collision", .9, NULL, "there is nothing to bump into: a.done(collide=\"mesh\") in its recipe"); }
     if (left && o->hulls.n && !k->t.hulls.n) PUSH(m, o->facts, jot_fmt(m, "its leaves are left out of the collision"));
     mem_close(&own);
 }
@@ -313,7 +324,7 @@ static void lit(Made *k) {
     const char *how = had ? bad.out ? "its second set of UVs leaves the square" : bad.twice > .002 ? jot_fmt(k->m, "%.0f%% of its second set of UVs lies on itself", most(bad.twice * 100., 1.)) : "the pieces of its second set of UVs touch" : bad.there ? "it has no second set of UVs, and the first lies on itself or beyond the square" : "it has no UVs";
     if (bad.there && !had && !bad.out && bad.twice <= .002) how = "it has no second set of UVs, and in the first the pieces touch";
     const size_t n = faces_of(b);
-    if (k->t.ours) { FIND(k, "light", .3, NULL, "%s: light baked onto it is spotted (a.done(lightmap=True) in its recipe; Lumen wants none)", how); return; }
+    if (k->t.ours) { FIND(k, "light", .3, NULL, "%s: light baked onto it is spotted (a.texture(.., lightmap=True) in its recipe; Lumen wants none)", how); return; }
     if (n > MOST_LIT && a->light < 1) { PUSH(k->m, o->facts, jot_fmt(k->m, "no UVs for baked light are made for more than %d triangles (light=True does; Lumen wants none)", MOST_LIT)); return; }
     if (!more) for (size_t i = 0; i < b->layers.n;) { if (!strncmp(b->layers.p[i].name, "uv", 2) && b->layers.p[i].name[2]) b->layers.p[i] = b->layers.p[--b->layers.n]; else i++; }
     uint32_t side = 0;
@@ -388,13 +399,13 @@ const char *ready_made(Mem *m, const uint8_t *file, size_t n, const ReadyAsk *as
         for (size_t i = 0; i < o->things && i < 4; i++) { const char *q = t->things.p[i].name; o->of_things = o->of_things ? jot_fmt(m, "%s, %s", o->of_things, q ? q : "-") : q ? q : "-"; }
         if (o->things && !t->ours) FIND(&k, "parts", .55, NULL, "it holds %zu things that stand apart from each other (%s%s): each=True writes each as a file of its own, about its own pivot", o->things, o->of_things, o->things > 4 ? ", .." : "");
     }
-    // Sockets are told where they lie as the file is now, and go along.
+    // Sockets are told where they lie as the file is now, and go along; which way they look is told of what comes out.
     ReadyAsk mine = *ask;
     const size_t of_file = t->spots.n;
     for (size_t i = 0; i < ask->sockets.n; i++) PUSH(m, t->spots, ask->sockets.p[i]);
     if ((why = stood_up(&k)) || (why = sized(&k)) || (!t->moves && (why = rooted(&k)))) return why;
     mine.sockets = (ReadySpots){0};
-    for (size_t i = of_file; i < t->spots.n; i++) { ReadySpot s = t->spots.p[i]; s.named = true; PUSH(m, mine.sockets, s); }
+    for (size_t i = of_file; i < t->spots.n; i++) { ReadySpot s = t->spots.p[i]; for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) s.at.m[r][c] = ask->sockets.p[i - of_file].at.m[r][c]; s.named = true; PUSH(m, mine.sockets, s); }
     t->spots.n = of_file;
     k.ask = &mine;
     ReadyPics pics;
@@ -414,9 +425,23 @@ const char *ready_made(Mem *m, const uint8_t *file, size_t n, const ReadyAsk *as
         if (does && faces_of(&t->body) > MOST_ONE && mine.one < 1) does = NULL;
         if (does && t->far.n) does = NULL;
         if (does && mine.write) {
-            if (joined(&k, &pics, had, &now)) { if ((why = ready_tidy(m, t, &mine, o->name, &pics, &worn, &none))) return why; does = jot_fmt(m, "%zu, %s", worn.mats, worn.mats == 1 ? "its pictures on one sheet" : "what one sees through or what is laid over and over by itself"); } else does = NULL;
+            // The least sheet on which its pictures stay as fine as they are, and none that takes much more of the graphics card than they do now.
+            const ReadyModel was = *t;
+            const ReadyWorn wore = worn;
+            const ReadyPics had_pics = pics;
+            const uint32_t most_ = ready_BUDGETS[mine.kind].side ? ready_BUDGETS[mine.kind].side : 4096;
+            bool good = false;
+            for (uint32_t side = 256; side <= most_ && !good; side *= 2) {
+                if ((double)side * side < wore.px * .9 && side < most_) continue;
+                *t = was;
+                if (!joined(&k, &had_pics, had, side)) break;
+                if ((why = ready_tidy(m, t, &mine, o->name, &pics, &worn, &none))) return why;
+                good = worn.texel >= wore.texel * .8 || (side == most_ && (mine.kind || worn.texel >= wore.texel * .5));
+                if (worn.mb > wore.mb * 2.5 + 3. && mine.one < 1) { good = false; break; }
+            }
+            if (good) does = jot_fmt(m, "%zu, %s", worn.mats, worn.mats == 1 ? "its pictures on one sheet" : "what one sees through or what is laid over and over by itself"); else { *t = was; worn = wore; pics = had_pics; does = NULL; }
         }
-        if (does || mine.one > 0 || mine.kind) FIND(&k, "materials", .4, does, "%zu materials: each is a draw of its own%s", had, does ? "" : t->far.n ? "; they cannot be one while its sparser versions wear them too" : now < had ? " (one=True puts them on one sheet)" : ", and they cannot be one");
+        if (does || mine.one > 0 || mine.kind) FIND(&k, "materials", .4, does, "%zu materials: each is a draw of its own%s", had, does ? "" : t->far.n ? "; they cannot be one while its sparser versions wear them too" : now < had && !mine.write ? " (one=True puts them on one sheet)" : now < had ? "; on one sheet they would lose too much or take too much" : ", and they cannot be one");
     }
     if (!t->moves) {
         bumped(&k);
@@ -427,9 +452,9 @@ const char *ready_made(Mem *m, const uint8_t *file, size_t n, const ReadyAsk *as
     // ---- what it is, in a line each
     const V3 s = k.size;
     PUSH(m, o->facts, jot_fmt(m, "%s wide, %s deep, %s high%s", metres(m, (double)s.c[0]), metres(m, (double)s.c[1]), metres(m, (double)s.c[2]), t->moves ? ", at rest" : ""));
-    PUSH(m, o->facts, jot_fmt(m, "%zu triangles, %zu material%s%s, %zu picture%s%s%s", faces_of(&t->body), worn.mats, worn.mats == 1 ? "" : "s", was_mats > worn.mats ? jot_fmt(m, " (of %zu)", was_mats) : "", worn.pics, worn.pics == 1 ? "" : "s", worn.pics ? jot_fmt(m, " to %zu, %.1f MB on the graphics card", worn.wide, worn.mb) : "", worn.texel[0] > 0. ? jot_fmt(m, ", %.0f pixels a metre", worn.texel[0]) : ""));
+    PUSH(m, o->facts, jot_fmt(m, "%zu triangles, %zu material%s%s, %zu picture%s%s%s", faces_of(&t->body), worn.mats, worn.mats == 1 ? "" : "s", was_mats > worn.mats ? jot_fmt(m, " (of %zu)", was_mats) : "", worn.pics, worn.pics == 1 ? "" : "s", worn.pics ? jot_fmt(m, " to %zu, %.1f MB on the graphics card", worn.wide, worn.mb) : "", worn.texel > 0. ? jot_fmt(m, ", %.0f pixels a metre", worn.texel) : ""));
     if (t->meshes > 1 && !t->moves) PUSH(m, o->facts, jot_fmt(m, "%zu meshes, as one", t->meshes));
-    if (o->hulls.n) PUSH(m, o->facts, jot_fmt(m, "%zu piece%s of collision, %s off it at most", o->hulls.n, o->hulls.n == 1 ? "" : "s", metres(m, o->lies.out)));
+    if (o->hulls.n) PUSH(m, o->facts, jot_fmt(m, "%zu piece%s of collision, %s", o->hulls.n, o->hulls.n == 1 ? "" : "s", off_by(m, o->lies.out)));
     if (o->light_set >= 0) PUSH(m, o->facts, jot_fmt(m, "baked light: UVs at index %d, a picture of %u", o->light_set, (unsigned)o->light_side));
     if (t->far.n) PUSH(m, o->facts, jot_fmt(m, "%zu sparser version%s", t->far.n, t->far.n == 1 ? "" : "s"));
     if (sockets.n) { const char *l = sockets.p[0].name; for (size_t i = 1; i < sockets.n && i < 12; i++) l = jot_fmt(m, "%s, %s", l, sockets.p[i].name); PUSH(m, o->facts, jot_fmt(m, "sockets: %s", l)); }

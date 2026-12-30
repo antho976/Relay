@@ -54,15 +54,15 @@ bool ready_plain_name(const char *name) {
         "armature", "image", "img", "texture", "tex", "picture", "basecolor", "base_color", "basecolortexture", "normal", "metallicroughness", "cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "box", "geometry", "polysurface", "pcube", "psphere", "pcylinder", "pplane",
         "default_obj", "defaultobject", "model", "scenenode", "transform", "parent", "child", "pivot", "center", "centre", "origin", "light", "lamp", "camera", "sun", "point", "area", "sm", "uv", "map"};
     if (!name) return true;
-    size_t n = strlen(name), from = 0;
+    size_t n = strlen(name);
+    if (!strncmp(name, "SM_", 3) && name[3]) return false;               // somebody has thought of an engine
     while (n && ((name[n - 1] >= '0' && name[n - 1] <= '9') || strchr("._- #()", name[n - 1]))) n--;
-    if (!strncmp(name, "SM_", 3)) from = 3;
-    if (n <= from) return true;                                             // nothing but a number
-    for (size_t i = 0; i < sizeof PLAIN / sizeof *PLAIN; i++) if (strlen(PLAIN[i]) == n - from && !strncasecmp(PLAIN[i], name + from, n - from)) return true;
+    if (!n) return true;                                             // nothing but a number
+    for (size_t i = 0; i < sizeof PLAIN / sizeof *PLAIN; i++) if (strlen(PLAIN[i]) == n && !strncasecmp(PLAIN[i], name, n)) return true;
     // Long and of nothing but the sixteen signs: a number made up by a program.
     size_t hex = 0, digits = 0;
-    for (size_t i = from; i < strlen(name); i++) { const char c = name[i]; hex += (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-'; digits += c >= '0' && c <= '9'; }
-    return strlen(name) - from >= 16 && hex == strlen(name) - from && digits >= 4;
+    for (size_t i = 0; name[i]; i++) { const char c = name[i]; hex += (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-'; digits += c >= '0' && c <= '9'; }
+    return strlen(name) >= 16 && hex == strlen(name) && digits >= 4;
 }
 /// Letters, digits, _ and what is not of the Latin letters; the rest as _, one for several.
 static const char *clean(Mem *m, const char *s, size_t most_) {
@@ -396,6 +396,7 @@ const char *ready_tidy(Mem *to, ReadyModel *t, const ReadyAsk *ask, const char *
         worn->pics++;
         if (wide_now > worn->wide) worn->wide = wide_now;
         if (high_now > worn->wide) worn->wide = high_now;
+        if (x->role & BASE) worn->px += (double)wide_now * high_now;
         worn->mb += x->there ? card(x, wide_now, high_now) : 0.;
     }
     for (size_t i = 0; i < work.n; i++) mem_close(&how.own.p[i]);
@@ -519,7 +520,7 @@ const char *ready_tidy(Mem *to, ReadyModel *t, const ReadyAsk *ask, const char *
         // The middle one by surface.
         double lo = 0., hi = 1e7;
         for (int step = 0; step < 60 && l.n; step++) { const double mid = (lo + hi) / 2.; double under = 0.; for (size_t i = 0; i < l.n; i++) if (l.p[i].texel < mid) under += l.p[i].area; if (under * 2. < all) lo = mid; else hi = mid; }
-        worn->texel[0] = l.n ? lo : 0.;
+        worn->texel = l.n ? lo : 0.;
     }
     mem_close(&own);
     return NULL;
