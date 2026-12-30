@@ -77,7 +77,7 @@ static bool shown(Duty *a, const ReadyTold *t, const char **out) {
     is.doc = jot_read(m, (Text){(const char *)json.p, json.n}, &w);
     if (!is.doc) return false;
     // To the right of it as it is seen from the front and the side.
-    const V3 by = v3((b.hi.c[0] - b.lo.c[0]) * 1.12f, 0.f, 0.f);
+    const V3 by = v3((b.hi.c[0] - b.lo.c[0]) * 1.2f, 0.f, 0.f);
     for (size_t i = 0; i < t->body.at.n; i++) PUSH(m, at, t->body.at.p[i]);
     for (size_t i = 0; i + 2 < t->body.corners.n; i += 3) { PUSH(m, tris, ((Tri){{t->body.corners.p[i], t->body.corners.p[i + 1], t->body.corners.p[i + 2]}})); PUSH(m, mat, 0); }
     for (size_t h = 0; h < t->hulls.n; h++) {
@@ -98,6 +98,7 @@ static bool shown(Duty *a, const ReadyTold *t, const char **out) {
     jot_set(m, q, "path", jot_words(m, jot_t(rel)));
     jot_push(m, from, jot_words(m, jot_t("3/4")));
     jot_set(m, q, "from", from);
+    jot_set(m, q, "overlay", jot_words(m, jot_t("lit")));
     jot_set(m, q, "size", jot_whole(m, 640));
     a->req = q;
     const Tree *v = duty_do_view(a);
