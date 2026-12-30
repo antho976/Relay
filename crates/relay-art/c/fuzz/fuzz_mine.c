@@ -107,10 +107,10 @@ static Bytes drawn(Mem *m, const uint8_t *p, size_t n, uint32_t most_) {
     static const float ODD[] = {NAN, INFINITY, -INFINITY, 1e30f, 9.9e8f, -9.9e8f, 1e-38f, 1e-45f, -0.f, 1e6f, 1e-7f, 3.4e38f};
     for (int k = 3; k < 5; k++) {
         const uint32_t how = (size_t)k < n ? p[k] : 0u;
-        const size_t one = mine_dice(&luck) % at.n, face = f.n < 3u ? 0u : mine_dice(&luck) % (f.n / 3u);
+        const size_t one = mine_dice(&luck) % (at.n ? at.n : 1u), face = f.n < 3u ? 0u : mine_dice(&luck) % (f.n / 3u);
         switch (how % 16u) {
-            case 1: AT(at, one).c[how / 16u % 3u] = ODD[how % 12u]; break;
-            case 2: FILL(at, AT(at, one)); break;
+            case 1: if (at.n) AT(at, one).c[how / 16u % 3u] = ODD[how % 12u]; break;
+            case 2: if (at.n) FILL(at, AT(at, one)); break;
             case 3: if (f.n) AT(f, face * 3u) = (uint32_t)at.n + how / 16u; break;
             case 4: if (f.n) AT(f, face * 3u) = AT(f, face * 3u + 1u); break;
             case 5: for (size_t i = 0; i < at.n; i++) for (int j = 0; j < 3; j++) at.p[i].c[j] *= how & 128u ? 1e8f : 1e-8f; break;
@@ -118,9 +118,9 @@ static Bytes drawn(Mem *m, const uint8_t *p, size_t n, uint32_t most_) {
             case 7: for (size_t i = 0; i < f.n; i++) f.p[i] = f.p[i % 3u]; break;                // one face as many times
             case 8: colors = true; break;
             case 9: f.n = 0; break;
-            case 10: at.n = how / 16u; break;
+            case 10: if (at.n > how / 16u) at.n = how / 16u; break;
             case 11: for (size_t i = 0; i < at.n; i++) at.p[i].c[how / 16u % 3u] = 0.f; break;
-            case 12: AT(at, one).c[how / 16u % 3u] = 9e8f; break;
+            case 12: if (at.n) AT(at, one).c[how / 16u % 3u] = 9e8f; break;
             default: break;
         }
     }
