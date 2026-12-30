@@ -144,7 +144,7 @@ static bool crusted(Mem *m, const Figure *f, Soup *s, const GraftAsk *a, const R
             PUSH(m, of, (HideWhere){.at = foot.at, .up = foot.up, .r = (float)c->reach});
         }
     }
-    Site site = {s, site_new(v3(0.f, 0.f, 0.f), v3(0.f, -1.f, 0.f), 0.f), g->seed, a->fine, l.slots, l.next, l.size};
+    Site site = {s, site_new(v3(0.f, 0.f, 0.f), v3(0.f, -1.f, 0.f), 0.f), g->seed, a->fine, l.slots, l.next, l.size, NULL};
     return crust_lay(&site, c, &ground, of, l.places, made, why);
 }
 
@@ -223,7 +223,7 @@ bool graft_add(Mem *m, Figure *f, const GraftAsk *a, RSpan *span, const char **w
         }
         for (size_t k = 0; k < spots.n; k++) {
             OnSkin o = AT(spots, k);
-            Site site = {&s, site_new(o.at, o.out, 0.f), w->seed * 31 + (uint32_t)k * 7919 + (uint32_t)made.n, a->fine, &slots, next, size};
+            Site site = {&s, site_new(o.at, o.out, 0.f), w->seed * 31 + (uint32_t)k * 7919 + (uint32_t)made.n, a->fine, &slots, next, size, f};
             size_t had = made.n;
             bool good = w->what.is == GRAFT_WHAT_MAW ? maw_cut(&site, &w->what.maw, &made, why) : w->what.is == GRAFT_WHAT_EYE ? orb_set(&site, &w->what.eye, &made, why)
                 : horn_grow(&site, &w->what.horn, o.out.c[0] < 0.f, &made, why);

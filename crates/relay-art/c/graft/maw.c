@@ -26,6 +26,13 @@ static float inside(void *of, const Point *p) {
     V3 l = site_of(&h->f, p->at);
     return leastf(leastf(-off(h, l), (dot(p->up, h->f.z) - 0.02f) * h->small * 2.f), l.c[2] + 1.3f * mostf(h->a, h->b));
 }
+/// Before the opening, and no farther off than fur stands: what lies there would lie over the mouth.
+static float before_it(void *of, const Point *p) {
+    const Hole *h = of;
+    const V3 l = site_of(&h->f, p->at);
+    const float far_ = mostf(h->a, h->b);
+    return leastf(-off(h, l), leastf(0.6f * far_ - l.c[2], l.c[2] + 1.2f * far_));
+}
 static float wave_at(const Hole *h, float t, uint32_t k, float n) { return cosf((t * n + 0.35f * ring_noise(h->seed, 20 + k, 7.f, t)) * TAU_F); }
 /// Sharp furrows between round folds; they part again farther out.
 static float fold(float w) { return 1.f - powf(1.f - (w * 0.5f + 0.5f), 2.6f) * 1.35f; }
@@ -509,6 +516,7 @@ bool maw_cut(Site *w, const RMaw *q, RTexts *made, const char **why) {
         Root root = stand(s, &AT(roots, r), &turns, t.at);
         tooth(w, q, &root, long_ * (1.f - 0.28f * (float)r), thick * (1.f - 0.2f * (float)r), t.id, fang, flesh);
     }
+    if (w->rest) soup_shorn(s, w->rest, (InsideAsk){&hole, before_it});
     PUSH(m, *made, q->flesh);
     PUSH(m, *made, q->fang);
     if (q->tongue > 0.) {
