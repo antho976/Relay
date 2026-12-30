@@ -13,6 +13,9 @@ static const char core_[] = {
 static const char start_[] = {
 #embed "start.txt"
 };
+static const char person_[] = {
+#embed "person.txt"
+};
 static const char solids_[] = {
 #embed "solids.txt"
 };
@@ -244,8 +247,9 @@ static const char tools_[] = {
 
 /// By every name each is asked for with.
 static const struct { const char *name; Text text; } ALL[] = {
-    {"", {core_, sizeof core_}}, {"core", {core_, sizeof core_}},
-    {"start", {start_, sizeof start_}}, {"first", {start_, sizeof start_}},
+    {"", {start_, sizeof start_}}, {"start", {start_, sizeof start_}}, {"own", {start_, sizeof start_}}, {"own code", {start_, sizeof start_}}, {"code", {start_, sizeof start_}}, {"mesh", {start_, sizeof start_}}, {"own mesh", {start_, sizeof start_}}, {"glb", {start_, sizeof start_}}, {"view", {start_, sizeof start_}},
+    {"core", {core_, sizeof core_}}, {"recipe", {core_, sizeof core_}}, {"recipes", {core_, sizeof core_}}, {"starlark", {core_, sizeof core_}},
+    {"person", {person_, sizeof person_}}, {"first", {person_, sizeof person_}},
     {"solids", {solids_, sizeof solids_}}, {"solid", {solids_, sizeof solids_}},
     {"modelling", {modelling_, sizeof modelling_}}, {"modeling", {modelling_, sizeof modelling_}}, {"model", {modelling_, sizeof modelling_}},
     {"generators", {generators_, sizeof generators_}}, {"generator", {generators_, sizeof generators_}}, {"world", {generators_, sizeof generators_}},
@@ -261,8 +265,8 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"hair", {hair_, sizeof hair_}}, {"fur", {hair_, sizeof hair_}}, {"beard", {hair_, sizeof hair_}}, {"groom", {hair_, sizeof hair_}},
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},
     {"show", {show_, sizeof show_}}, {"viewport", {show_, sizeof show_}},
-    {"clips", {clips_, sizeof clips_}}, {"clip", {clips_, sizeof clips_}},
-    {"bones", {bones_, sizeof bones_}}, {"rig", {bones_, sizeof bones_}},
+    {"clips", {clips_, sizeof clips_}}, {"clip", {clips_, sizeof clips_}}, {"animation", {clips_, sizeof clips_}},
+    {"bones", {bones_, sizeof bones_}}, {"rig", {bones_, sizeof bones_}}, {"bone", {bones_, sizeof bones_}}, {"weights", {bones_, sizeof bones_}}, {"skinning", {bones_, sizeof bones_}}, {"skeleton", {bones_, sizeof bones_}}, {"joints", {bones_, sizeof bones_}},
     {"bought", {bought_, sizeof bought_}}, {"retarget", {bought_, sizeof bought_}}, {"mixamo", {bought_, sizeof bought_}}, {"metahuman", {bought_, sizeof bought_}}, {"mannequin", {bought_, sizeof bought_}}, {"vrm", {bought_, sizeof bought_}},
     {"acting", {acting_, sizeof acting_}}, {"act", {acting_, sizeof acting_}},
     {"moves", {moves_, sizeof moves_}}, {"moveset", {moves_, sizeof moves_}}, {"wield", {moves_, sizeof moves_}}, {"first person", {moves_, sizeof moves_}},
@@ -277,7 +281,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"physics", {physics_, sizeof physics_}},
     {"weapons", {weapons_, sizeof weapons_}}, {"weapon", {weapons_, sizeof weapons_}}, {"swords", {weapons_, sizeof weapons_}}, {"sword", {weapons_, sizeof weapons_}}, {"scabbard", {weapons_, sizeof weapons_}}, {"axe", {weapons_, sizeof weapons_}}, {"mace", {weapons_, sizeof weapons_}}, {"hammer", {weapons_, sizeof weapons_}}, {"spear", {weapons_, sizeof weapons_}}, {"halberd", {weapons_, sizeof weapons_}}, {"dagger", {weapons_, sizeof weapons_}}, {"bow", {weapons_, sizeof weapons_}}, {"arrow", {weapons_, sizeof weapons_}}, {"crossbow", {weapons_, sizeof weapons_}}, {"staff", {weapons_, sizeof weapons_}}, {"shield", {weapons_, sizeof weapons_}},
     {"vehicles", {vehicles_, sizeof vehicles_}}, {"vehicle", {vehicles_, sizeof vehicles_}}, {"cars", {vehicles_, sizeof vehicles_}}, {"ships", {vehicles_, sizeof vehicles_}},
-    {"eyes", {eyes_, sizeof eyes_}}, {"rolling", {rolling_, sizeof rolling_}}, {"rails", {rolling_, sizeof rolling_}}, {"trains", {rolling_, sizeof rolling_}}, {"tanks", {rolling_, sizeof rolling_}},
+    {"eyes", {eyes_, sizeof eyes_}}, {"eye", {eyes_, sizeof eyes_}}, {"rolling", {rolling_, sizeof rolling_}}, {"rails", {rolling_, sizeof rolling_}}, {"trains", {rolling_, sizeof rolling_}}, {"tanks", {rolling_, sizeof rolling_}},
     {"forge", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
     {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
     {"fish", {fish_, sizeof fish_}}, {"shark", {fish_, sizeof fish_}}, {"whale", {fish_, sizeof fish_}}, {"octopus", {fish_, sizeof fish_}}, {"jellyfish", {fish_, sizeof fish_}}, {"shoal", {fish_, sizeof fish_}}, {"sea", {fish_, sizeof fish_}},
@@ -300,7 +304,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"decals", {decals_, sizeof decals_}}, {"decal", {decals_, sizeof decals_}}, {"marks", {decals_, sizeof decals_}}, {"blood", {decals_, sizeof decals_}}, {"posters", {decals_, sizeof decals_}}, {"graffiti", {decals_, sizeof decals_}}, {"footprints", {decals_, sizeof decals_}}, {"puddles", {decals_, sizeof decals_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
     {"open", {open_, sizeof open_}}, {"apart", {open_, sizeof open_}}, {"take", {open_, sizeof open_}}, {"detach", {open_, sizeof open_}}, {"part", {open_, sizeof open_}},
-    {"python", {python_, sizeof python_}}, {"numpy", {python_, sizeof python_}}, {"arrays", {python_, sizeof python_}},
+    {"python", {python_, sizeof python_}}, {"numpy", {python_, sizeof python_}}, {"bake", {python_, sizeof python_}}, {"baking", {python_, sizeof python_}}, {"unwrap", {python_, sizeof python_}}, {"uv", {python_, sizeof python_}}, {"blend", {python_, sizeof python_}}, {"arrays", {python_, sizeof python_}},
     {"stages", {stages_, sizeof stages_}}, {"states", {stages_, sizeof stages_}}, {"damage", {stages_, sizeof stages_}}, {"season", {stages_, sizeof stages_}},
     {"roads", {roads_, sizeof roads_}}, {"road", {roads_, sizeof roads_}}, {"bridge", {roads_, sizeof roads_}}, {"bridges", {roads_, sizeof roads_}}, {"town", {roads_, sizeof roads_}}, {"towns", {roads_, sizeof roads_}}, {"railway", {roads_, sizeof roads_}},
     {"kits", {kits_, sizeof kits_}}, {"kit", {kits_, sizeof kits_}}, {"pieces", {kits_, sizeof kits_}}, {"modular", {kits_, sizeof kits_}}, {"snap", {kits_, sizeof kits_}},
@@ -432,7 +436,7 @@ static Text line_at(Text all, size_t from) { const char *nl = memchr(all.p + fro
 static const char *ways_to(Mem *m, const Text *words, size_t many, size_t *lines) {
     const Text all = {ways_, sizeof ways_};
     const char *o = "";
-    for (size_t good = many; good && *lines < WAYS_MOST; good--) for (size_t from = 0; from < all.n && *lines < WAYS_MOST;) {
+    for (size_t good = many; good && *lines < WAYS_MOST; good = *lines && good > 1 ? 0 : good - 1) for (size_t from = 0; from < all.n && *lines < WAYS_MOST;) {
         const Text line = line_at(all, from);
         from += line.n + 1;
         const size_t end = jot_find(line, ": ");

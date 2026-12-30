@@ -7,7 +7,7 @@ R=here+"/recipes/"
 env={**os.environ,"XDG_CACHE_HOME":d+"/cache","XDG_RUNTIME_DIR":d+"/run","RELAY_ART_GPU":"0","HOME":d}
 if len(sys.argv)>4: env["RELAY_ART_THREADS"]=sys.argv[4]
 for f in ["textures","modelling","sculpt","physics","brook","rooms"]: shutil.copy(R+f+".star",root)
-MARA=open(here+"/c/told/start.txt").read().split("```")[1]
+MARA=open(here+"/c/told/person.txt").read().split("```")[1]
 open(root+"/mara.star","w").write(MARA.replace("size=2048","size=1024"))
 STOOL='''s = solid.cyl(.17, .04, seg=64).bevel(.008).move((0, 0, .44))
 for i in range(3):

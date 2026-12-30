@@ -2271,6 +2271,10 @@ static void meant(unsigned threads) {
         {NULL, "\"op\":\"view\",\"path\":\"m.star\",\"size\":90000", "size is the pixels of a side", NULL}, {NULL, "\"op\":\"build\",\"recipe\":\"m.sta\"", "no such file; did you mean m.star?", NULL}, {NULL, "\"op\":\"rig\",\"path\":\"m.star\"", "m.star makes no Figure, only SM_Cup", NULL},
         {NULL, "\"op\":\"build\",\"recipe\":\"m.star\",\"assets\":[\"SM_Cop\"]", "did you mean \\\"SM_Cup\\\"?", "it has"}, {NULL, "\"op\":\"build\",\"recipe\":\"a.glb\"", "it is a model's file, not a recipe", NULL}, {NULL, "\"op\":\"build\",\"recipe\":\"art.py\"", "it is Python, not a recipe", NULL},
         {NULL, "\"op\":\"brief\",\"path\":\"m.star\",\"set\":{\"musts\":[\"a lid\"]}", "a brief has no `musts`; did you mean `must`?", NULL},
+        // Cut and tiled is told of the tool's own shapes, never of who brings points of their own or says what the material is.
+        {"a = Asset(\"SM_Cup\")\na.box((.4, .3, .2), at=(0, 0, .1), mat=\"Oak\")\na.done()\n", "\"op\":\"build\"", "\"unfinished\"", NULL},
+        {"a = Asset(\"SM_Cup\")\na.add(solid.mesh([(0, 0, 0), (.3, 0, 0), (0, .3, 0), (0, 0, .3)], [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]), \"Oak\")\na.done()\n", "\"op\":\"build\"", "\"ok\":true", "unfinished"},
+        {"a = Asset(\"SM_Cup\")\na.box((.4, .3, .2), at=(0, 0, .1), mat=\"Oak\")\na.done()\na.material(\"Oak\", rough=.4)\n", "\"op\":\"build\"", "\"ok\":true", "unfinished"},
         // As large as a house is said of what is well; what is empty is told once, and as that; a hull nobody sees past the thing itself.
         {"a = Asset(\"SM_Cup\")\na.box((12, 2, 3), at=(0, 0, 1.5), mat=\"Steel\")\na.done()\n", "\"op\":\"build\"", "\"large\":\"12 x 2 x 3 m\"", NULL}, {"a = Asset(\"SM_Cup\")\na.done()\n", "\"op\":\"build\"", "there is nothing in SM_Cup", "check the units"},
         {CUP_ "a.hull((10, 10, 10), at=(0, 0, 5))\na.done(collide=\"boxes\")\n", "\"op\":\"build\"", "m past what is seen", NULL}, {CUP_ "a.hull((.2, .2, .2), at=(0, 0, .1))\na.done(collide=\"boxes\")\n", "\"op\":\"build\"", "\"ok\":true", "past what is seen"},

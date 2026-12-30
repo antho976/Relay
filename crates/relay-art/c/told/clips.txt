@@ -1,3 +1,6 @@
+For a mesh of your own with bones (art_spec("bones")), your arrays: b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees, "move": .., "fps": 30, "loop": True}})
+  or made here, on its own bones: f = Figure("SK_X"); f.base("boned.glb", bones=False); f.done(); f.clip("Walk", loop=True).walk(.6): legs, tail, poses in words: art_spec("keys")
+  Any .glb: art_view("x.glb", clip="Walk", time=.4) painted; art_film("x.glb", clip="Walk") a strip; art_rig("x.glb", clip="Walk") feet that slide, joints, the loop, ground speed
 c = f.clip(name, seconds, fps=30 (1 to 240), loop=False)  with no seconds it is as long as the walk or clip it starts with; to 600.
 In the order written, each on what is there so far. start=, end=, fade= are seconds.
 Blows, idles, jumps, falls, gestures, faces, hands that take things, polish are one line each: art_spec("acting"). A player's whole set: moves. Stairs, ladders, swimming, flying: moving.

@@ -26,19 +26,25 @@ static Tree *line(Mem *m, const BuiltOne *o, const CheckRules *rules, const Chec
     if (c->findings.n) jot_set(m, v, "findings", check_findings(m, &c->findings));
     return v;
 }
+/// Made point by point in the maker's own code, here or in a file: it is as it was meant, whatever it looks like.
+static bool by_hand(const RShape *s) {
+    if (recipe_filed(s)) return true;
+    while (s && s->is == R_SHAPE_SOLID) s = recipe_under(s);
+    return s && s->is == R_SHAPE_MESH;
+}
 /// Cut shapes with repeating tiles only, of a size one walks up to.
 static bool bare(const RRecipe *r, const BuiltOne *o, const CheckRules *rules) {
     const Built *b = o->built;
     float size = 0.f;
     for (int k = 0; k < 3; k++) size = mostf(size, b->report.hi.c[k] - b->report.lo.c[k]);
     if (o->is_piece || b->painted || b->worn.n || net_marked(&b->mesh) || !(size >= 0.05f && size < 4.f) || (rules->has_close && !rules->close) || !strncmp(o->name, "SM_Near", 7)) return false;
-    // Nobody sculpts grass, or water, or what came by itself.
+    // Nobody sculpts grass, or water, or what came by itself. And who brings a mesh of their own, or says what its materials are, knows what it wants.
     for (size_t i = 0; i < r->assets.n; i++) {
         const RAssetRecipe *a = &r->assets.p[i];
         if (!recipe_is(a->name, o->name)) continue;
-        bool grown = true;
-        for (size_t k = 0; k < a->parts.n; k++) grown &= recipe_grown(&a->parts.p[k].shape) != NULL;
-        if (grown) return false;
+        bool grown = true, own = a->stuffs.n > 0;
+        for (size_t k = 0; k < a->parts.n; k++) { const RShape *s = &a->parts.p[k].shape; grown &= recipe_grown(s) != NULL; own |= by_hand(s); }
+        if (grown || own) return false;
     }
     return true;
 }

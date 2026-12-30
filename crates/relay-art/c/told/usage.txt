@@ -1,26 +1,26 @@
-relay-art spec [topic ..]                   how to write a recipe: first alone, then "clay photo", or any words: "a torn sail", tex.stamp
-relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|file.gltf> [beside=file.glb high=heavy.npz px=2048 size=[w,d,h] more=[all]]
-relay-art view <recipe|file> [asset] [more ..]      overlay=clay from=below near=[0,0,1]; --views sheet|front|side|top|solid --size N
-relay-art eye <recipe|file> [asset=SM_X] [numbers=true]   what looks wrong with it: the worst three, with place, number, picture; every part that goes through another
-relay-art look <file.glb|.fbx> [near=Strap photo=ref.jpg ..]   a mesh you bring: whole and near, lit and clay, and what is wrong. First
-relay-art review <recipe> [more ..]         the gate before work is done; brief and snap go the same way
-relay-art eye <recipe|file> [asset=SM_X]    what a stranger would find wrong with it: the worst three, each with place, number and picture
-relay-art match '{"reference": [..], "points": {..}}'    photographs and no model yet; then match <recipe|file> '{"reference": "x.png"}'
-relay-art export <recipe> <dir> [asset ...] [--godot | --web | --any] [small=prop kb=200] [--accept '[{"check", "of", "why"}]']
-relay-art render <recipe|file> [more ..]    finished pictures     relay-art film <file|recipe> [clip=Walk size=400 ..]
-relay-art query <recipe> '<q as JSON>'      {"bbox": asset} {"clearance": [a, b]} {"section": [asset, z]} {"ray": {"from", "dir"}} {"at": [x,y,z]}
-    {"height": [x,y]} {"layout": true} {"physics": asset} {"texels": asset} {"parts": asset} {"sizes": figure} {"fit": [a, b]} {"sweep": [a, b], "clip"} {"sym": asset}
+relay-art: heavy means, quick looks and checks for a model of your own code (.glb, .npz). Begin: relay-art spec
+relay-art spec [topic ..]                   what there is for you and how it is called: first alone, then "python eyes bones", or any words: "a torn sail", tex.stamp
+relay-art view <file|recipe> [asset] [more ..]      seconds, lit and painted: clip=Walk time=.4 near=[0,1.6,.1] from=below overlay=clay; --views sheet|front|side|top|solid --size N
+relay-art look <file.glb|.fbx> [near=Strap photo=ref.jpg ..]   whole and near, lit and clay, and what is wrong
+relay-art check <file|recipe> [high=heavy.npz beside=file.glb px=2048 size=[w,d,h] more=[all]]      every fault, with its place
+relay-art film <file|recipe> [clip=Walk size=400 ..]      a move in clay     relay-art render <file|recipe> [more ..]    path traced, 10 to 250 s: the last look
+relay-art match <file|recipe> '{"reference": "x.png"}'     how far off a photograph; no model yet: match '{"reference": [..], "points": {..}}'
+relay-art eye <file|recipe> [asset=SM_X] [numbers=true]   what a stranger would find wrong: the worst three, each with place, number and picture
+relay-art door relay_art.py                 the module by which your own Python hands arrays over: join, blend, thin, unwrap, bake, fur, bones, write
+relay-art rig <file|recipe> [out=boned.glb bend=60 clip=Walk ..]      bones into a mesh; what tears when they bend; a clip measured
 relay-art settle <cloth.npz> [on=[..] rough=true ..]     your own mesh as cloth; taut, rays: relay-art spec settle
-    of a .glb of one's own: {"turn": node, "axis": "z", "to": 110}: what it and all that hangs on it hit, and at which degree
-relay-art adopt <file.glb|picture> [more ..]        a model no recipe made becomes an asset
-relay-art ready <file.glb> [out.glb] [more ..]       what it lacks for Unreal; with out all of it done
 relay-art fine <file.glb> <out.glb> lay='[{"tile": "cordura", "on": "Cloth"}]' [stitch=.. plain=true]     weave, leather, stitches at true size
-relay-art where <recipe> <x> <y> <z>        relay-art rig <file|recipe> [more ..]       relay-art diff <a> <b> [--picture]
-relay-art convert <file|recipe> <out.glb> [more ..]      relay-art show <recipe|file> [more ..]   into the window's Viewport tab
-relay-art effect <kind> [more ..]           smoke, fire: a sheet of frames     relay-art grain <dir> [--pictures]   the ready materials' fine tiles
-relay-art door relay_art.py                 the module by which your own Python hands arrays over: spec python
-relay-art stats | stop [force=true] | serve [--idle-secs N] | mcp
+relay-art ready <file.glb> [out.glb] [more ..]       what it lacks for Unreal; with out all of it done
+relay-art adopt <file.glb|picture> [more ..]         mended, thinned, new UVs, look baked over, and a recipe
+relay-art convert <file|recipe> <out.glb> [more ..]      relay-art effect <kind> [more ..]     smoke, fire: a sheet of frames
+relay-art build <recipe> [asset ...]        by recipe: spec core     relay-art export <recipe> <dir> [asset ...] [--godot | --web | --any] [small=prop kb=200] [--accept '[{"check", "of", "why"}]']
+relay-art review <recipe|file> [more ..]    the gate before work is done; brief and snap go the same way
+relay-art query <recipe|file> '<q as JSON>'      {"bbox": asset} {"clearance": [a, b]} {"section": [asset, z]} {"ray": {"from", "dir"}} {"at": [x,y,z]}
+    {"height": [x,y]} {"layout": true} {"physics": asset} {"texels": asset} {"parts": asset} {"sizes": figure} {"fit": [a, b]} {"sweep": [a, b], "clip"} {"sym": asset}
+    of a .glb of one's own: {"turn": node, "axis": "z", "to": 110}: what it and all that hangs on it hit, and at which degree
+relay-art where <recipe> <x> <y> <z>        relay-art diff <a> <b> [--picture]     relay-art show <recipe|file> [more ..]   into the window's Viewport tab
+relay-art grain <dir> [--pictures]   the ready materials' fine tiles     relay-art stats | stop [force=true] | serve [--idle-secs N] | mcp
 
-more: name=value, or one JSON object; a wrong name is answered with the right ones. `--root DIR` (default: the current folder) is the worktree every
-path is inside. `--local`: in this process, not the daemon. Answers are one line of JSON; `--pretty` spreads them, `--full` tells programs
+more: name=value, or one JSON object; a wrong name is answered with the right ones; relay-art view --help: its options. `--root DIR` (default: the current folder) is the
+worktree every path is inside. `--local`: in this process, not the daemon. Answers are one line of JSON; `--pretty` spreads them, `--full` tells programs
 all (RELAY_ART_FULL=1 too). It exits 1 when the call failed, or a model it built failed a check.

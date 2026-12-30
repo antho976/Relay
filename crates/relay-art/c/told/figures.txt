@@ -1,5 +1,5 @@
 A mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0. Metres, degrees; a number too large or small is answered with its limits.
-A person whole: art_spec("start"). A beast: art_spec("beasts"). In this order: skeleton and skin; hair; shoes, clothes from the skin out; texture; done; clips.
+A person whole: art_spec("person"). A beast: art_spec("beasts"). In this order: skeleton and skin; hair; shoes, clothes from the skin out; texture; done; clips.
 f = Figure("SK_Guard")
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet, hunch,
   face="", seed=0, tris=40000, brows=True)

@@ -1,5 +1,11 @@
-Bones for a body nobody planned (six arms, a walking tree, a lamp that hops, a purse with a mouth) and for any mesh from outside: f.rig() finds them
-from the shape, and what each point of the skin hangs on.
+Bones and weights for a mesh of your own code (.glb, .npz Z up, .obj Y up) or any from outside, no recipe:
+art_rig(path="mine.glb", out="boned.glb")  found from its shape, written, and each joint bent: in words only what is wrong. Metres, Z up
+  joints=[["pelvis", null, [0, 0, 1]], ["thigh_l", "pelvis", [.1, 0, .9]], ..]  your own skeleton, only its skin is found; joints="person": a person's, with fingers
+  at= bones= hard= drop= only= as f.rig() below; its root's place is "root_at"
+art_rig(path=, bend=60)  bends each joint of anything with bones, the worst first, a picture of each: pieces that stay behind, skin drawn out over 3 times or through
+  what lies on it, volume lost, skin inside out. Against that: the joint's true place in at=, hard=, more triangles there, f.twist() (at 130 degrees .91 of the thickness stays, .79 without)
+In Python: b = m.rig(at=..), or weights you have: ra.Mesh(v, f, bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)); b.write(.., clips=): python. Moves for them: clips, keys
+In a recipe, for a body nobody planned (six arms, a walking tree, a lamp that hops):
 f.add(tree, "Bark"); f.rig()      # solids added with no bone=; or after f.base("art/in/thing.glb"), whose own bones and clips then go
 f.clip("Wave", 1.5, loop=True).keys("arm_1_01", [(0, (0, 0, 0)), (.7, (30, 0, 40)), (1.5, (0, 0, 0))])
 f.rig(at={}, bones=0, hard=False, drop=[], root=, only=False)
@@ -8,13 +14,6 @@ f.rig(at={}, bones=0, hard=False, drop=[], root=, only=False)
   hard=True  each solid whole, joints where they meet (a lamp, a robot); hard=["Horn"]: what is of that material whole
   drop=["arm_2", "ear_l"]  limbs that are none; only=True: no limbs but those of at=; root=(0, 0, .7) where the body begins
 Names: root on the floor; body or body_01.. from the hind or lower end; limbs leg (stands), arm, head, tail: arm_01 arm_02.. outwards, arm_1_01 arm_2_01 when
-  more, front to back; _l _r at the end; arm_a_01 grows on an arm; arm_tip holds nothing. art_rig(tree=true) lists them, art_film(rest=true, paint="bones" |
-  "weights") shows them.
-art_rig(path="art/mine.glb", out="art/mine_boned.glb") does it to a mesh of your own code with no recipe (.npz too, Z up; .obj, Y up), writes it with its bones and
-  bends them; at=, bones=, hard=, drop=, only= go beside, its root's place is "root_at". joints=[["pelvis", null, [0, 0, 1]], ["thigh_l", "pelvis", [.1, 0,
-  .9]], ..]: your own skeleton, only its skin is found; joints="person": a person's, with fingers.
-art_rig(path=, bend=60) bends each joint of anything with bones and tells only what is wrong, the worst first, with a picture of each: pieces that stay
-  behind, skin drawn out over 3 times, skin through what lies on it, volume lost, skin inside out. Against that: the joint's true place in at=, hard=,
-  more triangles there, f.twist() (at 130 degrees .91 of the thickness stays, .79 without).
+  more, front to back; _l _r at the end; arm_a_01 grows on an arm; arm_tip holds nothing. art_rig(tree=true) lists them, art_film(rest=true, paint="bones" | "weights") shows them.
 Two that only touch are told apart, a hand on a hip; melted together they are one. Fingers under .05 of the whole are not found: at= names them.
 f.human() and f.beast() have better bones of their own; a person from outside: f.base(bones="fit").
