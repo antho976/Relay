@@ -383,7 +383,11 @@ WORDS(REase, "Ease", LOWER,
     U(EASE_HOLD, "Hold")
     // Slow, then fast; and the other way.
     U(EASE_IN, "In")
-    U(EASE_OUT, "Out"))
+    U(EASE_OUT, "Out")
+    // Past its mark and back to it; drawn back before it goes; and falling onto it (c/motion/limb.c; no Rust has them).
+    U(EASE_PAST, "Past")
+    U(EASE_BACK, "Back")
+    U(EASE_BOUNCE, "Bounce"))
 // What is done.
 WORDS(RPlayWhat, "What", LOWER,
     U(PLAY_WHAT_STANCE, "Stance")
@@ -2288,7 +2292,9 @@ FIELDS(RActPlant,
     F(RTexts, bones, 0)
     F(double, start, 0)
     F(RRealOpt, end, 0)
-    F(double, fade, 0))
+    F(double, fade, 0)
+    // How far the body comes over what stands, 1 until it is balanced.
+    F(double, weight, NEWER))
 
 // src/rig/go.rs
 // What a recipe asks: where to, and how.
@@ -2324,6 +2330,33 @@ STRUCT(RLow, "Low",
     F(double, fade, 0)
     F(bool, in, 0))
 BOX(RWieldBox, RWield)
+// A body posed by hand (c/keys; no Rust has it): of each part what is said of it at a time, in words as they were read, or where its end is.
+// how: turn, lean, curl, twist, move or fold; way: ahead, back, left, right, up, down, in, out; much: degrees, metres or a share.
+STRUCT(RPosedSay, "PosedSay",
+    F(Text, how, 0)
+    F(Text, way, 0)
+    F(double, much, 0))
+MANY(RPosedSays, RPosedSay)
+// free: its end goes where the body has it again.
+STRUCT(RPosedPart, "PosedPart",
+    F(Text, part, 0)
+    F(RD3Opt, rot, 0)
+    F(RPosedSays, says, 0)
+    F(RSpotMay, to, 0)
+    F(bool, free, 0))
+MANY(RPosedParts, RPosedPart)
+STRUCT(RPosedAt, "PosedAt",
+    F(double, t, 0)
+    F(REase, ease, 0)
+    F(RPosedParts, parts, 0))
+MANY(RPosedAts, RPosedAt)
+// hold: legs nothing is said of stay where they stood. arc: how far an end goes round its joint and not straight.
+STRUCT(RPosed, "Posed",
+    F(RPosedAts, at, 0)
+    F(bool, add, 0)
+    F(bool, hold, 0)
+    F(double, arc, 0))
+BOX(RPosedBox, RPosed)
 FIELDS(RActTouch,
     F(RTexts, parts, 0)
     F(double, start, 0)
@@ -2369,7 +2402,8 @@ FIELDS(RActLayer,
     F(double, weight, 0)
     F(double, start, 0)
     F(double, fade, 0)
-    F(bool, add, 0))
+    F(bool, add, 0)
+    F(bool, fit, NEWER))
 FIELDS(RActSpring,
     F(Text, bone, 0)
     F(double, stiff, 0)
@@ -2392,7 +2426,10 @@ STRUCT(RClean, "Clean",
 FIELDS(RActLoop,
     F(double, blend, 0))
 FIELDS(RActSpeed,
-    F(double, by, 0))
+    F(double, by, 0)
+    // Only this stretch of it, led into and out of.
+    F(RRealOpt, start, NEWER)
+    F(RRealOpt, end, NEWER))
 FIELDS(RActTrim,
     F(double, start, 0)
     F(double, end, 0)
@@ -2510,7 +2547,9 @@ ENUM(RAct, "Act", LOWER,
     // What its hands do with what is in them: aimed, fired, filled again (c/moves; no Rust has it).
     V(ACT_WIELD, "Wield", RWieldBox, wield)
     // Lower in its knees, whatever it does (c/moves/low.c).
-    V(ACT_LOW, "Low", RLow, low))
+    V(ACT_LOW, "Low", RLow, low)
+    // Posed by hand, part by part (c/keys).
+    V(ACT_POSED, "Posed", RPosedBox, posed))
 
 // A span that a key does not see.
 WRAP(RNoSpan, "NoSpan", F(RSpan, a, 0))

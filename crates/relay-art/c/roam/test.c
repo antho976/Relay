@@ -46,7 +46,7 @@ static void drawn_out(Trial *t, const Figure *f, Clips done, bool beast, RClipRe
     (void)f; (void)done; (void)beast; (void)long_;
     static int nth;
     r->seconds = (RRealOpt){true, 2.};
-    if (nth++ % 2) for (int k = 0; k < 4; k++) act_on(t, r, (RAct){.is = ACT_SPEED, .speed = {.02}}); else act_on(t, r, (RAct){.is = ACT_TRIM, .trim = {.start = -2147483648., .end = .1}});
+    if (nth++ % 2) for (int k = 0; k < 4; k++) act_on(t, r, (RAct){.is = ACT_SPEED, .speed = {.by = .02}}); else act_on(t, r, (RAct){.is = ACT_TRIM, .trim = {.start = -2147483648., .end = .1}});
 }
 /// All there is in a clip's lists.
 static uint64_t in_it(const Clip *c) {

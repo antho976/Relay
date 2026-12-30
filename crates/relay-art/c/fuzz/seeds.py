@@ -616,7 +616,7 @@ elif of in ("recipe", "make"):
             if of == "recipe" or not long_.search(x):
                 put(x.split(" # ")[0] if "goods" in name else x)
     if of == "recipe":
-        for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt", "serpents.txt", "fish.txt", "insects.txt", "caves.txt"):
+        for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt"):
             for x in lines(name):
                 put(x.split(" # ")[0])
         for x in re.split(r"(?m)^#### .*\n", read(os.path.join(top, "c/answers/quoted.txt")).decode()):
@@ -625,7 +625,7 @@ elif of in ("recipe", "make"):
     for x in read(os.path.join(top, "tests/whole/small.star")).decode().splitlines():
         if len(x) < 590 and "Asset(" in x:
             put(x)
-    words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "fish.txt", "insects.txt", "caves.txt")), []) if of == "recipe" else []))
+    words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt")), []) if of == "recipe" else []))
     dict_of(re.findall(r"[A-Za-z_]\w*\.\w+\(|\w+=|\"[^\"]{1,20}\"|\b\w{2,20}\b", words))
 elif of == "ask":
     src = "".join(read(p).decode() for q in ("c/ask/*.c", "c/sheet2d/read.c") for p in files(q, 200000))
@@ -670,6 +670,10 @@ elif of == "service":
         put(a.replace('\\"', '"').replace("@", "."))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
+elif of == "keys":
+    # Each byte is a small choice (fuzz_keys.c): any of them are a body and what is done to it.
+    for k in range(40):
+        put(bytes(rng.randrange(250) for _ in range(60 + 20 * (k % 12))))
 elif of == "look":
     for t in ('kind = "toon"\npalette = "autumn"\nink = 0.01\nsteps = 3', 'kind = "voxel"\ncell = .1\nleave = ["SM_Moon", "SM_*"]', 'kind = "lowpoly"\npalette = ["#102030", \'#fff\']\ndetail = 2\nchunky = 0.5\nseed = 7',
               'kind = "retro"\nsize = 64\nfps = 15', 'kind = "clay\\")\\nAsset(\\"x"', 'kind = "real"', 'x = [[1]]\ny = {z = 1}', 'kind = "paper"\ndetail = 1e300\nchunky = nan'):

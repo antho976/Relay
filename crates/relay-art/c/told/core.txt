@@ -15,7 +15,8 @@ Any subject, by general means:
 Ready parts and generators, quick, alike each time:
   forge (hinges, handles, rivets, welds, dials) weapons (swords, bows, shields) guns robots vehicles rolling (tanks, trains, carts) rooms (furniture) goods (food, tools, books, shelves filled)
   hair armour (ornament on anything) crowds beasts (horse to dragon) birds fish insects serpents (tails, tentacles, hoses); bought (Mixamo, MetaHuman, VRM)
-  acting (grips, fights, faces) moves (a player's whole set) moving (slopes, stairs, climbing, water) physics (falls, breaking, ragdolls, chains)
+  acting (grips, fights, faces) moves (a player's whole set) moving (slopes, stairs, climbing, water) physics (falls, breaking, ragdolls, chains),
+    keys 600 (any body moved by hand: poses in words, a walk on any number of legs, a crab, a lamp, a chair)
   generators (rocks, trees, walls, roofs) buildings kits (pieces that snap) caves places (land, forests) covers (moss, snow, rock) decals (blood, posters, cracks) water roads sky far
   stages (broken, half built, burnt, snowed on, open and shut) looks (toon, low poly, voxel)
 start: a person whole, from an empty file. checks: the rules, art.toml. small: phones, web. show: the person's own window.

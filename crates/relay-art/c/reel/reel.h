@@ -14,15 +14,16 @@ typedef enum { REEL_MATERIALS, REEL_WEIGHTS, REEL_BONES } ReelPaint;
 typedef enum { REEL_FRONT, REEL_SIDE, REEL_TOP, REEL_SOLID } ReelIs;
 typedef struct { ReelIs is; float turn, tilt; } ReelSight;
 LIST(ReelSight, ReelSights);
-/// The far end of what a trail's bone holds, from the bone that carries it: its way is drawn as a band.
-typedef struct { bool is; size_t bone; V3 at; } ReelTip;
+/// The far end of what a trail's bone holds, from the bone that carries it: its way is drawn as a band. `end`: the far end of a part of the body itself,
+/// a toe or a tail's, whose own way is the trail instead of its joint's.
+typedef struct { bool is; size_t bone; V3 at; bool end; } ReelTip;
 LIST(ReelTip, ReelTips);
 typedef struct {
     ReelPaint paint;
     ReelSights views;
     uint32_t cell;               // pixels of one picture's longer side
     Floats times;
-    Ats trails;                  // bones whose way through the whole clip is drawn on the flat views
+    Ats trails;                  // bones whose way through the whole clip is drawn on the flat views, with a dot a frame: close together is slow
     bool follow;                 // keep the body in the middle where it travels
     const Ats *only;             // of the bones only these; NULL for all
     ReelTips tips;               // one for each trail, or fewer

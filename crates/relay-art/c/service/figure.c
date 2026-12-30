@@ -10,6 +10,7 @@
 #include "fig/fig.h"
 #include "fig/kept.h"
 #include "judge/judge.h"
+#include "keys/keys.h"
 #include "over/over.h"
 #include "reel/reel.h"
 #include "probe/pack.h"
@@ -567,11 +568,27 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
         size_t n = strlen(trails.p[i]), j;
         const bool tip = jot_ends(jot_t(trails.p[i]), ".tip");
         while (jot_ends((Text){trails.p[i], n}, ".tip")) n -= 4;
-        if (!bone(k, &f, jot_word_of(m, (Text){trails.p[i], n}), &j)) return NULL;
+        const char *word = jot_word_of(m, (Text){trails.p[i], n});
         ReelTip t = {0};
-        if (tip) t.is = watch_tip(own, &f, j, &t.bone, &t.at);
-        PUSH(own, ask.trails, j);
-        PUSH(own, ask.tips, t);
+        j = rig_joint(&f, word);
+        if (tip && j != NO_BONE) t.is = watch_tip(own, &f, j, &t.bone, &t.at);
+        if (j != NO_BONE && (!tip || t.is)) {
+            PUSH(own, ask.trails, j);
+            PUSH(own, ask.tips, t);
+            continue;
+        }
+        // "tail", "legs", or a bone's tip that holds nothing: the far end of that part.
+        const KeysBody body = keys_body(own, &f);
+        KeysRows parts;
+        if (!keys_find(own, &body, word, &parts, &why)) return WRONG(k, "%s", why);
+        for (size_t q = 0; q < parts.n && ask.trails.n < 16; q++) {
+            const KeysRow *r = &parts.p[q];
+            j = r->bones.p[r->bones.n - 1];
+            // Of a bone of one, its own skin's end or the next joint.
+            const V3 end = j == rig_joint(&f, word) ? trs_from(&(Trs){.t = add(AT(body.rest, j).t, mul(r->line, keys_long(&body, j))), .r = STILL, .s = v3(1.f, 1.f, 1.f)}, &body.rest.p[j]).t : r->end;
+            PUSH(own, ask.trails, j);
+            PUSH(own, ask.tips, ((ReelTip){.bone = j, .at = end, .end = true}));
+        }
     }
     ask.onion = yes(k, "onion");
     const uint32_t asked = (uint32_t)count(k, "size", 260, 64, 1024);

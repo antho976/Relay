@@ -376,6 +376,7 @@ static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n
         else if (along_row(m, f, w)) by = (Holder){.by = BY_LINE, .which = i};
         else if ((!w->bone.is || recipe_is(w->bone.v, "body")) && skinned) by.by = BY_SKIN;
         else if (!w->bone.is || recipe_is(w->bone.v, "auto")) by.by = mesh_layer(&made, fish_HANGS[0]) ? BY_SAID : BY_NEAREST;
+        else if (recipe_is(w->bone.v, "body") && rig_joint(f, "body") != NO_BONE) by = (Holder){.by = BY_BONE, .bone = rig_joint(f, "body")};     // what f.rig() calls the one bone of a trunk
         else if (recipe_is(w->bone.v, "body")) return told(at, p.span, why, "bone=\"body\" needs a body: grown muscles or a base()");
         else { by.by = BY_BONE; if ((by.bone = fig_bone(m, f, n->near, fig_word(m, w->bone.v), why)) == NO_BONE) return false; }
         PUSH(m, *holders, by);

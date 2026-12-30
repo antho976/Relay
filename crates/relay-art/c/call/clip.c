@@ -1,5 +1,6 @@
 // What a recipe does to a clip of a figure: the second half of src/star_figure.rs. Every call is one more thing done to it, in the order written.
 #include "call/figure.h"
+#include "call/posed.h"
 #include "human/spoken.h"
 #include "call/robot.h"
 #include "call/serpent.h"
@@ -22,6 +23,11 @@ bool call_act(Star *s, Val self, const RAct *a) {
         for (size_t j = 0; j < a->key.keys.n; j++) ADD(k->keys, AT(a->key.keys, j));
         return true;
     }
+    // Poses told one after another are one way through them all.
+    if (a->is == ACT_POSED && acts->n && AT(*acts, acts->n - 1).a.is == ACT_POSED) {
+        RPosed *was = AT(*acts, acts->n - 1).a.posed;
+        if (was->add == a->posed->add && was->hold == a->posed->hold && was->arc == a->posed->arc) { for (size_t j = 0; j < a->posed->at.n; j++) ADD(was->at, AT(a->posed->at, j)); return true; }
+    }
     ADD(*acts, (RActNoSpan){*a, {here(s)}});
     return true;
 }
@@ -43,9 +49,9 @@ static Val key(Star *s, Val self, Text bone, RKeyAts keys, bool add, bool both) 
     return ACT(ACT_KEY, key, {bone, keys, add});
 }
 static REase ease_of(Star *s, Text t) {
-    static const char *const WORDS_[] = {"smooth", "stop", "linear", "hold", "in", "out"}; static const REase IS[] = {EASE_SMOOTH, EASE_STOP, EASE_LINEAR, EASE_HOLD, EASE_IN, EASE_OUT};
+    static const char *const WORDS_[] = {"smooth", "stop", "linear", "hold", "in", "out", "past", "back", "bounce"}; static const REase IS[] = {EASE_SMOOTH, EASE_STOP, EASE_LINEAR, EASE_HOLD, EASE_IN, EASE_OUT, EASE_PAST, EASE_BACK, EASE_BOUNCE};
     for (size_t i = 0; i < COUNT(IS); i++) if (recipe_is(t, WORDS_[i])) return IS[i];
-    star_fail(s, "ease is \"smooth\", \"stop\", \"linear\", \"hold\", \"in\" or \"out\", not %q", t);
+    star_fail(s, "ease is \"smooth\", \"stop\", \"linear\", \"hold\", \"in\", \"out\", \"past\", \"back\" or \"bounce\", not %q", t);
     return EASE_SMOOTH;
 }
 /// A place that may move: one spot, or `[(time, spot), ..]`.
@@ -99,7 +105,9 @@ DO(do_keys, "keys", 2, "bone", "keys", "add", "both")
     Text bone = text(&b, "bone", ""); bool add = flag(&b, "add", false), both = flag(&b, "both", false);
     return key(s, self, bone, keys, add, both);
 }
-DO(do_pose, "pose", 2, "t", "bones", "ease", "add", "both")
+DO(do_pose, "pose", 1, "t", "bones", "ease", "add", "both", "at", "hold", "arc")
+    if (call_posed_is(&b)) { RPosed o; return call_posed_of(&b, ease_of(s, text(&b, "ease", "smooth")), &o) ? ACT(ACT_POSED, posed, NEW(RPosed, o)) : WRONG_; }
+    if (!has(&b, "bones")) STOP("pose() needs `bones`, what each part does, {\"tail\": \"curl up 60\"}, or `at`, where ends are, {\"arm_r\": (.3, -.4, 1)}");
     double t = real(&b, "t", 0.); REase ease = ease_of(s, text(&b, "ease", "smooth")); bool add = flag(&b, "add", false), both = flag(&b, "both", false); Val d; const Val *p; size_t n; D3s rots = {0};
     if (BAD) return WRONG_;
     if (!pairs(&b, "bones", &d, &p, &n)) return BAD ? WRONG_ : self;
@@ -142,8 +150,9 @@ DO(do_aim, "aim", 2, "bone", "to", "start", "end", "fade", "most")
     RActAim o = {.bone = text(&b, "bone", "")}; o.to = way(s, or_none(&b, "to"), "aim() `to`"); o.start = real(&b, "start", 0.); o.end = maybe(&b, "end"); o.fade = real(&b, "fade", 0.25); o.most = real(&b, "most", 70.);
     return ACT(ACT_AIM, aim, o);
 }
-DO(do_plant, "plant", 0, "bones", "start", "end", "fade")
-    RActPlant o = {.bones = call_names(&b, "bones")}; o.start = real(&b, "start", 0.); o.end = maybe(&b, "end"); o.fade = real(&b, "fade", 0.1);
+DO(do_plant, "plant", 0, "bones", "start", "end", "fade", "weight")
+    RActPlant o = {.bones = call_names(&b, "bones")}; o.start = real(&b, "start", 0.); o.end = maybe(&b, "end"); o.fade = real(&b, "fade", 0.1); o.weight = real(&b, "weight", 0.);
+    if (!BAD && !among(o.weight, 0., 1.)) star_fail(s, "plant() `weight` is how far the body comes over what stands, 0 not at all, 1 until it is balanced, not %g", o.weight);
     return ACT(ACT_PLANT, plant, o);
 }
 DO(do_touch, "touch", 0, "parts", "start", "end", "fade")
@@ -248,11 +257,11 @@ DO(do_use, "use", 0, "path", "clip", "feet", "map", "hands")
     o.clip = maybe_text(&b, "clip"); o.feet = flag(&b, "feet", true); o.apart = !flag(&b, "hands", true);
     return ACT(ACT_USE, use, o);
 }
-DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add")
-    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = within(real(&b, "weight", 1.), 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false);
+DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add", "fit")
+    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = within(real(&b, "weight", 1.), 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false); o.fit = flag(&b, "fit", false);
     return ACT(ACT_LAYER, layer, o);
 }
-DO(do_spring, "spring", 1, "bone", "stiff", "damp", "heavy")
+DO(do_spring, "spring", 0, "bone", "stiff", "damp", "heavy")
     RActSpring o = {.bone = text(&b, "bone", "")}; o.stiff = within(real(&b, "stiff", 150.), 1., 5000.); o.damp = within(real(&b, "damp", 8.), 0., 200.); o.heavy = real(&b, "heavy", 0.);
     return ACT(ACT_SPRING, spring, o);
 }
@@ -279,7 +288,12 @@ DO(do_expect, "expect", 1, "bone", "near", "still", "above", "below", "within", 
     return ACT(ACT_EXPECT, expect, o);
 }
 CALL(do_ragdoll) { UNUSED_; RRagdoll r = call_said_ragdoll(s, a); return ACT(ACT_RAGDOLL, ragdoll, r); }
-CALL(do_speed) { UNUSED_; double by = within(call_over_none(s, num(s, a[0], "speed()"), "speed()"), 0.02, 50.); return ACT(ACT_SPEED, speed, {by}); }
+CALL(do_speed) {
+    UNUSED_; double by = within(call_over_none(s, num(s, a[0], "speed()"), "speed()"), 0.02, 50.); RActSpeed o = {.by = by};
+    if (!BAD && given(a[1]) && a[1].kind != V_NONE) o.start = (RRealOpt){true, num(s, a[1], "speed() start")};
+    if (!BAD && given(a[2]) && a[2].kind != V_NONE) o.end = (RRealOpt){true, num(s, a[2], "speed() end")};
+    return BAD ? WRONG_ : ACT(ACT_SPEED, speed, o);
+}
 CALL(do_trim) { UNUSED_; double from = num(s, a[0], "trim() start"), to = BAD ? 0. : num(s, a[1], "trim() end"); return ACT(ACT_TRIM, trim, {.start = from, .end = to}); }
 CALL(do_reverse) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_REVERSE}) ? self : WRONG_; }
 CALL(do_mirror) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_MIRROR}) ? self : WRONG_; }
@@ -287,7 +301,7 @@ CALL(do_root_motion) { UNUSED_; return ACT(ACT_ROOT_MOTION, root_motion, {given(
 CALL(do_in_place) { UNUSED_; return ACT(ACT_IN_PLACE, in_place, {given(a[0]) && a[0].b}); }
 
 #define X(name) TAKES(#name, call_act_##name),
-static const Param AMOUNT[] = {{"name", P_TEXT}, {"amount", P_ANY}}, BLEND[] = {{"blend", P_ANY | P_OPT}}, BY[] = {{"by", P_ANY}}, ENDS[] = {{"start", P_ANY}, {"end", P_ANY}}, TURN[] = {{"turn", P_BOOL | P_OPT}};
+static const Param AMOUNT[] = {{"name", P_TEXT}, {"amount", P_ANY}}, BLEND[] = {{"blend", P_ANY | P_OPT}}, BY[] = {{"by", P_ANY}, {"start", P_ANY | P_OPT}, {"end", P_ANY | P_OPT}}, ENDS[] = {{"start", P_ANY}, {"end", P_ANY}}, TURN[] = {{"turn", P_BOOL | P_OPT}};
 CALL(do_robot) {
     UNUSED_; BOUND(b);
     if (!star_bind(s, &b, "robot", call_ROBOT_ACT, COUNT(call_ROBOT_ACT), 1, a[0], a[1])) return WRONG_;

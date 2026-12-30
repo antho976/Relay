@@ -17,7 +17,7 @@ static uint64_t strip(uint32_t seed, size_t *drawn, unsigned threads) {
     ReelAsk a = {.paint = (ReelPaint)any(t, 3), .cell = 24 + any(t, 60), .follow = any(t, 2), .onion = any(t, 4) == 0, .close = any(t, 4) == 0, .near = any(t, (uint32_t)f.joints.n), .reach = any(t, 2) ? (float)odd(t, .3) : 0.f, .open = any(t, 5) ? 0.f : .03f};
     for (int k = 0; k < 2; k++) { turn(t); ReelSight v; if (reel_sight(VIEWS[any(t, 12)], &v)) PUSH(&m, a.views, v); else words(t, "no"); }
     for (uint32_t k = any(t, 4); k--;) { turn(t); PUSH(&m, a.times, (float)odd(t, real(t) * .5)); }
-    for (uint32_t k = any(t, 3); k--;) { turn(t); PUSH(&m, a.trails, any(t, (uint32_t)f.joints.n)); if (any(t, 2)) PUSH(&m, a.tips, ((ReelTip){any(t, 2), any(t, (uint32_t)f.joints.n), v3(.1f, 0.f, .2f)})); }
+    for (uint32_t k = any(t, 3); k--;) { turn(t); PUSH(&m, a.trails, any(t, (uint32_t)f.joints.n)); if (any(t, 2)) PUSH(&m, a.tips, ((ReelTip){any(t, 2), any(t, (uint32_t)f.joints.n), v3(.1f, 0.f, .2f), !any(t, 3)})); }
     if (a.tips.n > a.trails.n) a.tips.n = a.trails.n;
     Ats only = {0};
     for (size_t j = 0; j < f.joints.n; j += 3) PUSH(&m, only, j);

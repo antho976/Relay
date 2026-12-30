@@ -114,6 +114,9 @@ static const char insects_[] = {
 static const char robots_[] = {
 #embed "robots.txt"
 };
+static const char keys_[] = {
+#embed "keys.txt"
+};
 static const char serpents_[] = {
 #embed "serpents.txt"
 };
@@ -236,6 +239,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"acting", {acting_, sizeof acting_}}, {"act", {acting_, sizeof acting_}},
     {"moves", {moves_, sizeof moves_}}, {"moveset", {moves_, sizeof moves_}}, {"wield", {moves_, sizeof moves_}}, {"first person", {moves_, sizeof moves_}},
     {"moving", {moving_, sizeof moving_}}, {"move", {moving_, sizeof moving_}}, {"climbing", {moving_, sizeof moving_}}, {"swimming", {moving_, sizeof moving_}}, {"flying", {moving_, sizeof moving_}}, {"stairs", {moving_, sizeof moving_}},
+    {"keys", {keys_, sizeof keys_}}, {"animating", {keys_, sizeof keys_}}, {"posing", {keys_, sizeof keys_}}, {"gait", {keys_, sizeof keys_}},
     {"checks", {checks_, sizeof checks_}},
     {"textures", {textures_, sizeof textures_}},
     {"coats", {coats_, sizeof coats_}}, {"coat", {coats_, sizeof coats_}}, {"paint", {rust_, sizeof rust_}}, {"painted", {rust_, sizeof rust_}}, {"peeled", {coats_, sizeof coats_}}, {"flaking", {coats_, sizeof coats_}}, {"chips", {coats_, sizeof coats_}}, {"streaks", {coats_, sizeof coats_}}, {"streak", {coats_, sizeof coats_}}, {"runs", {coats_, sizeof coats_}}, {"stains", {coats_, sizeof coats_}}, {"enamel", {coats_, sizeof coats_}}, {"worn paint", {coats_, sizeof coats_}}, {"weathered", {coats_, sizeof coats_}},

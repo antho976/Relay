@@ -101,9 +101,13 @@ void member_along(Keys k, size_t wide, double t, double round, float *out) {
         case EASE_HOLD: copy(out, a->c, wide * sizeof *out); return;
         case EASE_IN: by = x * x * x; break;
         case EASE_OUT: by = 1.f - (1.f - x) * (1.f - x) * (1.f - x); break;
+        // A tenth past its mark at two thirds of the time, as much drawn back at one third, and dropped onto it with three falls, each lower.
+        case EASE_PAST: by = 1.f + (x - 1.f) * (x - 1.f) * (2.70158f * (x - 1.f) + 1.70158f); break;
+        case EASE_BACK: by = x * x * (2.70158f * x - 1.70158f); break;
+        case EASE_BOUNCE: { const float q = x < 0.4f ? x / 0.4f : x < 0.72f ? (x - 0.56f) / 0.16f : x < 0.9f ? (x - 0.81f) / 0.09f : (x - 0.95f) / 0.05f; by = x < 0.4f ? q * q : 1.f - (x < 0.72f ? 0.16f : x < 0.9f ? 0.05f : 0.015f) * (1.f - q * q); break; }
         default: break;
     }
-    if (a->ease == EASE_LINEAR || a->ease == EASE_IN || a->ease == EASE_OUT) {
+    if (a->ease == EASE_LINEAR || a->ease == EASE_IN || a->ease == EASE_OUT || a->ease >= EASE_PAST) {
         for (size_t c = 0; c < wide; c++) out[c] = a->c[c] + (b->c[c] - a->c[c]) * by;
         return;
     }
