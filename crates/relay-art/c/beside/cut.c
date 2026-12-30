@@ -218,7 +218,7 @@ Flags beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
             if (!odd.p[i]) continue;
             const size_t to[4] = {i - 1, i + 1, i - w, i + w};
             bool edge = false;
-            for (int k = 0; k < 4; k++) edge |= !odd.p[to[k]] && !on.p[to[k]];
+            for (int k = 0; k < 4; k++) edge |= !odd.p[to[k]] && !on.p[to[k]] && !(turn && (taken.p[to[k]] || shade.p[to[k]] == 2) && step.p[to[k]] < 0.022f);
             if (!edge) continue;
             const uint32_t l = of.p[i];
             float s = 0.f;
@@ -234,11 +234,11 @@ Flags beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
             const float sharp = rim_.p[l] ? (float)(sum.p[l * 2] / (double)rim_.p[l]) : 0.f, some = rim_.p[l] ? (float)(sum.p[l * 2 + 1] / (double)rim_.p[l]) : 0.f;
             if (u->n < n / 20000 + 12 || rim_.p[l] < 9 || (turn && 2 * u->n < 3 * (size_t)rim_.p[l])) continue;
             const float all_ = (float)u->n, shaded = (float)dark.p[l * 4 + 1] / all_, maybe = (float)dark.p[l * 4 + 3] / all_;
-            const float blue = (float)dark.p[l * 4 + 2] / all_ + (known.p[l] > 0.6f ? maybe : 0.f);
+            const float blue = (float)dark.p[l * 4 + 2] / all_ + (known.p[l] > 0.9f ? maybe : 0.f);
             // Of a shadow and something dark that lies in it only the shadow goes.
             if (!step_ && shade.p[i] == 3 && fabsf(dim.p[i] - even.p[l]) > 0.16f) continue;
             if (turn && near.p[l] > 0.04f * side) continue;
-            if (turn ? (sharp > (shaded + blue > 0.6f ? 0.8f : 0.6f) || (some > 0.75f && shaded + blue < 0.4f)) && blue < 0.4f : sharp < (shaded > 0.9f ? 0.8f : 0.45f) || blue > 0.4f) { c->mask.p[i] = turn ? 1 : 0; unsure.p[i] |= !turn && maybe > 0.4f; taken.p[i] |= !step_; }
+            if (turn ? (sharp > (shaded + blue > 0.6f ? 0.65f : 0.6f) || (some > 0.75f && shaded + blue < 0.4f)) && blue < 0.4f : sharp < (shaded > 0.9f ? 0.8f : 0.45f) || blue > 0.4f) { c->mask.p[i] = turn ? 1 : 0; unsure.p[i] |= !turn && maybe > 0.4f; taken.p[i] |= !step_; }
         }
         // With a shadow goes its edge, where it is neither quite the ground nor quite the shadow.
         if (!step_) {
@@ -249,6 +249,24 @@ Flags beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
             for (size_t i = 0; i < n; i++) gone.p[i] = on.p[i] && !c->mask.p[i];
             subject_far(&own, gone.p, w, h, threads, &by, &of_);
             for (size_t i = 0; i < n; i++) if (c->mask.p[i] && by.p[i] < 5.5f && dim.p[i] < 0.f && (shade.p[i] || off.p[i] < 0.7f * off.p[of_.p[i]])) { c->mask.p[i] = 0; unsure.p[i] = unsure.p[of_.p[i]]; taken.p[i] = 1; }
+        }
+        // What looks to be in the sky's light and goes over into the subject without an edge is its own shaded side.
+        if (turn) {
+            Flags sky = {0};
+            Ids own_of, soft = {0}, hard = {0};
+            CutLumps skies;
+            SIZED(&own, sky, n);
+            for (size_t i = 0; i < n; i++) sky.p[i] = shade.p[i] == 2 && !c->mask.p[i] && !taken.p[i];
+            subject_pieces(&own, sky.p, w, h, false, &own_of, &skies);
+            SIZED(&own, soft, skies.n);
+            SIZED(&own, hard, skies.n);
+            FILL(soft, 0);
+            FILL(hard, 0);
+            for (size_t y = 3; y + 3 < h; y++) for (size_t x = 3; x + 3 < w; x++) {
+                const size_t i = y * w + x, to[4] = {i - 1, i + 1, i - w, i + w};
+                for (int k = 0; sky.p[i] && k < 4; k++) if (!sky.p[to[k]] && !taken.p[to[k]] && (c->mask.p[to[k]] || off.p[to[k]] < least_)) AT(*((step.p[i] < 0.035f) == (c->mask.p[to[k]] != 0) ? &soft : &hard), own_of.p[i])++;
+            }
+            for (size_t i = 0; i < n; i++) if (sky.p[i] && AT(skies, own_of.p[i]).n > n / 20000 + 12 && soft.p[own_of.p[i]] > 2 * hard.p[own_of.p[i]]) c->mask.p[i] = 1;
         }
         // What came as a thread along a shadow's edge is none of it.
         if (turn) for (size_t y = 4; y + 4 < h; y++) for (size_t x = 4; x + 4 < w; x++) {
