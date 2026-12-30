@@ -344,7 +344,9 @@ BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned thread
         const V3 mid = p->mid;
         for (size_t q = 0; q < list[i].n; q++) { const Tri3 *x = &list[i].p[q]; volume += (double)dot(sub(x->p[0], mid), cross(sub(x->p[1], mid), sub(x->p[2], mid))) / 6.; }
         p->thick = p->area > 0.f ? (float)(2. * fabs(volume)) / p->area : 0.f;
-        p->rod = p->thick > 0.f && p->thick < 0.12f * p->half[0] && p->area > 0.f && alike(p->area, (float)(fabs(volume) / (3.14159265 * (double)sq(p->thick))) * 2.f * 3.14159265f * p->thick, 0.3f);
+// As long as it is by what it holds and how much skin it has: a rod is many times as long as thick, however it goes.
+        const float long_ = volume != 0. ? sq(p->area) / (float)(12.5663706 * fabs(volume)) : 0.f;
+        p->rod = p->thick > 0.f && long_ > 1.6f * p->half[0] && long_ > 9.f * p->thick;
         run_of(spots[i].p, spots[i].n, p, &o.runs.p[i]);
         // A straight one is as wide as it is thick, and is told by that.
         p->rod = p->rod && p->bent * 2.f * p->half[0] > 0.8f * p->thick;

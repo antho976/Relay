@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { N = 7, SHOTS = 6, CHANGES = 6, D = N * SHOTS + CHANGES + 1, LONG_SIDE = 620, TRIED = 9 };
+enum { N = 7, SHOTS = 6, CHANGES = 6, D = N * SHOTS + CHANGES + 1, LONG_SIDE = 620, TRIED = 40 };
 static float sq(float x) { return x * x; }
 
 /// A photograph made ready: its outline, its colours, and what colour each piece mostly has there.
@@ -349,22 +349,42 @@ static Guesses likely(Mem *own, const Case *c, const State *s, const BesideChang
     for (size_t i = 1; i < out.n; i++) { const Guess_ x = out.p[i]; size_t j = i; for (; j && x.gain > out.p[j - 1].gain; j--) out.p[j] = out.p[j - 1]; out.p[j] = x; }
     return out;
 }
-typedef struct { const Case *c; const State *from; const BesideChanges *all; const BesideRide *rides; const Guess_ *of; State *out; double *cost; float *off; } Tries;
+typedef struct { const Case *c; State *of; double *cost; float *off; float loose; int steps; } Tries;
 static void try_some(void *of, size_t from, size_t to) {
     const Tries *t = of;
     for (size_t i = from; i < to; i++) {
         Mem own;
         mem_open(&own);
-        State s = *t->from;
-        const Guess_ *g = &t->of[i];
-        SPOT(s.what, s.n) = AT(*t->all, g->of);
-        s.ride[s.n] = &t->rides[g->of];
-        s.by[s.n++] = g->by;
-        downhill(&own, t->c, &s, FAR_LOOSE, 3, NULL);
-        t->cost[i] = downhill(&own, t->c, &s, CLOSE_LOOSE, 5, &t->off[i]);
-        t->out[i] = s;
+        t->cost[i] = downhill(&own, t->c, &t->of[i], t->loose, t->steps, &t->off[i]);
         mem_close(&own);
     }
+}
+typedef struct { State to; size_t of; double cost; float off; } Tried;
+/// The likely ones made and let run downhill, all a little way, the better ones further, the best to the end. How many are left at `out`, the best first.
+static size_t tried(Mem *own, const Case *c, const State *s, const BesideChanges *all, const BesideRide *rides, const Guesses *few, unsigned threads, Tried *out) {
+    static const struct { size_t left; float loose; int steps; } STEPS[4] = {{TRIED, FAR_LOOSE, 3}, {20, CLOSE_LOOSE, 3}, {8, CLOSE_LOOSE, 5}, {4, CLOSE_LOOSE, 10}};
+    size_t n = few->n < TRIED ? few->n : TRIED;
+    State *to = mem_grow(own, NULL, &(size_t){0}, TRIED, sizeof *to);
+    double cost[TRIED];
+    float off[TRIED];
+    for (size_t i = 0; i < n; i++) {
+        const Guess_ *g = &few->p[i];
+        Tried *t = &out[i];
+        *t = (Tried){*s, g->of, 0., 0.f};
+        SPOT(t->to.what, s->n) = AT(*all, g->of);
+        t->to.ride[s->n] = &rides[g->of];
+        t->to.by[t->to.n++] = g->by;
+    }
+    for (int k = 0; k < 4; k++) {
+        n = n < STEPS[k].left ? n : STEPS[k].left;
+        for (size_t i = 0; i < n; i++) to[i] = out[i].to;
+        share(n, 1, threads, try_some, &(Tries){c, to, cost, off, STEPS[k].loose, STEPS[k].steps});
+        for (size_t i = 0; i < n; i++) { out[i].to = to[i]; out[i].cost = SPOT(cost, i); out[i].off = off[i]; }
+#define WORTH(t) ((t)->cost * (double)AT(*all, (t)->of).price)
+        for (size_t i = 1; i < n; i++) { const Tried x = out[i]; size_t j = i; for (; j && WORTH(&x) < WORTH(&out[j - 1]); j--) out[j] = out[j - 1]; out[j] = x; }
+#undef WORTH
+    }
+    return n;
 }
 /// How far what a change moves is off, on the whole and in pixels: of the rows it moves most.
 static float off_there(const Case *c, const State *s, const BesideChange *w, const BesideRide *ride, float *many) {
@@ -479,25 +499,18 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
         const Off_ l = look(&step, &c, &s, CLOSE_LOOSE, true);
         cost = l.cost;
         const Guesses few = likely(&step, &c, &s, &all, rides, &l.rows);
-        const size_t tried = few.n < TRIED ? few.n : TRIED;
-        State *to = mem_grow(&step, NULL, &(size_t){0}, TRIED, sizeof *to);
-        double costs[TRIED];
-        float offs[TRIED];
-        share(tried, 1, threads, try_some, &(Tries){&c, &s, &all, rides, few.p, to, costs, offs});
-        size_t best = SIZE_MAX;
-        double top = 0.;
-        for (size_t i = 0; i < tried; i++) { const double gain = (cost - costs[i]) / (double)AT(all, few.p[i].of).price; if (gain > top) { top = gain; best = i; } }
+        Tried *best = mem_grow(&step, NULL, &(size_t){0}, TRIED, sizeof *best);
+        const size_t n_ = tried(&step, &c, &s, &all, rides, &few, threads, best);
         FILE *loud = getenv("BESIDE_LOUD") ? fopen(getenv("BESIDE_LOUD"), "a") : NULL;
-        if (loud) for (size_t i = 0; i < tried; i++) { BesideFault f = {0}; const BesideChange *w = &all.p[few.p[i].of]; beside_say(&step, &o, w, to[i].by[s.n], right, side, &f); float k; const float was = off_there(&c, &s, w, &rides[few.p[i].of], &k), is = off_there(&c, &to[i], w, &rides[few.p[i].of], &k); fprintf(loud, "%d %s cost %.3f -> %.3f gain %.3f there %.2f -> %.2f (%.0f) off %.4f guess %.3f | %s\n", round_, i == best ? "*" : " ", cost, costs[i], (double)few.p[i].gain, (double)was, (double)is, (double)k, (double)offs[i], (double)few.p[i].by, f.text); }
-        if (loud) fclose(loud);
-        bool on = best != SIZE_MAX;
+        if (loud) { for (size_t i = 0; i < n_; i++) { BesideFault f = {0}; const BesideChange *w = &all.p[best[i].of]; beside_say(&step, &o, w, best[i].to.by[s.n], right, side, &f); float k; const float was = off_there(&c, &s, w, &rides[best[i].of], &k), is = off_there(&c, &best[i].to, w, &rides[best[i].of], &k); fprintf(loud, "%d cost %.3f -> %.3f there %.2f -> %.2f (%.0f) off %.4f | %s\n", round_, cost, best[i].cost, (double)was, (double)is, (double)k, (double)best[i].off, f.text); } fclose(loud); }
+        bool on = n_ > 0;
         if (on) {
-            const BesideChange *w = &all.p[few.p[best].of];
+            const BesideChange *w = &all.p[best->of];
             float k;
-            const float was = off_there(&c, &s, w, &rides[few.p[best].of], &k), is = off_there(&c, &to[best], w, &rides[few.p[best].of], &k);
-            on = costs[best] < 0.88 * cost && was > 1.7f && is < 0.7f * was && k > 8.f;
+            const float was = off_there(&c, &s, w, &rides[best->of], &k), is = off_there(&c, &best->to, w, &rides[best->of], &k);
+            on = best->cost * (double)w->price < 0.88 * cost && was > 1.7f && is < 0.7f * was && k > 8.f;
         }
-        if (on) { s = to[best]; cost = costs[best]; off = offs[best]; }
+        if (on) { s = best->to; cost = best->cost; off = best->off; }
         mem_close(&step);
         if (!on) break;
     }

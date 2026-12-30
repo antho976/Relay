@@ -104,6 +104,7 @@ static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads
         const char *masked = text_at(m, s.says, "mask");
         if (!folder_read(m, root, s.path, &s.file, why) || (masked && !folder_read(m, root, masked, &mask, why))) return false;
         if (!snap_whole(m, s.file.p, s.file.n, READ, threads, &s.plate, &s.all, why) || !subject_of(m, &s.plate, s.says, masked ? mask.p : NULL, mask.n, threads, &s.cut, why)) { *why = SAY("%s: %s", s.path, *why); return false; }
+        beside_cut(m, &s.plate, &s.cut, threads);
         s.hash = match_hash(m, &s.file);
         s.high = place((double)roundf((float)s.plate.h * s.plate.by));
         if (!pairs_of(m, &s, json_get(s.says, "points"), why)) { *why = SAY("%s: %s", s.path, *why); return false; }

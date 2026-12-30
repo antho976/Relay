@@ -24,5 +24,8 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *s, BesideShot *shots
 typedef struct { const PhotoStage *stage; bool grey; } BesideLit;
 BodyNames beside_paint(Mem *m, const BodyOf *b, const BesideLit *shots, size_t n);
 
+/// The outline of a subject that was found by its colour, put right where the ground round it is plain: dark steel before a dark wall, a shadow it stands in.
+void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads);
+
 /// A length as one says it of a thing so large, with its unit.
 const char *beside_length(Mem *m, float side, float x);
