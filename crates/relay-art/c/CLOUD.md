@@ -1,20 +1,23 @@
-# Work for cloud sessions, second batch (29 Dec 2026)
+# Work for cloud sessions, third batch (29 Dec 2026)
 
-Twenty-five pieces of work, 26 to 50, on relay-art's C version (`crates/relay-art/c`), each for one session of its own. You were given a number: do that one, whole, without asking in between.
-relay-art is a 3D art tool that AI agents use: they write a recipe (Starlark), it makes game assets for Unreal and Godot. The first batch (1 to 25, reports in `c/cloud/`) made what is there sound. This one is about what is NOT there: whoever makes a game shall never hear "I can not do that" from an agent that has this tool.
-The person who asked for it waits for better models and readies the tools meanwhile: so build what lasts, general means with few options that go together with the rest, not one show piece.
+Twenty-five pieces of work, 51 to 75, on relay-art's C version (`crates/relay-art/c`), each for one session of its own. You were given a number: do that one, whole, without asking in between.
+relay-art is a 3D art tool that AI agents use: they write a recipe (Starlark), it makes game assets for Unreal and Godot. The first batch (1 to 25) made what was there sound, the second (26 to 50) added ready things: birds, tanks, towns, crowds. Reports of both lie in `c/cloud/`.
+
+**This batch goes another way, by the word of the person who asks for it.** Ready generators make a few subjects easy, because much knowledge went into them, and leave every other subject alone: one perfect, the other not. They shall be phased out later. What counts now is what helps EVERY subject alike: shaping by hand, half-made start shapes to begin from, clear information on what is wrong, speed, and soundness.
+So: **no new generator for one subject.** Before you build, ask: does a thing nobody has thought of gain as much from this as a sword does? If not, build it otherwise. In blind tests agents with their own code still beat agents with this tool by about a point of ten: whatever makes an agent choose its own code instead is a fault of ours.
 
 ## Rules for all
-- Begin on branch `art-c-cloud2`, end on one of your own: `art-c-cloud-<number>` (or whatever name you are allowed), pushed. Never push to `main`, `dev`, `art-c-next`, `art-c-cloud` or `art-c-cloud2`, and open no pull request. Somebody else joins the branches.
+- Begin on branch `art-c-cloud3`, end on one of your own: `art-c-cloud-<number>` (or whatever name you are allowed), pushed. Push early and often: what is not pushed is lost when a session ends. Never push to `main`, `dev`, `art-c-next` or any `art-c-cloud`, `art-c-cloud2`, `art-c-cloud3`, and open no pull request. Somebody else joins the branches.
 - Read first: `c/PLAN.md` (how the C is written, the memory rules), `spec` as an agent sees it, and the topics in `c/told/` that touch yours.
-- **First find out what is there already.** Much is, under another name (`target/relay-art spec <word>`, `grep` in `c/call/`). Widen or join that; no second way to do one thing.
-- Your own files: a new folder or new files wherever you can, and in shared ones (`call/`, `recipe/`, `told/`) as few lines as will do. Others are changing: `fig/`, `flex/`, `dress/`, `cloth/`, `clay/`, `photo/`, `view/`, `sight/`, `check/`, `probe/`, `solid/thin.c`, `mats/`, `paint/`, `tex/`. A fault you see there goes into your report.
-- Everything new comes whole: pictures (textures too), LODs, collision, for what moves its bones and clips, export for both engines without a refusal, a budget that fits a game.
-- What agents read (`told/`, error messages) is paid for by each of them each time: a new topic of at most 700 tokens, or a few lines in one that is there, and one line in `core.txt`'s list only if it is a kind of thing nobody would find. Every new call needs its example in `c/call/advice.c` (`call_EXAMPLES`), and `c/names.sh` stays quiet.
-- Recipes that do not use what is new stay the same to the byte (`c/answers/two.sh`).
-- No `cargo fmt`; match the code around you. Commit in sensible pieces, each message saying what and why.
+- **First find out what is there already.** Much is, under another name (`target/relay-art spec <word>`, `grep` in `c/call/`). Widen, mend or make findable what there is; no second way to do one thing.
+- Your own files: a new folder or new files wherever you can, and in shared ones (`call/`, `recipe/`, `told/`) as few lines as will do. **Others change these now, leave them alone**: `cloth/`, `dress/`, `folk/`, `look/`, `act/fight.c`, `motion/stance.c`, `moves/wield.c`, `paint/uv.c`, the glossy side of `render/material.c`, and the wording of `told/` as a whole (it is being shortened by a third). A fault you see there goes into your report.
+- What agents read (`told/`, error messages, answers) is paid for by each of them each time: a new topic of at most 600 tokens, or a few lines in one that is there. Prefer information to orders: numbers, places, what looks wrong and where. Every new call needs its example in `c/call/advice.c` (`call_EXAMPLES`), and `c/names.sh` stays quiet.
+- Recipes that do not use what is new stay the same to the byte (`c/answers/two.sh`), unless your task is to change them.
+- **Try all of it through the program itself, with its shelf (cache), twice in a row**, not only in tests: faults have hidden there. And try yours together with two things that are new since batch 2 (a crowd, a look, a kit): two sessions that did not know of each other made a crash.
+- gcc is stricter than clang: no two statements on one line after an `if`; braces for each level of an initializer; no pointer to a compound literal made in a loop; two random numbers drawn inside one call, sum or list come out in another order. Give things names that nobody else will take.
+- No `cargo fmt`; match the code around you. Commit in sensible pieces, each message saying what and why. Fetch nothing from the network but the compiler, unless your number says so.
 - A test comes with everything new and with each mending. Anything that reads data from outside gets a fuzz target. Whether a fault was a memory fault of the C (read or write outside, use after free, unset memory, a race), say plainly.
-- Look at the pictures you make with your own eyes, from all sides and near by, beside photographs of the real thing in your mind, and be hard on them. A thing that looks cheap is not done.
+- Look at the pictures you make with your own eyes, from all sides and near by, and be hard on them. Say what you see and what is still wrong; do not call it good: strangers judge that later, blind.
 
 ## Setting up
 `#embed` is needed: clang 19 or newer (21 is what CI has), gcc 15 or newer if there is one. Ubuntu 26.04 has both. On an older one: `apt-cache search '^clang-[0-9]+$'` and take the newest, with its `libclang-rt-<n>-dev` and `llvm-<n>`; put links named `clang` and `clang++` first in PATH. If there is Docker, `archlinux:base-devel` with `pacman -Syu clang gcc python python-numpy python-pillow git` is what the analyzer job of CI uses. Without a gcc that can do it, leave `gcc` out: `BUILD=` builds one kind (see `check.sh`), and say so.
@@ -26,7 +29,7 @@ LONG=1200 AT_ONCE=1 c/check.sh <folders ..> fuzz           # strict compilers, t
 c/names.sh                                                 # must say "names: each its own"
 c/answers/two.sh <program before> <program after> <recipes>  # the same files from both? names: wood.star .. (recipes/), or those of c/answers/quoted.txt
 ```
-Build the program of `art-c-cloud2` once and keep it as "before". `c/answers/answers.py hold` compares with answers written on another machine; other maths in the C library differ there in last bits, so `two.sh` is the judge. Each difference is either wanted and explained, or a fault. A recipe takes 1 to 6 GB: few at once. No graphics card is needed: `RELAY_ART_GPU=0`.
+Build the program of `art-c-cloud3` once and keep it as "before". `c/answers/answers.py hold` compares with answers written on another machine; other maths in the C library differ there in last bits, so `two.sh` is the judge. Each difference is either wanted and explained, or a fault. A recipe takes 1 to 6 GB: few at once. No graphics card is needed: `RELAY_ART_GPU=0`.
 
 clang 20 warns of vectors handed over in `clay/field.c`: add `-Wno-psabi` to your own copy of the flags, change nothing there.
 Watch the order of evaluation: two random numbers drawn inside one call come out in another order with gcc. Draw them one after another.
@@ -36,98 +39,108 @@ At most 15 lines in your last message, and the same in `c/cloud/<number>.md` on 
 
 ---
 
-## 26. A hundred asks: fantasy, medieval, role playing
-Before you read the tool's guide, write down 100 things a maker of such a game would ask an agent for, as they would say it, big and small, usual and odd ("a mimic chest that opens", "a village well with a rope that goes down", "a ghost you can see through", "a spell book whose pages turn"). Then take each through the tool as an agent would, to a picture or an export, at least far enough to know. Sort them: good; made but poor, and why; refused or not to be had, and why. Mend or build the ten gaps that are smallest for what they give, outside what numbers 30 to 50 make (read their titles). The full list with its verdicts goes to `c/cloud/26/asks.md`: it is worth as much as the mendings.
+# Making by hand
 
-## 27. A hundred asks: shooters, science fiction, modern day
-As number 26, for that ("a hologram map on a table", "a neon sign that flickers", "a keycard door", "a riot shield with a window", "a burning car").
+## 51. Start shapes: what lives
+Half-made shapes to begin from, so that nobody starts at a ball: a smooth whole person (man, woman, child; stout, thin), head, hand (flat, fist, holding), foot, torso; four-legged body (light, heavy, long), bird's body and wing, fish, insect, snake; hoof, paw, claw, horn, ear, eye, beak, muzzle, tail; trunk with branches, leaf, flower, mushroom. Low in detail, right in proportion and in the big forms, clean to shape further, no hair, no skin, no costume. `start("hand")` with three or four sliders at most, named places on each ("wrist", "thumb tip"), landing in clay, sculpt and solids alike. Where the tool can make it already (`solid.form`, `f.human`), take it from there and make it plain. The point is that a sea cucumber gets as good a beginning as a cat: so also a way to join any of them into one body with one skin.
+Files: a new folder `start/`, with number 52 (yours: `start/live_*.c`, theirs: `start/made_*.c`; the call is yours).
 
-## 28. A hundred asks: horror, survival, adventure
-As number 26, for that ("a rotten fridge", "a doll whose head turns", "a rope bridge that sways", "a flooded cellar", "a campfire kit to be built by the player").
+## 52. Start shapes: what is made
+As number 51 for made things: blade, haft, grip, guard; vessel (bottle, jar, cup, bucket), lid, handle, spout; box, crate, drawer, book; wheel, gear, pipe with bends, valve, spring, chain, hinge, latch, buckle, screw; chair, table, lamp, door, window, arch, column, stair, roof; hull, wing, cabin, tyre; strap, pouch, shoe, hat, helmet shell. By profile and few sliders, with true thickness, edges that can be chosen later, places by name to hang the next part on. Not finished things: what an agent would block out in the first ten minutes, made in one line.
+Files: as number 51; until its call is there, one of your own in `start/made.c` with the same form.
 
-## 29. A hundred asks: small games, puzzle, racing, sport, strategy, for phones, drawn in 2D from 3D
-As number 26, for that ("eight chess sets", "a race track with kerbs and tyre walls", "a football stadium", "a tower in five stages of being built", "candy pieces to match").
+## 53. The sculptor's brushes
+What a sculptor has in ZBrush or Blender, by text: build up, crease, pinch, inflate, scrape flat, trim, move, pull out a horn, twist, smooth, polish, layer of even height, stamp with a relief; along a line on the surface, at named places, by a rule (where it is hollow, where it faces up), mirrored, with a mask and a falloff, weak and repeated. On a mesh fine enough for it, finer only where needed. See `sculpt`, `clay`: what is there, what is clumsy, what is missing. Measure: a face, a dragon's foot, a carved lion and a torn sack, each only by brushes from a plain start.
+Files: `solid/sculpt.c`, `solid/touch.c` and new ones beside them; `clay/` only to ask. `spec sculpt` and `spec clay` first.
 
-## 30. Birds
-`f.beast` knows none; `solid.form("eagle")` is a form only. A bird as a figure: from sparrow and crow to eagle, owl, chicken, goose and ostrich by a few sliders, with true feathers (flight feathers that spread and fold one over another, down, crest), beak, feet that hold a branch. Clips: walk, hop, peck, take off, flap, glide, land, perch, dead. One wing that folds without tearing is the hard part.
-Files: a new folder `bird/`.
+## 54. Modelling by faces and edges
+What a modeller does by hand in Blender: choose faces, edges and points by rule and place (facing up, within a box, sharp, the loop through this edge, the rim), then extrude, inset, bevel only these, cut a loop, bridge two openings, slide, dissolve, flatten, crease, mirror, array, bend along a curve, subdivide with creases held. Each step keeps names for what it made, so that the next can choose it. Works on any mesh: ours, a solid, an imported one. Few words, clear messages when a choice is empty, with what was nearest.
+Files: a new folder `edit/`.
 
-## 31. Fish and what lives in the sea
-Fish of several builds by sliders (trout, shark, ray, eel), dolphin or whale, octopus, jellyfish, crab only if number 32 does not; swim clips made from a wave along the body, a shoal that swims cheaply (one mesh moved by its material, both engines), scales and wet skin, fins that let light through.
-Files: a new folder `fish/`.
+## 55. Clean meshes from any shape
+From a dense or messy mesh (sculpt, scan, solid, an AI's raw model) to the one a game has: faces that follow the form, loops round eyes, mouth, joints and openings, even or finer where it bends, sharp edges and thin parts kept, a number of triangles hit within a hundredth, symmetrical where the shape is. Quads inside, for whoever goes on in another program. Then the fine form baked onto it. Compare with what `done(tris=)` gives now: outline, look near by, how it bends.
+Files: a new folder `retopo/`.
 
-## 32. Insects, spiders, crabs
-Bodies of plates with six, eight or ten legs, from beetle, ant, bee, moth and mantis to a spider as large as a horse, scorpion and crab: joints that bend where they do, wings that are thin and shine, hair on legs, eyes. Clips: walk by the true order of steps on slopes too, strike, fold up when dead. `robots` has a spider of metal: see what of its steps serves.
-Files: a new folder `insect/`.
+## 56. Bones for any shape
+A skeleton and weights for a body nobody planned: six arms, a walking tree, a lamp that hops, a purse with a mouth, a jellyfish: found from the shape (its limbs, its joints, what is stiff, what is soft), corrected by a few named points, weights that bend without candy-wrapper or collapsing, hard parts whole. A test pose sheet that shows each joint bent, and numbers on what tears. For meshes from outside too.
+Files: a new folder `bones/`; `rig/` as few lines as will do.
 
-## 33. Snakes, worms, tentacles, slime
-Long bodies with many bones along a line: snake (coils, strikes, slides along its own way without sliding sideways), worm, tentacles that reach and wrap (alone, or as part of a creature or a kraken), a slime that squashes and walks. A general means: `chain of bones along a line` that others can use for tails, trunks, hoses.
-Files: a new folder `serpent/`.
+## 57. Moving things by hand
+An animator's means for any skeleton, also that of number 56: poses told in words or by where a hand, foot or tip shall be, keys in time with easing, arcs, overlap that follows by itself (tail after hip), weight on what stands, layers over a clip, mirrored, slower, looped cleanly, cut together; a gait for any number of legs found on it; a strip of pictures with the path of a point drawn in, to see arcs and timing. See `act/`, `motion/`, `reel/` first.
+Files: a new folder `keys/`; not `act/fight.c`, `motion/stance.c`.
 
-## 34. More animals on four legs
-`f.beast` has wolf, dog, cat, lion, horse, deer, boar, bear, rat, dragon, raptor, wyvern. Add what games ask for: cow and ox, sheep, goat, pig, rabbit, fox, elephant, camel, crocodile, turtle, frog, ape. Each true to its kind in build, coat, feet, gait and voice of movement, not a wolf in another skin. A rider's saddle and a pack must sit on those that carry.
-Files: `beast/` is yours.
+## 58. Painting by hand
+What a texture painter does in Substance or on a tablet, by text: strokes along lines on the surface, dabs, gradients between points, stencils and own pictures laid on from one side, masks by cause (where hands go, where rain runs down, where it is hollow, where parts rub), each layer with its own colour, roughness, height, over and under others, mixing as paint does. Wear that has a reason and differs from edge to edge. Judges name "one blotch pattern everywhere" and "a bright line on every edge" as what makes things cheap: make that hard to do by mistake. See `tex/`, `paint/`, `tex.marks`, `decal/`: much is there and not found.
+Files: a new folder `brush/`; `paint/` as few lines as will do, not `paint/uv.c`.
 
-## 35. What flies: aeroplanes, helicopters, airships, drones, balloons
-`f.vehicle` has none of these. As it makes a car: whole with bones (propeller, flaps, wheels that go in, doors), cockpit seen through glass, clips, states clean, dirty and wrecked, LODs. Old and new: a biplane, a fighter, a transport plane, a helicopter, an airship, a hot air balloon, a small drone.
-Files: `vehicle/`, new files; `vehicle.c` only its list. Number 36 adds to the same list: put yours after `spaceship`.
+## 59. Combing by hand
+Hair, fur, feathers, grass, bristles, moss, fringe on ANY surface by the same few means: lines that show the way, length and thickness by place, clumps, curl, parting, swirl, wet, stiff, cut by a shape, braids and knots; as strands, as strips, as shells, as needed for near and far, with the numbers of what each costs. A brush, a mammoth, a rug, a helmet crest and an eyebrow come out of the same call. See `groom/`, `tuft`, `pelt`, `bird/` first and say what of them could go.
+Files: a new folder `comb/`; `groom/` as few lines as will do.
 
-## 36. What rolls: tanks, trains, carriages, bicycles, tractors, buses
-As number 35: a tank with moving tracks and turret, a steam engine and a modern train with wagons and rails that bend, a carriage and a cart that a horse draws, bicycle, tractor, bus, digger, a mine cart. Tracks as in games: rolled by their picture or by bones.
-Files: `vehicle/`, new files; `vehicle.c` only its list (yours after number 35's: say them at the very end).
+## 60. Take anything apart and change it
+Whatever the tool or a file gives ready (a sword, a car, a wolf, a bought model) can be opened: named parts listed, one taken out, changed by hand (sculpted, cut, painted, scaled), put back, with bones, weights, pictures, LODs and clips still right for the rest. The generators then are only one more beginning. A wolf that gets a second head, a car with its door torn off, a chair with one leg replaced by a crutch: each in a few lines.
+Files: a new folder `open/`.
 
-## 37. Decals
-Marks thrown on whatever is there: blood, dirt, puddles, cracks, bullet holes, burns, leaves, moss at a wall's foot, footprints, tyre marks, posters, graffiti, road signs, blood writing. As pictures with colour, normal, roughness and edge, as decal materials in Unreal and Godot, in sheets of variants, and laid in a level by `put` or strewn by rules (at the foot of walls, under gutters, by doors).
-Files: a new folder `decal/`.
+## 61. A first shape from pictures
+From one, two or five pictures of a thing (front, side, anything) to a rough volume in the right proportion, in seconds: outlines cut from each other, inflated where only one is there, sections read off, halves mirrored, with a plain word on what is guessed. Then given to clay or sculpt with the pictures laid over it. See `photo/`, `match`, `solid.form(seen=)`. Make test pictures by drawing known models with the tool, and measure how far the volume is off.
+Files: a new folder `hull/`; `photo/` as few lines as will do.
 
-## 38. Far away: impostors, billboards, whole quarters as one
-What stands far is drawn as pictures or as one mesh: trees, houses, crowds, ships. Impostors from many sides with normals (octahedral), billboards that turn, a merged far version of a set of placed things with one material, and the distance at which each takes over, told by numbers of what it saves. Both engines.
-Files: a new folder `far/`.
+# Information instead of help
 
-## 39. Caves, tunnels, mines, dungeons
-Closed spaces that are entered: natural caves with dripstone, ledges, water and light from above; mined tunnels with props, rails and lamps; built dungeons with vaults, cells and stairs. From a sketch (points and widths, or a plan in letters) or by a seed; walkable, told so by the tool (clear height, steps, dead ends); in pieces an engine can cull.
-Files: a new folder `cave/`.
+## 62. What a stranger would find wrong
+Judges of a hundred models name the same faults: blank slabs where the real thing has form, blotches of one size everywhere, wear alike on every edge, parts that only enter each other, the same thing twice side by side, corners on round things, everything equally sharp, texture that ignores the form, colours too dark or too even. Make a call that measures these on any .glb and says the worst three, each with place, number and a close picture, and nothing when nothing is wrong. Make many good and spoilt models yourself to tune it; count false alarms, which cost trust. It informs and refuses nothing.
+Files: a new folder `eye/`.
 
-## 40. Roads, paths, bridges, towns
-Lines laid on land: road, track, path, river bank, wall, fence, railway, with junctions, kerbs, ditches, the land shaped under them; bridges where they cross water; then a town along them: plots, houses in rows that face the street, a square, lamps, signs. By points or by a seed.
-Files: a new folder `road/`; `world/` only to ask.
+## 63. What changed since the last time
+An agent works in rounds: it needs to know what its last change did. One call: this version against the one before (or any kept one): what moved, grew, lost detail, which part's colour or triangles changed, by how much and where, a picture of both side by side at the place that changed most; keep, name and bring back versions; and for a thing made after a photograph, whether the change brought it nearer. Ten lines at most.
+Files: a new folder `since/`.
 
-## 41. Kits for whoever builds levels by hand
-Sets of pieces on a grid that fit each other everywhere: walls, corners in and out, doors, windows, floors, roofs, stairs, pillars, trims, in one style, with pivots at the corner, sockets, the same texel size, sheets shared by all, and a check that every pair which should meet does (no gap, no step, no two faces in one place). Three styles to prove it: castle, space station, old town house.
-Files: a new folder `kit/`.
+# Fast
 
-## 42. Another look than real
-One look chosen once and kept by all in a game: low poly with flat colours, hand painted, toon with ink lines, clay, paper, voxels, old console. `style=` or whatever fits best, for props, buildings, plants, people and beasts, with proportion, edge, palette and picture size going by it, and materials for both engines (ink line, steps of light). See what `toon` does for people already. Prove it with one small scene in four looks.
-Files: a new folder `look/`.
+## 64. Only what changed is made anew
+An agent changes one line and waits for everything. Measure on 30 recipes of all kinds what a small change costs (a colour, one number of one part, one clip, one more part) and where the time goes; then let parts, their pictures and their checks be kept by what they are made of, so that a small change costs a small time. Same bytes as made whole: prove it by many random edits, each made both ways.
+Files: `file/`, `make/`, and what your measurements point at.
 
-## 43. Characters from elsewhere
-A figure bought, scanned or from another program (Unreal's Mannequin and MetaHuman bones, Mixamo, VRM, Rigify): put our clips on it, its clips on ours, our clothes, armour, hair and weapons on it. By names of bones, else by their places; feet stay on the ground, hands meet; what does not fit is told with the bone. Write such skeletons yourself for tests; commit nobody's files.
-Files: a new folder `retarget/`; what is in `fig/` and `motion/` goes in the report.
+## 65. Pictures sooner
+Agents look dozens of times for one model. Measure what a `view`, a close look, a clay sheet and a film strip cost, on small and huge things; then make them faster on the processor: the tree of triangles, how rays go together, light by importance, noise taken out of a draft without wiping detail, less work for what is flat, the vector units of a common processor with a way for older ones. The final picture stays the same to the byte or you say why; a draft may differ if it shows the same. Numbers before and after as instructions and seconds.
+Files: `render/`, `view/`; not the glossy materials.
 
-## 44. The whole set of moves a game wants
-One call that gives a character everything a controller needs, each clip right at its ends and in its speed: idle, walk, jog and run in eight directions, starts, stops, turns in place, crouch, jump in its parts, climb, vault, swim, hit from four sides, dead in several ways, for bare hands, sword, two hands, rifle, pistol, bow; as sets by name with speeds, root motion or not, events for steps, ready for a blend space in Unreal and Godot. And the same for arms alone in first person: hold, sway, reload, aim, inspect. See `roam/`, `act/`, `reel/`.
-Files: a new folder `moves/`.
+## 66. Half the memory
+A big scene takes 5 to 13 GB, a person drawn very near as well. Find the peaks (which stage, which lists) over 30 recipes, then halve them: free sooner, hold smaller kinds of numbers, work in pieces, write out as it goes. Same bytes. An agent with 8 GB should never be stopped.
+Files: where your measurements point.
 
-## 45. Faces that speak, seen close
-`c.say()` and `f.face()` are there. Look at them as a film would: lips that shut on m, b and p, tongue and teeth (teeth are plain blocks), skin that folds round eyes and mouth, eyes that are wet and keep still on a point, thirty moods that differ, two people who talk and listen. All 52 shapes by the names that face capture for Unreal and iPhones uses, so that recorded faces play on ours.
-Files: `talk/`, `human/` for faces only.
+# Sound
 
-## 46. Goods: food, drink, kitchen, shop, workshop, desk, toys
-What fills rooms and shelves, by the hundred, each true near by: loaf, cheese, fruit cut and whole, roast, bottles and jars with what is in them, cans and boxes with printed labels, tools, books, papers, lamps, clocks, instruments, medicine, money, toys. A ready list by name with a few options (`kind`, `state`: new, used, rotten, half eaten), cheap to put by dozens, and shelves, tables and crates filled by one call.
-Files: a new folder `goods/`; `room/` only to ask.
+## 67. Everything with everything: people
+Two sessions that did not know of each other made a crash: a look over a crowd. Write a program that makes recipes by joining two or three features at random, from the examples of the guide and the calls' own lists (bodies, faces, hair, clothes, armour, weapons, moves, crowds, looks, first person, retargeting, beasts, riders), runs each through the real program with its shelf, twice, build and export, and sorts what comes: a crash, a hang, a refusal without a reason, a refusal of something natural, two answers that differ, an export its own check refuses. Hours of it. Mend what you find, smallest first; what lies in others' folders goes into the report with the shortest recipe that shows it. The program stays, in `pairs/`.
+Files: a new folder `pairs/`, and mendings.
 
-## 47. A crowd nobody sees twice
-From one recipe, fifty people of a town or an army who differ in face, build, age, hair, clothes, colour and gait, and yet share skeleton, materials and pictures so that a hundred stand in a scene: numbers for draw calls, memory and triangles, and LODs down to a few hundred triangles that keep hair and dress. By rules: who, how many, what they wear, what may not go together.
-Files: a new folder `folk/`.
+## 68. Everything with everything: things and places
+As number 67 for props, solids, sculpts, textures, materials, decals, goods, kits, vehicles, rooms, caves, roads, towns, terrain, weather, effects, far versions, stages, phones, 2D pictures, each with the looks. Use its program if it is pushed, else your own in `pairs/things.py`.
 
-## 48. For phones and the web
-The same asset for weak machines: compressed pictures (KTX2 with ETC1S or UASTC, ASTC, written here in C without a library from elsewhere), meshes packed as glTF allows, one draw call, sheets shared by many assets, budgets by class with numbers told, a .glb of a few hundred kilobytes that still looks right. Prove what is written with a reader of your own and, where it can be had, with Khronos' tools.
-Files: a new folder `small/`.
+## 69. Days of fuzzing
+Every fuzz target there is, long, with coverage: which code do they never reach? New targets and seeds for that: whole recipes, every reader of files (glb, obj, png, jpeg, svg, tape, fonts, bvh, vrm, toml, json), the service's messages, the shelf's files half written or spoilt, a full disk, no memory left, a process killed in the middle. All under the checkers for memory, unset memory and races. Each fault mended with its test.
+Files: `fuzz/`, and mendings.
 
-## 49. Pictures for the screen: icons, portraits, sprites, tiles
-From the same models what a game shows flat: a set of icons all alike in light and frame, portraits, cards, sprite sheets of a figure's clips from eight sides, isometric tiles that fit, pixel art of a chosen palette and size without crawling, outlines, a paper doll, a map drawn from a level. See what `render` does already. One call for a whole set, with a file that says where each lies.
-Files: a new folder `sheet2d/`.
+## 70. A second pair of eyes on the C
+Read the C as a reviewer who trusts nobody: every place where a number from outside becomes a size, an index or a length; sums that can overflow; lifetimes across arenas; locks and threads; what happens when a call fails half way. Use what other tools find too (clang-tidy, clang's analyzer, cppcheck, gcc's analyzer, a build for 32 bits, another order of bytes under qemu): you may fetch these from the system's package source. Sort: true faults, mended with a test; doubtful places made plain; false alarms listed once.
+Files: mendings anywhere, small.
 
-## 50. Things in stages
-One thing in several states that share place, pivot and pictures: whole, hurt, broken, ruined; built in five steps; new, old, overgrown; closed, open; full, half, empty; unlit, burning, burnt; summer, autumn, snow. For props, buildings and vehicles, by one word on what is there already, with the pieces that fall and the change ready as a clip or a swap in both engines.
-Files: a new folder `stages/`.
+## 71. In a real Godot
+Nobody has yet opened what the last fifty sessions make in the real engine. You may fetch the official Godot 4 release (from its GitHub releases page) and run it headless, with `xvfb-run` and a software driver for pictures. Import exports of every kind (props, people with clips and faces, crowds, cloth, water, decals, impostors, effects, weather, kits, vehicles, looks, phone versions), run them in a small game that walks, drives, plays clips and switches LODs, take pictures and hold them against the tool's own. Mend what differs: the import script, the shaders, the export.
+Files: `godot/`, and mendings.
+
+## 72. In other people's programs
+What we write must open everywhere and look the same: the Khronos glTF validator, Blender (headless), three.js or Babylon in a headless browser, assimp, Windows' 3D rules as far as they are written down. You may fetch these from their official places. Exports of every kind through all of them: errors, warnings, missing pictures, wrong axes, skins and morphs that break, extensions nobody knows. And the other way: files those programs write, read by `adopt`, `convert` and `rig`. Mend ours; keep a script that repeats it.
+Files: a new folder `others/` for the script, and mendings.
+
+# What is missing
+
+## 73. A hundred odd things by hand: made things
+Before you read the guide, write down 100 things no list has: "a clock made of bones", "a suitcase that is also an aquarium", "a crane built from cutlery", "a throne of roots and radios". Then make 30 of them, drawn by dice, WITHOUT the ready generators (no `Figure`, `forge`, `world`, `cloth`, `room`, `goods`, `vehicle`, `kit`, `folk`, `effect`): only solids, sculpt, clay, curves, meshes, textures and materials. Note each time where you wanted your own code instead, lost time, or were misled. Sort the gaps by how many things they held up and mend or build the ten that give most. `c/cloud/73/things.md` holds the list, the pictures and the gaps.
+
+## 74. A hundred odd things by hand: living things, plants, places
+As number 73: "a snail whose shell is a chapel", "a plant that hunts", "a two-headed heron", "a garden inside a skull", with the same calls forbidden.
+
+## 75. Strangers' wishes
+Fresh agents who know nothing of all this get something to make, drawn by dice from a list you write first (60 things: props, creatures, people, plants, rooms, odd ones), and are asked afterwards what would have helped or could be better. Start 20 of them one after another or a few at a time, as helpers of your own, half on Opus 5.6 and half on Sonnet 5.6, each in an empty folder with the program, one sentence of what to make and nothing else: no advice, no hint that it is a test. Then ask each: what was unclear, slow, missing, in the way; what did you do with your own code and why; what one thing would you change. Their answers are opinions, some of them not good: write them all down as said in `c/cloud/75/wishes.md`, with the picture of what they made and the tokens and minutes it took. Then try each wish yourself: true or not, how often said, worth it or not. Build the five that two or more had and that help every subject.
