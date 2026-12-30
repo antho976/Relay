@@ -206,8 +206,9 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     for (size_t i = 0; i < n; i++) {
         V3 x = three(&at, i), w = way.n ? three(&way, i) : v3(0.f, 0.f, 0.f);
         if (!isfinite(x.c[0]) || !isfinite(x.c[1]) || !isfinite(x.c[2])) return NO(f, "%s: a point is not a number (NaN or infinite)", name);
+        V3 t = {{0.f, 0.f, 0.f}};
         if (skin->n) {
-            double sum = 0., p_[3] = {0., 0., 0.}, w_[3] = {0., 0., 0.};
+            double sum = 0., p_[3] = {0., 0., 0.}, w_[3] = {0., 0., 0.}, t_[3] = {0., 0., 0.};
             for (size_t k = 0; k < 4; k++) {
                 const double much = (double)weights.p[i * 4 + k];
                 const size_t j = place((double)joints.p[i * 4 + k]);
@@ -217,10 +218,11 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
                 for (int r = 0; r < 3; r++) {
                     p_[r] += much * (b->m[r][0] * (double)x.c[0] + b->m[r][1] * (double)x.c[1] + b->m[r][2] * (double)x.c[2] + b->m[r][3]);
                     w_[r] += much * (b->m[r][0] * (double)w.c[0] + b->m[r][1] * (double)w.c[1] + b->m[r][2] * (double)w.c[2]);
+                    for (size_t c = 0; c < 3 && tan.n; c++) t_[r] += much * b->m[r][c] * (double)tan.p[i * 4 + c];
                 }
                 sum += much;
             }
-            if (sum > 0.) { x = v3((float)(p_[0] / sum), (float)(p_[1] / sum), (float)(p_[2] / sum)); w = v3((float)w_[0], (float)w_[1], (float)w_[2]); }
+            if (sum > 0.) { x = v3((float)(p_[0] / sum), (float)(p_[1] / sum), (float)(p_[2] / sum)); w = v3((float)w_[0], (float)w_[1], (float)w_[2]); t = v3((float)t_[0], (float)t_[1], (float)t_[2]); }
         } else {
             x = xf_point(stood, x);
             const V3 b = w;
@@ -231,7 +233,6 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
         if (hull) continue;
         w = unit(w);
         o->way.p[base + i] = isfinite(w.c[0] + w.c[1] + w.c[2]) ? z_up(w) : v3(0.f, 0.f, 0.f);
-        V3 t = {{0.f, 0.f, 0.f}};
         if (tan.n) for (int r = 0; r < 3; r++) for (size_t k = 0; k < 3 && !skin->n; k++) t.c[r] += (float)stood->m[r][k] * tan.p[i * 4 + k];
         t = unit(t);
         o->tan.p[base + i] = isfinite(t.c[0] + t.c[1] + t.c[2]) ? z_up(mul(t, (tan.n && tan.p[i * 4 + 3] < 0.f) != (!skin->n && xf_size(stood) < 0.) ? 2.f : 1.f)) : v3(0.f, 0.f, 0.f);
@@ -249,7 +250,7 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     const size_t from = o->tris.n;
     if (!count) return true;
     for (size_t t = 0; t < count; t++) { PUSH(m, o->tris, tris.p[t]); PUSH(m, o->part, (uint32_t)o->parts.n); }
-    PUSH(m, o->parts, ((ProbePart){name, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0 && !skin->n}));
+    PUSH(m, o->parts, ((ProbePart){name, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0}));
     return true;
 }
 

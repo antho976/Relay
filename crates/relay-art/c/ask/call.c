@@ -338,6 +338,7 @@ static bool a_file(Reader *r, const ThingAsk *t, const char *name, const Bytes *
     const char *why;
     if (!shown_file(r->m, b->p, b->n, name, r->t->threads, &f, &why)) return fail(r, ask_say(r->m, "%s: %s", t->of, why));
     bodied(r, t, &f, false, out, notes);
+    look_by_tangents(r->m, b->p, b->n, &out->mats);
     return true;
 }
 static bool a_figure(Reader *r, const ThingAsk *t, const RRecipe *of, const char *rel, const char *name, const FigWant *want, Dressed *out, Notes *notes) {
