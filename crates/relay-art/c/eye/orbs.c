@@ -105,6 +105,16 @@ static void tell(Glance *e, const Orb *o, float is, const char *text) {
         .way = {atan2f(o->way.c[0], -o->way.c[1]) * 57.29578f, asinf(withinf(o->way.c[2], -1.f, 1.f)) * 57.29578f}}));
 }
 static bool eyed(const Glance *e, uint32_t t) { const Material *a = glance_stuff(e, t); const char *of = a && a->name ? a->name : "", *part = glance_part(e, t); return called(of) >= 0 && called(part) >= 0 && called(of) + called(part) > 0; }
+/// A clear piece that is as wide as it is high: a line of tears along a lid is made of the same and is none.
+static bool is_front(const Glance *e, uint32_t i) {
+    const GlancePiece *p = &e->pieces.p[i];
+    const Material *a = glance_stuff(e, p->first);
+    if (p->tris < ORB_LEAST || p->tris > ORB_MOST || !lets(e, p->first) || !(strcasestr(glance_part(e, p->first), "cornea") || (a && a->name && strcasestr(a->name, "cornea")))) return false;
+    const float size = len(sub(p->hi, p->lo));
+    float all = 0.f;
+    for (uint32_t t = 0; t < e->piece.n; t++) if (AT(e->piece, t) == i) all += .5f * len(glance_out(e->s, t));
+    return all > .2f * size * size;
+}
 /// Looks in through each clear front of an eye: what is met there first is the eye, and not the skin of a head that goes on through the ball. A painted
 /// ball hides that skin; an iris that lies deeper has it before it. The largest share of a front that is so.
 static float blocked(Glance *e) {
@@ -112,7 +122,7 @@ static float blocked(Glance *e) {
     for (size_t i = 0; i < e->pieces.n; i++) {
         const GlancePiece *p = &e->pieces.p[i];
         const Material *a = glance_stuff(e, p->first);
-        if (p->tris < ORB_LEAST || p->tris > ORB_MOST || !lets(e, p->first) || !(strcasestr(glance_part(e, p->first), "cornea") || (a && a->name && strcasestr(a->name, "cornea")))) continue;
+        if (!is_front(e, (uint32_t)i)) continue;
         const float size = len(sub(p->hi, p->lo));
         float all = 0.f, shut = 0.f;
         V3 at = v3(0.f, 0.f, 0.f), way = at;
@@ -122,9 +132,14 @@ static float blocked(Glance *e) {
             const V3 out = glance_out(e->s, t), mid = glance_middle(e->s, t), in = mul(unit(out), -1.f);
             const float area = len(out);
             if (!(area > 0.f)) continue;
-            float past = 0.f;
+            float past = size * 1e-5f;
             uint32_t first = UINT32_MAX;
             Hit h;
+            // What lies under a lid is not seen, whatever goes through it there.
+            bool under = false;
+            for (int k = 0; k < 12 && !under && bvh_next(&e->tree, mid, mul(in, -1.f), past, size, &h); k++) { past = h.t + size * 1e-5f; under = !lets(e, h.tri); }
+            if (under) continue;
+            past = 0.f;
             for (int k = 0; k < 12 && bvh_next(&e->tree, mid, in, past, size, &h); k++) {
                 past = h.t + size * 1e-5f;
                 if (lets(e, h.tri)) continue;
