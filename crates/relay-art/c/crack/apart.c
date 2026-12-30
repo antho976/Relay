@@ -503,7 +503,7 @@ static Why apart(Work *w, const Mesh *const *parts, size_t many, const Mesh *all
     D3 own_ = d3(0., 0., 0.); own_.c[l] = 1.;
     const double low = least(least(how->along.c[0], how->along.c[1]), how->along.c[2]); const D3 grows = dsub(how->along, d3(low, low, low));
     w->grain = dlen(grows) > 1e-9 ? stages_long1(grows) : own_;
-    const D3 mid = dmul(dadd(wide(w->box.lo), wide(w->box.hi)), 0.5); D3 on, out;
+    const D3 mid = dmul(dadd(wide(w->box.lo), wide(w->box.hi)), 0.5); D3 on = mid, out = d3(0., 0., 1.);
     // Untold, plaster comes off the middle of its largest side.
     D3 before = mid;
     if (how->of == CRACK_PLASTER) before.c[t] += size.c[t] * (size.c[t] > size.c[2] * 0.999 ? 0.5 : -0.5);
