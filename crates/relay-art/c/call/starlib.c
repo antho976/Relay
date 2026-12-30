@@ -49,6 +49,7 @@ Ids call_ints(Bound *b, const char *name) {
 }
 /// Three rows of four numbers, (x, y, z, moved by) of each; a fourth row says nothing. False: it is no such thing, or it is one that cannot be used (then that is told).
 static bool rows_of(Star *s, Val v, Xf *out) {
+    *out = xf_none();
     const Val *p, *q; size_t n = 0, k = 0;
     if ((v.kind != V_LIST && v.kind != V_TUPLE) || !star_items(s, v, &p, &n) || (n != 3 && n != 4)) return false;
     for (size_t i = 0; i < n; i++) {

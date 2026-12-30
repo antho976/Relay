@@ -486,7 +486,8 @@ static void left_some(void *of, size_t from, size_t to) {
         for (uint32_t i = 0; i < wedge.n; i++) wedge.p[i] = i;
         V3s ways = {0};
         SIZED(mem, ways, s->w.n);
-        for (uint32_t i = 0; i < ways.n; i++) ways.p[i] = AT(*v3s(m, "normal"), AT(s->rep, i));
+        const V3s *had = v3s(m, "normal");
+        for (uint32_t i = 0; i < ways.n; i++) ways.p[i] = had ? AT(*had, AT(s->rep, i)) : v3(0.f, 0.f, 0.f);
         for (size_t i = 0; i < AT(*l->upto, j); i++) {
             const Gone *g = &AT(s->gone, i);
             AT(point, g->from) = g->to;
