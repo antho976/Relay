@@ -16,14 +16,21 @@ typedef struct { const ApartGround *g; const CutOf *cut; AimHint hint; float box
 /// metres. `key`: what it is of, the same from one look to the next.
 typedef struct { const char *key, *text, *guess; V3 at; size_t shot; float off, by; } BesideFault;
 LIST(BesideFault, BesideFaults);
-/// `least`: from how much on a length can be told apart here, in hundredths of the whole. `was`, `is`: how far the outlines are apart before and after, metres. `unseen`: the parts no photograph shows.
-typedef struct { BesideFaults all; float least, was, is; BodyNames unseen; } BesideForm;
+/// `is`: how far the outlines are still apart with all that put right, metres; `lies`: that is next to nothing. `unseen`: the parts no photograph shows. `then`: the model with all that put right, none where nothing is wrong, and
+/// `from` which triangle of the model each of its own is. `either`: nobody can tell from where the photograph was taken, and what would be wrong if it was from the one place, and from the other.
+typedef struct { BesideFaults all; float is; bool lies; BodyNames unseen, either; Mesh then; Ids from; } BesideForm;
 /// The form: what of it is not as the photographs have it. `size`: of the model, metres.
 BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *s, BesideShot *shots, size_t n, unsigned threads);
 
-/// The colours: by part, once the light of the whole is taken out.
-typedef struct { const PhotoStage *stage; bool grey; } BesideLit;
-BodyNames beside_paint(Mem *m, const BodyOf *b, const BesideLit *shots, size_t n);
+/// The colours: by part, once the light of the whole is taken out. `off`: "Handle is lighter and yellower than there: ..", the most first; `guess`: what of it nobody can know, or NULL.
+/// `then`: what is seen of the model with its form put right, or NULL: only where both have the same part is it held against the photograph.
+typedef struct { const PhotoStage *stage; const SeeSeen *then; bool grey; } BesideLit;
+typedef struct { BodyNames off; const char *guess; } BesidePaint;
+BesidePaint beside_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const BesideLit *shots, size_t n);
+/// Whether a triangle's material has a picture of its colours, or its recipe painted it: elsewhere a part is of one colour.
+bool beside_patterned(const BodyOf *b, uint32_t tri);
+/// Puts the cut of the photograph right where it and the model, as it is `then`, part and only the model ends at an edge of the picture's own: a shadow that was taken for the subject, a dark part that was not.
+void beside_mend(ApartGround *g, const Flags *then);
 
 /// The outline of a subject that was found by its colour, put right where the ground round it is plain: dark steel before a dark wall, a shadow it stands in.
 void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads);

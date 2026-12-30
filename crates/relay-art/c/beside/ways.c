@@ -144,7 +144,7 @@ BesideChanges beside_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n
             for (size_t k = 1; k + 1 < r->knots; k++) if (SPOT(r->turn, k)) ADD_(1.04f, .kind = SIDE_SLID, .at = SPOT(r->knot, k), .knot = (uint8_t)k);
             if (r->bend > 0.f) ADD_(1.f, .kind = SIDE_SLID, .at = r->bend, .knot = BESIDE_KNOTS);
         }
-        if (!it) for (int k = 0; k < 3; k++) if (SEEN(WORLD[k])) ADD_(k == 2 ? 1.02f : 1.04f, .kind = SIDE_MOVED, .way = WORLD[k]);
+        if (!it) for (int k = 0; k < 3; k++) if (SEEN(WORLD[k])) ADD_(k == 2 ? 1.02f : 1.1f, .kind = SIDE_MOVED, .way = WORLD[k]);
         if (t->many) continue;
         for (size_t q = 0; q < n && !it; q++) {
             // About the way it is looked at, or the maker's own way nearest to that.

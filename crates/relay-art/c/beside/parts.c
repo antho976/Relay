@@ -385,12 +385,12 @@ BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned thread
         const V3 mid = p->mid;
         for (size_t q = 0; q < list[i].n; q++) { const Tri3 *x = &list[i].p[q]; volume += (double)dot(sub(x->p[0], mid), cross(sub(x->p[1], mid), sub(x->p[2], mid))) / 6.; }
         p->thick = p->area > 0.f ? (float)(2. * fabs(volume)) / p->area : 0.f;
-// As long as it is by what it holds and how much skin it has: a rod is many times as long as thick, however it goes.
+        // As long as it is by what it holds and how much skin it has: a rod is many times as long as thick, however it goes.
         const float long_ = volume != 0. ? sq(p->area) / (float)(12.5663706 * fabs(volume)) : 0.f;
         p->rod = p->thick > 0.f && long_ > 1.6f * p->half[0] && long_ > 9.f * p->thick;
         run_of(spots[i].p, spots[i].n, p, &o.runs.p[i]);
-        // A straight one is as wide as it is thick, and is told by that.
-        p->rod = p->rod && p->bent * 2.f * p->half[0] > 0.8f * p->thick;
+        // A straight one is as wide as it is thick, and is told by that; what is thin all round a middle line, a shade, a seat, is no rod.
+        p->rod = p->rod && p->half[0] > p->half[1] && p->bent > 0.04f && p->bent * 2.f * p->half[0] > 0.8f * p->thick;
         if (p->rod) { o.runs.p[i].knots = 2; o.runs.p[i].knot[1] = 1.f; }
     }
     touching(m, &own, list, spots, &o);
