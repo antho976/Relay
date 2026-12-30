@@ -169,6 +169,7 @@ static bool gait_of(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Gait 
     (void)near;
     *g = (Gait){.w = w, .f = f, .m = m, .b = keys_body(m, f), .speed = w->speed, .aside = dto_radians(w->way), .starts = w->start.is, .stops = w->stop.is};
     const KeysBody *b = &g->b;
+    if (f->joints.n < 2) { *why = "walk() found no foot_l; name the feet with legs={\"foot\": when}"; return false; }
     const char *how = w->gait.is ? member_text(m, w->gait.v) : "";
     if (*how && !ONE_OF(how, "walk", "trot", "pace", "crawl", "hop", "leap", "amble")) { *why = rig_words(m, "walk(gait=\"%s\") is for a beast's four legs; on any legs: walk, trot (half and half), pace (side by side), crawl (one by one), hop (all at once), or legs= says when each foot comes down", how); return false; }
     if (w->style.is || w->stance.is || w->load.is) { *why = "walk() `style`, `stance` and `kg` are for a body with a pelvis, two feet and arms; this one takes speed, cycles, gait, legs, stand, lift, bob, sway, lean, crouch, turn, path, way, slope, over"; return false; }
