@@ -187,12 +187,13 @@ static void jetty_put(const Build *b, size_t i) {
 }
 /// Where its eaves are to the street, a gutter along them and a pipe down to the ground at one end.
 static void gutter_put(const Build *b, double y0, double side) {
-    Works *w = b->w; Mem *m = w->m; const RHouse *h = b->h; double wide_ = h->size.c[0], z = foot_of(h, h->storeys) - 0.02, r = 0.065, gy = y0 - 0.38 - r, wall = -h->size.c[1] / 2., last = foot_of(h, h->storeys - 1); int n = b->level ? 4 : 8;
+    Works *w = b->w; Mem *m = w->m; const RHouse *h = b->h; double wide_ = h->size.c[0], z = foot_of(h, h->storeys) - 0.02, r = 0.065, gy = y0 - 0.38 - r, wall = -h->size.c[1] / 2., last = foot_of(h, h->storeys - 1), jut = most(last + 0.1, 0.16); int n = b->level ? 4 : 8;
     for (int k = 0; k < n; k++) {
         double a = PI64 * (double)k / (double)n, e = PI64 * (double)(k + 1) / (double)n, p0 = -r * cos(a), p1 = -r * sin(a), q0 = -r * cos(e), q1 = -r * sin(e), l = hypot(q0 - p0, q1 - p1);
         mason_block(w, IRON, d3(-wide_ / 2. - 0.3, 0., -0.003), d3(wide_ / 2. + 0.3, l, 0.003), &b->bar, MAP(strip_long, (Leaning){0., gy + p0, z + p1, q0 - p0, q1 - p1, l}));
     }
-    const D2 LINE[] = {d2(gy, z - r), d2(gy, z - r - 0.10), d2(y0 - 0.075, z - r - 0.42), d2(y0 - 0.075, last + 0.1), d2(wall - 0.075, most(last - 0.35, 0.5)), d2(wall - 0.075, 0.16), d2(wall - 0.20, 0.06)};
+    // One storey has no jetty for the pipe to go in under: it goes straight down, never back up.
+    const D2 LINE[] = {d2(gy, z - r), d2(gy, z - r - 0.10), d2(y0 - 0.075, z - r - 0.42), d2(y0 - 0.075, jut), d2(wall - 0.075, least(most(last - 0.35, 0.5), jut)), d2(wall - 0.075, 0.16), d2(wall - 0.20, 0.06)};
     for (size_t i = 0; i + 1 < COUNT(LINE); i++) {
         double y = LINE[i].c[0], up = LINE[i].c[1], dy = LINE[i + 1].c[0] - y, dz = LINE[i + 1].c[1] - up, l = hypot(dy, dz); size_t seg = b->level ? 6 : 10;
         if (l < 0.02) continue;
