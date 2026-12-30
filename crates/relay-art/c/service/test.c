@@ -1856,6 +1856,8 @@ static void honest(unsigned threads) {
     #define BEAST_ "f = Figure(\"SK_M\")\nf.bone(\"root\")\nf.bone(\"body\", \"root\", at=(0, 0, .2))\nf.add(solid.clay(unit=.01).ball((0, 0, 30), (12, 20, 12)).limb([(0, -18, 34, 4), (0, -40, 40, 1)], mark=\"horn\"), \"Skin\", bone=\"body\")\n"
     #define HORN_ "P = {\"Skin\": [tex.layer(color=\"#306030\"), tex.layer(color=\"#e0d0a0\", mask=tex.mark(\"horn\"))]}\n"
     #define FINE_(name, r) "a = Asset(\"" name "\")\na.add(solid.ball(.2, at=(0, 0, .2), seg=32), \"Skin\")\na.texture({\"Skin\": tex.like(\"oak\")}, size=256, high=[(solid.ball(" r ", at=(0, 0, .2), seg=96), \"Skin\")]).done()\n"
+    #define ROW_(slid) "a = Asset(\"SM_Row\")\nfor i, y in enumerate([" slid "]):\n    a.box((.02, .02, .008), at=(i * .025, 0, .004), mat=\"Key\")\n    a.box((.008, .01, .0006), at=(i * .025, y, .0083), mat=\"Mark\")\n" \
+        "a.texture({\"Key\": tex.like(\"plastic\"), \"Mark\": tex.like(\"steel\")}, size=256).done()\n"
     #define HATCH_ "a = Asset(\"SM_Floor\")\na.add(solid.box((4, 4, .2), at=(0, 0, .1)).cut(solid.box((.9, .9, 1), at=(.8, .6, .1))), \"Oak\")\n"
     #define POT_(turn) "f = Figure(\"SK_Pot\")\nf.bone(\"root\")\nf.bone(\"pot\", \"root\", at=(0, 0, .1))\nf.bone(\"leg\", \"root\", at=(.3, 0, .3))\n" \
         "f.add(solid.lathe([(0, 0), (.2, 0), (.25, .15), (.2, .3), (.19, .3), (.24, .15), (.19, .01), (0, .01)], seg=48), \"Clay\", bone=\"pot\")\nf.add(solid.tube([(.3, 0, .3), (.45, 0, .35), (.6, 0, .05)], .02), \"Leg\", bone=\"leg\")\nf.done()\n" \
@@ -1876,6 +1878,8 @@ static void honest(unsigned threads) {
         {"a = Asset(\"SM_Box\")\na.box((.4, .3, .2), at=(0, 0, .1), bev=.05, mat=\"Steel\")\na.done()\n", BUILD_, "seg=4 on the box", "lathe"},
         // A fine mesh that lies under the skin it is baked on, and one that lies on it.
         {FINE_("SM_Under", ".185"), BUILD_, "is baked dark", NULL}, {FINE_("SM_Over", ".203"), BUILD_, "\"ok\":true", "is baked dark"},
+        // A row of letters that slid, all by as much; and things that lie here and there on others, a buckle on its strap.
+        {ROW_(".005, .005, .005, .005"), BUILD_, "sits 5.0 mm off the middle", NULL}, {ROW_(".0035, .005, .0072, 0"), BUILD_, "\"ok\":true", "off the middle"},
         // What stands for a floor in the engine: a slab through its hatch, or its own shape; a stair that a slope stands for is meant.
         {HATCH_ "a.hull((4, 4, .2), at=(0, 0, .1))\na.done(collide=\"boxes\")\n", BUILD_, "a body can't pass at", NULL}, {HATCH_ "a.done(collide=\"mesh\")\n", BUILD_, "\"ok\":true", "a body can't pass at"},
         {ROUND_ "a = Asset(\"SM_Tower\")\na.add(solid.cyl(2, 3, at=(0, 0, 1.5), seg=96).cut(solid.cyl(1.7, 4, at=(0, 0, 1.5), seg=96)).cut(solid.box((1, 1, 2.1), at=(0, -1.85, 1.05))), \"Stone\")\na.done(collide=\"mesh\")\n", BUILD_, "\"ok\":true", "a body can't pass at"},
