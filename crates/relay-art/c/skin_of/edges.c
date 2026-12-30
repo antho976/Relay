@@ -72,11 +72,15 @@ static void beyond(Dyed *d, const DyedGrid *g, const V3s *lab) {
         next = t;
     }
     for (int k = 0; k < RINGS; k++) d->n->ring[k] = n[k] > 0. ? bad[k] / n[k] : 0.;
+    // The pixel right beyond is often still filled, by whoever drew half a pixel more; the second is what the first smaller copy mixes in.
+    const double here = n[0] > 0. ? (bad[0] - 1.2 * inside) / n[0] : 0., next_ = n[1] > 0. ? bad[1] / n[1] - 1.2 * inside / most(n[0], 1.) : 0.;
+    const bool second = here < .35 && next_ > .6;
+    if (second) lined = long_ * bad[1] / n[1];
     d->n->ring_n = lined / most((double)a->s->big, 1e-9);
-    if (n[0] < 60. || bad[0] - 1.2 * inside < .35 * n[0] || lined < .3 * (double)a->s->big) return;
+    if (n[0] < 60. || !(here > .35 || second) || lined < .3 * (double)a->s->big || !at.n) return;
     const ProbeSpots seen = probe_grouped(m, &at, a->s->big * .08f);
     const float light = (float)(outs > 0. ? (double)out.c[0] / outs : 0.), own = (float)(outs > 0. ? (double)in.c[0] / outs : 0.);
-    dyed_tell(d, "uv_bleed", SAY("%sright beyond the edge of its UV pieces the picture is %s: along %s of seams (%s of them) that mixes in, a %s line from a few metres off. %s", a->of, light < .15f ? "black" : light > .93f ? "white" : "another colour", probe_mm(m, lined), dyed_share(m, lined / most(long_, 1e-12)), light < own ? "dark" : "light", probe_where(m, d->f, &seen, 2, NULL)),
+    dyed_tell(d, "uv_bleed", SAY("%s%s beyond the edge of its UV pieces the picture is %s: along %s of seams (%s of them) that mixes in, a %s line from a few metres off. %s", a->of, second ? "two pixels" : "right", light < .15f ? "black" : light > .93f ? "white" : "another colour", probe_mm(m, lined), dyed_share(m, lined / most(long_, 1e-12)), light < own ? "dark" : "light", probe_where(m, d->f, &seen, 2, NULL)),
         SAY("spread each piece's own colour %u pixels outward over what is unused", (unsigned)most(4., (double)w / 128.)), at, "m", faces);
 }
 
