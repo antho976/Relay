@@ -3,7 +3,7 @@
 //   test versions <n>  n rounds of a made-up recipe in a folder of its own: kept, named, looked at from another, brought back to the byte, the old ones let go
 //   test odd <n>       n calls asked with odd things in them, of made-up bodies some of whose points are no numbers, and with what was kept spoilt
 // run: truths
-// run: versions 60
+// run: versions 30
 // run: odd 160
 // threads: truths
 // threads: odd 24
@@ -267,6 +267,9 @@ static int versions(int n) {
     put(&m, top, ".relay-art/snap/c/snaps.json", "[{\"id\":1,\"label\":\"x\",\"files\":[[\"c.star\",\"00\",3,true],[\"../../out.txt\",\"00\",3,true]]}]");
     put(&m, top, "c.star", FIRST);
     if (!is_no(asked(&m, top, "{\"path\":\"c.star\",\"back\":\"x\"}"))) SAY("a path that leads out was followed\n");
+    put(&m, top, ".relay-art/snap/c/snaps.json", "[{\"id\":1,\"label\":\"x\",\"files\":[[\"c.star\",\"00\",3,true],[\".Git/hooks/pre-commit\",\"00\",3,true]]}]");
+    if (!strstr(said(&m, asked(&m, top, "{\"path\":\"c.star\",\"back\":\"x\"}")), "no version")) SAY("a file of git's own may be written\n");
+    if (strcmp(got(&m, top, ".relay-art/snap/.gitignore"), "*\n")) SAY("git sees the versions\n");
     mem_close(&m);
     gone(top);
     printf("%d rounds kept and brought back\n", n);

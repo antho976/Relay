@@ -98,6 +98,11 @@ static bool write_all(Mem *m, const char *root, const char *rel, const SinceVers
         stuff_doc_set(m, o, "files", files);
         stuff_doc_add(m, all, o);
     }
+    // They are nobody's business but this worktree's: a build must not show in `git status`. Who wants them there writes another text into it.
+    static const char OWN[] = ".relay-art/snap/.gitignore";
+    Bytes had;
+    const char *no;
+    if (!folder_read(m, root, OWN, &had, &no) && !folder_write(m, root, OWN, "*\n", 2, why)) return false;
     const Bytes b = folder_text(m, all);
     return folder_write(m, root, list_of(m, rel), b.p, b.n, why);
 }
