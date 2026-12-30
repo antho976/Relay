@@ -3,12 +3,16 @@
 //   test swims <recipe> 1     a shoal in it wears the shader that moves it, with its numbers, keeps the marks of its points, and nothing else brings that shader
 //   test told <recipe> 1      what is told of a model that moves, of one whose pictures have to be called otherwise, and of one that stands for others
 //   test live <recipe> 1      a light that changes has the shader that changes it and its numbers, one that does not has neither
+//   test outdoors <recipe> 1  a leaf keeps the picture that is only in its model, two of one name both; ground and water have their shaders, numbers and tiles; a
+//                             place is a scene of what was made alone, with its copies turned Godot's way, its sky, sun, lamps and eye
 // run: kit ../tests/whole/small.star 60
 // run: told ../tests/whole/small.star 1
 // run: live godot/live.star 1
 // run: swims ../tests/whole/sea.star 1
+// run: outdoors godot/live.star 1
 #include "built/built.h"
 #include "godot/godot.h"
+#include "godot/outdoors.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,8 +149,115 @@ static void swims(Mem *m, const char *dir, const BuiltOnes *ones) {
         if (with && (!says(file(&out, "SM_Shoal.glb"), "TEXCOORD_2") || says(file(&out, "SM_Perch.glb"), "TEXCOORD_1"))) SAY("marks where none are read, or none where they are\n");
     }
 }
+/// A model of one leaf whose picture stands in it, as those have it that wear a shared one.
+static Bytes leaf(Mem *m, const char *picture) {
+    const char *j = jot_fmt(m, "%-900s", jot_fmt(m, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":8}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":8}],\"images\":[{\"name\":\"T_Leaves_BC\",\"mimeType\":\"image/png\",\"bufferView\":0}],"
+        "\"textures\":[{\"source\":0}],\"accessors\":[{\"componentType\":5126,\"type\":\"VEC3\",\"count\":3,\"min\":[0,0,0],\"max\":[1,6,1]}],\"meshes\":[{\"primitives\":[{\"material\":0,\"attributes\":{\"POSITION\":0}}]}],"
+        "\"materials\":[{\"name\":\"Leaves\",\"doubleSided\":true,\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0},\"extras\":{\"relay\":{\"through\":0.55,\"leaf\":true,\"other\":[1.6,1.2,1.3]}}},{\"name\":\"Ground\"},{\"name\":\"River\"},{\"name\":\"Falls\"}]}"));
+    const uint32_t n = (uint32_t)strlen(j), head[5] = {0x46546c67u, 2, 36 + n, n, 0x4e4f534au}, bin[2] = {8, 0x004e4942u};
+    Bytes b = {0};
+    bytes_put(m, &b, head, sizeof head);
+    bytes_put(m, &b, j, n);
+    bytes_put(m, &b, bin, sizeof bin);
+    bytes_put(m, &b, picture, 8);
+    return b;
+}
+static void wants(const Bytes *b, const char *name, const char *const *has, size_t n) {
+    for (size_t i = 0; i < n; i++) if (!says(b, has[i])) SAY("%s has no %s: %.*s\n", name, has[i], (int)b->n, (const char *)b->p);
+}
+#define WANTS(b, name, ...) do { static const char *const HAS_[] = {__VA_ARGS__}; wants(b, name, HAS_, sizeof HAS_ / sizeof *HAS_); } while (0)
+static void outdoors(Mem *m, const char *dir) {
+    static const char COVER[] = "{\"name\": \"Ground\", \"coats\": [{\"tile\": \"T_Turf\", \"metres\": 2.5, \"dry\": 0.4, \"mean\": [0.1, 0.2, 0.3]}, {\"tile\": \"T_Rock\", \"metres\": 4, \"up\": [0.8, 0.5], \"height\": [3, 9]}], \"uneven\": 0.5, \"seed\": 7, \"wet\": 1.5}",
+        WATER[] = "{\"name\": \"River\", \"color\": [0.5, 0.7, 0.6], \"clear\": 2, \"murk\": 0.3, \"ripple\": 0.6, \"foam\": 1, \"speed\": 2.5, \"metres\": [5, 3], \"ripples\": \"T_Ripples\", \"white\": \"T_White\"}",
+        FALLS[] = "{\"name\": \"Falls\", \"falls\": true, \"speed\": 7, \"metres\": [5, 3], \"ripples\": \"T_Ripples\", \"white\": \"T_White\"}",
+        SCENE[] = "{\"copies\": [{\"asset\": \"SM_Bush\", \"file\": \"copies.bin\"}, {\"asset\": \"SM_Gone\", \"file\": \"copies.bin\"}], \"sky\": {\"file\": \"T_Sky.exr\", \"sun\": {\"lux\": [6, 5, 4], \"way\": [0, 0, -1], \"angle\": 0.6}, \"shade\": [0.2, 0.2, 0.3], "
+            "\"fog\": {\"light\": [0.5, 0.6, 0.7], \"density\": 0.02}}, \"lights\": [{\"location\": [100, 200, 300], \"color\": [1, 0.5, 0.2], \"candela\": 20, \"reach\": 900}, {\"location\": [0, 0, 300], \"way\": [0, 0, -1], \"color\": [1, 1, 1], \"candela\": 5}], "
+            "\"eye\": {\"location\": [0, -500, 170], \"look\": [0, 0, 100], \"fov\": 60}}";
+    JsonWrong wrong;
+    GodotKit *k = godot_kit(m, dir, "place.star");
+    GodotFiles out = {0}, write = {0};
+    Words gone = {0}, made = {0};
+    const Bytes one = leaf(m, "first ..");
+    const Bytes two = leaf(m, "second .");
+    godot_laid(k, "Ground", outdoors_cover(m, jot_read(m, jot_t(COVER), &wrong)));
+    godot_laid(k, "River", outdoors_water(m, jot_read(m, jot_t(WATER), &wrong)));
+    godot_laid(k, "Falls", outdoors_water(m, jot_read(m, jot_t(FALLS), &wrong)));
+    godot_model(k, &(GodotModel){.name = "SM_Bush", .glb = &one}, &out);
+    godot_model(k, &(GodotModel){.name = "SM_Oak", .glb = &two}, &out);
+    // One copy: at (1, 2, 3) metres of Godot, turned a quarter about what is up there. Unreal's is that seen in a mirror.
+    const float copy[10] = {100.f, 300.f, 200.f, 0.f, 0.f, -.70710678f, .70710678f, 1.5f, .9f, 1.1f};
+    LevelFiles files = {0};
+    LevelFile sky = {.name = "T_Sky.exr"};
+    LevelFile strewn = {.name = "copies.bin"};
+    bytes_put(m, &sky.b, "sky", 3);
+    bytes_put(m, &strewn.b, copy, sizeof copy);
+    PUSH(m, files, sky);
+    PUSH(m, files, strewn);
+    PUSH(m, made, "SM_Bush");
+    PUSH(m, made, "SM_Oak");
+    RPlaceds stands = {0};
+    RPlaced p = {.mesh = jot_t("SM_Oak"), .at = d3(4., 5., 6.)};
+    PUSH(m, stands, p);
+    p.mesh = jot_t("SM_Nowhere");
+    PUSH(m, stands, p);
+    outdoors_scene(k, m, "Valley", &stands, &made, jot_read(m, jot_t(SCENE), &wrong), &files);
+    outdoors_scene(k, m, "Nothing", &(RPlaceds){0}, &made, NULL, NULL);
+    godot_done(k, true, &write, &gone);
+    if (memcmp(file(&write, "T_Leaves_BC.png")->p, "first ..", 8) || memcmp(file(&write, "T_Oak_Leaves_BC.png")->p, "second .", 8)) SAY("a leaf has another's picture\n");
+    size_t leaves = 0;
+    for (size_t i = 0; i < write.n; i++) {
+        if (!jot_ends(jot_t(write.p[i].name), ".tres") || !says(&write.p[i].b, "relay_art_leaf.gdshader")) continue;
+        leaves += says(&write.p[i].b, says(&write.p[i].b, "T_Oak_Leaves_BC") ? "path=\"T_Oak_Leaves_BC.png\"" : "path=\"T_Leaves_BC.png\"");
+        WANTS(&write.p[i].b, write.p[i].name, "through = 0.55\n", "cut = 0.4\n", "other = Vector3(1.6, 1.2, 1.3)", "sway = 0.12\n");
+    }
+    if (leaves != 2) SAY("%zu of two materials wear their leaf\n", leaves);
+    WANTS(file(&write, "Ground.tres"), "Ground.tres", "relay_art_cover.gdshader", "path=\"T_Turf_BC.png\"", "path=\"T_Rock_ORM.png\"", "base_is = Vector4(2.5, 0.4, 0, 0)", "over1_lies = Vector4(0.8, 0.5, 1, 6)", "over1_high = Vector2(3, 9)", "wet_on = true", "wet = 1.5\n", "seed = 7\n");
+    if (says(file(&write, "Ground.tres"), "over2")) SAY("ground has a layer nobody gave\n");
+    WANTS(file(&write, "River.tres"), "River.tres", "relay_art_water.gdshader", "path=\"T_Ripples_N.png\"", "path=\"T_White_BC.png\"", "speed = 2.5\n", "ripple_metres = 5\n", "white_metres = 3\n", "absorb = Vector3(", "scatter = Vector3(");
+    WANTS(file(&write, "Falls.tres"), "Falls.tres", "relay_art_falls.gdshader", "path=\"T_White_N.png\"", "speed = 7\n");
+    for (int i = 0; i < 5; i++) (void)file(&write, (const char *const[]){"relay_art_leaf.gdshader", "relay_art_cover.gdshader", "relay_art_water.gdshader", "relay_art_falls.gdshader", "relay_art_copies.gd"}[i]);
+    const Bytes *v = file(&write, "Valley.tscn");
+    WANTS(v, "Valley.tscn", "[node name=\"SM_Oak_1\" parent=\"Things\"", "0, 0, 1, 4, 6, -5)", "path=\"relay_art_copies.gd\"", "of = ExtResource(", "path=\"T_Sky.exr\"", "type=\"DirectionalLight3D\"", "type=\"OmniLight3D\"", "type=\"SpotLight3D\"", "fog_enabled = true", "type=\"Camera3D\"", "0, 1.7, -5)");
+    // Forty bytes in sixteenths of a base of 64: where it is, its turn about y, how large, how light and warm.
+    const float ours[10] = {1.f, 2.f, 3.f, 0.f, .70710678f, 0.f, .70710678f, 1.5f, .9f, 1.1f};
+    const uint8_t *at = memmem(v->p, v->n, "PackedByteArray(\"", 17);
+    float got[10] = {0};
+    if (!at) SAY("no copies\n");
+    at += 17;
+    for (size_t i = 0; i < 40; i++) {
+        static const char OF[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const size_t bit = i * 8, c = bit / 6;
+        const uint32_t two_ = (uint32_t)(strchr(OF, at[c]) - OF) << 6 | (uint32_t)(strchr(OF, at[c + 1]) - OF);
+        ((uint8_t *)got)[i] = (uint8_t)(two_ >> (4 - bit % 6));
+    }
+    for (int i = 0; i < 10; i++) if (!(fabsf(got[i] - ours[i]) < 1e-6f)) SAY("number %d of a copy is %g and not %g\n", i, (double)got[i], (double)ours[i]);
+    if (says(v, "SM_Gone") || says(v, "Nowhere")) SAY("what was not made stands there\n");
+    for (size_t i = 0; i < write.n; i++) if (!strcmp(write.p[i].name, "Nothing.tscn")) SAY("a scene of nothing\n");
+    // A model of somebody else's, with any byte of it another: its picture is taken out of it where it is whole, and nothing is read past its end.
+    uint32_t dice = 5;
+    size_t took = 0;
+    for (int i = 0; i < 1500; i++) {
+        Mem own;
+        mem_open(&own);
+        Bytes b = leaf(&own, "first ..");
+        // Mostly its numbers: a text that is none is thrown away whole.
+        for (int n = 0; n < 4; n++) {
+            uint8_t *at = &b.p[20 + next(&dice) % (b.n - 20)];
+            if (*at >= '0' && *at <= '9') *at = (uint8_t)('0' + next(&dice) % 10); else if (next(&dice) % 40 == 0) *at = (uint8_t)next(&dice);
+        }
+        GodotKit *c = godot_kit(&own, dir, "place.star");
+        GodotFiles o = {0}, l = {0};
+        Words left = {0};
+        godot_model(c, &(GodotModel){.name = "SM_Bush", .glb = &b}, &o);
+        godot_done(c, true, &l, &left);
+        for (size_t f = 0; f < l.n; f++) took += !strcmp(l.p[f].name, "T_Leaves_BC.png");
+        mem_close(&own);
+    }
+    if (!took || took == 1500) SAY("%zu of 1500 spoilt models have a picture\n", took);
+    printf("%zu files, %zu of 1500 spoilt models with their picture\n", write.n, took);
+}
 int main(int argc, char **argv) {
-    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live") && strcmp(argv[1], "swims"))) return 2;
+    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live") && strcmp(argv[1], "swims") && strcmp(argv[1], "outdoors"))) return 2;
     char dir[] = "/tmp/art-godot-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     Mem m;
@@ -170,6 +281,13 @@ int main(int argc, char **argv) {
         mem_close(&m);
         if (rmdir(dir)) SAY("the folder is not empty\n");
         printf("told as it is meant\n");
+        return 0;
+    }
+    if (!strcmp(argv[1], "outdoors")) {
+        outdoors(&m, dir);
+        make_close(t);
+        mem_close(&m);
+        if (rmdir(dir)) SAY("the folder is not empty\n");
         return 0;
     }
     if (!strcmp(argv[1], "swims")) {

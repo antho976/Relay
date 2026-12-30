@@ -30,5 +30,5 @@ world.ground("mud"|"sand"|"snow"|"earth", size=(3, 3), wet=.7, pressed=[{"boot":
 render("valley", size=(1920, 1080))  sees the place by its eye under its sky, unless it says of=, camera= or light=
 render("oak", camera={"on": "SM_Oak", "near": 9, "tilt": 4, "lens": 32})  {"from": (x, y), "to": (x, y), "up": 1.7} stands on the ground
 Strewn things are copies: a hundred thousand cost little more than one. Grass by per_m2 with far= and thin=.
-A build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it.
+A build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it. For Godot it is <recipe>.tscn: instance that.
 Whole places to start from, in crates/relay-art/recipes: valley dusk dawn street brook wood (.star).
