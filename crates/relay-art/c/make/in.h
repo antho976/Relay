@@ -189,6 +189,9 @@ Why make_staged(Mem *m, const RAssetRecipe *a, const Mesh *whole, Words *mats, u
 // ---- asset.c
 /// Of what each triangle is as the recipe has it, before all of them became one painted material: the first part with that material. None where it can't be told.
 Ids make_kinds(Mem *m, const RAssetRecipe *a, const Mesh *of);
+/// Nobody would take the thing for the same one: most of a stuff that is more than a little of it is gone. An export refuses that (check/check.c, "lod_lost").
+bool make_gone_much(const SolidGone *g);
+bool make_lost_much(Mem *m, const RAssetRecipe *a, const Mesh *whole, const Mesh *far, unsigned threads);
 /// One as it was built, for what hangs on a figure or is let go. All of `m`.
 typedef struct { Mesh mesh; Words mats; V3 at; } MakePiece;
 LIST(MakePiece, MakePieces);

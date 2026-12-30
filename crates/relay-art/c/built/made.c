@@ -39,7 +39,7 @@ static void far_lost(Caught *c, const Mesh *far) {
         const SolidGone *x = &g.p[i];
         if (x->share < .5 || x->kind >= c->a->parts.n) continue;
         const RPart *p = &c->a->parts.p[x->kind];
-        PUSH(c->m, c->b->notes, jot_fmt(c->m, "%sLOD%zu, %zu triangles, has lost %.0f%% of %.*s (line %u), such as at (%.3g, %.3g, %.3g)", gone_much(x) ? "!" : "", c->b->far.n, faces_of(far), x->share * 100.,
+        PUSH(c->m, c->b->notes, jot_fmt(c->m, "%sLOD%zu, %zu triangles, has lost %.0f%% of %.*s (line %u), such as at (%.3g, %.3g, %.3g)", make_gone_much(x) ? "!" : "", c->b->far.n, faces_of(far), x->share * 100.,
             (int)p->mat.n, p->mat.p, p->span.line, (double)x->at.c[0], (double)x->at.c[1], (double)x->at.c[2]));
     }
     mem_close(&own);

@@ -11,6 +11,7 @@
 // run: pairs ../tests/whole/pairs.star
 // run: far ../tests/whole/far.star
 // run: auto ../tests/whole/auto.star
+// run: auto ../tests/mixed/look_far_states.star
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
 #include "check/toml.h"

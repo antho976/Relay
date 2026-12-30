@@ -17,7 +17,7 @@ def deep(u, v):
     side = abs(u - .5) * 2
     a, b = (u - .475) / .045, (v - .098) / .012
     return .03 + .55 * side * side * side + .42 / (1 + a * a * a * a + b * b * b * b) + .08 * v
-land = one("SM_Land", world.terrain(2000, 330, "mountains", seed=12, tris=700000, plan=deep, pads=[(-50, -799, 9)]), mat="Land")
+land = one("SM_Land", world.terrain(2000, 330, "mountains", seed=12, tris=700000, plan=deep, pads=[(-50, -799, 11)]), mat="Land")
 M = world.rock(150, "mount", seed=9)
 mount = one("SM_Mount", M, mat="Rock", tris=400000)
 keep = one("SM_Castle", world.castle(170, on=M, lit=.5, seed=3))

@@ -109,6 +109,13 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
             if (solid_fewer(m, &o.mesh, many > 4 ? many : 4, 0.f, &less)) break;
             far.mesh = less;
         }
+        // Which versions there are was chosen here, so none is one an export refuses (make/asset.c): a ball beside many chips was thinned to a tent.
+        if (make_lost_much(m, a, &o.mesh, &far.mesh, threads)) {
+            const size_t many = (size_t)((float)faces_of(&o.mesh) * SPOT(share_, i));
+            bool fair;
+            if (again || solid_sparser(m, &o.mesh, many > 4 ? many : 4, solid_thin_far, NULL, make_kinds(m, a, &o.mesh), &fair, &far.mesh)) continue;
+            if (make_lost_much(m, a, &o.mesh, &far.mesh, threads)) continue;
+        }
         if (last * 4 < faces_of(&far.mesh) * 5) continue;
         last = faces_of(&far.mesh);
         far = by_itself(m, &far);
