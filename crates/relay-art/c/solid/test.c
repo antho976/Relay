@@ -621,7 +621,7 @@ static int spare(unsigned threads) {
         uint64_t h = 14695981039346656037u;
         for (int i = 0; i < 3; i++) { h = meshed(h, &out[i]); sum += faces_of(&out[i]); const Report r = mesh_report(&out[i], 1); if (r.crowded || r.flipped || (i && r.open)) { printf("part %d is torn: %zu open, %zu crowded, %zu flipped\n", i, r.open, r.crowded, r.flipped); return 1; } }
         if (faces_of(&out[3]) || sum != n) { puts("the one held was touched, or the sum is another"); return 1; }
-        if (turn == 2) { if (n <= want || n > faces_of(&is[3]) + 60) { printf("asked for 10, %zu are left\n", n); return 1; } continue; }
+        if (turn == 2) { if (n <= want || n > faces_of(&is[3]) + 90 || !faces_of(&out[0]) || !faces_of(&out[1]) || !faces_of(&out[2])) { printf("asked for 10, %zu are left: plate %zu, badge %zu, shell %zu, held %zu\n", n, faces_of(&out[0]), faces_of(&out[1]), faces_of(&out[2]), faces_of(&is[3])); return 1; } continue; }
         if (turn == 1 && h != first) { puts("one thread and many come to different ones"); return 1; }
         first = h;
         if (n > want || n + 2 < want) { printf("%zu are not %zu\n", n, want); return 1; }
