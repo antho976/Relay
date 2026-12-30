@@ -11,7 +11,7 @@ typedef struct { uint32_t v, tri, shell; float w[3], far; bool under; } Sits;   
 LIST(Sits, SitsList);
 LIST(Ids, IdsList);
 /// More than that looks whole: skin inside out, and skin drawn out, in squares of how thick it is there; how many times as long that is; and the volume that is kept.
-static const float FOLD = 0.45f, DRAWN = 0.3f, LONG = 3.f, THIN = 0.66f;
+static const float FOLD = 0.9f, DRAWN = 0.3f, LONG = 3.f, THIN = 0.66f;
 struct BonesLook {
     const Figure *f; float size; Ids spot, shell; size_t shells; Floats area; IdsList of; Floats large; SitsList sits; V3s way; Ids mat;
 };
@@ -149,7 +149,9 @@ static void pieces(Mem *m, const BonesLook *l, V3s a, Mem *keep, BonesBend *x) {
             for (size_t i = 0; i < all.n; i++) other |= i != k && all.p[i].a == p->a && all.p[i].n && all.p[i].least_ <= 0.f;
             if (!other) told(keep, x, (BonesFault){.kind = BONES_OFF, .much = p->least_, .at = p->at, .now = p->now, .of = shell_mat(l, p->a), .by = shell_mat(l, p->b)});
         }
-        if (p->any && p->area > 0.0003f * l->size * l->size) told(keep, x, (BonesFault){.kind = BONES_THROUGH, .much = p->deep, .area = p->area, .at = p->at, .now = p->now, .way = p->way, .of = shell_mat(l, p->a), .by = shell_mat(l, p->b)});
+        // Two pieces of one stuff may only be stuck into each other, a neck into a trunk: a little of the one looks out of the other in any pose.
+        const bool alike = !strcmp(shell_mat(l, p->a), shell_mat(l, p->b));
+        if (p->any && p->area > 0.0003f * l->size * l->size && (!alike || p->deep > 0.02f * l->size)) told(keep, x, (BonesFault){.kind = BONES_THROUGH, .much = p->deep, .area = p->area, .at = p->at, .now = p->now, .way = p->way, .of = shell_mat(l, p->a), .by = shell_mat(l, p->b)});
     }
 }
 // ---- one skin: what it holds of its room, and where it stands inside out
@@ -221,7 +223,8 @@ static void rooms(Mem *m, const BonesLook *l, V3s a, V3s b, Floats on, V3 at, fl
         if (s > out.much) { out.much = s; out.at = middle_of(was, c, t); out.now = p; out.way = unit(n); }
     }
     x->drawn = out.area / (broad * broad);
-    if (x->drawn > DRAWN) PUSH(keep, x->faults, out);
+    // Torn right through it counts though it be narrow: a forearm that hangs on the head.
+    if (x->drawn > DRAWN || (out.much > 8.f && x->drawn > DRAWN / 8.f)) PUSH(keep, x->faults, out);
     x->folded = f.area / (broad * broad);
     if (x->folded > FOLD) PUSH(keep, x->faults, f);
 }

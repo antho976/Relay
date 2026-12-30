@@ -230,7 +230,7 @@ static void wrong(unsigned threads) {
         if (!(h.p[bare].c[1].by > 0.05f)) SAY("hangs on one bone, on skin that hangs on two");
         bent(what, m, &b, &x, h, threads);
         Hangs y = again(m, h); BonesBent t;
-        for (size_t v = bare; v < wart; v++) single(&y, v, (uint16_t)bone_of(&b, "leg_1_01_l"));
+        for (size_t v = bare; v < wart; v++) single(&y, v, (uint16_t)bone_of(&b, "leg_2_01_l"));
         t = bend(m, &b, &x, y, threads); if (!told_of(&t, BONES_OFF)) SAY("comes off, and that is not told");
         what = "sleeve"; y = again(m, h);
         for (size_t v = wart; v < x.at.n; v++) single(&y, v, (uint16_t)bone_of(&b, "leg_2_01_r"));
