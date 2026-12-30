@@ -1,5 +1,6 @@
 // Steps of a clay put down, moved and made larger, and what a recipe's words are looked up by.
 #include "rough/in.h"
+#include "globe/globe.h"
 
 static const V3 WAYS[3] = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}};
 static V3 over(V3 p) { return v3(-p.c[0], p.c[1], p.c[2]); }
@@ -95,7 +96,7 @@ void knead_shut(Mem *m, V3s *at, Tris *tris) {
     #undef LEADS
     mem_close(&own);
 }
-static const char *mark_of(const char *mat) { return !strcmp(mat, "Eye") ? "eye" : !strcmp(mat, "Claw") ? "claw" : !strcmp(mat, "Horn") ? "horn" : !strcmp(mat, "Teeth") ? "teeth" : NULL; }
+static const char *mark_of(const char *mat) { return !strcmp(mat, "Eye") || globe_is_clear(mat) ? "eye" : !strcmp(mat, "Claw") ? "claw" : !strcmp(mat, "Horn") ? "horn" : !strcmp(mat, "Teeth") ? "teeth" : NULL; }
 void knead_group(Mem *m, RoughSteps *s, const HumanGroup *g, bool open, const Box3 *within) {
     Tris t = {0};
     V3s at = {0};

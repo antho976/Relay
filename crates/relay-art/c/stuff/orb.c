@@ -21,6 +21,24 @@ RLayers stuff_globe_paint(Mem *m, const RGlobes *of) {
 #undef SEEN
     return all;
 }
+GlobeEye stuff_flesh_eye(RD3Opt color) {
+    GlobeEye o;
+    if (!globe_kind("human", &o)) give_up("a man has no eye");
+    globe_dye(&o, narrow(color.is ? color.v : made_hex("#b98a1f")));
+    o.far = v3(.45f, .10f, .06f); o.veins = 1.f;
+    return o;
+}
+static Text kept_name(Mem *m, GlobeName n) { const size_t l = strlen(n.c); size_t cap = 0; char *o = mem_grow(m, NULL, &cap, l + 1, 1); memcpy(o, n.c, l + 1); return (Text){o, l}; }
+static const char *grown_kind(const RGraftEye *e, char out[24]) { const size_t n = e->kind.n && e->kind.n < 24 ? e->kind.n : 0; copy(out, n ? e->kind.p : "human", n ? n : 6); if (n) out[n] = 0; return out; }
+GlobeEye stuff_grown_eye(const RGraftEye *e) {
+    char kind[24];
+    GlobeEye o;
+    if (!e->kind.n) return stuff_flesh_eye(e->color);
+    if (!globe_kind(grown_kind(e, kind), &o)) give_up("an eye of a kind that is none");
+    if (e->color.is) globe_dye(&o, narrow(e->color.v));
+    return o;
+}
+Text stuff_grown_clear(Mem *m, const RGraftEye *e) { char kind[24]; const GlobeEye o = stuff_grown_eye(e); return kept_name(m, globe_clear_name(&o, grown_kind(e, kind))); }
 RStuff stuff_cornea(Text name, D3 back, RSpan span) {
     return (RStuff){.name = name, .color = {true, d3(1., 1., 1.)}, .rough = {true, 0.}, .metal = {true, 0.}, .glass = 1., .ior = {true, 1.336}, .back = {back.c[0] + back.c[1] + back.c[2] > 0., back}, .span = span};
 }

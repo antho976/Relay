@@ -23,7 +23,7 @@ static V3 dyed(Bound *b, const char *name, V3 usual) {
 static RShape shaped(const GlobeMesh *g) { return (RShape){.is = SHAPE_MESH, .mesh = {.positions = g->at, .tris = g->tris, .uvs = {true, g->uv}}}; }
 Val call_globe(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "eye", 0, "kind", "at", "look", "r", "both", "color", "inner", "pupil", "open", "narrow", "iris", "bulge", "deep", "white", "veins", "shine", "turn", "seed", "mat", "clear", "round", "px");
+    OPTIONS(b, "eye", 0, "kind", "at", "look", "r", "both", "color", "inner", "pupil", "open", "narrow", "iris", "bulge", "deep", "white", "veins", "shine", "turn", "seed", "mat", "clear", "wet", "round", "px");
     static const char *const PUPILS[] = {"round", "slit", "level"};
     const Text kind = text(&b, "kind", "human");
     char word[24] = "";
@@ -66,7 +66,7 @@ Val call_globe(CALL_ARGS) {
     const double turn = call_turned(s, real(&b, "turn", 0.), "eye() `turn`");
     const bool both = flag(&b, "both", false);
     const uint32_t round = count_both(&b, "round", 40, 8, 256) / 4 * 4, px = count_both(&b, "px", 1024, 64, 4096);
-    REyes o = {.mat = text(&b, "mat", "Eye"), .clear = text(&b, "clear", skin), .size = px, .span = here(s)};
+    REyes o = {.mat = text(&b, "mat", "Eye"), .clear = text(&b, "clear", skin), .wet = flag(&b, "wet", true), .size = px, .span = here(s)};
     if (BAD) return WRONG_;
     if (!(dlen(look) > 1e-9)) STOP("eye() `look` is the way it looks, such as (0, -1, 0), not nothing");
     if (both && fabs(at.c[0]) < 1e-9) STOP("eye() both=True puts another in the mirror at -x: `at` has to be off the middle, x is 0");

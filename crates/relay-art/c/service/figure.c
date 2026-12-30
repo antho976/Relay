@@ -622,12 +622,26 @@ static Tree *picture_packed(FigureCall *k, const char *rel, const char *out) {
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
     return v;
 }
+static Tree *as_numbers(FigureCall *k, const char *rel, const char *out) {
+    Mem *m = k->m, *own = k->own;
+    const char *p = service_inside(m, k->root, jot_t(rel), &k->wrong), *why;
+    Bytes b, to = {0};
+    Tree *v;
+    if (!p) return NULL;
+    if (!jot_ends(jot_t(rel), ".glb")) return WRONG(k, "a .npz is made of a .glb, which `export` writes of a recipe: not of %s", rel);
+    if ((why = service_read(own, p, false, &b)) || (why = service_numbers(own, b.p, b.n, stem(own, p), k->threads, &to, &v))) return WRONG(k, "%s: %s", rel, why);
+    if (!written(k, out, &to)) return NULL;
+    v = jot_copy(m, v);
+    jot_set(m, v, "written", jot_words(m, jot_t(out)));
+    return v;
+}
 Tree *service_convert(FigureCall *k) {
     Mem *m = k->m, *own = k->own;
     const char *rel = said(k, "path"), *out = said(k, "out"), *why;
     if (!rel) return WRONG(k, "convert needs path");
     if (out && jot_ends(jot_t(out), ".ktx2")) return picture_packed(k, rel, out);
-    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree, or a .ktx2 for a picture");
+    if (out && jot_ends(jot_t(out), ".npz")) return as_numbers(k, rel, out);
+    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree, a .npz for numpy, or a .ktx2 for a picture");
     ServiceSmall light;
     if ((why = service_small_ask(m, k->req, false, k->threads, &light))) return WRONG(k, "%s", why);
     light.want.plain = false;

@@ -89,7 +89,7 @@ float globe_out(const GlobeEye *e, float a, float turn) {
     const float mid = e->apex - e->curve, s = mid * sinf(a), in = e->curve * e->curve - s * s;
     if (in <= 0.f) return 1.f + FILM;
     // The cornea's own ball where it stands out of the white's, and an even run from the one to the other.
-    const float x = mid * cosf(a) + sqrtf(in) - 1.f, k = .012f, up = .5f * (x + sqrtf(x * x + k * k));
+    const float x = mid * cosf(a) + sqrtf(in) - 1.f, k = .022f, up = .5f * (x + sqrtf(x * x + k * k));
     return 1.f + FILM + up * (1.f - eased((a - globe_edge(e, turn)) / OVER));
 }
 float globe_iris(const GlobeEye *e, float q, float turn) {
@@ -179,6 +179,16 @@ GlobeMesh globe_clear(Mem *m, const GlobeEye *e, uint32_t round) {
     return l.o;
 }
 
+const char *const globe_MARKS[2] = {"grown", "round"};
+V2 globe_mark(V3 at) {
+    // A place of the iris, which lies within the ball, is told as the one of the ball right before it.
+    const float w = hypotf(at.c[0], at.c[1]), a = at.c[2] > 0.f && w * w + at.c[2] * at.c[2] < .995f ? asinf(leastf(w, 1.f)) : atan2f(w, at.c[2]), by = leastf(a / 3.2f, .5f) / mostf(w, 1e-6f);
+    return (V2){{.5f + by * at.c[0], .5f + by * at.c[1]}};
+}
+V3 globe_marked(float across, float up) {
+    const float x = across - .5f, y = up - .5f, far = hypotf(x, y), a = far * 3.2f, by = sinf(a) / mostf(far, 1e-6f);
+    return v3(x * by, y * by, cosf(a));
+}
 void globe_put(GlobeMesh *g, const GlobeStand *s) {
     for (size_t i = 0; i < g->at.n; i++) { const V3 p = g->at.p[i]; g->at.p[i] = add(s->at, add(add(mul(s->axes[0], p.c[0]), mul(s->axes[1], p.c[1])), mul(s->axes[2], p.c[2]))); }
     if (dot(cross(s->axes[0], s->axes[1]), s->axes[2]) < 0.f) for (size_t i = 0; i < g->tris.n; i++) { Tri *t = &g->tris.p[i]; const uint32_t v = t->v[1]; t->v[1] = t->v[2]; t->v[2] = v; }
@@ -269,13 +279,13 @@ GlobeLook globe_look(const GlobeEye *e, V3 p) {
         const float big = one(w, ring, seed + 38);
         if (big > .45f) {
             const float dx = (cx - (float)c - .5f - .25f * (one(w, ring, seed + 39) - .5f)) / (wide * big), dy = (s - mid_ - .14f * (one(w, ring, seed + 40) - .5f)) / (.15f * big);
-            pit = mostf(pit, eased((1.f - dx * dx - dy * dy + .35f * (f3 - .5f)) / .55f) * (ring ? .6f : 1.f));
+            pit = mostf(pit, eased((1.f - dx * dx - dy * dy + .9f * (f2 - .5f) + .5f * (f3 - .5f)) / 1.1f) * (ring ? .6f : 1.f));
         }
     }
     pit *= e->crypts;
     // Folds round it, that an open pupil lays.
     const float fold = eased((s - .55f) / .2f) * (.5f + .5f * sinf((s + .02f * f1) * 46.f)) * .5f;
-    float light = mixed(.34f, 1.66f, thread) * (1.f - .62f * pit) * (1.f + .40f * frill) * (1.f - .10f * fold);
+    float light = mixed(.34f, 1.66f, thread) * (1.f - .60f * pit) * (1.f + .40f * frill) * (1.f - .10f * fold);
     // Next to the pupil it is another colour, and a dark hem stands round that.
     const float within_ = 1.f - eased((s - frill_at + .10f) / .24f);
     V3 c = lerp(e->color, e->inner, within_ * (.55f + .4f * thread));
@@ -291,7 +301,7 @@ GlobeLook globe_look(const GlobeEye *e, V3 p) {
     // Within the clear of the eye nothing shines: what mirrors is the cornea before it.
     o.rough = mixed(mixed(.62f, 1.f, dark), o.rough, white);
     o.pupil = dark > .5f ? 1.f : 0.f;
-    o.rise = mixed((.0065f * (thread - .5f) - .016f * pit + .010f * frill - .004f * fold) * (1.f - dark), o.rise, white);
+    o.rise = mixed((.0065f * (thread - .5f) - .011f * pit + .010f * frill - .004f * fold) * (1.f - dark), o.rise, white);
     return o;
 }
 GlobeLook globe_seen(const GlobeEye *e, const GlobeStand *s, V3 p) {

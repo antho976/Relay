@@ -1,6 +1,7 @@
 // One asset made: its parts, each on its own thread, joined and finished, painted, its sparser versions and its pieces. src/engine.rs, `asset`,
 // with src/build.rs and `placed` of src/shapes.rs.
 #include "make/in.h"
+#include "make/wetted.h"
 #include "stuff/own.h"
 #include "stuff/sewn.h"
 
@@ -639,6 +640,7 @@ static Fault made_of(const Making *w, Mem *m, MakeFiles *out) {
         Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole};
         share(parts.n, 1, w->threads, thin_some, &q);
     }
+    make_wetted(w->m, a, parts.p, parts.n);
     LIST(HullBox, HullBoxes);
     HullBoxes hulls = {0};
     for (size_t i = 0; i < a->hulls.n; i++) PUSH(w->m, hulls, (HullBox){a->hulls.p[i].size, a->hulls.p[i].xf});

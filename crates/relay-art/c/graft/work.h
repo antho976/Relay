@@ -1,6 +1,7 @@
 // What the files of c/graft share: the soup a skin is taken apart into (soup.c), and the place on it where something is put (site.c).
 #pragma once
 #include "graft/graft.h"
+#include "stuff/orb.h"
 #include "hide/in.h"
 #include "mesh/bvh.h"
 

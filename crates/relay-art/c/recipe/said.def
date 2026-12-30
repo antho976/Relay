@@ -610,6 +610,7 @@ FIELDS(RFieldGlobe,
 STRUCT(REyes, "Eyes",
     F(Text, mat, 0)
     F(Text, clear, 0)
+    F(bool, wet, 0)
     F(RGlobes, of, 0)
     F(uint32_t, size, 0)
     F(RSpan, span, 0))
@@ -2153,7 +2154,10 @@ STRUCT(RGraftEye, "Eye",
     F(double, sunk, 0)
     F(double, turn, 0)
     F(Text, ball, 0)
-    F(Text, flesh, 0))
+    F(Text, flesh, 0)
+    // Whose (c/globe), a man's if it is not said, and the iris's colour.
+    F(Text, kind, NEWER)
+    F(RD3Opt, color, NEWER))
 
 // src/rig/graft/horn.rs
 STRUCT(RGraftHorn, "Horn",

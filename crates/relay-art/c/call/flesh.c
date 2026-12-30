@@ -6,7 +6,7 @@
 
 const char *const call_FAT[7] = {"at", "much", "sag", "folds", "wide", "drop", "both"};
 const char *const call_MAW[18] = {"at", "wide", "high", "deep", "teeth", "long", "rows", "bend", "uneven", "missing", "lip", "tongue", "drawn", "turn", "both", "seed", "flesh", "fang"};
-const char *const call_EYE[9] = {"at", "size", "open", "sunk", "turn", "both", "seed", "ball", "flesh"};
+const char *const call_EYE[11] = {"at", "size", "open", "sunk", "turn", "both", "seed", "ball", "flesh", "kind", "color"};
 const char *const call_CRUST[12] = {"at", "kind", "much", "size", "thick", "spikes", "long", "reach", "color", "both", "seed", "mat"};
 const char *const call_HORN[13] = {"at", "kind", "long", "thick", "bend", "turn", "lean", "to", "many", "uneven", "both", "seed", "mat"};
 const char *const call_SKIN[14] = {"kind", "at", "much", "size", "reach", "long", "turn", "both", "seed", "age", "pores", "wrinkles", "veins", "on"};
@@ -358,6 +358,19 @@ void call_eye(FleshOf *f, Bound *b, RSpan span) {
     e.turn = degrees(b, "turn", 0., 360.);
     e.ball = text(b, "ball", "Eyeball");
     e.flesh = text(b, "flesh", "Flesh");
+    e.kind = text(b, "kind", "");
+    e.color = dye(b, "eye() `color`");
+    if (!BAD && e.kind.n) {
+        const char *all[GLOBE_KINDS];
+        GlobeEye is;
+        for (size_t i = 0; i < GLOBE_KINDS; i++) all[i] = globe_kinds[i].name;
+        if (!globe_kind(call_say(s, "%.*s", (int)e.kind.n, e.kind.p), &is)) { none_such(s, "eye", "kind", e.kind, all, GLOBE_KINDS, ""); return; }
+    }
+    for (size_t i = 0; i < f->f->grafts.n && !BAD; i++) {
+        const RGraftWhat *had = &AT(f->f->grafts, i).what;
+        if (had->is != GRAFT_WHAT_EYE || !recipe_alike(had->eye.ball, e.ball) || (recipe_alike(had->eye.kind, e.kind) && had->eye.color.is == e.color.is && !memcmp(&had->eye.color.v, &e.color.v, sizeof e.color.v))) continue;
+        star_fail(s, "eye(): another here looks otherwise and is painted as %q too: give this one a ball= of its own", e.ball);
+    }
     g.both = flag(b, "both", false);
     g.seed = count(b, "seed", 1, 0);
     g.what = (RGraftWhat){.is = GRAFT_WHAT_EYE, .eye = e};

@@ -234,7 +234,7 @@ static void hung_on(Mem *m, HumanGroup *g, uint16_t bone) {
     for (size_t v = 0; v < g->at.n; v++) { AT(g->hang, v) = (Shares){0}; PUSH(m, AT(g->hang, v), ((Share){bone, 1.f})); }
 }
 /// The ball of an eye and the clear skin before it, which stay and turn as one.
-static bool of_eye(const char *mat) { return !strcmp(mat, "Eye") || !strcmp(mat, "Cornea"); }
+static bool of_eye(const char *mat) { return !strcmp(mat, "Eye") || globe_is_clear(mat); }
 static void lay_aside(const AsideTo *t, Aside x) {
     Mem *m = t->m;
     size_t n = x.s.at.n;

@@ -136,7 +136,7 @@ Bytes import_npz_of(Mem *m, const ImportArray *of, size_t n) {
     for (size_t i = 0; i < n; i++) {
         const ImportArray *a = &of[i];
         const size_t size = a->rows * a->deep * a->each * a->size, from = out.n;
-        const char *shape = a->deep > 1 && a->each > 1 ? solid_why(m, "%zu, %zu, %zu", a->rows, a->deep, a->each) : solid_why(m, "%zu, %zu", a->rows, a->deep > 1 ? a->deep : a->each);
+        const char *shape = a->deep > 1 && a->each > 1 ? solid_why(m, "%zu, %zu, %zu", a->rows, a->deep, a->each) : a->deep > 1 || a->each > 1 ? solid_why(m, "%zu, %zu", a->rows, a->deep > 1 ? a->deep : a->each) : solid_why(m, "%zu,", a->rows);
         const char *head = solid_why(m, "{'descr': '%s%c%zu', 'fortran_order': False, 'shape': (%s), }", a->size > 1 ? "<" : "|", a->kind, a->size, shape), *name = solid_why(m, "%s.npy", a->name);
         // The numbers begin at a multiple of 64.
         const size_t wide_ = (10 + strlen(head) + 1 + 63) / 64 * 64;

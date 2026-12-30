@@ -245,12 +245,14 @@ static void adopted(Star *s) {
     }
 }
 /// One material gets a picture of its own, laid as its parts say.
-static void with_picture(Star *s, RTexture *t, Text mat, uint32_t size) {
+static void with_picture(Star *s, RTexture **on, Text mat, uint32_t size) {
+    RTexture *t = NEW(RTexture, **on);          // another figure may have the same, and folk.piece() has it as it was
     RTexSet own = {.name = mat, .size = size, .margin = 2, .keep = true}; RTexSets sets = {0};
     ADD(own.mats, mat);
     for (size_t j = 0; j < t->sets.n; j++) ADD(sets, t->sets.p[j]);
     ADD(sets, own);
     t->sets = sets;
+    *on = t;
 }
 /// Eyes with a cornea are painted, each kind on a picture of its own, and what is over them is clear: where a recipe says no other.
 static void eyed(Star *s) {
@@ -260,7 +262,7 @@ static void eyed(Star *s) {
         if (painted(a->texture, e->mat) || stuff_of(s, e->mat) || tiled(s, e->mat) || covered(s, e->mat)) continue;
         if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
         also_painted(s, &a->texture, (RTextMat){e->mat, {stuff_globe_paint(store(s)->m, &e->of)}});
-        with_picture(s, a->texture, e->mat, e->size);
+        with_picture(s, &a->texture, e->mat, e->size);
     }
     // Those of a figure that human() and beast() put in: their ball lies on a picture of its own, unless it is painted otherwise or the recipe has put it on another.
     for (size_t i = 0; i < recipe(s)->figures.n; i++) {
@@ -268,7 +270,8 @@ static void eyed(Star *s) {
         if (!(f->human || (f->beast && !f->bird))) continue;
         for (size_t k = 0; on && k < on->b.layers.n && !p; k++) if (on->b.layers.p[k].color && on->b.layers.p[k].color->is == PAINT_GLOBE) p = on->b.layers.p[k].color;
         for (size_t k = 0; p && k < f->texture->sets.n; k++) there |= in_texts(&f->texture->sets.p[k].mats, T("Eye"));
-        if (p && !there) with_picture(s, f->texture, T("Eye"), f->texture->size < 1024 ? f->texture->size : 1024);
+        const uint32_t enough = f->beast && f->beast->height < .5 ? 512 : 1024;          // a cat's eye is half as large as a man's
+        if (p && !there) with_picture(s, &f->texture, T("Eye"), f->texture->size < enough ? f->texture->size : enough);
     }
 }
 /// What lives in the sea comes in its own colours. Its fins, which let light through, and a shoal, which moves, have pictures of their own.
@@ -495,17 +498,21 @@ static void near_stuffs(Star *s) {
         }
     }
 }
-/// The clear skin over the eyes of human() and beast(), each kind's own.
+/// The clear skin over the eyes of human(), beast() and eye(), each kind's own.
+static void clear_eye(Star *s, RFigureRecipe *f, Text skin, const GlobeEye *e) {
+    bool there = stuff_of(s, skin) || painted(f->texture, skin);
+    for (size_t k = 0; k < f->stuffs.n; k++) there |= recipe_alike(f->stuffs.p[k].name, skin);
+    if (!there) ADD(f->stuffs, stuff_cornea(skin, wide(e->back), f->span));
+}
 static void clear_eyes(Star *s) {
     for (size_t i = 0; i < recipe(s)->figures.n; i++) {
-        RFigureRecipe *f = &recipe(s)->figures.p[i]; bool there = false;
-        if (!(f->human || (f->beast && !f->bird))) continue;
-        GlobeEye e; char kind[24] = "human"; Text skin;
-        if (f->beast && f->beast->kind.n < sizeof kind) { copy(kind, f->beast->kind.p, f->beast->kind.n); kind[f->beast->kind.n] = 0; }
-        const char *own = f->beast ? globe_beast(kind, (float)f->beast->height, &e) : globe_kind("human", &e) ? "human" : "";
-        skin = recipe_words(call_say(s, "%s", globe_clear_name(&e, own).c));
-        for (size_t k = 0; k < f->stuffs.n; k++) there |= recipe_alike(f->stuffs.p[k].name, skin);
-        if (!there && !stuff_of(s, skin) && !painted(f->texture, skin)) ADD(f->stuffs, stuff_cornea(skin, wide(e.back), f->span));
+        RFigureRecipe *f = &recipe(s)->figures.p[i]; GlobeEye e; char kind[24] = "human";
+        if (f->human || (f->beast && !f->bird)) {
+            if (f->beast && f->beast->kind.n < sizeof kind) { copy(kind, f->beast->kind.p, f->beast->kind.n); kind[f->beast->kind.n] = 0; }
+            const char *own = f->beast ? globe_beast(kind, (float)f->beast->height, &e) : globe_kind("human", &e) ? "human" : "";
+            clear_eye(s, f, recipe_words(call_say(s, "%s", globe_clear_name(&e, own).c)), &e);
+        }
+        for (size_t k = 0; k < f->grafts.n; k++) if (f->grafts.p[k].what.is == GRAFT_WHAT_EYE) { e = stuff_grown_eye(&f->grafts.p[k].what.eye); clear_eye(s, f, stuff_grown_clear(store(s)->m, &f->grafts.p[k].what.eye), &e); }
     }
 }
 /// A face to be seen close: the water its eyes stand in is water, and its teeth and tongue have pictures as fine as they are looked at.

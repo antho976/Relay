@@ -37,6 +37,8 @@ const char *globe_beast(const char *name, float height, GlobeEye *out);
 /// with this word in its name for the clear of an eye (render/material.h).
 #define GLOBE_CLEAR "Cornea"
 typedef struct { char c[32]; } GlobeName;
+/// Whether that is what a material is called.
+static inline bool globe_is_clear(const char *mat) { return !strncmp(mat, GLOBE_CLEAR, sizeof GLOBE_CLEAR - 1); }
 GlobeName globe_clear_name(const GlobeEye *e, const char *kind);
 /// Its iris in another colour, which takes the ring round the pupil along.
 void globe_dye(GlobeEye *e, V3 color);
@@ -60,6 +62,11 @@ void globe_seems(const GlobeEye *e, float ior, float *deep, float *larger);
 typedef struct { V3 color; float rough, pupil, rise; } GlobeLook;
 GlobeLook globe_look(const GlobeEye *e, V3 at);
 
+/// A place of an eye told by two marks of the mesh, 0 to 1 each, that go with it wherever it is put: how far round from ahead, across and up. `globe_mark`
+/// says them of a place in radii, `globe_marked` a place of them.
+extern const char *const globe_MARKS[2];
+V2 globe_mark(V3 at);
+V3 globe_marked(float across, float up);
 GlobeLook globe_seen(const GlobeEye *e, const GlobeStand *s, V3 p);      // the same of a place in the model
 
 /// The two, in the eye's own axes and in metres, `round` triangles about it (8 to 256, a multiple of four); of 24 and fewer with fewer rows. `uv`: one a point, the iris in the picture's middle.

@@ -63,7 +63,7 @@ bool orb_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
     Ids ring = AT(loops, 0), before = ring;
     Points own = {0};
     for (size_t i = 0; i < ring.n; i++) PUSH(m, own, AT(s->p, AT(ring, i)));
-    uint32_t flesh = slot_of(w->mats, e->flesh), white = slot_of(w->mats, e->ball);
+    uint32_t flesh = slot_of(w->mats, e->flesh);
     // The lids' edge goes in to the ball, then back under them out of sight.
     static const float FINE[6][2] = {{0.02f, 1.13f}, {0.035f, 1.09f}, {0.03f, 1.05f}, {0.0f, 1.012f}, {-0.25f, 1.0f}, {-0.6f, 1.0f}};
     static const float LIGHT[3][2] = {{0.03f, 1.09f}, {0.0f, 1.012f}, {-0.5f, 0.995f}};
@@ -84,31 +84,27 @@ bool orb_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
         soup_band(s, before, ids, flesh, w->part);
         before = ids;
     }
-    // ---- the ball: its front clear and standing out a little
-    size_t sides = w->fine ? 48 : 18, rings = w->fine ? 26 : 9;
-    PointRows rows = {0};
-    Point tip = {0};
-    for (size_t j = 0; j <= rings; j++) {
-        float a = j < rings ? 1.75f * powf(1.f - (float)j / (float)rings, 1.1f) : 0.f;
-        Points row = {0};
-        for (size_t k = 0; k < sides; k++) {
-            float t = j < rings ? -(float)k / (float)sides : 0.f;
-            float si = sinf(a), c = cosf(a), sn = sinf(t * TAU_F), cs = cosf(t * TAU_F);
-            float r1 = r * (1.f + 0.05f * powf(1.f - leastf(a / 0.62f, 1.f), 0.7f));
-            // Where from its front, a quarter of the way round being the edge of what is told.
-            float by = leastf(a / 3.2f, 0.5f);
-            tip = AT(own, 0);
-            tip.at = add(ball, site_way(&f, v3(si * cs * r1, si * sn * r1, c * r1)));
-            tip.up = v3(0.f, 0.f, 0.f);
-            tip.mark[0] = 0.5f + by * cs;
-            tip.mark[1] = 0.5f + by * sn;
-            if (j == rings) break;
-            PUSH(m, row, tip);
+    // ---- the ball, painted, and the clear skin before it
+    GlobeEye own_eye = stuff_grown_eye(e);
+    globe_fit(&own_eye, r, 0.f, 1.06f);
+    const Text parts[2] = {e->ball, stuff_grown_clear(m, e)};
+    for (int k = 0; k < 2; k++) {
+        const GlobeMesh g = (k ? globe_clear : globe_ball)(m, &own_eye, w->fine ? 48 : 16);
+        const uint32_t mat = slot_of(w->mats, parts[k]);
+        Ids ids = {0};
+        for (size_t i = 0; i < g.at.n; i++) {
+            const V2 mark = globe_mark(mul(AT(g.at, i), 1.f / r));
+            Point p = AT(own, 0);
+            p.at = add(ball, site_way(&f, AT(g.at, i)));
+            p.up = v3(0.f, 0.f, 0.f);
+            p.mark[0] = mark.c[0];
+            p.mark[1] = mark.c[1];
+            PUSH(m, ids, soup_push(s, p));
         }
-        if (j < rings) PUSH(m, rows, row);
+        for (size_t i = 0; i < g.tris.n; i++) { const Tri t = AT(g.tris, i); soup_face(s, AT(ids, t.v[0]), AT(ids, t.v[1]), AT(ids, t.v[2]), mat, w->part + 1 + (uint32_t)k); }
     }
-    site_tube(w, rows, white, w->part + 1, &tip);
     PUSH(m, *made, e->flesh);
     PUSH(m, *made, e->ball);
+    PUSH(m, *made, parts[1]);
     return true;
 }
