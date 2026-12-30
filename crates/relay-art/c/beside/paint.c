@@ -124,8 +124,8 @@ BesidePaint beside_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const Beside
         const V3 d = sub(subject_lab(colour_of(t[p].mine)), subject_lab(colour_of(there)));
         const float hue = grey ? 0.f : hypotf(d.c[1], d.c[2]), dark = t[p].metal ? 0.f : fabsf(d.c[0]);
         // Light alone may be a shadow: it has to be off by more.
-        const bool told = hue > (t[p].metal ? 0.08f : moved ? 0.045f : 0.033f) || dark > 0.11f;
-        const float off = hypotf(hue, 0.5f * dark);
+        const bool told = hue > (t[p].metal ? 0.08f : moved ? 0.045f : 0.033f) || dark > 0.17f;
+        const float off = hypotf(hue, 0.4f * dark);
         if (!told) continue;
         size_t j = odd.n;
         PUSH(&own, odd, ((Odd){off, p, d, more}));

@@ -155,7 +155,7 @@ WRONG = {
     "stool": [({"seat_r": 1.1}, "Beech", "wide|large", 1), ({"leg_r": 1.3}, "Beech", "thick", 1), ({"rail_z": "+.04"}, "Beech", "high", 1), ({"h": 1.1}, "Beech", "long|tall|high", 1)],
     "lantern": [({"roof_r": 1.12}, "Roof", "wide|large", 1), ({"glass_r": 1.15}, "Pane", "wide|thick|large", 1), ({"ring_r": 1.25}, "Ring", "large|wide|tall|high", 1), ({"roof_h": 1.3}, "Roof", "tall|high", 1)],
     "pistol": [({"barrel": 1.12}, "Barrel", "long", 1), ({"grip": 1.15}, "Walnut", "long|tall|high", 1), ({"grip_lean": 1.7}, "Walnut", "lean|turn|bent|bend|wide|far", 1), ({"barrel_r": 1.25}, "Barrel", "thick|wide", 1)]}
-PAINT = {"mug": ("Handle", "#d9b07a", "lighter|yellower"), "table": ("Top", "#7d4a26", "darker"), "kettle": ("Lid", "#c05a88", "redder|bluer|pink|purple"), "sword": ("Grip", "#6e2622", "redder"), "axe": ("Shaft", "#c98f7a", "redder|lighter"), "chair": ("Seat", "#9a7f3e", "greener|yellower")}
+PAINT = {"mug": ("Handle", "#d9b07a", "lighter|yellower"), "table": ("Top", "#7d4a26", "darker"), "kettle": ("Lid", "#c05a88", "redder|bluer|pink|purple"), "sword": ("Grip", "#6e2622", "redder|orange"), "axe": ("Shaft", "#c98f7a", "redder|lighter"), "chair": ("Seat", "#9a7f3e", "greener|yellower")}
 
 def made(name, change):
     f = globals()[name]; std = dict(zip(f.__code__.co_varnames, f.__defaults__)); std.update({k: std[k] + float(v) if isinstance(v, str) else std[k] * v for k, v in change.items()})
@@ -163,10 +163,16 @@ def made(name, change):
 def ask(tool, root, *words):
     p = subprocess.run([tool, "--local", "--root", root, *words], capture_output=True, text=True, env={**os.environ, "RELAY_ART_GPU": "0"}); line = [x for x in p.stdout.splitlines() if x.startswith("{")]
     return json.loads(line[-1]) if line else {"error": p.stderr[-400:]}
-def photograph(tool, root, name, view=None, tag=""):
-    out = f"photo/{name}{tag}.png"
+def view_of(name, view):
+    """The first is the one of VIEWS; the others are from another side, higher or lower, by another lens and light, before another ground."""
+    (turn, tilt, lens), light, ground = VIEWS[name]
+    if view == 1: return turn, tilt, lens, light, ground
+    k = list(VIEWS).index(name) + view; lights = ["studio", "soft", "day", "product"]; grounds = ["#3a3f38", "#c8ccd0", "#7a6a5c", "#4a5a70", "#b8b09c"]
+    return turn + (35 if k % 2 else -40), 6 + 7 * (k % 4), (35, 50, 100)[k % 3], lights[k % 4], grounds[k % 5]
+def photograph(tool, root, name, view=1):
+    out = f"photo/{name}{'' if view == 1 else view}.png"
     if os.path.exists(f"{root}/{out}"): return out
-    (turn, tilt, lens), light, ground = VIEWS[name]; turn, tilt, lens = view or (turn, tilt, lens); write(f"{root}/{name}.glb", made(name, {}))
+    turn, tilt, lens, light, ground = view_of(name, view); write(f"{root}/{name}.glb", made(name, {}))
     r = ask(tool, root, "render", f"{name}.glb", json.dumps({"camera": {"turn": turn, "tilt": tilt, "lens": lens, "fill": .8}, "light": light, "floor": ground, "size": [720, 560], "samples": 24, "noise": .1, "out": out})); assert os.path.exists(f"{root}/{out}"), r
     return out
 
@@ -176,28 +182,33 @@ def right_way(text, kind, sign):
     """Whether it says the part is off that way: `sign` 1 the model has more than the photograph."""
     word = r"tall|high|long|large|wide|thick|far|deep" if sign > 0 else r"short|low|narrow|thin|small|little|shallow"
     return bool(re.search(word, text)) or bool(re.search(r"turned|bend|middle|end is|foot|top", text) and re.search(kind, text + " bent turn lean bow curve"))
-def trial(tool, root, name, change, tag, colour=None):
+def trial(tool, root, name, change, tag, colour=None, view=1):
     f = f"{name}_{tag}.glb"; write(f"{root}/{f}", made(name, change), colour)
     os.makedirs(f"{root}/k/{name}_{tag}", exist_ok=True)
-    return ask(tool, root, "match", f, json.dumps({"reference": {"path": f"photo/{name}.png", "camera": f"{name}_{tag}"}}))
+    return ask(tool, root, "match", f, json.dumps({"reference": {"path": photograph(tool, root, name, view), "camera": f"{name}_{tag}_{view}"}}))
 def lines(a): return a.get("differs", [])
-def run(tool, root, names, kinds, jobs):
+def run(tool, root, names, kinds, jobs, view=1):
     todo = []
     for n in names:
-        photograph(tool, root, n)
+        photograph(tool, root, n, view)
         if "right" in kinds: todo.append((n, {}, "right", None, None))
         if "one" in kinds: todo += [(n, w[0], f"one{i}", w, None) for i, w in enumerate(WRONG[n])]
+        # Two faults at once: of the first and the last part there is something to say of.
+        if "two" in kinds: a, b = WRONG[n][0], WRONG[n][-1]; todo.append((n, {**a[0], **b[0]}, "two", (a, b), None))
         if "colour" in kinds and n in PAINT: todo.append((n, {}, "paint", PAINT[n], {PAINT[n][0]: PAINT[n][1]}))
-    with ThreadPoolExecutor(jobs) as pool: got = list(pool.map(lambda t: trial(tool, root, t[0], t[1], t[2], t[4]), todo))
+    with ThreadPoolExecutor(jobs) as pool: got = list(pool.map(lambda t: trial(tool, root, t[0], t[1], t[2], t[4], view), todo))
     sums = {}
     for (n, change, tag, want, _), a in zip(todo, got):
         said = lines(a); kind = re.sub(r"\d", "", tag); s = sums.setdefault(kind, dict(asked=0, found=0, first=0, besides=0, open=0, off=[])); s["asked"] += 1; how = ""
         if a.get("undecided"): s["open"] += 1; how = "undecided "
         if kind == "one":
             hit = [i for i, t in enumerate(said) if re.search(want[1], t) and right_way(t, want[2], want[3])]; s["found"] += bool(hit); s["first"] += hit[:1] == [0]; s["besides"] += len(said) - len(hit[:1]); how += "FOUND" if hit else "missed"
+        elif kind == "two":
+            hits = [any(re.search(x[1], t) and right_way(t, x[2], x[3]) for t in said) for x in want]; s["found"] += sum(hits); s["first"] += all(hits); s["besides"] += len(said) - sum(hits); how += f"{sum(hits)} OF 2"
+        elif kind == "paint": hit = any(t.startswith(want[0] + " is ") and re.search(want[2], t) for t in said); s["found"] += hit; s["besides"] += len(said) - hit; how += "FOUND" if hit else "missed"
         else: s["besides"] += len(said); how += "quiet" if not said else "SAID"
         print(f"{n:8} {str(change):22} {how:10}", " | ".join(said) or a.get("error", ""), flush=True)
     print(json.dumps({k: {x: y for x, y in v.items() if x != "off"} for k, v in sums.items()}))
 if __name__ == "__main__":
     opts = dict(a.split("=") for a in sys.argv[3:] if "=" in a); names = [a for a in sys.argv[3:] if "=" not in a] or list(VIEWS); root = os.path.abspath(sys.argv[2]); os.makedirs(root + "/photo", exist_ok=True)
-    run(os.path.abspath(sys.argv[1]), root, names, opts.get("KINDS", "right,one").split(","), int(opts.get("JOBS", 3)))
+    run(os.path.abspath(sys.argv[1]), root, names, opts.get("KINDS", "right,one").split(","), int(opts.get("JOBS", 3)), int(opts.get("VIEW", 1)))

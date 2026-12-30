@@ -552,7 +552,7 @@ static size_t tried(Mem *own, const Case *c, const State *s, const BesideChanges
     return n;
 }
 /// How far what a change moves is off, on the whole and in pixels: of the rows it moves most.
-static float off_there(const Case *c, const State *s, const BesideChange *w, const BesideRide *ride, float *many) {
+static float off_there(const Case *c, const State *s, const BesideChange *w, const BesideRide *ride, float *many, float *px) {
     Mem own;
     mem_open(&own);
     const Off_ l = look(&own, c, s, CLOSE_LOOSE, true);
@@ -563,6 +563,7 @@ static float off_there(const Case *c, const State *s, const BesideChange *w, con
     for (size_t i = 0; i < l.rows.n; i++) if (g.p[i] > 0.4f * most_) { sum += leastf(sq(l.rows.p[i].r), 900.f); n += 1.f; }
     mem_close(&own);
     *many = n;
+    *px = most_;
     return sqrtf(sum / mostf(n, 1.f));
 }
 
@@ -772,9 +773,9 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
         FILE *loud = getenv("BESIDE_LOUD") ? fopen(getenv("BESIDE_LOUD"), "a") : NULL;
         for (size_t i = 0; i < n_ && (!i || loud); i++) {
             const BesideChange *w = &all.p[best[i].of];
-            float k;
-            const float was = off_there(&c, &s, w, &rides[best[i].of], &k), is = off_there(&c, &best[i].to, w, &rides[best[i].of], &k);
-            if (!i) on = enough(o, w, best->to.by[s.n], best->cost, cost, was, is) && k > 8.f;
+            float k, px;
+            const float was = off_there(&c, &s, w, &rides[best[i].of], &k, &px), is = off_there(&c, &best[i].to, w, &rides[best[i].of], &k, &px);
+            if (!i) on = enough(o, w, best->to.by[s.n], best->cost, cost, was, is) && k > 8.f && px * fabsf(best->to.by[s.n]) > 1.6f;
             if (loud) { BesideFault f = {0}; beside_say(&step, o, w, best[i].to.by[s.n], out.right, 2.f * o->reach, &f); fprintf(loud, "%d%s [%.0f %.0f %.2f] cost %.3f -> %.3f there %.2f -> %.2f (%.0f) off %.4f | %s\n", round_, on && !i ? "*" : " ", (double)s.aim[0].turn, (double)s.aim[0].tilt, (double)s.aim[0].deep, cost, best[i].cost, (double)was, (double)is, (double)k, (double)best[i].off, f.text); }
         }
         if (loud) fclose(loud);
