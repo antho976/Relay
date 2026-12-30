@@ -70,6 +70,14 @@ static Finish finish_of(const RDone *d) {
 // ---- the parts
 typedef struct { bool is, asked, named; uint32_t tris; Shape of; ShelfKey key; } Fine;      // named: `key` is what it lies on the shelf by
 LIST(Fine, Fines);
+/// A part that is nowhere: what comes after would look for its points among one another for hours, for a place that is no number is not even
+/// like itself.
+static bool nowhere(const Mesh *of, const Xf *to) {
+    double all = 0.;                             // no number, once any of them is endless or none
+    for (size_t i = 0; i < of->at.n; i++) for (int k = 0; k < 3; k++) all += (double)of->at.p[i].c[k] * 0.;
+    for (int k = 0; k < 12; k++) all += to->m[k / 4][k % 4] * 0.;
+    return all != 0.;
+}
 typedef struct { const Making *w; const Fines *fine; const Ids *which; const RParts *parts; const Shapes *shapes; const Words *mats; size_t from; Mesh **out; Faults *wrong; } Parts;
 static void make_some(void *of, size_t from, size_t to) {
     Parts *p = of;
@@ -89,6 +97,7 @@ static void make_some(void *of, size_t from, size_t to) {
             }
             if (why) why = make_say(p->w->m, "%s", why); else p->out[i] = NEW(p->w->m, Mesh, own);
         } else why = part_mesh(p->w, &AT(*p->shapes, i), part, p->from + i, p->mats, &p->out[i]);
+        if (!why && nowhere(p->out[i], &part->xf)) why = "a point of it is at no place: a number it is made from is endless, as float(\"inf\") is, or no number, as inf - inf is";
         AT(*p->wrong, i) = (Fault){why, part->span};
     }
 }
