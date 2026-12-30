@@ -29,6 +29,6 @@ command = "program {picture} {out} {seed}"  # also name, licence, seconds=900, s
 A model file: art_check says what it is and each finding's places in metres; beside= another model, high= the heavy one its detail comes from (what is wrong with the bake, or will be), size= what it was to be,
 more=["hole"] every place. Parts by name: art_query, asset "all" for the whole.
 Errors stop art_export: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
-One to leave as it is: accept=[{"check": "poke", "of": "Robe", "why": "never seen"}].
+One a recipe leaves as it is: accept=[{"check": "poke", "of": "Robe", "why": "never seen"}].
 of: the model, clip, garment or bone, when that check fails in several places.
 Bodies, standing and in each clip: torn (shards, a web, a hole, an open seam), shows (what is under a garment), loose (a piece in the air).

@@ -621,6 +621,30 @@ static bool bone(FigureCall *k, const Figure *f, const char *name, size_t *out) 
     const char *near = service_nearest(k->own, jot_t(name), all.p, all.n);
     return near ? WRONG(k, "no bone named %s; did you mean %s?", name, near) : WRONG(k, "no bone named %s; there are %s", name, rig_bones_said(k->own, f));
 }
+/// Of a clip that moves less than its pictures can show: how much, where, and what shows it. Nothing of any other.
+static void too_still(FigureCall *k, Tree *v, const Figure *f, const Clip *c, const ReelAsk *ask) {
+    Mem *own = k->own;
+    Box3 box;
+    if (ask->times.n < 2 || !mesh_box(&f->mesh, &box)) return;
+    const float pixel = mostf(mostf(box.hi.c[0] - box.lo.c[0], box.hi.c[1] - box.lo.c[1]), box.hi.c[2] - box.lo.c[2]) / (float)ask->cell;
+    V3s first = {0};
+    float most = 0.f;
+    size_t at = 0;
+    for (size_t i = 0; i < ask->times.n; i++) {
+        Pose p = {0};
+        clip_at(own, c, ask->times.p[i], &p);
+        const size_t n = place((double)roundf(ask->times.p[i] * c->fps));
+        const V3s now = rig_posed(own, f, p, c->morphs.n ? c->morphs.p[n < c->morphs.n ? n : c->morphs.n - 1] : (Floats){0}, k->threads);
+        if (!i) { first = now; continue; }
+        for (size_t q = 0; q < now.n && q < first.n; q++) { const float far = len(sub(now.p[q], first.p[q])); if (far > most) { most = far; at = q; } }
+        if (most > 2.f * pixel) return;
+    }
+    if (!(most > 0.f)) { jot_set(k->m, v, "moves", jot_words(k->m, jot_t("nothing: every picture is the same"))); return; }
+    const Hang *h = at < f->skin.n ? &f->skin.p[at] : NULL;
+    const V3 p = AT(first, at);
+    const char *name = h && h->c[0].bone < f->joints.n ? f->joints.p[h->c[0].bone].name : "";
+    jot_set(k->m, v, "moves", jot_say(k->m, "%.2g mm at most, less than these pictures show, at [%.4g, %.4g, %.4g]; near=[\"%s\", %.2g] shows it", (double)most * 1e3, (double)p.c[0], (double)p.c[1], (double)p.c[2], name, (double)mostf(most * 10.f, .005f)));
+}
 static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
     Mem *m = k->m, *own = k->own;
     const char *rel = said(k, "path"), *clip = said(k, "clip"), *why;
@@ -722,6 +746,7 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
     ask.open = shutter / 30.f;
     const ViewSheet sheet = reel_strip(own, &f, c, &ask, k->threads);
     Tree *v = shown(k, f.name, c->name, &sheet);
+    if (v && !ask.close && !trails.n) too_still(k, v, &f, c, &ask);
     if (v && ask.cell < asked) {
         jot_set(m, v, "size", jot_whole(m, ask.cell));
         jot_set(m, v, "note", jot_say(m, "each picture is %u px, not %u: so many frames and views at that size would be too large a strip", ask.cell, asked));
