@@ -25,6 +25,34 @@ static void round_about(Mem *own, const V3s *v, const Flags *in, size_t w, size_
         if (s[3] > 0.5) for (int c = 0; c < 3; c++) AT(*mean, y * w + x).c[c] = (float)(s[c] / s[3]);
     }
 }
+/// Where the ground gets to from the border of the picture without stepping over an edge, `gap` pixels wide the least hole it goes through: what it does not get to hangs together by its outline, even
+/// where its own colour happens to be the ground's.
+static Flags reached(Mem *own, const Flags *on, const Floats *step, float plain, size_t w, size_t h, float gap, unsigned threads) {
+    const size_t n = w * h;
+    Flags wall = {0}, open = {0}, none = {0};
+    Floats far = {0};
+    Ids at = {0}, todo = {0};
+    SIZED(own, wall, n); SIZED(own, open, n); SIZED(own, none, n); SIZED(own, todo, n);
+    size_t many = 0;
+    for (size_t i = 0; i < n; i++) wall.p[i] = on->p[i] || step->p[i] > plain;
+    subject_far(own, wall.p, w, h, threads, &far, &at);
+    FILL(open, 0);
+#define GO(i_) do { const size_t q_ = (i_); if (!AT(open, q_) && AT(far, q_) > gap) { open.p[q_] = 1; AT(todo, many++) = (uint32_t)q_; } } while (0)
+    for (size_t x = 0; x < w; x++) { GO(x); GO((h - 1) * w + x); }
+    for (size_t y = 0; y < h; y++) { GO(y * w); GO(y * w + w - 1); }
+    while (many) {
+        const size_t i = AT(todo, --many), x = i % w, y = i / w;
+        if (x) GO(i - 1);
+        if (x + 1 < w) GO(i + 1);
+        if (y) GO(i - w);
+        if (y + 1 < h) GO(i + w);
+    }
+#undef GO
+    // Back to the edge itself: a step is seen two pixels off already.
+    subject_far(own, open.p, w, h, threads, &far, &at);
+    for (size_t i = 0; i < n; i++) none.p[i] = far.p[i] > gap + 2.2f;
+    return none;
+}
 void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
     const size_t w = p->w, h = p->h, n = w * h;
     if (strcmp(c->how, "colour") && strcmp(c->how, "box and colour")) return;
@@ -64,7 +92,7 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
     subject_sort(&own, &rest);
     const float noise = rest.p[rest.n / 2], wild = rest.p[rest.n * 9 / 10];
     if (noise > 0.02f || wild > 0.08f) { mem_close(&own); return; }
-    const float least_ = mostf(0.018f, 4.f * noise);
+    const float least_ = mostf(0.018f, 4.f * noise), plain = mostf(0.010f, 5.f * noise);
     // How sharp the picture is at each pixel, over two pixels to each side.
     Floats step = {0};
     SIZED(&own, step, n);
@@ -85,14 +113,15 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
     for (int step_ = 0; step_ < 3; step_++) {
         // First what is the ground in shadow goes, out of the sun and in the shade; then what is the subject's comes.
         const int turn = step_ == 2;
-        Flags odd = {0}, on = {0};
-        Ids of;
+        Flags odd = {0}, on = {0}, none = {0};
+        Ids of, thread = {0};
         CutLumps lumps;
         SIZED(&own, odd, n);
         SIZED(&own, on, n);
         copy(on.p, c->mask.p, n);
+        if (turn) none = reached(&own, &on, &step, plain, w, h, 0.004f * side, threads);
         for (size_t i = 0; i < n; i++) {
-            if (turn) { odd.p[i] = !on.p[i] && off.p[i] > least_ && shade.p[i] != 2 && far.p[i] < 0.35f * side; continue; }
+            if (turn) { odd.p[i] = !on.p[i] && (off.p[i] > least_ || none.p[i]) && shade.p[i] != 2 && far.p[i] < 0.35f * side; continue; }
             odd.p[i] = 0;
             if (!on.p[i] || !(many.p[i] > 0.f)) continue;
             odd.p[i] = step_ ? off.p[i] < least_ || shade.p[i] == 1 : shade.p[i] == 2;
@@ -120,18 +149,33 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
             float s = 0.f;
             for (int k = 0; k < 4; k++) s = mostf(s, step.p[to[k]]);
             sum.p[l * 2] += s > 0.022f ? 1. : 0.;
-            sum.p[l * 2 + 1] += (double)s;
+            sum.p[l * 2 + 1] += s > plain ? 1. : 0.;
             rim_.p[l]++;
         }
         for (size_t i = 0; i < n; i++) {
             if (!odd.p[i]) continue;
             const uint32_t l = of.p[i];
             const CutLump *u = &AT(lumps, l);
-            const float sharp = rim_.p[l] ? (float)(sum.p[l * 2] / (double)rim_.p[l]) : 0.f;
-            if (u->n < n / 20000 + 12 || rim_.p[l] < 9) continue;
+            const float sharp = rim_.p[l] ? (float)(sum.p[l * 2] / (double)rim_.p[l]) : 0.f, some = rim_.p[l] ? (float)(sum.p[l * 2 + 1] / (double)rim_.p[l]) : 0.f;
+            if (u->n < n / 20000 + 12 || rim_.p[l] < 9 || (turn && 2 * u->n < 3 * (size_t)rim_.p[l])) continue;
             const float all_ = (float)u->n, shaded = (float)dark.p[l * 3 + 1] / all_, blue = (float)dark.p[l * 3 + 2] / all_;
-            if (turn ? sharp > (shaded + blue > 0.6f ? 0.8f : 0.6f) && blue < 0.4f : sharp < 0.45f || blue > 0.4f) c->mask.p[i] = turn ? 1 : 0;
+            if (turn ? (sharp > (shaded + blue > 0.6f ? 0.8f : 0.6f) || (some > 0.75f && shaded + blue < 0.4f)) && blue < 0.4f : sharp < (shaded > 0.9f ? 0.8f : 0.45f) || blue > 0.4f) c->mask.p[i] = turn ? 1 : 0;
         }
+        // What came as a thread along a shadow's edge is none of it.
+        if (turn) for (size_t y = 4; y + 4 < h; y++) for (size_t x = 4; x + 4 < w; x++) {
+            const size_t i = y * w + x;
+            if (!c->mask.p[i]) continue;
+            size_t by = 3;
+            for (size_t k = 0; k < 49 && by == 3; k++) { const size_t q = (y + k / 7 - 3) * w + x + k % 7 - 3; if (shade.p[q] == 2 && !c->mask.p[q]) by = 5; }
+            if (by == 3 && on.p[i]) continue;
+            bool full = false;
+            for (size_t b = 0; b < by * by && !full; b++) {
+                full = true;
+                for (size_t k = 0; k < by * by && full; k++) full = c->mask.p[(y + b / by + k / by + 1 - by) * w + x + b % by + k % by + 1 - by] != 0;
+            }
+            if (!full) PUSH(&own, thread, (uint32_t)i);
+        }
+        for (size_t i = 0; turn && i < thread.n; i++) c->mask.p[thread.p[i]] = 0;
     }
     (void)m;
     mem_close(&own);

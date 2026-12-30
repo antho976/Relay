@@ -10,7 +10,7 @@ static float sq(float x) { return x * x; }
 
 /// A photograph made ready: its outline, its colours, and what colour each piece mostly has there.
 /// `sharp`: of each pixel of its outline whether the picture itself has an edge there, 0 to 1: a shadow's end that was taken for the subject's has none.
-typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Floats sharp; } Ground;
+typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Ids part; Floats sharp; } Ground;
 typedef struct { size_t n; BesideChange what[CHANGES + 1]; const BesideRide *ride[CHANGES + 1]; float by[CHANGES + 1]; AimCam aim[SHOTS]; } State;
 /// One thing that is off: by `r` pixels, with weight `w`; `jc`: how that goes with each number of its camera, `g`: with where the place is; `at`: that place before any change.
 typedef struct { float r, w, jc[N]; V3 g, at, way; uint32_t piece; uint8_t shot; bool inner, dead; float metre; } Row;
@@ -91,11 +91,14 @@ static float edge_at(const Ground *g, V2 at, V2 n, float *by) {
     return best;
 }
 #define PLAIN 0.02f
+#define NONE_THERE 4.f
+/// Whether two pieces are of another paint there, not only in another light: two of one part never are.
+static bool told_apart(const Ground *g, uint32_t a, uint32_t b) { return AT(g->part, a) != AT(g->part, b) && AT(g->toned, a) && AT(g->toned, b) && unlike(AT(g->tone, a), AT(g->tone, b)) > 0.045f; }
 /// Where on a line across a border of two pieces the photograph has it: the place between two colours most like theirs. False: there is none that one could go by.
 static bool border(const Ground *g, V2 at, V2 n, uint32_t in, uint32_t out, float *by) {
     enum { REACH = 18, WIN = 3 };
     V3 line[2 * REACH + 1];
-    const bool known = AT(g->toned, in) && AT(g->toned, out) && unlike(AT(g->tone, in), AT(g->tone, out)) > 0.045f;
+    const bool known = told_apart(g, in, out);
     for (int i = -REACH; i <= REACH; i++) line[i + REACH] = lab_at(g, at.c[0] + n.c[0] * (float)i, at.c[1] + n.c[1] * (float)i);
     float best = 0.f, worth[2 * REACH + 1] = {0.f};
     int is = 0;
@@ -104,7 +107,7 @@ static bool border(const Ground *g, V2 at, V2 n, uint32_t in, uint32_t out, floa
         for (int k = 0; k < WIN; k++) { a = add(a, mul(SPOT(line, i + REACH - k), 1.f / (float)WIN)); b = add(b, mul(SPOT(line, i + REACH + 1 + k), 1.f / (float)WIN)); }
         const float strong = unlike(a, b), far = fabsf((float)i + 0.5f);
         // Of one colour on both sides only a plain line near by is it.
-        float w = known ? leastf(strong, 0.25f) * expf(-(sq(unlike(a, g->tone.p[in])) + sq(unlike(b, g->tone.p[out]))) / (2.f * sq(0.07f))) * (1.f - 0.4f * far / (float)REACH) : strong * expf(-sq(far) / (2.f * sq(5.f)));
+        float w = known ? leastf(strong, 0.25f) * expf(-(sq(unlike(a, g->tone.p[in])) + sq(unlike(b, g->tone.p[out]))) / (2.f * sq(0.11f))) * (1.f - 0.4f * far / (float)REACH) : far < 7.f ? strong * expf(-sq(far) / (2.f * sq(4.f))) : 0.f;
         SPOT(worth, i + REACH) = w;
         if (w > best) { best = w; is = i; }
     }
@@ -206,15 +209,19 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
             }
             const float l = hypotf(nx, ny);
             Row r = {.shot = (uint8_t)q, .w = much, .inner = true, .dead = true};
-            o.cost += (double)(much * 9.f);
             if (other == UINT32_MAX || !(l > 0.2f * n_)) continue;
+            // Between two of one colour there may be nothing to see, and what is seen may be anything.
+            if (!told_apart(g, a, other)) r.w *= 0.25f;
+            o.cost += (double)(r.w * NONE_THERE);
             const V2 way = {{nx / l, ny / l}};
             const V2 mid = {{(float)(at_ % w) + 0.5f + 0.5f * way.c[0], (float)(at_ / w) + 0.5f + 0.5f * way.c[1]}};
             float off;
-            if (!border(g, mid, way, a, other, &off)) continue;
+            const bool found_ = border(g, mid, way, a, other, &off);
+            if (rows && getenv("INNER_DUMP")) { FILE *f = fopen(getenv("INNER_DUMP"), "a"); fprintf(f, "%.1f %.1f %.2f %.2f %d %d %.1f %d\n", (double)mid.c[0], (double)mid.c[1], (double)way.c[0], (double)way.c[1], (int)a, (int)other, found_ ? (double)off : 99., told_apart(g, a, other)); fclose(f); }
+            if (!found_) continue;
             r.r = -off;
             r.dead = false;
-            o.cost += (double)(much * (leastf(r.r * r.r / (1.f + r.r * r.r / l2), 9.f) - 9.f));
+            o.cost += (double)(r.w * (leastf(r.r * r.r / (1.f + r.r * r.r / l2), 9.f) - NONE_THERE));
             if (!rows) continue;
             V3 from, d;
             see_ray(&e.at, mid.c[0] / (float)w, mid.c[1] / (float)h, &from, &d);
@@ -420,6 +427,7 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
     SIZED(&own, on, mask.n);
     for (size_t i = 0; i < on.n; i++) on.p[i] = mask.p[i].c[0] >= 128;
     g.goal = photo_edge(m, &on, g.w, g.h, threads);
+    if (getenv("BESIDE_DUMP")) { FILE *f = fopen(getenv("BESIDE_DUMP"), "w"); fprintf(f, "P3\n%zu %zu\n255\n", g.w, g.h); for (size_t i = 0; i < on.n; i++) { const Rgba c = px.p[i]; const bool e = AT(on, i) && (i % g.w == 0 || !on.p[i - 1] || (i + 1 < on.n && !on.p[i + 1]) || i < g.w || !on.p[i - g.w] || (i + g.w < on.n && !on.p[i + g.w])); if (e) fprintf(f, "255 0 0\n"); else fprintf(f, "%d %d %d\n", c.c[0], c.c[1], c.c[2]); } fclose(f); }
     SIZED(m, g.lab, px.n);
     subject_labs(px.p, px.n, threads, g.lab.p);
     SIZED(m, g.sharp, g.goal.line.n);
@@ -429,6 +437,8 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
     g.side = b[2] > b[0] ? (float)(b[2] - b[0] > b[3] - b[1] ? b[2] - b[0] : b[3] - b[1]) : 1.f;
     SIZED(m, g.tone, o->pieces.n);
     SIZED(m, g.toned, o->pieces.n);
+    SIZED(m, g.part, o->pieces.n);
+    for (size_t i = 0; i < g.part.n; i++) g.part.p[i] = o->pieces.p[i].part;
     FILL(g.toned, 0);
     FILL(g.tone, ((V3){{0.f, 0.f, 0.f}}));
     mem_close(&own);
@@ -525,6 +535,7 @@ static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const Body
         // By a lens that somebody has.
         for (size_t i = 1; i < all.n; i++) all.p[i].aim.deep = withinf(all.p[i].aim.deep, 0.05f, 0.45f);
     }
+    if (getenv("BESIDE_CAM")) { AimCam a = is->cam.aim; float x[3] = {0.f}; char *e = getenv("BESIDE_CAM"); for (int i = 0; i < 3; i++) x[i] = strtof(e, &e); a.turn = x[0]; a.tilt = x[1]; a.deep = x[2]; a.roll = 0.f; all.n = 0; PUSH(own, all, ((Stand){a, 0., true})); }
     share(all.n, 1, threads, stand_some, &(Standing){o, g, all.p});
     // Another has to be plainly better than the one that was found.
     all.p[0].cost *= 0.85;
@@ -561,6 +572,12 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
         tones(&c, &s, g, &out.seen);
         const Off_ l = look(&step, &c, &s, CLOSE_LOOSE, true);
         cost = l.cost;
+        if (getenv("BESIDE_LOUD")) {
+            double in = 0., out_ = 0., dead = 0.; int ni = 0, nb = 0;
+            for (size_t i = 0; i < l.rows.n; i++) { const Row *r = &l.rows.p[i]; if (r->dead) continue; const double x = (double)(r->w * r->r * r->r); if (r->inner) { in += x; ni++; nb += fabsf(r->r) > 3.f; } else out_ += x; }
+            dead = l.cost - in - out_;
+            FILE *f = fopen(getenv("BESIDE_LOUD"), "a"); fprintf(f, "%d . cost %.3f outline %.3f inner %.3f (%d, far %d) none %.3f cam %.1f %.1f %.1f %.2f\n", round_, cost, out_, in, ni, nb, dead, (double)s.aim[0].turn, (double)s.aim[0].tilt, (double)s.aim[0].roll, (double)s.aim[0].deep); fclose(f);
+        }
         const Guesses few = likely(&step, &c, &s, &all, rides, &l.rows);
         Tried *best = mem_grow(&step, NULL, &(size_t){0}, TRIED, sizeof *best);
         const size_t n_ = tried(&step, &c, &s, &all, rides, &few, threads, best);
