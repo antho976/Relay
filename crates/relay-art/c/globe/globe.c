@@ -48,7 +48,7 @@ bool globe_kind(const char *name, GlobeEye *out) {
         if (strcmp(PAINT[i].name, k->name)) give_up("the kinds of eyes are in two orders");
         *out = (GlobeEye){.r = k->ball * 1e-3f, .apex = k->apex * r, .curve = k->curve * r, .wide = k->wide * r, .high = k->high * r, .deep = k->deep * r, .pupil = PAINT[i].pupil, .open = PAINT[i].open, .narrow = PAINT[i].narrow,
             .color = linear(PAINT[i].color), .inner = linear(PAINT[i].inner), .white = linear(WHITES[PAINT[i].whites][0]), .far = linear(WHITES[PAINT[i].whites][1]), .ring = PAINT[i].ring, .crypts = PAINT[i].crypts, .collar = PAINT[i].collar,
-            .threads = PAINT[i].threads, .veins = PAINT[i].whites ? .5f : 1.1f, .soft = PAINT[i].whites ? .07f : .13f, .back = mul(linear(PAINT[i].back), .35f), .seed = 1};
+            .threads = PAINT[i].threads, .veins = PAINT[i].whites ? .5f : .85f, .soft = PAINT[i].whites ? .07f : .13f, .back = mul(linear(PAINT[i].back), .35f), .seed = 1};
         return true;
     }
     return false;
