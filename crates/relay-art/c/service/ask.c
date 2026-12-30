@@ -1,5 +1,6 @@
 // `query` and `where`: numbers instead of pictures. src/service.rs, `duty_do_query`, `duty_do_where`, `scene`, `one`.
 #include "service/body.h"
+#include "comb/cost.h"
 #include "level/fall.h"
 #include "model/npz.h"
 #include <float.h>
@@ -172,6 +173,42 @@ static Tree *texels(Duty *a, const char *rel, const Tree *q) {
     if (all->n > 1) jot_set(m, v, "sets", jot_words(m, jot_t("one file a set, its materials in holds: paint each by itself, and give those materials tex.own(<its npz>)")));
     return v;
 }
+/// What combed hair costs as strands, strips and shells, and from afar.
+static Tree *combed_way(Mem *m, const CombWay *w) {
+    Tree *o = jot_object(m);
+    if (w->why) { jot_set(m, o, "refused", jot_words(m, jot_t(w->why))); return o; }
+    jot_set(m, o, "tris", jot_whole(m, (int64_t)w->tris));
+    if (w->how == COMB_STRANDS) jot_set(m, o, "hairs", jot_whole(m, (int64_t)w->of.hairs));
+    else if (w->how == COMB_STRIPS) jot_set(m, o, "strips", jot_whole(m, (int64_t)w->of.locks));
+    else jot_set(m, o, "slices", jot_whole(m, (int64_t)w->of.slices));
+    if (w->of.fewer) jot_set(m, o, "tris_too_few", jot_bool(m, true));
+    return o;
+}
+static Tree *combed(Duty *a, const char *rel, const char *name) {
+    Mem *m = a->m;
+    Made made;
+    CombTolds all;
+    if (!duty_recipe(a, rel, &made)) return NULL;
+    const char *why = comb_costs(m, a->tool, a->root, made.r.recipe, &made.r.said, name, &all);
+    if (why) return WRONG(a, "%s", why);
+    if (!all.n) return WRONG(a, "%s has no combed hair: a.add(solid.ball(.1).comb(\"fur\", .02), \"Fur\")", name);
+    Tree *l = jot_list(m);
+    for (size_t i = 0; i < all.n; i++) {
+        const CombTold *t = &all.p[i];
+        Tree *o = jot_object(m), *far = jot_list(m);
+        jot_set(m, o, "of", jot_words(m, jot_t(t->mat)));
+        jot_set(m, o, "kind", jot_words(m, t->is->kind));
+        jot_set(m, o, "now", jot_words(m, jot_t(comb_hows[t->as.how])));
+        jot_set(m, o, "area_m2", jot_real(m, round((double)t->as.of.area * 1e4) / 1e4));
+        jot_set(m, o, "longest_mm", jot_real(m, round((double)t->as.of.longest * 1e4) / 10.));
+        if (t->alone) jot_set(m, o, comb_hows[t->as.how], combed_way(m, &t->as));
+        else for (int k = 0; k < COMB_HOWS; k++) jot_set(m, o, comb_hows[k], combed_way(m, &t->ways[k]));
+        for (int k = 0; k < 3; k++) jot_push(m, far, combed_way(m, &t->far[k]));
+        jot_set(m, o, "lods", far);
+        jot_push(m, l, o);
+    }
+    return under(m, "comb", l);
+}
 Tree *duty_do_query(Duty *a) {
     Mem *m = a->m;
     const char *rel = duty_said(a, a->req, "recipe"), *n;
@@ -249,10 +286,11 @@ Tree *duty_do_query(Duty *a) {
     if (there(q, "walk")) return duty_figure_file(rel) ? WRONG(a, "walk is asked of a recipe") : duty_walk(a, rel, q);
     if (there(q, "physics")) return duty_figure_file(rel) ? WRONG(a, "physics is asked of a recipe") : physics(a, rel, q);
     if (there(q, "texels")) return duty_figure_file(rel) ? WRONG(a, "texels are of a recipe's asset") : texels(a, rel, q);
+    if ((n = duty_said(a, q, "comb"))) return duty_figure_file(rel) ? WRONG(a, "comb is asked of a recipe") : combed(a, rel, n);
     if (there(q, "kit")) return duty_figure_file(rel) ? WRONG(a, "kit is asked of a recipe") : duty_pieces(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
-    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, walk, kit, and of parts: fit, sweep, parts, sizes, sym, see");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, comb, walk, kit, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
 Tree *duty_do_where(Duty *a) {

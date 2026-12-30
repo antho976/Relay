@@ -1154,6 +1154,19 @@ STRUCT(RSwims, "Swims",
     F(double, drift, 0)
     F(bool, up, 0))
 MAY(RSwimsMay, RSwims)
+// c/comb: the picture combed hair wears. of: a CombPicture's name; many: hairs on one strip; hair: it is lit as hair is.
+STRUCT(RCombLook, "CombLook",
+    F(Text, of, 0)
+    F(D3, color, 0)
+    F(D3, root, 0)
+    F(D3, tip, 0)
+    F(double, curl, 0)
+    F(double, clump, 0)
+    F(double, wet, 0)
+    F(double, blunt, 0)
+    F(uint32_t, seed, 0)
+    F(bool, hair, 0))
+MAY(RCombLookMay, RCombLook)
 // src/tex/stuff.rs
 // `material("Veil", like="veil", sheer=.6)`.
 STRUCT(RStuff, "Stuff",
@@ -1191,6 +1204,8 @@ STRUCT(RStuff, "Stuff",
     F(bool, marks, ANY)
     // The leaves that wear it, whose picture it has.
     F(RLeafageOpt, leaf, ANY)
+    // The combed hair that wears it, whose picture it has.
+    F(RCombLookMay, combed, NEWER)
     // Many fish in one mesh, which it moves.
     F(RSwimsMay, swims, ANY)
     // Of a look (`look()`): in how many steps light falls on it; the line round what is drawn, which no light falls on and nobody sees from
@@ -3332,6 +3347,56 @@ ENUM(RSide, "Side", AS_IS,
     U(SIDE_SIDES, "Sides")
     U(SIDE_ALL, "All"))
 
+// c/comb: hair, fur, feathers, grass on anything, combed by hand. What is not said is as its kind has it (comb/lie.c), as large as its length asks.
+STRUCT(RCombSwirl, "CombSwirl",
+    F(D3, at, 0)
+    F(double, turn, 0)
+    F(RRealOpt, reach, 0))
+MANY(RCombSwirls, RCombSwirl)
+STRUCT(RCombed, "Combed",
+    F(RShape, on, 0)
+    F(Text, kind, 0)
+    F(RTextOpt, how, ANY)
+    F(RU32Opt, n, ANY)
+    F(RRealOpt, density, ANY)
+    F(RRealOpt, length, ANY)
+    F(RRealOpt, wide, ANY)
+    F(RRealOpt, lock, ANY)
+    F(RRealOpt, lift, ANY)
+    F(RRealOpt, fall, ANY)
+    F(RRealOpt, stiff, ANY)
+    F(RRealOpt, uneven, ANY)
+    F(RRealOpt, wave, ANY)
+    F(RRealOpt, curl, ANY)
+    F(RRealOpt, turns, ANY)
+    F(RRealOpt, frizz, ANY)
+    F(RRealOpt, clump, ANY)
+    F(RRealOpt, wet, ANY)
+    F(RRealOpt, cover, ANY)
+    F(RRealOpt, reach, ANY)
+    F(RRealOpt, thick, ANY)
+    // By place: how much grows, how long in metres, how steep in degrees, how wide a curl, how much of the second colour.
+    F(RFieldMay, by, ANY)
+    F(RFieldMay, length_by, ANY)
+    F(RFieldMay, lift_by, ANY)
+    F(RFieldMay, curl_by, ANY)
+    F(RFieldMay, mix_by, ANY)
+    F(double, mix, ANY)
+    F(RSide, side, 0)
+    F(RD3Opt, way, ANY)
+    F(RD3sList, lines, ANY)
+    F(RD3sList, parts, ANY)
+    F(RD3sList, into, ANY)
+    F(RCombSwirls, swirls, ANY)
+    F(uint32_t, plait, ANY)
+    F(Reals, tied, ANY)
+    F(RShapes, cut, ANY)
+    F(RShapes, within, ANY)
+    F(RU32Opt, tris, ANY)
+    F(uint32_t, seed, 0)
+    F(RCombLook, look, 0)
+    F(RD3Opt, other, ANY))
+
 // Rivets and the like round the rims of flat faces, or in rows over them.
 STRUCT(RStuds, "Studs",
     F(RShape, of, 0)
@@ -4277,7 +4342,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_CLAY, "Clay", RClay, clay)
     V(OP_FORM, "Form", RForm, form)
     V(OP_SERPENT, "Serpent", RSerpentPiece, serpent)
-    V(OP_FISH, "Fish", RFishPiece, fish))
+    V(OP_FISH, "Fish", RFishPiece, fish)
+    V(OP_COMB, "Comb", RCombed, comb))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

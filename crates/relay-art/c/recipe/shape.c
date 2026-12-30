@@ -16,6 +16,18 @@ const RGrown *recipe_grown(const RShape *s) {
     }
     return NULL;
 }
+const RCombed *recipe_combed(const RShape *s) {
+    for (const RSolid *o; (o = solid(s));) {
+        if (o->is == SOLID_MOVED) { s = &o->moved.of; continue; }
+        if (!op(o)) return NULL;
+        if (op(o)->is == OP_COMB) return &op(o)->comb;
+        // Copies of one, or of several that look alike to whoever draws them: the first says it.
+        if (op(o)->is != OP_COPIES || !op(o)->copies.of.n) return NULL;
+        for (size_t i = 1; i < op(o)->copies.of.n; i++) if (!recipe_combed(&op(o)->copies.of.p[i])) return NULL;
+        s = &op(o)->copies.of.p[0];
+    }
+    return NULL;
+}
 bool recipe_open(const RShape *s) { const RGrown *g = recipe_grown(s); return g && (g->what.is == GROWN_KIND_HOUSE || g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE || g->what.is == GROWN_KIND_RUIN || g->what.is == GROWN_KIND_SNAP); }
 double recipe_shade(const RShape *s) {
     const RGrown *g = recipe_grown(s);
@@ -117,6 +129,7 @@ static bool keeps(const ROp *o) {
     switch (o->is) {
         case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: case OP_FORGED: case OP_FASTEN: case OP_HAT: case OP_SADDLE: case OP_TIED: return true;
         case OP_COPIES: return all_kept(&o->copies.of);
+        case OP_COMB: return true;
         case OP_SCATTER: return all_kept(&o->scatter.of);
         case OP_STUDS: return kept(&o->studs.of);
         case OP_LATTICE: return kept(&o->lattice.of);

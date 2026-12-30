@@ -14,6 +14,7 @@ static RShape as_cloth(Star *s, RCloth c) { return solid_of(s, (RSolid){.is = SO
 
 bool call_garb_lain_on(Star *s, RShape *of) {
     if (of->is != SHAPE_SOLID) return true;
+    if (recipe_combed(of)) return false;                        // nothing lies on combed hair
     RSolid o = *of->solid; bool is = true;
     if (o.is == SOLID_CLOTH) {
         RCloth *c = NEW(RCloth, *o.cloth); const RExtra *x = c->extra;

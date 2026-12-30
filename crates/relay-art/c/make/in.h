@@ -78,6 +78,9 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out);
 bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
+/// Finishing's marks taken off what is painted; but combed hair keeps its second colour's (asset.c).
+void make_untinted(Mem *m, Mesh *mesh, const Words *mats, const RStuffs *worn);
+
 // ---- clayed.c
 /// The frames of a close look as the clay `s` is lies in them; `of` NULL: it is no clay.
 SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose *by);

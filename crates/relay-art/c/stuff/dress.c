@@ -1,6 +1,7 @@
 // What a stuff says in a .glb (stuff.h).
 #include "stuff/stuff.h"
 #include "stuff/leafage.h"
+#include "comb/made.h"
 #include "stuff/made.h"
 
 #define THROUGH 0.45                    // how much of the light a sheer cloth stops goes on through it
@@ -118,13 +119,20 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
     if (s->marks || s->through > 0. || s->other.is) SET(own, "marks", stuff_doc_true(m, true));
     if (s->through > 0.) SET(own, "through", real(m, s->through));
     // One with a picture of its leaves has its own colour in that, and says how much of it the other one is.
-    bool leaves = s->leaf.is && painted;
+    bool leaves = (s->leaf.is || s->combed) && painted;
     if (s->other.is) {
         D3 o = s->other.v, c = plain.color;
         if (leaves) o = d3(o.c[0] / most(c.c[0], 1e-3), o.c[1] / most(c.c[1], 1e-3), o.c[2] / most(c.c[2], 1e-3));
         SET(own, "other", color3(m, o));
     }
     if (leaves) SET(own, "leaf", stuff_doc_true(m, true));
+    if (s->combed && s->combed->hair && painted) {
+        // What a groom's own strips say of themselves (groom/cards.c), so that whoever lights hair lights this so.
+        const RCombLook *l = s->combed; Doc *d = stuff_doc_object(m);
+        SET(d, "wet", real(m, l->wet)); SET(d, "shine", stuff_doc_real(m, 1.)); SET(d, "dense", stuff_doc_real(m, 1.6)); SET(d, "thin", stuff_doc_real(m, 0.1)); SET(d, "rough", stuff_doc_real(m, l->wet > 0.3 ? 0.22 : 0.34));
+        SET(d, "open", stuff_doc_true(m, false)); SET(d, "coils", stuff_doc_true(m, l->curl > 0.5)); SET(d, "fair", real(m, most(most(l->color.c[0], l->color.c[1]), l->color.c[2])));
+        SET(own, "hair", d);
+    }
     if (s->swims) {
         const RSwims *w = s->swims; Doc *d = stuff_doc_object(m);
         SET(d, "beat", real(m, w->beat)); SET(d, "waves", real(m, w->waves)); SET(d, "out", reals(m, w->out.c, 3)); SET(d, "wing", real(m, w->wing)); SET(d, "long", real(m, w->long_));
@@ -241,8 +249,20 @@ static void leafed(Mem *m, Doc *file, const RStuffs *of, const StuffHelp *h, siz
     for (size_t i = 0; i < mats->of.n; i++) {
         Doc *mat = AT(mats->of, i).is;
         const RStuff *s = stuff_of(of, mat);
-        if (!s || !s->leaf.is || pictured(mat)) continue;
+        if (!s || (!s->leaf.is && !s->combed) || pictured(mat)) continue;
         StuffPlain c = stuff_guess(s, h);
+        if (s->combed) {
+            const CombDraw d = comb_drawn(s->combed);
+            CombPictures own;
+            comb_draw(m, &d, 1, &own);
+            Doc *p = one(m, "baseColorTexture", picture(m, file, &own.color, had, more, s->name, "BC"));
+            SET(p, "metallicRoughnessTexture", picture(m, file, &own.orm, had, more, s->name, "ORM"));
+            SET(p, "metallicFactor", stuff_doc_real(m, 0.));
+            SET(p, "roughnessFactor", real(m, c.rough));
+            SET(mat, "pbrMetallicRoughness", p);
+            SET(mat, "normalTexture", picture(m, file, &own.way, had, more, s->name, "N"));
+            continue;
+        }
         Bytes made[2] = {{0}, {0}};
         leaf_pictures(m, (Leafage)s->leaf.v, c.color, s->other.is ? s->other.v : c.color, made);
         Doc *color = picture(m, file, &made[0], had, more, s->name, "BC");
