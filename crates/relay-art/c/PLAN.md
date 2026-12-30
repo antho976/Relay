@@ -419,6 +419,22 @@ cell are kept from one place to the next; a cover's tile is by table and on all 
 (kind "whole"), a raised land and a cover's mean colours by themselves ("land", "mean"). Each of these gives the bits of the one by one: the tests of mesh/, tex/ and base/ ask both ways.
 Under the checkers no block waits for a next user, so that they see what is used after it was given back; `MEM_WAITS` (base/test.c) puts that part itself under them.
 
+## What a small change costs (30 Dec, art-c-cloud-64)
+`c/answers/edits.py cost <program> <out.json>` changes thirty recipes in five ways (a colour, one number of the paint, one of a part, one of a clip, one more part), each after the
+whole was made once, and reads the seconds of the build and of a picture after it; `edits.py same <program> [recipes]` makes many random changes one after the other on one shelf, and each of
+them whole from nothing beside it, and holds every file and every word of the two against each other (SEED=, MANY=). Numbers: cloud/64.md.
+
+Kept by what they are made of, never by a name or a place in the recipe (fig/ask.h `had_known`, `keep_known`: what took 100 ms or more):
+- "hide", "stain", "ink": the marks on a skin, by the skin's points and what was asked of them. They lie on the disk as what they were asked for, not with the boxes that find them: those are made
+  square by square when a point asks (`HideGrid`, hide/marks.c), under a lock of their own, and in memory of their own.
+- "seen": which faces of a body are seen from outside in any of its clips. "thinner": a figure's sparser versions, by skin, bones, poses and how many triangles.
+- So a clip, a colour or a picture asks for none of them again. A part of a body that moves changes what all of them were made of, and they are made again: so is the packing of the pictures.
+
+Sooner, bit for bit the same (each has a test that asks both ways):
+- Many rays from one place (`Sights`, mesh/sights.h): the faces are listed once by the direction they lie in; one face there is looked at by itself, two or a ray that grazes a box ask `bvh_ray`.
+  What slips through what in a clip (motion/slip.c) asks there. Whether a thing is seen at all asks `bvh_meets`.
+- A place's way along a run and the edges near it (paint/way.c, paint/rim.c) and stamps strewn on a thing (tex/field.c) look at the few that can matter, eight or sixteen at a time.
+
 ## Slower than the Rust, for later
 - Places, whole programs: were 1.7 to 3.7 times the Rust's time when first read; 28 Dec, by turns on four threads, they take 55 to 67 % (building)
   and 40 to 80 % (exporting) of its instructions (the key, built without the last link step: the tool in use may be somewhat faster; not read, the one installed is older than places). What it was: a piece's own `share` ran on
