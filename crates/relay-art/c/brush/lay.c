@@ -81,7 +81,8 @@ static void dab_some(void *of, size_t from, size_t to) {
             const float t = (float)(o->turn * TURN) + uneven * .45f * (luck(own, 5, 1) - .5f);
             way = add(mul(way, cosf(t)), mul(cross(k->n, way), sinf(t)));
         }
-        const float grow = 1.f + uneven * .8f * (luck(own, 1, 1) - .5f), far = k->a * grow;
+        // Its round ends are of its length.
+        const float grow = 1.f + uneven * .8f * (luck(own, 1, 1) - .5f), far = mostf(k->a * grow - wide_ * .5f, wide_ * .04f);
         const size_t many = place((double)withinf(ceilf(far / mostf(wide_ * .5f, 1e-6f)), 1.f, (float)(DAB_MOST / 2)));
         V3 at[2][DAB_MOST], out[2][DAB_MOST];
         const float bend = uneven * (luck(own, 2, 1) - .5f) * 1.2f;

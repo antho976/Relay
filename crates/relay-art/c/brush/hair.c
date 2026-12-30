@@ -14,10 +14,10 @@ static float streak(float x, float y, uint32_t seed) {
 }
 /// How much of a stroke covers a place, how thick it lies there, and how far its hair strays in tone.
 typedef struct { float much, thick, stray; } Lies;
-/// `v`: across it, -1 to 1 at its rims; `over`: how far past its end or before its beginning, in halves of its width; `q`: 0 to 1 along it.
-static Lies lies(const BrushLaid *l, const BrushStroke *s, float v, float over, bool last, float along, float half, float px) {
+/// `v`: across it, -1 to 1 at its rims; `over`: how far past its end or before its beginning, in halves of its width; `late`: how far past its middle, in the same.
+static Lies lies(const BrushLaid *l, const BrushStroke *s, float v, float over, float late, float along, float half, float px) {
     enum { HAIRS = 20 };
-    const float q = s->long_ > 0.f ? along / s->long_ : 0.f, fine = withinf(half / mostf(px, 1e-9f), 0.f, 1e6f);
+    const float q = withinf(late * half / (s->long_ + half) + .5f, 0.f, 1.f), fine = withinf(half / mostf(px, 1e-9f), 0.f, 1e6f);
     // As many hairs as there are pixels for, two for each; where there are too few to tell apart, only what they come to on the whole.
     const float hairs = leastf((float)HAIRS, fine), shows = ease(2.f, 6.f, hairs), x = (v * .5f + .5f) * hairs;
     float h = .5f, slow = .5f;
@@ -28,7 +28,7 @@ static Lies lies(const BrushLaid *l, const BrushStroke *s, float v, float over, 
         h = .5f + (h - .5f) * shows;
     }
     // Its hairs do not all begin and end at one place: a stiff brush leaves a ragged end, a spray a round one.
-    const float rag = l->hair * (last ? 1.1f : .55f) * h, e = mostf(over, 0.f), r = sqrtf(v * v + e * e * (1.f - .4f * l->hair)) + (over > -1.5f ? rag * ease(-1.5f, .5f, over) : 0.f);
+    const float rag = l->hair * (.55f + .55f * ease(-.6f, .6f, late)) * h, e = mostf(over, 0.f), r = sqrtf(v * v + e * e * (1.f - .4f * l->hair)) + (over > -1.5f ? rag * ease(-1.5f, .5f, over) : 0.f);
     const float rim = 1.f - ease(1.f - mostf(l->soft, 1.f / mostf(fine, 1.f)), 1.f + .5f / mostf(fine, 1.f), r * (1.f + l->hair * .16f * (slow - .5f)));
     if (rim <= 0.f) return (Lies){0};
     // Where paint runs out the hairs that carried least go bare first, then all but a few.
@@ -39,7 +39,7 @@ static Lies lies(const BrushLaid *l, const BrushStroke *s, float v, float over, 
     const float from = l->runs ? ease(-.2f, 3.f, along / mostf(half, 1e-9f)) : 1.f;
     Lies o = {.much = rim * full * thin * l->much * from, .stray = (h - .5f) * l->hair};
     const float side = fabsf(v), lip = ease(.62f, .86f, side) * (1.f - ease(.90f, 1.02f, side));
-    o.thick = o.much * withinf((.42f + .22f * l->hair * (h - .5f) * 2.f + .45f * lip * (1.f - .5f * l->soft)) * (1.f - .6f * dry) + (s->ends && l->load >= 1.f ? .25f * ease(.85f, 1.f, q) : 0.f), 0.f, 1.f);
+    o.thick = o.much * withinf((.42f + .22f * l->hair * (h - .5f) * 2.f + .45f * lip * (1.f - .5f * l->soft)) * (1.f - .6f * dry) + (s->ends && l->load >= 1.f ? .25f * ease(-1.f, .2f, over) * ease(-.2f, .6f, late) : 0.f), 0.f, 1.f);
     return o;
 }
 
@@ -100,10 +100,11 @@ void brush_has(const BrushLaid *l, const Batch *b, BrushHas *out) {
                 const V3 g = sub(v->p, u->p), across = unit(cross(lerp(u->n, v->n, t_), g)), d = sub(p[i], lerp(u->p, v->p, t_));
                 float side = dot(d, across), over = -(leastf(u->along + long_ * t_, of->long_ - u->along - long_ * t_)) / half;
                 const bool first = on == of->from && t_ <= 0.f, last = on + 2 == of->from + of->n && t_ >= 1.f;
-                if ((first && of->begins) || (last && of->ends)) { const float past = fabsf(dot(d, unit(g))); over = past / half; }
+                float late = u->along + long_ * t_ - of->long_ * .5f;
+                if ((first && of->begins) || (last && of->ends)) { const float past = fabsf(dot(d, unit(g))); over = past / half; late += last ? past : -past; }
                 // Round a bend it is as far off as it is.
                 else side = side < 0.f ? -best : best;
-                const Lies h = lies(l, of, side / half, over, last || u->along + long_ * t_ > of->long_ * .5f, withinf(u->along + long_ * t_, 0.f, of->long_), half, b->px);
+                const Lies h = lies(l, of, side / half, over, late / half, withinf(u->along + long_ * t_, 0.f, of->long_), half, b->px);
                 if (h.much <= 0.f) continue;
                 const float w = h.much * rest;
                 if (top < BRUSH_TOP) { o->of[top] = s; o->stray[top] = h.stray; o->seen[top] = w; top++; } else o->seen[BRUSH_TOP - 1] += w;

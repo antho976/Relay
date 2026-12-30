@@ -89,6 +89,7 @@ Val call_strokes(CALL_ARGS) {
     if (on) {
         const RField f = call_field(s, got(&b, "on"), "strokes() `on`");
         if (!BAD && !call_known_there(&f)) STOP("strokes() `on` is found before any ray is sent or height painted: facing, axis, ball, room, mark, part, line, stamp, noise, tex.seen; not edge, ao, cavity, raised or other strokes. Those go over it: tex.paint(<strokes>, color, mask=tex.cavity(.01))");
+        if (!BAD && f.is == FIELD_BALL) STOP("strokes() `on`: tex.ball is 0 at its middle and 1 at its rim, so this is all but there; on it: tex.ball(..).step(1, .9)");
         o.on = NEW(RField, f);
     }
     if (has(&b, "dir")) {
