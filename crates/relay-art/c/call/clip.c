@@ -121,7 +121,7 @@ DO(do_pose, "pose", 1, "t", "bones", "ease", "add", "both", "at", "hold", "arc")
 CALL(do_face) {
     UNUSED_;
     RActFace o = {.name = said(a[0])};
-    if (numeric(a[1])) ADD(o.keys, (RRealReal){0., num(s, a[1], "")});
+    if (numeric(a[1])) ADD(o.keys, (RRealReal){0., num(s, a[1], "face() `amount`")});
     else { D2s l = call_points2(s, a[1], "face() `amount`"); for (size_t i = 0; i < l.n; i++) ADD(o.keys, (RRealReal){AT(l, i).c[0], AT(l, i).c[1]}); }
     // A shape of the few that every face had is so many of the 52 on one that has those.
     const CallClip *c = BAD ? NULL : clip_of(s, self); const RFigureRecipe *f = c ? &AT(store(s)->recipe.figures, c->figure) : NULL; bool close = false; const char *is, *old = call_say(s, "%.*s", (int)o.name.n, o.name.p);

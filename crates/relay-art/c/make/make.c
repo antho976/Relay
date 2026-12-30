@@ -51,7 +51,19 @@ static bool is_piece(const char *name, const char *of) {
 static bool wanted(const MakeAsk *ask, const char *name) { for (size_t i = 0; i < ask->many; i++) if (!strcmp(ask->only[i], name) || is_piece(name, ask->only[i])) return true; return !ask->many; }
 static bool any_of(const MakeAsk *ask, const char *asset) { for (size_t i = 0; i < ask->many; i++) if (!strcmp(ask->only[i], asset) || is_piece(ask->only[i], asset)) return true; return !ask->many; }
 
-static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, at.by && at.by != at.line ? make_say(m, "%s (called from line %u)", message, at.by) : make_say(m, "%s", message), NULL}; return false; }
+bool make_wrong(Mem *m, MakeWrong *w, RSpan at, const char *message) {
+    char *end = NULL;
+    const unsigned long line = !strncmp(message, "line ", 5) ? strtoul(message + 5, &end, 10) : 0;
+    const uint32_t led = at.by && at.by != at.line ? at.by : 0;
+    if (line && line < UINT32_MAX && (*end == ':' || *end == ',') && end[1] == ' ') {
+        message = end + 2;
+        if (line != at.line && line != led) { *w = (MakeWrong){(uint32_t)line, 1, at.line ? make_say(m, "%s (in the part of line %u)", message, led ? led : at.line) : make_say(m, "%s", message), NULL}; return false; }
+        if (line == led) { *w = (MakeWrong){led, 1, make_say(m, "%s", message), NULL}; return false; }
+    }
+    *w = (MakeWrong){at.line, at.col, led ? make_say(m, "%s (called from line %u)", message, led) : make_say(m, "%s", message), NULL};
+    return false;
+}
+static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { return make_wrong(m, w, at, message); }
 
 /// All that an asset came to, with the name of what each file is of: the asset, or one of its pieces.
 typedef struct { const RAssetRecipe *a; const char *name; MakeFiles files; Why why; RSpan at; } One;

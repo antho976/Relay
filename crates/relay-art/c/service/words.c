@@ -33,8 +33,7 @@ static int misused(Mem *m, const char *cmd) {
     near = service_nearest(m, jot_t(cmd), names, n);
     if (near) { fprintf(stderr, "relay-art has no `%s`; did you mean `%s`? `relay-art` alone lists all it has\n", cmd, near); return 2; }
     fprintf(stderr, "relay-art has no `%s`; it has", cmd);
-    for (size_t i = 0; i < n; i++) fprintf(stderr, "%s %s", i ? "," : "", names[i]);
-    fputs("\n", stderr);
+    for (size_t i = 0; i < n; i++) fprintf(stderr, " %s%s", names[i], i + 1 < n ? "," : "\n");
     return 2;
 }
 /// A number as Rust's `parse::<f64>` takes it: strtod takes more, such as 0x10.

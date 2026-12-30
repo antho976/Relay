@@ -42,7 +42,7 @@ static Why array_of(Mem *m, const uint8_t *p, size_t n, Array *a) {
     // A picture of one number a pixel.
     if (many == 2 && a->each > 16) { a->deep = a->each; a->each = 1; }
     a->p = p + from + more;
-    if (a->each > 16) return "has more than 16 numbers a place";
+    if (a->each > 16) return many == 3 && a->rows <= 4 ? "has its numbers first, (3, high, wide): np.moveaxis(a, 0, -1) puts them last, (high, wide, 3)" : "has more than 16 numbers a place";
     if (!a->deep || !a->each) return "is empty";
     if (a->rows > (n - from - more) / a->size / a->each / a->deep) return "is cut short";
     return NULL;

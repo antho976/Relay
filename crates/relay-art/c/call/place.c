@@ -322,14 +322,14 @@ CALL(place_strew) {
     if (many && (n != trunc(n) || !among(n, 1., (double)CALL_PLACE_MOST))) STOP("p.strew() `n` is how many copies, 1 to %i million, not %g", (int64_t)(CALL_PLACE_MOST / 1000000), n);
     RD2Opt o;
     Val slope = got(&b, "slope");
-    if (given(slope) && numeric(slope)) t.slope = (D2){{0., num(s, slope, "")}};
+    if (given(slope) && numeric(slope)) t.slope = (D2){{0., num(s, slope, call_what(&b, "slope"))}};
     else { o = span(&b, "slope", "degrees from level"); t.slope = o.is ? o.v : (D2){{0., 40.}}; }
     if (BAD) return WRONG_;
     if (t.slope.c[0] < 0. || t.slope.c[1] > 180.) STOP("p.strew() `slope` is degrees from level, 0 to 180 (90 a wall, past it an overhang), not %t", show(s, recipe_way_D2(), &t.slope));
     Val far = got(&b, "far"), scale = got(&b, "scale");
-    if (given(far) && numeric(far)) t.far = (RD2Opt){true, {{0., num(s, far, "")}}}; else t.far = span(&b, "far", "metres from the eye");
+    if (given(far) && numeric(far)) t.far = (RD2Opt){true, {{0., num(s, far, call_what(&b, "far"))}}}; else t.far = span(&b, "far", "metres from the eye");
     if (BAD) return WRONG_;
-    if (given(scale) && numeric(scale)) { double x = num(s, scale, ""); t.scale = (D2){{x, x}}; }
+    if (given(scale) && numeric(scale)) { double x = num(s, scale, call_what(&b, "scale")); t.scale = (D2){{x, x}}; }
     else { o = span(&b, "scale", "how large each is, times its own size"); t.scale = o.is ? o.v : (D2){{0.8, 1.2}}; }
     if (BAD) return WRONG_;
     if (t.scale.c[0] <= 0. || t.scale.c[1] > 1000.) STOP("p.strew() `scale` is times its own size, above 0, not %t", show(s, recipe_way_D2(), &t.scale));

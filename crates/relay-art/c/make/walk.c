@@ -151,7 +151,7 @@ static Shape shape(const Walk *w, const RShape *s) {
             return (Shape){.is = SHAPE_LOFT, .loft = {l, {s->loft.cap.c[0], s->loft.cap.c[1]}, s->loft.wear}};
         }
         case R_SHAPE_MESH: { ShapeMesh o = {.at = s->mesh.positions, .tris = s->mesh.tris, .has_uvs = s->mesh.uvs.is}; if (o.has_uvs) o.uvs = s->mesh.uvs.v; return (Shape){.is = SHAPE_MESH, .mesh = o}; }
-        case R_SHAPE_SOLID: return solid(w, s->solid);
+        case R_SHAPE_SOLID: { Shape o = solid(w, s->solid); o.line = s->solid->line; return o; }
         default: give_up("a shape of a kind there is not");
     }
 }

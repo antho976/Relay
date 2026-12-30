@@ -71,7 +71,7 @@ CALL(kit_move) {
     const CallKit *k = self.host->of; CallKit o = {.plumb = k->plumb}; D3 by = d3(1., 1., 1.);
     OPTIONS(b, "move", 0, "at", "rot", "scale", "m");
     Val v = got(&b, "scale");
-    if (given(v)) { if (numeric(v)) { double x = num(s, v, ""); by = d3(x, x, x); } else by = vec3(s, v, "move() `scale`"); }
+    if (given(v)) { if (numeric(v)) { double x = num(s, v, "move() `scale`"); by = d3(x, x, x); } else by = vec3(s, v, "move() `scale`"); }
     if (!(by.c[0] > 0.) || !(by.c[1] > 0.) || !(by.c[2] > 0.)) star_fail(s, "move() `scale` should be more than zero");
     Xf to = call_place(&b), large = xf_scale(by), xf = xf_after(&to, &large);
     for (size_t i = 0; i < k->parts.n; i++) ADD(o.parts, (CallPart){k->parts.p[i].name, solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {k->parts.p[i].shape, xf}})});
@@ -226,7 +226,7 @@ static Val built(Bound *b, const char *what, D3 size, uint32_t n, uint32_t tiers
 static D3 size_of(Bound *b, D3 usual) {
     Star *s = b->s; Val v = got(b, "size"); D3 o = usual;
     if (given(v)) {
-        if (numeric(v)) { double n = num(s, v, ""), m = 0.; for (int k = 0; k < 3; k++) m = most(m, usual.c[k]); for (int k = 0; k < 3; k++) o.c[k] = usual.c[k] / m * n; } else o = vec3(s, v, call_what(b, "size"));
+        if (numeric(v)) { double n = num(s, v, call_what(b, "size")), m = 0.; for (int k = 0; k < 3; k++) m = most(m, usual.c[k]); for (int k = 0; k < 3; k++) o.c[k] = usual.c[k] / m * n; } else o = vec3(s, v, call_what(b, "size"));
     }
     if (!finite3(o) || !sides(o, 1e-3, 2000.)) star_fail(s, "%s is in metres, 0.001 to 2000, not %t", call_what(b, "size"), shown3(s, o));
     return o;
@@ -271,7 +271,7 @@ static Val large(Bound *b, Text kind, uint64_t seed) {
     Star *s = b->s; size_t i = 0;
     while (i + 1 < COUNT(MASSIFS) && !recipe_is(kind, MASSIFS[i].kind)) i++;
     const double *u = MASSIFS[i].size; D3 size = d3(u[0], u[1], u[2]); Val v = got(b, "size");
-    if (given(v)) { if (numeric(v)) { double h = num(s, v, ""); size = d3(u[0] / u[2] * h, u[1] / u[2] * h, u[2] / u[2] * h); } else size = vec3(s, v, call_what(b, "size")); }
+    if (given(v)) { if (numeric(v)) { double h = num(s, v, call_what(b, "size")); size = d3(u[0] / u[2] * h, u[1] / u[2] * h, u[2] / u[2] * h); } else size = vec3(s, v, call_what(b, "size")); }
     if (!sides(size, 1., 3000.)) star_fail(s, "%s is its height or (x, y, z), each 1 to 3000 metres, not %t; a smaller stone is kind=\"crag\" or \"boulder\"", call_what(b, "size"), shown3(s, size));
     RMassif o = {.size = size, .kind = kind, .seed = seed, .hollows = hollows(b, size)};
     o.beds = real(b, "beds", 1.);
@@ -670,7 +670,7 @@ CALL(world_ruin) {
     UNUSED_;
     OPTIONS(b, "world.ruin", 1, "of", "gone", "seed", "bites", "tilt", "sunk", "rubble", "stone");
     CallKit k = any(s, got(&b, "of"), call_what(&b, "of"), 0), o = {0}; RRuin r = {.gone = call_share(&b, "gone", 0.35)}; Val v = got(&b, "tilt");
-    if (given(v)) { if (numeric(v)) { double x = num(s, v, ""); r.tilt = (D2){{x, x * 0.4}}; } else r.tilt = vec2(s, v, call_what(&b, "tilt")); }
+    if (given(v)) { if (numeric(v)) { double x = num(s, v, call_what(&b, "tilt")); r.tilt = (D2){{x, x * 0.4}}; } else r.tilt = vec2(s, v, call_what(&b, "tilt")); }
     if (!among(r.tilt.c[0], -90., 90.) || !among(r.tilt.c[1], -90., 90.)) star_fail(s, "%s is degrees about x and y, -90 to 90, not %t", call_what(&b, "tilt"), show(s, recipe_way_D2(), &r.tilt));
     r.stone = above(&b, "stone", 0.42); r.sunk = real(&b, "sunk", 0.); r.rubble = real(&b, "rubble", 1.);
     if (!among(r.rubble, 0., 20.)) star_fail(s, "%s is 0 for none, 1 for a usual lot, at most 20; not %g", call_what(&b, "rubble"), r.rubble);

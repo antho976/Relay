@@ -268,7 +268,7 @@ METHOD(do_cap, "cap", CAP, 3,
     lump(f, &b, from, &to, d3(r, r2, 0.), at);)
 NAMES(EGG, "at", "r", "rot", "bone", "melt", "mat", "hollow", "both")
 METHOD(do_egg, "egg", EGG, 2,
-    Val v = or_none(&b, "r"); D3 r; if (numeric(v)) { double x = num(s, v, ""); r = d3(x, x, x); } else r = vec3(s, v, "egg() `r`");
+    Val v = or_none(&b, "r"); D3 r; if (numeric(v)) { double x = num(s, v, "egg() `r`"); r = d3(x, x, x); } else r = vec3(s, v, "egg() `r`");
     if (!BAD && (r.c[0] <= 0. || r.c[1] <= 0. || r.c[2] <= 0.)) star_fail(s, "egg() `r` should be above zero");
     lump(f, &b, call_spot(s, or_none(&b, "at"), "egg() `at`"), NULL, r, at);)
 NAMES(GROW, "cell", "soft", "tris")

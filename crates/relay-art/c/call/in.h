@@ -108,7 +108,7 @@ RShape call_sheet(Bound *b), call_lathe(Bound *b), call_tube(Bound *b), call_lof
 RShape call_shape(Star *s, Val v, const char *what);
 Val call_solid(Star *s, RShape shape);
 bool call_bearable(Star *s, const Way *w, const void *of);                 // weigh.c: whether a shape or a field is not too deep or too much to walk through. False: told
-static inline RShape solid_of(Star *s, RSolid one) { return (RShape){.is = SHAPE_SOLID, .solid = NEW(RSolid, one)}; }
+static inline RShape solid_of(Star *s, RSolid one) { one.line = here(s).line; return (RShape){.is = SHAPE_SOLID, .solid = NEW(RSolid, one)}; }
 #define STEP(kind, field, ...) call_solid(s, solid_of(s, (RSolid){.is = kind, .field = {__VA_ARGS__}}))
 Val call_set(Star *s, RShape shape, Bound *b);                // where `at` and `rot` put it
 

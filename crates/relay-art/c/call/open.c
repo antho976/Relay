@@ -292,7 +292,7 @@ static void posed(Bound *b, ROpenStep *o) {
     if (has(b, "rot")) o->rot = call_turned3(s, three(b, "rot", o->rot), call_what(b, "rot"));
     if (!has(b, "scale")) return;
     const Val v = got(b, "scale"); D3 by;
-    if (numeric(v)) { const double x = num(s, v, ""); by = d3(x, x, x); } else by = vec3(s, v, call_what(b, "scale"));
+    if (numeric(v)) { const double x = num(s, v, call_what(b, "scale")); by = d3(x, x, x); } else by = vec3(s, v, call_what(b, "scale"));
     if (!(by.c[0] > 0.) || !(by.c[1] > 0.) || !(by.c[2] > 0.)) star_fail(s, "%s should be more than zero", call_what(b, "scale"));
     o->scale = (RD3Opt){true, by};
 }

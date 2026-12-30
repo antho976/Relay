@@ -8,7 +8,7 @@
 #define PASS(b, n, usual, lo, hi) call_among(s, call_what(b, n), real(b, n, usual), lo, hi)
 static double over(Star *s, double v, const char *what) { return call_over_none(s, v, what); }
 /// A number that a value may be, no mistake where it is none.
-static bool can(Star *s, Val v, double *x) { if (!numeric(v)) return false; *x = num(s, v, ""); return true; }
+static bool can(Star *s, Val v, double *x, const char *what) { if (!numeric(v)) return false; *x = num(s, v, what); return true; }
 static bool is_no(Val v) { return v.kind == V_BOOL && !v.i; }
 static bool is_yes(Val v) { return v.kind == V_BOOL && v.i; }
 
@@ -362,7 +362,7 @@ static void outfit(Bound *b, RGarmentTrim *t, Text kind, const Rank *rank, Text 
     c = one(b, "underskirt", recipe_is(kind, "dress") && recipe_is(text(b, "kind", ""), "gown")); if (c.is) HAS("underskirt", "Linen_%.*s", OF(c.v, T("b9ae97")));
     // Rags are mended before they are thrown away.
     double torn = 0.; bool rags = false;
-    if (t->collar + t->cuffs + t->band > 0.) { Val v = got(b, "torn"); rags = is_yes(v) || (can(s, v, &torn) && torn >= 0.4); }
+    if (t->collar + t->cuffs + t->band > 0.) { Val v = got(b, "torn"); rags = is_yes(v) || (can(s, v, &torn, call_what(b, "torn")) && torn >= 0.4); }
     c = one(b, "patched", rags);
     if (c.is) { const ClothKind *k = cloth_kind(kind); HAS("patches", "%s_%.*s", recipe_is(stuff, "Linen") ? "Canvas" : "Linen", OF(c.v, k && k->low ? T("6b5a44") : T("5d5a4c"))); }
     if (rank) HAS("buttons", "Brass");
@@ -381,7 +381,7 @@ static bool usual_has(const Tailor *t, const char *n) {
     if (!strcmp(n, "collar")) return !has(t->b, "hood");
     if (strcmp(n, "lapels")) return true;
     static const char *const NEEDS[] = {"collar", "open"};
-    for (int i = 0; i < 2; i++) { Val v = got(t->b, NEEDS[i]); double x = 1.; if (is_no(v) || (can(s, v, &x) && x <= 0.)) return false; }
+    for (int i = 0; i < 2; i++) { Val v = got(t->b, NEEDS[i]); double x = 1.; if (is_no(v) || (can(s, v, &x, call_what(t->b, NEEDS[i])) && x <= 0.)) return false; }
     return !has(t->b, "hood");
 }
 /// Each is True for its usual width, or a width.

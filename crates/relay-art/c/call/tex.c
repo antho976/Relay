@@ -420,8 +420,8 @@ static double off_skin(Star *s, Val v, const char *call, const char *what) {
     if (!BAD && by > 0.5) star_fail(s, "%s is how far, in metres, and %g is more than anything stands out of a skin or lies in it, over 0.5: %g cm is %g, %g mm is %g", what, by, by, call_plain(by / 100.), by, call_plain(by / 1000.));
     return by;
 }
-CALL(tex_raised) { UNUSED_; double w = above(s, num(s, a[0], "raised()"), "raised() `wide`"), by = off_skin(s, a[1], "raised()", "raised() `by`"); return call_new_field(s, (RField){.is = FIELD_RAISED, .raised = {w, by}}); }
-CALL(tex_sunk) { UNUSED_; double w = above(s, num(s, a[0], "sunk()"), "sunk() `wide`"), by = off_skin(s, a[1], "sunk()", "sunk() `by`"); return call_new_field(s, (RField){.is = FIELD_SUNK, .sunk = {w, by}}); }
+CALL(tex_raised) { UNUSED_; double w = above(s, num(s, a[0], "raised() `wide`"), "raised() `wide`"), by = off_skin(s, a[1], "raised()", "raised() `by`"); return call_new_field(s, (RField){.is = FIELD_RAISED, .raised = {w, by}}); }
+CALL(tex_sunk) { UNUSED_; double w = above(s, num(s, a[0], "sunk() `wide`"), "sunk() `wide`"), by = off_skin(s, a[1], "sunk()", "sunk() `by`"); return call_new_field(s, (RField){.is = FIELD_SUNK, .sunk = {w, by}}); }
 CALL(tex_axis) {
     UNUSED_;
     Text t = said(a[0]); char c = t.n == 1 ? t.p[0] : 0;

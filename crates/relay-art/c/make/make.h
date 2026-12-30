@@ -25,6 +25,8 @@ LIST(MakeFile, MakeFiles);
 LIST(const char *, MakeNotes);
 /// `line` 0: it is about no line of the recipe.
 typedef struct { uint32_t line, col; const char *message, *fix; } MakeWrong;
+/// A mistake of the part at `at`; one that begins with "line 12: " or "line 12, bend(): " is of that line, and says which part it is for. False.
+bool make_wrong(Mem *m, MakeWrong *w, RSpan at, const char *message);
 typedef struct {
     const char *file, *text;            // what the recipe is called, and its text, `n` bytes
     size_t n;

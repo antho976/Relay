@@ -125,7 +125,7 @@ static Val scattered(Bound *b, RShapes of) {
     o.scale = has(b, "scale") ? call_pair(s, got(b, "scale"), call_what(b, "scale")) : (D2){{0.8, 1.2}};
     if (o.scale.c[0] <= 0. || o.scale.c[1] < o.scale.c[0]) star_fail(s, "%s is the least and the most, such as (.7, 1.3)", call_what(b, "scale"));
     v = got(b, "slope");
-    o.slope = !given(v) ? (D2){{0., 180.}} : numeric(v) ? (D2){{0., num(s, v, "")}} : vec2(s, v, call_what(b, "slope"));
+    o.slope = !given(v) ? (D2){{0., 180.}} : numeric(v) ? (D2){{0., num(s, v, call_what(b, "slope"))}} : vec2(s, v, call_what(b, "slope"));
     if (has(b, "n")) {
         double n = num(s, got(b, "n"), call_what(b, "n"));
         if (!among(n, 1., 400000.)) star_fail(s, "%s is from 1 to 400,000, not %g", call_what(b, "n"), n); else o.n = (RU32Opt){true, (uint32_t)n};
@@ -262,7 +262,7 @@ Val call_on_lattice(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "lattice", 1, "fn", "n");
     Val v = got(&b, "n"), f = got(&b, "fn"); D3 many = d3(4., 4., 4.); RLattice o = {.of = me(self)};
-    if (given(v)) { if (numeric(v)) { double x = num(s, v, ""); many = d3(x, x, x); } else many = vec3(s, v, call_what(&b, "n")); }
+    if (given(v)) { if (numeric(v)) { double x = num(s, v, call_what(&b, "n")); many = d3(x, x, x); } else many = vec3(s, v, call_what(&b, "n")); }
     for (int k = 0; k < 3; k++) if (many.c[k] - trunc(many.c[k]) != 0. || !among(many.c[k], 2., 16.)) star_fail(s, "lattice() `n` is from 2 to 16 points a side");
     if (BAD) return WRONG_;
     for (int k = 0; k < 3; k++) o.n.v[k] = (uint32_t)many.c[k];
@@ -317,7 +317,7 @@ Val call_on_grooves(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "grooves", 0, "every", "axis", "at", "w", "deep");
     RGrooves o = {.of = me(self)}; Val v = got(&b, "at"); const Val *p; size_t n = 0;
-    if (given(v)) { if (numeric(v)) ADD(o.at, num(s, v, "")); else if (star_a_list(s, v, call_what(&b, "at"), &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.at, num(s, p[i], call_what(&b, "at"))); }
+    if (given(v)) { if (numeric(v)) ADD(o.at, num(s, v, call_what(&b, "at"))); else if (star_a_list(s, v, call_what(&b, "at"), &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.at, num(s, p[i], call_what(&b, "at"))); }
     o.every = call_maybe(&b, "every");
     if (!o.every.is && !o.at.n) star_fail(s, "grooves() needs `every` or `at`");
     o.w = call_above(&b, "w", 0.004); o.axis = axis_of(&b, "axis", "z"); o.deep = call_above(&b, "deep", o.w);

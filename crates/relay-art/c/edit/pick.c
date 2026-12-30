@@ -45,6 +45,7 @@ static Why unnamed(Mem *m, Mem *own, const EditMesh *e, const char *word) {
         if (d <= least_) { least_ = d; best = x; }
         if (many++ < 24) all = edit_why(own, "%s%s\"%s\"", all, *all ? ", " : "", x);
     }
+    if (!strncmp(word, "last", 4) && (!word[4] || word[4] == '.')) return edit_why(m, "\"%s\" is what the step before made or moved, and there is none of that yet: say it of the thing, \"top\", or \"edges\" with near=", word);
     return edit_why(m, "nothing is named \"%s\"%s%s%s %s%s%s. Words: \"top\" \"bottom\" \"front\" \"back\" \"x\" \"-x\" \"sides\" \"sharp\" \"open\" \"edges\" \"points\" \"all\" \"last\"", word,
         best ? ", did you mean \"" : "", best ? best : "", best ? "\"?" : ";", many ? "named so far: " : "no step has given a name yet, name=\"..\" does", all, many > 24 ? " .." : "");
 }
@@ -361,6 +362,9 @@ Why edit_pick(Mem *m, Mem *own, const EditMesh *e, const EditNet *n, const EditC
     }
     if (c->near.n) {
         Flags some = none(own, p.on.n);
+        D3 lo = d3(INFINITY, INFINITY, INFINITY), hi = d3(-INFINITY, -INFINITY, -INFINITY);
+        for (size_t i = 0; i < e->at.n; i++) for (size_t k = 0; k < 3; k++) { lo.c[k] = least(lo.c[k], e->at.p[i].c[k]); hi.c[k] = most(hi.c[k], e->at.p[i].c[k]); }
+        const double across = dlen(dsub(hi, lo));
         for (size_t q = 0; q < c->near.n; q++) {
             double best = INFINITY;
             uint32_t at = NONE;
@@ -372,6 +376,8 @@ Why edit_pick(Mem *m, Mem *own, const EditMesh *e, const EditNet *n, const EditC
                 if (d < best) { best = d; at = i; }
             }
             if (at != NONE) AT(some, at) = 1;
+            // So far off that it is no place on it, while a hundredth of it is: written in centimetres.
+            if (at != NONE && best > 20. * across && from(e, n, p.kind, at, dmul(c->near.p[q], 0.01)) < across) return edit_why(m, "near=%s is %.3g m off all of it: a place is in metres, %s", edit_spot(own, c->near.p[q]), best, edit_spot(own, dmul(c->near.p[q], 0.01)));
         }
         p.on = some;
     }

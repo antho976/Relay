@@ -33,6 +33,8 @@ static const char *const SAME[][2] = {{"t", "time"}, {"frame", "time"}, {"second
     {"animation", "clip"}, {"thickness", "thick"}, {"diameter", "r"}, {"radius", "r"}, {"segments", "seg"}, {"material", "mat"}, {"name", "kind"}, {"length", "long"}, {"resolution", "size"}};
 static const char *nearest(Star *s, Text name, const char *const *names, size_t n) {
     for (size_t i = 0; i < sizeof SAME / sizeof *SAME; i++) if (same_text(name, name_of(SAME[i][0]))) for (size_t k = 0; k < n; k++) if (!strcmp(names[k], SAME[i][1])) return names[k];
+    // "+z" is z, though "-z" has as many letters.
+    if (name.n > 1 && *name.p == '+') for (size_t k = 0; k < n; k++) if (same_text((Text){name.p + 1, name.n - 1}, name_of(names[k]))) return names[k];
     // A name far longer than any option is near none.
     if (name.n > 4096) name.n = 0;
     const char *best = NULL; size_t least = 0, second = 0;
