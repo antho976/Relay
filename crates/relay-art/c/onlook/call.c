@@ -291,6 +291,19 @@ static bool flag(Onlook *o, const Json *req, const char *key, bool *out) {
     o->why = SAY("%s is true or false", key);
     return false;
 }
+/// Without the colours that only `check`'s own pictures of a fault have.
+static const char *uncoloured(Mem *m, const char *t) {
+    static const char *const HAS[] = {"(orange) ", " (blue)"};
+    Bytes o = {0};
+    for (size_t i = 0, n = strlen(t); i < n;) {
+        size_t skip = 0;
+        for (int k = 0; k < 2; k++) if (!strncmp(t + i, HAS[k], strlen(HAS[k]))) skip = strlen(HAS[k]);
+        if (!skip) PUSH(m, o, (uint8_t)t[i]);
+        i += skip ? skip : 1;
+    }
+    PUSH(m, o, 0);
+    return (const char *)o.p;
+}
 static Doc *look(Onlook *o, const Json *req) {
     static const float WAYS[3][2] = {{38.f, 16.f}, {-90.f, 6.f}, {-142.f, 16.f}};
     static const char *const NAMES[3] = {"3/4", "right", "3/4 back right"};
@@ -474,7 +487,7 @@ static Doc *look(Onlook *o, const Json *req) {
     for (size_t i = 0; i < a->wrong.n && bad->of.n < WORST; i++) {
         const Fault *f = &a->wrong.p[i];
         if (backs && !strcmp(f->check, glance_words[GLANCE_OPEN])) continue;        // told, and with what mends it
-        stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s: %s", f->check, *f->part ? f->part : "", *f->part ? " " : "", onlook_place(m, a, f->at.at), f->text)));
+        stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s: %s", f->check, *f->part ? f->part : "", *f->part ? " " : "", onlook_place(m, a, f->at.at), uncoloured(m, f->text))));
     }
     if (bad->of.n) stuff_doc_set(m, v, "wrong", bad);
     if (anew) stuff_doc_set(m, v, "glow", stuff_doc_text(m, glows));
