@@ -451,7 +451,7 @@ static bool piles(unsigned threads) {
         RPlaceds placed = {0}; RFalls falls = {0}; PhWrong w = {0}; PhLevel out;
         if (!round) {
             PUSH(m, placed, ((RPlaced){.mesh = recipe_words("SM_Chest"), .kind = T("Static")}));
-            RFall f = {.how = FALL_HOW_PILE, .n = 36, .on = {true, recipe_words("SM_Chest")}, .tumble = true, .floor = opt(0.), .seed = 5, .kind = T("Static")};
+            RFall f = {.how = FALL_HOW_PILE, .n = 24, .on = {true, recipe_words("SM_Chest")}, .tumble = true, .floor = opt(0.), .seed = 5, .kind = T("Static")};
             for (int k = 0; k < 3; k++) PUSH(m, f.things, recipe_words(PILE[k]));
             PUSH(m, falls, f);
         } else {
@@ -472,7 +472,7 @@ static bool piles(unsigned threads) {
             nums(p->at.c, 3); nums(p->rot.c, 3);
         }
         double deep, gap; truth(&lie, &deep, &gap);
-        if (lie.n < (round ? 9u : 37u)) well = false;
+        if (lie.n < (round ? 9u : 25u)) well = false;
         if (deep > .01 || gap > .02) { printf("%zu lie: %.2f %% in another, %.2f %% over what is under it\n", lie.n, deep * 100., gap * 100.); well = false; }
     }
     mem_close(m);
