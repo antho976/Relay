@@ -25,6 +25,7 @@ static Ids mats_of(const Mesh *mesh) { const Layer *l = mesh_layer(mesh, "mat");
 bool fig_boned(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigBoned **out, RSpan *at, const char **why) {
     size_t cap = 0; FigBoned *b = mem_grow(m, NULL, &cap, 1, sizeof *b); Mesh all = {0}; Flags stiff = {0}; const RRigRecipe *g = r->rig; BonesAsk ask = ask_of(m, g); Flags known = {0};
     *b = (FigBoned){.file = faces_of(&f->mesh) > 0};
+    if (r->human || r->beast || r->bird) { *at = r->rig->span; *why = "rig(): this body has bones of its own: one or the other, or two figures"; return false; }
     if (b->file) {
         const Ids mat = mats_of(&f->mesh);
         all.at = f->mesh.at; all.from = f->mesh.from; all.corners = f->mesh.corners;

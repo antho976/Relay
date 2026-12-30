@@ -31,6 +31,7 @@
 // run: drafts ../tests/c_fig/drafts.star 6
 // run: mouth ../tests/c_fig/light.star
 // run: haunted ../tests/c_fig/haunted.star
+// run: all ../tests/c_fig/rigged.star
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 #include "make/figure.h"
