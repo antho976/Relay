@@ -280,8 +280,11 @@ static void noted(Mem *m, const Coat_ *c, const Leads *l, double said, float wid
     for (uint32_t i = 0; i < l->n; i++) if (AT(*l, i).sort != STRAY) PUSH(m, order, (Keyed){key_of(AT(*l, i).long_), i});
     if (order.n) {
         sort_keyed(m, &order, &spare, 1);
-        // Strips of hair some millimetres long lie flat on what is under them: however wide, they are not seen one by one.
-        const float stands = ease((AT(*l, AT(order, order.n / 2).v).long_ - 0.004f) / 0.01f), seen = wider * stands;
+        // Strips of hair some millimetres long lie flat on what is under them: however wide, they are not seen one by one. By how much of the coat each
+        // covers, not by how many there are: a face of short hair has as many as a body of long.
+        float all = 0.f, stood = 0.f;
+        for (size_t i = 0; i < order.n; i++) { const Lead *a = &AT(*l, AT(order, i).v); const float covers = a->half * a->long_; all += covers; stood += covers * ease((a->long_ - 0.006f) / 0.009f); }
+        const float stands = stood / mostf(all, 1e-12f), seen = wider * stands;
         if (seen > 1.6f)
             PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f mends it", what, said, (double)wider, (double)NEAR_ / 100. * (double)seen, ceil(own * (double)stands / 1.25 / 10000.) * 10000.));
         const Lead *a = &AT(*l, AT(order, order.n - 1 - order.n / 20).v);

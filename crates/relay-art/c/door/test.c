@@ -24,6 +24,8 @@
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 
 enum { ROUND = 24, HIGH = 12 };
+/// How long the hair of a ball is, of its radius: low on it, and on the rest.
+static float LONG_[2] = {.16f, .16f};
 /// A ball of `r` at `at` with a flower's edge, its points shared; uv by corner and colours by point.
 static V3 plus(V3 a, V3 b) { return v3(a.c[0] + b.c[0], a.c[1] + b.c[1], a.c[2] + b.c[2]); }
 LIST(uint8_t, Shades);
@@ -49,7 +51,7 @@ static Ball ball(Mem *m, float r, V3 at) {
     for (size_t i = 0; i < b.f.n; i++) for (size_t k = 0; k < 3; k++) { const float x = (float)(i % 24), y = (float)(i / 24); PUSH(m, b.uv, ((V2){{(x + .1f + (k == 1 ? .8f : 0.f)) / 24.f, (y + .1f + (k == 2 ? .8f : 0.f)) / 24.f}})); }
     for (size_t i = 0; i < b.v.n * 3; i++) PUSH(m, b.c, (uint8_t)(i * 7));
     // The numbers of a coat: blue above, orange below.
-    for (size_t i = 0; i < b.v.n; i++) { static const uint8_t HUE[2][3] = {{230, 120, 30}, {40, 70, 220}}; PUSH(m, b.length, .16f * r); for (int k = 0; k < 3; k++) PUSH(m, b.tip, HUE[AT(b.v, i).c[2] > at.c[2]][k]); }
+    for (size_t i = 0; i < b.v.n; i++) { static const uint8_t HUE[2][3] = {{230, 120, 30}, {40, 70, 220}}; PUSH(m, b.length, LONG_[AT(b.v, i).c[2] > at.c[2] - .4f * r] * r); for (int k = 0; k < 3; k++) PUSH(m, b.tip, HUE[AT(b.v, i).c[2] > at.c[2]][k]); }
     lay(&b, "v", b.v.p, b.v.n, 1, 3, 'f', 4);
     lay(&b, "length", b.length.p, b.v.n, 1, 1, 'f', 4);
     lay(&b, "tip", b.tip.p, b.v.n, 1, 3, 'u', 1);
@@ -335,6 +337,28 @@ static void coated(void) {
     make_close(t);
 }
 
+/// Few triangles are said to be few where that is seen: never of hair that lies flat, and of long hair though most of the skin has short.
+static void few(void) {
+    static const struct { float long_[2]; bool says; } TRY[] = {{{.06f, .06f}, false}, {{.24f, .06f}, true}, {{.2f, .2f}, true}};
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
+        Mem m;
+        mem_open(&m);
+        for (int k = 0; k < 2; k++) LONG_[k] = TRY[i].long_[k];
+        Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
+        const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
+        const Done o = asked(&m, t, 2, "{\"do\": \"coat\", \"tris\": 6000, \"strands\": 120000}", &file, 1);
+        if (o.why) SAY("%zu: %s", i, o.why);
+        const Tree *l = jot_get(o.d.say, "wrong");
+        const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
+        if (getenv("SAID")) printf("%zu: %s\n", i, said);
+        if (!strstr(said, "triangles are few") != !TRY[i].says) SAY("%zu: said \"%s\"", i, said);
+        mem_close(&m);
+    }
+    for (int k = 0; k < 2; k++) LONG_[k] = .16f;
+    make_close(t);
+}
+
 static void *one(void *_) { (void)_; jobs(1); boned(1); return NULL; }
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
@@ -343,7 +367,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "wrong")) refused();
     else if (!strcmp(argv[1], "boned")) boned(2);
     else if (!strcmp(argv[1], "told")) told();
-    else if (!strcmp(argv[1], "coated")) coated();
+    else if (!strcmp(argv[1], "coated")) { coated(); few(); }
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {
         pthread_t t[8];
