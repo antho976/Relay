@@ -186,9 +186,69 @@ at_ = on[seen][:, 1].astype(int), on[seen][:, 0].astype(int)
 told("on_photo puts places where the photo has them", seen[as_shown.v[:, 1] < -.03].all() and (on[as_shown.v[:, 1] > .01][:, 2] == 0).all() and dark[at_].mean() > .97
      and abs(np.ptp(on[seen][:, 0]) / np.ptp(np.nonzero(dark)[1]) - .97) < .05 and on[:, 2].max() > .99, f"front {seen[as_shown.v[:, 1] < -.03].mean()}, back {on[as_shown.v[:, 1] > .01][:, 2].max()}, most {on[:, 2].max()}, {seen.sum()} seen, {dark[at_].mean()} on it, {np.ptp(on[seen][:, 0])} wide of {np.ptp(np.nonzero(dark)[1])}")
 
+# A leaf card's shadow is that of what is left of it, in the quick picture as in the finished one: of a file, and of a recipe.
+def shade(cut):
+    """How many pixels of a white floor are dark under a white card that is there where cut is 1."""
+    floor = ra.solid.box((1, 1, .02), at=(0, 0, -.01), mat="Floor")
+    card = ra.Mesh(np.float32([[-.3, -.3, .3], [.3, -.3, .3], [.3, .3, .3], [-.3, .3, .3]]), [[0, 1, 2], [0, 2, 3]], uv=np.float32([[0, 0], [1, 0], [1, 1], [0, 1]]), mat="Leaf")
+    both = ra.Mesh(floor.v, floor.f, mat="Floor") + card
+    look = np.full((64, 64, 4), 255, np.uint8)
+    look[..., 3] = cut
+    seen = both.view("3/4", {"Floor": {"color": "#ffffff"}, "Leaf": {"color": look, "cut": .5, "two_sided": True}}, size=400).astype(int)
+    top = seen[40:, :].max(2)
+    return ((top > 90) & (top < 225)).sum()
+
+
+half_cut = np.zeros((64, 64), np.uint8)
+half_cut[:, ::4] = half_cut[:, 1::4] = 255
+none, part, whole = shade(0), shade(half_cut), shade(255)
+told("a card that is cut away throws no shadow, one half there about half", whole - none > 1500 and .3 < (part - none) / (whole - none) < .8, f"dark pixels: none {none}, half {part}, whole {whole}")
+open("leaf.star", "w").write("""for name, there in [("SM_None", 0), ("SM_All", 1)]:
+    a = Asset(name)
+    a.box((1, 1, .02), at=(0, 0, -.01), mat="Floor")
+    a.box((.6, .6, .002), at=(0, 0, .3), mat="Leaf")
+    a.texture({"Floor": tex.like("plaster", color="#ffffff"), "Leaf": [tex.layer(color="#ffffff", alpha=there)]}, size=256).done(collide="none")
+""")
+dark = [(lambda p: ((p > 90) & (p < 200)).sum())(ra.picture(ra.ask("view", recipe="leaf.star", asset=n)["path"])[..., :3].astype(int).max(2)) for n in ("SM_None", "SM_All")]
+told("nor in a recipe's picture", dark[1] - dark[0] > 1500, f"dark pixels: {dark}")
+
+# look says what is wrong, view shows; the last picture is kept beside; an .npz is as good as a .glb.
+open_ = ra.solid.box((.3, .2, .1), at=(0, 0, .05), mat="Tin")
+open_ = ra.Mesh(open_.v, open_.f[:-1], mat="Tin")
+sheet = open_.look("3/4", near=[.1, -.1, .05, .1], size=[.3, .2, .5])
+said = str(open_.told.get("wrong"))
+told("look has a hole and a wrong size in words", "hole" in said and "0.5" in said and sheet.ndim == 3 and "SM_in" not in said, said[:160])
+left = [x for d in ("look", "snap", "door") for x in os.listdir(f".relay-art/{d}") if "SM_in" in x]
+told("and leaves nothing of a mesh without a name", not left, left[:3])
+first = open_.look(name="SM_Tin")
+open_.v = open_.v * np.float32([1, 1, 1.2])
+again = open_.look(name="SM_Tin", before=True)
+told("with a name the last look lies beside", again.shape != first.shape and "first version" not in str(open_.told.get("before")), f"{first.shape} {again.shape} {open_.told.get('before')}")
+near, far_ = (open_.view("3/4", near=[0, 0, .1, w], size=300) for w in (.05, 1))
+told("view's near= takes how wide, as look's", off(near, far_) > 40 and "0.05 m" not in str(open_.told["near"]) and "1 m" in str(open_.told["near"]), open_.told["near"])
+colours = np.where(open_.v[:, :1] > 0, np.uint8([[200, 40, 30]]), np.uint8([[30, 60, 200]]))
+np.savez("tin.npz", v=open_.v, f=open_.f, c=colours)
+a, b = ra.ask("view", path="tin.npz"), ra.ask("check", path="tin.npz")
+red = ra.picture(a["path"])[..., :3].astype(int)
+told("view and check read an .npz, its colours as a screen has them", a["tris"] == len(open_.f) and "tris" in b["is"] and not [x for x in b["findings"] if "normals" in x] and ((red[..., 0] > 150) & (red[..., 1] < 90)).sum() > 500, str(b)[:300])
+told("so do look and render", ra.ask("look", path="tin.npz")["ok"] and ra.ask("render", path="tin.npz", draft=True, gpu=False)["ok"])
+told("view keeps the picture it writes over", "before" not in a and ra.ask("view", path="tin.npz").get("before") is None)
+np.savez("tin.npz", v=open_.v * 2, f=open_.f, c=255 - colours)
+c = ra.ask("view", path="tin.npz")
+told("under another name, and says which", c["path"] == a["path"] and off(ra.picture(c["before"])[..., :3], red) == 0, c)
+
+# Faces and edges from Python.
+top = ra.solid.box((.4, .4, .04), at=(0, 0, .4), mat="Oak")
+stool = top.edit().inset("top", .05, name="seat").extrude("seat", by=-.01).bevel("sharp", .002).done()
+told("edit() goes from Python, call after call", closed(stool) and stool.mats == ["Oak"] and len(stool.f) > 60 and top.edit().done().mats == ["Oak"], stool)
+
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
+                         ("smooth below nothing", lambda: low.smooth(-1), "metres, over 0"), ("fur longer than the body", lambda: low.strands(length=2), "longer than all it grows on"),
+                         ("a clip by bone names", lambda: o.write("SK_x.glb", clips={"Nod": {"head": np.zeros((9, 3))}}), "head, which is a bone"), ("before with no name", lambda: low.look(before=True), "name="),
+                         ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
+                         ("an .npz that is no mesh", lambda: (np.savez("no.npz", x=np.zeros(3)), ra.ask("check", path="no.npz")), "no array for its points"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
     try:
         call()

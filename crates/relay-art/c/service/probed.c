@@ -1,6 +1,7 @@
 // `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
 #include "service/body.h"
 #include "check/spoilt.h"
+#include "model/npz.h"
 #include "probe/great.h"
 #include "service/faults.h"
 #include "service/onto.h"
@@ -12,7 +13,7 @@ static bool opened(Duty *a, const char *rel, Probed *o) {
     Mem *m = a->m;
     const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(m, p, false, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, service_near(m, p, rel, why));
+    if ((why = service_read(m, p, false, &o->bytes)) || (why = import_over(m, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, service_near(m, p, rel, why));
     const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
     o->name = jot_word_of(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
     return true;
@@ -302,9 +303,9 @@ void duty_great(Duty *a, const char *rel, Tree *v) {
     ProbeFile f;
     const char *p;
     Tree *no = NULL;
-    if (n < 4 || strcasecmp(rel + n - 4, ".glb") || !v || jot_none(jot_get(v, "path")) || !jot_none(jot_get(v, "wrong"))) return;
+    if (n < 4 || (strcasecmp(rel + n - 4, ".glb") && strcasecmp(rel + n - 4, ".npz")) || !v || jot_none(jot_get(v, "path")) || !jot_none(jot_get(v, "wrong"))) return;
     // The view itself has said what stops it from being read.
-    if (!(p = service_inside(m, a->root, jot_t(rel), &no)) || service_read(m, p, false, &b)) return;
+    if (!(p = service_inside(m, a->root, jot_t(rel), &no)) || service_read(m, p, false, &b) || import_over(m, &b)) return;
     const char *why = probe_read(m, b.p, b.n, &f);
     if (why) { Tree *l = jot_list(m); jot_push(m, l, jot_words(m, jot_t(why))); jot_set(m, v, "wrong", l); return; }
     const ProbeGreats g = probe_great(m, &f, NULL, a->tool->threads);

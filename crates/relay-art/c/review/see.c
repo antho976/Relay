@@ -145,10 +145,9 @@ static inline bool boxed(const Draw *d, const Tile3 *q, size_t top, size_t end, 
     return true;
 }
 /// Draws one triangle that is more than two pixels wide or high, or one of which each place is asked for: `from` and `to` as `boxed` has them, `by`: one over its area, twice.
-static __attribute__((noinline)) void fill_more(const Draw *d, const Tile3 *q, const uint32_t from[2], const uint32_t to[2], float by) {
+static __attribute__((noinline)) void fill_more(const Draw *d, const Tile3 *q, const uint32_t from[2], const uint32_t to[2], float by, bool lets) {
     const At a = q->p[0], b = q->p[1], c = q->p[2];
     const size_t w = d->w, fx = from[0], ex = to[0], fy = from[1], ey = to[1];
-    const bool lets = d->ask && d->ask->lets;
 #if WIDE_LANES == 16
     // Most are four pixels wide and high at most: all of it at once. A row that is not its own is as near as can be, so that nothing is drawn there.
     if (ex - fx < 4 && ey - fy < 4 && w >= 4 && !lets) {
@@ -217,7 +216,8 @@ static inline void fill_in(const Draw *d, const Tile3 *q, size_t top, size_t end
     if (area == 0.f || !isfinite(area) || !boxed(d, q, top, end, from, to)) return;
     const float by = 1.f / area;
     const uint32_t wide = to[0] - from[0], high = to[1] - from[1];
-    if (wide > 1 || high > 1 || (d->ask && d->ask->lets)) { fill_more(d, q, from, to, by); return; }
+    const bool lets = d->ask && d->ask->lets && (!d->ask->holed || d->ask->holed(d->ask->of, q->t));
+    if (wide > 1 || high > 1 || lets) { fill_more(d, q, from, to, by, lets); return; }
     // Most of a fine model seen small are one or two pixels wide and high: those here, the same sums in as few steps as there are.
     const float px = (float)(int32_t)from[0] + 0.5f, py = (float)(int32_t)from[1] + 0.5f;
     float *z = d->depth + from[1] * d->w + from[0];
@@ -365,12 +365,8 @@ static bool lets(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
     const Material *m = mat_of(s, t);
     return !m || !gone(m) || (!(m->glass > 0.f) && material_there(m, &s->line, uv_at(s, t, c), 1.f) > DITHER[y % 4 * 4 + x % 4]);
 }
-static bool panes(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
-    const Shot *s = of;
-    const Material *m = mat_of(s, t);
-    (void)c; (void)x; (void)y;
-    return m && m->glass > 0.f;
-}
+static bool holed(const void *of, uint32_t t) { const Material *m = mat_of(of, t); return m && gone(m); }
+static bool pane(const void *of, uint32_t t) { const Material *m = mat_of(of, t); return m && m->glass > 0.f; }
 /// Two large lamps, wider the rougher.
 static float lamp_at(V3 d, float rough, V3 to, float wide_) { float k = 1.f + 60.f * cube(1.f - rough); return expf((dot(d, to) - 1.f) * k / wide_); }
 /// The studio round a thing, as a mirror of a roughness sees it.
@@ -538,7 +534,7 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     material_linear(&t.line);
     bool asks = false, glass = false;
     for (size_t i = 0; i < b->looks.n; i++) { asks |= gone(&b->looks.p[i]); glass |= b->looks.p[i].glass > 0.f; }
-    SeeSeen g = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, asks ? &(SeeAsk){&t, NULL, lets} : NULL, threads);
+    SeeSeen g = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, asks ? &(SeeAsk){&t, NULL, lets, holed} : NULL, threads);
     // The main light's own view, for shadows.
     t.key = from_side(&cam->eye, light.turn, light.tilt);
     t.rim = from_side(&cam->eye, 150.f, 30.f);
@@ -549,8 +545,8 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     v.fill = 0.98f;
     size_t side[2] = {LAMP, LAMP};
     SeeCam lamp = see_around(&own, s->at.p, s->at.n, &v, side);
-    // Glass throws no shadow on what lies in it.
-    SeeSeen shade = see_seen(&own, s, &lamp, side, glass ? &(SeeAsk){&t, NULL, lets} : NULL, threads);
+    // Glass throws no shadow on what lies in it, and a leaf card that of its leaf.
+    SeeSeen shade = see_seen(&own, s, &lamp, side, asks ? &(SeeAsk){&t, NULL, lets, holed} : NULL, threads);
     Box3 box;
     t.reach = mesh_box(s, &box) ? len(sub(box.hi, box.lo)) : 1.f;
     for (int i = 0; i < 12; i++) { float a = (float)i * 2.399963f, r = sqrtf(((float)i + 0.5f) / 12.f); t.ring[i] = (V2){{r * cosf(a), r * sinf(a)}}; }
@@ -564,7 +560,7 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     t.out = out.px.p;
     share(lit.n, 2048, threads, light_some, &t);
     if (glass) {
-        const SeeSeen before = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, &(SeeAsk){&t, NULL, panes}, threads);
+        const SeeSeen before = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, &(SeeAsk){&t, pane, NULL, NULL}, threads);
         Panes over = {.s = &t, .over = t, .under = &g};
         over.over.g = &before;
         share(lit.n, 2048, threads, pane_some, &over);

@@ -21,43 +21,45 @@ rock stone boulder cliff pebble tombstone gravestone pillar: solid.box(..).weath
 shell horn tusk spiral snail: solid.sweep along path.helix with scale= falling: art_spec("modelling")
 candle wax slime ice melting honey: solid.lathe(..).drips(): art_spec("sculpt"); material(like="wax") or "ice": materials; the flame: art_spec("effects")
 basket wicker woven net fence grille lattice: solid.braid, solid.rope or solid.tube copied by .around and .along; solid.grille: art_spec("modelling")
-rope chain cable wire cord hose string: solid.rope, .chain, .braid along path.hang() or path.spline(): art_spec("modelling"); hanging from a figure f.chain(): physics; hose or tail on bones: serpents
-leather bag satchel saddle belt strap buckle pouch purse: solids bent, tex.like("leather"), tex.seam for its stitches: textures more; forge.strap(..) with a buckle: art_spec("forge"); on a body f.strap(): sewing; forge.pouch: weapons more
+rope chain cable wire cord hose string: solid.rope, .chain, .braid along path.hang() or path.spline(): art_spec("modelling"); hanging from a figure f.chain(): physics; hose or tail on bones: f.row: birds
+leather bag satchel saddle belt strap buckle pouch purse: solids bent, tex.like("leather"), tex.seam for its stitches: textures more; forge.strap(..) with a buckle: art_spec("forge"); on a body f.strap(): sewing; forge.pouch: weapons
 shoe boot sandal glove: on a person f.shoes(), f.gloves(): art_spec("figures"); one alone, after a photo: clay, photo
 clothes dress shirt coat robe cloak hat uniform skirt costume: cloth.wear(), cloth.cape(): art_spec("cloth"); pleats, frills: sewing; hats: f.hat(): figures
 hair fur mane beard wool fluffy hairy: f.hair, f.groom: art_spec("hair"); as solid locks: clay's .tufts and .strokes: art_spec("clay")
-book paper letter newspaper map poster label sign writing text letters: solid.text() as form, tex.stamp(text=) as paint: modelling, textures; your own picture on it tex.picture(): textures more; printed ones ready: tex.print: goods; on walls: decals
+book paper letter newspaper map poster label sign writing text letters: solid.text() as form, tex.stamp(text=) as paint: modelling, textures; your own picture on it tex.picture(): textures more; printed ones ready: tex.print: rooms; on walls: decals
 radio clock gauge dial machine device tool instrument phone computer lamp engine kettle microscope camera drill chainsaw toaster typewriter: solids and modelling for the body, art_spec("forge more") for dials, knobs, switches, clocks, lamp glass; screens tex.picture(glow=True): textures more
 lantern chandelier candlestick torch light lamp bulb: solids and forge (bails, cages, chains); what shines material(glow=, power=): materials; its flame: effects
 door gate chest box crate lid hinge lock cabinet drawer: solid.box, forge.boards, forge.hinge, forge.hasp: art_spec("solids forge"); one that opens: bones on a Figure, a door whole: art_spec("clips"), or a.stages("open"): stages
 key ring coin jewel jewellery necklace crown medal pendant gem brooch: solid.lathe, .sweep, .cut and solid.text at true size: solids, modelling; engraving tex.engrave, solid.openwork: armour; stones material(like="gem"); hung: f.necklace: physics more
 mask helmet armour shield: after a photo: art_spec("photo clay"); on a figure f.helmet, f.plate: art_spec("armour"); shields: weapons
-wheel gear bicycle cart cog tyre spokes: solid.lathe for the rim, .around(n) for spokes, solid.gear: art_spec("modelling"); whole vehicles: vehicles, rolling
-violin guitar piano: outlines by path.spline, solid.sheet and .blend, strings solid.tube: solids, modelling; small ready ones: goods
+wheel gear bicycle cart cog tyre spokes: solid.lathe for the rim, .around(n) for spokes, solid.gear: art_spec("modelling"); whole vehicles: vehicles
+violin guitar piano: outlines by path.spline, solid.sheet and .blend, strings solid.tube: solids, modelling; small ready ones: rooms
 chair table bed sofa bench shelf furniture stool: solids of your own: art_spec("solids"), turned legs solid.lathe, cushions cloth.cushion: cloth; ready: rooms
-food fruit bread cake pizza meat vegetable egg cheese: lathe or clay with .rough, .push(field), soft material(soft=.003): clay, sculpt, materials; ready: goods
-broken smashed shattered cracked ruined damaged destroyed splintered: .snap .chips .cracks: art_spec("sculpt"); in pieces: done(shatter=): solids; states of one thing a.stages("damage"): stages; buildings: world.ruin: buildings
+food fruit bread cake pizza meat vegetable egg cheese: lathe or clay with .rough, .push(field), soft material(soft=.003): clay, sculpt, materials; ready: rooms
+broken smashed shattered cracked ruined damaged destroyed splintered: .snap .chips .cracks: art_spec("sculpt"); in pieces: done(shatter=): solids; states of one thing a.stages("damage"): stages; buildings: world.ruin: rooms
 burnt burning charred fire flame smoke steam explosion spark: art_spec("effects atmosphere"); a thing burnt: a.stages("fire"): stages
 snow ice icy frost frozen snowman: things: solid.ball(..).join(..).rough() with tex.like("snow"): solids; on ground and rocks: covers; on a thing: a.stages("season"); on a person f.stain("snow"): figures more; ice: materials
 mossy overgrown ivy lichen: tex.like(.., moss=.6): textures; large: tex.cover: covers; a.stages("age"): stages; leaves that climb: world.ivy: generators
 blood mud dirt stain wound scar tattoo makeup scratches: on a body f.stain, f.skin, f.ink: art_spec("figures more"); on walls and floors: decals; on a prop: tex.layer with a mask: textures
-bridge road street path rail town city: art_spec("roads"); one small bridge of planks and rope: forge.boards, solid.rope: solids, modelling
-house castle tower church temple wall roof building ruin shop hut barn: solids for your own; art_spec("generators buildings"), pieces on a grid: kits
-cave mine dungeon tunnel cellar: art_spec("caves"); one rock with a hole: .cut() of a rock, sculpt
+bridge road street path rail town city: art_spec("rooms"); one small bridge of planks and rope: forge.boards, solid.rope: solids, modelling
+house castle tower church temple wall roof building ruin shop hut barn: solids for your own; art_spec("generators rooms")
+cave mine dungeon tunnel cellar: art_spec("rooms"); one rock with a hole: .cut() of a rock, sculpt
 waterfall river lake sea ocean pond puddle wave: art_spec("water"); a splash or jet: effects; puddles: decals, places
-web cobweb spider insect beetle crab: f.insect(): art_spec("insects"); webs: room.things("worn", "web"): rooms; by hand: solid.tube
+web cobweb spider insect beetle crab: f.insect(): art_spec("birds"); webs: room.things("worn", "web"): rooms; by hand: solid.tube
 skull bone skeleton ribcage: solid.form("skull"), solid.form("skeleton"): art_spec("forms"); one that walks: f.bones(): figures more
-ship boat car plane truck train balloon rocket: solids and lofts of your own: art_spec("solids modelling"); whole, with bones: vehicles, rolling
-rider riding sitting carrying holding: f.saddle(): art_spec("beasts"); c.go("sit"): clips; hands on a thing: f.grip: acting; a thing of your own in a hand: art_spec("weapons more")
+ship boat car plane truck train balloon rocket: solids and lofts of your own: art_spec("solids modelling"); whole, with bones: vehicles
+rider riding sitting carrying holding: f.saddle(): art_spec("beasts"); c.go("sit"): clips; hands on a thing: f.grip: acting; a thing of your own in a hand: art_spec("weapons")
 neon hologram glowing magic rune crystal: material(glow=, power=): materials; tex.hologram: textures more; tubes along letters solid.text(tube=.012): modelling; light round it: effects
 toy cartoon stylised lowpoly pixel cute: look("toon"), look("lowpoly"), look("clay"): art_spec("looks"); pixel sprites: sets more
 teapot cup bowl vase plate pot ceramic porcelain urn: solid.lathe(profile).thicken(.004), spout and handle solid.sweep with .blend: art_spec("solids modelling"); tex.like("porcelain"): textures; ready: world.prop("pot"): generators
-fish shark whale octopus jellyfish shoal: f.fish(): art_spec("fish"); still, by hand: solid.form("fish"): forms
-sword knife axe spear gun weapon bow: forge.sword, forge.axe ..: art_spec("weapons"), guns; your own: a sheet or loft with a ground edge: solids, sculpt
+fish shark whale octopus jellyfish shoal: f.fish(): art_spec("birds"); still, by hand: solid.form("fish"): forms
+sword knife axe spear gun weapon bow: forge.sword, forge.axe ..: art_spec("weapons"); your own: a sheet or loft with a ground edge: solids, sculpt
 person people man woman child boy girl human character npc soldier knight wizard villager: moving in a game: f.human(), then hair, cloth: art_spec("person figures"); one still thing, as you or a photo shape it: solid.form("human", pose=): art_spec("forms clay photo")
 teddy plush cushion pillow mattress stuffed doll puppet: cloth.cushion: cloth; a body of soft balls and limbs with .swell, its seams .draw, its pile .tufts: art_spec("clay"); tex.like("felt"): textures
 umbrella parachute kite balloon parasol: solid.surface(..).thicken(t), or cloth.sheet let fall over a solid; ribs solid.tube .around(n): art_spec("cloth modelling")
 pile heap stack scattered strewn rubble debris: physics.pile, physics.scatter of your own assets: art_spec("physics"); one body: solid.scatter: modelling
+mesh own my python numpy arrays code script glb npz: ra.Mesh(v, f), then every call of it, thin, unwrap, bake, bones, fur, look, check: art_spec("python")
+eyelid eyelids lid lids socket: a ring of skin grown on the head, opened by a slit: art_spec("python"); of a person: f.human(), f.eye(): figures
 eye eyes eyeball iris cornea own mesh glb head code python: a.eye("cat", at=, look=) and art_export, or bring its .glb into your own: art_spec("eyes")
 bone bones joint joints weight weights rig rigging skin skinning skeleton own mesh glb code python: art_rig(path="x.glb", out="boned.glb"), your own joints= or found ones; bend=60 tells what tears: art_spec("bones")
 feather feathers card cards alpha cut two sided plume wing own mesh glb code python: thin cards with your picture: color (h, w, 4), cut=.5; a bone each: ra.Bones: art_spec("python materials"); grown by the tool: m.strands("feather"): art_spec("comb")

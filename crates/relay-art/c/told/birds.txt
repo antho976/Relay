@@ -1,19 +1,4 @@
-f.bird(kind, bulk=.5, neck=1, head=1, beak=1, legs=1, claws=1, wings=1, tail=1, crest, comb, puff=.3, stoop=0, height=, tris=30000, seed=1)
-  in place of skeleton() and mesh, height to its crown in metres: sparrow .15 pigeon .32 crow .38 gull .42 parrot .42 hawk .48 eagle .86 owl .39
-  chicken .46 duck .38 goose .86 swan 1.35 heron .95 ostrich 2.5. bulk and puff (how far feathers stand off) 0 to 1, stoop degrees its back lies
-  flatter; the rest shares of the kind's usual, crest and comb 0 for none. Another bird: the nearest kind
-  (a raven: "crow", height=.6, beak=1.15; a turkey vulture: "eagle", beak=.8, coat="#2a211c").
-f.texture(tex.body(f, coat="magpie", eyes=, beak=, legs=, seed=1), size=2048)  a coat of its kind, the first is the usual, or one colour "#8a5a30":
-  sparrow robin bluetit canary | blue white | black hooded magpie | grey black (gull) | scarlet blue green white | redtail peregrine kestrel |
-  bald golden | tawny barn snowy horned | red brown white barred | mallard hen white | grey canada white | white black | grey white | black brown
-Materials Plumage Feather Beak Tongue Eye Lid Leg Claw Comb. Bones: pelvis spine_01 spine_02 neck_01 .. head jaw lid_l, thigh_l calf_l foot_l and its toes
-  toe_in_l ball_l toe_out_l toe_back_l; clavicle_l wing_01_l wing_02_l wing_03_l, primary_1_l .. _4_l, secondary_1_l .. _3_l, tertial_l; tail_01 tail_fan_l.
-  At rest the wings are spread: keep a clip on it, "idle" at the least.
-c.bird(act, seconds=, much=1, speed=, travel=False)  much 0 to 2: how far it goes
-  loops: "idle" "walk" (speed= m/s, a run when fast) "hop" "flap" and "glide" (bank=20, its left side down) "swim" (webbed feet; the water is a
-  third up its body) "perch" (branch=.03 how thick; that lies on z=0, round X)  once, from standing to standing: "peck" "call"
-  "take_off" ends as "flap" begins, "land" begins there and ends standing; "dead" on its back
-  travel=True: its root goes along. Cues: footstep flap peck takeoff land call fall, lasting: alighting falling. An ostrich does not fly.
+Ready birds, fish, insects and serpents for a recipe, with bones and moves; your own: python, forms, clay. A kind or an option it has not is answered with all there are.
 ```
 f = Figure("SK_Crow")
 f.bird("crow")
@@ -22,3 +7,13 @@ f.done()
 for act in ["idle", "walk", "peck", "take_off", "flap", "land", "perch"]:
     f.clip(act.title().replace("_", "")).bird(act)
 ```
+f.bird(kind, height= to its crown, bulk=.5, neck= beak= legs= wings= tail= times the usual)  for another the nearest: a raven is "crow", height=.6, beak=1.15
+  c.bird(act, speed=, much=1): also hop glide swim call dead. At rest the wings are spread: keep "idle" on it
+f.fish("trout", coat=, length= metres)  also salmon koi tuna eel shark dolphin whale ray octopus jellyfish ..   c.swim("cruise"|"fast"|"dart"|"strike"|"breach", turn=60)
+  still: a.add(world.fish("shark")); a shoal its material moves: world.shoal("sardine", many=400, form="ball"|"ring"|"school")
+f.insect("spider", long=2.4, pattern="hourglass", color="#14100e", legs=1.15)  ant beetle bee moth dragonfly mantis scorpion crab ..; then f.done(lods=[.5, .2])
+  c.insect("walk"|"idle"|"fly"|"strike"|"jump"|"dead", speed=, slope= 90 climbs a wall)   still: forge.insect(kind)
+f.serpent("viper", length=, path=)  python cobra worm sandworm tentacle slime ..; whole, with lods; several to a figure, each with its name=
+f.row("tail", path, bones=8, r=, melt=.04 | mat="Rubber")  a row of bones along any line: a tail, a trunk, a hose
+  c.serpent(act, row="tail", to=, speed=)  any row: slide idle coil rear sway; once: strike reach wrap curl slam dead
+Bones: art_rig(recipe, figure="SK_Crow", tree=true).

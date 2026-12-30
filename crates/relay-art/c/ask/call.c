@@ -14,6 +14,7 @@
 #include "forge/forge.h"
 #include "view/folder.h"
 #include <stdlib.h>
+const char *import_over(Mem *m, Bytes *file);                 // model/npz.h
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
 #define DRAWN_BY "render in C 4"
@@ -380,6 +381,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
     if (folder_figure(t->of)) {
         if (t->without.is) return fail(r, ask_say(r->m, "%s is a file: `without` leaves off what a figure of a recipe has on; of a file, mats={\"Coat\": {\"alpha\": 0}} hides a material", t->of));
         if (!bytes_of(r, t->of, &b, &why)) return fail(r, why);
+        if ((why = import_over(r->m, &b))) return fail(r, ask_say(r->m, "%s: %s", t->of, why));
         file = file ? file + 1 : t->of;
         name = ask_say(r->m, "%.*s", (int)(strlen(file) - 4), file);
         return a_file(r, t, name, &b, to, notes);

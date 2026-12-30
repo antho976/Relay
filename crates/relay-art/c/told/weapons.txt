@@ -1,4 +1,4 @@
-Each a kit: a.add(kit) puts in all its materials, mats={"Wood": "Oak"} renames them, kit.move(at=, rot=, scale=) moves it. Guns: art_spec("guns").
+Ready arms, outside only; your own: a sheet or loft with a ground edge (solids, sculpt). A kind or an option it has not is answered with all there are.
 The hand is at the origin; up +Z; it strikes and shoots to +X, its broad side to -Y.
 ```
 axe = forge.axe("bearded", dress="fine")
@@ -7,55 +7,13 @@ a.add(axe)
 a.texture(forge.paint(axe, wear=.4), size=2048)
 a.done(lods=[.4, .12])
 ```
-All take kind=, dress="plain"|"fine"|"ornate", detail=1 times its
-  triangles (.1 to 4), long= metres (after each kind its own).
-  On a haft haft= wood iron, wrap= leather cord wire none
-forge.sword  arming .78 longsword .92 greatsword 1.18 falchion .7 sabre .82 rapier 1.02 dagger .3 seax .42: its origin is where the blade leaves the guard: point up +Z, edges to +X and -X, flats to -Y and +Y. No dress= (an arming sword's):
-  long=.78 wide=.052 thick=.0056  section= diamond fuller hollow lens single  fuller=.62 how far up  taper=.62 its width at the point  point=.085  ground=.0042 the edge's facet
-  curve=0 (a sabre .085)  guard= cross flared ring disc none, across=.185, lean=.008 its ends to the point  grip=.098  wrap= wire leather cord wood
-  pommel= wheel pear ball disc lobed cap, knob=.0265 its radius  (Blade Steel Grip Wire Brass)
-forge.axe  hatchet .4 bearded .72 francisca .44 broad 1.25 double .92 felling .84  edge, its height .09 to .27
-  reach, haft to edge .1 to .19  thick, the haft .03  ground, its bevel .011 to .016  poll= flat hammer spike none  top= none cap spike
-forge.mace  flanged .64 morningstar .7 ball .6 club .78  head= its radius .05  thick .024 to .034  flanges=7 or rows of studs
-forge.hammer  war .68 maul 1.12 lucerne 1.75 mallet .95  head= its length .08, maul, mallet .24  face=.04, .11
-  beak .12, 0  thick .03  top= none cap spike
-forge.spear  leaf 2.05 winged 1.95 pike 3.4 javelin 1.3 trident 1.85  blade .13 to .34  wide=.03 to .2  thick .03  foot= spike cap
-forge.halberd  halberd 2.05 poleaxe 1.75 glaive 2.1 partisan 2.05 bill 2  blade .19 to .52  wide=.07 to .18
-  spike .24 to .36, glaive, partisan 0  thick .032  foot= spike cap
-forge.dagger  rondel .285 stiletto .255 parrying .33 kris .34 bowie .25 karambit .115 (the blade)  wide=.013 to .042
-  thick .006 to .01  across, its guard .04 to .15  grip .11  wrap= wood leather cord wire
-forge.bow  longbow 1.82 flatbow 1.55 recurve 1.45 horse 1.18  brace, string to grip .18 to .2  wide=.032 to .062
-  draw=0 (1: drawn)  arrow= none or a kind of arrow  wrap= leather cord none
-forge.arrow  bodkin broadhead barbed .76 blunt .74 fire .8 bolt .36  thick .009  vane .014  its nock at the origin, its point up
-forge.crossbow  hunting .78 heavy .96 hand .34  span, tip to tip .62 .74 .34  cocked=1|0  bolt= bolt none  prod= steel wood
-forge.staff  gnarled 1.75 crook 1.8 orb 1.72 crystal 1.7 crescent 1.78 quarter 1.8  thick .03 to .04  stone, its radius .03, orb .046
-forge.shield  wide= tall= round .84 heater .58 .72 kite .6 1.16 tower .66 1.04 buckler .33  bow, how far its edge lies behind .03 to .15
-  thick .011, buckler .003  boss .06 to .085, heater 0  face= wood steel  rim= iron leather none
-  its middle at the origin, its face to -Y
-Materials, those it has: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth Block; a shield: Face Back Wood Strap.
-
-forge.paint(kit, wear=.5, dirt=.45, age=.4, trim=, wood=, leather=, ...)  a dict for texture(), so | {"Grip": ...} goes over it.
-   trim= brass gold silver bronze copper iron steel  wood= oak pine walnut ash mahogany weathered or "#hex"  leather="#hex"  seed=
-  a shield: color="#641714", second="#bfac82", field= plain halves quarters cross chevron bands rays (with color=)
-  engrave= acanthus sun lily rose knot star moon cross False (ornate has one)  gem="#3f9ed8", glow="#60c8ff", power=2.5: the stone, its light
-forge.hold(f, kit)  in a Figure's hand, once it has a body, a second hand too on what takes two; a sword and a gun too. hand="right"|"left" (a bow and a shield: left), both=False one hand alone, mats= as add(). Painted in f.texture(...)
-More: art_spec("weapons more"): scabbards, pouches, a quiver; something of your own in a hand, a bow or crossbow that moves, where hands hold it
-forge.scabbard(sword, hang="hanger")  to that sword's own shape, the sword in it (holds=False: empty; Scabbard Brass Strap Thread)
-  hang= hanger (two straps to the belt) frog none  tilt=40 (a frog 22)  belt=.045 the belt's height  drop=.075 below it
-  f.add(forge.scabbard(s), at="pelvis@95") hangs it from the belt there, plumb in every clip
-forge.pouch(wide=.13, tall=, deep=, shut="buckle"|"button"|"none")  forge.flask(r=.052, tall=)  forge.quiver(arrows=12, long=.56, r=.055, tilt=24, seed=), on the back tilt=-30 and at="spine_05:.4@180"  belt=.045
-  hung the same way (Leather Brass Thread; Wood Feather)
-forge.grips(kit)  {"grip_r": ((x, y, z), (rx, ry, rz)), "grip_l": .., "tip": ..}: where hands hold it, z along the grip; also nock rest muzzle strike edge cast forearm_l
-forge.hold(f, kit)  the kit not moved; no arrow
-  A solid of your own too, a bat, a racket, an oar, its handle along z, striking to +X: forge.hold(f, bat, mats="Ash", at=(0, 0, .12) where it is held, both=(0, 0, .02) and by the other hand)
-  Of more than one stuff, a racket and its strings: {"Frame": a, "String": b} in place of bat, and no mats=
-forge.moving(kit)  {"string_up": (x, y, z), ..}: its moving parts, where they turn; forge.moving(kit, "trigger"): that part alone, its pivot at the origin
-forge.rig(f, kit)  on a Figure of its own: bones, those sockets, clips: a bow's Draw and Loose, a
-  crossbow's Shoot and Wind, a crescent staff's Turn (clips=False: none).
-```
-bow = forge.bow("longbow", dress="ornate", arrow="broadhead")
-f = Figure("SK_Bow")
-forge.rig(f, bow)
-f.texture(forge.paint(bow, trim="silver"), size=2048)
-f.done(lods=[.4])
-```
+forge.sword .axe .mace .hammer .spear .halberd .dagger .bow .arrow .crossbow .staff .shield (kind=, dress="plain"|"fine"|"ornate", detail=1, long= metres)
+  a sword's origin is where the blade leaves the guard: point +Z, edges +X and -X; a shield's its middle, its face to -Y
+Each is a kit: a.add(kit, mats={"Wood": "Oak"}), kit.move(at=, rot=, scale=). forge.paint(kit, wear=.5, dirt=.45, age=.4, trim=, wood=, leather=)  a dict for texture(), so | {"Grip": ...} goes over it
+forge.hold(f, kit)  in a Figure's hand, once it has a body; hand="left", both=False. A solid of your own, its handle along z:
+  forge.hold(f, bat, mats="Ash", at=(0, 0, .12) where it is held, both=(0, 0, .02) and by the other hand)
+forge.scabbard(sword, hang="hanger"), forge.pouch(), forge.flask(), forge.quiver(): f.add(it, at="pelvis@95"), on the back at="spine_05:.4@180"
+forge.rig(f, kit)  a bow, a crossbow on a Figure of its own, with bones and clips   forge.grips(kit)  where hands hold it   forge.moving(kit)  its moving parts
+f.gun("rifle", stock="skeleton", finish="tan", fit=["reddot", "foregrip"], wear="worn", still="SM_Rifle")  a whole one, painted, with bones, clips, sockets, lods
+  g = forge.gun("revolver", grip="ivory")  a kit that does not move   forge.fitting("scope", on="rifle")  one part alone
+  origin where the right hand closes; muzzle to -Y. In a hand forge.hold(f, g); it aims, fires, reloads with c.wield() and f.moves(): moves

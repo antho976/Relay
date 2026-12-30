@@ -327,11 +327,13 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
     for (size_t i = 0; i < all.n; i++) ruled(m, &paper, &all.p[i], sheet.p[i].x, sheet.p[i].y + SIGHT_HEAD, plate.by);
     const Bytes png = see_png(m, &paper);
     const char *to = SAY(".relay-art/views/%s.photo%s.png", match_file(m, b->name), folder_mark(m, req, NULL));
-    if (!folder_write(m, root, to, png.p, png.n, &why)) return folder_fail(m, why);
+    const char *before;
+    if (!folder_picture(m, root, to, png.p, png.n, &before, &why)) return folder_fail(m, why);
     folder_few(m, root, ".relay-art/views", SAY("%s.photo", match_file(m, b->name)));
     Doc *v = stuff_doc_object(m);
     stuff_doc_set(m, v, "asset", stuff_doc_text(m, b->name));
     stuff_doc_set(m, v, "path", stuff_doc_text(m, to));
+    if (before) stuff_doc_set(m, v, "before", stuff_doc_text(m, before));
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     stuff_doc_set(m, v, "camera", stuff_doc_text(m, by));
     stuff_doc_set(m, v, "outline", stuff_doc_text(m, SAY("x %.0f to %.0f, y %.0f to %.0f of the photo's pixels", (double)(lies[0] * plate.by), (double)(lies[2] * plate.by), (double)(lies[1] * plate.by), (double)(lies[3] * plate.by))));

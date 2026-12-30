@@ -1,19 +1,17 @@
+Ready vehicles, trains and robots, whole, with bones and clips; your own: solids, modelling. A kind or an option it has not is answered with all there are.
 ```
 f = Figure("SK_Apc")
 f.vehicle("armoured", state="dirty", color="#4b5320")
 ```
-f.vehicle(kind="car", state="clean", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure; forge.vehicle(..) the same but clips=, still, a kit
-  kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship,
-    biplane, fighter (propeller), jet, transport (plane), helicopter, airship, balloon (hot air), drone; tank, digger, tractor, bus, bicycle, carriage, cart,
-    locomotive, coach, wagon, train, railcar, minecart and rails that bend: art_spec("rolling")  state: clean, dirty, wrecked
-  color: its paint; second: stripes, box, underwater body. seed: other dirt and wreck
-  tris: 4000 to 400000 (else 16000 to 130000 by the kind)
-  texture: its pictures' pixels (256 to 8192), or False for plain colours; f.texture(...) or material(...) after it wins
-  clips=False: none, as a wreck. It does f.done(lods=[.5, .2, .06]) by itself
-a.add(forge.vehicle("car", state="wrecked", tris=60000)); a.done(collide="hull")  in an Asset
-It faces -y, stands on z = 0, its left is +x. All its bones and points: art_rig(recipe, figure="SK_Apc", tree=true).
-Clips: drive, steer, open_doors, open_bonnet, open_tailgate, open_cargo, tip_cab, aim, open_hatches, lower_ramp, raise_stand,
-  row, sail, brace_yards, open_ports, open_canopy, raise_gear; what flies: fly, start_engine, lower_flaps, look, fold. Your own: c = f.clip("turn", 1); c.key(1, "turret", rot=(0, 0, 90))
-A passenger: a human Figure whose clip sits on the point seat_1_l. Parked in a level: put(f, at, yaw).
-  A number on it: f.ink(text="27", at="door_front_l+0,.6,-.08@90", size=.42, on="Paint", kind="paint", font="sans", color=, worn=0), in one panel; the other door @90 of door_front_r.
-Bones end in _l, _r: chassis or hull; hub_front_l steers (turn z) and springs (move z), wheel_front_l on it rolls (turn x); door_front_l turret gun propeller rotor rudder flap_l. Points: seat_1_l hand_l pilot muzzle waterline lens ..
+f.vehicle(kind, state="clean"|"dirty"|"wrecked", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure; it does done() by itself. Faces -y, stands on z = 0
+  car truck ship biplane jet helicopter balloon tank digger bicycle carriage locomotive train minecart .. Points to sit and stand on: seat_1_l pilot ..; a number: f.ink(text="27", at="door_front_l+0,.6,-.08@90", on="Paint")
+a.add(forge.vehicle("car", state="wrecked", tris=60000)); a.done(collide="hull")  still, in an Asset
+```
+line = [(0, 0, 0), (0, 40, 0), (12, 80, 0)]
+a = Asset("SM_Rails_1"); a.add(forge.rails(line, part=(0, 20))); a.done(collide="convex")
+at, rot = forge.on_rails(line, at=52, apart=12)
+```
+forge.rails(path, kind="wood"|"concrete"|"mine", part=(from, to))  pieces of 30 m at most that meet; on_rails: where a car so far along stands: put(coach, at, rot[2]); apart: from bogie to bogie
+f.robot("drone"|"spider"|"humanoid"|"mech", height=, paint="olive", glow="amber", wear=.35, number="07")  first on its figure, then f.done(lods=[.5, .2])
+f.clip("Walk", loop=True).robot("walk")  idle walk attack shut_down   forge.robot(kind)  one standing still, for an Asset: Armor Trim Frame Steel Rubber Dark Mark Lens Glass Glow
+All bones and points of any: art_rig(recipe, figure="SK_Apc", tree=true); turned by hand: c.key(1, "turret", rot=(0, 0, 90)).

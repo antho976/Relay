@@ -1,4 +1,5 @@
 e = s.edit() opens any solid. Each call chooses, does one thing, and gives what it makes a name for the next. Still a solid: a.add(e, mat).
+From Python the same calls on a mesh, .done() at the end: m = m.edit().inset("top", .02, name="lid").extrude("lid", by=-.01).done(). Not there: e.list, e.at (your arrays have it).
 What: words, names, a list of them, numbers of e.list(). "top" "bottom" "front" "back" "x" "-x" "sides" "all": faces that look so; "sharp" "open" "edges"
   "points"; "last". Of a name: "neck", "neck.side" its walls, "neck.ring" what inset left, "neck.rim" the edges round it, "neck.points"
   All take name=, and are narrowed by near=(x, y, z) or a list of places, within=(corner, corner), facing="up" or (way, 30 degrees), along="z" for edges,

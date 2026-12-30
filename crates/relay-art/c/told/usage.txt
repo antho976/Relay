@@ -1,7 +1,7 @@
 relay-art: heavy means, quick looks and checks for a model of your own code (.glb, .npz). Begin: relay-art spec
 relay-art spec [topic ..]                   what there is for you and how it is called: first alone, then "python eyes bones", or any words: "a torn sail", tex.stamp
 relay-art view <file|recipe> [asset] [more ..]      seconds, lit and painted: clip=Walk time=.4 near=[0,-.1,1.6] from=below overlay=clay; --views sheet|front|side|top|solid --size N
-relay-art look <file.glb|.fbx> [near=Strap photo=ref.jpg ..]   whole and near, lit and clay, and what is wrong
+relay-art look <file.glb|.npz|.fbx> [near=Strap photo=ref.jpg ..]   whole and near, lit and clay, and what is wrong
 relay-art check <file|recipe> [high=heavy.npz beside=file.glb px=2048 size=[w,d,h] more=[all]]      every fault, with its place
 relay-art film <file|recipe> [clip=Walk size=400 ..]      a move in clay     relay-art render <file|recipe> [more ..]    path traced, 10 to 250 s: the last look
 relay-art match <file|recipe> '{"reference": "x.png"}'     how far off a photograph; no model yet: match '{"reference": [..], "points": {..}}'

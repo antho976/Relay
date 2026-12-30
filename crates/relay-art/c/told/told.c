@@ -103,38 +103,14 @@ static const char vehicles_[] = {
 static const char eyes_[] = {
 #embed "eyes.txt"
 };
-static const char rolling_[] = {
-#embed "rolling.txt"
-};
 static const char forge_[] = {
 #embed "forge.txt"
-};
-static const char guns_[] = {
-#embed "guns.txt"
-};
-static const char fish_[] = {
-#embed "fish.txt"
-};
-static const char insects_[] = {
-#embed "insects.txt"
-};
-static const char robots_[] = {
-#embed "robots.txt"
 };
 static const char keys_[] = {
 #embed "keys.txt"
 };
-static const char serpents_[] = {
-#embed "serpents.txt"
-};
-static const char goods_[] = {
-#embed "goods.txt"
-};
 static const char comb_[] = {
 #embed "comb.txt"
-};
-static const char caves_[] = {
-#embed "caves.txt"
 };
 static const char rooms_[] = {
 #embed "rooms.txt"
@@ -172,12 +148,6 @@ static const char decals_[] = {
 static const char water_[] = {
 #embed "water.txt"
 };
-static const char roads_[] = {
-#embed "roads.txt"
-};
-static const char buildings_[] = {
-#embed "buildings.txt"
-};
 static const char stages_[] = {
 #embed "stages.txt"
 };
@@ -186,9 +156,6 @@ static const char open_[] = {
 };
 static const char python_[] = {
 #embed "python.txt"
-};
-static const char kits_[] = {
-#embed "kits.txt"
 };
 static const char places_[] = {
 #embed "places.txt"
@@ -220,9 +187,6 @@ static const char small_[] = {
 static const char heaps_[] = {
 #embed "heaps.txt"
 };
-static const char crowds_[] = {
-#embed "crowds.txt"
-};
 static const char perf_[] = {
 #embed "perf.txt"
 };
@@ -247,7 +211,7 @@ static const char tools_[] = {
 
 /// By every name each is asked for with.
 static const struct { const char *name; Text text; } ALL[] = {
-    {"", {start_, sizeof start_}}, {"start", {start_, sizeof start_}}, {"own", {start_, sizeof start_}}, {"own code", {start_, sizeof start_}}, {"code", {start_, sizeof start_}}, {"mesh", {start_, sizeof start_}}, {"own mesh", {start_, sizeof start_}}, {"glb", {start_, sizeof start_}}, {"view", {start_, sizeof start_}},
+    {"", {start_, sizeof start_}}, {"start", {start_, sizeof start_}}, {"own", {start_, sizeof start_}}, {"own code", {start_, sizeof start_}}, {"code", {start_, sizeof start_}}, {"mesh", {start_, sizeof start_}}, {"glb", {start_, sizeof start_}}, {"view", {start_, sizeof start_}},
     {"core", {core_, sizeof core_}}, {"recipe", {core_, sizeof core_}}, {"recipes", {core_, sizeof core_}}, {"starlark", {core_, sizeof core_}},
     {"person", {person_, sizeof person_}}, {"first", {person_, sizeof person_}},
     {"solids", {solids_, sizeof solids_}}, {"solid", {solids_, sizeof solids_}},
@@ -281,19 +245,19 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"physics", {physics_, sizeof physics_}},
     {"weapons", {weapons_, sizeof weapons_}}, {"weapon", {weapons_, sizeof weapons_}}, {"swords", {weapons_, sizeof weapons_}}, {"sword", {weapons_, sizeof weapons_}}, {"scabbard", {weapons_, sizeof weapons_}}, {"axe", {weapons_, sizeof weapons_}}, {"mace", {weapons_, sizeof weapons_}}, {"hammer", {weapons_, sizeof weapons_}}, {"spear", {weapons_, sizeof weapons_}}, {"halberd", {weapons_, sizeof weapons_}}, {"dagger", {weapons_, sizeof weapons_}}, {"bow", {weapons_, sizeof weapons_}}, {"arrow", {weapons_, sizeof weapons_}}, {"crossbow", {weapons_, sizeof weapons_}}, {"staff", {weapons_, sizeof weapons_}}, {"shield", {weapons_, sizeof weapons_}},
     {"vehicles", {vehicles_, sizeof vehicles_}}, {"vehicle", {vehicles_, sizeof vehicles_}}, {"cars", {vehicles_, sizeof vehicles_}}, {"ships", {vehicles_, sizeof vehicles_}},
-    {"eyes", {eyes_, sizeof eyes_}}, {"eye", {eyes_, sizeof eyes_}}, {"rolling", {rolling_, sizeof rolling_}}, {"rails", {rolling_, sizeof rolling_}}, {"trains", {rolling_, sizeof rolling_}}, {"tanks", {rolling_, sizeof rolling_}},
+    {"eyes", {eyes_, sizeof eyes_}}, {"eye", {eyes_, sizeof eyes_}}, {"rolling", {vehicles_, sizeof vehicles_}}, {"rails", {vehicles_, sizeof vehicles_}}, {"trains", {vehicles_, sizeof vehicles_}}, {"tanks", {vehicles_, sizeof vehicles_}},
     {"forge", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
-    {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
-    {"fish", {fish_, sizeof fish_}}, {"shark", {fish_, sizeof fish_}}, {"whale", {fish_, sizeof fish_}}, {"octopus", {fish_, sizeof fish_}}, {"jellyfish", {fish_, sizeof fish_}}, {"shoal", {fish_, sizeof fish_}}, {"sea", {fish_, sizeof fish_}},
-    {"insects", {insects_, sizeof insects_}}, {"insect", {insects_, sizeof insects_}}, {"spider", {insects_, sizeof insects_}}, {"crab", {insects_, sizeof insects_}}, {"scorpion", {insects_, sizeof insects_}}, {"beetle", {insects_, sizeof insects_}},
-    {"robots", {robots_, sizeof robots_}}, {"robot", {robots_, sizeof robots_}}, {"drone", {robots_, sizeof robots_}}, {"mech", {robots_, sizeof robots_}},
-    {"serpents", {serpents_, sizeof serpents_}}, {"serpent", {serpents_, sizeof serpents_}}, {"snake", {serpents_, sizeof serpents_}}, {"snakes", {serpents_, sizeof serpents_}}, {"worm", {serpents_, sizeof serpents_}}, {"tentacle", {serpents_, sizeof serpents_}}, {"tentacles", {serpents_, sizeof serpents_}}, {"slime", {serpents_, sizeof serpents_}}, {"kraken", {serpents_, sizeof serpents_}}, {"tail", {serpents_, sizeof serpents_}},
-    {"caves", {caves_, sizeof caves_}}, {"cave", {caves_, sizeof caves_}}, {"mine", {caves_, sizeof caves_}}, {"tunnel", {caves_, sizeof caves_}}, {"dungeon", {caves_, sizeof caves_}}, {"walk", {caves_, sizeof caves_}},
+    {"guns", {weapons_, sizeof weapons_}}, {"gun", {weapons_, sizeof weapons_}}, {"firearms", {weapons_, sizeof weapons_}},
+    {"fish", {birds_, sizeof birds_}}, {"shark", {birds_, sizeof birds_}}, {"whale", {birds_, sizeof birds_}}, {"octopus", {birds_, sizeof birds_}}, {"jellyfish", {birds_, sizeof birds_}}, {"shoal", {birds_, sizeof birds_}}, {"sea", {birds_, sizeof birds_}},
+    {"insects", {birds_, sizeof birds_}}, {"insect", {birds_, sizeof birds_}}, {"spider", {birds_, sizeof birds_}}, {"crab", {birds_, sizeof birds_}}, {"scorpion", {birds_, sizeof birds_}}, {"beetle", {birds_, sizeof birds_}},
+    {"robots", {vehicles_, sizeof vehicles_}}, {"robot", {vehicles_, sizeof vehicles_}}, {"drone", {vehicles_, sizeof vehicles_}}, {"mech", {vehicles_, sizeof vehicles_}},
+    {"serpents", {birds_, sizeof birds_}}, {"serpent", {birds_, sizeof birds_}}, {"snake", {birds_, sizeof birds_}}, {"snakes", {birds_, sizeof birds_}}, {"worm", {birds_, sizeof birds_}}, {"tentacle", {birds_, sizeof birds_}}, {"tentacles", {birds_, sizeof birds_}}, {"slime", {birds_, sizeof birds_}}, {"kraken", {birds_, sizeof birds_}}, {"tail", {birds_, sizeof birds_}},
+    {"caves", {rooms_, sizeof rooms_}}, {"cave", {rooms_, sizeof rooms_}}, {"mine", {rooms_, sizeof rooms_}}, {"tunnel", {rooms_, sizeof rooms_}}, {"dungeon", {rooms_, sizeof rooms_}}, {"walk", {rooms_, sizeof rooms_}},
     {"rooms", {rooms_, sizeof rooms_}}, {"room", {rooms_, sizeof rooms_}}, {"furniture", {rooms_, sizeof rooms_}}, {"chair", {rooms_, sizeof rooms_}}, {"table", {rooms_, sizeof rooms_}}, {"interior", {rooms_, sizeof rooms_}},
     {"comb", {comb_, sizeof comb_}}, {"rug", {comb_, sizeof comb_}}, {"carpet", {comb_, sizeof comb_}}, {"brush", {comb_, sizeof comb_}}, {"braid", {comb_, sizeof comb_}}, {"mane", {comb_, sizeof comb_}}, {"bristles", {comb_, sizeof comb_}}, {"fringe", {comb_, sizeof comb_}},
-    {"goods", {goods_, sizeof goods_}}, {"food", {goods_, sizeof goods_}}, {"shop", {goods_, sizeof goods_}}, {"labels", {goods_, sizeof goods_}},
+    {"goods", {rooms_, sizeof rooms_}}, {"food", {rooms_, sizeof rooms_}}, {"shop", {rooms_, sizeof rooms_}}, {"labels", {rooms_, sizeof rooms_}},
     {"look", {look_, sizeof look_}}, {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},
-    {"crowds", {crowds_, sizeof crowds_}}, {"crowd", {crowds_, sizeof crowds_}}, {"folk", {crowds_, sizeof crowds_}}, {"army", {crowds_, sizeof crowds_}},
+    {"crowds", {rooms_, sizeof rooms_}}, {"crowd", {rooms_, sizeof rooms_}}, {"folk", {rooms_, sizeof rooms_}}, {"army", {rooms_, sizeof rooms_}},
     {"layout", {layout_, sizeof layout_}},
     {"render", {render_, sizeof render_}},
     {"review", {review_, sizeof review_}},
@@ -304,12 +268,12 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"decals", {decals_, sizeof decals_}}, {"decal", {decals_, sizeof decals_}}, {"marks", {decals_, sizeof decals_}}, {"blood", {decals_, sizeof decals_}}, {"posters", {decals_, sizeof decals_}}, {"graffiti", {decals_, sizeof decals_}}, {"footprints", {decals_, sizeof decals_}}, {"puddles", {decals_, sizeof decals_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
     {"open", {open_, sizeof open_}}, {"apart", {open_, sizeof open_}}, {"take", {open_, sizeof open_}}, {"detach", {open_, sizeof open_}}, {"part", {open_, sizeof open_}},
-    {"python", {python_, sizeof python_}}, {"numpy", {python_, sizeof python_}}, {"bake", {python_, sizeof python_}}, {"baking", {python_, sizeof python_}}, {"unwrap", {python_, sizeof python_}}, {"uv", {python_, sizeof python_}}, {"blend", {python_, sizeof python_}}, {"arrays", {python_, sizeof python_}},
+    {"python", {python_, sizeof python_}}, {"own mesh", {python_, sizeof python_}}, {"my own mesh", {python_, sizeof python_}}, {"my mesh", {python_, sizeof python_}}, {"your own mesh", {python_, sizeof python_}}, {"a mesh of my own", {python_, sizeof python_}}, {"mesh of my own", {python_, sizeof python_}}, {"eyelids", {python_, sizeof python_}}, {"eyelid", {python_, sizeof python_}}, {"eye lids", {python_, sizeof python_}}, {"lids", {python_, sizeof python_}}, {"numpy", {python_, sizeof python_}}, {"bake", {python_, sizeof python_}}, {"baking", {python_, sizeof python_}}, {"unwrap", {python_, sizeof python_}}, {"uv", {python_, sizeof python_}}, {"blend", {python_, sizeof python_}}, {"arrays", {python_, sizeof python_}},
     {"heaps", {heaps_, sizeof heaps_}}, {"heap", {heaps_, sizeof heaps_}}, {"rubble", {heaps_, sizeof heaps_}}, {"debris", {heaps_, sizeof heaps_}}, {"broken", {heaps_, sizeof heaps_}},
     {"stages", {stages_, sizeof stages_}}, {"states", {stages_, sizeof stages_}}, {"damage", {stages_, sizeof stages_}}, {"season", {stages_, sizeof stages_}},
-    {"roads", {roads_, sizeof roads_}}, {"road", {roads_, sizeof roads_}}, {"bridge", {roads_, sizeof roads_}}, {"bridges", {roads_, sizeof roads_}}, {"town", {roads_, sizeof roads_}}, {"towns", {roads_, sizeof roads_}}, {"railway", {roads_, sizeof roads_}},
-    {"kits", {kits_, sizeof kits_}}, {"kit", {kits_, sizeof kits_}}, {"pieces", {kits_, sizeof kits_}}, {"modular", {kits_, sizeof kits_}}, {"snap", {kits_, sizeof kits_}},
-    {"buildings", {buildings_, sizeof buildings_}}, {"building", {buildings_, sizeof buildings_}}, {"ruins", {buildings_, sizeof buildings_}}, {"gothic", {buildings_, sizeof buildings_}},
+    {"roads", {rooms_, sizeof rooms_}}, {"road", {rooms_, sizeof rooms_}}, {"bridge", {rooms_, sizeof rooms_}}, {"bridges", {rooms_, sizeof rooms_}}, {"town", {rooms_, sizeof rooms_}}, {"towns", {rooms_, sizeof rooms_}}, {"railway", {rooms_, sizeof rooms_}},
+    {"kits", {rooms_, sizeof rooms_}}, {"kit", {rooms_, sizeof rooms_}}, {"pieces", {rooms_, sizeof rooms_}}, {"modular", {rooms_, sizeof rooms_}}, {"snap", {rooms_, sizeof rooms_}},
+    {"buildings", {rooms_, sizeof rooms_}}, {"building", {rooms_, sizeof rooms_}}, {"ruins", {rooms_, sizeof rooms_}}, {"gothic", {rooms_, sizeof rooms_}},
     {"places", {places_, sizeof places_}}, {"place", {places_, sizeof places_}}, {"scene", {places_, sizeof places_}}, {"scenery", {places_, sizeof places_}},
     {"sky", {sky_, sizeof sky_}}, {"skies", {sky_, sizeof sky_}}, {"air", {sky_, sizeof sky_}}, {"clouds", {sky_, sizeof sky_}},
     {"atmosphere", {atmosphere_, sizeof atmosphere_}}, {"smoke", {atmosphere_, sizeof atmosphere_}}, {"fire", {atmosphere_, sizeof atmosphere_}},

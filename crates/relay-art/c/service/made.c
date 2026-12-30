@@ -130,7 +130,7 @@ Tree *duty_told(Mem *m, const char *file, const MakeWrong *w) {
     return v;
 }
 const char *duty_no_recipe(Mem *m, const char *rel, const char *path) {
-    static const char *const MODELS[] = {".glb", ".gltf", ".fbx", ".obj", ".ply", ".stl"}, *const PICTURES[] = {".png", ".jpg", ".jpeg", ".webp"};
+    static const char *const MODELS[] = {".glb", ".gltf", ".fbx", ".obj", ".ply", ".stl", ".npz"}, *const PICTURES[] = {".png", ".jpg", ".jpeg", ".webp"};
     const char *dot = strrchr(rel, '.');
     struct stat s;
     if (!stat(path, &s) && S_ISDIR(s.st_mode)) return "it is a folder; a recipe is one .star file in it";

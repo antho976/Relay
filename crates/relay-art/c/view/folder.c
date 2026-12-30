@@ -200,6 +200,19 @@ const char *folder_mark(Mem *m, const Json *req, const char *but) {
     for (int i = 1; i < MARK; i++, sum /= 32) t[i] = "abcdefghijkmnpqrstuvwxyz23456789"[sum % 32];
     return ask_say(m, "%s", t);
 }
+bool folder_picture(Mem *m, const char *root, const char *rel, const void *bytes, size_t n, const char **before, const char **why) {
+    Mem own;
+    const char *no;
+    const uint8_t *is = NULL;
+    size_t many = 0;
+    mem_open(&own);
+    Bytes b = {0};
+    if (folder_read(&own, root, rel, &b, &no)) { is = b.p; many = b.n; }
+    *before = NULL;
+    if (many && (many != n || memcmp(is, bytes, n))) { const char *to = folder_beside(m, rel, ".before.png"); if (folder_write(m, root, to, is, many, &no)) *before = to; }
+    mem_close(&own);
+    return folder_write(m, root, rel, bytes, n, why);
+}
 typedef struct { char mark[MARK]; struct timespec last; } CallOf;
 LIST(CallOf, CallsOf);
 static bool later(struct timespec a, struct timespec b) { return a.tv_sec != b.tv_sec ? a.tv_sec > b.tv_sec : a.tv_nsec > b.tv_nsec; }

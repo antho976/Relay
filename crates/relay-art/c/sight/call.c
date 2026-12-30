@@ -153,31 +153,35 @@ static bool solid_(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
     return w->in[t] || i >= w->b->looks.n || !(w->b->looks.p[i].glass > 0.f);
 }
 static const float TRY[TRIES][2] = {{0.f, 0.f}, {30.f, 0.f}, {-30.f, 0.f}, {0.f, 25.f}, {0.f, -25.f}, {40.f, 25.f}, {-40.f, 25.f}, {60.f, 0.f}, {-60.f, 0.f}, {50.f, -25.f}, {-50.f, -25.f}};
-/// A place written as words, as a shell and its quotes leave it: "[0, 0, .1]", "0,0,.1".
-static bool spelt_place(const Json *j, V3 *at) {
+/// A place in numbers, what they are for goes to `v`: 3, with how wide 4, with from where too 6; else 0.
+static size_t placed(const Json *j, float v[6]) {
+    double x;
+    if (j->kind != JSON_LIST || (j->n != 3 && j->n != 4 && j->n != 6)) return 0;
+    for (size_t k = 0; k < j->n; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) return 0; v[k] = (float)x; }
+    return j->n;
+}
+/// One written as words, as a shell and its quotes leave it: "[0, 0, .1]", "0,0,.1".
+static size_t spelt_place(const Json *j, float v[6]) {
     char t[96], *p = t, *end;
-    if (j->n >= sizeof t) return false;
+    size_t k = 0;
+    if (j->n >= sizeof t) return 0;
     memcpy(t, j->text, j->n);
     t[j->n] = 0;
-    V3 o = {{0.f}};
-    for (int k = 0; k < 3; k++) {
+    for (; k < 6 && (k < 3 || p[strspn(p, " '\")]")]); k++) {
         p += strspn(p, k ? ", " : " '\"([");
-        if (!strchr("+-.0123456789", *p) || !*p) return false;
+        if (!strchr("+-.0123456789", *p) || !*p) return 0;
         const double x = strtod(p, &end);
-        if (end == p || !(fabs(x) <= 1e9)) return false;
-        o.c[k] = (float)x;
+        if (end == p || !(fabs(x) <= 1e9)) return 0;
+        v[k] = (float)x;
         p = end;
     }
-    if (p[strspn(p, " '\")]")]) return false;
-    *at = o;
-    return true;
+    return p[strspn(p, " '\")]")] || k == 5 ? 0 : k;
 }
-static const char NEAR[] = "near is a place [x, y, z] in metres, the name of a part or a material, or a list of those; across=0.2 says how many metres are seen";
+static const char NEAR[] = "near is a place [x, y, z] in metres, with how wide [x, y, z, metres], with from where too [x, y, z, turn, tilt, metres], the name of a part or a material, or a list of those; across=0.2 says how many metres are seen";
 static bool close_to(Call *c, const Json *j, float across, const Stances *from, size_t side, Stands *out) {
     Mem *m = c->m;
     const Mesh *s = c->mesh;
     Stand t = {.near = true};
-    double x;
     V3 at = {{0.f}}, face = {{0.f}};
     const char *name;
     V3s of = {0};
@@ -185,7 +189,13 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
     Ids parts = {0};
     size_t bone = 0;
     const size_t joints = review_joints(c->b);
-    bool part = false, spelt = j->kind == JSON_TEXT && spelt_place(j, &at), place_ = spelt || (j->kind == JSON_LIST && j->n == 3);
+    float v_[6] = {0.f};
+    const size_t many = j->kind == JSON_TEXT ? spelt_place(j, v_) : placed(j, v_);
+    bool part = false, spelt = j->kind == JSON_TEXT && many, place_ = many > 0;
+    Stances mine = {0};
+    if (many) at = v3(v_[0], v_[1], v_[2]);
+    if (many > 3) { across = v_[many - 1]; if (!(across > 1e-6f && across < 1e6f)) { c->why = NEAR; return false; } }
+    if (many == 6) { PUSH(m, mine, ((Stance){.says = SAY("turn %.0f tilt %.0f", (double)v_[3], (double)v_[4]), .turn = v_[3], .tilt = withinf(v_[4], -90.f, 90.f)})); from = &mine; }
     name = j->kind == JSON_TEXT ? SAY("%.*s", (int)j->n, j->text) : "";
     if (j->kind == JSON_TEXT && !spelt && *name == '[') { c->why = NEAR; return false; }
     if (j->kind == JSON_TEXT && !spelt) {
@@ -203,7 +213,6 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         }
     }
     if (place_) {
-        for (size_t k = 0; k < 3 && j->kind == JSON_LIST; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) { c->why = NEAR; return false; } at.c[k] = (float)x; }
         const V3 said = at;
         const size_t tri = nearest(s, said, &at);
         const Tri3 q = review_tri(s, tri);
@@ -283,7 +292,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
                     mem_open(&own);
                     const SeeCam cam = see_around(&own, of.n ? of.p : &at, of.n ? of.n : 1, &u, (size_t[2]){72, 72});
                     const Layer *slot = mesh_layer(s, "mat");
-                    const SeeSeen g = see_seen(&own, s, &cam, (size_t[2]){72, 72}, &(SeeAsk){&(Clear){c->b, slot && slot->data.kind == OF_U32 ? &slot->data.u32 : NULL, in.p}, NULL, solid_}, c->threads);
+                    const SeeSeen g = see_seen(&own, s, &cam, (size_t[2]){72, 72}, &(SeeAsk){&(Clear){c->b, slot && slot->data.kind == OF_U32 ? &slot->data.u32 : NULL, in.p}, NULL, solid_, NULL}, c->threads);
                     size_t is = 0, any = 0;
                     for (size_t q = 0; q < g.tri.n; q++) { any += g.tri.p[q] != SEE_NONE; is += g.tri.p[q] != SEE_NONE && in.p[g.tri.p[q]]; }
                     worth = (0.3f + 0.7f * mostf(dot(to, face), 0.f)) * (float)is / (float)(any ? any : 1);
@@ -587,14 +596,15 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     if (*none) stuff_doc_set(m, said, "no_picture_of", stuff_doc_text(m, none));
     SeePaper paper = sight_sheet(m, &all, false);
     const Bytes png = see_png(m, &paper);
-    const char *path = SAY(".relay-art/views/%s.sight%s.png", match_file(m, b->name), folder_mark(m, req, NULL)), *why;
-    if (!folder_write(m, root, path, png.p, png.n, &why)) return folder_fail(m, why);
+    const char *path = SAY(".relay-art/views/%s.sight%s.png", match_file(m, b->name), folder_mark(m, req, NULL)), *before, *why;
+    if (!folder_picture(m, root, path, png.p, png.n, &before, &why)) return folder_fail(m, why);
     folder_few(m, root, ".relay-art/views", SAY("%s.sight", match_file(m, b->name)));
     // ---- in words
     Doc *v = stuff_doc_object(m);
     Box3 box;
     stuff_doc_set(m, v, "asset", stuff_doc_text(m, b->name));
     stuff_doc_set(m, v, "path", stuff_doc_text(m, path));
+    if (before) stuff_doc_set(m, v, "before", stuff_doc_text(m, before));
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     if (when.clip) stuff_doc_set(m, v, "at", stuff_doc_text(m, SAY("%s, %.4g s", when.clip, (double)when.time)));
     if (mesh_box(c.mesh, &box)) { const V3 e = sub(box.hi, box.lo); stuff_doc_set(m, v, "metres", stuff_doc_text(m, SAY("%.3g wide, %.3g deep, %.3g high", (double)e.c[0], (double)e.c[1], (double)e.c[2]))); }

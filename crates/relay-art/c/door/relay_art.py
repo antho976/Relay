@@ -5,7 +5,7 @@
     low  = high.fewer(tris=6000).unwrap(2048)                  # any call of a solid is one of a mesh
     maps = low.bake(high, 2048)                                # {"normal", "ao", "color"} as uint8 pictures
     low.write("SM_Bell.glb", {"Bronze": {**maps, "rough": .35, "metal": 1}}, far=[.5, .2], collide="mesh")
-    low.check(); picture = low.look(view="3/4")
+    low.check(); picture = low.look("3/4", near=[0, 0, 1])      # what is wrong with it is said, and stands in low.told
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
@@ -165,6 +165,15 @@ def _gone(files):
             pass
 
 
+def _forgotten(stem):
+    """What the program keeps of a file, cameras and versions, once that file was there for one call."""
+    for d in (_real(".relay-art/look"), _real(".relay-art/snap")):
+        for x in os.listdir(d) if os.path.isdir(d) else ():
+            if stem + "_glb" in x:
+                shutil.rmtree(os.path.join(d, x), ignore_errors=True)
+                _gone([os.path.join(os.path.abspath(d), x)])
+
+
 def _job(do, files, **options):
     """One job of the door: `files` are dicts of arrays. What it answers, its arrays among them."""
     names = []
@@ -283,7 +292,7 @@ def _make(parts, mat, keep, whole):
             np.savez(_real(name), **p.arrays)
         # done() is where strands, leaves and the like get their stuff.
         end = "" if ".done(" in text else "\na.done(full=True, collide=\"none\", ao=0)"
-        a = _job("make", [m._arrays() for m in held], say=(text if whole else f"a.add({text}, {json.dumps(mat)})" if mat else f"p = {text}\na.add(p, \"Body\") if type(p) == \"solid\" else a.add(p)") + end, slim=".fewer(" in text, whence=bool(keep and held))
+        a = _job("make", [m._arrays() for m in held], say=(text if whole else f"a.add({text}, {json.dumps(mat)})" if mat else f"p = {text}\na.add(p, \"Body\") if type(p) in (\"solid\", \"edit\") else a.add(p)") + end, slim=".fewer(" in text, whence=bool(keep and held))
     finally:
         _gone(named)
     if "mesh" in a:
@@ -342,6 +351,21 @@ class Bones:
 
 def _first(bad):
     return tuple(int(i) for i in np.argwhere(bad)[0])
+
+
+class _Edit:
+    def __init__(self, *parts):
+        self._p = parts
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name in ("list", "at"):
+            raise Wrong(f"{name}() answers a recipe, not Python", "done(), and what you look for is in the arrays: v[f].mean(1) the middles of its triangles; near=(x, y, z) chooses a face there")
+        return lambda *a, **k: _Edit(*self._p, "." + name, *_args(a, k))
+
+    def done(self, mat=None):
+        return _make(self._p, mat, True, False)
 
 
 class Mesh:
@@ -513,6 +537,10 @@ class Mesh:
         x = np.asarray(x)
         return np.einsum("nk,nk...->n...", share, x[corners])
 
+    def edit(self):
+        """Its faces and edges, chosen and changed one call after another, as spec("edit") has them; .done() makes the mesh: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done()"""
+        return _Edit(self, ".edit()")
+
     def __getattr__(self, name):
         # Every call a solid has in a recipe is one of a mesh, with mat= for the name of what comes of it: spec("solids"), spec("modelling"), spec("sculpt").
         if name.startswith("_") or name == "whence":
@@ -541,6 +569,8 @@ class Mesh:
 
     def smooth(self, size):
         """A copy whose form is rounded off where it is finer than so many metres, and as large as it was; the rest of it stays."""
+        if not (np.ndim(size) == 0 and 0 < size < np.inf):
+            raise Wrong(f"smooth({size!r}): how fine a form goes is in metres, over 0", "smooth(.01) takes off what is finer than a centimetre")
         v, f = self.v.astype(np.float64), self.f
         _, one, to = np.unique(v, axis=0, return_index=True, return_inverse=True)      # one point where corners meet
         to = to.reshape(-1)
@@ -690,6 +720,9 @@ class Mesh:
         n = len(self.v)
         if kind == "fur" and set(options) <= {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "root", "tip", "strands", "seed"}:
             by = {"length": .02, **options}
+            long, body = (float(np.max(x, initial=0)) for x in (by["length"], np.linalg.norm(np.ptp(self.v, axis=0))))
+            if long > max(1, body):
+                raise Wrong(f"length is in metres, and {long:g} is longer than all it grows on, {body:.3g} from end to end", "2 cm are length=.02")
             job = {k: by.pop(k) for k in ("strands", "seed") if k in by}
             for k, x in by.items():
                 x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
@@ -789,6 +822,10 @@ class Mesh:
             o.update(bones=b.names, clips=list(clips or {}), shapes=list(shapes or {}), clip=[])
             for i, c in enumerate((clips or {}).values()):
                 c = c if isinstance(c, dict) else {"turn": c}
+                if set(c) - {"turn", "move", "fps", "loop"} or (c.get("turn") is None and c.get("move") is None):
+                    odd = [str(k) for k in c if k not in ("turn", "move", "fps", "loop")]
+                    raise Wrong(f"clips: {list(clips)[i]} has " + (f"{', '.join(odd[:4])}, which {'is a bone' if odd[0] in b.names else 'no clip has'}" if odd else "neither turn nor move"),
+                                f'{{"turn": t, "move": m, "fps": 30, "loop": True}}: t[frame, bone] = (x, y, z) degrees, of shape (frames, {len(b)}, 3), a bone by its place in m.bones.names')
                 t = np.asarray(c.get("turn"), np.float32) if c.get("turn") is not None else np.zeros((len(c["move"]), len(b), 3), np.float32)
                 pics[f"turn{i}"] = _quat(t) if t.shape[-1] == 3 else t
                 if c.get("move") is not None:
@@ -820,6 +857,7 @@ class Mesh:
             return use(name)
         finally:
             _gone([name])
+            _forgotten(os.path.basename(name)[:-4])
 
     def _seen(self, op, mats, options):
         def one(p):
@@ -839,8 +877,34 @@ class Mesh:
             return [x.replace(os.path.basename(p)[:-4], "SM_Mesh") for x in lines]
         return self._filed(one, mats)
 
-    def look(self, view=None, mats=None, **options):
-        """A quick look, (h, w, 3) uint8: view "front" "3/4" "below" [turn, tilt] or a list; overlay= near= size= as `view` takes them."""
+    def look(self, view=None, mats=None, name=None, **options):
+        """A quick look at all of it, (h, w, 3) uint8, lit and as clay: view "front" "3/4" "below" [turn, tilt] or a list; near= show= light= size= photo= as `look` takes them. What is
+        wrong with it is said, and in told["wrong"]. name="SM_Bell": one that is known again, so its cameras stay, and before=True lays the last look beside."""
+        if name is None and (options.get("before") or np.shape(options.get("near")) == (2,) and not isinstance(options["near"][0], str)):
+            raise Wrong("before= and near=[px, py] are of the last look, and a mesh with no name has none", 'the same name each time: look(name="SM_Bell", before=True)')
+        if name is not None and (not name or os.path.basename(name) != name):
+            raise Wrong(f"name={name!r}: a name such as SM_Bell, of no folder")
+        rel = _path(".glb", "SM_" if self.bones is None else "SK_") if name is None else f"{_FOLDER}/{name}.glb"
+        stem = os.path.basename(rel)[:-4]
+        try:
+            os.makedirs(_real(_FOLDER), exist_ok=True)
+            self.write(rel, mats)
+            try:
+                a = ask("look", path=rel, **({} if view is None else {"from_": view}), **options)
+            except Wrong as e:
+                raise Wrong(e.why, "that is an option of m.view(), the picture alone: overlay= clip= time= across= size=" if "no option" in e.why or e.why.startswith("size is") else e.fix) from None
+            self.told = _shown({**a, "wrong": [x.replace(stem, "SM_Mesh") if name is None else x for x in a.get("wrong", ())]})
+            seen = picture(a["path"])
+            if name is None:
+                del self.told["path"]       # it is gone at once
+            return seen
+        finally:
+            _gone([rel])
+            if name is None:
+                _forgotten(stem)
+
+    def view(self, view=None, mats=None, **options):
+        """The picture alone, large, of what you name: overlay= "uv" "clay" "faults" .., near= [x, y, z, metres wide], clip= time= size= as `view` takes them; view as in look()."""
         return self._seen("view", mats, {**({} if view is None else {"from_": view}), **options})
 
     def render(self, mats=None, **options):

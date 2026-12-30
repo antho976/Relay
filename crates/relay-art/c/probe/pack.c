@@ -128,7 +128,7 @@ const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, By
     return packed(m, doc, NULL, 0, from, out);
 }
 
-bool probe_file(const char *path) { const size_t n = strlen(path); return probe_gltf(path) || brought_is(path) || (n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx"))); }
+bool probe_file(const char *path) { const size_t n = strlen(path); return probe_gltf(path) || brought_is(path) || (n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx") || !strcasecmp(path + n - 4, ".npz"))); }
 bool probe_gltf(const char *path) { const size_t n = strlen(path); return n >= 5 && !strcasecmp(path + n - 5, ".gltf"); }
 /// Of the folder it lies in, and nowhere else, whatever a link there says.
 static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {

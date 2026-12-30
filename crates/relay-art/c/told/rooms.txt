@@ -1,30 +1,21 @@
-Fronts look to -Y, the origin is on the floor in the middle.
-A piece: room.<thing>(style, kind, ...)  style: modern medieval worn scifi
-  room.chair  chair armchair stool bench office  room.sofa
-  room.table  dining round side coffee counter  room.desk  writing work (pedestals of drawers)
-  room.shelf  bookcase wall rack  room.cupboard wardrobe cabinet drawers locker chest
-  room.bed  double single bunk pallet; its head at +y  room.lamp  table floor ceiling wall candle lantern
-  room.rug  woven plain round hide
-  room.kitchen(style, units=[..])  a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap; a fridge: open= fill=, age= past .55 it rots
-  room.things  banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw; food, tools, books, toys: goods
-    web (in an opening, from z = 0) cobweb (in a corner: walls at y = 0 and x = 0, a ceiling at z = 0)
-All take: size=(width, depth, height) m, .4 to 3.5 times the usual  n= seats, drawers, shelves, candles  open=0..1 doors and drawers
-  fill=0..1 books and jars, a bed's blanket  age=0..1 wear and dirt  seed= another like it  color= its wood, paint or shell  cloth= its cloth
-  glow= what shines  detail="high"|"mid"|"low" triangles
-Wall lamps, wall shelves, pictures and chains hang on a wall at y = 0; a ceiling lamp from z = 0.
-room.build(name, piece, at=(x, y, z, yaw) or a list of them, size=2048)  finishes it: SM_<name>, and each door, drawer or lid that moves is SM_<name>_<Door1>,
-  its origin on its hinge or its middle, put with kind="Moves", axis= and turns= degrees or slides= metres. at=None: made, not put. .put(at, yaw) puts it again, .names are its assets, .at(at, yaw)
-  is a list for render(of=..). parts=False: all one asset. lods=False, hulls=8. By hand: a.add(piece); a.texture(piece.paint()).done().
-Rooms are of pieces that snap to a grid; inside measures are whole metres, walls stand outside them:
-  room.wall(style, kind="solid"|"door"|"window", length=2, height=3, of=)  from x=0 along +X, its face at y=0 looking to -Y
-    of= timber stone plaster panelled brick tile panel (scifi) papered (color= its ground; past age .35 it tears)  hole= which door or window it is cut for
-  room.door(style, kind)  plank bars flush glazed slide  room.window(style, kind)  leaded barred casement sash slit
-    put where their wall is, same yaw and length=2
-  room.floor(style, size=(2, 2), of=)  planks flagstone tile concrete deck  room.ceiling(style, size, of=)  beams stone plaster tile deck, at z=height; both from their corner to +x +y
-  room.corner(style, height=3, of=)  fills the corner outside, at yaw 0 the north-east one. A wall's yaw: 0 north, -90 east (put at its north end), 180 south, 90 west.
-room.whole(kind, size=(8, 6), seed=1)  "tavern" "bedroom" "cell" "laboratory" "office": furnished, lit, with renders. size: even metres to 16. name= another name, pictures=1024 smaller textures, detail=.
+Ready rooms, goods, crowds, caves, kits, stone and roads; each a start, put and painted by itself. A kind or an option it has not is answered with all there are.
 ```
 room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
-room.build("Chair", room.chair("medieval", seed=2), at=[(-.5, -.75, 0, 180), (0, .75, 0, 0)])
-room.whole("tavern")
+room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 3, 0), (1.3, 3, 0)])
+room.whole("tavern", size=(8, 6))
 ```
+Rooms: room.chair sofa table desk shelf cupboard bed lamp rug kitchen things (style, kind, size=, open=, fill=, age=, seed=), style: modern medieval worn scifi. Fronts to -Y, the origin on the floor
+  room.build(name, piece, at=(x, y, z, yaw) or a list)  doors and drawers are assets of their own. By hand: a.add(piece); a.texture(piece.paint()).done()
+  room.wall door window floor ceiling corner (style, ..)  pieces on a grid of whole metres   room.whole("tavern"|"bedroom"|"cell"|"laboratory"|"office")
+Goods: room.goods(kind, state="new", label=)  loaf apple mug book hammer coins ..; room.stock(name, on, of, at=, how="rows"|"loose"|"heap")  fills a shelf, "crate", "basket"
+  solid.label((width, height), r=radius) with tex.print("can", words=["PEACHES"], size=(.23, .1))  a printed paper round anything
+Crowds: folk.crowd("Village", 50, wear="village"|"city"|"army", who={"man": 5, "woman": 5}, seed=1)  names SK_Village_01 on, one skeleton, clips Walk and Idle
+  folk.kind(name, like="man", age=(28, 60))  folk.piece(name, dress, colors=[..])  clothes of your own: dress(f) dresses the figure it is given; wear=["village", ("over", [1, piece])]
+Caves: cave.natural(name, ways=[[(0, 0, 0), cave.room((0, 18, -1.5), 12, high=7, sky=3)]]) or seed=; cave.mine(name, seed=4); cave.dungeon(name, plan=["#####", "#C.D#", "##E##"])
+  c.lamps their flames, c.at("hall")   art_query(recipe, {"walk": [x,y,z], "to": [[x,y,z]]}): can a body go there
+Kits: k = world.pieces("Keep", "castle"|"station"|"townhouse"); k.build(["###", "#S#"], storeys=2, doors=[(1, 0, "s")], roof="gable"); k.put("Window", (2, 0), side="s")
+  k.own("Shrine", a, like="Wall") one of yours, begun with a.add(k.shape("Wall"))   art_query(recipe, {"kit": "Keep"}): which do not fit
+Stone, each a kit for a.add(): world.portal(height=12) .window .tower .castle .house("timber") .temple .aqueduct .pier .paving; world.ruin(any of them, gone=.35, tilt=0)
+Roads: land = world.terrain(300, 9, "hills", roads=[{"at": [(-148, -60), (0, 0)], "kind": "asphalt", "bridge": "stone"}, {"at": (0, 0), "kind": "town", "size": 150}])
+  roads.add(world.roads(land)); roads.done(lods="auto", collide="mesh"); p.put(roads); p.town([house1, house2], lamps=, trees=)  houses along every street
+  kinds: asphalt street cobble lane gravel track path rail wall fence bank square town
