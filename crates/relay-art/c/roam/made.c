@@ -1,4 +1,5 @@
 #include <float.h>
+#include "keys/keys.h"
 #include "roam/roam.h"
 #include "serpent/serpent.h"
 
@@ -263,7 +264,8 @@ static bool making(Making *k, size_t nth, const char **why) {
         const RWalk *w = a->walk;
         double seconds;
         RWalk path;
-        if (w->path.n) { if (!act_path(m, f, w, help->near, &path, &seconds, why)) return false; }
+        if (!keys_known(m, f, w)) { if (!keys_takes(m, f, w, help->near, &seconds, why)) return false; }
+        else if (w->path.n) { if (!act_path(m, f, w, help->near, &path, &seconds, why)) return false; }
         else if (!tread_stride(m, f, w, help->near, &seconds, why)) return false;
         else seconds = seconds / w->speed * turning_beats(w);
         if (!fits(r, seconds, why)) return false;
