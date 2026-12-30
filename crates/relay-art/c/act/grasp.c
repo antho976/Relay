@@ -28,6 +28,7 @@ typedef struct {
     const Figure *f; const Doll *d; Clip *c;
     size_t k[2];                                                            // the sides of the two hands
     bool alone;                                                              // in one hand: nothing is asked but that it is out of the body
+    float calm;                                                              // and coming suddenly
     float firm;                                                              // how much more being in the body weighs than at first
     float size, la[2], lb[2], thick[2][2], slide[2];
     V3 pts[POINTS]; bool near[POINTS]; size_t many;
@@ -370,7 +371,7 @@ static double uneven(const Grasp *g, Tolds x) {
         from_to(&x.p[i], &AT(x, p), a);
         if (q != NO_BONE) from_to(&AT(x, p), &AT(x, q), b);
         for (int k = 0; k < MANY; k++) {
-            const double v = (double)(a[k] * g->fps / FAST[k]), w = q == NO_BONE ? 0. : (double)((b[k] - a[k]) * g->fps * g->fps / SUDDEN[k]);
+            const double v = (double)(a[k] * g->fps / FAST[k]), w = q == NO_BONE ? 0. : (double)((b[k] - a[k]) * g->calm * g->fps * g->fps / SUDDEN[k]);
             s += v * v + w * w;
         }
     }
@@ -401,7 +402,7 @@ static void stepped(Mem *m, const Grasp *g, double damp, Tolds *to) {
             if (f[kind + 1] == NO_BONE) continue;
             static const double W[2][3] = {{-1., 1., 0.}, {1., -2., 1.}};
             for (size_t p = 0; p < MANY; p++) {
-                const double by = kind ? (double)(g->fps * g->fps / SUDDEN[p]) : (double)(g->fps / FAST[p]);
+                const double by = kind ? (double)(g->calm * g->fps * g->fps / SUDDEN[p]) : (double)(g->fps / FAST[p]);
                 const double is = kind ? (double)(d[1][p] - d[0][p]) : (double)d[0][p];
                 for (int u = 0; u < kind + 2; u++) {
                     b.p[f[u] * MANY + p] -= by * by * W[kind][u] * is;
@@ -696,6 +697,38 @@ static void steadied(Mem *m, Grasp *g, unsigned threads) {
 
 // ---- laid on a clip
 static Quat as_is(const void *of, V3 ahead) { (void)ahead; return *(const Quat *)of; }
+/// How far a hand turns at its wrist and a forearm at its elbow from one frame to the next, degrees.
+static void turns_at(const Grasp *g, size_t i, float o[4]) {
+    const size_t p = beside(g, i, 1);
+    if (p == NO_BONE) { for (int k = 0; k < 4; k++) o[k] = 0.f; return; }
+    const Laid l[2] = {lies_of(g, &AT(g->at, i), &AT(g->x, i)), lies_of(g, &AT(g->at, p), &AT(g->x, p))};
+    for (int a = 0; a < 2; a++) {
+        float w[2][3], bent[2];
+        for (int e = 0; e < 2; e++) {
+            wrist_of(g, a, &l[e], 0.f, w[e]);
+            bent[e] = to_degrees(acosf(withinf(dot(unit(sub(l[e].mid[a], l[e].joint[a])), unit(sub(l[e].hand[a].t, l[e].mid[a]))), -1.f, 1.f)));
+        }
+        const float roll = half_turn(w[1][2] - w[0][2]) * 0.5f, on = a ? leastf(AT(g->at, i).on, AT(g->at, p).on) : 1.f;
+        o[2 * a] = on * len(v3(w[1][0] - w[0][0], w[1][1] - w[0][1], roll));
+        o[2 * a + 1] = on * hypotf(bent[1] - bent[0], roll);
+    }
+}
+/// Whether an arm goes much further in one frame than in those about it: such a clip is not let out (judge/clip.c).
+static bool jerks(const Grasp *g) {
+    const size_t n = g->x.n;
+    for (size_t i = 0; i < n; i++) {
+        float at[4], by[4], about[4] = {0.f};
+        turns_at(g, i, at);
+        for (int e = -2; e <= 2; e++) {
+            const size_t k = e ? beside(g, i, e) : NO_BONE;
+            if (k == NO_BONE) continue;
+            turns_at(g, k, by);
+            for (int q = 0; q < 4; q++) about[q] = mostf(about[q], by[q]);
+        }
+        for (int q = 0; q < 4; q++) if (at[q] * g->fps / 30.f > 9.f && at[q] > 2.5f * about[q] + 1.5f) return true;
+    }
+    return false;
+}
 /// How deep the thing is in the body.
 static float thing_in(const Grasp *g, size_t i) {
     const Moment *t = &AT(g->at, i);
@@ -864,7 +897,7 @@ static bool begun(Mem *m, Grasp *g, const Figure *f, const Doll *d) {
     if (lead == NO_BONE || !d->has_arm[0] || !d->has_arm[1] || f->skin.n != f->mesh.at.n) return false;
     for (size_t i = 0; i < f->holds.n; i++) if (f->holds.p[i]->has_on && f->holds.p[i]->hand->side == lead) first = f->holds.p[i];
     if (!first) return false;
-    *g = (Grasp){.f = f, .d = d, .k = {lead, 1 - lead}, .alone = !h, .firm = 1.f, .size = d->size, .stiff = 1.f};
+    *g = (Grasp){.f = f, .d = d, .k = {lead, 1 - lead}, .alone = !h, .calm = 1.f, .firm = 1.f, .size = d->size, .stiff = 1.f};
     ArmedGun gun;
     if (armed_of(d, &gun)) g->stiff = 6.f;
     g->ahead = unit(first->grip.shape.ways[0]);
@@ -1052,6 +1085,7 @@ bool grasp_clear(Mem *mem, const Figure *f, const Doll *d, Clip *c, unsigned thr
             g->firm *= 2.5f;
             solved(m, g, 30, threads);
         }
+        for (int k = 0; k < 2 && jerks(g); k++) { g->calm *= 2.f; solved(m, g, 30, threads); }
         const size_t few = 0.25f * g->fps > 5.f ? (size_t)(0.25f * g->fps) : 5;
         // Each hand rolls on from where it was, and as the clip had it where that stays: the forearm does not go over to its other half at once.
         Flags halves[2] = {{0}};
