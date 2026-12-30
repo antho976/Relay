@@ -13,8 +13,9 @@ static Tree *line(Mem *m, const BuiltOne *o, const CheckRules *rules, const Chec
     jot_set(m, v, "asset", jot_words(m, jot_t(o->name)));
     jot_set(m, v, "ok", jot_bool(m, c->ok));
     jot_set(m, v, "tris", jot_whole(m, (int64_t)c->tris));
-    // Within what its class allows, and still as large as a house: whether it was meant so only who wrote it knows.
-    if (c->ok && c->tris && !strcmp(rules->name, "default") && mostf(size.c[0], mostf(size.c[1], size.c[2])) > 10.f)
+    const float *most_ = rules->size_max;
+    // Within what its class allows (a land goes past it and may), and still as large as a house: whether it was meant so only who wrote it knows.
+    if (c->ok && c->tris && !strcmp(rules->name, "default") && mostf(size.c[0], mostf(size.c[1], size.c[2])) > 10.f && size.c[0] <= most_[0] && size.c[1] <= most_[1] && size.c[2] <= most_[2])
         jot_set(m, v, "large", jot_say(m, "%.3g x %.3g x %.3g m", (double)size.c[0], (double)size.c[1], (double)size.c[2]));
     if (o->built->spent.n) jot_set(m, v, "thinned", jot_words(m, jot_t(o->built->spent.p[0])));
     jot_set(m, v, "cached", jot_bool(m, o->cached));

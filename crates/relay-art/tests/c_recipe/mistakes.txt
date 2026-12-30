@@ -3,7 +3,7 @@ solid.tube([(0, 0, 0), (0, 0, float("inf"))], .1) # tube() `pts` is endless (inf
 s.move(float("nan")) # move() `at` is not a number (nan)
 s.bend(1.5708, axis="x") # is in degrees, and 1.5708 is 90 degrees in radians; did you mean `90`?
 s.move(rot=(0, 0, .7854)) # is in degrees, and 0.7854 is 45 degrees in radians
-solid.box((1, 1, 1), bev=-.01) # solid.box() `bev` is 0 or more, not -0.01
+solid.box((1, 1, 1), bev=-.01) # solid.box() `bev` is never below zero, and -0.01 is
 solid.bolt(r=6, l=.05) # solid.bolt() `r` is in metres, and 6 is far too much for it, over 0.4: 6 cm is 0.06, 6 mm is 0.006
 solid.rivet(r=.5) # is in metres, and 0.5 is far too much for it, over 0.2: 0.5 cm is 0.005, 0.5 mm is 0.0005
 tex.raised(wide=.01, by=1) # raised() `by` is how far, in metres, and 1 is more than anything stands out of a skin
@@ -51,6 +51,6 @@ solid.adopt("in/rock.glb", up="+z") # did you mean "z"
 tex.raised(wide=float("inf"), by=.001) # raised() `wide` is endless (inf)
 s.tufts(.02, .01, .2, within="big") # tufts() `within` should be a list or tuple, not string `"big"`
 s.tufts(.02, .01, .2, along="") # tufts() `along` should be a list or tuple, not string `""`
-f.clip("C", 2).walk(1.4, bob=-3.5) # walk() `bob` is 0 or more, not -3.5
+f.clip("C", 2).walk(1.4, bob=-3.5) # walk() `bob` is never below zero, and -3.5 is
 tex.noise("fbm", size=.1, wide=250) # noise() `wide` is in metres, and 250 is far too much for it, over 20
 solid.form("hound", like="") # solid.form() `like` is an empty text

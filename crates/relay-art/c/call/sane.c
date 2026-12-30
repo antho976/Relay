@@ -17,7 +17,7 @@ static const struct { const char *name, *of; double most; } METRES[] = {
     {"bev", "", 5.}, {"pitch", "", 5.}, {"r", "bolt nut", 0.4}, {"r", "rivet", 0.2}, {"r", "thread", 2.}, {"r", "rope braid", 0.8}, {"wire", "", 0.5}, {"width", "chain", 5.},
     {"deep", "engrave inlay stamp picture stitch seam grooves", 1.}, {"rise", "engrave inlay", 1.}, {"high", "engrave", 10.}, {"wide", "engrave inlay stitch seam", 5.}, {"gap", "engrave stitch seam marks", 5.}, {"long", "stitch seam", 5.},
     {"thick", "stitch seam", 1.}, {"reach", "grip", 5.}, {"reach", "blast", 100.}, {"wide", "noise", 20.}, {"far", "serpent", 100.}, {"high", "serpent", 50.}, {"length", "serpent skeleton", 100.}, {"width", "skeleton ivy", 60.}, {"long", "rope", 200.},
-    {"every", "sculpt", 50.}, {"fine", "sculpt offset round", 5.}, {"deep", "limb", 50.}, {"high", "greeble", 50.}, {"cell", "", 50.}, {"wide", "pile drop scatter", 200.}, {"deep", "pictures", 60.}, {"size", "rough", 50.},
+    {"every", "sculpt", 50.}, {"fine", "sculpt offset round weather", 5.}, {"deep", "limb", 50.}, {"high", "greeble", 50.}, {"cell", "", 50.}, {"wide", "pile drop scatter", 200.}, {"deep", "pictures", 60.}, {"size", "rough", 50.},
 };
 static const char *const TURNED[] = {"turn", "tilt", "yaw", "bank", "angle", "lean", "a0", "a1", "bend", "twist", "roll", "way", "helix"};
 /// `clip`, `style`, `start` and the like may be empty: that says none, or the usual.
@@ -50,7 +50,7 @@ void call_sane(Bound *b, const char *n, double v) {
     const char *dot = strrchr(b->fname, '.'), *call = dot ? dot + 1 : b->fname;
     if (v < 0.) for (size_t i = 0; i < COUNT(NEVER); i++) {
         if (strcmp(NEVER[i].name, n) || in_words(NEVER[i].but, call)) continue;
-        star_fail(b->s, "%s is 0 or more, not %g", call_what(b, n), v);
+        star_fail(b->s, "%s is never below zero, and %g is", call_what(b, n), v);
         return;
     }
     for (size_t i = 0; i < COUNT(METRES); i++) if (v > METRES[i].most && !strcmp(METRES[i].name, n) && (!*METRES[i].of || in_words(METRES[i].of, call))) {
