@@ -56,7 +56,7 @@ bool duty_bodies(Duty *a, const char *rel, const Made *of, const Words *only, bo
         if (!k->open) {
             make_needs(&k->needs, a->tool, a->tool->threads);
             k->open = true;
-            bad = make_files(&k->needs.mem, a->root, &r->files, &k->needs.files, &span);
+            bad = make_files(a->tool, &k->needs.mem, a->root, &r->files, &k->needs.files, &span);
             if (bad) { w = (MakeWrong){span.line, span.col, bad, NULL}; a->wrong = duty_told(m, rel, &w); forgotten(k); return false; }
             make_cloths(&k->needs, &of->r.said);
         }

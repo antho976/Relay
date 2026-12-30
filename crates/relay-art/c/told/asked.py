@@ -295,6 +295,8 @@ AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid"
 WORDS = set("x y z slides turns stones v f c tri".split())        # v, f, c, tri: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
+solid.settled: fabric rough thick finer floor gap friction gravity points time scale up only at rot  # the words of `relay-art settle`, told above it; the last three as every file
+path.taut: gap closed way step  # those of `relay-art taut`: the tool tells them
 a_clip.attack: kind at hand far high seconds hold power stance style seed start  # another word for strike
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
 material: emit  # another word for glow

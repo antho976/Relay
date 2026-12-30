@@ -31,7 +31,7 @@ static bool made(void *of, const char *rel, const char *name, const FigWant *wan
     RSpan at = {0};
     MakeWrong w = {0};
     const uint64_t id = service_doing(a->s, a->job, a->job ? a->job->file : "", jot_fmt(m, "%s: its body and what it wears", name));
-    Why bad = make_files(&k->needs.mem, a->root, &r->files, &k->needs.files, &at);
+    Why bad = make_files(a->tool, &k->needs.mem, a->root, &r->files, &k->needs.files, &at);
     if (bad) w = (MakeWrong){at.line, at.col, bad, NULL};
     else make_cloths(&k->needs, &k->recipe.r.said);
     const bool ok = !bad && make_figure(&k->needs, &k->own, &k->recipe.r.said, name, want, out, maps, unmade, &w);
