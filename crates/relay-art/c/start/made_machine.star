@@ -19,7 +19,7 @@ def tyre_(o):
     inside = q + [(x, -z) for x, z in q[::-1]]
     prof = outer + inside; body = solid.lathe(prof + [prof[0]], seg=64, sharp=0)
     return [("tyre", body)], [seat_("hole", (0, 0, 0), UP, None, (hole, hole)), seat_("side", (0, -mix(hole, r, .5), h), UP, None, (r * .1, (r - hole) * .3)), seat_("tread", (0, -r, 0), FRONT, UP, (r * .1, h * .8))]
-kind("tyre", tyre_, (.64, .64, .21), [("hole", .62, .1, .95), ("round", .35, 0, 1), ("grooves", 3, 0, 12)], .014, fit=lambda u, w: tuple([v * w[0] / u[0] / .62 for v in u]), words=["tire"])
+kind("tyre", tyre_, (.64, .64, .21), [("hole", .62, .1, .95), ("round", .35, 0, 1), ("grooves", 3, 0, 12)], .014, fit=lambda u, w: tuple([v * w[0] / u[0] / .625 for v in u]), words=["tire"])
 def gear_(o):
     m = o.w / (o.teeth + 2); r = o.w / 2 - m * 2.3
     if o.w * o.hole / 2 >= r * .96: return "its hole leaves no teeth"
@@ -43,7 +43,7 @@ def pipe_(o):
 kind("pipe", pipe_, (.06, .24, .36), [("bend", 90., 0, 150), ("flange", 0., 0, 1)], .005, ["pipe", "flanges"], ["path"], fit_not, words=["tube", "duct", "elbow"])
 KINDS["pipe"]["fit"] = lambda u, w: tuple([v * w[0] / u[0] for v in u])
 def valve_(o):
-    r = o.w / 2 / max(o.wheel, 1); h = o.h; z = h / 2; q = o.d - r; ww = r * 2 * o.wheel; parts = [("body", solid.lathe([(0, 0), (r, 0), (r, h * .1), (r * .62, h * .1), (r * .62, h * .24), (r * .95, h * .36), (r * .95, h * .64), (r * .62, h * .76), (r * .62, h * .9), (r, h * .9), (r, h), (0, h)], seg=40, sharp=0))]
+    r = o.w / 2 / max(o.wheel, 1); h = o.h; z = h / 2; q = o.d - r; ww = r * 2 * o.wheel; parts = [("body", solid.lathe([(0, 0), (r, 0), (r, h * .1)] + soft_([(r * .62, h * .1), (r * .62, h * .22), (r * .92, h * .38), (r * .96, h * .5), (r * .92, h * .62), (r * .62, h * .78), (r * .62, h * .9)], 26) + [(r, h * .9), (r, h), (0, h)], seg=40, sharp=0))]
     hw = min(ww, h) / 2; parts.append(("stem", solid.cyl(r * .52, q * .5, at=(0, q * .25 + r * .4, z), rot=(-90, 0, 0), seg=24))); parts.append(("stem", solid.cyl(r * .16, q * .62, at=(0, q * .69, z), rot=(-90, 0, 0), seg=16)))
     turn = lambda s: s.move((0, q - q * .07, z), (-90, 0, 0)); parts.append(("wheel", turn(ring_(hw * .84, hw, -q * .07, q * .07, 40)))); parts.append(("wheel", turn(solid.cyl(hw * .24, q * .14, seg=16))))
     for i in range(o.spokes): a = 2 * pi * i / max(o.spokes, 1); parts.append(("wheel", turn(bar_((0, 0, 0), (hw * .9 * cos(a), hw * .9 * sin(a), 0), q * .07, hw * .16))))

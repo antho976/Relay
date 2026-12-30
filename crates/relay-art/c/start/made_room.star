@@ -4,7 +4,7 @@ def chair_(o):
     w, d, h, t = o.w, o.d, o.h, o.wall; z = h * o.seat if o.back or o.arms else h; g = min(t * 1.7, w * .2); k = tan(radians(o.lean)); up = h - z; y1 = d / 2 - (k * up if o.back else 0); sp = o.splay * z
     if z <= t * 2 or up <= t and (o.back or o.arms): return "its seat is %g high and %g thick, in a height of %g" % (z, t, h)
     if y1 - d * .1 < -d / 2 + g + sp: return "its back leans %g and its legs stand %g out, and nothing is left of its seat: more depth, or less `lean` or `splay`" % (o.lean, o.splay)
-    x = w / 2 - g / 2; parts = [("seat", box_(-w / 2, w / 2, -d / 2 + sp, y1, z - t, z))]; feet = []; yb = y1 - g / 2
+    x = w / 2 - g * .53; parts = [("seat", box_(-w / 2, w / 2, -d / 2 + sp, y1, z - t, z))]; feet = []; yb = y1 - g / 2
     for side, sx in (("left", 1), ("right", -1)):
         for end, y in (("front", -d / 2 + g / 2), ("back", yb)):
             a = (sx * (x - sp), y + (sp if end == "front" else 0), z - t * .5); b = (sx * x, y, 0)
@@ -37,9 +37,9 @@ kind("table", table_, (1.4, .8, .75), [("legs", 4, 1, 12), ("round", 0., 0, 1), 
 def lamp_(o):
     w, d, h = o.w, o.d, o.h; r = w / 2; ky = d / w; t = o.wall; sh = h * o.shade; z = h - sh; b = r * o.base; s = max(w * .02, .002); q = min(z * .12, b * .4)
     if t > r * o.top * .6: return "its shade is %g thick, more than fits in it" % t
-    turn = lambda p: solid.lathe(p, seg=48, sharp=0); round_ = lambda x: x.move(scale=(1, ky, 1)) if ky != 1 else x
+    turn = lambda p: solid.lathe(p, seg=48); round_ = lambda x: x.move(scale=(1, ky, 1)) if ky != 1 else x
     shade = turn([(r, z), (r * o.top, h), (r * o.top - t, h), (r - t, z), (r, z)]); parts = [("base", turn([(0, 0), (b, 0), (b, q * .45), (b * .8, q), (0, q)])), ("stem", solid.cyl(s, z + sh * .42, at=(0, 0, (z + sh * .42) / 2), seg=16)), ("shade", shade)]
     zz = z + sh * .7; rr_ = mix(r, r * o.top, .7) - t * .5
-    for i in range(3): a = 2 * pi * i / 3; parts.append(("stem", bar_((0, 0, z + sh * .4), (rr_ * cos(a), rr_ * sin(a), zz), s * .8, s * .8, round=True, n=8)))
+    for i in range(3): a = 2 * pi * i / 3; parts.append(("stem", bar_((0, 0, z + sh * .4), (rr_ * cos(a), rr_ * sin(a), zz), s * .8, s * .8, round=True, n=12)))
     return [(n, round_(p)) for n, p in parts], [seat_("bulb", (0, 0, z + sh * .42), UP, None, (s, s)), seat_("base", (0, 0, 0), DOWN, None, (b, b * ky)), seat_("neck", (0, 0, z * .5), UP, None, (s, s)), seat_("shade", (0, -mix(r, r * o.top, .5) * ky, z + sh / 2), (0, -sh, r * (1 - o.top)), UP, (r * .5, sh / 2)), seat_("top", (0, 0, h), UP, None, (r * o.top - t, (r * o.top - t) * ky)), seat_("switch", (0, -b * ky * .9, q * .7), (0, -.45, .9), BACK, (b * .1, b * .1))]
 kind("lamp", lamp_, (.28, .28, .48), [("shade", .42, .1, .9), ("top", .62, .05, 1), ("base", .62, .1, 1)], .002, ["base", "stem", "shade"], fit=fit_not, words=["light"])

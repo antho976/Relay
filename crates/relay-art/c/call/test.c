@@ -22,17 +22,20 @@
 // run: all ../tests/c_recipe/form_seen.txt
 // run: all ../tests/c_recipe/far.txt
 // run: all ../tests/c_recipe/goods.txt
+// run: all ../tests/c_recipe/made.txt
 // run: all ../tests/c_recipe/stages_written.txt
 // run: asked
 // run: refused ../tests/c_recipe/refused.txt
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
+// run: refused ../tests/c_recipe/made_refused.txt
 // run: shown ../tests/c_recipe/refused.txt
 // run: all ../tests/c_recipe/rolling.txt
 // run: refused ../tests/c_recipe/refused_rolling.txt
 // run: spoil ../tests/c_recipe/rolling.txt 2000
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
+// run: spoil ../tests/c_recipe/made.txt 1000
 // run: spoil ../tests/c_recipe/clip.txt 3000
 // run: spoil ../tests/c_recipe/robots.txt 300
 // run: spoil ../tests/c_recipe/serpents.txt 1000
@@ -218,7 +221,7 @@ static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
         {"x.", "x = xf()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
         {"c.", "f = Figure(\"SK_F\").human()\nc = f.clip(\"C\", 2)\nc.scene({\"cup\": s})\n"}, {"m.", "m = physics.sim(\"AN_M\")\nm.add(a, at=(0, 0, 2), name=\"SM_A\")\n"}, {"p.", "p = world.place(a, eye=(0, -90), look=(0, 0))\n"},
-        {"a.stages", "a.done()\n"},
+        {"a.stages", "a.done()\n"}, {"s.seat", "s = start(\"bottle\")\n"},
         // What a body is made by comes first on a figure.
         {"f.bones", "f = Figure(\"SK_F\").human()\n"}, {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.bird", NULL}, {"f.robot", NULL}, {"f.serpent", NULL}, {"f.fish", NULL}, {"f.insect", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
     for (size_t i = 0; i < COUNT(FIRST); i++) if (!strncmp(e, FIRST[i].of, strlen(FIRST[i].of))) return FIRST[i].is ? FIRST[i].is : "f = Figure(\"SK_F\")\n";

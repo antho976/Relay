@@ -4,6 +4,7 @@
 # turns has its axle's middle at the origin. Edges stay sharp and nothing is bevelled, so that whoever goes on chooses which to round. Walls are as thick as they say.
 KINDS = {}
 ALIAS = {}
+ROOTED = ["lid", "handle", "knob", "spout"]
 AS = {}          # what is usual of a kind called by another word: a stool is a chair with no back
 UP, DOWN, FRONT, BACK, LEFT, RIGHT = (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0), (1, 0, 0), (-1, 0, 0)
 # s: sliders, (name, usual, least, most) or (name, usual, [words]). fit(o's usual size, how wide the place is) is its size when it hangs on one.
@@ -33,7 +34,9 @@ def made_(name, w):
     if not parts: return "as it is said here it has no %s" % part
     of = parts[0]
     if len(parts) > 1: of = of.add(*parts[1:]) if k["loose"] else of.join(*parts[1:])
-    return {"of": of, "seats": g[1]}
+    # Hung on another it stands a hair in it: two skins on one plane join into slivers. Who puts out a root of its own (sunk) does not need it.
+    if wide == None or name in ROOTED: return {"of": of, "seats": g[1]}
+    e = min(.02 * min(z), .002); return {"of": of.move((0, 0, -e)), "seats": [(n, vec.sub(at, (0, 0, e)), out, up, half) for n, at, out, up, half in g[1]]}
 
 # ---- lines
 def mix(a, b, t): return a + (b - a) * t
@@ -71,6 +74,8 @@ def shell_(line, t, w, d, square=0, n=48, sec=None):
     keep = [(mix(a[0], b[0], f), t, mix(a[2], b[2], f))] + keep
     loops += [ring(*p) for p in keep[::-1]]
     return solid.loft(loops), keep
+# A profile [(r, z)] with its corners drawn round, n points of it.
+def soft_(line, n=20): return [(max(q[1], 0), q[2]) for q in path.spline([(0, r, z) for r, z in line], n)]
 # How wide it is at a height, as a share of the box, and how it leans there.
 def at_height(line, z):
     for i in range(1, len(line)):

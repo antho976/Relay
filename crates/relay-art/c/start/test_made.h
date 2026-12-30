@@ -180,18 +180,18 @@ static void followed(Bench *b) {
 }
 
 static void worked(Bench *b, size_t every, size_t from) {
-    static const char *const HOW[] = {"s.bevel(small * .02)", "s.cut(solid.box((9, 9, 9), at=(4.5 + (lo[0] + hi[0]) / 2, 0, 0)))", "s.join(solid.ball(small * .3, at=lo))", "solid.clay(fine=thin).meld(s, join=0)", "s.weather(\"wood\", fine=thin)"};
+    static const char *const HOW[] = {"s.bevel(small * .02)", "s.cut(solid.box((9, 9, 9), at=(4.5 + (lo[0] + hi[0]) / 2, 0, 0)))", "s.join(solid.ball(small * .3, at=lo))", "solid.clay(fine=thin).meld(s, join=0)", "s.weather(\"wood\", fine=thin)", "b.join(start(kind, to=(b, \"front\")))"};
     Mem all; mem_open(&all); size_t n; const StartMadeKind *k = kinds(&all, b, &n); size_t done = 0;
     for (size_t i = from; i < n; i += every) for (size_t h = 0; h < HOW_MANY(HOW); h++) {
         // Links and leaves that lie beside each other are no one body to work on: join() them first, or take a part.
         const bool loose = k[i].loose; Mem m; mem_open(&m); char t[600], what[200]; Text why = {0}; Mesh mesh; Report r;
         snprintf(what, sizeof what, "%s, %s", k[i].name, HOW[h]);
-        snprintf(t, sizeof t, "s = start(\"%s\")\nlo, hi = s.bounds()\nsmall = min(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])\nlarge = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])\nthin = min(small * .4, %.9g * .4, large / 90)\na = Asset(\"SM_A\")\na.add(%s, \"A\")\na.done()\n", k[i].name, k[i].wall > 0. ? k[i].wall : 1., HOW[h]);
+        snprintf(t, sizeof t, "kind = \"%s\"\ns = start(kind)\nlo, hi = s.bounds()\nsmall = min(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])\nlarge = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])\nthin = min(small * .4, %.9g * .4, large / 90)\nb = start(\"box\", size=(large * 1.3, large, large * 1.1), wall=small * .2)\na = Asset(\"SM_A\")\na.add(%s, \"A\")\na.done()\n", k[i].name, k[i].wall > 0. ? k[i].wall : 1., HOW[h]);
         CallStore *c = asked(b, &m, t, &why);
         if (!c) TELL("%s: %.*s", what, (int)why.n, why.p);
         else {
             const Why bad = meshed(b, &m, &c->recipe.assets.p[0].parts.p[0], &mesh);
-            if (bad) TELL("%s: %s", what, bad); else if (loose || sound(b, what, &mesh, &r)) { done++; if (b->list) printf("  %s: %zu\n", what, mesh.at.n); }
+            if (bad) TELL("%s: %s", what, bad); else if (r = mesh_report(&mesh, 2), loose || sound(b, what, &mesh, &r)) { done++; if (b->list && (r.crowded || r.flat)) printf("  %s: %zu edges of three faces, %zu flat\n", what, r.crowded, r.flat); }
         }
         mem_close(&m);
     }

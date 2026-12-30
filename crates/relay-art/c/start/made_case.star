@@ -22,7 +22,7 @@ def crate_(o):
         for s in (-1, 1):
             parts.append(("slats", box_(-w / 2, w / 2, min(s * d / 2, s * (d / 2 - t)), max(s * d / 2, s * (d / 2 - t)), z0, z1))); parts.append(("slats", box_(min(s * w / 2, s * (w / 2 - t)), max(s * w / 2, s * (w / 2 - t)), -d / 2 + t * .5, d / 2 - t * .5, z0, z1)))
     m = int(w / b + .5)
-    for z, name in [(0, "floor")] + ([(h - t, "lid")] if o.lid else []):
+    for z, name in [(t * .12, "floor")] + ([(h - t * 1.12, "lid")] if o.lid else []):
         for i in range(m): parts.append((name, box_(-w / 2 + t * .5 + i * (w - t) / m + g * .4, -w / 2 + t * .5 + (i + 1) * (w - t) / m - g * .4, -d / 2 + t * .5, d / 2 - t * .5, z, z + t)))
     return parts, box_seats(w, d, h, t)
 kind("crate", crate_, (.60, .40, .36), [("slats", 3, 1, 12), ("gap", .16, 0, .8), ("lid", 0, 0, 1)], .015, ["slats", "posts", "floor", "lid"], words=["pallet box"])
@@ -40,7 +40,7 @@ def book_(o):
     arc_ = lambda e: [(-w / 2 + r + e - r * sin(pi * i / 12), h - e - (h - 2 * e) * i / 12) for i in range(13)] if r > 1e-6 else [(-w / 2 + e, h - e), (-w / 2 + e, e)]
     outer = ([(w / 2, 0)] + arc_(0)[::-1] + [(w / 2, h), (w / 2, h - t)] + arc_(t) + [(w / 2, t)])[::-1]
     cover = standing(outer, -d / 2, d / 2); fore = min(lip * .5 + r * .5, w * .1)
-    inside = [(w / 2 - lip - (fore * sin(pi * i / 8) if r else 0), mix(t, h - t, i / 8)) for i in range(9)] + arc_(t)
+    inside = [(w / 2 - lip - (fore * sin(pi * i / 8) if r else 0), mix(t * .8, h - t * .8, i / 8)) for i in range(9)] + arc_(t * .8)
     pages = standing(inside, -d / 2 + lip, d / 2 - lip)
     return [("cover", cover), ("pages", pages)], [seat_("front", (r / 2, 0, h), UP, BACK, (w / 2 - r / 2, d / 2)), seat_("back", (r / 2, 0, 0), DOWN, BACK, (w / 2 - r / 2, d / 2)), seat_("spine", (-w / 2, 0, h / 2), RIGHT, BACK, (h / 2, d / 2)), seat_("pages", (w / 2 - lip, 0, h / 2), LEFT, BACK, (h / 2 - t, d / 2 - lip))]
 kind("book", book_, (.15, .22, .032), [("round", .5, 0, 1), ("lip", .25, 0, 1)], .003, ["cover", "pages"], words=["tome", "ledger", "notebook"])

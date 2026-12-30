@@ -1,0 +1,23 @@
+Made things to begin from, a line each: a solid at its usual size, walls true, edges sharp, places by name. Then cut, bevel, sculpt, paint: it is no finished thing.
+start(kind, size=, to=, wall=, part=, at=, rot=, its sliders)   size= (x, y, z) or its longest side; part="legs" that alone, for a material of its own
+  stands on z = 0, front to -Y; wheel, tyre, gear lie about the origin. to=(a, "rim") hangs it on a's place, as large as fits there
+a.place("rim") the point, a.seat("rim", by=) the xf out of it (m=, .at, .out), `by` farther on; they follow move, bend, cut, join, clay. A wrong name tells all there are
+Kinds: sliders; places (and base front back top left ..)
+  bottle jar vase: neck shoulder, cup bucket bowl: foot, all round square profile=[(r, z), ..]; mouth rim inside. lid knob handle bail spout: bend taper
+  blade: taper point curve groove edges=1; shoulder tip. guard: how="disc" lean, grip: ridges, haft; head
+  box, crate: slats gap lid=1, drawer, book
+  wheel: spokes hub; rim (a tyre's). gear: teeth hole. pipe: bend flange path=, valve, spring: turns wire, chain: path=, hinge: open; hole, latch: slid, buckle, screw: how="hex"
+  chair: back arms lean, table: legs round, lamp: shade
+  door: panels arch frame; handle "top hinge". window: across up arch. arch: key; opening. column: flutes. stair: steps open=1; "step 2". roof: ridge hip
+  hull: bow stern sheer seats, wing: taper sweep, cabin: lean windows
+  strap: holes path=, pouch: full flap, shoe: toe heel, hat: crown dome, helmet: face ridge
+  mug plate tub stool bench throne knife bolt nail boot sack belt canoe bridge post too, each at its size
+```
+b = start("bucket", size=.3)
+b = b.join(start("bail", to=(b, "rim")))
+s = start("blade", groove=.5)
+g = start("guard", to=(s, "shoulder"), lean=.3)
+h = start("grip", to=(g, "end"), ridges=9)
+Asset("SM_Bucket").add(b, "Zinc").done()
+Asset("SM_Sword").add(s.join(g, h, start("knob", to=(h, "end"))), "Steel").done()
+```
