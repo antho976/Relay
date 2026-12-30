@@ -228,7 +228,15 @@ DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway"
     if (!BAD && o.lift.is && !among(o.lift.v, 0., 0.6)) star_fail(s, "walk() `lift` is how many metres a foot rises, .05 in a walk and .2 in a run, not %g", o.lift.v);
     o.bob = maybe(&b, "bob"); o.sway = maybe(&b, "sway"); o.twist = maybe(&b, "twist"); o.swing = maybe(&b, "swing"); o.lean = maybe(&b, "lean"); o.narrow = real(&b, "narrow", 0.75); o.crouch = real(&b, "crouch", 0.);
     if (!BAD && o.stand.is && !among(o.stand.v, 0.1, 0.95)) star_fail(s, "walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
-    return BAD ? WRONG_ : ACT(ACT_WALK, walk, NEW(RWalk, o));
+    if (BAD) return WRONG_;
+    // Told here, before a body is made for it, and not after (act/act.c has the same words for a clip that is made otherwise).
+    const CallClip *c = clip_of(s, self);
+    if (!c) return WRONG_;
+    if (AT(AT(store(s)->recipe.figures, c->figure).clips, c->index).looped) {
+        if (o.over.is) STOP("walk(over=…) goes over what stands there once: clip(…) without loop=True, and `cycles` as far as it goes");
+        if ((o.slope.c[0] != 0. || o.slope.c[1] != 0.) && (o.turn != 0. || o.path.n)) STOP("walk(slope=…) in a loop goes straight on: the ground does not turn with the body, so each round would begin on another slope. clip(…) without loop=True, or leave out `turn` and `path`; slope=(0, 15) goes along it");
+    }
+    return ACT(ACT_WALK, walk, NEW(RWalk, o));
 }
 DO(do_turn, "turn", 1, "by", "stand")
     RActTurn o = {.by = real(&b, "by", 0.)};

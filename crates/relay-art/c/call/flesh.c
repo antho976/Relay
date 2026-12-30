@@ -94,7 +94,7 @@ static void known(Star *s, const FleshOf *f, const char *who, Text at) {
     CallList l = call_list_of(LIST_PLACES);
     none_such(s, who, "place", at, l.p, l.n, ON_BONE);
 }
-static bool has_body(const FleshOf *f) { return f->human || f->f->lumps.n || f->f->base; }
+static bool has_body(const FleshOf *f) { return f->human || f->f->beast || f->f->lumps.n || f->f->base; }
 static double tall(const FleshOf *f) { return f->human ? f->human->height / 1.8 : 1.; }
 
 void call_fat(FleshOf *f, Bound *b, RSpan span) {
@@ -286,7 +286,7 @@ static Text placed(const FleshOf *f, Bound *b) {
     Star *s = b->s;
     Text at = text(b, "at", "");
     if (BAD) return at;
-    if (!has_body(f)) star_fail(s, "%s() needs a body: call it after human(), cap() and egg(), or base()", b->fname);
+    if (!has_body(f)) star_fail(s, "%s() needs a body: call it after human(), beast(), cap() and egg(), or base()", b->fname);
     else if (!call_on_skin_place(at)) star_fail(s, "%s() `at` is a place on the skin, \"spine_03:.5@30\": a bone, how far along it, and the degrees round it (0 its front, 90 its outer side)%s, not %q", b->fname, !strcmp(b->fname, "horn") ? ", or \"brow\", \"temples\", \"crown\", \"hands\", \"feet\"" : "", at);
     // With its own bones a name that is none is told here, where the recipe says it.
     D3 from, way;
@@ -365,7 +365,7 @@ void call_eye(FleshOf *f, Bound *b, RSpan span) {
 }
 void call_crust(FleshOf *f, Bound *b, RSpan span) {
     Star *s = b->s;
-    if (!has_body(f)) { star_fail(s, "crust() needs a body: call it after human(), cap() and egg(), or base()"); return; }
+    if (!has_body(f)) { star_fail(s, "crust() needs a body: call it after human(), beast(), cap() and egg(), or base()"); return; }
     RCrust c = {.kind = text(b, "kind", "plates")};
     if (BAD) return;
     const char *all[8];

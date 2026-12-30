@@ -7,14 +7,14 @@ and what comes sorted. Sessions that do not know of each other build features th
   pairs.py show <number>                  the recipe alone
   pairs.py sorted                         what was found so far, the like of it together, with the numbers that show it
   pairs.py pairs                          which pairs were tried, how often, and which never
-OF= the list of features (people: people.py; things: things.py)  JOBS= how many at once (3)  LIMIT= seconds an ask may take (600)  AT= where all is kept
+OF= the list of features (people: people.py; things: things.py)  JOBS= how many at once (3), each on THREADS= (1)  LIMIT= seconds an ask may take (900)  AT= where all is kept
 (target/pairs/<of>)  FRESH= every how manieth is also made with no shelf and on one thread, and held against the first (8)  ENGINE=unreal|godot (by turns)
 What comes, in the order of how bad: stopped (a signal, a guard, a checker), hang, differs (two answers or files not the same), lost (built, but its own check
 refuses the export), refused (words of a mistake: whoever reads them judges whether it is one), failed (a check says no), fine."""
 import ast, collections, concurrent.futures as cf, hashlib, importlib, json, os, random, re, shutil, signal, subprocess, sys, threading, time
 HERE = os.path.dirname(os.path.realpath(__file__)); CRATE = os.path.realpath(HERE + "/../..")
 Feature = collections.namedtuple("Feature", "name does on needs share")
-OF = os.environ.get("OF", "people"); AT = os.path.realpath(os.environ.get("AT", f"{CRATE}/target/pairs/{OF}")); LIMIT = float(os.environ.get("LIMIT", 600))
+OF = os.environ.get("OF", "people"); AT = os.path.realpath(os.environ.get("AT", f"{CRATE}/target/pairs/{OF}")); LIMIT = float(os.environ.get("LIMIT", 900))
 FRESH = int(os.environ.get("FRESH", 8)); BAD = ["stopped", "hang", "differs", "lost", "refused", "failed", "fine"]
 
 # ---- a recipe out of features
@@ -55,14 +55,14 @@ def make(number, tried):
     return m.text(d), names, sorted(m.files)
 
 # ---- through the program
-STOPPED = re.compile(r"AddressSanitizer|UndefinedBehavior|MemorySanitizer|ThreadSanitizer|runtime error:|\bgive_up\b|stopped (at|by|in)|\bsignal \d|this is a mistake of relay-art|out of memory", re.I)
+STOPPED = re.compile(r"AddressSanitizer|UndefinedBehavior|MemorySanitizer|ThreadSanitizer|runtime error:|\bgive_up\b|stopped the program that worked|\bsignal \d|this is a mistake of relay-art|out of memory", re.I)
 VARY = re.compile(r'("(?:ms|eval_ms|paint_ms|uptime_s|draw_ms|encode_ms|render_ms|memory_mb|in_use_mb|gb|pid|seconds|scene_mb|things|took|cached|reused|made|kept|built|unchanged)": ?)(?:[-0-9.e+]+|true|false|"[^"]*"|\[[^\]]*\]|\{[^{}]*\})')
 def plain(t, top):
     t = re.sub(r"(?m)^relay-art: \d+ s.*\n", "", t.replace(top, "{TOP}")); t = VARY.sub(r"\1_", t); t = re.sub(r',?\s*"time": ?("[^"]*"|\{[^{}]*\})', "", t)
     return re.sub(r'("(?:key|build|of_build|drawn_as)": ?)"[0-9a-f]{12,64}"', r"\1K", t)
 def kind_of(t):
     """The words of a mistake without its numbers, names and places: what is the like of it."""
-    t = re.sub(r"/[\w/.-]+|\bx\.star:\d+(:\d+)?", "_", t); t = re.sub(r"-?\d+(\.\d+)?|(?<![\w])-?\.\d+", "#", t); return re.sub(r"(#[ ,]*)+", "# ", t)[:230]
+    t = re.sub(r"(, | )(near|at) \w* ?(at )?\(?-?[\d.].*", "", t); t = re.sub(r"/[\w/.-]+|\bx\.star:\d+(:\d+)?", "_", t); t = re.sub(r"-?\d+(\.\d+)?|(?<![\w])-?\.\d+", "#", t); return re.sub(r"(#[ ,]*)+", "# ", t)[:230]
 def files_of(d):
     out = {}
     for p, _, fs in os.walk(d):
@@ -73,7 +73,7 @@ def files_of(d):
     return out
 RUNNING = set()
 class Work:
-    def __init__(self, program, top, shelf=None, threads=2):
+    def __init__(self, program, top, shelf=None, threads=int(os.environ.get("THREADS", 1))):
         self.program = program; self.top = top; self.w = top + "/work"; shelf = shelf or AT + "/shelf"
         for x in (self.w, top + "/home", top + "/run", top + "/tmp", shelf): os.makedirs(x, exist_ok=True)
         self.env = {"PATH": "/usr/bin:/bin", "HOME": top + "/home", "XDG_CACHE_HOME": shelf, "XDG_RUNTIME_DIR": top + "/run", "TMPDIR": top + "/tmp", "RELAY_ART_THREADS": str(threads), "RELAY_ART_GPU": "0", "RELAY_ART_FULL": "1",
@@ -144,7 +144,7 @@ def through(program, text, files, top, full=False, fresh=False, engine=None):
         for _ in range(2): r = ask("render", "x.star", "name=" + n); found += [x for x in words(r) if x[0] in ("stopped", "hang", "refused")]
     if re.search(r"(?m)^f\.clip\(", text) and hash_of(text) % 3 == 0:
         n = re.search(r'(?m)^f\.clip\("(\w+)"', text)[1]
-        r = ask("film", "x.star", "clip=" + n, "size=120"); found += [("lost", "film: " + t) if k == "refused" else (k, t) for k, t in words(r) if k in ("stopped", "hang", "refused")]
+        r = ask("film", "x.star", "figure=SK_X", "clip=" + n, "size=120"); found += [("lost", "film: " + t) if k == "refused" else (k, t) for k, t in words(r) if k in ("stopped", "hang", "refused")]
     return list(dict.fromkeys(found)), all_
 def hash_of(t): return int(hashlib.sha256(t.encode()).hexdigest()[:8], 16)
 def worst(found): return min((BAD.index(k) for k, _ in found), default=len(BAD) - 1)
@@ -255,7 +255,9 @@ def main():
     elif a[0] == "sorted":
         l = log(); by = collections.defaultdict(list); first = {}
         for x in l:
-            for k, t in x["found"]: by[k, kind_of(t)].append(x["n"]); first.setdefault((k, kind_of(t)), t)
+            for k, t in x["found"]:
+                if x["n"] not in by[k, kind_of(t)]: by[k, kind_of(t)].append(x["n"])
+                first.setdefault((k, kind_of(t)), t)
         for (k, w), ns in sorted(by.items(), key=lambda x: (BAD.index(x[0][0]), -len(x[1]))): print(f"{k} x{len(ns)} ({' '.join(map(str, ns[:6]))}): {first[k, w][:int(os.environ.get('LONG', 320))]}")
         c = collections.Counter(BAD[worst(x["found"])] for x in l); print(f"{len(l)} recipes in {sum(x['s'] for x in l) / 3600:.1f} hours of work: " + ", ".join(f"{c[k]} {k}" for k in BAD if c[k]))
     elif a[0] == "pairs":

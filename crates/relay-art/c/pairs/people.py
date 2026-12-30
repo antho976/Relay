@@ -48,8 +48,8 @@ def skeleton_of_bones(d, m):
 BEASTS = "wolf dog cat lion horse deer boar bear rat dragon cow ox sheep ram goat pig rabbit fox elephant camel bactrian crocodile turtle frog ape raptor wyvern".split()
 @body(3)
 def beast(d, m):
-    k = d.one(BEASTS); m.is_ |= {"beast", "head", "skinned", k} | ({"four"} if k not in ("raptor", "wyvern", "frog", "turtle", "crocodile") else {"low"}) | ({"winged"} if k in ("dragon", "wyvern") else set())
-    m.say(0, call("f.beast", k, tris=d.one([12000, 20000, 36000]), **d.some(.25, bulk=d.num(0, 1), muscle=d.num(0, 1), age=d.num(0, 1), legs=d.num(.85, 1.2), neck=d.num(.85, 1.2), head=d.num(.85, 1.3), ears=d.num(0, 1.5), tail=d.num(0, 1.4),
+    k = d.one(BEASTS); m.is_ |= {"beast", "head", "skinned", k} | (set() if k in ("dragon", "wyvern", "raptor", "crocodile", "turtle", "frog", "elephant") else {"furred"}) | ({"four"} if k not in ("raptor", "wyvern", "frog", "turtle", "crocodile") else {"low"}) | ({"winged"} if k in ("dragon", "wyvern") else set())
+    m.say(0, call("f.beast", k, tris=d.one([12000, 20000, 36000]), **d.some(.25, bulk=d.num(0, 1), muscle=d.num(0, 1), age=d.num(0, 1), legs=d.num(.85, 1.2), neck=d.num(.85, 1.2), head=d.num(.85, 1.3), ears=d.num(.5, 1.5), tail=d.num(.5, 1.4),
         claws=d.num(0, 1.4), fur=d.num(0, 1.5), horns=d.num(0, 1.3), hair="solid", seed=d.whole(1, 99)))); m.paint_body = "tex.body(f)"
 @body(1)
 def bird(d, m):
@@ -60,7 +60,7 @@ def fish(d, m):
     m.is_ |= {"fish"}; m.say(0, call("f.fish", d.one("trout perch koi tuna eel shark dolphin orca whale ray manta octopus jellyfish".split()), size=512, **d.some(.2, bulk=d.num(.6, 1.6), head=d.num(.7, 1.4), fins=d.num(.4, 2), tail=d.num(.5, 2))))
 @body(.8)
 def serpent(d, m):
-    m.is_ |= {"serpent"}; m.say(0, call("f.serpent", d.one("snake python viper rattler cobra worm sandworm tentacle slime".split()), **d.some(.2, thick=d.num(.7, 1.4), seed=d.whole(1, 9)))); m.paint_body = "tex.body(f)"
+    m.is_ |= {"serpent"}; m.say(0, call("f.serpent", d.one("snake python viper rattler cobra worm sandworm tentacle slime".split()), **d.some(.2, seed=d.whole(1, 9)))); m.paint_body = "tex.body(f)"
 @body(.8)
 def insect(d, m):
     m.is_ |= {"insect"}; k = d.one("ant beetle bee wasp fly moth butterfly dragonfly mantis locust spider tarantula scorpion crab".split()); m.is_.add(k)
@@ -113,8 +113,10 @@ def bandage(d, m): m.say(47, call("f.bandage", at=d.one(["head", "chest", "forea
 # ---- head
 CUTS = "buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids dreads cornrows mohawk".split()
 @people("man man_file", needs="head", share=2)
-def hair(d, m): m.say(15, call("f.hair", d.one(CUTS), d.one(["#4a3020", "platinum", "teal", "salt and pepper", "ginger"]), **d.some(.2, length=d.num(.05, .6), beard=d.num(.2, 1), thick=d.num(.4, 2), part=d.num(-1, 1), wet=d.num(0, 1), swing=d.num(0, 2), solid=True, wind=(4, 0, 0), float=True, gray=d.num(0, 1), glow=("#40e0ff", .3))))
-@people("man man_file", needs="head")
+def hair(d, m):
+    if d.may(.15): m.say(15, call("f.hair", d.one("crop short swept curly bob long bun ponytail mohawk".split()), d.one(["#4a3020", "ginger"]), solid=True)); return
+    cut = d.one(CUTS); m.say(15, call("f.hair", cut, d.one(["#4a3020", "platinum", "teal", "salt and pepper", "ginger"]), **d.some(.2, length=d.num(.05, .6), beard=d.num(.2, 1), thick=d.num(.4, 2), part=d.num(-1, 1), wet=d.num(0, 1), **({"swing": d.num(0, 2)} if cut in ("long", "wavy", "ponytail", "pigtails", "braid", "braids", "shoulder", "ringlets", "dreads") else {}), wind=(4, 0, 0), float=True, gray=d.num(0, 1), glow=("#40e0ff", .3))))
+@people("human elf dwarf orc giant troll ogre goblin", needs="head")
 def beard(d, m): m.say(16, call("f.groom", d.one(["beard", "moustache", "goatee", "stubble"]), d.one(["brown", "grey", "red"]), **d.some(.2, length=d.num(.02, .3), curl=d.num(0, 1))))
 @people("man man_file bony capped own_body robot_humanoid", needs="head", share=1.5)
 def hat(d, m):
@@ -140,7 +142,7 @@ def shoes(d, m): m.say(d.one([25, 25, 25, 33]), call("f.shoes", d.one("ankle rid
 def gloves(d, m): m.say(42, call("f.gloves", d.one("fitted fingerless work gauntlet mitten".split()), "Glove", **d.some(.2, cuff=d.num(.02, .14), flare=d.num(0, .04), fingers=d.num(.3, 1)))); m.paint["Glove"] = "tex.like(\"leather\")"
 def garment(d, m, stage, kinds, more={}):
     kind = d.one(kinds); fabric = d.one(FABRICS); name = kind.split()[-1].title() if " " not in kind else "Uniform"
-    a = d.some(.2, sleeve=d.num(.2, 1), leg=d.num(.3, 1), fit=d.one("tight slim loose baggy regular".split()), torn=d.num(.1, 1), folds=d.num(0, 2), wet=d.num(0, 1), seed=d.whole(1, 9), plain=True, **more)
+    a = d.some(.2, sleeve=d.num(.2, 1), leg=d.num(.3, 1), fit=d.one("tight slim loose baggy regular".split()), torn=d.num(.1, 1), folds=d.num(0, 2), wet=d.num(0, 1), seed=d.whole(1, 9), **more)
     if kind in ("jacket", "coat", "robe", "habit", "greatcoat", "shirt") and d.may(.25): a["hood"] = d.one(["up", "down"])
     if " " in kind: a = {}; fabric = None
     v = "c%d" % len(m.lines); m.say(stage, "%s = %s" % (v, call("cloth.wear", kind, on=d.raw("f"), tris=d.one([3000, 6000, 14000]), **({"fabric": fabric} if fabric else {}), **a)))
@@ -154,7 +156,7 @@ def upper(d, m): garment(d, m, 29, "shirt tshirt vest bodice tunic".split(), {"p
 def lower(d, m): garment(d, m, 30, "trousers shorts skirt kilt breeches".split())
 @people(CLOTHED, needs="trunk legs", share=2)
 def outer(d, m): garment(d, m, 35, ["jacket", "coat", "dress", "gown", "robe", "habit", "cassock", "surcoat", "nightshirt", "greatcoat", "waistcoat", "apron", "shawl", "cowl", "officer's coat", "naval officer's coat", "soldier's coat"])
-@people(CLOTHED, needs="trunk", share=1.5)
+@people(CLOTHED, needs="trunk head", share=1.5)
 def hung(d, m):
     f = d.one(FABRICS); w = d.one([call("cloth.cape", h=d.num(.6, 1.35), on=d.raw("f"), fabric=f, **d.some(.3, flare=d.num(0, 6), rumple=d.num(0, 2))), call("cloth.tabard", d.num(.5, .9), on=d.raw("f"), fabric=f), call("cloth.scarf", on=d.raw("f"), fabric=f),
         call("cloth.hang", d.num(.3, .7), along=["pelvis:.1@-46", "pelvis:.1@0", "pelvis:.1@46"], on=d.raw("f"), fabric=f)] + ([call("cloth.veil", d.num(.4, .9), on=d.raw("f"), fabric="gauze")] if "head" in m.is_ else []))
@@ -190,7 +192,7 @@ def chain(d, m):
 def flag(d, m): m.say(52, call("f.flag", "Silk", at=(0, .3, 2.6), size=(.9, .6), on=d.one(["root", "pelvis", "spine_03" if "robot" not in m.is_ or "two" in m.is_ else "root"]), clip=d.one(["", "Wave"]), **d.some(.3, shape=d.one(["pennant", "swallowtail"]), hang="top", wind=d.num(.3, 3)))); m.paint["Silk"] = "tex.like(\"silk\")"
 @people("four", share=2.5)
 def saddle(d, m): m.say(40, call("f.saddle", d.one(["riding", "war", "pack"]), **d.some(.25, stirrups=False, bags=False, trim="Brass"))); m.paint["Leather"] = "tex.like(\"leather\")"; m.paint["Blanket"] = "tex.like(\"wool\")"
-@people("four low beast")
+@people("furred")
 def groomed(d, m): m.say(15, call("f.groom", d.one(["fur", "mane"]), d.one(["#6b5a48", "white"]), **d.some(.3, length=d.num(.01, .08), wet=d.num(0, 1), clump=d.num(0, 1))))
 @people("beast bird insect serpent robot fish", share=1.5)
 def carried(d, m):
@@ -204,9 +206,9 @@ def own_wear(d, m): m.say(37, "f.add(solid.cyl(r=.02, h=.3), \"Oak\", at=\"%s\",
 def clip(d, m, name, does, loop=None, start=None):
     m.post.append("f.clip(\"%s\"%s)%s" % (name, ", loop=True" if loop else "", does)); m.clips.append(name); m.is_ |= {"walking"} if name == "Walk" else set()
 @people("two four man bony own_body man_file four_file beast", needs="", share=2)
-def walk(d, m): clip(d, m, "Walk", "." + call("walk", d.num(.5, 5), **d.some(.25, style=d.one(STYLES), turn=d.whole(-90, 90), slope=d.whole(-25, 25), way=d.one(["left", "back", "right"]), kg=d.whole(5, 60))) if "two" in m.is_ else "." + call("walk", d.num(.5, 6), **d.some(.2, slope=d.whole(-15, 15), turn=d.whole(-60, 60))), True)
+def walk(d, m): clip(d, m, "Walk", "." + call("walk", d.num(.5, 5), **d.some(.25, style=d.one(STYLES), **d.one([{"turn": d.whole(-90, 90)}, {"slope": d.whole(-25, 25)}, {"way": d.one(["left", "back", "right"])}]), kg=d.whole(5, 60))) if "two" in m.is_ else "." + call("walk", d.num(.5, 6), **d.some(.2, **d.one([{"slope": d.whole(-15, 15)}, {"turn": d.whole(-60, 60)}]))), True)
 @people("two beast man_file four_file", share=1.5)
-def idle(d, m): clip(d, m, "Idle", "." + call("idle", d.whole(2, 5), **(d.some(.4, stance=d.one(STANCES), style=d.one(STYLES[:15])) if "two" in m.is_ else {})), True)
+def idle(d, m): clip(d, m, "Rest", "." + call("idle", d.whole(2, 5), **(d.some(.4, stance=d.one(STANCES), style=d.one(STYLES[:15])) if "two" in m.is_ else {})), True)
 @people("man man_file bony own_body robot_humanoid", needs="hands legs trunk", share=2)
 def strike(d, m): clip(d, m, "Hit", "".join("." + call("strike", d.one("slash backhand overhead thrust rising jab punch hook uppercut kick roundhouse knee bash".split()), **d.some(.2, power=d.num(.4, 1.8), hand="hand_l")) for _ in range(d.whole(1, 3))))
 @people("four beast")
@@ -218,11 +220,13 @@ def travel(d, m): clip(d, m, "Way", "." + d.one(["stairs(4)", "stairs(4, down=Tr
 @people("two man bony file four own_body beast")
 def ragdoll(d, m): clip(d, m, "Fall", (".walk(1.2)" if d.may() else ".idle(1.5)") + "." + call("ragdoll", start=.4, push=(d.num(-1, 1), d.num(-3, 3), .3), **d.some(.3, back=.7, at="spine_03", strong=d.num(.5, 5), fade=d.num(.2, 1.5))))
 @people("man", needs="head hands skinned trunk")
-def talk(d, m): clip(d, m, "Talk", "." + d.one(["say(\"Hold the gate!\")", "idle(3).express(\"joy\")", "idle(3).express(\"rage\").blink()", "idle(3).say(\"Who goes there?\", start=.4).express(\"fear\", start=.2, end=2)", "hears(\"Hold the gate!\", at=(0, -1.2, 1.6))"]))
+def talk(d, m):
+    if "eyed" not in m.is_: m.say(17, "f.eyes()"); m.is_.add("eyed")
+    clip(d, m, "Talk", "." + d.one(["say(\"Hold the gate!\")", "idle(3).express(\"joy\")", "idle(3).express(\"rage\").blink()", "idle(3).say(\"Who goes there?\", start=.4).express(\"fear\", start=.2, end=2)", "hears(\"Hold the gate!\", at=(0, -1.2, 1.6))"]))
 @people("man bony file own_body robot_humanoid arms_only", needs="hands", share=2)
-def move_set(d, m): m.post.append(call("f.moves", only=d.pick(["go", "turn", "crouch", "jump", "dodge", "hurt", "dead", "fight", "climb", "swim"], 1), **d.some(.2, style=d.one(STYLES[:15]), root=True, crouch=d.num(.2, .5), walk=d.num(1, 2))) if "arms_only" not in m.is_ else "f.moves()")
+def move_set(d, m): m.post.append(call("f.moves", name="Set_", only=d.pick(["go", "turn", "crouch", "jump", "dodge", "hurt", "dead", "fight", "climb", "swim"], 1), **d.some(.2, style=d.one(STYLES[:15]), root=True, crouch=d.num(.2, .5), walk=d.num(1, 2))) if "arms_only" not in m.is_ else "f.moves()")
 @people("man bony own_body", needs="hands legs trunk")
-def locomotion(d, m): m.post.append(call("f.locomotion", ways=d.one([1, 4]), **d.some(.3, style=d.one(STYLES[:15]), stance=d.one(["sword", "carry", "two_handed", "bow", "shield"]), run=d.raw("None"), root=True)))
+def locomotion(d, m): m.post.append(call("f.locomotion", name="Go_", ways=d.one([1, 4]), **d.some(.3, style=d.one(STYLES[:15]), stance=d.one(["sword", "carry", "two_handed", "bow", "shield"]), run=d.raw("None"), root=True)))
 @people("man file bony", needs="hands armed")
 def wield(d, m): clip(d, m, "Wield", d.one([".walk(1.4)", ".idle(2)", ""]) + "." + call("wield", d.one("aim hold raise lower fire reload inspect equip holster melee block sprint look tuck clear".split())))
 @people("two", needs="hands legs trunk")
@@ -236,16 +240,17 @@ def polish(d, m): m.post.append("f.clip(\"More\").use(clip=\"Walk\")" + "".join(
 def blended(d, m): m.post.append("f.clip(\"Run\", loop=True).walk(%s)\nf.clip(\"Jog\", loop=True).blend(\"Walk\", \"Run\", .5)" % (4 if "two" in m.is_ else 5))
 @people("bird fish serpent insect robot", share=4)
 def their_moves(d, m):
-    does = {"bird": ("bird", "idle walk hop flap glide perch peck call take_off land dead"), "fish": ("swim", "idle cruise fast turn dart strike dead"), "serpent": ("serpent", "slide crawl idle coil rear sway hop dead strike"), "insect": ("insect", "idle walk strike threaten hurt dead jump"),
+    does = {"bird": ("bird", "idle walk flap glide perch peck call take_off land dead"), "fish": ("swim", "idle cruise fast turn dart strike dead"), "serpent": ("serpent", "slide crawl idle coil rear sway hop dead strike"), "insect": ("insect", "idle walk strike threaten hurt dead jump"),
         "robot": ("robot", "idle walk attack shut_down")}[next(k for k in ("bird", "fish", "serpent", "insect", "robot") if k in m.is_)]
-    for w in d.pick(does[1].split(), 1, 3): clip(d, m, w.title().replace("_", ""), ".%s(\"%s\"%s)" % (does[0], w, d.one(["", "", ", much=1.6"] + ([", travel=True"] if w in ("walk", "fly", "slide", "flap", "cruise") else []))))
+    words = [w for w in does[1].split() if w != "jump" or m.is_ & {"locust", "mantis", "spider", "tarantula"}]
+    for w in d.pick(words, 1, 3): clip(d, m, w.title().replace("_", ""), ".%s(\"%s\"%s)" % (does[0], w, d.one(["", "", ", much=1.6"] + ([", travel=True"] if w in ("walk", "fly", "slide", "flap", "cruise") else []))))
 
 # ---- all of it: looks, crowds, far versions, others beside it
 @people("two man beast bird fish serpent insect robot file bony own_body arms_only", share=3)
 def with_look(d, m): m.first.insert(0, call("look", d.one("lowpoly painted toon clay paper voxel retro".split()), **d.some(.2, palette=d.one("meadow autumn candy dusk desert frost gameboy noir".split()), detail=d.num(.3, 3), chunky=d.num(0, 1), fps=12)))
 @people("two man beast bird robot file", share=1)
 def crowd(d, m):
-    who = d.one([{}, {}, {"who": {"man": 1, "old woman": 1}}, {"who": {"soldier": 1}, "wear": "army"}, {"who": {"boy": 1, "girl": 1}}]); m.last.append(call("folk.crowd", "Folk", d.whole(2, 5), size=1024, tris=6000, **{**d.some(.3, wear=d.one(["village", "city", "army"]), people=d.one(["european", "african", "asian", "indian", "arab"]), seed=d.whole(1, 9), moves=False), **who}))
+    who = d.one([{}, {}, {"who": {"man": 1, "old woman": 1}}, {"who": {"soldier": 1}, "wear": "army"}, {"who": {"boy": 1, "girl": 1}}]); m.last.append(call("folk.crowd", "Folk", d.whole(2, 3), size=1024, tris=6000, **{**d.some(.3, wear=d.one(["village", "city", "army"]), people=d.one(["european", "african", "asian", "indian", "arab"]), seed=d.whole(1, 9), moves=False), **who}))
 @people("man two beast bird robot insect", needs="")
 def from_afar(d, m):
     if m.clips and d.may(.8): m.last.append(call("far.turning", d.raw("f"), clip=m.clips[0], sides=8, frames=6, size=1024))

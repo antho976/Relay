@@ -33,6 +33,27 @@ static bool looked(Mem *m, const PlaceAsk *bones, const char *place, V3 *o, V3 *
     *d = unit(v3((float)way.c[0], (float)way.c[1], (float)way.c[2]));
     return true;
 }
+/// A beast's back lies level, and by the degrees of a person's, 0 ahead and 180 behind, one looks along it and never at what is over it. Where that way
+/// meets nothing it is gone round the bone as it lies: 0 under it, 90 outside, 180 on top.
+static bool round_as_it_lies(Mem *m, const PlaceAsk *bones, const Bvh *on, const char *s, const FarAsk *far, OnSkin *out) {
+    const char *turn = strchr(s, '@'), *part = strchr(s, ':'), *no;
+    float degrees;
+    if (!turn || strchr(s, '+') || !rig_number(turn + 1, strlen(turn + 1), &degrees)) return false;
+    const int name = (int)((part && part < turn ? part : turn) - s);
+    V3 from, to, here, d, side, at;
+    if (!looked(m, bones, rig_words(m, "%.*s:0@0", name, s), &from, &d, &no) || !looked(m, bones, rig_words(m, "%.*s:1@0", name, s), &to, &d, &no)
+        || !looked(m, bones, s, &here, &d, &no) || !looked(m, bones, rig_words(m, "%.*s@90", (int)(turn - s), s), &here, &side, &no)) return false;
+    const V3 along = sub(to, from);
+    if (len(along) < 1e-5f || fabsf(along.c[2]) > 0.8f * len(along)) return false;
+    const V3 axis = unit(along), up = unit(sub(v3(0.f, 0.f, 1.f), mul(axis, axis.c[2])));
+    side = sub(side, mul(axis, dot(side, axis)));
+    if (len(side) < 0.1f) return false;
+    side = unit(side);
+    d = unit(add(mul(up, -cosf(to_radians(degrees))), mul(side, sinf(to_radians(degrees)))));
+    if (!met(on, here, d, far, &at)) return false;
+    *out = (OnSkin){at, d};
+    return true;
+}
 bool mount_point(Mem *m, const PlaceAsk *bones, const Bvh *on, const char *s, const FarAsk *far, OnSkin *out, const char **why) {
     V3 o, d, from, at;
     if (!looked(m, bones, s, &o, &d, why)) return false;
@@ -54,6 +75,7 @@ bool mount_point(Mem *m, const PlaceAsk *bones, const Bvh *on, const char *s, co
         }
         if (any) return true;
     }
+    if (round_as_it_lies(m, bones, on, s, far, out)) return true;
     *why = rig_words(m, "there is nothing to mount it on at %s: the body has no skin that way", rig_quoted(m, s));
     return false;
 }

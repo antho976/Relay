@@ -77,8 +77,26 @@ float ring_noise(uint32_t seed, uint32_t k, float n, float turn) {
 }
 
 // ---- every graft of a recipe
-/// What a place that has no skin says, `cut` when something may have taken it.
-static const char *gone(Mem *m, const char *e, bool cut) {
+/// What is worn over a place and left out the skin under it: its name, NULL for nothing within reach of there.
+static const char *worn_over(Mem *m, const Figure *f, const PlaceAsk *places, const char *place, float size) {
+    D3 from, way;
+    const char *no, *name = NULL;
+    if (!f->hid.n || !places->look(places->of, m, place, &from, &way, &no)) return NULL;
+    // Along the way out of the bone: a thumb's width beside it at most.
+    const V3 o = narrow(from), d = unit(narrow(way));
+    float best = 0.06f * size;
+    for (size_t i = 0; i < f->hid.n; i++) {
+        const RigHid *h = &f->hid.p[i];
+        const V3 to = sub(h->at, o);
+        const float along = dot(to, d), off = len(sub(to, mul(d, along)));
+        if (h->of || along < 0.f || along > 0.6f * size || off >= best || !h->by || h->by > f->parts.n) continue;
+        best = off; name = f->parts.p[h->by - 1];
+    }
+    return name;
+}
+/// What a place that has no skin says, `cut` when something may have taken it, `worn` when that did.
+static const char *gone(Mem *m, const char *e, bool cut, const char *worn) {
+    if (worn && *worn) return rig_words(m, "%s covers the skin this grows out of, and what lies under it is left out: hide=False where %s is put on, or a place it leaves bare", worn, worn);
     return rig_words(m, "%s%s", hide_named(m, e, "nothing to mount it on", "no skin"),
         cut ? ". A maw before it may have cut that away: put this further off, or make that smaller" : "");
 }
@@ -188,10 +206,10 @@ bool graft_add(Mem *m, Figure *f, const GraftAsk *a, RSpan *span, const char **w
         Bvh tree = soup_tree(&s);
         const char *no = NULL;
         if (w->what.is == GRAFT_WHAT_HORN) {
-            if (!horn_rows(m, &w->what.horn, w->at, f, g, a->places, &tree, a->face, &spots, &no)) { *why = gone(m, no, made.n); return false; }
+            if (!horn_rows(m, &w->what.horn, w->at, f, g, a->places, &tree, a->face, &spots, &no)) { *why = gone(m, no, made.n, graft_placed(w->at) ? worn_over(m, f, a->places, hide_plain(m, w->at), size) : NULL); return false; }
         } else {
             OnSkin one;
-            if (!mount_point(m, a->places, &tree, hide_plain(m, w->at), NULL, &one, &no)) { *why = gone(m, no, made.n); return false; }
+            if (!mount_point(m, a->places, &tree, hide_plain(m, w->at), NULL, &one, &no)) { *why = gone(m, no, made.n, worn_over(m, f, a->places, hide_plain(m, w->at), size)); return false; }
             PUSH(m, spots, one);
         }
         for (size_t k = 0, n = w->both ? spots.n : 0; k < n; k++) {
@@ -209,7 +227,11 @@ bool graft_add(Mem *m, Figure *f, const GraftAsk *a, RSpan *span, const char **w
             size_t had = made.n;
             bool good = w->what.is == GRAFT_WHAT_MAW ? maw_cut(&site, &w->what.maw, &made, why) : w->what.is == GRAFT_WHAT_EYE ? orb_set(&site, &w->what.eye, &made, why)
                 : horn_grow(&site, &w->what.horn, o.out.c[0] < 0.f, &made, why);
-            if (!good) return false;
+            if (!good) {
+                const char *worn = graft_placed(w->at) ? worn_over(m, f, a->places, hide_plain(m, w->at), size) : NULL;
+                if (worn) *why = gone(m, *why, false, worn);
+                return false;
+            }
             next += (uint32_t)(made.n - had);
         }
     }

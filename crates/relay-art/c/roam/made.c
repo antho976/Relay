@@ -279,6 +279,20 @@ static bool making(Making *k, size_t nth, const char **why) {
         k->c = still(m, f, r, turning_beats(&w) * 0.95 * sqrt(long_ / 0.86));
         k->is = true;
     }
+    if (!k->is && a->is == ACT_FACE2) {
+        // What is said takes as long as it takes, and a moment after it.
+        double end = 0.;
+        for (size_t i = nth; k->help->speaks && i < acts.n; i++) {
+            const RFaceAct *x = acts.p[i].a.is == ACT_FACE2 ? acts.p[i].a.face2 : NULL;
+            if (!x || (x->how != FACE_HOW_SAY && x->how != FACE_HOW_HEAR)) continue;
+            end = most(end, x->end.is ? x->end.v : x->sounds.n ? AT(x->sounds, x->sounds.n - 1).a + 0.3 : x->start + k->help->speaks(m, x->text));
+        }
+        if (end > 0.) {
+            if (!fits(r, end + 0.4, why)) return false;
+            k->c = still(m, f, r, end + 0.4);
+            k->is = true;
+        }
+    }
     if (!k->is) { *why = "say how long the clip is, clip(name, seconds), or start it with use()"; return false; }
     stage_give(m, &k->c, &k->stage);
     if (a->is == ACT_WALK || a->is == ACT_TURN) for (size_t i = nth; i-- > 0;) if (acts.p[i].a.is == ACT_ROAM) {

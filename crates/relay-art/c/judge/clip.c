@@ -151,6 +151,15 @@ static void feet(Say s, const Figure *f, const Clip *c, const Treading *g, float
     for (size_t i = 0; i < n; i++) { any |= down.p[i]; off &= clip_tossed(c, i) || clip_borne(c, i) != BORNE_NONE; }
     if (o->feet.n && n > 2 && !any && !off) SAY("ground", false, "right for a jump or a swim; otherwise the body is too high", "no foot ever stands on the floor");
 }
+/// Whether it ends as it began, but for where it stands: one round of a walk that was not said to loop, or a loop out of a file that does not say so.
+/// It begins in the midst of a stride, and how fast a leg came there is seen at its end.
+static bool comes_round(const Clip *c) {
+    const size_t n = c->frames.n;
+    if (n < 8) return false;
+    const Pose a = c->frames.p[0], b = c->frames.p[n - 1];
+    for (size_t j = 0; j < a.n && j < b.n; j++) if (turn_between(AT(a, j).r, AT(b, j).r) > 1.5f) return false;
+    return true;
+}
 typedef struct { float d; size_t joint, at; } Jump;
 LIST(Jump, Jumps);
 /// Joints that jump, or are drawn off their length. `moves`: how much each turns, degrees a second.
@@ -160,6 +169,9 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
     size_t n = c->frames.n, many = n ? n - 1 : 0;
     Jumps jumps = {0};
     Floats steps = {0};
+    const bool again = c->looped || comes_round(c);
+    // Of a film shot by hand each pose is so many frames from the next: what sets out or stops between two of them does it in one step.
+    const float loose = c->held > 0.f && c->held < 1.f ? 1.f / c->held : 1.f;
     SIZED(m, steps, many);
     ZEROES(m, *moves, f->joints.n);
     for (size_t j = 0; j < f->joints.n; j++) {
@@ -174,7 +186,7 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             for (int64_t k = -2; k <= 2; k++) {
                 int64_t at = (int64_t)i + k, l = (int64_t)many;
                 if (!k) continue;
-                if (c->looped) at = ((at % l) + l) % l;
+                if (again) at = ((at % l) + l) % l;
                 if (at >= 0 && at < l) round = mostf(round, steps.p[at]);
             }
             // A blow's own whip is over in a frame or two.
@@ -183,7 +195,7 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             if (blow) continue;
             // One cut out of a loop may begin as a heel comes down: a calf at 13 degrees a frame stops in the next, and was at 10 before it.
             if (j < c->before.n && i < 2 && !c->looped) round = mostf(round, turn_between(c->before.p[j].r, AT(c->frames.p[0], j).r));
-            if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
+            if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f * loose + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
         }
         if (AT(swings, j) || AT(lames, j) || b->parent == NO_BONE || AT(f->joints, b->parent).parent == NO_BONE) continue;
         float own = len(b->rest.t), off = 0.f;
