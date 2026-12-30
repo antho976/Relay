@@ -111,7 +111,7 @@ static void one(Mem *m, const Maps *x, const MatsRules *rules, bool tile, MatsTo
     if (s->dark > 0.9f || s->mean < 0.03f) say(m, out, "black", false, words(m, "the colour is nearly black (mean %s): no light will show it", num(m, s->mean)), "coal is about #2b2b2b; darker than that is rare");
     if (s->light > 0.9f || s->mean > 0.96f) say(m, out, "white", false, words(m, "the colour is nearly white (mean %s): it will glare", num(m, s->mean)), "fresh snow is about #f2f2f2");
     if (s->worst_stretch > 1.35f) say(m, out, "uv_stretch", false, words(m, "the picture is stretched by up to %s on some faces", num(m, s->worst_stretch)), "more pieces: a sharper edge, or another material, where it bends most");
-    // What was looked at place by place says it better (paint/proof.c).
+    // What was looked at place by place says it better (paint/proof.c); the count alone is for a draft, which is not, and only where most of it is missing.
     bool found = false;
     for (const char *f = s->flaws, *end; f && (end = strchr(f, '\n')); f = end + 1) {
         const char *one = words(m, "%.*s", (int)(end - f), f), *what = strchr(one, '\t'), *fix = what ? strchr(what + 1, '\t') : NULL;
@@ -119,7 +119,7 @@ static void one(Mem *m, const Maps *x, const MatsRules *rules, bool tile, MatsTo
         found |= !strncmp(one, "bake_miss", 9);
         say(m, out, words(m, "%.*s", (int)(what - one), one), false, words(m, "%.*s", (int)(fix - what - 1), what + 1), words(m, "%s", fix + 1));
     }
-    if (s->has_high && s->missed > 0.01f && !found) say(m, out, "bake_miss", false, words(m, "%.1f%% of the pixels found nothing of the detailed model within %.4f m", (double)(s->missed * 100.f), (double)s->cage), "a larger cage= in texture(), or a light mesh nearer the detailed one");
+    if (s->has_high && s->missed > 0.5f && !found) say(m, out, "bake_miss", false, words(m, "%.1f%% of the pixels found nothing of the detailed model within %.4f m", (double)(s->missed * 100.f), (double)s->cage), "a larger cage= in texture(), or a light mesh nearer the detailed one");
 }
 MatsFindings mats_check(Mem *m, const Maps *maps, const MatsRules *rules, bool tile, MatsTold told) {
     MatsFindings out = {0};

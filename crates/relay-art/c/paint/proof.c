@@ -84,7 +84,8 @@ static const char *where(Mem *m, const Places *l, size_t most_) {
 /// `over`: how far that faces from how the light mesh is shaded, its cosine: near 0 no normal map can turn it so far.
 typedef struct { V3 at; float area, wide, up, aside, bent, over, off; uint32_t part, mat, pixel; bool there, asked, hard, slit; } Asked;
 LIST(Asked, Askeds);
-typedef struct { const BakeProof *p; float size; Askeds out; size_t step, wide; const Floats *wides; bool turned; } Asking;
+/// `ground`: how low the light mesh goes.
+typedef struct { const BakeProof *p; float size, ground; Askeds out; size_t step, wide; const Floats *wides; bool turned; } Asking;
 static float turn_between(V3 a, V3 b) { return acosf(withinf(dot(a, b), -1.f, 1.f)) * 57.29578f; }
 static void ask_rows(void *of, size_t from, size_t to) {
     Asking *w = of;
@@ -111,7 +112,8 @@ static void ask_rows(void *of, size_t from, size_t to) {
         o->there = bake_reached(p->high, &s, out, &there, &o->up, &free_);
         o->slit = (!o->there || fabsf(o->up) > w->size * .02f) && bake_slit(p->high, s.p, flat, w->size * .03f);
         // The rim of a thin sheet that reaches out past the heavy one's by next to nothing is no lack of it, nor is a stone that ends within its setting.
-        if (!o->there) { o->slit = o->slit || bake_beside(p->high, s.p, mostf(wide * 2.f, w->size * .004f)) || bake_hidden(p->high, s.p, flat); continue; }
+        if (!o->there) { o->slit = o->slit || bake_beside(p->high, s.p, mostf(wide * 2.f, w->size * .004f)) || bake_hidden(p->high, s.p, flat)
+            || (flat.c[2] < -.95f && s.p.c[2] < w->ground + w->size * .01f); continue; }                  // what it stands on, nobody sees
         const V3 d = sub(there.p, s.p);
         o->over = dot(there.n, flat) > .7f ? dot(there.n, s.n) : 1.f;
         if (!o->slit && (fabsf(o->up) > w->size * .01f || o->over < .25f)) o->slit = bake_hidden(p->high, s.p, flat);
@@ -484,7 +486,7 @@ BakeFlaws bake_proved(Mem *m, const BakeProof *p, unsigned threads) {
     Box3 box = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
     mesh_box(p->model->mesh, &box);
     const float size = len(sub(box.hi, box.lo));
-    Asking w = {.p = p, .size = size, .step = 1, .wides = &wides};
+    Asking w = {.p = p, .size = size, .ground = box.lo.c[2], .step = 1, .wides = &wides};
     while (on / (w.step * w.step) > ASKED) w.step++;
     w.wide = (p->side + w.step - 1) / w.step;
     SIZED(&own, w.out, w.wide * w.wide);
