@@ -1,0 +1,218 @@
+// The same patch again and again: a picture that is laid many times over a surface and has something in it that catches the eye, or whose edges do not
+// meet; and a patch that was put many times into a picture that is laid once.
+#include "skin_of/in.h"
+
+// ---- laid again and again
+enum { LOW = 32, WAVES = 3 };
+static void laid_often(Dyed *d) {
+    Mem *m = d->m;
+    const DyedStuff *a = d->a;
+    const Picture *p = a->maps[PROBE_COLOR];
+    if (p->wide < 32 || p->high < 32) return;
+    // How often it is there, across what hangs together in it, and how large it is.
+    LIST(Box3, Reach);
+    Reach box = {0};
+    SIZED(m, box, a->charts ? a->charts : 1);
+    FILL(box, ((Box3){v3(FLT_MAX, FLT_MAX, 0.f), v3(-FLT_MAX, -FLT_MAX, 0.f)}));
+    double flat = 0.;
+    for (size_t i = 0; i < a->n; i++) {
+        Box3 *b = &AT(box, a->chart ? a->chart[i] : 0);
+        for (int k = 0; k < 3; k++) for (int c = 0; c < 2; c++) { b->lo.c[c] = leastf(b->lo.c[c], a->uv[i][k].c[c]); b->hi.c[c] = mostf(b->hi.c[c], a->uv[i][k].c[c]); }
+        const V2 *u = a->uv[i];
+        flat += fabs((double)(u[1].c[0] - u[0].c[0]) * (double)(u[2].c[1] - u[0].c[1]) - (double)(u[1].c[1] - u[0].c[1]) * (double)(u[2].c[0] - u[0].c[0])) / 2.;
+    }
+    float times[2] = {0.f, 0.f};
+    for (size_t i = 0; i < box.n; i++) for (int c = 0; c < 2; c++) times[c] = mostf(times[c], box.p[i].hi.c[c] - box.p[i].lo.c[c]);
+    const double side = flat > 0. ? sqrt(a->area / flat) : 0.;
+    // What of its light changes only once to three times across it: that is what one sees come again, and not its grain. In colours too.
+    Reals low[3] = {{0}, {0}, {0}};
+    double many = 0.;
+    for (int c = 0; c < 3; c++) { SIZED(m, low[c], LOW * LOW); FILL(low[c], 0.); }
+    double all[3] = {0., 0., 0.};
+    Rgbas small = {0};
+    V3s lab = {0};
+    SIZED(m, small, p->wide * p->high);
+    copy(small.p, p->px, small.n * sizeof *small.p);
+    SIZED(m, lab, small.n);
+    subject_labs(small.p, small.n, d->threads, lab.p);
+    for (size_t y = 0; y < p->high; y++) for (size_t x = 0; x < p->wide; x++) {
+        const V3 c = lab.p[y * p->wide + x];
+        const size_t to = y * LOW / p->high * LOW + x * LOW / p->wide;
+        for (int k = 0; k < 3; k++) AT(low[k], to) += (double)c.c[k];
+    }
+    many = (double)(p->wide * p->high) / (LOW * LOW);
+    for (int k = 0; k < 3; k++) for (size_t i = 0; i < LOW * LOW; i++) { low[k].p[i] /= many; all[k] += low[k].p[i] / (LOW * LOW); }
+    double power = 0.;
+    for (int v = -WAVES; v <= WAVES; v++) for (int u = 0; u <= WAVES; u++) {
+        if ((!u && v <= 0) || u * u + v * v > WAVES * WAVES) continue;
+        for (int k = 0; k < 3; k++) {
+            double re = 0., im = 0.;
+            for (int y = 0; y < LOW; y++) for (int x = 0; x < LOW; x++) { const double t = 6.283185307179586 * (double)(u * x + v * y) / (double)LOW, z = low[k].p[y * LOW + x] - all[k]; re += z * cos(t); im += z * sin(t); }
+            power += 2. * (re * re + im * im) / (double)(LOW * LOW) / (double)(LOW * LOW);
+        }
+    }
+    const double blotch = sqrt(power);
+    // Whether its left goes on in its right and its top in its bottom, beside how it goes on elsewhere: from one pixel to the next, and from a few before to
+    // a few behind, so that a line drawn along its rim, as of a floor's joints, is none.
+    #define PX(x, y) lab.p[(y) % p->high * p->wide + (x) % p->wide]
+    const size_t wide_[2] = {p->wide, p->high};
+    double torn[2];
+    for (int k = 0; k < 2; k++) {
+        const size_t n = wide_[k], other = wide_[1 - k];
+        double is[2] = {0., 0.}, was[2] = {0., 0.};
+        for (size_t t = 0; t < other; t++) for (size_t c = 0; c < 9; c++) {
+            const size_t at = c * n / 9;
+            V3 before = v3(0.f, 0.f, 0.f), after = before;
+            for (size_t i = 0; i < 4; i++) { before = add(before, k ? PX(t, at + n - 8 + i) : PX(at + n - 8 + i, t)); after = add(after, k ? PX(t, at + 4 + i) : PX(at + 4 + i, t)); }
+            const double one = (double)len(sub(k ? PX(t, at) : PX(at, t), k ? PX(t, at + n - 1) : PX(at + n - 1, t))), four = (double)len(sub(before, after)) / 4.;
+            double *to = c ? was : is;
+            to[0] += c ? one / 8. : one;
+            to[1] += c ? four / 8. : four;
+        }
+        for (int i = 0; i < 2; i++) { is[i] /= (double)other; was[i] /= (double)other; }
+        torn[k] = is[0] > .03 && is[1] > .025 ? least(is[0] / most(was[0], .004), 2. * is[1] / most(was[1], .004)) : 0.;
+    }
+    #undef PX
+    size_t grain = 0;
+    for (size_t y = 1; y + 1 < p->high; y++) for (size_t x = 1; x + 1 < p->wide; x++) { const V3 *c = &lab.p[y * p->wide + x]; grain += fabsf(4.f * c->c[0] - c[-1].c[0] - c[1].c[0] - c[-(ptrdiff_t)p->wide].c[0] - c[p->wide].c[0]) > .008f; }
+    const double grained = (double)grain / (double)(p->wide * p->high);
+    d->n->tile[0] = (double)mostf(times[0], times[1]);
+    d->n->tile[1] = blotch;
+    d->n->tile[2] = torn[0];
+    d->n->tile[3] = torn[1];
+    d->n->tile[4] = grained;
+    const ProbeSpots none = {0};
+    const Tri3s bare = {0};
+    const bool lr = torn[0] > 3.5 && times[0] > 1.05f, tb = torn[1] > 3.5 && times[1] > 1.05f;
+    if (lr || tb) dyed_tell(d, "tile_edge", SAY("%sits picture is laid again and again, and its %s not meet: a straight line every %s", a->of, lr && tb ? "edges do" : lr ? "left and right do" : "top and bottom do", probe_mm(m, side)), "make it go on over its edges: noise whose lattice wraps round, or both ends blended", none, NULL, bare);
+    if (times[0] * times[1] >= 9.f && mostf(times[0], times[1]) >= 4.f && blotch > .03 && grained > .4 && side > .02 * (double)a->s->big)
+        dyed_tell(d, "repeats", SAY("%sits picture comes again every %s, %.0f by %.0f times, and has light and dark patches as large as a third of it (%.1f %% of the light): one sees the same patch in rows", a->of, probe_mm(m, side), (double)times[0], (double)times[1], blotch * 200.),
+            "even its patches out, lay it larger, or lay a second, larger unevenness over all of the surface", none, NULL, bare);
+}
+
+// ---- put into one picture again and again: how like itself it is, moved. Of its finest grain only, held small, so that a drawn pattern says nothing
+enum { MOST_WAVE = 1024 };
+typedef struct { float re, im; } Wave;
+LIST(Wave, Waves);
+static void wave(Wave *p, size_t n, size_t step, bool back) {
+    for (size_t i = 1, j = 0; i < n; i++) { size_t bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { const Wave t = p[i * step]; p[i * step] = p[j * step]; p[j * step] = t; } }
+    for (size_t l = 2; l <= n; l <<= 1) {
+        const double turn = (back ? 6.283185307179586 : -6.283185307179586) / (double)l;
+        for (size_t k = 0; k < l / 2; k++) {
+            const float c = (float)cos(turn * (double)k), s = (float)sin(turn * (double)k);
+            for (size_t i = k; i < n; i += l) {
+                Wave *a = &p[i * step], *b = &p[(i + l / 2) * step];
+                const Wave t = {b->re * c - b->im * s, b->re * s + b->im * c};
+                *b = (Wave){a->re - t.re, a->im - t.im};
+                *a = (Wave){a->re + t.re, a->im + t.im};
+            }
+        }
+    }
+}
+typedef struct { Wave *p; size_t w, h; bool back, down; } Turn;
+static void spun(void *of, size_t from, size_t to) { const Turn *t = of; for (size_t i = from; i < to; i++) { if (t->down) wave(t->p + i, t->h, t->w, t->back); else wave(t->p + i * t->w, t->w, 1, t->back); } }
+static void waves(Waves *l, size_t w, size_t h, bool back, unsigned threads) {
+    Turn t = {l->p, w, h, back, false};
+    share(h, 16, threads, spun, &t);
+    t.down = true;
+    share(w, 16, threads, spun, &t);
+}
+static void copied(Dyed *d) {
+    Mem *m = d->m;
+    const DyedStuff *a = d->a;
+    const Picture *p = a->maps[PROBE_COLOR];
+    if (p->wide < 128 || p->high < 128 || !a->charts) return;
+    const DyedGrid g = dyed_grid(m, a, p, d->threads);
+    const size_t w = g.w, h = g.h;
+    size_t by = 1, W = 64, H = 64;
+    while (w / by > MOST_WAVE / 2 || h / by > MOST_WAVE / 2) by++;
+    while (W < 2 * (w / by)) W <<= 1;
+    while (H < 2 * (h / by)) H <<= 1;
+    const size_t sw = w / by, sh = h / by;
+    if (sw < 64 || sh < 64) return;
+    Floats l = {0}, soft = {0};
+    Flags on = {0};
+    SIZED(m, l, sw * sh);
+    SIZED(m, soft, sw * sh);
+    SIZED(m, on, sw * sh);
+    for (size_t y = 0; y < sh; y++) for (size_t x = 0; x < sw; x++) {
+        float sum = 0.f;
+        bool all = true;
+        // One pixel for `by` across: skipped and not averaged, for what matters is the finest of it.
+        const size_t X = x * by, Y = y * by;
+        all = g.own.p[Y * g.w + X] != PROBE_NONE;
+        const Rgba c = dyed_px(p, &g, X, Y);
+        sum = .2126f * (float)c.c[0] + .7152f * (float)c.c[1] + .0722f * (float)c.c[2];
+        l.p[y * sw + x] = sum;
+        on.p[y * sw + x] = all;
+    }
+    size_t grain = 0, used = 0;
+    double power = 0.;
+    for (size_t y = 0; y < sh; y++) for (size_t x = 0; x < sw; x++) {
+        const size_t i = y * sw + x;
+        soft.p[i] = 0.f;
+        if (!on.p[i] || x < 2 || y < 2 || x + 2 >= sw || y + 2 >= sh) { on.p[i] = on.p[i] ? 2 : 0; continue; }
+        float sum = 0.f;
+        for (size_t v = y - 2; v <= y + 2; v++) for (size_t u = x - 2; u <= x + 2; u++) sum += l.p[v * sw + u];
+        const float z = withinf(l.p[i] - sum / 25.f, -5.f, 5.f);
+        soft.p[i] = z;
+        used++;
+        grain += fabsf(z) > .7f;
+        power += (double)(z * z);
+    }
+    // Most of it must have a grain, or there is nothing to know it again by.
+    if (used < 64 * 64 || grain * 5 < used * 2 || !(power > 0.)) return;
+    Waves f = {0};
+    SIZED(m, f, W * H);
+    FILL(f, ((Wave){0.f, 0.f}));
+    // The grain and where there is any, both at once: the one as the real numbers, the other as the imaginary.
+    for (size_t y = 0; y < sh; y++) for (size_t x = 0; x < sw; x++) if (on.p[y * sw + x] == 1) f.p[y * W + x] = (Wave){soft.p[y * sw + x], 1.f};
+    waves(&f, W, H, false, d->threads);
+    Waves q = {0};
+    SIZED(m, q, W * H);
+    for (size_t y = 0; y < H; y++) for (size_t x = 0; x < W; x++) {
+        const Wave s = f.p[y * W + x], t = f.p[((H - y) % H) * W + (W - x) % W];
+        // Each by itself again: what of it is the grain's and what the mask's.
+        const float ar = (s.re + t.re) / 2.f, ai = (s.im - t.im) / 2.f, br = (s.im + t.im) / 2.f, bi = (t.re - s.re) / 2.f;
+        q.p[y * W + x] = (Wave){ar * ar + ai * ai, br * br + bi * bi};
+    }
+    waves(&q, W, H, true, d->threads);
+    // Its own product with itself moved by so much, for each pixel that has both.
+    const double whole_ = (double)used, each = power / whole_, many = (double)(W * H);
+    double top = 0.;
+    size_t mx = 0, my = 0;
+    for (int turn = 0; turn < 2; turn++) for (size_t y = 0; y < H; y++) for (size_t x = 0; x < W; x++) {
+        const size_t ax = x < W / 2 ? x : W - x, ay = y < H / 2 ? y : H - y;
+        if (ax * ax + ay * ay < 20 * 20) continue;
+        const double both = (double)q.p[y * W + x].im / many;
+        if (both < .6 * whole_) continue;          // two and a half times at least
+        const double is = (double)q.p[y * W + x].re / many / both / each;
+        if (!turn) top = most(top, is);
+        // Of all that are as good the nearest.
+        else if (is > .95 * top && (!(mx | my) || ax * ax + ay * ay < mx * mx + my * my)) { mx = ax; my = ay; }
+    }
+    d->n->again = top;
+    const double far_ = sqrt((double)(mx * mx + my * my)) * (double)by;
+    // How large a pixel is there: of all its triangles.
+    double wide_ = 0., n = 0.;
+    ProbeSpots at = {0};
+    Tri3s faces = {0};
+    for (size_t i = 0; i < a->n; i++) {
+        const Tri3 t = dyed_tri(d->f, a->tris[i]);
+        const double x = dyed_area(&t);
+        wide_ += x * dyed_metres(a, (uint32_t)i, g.w, g.h);
+        n += x;
+        PUSH(m, at, ((ProbeSpot){mul(add(add(t.p[0], t.p[1]), t.p[2]), 1.f / 3.f), (float)x, 1, AT(d->f->part, a->tris[i]), NULL}));
+        if (d->f->marked) PUSH(m, faces, t);
+    }
+    const double apart = n > 0. ? far_ * wide_ / n : 0.;
+    d->n->again_px = far_;
+    if (!(top > .75) || !(n > .02 * a->s->area) || !(apart > .02 * (double)a->s->big)) return;
+    const ProbeSpots seen = probe_grouped(m, &at, a->s->big * .08f);
+    dyed_tell(d, "repeats", SAY("%sone patch of %.0f pixels was put into its picture again and again: its grain comes back every %s, %.0f %% the same. %s", a->of, far_, probe_mm(m, apart), top * 100., probe_where(m, d->f, &seen, 1, NULL)),
+        "make the noise as large as the piece, not a tile of it", at, "m2", faces);
+}
+void dyed_again(Dyed *d) {
+    if (d->a->mat->clear || d->a->mat->unlit) return;
+    if (d->a->tiles) laid_often(d); else copied(d);
+}

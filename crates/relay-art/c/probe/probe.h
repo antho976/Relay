@@ -21,10 +21,12 @@ typedef struct { const uint8_t *p; size_t n; const char *why; } ProbeImage;
 LIST(ProbeImage, ProbeImages);
 LIST(Mesh, ProbeHulls);
 LIST(const char *, ProbeSaid);
+struct DyedNumbers;
+typedef void (*ProbeHears)(const char *stuff, const struct DyedNumbers *n);       // what was measured of a stuff's pictures (skin_of/), for setting a bound
 typedef enum { PROBE_COLOR, PROBE_ROUGH, PROBE_NORMAL, PROBE_DARK, PROBE_GLOW, PROBE_KINDS } ProbeKind;
 /// Of a material: which picture, on which set of UVs, and what the file lays between them (KHR_texture_transform).
 typedef struct { uint32_t image; unsigned set; double by[2], size[2], turn; } ProbeTex;
-typedef struct { const char *name; ProbeTex tex[PROBE_KINDS]; float color[4], metal, rough, bump; bool clear, cut, both; } ProbeMat;      // clear: one sees through it; cut: by its alpha; both: seen from both sides
+typedef struct { const char *name; ProbeTex tex[PROBE_KINDS]; float color[4], metal, rough, bump; bool clear, cut, both, unlit, glows, metal_said; } ProbeMat;      // clear: one sees through it; cut: by its alpha; both: seen from both sides; unlit: shown as it is painted; glows: it shines by itself; metal_said: the file has its metallicFactor
 LIST(ProbeMat, ProbeMats);
 typedef struct {
     V3s at, way;                 // of each point; `way` its normal, nothing where the file has none
@@ -42,6 +44,7 @@ typedef struct {
     const char *name;            // of its first mesh that is seen; NULL: it has none
     bool ours;                   // this tool wrote it
     bool marked;                 // whoever looks at pictures sets it: what is found says its faces and edges too
+    ProbeHears hears;            // NULL but for skin_of/test_measure.c
 } ProbeFile;
 /// NULL, or why it cannot be read. It points into `file`.
 const char *probe_read(Mem *m, const uint8_t *file, size_t n, ProbeFile *out);
@@ -74,8 +77,8 @@ typedef struct {
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads);
 ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);
 /// Of a stuff: what its UVs and pictures are, for who asks for all of it.
-/// `bends`, `shade`: what was measured of the normal picture's way round and of light in the colour, for the tests.
-typedef struct { const char *name; size_t tris, charts, wide, high; double area, seams, used, twice, texel[3], stretched; float worst; bool uv, tiles; const char *maps; double bends[2], shade[2]; } ProbeSkin;     // texel: pixels a metre, of 5, 50 and 95 in 100 of the surface
+/// `bends`, `shade`: what was measured of the normal picture's way round, and how much its colour goes with its occlusion, for the tests.
+typedef struct { const char *name; size_t tris, charts, wide, high; double area, seams, used, twice, texel[3], stretched; float worst; bool uv, tiles; const char *maps; double bends[2], shade; } ProbeSkin;     // texel: pixels a metre, of 5, 50 and 95 in 100 of the surface
 LIST(ProbeSkin, ProbeSkins);
 ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *out);
 /// How far two models are apart, both ways, as they stand.
