@@ -1,6 +1,7 @@
 // See torn.h.
 #include "crack/torn.h"
 #include "crack/in.h"
+#include "crack/weigh.h"
 #include "solid/in.h"
 #include "base/sort.h"
 
@@ -216,7 +217,7 @@ static void decided(Wall_ *w) {
     for (size_t i = 0; i < w->all.n; i++) {
         Brick *b = &w->all.p[i];
         // Each skin of the wall ends somewhere else.
-        b->d = torn_from(&w->e, mid_(b, 0), mid_(b, 1)) + 0.42 * bite * torn_lumps(w->e.seed + 20 + (uint64_t)b->skin, mid_(b, 0), mid_(b, 1), bite * 1.1);
+        b->d = torn_from(&w->e, mid_(b, 0), mid_(b, 1)) + 0.3 * bite * torn_lumps(w->e.seed + 20 + (uint64_t)b->skin, mid_(b, 0), mid_(b, 1), bite * 1.1);
         b->far = b->d < -1.6 * bite; b->sound = b->d > 1.3 * bite;
     }
     grouped(w);
@@ -228,7 +229,7 @@ static void decided(Wall_ *w) {
         if (b->sound || b->far) { b->is = b->far ? TORN_FELL : TORN_STANDS; continue; }
         b->is = 0.65 * mean + 0.35 * b->d < 0. ? TORN_FELL : TORN_STANDS;
         // A few of a skin are gone farther in.
-        if (b->skin == 0 && mean > 0. && mean < 0.9 * bite && hash_unit(id, 4) < 0.14) b->is = TORN_FELL;
+        if (b->skin == 0 && mean > 0. && mean < 0.7 * bite && hash_unit(id, 4) < 0.08) b->is = TORN_FELL;
         if (how > 0.55 || fabs(mean) > 0.6 * bite) continue;
         // Sheared: a straight crack goes through this group, and through the bricks in its way.
         const double pu = u.p[c] / k, pv = v.p[c] / k, e = 0.12 * bite; double gu = torn_from(&w->e, pu + e, pv) - torn_from(&w->e, pu - e, pv), gv = torn_from(&w->e, pu, pv + e) - torn_from(&w->e, pu, pv - e); const double l = hypot(gu, gv), a = (hash_unit(id, 5) - 0.5) * 0.9;
@@ -241,30 +242,46 @@ static void decided(Wall_ *w) {
         b->cut_at = at; b->cut_way = way;
     }
 }
-/// What hangs on nothing falls, and what is held at one end only.
-static void held(Wall_ *w) {
-    Mem *m = w->m; const size_t n = w->all.n; Flags is = {0}; Ids stack = {0}, from = {0}, of = {0}; bool sound = false;
-    SIZED(m, from, n + 1); FILL(from, 0); SIZED(m, of, w->joints.n * 2); SIZED(m, is, n);
-    for (size_t i = 0; i < w->joints.n; i++) { from.p[w->joints.p[i].a + 1]++; from.p[w->joints.p[i].b + 1]++; }
-    for (size_t i = 0; i < n; i++) from.p[i + 1] += from.p[i];
-    { Ids at = {0}; for (size_t i = 0; i < n; i++) PUSH(m, at, from.p[i]); for (size_t i = 0; i < w->joints.n; i++) { of.p[at.p[w->joints.p[i].a]++] = (uint32_t)i; of.p[at.p[w->joints.p[i].b]++] = (uint32_t)i; } }
-    for (size_t i = 0; i < n; i++) sound = sound || w->all.p[i].sound;
-    if (!sound) { double top = -INFINITY; for (size_t i = 0; i < n; i++) if (w->all.p[i].is != TORN_FELL) top = most(top, w->all.p[i].d); for (size_t i = 0; i < n; i++) if (w->all.p[i].is != TORN_FELL && (w->all.p[i].d >= top - 1e-9 || w->all.p[i].lo[1] < 0.05)) w->all.p[i].sound = true; }
-    for (int go = 0; go < 8; go++) {
-        FILL(is, 0); stack.n = 0; size_t fell = 0;
-        for (size_t i = 0; i < n; i++) if (w->all.p[i].sound && w->all.p[i].is != TORN_FELL) { is.p[i] = 1; PUSH(m, stack, (uint32_t)i); }
-        while (stack.n) {
-            const uint32_t i = stack.p[--stack.n];
-            for (uint32_t k = from.p[i]; k < from.p[i + 1]; k++) { const Joint *j = &w->joints.p[of.p[k]]; const uint32_t o = j->a == i ? j->b : j->a; if (!is.p[o] && w->all.p[o].is != TORN_FELL) { is.p[o] = 1; PUSH(m, stack, o); } }
-        }
-        for (size_t i = 0; i < n; i++) {
-            Brick *b = &w->all.p[i]; int holds = 0, under = 0;
-            if (b->is == TORN_FELL) continue;
-            for (uint32_t k = from.p[i]; k < from.p[i + 1]; k++) { const Joint *j = &w->joints.p[of.p[k]]; const uint32_t o = j->a == i ? j->b : j->a; if (w->all.p[o].is == TORN_FELL) continue; holds++; under += j->way == 1 && j->b == i; }
-            if (!is.p[i] || (!b->sound && b->lo[1] > 0.05 && !under && holds < 2)) { b->is = TORN_FELL; fell++; }
-        }
-        if (!fell) break;
+static D3 in_room(const TornFlat *f, double u, double v, double w) { return dadd(f->at, dadd(dadd(dmul(f->u, u), dmul(f->v, v)), dmul(f->w, w))); }
+/// A gap of a brick or two that is closed in on nearly every side is none: nothing there had a way out.
+static void closed_in(Wall_ *w) {
+    Ids stand = {0}, all = {0}; const size_t n = w->all.n; SIZED(w->m, stand, n); SIZED(w->m, all, n);
+    for (int go = 0; go < 3; go++) {
+        FILL(stand, 0); FILL(all, 0);
+        for (size_t i = 0; i < w->joints.n; i++) { const Joint *j = &w->joints.p[i]; all.p[j->a]++; all.p[j->b]++; stand.p[j->b] += w->all.p[j->a].is != TORN_FELL; stand.p[j->a] += w->all.p[j->b].is != TORN_FELL; }
+        for (size_t i = 0; i < n; i++) { Brick *b = &w->all.p[i]; if (b->is == TORN_FELL && !b->far && all.p[i] > 3 && stand.p[i] * 10 >= all.p[i] * 7) b->is = TORN_STANDS; }
     }
+}
+/// Does what is told in on= touch it, on whichever side?
+static bool leans_on(const Wall_ *w, const Bvh *on, const Brick *b) {
+    const D3 ax[3] = {w->f.u, w->f.v, w->f.w};
+    for (int k = 0; k < 3; k++) for (int side = 0; side < 2; side++) for (int i = 0; i < 5; i++) {
+        double p[3]; for (int c = 0; c < 3; c++) p[c] = mid_(b, c);
+        if (i) { const int g = (k + 1) % 3, h = (k + 2) % 3; p[g] += (i & 1 ? 0.35 : -0.35) * (b->hi[g] - b->lo[g]); p[h] += (i & 2 ? 0.35 : -0.35) * (b->hi[h] - b->lo[h]); }
+        if (bvh_meets(on, stages_thin(in_room(&w->f, p[0], p[1], p[2])), stages_thin(dmul(ax[k], side ? 1. : -1.)), (float)((b->hi[k] - b->lo[k]) / 2. + 0.025))) return true;
+    }
+    return false;
+}
+/// What cannot stand falls (weigh.h): how much of what the break left, 0 to 1.
+static double held(Wall_ *w) {
+    Mem *m = w->m; const size_t n = w->all.n; size_t meant = 0, fell; WeighBlocks is = {0}; WeighJoints by = {0}; const double high = w->how->brick.c[2]; double foot = INFINITY;
+    const Bvh on = w->how->on.n ? bvh_new(m, w->how->on, w->how->threads) : (Bvh){0};
+    for (size_t i = 0; i < n; i++) foot = least(foot, w->all.p[i].lo[1]);
+    for (size_t i = 0; i < n; i++) {
+        const Brick *b = &w->all.p[i]; WeighBlock x = {.gone = b->is == TORN_FELL, .held = b->lo[1] < foot + high * 0.4, .weak = within(0.55 + b->d / most(w->how->bite, 1e-6), 0.55, 1.)};
+        memcpy(x.lo, b->lo, sizeof x.lo); memcpy(x.hi, b->hi, sizeof x.hi);
+        // Of one that is cracked through only the part that stands.
+        if (b->is == TORN_CUT && fabs(b->cut_way.c[0]) > 0.1) { const double at = within(b->cut_at.c[0] - (mid_(b, 1) - b->cut_at.c[1]) * b->cut_way.c[1] / b->cut_way.c[0], b->lo[0] + 0.01, most(b->hi[0] - 0.01, b->lo[0] + 0.01)); if (b->cut_way.c[0] > 0.) x.lo[0] = at; else x.hi[0] = at; }
+        if (on.nodes.n && !x.gone && !x.held) x.held = leans_on(w, &on, b);
+        PUSH(m, is, x);
+    }
+    for (size_t i = 0; i < w->joints.n; i++) PUSH(m, by, ((WeighJoint){w->joints.p[i].a, w->joints.p[i].b, w->joints.p[i].way}));
+    for (size_t i = 0; i < n; i++) meant += !is.p[i].gone;
+    fell = weigh(&is, &by, w->e.seed + 21);
+    for (size_t i = 0; i < n; i++) if (is.p[i].gone) w->all.p[i].is = TORN_FELL;
+    return (double)fell / (double)most_u(meant, 1);
+}
+static void beside(Wall_ *w) {
     // Next to what fell: 1, next to those: 2.
     for (uint32_t go = 1; go < 3; go++) for (size_t i = 0; i < w->joints.n; i++) {
         Brick *a = &w->all.p[w->joints.p[i].a], *b = &w->all.p[w->joints.p[i].b];
@@ -287,7 +304,6 @@ static uint32_t lumped(Wall_ *w) {
     for (size_t i = 0; i < n; i++) if (w->all.p[i].is != TORN_STANDS) { const uint32_t t = TOP((uint32_t)i); w->all.p[i].lump = t == i ? many++ : w->all.p[t].lump; }
     return many;
 }
-static D3 in_room(const TornFlat *f, double u, double v, double w) { return dadd(f->at, dadd(dadd(dmul(f->u, u), dmul(f->v, v)), dmul(f->w, w))); }
 /// A block in the flat, its outside out: to be cut or joined with.
 static Mesh block_in(Mem *m, const TornFlat *f, const double lo[3], const double hi[3]) {
     static const uint32_t F[12][3] = {{0, 2, 3}, {0, 3, 1}, {4, 5, 7}, {4, 7, 6}, {0, 1, 5}, {0, 5, 4}, {2, 6, 7}, {2, 7, 3}, {0, 4, 6}, {0, 6, 2}, {1, 3, 7}, {1, 7, 5}};
@@ -500,8 +516,18 @@ Why torn_off(Mem *mem, const Mesh *const *parts, size_t many, const Torn_ *how, 
         else {
             if (many > 1) laid(&w, parts, many); else courses(&w);
             if (w.all.n > 60000) { mem_close(&own); return "that is more than 60000 bricks: break the part of the wall that breaks"; }
-            side_by_side(&w); decided(&w);
-            held(&w); (void)lumped(&w);
+            side_by_side(&w);
+            // A bite may take the foot from under all of it. Of a few ways it could have broken the first that leaves most of it standing, or the one that leaves most.
+            double least_ = INFINITY; Bricks best = {0};
+            for (uint64_t go = 0; go < 5 && least_ > 0.2; go++) {
+                told.seed = how->seed + go * 1000003u; w.e = torn_edge(&own, &w.f, &told);
+                for (size_t i = 0; i < w.all.n; i++) { w.all.p[i].is = TORN_STANDS; w.all.p[i].clump = 0; }
+                decided(&w); closed_in(&w);
+                const double fell = held(&w);
+                if (fell < least_) { least_ = fell; SIZED(&own, best, w.all.n); copy(best.p, w.all.p, w.all.n * sizeof *best.p); }
+            }
+            copy(w.all.p, best.p, w.all.n * sizeof *best.p);
+            beside(&w); (void)lumped(&w);
             bad = many > 1 ? bricks_off(mem, &w, parts, out, became) : wall_off(mem, &w, parts[0], out);
         }
     }
