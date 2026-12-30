@@ -154,6 +154,67 @@ static bool take(Doing *s, const ROpenStep *k) {
 }
 
 // ---- and in
+/// The place of a name among a figure's materials (`w` 0) or what was that before it was painted (1), put behind them if it is new; `like`: what is said of it.
+static uint32_t slot_named(Mem *m, Figure *f, int w, const char *is, const Json *like) {
+    Words *all = w ? &f->named : &f->mats;
+    for (size_t i = 0; i < all->n; i++) if (!strcmp(all->p[i], is)) return (uint32_t)i;
+    if (!w && f->look.materials.n == all->n && all->n) { f->look.materials = COPY_OF(m, f->look.materials); PUSH(m, f->look.materials, like ? *like : fig_plain(m, is)); }
+    *all = COPY_OF(m, *all);
+    PUSH(m, *all, is);
+    return (uint32_t)all->n - 1;
+}
+/// The body a part from another figure was taken from, as that figure is made: painted with its own pictures, which come along.
+typedef struct { Figure f; FigMaps maps; } Another;
+static bool another(Doing *s, const ROpenStep *k, Another *out, RSpan *at) {
+    const RFigureRecipe *r = k->taken.of.made; Mem *m = s->m; FigNeeds needs; uint32_t px;
+    if (!r) { s->why = "put(): the figure this was taken from is not in this recipe"; return false; }
+    if (!s->n->ask || !fig_needs(m, r, s->n->ask, &needs, &s->why)) return false;
+    RFigureRecipe whole = *r;
+    whole.opens = (ROpenSteps){0};
+    if (!fig_body_once(m, &whole, &needs, &out->f, at, &s->why)) return false;
+    if (s->maps) {
+        if (!r->texture && s->r->texture) { s->why = rig_words(m, "put(): %s has no paint yet: say %s.texture(..) before its take(), and the part brings its pictures", fig_word(m, r->name), "that figure's"); return false; }
+        if (r->texture && !fig_painted(m, &whole, &needs, &out->f, &out->maps, &px, at, &s->why)) return false;
+    }
+    if (r->base) { s->why = "put(): a part of a bought body goes only on that body: its pictures are in its file. Take it there, and put on it what is yours"; return false; }
+    return open_steps(m, r, &needs, &out->f, NULL, at, &s->why);
+}
+/// Its materials put behind those there are, with the pictures they have: `mat` and `named` of the part are of the figure it goes to then.
+static void moved_in(Doing *s, OpenSkin *part, const Another *g) {
+    Mem *m = s->m; Words *names[2] = {&s->f.mats, &s->f.named}; const Words *theirs[2] = {&g->f.mats, &g->f.named}; static const char *const IS[2] = {"mat", "named"};
+    for (int w = 0; w < 2; w++) {
+        Ids *of = (Ids *)(uintptr_t)open_ids(&part->mesh, IS[w], BY_FACE); Ids to = {0};
+        // One of them was painted and the other was not: what it is of is told by its material then.
+        const Words *is = theirs[w]->n ? theirs[w] : theirs[0]; const Ids *from = theirs[w]->n ? of : open_ids(&part->mesh, IS[0], BY_FACE);
+        if (!names[w]->n || !from) continue;
+        if (!of) { fig_all(m, &part->mesh, IS[w], 0); of = (Ids *)(uintptr_t)open_ids(&part->mesh, IS[w], BY_FACE); from = open_ids(&part->mesh, IS[0], BY_FACE); }
+        SIZED(m, to, is->n);
+        FILL(to, UINT32_MAX);
+        for (size_t t = 0; t < of->n; t++) {
+            const uint32_t slot = AT(*from, t);
+            if (slot >= is->n) { of->p[t] = 0; continue; }
+            if (to.p[slot] == UINT32_MAX) to.p[slot] = slot_named(m, &s->f, w, is->p[slot], !w && slot < g->f.look.materials.n ? &g->f.look.materials.p[slot] : NULL);
+            of->p[t] = to.p[slot];
+        }
+    }
+    if (open_ids(&part->mesh, "part", BY_FACE)) fig_all(m, &part->mesh, "part", 0);
+    if (!s->maps) return;
+    FigMaps all = COPY_OF(m, *s->maps);
+    for (size_t i = 0; i < g->maps.n; i++) {
+        bool used = false, had = false; const Ids *mat = open_ids(&part->mesh, "mat", BY_FACE);
+        for (size_t t = 0; mat && t < mat->n && !used; t++) used = !strcmp(AT(s->f.mats, mat->p[t]), g->maps.p[i].material);
+        for (size_t j = 0; j < all.n; j++) had |= !strcmp(all.p[j].material, g->maps.p[i].material);
+        if (used && !had) PUSH(m, all, g->maps.p[i]);
+    }
+    *s->maps = all;
+}
+/// The open end nearest to a place, within twice as far as it is wide; SIZE_MAX: none.
+static size_t end_at(const Doing *s, V3 at) {
+    size_t best = SIZE_MAX; float far = FLT_MAX;
+    for (size_t h = 0; h < s->holes.n; h++) { const float d = len(sub(mean(&s->holes.p[h].line), at)); if (d < far && d < 2.f * open_ring_wide(&s->holes.p[h].line)) { far = d; best = h; } }
+    return best;
+}
+static V3 facing(const V3s *l) { const V3 c = mean(l); V3 n = v3(0.f, 0.f, 0.f); for (size_t i = 0; i < l->n; i++) n = add(n, cross(sub(l->p[i], c), sub(AT(*l, (i + 1) % l->n), c))); return unit(n); }
 /// Skin of the body it was cut out of, as far as `deep` past the line, drawn together and down into what it is put on: so an end that is turned or
 /// stands off still has skin of its own to be sewn by.
 static OpenSkin skirt(Mem *m, const Figure *from, Flags in, const Ids *ring, const V3s *now, float deep) {
@@ -258,14 +319,33 @@ static size_t root_of(const Figure *f, Flags limb) { for (size_t j = 0; j < limb
 /// The body a part is put back to, while that part is made: what was taken is cut out of the very skin it goes back to, however that was painted (a
 /// body whose bevels are in its pictures has other points than the one a cloth falls on). By thread, for another may want the same part for itself.
 static _Thread_local struct { const Figure *is; const uint8_t *key; } IN_HAND;
-static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step) {
+/// The bone that holds most of the skin about a line.
+static size_t held_most(const Doing *s, const V3s *line) {
+    Floats by = {0}; size_t best = 0; V3 at;
+    SIZED(s->m, by, s->f.joints.n);
+    FILL(by, 0.f);
+    for (size_t v = 0; v < s->f.skin.n; v++) if (open_ring_far(line, AT(s->f.mesh.at, v), &at) < 1e-4f) for (int c = 0; c < HANGS; c++) { const Share h = s->f.skin.p[v].c[c]; if (h.by > 0.f) AT(by, h.bone) += h.by; }
+    for (size_t j = 0; j < by.n; j++) if (by.p[j] > by.p[best]) best = j;
+    return best;
+}
+/// Without what closed it where it was cut.
+static void uncovered(Mem *m, OpenSkin *p, const V3s *line) {
+    Flags keep = {0}; V3 at; const V3 mid = mean(line); const float wide_ = open_ring_wide(line);
+    for (size_t t = 0; t < p->fresh.n; t++) {
+        bool lid = p->fresh.p[t] != 0;
+        for (size_t c = 0; lid && c < 3; c++) { const uint32_t v = p->mesh.corners.p[t * 3 + c]; lid = open_ring_far(line, AT(p->was, v), &at) < 1e-4f || (!AT(p->own, v) && len(sub(p->was.p[v], mid)) < 0.5f * wide_); }
+        PUSH(m, keep, !lid);
+    }
+    *p = picked(m, p, keep, false);
+}
+static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step, const Another *guest) {
     Mem *m = s->m; Mesh solid; Flags in, limb; OpenSkin part; const char *why; char hex[2 * sizeof k->taken.of.key + 1];
     const RFigureRecipe *r = k->own ? s->r : k->taken.of.made;
     for (size_t i = 0; i < sizeof k->taken.of.key; i++) snprintf(hex + 2 * i, 3, "%02x", k->taken.of.key[i]);
     const OpenMarks marks = open_marks(hex, 0); Figure from = *was;
     const OpenWhat w = what_of(m, &k->taken.what, r, was);
     const __typeof__(IN_HAND) before = IN_HAND;
-    if (k->own) { IN_HAND.is = was; IN_HAND.key = k->taken.of.key; }
+    IN_HAND.is = was; IN_HAND.key = k->taken.of.key;
     const bool made = s->n->shape(s->n->of, m, k->put, &solid, &s->why);
     IN_HAND = before;
     if (!made) return false;
@@ -279,24 +359,43 @@ static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step) 
     // As itself, with the bones it had, or a second one with its own.
     const bool here = !k->end.n, placed = k->at || k->scale.is || k->bone.is || k->rot.c[0] != 0. || k->rot.c[1] != 0. || k->rot.c[2] != 0.;
     V3 pivot = root != NO_BONE ? AT(g, root).t : lines.n ? mean(&lines.p[0]) : mesh_box(&solid, &box) ? mul(add(box.lo, box.hi), 0.5f) : v3(0.f, 0.f, 0.f);
-    if (placed) {
-        V3 to = pivot; const Pose now = rig_stands(m, &s->f); const D3 size = k->scale.is ? k->scale.v : d3(1., 1., 1.);
+    size_t end = SIZE_MAX;                                   // an open end it closes: a hand where a head was
+    if (placed || !k->own) {
+        V3 to = pivot; const Pose now = rig_stands(m, &s->f); D3 size = k->scale.is ? k->scale.v : d3(1., 1., 1.);
         if (k->at && !fig_spot(m, &s->f, now, s->n->near, k->at, &to, &s->why)) return false;
         RTextOpt bone = k->bone;
         if (!bone.is && k->at && k->at->is == SPOT_ON) { Text t = k->at->on; size_t n = 0; while (n < t.n && t.p[n] != '+' && t.p[n] != '@' && t.p[n] != ':') n++; bone = (RTextOpt){true, {t.p, n}}; }
         if (bone.is && (on = fig_bone(m, &s->f, s->n->near, fig_word(m, bone.v), &s->why)) == NO_BONE) return false;
-        const Xf back = xf_move(dmul(wide(pivot), -1.)), large = xf_scale(size), there = xf_at(wide(to), k->rot), a = xf_after(&large, &back);
-        by = xf_after(&there, &a);
+        // From another body it goes where that bone is here.
+        const size_t same_bone = !k->own && root != NO_BONE ? rig_joint(&s->f, from.joints.p[root].name) : NO_BONE;
+        if (!k->at && on != NO_BONE) to = AT(now, on).t; else if (!k->at && same_bone != NO_BONE) to = AT(now, same_bone).t;
+        Quat turn = {{0.f, 0.f, 0.f, 1.f}}; const V3 of = lines.n ? mean(&lines.p[0]) : pivot;
+        if (!here && lines.n == 1) end = end_at(s, k->at || !k->own ? to : of);
+        if (end != SIZE_MAX) {
+            // As wide as the end is, its own middle on it, and out of it if it would else lie across.
+            const V3s *line = &s->holes.p[end].line; const V3 out = facing(line), is = facing(&lines.p[0]); const float wide_ = open_ring_wide(line) / mostf(open_ring_wide(&lines.p[0]), 1e-6f);
+            if (!k->scale.is) size = d3((double)wide_, (double)wide_, (double)wide_);
+            if (dot(out, is) < 0.7f) turn = quat_between(is, out);
+            pivot = of; to = mean(line);
+            if (on == NO_BONE && !k->own && same_bone == NO_BONE) on = held_most(s, line);
+        }
+        Xf stands = xf_none();
+        for (int c = 0; c < 3; c++) { V3 e = v3(0.f, 0.f, 0.f); e.c[c] = 1.f; const V3 d = quat_turn(turn, e); for (int r_ = 0; r_ < 3; r_++) stands.m[r_][c] = (double)d.c[r_]; }
+        const Xf back = xf_move(dmul(wide(pivot), -1.)), large = xf_scale(size), there = xf_at(wide(to), k->rot), a = xf_after(&large, &back), b = xf_after(&stands, &a);
+        by = xf_after(&there, &b);
     }
     // ---- whether it goes back to where it was cut
     Ats at_hole = {0};
     for (size_t i = 0; here && i < lines.n; i++) for (size_t h = 0; h < s->holes.n; h++) if (same_cut(&lines.p[i], &s->holes.p[h].line)) { PUSH(m, at_hole, h); break; }
-    const bool back = lines.n && at_hole.n == lines.n;
+    const bool back = lines.n && at_hole.n == lines.n, ends = end != SIZE_MAX;
+    if (ends) PUSH(m, at_hole, end);
     V3s *cuts = NULL; size_t cap = 0;
     cuts = mem_grow(m, NULL, &cap, lines.n + 1, sizeof *cuts);
     for (size_t i = 0; back && i < lines.n; i++) cuts[i] = s->holes.p[at_hole.p[i]].line;
-    NOT(open_back(m, &solid, &from, &marks, placed ? &by : NULL, back ? cuts : NULL, back ? lines.n : 0, 0.f, s->n->threads, &part));
+    NOT(open_back(m, &solid, &from, &marks, placed || !k->own ? &by : NULL, back ? cuts : NULL, back ? lines.n : 0, 0.f, s->n->threads, &part));
+    if (guest) moved_in(s, &part, guest);
     marked(m, &part, inside_of(s, &k->inside), step);
+    if (ends) { cuts[0] = s->holes.p[end].line; uncovered(m, &part, &lines.p[0]); }
     if (back) {
         // Without what closed it there.
         Flags keep = {0}; V3 at;
@@ -323,9 +422,9 @@ static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step) 
     } else if (on != NO_BONE) for (size_t v = 0; v < part.skin.n; v++) part.skin.p[v] = rig_whole(on);
     // ---- and one skin
     const float reach = k->join.is ? (float)k->join.v : lines.n ? 0.25f * open_ring_wide(&lines.p[0]) : 0.f;
-    if (!back && reach > 0.f && lines.n) { skirted(s, &part, &from, in, &rings); marked(m, &part, (uint32_t)s->many, step); }
+    if (!back && !ends && reach > 0.f && lines.n) { skirted(s, &part, &from, in, &rings); marked(m, &part, (uint32_t)s->many, step); }
     shifted(s, &part);
-    if (back) {
+    if (back || ends) {
         open_added(m, &s->f, &part);
         NOT(open_bridged(m, &s->f, STEP, cuts, lines.n, s->n->threads));
         Holes left = {0};
@@ -343,7 +442,6 @@ static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step) 
 }
 
 // ---- what new skin is of
-static uint32_t slot_named(Mem *m, Words *all, const char *is) { for (size_t i = 0; i < all->n; i++) if (!strcmp(all->p[i], is)) return (uint32_t)i; *all = COPY_OF(m, *all); PUSH(m, *all, is); return (uint32_t)all->n - 1; }
 static void coloured(Doing *s) {
     Mem *m = s->m; Mesh *g = &s->f.mesh; const size_t tris = faces_of(g); const Ids fresh = *open_ids(g, FRESH, BY_FACE), same = open_same(m, g->at); Ids beside = {0}; Layers own = {0}; bool any = false;
     for (size_t t = 0; t < tris; t++) any |= AT(fresh, t) != 0;
@@ -372,7 +470,7 @@ static void coloured(Doing *s) {
     for (size_t t = 0; t < tris; t++) {
         if (!fresh.p[t]) continue;
         const RTextOpt *is = &s->insides[fresh.p[t] - 1]; const uint32_t b = of.p[t];
-        for (int k = 0; k < 2; k++) if (mat[k] && names[k]->n) mat[k]->p[t] = is->is ? slot_named(m, names[k], fig_word(m, is->v)) : b != UINT32_MAX ? mat[k]->p[b] : 0;
+        for (int k = 0; k < 2; k++) if (mat[k] && names[k]->n) mat[k]->p[t] = is->is ? slot_named(m, &s->f, k, fig_word(m, is->v), NULL) : b != UINT32_MAX ? mat[k]->p[b] : 0;
         if (is->is || b == UINT32_MAX || !laid) continue;
         const V2 u[3] = {uv->data.v2.p[(size_t)b * 3], uv->data.v2.p[(size_t)b * 3 + 1], uv->data.v2.p[(size_t)b * 3 + 2]};
         for (size_t k = 0; k < 3; k++) for (int c = 0; c < 2; c++) uv->data.v2.p[t * 3 + k].c[c] = (u[0].c[c] + u[1].c[c] + u[2].c[c]) / 3.f * 0.7f + u[k].c[c] * 0.3f;
@@ -391,7 +489,10 @@ static bool done(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
         // Nothing of a list is written to after this, only of lists made since: what was taken here is found again as it was.
         states[i] = s.f;
         *at = k->span;
-        ok = k->put ? k->own ? put(&s, k, &states[k->from < i ? k->from : i], (uint32_t)i + 1) : (s.why = "put(): what was taken from another figure cannot be put on this one yet", false) : take(&s, k);
+        Another guest = {0};
+        if (!k->put) ok = take(&s, k);
+        else if (k->own) ok = put(&s, k, &states[k->from < i ? k->from : i], (uint32_t)i + 1, NULL);
+        else ok = another(&s, k, &guest, at) && put(&s, k, &guest.f, (uint32_t)i + 1, &guest);
     }
     if (!ok) { *why = s.why; return false; }
     closed(&s);
@@ -422,7 +523,8 @@ bool open_steps(Mem *to, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     mem_open(&own);
     const bool ok = done(&own, r, n, f, maps, at, why);
     if (ok && was.bare) f->bare = bared(&own, r, n, &was, f);
-    MEM_KEEP(to, &own, MEM_ROOT(*f), MEM_ROOT(*why));
+    FigMaps none = {0}, *all = maps ? maps : &none;
+    MEM_KEEP(to, &own, MEM_ROOT(*f), MEM_ROOT(*why), MEM_ROOT(*all));
     return ok;
 }
 const char *open_taken(Mem *m, FigCloths *c, const ROpenTaken *t, unsigned threads, Mesh *out) {
