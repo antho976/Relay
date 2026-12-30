@@ -649,6 +649,10 @@ elif of == "service":
     asks = re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode()) + re.findall(r'"(\{\\"op.*?\})"\}', read(os.path.join(top, "c/fuzz/fuzz_left.c")).decode())
     for a in asks:
         put(a.replace('\\"', '"').replace("@", "."))
+    for k in ("incense", "smoke", "steam", "chimney", "dust", "fire", "torch", "explosion", "magic"):
+        put(json.dumps({"op": "effect", "kind": k, "out": f"fx/{k}.png", "frames": 2, "size": 48}))
+    for a in ({"op": "grain", "dir": "grain"}, {"op": "trace", "path": "crate.star", "reference": "ref.png"}, {"op": "trace", "reference": "ref.png"}, {"op": "query", "recipe": "crate.star", "q": {"walk": True}}):
+        put(json.dumps(a))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
 elif of == "look":
@@ -759,6 +763,25 @@ elif of == "guard":
     for i in range(3):
         put(bytes([i]) + bytes(60))
         put(bytes([i]) + b"\1\2\3\4\5\1" + "a line\n\nand \u00e9 another\r\n".encode() * 9)
+elif of == "lines":
+    asks = [a.replace('\\"', '"').replace("@", ".") for a in re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode())]
+    calls = []
+    for a in asks:
+        try: calls.append(json.loads(a))
+        except ValueError: pass
+    for i, a in enumerate(calls):
+        args = {k: v for k, v in a.items() if k not in ("op", "root")}
+        call = {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_" + str(a["op"]), "arguments": args, "_meta": {"progressToken": i}}}
+        put(b"\1" + json.dumps(call).encode())
+    for a in ({"method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "ping"}, {"method": "tools/list"}, {"method": "none"}, {"method": "tools/call", "params": {"name": "none"}}):
+        put(b"\1" + json.dumps({"jsonrpc": "2.0", "id": 1, **a}).encode() + b"\n" + json.dumps({"jsonrpc": "2.0", "id": {"a": ["x\n"]}, **a}).encode())
+    for l in ("build crate.star SM_Pole", "check crate.star", "check crate.glb size=[1,2,3] more=[all]", 'query crate.star {"bbox":"SM_Pole"}', "where crate.star 0 .1 1e300", "view crate.star SM_Crate --overlay wear --views front --size 32 --turn 30 --zoom 2 --at 0,0,.1",
+              "view crate.glb overlay=clay from=below size=32", "view crate.star SM_Crate overlay=faults", "diff crate.star photo.star --picture", "export crate.star out SM_Pole --godot", "export crate.star web --web small=prop kb=200", 'export crate.star out --accept [{"check":"poke","of":"x","why":"y"}]',
+              "rig body.fbx clip=Walk", "film body.fbx clip=Walk size=32 times=[0,.5]", "convert crate.glb small.glb small=prop", "adopt crate.glb", "render crate.star SM_Pole size=24 samples=1", 'match crate.star {"reference":"ref.png"}', 'match {"reference":["ref.png"],"points":{}}',
+              "review crate.star", 'brief crate.star asset=SM_Pole set={"must":["a"]}', "snap crate.star label=one", "show crate.star title=x", "grain grain --pictures", "effect smoke size=32 frames=2", "spec", "spec render light", "stats --pretty", "stats --full", "stop force=true", "stop --force"):
+        put(b"\0" + "\n".join(l.split(" ")).encode())
+    words = re.findall(r'"([A-Za-z_-][A-Za-z_0-9-]{1,20})"', "".join(read(p).decode() for p in files("c/service/*.c", 200000)))
+    dict_of([f"\n{w}\n" for w in words] + [f'"{w}":' for w in words] + ["art_", "=", "[", "{", "]", "}", "crate.star", "SM_Pole", '"arguments":', "tools/call", "\n", "1e300", "-1"])
 elif of == "shelf":
     # Each file of each story: one length or number of its head another, one bit, cut, with the ones it was made into not there.
     for story in range(8):

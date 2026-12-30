@@ -49,15 +49,16 @@ def close(t, i):
     return None
 
 
-values, links = collections.defaultdict(set), collections.defaultdict(set)
+values, links, follows = collections.defaultdict(set), collections.defaultdict(set), collections.defaultdict(set)
 for t in OF.values():
     for m in NAMED.finditer(t): values[m[1]].add(m[2])
     for m in BEGINS.finditer(t):
         e = close(t, m.end() - 1)
         if e and e - m.start() < 400: links[m[1]].add(t[m.start():e])
+        if e and (n := BEGINS.match(t, e)) and (z := close(t, n.end() - 1)) and z - e < 400: follows[m[1]].add(t[e:z])
 values = {k: sorted(v) for k, v in values.items()}
 links = {k: sorted(v) for k, v in links.items()}
-names = sorted(links)
+follows = {k: sorted(v) for k, v in follows.items()}
 
 
 def number(x):
@@ -87,7 +88,7 @@ def changed(t):
             if k == 8: t = t[:m.start()] + t[e:]                                              # left out
             elif k == 9: t = t[:e] + t[m.start():e] + t[e:]                                   # twice
             elif k == 10: t = t[:m.start()] + dice.choice(links.get(m[1], [t[m.start():e]])) + t[e:]      # the same one of another recipe
-            else: t = t[:e] + dice.choice(links[dice.choice(names)]) + t[e:]                  # any, after it
+            elif m[1] in follows: t = t[:e] + dice.choice(follows[m[1]]) + t[e:]              # what comes after such a one elsewhere
     return t
 
 
@@ -97,7 +98,7 @@ def asks(which):
     j = lambda **k: json.dumps({**only, **k})
     return [["build", "r.star", *one]] * 3 + [["review", "r.star", j()], ["check", "r.star"], ["query", "r.star", json.dumps(dice.choice([{"layout": True}, {"walk": True}, *([{k: which} for k in ("bbox", "physics", "texels", "parts", "sizes", "sym", "kit")] + [{"clearance": [which, which]}, {"section": [which, .3]}, {"ray": {"from": [3, 3, 1], "dir": [-1, -1, -.2]}}, {"at": [0, 0, .5]}, {"height": [0, 0]}] if which else [])]))],
             ["view", "r.star", *(one or ["SM_X"]), "--size", "64"], ["view", "r.star", *(one or ["SM_X"]), "--overlay", dice.choice(["materials", "wear", "dirt", "parts", "uv", "maps", "textured", "clay"]), "--size", "64"],
-            ["render", "r.star", json.dumps({**({"of": one} if one else {}), "size": 48, "samples": 2})], ["film", "r.star", j(size=48)], ["rig", "r.star", j(size=48)],
+            ["render", "r.star", json.dumps({**({"of": one} if one else {}), "size": 48, "samples": 2})], ["film", "r.star", json.dumps({"size": 48, **({"figure": which} if which and which[:2] == "SK" else {})})], ["rig", "r.star", json.dumps({"figure": which} if which and which[:2] == "SK" else {})],
             ["export", "r.star", "out", *one], ["export", "r.star", "out", *one, "--godot"], ["export", "r.star", "out", *one, "--web"], ["convert", "r.star", "x.glb"],
             ["show", "r.star", "{}"], ["snap", "r.star", "{}"]]
 
