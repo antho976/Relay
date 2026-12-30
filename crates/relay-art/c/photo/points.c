@@ -411,10 +411,13 @@ Doc *photo_points(Mem *m, const char *root, const Json *req, unsigned threads) {
     const char *why = "";
     const Json *cam = json_get(req, "camera");
     for (size_t i = 0; i < sizeof NOT / sizeof *NOT; i++) if (json_get(req, NOT[i])->kind != JSON_NULL && !(cam->kind == JSON_TEXT && !strcmp(NOT[i], "camera"))) return folder_fail(m, SAY("%s does not go with points by name: there is no model yet", NOT[i]));
+    const Json *l = json_get(req, "lens");
+    const bool one = json_is(l, "one");
+    if (l->kind == JSON_TEXT && !one) return folder_fail(m, "lens is millimetres on 36, or \"one\": all photographs by one camera at one zoom");
     const Json *r = json_get(req, "reference");
-    if (r->kind != JSON_TEXT && !(r->kind == JSON_LIST && r->n == 1 && json_at(r, 0)->kind == JSON_TEXT)) for (int i = 0; i < 3; i++) if (json_get(req, ((const char *const[]){"turn", "tilt", "lens"})[i])->kind != JSON_NULL) return folder_fail(m, "turn, tilt and lens are of one photograph: put them in its {\"path\": .., \"turn\": ..}");
+    if (r->kind != JSON_TEXT && !(r->kind == JSON_LIST && r->n == 1 && json_at(r, 0)->kind == JSON_TEXT)) for (int i = 0; i < (one ? 2 : 3); i++) if (json_get(req, ((const char *const[]){"turn", "tilt", "lens"})[i])->kind != JSON_NULL) return folder_fail(m, "turn, tilt and lens are of one photograph: put them in its {\"path\": .., \"turn\": ..}");
     if (!shots_asked(m, root, req, threads, &a, &why) || !points_asked(m, req, &a, &why) || !size_asked(req, &a, &why)) return folder_fail(m, why);
-    const SolveAsk ask = {.points = &a.points, .shots = &a.how, .seen = a.seen.p, .n = a.seen.n, .size = {a.size[0], a.size[1], a.size[2]}, .mirror = a.mirror};
+    const SolveAsk ask = {.points = &a.points, .shots = &a.how, .seen = a.seen.p, .n = a.seen.n, .size = {a.size[0], a.size[1], a.size[2]}, .mirror = a.mirror, .one = one};
     if (!solve_shots(m, &ask, &is, &why)) return folder_fail(m, why);
     PhotoKept *kept = mem_grow(m, NULL, &(size_t){0}, a.shots.n, sizeof *kept);
     for (size_t i = 0; i < a.shots.n; i++) {

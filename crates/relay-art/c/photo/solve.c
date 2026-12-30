@@ -99,7 +99,7 @@ static void terms_of(Work *w, const double *turn) {
         near_(w, c + ROLL, 0., 1.5 * DEG);
         // Pictures of one thing are taken with much the same lens.
         if (s->lensed) near_(w, c + LENS, log(s->lens / 36.) + wide, .04);
-        else { two(w, SAME, c + LENS, shared, .15); AT(w->terms, w->terms.n - 1).to = wide; }
+        else { two(w, SAME, c + LENS, shared, a->one ? .002 : .15); AT(w->terms, w->terms.n - 1).to = wide; }
         near_(w, c + SIZE, AT(w->x, c + SIZE), .5);
         near_(w, c + ATX, 0., 2.); near_(w, c + ATY, 0., 2.);
     }

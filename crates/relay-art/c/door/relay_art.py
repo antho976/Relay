@@ -532,6 +532,13 @@ class Mesh:
         o.told = _shown({k: r[k] for k in ("off", "wrong") if k in r})
         return o
 
+    def on_photo(self, photo, p):
+        """Where places p (.., 3) of this mesh, such as maps["p"] of a bake, are on a photograph whose camera match keeps: (.., 3), its pixels across and down, and how squarely
+        it sees them there, 1 straight on, 0 hidden. What you draw on the photo goes onto the texture by it: o = low.on_photo("1", maps["p"]); see = o[..., 2] > .3;
+        mask[see] = drawn[o[see][:, 1].astype(int), o[see][:, 0].astype(int)]."""
+        p = np.asarray(p, np.float32)
+        return _job("onto", [{**self._arrays("mat"), "p": p.reshape(-1, 3)}], photos=[str(photo)])["arrays"]["xy"].reshape(p.shape)
+
     def smooth(self, size):
         """A copy whose form is rounded off where it is finer than so many metres, and as large as it was; the rest of it stays."""
         v, f = self.v.astype(np.float64), self.f

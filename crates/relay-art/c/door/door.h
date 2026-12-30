@@ -50,6 +50,7 @@ const char *door_make(Door *d);             // make.c: `say`, a recipe's own wor
 void door_slim(Mesh *s, unsigned threads);
 const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
+const char *door_onto(Door *d);             // onto.c: reads a photograph's camera in `root`
 const char *door_drawn(Door *d);            // drawn.c: reads photographs in `root`
 const char *door_bake(Door *d);
 const char *door_ways(Door *d);             // model.c

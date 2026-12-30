@@ -7,7 +7,6 @@ A first rough shape from pictures, in the right proportion; sculpt and clay go o
   False: not; fine= metres between points. `printed` says what is guessed and which picture does not fit: mend that first.
   s.over("right").limb([(300, 200, "mid", 12), (340, 260, "mid", 8)]).ball((410, 180, 0), 9, cut=True): clay on it from here on, in that picture's pixels
   and depths, as with seen= below. art_view(path, asset=.., photo="refs/side.png"): its outline on the picture.
-  Hollows, folds and fingers are not in it: draw those.
 To place points by photographs, or match a model to them: their cameras first. Name 6 to 12 points you see in two or more
 (tips, corners, rivets; far apart, some near and some far back), and one size:
 ```
@@ -15,7 +14,7 @@ art_match(reference=[{"path": "refs/1.jpg", "turn": 0}, {"path": "refs/2.jpg", "
   points={"ear_l": {"1": [743, 403], "2": [565, 278], "3": [674, 433]}, "ear_r": {"1": [508, 403], "3": [466, 441]},
           "beak": {"1": [630, 752], "2": [893, 688], "3": [748, 786], "x": 0}, "foot": {"1": [625, 1458], "2": [632, 1444], "z": 0}})
 ```
-  turn: the side it shows, about: 0 its front (-Y), 90 its left (+X), 180 back, -90 its right. Also tilt, lens, where you know them.
+  turn: the side it shows, about: 0 its front (-Y), 90 its left (+X), 180 back, -90 its right. Also tilt, lens, where known; lens="one" beside size: all by one camera.
   _l and _r are a mirrored pair, _l on ITS left, on your right from the front; x, y, z in metres where known: "x": 0 the middle plane,
   "z": 0 the ground; "ring": "rim" for points of one level circle. size: height, length (y) or width, from the one end of the points to the other.
 It answers: photos (each camera, kept by the photo's name; pixel_mm), points (metres), look_again (read wrong: where the rest has it), unsure (name it in one more photo, or say x, y, z). In the picture: yellow what you read, blue rings what was found.
@@ -26,8 +25,8 @@ Then clay in the photo's own pixels (cameras kept in art.photos.json, for git):
   c = c.limb([(632, 1380, "mid", 95), (650, 1100, "mid", 110), (560, 800, "mid", 80)]).ball("ear_l", 12).ball((750, 575, "mid+90"), 40, cut=True, both=True)
   (x, y, depth, ..): depth is "mid", the plane x = 0 (from the side), "mid+90": 90 pixels nearer than it, "beak" or "beak-20": as deep as that point; a
   number alone counts from a plane through the thing's middle straight across the view. "ear_l" alone is that point. Radii are pixels too. both=True mirrors over x = 0.
-  For a second photo: solid.clay(seen="photo:1").meld(c, join=0)..   A whole animal or person that takes the photo's pose: art_spec("forms")
+  For a second photo: solid.clay(seen="photo:1").meld(c, join=0)..
 Paint by it: tex.punch(tex.marks(along=[(640, 660), (820, 638)], seen="photo:2", both=True, shape="cut", size=(.0035, .0004), turn=90)): a hatched lip;
   tex.marks(on=tex.seen("photo:2", [outline]), shape="scale"): scales within it.
-After every change: art_view(recipe, photo="photo/1.jpg"): your outline on the photo, the clay beside it; near=[[x, y], "ear"]: close up; from="photo:2" looks through one.
+After every change: art_view(recipe, photo="photo/1.jpg"): your outline on the photo; near=[[x, y], "ear"]: close up; from="photo:2" looks through one.
 In each round art_match(path, reference=[..]): in mm what to move where: art_spec("review").

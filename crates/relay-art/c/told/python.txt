@@ -30,4 +30,4 @@ b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})
 Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; color of (h, w, 4) and cut=.5: feather and leaf cards, seen from both sides) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
 ra.ask("render", path="x.glb", light="product")  any call; ra.picture(path) a picture as an array
-  "match" finds the cameras of photos (topic photo); m.drawn_to("1", "side"): bent to their outlines
+  "match" finds the cameras of photos (topic photo); m.drawn_to("1", "side"): bent to their outlines; m.on_photo("1", maps["p"]): x, y there and how squarely seen (0 hidden) of each pixel: what you mark on a photo goes onto the texture

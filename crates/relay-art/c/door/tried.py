@@ -165,6 +165,14 @@ ra.ask("match", path="shown.glb", reference=photo)
 name = os.path.splitext(os.path.basename(photo))[0]
 drawn = ball(80, size=(.06, .05, .08)).drawn_to(name)
 told("drawn_to a photograph", abs(np.ptp(drawn.v[:, 0]) - .14) < .002 and abs(np.ptp(drawn.v[:, 2]) - .16) < .002, f"{np.ptp(drawn.v, axis=0).round(4)} {drawn.told}")
+# What the photo shows of its own mesh: the thing's pixels are where its places are said to be, its back is hidden, its rim is seen askew.
+taken = ra.picture(photo)[..., :3].astype(int)
+on = as_shown.on_photo(name, as_shown.v)
+dark = np.abs(taken - taken[3, 3]).sum(-1) > 24
+seen = on[:, 2] > .3
+at_ = on[seen][:, 1].astype(int), on[seen][:, 0].astype(int)
+told("on_photo puts places where the photo has them", seen[as_shown.v[:, 1] < -.03].all() and (on[as_shown.v[:, 1] > .01][:, 2] == 0).all() and dark[at_].mean() > .97
+     and abs(np.ptp(on[seen][:, 0]) / np.ptp(np.nonzero(dark)[1]) - .97) < .05 and on[:, 2].max() > .99, f"front {seen[as_shown.v[:, 1] < -.03].mean()}, back {on[as_shown.v[:, 1] > .01][:, 2].max()}, most {on[:, 2].max()}, {seen.sum()} seen, {dark[at_].mean()} on it, {np.ptp(on[seen][:, 0])} wide of {np.ptp(np.nonzero(dark)[1])}")
 
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),

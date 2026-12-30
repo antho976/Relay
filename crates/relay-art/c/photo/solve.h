@@ -14,8 +14,8 @@ LIST(SolveSeen, SolveSeens);
 /// `turn`, `tilt` in degrees and `lens` in mm on 36, about, where they are said. `sharp`: how many pixels a point is read wrongly by, as a rule.
 typedef struct { double wide, high, sharp; bool turned, tilted, lensed; double turn, tilt, lens; } SolveShot;
 LIST(SolveShot, SolveShots);
-/// `mirror`: the axis across which pairs lie, 0 for x (the middle plane is x = 0) or 1 for y. `size`: how far the points reach across x, y and z in metres, 0 where nobody said.
-typedef struct { const SolvePoints *points; const SolveShots *shots; const SolveSeen *seen; size_t n; double size[3]; size_t mirror; } SolveAsk;
+/// `mirror`: the axis across which pairs lie, 0 for x (the middle plane is x = 0) or 1 for y. `size`: how far the points reach across x, y and z in metres, 0 where nobody said. `one`: all taken with one lens.
+typedef struct { const SolvePoints *points; const SolveShots *shots; const SolveSeen *seen; size_t n; double size[3]; size_t mirror; bool one; } SolveAsk;
 
 /// A camera round (0, 0, 0) of the answer's metres: turn, tilt and roll in degrees, how far off, `f` its focal length in heights of the picture, and how far beside the
 /// middle it looks, in metres across and up. `sure`: one standard error of turn, tilt, lens (a share of it).

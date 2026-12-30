@@ -497,6 +497,36 @@ static void solved(Mem *m, uint32_t *s, int i) {
     if (wrong == 1 && !(o.odd.n && seen.p[o.odd.p[0].seen].shot == 2 && seen.p[o.odd.p[0].seen].point == 8)) SAY("things %d: the point read wrong is not found\n", i);
     if (wrong != 1 && o.odd.n > 1) SAY("things %d: %zu points are said to be wrong and are not\n", i, o.odd.n);
 }
+/// Photographs by one camera of a thing on a turntable: told so, all have one lens, and it is nearer the true one than where each has its own.
+static void one_lens(void) {
+    double off[2] = {0., 0.};
+    for (uint32_t go = 1; go <= 12; go++) for (int one = 0; one < 2; one++) {
+        Mem m;
+        mem_open(&m);
+        uint32_t s = go * 77u;
+        SolvePoints points = {0};
+        SolveShots how = {0};
+        SolveSeens seen = {0};
+        const double f = 1.6 + 1.2 * (double)real(&s);
+        D3s at = {0};
+        for (int k = 0; k < 10; k++) { PUSH(&m, at, d3(.3 * (double)real(&s) - .15, .4 * (double)real(&s) - .2, k ? .3 * (double)real(&s) : 0.)); PUSH(&m, points, ((SolvePoint){.pair = -1, .ring = -1, .has = {false, false, !k}})); }
+        for (int c = 0; c < 5; c++) {
+            const SolveShot shot = {.wide = 1280., .high = 1500., .sharp = 3.7, .turned = true, .turn = 40. * c - 80.};
+            const SolveCam cam = {.turn = shot.turn + 6. * (double)real(&s) - 3., .tilt = 12., .f = f, .away = .3 * f / .7, .at = {0., .15}};
+            PUSH(&m, how, shot);
+            for (size_t p = 0; p < at.n; p++) { SolveSeen q = {.shot = (size_t)c, .point = p}; solve_on(&cam, &shot, at.p[p], q.at); for (int k = 0; k < 2; k++) q.at[k] += 2.5 * bell(&s); PUSH(&m, seen, q); }
+        }
+        Solved o;
+        const char *why;
+        if (!solve_shots(&m, &(SolveAsk){.points = &points, .shots = &how, .seen = seen.p, .n = seen.n, .size = {0., 0., .3}, .one = one}, &o, &why)) SAY("one lens %u: %s\n", go, why);
+        double lo = 1e9, hi = 0.;
+        for (int c = 0; c < 5; c++) { lo = least(lo, o.cams.p[c].f); hi = most(hi, o.cams.p[c].f); off[one] += fabs(log(o.cams.p[c].f / f)) / 60.; }
+        if (one && hi / lo > 1.01) SAY("one lens %u: %.3f to %.3f\n", go, lo, hi);
+        mem_close(&m);
+    }
+    if (getenv("SAID")) printf("lens off by %.3f each its own, %.3f as one\n", off[0], off[1]);
+    if (!(off[1] < off[0] && off[1] < .12)) SAY("the lens is off by %.3f as one, by %.3f each its own\n", off[1], off[0]);
+}
 static int points(int n) {
     static const float FROM[3][3] = {{4.f, 9.f, 60.f}, {-83.f, 5.f, 60.f}, {-38.f, 14.f, 60.f}}, AT_[9][3] = {{-.06f, -.05f, 0.f}, {.07f, .06f, .03f}, {.07f, -.05f, .03f}, {-.03f, -.13f, .19f}, {.04f, -.12f, .24f}, {.035f, -.01f, .3f}, {-.06f, .06f, 0.f}, {-.06f, -.05f, .03f}, {.04f, -.13f, .19f}};
     static const char *const NAMES[] = {"sole", "heel", "toe", "chin", "brow", "ear tip", "back foot", "right toe", "jaw"};
@@ -507,6 +537,7 @@ static int points(int n) {
     uint32_t s = 11;
     uint64_t h = 1;
     for (int i = 0; i < n; i++) { Mem m; mem_open(&m); solved(&m, &s, i); mem_close(&m); }
+    one_lens();
     if (!mkdtemp(top)) SAY("no folder to be had\n");
     Mem m;
     mem_open(&m);

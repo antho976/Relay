@@ -455,6 +455,32 @@ static void drawn(void) {
             was = v;
         }
     }
+    // Where its points are on the photograph: 1,000 pixels a metre from its middle, those behind hidden, and one that is no number nowhere.
+    {
+        Ball b = ball(&m, .06f, v3(.0011f, 0.f, .0017f));             // not even: no line of sight goes through two corners
+        const float bad = NAN;
+        Floats all = {0};
+        SIZED(&m, all, b.v.n * 3 + 3);
+        float *p = all.p;
+        for (size_t i = 0; i < b.v.n; i++) for (int q = 0; q < 3; q++) p[i * 3 + (size_t)q] = b.v.p[i].c[q];
+        for (int q = 0; q < 3; q++) p[b.v.n * 3 + (size_t)q] = bad;
+        PUSH(&m, b.all, ((ImportArray){.name = "p", .kind = 'f', .size = 4, .rows = b.v.n + 1, .deep = 1, .each = 3, .p = (const uint8_t *)p}));
+        const Bytes file = import_npz_of(&m, b.all.p, b.all.n);
+        JsonWrong w;
+        const Tree *q = jot_read(&m, jot_t("{\"do\": \"onto\", \"photos\": [\"egg\"]}"), &w);
+        Door d = {.m = &m, .req = q, .root = dir, .threads = 3, .say = jot_object(&m)};
+        DoorNames names = {0};
+        Bytes glb = {0};
+        PUSH(&m, names, "a.npz");
+        if ((why = door_do(&d, "onto", &names, &file, &glb))) SAY("onto: %s", why);
+        const float *o = (const float *)(const void *)d.out.p[0].p;
+        for (size_t i = 0; i < b.v.n; i++) {
+            const V3 v = b.v.p[i];
+            if (fabsf(o[i * 3] - 120.f - v.c[0] * 1000.f) > 2.f || fabsf(o[i * 3 + 1] - 120.f + v.c[2] * 1000.f) > 2.f) SAY("onto: point %zu is at %.1f, %.1f", i, (double)o[i * 3], (double)o[i * 3 + 1]);
+            if (v.c[1] < -.03f ? o[i * 3 + 2] < .1f : v.c[1] > .01f && o[i * 3 + 2] > 0.f) SAY("onto: point %zu, %.3f behind the middle, is seen by %.2f", i, (double)v.c[1], (double)o[i * 3 + 2]);
+        }
+        if (o[b.v.n * 3 + 2] != 0.f) SAY("onto: what is no number is seen");
+    }
     static const char *const LEFT[] = {"egg.png", "else.png", ".relay-art/cameras.json"};
     for (size_t i = 0; i < 3; i++) { snprintf(at, sizeof at, "%s/%s", dir, LEFT[i]); unlink(at); }
     snprintf(at, sizeof at, "%s/.relay-art", dir);
