@@ -408,7 +408,10 @@ if num("end",24):
             h=[hashlib.sha256(open(fresh+"/"+y,"rb").read()).hexdigest()[:16] for y in [f]+(["own.glb"] if n=="own" else [])]
             if h==deps: break
         else: continue
-        w.root=fresh; c=w.words(q); c.insert(1,"--local"); r=subprocess.run(c,env=e2,capture_output=True)
+        w.root=fresh
+        # A draft of a figure is of the whole one where that lies on the shelf, and says so where it does not.
+        if q.get("draft") and n in FIGS: b=w.words({"op":"build","recipe":f}); b.insert(1,"--local"); subprocess.run(b,env=e2,capture_output=True)
+        c=w.words(q); c.insert(1,"--local"); r=subprocess.run(c,env=e2,capture_output=True)
         try: a=json.loads(r.stdout)
         except ValueError: wrong("alone",q=q,why=(r.stdout+r.stderr)[-300:].decode(errors="replace")); continue
         has={}; files_in(a,fresh,has)
