@@ -1,4 +1,6 @@
 relay-art: from a recipe, or a mesh you have, to a game asset: form, UVs, painted pictures, LODs, collision, checks, .glb.
+You have the whole say: form by hand from points, strokes, sections, or a mesh of your own program; paint in layers you place by cause, your own pictures, or your
+own code for every pixel (worked through: art_spec("rust")). What is ready is only quicker.
 Read the topics of what you make before that work: art_spec("clay"), several at once: art_spec("clay photo textures"), 300 to 1500 tokens each. Rare things are on
 a second page, named at the end of the first. Anything else in your own words, art_spec("a torn sail"), or a call, art_spec("tex.stamp"): how to go about it, and the lines that tell it.
 Any subject, by general means:
@@ -7,7 +9,7 @@ Any subject, by general means:
   solids     a prop of parts: cut, join, bevel, bend, copies; modelling: sweeps, rope, chain, bolts, gears, text, melting, mending
   sculpt     worn, chipped, cracked, snapped, tooled: anything seen close
   adopt      a mesh there is already: your own program's (below), AI-made, scanned, bought
-  textures   paint of any stuff, wear, dirt, lettering, stitches; materials: glass, liquid, wax, glow, sheer
+  textures   paint of any stuff, wear, dirt, lettering, stitches; rust: paint lost, halos, runs, by layers or own code; materials: glass, liquid, wax, glow, sheer
   cloth      falls, hangs, is worn; sewing: pleats, straps, ribbons; figures: bones, skin and what is worn; clips: any movement
   render     finished pictures; sets: icons, sprites, tiles, maps; atmosphere: mood, smoke, fire; effects: orbs, beams, blasts
 Ready parts and generators, quick, alike each time:

@@ -291,7 +291,7 @@ EVERY = [
 AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid", "tufts"): ("a_solid", "strokes"), ("tex", "ornament"): ("tex", "engrave"), ("solid", "openwork"): ("tex", "engrave"),
     ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge")}
 # Words before = that are no option of a call.
-WORDS = set("x y z slides turns stones v f c".split())        # v, f, c: what np.savez writes
+WORDS = set("x y z slides turns stones v f c tri".split())        # v, f, c, tri: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
@@ -307,7 +307,6 @@ solid.tube: bend cap closed  # as an Asset's
 solid.scatter: density by seed turn lean sink overlap  # as a solid's own scatter, one line above it
 solid.blend: of r fine tris  # a.blend(b, ..) with all of them in one list
 a.*: grain uv wear_all offset uvscale  # core.txt: every shape takes them
-an_rng.uniform: a b  # Python's own, core.txt
 an_rng.randint: a b
 an_rng.gauss: mu sigma
 an_rng.choice: items

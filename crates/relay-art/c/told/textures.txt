@@ -36,7 +36,7 @@ On a place
     gap (degrees open), soft, uneven=.3, seed, what="cut"|"in"|"rim"|"each")  punched scales, chisel cuts, pits, by the thousand
   tex.punch(marks, deep=.0002, lip=.15, dirt=.5, color, shine=.3)  layers that cut them in, dirt in the cut, its lip rubbed bright
   seen="photo:1", both=True (mirrored) in marks, line, stitch, seam, inlay: points are that photo's pixels. tex.seen("photo:1", outline, soft=3, both): 1 on what it shows there
-A stuff that is not in the list: three scales, then the shape's own story.
+Paint that peels, rusts and runs, a whole example: art_spec("rust"). A stuff that is not in the list: three scales, then the shape's own story.
 ```
 n = tex.noise
 old_bell = [
