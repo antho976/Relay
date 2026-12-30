@@ -1453,7 +1453,8 @@ static void meant(unsigned threads) {
         {STAR_("(0, -.05, .05), .04", ", dir=(0, 0, 1), deep=.001"), "\"op\":\"build\"", "falls on nothing of its material", NULL}, {STAR_("(0, -.5, .05), .04", ""), "\"op\":\"build\"", "is 0.45 m off the skin", NULL},
         {STAR_("(0, -.05, .05), .001", ""), "\"op\":\"build\"", "a stamp 1.0 mm", NULL},
         {NULL, "\"op\":\"build\",\"path\":\"m.star\",\"asset\":\"SM_Cup\"", "\"ok\":true", NULL}, {NULL, "\"op\":\"view\",\"name\":\"SM_Cup\",\"size\":\"96x64\",\"yaw\":20", "\"width\":96", NULL},
-        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":[64,96],\"views\":\"front\"", "\"width\":96", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":\"large\"", "size is pixels a side", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":[64,96],\"views\":\"front\"", "\"width\":96", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":\"large\"", "`size` is a number, not", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64.4,\"zoom\":\"2\"", "\"width\":64", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"zoom\":\"3x\"", "`zoom` is a number, not", NULL}, {NULL, "\"op\":\"diff\",\"a\":\"SM_Cup\",\"b\":\"SM_Cup\",\"picture\":\"maybe\"", "`picture` is true or false", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"left\"", "SM_Cup.sight", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":[\"front\",\"back\"]", "SM_Cup.sight", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"sideways\"", "views is sheet", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"turn\":20,\"from\":[[90,0]]", "\"ok\":false", NULL}};
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -1464,7 +1465,7 @@ static void meant(unsigned threads) {
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
         JsonWrong w;
         if (OF[i].text) put(jot_fmt(&m, "%s/m.star", root), OF[i].text, strlen(OF[i].text));
-        const char *recipe = strstr(OF[i].ask, "m.star") ? "" : ",\"recipe\":\"m.star\"";
+        const char *recipe = strstr(OF[i].ask, "m.star") || strstr(OF[i].ask, "diff") ? "" : ",\"recipe\":\"m.star\"";
         const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s%s,\"root\":\"%s\"}", OF[i].ask, recipe, root)), &w), -1);
         const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
         if (!strstr(said, OF[i].has) || (OF[i].hasnt && strstr(said, OF[i].hasnt))) SAY("%s of\n%s  %s\n", OF[i].ask, OF[i].text ? OF[i].text : "the last", said);
