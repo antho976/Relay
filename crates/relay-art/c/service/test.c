@@ -33,6 +33,7 @@
 // run: ends 6
 // run: sweep 60
 // run: left 1
+// run: tally 60
 // run: spoilt 1
 // run: states 1
 // run: tiles 4
@@ -53,6 +54,7 @@
 // run: shared 300
 // run: listed 3000
 // threads: side 8
+// threads: tally 60
 // threads: falls 8
 // threads: daemon 25
 // threads: turns 5
@@ -843,6 +845,45 @@ static void sweep(int many) {
     mem_close(&m);
     printf("%d files, %zu halves taken away\n", many, halves_);
 }
+/// Many at once who ask how it stands: its numbers are put together by whoever asks.
+typedef struct { const char *path; int many; } Tally;
+static void *tallied(void *of) {
+    const Tally *x = of;
+    Mem m;
+    Text last;
+    mem_open(&m);
+    const int fd = line_to(x->path);
+    for (int i = 0; i < x->many; i++) {
+        const char *id = jot_fmt(&m, "\"s%d.\"", i);
+        tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"stats\",\"id\":%s}\n", id)));
+        if (until(&m, fd, id, &last) != 1) SAY("stats are not answered\n");
+    }
+    close(fd);
+    mem_close(&m);
+    return NULL;
+}
+static void tally(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Text last;
+    mem_open(&m);
+    work_in(&m, dir);
+    const Tally x = {fmt3(&m, dir, "run/a.sock"), many};
+    const pid_t pid = daemon_of(&m, x.path, fmt3(&m, dir, "shelf"));
+    pthread_t t[6];
+    for (int i = 0; i < 6; i++) if (pthread_create(&t[i], NULL, tallied, (void *)(uintptr_t)&x)) SAY("no thread\n");
+    for (int i = 0; i < 6; i++) pthread_join(t[i], NULL);
+    const int fd = line_to(x.path);
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
+    if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
+    int status = -1;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    if (status) SAY("it ended with %d\n", status);
+    close(fd);
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d times six asked at once\n", many);
+}
 /// What a call that was killed, or had no room left, leaves: nothing that the next one does not take away, and no folder half new.
 static const Tree *left_ask(Service *v, Mem *m, const char *root, const char *ask) {
     JsonWrong w;
@@ -1547,6 +1588,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "left")) left();
+    else if (!strcmp(argv[1], "tally")) tally(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
