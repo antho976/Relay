@@ -284,7 +284,7 @@ def f_effects(m):
 def f_air(m): one(m); m.shots.append(m.pick(', mood="%s"' % m.pick("saint", "hero", "forge", "moonlit", "crypt", "battle"), ", haze=.3", ', motes="%s"' % m.pick("embers", "sparks", "dust", "ash", "snow"), ', rays="%s"' % m.pick("window", "slats", "leaves"), ', smoke={"from": [0, 0, .5], "kind": "%s", "size": 1}' % m.pick("incense", "smoke", "steam", "fire", "torch", "dust"), ', grade="noir", vignette=.6', ', light="%s"' % m.pick("day", "icon", "night", "crypt", "even"), ', sky="%s"' % m.pick("dusk", "storm", "night", "clear"), ', floor="shadow"', ', relief=True', ", halo=True"))
 def f_sheet(m):
     one(m); names = ", ".join(f'"{n}"' for _, n, _ in m.things[-3:]); k = m.pick("icons", "cards", "tiles", "map", "icons")
-    more = m.some(.3, '"frame": "%s"' % m.pick("square", "circle", "hex", "shield", "diamond")) + m.some(.3, '"outline": True') + m.some(.4, '"pixel": ' + m.pick("8", '"gameboy"', '"pico8"')) + m.some(.2, '"apart": True') + m.some(.2, '"relief": True')
+    more = m.some(.3, '"frame": "%s"' % m.pick("square", "circle", "hex", "shield", "diamond")) + m.some(.3, '"outline": True') + m.some(.4, '"pixel": ' + m.pick("8", '"gameboy"', '"pico8"')) + m.some(.2, '"apart": True')
     m.shots.append({"icons": f', set={{"kind": "icons"{more}}}, of=[{names}], size={m.pick(32, 64)}', "cards": f', set="cards", of=[{names}]', "tiles": f', set={{"kind": "tiles", "cell": 1, "grid": "{m.pick("iso", "square", "hex")}"}}, of=[{names}], size=[64, 32]', "map": f', set={{"kind": "map", "style": "{m.pick("drawn", "real", "plan")}"}}, size=128'}[k])
     if k == "map" and not m.level: m.say(f"put({m.things[-1][0]}, (0, 0, 0))")
 def f_guide(m):
@@ -367,12 +367,13 @@ def ask(program, text, how, keep=None):
         if v.get("error") or not v.get("ok"): tell("refused", "export " + how["way"] + ": " + (v.get("error") or o[:500])); return found, took
         one = files(f"{t}/w/out")
         if not one: tell("blank", "export wrote nothing")
+        if sum(took.values()) > SECONDS / 4 and not how.get("shot"): return found, took          # so much time gives more finds elsewhere
         a[2] = "out2"; o2, e2, end2 = call(*a, daemon=dm); w = answer(o2, e2, end2, "export again")
         if w is not None:
             two = files(f"{t}/w/out2"); off = sorted(k for k in one.keys() | two.keys() if one.get(k) != two.get(k))
             if w.get("error"): tell("unlike", "export again is refused: " + w["error"])
             elif off: tell("unlike", "export again: " + ", ".join(off[:6]))
-        if how.get("anew"):
+        if how.get("anew") and sum(took.values()) < SECONDS / 4:
             a[2] = "out3"; o3, e3, end3 = call(*a, shelf="cache3", threads="1"); w = answer(o3, e3, end3, "export anew")
             if w is not None:
                 three = files(f"{t}/w/out3"); off = sorted(k for k in one.keys() | three.keys() if one.get(k) != three.get(k))
@@ -472,4 +473,4 @@ def main():
             for q in fs[i + 1:]: k = tuple(sorted((p, q))); all_[k] += 1; good[k] += not any(f[0] != "refused" for f in x["found"])
     names = list(FEATURES) + ["look:" + x for x in LOOKS]; pairs = [tuple(sorted((p, q))) for i, p in enumerate(names) for q in names[i + 1:] if not (p.startswith("look:") and q.startswith("look:"))]
     print(f"{len(pairs)} pairs: {sum(all_[p] > 0 for p in pairs)} met, {sum(good[p] > 0 for p in pairs)} without trouble at least once"); print("never without:", ", ".join(f"{p}+{q} ({all_[p, q]})" for p, q in pairs if not good[p, q])[:6000])
-main()
+if __name__ == "__main__": main()

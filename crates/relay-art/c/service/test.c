@@ -13,6 +13,8 @@
 //   test own <n>         the surface under each pixel written out by n threads, a paint made on it taken in, seen when it is changed, refused on another shape
 //   test photo 1         a clay without pictures looked at on its photograph, whole and close up
 //   test states 1        a thing in its states: what may stay on the whole one may stay on them; the manifest and a scene for Godot name them
+//   test mixed <folder>  recipes of features that met each other nowhere before and broke something (pairs/things.py): each is exported for both engines
+//                        by its own checks, twice; one that begins with `# refused: ` is refused in those words
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test marks <n>       marks on a wall handed to both engines three times, painted on n threads, from the disk and on one: the same files, soft-edged each time
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
@@ -34,6 +36,7 @@
 // run: sweep 60
 // run: spoilt 1
 // run: states 1
+// run: mixed ../tests/mixed
 // run: tiles 4
 // run: marks 3
 // run: small 2
@@ -1236,6 +1239,31 @@ static void states(void) {
     mem_close(&m);
     puts("states: exported with their whole one, and told in order");
 }
+static void mixed(const char *folder) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m; mem_open(&m);
+    const char *root = work_in(&m, dir); Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    static const char RULE[] = "[defaults]\nbudget = 2000000\nclose = false\ntexels = [1, 1000000]\n"; put(fmt3(&m, root, "art.toml"), RULE, sizeof RULE - 1);
+    struct dirent **all; const int n = scandir(folder, &all, NULL, alphasort); int had = 0;
+    if (n < 0) SAY("%s: no such folder\n", folder);
+    for (int i = 0; i < n; i++) {
+        const char *name = jot_fmt(&m, "%s", all[i]->d_name);
+        Bytes b = {0}; Wrong no; JsonWrong w; Text word = {0};
+        if (!jot_ends(jot_t(name), ".star")) continue;
+        if (!file_load(&m, fmt3(&m, folder, name), 1 << 20, &b, &no)) SAY("%s: %s\n", name, no.why);
+        put(fmt3(&m, root, name), b.p, b.n);
+        static const char HEAD[] = "# refused: ";
+        if (b.n > sizeof HEAD && !memcmp(b.p, HEAD, sizeof HEAD - 1)) { word.p = (const char *)b.p + sizeof HEAD - 1; while (word.p[word.n] != '\n') word.n++; }
+        for (int k = 0; k < 4; k++) {
+            const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"%s\",\"dir\":\"out%d_%d\"%s,\"root\":\"%s\"}", name, i, k % 2, k % 2 ? ",\"engine\":\"godot\"" : "", root)), &w), -1);
+            const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+            if (word.n ? !strstr(said, jot_fmt(&m, "%.*s", TREE_T(word))) : !jot_yes(jot_get(a, "ok"))) SAY("%s, %d: %s\n", name, k, said);
+        }
+        had++;
+    }
+    service_close(v); walk(dir, true); mem_close(&m);
+    printf("mixed: %d recipes\n", had);
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -1450,6 +1478,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "falls")) falls(atoi(argv[2]), false);
     else if (!strcmp(argv[1], "ends")) falls(atoi(argv[2]), true);
     else if (!strcmp(argv[1], "states")) states();
+    else if (!strcmp(argv[1], "mixed")) mixed(argv[2]);
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
