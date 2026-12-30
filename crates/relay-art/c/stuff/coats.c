@@ -77,6 +77,16 @@ static Field own_field(Mem *m, const RFieldOwn *of, const char *said, const Stuf
     return above(&NEW(m, OwnAsk, a)->what, 12);
 }
 
+static Field strokes(Mem *m, const RStrokes *of, RStrokesIs is, const RPaintStrokes *paint_, const char *said, const StuffKit *kit) {
+    StrokesAsk a = {.what = {STUFF_STROKES, said}, .of = of, .is = is, .set = word_of(m, call_json_text(m, recipe_way_RStrokes(), of)), .on = may(m, of->on, kit), .tone = may(m, of->tone, kit), .paint = paint_};
+    if (of->along.a.n) { PaintWay w = stuff_way(m, &of->along); a.along = NEW(m, PaintWay, w); }
+    Field all = above(&NEW(m, StrokesAsk, a)->what, 12);
+    // As marks have theirs: what they are asked by is looked through with all other fields.
+    if (a.on) PUSH(m, all.of, *a.on);
+    if (a.tone) PUSH(m, all.of, *a.tone);
+    return all;
+}
+
 Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
 #define SAID word_of(m, call_json_text(m, recipe_way_RField(), f))
 #define ONE_IN(of_) Fields in = {0}; Field one = stuff_field(m, of_, kit); PUSH(m, in, one)
@@ -138,6 +148,9 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
             if (a.on) PUSH(m, all.of, *a.on);
             return all;
         }
+        case FIELD_STROKES: return strokes(m, f->strokes.of, f->strokes.is_, NULL, SAID, kit);
+        case FIELD_BETWEEN: return above(&NEW(m, BetweenAsk, {.what = {STUFF_BETWEEN, SAID}, .at = &f->between.at, .of = f->between.is_.p, .each = 1, .sharp = f->between.sharp})->what, 1);
+        case FIELD_JOINT: return above(&NEW(m, JointAsk, {.what = {STUFF_JOINT, SAID}, .r = f->joint})->what, 12);
         case FIELD_OWN: return own_field(m, &f->own, SAID, kit);
         case FIELD_SEEN: return above(&NEW(m, SeenAsk, {.what = {STUFF_SEEN, SAID}, .of = &f->seen})->what, 12);
         case FIELD_SERPENT: return above(&NEW(m, SerpentAsk, {.what = {STUFF_SERPENT, SAID}, .lore = serpent_lore(m, &f->serpent.of), .whose = word_of(m, call_json_text(m, recipe_way_RSerpents(), &f->serpent.of)), .is = f->serpent.is_, .drawn = f->serpent.drawn})->what, 12);
@@ -165,6 +178,8 @@ static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
         }
         case PAINT_OWN: return (Paint){.is = PAINT_SCAN, .scan = own_field(m, &(RFieldOwn){p->own, OWN_IS_COLOR}, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), kit).what};
         case RPAINT_PRINT: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, PrintAsk, {.what = {STUFF_PRINT, word_of(m, call_json_text(m, recipe_way_RPrint(), &p->print))}, .kit = kit, .of = &p->print, .color = true})};
+        case PAINT_STROKES: return (Paint){.is = PAINT_SCAN, .scan = strokes(m, p->strokes.of, STROKES_IS_PAINT, &p->strokes, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), kit).what};
+        case PAINT_BETWEEN: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, BetweenAsk, {.what = {STUFF_BETWEEN, word_of(m, call_json_text(m, recipe_way_RPaint(), p))}, .at = &p->between.at, .of = p->between.is_.n ? p->between.is_.p->c : NULL, .each = 3, .sharp = p->between.sharp})};
         default: break;
     }
     const RPaintScan *s = &p->scan;
@@ -177,7 +192,7 @@ Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit) {
     Coats out = {0};
     for (size_t i = 0; i < of->n; i++) {
         const RLayer *l = &of->p[i];
-        Coat c = {.level = l->level, .fill = l->fill, .multiply = l->multiply};
+        Coat c = {.level = l->level, .fill = l->fill, .wet = l->wet, .multiply = l->multiply};
         c.color = paint(m, l->color, kit);
         c.glow = paint(m, l->glow, kit);
         c.rough = may(m, l->rough, kit);

@@ -1351,7 +1351,9 @@ WORDS(RAdoptIs, "Adopted", LOWER,
     // 1 on its own skin, 0 on what is new.
     U(ADOPT_IS_OWN, "Own")
     // How near its colour is to `to`: 0 at `by`.
-    U(ADOPT_IS_NEAR, "Near"))
+    U(ADOPT_IS_NEAR, "Near")
+    // How light its colour is to the eye, 0 on nothing.
+    U(ADOPT_IS_LIGHT, "Light"))
 // A picture of one's own lies there: its middle at `at`, `up` up on it, looking `dir` (into the surface; none: the nearest); so wide and high in metres,
 // 0 high: as the picture is; `deep`: how far from `at` it reaches.
 STRUCT(RAdoptLaid, "AdoptLaid",
@@ -1440,6 +1442,63 @@ BOX(RPunchesBox, RPunches)
 FIELDS(RFieldPunch,
     F(RPunchesBox, of, 0)
     F(RPunchIs, is_, 0))
+// Paint laid by hand, stroke over stroke, each on the surface as it stands there: c/brush/brush.h. No Rust has these.
+WORDS(RStrokesHow, "StrokesHow", LOWER,
+    // One along each line; as many short ones as cover what `on` says; what runs down from places.
+    U(STROKES_DRAWN, "Drawn")
+    U(STROKES_DABS, "Dabs")
+    U(STROKES_RUNS, "Runs"))
+WORDS(RStrokesIs, "StrokesIs", LOWER,
+    // How much of the surface is covered, 0 to 1.
+    U(STROKES_IS_PAINT, "Paint")
+    // A number for each stroke, 0 to 1, that of the upper one where they lie over each other; 0 off them.
+    U(STROKES_IS_EACH, "Each")
+    // How thick the paint lies, 0 to 1: ridges of the hairs, pushed up at the rim.
+    U(STROKES_IS_THICK, "Thick")
+    // 0 where a stroke begins, 1 at its end.
+    U(STROKES_IS_ALONG, "Along"))
+STRUCT(RStrokes, "Strokes",
+    F(RStrokesHow, how, 0)
+    // The lines drawn, or the way dabs lie; where runs begin; or all that is over .5 of `on`.
+    F(RLines, along, ANY)
+    F(RLineOns, at, ANY)
+    F(RFieldMay, on, ANY)
+    // Which colour a stroke has, 0 to 1, asked at its middle.
+    F(RFieldMay, tone, ANY)
+    // Metres: how broad from its beginning to its end, evenly spread; how long; how far apart.
+    F(Reals, wide, 0)
+    F(double, long_, 0)
+    F(double, every, 0)
+    F(RD3Opt, dir, ANY)
+    // Degrees off that way.
+    F(double, turn, 0)
+    // 0 a spray, 1 a stiff dry brush; how soft its rim is; when it runs out of paint, of its length; how much one covers; how unlike they are.
+    F(double, hair, 0)
+    F(double, soft, 0)
+    F(double, load, 0)
+    F(double, much, 0)
+    F(double, uneven, 0)
+    F(uint32_t, seed, 0)
+    F(uint8_t, both, ANY))
+BOX(RStrokesBox, RStrokes)
+FIELDS(RFieldStrokes,
+    F(RStrokesBox, of, 0)
+    F(RStrokesIs, is_, 0))
+// Numbers or colours at places, and all between them: c/brush/between.c.
+FIELDS(RFieldBetween,
+    F(D3s, at, 0)
+    F(Reals, is_, 0)
+    F(double, sharp, 0))
+FIELDS(RPaintBetween,
+    F(D3s, at, 0)
+    F(D3s, is_, 0)
+    F(double, sharp, 0))
+FIELDS(RPaintStrokes,
+    F(RStrokesBox, of, 0)
+    // Those between which each stroke's own lies; or one for each place of `at`, and each stroke has what lies between them at its middle.
+    F(D3s, colours, 0)
+    F(D3s, at, ANY)
+    F(double, sharp, ANY))
 // What an outline drawn on a photograph shows of the model.
 FIELDS(RFieldSeen,
     F(D3, right, 0)
@@ -1601,7 +1660,11 @@ ENUM(RField, "Field", LOWER,
     // How much of a place is covered by a print.
     V(FIELD_PRINT, "Print", RPrint, print)
     // A bird's feathers.
-    V(FIELD_PLUME, "Plume", RFieldPlume, plume))
+    V(FIELD_PLUME, "Plume", RFieldPlume, plume)
+    V(FIELD_STROKES, "Strokes", RFieldStrokes, strokes)
+    V(FIELD_BETWEEN, "Between", RFieldBetween, between)
+    // 1 where another part touches, 0 from so many metres off it.
+    V(FIELD_JOINT, "Joint", double, joint))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)
@@ -2616,7 +2679,9 @@ STRUCT(RLayer, "Layer",
     // angle): each stroke of a hand over velvet turns another shade from every side. No height says that: a slope ends somewhere.
     F(RField3May, lean, ANY)
     // What the material is besides its paint, for one that is hardly a paint: glass, velvet ([`stuff::KINDS`]).
-    F(RTextOpt, like, ANY))
+    F(RTextOpt, like, ANY)
+    // How much of what it lies on comes up into it, 0 to 1, as wet paints mix: yellow on blue is green.
+    F(double, wet, NEWER))
 
 // src/tex/cover.rs
 // One stuff of a cover, and where it lies. The first lies everywhere and has no rule.
@@ -3139,7 +3204,9 @@ ENUM(RPaint, "Paint", LOWER,
     V(PAINT_SCAN, "Scan", RPaintScan, scan)
     V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt)
     V(PAINT_OWN, "OwnPaint", ROwnPaint, own)
-    V(PAINT_PRINT, "Print", RPrint, print))
+    V(PAINT_PRINT, "Print", RPrint, print)
+    V(PAINT_STROKES, "Strokes", RPaintStrokes, strokes)
+    V(PAINT_BETWEEN, "Between", RPaintBetween, between))
 MANY(RSteps, RStep)
 
 // src/recipe.rs

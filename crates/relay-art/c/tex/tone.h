@@ -11,7 +11,7 @@ typedef struct { PaintIs is; D3 one; Field field; D3s colours; const void *scan;
 typedef struct {
     Paint color, glow;
     const Field *rough, *metal, *height, *mask, *alpha, *lean;     // `lean`: three, or none
-    double level, fill;
+    double level, fill, wet;       // `wet`: how much of what it lies on comes up into it, mixed as pigments are
     bool multiply;
     uint8_t grain;                 // which fine tile is its last millimetre, 0 for one said to have none, and how many times its true size;
                                    // a size of 0: it says nothing of it, and what lies under it stays
@@ -26,6 +26,8 @@ typedef struct { void *of; bool (*color)(void *of, const void *scan, Batch *b, c
 /// How much of a coat there is at each place, 0 to 1; false where it is nowhere to be seen.
 bool coat_cover(const Coat *l, Batch *b, const Scene *s, Floats out);
 /// A paint's colour at each place.
+/// `over` laid on `under`, so much of it, and so wet that they mix.
+V3 coat_wet(V3 under, V3 over, float mask, float wet);
 void coat_colour(const Paint *p, Batch *b, const Scene *s, const Scans *scans, V3s out);
 /// Why a coat cannot be worked out for these places, or NULL (`field_wrong`).
 const char *coat_wrong(const Coat *l, const Batch *b, const Scene *s);

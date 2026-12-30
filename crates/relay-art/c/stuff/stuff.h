@@ -48,5 +48,7 @@ bool stuff_settle(Mem *m, RRecipe *r, const RStuffs *all, const StuffHelp *h, RS
 /// The one colour that a scan is nearest to, as it is tinted.
 D3 stuff_scan_plain(const RPaintScan *s);
 D3 stuff_print_plain(const RPrint *p);
+/// The middle of the colours that strokes have, or places.
+D3 stuff_brush_plain(const RPaint *p);
 /// A painted material as one colour, one roughness and one metal; false when it has no colour.
 bool stuff_plainly(Text name, const RMat *mat, RStuff *out);

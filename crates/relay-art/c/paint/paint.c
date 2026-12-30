@@ -457,7 +457,8 @@ static void colour_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
         }
         if (l->color.is != PAINT_NONE) {
             coat_colour(&l->color, b, s, scans, to);
-            for (size_t i = 0; i < n; i++) for (int j = 0; j < 3; j++) { float o = col[i].c[j], x = l->multiply ? o * new[i].c[j] : new[i].c[j]; col[i].c[j] = o + (x - o) * mask[i]; }
+            if (l->wet > 0.) for (size_t i = 0; i < n; i++) col[i] = coat_wet(col[i], new[i], mask[i], (float)l->wet);
+            else for (size_t i = 0; i < n; i++) for (int j = 0; j < 3; j++) { float o = col[i].c[j], x = l->multiply ? o * new[i].c[j] : new[i].c[j]; col[i].c[j] = o + (x - o) * mask[i]; }
         }
         for (int j = 0; j < 3; j++) {
             const Field *f = j == 0 ? l->rough : j == 1 ? l->metal : l->alpha;

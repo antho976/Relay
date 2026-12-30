@@ -47,7 +47,7 @@ static bool spans(const RField *f, double *lo, double *hi, double *wide) {
         case FIELD_CREASE: *wide = most(*wide, f->crease); return true;
         case FIELD_STAMP: *wide = most(*wide, most(f->stamp.size.c[0], f->stamp.size.c[1])); return f->stamp.deep == 0.;
         case FIELD_PUNCH: *wide = most(*wide, most(f->punch.of->size.p[0].c[0], f->punch.of->size.p[0].c[1])); return true;
-        case FIELD_SEEN: return true;
+        case FIELD_SEEN: case FIELD_STROKES: case FIELD_JOINT: return true;
         case FIELD_STEP: return spans(f->step.of, &l, &h, wide);
         case FIELD_OP: break;
         default: return false;
@@ -159,6 +159,8 @@ static Text show_layer(Star *s, Val v) { (void)s; (void)v; return T("tex.layer")
 static Text show_mat(Star *s, Val v) { (void)s; (void)v; return T("tex material"); }
 static const HostType RAMP = {.name = "ramp", .show = show_ramp}, LAYER = {.name = "layer", .show = show_layer};
 static const HostType MATERIAL;
+Val call_new_paint(Star *s, RPaint p) { return BAD ? WRONG_ : star_host(s, &RAMP, NEW(RPaint, p)); }
+const RPaint *call_paint_held(Val v) { return held(v, &RAMP); }
 Val call_new_layers(Star *s, RLayers l) { return BAD ? WRONG_ : star_host(s, &LAYER, NEW(RLayers, l)); }
 Val call_mat(Star *s, RLayers l) { return BAD ? WRONG_ : star_host(s, &MATERIAL, NEW(RLayers, l)); }
 static void extend(Star *s, RLayers *to, const RLayers *l) { for (size_t i = 0; i < l->n; i++) ADD(*to, l->p[i]); }
@@ -197,7 +199,7 @@ CALL(mat_add) {
     return call_mat(s, l);
 }
 static const Param MORE[] = {{"more", P_REST}};
-static const Native ON_MAT[] = {{"add", mat_add, PARAMS(MORE), NULL, NULL}};
+static const Native ON_MAT[] = {{"add", mat_add, PARAMS(MORE), NULL, NULL}, TAKES("where", call_where)};
 static const HostType MATERIAL = {.name = "material", .methods = ON_MAT, .n = COUNT(ON_MAT), .show = show_mat};
 
 static double light(double x) { return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); }
@@ -1016,13 +1018,14 @@ static RTexture *call_texture_of(Star *s, const Val *a, bool named) {
     Text uv = text(&b, "uv", "auto"); t->keep = recipe_is(uv, "keep");
     if (!t->keep && !recipe_is(uv, "auto")) star_fail(s, "texture() `uv` is \"auto\" or \"keep\", not %q", uv);
     t->green = green_of(&b); t->out = out_of(&b, "glb", WAYS, COUNT(WAYS)); t->lightmap = flag(&b, "lightmap", false);
+    if (!BAD && named) call_same_everywhere(s, t);
     return BAD ? NULL : t;
 }
 
 RTexture *call_texture(Star *s, const Val *a) { return call_texture_of(s, a, true); }
 
 #define REACH(call, field, word, metres) {call, tex_reach, PARAMS(IN_##field), &(const Reach){FIELD_##field, call "()", call "() `" word "`", metres}, NULL}
-static const Param IN_AO[] = {{"reach", P_ANY | P_OPT}}, IN_THIN[] = {{"reach", P_ANY | P_OPT}}, IN_EDGE[] = {{"w", P_ANY | P_OPT}}, IN_RIM[] = {{"w", P_ANY | P_OPT}}, IN_CREASE[] = {{"w", P_ANY | P_OPT}}, IN_CAVITY[] = {{"w", P_ANY | P_OPT}}, IN_PROUD[] = {{"size", P_ANY | P_OPT}},
+static const Param IN_AO[] = {{"reach", P_ANY | P_OPT}}, IN_THIN[] = {{"reach", P_ANY | P_OPT}}, IN_EDGE[] = {{"w", P_ANY | P_OPT}}, IN_RIM[] = {{"w", P_ANY | P_OPT}}, IN_CREASE[] = {{"w", P_ANY | P_OPT}}, IN_CAVITY[] = {{"w", P_ANY | P_OPT}}, IN_PROUD[] = {{"size", P_ANY | P_OPT}}, IN_JOINT[] = {{"r", P_ANY | P_OPT}},
     WIDE[] = {{"wide", P_ANY}, {"by", P_ANY}}, NAME[] = {{"name", P_TEXT}}, WAY[] = {{"way", P_ANY}}, BALL[] = {{"at", P_ANY}, {"r", P_ANY}}, ARGS[] = {{"args", P_REST}}, RAMPED[] = {{"by", P_ANY}, {"colors", P_ANY}};
 // ---- a model from outside
 static RField *own_of(Star *s, Text of, RAdoptIs is) { return NEW(RField, (RField){.is = FIELD_ADOPT, .adopt = {.of = of, .is_ = is}}); }
@@ -1086,7 +1089,7 @@ CALL(tex_hologram) {
 /// A picture of one's own on a thing: a poster, a sign, what a screen shows. Its clear places show what is under it.
 CALL(tex_picture) {
     UNUSED_;
-    OPTIONS(b, "tex.picture", 3, "path", "at", "size", "up", "dir", "deep", "rough", "metal", "glow");
+    OPTIONS(b, "tex.picture", 3, "path", "at", "size", "up", "dir", "deep", "rough", "metal", "glow", "what");
     const Text path = text(&b, "path", ""); const Val v = got(&b, "size"); RAdoptLaid l = {.at = three(&b, "at", d3(0., 0., 0.)), .up = three(&b, "up", d3(0., 0., 1.))};
     if (!call_reads_picture(s, path)) return WRONG_;
     if (!given(v)) star_fail(s, "tex.picture() needs size=, how wide it is in metres, or (wide, high) to draw it out to that");
@@ -1096,6 +1099,12 @@ CALL(tex_picture) {
     l.deep = call_above(&b, "deep", most(l.size.c[0], l.size.c[1]) / 2.);
     const bool lit = flag(&b, "glow", false);
     const RAdoptLaidOpt laid = {true, l};
+    if (has(&b, "what")) {
+        // A stencil: what it shows as a number, for another layer's mask, height or colour.
+        const Text what = text(&b, "what", ""); const RField light = {.is = FIELD_ADOPT, .adopt = {.laid = laid, .of = path, .is_ = ADOPT_IS_LIGHT}}, there = {.is = FIELD_ADOPT, .adopt = {.laid = laid, .of = path, .is_ = ADOPT_IS_OWN}};
+        if (!recipe_is(what, "light") && !recipe_is(what, "dark") && !recipe_is(what, "there")) STOP("tex.picture() `what` is \"light\" (1 where it is white), \"dark\" (1 where it is black) or \"there\" (1 where it is not clear), a number for a mask; not %q", what);
+        return BAD ? WRONG_ : call_new_field(s, recipe_is(what, "light") ? light : recipe_is(what, "there") ? there : both(s, FIELD_HOW_SUB, there, light));
+    }
     RPaint *shown = NEW(RPaint, (RPaint){.is = PAINT_ADOPT, .adopt = {.laid = laid, .of = path, .by = .15, .glow = lit}});
     RLayer o = {.mask = NEW(RField, (RField){.is = FIELD_ADOPT, .adopt = {.laid = laid, .of = path, .is_ = ADOPT_IS_OWN}})};
     // A screen that is off is all but black: what it shows is its light.
@@ -1170,7 +1179,7 @@ CALL(tex_water) { return help(s)->tex_water ? help(s)->tex_water(s, self, a, of)
 CALL(tex_cover) { return help(s)->tex_cover ? help(s)->tex_cover(s, self, a, of) : call_later(s, "tex.cover"); }
 const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 0.1), REACH("edge", EDGE, "w", 0.004), REACH("rim", RIM, "w", 0.001), REACH("crease", CREASE, "w", 0.002), REACH("cavity", CAVITY, "w", 0.01), REACH("thin", THIN, "reach", 0.02), REACH("proud", PROUD, "size", 0.012),
     {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
-    {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
+    {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("strokes", call_strokes), TAKES("paint", call_paint), TAKES("between", call_between), TAKES("cause", call_cause), REACH("joint", JOINT, "r", 0.01), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
     TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted), TAKES("picture", tex_picture), TAKES("hologram", tex_hologram), TAKES("print", tex_print), {"printed", tex_print, call_OPTIONS, 2, "field", NULL}};
 const size_t call_N_TEXS = COUNT(call_TEXS);

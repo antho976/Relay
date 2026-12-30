@@ -87,6 +87,7 @@ void paint_words(Mem *m, Bytes *to, const Coat *c) {
     put_some(&w, c->rough); put_some(&w, c->metal); put_some(&w, c->height); put_some(&w, c->mask); put_some(&w, c->alpha);
     put_lean(&w, c->lean);
     put_d(&w, c->level); put_d(&w, c->fill); put_u(&w, c->multiply); put_u(&w, c->grain); put_d(&w, c->grain_scale); put_s(&w, c->like);
+    if (c->wet > 0.) { put_s(&w, "wet"); put_d(&w, c->wet); }
 }
 /// What has to be found on the model or was worked out beside it, not only reckoned from numbers.
 static void put_leaves(const Pen *w, const Field *f) {
