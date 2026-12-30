@@ -563,7 +563,10 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
         } else if (solid <= 0. || solid >= 0.97 * room_in(h.at.p, h.tris.p, h.tris.n)) {
             // Nearly convex, or not closed enough to tell what is inside: its hull.
             Hollow x = {.box = b};
-            if (solid > 0. && widest >= WIDE) {
+            // What a hatch for a body leaves out, at the least: a way as wide as its shoulders through where it is thinnest.
+            const double hatch = .125 * (double)leastf(leastf(b.hi.c[0] - b.lo.c[0], b.hi.c[1] - b.lo.c[1]), b.hi.c[2] - b.lo.c[2]);
+            Hull all;
+            if (solid > 0. && widest >= WIDE && hull_sound(&own, at, &all) && room_in(all.at.p, all.tris.p, all.tris.n) - solid > hatch) {
                 for (size_t i = 0; i < at.n; i += 3) PUSH(&own, x.tris, (Tri3){{at.p[i], at.p[i + 1], at.p[i + 2]}});
                 Bvh tree = bvh_new(&own, x.tris, threads);
                 x.tree = bvh_wide(&own, &tree, threads);
