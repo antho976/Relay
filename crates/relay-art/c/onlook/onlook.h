@@ -5,7 +5,7 @@
 //   Doc *answer = onlook_call(&m, k, &with, request);
 //   onlook_let(k);                                      // what it holds goes; it may be asked again
 //
-// Places are said and told as the file has them: a .glb's Y is up and its front +Z. What is wrong is found by c/eye, versions are kept by c/since, and what is
+// Places are said and told as all else here has them, Z up and the front to -Y: a .glb's (x, y, z) is (x, -z, y). What is wrong is found by c/eye, versions are kept by c/since, and what is
 // not lit is drawn by c/sight: here is who asks them, and what is kept.
 #pragma once
 #include "file/json.h"

@@ -30,9 +30,8 @@ static void key_of(const void *p, size_t n, uint8_t out[32]) {
 }
 static double near_(float x, double by) { return round((double)x * by) / by + 0.; }
 const char *onlook_place(Mem *m, const OnlookModel *a, V3 p) {
-    const V3 q = onlook_out(a, p);
     const double by = a->big < 5.f ? 1e3 : 1e2;
-    return SAY("[%g, %g, %g]", near_(q.c[0], by), near_(q.c[1], by), near_(q.c[2], by));
+    return SAY("[%g, %g, %g]", near_(p.c[0], by), near_(p.c[1], by), near_(p.c[2], by));
 }
 
 // ---- its pictures, side by side
@@ -214,14 +213,14 @@ OnlookModel *onlook_model(Onlook *o, const char *root, const char *path) {
     OnlookModel *to = &k->of[0], *last = NULL;
     for (size_t i = 0; i < ONLOOK_MODELS; i++) {
         OnlookModel *a = &SPOT(k->of, i);
-        if (a->is && a->upright == fbx && !memcmp(a->key, key, 32)) { a->used = shoot_now(); return a; }
+        if (a->is && a->fbx == fbx && !memcmp(a->key, key, 32)) { a->used = shoot_now(); return a; }
         if (a->is && (!last || a->used > last->used)) last = a;
         if (to->is && (!a->is || a->used < to->used)) to = a;
     }
     // The older gives way, and before it goes hands on those of its pictures that are the same.
     gone(to);
     to->is = true;
-    to->upright = fbx;
+    to->fbx = fbx;
     to->used = shoot_now();
     memcpy(to->key, key, 32);
     mem_open(&to->mem);
@@ -284,7 +283,7 @@ void onlook_great(Onlook *o, OnlookModel *a) {
     ProbeFile f;
     LIST(const Picture *, Each);
     Each each = {0};
-    if (a->upright) return;                             // an .fbx is not what c/probe reads
+    if (a->fbx) return;                             // an .fbx is not what c/probe reads
     mem_open(m);
     if (!probe_read(m, a->file.p, a->file.n, &f)) {
         for (size_t i = 0; i < f.images.n; i++) {

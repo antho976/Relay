@@ -1,5 +1,5 @@
 relay-art: heavy means, quick looks and checks for a model you write in your own code: Python with numpy, C, anything that writes a .glb.
-Look and check after every change, it is quick (metres, Z up, front -Y, a .glb's too; art_look alone has the file's own, Y up, front +Z):
+Look and check after every change, it is quick (metres, Z up, front -Y, a .glb's too):
   art_view("x.glb", from=["front", "back"], near=[0, -.1, 1.6], clip="Walk", time=.4)  2 to 7 s: lit and painted, hair cards, glass, skin in a pose
   art_look("x.glb", near="Strap")  whole and near, lit over clay, and in words what is wrong: look
   art_check("x.glb", high="heavy.npz")  every fault with its place: holes, turned faces, parts through each other, UVs, pictures, the bake, each clip

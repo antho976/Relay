@@ -89,12 +89,12 @@ static int asks(void) {
     has(q, "path", "from the front");
     q = ASK("{\"path\":\"a.glb\",\"near\":[350,115],\"show\":\"color\"}");
     has(q, "b1 [", "a click in the middle is on the middle ball");
-    q = ASK("{\"path\":\"a.glb\",\"near\":[\"b2\",\"M0\",[0.25,0.1,0.1,0.05]],\"show\":[\"clay\",\"color\"]}");
+    q = ASK("{\"path\":\"a.glb\",\"near\":[\"b2\",\"M0\",[0.25,-0.1,0.1,0.05]],\"show\":[\"clay\",\"color\"]}");
     has(q, "b2 [", "by a node's name"); has(q, "M0 [", "or its stuff's"); has(q, "0.05 m wide", "or a place, so wide");
-    has(ASK("{\"path\":\"a.glb\",\"near\":[0.25,0.1,0.06,0.05],\"show\":\"color\"}"), "hidden: what lies over it, [", "a place inside a ball shows its skin, not the dark");
-    for (int i = 0; i < 2; i++) has(ASK(i ? "{\"path\":\"a.glb\",\"near\":\"b2\",\"show\":\"normals,texels\"}" : "{\"path\":\"a.glb\",\"near\":[0,0.1,0.1,20,5,0.1],\"show\":\"color\"}"), "\"path\":", "with angles, and two words");
+    has(ASK("{\"path\":\"a.glb\",\"near\":[0.25,-0.06,0.1,0.05],\"show\":\"color\"}"), "hidden: what lies over it, [", "a place inside a ball shows its skin, not the dark");
+    for (int i = 0; i < 2; i++) has(ASK(i ? "{\"path\":\"a.glb\",\"near\":\"b2\",\"show\":\"normals,texels\"}" : "{\"path\":\"a.glb\",\"near\":[0,-0.1,0.1,20,5,0.1],\"show\":\"color\"}"), "\"path\":", "with angles, and two words");
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"before\":true}"), "there is none yet", "one version");
-    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.7,0.4,null]}"), "y (high) is 0.2 m, the brief has 0.4", "it is half as high as it should be");
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.7,null,0.4]}"), "z (high) is 0.2 m, the brief has 0.4", "it is half as high as it should be");
     hasnt(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.7,0.2,0.2]}"), "wrong", "it is as the brief has it");
     // Another version of it: it is read again, its cameras stay while it fits, and how it was lies beside it.
     balls(&m, "a.glb", (const float[3][3]){{.6f, .6f, .1f}, {.6f, .05f, .05f}, {.05f, .1f, .6f}}, 3, .2f);
@@ -134,7 +134,7 @@ static int refused(void) {
         {"{}", "needs path"}, {"{\"path\":\"none.glb\"}", "none.glb"}, {"{\"path\":\"a.glb\",\"show\":\"wire\"}", "lit, clay"}, {"{\"path\":\"a.glb\",\"show\":[]}", "lit, clay"}, {"{\"path\":\"a.glb\",\"show\":3}", "lit, clay"},
         {"{\"path\":\"a.glb\",\"light\":\"dusk\"}", "neutral, day or night"}, {"{\"path\":\"a.glb\",\"from\":\"up\"}", "3/4"}, {"{\"path\":\"a.glb\",\"near\":\"nose\"}", "there are b0"}, {"{\"path\":\"a.glb\",\"near\":[1]}", "[x, y, z"},
         {"{\"path\":\"a.glb\",\"near\":[5,5]}", "no last sheet"}, {"{\"path\":\"a.glb\",\"across\":-1}", "metres"}, {"{\"path\":\"a.glb\",\"clean\":1}", "true or false"}, {"{\"path\":\"a.glb\",\"before\":[]}", "before is true"},
-        {"{\"path\":\"a.glb\",\"size\":[1,2]}", "[x, y, z] in metres"}, {"{\"path\":\"a.glb\",\"piece\":[0,0,1,1]}", "say photo="}, {"{\"path\":\"a.glb\",\"photo\":\"none.png\"}", "none.png"}, {"{\"path\":\"a.glb\",\"photo\":\"p.png\",\"points\":[[1,2,3,4]]}", "four or more"},
+        {"{\"path\":\"a.glb\",\"size\":[1,2]}", "[wide, deep, high] in metres"}, {"{\"path\":\"a.glb\",\"piece\":[0,0,1,1]}", "say photo="}, {"{\"path\":\"a.glb\",\"photo\":\"none.png\"}", "none.png"}, {"{\"path\":\"a.glb\",\"photo\":\"p.png\",\"points\":[[1,2,3,4]]}", "four or more"},
         {"{\"path\":\"a.glb\",\"photo\":\"p.png\",\"points\":[[1,2,3,4,5],[1,2,3,4,5],[1,2,3,4,5],[999,2,3,4,5]]}", "point 4 is not on the photo"}, {"{\"path\":\"a.glb\",\"photo\":\"p.png\",\"piece\":[0.5,0,0.2,1]}", "[left, top"}, {"{\"path\":\"bad.glb\"}", "bad.glb"}};
     Mem m;
     const char *why;
@@ -177,9 +177,9 @@ static int photo(void) {
     if (!folder_write(&m, top, "p.png", png.p, png.n, &why)) FAIL("%s", why);
     const OnlookEye e = {.from = {{.7f, -1.1f, .5f}}, .to = {{.25f, 0.f, .1f}}, .lens = 50.f, .size = {WIDE, HIGH}, .part = {0.f, 0.f, 1.f, 1.f}};
     const SeeCam c = onlook_cam(&e);
-    static const float AT[POINTS][3] = {{-.1f, .1f, 0.f}, {0.f, .2f, 0.f}, {0.f, .1f, .1f}, {.25f, .2f, 0.f}, {.25f, .1f, .1f}, {.5f, .2f, 0.f}, {.6f, .1f, 0.f}, {.5f, 0.f, 0.f}};
+    static const float AT[POINTS][3] = {{-.1f, 0.f, .1f}, {0.f, 0.f, .2f}, {0.f, -.1f, .1f}, {.25f, 0.f, .2f}, {.25f, -.1f, .1f}, {.5f, 0.f, .2f}, {.6f, 0.f, .1f}, {.5f, 0.f, 0.f}};
     const char *t = "";
-    for (int i = 0; i < POINTS; i++) { const V2 q = see_at(&c, v3(AT[i][0], -AT[i][2], AT[i][1])); t = ask_say(&m, "%s%s[%.2f,%.2f,%g,%g,%g]", t, i ? "," : "", (double)(q.c[0] * (float)WIDE), (double)(q.c[1] * (float)HIGH), (double)AT[i][0], (double)AT[i][1], (double)AT[i][2]); }
+    for (int i = 0; i < POINTS; i++) { const V2 q = see_at(&c, v3(AT[i][0], AT[i][1], AT[i][2])); t = ask_say(&m, "%s%s[%.2f,%.2f,%g,%g,%g]", t, i ? "," : "", (double)(q.c[0] * (float)WIDE), (double)(q.c[1] * (float)HIGH), (double)AT[i][0], (double)AT[i][1], (double)AT[i][2]); }
     // No camera of it is known yet: it lies there once, and the near ones are as large as without it: one, two or three of them in a row.
     static const char *const NEARS[] = {"\"b1\"", "[\"b0\",\"b1\"]", "[\"b0\",\"b1\",\"b2\"]", "[\"b0\",\"b1\",\"b2\",\"b0\",\"b1\"]"};
     static const size_t IS[][2] = {{1403, 709}, {1403, 1421}, {1386, 941}, {1560, 941}};
@@ -193,7 +193,7 @@ static int photo(void) {
     // Kept: the next look has it without the points.
     q = asked(&m, k, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"near\":\"b1\"}", 2);
     has(q, "\"path\":", "close, the same piece beside");
-    q = asked(&m, k, ask_say(&m, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"points\":[%s,[20,380,0.25,0.2,0]]}", t), 2);
+    q = asked(&m, k, ask_say(&m, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"points\":[%s,[20,380,0.25,0,0.2]]}", t), 2);
     has(q, "point 9 by", "one that was misread is named");
     // By clicks: the photo's pixel and that of a sheet, which here is of the same place.
     has(asked(&m, k, "{\"path\":\"a.glb\",\"from\":\"front\",\"show\":\"color\"}", 2), "\"path\":", "a sheet to click in");

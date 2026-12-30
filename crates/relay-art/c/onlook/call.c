@@ -121,7 +121,7 @@ static bool pinned(Onlook *o, const OnlookModel *a, const Past *past, const char
         V3 at;
         if (p->kind != JSON_LIST || p->n < 4 || p->n > 5) { o->why = SAYS; return false; }
         for (size_t k = 0; k < p->n; k++) if (!json_f64(json_at(p, k), &x[k]) || !(fabs(x[k]) < 1e6)) { o->why = SAYS; return false; }
-        if (p->n == 5) at = onlook_in(a, v3((float)x[2], (float)x[3], (float)x[4]));
+        if (p->n == 5) at = v3((float)x[2], (float)x[3], (float)x[4]);
         else if (!clicked_on(o, a, past, rel, (float)x[2], (float)x[3], &at, &in)) { o->why = SAY("point %zu: %s", i + 1, o->why); return false; }
         PUSH(m, *out, ((OnlookPin){x[0], x[1], at}));
     }
@@ -232,25 +232,25 @@ static double tens(double is, double was) {
     return 0.;
 }
 static const char *tens_said(Mem *m, double by) { return by > 1. ? SAY("%g times too large: a .glb is in metres, so multiply its points by %g", by, 1. / by) : SAY("%g times too small: a .glb is in metres, so multiply its points by %g", 1. / by, 1. / by); }
-/// The size of the brief against what there is, along the file's own ways.
+/// The size of the brief against what there is, wide, deep and high.
 static const char *sized(Onlook *o, const OnlookModel *a, const Json *j) {
-    static const char *const WAYS[2][3] = {{"x (wide)", "y (high)", "z (deep)"}, {"x (wide)", "y (deep)", "z (high)"}};
+    static const char *const WAYS[3] = {"x (wide)", "y (deep)", "z (high)"};
     Mem *m = o->m;
-    const V3 p = onlook_out(a, a->lo), q = onlook_out(a, a->hi);
+    const V3 p = a->lo, q = a->hi;
     const char *t = "";
     double by = 0.;
     size_t many = 0, same = 0;
-    if (j->kind != JSON_LIST || j->n != 3) { o->why = "size is what the brief says: [x, y, z] in metres along the file's ways, null for one it does not say"; return NULL; }
+    if (j->kind != JSON_LIST || j->n != 3) { o->why = "size is what the brief says: [wide, deep, high] in metres, null for one it does not say"; return NULL; }
     for (size_t k = 0; k < 3; k++) {
         double x;
         const Json *n = json_at(j, k);
         if (n->kind == JSON_NULL) continue;
-        if (!json_f64(n, &x) || !(x > 0. && x < 1e6)) { o->why = "size is what the brief says: [x, y, z] in metres along the file's ways, null for one it does not say"; return NULL; }
+        if (!json_f64(n, &x) || !(x > 0. && x < 1e6)) { o->why = "size is what the brief says: [wide, deep, high] in metres, null for one it does not say"; return NULL; }
         const double is = (double)fabsf(q.c[k] - p.c[k]);
         const double ten = tens(is, x);
         many++;
         if (ten > 0. && (same == 0 || fabs(ten / by - 1.) < 1e-6)) { by = ten; same++; }
-        if (fabs(is / x - 1.) > .05) t = SAY("%s%s%s is %.3g m, the brief has %.3g", t, *t ? "; " : "", WAYS[a->upright][k], is, x);
+        if (fabs(is / x - 1.) > .05) t = SAY("%s%s%s is %.3g m, the brief has %.3g", t, *t ? "; " : "", WAYS[k], is, x);
     }
     if (many && same == many) t = SAY("%s: it is %s", t, tens_said(m, by));
     return t;
@@ -354,8 +354,7 @@ static Doc *look(Onlook *o, const Json *req) {
             const Shown *s = NULL;
             V3 at;
             if (!clicked_on(o, a, &past, rel, q->v[0], q->v[1], &at, &s)) return folder_fail(m, o->why);
-            at = onlook_out(a, at);
-            const float far = see_pixel(&(SeeCam){onlook_cam(&s->eye).eye, {0.f, 0.f}}, s->w, see_far(&(SeeCam){onlook_cam(&s->eye).eye, {0.f, 0.f}}, onlook_in(a, at))) * (float)s->w;
+            const float far = see_pixel(&(SeeCam){onlook_cam(&s->eye).eye, {0.f, 0.f}}, s->w, see_far(&(SeeCam){onlook_cam(&s->eye).eye, {0.f, 0.f}}, at)) * (float)s->w;
             // A quarter of what was seen there.
             *q = (OnlookNear){.v = {at.c[0], at.c[1], at.c[2], wide_ > 0. ? (float)wide_ : far / 4.f}, .n = 4};
             clicked = &s->eye;

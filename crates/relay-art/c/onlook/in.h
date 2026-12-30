@@ -23,7 +23,7 @@ typedef struct {
     Mem mem;
     const char *path;
     bool glass, glassy;          // it has glass, whose grain takes more rays to go; and it has much of it
-    bool upright;                // its own axes are this tool's: an .fbx
+    bool fbx;
     Bytes file;
     ShownFigure f;
     struct LookSeens seen;
@@ -49,8 +49,6 @@ void onlook_lap(Onlook *o, const char *what);
 /// The file at a path under `root`, as it was kept if its bytes are the same. NULL: `o->why`.
 OnlookModel *onlook_model(Onlook *o, const char *root, const char *path);
 /// A place as the file has it, and back.
-static inline V3 onlook_out(const OnlookModel *a, V3 p) { return a->upright ? p : v3(p.c[0], p.c[2], -p.c[1]); }
-static inline V3 onlook_in(const OnlookModel *a, V3 p) { return a->upright ? p : v3(p.c[0], -p.c[2], p.c[1]); }
 const char *onlook_place(Mem *m, const OnlookModel *a, V3 p);
 /// Its great faults, into `a->great`.
 void onlook_great(Onlook *o, OnlookModel *a);

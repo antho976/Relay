@@ -202,7 +202,7 @@ bool onlook_near(Onlook *o, const OnlookModel *a, const OnlookNear *n, float acr
     const char *name = "", *key;
     float wide_ = across > 0.f ? across : 0.f;
     if (n->n) {
-        const V3 said = onlook_in(a, v3(n->v[0], n->v[1], n->v[2]));
+        const V3 said = v3(n->v[0], n->v[1], n->v[2]);
         Near is;
         if (!bvh_nearest(&a->tree, said, FLT_MAX, &is)) { o->why = "nothing is near that"; return false; }
         const Tri3 q = review_tri(s, is.tri);
@@ -212,14 +212,14 @@ bool onlook_near(Onlook *o, const OnlookModel *a, const OnlookNear *n, float acr
         if (n->n == 4) wide_ = n->v[3];
         if (n->n == 6) wide_ = n->v[5];
         if (!(wide_ > 0.f)) wide_ = .18f * a->big;
-        if (off > mostf(wide_, .1f * a->big)) { o->why = SAY("nothing of it is at %s: the nearest is %s, %.3g m from there. It reaches from %s to %s", onlook_place(m, a, said), onlook_place(m, a, is.at), (double)off, onlook_place(m, a, onlook_in(a, lower(onlook_out(a, a->lo), onlook_out(a, a->hi)))), onlook_place(m, a, onlook_in(a, upper(onlook_out(a, a->lo), onlook_out(a, a->hi))))); return false; }
+        if (off > mostf(wide_, .1f * a->big)) { o->why = SAY("nothing of it is at %s (metres, z up, front to -y): the nearest is %s, %.3g m from there. It reaches from %s to %s", onlook_place(m, a, said), onlook_place(m, a, is.at), (double)off, onlook_place(m, a, a->lo), onlook_place(m, a, a->hi)); return false; }
         // The way the surface looks round there, not only the one triangle.
         V3 sum = mul(face, 1e-9f);
         for (size_t t = 0; t < s->corners.n / 3; t++) { const Tri3 p = review_tri(s, t); if (len(sub(p.p[0], is.at)) < wide_ / 4.f) { const V3 c = cross(sub(p.p[1], p.p[0]), sub(p.p[2], p.p[0])); if (dot(c, face) > 0.f) sum = add(sum, c); } }
         face = unit(sum);
         const char *part = onlook_part(a, is.tri);
         name = *part ? part : mat_of(a, is.tri);
-        key = SAY("%s %g", onlook_place(m, a, said), (double)wide_);
+        key = SAY("%s z up %g", onlook_place(m, a, said), (double)wide_);          // cameras kept before 313 were asked for in the file's own numbers
     } else {
         Ids l = {0};
         if (!found(o, a, n->name, &l, &name)) return false;
