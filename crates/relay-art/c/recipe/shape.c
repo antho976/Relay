@@ -181,7 +181,7 @@ bool recipe_is_fine(const RShape *s) {
     const RSolid *o = solid(s);
     if (!o) return false;
     if (o->is == SOLID_SCULPT) return true;
-    if (o->is == SOLID_MODEL && o->model->is != OP_PIECES) return o->model->is == OP_ADOPT || o->model->is == OP_CLAY || o->model->is == OP_FORM || (o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF || (o->model->grown.what.is == GROWN_KIND_GROUND && o->model->grown.what.ground->fine)));
+    if (o->is == SOLID_MODEL && o->model->is != OP_PIECES) return o->model->is == OP_ADOPT || o->model->is == OP_CLAY || o->model->is == OP_FORM || o->model->is == OP_HEWN || (o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF || (o->model->grown.what.is == GROWN_KIND_GROUND && o->model->grown.what.ground->fine)));
     if (o->is == SOLID_MIX) for (size_t i = 0; i < o->mix.with.n; i++) if (recipe_is_fine(&o->mix.with.p[i])) return true;
     return o->is != SOLID_FEWER && under(o) && recipe_is_fine(under(o));
 }

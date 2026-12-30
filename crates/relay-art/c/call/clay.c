@@ -277,6 +277,15 @@ Val call_clay(CALL_ARGS) {
     }
     return done(s, &c, NULL, 0);
 }
+/// The clay it is, or becomes, from here on drawn on in the pixels of one of the pictures it was made from.
+Val call_on_over(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "over", 1, "name");
+    const Text name = text(&b, "name", "");
+    if (BAD) return WRONG_;
+    RClay c = clay_of(s, self);
+    return call_hewn_eye(s, self.host->of, name, &c) ? done(s, &c, NULL, 0) : WRONG_;
+}
 Val call_on_ball(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "ball", 2, "at", "r", "rot", "join", "cut", "mark", "both");

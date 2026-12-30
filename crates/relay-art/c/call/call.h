@@ -88,6 +88,8 @@ typedef struct {
     Text photos;                                                    // art.photos.json of the worktree, which solid.clay(seen="photo:..") reads (c/photo writes it); none: there is no such file
     Text look;                                                      // `look(..)` written out, as [look] of the worktree's art.toml has it (look/guise.h); none: there is no such
     unsigned threads;                                               // that a call may share its work over; 0: one
+    bool (*picture)(Star *s, const char *path, Bytes *out, const char **why);      // a file of the worktree `root`, for a call that looks into it while the recipe runs
+    const char *root;                                               // NULL: there is none
 } CallHelp;
 
 /// The most copies one place holds.

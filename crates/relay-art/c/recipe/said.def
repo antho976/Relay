@@ -4416,6 +4416,32 @@ STRUCT(RForm, "Form",
     F(D3, up, ANY)
     F(double, size, ANY))
 
+// A first rough shape from pictures of a thing (c/hull). One picture: where its camera stood (its ways, and p is at mid.x + f * (p - from).right / (from - p).back across it), how large it is, and the thing's outline
+// in its pixels, holes too.
+STRUCT(RHewnView, "HewnView",
+    F(Text, name, 0)
+    F(Text, path, ANY)
+    F(D3, right, 0)
+    F(D3, up, 0)
+    F(D3, back, 0)
+    F(D3, from, 0)
+    F(double, f, 0)
+    F(double, away, 0)
+    F(D2, mid, 0)
+    F(D2, size, 0)
+    F(RD2sList, loops, 0))
+MANY(RHewnViews, RHewnView)
+// tells: which two of them tell the form (twice the same: one alone); round: 0 cut square to 1 oval; deep: one alone, how deep all of it is; fine: metres between points, 0 as suits it.
+STRUCT(RHewn, "Hewn",
+    F(RHewnViews, views, 0)
+    F(uint32_t, first, 0)
+    F(uint32_t, second, 0)
+    F(double, round, 0)
+    F(double, deep, ANY)
+    F(double, fine, ANY)
+    F(D3, lo, 0)
+    F(D3, hi, 0))
+
 // No Rust has these: what lives in the sea, c/fish.
 // What a fish is. coat: its colours by name, or "" for its kind's.
 STRUCT(RFish, "Fish",
@@ -4536,7 +4562,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_FISH, "Fish", RFishPiece, fish)
     V(OP_EDIT, "Edit", REdit, edit)
     V(OP_TAKEN, "Taken", ROpenTaken, taken)
-    V(OP_PIECES, "Pieces", ROpenPieces, pieces))
+    V(OP_PIECES, "Pieces", ROpenPieces, pieces)
+    V(OP_HEWN, "Hewn", RHewn, hewn))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

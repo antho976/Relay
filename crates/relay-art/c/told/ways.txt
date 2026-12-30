@@ -67,3 +67,4 @@ apart detach take off piece part change swap second extra head limb door crutch 
 skeleton rig bones weights skin joints rigging autorig: bones found in any shape or outside file, your own too: f.rig(): art_spec("bones"); its numbers when bent: art_rig(bend=60)
 animate pose keyframe walk cycle hop crawl legs wave swing squash weight: any body with bones of its own, any number of legs, poses in words: c.pose, c.walk: art_spec("keys")
 brush strokes stencil gradient drip splash hand-painted dab glaze wear cause: paint by hand on any surface: tex.paint(tex.strokes(..)), tex.between, tex.cause: art_spec("painting")
+rough blockout silhouette outline carve from pictures photos views: a first rough shape, right in size and place, from one to six pictures: solid.pictures({"front": ..}): art_spec("photo")

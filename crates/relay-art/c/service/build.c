@@ -183,7 +183,7 @@ static Tree *build(Duty *a, const char *rel) {
         if (place->n) jot_set(m, v, "place", place);
     }
     // Where one works after a photograph, how to see it there without a build.
-    for (size_t i = 0; i < made.ones.n; i++) if (photo_by_clay(duty_asset(r, made.ones.p[i].name), 1e9, 1e9, NULL, &(PhotoClay){0})) {
+    for (size_t i = 0; i < made.ones.n; i++) if (photo_by_clay(duty_asset(r, made.ones.p[i].name), NULL, 1e9, 1e9, NULL, &(PhotoClay){0})) {
         jot_set(m, v, "on_photo", jot_say(m, "art_view asset=\"%s\" photo=\"<its photo>\": the outline on it, in seconds, no build needed", made.ones.p[i].name));
         break;
     }

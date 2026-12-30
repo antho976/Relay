@@ -485,6 +485,15 @@ elif of == "picture":
         put(b)
     by_pil([("WEBP", {"quality": 60}), ("WEBP", {"lossless": True}), ("JPEG", {"quality": 60}), ("JPEG", {"progressive": True}), ("JPEG", {"subsampling": 2, "restart_marker_blocks": 2})])
     dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT"], [b"\xff\xda", b"\xff\xc0", b"\xff\xc2", b"\xff\xc4", b"\xff\xdb", b"\xff\xdd", b"\xff\xd0", b"\xff\xd9", b"\xff\xee\0\x0eAdobe"])
+elif of == "hewn":
+    def blob(f):
+        return bytes(255 if f((x - 15.5) / 12, (y - 15.5) / 12) else 0 for y in range(32) for x in range(32))
+    shapes = [blob(lambda x, y: x * x + y * y < 1), blob(lambda x, y: abs(x) < .4 and abs(y) < 1), blob(lambda x, y: .3 < x * x + y * y < 1), blob(lambda x, y: abs(x) < 1 and abs(y) < .1 or abs(x) < .06), blob(lambda x, y: x < 0 or y > .8), bytes((x * 8 + y * 3) & 255 for y in range(32) for x in range(32))]
+    words = ['{"turn":"front"}', '{"turn":"front","lens":50}', '{"turn":40,"tilt":20,"lens":35}', '{"turn":-60}', '{"turn":"top"}', '{"turn":"back","box":[4,4,28,28]}', '{"turn":0,"polygon":[[4,4],[28,4],[16,30]]}', '{}', '{"turn":89.9}', '{"tilt":89}']
+    for i, w in enumerate(words):
+        for k, b in enumerate(shapes):
+            put(bytes([(i + k) % 8, i % 4, k * 5, (i == 3) * 1, 0, 1]) + w.encode() + bytes(1) + b)
+    dict_of(["front", "right", "back", "left", "top", "below", "bottom", '"turn":', '"tilt":', '"lens":', '"box":', '"polygon":', "[", "]", "1e308", "-0"])
 elif of == "ktx":
     dict_of(["KTXwriter"], [struct.pack("<I", 0xFD2FB528), bytes([0xAB]) + b"KTX 20" + bytes([0xBB, 13, 10, 26, 10])] + [struct.pack("<I", x) for x in (37, 43, 157, 158, 165, 166, 171, 172)])
 elif of in ("glb", "model", "small", "retopo"):
