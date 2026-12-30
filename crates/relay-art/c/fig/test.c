@@ -5,7 +5,8 @@
 //   test files <recipes> <n>    a body written, in a .glb, and one in a .fbx, n times cut short or changed and read: a body, or a reason
 //   test race <recipes> <n>     n threads that make them at once, each with a tool of its own
 //   test held <recipes> <n>     each on four threads: never more than n megabytes of ours at once. Two thirds of what it took is free to grow; before a
-//                               step let go of what it made on the way (mem_keep) each took several times as much
+//                               step let go of what it made on the way (mem_keep) each took several times as much. 251 as a rule; 271 once on a busy machine,
+//                               where more of the four threads' steps fell together
 //   test kept <recipes> <n>     each made, put on a shelf and taken from there again: the same. What lies there n times spoilt: refused, or read whole.
 //                               Then the first of them with a word of it changed: never the old one, nor its paint
 //   test parts <recipes> <n>    a figure of which only some clips are asked for, or none, with nothing kept, after all of it was put on a shelf, and before:
@@ -23,7 +24,7 @@
 // run: all ../tests/c_fig/bones.star
 // run: fuzz ../tests/c_fig/light.star 300
 // run: files ../tests/c_fig/light.star 3000
-// run: held ../tests/c_fig/worn.star 270
+// run: held ../tests/c_fig/worn.star 300
 // run: kept ../tests/c_fig/light.star 40
 // run: kept ../tests/c_fig/kept.star 200
 // run: kept ../tests/c_fig/taken.star 20
