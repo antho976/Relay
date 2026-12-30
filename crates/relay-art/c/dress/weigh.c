@@ -12,7 +12,7 @@ static const float HOLE[3] = {0.12f, 0.05f, 0.13f};
 // So far from its armhole a sleeve has nothing of the side in it, nor the side of the sleeve; so far down its own leg the cloth at a fork goes by the other too.
 #define APART 0.14f
 #define FORK 0.26f
-#define SNUG 0.12f                                           // the same of a suit in one piece, drawn tight on both legs
+#define SNUG 0.09f                                           // the same of a suit in one piece, drawn tight on both legs
 enum { TURNS = 16, POSES = 256 };                            // how often at most a garment's weights are tried in the poses a body takes; and room for those
 #define TORN 0.015f                                          // a thread drawn out by more than this in a pose, metres on a grown body, is a tear
 #define THREAD 0.014f                                        // how long a thread is, metres on a grown body, that all of these numbers of turns and rings go by
