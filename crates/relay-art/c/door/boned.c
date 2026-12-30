@@ -19,6 +19,18 @@ static const char *numbers(Door *d, const char *name, size_t rows, size_t deep, 
 static V3 three_at(Floats l, size_t i) { return v3(AT(l, i * 3), AT(l, i * 3 + 1), AT(l, i * 3 + 2)); }
 static Quat turn_at(Floats l, size_t i) { return quat_norm((Quat){{AT(l, i * 4), AT(l, i * 4 + 1), AT(l, i * 4 + 2), AT(l, i * 4 + 3)}}); }
 
+/// A round's last frame is its first one again, for an engine starts over there. One that was given without it, and is but a step from it, gets it.
+static void closed(Mem *m, Clip *c) {
+    const size_t n = c->frames.n;
+    if (n < 3) return;
+    float step = 0.f, off = 0.f, went = 0.f, far = 0.f;
+    #define APART(a, b, turn, way) for (size_t j = 0; j < (a)->n; j++) { turn = mostf(turn, quat_degrees(quat_mul(quat_inv((a)->p[j].r), (b)->p[j].r))); way = mostf(way, len(sub((a)->p[j].t, (b)->p[j].t))); }
+    for (size_t i = 1; i < n; i++) APART(&c->frames.p[i - 1], &c->frames.p[i], step, went)
+    APART(&c->frames.p[n - 1], &c->frames.p[0], off, far)
+    #undef APART
+    if ((off <= step * .25f + .05f && far <= went * .25f + 1e-5f) || off > step * 1.5f + .05f || far > went * 1.5f + 1e-5f) return;
+    PUSH(m, c->frames, c->frames.p[0]);
+}
 const char *door_write_boned(Door *d, Bytes *glb) {
     Mem *m = d->m;
     const DoorNames names = door_names(d, "bones"), mats = door_names(d, "mats"), clips = door_names(d, "clips"), shapes = door_names(d, "shapes");
@@ -85,6 +97,7 @@ const char *door_write_boned(Door *d, Bytes *glb) {
             }
             PUSH(m, c.frames, p);
         }
+        if (c.looped) closed(m, &c);
         PUSH(m, f.clips, c);
     }
     DoorPics pics;

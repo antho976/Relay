@@ -630,6 +630,7 @@ static Doc *clip_doc(Buf *b, const Figure *f, const Clip *c, size_t first) {
     SET(v, "channels", s.channels);
     // Not to be told from its keys any more.
     if (c->thin) SET(stuff_doc_in(m, v, "extras"), "fps", real32(m, c->fps));
+    if (c->thin && c->looped) SET(stuff_doc_in(m, v, "extras"), "loop", stuff_doc_true(m, true));
     // Feet that land, blows that hit, cues: with the clip itself, for whoever brings it into a game.
     Events e = watch_events(m, f, c);
     if (!e.n) return v;

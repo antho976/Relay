@@ -480,14 +480,15 @@ static void turn_of(const Xf *x, double q[4]) {
     q[3] = (r[k][j] - r[j][k]) / s; q[i] = s / 4.; q[j] = (r[j][i] + r[i][j]) / s; q[k] = (r[k][i] + r[i][k]) / s;
 }
 static Tree *reals(Mem *m, const double *p, size_t n) { Tree *l = jot_list(m); for (size_t i = 0; i < n; i++) jot_push(m, l, jot_real(m, round(p[i] * 1e6) / 1e6 + 0.)); return l; }
-static void socket_in(File *f, const ReadySpot *s, Tree *scene) {
+/// It hangs on the mesh: beside it Unreal sees none in a file of more than one mesh, and a hull is one.
+static void socket_in(File *f, const ReadySpot *s, Tree *under) {
     Tree *n = named(f, jot_fmt(f->m, "SOCKET_%s", s->name));
     double q[4];
     turn_of(&s->at, q);
     const double at[3] = {s->at.m[0][3], s->at.m[2][3], -s->at.m[1][3]}, turn[4] = {q[0], q[2], -q[1], q[3]};
     SET(f->m, n, "translation", reals(f->m, at, 3));
     SET(f->m, n, "rotation", reals(f->m, turn, 4));
-    jot_push(f->m, scene, WHOLE(f, f->nodes->n));
+    jot_push(f->m, under, WHOLE(f, f->nodes->n));
     jot_push(f->m, f->nodes, n);
 }
 static void pictures_in(File *f, const ReadyPics *pics) {
@@ -542,14 +543,15 @@ const char *ready_written(Mem *to, const ReadyModel *t, const char *name, const 
     f.meshes = jot_list(&own);
     if (!t->moves) {
         static const char *const GONE[] = {"cameras", "animations", "skins", "extensions"};
-        Tree *scene = jot_list(&own), *scenes = jot_list(&own), *one = jot_object(&own), *n = named(&f, name);
+        Tree *scene = jot_list(&own), *scenes = jot_list(&own), *one = jot_object(&own), *n = named(&f, name), *under = jot_list(&own);
         const bool worn = many(jot_get(f.doc, "materials")) > 0;
         for (size_t i = 0; i < 4; i++) jot_drop(f.doc, GONE[i]);
         SET(&own, n, "mesh", WHOLE(&f, mesh_in(&f, &t->body, name)));
         jot_push(&own, scene, WHOLE(&f, 0));
         jot_push(&own, f.nodes, n);
         for (size_t i = 0; i < hulls->n; i++) hull_in(&f, &hulls->p[i], jot_fmt(&own, "UCX_%s_%02zu", name, i), worn, scene);
-        for (size_t i = 0; i < sockets->n; i++) socket_in(&f, &sockets->p[i], scene);
+        for (size_t i = 0; i < sockets->n; i++) socket_in(&f, &sockets->p[i], under);
+        if (under->n) SET(&own, n, "children", under);
         for (size_t i = 0; i < t->far.n; i++) {
             const char *far = jot_fmt(&own, "%s_%s", name, t->far.p[i].name);
             Tree *q = named(&f, far);

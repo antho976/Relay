@@ -756,7 +756,8 @@ class Mesh:
         """A .glb, its points as they are. mats: {"Oak": {"color": picture or "#8a6b4f", "normal", "rough", "metal", "ao", "glow": pictures or numbers, and what
         material() takes: glass=1, sheer=.5, cut=.4, two_sided=True ..}}. far: meshes, or as far() takes; <name>_LOD1.glb .. beside it. collide: a word of
         collide(), or meshes. sockets: {"grip": (x, y, z)}. With bones: clips {"Wave": {"turn": (frames, bones, 3) degrees or 4, "move": (.., 3), "fps": 30,
-        "loop": True}}, from how the bones stand; shapes {"smile": (n, 3)}, how far each point goes. The files written, a list."""
+        "loop": True}}, from how the bones stand; shapes {"smile": (n, 3)}, how far each point goes. The files written, a list.
+        Into Unreal with Relay's ue_model {art}: far, eyes, fur and "loop" come along. Its own import leaves the _LOD files out and turns and mirrors what hangs on a socket."""
         path = os.fspath(path)
         if not path.endswith(".glb"):
             raise Wrong(f"{path} is to end with .glb")
@@ -807,10 +808,11 @@ class Mesh:
                 at = np.cumsum([0] + [len(h.v) for h in hulls])
                 files.append({"v": np.concatenate([h.v for h in hulls]).astype(np.float32), "f": np.concatenate([h.f + b for h, b in zip(hulls, at)]).astype(np.uint32), "each": np.array([[len(h.v), len(h.f)] for h in hulls], np.uint32)})
         done = [_job("write", [x for x in files if x], **o)["path"]]
-        for i, m in enumerate(self.far(far) if far is not None and not isinstance(far[0], Mesh) else far or []):
+        own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
+        for i, m in enumerate(self.far(far) if own else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
-            done += m.copy(looks={}, c=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, sharp=sharp)
+            done += m.copy(looks={}, c=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, sharp=sharp, shapes={n: m.carried(s) for n, s in shapes.items()} if own and shapes else None)
         return done
 
     def _filed(self, use, mats):

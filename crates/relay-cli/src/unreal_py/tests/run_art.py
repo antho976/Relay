@@ -83,7 +83,7 @@ class StaticMesh(Asset):
         self.static_materials[at].material_interface = m
 
     def find_socket(self, name):
-        return name if name in self.sockets else None
+        return self.sockets.get(name)
 
 
 class SkeletalMesh(Asset):
@@ -407,7 +407,8 @@ def made_of(asset, file, node):
         had = dict((s.material_slot_name, s.material_interface) for s in asset.__dict__[key])
         asset.__dict__[key] = [Obj(material_slot_name=m["name"], material_interface=had.get(m["name"])) for m in doc["materials"]]
         asset.hulls = len(doc["meshes"]) - 1
-        asset.sockets = [node["name"][7:] for node in doc["nodes"] if node["name"].startswith("SOCKET_")]
+        # As the engine leaves them: its change of axes laid over how each stands.
+        asset.sockets = dict((node["name"][7:], Obj(relative_rotation=newer.Rotator(roll=-90, yaw=180), relative_scale=V(-1, 1, 1))) for node in doc["nodes"] if node["name"].startswith("SOCKET_"))
         asset.faces = doc["meshes"][0].get("extras", {}).get("targetNames", [])
     if isinstance(asset, SkeletalMesh):
         skeleton = node.skeleton or world.get(next(n.ref for n in node.box.factory.values() if n.kind == "Skeleton").split(".")[0])
@@ -864,6 +865,9 @@ for version in (8, 9):
     check(wider["ok"] and wider["renewed"] == ["SM_Door"] and wider["checked"]["SM_Door"]["size_cm"] == [120., 60., 240.], wider)
     gate = run("gate")
     check(gate["ok"] and world["/Game/Props/SM_Gate"].lods == 3 and run("wider_gate")["ok"], gate)
+    grip = world["/Game/Props/SM_Gate"].find_socket("Grip")
+    turn = grip.relative_rotation.quaternion()
+    check(near([turn.x, turn.y, turn.z, abs(turn.w), grip.relative_scale.x], [0, 0, 0, 1, 1]), "what hangs on a socket is neither turned nor mirrored")
     # What is more than a surface gets a parent that is shaded so, its numbers, and no Nanite where it is seen through.
     lamp = run("lamp")
     ours, short = lambda slot: world["/Game/Lamp/MI_" + slot], lambda path: path.rsplit("/", 1)[-1]

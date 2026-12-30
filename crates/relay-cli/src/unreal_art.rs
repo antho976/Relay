@@ -351,6 +351,20 @@ fn role(name: &str) -> Option<&'static str> {
     })
 }
 
+/// How a socket stands in the engine's axes: its turn (x y z w) and size. None below a node that is itself turned or scaled.
+fn socket_stands(nodes: &[Value], at: usize) -> Option<Value> {
+    let numbers = |key: &str, or: &[f64]| -> Vec<f64> { or.iter().enumerate().map(|(n, or)| nodes[at][key][n].as_f64().unwrap_or(*or)).collect() };
+    let mut under = at;
+    for _ in 0..nodes.len() {
+        if nodes[under]["matrix"].is_array() { return None }
+        let Some(up) = nodes.iter().position(|node| node["children"].as_array().is_some_and(|all| all.iter().any(|one| one.as_u64() == Some(under as u64)))) else { break };
+        if ["rotation", "scale"].iter().any(|key| nodes[up][*key].is_array()) { return None }
+        under = up;
+    }
+    let (q, s) = (numbers("rotation", &[0., 0., 0., 1.]), numbers("scale", &[1.; 3]));
+    Some(json!({"turn": [-q[0], -q[2], -q[1], q[3]], "scale": [s[0], s[2], s[1]]}))
+}
+
 /// A bone's name as the engine makes it: its spaces its own way (`InterchangeHelper.cpp`, SanitizeName).
 fn bone(name: &str) -> String { sane(&name.replace(' ', "-")) }
 
@@ -444,7 +458,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             Some(json!({"t": at, "at": looked.iter().map(|joint| cm([posed[*joint][0][3], posed[*joint][1][3], posed[*joint][2][3]]).map(round)).collect::<Vec<_>>()}))
         }).collect();
         let part = parts.get(&sane(&if all.len() == 1 { format!("{stem}_Anim") } else { format!("{stem}{said}") }));
-        clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "poses": poses, "faces": glb.faces(clip, &morphs), "events": clip["extras"]["events"].as_array().cloned().unwrap_or_default(), "part": part}));
+        clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "loop": clip["extras"]["loop"] == true, "poses": poses, "faces": glb.faces(clip, &morphs), "events": clip["extras"]["events"].as_array().cloned().unwrap_or_default(), "part": part}));
     }
 
     let manifest = grown::beside(file.parent().unwrap_or(Path::new("")));
@@ -538,10 +552,12 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         shape.update(bytes);
     }
     let sockets: Vec<String> = nodes.iter().filter_map(|node| node["name"].as_str()?.strip_prefix("SOCKET_").map(sane)).collect();
+    // The engine lays its own change of axes over each socket's turn, and hands on what hangs there mirrored: how each stands by the file.
+    let stands: serde_json::Map<String, Value> = (0..nodes.len()).filter_map(|at| Some((sane(nodes[at]["name"].as_str()?.strip_prefix("SOCKET_")?), socket_stands(nodes, at)?))).collect();
     Ok(json!({
         "file": file, "name": name, "stem": stem, "md5": hex(md5::Md5::new_with_prefix(&bytes)), "kind": if skinned { "skeletal" } else { "static" },
         "size_cm": (0..3).map(|n| round(high[n] - low[n])).collect::<Vec<_>>(), "low_cm": low.map(round),
-        "triangles": triangles, "slots": slots, "hulls": hulls, "morphs": morphs, "sockets": sockets, "part": hex(shape),
+        "triangles": triangles, "slots": slots, "hulls": hulls, "morphs": morphs, "sockets": sockets, "sockets_stand": stands, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
         "pictures": pictures, "materials": materials, "lods": lods, "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
         "strands": if skinned { strands(file)? } else { Value::Null }, "far": far,

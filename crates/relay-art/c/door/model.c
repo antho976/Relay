@@ -1,5 +1,6 @@
 // What a finished model has beside its shape: the ways its corners face, sparser versions for far away, what an engine collides with.
 #include "door/door.h"
+#include "bones/in.h"
 #include "model/model.h"
 
 V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads) {
@@ -76,6 +77,40 @@ const char *door_far(Door *d) {
     return NULL;
 }
 
+/// Which shell each face is of, as the parts a recipe has: a knob on a door is then a piece of its own, not cut up along the door's lines.
+/// Only where every shell is closed and right side out, and none is a wire that by itself would be too thin to count.
+static void shells_told(Mem *m, Mesh *of) {
+    enum { SHELLS = 32 };
+    size_t n;
+    const Ids point = bones_shells(m, of, &n);
+    if (n < 2 || n > SHELLS) return;
+    typedef struct { Box3 box; D3 way; double all, room; } Shell;
+    Shell s[SHELLS];
+    for (size_t i = 0; i < n; i++) s[i] = (Shell){.box = {v3(INFINITY, INFINITY, INFINITY), v3(-INFINITY, -INFINITY, -INFINITY)}};
+    Ids part = {0};
+    const V3 from = AT(of->at, 0);
+    for (size_t f = 0; f < faces_of(of); f++) {
+        const uint32_t a = AT(of->from, f), b = AT(of->from, f + 1);
+        Shell *x = &SPOT(s, AT(point, AT(of->corners, a)));
+        PUSH(m, part, (uint32_t)(x - s));
+        const D3 p = wide(sub(AT(of->at, AT(of->corners, a)), from));
+        for (uint32_t c = a; c < b; c++) { const V3 q = AT(of->at, AT(of->corners, c)); x->box.lo = lower(x->box.lo, q); x->box.hi = upper(x->box.hi, q); }
+        for (uint32_t c = a + 1; c + 1 < b; c++) {
+            const D3 q = wide(sub(AT(of->at, AT(of->corners, c)), from)), r = wide(sub(AT(of->at, AT(of->corners, c + 1)), from)), w = dcross(dsub(q, p), dsub(r, p));
+            x->way = dadd(x->way, w); x->all += sqrt(ddot(w, w)); x->room += ddot(p, w);
+        }
+    }
+    Box3 whole = {v3(INFINITY, INFINITY, INFINITY), v3(-INFINITY, -INFINITY, -INFINITY)};
+    for (size_t i = 0; i < n; i++) { whole.lo = lower(whole.lo, s[i].box.lo); whole.hi = upper(whole.hi, s[i].box.hi); }
+    const V3 e = sub(whole.hi, whole.lo);
+    const float size = mostf(mostf(e.c[0], e.c[1]), e.c[2]);
+    for (size_t i = 0; i < n; i++) {
+        const V3 w = sub(s[i].box.hi, s[i].box.lo);
+        if (!(s[i].room > 0.) || sqrt(ddot(s[i].way, s[i].way)) > s[i].all * 1e-3) return;
+        if ((w.c[0] < .01f) + (w.c[1] < .01f) + (w.c[2] < .01f) >= 2 && mostf(mostf(w.c[0], w.c[1]), w.c[2]) > size * .1f) return;
+    }
+    (void)mesh_give(m, of, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = part});
+}
 const char *door_collide(Door *d) {
     Mem *m = d->m;
     static const struct { const char *is; Collide as; } HOWS[] = {{"hull", COLLIDE_HULL}, {"mesh", COLLIDE_MESH}, {"convex", COLLIDE_CONVEX}, {"box", COLLIDE_BOX}, {"ball", COLLIDE_BALL}, {"capsule", COLLIDE_CAPSULE}};
@@ -86,7 +121,8 @@ const char *door_collide(Door *d) {
     if (k == sizeof HOWS / sizeof *HOWS) return jot_fmt(m, "collide() is \"mesh\" (convex pieces, openings stay open), \"hull\", \"convex\" (pieces= at most), \"box\", \"ball\" or \"capsule\", not %s", jot_quoted(m, t));
     const double pieces = door_real(d, "pieces", 8.);
     if (!(pieces >= 1. && pieces <= 256.)) return jot_fmt(m, "pieces is how many convex pieces at most, 1 to 256, not %g", pieces);
-    const Mesh of = mesh_bare(m, &d->in.p[0].mesh, NULL);
+    Mesh of = mesh_bare(m, &d->in.p[0].mesh, NULL);
+    if (HOWS[k].as == COLLIDE_MESH) shells_told(m, &of);
     const Finished f = finish_asset(m, "it", &of, &(Done){.collide = HOWS[k].as, .pieces = (uint32_t)pieces, .sharp = 180.}, NULL, 0, NULL, d->threads);
     if (f.note) return f.note;
     if (!f.collision.n) return "nothing of it can be collided with: it is flat";

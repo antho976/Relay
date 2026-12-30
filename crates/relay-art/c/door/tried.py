@@ -1,4 +1,5 @@
 """relay_art.py against the program itself: python3 tried.py <relay-art>. What goes there and back is the same, what is lost is told, and what is wrong is refused with its reason."""
+import json
 import os
 import sys
 import tempfile
@@ -185,6 +186,35 @@ seen = on[:, 2] > .3
 at_ = on[seen][:, 1].astype(int), on[seen][:, 0].astype(int)
 told("on_photo puts places where the photo has them", seen[as_shown.v[:, 1] < -.03].all() and (on[as_shown.v[:, 1] > .01][:, 2] == 0).all() and dark[at_].mean() > .97
      and abs(np.ptp(on[seen][:, 0]) / np.ptp(np.nonzero(dark)[1]) - .97) < .05 and on[:, 2].max() > .99, f"front {seen[as_shown.v[:, 1] < -.03].mean()}, back {on[as_shown.v[:, 1] > .01][:, 2].max()}, most {on[:, 2].max()}, {seen.sum()} seen, {dark[at_].mean()} on it, {np.ptp(on[seen][:, 0])} wide of {np.ptp(np.nonzero(dark)[1])}")
+
+# What an engine finds in a file: sockets below the mesh's own node, for with hulls beside it Unreal drops every other; a bevelled doorway in as many hulls as
+# it has walls, open, and each thing on it one of its own; a round that ends where it began, and says that it is one; far versions with the same face.
+def beam(lo, hi):
+    x = np.array([lo, hi], float)
+    return ra.Mesh([[x[i & 1, 0], x[i >> 1 & 1, 1], x[i >> 2 & 1, 2]] for i in range(8)], [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]], mat="Oak")
+def inside_of(path):
+    with open(path, "rb") as f:
+        b = f.read()
+    return json.loads(b[20:20 + int.from_bytes(b[12:16], "little")])
+way = beam((-.4, -.15, 0), (.4, .15, .9)).cut(beam((-.25, -.3, -.1), (.25, .3, .6))).bevel(.008) + ball(24, size=(.05, .05, .05), at=(.44, -.08, .7), mat="Oak")
+way.write("way.glb", collide="mesh", sockets={"Grip": (.44, -.08, .7), "Top": ((0, 0, .9), (0, 0, 90))})
+nodes = inside_of("way.glb")["nodes"]
+told("sockets hang on the mesh", [nodes[i]["name"] for i in nodes[0].get("children", [])] == ["SOCKET_Grip", "SOCKET_Top"], str([(n["name"], n.get("children")) for n in nodes])[:300])
+walls = [(h.v.min(0), h.v.max(0)) for h in way.collide("mesh")]
+told("a bevelled doorway has a hull a wall", len(walls) == 4 and min((b - a).min() for a, b in walls) > .09, f"{len(walls)} hulls, the thinnest {min((b - a).min() for a, b in walls):.4f} m")
+told("and stays open", not any((a < (.2, .1, .55)).all() and (b > (-.2, -.1, .05)).all() for a, b in walls), str(walls)[:300])
+two_ = ball(24, mat="Skin").rig(at={"low": [(0, 0, -.08), (0, 0, 0)], "high": [(0, 0, 0), (0, 0, .08)]})
+round_ = np.zeros((20, len(two_.bones), 3), np.float32)
+round_[:, -1, 0] = 20 * np.sin(np.arange(20) / 20 * 2 * np.pi)
+once = np.zeros_like(round_)
+once[:, -1, 0] = np.arange(20)
+grin = np.where(two_.v[:, 2:] > .03, [[0, -.01, 0]], 0)
+two_.write("two.glb", far=[.5], clips={"Round": {"turn": round_, "loop": True}, "Closed": {"turn": np.concatenate([round_, round_[:1]]), "loop": True}, "Once": {"turn": once}, "Apart": {"turn": once, "loop": True}}, shapes={"grin": grin})
+near_, far_ = inside_of("two.glb"), inside_of("two_LOD1.glb")
+long_ = {a["name"]: (round(max(near_["accessors"][x["input"]]["max"][0] for x in a["samplers"]) * 30), a.get("extras", {}).get("loop")) for a in near_["animations"]}
+told("a round is closed and said to be one", long_ == {"Round": (20, True), "Closed": (20, True), "Once": (19, None), "Apart": (19, True)}, str(long_))
+moved = [abs(np.array(g["accessors"][g["meshes"][0]["primitives"][0].get("targets", [{"POSITION": 0}])[0]["POSITION"]]["max"])).max() for g in (near_, far_)]
+told("a far version has the face's shapes", far_["meshes"][0].get("extras", {}).get("targetNames") == ["grin"] and abs(moved[0] - .01) < 1e-4 and abs(moved[1] - .01) < 1e-4, f"{far_['meshes'][0].get('extras')} {moved}")
 
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
