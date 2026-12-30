@@ -11,7 +11,7 @@ typedef struct { uint32_t v, tri, shell; float w[3], far; bool under; } Sits;   
 LIST(Sits, SitsList);
 LIST(Ids, IdsList);
 /// More than that looks whole: skin inside out, and skin drawn out, in squares of how thick it is there; how many times as long that is; and the volume that is kept.
-static const float FOLD = 0.9f, DRAWN = 0.3f, LONG = 3.f, THIN = 0.66f;
+static const float FOLD = 0.9f, DRAWN = 0.45f, LONG = 3.f, THIN = 0.66f;
 struct BonesLook {
     const Figure *f; float size; Ids spot, shell; size_t shells; Floats area; IdsList of; Floats large; SitsList sits; V3s way; Ids mat;
 };
@@ -222,9 +222,8 @@ static void rooms(Mem *m, const BonesLook *l, V3s a, V3s b, Floats on, V3 at, fl
         const float s = longer(l, was, a, c, t);
         if (s > out.much) { out.much = s; out.at = middle_of(was, c, t); out.now = p; out.way = unit(n); }
     }
-    x->drawn = out.area / (broad * broad);
-    // Torn right through it counts though it be narrow: a forearm that hangs on the head.
-    if (x->drawn > DRAWN || (out.much > 8.f && x->drawn > DRAWN / 8.f)) PUSH(keep, x->faults, out);
+    x->drawn = out.area / mostf(x->slim * x->slim, 0.35f * broad * broad);
+    if (x->drawn > DRAWN) PUSH(keep, x->faults, out);
     x->folded = f.area / (broad * broad);
     if (x->folded > FOLD) PUSH(keep, x->faults, f);
 }

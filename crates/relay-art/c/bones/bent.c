@@ -36,7 +36,7 @@ static float reaches(const Figure *f, const Pose *g, size_t j, V3 mid, float thi
     if (bent > 20.f && bent < 120.f) degrees = leastf(degrees, mostf(100.f - bent, 35.f));
     return degrees * withinf(far / mostf(2.2f * thick, 1e-9f), 0.3f, 1.f);
 }
-typedef struct { const Figure *f; size_t n; const Ats *all; const Pose *g; const V3s *mid; Floats *thick; } Thickness;
+typedef struct { const Figure *f; size_t n; const Ats *all; const Pose *g; const V3s *mid; Floats *thick, *slim; } Thickness;
 static void measured(void *of, size_t from, size_t to) {
     const Thickness *w = of;
     for (size_t i = from; i < to; i++) {
@@ -50,11 +50,11 @@ static void measured(void *of, size_t from, size_t to) {
         }
         // Not the mean: a patch that hangs on this bone by mistake, far off, says nothing of how thick it is here.
         if (off.n) qsort(off.p, off.n, sizeof *off.p, by_size);
-        w->thick->p[i] = off.n ? off.p[off.n * 9 / 20] : 0.f;
+        w->thick->p[i] = off.n ? off.p[off.n * 9 / 20] : 0.f; w->slim->p[i] = off.n ? off.p[off.n / 5] : 0.f;
         mem_close(&one);
     }
 }
-typedef struct { const Figure *f; const Pose *g; const EdgeMap *e; const BonesLook *look; const Ats *all; const V3s *axis, *mid; const Floats *thick, *goes; const Clip *bent, *rolled; float least_; size_t n; BonesBends *out; Mem *keep; } Bending;
+typedef struct { const Figure *f; const Pose *g; const EdgeMap *e; const BonesLook *look; const Ats *all; const V3s *axis, *mid; const Floats *thick, *slim, *goes; const Clip *bent, *rolled; float least_; size_t n; BonesBends *out; Mem *keep; } Bending;
 static void bending(void *of, size_t from, size_t to) {
     const Bending *w = of; const Figure *f = w->f; const EdgeMap *e = w->e; const size_t n = w->n;
     for (size_t i = from; i < to; i++) {
@@ -70,7 +70,7 @@ static void bending(void *of, size_t from, size_t to) {
             x.stretch = mostf(x.stretch, l);
         }
         if (long_.n) { qsort(long_.p, long_.n, sizeof *long_.p, by_size); x.typical = mostf(long_.p[(long_.n - 1) * 99 / 100], 1.f); }
-        x.thick = AT(*w->thick, i); x.degrees = AT(*w->goes, i);
+        x.thick = AT(*w->thick, i); x.slim = AT(*w->slim, i); x.degrees = AT(*w->goes, i);
         bones_judge(&one, w->look, a, b, on, at, x.thick, quat_axis(x.axis, to_radians(x.degrees)), &x);
         if (x.faults.n > 1) qsort(x.faults.p, x.faults.n, sizeof *x.faults.p, by_kind);
         w->out->p[i] = x;
@@ -107,9 +107,9 @@ BonesBent bones_bend(Mem *to, const Figure *f, float degrees, unsigned threads) 
         if (dot(was, d) < -0.5f && len(cross(was, d)) >= 0.25f) a = mul(a, -1.f);
         PUSH(m, all, j); PUSH(m, axis, unit(a)); PUSH(m, stands, acosf(withinf(dot(was, d), -1.f, 1.f)) * 57.29578f);
     }
-    Floats thick = {0}, goes = {0};
-    SIZED(m, thick, all.n);
-    share(all.n, 1, threads, measured, &(Thickness){f, n, &all, &g, &mid, &thick});
+    Floats thick = {0}, slim = {0}, goes = {0};
+    SIZED(m, thick, all.n); SIZED(m, slim, all.n);
+    share(all.n, 1, threads, measured, &(Thickness){f, n, &all, &g, &mid, &thick, &slim});
     for (size_t i = 0; i < all.n; i++) PUSH(m, goes, reaches(f, &g, all.p[i], mid.p[all.p[i]], thick.p[i], stands.p[i], degrees));
     Clip bent = {.name = "Bent", .fps = 1.f}, rolled = {.name = "Rolled", .fps = 1.f};
     { Pose p = {0}; for (size_t k = 0; k < nj; k++) PUSH(m, p, f->joints.p[k].rest); PUSH(m, bent.frames, p); }
@@ -121,7 +121,7 @@ BonesBent bones_bend(Mem *to, const Figure *f, float degrees, unsigned threads) 
     const BonesLook *look = bones_look(m, f, threads); LIST(Mem, Mems); Mems keep = {0};
     SIZED(m, keep, all.n); SIZED(m, o.of, all.n);
     for (size_t i = 0; i < all.n; i++) mem_open(&keep.p[i]);
-    share(all.n, 1, threads, bending, &(Bending){f, &g, &e, look, &all, &axis, &mid, &thick, &goes, &bent, &rolled, least_, n, &o.of, keep.p});
+    share(all.n, 1, threads, bending, &(Bending){f, &g, &e, look, &all, &axis, &mid, &thick, &slim, &goes, &bent, &rolled, least_, n, &o.of, keep.p});
     for (size_t i = 0; i < all.n; i++) { o.broken += o.of.p[i].faults.n > 0; mem_over(m, &keep.p[i]); mem_close(&keep.p[i]); }
     o.clip = bent;
     MEM_KEEP(to, m, MEM_ROOT(o));

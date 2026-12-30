@@ -56,8 +56,8 @@ typedef enum { BONES_OFF, BONES_DRAWN, BONES_THROUGH, BONES_THIN, BONES_FOLDED, 
 typedef struct { BonesAmiss kind; float much, area; V3 at, now, way; const char *of, *by; } BonesFault;
 LIST(BonesFault, BonesFaults);
 /// What bending one joint does. stretch: how much longer the worst edge gets, `typical` that of 1 in 100; room, rolled: how much of what it holds it holds
-/// still, bent and turned about itself; tube: it is one there, so that room says something; degrees: how far it was bent, a short and thick one less far; folded, drawn: skin that stands inside out and that is drawn out where it is seen, in squares of its thickness.
-typedef struct { size_t joint; float stretch, typical, room, rolled, folded, drawn, thick, degrees; V3 axis; bool tube; BonesFaults faults; } BonesBend;
+/// still, bent and turned about itself; tube: it is one there, so that room says something; degrees: how far it was bent, a short and thick one less far; slim: how thick it is nearest to the bone, whatever else hangs on it far off; folded, drawn: skin that stands inside out and that is drawn out where it is seen, in squares of its thickness.
+typedef struct { size_t joint; float stretch, typical, room, rolled, folded, drawn, thick, slim, degrees; V3 axis; bool tube; BonesFaults faults; } BonesBend;
 LIST(BonesBend, BonesBends);
 typedef struct { BonesBends of; Clip clip; float degrees; size_t broken; } BonesBent;      // clip: at rest, then a frame a joint
 /// `broken`: how many of them have a fault.
