@@ -820,6 +820,10 @@ elif of == "lines":
               "rig body.fbx clip=Walk", "film body.fbx clip=Walk size=32 times=[0,.5]", "convert crate.glb small.glb small=prop", "adopt crate.glb", "render crate.star SM_Pole size=24 samples=1", 'match crate.star {"reference":"ref.png"}', 'match {"reference":["ref.png"],"points":{}}',
               "review crate.star", 'brief crate.star asset=SM_Pole set={"must":["a"]}', "snap crate.star label=one", "show crate.star title=x", "grain grain --pictures", "effect smoke size=32 frames=2", "spec", "spec render light", "stats --pretty", "stats --full", "stop force=true", "stop --force"):
         put(b"\0" + "\n".join(l.split(" ")).encode())
+    # As a shell and Python say them.
+    for l in (["view", "--help"], ["help", "render"], ["-h"], ["help"], ["stop", "-h"], ["query", "crate.glb", "{'turn': 'SM_Pole', 'axis': (0, .5, 1.), 'to': -90,}"], ["render", "crate.glb", "camera={'from': [.4, -.2, +1], 'to': (0, 0, .2)}", "draft=False", "size=24"],
+              ["check", "crate.glb", "more=all", "size=[.6,.4"], ["view", "crate.glb", "{\"near\": [.1, None, 'it\\'s \"so\"']"]):
+        put(b"\0" + "\n".join(l).encode())
     words = re.findall(r'"([A-Za-z_-][A-Za-z_0-9-]{1,20})"', "".join(read(p).decode() for p in files("c/service/*.c", 200000)))
     dict_of([f"\n{w}\n" for w in words] + [f'"{w}":' for w in words] + ["art_", "=", "[", "{", "]", "}", "crate.star", "SM_Pole", '"arguments":', "tools/call", "\n", "1e300", "-1"])
 elif of == "shelf":
