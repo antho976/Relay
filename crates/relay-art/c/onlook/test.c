@@ -103,6 +103,13 @@ static int asks(void) {
     balls(&m, "a.glb", THREE, 1, .2f);
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "fitted anew", "it is a third as wide");
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"inline\":true}"), "png_base64", "the picture itself");
+    // In centimetres now: held against the last look, which is said once, and against the brief for as long as it is so.
+    balls(&m, "a.glb", THREE, 1, 20.f);
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "it is 100 times too large", "it was .2 m a moment ago");
+    hasnt(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "wrong", "that was said");
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.2,0.2,null]}"), "100 times too large: a .glb is in metres, so multiply its points by 0.01", "the brief says how large it is");
+    balls(&m, "a.glb", THREE, 1, .2f);
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "100 times too small", "and back");
     // An orange glow is salmon at 4: said once, in a lit look; at 1.5 it is orange, and a white one is white at any.
     #define GLOW(c, power) ",\"emissiveFactor\":" c ",\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":" power "}}"
     static const struct { const char *is; bool tells; } LIT[] = {{GLOW("[1,0.1946,0.0103]", "4"), true}, {GLOW("[1,0.1946,0.0103]", "1.5"), false}, {GLOW("[1,0.8,0.6]", "12"), false}, {GLOW("[0.03,0.35,1]", "6"), true}};

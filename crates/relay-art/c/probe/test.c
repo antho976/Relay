@@ -8,6 +8,7 @@
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
 //   test places <n>     n places apart, all of which are told of
 //   test broken <n>     n of the odd ones with bytes wrong
+//   test first          what `look` has to say of a file by itself, and of what was meant so nothing
 //   test swung          a door on a pin before a wire: at which degree
 //   test race <n>       the same on n threads
 // run: planted
@@ -19,6 +20,7 @@
 // run: places 5000
 // run: broken 1200
 // run: swung
+// run: first
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +29,7 @@
 #include <time.h>
 #include "file/png.h"
 #include "probe/odd.h"
-#include "probe/probe.h"
+#include "probe/great.h"
 #include "probe/pack.h"
 #include "probe/unpack.h"
 #include "ask/look.h"
@@ -42,7 +44,7 @@ static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s 
 
 /// A mesh being put together; places as this tool has them, Z up.
 /// `tan`: 0 without tangents, 1 with those of its UVs, -1 with the third way turned over; `hung`: on a bone that stands turned.
-typedef struct { V3s at; V2s uv; Tris tris; const char *name, *more; int tan; bool hung; } Part;
+typedef struct { V3s at; V2s uv; Tris tris; const char *name, *more; int tan; bool hung; V3s way; bool no_uv; } Part;      // way: normals of its own; no_uv: it says none
 LIST(Part, Parts);
 static uint32_t point(Mem *m, Part *o, V3 p, float u, float v) { PUSH(m, o->at, p); PUSH(m, o->uv, ((V2){{u, v}})); return (uint32_t)o->at.n - 1; }
 static void face(Mem *m, Part *o, uint32_t a, uint32_t b, uint32_t c) { PUSH(m, o->tris, ((Tri){{a, b, c}})); }
@@ -133,6 +135,7 @@ static Bytes written(Mem *m, const Parts *l, const Bytes *picture, bool split, B
             for (int k = 0; k < 3; k++) AT(way, v[k]) = add(AT(way, v[k]), n);
         }
         for (size_t k = 0; k < p->at.n; k++) { const V3 a = p->at.p[k], n = unit(way.p[k]); PUSH(m, at, v3(a.c[0], a.c[2], -a.c[1])); way.p[k] = v3(n.c[0], n.c[2], -n.c[1]); }
+        for (size_t k = 0; k < p->way.n; k++) { const V3 n = p->way.p[k]; AT(way, k) = v3(n.c[0], n.c[2], -n.c[1]); }
         held(m, &o, at.p, at.n * 12, F("\"componentType\":5126,\"type\":\"VEC3\",\"count\":%zu", at.n));
         held(m, &o, way.p, way.n * 12, F("\"componentType\":5126,\"type\":\"VEC3\",\"count\":%zu", at.n));
         held(m, &o, p->uv.p, p->uv.n * 8, F("\"componentType\":5126,\"type\":\"VEC2\",\"count\":%zu", at.n));
@@ -153,7 +156,7 @@ static Bytes written(Mem *m, const Parts *l, const Bytes *picture, bool split, B
             PUSH(m, after, w);
             skins = F(",\"skins\":[{\"joints\":[%zu]}]", l->n);
         }
-        meshes = F("%s%s{\"primitives\":[{\"attributes\":{\"POSITION\":%zu,\"NORMAL\":%zu,\"TEXCOORD_0\":%zu%s},\"indices\":%zu,\"material\":%zu}]}", meshes, i ? "," : "", i * 4, i * 4 + 1, i * 4 + 2, mine, i * 4 + 3, i);
+        meshes = F("%s%s{\"primitives\":[{\"attributes\":{\"POSITION\":%zu,\"NORMAL\":%zu%s%s},\"indices\":%zu,\"material\":%zu}]}", meshes, i ? "," : "", i * 4, i * 4 + 1, p->no_uv ? "" : F(",\"TEXCOORD_0\":%zu", i * 4 + 2), mine, i * 4 + 3, i);
         // The second of them stands where its node puts it.
         nodes = F("%s%s{\"mesh\":%zu,\"name\":\"%s\"%s}", nodes, i ? "," : "", i, p->name, i == 1 ? ",\"translation\":[0,0.25,0],\"scale\":[1,1,1]" : p->hung ? ",\"skin\":0" : "");
         top = F("%s%s%zu", top, i ? "," : "", i);
@@ -186,6 +189,7 @@ static const char *told(Mem *m, const Bytes *b, unsigned threads, Told *o) {
     o->f.marked = marked;
     o->s = probe_form(m, &o->f, threads, &o->l);
     o->skins = probe_skin(m, &o->f, &o->s, threads, &o->l);
+    probe_great(m, &o->f, NULL, threads);              // whatever is wrong with a file, that comes through too
     return NULL;
 }
 static const ProbeFind *found(const Told *o, const char *check) { for (size_t i = 0; i < o->l.n; i++) if (!strcmp(o->l.p[i].check, check)) return &o->l.p[i]; return NULL; }
@@ -901,6 +905,91 @@ static void swung(unsigned threads) {
         mem_close(m);
     }
 }
+// ---- what is told at the first look
+/// Strips that lie on a ball and lean `lean` up from it, each its normals from the skin under it: right, all of them backwards, or those of one side.
+typedef enum { STRIPS, STRIPS_BACK, STRIPS_HALF, STRIPS_FEW, LEAVES, TWINS } Laid_;
+static Part strips(Mem *m, Laid_ how, const char *more) {
+    enum { MANY = 900 };
+    Part o = {.name = "coat", .more = more};
+    uint32_t seed = 11;
+    const V3 mid = v3(0.f, 0.f, .3f);
+    for (int i = 0; i < MANY; i++) {
+        float d[4];
+        for (int k = 0; k < 4; k++) d[k] = (float)(next(&seed) % 4096u) / 4096.f;
+        const float up = 1.98f * d[0] - .99f, a = 6.2831853f * d[1], flat = sqrtf(1.f - up * up);
+        const V3 n = v3(flat * cosf(a), flat * sinf(a), up), down = unit(sub(v3(0.f, .01f, -1.f), mul(n, dot(v3(0.f, .01f, -1.f), n)))), side = cross(down, n);
+        V3 along = add(mul(down, .05f), mul(n, .015f)), across = mul(side, .006f);
+        // A leaf stands any way at all, and has the ball's normal all the same.
+        if (how == LEAVES) { const float b = 6.2831853f * d[2], c = 2.f * d[3] - 1.f, r = sqrtf(1.f - c * c); const V3 w = v3(r * cosf(b), r * sinf(b), c); along = mul(unit(cross(w, fabsf(c) < .9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), .03f); across = mul(cross(w, along), .3f); }
+        const V3 at = add(mid, mul(n, .2f));
+        const float u = (float)(i % 30) / 30.f, v = (float)(i / 30) / 30.f;
+        const uint32_t p = point(m, &o, sub(at, across), u, v), q = point(m, &o, add(at, across), u + .02f, v), r = point(m, &o, add(sub(at, across), along), u, v + .02f), s = point(m, &o, add(add(at, across), along), u + .02f, v + .02f);
+        for (int k = 0; k < 4; k++) PUSH(m, o.way, n);
+        const bool back = how == STRIPS_BACK || (how == STRIPS_HALF && n.c[0] < 0.f) || (how == STRIPS_FEW && i % 100 == 0);
+        if (!back || how == TWINS) { face(m, &o, p, q, r); face(m, &o, q, s, r); }
+        if (back || how == TWINS) { face(m, &o, p, r, q); face(m, &o, q, r, s); }
+    }
+    return o;
+}
+static ProbeGreats greats(Mem *m, const Parts *l, const Bytes *picture, unsigned threads) {
+    const Bytes b = written(m, l, picture, false, NULL);
+    ProbeFile f;
+    const char *why = probe_read(m, b.p, b.n, &f);
+    LIST(const Picture *, Each);
+    Each all = {0};
+    if (why) { hold(false, why); return (ProbeGreats){0}; }
+    for (size_t i = 0; i < f.images.n; i++) { size_t one = 0; Picture *p = mem_grow(m, NULL, &one, 1, sizeof *p); *p = (Picture){0}; const bool is = f.images.p[i].p && look_picture(m, f.images.p[i].p, f.images.p[i].n, p, &why); PUSH(m, all, is ? p : NULL); }
+    return probe_great(m, &f, all.p, threads);
+}
+/// `check` NULL: not a word.
+static void first(Mem *m, const char *name, const Parts *l, const Bytes *picture, const char *check, const char *says, unsigned threads) {
+    const ProbeGreats g = greats(m, l, picture, threads);
+    printf("%s: %s\n", name, g.n ? g.p[0].text : "nothing");
+    hold(g.n == (check ? 1u : 0u), F("%s: %zu things are told, first %s", name, g.n, g.n ? g.p[0].check : "none"));
+    if (check && g.n) { hold(!strcmp(g.p[0].check, check), F("%s: %s is told and not %s", name, g.p[0].check, check)); hold(strstr(g.p[0].text, says) != NULL, F("%s: it does not say %s", name, says)); }
+}
+static void turn(Part *p) { for (size_t i = 0; i < p->tris.n; i++) { uint32_t *v = p->tris.p[i].v; const uint32_t a = v[1]; v[1] = v[2]; v[2] = a; } }
+static void firsts(unsigned threads) {
+    static const char BOTH[] = ",\"doubleSided\":true,\"pbrMetallicRoughness\":{\"metallicFactor\":0}", ONE[] = ",\"pbrMetallicRoughness\":{\"metallicFactor\":0}";
+    static const struct { Laid_ how; const char *name, *check, *says; bool one; } OF[] = {
+        {STRIPS, "strips with the skin's normals", NULL, NULL, false}, {STRIPS_BACK, "strips wound backwards", "against", "They are wound backwards", false}, {STRIPS_HALF, "strips wound backwards on one side", "against", "They are wound backwards", false},
+        {STRIPS_FEW, "one strip in a hundred wound backwards", NULL, NULL, false}, {LEAVES, "leaves any way round with a ball's normals", NULL, NULL, false}, {TWINS, "strips made with both their sides", NULL, NULL, true},
+        {STRIPS_BACK, "strips wound backwards, drawn from one side", "against", "a game draws nothing there", true}};
+    Mem own, *m = &own;
+    mem_open(m);
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        Parts l = {0};
+        PUSH(m, l, strips(m, OF[i].how, OF[i].one ? ONE : BOTH));
+        first(m, OF[i].name, &l, NULL, OF[i].check, OF[i].says, threads);
+    }
+    Parts l = sound(m);
+    l.p[0].more = ONE;
+    first(m, "a sound box", &l, NULL, NULL, NULL, threads);
+    turn(&l.p[0]);                                      // its normals are made from its faces, and go with them
+    first(m, "a box inside out", &l, NULL, "inside_out", "Swap two corners", threads);
+    // Its faces look outward, its normals inward.
+    l = sound(m);
+    l.p[0].more = ONE;
+    for (size_t i = 0; i < l.p[0].at.n; i++) PUSH(m, l.p[0].way, mul(unit(sub(l.p[0].at.p[i], v3(0.f, 0.f, .15f))), -1.f));
+    first(m, "a box whose normals look inward", &l, NULL, "against", "turn the normals over", threads);
+    for (size_t i = 0; i < l.p[0].way.n; i++) l.p[0].way.p[i] = v3(0.f, i % 3 ? 0.f : NAN, 0.f);
+    first(m, "a box whose normals are nothing", &l, NULL, "normals", "100 % of the surface", threads);
+    l = sound(m);
+    first(m, "a box that says nothing of metal", &l, NULL, "metal_unsaid", "metallicFactor", threads);
+    l.p[0].more = ONE;
+    const Bytes right = bumps(m, 256, false, false), green = bumps(m, 256, true, false);
+    first(m, "a box with bumps", &l, &right, NULL, NULL, threads);
+    first(m, "a box with green turned over", &l, &green, "normal_green", "255 - green", threads);
+    l.p[0].no_uv = true;
+    first(m, "a box with a picture and no UVs", &l, &right, "uv", "TEXCOORD_0", threads);
+    l.p[0].no_uv = false;
+    Bytes torn = {0};
+    bytes_put(m, &torn, right.p, 40);
+    first(m, "a picture that is torn", &l, &torn, "picture", "cannot be read", threads);
+    for (size_t i = 0; i < l.p[0].at.n; i++) l.p[0].at.p[i] = mul(l.p[0].at.p[i], 1e4f);
+    first(m, "a box of four kilometres", &l, NULL, "size", "metres", threads);
+    mem_close(m);
+}
 int main(int argc, char **argv) {
     const char *how = argc > 1 ? argv[1] : "planted";
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
@@ -913,7 +1002,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(how, "places")) places(n);
     else if (!strcmp(how, "crowd")) { crowd(n, v3(0.f, 1.f, 0.2f)); crowd(n, v3(0.f, -0.5f, 1.f)); }
     else if (!strcmp(how, "swung")) swung(3);
-    else if (!strcmp(how, "race")) { planted(n); swung(n); }
+    else if (!strcmp(how, "first")) firsts(3);
+    else if (!strcmp(how, "race")) { planted(n); swung(n); firsts(n); }
     else return 2;
     if (bad) printf("%u wrong\n", bad); else printf("all as it was put\n");
     return bad != 0;

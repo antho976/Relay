@@ -91,7 +91,7 @@ static void worn(Mem *m, const ProbeFile *f, const ProbeForm *s, const Picture *
         // Fine and coarse that disagree may be two weaves laid over each other, which is no fault: check's to tell.
         if (!strcmp(x->check, "normal_mixed")) continue;
         const uint32_t part = x->at.n ? x->at.p[0].part : PROBE_NONE;
-        const char *name = part < f->parts.n ? called(f, part) : "it", *text = F("%s. %s", x->message, x->fix);
+        const char *name = part < f->parts.n ? called(f, part) : "it", *text = F("%s. To mend it: %s", x->message, x->fix);
         // Those that say places say them as `check` has them, z up.
         if (!strcmp(x->check, "uv")) text = F("%s has a picture and no UVs, so none of it lies there: unwrap it, or write TEXCOORD_0", name);
         else if (!strcmp(x->check, "normal_mirrored")) text = F("%s: its normal picture is wrong on the mirrored UV pieces or on the others, so dents read as bumps there: turn green over on those (check says which)", name);
