@@ -16,6 +16,9 @@
 /// What one node has of one stuff: its triangles run from `from` to `to`.
 typedef struct { const char *name; uint32_t mat; size_t from, to; bool has_way, has_uv, has_color, has_tan; } ProbePart;
 LIST(ProbePart, ProbeParts);
+/// Where a node stands and what it hangs on: PROBE_NONE where on nothing.
+typedef struct { const char *name; uint32_t up; V3 at; } ProbeNode;
+LIST(ProbeNode, ProbeNodes);
 /// A picture as it lies in the file; `p` NULL: it is not in there, and `why`.
 typedef struct { const uint8_t *p; size_t n; const char *why; } ProbeImage;
 LIST(ProbeImage, ProbeImages);
@@ -26,9 +29,6 @@ typedef enum { PROBE_COLOR, PROBE_ROUGH, PROBE_NORMAL, PROBE_DARK, PROBE_GLOW, P
 typedef struct { uint32_t image; unsigned set; double by[2], size[2], turn; } ProbeTex;
 typedef struct { const char *name; ProbeTex tex[PROBE_KINDS]; float color[4], metal, rough, bump; bool clear, cut, both; } ProbeMat;      // clear: one sees through it; cut: by its alpha; both: seen from both sides
 LIST(ProbeMat, ProbeMats);
-/// Where a node stands and what it hangs on: PROBE_NONE where on nothing.
-typedef struct { const char *name; uint32_t up; V3 at; } ProbeNode;
-LIST(ProbeNode, ProbeNodes);
 typedef struct {
     V3s at, way;                 // of each point; `way` its normal, nothing where the file has none
     V2s uv;                      // of each point, of the set its pictures lie on
@@ -40,10 +40,10 @@ typedef struct {
     ProbeMats mats;
     ProbeImages images;
     ProbeHulls hulls;            // what is named UCX_ and the like: for a game to bump into, not seen
-    ProbeNodes stands;           // each node of its scene
-    Ids node;                    // of each part: which of those
     size_t nodes, clips, bones, lines;       // lines: how many surfaces of points or lines there are, which are not looked at
     ProbeSaid left;              // what of it is not looked at, in words (probe_plain)
+    ProbeNodes stands;           // each node of its scene
+    Ids node;                    // of each part: which of those
     const char *name;            // of its first mesh that is seen; NULL: it has none
     bool ours;                   // this tool wrote it
     bool marked;                 // whoever looks at pictures sets it: what is found says its faces and edges too

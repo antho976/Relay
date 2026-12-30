@@ -10,13 +10,6 @@
 #include <unistd.h>
 
 static int usage(void) { Text t = told_usage(); fprintf(stderr, "%.*s\n", TREE_T(t)); return 2; }
-/// `--help` anywhere, `-h`, or `help <call>`: what that call takes. To stdout and no failure, since it was asked for.
-static int helped(Mem *m, const char *cmd) {
-    const Text t = cmd ? service_help(m, cmd) : told_usage();
-    if (!t.n) { fprintf(stderr, "relay-art has no call `%s`\n", cmd); return usage(); }
-    printf("%.*s%s", TREE_T(t), cmd ? "" : "\n");
-    return fflush(stdout) ? 1 : 0;
-}
 /// A number as Rust's `parse::<f64>` takes it: strtod takes more, such as 0x10.
 static bool number(Mem *m, Text t, double *out) {
     size_t i = t.n && (t.p[0] == '+' || t.p[0] == '-'), from = i, digits = 0;
@@ -129,6 +122,13 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
     uint64_t freed;
     if (shelf && service_is_work(req)) serve_trim(shelf, serve_cap(shelf), &gone, &freed);
     return a;
+}
+/// `--help` anywhere, `-h`, or `help <call>`: what that call takes. To stdout and no failure, since it was asked for.
+static int helped(Mem *m, const char *cmd) {
+    const Text t = cmd ? service_help(m, cmd) : told_usage();
+    if (!t.n) { fprintf(stderr, "relay-art has no call `%s`\n", cmd); return usage(); }
+    printf("%.*s%s", TREE_T(t), cmd ? "" : "\n");
+    return fflush(stdout) ? 1 : 0;
 }
 static int run(Mem *m, Args a) {
     static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", "adopt", NULL};
