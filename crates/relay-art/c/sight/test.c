@@ -165,7 +165,8 @@ static int truths(void) {
     if (!strstr(all, "1 triangles") || !strstr(all, "over 2") || !strstr(all, "4.5")) SAY("%s\n", all);
     if (!strstr(close, "from [90, 0]")) SAY("%s\n", close);
     static const char *const SPELT[] = {"{\"near\":\"[0.5, 0, 0]\"}", "{\"near\":\"0.5,0,0\"}", "{\"near\":\"'(0.5 0 0)'\"}"};
-    for (int i = 0; i < 3; i++) if (strcmp(close, text(&m, asked(&m, top, &b, SPELT[i], 2)))) SAY("%s is another place\n", SPELT[i]);
+    // Its picture's name goes by the words it was asked in.
+    for (int i = 0; i < 3; i++) if (strcmp(strstr(close, "\"near\""), strstr(text(&m, asked(&m, top, &b, SPELT[i], 2)), "\"near\""))) SAY("%s is another place\n", SPELT[i]);
     // A fault on its front, one on its back, and one like the first beside it; one inside of it that nothing outside shows; one with no place.
     Tri3s front = {0}, back = {0};
     const Tri3 of = review_tri(&a, 1), at_back = review_tri(&a, 4);
