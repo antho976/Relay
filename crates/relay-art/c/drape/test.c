@@ -134,7 +134,7 @@ static int falls(Shelf1 *s) {
         if (why) { printf("%s: %s\n", ALL[i].ask, why); bad++; mem_close(&own); continue; }
         if (a[0].file.n != a[1].file.n || memcmp(a[0].file.p, a[1].file.p, a[0].file.n)) { printf("%s: another on seven threads\n", ALL[i].ask); bad++; }
         DrapeFile f, was;
-        Bytes in;
+        Bytes in = {0};
         Text path = {json_get(&ask, "path")->text, json_get(&ask, "path")->n};
         char name[32] = {0};
         memcpy(name, path.p, path.n);
