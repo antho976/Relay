@@ -135,7 +135,7 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
     bool thinned = false;
     if (b->off > 0.f && share < 1. && n >= 40) {
         Mesh thin;
-        if (!solid_fewer(mem, out, 12, off_for(p, b->off), &thin)) *out = thin;
+        if (!solid_fewer(mem, out, 12, off_for(p, b->off), &thin)) { *out = thin; thinned = true; }
     } else if (share <= 0.97 && n >= 40) {
         size_t want = place((double)n * share), whole = 0;
         Mesh thin, plain = {0};
@@ -149,7 +149,7 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
         if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) { *out = thin; thinned = true; }
         if (whole) mesh_add(mem, out, &plain);
     }
-    if (b->torn || (b->fallen && thinned)) *out = wreck_sound(mem, out, b->fallen);
+    if (b->torn || ((b->fallen || b->off > 0.f) && thinned)) *out = wreck_sound(mem, out, !b->torn);
     // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a
     // few thousandths of a millimetre from the rest.
     while (!craft_is(AT(b->parts, bone)->bone, p->bone)) bone++;

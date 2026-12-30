@@ -7,7 +7,7 @@
   things.py show <program> <seed>     the recipe a seed stands for
   things.py alone <program> <folder>  each kit by itself in the plain look, twelve to a recipe: many more kinds and options an hour, and what is refused there is refused in every mix
   things.py pairs <folder>            which two features never met without trouble
-A recipe is two to four of FEATURES, the two that met least often first; things made by one are given to the next (stages of a stocked shelf, a decal on a
+A recipe is two to four of FEATURES, chosen by the seed, or with MET=<folder> the two that met least often in what was tried there; things made by one are given to the next (stages of a stocked shelf, a decal on a
 ruin, a far version of a vehicle in the rain), then the pictures and the export. What a call takes comes from the program itself (its refusals list it).
 Asked of each: build, build again, export, export again, a small picture if there is one; one in four through a daemon, one in four again on an empty shelf with
 another number of threads. Trouble is
@@ -295,11 +295,11 @@ FEATURES = {"solids": f_solids, "sculpt": f_sculpt, "asset": f_asset, **{k: kit(
 LATER = "strewn stages far decals physics materials tiles weather effects air sheet".split()          # they work on what the others made
 LOOKS = "real lowpoly painted toon clay paper voxel retro".split()
 WAYS = ["unreal", "unreal", "godot", "godot", "web", "together", "small"]
-def recipe(seed, of, met=None):
+def recipe(seed, of, pair=None):
     """A seed's recipe: (text with how it is asked in its first line, that how)."""
     r = random.Random(seed); names = list(FEATURES)
-    looks = r.choice(LOOKS); pair = [names[seed * 7919 % len(names)], names[(seed * 7919 // len(names) + seed) % len(names)]]
-    want = list(dict.fromkeys(pair + r.sample(names, r.choice([0, 0, 1, 1, 2]))))
+    looks = r.choice(LOOKS); usual = [names[seed * 7919 % len(names)], names[(seed * 7919 // len(names) + seed) % len(names)]]
+    want = list(dict.fromkeys((pair or usual) + r.sample(names, r.choice([0, 0, 1, 1, 2]))))
     if "guide" in want: want = ["guide"] + [x for x in want if x in LATER][:2]
     want.sort(key=lambda x: x in LATER); m = Made(r, of); toml = r.random() < .25
     for x in want: FEATURES[x](m)
@@ -468,10 +468,17 @@ def main():
     had = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
     if a[0] == "run":
         of = said(program); end = time.time() + 60 * float(os.environ.get("MINUTES", "60")); lock = threading.Lock(); done = {x["seed"] for x in had}; seeds = iter(x for x in range(int(os.environ.get("SEED", "1")), 10 ** 9) if x not in done)
+        known, met = [f for f in os.environ.get("MET", "").split(":") if f], collections.Counter()
+        for f in known:
+            for x in open(f + "/log.jsonl"):
+                of_ = json.loads(x)["of"]; met.update(tuple(sorted((p, q))) for i, p in enumerate(of_) for q in of_[i + 1:])
+        def least():
+            names = list(FEATURES); all_ = [(met[tuple(sorted((p, q)))], random.random(), p, q) for i, p in enumerate(names) for q in names[i + 1:] if p != "guide" and q != "guide" or q in LATER or p in LATER]
+            _, _, p, q = min(all_); met[tuple(sorted((p, q)))] += 1; return [p, q]
         def worker():
             while time.time() < end:
-                with lock: seed = next(seeds)
-                text, how = recipe(seed, of); open(f"{d}/{seed}.star", "w").write(text)
+                with lock: seed = next(seeds); pair = least() if known else None
+                text, how = recipe(seed, of, pair); open(f"{d}/{seed}.star", "w").write(text)
                 try: found, took = ask(program, text, how)
                 except Exception as x: found, took = [("stop", "things.py itself", repr(x))], {}
                 with lock:
