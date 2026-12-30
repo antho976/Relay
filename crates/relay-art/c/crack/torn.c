@@ -198,7 +198,7 @@ LIST(Named_, Nameds);
 static void grouped(Wall_ *w) {
     const double c = w->cell, high = c * 0.62; const uint64_t seed = w->e.seed + 11; Keyeds k = {0}, spare = {0};
     for (size_t i = 0; i < w->all.n; i++) {
-        Brick *b = &w->all.p[i]; const double u = mid_(b, 0), v = mid_(b, 1), by = b->far ? 1.8 : 1.; double best = INFINITY; uint64_t name = 0; const int64_t gi = whole(floor(u / c / by)), gj = whole(floor(v / high / by));
+        Brick *b = &w->all.p[i]; const double u = mid_(b, 0), v = mid_(b, 1), by = b->far ? 1.8 : 1.; double best = INFINITY; uint64_t name = 0; const int64_t gi = whole(within(floor(u / c / by), -1e15, 1e15)), gj = whole(within(floor(v / high / by), -1e15, 1e15));
         for (int64_t di = -1; di < 2; di++) for (int64_t dj = -1; dj < 2; dj++) {
             const uint64_t id = stirred(seed ^ (uint64_t)(gi + di) * 0x9E3779B97F4A7C15u ^ (uint64_t)(gj + dj) * 0xC2B2AE3D27D4EB4Fu ^ (b->far ? 77u : 0u)); const double pu = ((double)(gi + di) + hash_unit(id, 1)) * c * by, pv = ((double)(gj + dj) + hash_unit(id, 2)) * high * by, d = hypot((u - pu) / c, (v - pv) / high);
             if (d < best) { best = d; name = id; }
