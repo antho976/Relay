@@ -95,7 +95,8 @@ static SightHull in_air(const Mesh *model, const Mesh *hulls, size_t many, const
                 if (within || !bvh_nearest(&tree, p, FLT_MAX, &n)) continue;
                 all++;
                 const Tri3 w = review_tri(&t, n.tri);
-                if (n.d < OFF * large || dot(sub(p, n.at), cross(sub(w.p[1], w.p[0]), sub(w.p[2], w.p[0]))) < 0.f) continue;
+                // Behind the nearest side it is in the model; level with it, over a hole.
+                if (n.d < OFF * large || dot(sub(p, n.at), unit(cross(sub(w.p[1], w.p[0]), sub(w.p[2], w.p[0])))) < -.2f * n.d) continue;
                 off++;
                 if (n.d > o.most_) { o.most_ = n.d; o.at = p; o.hull = h; }
             }

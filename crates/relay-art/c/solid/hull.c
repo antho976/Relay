@@ -1,5 +1,6 @@
 // Convex hulls for collision, and a mesh as convex pieces: src/hull.rs in C.
 #include "solid/cut.h"
+#include "solid/celled.h"
 
 void solid_rims(Mem *mem, const Tri *tri, size_t n, Longs *room, Edges *out) {
     // A table of the edges there are, by their ends plus one, so that 0 is a free place.
@@ -206,14 +207,15 @@ static V3s apart(Mem *own, V3s at, const float by[3], float d) {
     }
     return keep;
 }
+double hull_room(const Hull *h) { double s = 0.; for (size_t t = 0; t < h->tris.n; t++) s += ddot(wide(AT(h->at, h->tris.p[t].v[0])), dcross(wide(AT(h->at, h->tris.p[t].v[1])), wide(AT(h->at, h->tris.p[t].v[2])))); return s / 6.; }
 static Hull thinned(Mem *mem, Mem *own, const Hull *full, float share_) {
     static const float ONE[3] = {1.f, 1.f, 1.f};
     Box3 b = around(full->at);
     float d = 0.f, ext[3];
     for (int k = 0; k < 3; k++) { d = mostf(d, b.hi.c[k] - b.lo.c[k]); ext[k] = mostf(b.hi.c[k] - b.lo.c[k], 1e-9f); }
     Hull h;
-    if (hull_sound(mem, apart(own, full->at, ONE, d * share_), &h)) return h;
-    // Flat once thinned: each axis measured against its own extent, so the thin one keeps both faces.
+    // Flat once thinned, or a plate with corners of one face only, a wedge of it: each axis measured against its own extent, so the thin one keeps both faces.
+    if (hull_sound(mem, apart(own, full->at, ONE, d * share_), &h) && hull_room(&h) > hull_room(full) * .5) return h;
     return hull_sound(mem, apart(own, full->at, ext, share_), &h) ? h : *full;
 }
 /// kit.py's collision hull, thinned further only when something round and dense still has more corners than an engine takes (255).
@@ -231,7 +233,8 @@ bool hull_game(Mem *mem, V3s points, Hull *out) {
 }
 
 // ---- a mesh as convex pieces
-enum { MOST_BOXES = 48 };           // the most boxes the concave parts of one model become, all together
+enum { MOST_BOXES = 48, SMALL = 200 };          // the most boxes the concave parts of one model become, all together; of a thing of small parts only, how many get a hull each
+static const double ROUGHLY = .15;  // boxes that miss or add this share of a part are not of it
 static const float SNAP = 0.002f;   // grid lines closer than this are one
 typedef struct { Tri3s tris; Box3 box; Wide tree; } Hollow;
 LIST(Hollow, Hollows);
@@ -383,6 +386,18 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
     Box3 whole_ = around(m->at);
     float size = 0.f;
     for (int k = 0; k < 3; k++) size = mostf(size, whole_.hi.c[k] - whole_.lo.c[k]);
+    float least = size * 0.03f, large = 0.f;
+    size_t parts = 0;
+    for (size_t from = 0, to; from < part.n; from = to, parts++) {
+        V3 lo = whole_.hi, hi = whole_.lo;
+        for (to = from; to < part.n && part.p[to].key == part.p[from].key; to++) for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) { const float x = AT(m->at, tris.p[part.p[to].v].v[i]).c[k]; lo.c[k] = leastf(lo.c[k], x); hi.c[k] = mostf(hi.c[k], x); }
+        for (int k = 0; k < 3; k++) large = mostf(large, hi.c[k] - lo.c[k]);
+    }
+    if (large < least) {
+        Hull h;
+        if (parts <= SMALL) least = large * .5f;
+        else if (hull_game(&own, m->at, &h)) PUSH(mem, out, mesh_of_tris(mem, h.at, h.tris));
+    }
     Hollows hollow = {0};
     for (size_t from = 0, to; from < part.n; from = to) {
         Tris t = {0};
@@ -392,11 +407,11 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
             for (int k = 0; k < 3; k++) PUSH(&own, at, AT(m->at, tris.p[part.p[to].v].v[k]));
         }
         Box3 b = around(at);
-        // A seal, a knob, a screw: nothing a body would bump into.
+        // A seal, a knob, a screw: nothing a body would bump into. But of a thing that is all small parts, a long chain, they are what there is.
         int thin = 0;
         float widest = 0.f;
         for (int k = 0; k < 3; k++) { float e = b.hi.c[k] - b.lo.c[k]; thin += e < 0.01f; widest = mostf(widest, e); }
-        if (thin >= 2 || widest < size * 0.03f) continue;
+        if (thin >= 2 || widest < least) continue;
         double solid = room_in(at.p, t.p, t.n);
         Hull h;
         Mesh made;
@@ -418,6 +433,26 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
     if (hollow.n) {
         Box3s boxes = {0};
         grid_boxes(&own, &hollow, threads, &boxes);
+        // What such boxes cannot follow, a round hole or a ring, is cut into cells; all else goes on as boxes.
+        LIST(Celled, Celleds);
+        Celleds each = {0};
+        Hollows square = {0};
+        for (size_t i = 0; i < hollow.n; i++) PUSH(&own, each, ((Celled){&hollow.p[i].tris, hollow.p[i].box, &hollow.p[i].tree, size * 4.f + 1.f}));
+        for (size_t i = 0; i < hollow.n; i++) {
+            if (celled_wrong(&each.p[i], each.p, each.n, boxes.p, boxes.n) < ROUGHLY) { PUSH(&own, square, hollow.p[i]); continue; }
+            size_t n = 0;
+            const Mesh *made = NULL;
+            Hull h;
+            // Too many for a few hulls each, a chain: each link is one.
+            if (hollow.n > MOST_BOXES / 4) {
+                V3s at = {0};
+                for (size_t t = 0; t < hollow.p[i].tris.n; t++) for (int k = 0; k < 3; k++) PUSH(&own, at, hollow.p[i].tris.p[t].p[k]);
+                if (hull_game(&own, at, &h)) { PUSH(mem, out, mesh_of_tris(mem, h.at, h.tris)); continue; }
+            } else made = celled_pieces(mem, &each.p[i], MOST_BOXES / hollow.n, &n);
+            if (!n) PUSH(&own, square, hollow.p[i]);
+            for (size_t k = 0; k < n; k++) PUSH(mem, out, made[k]);
+        }
+        if (square.n < hollow.n) { boxes = (Box3s){0}; if (square.n) grid_boxes(&own, &square, threads, &boxes); }
         for (size_t i = 0; i < boxes.n; i++) { Mesh made; block(mem, boxes.p[i].lo, boxes.p[i].hi, &made); PUSH(mem, out, made); }
     }
     mem_close(&own);

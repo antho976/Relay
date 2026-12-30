@@ -53,7 +53,7 @@ Tree *duty_do_hulls(Duty *a) {
     Box3 box;
     if (mesh_box(&b->mesh, &box)) { const V3 e = sub(box.hi, box.lo); jot_set(m, v, "metres", jot_say(m, "%.3g wide, %.3g deep, %.3g high", (double)e.c[0], (double)e.c[1], (double)e.c[2])); }
     jot_set(m, v, "hulls", jot_say(m, "%zu of %zu corners, each a colour, over the model in grey", b->collision.n, corners));
-    jot_set(m, v, "air", jot_words(m, jot_t(air.share < .02 ? "nowhere does a body stop in the air" : jot_fmt(m, "%.0f%% of what a body touches stands off the model, up to %.3g m at [%.3g, %.3g, %.3g] (UCX_%02zu): it stops there in the air. More hulls=, or collide=\"mesh\" for what one goes into",
+    jot_set(m, v, "air", jot_words(m, jot_t(air.share < .01 ? "nowhere does a body stop in the air" : jot_fmt(m, "%.0f%% of what a body touches stands off the model, up to %.3g m at [%.3g, %.3g, %.3g] (UCX_%02zu): it stops there in the air. More hulls=, or collide=\"mesh\" for what one goes into",
         air.share * 100., (double)air.most_, (double)air.at.c[0], (double)air.at.c[1], (double)air.at.c[2], air.hull))));
     jot_set(m, v, "through", jot_words(m, jot_t(bare.share < .02 ? "nothing of it is gone through" : jot_fmt(m, "%.0f%% of its surface no hull holds, up to %.3g m off one at [%.3g, %.3g, %.3g]: a body goes through that, as is right for leaves and cloth",
         bare.share * 100., (double)bare.most_, (double)bare.at.c[0], (double)bare.at.c[1], (double)bare.at.c[2]))));

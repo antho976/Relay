@@ -19,6 +19,7 @@
 // run: sharp 1
 // run: far 1
 // run: kinds 2
+// run: hatch 2
 // run: folded 1
 // threads: race 4
 #include <stdio.h>
@@ -574,6 +575,74 @@ static bool kept_kinds(unsigned threads) {
     mem_close(&m);
     return good;
 }
+/// A ring round `at`, `wide_` from its middle to the middle of its band and `thick` either way; with `square`, a plate with a round hole instead.
+static void ring_of(Mem *m, V3 at, float wide_, float thick, bool square, V3s *pts, Tris *tris) {
+    enum { N = 48, R = 8 };
+    const uint32_t from = (uint32_t)pts->n, r = square ? 4 : R;
+    for (uint32_t i = 0; i < N; i++) {
+        const float a = (float)i * 6.2831853f / (float)N, c = cosf(a), s = sinf(a), out = square ? wide_ * 3.f / mostf(fabsf(c), fabsf(s)) : 0.f;
+        for (uint32_t k = 0; k < r; k++) {
+            const float b = (float)k * 6.2831853f / (float)r, w = square ? (k == 0 || k == 3 ? out : wide_) : wide_ + cosf(b) * thick, z = square ? (k < 2 ? thick : -thick) : sinf(b) * thick;
+            PUSH(m, *pts, add(at, v3(w * c, w * s, z)));
+        }
+    }
+    for (uint32_t i = 0; i < N; i++) for (uint32_t k = 0; k < r; k++) {
+        const uint32_t j = (i + 1) % N, l = (k + 1) % r, p[4] = {from + i * r + k, from + j * r + k, from + j * r + l, from + i * r + l};
+        PUSH(m, *tris, (Tri){{p[0], p[1], p[2]}});
+        PUSH(m, *tris, (Tri){{p[0], p[2], p[3]}});
+    }
+}
+static bool stopped(const Mesh *all, size_t n, V3 p) {
+    for (size_t i = 0; i < n; i++) {
+        bool in = true;
+        for (size_t f = 0; in && f < faces_of(&all[i]); f++) {
+            const V3 a = AT(all[i].at, AT(all[i].corners, f * 3)), b = AT(all[i].at, AT(all[i].corners, f * 3 + 1)), c = AT(all[i].at, AT(all[i].corners, f * 3 + 2));
+            in = dot(sub(p, a), cross(sub(b, a), sub(c, a))) <= 0.f;
+        }
+        if (in) return true;
+    }
+    return false;
+}
+/// What is hollow stays open and what is there stops one: rings, which had no hull at all, a plate with a round hatch, which was shut, and a chain of many links.
+static bool hatch(unsigned threads) {
+    Mem m;
+    mem_open(&m);
+    const char *why = NULL;
+    size_t told[3] = {0};
+    for (int what = 0; what < 3 && !why; what++) {
+        const size_t many = what == 0 ? 4 : what == 1 ? 1 : 40;
+        V3s pts = {0};
+        Tris tris = {0};
+        for (size_t i = 0; i < many; i++) ring_of(&m, v3((float)i * 1.1f, 0.f, .2f), .4f, .05f, what == 1, &pts, &tris);
+        Mesh made = mesh_of_tris(&m, pts, tris);
+        Data part = {.kind = OF_U32};
+        SIZED(&m, part.u32, tris.n);
+        for (size_t i = 0; i < tris.n; i++) part.u32.p[i] = (uint32_t)(i / (tris.n / many));
+        if (!mesh_set(&m, &made, "part", BY_FACE, &part)) why = "no part for each triangle";
+        size_t n = 0, one = 0;
+        const Mesh *all = hull_pieces(&m, &made, threads, &n), *again = hull_pieces(&m, &made, 1, &one);
+        told[what] = n;
+        if (n != one) why = "not the same on one thread";
+        for (size_t i = 0; i < n && !why; i++) if (all[i].at.n != again[i].at.n || memcmp(all[i].at.p, again[i].at.p, all[i].at.n * sizeof(V3))) why = "not the same on one thread";
+        if (!n || n > 48) why = "no hull, or more than an engine wants";
+        for (size_t i = 0; i < many && !why; i++) {
+            const V3 middle = v3((float)i * 1.1f, 0.f, .2f);
+            if (what < 2 && stopped(all, n, middle)) why = "the opening is shut";
+            size_t held = 0;
+            for (int k = 0; k < 40; k++) { const float a = (float)k * .15707963f + .01f, r = what == 1 ? .8f : .4f; held += stopped(all, n, add(middle, v3(r * cosf(a), r * sinf(a), 0.f))); }
+            if (held < 38 && !why) why = "one falls through what is there";
+        }
+    }
+    // A thin plate's hull is all of it, not a wedge between corners of its two sides.
+    V3s slab = {0};
+    for (int i = 0; i < 60; i++) for (int s = 0; s < 2; s++) if (i % 20 || (i / 20 + s) % 2) PUSH(&m, slab, v3((float)(i % 20) * .15f, (float)(i / 20) * 1.4f, (float)s * .1f));
+    Hull h;
+    if (!why && (!hull_game(&m, slab, &h) || hull_room(&h) < .8 * 2.85 * 2.8 * .1)) why = "a plate's hull is a wedge of it";
+    printf("four rings %zu hulls, a plate with a hatch %zu, a chain of 40 %zu: open where they are and whole%s%s\n", told[0], told[1], told[2], why ? ": WRONG, " : "", why ? why : "");
+    mem_close(&m);
+    return !why;
+}
+
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "folded")) return folded();
@@ -581,6 +650,7 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "dense")) return dense();
     if (n > 2 && !strcmp(arg[1], "sharp")) return sharp();
     if (n > 2 && !strcmp(arg[1], "far")) return !far_off(2);
+    if (n > 2 && !strcmp(arg[1], "hatch")) return !hatch((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "kinds")) return !kept_kinds((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
