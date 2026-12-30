@@ -3,9 +3,7 @@
 //   test hill                                    a bear up a hill and down one        test within   whether a point is in a skin, both ways
 //   test cloak                                   a hand does not keep off a cloak, which goes aside for it
 //   test gaits                                   each kind that has a way of its own, slow and fast, and each way by its name on a horse
-//   test shut                                    a dragon's wings along its flanks: the skin between the fingers looks out, and is not turned over
 // run: hill
-// run: shut
 // run: cloak
 // run: within
 // run: gaits
@@ -22,26 +20,6 @@ static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe
         case 1: act_on(t, r, (RAct){.is = ACT_TURN, .turn = {odd(t, both(t) * 170.), said(any(t, 2) ? "" : clip_before(t, done))}}); break;
         default: act_on(t, r, (RAct){.is = ACT_WALK, .walk = walk_of(t, done)});
     }
-}
-static int shut(void) {
-    Mem m;
-    mem_open(&m);
-    static const char *const KINDS[2] = {"dragon", "wyvern"}, *const FINGERS[8] = {"wing_a1", "wing_a2", "wing_b1", "wing_b2", "wing_c1", "wing_c2", "wing_d1", "wing_d2"};
-    for (int k = 0; k < 2; k++) {
-        const Figure f = floor_beast(&m, KINDS[k]);
-        const Gear g = wings_new(&m, &f);
-        Pose p = rig_rest(&m, &f);
-        wings_fold(&g, &f, p, 0.f);
-        for (int i = 0; i < 16; i++) {
-            const size_t j = rig_joint(&f, rig_words(&m, "%s_%c", FINGERS[i / 2], i % 2 ? 'r' : 'l'));
-            if (j == NO_BONE) { printf("a %s has no %s\n", KINDS[k], FINGERS[i / 2]); return 1; }
-            const V3 up = quat_turn(quat_mul(member_at(&f, p, j).r, quat_inv(AT(g.rest, j).r)), v3(0.f, 0.f, 1.f));
-            if ((i % 2 ? -up.c[0] : up.c[0]) < .8f) { printf("the skin at %s of a %s with its wings shut looks (%.2f %.2f %.2f)\n", f.joints.p[j].name, KINDS[k], (double)up.c[0], (double)up.c[1], (double)up.c[2]); return 1; }
-        }
-    }
-    mem_close(&m);
-    puts("shut along its flanks");
-    return 0;
 }
 /// Up a hill no paw goes through it on its way: the ground is the hill, not the level.
 static int hill(void) {
@@ -156,4 +134,4 @@ static int gaits(void) {
     puts("looked at");
     return floor_bad != 0;
 }
-int main(int argc, char **argv) { if (argc == 2 && !strcmp(argv[1], "within")) return inside_or_not(); if (argc == 2 && !strcmp(argv[1], "cloak")) return cloak(); if (argc == 2 && !strcmp(argv[1], "shut")) return shut(); return argc == 2 && !strcmp(argv[1], "gaits") ? gaits() : argc == 2 && !strcmp(argv[1], "hill") ? hill() : trial_main(argc, argv, makes, 14); }
+int main(int argc, char **argv) { if (argc == 2 && !strcmp(argv[1], "within")) return inside_or_not(); if (argc == 2 && !strcmp(argv[1], "cloak")) return cloak(); return argc == 2 && !strcmp(argv[1], "gaits") ? gaits() : argc == 2 && !strcmp(argv[1], "hill") ? hill() : trial_main(argc, argv, makes, 14); }

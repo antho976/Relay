@@ -4,7 +4,9 @@
 //   test upright       many closed bars of a large thing, whose upright edges fall on the pixels' middles: no back is seen of any
 //   test hid           a hole under a coat: whose hide= made it
 //   test drawn         what is drawn out: clothes cut from the skin have soft=, the skin itself has not
+//   test web           a wing's skin whose two sides changed places has no hole, a plate has
 // run: bodies 12
+// run: web
 // run: into
 // run: hid
 // run: drawn
@@ -304,8 +306,41 @@ static bool upright(void) {
     printf("%zu pixels, %zu of them backs, %zu in one picture at most\n", all, backs, worst);
     return worst < 4 && all;
 }
+/// A thin sheet of two sides, each on a bone of its own, one drawn through the other: how much of its back is seen that stops it.
+static bool web(const char *name, bool stops) {
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Figure f = {.name = "SK_Web"};
+    for (uint32_t side = 0; side < 2; side++) for (uint32_t x = 0; x < 9; x++) for (uint32_t z = 0; z < 19; z++) {
+        PUSH(&m, at, v3(.1f * (float)x - .4f, side ? .002f : -.002f, .1f * (float)z));
+        PUSH(&m, f.skin, rig_whole((uint16_t)(side + 1)));
+        const uint32_t k = side * 171 + x * 19 + z;
+        if (x == 8 || z == 18) continue;
+        PUSH(&m, tris, (side ? (Tri){{k, k + 20, k + 19}} : (Tri){{k, k + 19, k + 20}}));
+        PUSH(&m, tris, (side ? (Tri){{k, k + 1, k + 20}} : (Tri){{k, k + 20, k + 1}}));
+    }
+    f.mesh = mesh_of_tris(&m, at, tris);
+    PUSH(&m, f.parts, name);
+    Data part = {.kind = OF_U32};
+    for (size_t t = 0; t < tris.n; t++) PUSH(&m, part.u32, 0);
+    if (!mesh_set(&m, &f.mesh, "part", BY_FACE, &part)) return false;
+    static const char *const BONES[3] = {"root", "front", "back"};
+    for (size_t j = 0; j < 3; j++) PUSH(&m, f.joints, ((Joint){.name = BONES[j], .parent = j ? 0 : NO_BONE, .rest = TRS_HERE}));
+    Clip c = {.name = "Shut", .fps = 30.f};
+    for (int i = 0; i < 4; i++) { Pose p = rig_rest(&m, &f); p.p[1].t = v3(0.f, .01f * (float)(i > 0), 0.f); PUSH(&m, c.frames, p); }
+    const BrokenWhole w = broken_whole(&m, &f, 1);
+    const BrokenSpots l = broken_check(&m, &w, &c, 1);
+    bool is = false;
+    for (size_t i = 0; i < l.n; i++) is |= broken_finding(&m, &w, &l.p[i], &c, c.frames.n).error;
+    printf("%s of two sides that changed places: %s%s\n", name, is ? "stops" : "is well", is == stops ? "" : "  WRONG");
+    mem_close(&m);
+    return is == stops;
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "upright")) return !upright();
+    if (argc > 1 && !strcmp(argv[1], "web")) return !web("Membrane", false) || !web("Steel", true);
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
     if (argc > 1 && !strcmp(argv[1], "drawn")) return !drawn();
     if (argc > 1 && !strcmp(argv[1], "into")) {

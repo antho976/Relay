@@ -19,6 +19,7 @@ static const struct { float turn, tilt; const char *name; float counts; } FROM[B
 #define LEAST 3.f                                            // so many square centimetres are told of,
 #define MUCH 5.f                                             // and so many a person sees at two metres
 #define FOLD 0.05f                                           // how near behind a fold's inside its own outside lies when the two went through each other, metres
+#define WALL 0.016f                                          // how far through a wing's skin, both its sides, one sees at most, slantwise too
 #define OUTSIDE 0.2f                                         // so much of the border of what came through a cloth is that cloth's outside, at the least
 /// So many blades side by side are a crumple, fewer are where a crease ends; of so many findings of a clip the worst are told; poses looked at.
 enum { CRUMPLED = 6, TOLD = 4, TIMES = 16 };
@@ -474,6 +475,7 @@ static bool both(const BrokenWhole *w, size_t t) {
     return on == 3;
 }
 /// The skin between a wing's fingers and arm, thin and of two sides: shut it lies in folds as a cloth does, and they pass through one another.
+/// Its two sides change places where it is bent far, which nobody sees: an engine draws the one that looks this way, a hair behind the other.
 static bool webbed(const BrokenWhole *w, size_t t) { return !strcmp(broken_name(w, t), "Membrane"); }
 static bool hangs_free(const BrokenWhole *w, uint32_t part) { return part < w->hows.n && (w->hows.p[part] == ON_SKIRT || w->hows.p[part] == ON_SWINGS); }
 static size_t first_of(const BrokenWhole *w, uint32_t layer) { for (size_t t = 0; layer && t < w->layer.n; t++) if (w->layer.p[t] == layer) return t; return NO_BONE; }
@@ -505,6 +507,22 @@ static Border border_of(const BrokenWhole *w, const BrokenPicture *p, const Heap
 }
 static int by_float(const void *a, const void *b) { int32_t x = rank(*(const float *)a), y = rank(*(const float *)b); return (x > y) - (x < y); }
 typedef struct { Mem *m; const BrokenWhole *w; V3s at; size_t frame; Floats drawn; Flags marks; Ids worn; BrokenSpots out[BROKEN_VIEWS]; } Seeing;
+/// Backs of a wing's skin with its own front a wall behind them are taken off `on`.
+static void sides_changed(const BrokenWhole *w, V3s at, size_t view, const BrokenPicture *p, Flags on) {
+    for (size_t first = 0; first < on.n; first++) {
+        if (!AT(on, first) || !(p->id.p[first] % 2) || !webbed(w, FACE(p, first))) continue;
+        Mem own_;
+        mem_open(&own_);
+        const uint32_t part = w->part.p[FACE(p, first)];
+        const BrokenPicture own = picture_of(&own_, w->tris, at, view, p->px, &w->part, part);
+        for (size_t i = first; i < on.n; i++) {
+            if (!on.p[i] || !(p->id.p[i] % 2) || w->part.p[FACE(p, i)] != part || !AT(own.id, i) || p->z.p[i] - own.z.p[i] >= WALL * w->k) continue;
+            if (dot(unit(normal(w->tris.p[FACE(p, i)], at)), unit(normal(w->tris.p[FACE(&own, i)], at))) < -0.8f) on.p[i] = 0;
+        }
+        mem_close(&own_);
+        return;                     // all of a wing's skin is one part
+    }
+}
 static void see_one(Seeing *s, size_t view, Mem *m) {
     const BrokenWhole *w = s->w;
     float px = w->px, wide = px / w->k;
@@ -538,6 +556,7 @@ static void see_one(Seeing *s, size_t view, Mem *m) {
     }
     #define MARK(i) (AT(s->marks, FACE(&p, i)) & (p.id.p[i] % 2 ? 7 : 3))
     for (size_t i = 0; i < on.n; i++) on.p[i] = p.id.p[i] && MARK(i);
+    sides_changed(w, s->at, view, &p, on);
     Heaps heaps = heaps_of(m, &p, on);
     for (size_t q = 0; q + 1 < heaps.from.n; q++) {
         Ats h = heap_at(&heaps, q);
@@ -566,7 +585,7 @@ static void see_one(Seeing *s, size_t view, Mem *m) {
         const bool web = webbed(w, FACE(&p, h.p[h.n / 2]));
         if (web && most == 2) continue;
         bool crossed = most == 0 && (web || hangs_free(w, part));
-        if (crossed) {
+        if (crossed && !web) {
             Mem own_;
             mem_open(&own_);
             BrokenPicture own = picture_of(&own_, w->tris, s->at, view, px, &w->part, part);

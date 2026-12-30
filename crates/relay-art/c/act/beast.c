@@ -739,11 +739,11 @@ static void kicks(Acts *s, float f) {
     KEY(A(0.44), u);
     o = u;
     PUTS(o.at, 0.f, -0.06f, 0.10f + up); PUTS(o.body, 19.f * f * lowly, 0.f, 0.f); PUTS(o.back, -8.f, 0.f); PUTS(o.neck, 22.f, 0.f);
-    FOOT(o, 2, 0.04f, -0.78f, 1.2f, 30.f, 1.f); FOOT(o, 3, 0.04f, -0.72f, 1.0f, 30.f, 1.f);
+    FOOT(o, 2, 0.04f, -0.70f, 1.2f, 30.f, 1.f); FOOT(o, 3, 0.04f, -0.64f, 1.0f, 30.f, 1.f);
     KEY(A(0.57), o);
     r = u;
     PUTS(r.at, 0.f, 0.05f, up); PUTS(r.body, 7.f * lowly, 0.f, 0.f);
-    FOOT(r, 2, 0.f, -0.02f, 0.9f, 20.f, 0.9f); FOOT(r, 3, 0.f, -0.04f, 0.8f, 20.f, 0.9f);
+    FOOT(r, 2, 0.f, -0.10f, 0.9f, 24.f, 1.f); FOOT(r, 3, 0.f, -0.12f, 0.8f, 24.f, 1.f);
     KEY(A(0.80), r);
     PUTS(w.at, 0.f, 0.f, -0.07f); PUTS(w.neck, 6.f, 0.f); w.ears = 16.f;
     KEY(A(0.90), w);
