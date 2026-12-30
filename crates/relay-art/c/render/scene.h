@@ -121,7 +121,8 @@ LIST(Things, Moments);
 /// The same things at each of an odd number of moments, evenly through the time the picture takes; between two of them all goes
 /// straight. A point that never gets `least` metres from its middle place stands still.
 RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float least, Lamps list, const World *world, Catch catch_, unsigned threads);
-/// Told of each mesh as soon as the scene has all it wants of it, for whoever would let it go then: of a scene that stands still, and once for each.
+/// Told of each mesh as soon as the scene has all it wants of it, for whoever would let it go then: of a scene that stands still, and once for each;
+/// and of none (NULL) when all are taken in, before the trees are made.
 typedef struct { void (*over)(void *of, const Mesh *mesh); void *of; } SceneOver;
 RenderScene scene_over(Mem *m, const SceneTables *tables, Moments moments, float least, Lamps list, const World *world, Catch catch_, unsigned threads, SceneOver over);
 /// What flames drawn as things cast: no more than `room` lights.

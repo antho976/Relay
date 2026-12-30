@@ -502,17 +502,14 @@ Boxes boxes_new(Mem *mem, Box3s of_, unsigned threads) {
     if (!of_.n) return w;
     Mem own;
     mem_open(&own);
-    Bxs boxes = {0};
-    Lanes4s middles = {0};
+    TreeBoxes boxes = {0};
     Ids order = {0};
-    SIZED(&own, boxes, of_.n);
-    SIZED(&own, middles, of_.n);
+    tree_boxes(&own, &boxes, of_.n);
     for (size_t i = 0; i < of_.n; i++) {
         Box3 b = of_.p[i];
-        boxes.p[i] = (Bx){{{b.lo.c[0], b.lo.c[1], b.lo.c[2], 0.f}}, {{b.hi.c[0], b.hi.c[1], b.hi.c[2], 0.f}}};
-        for (int k = 0; k < 3; k++) middles.p[i].c[k] = (b.lo.c[k] + b.hi.c[k]) * 0.5f;
+        for (int k = 0; k < 3; k++) { boxes.p[i].lo[k] = b.lo.c[k]; boxes.p[i].hi[k] = b.hi.c[k]; boxes.p[i].mid[k] = (b.lo.c[k] + b.hi.c[k]) * 0.5f; }
     }
-    BvhNodes nodes = tree_over(&own, boxes, middles, &order, threads);
+    BvhNodes nodes = tree_over(&own, &own, &boxes, &order, threads);
     if (AT(nodes, 0).count) put_some(mem, &w, of_, order, 0, order.n);
     else { uint32_t kids[4]; size_t n = tree_kids(&nodes, 0, kids); put_boxes(mem, &w, &nodes, of_, order, kids, n); }
     mem_close(&own);

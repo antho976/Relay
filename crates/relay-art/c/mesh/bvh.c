@@ -27,19 +27,21 @@ static inline V3 three(const Lanes *l) { return v3(l->c[0], l->c[1], l->c[2]); }
 typedef struct { Bounds of[BINS]; size_t n[BINS]; } Bins;
 LIST(Bins, Binss);
 LIST(Bounds, Boundss);
-typedef struct { Bxs boxes; Lanes4s middles; Ids order; Flags bin; } Build;
+typedef struct { TreeBoxes boxes; Ids order; Flags bin; } Build;
+/// Grown by one of them, whose fourth numbers are the next one's: `three` leaves them out.
+static inline void grow_one(Bounds *a, const TreeBox *b) {
+    const __m128 lo = _mm_loadu_ps(b->lo), hi = _mm_loadu_ps(b->hi), mid = _mm_loadu_ps(b->mid);
+    _mm_store_ps(a->box.lo.c, _mm_min_ps(lo, _mm_load_ps(a->box.lo.c)));
+    _mm_store_ps(a->box.hi.c, _mm_max_ps(hi, _mm_load_ps(a->box.hi.c)));
+    _mm_store_ps(a->middles.lo.c, _mm_min_ps(mid, _mm_load_ps(a->middles.lo.c)));
+    _mm_store_ps(a->middles.hi.c, _mm_max_ps(mid, _mm_load_ps(a->middles.hi.c)));
+}
 /// A run of triangles in `order` to make a subtree of, and its bounds when the split above it told them.
 typedef struct { size_t from, n, depth; bool known; Bounds bounds; } Run;
 
 static Bounds bounds_of(const Build *b, size_t from, size_t to) {
     Bounds o = {NO_BOX, NO_BOX};
-    for (size_t i = from; i < to; i++) {
-        uint32_t t = AT(b->order, i);
-        const Bx *x = &AT(b->boxes, t);
-        const Lanes *c = &AT(b->middles, t);
-        grow(&o.box, &x->lo, &x->hi);
-        grow(&o.middles, c, c);
-    }
+    for (size_t i = from; i < to; i++) grow_one(&o, &AT(b->boxes, AT(b->order, i)));
     return o;
 }
 /// Puts each triangle's bin down, for the split after to read in order. A bin that stays empty has no box: only its count is told.
@@ -50,15 +52,13 @@ static void fill(Build *w, size_t from, size_t to, int axis, float least_, float
     for (int k = 0; k < BINS; k++) o->n[k] = 0;
     for (size_t i = from; i < to; i++) {
         uint32_t t = b->order.p[i];
-        const Lanes *c = &AT(b->middles, t);
-        float x = (c->c[axis] - least_) * scale;
+        const TreeBox *c = &AT(b->boxes, t);
+        float x = (c->mid[axis] - least_) * scale;
         int k = x >= (float)(BINS - 1) ? BINS - 1 : x > 0.f ? (int)x : 0;
         b->bin.p[i] = (uint8_t)k;
-        const Bx *p = &AT(b->boxes, t);
         Bounds *of = &o->of[k];
         if (!o->n[k]++) *of = (Bounds){NO_BOX, NO_BOX};
-        grow(&of->box, &p->lo, &p->hi);
-        grow(&of->middles, c, c);
+        grow_one(of, c);
     }
 }
 
@@ -188,11 +188,12 @@ static void lay_twig(void *of, size_t from, size_t to) {
             if (!n.count) { n.first += by; n.right += by; }
             AT(*w->out, t->at + k) = n;
         }
+        mem_drop(w->own, t->made.p);
     }
 }
 
-BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned threads) {
-    size_t n = boxes.n;
+BvhNodes tree_over(Mem *mem, Mem *its, TreeBoxes *boxes, Ids *order, unsigned threads) {
+    size_t n = boxes->n;
     if (n >= WHICH_LEAF) give_up("more triangles than a tree can hold");
     BvhNodes out = {0};
     SIZED(mem, *order, n);
@@ -200,7 +201,7 @@ BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned th
     if (!n) { PUSH(mem, out, (BvhNode){0}); return out; }
     Mem own;
     mem_open(&own);
-    Build b = {.boxes = boxes, .middles = middles, .order = *order};
+    Build b = {.boxes = *boxes, .order = *order};
     SIZED(&own, b.bin, n);
     if (threads < 2 || n <= ALONE) {
         Run all = {.n = n};
@@ -208,6 +209,7 @@ BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned th
         out.n = 0;
         grow_tree(mem, &b, &all, &out);
         mem_close(&own);
+        GONE(its, *boxes);
         return out;
     }
     Top w = {.own = &own, .b = &b, .out = &out};
@@ -231,6 +233,8 @@ BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned th
         }
         from = to;
     }
+    GONE(its, *boxes);
+    GONE(&own, b.bin);
     // Children come after their parents: sizes from the last, places from the first.
     for (size_t i = w.twigs.n; i--;) { Twig *t = &AT(w.twigs, i); t->size = t->inner ? 1 + AT(w.twigs, t->kid).size + AT(w.twigs, t->kid + 1).size : t->made.n ? t->made.n : 1; }
     for (size_t i = 0; i < w.twigs.n; i++) {
@@ -245,21 +249,18 @@ BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned th
     return out;
 }
 
-typedef struct { const TriPlaces *tris; Bxs boxes; Lanes4s middles; } Boxing;
+typedef struct { const TriPlaces *tris; TreeBoxes boxes; } Boxing;
 static void box_tris(void *of, size_t from, size_t to) {
     Boxing *w = of;
     for (size_t i = from; i < to; i++) {
         const Tri3 own = tri_place(w->tris, i), *t = &own;
-        Bx x;
-        Lanes c;
+        TreeBox x;
         for (int k = 0; k < 3; k++) {
-            x.lo.c[k] = leastf(leastf(t->p[0].c[k], t->p[1].c[k]), t->p[2].c[k]);
-            x.hi.c[k] = mostf(mostf(t->p[0].c[k], t->p[1].c[k]), t->p[2].c[k]);
-            c.c[k] = (t->p[0].c[k] + t->p[1].c[k] + t->p[2].c[k]) / 3.f;
+            x.lo[k] = leastf(leastf(t->p[0].c[k], t->p[1].c[k]), t->p[2].c[k]);
+            x.hi[k] = mostf(mostf(t->p[0].c[k], t->p[1].c[k]), t->p[2].c[k]);
+            x.mid[k] = (t->p[0].c[k] + t->p[1].c[k] + t->p[2].c[k]) / 3.f;
         }
-        x.lo.c[3] = x.hi.c[3] = c.c[3] = 0.f;
         AT(w->boxes, i) = x;
-        AT(w->middles, i) = c;
     }
 }
 
@@ -273,10 +274,9 @@ BvhNodes tree_places(Mem *mem, const TriPlaces *tris, Ids *order, unsigned threa
     Mem own;
     mem_open(&own);
     Boxing w = {.tris = tris};
-    SIZED(&own, w.boxes, tris->n);
-    SIZED(&own, w.middles, tris->n);
+    tree_boxes(&own, &w.boxes, tris->n);
     share(tris->n, CHUNK, threads, box_tris, &w);
-    const BvhNodes nodes = tree_over(mem, w.boxes, w.middles, order, threads);
+    const BvhNodes nodes = tree_over(mem, &own, &w.boxes, order, threads);
     mem_close(&own);
     return nodes;
 }

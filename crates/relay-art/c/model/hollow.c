@@ -91,18 +91,18 @@ static void known(void *of, size_t from, size_t to) {
 /// The same by what is `kept`; the points' own numbers are left in `of`.
 static Floats again(Mem *mem, const Mesh *tri, V3s vn, float reach, Told *const *kept, size_t n, unsigned threads, U64s *of) {
     // Each goes as soon as the next is made of it: of a great oak they are ten times the oak itself.
-    Mem cells, corners;
+    Mem cells;
     mem_open(&cells);
-    mem_open(&corners);
-    Tri3s tris = mesh_tri3s(&corners, tri->at, tri->corners);
+    TriPlaces tris = mesh_places(tri->at, tri->corners);
     Room room = room_of(tri->at, reach);
     U64s near = {0}, asks = {0};
     SIZED(&cells, near, many(&room));
     FILL(near, 0);
     for (size_t t = 0; t < tris.n; t++) {
         uint64_t h = 1;
-        for (int k = 0; k < 3; k++) h = hashed(h, AT(tris, t).p[k]);
-        Cells c = cells_of(&room, &AT(tris, t));
+        const Tri3 its = tri_place(&tris, t);
+        for (int k = 0; k < 3; k++) h = hashed(h, its.p[k]);
+        Cells c = cells_of(&room, &its);
         EACH_CELL(&room, c, i) AT(near, i) += h;
     }
     spread(&cells, &room, &near);
@@ -113,25 +113,28 @@ static Floats again(Mem *mem, const Mesh *tri, V3s vn, float reach, Told *const 
     Ids left = {0};
     for (size_t i = 0; i < a.had.n; i++) if (!AT(a.had, i)) PUSH(mem, left, (uint32_t)i);
     mem_close(&cells);
-    if (!left.n) { mem_close(&corners); return a.out; }
+    if (!left.n) return a.out;
     mem_open(&cells);
     // Only what their rays can meet.
     SIZED(&cells, asks, many(&room));
     FILL(asks, 0);
     for (size_t i = 0; i < left.n; i++) AT(asks, cell_of(&room, AT(tri->at, AT(left, i)))) = 1;
     spread(&cells, &room, &asks);
-    size_t some = 0;
+    Ids some = {0};
     for (size_t t = 0; t < tris.n; t++) {
         bool any = false;
-        Cells c = cells_of(&room, &AT(tris, t));
+        const Tri3 its = tri_place(&tris, t);
+        Cells c = cells_of(&room, &its);
         EACH_CELL(&room, c, i) any |= AT(asks, i) > 0;
-        if (any) { const Tri3 its = AT(tris, t); AT(tris, some) = its; some++; }
+        if (any) PUSH(mem, some, (uint32_t)t);
     }
     mem_close(&cells);
     V3s from = {0}, up = {0};
     for (size_t i = 0; i < left.n; i++) { PUSH(mem, from, AT(tri->at, AT(left, i))); PUSH(mem, up, AT(vn, AT(left, i))); }
-    Wide wide_ = bvh_wide_over(mem, (Tri3s){tris.p, some, some}, threads);
-    mem_close(&corners);
+    tris.which = some.p;
+    tris.n = some.n;
+    Wide wide_ = bvh_wide_of(mem, tris, threads);
+    GONE(mem, some);
     Floats new = finish_asked(mem, &wide_, from, up, reach, threads);
     for (size_t i = 0; i < left.n; i++) AT(a.out, AT(left, i)) = AT(new, i);
     return a.out;

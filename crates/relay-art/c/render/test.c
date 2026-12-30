@@ -120,6 +120,7 @@ static bool lets_go;
 static _Thread_local size_t went;
 static void spoil(void *of, const Mesh *m) {
     (void)of;
+    if (!m) return;
     went++;
     memset(m->at.p, 255, m->at.n * sizeof *m->at.p);
     memset(m->corners.p, 255, m->corners.n * sizeof *m->corners.p);

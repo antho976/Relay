@@ -115,9 +115,13 @@ size_t moving_bytes(const Moving *m);
 #define UNMADE __attribute__((uninitialized))
 // A tree by boxes and middles, of bvh.c for boxes.
 typedef struct { _Alignas(16) Lanes lo, hi; } Bx;
-LIST(Bx, Bxs);
-LIST(Lanes, Lanes4s);
-BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned threads);
+/// What a tree is made by: the box of a triangle and its middle, nine numbers side by side. They are read four at a time, so behind the last lies one more.
+typedef struct { float lo[3], hi[3], mid[3]; } TreeBox;
+LIST(TreeBox, TreeBoxes);
+/// A list of `n` of them, and the one behind.
+static inline void tree_boxes(Mem *mem, TreeBoxes *o, size_t n) { SIZED(mem, *o, n + 1); memset(&o->p[n], 0, sizeof *o->p); o->n = n; }
+/// `boxes` lie in `its`, and go as soon as the branches are found: before all of them are laid in one list.
+BvhNodes tree_over(Mem *mem, Mem *its, TreeBoxes *boxes, Ids *order, unsigned threads);
 /// The branches over triangles where they lie; `order` gets which of them each leaf has.
 BvhNodes tree_places(Mem *mem, const TriPlaces *tris, Ids *order, unsigned threads);
 /// Up to four nodes that cover inner node `i`, the largest opened first; how many.

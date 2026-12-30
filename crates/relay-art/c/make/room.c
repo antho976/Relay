@@ -42,6 +42,10 @@ size_t make_left(void) {
     return out > SIZE_MAX ? SIZE_MAX : (size_t)out;
 }
 
+unsigned make_at_once(unsigned threads, size_t each) {
+    const size_t left = make_left() / each;
+    return left >= threads ? threads : left > 1 ? (unsigned)left : 1;
+}
 double make_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 void make_turns(MakeTurns *t) { *t = (MakeTurns){0}; if (pthread_mutex_init(&t->lock, NULL) || pthread_cond_init(&t->free, NULL)) give_up("no lock to be had"); }
 void make_turns_done(MakeTurns *t) { pthread_mutex_destroy(&t->lock); pthread_cond_destroy(&t->free); }

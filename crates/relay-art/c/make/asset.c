@@ -115,7 +115,8 @@ static const Fault *make_parts(const Making *w, const RParts *parts, const Shape
     FILL(*wrong, ((Fault){0}));
     for (uint32_t i = 0; i < parts->n; i++) { made.p[i] = NULL; if (fine && AT(*fine, i).is) PUSH(w->m, big, i); else PUSH(w->m, small, i); }
     Parts job = {w, fine, &big, parts, shapes, mats, from, made.p, wrong};
-    if (big.n < 2 * (size_t)w->threads) make_some(&job, 0, big.n); else share(big.n, 1, w->threads, make_some, &job);
+    // A grid to sculpt on takes up to 700 MB.
+    if (big.n < 2 * (size_t)w->threads) make_some(&job, 0, big.n); else share(big.n, 1, make_at_once(w->threads, (size_t)1 << 30), make_some, &job);
     job.which = &small;
     if (small.n < 2) make_some(&job, 0, small.n); else share(small.n, 1, w->threads, make_some, &job);
     for (size_t i = 0; i < made.n; i++) PUSH(w->m, *out, made.p[i]);

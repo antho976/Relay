@@ -417,6 +417,8 @@ RenderScene scene_over(Mem *m, const SceneTables *tables, Moments moments, float
         s.goes = (SceneGoes){.is = true, .first = (uint32_t)still, .normals = going.ways};
         if (!moving_new(m, at, many, threads, &s.goes.tree)) give_up("fewer than two moments");
     }
+    // All of them are taken in: what no mesh was told of by its own name goes too, before the trees, which take as much as all the triangles.
+    if (lets_go) over.over(over.of, NULL);
     // What goes about was moved past them.
     size_t first = (kinds.n ? AT(kinds, 0).from : s.faces.n) - moving;
     CrowdManys crowd = {0};

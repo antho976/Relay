@@ -150,6 +150,12 @@ static uint64_t finished(Mem *mem, const Mesh *m, uint32_t kind, Hollows *kept, 
     Done d = {(Collide)(kind % 8), 1 + kind % 5, kind % 7 ? 0.4 : 0., 30.};
     HullBox b = {{{1., 2., 3.}}, {{{1., 0., 0., 1.}, {0., 1., 0., 2.}, {0., 0., 1., 3.}}}};
     Finished f = finish_asset(mem, "SM_A", m, &d, &b, 1, kept, threads);
+    // One nobody wants any more, let go of on the way, comes to the same.
+    Mem its;
+    mem_open(&its);
+    const Mesh last = mesh_copy(&its, m);
+    const Finished g = finish_last(mem, "SM_A", &last, &its, &d, &b, 1, kept, threads);
+    if (sum_mesh(1, &f.mesh) != sum_mesh(1, &g.mesh) || f.collision.n != g.collision.n) give_up("an asset finished from a mesh that goes is another one");
     h = sum_mesh(h, &f.mesh);
     const Layer *c = mesh_layer(&f.mesh, "color");
     h = more(h, c->data.rgba.p, c->data.rgba.n * 4);

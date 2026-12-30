@@ -20,6 +20,8 @@ const char *make_say(Mem *m, const char *how, ...) __attribute__((format(printf,
 // ---- room.c: how much memory there is, and turns at what takes much of it
 enum { MAKE_AT_ONCE = 64 };
 typedef struct { pthread_mutex_t lock; pthread_cond_t free; struct { const void *who; size_t bytes; } at[MAKE_AT_ONCE]; } MakeTurns;
+/// How many things that take `each` bytes while they are made may be made at once, no more than there are threads. Those that are over help within them.
+unsigned make_at_once(unsigned threads, size_t each);
 size_t make_left(void);                  // bytes this program may still take; SIZE_MAX where nothing says so
 void make_turns(MakeTurns *t);
 void make_turns_done(MakeTurns *t);

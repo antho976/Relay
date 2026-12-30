@@ -167,10 +167,8 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     }
     job.kept = false;
     // Side by side where there are more of them than threads; a few are made one after another, each on all threads.
-    // As many as there is room for: a tree or a weathered wall takes up to half a gigabyte while it is made. The threads that are over help within them.
-    const size_t left = make_left() / ((size_t)512 << 20);
-    const unsigned at_once = left >= t->threads ? t->threads : left > 1 ? (unsigned)left : 1;
-    if (plain.n > t->threads) share(plain.n, 1, at_once, make_some, &job);
+    // As many as there is room for: a tree or a weathered wall takes up to half a gigabyte while it is made.
+    if (plain.n > t->threads) share(plain.n, 1, make_at_once(t->threads, (size_t)512 << 20), make_some, &job);
     else for (size_t i = 0; i < plain.n && !bad(&all); i++) make_some(&job, i, i + 1);
     // Painted ones take a lot of memory: one by one.
     job.which = &painted;
