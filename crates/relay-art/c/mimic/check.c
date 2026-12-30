@@ -8,7 +8,7 @@ bool mimic_word(const char *name, const char *word) {
     return false;
 }
 typedef struct { MimicEye e; Ids near; Tris cover; Flags seen; float each; size_t open; } Look;      // near: the points round it; cover: the faces that hide it; seen: by direction, whether one sees the ball there at rest
-typedef struct { const Figure *f; Ids mat; Look eye[2]; Ids lips; Tris skin, teeth; Flags behind; float size; MimicLook *out; const Morph *const *of; const Morph *open; Mem *own; } Judge;
+typedef struct { const Figure *f; Ids mat; Look eye[2]; Ids lips; Tris skin, all, teeth; Flags behind; float size; MimicLook *out; const Morph *const *of; const Morph *open; Mem *own; } Judge;
 enum { WAYS = 1400 };
 static V3 way_of(const MimicEye *e, size_t i) {
     const float z = 1.f - 0.75f * ((float)i + 0.5f) / (float)WAYS, a = 2.3999632f * (float)i, c = sqrtf(mostf(1.f - z * z, 0.f));
@@ -66,6 +66,23 @@ static void mouth_looks(Mem *m, const Judge *j, V3s at, MimicLook *o) {
         if (d > 0.004f * j->size) { many++; if (d > o->through) { o->through = d; o->through_at = at.p[v]; } }
     }
     if (many < 3) o->through = 0.f;
+    // Under the jaw: what had skin below it at rest, went with the jaw and has none now.
+    if (!strncmp(o->shape, "jaw", 3) && !(o->through > 0.f)) {
+        const V3 down = v3(0.f, 0.f, -1.f); const Bvh all = bvh_new(m, laid(m, at, j->all), 1); Bvh rest = {0}; Flags seen = {0}; float far = 0.f; V3 where = mimic_none(); size_t bare = 0;
+        SIZED(m, seen, at.n); FILL(seen, 0);
+        for (size_t i = 0; i < j->teeth.n; i++) for (int c = 0; c < 3; c++) {
+            const uint32_t v = j->teeth.p[i].v[c]; const V3 p = at.p[v], was = AT(j->f->mesh.at, v); Hit t; Near n;
+            if (seen.p[v] || was.c[2] - p.c[2] < 0.02f * j->size) continue;
+            seen.p[v] = 1;
+            // Inside the throat nothing is under it for long either.
+            if (bvh_ray(&all, p, down, 4.f * j->size, &t) || bvh_ray(&all, p, v3(0.f, -0.6f, -0.8f), 4.f * j->size, &t)) continue;
+            if (!rest.nodes.n) rest = bvh_new(m, laid(m, j->f->mesh.at, j->all), 1);
+            if (!bvh_ray(&rest, was, down, 4.f * j->size, &t)) continue;
+            bare++;
+            if (bvh_nearest(&all, p, FAR_OFF, &n) && n.d > far) { far = n.d; where = p; }
+        }
+        if (bare >= 3 && far > 0.004f * j->size) { o->through = far; o->through_at = where; o->under = true; }
+    }
 }
 static void judge_some(void *of, size_t from, size_t to) {
     const Judge *j = of;
@@ -120,6 +137,7 @@ MimicLooks mimic_looks(Mem *to, const Figure *f, unsigned threads) {
         for (size_t k = 0; k < faces_of(g); k++) {
             const uint32_t *v = &AT(g->corners, k * 3 + 2) - 2; const V3 p = g->at.p[v[0]]; const char *name = NAME(k);
             if (whose.p[v[0]] || thin(name) || teeth_is(name) || mimic_word(name, "mouth") || mimic_word(name, "gum") || mimic_word(name, "tongue")) continue;
+            if (p.c[2] < b.hi.c[2] && p.c[2] > b.lo.c[2] - 3.f * j.size && fabsf(p.c[1] - b.lo.c[1]) < 3.f * j.size) PUSH(m, j.all, ((Tri){{v[0], v[1], v[2]}}));
             if (p.c[0] < b.lo.c[0] - 0.3f * wide.c[0] || p.c[0] > b.hi.c[0] + 0.3f * wide.c[0] || p.c[2] < b.lo.c[2] - 0.4f * wide.c[0] || p.c[2] > b.hi.c[2] + 0.4f * wide.c[0] || p.c[1] > b.hi.c[1] || p.c[1] < b.lo.c[1] - wide.c[0]) continue;
             PUSH(m, j.skin, ((Tri){{v[0], v[1], v[2]}}));
             for (int c = 0; c < 3; c++) if (!on.p[v[c]]) { on.p[v[c]] = 1; PUSH(m, j.lips, v[c]); }
@@ -156,8 +174,8 @@ RigFindings mimic_judge(Mem *m, const Figure *f, unsigned threads) {
         const char *where = rig_words(m, "(%.3f, %.3f, %.3f)", (double)at.c[0], (double)at.c[1], (double)at.c[2]);
         PUSH(m, of, x->shape);
         PUSH(m, out, ((RigFinding){.check = "face", .of = of,
-            .message = kind == 0 ? rig_words(m, "the lids do not meet: in %s, whole, %.1f mm2 of the eye are seen near %s%s", x->shape, (double)(most_ * 1e6f), where, others) : kind == 1 ? rig_words(m, "skin goes into the eye: %.1f mm deep in %s near %s%s", (double)(most_ * 1e3f), x->shape, where, others) : rig_words(m, "teeth come through the lips: by %.1f mm in %s near %s%s", (double)(most_ * 1e3f), x->shape, where, others),
-            .fix = kind == 0 ? "art_rig(path, face=true) shows it. A lid turns about the middle of the ball until it lies on the other; f.mimic() makes the shapes of a face anew from its skin" : kind == 1 ? "a lid goes round the ball, not straight down; f.mimic() makes the shapes of a face anew from its skin" : "f.mimic(much={..}) lets a shape go less far; else the teeth lie farther back"}));
+            .message = kind == 0 ? rig_words(m, "the lids do not meet: in %s, whole, %.1f mm2 of the eye are seen near %s%s", x->shape, (double)(most_ * 1e6f), where, others) : kind == 1 ? rig_words(m, "skin goes into the eye: %.1f mm deep in %s near %s%s", (double)(most_ * 1e3f), x->shape, where, others) : rig_words(m, "teeth come through the %s: by %.1f mm in %s near %s%s", x->under ? "skin under the jaw" : "lips", (double)(most_ * 1e3f), x->shape, where, others),
+            .fix = kind == 0 ? "art_rig(path, face=true) shows it. A lid turns about the middle of the ball until it lies on the other; f.mimic() makes the shapes of a face anew from its skin" : kind == 1 ? "a lid goes round the ball, not straight down; f.mimic() makes the shapes of a face anew from its skin" : x->under ? "the skin of the throat stays where the jaw goes down: f.mimic() makes the shapes of a face anew from its skin; much={..} lets a shape go less far" : "f.mimic(much={..}) lets a shape go less far; else the teeth lie farther back"}));
     }
     return out;
 }

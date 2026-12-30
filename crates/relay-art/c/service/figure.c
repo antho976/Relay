@@ -666,7 +666,7 @@ static Tree *faced(FigureCall *k, const Figure *f) {
             if (strcmp(x->shape, shapes.p[i])) continue;
             if (x->bare > 0.f) line = jot_fmt(m, "%s: THE LIDS DO NOT MEET, %.1f mm2 of the eye are seen", line, (double)(x->bare * 1e6f));
             if (x->sunk > 0.f) line = jot_fmt(m, "%s: SKIN GOES INTO THE EYE, %.1f mm", line, (double)(x->sunk * 1e3f));
-            if (x->through > 0.f) line = jot_fmt(m, "%s: TEETH COME THROUGH THE LIPS, %.1f mm", line, (double)(x->through * 1e3f));
+            if (x->through > 0.f) line = jot_fmt(m, "%s: TEETH COME THROUGH THE %s, %.1f mm", line, x->under ? "SKIN UNDER THE JAW" : "LIPS", (double)(x->through * 1e3f));
         }
         jot_push(m, said_, jot_words(m, jot_t(line)));
         PUSH(own, ask.times, (float)i);

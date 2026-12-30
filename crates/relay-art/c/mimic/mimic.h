@@ -26,7 +26,7 @@ typedef struct {
 } MimicAsk;
 extern const char *const mimic_POINTS[3];
 /// What each shape does that it should not. bare: of the ball seen with the lids shut, in square metres; sunk: how far skin goes into it; through: how far teeth stand out of the lips.
-typedef struct { const char *shape; float bare, sunk, through; V3 bare_at, sunk_at, through_at; } MimicLook;
+typedef struct { const char *shape; float bare, sunk, through; V3 bare_at, sunk_at, through_at; bool under; } MimicLook;     // under: not of the lips, but under the jaw
 LIST(MimicLook, MimicLooks);
 MimicLooks mimic_looks(Mem *m, const Figure *f, unsigned threads);
 RigFindings mimic_judge(Mem *m, const Figure *f, unsigned threads);

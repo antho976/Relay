@@ -133,17 +133,17 @@ static void again(void) {
     if (worst > 0.017f) SAY("a wall is torn: an edge grows by %.1f mm when the jaw opens, at (%.3f, %.3f, %.3f)", (double)worst * 1e3, (double)f.mesh.at.p[where].c[0], (double)f.mesh.at.p[where].c[1], (double)f.mesh.at.p[where].c[2]);
     const RigFindings l = mimic_judge(m, &f, 1);
     if (l.n) SAY("it is told: %s", l.p[0].message);
-    printf("no edge grows by more than %.1f mm\n", (double)worst * 1e3);
+    printf("no edge grows by more than %.1f mm, the most at (%.3f, %.3f, %.3f)\n", (double)worst * 1e3, (double)f.mesh.at.p[where].c[0], (double)f.mesh.at.p[where].c[1], (double)f.mesh.at.p[where].c[2]);
     mem_close(m);
 }
 static void spoilt(void) {
     Mem own, *m = &own; mem_open(m);
-    const Figure f = faced(m, 1); const char *const WORD[3] = {"lids", "eye", "teeth"};
-    for (int k = 0; k < 3; k++) {
+    const Figure f = faced(m, 1); const char *const WORD[4] = {"lids", "eye", "teeth", "under the jaw"};
+    for (int k = 0; k < 4; k++) {
         Figure g = f; g.morphs = (Morphs){0};
         for (size_t i = 0; i < f.morphs.n; i++) {
             Morph s = f.morphs.p[i]; const bool lid = !strcmp(s.name, "eyeBlinkLeft");
-            if ((k < 2 && lid) || (k == 2 && !strcmp(s.name, "jawForward"))) {
+            if ((k < 2 && lid) || (k == 2 && !strcmp(s.name, "jawForward")) || (k == 3 && !strcmp(s.name, "jawOpen"))) {
                 s.moves = COPY_OF(m, s.moves);
                 const Ids *mat = open_ids(&f.mesh, "mat", BY_FACE); Flags tooth = {0}; SIZED(m, tooth, f.mesh.at.n); FILL(tooth, 0);
                 for (size_t c = 0; c < f.mesh.corners.n; c++) tooth.p[f.mesh.corners.p[c]] |= !strcmp(f.mats.p[mat->p[c / 3]], "Teeth");
@@ -151,6 +151,7 @@ static void spoilt(void) {
                     Move *x = &s.moves.p[j]; if (k == 0) x->by = mul(x->by, 0.5f);
                     if (k == 1) x->by = add(x->by, v3(0.f, 0.006f, 0.f));
                     if (k == 2 && tooth.p[x->v]) x->by.c[1] -= 0.022f;
+                    if (k == 3 && !tooth.p[x->v] && f.mesh.at.p[x->v].c[1] > -0.075f) x->by = mimic_none();
                 }
             }
             PUSH(m, g.morphs, s);

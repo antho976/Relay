@@ -14,7 +14,7 @@ LIST(Lid, Lids);
 typedef struct { uint32_t v; float t, by; bool over; } Lip;                                // t: across, 0 to ACROSS - 1; by: how much it follows where the lips are drawn to
 LIST(Lip, Lips);
 typedef struct { bool is; float low, high, far[ARCH_A][ARCH_Z]; } Arch;                    // the front of a row of teeth, round the mouth's axis
-typedef struct { uint32_t a, b; } Beside;
+typedef struct { uint32_t a, b; float to_a, to_b; } Beside;                                // and how much either counts for the other
 LIST(Beside, Besides);
 typedef struct {
     MimicHead *h; const HeadLore *lore; const MimicFit *fit; Ids is, edge; Tris tris; Lieses lies; Lids lid[2]; Lips lips; Besides beside, round; Floats many, corner; Ids at_corner; Ids on; V3s on_by; Floats cling; Tri3s near[2]; Tris near_of[2]; Arch arch[2]; Flags arched;
@@ -30,6 +30,29 @@ static float much(const Work *w, int shape) {
 }
 
 // ---- where each point lies
+typedef struct { float c[6]; } Spread_;
+/// What lies round a point counts for it so that their middle is the point itself: else a way that grows evenly over uneven faces comes out in ridges.
+static void evened(V3s at, Besides l, Floats many) {
+    Mem own, *m = &own; LIST(Spread_, Spreads_); Spreads_ sq = {0}; V3s sum = {0}, by = {0}; Floats low = {0};
+    mem_open(m);
+    SIZED(m, sq, at.n); memset(sq.p, 0, at.n * sizeof *sq.p); SIZED(m, sum, at.n); FILL(sum, mimic_none()); SIZED(m, by, at.n); FILL(by, mimic_none()); SIZED(m, low, at.n); FILL(low, 0.f);
+    #define EACH for (size_t i = 0; i < l.n; i++) for (int s = 0; s < 2; s++)
+    #define OF const uint32_t v = s ? l.p[i].b : l.p[i].a, o = s ? l.p[i].a : l.p[i].b; const V3 e = sub(AT(at, o), AT(at, v))
+    EACH { OF; float *q = sq.p[v].c; q[0] += e.c[0] * e.c[0]; q[1] += e.c[0] * e.c[1]; q[2] += e.c[0] * e.c[2]; q[3] += e.c[1] * e.c[1]; q[4] += e.c[1] * e.c[2]; q[5] += e.c[2] * e.c[2]; sum.p[v] = add(sum.p[v], e); }
+    for (size_t v = 0; v < at.n; v++) {
+        const float *q = sq.p[v].c, more = 0.03f * (q[0] + q[3] + q[5]); const V3 b = sum.p[v];
+        if (!(more > 0.f)) continue;
+        const double a = q[0] + more, d = q[3] + more, f = q[5] + more, c01 = q[1], c02 = q[2], c12 = q[4], A = d * f - c12 * c12, B = c02 * c12 - c01 * f, C = c01 * c12 - c02 * d, det = a * A + c01 * B + c02 * C;
+        if (!(det > 0.)) continue;
+        by.p[v] = v3((float)((A * b.c[0] + B * b.c[1] + C * b.c[2]) / det), (float)((B * b.c[0] + (a * f - c02 * c02) * b.c[1] + (c01 * c02 - a * c12) * b.c[2]) / det), (float)((C * b.c[0] + (c01 * c02 - a * c12) * b.c[1] + (a * d - c01 * c01) * b.c[2]) / det));
+    }
+    // None may count for less than nothing: at an edge they stay as they were, more or less.
+    EACH { OF; low.p[v] = mostf(low.p[v], dot(e, by.p[v])); }
+    EACH { OF; const float x = 1.f - dot(e, by.p[v]) * (low.p[v] > 0.9f ? 0.9f / low.p[v] : 1.f); if (s) l.p[i].to_b = x; else l.p[i].to_a = x; many.p[v] += x; }
+    #undef OF
+    #undef EACH
+    mem_close(m);
+}
 static void lies_on(Mem *m, Work *w) {
     const MimicHead *h = w->h; const Mesh *g = &h->f->mesh; const Scan *s = &w->lore->scan; const CageNet *net = &AT(s->base.nets, 0); const MimicMouth *k = &h->mouth; Flags above = {0}; const Ids weld = mimic_weld(m, h, &above);
     Tris all[3] = {{0}, {0}, {0}}; Bvh tree[3];
@@ -42,24 +65,31 @@ static void lies_on(Mem *m, Work *w) {
     for (int i = 0; i < 3; i++) { Tri3s t = {0}; for (size_t j = 0; j < all[i].n; j++) PUSH(m, t, ((Tri3){{AT(s->base.on, all[i].p[j].v[0]), AT(s->base.on, all[i].p[j].v[1]), AT(s->base.on, all[i].p[j].v[2])}})); tree[i] = bvh_new(m, t, h->threads); }
     const V3s up = rig_smooth_normals(m, g);
     SIZED(m, w->lies, g->at.n);
+    // Under a face that is fuller than its own the nearest place leaps from one to the next, and what goes with it goes in ridges: the way there is made even, and from there it is looked for again.
+    V3s way = {0}; int round = 0;
+    SIZED(m, way, g->at.n); FILL(way, mimic_none());
+again:
+    w->tris.n = 0;
     for (size_t v = 0; v < g->at.n; v++) {
         Lies l = {.tri = UINT32_MAX, .weld = AT(weld, v), .above = above.p[v]}; const V3 p = g->at.p[v]; float far; Near at;
         const float a = mimic_angle(k, p, &far); const bool near = a > k->from - 0.05f && a < k->to + 0.05f && fabsf(p.c[2] - mimic_line(k, a, NULL)) < 0.7f * k->wide;
         if (w->is.p[v] == IS_SKIN) {
-            V3 q = mimic_warped(&w->fit->there, p); l.right = q.c[0] < 0.f; q.c[0] = fabsf(q.c[0]);
+            const V3 there = mimic_warped(&w->fit->there, p); V3 q = add(there, way.p[v]); l.right = q.c[0] < 0.f; q.c[0] = fabsf(q.c[0]);
             const int which = near ? l.above : 2;
             if (bvh_nearest(&tree[which], q, 5.f, &at)) {
                 const Tri t = AT(all[which], at.tri); const Carried c = skull_shares(at.at, t, s->base.on); float own = 0.f;
                 l.tri = w->tris.n > UINT32_MAX - 1 ? UINT32_MAX : (uint32_t)w->tris.n; PUSH(m, w->tris, t);
                 for (int i = 0; i < 3; i++) { l.by[i] = c.by.c[i]; own += c.by.c[i] * AT(s->own, t.v[i]); }
                 l.q = v3(l.right ? -at.at.c[0] : at.at.c[0], at.at.c[1], at.at.c[2]); l.n = AT(up, v);
+                way.p[v] = sub(l.q, there);
                 // Over a wide step: how far a jaw goes is not to hang on what lies right beside.
                 for (int i = 0; i < 3; i++) { V3 e = mimic_none(); e.c[i] = 1.5f; l.as[i] = mul(sub(mimic_warped(&w->fit->here, add(l.q, e)), mimic_warped(&w->fit->here, sub(l.q, e))), 1.f / 3.f); }
-                l.own = mimic_01(own) * (1.f - mimic_soft((at.d - 1.2f) / 3.f));
+                l.own = mimic_01(own) * (1.f - mimic_soft((len(way.p[v]) - 1.2f) / 3.f));
             }
         }
         w->lies.p[v] = l;
     }
+    if (round) return;
     // ---- which lie beside which
     LIST(uint64_t, Longs); Longs ed = {0}; float sum = 0.f; size_t near = 0;
     for (size_t c = 0; c < g->corners.n; c++) {
@@ -70,7 +100,8 @@ static void lies_on(Mem *m, Work *w) {
     }
     sort_numbers(ed.p, ed.n);
     SIZED(m, w->many, g->at.n); FILL(w->many, 0.f);
-    for (size_t i = 0; i < ed.n; i++) if (!i || ed.p[i] != ed.p[i - 1]) { const Beside e = {(uint32_t)(ed.p[i] >> 32), (uint32_t)ed.p[i]}; PUSH(m, w->beside, e); w->many.p[e.a] += 1.f; w->many.p[e.b] += 1.f; }
+    for (size_t i = 0; i < ed.n; i++) if (!i || ed.p[i] != ed.p[i - 1]) PUSH(m, w->beside, ((Beside){(uint32_t)(ed.p[i] >> 32), (uint32_t)ed.p[i], 1.f, 1.f}));
+    evened(g->at, w->beside, w->many);
     const float edge = near ? sum / (float)near / h->cm : 1.f, x = 0.20f / mostf(edge, 1e-3f);
     w->soft = (int)withinf(x * x, 0.f, 16.f); w->fine = edge < 0.16f;
     // ---- beside the corners, where all that the lips part by has to go into the skin between
@@ -82,15 +113,26 @@ static void lies_on(Mem *m, Work *w) {
     }
     for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; if (w->corner.p[e.a] > 0.f || w->corner.p[e.b] > 0.f) PUSH(m, w->round, e); }
     for (uint32_t v = 0; v < g->at.n; v++) if (w->corner.p[v] > 0.f) PUSH(m, w->at_corner, v);
+    // ---- once more from places that lie evenly
+    { V3s sum = {0}; const float n = 0.5f / mostf(edge, 1e-3f); const int many = (int)withinf(2.f * n * n, 0.f, 60.f);
+      SIZED(m, sum, g->at.n);
+      for (int times = 0; times < many; times++) {
+          FILL(sum, mimic_none());
+          for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] = add(sum.p[e.a], mul(way.p[e.b], e.to_a)); sum.p[e.b] = add(sum.p[e.b], mul(way.p[e.a], e.to_b)); }
+          for (size_t v = 0; v < g->at.n; v++) if (w->many.p[v] > 0.f) way.p[v] = lerp(way.p[v], mul(sum.p[v], 1.f / w->many.p[v]), 0.5f);
+      }
+      for (size_t v = 0; v < g->at.n; v++) if (w->is.p[v] == IS_SKIN) way.p[v] = way.p[weld.p[v]];
+      round++;
+      if (many) goto again; }
 }
 
 // ---- lids
 /// How far each is from the edge along the skin: a brow that hangs over the lid is near it through the air and far along the way the lid is drawn.
 typedef struct { uint32_t to, next; float far; } Way_;
 LIST(Way_, Ways_);
-static void from_edge(Mem *to, const Work *w, const MimicEye *e, Lids l) {
+static void from_edge(const Work *w, const MimicEye *e, Lids l) {
     Mem own, *m = &own; const V3s at = w->h->f->mesh.at; Ids first = {0}, of = {0}, line = {0}; Ways_ ways = {0}; Flags in = {0}; Floats best = {0};
-    (void)to;
+   
     mem_open(m);
     SIZED(m, of, at.n); FILL(of, UINT32_MAX);
     for (size_t i = 0; i < l.n; i++) {
@@ -129,7 +171,7 @@ static void lids_on(Mem *m, Work *w) {
             const float mid = 0.5f * (low + high), off = a.up > high ? a.up - high : a.up < low ? low - a.up : 0.f, side = mostf(mostf(e->from - a.across, a.across - e->to), 0.f);
             PUSH(m, w->lid[s], ((Lid){(uint32_t)v, a.across, a.up, a.far, a.far - mimic_round(e, unit(d)), (1.f - mimic_soft((a.far / e->r - 1.35f) / 0.9f)) * (1.f - mimic_soft(sqrtf(off * off + side * side) / (42.f * DEG))), off <= 1.5f * DEG && side <= 0.f && a.far < 1.7f * e->r ? 0.f : FAR_OFF, 1.f - mimic_soft((side - 6.f * DEG) / (24.f * DEG)), a.up > mid, false}));
         }
-        from_edge(m, w, e, w->lid[s]);
+        from_edge(w, e, w->lid[s]);
     }
     // What of the skin is near each, to look at them again when they are closed.
     for (int s = 0; s < 2; s++) {
@@ -175,7 +217,7 @@ static void lids_eased(Mem *m, const Work *w, V3s by, int side) {
     for (size_t i = 0; i < w->beside.n; i++) if (in.p[w->beside.p[i].a] && in.p[w->beside.p[i].b]) PUSH(m, near, w->beside.p[i]);
     for (int times = 0; times < 5 * w->soft; times++) {
         for (size_t i = 0; i < w->lid[side].n; i++) sum.p[AT(w->lies, w->lid[side].p[i].v).weld] = mimic_none();
-        for (size_t i = 0; i < near.n; i++) { const Beside e = near.p[i]; sum.p[e.a] = add(sum.p[e.a], sub(by.p[e.b], by.p[e.a])); sum.p[e.b] = add(sum.p[e.b], sub(by.p[e.a], by.p[e.b])); }
+        for (size_t i = 0; i < near.n; i++) { const Beside e = near.p[i]; sum.p[e.a] = add(sum.p[e.a], mul(sub(by.p[e.b], by.p[e.a]), e.to_a)); sum.p[e.b] = add(sum.p[e.b], mul(sub(by.p[e.a], by.p[e.b]), e.to_b)); }
         for (size_t i = 0; i < w->lid[side].n; i++) { const uint32_t v = w->lies.p[w->lid[side].p[i].v].weld; if (v == w->lid[side].p[i].v && w->many.p[v] > 0.f) by.p[v] = add(by.p[v], mul(sum.p[v], much_.p[v] / w->many.p[v])); }
     }
     for (size_t i = 0; i < w->lid[side].n; i++) { const uint32_t x = w->lid[side].p[i].v; by.p[x] = by.p[w->lies.p[x].weld]; }
@@ -257,7 +299,7 @@ static void lips_clear(Mem *m, const Work *w, V3s by, float jaw, V3 aside) {
     // What lies beside goes along, or each tooth shows through as a bump.
     for (int times = 0; any && times < 6 * w->soft; times++) {
         FILL(sum, mimic_none());
-        for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] = add(sum.p[e.a], push.p[e.b]); sum.p[e.b] = add(sum.p[e.b], push.p[e.a]); }
+        for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] = add(sum.p[e.a], mul(push.p[e.b], e.to_a)); sum.p[e.b] = add(sum.p[e.b], mul(push.p[e.a], e.to_b)); }
         for (size_t v = 0; v < by.n; v++) if (w->many.p[v] > 0.f) { const V3 a = mul(sum.p[v], 0.98f / w->many.p[v]); if (dot(a, a) > dot(push.p[v], push.p[v])) { by.p[v] = add(by.p[v], sub(a, push.p[v])); push.p[v] = a; } }
     }
     for (size_t v = 0; any && v < by.n; v++) if (w->lies.p[v].weld != v && w->is.p[v] == IS_SKIN) by.p[v] = AT(by, w->lies.p[v].weld);
@@ -304,18 +346,47 @@ static V3 went(const Work *w, const Lies *l, const V3 *left, const V3 *right) {
     if (l->right) d.c[0] = -d.c[0];
     return d;
 }
+/// Under the teeth of a lower jaw that opens skin stays under them, wherever the throat of a usual head would be: what they would come through goes with the jaw, and what lies beside it some of the way.
+static void floor_holds(const Work *w, V3s by, float turns) {
+    enum { CELLS = 48 };
+    Mem own, *m = &own; const MimicHead *h = w->h; const Mesh *g = &h->f->mesh; const float wide = h->mouth.wide, cell = 0.09f * wide, x0 = h->mouth.axis.c[0] - 0.5f * (float)CELLS * cell; float low[2][CELLS][CELLS], front = FAR_OFF; Floats goes = {0}, sum = {0}; Flags held = {0}; bool any = false;
+    mem_open(m);
+    for (int k = 0; k < 2; k++) for (int i = 0; i < CELLS; i++) for (int j = 0; j < CELLS; j++) low[k][i][j] = FAR_OFF;
+    for (size_t v = 0; v < g->at.n; v++) if (w->is.p[v] == IS_LOWER) front = leastf(front, leastf(g->at.p[v].c[1], swung(h, g->at.p[v], turns).c[1]));
+    // How low they reach, at rest and with the jaw open.
+    #define CELL(p, i, j) const int i = (int)floorf(withinf((p.c[0] - x0) / cell, -2.f, 2.f * (float)CELLS)), j = (int)floorf(withinf((p.c[1] - front) / cell + 1.f, -2.f, 2.f * (float)CELLS))
+    for (size_t v = 0; v < g->at.n; v++) for (int k = 0; k < 2 && w->is.p[v] == IS_LOWER; k++) {
+        const V3 p = k ? swung(h, g->at.p[v], turns) : g->at.p[v]; CELL(p, i, j);
+        for (int a = i - 1; a <= i + 1; a++) for (int b = j - 1; b <= j + 1; b++) if (a >= 0 && b >= 0 && a < CELLS && b < CELLS) low[k][a][b] = leastf(low[k][a][b], p.c[2]);
+    }
+    SIZED(m, goes, g->at.n); FILL(goes, 0.f); SIZED(m, held, g->at.n); FILL(held, 0); SIZED(m, sum, g->at.n);
+    for (size_t v = 0; v < g->at.n; v++) {
+        if (w->is.p[v] != IS_SKIN || w->lies.p[v].above || w->lies.p[v].weld != v || !(w->many.p[v] > 0.f)) continue;
+        const V3 p = g->at.p[v], q = add(p, by.p[v]); CELL(p, i, j); CELL(q, a, b);
+        if (i < 0 || j < 0 || i >= CELLS || j >= CELLS || a < 0 || b < 0 || a >= CELLS || b >= CELLS || low[0][i][j] == FAR_OFF || low[1][a][b] == FAR_OFF) continue;
+        if (p.c[2] < low[0][i][j] && q.c[2] > low[1][a][b] - leastf(0.05f * wide, 0.7f * (low[0][i][j] - p.c[2]))) { goes.p[v] = 1.f; held.p[v] = 1; any = true; }
+    }
+    #undef CELL
+    for (int times = 0; any && times < 90; times++) {
+        FILL(sum, 0.f);
+        for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] += goes.p[e.b] * e.to_a; sum.p[e.b] += goes.p[e.a] * e.to_b; }
+        for (size_t v = 0; v < g->at.n; v++) if (!held.p[v] && w->many.p[v] > 0.f) goes.p[v] = sum.p[v] / w->many.p[v];
+    }
+    for (size_t v = 0; any && v < g->at.n; v++) if (goes.p[v] > 0.f) by.p[v] = lerp(by.p[v], sub(swung(h, g->at.p[v], turns), g->at.p[v]), mimic_soft(goes.p[v]));
+    mem_close(m);
+}
 static bool nothing(V3 d) { return fabsf(d.c[0]) < 1e-5f && fabsf(d.c[1]) < 1e-5f && fabsf(d.c[2]) < 1e-5f; }
 static void soften(Mem *m, const Work *w, V3s by) {
     V3s sum = {0}; const size_t n = by.n;
     SIZED(m, sum, n);
     for (int times = 0; times < w->soft; times++) {
         FILL(sum, mimic_none());
-        for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] = add(sum.p[e.a], by.p[e.b]); sum.p[e.b] = add(sum.p[e.b], by.p[e.a]); }
+        for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] = add(sum.p[e.a], mul(by.p[e.b], e.to_a)); sum.p[e.b] = add(sum.p[e.b], mul(by.p[e.a], e.to_b)); }
         for (size_t v = 0; v < n; v++) if (w->many.p[v] > 0.f) by.p[v] = lerp(by.p[v], mul(sum.p[v], 1.f / w->many.p[v]), 0.5f);
     }
     for (int times = 0; times < w->spread; times++) {
         for (size_t i = 0; i < w->round.n; i++) { const Beside e = w->round.p[i]; sum.p[e.a] = sum.p[e.b] = mimic_none(); }
-        for (size_t i = 0; i < w->round.n; i++) { const Beside e = w->round.p[i]; sum.p[e.a] = add(sum.p[e.a], by.p[e.b]); sum.p[e.b] = add(sum.p[e.b], by.p[e.a]); }
+        for (size_t i = 0; i < w->round.n; i++) { const Beside e = w->round.p[i]; sum.p[e.a] = add(sum.p[e.a], mul(by.p[e.b], e.to_a)); sum.p[e.b] = add(sum.p[e.b], mul(by.p[e.a], e.to_b)); }
         for (size_t i = 0; i < w->at_corner.n; i++) { const uint32_t v = w->at_corner.p[i]; by.p[v] = lerp(by.p[v], mul(sum.p[v], 1.f / w->many.p[v]), 0.5f * w->corner.p[v]); }
     }
 }
@@ -365,6 +436,7 @@ static void one(Mem *m, const Work *w, int shape, V3s by) {
             by.p[v] = mul(o, l->own * (closes ? 1.f : how));
         }
         soften(m, w, by);
+        if (opens || closes) floor_holds(w, by, turns);
         for (size_t v = 0; v < g->at.n; v++) if (w->lies.p[v].weld != v && w->is.p[v] == IS_SKIN) by.p[v] = AT(by, w->lies.p[v].weld);
     }
     for (size_t v = 0; v < w->on.n; v++) if (w->on.p[v] != UINT32_MAX && w->is.p[v] == IS_LASH) by.p[v] = lain(w, by, v);
