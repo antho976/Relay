@@ -50,7 +50,7 @@ static Mesh splintered(const Board *w, StagesDice *d, D3 at, double long_, Strip
         const size_t many = place(within(round(s->wide_ * wa / 2. / 0.012), 2., 3.)); const double gap = least(0.0005 / wa * 2., s->wide_ * 0.05);
         for (size_t k = 0; k <= many; k++) { PUSH(m, col, s->a + gap + (s->wide_ - 2. * gap) * (double)k / (double)many); PUSH(m, of, (uint32_t)i); }
     }
-    col.p[0] = -1.; col.p[col.n - 1] = 1.;
+    AT(col, 0) = -1.; AT(col, col.n - 1) = 1.;
     // Through the thickness in layers, for the grain runs on that way too.
     double from = -1.;
     for (size_t i = 0; i < nl; i++) {
@@ -59,7 +59,7 @@ static Mesh splintered(const Board *w, StagesDice *d, D3 at, double long_, Strip
         for (int k = 0; k <= many; k++) { PUSH(m, row, from + gap + (to - from - 2. * gap) * k / many); PUSH(m, in, (uint32_t)i); }
         from = to;
     }
-    row.p[0] = -1.; row.p[row.n - 1] = 1.;
+    AT(row, 0) = -1.; AT(row, row.n - 1) = 1.;
     *up = *down = 0.;
     for (size_t i = 0; i < col.n; i++) for (size_t k = 0; k < row.n; k++) {
         const Strip *s = &strips->p[of.p[i]]; const uint64_t id = stirred(seed + (uint64_t)i * 977u + (uint64_t)k); const double t = (col.p[i] - s->a) / s->wide_ * 2. - 1., tip = s->off < 0. ? -1. : 1., fibre = hash_unit(id, 1) - 0.5, tilt = hash_unit(stirred(seed + 31u * of.p[i] + in.p[k]), 2) - 0.5;
