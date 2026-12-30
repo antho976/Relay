@@ -60,6 +60,7 @@ struct MakeTool {
     // is there only for the call. With it nothing is taken from the shelf, as only files lie there.
     void (*seen)(void *of, const Mesh *finished, const RAssetRecipe *a);
     void *seen_of;
+    bool alone;                          // a piece of a broken one is wanted by itself: its pictures go in its own file
     // What an asset of that name may have by the art.toml of the worktree `root`; NULL: 120,000 triangles, and open as it likes.
     void (*limits)(const char *root, const char *asset, uint64_t *budget, bool *closed);
     CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it

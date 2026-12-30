@@ -531,8 +531,7 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
     d.collide = COLLIDE_HULL;
     if (w->a->look && (recipe_is(w->a->look->kind, "lowpoly") || recipe_is(w->a->look->kind, "voxel") || recipe_is(w->a->look->kind, "paper"))) d.sharp = 1.;
     if (w->built) SIZED(w->m, w->built->pieces, pieces.n);
-    // Pictures that go in the asset's file are nowhere else, so its pieces have them within too.
-    Pieces job = {w, m, &pieces, &middles, &mats, d, painted, painted && maps->out == OUT_GLB ? maps : NULL, worn, all.p, &wrong};
+    Pieces job = {w, m, &pieces, &middles, &mats, d, painted, painted && w->t->alone ? maps : NULL, worn, all.p, &wrong};
     share(pieces.n, 1, w->threads, piece_some, &job);
     if (first(&wrong)) return first(&wrong)->why;
     for (size_t i = 0; i < all.n && !w->built; i++) PUSH(m, *out, all.p[i]);

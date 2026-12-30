@@ -82,6 +82,8 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     Made made = *from;
     made.ones = (BuiltOnes){0};                  // a list of its own: the run is kept for the next asset
     PUSH(m, only, name);
+    const bool piece = x->texture && !recipe_is(x->name, name);
+    if (piece) PUSH(m, only, jot_word_of(m, x->name));
     // Who asks says how long it stays: a place has more assets than there is room for all their files at once.
     Duty in = *k->a;
     in.m = m;
@@ -90,6 +92,15 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     *glb = o ? o->built->glb : (Bytes){0};
     // Whose pictures lie beside it for the game: here they go in it.
     if (o && x->stand && !duty_file(&in, o->built, glb)) { k->a->wrong = in.wrong; blamed(k, w); return false; }
+    // Nor are a piece's its own: they are in the file of what it broke off.
+    const BuiltOne *all = o && piece ? duty_one(&made.ones, jot_word_of(m, x->name)) : NULL;
+    if (all && all->built->painted) {
+        Built worn = *o->built;
+        worn.painted = true;
+        worn.maps = all->built->maps;
+        worn.maps.out = OUT_PNG;
+        if (!duty_file(&in, &worn, glb)) { k->a->wrong = in.wrong; blamed(k, w); return false; }
+    }
     if (own) *own = o ? o->built->mesh : (Mesh){0};
     return true;
 }
