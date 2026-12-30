@@ -2,6 +2,7 @@
 #include "service/body.h"
 #include "decal/kinds.h"
 #include "godot/godot.h"
+#include "godot/outdoors.h"
 #include "stages/said.h"
 #include "service/effect.h"
 #include "service/guard.h"
@@ -522,6 +523,9 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         if (kit) godot_tile(kit, t->name, t->maps, t->t->metres, (size_t)(t->t - r->tiles.p));
         PUSH(m, tiles, (Pictured){t->name, t->maps});
     }
+    // Ground laid on by rule and water have materials of their own there, whose pictures are the tiles.
+    for (size_t i = 0; kit && !x->light.is && i < r->covers.n; i++) godot_laid(kit, jot_word_of(m, r->covers.p[i].name), outdoors_cover(m, said_by(m, recipe_way_RCover(), &r->covers.p[i])));
+    for (size_t i = 0; kit && !x->light.is && i < r->waters.n; i++) godot_laid(kit, jot_word_of(m, r->waters.p[i].name), outdoors_water(m, said_by(m, recipe_way_RWater(), &r->waters.p[i])));
     Tree *wears = jot_object(m), *assets = jot_list(m), *pictured = jot_object(m), *manifest = jot_object(m), *fx = jot_list(m);
     for (size_t i = 0; i < out->n; i++) {
         const BuiltOne *o = &out->p[i];
@@ -715,6 +719,16 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     if (waters->n) jot_set(m, manifest, "waters", waters);
     if (r->kits.n) { Tree *kits = duty_kits(m, r); if (kits->n) jot_set(m, manifest, "kits", kits); }
     if (r->place && whole && !x->godot && !x->web && !scene(a, x, level, &ground, manifest)) return false;
+    // For Godot the level is a scene, of a place as of what was only put down.
+    if (kit && whole && (r->place || level->placed.n)) {
+        Words made = {0};
+        LevelFiles own = {0};
+        Tree *told = jot_object(m);
+        for (size_t i = 0; i < assets->n; i++) { Text t; if (jot_word(jot_get(assets->p[i].is, "asset"), &t)) PUSH(m, made, jot_word_of(m, t)); }
+        for (size_t i = 0; i < x->bodies.n; i++) PUSH(m, made, x->bodies.p[i].name);
+        if (r->place && !scene(a, x, level, &own, told)) return false;
+        outdoors_scene(kit, m, level_scene_name(m, rel), &level->placed, &made, r->place ? jot_at(jot_get(told, "scenes"), 0) : NULL, r->place ? &own : NULL);
+    }
     if (!r->place && whole && !x->godot && !x->web && level->marks.n) {
         // Nothing but what stands and lies in it: told as a place, it is stood up in one go, its marks where they belong.
         Tree *all = jot_list(m), *one = jot_object(m);

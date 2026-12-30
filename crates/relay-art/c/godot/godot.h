@@ -14,6 +14,12 @@ GodotKit *godot_kit(Mem *m, const char *dir, const char *recipe);
 /// A repeating picture as a material of its own, for walls and floors and for every slot of that name. A sheet of marks (`over`) is drawn over what it
 /// lies on, the `nth` of a recipe over those before it.
 void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres, size_t nth);
+/// A slot whose material is made elsewhere (outdoors.h), as text; and any other file that belongs to the export.
+void godot_laid(GodotKit *k, const char *slot, const char *text);
+void godot_beside(GodotKit *k, const char *name, const void *p, size_t n);
+#define GODOT_COPIES "relay_art_copies.gd"
+/// Where a thing stands, metres and degrees of a recipe, as a Transform3D in Godot's words.
+const char *godot_stands(Mem *m, D3 at, D3 rot, double size);
 /// `far`: its sparser versions by the names of their files. `whole`: of a broken piece, the whole, whose pictures it wears. `body`: of a
 /// figure, what is on its bones; NULL for what stands still. `front`: what its pictures' files are called by before the rest, T_SK_Pistol_BC for SK_, where
 /// another model's are T_Pistol_BC already; NULL for nothing. `stands`: what far/said.h tells of it, where
