@@ -124,7 +124,7 @@ static void over(Mem *m, const Figure *f, Clip *c, const size_t limb[3], Floats 
     const RestPart *part = NULL;
     for (size_t i = 0; i < parts.n && !part; i++) if (parts.p[i].bone == limb[2]) part = &parts.p[i];
     if (!part) return;
-    float size = motion_scale(rig_stands(m, f)), step = 0.02f * size;
+    float size = motion_scale(f, rig_stands(m, f)), step = 0.02f * size;
     size_t n = c->frames.n;
     Floats need = {0}, high = {0};
     Into q = {.stage = stage_of(c)};
@@ -645,7 +645,7 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
         const RActTouch *t = &a->touch;
         KeptOnes held = held_by(m, f, c, acts, nth, (Wants){0});
         Words plain = moved_plains(m, f);
-        TouchAsk ask = {.start = (float)t->start, .end = (float)(t->end.is ? t->end.v : whole_), .fade = t->fade.is ? (float)t->fade.v : 0.25f * sqrtf(motion_scale(rest))};
+        TouchAsk ask = {.start = (float)t->start, .end = (float)(t->end.is ? t->end.v : whole_), .fade = t->fade.is ? (float)t->fade.v : 0.25f * sqrtf(motion_scale(f, rest))};
         for (size_t i = 0; i < t->parts.n; i++) PUSH(m, ask.parts, member_text(m, t->parts.p[i]));
         for (size_t i = 0; i < held.n; i++) {
             size_t j = held.p[i].line.p[0];

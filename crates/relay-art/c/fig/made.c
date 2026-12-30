@@ -131,7 +131,7 @@ static bool taped(const RAct *a) { return a->is == ACT_FACE2 && a->face2->how ==
 /// `body`: what names `f` (`fig_known`), NULL: nothing is kept of it. `whose`: the recipe of it.
 static bool clipped(Mem *m, const Figure *f, const RFigureRecipe *whose, const uint8_t *body, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
     Clipping k = {n}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
-    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth, .harness = armoured};
+    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .speaks = talk_seconds, .lives = lives, .girth = girth, .harness = armoured};
     *at = r->span;
     if (!staged(m, r, n, &stage, at, why)) return false;
     // One an earlier run made is there. What is taken out of a file is not kept: the file may be another by now.

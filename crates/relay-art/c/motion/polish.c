@@ -857,7 +857,7 @@ bool polish_apply(Mem *mem, const Figure *f, Clip *c, const RPolish *p, const Po
     Mem own;
     mem_open(&own);
     Making k = {.m = &own, .f = f, .plain = moved_plains(&own, f), .p = p, .help = help, .rest = rig_stands(&own, f)};
-    k.scale = motion_scale(k.rest);
+    k.scale = motion_scale(k.f, k.rest);
     const char *said = NULL;
     bool ok = applied(&k, mem, c, &said);
     if (!ok) *why = rig_words(mem, "%s", said);

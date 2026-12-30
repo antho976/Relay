@@ -41,7 +41,7 @@ static Weights masses(Mem *m, const Figure *f, Pose rest) {
     FILL(o, (Weight){0});
     // Cloth and thin plate are none of it, a finger is.
     Floats thick = thickness(m, f);
-    float scale = motion_scale(rest);
+    float scale = motion_scale(f, rest);
     const Ids *mat = member_layer(&f->mesh, "mat"), *named = member_layer(&f->mesh, "named");
     for (size_t t = 0; t < faces; t++) {
         // A wing is most of a bird's surface and none of its weight, also once all of it is painted as one.
@@ -135,7 +135,7 @@ static Leants past(Mem *mem, const Seen *s, V3s middle) {
     Leants out = {0};
     Words plain = moved_plains(m, f);
     Ats legs = motion_feet(m, f);
-    float scale = motion_scale(s->rest), near = 0.02f * mostf(scale, 0.5f), floor_ = FLT_MAX;
+    float scale = motion_scale(s->f, s->rest), near = 0.02f * mostf(scale, 0.5f), floor_ = FLT_MAX;
     Height level = ground_height(m, &c->roam, stage_of(c));
     LIST(OnBones, Soles);
     Soles soles = {0};
@@ -508,7 +508,7 @@ void sense_all(Mem *mem, const Seen *s, RigFindings *out) {
     if (s->frames.n < 2) return;
     Mem own, *m = &own;
     mem_open(m);
-    Sensing o = {.m = m, .to = mem, .s = s, .f = s->f, .c = s->c, .middle = middles(m, s->f, s->rest, s->frames), .scale = motion_scale(s->rest), .out = out};
+    Sensing o = {.m = m, .to = mem, .s = s, .f = s->f, .c = s->c, .middle = middles(m, s->f, s->rest, s->frames), .scale = motion_scale(s->f, s->rest), .out = out};
     balance(&o);
     blow(&o);
     lifeless(&o);

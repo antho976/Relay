@@ -61,7 +61,7 @@ bool horn_rows(Mem *m, const RGraftHorn *h, Text at, const Figure *f, Pose g, co
     const OnHead *w = on_head(at);
     Hit hit;
     if (w) {
-        if (!face) { *why = rig_words(m, "at=%s: this body has no head to have that on", rig_quoted(m, place)); return false; }
+        if (!face) { *why = hide_no_face(m, "horn()", place, rig_joint(f, "head") != NO_BONE); return false; }
         V3 from = v3(0.f, face->eye.c[1] + 0.62f * (face->ear.c[1] - face->eye.c[1]), face->eye.c[2] + w->high * face->cm);
         float a = to_radians(w->round);
         V3 way = unit(v3(sinf(a), -cosf(a), w->up));

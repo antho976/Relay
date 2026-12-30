@@ -169,7 +169,7 @@ static V3 room(Mem *m, const Figure *f, size_t j, float *far) {
     for (int k = 0; k < 3; k++) r = mostf(r, hi.c[k] - lo.c[k]);
     r *= holds ? 0.75f : 0.56f;
     // One that carries the whole body, or nothing, is looked at from as near as a hand is.
-    float size = motion_scale(rest);
+    float size = motion_scale(f, rest);
     Trs here = TRS_HERE, back = trs_from(&here, &rest.p[j]);
     *far = any ? mostf(r, 0.02f * size) : 0.14f * size;
     return trs_point(&back, lerp(lo, hi, 0.5f));
@@ -440,7 +440,7 @@ ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *
         for (size_t i = 0; i < all.n; i++) { PUSH(m, a, trail_at(ask, k, all.p[i])); if (tip) PUSH(m, b, trs_point(&AT(all.p[i], tip->bone), tip->at)); }
         Corners corners = {0};
         Tris tris = {0};
-        band(m, a, tip ? &b : NULL, 0.004f * motion_scale(rig_stands(m, f)), shade(palette((uint64_t)k * 5 + 11)), &corners, &tris);
+        band(m, a, tip ? &b : NULL, 0.004f * motion_scale(f, rig_stands(m, f)), shade(palette((uint64_t)k * 5 + 11)), &corners, &tris);
         uint32_t first = (uint32_t)s.round.n;
         for (size_t i = 0; i < corners.n; i++) PUSH(m, s.round, corners.p[i]);
         // Which frame each piece of it is of: a strip shows only what was swept just before.

@@ -4,7 +4,20 @@
 
 #define DO(name, called, required, ...) Val call_act_##name(CALL_ARGS) { UNUSED_; OPTIONS(b, called, required, __VA_ARGS__);
 static bool there(Bound *b, const char *n) { return star_has(b, n) && has(b, n); }
-static Val roamed(Star *s, Val self, RRoam o) { return call_act(s, self, &(RAct){.is = ACT_ROAM, .roam = NEW(RRoam, o)}) ? self : WRONG_; }
+/// Whether a move goes round and round by itself: it is told as a loop, and there is no other way to make it.
+static bool rounds(const RRoam *r) {
+    switch (r->how) {
+        case ROAM_HOW_SHIMMY: case ROAM_HOW_ROPE: case ROAM_HOW_CLIFF: return true;
+        case ROAM_HOW_SWIM: return !recipe_is(r->part, "dive");
+        case ROAM_HOW_FLY: return !recipe_is(r->part, "take_off") && !recipe_is(r->part, "land");
+        default: return false;
+    }
+}
+static Val roamed(Star *s, Val self, RRoam o) {
+    const CallClip *c = held(self, &call_CLIP);
+    if (c && rounds(&o)) { RClipRecipe *r = &AT(AT(store(s)->recipe.figures, c->figure).clips, c->index); if (!r->acts.n) r->looped = true; }
+    return call_act(s, self, &(RAct){.is = ACT_ROAM, .roam = NEW(RRoam, o)}) ? self : WRONG_;
+}
 static RRealOpt over(Bound *b, const char *n, double most_) {
     Star *s = b->s;
     if (!there(b, n)) return (RRealOpt){0};

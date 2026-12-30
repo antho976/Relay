@@ -160,6 +160,9 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
     size_t n = c->frames.n, many = n ? n - 1 : 0;
     Jumps jumps = {0};
     Floats steps = {0};
+    const bool again = c->looped || motion_comes_round(f, c);
+    // Of a film shot by hand each pose is so many frames from the next: what sets out or stops between two of them does it in one step.
+    const float loose = c->held > 0.f && c->held < 1.f ? 1.f / c->held : 1.f;
     SIZED(m, steps, many);
     ZEROES(m, *moves, f->joints.n);
     for (size_t j = 0; j < f->joints.n; j++) {
@@ -174,7 +177,7 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             for (int64_t k = -2; k <= 2; k++) {
                 int64_t at = (int64_t)i + k, l = (int64_t)many;
                 if (!k) continue;
-                if (c->looped) at = ((at % l) + l) % l;
+                if (again) at = ((at % l) + l) % l;
                 if (at >= 0 && at < l) round = mostf(round, steps.p[at]);
             }
             // A blow's own whip is over in a frame or two.
@@ -183,7 +186,9 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             if (blow) continue;
             // One cut out of a loop may begin as a heel comes down: a calf at 13 degrees a frame stops in the next, and was at 10 before it.
             if (j < c->before.n && i < 2 && !c->looped) round = mostf(round, turn_between(c->before.p[j].r, AT(c->frames.p[0], j).r));
-            if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
+            // A whole blow lies between two of them; a limb that turns right round does not.
+            if (loose > 1.f && steps.p[i] < 120.f) continue;
+            if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f * loose + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
         }
         if (AT(swings, j) || AT(lames, j) || b->parent == NO_BONE || AT(f->joints, b->parent).parent == NO_BONE) continue;
         float own = len(b->rest.t), off = 0.f;
@@ -297,7 +302,7 @@ static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near
     Pose rest = rig_stands(m, f);
     Poses frames = wheres(m, f, c);
     size_t n = frames.n, faces = f->mesh.corners.n / 3;
-    float scale = motion_scale(rest);
+    float scale = motion_scale(f, rest);
     if (n < 2) SAY("length", true, "give it a length", "the clip has one frame");
     for (size_t i = 0; i < c->notes.n; i++) {
         const char *q = c->notes.p[i];

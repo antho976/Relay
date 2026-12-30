@@ -3,6 +3,7 @@
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
 //   test wheel        what turns by as much as its shape repeats has met its beginning; what has no spine need not breathe
 //   test belt         the links of a track, a few on with every loop: no loop that does not meet; one of them lost is
+//   test round     a stride out of a walk that nobody said goes round, and poses that are each held for two frames, do not jump; the same cut off, or not held, do
 //   test film <n>     n clips whose every pose stands still for two frames: what is said of them is what is said of the film
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 //   test kept <n>     what was found of a body and its clips is written down and read again: the same as looked at anew, and so with anything of
@@ -16,6 +17,7 @@
 // run: kept 2
 // run: wheel
 // run: belt
+// run: round
 // run: film 40
 // threads: shared
 #include "over/dressed.h"
@@ -396,6 +398,44 @@ static int belt(void) {
     printf("a belt meets, a torn one does not\n");
     return 0;
 }
+/// Whether a leg is said to jump that turns by so many degrees from each of 31 poses to the next.
+static bool leaps(const float step[30], float held) {
+    static const uint32_t OF[36] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
+    static const char *const NAMES[5] = {"root", "pelvis", "thigh_l", "calf_l", "foot_l"};
+    static const float HIGH[5] = {0.f, 1.f, -.05f, -.4f, -.4f};
+    Mem m;
+    mem_open(&m);
+    Figure f = {.name = "SK_Leg"};
+    for (size_t j = 0; j < 5; j++) PUSH(&m, f.joints, ((Joint){NAMES[j], j ? j - 1 : NO_BONE, {v3(0.f, 0.f, HIGH[j]), {{0.f, 0.f, 0.f, 1.f}}, v3(1.f, 1.f, 1.f)}}));
+    PUSH(&m, f.mesh.from, 0);
+    for (uint32_t i = 0; i < 8; i++) { PUSH(&m, f.mesh.at, v3(i & 1 ? .2f : -.2f, i & 2 ? .2f : -.2f, i & 4 ? 1.f : 0.f)); PUSH(&m, f.skin, ((Hang){{{2, 1.f}}})); }
+    for (size_t i = 0; i < 36; i++) { PUSH(&m, f.mesh.corners, OF[i]); if (i % 3 == 2) PUSH(&m, f.mesh.from, (uint32_t)f.mesh.corners.n); }
+    PUSH(&m, f.mats, "Skin");
+    Clip c = {.name = "Stride", .fps = 30.f, .held = held};
+    float at = 0.f;
+    for (size_t i = 0; i < 31; i++) {
+        Pose p = rig_rest(&m, &f);
+        const float half = at * 0.0087266463f;
+        p.p[2].r = (Quat){{sinf(half), 0.f, 0.f, cosf(half)}};
+        PUSH(&m, c.frames, p);
+        if (i < 30) at += step[i];
+    }
+    const NearAsk near = {NULL, near_any};
+    const JudgeMotion o = judge_clip(&m, &f, &c, near, 1);
+    bool is = false;
+    for (size_t i = 0; i < o.findings.n; i++) is |= !strcmp(o.findings.p[i].check, "jump");
+    mem_close(&m);
+    return is;
+}
+static int strides(void) {
+    // Fast through its seam and slow between, 0 in all; then short of where it began; and one that stops within a step.
+    float whole[30], cut[30], stops[30];
+    for (int i = 0; i < 30; i++) { whole[i] = i == 0 || i > 27 ? 13.f : -39.f / 27.f; cut[i] = i == 0 || i > 27 ? 13.f : -1.f; stops[i] = i == 14 ? 14.f : i == 13 ? 3.f : 0.f; }
+    if (leaps(whole, 0.f) || !leaps(cut, 0.f)) { printf("a stride that ends as it began %s, one cut off %s\n", leaps(whole, 0.f) ? "jumps" : "is well", leaps(cut, 0.f) ? "jumps" : "is well"); return 1; }
+    if (leaps(stops, 0.5f) || !leaps(stops, 0.f)) { printf("a leg that stops between two poses held %s, one not held %s\n", leaps(stops, 0.5f) ? "jumps" : "is well", leaps(stops, 0.f) ? "jumps" : "is well"); return 1; }
+    printf("strides that meet and that do not\n");
+    return 0;
+}
 /// A clip and the same with each pose twice, at twice the frames a second: `Clip.held`. Of a foot alone less is asked.
 static int film(uint32_t n) {
     size_t said = 0;
@@ -429,6 +469,7 @@ static int film(uint32_t n) {
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "wheel")) return wheels();
     if (argc > 1 && !strcmp(argv[1], "belt")) return belt();
+    if (argc > 1 && !strcmp(argv[1], "round")) return strides();
     if (argc == 3 && !strcmp(argv[1], "film")) return film((uint32_t)atoi(argv[2]));
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();

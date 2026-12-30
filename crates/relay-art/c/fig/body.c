@@ -286,6 +286,7 @@ static bool plumbed(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     if (mount_clear(m, out, &on->tree, kit, buckle, &tri, &deep)) return true;
     // Which mesh of the ground that triangle is of.
     const size_t k = mesh_at(on, tri); const char *of = "what is worn there";
+    if (!k) { *why = rig_words(m, "%s would have to stand %.0f mm off the body to be clear of the hip and thigh below it: hang it further round (at=\"pelvis@..\")", fig_word(m, w->plumb.v), (double)(deep * 1000.f)); return false; }
     if (k && k - 1 < holders->n && holders->p[k - 1].by == BY_PLATE) of = fig_word(m, r->plates.p[holders->p[k - 1].which].name);
     *why = rig_words(m, "%s would have to stand %.0f mm off its belt to be clear of %s below it: hang it further round (at=\"pelvis@..\"), or leave less room under %s (out=)", fig_word(m, w->plumb.v), (double)(deep * 1000.f), of, of);
     return false;

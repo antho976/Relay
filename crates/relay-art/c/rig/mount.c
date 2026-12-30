@@ -33,6 +33,27 @@ static bool looked(Mem *m, const PlaceAsk *bones, const char *place, V3 *o, V3 *
     *d = unit(v3((float)way.c[0], (float)way.c[1], (float)way.c[2]));
     return true;
 }
+/// A beast's back lies level, and by the degrees of a person's, 0 ahead and 180 behind, one looks along it and never at what is over it. Where that way
+/// meets nothing it is gone round the bone as it lies: 0 under it, 90 outside, 180 on top.
+static bool round_as_it_lies(Mem *m, const PlaceAsk *bones, const Bvh *on, const char *s, const FarAsk *far, OnSkin *out) {
+    const char *turn = strchr(s, '@'), *part = strchr(s, ':'), *no;
+    float degrees;
+    if (!turn || strchr(s, '+') || !rig_number(turn + 1, strlen(turn + 1), &degrees)) return false;
+    const int name = (int)((part && part < turn ? part : turn) - s);
+    V3 from, to, here, d, side, at;
+    if (!looked(m, bones, rig_words(m, "%.*s:0@0", name, s), &from, &d, &no) || !looked(m, bones, rig_words(m, "%.*s:1@0", name, s), &to, &d, &no)
+        || !looked(m, bones, s, &here, &d, &no) || !looked(m, bones, rig_words(m, "%.*s@90", (int)(turn - s), s), &here, &side, &no)) return false;
+    const V3 along = sub(to, from);
+    if (len(along) < 1e-5f || fabsf(along.c[2]) > 0.8f * len(along)) return false;
+    const V3 axis = unit(along), up = unit(sub(v3(0.f, 0.f, 1.f), mul(axis, axis.c[2])));
+    side = sub(side, mul(axis, dot(side, axis)));
+    if (len(side) < 0.1f) return false;
+    side = unit(side);
+    d = unit(add(mul(up, -cosf(to_radians(degrees))), mul(side, sinf(to_radians(degrees)))));
+    if (!met(on, here, d, far, &at)) return false;
+    *out = (OnSkin){at, d};
+    return true;
+}
 bool mount_point(Mem *m, const PlaceAsk *bones, const Bvh *on, const char *s, const FarAsk *far, OnSkin *out, const char **why) {
     V3 o, d, from, at;
     if (!looked(m, bones, s, &o, &d, why)) return false;
@@ -54,6 +75,7 @@ bool mount_point(Mem *m, const PlaceAsk *bones, const Bvh *on, const char *s, co
         }
         if (any) return true;
     }
+    if (round_as_it_lies(m, bones, on, s, far, out)) return true;
     *why = rig_words(m, "there is nothing to mount it on at %s: the body has no skin that way", rig_quoted(m, s));
     return false;
 }
@@ -116,7 +138,7 @@ static uint32_t square(float x) {
 }
 bool mount_clear(Mem *m, Ground *g, const Bvh *on, V3s kit, Tri3s belt, size_t *tri, float *deep) {
     static const float away[12] = {0.f, 0.0025f, 0.005f, 0.0075f, 0.010f, 0.015f, 0.020f, 0.025f, 0.030f, 0.035f, 0.042f, 0.050f};
-    const float MOST = 0.06f, LEAN = 0.7f, step = 0.035f;      // how far inside of what is there it may have been, how far it may lean
+    const float MOST = 0.10f, LEAN = 0.7f, step = 0.035f;      // (an ogre's thigh is 80 mm out of its hip) how far inside of what is there it may have been, how far it may lean
     Clearing c = {.g = g, .on = on, .out = mul(g->ways[1], -1.f)};
     Bvh round_;
     // Its loops lie round the belt itself, and what is below them over it. Few of the others are enough: the innermost in each square of 2 mm.

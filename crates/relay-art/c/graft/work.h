@@ -40,6 +40,8 @@ void soup_flip(Soup *s, NearAt near);
 /// Cut along where `inside` is 0 and what is over 0 left out. The edge of the hole, the longest first: its points in turn, the skin on their
 /// left as one looks at it from outside.
 IdsList soup_carve(Soup *s, InsideAsk inside);
+/// Solid locks of fur that stand where `inside` is over 0 go, each of them whole.
+void soup_shorn(Soup *s, Figure *f, InsideAsk inside);
 void soup_band(Soup *s, Ids a, Ids b, uint32_t mat, uint32_t part);
 void soup_face(Soup *s, uint32_t a, uint32_t b, uint32_t c, uint32_t mat, uint32_t part);
 /// Back into the figure, after what is left of it. `box`: its skin has no UVs of its own to keep.
@@ -59,7 +61,8 @@ typedef struct { Mem *m; Words *names; Jsons *look; } Slots;
 uint32_t slot_of(Slots *s, Text name);
 /// What every graft is put on with. fine: the skin as fine as it can be, for what is baked from it; part: the first number of parts not used
 /// yet; size: how large the body is beside a man of 1.8 m.
-typedef struct { Soup *s; Here frame; uint32_t seed; bool fine; Slots *mats; uint32_t part; float size; } Site;
+/// rest: what of the figure is no skin, where its fur is.
+typedef struct { Soup *s; Here frame; uint32_t seed; bool fine; Slots *mats; uint32_t part; float size; Figure *rest; } Site;
 Bvh soup_tree(const Soup *s);                                       // of what is skin
 Point site_held(const Site *w, V3 p);                               // the skin nearest a place: what it hangs on and how it moves
 /// A tube of rings, each a list of as many points: its sides, and its last ring closed to a point.

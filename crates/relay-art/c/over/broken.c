@@ -19,6 +19,7 @@ static const struct { float turn, tilt; const char *name; float counts; } FROM[B
 #define LEAST 3.f                                            // so many square centimetres are told of,
 #define MUCH 5.f                                             // and so many a person sees at two metres
 #define FOLD 0.05f                                           // how near behind a fold's inside its own outside lies when the two went through each other, metres
+#define WALL 0.016f                                          // how far through a wing's skin, both its sides, one sees at most, slantwise too
 #define OUTSIDE 0.2f                                         // so much of the border of what came through a cloth is that cloth's outside, at the least
 /// So many blades side by side are a crumple, fewer are where a crease ends; of so many findings of a clip the worst are told; poses looked at.
 enum { CRUMPLED = 6, TOLD = 4, TIMES = 16 };
@@ -70,6 +71,24 @@ static int by_places(const void *p, const void *q) {
     int o = places_cmp(a, b);
     return o ? o : a->e[0] != b->e[0] ? (a->e[0] < b->e[0] ? -1 : 1) : a->e[1] != b->e[1] ? (a->e[1] < b->e[1] ? -1 : 1) : (a->t > b->t) - (a->t < b->t);
 }
+/// Whether another edge of those that lie on this one hangs as it does, both its ends: it has its own seam, and goes nowhere without it.
+static bool has_own(const BrokenWhole *w, const Placed *all, size_t n, size_t at) {
+    const Hangs skin = w->f->skin;
+    for (size_t i = 0; i < n; i++) {
+        float off = 0.f;
+        if (i == at) continue;
+        for (int s = 0; s < 2; s++) {
+            const Hang *a = &AT(skin, all[at].e[s]), *b = &AT(skin, all[i].e[s]);
+            for (size_t j = 0; j < HANGS; j++) {
+                float same = 0.f;
+                for (size_t k = 0; k < HANGS; k++) if (b->c[k].bone == a->c[j].bone) same += b->c[k].by;
+                if (a->c[j].by > 0.f) off = mostf(off, fabsf(a->c[j].by - same));
+            }
+        }
+        if (off < 0.02f) return true;
+    }
+    return false;
+}
 static void joined(Mem *m, BrokenWhole *w, Keyeds sides) {
     V3s at = w->f->mesh.at;
     size_t n = w->tris.n;
@@ -91,10 +110,12 @@ static void joined(Mem *m, BrokenWhole *w, Keyeds sides) {
     }
     if (placed.n) qsort(placed.p, placed.n, sizeof *placed.p, by_places);
     for (size_t i = 0, to; i < placed.n; i = to) {
-        for (to = i + 1; to < placed.n && !places_cmp(&placed.p[to], &placed.p[i]); to++) {
-            const Placed *a = &placed.p[to - 1], *b = &placed.p[to];
+        for (to = i + 1; to < placed.n && !places_cmp(&placed.p[to], &placed.p[i]); to++) join(up, placed.p[to - 1].t, placed.p[to].t);
+        for (size_t j = i + 1; j < to; j++) {
+            const Placed *a = &placed.p[j - 1], *b = &placed.p[j];
+            // Four in one place are two seams: a shut mouth's lips, each with the lining behind it, part when it bites.
+            if (to - i > 2 && has_own(w, placed.p + i, to - i, j - 1 - i) && has_own(w, placed.p + i, to - i, j - i)) continue;
             PUSH(m, w->seams, (BrokenSeam){{{a->e[0], a->e[1]}, {b->e[0], b->e[1]}}});
-            join(up, a->t, b->t);
         }
         if (to - i > 1) for (size_t j = i; j < to; j++) AT(shut, placed.p[j].t)++;
     }
@@ -482,6 +503,9 @@ static bool both(const BrokenWhole *w, size_t t) {
     for (int k = 0; k < 3; k++) { const Hang *h = &AT(w->f->skin, AT(w->tris, t).v[k]); for (int i = 0; i < HANGS; i++) if (h->c[i].by > 0.08f) on |= AT(w->sides, h->c[i].bone); }
     return on == 3;
 }
+/// The skin between a wing's fingers and arm, thin and of two sides: shut it lies in folds as a cloth does, and they pass through one another.
+/// Its two sides change places where it is bent far, which nobody sees: an engine draws the one that looks this way, a hair behind the other.
+static bool webbed(const BrokenWhole *w, size_t t) { return !strcmp(broken_name(w, t), "Membrane"); }
 static bool hangs_free(const BrokenWhole *w, uint32_t part) { return part < w->hows.n && (w->hows.p[part] == ON_SKIRT || w->hows.p[part] == ON_SWINGS); }
 static size_t first_of(const BrokenWhole *w, uint32_t layer) { for (size_t t = 0; layer && t < w->layer.n; t++) if (w->layer.p[t] == layer) return t; return NO_BONE; }
 
@@ -512,6 +536,22 @@ static Border border_of(const BrokenWhole *w, const BrokenPicture *p, const Heap
 }
 static int by_float(const void *a, const void *b) { int32_t x = rank(*(const float *)a), y = rank(*(const float *)b); return (x > y) - (x < y); }
 typedef struct { Mem *m; const BrokenWhole *w; V3s at; size_t frame; Floats drawn; Flags marks; Ids worn; BrokenSpots out[BROKEN_VIEWS]; } Seeing;
+/// Backs of a wing's skin with its own front a wall behind them are taken off `on`.
+static void sides_changed(const BrokenWhole *w, V3s at, size_t view, const BrokenPicture *p, Flags on) {
+    for (size_t first = 0; first < on.n; first++) {
+        if (!AT(on, first) || !(p->id.p[first] % 2) || !webbed(w, FACE(p, first))) continue;
+        Mem own_;
+        mem_open(&own_);
+        const uint32_t part = w->part.p[FACE(p, first)];
+        const BrokenPicture own = picture_of(&own_, w->tris, at, view, p->px, &w->part, part);
+        for (size_t i = first; i < on.n; i++) {
+            if (!on.p[i] || !(p->id.p[i] % 2) || w->part.p[FACE(p, i)] != part || !AT(own.id, i) || p->z.p[i] - own.z.p[i] >= WALL * w->k) continue;
+            if (dot(unit(normal(w->tris.p[FACE(p, i)], at)), unit(normal(w->tris.p[FACE(&own, i)], at))) < -0.8f) on.p[i] = 0;
+        }
+        mem_close(&own_);
+        return;                     // all of a wing's skin is one part
+    }
+}
 static void see_one(Seeing *s, size_t view, Mem *m) {
     const BrokenWhole *w = s->w;
     float px = w->px, wide = px / w->k;
@@ -545,6 +585,7 @@ static void see_one(Seeing *s, size_t view, Mem *m) {
     }
     #define MARK(i) (AT(s->marks, FACE(&p, i)) & (p.id.p[i] % 2 ? 7 : 3))
     for (size_t i = 0; i < on.n; i++) on.p[i] = p.id.p[i] && MARK(i);
+    sides_changed(w, s->at, view, &p, on);
     Heaps heaps = heaps_of(m, &p, on);
     for (size_t q = 0; q + 1 < heaps.from.n; q++) {
         Ats h = heap_at(&heaps, q);
@@ -570,8 +611,10 @@ static void see_one(Seeing *s, size_t view, Mem *m) {
         }
         // The inside of a cloth that swings, with its own outside close behind: a fold went through the next one, and there is no hole.
         uint32_t part = w->part.p[FACE(&p, h.p[h.n / 2])];
-        bool crossed = most == 0 && hangs_free(w, part);
-        if (crossed) {
+        const bool web = webbed(w, FACE(&p, h.p[h.n / 2]));
+        if (web && most == 2) continue;
+        bool crossed = most == 0 && (web || hangs_free(w, part));
+        if (crossed && !web) {
             Mem own_;
             mem_open(&own_);
             BrokenPicture own = picture_of(&own_, w->tris, s->at, view, px, &w->part, part);

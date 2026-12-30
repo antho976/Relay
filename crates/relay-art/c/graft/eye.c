@@ -18,6 +18,12 @@ static float open_at(void *of, const Point *p) {
     V3 l = site_of(&s->f, p->at);
     return dot(p->up, s->f.z) < -0.2f || fabsf(l.c[2]) > s->r * 3.f ? -s->r : slit(s, l);
 }
+/// Before the lids: a lock of fur there would lie over the eye.
+static float before_it(void *of, const Point *p) {
+    const Set *s = of;
+    const V3 l = site_of(&s->f, p->at);
+    return leastf(s->r * 1.5f - hypotf(l.c[0], l.c[1]), s->r * 3.f - fabsf(l.c[2]));
+}
 static float crease(float s, float at, float wide) { return sq(mostf(1.f - sq((-s - at) / wide), 0.f)); }
 
 bool orb_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
@@ -60,6 +66,7 @@ bool orb_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
     IdsList loops = soup_carve(s, (InsideAsk){&set, open_at});
     if (!loops.n) { *why = "the skin could not be cut here: there is too little of it for an eye"; return false; }
     if (loops.n > 1) { *why = "the skin here is too folded for an eye: make it smaller, or move it"; return false; }
+    if (w->rest) soup_shorn(s, w->rest, (InsideAsk){&set, before_it});
     Ids ring = AT(loops, 0), before = ring;
     Points own = {0};
     for (size_t i = 0; i < ring.n; i++) PUSH(m, own, AT(s->p, AT(ring, i)));

@@ -131,7 +131,32 @@ static Figure strange(Mem *m, const Figure *f, int kind, bool out, unsigned thre
 }
 static float worst(V3s a, V3s b) { float o = 0.f; if (a.n != b.n) SAY("%zu points, and %zu\n", a.n, b.n); for (size_t i = 0; i < a.n; i++) o = mostf(o, len(sub(a.p[i], b.p[i]))); return o; }
 
+/// What goes on four legs is nobody: its shoulder blade is no upper arm, and it keeps its own names. Stood on its hind legs it is somebody.
+static void fours(void) {
+    static const struct { const char *name; int up; float at[3]; } WOLF[] = {{"root", -1, {0.f, 0.f, 0.f}}, {"pelvis", 0, {0.f, .3f, .7f}}, {"spine_01", 1, {0.f, .1f, .72f}}, {"spine_02", 2, {0.f, -.1f, .72f}}, {"spine_03", 3, {0.f, -.25f, .7f}},
+        {"neck_01", 4, {0.f, -.4f, .78f}}, {"head", 5, {0.f, -.6f, .9f}}, {"thigh", 1, {.1f, .3f, .65f}}, {"shin", 7, {.1f, .25f, .4f}}, {"hock", 8, {.1f, .4f, .2f}}, {"hind_paw", 9, {.1f, .36f, .03f}},
+        {"blade", 4, {.08f, -.2f, .68f}}, {"arm", 11, {.1f, -.32f, .5f}}, {"forearm", 12, {.1f, -.25f, .3f}}, {"fore_paw", 13, {.1f, -.28f, .03f}}};
+    for (int stood = 0; stood < 2; stood++) {
+        Mem m; mem_open(&m); Figure f = {.name = "SK_Fours"}; Ats up[2] = {{0}, {0}}; V3s at = {0};
+        for (size_t i = 0; i < sizeof WOLF / sizeof *WOLF; i++) for (int k = 0; k < (WOLF[i].at[0] > 0.f ? 2 : 1); k++) {
+            V3 p = v3(k ? -WOLF[i].at[0] : WOLF[i].at[0], WOLF[i].at[1], WOLF[i].at[2]);
+            // Up on its hind legs about its hips: its back upright, its forelegs down at its sides.
+            const bool back = i > 1 && i < 7, fore = i > 10;
+            if (stood && back) p = v3(p.c[0], .3f, .7f + (.3f - p.c[1]));
+            if (stood && fore) p = v3(p.c[0] * 2.f, .3f, i == 11 ? 1.2f : 1.2f - .22f * (float)(i - 11));
+            const size_t on = WOLF[i].up < 0 ? NO_BONE : AT(up[up[1].n > (size_t)WOLF[i].up && k ? 1 : 0], WOLF[i].up);
+            PUSH(&m, f.joints, ((Joint){WOLF[i].at[0] > 0.f ? rig_words(&m, "%s.%c", WOLF[i].name, k ? 'R' : 'L') : WOLF[i].name, on, {on == NO_BONE ? p : sub(p, AT(at, on)), {{0.f, 0.f, 0.f, 1.f}}, v3(1.f, 1.f, 1.f)}}));
+            PUSH(&m, at, p);
+            PUSH(&m, up[k], f.joints.n - 1);
+            if (WOLF[i].at[0] <= 0.f) PUSH(&m, up[1], f.joints.n - 1);
+        }
+        const RetargetKnown k = retarget_known(&m, &f, (Pair2s){0});
+        if (k.person != (stood == 1)) SAY("a wolf %s is %s\n", stood ? "on its hind legs" : "on four", k.person ? "a person" : "nobody");
+        mem_close(&m);
+    }
+}
 static void names(unsigned threads) {
+    fours();
     Mem m; size_t found = 0, placed = 0;
     mem_open(&m);
     const HeadLore *l = skull_lore(&m, threads);

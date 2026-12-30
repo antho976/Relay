@@ -5,7 +5,11 @@
 //   test hid           a hole under a coat: whose hide= made it
 //   test drawn         what is drawn out: clothes cut from the skin have soft=, the skin itself has not
 //   test crumbs <n>    n crumbs by themselves, some with a neighbour that touches: those alone are told of, and soon
+//   test web           a wing's skin whose two sides changed places has no hole, a plate has
+//   test lips          two lips that lay edge on edge part, each with its lining: no seam is open; with none behind them one is
 // run: bodies 12
+// run: web
+// run: lips
 // run: into
 // run: hid
 // run: drawn
@@ -346,9 +350,89 @@ static bool crumbs(uint32_t n) {
     mem_close(&m);
     return good;
 }
+/// A thin sheet of two sides, each on a bone of its own, one drawn through the other: how much of its back is seen that stops it.
+static bool web(const char *name, bool stops) {
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Figure f = {.name = "SK_Web"};
+    for (uint32_t side = 0; side < 2; side++) for (uint32_t x = 0; x < 9; x++) for (uint32_t z = 0; z < 19; z++) {
+        PUSH(&m, at, v3(.1f * (float)x - .4f, side ? .0006f : -.0006f, .1f * (float)z));
+        PUSH(&m, f.skin, rig_whole((uint16_t)(side + 1)));
+        const uint32_t k = side * 171 + x * 19 + z;
+        if (x == 8 || z == 18) continue;
+        PUSH(&m, tris, (side ? (Tri){{k, k + 20, k + 19}} : (Tri){{k, k + 19, k + 20}}));
+        PUSH(&m, tris, (side ? (Tri){{k, k + 1, k + 20}} : (Tri){{k, k + 20, k + 1}}));
+    }
+    // Its rim, that makes the two one.
+    for (uint32_t i = 0; i < 52; i++) {
+        uint32_t e[2];
+        for (uint32_t q = 0; q < 2; q++) { const uint32_t k = (i + q) % 52; e[q] = k < 18 ? k : k < 26 ? (k - 18) * 19 + 18 : k < 44 ? 8 * 19 + 44 - k : (52 - k) * 19; }
+        PUSH(&m, tris, ((Tri){{e[0], e[1], e[1] + 171}}));
+        PUSH(&m, tris, ((Tri){{e[0], e[1] + 171, e[0] + 171}}));
+    }
+    f.mesh = mesh_of_tris(&m, at, tris);
+    PUSH(&m, f.parts, name);
+    Data part = {.kind = OF_U32};
+    for (size_t t = 0; t < tris.n; t++) PUSH(&m, part.u32, 0);
+    if (!mesh_set(&m, &f.mesh, "part", BY_FACE, &part)) return false;
+    static const char *const BONES[3] = {"root", "front", "back"};
+    for (size_t j = 0; j < 3; j++) PUSH(&m, f.joints, ((Joint){.name = BONES[j], .parent = j ? 0 : NO_BONE, .rest = TRS_HERE}));
+    Clip c = {.name = "Shut", .fps = 30.f};
+    for (int i = 0; i < 4; i++) { Pose p = rig_rest(&m, &f); p.p[1].t = v3(0.f, .004f * (float)(i > 0), 0.f); PUSH(&m, c.frames, p); }
+    const BrokenWhole w = broken_whole(&m, &f, 1);
+    const BrokenSpots l = broken_check(&m, &w, &c, 1);
+    bool is = false;
+    const char *told = "";
+    for (size_t i = 0; i < l.n; i++) { const RigFinding x = broken_finding(&m, &w, &l.p[i], &c, c.frames.n); if (x.error) { is = true; told = x.message; } }
+    printf("%s of two sides that changed places: %s%s%s\n", name, is ? "stops, " : "is well", told, is == stops ? "" : "  WRONG");
+    mem_close(&m);
+    return is == stops;
+}
+/// Two plates edge on edge, the lower one drawn down: a mouth that opens where each has a sheet of its own behind it, else a seam come open.
+static bool lips(bool lined) {
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Figure f = {.name = "SK_Lips"};
+    for (uint32_t sheet = 0; sheet < (lined ? 4 : 2); sheet++) {
+        const bool low = sheet % 2, back = sheet > 1;
+        const uint32_t from = (uint32_t)at.n;
+        for (uint32_t x = 0; x < 7; x++) for (uint32_t k = 0; k < 2; k++) {
+            const float far_ = k ? .1f : 0.f;
+            PUSH(&m, at, v3(.05f * (float)x, back ? far_ : 0.f, .5f + (back ? .5f : 1.f) * (low ? -far_ : far_)));
+            PUSH(&m, f.skin, rig_whole((uint16_t)(low + 1)));
+        }
+        for (uint32_t x = 0; x < 6; x++) {
+            const uint32_t k = from + x * 2;
+            PUSH(&m, tris, (low ? (Tri){{k, k + 1, k + 2}} : (Tri){{k, k + 2, k + 1}}));
+            PUSH(&m, tris, (low ? (Tri){{k + 1, k + 3, k + 2}} : (Tri){{k + 1, k + 2, k + 3}}));
+        }
+    }
+    f.mesh = mesh_of_tris(&m, at, tris);
+    PUSH(&m, f.parts, "Head");
+    Data part = {.kind = OF_U32};
+    for (size_t t = 0; t < tris.n; t++) PUSH(&m, part.u32, 0);
+    if (!mesh_set(&m, &f.mesh, "part", BY_FACE, &part)) return false;
+    static const char *const BONES[3] = {"root", "head", "jaw"};
+    for (size_t j = 0; j < 3; j++) PUSH(&m, f.joints, ((Joint){.name = BONES[j], .parent = j ? 0 : NO_BONE, .rest = TRS_HERE}));
+    Clip c = {.name = "Bite", .fps = 30.f};
+    for (int i = 0; i < 4; i++) { Pose p = rig_rest(&m, &f); p.p[2].t = v3(0.f, 0.f, -.03f * (float)(i > 0)); PUSH(&m, c.frames, p); }
+    const BrokenWhole w = broken_whole(&m, &f, 1);
+    const BrokenSpots l = broken_check(&m, &w, &c, 1);
+    bool is = false;
+    for (size_t i = 0; i < l.n; i++) is |= l.p[i].kind == BROKEN_OPEN;
+    printf("two lips %s: %s%s\n", lined ? "with a lining each" : "with nothing behind them", is ? "a seam is open" : "no seam is open", is == !lined ? "" : "  WRONG");
+    mem_close(&m);
+    return is == !lined;
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "crumbs")) return !crumbs(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 12000);
+    if (argc > 1 && !strcmp(argv[1], "lips")) return !lips(true) || !lips(false);
     if (argc > 1 && !strcmp(argv[1], "upright")) return !upright();
+    if (argc > 1 && !strcmp(argv[1], "web")) return !web("Membrane", false) || !web("Steel", true);
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
     if (argc > 1 && !strcmp(argv[1], "drawn")) return !drawn();
     if (argc > 1 && !strcmp(argv[1], "into")) {
