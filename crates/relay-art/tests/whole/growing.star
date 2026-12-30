@@ -17,3 +17,23 @@ a.add(leaf.scatter(ball, n=40, along=[((-.12, -.05, .05), (0, 0, -1)), ((-.12, .
 a.add(solid.cyl(.004, .03, r2=.001), "Bark", xf((-.12, 0, .1), to=(-.10, 0, .2)))
 a.texture({"Bark": tex.like("bark", scale=.2), "Skin": [tex.layer(color="#8a5a30", rough=.7), tex.layer(color="#101010", rough=.05, mask=tex.stamp((.13, -.054, .06), .008, "disc", both=True))],
   "Leaf": [tex.layer(color=tex.ramp(tex.mark("along"), ["#20401a", "#c0b040"]), rough=.5), tex.layer(color="#c04020", mask=tex.mark("across").step(.7, .9))]}, size=512).done()
+# What the calls say of themselves, looked at: a line, a curve, a place that looks somewhere.
+def near(what, a, b, by=1e-6):
+    for x, y in zip(a, b):
+        if abs(x - y) > by: fail(what + " is %s, not %s" % (a, b))
+f = curve([0, 1, 3, 2])
+near("a curve", (f(0), f(1.0 / 3), f(1), f(7)), (0, 1, 2, 2))
+if max([f(i / 50.0) for i in range(51)]) > 3 or min([f(i / 50.0) for i in range(51)]) < 0: fail("a curve goes past its own points")
+up = [(0, 0, 0), (0, 0, 2)]
+near("its start", path.at(up, 0).point((0, 0, 0)), (0, 0, 0))
+near("half way", path.at(up, .5).point((0, 0, 0)), (0, 0, 1))
+near("along it", path.at(up, .5).point((0, 0, 1)), (0, 0, 2))
+side = path.at(up, .5, out=90, turn=0).point((0, 0, 1)); quarter = path.at(up, .5, out=90, turn=90).point((0, 0, 1))
+near("a side is level", (side[2], quarter[2], side[0] * quarter[0] + side[1] * quarter[1]), (1, 1, 0))
+near("off the line", path.at(up, .5, out=90, off=.5).point((0, 0, 0)), (side[0] / 2, side[1] / 2, 1))
+near("to a place", xf((0, 0, 1), to=(3, 0, 1)).point((0, 0, 1)), (1, 0, 1)); near("a way", xf((0, 0, 1), way=(0, -2, 0)).point((0, 0, 1)), (0, -1, 1))
+grown = path.grow(up, n=4, long=.5, r=.01, start=.25, end=.75, wild=0, seed=1)
+if len(grown) != 4: fail("4 twigs asked, %d made" % len(grown))
+near("the first twig's foot", grown[0][0][:3], (0, 0, .5)); near("the last one's", grown[3][0][:3], (0, 0, 1.5))
+for t in grown:
+    if not (.4 < path.length([p[:3] for p in t]) and path.length([p[:3] for p in t]) < .55): fail("a twig of .5 is %s long" % path.length([p[:3] for p in t]))

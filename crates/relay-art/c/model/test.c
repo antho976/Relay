@@ -117,7 +117,9 @@ static Op step(Mem *mem, uint32_t *s, OpIs is) {
     D3s way = path(mem, s);
     switch (is) {
         case OP_COPIES: for (uint32_t k = many(s, 1, 9); k; k--) { Xf at = placed(s); PUSH(mem, o.copies, ((Put){THROW(s) % (uint32_t)o.many.n, at})); }; break;
-        case OP_SCATTER: o.scatter = (Scatter){maybe(s, 1., 60.), maybe(s, 0.02, 0.2), one(s, 2), many(s, 1, 40), NULL, THROW(s), num(s, 0., 1.), num(s, 0., 360.), num(s, 0., 30.), {num(s, 0.02, 0.1), num(s, 0.05, 0.2)}, num(s, 0., 0.02), {0., num(s, 20., 180.)}, one(s, 2)}; break;
+        case OP_SCATTER: o.scatter = (Scatter){maybe(s, 1., 60.), maybe(s, 0.02, 0.2), one(s, 2), many(s, 1, 40), NULL, THROW(s), num(s, 0., 1.), num(s, 0., 360.), num(s, 0., 30.), {num(s, 0.02, 0.1), num(s, 0.05, 0.2)}, num(s, 0., 0.02), {0., num(s, 20., 180.)}, one(s, 2), .lift = num(s, 0., 60.)};
+            if (one(s, 3)) for (uint32_t k = many(s, 1, 3); k; k--) { PUSH(mem, o.scatter.way_at, spot_(s, 1, 1.)); PUSH(mem, o.scatter.way_by, spot_(s, 2, 1.)); next(s); }
+            break;
         case OP_STUDS: o.studs = (Studs){side(s), num(s, 0.08, 0.4), num(s, 0., 0.06), one(s, 2), one(s, 2), in(s)}; break;
         case OP_SWEEP: {
             o.sweep = (Sweep){.path = way, .closed = one(s, 4), .cap = {one(s, 2), one(s, 2)}, .has_up = one(s, 3), .up = spot(s, 1.)};

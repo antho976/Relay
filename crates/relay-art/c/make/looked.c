@@ -83,6 +83,11 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
         }
         if (last * 4 < faces_of(&far.mesh) * 5) continue;
         last = faces_of(&far.mesh);
+        // Its stuffs are put to: in a list of its own, not the one the near model, and through it the recipe, still holds.
+        RStuffs own = {0};
+        SIZED(m, own, far.worn.n);
+        copy(own.p, far.worn.p, far.worn.n * sizeof *own.p);
+        far.worn = own;
         guise_dressed(m, a->look, &far);
         if (!i) guise_inked(m, a->look, &far, threads);
         MakeLooked one = {0};
@@ -90,6 +95,10 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
         PUSH(m, out->far, ((MakeFar){one.mesh, one.mats, one.worn}));
     }
     out->bare = o.mesh;
+    RStuffs own = {0};
+    SIZED(m, own, o.worn.n);
+    copy(own.p, o.worn.p, o.worn.n * sizeof *own.p);
+    o.worn = own;
     guise_dressed(m, a->look, &o);
     guise_inked(m, a->look, &o, threads);
     back(m, &o, out);
