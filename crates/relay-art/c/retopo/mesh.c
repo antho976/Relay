@@ -1,5 +1,6 @@
 // From a body to its clean mesh, a few times over until the number is met.
 #include <stdlib.h>
+#include "solid/net.h"
 #include "retopo/in.h"
 
 typedef struct { const RetopoForm *f; const Bvh *tree; Floats off; size_t step; } Offs;
@@ -76,64 +77,75 @@ static RetopoRows whole_of(Mem *mem, const RetopoRows *r, const RetopoForm *f) {
     return o;
 }
 
-/// A few faces that shut in nothing are what is left of a hollow that was closed, and a room that is shut in where the body has none is a mouth whose
-/// lips have met: out with both, nobody sees them.
+/// What came off on the way: a hollow that was closed, a mouth whose lips have met, the thread in the corner of an eye. Where there are more parts than the
+/// body has, the smallest go; and a room that is shut in where the body has none, which nobody sees.
+typedef struct { Ids faces; double area, holds; } Part;
+LIST(Part, Parts);
 static void shut_out(RetopoRows *r, const RetopoForm *f) {
     Flags seen = flags(r->mem, r->faces.n);
+    Parts parts = {0};
+    double whole_ = 0.;
     for (size_t i = 0; i < r->faces.n; i++) {
         if (AT(seen, i) || AT(r->faces, i).v[0] == NONE) continue;
-        Ids part = {0};
-        PUSH(r->mem, part, (uint32_t)i);
+        Part one = {0};
+        PUSH(r->mem, one.faces, (uint32_t)i);
         AT(seen, i) = 1;
-        double area = 0., holds = 0.;
         V3 o = AT(r->p, AT(r->faces, i).v[0]);
         for (int k = 0; k < 3; k++) if (f->halves >> k & 1) o.c[k] = f->mid[k];
-        bool cut = false;
-        for (size_t k = 0; k < part.n; k++) {
-            const RetopoFace q = AT(r->faces, part.p[k]);
+        for (size_t k = 0; k < one.faces.n; k++) {
+            const RetopoFace q = AT(r->faces, one.faces.p[k]);
             for (int c = 0; c < retopo_sides(q); c++) {
                 const Ids *l = &AT(r->of, q.v[c]);
-                cut |= AT(r->middle, q.v[c]) != 0;
-                for (size_t j = 0; j < l->n; j++) if (!AT(seen, l->p[j])) { AT(seen, l->p[j]) = 1; PUSH(r->mem, part, l->p[j]); }
+                for (size_t j = 0; j < l->n; j++) if (!AT(seen, l->p[j])) { AT(seen, l->p[j]) = 1; PUSH(r->mem, one.faces, l->p[j]); }
                 if (c < 2) continue;
                 const V3 a = sub(AT(r->p, q.v[0]), o), b = sub(AT(r->p, q.v[c - 1]), o), d = sub(AT(r->p, q.v[c]), o);
-                area += (double)len(cross(sub(b, a), sub(d, a))) / 2.;
-                holds += (double)dot(a, cross(b, d)) / 6.;
+                one.area += (double)len(cross(sub(b, a), sub(d, a))) / 2.;
+                one.holds += (double)dot(a, cross(b, d)) / 6.;
             }
         }
-        const float wide = AT(r->size, AT(r->faces, i).v[0]) * .3f;
-        const bool flat = !cut && part.n <= 12 && (holds * holds <= 1e-4 * area * area * area || area < (double)(wide * wide));
-        if (!flat && (f->hollow || holds >= 0.)) continue;
-        for (size_t k = 0; k < part.n; k++) {
-            RetopoFace *q = &AT(r->faces, part.p[k]);
+        whole_ += one.area;
+        PUSH(r->mem, parts, one);
+    }
+    size_t left = parts.n;
+    for (;;) {
+        Part *least_ = NULL;
+        for (size_t i = 0; i < parts.n; i++) if (parts.p[i].faces.n && ((!f->hollow && parts.p[i].holds < 0.) || (left > f->parts && parts.p[i].area < whole_ * .01)) && (!least_ || parts.p[i].area < least_->area)) least_ = &parts.p[i];
+        if (!least_ || left == 1) return;
+        for (size_t k = 0; k < least_->faces.n; k++) {
+            RetopoFace *q = &AT(r->faces, least_->faces.p[k]);
             for (int c = 0; c < 4; c++) if (q->v[c] != NONE) AT(r->of, q->v[c]).n = 0;
             q->v[0] = NONE;
         }
+        least_->faces.n = 0;
+        left--;
     }
 }
-/// Two points in one place, on either lip of a slit say, would be made one by whoever reads the mesh, and their edges have four faces: each goes back a little
-/// into its own side.
-static void parted(Mem *mem, RetopoRows *r) {
-    for (int turn = 0; turn < 4; turn++) {
+/// A point goes `by` of the way to the middle of its own faces.
+static void drawn_in(RetopoRows *r, uint32_t v, float by) {
+    const Ids *l = &AT(r->of, v);
+    V3 mid = v3(0.f, 0.f, 0.f);
+    float n = 0.f;
+    for (size_t k = 0; k < l->n; k++) { const RetopoFace q = AT(r->faces, l->p[k]); for (int c = 0; c < retopo_sides(q); c++) { mid = add(mid, AT(r->p, q.v[c])); n += 1.f; } }
+    AT(r->p, v) = lerp(AT(r->p, v), mul(mid, 1.f / n), by);
+}
+/// Two points in one place or as good as that, on either lip of a slit say, would be made one by whoever reads the mesh, and their edges have four faces: each
+/// goes back a little into its own side, one of them further, or two with the same middle would meet again.
+static void parted(Mem *mem, RetopoRows *r, float least_) {
+    for (int turn = 0; turn < 6; turn++) {
         Keyeds e = {0}, spare = {0};
-        for (size_t i = 0; i < r->p.n; i++) if (AT(r->of, i).n) { const V3 p = AT(r->p, i); PUSH(mem, e, ((Keyed){two(bits(p.c[0] + 0.f), bits(p.c[1] + 0.f)), (uint32_t)i})); }
+        for (size_t i = 0; i < r->p.n; i++) if (AT(r->of, i).n) PUSH(mem, e, ((Keyed){risingf(AT(r->p, i).c[0]), (uint32_t)i}));
         sort_keyed(mem, &e, &spare, r->threads);
         bool any = false;
-        for (size_t i = 0, j; i < e.n; i = j) {
-            for (j = i + 1; j < e.n && AT(e, j).key == AT(e, i).key; j++) {}
-            for (size_t a = i; a < j; a++) for (size_t b = a + 1; b < j; b++) {
-                const uint32_t x = AT(e, a).v, y = AT(e, b).v;
-                if (AT(r->p, x).c[2] != AT(r->p, y).c[2]) continue;
-                for (int s = 0; s < 2; s++) {
-                    const uint32_t v = s ? y : x;
-                    const Ids *l = &AT(r->of, v);
-                    V3 mid = v3(0.f, 0.f, 0.f);
-                    float n = 0.f;
-                    for (size_t k = 0; k < l->n; k++) { const RetopoFace q = AT(r->faces, l->p[k]); for (int c = 0; c < retopo_sides(q); c++) { mid = add(mid, AT(r->p, q.v[c])); n += 1.f; } }
-                    // To the middle of its own faces; of two with the same middle one goes a step further.
-                    const V3 p = AT(r->p, v);
-                    AT(r->p, v) = add(p, mul(sub(mul(mid, 1.f / n), p), s ? .06f : .04f));
-                }
+        for (size_t i = 0; i < e.n; i++) {
+            const uint32_t a = AT(e, i).v;
+            const float near = mostf(least_, AT(r->size, a) * .015f);
+            for (size_t j = i + 1; j < e.n; j++) {
+                const uint32_t b = AT(e, j).v;
+                const V3 off = sub(AT(r->p, b), AT(r->p, a));
+                if (off.c[0] > near) break;
+                if (dot(off, off) > near * near) continue;
+                drawn_in(r, a, .04f);
+                drawn_in(r, b, .06f);
                 any = true;
             }
         }
@@ -182,7 +194,10 @@ static Mesh finished(Mem *mem, const RetopoRows *r, const RetopoForm *f, RetopoT
     }
     Mesh m = mesh_of_tris(mem, p, t);
     set_u32(mem, &m, "four", BY_FACE, four);
-    told->tris = t.n;
+    // Two sides of something as thin as nothing may have come to share an edge all the same.
+    const Mesh none = {0};
+    if (net_unpinched(mem, &none, &m, r->threads)) { p = m.at; four = mesh_layer(&m, "four")->data.u32; }
+    told->tris = faces_of(&m);
     // How many rows meet at each point: edges between faces, not those within one.
     Ids rows = zeroes_u32(mem, p.n);
     Flags rim = flags(mem, p.n);
@@ -241,18 +256,19 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
         bends = (V3s){0};
         retopo_sizes(mem, f, &w, ask, quads, &size, &bends);
         const RetopoField field = retopo_field(mem, f, &w, ask, size, bends);
-        const RetopoRows now = retopo_rows(mem, f, &w, &field);
+        RetopoRows now = retopo_rows(mem, f, &w, &field);
+        shut_out(&now, f);
         const double got = (double)retopo_count(&now) / over;
         // The one that is kept has enough, and not many more than that.
         if (!turn || (had < want ? got > had : got >= want && got < had)) { r = now; had = got; }
         if (got >= want && got <= want * (1. + .16 * over * over - .13)) break;
         quads *= within(want * 1.02 / most(got, 1.), .3, 3.);
     }
-    shut_out(&r, f);
     retopo_settle(&r, f);
     const size_t folds = retopo_folds(&r), spare = folds * 2 < (size_t)(want * .06) ? folds * 2 : (size_t)(want * .06);
     retopo_strips(&r, f, (size_t)want + spare);
     retopo_unbridged(&r);
+    shut_out(&r, f);
     retopo_fewer(&r, (size_t)want);
     retopo_settle(&r, f);
     // Two triangles each: with all of them gone it is still within a hundredth of its number.
@@ -260,7 +276,7 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
     if (f->halves) { retopo_unbridged(&r); r = whole_of(mem, &r, f); }
     if (f->leans) retopo_refit(&r, all);
     shut_out(&r, all);
-    parted(mem, &r);
+    parted(mem, &r, f->size * 2e-5f);
     *told = (RetopoTold){.halves = f->halves};
     Mesh m = finished(mem, &r, all, told);
     if (told->tris) told_off(mem, &m, all, told);

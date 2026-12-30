@@ -22,6 +22,7 @@ typedef struct {
     Bvh tree;
     float size;                 // its longest way through
     double area;
+    size_t parts;               // how many bodies it is of that hang together nowhere
     int halves;                 // which of its middles it was cut at
     float mid[3];               // and where they lie
     bool hollow;                // some of its skin looks inward by itself, a room shut in, or it is open: which side is in cannot be said

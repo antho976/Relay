@@ -207,7 +207,51 @@ static bool has_rooms(Mem *mem, const Mesh *m, const Tris *t, unsigned threads) 
     for (size_t i = 0; i < holds.n; i++) if (AT(holds, i) < 0.) return true;
     return false;
 }
+static size_t parts_of(size_t points, const Tris *t) {
+    Mem own;
+    mem_open(&own);
+    Ids up = {0};
+    SIZED(&own, up, points);
+    FILL(up, NONE);
+    size_t n = 0;
+#define TOP(x) ({ uint32_t x_ = (x); while (AT(up, x_) != x_) { AT(up, x_) = AT(up, AT(up, x_)); x_ = AT(up, x_); } x_; })
+    for (size_t i = 0; i < t->n; i++) for (int k = 0; k < 3; k++) { const uint32_t v = AT(*t, i).v[k]; if (AT(up, v) == NONE) { AT(up, v) = v; n++; } }
+    for (size_t i = 0; i < t->n; i++) for (int k = 1; k < 3; k++) { const uint32_t a = TOP(AT(*t, i).v[0]), b = TOP(AT(*t, i).v[k]); if (a != b) { AT(up, b) = a; n--; } }
+#undef TOP
+    mem_close(&own);
+    return n;
+}
+/// Crumbs a sculpt left lying about, each no larger than a few of the faces it is to have, all of them a hundredth of its skin at most: no face is spent on them.
+static void crumbs_out(RetopoForm *f, size_t asked) {
+    Mem own;
+    mem_open(&own);
+    Ids up = {0};
+    SIZED(&own, up, f->p.n);
+    for (size_t i = 0; i < up.n; i++) AT(up, i) = (uint32_t)i;
+#define TOP(x) ({ uint32_t x_ = (x); while (AT(up, x_) != x_) { AT(up, x_) = AT(up, AT(up, x_)); x_ = AT(up, x_); } x_; })
+    for (size_t i = 0; i < f->tris.n; i++) for (int k = 1; k < 3; k++) { const uint32_t a = TOP(AT(f->tris, i).v[0]), b = TOP(AT(f->tris, i).v[k]); AT(up, b) = a; }
+    Reals area = {0};
+    SIZED(&own, area, f->p.n);
+    FILL(area, 0.);
+    double all = 0., small = 0.;
+    for (size_t i = 0; i < f->tris.n; i++) {
+        const Tri t = AT(f->tris, i);
+        const double a = (double)len(cross(sub(AT(f->p, t.v[1]), AT(f->p, t.v[0])), sub(AT(f->p, t.v[2]), AT(f->p, t.v[0]))));
+        AT(area, TOP(t.v[0])) += a;
+        all += a;
+    }
+    const double least_ = least(all * 2e-3, all * 12. / (double)asked);
+    for (size_t i = 0; i < area.n; i++) if (AT(area, i) < least_) small += AT(area, i);
+    if (small > 0. && small < all * .01) {
+        size_t n = 0;
+        for (size_t i = 0; i < f->tris.n; i++) if (AT(area, TOP(AT(f->tris, i).v[0])) >= least_) { f->tris.p[n] = f->tris.p[i]; n++; }
+        f->tris.n = n;
+    }
+#undef TOP
+    mem_close(&own);
+}
 static void planted(RetopoForm *f) {
+    f->parts = parts_of(f->p.n, &f->tris);
     Tri3s t = {0};
     SIZED(f->mem, t, f->tris.n);
     f->area = 0.;
@@ -236,6 +280,7 @@ Why retopo_form(Mem *mem, const Mesh *m, const RetopoAsk *ask, RetopoForm *out, 
     const Floats *much = f32s(&one, "much");
     if (much) f.much = *much;
     if (!f.tris.n) return "nothing to lay a clean mesh on: no face of it has an area";
+    crumbs_out(&f, ask->tris);
     holes_closed(&f);
     quieted(&f, ask->tris);
     planted(&f);
