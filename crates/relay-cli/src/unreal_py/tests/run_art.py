@@ -891,6 +891,7 @@ for version in (8, 9):
     jar = run("jar")
     dusty = world["/Game/Jar/MI_M_Jar" if "/Game/Jar/MI_M_Jar" in world else "/Game/Jar/MI_Jar"]
     check(jar["ok"] and "wrong" not in jar and dusty.values["UseClearMap"] == 1.0 and "ClearMap" in dusty.values and "UseClearMap" not in ours("Glass").values, "painted clearness: %s %s" % (jar, dusty.values))
+    check([(t.srgb, t.compression_settings) for t in [dusty.values["ClearMap"]]] == [(False, "TC_MASKS")], "its picture is numbers, no colour: %s" % vars(dusty.values["ClearMap"]))
     # A parent of an older make is drawn anew where it stands; one that somebody changed, or that does not say, stays.
     drawn = lambda way: tags["/Game/Relay/M_Art_" + way]["RelayDrawn"].split(" ")
     tags[pane.path]["RelayDrawn"], tags[veil.path]["RelayDrawn"] = "1 " + drawn("Glass")[1], "1 of another drawing"

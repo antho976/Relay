@@ -282,7 +282,7 @@ fn steps(dir: &Path) {
     {
         let mut jar = Draw::chest();
         jar.slots = vec!["M_Jar"];
-        jar.stuffs = vec![json!({"name": "M_Jar", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1., "transmissionTexture": {"index": 2}}}})];
+        jar.stuffs = vec![json!({"name": "M_Jar", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1., "transmissionTexture": {"index": 2}}}, "extras": {"relay_grain": {"metres": 0.4, "strength": 1.0, "library": 1, "texture": 3}}})];
         step("jar", "jars", "SM_Jar.glb", &jar, json!({"into": "/Game/Jar"}));
         step("chest", "chests", "SM_Chest.glb", &Draw::chest(), json!({"into": "/Game/Chest"}));
         let at = dir.join("chest").join("plan.json");

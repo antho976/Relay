@@ -659,7 +659,7 @@ def our_parent(way="", dyed=False):
     edit.connect_material_property(normal[0], normal[1], P.MP_NORMAL)
     edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
     edit.connect_material_property(face, "", P.MP_BASE_COLOR)
-    matte = special_ways(m, way, new, number, link, product, face, orm, tiled, normal)
+    matte = special_ways(m, way, new, number, link, picture, product, face, orm, tiled, normal)
     if matte is not face:
         edit.connect_material_property(matte, "", P.MP_BASE_COLOR)
     return compiled(m, name, way, make)
@@ -710,7 +710,7 @@ def custom_pins(m, new, link, *nodes):
     edit.connect_material_property(bundle, "", P.MP_MATERIAL_ATTRIBUTES)
 
 
-def special_ways(m, way, new, number, link, product, face, orm, uv, normal):
+def special_ways(m, way, new, number, link, picture, product, face, orm, uv, normal):
     """How the light is worked out for a material that is more than a surface, and the pins only it has. Gives the
     colour of its matte part: `face`, or that with what lies on it or goes through it."""
     M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
@@ -779,7 +779,7 @@ def special_ways(m, way, new, number, link, product, face, orm, uv, normal):
         solid = new(unreal.MaterialExpressionOneMinus, -500, 1900)
         # Dust and grime are painted as places that are no glass: how clear it is, by the red of a picture that only some have.
         clear = new(unreal.MaterialExpressionLinearInterpolate, -650, 1850, const_a=1.0)
-        link(picture("ClearMap", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks", S.SAMPLERTYPE_MASKS, 1850), "R", clear, "B")
+        link(picture("ClearMap", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, 1850), "R", clear, "B")
         link(number("UseClearMap", 0.0, 2150), "", clear, "Alpha")
         link(product(clear, "", number("Transmission", 1.0, 1900), "", 1900), "", solid, "")  # its only one: 5.8 has no name for it
         # What lies on it: a film of dust and old wipes, thicker towards the outline, too thin to see but where light falls on it.

@@ -161,7 +161,7 @@ static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, boo
 }
 
 /// Nothing is sculpted, and all of it has more triangles than done(tris=) says: each part is thinned till it is off by the same, however large it is, and that
-/// is as little as brings all of it to the number. What grew has its leaves counted and left alone. Never more off than a hundredth of the whole.
+/// is as little as brings all of it to the number. What grew has its leaves counted and left alone. Never more off than a hundredth of its largest part.
 typedef struct { const Making *w; const MeshRefs *parts; float off; MeshRefs out; } Evening;
 static bool may_thin(const Making *w, size_t i) { const RShape *s = &AT(w->a->parts, i).shape; return !recipe_grown(s) && !recipe_filed(s); }
 static void even_some(void *of, size_t from, size_t to) {

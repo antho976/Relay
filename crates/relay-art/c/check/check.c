@@ -768,7 +768,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         // A corner's facet a hundredth of a millimetre across is small, and has a way it faces: a sliver has none.
         float side = 0.f;
         for (size_t k = 0; k < 3; k++) { const V3 e = sub(AT(of->at, AT(of->corners, f * 3 + (k + 1) % 3)), AT(of->at, AT(of->corners, f * 3 + k))); side = mostf(side, dot(e, e)); }
-        if (wide < 1e-12f || wide < .1f * side) PUSH(m, flat, (uint32_t)f);
+        if (wide < 1e-12f || wide < .03f * side) PUSH(m, flat, (uint32_t)f);
     }
     flats = flat.n;
     // Two among a hundred thousand of a portal's are no fault of a line, and cost nothing.
