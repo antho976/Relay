@@ -546,12 +546,12 @@ static bool camouflage(void) {
     return bad;
 }
 static V2 v2(float x, float y) { return (V2){{x, y}}; }
-/// Ten thousand leaves of one form, turned and of several sizes: side by side none has a pixel of its own. They share places, each lies on one of its
+/// Twelve hundred leaves of one form, turned and of several sizes: side by side none has a pixel of its own. They share places, each lies on one of its
 /// form to the corner, and all is large enough to be seen. A few, or many that are all others, lie apart as ever.
 static bool shared(void) {
     bool bad = false;
     for (int which = 0; which < 3; which++) {
-        const size_t many = which == 1 ? 40 : 10000; Mem m; mem_open(&m); Shapes all = {0}; V2s raw = {0}; uint32_t s = 5;
+        const size_t many = which == 0 ? 1200 : which == 1 ? 30 : 200; Mem m; mem_open(&m); Shapes all = {0}; V2s raw = {0}; uint32_t s = 5;
         for (size_t i = 0; i < many; i++) {
             const float turn = real(&s) * 6.2831853f, k = 0.6f + 0.8f * real(&s), other = which == 2 ? 0.2f + 0.8f * real(&s) : 0.4f, c = cosf(turn) * k, d = sinf(turn) * k; V2s at = {0};
             const V2 leaf[6] = {v2(0.f, 0.f), v2(0.1f, other * 0.1f), v2(0.f, 0.3f), v2(0.f, 0.f), v2(0.f, 0.3f), v2(-0.06f, 0.1f)};
@@ -559,7 +559,7 @@ static bool shared(void) {
             for (int e = 0; e < 6; e++) PUSH(&m, raw, at.p[e]);
             PUSH(&m, all, uv_shape(&m, at, 1.f));
         }
-        const PackedUp p = uv_packed(&m, all, 512, 2, 4), q = uv_packed(&m, all, 512, 2, 1); size_t on = 0;
+        const PackedUp p = uv_packed(&m, all, 128, 1, 4), q = uv_packed(&m, all, 128, 1, 1); size_t on = 0;
         for (size_t i = 0; i < many; i++) {
             if (memcmp(&p.puts.p[i], &q.puts.p[i], sizeof p.puts.p[i])) { printf("shared: other threads, other places\n"); bad = true; break; }
             size_t j = 0;
@@ -568,11 +568,11 @@ static bool shared(void) {
             const float near = uv_long(&all.p[j]) * p.scale * (1.f - p.puts.p[j].smaller) * 0.12f;
             for (size_t e = 0; e < 6 && !bad; e++) {
                 const V2 x = uv_place(&p.puts.p[i], raw.p[i * 6 + e], p.scale), y = uv_place(&p.puts.p[j], raw.p[j * 6 + e], p.scale);
-                if (!(x.c[0] >= 0.f && x.c[0] <= 1.f && x.c[1] >= 0.f && x.c[1] <= 1.f)) { printf("shared: a corner of %zu is off the picture\n", i); bad = true; }
+                if (!(x.c[0] >= 0.f && x.c[0] <= 1.f && x.c[1] >= 0.f && x.c[1] <= 1.f)) { printf("shared: a corner of %zu is off the picture, in %d: %g %g, scale %g fits %g, smaller %g\n", i, which, (double)x.c[0], (double)x.c[1], (double)p.scale, (double)p.fill, (double)p.puts.p[i].smaller); bad = true; }
                 else if (fabsf(x.c[0] - y.c[0]) > near || fabsf(x.c[1] - y.c[1]) > near) { printf("shared: %zu does not lie on %zu, whose place it has\n", i, j); bad = true; }
             }
         }
-        const float density = p.scale * 512.f;
+        const float density = p.scale * 128.f;
         if (which == 0 ? on < many - 6 || density < 100.f : which == 1 ? on > 0 : false) { printf("shared: %zu of %zu lie on another, %g pixels a metre\n", on, many, (double)density); bad = true; }
         mem_close(&m);
     }

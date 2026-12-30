@@ -340,7 +340,9 @@ LIST(Form, Forms);
 typedef struct { Ids on, turned; Floats larger; size_t places; } Sharing;
 static uint64_t key_of(const Shape *s, int off) {
     const float a = uv_long(s), b = leastf(s->size.c[0], s->size.c[1]);
-    return (uint64_t)s->tris.n << 32 | (uint32_t)((int)floorf(b / mostf(a, 1e-12f) * 20.f) + 1 + off);
+    // 0 to 20; one without any size, or none that is a number, is as round as they come.
+    const float round = a > 1e-12f ? withinf(b / a, 0.f, 1.f) : 1.f;
+    return (uint64_t)s->tris.n << 32 | (uint32_t)((int)floorf((round == round ? round : 1.f) * 20.f) + 1 + off);
 }
 static Sharing alike(Mem *m, Shapes all) {
     Sharing o = {0};
@@ -399,7 +401,10 @@ PackedUp uv_packed(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsi
                 if (on == i) { out.puts.p[i] = to; continue; }
                 // How that one is turned beyond what it was turned by to its box, and this one with it.
                 const V2 beyond = turn_by(to.turn, v2(there->turn.c[0], -there->turn.c[1]));
-                out.puts.p[i] = (UvPut){is->middle, turn_by(turn_by(is->turn, SPOT(QUARTER, s.turned.p[i])), beyond), to.to, 1.f - s.larger.p[i]};
+                // Nearly of one form is not of one box: no more of it than the other's holds, or it stands out over the picture's edge.
+                const uint32_t q = s.turned.p[i] % 2; float k = s.larger.p[i];
+                for (uint32_t e = 0; e < 2; e++) { const float wide = is->size.c[(e + q) % 2] * k; if (wide > there->size.c[e]) k *= there->size.c[e] / wide; }
+                out.puts.p[i] = (UvPut){is->middle, turn_by(turn_by(is->turn, SPOT(QUARTER, s.turned.p[i])), beyond), to.to, 1.f - k};
             }
             out.scale = some.scale;
             out.fill = some.fill;
@@ -419,8 +424,11 @@ size_t uv_shares(Mem *m, const Layout *l, const Mesh *mesh) {
         Box *b = &all.p[p];
         for (uint32_t c = AT(mesh->from, f); c < AT(mesh->from, f + 1); c++) for (int k = 0; k < 2; k++) { b->lo.c[k] = leastf(b->lo.c[k], AT(l->uv, c).c[k]); b->hi.c[k] = mostf(b->hi.c[k], AT(l->uv, c).c[k]); }
     }
-    for (size_t i = 0; i < all.n; i++) if (all.p[i].lo.c[0] <= all.p[i].hi.c[0])
-        PUSH(m, keys, (uint64_t)(uint32_t)roundf((all.p[i].lo.c[0] + all.p[i].hi.c[0]) * 4096.f) << 32 | (uint32_t)roundf((all.p[i].lo.c[1] + all.p[i].hi.c[1]) * 4096.f));
+    for (size_t i = 0; i < all.n; i++) if (all.p[i].lo.c[0] <= all.p[i].hi.c[0]) {
+        // UVs a mesh came with may lie anywhere: those far off are one place, which is of no matter here.
+        const float x = withinf((all.p[i].lo.c[0] + all.p[i].hi.c[0]) * 4096.f, -1e6f, 1e6f), y = withinf((all.p[i].lo.c[1] + all.p[i].hi.c[1]) * 4096.f, -1e6f, 1e6f);
+        PUSH(m, keys, (uint64_t)(uint32_t)(int32_t)roundf(x) << 32 | (uint32_t)(int32_t)roundf(y));
+    }
     sort_numbers(keys.p, keys.n);
     for (size_t i = 1; i < keys.n; i++) shared += keys.p[i] == keys.p[i - 1];
     return shared;

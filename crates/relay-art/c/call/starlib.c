@@ -213,7 +213,7 @@ RShape call_tube(Bound *b) {
     Val r = got(b, "r");
     if (own && has(b, "r")) star_fail(s, "tube() has how thick it is in `pts` (x, y, z, r) and in `r`: one of them");
     if (own && bend > 0.) star_fail(s, "tube() `bend` goes with `r`, not with places that say how thick it is there: path.round(..) first");
-    if (!own && !BAD && !given(r)) star_fail(s, "tube() needs `r`, or places that say how thick it is there: (x, y, z, r)");
+    if (!own && !BAD && !given(r)) star_fail(s, "%s() needs `r`, or places that say how thick it is there: (x, y, z, r)", b->fname);
     if (BAD) return (RShape){0};
     o.pts = call_bend(s, &raw, bend);
     size_t n = o.pts.n;
