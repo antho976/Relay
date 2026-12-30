@@ -51,7 +51,7 @@ V3 differ_goes(const BesideModel *o, const BesideChange *c, const BesideRide *r,
     case SIDE_KNOT: { const float t = along(p, at); const V3 q = sub(at, middle(p, run, t)); to = mul(add(mul(p->ax[1], dot(q, p->ax[1])), mul(p->ax[2], dot(q, p->ax[2]))), hat(run, c->knot, t)); break; }
     case SIDE_SLID: { const float t = along(p, at); to = mul(p->ax[0], 2.f * p->half[0] * (t < c->at ? t / c->at : (1.f - t) / (1.f - c->at))); break; }
     case SIDE_BENT: to = mul(c->way, 2.f * p->half[0] * bow(c->knot, along(p, at))); break;
-    case SIDE_MOVED: case SIDE_TURNED: case SIDE_WHOLE: break;
+    case SIDE_MOVED: case SIDE_TURNED: case SIDE_WHOLE: case SIDE_APART: break;
     }
     return to;
 }
@@ -61,6 +61,53 @@ V3 differ_gone(const BesideModel *o, const BesideChange *c, const BesideRide *r,
     return sub(add(up, add(mul(out, cosf(by)), mul(cross(c->way, d), sinf(by)))), d);
 }
 static uint32_t root(uint32_t *of, uint32_t i) { while (of[i] != i) { of[i] = of[of[i]]; i = of[i]; } return i; }
+/// What touches goes together: how many such lots there are that are large enough to count, and of each piece the box of its lot.
+static size_t lots_of(Mem *m, const BesideModel *o, Ids *of, V3s *lo, V3s *hi) {
+    const size_t n = o->pieces.n;
+    Floats area = {0};
+    float all = 0.f;
+    size_t many = 0;
+    SIZED(m, *of, n); SIZED(m, *lo, n); SIZED(m, *hi, n); SIZED(m, area, n);
+    for (size_t i = 0; i < n; i++) { of->p[i] = (uint32_t)i; lo->p[i] = v3(FLT_MAX, FLT_MAX, FLT_MAX); hi->p[i] = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX); area.p[i] = 0.f; }
+    for (size_t i = 0; i < o->touch.n; i++) { const uint32_t a = root(of->p, AT(o->touch, i).a), b = root(of->p, o->touch.p[i].b); if (a != b) AT(*of, b) = a; }
+    for (size_t i = 0; i < n; i++) {
+        const BesidePiece *p = &o->pieces.p[i];
+        const uint32_t a = root(of->p, (uint32_t)i);
+        all += p->area;
+        AT(area, a) += p->area;
+        for (int k = 0; k < 3; k++) { float half = 0.f; for (int q = 0; q < 3; q++) half += fabsf(p->ax[q].c[k]) * p->half[q]; lo->p[a].c[k] = leastf(lo->p[a].c[k], p->mid.c[k] - half); hi->p[a].c[k] = mostf(hi->p[a].c[k], p->mid.c[k] + half); }
+    }
+    for (size_t i = 0; i < n; i++) { of->p[i] = root(of->p, (uint32_t)i); many += of->p[i] == i && area.p[i] > 0.08f * all; }
+    return many;
+}
+size_t differ_lots(Mem *m, const BesideModel *o) { Ids lot = {0}; V3s lo = {0}, hi = {0}; return lots_of(m, o, &lot, &lo, &hi); }
+Mesh differ_tipped(Mem *m, const BesideModel *o, Mesh k, V3 about, V3 back, float by) {
+    Ids lot = {0};
+    V3s lo = {0}, hi = {0};
+    V2s was = {0}, is = {0};
+    const V3s from = k.at;
+    lots_of(m, o, &lot, &lo, &hi);
+    for (size_t i = 0; i < lot.n; i++) { lo.p[i] = v3(FLT_MAX, FLT_MAX, FLT_MAX); hi.p[i] = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX); }
+    for (size_t i = 0; i < from.n; i++) { const uint32_t l = AT(lot, AT(o->piece, i)); lo.p[l] = lower(lo.p[l], from.p[i]); hi.p[l] = upper(hi.p[l], from.p[i]); }
+    k.at = (V3s){0};
+    SIZED(m, k.at, from.n); SIZED(m, was, lot.n); SIZED(m, is, lot.n);
+    for (size_t i = 0; i < lot.n; i++) was.p[i] = is.p[i] = (V2){{1e-6f, 1e-6f}};
+    const float c = cosf(by), s = sinf(by);
+    const V3 up = cross(back, about);
+    for (int turn = 0; turn < 2; turn++) for (size_t i = 0; i < k.at.n; i++) {
+        const uint32_t l = AT(lot, AT(o->piece, i));
+        const V3 mid = lerp(AT(lo, l), AT(hi, l), 0.5f), p = sub(from.p[i], mid);
+        V3 q = add(add(mul(p, c), mul(cross(about, p), s)), mul(about, dot(about, p) * (1.f - c)));
+        if (!turn) {
+            was.p[l] = (V2){{mostf(was.p[l].c[0], fabsf(dot(p, about))), mostf(was.p[l].c[1], fabsf(dot(p, up)))}};
+            is.p[l] = (V2){{mostf(is.p[l].c[0], fabsf(dot(q, about))), mostf(is.p[l].c[1], fabsf(dot(q, up)))}};
+            continue;
+        }
+        q = add(q, add(mul(about, dot(q, about) * (was.p[l].c[0] / is.p[l].c[0] - 1.f)), mul(up, dot(q, up) * (was.p[l].c[1] / is.p[l].c[1] - 1.f))));
+        k.at.p[i] = add(mid, q);
+    }
+    return k;
+}
 BesideRide differ_ride(Mem *m, const BesideModel *o, const BesideChange *c) {
     const size_t n = o->pieces.n;
     const BesideThing *t = &AT(o->things, c->thing);
@@ -73,6 +120,16 @@ BesideRide differ_ride(Mem *m, const BesideModel *o, const BesideChange *c) {
     SIZED(m, area, n);
     SIZED(m, many, n);
     for (size_t i = 0; i < n; i++) { r.rides.p[i] = 1; r.carried.p[i] = v3(0.f, 0.f, 0.f); of.p[i] = (uint32_t)i; area.p[i] = many.p[i] = 0.f; }
+    if (c->kind == SIDE_APART) {
+        Ids lot = {0};
+        V3s lo = {0}, hi = {0};
+        V3 a = v3(FLT_MAX, FLT_MAX, FLT_MAX), b = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+        lots_of(m, o, &lot, &lo, &hi);
+        for (size_t i = 0; i < n; i++) if (lot.p[i] == i) { a = lower(a, lo.p[i]); b = upper(b, hi.p[i]); }
+        r.pivot = lerp(a, b, 0.5f);
+        for (size_t i = 0; i < n; i++) { const uint32_t l = lot.p[i]; r.carried.p[i] = mul(c->way, dot(sub(lerp(AT(lo, l), AT(hi, l), 0.5f), r.pivot), c->way)); }
+        return r;
+    }
     if (c->kind == SIDE_WHOLE) {
         r.pivot = v3(0.f, 0.f, 0.f);
         for (size_t i = 0; i < n; i++) { r.rides.p[i] = 0; r.pivot = add(r.pivot, mul(o->pieces.p[i].mid, 1.f / (float)n)); }
@@ -121,6 +178,7 @@ BesideChanges differ_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n
     for (size_t i = 0; i < o->things.n && all.n < 600; i++) {
         const BesideThing *t = &o->things.p[i];
         const uint32_t first = AT(t->of, 0);
+        if (AT(o->soft, first)) continue;
         const BesidePiece *p = &AT(o->pieces, first);
         const BesideRun *r = &AT(o->runs, first);
         // One of several alike by itself is less likely than all of them.
@@ -161,6 +219,16 @@ BesideChanges differ_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n
     }
     // Everything narrower than it is high: several parts at once, that nobody would change one by one.
     for (int k = 0; k < 2 && o->things.n > 2; k++) { const size_t i = main_; const float by = 1.f; if (SEEN(WORLD[k])) ADD_(1.04f, .kind = SIDE_WHOLE, .way = WORLD[k]); }
+    // Four barrels in a row, further from each other than there.
+    Ids lot = {0};
+    V3s lo = {0}, hi = {0};
+    if (o->things.n > 2 && lots_of(m, o, &lot, &lo, &hi) > 2) for (int k = 0; k < 2; k++) {
+        const size_t i = main_;
+        const float by = 1.f;
+        float a = FLT_MAX, b = -FLT_MAX;
+        for (size_t q = 0; q < lot.n; q++) if (lot.p[q] == q) { const float x = 0.5f * (lo.p[q].c[k] + hi.p[q].c[k]); a = leastf(a, x); b = mostf(b, x); }
+        if (SEEN(WORLD[k]) && b - a > 0.3f * o->reach) ADD_(1.f, .kind = SIDE_APART, .way = WORLD[k], .at = b - a);
+    }
     #undef ADD_
     #undef SEEN
     return all;
@@ -202,7 +270,7 @@ void differ_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
             const float other = mostf(p->half[(k + 1) % 3], p->half[(k + 2) % 3]);
             if (p->rod && k && !whole_) {
                 KEY("reach");
-                TEXT("%s %s %d%% too %s: %s, the photo %s", name, t->many ? "stick out" : "sticks out", pct, much ? "far" : "little", THERE);
+                TEXT("%s %s %d%% too %s: %s across, the photo %s", name, t->many ? "stick out" : "sticks out", pct, much ? "far" : "little", THERE);
                 return;
             }
             word = !k && p->half[0] > 1.8f * other ? LONG[much] : p->half[k] < 0.2f * other ? THICK[much] : fabsf(w.c[2]) > 0.7f ? TALL[much] : fabsf(w.c[0]) > 0.7f ? WIDE[much] : fabsf(w.c[1]) > 0.7f ? DEEP[much] : k ? WIDE[much] : LONG[much];
@@ -237,6 +305,10 @@ void differ_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
         TEXT("all of it is %d%% too %s for its height, along %c", pct, x ? WIDE[much] : DEEP[much], x ? 'x' : 'y');
         return;
     }
+    case SIDE_APART:
+        out->key = c->way.c[0] > 0.5f ? "apart x" : "apart y";
+        TEXT("its things stand %d%% too %s along %c: from the middle of the first to that of the last %s, the photo %s", pct, much ? "far apart" : "close together", c->way.c[0] > 0.5f ? 'x' : 'y', differ_length(m, side, c->at), differ_length(m, side, c->at * (1.f + by)));
+        return;
     case SIDE_TURNED: {
         const V3 back = cross(*right, v3(0.f, 0.f, 1.f));
         KEY("turn");
