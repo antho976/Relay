@@ -97,6 +97,7 @@ bool folder_write(Mem *m, const char *root, const char *rel, const void *bytes, 
     struct stat s;
     if (!stat(path, &s) && S_ISDIR(s.st_mode)) { *why = ask_say(m, "%s: %s", rel, error(m, EISDIR)); return false; }
     errno = 0;
+    file_orphans(path);
     if (!file_save(path, bytes, n, &w)) { *why = ask_say(m, "%s: %s", rel, errno ? error(m, errno) : w.why); return false; }
     return true;
 }
@@ -228,7 +229,7 @@ void folder_few(Mem *m, const char *root, const char *dir, const char *stem) {
         all.p[old] = all.p[all.n - 1];
     }
 }
-bool folder_figure(const char *path) { size_t n = strlen(path); return probe_gltf(path) || (n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx"))); }
+bool folder_figure(const char *path) { return probe_file(path); }
 const char *folder_beside(Mem *m, const char *out, const char *what) {
     size_t n = strlen(out);
     if (n >= 4 && !strcmp(out + n - 4, ".png")) n -= 4;

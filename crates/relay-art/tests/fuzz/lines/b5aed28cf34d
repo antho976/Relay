@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "id": 39, "method": "tools/call", "params": {"name": "art_view", "arguments": {"path": "body.fbx", "overlay": "faults", "size": 64}, "_meta": {"progressToken": 39}}}

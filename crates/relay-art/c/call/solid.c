@@ -186,7 +186,40 @@ CALL(do_fewer) {
     OPTIONS(b, "fewer", 0, "tris", "error");
     double tris = real(&b, "tris", 0.), error = real(&b, "error", 0.);
     if (tris <= 0. && error <= 0.) star_fail(s, "fewer() needs `tris` or `error`");
-    return STEP(SOLID_FEWER, fewer, me(self), as_u32(tris), most(error, 0.));
+    return STEP(SOLID_FEWER, fewer, me(self), as_u32(tris), most(error, 0.), NULL);
+}
+/// Rows of faces laid anew, where fewer() leaves some of those there are.
+CALL(do_retopo) {
+    UNUSED_;
+    OPTIONS(b, "retopo", 1, "tris", "loops", "mirror", "sharp", "curve");
+    RRows o = {.sharp = real(&b, "sharp", 40.), .curve = real(&b, "curve", 1.)};
+    const double tris = real(&b, "tris", 0.);
+    if (!BAD && !among(tris, 24., 100000.)) star_fail(s, "retopo() `tris` is 24 to 100000, not %g; more than that is no game mesh: fewer(tris=)", tris);
+    if (!BAD && !among(o.sharp, 5., 180.)) star_fail(s, "retopo() `sharp` is 5 to 180 degrees, not %g: an edge that turns by more stays one", o.sharp);
+    if (!BAD && !among(o.curve, 0., 2.)) star_fail(s, "retopo() `curve` is 0 (faces alike everywhere) to 2 (much finer where it is round), not %g", o.curve);
+    if (has(&b, "mirror")) {
+        const Text t = text(&b, "mirror", "auto");
+        if (recipe_is(t, "none")) o.halves = 8;
+        else if (!recipe_is(t, "auto")) for (size_t i = 0; i < t.n && !BAD; i++) {
+            if (t.p[i] < 'x' || t.p[i] > 'z') star_fail(s, "retopo() `mirror` is \"auto\", \"none\", or the sides that are to be alike, \"x\" or \"xy\", not %q", t);
+            else o.halves |= (uint8_t)(1 << (t.p[i] - 'x'));
+        }
+    }
+    if (has(&b, "loops")) {
+        const Val *p; size_t n = 0;
+        if (!star_items(s, got(&b, "loops"), &p, &n)) return WRONG_;
+        for (size_t i = 0; i < n && !BAD; i++) {
+            const Val *q; size_t two_ = 0;
+            if (!star_items(s, p[i], &q, &two_)) return WRONG_;
+            if (two_ != 2) STOP("retopo() `loops` are places with how far out rows go round them: [((0, -.1, 1.6), .02), ..]");
+            RRing r = {vec3(s, q[0], "retopo() `loops`"), num(s, q[1], "retopo() `loops`")};
+            if (!BAD && !(r.r > 0.)) star_fail(s, "how far out retopo() `loops` go is above zero, not %g", r.r);
+            ADD(o.loops, r);
+        }
+        if (o.loops.n > 64) STOP("retopo() takes 64 `loops` at most, not %i", (int64_t)o.loops.n);
+    }
+    if (BAD) return WRONG_;
+    return STEP(SOLID_FEWER, fewer, me(self), as_u32(tris), 0., NEW(RRows, o));
 }
 CALL(do_dense) { UNUSED_; double edge = more_of(s, a[0], "dense() `edge`"); return STEP(SOLID_DENSE, dense, me(self), edge); }
 CALL(do_burst) {
@@ -209,8 +242,8 @@ CALL(do_rough) {
 
 // ---- sculpted
 /// One more thing sculpted: straight after another, both are done in one go.
-static Val sculpted(Bound *b, Val self, RStep one) {
-    Star *s = b->s; RShape of = me(self); RRealOpt fine = sized(b, "fine");
+static Val sculpted_all(Star *s, Val self, RRealOpt fine, const RStep *more, size_t n) {
+    RShape of = me(self);
     if (BAD) return WRONG_;
     RSculpt o = {.of = of, .fine = fine, .share = 1};
     if (of.is == SHAPE_SOLID && of.solid->is == SOLID_SCULPT) {
@@ -220,9 +253,11 @@ static Val sculpted(Bound *b, Val self, RStep one) {
         for (size_t i = 0; i < was->steps.n; i++) ADD(o.steps, was->steps.p[i]);
         if (was->fine.is && fine.is) o.fine.v = least(was->fine.v, fine.v); else if (!was->fine.is) o.fine = fine;
     }
-    ADD(o.steps, one);
+    for (size_t i = 0; i < n; i++) ADD(o.steps, more[i]);
     return call_solid(s, solid_of(s, (RSolid){.is = SOLID_SCULPT, .sculpt = NEW(RSculpt, o)}));
 }
+static Val sculpted(Bound *b, Val self, RStep one) { const RRealOpt fine = sized(b, "fine"); return sculpted_all(b->s, self, fine, &one, 1); }
+Val call_sculpted(Star *s, Val self, const RStep *more, size_t n) { return sculpted_all(s, self, (RRealOpt){0}, more, n); }
 Text call_listed(Star *s, const char *const *p, size_t n) { const char *t = n ? p[0] : ""; for (size_t i = 1; i < n; i++) t = call_say(s, "%s, %s", t, p[i]); return recipe_words(t); }
 CALL(do_weather) {
     UNUSED_;
@@ -365,11 +400,19 @@ CALL(do_box) {
 }
 CALL(do_cyl) {
     UNUSED_;
-    OPTIONS(b, "solid.cyl", 2, "r", "h", "at", "rot", "r2", "seg", "m");
+    OPTIONS(b, "solid.cyl", 2, "r", "h", "at", "rot", "r2", "seg", "m", "bev");
     double r = more(s, real(&b, "r", 1.), "solid.cyl() `r`"), h = more(s, real(&b, "h", 1.), "solid.cyl() `h`") / 2., top = most(real(&b, "r2", r), 0.);
     RShapeLathe o = {0};
-    ADD(o.prof, (D2){{0., -h}}); ADD(o.prof, (D2){{r, -h}});
-    if (top > 0.) ADD(o.prof, (D2){{top, h}});
+    // Its rims rounded, by three edges: each goes back along both its lines by as much as an arc of that size does.
+    const double lean = atan2(r - top, 2. * h), low = tan((M_PI_2 - lean) / 2.), high = tan((M_PI_2 + lean) / 2.), side = hypot(r - top, 2. * h);
+    double bev = real(&b, "bev", 0.);
+    if (bev < 0.) star_fail(s, "%s is how round its rims are, in metres", call_what(&b, "bev"));
+    bev = least(bev, .98 * least(r / low, least(top > 0. ? top / high : r, side / (low + (top > 0. ? high : 0.)))));
+    ADD(o.prof, (D2){{0., -h}});
+    if (bev > 0.) for (int i = 0; i <= 3; i++) { const double t = -M_PI_2 + (M_PI_2 + lean) * i / 3.; ADD(o.prof, (D2){{r - bev * low + bev * cos(t), -h + bev + bev * sin(t)}}); }
+    else ADD(o.prof, (D2){{r, -h}});
+    if (top > 0. && bev > 0.) for (int i = 0; i <= 3; i++) { const double t = lean + (M_PI_2 - lean) * i / 3.; ADD(o.prof, (D2){{top - bev * high + bev * cos(t), h - bev + bev * sin(t)}}); }
+    else if (top > 0.) ADD(o.prof, (D2){{top, h}});
     ADD(o.prof, (D2){{0., h}});
     o.seg = count(&b, "seg", 32, 3);
     return call_set(s, (RShape){.is = SHAPE_LATHE, .lathe = o}, &b);
@@ -391,6 +434,19 @@ CALL(do_sheet) { UNUSED_; OPTIONS(b, "solid.sheet", 3, "outer", "holes", "t", "a
 CALL(do_lathe) { UNUSED_; OPTIONS(b, "solid.lathe", 1, "prof", "at", "rot", "seg", "rim", "inside", "m", "sharp"); RShape o = call_lathe(&b); return call_set(s, o, &b); }
 CALL(do_tube) { UNUSED_; OPTIONS(b, "solid.tube", 2, "pts", "r", "seg", "bend", "at", "rot", "cap", "closed", "m"); RShape o = call_tube(&b); return call_set(s, o, &b); }
 CALL(do_loft) { UNUSED_; OPTIONS(b, "solid.loft", 1, "loops", "cap", "wear", "at", "rot", "m"); RShape o = call_loft(&b); return call_set(s, o, &b); }
+/// Whether a net of so many points across and up closes on itself: then it has an inside, and is turned with its face out. Its sides meet, or each is one point.
+static bool shut(const RShapeMesh *o, uint32_t across, uint32_t up, bool close) {
+#define NET_AT(i, j) AT(o->positions, (j) * across + (i))
+#define MEETS(a, b) (len(sub(a, b)) < 1e-6f)
+    bool meet = true, spots = true;
+    for (uint32_t j = 0; j < up && !close; j++) { meet &= MEETS(NET_AT(0, j), NET_AT(across - 1, j)); spots &= MEETS(NET_AT(0, j), NET_AT(0, 0)) && MEETS(NET_AT(across - 1, j), NET_AT(across - 1, 0)); }
+    if (!close && !meet && !spots) return false;
+    meet = spots = true;
+    for (uint32_t i = 0; i < across; i++) { meet &= MEETS(NET_AT(i, 0), NET_AT(i, up - 1)); spots &= MEETS(NET_AT(i, 0), NET_AT(0, 0)) && MEETS(NET_AT(i, up - 1), NET_AT(0, up - 1)); }
+    return meet || spots;
+#undef NET_AT
+#undef MEETS
+}
 CALL(do_surface) {
     UNUSED_;
     OPTIONS(b, "solid.surface", 1, "fn", "nu", "nv", "close_u");
@@ -409,6 +465,11 @@ CALL(do_surface) {
     for (uint32_t j = 0; j < nv; j++) for (uint32_t i = 0; i < nu; i++) {
         uint32_t on = (i + 1) % across, q[4] = {j * across + i, j * across + on, (j + 1) * across + on, (j + 1) * across + i};
         ADD(o.tris, (Tri){{q[0], q[1], q[2]}}); ADD(o.tris, (Tri){{q[0], q[2], q[3]}});
+    }
+    if (shut(&o, across, nv + 1, close)) {
+        double large = 0.;
+        for (size_t f = 0; f < o.tris.n; f++) { V3 q[3]; for (int k = 0; k < 3; k++) q[k] = sub(AT(o.positions, AT(o.tris, f).v[k]), AT(o.positions, 0)); large += (double)dot(q[0], cross(q[1], q[2])); }
+        if (large < 0.) for (size_t f = 0; f < o.tris.n; f++) { uint32_t *v = AT(o.tris, f).v, x = v[1]; v[1] = v[2]; v[2] = x; }
     }
     return call_solid(s, (RShape){.is = SHAPE_MESH, .mesh = o});
 }
@@ -503,8 +564,9 @@ CALL(do_mesh) {
 bool call_reads(Star *s, Text path) {
     bool glb = path.n >= 4 && (!strncasecmp(path.p + path.n - 4, ".glb", 4) || !strncasecmp(path.p + path.n - 4, ".fbx", 4) || (path.n >= 5 && !strncasecmp(path.p + path.n - 5, ".gltf", 5))); RTextSpans *f = &store(s)->recipe.files;
     if (BAD) return false;
-    glb |= path.n >= 4 && !strncasecmp(path.p + path.n - 4, ".npz", 4);
-    if (!glb) { star_fail(s, "%q is not a .glb, a .gltf, an .fbx or numpy's .npz", path); return false; }
+    static const char *const MORE[] = {".npz", ".obj", ".ply", ".stl"};
+    for (size_t i = 0; i < sizeof MORE / sizeof *MORE; i++) glb |= path.n >= 4 && !strncasecmp(path.p + path.n - 4, MORE[i], 4);
+    if (!glb) { star_fail(s, "%q is not a .glb, .gltf, .fbx, .obj, .ply, .stl or numpy's .npz", path); return false; }
     for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;
     ADD(*f, (RTextSpan){path, here(s)});
     return true;
@@ -556,12 +618,12 @@ static const Param EDGE[] = {{"edge", P_ANY}}, THICK[] = {{"t", P_ANY}}, NR[] = 
     MESH[] = {{"points", P_ANY}, {"tris", P_ANY}}, WITH[] = {{"with", P_REST}};
 const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"join", do_join, PARAMS(WITH), NULL, NULL}, {"keep", do_keep, PARAMS(WITH), NULL, NULL}, TAKES("move", do_move), {"buttons", do_buttons, PARAMS(NR), NULL, NULL},
     {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("row", call_on_row), TAKES("ribbon", call_on_ribbon), TAKES("frill", call_on_frill), TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),
-    {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
+    {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), TAKES("retopo", do_retopo), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
     TAKES("rough", do_rough), TAKES("weather", do_weather), TAKES("worn", do_worn), TAKES("chips", do_chips), TAKES("snap", do_snap), TAKES("drips", do_drips), TAKES("tooled", do_tooled), TAKES("pits", do_pits), TAKES("cracks", do_cracks),
     TAKES("ball", call_on_ball), TAKES("limb", call_on_limb), TAKES("flap", call_on_flap), TAKES("meld", call_on_meld), TAKES("draw", call_on_draw), TAKES("strokes", call_on_strokes), TAKES("tufts", call_on_tufts), TAKES("soften", call_on_soften), TAKES("pull", call_on_pull), TAKES("swell", call_on_swell), TAKES("set", call_on_set),
-    TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark),
+    TAKES("dents", do_dents), TAKES("sculpt", call_on_sculpt), TAKES("push", do_push), TAKES("mark", do_mark),
     TAKES("array", call_on_array), TAKES("around", call_on_around), TAKES("along", call_on_along), TAKES("scatter", call_on_scatter), TAKES("rivets", call_on_rivets), TAKES("lattice", call_on_lattice), TAKES("follow", call_on_follow), TAKES("wrap", call_on_wrap), TAKES("inset", call_on_inset), TAKES("extrude", call_on_extrude), TAKES("grooves", call_on_grooves), TAKES("greeble", call_on_greeble), TAKES("offset", call_on_offset), TAKES("remesh", call_on_remesh), TAKES("mend", call_on_mend), TAKES("fit", call_on_fit), TAKES("trim", call_on_trim),
-    {"add", call_on_add, PARAMS(WITH), NULL, NULL}, {"blend", call_on_blend, call_OPTIONS, 2, NULL, NULL}, {"bounds", call_on_bounds, NULL, 0, NULL, NULL}, TAKES("place", call_on_place), TAKES("on", call_on_on)};
+    {"add", call_on_add, PARAMS(WITH), NULL, NULL}, {"blend", call_on_blend, call_OPTIONS, 2, NULL, NULL}, {"bounds", call_on_bounds, NULL, 0, NULL, NULL}, TAKES("place", call_on_place), TAKES("over", call_on_over), TAKES("on", call_on_on), {"edit", call_on_edit, NULL, 0, NULL, NULL}};
 const size_t call_N_ON_SOLID = COUNT(call_ON_SOLID);
 const HostType call_SOLID = {.name = "solid", .methods = call_ON_SOLID, .n = COUNT(call_ON_SOLID), .attr = call_missing_on_solid, .show = show_solid};
 /// openwork(): a number for a round one, (wide, high), or an outline.
@@ -599,5 +661,5 @@ CALL(do_openwork) {
     return call_set(s, solid_of(s, (RSolid){.is = SOLID_OPENWORK, .openwork = o}), &b);
 }
 const Native call_SOLIDS[] = {TAKES("openwork", do_openwork), TAKES("clay", call_clay), TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface), TAKES("label", do_label),
-    {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file), TAKES("adopt", do_adopt), TAKES("form", call_form)};
+    {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file), TAKES("adopt", do_adopt), TAKES("form", call_form), TAKES("pictures", call_pictures)};
 const size_t call_N_SOLIDS = COUNT(call_SOLIDS);

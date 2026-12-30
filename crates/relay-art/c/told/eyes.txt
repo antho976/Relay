@@ -1,0 +1,10 @@
+An eye for a head of your own: a clear cornea over a sunk iris. Metres:
+```
+a = Asset("SM_Eyes")
+a.eye("cat", at=(.021, -.33, .32), look=(.2, -1, 0), r=.011, both=True, color="#7fc4c8")
+a.done(collide="none")
+```
+a.eye(kind)  true size and pupil of a human cat dog horse owl eagle lion wolf fox cow goat sheep deer pig rabbit bear ape snake frog dragon ..
+  color, inner= (round the pupil), pupil="round|slit|level", open=.4, narrow= (its width), iris= (across) bulge= deep= metres, white=, veins=, shine= at night, turn=, seed=
+  wet=True: tears where a part of the asset, solid.file(your head), lies on it. Two unlike: mat= and clear= each. round=40: 1720 triangles (16: 464), px=1024
+art_export writes its .glb, two materials; art_convert("SM_Eyes.glb", "eyes.npz"): arrays and pictures.

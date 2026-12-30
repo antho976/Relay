@@ -12,4 +12,5 @@ GlobeEye stuff_flesh_eye(RD3Opt color);
 /// Of f.eye(): whose it is, and what the clear skin before it is called.
 GlobeEye stuff_grown_eye(const RGraftEye *e);
 Text stuff_grown_clear(Mem *m, const RGraftEye *e);
-RStuff stuff_cornea(Text name, D3 back, RSpan span);
+/// `deep`: metres from its top to the iris. Another program bends the light by that much of it.
+RStuff stuff_cornea(Text name, D3 back, double deep, RSpan span);

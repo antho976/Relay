@@ -2,6 +2,7 @@
 // it, or two materials at one picture, is written once and is one again after.
 //
 // Left out of a finished one: `sways`, which only the making asks for: what came of them is in `swung`, `chains` and the clips. A body has them.
+#include "open/open.h"
 #include "dress/harness.h"
 #include "dress/moves.h"
 #include "dress/swing.h"
@@ -310,7 +311,12 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
     flag(k, &is);
     if (is && on) k->io.ok = false;
     if (is && k->io.ok) { Figure *b = ROOM(k, Figure); if (k->io.to) *b = *f->bare; figure(k, b, f); f->bare = b; }
-    ONE(k, f->dress); ONE(k, f->cut); ONE(k, f->sewn); flag(k, &f->blocks); flag(k, &f->backs);
+    ONE(k, f->dress); ONE(k, f->cut); ONE(k, f->sewn); flag(k, &f->blocks);
+    // With `backs` it says whether something of it was taken apart, which stands last.
+    uint8_t backs = (uint8_t)((f->backs ? 1 : 0) | (f->echo.n || f->moved ? 2 : 0));
+    ONE(k, backs);
+    if (backs > 3) k->io.ok = false;
+    f->backs = backs & 1;
     is = f->girth != NULL;
     flag(k, &is);
     if (is) {
@@ -321,6 +327,19 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
         f->girth = g;
     }
     ONE(k, f->stoop);
+    // Bones that go as others do, and where skin was that is somewhere else since.
+    if (backs & 2) EACH(k, f->echo, e, { size(k, &e.joint); size(k, &e.of); ONE(k, e.large); const size_t many = on ? on->joints.n : f->joints.n; if (e.joint >= many || (e.of != NO_BONE && e.of >= many)) k->io.ok = false; });
+    is = f->moved != NULL;
+    if (backs & 2) flag(k, &is); else is = false;
+    if (is) {
+        Tri3s skin = {0}; Ids of = {0}; OpenShifts all = {0};
+        if (k->io.to) open_moved_of(f->moved, &skin, &of, &all);
+        NUMBERS(k, skin); NUMBERS(k, of); NUMBERS(k, all);
+        if (of.n != skin.n || !skin.n) k->io.ok = false;
+        for (size_t i = 0; k->io.ok && i < of.n; i++) if (of.p[i] > all.n) k->io.ok = false;
+        for (size_t i = 0; k->io.ok && i < all.n; i++) if (!all.p[i].set || all.p[i].set > all.p[i].most || all.p[i].most > all.p[all.n - 1].most || all.p[i].most > all.n) k->io.ok = false;
+        if (!k->io.to) f->moved = k->io.ok ? open_moved(k->io.m, skin, of, all, 1) : NULL;
+    }
     if (k->io.ok && !sound(f, on ? on->joints.n : f->joints.n)) k->io.ok = false;
 }
 /// What stands round a thing that swings, or its sheet: a mesh and what that hangs on, and nothing else. `n`: how many bones there are.
@@ -520,6 +539,33 @@ bool fig_mended_kept(Mem *m, const uint8_t *p, size_t n, size_t points, FigMende
     return ok;
 }
 
+// ---- one with fewer triangles
+static void thinner(Keep *k, Figure *f) { mesh(k, &f->mesh); hangs(k, &f->skin); morphs(k, &f->morphs); }
+bool fig_thin_keep(Mem *m, Bytes *to, const void *of) { Figure one = *(const Figure *)of; Keep k = {.io = {.m = m, .to = to, .ok = true}}; thinner(&k, &one); return k.io.ok; }
+bool fig_thin_kept(Mem *m, const Bytes *b, const Figure *on, Figure *out) {
+    Figure one = *on; Keep k = {.io = {.m = m, .from = {b->p, b->n}, .ok = true}};
+    thinner(&k, &one);
+    // The names of its shapes are those it had.
+    bool ok = k.io.ok && !k.io.from.n && one.morphs.n == on->morphs.n && one.skin.n == one.mesh.at.n;
+    for (size_t i = 0; ok && i < one.skin.n; i++) for (int c = 0; c < HANGS; c++) ok = ok && (one.skin.p[i].c[c].bone < on->joints.n || one.skin.p[i].c[c].by == 0.f);
+    for (size_t i = 0; ok && i < one.morphs.n; i++) for (size_t j = 0; ok && j < one.morphs.p[i].moves.n; j++) ok = one.morphs.p[i].moves.p[j].v < one.mesh.at.n;
+    if (ok) *out = one;
+    return ok;
+}
+bool fig_thin_known(const Figure *f, const V3s *poses, size_t many, size_t tris, float size_, uint8_t key[32]) {
+    Mem own; Bytes b = {0}; Figure one = *f;
+    mem_open(&own);
+    Keep k = {.io = {.m = &own, .to = &b, .ok = true}};
+    thinner(&k, &one);
+    joints(&k, &one.joints);
+    size(&k, &many); size(&k, &tris);
+    for (size_t i = 0; i < many; i++) { V3s at = poses[i]; NUMBERS(&k, at); }
+    ONE(&k, size_); ONE(&k, one.dress); ONE(&k, one.cut); ONE(&k, one.sewn);
+    if (k.io.ok) { const ShelfKey is = shelf_key(b.p, b.n); memcpy(key, is.b, sizeof is.b); }
+    mem_close(&own);
+    return k.io.ok;
+}
+
 /// Word by word: what was something is something, and what was nothing is nothing. A list with nothing in it may have room there and none here.
 static bool there(const void *was, const void *is, size_t n) {
     for (size_t i = 0; i + 8 <= n; i += 8) {
@@ -534,7 +580,7 @@ static bool there(const void *was, const void *is, size_t n) {
 }
 static bool figure_there(Figure a, const Figure *b) {
     a.sways = (Sways){0};
-    bool ok = there(&a, b, sizeof a) && a.clips.n == b->clips.n && a.slides.n == b->slides.n && a.hung.n == b->hung.n && a.driven.n == b->driven.n && a.swung.n == b->swung.n && a.arches.n == b->arches.n;
+    bool ok = there(&a, b, sizeof a) && a.clips.n == b->clips.n && a.slides.n == b->slides.n && a.hung.n == b->hung.n && a.driven.n == b->driven.n && a.echo.n == b->echo.n && a.swung.n == b->swung.n && a.arches.n == b->arches.n;
     for (size_t i = 0; ok && i < a.clips.n; i++) { Clip x = a.clips.p[i]; ok = there(&x, &b->clips.p[i], sizeof x) && x.fps == b->clips.p[i].fps && (!x.stage || there(x.stage, b->clips.p[i].stage, sizeof *x.stage)); for (size_t k = 0; ok && k < x.props.n; k++) ok = there(&x.props.p[k], &b->clips.p[i].props.p[k], sizeof(struct Prop)); }
     for (size_t i = 0; ok && i < a.clips.n; i++) for (size_t k = 0; ok && k < a.clips.p[i].props.n; k++) ok = there(&a.clips.p[i].props.p[k], &b->clips.p[i].props.p[k], sizeof(struct Prop));
     for (size_t i = 0; ok && i < a.holds.n; i++) ok = there(a.holds.p[i], b->holds.p[i], sizeof(Hold)) && there(a.holds.p[i]->hand, b->holds.p[i]->hand, sizeof(Hand));

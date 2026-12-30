@@ -21,7 +21,7 @@ const char *serve_shelf(Mem *m);
 const char *serve_start(Mem *m, const ServeSet *set);
 /// Keeps a folder within `cap` bytes, those not used for longest gone first; the finished .glb files of long ago at its top go always.
 void serve_trim(const char *dir, uint64_t cap, size_t *gone, uint64_t *freed);
-uint64_t serve_cap(void);                   // RELAY_ART_DISK_MB, in bytes
+uint64_t serve_cap(const char *dir);        // how much that folder may hold, in bytes: RELAY_ART_DISK_MB, or by what its disk has left
 
 // ---- client.c: whoever asks it
 typedef struct { Mem *m; int fd; uint64_t next; Bytes in; } Client;

@@ -37,28 +37,63 @@ static void nodes_of(In *in) {
         PUSH(in->m, in->raw.nodes, (RawNode){.name = named(in->m, n->name), .parent = n->parent ? of_node(in, n->parent) : NO_BONE, .world = xf(&n->node_to_world), .joint = n->bone != NULL});
     }
 }
+/// The picture in the file that a part of a material shows, as a texture of a .glb; UINT32_MAX for none. `beside`: it has one, but as a file of its own or of a kind no .glb takes.
+static uint32_t picture_of(In *in, const ufbx_material_map *of, Ids *at, bool *beside) {
+    static const uint8_t PNG[] = {0x89, 'P', 'N', 'G'}, JPEG[] = {0xFF, 0xD8, 0xFF};
+    Mem *m = in->m;
+    const ufbx_texture *t = of->texture;
+    if (!t || !of->texture_enabled) return UINT32_MAX;
+    if (t->file_textures.count) t = t->file_textures.data[0];
+    if (t->typed_id >= at->n) return UINT32_MAX;
+    if (AT(*at, t->typed_id) != UINT32_MAX) return AT(*at, t->typed_id);
+    const uint8_t *p = t->content.data;
+    const bool png = t->content.size > 32 && !memcmp(p, PNG, sizeof PNG), jpeg = !png && t->content.size > 32 && !memcmp(p, JPEG, sizeof JPEG);
+    if (!png && !jpeg) { *beside = true; return UINT32_MAX; }
+    Bytes own = {0};
+    Json said;
+    JsonWrong wrong;
+    bytes_put(m, &own, p, t->content.size);
+    const char *one = rig_words(m, "{\"source\":%zu}", in->raw.look.images.n);
+    if (!json_read(m, one, strlen(one), &said, &wrong)) give_up("a texture of our own words that cannot be read");
+    PUSH(m, in->raw.look.images, (FileImage){png ? "image/png" : "image/jpeg", named(m, t->name), own});
+    PUSH(m, in->raw.look.textures, said);
+    return AT(*at, t->typed_id) = (uint32_t)in->raw.look.textures.n - 1;
+}
+static void shows(JsonOut *o, const char *key, uint32_t at) { json_key(o, key); json_open(o, '{'); json_key(o, "index"); json_whole(o, at); json_close(o, '}'); }
 static void materials_of(In *in) {
     Mem *m = in->m;
+    Ids at = {0};
+    bool beside = false;
+    SIZED(m, at, in->scene->textures.count);
+    FILL(at, UINT32_MAX);
     for (size_t i = 0; i < in->scene->materials.count; i++) {
         const ufbx_material *x = in->scene->materials.data[i];
         const char *name = named(m, x->name);
         PUSH(m, in->raw.mats, name);
         ufbx_vec4 c = x->pbr.base_color.has_value ? x->pbr.base_color.value_vec4 : x->fbx.diffuse_color.value_vec4;
+        const ufbx_material_map *const colors = x->pbr.base_color.texture ? &x->pbr.base_color : &x->fbx.diffuse_color, *const ways = x->pbr.normal_map.texture ? &x->pbr.normal_map : &x->fbx.normal_map;
+        const uint32_t color = picture_of(in, colors, &at, &beside), way = picture_of(in, ways, &at, &beside);
+        // Hair and leaves: the same picture says where there is any of it.
+        const ufbx_texture *clear = x->pbr.opacity.texture ? x->pbr.opacity.texture : x->fbx.transparency_color.texture ? x->fbx.transparency_color.texture : x->fbx.transparency_factor.texture;
+        if (color != UINT32_MAX) c = (ufbx_vec4){{{1., 1., 1., 1.}}};
         JsonOut o = json_out(m, false);
         json_open(&o, '{');
         json_key(&o, "name"); json_say(&o, name);
         json_key(&o, "pbrMetallicRoughness"); json_open(&o, '{');
         json_key(&o, "baseColorFactor"); json_open(&o, '['); json_real(&o, c.x); json_real(&o, c.y); json_real(&o, c.z); json_real(&o, 1.); json_close(&o, ']');
+        if (color != UINT32_MAX) shows(&o, "baseColorTexture", color);
         json_key(&o, "metallicFactor"); json_real(&o, 0.);
         json_key(&o, "roughnessFactor"); json_real(&o, 0.7);
         json_close(&o, '}');
+        if (way != UINT32_MAX) shows(&o, "normalTexture", way);
+        if (color != UINT32_MAX && clear == colors->texture) { json_key(&o, "alphaMode"); json_say(&o, "MASK"); json_key(&o, "doubleSided"); json_word(&o, "true"); }
         json_close(&o, '}');
         Json said;
         JsonWrong wrong;
         if (!json_read(m, o.to.p, o.to.n, &said, &wrong)) give_up("a material of our own words that cannot be read");
         PUSH(m, in->raw.look.materials, said);
     }
-    if (in->scene->textures.count) PUSH(m, in->raw.notes, "the file's pictures are not read, only its materials' colours");
+    if (beside) PUSH(m, in->raw.notes, "a picture of it is not in the file and is not read: export it with its pictures inside (Blender: Path Mode Copy, and the box beside it), as .png or .jpg");
 }
 static void skin_of(In *in, const ufbx_skin_deformer *s, RawMesh *out, Xf *put) {
     Mem *m = in->m;

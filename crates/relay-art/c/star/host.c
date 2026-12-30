@@ -239,13 +239,16 @@ static Val do_vec(Star *s, Val self, const Val *v, const Native *of) {
 #undef DO
 #define DO(name, what, params) {name, do_vec, PARAMS(params), &(const Vec){what}, NULL}
 static const Native VECS[] = {DO("add", ADD, AB), DO("sub", SUB, AB), DO("mul", MUL, AS), DO("dot", DOT, AB), DO("cross", CROSS, AB), DO("length", LENGTH, A), DO("norm", NORM, A), DO("lerp", LERP, ABT)};
-void star_math(Star *s) {
+void star_math(Star *s, const Native *own, size_t n) {
     Val m = star_space(s, "math"), v = star_space(s, "vec");
     star_give_in(s, m, "pi", star_num(M_PI)); star_give_in(s, m, "tau", star_num(2. * M_PI));
-    for (size_t i = 0; i < sizeof MATHS / sizeof *MATHS; i++) star_give_in(s, m, MATHS[i].name, star_native(s, &MATHS[i]));
+    for (size_t i = 0; i < sizeof MATHS / sizeof *MATHS; i++) {
+        const Native *is = &MATHS[i];
+        for (size_t k = 0; k < n; k++) if (!strcmp(own[k].name, is->name)) is = &own[k];
+        star_give_in(s, m, is->name, star_native(s, is));
+        star_give(s, is->name, star_native(s, is));     // bare too: a recipe may still call a thing of its own `floor`
+    }
     for (size_t i = 0; i < sizeof VECS / sizeof *VECS; i++) star_give_in(s, v, VECS[i].name, star_native(s, &VECS[i]));
     star_give(s, "math", m); star_give(s, "vec", v);
-    // Bare too: a recipe may still call a thing of its own `floor`.
     star_give(s, "tau", star_num(2. * M_PI));
-    for (size_t i = 0; i < sizeof MATHS / sizeof *MATHS; i++) star_give(s, MATHS[i].name, star_native(s, &MATHS[i]));
 }

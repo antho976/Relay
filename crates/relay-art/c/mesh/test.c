@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "mesh/bvh.h"
+#include "mesh/sights.h"
 #include "mesh/close.h"
 #include "mesh/winding.h"
 
@@ -201,6 +202,24 @@ static int lattices(Mem *mem, uint32_t *s, const Mesh *of, size_t *odds) {
     }
     return 0;
 }
+/// Rays from one place against each down the tree, from far off, from near by and from in a face, where it is seen from its edge.
+static int arounds(Mem *mem, uint32_t *s, const Mesh *of) {
+    const Mesh t = mesh_triangulate(mem, of);
+    const Bvh b = bvh_new(mem, mesh_tri3s(mem, t.at, t.corners), 4);
+    for (int i = 0; i < 40; i++) {
+        const V3 o = i % 4 == 1 ? AT(t.at, next(s) % t.at.n) : some(s, i % 4 == 2 ? 0.3f : 2.5f);
+        const Sights a = sights_new(mem, &b, o);
+        for (int k = 0; k < 1500; k++) {
+            V3 d = k % 5 == 0 ? unit(sub(AT(t.at, next(s) % t.at.n), o)) : k % 5 == 1 ? (V3){{(float)(k % 3 == 0), (float)(k % 3 == 1), k % 3 == 2 ? -1.f : 0.f}} : unit(some(s, 2.f));
+            if (k % 50 == 7) d = mul(d, 1e-4f);
+            const float reach = k % 11 ? 0.05f + 3.f * real(s) : HUGE_VALF;
+            Hit h = {0}, g = {0};
+            const bool is = bvh_ray(&b, o, d, reach, &h);
+            if (sights_ray(&a, d, reach, &g) != is || g.t != h.t || g.tri != h.tri) return printf("ray %d of %d from one place %a, by itself %a\n", k, i, (double)g.t, (double)h.t), 1;
+        }
+    }
+    return 0;
+}
 /// Rays from one point together against each by itself.
 static int bunches(Mem *mem, uint32_t *s, const Mesh *of) {
     const Mesh t = mesh_triangulate(mem, of);
@@ -338,6 +357,7 @@ static int truths(void) {
     if (lattices(&mem, &s, &round, &odds) || lattices(&mem, &s, &t, &odds) || lattices(&mem, &s, &few, &odds)) return 1;
     if (nooks(&mem, &s)) return 1;
     if (bunches(&mem, &s, &round) || bunches(&mem, &s, &t) || bunches(&mem, &s, &few)) return 1;
+    if (arounds(&mem, &s, &round) || arounds(&mem, &s, &t) || arounds(&mem, &s, &few)) return 1;
     printf("a ball, and 3000 questions, %zu rays met, %zu places of lattices left open; ", met, odds);
     // One thread and eight.
     uint64_t all = 0;
@@ -388,7 +408,33 @@ static int fuzz(unsigned n) {
     return 0;
 }
 
+/// Squares on their points in rows, as a grating has them: the triangles cover the plate without its holes, none lies over another.
+static bool rows(unsigned i) {
+    uint32_t s = i * 2654435761u + 5;
+    Mem mem;
+    mem_open(&mem);
+    const double w = 0.1 + 0.4 * (double)real(&s) * 0.5, h = 0.1 + 0.4 * fabs((double)real(&s)) * 0.5, cell = 0.03 + 0.02 * fabs((double)real(&s)), r = cell * 0.41 * sqrt(2.), step = cell * sqrt(2.) / 2.;
+    D2s at = {0};
+    Ids holes = {0};
+    for (int k = 0; k < 4; k++) PUSH(&mem, at, (D2){{k == 0 || k == 3 ? -fabs(w) : fabs(w), k < 2 ? -h : h}});
+    double want = 8. * fabs(w) * h, got = 0.;
+    for (int y = -30; y <= 30; y++) for (int x = -30; x <= 30; x++) {
+        const double cx = x * step, cy = y * step;
+        if ((x + y) % 2 || fabs(cx) + r > fabs(w) - cell * 0.2 || fabs(cy) + r > h - cell * 0.2) continue;
+        PUSH(&mem, holes, (uint32_t)at.n);
+        for (int k = 0; k < 4; k++) { const double a = 6.283185307179586 * k / 4.; PUSH(&mem, at, (D2){{cx + r * cos(a), cy + r * sin(a)}}); }
+        want -= 4. * r * r;
+    }
+    const Tris t = mesh_polygon(&mem, at, holes);
+    for (size_t k = 0; k < t.n; k++) {
+        const D2 a = AT(at, AT(t, k).v[0]), b = AT(at, AT(t, k).v[1]), c = AT(at, AT(t, k).v[2]);
+        got += fabs((b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (c.c[0] - a.c[0]) * (b.c[1] - a.c[1]));
+    }
+    mem_close(&mem);
+    return fabs(got - want) <= want * 1e-6;
+}
 static int cut(unsigned n) {
+    for (unsigned i = 0; i < 200; i++) if (!rows(i)) return printf("grating %u: its triangles don't cover it as it is\n", i), 1;
     size_t tris = 0, none = 0;
     for (unsigned i = 0; i < n; i++) {
         uint32_t s = i * 2654435761u + 9;

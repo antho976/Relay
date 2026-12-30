@@ -13,38 +13,59 @@
 // run: all ../tests/c_recipe/clip.txt
 // run: all ../tests/c_recipe/robots.txt
 // run: all ../tests/c_recipe/serpents.txt
+// run: all ../tests/c_recipe/posed.txt
 // run: all ../tests/c_recipe/fish.txt
 // run: all ../tests/c_recipe/insects.txt
 // run: all ../tests/c_recipe/caves.txt
 // run: all ../tests/c_recipe/cloth.txt
 // run: all ../tests/c_recipe/clay.txt
+// run: all ../tests/c_recipe/brushes.txt
 // run: all ../tests/c_recipe/form.txt
 // run: all ../tests/c_recipe/form_seen.txt
 // run: all ../tests/c_recipe/far.txt
 // run: all ../tests/c_recipe/goods.txt
 // run: all ../tests/c_recipe/stages_written.txt
+// run: all ../tests/c_recipe/opened_written.txt
+// run: all ../tests/c_recipe/rigged.txt
 // run: asked
 // run: refused ../tests/c_recipe/refused.txt
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
+// run: refused ../tests/c_recipe/opened_refused.txt
+// run: refused ../tests/c_recipe/rigged_refused.txt
+// run: refused ../tests/c_recipe/posed_refused.txt
+// run: refused ../tests/c_recipe/brushes_refused.txt
 // run: shown ../tests/c_recipe/refused.txt
+// run: spoil ../tests/c_recipe/opened_written.txt 300
 // run: all ../tests/c_recipe/rolling.txt
 // run: refused ../tests/c_recipe/refused_rolling.txt
+// run: all ../tests/c_recipe/edit.txt
+// run: refused ../tests/c_recipe/edit_refused.txt
+// run: spoil ../tests/c_recipe/edit.txt 1500
+// run: all ../tests/c_recipe/painting.txt
+// run: refused ../tests/c_recipe/refused_painting.txt
+// run: spoil ../tests/c_recipe/painting.txt 3000
 // run: spoil ../tests/c_recipe/rolling.txt 2000
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
 // run: spoil ../tests/c_recipe/robots.txt 300
 // run: spoil ../tests/c_recipe/serpents.txt 1000
+// run: spoil ../tests/c_recipe/posed.txt 1500
 // run: spoil ../tests/c_recipe/fish.txt 300
 // run: spoil ../tests/c_recipe/insects.txt 300
 // run: spoil ../tests/c_recipe/caves.txt 1500
 // run: spoil ../tests/c_recipe/cloth.txt 3000
 // run: spoil ../tests/c_recipe/clay.txt 3000
+// run: all ../tests/c_recipe/pictures.txt
+// run: refused ../tests/c_recipe/pictures_refused.txt
+// run: spoil ../tests/c_recipe/pictures.txt 400
+// run: spoil ../tests/c_recipe/brushes.txt 3000
 // run: spoil ../tests/c_recipe/form.txt 600
 // run: spoil ../tests/c_recipe/form_seen.txt 300
 // run: spoil ../tests/c_recipe/far.txt 600
 // run: spoil ../tests/c_recipe/goods.txt 300
+// run: spoil ../tests/c_recipe/rigged.txt 2000
 // run: spoil ../tests/c_recipe/stages_written.txt 1500
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
@@ -57,6 +78,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "call/in.h"
+#include "file/png.h"
 
 void cavern_help(Star *s, const RCave *c, CallCavern *out);      // cave/help.h, whose own names are not for here
 uint32_t crypt_parts(Text what);
@@ -117,7 +139,22 @@ static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 
     "\"2\": {\"from\": [-1, 0, 0.2], \"right\": [0, -1, 0], \"up\": [0, 0, 1], \"back\": [-1, 0, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"beak\": [0, -0.08, 0.17]}}, \"bad\": {\"from\": [0, 1]}}";
 static bool any_on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { (void)of; if (way.c[2] > 0.) star_fail(s, "nothing that way"); *out = (Xf){{{1., 0., 0., from.c[0]}, {0., 1., 0., from.c[1]}, {0., 0., 1., 0.}}}; return way.c[2] <= 0.; }
 static bool any_tops(Star *s, const RShapes *of, GoodsTops *out) { for (int i = 0; i < 3; i++) ADD(*out, ((GoodsTop){{{-.4, -.15}}, {{.4, .15}}, .1 + i * .4 + (double)of->n * 0., i < 2 ? .38 : 9.})); return true; }
-static const CallHelp HELP = {.tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .cavern = cavern_help, .crypt = crypt_parts, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+/// Two pictures: something high with a head, and the same from its side; any other file is not there.
+static bool any_picture(Star *s, const char *path, Bytes *out, const char **why) {
+    enum { SIDE = 48 };
+    const bool side = strstr(path, "side") != NULL;
+    Mem *m = store(s)->m; Bytes px = {0}; Wrong w;
+    if (!side && !strstr(path, "front")) { *why = "no such picture"; return false; }
+    SIZED(m, px, (size_t)SIDE * SIDE * 4);
+    for (int i = 0; i < SIDE * SIDE; i++) {
+        const int x = i % SIDE - SIDE / 2, y = i / SIDE;
+        const uint8_t in = (y >= 14 && y < 44 && abs(x) < (side ? 6 : 11)) || (y >= 4 && y < 14 && (side ? x > -4 && x < 9 : abs(x) < 5)) ? 255 : 0, c[4] = {in, in, in, in};
+        memcpy(&px.p[(size_t)i * 4], c, 4);
+    }
+    if (!png_write(m, &(PngAsk){.wide = SIDE, .high = SIDE, .kind = PNG_RGBA, .bits = 8}, px.p, px.n, out, &w)) give_up("a picture");
+    return true;
+}
+static const CallHelp HELP = {.picture = any_picture, .tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .cavern = cavern_help, .crypt = crypt_parts, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v * .001), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
@@ -213,14 +250,14 @@ static void every(const All *all, size_t *good, size_t *bytes) {
 static void *runs(void *of) { size_t good = 0, bytes = 0; every(of, &good, &bytes); return NULL; }
 // ---- an example for every call
 /// What the letters of the examples stand for, before one is run.
-static const char LETTERS[] = "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
+static const char LETTERS[] = "mat = tex.like(\"clay\")\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nkit = world.kit({\"Oak\": s})\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
 static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
-        {"x.", "x = xf()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
+        {"x.", "x = xf()\n"}, {"e.", "e = s.edit()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
         {"c.", "f = Figure(\"SK_F\").human()\nc = f.clip(\"C\", 2)\nc.scene({\"cup\": s})\n"}, {"m.", "m = physics.sim(\"AN_M\")\nm.add(a, at=(0, 0, 2), name=\"SM_A\")\n"}, {"p.", "p = world.place(a, eye=(0, -90), look=(0, 0))\n"},
-        {"a.stages", "a.done()\n"},
+        {"a.stages", "a.done()\n"}, {"s.over", "s = solid.pictures({\"front\": \"front.png\"}, height=1)\n"},
         // What a body is made by comes first on a figure.
-        {"f.bones", "f = Figure(\"SK_F\").human()\n"}, {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.bird", NULL}, {"f.robot", NULL}, {"f.serpent", NULL}, {"f.fish", NULL}, {"f.insect", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
+        {"f.bones", "f = Figure(\"SK_F\").human()\n"}, {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.bird", NULL}, {"f.robot", NULL}, {"f.serpent", NULL}, {"f.fish", NULL}, {"f.insect", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"f.rig", NULL}, {"forge.rig", NULL}};
     for (size_t i = 0; i < COUNT(FIRST); i++) if (!strncmp(e, FIRST[i].of, strlen(FIRST[i].of))) return FIRST[i].is ? FIRST[i].is : "f = Figure(\"SK_F\")\n";
     return !strncmp(e, "f.saddle", 8) ? "f = Figure(\"SK_F\").beast(\"horse\")\n" : "f = Figure(\"SK_F\").human()\n";
 }
@@ -248,7 +285,7 @@ static int shown(void) {
         const bool kind = i >= call_N_SPACES; const CallNames *of = kind ? &call_KINDS[i - call_N_SPACES] : &call_SPACES[i]; bool skip = false;
         for (size_t k = 0; k < COUNT(NONE); k++) skip |= !strcmp(NONE[k], of->name);
         for (size_t k = 0; k < of->n && !skip; k++) {
-            const char *who = !kind ? of->name : !strcmp(of->name, "Asset") ? "a" : !strcmp(of->name, "Figure") ? "f" : !strcmp(of->name, "Sim") ? "m" : !strcmp(of->name, "clip") ? "c" : "s"; char call[96]; Mem m; CallWrong wrong = {0}; Text why;
+            const char *who = !kind ? of->name : !strcmp(of->name, "Asset") ? "a" : !strcmp(of->name, "Figure") ? "f" : !strcmp(of->name, "Sim") ? "m" : !strcmp(of->name, "clip") ? "c" : !strcmp(of->name, "edit") ? "e" : "s"; char call[96]; Mem m; CallWrong wrong = {0}; Text why;
             snprintf(call, sizeof call, "%s.%s", who, of->of[k]);
             if (!strcmp(call, "s.frill") || !strcmp(call, "s.row")) continue;                      // of cloth
             mem_open(&m);
@@ -348,6 +385,30 @@ static void nothing(void) {
         mem_close(&m);
     }
 }
+// ---- what reads as cheap is told, and what has a cause is not
+static void cheap(void) {
+    static const struct { const char *layers, *says; } ONES[] = {
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003))", "every edge alike"},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003).step(.4, .6) * .5)", "every edge alike"},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003) * tex.proud(.02))", NULL},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003) * tex.noise(\"fbm\", .1).step(.4, .6))", NULL},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.cause(\"edges\"))", NULL},
+        {"tex.layer(color=\"#444444\"), tex.layer(color=\"#888888\", mask=tex.noise(\"fbm\", .1).step(.4, .6))", "one blotch pattern everywhere"},
+        {"tex.layer(color=\"#444444\"), tex.layer(color=\"#888888\", mask=tex.noise(\"fbm\", .1).step(.4, .6)), tex.layer(color=\"#222222\", mask=tex.noise(\"fbm\", .01).step(.4, .6))", NULL},
+        {"tex.layer(color=\"#444444\"), tex.layer(color=\"#888888\", mask=tex.noise(\"fbm\", .1).step(.4, .6) * tex.cause(\"dust\"))", NULL},
+        {"tex.layer(color=\"#444444\")", NULL},
+    };
+    for (size_t i = 0; i < COUNT(ONES); i++) {
+        Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
+        static char text[2000];
+        snprintf(text, sizeof text, "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"M\")\na.texture({\"M\": tex.mat(%s)})\na.done()\n", ONES[i].layers);
+        const bool ran = call_run(&m, &rules, text, strlen(text), &HELP, &said, &wrong) && call_settle(&said, &wrong);
+        bool told = false, other = false;
+        for (size_t k = 0; ran && k < said.recipe.warnings.n; k++) { const Text *w = &said.recipe.warnings.p[k].message; const bool is = ONES[i].says && memmem(w->p, w->n, ONES[i].says, strlen(ONES[i].says)); told |= is; other |= !is && (memmem(w->p, w->n, "every edge alike", 16) || memmem(w->p, w->n, "blotch", 6)); }
+        if (!ran || told != (ONES[i].says != NULL) || other) { printf("%s\n  should tell of: %s\n  %.*s\n", ONES[i].layers, ONES[i].says ? ONES[i].says : "nothing", ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); exit(1); }
+        mem_close(&m);
+    }
+}
 static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
 
@@ -360,8 +421,14 @@ static int asked(void) {
         {BODY "forge.hold(f, {\"Frame\": solid.cyl(.016, .9), \"String\": solid.ball(.1, at=(0, 0, .5))}, at=(0, 0, .1))\nf.done()", "\"String\""},
         {"f = Figure(\"SK_Flag\")\nf.flag(\"Silk\", at=(0, 0, 3))\nf.flag(\"Red\", at=(2, 0, 3), shape=\"pennant\", name=\"other\", wind=2, way=30)\nf.flag(\"Gold\", hang=\"top\", shape=\"swallowtail\", name=\"hung\", clip=\"\")\nf.done()", "other_09"},
         {BODY "f.flag(\"Silk\", at=(0, .2, 1.6), on=\"spine_04\")\nf.done()", "flag_01"}, {BODY "f.done()\nput(f, at=(1, 0, 0), yaw=30)", "SK_F"},
+        // What grows out of a skin grows out of a beast's too; what goes round and round does so though nothing was said of a loop, and what ends does not.
+        {"f = Figure(\"SK_F\").beast(\"wolf\")\nf.maw(\"spine_02:.5@180\")\nf.crust(\"back\", \"scutes\")\nf.horn(\"spine_01:.5@180\", \"spike\")\nf.eye(\"spine_03:.5@90\")\nf.done()", "scutes"},
+        {BODY "f.clip(\"S\", 2).swim(\"tread\")\nf.done()", "looped: true"}, {BODY "f.clip(\"S\", 2).climb(\"rope\")\nf.done()", "looped: true"}, {BODY "f.clip(\"S\", 2).swim(\"dive\")\nf.done()", "looped: false"},
         {"a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Wood\")\na.done()\nrender(\"r\", of=[a, {\"of\": a, \"at\": (1, 0, 0)}])", "Object {\"of\": String(\"SM_A\")"}, {BODY "f.done()\nrender(\"r\", of={\"of\": f})", "render"}},
-        *const NOT[][2] = {{"f = Figure(\"SK_F\")\nf.flag(\"Silk\", wind=0)", "0.1 (it stirs)"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\")\nf.flag(\"Silk\")", "say name="}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", bones=99)", "3 to 24"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", size=(0, 1))", "0.05 to 40"},
+        *const NOT[][2] = {{"f = Figure(\"SK_F\")\nf.maw(\"spine_02\")", "beast(), cap() and egg()"}, {"f = Figure(\"SK_F\").human(without=\"head\")\nf.horn(\"head:.5@0\")", "no head"},
+        {BODY "f.clip(\"W\", 2, loop=True).walk(1.4, slope=(0, 10), turn=90)", "in a loop goes straight on"}, {BODY "f.clip(\"W\", 2, loop=True).walk(1.4, over=[\"a\"])", "goes over what stands there once"}, {BODY "f.hair(\"wavy\", solid=True)", "of solid locks"},
+        {BODY "forge.hold(f, forge.spear(\"leaf\"), hand=\"left\")\nf.done()\nf.moves()", "in the right hand"},
+        {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", wind=0)", "0.1 (it stirs)"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\")\nf.flag(\"Silk\")", "say name="}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", bones=99)", "3 to 24"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", size=(0, 1))", "0.05 to 40"},
         {BODY "forge.hold(f, solid.cyl(.016, .9))", "mats="}, {BODY "forge.hold(f, {})", "nothing in it"}, {BODY "forge.hold(f, {\"A\": solid.ball(1)}, mats=\"B\")", "leave out mats="}, {BODY "forge.hold(f, {\"A\": 3})", "`weapon`"}, {BODY "forge.hold(f, solid.cyl(.016, .9), mats=\"Ash\", both=(0, 0, .01))", "no room"}, {BODY "forge.hold(f, forge.axe(\"bearded\"), at=(0, 0, 1))", "knows where"}, {BODY "forge.hold(f, forge.handle(\"drop\"))", "forge.sword"}};
     int bad = 0;
     for (size_t i = 0; i < COUNT(OF) + COUNT(NOT); i++) {
@@ -406,7 +473,7 @@ int main(int n, char **a) {
         level(); turned(); free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
         looks(); seams();
-        nothing();
+        nothing(); cheap();
         if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }

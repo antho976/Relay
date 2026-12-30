@@ -53,7 +53,10 @@ typedef struct { MixHow how; Shapes with; } ShapeMix;
 typedef struct { double r; uint32_t seg; double sharp; bool boxed; D3 lo, hi; } ShapeBevel;
 typedef struct { uint32_t steps; double sharp; } ShapeSmooth;
 /// To so many triangles (0: as few), no farther off than `error` (0: however far).
-typedef struct { uint32_t tris; double error; } ShapeFewer;
+/// Not fewer of its own, but rows of faces laid anew over it (c/retopo): which halves are to be alike (0: looked for, 8: none, else 1 x, 2 y, 4 z added up), from
+/// how many degrees an edge stays one, how much finer where it is round, and what rows go round: so many places, each with how far out.
+typedef struct { uint8_t halves; double sharp, curve; D3s at; Reals r; } ShapeRows;
+typedef struct { uint32_t tris; double error; const ShapeRows *rows; } ShapeFewer;
 /// By degrees, degrees, or its size at the far end, along `axis`; from its own ends where not `has`.
 typedef struct { WarpHow how; double amount; uint32_t axis; bool has_from, has_to; double from, to; } ShapeWarp;
 typedef struct { double amount, size; uint64_t seed; } ShapeRough;
@@ -106,6 +109,8 @@ struct Makers {
     /// A model that was read: its mesh, and the names of its materials ("mat" by face); NULL when it was not.
     const Mesh *(*file)(void *of, const char *path, const char *const **mats, size_t *n);
     const struct SculptNeeds *sculpt;       // sculpt.h
+    /// A mesh laid in clean rows, `tris` of them.
+    Why (*rows)(Mem *mem, const Mesh *m, const ShapeRows *rows, const Xf *lies, size_t tris, unsigned threads, Mesh *out);
     float look;                             // for a look alone: metres, no sculpted skin is finer, whatever it says; below 0 that share of its longest side; 0: as it is asked
     const SolidClose *close;                // with it: for a close look
     bool alone;                             // several shapes are made one after the other, by who asks: it holds a lock that their making may ask for
@@ -116,6 +121,8 @@ extern const char SOLID_LEFT[];             // compare the answer's address with
 
 /// A shape as a mesh, in its own space.
 Why shape_mesh(Mem *mem, const Shape *s, const Makers *by, Mesh *out);
+/// Its points bent, twisted or tapered; nothing else of it is looked at.
+Why solid_warped(Mem *mem, Mesh *m, const ShapeWarp *w);
 /// Every file a shape reads, each once, added to `out`; what a cloth, a body or a model of it reads is asked of `more`.
 typedef struct { const char **p; size_t n, cap; } Paths;
 void shape_files(Mem *mem, const Shape *s, void (*more)(void *of, const Shape *s, Paths *out), void *of, Paths *out);
@@ -138,8 +145,35 @@ enum { MOST_POSES = 10 };
 Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out);
 Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
 Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
+// ---- sparse.c
+/// How something is thinned to so many triangles.
+typedef Why (*SolidThin)(void *of, Mem *mem, const Mesh *m, size_t tris, Mesh *out);
+Why solid_thin_far(void *of, Mem *mem, const Mesh *m, size_t tris, Mesh *out);          // solid_fewer_far, as one of those
+/// By `thin`; where that took a whole kind of small pieces, or a large form for their sake, each kind by itself (`fair`): of what is small and many some
+/// are left out and the others grown. `kind`: of what each triangle is, or none.
+Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of, Ids kind, bool *fair, Mesh *out);
+/// What of `was` lies too far from all of `is` to be told as still there: of each kind the share, how much of the whole that kind is, and one place.
+typedef struct { uint32_t kind; double share, of_all; V3 at; } SolidGone;
+LIST(SolidGone, SolidGones);
+SolidGones solid_gone(Mem *mem, const Mesh *was, const Mesh *is, Ids kind, unsigned threads);
+#define SOLID_LOST .5                       // a kind with so much of it gone is lost
+static inline bool solid_broken(const SolidGone *g) { return g->share > .75 && g->of_all > .05; }   // and here nobody would take it for the same thing
+/// For a version whose number nobody asked for: `io`, `m` thinned to `tris`, stays as it is unless a kind is lost in it; then each kind gets a share of its
+/// own, and as that will not do more triangles, to `most`. False: it is broken still.
+bool solid_sound(Mem *mem, const Mesh *m, size_t tris, size_t most, SolidThin thin, void *of, Ids kind, unsigned threads, Mesh *io);
+/// Of the places `was` had skin at, a twelfth of it across each, how many have little of it left, as a wall that is laths now, and where most went.
+double solid_bare(const Mesh *was, const Mesh *is, V3 *at);
 /// `which`: a byte a triangle once it is triangulated.
 Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
+
+// ---- a whole asset brought to one number (spare.c)
+#define SPARE_WAYS "ways"                   // a normal a corner had before its part was thinned (none: it is found anew); finish_asset takes it
+/// `mesh`: triangles, "normal" by corner. `much`: how much finer than the rest it stays. `loose_uv`: its picture is laid anew afterwards.
+typedef struct { const Mesh *mesh; float much; bool held, loose_uv; } SparePart;
+typedef struct { float off; size_t tight; } SpareTold;                      // the farthest a point went off, metres; how many went nearer to the next skin than they should
+/// Triangles are taken where they show least till `most` are left of all parts, which is what it answers, or more where no more can go. `out`: of each part the
+/// mesh, without faces where nothing went. The same whatever `threads` is.
+size_t solid_spare(Mem *to, const SparePart *parts, size_t n, size_t most, unsigned threads, Mesh *out, SpareTold *told);
 
 /// Three octaves of smooth noise, about -1 to 1.
 double solid_noise(D3 p, uint64_t seed);

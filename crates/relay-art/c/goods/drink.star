@@ -9,7 +9,10 @@ def bottled(o, prof, label, level, how="green", body=0, neck=None, cap=None, liq
         glass(g, "Glass", how if how != "clear" else "#eef5f2", .25)
         put_(g, turned([(0, .004)] + p + [(top[0] - T, top[1] - .0004)] + [(max(r - T, .0008), z if i else z + T + .004) for i, (r, z) in list(enumerate(p))[1:-1]][::-1] + [(0, .0085)], seg), "Glass")
         if not is_(o, "empty"):
-            z1 = level * .001; inner = [(max(r - T - .0004, .0006), z) for r, z in p[1:] if z > .008 and z < z1]; r1 = inner[-1][0]
+            z1 = level * .001; inner = [(max(r - T - .0004, .0006), z) for r, z in p[1:] if z > .008 and z < z1]
+            # A straight side has no point between its foot and what is in it.
+            if not inner: z1 = max(z1, .012); inner = [(max(max([r for r, z in p if z <= z1] + [p[0][0]]) - T - .0004, .0006), .0098)]
+            r1 = inner[-1][0]
             for i in range(1, len(p)):
                 if p[i - 1][1] < z1 and p[i][1] >= z1: r1 = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * (z1 - p[i - 1][1]) / (p[i][1] - p[i - 1][1]) - T - .0004
             put_(g, turned([(0, .0092), (inner[0][0] * .97, .0092)] + inner + [(r1, z1), (0, z1)], seg), "Drink", [layer(color=own(o, liquid), rough=.04, metal=0)])

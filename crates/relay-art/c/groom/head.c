@@ -47,13 +47,14 @@ static bool usually_at(const Usually *u, V3 p, float most_, HeadUsual *out) {
     return true;
 }
 /// The box round what is ear on both sides, its places by `at` and `cm`, their sideways way without its sign.
-static bool usually_ears(const Usually *u, V3 at, float cm, Box3 *out) {
+static bool usually_ears(const Usually *u, const GroomHead *h, Box3 *out) {
     bool has = false;
     for (size_t t = 0; t < u->of.n; t++) {
         const UsualTri *m = &AT(u->of, t);
         if (!(m->c[0][5] > 0.5f && m->c[1][5] > 0.5f && m->c[2][5] > 0.5f)) continue;
         for (int c = 0; c < 3; c++) {
-            V3 l = mul(sub(AT(u->tree.tris, t).p[c], at), 1.f / cm);
+            const V3 p = AT(u->tree.tris, t).p[c]; const GroomWas w = groom_was(h, p);
+            V3 l = mul(sub(was_at(&w, p), h->at), 1.f / h->size);
             l.c[0] = fabsf(l.c[0]);
             if (!has) *out = (Box3){l, l};
             has = true;
@@ -64,8 +65,11 @@ static bool usually_ears(const Usually *u, V3 at, float cm, Box3 *out) {
     return has;
 }
 /// Where the lashes stand on one lid of the eye at `eye`, from its inner corner to the outer: the front of its rim.
-static V3s usually_rim(Mem *m, const Usually *u, V3 eye, bool low, float reach) {
+static V3s usually_rim(Mem *m, const GroomHead *h, uint32_t which, V3 eye, bool low, float reach) {
+    const Usually *u = &h->usual; const GroomMoved *moved = h->moved; const GroomWas w = moved ? moved->by(moved->of, which) : (GroomWas){0};
     const float side = signf(eye.c[0]);
+    eye = now_at(&w, eye);
+    if (w.is) reach /= w.large;
     V3s on = {0}, out = {0};
     Keyeds keys = {0}, spare = {0};
     for (size_t t = 0; t < u->of.n; t++) {
@@ -73,12 +77,12 @@ static V3s usually_rim(Mem *m, const Usually *u, V3 eye, bool low, float reach) 
         const UsualTri *of = &AT(u->of, t);
         bool off = false;
         for (int c = 0; c < 3; c++) off |= len(sub(tri->p[c], eye)) > reach || (of->c[c][4] > 5.f) != low;
-        if (off) continue;
+        if (off || (moved && moved->which(moved->of, mul(add(add(tri->p[0], tri->p[1]), tri->p[2]), 1.f / 3.f)) != which)) continue;
         for (int k = 0; k < 3; k++) {
             int o = (k + 1) % 3;
             float a = of->c[k][4] - (low ? 10.f : 0.f) - 0.33f, b = of->c[o][4] - (low ? 10.f : 0.f) - 0.33f;
             if ((a < 0.f) == (b < 0.f)) continue;
-            V3 p = lerp(tri->p[k], tri->p[o], a / (a - b)), d = sub(p, eye);
+            V3 p = lerp(tri->p[k], tri->p[o], a / (a - b)), d = was_way(&w, sub(p, eye));
             // Round the eye from the nose outward: the corner there may lie below its middle.
             float turn = atan2f(low ? -d.c[2] : d.c[2], d.c[0] * side), key = turn < -1.57079632679489661923132169163975144f ? -turn - TAU_ : -turn;
             PUSH(m, keys, ((Keyed){(uint32_t)rank(key) ^ 0x80000000u, (uint32_t)on.n}));
@@ -91,12 +95,12 @@ static V3s usually_rim(Mem *m, const Usually *u, V3 eye, bool low, float reach) 
 }
 
 // ---- a head
-GroomHead groom_head_none(V3 at, float size) { return (GroomHead){.at = at, .cm = v3(size, size, size), .size = size, .brows = 0.5f, .full = 1.f}; }
+GroomHead groom_head_none(V3 at, float size) { return (GroomHead){.at = at, .cm = v3(size, size, size), .size = size, .brows = 0.5f, .full = 1.f, .many = 1}; }
 bool groom_head_of(Mem *m, const Figure *f, const Figure *bare, const HumanRecipe *human, const GroomWith *with, GroomHead *out, const char **why) {
     Pose g = rig_stands(m, f);
     size_t j = NO_BONE;
     for (size_t i = 0; i < f->joints.n && j == NO_BONE; i++) if (!strcmp(moved_plain(m, AT(f->joints, i).name), "head")) j = i;
-    GroomHead h = {.ground = with->ground};
+    GroomHead h = {.ground = with->ground, .many = 1};
     if (human) {
         SkelBones b;
         if (!human_bones(m, human, &b, why)) return false;
@@ -104,14 +108,22 @@ bool groom_head_of(Mem *m, const Figure *f, const Figure *bare, const HumanRecip
         h.has_face = true;
         V3 was = {{0.f, 0.f, 0.f}};
         for (size_t i = 0; i < b.n; i++) if (!strcmp(AT(b, i).name, "head")) { was = AT(b, i).at; break; }
+        h.moved = with->moved;
         h.lift = j == NO_BONE ? v3(0.f, 0.f, 0.f) : sub(AT(g, j).t, was);
+        // Of the ways its parts went that one is the head's which brings its bone back where it was.
+        for (uint32_t k = 1; j != NO_BONE && h.moved && k <= h.moved->n; k++) { const GroomWas w = h.moved->by(h.moved->of, k); const V3 d = sub(was_at(&w, AT(g, j).t), was); if (len(d) < len(h.lift)) h.lift = d; }
         h.at = add(h.face.at, h.lift);
         h.size = h.face.cm;
         h.cm = v3(h.size, h.size, h.size);
         h.rims = h.has_usual = usually_new(m, bare, with->threads, &h.usual);
         if (!h.has_usual) h.has_usual = usually_new(m, f, with->threads, &h.usual);
         // The skin that is worn on has no marks of a face on it: then those of the body as it is seen.
-        h.has_ears = h.has_usual && usually_ears(&h.usual, h.at, h.size, &h.ears);
+        h.has_ears = h.has_usual && usually_ears(&h.usual, &h, &h.ears);
+        if (h.moved) {
+            h.many = 0;
+            for (uint32_t k = 0; k <= h.moved->n; k++) if (h.many < GROOM_HEADS && h.has_usual && usually_rim(m, &h, k, add(h.face.eye, h.lift), false, 3.f * h.size).n > 8) h.went[h.many++] = k;
+            if (!h.many) h.many = 1;
+        }
         h.brows = lash_brow_of(human);
         h.full = lash_brow_full(human);
         *out = h;
@@ -154,6 +166,7 @@ bool groom_head_of(Mem *m, const Figure *f, const Figure *bare, const HumanRecip
 /// Of the body as it is seen a helmet or a hood hides skin: what is left says nothing of a place under it, and there the face goes by its own
 /// measures.
 bool groom_head_usual(const GroomHead *h, V3 p, HeadUsual *out) { return h->has_usual && usually_at(&h->usual, p, (h->rims ? 3.f : 0.6f) * h->size, out); }
+static V3 as_was(const GroomHead *h, V3 p) { const GroomWas w = groom_was(h, p); return was_at(&w, p); }
 float groom_head_scalp(const GroomHead *h, V3 p) {
     HeadUsual u;
     if (groom_head_usual(h, p, &u)) {
@@ -164,7 +177,7 @@ float groom_head_scalp(const GroomHead *h, V3 p) {
         return growth_scalp(at, u.ear) * (0.20f + 0.80f * ease(growth_hairline(at) / 3.2f));
     }
     if (h->rims) return 0.f;
-    if (h->has_face) return facial_is(&h->face, FACE_IS_SCALP, sub(p, h->lift));
+    if (h->has_face) return facial_is(&h->face, FACE_IS_SCALP, sub(as_was(h, p), h->lift));
     V3 l = head_l(h, p);
     float ear = (fabsf(l.c[0]) - 7.9f) / 0.4f;
     bool by = l.c[2] > 3.2f || fabsf(l.c[1] - 1.6f) > 3.f;
@@ -199,7 +212,7 @@ float groom_head_grows(const GroomHead *h, const char *kind, V3 p) {
     HeadUsual u;
     bool of = groom_head_usual(h, p, &u);
     if (h->rims && !of) return 0.f;
-    p = sub(p, h->lift);
+    p = sub(as_was(h, p), h->lift);
     if (!strcmp(kind, "brows")) return of ? growth_brow(h->ground, u.at, h->brows) : facial_is(&h->face, FACE_IS_BROW, p);
     V3 l = facial_cm(&h->face, v3(fabsf(p.c[0]), p.c[1], p.c[2])), mouth = facial_cm(&h->face, h->face.mouth.c[0]);
     float beard = beard_at(h, of ? &u : NULL, p);
@@ -209,16 +222,16 @@ float groom_head_grows(const GroomHead *h, const char *kind, V3 p) {
     return beard * (l.c[2] > mouth.c[2] && l.c[0] < mouth.c[0] + 1.f ? 1.15f + 0.20f * ease(l.c[0] / 0.6f) : 0.66f);
 }
 /// Where lashes stand on a lid, the left eye's or the right one's, from the nose outward; nothing where the skin does not say.
-V3s groom_head_rim(Mem *m, const GroomHead *h, float side, bool low) {
+V3s groom_head_rim(Mem *m, const GroomHead *h, uint32_t k, float side, bool low) {
     if (!h->has_usual || !h->has_face || !h->rims) return (V3s){0};
     V3 eye = h->face.eye;
-    return usually_rim(m, &h->usual, add(v3(eye.c[0] * side, eye.c[1], eye.c[2]), h->lift), low, 3.f * h->face.cm);
+    return usually_rim(m, h, k, add(v3(eye.c[0] * side, eye.c[1], eye.c[2]), h->lift), low, 3.f * h->face.cm);
 }
 /// Over the mouth: how far above the edge of the upper lip a place is, its own centimetres.
 bool groom_head_over_lip(const GroomHead *h, V3 p, float *out) {
     if (!h->has_face) return false;
     const RHumanFace *f = &h->face;
-    p = sub(p, h->lift);
+    p = sub(as_was(h, p), h->lift);
     V3 l = facial_cm(f, v3(fabsf(p.c[0]), p.c[1], p.c[2])), end = facial_cm(f, f->mouth.c[0]);
     float line = facial_cm(f, v3(0.f, 0.f, facial_lips_at(f, leastf(fabsf(p.c[0]), f->mouth.c[0].c[0])))).c[2];
     *out = l.c[2] - line - 0.45f;
@@ -278,10 +291,16 @@ GroomSkin groom_skin_new(Mem *m, const Figure *from, const GroomGrows *how, unsi
     return s;
 }
 /// The skin itself, for a cap over it.
-GroomCap *groom_skin_cap(Mem *m, const GroomSkin *s, V3 mid) {
+GroomCap *groom_skin_cap(Mem *m, const GroomSkin *s, const GroomHead *head) {
     struct { GroomCap *p; size_t n, cap; } one = {0};
-    PUSH(m, one, ((GroomCap){.mid = mid}));
+    PUSH(m, one, ((GroomCap){.mid = head->at}));
     GroomCap *c = one.p;
+    for (uint32_t i = 0; head->moved && i < head->many; i++) {
+        const GroomWas w = groom_went(head, i);
+        PUSH(m, c->heads, now_at(&w, head->at));
+        PUSH(m, c->heads, now_way(&w, v3(1.f, 0.f, 0.f)));
+        PUSH(m, c->heads, now_way(&w, v3(0.f, 0.f, 1.f)));
+    }
     Mem own;
     mem_open(&own);
     Ids to = {0};

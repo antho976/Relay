@@ -15,6 +15,8 @@
 //   test photo 1         a clay without pictures looked at on its photograph, whole and close up
 //   test states 1        a thing in its states: what may stay on the whole one may stay on them; the manifest and a scene for Godot name them
 //   test twins 1         two things of a recipe whose files would have one name are refused by it, and nothing is written
+//   test mixed <folder> <k>  every fourth from the k-th on of recipes of features that met each other nowhere before and broke something (pairs/things.py): each is exported for both engines
+//                        by its own checks, twice; one that begins with `# refused: ` is refused in those words
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test covers <n>     a draft with a small tile painted, from the shelf and without one
 //   test marks <n>       marks on a wall handed to both engines three times, painted on n threads, from the disk and on one: the same files, soft-edged each time
@@ -25,6 +27,7 @@
 //   test rests 1         what is held for the next call is given back, and the next has the same from the shelf
 //   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
+//   test elsewhere <n>   what goes to other people's programs is whole in itself and says no null; an .obj, a .ply and a .stl of theirs are read, a .dae is refused in words
 //   test asks ..         what the daemon starts for each
 // run: meant 2
 // run: calls 350
@@ -36,13 +39,22 @@
 // run: falls 22
 // run: ends 6
 // run: sweep 60
+// run: left 1
+// run: tally 60
+// run: hunted 400
 // run: spoilt 1
 // run: states 1
 // run: twins 1
+// run: mixed ../tests/mixed 0
+// run: mixed ../tests/mixed 1
+// run: mixed ../tests/mixed 2
+// run: mixed ../tests/mixed 3
 // run: tiles 4
 // run: covers 2
 // run: marks 3
 // run: small 2
+// run: elsewhere 2
+// run: one 2
 // run: adopts 1
 // run: clay 2
 // run: torn 2
@@ -59,6 +71,7 @@
 // run: shared 300
 // run: listed 3000
 // threads: side 8
+// threads: tally 60
 // threads: falls 8
 // threads: daemon 25
 // threads: turns 5
@@ -80,6 +93,7 @@
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -876,6 +890,175 @@ static void sweep(int many) {
     mem_close(&m);
     printf("%d files, %zu halves taken away\n", many, halves_);
 }
+/// Whoever reads what is asked is killed at it: the answer comes all the same, under its own id.
+static void hunted(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Text last;
+    uint32_t s = 5;
+    size_t killed = 0;
+    mem_open(&m);
+    work_in(&m, dir);
+    const char *path = fmt3(&m, dir, "run/a.sock");
+    const pid_t pid = daemon_of(&m, path, fmt3(&m, dir, "shelf"));
+    const int fd = line_to(path);
+    for (int i = 0; i < many; i++) {
+        Mem own;
+        mem_open(&own);
+        const char *id = jot_fmt(&own, "\"k%d.\"", i);
+        if (i == 0) { tell(fd, jot_t("{\"op\":\"stats\",\"id\":\"first\"}\n")); until(&own, fd, "\"first\"", &last); }
+        const Pids at = children(&own, pid);
+        // A long line, so that it is read for a while.
+        tell(fd, jot_t(jot_fmt(&own, "{\"op\":\"stats\",\"x\":\"%0400000d\",\"id\":%s}\n", 0, id)));
+        nanosleep(&(struct timespec){.tv_nsec = (long)(next(&s) % 3000000)}, NULL);
+        for (size_t k = 0; k < at.n; k++) killed += !kill(at.p[k], SIGKILL);
+        // One answer for each: what comes first is it.
+        const int n = until(&own, fd, "", &last);
+        if (n != 1 || jot_find(last, id) == SIZE_MAX) SAY("answered without its id: %.*s\n", (int)(last.n < 300 ? last.n : 300), last.p);
+        mem_close(&own);
+    }
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
+    if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
+    int status = -1;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    if (status) SAY("it ended with %d\n", status);
+    close(fd);
+    walk(dir, true);
+    mem_close(&m);
+    if (killed < (size_t)many / 4) SAY("%zu killed\n", killed);
+    printf("%d lines answered under their own id, whoever was killed\n", many);
+}
+/// Many at once who ask how it stands: its numbers are put together by whoever asks.
+typedef struct { const char *path; int many; } Tally;
+static void *tallied(void *of) {
+    const Tally *x = of;
+    Mem m;
+    Text last;
+    mem_open(&m);
+    const int fd = line_to(x->path);
+    for (int i = 0; i < x->many; i++) {
+        const char *id = jot_fmt(&m, "\"s%d.\"", i);
+        tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"stats\",\"id\":%s}\n", id)));
+        if (until(&m, fd, id, &last) != 1) SAY("stats are not answered\n");
+    }
+    close(fd);
+    mem_close(&m);
+    return NULL;
+}
+static void tally(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Text last;
+    mem_open(&m);
+    work_in(&m, dir);
+    const Tally x = {fmt3(&m, dir, "run/a.sock"), many};
+    const pid_t pid = daemon_of(&m, x.path, fmt3(&m, dir, "shelf"));
+    pthread_t t[6];
+    for (int i = 0; i < 6; i++) if (pthread_create(&t[i], NULL, tallied, (void *)(uintptr_t)&x)) SAY("no thread\n");
+    for (int i = 0; i < 6; i++) pthread_join(t[i], NULL);
+    const int fd = line_to(x.path);
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
+    if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
+    int status = -1;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    if (status) SAY("it ended with %d\n", status);
+    close(fd);
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d times six asked at once\n", many);
+}
+/// What a call that was killed, or had no room left, leaves: nothing that the next one does not take away, and no folder half new.
+static const Tree *left_ask(Service *v, Mem *m, const char *root, const char *ask) {
+    JsonWrong w;
+    return service_handle(v, m, jot_read(m, jot_t(jot_fmt(m, "{%s,\"root\":\"%s\"}", ask, root)), &w), -1);
+}
+static void left(void) {
+    static const char ONE[] = "a = Asset(\"SM_One\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\n", WIDE[] = "a = Asset(\"SM_One\")\na.box((.9, .4, .04), (0, 0, .02), \"Oak\")\na.done()\n";
+    static const char EXPORT_[] = "\"op\":\"export\",\"recipe\":\"one.star\",\"dir\":\"out\"", BRIEF_[] = "\"op\":\"brief\",\"path\":\"one.star\",\"asset\":\"SM_One\",\"set\":{\"must\":[\"a flat top\"]}";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Wrong w;
+    Bytes was = {0}, now = {0};
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *recipe = fmt3(&m, root, "one.star"), *glb = fmt3(&m, root, "out/SM_One.glb"), *old = fmt3(&m, root, "out/SM_Old.glb"), *mine = fmt3(&m, root, "out/SM_Mine.glb");
+    const pid_t gone = fork();
+    if (!gone) _exit(0);
+    if (waitpid(gone, NULL, 0) != gone) SAY("no process\n");
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    put(recipe, ONE, sizeof ONE - 1);
+    const Tree *a = left_ask(v, &m, root, EXPORT_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    // An export that ended with its manifest in place, before it took away what nobody makes any more. What it says nothing of stays.
+    put(old, "old", 3);
+    put(mine, "mine", 4);
+    put(fmt3(&m, root, "out/.going.json"), "[\"SM_Old.glb\",\"SM_One.glb\",\"../crate.star\",7]", 45);
+    a = left_ask(v, &m, root, EXPORT_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    if (!access(old, F_OK) || !access(fmt3(&m, root, "out/.going.json"), F_OK)) SAY("what the last export had still to take away is there\n");
+    if (access(mine, F_OK) || access(glb, F_OK) || access(fmt3(&m, root, "crate.star"), F_OK)) SAY("more was taken away than that\n");
+    // Room for the model, none for the manifest: the folder stays that of the last export.
+    a = NULL;
+    JsonWrong jw;
+    const char *place = fmt3(&m, root, "out/manifest.json");
+    if (!file_load(&m, glb, 1 << 24, &was, &w) || !file_load(&m, place, 1 << 24, &now, &w)) SAY("%s\n", w.why);
+    Tree *manifest = jot_read(&m, (Text){(const char *)now.p, now.n}, &jw), *other = jot_object(&m);
+    jot_set(&m, other, "asset", jot_words(&m, jot_t("SM_Other")));
+    jot_set(&m, other, "recipe", jot_words(&m, jot_t("other.star")));
+    jot_set(&m, other, "note", jot_words(&m, jot_t(jot_fmt(&m, "%040000d", 0))));
+    jot_push(&m, (Tree *)(uintptr_t)jot_get(manifest, "assets"), other);
+    const Text big = jot_text(&m, manifest, true);
+    put(place, big.p, big.n);
+    put(recipe, WIDE, sizeof WIDE - 1);
+    struct rlimit all, few;
+    if (getrlimit(RLIMIT_FSIZE, &all)) SAY("no limits\n");
+    few = all;
+    few.rlim_cur = 30000;
+    signal(SIGXFSZ, SIG_IGN);
+    if (setrlimit(RLIMIT_FSIZE, &few)) SAY("no limits\n");
+    a = left_ask(v, &m, root, EXPORT_);
+    if (setrlimit(RLIMIT_FSIZE, &all)) SAY("no limits\n");
+    now = (Bytes){0};
+    if (jot_yes(jot_get(a, "ok"))) SAY("a manifest without room for it, and all is well\n");
+    if (!file_load(&m, glb, 1 << 24, &now, &w)) SAY("%s\n", w.why);
+    if (now.n != was.n || memcmp(now.p, was.p, was.n)) SAY("refused, and the model is a new one\n");
+    a = left_ask(v, &m, root, EXPORT_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    // A half of a program that is gone goes with the next write in its place; that of one that is there, and somebody else's file, stay.
+    const char *half = jot_fmt(&m, "%s/art.brief.json.part-%d-0", root, (int)gone), *live = jot_fmt(&m, "%s/art.brief.json.part-%d-9999", root, (int)getpid()), *like = jot_fmt(&m, "%s/art.brief.json.part-%d", root, (int)gone);
+    put(half, "x", 1);
+    put(live, "x", 1);
+    put(like, "x", 1);
+    a = left_ask(v, &m, root, BRIEF_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    if (!access(half, F_OK)) SAY("a dead program's half is there\n");
+    if (access(live, F_OK) || access(like, F_OK)) SAY("another's file was taken away\n");
+    // One that has ended and that nobody has waited for yet is as good as gone.
+    const pid_t late = fork();
+    if (!late) _exit(0);
+    siginfo_t info;
+    if (waitid(P_PID, (id_t)late, &info, WEXITED | WNOWAIT)) SAY("no process\n");
+    half = jot_fmt(&m, "%s/art.brief.json.part-%d-0", root, (int)late);
+    put(half, "x", 1);
+    a = left_ask(v, &m, root, BRIEF_);
+    if (!access(half, F_OK)) SAY("the half of one that nobody has waited for is there\n");
+    waitpid(late, NULL, 0);
+    // The film of a program that is gone.
+    const char *film = jot_fmt(&m, "%s/.film-%d-abcdef.mp4", root, (int)gone), *ours = jot_fmt(&m, "%s/.film-%d-abcdef.mp4", root, (int)getpid());
+    put(film, "x", 1);
+    put(ours, "x", 1);
+    if (service_swept(&m, root, 0, 0) != 1 || !access(film, F_OK) || access(ours, F_OK)) SAY("halves of films\n");
+    // What one that made a call by itself says of it meanwhile, half written.
+    const char *say = jot_fmt(&m, "%s/.relay-art/now.%d.json.tmp%d-3", root, (int)gone, (int)gone);
+    put(say, "x", 1);
+    ClientLocal *l = client_local(&m, v, root, jot_read(&m, jot_t("{\"op\":\"build\",\"path\":\"one.star\"}"), &jw));
+    if (!l) SAY("no call to speak of\n");
+    client_local_done(l);
+    if (!access(say, F_OK)) SAY("what a dead program said of its call is there\n");
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("nothing left of what was ended");
+}
 /// Each is (what lies where, an ask): an answer comes, good or not, and none of them ends the program.
 /// Two recipes put into one folder at once: its manifest holds what both did.
 typedef struct { Service *s; const char *root; int which, round; } Into;
@@ -1351,6 +1534,33 @@ static void twins(void) {
     mem_close(&m);
     puts("twins: two things of one file's name are refused");
 }
+static void mixed(const char *folder, int share) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m; mem_open(&m);
+    const char *root = work_in(&m, dir); Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    static const char RULE[] = "[defaults]\nbudget = 2000000\nclose = false\ntexels = [1, 1000000]\n"; put(fmt3(&m, root, "art.toml"), RULE, sizeof RULE - 1);
+    struct dirent **all; const int n = scandir(folder, &all, NULL, alphasort); int had = 0;
+    if (n < 0) SAY("%s: no such folder\n", folder);
+    for (int i = 0; i < n; i++) {
+        const char *name = jot_fmt(&m, "%s", all[i]->d_name);
+        Bytes b = {0}; Wrong no; JsonWrong w; Text word = {0};
+        free(all[i]);
+        if (!jot_ends(jot_t(name), ".star") || i % 4 != share) continue;
+        if (!file_load(&m, fmt3(&m, folder, name), 1 << 20, &b, &no)) SAY("%s: %s\n", name, no.why);
+        put(fmt3(&m, root, name), b.p, b.n);
+        static const char HEAD[] = "# refused: ";
+        if (b.n > sizeof HEAD && !memcmp(b.p, HEAD, sizeof HEAD - 1)) { word.p = (const char *)b.p + sizeof HEAD - 1; while (word.p[word.n] != '\n') word.n++; }
+        for (int k = 0; k < 3; k++) {
+            const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"%s\",\"dir\":\"out%d_%d\"%s,\"root\":\"%s\"}", name, i, k % 2, k % 2 ? ",\"engine\":\"godot\"" : "", root)), &w), -1);
+            const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+            if (word.n ? !strstr(said, jot_fmt(&m, "%.*s", TREE_T(word))) : !jot_yes(jot_get(a, "ok"))) SAY("%s, %d: %s\n", name, k, said);
+        }
+        had++;
+    }
+    free(all);
+    service_close(v); walk(dir, true); mem_close(&m);
+    printf("mixed: %d recipes\n", had);
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -1471,15 +1681,17 @@ static void smalls(unsigned threads) {
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"ue\",\"small\":\"far\"", NULL, "ue/SM_Pot.glb", 1 << 20},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"gd\",\"engine\":\"godot\",\"small\":\"prop\",\"side\":128", NULL, "gd/SM_Pole.glb", 1 << 20},
         {"\"op\":\"convert\",\"path\":\"gd/SM_Pot.glb\",\"out\":\"b.glb\",\"small\":\"far\"", NULL, "b.glb", 61440},
+        {"\"op\":\"convert\",\"path\":\"gd/SM_Pot.glb\",\"out\":\"b.obj\"", NULL, "b.obj", 1 << 20},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A_N.ktx2\"", NULL, "T_A_N.ktx2", 2000},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A.ktx2\",\"pictures\":\"astc6\",\"fine\":20", NULL, "T_A.ktx2", 1500},
-        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"phone\"", "\"unreal\", \"godot\" or \"web\"", "no/SM_Pot.glb", 0},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"phone\"", "\"unreal\", \"godot\", \"web\" or \"any\"", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"kb\":100", "say small=", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"small\":\"tiny\"", "\"far\", \"prop\", \"hero\" or \"figure\"", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"small\":\"prop\",\"together\":\"Set\"", "a file for each", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"web\",\"together\":\"../Set\"", "together", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"web\",\"side\":100", "128, 256", "no/SM_Pot.glb", 0},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"pictures\":\"bc7\"", "etc1s", "no.ktx2", 0},
+        {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.obj\"", "an .obj for a .glb's faces", "no.obj", 0},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"fine\":0", "1 to 100", "no.ktx2", 0},
     };
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -1519,6 +1731,41 @@ static void smalls(unsigned threads) {
     printf("small: %zu asked\n", sizeof ASK / sizeof *ASK);
 }
 
+/// All a recipe puts, as one file: each where it stands and by a name of its own, a mesh once however often it stands there, no hull, a light where one lamp shines.
+static void in_one(unsigned threads) {
+    static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=256)\na.done()\n"
+        "b = Asset(\"SM_Lamp\")\nb.lathe([(0, 0), (.02, 0), (.02, .5), (0, .5)], \"Steel\")\nb.add(solid.ball(.1, at=(0, 0, .6)), \"Bulb\")\nmaterial(\"Bulb\", glow=\"#ffffff\", power=9)\nb.done()\n", PUT[] = "put(\"SM_Pot\", (1, 2, 3))\nput(a, (4, 0, 0), yaw=90)\nput(b, (0, 0, 1))\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *both = jot_fmt(&m, "%s%s", OF, PUT);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 28});
+    put(fmt3(&m, root, "bare.star"), OF, sizeof OF - 1);
+    put(fmt3(&m, root, "all.star"), both, strlen(both));
+    for (int i = 0; i < 3; i++) {
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"convert\",\"path\":\"%s.star\",\"out\":\"%d.glb\"%s,\"root\":\"%s\"}", i ? "all" : "bare", i, i == 2 ? ",\"small\":\"hero\"" : "", root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        Bytes b = {0};
+        Wrong no;
+        const bool is = file_load(&m, jot_fmt(&m, "%s/%d.glb", root, i), 1 << 24, &b, &no);
+        if (!i) { if (is || !strstr(said, "puts nothing anywhere")) SAY("nothing is put and it is written: %s\n", said); continue; }
+        if (!is) { SAY("not written: %s\n", said); continue; }
+        const Tree *d = jot_read(&m, (Text){(const char *)b.p + 20, (size_t)b.p[12] | (size_t)b.p[13] << 8 | (size_t)b.p[14] << 16}, &w);
+        if (!d) { SAY("a file that says nothing\n"); continue; }
+        if (i == 2) { if (jot_get(jot_at(jot_get(d, "scenes"), 0), "nodes")->n != 1 || jot_get(d, "meshes")->n > 3) SAY("small, it is %zu meshes\n", jot_get(d, "meshes")->n); continue; }
+        const char *text = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, d, false)));
+        static const char *const HAS[] = {"\"name\":\"SM_Pot\",\"translation\":[1.0,3.0,-2.0]", "\"name\":\"SM_Pot_2\",\"translation\":[4.0,0.0,-0.0],\"rotation\":[0.0,0.70710677,-0.0,0.70710677]", "\"name\":\"SM_Lamp\"", "KHR_lights_punctual", "\"name\":\"SM_Lamp_Light\""};
+        for (size_t k = 0; k < sizeof HAS / sizeof *HAS; k++) if (!strstr(text, HAS[k])) SAY("one file does not say %s\n%.3000s\n", HAS[k], text);
+        if (jot_get(d, "meshes")->n != 2 || strstr(text, "UCX_") || jot_get(jot_at(jot_get(d, "scenes"), 0), "nodes")->n != 3) SAY("%zu meshes, %zu things, or a hull\n", jot_get(d, "meshes")->n, jot_get(jot_at(jot_get(d, "scenes"), 0), "nodes")->n);
+        const Tree *seen = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"view\",\"path\":\"1.glb\",\"root\":\"%s\"}", root)), &w), -1);
+        if (!jot_is(jot_get(seen, "metres"), "4.25 wide, 2.35 deep, 3.3 high")) SAY("read again it is not what was put: %.*s\n", TREE_T(jot_text(&m, seen, false)));
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("one file: 3 things in 3 places");
+}
 static void kits(unsigned threads) {
     #define SET_ "k = world.pieces(\"Hab\", \"station\", texel=256, pieces=\"used\")\n"
     static const char *const RECIPE[3] = {
@@ -1598,11 +1845,68 @@ static void meant(unsigned threads) {
     mem_close(&m);
     printf("%zu asks as an agent says them\n", sizeof OF / sizeof *OF);
 }
+/// Whether a thing of JSON says null somewhere: glTF has none.
+static bool nothing_in(const Tree *t) { if (t->kind == JSON_NULL) return true; bool is = false; if (t->kind == JSON_OBJECT || t->kind == JSON_LIST) for (size_t i = 0; i < t->n; i++) is |= nothing_in(t->p[i].is); return is; }
+static const Tree *gltf_of(Mem *m, const char *path, Bytes *b) {
+    Wrong no;
+    JsonWrong w;
+    *b = (Bytes){0};
+    if (!file_load(m, path, 1 << 26, b, &no) || b->n < 20) { SAY("%s: %s\n", path, no.why); return jot_null(m); }
+    const size_t n = (size_t)b->p[12] | (size_t)b->p[13] << 8 | (size_t)b->p[14] << 16;
+    const Tree *t = n <= b->n - 20 ? jot_read(m, (Text){(const char *)b->p + 20, n}, &w) : NULL;
+    return t ? t : jot_null(m);
+}
+/// What goes to other people's programs, and what comes from them: a drawn thing, whose files said null; one for any program, whole in itself; a box as three of them write it.
+static void elsewhere(unsigned threads) {
+    static const char DRAWN[] = "look(\"toon\")\na = Asset(\"SM_Pot\")\na.box((.4, .3, .3), mat=\"Oak\")\na.done()\n",
+        WALL[] = "a = Asset(\"SM_Wall\")\na.box((2, .3, 2), at=(0, 0, 1), mat=\"Bricks\", wear_all=.5)\na.box((.3, .3, .3), at=(0, -.4, .2), mat=\"Gold\")\na.done(collide=\"box\")\ntex.tile(\"T_Bricks\", tex.like(\"brick\"), size=256, metres=2)\n",
+        OBJ[] = "mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nv 1 2 0\nv 0 0 3\nv 1 0 3\nv 0 2 3\nv 1 2 3\nusemtl Red\nf 1 3 4 2\nf 5 6 8 7\nf 1 2 6 5\nf 3 7 8 4\nf 1 5 7 3\nf 2 4 8 6\n", MTL[] = "newmtl Red\nKd .8 .05 .04\n",
+        PLY[] = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 0 1\n3 0 1 2\n",
+        STL[] = "solid a\nfacet normal 0 0 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 1\nendloop\nendfacet\nendsolid a\n";
+    static const struct { const char *req, *has; } ASK[] = {
+        {"\"op\":\"export\",\"recipe\":\"drawn.star\",\"dir\":\"ue\"", "\"ok\":true"}, {"\"op\":\"export\",\"recipe\":\"wall.star\",\"dir\":\"any\",\"engine\":\"any\"", "\"ok\":true"},
+        {"\"op\":\"export\",\"recipe\":\"drawn.star\",\"dir\":\"dry\",\"engine\":\"any\"", "ink lines"},
+        {"\"op\":\"check\",\"path\":\"a.obj\"", "12 tris, 1 part, 1 loose piece, 1 material; 1.000 x 3.000 x 2.000 m"}, {"\"op\":\"check\",\"path\":\"a.ply\"", "1 tris"}, {"\"op\":\"check\",\"path\":\"a.stl\"", "1 tris"},
+        {"\"op\":\"convert\",\"path\":\"a.obj\",\"out\":\"b.glb\"", "\"ok\":true"}, {"\"op\":\"check\",\"path\":\"a.dae\"", ".dae is not read: from the program that made it, export a .glb"}, {"\"op\":\"adopt\",\"path\":\"a.dae\"", ".dae is not read"}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 28});
+    put(fmt3(&m, root, "drawn.star"), DRAWN, sizeof DRAWN - 1); put(fmt3(&m, root, "wall.star"), WALL, sizeof WALL - 1); put(fmt3(&m, root, "a.obj"), OBJ, sizeof OBJ - 1); put(fmt3(&m, root, "a.mtl"), MTL, sizeof MTL - 1);
+    put(fmt3(&m, root, "a.ply"), PLY, sizeof PLY - 1); put(fmt3(&m, root, "a.stl"), STL, sizeof STL - 1); put(fmt3(&m, root, "a.dae"), "<COLLADA/>", 10);
+    for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"root\":\"%s\"}", ASK[i].req, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!strstr(said, ASK[i].has)) SAY("%s does not say %s:\n%s\n", ASK[i].req, ASK[i].has, said);
+    }
+    Bytes b;
+    const Tree *drawn = gltf_of(&m, fmt3(&m, root, "ue/SM_Pot.glb"), &b), *wall = gltf_of(&m, fmt3(&m, root, "any/SM_Wall.glb"), &b), *mats = jot_get(wall, "materials"), *nodes = jot_get(wall, "nodes"), *pics = jot_get(wall, "images");
+    if (drawn->kind != JSON_OBJECT || nothing_in(drawn)) SAY("a drawn thing's file says null, which is no glTF\n");
+    const Tree *dry = jot_get(gltf_of(&m, fmt3(&m, root, "dry/SM_Pot.glb"), &b), "materials");
+    if (dry->kind != JSON_LIST || dry->n != jot_get(drawn, "materials")->n - 1) SAY("one for any program is black with ink from behind\n");
+    wall = gltf_of(&m, fmt3(&m, root, "any/SM_Wall.glb"), &b);
+    if (wall->kind != JSON_OBJECT || nothing_in(wall)) SAY("one for any program says null\n");
+    for (size_t i = 0; nodes->kind == JSON_LIST && i < nodes->n; i++) { Text t; if (jot_word(jot_get(nodes->p[i].is, "name"), &t) && jot_starts(t, "UCX_")) SAY("one for any program has a hull in it\n"); }
+    if (mats->kind != JSON_LIST || mats->n != 2) SAY("one for any program has %zu materials\n", mats->n);
+    for (size_t i = 0; mats->kind == JSON_LIST && i < mats->n; i++) if (jot_get(mats->p[i].is, "pbrMetallicRoughness")->kind != JSON_OBJECT) SAY("one for any program leaves a material to its name\n");
+    if (pics->kind != JSON_LIST || !pics->n) SAY("one for any program has no picture\n");
+    for (size_t i = 0; pics->kind == JSON_LIST && i < pics->n; i++) if (!jot_none(jot_get(pics->p[i].is, "uri"))) SAY("one for any program has a picture that lies beside it\n");
+    if (memmem(b.p, b.n, "\"COLOR_0\"", 9)) SAY("one for any program shows its wear as a colour\n");
+    const Tree *red = jot_at(jot_get(jot_get(jot_at(jot_get(gltf_of(&m, fmt3(&m, root, "b.glb"), &b), "materials"), 0), "pbrMetallicRoughness"), "baseColorFactor"), 0);
+    double x = 0.;
+    if (!jot_f64(red, &x) || fabs(x - .8) > 1e-3) SAY("an .obj's red is %g\n", x);
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("elsewhere: whole in itself, and theirs are read");
+}
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
     if (argc > 1 && !strcmp(argv[1], "asks")) return guard_work(argc - 2, argv + 2);
-    if (argc != 3) return 2;
+    if (argc != 3 && !(argc == 4 && !strcmp(argv[1], "mixed"))) return 2;
     if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]), 41);
     else if (!strcmp(argv[1], "more")) calls(atoi(argv[2]), 97);
     else if (!strcmp(argv[1], "side")) side(atoi(argv[2]));
@@ -1611,12 +1915,18 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "ends")) falls(atoi(argv[2]), true);
     else if (!strcmp(argv[1], "states")) states();
     else if (!strcmp(argv[1], "twins")) twins();
+    else if (!strcmp(argv[1], "mixed")) mixed(argv[2], argc > 3 ? atoi(argv[3]) : 0);
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
+    else if (!strcmp(argv[1], "left")) left();
+    else if (!strcmp(argv[1], "hunted")) hunted(atoi(argv[2]));
+    else if (!strcmp(argv[1], "tally")) tally(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "covers")) covers((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "elsewhere")) elsewhere((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "one")) in_one((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "glass")) glass();
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));

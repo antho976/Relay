@@ -1,6 +1,7 @@
 // src/tex/way.rs in C: lines of a recipe laid on a model's surface, and which way the grain runs on each piece of a layout.
 #include "paint/way.h"
 #include <float.h>
+#include "base/eight.h"
 #include "base/sort.h"
 #include "paint/paint.h"
 
@@ -200,6 +201,26 @@ Laid way_laid(Mem *m, const PaintWay *way, const Bvh *all, const Bvh *own) {
         }
     }
     o.lost = every ? (float)lost / (float)every : 1.f;
+    for (size_t i = 0, to; i < o.segs.n; i = to) {
+        WayRun r = {.from = (uint32_t)i};
+        V3 lo = o.segs.p[i].a, hi = lo;
+        for (to = i; to < o.segs.n && to < i + 8 && o.segs.p[to].strand == o.segs.p[i].strand; to++) for (int k = 0; k < 3; k++) {
+            lo.c[k] = leastf(lo.c[k], leastf(o.segs.p[to].a.c[k], o.segs.p[to].b.c[k]));
+            hi.c[k] = mostf(hi.c[k], mostf(o.segs.p[to].a.c[k], o.segs.p[to].b.c[k]));
+        }
+        r.many = (uint32_t)(to - i);
+        r.mid = lerp(lo, hi, .5f);
+        for (size_t k = i; k < to; k++) r.r = mostf(r.r, mostf(len(sub(o.segs.p[k].a, r.mid)), len(sub(o.segs.p[k].b, r.mid))));
+        WayLot lot;
+        for (size_t k = 0; k < 8; k++) {
+            const Seg *s = &o.segs.p[i + k < to ? i + k : to - 1];
+            const V3 e = sub(s->b, s->a);
+            for (int j = 0; j < 3; j++) { lot.a[j][k] = s->a.c[j]; lot.e[j][k] = e.c[j]; lot.n[j][k] = s->n.c[j]; }
+            lot.by[k] = s->along * s->along;
+        }
+        PUSH(m, o.runs, r);
+        PUSH(m, o.lots, lot);
+    }
     mem_close(&mem);
     return o;
 }
@@ -223,24 +244,25 @@ LIST(const Seg *, SegRefs);
 typedef struct { float d, along, q; const Seg *of; bool behind; } Best;
 /// As if it were this much farther: a line on what faces away.
 #define ROUND_ 0.06f
-static Best pick(const SegRefs *of, V3 p, V3 n) {
+/// One more length looked at.
+static inline void nearest_of(Best *best, const Seg *s, V3 p, V3 n) {
+    float t, d = seg_off(s, p, &t);
+    // The far side of a thin thing is not beside the line, however near: only farther round.
+    bool behind = dot(s->n, n) < -0.2f;
+    if (behind) { float r = sqrtf(d) + ROUND_; d = r * r; }
+    // Past a corner both of its sides are as near: the one it lies more squarely beside says which side it is on.
+    float tie = best->d * 1e-4f + 1e-12f;
+    if (d > best->d + tie) return;
+    V3 way = sub(s->b, s->a), e = sub(p, add(s->a, mul(way, t)));
+    float q = fabsf(dot(cross(way, s->n), e)) / mostf(s->along * len(e), 1e-12f);
+    if (d < best->d - tie || q > best->q) *best = (Best){d, s->from + t * s->along, q, s, behind};
+}
+static Best pick_plain(const SegRefs *of, V3 p, V3 n) {
     Best best = {1.f, 0.f, 0.f, NULL, false};                // farther from a line than a metre is only far
-    for (size_t k = 0; k < of->n; k++) {
-        const Seg *s = of->p[k];
-        float t, d = seg_off(s, p, &t);
-        // The far side of a thin thing is not beside the line, however near: only farther round.
-        bool behind = dot(s->n, n) < -0.2f;
-        if (behind) { float r = sqrtf(d) + ROUND_; d = r * r; }
-        // Past a corner both of its sides are as near: the one it lies more squarely beside says which side it is on.
-        float tie = best.d * 1e-4f + 1e-12f;
-        if (d > best.d + tie) continue;
-        V3 way = sub(s->b, s->a), e = sub(p, add(s->a, mul(way, t)));
-        float q = fabsf(dot(cross(way, s->n), e)) / mostf(s->along * len(e), 1e-12f);
-        if (d < best.d - tie || q > best.q) best = (Best){d, s->from + t * s->along, q, s, behind};
-    }
+    for (size_t k = 0; k < of->n; k++) nearest_of(&best, of->p[k], p, n);
     return best;
 }
-void way_at(const Laid *l, const Batch *b, Offs out) {
+void way_at_plain(const Laid *l, const Batch *b, Offs out) {
     enum { FEW = 16 };
     if (out.n != b->p.n || b->n.n != b->p.n) give_up("a line asked for places without a way out of them");
     Mem mem;
@@ -268,7 +290,7 @@ void way_at(const Laid *l, const Batch *b, Offs out) {
         for (size_t i = 0; i < those.n; i++) if (far.p[i] <= near * near) some.p[some.n++] = those.p[i];
         for (size_t i = 0; i < n; i++) {
             V3 p = b->p.p[k + i];
-            Best best = pick(&some, p, b->n.p[k + i]);
+            Best best = pick_plain(&some, p, b->n.p[k + i]);
             if (best.behind || !best.of) {
                 if (!wide_.n) {
                     least_ = FLT_MAX;
@@ -276,9 +298,142 @@ void way_at(const Laid *l, const Batch *b, Offs out) {
                     near = sqrtf(least_) + 2.f * r + ROUND_ + 1e-4f;
                     for (size_t s = 0; s < segs; s++) if (seg_off(&l->segs.p[s], mid, &t) <= near * near) PUSH(&mem, wide_, &l->segs.p[s]);
                 }
-                best = pick(&wide_, p, b->n.p[k + i]);
+                best = pick_plain(&wide_, p, b->n.p[k + i]);
             }
             float side = best.of ? dot(cross(sub(best.of->b, best.of->a), best.of->n), sub(p, best.of->a)) : 1.f;
+            out.p[k + i] = (Off){sqrtf(best.d), best.along, side < 0.f ? -1.f : 1.f};
+        }
+    }
+    mem_close(&mem);
+}
+
+// ---- eight lengths at a time
+typedef float E8 __attribute__((vector_size(32)));
+typedef uint32_t B8 __attribute__((vector_size(32)));
+#define EITHER(m, a, b) ((E8)(((B8)(m) & (B8)(a)) | (~(B8)(m) & (B8)(b))))
+/// A run of a line, and which of its lengths count: all ones where one does.
+typedef struct { uint32_t run, is[8]; } RunRef;
+LIST(RunRef, RunRefs);
+#define counts(r) ({ B8 o_; memcpy(&o_, (r)->is, 32); o_; })
+/// `seg_off` of a run's lengths; `way`: with what lies behind it that much farther, NULL for none.
+HOT void lot_off(const WayLot *r, const V3 *p, const V3 *way, E8 *out) {
+    E8 a[3], e[3], d[3], by;
+    for (int k = 0; k < 3; k++) { memcpy(&a[k], r->a[k], 32); memcpy(&e[k], r->e[k], 32); d[k] = p->c[k] - a[k]; }
+    memcpy(&by, r->by, 32);
+    E8 t = (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / by;
+    t = EITHER(t < 0.f, (E8){0}, EITHER(t > 1.f, 1.f - (E8){0}, t));
+    for (int k = 0; k < 3; k++) d[k] = p->c[k] - (a[k] + e[k] * t);
+    E8 off = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if (way) {
+        E8 o[3], far = off;
+        for (int k = 0; k < 3; k++) memcpy(&o[k], r->n[k], 32);
+        // The far side of a thin thing is not beside the line, however near: only farther round.
+        const E8 turned = o[0] * way->c[0] + o[1] * way->c[1] + o[2] * way->c[2];
+        for (int k = 0; k < 8; k++) far[k] = sqrtf(far[k]);
+        off = EITHER(turned < -0.2f, (far + ROUND_) * (far + ROUND_), off);
+    }
+    *out = off;
+}
+HOT bool any_of(const B8 *is) { uint64_t two[4]; memcpy(two, is, 32); return two[0] | two[1] | two[2] | two[3]; }
+HOT float least_of(const E8 *x) { float o = (*x)[0]; for (int k = 1; k < 8; k++) o = leastf(o, (*x)[k]); return o; }
+/// Of some runs the lengths that are no farther from `mid` than the nearest of them and `more`, in their order. `room`: ten numbers a run.
+HOT void runs_near_body(const Laid *l, const RunRef *of, size_t n, V3 mid, float more, float *room, RunRef *out, size_t *many) {
+    float *low = room, *far = room + n, *known = room + n * 9, least_ = FLT_MAX;
+    const float large = len(mid);
+    size_t first = 0;
+    // None of a run is nearer than its ball. Places are rounded, the more the farther out they lie: a hair less, then.
+    for (size_t i = 0; i < n; i++) {
+        const WayRun *r = &l->runs.p[of[i].run];
+        low[i] = mostf((len(sub(r->mid, mid)) - r->r) * 0.999f - (large + r->r) * 4e-6f - 1e-7f, 0.f);
+        known[i] = 0.f;
+        if (low[i] < low[first]) first = i;
+    }
+    #define LOOK(i) do { E8 x_; lot_off(&l->lots.p[of[i].run], &mid, NULL, &x_); const B8 is_ = counts(&of[i]); x_ = EITHER(is_, x_, FLT_MAX - (E8){0}); memcpy(far + (i) * 8, &x_, 32); least_ = leastf(least_, least_of(&x_)); known[i] = 1.f; } while (0)
+    if (n) LOOK(first);
+    for (size_t i = 0; i < n; i++) if (known[i] == 0.f && !(low[i] * low[i] > least_)) LOOK(i);
+    const float near = sqrtf(least_) + more;
+    size_t m = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (low[i] > near) continue;
+        if (known[i] == 0.f) LOOK(i);
+        E8 x;
+        memcpy(&x, far + i * 8, 32);
+        const B8 is = (B8)(x <= near * near) & counts(&of[i]);
+        if (any_of(&is)) { out[m].run = of[i].run; memcpy(out[m++].is, &is, 32); }
+    }
+    *many = m;
+    #undef LOOK
+}
+TWICE(runs_near, (const Laid *l, const RunRef *of, size_t n, V3 mid, float more, float *room, RunRef *out, size_t *many), (l, of, n, mid, more, room, out, many))
+static inline float tie_of(float d) { return d * 1e-4f + 1e-12f; }           // of two that are as near
+/// How far each length of some runs is from `p`, into `out`; which of the runs have any that is no farther than `upto`, for those alone decide.
+HOT void runs_off_body(const Laid *l, const RunRef *of, size_t n, V3 p, V3 way, float *out, float *upto, uint32_t *that, size_t *many) {
+    E8 all = FLT_MAX - (E8){0};
+    for (size_t i = 0; i < n; i++) {
+        E8 off;
+        lot_off(&l->lots.p[of[i].run], &p, &way, &off);
+        const B8 is = counts(&of[i]);
+        off = EITHER(is, off, FLT_MAX - (E8){0});
+        memcpy(out + i * 8, &off, 32);
+        all = EITHER(off < all, off, all);
+    }
+    float o = least_of(&all);
+    // Only what is about as near as the nearest has a say. Where nothing lies for two ties past that, what lies beyond neither wins nor keeps another from it.
+    for (int round = 0; round < 8; round++) {
+        const float over = o + 2.5f * tie_of(o);
+        E8 next = o - (E8){0};
+        for (size_t i = 0; i < n; i++) { E8 x; memcpy(&x, out + i * 8, 32); next = EITHER((x <= over) & (x > next), x, next); }
+        float most_ = o;
+        for (int k = 0; k < 8; k++) most_ = mostf(most_, next[k]);
+        if (!(most_ > o)) break;
+        o = round == 7 ? FLT_MAX : most_;
+    }
+    *upto = o;
+    size_t m = 0;
+    for (size_t i = 0; i < n; i++) { E8 x; memcpy(&x, out + i * 8, 32); const B8 is = (B8)(x <= o); if (any_of(&is)) that[m++] = (uint32_t)i; }
+    *many = m;
+}
+TWICE(runs_off, (const Laid *l, const RunRef *of, size_t n, V3 p, V3 way, float *out, float *upto, uint32_t *that, size_t *many), (l, of, n, p, way, out, upto, that, many))
+/// `pick_plain` of the lengths that count.
+static Best pick(const Laid *l, const RunRef *of, size_t runs, V3 p, V3 n, float *off, uint32_t *that) {
+    Best best = {1.f, 0.f, 0.f, NULL, false};
+    float most_;
+    size_t many;
+    runs_off(l, of, runs, p, n, off, &most_, that, &many);
+    for (size_t i = 0; i < many; i++) for (uint32_t k = 0; k < 8; k++) {
+        const RunRef *r = &of[that[i]];
+        if (r->is[k] && off[that[i] * 8u + k] <= most_) nearest_of(&best, &l->segs.p[l->runs.p[r->run].from + k], p, n);
+    }
+    return best;
+}
+void way_at(const Laid *l, const Batch *b, Offs out) {
+    enum { FEW = 16 };
+    if (out.n != b->p.n || b->n.n != b->p.n) give_up("a line asked for places without a way out of them");
+    const size_t runs = l->runs.n;
+    Mem mem;
+    mem_open(&mem);
+    Floats room = {0};
+    Ids that = {0};
+    RunRefs all = {0}, those = {0}, some = {0}, wide_ = {0};
+    SIZED(&mem, room, runs * 10 + 1); SIZED(&mem, that, runs + 1); SIZED(&mem, all, runs); SIZED(&mem, those, runs); SIZED(&mem, some, runs); SIZED(&mem, wide_, runs);
+    for (size_t i = 0; i < runs; i++) { all.p[i] = (RunRef){.run = (uint32_t)i}; for (uint32_t k = 0; k < l->runs.p[i].many; k++) all.p[i].is[k] = UINT32_MAX; }
+    // Those that can be nearest any of the whole batch, and of them those of a few places.
+    V3 mid;
+    float r = middle(b->p.p, b->p.n, &mid);
+    runs_near(l, all.p, runs, mid, 4.f * r + 1e-4f, room.p, those.p, &those.n);
+    for (size_t k = 0; k < b->p.n; k += FEW) {
+        const size_t n = b->p.n - k < FEW ? b->p.n - k : FEW;
+        r = middle(b->p.p + k, n, &mid);
+        runs_near(l, those.p, those.n, mid, 2.f * r + 1e-4f, room.p, some.p, &some.n);
+        wide_.n = 0;
+        for (size_t i = 0; i < n; i++) {
+            const V3 p = b->p.p[k + i], way = b->n.p[k + i];
+            Best best = pick(l, some.p, some.n, p, way, room.p, that.p);
+            if (best.behind || !best.of) {
+                if (!wide_.n) runs_near(l, all.p, runs, mid, 2.f * r + ROUND_ + 1e-4f, room.p, wide_.p, &wide_.n);
+                best = pick(l, wide_.p, wide_.n, p, way, room.p, that.p);
+            }
+            const float side = best.of ? dot(cross(sub(best.of->b, best.of->a), best.of->n), sub(p, best.of->a)) : 1.f;
             out.p[k + i] = (Off){sqrtf(best.d), best.along, side < 0.f ? -1.f : 1.f};
         }
     }

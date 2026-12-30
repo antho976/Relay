@@ -258,7 +258,7 @@ static void with_picture(Star *s, RTexture **on, Text mat, uint32_t size) {
 static void eyed(Star *s) {
     for (size_t i = 0; i < recipe(s)->assets.n; i++) for (size_t k = 0; k < recipe(s)->assets.p[i].eyes.n; k++) {
         RAssetRecipe *a = &recipe(s)->assets.p[i]; const REyes *e = &a->eyes.p[k];
-        if (!stuff_of(s, e->clear) && !painted(a->texture, e->clear)) say(s, stuff_cornea(e->clear, e->of.back, e->span));
+        if (!stuff_of(s, e->clear) && !painted(a->texture, e->clear)) say(s, stuff_cornea(e->clear, e->of.back, e->of.deep * e->of.r, e->span));
         if (painted(a->texture, e->mat) || stuff_of(s, e->mat) || tiled(s, e->mat) || covered(s, e->mat)) continue;
         if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
         also_painted(s, &a->texture, (RTextMat){e->mat, {stuff_globe_paint(store(s)->m, &e->of)}});
@@ -384,6 +384,7 @@ static RD3Opt tone(const RLayers *l) {
     if (!c) return (RD3Opt){0};
     if (c->is == PAINT_ADOPT || c->is == PAINT_OWN) return (RD3Opt){0};
     if (c->is == PAINT_GLOBE) return (RD3Opt){true, c->globe.color};
+    if (c->is == PAINT_STROKES || c->is == PAINT_BETWEEN) return (RD3Opt){true, stuff_brush_plain(c)};
     if (c->is == PAINT_PRINT) return (RD3Opt){true, stuff_print_plain(&c->print)};
     if (c->is == PAINT_SCAN) return (RD3Opt){true, stuff_scan_plain(&c->scan)};
     return (RD3Opt){true, c->is == PAINT_ONE ? c->one : AT(c->ramp.b, c->ramp.b.n / 2)};
@@ -502,7 +503,7 @@ static void near_stuffs(Star *s) {
 static void clear_eye(Star *s, RFigureRecipe *f, Text skin, const GlobeEye *e) {
     bool there = stuff_of(s, skin) || painted(f->texture, skin);
     for (size_t k = 0; k < f->stuffs.n; k++) there |= recipe_alike(f->stuffs.p[k].name, skin);
-    if (!there) ADD(f->stuffs, stuff_cornea(skin, wide(e->back), f->span));
+    if (!there) ADD(f->stuffs, stuff_cornea(skin, wide(e->back), (double)(e->deep * e->r), f->span));
 }
 static void clear_eyes(Star *s) {
     for (size_t i = 0; i < recipe(s)->figures.n; i++) {

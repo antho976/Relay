@@ -3,12 +3,14 @@
 #include "service/figure.h"
 #include "view/folder.h"
 #include "act/act.h"
+#include "bones/bones.h"
 #include "dress/mend.h"
 #include "dress/swing.h"
 #include "fig/fallen.h"
 #include "fig/fig.h"
 #include "fig/kept.h"
 #include "judge/judge.h"
+#include "keys/keys.h"
 #include "over/over.h"
 #include "reel/reel.h"
 #include "probe/pack.h"
@@ -23,6 +25,7 @@ const char *service_folder(Mem *m, const char *path);
 const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 NearAsk call_near(Star *s);                                  // call/figure.h
 Figure groom_in_strands(Mem *m, const Figure *f);            // groom/cards.h
+const char *retopo_glb_obj(Mem *m, const void *glb, size_t n, const char *name, Bytes *out, size_t *fours, size_t *threes);   // retopo/quads.c
 bool is_alpha(uint32_t c);
 bool is_numeric(uint32_t c);                                 // star/text.c
 
@@ -61,8 +64,7 @@ static uint64_t count(const FigureCall *k, const char *key, uint64_t or_, uint64
 
 // ---- where it comes from
 static bool is_file(const char *p) {
-    const size_t n = strlen(p);
-    return probe_gltf(p) || (n >= 4 && (!strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx")));
+    return probe_file(p);
 }
 /// `Path::file_stem`.
 static const char *stem(Mem *m, const char *path) {
@@ -319,6 +321,7 @@ Tree *service_events(Mem *m, const Figure *f, size_t clip) {
     return told.n ? l : NULL;
 }
 static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds);
+static Tree *bent(FigureCall *k, const Figure *f, double degrees);
 
 // ---- as much of it as an answer needs (src/want.rs)
 /// What was left out of what an answer was made from is told in it; what is wrong is said by all of it, for some of what is not there may only
@@ -351,6 +354,8 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
     FigMaps maps;
     if (!service_figure(k, rel, said(k, "figure"), want, &f, &maps, unmade)) return NULL;
     *folds = folded(&f, unmade);
+    double degrees = 60.;
+    if (!clip && (yes(k, "bend") || jot_f64(get(k, "bend"), &degrees))) return bent(k, &f, degrees);
     if (!clip) return service_figure_said(k, &f, yes(k, "tree"));
     const Clip *c;
     if (!judge_need(own, &f, clip, &c, &why)) return WRONG(k, "%s", why);
@@ -563,11 +568,27 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
         size_t n = strlen(trails.p[i]), j;
         const bool tip = jot_ends(jot_t(trails.p[i]), ".tip");
         while (jot_ends((Text){trails.p[i], n}, ".tip")) n -= 4;
-        if (!bone(k, &f, jot_word_of(m, (Text){trails.p[i], n}), &j)) return NULL;
+        const char *word = jot_word_of(m, (Text){trails.p[i], n});
         ReelTip t = {0};
-        if (tip) t.is = watch_tip(own, &f, j, &t.bone, &t.at);
-        PUSH(own, ask.trails, j);
-        PUSH(own, ask.tips, t);
+        j = rig_joint(&f, word);
+        if (tip && j != NO_BONE) t.is = watch_tip(own, &f, j, &t.bone, &t.at);
+        if (j != NO_BONE && (!tip || t.is)) {
+            PUSH(own, ask.trails, j);
+            PUSH(own, ask.tips, t);
+            continue;
+        }
+        // "tail", "legs", or a bone's tip that holds nothing: the far end of that part.
+        const KeysBody body = keys_body(own, &f);
+        KeysRows parts;
+        if (!keys_find(own, &body, word, &parts, &why)) return WRONG(k, "%s", why);
+        for (size_t q = 0; q < parts.n && ask.trails.n < 16; q++) {
+            const KeysRow *r = &parts.p[q];
+            j = r->bones.p[r->bones.n - 1];
+            // Of a bone of one, its own skin's end or the next joint.
+            const V3 end = j == rig_joint(&f, word) ? trs_from(&(Trs){.t = add(AT(body.rest, j).t, mul(r->line, keys_long(&body, j))), .r = STILL, .s = v3(1.f, 1.f, 1.f)}, &body.rest.p[j]).t : r->end;
+            PUSH(own, ask.trails, j);
+            PUSH(own, ask.tips, ((ReelTip){.bone = j, .at = end, .end = true}));
+        }
     }
     ask.onion = yes(k, "onion");
     const uint32_t asked = (uint32_t)count(k, "size", 260, 64, 1024);
@@ -584,6 +605,35 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
         jot_set(m, v, "size", jot_whole(m, ask.cell));
         jot_set(m, v, "note", jot_say(m, "each picture is %u px, not %u: so many frames and views at that size would be too large a strip", ask.cell, asked));
     }
+    return v;
+}
+/// Each joint bent by itself, a picture each, and what that does to the skin there (c/bones).
+static Tree *bent(FigureCall *k, const Figure *f, double degrees) {
+    Mem *m = k->m, *own = k->own;
+    if (!(degrees >= 5. && degrees <= 150.)) return WRONG(k, "bend is how far each joint is turned, 5 to 150 degrees, not %g", degrees);
+    const Figure bare = unhaired(own, f);
+    const BonesBent b = bones_bend(own, &bare, (float)degrees, 31, k->threads);
+    if (!b.of.n) return WRONG(k, "%s has no joint with skin on both sides of it to bend", f->name);
+    ReelAsk ask = {.paint = REEL_WEIGHTS};
+    ReelSight sight;
+    const Words views = names(k, "views");
+    if (has(k, "paint") && !painted(get(k, "paint"), &ask.paint)) return WRONG(k, "paint is materials, weights or bones");
+    if (!reel_sight(views.n ? views.p[0] : "35", &sight)) return WRONG(k, "%s: a view is front, side, top, back, solid, or degrees to turn it", views.p[0]);
+    PUSH(own, ask.views, sight);
+    for (size_t i = 0; i < b.clip.frames.n; i++) PUSH(own, ask.times, (float)i);
+    ask.cell = (uint32_t)count(k, "size", 260, 64, 500);
+    const ViewSheet sheet = reel_strip(own, &bare, &b.clip, &ask, k->threads);
+    Tree *v = shown(k, f->name, "bent", &sheet);
+    if (!v) return NULL;
+    Tree *l = jot_list(m);
+    for (size_t i = 0; i < b.of.n; i++) {
+        const BonesBend *x = &b.of.p[i];
+        const char *at = x->torn ? jot_fmt(m, ", worst at %.2f %.2f %.2f", (double)x->at.c[0], (double)x->at.c[1], (double)x->at.c[2]) : "";
+        jot_push(m, l, jot_say(m, "%zu %s: drawn out %.1f (worst %.1f), thick %.2f, turned %.2f%s%s", i + 1, AT(f->joints, x->joint).name, (double)x->typical, (double)x->stretch, (double)x->thin, (double)x->twisted, x->torn ? " TEARS" : "", at));
+    }
+    jot_set(m, v, "joints", l);
+    jot_set(m, v, "tears", jot_whole(m, (int64_t)b.broken));
+    jot_set(m, v, "note", jot_say(m, "picture 0 is at rest, then a joint each, bent %g degrees. drawn out: times an edge's length, 1 in 100 is more. thick, turned: what is left of its thickness when bent, when turned about itself", degrees));
     return v;
 }
 Tree *service_film(FigureCall *k) {
@@ -635,13 +685,29 @@ static Tree *as_numbers(FigureCall *k, const char *rel, const char *out) {
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
     return v;
 }
+/// A model as an .obj, its faces of four as such, to go on with in another program (c/retopo).
+static Tree *with_quads(FigureCall *k, const char *rel, const char *out) {
+    Mem *m = k->m;
+    const char *p = service_inside(m, k->root, jot_t(rel), &k->wrong), *why;
+    Bytes b, to = {0};
+    size_t fours, threes;
+    if (!p) return NULL;
+    if ((why = service_read(k->own, p, false, &b)) || (why = retopo_glb_obj(k->own, b.p, b.n, strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel, &to, &fours, &threes))) return WRONG(k, "%s: %s", rel, why);
+    if (!written(k, out, &to)) return NULL;
+    Tree *v = jot_object(m);
+    jot_set(m, v, "written", jot_words(m, jot_t(out)));
+    jot_set(m, v, "quads", jot_whole(m, (int64_t)fours));
+    jot_set(m, v, "tris", jot_whole(m, (int64_t)threes));
+    return v;
+}
 Tree *service_convert(FigureCall *k) {
     Mem *m = k->m, *own = k->own;
     const char *rel = said(k, "path"), *out = said(k, "out"), *why;
     if (!rel) return WRONG(k, "convert needs path");
     if (out && jot_ends(jot_t(out), ".ktx2")) return picture_packed(k, rel, out);
     if (out && jot_ends(jot_t(out), ".npz")) return as_numbers(k, rel, out);
-    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree, a .npz for numpy, or a .ktx2 for a picture");
+    if (out && jot_ends(jot_t(out), ".obj") && jot_ends(jot_t(rel), ".glb")) return with_quads(k, rel, out);
+    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree, a .npz for numpy, a .ktx2 for a picture, or an .obj for a .glb's faces");
     ServiceSmall light;
     if ((why = service_small_ask(m, k->req, false, k->threads, &light))) return WRONG(k, "%s", why);
     light.want.plain = false;

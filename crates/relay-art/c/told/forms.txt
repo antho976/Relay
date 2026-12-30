@@ -15,7 +15,7 @@ solid.form(kind, pose="stand", part="", height, jaw=0, turn={}, like="", seed=0,
   human: pose stand open sit walk, like="old woman, heavy"   skull  skeleton  bird eagle gull parrot: stand open  fish shark: stand swim
   part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn
 .place(name, by=(0, 0, 0))   where that is, (x, y, z), `by` farther on; asked of the form, or of the clay it went into, moved and turned as it
-  is. It stays what it was before a .pull. A wrong name or slider is answered with all there are: _l _r each side, eye ear wrist paw hip knee; nose crown chin throat back tail_tip
+  is. It stays what it was before a .pull. A person's, a beast's: art_spec("forms more"). _l _r each side, eye ear wrist paw hip knee; nose crown chin throat back tail_tip
 seen="photo:1": the pose and build a photo shows. First art_match (topic photo) with 8 to 25 points called as those places: _l, _r its own; elbow,
   wrist, knee, hock the joint's middle, not its tip. Then solid.form("hound", seen="photo:1"), or a list of photos. Bones and sliders come near, a soft pull does the rest;
   it lies and is as large as match has it. Say pose= if you know it. `printed` tells what looks misread. One photo shows no depth: look from other sides.
@@ -34,7 +34,7 @@ Beasts: bulk muscle age 0 to 1; legs neck head= muzzle ears tail claws horns win
 human: open is arms out; part the left ones
   masc muscle 0 to 1, weight 0 to 2, age in years; legs arms shoulders hips head neck hands feet, 1 the usual
   places, each side: eye brow nostril mouth cheek jaw ear temple shoulder breast waist hip seat elbow wrist palm thumb index middle ring pinky
-    (each finger's _tip too) knee ankle heel toe little_toe; one: nose lips chin forehead crown nape throat chest back belly
+    (each finger's _tip too) knee ankle heel toe little_toe; one: nose lips chin forehead crown nape throat neck (its middle) chest back belly
 skull: jaw=.4 opens it. part "cranium", "jaw". masc. each side: eye brow cheek arch temple ear mastoid jaw hinge; one: nose bridge forehead
   crown back teeth teeth_low chin
 skeleton: all of a person's bones, standing. part= hips ribs back_1 to _5 neck_1 neck_2; with _l or _r shoulder upperarm lowerarm hand thigh calf cap foot toes.

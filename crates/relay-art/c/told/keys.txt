@@ -1,0 +1,26 @@
+Moving any body by hand: a person, a beast, or bones of your own (a crab, a lamp, a chair with legs). Its parts are found, not named by you:
+legs (what stands), tail, arms and other rows of bones by name (leg_1_01_l, leg_1_02_l are leg_1_l), body, back, chest, any bone.
+"legs", "legs_l", "arms" mean all of them; a part that is not there is refused with those that are.
+```
+c = f.clip("Look", 2)
+c.pose(0, {"body": "rest", "tail": "rest"}, ease="past")
+c.pose(.5, {"body": "move down .1, turn left 20", "tail": "curl up 60"}, at={"leg_1_l": (.3, -.6, .4)})
+c.pose(2, {"body": "rest", "tail": "rest"}, at={"leg_1_l": None})
+c.plant(weight=1)
+c.spring()
+f.clip("Walk", loop=True).walk(.6, cycles=2)
+```
+c.pose(t, {part: "say, say"}, at={part: place}, ease, add, both, hold=True, arc=1)  each part whole at that time, smooth between
+  turn up 30, lean ahead 15, curl down 90 (along the row), twist 20: degrees. move left .1: metres. fold .7: of its length. rest
+  ways: ahead back left right up down in out
+  at: where a hand, foot or tip shall be: a place, a bone, "bone+.." or None (free again). It goes round its joint: arc=0 straight.
+  hold: legs nothing is said of stay where they stood. Feet moved over the floor are lifted on the way
+  ease: the way from here to the next pose: past (overshoots, settles), back (winds up first), bounce, or one of art_spec("clips")
+c.walk(speed, cycles)  any number of legs; none, or one: it hops. Stiff legs rock. gait="crawl" "trot" "pace" "hop"; legs={"leg_1_l": 0, ..}
+  when each comes down; stand= lift= bob= sway= lean= crouch= way= turn= path= start= stop= slope= over= as on two legs
+c.plant(weight=1)  what stands stays, the body comes over it until it is balanced (0 to 1)
+c.spring()  all that hangs loose (tail, arms of a jellyfish, ears) follows late by itself; put it last
+c.speed(.5, start=.4, end=.8)  only that stretch slower or faster, eased in and out
+c.layer("Flap", ["arms"], fit=True)  a loop's rounds stretched to fit this loop
+c.mirror()  sides by name, or by place where names say none
+See arcs and spacing: art_film(.., trails=["tail", "leg_1_l", "hand_r.tip"]): the way of a part's far end, a dot a frame: close together is slow.

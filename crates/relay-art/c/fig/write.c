@@ -697,6 +697,7 @@ Bytes fig_write(Mem *m, const Figure *f, const FigMaps *maps, bool skinned) {
         SET(doc, "meshes", l);
         stuff_uncoloured(m, doc, b->says, b->views);
         stuff_listed(m, doc);
+        stuff_unsaid(doc);
     }
     return pack(b, doc);
 }

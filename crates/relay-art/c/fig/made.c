@@ -2,6 +2,7 @@
 // with `take` of src/rig/act.rs.
 #include "fig/ask.h"
 #include "fig/body.h"
+#include "fig/solid.h"
 #include "fig/fig.h"
 #include "fig/hair.h"
 #include "fig/say.h"
@@ -20,6 +21,8 @@
 #include "human/kept.h"
 #include "fig/copy.h"
 #include "fig/kept.h"
+#include "open/open.h"
+#include "open/steps.h"
 #include "look/body.h"
 #include "other/blake3/blake3.h"
 
@@ -129,7 +132,7 @@ static bool taped(const RAct *a) { return a->is == ACT_FACE2 && a->face2->how ==
 /// `body`: what names `f` (`fig_known`), NULL: nothing is kept of it. `whose`: the recipe of it.
 static bool clipped(Mem *m, const Figure *f, const RFigureRecipe *whose, const uint8_t *body, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
     Clipping k = {n}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
-    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth, .harness = armoured};
+    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .speaks = talk_seconds, .lives = lives, .girth = girth, .harness = armoured};
     *at = r->span;
     if (!staged(m, r, n, &stage, at, why)) return false;
     // One an earlier run made is there. What is taken out of a file is not kept: the file may be another by now.
@@ -376,22 +379,26 @@ static void mended_before(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Fla
 
 /// All of it in `m`, which is this figure's alone: after each step what nothing holds any more is let go. `again`: all clips are wanted after all.
 static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, bool *again, RSpan *at, const char **why) {
+    RFigureRecipe whole = *r;                                    // before anything was taken from it
+    whole.opens = (ROpenSteps){0};
     const bool still = want->still; Figure f = {0}; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on = {0}; FollowSims sims = {0}; struct FigHair *hair = NULL;
     // Everything here that points anywhere and is used after a step: one more of these variables is one more root.
 #define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(made), MEM_ROOT(all), MEM_ROOT(on), MEM_ROOT(sims), MEM_ROOT(hair), MEM_ROOT(*out))
     *out = (FigMade){0};
     if (r->folk && n->ask && n->ask->folk) { *at = r->span; if (!n->ask->folk(n->ask->of, m, r, &f, &out->lods, &shares, &out->maps, why)) return false; }
-    else if (!soon(m, r, n, at, why) || !fig_body_once(m, r, n, &f, at, why)) return false;
+    else if (!soon(m, r, n, at, why) || !fig_body_once(m, &whole, n, &f, at, why)) return false;
     STEP_DONE();
-    if (r->texture && !fig_painted(m, r, n, &f, &out->maps, &out->px, at, why)) return false;
+    if (r->texture && !fig_painted(m, &whole, n, &f, &out->maps, &out->px, at, why)) return false;
     STEP_DONE();
+    if (r->opens.n) { if (!open_steps(m, r, n, &f, &out->maps, at, why)) return false; STEP_DONE(); }
     out->many = shares;
     if (!r->folk) out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
     *at = r->texture ? r->texture->span : r->span;
     for (size_t i = 0; i < shares && !r->folk; i++) {
         size_t tris = place((double)faces_of(&f.mesh) * r->done->lods.p[i]);
-        if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
+        if (!fig_fewer_once(m, n, &f, f.clips, tris > 4 ? tris : 4, &out->lods[i], why)) return false;
         out->lods[i].clips = (Clips){0};
+        { const bool own_ = mesh_layer(&f.mesh, "named") != NULL; const Words *names = own_ ? &f.named : &f.mats; const char *lost = fig_lost(m, &f.mesh, &out->lods[i].mesh, names->p, names->n, i + 1, n->threads); if (lost) PUSH(m, f.notes, lost); }
         if (r->texture) { out->lods[i].mesh = fig_lent(m, &out->lods[i].mesh); fig_untinted(m, &out->lods[i].mesh); }
         STEP_DONE();
     }
@@ -403,6 +410,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     on = wanted(m, &r->clips, want);
     if (want->many && !still && out->alike & FIG_ANY_CLIP) FILL(on, 1);
     if (!clips(m, &f, r, &r->clips, on, n, &made, at, why)) return false;
+    for (size_t i = 0; i < made.n; i++) open_echo(m, &f, &made.p[i]);
     STEP_DONE();
     f.blend = (Blends){0};
     for (size_t i = 0; i < r->blend.n; i++) {
@@ -465,9 +473,9 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
         *at = r->span;
         if (faces_of(&f.mesh) > many) {
             Figure low; Clips by = f.clips;
-            if (!fig_fewer(m, &f, by, many > 4 ? many : 4, n->threads, &low, why)) return false;
+            if (!fig_fewer_once(m, n, &f, by, many > 4 ? many : 4, &low, why)) return false;
             f = low;
-            for (size_t i = 0; i < shares; i++) { size_t tris = place((double)many * r->done->lods.p[i]); if (!fig_fewer(m, &out->lods[i], by, tris > 4 ? tris : 4, n->threads, &low, why)) return false; out->lods[i] = low; }
+            for (size_t i = 0; i < shares; i++) { size_t tris = place((double)many * r->done->lods.p[i]); if (!fig_fewer_once(m, n, &out->lods[i], by, tris > 4 ? tris : 4, &low, why)) return false; out->lods[i] = low; }
         }
     }
     if (hair) fig_hair_onto(m, hair, &f, out->lods, shares, &out->maps);

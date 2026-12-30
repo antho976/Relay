@@ -9,6 +9,7 @@
 #include "stuff/punch.h"
 #include "stuff/visage.h"
 #include "fish/scales.h"
+#include "brush/brush.h"
 #include "paint/again.h"
 #include <float.h>
 
@@ -23,12 +24,16 @@ typedef struct { const char *said; const VisageStrokes *of; } Drawn1;
 LIST(Drawn1, Drawn1s);
 typedef struct { const char *set; const PunchLaid *of; } Punched;
 LIST(Punched, Puncheds);
+typedef struct { const char *set; const BrushLaid *of; } Stroked;
+LIST(Stroked, Strokeds);
 typedef struct { const char *bird; const void *laid; } Plumes1;
 LIST(Plumes1, Plumes1s);
 typedef struct {
     const StuffKit *kit;
     const Painting *p;
     Puncheds punched;
+    Strokeds stroked;
+    BrushParts parts;              // each part by itself, where it is asked how near the next is
     const Bvh *tree;               // of what a photograph is asked of
     Plumes1s plumes;               // on birds
     OrnSets sets;
@@ -173,6 +178,11 @@ static void much_of(void *of, const PunchSpot *at, size_t n, float *out) {
         const uint32_t *v = SPAN(body->corners, (size_t)at[i].tri * 3, 3);
         PUSH(&b.mem, b.p, at[i].p);
         PUSH(&b.mem, b.n, at[i].n);
+        // Laid flat by the side it faces, as where a mesh is shaped (paint_numbers).
+        const V3 p = at[i].p, f = at[i].n;
+        const int a = fabsf(f.c[0]) >= fabsf(f.c[1]) && fabsf(f.c[0]) >= fabsf(f.c[2]) ? 0 : fabsf(f.c[1]) >= fabsf(f.c[2]) ? 1 : 2;
+        PUSH(&b.mem, b.flat, a == 0 ? (V2){{p.c[1], p.c[2]}} : a == 1 ? (V2){{p.c[0], p.c[2]}} : (V2){{p.c[0], p.c[1]}});
+        PUSH(&b.mem, b.uv, (V2){{0.f, 0.f}});
         PUSH(&b.mem, b.part, part ? part[at[i].tri] : 0);
         PUSH(&b.mem, b.of, ((Round){{v[0], v[1], v[2]}, {at[i].w[0], at[i].w[1], at[i].w[2]}}));
     }
@@ -200,6 +210,53 @@ static void find_punched(Mem *own, StuffFound *o, Words *notes) {
         PUSH(p->m, o->punched, ((Punched){lasting(p->m, a->set), punch_laid(p->m, a->of, &on, notes)}));
     }
 }
+// ---- strokes of a brush
+static bool of_strokes(const void *of, const Field *f) { return kind_of(f) == STUFF_STROKES && !strcmp(((const StrokesAsk *)f->what)->set, of); }
+typedef struct { Asking on, tone; } Asking2;
+static void on_of(void *of, const PunchSpot *at, size_t n, float *out) { much_of(&((Asking2 *)of)->on, at, n, out); }
+static void tone_of(void *of, const PunchSpot *at, size_t n, float *out) { much_of(&((Asking2 *)of)->tone, at, n, out); }
+static void find_stroked(Mem *own, StuffFound *o, Words *notes) {
+    const Painting *p = o->p;
+    const uint32_t *slot = by_face(p->body, "mat");
+    for (size_t i = 0; i < p->named.n; i++) {
+        if (kind_of(p->named.p[i]) == STUFF_JOINT && !o->parts.n) o->parts = brush_parts(p->m, p->body, p->threads);
+        if (kind_of(p->named.p[i]) != STUFF_STROKES) continue;
+        const StrokesAsk *a = p->named.p[i]->what;
+        bool had = false;
+        for (size_t k = 0; k < o->stroked.n && !had; k++) had = !strcmp(o->stroked.p[k].set, a->set);
+        if (had) continue;
+        Asking2 w = {{o, a->on, *p->scene}, {o, a->tone, *p->scene}};
+        w.on.scene.above = w.tone.scene.above = (Above){.of = o, .run = run_any, .line = line_of, .off = off_of};
+        BrushOn on = {.on = {.p = p, .line = a->along ? paint_line(p, a->along) : NULL, .of = &w, .much = a->on ? on_of : NULL}, .tone = a->tone ? tone_of : NULL, .part = by_face(p->body, "part"), .frames = p->frames.p, .many = p->frames.n};
+        if (!p->bare && slot) {
+            Flags uses = uses_of(own, p->ask, of_strokes, a->set, true);
+            SIZED(own, on.on.uses, faces_of(p->body));
+            for (size_t f = 0; f < on.on.uses.n; f++) on.on.uses.p[f] = slot[f] < uses.n && uses.p[slot[f]];
+        }
+        PUSH(p->m, o->stroked, ((Stroked){lasting(p->m, a->set), brush_laid(p->m, a->of, &on, notes)}));
+    }
+}
+static const BrushLaid *laid_of(const StuffFound *o, const StrokesAsk *a) { for (size_t i = 0; o && i < o->stroked.n; i++) if (!strcmp(o->stroked.p[i].set, a->set)) return o->stroked.p[i].of; return NULL; }
+/// All that a place has of them, worked out once for what is asked of the same ones: how much, which colour, how thick.
+static const BrushHas *stroked_at(const StuffFound *o, const StrokesAsk *a, Batch *b) {
+    const BrushLaid *l = laid_of(o, a);
+    if (!l) return NULL;
+    bool fresh;
+    BrushHas *had = batch_kept(b, l, sizeof *had, &fresh);
+    if (fresh) brush_has(l, b, had);
+    return had;
+}
+static void run_strokes(const StuffFound *o, const StrokesAsk *a, Batch *b, Floats out) {
+    const BrushHas *had = stroked_at(o, a, b);
+    if (a->paint) {
+        const BrushLaid *l = laid_of(o, a);
+        for (size_t i = 0; i < out.n / 3; i++) { const V3 c = had && had[i].paint > 0.f ? brush_colour(l, &had[i], &a->paint->colours, &a->paint->at, a->paint->sharp) : brush_tone(&a->paint->colours, .5f); for (size_t k = 0; k < 3; k++) out.p[i * 3 + k] = c.c[k]; }
+        return;
+    }
+    if (!had) { FILL(out, 0.f); return; }
+    for (size_t i = 0; i < out.n; i++) { const BrushHas *h = &had[i]; out.p[i] = a->is == STROKES_IS_PAINT ? h->paint : a->is == STROKES_IS_EACH ? h->each : a->is == STROKES_IS_THICK ? h->thick : h->along; }
+}
+
 static void run_punched(const StuffFound *o, const PunchAsk *a, const Batch *b, Floats out) {
     for (size_t i = 0; o && i < o->punched.n; i++) if (!strcmp(o->punched.p[i].set, a->set)) { punch_run(o->punched.p[i].of, a->is, b, out); return; }
     FILL(out, 0.f);
@@ -310,7 +367,7 @@ static void *find_all(void *of, const Painting *p, Words *notes) {
     find_cards(o);
     Mem own;
     mem_open(&own);
-    if (p->bare || !p->ask->tiled) find_punched(&own, o, notes);
+    if (p->bare || !p->ask->tiled) { find_punched(&own, o, notes); find_stroked(&own, o, notes); }
     if (p->bare) { find_placed(o); mem_close(&own); return o; }
     ready_scans(o);
     if (!p->ask->tiled) find_wood(&own, o);
@@ -504,6 +561,11 @@ static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s
         for (size_t i = 0; i < out.n; i++) out.p[i] = globe_at(&g, i).color;
         return true;
     }
+    if (((const What *)scan)->is == STUFF_BETWEEN) { const BetweenAsk *a = scan; brush_between(a->at, a->of, a->many, a->each, a->sharp, b->p, out.p->c); return true; }
+    if (((const What *)scan)->is == STUFF_STROKES) {
+        if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else run_strokes(NULL, scan, b, (Floats){out.p->c, out.n * 3, 0});
+        return true;
+    }
     if (((const What *)scan)->is == STUFF_PRINT) {
         if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else printed_color(NULL, scan, b, out);
         return true;
@@ -535,6 +597,13 @@ static void run_scales(const ScalesAsk *a, const Batch *b, const Scene *s, Float
     }
 }
 
+static void ready_any(void *of, const void *what, unsigned threads) {
+    (void)of; (void)threads;
+    if (((const What *)what)->is != STUFF_HIDE) return;
+    const HideAsk *a = what;
+    const Marked *h = a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL;
+    if (h && h->ready) h->ready(h->of);
+}
 static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats out) {
     const StuffFound *o = of;
     switch (((const What *)what)->is) {
@@ -548,6 +617,9 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_HIDE: { const HideAsk *a = what; marked_run(a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL, a->is, b, out); return; }
         case STUFF_PELT: run_pelt(o, what, b, out); return;
         case STUFF_PUNCH: run_punched(o, what, b, out); return;
+        case STUFF_STROKES: run_strokes(o, what, b, out); return;
+        case STUFF_BETWEEN: { const BetweenAsk *a = what; brush_between(a->at, a->of, a->many, a->each, a->sharp, b->p, out.p); return; }
+        case STUFF_JOINT: if (o) brush_joint(&o->parts, (float)((const JointAsk *)what)->r, b, out); else FILL(out, 0.f); return;
         case STUFF_OWN: own_run(((const OwnAsk *)what)->file, ((const OwnAsk *)what)->is, b, out.p, out.n); return;
         case STUFF_SEEN: punch_seen(((const SeenAsk *)what)->of, o ? o->tree : NULL, b, out); return;
         case STUFF_SERPENT: run_serpent(what, b, out); return;
@@ -603,7 +675,7 @@ static bool grain_of(const void *found, uint32_t face, V3 at, V3 n, Grain *out) 
 
 // ------------------------------------------------------------------ what is told of it, and the fine tiles
 
-static const PaintWay *along_of(void *of, const What *what) { (void)of; return what->is == STUFF_ORNAMENT ? ((const OrnAsk *)(const void *)what)->along : what->is == STUFF_PUNCH ? ((const PunchAsk *)(const void *)what)->along : NULL; }
+static const PaintWay *along_of(void *of, const What *what) { (void)of; return what->is == STUFF_ORNAMENT ? ((const OrnAsk *)(const void *)what)->along : what->is == STUFF_PUNCH ? ((const PunchAsk *)(const void *)what)->along : what->is == STUFF_STROKES ? ((const StrokesAsk *)(const void *)what)->along : NULL; }
 static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
     (void)of;
     if (what->is == STUFF_SCALES) { PUSH(m, *add_, "sea.along"); PUSH(m, *add_, "sea.round"); return true; }
@@ -646,6 +718,6 @@ static bool fine_of(void *of, Mem *m, const FineAsk *f, Bytes *png) {
 }
 
 Stuffs stuff_ways(const StuffKit *kit) {
-    return (Stuffs){.of = (void *)(uintptr_t)kit, .along = along_of, .marks = marks_of, .find = find_all, .above = {.run = run_any, .boards = boards_at, .ends = ends_at, .course = course_of}, .grain = grain_of,
+    return (Stuffs){.of = (void *)(uintptr_t)kit, .along = along_of, .marks = marks_of, .find = find_all, .above = {.run = run_any, .boards = boards_at, .ends = ends_at, .course = course_of, .ready = ready_any}, .grain = grain_of,
         .scans = {.color = color_scan}, .mark = mark_of, .fine = fine_of};
 }

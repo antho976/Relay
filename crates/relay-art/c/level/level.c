@@ -210,11 +210,27 @@ static bool fallen(Mem *m, const RRecipe *r, RPlaceds stood, const Have *h, unsi
     wrong->fix = fix ? recipe_words(fix) : (Text){0};
     return false;
 }
+/// Without the line round what is drawn: it stands off from what it goes round, and a mark lies on what is under it.
+static Mesh unlined(Mem *m, const LevelBuilt *b) {
+    const Layer *slots = mesh_layer(&b->mesh, "mat");
+    Flags own = {0};
+    if (slots && slots->data.kind != OF_U32) slots = NULL;
+    for (size_t f = 0; slots && f < faces_of(&b->mesh); f++) { const uint32_t s = AT(slots->data.u32, f); PUSH(m, own, s >= b->mats.n || !recipe_is(b->mats.p[s], "M_Ink")); }
+    for (size_t f = 0; f < own.n; f++) if (!own.p[f]) return mesh_keep(m, &b->mesh, own);
+    return b->mesh;
+}
 /// What was thrown on all that stands there, once it does.
 static bool marked(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
     DecalOns there = {0};
     DecalWrong no = {0};
-    for (size_t i = 0; i < out->placed.n; i++) { const RPlaced *p = &out->placed.p[i]; const LevelBuilt *b = find(h, p->mesh); if (b) PUSH(m, there, ((DecalOn){p->mesh, &b->mesh, xf_at(p->at, p->rot)})); }
+    LIST(Mesh, Meshes);
+    Meshes bare = {0};
+    SIZED(m, bare, h->names->n);
+    for (size_t i = 0; i < bare.n; i++) bare.p[i] = h->built->p[i] ? unlined(m, h->built->p[i]) : (Mesh){0};
+    for (size_t i = 0; i < out->placed.n; i++) {
+        const RPlaced *p = &out->placed.p[i];
+        for (size_t k = 0; k < bare.n; k++) if (h->built->p[k] && recipe_alike(h->names->p[k], p->mesh)) { PUSH(m, there, ((DecalOn){p->mesh, &bare.p[k], xf_at(p->at, p->rot)})); break; }
+    }
     if (decal_lie(m, r, &there, n->threads, &out->marks, &out->of.said, &no)) return true;
     *wrong = (LevelWrong){no.at, no.message, no.fix};
     return false;

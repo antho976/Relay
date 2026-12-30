@@ -6,7 +6,9 @@
 #include "dress/moves.h"
 #include "dress/dress.h"
 #include "dress/swing.h"
+#include "fig/ask.h"
 #include "fig/copy.h"
+#include "fig/kept.h"
 #include "fig/solid.h"
 #include <stdlib.h>
 
@@ -113,12 +115,12 @@ static V3s aside(Mem *m, const Figure *f) {
     return at;
 }
 static int by_point(const void *a, const void *b) { uint32_t x = ((const Move *)a)->v, y = ((const Move *)b)->v; return (x > y) - (x < y); }
-bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why) {
-    V3sList poses = unlike(m, f, clips, threads); Mesh mesh = marked(m, &f->mesh), low, lower_; Ids to = {0}, from = {0}, was, corners = {0}; V3s at = {0};
+static bool thinner(Mem *m, const Figure *f, V3sList poses, size_t tris, unsigned threads, Figure *out, const char **why) {
+    Mesh mesh = marked(m, &f->mesh), low; Ids to = {0}, from = {0}, was, corners = {0}; V3s at = {0};
     mesh.at = aside(m, f);
     // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
-    if (!fig_posed(m, &mesh, tris, poses.p, poses.n, &low, why)) return false;
-    if (faces_of(&low) > tris) { if (!fig_thinned(m, &low, tris, &lower_, why)) return false; low = lower_; }
+    bool fair;
+    if (!fig_sparser(m, &mesh, tris, poses.p, poses.n, &fair, &low, why)) return false;
     was = were(&low);
     if (was.n != low.corners.n) { *why = "lost its points"; return false; }
     *out = *f;
@@ -127,7 +129,7 @@ bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threa
     FILL(to, UINT32_MAX);
     for (size_t c = 0; c < was.n; c++) {
         uint32_t *t = &AT(to, was.p[c]);
-        if (*t == UINT32_MAX) { *t = (uint32_t)at.n; PUSH(m, from, was.p[c]); PUSH(m, at, AT(f->mesh.at, was.p[c])); PUSH(m, out->skin, AT(f->skin, was.p[c])); }
+        if (*t == UINT32_MAX) { *t = (uint32_t)at.n; PUSH(m, from, was.p[c]); PUSH(m, at, fair ? AT(low.at, AT(low.corners, c)) : AT(f->mesh.at, was.p[c])); PUSH(m, out->skin, AT(f->skin, was.p[c])); }
         PUSH(m, corners, *t);
     }
     low.corners = corners;
@@ -143,6 +145,20 @@ bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threa
         if (x.moves.n) qsort(x.moves.p, x.moves.n, sizeof *x.moves.p, by_point);
         PUSH(m, out->morphs, x);
     }
+    return true;
+}
+bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why) { return thinner(m, f, unlike(m, f, clips, threads), tris, threads, out, why); }
+bool fig_fewer_once(Mem *m, const FigNeeds *n, const Figure *f, Clips clips, size_t tris, Figure *out, const char **why) {
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; uint8_t key[32]; Mem own; Bytes there;
+    const V3sList poses = unlike(m, f, clips, n->threads);
+    if (!l || !fig_thin_known(f, poses.p, poses.n, tris, dress_size(m, f), key)) return thinner(m, f, poses, tris, n->threads, out, why);
+    mem_open(&own);
+    const bool had = l->had_known(n->ask->of, &own, "thinner", key, &there) && fig_thin_kept(m, &there, f, out);
+    mem_close(&own);
+    if (had) return true;
+    const double begun = l->now();
+    if (!thinner(m, f, poses, tris, n->threads, out, why)) return false;
+    l->keep_known(n->ask->of, "thinner", key, begun, fig_thin_keep, out);
     return true;
 }
 

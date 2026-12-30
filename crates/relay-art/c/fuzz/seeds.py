@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """seeds.py <target> <folder>: what a target of c/fuzz begins with, from the repository's own files and a few made here; and beside the folder,
 <target>.dict, the words its texts are written in. The same every time."""
-import base64, glob, io, json, os, random, re, struct, sys, zlib
+import base64, glob, io, json, os, random, re, struct, sys, zipfile, zlib
 
 of, to = sys.argv[1:3]
 top = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
@@ -459,6 +459,21 @@ def by_pil(kinds):
                 pass
 
 
+def npy(kind, shape, values, turned=False):
+    h = f"{{'descr': '{kind}', 'fortran_order': {turned}, 'shape': {shape}, }}"
+    h += " " * (-(len(h) + 11) % 64) + "\n"
+    fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q", "<u4": "I", "|u1": "B", "<u2": "H", "<f2": "e"}[kind]
+    return b"\x93NUMPY\1\0" + struct.pack("<H", len(h)) + h.encode() + struct.pack(f"<{len(values)}{fmt}", *values)
+
+
+def npz(how, **arrays):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", how) as z:
+        for k, a in arrays.items():
+            with z.open(zipfile.ZipInfo(k + ".npy"), "w", force_zip64=True) as f: f.write(a)
+    return b.getvalue()
+
+
 def lines(name):
     return [x for x in read(os.path.join(top, "tests/c_recipe", name)).decode().splitlines() if x and x[0] != "#"]
 
@@ -485,14 +500,24 @@ elif of == "picture":
         put(b)
     by_pil([("WEBP", {"quality": 60}), ("WEBP", {"lossless": True}), ("JPEG", {"quality": 60}), ("JPEG", {"progressive": True}), ("JPEG", {"subsampling": 2, "restart_marker_blocks": 2})])
     dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT"], [b"\xff\xda", b"\xff\xc0", b"\xff\xc2", b"\xff\xc4", b"\xff\xdb", b"\xff\xdd", b"\xff\xd0", b"\xff\xd9", b"\xff\xee\0\x0eAdobe"])
+elif of == "hewn":
+    def blob(f):
+        return bytes(255 if f((x - 15.5) / 12, (y - 15.5) / 12) else 0 for y in range(32) for x in range(32))
+    shapes = [blob(lambda x, y: x * x + y * y < 1), blob(lambda x, y: abs(x) < .4 and abs(y) < 1), blob(lambda x, y: .3 < x * x + y * y < 1), blob(lambda x, y: abs(x) < 1 and abs(y) < .1 or abs(x) < .06), blob(lambda x, y: x < 0 or y > .8), bytes((x * 8 + y * 3) & 255 for y in range(32) for x in range(32))]
+    words = ['{"turn":"front"}', '{"turn":"front","lens":50}', '{"turn":40,"tilt":20,"lens":35}', '{"turn":-60}', '{"turn":"top"}', '{"turn":"back","box":[4,4,28,28]}', '{"turn":0,"polygon":[[4,4],[28,4],[16,30]]}', '{}', '{"turn":89.9}', '{"tilt":89}']
+    for i, w in enumerate(words):
+        for k, b in enumerate(shapes):
+            put(bytes([(i + k) % 8, i % 4, k * 5, (i == 3) * 1, 0, 1]) + w.encode() + bytes(1) + b)
+    dict_of(["front", "right", "back", "left", "top", "below", "bottom", '"turn":', '"tilt":', '"lens":', '"box":', '"polygon":', "[", "]", "1e308", "-0"])
 elif of == "ktx":
     dict_of(["KTXwriter"], [struct.pack("<I", 0xFD2FB528), bytes([0xAB]) + b"KTX 20" + bytes([0xBB, 13, 10, 26, 10])] + [struct.pack("<I", x) for x in (37, 43, 157, 158, 165, 166, 171, 172)])
-elif of in ("glb", "model", "small"):
-    for b in list(glbs()) + (list(glbs_more()) if of != "model" else []):
+elif of in ("glb", "model", "small", "retopo", "eye"):
+    for b in list(glbs()) + (list(glbs_more()) if of not in ("model", "retopo") else []):
         put(b)
-    if of == "model":
+    if of in ("model", "eye"):
         for b in looked_glbs():
             put(b)
+    if of == "model":
         for b in pngs():  # a picture alone is a model too: a sheet that shows it
             put(b)
         put(read(os.path.join(top, "tests/c_fig/body.fbx")))
@@ -503,18 +528,6 @@ elif of in ("glb", "model", "small"):
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of in ("npz", "own"):
-    def npy(kind, shape, values, turned=False):
-        h = f"{{'descr': '{kind}', 'fortran_order': {turned}, 'shape': {shape}, }}"
-        h += " " * (-(len(h) + 11) % 64) + "\n"
-        fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q", "<u4": "I", "|u1": "B", "<u2": "H", "<f2": "e"}[kind]
-        return b"\x93NUMPY\1\0" + struct.pack("<H", len(h)) + h.encode() + struct.pack(f"<{len(values)}{fmt}", *values)
-    import zipfile
-    def npz(how, **arrays):
-        b = io.BytesIO()
-        with zipfile.ZipFile(b, "w", how) as z:
-            for k, a in arrays.items():
-                with z.open(zipfile.ZipInfo(k + ".npy"), "w", force_zip64=True) as f: f.write(a)
-        return b.getvalue()
     v, f = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
     if of == "own":
         # Two triangles on a picture of twenty pixels, its arrays of every kind; and one with a picture beside it.
@@ -543,6 +556,25 @@ elif of == "probe":
     for b in models():
         put(b)
     dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/probe/{p}.c")).decode() for p in ("read", "pack", "plain", "gloss", "unpack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+elif of == "abroad":
+    for b in list(glbs()) + list(models()):
+        put(b)
+    dict_of(["UCX_", "-colonly", "relay_grain", "relay", "tint", "fur", "M_Wall", "Marks", "null", "COLOR_0", "TEXCOORD_1", "TEXCOORD_2", "sparse", "targets", "indices", "values", "baseColorTexture", "normalTexture", "KHR_texture_transform",
+             "extensions", "extras", "bufferView", "inverseBindMatrices", "source", "sampler", "input", "output", "18446744073709551615", "4294967295", "1e300", "-1"])
+elif of == "theirs":
+    at = [(x, y, z) for z in (0, 1) for y in (0, 1) for x in (0, 1)]
+    tri = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4)]
+    v = "".join("v %d %d %d\n" % p for p in at)
+    put("omtllib a.mtl\no Box\n" + v + "vt 0 0\nvt 1 0\nvt .5 1\nvn 0 0 1\nnewmtl Red\nKd .8 0 0\nmap_Kd -s 2 2 a b.png\nusemtl Red\nf 1/1/1 2/2/1 3/3/1\nf -1//1 -2//1 -3//1 -4//1\ng Two\nf 1 2 4 3\n")
+    put("o" + "".join("v %d %d %d 1 .5 0\n" % p for p in at) + "s off\nf 1 2 4 \\\n3\nl 1 2\n")
+    head = "ply\nformat %s 1.0\ncomment TextureFile a.png\nelement vertex 8\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 6\nproperty list uchar int vertex_indices\nproperty list uchar float texcoord\nend_header\n"
+    put("p" + head % "ascii" + "".join("%d %d %d 255 0 9\n" % p for p in at) + "".join("3 %d %d %d 6 0 0 1 0 1 1\n" % t for t in tri))
+    for how, e in (("binary_little_endian", "<"), ("binary_big_endian", ">")):
+        put(b"p" + (head % how).encode() + b"".join(struct.pack(e + "3f3B", *p, 255, 0, 9) for p in at) + b"".join(struct.pack(e + "B3iB6f", 3, *t, 6, 0, 0, 1, 0, 1, 1) for t in tri))
+    put(b"s" + b"solid x".ljust(80) + struct.pack("<I", len(tri)) + b"".join(struct.pack("<3f", 0, 0, 0) + b"".join(struct.pack("<3f", *at[i]) for i in t) + b"\0\0" for t in tri))
+    put("ssolid a\n" + "".join("facet normal 0 0 1\nouter loop\n" + "".join("vertex %d %d %d\n" % at[i] for i in t) + "endloop\nendfacet\n" for t in tri) + "endsolid a\n")
+    dict_of(["mtllib ", "newmtl ", "usemtl ", "map_Kd ", "map_Bump -bm 2 ", "vertex", "facet normal", "endloop", "endfacet", "end_header\n", "element vertex ", "element face ", "property list uchar int vertex_indices\n", "property double x\n",
+             "property float s\n", "property float t\n", "property uchar alpha\n", "comment TextureFile ", "binary_big_endian", "4294967295", "-1", "1e300", "nan", "inf", "\\\n", "Kd ", "Ke ", "Ns ", "Pr ", "Pm ", "Tr ", "texcoord", "texnumber"])
 elif of == "exr":
     for p in files("tests/exr/*.exr"):
         put(read(p))
@@ -576,6 +608,9 @@ elif of == "svg":
 elif of == "flat":
     for i in range(40):
         put(bytes([rng.randrange(8)]) + bytes(rng.randrange(256) if i % 2 else rng.choice((8, 16, 24, 248, 0, 32)) for _ in range(rng.choice((40, 200, 900)))))
+elif of == "edit":
+    for i in range(40):
+        put(bytes(rng.randrange(256) for _ in range(rng.choice((60, 200, 400)))))
 elif of == "star":
     for x in read(os.path.join(top, "tests/c_recipe/written.txt")).decode().split("\n=====\n"):
         put(x)
@@ -589,12 +624,12 @@ elif of == "star":
 elif of in ("recipe", "make"):
     # Made whole, these take 6 to 50 s each before any checker looks on: an hour went by with nothing but them. Their words are in the dictionary.
     long_ = re.compile(r'castle\(|streams=|lake=|"medieval"|weather\(|"rowboat"|"scope"|room\.build\(.*(chair|door|cupboard|wall)\(|room\.bed\(\)|"ribbed"|hollow=\[|ivy\(|plan=|gone=\.4|"jetty|kind="cliff"')
-    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt") + (("goods.txt", "goods_refused.txt") if of == "recipe" else ()):
+    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt", "brushes.txt") + (("goods.txt", "goods_refused.txt", "painting.txt", "refused_painting.txt") if of == "recipe" else ()):
         for x in lines(name):
             if of == "recipe" or not long_.search(x):
                 put(x.split(" # ")[0] if "goods" in name else x)
     if of == "recipe":
-        for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt", "serpents.txt", "fish.txt", "insects.txt", "caves.txt"):
+        for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt"):
             for x in lines(name):
                 put(x.split(" # ")[0])
         for x in re.split(r"(?m)^#### .*\n", read(os.path.join(top, "c/answers/quoted.txt")).decode()):
@@ -603,7 +638,7 @@ elif of in ("recipe", "make"):
     for x in read(os.path.join(top, "tests/whole/small.star")).decode().splitlines():
         if len(x) < 590 and "Asset(" in x:
             put(x)
-    words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "fish.txt", "insects.txt", "caves.txt")), []) if of == "recipe" else []))
+    words = " ".join(lines("calls.txt") + lines("brushes.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt", "painting.txt")), []) if of == "recipe" else []))
     dict_of(re.findall(r"[A-Za-z_]\w*\.\w+\(|\w+=|\"[^\"]{1,20}\"|\b\w{2,20}\b", words))
 elif of == "ask":
     src = "".join(read(p).decode() for q in ("c/ask/*.c", "c/sheet2d/read.c") for p in files(q, 200000))
@@ -646,8 +681,16 @@ elif of == "service":
     asks = re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode()) + re.findall(r'"(\{\\"op.*?\})"\}', read(os.path.join(top, "c/fuzz/fuzz_left.c")).decode())
     for a in asks:
         put(a.replace('\\"', '"').replace("@", "."))
+    for k in ("incense", "smoke", "steam", "chimney", "dust", "fire", "torch", "explosion", "magic"):
+        put(json.dumps({"op": "effect", "kind": k, "out": f"fx/{k}.png", "frames": 2, "size": 48}))
+    for a in ({"op": "grain", "dir": "grain"}, {"op": "trace", "path": "crate.star", "reference": "ref.png"}, {"op": "trace", "reference": "ref.png"}, {"op": "query", "recipe": "crate.star", "q": {"walk": True}}):
+        put(json.dumps(a))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
+elif of == "keys":
+    # Each byte is a small choice (fuzz_keys.c): any of them are a body and what is done to it.
+    for k in range(40):
+        put(bytes(rng.randrange(250) for _ in range(60 + 20 * (k % 12))))
 elif of == "look":
     for t in ('kind = "toon"\npalette = "autumn"\nink = 0.01\nsteps = 3', 'kind = "voxel"\ncell = .1\nleave = ["SM_Moon", "SM_*"]', 'kind = "lowpoly"\npalette = ["#102030", \'#fff\']\ndetail = 2\nchunky = 0.5\nseed = 7',
               'kind = "retro"\nsize = 64\nfps = 15', 'kind = "clay\\")\\nAsset(\\"x"', 'kind = "real"', 'x = [[1]]\ny = {z = 1}', 'kind = "paper"\ndetail = 1e300\nchunky = nan'):
@@ -716,6 +759,11 @@ elif of == "guest":
         put(bytes([k * 37 % 256]) + b)
     names = re.findall(r'"([A-Za-z_:. <*0-9]{3,40})"', read(os.path.join(top, "c/retarget/test.c")).decode().split("static const char *theirs")[0])
     dict_of(sorted({x.replace("*", y).replace("<", z) for x in names for y, z in (("L", "Left"), ("R", "Right"))}) + ["1e300", "-1", "65535"])
+elif of == "bones":
+    # Four bytes that say what is asked, then the file.
+    for k, b in enumerate(list(glbs()) + list(glbs_more())):
+        put(bytes([k * 37 % 256, k % 12, k * 5 % 256, k * 3 % 256]) + b)
+    dict_of(["1e300", "-1", "65535"])
 elif of == "litho":
     for i in range(64):
         put(bytes([i, 90 + i, 100, i * 3, 120, i, i, 77]) + b"PEACHES\nin syrup\n400 g")
@@ -724,6 +772,64 @@ elif of == "lean":
     # What lies in tests/fuzz/lean are real answers; these are the words it looks for.
     put(b'[{"op":"build","recipe":"a.star"},{"assets":[{"asset":"SM_A","tris":1,"ms":6000.5}],"fails":["SM_A: x: y"],"findings":[{"check":"x","severity":"error","message":"y","fix":"z"}]}]')
     dict_of([f'"{w}"' for w in sorted(set(re.findall(r'"([a-z_]{1,16})"', read(os.path.join(top, "c/service/lean.c")).decode())))] + ["1e-300", "-0.0", "1e300", "[]", "{}", "null", '"a_l < b_l [0.10 -0.00 1.00]"', '"a_r < b_r [-0.10 0.00 1.00]"'])
+elif of == "brought":
+    body = read(os.path.join(top, "tests/c_fig/body.fbx"))
+    of_ = {i: end for i, end in enumerate(re.findall(r'^    \{"in(\.\w+)"', read(os.path.join(top, "c/fuzz/fuzz_brought.c")).decode(), re.M))}
+    n20 = 20
+    tri = npy("<f4", (2, 3, 3), [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]); uv = npy("<f4", (2, 3, 2), [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
+    row = b"\2\2\0\x10" + (b"\x90\x40" * 4)
+    jpg = []
+    try:
+        from PIL import Image
+        for more in ({"quality": 60}, {"progressive": True}):
+            b = io.BytesIO()
+            Image.frombytes("RGB", (24, 16), bytes((x * k) % 256 for x in range(24 * 16) for k in (3, 5, 7))).save(b, "JPEG", **more)
+            jpg.append(b.getvalue())
+    except ImportError:
+        pass
+    b = next(glbs())
+    long = struct.unpack("<I", b[12:16])[0]
+    j = json.loads(b[20:20 + long])
+    j["buffers"] = [{"byteLength": len(b) - 28 - long, "uri": "data:application/octet-stream;base64," + base64.b64encode(b[28 + long:]).decode()}]
+    some = "Timecode,BlendShapeCount,JawOpen,EyeBlinkLeft,HeadYaw\r\n" + "".join("00:00:00:%02d.000,61,%.2f,%.2f,.1\r\n" % (i, i / 9, 1 - i / 9) for i in range(9))
+    KINDS = {".glb": list(glbs()) + list(glbs_more()) + list(models())[:6], ".fbx": [body, binary_fbx(body, 0), binary_fbx(body, 1)], ".csv": [some.encode(), b"0,1\n", b"time\tjawOpen\n0\t.5\n1\t0"],
+        ".npz": [npz(zipfile.ZIP_STORED, tri=tri, uv=uv, color=npy("|u1", (n20, n20, 3), [i % 256 for i in range(n20 * n20 * 3)])), npz(zipfile.ZIP_DEFLATED, v=npy("<f4", (4, 3), [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), f=npy("<i4", (4, 3), [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]))],
+        ".png": [png(2, 8, 0), png(6, 8, 0, 16, 16), png(3, 4, 0), png(0, 16, 0)], ".jpg": jpg, ".gltf": [json.dumps(j).encode()],
+        ".hdr": [b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 16\n" + row * 4], ".exr": [read(p) for p in files("tests/exr/*.exr", 5000)]}
+    for i, end in of_.items():
+        for b in KINDS[end]:
+            put(bytes([i]) + b)
+    dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode() + read(os.path.join(top, "c/fig/read.c")).decode()) + ["18446744073709551615", "4294967295", "1e300", "nan", "-1", "tri.npy", "uv.npy", "v.npy", "f.npy"])
+elif of == "guard":
+    for i in range(3):
+        put(bytes([i]) + bytes(60))
+        put(bytes([i]) + b"\1\2\3\4\5\1" + "a line\n\nand \u00e9 another\r\n".encode() * 9)
+elif of == "lines":
+    asks = [a.replace('\\"', '"').replace("@", ".") for a in re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode())]
+    calls = []
+    for a in asks:
+        try: calls.append(json.loads(a))
+        except ValueError: pass
+    for i, a in enumerate(calls):
+        args = {k: v for k, v in a.items() if k not in ("op", "root")}
+        call = {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_" + str(a["op"]), "arguments": args, "_meta": {"progressToken": i}}}
+        put(b"\1" + json.dumps(call).encode())
+    for a in ({"method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "ping"}, {"method": "tools/list"}, {"method": "none"}, {"method": "tools/call", "params": {"name": "none"}}):
+        put(b"\1" + json.dumps({"jsonrpc": "2.0", "id": 1, **a}).encode() + b"\n" + json.dumps({"jsonrpc": "2.0", "id": {"a": ["x\n"]}, **a}).encode())
+    for l in ("build crate.star SM_Pole", "check crate.star", "check crate.glb size=[1,2,3] more=[all]", 'query crate.star {"bbox":"SM_Pole"}', "where crate.star 0 .1 1e300", "view crate.star SM_Crate --overlay wear --views front --size 32 --turn 30 --zoom 2 --at 0,0,.1",
+              "view crate.glb overlay=clay from=below size=32", "view crate.star SM_Crate overlay=faults", "diff crate.star photo.star --picture", "export crate.star out SM_Pole --godot", "export crate.star web --web small=prop kb=200", 'export crate.star out --accept [{"check":"poke","of":"x","why":"y"}]',
+              "rig body.fbx clip=Walk", "film body.fbx clip=Walk size=32 times=[0,.5]", "convert crate.glb small.glb small=prop", "adopt crate.glb", "render crate.star SM_Pole size=24 samples=1", 'match crate.star {"reference":"ref.png"}', 'match {"reference":["ref.png"],"points":{}}',
+              "review crate.star", 'brief crate.star asset=SM_Pole set={"must":["a"]}', "snap crate.star label=one", "show crate.star title=x", "grain grain --pictures", "effect smoke size=32 frames=2", "spec", "spec render light", "stats --pretty", "stats --full", "stop force=true", "stop --force"):
+        put(b"\0" + "\n".join(l.split(" ")).encode())
+    words = re.findall(r'"([A-Za-z_-][A-Za-z_0-9-]{1,20})"', "".join(read(p).decode() for p in files("c/service/*.c", 200000)))
+    dict_of([f"\n{w}\n" for w in words] + [f'"{w}":' for w in words] + ["art_", "=", "[", "{", "]", "}", "crate.star", "SM_Pole", '"arguments":', "tools/call", "\n", "1e300", "-1"])
+elif of == "shelf":
+    # Each file of each story: one length or number of its head another, one bit, cut, with the ones it was made into not there.
+    for story in range(8):
+        for file in range(12):
+            for gone in (0, 0xFFFF):
+                put(bytes([story, file, gone & 255, gone >> 8, 1]) + struct.pack("<I4B", rng.randrange(64), 128 + rng.choice((0, 3, 4, 5, 7)), rng.randrange(13), 0, 0))
+                put(bytes([story, file, gone & 255, gone >> 8, 0]) + struct.pack("<I4B", rng.randrange(1 << 20), rng.randrange(8), rng.randrange(256), 1, 1))
 else:
     sys.exit(f"no seeds for {of}")
 print(f"{of}: {n} seeds")

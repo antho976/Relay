@@ -12,6 +12,7 @@ static Tree *line(Mem *m, const BuiltOne *o, const CheckSaid *c) {
     jot_set(m, v, "asset", jot_words(m, jot_t(o->name)));
     jot_set(m, v, "ok", jot_bool(m, c->ok));
     jot_set(m, v, "tris", jot_whole(m, (int64_t)c->tris));
+    if (o->built->spent.n) jot_set(m, v, "thinned", jot_words(m, jot_t(o->built->spent.p[0])));
     jot_set(m, v, "cached", jot_bool(m, o->cached));
     jot_set(m, v, "ms", jot_real(m, duty_round2(o->ms)));
     if (o->built->far.n) { Tree *l = jot_list(m); for (size_t i = 0; i < o->built->far.n; i++) jot_push(m, l, jot_whole(m, (int64_t)o->built->far.p[i].tris)); jot_set(m, v, "lods", l); }
@@ -182,7 +183,7 @@ static Tree *build(Duty *a, const char *rel) {
         if (place->n) jot_set(m, v, "place", place);
     }
     // Where one works after a photograph, how to see it there without a build.
-    for (size_t i = 0; i < made.ones.n; i++) if (photo_by_clay(duty_asset(r, made.ones.p[i].name), 1e9, 1e9, NULL, &(PhotoClay){0})) {
+    for (size_t i = 0; i < made.ones.n; i++) if (photo_by_clay(duty_asset(r, made.ones.p[i].name), NULL, 1e9, 1e9, NULL, &(PhotoClay){0})) {
         jot_set(m, v, "on_photo", jot_say(m, "art_view asset=\"%s\" photo=\"<its photo>\": the outline on it, in seconds, no build needed", made.ones.p[i].name));
         break;
     }

@@ -1,6 +1,7 @@
 // src/shelf.rs, src/tex/shelf.rs and what of src/cache.rs keeps the disk in C: what took long to make, kept in a folder under a BLAKE3 key of
 // all it was made from. A file's name begins with the build of the program that wrote it, so none reads what another build left, the Rust's
-// neither; its last 32 bytes are the BLAKE3 of the rest, so one that is cut short or changed is not read and the thing is made anew.
+// neither; its last 32 bytes are the BLAKE3 of the rest and of its name, so one that is cut short, changed or another's is not read and the thing is made
+// anew.
 #pragma once
 #include <stdatomic.h>
 #include "file/bytes.h"
@@ -18,6 +19,8 @@ typedef struct { const char *dir; double worth; uint64_t cap; _Atomic uint64_t s
 ShelfKey shelf_key(const void *of, size_t n);
 /// Another thing found out of the one with this key.
 ShelfKey shelf_key_with(const ShelfKey *k, const void *of, size_t n);
+/// The last 32 bytes of what lies at `path`: of all before them, and of its folder's and its own name.
+ShelfKey shelf_tag(const void *all, size_t n, const char *path);
 /// The build of this program: its file's size and when it was written.
 uint64_t shelf_build(void);
 /// What lies there of this kind and key, without its check; false when nothing does, or it is not whole. It counts as used now.
@@ -28,7 +31,7 @@ void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b);
 void shelf_begin(Mem *m, Bytes *all, size_t most);
 void shelf_end(Mem *m, Shelf *s, const char *kind, const ShelfKey *key, Bytes *all);
 /// The same of what is too large to lie there twice, or once: what stands in a list is taken from it, and the list is empty again.
-typedef struct { Mem m; Shelf *s; FilePour to; blake3_hasher h; size_t n; } ShelfPour;
+typedef struct { Mem m; Shelf *s; FilePour to; blake3_hasher h; const char *path; size_t n; } ShelfPour;
 void shelf_pour_begin(ShelfPour *p, Shelf *s, const char *kind, const ShelfKey *key);
 void shelf_pour(ShelfPour *p, Bytes *b);
 void shelf_pour_list(ShelfPour *p, const void *of, size_t n, size_t size);      // as `shelf_list` lays one

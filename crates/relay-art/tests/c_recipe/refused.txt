@@ -43,8 +43,10 @@ solid.form("hound", seen={"photo:1": {"nose": (1, 2, 3)}}) # `seen`
 solid.box((0, 0, 1) + (1, 0, 0)) # should have 3 numbers, has 6 || vec.add(a, b) adds them
 f"{a}" # there are no f-strings || "SM_" + str(n)
 "a" + 1 # not supported for types `string` and `int` || str(n)
-round(2.5) # Variable `round` not found || math.floor(x + .5)
-sum([1, 2]) # Variable `sum` not found || t += x
+sum([1, "a"]) # not supported
+round(float("inf")) # is no whole number
+xf([(1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)]) # squeezes all of it flat
+xf([(1, 0, 0, 0), (0, -1, 0, 0), (0, 0, 1, 0)]) # turns it inside out: it mirrors; use .mirror(
 random() # Variable `random` not found || Rng("seed").random()
 [s, s].bevel(.1) # Object of type `list` has no attribute `bevel` || one.join(two, three)
 a + s # not supported for types `Asset` and `solid` || a.add(s, "Steel")
@@ -112,6 +114,13 @@ s.scale(2) # Object of type `solid` has no attribute `scale` || s.move(scale=2)
 s.fillet(.01) # Object of type `solid` has no attribute `fillet` || s.bevel(.004)
 s.chamfer(.01) # Object of type `solid` has no attribute `chamfer` || s.bevel(.004)
 s.shell(.01) # Object of type `solid` has no attribute `shell` || s.thicken(.01): walls so thick
+s.retopo() # retopo() needs `tris`
+s.retopo(10) # retopo() `tris` is 24 to 100000, not 10
+s.retopo(900, mirror="left") # retopo() `mirror` is "auto", "none", or the sides that are to be alike, "x" or "xy", not "left"
+s.retopo(900, loops=[(0, 0, 1)]) # retopo() `loops` are places with how far out rows go round them
+s.retopo(900, loops=[((0, 0, 1), 0)]) # how far out retopo() `loops` go is above zero, not 0
+s.retopo(900, sharp=1) # retopo() `sharp` is 5 to 180 degrees, not 1
+s.retopo(900, curve=3) # retopo() `curve` is 0 (faces alike everywhere) to 2
 s.fewer(ratio=.5) # fewer() has no option `ratio` || tris= is how many are left
 s.bend(math.radians(90)) # bend() `amount` is in degrees, and 1.5707963267948966 is 90 degrees in radians; did you me || use `90`
 s.bend(axis="x") # bend() needs `amount` || such as s.bend(90, axis="x")
@@ -166,7 +175,7 @@ put(a, at=(0, 0, 0), rot=90) # put() rot should be a list or tuple, not int `90`
 put(a) # Missing parameter `at` for call to `put` || such as put(a, (0, 0, 0), yaw=90)
 shatter() # Missing parameter `n` for call to `shatter` || such as shatter(8)
 math.pow(2) # Missing parameter `y` for call to `pow` || such as math.pow(x, 2)
-math.round(2.5) # Object of type `namespace` has no attribute `round` || math.floor(x + .5)
+math.round(2.5) # Object of type `namespace` has no attribute `round` || round(x)
 vec.add((0, 0), (1, 1)) # a should have 3 numbers, has 2: `(0, 0)` || such as vec.add((0, 0, 1), (1, 0, 0))
 f"{a}" # there are no f-strings || "SM_%s_%d" % (name, n), or "SM_" + str(n)
 render(of="SM_A") # Missing parameter `name` for call to `render` || such as render("crate", of="SM_Crate")
@@ -632,3 +641,19 @@ tex.coat("#ffffff", at=[(0, 0)]) # coat() `at` is places
 tex.coat("#ffffff", rag=.3) # tears the edge of your own mask
 tex.coat("plaster", rough=.3) # this one is a material
 fail(str([min([Rng("a").randint(0, 2147483647), Rng("b").randint(0, 2147483647), Rng("c").randint(-2000000000, 2000000000) + 2000000000]) >= 0])) # fail: [True]
+tex.coat("#ffffff", on="zz") # no ready material
+solid.clay(seen="front", unit=.001).ball((0, 0, 0), 90).keep(solid.box((1, 1, 1))).draw([(.01, .005, [(21, -634), (30, -600)])]) # should be places (x, y, z) || keep=True
+a.eye("cta") # eye() has no kind "cta", did you mean "cat"?; its kinds: human, 
+a.eye(r=0) # eye() `r` is metres from the ball's middle to its white, .012 for a man: not 0
+a.eye(iris=-.01) # eye() `iris` is metres, more than none
+a.eye(open=2) # eye() `open` is from 0 to 1, not 2
+a.eye(pupil="square") # eye() `pupil` is "round", "slit" or "level", not "square"
+a.eye(look=(0, 0, 0)) # eye() `look` is the way it looks, such as (0, -1, 0), not nothing
+a.eye(both=True) # eye() both=True puts another in the mirror at -x: `at` has to be off the middle, x is 0
+a.eye(mat="Eye", clear="Eye") # eye() `mat` is what is painted and `clear` what is seen through: two names
+a.eye("cat").eye("human", at=(.1, 0, 0)) # has another eye that looks otherwise in "Eye": give this one a mat= of its own
+a.eye("cat").eye("cat", at=(.1, 0, 0), mat="Two", clear="CorneaCat", shine="#ff0000") # "CorneaCat" is another eye's clear skin here, which shines otherwise at night: give this one a clear= of its own
+a.eye(deep=.02) # eye(): 
+a.eye(bulge=.02) # eye(): 
+h.eye("spine_03:.9@40", kind="cta") # eye() has no kind "cta"
+h.eye("spine_03:.9@40").eye("spine_03:.4@40", kind="cat") # another here looks otherwise and is painted as "Eyeball" too: give this one a ball= of its own

@@ -39,6 +39,6 @@ GlobeEye stuff_grown_eye(const RGraftEye *e) {
     return o;
 }
 Text stuff_grown_clear(Mem *m, const RGraftEye *e) { char kind[24]; const GlobeEye o = stuff_grown_eye(e); return kept_name(m, globe_clear_name(&o, grown_kind(e, kind))); }
-RStuff stuff_cornea(Text name, D3 back, RSpan span) {
-    return (RStuff){.name = name, .color = {true, d3(1., 1., 1.)}, .rough = {true, 0.}, .metal = {true, 0.}, .glass = 1., .ior = {true, 1.336}, .back = {back.c[0] + back.c[1] + back.c[2] > 0., back}, .span = span};
+RStuff stuff_cornea(Text name, D3 back, double deep, RSpan span) {
+    return (RStuff){.name = name, .color = {true, d3(1., 1., 1.)}, .rough = {true, 0.}, .metal = {true, 0.}, .glass = 1., .ior = {true, 1.336}, .depth = {true, deep}, .back = {back.c[0] + back.c[1] + back.c[2] > 0., back}, .span = span};
 }

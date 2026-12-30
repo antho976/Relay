@@ -59,6 +59,8 @@ def one(p):
                 b=arms[0].data.bones.get(nodes[c]["name"])
                 if c in joints and b and (not b.parent or b.parent.name!=nodes[x]["name"]): wrong.append(f"{b.name} hangs on {b.parent and b.parent.name}")
     for a in arms: a.data.pose_position="REST"
+    for o in seen:                             # and its shapes at rest: a clip's first frame may have some of them on
+        if o.data.shape_keys: o.show_only_shape_key=True; o.active_shape_key_index=0
     bpy.context.view_layer.update()
     if any("mesh" in n for n in nodes):
         lo,hi=flip(*G.shown(g)[:2]); a,b=bounds(seen); r["size"]=[round(float(x),4) for x in b-a]; r["low"]=round(float(a[2]),4)

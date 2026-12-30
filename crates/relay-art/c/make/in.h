@@ -6,6 +6,7 @@
 #include "room/room.h"
 #include "trod/trod.h"
 #include "solid/hull.h"
+#include "edit/edit.h"
 #include "paint/bake.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,9 @@ void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void)
 void make_turn_over(MakeTurns *t, const void *who, size_t bytes);
 
 struct MakeNeeds;
+/// A shape a recipe asked about while it ran, kept till others were asked about since: on() is asked ten times a strap, of one body. `run`: whose (CallStore's id), 0: free.
+typedef struct { uint64_t run, used; RShape of; Mem mem; Bvh tree; Box3 box; bool any; } MakeAsked;
+enum { MAKE_ASKED = 4 };
 struct MakeTool {
     Mem mem;
     unsigned threads;
@@ -47,6 +51,9 @@ struct MakeTool {
     Flatwork flat;
     Fonts fonts;
     MakeTurns turns;
+    pthread_mutex_t asked_lock;
+    MakeAsked asked[MAKE_ASKED];
+    uint64_t asks;
     WorldKept grown;                     // the lands and castles asked for last, whose parts are asked for one by one
     void *levels;                        // the last levels (level/made.h)
     // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
@@ -59,6 +66,8 @@ struct MakeTool {
     // Makes what stands for others far away (far/far.h): its mesh, laid out and painted, its materials, and how bright they glow. NULL: nobody here can.
     const char *(*stand)(struct MakeNeeds *n, Mem *m, const RAssetRecipe *a, Mesh *mesh, Words *mats, Maps *maps, RStuffs *worn);
 };
+
+void make_asked_done(MakeTool *t, uint64_t run);      // what that run asked about is let go; 0: of all
 
 // ---- walk.c: a recipe's shape as c/solid and c/model know it
 Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
@@ -88,10 +97,19 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out);
 bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
+/// What was taken out of something ready (c/open).
+Why make_opened(MakeNeeds *n, Mem *m, const ROp *o, const Makers *by, Mesh *out);
+/// The boxes a mesh's pieces lie in, the largest first.
+void make_shells(Mem *m, const Mesh *of, V3s *lo, V3s *hi);
+
 // ---- clayed.c
 /// The frames of a close look as the clay `s` is lies in them; `of` NULL: it is no clay.
 SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose *by);
 Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out);
+/// Edited by faces, edges and points (edited.c, c/edit): the mesh, and before it is closed, with the names its steps gave.
+Why make_edit(MakeNeeds *n, Mem *m, const REdit *o, const Makers *by, Mesh *out);
+Why make_edited(MakeNeeds *n, Mem *m, const RShape *s, const Makers *by, EditMesh *out);
+EditChoice make_choice(Mem *m, const REditChoice *c);
 Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out);
 
 // ---- tile.c
@@ -99,6 +117,7 @@ Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out)
 bool make_tile(MakeTool *t, Mem *m, Mem *own, const RTile *x, const char *name, uint32_t most_, Maps *out);
 
 // ---- files.c: the models a recipe reads, from under `root` alone
+bool make_read(Mem *m, const char *root, const char *path, Bytes *out, const char **why);      // one file, its bytes
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
 
 // ---- own.c: dense models of the maker's own, which `solid.file()` names
@@ -168,6 +187,8 @@ Text make_dressed_as(const RAssetRecipe *a);
 Why make_staged(Mem *m, const RAssetRecipe *a, const Mesh *whole, Words *mats, unsigned threads, double *sharp, Mesh *out);
 
 // ---- asset.c
+/// Of what each triangle is as the recipe has it, before all of them became one painted material: the first part with that material. None where it can't be told.
+Ids make_kinds(Mem *m, const RAssetRecipe *a, const Mesh *of);
 /// One as it was built, for what hangs on a figure or is let go. All of `m`.
 typedef struct { Mesh mesh; Words mats; V3 at; } MakePiece;
 LIST(MakePiece, MakePieces);

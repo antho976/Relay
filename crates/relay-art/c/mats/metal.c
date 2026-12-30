@@ -368,7 +368,7 @@ static RLayers under(Mem *m, const MatsLook *l, bool grown, double dirt, double 
         ? LOOK(k_->kind.is = false; k_->color = (RD3Opt){true, made_hex("#86796a")}; k_->wear = 0.1; k_->dirt = 0.35 + 0.3 * dirt; k_->age = 0.38 + 0.3 * age; k_->rough = (RRealOpt){true, 0.90};)
         : LOOK(k_->kind.is = false; k_->color.is = false; k_->wear = 0.4; k_->dirt = 0.1; k_->age = least(l->age, 0.25); k_->rough = (RRealOpt){true, 0.27};);
     RLayers v = {0};
-    mats_made(m, recipe_is(l->under, "paint") ? T("steel") : l->under, look, &v);
+    (void)mats_paint(m, recipe_is(l->under, "paint") ? T("steel") : l->under, look, &v);         // aluminium and chrome are words of its own, not stuffs
     return v;
 }
 

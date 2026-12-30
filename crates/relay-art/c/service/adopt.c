@@ -3,6 +3,7 @@
 // where it came from is kept beside it (<file>.origin.json), and an export's manifest repeats it.
 #define _GNU_SOURCE
 #include "service/in.h"
+#include "others/brought.h"
 #include "adopt/adopt.h"
 #include "paint/paint.h"
 #include "view/folder.h"
@@ -271,7 +272,7 @@ Tree *duty_do_adopt(Duty *a) {
     const double begun = service_clock();
     const char *path = duty_said(a, a->req, "path"), *why = NULL;
     Tree *v = jot_object(m);
-    if (!path) return WRONG(a, "adopt needs path: a .glb or an .fbx, or a picture when art.toml names a generator");
+    if (!path) return WRONG(a, "adopt needs path: a model (.glb, .gltf, .fbx, .obj, .ply, .stl), or a picture when art.toml names a generator");
     const char *const PICTURES[] = {".png", ".jpg", ".jpeg", ".webp"};
     bool picture = false;
     for (size_t i = 0; i < 4; i++) picture |= strlen(path) > strlen(PICTURES[i]) && !strcasecmp(path + strlen(path) - strlen(PICTURES[i]), PICTURES[i]);
@@ -279,7 +280,7 @@ Tree *duty_do_adopt(Duty *a) {
     const char *p = service_inside(m, a->root, jot_t(path), &a->wrong);
     if (!p) return NULL;
     Bytes b;
-    if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", path, why);
+    if ((why = brought_no(m, path)) || (why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", path, why);
     const Tree *said = jot_get(a->req, "origin");
     if (!jot_none(said)) {
         if (said->kind != JSON_OBJECT) return WRONG(a, "adopt's origin is where it came from, {\"by\": \"TripoSG\", \"licence\": \"MIT\", \"seed\": \"1\"}");

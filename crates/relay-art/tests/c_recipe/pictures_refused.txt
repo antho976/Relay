@@ -1,0 +1,17 @@
+solid.pictures({"front": "other.png"}, height=1) # no such picture
+solid.pictures({"face": "front.png"}, height=1) # has no side
+solid.pictures({"front": 3}, height=1) # takes
+solid.pictures([{"turn": 3}], height=1) # has no "path"
+solid.pictures([{"path": "front.png", "side": 3}], height=1) # a picture has no "side"
+solid.pictures({"front": {"path": "front.png", "turn": 3}}, height=1) # has a turn of its own
+solid.pictures([{"path": "front.png", "turn": 3}, "side.png"], height=1) # say which side it shows
+solid.pictures([{"path": "front.png", "turn": 3}, {"path": "side.png", "turn": 3}], height=1) # show the same side
+solid.pictures({"top": "front.png"}, height=1) # does not show height
+solid.pictures({"front": "front.png"}, height=2000) # is in metres
+solid.pictures({"front": "photo:1"}, height=1) # has its own camera
+solid.pictures(["photo:1"], height=1) # match it again
+solid.pictures([{"path": "front.png", "turn": "front"}], length=1) # does not show length
+solid.pictures([]) # 1 to 6 pictures
+solid.box((1, 1, 1)).over("front") # there is none in this solid
+solid.pictures({"front": "front.png"}, height=1).over("right") # over() has no picture "right"; there are front
+solid.pictures({"front": "front.png"}, height=1).mirror("y").over("front") # was mirrored or stretched

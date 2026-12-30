@@ -1,0 +1,26 @@
+# A solid by its faces, edges and points. Each line is one call: keep(<line>).
+solid.box((1, 1, 1)).edit()
+solid.box((1, 1, 1)).edit().edit()
+solid.box((1, 1, 1)).edit().pick("top", "lid").pick(["x", "-x"], name="ends", within=((-1, -1, -1), (1, 1, 1)))
+solid.box((1, 1, 1)).edit().extrude("top", by=.2, name="neck", way="up", size=.5, turn=20, n=3, each=True, near=(0, 0, .5), facing=("up", 60), but="bottom", grow=0)
+solid.box((1, 1, 1)).edit().extrude("top", to=(0, 0, 2)).extrude("last", to=[(0, 0, 3), (1, 0, 4)], n=4, size=.2)
+solid.box((1, 1, 1)).edit().inset("top", .1, deep=.05, each=True, name="well").inset("well", by=.1)
+solid.box((1, 1, 1)).edit().bevel("sharp", .02).bevel("edges", r=.01, seg=3, along="z", within=((0, 0, -1), (1, 1, 1)))
+solid.box((1, 1, 1)).edit().loop(near=(.5, .5, 0)).loop("edges", n=3, near=[(.5, .5, 0), (0, .5, .5)], name="cuts").loop("top.rim", at=[.2, .8], near=(.5, 0, .5))
+solid.box((1, 1, 1)).edit().slice(.1).slice([-.2, .2], way="x", what="top").slice(at=0, way=(1, 1, 0), name="across")
+solid.box((1, 1, 1)).edit().bridge("x", "-x", seg=4, round=.5, twist=1, name="tunnel")
+solid.box((1, 1, 1)).edit().slide("top.rim", "down", .1).slide("last", way=(0, 0, -1), by=.1)
+solid.box((1, 1, 1)).edit().move("top", at=(0, 0, .1), rot=(0, 0, 20), scale=(.5, .5, 1), about=(0, 0, 0), soft=.4).move("sides", by=.1, each=True).move("points", scale=2)
+solid.box((1, 1, 1)).edit().flatten("top").flatten("top", way="up", at=.6).round("top").round("top", r=.4, name="disc")
+solid.box((1, 1, 1)).edit().bend("all", 40).bend("top", 10, axis="z", start=0, end=.5).twist("all", 30).taper("all", .5, axis="x")
+solid.box((1, 1, 1)).edit().dissolve("top.rim").delete("top").fill().fill("open", name="lid").take("faces", but="lid")
+solid.box((1, 1, 1)).edit().merge("top").merge("bottom", at=(0, 0, -1), name="tip").weld().weld(.01, what="points")
+solid.box((1, 1, 1)).edit().crease("top.rim").crease("edges", by=.5, along="z").smooth().smooth(2)
+solid.box((1, 1, 1)).edit().split().split("top", n=3, name="tiles").mirror().mirror("y", at=.1, keep="-")
+solid.box((1, 1, 1)).edit().array("all", 3, at=(1.5, 0, 0)).array("all", n=4, rot=(0, 0, 90), scale=.9, name="ring")
+solid.box((1, 1, 1)).edit().add(solid.ball(.2)).add(solid.box((1, 1, 1)).edit().pick("top", "lid"), at=(0, 0, 2), rot=(0, 0, 10), name="up").add(solid.ball(.1), m=xf((0, 0, 1)))
+solid.box((1, 1, 1)).edit().inside("top").inside("top", on=False).mark("top", "lid")
+# It is a solid for all else, and what is done to it as one is a solid.
+[solid.box((1, 1, 1)).edit().extrude("top", by=.1).cut(solid.ball(.2)), solid.box((1, 1, 1)).cut(solid.box((1, 1, 1)).edit()), solid.box((1, 1, 1)).edit().bevel("sharp", .01).thicken(-.01).edit().pick("top", "lid")]
+[solid.box((1, 1, 1)).edit().extrude([0, 3, 5], by=.1), solid.box((1, 1, 1)).edit().extrude(2, by=.1), solid.box((1, 1, 1)).edit().bevel("edges", .1, loop=True, ring=True, near=(0, .5, .5))]
+Asset("SM_B").add(solid.box((1, 1, 1)).edit().inside("top"), "Oak", inside="Pine")

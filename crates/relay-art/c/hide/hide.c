@@ -138,7 +138,7 @@ bool hide_find(Mem *m, const HideGround *g, const PlaceAsk *look, const RTexts *
         const char *at = hide_plain(m, AT(*all, i)), *w = NULL;
         for (int k = 0; k < HIDE_WORDS && !w; k++) if (!strcmp(hide_WORDS[k], at)) w = hide_WORDS[k];
         if (w) {
-            if (hide_of_face(w) && !g->face) { *why = rig_words(m, "skin() at %s: this body has no head to have that on", rig_quoted(m, at)); return false; }
+            if (hide_of_face(w) && !g->face) { *why = hide_no_face(m, "skin()", at, hide_bone(g, "head") != NULL); return false; }
             HideFound f = {.of = {.word = w}}, o = f;
             f.has = one && middle(m, g, w, threads, &f.mid);
             if (f.has && both && fabsf(f.mid.at.c[0]) > 0.02f * g->s) {

@@ -46,7 +46,7 @@ static void drawn_out(Trial *t, const Figure *f, Clips done, bool beast, RClipRe
     (void)f; (void)done; (void)beast; (void)long_;
     static int nth;
     r->seconds = (RRealOpt){true, 2.};
-    if (nth++ % 2) for (int k = 0; k < 4; k++) act_on(t, r, (RAct){.is = ACT_SPEED, .speed = {.02}}); else act_on(t, r, (RAct){.is = ACT_TRIM, .trim = {.start = -2147483648., .end = .1}});
+    if (nth++ % 2) for (int k = 0; k < 4; k++) act_on(t, r, (RAct){.is = ACT_SPEED, .speed = {.by = .02}}); else act_on(t, r, (RAct){.is = ACT_TRIM, .trim = {.start = -2147483648., .end = .1}});
 }
 /// All there is in a clip's lists.
 static uint64_t in_it(const Clip *c) {
@@ -123,6 +123,32 @@ static void apart(void) {
     mem_close(&own);
     if (made < 60 || !held) { printf("only %zu clips to look at, %zu things held\n", made, held); exit(1); }
 }
+static bool moves_it(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *how, const char **why) { (void)of; (void)m; (void)f; (void)c; (void)how; (void)why; return true; }
+static double three(Mem *m, Text said_) { (void)m; return said_.n ? 3. : 0.; }
+/// A clip that only speaks is as long as that takes, and a moment more; one that was said to be shorter is not.
+static void speaks(void) {
+    Mem own;
+    mem_open(&own);
+    Trial t = {.m = &own, .s = 3u};
+    Figure f = trial_body(&t, 0);
+    const StandAsk stand = {NULL, stands};
+    const NearAsk near = {NULL, near_any};
+    const MadeHelp help = {.act = {.near = near, .threads = 1, .stand = stand, .face = moves_it}, .roam = {near, stand, {NULL, lap_thighs, lap_flat, lap_calm}, 1}, .speaks = three};
+    for (int k = 0; k < 2; k++) {
+        RClipRecipe r = {.name = said("Talk"), .fps = 30., .seconds = {k == 1, 1.}};
+        RFaceAct *say = one_of(&t, sizeof *say);
+        *say = (RFaceAct){.how = FACE_HOW_SAY, .start = 0.5, .text = said("a word of it")};
+        act_on(&t, &r, (RAct){.is = ACT_FACE2, .face2 = say});
+        const Stage stage = trial_stage(&t);
+        Clip c = {0};
+        size_t at;
+        const char *why = "";
+        const bool is = made_clip(&own, &f, &r, &stage, (Clips){0}, &help, &c, &at, &why);
+        const double long_ = is ? (double)clip_length(&c) : -1.;
+        if (fabs(long_ - (k ? 1. : 3.9)) > 0.05) { printf("a clip that speaks for 3 s from 0.5 s%s is %.2f s long %s\n", k ? ", said to be of 1 s," : "", long_, why); exit(1); }
+    }
+    mem_close(&own);
+}
 int main(int argc, char **argv) {
     Trial t = {.s = 5};
     alarm(60);
@@ -137,5 +163,6 @@ int main(int argc, char **argv) {
     alarm(0);
     if (far.refused != 7) { printf("a clip without an end\n"); return 1; }
     apart();
+    speaks();
     return trial_main(argc, argv, makes, 8);
 }

@@ -199,7 +199,13 @@ GroomSheet groom_tile(Mem *m, const Groom *g, const GroomLock *l, const GroomStr
 // ---- the cap
 /// By its angle from the top, a little behind.
 V2 groom_flat_of(const GroomCap *c, V3 p) {
-    const V3 top = unit(v3(0.f, 0.42f, 1.f)), x = v3(1.f, 0.f, 0.f), y = cross(top, x), d = unit(sub(p, c->mid));
+    V3 mid = c->mid, x = v3(1.f, 0.f, 0.f), back = v3(0.f, 1.f, 0.f), up = v3(0.f, 0.f, 1.f);
+    float far = FLT_MAX;
+    for (size_t i = 0; i + 2 < c->heads.n; i += 3) {
+        const float off = len(sub(p, AT(c->heads, i)));
+        if (off < far) { far = off; mid = AT(c->heads, i); x = AT(c->heads, i + 1); up = AT(c->heads, i + 2); back = cross(up, x); }
+    }
+    const V3 top = unit(add(mul(back, 0.42f), up)), y = cross(top, x), d = unit(sub(p, mid));
     const float a = acosf(withinf(dot(d, top), -1.f, 1.f)), u = dot(d, x), v = dot(d, y), l = mostf(hypotf(u, v), 1e-6f), r = leastf(a / 2.35f, 1.f) * 0.49f;
     return (V2){{0.5f + r * u / l, 0.5f + r * v / l}};
 }

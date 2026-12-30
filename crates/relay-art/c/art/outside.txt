@@ -213,6 +213,7 @@ snprintf
 socket
 socketpair
 stat
+statvfs
 stderr
 stdout
 strcasecmp

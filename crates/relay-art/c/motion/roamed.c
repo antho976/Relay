@@ -108,7 +108,7 @@ void roamed_floor(Mem *mem, const Figure *f, Clip *c, const Trs *base, Poses on,
     if (!old->floored) return;
     Mem own, *m = &own;
     mem_open(m);
-    float z = old->floor, size = motion_scale(rig_stands(m, f)), low = FLT_MAX, lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
+    float z = old->floor, size = motion_scale(f, rig_stands(m, f)), low = FLT_MAX, lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
     Pose g = {0};
     for (size_t i = 0; i < on.n; i++) { rig_globals(m, &f->joints, on.p[i], &g); for (size_t j = 0; j < g.n; j++) low = leastf(low, trs_point(base, g.p[j].t).c[2]); }
     if (low > z - 0.02f * size) { mem_close(m); return; }
@@ -162,7 +162,7 @@ void roamed_with(Mem *m, const Figure *f, Clip *c, const Clip *next, const Trs *
         Mem own_;
         mem_open(&own_);
         o->has_pit = true;
-        o->pit = quat_turn(put->r, v3(0.f, -1.f, 0.f)).c[1] < -0.999f ? r.pit - put->t.c[1] : 0.2f * motion_scale(rig_stands(&own_, f));
+        o->pit = quat_turn(put->r, v3(0.f, -1.f, 0.f)).c[1] < -0.999f ? r.pit - put->t.c[1] : 0.2f * motion_scale(f, rig_stands(&own_, f));
         mem_close(&own_);
     }
     o->has_edge = r.has_edge;
@@ -181,7 +181,7 @@ bool roamed_shown(Mem *mem, const Figure *f, const Clip *c, Clip *out) {
     Mem own, *m = &own;
     mem_open(m);
     // As much of it as the body goes over, and a little more.
-    float size = motion_scale(rig_stands(m, f)), lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX}, room = (r->has_water ? 1.f : 0.55f) * size;
+    float size = motion_scale(f, rig_stands(m, f)), lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX}, room = (r->has_water ? 1.f : 0.55f) * size;
     size_t body = rig_joint(f, "pelvis");
     if (body == NO_BONE) body = 0;
     for (size_t i = 0; i < o.frames.n; i++) { V3 at = member_at(f, o.frames.p[i], body).t; for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], at.c[k]); hi[k] = mostf(hi[k], at.c[k]); } }

@@ -66,7 +66,7 @@ static inline bool among(double x, double lo, double hi) { return x >= lo && x <
 // ---- the things a recipe holds
 typedef struct { size_t index; Text name; } Handle;           // of an Asset, a sim or a figure: its place in the recipe
 extern const HostType call_FIGURE, call_ASSET, call_XF, call_RNG, call_SOLID, call_SHATTER, call_SIM;
-static inline void *held(Val v, const HostType *t) { return v.kind == V_HOST && v.host->type == t ? v.host->of : NULL; }
+static inline void *held(Val v, const HostType *t) { return v.kind == V_HOST && (v.host->type == t || v.host->type->as == t) ? v.host->of : NULL; }
 RAssetRecipe *call_asset(Star *s, Val self);
 bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, RUv usual);
 Text call_named(Star *s, Val v, const char *what);            // an asset by its handle or its name
@@ -124,6 +124,11 @@ RLineOn call_through(const CallLens *l, D2 px);
 RLines call_lines_seen(Star *s, Val v, const char *what, const CallLens *l);      // the lines, and with `both` those in the mirror after them
 RLineOn call_mirrored(RLineOn o, uint8_t both);
 Val call_new_field(Star *s, RField f), call_new_layers(Star *s, RLayers l);
+// brush.c: tex.strokes, tex.paint, tex.between, tex.cause, a material's .where(); and what is told of masks that are alike everywhere
+Val call_strokes(CALL_ARGS), call_paint(CALL_ARGS), call_between(CALL_ARGS), call_cause(CALL_ARGS), call_where(CALL_ARGS);
+void call_same_everywhere(Star *s, const RTexture *t);
+Val call_new_paint(Star *s, RPaint p);                        // what tex.ramp gives
+const RPaint *call_paint_held(Val v);                         // NULL: it is none
 Val call_marks(CALL_ARGS), call_punch(CALL_ARGS), call_seen(CALL_ARGS), call_own(CALL_ARGS);          // marks.c: tex.marks, tex.punch, tex.seen; own.c: tex.own
 bool call_hex(Text t, D3 *out);                               // mats `hex`
 Text call_one_of(Bound *b, const char *n, const char *or, const char *const *all, size_t many);      // star_model `one_of`
@@ -147,9 +152,10 @@ D2 call_pair(Star *s, Val v, const char *what);               // one number for 
 static inline RShape lathe_of(Star *s, const D2 *p, size_t n, uint32_t seg) { RShapeLathe o = {.seg = seg}; for (size_t i = 0; i < n; i++) ADD(o.prof, p[i]); return (RShape){.is = SHAPE_LATHE, .lathe = o}; }
 
 // ---- what is of more than one stuff: solids, each with the name of its material (star_world `KitValue`)
-typedef struct { CallParts parts; RTextOpt plumb; } CallKit;           // `plumb`: what it is called on a body it hangs from, plumb and free to turn
+typedef struct { CallParts parts; RTextOpt plumb; struct CallApart *apart; } CallKit;           // apart: open.c, once a piece of it was asked for; `plumb`: what it is called on a body it hangs from, plumb and free to turn
 extern const HostType call_KIT;
 Val call_kit(Star *s, CallKit k);
+Val call_kit_take(CALL_ARGS), call_kit_put(CALL_ARGS), call_kit_change(CALL_ARGS), call_kit_pieces(CALL_ARGS);          // open.c
 Val call_ground(CALL_ARGS);                                 // trodden.c: world.ground()
 Text call_kit_names(Star *s, const CallKit *k);               // of what it is, for a mistake
 const Text *call_kit_named(Star *s, const CallKit *k, Val mats);      // what each part is of, `mats` asked. NULL: told
@@ -191,8 +197,17 @@ Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS),
 extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           // body.c
 /// Clay (clay.c): `solid.clay()`, and what is done to a solid as to clay.
 Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS), call_on_swell(CALL_ARGS);
+Val call_on_edit(CALL_ARGS);                                  // edit.c: `s.edit()`, its faces, edges and points
+/// A sculptor's brushes (brushes.c); places as the clay under a solid has them (clay.c), and one more thing sculpted (solid.c).
+Val call_on_sculpt(CALL_ARGS);
+RClay call_clay_eye(const RShape *of);                        // how that clay is seen, without its steps; of none: metres
+bool call_clay_spot(Star *s, const RClay *c, Val v, const char *what, D3 *at, bool *flat), call_clay_mirror(Bound *b, const RClay *c, D3 *at, D3 *n);
+double call_clay_wide(const RClay *c, D3 at);                 // how many metres one of its numbers is there
+Val call_sculpted(Star *s, Val self, const RStep *more, size_t n);
 /// What clay goes on from (form.c), and where a named place of it is.
 Val call_form(CALL_ARGS), call_on_place(CALL_ARGS), call_on_set(CALL_ARGS);
+Val call_pictures(CALL_ARGS), call_on_over(CALL_ARGS);         // hewn.c, clay.c
+bool call_hewn_eye(Star *s, const RShape *of, Text name, RClay *c);      // `c` seen by the camera of one of the pictures a solid was made from. False: told
 /// The part of a form a solid is, made to be set into something; NULL: it is none.
 const RForm *call_part_of(const RShape *o);
 extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_PLACES[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;

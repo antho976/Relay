@@ -10,6 +10,7 @@
 #include "review/snap.h"
 #include "review/verdict.h"
 #include "sight/sight.h"
+#include "eye/eye.h"
 #include "other/blake3/blake3.h"
 
 /// `rel`, `made`: the recipe that was run last, so that of one recipe each figure is made once a call and what was made of it before still lies there.
@@ -211,6 +212,17 @@ Tree *duty_do_match(Duty *a) {
 }
 Tree *duty_do_brief(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, brief_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(BriefMaker){&k, thing}, a->tool->threads)); }
 Tree *duty_do_snap(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, snap_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(SnapMaker){&k, prints})); }
+Tree *duty_do_eye(Duty *a) {
+    Bodies k = {.a = a};
+    BriefBody made;
+    Doc *bad;
+    const char *rel = duty_said(a, a->req, "path"), *name = duty_said(a, a->req, "asset");
+    if (!rel) rel = duty_said(a, a->req, "recipe");
+    if (!rel) return WRONG(a, "eye needs path: a recipe, or a .glb");
+    if (!name) name = duty_said(a, a->req, "figure");
+    if (!thing(&k, a->m, rel, name, &made, &bad)) return duty_answer(a, bad);
+    return duty_answer(a, glance_call(a->m, star_open(a->m, NULL), a->root, rel, made.body, jot_yes(jot_get(a->req, "numbers")), jot_yes(jot_get(a->req, "inline")), a->tool->threads));
+}
 Tree *duty_since(Duty *a, const char *rel, const char *with) {
     static const BodyNames NONE_;
     Bodies k = {.a = a};

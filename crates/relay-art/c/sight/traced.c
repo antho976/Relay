@@ -161,9 +161,9 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
     if (from->kind != JSON_NULL && !sight_way(m, root, from, &toward, &why)) return folder_fail(m, why);
     PhotoClay clay = {0};
     Eye eye;
-    if (!named && a && photo_by_clay(a, (double)(W * plate.by), (double)(H * plate.by), from->kind != JSON_NULL ? &toward : NULL, &clay)) {
+    if (!named && a && photo_by_clay(a, !strncmp(path, "./", 2) ? path + 2 : path, (double)(W * plate.by), (double)(H * plate.by), from->kind != JSON_NULL ? &toward : NULL, &clay)) {
         eye = clay.eye;
-        by = SAY("the clay's own places on this photo, %.4g mm a pixel%s", clay.unit * 1e3, clay.on < clay.all ? SAY("; %zu of %zu lie beside it", clay.all - clay.on, clay.all) : "");
+        by = clay.made ? SAY("the camera solid.pictures() has it with, %.4g mm a pixel", clay.unit * 1e3) : SAY("the clay's own places on this photo, %.4g mm a pixel%s", clay.unit * 1e3, clay.on < clay.all ? SAY("; %zu of %zu lie beside it", clay.all - clay.on, clay.all) : "");
     } else {
         // The one kept of this picture, whatever its name.
         Json all;

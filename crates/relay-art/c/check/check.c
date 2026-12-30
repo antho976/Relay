@@ -309,7 +309,7 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
     for (size_t i = 0; i < many.n; i++) PUSH(m, like, many.p[i] != 0);
     for (size_t i = 0; i < n && i < many.n; i++) for (size_t k = 0; many.p[i] && k < i; k++) {
         const RPart *a = &recipe->parts.p[i], *b = &recipe->parts.p[k];
-        if (!many.p[k] || a->span.line != b->span.line || a->shape.is != b->shape.is) continue;
+        if (!many.p[k] || a->span.line != b->span.line || a->span.by != b->span.by || a->shape.is != b->shape.is) continue;
         many.p[k] += many.p[i];
         many.p[i] = 0;
         like.p[k]++;
@@ -327,11 +327,11 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
         const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
             : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
         if (!how) { uint64_t t = c * budget / (faces ? faces : 1) / AT(like, p); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > (AT(like, p) > 1 ? 20u : 100u) ? t : AT(like, p) > 1 ? 20u : 100u)); }
-        const char *one = jot_fmt(m, "%s%s%s at line %u, %llu (%s)", said.n ? "; " : "", AT(like, p) > 1 ? jot_fmt(m, "%u times ", AT(like, p)) : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
+        const char *one = jot_fmt(m, "%s%s%s at line %u%s, %llu (%s)", said.n ? "; " : "", AT(like, p) > 1 ? jot_fmt(m, "%u times ", AT(like, p)) : "", recipe_shape_name(s), is->span.line, is->span.by && is->span.by != is->span.line ? jot_fmt(m, " (called from line %u)", is->span.by) : "", (unsigned long long)c, how);
         bytes_put(m, &said, one, strlen(one));
     }
     bytes_put(m, &said, "", 1);
-    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : jot_fmt(m, "done(tris=%llu) thins all of it alike; ", (unsigned long long)budget));
+    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : jot_fmt(m, "done(tris=%llu) takes them where it shows least, keep= holds a part; ", (unsigned long long)budget));
 }
 
 // ---- pictures
@@ -795,12 +795,15 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     }
     ProbeSpots back = {0};
     EdgeMap e = {0};
+    // Cubes that touch along an edge, or glass ones beside a wall: large faces laid over them end where no face of the other does, and of the four that
+    // meet there two are left that look turned over. Each is laid by which side of a cube it is, so none is.
+    const size_t over = looked && recipe_is(recipe->look->kind, "voxel") ? 0 : r->flipped;
     const bool shared = r->crowded && !(recipe && recipe->stand) && !(whole_all && r->crowded * 200 < faces);
-    if (r->flipped || shared) {
+    if (over || shared) {
         e = edges_of(m, of, threads);
-        if (r->flipped) back = edges_at(m, of, &e, EDGE_FLIPPED);
+        if (over) back = edges_at(m, of, &e, EDGE_FLIPPED);
     }
-    if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", r->flipped, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
+    if (over) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", over, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
     // The line round what is drawn faces inward, as it is meant to: of the rest it is asked.
     size_t turned = r->inside_out;
     Mesh inked = *of;
@@ -899,7 +902,12 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             tell(&t, "unbaked", false, sculpted ? "it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it" : "only repeating tiles are on it: seen close, nothing on it is its own",
                 sculpted ? "a.texture({\"Mat\": tex.like(..)}) bakes them" : "a.texture({\"Mat\": tex.like(..)}) paints it", WHERE_NONE);
     }
-    for (size_t i = 0; i < b->notes.n; i++) tell(&t, "collision", false, b->notes.p[i], "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
+    for (size_t i = 0; i < b->notes.n; i++) {
+        const char *w = b->notes.p[i];
+        const bool bad = *w == '!';
+        if (!strncmp(w + bad, "LOD", 3)) tell(&t, "lod_lost", bad, w + bad, "a larger share: lods=[.5, .25]; or fewer, simpler of those parts", WHERE_NONE);
+        else tell(&t, "collision", false, w, "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
+    }
     for (size_t i = 0; i < b->came.n; i++) tell(&t, "file", false, b->came.p[i], !strncmp(b->came.p[i], "done(", 5) ? ".fewer(tris=) thins one solid, or leave tris= out" : r->closed ? "mended: every edge has its two faces now" : "what could be mended is; the rest is to be closed where the file is made", WHERE_NONE);
     // A look has as few pixels as it wants.
     CheckRules few = *rules;

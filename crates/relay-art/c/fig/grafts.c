@@ -45,7 +45,7 @@ RBoneRecipes fig_bones(Mem *m, const Figure *f, Pose g) {
 bool fig_grafts(Mem *m, Figure *f, const RFigureRecipe *r, const FigNeeds *n, RSpan *at, const char **why) {
     if (!r->grafts.n) return true;
     RBoneRecipes bones = fig_bones(m, f, rig_stands(m, f)); CallRead read = {m, n->near, NULL}; PlaceAsk places = call_line_ask(&read, &bones);
-    GraftAsk a = {.of = &r->grafts, .human = r->human != NULL, .base = r->base != NULL, .places = &places, .threads = n->threads};
+    GraftAsk a = {.of = &r->grafts, .human = r->human || r->beast, .base = r->base != NULL, .places = &places, .threads = n->threads};
     a.fine = (r->grow && !r->grow->tris) || (r->human && r->human->tris >= FIG_FINE);
     if (graft_faces(&r->grafts)) a.face = fig_seen(m, r, n, f);
     return graft_add(m, f, &a, at, why);

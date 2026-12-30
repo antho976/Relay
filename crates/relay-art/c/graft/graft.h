@@ -26,7 +26,7 @@ extern const char *const graft_MARKS[4];
 extern const char *const graft_FACE[6];
 extern const float graft_OFF[6];
 
-/// All grafts of a recipe. human: a human() made the body, base: it began as a file's (`r.base`); fine: it is for its pictures, as fine as
+/// All grafts of a recipe. human: a human() or a beast() made the body, base: it began as a file's (`r.base`); fine: it is for its pictures, as fine as
 /// can be; face: `hide::face` of the figure, NULL for none, asked for only where `graft_faces` says so; places: on the figure's bones.
 typedef struct { const RGrafts *of; bool human, base, fine; const HideFace *face; const PlaceAsk *places; unsigned threads; } GraftAsk;
 bool graft_faces(const RGrafts *of);

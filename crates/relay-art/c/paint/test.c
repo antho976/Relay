@@ -4,6 +4,7 @@
 //   test fuzz <n>     n models, layouts and coats spoilt at random: painted, or refused with a reason
 //   test race <n>     n threads that paint with one store of what was found out, and one folder
 // run: all
+// run: swapped
 // run: fuzz 400
 // threads: race 4
 #include <stdio.h>
@@ -402,6 +403,49 @@ static void balls_round(void) {
     if (looked < 50) SAY("the ball has %zu bent edges\n", looked);
     mem_close(&m);
 }
+/// Many lines over a model, asked for lots of places near them and far off: eight lengths at a time say what each by itself says, and so does an
+/// edge asked for a place with its neighbours.
+static void lines(void) {
+    for (uint32_t i = 0; i < 16; i++) {
+        Mem m;
+        mem_open(&m);
+        const Mesh of = model(&m, 1 + i % 4, 5 + 2 * i, 0.f);
+        const Bvh b = bvh_new(&m, mesh_tri3s(&m, of.at, of.corners), 1);
+        const double reach = 0.004 * (double)(1u << i % 4);
+        const Rims *rims = rim_new(&m, &of, reach, 1);
+        uint32_t s = 100 + i;
+        PaintWay way = {0};
+        for (uint32_t k = 0; k < 1 + i % 5; k++) {
+            Strand one = {0};
+            for (uint32_t j = 0; j < 1 + i * 3 + k; j++) { On o = {.at = {{(double)(real(&s) * 0.9f), (double)(real(&s) * 0.3f), (double)(real(&s) * 0.3f)}}}; PUSH(&m, one, o); }
+            PUSH(&m, way.of, one);
+        }
+        const Laid l = way_laid(&m, &way, &b, NULL);
+        for (int k = 0; k < 24; k++) {
+            Batch lot;
+            batch_open(&lot);
+            const size_t n = 1 + next(&s) % 700;
+            const float wide = k % 3 ? 0.02f : 1.f;
+            const V3 mid = AT(of.at, next(&s) % of.at.n);
+            for (size_t j = 0; j < n; j++) {
+                PUSH(&lot.mem, lot.p, k % 7 && j % 5 ? add(mid, mul(v3(real(&s) - .5f, real(&s) - .5f, real(&s) - .5f), wide)) : AT(of.at, next(&s) % of.at.n));
+                PUSH(&lot.mem, lot.n, unit(v3(real(&s) - .5f, real(&s) - .5f, real(&s) - .5f)));
+            }
+            Offs found = {0}, is = {0};
+            SIZED(&lot.mem, found, n); SIZED(&lot.mem, is, n);
+            way_at(&l, &lot, found);
+            way_at_plain(&l, &lot, is);
+            for (size_t j = 0; j < n; j++) if (memcmp(&found.p[j], &is.p[j], sizeof *is.p)) SAY("%u: a line %g off at a place, %g by itself\n", i, (double)found.p[j].off, (double)is.p[j].off);
+            LIST(RimNear, RimNears);
+            RimNears near = {0};
+            SIZED(&lot.mem, near, n);
+            if (rims) rim_nears(rims, lot.p.p, lot.n.p, n, near.p);
+            for (size_t j = k % 8; rims && j < n; j += 1 + j) { const RimNear one = rim_near_plain(rims, lot.p.p[j], lot.n.p[j]); if (memcmp(&near.p[j], &one, sizeof one)) SAY("%u: another edge among others than by itself\n", i); }
+            batch_close(&lot);
+        }
+        mem_close(&m);
+    }
+}
 /// What is left of a painting is the painting: its files and what is said of it, not what it was worked out with.
 static void left_over(void) {
     Mem m, own;
@@ -586,9 +630,9 @@ static Mesh drum(Mem *m, uint32_t round_) {
     mesh_set(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = normal});
     return o;
 }
-/// The wall of a drum is one straight strip, as wide as it is round, and its lid a disc in one.
+/// The wall of a drum and its narrow rims lie as straight strips, in few lengths, and its lid is a disc in one.
 static void turned_body(void) {
-    enum { SIDE = 1024 };
+    enum { SIDE = 1024, MOST = 64 };
     Mem m;
     mem_open(&m);
     const Mesh mesh = drum(&m, 56);
@@ -596,25 +640,53 @@ static void turned_body(void) {
     Floats dense = {0};
     for (size_t f = 0; f < faces_of(&mesh); f++) { PUSH(&m, on, 1); PUSH(&m, dense, 1.f); }
     const Layout l = uv_unwrap(&m, &mesh, on, (UvAsk){.size = SIDE, .margin = 4}, dense, 2);
-    uint32_t wall = NONE, lid = NONE;
-    V2 lo = {{1.f, 1.f}}, hi = {{0.f, 0.f}};
-    float area = 0.f;
+    uint32_t lid = NONE;
+    struct { V2 lo, hi; float area; bool wall, flat; } of[MOST];
+    if (l.said.pieces > 32) { SAY("a drum in %zu pieces\n", l.said.pieces); mem_close(&m); return; }
+    for (size_t i = 0; i < l.said.pieces; i++) { of[i].lo = (V2){{1.f, 1.f}}; of[i].hi = (V2){{0.f, 0.f}}; of[i].area = 0.f; of[i].wall = of[i].flat = false; }
     for (size_t f = 0; f < faces_of(&mesh); f++) {
         const V3 a = AT(mesh.at, mesh.corners.p[f * 3]), b = AT(mesh.at, mesh.corners.p[f * 3 + 1]), c = AT(mesh.at, mesh.corners.p[f * 3 + 2]);
         const float low = leastf(a.c[2], leastf(b.c[2], c.c[2])), high = mostf(a.c[2], mostf(b.c[2], c.c[2]));
-        const bool of_wall = low >= DRUM[DRUM_WALL][1] - 1e-5f && high <= DRUM[DRUM_LID][1] + 1e-5f, of_lid = low > .8663f && high < .8665f;
-        uint32_t *one = of_wall ? &wall : &lid;
-        if (!of_wall && !of_lid) continue;
-        if (*one == NONE) *one = l.piece.p[f];
-        if (l.piece.p[f] != *one) SAY("the %s of a drum is in more pieces than one\n", of_wall ? "wall" : "lid");
-        if (!of_wall) continue;
+        const uint32_t p = l.piece.p[f];
         const V2 *u = &l.uv.p[f * 3];
-        for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) { lo.c[x] = leastf(lo.c[x], u[k].c[x]); hi.c[x] = mostf(hi.c[x], u[k].c[x]); }
-        area += fabsf((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0])) / 2.f;
+        SPOT(of, p).wall |= low >= DRUM[DRUM_WALL][1] - 1e-5f && high <= DRUM[DRUM_LID][1] + 1e-5f;
+        // The discs, and the hollow round the lid, which is no narrow band.
+        of[p].flat |= hypotf(a.c[0], a.c[1]) < .27f || hypotf(b.c[0], b.c[1]) < .27f || hypotf(c.c[0], c.c[1]) < .27f;
+        if (low > .8663f && high < .8665f) { if (lid == NONE) lid = p; if (p != lid) SAY("the lid of a drum is in more pieces than one\n"); }
+        for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) { of[p].lo.c[x] = leastf(of[p].lo.c[x], u[k].c[x]); of[p].hi.c[x] = mostf(of[p].hi.c[x], u[k].c[x]); }
+        of[p].area += fabsf((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0])) / 2.f;
     }
-    const float straight = area / ((hi.c[0] - lo.c[0]) * (hi.c[1] - lo.c[1]));
-    printf("a drum: %zu pieces, %.0f pixels a metre, its wall %.3f of a rectangle\n", l.said.pieces, (double)l.said.density, (double)straight);
-    if (straight < .98f || l.said.density < 500.f) SAY("a drum's wall does not lie straight\n");
+    size_t walls = 0;
+    float wall = 1.f, rim = 1.f;
+    for (size_t i = 0; i < l.said.pieces; i++) {
+        const float x = of[i].area / ((of[i].hi.c[0] - of[i].lo.c[0]) * (of[i].hi.c[1] - of[i].lo.c[1]));
+        walls += of[i].wall;
+        if (of[i].wall) wall = leastf(wall, x); else if (!of[i].flat) rim = leastf(rim, x);
+    }
+    printf("a drum: %zu pieces, %zu of its wall, %.0f pixels a metre, its wall %.3f of a rectangle, its rims %.3f\n", l.said.pieces, walls, (double)l.said.density, (double)wall, (double)rim);
+    if (wall < .97f || rim < .8f || walls > 6 || l.said.density < 570.f) SAY("a drum does not lie in straight strips\n");
+    mem_close(&m);
+}
+/// Pieces are put by their true outline: a disc inside a ring, and another in that. `beat`: as large as that, or not at all.
+static void put_inside(void) {
+    enum { SIDE = 1024, AROUND = 64 };
+    static const float RINGS[4][2] = {{.9f, 1.f}, {.7f, .8f}, {.5f, .6f}, {0.f, .4f}};
+    Mem m;
+    mem_open(&m);
+    Shapes s = {0};
+    for (int i = 0; i < 4; i++) {
+        V2s at = {0};
+        #define ON_(r, k) ((V2){{(r) * cosf(6.28318531f * (float)(k) / 64.f), (r) * sinf(6.28318531f * (float)(k) / 64.f)}})
+        for (int k = 0; k < AROUND; k++) {
+            PUSH(&m, at, ON_(RINGS[i][0], k)); PUSH(&m, at, ON_(RINGS[i][1], k)); PUSH(&m, at, ON_(RINGS[i][1], k + 1));
+            PUSH(&m, at, ON_(RINGS[i][0], k)); PUSH(&m, at, ON_(RINGS[i][1], k + 1)); PUSH(&m, at, ON_(RINGS[i][0], k + 1));
+        }
+        #undef ON_
+        PUSH(&m, s, uv_shape(&m, at, 1.f));
+    }
+    const PackedUp one = uv_packed(&m, s, SIDE, 4, 0.f, 1), more = uv_packed(&m, s, SIDE, 4, one.scale * .9f, 8), none = uv_packed(&m, s, SIDE, 4, one.scale * 1.1f, 8);
+    printf("rings in one another: a metre is %.3f of the picture, %.3f where .9 of that is asked, %.3f where 1.1 is\n", (double)one.scale, (double)more.scale, (double)none.scale);
+    if (one.scale < .47f || more.scale < one.scale * .985f || none.scale > 0.f) SAY("rings do not lie in one another\n");
     mem_close(&m);
 }
 /// Layouts by what they are for: nothing lies over anything, pieces are as far apart as was asked, the picture is well filled, the pieces are few, little
@@ -655,10 +727,12 @@ static void all(void) {
     shores();
     laid_out();
     turned_body();
+    put_inside();
     far_out();
     edges();
     steps_alike();
     balls_round();
+    lines();
     left_over();
     detailed();
     uint64_t sum = 0;
@@ -874,10 +948,38 @@ static bool camouflage(void) {
     }
     return bad;
 }
+/// What lies on the shelf in another's place is as good as nothing, whole as it is.
+static void swapped(void) {
+    char dir[] = "/tmp/art-paint-XXXXXX", path[200], name[2][500] = {{0}};
+    Mem m;
+    Wrong w;
+    Bytes b = {0}, got;
+    const ShelfKey two[2] = {shelf_key("one", 3), shelf_key("other", 5)};
+    if (!mkdtemp(dir)) SAY("no folder\n");
+    mem_open(&m);
+    Shelf shelf = {.dir = dir, .worth = 0., .cap = SHELF_CAP};
+    for (int i = 0; i < 2; i++) shelf_put(&shelf, "swap", &two[i], &(Bytes){(uint8_t *)(i ? "other" : "one"), i ? 5 : 3, 5});
+    for (int i = 0; i < 2; i++) if (!shelf_get(&m, &shelf, "swap", &two[i], &got) || got.n != (i ? 5 : 3)) SAY("what was put there is not there\n");
+    snprintf(path, sizeof path, "%s/swap", dir);
+    DIR *d = opendir(path);
+    size_t n = 0;
+    for (struct dirent *e; d && (e = readdir(d));) if (e->d_name[0] != '.' && n < 2) snprintf(name[n++], sizeof name[0], "%s/%s", path, e->d_name);
+    if (d) closedir(d);
+    if (n != 2 || !file_load(&m, name[0], 1000, &b, &w) || !file_save(name[1], b.p, b.n, &w)) SAY("nothing to change places\n");
+    n = 0;
+    for (int i = 0; i < 2; i++) n += shelf_get(&m, &shelf, "swap", &two[i], &got);
+    if (n != 1) SAY("another's file was read\n");
+    for (int i = 0; i < 2; i++) unlink(name[i]);
+    rmdir(path);
+    rmdir(dir);
+    mem_close(&m);
+    puts("another's file is not read");
+}
 int main(int n, char **a) {
     if (n > 1 && !strcmp(a[1], "all")) { if (camouflage()) return 1; all(); }
     else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz((uint32_t)atoi(a[2]));
     else if (n > 2 && !strcmp(a[1], "race")) race((uint32_t)atoi(a[2]));
-    else SAY("all, fuzz <n> or race <n>\n");
+    else if (n > 1 && !strcmp(a[1], "swapped")) swapped();
+    else SAY("all, fuzz <n>, race <n> or swapped\n");
     return 0;
 }

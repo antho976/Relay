@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <strings.h>
 #include "probe/pack.h"
+#include "others/brought.h"
 
 enum { MOST = 1 << 30 };
 static int sixty_four(uint8_t c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' || c == '-' ? 62 : c == '/' || c == '_' ? 63 : -1; }
@@ -127,6 +128,7 @@ const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, By
     return packed(m, doc, NULL, 0, from, out);
 }
 
+bool probe_file(const char *path) { const size_t n = strlen(path); return probe_gltf(path) || brought_is(path) || (n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx"))); }
 bool probe_gltf(const char *path) { const size_t n = strlen(path); return n >= 5 && !strcasecmp(path + n - 5, ".gltf"); }
 /// Of the folder it lies in, and nowhere else, whatever a link there says.
 static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {
@@ -171,14 +173,15 @@ static const char *whole_file(Mem *m, const char *path, Bytes *b) {
     char is[PATH_MAX];
     const uint8_t *own = NULL;
     size_t many_own = 0;
-    Tree *doc = probe_gltf(path) ? NULL : parted(m, b, &own, &many_own);
-    if (!probe_gltf(path) && !doc) return NULL;
+    const bool other = brought_is(path);
+    Tree *doc = other || probe_gltf(path) ? NULL : parted(m, b, &own, &many_own);
+    if (!other && !probe_gltf(path) && !doc) return NULL;
     if (!realpath(path, is)) return "there is no such file";
     char *cut = strrchr(is, '/');
     if (!cut) return "it lies in no folder";
     *cut = 0;
     Bytes out;
-    const char *why = doc ? packed(m, doc, own, many_own, (ProbeFrom){is, beside}, &out) : probe_pack(m, b->p, b->n, (ProbeFrom){is, beside}, &out);
+    const char *why = other ? brought_glb(m, path, b->p, b->n, (ProbeFrom){is, beside}, &out) : doc ? packed(m, doc, own, many_own, (ProbeFrom){is, beside}, &out) : probe_pack(m, b->p, b->n, (ProbeFrom){is, beside}, &out);
     if (!why) *b = out;
     return why;
 }

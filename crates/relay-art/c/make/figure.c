@@ -242,6 +242,15 @@ Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
     if (!why) *out = solid_plain(m, &all, n->tool->threads);
     return why;
 }
+const char *open_taken(Mem *m, FigCloths *c, const ROpenTaken *t, unsigned threads, Mesh *out);          // open/steps.h and open.h, the same: a body has other words there
+const char *open_loose(Mem *m, const Mesh *solid, const ROpenPieces *p, unsigned threads, Mesh *out);
+void open_bounds(Mem *m, const Mesh *of, V3s *lo, V3s *hi);
+Why make_opened(MakeNeeds *n, Mem *m, const ROp *o, const Makers *by, Mesh *out) {
+    if (o->is == OP_TAKEN) return n->cloth ? open_taken(m, n->cloth->with.cloths, &o->taken, by->threads, out) : CALL_LATER "a figure's part here";
+    Mesh of; const Shape shape = make_shape(m, &o->pieces.of, &n->kit); Why why = model_thinned(m, &shape, by, 0, &of);
+    return why ? why : open_loose(m, &of, &o->pieces, by->threads, out);
+}
+void make_shells(Mem *m, const Mesh *of, V3s *lo, V3s *hi) { open_bounds(m, of, lo, hi); }
 Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
     V3s pts = {0}; V3 neck; Mesh with; Why why;
     if (!n->cloth) return CALL_LATER "a hat here";
@@ -353,7 +362,21 @@ static void keep_named(void *of, const char *kind, Text name, bool (*fill)(Mem *
     shelved(&own, &a->needs->tool->shelf, kind, &key, fill, what);
     mem_close(&own);
 }
-static const FigShelf ON_SHELF = {had, keep, had_said, keep_said, make_now, had_named, keep_named};
+static bool had_known(void *of, Mem *m, const char *kind, const uint8_t key[32], Bytes *out) {
+    const Ask *a = of; ShelfKey is;
+    memcpy(is.b, key, sizeof is.b);
+    return shelf_get(m, &a->needs->tool->shelf, kind, &is, out);
+}
+/// Such a thing is asked for by each clip and each picture of a figure: what took two fifths of what another has to is worth it.
+static void keep_known(void *of, const char *kind, const uint8_t key[32], double begun, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what) {
+    const Ask *a = of; Shelf *shelf = &a->needs->tool->shelf; Mem own; ShelfKey is;
+    if ((make_now() - begun) * 1e3 < 0.4 * shelf->worth) return;
+    memcpy(is.b, key, sizeof is.b);
+    mem_open(&own);
+    shelved(&own, shelf, kind, &is, fill, what);
+    mem_close(&own);
+}
+static const FigShelf ON_SHELF = {had, keep, had_said, keep_said, make_now, had_named, keep_named, had_known, keep_known};
 typedef struct { const FigAll *all; const FigNotes *unmade; bool folk; } Finished_;
 /// The pictures of a crowd are all of theirs: none of them is written down with a sheet of its own.
 static bool all_fill(Mem *m, Bytes *to, const void *of) { const Finished_ *x = of; FigAll all = *x->all; if (x->folk) all.maps = (FigMaps){0}; return fig_keep(m, to, &all, x->unmade); }

@@ -35,6 +35,7 @@ typedef struct {
     void (*lives)(void *of, Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, Jsons did, double begin);
     void (*girth)(void *of, Mem *m, const Figure *f, Clip *c);
     void (*harness)(void *of, Mem *m, const Figure *f, Clip *c);
+    double (*speaks)(Mem *m, Text said);                 // how long a text takes to say (talk_seconds); NULL: not known
 } MadeHelp;
 /// The clip a recipe tells of. `stage`: what its scenes put round it; `done`: those before it; `at`: which act it was that failed.
 bool made_clip(Mem *m, const Figure *f, const RClipRecipe *r, const Stage *stage, Clips done, const MadeHelp *help, Clip *out, size_t *at, const char **why);

@@ -43,6 +43,12 @@ typedef struct { Text name, ask; } CallAsk;                          // ask: JSO
 typedef struct { CallAsk *p; size_t n, cap; } CallAsks;
 typedef struct { CallItems items; CallAsks renders; } CallWhole;
 
+/// A face, an edge or a point of a solid that is edited, as `e.list()` hands it back (c/edit, EditSeen), and what a choice of them comes to: `kind` 0 faces,
+/// 1 edges, 2 points; `places`: the middle of all of it, or of every piece, z out of it.
+typedef struct { uint32_t id; D3 at, way; double size; uint32_t n; } CallSeen;
+typedef struct { CallSeen *p; size_t n, cap; } CallSeens;
+typedef struct { uint32_t kind; CallSeens seen; struct { Xf *p; size_t n, cap; } places; } CallChosen;
+
 /// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
 typedef struct {
     bool (*render)(Star *s, Text ask);                              // render/ask.rs `Ask::read` of render/stand.rs `as_if` of this JSON
@@ -50,6 +56,7 @@ typedef struct {
     bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
     bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
+    bool (*shells)(Star *s, const RShape *of, D3s *lo, D3s *hi);    // open/still.c: two corners of each piece that hangs together, the largest first
     bool (*on)(Star *s, const RShape *of, D3 from, D3 way, Xf *out);        // where a ray meets it: z out of its skin there, y as far up as it goes
     bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
     bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
@@ -76,10 +83,13 @@ typedef struct {
     void (*vehicles)(Star *s);                                      // vehicle/coat.rs `settle` of the store's recipe and stuffs
     void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
+    bool (*chosen)(Star *s, const RShape *of, const REditChoice *what, bool each, CallChosen *out);       // of a solid that is edited (c/edit): `places` where `what` is each piece by itself or not
     bool (*tops)(Star *s, const RShapes *of, GoodsTops *out);       // goods/tops.h, of all of them together. False: told
     Text photos;                                                    // art.photos.json of the worktree, which solid.clay(seen="photo:..") reads (c/photo writes it); none: there is no such file
     Text look;                                                      // `look(..)` written out, as [look] of the worktree's art.toml has it (look/guise.h); none: there is no such
     unsigned threads;                                               // that a call may share its work over; 0: one
+    bool (*picture)(Star *s, const char *path, Bytes *out, const char **why);      // a file of the worktree `root`, for a call that looks into it while the recipe runs
+    const char *root;                                               // NULL: there is none
 } CallHelp;
 
 /// The most copies one place holds.
@@ -90,7 +100,10 @@ double call_eye_ahead(const RPlaceEye *e);
 D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
-typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; struct StarBook *goods; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
+/// What take() gave of a figure: which one, and before which of its steps.
+typedef struct { ROpenTaken is; size_t figure; uint32_t from; } CallOpened;
+typedef struct { CallOpened *p; size_t n, cap; } CallOpeneds;
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; struct StarBook *goods; uint64_t id; CallOpeneds opened; } CallStore;      // lore: what every head is made of, once tex.body(); id: no other run has it; marks: names clay was marked with has asked
 /// The run a recipe is of: `r` is that run's own, no copy.
 static inline const CallStore *call_store_of(const RRecipe *r) { return (const CallStore *)((const char *)r - offsetof(CallStore, recipe)); }
 
@@ -106,6 +119,7 @@ bool call_eval(Mem *m, const StarRules *rules, const char *text, size_t n, const
 /// For who answers a call of CallHelp in the words of `{:?}`.
 bool call_read(Star *s, const Way *w, Text from, void *out);
 Text call_json_text(Mem *m, const Way *w, const void *of);          // as serde has it
+bool call_known_there(const RField *f);                              // whether it can be asked of places that are no pixels yet
 
 // ---- the names there are (words.c): what a recipe may call, and what to write instead of what is not there
 typedef struct { const char *name; const char *const *of; size_t n; } CallNames;

@@ -55,13 +55,29 @@ static const char *path_of(Mem *m, const Shelf *s, const char *kind, const Shelf
     return said(m, said(m, s->dir, "/", kind), "/", name);
 }
 
+/// The end of a file's seal: its name goes in too, so that a file under another's is none.
+static ShelfKey sealed(blake3_hasher *h, const char *path) {
+    ShelfKey k;
+    const char *of = path + strlen(path);
+    for (int up = 0; of > path && (of[-1] != '/' || ++up < 2); of--) {}
+    blake3_hasher_update(h, of, strlen(of));
+    blake3_hasher_finalize(h, k.b, sizeof k.b);
+    return k;
+}
+ShelfKey shelf_tag(const void *all, size_t n, const char *path) {
+    blake3_hasher h;
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, all, n);
+    return sealed(&h, path);
+}
+
 bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, Bytes *out) {
     if (!s || !s->dir) return false;
     const char *path = path_of(m, s, kind, key);
     Wrong w;
     Bytes b = {0};
     if (!file_load(m, path, SHELF_MOST + 40, &b, &w) || b.n < 40 || memcmp(b.p, HEAD, 8)) return false;
-    ShelfKey tag = shelf_key(b.p, b.n - 32);
+    ShelfKey tag = shelf_tag(b.p, b.n - 32, path);
     if (memcmp(tag.b, b.p + b.n - 32, 32)) return false;
     // What is used stays: the folder is held under its cap by when a file was last written.
     (void)!utimensat(AT_FDCWD, path, NULL, 0);
@@ -99,9 +115,10 @@ void shelf_end(Mem *b, Shelf *s, const char *kind, const ShelfKey *key, Bytes *a
     Mem m;
     mem_open(&m);
     Wrong w;
-    const ShelfKey tag = shelf_key(all->p, all->n);
+    const char *path = path_of(&m, s, kind, key);
+    const ShelfKey tag = shelf_tag(all->p, all->n, path);
     bytes_put(b, all, tag.b, 32);
-    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path_of(&m, s, kind, key), all->p, all->n, &w)) put_more(s, all->n);
+    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path, all->p, all->n, &w)) put_more(s, all->n);
     mem_close(&m);
 }
 static void pour_raw(ShelfPour *p, const void *of, size_t n) {
@@ -114,16 +131,16 @@ void shelf_pour_begin(ShelfPour *p, Shelf *s, const char *kind, const ShelfKey *
     *p = (ShelfPour){.s = s, .to = {.f = -1}};
     mem_open(&p->m);
     blake3_hasher_init(&p->h);
-    if (s && s->dir && folder(&p->m, said(&p->m, s->dir, "/", kind))) file_pour_begin(&p->m, &p->to, path_of(&p->m, s, kind, key));
+    p->path = s && s->dir ? path_of(&p->m, s, kind, key) : "";
+    if (*p->path && folder(&p->m, said(&p->m, s->dir, "/", kind))) file_pour_begin(&p->m, &p->to, p->path);
     pour_raw(p, HEAD, 8);
 }
 void shelf_pour(ShelfPour *p, Bytes *b) { pour_raw(p, b->p, b->n); b->n = 0; }
 void shelf_pour_list(ShelfPour *p, const void *of, size_t n, size_t size) { const uint64_t many = n; pour_raw(p, &many, 8); pour_raw(p, of, n * size); }
 void shelf_pour_end(ShelfPour *p) {
-    uint8_t tag[32];
-    blake3_hasher_finalize(&p->h, tag, sizeof tag);
-    file_pour(&p->to, tag, sizeof tag);
-    if (file_pour_end(&p->to, p->n <= 8 + SHELF_MOST)) put_more(p->s, p->n + sizeof tag);
+    const ShelfKey tag = sealed(&p->h, p->path);
+    file_pour(&p->to, tag.b, sizeof tag.b);
+    if (file_pour_end(&p->to, p->n <= 8 + SHELF_MOST)) put_more(p->s, p->n + sizeof tag.b);
     mem_close(&p->m);
 }
 void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b) {

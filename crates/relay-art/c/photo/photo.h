@@ -19,8 +19,9 @@ bool photo_named(Mem *m, const char *root, const char *name, PhotoKept *out, con
 const Json *photo_stood(Mem *m, const char *root, const Json *req, const char **why);
 /// The camera of a photograph `wide` by `high` of its own pixels whose places a clay of the asset is written in (solid.clay(seen="right", unit, at)): of several the one most of
 /// whose places lie on it. False: none is. `unit`: metres a pixel; `on`: how many of its places are on the photograph, of how many `all`.
-typedef struct { Eye eye; double unit; size_t on, all; } PhotoClay;
-/// `toward`: only those that look at it from about there; NULL: from anywhere.
-bool photo_by_clay(const RAssetRecipe *a, double wide, double high, const V3 *toward, PhotoClay *out);
+/// `made`: it is one of the pictures the asset was made from (solid.pictures), whose camera is in its recipe; nothing is counted then.
+typedef struct { Eye eye; double unit; size_t on, all; bool made; } PhotoClay;
+/// `path`: which photograph it is, NULL: any. `toward`: only those that look at it from about there; NULL: from anywhere.
+bool photo_by_clay(const RAssetRecipe *a, const char *path, double wide, double high, const V3 *toward, PhotoClay *out);
 /// The whole call. NULL: this is one for match_call, asked the same.
 Doc *photo_call(Mem *m, Star *s, const char *root, const Json *req, const MatchMaker *k, unsigned threads);

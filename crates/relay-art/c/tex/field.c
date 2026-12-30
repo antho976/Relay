@@ -1,5 +1,6 @@
 // What a recipe says of a surface: src/tex/field.rs in C (patterns are in pattern.c), where it is told why each is done so.
 #include <float.h>
+#include <stdlib.h>
 #include <string.h>
 #include "tex/field.h"
 #include "base/eight.h"
@@ -300,10 +301,50 @@ static float outside(V2 p, Loops loops, float w, float h) {
     return within ? -d : d;
 }
 
-static void stamped(const Field *f, const Batch *b, const Scene *s, Floats out) {
-    const Put *put = NULL;
-    for (size_t i = 0; i < s->stamps.n && !put; i++) if (field_same(&AT(s->stamps, i).f, f)) put = &AT(s->stamps, i);
-    if (!put) { row_fill(out, 0.f); return; }
+void field_known(Mem *m, Scene *s, const Field *f) {
+    if (f->is == F_STAMP) for (size_t i = 0; i < s->stamps.n; i++) if (field_same(&s->stamps.p[i].f, f)) { PUSH(m, s->known, (StampAt){f->stamp, (uint32_t)i}); break; }
+    for (size_t i = 0; i < f->of.n; i++) field_known(m, s, &f->of.p[i]);
+}
+static int by_place(const void *a_, const void *b_) { const StampAt *a = a_, *b = b_; return a->of != b->of ? ((uintptr_t)a->of < (uintptr_t)b->of ? -1 : 1) : a->is < b->is ? -1 : a->is > b->is; }
+void field_knows(Scene *s) { if (s->known.n) qsort(s->known.p, s->known.n, sizeof *s->known.p, by_place); }
+/// The first of the scene's that says the same.
+static const Put *stamp_of(const Field *f, const Scene *s) {
+    size_t lo = 0, hi = s->known.n;
+    while (lo < hi) { const size_t mid = (lo + hi) / 2; if ((uintptr_t)s->known.p[mid].of < (uintptr_t)f->stamp) lo = mid + 1; else hi = mid; }
+    if (lo < s->known.n && s->known.p[lo].of == f->stamp) {
+        const Put *is = &AT(s->stamps, s->known.p[lo].is);
+        if (is->f.k == f->k && is->f.a == f->a && is->f.b == f->b) return is;
+    }
+    for (size_t i = 0; i < s->stamps.n; i++) if (field_same(&s->stamps.p[i].f, f)) return &s->stamps.p[i];
+    return NULL;
+}
+/// Whether a stamp comes nowhere near any place of a batch.
+static bool stamp_far(const Put *t, Batch *b) {
+    static const char middle = 0;
+    // The box round the batch, once for all stamps.
+    bool fresh;
+    V3 *of = batch_kept(b, &middle, sizeof(V3) * 2, &fresh);
+    if (fresh) {
+        V3 lo = b->p.p[0], hi = lo;
+        for (size_t i = 1; i < b->p.n; i++) for (int k = 0; k < 3; k++) { lo.c[k] = fleast(lo.c[k], b->p.p[i].c[k]); hi.c[k] = fmost(hi.c[k], b->p.p[i].c[k]); }
+        of[0] = lo; of[1] = hi;
+    }
+    const float w = (float)t->f.stamp->size.c[0] / 2.f, h = (float)t->f.stamp->size.c[1] / 2.f, deep = (float)t->f.stamp->deep;
+    const float reach = v_len((V3){{w * 1.3f, h * 1.3f, deep}}) * 1.02f;
+    float off = 0.f, large = 0.f;
+    for (int k = 0; k < 3; k++) {
+        const float d = fmost(fmost(of[0].c[k] - t->at.c[k], t->at.c[k] - of[1].c[k]), 0.f);
+        off += d * d;
+        large = fmost(large, fabsf(t->at.c[k]));
+        // Its ways are one long and square to each other, or this says nothing.
+        if (!(fabsf(v_len(t->ways[k]) - 1.f) < 1e-3f) || !(fabsf(v_dot(t->ways[k], t->ways[(k + 1) % 3])) < 1e-3f)) return false;
+    }
+    return w > 0.f && h > 0.f && deep >= 0.f && sqrtf(off) > reach + large * 1e-5f;
+}
+
+static void stamped(const Field *f, Batch *b, const Scene *s, Floats out) {
+    const Put *put = stamp_of(f, s);
+    if (!put || stamp_far(put, b)) { row_fill(out, 0.f); return; }
     const Stamp *t = f->stamp;
     const V3 at = put->at, ax = put->ways[0], ay = put->ways[1], az = put->ways[2], *p = SPAN(b->p, 0, b->p.n), *face = SPAN(b->n, 0, b->p.n);
     const float deep = (float)t->deep, w = (float)t->size.c[0] / 2.f, h = (float)t->size.c[1] / 2.f, soft = fmost((float)t->soft, b->px), ring = (float)t->ring;
@@ -418,7 +459,9 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
             break;
         case F_MARK: {
             row_fill(out, 0.f);
-            const Mark *m = NULL;
+            const Mark *m = NULL, *sharp = NULL;
+            for (size_t i = 0; i < s->sharp.n && !sharp; i++) if (!strcmp(AT(s->sharp, i).name, f->name)) sharp = &AT(s->sharp, i);
+            if (sharp && b->face.n == n) { for (size_t i = 0; i < n; i++) o[i] = AT(b->face, i) < sharp->v.n ? AT(sharp->v, AT(b->face, i)) : 0.f; break; }
             for (size_t i = 0; i < s->marks.n && !m; i++) if (!strcmp(AT(s->marks, i).name, f->name)) m = &AT(s->marks, i);
             if (m) for (size_t i = 0; i < n && i < b->of.n; i++) {
                 Round r = AT(b->of, i);

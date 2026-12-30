@@ -229,7 +229,7 @@ bool retarget_in(Mem *m, Figure *f, Pair2s map, bool arms, unsigned threads, con
 }
 
 bool retarget_told(const char *note) {
-    static const char *const OURS[] = {"it stood with its arms ", "it looked to ", "it was ", "it has no ", "it had no bones: ", "it looked ", "it has bones that share "};
+    static const char *const OURS[] = {"it stood with its arms ", "it looked to ", "it was ", "it has no ", "it had no bones: ", "it looked ", "it has bones that share ", "rig(): "};
     for (size_t i = 0; i < sizeof OURS / sizeof *OURS; i++) if (!strncmp(note, OURS[i], strlen(OURS[i]))) return true;
     return strstr(note, " told by where they stand, not by name") || strstr(note, " of its bones hung on nothing: ");
 }

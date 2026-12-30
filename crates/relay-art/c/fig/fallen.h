@@ -19,6 +19,8 @@ DressSewn fig_cloth_sewn(FigCloths *c, Mem *m, const RShape *of);
 bool fig_cloth_girt(FigCloths *c, Mem *m, const RShape *of, V3s *at, Tris *tris);
 /// A garment let fall again where it comes out from under another (src/cloth/tuck.rs); false: it stays as it is.
 bool fig_cloth_loosened(FigCloths *c, Mem *m, const RClothFall *of, V3s at, Flags under, V3s *out);
+/// A body with all it wears as it stands, without its shapes of a face: the cloths' own, and only read.
+Why fig_body_stood(FigCloths *c, const RFigureRecipe *of, const Figure **out);
 /// What its falls say of themselves, in order.
 void fig_cloth_said(FigCloths *c, Mem *m, const RShape *of, FallSaids *out);
 /// On the shelf (kept.c): how a cloth fell. What is read may be anything: every place in it is one there is, or it is refused.

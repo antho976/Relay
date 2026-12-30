@@ -8,7 +8,6 @@
 #define FBM(size, s) noise(PATTERN_KIND_FBM, size, seed + (s))
 #define HEX(c) made_hex(c)
 static RField noise(RPatternKind kind, double size, uint32_t seed) { RPattern p = made_pattern(kind, size); p.seed = seed; return made_noise(p); }
-static RField layered(RPatternKind kind, double size, uint32_t octaves, uint32_t seed) { RPattern p = made_pattern(kind, size); p.octaves = octaves; p.seed = seed; return made_noise(p); }
 static RField stretched(RPatternKind kind, double size, D3 by, uint32_t octaves, uint32_t seed) { RPattern p = made_pattern(kind, size); p.octaves = octaves; p.seed = seed; p.stretch = by; return made_noise(p); }
 static RField spots(double size, double share, uint32_t seed) { RPattern p = made_pattern(PATTERN_KIND_SPOTS, size); p.seed = seed; p.share = share; return made_noise(p); }
 static RField say(RHideMarkIs is) { return (RField){.is = FIELD_HIDE, .hide = {.is_ = is}}; }

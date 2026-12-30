@@ -114,6 +114,7 @@ static void named(Mem *m, const Person *p, RoughSpots *out, unsigned threads) {
     #define AT_BONE(name) body_bone(b, name)
     V3 neck = AT_BONE("neck_01"), chest = AT_BONE("spine_04"), waist = AT_BONE("spine_02"), pelvis = AT_BONE("pelvis"), arm_ = AT_BONE("upperarm_l"), elbow = AT_BONE("lowerarm_l"), wrist = AT_BONE("hand_l");
     V3 hip = AT_BONE("thigh_l"), knee = AT_BONE("calf_l"), ankle = AT_BONE("foot_l");
+    spot(m, p, out, "neck", "neck_01", neck);          // its middle, as the skeleton has it
     spot(m, p, out, "throat", "neck_01", add(neck, v3(0.f, -0.07f * s, 0.02f * s)));
     spots(m, p, out, "shoulder", "upperarm", add(arm_, v3(0.045f * s, 0.f, 0.03f * s)));
     spot(m, p, out, "chest", "spine_04", v3(0.f, chest.c[1] - 0.13f * s, chest.c[2]));

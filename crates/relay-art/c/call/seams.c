@@ -21,6 +21,9 @@ static bool bone(CallRead *r, const RBoneRecipes *bones, Text name, uint32_t dee
         for (size_t i = 0; i < bones->n; i++) names[i] = ended(r->m, bones->p[i].name);
         near = r->near.near ? r->near.near(r->near.of, z, names, bones->n) : NULL;
         if (near) return WHY(r, "no bone named %s; did you mean %s?", z, near);
+        // The names of a body are known; one that is left out of this one (without="head") is told so.
+        static const char *const PARTS[] = {"head", "neck_01", "jaw", "hand_l", "hand_r", "lowerarm_l", "lowerarm_r", "upperarm_l", "upperarm_r", "clavicle_l", "clavicle_r", "thigh_l", "thigh_r", "calf_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r", "pelvis", "spine_01", "spine_05"};
+        for (size_t i = 0; find(bones, T("root")) && i < COUNT(PARTS); i++) if (recipe_is(name, PARTS[i])) return WHY(r, "this body has no %s", z);
         return WHY(r, "this knows only bones the recipe made, not %s; a place on a file's bone can be given by name", z);
     }
     if (b->at.is == SPOT_AT) { *out = b->at.at; return true; }

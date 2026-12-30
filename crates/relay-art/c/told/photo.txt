@@ -1,4 +1,15 @@
-A thing made after photographs: their cameras first, before there is a model. Look at each, name 6 to 12 points you see in two or more
+A first rough shape from pictures of a thing, in seconds, in the right proportion; sculpt and clay go on from it:
+  s = solid.pictures({"front": "refs/front.png", "right": "refs/side.png"}, height=1.8)
+  solid.pictures(of, height, width, length, round=, deep=, mirror=, fine=, at=, rot=): one size is enough, in metres; the others are measured.
+  of: front (it looks at you), right (ITS right: it looks to your right), back, left, top, below; any other in a list:
+  [{"path": "refs/1.jpg", "turn": 40, "tilt": 15, "lens": 50, "box": [x, y, x, y]}, ..], turn and tilt as below; polygon= instead of box where it is hardly told
+  from what is behind it; or ["photo:1", "photo:2"], whose cameras art_match found.
+  Front and right say most, then top; one alone is puffed up: deep= is its depth. round=0 cut square (furniture, houses) to 1 oval; mirror=True: its left is as its right,
+  False: not; fine= metres between points. `printed` says how large it came out, what is guessed and which picture does not go with the others: mend that first.
+  s.over("right").limb([(300, 200, "mid", 12), (340, 260, "mid", 8)]).ball((410, 180, 0), 9, cut=True): clay on it from here on, in that picture's pixels
+  and depths, as with seen= below; .over("front") for the next. art_view(path, asset=.., photo="refs/side.png"): its outline on the picture it was made from.
+  Hollows, what is between legs in no picture, folds and fingers are not in it: draw those.
+To place points by photographs, or match a model to them: their cameras first, before there is a model. Look at each, name 6 to 12 points you see in two or more
 (tips, corners, holes, rivets; far from each other, some near and some far back), and one size:
 ```
 art_match(reference=[{"path": "refs/1.jpg", "turn": 0}, {"path": "refs/2.jpg", "turn": -90}, {"path": "refs/3.jpg", "turn": -40}], size={"height": .26},

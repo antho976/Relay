@@ -5,7 +5,7 @@
 #include <stdatomic.h>
 #include "base/sort.h"
 
-enum { CELLS = 512, WORDS = CELLS / 64, TRIES = 8, AGAIN = 4 };
+enum { CELLS = 512, WORDS = CELLS / 64, TRIES = 8, AGAINS = 4, AGAINS_FEW = 12, HOLDS = 16, FEW = 40 };
 typedef struct { uint64_t w[WORDS]; } Row;
 typedef struct { uint16_t a, b; } Reach;
 LIST(Row, Rows);
@@ -86,8 +86,11 @@ Shape uv_shape(Mem *mem, V2s at, float dense) {
 
 // ---- a piece on the grid
 /// How long a free run each of its rows needs at least; its rows with those that need most first, as they are the soonest to say no; the first and last cell of each run of a row with the gap (row `y` has those
-/// from `from[y]` on); the cells themselves without. `middle`: where the piece's middle is in it, in cells.
-typedef struct { uint16_t need[CELLS], first[CELLS]; uint32_t from[CELLS + 1]; Reaches wide; Row own[CELLS]; size_t w, h; V2 middle; } Mask;
+/// from `from[y]` on); the cells themselves without. `middle`: where the piece's middle is in it, in cells. `like`: a number for its outline. No `h`: it is
+/// larger than the grid.
+LIST(uint16_t, Shorts);
+typedef struct { Shorts need, first; Ids from; Reaches wide; Rows own; size_t w, h; V2 middle; uint64_t like; bool known; } Mask;
+LIST(Mask, Masks);
 
 static inline void set_cells(Row *row, size_t from, size_t to) {
     for (size_t w = from / 64; w <= to / 64; w++) {
@@ -136,13 +139,17 @@ static inline void row_down(const Wide *r, size_t by, Wide *to) {
 }
 static inline bool row_none(const Row *r) { uint64_t any = 0; for (int i = 0; i < WORDS; i++) any |= r->w[i]; return !any; }
 
-/// False when it is larger than the grid.
-static bool mask_of(Mem *mem, Mask *m, const Shape *s, int quarter, float scale, size_t gap, size_t cells) {
+static void mask_of(Mem *mem, Mask *m, const Shape *s, int quarter, float scale, size_t gap, size_t cells) {
     V2 t = QUARTER[quarter], half = quarter % 2 ? v2(s->size.c[1], s->size.c[0]) : s->size;
     m->middle = v2(half.c[0] * scale / 2.f + (float)gap, half.c[1] * scale / 2.f + (float)gap);
     size_t w = m->w = place((double)ceilf(2.f * m->middle.c[0])), h = m->h = place((double)ceilf(2.f * m->middle.c[1]));
-    if (w > cells || h > cells || !w || !h) return false;    // none only for what is no number
-    memset(m->own, 0, h * sizeof *m->own);
+    m->known = true;
+    if (w > cells || h > cells || !w || !h) { m->h = 0; return; }    // none only for what is no number
+    SIZED(mem, m->own, h);
+    SIZED(mem, m->need, h);
+    SIZED(mem, m->first, h);
+    SIZED(mem, m->from, h + 1);
+    memset(m->own.p, 0, h * sizeof *m->own.p);
     for (size_t i = 0; i < s->tris.n; i += 3) {
         V2 p[3] = {0};
         for (size_t k = 0; k < 3; k++) { V2 q = turn_by(s->tris.p[i + k], t); p[k] = v2(q.c[0] * scale + m->middle.c[0], q.c[1] * scale + m->middle.c[1]); }
@@ -162,7 +169,7 @@ static bool mask_of(Mem *mem, Mask *m, const Shape *s, int quarter, float scale,
             if (left <= right) {
                 size_t from = place((double)left), to = place((double)right);
                 if (to > w - 1) to = w - 1;
-                if (from <= to) set_cells(&m->own[y], from, to);
+                if (from <= to) set_cells(&AT(m->own, y), from, to);
             }
         }
     }
@@ -170,22 +177,25 @@ static bool mask_of(Mem *mem, Mask *m, const Shape *s, int quarter, float scale,
     for (size_t y = 0; y < h; y++) {
         Row row = {0};
         size_t from = y > gap ? y - gap : 0, to = y + gap < h - 1 ? y + gap : h - 1, had = m->wide.n;
-        for (size_t r = from; r <= to; r++) for (int k = 0; k < WORDS; k++) row.w[k] |= m->own[r].w[k];
-        m->from[y] = (uint32_t)had;
-        m->need[y] = 0;
+        for (size_t r = from; r <= to; r++) for (int k = 0; k < WORDS; k++) row.w[k] |= m->own.p[r].w[k];
+        m->from.p[y] = (uint32_t)had;
+        m->need.p[y] = 0;
         for (size_t k = 0; k < WORDS; k++) for (uint64_t left = row.w[k]; left; left &= left - 1) {
             size_t x = k * 64 + (size_t)__builtin_ctzll(left);
             uint16_t a = (uint16_t)(x > gap ? x - gap : 0), b = (uint16_t)(x + gap < w - 1 ? x + gap : w - 1);
             if (m->wide.n > had && a <= m->wide.p[m->wide.n - 1].b + 1) m->wide.p[m->wide.n - 1].b = b; else PUSH(mem, m->wide, (Reach){a, b});
         }
-        for (size_t r = had; r < m->wide.n; r++) { uint16_t n = (uint16_t)(m->wide.p[r].b - m->wide.p[r].a + 1); if (n > m->need[y]) m->need[y] = n; }
+        for (size_t r = had; r < m->wide.n; r++) { uint16_t n = (uint16_t)(m->wide.p[r].b - m->wide.p[r].a + 1); if (n > m->need.p[y]) m->need.p[y] = n; }
     }
-    m->from[h] = (uint32_t)m->wide.n;
+    m->from.p[h] = (uint32_t)m->wide.n;
     uint16_t many[CELLS + 2] = {0};
-    for (size_t y = 0; y < h; y++) SPOT(many, CELLS - m->need[y] + 1)++;
+    for (size_t y = 0; y < h; y++) SPOT(many, CELLS - m->need.p[y] + 1)++;
     for (size_t i = 1; i < CELLS + 2; i++) many[i] = (uint16_t)(many[i] + many[i - 1]);
-    for (size_t y = 0; y < h; y++) SPOT(m->first, SPOT(many, CELLS - m->need[y])++) = (uint16_t)y;
-    return true;
+    for (size_t y = 0; y < h; y++) AT(m->first, SPOT(many, CELLS - m->need.p[y])++) = (uint16_t)y;
+    uint64_t like = (uint64_t)w << 32 | h;
+    for (size_t r = 0; r < m->wide.n; r++) like = (like ^ ((uint64_t)m->wide.p[r].a << 16 | m->wide.p[r].b)) * 0x9e3779b97f4a7c15u, like ^= like >> 29;
+    for (size_t r = 0; r < h; r++) like = (like ^ m->from.p[r]) * 0x9e3779b97f4a7c15u;
+    m->like = like;
 }
 /// The lowest place it fits, from the row `from` on, then the leftmost. `free`: the longest free run of each row of the square.
 static bool mask_find(const Mask *m, const Row *square, const uint16_t *free, size_t cells, size_t from, size_t under, size_t *at_x, size_t *at_y) {
@@ -195,20 +205,20 @@ static bool mask_find(const Mask *m, const Row *square, const uint16_t *free, si
     if (below < end) end = below;
     for (size_t y = from; y <= end; y++) {
         // The row that said no the last time is asked first.
-        if (last < m->h && m->need[last] > free[y + last]) continue;
+        if (last < m->h && m->need.p[last] > free[y + last]) continue;
         bool full = false;
-        for (size_t r = 0; r < m->h && !full; r++) if (m->need[r] > free[y + r]) { full = true; last = r; }
+        for (size_t r = 0; r < m->h && !full; r++) if (m->need.p[r] > free[y + r]) { full = true; last = r; }
         if (full) continue;
         Row left = all;
         Wide open;
         memcpy(&open, &all, sizeof open);
         for (size_t o = 0; o < m->h; o++) {
-            const size_t r = m->first[o];
+            const size_t r = m->first.p[o];
             const Row *row = &square[y + r];
             if (row_none(row)) continue;
             Wide it;
             memcpy(&it, row, sizeof it);
-            for (uint32_t i = m->from[r]; i < m->from[r + 1]; i++) {
+            for (uint32_t i = m->from.p[r]; i < m->from.p[r + 1]; i++) {
                 // The row with every filled cell drawn out as long as the run, by doubling.
                 size_t a = m->wide.p[i].a, along = (size_t)m->wide.p[i].b - a + 1, had = 1;
                 Wide d = it, s;
@@ -233,50 +243,64 @@ typedef struct { int quarter; V2 to; } Spots;
 LIST(Spots, SpotList);
 /// The lowest row where one of this outline could still be: what is put there only grows, so the next like it need not look below.
 typedef struct { uint64_t like; size_t from; } Known;
-typedef struct { Row square[CELLS]; uint16_t free[CELLS]; Mask mask[2]; Known known[1024]; } Table;
+typedef struct { Row square[CELLS]; uint16_t free[CELLS]; } Square;
+/// `masks`: four of each piece, made when they are first asked for. `held`: the square as it was when `after` pieces lay in it, now and then: what is put
+/// in another order from there on begins there.
+typedef struct { Square now, held[HOLDS]; size_t after[HOLDS], holds; Masks masks; Known known[1024]; } Table;
 LIST(Table, Tables);
-/// Every piece put at this scale (cells a metre); false when one does not fit.
-static bool at_scale(Mem *mem, Shapes shapes, Ids order, float scale, size_t gap, size_t cells, const atomic_int *first, int mine, SpotList out, size_t *failed) {
-    Tables tables = {0};
-    SIZED(mem, tables, 1);
-    Table *t = tables.p;
-    memset(t->square, 0, sizeof t->square);
+/// Every piece put at this scale (cells a metre); false when one does not fit. `same`: so many of them are as they were the last time.
+static bool at_scale(Mem *mem, Table *t, Shapes shapes, Ids order, float scale, size_t gap, size_t cells, const atomic_int *first, int mine, size_t same, SpotList out, size_t *failed) {
+    while (t->holds && t->after[t->holds - 1] > same) t->holds--;
+    size_t begin = 0;
+    if (t->holds) {
+        begin = t->after[t->holds - 1];
+        t->now = t->held[t->holds - 1];
+    } else {
+        memset(t->now.square, 0, sizeof t->now.square);
+        for (size_t i = 0; i < cells; i++) SPOT(t->now.free, i) = (uint16_t)cells;
+    }
     memset(t->known, 0, sizeof t->known);
-    for (size_t i = 0; i < cells; i++) SPOT(t->free, i) = (uint16_t)cells;
-    for (size_t o = 0; o < order.n; o++) {
+    for (size_t o = begin; o < order.n; o++) {
+        if (t->holds < HOLDS && o > begin && o == begin + begin / 2 + 1) {
+            t->held[t->holds] = t->now;
+            t->after[t->holds++] = begin = o;
+        }
         uint32_t i = order.p[o];
         if (atomic_load_explicit(first, memory_order_relaxed) < mine) { *failed = SIZE_MAX; return false; }     // a larger one fits: nobody asks for this
-        int now = 0, q_best = -1;
+        int q_best = -1;
         size_t top = 0, bx = 0, by = 0;
         for (int q = 0; q < 4; q++) {
-            Mask *m = &t->mask[now];
+            Mask *m = &AT(t->masks, (size_t)i * 4 + (size_t)q);
             size_t x, y;
-            if (!mask_of(mem, m, &AT(shapes, i), q, scale, gap, cells)) continue;
-            uint64_t like = (uint64_t)m->w << 32 | m->h;
-            for (size_t r = 0; r < m->wide.n; r++) like = (like ^ ((uint64_t)m->wide.p[r].a << 16 | m->wide.p[r].b)) * 0x9e3779b97f4a7c15u, like ^= like >> 29;
-            for (size_t r = 0; r < m->h; r++) like = (like ^ m->from[r]) * 0x9e3779b97f4a7c15u;
+            if (!m->known) mask_of(mem, m, &AT(shapes, i), q, scale, gap, cells);
+            if (!m->h) continue;
+            const uint64_t like = m->like;
+            // Turned half round it is often what it was, and lies no better.
+            if (q > 1 && AT(t->masks, (size_t)i * 4 + (size_t)q - 2).like == like) continue;
+            if (q_best >= 0 && top < m->h) continue;
             Known *k = &SPOT(t->known, like >> 54);
-            const size_t from = k->like == like ? k->from : 0, below = q_best < 0 ? cells : top;
-            const bool is = mask_find(m, t->square, t->free, cells, from, below, &x, &y);
+            const size_t from = k->like == like ? k->from : 0, below = q_best < 0 ? cells : (top - m->h) / 2 + 1 + m->h;
+            const bool is = mask_find(m, t->now.square, t->now.free, cells, from, below, &x, &y);
             *k = (Known){like, is ? y : below > m->h ? below - m->h + 1 : from};
             if (!is) continue;
-            size_t high = y + m->h;
-            if (q_best < 0 || high < top || (high == top && (y < by || (y == by && x < bx)))) { top = high; by = y; bx = x; q_best = q; now = !now; }
+            // Its middle as low as can be.
+            size_t high = 2 * y + m->h;
+            if (q_best < 0 || high < top || (high == top && (y < by || (y == by && x < bx)))) { top = high; by = y; bx = x; q_best = q; }
         }
         if (q_best < 0) { *failed = o; return false; }
-        const Mask *m = &t->mask[!now];
+        const Mask *m = &AT(t->masks, (size_t)i * 4 + (size_t)q_best);
         size_t w = bx / 64, b = bx % 64;
         for (size_t r = 0; r < m->h; r++) {
-            Row *to = &SPOT(t->square, by + r);
-            for (size_t k = WORDS; k-- > w;) to->w[k] |= m->own[r].w[k - w] << b | (b && k > w ? m->own[r].w[k - w - 1] >> (64 - b) : 0);
-            t->free[by + r] = open_run(to, cells);
+            Row *to = &SPOT(t->now.square, by + r);
+            for (size_t k = WORDS; k-- > w;) to->w[k] |= m->own.p[r].w[k - w] << b | (b && k > w ? m->own.p[r].w[k - w - 1] >> (64 - b) : 0);
+            t->now.free[by + r] = open_run(to, cells);
         }
         AT(out, i) = (Spots){q_best, v2((float)bx + m->middle.c[0], (float)by + m->middle.c[1])};
     }
     return true;
 }
 
-typedef struct { Shapes shapes; Ids order; float tries[TRIES]; size_t gap, cells; int again; SpotList hits[TRIES]; atomic_int first; } Trying;
+typedef struct { Shapes shapes; Ids order, other; float tries[TRIES]; size_t gap, cells; int again; SpotList hits[TRIES]; atomic_int first; } Trying;
 static void try_scales(void *of, size_t from, size_t to) {
     Trying *t = of;
     for (size_t i = from; i < to; i++) {
@@ -287,16 +311,22 @@ static void try_scales(void *of, size_t from, size_t to) {
         SIZED(&own, order, t->order.n);
         copy(order.p, t->order.p, order.n * sizeof *order.p);
         bool fits = false;
+        Tables tables = {0};
+        SIZED(&own, tables, 1);
+        tables.p->holds = 0;
+        tables.p->masks = (Masks){0};
+        SIZED(&own, tables.p->masks, order.n * 4);
+        FILL(tables.p->masks, (Mask){0});
+        size_t same = 0;
         for (int again = 0; again < t->again && !fits; again++) {
             size_t o;
-            Mem one;
-            mem_open(&one);
-            fits = at_scale(&one, t->shapes, order, t->tries[i], t->gap, t->cells, &t->first, (int)i, t->hits[i], &o);
-            mem_close(&one);
+            fits = at_scale(&own, tables.p, t->shapes, order, t->tries[i], t->gap, t->cells, &t->first, (int)i, same, t->hits[i], &o);
             if (fits || o == SIZE_MAX || !o) break;
+            // A few pieces are tried in another order too.
+            if (again + 1 == AGAINS_FEW / 2) { same = 0; copy(order.p, t->other.p, order.n * sizeof *order.p); continue; }
             // What found no room goes sooner.
             const uint32_t x = order.p[o];
-            const size_t to = o / 2;
+            const size_t to = same = o / 2;
             memmove(order.p + to + 1, order.p + to, (o - to) * sizeof *order.p);
             order.p[to] = x;
         }
@@ -326,39 +356,60 @@ PackedUp uv_packed(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, floa
     Trying t = {.shapes = shapes, .gap = place((double)mostf(ceilf((float)margin * (float)cells / (float)size), 1.f)), .cells = cells};
     Keyeds keyed = {0}, spare = {0};
     SIZED(&own, keyed, n);
-    for (size_t i = 0; i < n; i++) keyed.p[i] = (Keyed){~((uint32_t)rank(uv_long(&shapes.p[i])) ^ 0x80000000u), (uint32_t)i};
+    // The largest and longest first.
+    for (size_t i = 0; i < n; i++) { const Shape *s = &shapes.p[i]; keyed.p[i] = (Keyed){~((uint32_t)rank(s->size.c[0] * s->size.c[1] * uv_long(s)) ^ 0x80000000u), (uint32_t)i}; }
     sort_keyed(&own, &keyed, &spare, 1);
     SIZED(&own, t.order, n);
+    SIZED(&own, t.other, n);
     float longest = 0.f;
     for (size_t i = 0; i < n; i++) {
         t.order.p[i] = keyed.p[i].v;
         const Shape *s = &shapes.p[i];
         longest = mostf(longest, mostf(leastf(s->size.c[0], s->size.c[1]), uv_long(s)));
     }
+    if (n <= FEW) {
+        for (size_t i = 0; i < n; i++) keyed.p[i] = (Keyed){~((uint32_t)rank(uv_long(&shapes.p[i])) ^ 0x80000000u), (uint32_t)i};
+        sort_keyed(&own, &keyed, &spare, 1);
+        for (size_t i = 0; i < n; i++) t.other.p[i] = keyed.p[i].v;
+    }
     SpotList found = {0};
     SIZED(&own, found, n);
     for (int i = 0; i < TRIES; i++) SIZED(&own, t.hits[i], n);
-    float high = leastf(sqrtf(0.95f / area), 1.f / mostf(longest, 1e-9f)) * (float)cells, step = 0.92f, scale = 1e-3f;
+    const int again = n <= FEW ? AGAINS_FEW : AGAINS;
+    const float full = leastf(sqrtf(0.95f / area), 1.f / mostf(longest, 1e-9f)) * (float)cells;
+    float high = full, step = 0.92f, scale = 1e-3f;
     bool any = false;
-    // As large as another way of cutting them had it, or not at all: from half as large again down to that.
-    if (beat > 0.f) high = leastf(high, beat * 1.5f * (float)cells);
+    // As large as another way of cutting them had it, or not at all: that is asked first, and most often it is the end.
+    if (beat > 0.f) {
+        t.tries[0] = beat * (float)cells;
+        t.again = again;
+        atomic_store(&t.first, 1);
+        if (t.tries[0] <= full) try_scales(&t, 0, 1);
+        if (atomic_load(&t.first) == 1) { out.scale = 0.f; mem_close(&own); return out; }
+        any = true;
+        scale = t.tries[0];
+        copy(found.p, t.hits[0].p, n * sizeof *found.p);
+        high = leastf(full, scale * powf(step, -.875f));
+        step = powf(step, .125f);
+    }
     // Eight scales at once, the largest that fits, then eight between it and the next.
     for (int round = 0; round < 12; round++) {
         for (int i = 0; i < TRIES; i++) t.tries[i] = high * to_the(step, i);
         atomic_store(&t.first, TRIES);
-        t.again = step > .985f ? AGAIN : 1;
+        t.again = step > .985f ? again : 1;
         share(TRIES, 1, threads, try_scales, &t);
         int i = atomic_load(&t.first);
         if (i < TRIES) {
             any = true;
             scale = SPOT(t.tries, i);
             copy(found.p, t.hits[i].p, n * sizeof *found.p);
+            // Far better than the other way: it may be better still.
+            if (!i && beat > 0.f && scale < full * .999f) { high = leastf(full, scale * powf(step, -7.f)); continue; }
             if (step > 0.985f) break;
             high = i ? t.tries[i - 1] * powf(step, 0.125f) : t.tries[0];
             step = powf(step, 0.125f);
         } else if (any) break;
         else high = t.tries[TRIES - 1] * step;
-        if (!any && high < beat * (float)cells) { out.scale = 0.f; mem_close(&own); return out; }
     }
     if (!any) FILL(found, ((Spots){0, v2((float)cells / 2.f, (float)cells / 2.f)}));
     for (size_t i = 0; i < n; i++) {

@@ -239,7 +239,7 @@ static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const T
     for (size_t k = 0; k < b->neck.n; k++) { Stood o = ask->at(ask->of, t - 0.02 * (double)k * pace); turn_on(b, p, b->neck.p[k], turned3(o.neck[0] / n, o.neck[1] / n, 0.f)); }
     Stood late = ask->at(ask->of, t - 0.035 * pace);
     turn_on(b, p, b->head, turned3(late.head[0], late.head[1], late.head[2]));
-    if (b->jaw != NO_BONE) turn_on(b, p, b->jaw, turn_by(XWAY, (b->gear.trunk.n ? 0.25f : b->f->gait ? 0.75f : 1.f) * s.jaw));
+    if (b->jaw != NO_BONE) turn_on(b, p, b->jaw, turn_by(XWAY, (b->gear.trunk.n ? 0.25f : b->f->gait ? 0.75f : b->gear.stiff ? 0.5f : 1.f) * s.jaw));
     if (s.drawn != 0.f && b->neck.n) {
         // Back along the line of the neck, the whole of it.
         const size_t j = b->neck.p[0], above = AT(f->joints, j).parent;
@@ -256,12 +256,16 @@ static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const T
     // An elephant's are not laid back but spread.
     for (size_t k = 0; k < b->ears.n; k++) turn_on(b, p, b->ears.p[k].j, b->gear.trunk.n ? turn_by(ZWAY, -0.8f * ears * b->ears.p[k].side) : quat_mul(turn_by(XWAY, -ears), turn_by(ZWAY, ears * 0.3f * b->ears.p[k].side)));
     n = (float)b->tail.n;
+    // One that hangs to its heels, a lion's or a cat's, is not lowered with the rest but lifted: its end struck the ground and was thrown up from it.
+    float hangs = 3.40282347e+38f;
+    for (size_t k = 0; k < b->tail.n; k++) hangs = leastf(hangs, AT(b->rest, b->tail.p[k]).t.c[2]);
+    const float high = hangs / b->leg, room = high < 0.2f ? 1.f : withinf((high - 0.4f) / 0.25f, -1.f, 1.f);         // (a rat's lies on it already)
     for (size_t k = 0; k < b->tail.n; k++) {
         // Down its length each joint does what the last did, later.
         Stood o = ask->at(ask->of, t - (0.05 + 0.06 * (double)k) * pace);
         float w[2];
         ask->wave(ask->of, k, w);
-        turn_on(b, p, b->tail.p[k], quat_mul(turn_by(ZWAY, (o.tail[1] + w[1]) * 1.3f / n), turn_by(XWAY, (o.tail[0] + w[0]) * 1.3f / n)));
+        turn_on(b, p, b->tail.p[k], quat_mul(turn_by(ZWAY, (o.tail[1] + w[1]) * 1.3f / n), turn_by(XWAY, ((o.tail[0] < 0.f ? o.tail[0] * room : o.tail[0]) + w[0]) * 1.3f / n)));
     }
     tail_lies(b, p, floor);
     PawAt foot[4];
@@ -735,14 +739,16 @@ static void kicks(Acts *s, float f) {
     KEY(A(0.44), u);
     o = u;
     PUTS(o.at, 0.f, -0.06f, 0.10f + up); PUTS(o.body, 19.f * f * lowly, 0.f, 0.f); PUTS(o.back, -8.f, 0.f); PUTS(o.neck, 22.f, 0.f);
-    FOOT(o, 2, 0.04f, -0.78f, 1.2f, 46.f, 1.f); FOOT(o, 3, 0.04f, -0.72f, 1.0f, 46.f, 1.f);
+    FOOT(o, 2, 0.04f, -0.70f, 1.2f, 30.f, 1.f); FOOT(o, 3, 0.04f, -0.64f, 1.0f, 30.f, 1.f);
     KEY(A(0.57), o);
     r = u;
     PUTS(r.at, 0.f, 0.05f, up); PUTS(r.body, 7.f * lowly, 0.f, 0.f);
-    FOOT(r, 2, 0.f, -0.02f, 0.9f, 14.f, 0.8f); FOOT(r, 3, 0.f, -0.04f, 0.8f, 14.f, 0.8f);
-    KEY(A(0.74), r);
+    // Legs that stand out to the side have less way back to the floor.
+    if (s->b->f->gait) { FOOT(r, 2, 0.f, -0.02f, 0.9f, 14.f, 0.8f); FOOT(r, 3, 0.f, -0.04f, 0.8f, 14.f, 0.8f); }
+    else { FOOT(r, 2, 0.f, -0.10f, 0.9f, 18.f, 1.f); FOOT(r, 3, 0.f, -0.12f, 0.8f, 18.f, 1.f); }
+    KEY(A(s->b->f->gait ? 0.74 : 0.80), r);
     PUTS(w.at, 0.f, 0.f, -0.07f); PUTS(w.neck, 6.f, 0.f); w.ears = 16.f;
-    KEY(A(0.90), w);
+    KEY(A(s->b->f->gait ? 0.90 : 0.93), w);
     acts_event(s, "takeoff", A(0.30), -1., NULL);
     acts_event(s, "hit", A(0.52), 0.10 * pace, foot_name(s, 3));
     for (int k = 2; k < 4; k++) acts_event(s, "footstep", A(0.88), -1., foot_name(s, k));
@@ -756,21 +762,22 @@ static void falls(Acts *s, const RPlay *p) {
     double t = s->now, pace = s->b->slow;
     float m = p->side.is && p->side.v == 0 ? 1.f : -1.f, lie = s->b->down[1];
     Stood a = g, k = g, over, d = g, hit, bounce;
-    PUTS(a.at, 0.05f * m, 0.02f, -0.10f); PUTS(a.body, 8.f, 0.f, 8.f * -m); PUTS(a.neck, -14.f, 10.f * m); PUTS(a.head, 8.f, 0.f, 14.f * m); a.jaw = 18.f; a.ears = 34.f;
+    PUTS(a.at, 0.05f * m, 0.02f, -0.10f); PUTS(a.body, 8.f, 0.f, 8.f * -m); PUTS(a.neck, -14.f, 10.f * m); PUTS(a.head, 8.f, 0.f, (s->b->gear.stiff ? 8.f : 14.f) * m); a.jaw = 18.f; a.ears = 34.f;
     KEY(A(0.16), a);
     // Those with a gait of their own have more skin about their elbows: they go down less before they go over.
     const bool own = s->b->f->gait != NULL;
     const float under = own ? 1.f : 2.8f;
     // A frog sits on its belly already: it goes over from there.
     const bool squats = own && eq(s->b->f->gait, "leap");
-    const float low = squats ? 0.05f : own ? -0.13f : -0.45f, laid_ = squats ? 0.f : 1.f;
-    PUTS(k.at, squats ? 0.10f * m : 0.16f * m, 0.f, low); PUTS(k.body, 6.f, 0.f, squats ? -15.f * m : -34.f * m); PUTS(k.back, 6.f, 6.f * m); PUTS(k.neck, 8.f, 14.f * m); PUTS(k.head, 4.f, 0.f, 0.f); k.jaw = 12.f; k.ears = 26.f;
-    // They fold under it where they stand: what bore it gives way first, and is thrown clear as it goes over.
+    const float low = squats ? 0.05f : own ? -0.13f : -0.06f, laid_ = squats ? 0.f : 1.f;
+    PUTS(k.at, squats ? 0.10f * m : 0.16f * m, 0.f, low); PUTS(k.body, 6.f, 0.f, squats ? -15.f * m : (own ? -34.f : -12.f) * m); PUTS(k.back, 6.f, 6.f * m); PUTS(k.neck, 8.f, 14.f * m); PUTS(k.head, 4.f, 0.f, 0.f); k.jaw = 12.f; k.ears = 26.f;
+    // They fold under it where they stand: what bore it gives way first, and is thrown clear as it goes over. (Folded further before it leans, they
+    // drew the skin of a wolf, a deer and a lion in under their elbows.)
     for (int i = 0; i < 4; i++) FOOT(k, i, 0.f, 0.f, under, 18.f * laid_, 0.f);
     KEY(A(0.40), k);
     over = k;
     PUTS(over.at, 0.27f * m, 0.f, low + 0.42f * (lie - low)); over.body[2] = -58.f * m;
-    for (int i = 0; i < 4; i++) FOOT(over, i, 0.f, FOLD[i], own ? 0.3f : under, 24.f * laid_, own ? 1.f : 0.7f);
+    for (int i = 0; i < 4; i++) FOOT(over, i, 0.f, FOLD[i], own ? 0.3f : 0.8f, 24.f * laid_, 1.f);
     KEY(A(0.54), over);
     PUTS(d.at, 0.42f * m, 0.f, lie); PUTS(d.body, 0.f, 4.f * m, -86.f * m); PUTS(d.back, 4.f, 0.f); PUTS(d.neck, 6.f, 0.f); PUTS(d.head, 4.f, 0.f, 0.f); d.jaw = 9.f;
     for (int i = 0; i < 4; i++) FOOT(d, i, 0.f, AHEAD[i], UP[i], 20.f, 1.f);

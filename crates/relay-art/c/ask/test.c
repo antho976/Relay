@@ -251,6 +251,8 @@ static int soft(void) {
     static const char TEXT[] = "a = Asset(\"SM_Cup\")\na.add(cloth.cushion(.3, .3, .1, step=.05), \"Felt\")\na.texture({\"Felt\": tex.like(\"felt\")}, size = 64)\na.done()\n";
     Mem m;
     mem_open(&m);
+    // Who adopts a file has no shelf, and asks for its fine tiles all the same: it read an empty one.
+    if (look_grain(&(LookKit){0}, "x", 1, 1.f, 1.f, &(GrainAt){0})) SAY("fine tiles from no shelf\n");
     Maker k = maker(2);
     const Bytes b = cup(&k, &m, NULL, TEXT, 64);
     if (!b.n) SAY("no file\n");
@@ -589,7 +591,7 @@ static int looks(void) {
     // A file says 1 where a picture says how much it is metal: leather made smoother is leather yet, and steel is steel.
     for (int steel = 0; steel < 2; steel++) {
         const Rgba px[2] = {{{0, 128, steel ? 255 : 0, 255}}, {{0, 128, steel ? 250 : 0, 255}}};
-        const Picture said = {2, 1, px};
+        const Picture said = {.wide = 2, .high = 1, .px = px};
         const LookMat was = {.mat = {.name = "Hide", .metal = 1.f, .rough = 1.f, .orm_map = {.of = &said}}};
         LookMat is = {0};
         const MatAsk ask = {.rough = {true, .3f}}, less = {.metal = {true, 0.f}};
@@ -604,6 +606,9 @@ static int looks(void) {
     Bytes none = smoked(&m, dir, ""), plain = smoked(&m, dir, ",\"tone\":\"neutral\"");
     folder(dir, true);
     if (same_bytes(&none, &plain)) SAY("a fire's smoke is shown in the tone of a product, that makes it pink\n");
+    // Who only reads what a file is has no shelf to lay a grain out in: it has none, as solid.adopt of our own .glb.
+    GrainAt grain;
+    if (look_grain(&(LookKit){.shelf = NULL}, "x", 1, .1f, 1.f, &grain)) SAY("a grain is laid out nowhere\n");
     mem_close(&m);
     printf("gold is gold and fire is orange\n");
     return 0;

@@ -104,6 +104,7 @@ void adopted_run(const Mesh *body, const AdoptedAsk *a, Batch *b, const Scene *s
             case ADOPT_IS_ROUGH: out.p[i] = adopt_orm(f, &t->at, t->foot).c[0]; break;
             case ADOPT_IS_METAL: out.p[i] = adopt_orm(f, &t->at, t->foot).c[1]; break;
             case ADOPT_IS_OWN: out.p[i] = a->laid.is ? adopt_there(f, &t->at, t->foot) : t->at.is; break;
+            case ADOPT_IS_LIGHT: if (t->at.is > 0.f) { const V3 c = adopt_color(f, &t->at, t->foot, 0.f); out.p[i] = paint_seen(.2126f * c.c[0] + .7152f * c.c[1] + .0722f * c.c[2]) * (a->laid.is ? adopt_there(f, &t->at, t->foot) : t->at.is); } break;
             case ADOPT_IS_NEAR: out.p[i] = t->at.is > 0.f ? near_to(adopt_color(f, &t->at, t->foot, 1.f), a->to.is ? &a->to.v : &NEW_, a->by) * t->at.is : 0.f; break;
             default: {
                 if (!(t->at.is > 0.f)) break;

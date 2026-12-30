@@ -86,7 +86,7 @@ RestParts rest_parts(Mem *m, const Figure *f) {
         {"foot", "foot", REST_FOOT, true, 0.24f, 0.02f}, {"knee", "calf", REST_KNEE, true, 0.1f, 0.05f}, {"hand", "hand", REST_HAND, true, 0.24f, 0.02f}, {"elbow", "lowerarm", REST_ELBOW, true, 0.1f, 0.05f},
         {"seat", "pelvis", REST_SEAT, false, 0.24f, 0.1f}, {"back", "spine_01", REST_BACK, false, 0.24f, 0.1f}, {"head", "head", REST_HEAD, false, 0.2f, 0.1f}};
     Pose rest = rig_stands(m, f);
-    float size = motion_scale(rest);
+    float size = motion_scale(f, rest);
     Words names = moved_plains(m, f), regions = {0};
     size_t n = f->joints.n;
     RestParts parts = {0}, out = {0};

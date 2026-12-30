@@ -1,4 +1,5 @@
 #include <float.h>
+#include "keys/keys.h"
 #include "roam/roam.h"
 #include "serpent/serpent.h"
 
@@ -116,7 +117,7 @@ static bool plays(Making *k, size_t nth, const char **why) {
     if (!show_play(m, f, &own, all.p, all.n, fresh, long_, first, &help, why)) return false;
     // One that lies in the end lies on the floor with all that rests on it.
     if (all.p[all.n - 1].what == PLAY_WHAT_FALL) {
-        const float end = clip_length(&own), size = sqrtf(motion_scale(rig_stands(m, f)));
+        const float end = clip_length(&own), size = sqrtf(motion_scale(f, rig_stands(m, f)));
         float land = 0.f;
         for (size_t i = own.events.n; i-- > 0;) if (!strcmp(own.events.p[i].name, "land")) { land = own.events.p[i].t; break; }
         land = mostf(land, (float)from / own.fps);
@@ -267,7 +268,8 @@ static bool making(Making *k, size_t nth, const char **why) {
         const RWalk *w = a->walk;
         double seconds;
         RWalk path;
-        if (w->path.n) { if (!act_path(m, f, w, help->near, &path, &seconds, why)) return false; }
+        if (!keys_known(m, f, w)) { if (!keys_takes(m, f, w, help->near, &seconds, why)) return false; }
+        else if (w->path.n) { if (!act_path(m, f, w, help->near, &path, &seconds, why)) return false; }
         else if (!tread_stride(m, f, w, help->near, &seconds, why)) return false;
         else seconds = seconds / w->speed * turning_beats(w);
         if (!fits(r, seconds, why)) return false;
@@ -282,6 +284,20 @@ static bool making(Making *k, size_t nth, const char **why) {
         if (!tread_gait(m, f, &w, help->near, &legs, &run, &long_, why)) return false;
         k->c = still(m, f, r, turning_beats(&w) * 0.95 * sqrt(long_ / 0.86));
         k->is = true;
+    }
+    if (!k->is && a->is == ACT_FACE2) {
+        // What is said takes as long as it takes, and a moment after it.
+        double end = 0.;
+        for (size_t i = nth; k->help->speaks && i < acts.n; i++) {
+            const RFaceAct *x = acts.p[i].a.is == ACT_FACE2 ? acts.p[i].a.face2 : NULL;
+            if (!x || (x->how != FACE_HOW_SAY && x->how != FACE_HOW_HEAR)) continue;
+            end = most(end, x->end.is ? x->end.v : x->sounds.n ? AT(x->sounds, x->sounds.n - 1).a + 0.3 : x->start + k->help->speaks(m, x->text));
+        }
+        if (end > 0.) {
+            if (!fits(r, end + 0.4, why)) return false;
+            k->c = still(m, f, r, end + 0.4);
+            k->is = true;
+        }
     }
     if (!k->is) { *why = "say how long the clip is, clip(name, seconds), or start it with use()"; return false; }
     stage_give(m, &k->c, &k->stage);

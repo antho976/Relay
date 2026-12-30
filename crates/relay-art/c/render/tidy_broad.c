@@ -4,7 +4,9 @@
 #include <immintrin.h>
 #include "render/tidy_exp.h"
 #ifdef __clang__
-#define UNWATCHED
+// Older clangs (GitHub's) lose track in clang's checker of unset memory of what sixteen at a time look up in a table, and call numbers unset that `alike` has just set: it looks at the same
+// steps in the other two, clang's other checkers at this file too.
+#define UNWATCHED no_sanitize("memory"),
 #else
 // gcc's memory checker keeps what a function has on a stack of its own, at 32 bytes off where 64 at a time must lie, and falls over its own feet (14.2 does): clang's looks at this file, and gcc's
 // at the same steps in the other two.

@@ -10,7 +10,12 @@
 //                     each other along an edge comes down to its number too
 //   test far 1        a sculpted ball whose picture is of many small pieces: a smaller version comes to its number
 //   test folded 1     an outline with a side shorter than its bevel takes off (two round corners that all but meet) is shut and cuts
+//   test spare 1      several parts brought to one number: a rim keeps its round and a flat face pays, thin walls stay apart, seams and stuffs stay lines,
+//                     a part that is held is untouched, on one thread as on many
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
+//   test brushes 1    every brush on a ball, a box and a thin pot, as a dab, a line, several lines, mirrored, strewn and over all: the skin stays
+//                     shut, what goes up is more and what goes in is less, a horn gets to its end, and on six threads it is the same
+//   test strokes <n>  n made up strokes, a third with numbers that are none, endless or huge
 // run: made 300
 // run: fuzz 450
 // run: finer 1
@@ -18,9 +23,15 @@
 // run: dense 1
 // run: sharp 1
 // run: far 1
+// run: kinds 2
 // run: folded 1
 // run: worn 12
+// run: spare 1
+// threads: spare 8
+// run: brushes 1
+// run: strokes 60
 // threads: race 4
+// threads: strokes 24
 #include <stdio.h>
 #include <stdlib.h>
 #include "solid/body.h"
@@ -554,14 +565,331 @@ static int worn(unsigned n) {
     }
     return puts("worn some layers at a time as all at once"), 0;
 }
+// ---- one number for all of an asset
+typedef struct { V3s at, way; Tris tris; Ids mat; } Raw;
+static V2 way_of(float a) { return (V2){{cosf(a), sinf(a)}}; }
+static uint32_t raw_at(Mem *m, Raw *r, V3 p) { PUSH(m, r->at, p); return (uint32_t)r->at.n - 1; }
+static void raw_tri(Mem *m, Raw *r, uint32_t a, uint32_t b, uint32_t c, V3 x, V3 y, V3 z, uint32_t mat) { PUSH(m, r->tris, ((Tri){{a, b, c}})); PUSH(m, r->way, x); PUSH(m, r->way, y); PUSH(m, r->way, z); PUSH(m, r->mat, mat); }
+static Mesh raw_mesh(Mem *m, const Raw *r) { Mesh o = mesh_of_tris(m, r->at, r->tris); set_v3(m, &o, "normal", BY_CORNER, r->way); set_u32(m, &o, "mat", BY_FACE, r->mat); return o; }
+/// A ball's skin, looking out or in.
+static void raw_ball(Mem *m, Raw *r, float wide_, uint32_t n, bool in) {
+    const uint32_t from = (uint32_t)r->at.n;
+    for (uint32_t i = 0; i <= n; i++) for (uint32_t k = 0; k < (i % n ? 2 * n : 1); k++) { const V2 a = way_of(PI32 * (float)i / (float)n), b = way_of(PI32 * (float)k / (float)n); raw_at(m, r, i % n ? mul(v3(a.c[1] * b.c[0], a.c[1] * b.c[1], a.c[0]), wide_) : v3(0.f, 0.f, i ? -wide_ : wide_)); }
+#define ON(i, k) (from + ((i) == 0 ? 0 : (i) == n ? 1 + (n - 1) * 2 * n : 1 + ((i) - 1) * 2 * n + (k) % (2 * n)))
+    for (uint32_t i = 0; i < n; i++) for (uint32_t k = 0; k < 2 * n; k++) {
+        const uint32_t q[4] = {ON(i, k), ON(i + 1, k), ON(i + 1, k + 1), ON(i, k + 1)};
+        for (int t = 0; t < 2; t++) {
+            uint32_t a = q[0], b = q[t + 1], c = q[t + 2];
+            if (a == b || b == c || c == a) continue;
+            if (in) { const uint32_t x = b; b = c; c = x; }
+            const float to = in ? -1.f : 1.f;
+            raw_tri(m, r, a, b, c, mul(unit(AT(r->at, a)), to), mul(unit(AT(r->at, b)), to), mul(unit(AT(r->at, c)), to), 0);
+        }
+    }
+#undef ON
+}
+static int spare(unsigned threads) {
+    Mem m;
+    mem_open(&m);
+    // A flat plate far too fine, of two stuffs that meet at x = 0; a badge with a round rim; a hollow ball with a wall of two millimetres; and a ball that is held.
+    enum { SIDE = 60, RIM = 128 };
+    Raw plate = {0}, badge = {0}, shell = {0}, held = {0};
+    for (uint32_t i = 0; i <= SIDE; i++) for (uint32_t k = 0; k <= SIDE; k++) raw_at(&m, &plate, v3((float)i / (float)SIDE - .5f, (float)k / (float)SIDE - .5f, -.3f));
+    const V3 up = v3(0.f, 0.f, 1.f);
+    for (uint32_t i = 0; i < SIDE; i++) for (uint32_t k = 0; k < SIDE; k++) { const uint32_t a = i * (SIDE + 1) + k, b = a + SIDE + 1; raw_tri(&m, &plate, a, b, b + 1, up, up, up, i < SIDE / 2); raw_tri(&m, &plate, a, b + 1, a + 1, up, up, up, i < SIDE / 2); }
+    const float R = .03f;
+    for (uint32_t i = 0; i < RIM; i++) { const V2 a = way_of(2.f * PI32 * (float)i / (float)RIM); raw_at(&m, &badge, v3(a.c[0] * R, a.c[1] * R, .3f)); raw_at(&m, &badge, v3(a.c[0] * R, a.c[1] * R, .302f)); }
+    const uint32_t low = raw_at(&m, &badge, v3(0.f, 0.f, .3f)), high = raw_at(&m, &badge, v3(0.f, 0.f, .302f));
+    for (uint32_t i = 0; i < RIM; i++) {
+        const uint32_t a = i * 2, b = (i + 1) % RIM * 2;
+        const V3 x = unit(v3(AT(badge.at, a).c[0], AT(badge.at, a).c[1], 0.f)), y = unit(v3(AT(badge.at, b).c[0], AT(badge.at, b).c[1], 0.f)), down = mul(up, -1.f);
+        raw_tri(&m, &badge, a, b, b + 1, x, y, y, 0); raw_tri(&m, &badge, a, b + 1, a + 1, x, y, x, 0);
+        raw_tri(&m, &badge, a + 1, b + 1, high, up, up, up, 0); raw_tri(&m, &badge, b, a, low, down, down, down, 0);
+    }
+    raw_ball(&m, &shell, .1f, 40, false); raw_ball(&m, &shell, .098f, 40, true);
+    raw_ball(&m, &held, .02f, 16, false);
+    const Mesh is[4] = {raw_mesh(&m, &plate), raw_mesh(&m, &badge), raw_mesh(&m, &shell), raw_mesh(&m, &held)};
+    uint64_t first = 0;
+    for (int turn = 0; turn < 3; turn++) {
+        const size_t want = turn == 2 ? 10 : 3600;
+        SparePart parts[4];
+        for (int i = 0; i < 4; i++) parts[i] = (SparePart){.mesh = &is[i], .much = 1.f, .held = i == 3};
+        Mesh out[4];
+        SpareTold told;
+        const size_t n = solid_spare(&m, parts, 4, want, turn == 1 ? 1 : threads, out, &told);
+        size_t sum = faces_of(&is[3]);
+        uint64_t h = 14695981039346656037u;
+        for (int i = 0; i < 3; i++) { h = meshed(h, &out[i]); sum += faces_of(&out[i]); const Report r = mesh_report(&out[i], 1); if (r.crowded || r.flipped || (i && r.open)) { printf("part %d is torn: %zu open, %zu crowded, %zu flipped\n", i, r.open, r.crowded, r.flipped); return 1; } }
+        if (faces_of(&out[3]) || sum != n) { puts("the one held was touched, or the sum is another"); return 1; }
+        if (turn == 2) { if (n <= want || n > faces_of(&is[3]) + 90 || !faces_of(&out[0]) || !faces_of(&out[1]) || !faces_of(&out[2])) { printf("asked for 10, %zu are left: plate %zu, badge %zu, shell %zu, held %zu\n", n, faces_of(&out[0]), faces_of(&out[1]), faces_of(&out[2]), faces_of(&is[3])); return 1; } continue; }
+        if (turn == 1 && h != first) { puts("one thread and many come to different ones"); return 1; }
+        first = h;
+        if (n > want || n + 2 < want) { printf("%zu are not %zu\n", n, want); return 1; }
+        // The flat one gives all it has, and its stuffs still meet on that line.
+        double half[2] = {0., 0.};
+        for (size_t f = 0; f < faces_of(&out[0]); f++) half[AT(*u32s(&out[0], "mat"), f)] += (double)len(face_way(&out[0], f));
+        if (faces_of(&out[0]) > 24 || fabs(half[0] - .5) > 1e-5 || fabs(half[1] - .5) > 1e-5) { printf("a flat plate of %zu, its halves %g and %g\n", faces_of(&out[0]), half[0], half[1]); return 1; }
+        float least_ = R;
+        for (size_t f = 0; f < faces_of(&out[1]); f++) for (int k = 0; k < 3; k++) { const Tri3 t = tri3_at(&out[1], f); const V3 a = t.p[k], b = t.p[(k + 1) % 3]; if (a.c[2] == b.c[2] && len(v3(a.c[0], a.c[1], 0.f)) > R * .9f && len(v3(b.c[0], b.c[1], 0.f)) > R * .9f && fabsf(dot(unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))), up)) < .5f) { const V3 c = lerp(a, b, .5f); least_ = leastf(least_, len(v3(c.c[0], c.c[1], 0.f))); } }
+        if (R - least_ > .0004f) { printf("the rim is %.2f mm off its round; off %.3f mm, tight %zu, badge %zu, shell %zu\n", (double)(R - least_) * 1e3, (double)told.off * 1e3, told.tight, faces_of(&out[1]), faces_of(&out[2])); return 1; }
+        // Its two skins stay apart: the outer's faces all lie outside every point of the inner.
+        float outer = 1.f, inner = 0.f;
+        for (size_t f = 0; f < faces_of(&out[2]); f++) { const Tri3 t = tri3_at(&out[2], f); const V3 z = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])); if (dot(z, t.p[0]) > 0.f) for (int k = 0; k < 3; k++) outer = leastf(outer, leastf(len(lerp(t.p[k], t.p[(k + 1) % 3], .5f)), len(mul(add(add(t.p[0], t.p[1]), t.p[2]), 1.f / 3.f)))); else for (int k = 0; k < 3; k++) inner = mostf(inner, len(t.p[k])); }
+        if (outer <= inner) { printf("a wall of 2 mm crosses itself: %g and %g\n", (double)outer, (double)inner); return 1; }
+        printf("%zu: plate %zu, badge %zu, shell %zu; off %.3f mm, tight %zu, rim %.3f mm, wall %.2f mm\n", n, faces_of(&out[0]), faces_of(&out[1]), faces_of(&out[2]), (double)told.off * 1e3, told.tight, (double)(R - least_) * 1e3, (double)(outer - inner) * 1e3);
+    }
+    mem_close(&m);
+    return 0;
+}
+// ---- a sculptor's brushes
+static void line_of(Mem *m, Brush *b, const V3 *at, size_t n) { for (size_t i = 0; i < n; i++) { PUSH(m, b->at, at[i]); PUSH(m, b->flat, 0); } PUSH(m, b->ends, (uint32_t)b->at.n); }
+static Why stroked(Mem *m, const Shape *of, const Brush *b, size_t n, unsigned threads, Mesh *out) {
+    typedef struct { Sculpt *p; size_t n, cap; } One;
+    One one = {0};
+    Sculpt x = {.fine = {true, .02}, .share = 1};
+    for (size_t i = 0; i < n; i++) PUSH(m, x.steps, (Step){.is = STEP_BRUSH, .brush = &b[i]});
+    PUSH(m, one, x);
+    const Shape s = {.is = SHAPE_SCULPT, .of = of, .sculpt = one.p};
+    const Makers by = {.threads = threads, .sculpt = &NEEDS};
+    return shape_mesh(m, &s, &by, out);
+}
+/// 0 ball of .2 m, 1 box, 2 a pot with a wall of 6 mm.
+static Shape start_of(Mem *m, int which) {
+    if (which == 0) {
+        Shape s = {.is = SHAPE_LATHE, .lathe = {.seg = 48}};
+        for (int i = 0; i <= 24; i++) { const double a = 3.14159265358979 * i / 24.; PUSH(m, s.lathe.prof, (D2){{i % 24 ? .2 * sin(a) : 0., -.2 * cos(a)}}); }
+        return s;
+    }
+    if (which == 1) return (Shape){.is = SHAPE_BOX, .box = {{{.4, .4, .4}}, 0., 1}};
+    static const double WALL[][2] = {{0., 0.}, {.17, 0.}, {.2, .03}, {.2, .4}, {.194, .4}, {.194, .036}, {.166, .006}, {0., .006}};
+    Shape s = {.is = SHAPE_LATHE, .lathe = {.seg = 48}};
+    for (size_t i = 0; i < sizeof WALL / sizeof *WALL; i++) PUSH(m, s.lathe.prof, (D2){{WALL[i][0], WALL[i][1]}});
+    return s;
+}
+/// How many edges the skin is folded back on itself at.
+static size_t folds_of(Mem *m, const Mesh *of) {
+    const Mesh t = mesh_triangulate(m, of);
+    const EdgeMap e = edges_of(m, &t, 2);
+    V3s n = {0};
+    for (size_t f = 0; f < faces_of(&t); f++) { const uint32_t *c = &t.corners.p[f * 3]; const V3 a = AT(t.at, c[0]); PUSH(m, n, unit(cross(sub(AT(t.at, c[1]), a), sub(AT(t.at, c[2]), a)))); }
+    size_t many = 0;
+    for (size_t i = 0; i < e.ends.n; i++) { uint32_t two[2]; if (edge_twins(&e, i, two) && dot(AT(n, two[0]), AT(n, two[1])) < -.7f) many++; }
+    return many;
+}
+static int brushes(void) {
+    static const char *const NAME[] = {"build", "layer", "inflate", "crease", "pinch", "flat", "trim", "smooth", "polish", "move", "hook", "twist", "stamp"}, *const ON[] = {"ball", "box", "pot"};
+    static const int A_FIELD = 0;
+    int bad = 0;
+    uint64_t all = 1;
+    for (int which = 0; which < 3; which++) for (int is = SCULPT_BUILD; is <= SCULPT_STAMP; is++) for (int how = 0; how < 7; how++) for (int in = 0; in < 2; in++) {
+        const bool raises = is <= SCULPT_CREASE || is == SCULPT_STAMP, places = is >= SCULPT_MOVE && is <= SCULPT_HOOK, everywhere = is == SCULPT_LAYER || is == SCULPT_INFLATE || is == SCULPT_SMOOTH || is == SCULPT_POLISH;
+        if ((in && !raises) || (how == 5 && places) || (how == 6 && !everywhere)) continue;
+        static const float BY[] = {.02f, .01f, .015f, -.015f, .5f, 1.f, .012f, 1.f, .5f, 0.f, 0.f, 40.f, .01f};
+        Mem m;
+        mem_open(&m);
+        const Shape of = start_of(&m, which);
+        const float y = which == 2 ? .2f : 0.f;
+        Brush b = {.is = (SculptIs)is, .r = {.06f, .06f}, .by = in ? -BY[is] : BY[is], .times = 1};
+        b.fall = is == SCULPT_LAYER || is == SCULPT_STAMP ? .8f : is == SCULPT_CREASE ? -1.f : 0.f;
+        b.taper = raises ? .3f : 0.f;
+        b.seed = 7;
+        if (is == SCULPT_STAMP) b.relief = (const struct Field *)&A_FIELD;
+        if (how == 4) { b.where = (const struct Field *)&A_FIELD; b.mark = "it"; }
+        // A dab, a line, lines side by side, one that is mirrored, all with a mask, strewn, over all.
+        const float aside = how == 3 && (places || is == SCULPT_TWIST) ? .1f : .02f;
+        const V3 a = v3(aside, -.2f, y), c = v3(aside + .07f, -.2f, y + .07f), out = v3(aside + .01f, -.33f, y + .05f);
+        if (places) { const V3 two[] = {a, out}; line_of(&m, &b, two, 2); if (is == SCULPT_HOOK) b.r[1] = .02f; }
+        else if (how < 5) { const V3 two[] = {a, c}; line_of(&m, &b, two, how ? 2 : 1); }
+        if (how == 2) { const V3 two[] = {places || is == SCULPT_TWIST ? v3(-.13f, -.19f, y) : v3(-.04f, -.21f, y), places ? v3(-.17f, -.27f, y + .05f) : is == SCULPT_TWIST ? v3(-.13f, -.19f, y + .09f) : v3(.03f, -.21f, y + .09f)}; line_of(&m, &b, two, 2); }
+        if (how == 3) { b.mirror = true; b.mirror_way = v3(1.f, 0.f, 0.f); }
+        if (how == 5) { b.n = 6; b.r[0] = b.r[1] = .04f; if (raises && is != SCULPT_CREASE) b.by *= .6f; }
+        // Finer than this it is only slower.
+        if (is == SCULPT_STAMP || is == SCULPT_POLISH) b.fine = .006f;
+        Mesh was = {0}, one = {0}, six = {0};
+        Why why = stroked(&m, &of, NULL, 0, 2, &was);
+        if (!why) why = stroked(&m, &of, &b, 1, 1, &one);
+        const bool twice = how == 2 || how == 5;
+        if (!why && twice) why = stroked(&m, &of, &b, 1, 6, &six);
+        const Report r = why ? (Report){0} : mesh_report(&one, 2), r0 = why ? r : mesh_report(&was, 2);
+        const double grew = why ? 0. : r.volume / r0.volume - 1.;
+        const uint64_t h = why ? 0 : meshed(1, &one);
+        const char *wrong = why ? why : r.open ? "open" : r.crowded ? "crowded" : twice && h != meshed(1, &six) ? "not the same on six threads" : NULL;
+        // With a mask of any numbers all may stay as it is.
+        const bool up = raises && which < 2 && b.by > 0.f, down = which < 2 && ((raises && b.by < 0.f) || is == SCULPT_TRIM);
+        if (!wrong && how != 4 && is != SCULPT_STAMP && up && !(grew > 1e-5)) wrong = "no larger";
+        if (!wrong && how != 4 && is != SCULPT_STAMP && down && !(grew < -1e-5)) wrong = "no smaller";
+        if (!wrong && how < 6 && which < 2 && !(fabs(grew) < .5)) wrong = "far too large or small";
+        // A wall pushed in goes along on its other side: it is as thick as it was.
+        if (!wrong && how < 4 && which == 2 && in && is <= SCULPT_CREASE && !(fabs(grew) < .05)) wrong = "not as thick as it was";
+        const size_t folds = wrong ? 0 : folds_of(&m, &one);
+        // A sharp crease's sides may meet, and flat dabs that lie across one another leave a few.
+        if (!wrong && folds > (is == SCULPT_CREASE ? 4 : (size_t)r.tris / 4000)) { printf("%zu of %zu ", folds, (size_t)r.tris); wrong = "folded"; }
+        if (!wrong && how == 6 && is >= SCULPT_SMOOTH && !(fabs(grew) < (which == 2 ? .35 : .15))) wrong = "far too large or small";
+        if (!wrong && places && how != 4) {
+            float near_ = 1e9f;
+            for (size_t i = 0; i < one.at.n; i++) near_ = leastf(near_, len(sub(one.at.p[i], out)));
+            if (is == SCULPT_HOOK && near_ > .02f) wrong = "did not get to its end";
+        }
+        if (wrong) { bad++; printf("WRONG %s on a %s, way %d%s: %s (grew %.4f, %zu open, %zu crowded)\n", NAME[is], ON[which], how, in ? ", inwards" : "", wrong, grew, (size_t)r.open, (size_t)r.crowded); }
+        all = all * 31 + h;
+        mem_close(&m);
+    }
+    printf("brushes: %d wrong, %016llx\n", bad, (unsigned long long)all);
+    return bad != 0;
+}
+/// Made up strokes, three to a body, on one thread and on several.
+static uint64_t strokes_made(uint32_t seed, bool odd, unsigned threads, bool *well) {
+    static const int A_FIELD = 0;
+    Mem m;
+    mem_open(&m);
+    Luck g = {seed, odd, &m};
+    const Shape of = start_of(&m, (int)(next(&g) % 3));
+    typedef struct { Brush *p; size_t n, cap; } Brushes;
+    Brushes all = {0};
+    for (uint32_t k = 1 + next(&g) % 3; k; k--) {
+        Brush b = {.is = (SculptIs)(next(&g) % (SCULPT_STAMP + 1)), .times = 1 + next(&g) % 2, .seed = next(&g)};
+        #define SOME(a, b) (float)from(&g, a, b)
+        b.r[0] = SOME(.02, .12);
+        b.r[1] = next(&g) % 2 ? b.r[0] : SOME(.02, .1);
+        const float most_ = isfinite(b.r[0]) ? b.r[0] : 1.f;
+        b.by = b.is == SCULPT_TWIST ? SOME(-200., 200.) : b.is >= SCULPT_PINCH && b.is <= SCULPT_POLISH ? SOME(0., 1.) : SOME(-1.2, 1.2) * most_;
+        const uint32_t f = next(&g) % 4;
+        b.fall = f == 0 ? SOME(0., 1.) : f == 1 ? -1.f : f == 2 ? -2.f : 0.f;
+        b.taper = SOME(0., .5);
+        if (next(&g) % 4 == 0) b.every = SOME(.02, .1);
+        b.turn = SOME(-180., 180.);
+        if (next(&g) % 4 == 0) { b.has_way = true; for (int c = 0; c < 3; c++) b.way.c[c] = SOME(-1., 1.); }
+        if (next(&g) % 4 == 0) { b.mirror = true; b.mirror_way = v3(1.f, 0.f, 0.f); }
+        if (next(&g) % 4 == 0) b.where = (const struct Field *)&A_FIELD;
+        if (next(&g) % 4 == 0) b.mark = "it";
+        b.relief = (const struct Field *)&A_FIELD;
+        b.fine = SOME(.01, .02);        // finer it is only slower
+        if (!(b.fine > .01f)) b.fine = .012f;
+        b.to = v3(0.f, 1.f, 0.f);
+        const uint32_t kind = next(&g) % 6;
+        if (kind == 0 && b.is != SCULPT_MOVE && b.is != SCULPT_HOOK) b.n = 1 + next(&g) % 20;
+        else if (kind != 1 || b.is == SCULPT_MOVE || b.is == SCULPT_HOOK) for (uint32_t l = 1 + next(&g) % 4; l; l--) {
+            V3 p = v3(0.f, 0.f, 0.f);
+            for (uint32_t many = 2 + next(&g) % 3, i = 0; i < many; i++) {
+                for (int c = 0; c < 3; c++) p.c[c] = i ? p.c[c] + SOME(-.08, .08) : SOME(-.2, .25);
+                PUSH(&m, b.at, p);
+                PUSH(&m, b.flat, next(&g) % 4 == 0);
+            }
+            PUSH(&m, b.ends, (uint32_t)b.at.n);
+        }
+        #undef SOME
+        PUSH(&m, all, b);
+    }
+    Mesh out = {0};
+    const Why why = stroked(&m, &of, all.p, all.n, threads, &out);
+    const uint64_t h = why ? hashed(1, why, strlen(why)) : meshed(1, &out);
+    *well = !why;
+    if (!why && !odd) { const Report r = mesh_report(&out, 1); if (r.open || r.crowded) { printf("strokes %u: %zu open, %zu crowded\n", seed, (size_t)r.open, (size_t)r.crowded); *well = false; mem_close(&m); return 0; } }
+    mem_close(&m);
+    return h;
+}
+static int strokes(unsigned n) {
+    unsigned well = 0;
+    uint64_t all = 1;
+    for (unsigned i = 0; i < n; i++) {
+        const bool odd = i % 3 == 2;
+        bool a, b;
+        const uint64_t x = strokes_made(i * 2654435761u + 9, odd, 1, &a), y = strokes_made(i * 2654435761u + 9, odd, 4, &b);
+        if (x != y) return printf("%u: not the same on four threads\n", i), 1;
+        if (!x) return 1;
+        if (!odd) all = all * 31 + x;
+        well += a;
+    }
+    printf("%u strokes: %u made, %u refused, %016llx\n", n, well, n - well, (unsigned long long)all);
+    return 0;
+}
+static Why thin_far(void *of, Mem *mem, const Mesh *m, size_t tris, Mesh *out) { (void)of; return solid_fewer_far(mem, m, tris, out); }
+static double skin_of(const Mesh *t, const Ids *kind, uint32_t which) {
+    double sum = 0.;
+    for (size_t f = 0; f < faces_of(t); f++) { const Tri3 v = tri3_at(t, f); if (AT(*kind, f) == which) sum += (double)len(cross(sub(v.p[1], v.p[0]), sub(v.p[2], v.p[0]))) * .5; }
+    return sum;
+}
+/// A ball full of spines, each of four triangles: sparser versions keep both, where thinning alone took all of the one; and what is not there any more is found.
+static bool kept_kinds(unsigned threads) {
+    enum { N = 80, M = 40, SPINES = 1500, AIM = 1200 };
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Ids kind = {0};
+    for (int j = 0; j <= M; j++) for (int i = 0; i < (j % M ? N : 1); i++) {
+        const float a = (float)i * 6.2831853f / (float)N, b = (float)j * 3.1415927f / (float)M;
+        PUSH(&m, at, v3(.5f * sinf(b) * cosf(a), .5f * sinf(b) * sinf(a), .5f * cosf(b)));
+    }
+    for (uint32_t j = 0; j < M; j++) for (uint32_t i = 0; i < N; i++) {
+        const uint32_t k = (i + 1) % N, up = j ? 1 + (j - 1) * N : 0, low = 1 + j * N;
+        if (j < M - 1) { PUSH(&m, tris, ((Tri){{j ? up + i : 0, low + i, low + k}})); PUSH(&m, kind, 0); }
+        if (j) { PUSH(&m, tris, ((Tri){{up + i, j < M - 1 ? low + k : low, up + k}})); PUSH(&m, kind, 0); }
+    }
+    for (uint32_t i = 0; i < SPINES; i++) {
+        const float z = 1.f - 2.f * ((float)i + .5f) / (float)SPINES, r = sqrtf(1.f - z * z), a = (float)i * 2.3999632f;
+        const V3 way = v3(r * cosf(a), r * sinf(a), z), x = unit(cross(way, v3(.3f, .5f, .81f))), y = cross(way, x);
+        const uint32_t from = (uint32_t)at.n;
+        for (int k = 0; k < 3; k++) PUSH(&m, at, add(mul(way, .5f), add(mul(x, .004f * cosf((float)k * 2.0943951f)), mul(y, .004f * sinf((float)k * 2.0943951f)))));
+        PUSH(&m, at, mul(way, .66f));
+        static const uint32_t C[4][3] = {{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {2, 1, 0}};
+        for (int k = 0; k < 4; k++) { PUSH(&m, tris, ((Tri){{from + C[k][0], from + C[k][1], from + C[k][2]}})); PUSH(&m, kind, 1); }
+    }
+    Mesh whole = mesh_of_tris(&m, at, tris), low[2];
+    set_u32(&m, &whole, "kind", BY_FACE, kind);
+    bool fair = false;
+    const char *why = solid_fewer_far(&m, &whole, AIM, &low[0]);
+    if (!why) why = solid_sparser(&m, &whole, AIM, thin_far, NULL, kind, &fair, &low[1]);
+    if (why) { printf("kinds: %s  WRONG\n", why); mem_close(&m); return false; }
+    double share[2][2];
+    size_t told[2] = {0, 0};
+    for (int q = 0; q < 2; q++) {
+        const Layer *l = mesh_layer(&low[q], "kind");
+        for (uint32_t k = 0; k < 2; k++) share[q][k] = l ? skin_of(&low[q], &l->data.u32, k) / skin_of(&whole, &kind, k) : 0.;
+        const SolidGones gone = solid_gone(&m, &whole, &low[q], kind, threads);
+        for (size_t k = 0; k < gone.n; k++) told[q] += gone.p[k].share > .5;
+    }
+    // What nobody gave a number for is mended where a kind was lost, and is the very same where none was.
+    Mesh cured = low[0], left = low[1];
+    const bool whole_ = solid_sound(&m, &whole, AIM, faces_of(&whole), thin_far, NULL, kind, threads, &cured) && solid_sound(&m, &whole, AIM, faces_of(&whole), thin_far, NULL, kind, threads, &left);
+    const SolidGones still = solid_gone(&m, &whole, &cured, kind, threads);
+    bool sound = whole_ && left.corners.p == low[1].corners.p && cured.corners.p != low[0].corners.p;
+    for (size_t k = 0; k < still.n; k++) sound &= still.p[k].share < SOLID_LOST;
+    if (!sound) printf("kinds: a version that lost one is not mended, or a sound one is made anew  WRONG\n");
+    // Of a wall of planks every third is gone, then nearly all of one half: only the second has places with next to nothing.
+    Tris some[3] = {{0}, {0}, {0}};
+    V3s wall = {0};
+    for (uint32_t i = 0; i < 60; i++) for (uint32_t j = 0; j < 20; j++) {
+        const uint32_t from = (uint32_t)wall.n;
+        const float x = (float)i * .05f, z = (float)j * .15f;
+        PUSH(&m, wall, v3(x, 0.f, z)); PUSH(&m, wall, v3(x + .04f, 0.f, z)); PUSH(&m, wall, v3(x + .04f, 0.f, z + .15f)); PUSH(&m, wall, v3(x, 0.f, z + .15f));
+        for (int q = 0; q < 3; q++) {
+            if ((q == 1 && i % 3 == 1) || (q == 2 && i > 30 && i % 5)) continue;
+            PUSH(&m, some[q], ((Tri){{from, from + 1, from + 2}})); PUSH(&m, some[q], ((Tri){{from, from + 2, from + 3}}));
+        }
+    }
+    const Mesh full = mesh_of_tris(&m, wall, some[0]), half = mesh_of_tris(&m, wall, some[1]), few = mesh_of_tris(&m, wall, some[2]);
+    V3 where = v3(0.f, 0.f, 0.f);
+    const double bare[3] = {solid_bare(&full, &full, &where), solid_bare(&full, &half, &where), solid_bare(&full, &few, &where)};
+    const bool good = sound && fair && share[1][0] > .8 && share[1][1] > .15 && share[0][1] < .02 && told[0] == 1 && !told[1] && faces_of(&low[1]) < AIM * 5 / 4
+        && bare[0] == 0. && bare[1] < .1 && bare[2] > .4 && bare[2] < .6 && where.c[0] > 1.5f;
+    printf("a ball with %d spines made %d triangles: thinned alone it keeps %.2f of the ball and %.2f of the spines (%zu told gone), by kinds %.2f and %.2f (%zu) in %zu; planks gone at %.2f, %.2f, %.2f of the wall%s\n", SPINES, AIM,
+        share[0][0], share[0][1], told[0], share[1][0], share[1][1], told[1], faces_of(&low[1]), bare[0], bare[1], bare[2], good ? "" : "  WRONG");
+    mem_close(&m);
+    return good;
+}
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "worn")) return worn((unsigned)atoi(arg[2]));
+    if (n > 2 && !strcmp(arg[1], "spare")) return spare((unsigned)atoi(arg[2]) > 1 ? 8 : 4);
+    if (n > 2 && !strcmp(arg[1], "brushes")) return brushes();
+    if (n > 2 && !strcmp(arg[1], "strokes")) return strokes((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "folded")) return folded();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();
     if (n > 2 && !strcmp(arg[1], "dense")) return dense();
     if (n > 2 && !strcmp(arg[1], "sharp")) return sharp();
     if (n > 2 && !strcmp(arg[1], "far")) return !far_off(2);
+    if (n > 2 && !strcmp(arg[1], "kinds")) return !kept_kinds((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

@@ -9,7 +9,7 @@ old aged worn weathered patina tarnished used dirty grimy scratched: tex.like("i
 barrel drum keg cask tub bucket: a painted steel drum, form and paint, is the example of art_spec("rust"). Of wood: solid.lathe with staves cut by .grooves(), hoops by solid.lathe, .weather("wood") or "metal": art_spec("solids modelling sculpt"); a drum blown open .burst(). Ready: room.things("modern", "barrel"), world.prop("barrel")
 face head portrait bust nose lips: by hand or after a photo: solid.form("human", part="head") then .pull .swell .draw: art_spec("forms clay photo"). On a person with bones: f.human(face="old, gaunt"), its sliders: art_spec("figures")
 hand hands finger foot feet: solid.form("human", part="hand") as clay: art_spec("forms"); how a figure's hand closes: f.hand, f.grip: art_spec("acting")
-eye eyes eyeball: c.set(solid.form("cat", part="eye")) into clay: art_spec("forms"); f.eye() on any body: art_spec("figures more")
+eye eyes eyeball iris cornea pupil: with a clear cornea, for any head: art_spec("eyes"); c.set(solid.form("cat", part="eye")) into clay: art_spec("forms"); f.eye() on any body: art_spec("figures more")
 statue sculpture gargoyle relief figurine idol bust: clay, begun from a form: art_spec("clay forms"); .weather("stone") and stone or bronze paint: sculpt, textures. Flat relief: .push(field): sculpt
 cat dog wolf horse lion bear cow pig deer rabbit fox elephant animal creature beast pet: moving in a game: f.beast(): art_spec("beasts"); one still thing, shaped as you like or as a photo: solid.form(kind, pose=): art_spec("forms clay")
 monster alien demon zombie mutant ghost undead: f.human() or f.beast() with maws, horns, extra eyes, wounds, no head or arms, or a body of your own of f.cap() and f.egg(): art_spec("figures more"). Still: art_spec("clay forms")
@@ -61,3 +61,11 @@ pile heap stack scattered strewn rubble debris: physics.pile, physics.scatter of
 honeycomb beehive nest anthill: clay's .limb rings and .strokes; cells solid.sheet with six-sided holes, .around and copies in .add: art_spec("clay solids")
 atlas shared uv unwrap trim layout texel: one asset's parts share one picture by themselves; own UVs: texture(uv="keep"); one picture over several assets: tex.tile with solid's .trim(v0, v1): art_spec("textures more"), modelling; states of one thing a.stages: stages. Your own code paints every pixel: art_spec("rust more")
 own code python numpy script custom program control manual hand-painted: a mesh of your own: solid.file("raw.npz") or a .glb: art_spec("solids"); a number for every pixel: tex.own, worked through in art_spec("rust more"); points and surfaces in the recipe itself: solid.mesh, solid.surface(lambda u, v: ..): solids
+extrude inset bevel loop face edge vertex blender poly edit: by faces, edges and points of any solid, yours too, as in Blender: s.edit(): art_spec("edit")
+retopo topology quads remesh clean scan lowpoly rows: a clean mesh of faces of four from any solid or scan, its fine form baked on: s.retopo(tris): art_spec("modelling")
+apart detach take off piece part change swap second extra head limb door crutch bought: any figure, model or outside file opened, a named part taken, changed, put back: art_spec("open")
+skeleton rig bones weights skin joints rigging autorig: bones found in any shape or outside file, your own too: f.rig(): art_spec("bones"); its numbers when bent: art_rig(bend=60)
+animate pose keyframe walk cycle hop crawl legs wave swing squash weight: any body with bones of its own, any number of legs, poses in words: c.pose, c.walk: art_spec("keys")
+brush strokes stencil gradient drip splash hand-painted dab glaze wear cause: paint by hand on any surface: tex.paint(tex.strokes(..)), tex.between, tex.cause: art_spec("painting")
+rough blockout silhouette outline carve from pictures photos views: a first rough shape, right in size and place, from one to six pictures: solid.pictures({"front": ..}): art_spec("photo")
+sculpt brush inflate pinch smooth push pull zbrush strokes horn claw: sculptor brushes on any solid, yours too: s.sculpt(how, at, r, by): art_spec("brushes")

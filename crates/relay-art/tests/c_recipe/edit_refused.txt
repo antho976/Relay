@@ -1,0 +1,36 @@
+# What a wrong call to an edit is told. The call, and what has to be in the message.
+solid.box((1, 1, 1)).edit().extrude("top") # goes by= so many metres
+solid.box((1, 1, 1)).edit().extrude("top", by=1, to=(0, 0, 2)) # goes by= so many metres
+solid.box((1, 1, 1)).edit().extrude("top", to=(0, 0, 2), way="up") # to= says its way itself
+solid.box((1, 1, 1)).edit().extrude("top", by=1, size=-1) # 0 a point, not -1
+solid.box((1, 1, 1)).edit().extrude("top", by=1, n=999) # is up to 400
+solid.box((1, 1, 1)).edit().extrude((0, 0, .5), by=1) # places go in near=, within= and facing=
+solid.box((1, 1, 1)).edit().extrude([], by=1) # is an empty list
+solid.box((1, 1, 1)).edit().extrude(["top", 3], by=1) # names or numbers, not both
+solid.box((1, 1, 1)).edit().extrude([None], by=1) # in it
+solid.box((1, 1, 1)).edit().extrude("top", by=1, near="top") # near
+solid.box((1, 1, 1)).edit().extrude("top", by=1, within=(0, 0, 1)) # within
+solid.box((1, 1, 1)).edit().extrude("top", by=1, within=((0, 0, 1),)) # two corners of a box
+solid.box((1, 1, 1)).edit().extrude("top", by=1, facing="left") # "down" or (x, y, z), not "left"
+solid.box((1, 1, 1)).edit().extrude("top", by=1, facing=(0, 0, 0)) # is a direction
+solid.box((1, 1, 1)).edit().extrude("top", by=1, facing=("up", 300)) # 0 to 180 degrees
+solid.box((1, 1, 1)).edit().extrude("top", by=1, but=[1, 2]) # no numbers
+solid.box((1, 1, 1)).edit().extrude("top", by=1, name="top") # chooses by itself already
+solid.box((1, 1, 1)).edit().extrude("top", by=1, name="a.b") # without a dot
+solid.box((1, 1, 1)).edit().inset("top", 0) # inset() `by`
+solid.box((1, 1, 1)).edit().bevel("sharp", -.1) # bevel() `r`
+solid.box((1, 1, 1)).edit().loop() # needs an edge that it goes through
+solid.box((1, 1, 1)).edit().loop(near=(0, 0, 0), at=1.5) # between 0 and 1, not 1.5
+solid.box((1, 1, 1)).edit().loop(near=(0, 0, 0), at=.5, n=3) # or n=, so many evenly
+solid.box((1, 1, 1)).edit().slice("top") # slice() `at`
+solid.box((1, 1, 1)).edit().bridge("x", "-x", twist=.5) # -100 to 100, not 0.5
+solid.box((1, 1, 1)).edit().move("top") # needs at=, how far it goes
+solid.box((1, 1, 1)).edit().flatten("top", at=1) # say that too
+solid.box((1, 1, 1)).edit().bend("all", 0) # up to 360 degrees and not 0
+solid.box((1, 1, 1)).edit().taper("all", -1) # .5 half, 0 a point, not -1
+solid.box((1, 1, 1)).edit().split(n=1) # 2 or more, not 1
+solid.box((1, 1, 1)).edit().smooth(9) # is up to 5
+solid.box((1, 1, 1)).edit().array("all", 3) # what is between one and the next
+solid.box((1, 1, 1)).edit().add("ball") # should be a solid
+solid.box((1, 1, 1)).edit().add(solid.ball(.1), m=xf((0, 0, 0)).mirrored("x")) # mirror
+solid.box((1, 1, 1)).edit().extrud("top", by=1) # has no attribute `extrud`

@@ -6,6 +6,7 @@
 #include "stuff/sewn.h"
 
 LIST(const Mesh *, MeshRefs);
+LIST(SparePart, SpareParts);
 typedef struct {
     MakeTool *t;
     Mem *m;                                 // of this asset alone
@@ -20,6 +21,7 @@ typedef struct {
     unsigned threads;
     MakeBuilt *built;                       // where it goes when it is no files that are wanted
     const MakeReads *reads;                 // the files it was read from
+    Words *spent;                           // where done(tris=) left its triangles, if anybody asks
 } Making;
 /// What went wrong with each of several things done side by side: the first by its place is told.
 typedef struct { Why why; RSpan at; } Fault;
@@ -78,7 +80,7 @@ static Finish finish_of(const RDone *d) {
 }
 
 // ---- the parts
-typedef struct { bool is, asked, named; uint32_t tris; Shape of; ShelfKey key; } Fine;      // named: `key` is what it lies on the shelf by
+typedef struct { bool is, asked, named; uint32_t tris; Shape of; ShelfKey key; const ShapeRows *rows; Xf since; } Fine;      // named: `key` is what it lies on the shelf by
 LIST(Fine, Fines);
 /// A part that is nowhere: what comes after would look for its points among one another for hours, for a place that is no number is not even
 /// like itself.
@@ -183,39 +185,6 @@ static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, boo
     return out;
 }
 
-/// Nothing is sculpted, and all of it has more triangles than done(tris=) says: each part is thinned till it is off by the same, however large it is, and that
-/// is as little as brings all of it to the number. What grew has its leaves counted and left alone. Never more off than a hundredth of its largest part.
-typedef struct { const Making *w; const MeshRefs *parts; float off; MeshRefs out; } Evening;
-static bool may_thin(const Making *w, size_t i) { const RShape *s = &AT(w->a->parts, i).shape; return !recipe_grown(s) && !recipe_filed(s); }
-static void even_some(void *of, size_t from, size_t to) {
-    Evening *q = of;
-    for (size_t i = from; i < to; i++) {
-        Mesh few;
-        const Mesh *is = AT(*q->parts, i);
-        AT(q->out, i) = AT(*q->parts, i);
-        if (faces_of(is) > 40 && may_thin(q->w, i) && !solid_fewer(q->w->m, is, 0, q->off, &few) && faces_of(&few) < faces_of(is)) AT(q->out, i) = NEW(q->w->m, Mesh, few);
-    }
-}
-static void evened(const Making *w, uint32_t most_, MeshRefs *parts) {
-    size_t had = 0;
-    float whole = 0.f;
-    for (size_t i = 0; i < parts->n; i++) { had += faces_of(parts->p[i]); whole = mostf(whole, size_of(parts->p[i])); }
-    if (had <= most_) return;
-    MeshRefs best = {0};
-    float lo = whole * 1e-6f, hi = whole * 1e-2f;
-    for (int k = 0; k < 10; k++) {
-        Evening q = {.w = w, .parts = parts, .off = k ? sqrtf(lo * hi) : hi};
-        SIZED(w->m, q.out, parts->n);
-        share(parts->n, 1, w->threads, even_some, &q);
-        size_t n = 0;
-        for (size_t i = 0; i < parts->n; i++) n += faces_of(q.out.p[i]);
-        if (!k || n <= most_) best = q.out;
-        if (!k && n > most_) break;
-        if (n <= most_) hi = q.off; else lo = q.off;
-    }
-    *parts = best;
-}
-
 /// Whether a texture prints anything, on the UVs of what it is baked from: as far as its words tell, which say so too often sooner than never.
 static bool prints(const RTexture *t) {
     Mem own;
@@ -226,6 +195,80 @@ static bool prints(const RTexture *t) {
     mem_close(&own);
     return is;
 }
+/// All of it has more triangles than done(tris=) says: they go where that shows least, whatever part it is of (solid/spare.c). What grew is counted and left alone,
+/// and so is a part that is to be kept, and files where done(full=True) says so.
+static bool may_thin(const Making *w, size_t i) { const RPart *p = &AT(w->a->parts, i); return !(p->keep.is && !(p->keep.v > 0.)) && !recipe_grown(&p->shape) && !(w->a->done->full && recipe_filed(&p->shape)); }
+typedef struct { const Making *w; const MeshRefs *parts; double sharp; SpareParts in; Mesh *out; } Evening;
+static void even_from(void *of, size_t from, size_t to) {
+    Evening *q = of;
+    for (size_t i = from; i < to; i++) if (!AT(q->in, i).held) { Mesh form = finish_form(q->w->m, AT(*q->parts, i), q->sharp, 1); AT(q->in, i).mesh = NEW(q->w->m, Mesh, form); }
+}
+/// Its picture from the sides as solid_placed lays it, in the part's own space, now that its faces are others.
+static void even_uv(void *of, size_t from, size_t to) {
+    Evening *q = of;
+    for (size_t i = from; i < to; i++) {
+        Mesh *o = &q->out[i];
+        const RPart *p = &AT(q->w->a->parts, i);
+        if (!faces_of(o) || !AT(q->in, i).loose_uv) continue;
+        const double (*a)[4] = p->xf.m, d = xf_size(&p->xf);
+        Xf back = {0};
+        for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) back.m[r][c] = (a[(c + 1) % 3][(r + 1) % 3] * a[(c + 2) % 3][(r + 2) % 3] - a[(c + 1) % 3][(r + 2) % 3] * a[(c + 2) % 3][(r + 1) % 3]) / d;
+        for (int r = 0; r < 3; r++) back.m[r][3] = -(back.m[r][0] * a[0][3] + back.m[r][1] * a[1][3] + back.m[r][2] * a[2][3]);
+        Mesh own = {.at = o->at, .from = o->from, .corners = o->corners};
+        own = mesh_copy(q->w->m, &own);
+        for (size_t v = 0; v < own.at.n; v++) own.at.p[v] = xf_point(&back, own.at.p[v]);
+        D2 off = {{0., 0.}};
+        if (p->offset) off = (D2){{solid_random(q->w->dress, (uint32_t)i, 1) * 3., solid_random(q->w->dress, (uint32_t)i, 2) * 3.}};
+        solid_box_uv(q->w->m, &own, p->grain, p->uvscale, off);
+        const Data uv = mesh_layer(&own, "uv")->data;
+        if (!mesh_set(q->w->m, o, "uv", BY_CORNER, &uv)) give_up("a picture for each corner that is not");
+    }
+}
+typedef struct { uint32_t line; const char *what; size_t had, has, parts; } Line1;
+LIST(Line1, Line1s);
+static void evened(const Making *w, Mem *m, uint32_t most_, double sharp, MeshRefs *parts) {
+    const size_t n = parts->n;
+    size_t had = 0;
+    for (size_t i = 0; i < n; i++) had += mesh_tris(parts->p[i]);
+    if (had <= most_) return;
+    Evening q = {.w = w, .parts = parts, .sharp = sharp};
+    for (size_t i = 0; i < n; i++) {
+        const RPart *p = &AT(w->a->parts, i);
+        PUSH(w->m, q.in, (SparePart){.mesh = parts->p[i], .much = p->keep.is && p->keep.v > 0. ? (float)p->keep.v : 1.f, .held = !may_thin(w, i), .loose_uv = p->uv == UV_BOX && fabs(xf_size(&p->xf)) > 1e-12});
+    }
+    size_t cap = 0;
+    q.out = mem_grow(w->m, NULL, &cap, n ? n : 1, sizeof *q.out);
+    share(n, 1, w->threads, even_from, &q);
+    SpareTold told;
+    const size_t left = solid_spare(w->m, q.in.p, n, most_, w->threads, q.out, &told);
+    share(n, 1, w->threads, even_uv, &q);
+    // What it costs now, by the lines that made it: beads set in a loop are one.
+    Line1s lines = {0};
+    MeshRefs is = {0};
+    for (size_t i = 0; i < n; i++) {
+        const RPart *p = &AT(w->a->parts, i);
+        PUSH(w->m, is, faces_of(&q.out[i]) ? &q.out[i] : parts->p[i]);
+        size_t k = 0;
+        while (k < lines.n && lines.p[k].line != p->span.line) k++;
+        if (k == lines.n) PUSH(w->m, lines, (Line1){p->span.line, make_word(w->m, p->mat), 0, 0, 0});
+        lines.p[k].had += mesh_tris(parts->p[i]); lines.p[k].has += mesh_tris(is.p[i]); lines.p[k].parts++;
+    }
+    *parts = is;
+    if (!w->spent) return;
+    const char *all = "";
+    for (int k = 0; k < 4; k++) {
+        size_t best = SIZE_MAX;
+        for (size_t i = 0; i < lines.n; i++) if (lines.p[i].has && (best == SIZE_MAX || lines.p[i].has > lines.p[best].has)) best = i;
+        if (best == SIZE_MAX) break;
+        Line1 *l = &lines.p[best];
+        all = make_say(w->m, "%s%sline %u %s%s %zu of %zu", all, *all ? ", " : "", l->line, l->what, l->parts > 1 ? make_say(w->m, " x%zu", l->parts) : "", l->has, l->had);
+        l->has = 0;
+    }
+    // A pixel of a picture a thousand high, taken with the usual lens, is a fourteen hundredth of how far it is.
+    PUSH(m, *w->spent, make_say(m, "%zu triangles to %zu, off by %.2g mm at most: not seen from %.2g m on. Most are in: %s%s%s", had, left, (double)told.off * 1e3, (double)told.off * 1400., all,
+        left > most_ ? "; no more can go: fewer parts, or no keep=" : "", told.tight ? "; skins that lie close may cross now: a larger tris=, or keep=3 for that part" : ""));
+}
+
 /// What the pictures are baked from: every part as fine as it is, and more that is laid over them. In `fine`. `ways`: where the ways its corners
 /// face go, which are then no layer of it: a point's own where it is one smooth skin, a sixth of what three for each triangle take. NULL: a layer.
 static const Fault *detailed(const Making *w, Mem *fine, const MeshRefs *parts, const RTexture *t, double sharp, Mesh *out, Words *mats, HighWays *ways) {
@@ -318,7 +361,8 @@ static void far_some(void *of, size_t from, size_t to) {
         else {
             Mesh one;
             size_t n = place((double)faces_of(near) * f->share);
-            why = solid_fewer_far(f->w->m, near, n > 4 ? n : 4, &one);
+            bool fair;
+            why = solid_sparser(f->w->m, near, n > 4 ? n : 4, solid_thin_far, NULL, (Ids){0}, &fair, &one);
             if (!why) f->out[i] = NEW(f->w->m, Mesh, one);
         }
         AT(*f->wrong, i) = (Fault){why, f->w->a->span};
@@ -367,8 +411,12 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             mesh = finish_asset(&step, w->name, &one, &d, NULL, 0, w->t->hollows, w->threads).mesh;
         } else {
             size_t n = place((double)faces * much);
-            Why why = solid_fewer_far(&step, &f->mesh, n > 4 ? n : 4, &mesh);
+            bool fair;
+            const Ids kind = make_kinds(w->m, w->a, &f->mesh);
+            Why why = solid_sparser(&step, &f->mesh, n > 4 ? n : 4, solid_thin_far, NULL, kind, &fair, &mesh);
             if (why) { why = make_say(w->m, "%s", why); mem_close(&step); return why; }
+            // Its number is the tool's own: one that cannot be had without breaking it is none.
+            if (is_auto && !solid_sound(&step, &f->mesh, n > 4 ? n : 4, last * 4 / 5, solid_thin_far, NULL, kind, w->threads, &mesh)) { mem_close(&step); continue; }
         }
         if (painted && !moved) untinted(&step, &mesh);
         // One that saves next to nothing is one more file to load.
@@ -400,11 +448,22 @@ static Why looked_far(const Making *w, Mem *m, const MakeLooked *l, const Finish
 
 // ---- broken
 typedef struct { const Making *w; Mem *m; const Meshes *pieces; const V3s *middles; const Words *mats; Done done; bool painted; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
+/// Whether the one hull round it is solid where it is open and as large as a body: what an export refuses (check/check.c, "collision").
+static bool filled(const Finished *f, unsigned threads) {
+    if (f->collision.n != 1) return false;
+    const Report h = mesh_report(&f->collision.p[0], threads);
+    const V3 e = sub(h.hi, h.lo);
+    if (!(e.c[0] >= .7f && e.c[1] >= .7f && e.c[2] >= 1.8f)) return false;
+    const Report r = mesh_report(&f->mesh, threads);
+    return r.closed && h.volume > 0. && r.volume < .3 * h.volume;
+}
 static void piece_some(void *of, size_t from, size_t to) {
     Pieces *p = of;
     for (size_t i = from; i < to; i++) {
         const char *name = make_say(p->m, "%s_S%02zu", p->w->name, i);
         Finished f = finish_asset(p->w->m, name, &AT(*p->pieces, i), &p->done, NULL, 0, p->w->t->hollows, p->w->threads);
+        // Nobody can say another collision for a piece: half a room gets some hulls, not one that shuts it.
+        if (filled(&f, p->w->threads)) { Done d = p->done; d.collide = COLLIDE_CONVEX; d.pieces = 8; f = finish_asset(p->w->m, name, &AT(*p->pieces, i), &d, NULL, 0, p->w->t->hollows, p->w->threads); }
         if (p->painted) untinted(p->w->m, &f.mesh);
         if (p->w->built) { AT(p->w->built->pieces, i) = (MakePiece){f.mesh, *p->mats, AT(*p->middles, i)}; continue; }
         Why why = NULL;
@@ -543,7 +602,7 @@ static bool painted_mesh(const Making *w, Mem *m, bool gone, const MeshRefs *par
 }
 
 /// Sculpted parts thinned for the game, and as they were made; a thread each.
-typedef struct { const Making *w; const Fines *fine; Ids counts; bool has_tris; MeshRefs parts, whole; } Thinning;
+typedef struct { const Making *w; const Fines *fine; Ids counts; bool has_tris; MeshRefs parts, whole; Faults *wrong; } Thinning;
 static void thin_some(void *of, size_t from, size_t to) {
     static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
     Thinning *q = of;
@@ -563,11 +622,11 @@ static void thin_some(void *of, size_t from, size_t to) {
         Box3 box;
         Mesh flat = {0};
         const size_t had = faces_of(&own);
-        const bool few = files.n && !p->inside.is && faces_of(&own) <= AT(q->counts, i);
+        const bool few = files.n && !one->rows && !p->inside.is && faces_of(&own) <= AT(q->counts, i);
         if (files.n && !few && !p->inside.is && mesh_box(&own, &box)) {
             Net even = net_of(&led, &own, w->threads);
             net_split(&led, &even, len(sub(box.hi, box.lo)) / 150.f, w->threads);
-            if (had <= 5000 && even.tris.n > had * 3 && solid_fewer(&led, &own, AT(q->counts, i), 0.f, &flat)) flat = (Mesh){0};
+            if (!one->rows && had <= 5000 && even.tris.n > had * 3 && solid_fewer(&led, &own, AT(q->counts, i), 0.f, &flat)) flat = (Mesh){0};
             own = net_mesh(&led, &even);
             Floats inner = {0};
             SIZED(&led, inner, faces_of(&own));
@@ -587,7 +646,10 @@ static void thin_some(void *of, size_t from, size_t to) {
         if (few) low = mesh_copy(&led, &own);
         else if (faces_of(&flat)) low = flat;
         else if (!one->named || !make_fine_had(&led, &w->t->shelf, &key, &low)) {
-            low = net_thin(&led, &own, want[0], want[1], w->threads);
+            if (one->rows) {
+                const Why why = w->by->rows(w->m, &own, one->rows, &one->since, want[0], w->threads, &low);
+                if (why) { AT(*q->wrong, i) = (Fault){why, p->span}; continue; }
+            } else low = net_thin(&led, &own, want[0], want[1], w->threads);
             if (one->named && (make_now() - began) * 1e3 >= w->t->shelf.worth) make_fine_keep(&w->t->shelf, &key, &low);
         }
         if (files.n && !few) (void)adopt_hollows(&led, &low, w->threads);
@@ -626,6 +688,7 @@ static Fault made_of(const Making *w, Mem *m, MakeFiles *out) {
         one.is = sculpt_fine(w->m, &w->shapes.p[i], w->by, &one.of, &one.tris);
         // What a stone has by itself gives way to what done() says.
         one.asked = one.is && one.tris && (!done.has_tris || sculpt_said(&w->shapes.p[i]));
+        one.rows = sculpt_rows(&w->shapes.p[i], &one.since);
         one.named = one.is && w->t->shelf.dir && make_fine_key(w->m, &a->parts.p[i].shape, w->reads, &one.key);
         sculpted |= one.is;
         PUSH(w->m, fine, one);
@@ -633,13 +696,20 @@ static Fault made_of(const Making *w, Mem *m, MakeFiles *out) {
     MeshRefs parts = {0}, whole = {0};
     const Fault *bad = make_parts(w, &a->parts, &w->shapes, &fine, &w->mats, 0, &parts);
     if (bad) return *bad;
-    if (done.has_tris && !sculpted) evened(w, done.tris, &parts);
     for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
+    // A file that was thickened, bevelled or cut has faces of four sides and more; all that is thinned and counted from here on is triangles.
+    for (size_t i = 0; i < parts.n; i++) if (AT(fine, i).is && mesh_tris(parts.p[i]) != faces_of(parts.p[i])) parts.p[i] = NEW(w->m, Mesh, mesh_triangulate(w->m, parts.p[i]));
     // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
     if (sculpted) {
-        Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole};
+        Faults wrong = {0};
+        SIZED(w->m, wrong, parts.n);
+        FILL(wrong, ((Fault){0}));
+        Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole, &wrong};
         share(parts.n, 1, w->threads, thin_some, &q);
+        const Fault *none = first(&wrong);
+        if (none) return *none;
     }
+    if (done.has_tris) evened(w, m, done.tris, done.as.sharp, &parts);
     make_wetted(w->m, a, parts.p, parts.n);
     LIST(HullBox, HullBoxes);
     HullBoxes hulls = {0};

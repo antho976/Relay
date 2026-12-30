@@ -169,7 +169,7 @@ static V3 room(Mem *m, const Figure *f, size_t j, float *far) {
     for (int k = 0; k < 3; k++) r = mostf(r, hi.c[k] - lo.c[k]);
     r *= holds ? 0.75f : 0.56f;
     // One that carries the whole body, or nothing, is looked at from as near as a hand is.
-    float size = motion_scale(rest);
+    float size = motion_scale(f, rest);
     Trs here = TRS_HERE, back = trs_from(&here, &rest.p[j]);
     *far = any ? mostf(r, 0.02f * size) : 0.14f * size;
     return trs_point(&back, lerp(lo, hi, 0.5f));
@@ -412,6 +412,8 @@ static V2 put(const Put *p, V3 q) {
     return (V2){{(float)p->x + p->pane->at[0] + u / mostf(p->pane->across, 1e-9f) * p->pane->at[2], (float)p->y + p->pane->at[1] + w / mostf(p->pane->up, 1e-9f) * p->pane->at[3]}};
 }
 static bool carries(const char *name) { for (; *name; name++) if (!strncasecmp(name, "pelvis", 6) || !strncasecmp(name, "hips", 4)) return true; return false; }
+/// Where a trail is: a joint's place, or that of its part's far end.
+static V3 trail_at(const ReelAsk *a, size_t k, Pose g) { return k < a->tips.n && a->tips.p[k].end ? trs_point(&AT(g, a->tips.p[k].bone), a->tips.p[k].at) : AT(g, a->trails.p[k]).t; }
 
 ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *ask, unsigned threads) {
     Mem own, *m = &own;
@@ -435,10 +437,10 @@ ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *
     if (c && !ask->close && !ask->follow && solid) for (size_t k = 0; k < ask->trails.n; k++) {
         const ReelTip *tip = k < ask->tips.n && ask->tips.p[k].is ? &ask->tips.p[k] : NULL;
         V3s a = {0}, b = {0};
-        for (size_t i = 0; i < all.n; i++) { PUSH(m, a, AT(all.p[i], ask->trails.p[k]).t); if (tip) PUSH(m, b, trs_point(&AT(all.p[i], tip->bone), tip->at)); }
+        for (size_t i = 0; i < all.n; i++) { PUSH(m, a, trail_at(ask, k, all.p[i])); if (tip) PUSH(m, b, trs_point(&AT(all.p[i], tip->bone), tip->at)); }
         Corners corners = {0};
         Tris tris = {0};
-        band(m, a, tip ? &b : NULL, 0.004f * motion_scale(rig_stands(m, f)), shade(palette((uint64_t)k * 5 + 11)), &corners, &tris);
+        band(m, a, tip ? &b : NULL, 0.004f * motion_scale(f, rig_stands(m, f)), shade(palette((uint64_t)k * 5 + 11)), &corners, &tris);
         uint32_t first = (uint32_t)s.round.n;
         for (size_t i = 0; i < corners.n; i++) PUSH(m, s.round, corners.p[i]);
         // Which frame each piece of it is of: a strip shows only what was swept just before.
@@ -463,7 +465,7 @@ ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *
     V3Lists trails = {0};
     for (size_t k = 0; k < ask->trails.n; k++) {
         V3s way = {0};
-        for (size_t i = 0; i < all.n; i++) PUSH(m, way, up_(sub(AT(all.p[i], ask->trails.p[k]).t, away(&s, all.p[i]))));
+        for (size_t i = 0; i < all.n; i++) PUSH(m, way, up_(sub(trail_at(ask, k, all.p[i]), away(&s, all.p[i]))));
         PUSH(m, trails, way);
     }
     // One room for them all, the floor in it.
@@ -552,7 +554,9 @@ ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *
                 for (size_t k = 0; k < trails.n; k++) {
                     Rgba q = shade(palette((uint64_t)k * 5 + 11));
                     for (size_t j = 1; j < trails.p[k].n; j++) line(&o, area, put(&on, trails.p[k].p[j - 1]), put(&on, trails.p[k].p[j]), q.c, 1.f);
-                    V2 at = put(&on, up_(sub(AT(a.g, ask->trails.p[k]).t, a.off)));
+                    // A dot a frame: where they stand close it is slow.
+                    for (size_t j = 0; j < trails.p[k].n; j++) { const V2 dot = put(&on, trails.p[k].p[j]); line(&o, area, dot, dot, q.c, 3.f); }
+                    V2 at = put(&on, up_(sub(trail_at(ask, k, a.g), a.off)));
                     line(&o, area, at, at, (const uint8_t[3]){255, 255, 255}, 5.f);
                 }
                 if (ask->paint == REEL_BONES || empty) for (size_t j = 0; j < f->joints.n; j++) {

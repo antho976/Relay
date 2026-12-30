@@ -196,7 +196,7 @@ bool clear_sunk(Mem *mem, const Figure *f, Poses frames, size_t hand, bool arm_,
         // Of two hands at one thing the arms lie by each other.
         body.p[j] = !rig_under(f, j, arm[0]) && !digit && !starts_with(names.p[j], "hand") && !(arm_ && (fore || starts_with(names.p[j], "upperarm")));
     }
-    SunkIn s = {.f = f, .frames = frames, .step = in_pieces(frames.n, 16), .names = names, .scale = motion_scale(rig_stands(&own, f))};
+    SunkIn s = {.f = f, .frames = frames, .step = in_pieces(frames.n, 16), .names = names, .scale = motion_scale(f, rig_stands(&own, f))};
     for (size_t t = 0; t < faces_of(&f->mesh); t++) if (all_of(f, SPAN(f->mesh.corners, t * 3, 3), body)) PUSH(&own, s.faces, (uint32_t)t);
     spread(&own, f, hangs, &s.pts);
     Sunk best = {0};
@@ -339,7 +339,7 @@ void clear_hands(Mem *mem, const Figure *f, Poses frames, float fps, bool looped
     const Mesh *g = &f->mesh;
     size_t joints = f->joints.n, n = frames.n;
     Pose rest = rig_stands(m, f);
-    Off_ s = {.f = f, .frames = frames, .swings = swings, .much = much, .scale = motion_scale(rest)};
+    Off_ s = {.f = f, .frames = frames, .swings = swings, .much = much, .scale = motion_scale(f, rest)};
     // Of what is worn its outer side: what is between that and its lining would be out of both.
     const Ids *worn = layer(f, "worn"), *swing = layer(f, "swing");
     Flags mine = rig_added(m, f), on = {0}, own_skin = {0}, held = {0};
@@ -433,7 +433,7 @@ void clear_over(const Figure *f, Clip *c, const size_t line[3], size_t but, OnAs
     Mem own, *m = &own;
     mem_open(m);
     size_t n = c->frames.n;
-    float size = motion_scale(rig_stands(m, f)), round = 0.011f * size;
+    float size = motion_scale(f, rig_stands(m, f)), round = 0.011f * size;
     Ats bones = {0};
     Flags last = {0};
     const Stage *stage = stage_of(c);

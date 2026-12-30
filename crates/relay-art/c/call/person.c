@@ -102,7 +102,7 @@ RHumanHair call_human_hair(Bound *b, RD3Opt color) {
     for (size_t i = 0; i < 10; i++) is |= recipe_is(o.style, tress_STYLES[i]);
     if (!is && !BAD) {
         const char *near = star_nearest(s, o.style, tress_STYLES, 10);
-        if (near) star_fail(s, "hair() has no style %q; did you mean %q?", o.style, recipe_words(near)); else star_fail(s, "hair() has no style %q; there are %t", o.style, call_listed(s, tress_STYLES, 10));
+        if (near) star_fail(s, "hair() has no style %q; did you mean %q?", o.style, recipe_words(near)); else star_fail(s, "hair() has no style %q of solid locks; there are %t. Without solid= it is by the strand, and has more", o.style, call_listed(s, tress_STYLES, 10));
     }
     o.tris = (uint32_t)within(real(b, "tris", recipe_is(o.style, "bob") || recipe_is(o.style, "long") ? 9000. : 6000.), 500., 60000.);
     o.mat = text(b, "mat", "Hair");

@@ -24,6 +24,9 @@ static const char generators_[] = {
 static const char sculpt_[] = {
 #embed "sculpt.txt"
 };
+static const char brushes_[] = {
+#embed "brushes.txt"
+};
 static const char clay_[] = {
 #embed "clay.txt"
 };
@@ -56,6 +59,9 @@ static const char show_[] = {
 };
 static const char clips_[] = {
 #embed "clips.txt"
+};
+static const char bones_[] = {
+#embed "bones.txt"
 };
 static const char bought_[] = {
 #embed "bought.txt"
@@ -93,6 +99,9 @@ static const char weapons_[] = {
 static const char vehicles_[] = {
 #embed "vehicles.txt"
 };
+static const char eyes_[] = {
+#embed "eyes.txt"
+};
 static const char rolling_[] = {
 #embed "rolling.txt"
 };
@@ -110,6 +119,9 @@ static const char insects_[] = {
 };
 static const char robots_[] = {
 #embed "robots.txt"
+};
+static const char keys_[] = {
+#embed "keys.txt"
 };
 static const char serpents_[] = {
 #embed "serpents.txt"
@@ -141,6 +153,9 @@ static const char materials_[] = {
 static const char covers_[] = {
 #embed "covers.txt"
 };
+static const char painting_[] = {
+#embed "painting.txt"
+};
 static const char decals_[] = {
 #embed "decals.txt"
 };
@@ -155,6 +170,9 @@ static const char buildings_[] = {
 };
 static const char stages_[] = {
 #embed "stages.txt"
+};
+static const char open_[] = {
+#embed "open.txt"
 };
 static const char kits_[] = {
 #embed "kits.txt"
@@ -192,6 +210,9 @@ static const char photo_[] = {
 static const char looks_[] = {
 #embed "looks.txt"
 };
+static const char edit_[] = {
+#embed "edit.txt"
+};
 static const char topics_[] = {
 #embed "topics.txt"
 };
@@ -209,7 +230,8 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"solids", {solids_, sizeof solids_}}, {"solid", {solids_, sizeof solids_}},
     {"modelling", {modelling_, sizeof modelling_}}, {"modeling", {modelling_, sizeof modelling_}}, {"model", {modelling_, sizeof modelling_}},
     {"generators", {generators_, sizeof generators_}}, {"generator", {generators_, sizeof generators_}}, {"world", {generators_, sizeof generators_}},
-    {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}},
+    {"edit", {edit_, sizeof edit_}}, {"edges", {edit_, sizeof edit_}}, {"edge", {edit_, sizeof edit_}}, {"face", {edit_, sizeof edit_}}, {"extrude", {edit_, sizeof edit_}}, {"blender", {edit_, sizeof edit_}},
+    {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}}, {"brushes", {brushes_, sizeof brushes_}}, {"brush", {brushes_, sizeof brushes_}}, {"carving", {brushes_, sizeof brushes_}},
     {"photo", {photo_, sizeof photo_}}, {"photos", {photo_, sizeof photo_}}, {"photograph", {photo_, sizeof photo_}}, {"photographs", {photo_, sizeof photo_}},
     {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},
     {"forms", {forms_, sizeof forms_}}, {"form", {forms_, sizeof forms_}}, {"anatomy", {forms_, sizeof forms_}}, {"animals", {forms_, sizeof forms_}}, {"animal", {forms_, sizeof forms_}}, {"skull", {forms_, sizeof forms_}},
@@ -221,10 +243,12 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},
     {"show", {show_, sizeof show_}}, {"viewport", {show_, sizeof show_}},
     {"clips", {clips_, sizeof clips_}}, {"clip", {clips_, sizeof clips_}},
+    {"bones", {bones_, sizeof bones_}}, {"rig", {bones_, sizeof bones_}},
     {"bought", {bought_, sizeof bought_}}, {"retarget", {bought_, sizeof bought_}}, {"mixamo", {bought_, sizeof bought_}}, {"metahuman", {bought_, sizeof bought_}}, {"mannequin", {bought_, sizeof bought_}}, {"vrm", {bought_, sizeof bought_}},
     {"acting", {acting_, sizeof acting_}}, {"act", {acting_, sizeof acting_}},
     {"moves", {moves_, sizeof moves_}}, {"moveset", {moves_, sizeof moves_}}, {"wield", {moves_, sizeof moves_}}, {"first person", {moves_, sizeof moves_}},
     {"moving", {moving_, sizeof moving_}}, {"move", {moving_, sizeof moving_}}, {"climbing", {moving_, sizeof moving_}}, {"swimming", {moving_, sizeof moving_}}, {"flying", {moving_, sizeof moving_}}, {"stairs", {moving_, sizeof moving_}},
+    {"keys", {keys_, sizeof keys_}}, {"animating", {keys_, sizeof keys_}}, {"posing", {keys_, sizeof keys_}}, {"gait", {keys_, sizeof keys_}},
     {"checks", {checks_, sizeof checks_}},
     {"textures", {textures_, sizeof textures_}},
     {"coats", {coats_, sizeof coats_}}, {"coat", {coats_, sizeof coats_}}, {"paint", {rust_, sizeof rust_}}, {"painted", {rust_, sizeof rust_}}, {"peeled", {coats_, sizeof coats_}}, {"flaking", {coats_, sizeof coats_}}, {"chips", {coats_, sizeof coats_}}, {"streaks", {coats_, sizeof coats_}}, {"streak", {coats_, sizeof coats_}}, {"runs", {coats_, sizeof coats_}}, {"stains", {coats_, sizeof coats_}}, {"enamel", {coats_, sizeof coats_}}, {"worn paint", {coats_, sizeof coats_}}, {"weathered", {coats_, sizeof coats_}},
@@ -233,7 +257,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"physics", {physics_, sizeof physics_}},
     {"weapons", {weapons_, sizeof weapons_}}, {"weapon", {weapons_, sizeof weapons_}}, {"swords", {weapons_, sizeof weapons_}}, {"sword", {weapons_, sizeof weapons_}}, {"scabbard", {weapons_, sizeof weapons_}}, {"axe", {weapons_, sizeof weapons_}}, {"mace", {weapons_, sizeof weapons_}}, {"hammer", {weapons_, sizeof weapons_}}, {"spear", {weapons_, sizeof weapons_}}, {"halberd", {weapons_, sizeof weapons_}}, {"dagger", {weapons_, sizeof weapons_}}, {"bow", {weapons_, sizeof weapons_}}, {"arrow", {weapons_, sizeof weapons_}}, {"crossbow", {weapons_, sizeof weapons_}}, {"staff", {weapons_, sizeof weapons_}}, {"shield", {weapons_, sizeof weapons_}},
     {"vehicles", {vehicles_, sizeof vehicles_}}, {"vehicle", {vehicles_, sizeof vehicles_}}, {"cars", {vehicles_, sizeof vehicles_}}, {"ships", {vehicles_, sizeof vehicles_}},
-    {"rolling", {rolling_, sizeof rolling_}}, {"rails", {rolling_, sizeof rolling_}}, {"trains", {rolling_, sizeof rolling_}}, {"tanks", {rolling_, sizeof rolling_}},
+    {"eyes", {eyes_, sizeof eyes_}}, {"rolling", {rolling_, sizeof rolling_}}, {"rails", {rolling_, sizeof rolling_}}, {"trains", {rolling_, sizeof rolling_}}, {"tanks", {rolling_, sizeof rolling_}},
     {"forge", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
     {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
     {"fish", {fish_, sizeof fish_}}, {"shark", {fish_, sizeof fish_}}, {"whale", {fish_, sizeof fish_}}, {"octopus", {fish_, sizeof fish_}}, {"jellyfish", {fish_, sizeof fish_}}, {"shoal", {fish_, sizeof fish_}}, {"sea", {fish_, sizeof fish_}},
@@ -251,8 +275,10 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"materials", {materials_, sizeof materials_}}, {"material", {materials_, sizeof materials_}}, 
     {"looks", {looks_, sizeof looks_}}, {"look", {looks_, sizeof looks_}}, {"style", {looks_, sizeof looks_}}, {"lowpoly", {looks_, sizeof looks_}}, {"toon", {looks_, sizeof looks_}}, {"voxel", {looks_, sizeof looks_}},
     {"covers", {covers_, sizeof covers_}}, {"cover", {covers_, sizeof covers_}},
+    {"painting", {painting_, sizeof painting_}}, {"strokes", {painting_, sizeof painting_}}, {"stroke", {painting_, sizeof painting_}}, {"brush", {painting_, sizeof painting_}}, {"dabs", {painting_, sizeof painting_}}, {"gradient", {painting_, sizeof painting_}}, {"stencil", {painting_, sizeof painting_}}, {"drips", {painting_, sizeof painting_}}, {"wear", {painting_, sizeof painting_}}, {"layers", {painting_, sizeof painting_}},
     {"decals", {decals_, sizeof decals_}}, {"decal", {decals_, sizeof decals_}}, {"marks", {decals_, sizeof decals_}}, {"blood", {decals_, sizeof decals_}}, {"posters", {decals_, sizeof decals_}}, {"graffiti", {decals_, sizeof decals_}}, {"footprints", {decals_, sizeof decals_}}, {"puddles", {decals_, sizeof decals_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
+    {"open", {open_, sizeof open_}}, {"apart", {open_, sizeof open_}}, {"take", {open_, sizeof open_}}, {"detach", {open_, sizeof open_}}, {"part", {open_, sizeof open_}},
     {"stages", {stages_, sizeof stages_}}, {"states", {stages_, sizeof stages_}}, {"damage", {stages_, sizeof stages_}}, {"season", {stages_, sizeof stages_}},
     {"roads", {roads_, sizeof roads_}}, {"road", {roads_, sizeof roads_}}, {"bridge", {roads_, sizeof roads_}}, {"bridges", {roads_, sizeof roads_}}, {"town", {roads_, sizeof roads_}}, {"towns", {roads_, sizeof roads_}}, {"railway", {roads_, sizeof roads_}},
     {"kits", {kits_, sizeof kits_}}, {"kit", {kits_, sizeof kits_}}, {"pieces", {kits_, sizeof kits_}}, {"modular", {kits_, sizeof kits_}}, {"snap", {kits_, sizeof kits_}},

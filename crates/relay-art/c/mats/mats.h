@@ -42,6 +42,12 @@ void mats_burnt(Mem *m, uint32_t seed, RLayers *out);
 /// Metal thread woven into a braid: over all of a thing, or a line of it sewn on a little in from each of its edges.
 void mats_lace(Mem *m, D3 c, bool all, RLayers *out);
 
+/// Masks that ready materials wear by, 0 to 1 (words.c): bright along the edges something slides over, by lengths of them; edges broken up by the grain,
+/// `patch` metres; where nothing rubs and no rain falls, so far out of corners.
+RField mats_rubbed(Mem *m, const MatsLook *l, double wide, uint32_t k);
+RField mats_worn(Mem *m, const MatsLook *l, double wide, double patch);
+RField mats_hidden(Mem *m, const MatsLook *l, double reach);
+
 /// How a material is sewn: its thread; in metres how thick the cloth is where it is turned in, a stitch and what is between two, the
 /// thread's width; rows at a seam, metres from it; a second row beside that of a hem, metres further in (0 for none); how deep the puckers
 /// are and how wide; the colour rubbed on its ridges, and how much, 0 to 1.

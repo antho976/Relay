@@ -29,11 +29,16 @@ Parts, up from z = 0. solid.bolt(r, l, head="hex", thread, pitch)  or square rou
     round it, as one letter is; wide=.11: runes' strokes; tube=.012: neon along its outlines
 Faces. s.inset(by, deep, side="all") s.extrude(by, side="top", inset)  side: top bottom front back x -x sides all, or a direction
   s.greeble(size, high, side, inset, share=.85, seed)  only the parts  within=[corner, corner]
+  single faces, edges, points by place and name: s.edit(), art_spec("edit")
   s.grooves(every | at=[..], axis="z", w=.004, deep)
 Form. a.blend(b, r=.05, fine)  melted together, edges kept elsewhere  s.offset(by, fine)  fine: metres a cell; tris=
   s.follow(path, axis="x", fit, up)  bent along it, fit=True: as long as it  s.wrap(on, offset=0, way=(0, 0, -1))  laid on another's skin
   s.lattice(lambda x, y, z: (dx, dy, dz), n=4)  x y z 0 to 1 across it
 Mesh. s.remesh(edge, sharp=35)  even triangles  s.remesh(voxel=.01, tris)  one closed skin over anything
+  s.retopo(6000, loops=[((x, y, z), r), ..], mirror="auto"|"none"|"x"|"xy", sharp=40, curve=1)  the clean mesh a game has, last in the chain, from
+    a sculpt, a scan, cuts, solid.file or .adopt: rows that follow the form, that many triangles, the fine form baked on; say no done(tris=). loops: rows round
+    eyes, mouth, elbows, knees, twice as fine, places in s; mirror: halves made alike; curve: 0 faces even, 2 finer where round; .mark("fine", ..) counts
+    art_convert("x.glb", "x.obj"): its four-sided faces for another program. On flat hard sides (a crate) done(tris=) alone stays nearer
   s.mend(weld, loose=.02, close=True)  a file's holes, turned faces, bits under a share of it
   s.fit(size | height, pivot="base"|"centre"|"corner"|"keep", up="z")  up: what is up in it now
   s.trim(v0, v1, along="x")  UVs in a band of a trim sheet  s.bounds()  ((x, y, z), (x, y, z))

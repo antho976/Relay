@@ -26,7 +26,7 @@ D3s call_points3(Star *s, Val v, const char *what) {
     D3s o = {0}; const Val *p; size_t n = 0;
     if (!star_a_list(s, v, what, &p, &n)) return o;
     LONG(o, n);
-    for (size_t i = 0; i < n && !BAD; i++) o.p[i] = vec3(s, p[i], what);
+    for (size_t i = 0; i < n && !BAD; i++) { o.p[i] = vec3(s, p[i], what); if (BAD) (void)star_fail_in(s, "point %i: ", (int64_t)i); }
     return o;
 }
 const char *call_say(Star *s, const char *how, ...) {
@@ -47,11 +47,31 @@ Ids call_ints(Bound *b, const char *name) {
     for (size_t i = 0; i < n && !BAD; i++) { double x = num(s, p[i], call_what(b, name)); o.p[i] = x >= 4294967295. ? UINT32_MAX : x > 0. ? (uint32_t)x : 0; }
     return o;
 }
+/// Three rows of four numbers, (x, y, z, moved by) of each; a fourth row says nothing. False: it is no such thing, or it is one that cannot be used (then that is told).
+static bool rows_of(Star *s, Val v, Xf *out) {
+    *out = xf_none();
+    const Val *p, *q; size_t n = 0, k = 0;
+    if ((v.kind != V_LIST && v.kind != V_TUPLE) || !star_items(s, v, &p, &n) || (n != 3 && n != 4)) return false;
+    for (size_t i = 0; i < n; i++) {
+        if ((p[i].kind != V_LIST && p[i].kind != V_TUPLE) || !star_items(s, p[i], &q, &k) || k != 4) return false;
+        for (size_t j = 0; j < 4 && i < 3; j++) if (!isfinite(out->m[i][j] = num(s, q[j], "a matrix's number"))) return false;
+    }
+    if (BAD) return false;
+    const double (*m)[4] = (const double (*)[4])out->m;
+    const D3 x = d3(m[0][0], m[1][0], m[2][0]), y = d3(m[0][1], m[1][1], m[2][1]), z = d3(m[0][2], m[1][2], m[2][2]);
+    const double large = ddot(dcross(x, y), z), most_ = dlen(x) * dlen(y) * dlen(z);
+    if (!(fabs(large) > 1e-9 * most_)) star_fail(s, "this matrix squeezes all of it flat");
+    else if (large < 0.) star_fail(s, "this matrix turns it inside out: it mirrors; use .mirror(\"x\") of a solid, then a turn");
+    return !BAD;
+}
 Xf call_place(Bound *b) {
     if (star_has(b, "m") && has(b, "m")) {
         const Xf *x = held(got(b, "m"), &call_XF);
+        Xf own;
         if (x) return *x;
-        star_fail(b->s, "%s should be made by xf(at, rot)", call_what(b, "m"));
+        if (rows_of(b->s, got(b, "m"), &own)) return own;
+        Star *s = b->s;
+        if (!BAD) star_fail(s, "%s should be made by xf(at, rot), or be three rows of (x, y, z, moved by)", call_what(b, "m"));
         return xf_none();
     }
     D3 at = three(b, "at", (D3){0}), rot = call_turned3(b->s, three(b, "rot", (D3){0}), "`rot`");
@@ -123,6 +143,12 @@ bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, R
     if (star_has(b, "wear_all")) p.wear_all = real(b, "wear_all", 0.);
     if (star_has(b, "offset")) p.offset = flag(b, "offset", true);
     if (!strcmp(b->fname, "add") && star_has(b, "sharp")) p.sharp = call_own_sharp(b);
+    if (!strcmp(b->fname, "add") && star_has(b, "keep") && given(got(b, "keep"))) {
+        const Val v = got(b, "keep");
+        const double x = v.kind == V_BOOL ? (v.i ? 0. : 1.) : num(s, v, "add() `keep`");
+        if (!BAD && !(v.kind == V_BOOL || among(x, .1, 100.))) star_fail(s, "add() `keep` is True, done(tris=) takes nothing of it, or how much finer than the rest it stays, .1 to 100; not %g", x);
+        p.keep = (RRealOpt){true, x};
+    }
     p.span = here(s);
     if (BAD) return false;
     if (p.uv == UV_KEPT && star_has(b, "grain") && has(b, "grain"))
@@ -242,7 +268,7 @@ RShape call_tube(Bound *b) {
 RShape call_loft(Bound *b) {
     Star *s = b->s; RShapeLoft o = {.cap = {{true, true}}}; const Val *p; size_t n = 0;
     star_a_list(s, got(b, "loops"), "loft() `loops`", &p, &n);
-    for (size_t i = 0; i < n && !BAD; i++) ADD(o.loops, call_points3(s, p[i], "loft() loop"));
+    for (size_t i = 0; i < n && !BAD; i++) { ADD(o.loops, call_points3(s, p[i], "loft() loop")); if (BAD) (void)star_fail_in(s, "loop %i, ", (int64_t)i); }
     if (o.loops.n < 2) star_fail(s, "loft() needs two loops or more");
     for (size_t i = 0; i < o.loops.n && !BAD; i++) if (o.loops.p[i].n != o.loops.p[0].n || o.loops.p[i].n < 3)
         star_fail(s, "loft() loops should all have the same number of points, three or more: loop %i has %i, loop 0 has %i", (int64_t)i, (int64_t)o.loops.p[i].n, (int64_t)o.loops.p[0].n);
@@ -320,7 +346,7 @@ CALL(do_add) {
     UNUSED_;
     int whole_ = call_added(s, self, a);          // a kit of the world or of a room puts its own parts there
     if (whole_) return whole_ > 0 ? self : WRONG_;
-    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale", "sharp");
+    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale", "sharp", "keep");
     RShape shape = call_shape(s, got(&b, "shape"), "add() `shape`");
     Xf xf = call_place(&b);
     if (BAD) return WRONG_;
@@ -469,7 +495,7 @@ static void settled(Star *s, RParts *parts, RU32Opt tris) {
     if (each < 2000) each = 2000;
     for (size_t i = 0; i < parts->n; i++) {
         RShape *p = &parts->p[i].shape;
-        if (recipe_fine(p, &own) && !recipe_said(p)) *p = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {*p, each, 0.}});
+        if (recipe_fine(p, &own) && !recipe_said(p)) *p = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {*p, each, 0., NULL}});
     }
     for (size_t i = 0; i < parts->n; i++) if (spilt(&parts->p[i])) {
         RSolid o = *parts->p[i].shape.solid;
@@ -694,6 +720,9 @@ CALL(do_flat) {
 static bool none(Val v) { return !given(v) || v.kind == V_NONE; }
 CALL(do_xf) {
     UNUSED_;
+    Xf own;
+    if (given(a[0]) && none(a[1]) && rows_of(s, a[0], &own)) return new_xf(s, own);
+    if (BAD) return WRONG_;
     D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : call_turned3(s, vec3(s, a[1], "xf() rot"), "xf() `rot`");
     return BAD ? WRONG_ : new_xf(s, xf_at(at, rot));
 }

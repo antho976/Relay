@@ -36,9 +36,15 @@
 // run: mouth ../tests/c_fig/light.star
 // run: all ../tests/c_fig/tight.star
 // run: haunted ../tests/c_fig/haunted.star
+// run: all ../tests/c_fig/opened.star
+// run: fuzz ../tests/c_fig/opened.star 100
+// run: kept ../tests/c_fig/opened.star 40
+// run: parts ../tests/c_fig/opened.star 20
+// run: all ../tests/c_fig/rigged.star
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 // threads: all ../tests/c_fig/listed.star
+// threads: race ../tests/c_fig/opened.star 2
 #include "make/figure.h"
 #include "fig/kept.h"
 #include "fig/ask.h"
@@ -511,7 +517,7 @@ static size_t of_kind(const char *kind, Mem *keep, Bytes *was, uint32_t *s) {
         Bytes b = {0}; bytes_put(&m, &b, was->p, was->n); size_t n = b.n - 32;
         for (uint32_t i = 0, k = 1 + next(s) % 4; i < k; i++) b.p[8 + next(s) % (next(s) % 2 && n > 408 ? 400 : n - 8)] = (uint8_t)(next(s) % 3 ? next(s) % 4 : next(s));
         if (next(s) % 8 == 0) n = 8 + next(s) % (n - 8);
-        const ShelfKey sum = shelf_key(b.p, n);
+        const ShelfKey sum = shelf_tag(b.p, n, file);
         b.n = n;
         bytes_put(&m, &b, sum.b, 32);
         FILE *f = fopen(file, "wb");

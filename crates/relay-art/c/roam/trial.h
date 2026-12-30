@@ -190,12 +190,12 @@ static inline RAct step_of(Trial *t, const Figure *f, Clips done, double long_) 
         case 1: { RRealReals k = {0}; for (int i = 0; i < 3; i++) { turn(t); const double at = odd(t, real(t) * long_); PUSH(t->m, k, ((RRealReal){at, odd(t, real(t))})); } return (RAct){.is = ACT_FACE, .face = {said(any(t, 9) ? "smile" : "smle"), k}}; }
         case 2: case 3: return (RAct){.is = ACT_REACH, .reach = {.bone = said(bone_of(t, f)), .to = spots_of(t, f, long_), .start = start, .end = end, .fade = fade, .rot = {any(t, 4) == 0, d3_of(t, 90.)}, .chain = any(t, 5) ? 0 : any(t, 6), .body = any(t, 3) == 0}};
         case 4: return (RAct){.is = ACT_AIM, .aim = {said("head"), spots_of(t, f, long_), start, end, fade, odd(t, 70.)}};
-        case 5: return (RAct){.is = ACT_PLANT, .plant = {bones, start, end, fade}};
+        case 5: return (RAct){.is = ACT_PLANT, .plant = {.bones = bones, .start = start, .end = end, .fade = fade}};
         case 6: { RTexts parts = {0}; static const char *const P[4] = {"hands", "feet", "seat", "knees"}; if (any(t, 2)) PUSH(t->m, parts, said(P[any(t, 4)])); return (RAct){.is = ACT_TOUCH, .touch = {parts, start, end, sometimes(t, 2, .1)}}; }
-        case 7: return (RAct){.is = ACT_LAYER, .layer = {said(clip_before(t, done)), bones, odd(t, 1.), start, fade, any(t, 2)}};
+        case 7: return (RAct){.is = ACT_LAYER, .layer = {said(clip_before(t, done)), bones, odd(t, 1.), start, fade, any(t, 2), false}};
         case 8: return (RAct){.is = ACT_SPRING, .spring = {said(bone_of(t, f)), odd(t, 200.), odd(t, 10.), odd(t, 1.)}};
         case 9: return (RAct){.is = ACT_LOOP, .loop = {odd(t, .2)}};
-        case 10: return (RAct){.is = ACT_SPEED, .speed = {t->bad && any(t, 6) == 0 ? .2 : .6 + real(t)}};         // a recipe lets no other through
+        case 10: return (RAct){.is = ACT_SPEED, .speed = {.by = t->bad && any(t, 6) == 0 ? .2 : .6 + real(t)}};         // a recipe lets no other through
         case 11: return (RAct){.is = ACT_TRIM, .trim = {.start = start * .5, .end = any(t, 8) ? start * .5 + (long_ - start * .5) * (.4 + .6 * real(t)) : long_ * 2.}};
         case 12: return (RAct){.is = any(t, 2) ? ACT_REVERSE : ACT_MIRROR};
         case 13: return any(t, 2) ? (RAct){.is = ACT_ROOT_MOTION, .root_motion = {any(t, 2)}} : (RAct){.is = ACT_IN_PLACE, .in_place = {any(t, 2)}};

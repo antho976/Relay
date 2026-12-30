@@ -80,7 +80,7 @@ void globe_fit(GlobeEye *e, float r, float wide, float apex) {
 static inline float eased(float x) { x = withinf(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
 static inline float mixed(float a, float b, float t) { return a + (b - a) * t; }
 /// How far round the clear skin goes on past the iris before it is down on the white, in radians.
-#define OVER .11f
+#define OVER .17f
 /// And how far it stands off the white there: nearer than a renderer steps off a surface it would be on it and under it by turns, a black line.
 #define FILM .0045f
 static float wide_at(const GlobeEye *e, float turn) { const float c = cosf(turn) / e->wide, s = sinf(turn) / e->high; return 1.f / sqrtf(c * c + s * s); }
@@ -116,6 +116,7 @@ const char *globe_wrong_with(const GlobeEye *e) {
     if (!(e->curve > .1f && e->curve < 3.f)) return "its cornea is bent round no ball that could be: a man's has .65 of the ball's radius";
     if (!(e->deep > .02f && e->deep < e->apex)) return "its iris lies before its cornea or behind the ball's middle: a man's is .3 radii behind the cornea's top";
     if (!(e->open > 0.f && e->open < .97f && e->narrow > .02f && e->narrow <= 1.f)) return "its pupil is none, or larger than its iris: a share of the iris, a man's .3 in daylight, .7 in the dark";
+    if (!(e->ring >= 0.f && e->ring < 100.f && e->veins >= 0.f && e->veins < 100.f)) return "its dark ring and its veins are shares, 0 for none";
     // The clear skin has to be over all of the iris.
     for (int t = 0; t < 8; t++) for (int i = 0; i <= 8; i++) {
         const float turn = (float)t * TURN_F / 8.f, q = (float)i / 8.f, w = q * wide_at(e, turn), z = globe_iris(e, q, turn), l = sqrtf(w * w + z * z);

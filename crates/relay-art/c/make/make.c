@@ -17,6 +17,7 @@ MakeTool *make_open(const MakeSet *set) {
     t->flat = flat_work(t->threads);
     t->fonts = make_fonts;
     make_turns(&t->turns);
+    pthread_mutex_init(&t->asked_lock, NULL);
     wild_keep(&t->grown);
     t->grown.shelf = &t->shelf;
     t->levels = level_kept_new(&t->mem);
@@ -28,6 +29,8 @@ MakeTool *make_open(const MakeSet *set) {
 void make_worth(MakeTool *t, double ms) { t->shelf.worth = ms; }
 void make_close(MakeTool *t) {
     make_turns_done(&t->turns);
+    make_asked_done(t, 0);
+    pthread_mutex_destroy(&t->asked_lock);
     wild_forget(&t->grown);
     level_kept_done(t->levels);
     sheet_kept_done(t->kept);
@@ -48,7 +51,7 @@ static bool is_piece(const char *name, const char *of) {
 static bool wanted(const MakeAsk *ask, const char *name) { for (size_t i = 0; i < ask->many; i++) if (!strcmp(ask->only[i], name) || is_piece(name, ask->only[i])) return true; return !ask->many; }
 static bool any_of(const MakeAsk *ask, const char *asset) { for (size_t i = 0; i < ask->many; i++) if (!strcmp(ask->only[i], asset) || is_piece(ask->only[i], asset)) return true; return !ask->many; }
 
-static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, make_say(m, "%s", message), NULL}; return false; }
+static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, at.by && at.by != at.line ? make_say(m, "%s (called from line %u)", message, at.by) : make_say(m, "%s", message), NULL}; return false; }
 
 /// All that an asset came to, with the name of what each file is of: the asset, or one of its pieces.
 typedef struct { const RAssetRecipe *a; const char *name; MakeFiles files; Why why; RSpan at; } One;
@@ -102,7 +105,9 @@ static bool told_all(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const Make
     CallWrong w = {0};
     StarRules rules = star_rules();
     rules.file = ask->file;
-    if (!call_eval(own, &rules, ask->text, ask->n, &t->help, said, &w)) {
+    const bool ran = call_eval(own, &rules, ask->text, ask->n, &t->help, said, &w);
+    make_asked_done(t, said->id);
+    if (!ran) {
         told(m, wrong, w.at, make_word(m, w.message));
         if (w.fix.is) wrong->fix = make_word(m, w.fix.v);
         return false;

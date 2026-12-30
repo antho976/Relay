@@ -1,0 +1,13 @@
+# a watering can: a turned body, a spout drawn out of its side, a handle bridged over the back
+body = solid.lathe([(0, 0), (.10, 0), (.105, .02), (.11, .10), (.10, .17), (.07, .20), (0, .20)], seg=16)
+e = body.edit()
+e = e.pick("sides", "root", near=(.11, 0, .06))
+e = e.extrude("root", to=[(.17, 0, .09), (.23, 0, .17), (.29, 0, .27)], size=.45, n=3, name="spout")
+e = e.extrude("spout", by=.012, size=2.2, name="rose")
+e = e.inset("rose", .006, deep=.01, name="mouth")
+e = e.pick("sides", "hi", near=(-.105, 0, .14)).pick("sides", "lo", near=(-.108, 0, .06))
+e = e.inset("hi", .008, name="hi2").inset("lo", .008, name="lo2").bridge("hi2", "lo2", seg=10, round=1, name="grip")
+e = e.inset("top", .008, name="lid", near=(0, 0, .2)).extrude("lid", by=-.165, n=3, size=1.3, name="well").extrude("mouth", by=-.03, size=.6)
+a = Asset("SM_Can")
+a.add(e.smooth(2), "GreenPaint")
+a.done()

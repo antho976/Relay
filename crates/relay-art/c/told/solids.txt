@@ -5,9 +5,10 @@ body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=
 a.add(body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004), "Pine", inside="PineCut")
 a.done(lods=[.5], shatter=shatter(6))
 ```
-Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32) along z  .ball(r or (x, y, z), seg=24): middle at `at`
+Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32, bev=0) along z  .ball(r or (x, y, z), seg=24): middle at `at`
   .sheet(outer, holes, t) .lathe(prof) .tube(pts, r) .loft(loops)  as an Asset's (art_spec("core")), without mat; at=, rot= go with all of these
   solid.mesh(points, tris)  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)  open: .thicken(t) before a cut
+  Outside is where a triangle's points run anticlockwise; of a surface, u's way x v's way; of a loft, where its loops run so seen from the last end. A closed one turns itself right
 Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  out of it, one body with it, only what both hold
   .add(b, ..)  beside it, no cut where they meet: beads, links; quick for dozens
   .bevel(r, seg=2, sharp=35, within=[corner, corner])  outward edges, in that box; after cuts, dense() and thicken()
@@ -15,11 +16,11 @@ Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  out of it, one body with it, only w
   .dense(edge)  split till no side is longer: points for a bend to move, or rough: a tenth of its lumps' size
   .smooth(steps=1, sharp=180)  each step 4 times the triangles  .fewer(tris=N | error=metres); its shines kept: texture(high=[(full, mat)])
   .bend(deg, axis="x")  x goes up, y up, z to y  .twist(deg, axis="z")  .taper(k, axis="z")  k: its size at the end; with start=, end=: only between these on the axis
-  .rough(amount, size, seed=1)  lumps, for what is seen from afar  .move(at, rot, scale)  .mirror("x")  .around(n)
+  .rough(amount, size, seed=1)  lumps, for what is seen from afar  .move(at, rot, scale)  .mirror("x")  its image alone; weld=True: with it  .around(n)
 Rings, rows, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling"). .weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
-a.add(solid, mat, at, rot, inside="Pine", sharp=20)  inside: the faces a cut made; sharp: its own
-solid.file("art/in/rock.glb", only="Stone")  a .glb, .fbx or numpy's .npz in the worktree, or the faces of one material of it, as it lies. Under 20000 triangles, or no more than
-  done(tris=): bare, as it is. Over that: a sculpt: mended, told with places, thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), its form in the normal picture and AO, and its
+a.add(solid, mat, at, rot, inside="Pine", sharp=20, keep=True | 3)  inside: the faces a cut made; sharp: its own; keep: its triangles stay, or weigh 3 times, when done(tris=) thins
+solid.file("art/in/rock.glb", only="Stone")  a .glb, .gltf, .fbx, .obj (y up), .ply, .stl (z up) or .npz in the worktree, or the faces of one material of it, as it lies. Under 20000 triangles, or no more than
+  done(tris=): as it is, no pictures made. Over that: a sculpt: mended, told with places, thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), its form in the normal picture and AO, and its
   own colours or pictures on it unless texture() paints its mat. In np.savez c is 0..1 or uint8, as seen on a screen. Turned upright, sized, recoloured: art_spec("adopt")
 a.done(lods="auto")  sparser versions, or lods=[.5, .2]   full=True: every triangle stays, nothing thinned
 a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces that fit, 3 times as long in x; at=(x, y, z) where it was hit: small there, long away from it

@@ -1,0 +1,26 @@
+Paint, wear and dirt laid by hand. Each coat goes over those before it: the thing, its paint, marks on that, then what years did.
+S = tex.strokes(along=[points] or lines, wide=.01)  a brush drawn through points on the skin
+  on=<field>  dabs where it is above .5: long, every (apart), dir or along (how they lie), turn   at=[places]  one dab each
+  run=.1 with at= or on=: drips, so far down the shape   wide=[0, .01, .004]  from its beginning to its end
+  hair=.5 (0 spray, 1 bristles) soft=.15 (rim) lasts=1 (less: runs dry) much=1 uneven=.3 seed both=True seen="photo:1"
+  what="each"|"thick"|"along"  tex.strokes(S, what="each"): a number for each, its ridges, the way along
+tex.paint(S, colors, rough=.55, metal=0, thick=0, wet=0, mask, glow)  a layer. colors: one, a list (strokes lie between), tex.ramp or tex.between.
+  thick .0002 m a brush, .001 a knife. wet=.3 mixes with what is under it as pigments do; tex.layer(wet=) too
+tex.between([((x, y, z), "#hex"), ..], sharp=3)  a gradient between places; with numbers a field
+Stencil: tex.picture("art/in/x.png", at=, size=, what="dark"|"light"|"there")  a mask from your picture
+tex.cause(name, much=.5, scale=1, seed)  a mask with a reason, no two edges alike: edges hands (at a.used) hollow joints (parts meet) dust rain
+  splash (from the ground) sun; scale .2 a knife, 1 a chair, 5 a house   tex.joint(r=.01) near another part
+paint.where(mask, thick=.0002)  a material only there, on top: paint chipped to steel, mud, plaster
+```
+a = Asset("SM_Door")
+a.box((.8, .04, 1.8), at=(0, 0, .9), mat="Board", bev=.004)
+a.used((.33, -.03, .9), .08)
+petals = [[(0, -.02, 1.2), (.1 * cos(t), -.02, 1.2 + .1 * sin(t))] for t in range(6)]
+paint = tex.mat(tex.layer(color="#3d5a58", rough=.5, metal=0),
+    tex.paint(tex.strokes(petals, wide=[.01, .05, .015]), ["#b5402c", "#d8694a"], thick=.0003))
+worn = tex.max(tex.cause("edges"), tex.cause("hands"))
+a.texture({"Board": tex.like("oak").add(
+    paint.where((tex.noise("fbm", .05, rough=.75) - worn).step(0, .08), thick=.0002),
+    tex.layer(color="#3b2f22", rough=.9, mask=tex.cause("rain", scale=2) * .5))}, size=1024)
+a.done()
+```

@@ -153,7 +153,7 @@ and assets have a cap of their own above that, an eighth of the machine's memory
 of (`render/keep.rs`) and the last bodies clothes were made on (`rig/make.rs`) are counted, but go only by their own rules. A new
 kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never in a list that goes by how many it has.
 
-Disk (`~/.cache/relay-art`, 4 GB, `RELAY_ART_DISK_MB`): every stage of a figure that took over 250 ms, each by all it came from and
+Disk (`~/.cache/relay-art`, a quarter of what the disk has left, 4 to 32 GB, or `RELAY_ART_DISK_MB`; the oldest goes first): every stage of a figure that took over 250 ms, each by all it came from and
 nothing else, so that a call with `--local`, or a daemon started anew, makes again what an edit changed and no more: what fell
 (`cloth/`), the weights of each garment (`dress/`), the body (`bodies/`), its clips, how its cloth swings (`swings/`, `swung/`), the shapes and hidden faces
 of its clothes (`mended/`), its hair (`hair/`, found by the room it grew in, `rooms/`) and the strips of that (`cards/`), the smoke of a still (`smoke/`), the layout and

@@ -51,6 +51,8 @@ static Tri3 tri_of(const Mesh *s, size_t t) { Tri3 o; for (size_t k = 0; k < 3; 
 static V3 mid_of(const Tri3 *t) { return mul(add(add(t->p[0], t->p[1]), t->p[2]), 1.f / 3.f); }
 static const char *many_of(Mem *m, const ProbeSpot *s) { return F("%u", s->many); }
 static const char *long_of(Mem *m, const ProbeSpot *s) { return probe_mm(m, (double)s->much); }
+static const char *also_of(Mem *m, const ProbeSpot *s) { (void)m; return s->also; }
+static const char *through_of(Mem *m, const ProbeSpot *s) { return s->also ? F("%s, %s deep", s->also, probe_mm(m, (double)s->much)) : F("%s deep", probe_mm(m, (double)s->much)); }
 static const char *round_of(Mem *m, const ProbeSpot *s) { return F("%s round", probe_mm(m, (double)s->much)); }
 static ProbeFind *tell(Work *w, const char *check, bool error, const char *message, const char *fix, ProbeSpots at, const char *unit) {
     PUSH(w->m, *w->out, ((ProbeFind){check, error, message, fix, at, unit, false, {{0}, {0}, 0.f}}));
@@ -551,13 +553,13 @@ static void loose(Work *w) {
         if (i == main_ || x->low <= w->floor + 2.f * near_ || gap.p[i] <= mostf(0.003f * o->big, 1.5f * near_)) continue;
         const float down = x->low - w->floor;
         const ProbePiece *p = &AT(o->pieces, x->piece);
-        PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("%s from the nearest thing%s", probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));
+        PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("a piece %s across, %s%s from the nearest thing", probe_mm(m, (double)len(sub(p->hi, p->lo))), probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));
         flies.p[i] = 1;
     }
     for (uint32_t k = 0; w->f->marked && k < n; k++) if (AT(flies, AT(slot, group.p[k]))) PUSH(m, aloft, k);
     if (air.n) {
         const ProbeSpots g = probe_grouped(m, &air, 0.f);
-        tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing: %s", air.n, air.n == 1 ? " hangs" : "s hang", probe_where(m, w->f, &g, 3, long_of)), "take the crumb out, or bring it to what it belongs to", g, "m to the nearest thing")->marks = pieces_marked(w, &aloft);
+        tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing: %s", air.n, air.n == 1 ? " hangs" : "s hang", probe_where(m, w->f, &g, 3, also_of)), "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing")->marks = pieces_marked(w, &aloft);
     }
 
     // ---- into each other: how deep the points of the one lie in the other, which has to be closed for that
@@ -650,7 +652,7 @@ static void loose(Work *w) {
     }
     if (glass.n) {
         const ProbeSpots g = probe_grouped(m, &glass, 0.f);
-        tell(w, "glass", false, F("%zu piece%s through a pane one sees through: %s", glass.n, glass.n == 1 ? " cuts" : "s cut", probe_where(m, w->f, &g, 3, NULL)), "seat the pane in a groove or on a rim: a cut shows as a line in the glass", g, "m")->marks = pieces_marked(w, &cutting);
+        tell(w, "glass", false, F("%zu piece%s through a pane one sees through: %s", glass.n, glass.n == 1 ? " cuts" : "s cut", probe_where(m, w->f, &g, 3, through_of)), "seat the pane in a groove or on a rim: a cut shows as a line in the glass", g, "m")->marks = pieces_marked(w, &cutting);
     }
     if (rims.n) {
         const ProbeSpots g = probe_grouped(m, &rims, 0.f);

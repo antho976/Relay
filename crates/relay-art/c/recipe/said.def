@@ -383,7 +383,11 @@ WORDS(REase, "Ease", LOWER,
     U(EASE_HOLD, "Hold")
     // Slow, then fast; and the other way.
     U(EASE_IN, "In")
-    U(EASE_OUT, "Out"))
+    U(EASE_OUT, "Out")
+    // Past its mark and back to it; drawn back before it goes; and falling onto it (c/motion/limb.c; no Rust has them).
+    U(EASE_PAST, "Past")
+    U(EASE_BACK, "Back")
+    U(EASE_BOUNCE, "Bounce"))
 // What is done.
 WORDS(RPlayWhat, "What", LOWER,
     U(PLAY_WHAT_STANCE, "Stance")
@@ -659,6 +663,29 @@ MAY(RFolkOneMay, RFolkOne)
 MAY(RBeastRecipeMay, RBeastRecipe)
 MAY(RBirdRecipeMay, RBirdRecipe)
 MAY(RTwistRecipeMay, RTwistRecipe)
+// Bones found from its shape (`rig()`, c/bones): what is said of them. A place alone is a joint, more are a limb from its first joint to its tip.
+MANY(RD3s, D3)
+STRUCT(RRigSaid, "RigSaid",
+    F(Text, name, 0)
+    F(RD3s, at, 0))
+MANY(RRigSaids, RRigSaid)
+STRUCT(RRigMany, "RigMany",
+    F(Text, limb, 0)
+    F(uint32_t, bones, 0))
+MANY(RRigManys, RRigMany)
+OPT(RRigRoot, D3)
+STRUCT(RRigRecipe, "RigRecipe",
+    F(RRigSaids, said, 0)
+    F(RRigManys, many, 0)
+    F(uint32_t, each, 0)
+    F(RTexts, drop, 0)
+    F(RTexts, hard, 0)
+    // All of it is stiff, each piece by itself.
+    F(bool, pieces, 0)
+    F(bool, only, 0)
+    F(RRigRoot, root, 0)
+    F(RSpan, span, OUT))
+MAY(RRigRecipeMay, RRigRecipe)
 MANY(RLumpRecipes, RLumpRecipe)
 MAY(RGrowRecipeMay, RGrowRecipe)
 MANY(RWorns, RWorn)
@@ -706,6 +733,7 @@ STRUCT(RMoveSet, "MoveSet",
     F(RMoves, moves, 0))
 MANY(RMoveSets, RMoveSet)
 
+MANY(ROpenSteps, ROpenStep)
 // Something with bones: what `Figure(name)` collected until `done()`, and its clips.
 STRUCT(RFigureRecipe, "FigureRecipe",
     F(Text, name, 0)
@@ -766,6 +794,10 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(RMoveSets, sets, OUT)
     // It is one of a crowd: what it wears and is comes from there, not from the calls above.
     F(RFolkOneMay, folk, NEWER)
+    // What was taken out of it once it was whole, and put back (`take()`, `put()`): c/open.
+    F(ROpenSteps, opens, NEWER)
+    // Its bones are found in what is added to it or read (`rig()`).
+    F(RRigRecipeMay, rig, NEWER)
     F(RDraft, draft, OUT)
     F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))
@@ -1079,6 +1111,8 @@ STRUCT(RPart, "Part",
     F(bool, offset, 0)
     // Its own edges sharper than this many degrees stay sharp, whatever the asset's done() says.
     F(RRealOpt, sharp, ANY)
+    // What done(tris=) may take of it: 0 nothing, 3 as if it were seen from three times as near.
+    F(RRealOpt, keep, ANY)
     // Which call made it: the recipe line `art_where` answers with.
     F(RSpan, span, 0))
 
@@ -1415,7 +1449,9 @@ WORDS(RAdoptIs, "Adopted", LOWER,
     // 1 on its own skin, 0 on what is new.
     U(ADOPT_IS_OWN, "Own")
     // How near its colour is to `to`: 0 at `by`.
-    U(ADOPT_IS_NEAR, "Near"))
+    U(ADOPT_IS_NEAR, "Near")
+    // How light its colour is to the eye, 0 on nothing.
+    U(ADOPT_IS_LIGHT, "Light"))
 // A picture of one's own lies there: its middle at `at`, `up` up on it, looking `dir` (into the surface; none: the nearest); so wide and high in metres,
 // 0 high: as the picture is; `deep`: how far from `at` it reaches.
 STRUCT(RAdoptLaid, "AdoptLaid",
@@ -1505,6 +1541,65 @@ BOX(RPunchesBox, RPunches)
 FIELDS(RFieldPunch,
     F(RPunchesBox, of, 0)
     F(RPunchIs, is_, 0))
+// Paint laid by hand, stroke over stroke, each on the surface as it stands there: c/brush/brush.h. No Rust has these.
+WORDS(RStrokesHow, "StrokesHow", LOWER,
+    // One along each line; as many short ones as cover what `on` says; what runs down from places.
+    U(STROKES_DRAWN, "Drawn")
+    U(STROKES_DABS, "Dabs")
+    U(STROKES_RUNS, "Runs"))
+WORDS(RStrokesIs, "StrokesIs", LOWER,
+    // How much of the surface is covered, 0 to 1.
+    U(STROKES_IS_PAINT, "Paint")
+    // A number for each stroke, 0 to 1, that of the upper one where they lie over each other; 0 off them.
+    U(STROKES_IS_EACH, "Each")
+    // How thick the paint lies, 0 to 1: ridges of the hairs, pushed up at the rim.
+    U(STROKES_IS_THICK, "Thick")
+    // 0 where a stroke begins, 1 at its end.
+    U(STROKES_IS_ALONG, "Along"))
+STRUCT(RStrokes, "Strokes",
+    F(RStrokesHow, how, 0)
+    // The lines drawn, or the way dabs lie; where runs begin; or all that is over .5 of `on`.
+    F(RLines, along, ANY)
+    F(RLineOns, at, ANY)
+    F(RFieldMay, on, ANY)
+    // Which colour a stroke has, 0 to 1, asked at its middle.
+    F(RFieldMay, tone, ANY)
+    // Metres: how broad from its beginning to its end, evenly spread; how long; how far apart.
+    F(Reals, wide, 0)
+    F(double, long_, 0)
+    F(double, every, 0)
+    F(RD3Opt, dir, ANY)
+    // Degrees off that way.
+    F(double, turn, 0)
+    // 0 a spray, 1 a stiff dry brush; how soft its rim is; when it runs out of paint, of its length; how much one covers; how unlike they are.
+    F(double, hair, 0)
+    F(double, soft, 0)
+    F(double, load, 0)
+    F(double, much, 0)
+    F(double, uneven, 0)
+    F(uint32_t, seed, 0)
+    F(uint8_t, both, ANY)
+    // Metres off the skin from where the sky has to be seen for one to begin; 0: it may begin anywhere.
+    F(double, sky, 0))
+BOX(RStrokesBox, RStrokes)
+FIELDS(RFieldStrokes,
+    F(RStrokesBox, of, 0)
+    F(RStrokesIs, is_, 0))
+// Numbers or colours at places, and all between them: c/brush/between.c.
+FIELDS(RFieldBetween,
+    F(D3s, at, 0)
+    F(Reals, is_, 0)
+    F(double, sharp, 0))
+FIELDS(RPaintBetween,
+    F(D3s, at, 0)
+    F(D3s, is_, 0)
+    F(double, sharp, 0))
+FIELDS(RPaintStrokes,
+    F(RStrokesBox, of, 0)
+    // Those between which each stroke's own lies; or one for each place of `at`, and each stroke has what lies between them at its middle.
+    F(D3s, colours, 0)
+    F(D3s, at, ANY)
+    F(double, sharp, ANY))
 // What an outline drawn on a photograph shows of the model.
 FIELDS(RFieldSeen,
     F(D3, right, 0)
@@ -1684,7 +1779,11 @@ ENUM(RField, "Field", LOWER,
     // So many times as wide as a pixel, in metres: for a step that is to be seen on a coarse picture too. No Rust has it.
     V(FIELD_PIXEL, "Pixel", double, pixel)
     // An eye (c/globe): how rough it is there, whether it is its pupil, how high it stands. No Rust has it.
-    V(FIELD_GLOBE, "Globe", RFieldGlobe, globe))
+    V(FIELD_GLOBE, "Globe", RFieldGlobe, globe)
+    V(FIELD_STROKES, "Strokes", RFieldStrokes, strokes)
+    V(FIELD_BETWEEN, "Between", RFieldBetween, between)
+    // 1 where another part touches, 0 from so many metres off it.
+    V(FIELD_JOINT, "Joint", double, joint))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)
@@ -2313,7 +2412,9 @@ FIELDS(RActPlant,
     F(RTexts, bones, 0)
     F(double, start, 0)
     F(RRealOpt, end, 0)
-    F(double, fade, 0))
+    F(double, fade, 0)
+    // How far the body comes over what stands, 1 until it is balanced.
+    F(double, weight, NEWER))
 
 // src/rig/go.rs
 // What a recipe asks: where to, and how.
@@ -2349,6 +2450,33 @@ STRUCT(RLow, "Low",
     F(double, fade, 0)
     F(bool, in, 0))
 BOX(RWieldBox, RWield)
+// A body posed by hand (c/keys; no Rust has it): of each part what is said of it at a time, in words as they were read, or where its end is.
+// how: turn, lean, curl, twist, move or fold; way: ahead, back, left, right, up, down, in, out; much: degrees, metres or a share.
+STRUCT(RPosedSay, "PosedSay",
+    F(Text, how, 0)
+    F(Text, way, 0)
+    F(double, much, 0))
+MANY(RPosedSays, RPosedSay)
+// free: its end goes where the body has it again.
+STRUCT(RPosedPart, "PosedPart",
+    F(Text, part, 0)
+    F(RD3Opt, rot, 0)
+    F(RPosedSays, says, 0)
+    F(RSpotMay, to, 0)
+    F(bool, free, 0))
+MANY(RPosedParts, RPosedPart)
+STRUCT(RPosedAt, "PosedAt",
+    F(double, t, 0)
+    F(REase, ease, 0)
+    F(RPosedParts, parts, 0))
+MANY(RPosedAts, RPosedAt)
+// hold: legs nothing is said of stay where they stood. arc: how far an end goes round its joint and not straight.
+STRUCT(RPosed, "Posed",
+    F(RPosedAts, at, 0)
+    F(bool, add, 0)
+    F(bool, hold, 0)
+    F(double, arc, 0))
+BOX(RPosedBox, RPosed)
 FIELDS(RActTouch,
     F(RTexts, parts, 0)
     F(double, start, 0)
@@ -2394,7 +2522,8 @@ FIELDS(RActLayer,
     F(double, weight, 0)
     F(double, start, 0)
     F(double, fade, 0)
-    F(bool, add, 0))
+    F(bool, add, 0)
+    F(bool, fit, NEWER))
 FIELDS(RActSpring,
     F(Text, bone, 0)
     F(double, stiff, 0)
@@ -2417,7 +2546,10 @@ STRUCT(RClean, "Clean",
 FIELDS(RActLoop,
     F(double, blend, 0))
 FIELDS(RActSpeed,
-    F(double, by, 0))
+    F(double, by, 0)
+    // Only this stretch of it, led into and out of.
+    F(RRealOpt, start, NEWER)
+    F(RRealOpt, end, NEWER))
 FIELDS(RActTrim,
     F(double, start, 0)
     F(double, end, 0)
@@ -2535,7 +2667,9 @@ ENUM(RAct, "Act", LOWER,
     // What its hands do with what is in them: aimed, fired, filled again (c/moves; no Rust has it).
     V(ACT_WIELD, "Wield", RWieldBox, wield)
     // Lower in its knees, whatever it does (c/moves/low.c).
-    V(ACT_LOW, "Low", RLow, low))
+    V(ACT_LOW, "Low", RLow, low)
+    // Posed by hand, part by part (c/keys).
+    V(ACT_POSED, "Posed", RPosedBox, posed))
 
 // A span that a key does not see.
 WRAP(RNoSpan, "NoSpan", F(RSpan, a, 0))
@@ -2704,7 +2838,9 @@ STRUCT(RLayer, "Layer",
     // What the material is besides its paint, for one that is hardly a paint: glass, velvet ([`stuff::KINDS`]).
     F(RTextOpt, like, ANY)
     // How clear a glass is there, 0 to 1 of what its material says: dust, breath, a wiped place.
-    F(RFieldMay, clear, ANY))
+    F(RFieldMay, clear, ANY)
+    // How much of what it lies on comes up into it, 0 to 1, as wet paints mix: yellow on blue is green.
+    F(double, wet, NEWER))
 
 // src/tex/cover.rs
 // One stuff of a cover, and where it lies. The first lies everywhere and has no rule.
@@ -2732,6 +2868,51 @@ STRUCT(RCoat, "Coat",
     // Its colour and roughness on the whole.
     F(RReal4, mean, 0))
 MANY(RShapes, RShape)
+MAY(RShapeMay, RShape)
+
+// Whatever is ready, taken apart: c/open. No Rust has these.
+// What of it is meant: bones, materials and pieces by name, and of those only what lies between two corners, or nearer than `r` to a place. `parts`: how
+// many were on it then, for what came later is not meant.
+STRUCT(ROpenWhat, "OpenWhat",
+    F(RTexts, names, 0)
+    F(D3s, within, ANY)
+    F(RD3Opt, at, ANY)
+    F(double, r, ANY)
+    F(uint32_t, parts, ANY))
+// A figure as it was then, `made` (an RFigureRecipe): in its key all that it is made of. `files`: those it reads.
+KEYED(ROpenWhole, "OpenWhole")
+STRUCT(ROpenTaken, "OpenTaken",
+    F(ROpenWhole, of, 0)
+    F(ROpenWhat, what, 0)
+    F(RTexts, files, ANY))
+// Pieces of a solid, each all that hangs together: those of `which` by their size, 0 the largest, or the one nearest to `at`; and of them only what lies
+// between two corners, or nearer than `r` to `at`: cut there and closed. `rest`: all but that.
+STRUCT(ROpenPieces, "OpenPieces",
+    F(RShape, of, 0)
+    F(Ids, which, ANY)
+    F(D3s, within, ANY)
+    F(RD3Opt, at, ANY)
+    F(double, r, ANY)
+    F(bool, rest, ANY))
+// One thing done to a finished figure. Without `put`, `taken.what` goes. With it that solid, which is what became of `taken`, comes there: `own`: taken
+// from this very figure, before step `from` of these.
+STRUCT(ROpenStep, "OpenStep",
+    F(ROpenTaken, taken, 0)
+    F(RShapeMay, put, ANY)
+    F(bool, own, ANY)
+    F(uint32_t, from, ANY)
+    // Where, turned and as large as; nothing said: where it was.
+    F(RSpotMay, at, ANY)
+    F(D3, rot, ANY)
+    F(RD3Opt, scale, ANY)
+    F(RTextOpt, bone, ANY)
+    // What its bones are called there: "_2" after their names.
+    F(Text, end, ANY)
+    // Metres of new skin where it is sewn on; 0: it only stands there.
+    F(RRealOpt, join, ANY)
+    // What new skin is of; none: as the skin beside it.
+    F(RTextOpt, inside, ANY)
+    F(RSpan, span, OUT))
 FIELDS(RSolidMix,
     F(RShape, of, 0)
     F(Text, how, 0)
@@ -2754,10 +2935,22 @@ FIELDS(RSolidSmooth,
     F(RShape, of, 0)
     F(uint32_t, steps, 0)
     F(double, sharp, 0))
+// Rows of faces laid anew over it (c/retopo). `halves`: 0 looked for, 8 none, else x 1, y 2, z 4 added up; what the rows go round, and how far out.
+STRUCT(RRing, "Ring",
+    F(D3, at, 0)
+    F(double, r, 0))
+MANY(RRings, RRing)
+STRUCT(RRows, "Rows",
+    F(uint8_t, halves, ANY)
+    F(double, sharp, 0)
+    F(double, curve, 0)
+    F(RRings, loops, ANY))
+MAY(RRowsMay, RRows)
 FIELDS(RSolidFewer,
     F(RShape, of, 0)
     F(uint32_t, tris, 0)
-    F(double, error, 0))
+    F(double, error, 0)
+    F(RRowsMay, rows, NEWER))
 FIELDS(RSolidDense,
     F(RShape, of, 0)
     F(double, edge, 0))
@@ -3230,7 +3423,9 @@ ENUM(RPaint, "Paint", LOWER,
     V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt)
     V(PAINT_OWN, "OwnPaint", ROwnPaint, own)
     V(PAINT_PRINT, "Print", RPrint, print)
-    V(PAINT_GLOBE, "Globe", RGlobes, globe))
+    V(PAINT_GLOBE, "Globe", RGlobes, globe)
+    V(PAINT_STROKES, "Strokes", RPaintStrokes, strokes)
+    V(PAINT_BETWEEN, "Between", RPaintBetween, between))
 MANY(RSteps, RStep)
 
 // src/recipe.rs
@@ -3626,7 +3821,6 @@ STRUCT(RTree, "Tree",
     F(ROwn, own, ANY)
     // How many triangles it has at most, its wood and its leaves together.
     F(RU32Opt, tris, ANY))
-MAY(RShapeMay, RShape)
 
 // src/world/plant.rs
 STRUCT(RPlant, "Plant",
@@ -4173,7 +4367,9 @@ STRUCT(RVehicleSpec, "Spec",
     F(uint32_t, tris, 0)
     F(RVehiclePainted, look, OUT)
     // The places rails go through (kinds "rails.."); of a vehicle none. No Rust has it.
-    F(D3s, way, ANY))
+    F(D3s, way, ANY)
+    // It moves and is looked into from all sides: it stays whole, however few triangles were asked for (f.vehicle()).
+    F(bool, whole, NEWER))
 
 // All of it that is on one bone and of one stuff.
 STRUCT(RVehiclePiece, "Piece",
@@ -4278,6 +4474,32 @@ STRUCT(RForm, "Form",
     F(D3, up, ANY)
     F(double, size, ANY))
 
+// A first rough shape from pictures of a thing (c/hull). One picture: where its camera stood (its ways, and p is at mid.x + f * (p - from).right / (from - p).back across it), how large it is, and the thing's outline
+// in its pixels, holes too.
+STRUCT(RHewnView, "HewnView",
+    F(Text, name, 0)
+    F(Text, path, ANY)
+    F(D3, right, 0)
+    F(D3, up, 0)
+    F(D3, back, 0)
+    F(D3, from, 0)
+    F(double, f, 0)
+    F(double, away, 0)
+    F(D2, mid, 0)
+    F(D2, size, 0)
+    F(RD2sList, loops, 0))
+MANY(RHewnViews, RHewnView)
+// tells: which two of them tell the form (twice the same: one alone); round: 0 cut square to 1 oval; deep: one alone, how deep all of it is; fine: metres between points, 0 as suits it.
+STRUCT(RHewn, "Hewn",
+    F(RHewnViews, views, 0)
+    F(uint32_t, first, 0)
+    F(uint32_t, second, 0)
+    F(double, round, 0)
+    F(double, deep, ANY)
+    F(double, fine, ANY)
+    F(D3, lo, 0)
+    F(D3, hi, 0))
+
 // No Rust has these: what lives in the sea, c/fish.
 // What a fish is. coat: its colours by name, or "" for its kind's.
 STRUCT(RFish, "Fish",
@@ -4308,6 +4530,54 @@ STRUCT(RFishPiece, "FishPiece",
     F(RFish, fish, 0)
     F(uint32_t, piece, 0)
     F(RShoalMay, shoal, ANY))
+
+// Of a solid's faces, edges and points some, by names, words, numbers and places; c/edit/edit.h says what each is.
+STRUCT(REditChoice, "EditChoice",
+    F(RTexts, of, ANY)
+    F(RTexts, but, ANY)
+    F(Ids, ids, ANY)
+    F(bool, boxed, ANY)
+    F(D3, lo, ANY)
+    F(D3, hi, ANY)
+    F(bool, faces, ANY)
+    F(D3, facing, ANY)
+    F(double, lean, ANY)
+    F(bool, runs, ANY)
+    F(D3, along, ANY)
+    F(D3s, near, ANY)
+    F(bool, loop, ANY)
+    F(bool, ring, ANY)
+    F(uint32_t, grow, ANY))
+// One step on them, as c/edit/edit.h has it. `is`: what the recipe called; `line`: where.
+STRUCT(REditStep, "EditStep",
+    F(Text, is, 0)
+    F(uint32_t, line, OUT)
+    F(REditChoice, what, ANY)
+    F(REditChoice, to, ANY)
+    F(Text, name, ANY)
+    F(double, by, ANY)
+    F(double, deep, ANY)
+    F(double, size, ANY)
+    F(double, turn, ANY)
+    F(double, round, ANY)
+    F(double, soft, ANY)
+    F(D3s, path, ANY)
+    F(RD3Opt, way, ANY)
+    F(RD3Opt, about, ANY)
+    F(RXfOpt, xf, ANY)
+    F(Reals, at, ANY)
+    F(uint32_t, n, ANY)
+    F(uint32_t, axis, ANY)
+    F(int8_t, twist, ANY)
+    F(bool, each, ANY)
+    F(bool, above, ANY)
+    F(RRealOpt, from, ANY)
+    F(RRealOpt, until, ANY)
+    F(RShapes, with, ANY))
+MANY(REditSteps, REditStep)
+STRUCT(REdit, "Edit",
+    F(RShape, of, 0)
+    F(REditSteps, steps, 0))
 
 // src/model.rs
 // One step of a solid that this module makes.
@@ -4347,7 +4617,11 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_CLAY, "Clay", RClay, clay)
     V(OP_FORM, "Form", RForm, form)
     V(OP_SERPENT, "Serpent", RSerpentPiece, serpent)
-    V(OP_FISH, "Fish", RFishPiece, fish))
+    V(OP_FISH, "Fish", RFishPiece, fish)
+    V(OP_EDIT, "Edit", REdit, edit)
+    V(OP_TAKEN, "Taken", ROpenTaken, taken)
+    V(OP_PIECES, "Pieces", ROpenPieces, pieces)
+    V(OP_HEWN, "Hewn", RHewn, hewn))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,
@@ -4402,6 +4676,48 @@ FIELDS(RStepWeather,
     F(double, scale, 0)
     F(RU8Opt, grain, 0)
     F(uint32_t, seed, 0))
+// A sculptor's brush: c/solid/sculpt.h (Brush) says what each number is.
+WORDS(RSculptIs, "SculptIs", LOWER,
+    U(SCULPT_IS_BUILD, "Build")
+    U(SCULPT_IS_LAYER, "Layer")
+    U(SCULPT_IS_INFLATE, "Inflate")
+    U(SCULPT_IS_CREASE, "Crease")
+    U(SCULPT_IS_PINCH, "Pinch")
+    U(SCULPT_IS_FLAT, "Flat")
+    U(SCULPT_IS_TRIM, "Trim")
+    U(SCULPT_IS_SMOOTH, "Smooth")
+    U(SCULPT_IS_POLISH, "Polish")
+    U(SCULPT_IS_MOVE, "Move")
+    U(SCULPT_IS_HOOK, "Hook")
+    U(SCULPT_IS_TWIST, "Twist")
+    U(SCULPT_IS_STAMP, "Stamp"))
+FIELDS(RStepBrush,
+    F(RSculptIs, how, 0)
+    // Its places, line after line; where each line ends; which of them are only seen, along `to` or from `eye`.
+    F(D3s, at, 0)
+    F(Ids, ends, 0)
+    F(Ids, flat, 0)
+    F(D3, to, 0)
+    F(RD3Opt, eye, 0)
+    F(RD3Opt, way, 0)
+    // A place of the plane it is mirrored in, and which way that faces; or none.
+    F(D3s, mirror, 0)
+    F(D2, r, 0)
+    F(double, by, 0)
+    F(double, fall, 0)
+    F(double, taper, 0)
+    F(double, every, 0)
+    F(double, turn, 0)
+    F(double, fine, 0)
+    F(uint32_t, n, 0)
+    F(uint32_t, times, 0)
+    F(uint32_t, seed, 0)
+    F(RFields, where, 0)
+    F(RFields, relief, 0)
+    F(Text, mark, 0)
+    // Where the recipe says it: its line, and the row of the table from 1.
+    F(uint32_t, line, OUT)
+    F(uint32_t, row, OUT))
 
 // src/recipe.rs
 // One thing sculpted. Sizes in metres; what is left out follows the size of the body.
@@ -4424,7 +4740,8 @@ ENUM(RStep, "Step", LOWER,
     V(STEP_CRACKS, "Cracks", RStepCracks, cracks)
     V(STEP_DENTS, "Dents", RStepDents, dents)
     // All that years do to a stuff: `stone`, `wood`, `metal` or `clay`.
-    V(STEP_WEATHER, "Weather", RStepWeather, weather))
+    V(STEP_WEATHER, "Weather", RStepWeather, weather)
+    V(STEP_BRUSH, "Brush", RStepBrush, brush))
 MANY(RCutOffs, RCutOff)
 TUPLE(RTextD2s, F(Text, a, 0) F(D2s, b, 0))
 MANY(RTextD2sList, RTextD2s)

@@ -75,6 +75,8 @@ bool fig_arms_alone(Mem *m, Figure *f, const char **why);                   // a
 Figure fig_with(Mem *m, const Figure *f, Flags keep);                       // only these faces, with the points they use (with_faces)
 /// With about `tris` triangles, by how it goes in clips of the same bones. Points kept are points there were.
 bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why);
+/// The same, or what an earlier run made of the very same: of this skin on these bones, as it stands in the few moments of the clips it is thinned by.
+bool fig_fewer_once(Mem *m, const FigNeeds *n, const Figure *f, Clips clips, size_t tris, Figure *out, const char **why);
 Figure judge_turned(Mem *m, const Figure *f, float degrees, float scale);   // judge/taken.c: round Z, and made larger
 void fig_raised(Mem *m, Figure *f);                                         // in its shoes it stands higher (fitted/mod.rs)
 Mesh fig_lent(Mem *m, const Mesh *of);                                      // the same values in a list of layers of its own

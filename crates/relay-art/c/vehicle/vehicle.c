@@ -79,19 +79,41 @@ static Craft *drawn(Mem *mem, const RVehicleSpec *s, double coarse) {
     return b;
 }
 
+const char *solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out);   // solid/solid.h and recipe/ both have a SHAPE_BOX
+/// Frames and plates are thin: moved as far as a panel may be, their two sides would come through each other.
+static float off_for(const Part *p, float off) { return p->of == TRIM || p->of == PLATE ? off / 2.f : off; }
+/// How many triangles it has with no point of its skin moved further than `off`.
+static size_t left_of(const Craft *b, float off) {
+    size_t all = 0;
+    EACH(PartAt, p, b->parts) {
+        Mem own;
+        mem_open(&own);
+        Mesh m = shell_mesh(&own, &p->s), thin;
+        all += faces_of(&m) && !solid_fewer(&own, &m, 12, off_for(p, off), &thin) ? faces_of(&thin) : faces_of(&m);
+        mem_close(&own);
+    }
+    return all;
+}
 Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
     bool rails = rails_word(s->kind) != NULL;
     double want = (double)(s->tris ? s->tris : 1), few = (double)(rails ? craft_tris(drawn(mem, s, 1.)) : meant(s->kind)) / want;
-    // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points.
-    double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., 2.2);
+    // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points. With too few its lamps and frames
+    // come through its panels, so of what moves the rest goes by thinning again.
+    const double coarsest = rails || s->wrecked || !s->whole ? 2.2 : 1.5;
+    double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., coarsest);
     Craft *b = drawn(mem, s, coarse);
-    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = drawn(mem, s, coarse); }
+    while ((double)craft_tris(b) > want * 1.55 && coarse < coarsest) { coarse = least(coarse * 1.4, coarsest); b = drawn(mem, s, coarse); }
     bool flies = s->wrecked && !rails && wreck_of(b, word(s->kind), s->seed);
     // A wreck of what flies is skin seen from both sides, which thins badly: with too much of it it is drawn again with fewer points.
     double over = (double)craft_tris(b) / (want * 1.15);
     if (flies && over > 1. && coarse < 2.2) { b = drawn(mem, s, least(coarse * sqrt(over), 2.2)); wreck_of(b, word(s->kind), s->seed); }
+    b->fallen |= !s->whole && !s->wrecked && !rails;
     size_t n = craft_tris(b);
     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
+    // With much to go a like share of each part makes wedges of its wheels while its panels have plenty. Each gives up what moves its skin least then, and
+    // never so much that one sheet comes through the next: where that is not enough it has more triangles than were asked for.
+    const float MOST = 0.002f;
+    if (b->share < 0.65 && coarsest < 2.) for (b->off = 0.0005f; b->off < MOST && (double)left_of(b, b->off) > want * 1.05;) b->off = b->off * 1.42f < MOST ? b->off * 1.42f : MOST;
     return b;
 }
 VehicleBones vehicle_bones(const Craft *b) { return b->bones; }
@@ -111,7 +133,11 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
     *out = shell_mesh(mem, &p->s);
     // Little things keep all they have: there is nothing in them to spare.
     double share = craft_share_of(b, p);
-    if (share <= 0.97 && n >= 40) {
+    bool thinned = false;
+    if (b->off > 0.f && share < 1. && n >= 40) {
+        Mesh thin;
+        if (!solid_fewer(mem, out, 12, off_for(p, b->off), &thin)) { *out = thin; thinned = true; }
+    } else if (share <= 0.97 && n >= 40) {
         size_t want = place((double)n * share), whole = 0;
         Mesh thin, plain = {0};
         // A plain box has nothing to spare either: with a face less it is a wedge, which one sees into.
@@ -121,10 +147,10 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
             if (whole && (double)(want > whole ? want - whole : 0) > 0.3 * (double)(n - whole)) { plain = mesh_keep(mem, out, boxes); *out = mesh_keep(mem, out, rest); want -= whole; }
             else whole = 0;
         }
-        if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) *out = thin;
+        if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) { *out = thin; thinned = true; }
         if (whole) mesh_add(mem, out, &plain);
     }
-    if (b->torn) *out = wreck_sound(mem, out);
+    if (b->torn || ((b->fallen || b->off > 0.f) && thinned)) *out = wreck_sound(mem, out, !b->torn);
     // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a
     // few thousandths of a millimetre from the rest.
     while (!craft_is(AT(b->parts, bone)->bone, p->bone)) bone++;

@@ -1,0 +1,10 @@
+# a machined block: a pocket, bores; each rim gets its own edge
+b = solid.box((.16, .10, .03), at=(0, 0, .015)).cut(solid.box((.08, .05, .02), at=(0, 0, .03)), *[solid.cyl(r=.009, h=.1, at=(x, y, 0)) for x in (-.06, .06) for y in (-.032, .032)])
+e = b.edit()
+e = e.bevel("sharp", .003, seg=1, near=[(x+.009, y, .03) for x in (-.06, .06) for y in (-.032, .032)], loop=True, name="sink")
+e = e.bevel("sharp", .012, seg=6, along="up", near=[(x, y, .015) for x in (-.08, .08) for y in (-.05, .05)], name="corner")
+e = e.bevel("sharp", .008, seg=5, along="up", within=((-.05, -.03, .01), (.05, .03, .04)), name="pocket")
+e = e.bevel("sharp", .0015, seg=2, within=((-.09, -.09, .029), (.09, .09, .04)), but="sink.edges") 
+a = Asset("SM_Bracket")
+a.add(e, "Steel")
+a.done()

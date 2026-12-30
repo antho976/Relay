@@ -541,7 +541,7 @@ bool wreck_of(Craft *b, const char *kind, uint64_t seed) {
     static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
     for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
-    if (fly_wreck(b, kind, seed)) { fly_backs(b); return true; }
+    if (fly_wreck(b, kind, seed)) { fly_backs(b); b->fallen = true; return true; }
     bool rolls = wreck_rolling(b, kind, seed);
     b->torn = rolls;
     backs(b, rolls ? 16 : 10, rolls);
@@ -566,8 +566,8 @@ Flags wreck_boxes(Mem *mem, const Mesh *m) {
     mem_close(&own);
     return is;
 }
-/// Torn sheet that is thinned lies turned over on itself here and there: of two faces that go along their edge the same way, the later is left out.
-Mesh wreck_sound(Mem *mem, const Mesh *m) {
+/// Torn sheet that is thinned lies turned over on itself here and there: of two faces that go along their edge the same way, the later is left out, or the smaller.
+Mesh wreck_sound(Mem *mem, const Mesh *m, bool smaller) {
     Mem own;
     mem_open(&own);
     D3s at = {0};
@@ -588,18 +588,22 @@ Mesh wreck_sound(Mem *mem, const Mesh *m) {
     for (bool more = true; more;) {
         more = false;
         for (size_t i = 0; i < edges.n;) {
-            size_t end = i, left = 0, last = 0;
+            size_t end = i, left = 0, last = 0, first = 0;
             int64_t same = 0;
             for (; end < edges.n && AT(edges, end).at[0] == AT(edges, i).at[0] && AT(edges, end).at[1] == AT(edges, i).at[1]; end++) {
                 if (!AT(keep, AT(edges, end).of)) continue;
-                left++; same += AT(edges, end).at[2]; last = AT(edges, end).of;
+                if (!left++) first = AT(edges, end).of;
+                same += AT(edges, end).at[2]; last = AT(edges, end).of;
             }
-            if (left == 2 && same != 1) { AT(keep, last) = false; more = true; }
+            if (left == 2 && same != 1) { AT(keep, smaller && len(face_way(m, first)) < len(face_way(m, last)) ? first : last) = false; more = true; }
             i = end;
         }
     }
     mem_close(&own);
-    return mesh_keep(mem, m, keep);
+    // With nothing to leave out it is the same to the byte.
+    bool all = smaller;
+    EACH(bool, k, keep) all &= k;
+    return all ? *m : mesh_keep(mem, m, keep);
 }
 
 // ---- for the vehicles of other files (clips.h)

@@ -22,6 +22,8 @@ extern const HostType call_CLIP;
 bool call_act(Star *s, Val self, const RAct *a);                                   // `act`: one more thing done to a clip. False: told
 bool call_body_of(Star *s, const RFigureRecipe *f, RShape *out);            // `body_of`: the figure as something its clothes can lie on. False: told
 
+Val call_take(CALL_ARGS), call_put(CALL_ARGS), call_change(CALL_ARGS);         // open.c
+
 // ---- words
 /// `word`: one of a list, or told: "strike() `kind` is a, b, c, not "x"; did you mean a?".
 bool call_word(Star *s, Text w, const char *const *all, size_t n, const char *what);

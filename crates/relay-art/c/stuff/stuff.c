@@ -64,6 +64,8 @@ static double usual(const RField *f) {
         case FIELD_ADOPT: return f->adopt.is_ == ADOPT_IS_ROUGH ? .6 : f->adopt.is_ == ADOPT_IS_OWN ? 1. : 0.;
         case FIELD_PRINT: return .9;
         case FIELD_GLOBE: return f->globe.is_ == GLOBE_IS_ROUGH ? .3 : 0.;
+        case FIELD_STROKES: return f->strokes.is_ == STROKES_IS_PAINT ? .7 : .4;
+        case FIELD_BETWEEN: { double sum = 0.; for (size_t i = 0; i < f->between.is_.n; i++) sum += f->between.is_.p[i]; return f->between.is_.n ? sum / (double)f->between.is_.n : 0.; }
         case FIELD_OP: {
             if (!f->op.of.n) return 0.;
             double a = usual(&AT(f->op.of, 0));
@@ -93,6 +95,12 @@ D3 stuff_scan_plain(const RPaintScan *s) {
     return scan_usual(scan_number(word));
 }
 D3 stuff_print_plain(const RPrint *p) { return p->inks.n ? p->inks.p[p->inks.n - 1] : d3(.55, .5, .4); }
+D3 stuff_brush_plain(const RPaint *p) {
+    const D3s *c = p->is == PAINT_BETWEEN ? &p->between.is_ : &p->strokes.colours;
+    D3 sum = d3(0., 0., 0.);
+    for (size_t i = 0; i < c->n; i++) sum = dadd(sum, c->p[i]);
+    return c->n ? dmul(sum, 1. / (double)c->n) : d3(.5, .5, .5);
+}
 static double once(const RField *f) { return within(usual(f), 0., 1.); }
 static double mixed(double a, double b, double much) { return a + (b - a) * much; }
 bool stuff_plainly(Text name, const RMat *mat, RStuff *out) {
@@ -106,6 +114,7 @@ bool stuff_plainly(Text name, const RMat *mat, RStuff *out) {
             if (l->color->is == PAINT_ONE) c = l->color->one;
             else if (l->color->is == PAINT_SCAN) c = stuff_scan_plain(&l->color->scan);
             else if (l->color->is == PAINT_ADOPT || l->color->is == PAINT_OWN) c = d3(.5, .5, .5);           // its file is not read yet
+            else if (l->color->is == PAINT_STROKES || l->color->is == PAINT_BETWEEN) c = stuff_brush_plain(l->color);
             else if (l->color->is == PAINT_PRINT) c = stuff_print_plain(&l->color->print);
             else if (l->color->is == PAINT_GLOBE) c = l->color->globe.color;
             else {

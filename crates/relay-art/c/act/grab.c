@@ -158,7 +158,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     size_t side = (size_t)side_, n = c->frames.n;
     double fps = (double)c->fps, whole_ = (double)clip_length(c);
     Pose rest = rig_stands(m, f);
-    double slow = sqrt(most((double)motion_scale(rest), 0.05));
+    double slow = sqrt(most((double)motion_scale(f, rest), 0.05));
     const char *call = g->pose.is ? "hand()" : "grip()";
     if (g->start > whole_ + 1e-6) { *why = rig_words(m, "%s `start` is %s s and the clip %.2f s long", call, member_num(m, g->start), whole_); return false; }
     double end = g->end.is ? g->end.v : DBL_MAX;

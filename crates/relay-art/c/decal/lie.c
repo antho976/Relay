@@ -317,6 +317,24 @@ static bool strewn(Lying *l, DecalLaids *out, RTexts *said) {
 
 // ---- one, and a line of them
 static V3 slim(D3 p) { return v3((float)p.c[0], (float)p.c[1], (float)p.c[2]); }
+/// Whether what lies before a face is the inside of something: the back of a strap on a door, a board against a wall.
+static bool shut_in(Lying *l, const Struck *h) { Struck s; return strike(l, add(h->at, mul(h->out, .002f)), h->out, 6.f, false, &s) && dot(s.out, h->out) > 0.f; }
+/// The way out for a place that is in something: the nearest face about it that has air before it.
+static bool out_of(Lying *l, V3 p, V3 way, Struck *h) {
+    const V3 TO[] = {way, mul(way, -1.f), {{1.f, 0.f, 0.f}}, {{-1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, -1.f, 0.f}}, {{0.f, 0.f, 1.f}}, {{0.f, 0.f, -1.f}}};
+    float far = .5f;
+    bool is = false;
+    for (size_t i = 0; i < sizeof TO / sizeof *TO; i++) {
+        const V3 d = SPOT(TO, i);
+        Struck s;
+        for (float t = 0.f; t < far && strike(l, add(p, mul(d, t)), d, far - t, true, &s);) {
+            t += s.t;
+            if (dot(s.out, d) > .35f && !shut_in(l, &s)) { *h = s; far = t; is = true; break; }
+            t += .001f;
+        }
+    }
+    return is;
+}
 /// What one thrown at `at` meets.
 static bool thrown_at(Lying *l, D3 at, Struck *h) {
     const RMark *k = l->mark;
@@ -326,7 +344,9 @@ static bool thrown_at(Lying *l, D3 at, Struck *h) {
         for (size_t i = 0; i < l->all.n; i++) top = mostf(top, l->all.p[i].box.hi.c[2]);
         return floor_at(l, v3((float)at.c[0], (float)at.c[1], top + 1.f), h);
     }
-    return nearest(l, slim(at), 1.f, h);
+    if (!nearest(l, slim(at), 1.f, h)) return false;
+    if (shut_in(l, h)) out_of(l, slim(at), h->out, h);
+    return true;
 }
 static V3 upward(V3 out) { return fabsf(out.c[2]) > .7f ? v3(0.f, 1.f, 0.f) : v3(0.f, 0.f, 1.f); }
 /// Many about one place, on whatever faces nearly the same way, more of them close to it.
@@ -347,15 +367,54 @@ static bool about(Lying *l, const Struck *mid, DecalLaids *out, RTexts *said) {
     if (out->n - from < k->n.v) short_of(l, k->n.v, out->n - from, "wider round=", said);
     return out->n > from || bad(l, "round= farther, or wide= smaller", "put() %.*s: none of %u finds room within %.4g metres of there", SAID(k->sheet), k->n.v, k->round.v);
 }
+/// How well what is as large as the mark lies there, looking that way: 1 where all under it looks so too. `way`: the way most of that looks.
+static float fits(Lying *l, V3 at, V3 out, float wide, V3 *way) {
+    enum { N = 5 };
+    const DecalLaid o = boxed(l, at, out, upward(out), 0., wide, 0);
+    const float reach = mostf(.35f * leastf(o.wide, o.tall), .06f);
+    V3 met[N * N];
+    int had = 0;
+    float own = 0.f, best = 0.f;
+    for (int i = 0; i < N * N; i++) {
+        const float x = ((float)(i % N) + .5f) / (float)N - .5f, y = ((float)(i / N) + .5f) / (float)N - .5f;
+        Struck s;
+        if (!strike(l, add(add(o.at, mul(o.right, x * o.wide * .92f)), add(mul(o.up, y * o.tall * .92f), mul(o.out, reach))), mul(o.out, -1.f), 2.f * reach, true, &s) || dot(s.out, o.out) < .35f) continue;
+        SPOT(met, had++) = s.out;
+        own += dot(s.out, o.out);
+    }
+    for (int i = 0; i < had; i++) {
+        float sum = 0.f;
+        for (int k = 0; k < had; k++) sum += dot(SPOT(met, i), SPOT(met, k));
+        if (sum > best) { best = sum; *way = SPOT(met, i); }
+    }
+    return own / (float)(N * N);
+}
+/// The nearest face to where somebody pointed may be a strap's bevel or a moulding's edge: where it lies much better on what is round that, it lies there.
+static void faced(Lying *l, Struck *h, float wide) {
+    const V3 TO[] = {h->out, {{h->out.c[0], h->out.c[1], 0.f}}, {{0.f, 0.f, h->out.c[2]}}};
+    V3 out = h->out, way = h->out;
+    float own = 0.f, best = 0.f;
+    for (size_t i = 0; i < sizeof TO / sizeof *TO; i++) {
+        if (len(SPOT(TO, i)) < .2f) continue;
+        const float is = fits(l, h->at, unit(SPOT(TO, i)), wide, &way), then = is > 0.f ? fits(l, h->at, way, wide, &way) : 0.f;
+        if (!i) own = is;
+        if (then > best) { best = then; out = way; }
+    }
+    Struck s;
+    const float reach = mostf(.35f * wide * leastf(1.f, (float)l->decal->tall), .06f);
+    if (best < own + .2f || !strike(l, add(h->at, mul(out, reach)), mul(out, -1.f), 2.f * reach, true, &s) || dot(s.out, out) < .35f) return;
+    *h = (Struck){s.at, out, h->t, s.thing};
+}
 static bool one(Lying *l, DecalLaids *out, RTexts *said) {
     const RMark *k = l->mark;
     Struck h;
     if (!thrown_at(l, k->at.v, &h)) return bad(l, k->way.is ? "way= points from at= to what it is to hit" : k->above ? "at=(x, y) where there is a floor" : "at= on a surface, or way= which way it is thrown from there", k->way.is ? "put() %.*s hits nothing on its way" : "put() %.*s: nothing is within a metre of there for it to lie on", SAID(k->sheet));
     // Thrown at a back it lies on that side all the same; but from a surface off it is meant for its front.
     if (k->way.is && dot(h.out, slim(k->way.v)) > 0.f && h.t > .02f) h.out = mul(h.out, -1.f);
+    const float wide = k->wide.is ? (float)k->wide.v : (float)l->decal->wide;
+    if (!k->way.is && !k->above) faced(l, &h, wide);
     if (k->n.is) return about(l, &h, out, said);
     const uint32_t i = (uint32_t)out->n;
-    const float wide = k->wide.is ? (float)k->wide.v : (float)l->decal->wide;
     const uint32_t pick = k->pick.is ? k->pick.v : noise_hash((int32_t)i, 9, 1, (uint32_t)k->seed) % l->decal->n;
     DecalLaid o = boxed(l, h.at, h.out, upward(h.out), k->turn.is ? k->turn.v : 0., wide, pick);
     under(l, &o);

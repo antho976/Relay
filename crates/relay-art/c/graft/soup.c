@@ -153,6 +153,57 @@ static const Data *layer(const Mesh *m, const char *name, uint32_t kind) {
     return l && l->data.kind == kind ? &l->data : NULL;
 }
 
+static uint32_t top_of(Ids up, uint32_t i) {
+    while (AT(up, i) != i) i = AT(up, i) = AT(up, AT(up, i));
+    return i;
+}
+void soup_shorn(Soup *s, Figure *f, InsideAsk inside) {
+    Mem *m = s->m;
+    const Mesh *g = &f->mesh;
+    const Data *mat = layer(g, "mat", OF_U32);
+    const size_t many = faces_of(g);
+    if (!mat || mat->u32.n != many) return;
+    // Points in one place are one: a lock's sides need not share theirs.
+    Table there = table_new(m, 256);
+    Ids up = {0}, all = {0}, in = {0};
+    SIZED(m, up, g->at.n); SIZED(m, all, g->at.n); SIZED(m, in, g->at.n);
+    FILL(all, 0); FILL(in, 0);
+    for (size_t i = 0; i < up.n; i++) AT(up, i) = (uint32_t)i;
+    Flags keep = {0};
+    SIZED(m, keep, many);
+    FILL(keep, 1);
+    bool any = false;
+    for (size_t t = 0; t < many; t++) {
+        const uint32_t is = AT(mat->u32, t);
+        if (is >= f->mats.n || strcmp(AT(f->mats, is), "Fur")) continue;
+        AT(keep, t) = 0;
+        any = true;
+        for (uint32_t c = AT(g->from, t); c < AT(g->from, t + 1); c++) {
+            const uint32_t v = AT(g->corners, c), first = AT(g->corners, AT(g->from, t));
+            Key key = {0};
+            memcpy(key.c, &AT(g->at, v), sizeof(V3));
+            uint32_t one = table_get(&there, key);
+            if (one == UINT32_MAX) table_put(m, &there, key, one = v);
+            AT(up, top_of(up, v)) = top_of(up, one);
+            AT(up, top_of(up, v)) = top_of(up, first);
+        }
+    }
+    if (!any) return;
+    for (size_t t = 0; t < many; t++) if (!AT(keep, t)) for (uint32_t c = AT(g->from, t); c < AT(g->from, t + 1); c++) {
+        const uint32_t v = AT(g->corners, c), top = top_of(up, v);
+        const Point p = {.at = AT(g->at, v)};
+        AT(all, top)++;
+        AT(in, top) += inside.in(inside.of, &p) > 0.f;
+    }
+    any = false;
+    for (size_t t = 0; t < many; t++) if (!AT(keep, t)) {
+        const uint32_t top = top_of(up, AT(g->corners, AT(g->from, t)));
+        AT(keep, t) = AT(in, top) * 4 <= AT(all, top);
+        any |= !AT(keep, t);
+    }
+    if (any) keep_faces(m, f, keep);
+}
+
 Soup soup_of(Mem *m, Figure *f, Flags is, unsigned threads) {
     const Mesh *g = &f->mesh;
     if (g->corners.n != faces_of(g) * 3 || is.n != faces_of(g)) give_up("a graft on a figure that is not of triangles");

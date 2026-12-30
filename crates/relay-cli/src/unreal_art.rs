@@ -293,7 +293,9 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
         let inside = &more["KHR_materials_volume"];
         let said = number(&inside["thicknessFactor"], 0.) * 100.;
-        let (thick, ball) = if said > 0. { deep().unwrap_or((said, 0.)) } else { (0., 0.) };
+        // The clear front of an eye bends light once, where it goes in: what it says is how deep its iris lies, and the whole ball is no lens.
+        let front = material["name"].as_str().is_some_and(|name| name.to_ascii_lowercase().contains("cornea"));
+        let (thick, ball) = if front { (said, 0.) } else if said > 0. { deep().unwrap_or((said, 0.)) } else { (0., 0.) };
         // A wall that is bent round, as a lamp's chimney, counts a tenth of a ball and is none: what is behind it would come out in steps.
         let ball = ball * ((ball - 0.2) / 0.3).clamp(0., 1.);
         // Plain window glass, blown or poured: green where it is looked along, and never quite clean. A lens, a gem and water are not.

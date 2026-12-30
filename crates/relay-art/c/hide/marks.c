@@ -26,24 +26,40 @@ static float dot_reach(const HideDot *d) {
 }
 
 // ---- made into boxes
+/// As far as a mark may be seen each way.
+typedef struct { V3 lo, hi; } Reach;
+static Reach reach_of(const HideMarks *h, size_t i) {
+    V3 lo, hi;
+    float r;
+    if (i < h->bits.n) {
+        const HideBit *b = &AT(h->bits, i);
+        lo = lower(b->a, b->b), hi = upper(b->a, b->b), r = bit_reach(b);
+    } else { const HideDot *d = &AT(h->dots, i - h->bits.n); lo = hi = d->at, r = dot_reach(d); }
+    return (Reach){sub(lo, v3(r, r, r)), add(hi, v3(r, r, r))};
+}
+/// The first and the last box of a mark each way.
+typedef struct { BoxAt lo, hi; } In;
+LIST(In, Ins);
+typedef struct { const HideMarks *h; Ins in; } Laying;
+static void lie(void *data, size_t from, size_t to) {
+    const Laying *o = data;
+    for (size_t i = from; i < to; i++) {
+        const Reach r = reach_of(o->h, i);
+        AT(o->in, i) = (In){boxed(r.lo, o->h->side), boxed(r.hi, o->h->side)};
+    }
+}
 /// How many of the marks `from` to `to` are held by a box, or with `all` put there from `at` on: box by box of each mark in turn. Only boxes
 /// from `x[0]` to before `x[1]` across.
-typedef struct { const HideMarks *h; size_t part; Ats at; Keyeds *all; int32_t x[2]; } Hold;
+typedef struct { Ins in; size_t part; Ats at; Keyeds *all; int32_t x[2]; } Hold;
 static void hold(void *data, size_t from, size_t to) {
     const Hold *o = data;
-    const HideMarks *h = o->h;
     for (size_t part = from; part < to; part++) {
-        size_t n = o->all ? AT(o->at, part) : 0, most = h->bits.n + h->dots.n, end = (part + 1) * o->part < most ? (part + 1) * o->part : most;
+        size_t n = o->all ? AT(o->at, part) : 0, end = (part + 1) * o->part < o->in.n ? (part + 1) * o->part : o->in.n;
         for (size_t i = part * o->part; i < end; i++) {
-            V3 lo, hi;
-            float r;
-            if (i < h->bits.n) {
-                const HideBit *b = &AT(h->bits, i);
-                lo = lower(b->a, b->b), hi = upper(b->a, b->b), r = bit_reach(b);
-            } else { const HideDot *d = &AT(h->dots, i - h->bits.n); lo = hi = d->at, r = dot_reach(d); }
-            BoxAt a = boxed(sub(lo, v3(r, r, r)), h->side), b = boxed(add(hi, v3(r, r, r)), h->side);
+            BoxAt a = AT(o->in, i).lo, b = AT(o->in, i).hi;
             if (a.c[0] < o->x[0]) a.c[0] = o->x[0];
             if (b.c[0] >= o->x[1]) b.c[0] = o->x[1] - 1;
+            if (b.c[0] < a.c[0]) continue;
             if (!o->all) {
                 size_t many = 1;
                 for (int k = 0; k < 3; k++) many *= b.c[k] < a.c[k] ? 0 : (size_t)((int64_t)b.c[k] - a.c[k] + 1);
@@ -106,26 +122,66 @@ HideMarks hide_marks(Mem *m, const uint8_t key[32], HideStrokes strokes, HideDot
     if (many >= UINT32_MAX) give_up("more marks on a skin than a number can tell");
     // Boxes about as large as the usual mark reaches.
     if (many) h.side = withinf(nth_reach(&own, &h, many * 3 / 4) * 1.6f, 0.002f, 0.03f);
+    hide_boxed(m, &h, threads);
+    mem_close(&own);
+    return h;
+}
+void hide_boxed(Mem *m, HideMarks *h, unsigned threads) {
+    if (!h->bits.n && !h->dots.n) return;
+    size_t cap = 0;
+    HideGrid *g = mem_grow(m, NULL, &cap, 1, sizeof *g);
+    *g = (HideGrid){.threads = threads};
+    if (pthread_mutex_init(&g->lock, NULL)) give_up("no lock to be had");
+    mem_open(&g->mem);
+    h->grid = g;
+}
+/// So many boxes there may be to all marks together: there have been sixty millions, of a skin full of them. A few marks that ask for as many were spoilt.
+#define HELD_MOST 268435456.
+#define HELD_FEW 16777216.
+bool hide_marks_few(const HideMarks *h) {
+    double sum = 0.;
+    const double most_held = least(HELD_FEW + 4096. * (double)(h->bits.n + h->dots.n), HELD_MOST);
+    for (size_t i = 0; i < h->bits.n + h->dots.n; i++) {
+        const Reach r = reach_of(h, i);
+        double in = 1.;
+        for (int k = 0; k < 3; k++) {
+            const double from = (double)r.lo.c[k] / (double)h->side, to = (double)r.hi.c[k] / (double)h->side;
+            if (!(fabs(from) < 1e6 && fabs(to) < 1e6)) return false;
+            in *= most(to - from, 0.) + 2.;
+        }
+        if (!((sum += in) < most_held)) return false;
+    }
+    return true;
+}
+void hide_marks_done(const HideMarks *h) {
+    HideGrid *g = h->grid;
+    if (!g) return;
+    pthread_mutex_destroy(&g->lock);
+    mem_close(&g->mem);
+}
+static void laid_in(const HideMarks *h, HideGrid *g) {
+    const size_t many = h->bits.n + h->dots.n;
+    const unsigned threads = g->threads;
+    Mem own;
+    mem_open(&own);
     enum { EDGE = 1 << 20, FEW = 1 << 20 };                         // as far as a box's number tells its place; so many are put in order at once
     Keyeds all = {0}, spare = {0};
-    Hold o = {&h, 4096, {0}, NULL, {INT32_MIN, INT32_MAX}};
+    Laying l = {h, {0}};
+    SIZED(&own, l.in, many);
+    share(many, 4096, threads, lie, &l);
+    Hold o = {l.in, 4096, {0}, NULL, {INT32_MIN, INT32_MAX}};
     SIZED(&own, o.at, (many + o.part - 1) / o.part);
     share(o.at.n, 1, threads, hold, &o);
     size_t sum = 0;
     for (size_t i = 0; i < o.at.n; i++) sum += AT(o.at, i);
-    SIZED(m, h.held, sum);
+    SIZED(&g->mem, g->held, sum);
     // There can be sixty millions: slab by slab across, which is what a box's number begins with.
-    float low = 0.f, high = 0.f;
+    int32_t first = 0, last = 0;
     for (size_t i = 0; i < many; i++) {
-        const bool bit = i < h.bits.n;
-        const HideBit *b = bit ? &AT(h.bits, i) : NULL;
-        const HideDot *d = bit ? NULL : &AT(h.dots, i - h.bits.n);
-        const float r = bit ? bit_reach(b) : dot_reach(d);
-        const float from = (bit ? leastf(b->a.c[0], b->b.c[0]) : d->at.c[0]) - r, to = (bit ? mostf(b->a.c[0], b->b.c[0]) : d->at.c[0]) + r;
-        low = i ? leastf(low, from) : from;
-        high = i ? mostf(high, to) : to;
+        const In r = AT(l.in, i);
+        first = !i || r.lo.c[0] < first ? r.lo.c[0] : first;
+        last = !i || r.hi.c[0] > last ? r.hi.c[0] : last;
     }
-    const int32_t first = boxed(v3(low, 0.f, 0.f), h.side).c[0], last = boxed(v3(high, 0.f, 0.f), h.side).c[0];
     const bool slabs = sum > FEW && first > -EDGE && last < EDGE && first < last;
     const int32_t wide = slabs ? (last - first) / 16 + 1 : 0;
     size_t done = 0;
@@ -142,15 +198,22 @@ HideMarks hide_marks(Mem *m, const uint8_t key[32], HideStrokes strokes, HideDot
         sort_keyed(&own, &all, &spare, threads);
         for (size_t i = 0; i < n; i++, done++) {
             const Keyed k = AT(all, i);
-            AT(h.held, done) = k.v;
-            if (h.boxes.n && AT(h.boxes, h.boxes.n - 1).box == k.key) AT(h.boxes, h.boxes.n - 1).to = (uint32_t)done + 1;
-            else if (h.boxes.n && AT(h.boxes, h.boxes.n - 1).box > k.key) give_up("boxes of marks out of their order");
-            else PUSH(m, h.boxes, (HideBox){k.key, (uint32_t)done, (uint32_t)done + 1});
+            AT(g->held, done) = k.v;
+            if (g->boxes.n && AT(g->boxes, g->boxes.n - 1).box == k.key) AT(g->boxes, g->boxes.n - 1).to = (uint32_t)done + 1;
+            else if (g->boxes.n && AT(g->boxes, g->boxes.n - 1).box > k.key) give_up("boxes of marks out of their order");
+            else PUSH(&g->mem, g->boxes, (HideBox){k.key, (uint32_t)done, (uint32_t)done + 1});
         }
     }
     if (done != sum) give_up("marks that are in no slab");
     mem_close(&own);
-    return h;
+}
+static const HideGrid *grid_of(const HideMarks *h) {
+    HideGrid *g = h->grid;
+    if (!g || atomic_load_explicit(&g->made, memory_order_acquire)) return g;
+    pthread_mutex_lock(&g->lock);
+    if (!atomic_load_explicit(&g->made, memory_order_relaxed)) { laid_in(h, g); atomic_store_explicit(&g->made, true, memory_order_release); }
+    pthread_mutex_unlock(&g->lock);
+    return g;
 }
 
 // ---- what they say at a place
@@ -398,17 +461,19 @@ static void say_at(const HideMarks *h, const uint32_t *held, size_t many, V3 p, 
 void hide_run(const HideMarks *h, V3s p, V3s n, float px, float (*out)[MARKED_SAYS]) {
     uint64_t last = UINT64_MAX;
     size_t from = 0, to = 0;
+    const HideGrid *g = grid_of(h);
     for (size_t i = 0; i < p.n && i < n.n; i++) {
         memset(out[i], 0, sizeof out[i]);
+        if (!g) continue;
         V3 at = AT(p, i);
         uint64_t b = number(boxed(at, h->side));
         if (b != last) {
-            size_t lo = 0, hi = h->boxes.n;
-            while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (AT(h->boxes, mid).box < b) lo = mid + 1; else hi = mid; }
+            size_t lo = 0, hi = g->boxes.n;
+            while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (AT(g->boxes, mid).box < b) lo = mid + 1; else hi = mid; }
             last = b; from = to = 0;
-            if (lo < h->boxes.n && AT(h->boxes, lo).box == b) { from = AT(h->boxes, lo).from; to = AT(h->boxes, lo).to; }
+            if (lo < g->boxes.n && AT(g->boxes, lo).box == b) { from = AT(g->boxes, lo).from; to = AT(g->boxes, lo).to; }
         }
-        if (to > from) say_at(h, SPAN(h->held, from, to - from), to - from, at, AT(n, i), px, out[i]);
+        if (to > from) say_at(h, SPAN(g->held, from, to - from), to - from, at, AT(n, i), px, out[i]);
     }
 }
 static void run(const void *of, V3s p, V3s n, float px, float (*out)[MARKED_SAYS]) { hide_run(of, p, n, px, out); }
@@ -441,7 +506,8 @@ static float chart_cover(const void *of, size_t k, float far, float px) {
     float soft = mostf(AT(h->charts, k).soft, 0.75f * px);
     return ease(0.5f + far / soft / 2.f);
 }
-Marked hide_marked(const HideMarks *h) { return (Marked){.of = h, .s = h->s, .skin = h->skin, .charts = h->charts.n, .within = chart_within, .cover = chart_cover, .run = run}; }
+static void ready(const void *of) { grid_of(of); }
+Marked hide_marked(const HideMarks *h) { return (Marked){.of = h, .s = h->s, .skin = h->skin, .charts = h->charts.n, .within = chart_within, .cover = chart_cover, .run = run, .ready = ready}; }
 
 // ---- lines
 V3s hide_smooth(Mem *m, V3s p, size_t times) {

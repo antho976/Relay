@@ -3,9 +3,11 @@
 #include "make/in.h"
 #include "stuff/own.h"
 #include "make/forged.h"
+#include "retopo/retopo.h"
 #include "forge/write.h"
 #include "serpent/line.h"
 #include "fish/kept.h"
+#include "hull/hewn.h"
 
 typedef struct { const RVehicleSpec *of; const Craft *craft; } Kept1;
 LIST(Kept1, Kepts1);
@@ -77,12 +79,15 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
         }
         case R_OP_CLAY: return make_clay(n, mem, &o->clay, by, out);
         case OP_FORM: return make_form(n, mem, &o->form, by, out);
+        case OP_EDIT: return make_edit(n, mem, &o->edit, by, out);
+        case OP_HEWN: return hewn_made(mem, &o->hewn, by->threads, out);
         case OP_FISH: {
             // Farther off a shoal is as many, each plainer; where a point of one is in the picture stays.
             RFishPiece f = o->fish; static const double LEVEL[4] = {1., 0.4, 0.15, 0.045};
             f.fish.tris = (uint32_t)((double)f.fish.tris * SPOT(LEVEL, op->other.level < 3 ? op->other.level : 3));
             return fish_asked(mem, &f, &n->crafts->fish, &n->crafts->mem, &n->crafts->lock, by->threads, out);
         }
+        case OP_TAKEN: case OP_PIECES: return make_opened(n, mem, o, by, out);
         case R_OP_SADDLE: return make_saddled(mem, o->saddle, by->threads, out);
         case R_OP_HAT: return make_hat(n, mem, o->hat, by->threads, out);
         default: return not_yet(mem, "a step of a solid");
@@ -219,6 +224,6 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     n->stuffs = stuff_ways(&n->kit);
     n->model = (ModelNeeds){.flat = &t->flat, .of = n, .other = other};
     n->sculpt = (struct SculptNeeds){.of = n, .numbers = numbers};
-    n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt};
+    n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt, .rows = retopo_low};
 }
 void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); own_close(n->kit.owns); litho_close(n->kit.prints); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }

@@ -1,5 +1,6 @@
 #include <float.h>
 #include "act/act.h"
+#include "keys/keys.h"
 
 static double eased(double x) { return soft01(clamp01(x)); }
 /// None before `start`, all of it `fade` later. An act that starts with the clip is whole from its first frame, and so at its end.
@@ -13,7 +14,10 @@ bool act_bone(Mem *m, const Figure *f, const char *name, NearAsk near, size_t *o
     Words names = {0};
     for (size_t j = 0; j < f->joints.n; j++) PUSH(m, names, f->joints.p[j].name);
     const char *is = near.near ? near.near(near.of, name, names.p, names.n) : NULL;
-    *why = rig_words(m, "no bone named %s%s%s%s", name, is ? "; did you mean " : "", is ? is : "", is ? "?" : "");
+    // Bones that were found by rig() nobody has seen before this fails.
+    const char *has = "";
+    for (size_t j = 0, n = 0; !is && j < names.n && n < 25; j++) if (!strstr(names.p[j], "_tip") && !strstr(names.p[j], "_half")) { has = n++ < 24 ? rig_words(m, "%s%s%s", has, *has ? ", " : "", names.p[j]) : rig_words(m, "%s ..", has); }
+    *why = is ? rig_words(m, "no bone named %s; did you mean %s?", name, is) : rig_words(m, "no bone named %s; there are %s", name, has);
     return false;
 }
 bool act_earlier(Mem *m, const Figure *f, Clips done, const char *name, NearAsk near, const Clip **out, const char **why) {
@@ -120,7 +124,7 @@ static void over(Mem *m, const Figure *f, Clip *c, const size_t limb[3], Floats 
     const RestPart *part = NULL;
     for (size_t i = 0; i < parts.n && !part; i++) if (parts.p[i].bone == limb[2]) part = &parts.p[i];
     if (!part) return;
-    float size = motion_scale(rig_stands(m, f)), step = 0.02f * size;
+    float size = motion_scale(f, rig_stands(m, f)), step = 0.02f * size;
     size_t n = c->frames.n;
     Floats need = {0}, high = {0};
     Into q = {.stage = stage_of(c)};
@@ -349,8 +353,10 @@ static bool aimed(Mem *m, const Figure *f, Clip *c, const RActAim *a, Pose rest,
     }
     return true;
 }
-static bool planted(Mem *m, const Figure *f, Clip *c, const RActPlant *a, NearAsk near, const char **why) {
+static bool planted(Mem *mem, Mem *m, const Figure *f, Clip *c, const RActPlant *a, NearAsk near, const char **why) {
     double fps = (double)c->fps, whole_ = (double)clip_length(c), from = a->start, to = a->end.is ? a->end.v : whole_;
+    // Feet without a name are found by their skin.
+    if (!a->bones.n && !motion_feet(m, f).n) return keys_plant(mem, f, c, a, why);
     if (!a->bones.n) {
         V3 way;
         Stands stands = ground_stands(m, f, c, false, &way);
@@ -373,7 +379,7 @@ static bool planted(Mem *m, const Figure *f, Clip *c, const RActPlant *a, NearAs
             member_turned(f, c->frames.p[i], j, there.r, by);
         }
     }
-    return true;
+    return !(a->weight > 0.) || keys_plant(mem, f, c, a, why);
 }
 
 // ---- the rest of the steps
@@ -401,6 +407,7 @@ static bool turned_about(Mem *m, const Figure *f, Clip *c, const TurnPlan *plan,
     return turning_go(m, f, c, plan, &h, why);
 }
 static bool walked(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *a, Clips done, const ActHelp *help, const char **why) {
+    if (!keys_known(m, f, a)) return keys_walk(mem, f, c, a, help->near, why);
     if (!turning_needed(a)) { WalkHelp h = {help->near, help->stand, help->threads}; return tread_lay(mem, f, c, a, &h, why); }
     RWalk w = *a;
     double seconds;
@@ -414,21 +421,39 @@ static bool walked(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *a, C
     if (w.stop.is && !act_stood(m, f, &w, member_text(m, w.stop.v), done, help, &plan.stop, why)) return false;
     return turned_about(mem, f, c, &plan, help, why);
 }
+/// The bone a word names, or the first ones of the parts it means: "tail", "legs_l".
+static bool tops_of(Mem *m, const Figure *f, const char *word, NearAsk near, Ats *tops, const char **why) {
+    size_t j;
+    if (act_bone(m, f, word, near, &j, why)) { PUSH(m, *tops, j); return true; }
+    const KeysBody b = keys_body(m, f);
+    KeysRows rows;
+    const char *none;
+    if (!keys_find(m, &b, word, &rows, &none)) return false;
+    for (size_t i = 0; i < rows.n; i++) PUSH(m, *tops, rows.p[i].bones.p[0]);
+    return true;
+}
 static bool layered(Mem *m, const Figure *f, Clip *c, const RActLayer *a, Clips done, NearAsk near, const char **why) {
     const Clip *l;
     if (!act_earlier(m, f, done, member_text(m, a->clip), near, &l, why)) return false;
     Ats tops = {0};
-    for (size_t i = 0; i < a->bones.n; i++) { size_t j; if (!act_bone(m, f, member_text(m, a->bones.p[i]), near, &j, why)) return false; PUSH(m, tops, j); }
+    for (size_t i = 0; i < a->bones.n; i++) if (!tops_of(m, f, member_text(m, a->bones.p[i]), near, &tops, why)) return false;
     Flags on = {0};
     for (size_t j = 0; j < f->joints.n; j++) { bool is = !tops.n; for (size_t i = 0; i < tops.n; i++) is |= rig_under(f, j, tops.p[i]); PUSH(m, on, is); }
     double whole_ = (double)clip_length(c), fps = (double)c->fps, end = c->looped && l->looped ? whole_ : a->start + (double)clip_length(l);
     Pose first = {0}, q = {0};
     clip_at(m, l, 0.f, &first);
+    // As many whole rounds of a loop as come nearest, a little faster or slower, so that both end as they began.
+    double rate = 1.;
+    if (a->fit) {
+        const double once = (double)clip_length(l);
+        if (!c->looped || !l->looped || a->start != 0. || !(once > 1e-6)) { *why = "layer(fit=True) fits the rounds of a loop into a loop: both with loop=True, and no start="; return false; }
+        rate = once * most(round(whole_ / once), 1.) / whole_;
+    }
     for (size_t i = 0; i < c->frames.n; i++) {
         double t = (double)i / fps;
         float by = act_there(t, a->start, end, a->fade, whole_) * (float)a->weight;
         if (by <= 0.f || t < a->start - 1e-6) continue;
-        float at = (float)(t - a->start), long_ = clip_length(l);
+        float at = (float)((t - a->start) * rate), long_ = clip_length(l);
         clip_at(m, l, l->looped && long_ > 0.f ? fmodf(at, long_) : at, &q);
         Pose p = c->frames.p[i];
         for (size_t j = 0; j < p.n; j++) if (AT(on, j)) {
@@ -492,6 +517,25 @@ static void sprung(Mem *m, const Figure *f, Clip *c, size_t top, float stiff, fl
 }
 static double faster(const void *of, double t) { return t * *(const double *)of; }
 static double later(const void *of, double t) { return t + *(const double *)of; }
+/// A stretch of a clip played slower or faster than the rest, led into and out of so that nothing jerks.
+typedef struct { double by, from, to, lead; } Stretch;
+/// When of the new an old time is: each moment of the stretch takes 1 / by of its time, less at its two ends.
+static double stretched(const Stretch *s, double t) {
+    const double more = 1. / s->by - 1., l = s->lead, all = s->to - s->from, x = within(t - s->from, 0., all);
+    // The moments counted, each by how much it is in the stretch.
+    double much = x;
+    if (l > 0.) {
+        const double a = least(x / l, 1.), b = least((all - x) / l, 1.);
+        much = l * (a * a * a - 0.5 * a * a * a * a) + within(x - l, 0., all - 2. * l) + l * (0.5 - (b * b * b - 0.5 * b * b * b * b));
+    }
+    return t + more * much;
+}
+static double unstretched(const void *of, double t) {
+    const Stretch *s = of;
+    double a = 0., b = t * most(s->by, 1.) + s->to;
+    for (int i = 0; i < 50; i++) { const double mid = (a + b) / 2.; if (stretched(s, mid) < t) a = mid; else b = mid; }
+    return (a + b) / 2.;
+}
 static V3 back_by(const void *of, V3 p) { return sub(p, *(const V3 *)of); }
 static V3 over_x(const void *of, V3 p) { (void)of; return v3(-p.c[0], p.c[1], p.c[2]); }
 static void reversed(Mem *m, Clip *c) {
@@ -530,6 +574,10 @@ static bool mirrored(Mem *mem, Mem *m, const Figure *f, Clip *c, Pose rest, cons
     if (c->props.n) { *why = "mirror() comes before grip(): what stands in the scene is not mirrored"; return false; }
     Ats twin = {0};
     for (size_t j = 0; j < f->joints.n; j++) { const char *t = rig_twin(m, f->joints.p[j].name); size_t k = t ? rig_joint(f, t) : NO_BONE; PUSH(m, twin, k == NO_BONE ? j : k); }
+    // Where no bone says its side they are told by where they stand.
+    bool any = false;
+    for (size_t j = 0; j < twin.n; j++) any |= twin.p[j] != j;
+    if (!any) twin = keys_twins(m, f);
     Pose g = {0}, to = {0};
     SIZED(m, to, f->joints.n);
     for (size_t i = 0; i < c->frames.n; i++) {
@@ -558,6 +606,26 @@ static bool mirrored(Mem *mem, Mem *m, const Figure *f, Clip *c, Pose rest, cons
     c->events = events;
     return true;
 }
+/// The bones that were brought to a place of their own before a step: what follows late by itself is not taken off it.
+static Flags led_by(Mem *m, const Figure *f, RActNoSpans acts, size_t before) {
+    Flags o = {0};
+    SIZED(m, o, f->joints.n);
+    FILL(o, 0);
+    for (size_t k = 0; k < before; k++) {
+        const RAct *a = &acts.p[k].a;
+        const size_t j = a->is == ACT_REACH ? rig_joint(f, member_text(m, a->reach.bone)) : a->is == ACT_GRAB ? rig_joint(f, member_text(m, a->grab->hand)) : NO_BONE;
+        if (j != NO_BONE) AT(o, j) = 1;
+        if (a->is != ACT_POSED) continue;
+        const KeysBody b = keys_body(m, f);
+        for (size_t i = 0; i < a->posed->at.n; i++) for (size_t q = 0; q < a->posed->at.p[i].parts.n; q++) {
+            const RPosedPart *p = &a->posed->at.p[i].parts.p[q];
+            KeysRows rows;
+            const char *none;
+            if (p->to && keys_find(m, &b, member_text(m, p->part), &rows, &none)) for (size_t r = 0; r < rows.n; r++) for (size_t e = 0; e < rows.p[r].bones.n; e++) AT(o, rows.p[r].bones.p[e]) = 1;
+        }
+    }
+    return o;
+}
 typedef struct { const Figure *f; Clips done; NearAsk near; } Before;
 static const Clip *before_get(const void *of, Mem *m, const char *name, const char **why) { const Before *b = of; const Clip *c = NULL; return act_earlier(m, b->f, b->done, name, b->near, &c, why) ? c : NULL; }
 
@@ -572,12 +640,12 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
     case ACT_FACE: return faced(m, f, c, &a->face, why);
     case ACT_REACH: return reached(mem, m, f, c, nth, acts, rest, help, why);
     case ACT_AIM: return aimed(m, f, c, &a->aim, rest, help->near, why);
-    case ACT_PLANT: return planted(m, f, c, &a->plant, help->near, why);
+    case ACT_PLANT: return planted(mem, m, f, c, &a->plant, help->near, why);
     case ACT_TOUCH: {
         const RActTouch *t = &a->touch;
         KeptOnes held = held_by(m, f, c, acts, nth, (Wants){0});
         Words plain = moved_plains(m, f);
-        TouchAsk ask = {.start = (float)t->start, .end = (float)(t->end.is ? t->end.v : whole_), .fade = t->fade.is ? (float)t->fade.v : 0.25f * sqrtf(motion_scale(rest))};
+        TouchAsk ask = {.start = (float)t->start, .end = (float)(t->end.is ? t->end.v : whole_), .fade = t->fade.is ? (float)t->fade.v : 0.25f * sqrtf(motion_scale(f, rest))};
         for (size_t i = 0; i < t->parts.n; i++) PUSH(m, ask.parts, member_text(m, t->parts.p[i]));
         for (size_t i = 0; i < held.n; i++) {
             size_t j = held.p[i].line.p[0];
@@ -598,16 +666,37 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
     case ACT_LAYER: return layered(m, f, c, &a->layer, done, help->near, why);
     case ACT_CLEAN: return clean_apply(mem, f, c, &a->clean, help->threads, why);
     case ACT_SPRING: {
-        size_t j;
-        if (!act_bone(m, f, member_text(m, a->spring.bone), help->near, &j, why)) return false;
-        sprung(m, f, c, j, (float)a->spring.stiff, (float)a->spring.damp, (float)a->spring.heavy);
+        const RActSpring *q = &a->spring;
+        Ats tops = {0};
+        // No bone: all that hangs loose follows, each row as stiff as its length has it.
+        const bool all = !q->bone.n;
+        KeysBody b = {0};
+        if (all) { b = keys_body(m, f); const Flags told = led_by(m, f, acts, nth); tops = keys_loose(m, &b, &told); }
+        else if (!tops_of(m, f, member_text(m, q->bone), help->near, &tops, why)) return false;
+        if (!tops.n) { *why = "spring() found nothing that hangs loose, no tail, arm or ear: name the bone it begins at"; return false; }
+        for (size_t i = 0; i < tops.n; i++) {
+            float stiff = (float)q->stiff, damp = (float)q->damp;
+            if (all) keys_springy(&b, tops.p[i], &stiff, &damp);
+            sprung(m, f, c, tops.p[i], stiff, damp, (float)q->heavy);
+        }
         return true;
     }
     case ACT_LOOP: meet_ends(mem, c, a->loop.blend); return true;
-    case ACT_SPEED:
-        if (!lasts(whole_ / a->speed.by, why)) return false;
-        polish_again(mem, c, whole_ / a->speed.by, (AgainAsk){&a->speed.by, faster});
+    case ACT_POSED: return keys_pose(mem, f, c, a->posed, help->near, why);
+    case ACT_SPEED: {
+        const RActSpeed *q = &a->speed;
+        if (!q->start.is && !q->end.is) {
+            if (!lasts(whole_ / q->by, why)) return false;
+            polish_again(mem, c, whole_ / q->by, (AgainAsk){&q->by, faster});
+            return true;
+        }
+        Stretch s = {.by = q->by, .from = q->start.is ? q->start.v : 0., .to = q->end.is ? q->end.v : whole_};
+        if (!(s.to > s.from) || s.from < 0. || s.to > whole_ + 1e-3) { *why = rig_words(m, "speed() from %.2f to %.2f s, the clip %.2f s long", s.from, s.to, whole_); return false; }
+        s.lead = least(0.25 * (s.to - s.from), 0.15);
+        if (!lasts(stretched(&s, whole_), why)) return false;
+        polish_again(mem, c, stretched(&s, whole_), (AgainAsk){&s, unstretched});
         return true;
+    }
     case ACT_TRIM: {
         const double unit_ = a->trim.share ? whole_ : 1., from = a->trim.start * unit_, to = a->trim.end * unit_;
         if (to <= from || to > whole_ + 1e-3) { *why = rig_words(m, "trim() is from %s to %s, the clip %.2f s long", member_num(m, from), member_num(m, to), whole_); return false; }

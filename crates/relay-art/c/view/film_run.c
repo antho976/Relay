@@ -61,10 +61,10 @@ static const char *line(Mem *m, char *said, size_t n) {
 FilmCame film_run(void *of, Mem *m, const FilmOf *f, const char *codec, const char *const *how, const char *end, Bytes *out, const char **why) {
     const char *dir = of;
     char *name = NULL, said[SAID] = {0};
-    size_t cap = 0, n = strlen(dir) + strlen(end) + 32, heard = 0;
+    size_t cap = 0, n = strlen(dir) + strlen(end) + 48, heard = 0;
     int to[2], from[2];
     name = mem_grow(m, NULL, &cap, n, 1);
-    const char *form = ask_say(m, "%s/.film-XXXXXX%s", dir, end);
+    const char *form = ask_say(m, "%s/.film-%d-XXXXXX%s", dir, (int)getpid(), end);
     copy(name, form, strlen(form) + 1);
     int own = mkostemps(name, (int)strlen(end), O_CLOEXEC);
     if (own < 0) { *why = ask_say(m, "ffmpeg did not start (%s (os error %d))", strerror(errno), errno); return FILM_BAD; }

@@ -60,7 +60,7 @@ static void fill1(Ink *k, D2s a, D3 c, double cover) { InkLoops l = {0}; PUSH(k-
 void litho_ink_poly(Ink *k, const D2 *p, size_t n, D3 c, double cover) { fill1(k, own(k, p, n), c, cover); }
 void litho_ink_rect(Ink *k, double x0, double y0, double x1, double y1, D3 c, double cover) { POLY(k, c, cover, d2(x0, y0), d2(x1, y0), d2(x1, y1), d2(x0, y1)); }
 static D2s oval(Ink *k, double x, double y, double rx, double ry, bool back) {
-    D2s l = {0}; const size_t n = within_n((size_t)(most(rx, ry) * (double)k->h * .8) + 10, 12, 160);
+    D2s l = {0}; const size_t n = within_n((size_t)(most(most(rx, ry), 0.) * (double)k->h * .8) + 10, 12, 160);
     for (size_t i = 0; i < n; i++) { const double a = TAU64 * (double)(back ? n - i : i) / (double)n; PUSH(k->m, l, d2(x + rx * cos(a), y + ry * sin(a))); }
     return l;
 }

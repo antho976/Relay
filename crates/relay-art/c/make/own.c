@@ -191,10 +191,6 @@ static const char *fault_said(Mem *m, const Faults1 *f) {
 }
 void make_own_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, Words *out) {
     RTexts files = {0};
-    bool fine = false, filed = false;
-    RU32Opt tris;
-    for (size_t i = 0; i < a->parts.n; i++) { fine |= recipe_fine(&a->parts.p[i].shape, &tris); filed |= recipe_filed(&a->parts.p[i].shape); }
-    if (filed && !fine && a->done && a->done->tris.is && !a->done->full) PUSH(m, *out, make_say(m, "done(tris=%llu) has no say: a file under %d triangles, or one that is no finer than asked for, stays as it is", (unsigned long long)a->done->tris.v, OWN_LEAST));
     for (size_t i = 0; i < a->parts.n; i++) {
         RTexts of = {0};
         recipe_adopted(m, &a->parts.p[i].shape, &of);

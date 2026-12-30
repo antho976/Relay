@@ -22,5 +22,5 @@ your own coats do with tex.mark("low"). On clay too: mark="fur" of draw, strokes
   cross = tex.stamp((0, 0, .5), .09, "cross", soft=.004)
   slab.push(-.0045 * cross, low=cross)  # carved in, dirt lies in it
   solid.box((1.7, .17, .045)).weather("wood", grain="x").snap((.6, 0, 0), (1, .2, 0), grain="x")
-Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: some 40,000. In the hand 40,000 to 60,000; in a room 10,000 to 20,000; from afar 2,000,
+Triangles: done(tris=N) for the whole, .fewer(tris=N) on one solid. Left out: some 40,000. In the hand 40,000 to 60,000; in a room 10,000 to 20,000; from afar 2,000,
 or lods=[.4, .1]. For Nanite tris=200000, no lods. Round and not sculpted: seg=48 to 96 seen close, 24 in a room.

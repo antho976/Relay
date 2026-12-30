@@ -56,12 +56,41 @@ static void back(Mem *m, const Guised *g, MakeLooked *out) {
     memset(d.rgba.p, 255, d.rgba.n * sizeof *d.rgba.p);
     if (!mesh_set(m, &out->mesh, "color", BY_CORNER, &d)) give_up("a colour for each corner that is not");
 }
-Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *maps, const RStuffs *worn, unsigned threads, MakeLooked *out) {
+/// What a state wears by itself. States of one thing share its pictures; a look that draws each anew (all but those with one palette for a game) makes
+/// others for each, and two sets under one name are one set to an engine.
+static const char *own_name(Mem *m, const char *is, const char *whole, const char *own) {
+    const size_t n = strlen(whole);
+    return !strncmp(is, "M_", 2) && !strncmp(is + 2, whole, n) && (!is[2 + n] || is[2 + n] == '_') ? make_say(m, "M_%s%s", own, is + 2 + n) : is;
+}
+static void parted(Mem *m, const RAssetRecipe *a, const char *name, Guised *g, Maps *maps) {
+    const char *whole = sheet_bare(make_word(m, make_dressed_as(a))), *own = sheet_bare(name);
+    if (!strcmp(whole, own)) return;
+    for (size_t i = 0; i < g->mats.n; i++) g->mats.p[i] = own_name(m, g->mats.p[i], whole, own);
+    for (size_t i = 0; i < g->worn.n; i++) g->worn.p[i].name = recipe_words(own_name(m, make_word(m, g->worn.p[i].name), whole, own));
+    for (size_t i = 0; i < g->sheets.n; i++) g->sheets.p[i].material = own_name(m, g->sheets.p[i].material, whole, own);
+    MapsList others = {0};
+    for (size_t i = 0; i < maps->others.n; i++) { Maps one = maps->others.p[i]; one.material = own_name(m, one.material, whole, own); PUSH(m, others, one); }
+    maps->others = others;
+    if (maps->material) maps->material = own_name(m, maps->material, whole, own);
+}
+/// Lists of its own for what is about to be dressed and inked: both put more onto them, and those of `was` stay as they are.
+static Guised by_itself(Mem *m, const Guised *was) {
+    Guised o = *was;
+    o.mats = (GuiseWords){0}; o.worn = (RStuffs){0};
+    for (size_t i = 0; i < was->mats.n; i++) PUSH(m, o.mats, was->mats.p[i]);
+    for (size_t i = 0; i < was->worn.n; i++) PUSH(m, o.worn, was->worn.p[i]);
+    return o;
+}
+static Why thin_plain(void *of, Mem *m, const Mesh *mesh, size_t tris, Mesh *out) { (void)of; return solid_fewer(m, mesh, tris, 0.f, out); }
+Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *painted, const RStuffs *worn, unsigned threads, MakeLooked *out) {
     const GuiseHelp help = {&make_stuffs, guise_tint};
     const GuiseIs is = guise_is(a->look);
     Guised g, o;
     *out = (MakeLooked){0};
+    Maps of = painted ? *painted : (Maps){0};
+    const Maps *maps = painted ? &of : NULL;
     guised(m, name, mesh, mats, maps, worn, &g);
+    if (a->stage && !guise_swatched(is)) parted(m, a, name, &g, &of);
     const char *why = guise_onto(m, a->look, &g, 1.f, &help, threads, &o);
     if (why) return make_say(m, "look(%.*s): %s", (int)a->look->kind.n, a->look->kind.p, why);
     const RTexture *t = a->texture;
@@ -79,24 +108,19 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
             const size_t many = (size_t)((float)faces_of(&o.mesh) * SPOT(share_, i));
             Mesh less;
             if (solid_fewer(m, &o.mesh, many > 4 ? many : 4, 0.f, &less)) break;
+            if (!solid_sound(m, &o.mesh, many > 4 ? many : 4, last * 4 / 5, thin_plain, NULL, make_kinds(m, a, &o.mesh), threads, &less)) continue;
             far.mesh = less;
         }
         if (last * 4 < faces_of(&far.mesh) * 5) continue;
         last = faces_of(&far.mesh);
-        // It gets lists of its own: they grow here, and the nearest one's would be gone under it.
-        const GuiseWords named = far.mats;
-        const RStuffs worn_ = far.worn;
-        far.mats = (GuiseWords){0};
-        far.worn = (RStuffs){0};
-        for (size_t k = 0; k < named.n; k++) PUSH(m, far.mats, named.p[k]);
-        for (size_t k = 0; k < worn_.n; k++) PUSH(m, far.worn, worn_.p[k]);
+        far = by_itself(m, &far);
         guise_dressed(m, a->look, &far);
         if (!i) guise_inked(m, a->look, &far, threads);
         MakeLooked one = {0};
         back(m, &far, &one);
         PUSH(m, out->far, ((MakeFar){one.mesh, one.mats, one.worn}));
     }
-    out->bare = o.mesh;
+    out->bare = mesh_copy(m, &o.mesh);          // the ink's faces go onto the lists of `o`, which move as they grow
     guise_dressed(m, a->look, &o);
     guise_inked(m, a->look, &o, threads);
     back(m, &o, out);

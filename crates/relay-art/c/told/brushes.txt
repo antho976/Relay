@@ -1,0 +1,20 @@
+A sculptor's brushes on any solid (clay, a box, a lathe, a .glb): a face, a paw, folds, carving. Finer only where a stroke needs it.
+```
+s = solid.clay(fine=.003).ball((0, 0, 0), (.08, .1, .11))
+s = s.sculpt([("hook", [(0, 0, -.1), (0, .03, -.2)], (.05, .06)),                     # a neck: (how, at, r, by, {more})
+  ("build", [(.002, .02), (.026, .025), (.05, .015)], .017, .004),                     # a brow, (x, z) as seen from the front
+  ("inflate", (.031, 0), .016, .008, {"fall": .35}),                                   # an eyeball
+  ("crease", [(-.026, -.05), (0, -.052), (.026, -.05)], .006, -.003)], both=True, seen="front")
+s = s.sculpt("layer", None, r=.006, by=.002, where=tex.noise("cells", size=.013).step(.6, .2))   # scales all over
+```
+.sculpt(how, at, r, by, fall, taper, way, both, where, relief, turn, every, n, seen, mark, times=1, fine, seed)  one stroke; a list of rows: many
+how: build (up; by below 0: down)  layer (one even height)  inflate (each point its own way)  crease (a sharp line in, or out)  pinch
+  flat (scraped and filled)  trim (cut straight off at depth by)  smooth  polish (sides flat, edges stay)  by of the last five: 0 to 1, trim's in metres
+  move ([from, to], what is within r goes along)  hook ([from, .., to], r=(root, tip): horn, toe, neck, ear)  twist (by degrees round a line)
+  stamp (relief=any field, laid flat at the place, x right, y up, turn=degrees)
+at: a place, a line [..], lines [[..], ..], a mark's name, None: all (smooth, polish, build, layer, inflate). A place is (x, y, z), near the skin
+  will do; two numbers with seen="front" "back" "left" "right" "top" "below": the first skin met there. Clay seen= : its pixels.
+r: metres to each side, or (start, end). by left out: a share of r. fall: "soft" "round" "sharp" "flat", 0 to 1. taper: of a line, fades at each end
+every=.02: dabs that far apart along the line, or a stamp's  n=40, seed=: dabs strewn  way=(0, -1, 0): all goes that way, not out
+where=: a field that lets it, tex.cavity(.01), tex.facing((0, 0, 1)), tex.mark("ear").invert()  mark="claw": left where it went, for where= and paint
+Big forms first (hook, move, build with r a third of the part), then planes, then creases; smooth(None, r) between. Close strokes: in one row, [[..], [..]].

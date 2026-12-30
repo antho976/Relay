@@ -1,0 +1,13 @@
+# A face for close pictures (its shapes sparse, with normals), clothes that swing, hair, a clip that speaks.
+f = Figure("SK_Speaker")
+f.human(masc=.2)
+f.eyes(close=True)
+f.add(cloth.wear("shirt", on=f), "Linen")
+f.add(cloth.wear("trousers", on=f), "Wool")
+f.shoes("riding", "Boot")
+f.hair("bob")
+skin = tex.body(f)
+f.texture(dict(skin, **{"Linen": tex.like("linen", color="#d9d4ca"), "Wool": tex.like("wool", color="#3a4660"), "Boot": tex.like("leather")}), size=1024)
+f.done(lods=[.5])
+f.clip("Say").idle().say("Good morning. What a fine day.")
+f.clip("Walk", loop=True).walk(1.4)

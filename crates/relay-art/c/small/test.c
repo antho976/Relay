@@ -17,6 +17,7 @@
 // run: spoilt 400
 // run: models 24
 // run: cords
+// run: walls
 // run: faces
 // run: broken 200
 // threads: race 4
@@ -512,6 +513,36 @@ static void cords(void) {
     mem_close(&m);
     puts("cords: a rope, a board, a ring");
 }
+/// A hut of planks before a large ball that takes the triangles: what is left of its walls is told, and told with a number that keeps it. Unhurt, nothing is said.
+static void walls(void) {
+    Mem m;
+    mem_open(&m);
+    Net all = {0};
+    Writing w = {.m = &m, .views = "", .says = ""};
+    tube(&m, &all, 120, 60, 1.f, .4f, 0.f, 0.f, 0.f, v3(0.f, 0.f, 0.f));
+    for (int i = 0; i < 60; i++) for (int k = 0; k < 4; k++) tube(&m, &all, 3, 5, .9f, .009f, 0.f, 0.f, 0.f, v3((float)k - 1.f, -.7f - .1f * (float)(k % 2), (float)i * .02f - .6f));
+    const char *prims = part(&w, &all, 0, false, "");
+    const char *doc = jot_fmt(&m, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"SM_Hut\",\"mesh\":0}],\"meshes\":[{\"primitives\":[%s]}],\"materials\":[{\"name\":\"Wood\"}],\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%zu}]}", prims, w.says, w.views, w.bin.n);
+    JsonWrong wrong = {0};
+    const Tree *t = jot_read(&m, jot_t(doc), &wrong);
+    Bytes file = {0};
+    hold(t && !probe_bound(&m, t, &w.bin, &file), "a hut for a test is none");
+    const SlimFile of = {"SM_Hut", file.p, file.n};
+    size_t tris = 700, told_ = 0;
+    for (int k = 0; k < 2; k++) {
+        Bytes out = {0};
+        SlimReport told;
+        const char *why = slim_glb(&m, &of, 1, &(SlimWant){.threads = 1, .tris = tris}, &out, NULL, &told), *said = NULL;
+        hold(!why, "a hut does not get small");
+        for (size_t i = 0; !why && i < told.notes.n; i++) if (strstr(told.notes.p[i], "has lost its shape")) said = told.notes.p[i];
+        if (!!said == !!k) { printf("BAD  a hut of %zu triangles: %s\n", tris, said ? said : "nothing is said of its walls"); bad++; }
+        const char *is = said ? strstr(said, "tris=") : NULL;
+        if (is) { told_ = (size_t)atoi(is + 5); printf("%s\n", said); }
+        tris = told_ ? told_ : 20000;
+    }
+    mem_close(&m);
+    printf("walls: gone at 700, kept at %zu\n", tris);
+}
 static void faces(void) {
     Mem m;
     mem_open(&m);
@@ -620,9 +651,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "spoilt")) spoilt(n);
     else if (!strcmp(what, "models")) models(n);
     else if (!strcmp(what, "cords")) cords();
+    else if (!strcmp(what, "walls")) walls();
     else if (!strcmp(what, "faces")) faces();
     else if (!strcmp(what, "broken")) broken(n);
     else if (!strcmp(what, "race")) race(n);
-    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> | cords | faces | broken <n> | race <n>"); return 2; }
+    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> | cords | walls | faces | broken <n> | race <n>"); return 2; }
     return bad != 0;
 }

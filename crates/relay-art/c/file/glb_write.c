@@ -162,9 +162,10 @@ static void image(Buf *b, const GlbMaps *x, MapKind kind, const char *end) {
     json_close(o, '}');
     b->n_images++;
 }
+/// Nothing is said of a picture there is not: "normalTexture": null is an error, and three.js stops at it.
 static void points_at(JsonOut *o, const char *key, bool is, size_t at) {
+    if (!is) return;
     json_key(o, key);
-    if (!is) { json_word(o, "null"); return; }
     json_open(o, '{'); json_key(o, "index"); json_whole(o, at); json_close(o, '}');
 }
 static double rounded(float x, double by) { return round((double)x * by) / by; }

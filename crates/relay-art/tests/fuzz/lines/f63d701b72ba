@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "art_brief", "arguments": {"path": "crate.star", "asset": "SM_Pole", "set": {"must": ["a round top"], "size": [0.04, 0.04, 0.3]}}, "_meta": {"progressToken": 21}}}

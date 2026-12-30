@@ -17,7 +17,7 @@ static void put_word(Mem *m, Bytes *to, size_t x) { uint8_t b[4] = {(uint8_t)x, 
 static uint64_t whole_of(const Tree *v, uint64_t or) { uint64_t n; return jot_u64(v, &n) ? n : or; }
 static Tree *number_(Mem *m, uint64_t n) { return jot_whole(m, (int64_t)n); }
 /// A .glb's text and its numbers, which lie in it.
-static const char *opened(Mem *m, const Bytes *b, Tree **doc, const uint8_t **bin, size_t *n) {
+const char *packed_opened(Mem *m, const Bytes *b, Tree **doc, const uint8_t **bin, size_t *n) {
 #define BAD "not a .glb that can be shown: "
     JsonWrong w;
     *bin = NULL;
@@ -47,7 +47,7 @@ static void shift_pictures(Mem *m, Tree *v, uint64_t by, unsigned deep) {
 }
 static Tree *real4(Mem *m, float x) { return jot_real(m, round((double)x * 1e4) / 1e4); }
 /// A material that says only its name looks as that name says, as `render` has it.
-static void dressed(Mem *m, Tree *mat) {
+void packed_dressed(Mem *m, Tree *mat) {
     if (mat->kind != JSON_OBJECT) return;
     for (size_t i = 0; i < mat->n; i++) { Text k = mat->p[i].key; if (!jot_alike(k, jot_t("name")) && !jot_alike(k, jot_t("extras")) && !jot_alike(k, jot_t("doubleSided"))) return; }
     Text name = {"", 0};
@@ -84,7 +84,7 @@ const char *packed_add(Packed *to, const PackedPiece *p) {
     Tree *doc, *l;
     const uint8_t *bin;
     size_t n, first[LISTS_];
-    const char *why = opened(m, &p->glb, &doc, &bin, &n);
+    const char *why = packed_opened(m, &p->glb, &doc, &bin, &n);
     if (why) return why;
     if (doc->kind != JSON_OBJECT) return BAD "it says nothing of itself";
     bool ours = jot_is(jot_get(jot_get(doc, "asset"), "generator"), "relay-art");
@@ -116,7 +116,7 @@ const char *packed_add(Packed *to, const PackedPiece *p) {
         jot_push(m, to->all[P_TEXTURES], v);
     }
     l = under(doc, "materials");
-    for (size_t i = 0; i < many_of(l); i++) { dressed(m, l->p[i].is); shift_pictures(m, l->p[i].is, first[P_TEXTURES], 0); jot_push(m, to->all[P_MATERIALS], l->p[i].is); }
+    for (size_t i = 0; i < many_of(l); i++) { packed_dressed(m, l->p[i].is); shift_pictures(m, l->p[i].is, first[P_TEXTURES], 0); jot_push(m, to->all[P_MATERIALS], l->p[i].is); }
     Tree *meshes = under(doc, "meshes");
     for (size_t i = 0; i < many_of(meshes); i++) {
         Tree *v = meshes->p[i].is, *prims = v->kind == JSON_OBJECT ? under(v, "primitives") : NULL;
@@ -129,8 +129,9 @@ const char *packed_add(Packed *to, const PackedPiece *p) {
             shift(m, q, "material", first[P_MATERIALS]);
             shift(m, q, "indices", numbers);
             with = under(q, "attributes");
-            // Ours holds wear and dirt for the game's own shader, not a colour.
-            if (ours && with && with->kind == JSON_OBJECT) take(with, "COLOR_0");
+            // Ours holds wear and dirt for the game's own shader, not a colour; a crowd's are the dyes of what each wears.
+            const Tree *wears = jot_at(to->all[P_MATERIALS], first[P_MATERIALS] + slot);
+            if (ours && with && with->kind == JSON_OBJECT && !jot_yes(jot_get(jot_get(jot_get(wears, "extras"), "relay"), "tint"))) take(with, "COLOR_0");
             later(m, with, numbers);
             more = under(q, "targets");
             for (size_t t = 0; t < many_of(more); t++) later(m, more->p[t].is, numbers);
@@ -197,7 +198,7 @@ const char *packed_add(Packed *to, const PackedPiece *p) {
     }
     return NULL;
 }
-static Bytes pack(Mem *m, Tree *doc, Bytes *bin, Tree *numbers, Tree *views) {
+Bytes packed_bound(Mem *m, Tree *doc, Bytes *bin, Tree *numbers, Tree *views) {
     Bytes out = {0};
     Tree *buffers = jot_list(m), *one = jot_object(m);
     while (bin->n % 4) PUSH(m, *bin, 0);
@@ -234,13 +235,13 @@ Bytes packed_done(Packed *p, Tree *parts) {
     jot_set(m, doc, "scene", jot_whole(m, 0));
     jot_set(m, doc, "scenes", scenes);
     for (int i = 0; i < LISTS_; i++) if (p->all[ORDER[i]]->n) jot_set(m, doc, NAMES[ORDER[i]], p->all[ORDER[i]]);
-    return pack(m, doc, &p->bin, p->numbers, p->views);
+    return packed_bound(m, doc, &p->bin, p->numbers, p->views);
 }
 const char *packed_gathered(Mem *m, const char *root, const Bytes *glb, const char *path, Bytes *out) {
     Tree *doc, *l, *no = NULL;
     const uint8_t *bin;
     size_t n;
-    const char *why = opened(m, glb, &doc, &bin, &n);
+    const char *why = packed_opened(m, glb, &doc, &bin, &n);
     Bytes all = {0};
     Text uri;
     bool any = false;
@@ -271,6 +272,6 @@ const char *packed_gathered(Mem *m, const char *root, const Bytes *glb, const ch
         jot_push(m, views, v);
         l->p[i].is = is;
     }
-    *out = pack(m, doc, &all, numbers, views);
+    *out = packed_bound(m, doc, &all, numbers, views);
     return NULL;
 }

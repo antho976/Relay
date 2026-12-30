@@ -21,7 +21,7 @@ bool watch_tip(Mem *mem, const Figure *f, size_t j, size_t *bone, V3 *at) {
     (void)mem;
     mem_open(m);
     Pose rest = rig_stands(m, f);
-    float size = motion_scale(rest), far = 0.f;
+    float size = motion_scale(f, rest), far = 0.f;
     V3 from = AT(rest, j).t, best = from;
     Flags holds = {0};
     for (size_t k = 0; k < f->joints.n; k++) PUSH(m, holds, k == j || (rig_under(f, k, j) && f->joints.p[k].parent != NO_BONE && !strstr(moved_plain(m, f->joints.p[k].name), "_0")));
@@ -59,8 +59,8 @@ void watch_arm(Mem *m, const Seen *s, RigFindings *out) {
     size_t i, b;
     for (size_t k = 0; k < s->f->holds.n; k++) {
         const Hold *h = s->f->holds.p[k];
-        if (!h->has_on || !h->follows || s->c->free.n || !clear_sunk(m, s->f, s->c->frames, h->hand->joint, true, s->threads, &d, &i, &b) || d < 0.035f * motion_scale(s->rest)) continue;
-        gaze_say(m, out, "held", d > 0.05f * motion_scale(s->rest), rig_words(m, "the arm of %s goes %.1f cm into the body near %s at %s s, on its way to what both hands hold", AT(s->f->joints, h->hand->joint).name, (double)(d * 100.f), AT(s->f->joints, b).name, rig_num(m, seen_time(s, i))),
+        if (!h->has_on || !h->follows || s->c->free.n || !clear_sunk(m, s->f, s->c->frames, h->hand->joint, true, s->threads, &d, &i, &b) || d < 0.035f * motion_scale(s->f, s->rest)) continue;
+        gaze_say(m, out, "held", d > 0.05f * motion_scale(s->f, s->rest), rig_words(m, "the arm of %s goes %.1f cm into the body near %s at %s s, on its way to what both hands hold", AT(s->f->joints, h->hand->joint).name, (double)(d * 100.f), AT(s->f->joints, b).name, rig_num(m, seen_time(s, i))),
             "keep the thing before the middle of the body and off it at that time, or hold it in one hand: hold(.., both=False)");
         break;
     }
@@ -75,7 +75,7 @@ void watch_through(Mem *m, const Seen *s, RigFindings *out) {
         if (hand == NO_BONE || rank(d) >= rank(far)) { hand = h->hand->joint; far = d; when = i; into = b; }
     }
     if (hand == NO_BONE) return;
-    gaze_say(m, out, "held", far > 0.03f * motion_scale(s->rest), rig_words(m, "what %s holds goes %.1f cm into the body near %s at %s s", AT(s->f->joints, hand).name, (double)(far * 100.f), AT(s->f->joints, into).name, rig_num(m, seen_time(s, when))),
+    gaze_say(m, out, "held", far > 0.03f * motion_scale(s->f, s->rest), rig_words(m, "what %s holds goes %.1f cm into the body near %s at %s s", AT(s->f->joints, hand).name, (double)(far * 100.f), AT(s->f->joints, into).name, rig_num(m, seen_time(s, when))),
         "move the hand that holds it, or turn it away from the body at that time");
 }
 
@@ -263,7 +263,7 @@ void watch_all(Mem *mem, const Seen *s, RigFindings *out) {
     if (s->frames.n < 6) return;
     Mem own;
     mem_open(&own);
-    Eye e = {&own, s, s->f, s->c, moved_plains(&own, s->f), motion_scale(s->rest), out, mem};
+    Eye e = {&own, s, s->f, s->c, moved_plains(&own, s->f), motion_scale(s->f, s->rest), out, mem};
     from_nothing(&e);
     at_once(&e);
     corners(&e);
