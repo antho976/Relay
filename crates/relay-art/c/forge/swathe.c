@@ -57,7 +57,7 @@ Why swathe_round(Loft o[4], const RSwathe *w, const Bvh *g) {
         hitch_bar(&o[0], (Laid){.p = l, .n = u}, r, 0.f);
         return NULL;
     }
-    const float step = wide * (1.f - (float)w->lap), from = h - step, to = c.long_ - h + step * 0.02f, turns = (to - from) / step; if (turns < 1.2f) return solid_why(m, "from a to b is %.0f mm, and a strip %.0f mm wide goes round it %.1f times: a narrower one", (double)(c.long_ * 1000.f), (double)(wide * 1000.f), (double)mostf(turns, 0.f));
+    const float step = wide * (1.f - (float)w->lap), from = h - step, to = c.long_ - h + step * 1.02f, turns = (to - from) / step; if (turns < 1.2f) return solid_why(m, "from a to b is %.0f mm, and a strip %.0f mm wide goes round it %.1f times: a narrower one", (double)(c.long_ * 1000.f), (double)(wide * 1000.f), (double)mostf(turns, 0.f));
     const size_t n = few(spot(ceilf(turns * (float)each)), 12, 5000); const float e = t * 0.35f; Rows rings = {0};
     // Across it: its two edges, and where it steps down off the turn below it.
     Floats across = {0}; PUSH(m, across, -h); PUSH(m, across, -h + e); PUSH(m, across, -h + t * 1.6f);

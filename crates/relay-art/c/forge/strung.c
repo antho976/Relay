@@ -4,8 +4,9 @@
 #include "mesh/bvh.h"
 #include "recipe/recipe.h"
 
-/// One of them: its line, which ends are to be asked of, half its thickness and half its breadth.
-typedef struct { size_t of; V3s pts; bool asked[2], loops; float half, broad; } Strung;
+/// One of them: its line, which ends are to be asked of, half its thickness and half its breadth;
+/// `drawn`: from how far off its ends are brought to what it lies on.
+typedef struct { size_t of; V3s pts; bool asked[2], loops; float half, broad, drawn; } Strung;
 LIST(Strung, Strungs);
 enum { MOST_SAID = 6 };
 #define MAT(x) (int)(x)->mat.n, (x)->mat.p
@@ -32,20 +33,20 @@ static void strung(Mem *m, size_t of, const RPart *part, const RShape *s, const 
         EACH(RU32Xf, c, op->copies.at) if (c.a < op->copies.of.n) { const Xf to = xf_after(xf, &c.b); strung(m, of, part, &op->copies.of.p[c.a], &to, out); }
     } else if (op->is == OP_ROPE) {
         const RRope *r = &op->rope; if (r->path.n < 2) return;
-        PUSH(m, *out, ((Strung){of, line_at(m, &r->path, xf), {!r->closed, !r->closed}, false, (float)r->r * k, (float)r->r * k}));
+        PUSH(m, *out, ((Strung){of, line_at(m, &r->path, xf), {!r->closed, !r->closed}, false, (float)r->r * k, (float)r->r * k, 0.f}));
     } else if (op->is == OP_SWEEP && any_named(part->mat, SOFT, COUNT(SOFT))) {
         const RSweep *w = &op->sweep; if (w->path.n < 2 || !w->sections.n || !w->sections.p[0].n) return;
         V2 lo = v2(1e9f, 1e9f), hi = v2(-1e9f, -1e9f);
         EACH(D2, p, w->sections.p[0]) for (int a = 0; a < 2; a++) { lo.c[a] = leastf(lo.c[a], (float)p.c[a]); hi.c[a] = mostf(hi.c[a], (float)p.c[a]); }
         const float x = (X(hi) - X(lo)) / 2.f * k, y = (Y(hi) - Y(lo)) / 2.f * k;
-        if (leastf(x, y) < 0.004f) PUSH(m, *out, ((Strung){of, line_at(m, &w->path, xf), {!w->closed, !w->closed}, false, leastf(x, y), mostf(x, y)}));
+        if (leastf(x, y) < 0.004f) PUSH(m, *out, ((Strung){of, line_at(m, &w->path, xf), {!w->closed, !w->closed}, false, leastf(x, y), mostf(x, y), 0.f}));
     } else if (op->is == OP_FORGED && op->forged.part == 0 && op->forged.what.is == FORGED_THING_STRAP) {
         const RLash *l = op->forged.what.strap; const bool loops = IS(l->ends, "loops");
-        PUSH(m, *out, ((Strung){of, line_at(m, &l->pts, xf), {true, true}, loops, (float)l->thick / 2.f * k, (float)l->wide / 2.f * k}));
+        PUSH(m, *out, ((Strung){of, line_at(m, &l->pts, xf), {true, true}, loops, (float)l->thick / 2.f * k, (float)l->wide / 2.f * k, 0.f}));
     } else if ((op->is == OP_FORGED && op->forged.part == 0 && op->forged.what.is == FORGED_THING_BELAY) || (op->is == OP_TIED && op->tied.part == 0 && op->tied.what.is == LINE_BELAY)) {
         const RBelay *l = op->is == OP_TIED ? op->tied.what.belay : op->forged.what.belay; bool ask[2] = {false, false}; const RBelayEnd *end[2] = {&l->first, &l->last};
         for (int e = 0; e < 2 && !l->closed; e++) ask[e] = l->cord ? end[e]->tail <= 0. : !IS(end[e]->how, "tail") && !IS(end[e]->how, "ring") && !IS(end[e]->how, "hook");
-        PUSH(m, *out, ((Strung){of, line_at(m, &l->pts, xf), {ask[0], ask[1]}, false, (float)l->thick / 2.f * k, (float)l->wide / 2.f * k}));
+        PUSH(m, *out, ((Strung){of, line_at(m, &l->pts, xf), {ask[0], ask[1]}, false, (float)l->thick / 2.f * k, (float)l->wide / 2.f * k, op->is == OP_TIED ? mostf(0.03f, (float)l->wide * 1.5f) * k : 0.f}));
     }
 }
 
@@ -107,7 +108,7 @@ void strung_looks(Mem *m, const Mesh *mesh, const RParts *parts, const Whichs *f
                 if (off < best) { best = off; on = j; }
                 if (off < caught && any_named(parts->p[j].mat, CATCH, COUNT(CATCH))) { caught = off; catch = j; }
             }
-            const float gap = d.loops ? 0.004f + d.half * 6.f : d.half * 2.f + 0.003f + d.broad * 0.35f;
+            const float gap = d.loops ? 0.004f + d.half * 6.f : mostf(d.drawn, d.half * 2.f + 0.003f + d.broad * 0.35f);
             if (best <= gap || on == SIZE_MAX) continue;
             // A free end hangs down.
             if (best > 0.03f && !d.loops && Z(way) < -0.6f) continue;

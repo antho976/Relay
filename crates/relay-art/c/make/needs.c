@@ -9,7 +9,10 @@
 
 typedef struct { const RVehicleSpec *of; const Craft *craft; } Kept1;
 LIST(Kept1, Kepts1);
-struct MakeCrafts { Mem mem; pthread_mutex_t lock; Kepts1 all; MakeRobots robots; FishKepts fish; };
+/// A strap that was laid over something, all its parts.
+typedef struct { const RTie *of; Mesh parts[4]; bool has[4]; Why why; } Laid1;
+LIST(Laid1, Laids1);
+struct MakeCrafts { Mem mem; pthread_mutex_t lock; Kepts1 all; MakeRobots robots; FishKepts fish; Laids1 laid; };
 
 /// Of a step the recipe's words have no name for: none of ROp's is left out below that c/model does not make itself.
 static Why not_yet(Mem *m, const char *what) { return make_say(m, "%s%s", CALL_LATER, what); }
@@ -24,6 +27,33 @@ static const Craft *craft(struct MakeCrafts *c, const RVehicleSpec *of) {
     if (!found) { found = vehicle_built(&c->mem, of); PUSH(&c->mem, c->all, (Kept1){of, found}); }
     pthread_mutex_unlock(&c->lock);
     return found;
+}
+/// A part of a strap, a cord or a wrap: laid once for all its parts, and once for what is laid over it in its turn.
+static bool laid_already(struct MakeCrafts *c, const RTie *t, Mem *mem, Mesh *out, Why *why) {
+    for (size_t i = 0; i < c->laid.n; i++) {
+        const Laid1 l = c->laid.p[i];
+        if (l.of != t && !(recipe_same(recipe_way_RLine(), &l.of->what, &t->what) && recipe_same(recipe_way_RShape(), &l.of->on, &t->on))) continue;
+        *why = l.why ? make_say(mem, "%s", l.why) : t->part >= 4 || !l.has[t->part] ? "there is nothing of it in that stuff" : NULL;
+        if (!*why) *out = mesh_copy(mem, &l.parts[t->part]);
+        return true;
+    }
+    return false;
+}
+static Why laid(MakeNeeds *n, Mem *mem, const RTie *t, const Makers *by, Mesh *out) {
+    struct MakeCrafts *c = n->crafts; Why why = NULL; Mesh on;
+    pthread_mutex_lock(&c->lock); bool is = laid_already(c, t, mem, out, &why); pthread_mutex_unlock(&c->lock);
+    if (is) return why;
+    // What it lies on may have straps on it itself: made with the lock open.
+    const Shape of_ = make_shape(mem, &t->on, &n->kit); why = model_thinned(mem, &of_, by, 0, &on);
+    if (why) return why;
+    pthread_mutex_lock(&c->lock);
+    if (!laid_already(c, t, mem, out, &why)) {
+        Laid1 l = {.of = t}; l.why = make_strapped(&c->mem, t, &on, by->threads, l.parts, l.has);
+        PUSH(&c->mem, c->laid, l);
+        laid_already(c, t, mem, out, &why);
+    }
+    pthread_mutex_unlock(&c->lock);
+    return why;
 }
 // ---- what grows
 static const Mesh *no_file(void *of, const char *path, const char *const **mats, size_t *n) { (void)of; (void)path; (void)mats; (void)n; return NULL; }
@@ -54,6 +84,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
         }
         case R_OP_FORGED: return make_forged(&writer, mem, &o->forged, &n->crafts->robots, &n->crafts->mem, &n->crafts->lock, by->threads, out);
         case R_OP_TIED: {
+            if (o->tied.what.is == LINE_BELAY || o->tied.what.is == LINE_SWATHE) return laid(n, mem, &o->tied, by, out);
             Mesh on;
             Shape of_ = make_shape(mem, &o->tied.on, &n->kit);
             Why why = model_thinned(mem, &of_, by, 0, &on);
@@ -210,6 +241,7 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     n->crafts = mem_grow(&n->mem, NULL, &cap, 1, sizeof *n->crafts);
     n->crafts->robots = (MakeRobots){0};
     n->crafts->fish = (FishKepts){0};
+    n->crafts->laid = (Laids1){0};
     mem_open(&n->crafts->mem);
     if (pthread_mutex_init(&n->crafts->lock, NULL)) give_up("no lock to be had");
     n->kit = t->kit;

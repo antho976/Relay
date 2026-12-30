@@ -92,7 +92,9 @@ ForgeLooks unheld_looks(Mem *m, const Mesh *of, const RParts *parts, unsigned th
 D3s tie_hung(Mem *m, D3s pts, double sag);                                  // the same line, hanging by its ends
 /// What each part of what is tied to something is of; NULL where it has none.
 size_t tie_names(const RLine *l, const char *out[4]);
-extern const char *const LATCHES[9];                                        // the buckles there are, by name
+/// All the parts of a strap, a cord or a wrap that lies on something, `has`: those there is anything of. They are found together: once for them all.
+const char *tie_laid(Mem *m, const RLine *l, const Mesh *on, unsigned threads, Mesh out[4], bool has[4]);
+extern const char *const LATCH_KINDS[9];                                        // the buckles there are, by name
 
 RHornBlade thorn_new(Text kind, double length);                              // a blade of a kind as it usually is
 double carve_usual(Text kind, double size);                                 // how far a carving stands out

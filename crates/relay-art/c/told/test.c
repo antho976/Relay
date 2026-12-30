@@ -48,6 +48,9 @@ int main(int argc, char **argv) {
         {"a mossy gravestone", "art_spec(\"sculpt modelling\")"}, {"a purple flying saucer", "art_spec(\"solids modelling\")"}, {"tex.stamp", "\n  "}, {"f.beast", "\n  bulk muscle"}, {"clay more", "one page"},
     };
     for (size_t i = 0; i < sizeof ASKED / sizeof *ASKED; i++) if (jot_find(t = told_answer(&m, jot_t(ASKED[i].of)), ASKED[i].has) == SIZE_MAX || t.n > 3000) { printf("%s:\n%.*s\n", ASKED[i].of, TREE_T(t)); return 1; }
+    // What is strapped is one page, by any of its words.
+    static const char *const STRAPPED[] = {"strap", "buckle", "cord", "knot", "webbing", "lash", "wrap", "harness", "string"};
+    for (size_t i = 0; i < sizeof STRAPPED / sizeof *STRAPPED; i++) { Text page; if (!told_topic(jot_t(STRAPPED[i]), &page) || jot_find(page, "forge.cord(") == SIZE_MAX) { printf("%s does not lead to straps\n", STRAPPED[i]); return 1; } }
     // Several topics at once, each one time; a second page alone; every page named by `More:` is there, and the first ends with that line.
     Text clay, photo, both = told_answer(&m, jot_t(" clay, photo statue"));
     if (!told_topic(jot_t("clay"), &clay) || !told_topic(jot_t("Photo"), &photo) || both.n > clay.n + photo.n + 40 || both.n < clay.n + photo.n) { puts("two topics are not two topics"); return 1; }

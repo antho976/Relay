@@ -3,6 +3,8 @@
 #include "forge/belay.h"
 #include <float.h>
 
+/// How a place of a line is held: by a finger until it is taut, by a bar, or by rubbing: along its way it may move, and not slip aside.
+enum { LOOSE, FINGER, BAR_, RUBS };
 static V3 side_of(const Bvh *g, uint32_t t) { Tri3 q = AT(g->tris, t); return unit(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0]))); }
 static V3 flat_to(V3 v, V3 way) { return unit(sub(v, mul(way, dot(v, way)))); }
 static V3 any_side(V3 n) { return unit(cross(n, fabsf(Z(n)) < 0.9f ? AXIS_Z : AXIS_X)); }
@@ -18,6 +20,22 @@ bool belay_foot(const Bvh *g, V3 at, float far, float about, V3 *on, V3 *out, fl
     }
     *on = q.at; *out = unit(sum); *off = q.d;
     return true;
+}
+
+/// The same for a place on something that has thin things lying on it: out is where the open is, all round.
+static bool put_on(const Bvh *g, V3 at, float far, float about, V3 *on, V3 *out, float *off) {
+    V3 open = NO_AXIS; int n = 0; Hit h; Near q;
+    if (!g || !bvh_nearest(g, at, far, &q)) return false;
+    if (q.d < about * 3.f) for (int i = 0; i < 48; i++) {
+        const float z = 1.f - 2.f * ((float)i + 0.5f) / 48.f, r = sqrtf(1.f - z * z), a = (float)i * 2.39996f; const V3 d = v3(cosf(a) * r, sinf(a) * r, z);
+        if (bvh_ray(g, mad(at, d, about * 6.f), neg(d), about * 24.f, &h) && dot(side_of(g, h.tri), d) < 0.f) continue;
+        open = add(open, d); n++;
+    }
+    if (n && len(open) > (float)n * 0.3f) {
+        const V3 o = unit(open);
+        if (bvh_ray(g, mad(at, o, about * 6.f), neg(o), about * 12.f, &h) && dot(side_of(g, h.tri), o) > 0.3f) { *on = mad(at, o, about * 6.f - h.t); V3 near; float gap; *out = o; if (belay_foot(g, mad(*on, o, about * 0.05f), about, about, &near, &open, &gap) && dot(open, o) > 0.5f) *out = open; *off = q.d; return true; }
+    }
+    return belay_foot(g, at, far, about, on, out, off);
 }
 
 /// How far a place has to go out along `n` to be over the skin; less than 0 where it is over it already, -FLT_MAX where there is nothing.
@@ -84,7 +102,7 @@ static void faced(const Taut *t, Laid *l, float step, int evened) {
         if (dot(skin, u) > 0.f) own.p[i] = unit(skin);
         const V3 bend = sub(mul(l->p.p[i], 2.f), add(a, b)); const float how = len(bend) / mostf(len(sub(b, a)), 1e-9f);
         if (dot(bend, u) > 0.f && how > 0.05f) own.p[i] = add(own.p[i], mul(unit(bend), leastf(how * 3.f, 2.f)));
-        if (l->held.p[i] == 2) own.p[i] = mul(l->n.p[i], 8.f);
+        if (l->held.p[i] == BAR_) own.p[i] = mul(l->n.p[i], 8.f);
     }
     for (int k = 0; k < evened; k++) {
         const V3s was = AGAIN(l->n);
@@ -104,15 +122,16 @@ static void pulled(const Taut *t, Laid *l, float step, int rounds) {
             const size_t i = r % 2 ? n - 1 - k : k, a = BEFORE(i), b = AFTER(i);
             const V3 w = unit(sub(l->p.p[b], l->p.p[a])), u = flat_to(l->n.p[i], w), side = cross(u, w);
             if (!l->held.p[i]) l->p.p[i] = lerp(l->p.p[i], mul(add(l->p.p[a], l->p.p[b]), 0.5f), much);
-            if (!t->g || l->held.p[i] == 2) continue;
+            else if (l->held.p[i] == RUBS) { const V3 by = mul(sub(mul(add(l->p.p[a], l->p.p[b]), 0.5f), l->p.p[i]), much); l->p.p[i] = add(l->p.p[i], sub(by, mul(side, dot(by, side)))); }
+            if (!t->g || l->held.p[i] == BAR_) continue;
             float up = t->gap;
             for (int e = 0; e < 2 && t->over > 0.f; e++) if (t->twice[e] > 0.f) up += t->over * (1.f - eased(((e ? all - far.p[i] : far.p[i]) - t->twice[e]) / (t->over * 3.f)));
             const float need = rise(t->g, l->p.p[i], u, side, t->wide, from, NULL) + up;
             if (need > 0.f) l->p.p[i] = add(l->p.p[i], mul(u, need));
             // Halfway to the next too, so that it does not cut through an edge there.
-            if (b == i || l->held.p[b] == 2) continue;
+            if (b == i || l->held.p[b] == BAR_) continue;
             const float mid = rise(t->g, mul(add(l->p.p[i], l->p.p[b]), 0.5f), u, side, t->wide, from, NULL) + up;
-            if (mid > 0.f) { if (!l->held.p[i]) l->p.p[i] = add(l->p.p[i], mul(u, mid)); if (!l->held.p[b]) l->p.p[b] = add(l->p.p[b], mul(u, mid)); }
+            if (mid > 0.f) { if (!(l->held.p[i] & 1) || l->held.p[i] == RUBS) l->p.p[i] = add(l->p.p[i], mul(u, mid)); if (!(l->held.p[b] & 1) || l->held.p[b] == RUBS) l->p.p[b] = add(l->p.p[b], mul(u, mid)); }
         }
     }
 }
@@ -127,8 +146,8 @@ void belay_drawn(const Taut *t, Laid *l, float step) {
         faced(t, l, at, 6);
         pulled(t, l, at, 24); faced(t, l, at, 6); pulled(t, l, at, 24);
         if (levels) continue;
-        // Where it was only laid through it gives a little: no kink where a finger held it.
-        for (size_t i = l->closed ? 0 : 1; i + (l->closed ? 0 : 1) < l->p.n; i++) if (l->held.p[i] == 1) l->held.p[i] = 0;
+        // Where it was only laid through it gives a little: no kink where a finger held it, and yet it stays where it was put.
+        for (size_t i = l->closed ? 0 : 1; i + (l->closed ? 0 : 1) < l->p.n; i++) if (l->held.p[i] == FINGER) l->held.p[i] = RUBS;
         pulled(t, l, at, 10);
         faced(t, l, at, 10);
     }
@@ -138,7 +157,7 @@ Why belay_first(const Taut *t, V3s places, const V3 *out, bool closed, Laid *to)
     Mem *m = t->m; Laid l = {.closed = closed}; V3s at = {0}, ways = {0}; const float reach = mostf(0.03f, t->wide * 1.5f);
     for (size_t i = 0; i < places.n; i++) {
         V3 on, n; float off;
-        const bool lies = belay_foot(t->g, places.p[i], 10.f, mostf(t->wide * 0.4f, 0.003f), &on, &n, &off);
+        const bool lies = put_on(t->g, places.p[i], 10.f, mostf(t->wide * 0.4f, 0.003f), &on, &n, &off);
         PUSH(m, at, lies && off < reach ? add(on, mul(n, t->gap)) : places.p[i]);
         PUSH(m, ways, out ? *out : lies ? n : NO_AXIS);
     }
@@ -147,20 +166,24 @@ Why belay_first(const Taut *t, V3s places, const V3 *out, bool closed, Laid *to)
     const size_t spans = closed ? at.n : at.n - 1;
     for (size_t i = 0; i < spans; i++) {
         const size_t j = (i + 1) % at.n; const V3 a = at.p[i], b = at.p[j], u = ways.p[i], v = ways.p[j]; const float far = len(sub(b, a));
-        // The two sides of a thing with nothing said of which way round.
-        if (t->g && dot(u, v) < -0.85f && !out) {
-            Hit h;
-            if (bvh_ray(t->g, add(a, mul(u, 0.001f)), sub(b, a), 1.f, &h)) return solid_why(m, "from (%.3f, %.3f, %.3f) to (%.3f, %.3f, %.3f) is from one side of it to the other, and nothing says which way round: a place between them that it goes over", (double)X(a), (double)Y(a), (double)Z(a), (double)X(b), (double)Y(b), (double)Z(b));
+        // The two sides of a thing with nothing said of which way round: the shortest, where one is.
+        V3 by = NO_AXIS; Hit h;
+        if (t->g && dot(u, v) < -0.5f && !out && bvh_ray(t->g, add(a, mul(u, 0.001f)), sub(b, a), 1.f, &h)) {
+            float best = FLT_MAX; const V3 w = unit(sub(b, a)), x = any_side(w), y = cross(w, x); V3 all[16]; float high[16];
+            for (int q = 0; q < 16; q++) { const float r = (float)q / 16.f * FTAU; all[q] = add(mul(x, cosf(r)), mul(y, sinf(r))); high[q] = belay_high(t, a, b, all[q], 0.f); if (high[q] < best) { best = high[q]; by = all[q]; } }
+            // As far one way as another: over the top.
+            for (int q = 0; q < 16; q++) if (high[q] < best + far * 0.05f && Z(all[q]) > Z(by) + 0.01f) by = all[q];
         }
+        const bool round_it = len(by) > 0.5f;
         const size_t cuts = 16;
         for (size_t c = 0; c < cuts; c++) {
-            const float k = (float)c / (float)cuts; V3 p = lerp(a, b, k), n = unit(lerp(u, v, k));
+            const float k = (float)c / (float)cuts; V3 p = lerp(a, b, k), n = unit(round_it ? k < 0.5f ? lerp(u, by, k * 2.f) : lerp(by, v, k * 2.f - 1.f) : lerp(u, v, k));
             if (len(n) < 0.5f) n = u;
-            if (c && t->g) { Hit h; const float high = far * 0.8f + t->wide; if (bvh_ray(t->g, add(p, mul(n, high)), neg(n), high, &h)) p = add(p, mul(n, high - h.t + t->gap)); }
-            PUSH(m, l.p, p); PUSH(m, l.n, n); PUSH(m, l.held, c ? 0 : 1);
+            if (c && t->g) { const float high = far * 0.8f + t->wide; if (bvh_ray(t->g, add(p, mul(n, high)), neg(n), high, &h)) p = add(p, mul(n, high - h.t + t->gap)); }
+            PUSH(m, l.p, p); PUSH(m, l.n, n); PUSH(m, l.held, c ? LOOSE : FINGER);
         }
     }
-    if (!closed) { PUSH(m, l.p, LAST(at)); PUSH(m, l.n, LAST(ways)); PUSH(m, l.held, 1); }
+    if (!closed) { PUSH(m, l.p, LAST(at)); PUSH(m, l.n, LAST(ways)); PUSH(m, l.held, FINGER); }
     *to = l;
     return NULL;
 }
@@ -294,7 +317,10 @@ void belay_names(const RBelay *b, const char *out[4]) {
 typedef struct { Lie at; Latch of; float x; Text kind; } Set;
 
 static Lie seat_of(const Taut *t, const Laid *l, float x, const Latch *of) {
-    Mem *m = t->m; Outs o = mids(m, l, 0.f); const Out a = along(o, mostf(x - of->half, 0.f)), b = along(o, x + of->half), c = along(o, x);
+    Mem *m = t->m; Outs o = mids(m, l, 0.f);
+    // Round and round the first place has a strap on both of its sides.
+    if (l->closed) { const Outs one = AGAIN(o); x += along_of(o) + len(sub(o.p[0].p, LAST(o).p)); for (int k = 0; k < 2; k++) for (size_t i = 0; i < one.n; i++) PUSH(m, o, one.p[i]); }
+    const Out a = along(o, mostf(x - of->half, 0.f)), b = along(o, x + of->half), c = along(o, x);
     const V3 w = unit(sub(b.p, a.p)), n = flat_to(add(c.n, mul(add(a.n, b.n), 0.5f)), w); V3 mid = mul(add(a.p, b.p), 0.5f);
     const V3 reach = mul(w, of->half);
     return (Lie){add(mid, mul(n, belay_high(t, sub(mid, reach), add(mid, reach), n, of->broad) + 0.0004f)), w, cross(n, w)};
@@ -303,22 +329,35 @@ static Lie seat_of(const Taut *t, const Laid *l, float x, const Latch *of) {
 /// From `a` to `b` metres of a line, its new ends where `from` and `to` are.
 static Laid piece_of(Mem *m, const Laid *l, float a, float b, const Out *from, const Out *to) {
     Laid o = {0}; float far = 0.f;
-    if (from) { PUSH(m, o.p, from->p); PUSH(m, o.n, from->n); PUSH(m, o.held, 2); }
+    if (from) { PUSH(m, o.p, from->p); PUSH(m, o.n, from->n); PUSH(m, o.held, BAR_); }
     for (size_t i = 0; i < l->p.n + (l->closed ? 1 : 0); i++) {
         const size_t k = i % l->p.n; if (i) far += len(sub(l->p.p[k], l->p.p[i - 1]));
         if (far < a || far > b) continue;
-        PUSH(m, o.p, l->p.p[k]); PUSH(m, o.n, l->n.p[k]); PUSH(m, o.held, 0);
+        PUSH(m, o.p, l->p.p[k]); PUSH(m, o.n, l->n.p[k]); PUSH(m, o.held, l->held.p[k] == RUBS ? RUBS : LOOSE);
     }
-    if (to) { PUSH(m, o.p, to->p); PUSH(m, o.n, to->n); PUSH(m, o.held, 2); }
-    if (o.held.n && !from) o.held.p[0] = 1;
-    if (o.held.n && !to) o.held.p[o.held.n - 1] = 1;
+    if (to) { PUSH(m, o.p, to->p); PUSH(m, o.n, to->n); PUSH(m, o.held, BAR_); }
+    if (o.held.n && !from) o.held.p[0] = FINGER;
+    if (o.held.n && !to) o.held.p[o.held.n - 1] = FINGER;
     return o;
+}
+
+/// From a bar it goes on straight, and bends into the way it came by over `far`: no strap is folded askew round its buckle, none has a corner beside it.
+static void led(const Taut *t, Laid *l, bool last, V3 way, float far) {
+    const size_t n = l->p.n; const V3 at = last ? LAST(l->p) : l->p.p[0], up = last ? LAST(l->n) : l->n.p[0]; float gone = 0.f;
+    V3 was = at; far = leastf(far, long_of(l->p) * 0.45f);
+    for (size_t i = 1; i + 1 < n; i++) {
+        const size_t k = last ? n - 1 - i : i; const V3 p = l->p.p[k]; gone += len(sub(p, was)); was = p; if (gone >= far) break;
+        const float to = 1.f - eased(gone / far); const V3 across = unit(cross(up, way));
+        V3 q = sub(p, mul(across, dot(sub(p, at), across) * to)); const V3 u = l->n.p[k];
+        if (t->g) { const float need = rise(t->g, q, u, unit(cross(u, way)), t->wide, 0.006f, NULL) + t->gap; q = mad(q, u, mostf(need, 0.f)); }
+        l->p.p[k] = q;
+    }
 }
 
 /// A belt's right half goes under the far side of its frame: held there as well.
 static void under_side(Mem *m, Laid *l, const Lie *at, const Latch *q) {
     Laid o = {0};
-    for (size_t i = 0; i < l->p.n; i++) { PUSH(m, o.p, l->p.p[i]); PUSH(m, o.n, l->n.p[i]); PUSH(m, o.held, l->held.p[i]); if (!i) { PUSH(m, o.p, lie_put(at, v2(-q->left, 0.f), 0.0002f)); PUSH(m, o.n, lie_out(at)); PUSH(m, o.held, 2); } }
+    for (size_t i = 0; i < l->p.n; i++) { PUSH(m, o.p, l->p.p[i]); PUSH(m, o.n, l->n.p[i]); PUSH(m, o.held, l->held.p[i]); if (!i) { PUSH(m, o.p, lie_put(at, v2(-q->left, 0.f), 0.0002f)); PUSH(m, o.n, lie_out(at)); PUSH(m, o.held, BAR_); } }
     *l = o;
 }
 
@@ -423,7 +462,7 @@ static void ended(Loft o[4], const RBelay *b, const Taut *t, Laid *l, Ending end
         Lie at = {sub(add(l->p.p[i], mul(n, 0.0004f)), mul(w, of.left)), w, cross(n, w)};
         at.at = add(at.at, mul(n, belay_high(t, l->p.p[i], add(l->p.p[i], mul(w, of.half * 2.f)), n, of.broad)));
         latch_make(&o[1], kind, &at, (float)b->wide, (float)b->thick);
-        l->p.p[i] = lie_put(&at, v2(of.left, 0.f), of.high + of.r); l->n.p[i] = n; l->held.p[i] = 2;
+        l->p.p[i] = lie_put(&at, v2(of.left, 0.f), of.high + of.r); l->n.p[i] = n; l->held.p[i] = BAR_;
         ends[e] = (Ending){.how = ends[e].how, .latch = true, .bar = of.r};
     }
     (void)m;
@@ -459,7 +498,7 @@ Why belay_strap(Loft o[4], const RBelay *b, const Bvh *g) {
             const float x = sets[cut].x, half = sets[cut].of.half + 0.001f; float far = 0.f; Laid open = {0};
             const size_t many = whole.p.n; size_t from = 0;
             for (size_t i = 0; i < many; i++) { if (far >= x + half) { from = i; break; } far += len(sub(whole.p.p[(i + 1) % many], whole.p.p[i])); }
-            for (size_t i = 0; i < many; i++) { PUSH(m, open.p, whole.p.p[(from + i) % many]); PUSH(m, open.n, whole.n.p[(from + i) % many]); PUSH(m, open.held, 0); }
+            for (size_t i = 0; i < many; i++) { PUSH(m, open.p, whole.p.p[(from + i) % many]); PUSH(m, open.n, whole.n.p[(from + i) % many]); PUSH(m, open.held, whole.held.p[(from + i) % many]); }
             // Where the others are on what is left, and this one at both of its ends.
             Set was[16]; copy(was, sets, n * sizeof *was); size_t k = 0;
             for (size_t i = 0; i < n; i++) { const Set *s = &was[(cut + 1 + i) % n]; if (i + 1 < n) { sets[k] = *s; sets[k].x = euclid(s->x - far, all); k++; } }
@@ -475,6 +514,7 @@ Why belay_strap(Loft o[4], const RBelay *b, const Bvh *g) {
             if (n) return "a strap that goes round and has several buckles is laid as several straps, each from one buckle to the next";
             t.twice[0] = q->loose ? 0.f : wide; t.twice[1] = wide; t.over = thick * 1.05f;
             belay_drawn(&t, &whole, step);
+            led(&t, &whole, false, at.x, wide * 4.f); led(&t, &whole, true, neg(at.x), wide * 4.f); faced(&t, &whole, step, 10);
             piece(o, b, &t, &whole, ends);
             return NULL;
         }
@@ -502,12 +542,15 @@ Why belay_strap(Loft o[4], const RBelay *b, const Bvh *g) {
         if (l.p.n < 2) return "a buckle has no strap beside it";
         Ending two[2] = {now, s ? (Ending){.latch = true, .bar = s->of.r} : ends[1]};
         // The first and the last of a line that ends at a ring keep that.
-        if (!has && ends[0].latch) l.held.p[0] = 2;
-        if (!s && ends[1].latch) l.held.p[l.held.n - 1] = 2;
+        if (!has && ends[0].latch) l.held.p[0] = BAR_;
+        if (!s && ends[1].latch) l.held.p[l.held.n - 1] = BAR_;
         for (int e = 0; e < 2; e++) t.twice[e] = (two[e].latch && !two[e].loose) || (o[0].woven && IS(two[e].how, "sewn")) ? wide : 0.f;
         t.over = thick * 1.05f;
         // What it runs through without a cut lifts it over a bar, once it lies.
         if (!lies) belay_drawn(&t, &l, step);
+        if (has) led(&t, &l, false, was.x, wide * 4.f);
+        if (s) led(&t, &l, true, neg(at.x), wide * 4.f);
+        if (has || s) faced(&t, &l, step, 10);
         float begun = has ? from : 0.f;
         for (size_t k = 0; k < n; k++) {
             const Set *q = &sets[k]; if (!q->of.whole || q->x < begun || (s && q->x > s->x)) continue;

@@ -503,7 +503,7 @@ static void one_buckle(Bound *b, RBelay *l, Val v, double usual) {
         if (n != 2 || !is_text(p[0]) || !numbered(p[1])) { star_fail(s, "%s is how far along (.5), a kind (\"side\"), both (\"side\", .4), or a list of such pairs", what); return; }
         o.kind = said(p[0]); o.at = num(s, p[1], what);
     }
-    if (BAD || !call_word(s, o.kind, LATCHES, 6, what)) return;
+    if (BAD || !call_word(s, o.kind, LATCH_KINDS, 6, what)) return;
     if (!among(o.at, 0., 1.)) { star_fail(s, "%s: how far along it is goes from 0 to 1, not %g", what, o.at); return; }
     ADD(l->buckles, o);
 }
@@ -589,7 +589,7 @@ CALL(forge_roll) {
 CALL(forge_buckle) {
     UNUSED_;
     OPTIONS(b, "buckle", 1, "kind", "wide", "thick");
-    RLatch o = {.kind = WORD("kind", "side", LATCHES)};
+    RLatch o = {.kind = WORD("kind", "side", LATCH_KINDS)};
     o.wide = WITHIN("wide", 0.025, 0.004, 0.2);
     o.thick = WITHIN("thick", within(o.wide * 0.06, 0.0009, 0.004), 0.0004, 0.02);
     return KIT(FORGED_THING_LATCH, latch, o);

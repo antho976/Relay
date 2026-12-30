@@ -1,0 +1,29 @@
+What is strapped, buckled, lashed, tied or wound: laid over what is already there, drawn taut, never through it, with its ends made. Give the places it goes over, not its way:
+the shortest taut way between them is found, over edges and straight across hollows. Metres. Each call is a kit: a.add(it) puts in all its materials.
+```
+box = solid.box((.32, .22, .14), at=(0, 0, .07), bev=.006)
+a = Asset("SM_Bundle"); a.add(box, "Canvas")
+round_ = lambda x: [(x, 0, .14), (x, .11, .07), (x, 0, 0), (x, -.11, .07)]                    # one place on each side it goes round
+webs = [forge.strap(round_(x), over=box, closed=True, of="webbing", buckle=("side", .1)) for x in (-.1, .1)]
+for w in webs: a.add(w)
+a.add(forge.cord([(0, 0, .14), (.16, 0, .07), (0, 0, 0), (-.16, 0, .07)], over=[box] + webs, closed=True, tie="bow"), "Cord")
+roll = forge.roll(.3, .045, tied=[-.1, .1]).move(at=(0, .03, .19)); a.add(roll, "Wool")
+a.texture({"Canvas": tex.like("canvas"), "Webbing": tex.like("webbing", color="#30343a"), "Plastic": tex.like("plastic", color="#1c1c1e"),
+    "Thread": tex.like("linen"), "Cord": tex.like("cord"), "Wool": tex.like("wool")}, size=2048).done()
+```
+forge.strap(pts, over=solid | kit | asset | [all it lies on], wide=.025, of="leather"|"webbing", thick=)  over= is what it lies on, all of it at once (body, bag and arm; a solid.file of 300000 triangles too): what is left out it goes through
+  ends="sewn" (webbing turned under, a box with a cross) | "tail" hangs free by its weight | "ring" a D-ring | "hook" a snap hook | "seam" goes into a seam | "rivets" | "plain";
+    a pair for each its own: ends=("sewn", "tail")   closed=True round and back to the first place   out=(0, 0, 1) which side of a thing it lies on, where the places do not say
+  buckle= in it, the strap round its bars and sewn back: "side" (release, two halves) "ladder" (one half drawn through) "slider" (tri-glide) "frame" (tongue, holes, keepers)
+    "ring" "loop"; how far along: ("side", .4); several: [("slider", .2), ("side", .6)]. (closed: 0 is the first place; one buckle, else one strap from each to the next)
+  tail=.08 left free past a buckle or an end; hang=True it hangs there, else it lies under a keeper   sewn= along both edges   stitch=.0028
+  Materials: Webbing or Strap, Thread, Steel (leather: Brass), Plastic
+forge.buckle(kind, wide=.025, thick=)  one alone, flat at the origin, a strap along X: those six, "d-ring" "hook" "carabiner" (.move(at=, rot=))
+forge.cord(pts, over=, r=.0025, out=)  closed=True with tie="reef" (square knot) "bow" "overhand" "none", the knot at the first place; tail= its ends, bow= its loops
+  ends="melted" | "knot" (a stopper) | "whipped" (Thread) | "frayed" | "plain", or a pair. Places in the air are gone to straight: through an eye, round a post in over=
+forge.wrap(on, a, b, of="leather"|"tape"|"cloth"|"cord")  wound round a grip or a pole, a and b in the middle of it (Wrap Tape Cloth Cord): wide=.022 lap=.3 over the turn before
+  thick=  bound=True thread over both ends; "cord": turn beside turn, a lashing, thick=.004
+forge.roll(wide=.45, r=.07, thick=, loose=.4, tied=[x, ..], seed=1)  a blanket, a mat, paper, along X: every layer there at its ends; drawn in where it is tied (put a strap round it there)
+Usual sizes: webbing 20, 25, 38, 50 mm, 1.5 thick; pack hip belt 38; sandal strap 15, leather belt 35 by 3.5, harness 25 to 40; stitches 3 mm, thread .8; string r=.001, paracord r=.002,
+  lashing rope r=.004 to .008 (tex.like("rope")). A buckle is made to the strap's width. All in true millimetres: build the thing at its true size
+On a body: f.strap(): sewing. Straight from ring to ring, or on staples: forge.strap(pts, on=): art_spec("forge")

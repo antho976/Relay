@@ -16,4 +16,6 @@ const char *make_hatted(Mem *m, const RHat *h, V3s pts, V3 neck, const Mesh *wit
 const char *make_saddled(Mem *m, const RSaddle *s, unsigned threads, Mesh *out);
 /// A wire or a strap on what it is tied to; what holds two things together.
 const char *make_tied(void *writer, Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out);
+/// All the parts of a strap that lies on something: forge.h `tie_laid`.
+const char *make_strapped(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh out[4], bool has[4]);
 const char *make_fastened(void *writer, Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out);

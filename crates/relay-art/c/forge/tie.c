@@ -178,7 +178,7 @@ static Why strapped(Loft o[3], const RLash *s, const Bvh *on) {
 }
 
 /// A tree over what a mesh's faces are cut into, each from its first corner.
-Why tie_make(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out) {
+static Bvh tree_of(Mem *m, const Mesh *on, unsigned threads) {
     Tri3s tris = {0};
     for (size_t f = 0; f < faces_of(on); f++) {
         size_t a = AT(on->from, f), b = AT(on->from, f + 1);
@@ -186,17 +186,26 @@ Why tie_make(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out)
         for (size_t k = a + 1; k + 1 < b; k++) PUSH(m, tris, (Tri3){{V(a), V(k), V(k + 1)}});
         #undef V
     }
-    Bvh g = bvh_new(m, tris, threads);
-    if (!g.tris.n) return "there is nothing of what it is fastened to";
+    return bvh_new(m, tris, threads);
+}
+Why tie_laid(Mem *m, const RLine *l, const Mesh *on, unsigned threads, Mesh out[4], bool has[4]) {
+    Mem own; mem_open(&own);
+    const Bvh g = tree_of(&own, on, threads); Loft k[4]; for (size_t i = 0; i < COUNT(k); i++) k[i] = loft_new(&own);
+    Why why = !g.tris.n ? "there is nothing of what it lies on" : l->is == LINE_SWATHE ? swathe_round(k, &l->swathe, &g) : l->belay->cord ? hitch_cord(k, l->belay, &g) : belay_strap(k, l->belay, &g);
+    if (why) why = solid_why(m, "%s", why);
+    for (size_t i = 0; i < COUNT(k); i++) { has[i] = !why && !loft_none(&k[i]); if (has[i]) { const Mesh one = loft_mesh(&k[i], threads); out[i] = mesh_copy(m, &one); } }
+    mem_close(&own);
+    return why;
+}
+
+Why tie_make(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out) {
     if (t->what.is == LINE_BELAY || t->what.is == LINE_SWATHE) {
-        Loft k[4]; for (size_t i = 0; i < COUNT(k); i++) k[i] = loft_new(m);
-        Why no = t->what.is == LINE_SWATHE ? swathe_round(k, &t->what.swathe, &g) : t->what.belay->cord ? hitch_cord(k, t->what.belay, &g) : belay_strap(k, t->what.belay, &g);
-        if (no) return no;
-        if (t->part >= COUNT(k)) return "no such part";
-        if (loft_none(&k[t->part])) return "there is nothing of it in that stuff";
-        *out = loft_mesh(&k[t->part], threads);
-        return NULL;
+        Mesh all[4]; bool has[4]; const Why why = tie_laid(m, &t->what, on, threads, all, has); if (why) return why;
+        if (t->part >= 4 || !has[t->part]) return "there is nothing of it in that stuff";
+        *out = all[t->part]; return NULL;
     }
+    Bvh g = tree_of(m, on, threads);
+    if (!g.tris.n) return "there is nothing of what it is fastened to";
     Loft o[3] = {loft_new(m), loft_new(m), loft_new(m)};
     bool wire = t->what.is == LINE_WIRE;
     Why why = wire ? wired(o, &t->what.wire, &g) : strapped(o, t->what.strap, &g);

@@ -9,6 +9,8 @@
 // run: all ../tests/c_recipe/written.txt
 // run: all ../tests/c_recipe/forged.txt
 // run: all ../tests/c_recipe/worn.txt
+// run: all ../tests/c_recipe/strapped.txt
+// run: spoil ../tests/c_recipe/strapped.txt 1500
 // run: all ../tests/c_recipe/figure.txt
 // run: all ../tests/c_recipe/clip.txt
 // run: all ../tests/c_recipe/robots.txt

@@ -2,9 +2,9 @@
 // strap's breadth, with the bars it goes round where they are and nothing between them that it would have to go through.
 #include "forge/belay.h"
 
-const char *const LATCHES[9] = {"side", "frame", "ladder", "slider", "ring", "loop", "d-ring", "hook", "carabiner"};
+const char *const LATCH_KINDS[9] = {"side", "frame", "ladder", "slider", "ring", "loop", "d-ring", "hook", "carabiner"};
 enum { SIDE, FRAME, LADDER, SLIDER, RING, LOOP, D_RING, HOOK, CARABINER };
-static int which(Text kind) { for (size_t i = 0; i < COUNT(LATCHES); i++) if (IS(kind, LATCHES[i])) return (int)i; return -1; }
+static int which(Text kind) { for (size_t i = 0; i < COUNT(LATCH_KINDS); i++) if (IS(kind, LATCH_KINDS[i])) return (int)i; return -1; }
 /// A buckle for a strap twice as broad is not twice as thick.
 static float by_of(float wide) { return withinf(powf(wide / 0.025f, 0.65f), 0.45f, 2.4f); }
 
@@ -75,7 +75,7 @@ static void side(Loft *k, const Lie *w, float b, float wide) {
 static void ladder(Loft *k, const Lie *w, float b, float wide) {
     Mem *m = k->m; const float all = wide + 0.0072f * b;
     slab(k, w, slab_at(m, 0.f, 0.f, 0.0284f * b, all, 0.0032f * b), THE(Faces2, slab_at(m, -0.0001f * b, 0.f, 0.0212f * b, wide + 0.0012f * b, 0.0009f * b)), 0.0014f * b, 0.0040f * b, 0.0010f * b);
-    slab(k, w, slab_at(m, -0.0046f * b, 0.f, 0.0021f * b, all - 0.0030f * b, 0.0003f * b), (Faces2){0}, 0.0016f * b, 0.0034f * b, 0.0005f * b);
+    slab(k, w, slab_at(m, -0.0046f * b, 0.f, 0.0021f * b, all - 0.0030f * b, 0.0008f * b), (Faces2){0}, 0.0016f * b, 0.0034f * b, 0.0004f * b);
     bar(k, w, 0.0032f * b, 0.0036f * b, 0.0015f * b, all / 2.f - 0.0012f * b);
     // The lip a thumb lifts to let it run.
     const Lie lip = {lie_put(w, v2(0.0122f * b, 0.f), 0.0044f * b), unit(add(mul(w->x, 0.90f), mul(lie_out(w), 0.43f))), w->y};

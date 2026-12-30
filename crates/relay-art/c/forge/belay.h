@@ -5,7 +5,7 @@
 #include "mesh/bvh.h"
 
 /// A line that lies on something: the places of its underside, the way out there, and which of them stay where they were put.
-typedef struct { V3s p, n; Flags held; bool closed; } Laid;
+typedef struct { V3s p, n; Flags held; bool closed; } Laid;       // held: how, belay.c
 typedef struct {
     Mem *m;
     const Bvh *g;                                                           // what it lies on; NULL: the air

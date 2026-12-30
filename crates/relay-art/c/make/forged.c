@@ -42,6 +42,7 @@ const char *make_saddled(Mem *m, const RSaddle *s, unsigned threads, Mesh *out) 
 const char *make_tied(void *writer, Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out) {
     return forge_tied(m, t, on, &(ForgeNeeds){.threads = threads, .of = writer, .written = forge_written}, out);
 }
+const char *make_strapped(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh out[4], bool has[4]) { return tie_laid(m, &t->what, on, threads, out, has); }
 const char *make_fastened(void *writer, Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out) {
     return forge_fastened(m, f, a, b, &(ForgeNeeds){.threads = threads, .of = writer, .written = forge_written}, out);
 }

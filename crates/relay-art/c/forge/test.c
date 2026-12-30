@@ -4,11 +4,15 @@
 //   test kinds             every kind of weapon, and every kind of gun with the words it may have
 //   test worn <n>          n hats, n helmets and n sheets, each on a head of its own or bent its own way, and their light makes
 //   test spoil <file> <n>  n things of that file whose words were changed: each is made, or refused with a reason
+//   test laid <file>       each strap, cord and wrap on a block a metre across: never through it, every part closed, each stuff that is told is there
 //   test race <file> <n>   n threads, each with every fifth line of the file and 3 threads of its own
 //   test close             what was wrong when each was looked at from arm's length (cloud/19.md): how far from it each is now
 //   test speed <words>     one call, ten times: `test speed 'forge.sword("arming")' 1`
 // run: all ../tests/c_recipe/forged.txt
 // run: all ../tests/c_recipe/worn.txt
+// run: all ../tests/c_recipe/strapped.txt
+// run: laid ../tests/c_recipe/strapped.txt
+// run: spoil ../tests/c_recipe/strapped.txt 150
 // run: kinds
 // run: worn 6
 // run: close
@@ -482,6 +486,36 @@ static void close_(void) {
     edges("forge.halberd(\"halberd\")", "Blade"); edges("forge.hammer(\"war\")", "Steel"); edges("forge.axe(\"battle\")", "Blade");
 }
 
+/// What lies on the block lies on it: no point of it further in than a hair, no edge of it open.
+static void laid_(const Lines *l) {
+    ForgeNeeds by = {2, NULL, letters};
+    for (size_t i = 0; i < l->n; i++) {
+        Mem m; mem_open(&m); CallStore said; char name[90], room[400]; snprintf(room, sizeof room, "%.*s", (int)(l->len[i] < 399 ? l->len[i] : 399), l->at[i]); snprintf(name, sizeof name, "%.*s", (int)(l->len[i] < 80 ? l->len[i] : 80), l->at[i]);
+        if (!run(&m, l->at[i], l->len[i], &said)) { wants(false, "is made", name, 0.); mem_close(&m); continue; }
+        const Mesh on = block(&m, 1., 1., 1.); const RParts *parts = &LAST(said.recipe.assets).parts; size_t many = 0;
+        for (size_t p = 0; p < parts->n; p++) {
+            const RShape *s = &parts->p[p].shape; const RTie *tie = forge_tie(s); const RForged *f = forge_of(s); Mesh one = {0}; float deep = 0.f;
+            if (!tie && !f) continue;
+            const char *why = tie ? forge_tied(&m, tie, &on, &by, &one) : forge_make(&m, f, &by, &one); many++;
+            if (why) { printf("%s\n", why); wants(false, "is made", name, (double)p); continue; }
+            for (size_t q = 0; tie && q < one.at.n; q++) { const V3 a = one.at.p[q]; deep = mostf(deep, 0.5f - mostf(mostf(fabsf(X(a)), fabsf(Y(a))), fabsf(Z(a)))); }
+            // What goes into a seam, a rivet, a tucked end and a frayed one go in on purpose.
+            const bool in = strstr(room, "seam") || strstr(room, "rivets") || strstr(room, "frayed") || strstr(room, "\"cord\"");
+            wants(in || deep < 0.0028f, "into the block by", name, (double)deep);
+            // Each edge as often one way as the other.
+            one = mesh_weld(&m, &one, 1e-6f, 1); uint64_t way = 0; double all = 0.;
+            for (size_t c = 0; c < faces_of(&one); c++) for (uint32_t k = one.from.p[c], n = one.from.p[c + 1] - k, e = 0; e < n; e++) {
+                const uint64_t a = one.corners.p[k + e] + 1u, b = one.corners.p[k + (e + 1) % n] + 1u, h = (a * 0x9E3779B97F4A7C15u) ^ (b * 0xC2B2AE3D27D4EB4Fu), g = (b * 0x9E3779B97F4A7C15u) ^ (a * 0xC2B2AE3D27D4EB4Fu);
+                way += h * h; way -= g * g; all++;
+            }
+            // A stitch is open at both its ends, down in the strap.
+            wants((tie && tie->part == 2) || (!way && all > 0.), "every edge has two faces", name, all);
+        }
+        wants(many > 0, "has parts", name, (double)many);
+        mem_close(&m);
+    }
+}
+
 /// A thing's words with some of them changed: a number for another, a word for another, a piece gone.
 static void spoil(Tally *t, const Lines *l) {
     // Larger by a half at most: the calls hold sizes within limits, and past those both languages fill the memory.
@@ -491,9 +525,9 @@ static void spoil(Tally *t, const Lines *l) {
     if (run(&m, l->at[i], l->len[i], &said)) for (size_t a = 0; a < said.recipe.assets.n; a++) {
         const RParts *parts = &said.recipe.assets.p[a].parts;
         if (parts->n < 2) continue;
-        const RForged *f = forge_of(&parts->p[1 + roll(parts->n - 1)].shape); RForged g;
-        if (!f || f->what.is == FORGED_THING_GUN) continue;
-        Text x = recipe_debug(&m, recipe_way_RForged(), f); size_t n = 0; uint32_t often = 2 + roll(30);
+        const RShape *shape_ = &parts->p[1 + roll(parts->n - 1)].shape; const RForged *f = forge_of(shape_); RForged g; const RTie *tie = f ? NULL : forge_tie(shape_); RLine laid;
+        if (tie ? tie->what.is != LINE_BELAY && tie->what.is != LINE_SWATHE : !f || f->what.is == FORGED_THING_GUN) continue;
+        Text x = tie ? recipe_debug(&m, recipe_way_RLine(), &tie->what) : recipe_debug(&m, recipe_way_RForged(), f); size_t n = 0; uint32_t often = 2 + roll(30);
         for (size_t k = 0; k < x.n && n < (1 << 16) - 64;) {
             char c = x.p[k], was = k ? x.p[k - 1] : ' ';
             if (((c >= '0' && c <= '9') || c == '-') && strchr(" ([", was)) {
@@ -513,7 +547,11 @@ static void spoil(Tally *t, const Lines *l) {
             if (c == '"' && !roll(400)) to[n++] = 'x';
         }
         if (getenv("SPOILT")) fprintf(stderr, "%.*s\n", (int)n, to);
-        if (recipe_read(&m, recipe_way_RForged(), (Text){to, n}, &g)) thing(t, &m, &g.what, &by); else t->refused++;
+        if (tie) {
+            RTie odd = *tie; const Mesh on = block(&m, 1., 1., 1.); Mesh out = {0};
+            if (!recipe_read(&m, recipe_way_RLine(), (Text){to, n}, &laid)) { t->refused++; continue; }
+            odd.what = laid; const char *why = forge_tied(&m, &odd, &on, &by, &out); if (why) refused(t, why); else count_mesh(t, &out);
+        } else if (recipe_read(&m, recipe_way_RForged(), (Text){to, n}, &g)) thing(t, &m, &g.what, &by); else t->refused++;
     }
     free(to);
     mem_close(&m);
@@ -532,6 +570,7 @@ int main(int n, char **a) {
         return 0;
     } else if (n > 2) {
         Lines l = load(a[2]); int many = n > 3 ? atoi(a[3]) : 0;
+        if (!strcmp(a[1], "laid")) { laid_(&l); free(l.text); printf("%zu faults\n", faults); return faults > 0; }
         if (!strcmp(a[1], "all")) every(&t, &l, 2, 1);
         else if (!strcmp(a[1], "race")) {
             pthread_t on[8]; Racer r[8] = {0};

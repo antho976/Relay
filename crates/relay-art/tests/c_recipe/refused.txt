@@ -357,6 +357,14 @@ forge.dial("PSI", .05) # dial() `r` should be a number, not string `"PSI"` || su
 forge.clock(time="10:09") # clock() `time` should be a list or tuple, not string `"10:09"` || such as forge.clock(.08, time=(10, 9))
 forge.strap([(0, 0, 0)]) # strap() `pts` is two points or more, from its one end to the other || such as forge.strap([(0, 0, 0), (.3, 0, 0)])
 forge.strap([(0, 0, 0), (1, 0, 0)], width=.03) # strap() has no option `width` || use `wide`
+forge.strap([(0, 0, 0), (1, 0, 0)], over=s, buckle="clip") # strap() `buckle` is side, frame, ladder, slider, ring, loop, not "clip"
+forge.strap([(0, 0, 0), (1, 0, 0)], over=s, closed=True) # closed=True goes round through 3 places or more
+forge.strap([(0, 0, 0), (1, 0, 0)], over=s, on=s) # strap(over=) is laid on what lies there
+forge.cord([(0, 0, 0), (0, 0, 0)], over=s) # has the same place twice, one after the other
+forge.cord([(0, 0, 0), (1, 0, 0), (0, 1, 0)], over=s, closed=True, tie="granny") # cord() `tie` is one of reef, bow, overhand, none, not "granny"
+forge.wrap(s, (0, 0, 0), (0, 0, 0)) # wrap(): from a to b is 0.004 to 5 m, not 0
+forge.roll(r=-1) # roll() `r` is from 0.003 to 1.5, not -1
+forge.buckle("clasp") # buckle() `kind` is one of side, frame, ladder, slider, ring, loop, d-ring, hook, carabiner, not "clasp"
 forge.wire([(0, 0, 0), (1, 0, 0)]) # wire() needs `on` || such as forge.wire([(0, 0, .6), (.1, 0, .6)], on=s)
 forge.fasten(s) # fasten() needs `b` || such as forge.fasten(band, wood, "nails")
 forge.boards(1, 2) # boards() `size` should be a list or tuple, not int `1` || such as forge.boards((1, 2))
