@@ -663,6 +663,18 @@ static void tell_gap(Told *t, const Data *part) {
     }
 #undef POINT
 }
+/// A layer that says where glass is clear, on what is no glass: it says nothing there.
+static void tell_clear(Told *t) {
+    const RAssetRecipe *r = t->recipe;
+    for (size_t i = 0; r->texture && i < r->texture->mats.n; i++) {
+        const RTextMat *of = &r->texture->mats.p[i];
+        bool said = false, glass = false;
+        for (size_t k = 0; k < of->b.layers.n; k++) said |= of->b.layers.p[k].clear != NULL;
+        for (size_t k = 0; k < r->stuffs.n; k++) if (recipe_alike(r->stuffs.p[k].name, of->a)) glass = r->stuffs.p[k].glass > 0.;
+        if (!said || glass) continue;
+        tell(t, "clear", false, jot_fmt(t->m, "a layer of %.*s says clear=, and it is no glass: nothing is seen through", (int)of->a.n, of->a.p), jot_fmt(t->m, "material(\"%.*s\", glass=1); a hole in it: alpha=", (int)of->a.n, of->a.p), SIZE_MAX);
+    }
+}
 static void made_so(Told *t, const Data *part) {
     const RAssetRecipe *r = t->recipe;
     size_t open = 0, tight = 0, of_open = SIZE_MAX, of_tight = SIZE_MAX;
@@ -693,6 +705,7 @@ static void made_so(Told *t, const Data *part) {
     tell_toothed(t, part);
     tell_dark(t, part);
     tell_gap(t, part);
+    tell_clear(t);
 }
 
 CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const CheckRules *rules, unsigned threads) {

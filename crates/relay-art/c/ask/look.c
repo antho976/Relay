@@ -317,6 +317,7 @@ LookMats look_of(const LookKit *k, const Look *look, const char *const *names, s
 
 // ---- what an ask says, over it
 static void set(float *t, MaybeF v) { if (v.is) *t = v.x; }
+static float usual_of(const Picture *p, int k) { double sum = 0.; for (size_t i = 0; i < p->wide * p->high; i++) sum += p->px[i].c[k]; return (float)(sum / (double)(p->wide * p->high) / 255.); }
 static float brightest(V3 c) { return mostf(mostf(c.c[0], c.c[1]), c.c[2]); }
 bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *from, LookMat *out, const char **why) {
     static const V3 ONE = {{1.f, 1.f, 1.f}};
@@ -329,7 +330,12 @@ bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *fr
     of.guessed = of.guessed && !(anew || ask->glass.is || ask->emit.is || ask->maps[0] || ask->tile);
     if (ask->color.is) o->color = ask->color.at;
     // Said anew, a surface is what is said: a picture of roughness no longer has its say.
-    if (ask->rough.is || ask->metal.is) o->orm_map = (MatLaid){0};
+    if ((ask->rough.is || ask->metal.is) && o->orm_map.of) {
+        // Of the two what was not said stays as the picture had it on the whole: a file's own number is 1 where a picture says it, and leather was metal.
+        if (!ask->rough.is) o->rough *= usual_of(o->orm_map.of, 1);
+        if (!ask->metal.is) o->metal = o->metal * usual_of(o->orm_map.of, 2) >= .5f ? 1.f : 0.f;
+        o->orm_map = (MatLaid){0};
+    }
     if (ask->glass.is) o->clear_map = (MatLaid){0};
     if (ask->glass.is && ask->glass.x > 0.f && !ask->like && was->mat.glass <= 0.f) {
         o->metal = o->rough = 0.f;
