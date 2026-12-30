@@ -13,7 +13,7 @@ static inline V3 mimic_none(void) { return v3(0.f, 0.f, 0.f); }
 bool mimic_solved(Mem *m, double *a, double *b, size_t n, size_t wide);  // a x = b for `wide` columns of b, by rows; b becomes x. False: there is none
 bool mimic_ball(V3s at, V3 *mid, float *r);                              // the ball points lie on, by least squares
 
-// ---- eyes.c: a ball and its lids, as seen from its middle: how far across (0 ahead, above it outward) and how far up, both as angles
+// ---- eyes.c: a ball and its lids, as seen from its middle: how far aside, and how far up about the line through both its corners, which is what a lid turns about
 enum { MIMIC_COLS = 49 };
 typedef struct {
     bool is, lids; V3 mid; float r; V3 ahead, across, up; Bvh ball;      // lids: some of it is open and skin lies round that
@@ -51,6 +51,7 @@ float mimic_angle(const MimicMouth *k, V3 p, float *out);                // roun
 float mimic_line(const MimicMouth *k, float angle, float *out);          // how high the line between the lips is there
 float mimic_outer(const MimicHead *h, const MimicMouth *k, float angle, float z);   // how far out from the axis the skin lies at a height, from outside; 0: one looks through
 Ids mimic_is(const MimicHead *h);
+Ids mimic_weld(Mem *m, const MimicHead *h, Flags *above);                 // by point the first of its place; of the lips each its own, though they lie on each other. above: it is of the skin over the line between them
 void mimic_skin(Mem *m, MimicHead *h);                                   // the tree over its skin, made anew
 bool mimic_said(const MimicAsk *a, const char *name, size_t many, V3 *out);
 void mimic_note(Mem *m, MimicHead *h, const char *how, ...) __attribute__((format(printf, 3, 4)));

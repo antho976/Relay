@@ -3,11 +3,11 @@
 #include "base/sort.h"
 
 #define DEG 0.017453292f
-enum { ACROSS = 25, ARCH_A = 49, ARCH_Z = 40 };
+enum { ACROSS = 25, ARCH_A = 145, ARCH_Z = 40 };
 /// What one of its points is on the usual face. tri: UINT32_MAX for none.
 typedef struct { uint32_t tri, weld; V3 q, n; float by[3], own; bool right, above; } Lies;
 LIST(Lies, Lieses);
-typedef struct { uint32_t v; float across, up, far, clear, wide; bool over; } Lid;       // clear: how far off the ball it is; wide: how much of a lid's it is
+typedef struct { uint32_t v; float across, up, far, clear, wide, off, side; bool over; } Lid;  // clear: how far off the ball it is; wide: how much of a lid's it is; off: how far from the lid's edge along the skin, in the ball's size
 LIST(Lid, Lids);
 typedef struct { uint32_t v; float t, by; bool over; } Lip;                                // t: across, 0 to ACROSS - 1; by: how much it follows where the lips are drawn to
 LIST(Lip, Lips);
@@ -29,7 +29,7 @@ static float much(const Work *w, int shape) {
 
 // ---- where each point lies
 static void lies_on(Mem *m, Work *w) {
-    const MimicHead *h = w->h; const Mesh *g = &h->f->mesh; const Scan *s = &w->lore->scan; const CageNet *net = &AT(s->base.nets, 0); const MimicMouth *k = &h->mouth; Floats above = {0}; const Ids same = open_same(m, g->at);
+    const MimicHead *h = w->h; const Mesh *g = &h->f->mesh; const Scan *s = &w->lore->scan; const CageNet *net = &AT(s->base.nets, 0); const MimicMouth *k = &h->mouth; Flags above = {0}; const Ids weld = mimic_weld(m, h, &above);
     Tris all[3] = {{0}, {0}, {0}}; Bvh tree[3];
     // A place over the line between the lips is looked for on the upper lip alone, and one under it on the lower: where they meet the two are one place.
     for (size_t f = 0; f < cage_faces(net); f++) {
@@ -38,19 +38,14 @@ static void lies_on(Mem *m, Work *w) {
         for (size_t i = 2; !in && i < n; i++) { const Tri t = {{v[0], v[i - 1], v[i]}}; PUSH(m, all[2], t); if (low < n) PUSH(m, all[1], t); if (up < n) PUSH(m, all[0], t); }
     }
     for (int i = 0; i < 3; i++) { Tri3s t = {0}; for (size_t j = 0; j < all[i].n; j++) PUSH(m, t, ((Tri3){{AT(s->base.on, all[i].p[j].v[0]), AT(s->base.on, all[i].p[j].v[1]), AT(s->base.on, all[i].p[j].v[2])}})); tree[i] = bvh_new(m, t, h->threads); }
-    SIZED(m, above, g->at.n); FILL(above, 0.f);
-    for (size_t t = 0; t < faces_of(g); t++) { const uint32_t *v = &AT(g->corners, t * 3 + 2) - 2; const V3 c = mul(add(add(g->at.p[v[0]], g->at.p[v[1]]), g->at.p[v[2]]), 1.f / 3.f); const float d = c.c[2] - mimic_line(k, mimic_angle(k, c, NULL), NULL); for (int i = 0; i < 3; i++) above.p[v[i]] += d; }
     const V3s up = rig_smooth_normals(m, g);
     SIZED(m, w->lies, g->at.n);
-    Ids other = {0}; SIZED(m, other, g->at.n); FILL(other, UINT32_MAX);
     for (size_t v = 0; v < g->at.n; v++) {
-        Lies l = {.tri = UINT32_MAX, .weld = (uint32_t)v, .above = above.p[v] > 0.f}; const V3 p = g->at.p[v]; float far; Near at;
+        Lies l = {.tri = UINT32_MAX, .weld = AT(weld, v), .above = above.p[v]}; const V3 p = g->at.p[v]; float far; Near at;
         const float a = mimic_angle(k, p, &far); const bool near = a > k->from - 0.05f && a < k->to + 0.05f && fabsf(p.c[2] - mimic_line(k, a, NULL)) < 0.7f * k->wide;
-        // Two of one place are one, but over and under a cut.
-        const uint32_t r = AT(same, v); if (!near || l.above == (above.p[r] > 0.f)) l.weld = r; else { if (other.p[r] == UINT32_MAX) other.p[r] = (uint32_t)v; l.weld = other.p[r]; }
         if (w->is.p[v] == IS_SKIN) {
             V3 q = mimic_warped(&w->fit->there, p); l.right = q.c[0] < 0.f; q.c[0] = fabsf(q.c[0]);
-            const int which = near ? !l.above : 2;
+            const int which = near ? l.above : 2;
             if (bvh_nearest(&tree[which], q, 5.f, &at)) {
                 const Tri t = AT(all[which], at.tri); const Carried c = skull_shares(at.at, t, s->base.on); float own = 0.f;
                 l.tri = w->tris.n > UINT32_MAX - 1 ? UINT32_MAX : (uint32_t)w->tris.n; PUSH(m, w->tris, t);
@@ -76,6 +71,33 @@ static void lies_on(Mem *m, Work *w) {
 }
 
 // ---- lids
+/// How far each is from the edge along the skin: a brow that hangs over the lid is near it through the air and far along the way the lid is drawn.
+typedef struct { uint32_t to, next; float far; } Way_;
+LIST(Way_, Ways_);
+static void from_edge(Mem *to, const Work *w, const MimicEye *e, Lids l) {
+    Mem own, *m = &own; const V3s at = w->h->f->mesh.at; Ids first = {0}, of = {0}, line = {0}; Ways_ ways = {0}; Flags in = {0}; Floats best = {0};
+    (void)to;
+    mem_open(m);
+    SIZED(m, of, at.n); FILL(of, UINT32_MAX);
+    for (size_t i = 0; i < l.n; i++) {
+        const uint32_t v = AT(w->lies, l.p[i].v).weld;
+        if (AT(of, v) == UINT32_MAX) { of.p[v] = (uint32_t)best.n; PUSH(m, best, FAR_OFF); PUSH(m, first, UINT32_MAX); PUSH(m, in, 0); }
+        best.p[of.p[v]] = leastf(best.p[of.p[v]], l.p[i].off);
+    }
+    for (size_t i = 0; i < w->beside.n; i++) {
+        const uint32_t a = of.p[w->beside.p[i].a], b = of.p[w->beside.p[i].b]; const float d = len(sub(at.p[w->beside.p[i].a], at.p[w->beside.p[i].b])) / e->r;
+        if (a == UINT32_MAX || b == UINT32_MAX) continue;
+        PUSH(m, ways, ((Way_){b, first.p[a], d})); first.p[a] = (uint32_t)ways.n - 1;
+        PUSH(m, ways, ((Way_){a, first.p[b], d})); first.p[b] = (uint32_t)ways.n - 1;
+    }
+    for (size_t i = 0; i < best.n; i++) if (best.p[i] == 0.f) { PUSH(m, line, (uint32_t)i); in.p[i] = 1; }
+    for (size_t i = 0; i < line.n && line.n < 40 * best.n + 40; i++) {
+        const uint32_t a = line.p[i]; in.p[a] = 0;
+        for (uint32_t k = first.p[a]; k != UINT32_MAX; k = ways.p[k].next) { const Way_ x = ways.p[k]; const float d = best.p[a] + x.far; if (d < best.p[x.to] - 1e-6f) { best.p[x.to] = d; if (!in.p[x.to]) { in.p[x.to] = 1; PUSH(m, line, x.to); } } }
+    }
+    for (size_t i = 0; i < l.n; i++) l.p[i].off = best.p[of.p[AT(w->lies, l.p[i].v).weld]];
+    mem_close(m);
+}
 static void lids_on(Mem *m, Work *w) {
     const MimicHead *h = w->h; const Mesh *g = &h->f->mesh;
     for (int s = 0; s < 2; s++) {
@@ -86,8 +108,9 @@ static void lids_on(Mem *m, Work *w) {
             if (w->is.p[v] != IS_SKIN || len(d) > 2.5f * e->r || dot(d, e->ahead) < -0.2f * e->r) continue;
             const MimicView a = mimic_view(e, g->at.p[v]); mimic_rims(e, a.across, &low, &high);
             const float mid = 0.5f * (low + high), off = a.up > high ? a.up - high : a.up < low ? low - a.up : 0.f, side = mostf(mostf(e->from - a.across, a.across - e->to), 0.f);
-            PUSH(m, w->lid[s], ((Lid){(uint32_t)v, a.across, a.up, a.far, a.far - mimic_round(e, unit(d)), (1.f - mimic_soft((a.far / e->r - 1.35f) / 0.9f)) * (1.f - mimic_soft(sqrtf(off * off + side * side) / (42.f * DEG))), a.up > mid}));
+            PUSH(m, w->lid[s], ((Lid){(uint32_t)v, a.across, a.up, a.far, a.far - mimic_round(e, unit(d)), (1.f - mimic_soft((a.far / e->r - 1.35f) / 0.9f)) * (1.f - mimic_soft(sqrtf(off * off + side * side) / (42.f * DEG))), off <= 1.5f * DEG && side <= 0.f && a.far < 1.3f * e->r ? 0.f : FAR_OFF, 1.f - mimic_soft(side / (14.f * DEG)), a.up > mid}));
         }
+        from_edge(m, w, e, w->lid[s]);
     }
     // What of the skin is near each, to look at them again when they are closed.
     for (int s = 0; s < 2; s++) {
@@ -103,15 +126,40 @@ static bool lid_goes(int shape, float *up, float *low) {
     return false;
 }
 static void lids_go(const Work *w, V3s by, int side, float up, float low, float over, const float *more, bool alone, float how) {
-    const MimicEye *e = &w->h->eye[side]; const Mesh *g = &w->h->f->mesh;
+    const MimicEye *e = &w->h->eye[side]; const Mesh *g = &w->h->f->mesh; float rim[2][ACROSS], many[2][ACROSS], meet[ACROSS];
+    // One lid may lie farther off the ball than the other: they come together, or one looks in between them from beside.
+    for (int o = 0; o < 2; o++) for (int c = 0; c < ACROSS; c++) rim[o][c] = many[o][c] = 0.f;
+    for (size_t i = 0; alone && i < w->lid[side].n; i++) {
+        const Lid *l = &w->lid[side].p[i]; const float at = (l->across - e->from) / (e->to - e->from) * (float)(ACROSS - 1);
+        for (int c = 0; l->off <= 0.f && c < ACROSS; c++) { const float t = 1.f - fabsf(at - (float)c) / 2.f; if (t > 0.f) { rim[l->over][c] += t * l->far; many[l->over][c] += t; } }
+    }
+    for (int c = 0; c < ACROSS; c++) { for (int o = 0; o < 2; o++) if (many[o][c] > 0.f) rim[o][c] /= many[o][c]; for (int o = 0; o < 2; o++) if (many[o][c] == 0.f) rim[o][c] = many[1 - o][c] > 0.f ? rim[1 - o][c] : e->r; meet[c] = 0.5f * (rim[0][c] + rim[1][c]); }
     for (size_t i = 0; i < w->lid[side].n; i++) {
         const Lid *l = &w->lid[side].p[i]; float a, b, x = mimic_01((l->across - e->from) / (e->to - e->from)) * (float)(ACROSS - 1); size_t k = place((double)x); k = k < ACROSS - 1 ? k : ACROSS - 2; x -= (float)k;
         mimic_rims(e, l->across, &a, &b);
-        const float open = b - a, extra = more[k] + (more[k + 1] - more[k]) * x, ends = mimic_soft(open / (8.f * DEG)), go = how * (l->over ? -(up * open + 0.6f * over * ends + 0.6f * extra) : low * open + 0.4f * over * ends + 0.4f * extra);
-        const float off = l->over ? l->up - b : a - l->up, span = mostf(l->over ? 40.f * DEG : 32.f * DEG, 1.7f * fabsf(go)), f = off <= 0.f ? 1.f : 1.f - mimic_soft(off / span), near = 1.f - mimic_soft((l->far / e->r - 1.35f) / 0.9f);
-        const V3 to = add(e->mid, mul(mimic_way(e, l->across, withinf(l->up + go * f * near, -1.5f, 1.5f)), l->far)), d = sub(to, AT(g->at, l->v));
+        const float open = b - a, extra = more[k] + (more[k + 1] - more[k]) * x, ends = mimic_soft(open / (8.f * DEG)), go = how * l->side * (l->over ? -(up * open + 0.6f * over * ends + 0.6f * extra) : low * open + 0.4f * over * ends + 0.4f * extra);
+        const float span = mostf(l->over ? 0.75f : 0.6f, 1.9f * fabsf(go)), f = 1.f - mimic_soft(l->off / span), near = 1.f - mimic_soft((l->far / e->r - 1.5f) / 0.9f), off = l->up - (l->over ? b : a);
+        // An edge that is ragged where the skin was made is drawn straight where two are to meet.
+        const float even = alone ? -0.8f * off * (1.f - mimic_soft(fabsf(off) / (9.f * DEG))) * ends : 0.f;
+        // Skin that comes down over the ball lies on it, whatever it hung on before.
+        const float rest = meet[k] + (meet[k + 1] - meet[k]) * x, own = rim[l->over][k] + (rim[l->over][k + 1] - rim[l->over][k]) * x, far = alone ? l->far + how * l->side * ((rest - own) * (1.f - mimic_soft(l->off / 0.55f)) + leastf(1.06f * rest - l->far, 0.f) * mimic_soft(l->off / 0.25f) * f * near) : l->far;
+        const V3 to = add(e->mid, mul(mimic_way(e, l->across, withinf(l->up + go * f * near + even, -2.8f, 2.8f)), far)), d = sub(to, AT(g->at, l->v));
         AT(by, l->v) = alone ? d : add(mul(by.p[l->v], 1.f - l->wide), mul(d, 1.f));
     }
+}
+/// Above the edge the skin is drawn along evenly, whatever folds it lay in.
+static void lids_eased(Mem *m, const Work *w, V3s by, int side) {
+    V3s sum = {0}; Floats much_ = {0}; Flags in = {0};
+    SIZED(m, sum, by.n); SIZED(m, much_, by.n); SIZED(m, in, by.n); FILL(much_, 0.f); FILL(in, 0);
+    for (size_t i = 0; i < w->lid[side].n; i++) { const Lid *l = &w->lid[side].p[i]; const uint32_t v = AT(w->lies, l->v).weld; in.p[v] = 1; much_.p[v] = 0.6f * mimic_soft((l->off - 0.06f) / 0.2f) * (1.f - mimic_soft((l->far / w->h->eye[side].r - 1.9f) / 0.5f)); }
+    Besides near = {0};
+    for (size_t i = 0; i < w->beside.n; i++) if (in.p[w->beside.p[i].a] && in.p[w->beside.p[i].b]) PUSH(m, near, w->beside.p[i]);
+    for (int times = 0; times < 5 * w->soft; times++) {
+        for (size_t i = 0; i < w->lid[side].n; i++) sum.p[AT(w->lies, w->lid[side].p[i].v).weld] = mimic_none();
+        for (size_t i = 0; i < near.n; i++) { const Beside e = near.p[i]; sum.p[e.a] = add(sum.p[e.a], sub(by.p[e.b], by.p[e.a])); sum.p[e.b] = add(sum.p[e.b], sub(by.p[e.a], by.p[e.b])); }
+        for (size_t i = 0; i < w->lid[side].n; i++) { const uint32_t v = w->lies.p[w->lid[side].p[i].v].weld; if (v == w->lid[side].p[i].v && w->many.p[v] > 0.f) by.p[v] = add(by.p[v], mul(sum.p[v], much_.p[v] / w->many.p[v])); }
+    }
+    for (size_t i = 0; i < w->lid[side].n; i++) { const uint32_t x = w->lid[side].p[i].v; by.p[x] = by.p[w->lies.p[x].weld]; }
 }
 /// Nothing comes nearer to the ball than it was.
 static void lids_clear(const Work *w, V3s by, int side) {
@@ -150,8 +198,8 @@ static void arch_of(const Work *w, MimicIs what, Arch *a) {
         const uint32_t *v = &AT(g->corners, t * 3 + 2) - 2;
         if (w->is.p[v[0]] != what) continue;
         for (int i = 0; i <= 3; i++) for (int j = 0; i + j <= 3; j++) {
-            const V3 p = add(add(mul(g->at.p[v[0]], (float)i / 3.f), mul(g->at.p[v[1]], (float)j / 3.f)), mul(g->at.p[v[2]], (float)(3 - i - j) / 3.f)); float far; const float x = (mimic_angle(k, p, &far) - k->from + 0.2f) / (k->to - k->from + 0.4f) * (float)(ARCH_A - 1), z = (p.c[2] - a->low) / (a->high - a->low) * (float)(ARCH_Z - 1);
-            if (x < -0.5f || x > (float)ARCH_A - 0.5f || p.c[1] > k->axis.c[1]) continue;
+            const V3 p = add(add(mul(g->at.p[v[0]], (float)i / 3.f), mul(g->at.p[v[1]], (float)j / 3.f)), mul(g->at.p[v[2]], (float)(3 - i - j) / 3.f)); float far; const float x = (mimic_angle(k, p, &far) + 3.1416f) / 6.2832f * (float)(ARCH_A - 1), z = (p.c[2] - a->low) / (a->high - a->low) * (float)(ARCH_Z - 1);
+            if (x < -0.5f || x > (float)ARCH_A - 0.5f) continue;
             float *c = &SPOT(SPOT(a->far, (size_t)(x + 0.5f)), (size_t)withinf(z + 0.5f, 0.f, (float)(ARCH_Z - 1))); *c = mostf(*c, far);
         }
     }
@@ -159,7 +207,7 @@ static void arch_of(const Work *w, MimicIs what, Arch *a) {
     for (int times = 0; times < 3; times++) for (int z = 0; z < ARCH_Z; z++) { float last = a->far[0][z]; for (int i = 1; i + 1 < ARCH_A; i++) { const float own = a->far[i][z]; if (own == 0.f) a->far[i][z] = mostf(last, a->far[i + 1][z]); last = own; } }
 }
 static float arch_at(const MimicMouth *k, const Arch *a, float angle, float z) {
-    const float x = (angle - k->from + 0.2f) / (k->to - k->from + 0.4f) * (float)(ARCH_A - 1), y = (z - a->low) / (a->high - a->low) * (float)(ARCH_Z - 1);
+    const float x = (angle + 3.1416f) / 6.2832f * (float)(ARCH_A - 1), y = (z - a->low) / (a->high - a->low) * (float)(ARCH_Z - 1);
     if (!a->is || x < 0.f || y < -2.f || x > (float)(ARCH_A - 1) || y > (float)(ARCH_Z + 1)) return 0.f;
     const size_t i = place((double)x), j = place((double)withinf(y, 0.f, (float)(ARCH_Z - 1))); float o = 0.f;
     for (size_t p = i; p <= i + 1 && p < ARCH_A; p++) for (size_t q = j; q <= j + 1 && q < ARCH_Z; q++) o = mostf(o, SPOT(SPOT(a->far, p), q));
@@ -189,7 +237,7 @@ static void lips_on(Mem *m, Work *w) {
     SIZED(m, w->arched, g->at.n); FILL(w->arched, 0);
     for (size_t v = 0; v < g->at.n; v++) if (w->is.p[v] == IS_SKIN) {
         const V3 p = g->at.p[v]; float far, out; const float a = mimic_angle(k, p, &far), z = mimic_line(k, a, &out), side = mostf(mostf(k->from - a, a - k->to), 0.f) * out;
-        if (p.c[1] > k->axis.c[1] || fabsf(p.c[2] - z) > 1.6f * k->wide || far < out - 0.5f * k->wide) continue;
+        if (p.c[1] > k->axis.c[1] + 2.5f * k->wide || fabsf(p.c[2] - z) > 1.6f * k->wide || far < out - 0.5f * k->wide) continue;
         for (int i = 0; i < 2; i++) if (w->arch[i].is && far > arch_at(k, &w->arch[i], a, p.c[2])) w->arched.p[v] |= (uint8_t)(1 << i);
         const float off = sqrtf((p.c[2] - z) * (p.c[2] - z) + side * side), by = 1.f - mimic_soft((off - 0.03f * k->wide) / (0.62f * k->wide));
         if (by > 0.f) PUSH(m, w->lips, ((Lip){(uint32_t)v, mimic_01((a - k->from) / (k->to - k->from)) * (float)(ACROSS - 1), by, AT(w->lies, v).above}));
@@ -278,7 +326,7 @@ static void one(Mem *m, const Work *w, int shape, V3s by) {
             const V3s was = COPY_OF(m, by);
             for (int times = 0; times < 6; times++) {
                 copy(by.p, was.p, was.n * sizeof *was.p);
-                lids_go(w, by, e, up, low, blinks ? 0.03f : 0.f, more, blinks, how); lids_clear(w, by, e);
+                lids_go(w, by, e, up, low, blinks ? 0.05f : 0.f, more, blinks, how); lids_eased(m, w, by, e); lids_clear(w, by, e);
                 if (!blinks || how < 0.999f || lids_open(m, w, by, e, gap) <= 0.f) break;
                 for (int i = 0; i < ACROSS; i++) { const float a = mostf(gap[i], 0.7f * mostf(gap[i ? i - 1 : 0], gap[i + 1 < ACROSS ? i + 1 : i])); if (a > 0.f) more[i] += a + 0.015f; }
             }

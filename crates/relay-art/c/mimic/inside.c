@@ -53,16 +53,18 @@ static bool lips_of(const MimicHead *h, const Ids *r, Lips *out) {
     return true;
 }
 static void walls(Mem *m, MimicHead *h, const Ids *r, const Lips *l) {
-    enum { WALL = 7 }; static const float BACK[WALL] = {0.f, 0.06f, 0.16f, 0.38f, 0.66f, 0.88f, 1.f}, UP[WALL] = {0.f, 0.10f, 0.72f, 1.f, 0.86f, 0.45f, 0.f}, IN[WALL] = {1.f, 1.f, 0.98f, 0.92f, 0.78f, 0.45f, 0.04f};
+    enum { WALL = 7 }; static const float BACK[WALL] = {0.f, 0.055f, 0.075f, 0.34f, 0.70f, 0.90f, 1.f}, UP[WALL] = {0.f, 0.06f, 0.95f, 1.15f, 0.95f, 0.45f, 0.f}, IN[WALL] = {1.f, 1.03f, 1.12f, 1.28f, 1.12f, 0.6f, 0.04f};
     const MimicMouth *k = &h->mouth; const Mesh *g = &h->f->mesh; const float w = k->wide; const uint32_t n = (uint32_t)r->n; V3s at = {0}; Tris tris = {0}; Ids is = {0}, like = {0}; Floats deep = {0}; float reach, front = 0.f;
     const float z = mimic_line(k, 0.f, &reach); front = k->axis.c[1] - reach;
     // As deep as the head has room for behind it.
     float far = 2.1f * w; { Hit t; if (bvh_ray(&h->skin, v3(h->mid, front + 0.5f * w, z), v3(0.f, 1.f, 0.f), 6.f * w, &t)) far = leastf(far, 0.72f * (t.t + 0.5f * w)); }
     const V3 pole = v3(k->axis.c[0], front + far, z - 0.12f * w), heart = v3(k->axis.c[0], front + 0.5f * far, z);
     for (int row = 0; row < WALL; row++) for (uint32_t i = 0; i < n; i++) {
-        const V3 p = AT(g->at, r->p[i]); const float a = mimic_angle(k, p, NULL), side = mimic_01((a - k->from) / (k->to - k->from)) * 2.f - 1.f, round = sqrtf(mostf(1.f - side * side, 0.f));
+        const V3 p = AT(g->at, r->p[i]); const float a = mimic_angle(k, p, NULL), side = mimic_01((a - k->from) / (k->to - k->from)) * 2.f - 1.f, round = sqrtf(mostf(1.f - side * side * side * side, 0.f));
         const bool over = ((i + n - (uint32_t)l->right) % n <= (l->left + n - l->right) % n) == l->over; const float tall = (over ? 0.72f : -0.66f) * w * round;
         V3 q = v3(pole.c[0] + (p.c[0] - pole.c[0]) * IN[row], p.c[1] + (pole.c[1] - p.c[1]) * BACK[row], p.c[2] + (pole.c[2] - p.c[2]) * BACK[row] * BACK[row] + tall * UP[row]);
+        // Behind the skin, whichever way the lips fall back over it.
+        if (row) { float out; const float b = mimic_angle(k, q, &out), skin = mimic_outer(h, k, b, q.c[2]) - 0.13f * w; if (fabsf(b) < 1.5f && skin > 0.f && out > skin) { q.c[0] = k->axis.c[0] + skin * sinf(b); q.c[1] = k->axis.c[1] - skin * cosf(b); } }
         if (row) { const V3 d = sub(q, heart); const float l_ = len(d); Hit t; if (l_ > 1e-9f && row > 1 && bvh_ray(&h->skin, heart, mul(d, 1.f / l_), 1.12f * l_, &t)) q = add(heart, mul(d, 0.86f * t.t / l_)); }
         PUSH(m, at, q); PUSH(m, is, IS_BAG); PUSH(m, like, r->p[i]); PUSH(m, deep, (float)row / (float)(WALL - 1));
     }
@@ -92,6 +94,16 @@ static void mirrored(Mem *m, V3s *at, Tris *t) {
     for (size_t i = 0; i < n; i++) { const V3 p = at->p[i]; if (p.c[0] <= 1e-4f) { at->p[i].c[0] = 0.f; PUSH(m, to, (uint32_t)i); } else { PUSH(m, to, (uint32_t)at->n); PUSH(m, *at, v3(-p.c[0], p.c[1], p.c[2])); } }
     for (size_t i = 0; i < k; i++) { const Tri x = t->p[i]; PUSH(m, *t, ((Tri){{to.p[x.v[0]], to.p[x.v[2]], to.p[x.v[1]]}})); }
 }
+/// Whether a place is in the head, and not nearer than that to where one comes out of it.
+static bool within_skin(const MimicHead *h, V3 p, V3 way, float least_) {
+    Hit t; float past = 0.f; int out = 0; bool near = false;
+    for (int i = 0; i < 40 && bvh_next(&h->skin, p, way, past, 100.f * h->mouth.wide, &t); i++) {
+        const Tri3 x = AT(h->skin.tris, t.tri); const bool leaves = dot(cross(sub(x.p[1], x.p[0]), sub(x.p[2], x.p[0])), way) > 0.f;
+        if (!i) near = leaves && t.t < least_;
+        out += leaves ? 1 : -1; past = t.t + 1e-5f * h->mouth.wide;
+    }
+    return out > 0 && !near;
+}
 static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool tongue) {
     static const struct { const char *name; float back; MimicIs is; const char *mat; } ALL[4] = {{"upper", 0.08f, IS_UPPER, "Teeth"}, {"lower", 0.08f, IS_LOWER, "Teeth"}, {"gum", 0.30f, IS_UPPER, "Mouth"}, {"tongue", 0.30f, IS_LOWER, "Mouth"}};
     const Scan *s = &lore->scan; const MimicMouth *k = &h->mouth; LIST(V3s, Each); LIST(Tris, EachTris); Each at = {0}; EachTris tris = {0};
@@ -116,10 +128,27 @@ static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool ton
         bool through = false;
         for (int i = 0; i < 2 && !through; i++) for (size_t v = 0; v < at.p[i].n && !through; v += 3) {
             const V3 q = sub(at.p[i].p[v], h->at_usual), p = add(h->at_here, mul(v3(q.c[0], q.c[1] * h->squeeze, q.c[2]), h->cm)); float far; const float a = mimic_angle(k, p, &far), out = mimic_outer(h, k, a, p.c[2]);
-            through = p.c[1] < k->axis.c[1] && out > 0.f && far > out - 0.10f * k->wide;
+            through = p.c[1] < k->axis.c[1] && out > 0.f && far > out - 0.20f * k->wide;
         }
         if (!through) break;
         shift += 0.05f * k->wide; h->at_here.c[1] += 0.05f * k->wide;
+    }
+    // Not through the chin, up the nose or out of a cheek: smaller, and of so flat a mouth as low as it has room for.
+    float tall[2] = {0.f, 0.f}, small = 1.f; const float cm = h->cm;
+    for (int time = 0; time < 5 && !has && !(tall[0] > 0.f && tall[1] > 0.f); time++) {
+        small = 1.f - 0.12f * (float)time; h->cm = cm * small;
+        for (int row = 0; row < 2; row++) {
+            tall[row] = 0.f;
+            for (float x = 1.f; x > 0.4f && tall[row] == 0.f; x *= 0.85f) {
+                bool in = true;
+                for (size_t v = 0; v < at.p[row].n && in; v += 2) { const V3 q = sub(at.p[row].p[v], h->at_usual), p = add(h->at_here, mul(v3(q.c[0], q.c[1] * h->squeeze, q.c[2] * x), h->cm)); in = within_skin(h, p, v3(0.f, 0.f, row ? -1.f : 1.f), 0.06f * k->wide) && within_skin(h, p, v3(q.c[0] < 0.f ? -1.f : 1.f, 0.f, 0.f), 0.06f * k->wide); }
+                if (in) tall[row] = x;
+            }
+        }
+    }
+    for (int row = 0; row < 2 && !has; row++) {
+        for (int i = row; i < 4; i += 2) { if (tall[row] > 0.f) for (size_t v = 0; v < at.p[i].n; v++) at.p[i].p[v].c[2] = h->at_usual.c[2] + (at.p[i].p[v].c[2] - h->at_usual.c[2]) * tall[row]; else tris.p[i].n = 0; }
+        if (tall[row] == 0.f) mimic_note(m, h, "there is no room for %s teeth in it: they are left out", row ? "lower" : "upper");
     }
     if (shift > 1.1f * k->wide) mimic_note(m, h, "the teeth lie %.3g m behind its lips: there is no room for them before that", (double)shift);
     for (size_t i = 0; i < 4 && !has; i++) one(m, h, at.p[i], tris.p[i], ALL[i].is, ALL[i].mat, ALL[i].mat[0] == 'T' ? v3(0.83f, 0.79f, 0.69f) : v3(0.52f, 0.20f, 0.19f));
@@ -131,7 +160,7 @@ static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool ton
     one(m, h, p, f, IS_TONGUE, "Mouth", v3(0.52f, 0.20f, 0.19f));
 }
 void mimic_inside(Mem *m, MimicHead *h, const HeadLore *lore) {
-    const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h), same = open_same(m, g->at); const Scan *s = &lore->scan; bool walled = false, has = false, tongue = false; float reach;
+    const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h), same = mimic_weld(m, h, NULL); const Scan *s = &lore->scan; bool walled = false, has = false, tongue = false; float reach;
     const OpenRings rings = open_borders(m, g, same);
     for (size_t v = 0; v < is.n; v++) { has |= is.p[v] == IS_UPPER || is.p[v] == IS_LOWER; tongue |= is.p[v] == IS_TONGUE; }
     for (size_t i = 0; i < rings.n && !walled; i++) {

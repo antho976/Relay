@@ -47,9 +47,9 @@ bool mimic_ball(V3s at, V3 *mid, float *r) {
 // ---- looking out of it
 MimicView mimic_view(const MimicEye *e, V3 p) {
     const V3 d = sub(p, e->mid); const float a = dot(d, e->across), h = dot(d, e->ahead), u = dot(d, e->up);
-    return (MimicView){atan2f(a, h), atan2f(u, sqrtf(a * a + h * h)), len(d)};
+    return (MimicView){asinf(withinf(a / mostf(len(d), 1e-12f), -1.f, 1.f)), atan2f(u, h), len(d)};
 }
-V3 mimic_way(const MimicEye *e, float across, float up) { return add(mul(add(mul(e->ahead, cosf(across)), mul(e->across, sinf(across))), cosf(up)), mul(e->up, sinf(up))); }
+V3 mimic_way(const MimicEye *e, float across, float up) { return add(mul(add(mul(e->ahead, cosf(up)), mul(e->up, sinf(up))), cosf(across)), mul(e->across, sinf(across))); }
 float mimic_round(const MimicEye *e, V3 way) {
     Hit h; float far = 0.f, past = 0.f;
     for (int i = 0; i < 12 && bvh_next(&e->ball, e->mid, way, past, 1.6f * e->r, &h); i++) { far = h.t; past = h.t + 1e-4f * e->r; }
@@ -57,8 +57,14 @@ float mimic_round(const MimicEye *e, V3 way) {
 }
 bool mimic_bare(const MimicEye *e, const Bvh *skin, V3 way, float *deep) {
     const float round = mimic_round(e, way); Hit h; float past = 0.f, under = 0.f;
-    for (int i = 0; i < 24 && bvh_next(skin, e->mid, way, past, 2.6f * e->r, &h); i++) {
-        if (h.t > round * 1.0002f) { *deep = 0.f; return false; }
+    for (int i = 0; i < 24 && bvh_next(skin, e->mid, way, past, 60.f * e->r, &h); i++) {
+        if (h.t > round * 1.0002f) {
+            // Far off it is a nose or a brow one looks at, or, seen from its back, the head's other side: that way lies the inside of it.
+            const Tri3 t = AT(skin->tris, h.tri);
+            if (h.t > 2.6f * e->r && dot(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])), way) < 0.f) break;
+            *deep = 0.f;
+            return false;
+        }
         if (h.t > 0.5f * round) under = round - h.t;
         past = h.t + 1e-4f * e->r;
     }
