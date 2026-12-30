@@ -5,6 +5,7 @@
 #include "judge/judge.h"
 #include "shown/near.h"
 #include "service/figure.h"
+#include "view/folder.h"
 #include "ask/ask.h"
 #include "review/cut.h"
 #include "view/view.h"
@@ -512,10 +513,11 @@ Tree *service_traced(FigureCall *k, const FigWant *want, FigNotes *unmade, const
     }
 #undef ON
     const ViewSheet sheet = {.wide = (uint32_t)w * 2, .high = (uint32_t)h, .rgba = px};
-    const char *file = jot_fmt(m, ".relay-art/views/%s.trace.png", plain(m, f->name)), *to = service_inside(m, k->root, jot_t(file), &k->wrong);
+    const char *file = jot_fmt(m, ".relay-art/views/%s.trace%s.png", plain(m, f->name), figure_mark(k, NULL)), *to = service_inside(m, k->root, jot_t(file), &k->wrong);
     if (!to) return NULL;
     const Bytes png = view_png(own, &sheet, k->threads);
     if ((why = service_write(m, to, png.p, png.n))) return WRONG(k, "%s: %s", file, why);
+    folder_few(m, k->root, ".relay-art/views", jot_fmt(m, "%s.trace", plain(m, f->name)));
     Tree *v = jot_object(m), *cam = jot_object(m), *sized = jot_list(m);
     jot_set(m, cam, "from", rounded(m, view.from));
     jot_set(m, cam, "to", rounded(m, view.to));

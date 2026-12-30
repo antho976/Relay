@@ -19,6 +19,67 @@ static const char *const INSTEAD[][3] = {
     {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
     {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
 };
+/// The same thing by another name, where it can mean nothing else: `is` takes its place, unless that is said too.
+static const char *const SAME[][3] = {
+    {"view", "yaw", "turn"}, {"view", "azimuth", "turn"}, {"view", "pitch", "tilt"}, {"view", "elevation", "tilt"}, {"view", "name", "asset"},
+    {"render", "recipe", "path"}, {"render", "asset", "of"}, {"render", "figure", "of"}, {"film", "recipe", "path"}, {"film", "asset", "figure"}, {"rig", "recipe", "path"}, {"rig", "asset", "figure"}, {"convert", "recipe", "path"},
+    {"review", "recipe", "path"}, {"build", "path", "recipe"}, {"query", "path", "recipe"}, {"where", "path", "recipe"}, {"export", "path", "recipe"},
+};
+const Tree *duty_meant(Mem *m, const Tree *req, const char *op) {
+    Tree *o = NULL;
+    double x;
+    if (req->kind != JSON_OBJECT) return req;
+#define OWN (o ? o : (o = jot_copy(m, req)))
+    for (size_t k = 0; k < sizeof SAME / sizeof *SAME; k++) {
+        const Tree *now = o ? o : req;
+        if (strcmp(SAME[k][0], op) || jot_none(jot_get(now, SAME[k][1])) || !jot_none(jot_get(now, SAME[k][2]))) continue;
+        Tree *to = OWN;
+        jot_drop(to, SAME[k][2]);
+        for (size_t i = 0; i < to->n; i++) if (jot_alike(to->p[i].key, jot_t(SAME[k][1]))) to->p[i].key = jot_t(SAME[k][2]);
+    }
+    // One moment is a list of one; so is one asset.
+    static const char *const WHEN[] = {"time", "t", "at"};
+    for (size_t k = 0; k < 3 && (!strcmp(op, "film") || !strcmp(op, "rig")); k++) {
+        if (!jot_f64(jot_get(o ? o : req, WHEN[k]), &x) || !jot_none(jot_get(o ? o : req, "times"))) continue;
+        Tree *l = jot_list(m), *to = OWN;
+        jot_push(m, l, jot_real(m, x));
+        jot_drop(to, WHEN[k]);
+        jot_drop(to, "times");
+        jot_set(m, to, "times", l);
+    }
+    if (!strcmp(op, "build") && jot_none(jot_get(o ? o : req, "assets")) && jot_get(o ? o : req, "asset")->kind == JSON_TEXT) {
+        Tree *l = jot_list(m), *to = OWN;
+        jot_push(m, l, jot_copy(m, jot_get(to, "asset")));
+        jot_drop(to, "asset");
+        jot_drop(to, "assets");
+        jot_set(m, to, "assets", l);
+    }
+    // Pixels in words, or wide and high of a picture that is as high as it is wide.
+    const Tree *size = jot_get(o ? o : req, "size");
+    if ((!strcmp(op, "view") || !strcmp(op, "diff")) && (size->kind == JSON_TEXT || (size->kind == JSON_LIST && size->n == 2))) {
+        const char *word = size->kind == JSON_TEXT ? jot_word_of(m, size->text) : "";
+        unsigned a = 0, b = 0;
+        int end = -1;
+        double y = 0.;
+        bool is = false;
+        x = 0.;
+        if (size->kind == JSON_LIST) is = jot_f64(size->p[0].is, &x) && jot_f64(size->p[1].is, &y);
+        else if (sscanf(word, "%5u%n", &a, &end) == 1 && end >= 0) {
+            is = !word[end] || (sscanf(word, "%5ux%5u%n", &a, &b, &end) == 2 && !word[end]);
+            x = a; y = b;
+        }
+        if (is) { Tree *to = OWN; jot_drop(to, "size"); jot_set(m, to, "size", jot_whole(m, (int64_t)most(least(x > y ? x : y, 1e6), 0.))); }
+    }
+    // A side by its name is one `from` has.
+    static const char *const SIDES[] = {"left", "right", "back", "bottom", "below"};
+    const Tree *views = jot_get(o ? o : req, "views");
+    bool sides = !strcmp(op, "view") && jot_none(jot_get(o ? o : req, "from"));
+    if (sides && views->kind == JSON_TEXT) { sides = false; for (size_t i = 0; i < sizeof SIDES / sizeof *SIDES; i++) sides |= jot_is(views, SIDES[i]); }
+    else sides &= views->kind == JSON_LIST;
+    if (sides) for (size_t i = 0; i < (o ? o : req)->n; i++) if (jot_alike((o ? o : req)->p[i].key, jot_t("views"))) { Tree *to = OWN; to->p[i].key = jot_t("from"); }
+#undef OWN
+    return o ? o : req;
+}
 Tree *duty_wrong(Duty *a, const char *op) {
     static const char *const EVERY[] = {"op", "root", "id", "write_roots"};
     Mem *m = a->m;

@@ -13,6 +13,7 @@
 //                     closed there is as large as what was cut through
 //   test beside <n>  n painted things in one picture, each with files of its own, two and two of them the same to the byte
 // The real card is asked for nothing here.
+// run: meant 1
 // run: words 6000
 // run: files 1500
 // run: jpegs 6000
@@ -37,6 +38,7 @@
 #include "view/folder.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
+Json ask_meant(Star *s, const Json *v);      // of ask/in.h, whose names do not go with gpu/fake.h
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
 
@@ -659,10 +661,39 @@ static int beside(int n) {
     printf("%d painted things in one picture\n", n);
     return 0;
 }
+/// What is said in other words, and what it is read as; what can mean two things stays as it is.
+static int meant(void) {
+    static const char *const SAID[][2] = {
+        {"{'yaw':30,'pitch':10}", "{'camera':{'turn':30,'tilt':10}}"}, {"{'camera':{'yaw':30,'lens':50},'tilt':5}", "{'camera':{'turn':30,'lens':50,'tilt':5}}"}, {"{'camera':{'turn':1},'turn':2}", "{'camera':{'turn':1},'turn':2}"},
+        {"{'camera':[{'azimuth':3},{'elevation':4}],'yaw':5}", "{'camera':[{'turn':3},{'tilt':4}],'yaw':5}"}, {"{'camera':{'position':[1,2,3],'look_at':[0,0,0]}}", "{'camera':{'from':[1,2,3],'to':[0,0,0]}}"},
+        {"{'camera':{'yaw':1,'turn':2}}", "{'camera':{'yaw':1,'turn':2}}"}, {"{'yaw':'far'}", "{'yaw':'far'}"},
+        {"{'floor':{'like':'wood','z':1}}", "{'floor':{'z':1,'mat':{'like':'wood'}}}"}, {"{'floor':{'mat':'#112233','like':'wood'}}", "{'floor':{'mat':'#112233','like':'wood'}}"}, {"{'floor':false,'seed':1}", "{'seed':1}"},
+        {"{'sky':'mist'}", "{'sky':{'kind':'overcast','air':'misty'}}"}, {"{'sky':'dusk'}", "{'sky':'dusk'}"}, {"{'sky':{'kind':'sunset','turn':4}}", "{'sky':{'kind':'dusk','turn':4}}"}, {"{'sky':'purple'}", "{'sky':'purple'}"},
+        {"{'of':'SM_A','clip':'Walk','t':1}", "{'of':{'of':'SM_A','clip':'Walk','time':1}}"}, {"{'of':{'of':'SM_A','at':1}}", "{'of':{'of':'SM_A','time':1}}"}, {"{'of':{'of':'SM_A','at':[1,0,0]}}", "{'of':{'of':'SM_A','at':[1,0,0]}}"},
+        {"{'of':[{'of':'SM_A','t':1},'SM_B'],'clip':'Walk'}", "{'of':[{'of':'SM_A','time':1},'SM_B'],'clip':'Walk'}"},
+        {"{'size':'640x48'}", "{'size':[640,48]}"}, {"{'width':64,'height':32,'spp':4}", "{'samples':4,'size':[64,32]}"}, {"{'size':'0x48'}", "{'size':'0x48'}"}, {"{'size':'x'}", "{'size':'x'}"}, {"{'size':'9x'}", "{'size':'9x'}"}, {"{'size':''}", "{'size':''}"},
+        {"{'width':64}", "{'width':64}"}, {"{'background':'white'}", "{'background':'#ffffff'}"}, {"[1]", "[1]"}, {"{}", "{}"}};
+    for (size_t i = 0; i < sizeof SAID / sizeof *SAID; i++) {
+        Mem m;
+        mem_open(&m);
+        char text[2][256];
+        for (int k = 0; k < 2; k++) { snprintf(text[k], sizeof text[k], "%s", SAID[i][k]); for (char *c = text[k]; *c; c++) if (*c == '\'') *c = '"'; }
+        Json j;
+        JsonWrong w;
+        if (!json_read(&m, (const uint8_t *)text[0], strlen(text[0]), &j, &w)) SAY("no JSON: %s\n", text[0]);
+        const Json is = ask_meant(star_open(&m, NULL), &j);
+        JsonOut o = json_out(&m, false);
+        json_put(&o, &is);
+        if (o.to.n != strlen(text[1]) || memcmp(o.to.p, text[1], o.to.n)) SAY("%s is read as %.*s, not %s\n", text[0], (int)o.to.n, (const char *)o.to.p, text[1]);
+        mem_close(&m);
+    }
+    printf("%zu asks in other words\n", sizeof SAID / sizeof *SAID);
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
+    return !strcmp(argv[1], "meant") ? meant() : !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
 }
