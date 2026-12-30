@@ -40,6 +40,7 @@
 // run: fuzz ../tests/c_fig/opened.star 100
 // run: kept ../tests/c_fig/opened.star 40
 // run: parts ../tests/c_fig/opened.star 20
+// run: all ../tests/c_fig/rigged.star
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 // threads: all ../tests/c_fig/listed.star

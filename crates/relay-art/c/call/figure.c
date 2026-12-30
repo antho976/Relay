@@ -7,6 +7,7 @@
 #include "call/serpent.h"
 #include "call/fish.h"
 #include "call/bones.h"
+#include "call/boned.h"
 #include "call/bird.h"
 #include "call/insect.h"
 #include "groom/groom.h"
@@ -182,6 +183,7 @@ METHOD(do_twist, "twist", TWIST, 0,
     RTwistRecipe o = {.span = at}; o.count = count(&b, "count", 1, 1); o.bend = flag(&b, "bend", true); o.fingers = flag(&b, "fingers", false);
     if (!BAD && o.count > 3) star_fail(s, "twist() count is 1, 2 or 3 bones in each limb, got %i", (int64_t)o.count);
     if (!BAD) f->twist = NEW(RTwistRecipe, o);)
+METHOD(do_rig_, "rig", call_BONED, 0, call_boned(f, &b, at);)
 NAMES(BASE, "path", "drop", "clips", "turn", "scale", "bones")
 METHOD(do_base, "base", BASE, 1,
     RFigureBase o = {.span = at}; o.path = text(&b, "path", ""); if (BAD || !call_reads(s, o.path)) return WRONG_;
@@ -567,7 +569,7 @@ METHOD(do_gloves, "gloves", call_GLOVES, 2, call_gloves(f, &b, at);)
 static const Param PLACE[] = {{"place", P_TEXT}}, PATH[] = {{"path", P_TEXT}}, REST[] = {{"args", P_REST}};
 static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("strap", do_strap), TAKES("shoes", do_shoes), TAKES("gloves", do_gloves), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat), TAKES("saddle", do_saddle),
     TAKES("skeleton", do_skeleton), TAKES("human", do_human), TAKES("beast", do_beast), TAKES("fat", do_fat), TAKES("maw", do_maw), TAKES("eye", do_eye), TAKES("crust", do_crust), TAKES("horn", do_horn), TAKES("skin", do_skin),
-    TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
+    TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("rig", do_rig_), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("bandage", do_bandage), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
     TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("row", do_row), TAKES("fish", do_fish), TAKES("bones", do_bones), TAKES("bird", do_bird), TAKES("insect", do_insect), TAKES("flag", do_flag),

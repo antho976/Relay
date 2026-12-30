@@ -738,6 +738,11 @@ elif of == "guest":
         put(bytes([k * 37 % 256]) + b)
     names = re.findall(r'"([A-Za-z_:. <*0-9]{3,40})"', read(os.path.join(top, "c/retarget/test.c")).decode().split("static const char *theirs")[0])
     dict_of(sorted({x.replace("*", y).replace("<", z) for x in names for y, z in (("L", "Left"), ("R", "Right"))}) + ["1e300", "-1", "65535"])
+elif of == "bones":
+    # Four bytes that say what is asked, then the file.
+    for k, b in enumerate(list(glbs()) + list(glbs_more())):
+        put(bytes([k * 37 % 256, k % 12, k * 5 % 256, k * 3 % 256]) + b)
+    dict_of(["1e300", "-1", "65535"])
 elif of == "litho":
     for i in range(64):
         put(bytes([i, 90 + i, 100, i * 3, 120, i, i, 77]) + b"PEACHES\nin syrup\n400 g")

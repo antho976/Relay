@@ -1,0 +1,6 @@
+# Bones that are found: all that rig() is told. (c/call/test.c)
+n.add(solid.ball(1), "Skin").rig()
+n.rig(at={"knee_l": (.1, 0, .5), "lid": [(0, .1, .3), (0, -.1, .35)]}, bones={"tail": 8, "leg": 2, "body": 2}, hard=["Horn"], drop=["arm_2", "ear_l"], root=(0, 0, .7), only=False)
+n.rig(hard=True, bones=3)
+n.rig(at={"horn": [(0, 0, 1), (0, 0, 1.2), (0, -.1, 1.4)]}, only=True).twist()
+n.rig().bone("lid", "body", at=(0, 0, 1)).socket("grip", "arm_01")

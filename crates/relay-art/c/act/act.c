@@ -13,7 +13,10 @@ bool act_bone(Mem *m, const Figure *f, const char *name, NearAsk near, size_t *o
     Words names = {0};
     for (size_t j = 0; j < f->joints.n; j++) PUSH(m, names, f->joints.p[j].name);
     const char *is = near.near ? near.near(near.of, name, names.p, names.n) : NULL;
-    *why = rig_words(m, "no bone named %s%s%s%s", name, is ? "; did you mean " : "", is ? is : "", is ? "?" : "");
+    // Bones that were found by rig() nobody has seen before this fails.
+    const char *has = "";
+    for (size_t j = 0, n = 0; !is && j < names.n && n < 25; j++) if (!strstr(names.p[j], "_tip") && !strstr(names.p[j], "_half")) { has = n++ < 24 ? rig_words(m, "%s%s%s", has, *has ? ", " : "", names.p[j]) : rig_words(m, "%s ..", has); }
+    *why = is ? rig_words(m, "no bone named %s; did you mean %s?", name, is) : rig_words(m, "no bone named %s; there are %s", name, has);
     return false;
 }
 bool act_earlier(Mem *m, const Figure *f, Clips done, const char *name, NearAsk near, const Clip **out, const char **why) {

@@ -328,7 +328,7 @@ LIST(Footing, Footings);
 Footings moved_footing(Mem *m, const Figure *from, const Clip *clip, const Figure *to, Pair2s map);
 
 // ---- helpers.c
-typedef struct { uint32_t count; bool bend, fingers; } Twist;               // recipe::TwistRecipe
+typedef struct { uint32_t count; bool bend, fingers; Ats at; } Twist;       // recipe::TwistRecipe; at: joints of any other name that get a half bone too
 bool rig_add_helpers(Mem *m, Figure *f, Twist r, float lift, unsigned threads, const char **why);
 void rig_drive(Mem *m, const Figure *f, Clip *c);                            // puts the helpers where the other bones want them, in the very frames `c` has
 Trs rig_driven(const Driven *d, const Figure *f, Pose p);

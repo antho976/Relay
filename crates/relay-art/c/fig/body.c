@@ -2,6 +2,7 @@
 #include "fig/body.h"
 #include "fig/blank.h"
 #include "fig/kept.h"
+#include "fig/boned.h"
 #include "retarget/retarget.h"
 #include "call/bones.h"
 #include "call/figure.h"
@@ -24,8 +25,8 @@
 static const float MOST = 3.40282347e+38f;
 /// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is;
 /// BY_LINE: a snake's, or whatever lies along a row of bones (c/serpent), `which` of the parts.
-/// BY_SAID: whoever made it said so at each point (fish/fish.h, fish_HANGS).
-typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_LINE, BY_SAID, BY_HEAD } HeldBy;
+/// BY_SAID: whoever made it said so at each point (fish/fish.h, fish_HANGS). BY_FOUND: by the bones that were found in it (fig/boned.h).
+typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_LINE, BY_SAID, BY_HEAD, BY_FOUND } HeldBy;
 typedef struct { HeldBy by; size_t bone; V3 seat; size_t which; float low; char side; } Holder;
 LIST(Holder, Holders);
 typedef struct { Mem *m; Words names; } Slots;
@@ -320,7 +321,7 @@ static void row_held(Mem *m, const Rows *rows, const SharesList *along, size_t v
     }
 }
 /// `below`: a memory for what all there is on the body is, made anew each time there is more, and what hangs on that.
-static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Pose g, bool skinned, Slots *mats, FigMeshes *meshes, Holders *holders, FigWholes *whole, const FigPlates *armour, FigGarb *garb, Plumbs *plumbs, RSpan *at, const char **why) {
+static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Pose g, bool skinned, Slots *mats, FigMeshes *meshes, Holders *holders, FigWholes *whole, const FigPlates *armour, FigGarb *garb, Plumbs *plumbs, const FigBoned *boned_, RSpan *at, const char **why) {
     OnAll on = {SIZE_MAX, {{0}, {0}, {0}}, {0}, NULL}; Ground stood = {0}; bool has = false;
     for (size_t i = 0; i < r->parts.n; i++) {
         const RWorn *w = &r->parts.p[i]; RPart p = w->part; uint32_t own = slot_of(mats, p.mat), inner = p.inside.is ? slot_of(mats, p.inside.v) : own; bool mounted = false; V3 here; Mesh made; Holder by = {0};
@@ -359,7 +360,9 @@ static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n
         }
         const Xf whole_at = mounted ? xf_after(&over, &p.xf) : p.xf;
         p.shape = fig_garb_shape(garb, m, f, i);
-        if (!n->part(n->of, m, &p, f->name, (uint32_t)meshes->n, own, inner, &made, why)) return false;
+        const Mesh *had = fig_boned_part(boned_, i, meshes->n, own, inner);
+        if (had) made = fig_lent(m, had);
+        else if (!n->part(n->of, m, &p, f->name, (uint32_t)meshes->n, own, inner, &made, why)) return false;
         const Mesh *flesh = faces_of(&f->mesh) ? &f->mesh : meshes->n && (r->human || r->grow) ? &meshes->p[0] : NULL; const char *large = flesh && !serpent_of(&p.shape) ? vast(m, &made, flesh) : NULL;
         if (large) return told(at, p.span, why, large);
         if (mounted && w->rides) by = (Holder){.by = BY_SEAT, .seat = mount_seat(&stood)};
@@ -367,7 +370,8 @@ static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n
         if (fig_spares(r)) fig_spare_part(m, &p.shape, (uint32_t)meshes->n, &made, whole);
         PUSH(m, *meshes, made);
         fig_garb_put(garb, m, f, &p.shape, whole_at);
-        if (w->plumb.is) by = (Holder){.by = BY_BONE, .bone = plumbs->n ? plumbs->p[plumbs->n - 1].joint : 0};
+        if (fig_boned_is(boned_, i)) by.by = BY_FOUND;
+        else if (w->plumb.is) by = (Holder){.by = BY_BONE, .bone = plumbs->n ? plumbs->p[plumbs->n - 1].joint : 0};
         else if (by.by == BY_SEAT) {}
         else if (along_row(m, f, w)) by = (Holder){.by = BY_LINE, .which = i};
         else if ((!w->bone.is || recipe_is(w->bone.v, "body")) && skinned) by.by = BY_SKIN;
@@ -463,14 +467,15 @@ static void own_points(Mem *m, Mesh *mesh, Ids part, Holders holders) {
 static bool fleshless(const RFigureRecipe *r) { for (size_t i = 0; i < r->parts.n; i++) if (call_is_bone(&r->parts.p[i])) return true; return false; }
 static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
     Figure f = {.name = fig_word(m, r->name)}; Slots mats = {m, {0}}; FigMeshes meshes = {0}; Holders holders = {0}; Lumps lumps = {0}; struct FigPerson *person = NULL; Figure under = {0}; Floats hidden = {0}; Fits fits = {0};
-    FigPlates armour = {0}; FigWholes whole = {0}; Plumbs plumbs = {0}; FigGarb garb = {0}; RBoneRecipes bones = {0}; CallRead read = {0}; PlaceAsk places = {0};
+    FigPlates armour = {0}; FigWholes whole = {0}; Plumbs plumbs = {0}; FigGarb garb = {0}; RBoneRecipes bones = {0}; CallRead read = {0}; PlaceAsk places = {0}; FigBoned *found = NULL;
     if (r->base && !based(m, r, n, &f, at, why)) return false;
+    if (r->rig && !fig_boned(m, r, n, &f, &found, at, why)) return false;
     if (!boned(m, r, n, &f, at, why)) return false;
     caught_up(m, &f);
     Pose g = rig_stands(m, &f); Flags not = bare(m, &f, &r->bones);
     // Everything here that points anywhere and is used after a step: one more variable of this function that is, is one more root.
 #define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(mats), MEM_ROOT(meshes), MEM_ROOT(holders), MEM_ROOT(lumps), MEM_ROOT(person), MEM_ROOT(under), MEM_ROOT(hidden), MEM_ROOT(fits), \
-    MEM_ROOT(armour), MEM_ROOT(whole), MEM_ROOT(plumbs), MEM_ROOT(garb), MEM_ROOT(bones), MEM_ROOT(read), MEM_ROOT(places), MEM_ROOT(g), MEM_ROOT(not))
+    MEM_ROOT(armour), MEM_ROOT(whole), MEM_ROOT(plumbs), MEM_ROOT(garb), MEM_ROOT(bones), MEM_ROOT(read), MEM_ROOT(places), MEM_ROOT(g), MEM_ROOT(not), MEM_ROOT(found))
     // ---- what it is made of
     if (!lumped(m, r, n, &f, g, &mats, &lumps, at, why)) return false;
     if (r->human || r->beast || r->bird) {
@@ -508,7 +513,9 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     }
     // ---- clothes, cut from the skin there is
     bool skinned = true;
-    if (faces_of(&f.mesh)) { under.mesh = f.mesh; under.skin = f.skin; }
+    // What was added is the body then, for all that is worn or mounted.
+    if (fig_boned_body(m, found, r, &under, n->threads)) {}
+    else if (faces_of(&f.mesh)) { under.mesh = f.mesh; under.skin = f.skin; }
     else if (person && meshes.n) { under.mesh = meshes.p[0]; for (size_t v = 0; v < under.mesh.at.n; v++) PUSH(m, under.skin, fig_person_held(m, person, under.mesh.at.p[v]));
         // What is worn lies on the plain front too.
         if (faceless) { under.mesh = mesh_copy(m, &under.mesh); mesh_add(m, &under.mesh, &plain); while (under.skin.n < under.mesh.at.n) PUSH(m, under.skin, ((Hang){.c = {{(uint16_t)plain_on, 1.f}}})); }
@@ -550,7 +557,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     f.sewn = (uint32_t)first;
     Mem below;
     mem_open(&below);
-    const bool on = parted(m, &below, r, n, &f, g, skinned, &mats, &meshes, &holders, &whole, &armour, &garb, &plumbs, at, why);
+    const bool on = parted(m, &below, r, n, &f, g, skinned, &mats, &meshes, &holders, &whole, &armour, &garb, &plumbs, found, at, why);
     mem_close(&below);
     if (!on) return false;
     STEP_DONE();
@@ -602,6 +609,9 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         for (size_t k = 0; k < holders.n; k++) PUSH(m, seats, holders.p[k].by == BY_SEAT);
         const Rows rows = rows_of(m, r, &f);
         const Ats order = fig_garb_order(&garb, m, seats);
+        Flags of_found = {0}; Hangs by_found = {0};
+        for (size_t k = 0; k < holders.n; k++) PUSH(m, of_found, holders.p[k].by == BY_FOUND);
+        if (found) by_found = fig_boned_held(m, found, r, &mesh, part, of_found, (uint32_t)first, n->threads);
         SIZED(m, skin, mesh.at.n);
         FILL(skin, rig_hang((Shares){0}));
         SIZED(m, hung, holders.n);
@@ -635,6 +645,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
                 Shares had = {0}, s = {0};
                 if (garment) had = AT(w, i);
                 else if (h->by == BY_BONE) PUSH(&one_, had, ((Share){(uint16_t)h->bone, 1.f}));
+                else if (h->by == BY_FOUND) { const Hang *y = &AT(by_found, own.p[i]); for (int c = 0; c < HANGS; c++) if (y->c[c].by > 0.f) PUSH(&one_, had, y->c[c]); }
                 else if (h->by == BY_SAID) had = said_at(&one_, &mesh, own.p[i], f.joints.n);
                 else if (h->by == BY_HEAD) {
                     // The head's, and under the jaw more and more its neck's.
@@ -794,7 +805,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     if (!fig_holds_on(m, &f, r, n, at, why)) return false;
     // Last, so nothing above need know of them.
     caught_up(m, &f);
-    if (r->twist) { *at = r->twist->span; if (!rig_add_helpers(m, &f, (Twist){r->twist->count, r->twist->bend, r->twist->fingers}, r->human && fig_moulded(r->human) ? 0.15f : 0.38f, n->threads, why)) return false; }
+    if (r->twist) { *at = r->twist->span; if (!rig_add_helpers(m, &f, (Twist){r->twist->count, r->twist->bend, r->twist->fingers, fig_boned_bends(m, found)}, r->human && fig_moulded(r->human) ? 0.15f : 0.38f, n->threads, why)) return false; }
     fig_plate_stiff(m, r, &f);
     if (r->human && r->human->arms_alone && !fig_arms_alone(m, &f, why)) return false;
     *out = f;

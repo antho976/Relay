@@ -1,0 +1,12 @@
+n.rig(at=3) # rig() `at` is {"knee_l": (x, y, z)}
+n.rig(at={3: (0, 0, 1)}) # rig() `at` is names to places, not 3
+n.rig(at={"lid": [(0, 0, 1)]}) # a limb is two places or more
+n.rig(at={"lid": []}) # a limb is two places or more
+n.rig(bones="many") # rig() `bones` is how many each limb gets
+n.rig(bones={"tail": 0}) # a limb's name to 1 to 64 bones
+n.rig(bones=70) # rig() `bones` is 1 to 64 a limb, not 70
+n.rig(only=True) # leaves out what is found
+n.rig().rig() # has its rig() already
+n.bone("root").rig() # rig() comes before bone() and socket()
+h.rig() # has the bones of its body
+n.rig(nose=3) # rig() has no option
