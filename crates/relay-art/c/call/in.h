@@ -74,6 +74,7 @@ Json call_json(Star *s, Val v);                               // as serde has it
 uint64_t call_seed(Text t);                                   // `seed_of`: FNV-1a
 D3s call_bend(Star *s, const D3s *p, double bend);            // `bend_path`
 
+bool call_word(Star *s, Text w, const char *const *all, size_t n, const char *what);       // whether it is one of them; told where it is not
 bool call_taken(Star *s, Text name);                            // whether a figure or an asset is called that already
 bool call_no_name(Text name);                                 // no name for a file
 

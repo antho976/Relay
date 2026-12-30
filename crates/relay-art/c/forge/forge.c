@@ -2,11 +2,13 @@
 #include "forge/in.h"
 #include "file/json.h"
 #include "forge/forge.h"
+#include "forge/belay.h"
 #include "star/star.h"
 
 static const char *const SWORD[] = {"Blade", "Steel", "Grip", "Wire", "Brass"}, *const FITTING[] = {"Iron", "Brass"},
     *const SCABBARD[] = {"Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"},
-    *const HIDE[] = {"Strap", "Brass", "Thread"}, *const WEB[] = {"Webbing", "Steel", "Thread"}, *const CARVED[] = {"Wood"};
+    *const HIDE[] = {"Strap", "Brass", "Thread"}, *const WEB[] = {"Webbing", "Steel", "Thread"}, *const CARVED[] = {"Wood"}, *const ROLLED[] = {"Roll"}, *const MOULDED[] = {"Plastic"}, *const CAST[] = {"Steel"};
+static bool moulded(const RLatch *l) { Latch o; return latch_of(l->kind, (float)l->wide, (float)l->thick, &o) && o.plastic; }
 
 /// Its stuffs by name, whether there is anything of them or not.
 static size_t names(const RForgedThing *t, const char *const **out) {
@@ -23,6 +25,8 @@ static size_t names(const RForgedThing *t, const char *const **out) {
     case FORGED_THING_CHARM: return charm_mats(&t->charm, out);
     case FORGED_THING_CARVING: *out = CARVED; return 1;
     case FORGED_THING_WORKS: return works_mats(&t->works, out);
+    case FORGED_THING_ROLLED: *out = ROLLED; return 1;
+    case FORGED_THING_LATCH: *out = moulded(&t->latch) ? MOULDED : CAST; return 1;
     default: return 0;
     }
 }
@@ -72,6 +76,7 @@ ForgeMats forge_mats(Mem *m, const RForgedThing *t) {
         return out;
     }
     if (t->is == FORGED_THING_ARM) { (void)arm_mats(m, t->arm, &out); return out; }
+    if (t->is == FORGED_THING_BELAY) { const char *all[4]; belay_names(t->belay, all); for (size_t i = 0; i < COUNT(all); i++) if (all[i]) PUSH(m, out, (ForgeMat){(uint8_t)i, all[i]}); return out; }
     const char *const *all = NULL; size_t n = names(t, &all);
     for (size_t i = 0; i < n; i++) if (there(t, all[i])) PUSH(m, out, (ForgeMat){(uint8_t)i, all[i]});
     return out;
@@ -111,6 +116,16 @@ static Why made(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out) {
     case FORGED_THING_WING: thorn_wing(&t->wing, o); break;
     case FORGED_THING_CLUSTER: n = 2; thorn_cluster(&t->cluster, o); break;      // its stone is asked for even when it has none
     case FORGED_THING_CHARM: charm_parts(&t->charm, o); break;
+    case FORGED_THING_BELAY: {
+        // Between places in the air.
+        Why why = t->belay->cord ? hitch_cord(o, t->belay, NULL) : belay_strap(o, t->belay, NULL);
+        if (why) return why;
+        if (part >= 4 || loft_none(&o[part])) return "there is nothing of it in that stuff";
+        *out = loft_mesh(&o[part], by->threads);
+        return NULL;
+    }
+    case FORGED_THING_ROLLED: swathe_roll(o, &t->rolled); break;
+    case FORGED_THING_LATCH: { const Lie flat = {NO_AXIS, AXIS_X, AXIS_Y}; latch_make(o, t->latch.kind, &flat, (float)t->latch.wide, (float)t->latch.thick); break; }
     case FORGED_THING_CARVING: carve_skin(&t->carving, by->threads, o); break;
     default: return "not in C yet";                            // a robot, which make/forged.c makes before it asks here
     }

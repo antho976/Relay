@@ -90,6 +90,10 @@ ForgeLooks unheld_looks(Mem *m, const Mesh *of, const RParts *parts, unsigned th
 
 // ---- what a recipe's calls ask before they make a thing (c/call/forge.c, arms.c, guns.c)
 D3s tie_hung(Mem *m, D3s pts, double sag);                                  // the same line, hanging by its ends
+/// What each part of what is tied to something is of; NULL where it has none.
+size_t tie_names(const RLine *l, const char *out[4]);
+extern const char *const LATCHES[9];                                        // the buckles there are, by name
+
 RHornBlade thorn_new(Text kind, double length);                              // a blade of a kind as it usually is
 double carve_usual(Text kind, double size);                                 // how far a carving stands out
 /// A weapon of a kind as it usually is; false when there is none of that name. The names of its kinds, `also` what else they are called.

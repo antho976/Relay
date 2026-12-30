@@ -24,7 +24,6 @@ bool call_body_of(Star *s, const RFigureRecipe *f, RShape *out);            // `
 
 // ---- words
 /// `word`: one of a list, or told: "strike() `kind` is a, b, c, not "x"; did you mean a?".
-bool call_word(Star *s, Text w, const char *const *all, size_t n, const char *what);
 #define WORD(w, all, what) call_word(s, w, all, COUNT(all), what)
 const char *call_ended(Star *s, Text t);                                    // with a zero at its end
 RTexts call_names(Bound *b, const char *n);                                 // `texts`: a name or a list of them

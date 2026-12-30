@@ -39,6 +39,7 @@ static double opened(Bound *b, double hi) {
 /// As a call gives its thing back, once nothing it was given is wrong.
 #define KIT(kind, field, ...) (BAD ? WRONG_ : forged_kit(s, (RForgedThing){.is = kind, .field = __VA_ARGS__}))
 #define IS(text, word) recipe_is(text, word)
+#define FOR_WORDS(n, ...) for (const char *const w_[] = {__VA_ARGS__}, *const *at_ = w_, *n = *at_; at_ < w_ + COUNT(w_); at_++, n = at_ < w_ + COUNT(w_) ? *at_ : NULL)
 
 static const char *const FONTS[] = {"serif", "sans", "runes"}, *const HEADS[] = {"dome", "rose", "square", "slot", "hex", "flat", "beaten"};
 static const char *const GEMS[] = {"oval", "round", "drop", "kite", "none"};
@@ -108,9 +109,8 @@ static RShape stuff(Star *s, Val v, const char *what) {
     return as_one(s, of, at);
 }
 static Val tied(Star *s, RLine what, RShape on) {
-    static const char *const WIRE[] = {"Iron"}, *const HIDE[] = {"Strap", "Brass", "Thread"}, *const WEB[] = {"Webbing", "Steel", "Thread"};
-    bool wire = what.is == LINE_WIRE; const char *const *names = wire ? WIRE : what.strap->web ? WEB : HIDE; CallKit k = {0};
-    for (uint8_t i = 0; i < (wire ? 1 : 3); i++) ADD(k.parts, (CallPart){recipe_words(names[i]), solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_TIED, .tied = {what, on, i}})})});
+    const char *names[4]; const size_t n = tie_names(&what, names); CallKit k = {0};
+    for (uint8_t i = 0; i < n; i++) if (names[i]) ADD(k.parts, (CallPart){recipe_words(names[i]), solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_TIED, .tied = {what, on, i}})})});
     return call_kit(s, k);
 }
 
@@ -457,9 +457,147 @@ static D3s sagged(Bound *b, D3s pts) {
     double sag = forged_within(b, "sag", 0., 0., 5.);
     return BAD ? pts : tie_hung(store(s)->m, pts, sag);
 }
+// ---- drawn taut over what lies there
+static RShape all_of(Star *s, Val v, const char *what) {
+    if (v.kind != V_LIST && v.kind != V_TUPLE) return stuff(s, v, what);
+    const Val *p; size_t n = 0; RShapes of = {0};
+    if (!star_a_list(s, v, what, &p, &n)) return (RShape){0};
+    for (size_t i = 0; i < n && !BAD; i++) ADD(of, stuff(s, p[i], what));
+    if (!n) star_fail(s, "%s is an empty list", what);
+    return BAD ? (RShape){0} : as_one(s, of, NULL);
+}
+static bool is_list(Val v) { return v.kind == V_LIST || v.kind == V_TUPLE; }
+static bool numbered(Val v) { return v.kind == V_INT || v.kind == V_NUM; }
+/// Whether strap() is asked for something the strap along a line has not: then it is the one that is laid.
+static bool over_asked(Bound *b) {
+    FOR_WORDS(n, "over", "closed", "tail", "hang", "stitch") if (has(b, n)) return true;
+    if (is_list(got(b, "ends")) || (has(b, "buckle") && !numbered(got(b, "buckle")))) return true;
+    const Val e = got(b, "ends"); FOR_WORDS(n, "sewn", "tail", "seam", "ring", "hook") if (is_text(e) && recipe_is(said(e), n)) return true;
+    return false;
+}
+/// The two ends: a word for both, or a pair.
+static void both_ends(Bound *b, RBelay *l, Text usual, const char *const *all, size_t many, const char *old) {
+    Star *s = b->s; const Val v = got(b, "ends"); const char *what = call_what(b, "ends"); Text w[2] = {usual, usual}; const Val *p; size_t n = 0;
+    if (is_list(v)) { if (!star_a_list(s, v, what, &p, &n)) return; if (n != 2 || !is_text(p[0]) || !is_text(p[1])) { star_fail(s, "%s is one word for both ends or a pair, (\"%s\", \"%s\")", what, all[0], all[1]); return; } w[0] = said(p[0]); w[1] = said(p[1]); }
+    else if (given(v)) { bound_text(s, b, "ends", &w[0]); w[1] = w[0]; }
+    for (int e = 0; e < 2 && !BAD; e++) if (old && recipe_is(w[e], "loops")) star_fail(s, "%s: %s", what, old); else call_word(s, w[e], all, many, what);
+    l->first.how = w[0]; l->last.how = w[1];
+}
+static RBelay laid(Bound *b) {
+    Star *s = b->s; RBelay l = {.pts = line_given(b), .tie = T("none")};
+    l.closed = flag(b, "closed", false);
+    if (has(b, "out")) { const D3 out = vec3(s, got(b, "out"), call_what(b, "out")); l.out = (RD3Opt){true, out}; if (!BAD && apart2((const double[3]){0., 0., 0.}, out.c) < 1e-12) star_fail(s, "%s is a direction, not (0, 0, 0)", call_what(b, "out")); }
+    if (BAD) return l;
+    if (l.pts.n < (l.closed ? 3u : 2u) || l.pts.n > 400) star_fail(s, l.closed ? "%s: closed=True goes round through 3 places or more (400 at most), one on each side it goes over; not %i" : "%s is 2 to 400 places it goes over, not %i", call_what(b, "pts"), (int64_t)l.pts.n);
+    for (size_t i = 1; i < l.pts.n && !BAD; i++) if (apart2(l.pts.p[i - 1].c, l.pts.p[i].c) < 1e-8) star_fail(s, "%s has the same place twice, one after the other%s", call_what(b, "pts"), "");
+    if (!BAD && l.closed && apart2(l.pts.p[0].c, l.pts.p[l.pts.n - 1].c) < 1e-8) star_fail(s, "%s: closed=True goes back to the first place by itself: leave the last one out", call_what(b, "pts"));
+    if (!BAD && long_of(&l.pts) > 40.) star_fail(s, "%s: it is %g m long, at most 40", call_what(b, "pts"), long_of(&l.pts));
+    return l;
+}
+static void one_buckle(Bound *b, RBelay *l, Val v, double usual) {
+    Star *s = b->s; const char *what = call_what(b, "buckle"); RBelayBuckle o = {T("frame"), usual}; const Val *p; size_t n = 0;
+    if (numbered(v)) o.at = num(s, v, what);
+    else if (is_text(v)) o.kind = said(v);
+    else {
+        if (!star_a_list(s, v, what, &p, &n)) return;
+        if (n != 2 || !is_text(p[0]) || !numbered(p[1])) { star_fail(s, "%s is how far along (.5), a kind (\"side\"), both (\"side\", .4), or a list of such pairs", what); return; }
+        o.kind = said(p[0]); o.at = num(s, p[1], what);
+    }
+    if (BAD || !call_word(s, o.kind, LATCHES, 6, what)) return;
+    if (!among(o.at, 0., 1.)) { star_fail(s, "%s: how far along it is goes from 0 to 1, not %g", what, o.at); return; }
+    ADD(l->buckles, o);
+}
+static Val over_done(Bound *b, RBelay l) {
+    Star *s = b->s; const Val v = got(b, "over");
+    if (BAD) return WRONG_;
+    if (!given(v)) return KIT(FORGED_THING_BELAY, belay, NEW(RBelay, l));
+    const RShape on = all_of(s, v, call_what(b, "over"));
+    return BAD ? WRONG_ : tied(s, (RLine){.is = LINE_BELAY, .belay = NEW(RBelay, l)}, on);
+}
+static Val over_strap(Bound *b) {
+    Star *s = b->s;
+    static const char *const ENDS[] = {"sewn", "tail", "ring", "hook", "seam", "rivets", "plain"}, *const OF_[] = {"leather", "webbing"};
+    RBelay l = laid(b);
+    if (BAD) return WRONG_;
+    FOR_WORDS(n, "on", "ring", "sag") if (has(b, n)) STOP("strap(over=) is laid on what lies there; %s= is only for one along a line: leave it out", n);
+    l.wide = forged_within(b, "wide", 0.025, 0.004, 0.5);
+    l.of = forged_word(b, "of", T("leather"), OF_, COUNT(OF_));
+    const bool web = IS(l.of, "webbing");
+    l.thick = forged_within(b, "thick", web ? within(l.wide * 0.06, 0.0009, 0.0028) : within(l.wide * 0.085, 0.0012, 0.004), 0.0004, 0.02);
+    both_ends(b, &l, T("sewn"), ENDS, COUNT(ENDS), "over= has no rings of its own: \"ring\" is a D-ring, \"hook\" a snap hook, \"sewn\" is sewn down");
+    l.tail = forged_within(b, "tail", l.wide * 3.2, 0.005, 3.);
+    l.first.tail = l.last.tail = l.tail;
+    l.hang = flag(b, "hang", false);
+    l.sewn = flag(b, "sewn", !web);
+    l.stitch = forged_within(b, "stitch", web ? 0.0028 : 0.0034, 0.0012, 0.02);
+    const Val v = got(b, "buckle");
+    if (given(v)) {
+        const Val *p; size_t n = 0;
+        if (is_list(v) && star_a_list(s, v, call_what(b, "buckle"), &p, &n) && n && is_list(p[0])) { if (n > 12) STOP("%s: at most 12 on one strap, not %i", call_what(b, "buckle"), (int64_t)n); for (size_t i = 0; i < n && !BAD; i++) one_buckle(b, &l, p[i], 0.5); }
+        else one_buckle(b, &l, v, l.closed ? 0. : 0.5);
+    }
+    if (l.closed && has(b, "ends")) STOP("strap(closed=True) has no ends: leave ends= out, or closed=");
+    if (l.closed) l.first.how = l.last.how = T("plain");
+    return over_done(b, l);
+}
+CALL(forge_cord) {
+    UNUSED_;
+    OPTIONS(b, "cord", 1, "pts", "over", "r", "closed", "tie", "ends", "tail", "bow", "out");
+    static const char *const ENDS[] = {"melted", "knot", "whipped", "frayed", "plain"};
+    RBelay l = laid(&b); l.cord = true; l.of = T("cord");
+    if (BAD) return WRONG_;
+    const double r = WITHIN("r", 0.0025, 0.0004, 0.05); l.thick = r * 2.; l.wide = r * 2.;
+    both_ends(&b, &l, r < 0.0012 ? T("plain") : T("melted"), ENDS, COUNT(ENDS), "a cord ends melted, knot, whipped, frayed or plain");
+    l.tie = l.closed ? ONE("tie", "reef", "reef", "bow", "overhand", "none") : T("none");
+    if (!l.closed && has(&b, "tie")) STOP("%s ties the two ends of a cord that goes round: closed=True with it", WHAT("tie"));
+    if (l.closed && has(&b, "ends") && IS(l.tie, "none")) STOP("cord(closed=True, tie=\"none\") has no ends: leave ends= out");
+    if (has(&b, "tail")) l.tail = WITHIN("tail", 0., 0., 3.);
+    l.first.tail = l.last.tail = l.closed ? 0. : l.tail;
+    if (has(&b, "bow")) { if (!IS(l.tie, "bow")) STOP("%s is how long the loops of a bow are: tie=\"bow\" with it", WHAT("bow")); l.bow = WITHIN("bow", 0., r * 10., r * 120.); }
+    return over_done(&b, l);
+}
+CALL(forge_wrap) {
+    UNUSED_;
+    OPTIONS(b, "wrap", 3, "on", "a", "b", "of", "wide", "lap", "thick", "bound");
+    RSwathe w = {.of = ONE("of", "leather", "leather", "tape", "cloth", "cord")}; const bool cord = IS(w.of, "cord");
+    if (!given(got(&b, "on")) || !given(got(&b, "a")) || !given(got(&b, "b"))) STOP("wrap(on, a, b) winds a strip round `on` from a to b, two points in the middle of it");
+    w.a = vec3(s, got(&b, "a"), WHAT("a")); w.b = vec3(s, got(&b, "b"), WHAT("b"));
+    if (BAD) return WRONG_;
+    const double all = sqrt(apart2(w.a.c, w.b.c));
+    if (!among(all, 0.004, 5.)) STOP("wrap(): from a to b is 0.004 to 5 m, not %g", all);
+    if (cord) FOR_WORDS(n, "wide", "lap", "bound") if (has(&b, n)) STOP("wrap(of=\"cord\") lies turn beside turn: %s= is only for a strip; thick= is the cord's", n);
+    w.wide = WITHIN("wide", least(0.022, all * 0.4), 0.003, 0.3);
+    w.thick = WITHIN("thick", cord ? 0.004 : IS(w.of, "leather") ? 0.0014 : IS(w.of, "tape") ? 0.0006 : 0.0010, 0.0002, 0.03);
+    w.lap = WITHIN("lap", 0.3, 0.05, 0.7);
+    w.bound = !cord && flag(&b, "bound", IS(w.of, "leather"));
+    const RShape on = BAD ? (RShape){0} : all_of(s, got(&b, "on"), WHAT("on"));
+    return BAD ? WRONG_ : tied(s, (RLine){.is = LINE_SWATHE, .swathe = w}, on);
+}
+CALL(forge_roll) {
+    UNUSED_;
+    OPTIONS(b, "roll", 0, "wide", "r", "thick", "loose", "tied", "seed");
+    RRolled o = {.wide = WITHIN("wide", 0.45, 0.01, 6.)};
+    o.r = WITHIN("r", 0.07, 0.003, 1.5);
+    o.thick = WITHIN("thick", o.r * 0.1, o.r * 0.012, o.r * 0.4);
+    o.loose = WITHIN("loose", 0.4, 0., 1.);
+    o.seed = count(&b, "seed", 1, 0);
+    const Val v = got(&b, "tied"); const Val *p; size_t n = 0;
+    if (given(v)) { if (!star_a_list(s, v, WHAT("tied"), &p, &n)) return WRONG_; for (size_t i = 0; i < n && !BAD; i++) { const double x = num(s, p[i], WHAT("tied")); if (!BAD && fabs(x) > o.wide / 2.) STOP("%s is where along X it is tied, from its middle: within %g, not %g", WHAT("tied"), o.wide / 2., x); ADD(o.ties, x); } }
+    if (n > 12) STOP("%s: at most 12 places, not %i", WHAT("tied"), (int64_t)n);
+    return KIT(FORGED_THING_ROLLED, rolled, o);
+}
+CALL(forge_buckle) {
+    UNUSED_;
+    OPTIONS(b, "buckle", 1, "kind", "wide", "thick");
+    RLatch o = {.kind = WORD("kind", "side", LATCHES)};
+    o.wide = WITHIN("wide", 0.025, 0.004, 0.2);
+    o.thick = WITHIN("thick", within(o.wide * 0.06, 0.0009, 0.004), 0.0004, 0.02);
+    return KIT(FORGED_THING_LATCH, latch, o);
+}
 CALL(forge_strap) {
     UNUSED_;
-    OPTIONS(b, "strap", 1, "pts", "on", "wide", "thick", "ends", "ring", "buckle", "out", "sewn", "sag", "of");
+    OPTIONS(b, "strap", 1, "pts", "on", "wide", "thick", "ends", "ring", "buckle", "out", "sewn", "sag", "of", "over", "closed", "tail", "hang", "stitch");
+    if (over_asked(&b)) return over_strap(&b);
     RLash l = {.pts = line_given(&b)};
     l.wide = WITHIN("wide", 0.03, 0.004, 0.5);
     l.thick = WITHIN("thick", within(l.wide * 0.085, 0.0012, 0.004), 0.0004, 0.02);
@@ -639,5 +777,6 @@ CALL(forge_medallion) {
 const Native call_FORGED[] = {TAKES("sword", forge_sword), TAKES("scabbard", forge_scabbard), TAKES("pouch", forge_pouch), TAKES("flask", forge_flask), TAKES("quiver", forge_quiver), TAKES("boards", forge_boards), TAKES("chest", forge_chest),
     TAKES("chimney", forge_chimney), TAKES("burner", forge_burner), TAKES("cage", forge_cage), TAKES("typebars", forge_typebars), TAKES("column", forge_column), TAKES("hinge", forge_hinge), TAKES("hasp", forge_hasp), TAKES("handle", forge_handle),
     TAKES("keyhole", forge_keyhole), TAKES("dial", forge_dial), TAKES("clock", forge_clock), TAKES("knob", forge_knob), TAKES("switch", forge_switch), TAKES("nameplate", forge_nameplate), TAKES("strap", forge_strap), TAKES("wire", forge_wire), TAKES("fasten", forge_fasten),
-    TAKES("blade", forge_blade), TAKES("carving", forge_carving), TAKES("ornament", forge_ornament), TAKES("wing", forge_wing), TAKES("tassel", forge_tassel), TAKES("medallion", forge_medallion), TAKES("gun", forged_gun), TAKES("fitting", forged_fitting)};
+    TAKES("blade", forge_blade), TAKES("carving", forge_carving), TAKES("ornament", forge_ornament), TAKES("wing", forge_wing), TAKES("tassel", forge_tassel), TAKES("medallion", forge_medallion), TAKES("gun", forged_gun), TAKES("fitting", forged_fitting),
+    TAKES("cord", forge_cord), TAKES("wrap", forge_wrap), TAKES("roll", forge_roll), TAKES("buckle", forge_buckle)};
 const size_t call_N_FORGED = COUNT(call_FORGED);

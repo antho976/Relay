@@ -4030,6 +4030,50 @@ BOX(RArmBox, RArm)
 BOX(RRobotPieceBox, RRobotPiece)
 BOX(RInsectPieceBox, RInsectPiece)
 
+// Only in C: a sheet wound up, a blanket or paper; and what a strap runs through, by itself.
+STRUCT(RRolled, "Rolled",
+    F(double, wide, 0)
+    F(double, r, 0)
+    F(double, thick, 0)
+    // How loosely it is wound, 0 to 1.
+    F(double, loose, 0)
+    // Where along it, from its middle, it is tied.
+    F(Reals, ties, 0)
+    F(uint32_t, seed, 0))
+STRUCT(RLatch, "Latch",
+    F(Text, kind, 0)
+    F(double, wide, 0)
+    F(double, thick, 0))
+STRUCT(RBelayBuckle, "Buckle",
+    F(Text, kind, 0)
+    // How far along it is, 0 to 1.
+    F(double, at, 0))
+MANY(RBelayBuckles, RBelayBuckle)
+STRUCT(RBelayEnd, "End",
+    F(Text, how, 0)
+    F(double, tail, 0))
+// A strap or a cord drawn taut over what lies there.
+STRUCT(RBelay, "Belay",
+    F(D3s, pts, 0)
+    F(bool, closed, 0)
+    F(bool, cord, 0)
+    F(double, wide, 0)
+    F(double, thick, 0)
+    F(Text, of, 0)
+    F(RD3Opt, out, 0)
+    F(RBelayBuckles, buckles, 0)
+    F(RBelayEnd, first, 0)
+    F(RBelayEnd, last, 0)
+    // What is left free past a buckle or a knot, metres; whether it hangs there.
+    F(double, tail, 0)
+    F(bool, hang, 0)
+    F(bool, sewn, 0)
+    F(double, stitch, 0)
+    F(Text, tie, 0)
+    // How long the loops of a bow are.
+    F(double, bow, 0))
+BOX(RBelayBox, RBelay)
+
 // src/forge.rs
 // Something of several stuffs.
 ENUM(RForgedThing, "Thing", LOWER,
@@ -4050,7 +4094,10 @@ ENUM(RForgedThing, "Thing", LOWER,
     V(FORGED_THING_GUN, "Gun", RGunBox, gun)
     V(FORGED_THING_ARM, "Arm", RArmBox, arm)
     V(FORGED_THING_ROBOT, "Robot", RRobotPieceBox, robot)
-    V(FORGED_THING_INSECT, "Insect", RInsectPieceBox, insect))
+    V(FORGED_THING_INSECT, "Insect", RInsectPieceBox, insect)
+    V(FORGED_THING_BELAY, "Belay", RBelayBox, belay)
+    V(FORGED_THING_ROLLED, "Rolled", RRolled, rolled)
+    V(FORGED_THING_LATCH, "Latch", RLatch, latch))
 
 // The part of it that is of one stuff.
 STRUCT(RForged, "Forged",
@@ -4061,10 +4108,23 @@ FIELDS(RLineWire,
     F(double, r, 0)
     F(Text, ends, 0))
 
+// Wound round what is there, from one place of its middle line to another.
+STRUCT(RSwathe, "Swathe",
+    F(D3, a, 0)
+    F(D3, b, 0)
+    F(double, wide, 0)
+    F(double, thick, 0)
+    F(double, lap, 0)
+    F(Text, of, 0)
+    // Whether thread is wound over both its ends.
+    F(bool, bound, 0))
+
 // src/forge/tie.rs
 ENUM(RLine, "Line", LOWER,
     V(LINE_WIRE, "Wire", RLineWire, wire)
-    V(LINE_STRAP, "Strap", RLashBox, strap))
+    V(LINE_STRAP, "Strap", RLashBox, strap)
+    V(LINE_BELAY, "Belay", RBelayBox, belay)
+    V(LINE_SWATHE, "Swathe", RSwathe, swathe))
 
 // A part of one, by its number in [`Tie::mats`].
 STRUCT(RTie, "Tie",

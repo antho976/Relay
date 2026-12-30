@@ -22,7 +22,7 @@ const RTie *forge_tie(const RShape *s) {
 }
 bool forge_strapped(const RShape *s) {
     const RForged *f = forge_of(s); const RTie *t = forge_tie(s);
-    return (f && (f->what.is == FORGED_THING_STRAP || f->what.is == FORGED_THING_WORKS || f->what.is == FORGED_THING_CARVING)) || (t && t->what.is == LINE_STRAP);
+    return (f && (f->what.is == FORGED_THING_STRAP || f->what.is == FORGED_THING_WORKS || f->what.is == FORGED_THING_CARVING)) || (f && (f->what.is == FORGED_THING_BELAY || f->what.is == FORGED_THING_ROLLED || f->what.is == FORGED_THING_LATCH)) || (t && t->what.is != LINE_WIRE);
 }
 
 static const char *of_arm(size_t part) {
@@ -32,7 +32,7 @@ static const char *of_arm(size_t part) {
 }
 static const char *of_name(const char *n) {
     static const char *const AS[][2] = {{"Blade", "steel"}, {"Steel", "steel"}, {"Iron", "iron"}, {"Brass", "brass"}, {"Wire", "brass"}, {"Thread", "linen"}, {"Wick", "linen"}, {"Flame", "lamp"}, {"Felt", "wool"}, {"Bright", "chrome"}, {"Case", "bakelite"},
-        {"Knob", "bakelite"}, {"Face", "enamel"}, {"White", "enamel"}, {"Ink", "ink"}, {"Needle", "ink"}, {"Glass", "glass"}, {"Wood", "wood"}, {"Metal", "bronze"}, {"Webbing", "webbing"}, {"Gem", "gem"}, {"Bead", "lacquer"}, {"Feather", "feather"}};
+        {"Knob", "bakelite"}, {"Face", "enamel"}, {"White", "enamel"}, {"Ink", "ink"}, {"Needle", "ink"}, {"Glass", "glass"}, {"Wood", "wood"}, {"Metal", "bronze"}, {"Webbing", "webbing"}, {"Plastic", "plastic"}, {"Cord", "cord"}, {"Cloth", "linen"}, {"Tape", "canvas"}, {"Roll", "wool"}, {"Gem", "gem"}, {"Bead", "lacquer"}, {"Feather", "feather"}};
     for (size_t i = 0; i < COUNT(AS); i++) if (like(AS[i][0], n)) return AS[i][1];
     return "leather";
 }
@@ -51,9 +51,8 @@ const char *forge_like(Mem *m, const RShape *s, ForgeRobotLike *robot) {
     if (!f) {
         const RTie *t = forge_tie(s);
         if (!t) return NULL;
-        if (t->what.is == LINE_WIRE) return t->part ? NULL : "iron";
-        static const char *const HIDE[3] = {"Strap", "Brass", "Thread"}, *const WEB[3] = {"Webbing", "Steel", "Thread"};
-        return t->part < 3 ? of_name((t->what.strap->web ? WEB : HIDE)[t->part]) : NULL;
+        const char *all[4]; tie_names(&t->what, all);
+        return t->part < COUNT(all) && all[t->part] ? of_name(all[t->part]) : NULL;
     }
     if (f->what.is == FORGED_THING_GUN) { Gun g = gun_said(m, f->what.gun); return f->part < COUNT(GUN_MATS) ? gun_like(&g, GUN_MATS[f->part]) : NULL; }
     if (f->what.is == FORGED_THING_ARM) return of_arm(f->part);

@@ -3,6 +3,7 @@
 // strap is folded round and sewn.
 #include "forge/in.h"
 #include "mesh/bvh.h"
+#include "forge/belay.h"
 
 static const float REACH = 0.10f;                   // how far an end may be from what it is fastened to
 
@@ -187,6 +188,15 @@ Why tie_make(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out)
     }
     Bvh g = bvh_new(m, tris, threads);
     if (!g.tris.n) return "there is nothing of what it is fastened to";
+    if (t->what.is == LINE_BELAY || t->what.is == LINE_SWATHE) {
+        Loft k[4]; for (size_t i = 0; i < COUNT(k); i++) k[i] = loft_new(m);
+        Why no = t->what.is == LINE_SWATHE ? swathe_round(k, &t->what.swathe, &g) : t->what.belay->cord ? hitch_cord(k, t->what.belay, &g) : belay_strap(k, t->what.belay, &g);
+        if (no) return no;
+        if (t->part >= COUNT(k)) return "no such part";
+        if (loft_none(&k[t->part])) return "there is nothing of it in that stuff";
+        *out = loft_mesh(&k[t->part], threads);
+        return NULL;
+    }
     Loft o[3] = {loft_new(m), loft_new(m), loft_new(m)};
     bool wire = t->what.is == LINE_WIRE;
     Why why = wire ? wired(o, &t->what.wire, &g) : strapped(o, t->what.strap, &g);
@@ -195,6 +205,14 @@ Why tie_make(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out)
     if (loft_none(&o[t->part])) return "there is nothing of it in that stuff";
     *out = loft_mesh(&o[t->part], threads);
     return NULL;
+}
+
+size_t tie_names(const RLine *l, const char *out[4]) {
+    static const char *const WIRE[3] = {"Iron"}, *const HIDE[3] = {"Strap", "Brass", "Thread"}, *const WEB[3] = {"Webbing", "Steel", "Thread"};
+    for (int i = 0; i < 4; i++) out[i] = NULL;
+    if (l->is == LINE_BELAY) belay_names(l->belay, out); else if (l->is == LINE_SWATHE) swathe_names(&l->swathe, out);
+    else for (int i = 0; i < 3; i++) out[i] = (l->is == LINE_WIRE ? WIRE : l->strap->web ? WEB : HIDE)[i];
+    return 4;
 }
 
 /// A line that hangs between its ends: lower in its middle by `sag`.
