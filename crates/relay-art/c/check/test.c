@@ -336,8 +336,8 @@ static void spoilt(unsigned threads) {
         harm_sheet(&h, c, NULL, (V2){{0.f, 0.f}}, 1.f);
         has(&h, in ? "a sticker in the plane" : "a sticker over it", in ? "flicker" : NULL, "");
     }
-    // Two halves of one lid: that meet, and with 3 mm between.
-    for (int open = 0; open < 2; open++) {
+    // Two halves of one lid: that meet, with 3 mm between, and with a batten under those.
+    for (int open = 0; open < 3; open++) {
         NEW_;
         harm_part(&h, "lid", harm_mat(&h, "Oak"));
         enum { LONG = 12 };
@@ -346,7 +346,11 @@ static void spoilt(unsigned threads) {
             const V3 c[4] = {v3(a, y0, .2f + .1f * y0 * y0), v3(b, y0, .2f + .1f * y0 * y0), v3(b, y1, .2f + .1f * y1 * y1), v3(a, y1, .2f + .1f * y1 * y1)};
             harm_sheet(&h, c, NULL, (V2){{0.f, 0.f}}, 1.f);
         }
-        has(&h, open ? "a lid with a crack" : "a lid", open ? "crack" : NULL, "3 mm wide");
+        if (open == 2) {
+            const V3 c[4] = {v3(-.5f, -.05f, .195f), v3(.5f, -.05f, .195f), v3(.5f, .05f, .195f), v3(-.5f, .05f, .195f)};
+            harm_sheet(&h, c, NULL, (V2){{0.f, 0.f}}, 1.f);
+        }
+        has(&h, open == 2 ? "a lid with a batten under its crack" : open ? "a lid with a crack" : "a lid", open == 1 ? "crack" : NULL, "3 mm wide");
     }
     // Words, laid as they are written and in a mirror; written in a mirror and laid so, which is well again; with a serif and turned a quarter.
     for (int k = 0; k < 8; k++) {

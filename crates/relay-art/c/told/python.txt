@@ -20,4 +20,4 @@ m.fewer(tris=) keeps uv, tiled too  m.unwrap(size, dense=finer_by_triangle)  m.n
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; b.posed({"arm_l_01": (0, 0, 40)})
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})
 Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1) or numbers, and all of material(): glass=1, cut=.4 ..
-ra.ask("render", path="SM_Bell.glb", light="product")  any other call; ra.picture(path) a picture as an array
+ra.ask("render", path="SM_Bell.glb", light="product")  any other call, "match" for the camera of a photo; ra.picture(path) a picture as an array

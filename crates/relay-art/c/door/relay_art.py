@@ -70,11 +70,12 @@ def _line(ask, again):
 def ask(op, **options):
     """Any call of the program (view, check, query, rig, film, render, build ..), its options as they are there; the answer as a dict. Where it takes a file, a Mesh or
     ra.npz(..) goes too; the arrays of an .npz it then answers with are under "arrays"."""
-    files = []
+    files, names = [], {}
 
     def file(x):
         if isinstance(x, (Mesh, npz)):
             files.append(_path(".npz"))
+            names[files[-1]] = ", ".join(x.mats) if isinstance(x, Mesh) else "the mesh"
             np.savez(_real(files[-1]), **(x._arrays() if isinstance(x, Mesh) else x.arrays))
             return files[-1]
         return [file(y) for y in x] if isinstance(x, (list, tuple)) else x
@@ -85,6 +86,10 @@ def ask(op, **options):
             with np.load(_real(a["out"])) as z:
                 a["arrays"] = {k: z[k] for k in z.files}
             files += [a["out"]] if a["out"] != options.get("out") else []
+        for x in a.get("wrong") or ():
+            for f, name in names.items():
+                if isinstance(x, dict) and "what" in x:
+                    x["what"] = x["what"].replace(f, name)
         return a
     except Wrong as e:
         why = e.why
@@ -122,6 +127,7 @@ _heard = set()
 def _shown(told):
     """What is wrong with what a job made, on the screen the first time it is so; it stands in told["wrong"] every time."""
     for x in told.get("wrong", ()):
+        x = f"{x['what']} (point {x['point']})" if isinstance(x, dict) else x
         if x not in _heard:
             _heard.add(x)
             print("relay_art:", x, file=sys.stderr, flush=True)
@@ -507,12 +513,12 @@ class Mesh:
 
     # ---- jobs of its own
     def settled(self, on=(), **options):
-        """This mesh as cloth, fallen on meshes: the same points in the same order. Arrays by point (pin= numbers of points; slack stiff weight press packed) and
-        fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong."""
-        by = {k: np.asarray(v) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords")}
+        """This mesh as cloth, fallen on meshes: the same points in the same order. By point (pin= numbers of points; slack stiff weight press packed: an array, or
+        one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong."""
+        by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way")}
         a = ask("settle", path=npz(**self._arrays(), **by), on=list(on), **{k: v for k, v in options.items() if k not in by})
         o = self.copy(v=a["arrays"]["v"], n=None)
-        o.told = {k: a[k] for k in ("wrong", "s") if k in a}
+        o.told = _shown({k: a[k] for k in ("wrong", "s") if k in a})
         return o
 
     def unwrap(self, size=1024, margin=None, dense=None):
