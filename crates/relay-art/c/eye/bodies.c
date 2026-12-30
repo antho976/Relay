@@ -1,5 +1,6 @@
 // Of bodies beside each other: one that goes into another with nothing where they meet, and one that is there twice.
 #include "eye/in.h"
+#include "eye/through.h"
 
 // ---- enters
 typedef struct { uint64_t pair; uint32_t v, i, j; } Touch;
@@ -345,4 +346,40 @@ static void twins(Glance *e) {
     glance_found(e, GLANCE_TWINS, worst / 0.1f, much, glance_part(e, x->first), form ? TELL("the same odd shape %zu times, turned alike, %s from each other: %.0f %% of what is seen", many, glance_long(m, glance_far(x->mid, y->mid)), (double)(much * 100.f))
         : TELL("the same picture, mark for mark, on %zu bodies %s from each other: %.0f %% of what is seen", many, glance_long(m, glance_far(x->mid, y->mid)), (double)(much * 100.f)), mul(add(x->mid, y->mid), .5f), glance_far(x->mid, y->mid) * 0.5f + len(sub(x->hi, x->lo)) * 0.4f, SIZE_MAX);
 }
-void glance_bodies(Glance *e) { enters(e); twins(e); }
+// ---- goes through
+/// What to call a piece: its part, and where that is of many pieces, which: how large, and where it is.
+static const char *called(const Glance *e, uint32_t p) {
+    const GlancePiece *x = &AT(e->pieces, p);
+    const uint32_t part = AT(e->b->part, x->first);
+    const char *name = glance_part(e, x->first);
+    size_t n = 0;
+    for (size_t i = 0; i < e->pieces.n && n < 2; i++) n += AT(e->b->part, e->pieces.p[i].first) == part;
+    if (n < 2 && *name) return name;
+    const V3 d = sub(x->hi, x->lo), at = mul(add(x->lo, x->hi), .5f);
+    return TELL("%s%sthe piece of %.0f x %.0f x %.0f mm at (%.2f, %.2f, %.2f)", name, *name ? ": " : "", (double)(d.c[0] * 1000.f), (double)(d.c[1] * 1000.f), (double)(d.c[2] * 1000.f), (double)at.c[0] + 0., (double)at.c[1] + 0., (double)at.c[2] + 0.);
+}
+static bool passes(Glance *e) {
+    Mem *m = e->m;
+    ThroughOf of = {.s = &e->whole, .edges = &e->edges, .piece = &e->piece, .tree = &e->tree, .pieces = e->pieces.n, .size = e->size};
+    SIZED(m, of.skip, e->pieces.n);
+    for (size_t i = 0; i < e->pieces.n; i++) of.skip.p[i] = !glance_judged(glance_stuff(e, e->pieces.p[i].first));
+    const Throughs l = through_find(m, &of, e->threads);
+    if (!l.n) return false;
+    glance_number(e, GLANCE_ENTERS, l.p[0].worth / THROUGH_TOLD, 1.f, TELL("for the worst of %zu that go through another", l.n));
+    for (size_t i = 0; i < l.n && i < GLANCE_THROUGH; i++) {
+        const Through *t = &l.p[i];
+        const char *a = called(e, t->a), *b = called(e, t->b), *deep = glance_long(m, t->deep), *out = glance_long(m, t->out), *twin = t->twin ? ". The same on the other side" : "";
+        glance_found(e, GLANCE_ENTERS, t->worth / THROUGH_TOLD, .5f, a, t->patch
+            ? TELL("(orange) comes out through the face of %s (blue): %s of it stands %s out there, and it is %s inside. Draw it in, or make room for it%s", b, glance_long(m, t->wide), out, deep, twin)
+            : TELL("(orange) goes in at one side of %s (blue) and out at another, %s inside it. Lead it round, or end it there%s", b, deep, twin), t->at, t->wide * .5f, GLANCE_VIEWS);
+        if (e->out.n) { Fault *f = &e->out.p[e->out.n - 1]; f->sided = true; f->way[0] = atan2f(t->from.c[0], -t->from.c[1]) * 57.29578f; f->way[1] = asinf(withinf(t->from.c[2], -1.f, 1.f)) * 57.29578f; }
+        if (e->shown) { SPOT(e->shown->photo, i) = through_shown(e->keep, &of, t, e->shown->side, e->threads); e->shown->n = i + 1; }
+    }
+    if (e->shown) e->shown->more = l.n - (l.n < GLANCE_THROUGH ? l.n : GLANCE_THROUGH);
+    return true;
+}
+void glance_bodies(Glance *e) {
+    // A bare line is something only in a thing of few bodies: a kitted figure is laid together of hundreds, and has them all over.
+    if (!passes(e)) { if (e->pieces.n <= 40) enters(e); else glance_number(e, GLANCE_ENTERS, 0.f, 1.f, "for the worst that goes through another"); }
+    twins(e);
+}

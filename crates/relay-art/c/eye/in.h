@@ -35,6 +35,8 @@ typedef struct {
     Bvh tree;                    // over its triangles as they stand
     Faults out;
     GlanceNumber *told;
+    GlanceShown *shown;          // or NULL
+    Mem *keep;                   // what lives as long as the answer
 } Glance;
 
 #define TELL(...) ask_say(e->m, __VA_ARGS__)

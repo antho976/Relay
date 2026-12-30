@@ -13,7 +13,8 @@ void glance_found(Glance *e, GlanceKind kind, float is, float share_, const char
     if (v < GLANCE_VIEWS) { f.sided = true; f.way[0] = e->view[v].turn; f.way[1] = e->view[v].tilt; }
     PUSH(e->m, e->out, f);
 }
-Faults glance_look(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numbers[GLANCE_KINDS]) {
+Faults glance_look(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numbers[GLANCE_KINDS]) { return glance_shown(m, b, threads, numbers, NULL); }
+Faults glance_shown(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numbers[GLANCE_KINDS], GlanceShown *shown) {
     Faults out = {0};
     Mem own;
     Glance *e;
@@ -22,12 +23,15 @@ Faults glance_look(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numbe
     for (int i = 0; i < GLANCE_KINDS; i++) numbers[i] = (GlanceNumber){0.f, 1.f, ""};
     glance_open(&own, b, threads, e);
     e->told = numbers;
+    e->shown = shown;
+    e->keep = m;
+    if (shown) shown->n = shown->more = 0;
     if (e->all) { glance_form(e); glance_bodies(e); glance_paint(e); }
-    // The most first; of two alike the one that was looked for first. Of one kind only the worst.
+    // The most first; of two alike the one that was looked for first. Of one kind only the worst, but of what goes through what each.
     for (size_t i = 0; i < e->out.n; i++) {
         Fault f = e->out.p[i];
         bool less = false;
-        for (size_t k = 0; k < e->out.n; k++) less |= k != i && !strcmp(e->out.p[k].check, f.check) && (e->out.p[k].worth > f.worth || (!(e->out.p[k].worth < f.worth) && k < i));
+        for (size_t k = 0; k < e->out.n && strcmp(f.check, glance_words[GLANCE_ENTERS]); k++) less |= k != i && !strcmp(e->out.p[k].check, f.check) && (e->out.p[k].worth > f.worth || (!(e->out.p[k].worth < f.worth) && k < i));
         if (less) continue;
         f.part = ask_say(m, "%s", f.part);
         f.text = ask_say(m, "%s", f.text);
@@ -60,11 +64,24 @@ static const char *stem(Mem *m, const char *rel) {
     return n ? ask_say(m, "%.*s", (int)n, name) : "model";
 }
 Doc *glance_call(Mem *m, Star *s, const char *root, const char *rel, const BodyOf *b, bool numbers, bool inline_, unsigned threads) {
-    enum { CELL = 300, BAR = 10, TOLD = 3 };
+    enum { CELL = 300, BAR = 10, TOLD = 3, ACROSS = 5 };
     GlanceNumber is[GLANCE_KINDS];
     if (!faces_of(b->mesh)) return folder_fail(m, ask_say(m, "%s has no triangles to look at", rel));
-    const Faults l = glance_look(m, b, threads, is);
-    const size_t n = l.n < TOLD ? l.n : TOLD;
+    GlanceShown shown = {.side = CELL};
+    const Faults all_ = glance_shown(m, b, threads, is, &shown);
+    // Three, and what goes through what is one of them, however often: each of those is told.
+    Faults l = {0};
+    Ids own = {0};            // which of its pictures, or SEE_NONE
+    size_t kinds = 0, left = shown.more;
+    for (size_t i = 0, through = 0; i < all_.n; i++) {
+        const bool is_ = !strcmp(all_.p[i].check, glance_words[GLANCE_ENTERS]);
+        if (is_ ? !through && kinds == TOLD : kinds == TOLD) { left++; continue; }
+        if (!is_ || !through) kinds++;
+        PUSH(m, own, is_ && through < shown.n ? (uint32_t)through : SEE_NONE);
+        PUSH(m, l, all_.p[i]);
+        through += is_;
+    }
+    const size_t n = l.n;
     Doc *v = stuff_doc_object(m), *list = stuff_doc_list(m);
     for (size_t i = 0; i < n; i++) {
         const Fault *f = &l.p[i];
@@ -77,7 +94,7 @@ Doc *glance_call(Mem *m, Star *s, const char *root, const char *rel, const BodyO
         stuff_doc_set(m, d, "sees", stuff_doc_text(m, f->text));
         stuff_doc_add(m, list, d);
     }
-    stuff_doc_set(m, v, "says", stuff_doc_text(m, !n ? "nothing stands out" : l.n > n ? ask_say(m, "the worst %zu of %zu; guesses from measures: look at each", n, l.n) : "guesses from measures: look at each"));
+    stuff_doc_set(m, v, "says", stuff_doc_text(m, !n ? "nothing stands out" : left ? ask_say(m, "the worst %zu of %zu; guesses from measures: look at each", n, n + left) : "guesses from measures: look at each"));
     stuff_doc_set(m, v, "finds", list);
     if (numbers) {
         Doc *all = stuff_doc_object(m);
@@ -86,19 +103,21 @@ Doc *glance_call(Mem *m, Star *s, const char *root, const char *rel, const BodyO
     }
     if (!n) return v;
     // The whole of it first, each place marked; then each close by.
-    SeePaper p = see_paper(m, (n + 1) * (CELL + 3) - 3, CELL + BAR);
+    SeePaper p = see_paper(m, (n < ACROSS ? n + 1 : ACROSS) * (CELL + 3) - 3, (n / ACROSS + 1) * (CELL + BAR));
     static const size_t SQUARE[2] = {CELL, CELL};
     const SeeCam whole_ = see_eye(m, b->mesh, l.p[0].sided ? l.p[0].way[0] : 40.f, l.p[0].sided ? l.p[0].way[1] : 14.f, SQUARE, 0.92f);
     for (size_t i = 0; i <= n; i++) {
         SeePhoto shot;
         V2 on;
         if (!i) shot = see_photo(m, b, b->mesh, &whole_, SQUARE, 2, SEE_LIGHT, threads);
+        else if (AT(own, i - 1) != SEE_NONE) shot = SPOT(shown.photo, AT(own, i - 1));
         else if (!close_up(m, s, b, &l.p[i - 1], CELL, threads, &shot, &on)) continue;
-        const size_t x = i * (CELL + 3);
-        see_fill(&p, x, BAR, CELL, CELL, (Rgba){{58, 60, 66, 255}});
-        see_put(&p, &shot, x, BAR);
-        see_say(&p, i ? ask_say(m, "%zu %s", i, l.p[i - 1].check) : "whole", (int64_t)x + 1, 1, 1, (Rgba){{232, 234, 238, 255}});
-        if (i) see_frame(&p, (int64_t)x + whole((double)(on.c[0] * (float)CELL)) - 16, BAR + whole((double)(on.c[1] * (float)CELL)) - 16, 33, 33, (Rgba){{255, 90, 70, 255}});
+        const size_t x = i % ACROSS * (CELL + 3), y = i / ACROSS * (CELL + BAR) + BAR;
+        see_fill(&p, x, y, CELL, CELL, (Rgba){{58, 60, 66, 255}});
+        see_put(&p, &shot, x, y);
+        see_say(&p, i ? ask_say(m, "%zu %s", i, l.p[i - 1].check) : "whole", (int64_t)x + 1, (int64_t)y - BAR + 1, 1, (Rgba){{232, 234, 238, 255}});
+        if (i && AT(own, i - 1) != SEE_NONE) continue;
+        if (i) see_frame(&p, (int64_t)x + whole((double)(on.c[0] * (float)CELL)) - 16, (int64_t)y + whole((double)(on.c[1] * (float)CELL)) - 16, 33, 33, (Rgba){{255, 90, 70, 255}});
         else for (size_t k = 0; k < n; k++) {
             const V2 q = see_at(&whole_, l.p[k].at.at);
             see_say(&p, ask_say(m, "%zu", k + 1), (int64_t)x + whole((double)(q.c[0] * (float)CELL)) - 3, BAR + whole((double)(q.c[1] * (float)CELL)) - 4, 1, (Rgba){{255, 90, 70, 255}});
