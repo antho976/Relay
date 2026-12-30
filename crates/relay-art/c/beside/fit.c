@@ -859,7 +859,9 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
     for (size_t i = 0; apart < 0.f && i < all.n && !s.n; i++) if (all.p[i].kind == SIDE_APART) { s.what[0] = all.p[i]; s.ride[0] = &rides[i]; s.by[0] = apart; s.n = 1; }
     if (s.n) downhill(&own, &c, &s, 2.f * FAR_LOOSE, 12, &off);
     double cost = downhill(&own, &c, &s, CLOSE_LOOSE, 16, &off);
-    for (int round_ = 0; round_ < CHANGES; round_++) {
+    // With so little of it near no camera stands here, whatever were changed: to look for that would take longest where it tells nothing.
+    const bool lost = n == 1 && look(&own, &c, &s, CLOSE_LOOSE, false).near < STANDS - 0.18f;
+    for (int round_ = 0; round_ < CHANGES && !lost; round_++) {
         Mem step;
         mem_open(&step);
         tones(&c, &s, g, &out.seen);

@@ -36,10 +36,10 @@ static float shows(const ApartGround *g, const PhotoEdge *want, const PhotoEdge 
     few_of(g, want, mine, at, r, -1, &in);
     if (wide_ > r) { few_of(g, want, mine, at, wide_, -1, &in); few_of(g, want, mine, at, wide_, 1, &out); }
     if (out.n < 6 || in.n < 6) return 1.f;
-    // Where the thing itself is here and there as dark as the wall behind it, a hole found by its colour may be such a place.
+    // Where the thing itself is here and there as dark as the wall behind it, what was left out by its colour may be such a place: a hole above all.
     size_t alike = 0;
-    for (size_t i = 0; i < in.n && wide_ > r; i++) alike += like(&out, SPOT(in.p, i)) < 0.03f;
-    if ((float)alike > 0.03f * (float)in.n) return 0.f;
+    for (size_t i = 0; i < in.n && !missing; i++) alike += like(&out, SPOT(in.p, i)) < 0.03f;
+    if ((float)alike > (wide_ > r ? 0.03f : 0.3f) * (float)in.n) return 0.f;
     size_t all = 0, right = 0;
     const int reach = (int)(0.5f * r), step = reach > 24 ? reach / 24 : 1;
     for (int v = -reach; v <= reach; v += step) for (int u = -reach; u <= reach; u += step) {
