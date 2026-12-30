@@ -21,14 +21,23 @@ static void tiny(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe 
     *o = (RRoam){.how = ROAM_HOW_STAIRS, .count = 6, .high = {true, 1e-30}, .deep = {true, 1e-30}};
     act_on(t, r, (RAct){.is = ACT_ROAM, .roam = o});
 }
-/// A walk to where nobody comes to, and one that hardly goes: the first asked for all the memory there is, the second was worked on for hours.
+/// A walk to where nobody comes to, one that hardly goes, and one that hardly goes along a path: the first and the last asked for all the memory there is, the
+/// second was worked on for hours.
 static void endless(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
     (void)f; (void)done; (void)beast; (void)long_;
     static int nth;
     RWalk *w = one_of(t, sizeof *w);
-    *w = (RWalk){.speed = nth % 2 ? 1e-7 : 1.4, .cycles = 4, .narrow = 1.};
-    if (nth++ % 2 == 0) PUSH(t->m, w->path, ((D2){{0., -1e18}}));
+    *w = (RWalk){.speed = (const double[]){1.4, 1e-7, 1e-300}[nth % 3], .cycles = 4, .narrow = 1.};
+    if (nth % 3 != 1) PUSH(t->m, w->path, ((D2){{0., nth % 3 ? -2. : -1e18}}));
+    if (nth++ % 3 == 2) r->seconds = (RRealOpt){true, 2.};
     act_on(t, r, (RAct){.is = ACT_WALK, .walk = w});
+}
+/// One cut from long before it began, and one slowed down again and again: both asked for all the memory there is.
+static void drawn_out(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
+    (void)f; (void)done; (void)beast; (void)long_;
+    static int nth;
+    r->seconds = (RRealOpt){true, 2.};
+    if (nth++ % 2) for (int k = 0; k < 4; k++) act_on(t, r, (RAct){.is = ACT_SPEED, .speed = {.02}}); else act_on(t, r, (RAct){.is = ACT_TRIM, .trim = {.start = -2147483648., .end = .1}});
 }
 /// All there is in a clip's lists.
 static uint64_t in_it(const Clip *c) {
@@ -113,9 +122,10 @@ int main(int argc, char **argv) {
     if (t.refused != 2) { printf("stairs no foot stands on\n"); return 1; }
     Trial far = {.s = 5};
     alarm(60);
-    trial_clips(&far, endless, 0, 2, 1);
+    trial_clips(&far, endless, 0, 3, 1);
+    trial_clips(&far, drawn_out, 0, 2, 1);
     alarm(0);
-    if (far.refused != 2) { printf("a walk without an end\n"); return 1; }
+    if (far.refused != 5) { printf("a clip without an end\n"); return 1; }
     apart();
     return trial_main(argc, argv, makes, 8);
 }

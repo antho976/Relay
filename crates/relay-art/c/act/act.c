@@ -39,8 +39,10 @@ bool act_path(Mem *m, const Figure *f, const RWalk *w, NearAsk near, RWalk *out,
     double slow = (double)(w->start.is + w->stop.is), lost = 0.45 * slow;   // half of each start and stop is lost: it goes as far in half as many cycles more
     if (!tread_stride(m, f, w, near, &far, why)) return false;
     double cycles = most(round(long_ / far + lost), 1. + slow), cycle = long_ / w->speed / (cycles - lost);
+    // As many as `cycles` may be told to be: steps of next to nothing are without number.
+    if (!(cycles <= 4096.)) { *why = "walk() `path` takes over 4096 cycles at that speed: walk faster, or less far"; return false; }
     *out = *w;
-    out->cycles = cycles >= 4294967295. ? UINT32_MAX : (uint32_t)cycles;
+    out->cycles = (uint32_t)cycles;
     *seconds = turning_beats(out) * cycle;
     return true;
 }
@@ -559,6 +561,8 @@ static bool mirrored(Mem *mem, Mem *m, const Figure *f, Clip *c, Pose rest, cons
 typedef struct { const Figure *f; Clips done; NearAsk near; } Before;
 static const Clip *before_get(const void *of, Mem *m, const char *name, const char **why) { const Before *b = of; const Clip *c = NULL; return act_earlier(m, b->f, b->done, name, b->near, &c, why) ? c : NULL; }
 
+/// Whether a clip made longer by an act is still as short as clip() may be told to be.
+static bool lasts(double seconds, const char **why) { if (!(seconds <= 601.)) { *why = "it would last over 600 seconds, the most a clip does"; return false; } return true; }
 static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActNoSpans acts, Clips done, const ActHelp *help, const char **why) {
     const RAct *a = &AT(acts, nth).a;
     double whole_ = (double)clip_length(c);
@@ -600,10 +604,14 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
         return true;
     }
     case ACT_LOOP: meet_ends(mem, c, a->loop.blend); return true;
-    case ACT_SPEED: polish_again(mem, c, whole_ / a->speed.by, (AgainAsk){&a->speed.by, faster}); return true;
+    case ACT_SPEED:
+        if (!lasts(whole_ / a->speed.by, why)) return false;
+        polish_again(mem, c, whole_ / a->speed.by, (AgainAsk){&a->speed.by, faster});
+        return true;
     case ACT_TRIM: {
         const double unit_ = a->trim.share ? whole_ : 1., from = a->trim.start * unit_, to = a->trim.end * unit_;
         if (to <= from || to > whole_ + 1e-3) { *why = rig_words(m, "trim() is from %s to %s, the clip %.2f s long", member_num(m, from), member_num(m, to), whole_); return false; }
+        if (!lasts(to - from, why)) return false;
         polish_again(mem, c, to - from, (AgainAsk){&from, later});
         return true;
     }
