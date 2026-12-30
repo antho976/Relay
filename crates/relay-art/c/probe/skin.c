@@ -2,7 +2,7 @@
 #include <float.h>
 #include "ask/look.h"
 #include "base/sort.h"
-#include "probe/probe.h"
+#include "probe/great.h"
 #include "skin_of/skin_of.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
@@ -492,6 +492,53 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
     }
 }
 
+// ---- what a stuff is laid out as
+static const char *const CALLED[PROBE_KINDS] = {"colour", "roughness and metal", "normal", "occlusion", "glow"};
+static void no_picture(Mem *m, const char *of, int kind, const char *why, ProbeFinds *out) {
+    const ProbeSpots none = {0};
+    tell(m, out, "picture", true, F("%sits %s picture cannot be read: %s", of, SPOT(CALLED, kind), why ? why : "it is not in the file"), "write it into the .glb as PNG, JPEG or WebP", none, NULL);
+}
+static void no_uv(Mem *m, const ProbeFile *f, const char *of, const ProbeSpots *without, ProbeFinds *out) {
+    tell(m, out, "uv", true, F("%s%zu part%s no UVs, so no picture lies on %s: %s", of, without->n, without->n == 1 ? " has" : "s have", without->n == 1 ? "it" : "them", probe_where(m, f, without, 3, NULL)), "unwrap it", *without, NULL);
+}
+/// Which of the file's triangles are a stuff's (l->is), and where they lie in its picture; how many there are. `mine`: of each of the file's, which of these it is.
+static size_t laid_out(Laid *l, const ProbeTex *first, Ids *mine, ProbeSpots *without, bool *colored) {
+    Mem *m = l->m;
+    const ProbeFile *f = l->f;
+    size_t n = 0;
+    float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
+    for (size_t i = 0; i < f->parts.n; i++) {
+        const ProbePart *p = &f->parts.p[i];
+        if ((p->mat == PROBE_NONE ? f->mats.n : p->mat) != l->is) continue;
+        n += p->to - p->from;
+        *colored |= p->has_color;
+        if (!p->has_uv) { const Tri3 x = tri_at(f, (uint32_t)p->from); PUSH(m, *without, ((ProbeSpot){middle(&x), 1.f, 1, (uint32_t)i, NULL})); continue; }
+        for (size_t t = p->from; t < p->to; t++) {
+            Flat3 x;
+            bool sound = true;
+            for (size_t k = 0; k < 3; k++) {
+                x.p[k] = AT(f->uv, AT(f->tris, t).v[k]);
+                if (first) x.p[k] = laid(first, x.p[k]);
+                for (int c = 0; c < 2; c++) { sound = sound && fabsf(x.p[k].c[c]) < 1e6f; if (sound) { lo[c] = leastf(lo[c], x.p[k].c[c]); hi[c] = mostf(hi[c], x.p[k].c[c]); } }
+            }
+            if (!sound) x = (Flat3){0};
+            AT(*mine, t) = (uint32_t)l->tris.n;
+            PUSH(m, l->tris, (uint32_t)t);
+            PUSH(m, l->uv, x);
+        }
+    }
+    if (!l->tris.n) return n;
+    // Far past one picture on purpose: a stuff that is laid again and again.
+    l->tiles = hi[0] - lo[0] > 1.5f || hi[1] - lo[1] > 1.5f;
+    // A picture begins again past its edge: UVs that all lie one or more of them further on are the same as in the first (some write v from -1 to 0).
+    for (int c = 0; c < 2 && !l->tiles; c++) {
+        const float by = floorf((lo[c] + hi[c]) / 2.f);
+        if (!isfinite(by) || by == 0.f || lo[c] < by - 1e-4f || hi[c] > by + 1.f + 1e-4f) continue;
+        for (size_t i = 0; i < l->uv.n; i++) for (int k = 0; k < 3; k++) l->uv.p[i].p[k].c[c] -= by;
+    }
+    return n;
+}
+
 // ---- pictures are unpacked side by side, those of one stuff at a time, and go once no other shows them
 typedef struct { const ProbeFile *f; Pictures out; Whys why; Ids last; struct { Mem *p; size_t n, cap; } own; Flags is; const ProbeMat *mat; } Unpack;
 static void unpack(void *of, size_t from, size_t to) {
@@ -558,7 +605,6 @@ static void once(Mem *m, ProbeFinds *l, size_t from, const Ids *by, const ProbeS
 }
 ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *all_out) {
     Mem *m = to;
-    static const char *const CALLED[PROBE_KINDS] = {"colour", "roughness and metal", "normal", "occlusion", "glow"};
     ProbeSkins all = {0};
     Unpack u = {.f = f};
     const ProbeSpots none = {0};
@@ -611,7 +657,7 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             const uint32_t at = mat->tex[k].image;
             if (at == PROBE_NONE) continue;
             const Picture *p = &AT(u.out, at);
-            if (!p->px) { tell(m, out, "picture", true, F("%sits %s picture cannot be read: %s", of, CALLED[k], AT(u.why, at) ? u.why.p[at] : "it is not in the file"), "write it into the .glb as PNG, JPEG or WebP", none, NULL); continue; }
+            if (!p->px) { no_picture(m, of, k, AT(u.why, at), out); continue; }
             l.maps[k] = p;
             // One size for all that follow each other: said once, behind the last of them.
             const char *size = F(" %zux%zu", p->wide, p->high);
@@ -619,43 +665,15 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             o.maps = F("%s%s%s%s", o.maps, *o.maps ? ", " : "", CALLED[k], size);
             if (!o.wide) { o.wide = p->wide; o.high = p->high; }
         }
-        // Which of its triangles lie in the picture.
         ProbeSpots without = {0};
         bool colored = false;
-        float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
-        for (size_t i = 0; i < f->parts.n; i++) {
-            const ProbePart *p = &f->parts.p[i];
-            if ((p->mat == PROBE_NONE ? f->mats.n : p->mat) != is) continue;
-            o.tris += p->to - p->from;
-            colored |= p->has_color;
-            if (!p->has_uv) { const Tri3 x = tri_at(f, (uint32_t)p->from); PUSH(m, without, ((ProbeSpot){middle(&x), 1.f, 1, (uint32_t)i, NULL})); continue; }
-            for (size_t t = p->from; t < p->to; t++) {
-                Flat3 x;
-                bool sound = true;
-                for (size_t k = 0; k < 3; k++) {
-                    x.p[k] = AT(f->uv, AT(f->tris, t).v[k]);
-                    if (first) x.p[k] = laid(first, x.p[k]);
-                    for (int c = 0; c < 2; c++) { sound = sound && fabsf(x.p[k].c[c]) < 1e6f; if (sound) { lo[c] = leastf(lo[c], x.p[k].c[c]); hi[c] = mostf(hi[c], x.p[k].c[c]); } }
-                }
-                if (!sound) x = (Flat3){0};
-                AT(mine, t) = (uint32_t)l.tris.n;
-                PUSH(m, l.tris, (uint32_t)t);
-                PUSH(m, l.uv, x);
-            }
-        }
-        if (without.n && first) tell(m, out, "uv", true, F("%s%zu part%s no UVs, so no picture lies on %s: %s", of, without.n, without.n == 1 ? " has" : "s have", without.n == 1 ? "it" : "them", probe_where(m, f, &without, 3, NULL)), "unwrap it", without, NULL);
+        o.tris = laid_out(&l, first, &mine, &without, &colored);
+        if (without.n && first) no_uv(m, f, of, &without, out);
         // A colour of its own is one: what is made of plain colours, as much of a game's own style is, is as its maker wants it.
         if (!first && !colored && !(mat && (mat->clear || mat->color[0] != mat->color[1] || mat->color[1] != mat->color[2]))) bare++;
         if (l.tris.n) {
-            // Far past one picture on purpose: a stuff that is laid again and again.
             o.uv = true;
-            o.tiles = l.tiles = hi[0] - lo[0] > 1.5f || hi[1] - lo[1] > 1.5f;
-            // A picture begins again past its edge: UVs that all lie one or more of them further on are the same as in the first (some write v from -1 to 0).
-            for (int c = 0; c < 2 && !l.tiles; c++) {
-                const float by = floorf((lo[c] + hi[c]) / 2.f);
-                if (!isfinite(by) || by == 0.f || lo[c] < by - 1e-4f || hi[c] > by + 1.f + 1e-4f) continue;
-                for (size_t i = 0; i < l.uv.n; i++) for (int k = 0; k < 3; k++) l.uv.p[i].p[k].c[c] -= by;
-            }
+            o.tiles = l.tiles;
             const Picture *grid = l.maps[PROBE_NORMAL] ? l.maps[PROBE_NORMAL] : l.maps[PROBE_COLOR] ? l.maps[PROBE_COLOR] : l.maps[PROBE_ROUGH];
             l.w = l.h = 1024;
             if (grid) { l.w = grid->wide; l.h = grid->high; while (l.w > MOST_SIDE || l.h > MOST_SIDE) { l.w = l.w > 1 ? l.w / 2 : 1; l.h = l.h > 1 ? l.h / 2 : 1; } }
@@ -724,4 +742,64 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
     if (bare && bare == used) { tell(m, all_out, "bare", false, "nothing is painted on it: no pictures and no colour anywhere", "unwrap it and paint it, if it is to be more than a raw shape", none, NULL); hush(all_out, false); }
     for (size_t i = 0; i < f->images.n; i++) mem_close(&u.own.p[i]);
     return all;
+}
+void probe_worn(Mem *to, const ProbeFile *f, const ProbeForm *s, const Picture *const *pictures, double least_, unsigned threads, ProbeFinds *all_out) {
+    typedef struct { double area; size_t parts; bool worn; } Worn;
+    LIST(Worn, Worns);
+    Mem lasting;
+    Worns by = {0};
+    Ids mine = {0};
+    size_t used = 0;
+    double all = 0.;
+    mem_open(&lasting);
+    SIZED(&lasting, by, f->mats.n + 1);
+    FILL(by, ((Worn){0}));
+    for (size_t i = 0; i < f->parts.n; i++) {
+        const ProbePart *p = &f->parts.p[i];
+        Worn *x = &AT(by, p->mat == PROBE_NONE ? f->mats.n : p->mat);
+        x->worn = true;
+        for (size_t t = p->from; t < p->to; t++) { const Tri3 q = tri_at(f, (uint32_t)t); const double a = dlen(dcross(wide(sub(q.p[1], q.p[0])), wide(sub(q.p[2], q.p[0])))) / 2.; x->area += a; all += a; }
+    }
+    for (size_t i = 0; i < by.n; i++) used += by.p[i].worn;
+    SIZED(&lasting, mine, f->tris.n);
+    FILL(mine, PROBE_NONE);
+    for (size_t is = 0; is < f->mats.n; is++) {
+        const ProbeMat *mat = &f->mats.p[is];
+        const ProbeTex *first = first_of(mat);
+        if (!by.p[is].worn || by.p[is].area < least_ * all) continue;
+        Mem step, *m = &step;
+        ProbeFinds found = {0}, *out = &found;
+        mem_open(&step);
+        const char *of = used > 1 ? F("%s: ", mat->name) : "";
+        Laid l = {.m = m, .f = f, .s = s, .mat = mat, .is = (uint32_t)is};
+        for (int k = 0; k < PROBE_KINDS; k++) {
+            const uint32_t at = mat->tex[k].image;
+            if (at == PROBE_NONE) continue;
+            const Picture *p = pictures[at];
+            if (p && p->px) { l.maps[k] = p; continue; }
+            Picture got;
+            const char *why = AT(f->images, at).why;
+            // (Asked again only for its reason.)
+            if (f->images.p[at].p && look_picture(m, f->images.p[at].p, f->images.p[at].n, &got, &why)) continue;
+            no_picture(m, of, k, why, out);
+        }
+        ProbeSpots without = {0};
+        bool colored = false;
+        if (first) laid_out(&l, first, &mine, &without, &colored);
+        if (without.n) no_uv(m, f, of, &without, out);
+        const DyedStuff stuff = {.f = f, .s = s, .mat = mat, .maps = l.maps, .area = by.p[is].area, .of = of};
+        dyed_unsaid(m, &stuff, out);
+        if (l.tris.n && l.maps[PROBE_NORMAL]) {
+            pieces(&l, &mine);
+            DyedStuff x = stuff;
+            x.tris = l.tris.p; x.chart = l.chart.p; x.uv = (const V2 (*)[3])(const void *)l.uv.p; x.n = l.tris.n; x.charts = l.charts; x.mirrored = l.mirrored.p; x.turned = l.turned.p; x.tiles = l.tiles;
+            dyed_normals(m, &x, threads, out);
+        }
+        for (size_t i = 0; i < l.tris.n; i++) mine.p[l.tris.p[i]] = PROBE_NONE;
+        // Which stuff each is of: `part` of a place that is said, or of one that is made here.
+        for (size_t i = 0; i < found.n; i++) if (!found.p[i].at.n) for (size_t k = 0; k < f->parts.n; k++) if (f->parts.p[k].mat == is && f->parts.p[k].to > f->parts.p[k].from) { const Tri3 q = tri_at(f, (uint32_t)f->parts.p[k].from); PUSH(m, found.p[i].at, ((ProbeSpot){middle(&q), 0.f, 0, (uint32_t)k, NULL})); break; }
+        MEM_KEEP(to, &step, MEM_ROOT(found));
+        for (size_t i = 0; i < found.n; i++) PUSH(to, *all_out, found.p[i]);
+    }
+    mem_close(&lasting);
 }

@@ -20,6 +20,18 @@ static void piled(Dyed *d, Pile *h, const DyedSpot *s, double each) {
 static V3 mean(const Pile *h) { const double n = most((double)h->n, 1.); return v3((float)(h->light2[0] / n), (float)(h->light2[1] / n), (float)(h->light2[2] / n)); }
 static const char *where(Dyed *d, const Pile *h) { const ProbeSpots g = probe_grouped(d->m, &h->at, d->a->s->big * .08f); return probe_where(d->m, d->f, &g, 2, NULL); }
 
+static void all_metal(Dyed *d) {
+    Mem *m = d->m;
+    const DyedStuff *a = d->a;
+    const ProbeSpots none = {0};
+    const Tri3s bare = {0};
+    dyed_tell(d, "metal_unsaid", SAY("%sit is all metal: the file says neither metallicFactor nor roughnessFactor, and that means 1 and 1", a->of), "metallicFactor 0 and a roughnessFactor, unless it is bare metal", none, NULL, bare);
+}
+void dyed_unsaid(Mem *m, const DyedStuff *a, ProbeFinds *out) {
+    const ProbeMat *mat = a->mat;
+    Dyed d = {.m = m, .a = a, .f = a->f, .out = out};
+    if (!mat->plain_said && !a->maps[PROBE_ROUGH] && mat->tex[PROBE_ROUGH].image == PROBE_NONE && mat->metal > .5f && !mat->clear && !mat->unlit && !mat->glows) all_metal(&d);
+}
 void dyed_colours(Dyed *d) {
     Mem *m = d->m;
     const DyedStuff *a = d->a;
@@ -60,7 +72,7 @@ void dyed_colours(Dyed *d) {
     const Tri3s bare = {0};
     // Left out, a file means metal 1 and roughness 1: whoever wrote it meant neither.
     const bool unsaid = !mat->plain_said && !a->maps[PROBE_ROUGH] && metal > .5 * all;
-    if (unsaid) dyed_tell(d, "metal_unsaid", SAY("%sit is all metal: the file says neither metallicFactor nor roughnessFactor, and that means 1 and 1", a->of), "metallicFactor 0 and a roughnessFactor, unless it is bare metal", none, NULL, bare);
+    if (unsaid) all_metal(d);
     else if (a->maps[PROBE_ROUGH] && mat->metal > .5f && spread > .02 && off / all < .004) dyed_tell(d, "metal_copy", SAY("%sits metal is its roughness over again, %.2f on average: blue and green of that picture are alike, as when a grey one is saved", a->of, metal > 0. ? g[0] / all : 0.), "roughness in green alone; blue 0, or 1 where bare metal is", none, NULL, bare);
     else if (a->mat->name && !mat->layered && (metal > .9 * all || metal < .02 * all) && whole_ < 33.) {
         const DyedReal *r = dyed_named(a->mat->name);

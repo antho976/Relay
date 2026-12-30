@@ -46,6 +46,9 @@ typedef struct DyedNumbers {
 
 /// `whole`, `numbers`: may be NULL.
 void dyed_look(Mem *m, const DyedStuff *a, unsigned threads, DyedWhole *whole, DyedNumbers *numbers, ProbeFinds *out);
+/// Of all that only its normal picture: whether it is one, and whether its green points up. And only whether it is all metal because nobody said that it is not.
+void dyed_normals(Mem *m, const DyedStuff *a, unsigned threads, ProbeFinds *out);
+void dyed_unsaid(Mem *m, const DyedStuff *a, ProbeFinds *out);
 /// Light painted into the colour, of all stuffs together. `whole` is empty after it.
 void dyed_light(Mem *m, const ProbeForm *s, DyedWhole *whole, DyedNumbers *numbers, ProbeFinds *out);
 
