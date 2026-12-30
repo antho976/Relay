@@ -43,7 +43,7 @@ ViewSheet played_strip(Mem *m, const PlayedBody *b, const Clip *c, const PlayedF
 typedef struct { const Clip *clip; PlayedFaults is; } PlayedTold;
 typedef struct { PlayedTold *p; size_t n, cap; const PlayedBody *on; } PlayedTolds;
 PlayedTolds played_told(Mem *m, const Figure *f, bool filed, unsigned threads);
-/// These among the others of that clip: once for a kind; and of a file only what does not hang on what the clip was meant to be.
+/// These among the others of that clip: once for a kind, and of a recipe's as a warning; and of a file only what does not hang on what the clip was meant to be.
 void played_with(Mem *m, RigFindings *all, const PlayedFaults *seen, bool filed);
 
 // ---- between its files

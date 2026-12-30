@@ -5,6 +5,7 @@
 //   test large      the man in centimetres and one of 40 m: the same faults, and none more
 //   test strip      a strip of each fault: ten pictures or five, not empty, at either end of a clip too
 //   test joined     what is said beside another look at the same clip: once for a kind, and of a file only what holds for any
+//   test seeds <folder>   the faults two by two as small files for fuzz/fuzz_played.c to begin with (tests/fuzz/played has some)
 //   test odd <n>    n bodies and clips of any kind, sound and spoilt, with numbers that are none: an answer, the same on three threads
 // run: faults
 // run: written
@@ -45,13 +46,13 @@ static const struct { int up; float at[3], lo[3], hi[3]; const char *is[4]; } MA
     [SWORD] = {ROOT, {-.235f, 0.f, .8f}, {-.012f, -.95f, -.012f}, {.012f, .1f, .012f}, {"weapon", "Sword", "b18", "Sword"}},
 };
 /// Each side of a box in so many squares a side: points enough to be felt.
-enum { CUT = 5 };
+static uint32_t CUT = 5;
 static void box(Mem *m, V3s *at, Tris *tris, Hangs *skin, uint32_t bone, V3 lo, V3 hi) {
     for (int side = 0; side < 6; side++) {
         const int a = side / 2, u = (a + 1) % 3, v = (a + 2) % 3;
         const bool up = side & 1;
         const uint32_t first = (uint32_t)at->n;
-        for (int i = 0; i <= CUT; i++) for (int j = 0; j <= CUT; j++) {
+        for (uint32_t i = 0; i <= CUT; i++) for (uint32_t j = 0; j <= CUT; j++) {
             V3 p;
             p.c[a] = up ? hi.c[a] : lo.c[a];
             p.c[u] = lo.c[u] + (hi.c[u] - lo.c[u]) * (float)i / (float)CUT;
@@ -269,7 +270,7 @@ static int strips(void) {
 static int joined(void) {
     Mem m;
     mem_open(&m);
-    const PlayedFault here[3] = {{.is = {.check = "slide", .message = "a"}, .far = 3.f}, {.is = {.check = "through", .message = "b"}, .far = 2.f}, {.is = {.check = "held", .message = "c"}, .far = 1.f}};
+    const PlayedFault here[3] = {{.is = {.check = "slide", .message = "a"}, .far = 3.f}, {.is = {.check = "through", .message = "b"}, .far = 2.f}, {.is = {.check = "held", .message = "c", .error = true}, .far = 1.f}};
     PlayedFaults l = {0};
     for (int i = 0; i < 3; i++) PUSH(&m, l, here[i]);
     static const char *const OTHER[4] = {"slide", "lifeless", "torn", "poke"};
@@ -280,6 +281,7 @@ static int joined(void) {
         played_with(&m, &all, &l, filed);
         const char *said = "";
         for (size_t i = 0; i < all.n; i++) said = rig_words(&m, "%s %s", said, all.p[i].check);
+        for (size_t i = 0; i < all.n; i++) if (!strcmp(all.p[i].check, "held") && all.p[i].error != filed) { printf("%s of %s\n", all.p[i].error ? "an error" : "a warning", filed ? "a file" : "a recipe's"); ok = false; }
         const char *want = filed ? " slide through held torn poke" : " held slide lifeless torn poke";
         if (strcmp(said, want)) { printf("%s:%s, not%s\n", filed ? "a file" : "a recipe", said, want); ok = false; }
     }
@@ -309,6 +311,30 @@ static int odd_(uint32_t n) {
     printf("%u bodies, %zu things told\n", n, said);
     return 0;
 }
+static int seeds(const char *to) {
+    CUT = 1;
+    Mem m;
+    mem_open(&m);
+    static const FigMaps NONE_;
+    for (Fault i = SINKS; i + 1 < FAULTS + 1; i += 2) {
+        Figure f = man(&m, i % 3 == 0 ? 1 : 0, 1.f);
+        for (Fault k = i; k < i + 2 && k < FAULTS; k++) {
+            Clip c = acts(&m, &f, k, 1.f);
+            // Half the frames do.
+            for (size_t q = 0; q * 2 < c.frames.n; q++) c.frames.p[q] = c.frames.p[q * 2];
+            c.frames.n = (c.frames.n + 1) / 2;
+            c.fps = 15.f;
+            PUSH(&m, f.clips, c);
+        }
+        const Bytes b = fig_write(&m, &f, &NONE_, true);
+        FILE *o = fopen(rig_words(&m, "%s/man-%d", to, (int)i), "wb");
+        const uint8_t asked[3] = {64};
+        if (!o || fwrite(asked, 1, 3, o) != 3 || fwrite(b.p, 1, b.n, o) != b.n || fclose(o)) { printf("%s: not written\n", to); return 1; }
+        printf("%s and %s: %zu bytes\n", TOLD[i].is, i + 1 < FAULTS ? TOLD[i + 1].is : "nothing", b.n);
+    }
+    mem_close(&m);
+    return 0;
+}
 int main(int argc, char **argv) {
     const char *is = argc > 1 ? argv[1] : "faults";
     if (!strcmp(is, "written")) return written_();
@@ -316,6 +342,7 @@ int main(int argc, char **argv) {
     if (!strcmp(is, "large")) return faults(100.f, false) || faults(23.f, false);
     if (!strcmp(is, "strip")) return strips();
     if (!strcmp(is, "joined")) return joined();
+    if (!strcmp(is, "seeds") && argc > 2) return seeds(argv[2]);
     if (!strcmp(is, "odd")) return odd_(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 12);
     return faults(1.f, true);
 }

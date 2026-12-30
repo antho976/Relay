@@ -71,7 +71,10 @@ void played_with(Mem *m, RigFindings *all, const PlayedFaults *seen, bool filed)
     for (size_t i = 0; i < seen->n; i++) {
         bool had = false;
         for (size_t k = 0; !filed && k < all->n; k++) had |= same_kind(seen->p[i].is.check, all->p[k].check);
-        if (!had) PUSH(m, o, seen->p[i].is);
+        RigFinding l = seen->p[i].is;
+        // Said of a recipe's, but it stops no export: an act of ours that ends oddly is not its maker's to mend.
+        l.error &= filed;
+        if (!had) PUSH(m, o, l);
     }
     for (size_t k = 0; k < all->n; k++) if (!filed || any_file(all->p[k].check)) PUSH(m, o, all->p[k]);
     *all = o;
