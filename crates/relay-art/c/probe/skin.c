@@ -409,7 +409,9 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         const int k = by[0] >= by[1] && by[0] >= by[2] ? 0 : by[1] >= by[2] ? 1 : 2;
         tell(m, out, "uv_stretch", false, F("%sstretched more than 1.35 to 1 on %s of the surface, up to %.2g to 1, mostly along %c: %s", of, per_cent(m, o->stretched), (double)o->worst, "xyz"[k], probe_where(m, f, &g, 3, NULL)), F("cut its UVs so that %c has as many pixels a metre as the rest", "xyz"[k]), g, "m2 x stretch");
         faced(f, reach, out, pulled_);
-        hush(out, (double)seen > PULLED * all_);
+        // Strips of hair, fur, leaves and grass, hundreds of them of a few triangles each: strands painted along them bear it, and it saves pixels.
+        const bool strips = l->mat && l->mat->cut && l->charts > 100 && l->tris.n <= 12 * l->charts;
+        hush(out, !strips && (double)seen > PULLED * all_);
     }
 }
 
