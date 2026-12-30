@@ -159,8 +159,8 @@ Val call_set_on(Bound *b, Val self) {
         two[i] = o; two[i].of = (RShapes){0};
         ADD(two[i].of, solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {*(const RShape *)v.host->of, i ? other : lies}}));
     }
-    // As fine as the finer of the two, but not without end; as fine as any clay with what is not a start.
+    // As fine as the finer of the two, but not without end; about as fine as any clay with what is not a start, whose walls may be thin: a quick picture has them too.
     const RClay *in = call_start_clay(&one);
-    if (c.fine < 0.) c.fine = !in ? 0. : -most(least(-c.fine, -in->fine), least(-c.fine, mine.size / 700.));
+    if (c.fine < 0.) c.fine = !in ? (mine.size > 0. ? -least(-c.fine, mine.size / 650.) : 0.) : -most(least(-c.fine, -in->fine), least(-c.fine, mine.size / 700.));
     return call_clay_done(s, &c, two, both ? 2 : 1);
 }

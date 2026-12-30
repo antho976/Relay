@@ -12,7 +12,7 @@ static void tree(StartWork *w) {
     const double r = (tall ? .030 : palm ? .026 : twisted ? .062 : .046) * s * thick, top = (tall ? .93 : palm ? .86 : twisted ? .56 : .62) * s, lean = (twisted ? .10 : .02) * s + bend * .22 * s; StartRow rows[13];
     #define UPON(t) d3(sin((t) * (twisted ? 5.2 : 3.)) * lean * (.35 + (t)), cos((t) * (twisted ? 4.1 : 2.) + .4) * lean * .55 * (t), (t) * top)
     static const double FOOT[6][2] = {{0., 1.34}, {.05, 1.14}, {.14, 1.}, {.55, .82}, {.85, .62}, {1., .45}};
-    for (int i = 0; i < 13; i++) { const double t = pow((double)i / 12., 1.4); const D3 p = UPON(t); const double k = start_by(FOOT, 6, t) * r, q[5] = {p.c[0], p.c[1], p.c[2] + (i ? 0. : .4 * r), k, k}; for (int c = 0; c < 5; c++) rows[i][c] = q[c]; }
+    for (int i = 0; i < 13; i++) { const double t = pow((double)i / 12., 1.4); const D3 p = UPON(t); const double k = start_by(FOOT, 6, t) * r * (palm ? 1. : lerpd(1., .45, within((t - .85) / .15, 0., 1.))), q[5] = {p.c[0], p.c[1], p.c[2] + (i ? 0. : .4 * r), k, k}; for (int c = 0; c < 5; c++) rows[i][c] = q[c]; }
     start_tube(w, (const StartRow *)rows, 13, FRONT_, 0., false, 0., false);
     for (size_t i = 0; i < 5; i++) {
         const double a = turned(i * 2 + 1); const D3 o = out_of(a, 0.);
