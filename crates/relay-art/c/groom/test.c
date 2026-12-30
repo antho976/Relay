@@ -89,7 +89,7 @@ static void asked(Mem *m, const Figure *bare, Grooms all, unsigned threads, bool
     // ---- as a game has it
     if (!game) return;
     double less[1] = {0.4};
-    const GroomCardsList cards = groom_cards_all(m, "H", &f, all, (Reals){less, 1, 1}, (RU32Opt){true, 1500}, &(GroomCardsWith){NULL, NULL, threads});
+    const GroomCardsList cards = groom_cards_all(m, "H", &f, all, (Reals){less, 1, 1}, (RU32Opt){true, 1500}, &(GroomCardsWith){NULL, NULL, threads, false});
     Figure whole = own_of(m, &f), lods[1] = {own_of(m, &f)};
     for (size_t i = 0; i < cards.n; i++) {
         const GroomCards *c = &AT(cards, i);
@@ -385,7 +385,7 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
         // So few triangles are told of, and what to do; its strips have their colour in their points where they are the coat's own.
         Grooms some = {0};
         PUSH(m, some, g);
-        const GroomCards c = groom_cards(m, some, "M_Coat", 1., (Reals){0}, with->threads);
+        const GroomCards c = groom_cards(m, some, NULL, "M_Coat", 1., (Reals){0}, &(GroomCardsWith){NULL, NULL, with->threads, false});
         if (i == 2 ? c.notes.n > 0 : !c.notes.n || !strstr(c.notes.p[0], "triangles are few") || !strstr(c.notes.p[0], "tris=")) bad("what is said of strips too few");
         if ((json_get(json_get(json_get(&c.said, "extras"), "relay"), "tint")->kind == JSON_TRUE) != (i < 2)) bad("whose strips have colours in their points");
         r.tris.v = 200000;

@@ -9,7 +9,7 @@ typedef enum { WOOL, GUARD, STRAY, SORTS } Sort_;
 /// over: how many times over they lie on the skin; slim: how wide one of 2 cm is beside its length; part: of the triangles; fill: how much of its picture's
 /// width its hairs would cover side by side; tiles: pictures at most; each: across how much of a metre a hair is drawn.
 static const struct { float over, slim, part, fill; size_t tiles; size_t least_; float each, long_, turn; } OF[SORTS] = {
-    [WOOL] = {1.1f, 0.40f, 0.11f, 1.7f, 12, 30, 1.5e-4f, 0.66f, 0.25f}, [GUARD] = {4.0f, 0.20f, 0.79f, 0.95f, 64, 22, 1.3e-4f, 1.f, 0.5f}, [STRAY] = {0.6f, 0.16f, 0.10f, 0.26f, 20, 6, 1.3e-4f, 1.f, 0.9f}};
+    [WOOL] = {1.1f, 0.28f, 0.13f, 1.15f, 14, 30, 1.3e-4f, 0.66f, 0.3f}, [GUARD] = {4.0f, 0.20f, 0.77f, 0.95f, 64, 22, 1.3e-4f, 1.f, 0.5f}, [STRAY] = {0.6f, 0.16f, 0.10f, 0.26f, 18, 6, 1.3e-4f, 1.f, 0.9f}};
 static uint32_t pieces_for(float long_, float share_) { const uint32_t n = long_ < 0.008f ? 1 : long_ < 0.021f ? 2 : long_ < 0.034f ? 3 : long_ < 0.055f ? 4 : long_ < 0.09f ? 5 : PIECES; return share_ < 0.4f ? (n + 1) / 2 : n; }
 
 /// The strands of one sort: whose they are, how long, how much skin each has for itself, how much that turns away there, and how many
@@ -17,22 +17,25 @@ static uint32_t pieces_for(float long_, float share_) { const uint32_t n = long_
 typedef struct { Ids of; Floats long_, room, turns, hides; } Few;
 typedef struct { const Groom *g; const GroomPosed *p; V3s at, up; Floats long_; GroomCells near; Few few[SORTS]; } Coat_;
 static float wide_for(const Few *f, size_t i, float slim) { return mostf(slim * 0.02f * powf(AT(f->long_, i) / 0.02f, AT(f->long_, i) < 0.02f ? 0.9f : 0.5f), 4e-4f) / (1.f + 0.35f * AT(f->turns, i)); }
+#define MORE 2.6f
 /// Short hair has less to hide the skin with, and long hair falls apart into strips where few lie over each other.
-static float layers_for(float long_) { const float by = long_ / 0.017f; return withinf(mostf(powf(by, -0.25f), powf(by, 0.4f)), 1.f, 1.5f); }
+/// more: so many times as many of those where there are triangles for it.
+static float layers_for(float long_, float more) { const float by = long_ / 0.017f; return withinf(mostf(powf(by, -0.25f), powf(by, 0.4f)), 1.f, 1.5f) * mix(1.f, more, ease((long_ - 0.02f) / 0.03f)); }
 /// How many strips each strand is to have at such a width: a share of one.
-static float share_for(const Few *f, size_t i, float slim, float over_) { return AT(f->room, i) * over_ * layers_for(AT(f->long_, i)) * (1.f + 1.3f * AT(f->turns, i)) / (wide_for(f, i, slim) * mostf(AT(f->long_, i), 1e-4f)); }
-static double tris_for(const Few *f, float slim, float over_, float share_) {
+static float share_for(const Few *f, size_t i, float slim, float over_, float more) { return AT(f->room, i) * over_ * layers_for(AT(f->long_, i), more) * (1.f + 1.3f * AT(f->turns, i)) / (wide_for(f, i, slim) * mostf(AT(f->long_, i), 1e-4f)); }
+static double tris_for(const Few *f, float slim, float over_, float more, float share_) {
     double all = 0.;
-    for (size_t i = 0; i < f->of.n; i++) all += (double)(leastf(share_for(f, i, slim, over_), 1.f) * 2.f * (float)pieces_for(AT(f->long_, i), share_));
+    for (size_t i = 0; i < f->of.n; i++) all += (double)(leastf(share_for(f, i, slim, over_, more), 1.f) * 2.f * (float)pieces_for(AT(f->long_, i), share_));
     return all;
 }
 static V3 place_on(const V3 *l, size_t n, float u) { const Along x = along_of(withinf(u, 0.f, 1.f), n); return lerp(l[x.k], l[x.k + 1], x.t); }
 
-/// One for each line, as wide as it is, solid.
+/// One for each line, as wide as it is, solid; and where there are triangles for it one across that, or a whisker is not there for whom sees it edge on.
 GroomStrips groom_lone(Mem *m, const Groom *g, const GroomPosed *p, size_t tris) {
     GroomStrips out = {0};
     const size_t every = most_of((g->roots.n * 2 * PIECES + tris - 1) / most_of(tris, 1), 1);
-    for (uint32_t i = 0; i < g->roots.n; i += (uint32_t)every) {
+    const int turns = g->roots.n * 4 * PIECES <= tris ? 2 : 1;
+    for (uint32_t i = 0; i < g->roots.n; i += (uint32_t)every) for (int turn = 0; turn < turns; turn++) {
         GroomStrip s = {.rows = 0, .pieces = PIECES, .n_hairs = 1};
         const V3 *l = SPAN(p->at, (size_t)i * p->n, p->n);
         Ids own = {0};
@@ -42,13 +45,13 @@ GroomStrips groom_lone(Mem *m, const Groom *g, const GroomPosed *p, size_t tris)
             const float v = (float)j / (float)PIECES;
             s.line[j] = place_on(l, p->n, v);
             // No slimmer than shows from half a metre.
-            s.wide[j] = mostf(AT(g->roots, i).wide * 1e-6f, 1.1e-4f) * (1.f - 0.7f * v);
+            s.wide[j] = mostf(AT(g->roots, i).wide * g->style.wide * 1e-6f, 1.1e-4f) * (1.f - 0.6f * v);
             s.of[j] = (GroomFollows){i, v};
         }
         for (size_t j = 0; j <= PIECES; j++) {
-            const V3 way = way_of(s.line, j, PIECES + 1), ground = v3(0.f, 0.f, 1.f), side = cross(way, ground);
-            s.side[j] = len(side) > 1e-4f ? unit(side) : unit(cross(way, v3(1.f, 0.f, 0.f)));
-            const V3 up = cross(s.side[j], way);
+            const V3 way = way_of(s.line, j, PIECES + 1), ground = v3(0.f, 0.f, 1.f), side = cross(way, ground), flat = len(side) > 1e-4f ? unit(side) : unit(cross(way, v3(1.f, 0.f, 0.f)));
+            s.side[j] = turn ? unit(cross(flat, way)) : flat;
+            const V3 up = cross(flat, way);
             s.up[j] = unit(add(mul(dot(up, ground) < 0.f ? mul(up, -1.f) : up, 0.12f), mul(ground, 0.88f)));
         }
         if (i < g->tones.n) s.tone = AT(g->tones, i);
@@ -183,13 +186,18 @@ static Leads leads_of(Mem *m, const Coat_ *c, double tris, float share_, float w
         const float over_ = OF[s].over * thin;
         // As slim as the triangles are enough for; where there are more than it takes, slimmer and closer.
         const double mine = tris * (double)OF[s].part;
-        float lo = 0.6f * OF[s].slim, hi = 60.f;
-        if (tris_for(f, lo, over_, share_) > mine) for (int t = 0; t < 26; t++) { const float mid = sqrtf(lo * hi); if (tris_for(f, mid, over_, share_) > mine) lo = mid; else hi = mid; } else hi = lo;
+        float lo = 0.6f * OF[s].slim, hi = 60.f, more = 1.f;
+        if (tris_for(f, lo, over_, 1.f, share_) > mine) for (int t = 0; t < 26; t++) { const float mid = sqrtf(lo * hi); if (tris_for(f, mid, over_, 1.f, share_) > mine) lo = mid; else hi = mid; } else {
+            hi = lo;
+            float none = 1.f, all = MORE;
+            if (tris_for(f, hi, over_, all, share_) <= mine) none = all; else for (int t = 0; t < 12; t++) { const float mid = 0.5f * (none + all); if (tris_for(f, hi, over_, mid, share_) > mine) all = mid; else none = mid; }
+            more = none;
+        }
         wider[s] = hi / OF[s].slim;
         // From cell to cell, one wherever their shares come to one: as even as can be, where luck would leave the skin bare here and heap them there.
         float owed = 0.5f;
         for (size_t i = 0; i < f->of.n; i++) {
-            const float much = share_for(f, i, hi, over_);
+            const float much = share_for(f, i, hi, over_, more);
             if ((owed += leastf(much, 1.f)) < 1.f) continue;
             owed -= 1.f;
             const uint32_t pieces = pieces_for(AT(f->long_, i), share_);
@@ -266,9 +274,9 @@ static float sharp_from(float dot_) { return dot_ * 1080.f * 50.f / 36.f; }
 static void noted(Mem *m, const Coat_ *c, const Leads *l, double tris, float wider, Words *notes) {
     enum { NEAR_ = 40 };                                        // centimetres from which it is to hold
     const char *what = c->g->mat;
-    const double own = tris_for(&c->few[GUARD], OF[GUARD].slim, OF[GUARD].over, 1.f) / (double)OF[GUARD].part;
+    const double own = tris_for(&c->few[GUARD], OF[GUARD].slim, OF[GUARD].over, 1.f, 1.f) / (double)OF[GUARD].part;
     if (wider > 1.6f)
-        PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f in its groom() mends it", what, tris, (double)wider, (double)NEAR_ / 100. * (double)wider, ceil(own / 1.6 / 10000.) * 10000.));
+        PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f mends it", what, tris / (1. - UNDER), (double)wider, (double)NEAR_ / 100. * (double)wider, ceil(own / 1.25 / 10000.) * 10000.));
     // The longest there is much of, and what one dot of its picture is of it.
     Keyeds order = {0}, spare = {0};
     for (uint32_t i = 0; i < l->n; i++) if (AT(*l, i).sort != STRAY) PUSH(m, order, (Keyed){key_of(AT(*l, i).long_), i});
@@ -350,8 +358,6 @@ static uint32_t suits(const Coat_ *c, const Lead *l, const Drawns *of, size_t fi
 }
 
 
-/// Light goes from hair to hair less between strips than between hairs, least where they are short: so much lighter they are as light as those from the same place.
-static float bright(float long_) { return 1.12f + 0.30f * (1.f - ease((long_ - 0.004f) / 0.014f)); }
 enum { STEPS = 24, BINS = 9 };
 typedef struct { uint32_t i; float out, half, x[STEPS + 1], v[STEPS + 1]; V3 color[STEPS + 1], glow[STEPS + 1]; } Hair_;
 LIST(Hair_, Hairs);
@@ -395,8 +401,8 @@ static GroomSheet drawn_of(Mem *m, const Coat_ *c, const Lead *l, const V3 *line
     for (size_t i = 0; i < many; i++) {
         Hair_ *a = &AT(hairs, i);
         const V3 *hair = lines + i * n;
-        // Side by side as they grow, evenly: how each goes on from there is its own.
-        const float long_ = leastf(groom_long(hair, n) / whole_, 1.f), begin = 0.24f * luck_of(seed, AT(which, i), 97), from = many > 1 ? 2.f * ((float)i + luck_of(seed, AT(which, i), 98)) / (float)many - 1.f : 0.f;
+        // Side by side as they grow, evenly: how each goes on from there is its own. They do not all end where it does, or each strip ends in a tuft.
+        const float long_ = leastf(groom_long(hair, n) / whole_, 1.f) * mix(0.62f, 1.f, sqrtf(luck_of(seed, AT(which, i), 99))), begin = 0.34f * luck_of(seed, AT(which, i), 97), from = many > 1 ? 2.f * ((float)i + luck_of(seed, AT(which, i), 98)) / (float)many - 1.f : 0.f;
         const GroomTint tint = groom_tint(g, AT(which, i));
         a->i = AT(which, i);
         for (size_t j = 0; j <= STEPS; j++) {
@@ -447,7 +453,7 @@ static GroomSheet drawn_of(Mem *m, const Coat_ *c, const Lead *l, const V3 *line
             if (j) {
                 const float lit = shade * mix(l->sort == WOOL ? 0.6f : 0.8f, 1.f, ease(a->v[j] / 0.35f));
                 V3 color;
-                for (int k = 0; k < 3; k++) color.c[k] = leastf(light * withinf((a->color[j].c[k] + 0.01f) / (all[j].c[k] + 0.01f), 0.3f, 2.f) * mix(1.f, lit, 0.35f), 0.98f);
+                for (int k = 0; k < 3; k++) color.c[k] = leastf(light * withinf((a->color[j].c[k] + 0.01f) / (all[j].c[k] + 0.01f), 0.3f, 2.f) * mix(1.f, lit, 0.12f), 0.98f);
                 const GroomInk ink = {color, a->glow[j], leastf(lit, 1.f), id, rough, 0.f};
                 groom_sheet_line(&out, was, now, half * (1.f - 0.82f * u * u), 1.f, &ink);
             }
@@ -497,15 +503,15 @@ static void lay_some(void *of, size_t from, size_t to) {
         *s = (GroomStrip){.rows = 1, .pieces = pieces, .dyed = true, .picture = suits(c, l, a->drawn, a->first[l->sort], a->first[l->sort + 1] - a->first[l->sort])};
         GroomTint tint[2];
         const V3 up = AT(c->up, l->of);
-        for (int k = 0; k < 2; k++) tones_at(&own, c, add(AT(c->at, l->of), mul(AT(f.side, 0), (k ? 0.5f : -0.5f) * l->half)), up, mostf(0.6f * l->half, 7e-4f), l->of, &near, &tint[k]);
-        const float lit = bright(l->long_), dips = l->half * mostf(1.f - dot(cross(AT(f.side, n / 2), way_of(line, n / 2, n)), up), 0.f);
+        for (int k = 0; k < 2; k++) tones_at(&own, c, add(AT(c->at, l->of), mul(AT(f.side, 0), (k ? 0.5f : -0.5f) * l->half)), up, mostf(0.9f * l->half, 1.2e-3f), l->of, &near, &tint[k]);
+        const float lit = strip_bright(l->long_), dips = l->half * mostf(1.f - dot(cross(AT(f.side, n / 2), way_of(line, n / 2, n)), up), 0.f);
         for (size_t j = 0; j <= pieces; j++) {
             const float v = (float)j / (float)pieces;
             const Along x = along_of(v, n);
             const V3 out = lerp(AT(f.up, x.k), AT(f.up, x.k + 1), x.t);
-            // What lies under the rest is no higher than wool is; all of them come out of the skin and not from over it.
+            // What lies under the rest is no higher than wool is; all of them come up out of what lies under them (nap.c), or each begins with a square edge.
             const float high = (l->sort == WOOL ? 0.01f : 0.02f) * l->long_ + leastf(dips, 0.08f * l->long_);
-            s->line[j] = add(lerp(line[x.k], line[x.k + 1], x.t), mul(out, high * ease(v / 0.6f) - 0.05f * l->long_ * (1.f - ease(v / 0.3f))));
+            s->line[j] = add(lerp(line[x.k], line[x.k + 1], x.t), mul(out, high * ease(v / 0.6f) - (0.09f * l->long_ + 3e-4f) * (1.f - ease(v / 0.4f))));
             s->side[j] = unit(lerp(AT(f.side, x.k), AT(f.side, x.k + 1), x.t));
             s->up[j] = unit(out);
             s->wide[j] = l->half;
@@ -529,7 +535,61 @@ static void draw_some(void *of, size_t from, size_t to) {
         a->to[i] = drawn_of(a->pics, a->c, &AT(*a->of, lead), SPAN(a->lines->at, lead * n, n), which, SPAN(a->hairs->at, first * n, many * n), a->light, 128, a->high[i]);
     }
 }
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, Words *notes) {
+/// Its colours into its pictures: of each sort as many as before, shared out among the hues as they have strips, each hue with those it wears most.
+static void in_hues(Mem *m, Mem *pics, uint32_t seed, const Drawns *drawn, const size_t *first, GroomStripsList *lods, GroomSheets *sheets, GroomHues *hues) {
+    *hues = groom_hues(m, &AT(*lods, 0));
+    const size_t base = sheets->n - drawn->n, many = hues->n;
+    if (!many) return;
+    Mem own;
+    mem_open(&own);
+    GroomSheets is = {0};
+    Ids worn = {0}, to = {0};
+    SIZED(&own, worn, many * drawn->n);
+    FILL(worn, 0);
+    SIZED(&own, to, many * drawn->n);
+    FILL(to, UINT32_MAX);
+    const GroomStrips *near = &AT(*lods, 0);
+    for (size_t i = 0; i < near->n; i++) { const GroomStrip *s = &AT(*near, i); AT(worn, groom_hue_of(hues, s, luck_of(seed, (uint32_t)i, 127)) * drawn->n + s->picture)++; }
+    for (int s = 0; s < SORTS; s++) {
+        const size_t some = first[s + 1] - first[s];
+        size_t all = 0;
+        for (size_t h = 0; h < many; h++) for (size_t k = first[s]; k < first[s + 1]; k++) all += AT(worn, h * drawn->n + k);
+        for (size_t h = 0; h < many && all; h++) {
+            size_t mine = 0;
+            for (size_t k = first[s]; k < first[s + 1]; k++) mine += AT(worn, h * drawn->n + k);
+            if (!mine) continue;
+            const size_t may = 1 + (some > many ? (some - many) * mine / all : 0);
+            for (size_t j = 0; j < may; j++) {
+                size_t best = SIZE_MAX;
+                for (size_t k = first[s]; k < first[s + 1]; k++) if (AT(to, h * drawn->n + k) == UINT32_MAX && AT(worn, h * drawn->n + k) && (best == SIZE_MAX || AT(worn, h * drawn->n + k) > AT(worn, h * drawn->n + best))) best = k;
+                if (best == SIZE_MAX) break;
+                AT(to, h * drawn->n + best) = (uint32_t)is.n;
+                PUSH(pics, is, groom_sheet_hued(pics, &AT(*sheets, base + best), &AT(*hues, h), NULL));
+            }
+        }
+    }
+    for (size_t x = 0; x < lods->n; x++) for (size_t i = 0; i < AT(*lods, x).n; i++) {
+        GroomStrip *s = &AT(AT(*lods, x), i);
+        size_t h = groom_hue_of(hues, s, luck_of(seed, (uint32_t)i, 127));
+        // Of those its hue has the one most like its own; from afar a hue may have none of a sort.
+        size_t best = SIZE_MAX;
+        for (size_t t = 0; t < many && best == SIZE_MAX; t++, h = best == SIZE_MAX ? (h + 1) % many : h) {
+            float far = FLT_MAX;
+            for (int sort = 0; sort < SORTS; sort++) if (s->picture >= first[sort] && s->picture < first[sort + 1]) for (size_t k = first[sort]; k < first[sort + 1]; k++) {
+                if (AT(to, h * drawn->n + k) == UINT32_MAX) continue;
+                const float d = far_of(AT(*drawn, k).like, AT(*drawn, s->picture).like);
+                if (d < far) { far = d; best = AT(to, h * drawn->n + k); }
+            }
+        }
+        if (best == SIZE_MAX) give_up("a strip of no hue");
+        s->picture = (uint32_t)best;
+        for (size_t j = 0; j <= PIECES; j++) for (int k = 0; k < 2; k++) s->tones[j][k] = v3(1.f, 1.f, 1.f);
+    }
+    sheets->n = base;
+    for (size_t i = 0; i < is.n; i++) PUSH(pics, *sheets, AT(is, i));
+    mem_close(&own);
+}
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light_, Words *notes) {
     Mem own;
     mem_open(&own);
     const Coat_ c = coat_of(&own, g, p);
@@ -540,7 +600,7 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
     const V3s *const T[2] = {&g->tones, &g->tips};
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < T[k]->n; i++) for (int q = 0; q < 3; q++) light = mostf(light, AT(*T[k], i).c[q]);
     if (!g->tones.n || !g->tips.n) for (int q = 0; q < 3; q++) light = mostf(light, g->look.color.c[q]);
-    light = withinf(light, 0.55f, 0.88f);
+    *light_ = light = withinf(light, 0.55f, 0.88f);
     for (size_t x = 0; x < shares.n; x++) {
         const float share_ = (float)(AT(shares, x) / AT(shares, 0));
         float wider[SORTS];
@@ -554,7 +614,8 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
             Ids which = {0}, from = {0};
             LIST(size_t, Highs);
             Highs high = {0};
-            size_t room = 0;
+            // What lies under it has a few too, more of them where each hue has its own.
+            size_t room = (hues ? 32 : 4) * 128 * 256;
             for (size_t i = 0; i < drawn.n; i++) {
                 const uint32_t lead = AT(drawn, i).lead;
                 PUSH(&own, from, (uint32_t)which.n);
@@ -575,5 +636,6 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
         share(leads.n, 64, threads, lay_some, &(Laying){&c, &leads, &lines, &drawn, first, share_, light, lod.p});
         PUSH(m, *out, lod);
     }
+    if (hues) in_hues(m, pics, g->seed, &drawn, first, out, sheets, hues);
     mem_close(&own);
 }

@@ -137,6 +137,7 @@ static void past_nothing(Mem *own, HairGrid *g) {
     for (size_t i = 0; i < all; i++) if (far.p[i]) g->at.p[i].way[0] = (float)far.p[i];
 }
 static void grow_box(V3 *lo, V3 *hi, V3 p) { *lo = lower(*lo, p); *hi = upper(*hi, p); }
+#define COATED 0.62f
 static HairGrid grid_of(Mem *m, const Linear *light, const Tress *tresses, size_t n, const StripList *strips, unsigned threads) {
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX), size;
     for (size_t i = 0; i < n; i++) for (size_t k = 0; k < tresses[i].at.n; k++) grow_box(&lo, &hi, tresses[i].at.p[k]);
@@ -192,6 +193,9 @@ static HairGrid grid_of(Mem *m, const Linear *light, const Tress *tresses, size_
     FILL(g.open, 0.f);
     share(g.n[2], 1, threads, opened_flat, &g);
     share(g.n[0] * g.n[1], 1024, threads, opened_deep, &g);
+    // Under a coat of strips lies the body, and light that goes in there does not get out behind it: what comes back goes among its hairs again. Skin
+    // sends it back to strands by itself, but strips hide it.
+    if (fine && !n) for (size_t i = 0; i < all; i++) AT(g.open, i) *= COATED;
     Mem own;
     mem_open(&own);
     past_nothing(&own, &g);

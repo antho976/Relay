@@ -42,7 +42,7 @@ static void over_some(void *of, size_t from, size_t to) {
         AT(q->out, t) = (Over){n, far};
     }
 }
-static void above(Mesh *s, const Bvh *whole_, unsigned threads) {
+void groom_above(Mesh *s, const Bvh *whole_, unsigned threads) {
     Mem own;
     mem_open(&own);
     Above q = {.s = s, .whole_ = whole_};
@@ -63,6 +63,24 @@ static void above(Mesh *s, const Bvh *whole_, unsigned threads) {
         for (size_t v = 0; v < s->at.n; v++) AT(s->at, v) = add(AT(s->at, v), mul(unit(AT(up, v)), AT(by, v)));
     }
     mem_close(&own);
+}
+/// The way out at each corner of it.
+V3s groom_outward(Mem *m, const Mesh *s) {
+    V3s up = {0};
+    SIZED(m, up, s->at.n);
+    FILL(up, v3(0.f, 0.f, 0.f));
+    for (size_t t = 0; t < faces_of(s); t++) {
+        const uint32_t *v = SPAN(s->corners, t * 3, 3);
+        const V3 a = AT(s->at, v[0]), n = cross(sub(AT(s->at, v[1]), a), sub(AT(s->at, v[2]), a));
+        for (int k = 0; k < 3; k++) AT(up, v[k]) = add(AT(up, v[k]), n);
+    }
+    for (size_t v = 0; v < up.n; v++) AT(up, v) = unit(AT(up, v));
+    // Where the skin of fewer triangles is folded onto itself its ways come to nothing: there the way of one of them.
+    for (size_t t = 0; t < faces_of(s); t++) for (int k = 0; k < 3; k++) {
+        V3 *is = &AT(up, AT(s->corners, t * 3 + (size_t)k));
+        if (!(dot(*is, *is) > .25f)) *is = unit(face_way(s, t));
+    }
+    return up;
 }
 static const Ids *slots_of(const Figure *f) {
     const Layer *l = mesh_layer(&f->mesh, "named");
@@ -92,7 +110,7 @@ static bool skin_of(Mem *m, const Figure *f, size_t tris, const GroomCardsWith *
     Figure few;
     if (!with->fewer) give_up("a coat's skin needs what makes a figure of fewer triangles");
     const bool good = with->fewer(with->of, m, out, tris, &few);
-    if (good) { *out = few; above(&out->mesh, &whole_, with->threads); }
+    if (good) { *out = few; groom_above(&out->mesh, &whole_, with->threads); }
     mem_close(&own);
     return good;
 }
@@ -492,20 +510,7 @@ static void layered(Mem *m, const Groom *g, const Figure *f, const Bvh *bare, do
     Figure s;
     if (!skin_of(&own, f, place(share_ * tris / (double)layers), with, &s)) { mem_close(&own); return; }
     const V3s at = s.mesh.at;
-    V3s up = {0}, way = {0}, places = {0};
-    SIZED(&own, up, at.n);
-    FILL(up, v3(0.f, 0.f, 0.f));
-    for (size_t t = 0; t < faces_of(&s.mesh); t++) {
-        const uint32_t *v = SPAN(s.mesh.corners, t * 3, 3);
-        const V3 a = AT(at, v[0]), n = cross(sub(AT(at, v[1]), a), sub(AT(at, v[2]), a));
-        for (int k = 0; k < 3; k++) AT(up, v[k]) = add(AT(up, v[k]), n);
-    }
-    for (size_t v = 0; v < up.n; v++) AT(up, v) = unit(AT(up, v));
-    // Where the skin of fewer triangles is folded onto itself its ways come to nothing: there the way of one of them.
-    for (size_t t = 0; t < faces_of(&s.mesh); t++) for (int k = 0; k < 3; k++) {
-        V3 *is = &AT(up, AT(s.mesh.corners, t * 3 + (size_t)k));
-        if (!(dot(*is, *is) > .25f)) *is = unit(face_way(&s.mesh, t));
-    }
+    V3s up = groom_outward(&own, &s.mesh), way = {0}, places = {0};
     SIZED(&own, places, g->roots.n);
     for (size_t i = 0; i < g->roots.n; i++) AT(places, i) = AT(g->roots, i).at;
     const GroomCells boxes = groom_cells(&own, places.p, places.n, 1.3f * g->cm);
