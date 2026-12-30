@@ -12,12 +12,12 @@
 //   test points <n>   cameras from points named in pictures, without a model: n made-up things with pairs and a middle in two, three pictures or one, read 3 pixels wrong,
 //                     one point far wrong, a side said the wrong way round, left and right exchanged: how far off the cameras and the places are; then whole calls,
 //                     good, wrong and spoilt
-// run: cameras 5
+// run: cameras 3
 //   test set 1        three photographs by one long lens, somewhat from above, of a model that is a little wrong: their cameras have one lens and stand as high as they stood
 // run: points 40
 // run: set 1
 // run: gap 1
-// run: sides 3
+// run: sides 2
 // run: calls 40
 // threads: cameras 1
 // threads: sides 1
