@@ -38,6 +38,9 @@ typedef struct {
     bool (*tile)(void *of, const char *name, LookTile *out, const char **why);
 } LookFrom;
 /// The fine tiles over a picture, from the picture that says which lies where; `metres`: how far that goes. False: it is no such picture.
+/// How a file lays its fine tiles, past what a recipe's says (stuff/grain.h, GrainLaid), and its own tiles as PNGs, so many metres large.
+typedef struct { bool second, rests; const void *png[2]; size_t n[2]; float size[2][2]; } LookOwn;
+bool look_grain_own(const LookKit *k, const void *png, size_t n, float metres, float strength, const LookOwn *mine, GrainAt *out);
 bool look_grain(const LookKit *k, const void *png, size_t n, float metres, float strength, GrainAt *out);
 /// What an ask says of a material, laid over what it is. False: a picture that could not be had.
 bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *from, LookMat *out, const char **why);

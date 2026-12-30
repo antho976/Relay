@@ -117,7 +117,7 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
     return a;
 }
 static int run(Mem *m, Args a) {
-    static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", "adopt", NULL};
+    static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", "adopt", "fine", NULL};
     const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot"), web = flag(&a, "--web");
     const char *root = opt(&a, "--root"), *overlay = opt(&a, "--overlay"), *views = opt(&a, "--views"), *size = opt(&a, "--size"), *idle = opt(&a, "--idle-secs"), *acc = opt(&a, "--accept"), *eye[4];
     static const char *const EYE[] = {"turn", "tilt", "zoom", "at"};
@@ -205,7 +205,7 @@ static int run(Mem *m, Args a) {
     } else if (among(cmd, BY_PATH) && n) {
         // What more a call takes is the tool's own arguments, as one object. A word alone is a picture's own name.
         // Match has no model yet where photographs and points are all there is.
-        size_t at = !strcmp(cmd, "convert") ? 2 : !strcmp(cmd, "match") && (rest[0][0] == '{' || strchr(rest[0], '=')) ? 0 : 1;
+        size_t at = !strcmp(cmd, "convert") || (!strcmp(cmd, "fine") && n > 1 && !strpbrk(rest[1], "={")) ? 2 : !strcmp(cmd, "match") && (rest[0][0] == '{' || strchr(rest[0], '=')) ? 0 : 1;
         if (!strcmp(cmd, "render") && n > at && rest[at][0] && !strpbrk(rest[at], "={")) rest[at] = jot_fmt(m, "name=%s", rest[at]);
         req = more(m, n > at ? rest + at : rest, n > at ? n - at : 0);
         if (!req) { fputs("what follows is words such as clip=Walk size=400 times=[0,.5], or one JSON object, such as '{\"clip\": \"Walk\"}'\n", stderr); return 2; }

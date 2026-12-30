@@ -7,7 +7,7 @@
 
 typedef struct { float rows[3][4]; uint32_t id[4], twin[4]; } Inst;
 LIST(Inst, Insts);
-typedef struct { uint32_t pos, vert, normal, uv, color, mat, order, first, mats, pad[3]; } Geo;
+typedef struct { uint32_t pos, vert, normal, uv, color, mat, order, first, mats, second, pad[2]; } Geo;
 LIST(Geo, Geos);
 typedef struct {
     V3 color; float alpha; V3 emit; float metal; V3 absorb; float rough; V3 sheen; float soft; V3 wear; float coat; V3 dirt; float coat_rough;
@@ -78,6 +78,14 @@ static uint32_t pic(Loading *w, const MatLaid *l) {
     for (int k = 0; k < 6; k++) put_f(w->m, &o, l->by[k / 3][k % 3]);
     return gpu_own(w->c, o.p, o.n);
 }
+static uint32_t bit(bool on, uint32_t b) { return on ? b : 0; }
+/// A tile with each smaller copy of it, and behind those how much of its leaning each has lost. `k`: by what it is found again, or NULL.
+static uint32_t tile_put(Loading *w, const GpuFine *t, const GpuKey *k) {
+    Rgbas all = {0};
+    for (size_t i = 0, side = t->side; i < t->copies; i++, side = side > 1 ? side / 2 : 1) for (size_t j = 0; j < side * side; j++) PUSH(w->m, all, t->px[i][j]);
+    for (size_t i = 0; i < t->copies; i++) { Rgba x = {{0}}; if (t->lost) memcpy(&x, &t->lost[i], 4); PUSH(w->m, all, x); }
+    return k ? gpu_lay(w->c, k, all.p, all.n * sizeof *all.p) : gpu_list(w->c, all.p, all.n * sizeof *all.p, NULL);
+}
 /// How the fine tiles lie on a set, as grain.wgsl has it, and a bit for each tile that is named.
 static uint32_t fine(Loading *w, const GrainAt *a) {
     GpuGrain g;
@@ -86,7 +94,12 @@ static uint32_t fine(Loading *w, const GrainAt *a) {
     uint32_t at = gpu_list(w->c, g.px, g.side * g.side * 4, NULL);
     for (size_t i = 0; i < g.side * g.side; i++) w->tiles |= (uint64_t)1 << (g.px[i][0] & 63) | (uint64_t)1 << (g.px[i][1] & 63);
     Ids s = {0};
-    put_u(w->m, &s, at); put_u(w->m, &s, (uint32_t)g.side); put_f(w->m, &s, g.metres); put_f(w->m, &s, g.strength);
+    put_u(w->m, &s, at); put_u(w->m, &s, (uint32_t)g.side); put_f(w->m, &s, g.metres); put_f(w->m, &s, g.strength); put_u(w->m, &s, bit(g.second, 1) | bit(g.rests, 2));
+    for (int k = 0; k < 2; k++) {
+        const bool is = g.own[k].px != NULL;
+        put_u(w->m, &s, is ? tile_put(w, &g.own[k], NULL) : GPU_NONE);
+        for (int i = 0; i < 2; i++) put_f(w->m, &s, is ? g.own[k].size[i] : 1.f);
+    }
     return gpu_own(w->c, s.p, s.n);
 }
 static Laid list_of(Loading *w, const void *p, size_t bytes) { Laid l; l.at = gpu_list(w->c, p, bytes, &l.key); return l; }
@@ -177,7 +190,6 @@ static bool looked_at(Loading *w, const Shape *a, Materials *own, size_t first, 
     for (size_t i = 0; i < thin.n; i++) material_as_pane(&AT(*own, thin.p[i]));
     return true;
 }
-static uint32_t bit(bool on, uint32_t b) { return on ? b : 0; }
 static Mat mat_put(Loading *w, const Material *o) {
     const GpuOpens *opens = w->job->opens;
     Mat a = {.color = o->color, .alpha = o->alpha, .emit = o->emit, .metal = o->metal, .absorb = o->absorb, .rough = o->rough, .sheen = o->sheen, .soft = o->soft, .wear = or_none(o->wear), .coat = o->coat,
@@ -256,7 +268,7 @@ static bool thing(Loading *w, size_t which) {
     s.many = own.n;
     bool flip = xf_size(&s.xf) < 0.;
     Laid pos = list_of(w, a->at.p, a->at.n * sizeof(V3)), vert = list_of(w, a->corners.p, a->corners.n * 4);
-    Laid normal = layer(w, a, "normal", OF_V3), uv = layer(w, a, "uv", OF_V2), color = layer(w, a, "color", OF_RGBA8), mat = layer(w, a, "mat", OF_U32);
+    Laid normal = layer(w, a, "normal", OF_V3), uv = layer(w, a, "uv", OF_V2), second = layer(w, a, "uv_fine", OF_V2), color = layer(w, a, "color", OF_RGBA8), mat = layer(w, a, "mat", OF_U32);
     if (mat.at != GPU_NONE) s.which = mesh_layer(a, "mat")->data.u32.p;
     if (!looked_at(w, &s, &own, first, which, goer > 0, &pos, &vert, &mat, uv.at != GPU_NONE)) return false;
     // Nothing painted: no stain, no wear.
@@ -291,7 +303,7 @@ static bool thing(Loading *w, size_t which) {
         rows(o.rows, &put);
         PUSH(w->m, w->insts, o);
     }
-    PUSH(w->m, w->geos, (Geo){.pos = pos.at, .vert = vert.at, .normal = normal.at, .uv = uv.at, .color = color.at, .mat = mat.at, .order = order, .first = solid, .mats = (uint32_t)own.n});
+    PUSH(w->m, w->geos, (Geo){.pos = pos.at, .vert = vert.at, .normal = normal.at, .uv = uv.at, .color = color.at, .mat = mat.at, .order = order, .first = solid, .mats = (uint32_t)own.n, .second = second.at});
     if (!goer) for (size_t i = from; i < w->insts.n; i++) PUSH(w->m, w->trees, (Stands){shape, (uint32_t)i, (uint8_t)(1 | t->seen << 1)});
     if (__builtin_add_overflow(w->tri, (uint32_t)s.faces, &w->tri)) return gpu_no(c, "it has more triangles than can be counted");
     return true;
@@ -329,11 +341,7 @@ static uint32_t library(Loading *w) {
         if (!(w->tiles >> n & 1) || !opens || !opens->tile || !opens->tile(opens->of, n, &t)) continue;
         GpuKey k = gpu_key("tile", 4, &n, 4);
         uint32_t at;
-        if (!gpu_there(w->c, &k, &at)) {
-            Rgbas all = {0};
-            for (size_t i = 0, side = t.side; i < t.copies; i++, side = side > 1 ? side / 2 : 1) for (size_t j = 0; j < side * side; j++) PUSH(w->m, all, t.px[i][j]);
-            at = gpu_lay(w->c, &k, all.p, all.n * sizeof *all.p);
-        }
+        if (!gpu_there(w->c, &k, &at)) at = tile_put(w, &t, &k);
         AT(o, (n - 1) * 3) = at;
         memcpy(&AT(o, (n - 1) * 3 + 1), t.size, sizeof t.size);
     }

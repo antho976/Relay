@@ -69,7 +69,7 @@ const uint SEEN = 2u;
 const uint SUBJECT = 4u;
 
 /// Where in `heap` what a mesh is made of begins, `NONE` where it has none of it.
-struct Geo { uint pos; uint vert; uint normal; uint uv; uint color; uint mat; uint order; uint first; uint mats; uint pad0; uint pad1; uint pad2; };
+struct Geo { uint pos; uint vert; uint normal; uint uv; uint color; uint mat; uint order; uint first; uint mats; uint second; uint pad1; uint pad2; };
 const uint NONE = 0xffffffffu;
 
 struct Mat {

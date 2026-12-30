@@ -1,6 +1,6 @@
 // The last millimetre of what is painted: fine tiles laid over a set by true metres (render/fine.c).
 
-struct Fine { bool ok; vec2 lean; float tone; float rough; uint one; uint two_; float over; float near_; };
+struct Fine { bool ok; vec2 lean; float tone; float rough; uint one; uint two_; float over; float near_; float spread; };
 
 /// How much of a place is of one tile: less from so far off that no tile is seen.
 float share_of(Fine g, uint tile) { return g.near_ * ((1. - g.over) * float(g.one == tile) + g.over * float(g.two_ == tile)); }
@@ -10,6 +10,8 @@ const float LOST_FINE = 0.006;
 const uint TILE_SIDE = 512u;
 /// A tile and each half as large, down to one pixel.
 const float TILE_COPIES = 10.;
+const uint TILE_PIXELS = (TILE_SIDE * TILE_SIDE * 4u - 1u) / 3u;
+const uint TILE_OWN = 62u;
 
 vec4 bytes_of(uint x) { return vec4(unpacked(x)); }
 
@@ -30,28 +32,34 @@ vec4 tile_pixel(uint at, uint copy, vec2 q) {
 vec2 heap2(uint i);
 /// What a tile adds at a place on it, in metres, seen by a pixel so wide: how far the surface leans along the grain and
 /// across it (down), tone and roughness, all round 0.
-vec4 tile_at(uint number, vec2 m, float wide) {
+/// `own`: where the set says its own tiles, the last two numbers. `lost`: how much of its leaning is too fine for this copy, and for the last of all.
+vec4 tile_at(uint own, uint number, vec2 m, float wide, out vec2 lost) {
+    lost = vec2(0.);
     if (number == 0u) { return vec4(0.); }
-    uint told_ = S.tiles + (number - 1u) * 3u;
+    uint told_ = mix(S.tiles + (number - 1u) * 3u, own + (number - TILE_OWN) * 3u, number >= TILE_OWN);
     uint at = heap[told_];
     if (at == NONE) { return vec4(0.); }
     vec2 size = heap2(told_ + 1u);
     float small = min(log2(max(wide * float(TILE_SIDE) / sqrt(size.x * size.y), 1.)), TILE_COPIES - 1.);
     uint k = to_uint(small);
     float t = fract(small);
+    uint said = at + TILE_PIXELS;
+    lost = vec2(mix(f(said + k), f(said + min(k + 1u, to_uint(TILE_COPIES) - 1u)), t), f(said + to_uint(TILE_COPIES) - 1u));
     vec4 a = tile_pixel(at, k, m / size);
     if (t < 0.02) { return a; }
     vec4 b = tile_pixel(at, min(k + 1u, to_uint(TILE_COPIES) - 1u), m / size);
     return a + (b - a) * t;
 }
 
-/// `at`: where the set's picture lies, its side, how many metres it goes across and how strong its tiles are.
-Fine grain_at(uint at, vec2 uv, float wide) {
+/// `at`: where the set's picture lies, its side, how many metres it goes across and how strong its tiles are; whether they lie by the second set of UVs (1) and
+/// what is too fine goes to the roughness (2); its own tiles. `second`: the place on that set, `has` it.
+Fine grain_at(uint at, vec2 uv, vec2 second, bool has, float wide) {
     Fine o = {};
     // Fades where a pixel holds more than a tile can show.
     float seen = clamp((LOST_FINE - wide) / (LOST_FINE * 0.5), 0., 1.);
     float much = f(at + 3u) * seen;
-    if (much <= 0.) { return o; }
+    uint how = heap[at + 4u];
+    if ((much <= 0. && (how & 2u) == 0u) || ((how & 1u) != 0u && !has)) { return o; }
     uint px = heap[at];
     uint side = heap[at + 1u];
     vec2 q = fract(uv) * float(side);
@@ -75,13 +83,19 @@ Fine grain_at(uint at, vec2 uv, float wide) {
     float turn = float((mark >> 16u) & 255u) / 254. * PI;
     float sin_ = sin(turn);
     float cos_ = cos(turn);
-    vec2 w = uv * size;
+    vec2 w = mix(uv, second, bvec2((how & 1u) != 0u)) * size;
     vec2 m = vec2(w.x * cos_ + w.y * sin_, w.y * cos_ - w.x * sin_);
+    // Many rays go through a pixel: a smaller copy is looked at from twice as far.
+    float fine = mix(wide, wide * 0.5, (how & 2u) != 0u);
     vec4 g = vec4(0.);
     vec4 h = vec4(0.);
-    if (over_ < 0.996) { g = tile_at(one, m, wide); }
-    if (over_ > 0.004) { h = tile_at(two_, m, wide); }
+    vec2 la = vec2(0.);
+    vec2 lb = vec2(0.);
+    if (over_ < 0.996) { g = tile_at(at + 5u, one, m, fine, la); }
+    if (over_ > 0.004) { h = tile_at(at + 5u, two_, m, fine, lb); }
+    float spread = 0.;
+    if ((how & 2u) != 0u) { spread = f(at + 3u) * f(at + 3u) * mix(la.y - seen * seen * (la.y - la.x), lb.y - seen * seen * (lb.y - lb.x), over_); }
     g = (g + (h - g) * over_) * much;
     // Back into the picture's frame; its rows go down, and green goes up.
-    return Fine(true, vec2(g.x * cos_ - g.y * sin_, -(g.x * sin_ + g.y * cos_)), 1. + 2. * g.z, g.w, one, two_, over_, seen);
+    return Fine(true, vec2(g.x * cos_ - g.y * sin_, -(g.x * sin_ + g.y * cos_)), 1. + 2. * g.z, g.w, one, two_, over_, seen, spread);
 }

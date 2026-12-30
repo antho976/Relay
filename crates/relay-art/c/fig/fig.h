@@ -30,7 +30,7 @@ typedef struct {
     bool skinned; RawSkin skin;     // one a point
     Tris tris;
     Ids mat;
-    V3s normal; V2s uv; Rgbas color;    // one a corner of `tris`, or none
+    V3s normal; V2s uv, uv2; Rgbas color;    // one a corner of `tris`, or none; `uv2`: where the fine tiles lie ("uv_fine")
     Morphs morphs;
 } RawMesh;
 LIST(RawMesh, RawMeshes);

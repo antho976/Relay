@@ -138,6 +138,8 @@ Tree *duty_do_render(Duty *a);
 Tree *duty_do_effect(Duty *a);
 // adopt.c
 Tree *duty_do_adopt(Duty *a);
+// fine.c
+Tree *duty_do_fine(Duty *a);
 Tree *duty_origin(Duty *a, const char *rel);                               // what is kept of where a file came from; NULL
 Tree *duty_do_grain(Duty *a);
 /// Two versions of a model beside each other, written: what `diff` says of it. NULL with `wrong`.

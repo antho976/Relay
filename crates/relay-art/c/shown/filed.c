@@ -9,7 +9,7 @@ static void set(Mem *m, Mesh *a, const char *name, uint32_t by, const Data *d) {
 /// A mesh with what a file has of it: `keeps` says of which materials the points keep their colour.
 static Mesh drawn(Mem *m, const Mesh *of, Flags keeps) {
     // What a file has of a mesh's faces, and what they were made of before they were painted, to be found by.
-    static const char *const KEPT[] = {"mat", "uv", "normal", "color", "named"};
+    static const char *const KEPT[] = {"mat", "uv", "normal", "color", "named", "uv_fine"};
     Mesh a = *of;
     a.layers = (Layers){0};
     bool any = false, all = true;

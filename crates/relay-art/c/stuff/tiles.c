@@ -593,6 +593,38 @@ static void ground(Plot *p) {
         0.006f * lie[i] - 0.012f * cuts[i] + 0.03f * hair[i], 0.010f * lie[i] + 0.022f * cuts[i] + 0.06f * hair[i] + 0.012f * haze[i]);
 }
 
+// ---- past GRAIN_FIRST
+
+/// Thick yarn of many fine threads that are not twisted: flat, close and hard. Half a millimetre each, as the cloth of a backpack has it.
+static void cordura(Plot *p) {
+    plot_weave(p, &(Weave){{44, 44}, plain, {1.14f, 1.20f}, .deep = 0.19f * MM, .wild = 0.70f, .twist = 0.12f, .fibre = 1.25f, .warp = 0.015f });
+    fuzz(p, 60, 1.2f, 0.6f);
+    stronger(p, 1.5f);
+}
+
+/// A strap: cords along it that dive under every fourth thread, each a step on from the one beside it, so that they lie as Vs.
+static bool strap(int32_t warp, int32_t weft) { static const int32_t STEP[6] = {0, 1, 2, 3, 2, 1}; return rest(weft + STEP[rest(warp, 6)], 4) != 0; }
+static void webbing(Plot *p) {
+    plot_weave(p, &(Weave){{36, 28}, strap, {1.26f, 0.72f}, .deep = 0.34f * MM, .wild = 0.30f, .twist = 0.35f, .fibre = 1.1f, .warp = 0.03f });
+    fuzz(p, 60, 1.4f, 0.6f);
+    stronger(p, 1.4f);
+}
+
+/// Pressed fibres, thicker and thinner clouds of them, and hardly any relief.
+static void paper(Plot *p) {
+    const float *a = plot_strokes(p, bent(0.25f, lines(14000, 0.8f, 2.6f, 0.018f, 0.045f, 9.f, 1)), NULL);
+    const float *lie = plot_cloud(p, 2.6f * MM, 2.6f * MM, 4, 0.62f, 0.4f, 2), *grit = plot_cloud(p, 0.16f * MM, 0.16f * MM, 2, 0.6f, 0.2f, 3);
+    PUT(1.f, 0.008f * MM * a[i] + 0.010f * MM * lie[i] + 0.003f * MM * grit[i], 0.022f * (a[i] - 0.4f) + 0.014f * lie[i] + 0.008f * grit[i], 0.02f * lie[i]);
+}
+
+/// The soft side of a hook-and-loop strip: loops of fine thread, brushed every way.
+static void loops(Plot *p) {
+    const float *low = plot_strokes(p, bent(0.55f, lines(5200, 1.0f, 2.4f, 0.07f, 0.13f, 9.f, 1)), NULL);
+    const float *top = plot_strokes(p, bent(0.60f, lines(2600, 1.2f, 2.8f, 0.07f, 0.13f, 9.f, 2)), NULL);
+    const float *lie = plot_cloud(p, 2.0f * MM, 2.0f * MM, 3, 0.6f, 0.5f, 3);
+    PUT(1.f, 0.10f * MM * low[i] + 0.17f * MM * top[i] + 0.05f * MM * lie[i], 0.17f * (low[i] - 0.5f) + 0.20f * (top[i] - 0.35f) + 0.03f * lie[i], -0.04f * top[i]);
+}
+
 /// All there are. The number of one is its place here and one more; new ones go to the end.
 const GrainTile grain_tiles[GRAIN_TILES] = {
     {"oak", {110.f, 50.f}, GRAIN_PART, oak},
@@ -648,4 +680,8 @@ const GrainTile grain_tiles[GRAIN_TILES] = {
     {"sprayed", {60.f, 60.f}, GRAIN_ANY, sprayed},
     {"silk", {32.f, 32.f}, GRAIN_PIECE, silk},
     {"machined", {44.f, 22.f}, GRAIN_PIECE, ground},
+    {"cordura", {24.f, 24.f}, GRAIN_PIECE, cordura},
+    {"webbing", {24.f, 24.f}, GRAIN_PIECE, webbing},
+    {"paper", {40.f, 40.f}, GRAIN_ANY, paper},
+    {"loop", {24.f, 24.f}, GRAIN_ANY, loops},
 };

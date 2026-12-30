@@ -339,7 +339,12 @@ static bool weighed(In *in, const Json *at, const Skin *skin, RawMesh *out) {
 static Nums *none_short(Nums *n, size_t each, size_t points) { return !n->is || n->v.n >= each * points ? n : NULL; }
 static bool corners(In *in, const Json *prim, const Json *at, const Xf *put, const Ids *idx, RawMesh *out) {
     Mem *m = in->f.m;
-    Nums nrm, tex, col;
+    Nums nrm, tex, tex2 = {0}, col;
+    uint64_t second;
+    if (json_u64(path3(json_at(listed(in, "materials"), json_u64_or(json_get(prim, "material"), UINT64_MAX)), "extras", "relay_grain", "texCoord"), &second) && second && second < 8) {
+        if (!maybe(in, at, rig_words(m, "TEXCOORD_%u", (unsigned)second), &tex2)) return false;
+        if (tex2.each != 2) tex2 = (Nums){0};
+    }
     if (!maybe(in, at, "NORMAL", &nrm) || !maybe(in, at, "TEXCOORD_0", &tex) || !maybe(in, at, "COLOR_0", &col)) return false;
     if (!col.is && !marks(in, prim, at, &col)) return false;
     double turn[3][3];
@@ -348,7 +353,7 @@ static bool corners(In *in, const Json *prim, const Json *at, const Xf *put, con
     uint32_t mat = (uint32_t)json_u64_or(json_get(prim, "material"), 0);
     size_t far = 0;
     for (size_t i = 0; i + 2 < idx->n; i += 3) for (size_t k = 0; k < 3; k++) if (AT(*idx, i + k) >= far) far = AT(*idx, i + k) + (size_t)1;
-    if (!none_short(&nrm, 3, far) || !none_short(&tex, 2, far) || !none_short(&col, col.each, far)) return no(&in->f, ODD);
+    if (!none_short(&nrm, 3, far) || !none_short(&tex, 2, far) || !none_short(&tex2, 2, far) || !none_short(&col, col.each, far)) return no(&in->f, ODD);
     for (size_t i = 0; i + 2 < idx->n; i += 3) {
         Tri t = {{AT(*idx, i), AT(*idx, i + 1 + mirrored), AT(*idx, i + 2 - mirrored)}};
         PUSH(m, out->tris, t);
@@ -361,6 +366,7 @@ static bool corners(In *in, const Json *prim, const Json *at, const Xf *put, con
                 PUSH(m, out->normal, unit(o));
             }
             if (tex.is) PUSH(m, out->uv, (V2){{AT(tex.v, v * 2), 1.f - AT(tex.v, v * 2 + 1)}});
+            if (tex2.is) PUSH(m, out->uv2, (V2){{AT(tex2.v, v * 2), 1.f - AT(tex2.v, v * 2 + 1)}});
             if (col.is) {
                 Rgba c = {{255, 255, 255, 255}};
                 for (size_t q = 0; q < 4 && q < col.each; q++) SPOT(c.c, q) = byte_of(AT(col.v, v * col.each + q));

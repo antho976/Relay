@@ -8,6 +8,7 @@ relay-art render <recipe|file> [more ..]    finished pictures     relay-art film
 relay-art query <recipe> '<q as JSON>'      {"bbox": asset} {"clearance": [a, b]} {"section": [asset, z]} {"ray": {"from", "dir"}} {"at": [x,y,z]}
     {"height": [x,y]} {"layout": true} {"physics": asset} {"texels": asset} {"parts": asset} {"sizes": figure} {"fit": [a, b]} {"sweep": [a, b], "clip"} {"sym": asset}
 relay-art adopt <file.glb|picture> [more ..]        a model no recipe made becomes an asset
+relay-art fine <file.glb> <out.glb> lay='[{"tile": "cordura", "on": "Cloth"}]' [stitch=.. plain=true]     weave, leather, stitches at true size
 relay-art where <recipe> <x> <y> <z>        relay-art rig <file|recipe> [more ..]       relay-art diff <a> <b> [--picture]
 relay-art convert <file|recipe> <out.glb> [more ..]      relay-art show <recipe|file> [more ..]   into the window's Viewport tab
 relay-art effect <kind> [more ..]           smoke, fire: a sheet of frames     relay-art grain <dir> [--pictures]   the ready materials' fine tiles

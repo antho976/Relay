@@ -103,7 +103,8 @@ float material_clear(const Material *a, V2 uv) {
 }
 
 static inline float held(float x) { return withinf(x, 0.f, 1.f); }
-void material_read(const Material *a, const Linear *l, V2 uv, V3 vertex, float ior, float least, float wide, Read *out) {
+void material_read(const Material *a, const Linear *l, V2 uv, V3 vertex, float ior, float least, float wide, Read *out) { material_read_on(a, l, uv, NULL, vertex, ior, least, wide, out); }
+void material_read_on(const Material *a, const Linear *l, V2 uv, const GrainOn *on, V3 vertex, float ior, float least, float wide, Read *out) {
     V3 color = a->color, emit = a->emit, bump = v3(0.f, 0.f, 1.f);
     float c[4], rough = a->rough, metal = a->metal;
     if (a->color_map.of) { laid_at(&a->color_map, uv, l, c); for (int k = 0; k < 3; k++) color.c[k] *= c[k]; }
@@ -119,8 +120,18 @@ void material_read(const Material *a, const Linear *l, V2 uv, V3 vertex, float i
         }
     }
     GrainAdds f;
-    bool fine = a->grain.of && a->grain.at(a->grain.of, (V2){{uv.c[0] * a->grain.by, (1.f - uv.c[1]) * a->grain.by}}, wide, a->soft_on, &f);
-    if (fine) { color = mul(color, f.tone); rough = mostf(rough + f.rough, .03f); }
+    bool fine = a->grain.of && a->grain.at(a->grain.of, (V2){{uv.c[0] * a->grain.by, (1.f - uv.c[1]) * a->grain.by}}, on ? &on->at : NULL, wide, a->soft_on, &f);
+    if (fine) {
+        color = mul(color, f.tone); rough = mostf(rough + f.rough, .03f);
+        // What is too fine to be seen still spreads the light: Toksvig, and Olano and Baker 2010.
+        if (f.spread > 0.f) {
+            rough = sqrtf(sqrtf(rough * rough * rough * rough + f.spread));
+            // And what faces every way a little gives less light back than what is flat: by half of it where light comes from straight ahead, by none where it comes from
+            // everywhere; between the two is what was measured (fine/test.c). A metal's light is all in its shine.
+            color = mul(color, 1.f - .2f * f.spread * (1.f - withinf(metal, 0.f, 1.f)));
+        }
+        if (on) { const float x = f.lean[0], y = f.lean[1]; for (int k = 0; k < 2; k++) f.lean[k] = on->turn[k][0] * x + on->turn[k][1] * y; }
+    }
     if (a->emit_map.of) { laid_at(&a->emit_map, uv, l, c); for (int k = 0; k < 3; k++) emit.c[k] *= c[k]; }
     if (a->normal_map.of) {
         laid_at(&a->normal_map, uv, NULL, c);

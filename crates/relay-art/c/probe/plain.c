@@ -395,6 +395,8 @@ static void sets(Plain *f, Ids *first) {
     for (size_t i = 0; i < many(all); i++) {
         Tree *mat = all->p[i].is;
         int by = 0;
+        // A tile that lies in metres for viewers that know no tiles (fine/put.c): its set is not the pictures' own.
+        const bool tiled = jot_yes(jot_get(jot_get(jot_get(mat, "extras"), "relay_grain"), "plain"));
         while (by < 5 && !(in(holder(mat, by), PICTURES[by][1]) && whole_or(jot_get(in(holder(mat, by), PICTURES[by][1]), "index"), UINT64_MAX) != UINT64_MAX)) by++;
         if (by == 5) continue;
         const uint64_t main_ = set_of(in(holder(mat, by), PICTURES[by][1]));
@@ -402,7 +404,7 @@ static void sets(Plain *f, Ids *first) {
         first->p[i] = (uint32_t)main_;
         for (int k = by; k < 5; k++) {
             Tree *of = holder(mat, k), *t = in(of, PICTURES[k][1]), *x = more_of(t, "KHR_texture_transform");
-            if (!t || t->kind != JSON_OBJECT) continue;
+            if (!t || t->kind != JSON_OBJECT || (k == 2 && tiled)) continue;
             if (set_of(t) != main_) {
                 PUSH(f->m, f->left, jot_say(f->m, "%s: its %s picture lies on another set of UVs than its %s, and is left out", called(f, mat, "a material"), PICTURES[k][2], PICTURES[by][2]));
                 jot_drop(of, PICTURES[k][1]);

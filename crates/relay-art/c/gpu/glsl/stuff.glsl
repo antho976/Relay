@@ -170,7 +170,9 @@ struct Read { Surface s; vec3 bump; bool bumped; float soft; };
 
 /// `ior` is ahead over behind, for glass; `least0` the roughness (squared) it is taken to have at least; `wide` how many
 /// metres of it are seen at once.
-Read made_of(uint i, vec2 uv, vec3 vertex, float ior, float least0, float wide) {
+/// `on`: the place on the mesh's second set of UVs and how a leaning there is turned into the first's (render/material.h, GrainOn); `has`: there is one.
+struct Grained { bool has; vec2 at; mat2 turn; };
+Read made_of(uint i, vec2 uv, Grained on, vec3 vertex, float ior, float least0, float wide) {
     Mat m = mats[i];
     Read o = {};
     vec3 color = m.color;
@@ -192,10 +194,15 @@ Read made_of(uint i, vec2 uv, vec3 vertex, float ior, float least0, float wide) 
         }
     }
     Fine fine = {};
-    if (m.grain != NONE) { fine = grain_at(m.grain, vec2(uv.x, 1. - uv.y) * m.grain_by, wide); }
+    if (m.grain != NONE) { fine = grain_at(m.grain, vec2(uv.x, 1. - uv.y) * m.grain_by, on.at, on.has, wide); }
     if (fine.ok) {
         color *= fine.tone;
         rough = max(rough + fine.rough, 0.03);
+        if (fine.spread > 0.) { 
+            rough = sqrt(sqrt(rough * rough * rough * rough + fine.spread));
+            color *= 1. - 0.2 * fine.spread * (1. - clamp(metal, 0., 1.));
+        }
+        if (on.has) { fine.lean = on.turn * fine.lean; }
     }
     if (m.pics.z != NONE) {
         vec3 c = pic(m.pics.z, uv, false).xyz * 2. - 1.;

@@ -136,7 +136,8 @@ typedef struct { V3 at; Hang hang; uint64_t moved; } Spot;
 typedef struct {
     Bones *b;
     V3s at; Hangs skin; Tris tris; Ids mat; V3s normal; V2s uv; Rgbas color;
-    bool colored;
+    bool colored, tiled;
+    V2s uv2;
     Morphs morphs;
     size_t loose;
 } All;
@@ -238,6 +239,7 @@ static void add_mesh(All *a, const RawMesh *x) {
         for (size_t c = t * 3; c < t * 3 + 3; c++) {
             PUSH(m, a->normal, c < x->normal.n ? AT(x->normal, c) : v3(0.f, 0.f, 0.f));
             PUSH(m, a->uv, c < x->uv.n ? AT(x->uv, c) : (V2){{0.f, 0.f}});
+            if (a->tiled) PUSH(m, a->uv2, c < x->uv2.n ? AT(x->uv2, c) : (V2){{0.f, 0.f}});
             if (a->colored) PUSH(m, a->color, c < x->color.n ? AT(x->color, c) : (Rgba){{255, 255, 255, 255}});
         }
     }
@@ -267,6 +269,7 @@ static Mesh one_mesh(All *a) {
     Mesh mesh = mesh_of_tris(m, a->at, a->tris);
     mesh_set(m, &mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = a->mat});
     mesh_set(m, &mesh, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = a->uv});
+    if (a->tiled) mesh_set(m, &mesh, "uv_fine", BY_CORNER, &(Data){.kind = OF_V2, .v2 = a->uv2});
     if (a->colored) mesh_set(m, &mesh, "color", BY_CORNER, &(Data){.kind = OF_RGBA8, .rgba = a->color});
     bool any = false;
     for (size_t c = 0; c < a->normal.n; c++) any |= none(AT(a->normal, c));
@@ -304,7 +307,7 @@ const char *fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Fig
     // A bone is told by sixteen bits: the 65537th was taken for the first.
     if (out->joints.n > UINT16_MAX) return rig_words(m, "it has %zu bones, more than a figure can: %d", out->joints.n, UINT16_MAX);
     All all = {.b = &b};
-    for (size_t i = 0; i < raw->meshes.n; i++) all.colored |= AT(raw->meshes, i).color.n > 0;
+    for (size_t i = 0; i < raw->meshes.n; i++) { all.colored |= AT(raw->meshes, i).color.n > 0; all.tiled |= AT(raw->meshes, i).uv2.n > 0; }
     for (size_t i = 0; i < raw->meshes.n; i++) add_mesh(&all, &AT(raw->meshes, i));
     for (size_t i = 0; i < out->clips.n; i++) amounts(m, &raw->clips, &all.morphs, &AT(out->clips, i));
     out->loose = all.loose;
