@@ -64,6 +64,16 @@ static void loop(Play *p) {
 }
 
 // ---- what jumps
+/// What was thrown or shot off and is put back where it hangs for the next time, or is fetched from there: a missile, an arrow. The body does not do that.
+static bool put_back(const Play *p, size_t j, size_t i) {
+    const Figure *f = p->b->f;
+    for (; j != NO_BONE; j = AT(f->joints, j).parent) {
+        const V3 rest = AT(f->joints, j).rest.t, x = AT(p->c->frames.p[i], j).t, y = AT(p->c->frames.p[i + 1], j).t;
+        const float high = p->b->high;
+        if (AT(f->joints, j).parent != NO_BONE && len(sub(y, x)) > 0.4f * high && (len(sub(x, rest)) < 0.02f * high || len(sub(y, rest)) < 0.02f * high)) return true;
+    }
+    return false;
+}
 static void jumps(Play *p) {
     const PlayedBody *b = p->b;
     if (p->n < 6 || !b->some.n) return;
@@ -91,7 +101,7 @@ static void jumps(Play *p) {
             }
             // At an end of the clip half of what is beside it is not known: a kick may be cut there at its fastest.
             const bool edge = !round && (i < 2 || i + 4 > p->n);
-            if (d > (edge ? 12.f : 4.f) * beside + (edge ? 0.06f : 0.01f) * high) { here = d; who = holder(p, q); }
+            if (d > (edge ? 12.f : 4.f) * beside + (edge ? 0.06f : 0.01f) * high && !put_back(p, holder(p, q), i)) { here = d; who = holder(p, q); }
         }
         held += all < 1e-4f * high;
         if (who == NO_BONE) continue;
@@ -168,7 +178,7 @@ static void hinges(Play *p) {
 /// Necks, wrists and ankles: how far each is turned from how it stands on what it hangs on.
 static void turns(Play *p) {
     static const struct { const char *is, *on; float most_; const char *what; } JOINTS[6] = {
-        {"head", "spine", 125.f, "a neck"}, {"hand_l", "lowerarm_l", 115.f, "a wrist"}, {"hand_r", "lowerarm_r", 115.f, "a wrist"}, {"foot_l", "calf_l", 105.f, "an ankle"}, {"foot_r", "calf_r", 105.f, "an ankle"}, {"spine", "pelvis", 150.f, "a back"}};
+        {"head", "spine", 125.f, "a neck"}, {"hand_l", "lowerarm_l", 115.f, "a wrist"}, {"hand_r", "lowerarm_r", 115.f, "a wrist"}, {"foot_l", "calf_l", 112.f, "an ankle"}, {"foot_r", "calf_r", 112.f, "an ankle"}, {"spine", "pelvis", 150.f, "a back"}};
     const PlayedBody *b = p->b;
     for (int i = 0; i < 6; i++) {
         size_t j = NO_BONE;

@@ -763,6 +763,11 @@ elif of == "bones":
     for k, b in enumerate(list(glbs()) + list(glbs_more())):
         put(bytes([k * 37 % 256, k % 12, k * 5 % 256, k * 3 % 256]) + b)
     dict_of(["1e300", "-1", "65535"])
+elif of == "played":
+    # Three bytes that say what is asked, then the file.
+    for k, b in enumerate(list(glbs()) + list(glbs_more())):
+        put(bytes([(k * 37 | 64) % 256, k * 11 % 256 if k % 3 == 0 else 0, k * 7 % 256]) + b)
+    dict_of(["mixamorig:LeftFoot", "foot_l", "calf_r", "Bip01 L Hand", "hand_r", "upperarm_l", "1e300", "-1", "65535"])
 elif of == "litho":
     for i in range(64):
         put(bytes([i, 90 + i, 100, i * 3, 120, i, i, 77]) + b"PEACHES\nin syrup\n400 g")
