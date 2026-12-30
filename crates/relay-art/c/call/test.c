@@ -70,6 +70,9 @@
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000
+// run: all ../tests/c_recipe/struck.txt
+// run: refused ../tests/c_recipe/struck_refused.txt
+// run: spoil ../tests/c_recipe/struck.txt 2000
 // threads: race ../tests/c_recipe/calls.txt 4
 // threads: race ../tests/c_recipe/worn.txt 4
 // threads: race ../tests/c_recipe/cloth.txt 4

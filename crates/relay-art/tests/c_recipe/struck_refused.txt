@@ -1,0 +1,6 @@
+solid.box((1, 1, 1)).dents(at=(0, 0, .5), of="jelly") # "jelly"
+solid.box((1, 1, 1)).dents(at=(0, 0, .5), size=-1) # size
+solid.box((1, 1, 1)).dents(at=[]) # at
+shatter(8, of="jelly") # "jelly"
+shatter(8, of="brick", size=-1) # size
+physics.pile([], breaks=2) # breaks
