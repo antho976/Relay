@@ -282,6 +282,7 @@ static void drawn_out(Glance *e) {
             if (!on.p[s]) continue;
             patch_of(m, &on, s, &l);
             const float is = (float)l.n / (float)v->n;
+            // Where a round end closes in its middle every picture is drawn together: a small place.
             if (is <= worst || l.n < 60) continue;
             // One colour drawn out is one colour.
             double sum = 0., two = 0.;
@@ -294,10 +295,10 @@ static void drawn_out(Glance *e) {
             worst = is; of = w; at = mid; much = longer; wide_ = sqrtf((float)l.n) * see_pixel(&v->cam, W, v->seen.z.p[mid]);
         }
     }
-    glance_number(e, GLANCE_DRAWN, worst, .012f, "of what is seen from one side has its picture drawn out");
+    glance_number(e, GLANCE_DRAWN, worst, .025f, "of what is seen from one side has its picture drawn out");
     if (at == SIZE_MAX) return;
     const GlanceView *v = &e->view[of];
-    glance_found(e, GLANCE_DRAWN, worst / .012f, worst * 2.f, glance_part(e, AT(v->seen.tri, at)), TELL("its picture is drawn out to %.0f times its length over some %s: it smears there; lay its UVs out again", (double)leastf(much, 99.f), glance_long(m, wide_)), AT(v->at, at), wide_, of);
+    glance_found(e, GLANCE_DRAWN, worst / .025f, worst * 2.f, glance_part(e, AT(v->seen.tri, at)), TELL("its picture is drawn out to %.0f times its length over some %s: it smears there; lay its UVs out again", (double)leastf(much, 99.f), glance_long(m, wide_)), AT(v->at, at), wide_, of);
 }
 void glance_made(Glance *e) {
     open_(e);

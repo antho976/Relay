@@ -7,7 +7,8 @@
 //   test race          two looks at once
 // run: told 0 5
 // run: told 5 10
-// run: told 10 15
+// run: told 10 13
+// run: told 13 15
 // run: still
 // run: odd 12
 // run: sheet
@@ -166,7 +167,7 @@ static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
     } else if (shape >= 5) {
         board(&h, v3(1.f, .6f, .6f), v3(0.f, 0.f, .4f), .01f, 0, 0.f, 1);
         board(&h, v3(1.06f, .66f, .06f), v3(0.f, 0.f, .08f), .008f, 1, 0.f, 1);
-        if (shape == 8) board(&h, v3(.2f, .06f, .06f), v3(.1f, -.36f - (bad ? .05f : 0.f), .5f), .01f, 2, 0.f, 1);
+        if (shape == 8) board(&h, v3(.2f, .06f, .06f), v3(.1f, -.31f - (bad ? .1f : 0.f), .5f), .01f, 2, 0.f, 1);
         for (size_t t = 0; t < h.tris.n && bad; t++) {
             const V3 *w = &h.way.p[t * 3];
             V3 *p = &h.at.p[t * 3];

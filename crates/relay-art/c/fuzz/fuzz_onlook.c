@@ -1,9 +1,12 @@
 // A model from outside looked at by its maker (c/onlook): whatever its bytes are, it is refused with a reason, or there is a sheet and a camera that can be stood at again.
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include "fuzz/fuzz_glb.h"
 #include "onlook/onlook.h"
 #include "view/folder.h"
+static char top[40];
+static void end(void) { char t[80]; snprintf(t, sizeof t, "rm -r %s", top); if (system(t)) return; }
 static void ask(Mem *m, OnlookKept *k, const char *root, const char *t) {
     Json j;
     JsonWrong w;
@@ -14,12 +17,12 @@ static void ask(Mem *m, OnlookKept *k, const char *root, const char *t) {
     stuff_doc_put(&o, d);
 }
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
-    static char top[40];
     static OnlookKept *k;
     static Mem own;
     if (!k) {
         memcpy(top, "/tmp/relay-onlook-XXXXXX", 25);
         if (!mkdtemp(top)) give_up("no folder to be had");
+        atexit(end);
         mem_open(&own);
         k = onlook_kept(&own);
     }

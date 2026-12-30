@@ -226,6 +226,8 @@ static int race(void) {
 }
 int main(int n, char **v) {
     static const struct { const char *is; int (*run)(void); } RUNS[] = {{"asks", asks}, {"wrong", refused}, {"photo", photo}, {"greys", greys}, {"race", race}};
+    // The driver of a graphics card is not ours to look for faults in.
+    setenv("RELAY_ART_GPU", "0", 1);
     for (size_t i = 0; i < sizeof RUNS / sizeof *RUNS && n > 1; i++) if (!strcmp(v[1], RUNS[i].is)) return RUNS[i].run();
     printf("see the head of test.c\n");
     return 2;
