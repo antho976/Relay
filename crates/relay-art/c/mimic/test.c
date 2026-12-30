@@ -1,6 +1,7 @@
 // Heads made here by a few lines of distances, given a face, for the tools that find memory errors and threads that clash (check.sh). Whole recipes of it: call/test.c.
 //   test head           a head pushed out of a ball, closed, its eyes stuck through the skin: it gets every shape, lids and lips meet, nothing comes through, the jaw turns about its hinge
 //   test open           the same with a mouth that is open already and has walls: it is not cut again, and the walls go with the lip they lead to
+//   test stalk          lips that hang together by a stalk before the corner of the mouth: it is cut through too, and nothing there tears or is left open
 //   test told           shapes spoilt by hand are told, each by its own word, and only those
 //   test refused        no head, no eyes, one eye, turned aside, a mouth in the air: each with its reason
 //   test ball           the ball points lie on, and numbers a b = c by rows
@@ -8,6 +9,7 @@
 //   test race <n>       n threads, each with a head
 // run: head
 // run: open
+// run: stalk
 // run: told
 // run: refused
 // run: ball
@@ -56,6 +58,18 @@ static void ball(Mem *m, V3s *at, Tris *t, V3 mid, float r, uint32_t round, uint
     }
 }
 enum { ROUND = 132, ROWS = 140, SKIN = 2 + (ROWS - 1) * ROUND };
+/// A stalk between two faces: both are taken out and their edges joined by six.
+static void grown_together(Mem *m, V3s at, Tris *t, Ids *mat, V3 up, V3 low) {
+    size_t f[2] = {0, 0}, k = 0; const V3 to[2] = {up, low}; float best[2] = {FAR_OFF, FAR_OFF};
+    for (size_t i = 0; i < t->n; i++) for (int s = 0; s < 2; s++) { const Tri x = t->p[i]; const float d = len(sub(mul(add(add(at.p[x.v[0]], at.p[x.v[1]]), at.p[x.v[2]]), 1.f / 3.f), to[s])); if (d < best[s]) { best[s] = d; f[s] = i; } }
+    const Tri a = t->p[f[0]], b = t->p[f[1]]; float least_ = FAR_OFF;
+    for (size_t j = 0; j < 3; j++) { float d = 0.f; for (size_t i = 0; i < 3; i++) d += len(sub(at.p[a.v[i]], at.p[b.v[(j + 3 - i) % 3]])); if (d < least_) { least_ = d; k = j; } }
+    for (size_t i = 0; i < 3; i++) {
+        const uint32_t a0 = a.v[i], a1 = a.v[(i + 1) % 3], b0 = b.v[(k + 3 - i) % 3], b1 = b.v[(k + 2 - i + 3) % 3]; const Tri x = {{a0, a1, b1}}, y = {{a0, b1, b0}};
+        if (i < 2) { t->p[f[i]] = x; PUSH(m, *t, y); PUSH(m, *mat, 0); } else { PUSH(m, *t, x); PUSH(m, *mat, 0); PUSH(m, *t, y); PUSH(m, *mat, 0); }
+    }
+}
+static bool stalk;
 static Figure made(Mem *m, bool eyes) {
     Figure f = {.name = "SK_Head"}; V3s at = {0}; Tris t = {0}; Ids mat = {0}; const V3 mid = v3(0.f, 0.f, -4.5f);
     ball(m, &at, &t, mimic_none(), 1.f, ROUND, ROWS);
@@ -64,6 +78,7 @@ static Figure made(Mem *m, bool eyes) {
     // Pushed out to where the head's surface lies.
     for (size_t v = 0; v < at.n; v++) { float r = 20.f; const V3 way = at.p[v]; for (int i = 0; i < 160; i++) { const float d = head(add(mid, mul(way, r))); if (d < 0.004f) break; r -= mostf(0.6f * d, 0.004f); } at.p[v] = add(mid, mul(way, mostf(r, 0.5f))); }
     for (size_t i = 0; i < t.n; i++) PUSH(m, mat, 0);
+    if (stalk) { const V3 l = lip(0.72f); grown_together(m, at, &t, &mat, add(l, v3(0.f, -0.1f, 0.3f)), add(l, v3(0.f, -0.1f, -0.3f))); }
     for (int e = 0; eyes && e < 2; e++) ball(m, &at, &t, v3(e ? -EYE.c[0] : EYE.c[0], EYE.c[1], EYE.c[2]), BIG, 24, 16);
     while (mat.n < t.n) PUSH(m, mat, 1);
     for (size_t v = 0; v < at.n; v++) at.p[v] = mul(add(at.p[v], v3(0.f, 0.f, 13.f)), 0.01f);
@@ -202,12 +217,37 @@ static void broken(int n, uint32_t s) {
     mem_close(&base);
     printf("%d of %d got a face, the others a reason\n", done, n);
 }
+typedef struct { int32_t at[6]; bool skin; } Side_;
+static int by_side(const void *a, const void *b) { return memcmp(a, b, 6 * sizeof(int32_t)); }
+static void stalks(void) {
+    Mem own, *m = &own; LIST(Side_, Sides_); Sides_ all = {0}; mem_open(m);
+    stalk = true;
+    const Figure f = faced(m, 2); sound(&f);
+    const Morph *jaw = shape(&f, "jawOpen"); V3s to = COPY_OF(m, f.mesh.at); float worst = 0.f; size_t open = 0;
+    for (size_t i = 0; i < jaw->moves.n; i++) to.p[jaw->moves.p[i].v] = add(to.p[jaw->moves.p[i].v], jaw->moves.p[i].by);
+    const Ids *mat = open_ids(&f.mesh, "mat", BY_FACE);
+    for (size_t c = 0; c < f.mesh.corners.n; c++) {
+        const uint32_t a = f.mesh.corners.p[c], b = f.mesh.corners.p[c - c % 3 + (c % 3 + 1) % 3]; const V3 p = f.mesh.at.p[a], q = f.mesh.at.p[b], x = to.p[a], y = to.p[b]; const char *is = f.mats.p[mat->p[c / 3]];
+        if (!strcmp(is, "Skin") && fabsf(p.c[2] - 0.0595f) < 0.012f && p.c[1] < -0.07f) worst = mostf(worst, len(sub(x, y)) - len(sub(p, q)));
+        if ((strcmp(is, "Skin") && strcmp(is, "Mouth")) || fabsf(p.c[2] + q.c[2] - 0.119f) > 0.03f || p.c[1] + q.c[1] > -0.12f) continue;
+        Side_ s = {.skin = !strcmp(is, "Skin")}; int32_t k[2][3]; for (int i = 0; i < 3; i++) { k[0][i] = (int32_t)lroundf(x.c[i] * 1e6f); k[1][i] = (int32_t)lroundf(y.c[i] * 1e6f); }
+        const int first = memcmp(k[0], k[1], sizeof k[0]) > 0; memcpy(s.at, k[first], sizeof k[0]); memcpy(s.at + 3, k[!first], sizeof k[0]);
+        if (memcmp(k[0], k[1], sizeof k[0])) PUSH(m, all, s);
+    }
+    qsort(all.p, all.n, sizeof *all.p, by_side);
+    for (size_t i = 0, n; i < all.n; i = n) { for (n = i + 1; n < all.n && !by_side(&all.p[i], &all.p[n]); n++) {} bool skin = false; for (size_t j = i; j < n; j++) skin |= all.p[j].skin; if ((n - i) % 2 && skin) { if (!open) printf("open at (%.4f, %.4f, %.4f)\n", (double)all.p[i].at[0] * 1e-6, (double)all.p[i].at[1] * 1e-6, (double)all.p[i].at[2] * 1e-6); open++; } }
+    if (open) SAY("%zu edges are left open when the jaw is", open);
+    if (worst > 0.008f) SAY("skin hangs between the lips: an edge grows by %.1f mm", (double)worst * 1e3);
+    printf("no edge is open, none grows by more than %.1f mm\n", (double)worst * 1e3);
+    mem_close(m);
+}
 static void *racer(void *x) { (void)x; one_head(2); return NULL; }
 int main(int n, char **a) {
     const int k = n > 2 ? atoi(a[2]) : 4;
     if (n < 2) return 2;
     if (!strcmp(a[1], "head")) one_head(4);
     else if (!strcmp(a[1], "open")) again();
+    else if (!strcmp(a[1], "stalk")) stalks();
     else if (!strcmp(a[1], "told")) spoilt();
     else if (!strcmp(a[1], "refused")) refused();
     else if (!strcmp(a[1], "ball")) balls();

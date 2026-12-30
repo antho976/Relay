@@ -49,6 +49,7 @@ typedef struct {
     Floats deep; Ids root;                                               // by point: how far into the mouth, 0 at the lips to 1; and the point of the lips it hangs from, UINT32_MAX for none
     bool tongued;                                                        // it has a tongue that is of one piece with its gums
     Floats jaw;                                                          // walls it had already: how much each goes with the jaw; empty where they were put in
+    Flags cut;                                                           // of the points where it was cut open: 1 of the upper lip, 2 of the lower, 0 for all others
     Words notes;
 } MimicHead;
 float mimic_angle(const MimicMouth *k, V3 p, float *out);                // round the mouth's axis, and how far from it

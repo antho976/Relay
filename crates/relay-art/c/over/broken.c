@@ -483,16 +483,25 @@ Flags broken_folded(Mem *m, const BrokenWhole *w, V3s at) {
     }
     return o;
 }
+/// All of a face hangs on one bone: no joint draws it out, only a shape does, and beside the corners of a mouth that opens wide skin is drawn out far.
+static bool one_bone(const BrokenWhole *w, size_t t) {
+    const size_t b = most_of(&AT(w->f->skin, AT(w->tris, t).v[0]));
+    for (int k = 0; k < 3; k++) { const Hang *h = &AT(w->f->skin, w->tris.p[t].v[k]); for (int i = 0; i < HANGS; i++) if (h->c[i].by > 0.02f && h->c[i].bone != b) return false; }
+    return true;
+}
 Flags broken_marks(Mem *m, const BrokenWhole *w, V3s at, Floats drawn) {
     Flags folded = broken_folded(m, w, at), fur = {0}, o = {0};
     ZEROES(m, fur, w->tris.n);
     SIZED(m, o, w->tris.n);
     // Fur bends as cloth does not: only how long it is counts.
     for (size_t i = 0; i < w->locks.n; i++) fur.p[w->locks.p[i].piece] = 1;
+    // Behind shut lips a mouth's walls lie pressed together: they open by being drawn out, in folds, and nothing of that is torn.
+    bool opens = false;
+    for (size_t i = 0; i < w->f->morphs.n; i++) opens |= !strcmp(w->f->morphs.p[i].name, "jawOpen");
     for (size_t t = 0; t < o.n; t++) {
-        uint32_t p = w->piece.p[t], far = AT(drawn, t) > DRAWN;
+        uint32_t p = w->piece.p[t], far = AT(drawn, t) > (opens && one_bone(w, t) ? 3.f : 1.f) * DRAWN;
         // A face's back should not be seen but where it is a leaf or of one thickness.
-        o.p[t] = (uint8_t)(w->leafy.p[t] ? 0 : fur.p[p] ? far : far | (uint32_t)(folded.p[t] & 1) << 1 | (uint32_t)(!w->thin.p[p] && !(w->backed.n && w->backed.p[t])) << 2 | (uint32_t)(folded.p[t] & 2) << 2);
+        o.p[t] = (uint8_t)(w->leafy.p[t] || (opens && !strcmp(broken_name(w, t), "Mouth")) ? 0 : fur.p[p] ? far : far | (uint32_t)(folded.p[t] & 1) << 1 | (uint32_t)(!w->thin.p[p] && !(w->backed.n && w->backed.p[t])) << 2 | (uint32_t)(folded.p[t] & 2) << 2);
     }
     return o;
 }
@@ -962,6 +971,8 @@ static bool bad(const BrokenWhole *w, const BrokenSpot *s) {
     // A thing without bones may have a slit, and an eye at one sees a little of the inside: told, but it stops nothing.
     if (s->kind == BROKEN_BACK && w->f->joints.n < 2 && s->cm2 * w->k * w->k < 1.f) return false;
     if (s->kind == BROKEN_DRAWN && both(w, s->face)) return s->cm2 >= MUCH && s->times > 2.f * DRAWN;
+    // A lip or a cheek that a shape rolls in lies in small folds.
+    if (s->kind == BROKEN_FOLDED && w->f->morphs.n && one_bone(w, s->face)) return s->cm2 >= 4.f * MUCH;
     return s->cm2 >= MUCH;
 }
 /// The back of a face is seen: whether the eye looks in through an opening, and at which rim, or the face is turned round, or its piece has no opening at all: a skin that goes
@@ -1061,9 +1072,9 @@ static RigFinding finding_of(Mem *m, const BrokenWhole *w, const BrokenSpot *s, 
             } else if (hand) {
                 what = rig_words(m, "%s is torn out in shards, %.0f times its length, %s", name, times, cm2);
                 fix = "the hand is bent further than its skin goes: a thicker or thinner thing to hold, roll= or seat= of the grip, or fingers less closed";
-            } else { what = rig_words(m, "%s is drawn out to %.0f times its length, %s", name, times, cm2); fix = skin && how != ON_SKIN ? advice_skin(m, twisted, "") : advice_torn(m, how, twisted); }
+            } else { what = rig_words(m, "%s is drawn out to %.0f times its length, %s", name, times, cm2); fix = skin && w->f->morphs.n && one_bone(w, s->face) ? "no joint bends there, a shape of the face draws it out: less of what f.face() or f.express() asks for at that time" : skin && how != ON_SKIN ? advice_skin(m, twisted, "") : advice_torn(m, how, twisted); }
             break;
-        case BROKEN_FOLDED: what = rig_words(m, "%s lies folded in blades, %s", name, cm2); fix = skin ? advice_skin(m, twisted, "more tris=, ") : "the cloth lies crumpled into itself: less wide= or long=, fewer things under it, or a smaller step="; break;
+        case BROKEN_FOLDED: what = rig_words(m, "%s lies folded in blades, %s", name, cm2); fix = skin && w->f->morphs.n && one_bone(w, s->face) ? "no joint bends there, a shape of the face folds it: less of what f.face() or f.express() asks for at that time" : skin ? advice_skin(m, twisted, "more tris=, ") : "the cloth lies crumpled into itself: less wide= or long=, fewer things under it, or a smaller step="; break;
         case BROKEN_BACK:
             into = c ? INTO_UNKNOWN : seen_into(w, s, &rim);
             what = rig_words(m, into == INTO_TURNED ? "faces of %s are turned round, their back is seen, %s" : into == INTO_OPENING ? "through an opening of %s one sees the back of a wall, %s" : into == INTO_CROSSED ? "one sees into %s though none of it is open there: its skin goes through itself, %s" : "one sees into %s, its wrong side out or a hole in it, %s", name, cm2);

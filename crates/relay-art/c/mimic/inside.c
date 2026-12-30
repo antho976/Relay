@@ -34,6 +34,7 @@ void mimic_added(Mem *m, MimicHead *h, V3s at, Tris tris, Ids is, Ids like, uint
     for (size_t v = 0; v < at.n; v++) PUSH(m, f->skin, AT(f->skin, AT(like, v)));
     *g = mesh_copy(m, g);
     mesh_add(m, g, &o);
+    if (h->cut.n) for (size_t v = 0; v < at.n; v++) PUSH(m, h->cut, AT(h->cut, AT(like, v)));
     while (h->deep.n < first) { PUSH(m, h->deep, 0.f); PUSH(m, h->root, UINT32_MAX); }
 }
 
@@ -160,8 +161,15 @@ static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool ton
     mirrored(m, &p, &f);
     one(m, h, p, f, IS_TONGUE, "Mouth", v3(0.52f, 0.20f, 0.19f));
 }
+/// A point of an edge that the cut made, of a small ring or of the mouth's own.
+typedef struct { V3 at; bool small; uint32_t v; } Stuck;
+LIST(Stuck, Stucks);
+static int by_stuck(const void *p, const void *q) {
+    const Stuck *a = p, *b = q; const int o = memcmp(a->at.c, b->at.c, sizeof a->at.c);
+    return o ? o : a->small != b->small ? a->small - b->small : (a->v > b->v) - (a->v < b->v);
+}
 void mimic_inside(Mem *m, MimicHead *h, const HeadLore *lore) {
-    const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h), same = mimic_weld(m, h, NULL); const Scan *s = &lore->scan; bool walled = false, has = false, tongue = false; float reach;
+    const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h), same = mimic_weld(m, h, NULL); const Scan *s = &lore->scan; bool has = false, tongue = false; float reach;
     const OpenRings rings = open_borders(m, g, same);
     for (size_t v = 0; v < is.n; v++) { has |= is.p[v] == IS_UPPER || is.p[v] == IS_LOWER; tongue |= is.p[v] == IS_TONGUE; }
     tongue |= h->tongued;
@@ -175,12 +183,32 @@ void mimic_inside(Mem *m, MimicHead *h, const HeadLore *lore) {
     // How wide the teeth are: walls go round them, and no farther out than they have to.
     const Ids what = mimic_is(h); float arch = 0.f;
     for (size_t v = 0; v < what.n; v++) if (what.p[v] == IS_UPPER || what.p[v] == IS_LOWER) arch = mostf(arch, fabsf(h->f->mesh.at.p[v].c[0] - k->axis.c[0]));
-    for (size_t i = 0; i < rings.n && !walled; i++) {
+    size_t mouth = SIZE_MAX; Lips lips = {0}; Ids by = {0};
+    for (size_t i = 0; i < rings.n; i++) {
         const Ids *r = &rings.p[i]; size_t near = 0; Lips l = {0};
         for (size_t j = 0; j < r->n; j++) { float far, out; const V3 p = AT(h->f->mesh.at, r->p[j]); const float a = mimic_angle(k, p, &far), z = mimic_line(k, a, &out); near += is.p[r->p[j]] == IS_SKIN && fabsf(p.c[2] - z) < 0.5f * k->wide && fabsf(far - out) < 0.6f * k->wide && a > k->from - 0.5f && a < k->to + 0.5f; }
-        if (near * 10 < r->n * 9 || !lips_of(h, r, &l)) continue;
-        walls(m, h, r, &l, arch / k->wide);
-        walled = true;
+        PUSH(m, by, near * 10 >= r->n * 9);
+        if (by.p[i] && mouth == SIZE_MAX && lips_of(h, r, &l)) { mouth = i; lips = l; }
     }
+    if (mouth == SIZE_MAX) goto end;
+    // Lips that hung together by a stalk before their corner have each a stump of it: that is closed. What else is open there of both lips stays shut.
+    for (size_t i = 0; i < rings.n; i++) {
+        const Ids *r = &rings.p[i]; bool side[3] = {false, false, false}; V3s at = {0}; Tris tris = {0}; Ids what = {0}, like = {0}; uint32_t face = 0;
+        if (i == mouth || !by.p[i] || r->n > 60) continue;
+        for (size_t j = 0; j < r->n; j++) side[r->p[j] < h->cut.n ? AT(h->cut, r->p[j]) : 0] = true;
+        if (side[0] || side[1] == side[2]) continue;
+        for (size_t j = 0; j < r->n; j++) { PUSH(m, at, AT(h->f->mesh.at, r->p[j])); PUSH(m, what, IS_SKIN); PUSH(m, like, r->p[j]); if (j > 1) PUSH(m, tris, ((Tri){{0, (uint32_t)j, (uint32_t)j - 1}})); }
+        while (face + 1 < faces_of(&h->f->mesh) && AT(h->f->mesh.corners, face * 3) != r->p[0] && AT(h->f->mesh.corners, face * 3 + 1) != r->p[0] && AT(h->f->mesh.corners, face * 3 + 2) != r->p[0]) face++;
+        mimic_added(m, h, at, tris, what, like, face, NULL, mimic_none());
+        by.p[i] = 0;
+    }
+    { Mesh *g_ = &h->f->mesh; Stucks all = {0}; Ids to = {0};
+      for (size_t i = 0; i < rings.n; i++) for (size_t j = 0; by.p[i] && j < rings.p[i].n; j++) { const uint32_t v = rings.p[i].p[j]; PUSH(m, all, ((Stuck){AT(g_->at, v), i != mouth, v})); }
+      if (all.n) qsort(all.p, all.n, sizeof *all.p, by_stuck);
+      for (uint32_t v = 0; v < g_->at.n; v++) PUSH(m, to, v);
+      for (size_t i = 0, k_; i < all.n; i = k_) for (k_ = i + 1; k_ < all.n && !memcmp(all.p[k_].at.c, all.p[i].at.c, sizeof all.p[i].at.c); k_++) if (all.p[k_].small && to.p[all.p[k_].v] == all.p[k_].v) { bool own = false; for (size_t q = i; q < k_ && !all.p[q].small; q++) own |= all.p[q].v == all.p[k_].v; if (!own) to.p[all.p[k_].v] = all.p[i].v; }
+      for (size_t c = 0; c < g_->corners.n; c++) g_->corners.p[c] = AT(to, g_->corners.p[c]); }
+    walls(m, h, &rings.p[mouth], &lips, arch / k->wide);
+end:
     while (h->root.n < h->f->mesh.at.n) { PUSH(m, h->root, UINT32_MAX); PUSH(m, h->deep, 0.f); }
 }

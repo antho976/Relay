@@ -17,8 +17,8 @@ typedef struct { bool is; float low, high, far[ARCH_A][ARCH_Z]; } Arch;         
 typedef struct { uint32_t a, b; } Beside;
 LIST(Beside, Besides);
 typedef struct {
-    MimicHead *h; const HeadLore *lore; const MimicFit *fit; Ids is, edge; Tris tris; Lieses lies; Lids lid[2]; Lips lips; Besides beside; Floats many; Ids on; V3s on_by; Floats cling; Tri3s near[2]; Tris near_of[2]; Arch arch[2]; Flags arched;
-    int soft; bool fine, tongue; V3s open; V3s *all; float fold;
+    MimicHead *h; const HeadLore *lore; const MimicFit *fit; Ids is, edge; Tris tris; Lieses lies; Lids lid[2]; Lips lips; Besides beside, round; Floats many, corner; Ids at_corner; Ids on; V3s on_by; Floats cling; Tri3s near[2]; Tris near_of[2]; Arch arch[2]; Flags arched;
+    int soft, spread; bool fine, tongue; V3s open; V3s *all; float fold;
 } Work;
 
 static Quat turn_of(float by) { return quat_axis(v3(1.f, 0.f, 0.f), by); }
@@ -73,6 +73,15 @@ static void lies_on(Mem *m, Work *w) {
     for (size_t i = 0; i < ed.n; i++) if (!i || ed.p[i] != ed.p[i - 1]) { const Beside e = {(uint32_t)(ed.p[i] >> 32), (uint32_t)ed.p[i]}; PUSH(m, w->beside, e); w->many.p[e.a] += 1.f; w->many.p[e.b] += 1.f; }
     const float edge = near ? sum / (float)near / h->cm : 1.f, x = 0.20f / mostf(edge, 1e-3f);
     w->soft = (int)withinf(x * x, 0.f, 16.f); w->fine = edge < 0.16f;
+    // ---- beside the corners, where all that the lips part by has to go into the skin between
+    { const float n = 0.22f * k->wide / (h->cm * mostf(edge, 1e-3f)); w->spread = (int)withinf(4.f * n * n, 0.f, 260.f); }
+    SIZED(m, w->corner, g->at.n); FILL(w->corner, 0.f);
+    for (int i = 0; i < 2; i++) {
+        float out; const float a = i ? k->to : k->from, z = mimic_line(k, a, &out); const V3 at = v3(k->axis.c[0] + out * sinf(a), k->axis.c[1] - out * cosf(a), z);
+        for (size_t v = 0; v < g->at.n; v++) if (w->many.p[v] > 0.f) w->corner.p[v] = mostf(w->corner.p[v], 1.f - mimic_soft(len(sub(g->at.p[v], at)) / (0.4f * k->wide)));
+    }
+    for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; if (w->corner.p[e.a] > 0.f || w->corner.p[e.b] > 0.f) PUSH(m, w->round, e); }
+    for (uint32_t v = 0; v < g->at.n; v++) if (w->corner.p[v] > 0.f) PUSH(m, w->at_corner, v);
 }
 
 // ---- lids
@@ -298,12 +307,16 @@ static V3 went(const Work *w, const Lies *l, const V3 *left, const V3 *right) {
 static bool nothing(V3 d) { return fabsf(d.c[0]) < 1e-5f && fabsf(d.c[1]) < 1e-5f && fabsf(d.c[2]) < 1e-5f; }
 static void soften(Mem *m, const Work *w, V3s by) {
     V3s sum = {0}; const size_t n = by.n;
-    if (!w->soft) return;
     SIZED(m, sum, n);
     for (int times = 0; times < w->soft; times++) {
         FILL(sum, mimic_none());
         for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] = add(sum.p[e.a], by.p[e.b]); sum.p[e.b] = add(sum.p[e.b], by.p[e.a]); }
         for (size_t v = 0; v < n; v++) if (w->many.p[v] > 0.f) by.p[v] = lerp(by.p[v], mul(sum.p[v], 1.f / w->many.p[v]), 0.5f);
+    }
+    for (int times = 0; times < w->spread; times++) {
+        for (size_t i = 0; i < w->round.n; i++) { const Beside e = w->round.p[i]; sum.p[e.a] = sum.p[e.b] = mimic_none(); }
+        for (size_t i = 0; i < w->round.n; i++) { const Beside e = w->round.p[i]; sum.p[e.a] = add(sum.p[e.a], by.p[e.b]); sum.p[e.b] = add(sum.p[e.b], by.p[e.a]); }
+        for (size_t i = 0; i < w->at_corner.n; i++) { const uint32_t v = w->at_corner.p[i]; by.p[v] = lerp(by.p[v], mul(sum.p[v], 1.f / w->many.p[v]), 0.5f * w->corner.p[v]); }
     }
 }
 static void inside_goes(const Work *w, V3s by, int shape, float jaw, float how) {

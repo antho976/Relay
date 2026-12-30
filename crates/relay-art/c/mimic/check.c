@@ -40,7 +40,7 @@ static void eye_looks(Mem *m, const Judge *j, int side, V3s at, bool shuts, Mimi
         const Bvh skin = bvh_new(m, laid(m, at, l->cover), 1); V3 sum = mimic_none(); size_t many = 0;
         for (size_t i = 0; i < WAYS; i++) { const V3 w = way_of(e, i); if (mimic_seen(e, &skin, w) && mimic_seen(e, &skin, unit(add(w, mul(e->up, 0.04f))))) { many++; sum = add(sum, w); } }
         // The very corner, where the wet of an eye lies, is let be, and a line as thin as a hair.
-        if (many * 16 > l->open) { o->bare = (float)many * l->each; o->bare_at = add(e->mid, mul(unit(sum), e->r)); }
+        if (many * 11 > l->open) { o->bare = (float)many * l->each; o->bare_at = add(e->mid, mul(unit(sum), e->r)); }
     }
     size_t many = 0; float deep = 0.f; V3 where = mimic_none(); Bvh skin = {0};
     for (size_t i = 0; i < l->near.n; i++) {
