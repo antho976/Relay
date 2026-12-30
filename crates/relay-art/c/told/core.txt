@@ -50,7 +50,7 @@ art_build(recipe, assets?)   builds what changed; a line per asset, what fails f
 art_check(path, beside?, size?, more?)  the same checks on a recipe; of any .glb or .gltf all it is and where it is wrong
 art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
-  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} (the top, and the ground) {"layout": true} {"physics": asset} {"texels": asset} {"walk": [x,y,z]} (caves)
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} (the top, and the ground) {"layout": true} {"physics": asset} {"texels": asset} {"cost": asset} (triangles by line and material, dearest first, and picture memory) {"walk": [x,y,z]} (caves)
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(path, asset?, overlay="lit"|"clay"|"color"|"normal"|"rough"|"metal"|"ao"|"uv"|"stretch"|"texels"|"faces"|"parts"|"all" or a list,
   "faults": what art_check found, numbered and coloured where it is, the worst close up; more=["hole"]: one check's alone;

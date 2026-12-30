@@ -1435,10 +1435,17 @@ static void in_one(unsigned threads) {
         const Tree *seen = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"view\",\"path\":\"1.glb\",\"root\":\"%s\"}", root)), &w), -1);
         if (!jot_is(jot_get(seen, "metres"), "4.25 wide, 2.35 deep, 3.3 high")) SAY("read again it is not what was put: %.*s\n", TREE_T(jot_text(&m, seen, false)));
     }
+    // Where its triangles go, by the line that made them: 16 a ring round the ball, and nothing is left out.
+    const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"query\",\"recipe\":\"all.star\",\"q\":{\"cost\":\"SM_Lamp\"},\"root\":\"%s\"}", root)), &w), -1);
+    const Tree *lamp = jot_get(a, "SM_Lamp"), *lines = jot_get(lamp, "lines");
+    uint64_t all = 0, sum = 0, first = 0, n = 0;
+    (void)jot_u64(jot_get(lamp, "tris"), &all);
+    for (size_t i = 0; i < lines->n; i++) { if (jot_u64(jot_at(jot_at(lines, i), 2), &n)) sum += n; if (!i) first = n; else if (n > first) SAY("the dearest is not the first\n"); }
+    if (!all || sum != all || lines->n != 2 || !jot_is(jot_at(jot_at(lines, 0), 0), "line 7") || !jot_is(jot_at(jot_at(lines, 0), 1), "Bulb")) SAY("what it costs is not told: %.*s\n", TREE_T(jot_text(&m, a, false)));
     service_close(v);
     walk(dir, true);
     mem_close(&m);
-    puts("one file: 3 things in 3 places");
+    puts("one file: 3 things in 3 places; and what they cost");
 }
 static void kits(unsigned threads) {
     #define SET_ "k = world.pieces(\"Hab\", \"station\", texel=256, pieces=\"used\")\n"

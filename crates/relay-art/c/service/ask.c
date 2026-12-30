@@ -1,4 +1,5 @@
 // `query` and `where`: numbers instead of pictures. src/service.rs, `duty_do_query`, `duty_do_where`, `scene`, `one`.
+#include "service/cost.h"
 #include "service/body.h"
 #include "level/fall.h"
 #include "model/npz.h"
@@ -242,10 +243,11 @@ Tree *duty_do_query(Duty *a) {
     if (there(q, "walk")) return duty_figure_file(rel) ? WRONG(a, "walk is asked of a recipe") : duty_walk(a, rel, q);
     if (there(q, "physics")) return duty_figure_file(rel) ? WRONG(a, "physics is asked of a recipe") : physics(a, rel, q);
     if (there(q, "texels")) return duty_figure_file(rel) ? WRONG(a, "texels are of a recipe's asset") : texels(a, rel, q);
+    if (there(q, "cost")) return duty_figure_file(rel) ? WRONG(a, "cost is asked of a recipe; art_check says what a file holds") : duty_cost(a, rel, q);
     if (there(q, "kit")) return duty_figure_file(rel) ? WRONG(a, "kit is asked of a recipe") : duty_pieces(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
-    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, walk, kit, and of parts: fit, sweep, parts, sizes, sym, see");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, cost, walk, kit, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
 Tree *duty_do_where(Duty *a) {
