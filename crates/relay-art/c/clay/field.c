@@ -1,8 +1,6 @@
 // How far a place is from the clay: every piece in order, eight places at a time.
 #include "clay/in.h"
-#ifndef __clang__
-#pragma GCC diagnostic ignored "-Wpsabi"        // eights by value: all that take them are laid into their caller
-#endif
+#pragma GCC diagnostic ignored "-Wpsabi"        // eights by value: all that take them are laid into their caller (clang 21 says it too, 23 does not)
 
 HOT F8 root8(F8 v) { F8 o; for (int i = 0; i < LANES; i++) o[i] = sqrtf(v[i]); return o; }
 HOT F8 dot8(const F8 *a, const F8 *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
