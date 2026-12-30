@@ -42,7 +42,7 @@ static V3 part(uint32_t *s) { return add(some(s, 1.f), v3(.5f, .5f, .5f)); }
 // ------------------------------------------------------------------ made-up pictures
 static SceneTables tables;
 static Rgba pixels[64];
-static Picture picture = {8, 8, pixels};
+static Picture picture = {.wide = 8, .high = 8, .px = pixels};
 static uint8_t points[8 * 85];                  // a tile of 8 a side and its smaller copies
 static const size_t sides[4] = {8, 4, 2, 1};
 static const uint8_t *const copies[4] = {points, points + 512, points + 640, points + 672};

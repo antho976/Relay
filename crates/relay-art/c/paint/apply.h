@@ -11,7 +11,7 @@
 typedef struct { void *of; const char *(*make)(void *of, Mem *m, Mesh *mesh, Words *names); ShelfKey key; } SheetLater;
 /// The detailed model: the parts that are the game's own come first, `own` of them, and `names` begin with the model's. With `later`,
 /// whose `key` is of all it is made from, `mesh` and `names` are not looked at.
-typedef struct { const Mesh *mesh; Words names; uint32_t own; const SheetLater *later; } SheetHigh;
+typedef struct { const Mesh *mesh; Words names; uint32_t own; const SheetLater *later; HighWays ways; } SheetHigh;
 /// `real` makes the paint with all that is found on the mesh, when it is needed, if `t` has that by name alone; or NULL.
 typedef struct { const Sheet *t; void *of; const char *(*real)(void *of, Mem *m, Sheet *out); } SheetPaint;
 
@@ -21,6 +21,8 @@ typedef struct SheetKept SheetKept;
 /// `shelf`: the disk, or NULL. It lives as long.
 SheetKept *sheet_kept_new(Shelf *shelf);
 void sheet_kept_done(SheetKept *k);
+/// Another model comes next: what was found of those painted so far goes, but for the little of small ones. All of it is on the disk but the patterns.
+void sheet_kept_shed(SheetKept *k);
 
 /// The surface under every pixel of one set's pictures: its place and way (of the detailed model), its part and its material among `names`; `mat` is -1
 /// where there is none. And the light mesh's triangles with their places in the picture, v up.

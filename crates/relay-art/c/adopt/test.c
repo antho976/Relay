@@ -265,7 +265,7 @@ static void full(void) {
     SIZED(&m, px, SIDE * SIDE);
     FILL(px, ((Rgba){{90, 120, 30, 255}}));
     static const float BY[2][3] = {{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}};
-    const Picture p = {SIDE, SIDE, px.p};
+    const Picture p = {.wide = SIDE, .high = SIDE, .px = px.p};
     const AdoptSteps *o = adopt_steps(&m, &p, false, &(AdoptUses){.mesh = &wall, .uv = &uv, .mat = &mat, .by = BY, .uses = &uses}, 1);
     const AdoptPic last = AT(o->of, o->of.n - 1);
     if (last.wide != 1 || last.px[0].c[1] != 120) SAY("another picture than it was\n");

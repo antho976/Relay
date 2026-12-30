@@ -19,6 +19,7 @@
 // run: sharp 1
 // run: far 1
 // run: folded 1
+// run: worn 12
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -519,7 +520,42 @@ static bool far_off(unsigned threads) {
     mem_close(&m);
     return good;
 }
+/// Edges worn round some layers at a time come out as they do with all layers at once (which many threads take them), and hold less.
+static int worn(unsigned n) {
+    for (unsigned i = 0; i < n; i++) {
+        Mem mem;
+        mem_open(&mem);
+        const size_t many[3] = {9 + i * 3, 14 + i, i % 3 ? 70 + i * 9 : 3 + i};
+        const float cell = 0.01f, r = cell * (i % 4 == 3 ? 400.f : 0.6f + 1.7f * (float)i);
+        Grid at[3];
+        for (int k = 0; k < 3; k++) {
+            Floats d = {0};
+            SIZED(&mem, d, many[0] * many[1] * many[2]);
+            for (size_t c = 0; c < d.n; c++) {
+                const V3 p = v3((float)(c % many[0]) - (float)many[0] * .5f, (float)(c / many[0] % many[1]) - (float)many[1] * .5f, (float)(c / many[0] / many[1]) - (float)many[2] * .5f);
+                d.p[c] = (mostf(mostf(fabsf(p.c[0]) - (float)many[0] * .3f, fabsf(p.c[1]) - (float)many[1] * .3f), fabsf(p.c[2]) - (float)many[2] * .4f) + .5f * sinf(p.c[2])) * cell;
+            }
+            at[k] = grid_filled(many, v3(0.f, 0.f, 0.f), cell, d);
+        }
+        const size_t before = mem_held(&mem);
+        mem_most();
+        grid_worn(&mem, &at[0], r, .4f, i, 1);
+        const size_t some = mem_most() - before;
+        mem_most();
+        grid_worn(&mem, &at[1], r, .4f, i, 64);
+        const size_t all = mem_most() - before;
+        grid_worn(&mem, &at[2], r, .4f, i, 3);
+        size_t less = 0;
+        for (int k = 1; k < 3; k++) if (memcmp(at[0].d.p, at[k].d.p, at[0].d.n * 4) || memcmp(at[0].marks.p[0].v.p, at[k].marks.p[0].v.p, at[0].d.n)) return printf("worn %u is another one %d layers at a time\n", i, k), 1;
+        for (size_t c = 0; c < at[0].d.n; c++) less += at[0].marks.p[0].v.p[c] > 0;
+        if (i > 2 && i % 3 && i % 4 != 3 && !less) return printf("worn %u: nothing was\n", i), 1;
+        if (i == n - 1 && some > all) return printf("worn %u: %zu bytes some layers at a time, %zu all at once\n", i, some, all), 1;
+        mem_close(&mem);
+    }
+    return puts("worn some layers at a time as all at once"), 0;
+}
 int main(int n, char **arg) {
+    if (n > 2 && !strcmp(arg[1], "worn")) return worn((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "folded")) return folded();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();

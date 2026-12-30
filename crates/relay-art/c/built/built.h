@@ -63,6 +63,7 @@ typedef struct {
     void (*ends)(void *of, uint64_t);
     // NULL, or the surface under each pixel of the one asset's pictures is wanted and not the asset: it is made as far as that, and `built_make` says no.
     SheetTexels *texels;
+    bool said_only;             // for who tells of them and writes nothing: their files are not held on to (`glb`, those of `far`), which are as large as they
 } BuiltHow;
 /// The assets named, or their pieces; all where `many` is 0. Those of a recipe that was made before are taken as they were left (`BuiltHow` or no).
 bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const char *const *only, size_t many, const BuiltHow *how, BuiltOnes *out, MakeWrong *wrong);
@@ -90,3 +91,5 @@ const struct Maps *built_maps_new(Mem *m, const uint8_t *p, size_t n);          
 bool built_maps_pic(const struct Maps *x, int fig_kind, Bytes *out);            // one of its pictures by fig/maps.h's numbers
 /// False: it is not whole, or not of a mesh that can be.
 bool built_back(Mem *m, const uint8_t *p, size_t n, const RStuffs *stuffs, unsigned threads, Built *out);
+void built_plain(Built *b);
+void built_ready(Mem *m, Built *b, const RStuffs *stuffs, unsigned threads);     // what is not in the bytes: what its materials are, how its mesh is

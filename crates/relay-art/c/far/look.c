@@ -35,11 +35,14 @@ AfarScene *afar_scene(Mem *m, const SceneTables *tables, AfarPuts of, unsigned t
 }
 
 static inline V3 mixed(const Tri3 *t, const CrowdMet *m) { const float w = 1.f - m->u - m->v; return add(add(mul(t->p[0], w), mul(t->p[1], m->u)), mul(t->p[2], m->v)); }
-static inline V2 uv_at(const Face *f, const CrowdMet *m) {
+static inline V2 uv_at(const RenderScene *s, const Face *f, const CrowdMet *m) {
     const float w = 1.f - m->u - m->v;
-    return (V2){{f->uv[0].c[0] * w + f->uv[1].c[0] * m->u + f->uv[2].c[0] * m->v, f->uv[0].c[1] * w + f->uv[1].c[1] * m->u + f->uv[2].c[1] * m->v}};
+    const V2 a = scene_nook(s, f, 0)->uv, b = scene_nook(s, f, 1)->uv, c = scene_nook(s, f, 2)->uv;
+    return (V2){{a.c[0] * w + b.c[0] * m->u + c.c[0] * m->v, a.c[1] * w + b.c[1] * m->u + c.c[1] * m->v}};
 }
-static inline float mark(const Face *f, const CrowdMet *m, int k) { return ((float)f->color[0].c[k] * (1.f - m->u - m->v) + (float)f->color[1].c[k] * m->u + (float)f->color[2].c[k] * m->v) / 255.f; }
+static inline float mark(const RenderScene *s, const Face *f, const CrowdMet *m, int k) {
+    return ((float)scene_nook(s, f, 0)->color.c[k] * (1.f - m->u - m->v) + (float)scene_nook(s, f, 1)->color.c[k] * m->u + (float)scene_nook(s, f, 2)->color.c[k] * m->v) / 255.f;
+}
 typedef struct { const RenderScene *s; float wide, luck; } Asking;
 static bool there(void *of, const CrowdMet *m) {
     const Asking *w = of;
@@ -47,14 +50,15 @@ static bool there(void *of, const CrowdMet *m) {
     const Material *a = &AT(w->s->mats, f->mat);
     if (!f->seen) return false;
     if (a->holes == HOLES_NONE) return true;
-    const V2 uv = uv_at(f, m);
-    const float t = a->water && a->water->falls ? a->water->there(a->water->of, uv, v3(mark(f, m, 0), mark(f, m, 1), mark(f, m, 2)), w->wide) : material_there(a, &w->s->tables->linear, uv, a->layered ? mark(f, m, 3) : 1.f);
+    const V2 uv = uv_at(w->s, f, m);
+    const float t = a->water && a->water->falls ? a->water->there(a->water->of, uv, v3(mark(w->s, f, m, 0), mark(w->s, f, m, 1), mark(w->s, f, m, 2)), w->wide) : material_there(a, &w->s->tables->linear, uv, a->layered ? mark(w->s, f, m, 3) : 1.f);
     if (t >= 1.f) return true;
     const float x = w->luck + (float)(((m->tri ^ (m->of + 1) * 0x85ebca6bu) * 0x9e3779b9u) >> 8) / 16777216.f;
     return t > x - floorf(x);
 }
-static bool along_uv(const Face *f, V3 e1, V3 e2, V3 ns, V3 out[2]) {
-    const float a0 = f->uv[1].c[0] - f->uv[0].c[0], a1 = f->uv[1].c[1] - f->uv[0].c[1], b0 = f->uv[2].c[0] - f->uv[0].c[0], b1 = f->uv[2].c[1] - f->uv[0].c[1], det = a0 * b1 - b0 * a1, s = copysignf(1.f, det);
+static bool along_uv(const RenderScene *of, const Face *f, V3 e1, V3 e2, V3 ns, V3 out[2]) {
+    const V2 q = scene_nook(of, f, 0)->uv, a = scene_nook(of, f, 1)->uv, b = scene_nook(of, f, 2)->uv;
+    const float a0 = a.c[0] - q.c[0], a1 = a.c[1] - q.c[1], b0 = b.c[0] - q.c[0], b1 = b.c[1] - q.c[1], det = a0 * b1 - b0 * a1, s = copysignf(1.f, det);
     if (!(fabsf(det) > 1e-20f)) return false;
     const V3 t = mul(sub(mul(e1, b1), mul(e2, a1)), s);
     out[0] = unit(sub(t, mul(ns, dot(t, ns))));
@@ -71,9 +75,9 @@ bool afar_look(const AfarScene *of, V3 o, V3 d, float far, float wide, float luc
     const Tri3 t = scene_corners_of(s, &m, .5f), ways = scene_ways_of(s, &m, .5f);
     const V3 e1 = sub(t.p[1], t.p[0]), e2 = sub(t.p[2], t.p[0]), at = add(t.p[0], add(mul(e1, m.u), mul(e2, m.v))), face = unit(cross(e1, e2));
     const float side = dot(face, d) < 0.f ? 1.f : -1.f;
-    const V2 uv = uv_at(f, &m);
+    const V2 uv = uv_at(s, f, &m);
     V3 vertex, stain, ab[2];
-    for (int k = 0; k < 3; k++) vertex.c[k] = mark(f, &m, k);
+    for (int k = 0; k < 3; k++) vertex.c[k] = mark(s, f, &m, k);
     Read r;
     const float seen = .6f * wide / sqrtf(mostf(fabsf(dot(face, d)), .05f));
     material_read(mat, &s->tables->linear, uv, vertex, mat->ior, 0.f, seen, &r);
@@ -82,7 +86,7 @@ bool afar_look(const AfarScene *of, V3 o, V3 d, float far, float wide, float luc
     if (scene_tint(s, &m, &stain)) color = each_mul(color, stain);
     // From far off a pane is dark, and shines: what is behind it is not seen.
     if (r.surface.glass > 0.f) { color = mul(color, .06f); rough = mostf(rough, .08f); metal = 0.f; }
-    if (r.bumped && along_uv(f, e1, e2, ns, ab)) ns = unit(add(add(mul(ab[0], r.bump.c[0]), mul(ab[1], r.bump.c[1])), mul(ns, r.bump.c[2])));
+    if (r.bumped && along_uv(s, f, e1, e2, ns, ab)) ns = unit(add(add(mul(ab[0], r.bump.c[0]), mul(ab[1], r.bump.c[1])), mul(ns, r.bump.c[2])));
     if (mat->water) {
         WaterTop top;
         mat->water->top(mat->water->of, uv, vertex, seen, &top);
@@ -92,8 +96,8 @@ bool afar_look(const AfarScene *of, V3 o, V3 d, float far, float wide, float luc
     ns = mul(ns, side);
     if (mat->cover) {
         const Cover *c = mat->cover;
-        const bool own = c->follows && along_uv(f, e1, e2, ns, ab), land = f->color[0].c[3] < 140 && f->color[1].c[3] < 140 && f->color[2].c[3] < 140;
-        const float marks[5] = {vertex.c[0], vertex.c[1], land ? vertex.c[2] : 0.f, land ? leastf(mark(f, &m, 3) * 2.f, 1.f) : 0.f, vertex.c[2]};
+        const bool own = c->follows && along_uv(s, f, e1, e2, ns, ab), land = scene_nook(s, f, 0)->color.c[3] < 140 && scene_nook(s, f, 1)->color.c[3] < 140 && scene_nook(s, f, 2)->color.c[3] < 140;
+        const float marks[5] = {vertex.c[0], vertex.c[1], land ? vertex.c[2] : 0.f, land ? leastf(mark(s, f, &m, 3) * 2.f, 1.f) : 0.f, vertex.c[2]};
         Lies l;
         c->lies(c->of, at, ns, marks, wide, false, own ? &uv : NULL, own ? ab : NULL, &l);
         color = l.color; ns = l.ns; rough = l.rough;

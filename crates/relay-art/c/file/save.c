@@ -114,6 +114,27 @@ bool file_save(const char *path, const void *bytes, size_t n, Wrong *w) {
     return ok;
 }
 
+void file_pour_begin(Mem *m, FilePour *to, const char *path) {
+    Room r = {0};
+    const size_t len = strlen(path) + 1;
+    *to = (FilePour){.path = file_room(m, &r, len), .part = file_room(m, &r, len + 32), .f = -1};
+    memcpy(to->path, path, len);
+    for (unsigned i = 0; i < 1000 && to->f < 0; i++) {
+        snprintf(to->part, len + 32, "%s.part-%ld-%u", path, (long)getpid(), i);
+        to->f = open(to->part, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (to->f < 0 && errno != EEXIST) break;
+    }
+}
+void file_pour(FilePour *to, const void *bytes, size_t n) { if (to->f >= 0 && !write_all(to->f, bytes, n)) file_pour_end(to, false); }
+bool file_pour_end(FilePour *to, bool good) {
+    if (to->f < 0) return false;
+    good = good && !fsync(to->f);
+    good = !close(to->f) && good && !rename(to->part, to->path);
+    if (!good) unlink(to->part);
+    to->f = -1;
+    return good;
+}
+
 bool file_load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w) {
     // Not waiting: a pipe by this name would be waited for without end before it could be told that it is no file.
     int f = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);

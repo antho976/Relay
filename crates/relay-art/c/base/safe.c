@@ -1,3 +1,4 @@
+#define _GNU_SOURCE                 // mremap
 #include "safe.h"
 #include <stdatomic.h>
 #include <stdio.h>
@@ -7,7 +8,18 @@
 
 /// `of`: whose it is. A list grown by another `Mem` than its own, or one that begins within somebody else's memory, would spoil the chain
 /// of both and be freed twice: it stops the program here, before anything is written.
+#ifdef MEM_PEAK
+#include "base/peak.h"
+struct Block { Block *before, *after; Mem *of; size_t bytes; size_t from; _Alignas(16) unsigned char room[]; };
+#define PEAK_ON(b) ((b)->from = peak_on((b)->bytes))
+#define PEAK_OFF(b) peak_off((b)->from, (b)->bytes)
+#define PEAK_LEFT(b) do { if (b) PEAK_OFF(b); } while (0)
+#else
 struct Block { Block *before, *after; Mem *of; size_t bytes; _Alignas(16) unsigned char room[]; };
+#define PEAK_ON(b) ((void)0)
+#define PEAK_OFF(b) ((void)0)
+#define PEAK_LEFT(b) ((void)0)
+#endif
 
 // How much all of them hold, and the most they ever held at once: each thread tells of it by the megabyte, for a million small ones an instant.
 static atomic_llong in_all, most_ever;
@@ -23,7 +35,8 @@ size_t mem_most(void) { const long long n = atomic_exchange(&most_ever, atomic_l
 
 // ---- large ones
 // Every page of memory new from the machine costs a trap and is cleared by it, a third of a call's time where lists are long. So a large block that is
-// done with waits here for the next as large, up to KEEP bytes of them; those of two megabytes and more begin where a page of that size does, for a system
+// done with waits here for the next as large, up to KEEP bytes of them, but never so that the program becomes larger by it than its lists ever made it: what
+// waits goes before new memory is asked for beyond that and a little (FREELY is no matter, SPARE is given for what comes and goes at the peak itself). Those of two megabytes and more begin where a page of that size does, for a system
 // that gives such by itself. `mem_rest` gives back what waits. The checkers see every block by itself, so that they miss nothing: memory used after it was
 // given back would be somebody else's here. MEM_WAITS keeps them waiting under the checkers too, to look at this very part (by hand: base/test.c says how).
 #ifdef MEM_WAITS
@@ -37,15 +50,16 @@ size_t mem_most(void) { const long long n = atomic_exchange(&most_ever, atomic_l
 #ifdef EACH_ALONE
 static void *block_new(size_t bytes, bool *clear) { *clear = true; return calloc(1, bytes); }
 static void block_free(Block *b) { free(b); }
+static Block *block_more(Block *was, size_t bytes, size_t had) { (void)was; (void)bytes; (void)had; return NULL; }
 void mem_rest(void) {}
 size_t mem_large(void) { return 0; }
 #else
-static const size_t LARGE = (size_t)1 << 20, HUGE = (size_t)1 << 21, KEEP = (size_t)256 << 20;
+static const size_t LARGE = (size_t)1 << 20, HUGE = (size_t)1 << 21, KEEP = (size_t)256 << 20, FREELY = (size_t)512 << 20, SPARE = (size_t)48 << 20;
 typedef struct Waiting Waiting;
 struct Waiting { Waiting *after; size_t size; };
 static pthread_mutex_t waits = PTHREAD_MUTEX_INITIALIZER;
 static Waiting *waiting_ones;
-static size_t waiting_bytes;
+static size_t waiting_bytes, most_used;
 static atomic_size_t mapped_bytes;
 
 /// What a block of so many bytes takes: an eighth of the power of two below it is the step, so that another soon fits.
@@ -62,6 +76,26 @@ static void *mapped(size_t size) {
     if (more - before) munmap(p + before + size, more - before);
     return p + before;
 }
+static void unmapped(void *p, size_t size) { atomic_fetch_sub_explicit(&mapped_bytes, size, memory_order_relaxed); munmap(p, size); }
+/// Before so many bytes more are asked of the machine: what waits goes where the program would else be larger than it ever had to be.
+static void room_for(size_t size) {
+    Waiting *gone = NULL;
+    pthread_mutex_lock(&waits);
+    const size_t all = atomic_load_explicit(&mapped_bytes, memory_order_relaxed) + size, used = all - waiting_bytes;
+    if (used > most_used) most_used = used;
+    const size_t may = (most_used > FREELY ? most_used : FREELY) + SPARE;
+    if (all > may && waiting_bytes) {
+        // The newest are likeliest to be asked for again, and stay longest.
+        const size_t over = all - may, stay = waiting_bytes > over ? waiting_bytes - over : 0;
+        Waiting **at = &waiting_ones;
+        waiting_bytes = 0;
+        for (; *at && waiting_bytes + (*at)->size <= stay; at = &(*at)->after) waiting_bytes += (*at)->size;
+        gone = *at;
+        *at = NULL;
+    }
+    pthread_mutex_unlock(&waits);
+    while (gone) { Waiting *next = gone->after; unmapped(gone, gone->size); gone = next; }
+}
 /// `clear`: it holds nothing but zeroes.
 static void *block_new(size_t bytes, bool *clear) {
     *clear = true;
@@ -74,12 +108,32 @@ static void *block_new(size_t bytes, bool *clear) {
     if (w) { *at = w->after; waiting_bytes -= size; }
     pthread_mutex_unlock(&waits);
     if (w) { *clear = false; return w; }
+    room_for(size);
     void *p = mapped(size);
     // What waits is worth less than a call that goes on.
     if (!p) { mem_rest(); p = mapped(size); }
     return p;
 }
-static void unmapped(void *p, size_t size) { atomic_fetch_sub_explicit(&mapped_bytes, size, memory_order_relaxed); munmap(p, size); }
+/// A large block made larger where its pages are: nothing is copied, and they are never there twice. It is in no chain meanwhile. All behind the first
+/// `had` bytes of its room is zero then. NULL: it is as it was, and has to be copied.
+static Block *block_more(Block *was, size_t bytes, size_t had) {
+    if (sizeof(Block) + was->bytes < LARGE) return NULL;
+    const size_t old = room_of(sizeof(Block) + was->bytes), size = room_of(bytes);
+    unsigned char *p = (unsigned char *)was;
+    // It may have been somebody else's before, whose leavings lie behind what it held.
+    memset(was->room + had, 0, old - sizeof(Block) - had);
+    if (size == old) return was;
+    room_for(size - old);
+    unsigned char *to = mmap(NULL, size + HUGE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (to == MAP_FAILED) return NULL;
+    const size_t before = (HUGE - (uintptr_t)to % HUGE) % HUGE;
+    if (before) munmap(to, before);
+    if (HUGE - before) munmap(to + before + size, HUGE - before);
+    to += before;
+    if (mremap(p, old, size, MREMAP_MAYMOVE | MREMAP_FIXED, to) == MAP_FAILED) { munmap(to, size); return NULL; }
+    atomic_fetch_add_explicit(&mapped_bytes, size - old, memory_order_relaxed);
+    return (Block *)(void *)to;
+}
 size_t mem_large(void) { return atomic_load_explicit(&mapped_bytes, memory_order_relaxed); }
 static void block_free(Block *b) {
     const size_t bytes = sizeof(Block) + b->bytes;
@@ -105,7 +159,7 @@ void mem_rest(void) {
 void mem_open(Mem *m) { m->all = NULL; if (pthread_mutex_init(&m->lock, NULL)) give_up("no lock to be had"); }
 
 void mem_close(Mem *m) {
-    for (Block *b = m->all; b;) { Block *next = b->after; counted(-(long long)b->bytes); block_free(b); b = next; }
+    for (Block *b = m->all; b;) { Block *next = b->after; counted(-(long long)b->bytes); PEAK_OFF(b); block_free(b); b = next; }
     m->all = NULL;
     pthread_mutex_destroy(&m->lock);
 }
@@ -164,7 +218,8 @@ static void reach(Sieve *s, const void *from, size_t bytes) {
         s->todo[s->left++] = is;
     }
 }
-void mem_sift(Mem *m, const MemRoot *roots, size_t n) {
+/// `rest`: where what is not reached is chained; NULL: it is freed. What is reached is chained in `m`.
+static void sifted(Mem *m, const MemRoot *roots, size_t n, Block **rest) {
     Sieve s = {0};
     for (Block *b = m->all; b; b = b->after) s.n++;
     if (!s.n) return;
@@ -178,23 +233,61 @@ void mem_sift(Mem *m, const MemRoot *roots, size_t n) {
     for (i = 0; i < n; i++) reach(&s, roots[i].p, roots[i].bytes);
     while (s.left) { const Block *b = s.todo[--s.left]; reach(&s, b->room, b->bytes); }
     // What was reached is chained anew, the rest goes.
-    Block *all = NULL;
+    Block *all[2] = {NULL, NULL};
     for (i = 0; i < s.n; i++) {
         Block *b = s.p[i];
-        if (!(s.seen[i / 64] >> i % 64 & 1)) { counted(-(long long)b->bytes); block_free(b); continue; }
+        const bool its = s.seen[i / 64] >> i % 64 & 1;
+        if (!its && !rest) { counted(-(long long)b->bytes); PEAK_OFF(b); block_free(b); continue; }
+        Block **to = &all[its];
         b->before = NULL;
-        b->after = all;
-        if (all) all->before = b;
-        all = b;
+        b->after = *to;
+        if (*to) (*to)->before = b;
+        *to = b;
     }
-    m->all = all;
+    m->all = all[1];
+    if (rest) *rest = all[0];
     free(s.p); free(s.todo); free(s.seen);
+}
+void mem_sift(Mem *m, const MemRoot *roots, size_t n) { sifted(m, roots, n, NULL); }
+void mem_part(Mem *to, Mem *from, const MemRoot *roots, size_t n) {
+    Block *rest = NULL;
+    sifted(from, roots, n, &rest);
+    mem_over(to, from);
+    from->all = rest;
 }
 void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n) {
     mem_sift(from, roots, n);
     mem_over(to, from);
     mem_close(from);
 }
+
+/// Out of the chain it is in, which has to be `m`'s.
+static Block *block_out(Mem *m, const void *p) {
+    Block *b = (Block *)((uintptr_t)p - offsetof(Block, room));
+    if (b->of != m) give_up("a list let go of by another memory than its own");
+    pthread_mutex_lock(&m->lock);
+    if (b->before) b->before->after = b->after; else m->all = b->after;
+    if (b->after) b->after->before = b->before;
+    pthread_mutex_unlock(&m->lock);
+    return b;
+}
+static void block_in(Mem *m, Block *b) {
+    pthread_mutex_lock(&m->lock);
+    b->of = m;
+    b->before = NULL;
+    b->after = m->all;
+    if (m->all) m->all->before = b;
+    m->all = b;
+    pthread_mutex_unlock(&m->lock);
+}
+void mem_drop(Mem *m, const void *p) {
+    if (!p) return;
+    Block *b = block_out(m, p);
+    counted(-(long long)b->bytes);
+    PEAK_OFF(b);
+    block_free(b);
+}
+void mem_hand(Mem *to, Mem *from, const void *p) { if (p) block_in(to, block_out(from, p)); }
 
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     // Most lists are short and there are millions: a few to begin with, one of what is large.
@@ -203,30 +296,27 @@ void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     if (__builtin_mul_overflow(more, size, &bytes) || bytes > SIZE_MAX / 2) give_up("a list longer than memory");
     Block *was = old ? (Block *)((unsigned char *)old - offsetof(Block, room)) : NULL;
     if (was && was->of != m) give_up("a list grown in another memory than its own");
-    // The new one is made and known before the old one goes, so a list is never without its memory.
-    // With nothing to carry over the zeroes come from the system, which for a long list has them ready.
-    bool clear = false;
-    Block *b = was && bytes < 1 << 19 ? malloc(sizeof(Block) + bytes) : block_new(sizeof(Block) + bytes, &clear);
-    if (!b) give_up("out of memory");
+    const size_t had = was ? was->bytes : 0, held = was ? *cap * size : 0;
+    PEAK_LEFT(was);
+    Block *b = NULL;
     if (was) {
-        size_t had = *cap * size;
-        memcpy(b->room, was->room, had);
-        if (!clear) memset(b->room + had, 0, bytes - had);
-    } else if (!clear) memset(b->room, 0, bytes);
-    pthread_mutex_lock(&m->lock);
-    if (was) {
-        if (was->before) was->before->after = was->after; else m->all = was->after;
-        if (was->after) was->after->before = was->before;
+        block_out(m, old);
+        if ((b = block_more(was, sizeof(Block) + bytes, held))) was = NULL;
     }
-    b->of = m;
+    if (!b) {
+        // The new one is made and known before the old one goes, so a list is never without its memory.
+        // With nothing to carry over the zeroes come from the system, which for a long list has them ready.
+        bool clear = false;
+        b = was && bytes < 1 << 19 ? malloc(sizeof(Block) + bytes) : block_new(sizeof(Block) + bytes, &clear);
+        if (!b) give_up("out of memory");
+        copy(b->room, was ? was->room : NULL, held);
+        if (!clear) memset(b->room + held, 0, bytes - held);
+    }
     b->bytes = bytes;
-    b->before = NULL;
-    b->after = m->all;
-    if (m->all) m->all->before = b;
-    m->all = b;
-    pthread_mutex_unlock(&m->lock);
-    counted((long long)bytes - (was ? (long long)was->bytes : 0));
+    block_in(m, b);
+    counted((long long)bytes - (long long)had);
     if (was) block_free(was);
+    PEAK_ON(b);
     *cap = more;
     return b->room;
 }

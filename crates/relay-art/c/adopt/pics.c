@@ -74,7 +74,7 @@ const AdoptSteps *adopt_steps(Mem *m, const Picture *p, bool light, const AdoptU
     for (size_t i = 0; i < first.n; i++) on += first.p[i];
     if (!on) memset(first.p, 1, first.n);
     SIZED(m, all, w * h);
-    copy(all.p, p->px, w * h * sizeof *all.p);
+    copy(all.p, picture_whole(&own, p), w * h * sizeof *all.p);
     PUSH(&own, shown, first);
     PUSH(&own, px, all);
     PUSH(m, o->of, (AdoptPic){w, h, all.p});

@@ -35,37 +35,50 @@ static void make_some(void *of, size_t from, size_t to) {
         if (w->how && w->how->go_on && !w->how->go_on(w->how->of)) { o->why = "it was stopped"; o->at = o->a->span; continue; }
         double begun = make_now();
         ShelfKey key = {{0}};
-        Mem own;
+        Mem own, its;                   // `its`: what stays
         mem_open(&own);
+        mem_open(&its);
         // What is kept is looked for first, in memory and on the shelf: nothing need be made, in whatever process.
         const BuiltHow *how = w->how;
         if (w->t->shelf.dir || (how && how->had)) {
             Bytes there;
-            Built *b = NEW(w->m, Built, {0});
-            RStuffs stuffs = stuff_worn(w->m, make_dressed_as(o->a), o->a->texture, &o->a->stuffs);
+            Built *b = NEW(&its, Built, {0});
+            RStuffs stuffs = stuff_worn(&its, make_dressed_as(o->a), o->a->texture, &o->a->stuffs);
             built_key(&own, o->a, &w->needs->files, key.b);
             key = shelf_key_with(&key, stuffs.n ? "stuffs" : "", stuffs.n ? 6 : 0);
             for (size_t i = 0; i < stuffs.n; i++) { JsonOut j = json_out(&own, false); recipe_json(&j, recipe_way_RStuff(), &stuffs.p[i]); key = shelf_key_with(&key, j.to.p, j.to.n); }
             bool had = w->kept && how && how->had && how->had(how->of, &own, key.b, &there);
-            if (w->kept && (had || (w->t->shelf.dir && shelf_get(&own, &w->t->shelf, "whole", &key, &there))) && built_back(w->m, there.p, there.n, &stuffs, w->t->threads, b)) {
+            if (w->kept && (had || (w->t->shelf.dir && shelf_get(&own, &w->t->shelf, "whole", &key, &there))) && built_back(&its, there.p, there.n, &stuffs, w->t->threads, b)) {
                 o->b = b;
                 o->cached = true;
                 if (!had && how && how->keep) how->keep(how->of, key.b, &there);
             }
         }
         if (!o->b && !w->kept) {
-            uint64_t said = how && how->begins ? how->begins(how->of, jot_word_of(w->m, o->a->name)) : 0;
-            o->b = built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
+            uint64_t said = how && how->begins ? how->begins(how->of, jot_word_of(&its, o->a->name)) : 0;
+            o->b = built_asset(w->t, &its, o->a, w->needs, &o->at, &o->why);
             if (how && how->ends) how->ends(how->of, said);
             // Every call on the recipe wants it whole, a picture as well as a build: worth keeping sooner than a step of it.
             bool worth = w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth / 5.;
             if (o->b && (worth || (how && how->keep))) {
-                Bytes b = {0};
-                built_write(&own, &b, o->b);
-                if (worth && b.n <= SHELF_MOST) shelf_put(&w->t->shelf, "whole", &key, &b);
-                if (how && how->keep) how->keep(how->of, key.b, &b);
+                // Written once, as the shelf has it: what is kept is all of that but its head.
+                Bytes all;
+                shelf_begin(&own, &all, 0);
+                const size_t head = all.n;
+                built_write(&own, &all, o->b);
+                if (how && how->keep) { const Bytes b = {all.p + head, all.n - head, all.n - head}; how->keep(how->of, key.b, &b); }
+                if (worth) shelf_end(&own, &w->t->shelf, "whole", &key, &all);
             }
         }
+        if (o->b && how && how->said_only) {
+            Built *b = (Built *)(uintptr_t)o->b;
+            b->glb = (Bytes){0};
+            for (size_t i = 0; i < b->far.n; i++) b->far.p[i].glb = (Bytes){0};
+            for (size_t i = 0; i < b->pieces.n; i++) ((Built *)(uintptr_t)b->pieces.p[i].is)->glb = (Bytes){0};
+            MEM_SIFT(&its, MEM_ROOT(*o), MEM_ROOT(*b));
+        }
+        mem_over(w->m, &its);
+        mem_close(&its);
         // A draft of it wears these pictures from now on, and is not laid out and painted anew on small ones (make/kept.c).
         if (o->b) make_sized_put(&w->t->shelf, o->a, &w->needs->files);
         mem_close(&own);
@@ -154,11 +167,18 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     }
     job.kept = false;
     // Side by side where there are more of them than threads; a few are made one after another, each on all threads.
-    if (plain.n > t->threads) share(plain.n, 1, t->threads, make_some, &job);
+    // As many as there is room for: a tree or a weathered wall takes up to half a gigabyte while it is made.
+    if (plain.n > t->threads) share(plain.n, 1, make_at_once(t->threads, (size_t)512 << 20), make_some, &job);
     else for (size_t i = 0; i < plain.n && !bad(&all); i++) make_some(&job, i, i + 1);
     // Painted ones take a lot of memory: one by one.
     job.which = &painted;
-    for (size_t i = 0; i < painted.n && !bad(&all); i++) make_some(&job, i, i + 1);
+    for (size_t i = 0; i < painted.n && !bad(&all); i++) {
+        make_some(&job, i, i + 1);
+        // Half a gigabyte of one of 2048 px. The last one's stays: it is what whoever tries colours paints again.
+        bool more = false;
+        for (size_t k = i + 1; k < painted.n; k++) more |= !AT(all, AT(painted, k)).b;
+        if (more) sheet_kept_shed(t->kept);
+    }
     const One *no = bad(&all);
     const char *more = no ? others(&job, no) : "";
     make_needs_done(&needs);

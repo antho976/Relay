@@ -379,7 +379,7 @@ bool look_jpeg(Mem *m, const uint8_t *p, size_t n, Picture *out, const char **wh
         if (j.parts == 4) for (int i = 0; i < 3; i++) c.c[i] = times(plain_ ? (unsigned)v[i] : 255u - c.c[i], (unsigned)v[3]);
         px.p[y * j.w + x] = c;
     }
-    *out = (Picture){j.w, j.h, px.p};
+    *out = (Picture){.wide = j.w, .high = j.h, .px = px.p};
     mem_close(&own);
     return true;
 }

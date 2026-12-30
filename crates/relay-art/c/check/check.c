@@ -202,7 +202,8 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
     for (int k = 0; k < 3; k++) size = mostf(size, box.hi.c[k] - box.lo.c[k]);
     Mem own;
     mem_open(&own);
-    Mesh w = mesh_weld(&own, of, 1e-6f, threads);
+    const Mesh bare = mesh_bare(&own, of, "part");
+    Mesh w = mesh_weld(&own, &bare, 1e-6f, threads);
     if (w.corners.n != normals->v3.n) { mem_close(&own); return out; }
     EdgeMap e = edges_of(&own, &w, threads);
     size_t faces = faces_of(&w);
@@ -656,7 +657,13 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             bool coarse = !strcmp(l.p[i].check, "coarse");
             if (!itself && (!coarse || !whole_all) && (close || (coarse && !scenic))) tell(&t, l.p[i].check, false, l.p[i].message, l.p[i].fix, l.p[i].face);
         }
-        if (close && !ready) { ForgeLooks f = unheld_looks(m, of, &recipe->parts, threads); for (size_t i = 0; i < f.n; i++) tell(&t, f.p[i].check, false, f.p[i].message, f.p[i].fix, f.p[i].face); }
+        if (close && !ready) {
+            Mem its;
+            mem_open(&its);
+            ForgeLooks f = unheld_looks(&its, of, &recipe->parts, threads);
+            MEM_KEEP(m, &its, MEM_ROOT(f));
+            for (size_t i = 0; i < f.n; i++) tell(&t, f.p[i].check, false, f.p[i].message, f.p[i].fix, f.p[i].face);
+        }
         if (close && !ready && !b->painted && !b->worn.n)
             tell(&t, "unbaked", false, sculpted ? "it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it" : "only repeating tiles are on it: seen close, nothing on it is its own",
                 sculpted ? "a.texture({\"Mat\": tex.like(..)}) bakes them" : "a.texture({\"Mat\": tex.like(..)}) paints it", WHERE_NONE);

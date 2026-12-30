@@ -565,7 +565,9 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
     // All its body is made from but the lines it stands on: no two bodies one tool paints may have marks of one key. JSON leaves out what is no part of a
     // body, its clips and hair and what is painted on it: marks say that themselves (skin.c). What its materials are and look like is left out here:
     // with it every mark was another's as soon as a colour was, and the whole skin was painted anew for another colour of hair.
-    blake3_hasher h; JsonOut o = json_out(m, false); RFigureRecipe is = *r; uint8_t files[32] = {0};
+    Mem said;
+    mem_open(&said);
+    blake3_hasher h; JsonOut o = json_out(&said, false); RFigureRecipe is = *r; uint8_t files[32] = {0};
     is.parts = COPY_OF(m, r->parts);
     for (size_t i = 0; i < is.parts.n; i++) is.parts.p[i].part.span = (RSpan){0};
     is.stuffs = (typeof(is.stuffs)){0};
@@ -577,6 +579,7 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
     blake3_hasher_update(&h, files, 32);
     blake3_hasher_update(&h, o.to.p, o.to.n);
     blake3_hasher_finalize(&h, n.key, 32);
+    mem_close(&said);
     StandKept kept; bool ok = true;
     flesh_stand_open(&kept);
     n.kept = &kept;

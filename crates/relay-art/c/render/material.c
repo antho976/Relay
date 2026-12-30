@@ -19,11 +19,10 @@ static inline Between between(float x, size_t n) {
 /// Between the four nearest points, repeated past the edges. `v` counts up, as in recipes. `l`: colours, else plain numbers.
 static inline void look(const Picture *p, float u, float v, const Linear *l, float out[4]) {
     Between x = between(u, p->wide), y = between(1.f - v, p->high);
-    const Rgba *r0 = p->px + y.a * p->wide, *r1 = p->px + y.b * p->wide;
-    const uint8_t *q[4] = {r0[x.a].c, r0[x.b].c, r1[x.a].c, r1[x.b].c};
+    const Rgba q[4] = {picture_dot(p, x.a, y.a), picture_dot(p, x.b, y.a), picture_dot(p, x.a, y.b), picture_dot(p, x.b, y.b)};
     for (int k = 0; k < 4; k++) {
         float c[4];
-        for (int i = 0; i < 4; i++) c[i] = l && k < 3 ? l->t[q[i][k]] : (float)q[i][k] / 255.f;
+        for (int i = 0; i < 4; i++) c[i] = l && k < 3 ? l->t[q[i].c[k]] : (float)q[i].c[k] / 255.f;
         out[k] = (c[0] * (1.f - x.f) + c[1] * x.f) * (1.f - y.f) + (c[2] * (1.f - x.f) + c[3] * x.f) * y.f;
     }
 }
@@ -32,8 +31,8 @@ static inline void laid_at(const MatLaid *a, V2 uv, const Linear *l, float out[4
     if (a->hard) {
         const float x = a->by[0][0] * u + a->by[0][1] * v + a->by[0][2], y = a->by[1][0] * u + a->by[1][1] * v + a->by[1][2];
         const size_t i = place((double)(over_floor(x) * (float)a->of->wide)), j = place((double)(over_floor(y) * (float)a->of->high));
-        const uint8_t *q = a->of->px[(j < a->of->high ? j : a->of->high - 1) * a->of->wide + (i < a->of->wide ? i : a->of->wide - 1)].c;
-        for (int k = 0; k < 4; k++) out[k] = l && k < 3 ? l->t[q[k]] : (float)q[k] / 255.f;
+        const Rgba q = picture_dot(a->of, i < a->of->wide ? i : a->of->wide - 1, j < a->of->high ? j : a->of->high - 1);
+        for (int k = 0; k < 4; k++) out[k] = l && k < 3 ? l->t[q.c[k]] : (float)q.c[k] / 255.f;
         return;
     }
     look(a->of, a->by[0][0] * u + a->by[0][1] * v + a->by[0][2], 1.f - (a->by[1][0] * u + a->by[1][1] * v + a->by[1][2]), l, out);
@@ -47,8 +46,9 @@ V3 material_mean(const Linear *l, const Picture *p) {
     // Not each at the same place of its stretch: of a picture as wide as a power of two those are a few columns, and what is between
     // them is missed.
     for (size_t k = 0; k < n / step; k++) {
-        const uint8_t *c = p->px[k * step + k * 7919 % step].c;
-        for (int j = 0; j < 3; j++) s[j] += (double)l->t[c[j]];
+        const size_t i = k * step + k * 7919 % step;
+        const Rgba c = picture_dot(p, i % p->wide, i / p->wide);
+        for (int j = 0; j < 3; j++) s[j] += (double)l->t[c.c[j]];
         count += 1.;
     }
     return v3((float)(s[0] / count), (float)(s[1] / count), (float)(s[2] / count));

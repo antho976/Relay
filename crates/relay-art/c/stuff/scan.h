@@ -10,10 +10,11 @@ typedef enum { SCAN_HEIGHT, SCAN_ROUGH } ScanIs;
 typedef struct { bool has, grows; D3 to, earth; } ScanTint;
 
 typedef struct ScanMade ScanMade;
-/// Those unpacked, the last few used: 45 MB each. One for a program; asked by as many threads as like to.
+/// Those unpacked, the last few used: 60 MB each. One for a program; asked by as many threads as like to.
 typedef struct ScanShelf ScanShelf;
 ScanShelf *scan_open(Mem *m);
 void scan_close(ScanShelf *s);
+void scan_rest(ScanShelf *s);                // lets go of all that nobody holds: when what is painted is done, and something else wants the room
 
 /// What a tint is on the whole.
 D3 scan_plain(const ScanTint *t, int number);

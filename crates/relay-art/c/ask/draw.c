@@ -266,6 +266,7 @@ typedef struct {
     double until;
     unsigned threads;
     size_t first;
+    bool only;                   // there is no other picture
     Made *made;                  // of the pictures from `first` on
     Took *took;
 } All;
@@ -303,7 +304,7 @@ static void note(Mem *m, Made *o, const char *what) { PUSH(m, o->notes, what); }
 static float wide_at(const float at[2]) { return mostf(at[0], at[1]); }
 /// Pixels of a picture that goes with its Mem, for one that stays.
 static Print print_kept(Mem *m, const Print *p) { Print o = {0}; o.size[0] = p->size[0]; o.size[1] = p->size[1]; SIZED(m, o.px, p->px.n); copy(o.px.p, p->px.p, p->px.n * sizeof *o.px.p); return o; }
-static size_t bytes_of(const RenderScene *s, const Air *air) { return s->tree.nodes.n * sizeof *s->tree.nodes.p + s->tris.n * sizeof *s->tris.p + s->faces.n * sizeof *s->faces.p + s->crowd.put.n * sizeof *s->crowd.put.p + (s->pool ? s->pool->table.n * sizeof(PoolPatch) : 0) + (air ? volume_bytes(air) : 0) + (s->plate ? ((const Plate *)s->plate->of)->px.n * sizeof(V3) : 0); }
+static size_t bytes_of(const RenderScene *s, const Air *air) { return s->tree.nodes.n * sizeof *s->tree.nodes.p + s->nooks.n * sizeof *s->nooks.p + s->faces.n * sizeof *s->faces.p + s->crowd.put.n * sizeof *s->crowd.put.p + (s->pool ? s->pool->table.n * sizeof(PoolPatch) : 0) + (air ? volume_bytes(air) : 0) + (s->plate ? ((const Plate *)s->plate->of)->px.n * sizeof(V3) : 0); }
 static Rules rules_of(const Ask *a, float exposure) { return (Rules){.depth = a->depth, .caustics = a->caustics, .clamp = 6.f / exposure, .world = a->back == BACK_WORLD, .behind = a->back == BACK_COLOR ? a->back_color : v3(.4f, .4f, .4f)}; }
 Shot draw_shot(const Ask *a, MeterLook more, double until) {
     float e = exp2f(a->exposure + more.stops);
@@ -479,6 +480,10 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
     const char *no;
     const bool by_card = draw_by_card(m, &card, &by, &no);
     if (stop && stop->stop(stop->of)) { *why = "stopped"; return false; }
+    // Where the effects are is asked while what they lie on is still there.
+    FxHere *here = NULL;
+    size_t of_one = 0;
+    if (a->all.n && a->fxs && !draw_here(m, &a->all, a->fx, a->fxs, c, &a->around, 0.f, &here, &of_one, why)) return false;
     MeterLook more = a->look;
     Film film;
     size_t bytes;
@@ -503,7 +508,8 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
         lap(a->took, TOOK_CARD, &from);
     } else {
         out->by_hand = ask_say(a->m, "%s", no);
-        scene = scene_new(m, tables, moments, least, lights, a->world, a->catch_, threads);
+        const SceneOver over = a->only && a->kit->over ? (SceneOver){a->kit->over, a->kit->of} : (SceneOver){0};
+        scene = scene_over(m, tables, moments, least, lights, a->world, a->catch_, threads, over);
         glowing = (Glowing){.of = glows};
         of_glows = (SceneGlows){.of = &glowing, .of_tile = of_tile, .on = chars_on, .along = glow_along, .share = glow_share};
         if (glows) {
@@ -513,6 +519,7 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
             of_glows.chars = glowing.chars.n;
             scene.glows = &of_glows;
         }
+        if (over.over) over.over(over.of, NULL);
         if (hairy) { hair_grown(m, &combed, parts, ask->exact, threads); hair_name(&combed, scene.mats.p, scene.mats.n); of_hair = hair_hooks(&combed); scene.hair = &of_hair; }
         if (!volume_empty(air)) {
             Rules rules = rules_of(ask, plain_);
@@ -585,9 +592,6 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
     if (grade || ask->mood.vignette > 0.f) mood_finish(&out->print, grade, ask->mood.vignette, ask->whole, ask->part, threads);
     out->said = said_of(&film, &out->print, exposure, bytes, !a->all.n);
     if (a->all.n && a->fxs) {
-        FxHere *here;
-        size_t one;
-        if (!draw_here(m, &a->all, a->fx, a->fxs, c, &a->around, 0.f, &here, &one, why)) return false;
         for (size_t i = 0; i < a->fxs; i++) out->said.effect |= draw_in_view(&a->fx[i], &here[i], &eye);
     }
     if (ask->glow) out->glow = print_glow(a->m, &film);
@@ -744,7 +748,8 @@ static void jumps(Mem *m, const DrawSet *all, const FxAsk *fx, size_t n, float l
         PUSH(m, *notes, ask_say(m, "effect %.*s comes round every %s s and the clip every %s s, so it jumps where the clip starts again: loop=%s", (int)name.n, name.p, plain(m, draw_round(a->round, 100.f)), plain(m, draw_round(long_, 100.f)), plain(m, draw_round(long_ / times, 1000.f))));
     }
 }
-bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const FxAsk *fx, size_t fxs, const Ask *ask, const World *world, const Material *floor, DrawOut *out, const char **why) {
+/// `pts`: every point of what is seen, by which the eye is set; gone before anything is drawn.
+static bool draw_in(Mem *m, Mem *pts, const DrawKit *kit, const Given *given, size_t n, const FxAsk *fx, size_t fxs, const Ask *ask, const World *world, const Material *floor, DrawOut *out, const char **why) {
     double start = shoot_now();
     LIST(int, Clips);
     Clips clips = {0};
@@ -762,12 +767,13 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     All a = {.m = m, .kit = kit, .all = {kit, given, clips.p, n}, .ask = ask, .took = &out->took};
     if (!cells_of(m, &a.all, fx, fxs, ask, lead, leads, &t, why)) return false;
     a.cells = t.cells.p;
+    a.only = t.cells.n == 1;
     const DrawCell *cells = t.cells.p, *last = &AT(t.cells, t.cells.n - 1);
     if (lead && lead->round && lead->length > 0.f && t.cells.n > 1 && !(ask->has_video && ask->video.seconds.is)) jumps(m, &a.all, fx, fxs, t.long_ > 0.f ? t.long_ : lead->length, &notes);
 
     // Everything that is ever in the picture fits it, and all of a sheet is drawn at one scale.
     V3s points = {0}, shapes = {0}, fits = {0};
-    for (size_t i = 0; i < t.cells.n; i++) points_in(m, &a.all, &cells[i], &points);
+    for (size_t i = 0; i < t.cells.n; i++) points_in(pts, &a.all, &cells[i], &points);
     // What there is but effects, for those that are not told where to be; and what they reach.
     Box3 there = draw_box(points.p, points.n);
     a.around = (DrawRound){there.lo, there.hi, points.n > 0};
@@ -778,7 +784,7 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
         FxHere *here;
         size_t one;
         if (!draw_here(m, &a.all, a.fx, a.fxs, &cells[i], &a.around, 0.f, &here, &one, why)) return false;
-        for (size_t k = 0; k < a.fxs; k++) draw_reach(m, &a.fx[k], &here[k], !n, &shapes);
+        for (size_t k = 0; k < a.fxs; k++) draw_reach(pts, &a.fx[k], &here[k], !n, &shapes);
     }
     if (!points.n) { points = shapes; shapes = (V3s){0}; }
     if (!points.n) { *why = "nothing in the picture is seen: every part of `of` is empty or has seen=False"; return false; }
@@ -798,14 +804,14 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     a.whole[1] = whole_(ask->whole[1]);
     if (ask->camera.on_said) {
         V3s some;
-        if (!draw_close(m, &a.all, &ask->camera, a.tall, cells, t.cells.n, &points, &some, why)) return false;
+        if (!draw_close(pts, &a.all, &ask->camera, a.tall, cells, t.cells.n, &points, &some, why)) return false;
         Ball b = ball_of(&some);
         a.eye = eye_fit(&view, a.whole, some.p, some.n, b.mid, b.r);
     } else {
         size_t each = points.n / t.cells.n;
-        SIZED(m, fits, points.n);
+        SIZED(pts, fits, points.n);
         for (size_t i = 0; i < points.n; i++) { size_t c = each ? i / each : 0; fits.p[i] = orbit ? add(a.go.about, gone_round(-a.go.spin * AT(t.cells, c < t.cells.n ? c : t.cells.n - 1).time, sub(points.p[i], a.go.about))) : points.p[i]; }
-        for (size_t i = 0; i < shapes.n; i++) PUSH(m, fits, shapes.p[i]);
+        for (size_t i = 0; i < shapes.n; i++) PUSH(pts, fits, shapes.p[i]);
         a.eye = eye_fit(&view, a.whole, fits.p, fits.n, a.mid, a.r);
     }
     a.ground = ground_of(m, &a.all, ask, &cells[0], a.lowest, &notes);
@@ -832,6 +838,8 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     a.span[0] = FLT_MAX;
     a.span[1] = -FLT_MAX;
     for (size_t i = 0; i < points.n; i++) { float z = dot(sub(a.eye.at, points.p[i]), a.eye.back); a.span[0] = leastf(a.span[0], z); a.span[1] = mostf(a.span[1], z); }
+    mem_close(pts);
+    mem_open(pts);
     // A quick look has its air found coarsely.
     a.fine = ask->draft ? .45f : 1.f;
     // Of each smoke, what it is like in each picture; and of what blows up, whose cloud is one.
@@ -934,4 +942,11 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     out->glow = made[0].glow;
     out->relief = made[0].relief;
     return true;
+}
+bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const FxAsk *fx, size_t fxs, const Ask *ask, const World *world, const Material *floor, DrawOut *out, const char **why) {
+    Mem pts;
+    mem_open(&pts);
+    const bool ok = draw_in(m, &pts, kit, given, n, fx, fxs, ask, world, floor, out, why);
+    mem_close(&pts);
+    return ok;
 }

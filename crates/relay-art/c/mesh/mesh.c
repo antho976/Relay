@@ -67,6 +67,21 @@ Layers layers_pick(Mem *mem, const Mesh *m, Ids points, Ids faces, Ids corners) 
     return o;
 }
 
+Layers layers_pick_last(Mem *mem, Mem *its, const Mesh *m, Ids faces, Ids corners) {
+    Layers o = {0};
+    for (size_t l = 0; l < m->layers.n; l++) {
+        const Layer *y = &AT(m->layers, l);
+        // One list of the five, which begin alike: where it lies is where any of them would.
+        const void *lies = y->data.u32.p;
+        Data d = y->data;
+        if (y->by == BY_POINT) mem_hand(mem, its, lies);
+        else { d = data_pick(mem, &y->data, y->by == BY_FACE ? faces : corners); mem_drop(its, lies); }
+        const char *name = name_copy(mem, y->name);
+        PUSH(mem, o, (Layer){name, y->by, d});
+    }
+    return o;
+}
+
 // ---- the mesh
 size_t mesh_len(const Mesh *m, uint32_t by) { return by == BY_POINT ? m->at.n : by == BY_FACE ? faces_of(m) : m->corners.n; }
 
@@ -87,6 +102,12 @@ const char *mesh_wrong(const Mesh *m) {
     return NULL;
 }
 
+Mesh mesh_bare(Mem *mem, const Mesh *m, const char *but) {
+    Mesh o = {.at = m->at, .from = m->from, .corners = m->corners};
+    const Layer *l = but ? mesh_layer(m, but) : NULL;
+    if (l) PUSH(mem, o.layers, *l);
+    return o;
+}
 Mesh mesh_copy(Mem *mem, const Mesh *m) {
     Mesh o = mesh_of_faces(mem, m->at, m->from, m->corners);
     for (size_t l = 0; l < m->layers.n; l++) {
@@ -128,7 +149,12 @@ Layer *mesh_layer(const Mesh *m, const char *name) {
 
 bool mesh_set(Mem *mem, Mesh *m, const char *name, uint32_t by, const Data *data) {
     if (by > BY_CORNER || data->kind > OF_U32 || data_len(data) != mesh_len(m, by)) return false;
-    Data own = data_copy(mem, data);
+    const Data own = data_copy(mem, data);
+    return mesh_give(mem, m, name, by, &own);
+}
+bool mesh_give(Mem *mem, Mesh *m, const char *name, uint32_t by, const Data *data) {
+    if (by > BY_CORNER || data->kind > OF_U32 || data_len(data) != mesh_len(m, by)) return false;
+    const Data own = *data;
     Layer *l = mesh_layer(m, name);
     if (l) { l->by = by; l->data = own; } else { const char *called = name_copy(mem, name); PUSH(mem, m->layers, (Layer){called, by, own}); }
     return true;

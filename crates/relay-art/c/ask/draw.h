@@ -67,6 +67,8 @@ typedef struct {
     Stop stop;
     void *shelf;                 // the GrainShelf that fine tiles are of, for the graphics card; or NULL
     const DrawMeasure *measure;  // or NULL
+    void (*over)(void *of, const Mesh *mesh);      // or NULL: told of each mesh once the last picture has taken it in, of what stands still, and of NULL when that holds for all
+    void *of;
 } DrawKit;
 LIST(Print, Prints);
 typedef struct {

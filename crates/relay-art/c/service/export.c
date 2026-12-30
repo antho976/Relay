@@ -31,9 +31,15 @@ static bool stage(Staged *s, const char *name, const void *p, size_t n) {
     PUSH(m, s->names, ((StagedName){name, is}));
     const char *to = jot_fmt(m, "%s/%s", s->target, name);
     struct stat st;
-    Bytes b;
-    // What lies there already, to the byte, stays: nobody has to look at it again.
-    if (!stat(to, &st) && (uint64_t)st.st_size == n && !service_read(m, to, false, &b) && b.n == n && !memcmp(b.p, p, n)) return true;
+    // What lies there already, to the byte, stays: nobody has to look at it again. It is read in a room of its own, or a second export held all files twice.
+    if (!stat(to, &st) && (uint64_t)st.st_size == n) {
+        Mem own;
+        Bytes b;
+        mem_open(&own);
+        const bool same = !service_read(&own, to, false, &b) && b.n == n && (!n || !memcmp(b.p, p, n));
+        mem_close(&own);
+        if (same) return true;
+    }
     const char *tmp = jot_fmt(m, "%s/.%s.%s.tmp", s->target, name, service_unlike(m)), *why = duty_write_new(m, tmp, p, n);
     if (why) { unlink(tmp); return WRONG(s->a, "%s: %s", tmp, why); }
     PUSH(m, s->l, (Staging){tmp, to});

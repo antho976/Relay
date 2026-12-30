@@ -93,6 +93,43 @@ static void large(void *none, size_t from, size_t to) {
         if (round % 8 == 7) mem_rest();
     }
 }
+/// Lists that go one by one, are handed on, parted from the rest, and grow far past what is moved instead of copied.
+static void singly(void) {
+    Mem a, b;
+    mem_open(&a);
+    mem_open(&b);
+    LIST(uint32_t, Whole);
+    Whole x = {0}, y = {0}, z = {0}, none = {0};
+    for (uint32_t i = 0; i < 3000000; i++) {
+        PUSH(&a, x, i);
+        if (i % 7 == 0) PUSH(&a, y, ~i);
+        if (i % 1000 == 0) PUSH(&a, z, i * 3);
+    }
+    const size_t all = mem_held(&a);
+    want(all >= (x.n + y.n + z.n) * sizeof *x.p, "all is held");
+    mem_hand(&b, &a, y.p);
+    want(mem_held(&a) + mem_held(&b) == all, "what is handed on is held once");
+    for (uint32_t i = 3000000; i < 3100000; i++) if (i % 7 == 0) PUSH(&b, y, ~i);
+    for (size_t i = 0; i < y.n; i++) want(AT(y, i) == ~(uint32_t)(i * 7), "a list handed on goes on where it is");
+    LET_GO(&a, x);
+    LET_GO(&a, none);
+    want(!x.p && !x.n && !x.cap, "a list that is gone is an empty one");
+    want(mem_held(&a) == z.cap * sizeof *z.p, "only that one goes");
+    for (uint32_t i = 0; i < 2000000; i++) PUSH(&a, x, i ^ 5);
+    // What was somebody else's before is zero all the same where a list has grown into it.
+    size_t cap = x.cap, had = x.cap;
+    x.p = mem_grow(&a, x.p, &cap, had * 3, sizeof *x.p);
+    for (size_t i = had; i < had * 3; i++) want(!x.p[i], "new room is zero");
+    for (uint32_t i = 0; i < 2000000; i++) want(x.p[i] == (i ^ 5), "what was in it stays");
+    Node *is = chain(&a, 50);
+    const MemRoot root = MEM_ROOT(is);
+    mem_part(&b, &a, &root, 1);
+    want(mem_held(&a) >= cap * sizeof *x.p + z.cap * sizeof *z.p, "the rest stays where it was");
+    for (uint32_t i = 0; i < z.n; i++) want(AT(z, i) == i * 3000, "as it was");
+    mem_close(&a);
+    look(is, 50);
+    mem_close(&b);
+}
 int main(int many, char **words) {
     roll = many > 1 ? strtoull(words[1], NULL, 10) : 1;
     Mem m, own; mem_open(&m);
@@ -149,6 +186,7 @@ int main(int many, char **words) {
         for (int i = 0; i < 24; i++) want(l.sum[i] == sums.sum[i], "each piece once, however deep");
         share(2, 1, 2, last_long, NULL);
     }
+    singly();
     puts("base: what is reached stays, the rest goes; work within work is done once, and helped with");
     return 0;
 }

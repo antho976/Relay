@@ -27,6 +27,12 @@ typedef struct { const void *p; size_t bytes; } MemRoot;
 void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n);
 /// The same in the midst of long work: what the roots do not reach of `m` is freed, all else stays its own. While nobody else is at `m`.
 void mem_sift(Mem *m, const MemRoot *roots, size_t n);
+/// What the roots reach of `from` goes over to `to`, all else stays: for the part of a thing that is let go of sooner than the rest.
+void mem_part(Mem *to, Mem *from, const MemRoot *roots, size_t n);
+/// One list of `m` freed before the rest, `p` where it lies: for a large one that a step is done with while there is more to do. Nothing may look at it any more.
+void mem_drop(Mem *m, const void *p);
+/// One list handed on from `from` to `to`, where it stays as it lies.
+void mem_hand(Mem *to, Mem *from, const void *p);
 /// How many bytes are its own now.
 size_t mem_held(Mem *m);
 /// The most that all of them of the program ever held at once, to a megabyte or so a thread; from here on it is counted anew.
@@ -75,6 +81,8 @@ void mem_whose(const Mem *m, const void *p, const char *file, int line);
 /// `many` things of a list from `from` on, their range checked here once, for a loop that runs for every pixel: a check at each
 /// place keeps a compiler from working on several side by side. The loop goes from 0 to that same `many` and nowhere else.
 #define SPAN(list, from, many) ({ __auto_type s_ = &(list); size_t a_ = (from), m_ = (many); if (__builtin_expect(a_ > s_->n || m_ > s_->n - a_, 0)) out_of_list(__FILE__, __LINE__, a_ + m_, s_->n); a_ ? s_->p + a_ : s_->p; })
+/// The list is done with, and is an empty one from here on.
+#define LET_GO(mem, list) do { __auto_type q_ = &(list); mem_drop(mem, q_->p); memset(q_, 0, sizeof *q_); } while (0)
 #define FILL(list, value) do { __auto_type q_ = &(list); for (size_t f_ = 0; f_ < q_->n; f_++) q_->p[f_] = (value); } while (0)
 
 static inline size_t place(double x) { return x >= 9007199254740992. ? (size_t)1 << 53 : x > 0. ? (size_t)x : 0; }

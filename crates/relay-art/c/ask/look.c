@@ -53,7 +53,7 @@ static bool picture_in(Mem *m, const void *file, size_t n, Picture *out, const c
         if (!is.format || is.width > WEBP_MOST || is.height > WEBP_MOST) { *why = "a broken WebP: it is not whole"; return false; }
         SIZED(m, px, (size_t)is.width * (size_t)is.height);
         if (!WebPDecodeRGBAInto(p, n, &px.p->c[0], px.n * sizeof *px.p, is.width * 4)) { *why = "a broken WebP: it is not whole"; return false; }
-        *out = (Picture){(size_t)is.width, (size_t)is.height, px.p};
+        *out = (Picture){.wide = (size_t)is.width, .high = (size_t)is.height, .px = px.p};
         return true;
     }
     // What a small file's pictures are packed as (c/small).
@@ -61,14 +61,14 @@ static bool picture_in(Mem *m, const void *file, size_t n, Picture *out, const c
         SlimPic x;
         SlimTold told;
         if ((*why = slim_unktx(m, p, n, 0, &x, &told))) { *why = ask_say(m, "a KTX2 that cannot be read: %s", *why); return false; }
-        *out = (Picture){x.wide, x.high, (const Rgba *)x.px.p};
+        *out = (Picture){.wide = x.wide, .high = x.high, .px = (const Rgba *)x.px.p};
         return true;
     }
     if (n < 4 || memcmp(p, "\x89PNG", 4)) { *why = "a picture that is no PNG, JPEG or WebP"; return false; }
     Png png;
     Wrong w = {{0}};
     if (!png_rgba(m, p, n, &png, &w)) { *why = ask_say(m, "a broken PNG: %s", w.why); return false; }
-    *out = (Picture){png.wide, png.high, (const Rgba *)png.px.p};
+    *out = (Picture){.wide = png.wide, .high = png.high, .px = (const Rgba *)png.px.p};
     return true;
 }
 /// Only the picture stays, and not what it was unpacked with.
@@ -79,6 +79,16 @@ bool look_picture(Mem *m, const void *file, size_t n, Picture *out, const char *
     if (ok) MEM_KEEP(m, &own, MEM_ROOT(*out)); else MEM_KEEP(m, &own, MEM_ROOT(*why));
     return ok;
 }
+bool look_held(Mem *m, const void *file, size_t n, unsigned threads, Picture *out, const char **why) {
+    Mem own;
+    mem_open(&own);
+    Picture raw;
+    const bool ok = look_picture(&own, file, n, &raw, why);
+    if (!ok) MEM_KEEP(m, &own, MEM_ROOT(*why));
+    else if (picture_tight(m, &raw, threads, out)) mem_close(&own);
+    else { *out = raw; MEM_KEEP(m, &own, MEM_ROOT(raw)); }
+    return ok;
+}
 /// Darker where the red of another as large is, by so much of it.
 static Picture deeper(Mem *m, const Picture *a, const Picture *by, float much) {
     float own[256];
@@ -86,9 +96,12 @@ static Picture deeper(Mem *m, const Picture *a, const Picture *by, float much) {
     size_t n = a->wide * a->high;
     for (int r = 0; r < 256; r++) own[r] = powf(1.f - much + much * (float)r / 255.f, 1.f / 2.2f);
     SIZED(m, px, n);
-    copy(px.p, a->px, n * sizeof *px.p);
-    if (by->wide * by->high == n) for (size_t i = 0; i < n; i++) for (int k = 0; k < 3; k++) px.p[i].c[k] = (uint8_t)roundf((float)px.p[i].c[k] * own[by->px[i].c[0]]);
-    return (Picture){a->wide, a->high, px.p};
+    Mem own_;
+    mem_open(&own_);
+    copy(px.p, picture_whole(&own_, a), n * sizeof *px.p);
+    if (by->wide * by->high == n) for (size_t i = 0; i < n; i++) for (int k = 0; k < 3; k++) px.p[i].c[k] = (uint8_t)roundf((float)px.p[i].c[k] * own[picture_dot(by, i % by->wide, i / by->wide).c[0]]);
+    mem_close(&own_);
+    return (Picture){.wide = a->wide, .high = a->high, .px = px.p};
 }
 
 // ---- by a name alone
@@ -175,7 +188,7 @@ static const Picture *unpacked(Reading *r, const char *name, const LookImage *fi
     blake3_hasher_finalize(&h, new_.key, sizeof new_.key);
     for (size_t i = 0; i < seen->n; i++) if (!memcmp(seen->p[i].key, new_.key, sizeof new_.key)) return seen->p[i].is;
     Picture *p = mem_grow(r->k->m, NULL, &cap, 1, sizeof *p);
-    if (!look_picture(r->k->m, file->p, file->n, p, &why)) { PUSH(r->k->m, *r->notes, ask_say(r->k->m, "%s: %s; drawn without it", name, why)); return NULL; }
+    if (!look_held(r->k->m, file->p, file->n, r->k->threads, p, &why)) { PUSH(r->k->m, *r->notes, ask_say(r->k->m, "%s: %s; drawn without it", name, why)); return NULL; }
     new_.is = p;
     PUSH(r->k->m, *seen, new_);
     return p;

@@ -83,6 +83,13 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
         }
         if (last * 4 < faces_of(&far.mesh) * 5) continue;
         last = faces_of(&far.mesh);
+        // It gets lists of its own: they grow here, and the nearest one's would be gone under it.
+        const GuiseWords named = far.mats;
+        const RStuffs worn_ = far.worn;
+        far.mats = (GuiseWords){0};
+        far.worn = (RStuffs){0};
+        for (size_t k = 0; k < named.n; k++) PUSH(m, far.mats, named.p[k]);
+        for (size_t k = 0; k < worn_.n; k++) PUSH(m, far.worn, worn_.p[k]);
         guise_dressed(m, a->look, &far);
         if (!i) guise_inked(m, a->look, &far, threads);
         MakeLooked one = {0};

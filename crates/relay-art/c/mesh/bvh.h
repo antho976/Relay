@@ -19,8 +19,23 @@ typedef struct { float d; V3 at; uint32_t tri; } Near;
 
 enum { WIDE_PASS = 65536 };          // more triangles than this and one pass over them is shared out
 
+/// Triangles where they lie, so that no list of them need be made for a tree: `n` of them one after another at `at`, each three points; or, where
+/// `corner` is, points `at_step` bytes apart, and for each triangle the numbers of its three, `corner_step` apart. `which`: only these of them,
+/// NULL for all.
+typedef struct { size_t n; const void *at, *corner; size_t at_step, corner_step; const uint32_t *which; } TriPlaces;
+static inline Tri3 tri_place(const TriPlaces *t, size_t i) {
+    if (t->which) i = t->which[i];
+    if (!t->corner) return ((const Tri3 *)t->at)[i];
+    const uint32_t *c = (const uint32_t *)(const void *)((const char *)t->corner + i * t->corner_step);
+    Tri3 o;
+    for (int k = 0; k < 3; k++) o.p[k] = *(const V3 *)(const void *)((const char *)t->at + (size_t)c[k] * t->at_step);
+    return o;
+}
+static inline TriPlaces tri_places(Tri3s tris) { return (TriPlaces){.n = tris.n, .at = tris.p}; }
+static inline TriPlaces mesh_places(V3s at, Ids corners) { return (TriPlaces){.n = corners.n / 3, .at = at.p, .corner = corners.p, .at_step = sizeof(V3), .corner_step = 12}; }
 Tri3s mesh_tri3s(Mem *mem, V3s at, Ids corners);               // each three corners as points
 Bvh bvh_new(Mem *mem, Tri3s tris, unsigned threads);           // copies them
+Bvh bvh_on(Mem *mem, Tri3s tris, unsigned threads);            // looks at them where they lie: they are to stay as long as it does
 void bvh_moved(Bvh *b, Tri3s to);                              // the same triangles elsewhere: branches stay, boxes are made again
 Box3 bvh_box(const Bvh *b);
 bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out);
@@ -52,6 +67,7 @@ typedef bool (*Sees)(void *of, const Met *m);
 
 Wide bvh_wide(Mem *mem, const Bvh *b, unsigned threads);
 Wide bvh_wide_over(Mem *mem, Tri3s tris, unsigned threads);    // and of the tree it is made of nothing stays
+Wide bvh_wide_of(Mem *mem, TriPlaces tris, unsigned threads);  // the same of triangles where they lie
 bool wide_ray(const Wide *w, V3 o, V3 d, float far, Hit *out);
 /// The nearest that `sees` says yes to, in what hangs under node `under` (0: all).
 bool wide_first(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees sees, void *of, Met *out);
@@ -101,9 +117,15 @@ size_t moving_bytes(const Moving *m);
 #define UNMADE __attribute__((uninitialized))
 // A tree by boxes and middles, of bvh.c for boxes.
 typedef struct { _Alignas(16) Lanes lo, hi; } Bx;
-LIST(Bx, Bxs);
-LIST(Lanes, Lanes4s);
-BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned threads);
+/// What a tree is made by: the box of a triangle and its middle, nine numbers side by side. They are read four at a time, so behind the last lies one more.
+typedef struct { float lo[3], hi[3], mid[3]; } TreeBox;
+LIST(TreeBox, TreeBoxes);
+/// A list of `n` of them, and the one behind.
+static inline void tree_boxes(Mem *mem, TreeBoxes *o, size_t n) { SIZED(mem, *o, n + 1); memset(&o->p[n], 0, sizeof *o->p); o->n = n; }
+/// `boxes` lie in `its`, and go as soon as the branches are found: before all of them are laid in one list.
+BvhNodes tree_over(Mem *mem, Mem *its, TreeBoxes *boxes, Ids *order, unsigned threads);
+/// The branches over triangles where they lie; `order` gets which of them each leaf has.
+BvhNodes tree_places(Mem *mem, const TriPlaces *tris, Ids *order, unsigned threads);
 /// Up to four nodes that cover inner node `i`, the largest opened first; how many.
 size_t tree_kids(const BvhNodes *nodes, uint32_t i, uint32_t out[4]);
 static inline float box_area(V3 lo, V3 hi) { V3 d = sub(hi, lo); return d.c[0] < 0.f ? 0.f : 2.f * (d.c[0] * d.c[1] + d.c[1] * d.c[2] + d.c[2] * d.c[0]); }

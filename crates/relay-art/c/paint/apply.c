@@ -140,8 +140,8 @@ typedef struct { Mem mem; Worked *w; } Noise;
 typedef struct { ShelfKey key; int kind; void *thing; size_t bytes; uint64_t used; } Held;
 LIST(Held, Helds);
 struct SheetKept { Mem mem; pthread_mutex_t lock; Helds all; size_t held[KEEP_KINDS]; uint64_t clock; Shelf *shelf; };
-// 384 MB holds every pattern of three models of 2048 px.
-static const size_t MOST_HELD[KEEP_KINDS] = {(size_t)300 << 20, (size_t)384 << 20, (size_t)320 << 20};
+// 256 MB holds every pattern of two models of 2048 px.
+static const size_t MOST_HELD[KEEP_KINDS] = {(size_t)300 << 20, (size_t)256 << 20, (size_t)320 << 20};
 // So much for the models painted before, once another is: a recipe of many had a gigabyte of the last ones in memory beside the one it was at. Small
 // ones still have room; of a large one the bake and the painting are on the disk, and its patterns are worked out again.
 static const size_t MOST_OLD[KEEP_KINDS] = {(size_t)64 << 20, (size_t)64 << 20, (size_t)64 << 20};
@@ -232,6 +232,7 @@ static void shed(SheetKept *k, uint64_t since, const ShelfKey *key) {
     for (size_t i = 0; i < gone.n; i++) drop(gone.p[i].kind, gone.p[i].thing);
     mem_close(&own);
 }
+void sheet_kept_shed(SheetKept *k) { shed(k, UINT64_MAX, &(ShelfKey){{0}}); }
 static uint64_t clock_of(SheetKept *k) { if (!k) return 0; pthread_mutex_lock(&k->lock); const uint64_t at = k->clock; pthread_mutex_unlock(&k->lock); return at; }
 static size_t baked_bytes(Baked *b) { return mem_held(&b->mem) + mem_held(&b->probed); }
 
@@ -257,6 +258,11 @@ static void told_mesh(blake3_hasher *h, const Mesh *m, bool few) {
         for (size_t k = 0; k < sizeof FEW / sizeof *FEW && !is; k++) is = !strcmp(l->name, FEW[k]);
         if (is) told_layer(h, l);
     }
+}
+static void told_ways(blake3_hasher *h, const HighWays *w) {
+    if (!w->corner.n && !w->point.n) return;
+    told(h, w->corner.p, w->corner.n * sizeof(V3));
+    told(h, w->point.p, w->point.n * sizeof(V3));
 }
 static void told_coats(blake3_hasher *h, Mem *own, const Coats *c) {
     Bytes b = {0};
@@ -304,6 +310,7 @@ static const char *detail_made(Call *c) {
 }
 static void ready(Call *c, float cage) {
     c->detail->ready = bake_high(&c->own, c->detail->mesh, c->detail->from->own, c->mesh, cage, c->with->threads);
+    bake_high_ways(c->detail->ready, c->detail->from->ways);
 }
 
 static Coat coat_copy(Mem *m, const Coat *c);
@@ -352,13 +359,27 @@ static ShelfKey field_key(Mem *own, const ShelfKey *key, const Field *f) {
     return shelf_key_with(key, b.p, b.n);
 }
 
-static void baked_pack(Mem *m, Bytes *o, const Baked *b) {
-    SHELF_LIST(m, o, b->layout.uv); SHELF_LIST(m, o, b->layout.flat); SHELF_LIST(m, o, b->layout.piece); SHELF_ONE(m, o, b->layout.said);
-    SHELF_LIST(m, o, b->tangent); SHELF_LIST(m, o, b->faces);
-    uint32_t has = b->has_high;
-    SHELF_ONE(m, o, has); SHELF_ONE(m, o, b->cage); SHELF_ONE(m, o, b->missed);
+/// Poured out as it goes: of a picture of 4096 px it is 280 MB, which lay in memory twice beside what it is of.
+static void baked_pack(ShelfPour *to, const Baked *b) {
+#define LISTED(list) shelf_pour_list(to, list.p, list.n, sizeof *list.p)
+    enum { FULL = 1 << 20 };
+    Mem own;
+    Bytes o = {0};
+    const uint32_t has = b->has_high;
+    mem_open(&own);
+    LISTED(b->layout.uv); LISTED(b->layout.flat); LISTED(b->layout.piece);
+    SHELF_ONE(&own, &o, b->layout.said);
+    shelf_pour(to, &o);
+    LISTED(b->tangent); LISTED(b->faces);
+    SHELF_ONE(&own, &o, has); SHELF_ONE(&own, &o, b->cage); SHELF_ONE(&own, &o, b->missed);
     // No more of its pixels than are on the model.
-    for (size_t i = 0; i < b->hits.n; i++) if (AT(b->faces, i) != NONE) SHELF_ONE(m, o, b->hits.p[i]);
+    for (size_t i = 0; i < b->hits.n; i++) {
+        if (AT(b->faces, i) != NONE) SHELF_ONE(&own, &o, b->hits.p[i]);
+        if (o.n >= FULL) shelf_pour(to, &o);
+    }
+    shelf_pour(to, &o);
+    mem_close(&own);
+#undef LISTED
 }
 static Baked *baked_new(void) { Baked *b = again_memory(sizeof(Baked), offsetof(Baked, mem)); mem_open(&b->probed); return b; }
 static bool baked_unpack(Baked *b, ShelfRead *r, const Mesh *mesh, size_t side, bool high) {
@@ -447,7 +468,7 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
         b->has_high = true;
     }
     *bake_ms = ms(at);
-    if (shelf && shelf->dir && now() - start >= shelf->worth) { Bytes o = {0}; baked_pack(&own, &o, b); shelf_put(shelf, "baked", key, &o); }
+    if (shelf && shelf->dir && now() - start >= shelf->worth) { ShelfPour to; shelf_pour_begin(&to, shelf, "baked", key); baked_pack(&to, b); shelf_pour_end(&to); }
     mem_close(&own);
     return b;
 }
@@ -475,7 +496,8 @@ static void probe_in(Call *c, Mem *own, const Sheet *t, Baked *b, const Model *m
     for (size_t i = 0; i < wanted->n; i++) if (!found_out(&all, &wanted->p[i])) PUSH(own, missing, wanted->p[i]);
     if (had == b->probes.n && all.n == had && !missing.n) return;
     size_t side = t->rough ? 256 : t->size == 4096 ? 1536 : t->size / 2 > 256 ? t->size / 2 : 256;
-    Probes made = bake_probes(own, model, c->detail ? c->detail->ready : NULL, missing, side, c->with->threads);
+    Detail *d = c->detail;
+    Probes made = (d && d->sets == 1 ? bake_probes_last : bake_probes)(own, model, d ? d->ready : NULL, missing, side, c->with->threads);
     bool worth = shelf && shelf->dir && now() - at >= shelf->worth;
     for (size_t i = 0; i < made.n; i++) {
         PUSH(own, all, made.p[i]);
@@ -603,7 +625,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     told(&h, dense.p, dense.n * 4);
     told(&h, s->on.p, s->on.n);
     told_mesh(&h, c->mesh, true);
-    if (d) { TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); }
+    if (d) { TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); told_ways(&h, &d->from->ways); }
     ShelfKey key = told_all(&h);
     float uv_ms = 0.f, bake_ms = 0.f;
     Baked *b = bake(c, t, s->on, dense, &key, &uv_ms, &bake_ms, &why);
@@ -631,11 +653,21 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     if (d && !--d->sets) bake_high_bare(d->ready);
     bake_ms += ms(at);
 
-    // The patterns this painting runs, with what an earlier one worked out of them on this bake. Each is a number a pixel: of a picture of
-    // 4096 px only the first ten are kept, or they would take more than all else.
-    size_t side = t->size, most_ = ((size_t)640 << 20) / (side * side * 4);
-    Patterns patterns = {0};
-    for (size_t i = 0; i < coats.n; i++) EACH_FIELD(coats.p[i], f) patterns_of(&own, &patterns, f);
+    // The patterns this painting runs, with what an earlier one worked out of them on this bake. Each is a number a pixel, 64 MB of a picture of
+    // 4096 px. Those the heights and the colours both ask for come first, which would be worked out twice within this very painting; the others are
+    // of use to the next one alone, and take half the room.
+    const size_t side = t->size, each = side * side * 4;
+    Patterns patterns = {0}, tall = {0}, all_ = {0};
+    for (size_t i = 0; i < coats.n; i++) {
+        const Coat *a = coats.p[i];
+        if (a->height) { patterns_of(&own, &tall, a->height); patterns_of(&own, &tall, a->mask); }
+        EACH_FIELD(a, f) if (f != a->height) patterns_of(&own, &all_, f);
+    }
+    for (size_t i = 0; i < all_.n; i++) if (in_patterns(&tall, &all_.p[i])) PUSH(&own, patterns, all_.p[i]);
+    const size_t twice_ = patterns.n, room[2] = {((size_t)640 << 20) / each, ((size_t)256 << 20) / each};
+    for (size_t i = 0; i < tall.n; i++) if (!in_patterns(&patterns, &tall.p[i])) PUSH(&own, patterns, tall.p[i]);
+    for (size_t i = 0; i < all_.n; i++) if (!in_patterns(&patterns, &all_.p[i])) PUSH(&own, patterns, all_.p[i]);
+    const size_t most_ = twice_ > room[1] ? (twice_ < room[0] ? twice_ : room[0]) : room[1];
     if (patterns.n > most_) patterns.n = most_;
     Kepts worked = {0};
     struct { ShelfKey key; Noise *n; } *noise = NULL;
@@ -855,6 +887,7 @@ static const char *apply(Call *c, Mesh *mesh, Words *mats, SheetPaint paint, Map
             for (size_t i = 0; i < d->names.n; i++) told(&h, d->names.p[i], strlen(d->names.p[i]));
             if (mesh_wrong(d->mesh)) return "the detailed model is no mesh of triangles";
             told_mesh(&h, d->mesh, false);
+            told_ways(&h, &d->ways);
             high = told_all(&h);
         }
     }

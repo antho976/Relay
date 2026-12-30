@@ -18,7 +18,8 @@ static float off(const Stitched *s, V2 p, float *along) {
 
 /// Sides of faces that go together, in the order they came: the first and last of each lot, and the next after each.
 typedef struct { Table t; Ids first, last, next; Mem *m; } Lots;
-static Lots lots(Mem *m, size_t many) { Lots l = {.t = table_new(m, many), .m = m}; SIZED(m, l.next, many); FILL(l.next, UINT32_MAX); return l; }
+/// Room for `many` sides, and for `keys` lots of them to begin with: a table for every side of a figure of which only the clothes are sewn was 128 MB.
+static Lots lots(Mem *m, size_t many, size_t keys) { Lots l = {.t = table_new(m, keys), .m = m}; SIZED(m, l.next, many); FILL(l.next, UINT32_MAX); return l; }
 static void lots_put(Lots *l, uint64_t a, uint64_t b, uint64_t c, uint32_t what) {
     uint32_t is = *table_at(&l->t, a, b, c, (uint32_t)l->first.n);
     if (is == l->first.n) { PUSH(l->m, l->first, what); PUSH(l->m, l->last, what); return; }
@@ -67,7 +68,9 @@ Seams *sewn_seams(Mem *m, const Mesh *mesh) {
     Table same = table_new(&own, mesh->at.n);
     SIZED(&own, w.at, n * 3);
     for (size_t c = 0; c < n * 3; c++) w.at.p[c] = *table_place(&same, AT(mesh->at, AT(mesh->corners, c)), (uint32_t)c);
-    w.sides = lots(&own, n * 3);
+    size_t cloth = 0;
+    for (size_t f = 0; f < n; f++) cloth += w.is[f] != 0.f;
+    w.sides = lots(&own, n * 3, cloth * 3 / 2);
     for (size_t c = 0; c < n * 3; c++) if (w.is[c / 3] != 0.f) { uint64_t k[3]; ends(&w, c, k); lots_put(&w.sides, k[0], k[1], k[2], (uint32_t)c); }
     Ids whose = {0};
     SIZED(&own, whose, n);
@@ -98,8 +101,10 @@ Seams *sewn_seams(Mem *m, const Mesh *mesh) {
     copy(s->flat.p, w.uv.p, n * 3 * sizeof(V2));
     // Along each line, from one side to the next; both pieces at a seam count it the same way.
 #define KIND(c) ((uint8_t)place((double)AT(code, c)))
-    Lots starts = lots(&own, n * 3);
-    Table over = table_new(&own, n);
+    size_t lines = 0;
+    for (size_t c = 0; c < n * 3; c++) lines += code.p[c] != 0.f;
+    Lots starts = lots(&own, n * 3, lines);
+    Table over = table_new(&own, lines);
     Ids marked = {0};
     for (size_t c = 0; c < n * 3; c++) if (code.p[c] != 0.f) {
         PUSH(&own, marked, (uint32_t)c);

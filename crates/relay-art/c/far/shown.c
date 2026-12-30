@@ -165,9 +165,9 @@ bool afar_shown(Mem *m, const AfarFacts *f, const Material *sheet, const AfarEye
     Material o = *sheet;
     LIST(Picture, Pictures);
     Pictures pics = {0};
-    PUSH(m, pics, ((Picture){WIDE, tall, color.p}));
-    PUSH(m, pics, ((Picture){WIDE, tall, orm.p}));
-    if (s.glow) PUSH(m, pics, ((Picture){WIDE, tall, glow.p}));
+    PUSH(m, pics, ((Picture){.wide = WIDE, .high = tall, .px = color.p}));
+    PUSH(m, pics, ((Picture){.wide = WIDE, .high = tall, .px = orm.p}));
+    if (s.glow) PUSH(m, pics, ((Picture){.wide = WIDE, .high = tall, .px = glow.p}));
     o.color_map = material_laid(&pics.p[0], 1.f);
     o.orm_map = material_laid(&pics.p[1], 1.f);
     o.normal_map = (MatLaid){0};

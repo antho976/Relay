@@ -355,7 +355,8 @@ double loop_area2(D2s at) {
 static float apart2(V3 a, V3 b) { V3 d = sub(a, b); return dot(d, d); }
 static bool up(V3 x, V3 y, V3 z, V3 way) { return dot(cross(sub(y, x), sub(z, x)), way) > 0.f; }
 
-Mesh mesh_triangulate(Mem *mem, const Mesh *m) {
+/// `its`: whose the mesh is, when nobody asks for it any more: each of its lists goes as soon as it was read.
+static Mesh cut_up(Mem *mem, const Mesh *m, Mem *its) {
     Mem own;
     mem_open(&own);
     Ids corners = {0}, faces = {0};
@@ -398,15 +399,25 @@ Mesh mesh_triangulate(Mem *mem, const Mesh *m) {
     }
 #undef TRI
     Mesh o = {0};
-    SIZED(mem, o.at, m->at.n);
-    copy(o.at.p, m->at.p, m->at.n * sizeof *o.at.p);
+    if (its) { mem_hand(mem, its, m->at.p); o.at = m->at; }
+    else { SIZED(mem, o.at, m->at.n); copy(o.at.p, m->at.p, m->at.n * sizeof *o.at.p); }
     SIZED(mem, o.from, faces.n + 1);
     for (size_t f = 0; f <= faces.n; f++) o.from.p[f] = (uint32_t)f * 3;
     SIZED(mem, o.corners, corners.n);
     for (size_t c = 0; c < corners.n; c++) o.corners.p[c] = AT(m->corners, corners.p[c]);
-    Ids all = {0};
-    if (m->layers.n) { SIZED(&own, all, m->at.n); for (size_t v = 0; v < all.n; v++) all.p[v] = (uint32_t)v; }
-    o.layers = layers_pick(mem, m, all, faces, corners);
+    if (its) mem_drop(its, m->corners.p);
+    if (its) o.layers = layers_pick_last(mem, its, m, faces, corners);
+    else {
+        Ids all = {0};
+        if (m->layers.n) { SIZED(&own, all, m->at.n); for (size_t v = 0; v < all.n; v++) all.p[v] = (uint32_t)v; }
+        o.layers = layers_pick(mem, m, all, faces, corners);
+    }
     mem_close(&own);
+    return o;
+}
+Mesh mesh_triangulate(Mem *mem, const Mesh *m) { return cut_up(mem, m, NULL); }
+Mesh mesh_triangulate_last(Mem *mem, Mem *its, Mesh *m) {
+    Mesh o = cut_up(mem, m, its);
+    *m = (Mesh){0};
     return o;
 }

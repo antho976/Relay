@@ -202,11 +202,13 @@ bool duty_texels(Duty *a, const char *rel, const char *name, SheetTexels *to) {
     return unknown(a, made.r.recipe, &only) ? false : WRONG(a, "%s has no texture(): its places in a picture are of one, a.texture({\"Bronze\": tex.layer(color=\"#808080\")}, size=2048)", name);
 }
 bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
-    BuiltHow how = {.of = a, .go_on = duty_goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends};
+    BuiltHow how = {.of = a, .go_on = duty_goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends, .said_only = a->said_only};
     MakeWrong w;
     static const Words ALL;
     if (!only) only = &ALL;
     if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
+    // What the place is laid by and what is checked after wants the room, and asks for no scan.
+    scan_rest(a->tool->kit.scans);
     return !unknown(a, out->r.recipe, only);
 }
 

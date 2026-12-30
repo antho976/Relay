@@ -71,7 +71,8 @@ AfarLike afar_like(const AfarScene *real, const AfarScene *mesh, const AfarSheet
 void afar_held(const AfarScene *real, const Mesh *mesh, const AfarPics *p, AfarFacts *f, unsigned threads) {
     Mem own;
     mem_open(&own);
-    const Picture color = {p->side, p->side, p->color.p}, normal = {p->side, p->side, p->normal.p}, orm = {p->side, p->side, p->orm.p};
+    const Picture color = {.wide = p->side, .high = p->side, .px = p->color.p}, normal = {.wide = p->side, .high = p->side, .px = p->normal.p};
+    const Picture orm = {.wide = p->side, .high = p->side, .px = p->orm.p};
     const AfarSheet sheet = {.f = *f, .color = &color, .normal = &normal, .orm = &orm};
     const AfarScene *made = NULL;
     if (mesh) {

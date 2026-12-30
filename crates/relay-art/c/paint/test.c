@@ -446,6 +446,32 @@ static void detailed(void) {
     for (size_t i = 0; i < one.n; i++) hits += one.p[i].face != UINT32_MAX;
     if (!hits || one.n != two.n || memcmp(one.p, two.p, one.n * sizeof *one.p) || memcmp(&missed[0], &missed[1], 4)) SAY("other rays meet it the second time\n");
     for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(b, k).small.v.p, a.p[k].small.v.n * 4)) SAY("the shape is felt otherwise the second time\n");
+    // Who asks last has its trees go between the rays in and those out, and is told the same.
+    const Probes last = bake_probes_last(&own, &of, h, asks, SIDE, 3);
+    for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(last, k).small.v.p, a.p[k].small.v.n * 4)) SAY("who asks last feels it otherwise\n");
+    if (mem_held(&m) > 65536) SAY("%zu bytes are held after the last\n", mem_held(&m));
+    // The ways of its corners told beside it, a corner's own for some and a point's for others, are as good as a layer of them.
+    Mesh whole_ = {0}, bare = {0}, sculpted = model(&own, 2, 30, 0.004f);
+    HighWays ways = {0};
+    Data turned = {.kind = OF_V3, .v3 = {0}};
+    for (size_t v = 0; v < sculpted.at.n; v++) PUSH(&own, ways.point, unit(add(AT(sculpted.at, v), v3(.1f, .2f, .3f))));
+    for (size_t c = 0; c < sculpted.corners.n; c++) PUSH(&own, turned.v3, AT(ways.point, AT(sculpted.corners, c)));
+    if (!mesh_set(&own, &sculpted, "normal", BY_CORNER, &turned)) SAY("no ways\n");
+    mesh_add(&own, &whole_, &fine);
+    const Layer *n_ = mesh_layer(&fine, "normal");
+    if (!n_) SAY("a model without ways\n");
+    ways.corner = n_->data.v3;
+    mesh_add(&own, &whole_, &sculpted);
+    bare = mesh_copy(&own, &whole_);
+    for (size_t i = 0; i < bare.layers.n; i++) if (!strcmp(bare.layers.p[i].name, "normal")) bare.layers.p[i].name = "none";
+    High *with = bake_high(&m, &whole_, 4, &low, 0.f, 2), *told = bake_high(&m, &bare, 4, &low, 0.f, 2);
+    bake_high_ways(told, ways);
+    const Unders x = bake_under(&own, &of, with, faces, SIDE, 2, &missed[0]), y = bake_under(&own, &of, told, faces, SIDE, 2, &missed[1]);
+    size_t both[2] = {0};
+    for (size_t i = 0; i < x.n; i++) if (x.p[i].face != UINT32_MAX) both[x.p[i].face >= faces_of(&fine)]++;
+    if (!both[0] || !both[1] || x.n != y.n || memcmp(x.p, y.p, x.n * sizeof *x.p)) SAY("ways told beside a model are others than its own: %zu, %zu\n", both[0], both[1]);
+    bake_high_bare(with);
+    bake_high_bare(told);
     mem_close(&m); mem_close(&own);
 }
 /// The edge of a round spot on a sheet is as far as it is, by the tree as by looking at every place of it, on one thread and on four; and what runs down does.
@@ -702,6 +728,19 @@ static void all(void) {
         const ShelfKey key = shelf_key("note", 4), large = shelf_key("large", 5); Bytes b = {0}, got;
         for (int i = 0; i < 9000; i++) bytes_put(&m, &b, "x", 1);
         shelf_put(&shelf, "size", &key, &(Bytes){(uint8_t *)"note", 4, 4});
+        // Poured out in pieces it is the same as put there whole, and with nowhere to lie it is nothing.
+        shelf_put(&shelf, "asset", &large, &b);
+        Bytes is, few = {0}; ShelfPour to; Shelf none = {0};
+        if (!shelf_get(&m, &shelf, "asset", &large, &is) || is.n != b.n) SAY("what was put on the shelf is not there\n");
+        for (int i = 0; i < 2; i++) {
+            shelf_pour_begin(&to, i ? &none : &shelf, "asset", &large);
+            bytes_put(&m, &few, b.p, 8000);
+            shelf_pour(&to, &few);
+            if (few.n) SAY("what was poured is still there\n");
+            shelf_pour_list(&to, b.p, 100, 4);
+            shelf_pour_end(&to);
+        }
+        if (!shelf_get(&m, &shelf, "asset", &large, &got) || got.n != 8408 || memcmp(got.p, b.p, 8000) || memcmp(got.p + 8008, b.p, 400)) SAY("what was poured is another thing\n");
         shelf_put(&shelf, "asset", &large, &b);
         if (!shelf_trim(dir, 4096, &freed) || shelf_get(&m, &shelf, "asset", &large, &got) || !shelf_get(&m, &shelf, "size", &key, &got)) SAY("a note went before what is large\n");
         // What was made just now had to go: that is said, and once.

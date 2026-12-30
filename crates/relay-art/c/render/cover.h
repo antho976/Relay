@@ -14,7 +14,8 @@
 typedef struct { uint8_t c[8]; } TileDot;
 LIST(TileDot, TileDots);
 enum { TILE_LEVELS = 34 };
-typedef struct { size_t levels, side[TILE_LEVELS]; TileDots px[TILE_LEVELS]; } Tile;
+/// `px` is empty where a large one is held in less room (render/tight.c): the first four numbers of each point in one picture, the others in a second.
+typedef struct { size_t levels, side[TILE_LEVELS]; TileDots px[TILE_LEVELS]; Picture tight[TILE_LEVELS][2]; } Tile;
 typedef struct { float c[7]; } TileAt;
 /// What the graphics card is told of a cover and of water (gpu/gpu.h); it looks into them. False: they are none of those made here.
 bool laid_cover_told(Mem *mem, const Cover *c, GpuCover *out);
@@ -23,6 +24,8 @@ GpuTile laid_tile_told(Mem *mem, const Tile *t);
 /// `color` is square. `normal` and `orm` may be null, and are left out where they are not as large. `holes`: how open it lies is how much
 /// of it there is, its picture's alpha.
 Tile *laid_tile(Mem *mem, const Picture *color, const Picture *normal, const Picture *orm, bool holes, unsigned threads);
+/// Then holds what is large of it in a third of the room, every point as it was. Not while anyone looks at it.
+void laid_tight(Mem *mem, Tile *t, unsigned threads);
 /// At a place in turns of it, as coarse as `foot` turns.
 TileAt laid_at(const Tile *t, float u, float v, float foot);
 size_t laid_bytes(const Tile *t);

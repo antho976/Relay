@@ -68,7 +68,43 @@ Tile *laid_tile(Mem *mem, const Picture *color, const Picture *normal, const Pic
     }
     return t;
 }
-size_t laid_bytes(const Tile *t) { size_t sum = 0; for (size_t i = 0; i < t->levels; i++) sum += t->px[i].n * sizeof(TileDot); return sum; }
+typedef struct { const TileDot *px; Rgba *to[2]; } Halves;
+static void halved(void *of, size_t from, size_t to) {
+    const Halves *w = of;
+    for (size_t i = from; i < to; i++) for (int k = 0; k < 2; k++) memcpy(w->to[k][i].c, w->px[i].c + k * 4, 4);
+}
+void laid_tight(Mem *mem, Tile *t, unsigned threads) {
+    for (size_t l = 0; l < t->levels; l++) {
+        const size_t n = t->px[l].n, side = t->side[l];
+        if (n < 1 << 16) return;
+        Mem own;
+        mem_open(&own);
+        Rgbas two[2] = {{0}, {0}};
+        SIZED(&own, two[0], n);
+        SIZED(&own, two[1], n);
+        share(n, 1 << 16, threads, halved, &(Halves){t->px[l].p, {two[0].p, two[1].p}});
+        Picture is[2];
+        bool less = true;
+        for (int k = 0; k < 2 && less; k++) less = picture_tight(mem, &(Picture){.wide = side, .high = side, .px = two[k].p}, threads, &is[k]);
+        mem_close(&own);
+        if (!less) continue;
+        memcpy(t->tight[l], is, sizeof is);
+        LET_GO(mem, t->px[l]);
+    }
+}
+static inline TileDot dot_at(const Tile *t, size_t level, size_t x, size_t y) {
+    const Picture *p = t->tight[level];
+    const Rgba a = picture_dot(&p[0], x, y), b = picture_dot(&p[1], x, y);
+    TileDot o;
+    memcpy(o.c, a.c, 4);
+    memcpy(o.c + 4, b.c, 4);
+    return o;
+}
+size_t laid_bytes(const Tile *t) {
+    size_t sum = 0;
+    for (size_t i = 0; i < t->levels; i++) sum += t->tight[i][0].bits ? picture_bytes(&t->tight[i][0]) + picture_bytes(&t->tight[i][1]) : t->px[i].n * sizeof(TileDot);
+    return sum;
+}
 /// Which two points of `n` a place lies between, and how far on from the first.
 typedef struct { size_t a, b; float f; } Between;
 static inline Between between(float x, size_t n) {
@@ -83,8 +119,10 @@ TileAt laid_at(const Tile *t, float u, float v, float foot) {
     size_t n = t->side[level];
     // Its first row is its top.
     Between x = between(u, n), y = between(1.f - v, n);
-    const TileDots *px = &t->px[level];
-    const uint8_t *a = AT(*px, y.a * n + x.a).c, *b = AT(*px, y.a * n + x.b).c, *c = AT(*px, y.b * n + x.a).c, *d = AT(*px, y.b * n + x.b).c;
+    TileDot four[4];
+    if (t->tight[level][0].bits) for (int k = 0; k < 4; k++) four[k] = dot_at(t, level, k & 1 ? x.b : x.a, k & 2 ? y.b : y.a);
+    else for (int k = 0; k < 4; k++) four[k] = AT(t->px[level], (k & 2 ? y.b : y.a) * n + (k & 1 ? x.b : x.a));
+    const uint8_t *a = four[0].c, *b = four[1].c, *c = four[2].c, *d = four[3].c;
     float wa = (1.f - x.f) * (1.f - y.f) / 255.f, wb = x.f * (1.f - y.f) / 255.f, wc = (1.f - x.f) * y.f / 255.f, wd = x.f * y.f / 255.f;
     TileAt o;
     for (int k = 0; k < 7; k++) o.c[k] = (float)a[k] * wa + (float)b[k] * wb + (float)c[k] * wc + (float)d[k] * wd;
@@ -334,7 +372,16 @@ Cover *laid_cover(Mem *mem, const RCover *of, const Tile *const *tiles, size_t n
 GpuTile laid_tile_told(Mem *mem, const Tile *t) {
     LIST(const uint8_t *, Sides);
     Sides px = {0};
-    for (size_t i = 0; i < t->levels; i++) PUSH(mem, px, SPOT(t->px, i).p[0].c);
+    for (size_t i = 0; i < t->levels; i++) {
+        const TileDots *is = &SPOT(t->px, i);
+        TileDots whole_ = {0};
+        if (SPOT(t->tight, i)[0].bits) {
+            SIZED(mem, whole_, t->side[i] * t->side[i]);
+            for (size_t k = 0; k < whole_.n; k++) whole_.p[k] = dot_at(t, i, k % t->side[i], k / t->side[i]);
+            is = &whole_;
+        }
+        PUSH(mem, px, is->p[0].c);
+    }
     return (GpuTile){t->levels, t->side, px.p};
 }
 bool laid_cover_told(Mem *mem, const Cover *c, GpuCover *out) {

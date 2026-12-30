@@ -94,6 +94,24 @@ static uint64_t whole_of(const Mesh *m, float dist, size_t asks, unsigned thread
     Sum o = {1469598103934665603u};
     Mesh w = mesh_weld(&mem, m, dist, threads), c = mesh_compact(&mem, &w), t = mesh_triangulate(&mem, m);
     take_mesh(&o, &w); take_mesh(&o, &c); take_mesh(&o, &t);
+    // Without what lies on it a mesh is sewn up the same: its points, its corners and the layer that was asked for.
+    const Mesh bare = mesh_bare(&mem, m, m->layers.n ? m->layers.p[0].name : NULL), sewn = mesh_weld(&mem, &bare, dist, threads);
+    Mesh one = w;
+    if (one.layers.n) one.layers.n = 1;
+    Sum its = {1}, all_ = {1};
+    take_mesh(&its, &sewn);
+    take_mesh(&all_, &one);
+    if (its.h != all_.h) give_up("a bare mesh is sewn up another way");
+    // A mesh that goes while it is cut comes to the same one, and nothing of it is left.
+    Mem gone;
+    mem_open(&gone);
+    Mesh last = mesh_copy(&gone, m);
+    const Mesh cut_ = mesh_triangulate_last(&mem, &gone, &last);
+    Sum whole_ = {1}, listed = {1};
+    take_mesh(&whole_, &t);
+    take_mesh(&listed, &cut_);
+    if (whole_.h != listed.h || last.at.n || last.layers.n) give_up("a mesh cut list by list is another one");
+    mem_close(&gone);
     Flags keep = {0};
     for (size_t f = 0; f < faces_of(m); f++) PUSH(&mem, keep, f % 5 != 2);
     Mesh k = mesh_keep(&mem, m, keep);
@@ -261,6 +279,32 @@ static int truths(void) {
         bool a = bvh_ray(&b, p, d, FLT_MAX, &x), c = wide_ray(&w, p, d, FLT_MAX, &y);
         if (a != c || (a && fabsf(x.t - y.t) > 1e-3f * (1.f + x.t))) return printf("two trees, two answers: %g and %g\n", (double)x.t, (double)y.t), 1;
         met += a;
+    }
+    // Of triangles where they lie, corners shared or wide apart, some of them only: the same tree as of a list of them.
+    typedef struct { uint32_t salt; V3 at; } Apart;
+    typedef struct { uint32_t c[3], salt; } Named;
+    LIST(Apart, Aparts);
+    LIST(Named, Nameds);
+    Aparts wide_ = {0};
+    Nameds named = {0};
+    Ids odd_ = {0};
+    Tri3s half = {0};
+    for (size_t v = 0; v < t.at.n; v++) PUSH(&mem, wide_, ((Apart){7, AT(t.at, v)}));
+    for (size_t k = 0; k < tris.n; k++) PUSH(&mem, named, ((Named){{AT(t.corners, k * 3), AT(t.corners, k * 3 + 1), AT(t.corners, k * 3 + 2)}, 9}));
+    for (size_t k = 1; k < tris.n; k += 2) { PUSH(&mem, odd_, (uint32_t)k); PUSH(&mem, half, AT(tris, k)); }
+    TriPlaces some_ = mesh_places(t.at, t.corners);
+    some_.which = odd_.p;
+    some_.n = odd_.n;
+    const TriPlaces lies[3] = {mesh_places(t.at, t.corners), {.n = named.n, .at = &wide_.p->at, .corner = named.p, .at_step = sizeof(Apart), .corner_step = sizeof(Named)}, some_};
+    const Wide alone[2] = {bvh_wide_over(&mem, tris, 3), bvh_wide_over(&mem, half, 1)};
+    for (int kind = 0; kind < 3; kind++) for (unsigned threads = 1; threads < 6; threads += 4) {
+        const Wide *is = &alone[kind == 2], by = bvh_wide_of(&mem, lies[kind], threads);
+        for (int i = 0; i < 1000; i++) {
+            const V3 p = some(&s, 3.f), d = some(&s, 2.f);
+            Hit x = {0}, y = {0};
+            const bool one = wide_ray(is, p, d, FLT_MAX, &x), other = wide_ray(&by, p, d, FLT_MAX, &y);
+            if (one != other || (one && (x.t != y.t || x.tri != y.tri))) return puts("a tree over triangles where they lie is another one"), 1;
+        }
     }
     if (endless(&mem, &s)) return 1;
     size_t odds = 0;

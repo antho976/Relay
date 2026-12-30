@@ -27,6 +27,8 @@ typedef struct { const RTile *of; bool holes; const Tile *is; } Broad;
 LIST(Broad, Broads);
 typedef struct { const RTile *of; LookTile is; } Had;                                  // two recipes of one picture may have tiles of one name
 LIST(Had, Hads);
+typedef struct { DrawModel *model; Mem mem; } Heavy;
+LIST(Heavy *, Heavies);
 /// What was read for one picture, each once, and what it all was, for its key.
 typedef struct {
     Mem *m;
@@ -48,6 +50,7 @@ typedef struct {
     Notes left;                          // the clips of its figures that were not made for it, and whether those would put cloth right
     bool folds;
     bool plain;                          // only its look counts: nobody asks for a part of it by name (ask_thing)
+    Heavies heavy;                       // the triangles of the assets in it, which are most of what is held: each in memory of its own
     Doc *no;                             // why there is no picture
 } Reader;
 
@@ -118,25 +121,26 @@ static bool picture(void *of, const char *path, const Picture **out, const char 
     size_t cap = 0;
     Picture *p = mem_grow(r->m, NULL, &cap, 1, sizeof *p);
     if (!bytes_of(r, path, &b, why)) return false;
-    if (!look_picture(r->m, b.p, b.n, p, why)) { *why = ask_say(r->m, "%s: %s", path, *why); return false; }
+    if (!look_held(r->m, b.p, b.n, r->t->threads, p, why)) { *why = ask_say(r->m, "%s: %s", path, *why); return false; }
     PUSH(r->m, r->pictures, (Seen){path, p});
     *out = p;
     return true;
 }
-static bool unpacked(Mem *m, const Bytes *b, const Picture **out, const char **why) {
+/// `threads`: held tight, for a material; 0: as it is, to be made something of.
+static bool unpacked(Mem *m, const Bytes *b, unsigned threads, const Picture **out, const char **why) {
     size_t cap = 0;
     *out = NULL;
     if (!b->n) return true;
     Picture *p = mem_grow(m, NULL, &cap, 1, sizeof *p);
-    if (!look_picture(m, b->p, b->n, p, why)) return false;
+    if (!(threads ? look_held(m, b->p, b->n, threads, p, why) : look_picture(m, b->p, b->n, p, why))) return false;
     *out = p;
     return true;
 }
 /// The pictures of a tile side by side; the first that will not is told of.
-typedef struct { Mem *m; const Bytes *maps; const Picture **out; const char *why[4]; bool bad[4]; } Unpacking;
-static void unpack_some(void *of, size_t from, size_t to) { Unpacking *w = of; for (size_t k = from; k < to; k++) SPOT(w->bad, k) = !unpacked(w->m, &w->maps[k], &w->out[k], &SPOT(w->why, k)); }
-static bool unpacked_all(Mem *m, unsigned threads, const Bytes *maps, const Picture **out, size_t n, const char **why) {
-    Unpacking w = {.m = m, .maps = maps, .out = out};
+typedef struct { Mem *m; const Bytes *maps; const Picture **out; const char *why[4]; bool bad[4]; unsigned held; } Unpacking;
+static void unpack_some(void *of, size_t from, size_t to) { Unpacking *w = of; for (size_t k = from; k < to; k++) SPOT(w->bad, k) = !unpacked(w->m, &w->maps[k], w->held, &w->out[k], &SPOT(w->why, k)); }
+static bool unpacked_all(Mem *m, unsigned threads, bool held, const Bytes *maps, const Picture **out, size_t n, const char **why) {
+    Unpacking w = {.m = m, .maps = maps, .out = out, .held = held ? threads : 0};
     share(n, 1, threads, unpack_some, &w);
     for (size_t k = 0; k < n; k++) if (SPOT(w.bad, k)) { *why = SPOT(w.why, k); return false; }
     return true;
@@ -150,7 +154,7 @@ static bool tile_in(Reader *r, const RTile *t, LookTile *out, const char **why) 
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, 0, &a);
     if (!ok) *why = "it was stopped";
     *out = (LookTile){.metres = (float)t->metres};
-    if (ok) ok = unpacked_all(r->m, r->t->threads, a.maps, out->maps, 4, why);
+    if (ok) ok = unpacked_all(r->m, r->t->threads, true, a.maps, out->maps, 4, why);
     if (ok && a.grain.n) look_grain(&r->look, a.grain.p, a.grain.n, out->metres, a.strength, &out->grain);
     mem_close(&own);
     if (!ok) return false;
@@ -181,12 +185,15 @@ static bool wide_tile(Reader *r, const RRecipe *of, Text name, bool holes, const
     mem_open(&own);
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, r->small ? 256 : 0, &a);
     if (!ok) *why = "it was stopped";
-    if (ok) ok = unpacked_all(&own, r->t->threads, a.maps, p, 3, why);
+    if (ok) ok = unpacked_all(&own, r->t->threads, false, a.maps, p, 3, why);
     if (ok && !p[0]) { *why = "a tile without colour"; ok = false; }
-    if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes, r->t->threads);
+    Tile *laid = NULL;
+    if (ok) laid = laid_tile(r->m, p[0], p[1], p[2], holes, r->t->threads);
     else *why = ask_say(r->m, "%s", *why);
     mem_close(&own);
     if (!ok) return false;
+    laid_tight(r->m, laid, r->t->threads);
+    *out = laid;
     PUSH(r->m, r->laid, ((Broad){t, holes, *out}));
     return true;
 }
@@ -415,6 +422,15 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         ForgeLooks loose = {0};
         if (again && !a->scenic && !a->itself && !strchr(t->of, '.')) loose = unheld_looks(&made, &own, &a->parts, r->t->threads);
         for (size_t i = 0; i < loose.n; i++) PUSH(&made, said, ask_say(&made, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
+        if (!r->plain && !out->stand) {
+            cap = 0;
+            Heavy *h = mem_grow(r->m, NULL, &cap, 1, sizeof *h);
+            const MemRoot mesh_[] = {MEM_ROOT(out->mesh)};
+            h->model = out;
+            mem_open(&h->mem);
+            mem_part(&h->mem, &made, mesh_, 1);
+            PUSH(r->m, r->heavy, h);
+        }
         MEM_KEEP(r->m, &made, MEM_ROOT(*out), MEM_ROOT(*mats), MEM_ROOT(said));
         for (size_t i = 0; i < said.n; i++) PUSH(r->m, *notes, said.p[i]);
         return true;
@@ -611,7 +627,7 @@ bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *p
 LIST(const struct Figure *, Bodies);                  // one a thing of the picture: the figure it was made as; NULL for what is none
 typedef struct { const char *path; Bytes b; } File;
 LIST(File, Files);
-typedef struct { Reader *r; Givens given; Bodies bodies; FxAsks fx; const Material *floor; bool fresh; double asked; Text said; } Set;
+typedef struct { Reader *r; Givens given; Bodies bodies; FxAsks fx; const Material *floor; bool fresh; double asked; Text said; bool more; } Set;      // more: another picture is taken of it after this one
 static bool written(Reader *r, const Files *files, const char *kept, const char *key, Doc *v) {
     Mem *m = r->m;
     const char *why;
@@ -772,6 +788,18 @@ static const char *key_by(const Set *s, const char *name, const char *out, const
     blake3_hasher_update(&h, s->said.p, s->said.n);
     return hex(s->r->m, &h);
 }
+/// The scene has all the triangles of a mesh, or of all of them for NULL: the model's own go.
+static void lighter(void *of, const Mesh *mesh) {
+    Reader *r = of;
+    size_t left = 0;
+    for (size_t i = 0; i < r->heavy.n; i++) {
+        Heavy *h = r->heavy.p[i];
+        if (mesh && h->model->mesh.at.p != mesh->at.p) { r->heavy.p[left++] = h; continue; }
+        viewed_bare(h->model);
+        mem_close(&h->mem);
+    }
+    r->heavy.n = left;
+}
 static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     Reader *r = s->r;
     Mem *m = r->m;
@@ -793,7 +821,8 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
 
     double asked = s->asked, now = shoot_now(), made = now - asked;
     s->asked = now;
-    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf, .measure = r->t->measure};
+    if (r->t->maker->rest) r->t->maker->rest(r->t->maker->of);
+    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf, .measure = r->t->measure, .over = s->more ? NULL : lighter, .of = r};
     DrawOut d;
     if (!draw_ask(m, &kit, s->given.p, s->given.n, s->fx.p, s->fx.n, ask, lit ? &world : NULL, s->floor, &d, &why)) { fail(r, why); return NULL; }
     Doc *found = stuff_doc_get(d.report, "findings");
@@ -1154,6 +1183,7 @@ static Doc *several(Set *s, Ask *ask, const char *name, const Notes *notes) {
         one.camera = *e;
         one.cameras = (EyeAsks){0};
         one.out = folder_beside(m, whole, ask_say(m, ".%s.png", e->name));
+        s->more = i + 1 < ask->cameras.n;
         Doc *o = taken(s, &one, ask_say(m, "%s.%s", name, e->name), (Notes){0});
         if (!o) return NULL;
         const Doc *p = stuff_doc_get(o, "preview");
@@ -1297,6 +1327,7 @@ static Doc *rendered(Mem *m, const AskTool *t, const Json *req, double asked, bo
         if (r->runs.p[i].bodies) t->maker->dressed(r->runs.p[i].bodies);
     }
     *again = !v && r->left.n && !t->measure;
+    lighter(r, NULL);
     if (v && r->left.n) {
         const char *clips = r->left.p[0];
         for (size_t i = 1; i < r->left.n; i++) clips = ask_say(m, "%s, %s", clips, r->left.p[i]);

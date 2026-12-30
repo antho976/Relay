@@ -32,6 +32,7 @@ static inline uint32_t *table_at(Table *t, uint64_t a, uint64_t b, uint64_t c, u
         Table more = table_new(t->m, t->mask + 1);
         for (size_t i = 0; i <= t->mask; i++) if (t->p[i].v != UINT32_MAX) *table_spot(&more, t->p[i].k[0], t->p[i].k[1], t->p[i].k[2]) = t->p[i];
         more.used = t->used;
+        mem_drop(t->m, t->p);
         *t = more;
         e = table_spot(t, a, b, c);
     }

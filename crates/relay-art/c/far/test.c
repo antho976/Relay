@@ -29,7 +29,7 @@ static Picture blank(Mem *m, size_t side, Rgba **px) {
     Rgbas p = {0};
     SIZED(m, p, side * side);
     *px = p.p;
-    return (Picture){side, side, p.p};
+    return (Picture){.wide = side, .high = side, .px = p.p};
 }
 /// A ball of `r` metres in the middle: a picture from every side, by its equation.
 static void ball(int many) {
@@ -132,7 +132,7 @@ static void see(int side, char **at) {
         Bytes b = {0};
         if (!file_load(&m, at[1 + i], 1 << 28, &b, &w)) SAY("%s\n", w.why);
         if (b.n != (size_t)side * (size_t)side * 4) SAY("%s is another size\n", at[1 + i]);
-        p[i] = (Picture){(size_t)side, (size_t)side, (const Rgba *)b.p};
+        p[i] = (Picture){.wide = (size_t)side, .high = (size_t)side, .px = (const Rgba *)b.p};
     }
     for (int i = 0; i < 14; i++) k[i] = (float)atof(at[4 + i]);
     const AfarSheet s = {.f = {.is = k[0] > 0.f ? RSTAND_TURNING : RSTAND_IMPOSTOR, .views = (uint32_t)k[1], .frames = (uint32_t)k[2], .wide = (uint32_t)k[3], .all = k[4] > 0.f, .mid = v3(k[5], k[6], k[7]), .reach = k[8], .high = k[9], .cell = {{k[10], k[11]}}, .tilt = k[12]},

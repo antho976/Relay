@@ -242,9 +242,9 @@ float grid_value(const Grid *g, V3 p) {
 
 typedef struct { int64_t off; float w; } Tap;
 LIST(Tap, Taps);
-typedef struct { const Grid *g; Taps taps; size_t pad; float *out; } Blurring;
-static void blurring(void *of, size_t from, size_t to) {
-    Blurring *w = of;
+/// `out` holds `turns` layers: the one of number k lies at k % turns.
+typedef struct { const Grid *g; Taps taps; size_t pad, turns; Floats out; } Blurring;
+static void blurring(const Blurring *w, size_t from, size_t to) {
     const Grid *g = w->g;
     size_t nx = g->n[0], ny = g->n[1], nz = g->n[2], layer = nx * ny, pad = w->pad;
     Mem own;
@@ -255,7 +255,7 @@ static void blurring(void *of, size_t from, size_t to) {
     float *restrict tmp = tmp_.p, *restrict row = wide_.p;
 #define NEAR(at, n) (size_t)((int64_t)(at) + t->off < 0 ? 0 : (int64_t)(at) + t->off >= (int64_t)(n) ? (int64_t)(n) - 1 : (int64_t)(at) + t->off)
     for (size_t k = from; k < to; k++) {
-        float *restrict out = w->out + k * layer;
+        float *restrict out = SPAN(w->out, k % w->turns * layer, layer);
         memset(out, 0, layer * sizeof *out);
         memset(tmp, 0, layer * sizeof *tmp);
         // Up and down, whole layers at a time; then across each layer, and along each row.
@@ -283,8 +283,8 @@ static void blurring(void *of, size_t from, size_t to) {
 #undef NEAR
     mem_close(&own);
 }
-/// The numbers spread by a bell curve `s` metres wide.
-static Floats blurred(Mem *own, const Grid *g, float s, unsigned threads) {
+/// How the numbers are to be spread by a bell curve `s` metres wide.
+static Blurring blur_of(Mem *own, const Grid *g, float s) {
     // Past four times the grid all but its middle falls on the edges, however wide it is. Its strides are whole numbers of 64 bits: for one of 5e17 m
     // their sum went round, and the rows were made shorter than what was written in them.
     s = leastf(s / g->cell, 4.f * mostf((float)g->n[0], mostf((float)g->n[1], (float)g->n[2])));
@@ -299,22 +299,20 @@ static Floats blurred(Mem *own, const Grid *g, float s, unsigned threads) {
     }
     for (size_t i = 0; i < w.taps.n; i++) w.taps.p[i].w /= all;
     w.pad = (size_t)(r * step);
-    Floats out = {0};
-    SIZED(own, out, g->d.n);
-    w.out = out.p;
-    share(g->n[2], 2, threads, blurring, &w);
-    return out;
+    return w;
 }
 
-typedef struct { Grid *g; Floats soft; Flags edge; float r, uneven; uint32_t seed; } Wearing;
+typedef struct { const Blurring *blur; size_t from; } Blurs;
+static void blurring_from(void *of, size_t from, size_t to) { const Blurs *w = of; blurring(w->blur, w->from + from, w->from + to); }
+typedef struct { Grid *g; const Blurring *blur; size_t from; Flags edge; float r, uneven; uint32_t seed; } Wearing;
 static void wearing(void *of, size_t from, size_t to) {
     Wearing *w = of;
     Grid *g = w->g;
     size_t nx = g->n[0], layer = layer_of(g);
     float cell = g->cell, r = w->r, far = 1.f / (r * 14.f), near = 1.f / (r * 3.6f);
-    for (size_t k = from; k < to; k++) {
+    for (size_t k = w->from + from; k < w->from + to; k++) {
         float *d = SPAN(g->d, k * layer, layer);
-        const float *soft = SPAN(w->soft, k * layer, layer);
+        const float *soft = SPAN(w->blur->out, k % w->blur->turns * layer, layer);
         uint8_t *edge = SPAN(w->edge, k * layer, layer);
         for (size_t i = 0; i < layer; i++) {
             float by = soft[i] - d[i];
@@ -332,9 +330,22 @@ static void wearing(void *of, size_t from, size_t to) {
 void grid_worn(Mem *mem, Grid *g, float r, float uneven, uint32_t seed, unsigned threads) {
     Mem own;
     mem_open(&own);
-    Wearing w = {.g = g, .soft = blurred(&own, g, r * 0.52f, threads), .r = r, .uneven = uneven, .seed = seed};
+    // What is spread takes as much room as the grid. A layer is worn as soon as no other is still to be spread from it, so only as many lie there at once
+    // as the bell is wide, and some for each thread.
+    const size_t high = g->n[2], some = 8 * (size_t)(threads ? threads : 1), layer = layer_of(g);
+    Blurring blur = blur_of(&own, g, r * 0.52f);
+    blur.turns = blur.pad + some < high ? blur.pad + some : high;
+    SIZED(&own, blur.out, blur.turns * layer);
+    Wearing w = {.g = g, .blur = &blur, .r = r, .uneven = uneven, .seed = seed};
     w.edge = taken(mem, g, "edge");
-    share(g->n[2], 1, threads, wearing, &w);
+    for (size_t done = 0; w.from < high;) {
+        const size_t to = high - done < some ? high : done + some;
+        share(to - done, 2, threads, blurring_from, &(Blurs){&blur, done});
+        done = to;
+        const size_t worn = done == high ? high : done > blur.pad ? done - blur.pad : 0;
+        if (worn > w.from) share(worn - w.from, 1, threads, wearing, &w);
+        if (worn > w.from) w.from = worn;
+    }
     PUSH(mem, g->marks, (GridMark){"edge", w.edge});
     mem_close(&own);
 }
