@@ -686,7 +686,7 @@ WAYS = [  # name, what of the sound one, the harm, what a player sees, the check
     ("hull_shuts", nothing, hull_shuts, "one bumps into an open door", "collision"),
     ("weights_none", nothing, weights_none, "skin stays behind", "weights torn"),
     ("weights_wrong", nothing, weights_wrong, "skin drawn over the body", "weights torn"),
-    ("joint_off", nothing, joint_off, "a knee bends beside the leg", "joint torn"),
+    ("joint_off", nothing, joint_off, "a knee bends beside the leg", "joint torn sides"),
     ("slides", nothing, slides, "feet slide", "slide feet drift"),
     ("pops", nothing, pops, "a limb jerks", "jump pop"),
     ("loop_open", nothing, loop_open, "it jerks each time round", "loop"),

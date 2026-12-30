@@ -46,8 +46,10 @@ static double apart(const double a[6], const double b[6], double size) { double 
 static double like(const Bulk *a, const Bulk *b) {
     if (!(a->area > 0.) || !(b->area > 0.)) return 0.;
     const double k = b->area / a->area;
-    // Cut in other triangles they are of one make only where they are as large too.
-    if (a->tris != b->tris && fabs(k - 1.) > .02) return 0.;
+    // Two sides of one make may be cut in other triangles, so the shape has to say it more closely there.
+    const bool same = a->tris == b->tris;
+    const double give = same || fabs(k - 1.) < .02 ? .01 : .003;
+    if (!same && (a->tris > b->tris * 5 / 4 || b->tris > a->tris * 5 / 4) && fabs(k - 1.) > .02) return 0.;
     double x[2][3];
     for (int i = 0; i < 2; i++) {
         const double *c = (i ? b : a)->by, z = i ? 1. / k : 1.;
@@ -57,7 +59,7 @@ static double like(const Bulk *a, const Bulk *b) {
         x[i][2] = xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * xz) + xz * (xy * yz - yy * xz);
     }
     const double s = x[0][0];
-    if (!(s > 0.) || fabs(x[1][0] - s) > .01 * s || fabs(x[1][1] - x[0][1]) > .01 * s * s || fabs(x[1][2] - x[0][2]) > .01 * s * s * s) return 0.;
+    if (!(s > 0.) || fabs(x[1][0] - s) > give * s || fabs(x[1][1] - x[0][1]) > give * s * s || fabs(x[1][2] - x[0][2]) > give * s * s * s) return 0.;
     return sqrt(k);
 }
 static D3 across(D3 p, int axis, double at) { p.c[axis] = 2. * at - p.c[axis]; return p; }
@@ -125,7 +127,7 @@ void check_twins(CheckSpoilt *w) {
         // Of what does not fit no more than a few pieces: a model whose order is another says nothing.
         size_t out = 0;
         for (size_t i = 0; i < n; i++) out += AT(to[g], i) == PROBE_NONE;
-        if (x->fits < .5 || out > 4 + n / 10 || !out) continue;
+        if (x->fits < .4 || out > 4 + n / 10 || !out) continue;
         for (size_t i = 0; i < n; i++) for (size_t k = i + 1; k < n && AT(to[g], i) == PROBE_NONE; k++) {
             const Bulk *a = &l.p[i], *b = &l.p[k];
             if (AT(to[g], k) != PROBE_NONE) continue;

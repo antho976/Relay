@@ -12,7 +12,8 @@
 RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned threads);
 float judge_near_bone(const Figure *f, Pose g, size_t j, V3 p);     // how far a point is from a bone, a bone being the lines to those that hang on it
 
-// ---- stands.c: for check.c
+// ---- stands.c: for check.c and clip.c
+bool judge_is_leg(const char *name);
 void judge_stands(Mem *m, const Figure *f, Pose g, float tall, RigFindings *out);
 
 // ---- clip.c

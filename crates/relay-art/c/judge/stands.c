@@ -8,7 +8,7 @@ static bool has_word(const char *name, const char *word) {
     for (const char *c = name; *c; c++) { size_t k = 0; while (k < n && c[k] && (c[k] | 32) == word[k]) k++; if (k == n) return true; }
     return false;
 }
-static bool is_leg(const char *name) { return has_word(name, "thigh") || has_word(name, "leg") || has_word(name, "calf") || has_word(name, "shin"); }
+bool judge_is_leg(const char *name) { return has_word(name, "thigh") || has_word(name, "leg") || has_word(name, "calf") || has_word(name, "shin"); }
 #define SAY(check_, message_, fix_) PUSH(m, *out, (RigFinding){.check = check_, .message = message_, .fix = fix_})
 void judge_stands(Mem *m, const Figure *f, Pose g, float tall, RigFindings *out) {
     const size_t bones = f->joints.n;
@@ -20,7 +20,7 @@ void judge_stands(Mem *m, const Figure *f, Pose g, float tall, RigFindings *out)
         arms += has_word(b->name, "arm") || has_word(b->name, "hand");
         tails += has_word(b->name, "tail") || has_word(b->name, "wing") || has_word(b->name, "paw") || has_word(b->name, "hoof");
         // The first bone of a leg, and the last that hangs on it in a line: where it goes from there.
-        if (!is_leg(b->name) || (b->parent != NO_BONE && is_leg(AT(f->joints, b->parent).name))) continue;
+        if (!judge_is_leg(b->name) || (b->parent != NO_BONE && judge_is_leg(AT(f->joints, b->parent).name))) continue;
         float far = 0.f;
         V3 way = v3(0.f, 0.f, 0.f);
         for (size_t k = j + 1; k < bones; k++) {
