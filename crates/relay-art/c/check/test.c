@@ -3,12 +3,14 @@
 //   test file <n> <glb ..>     each file, whole and n times spoilt: checked, or its findings say it is none
 //   test places 1              where a finding says it is: read out of its words, and put into them
 //   test pairs <recipe>        of its things in pairs, the first has a fault and the second, much like it, has not: the check is the name's first word
+//   test auto <recipe>         farther versions that were chosen by lods="auto": there are some, and an export refuses none of them
 //   test told <recipe>         what is said of the faults of told.star: of the part that has most of them, with a place, and the line that called for it
 // run: places 1
 // run: rules 25000
 // run: told ../tests/whole/told.star
 // run: pairs ../tests/whole/pairs.star
 // run: far ../tests/whole/far.star
+// run: auto ../tests/whole/auto.star
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
 #include "check/toml.h"
@@ -189,6 +191,31 @@ static void far_gone(const char *path) {
     mem_close(&m);
     printf("%zu findings, one of a version that is too sparse\n", c.findings.n);
 }
+/// Which farther versions there are was the tool's own choice: it chooses none that it refuses.
+static void far_auto(const char *path) {
+    Mem m;
+    Bytes b = {0};
+    Wrong w;
+    MakeWrong wrong = {0};
+    BuiltRecipe r;
+    BuiltOnes ones = {0};
+    mem_open(&m);
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    if (!file_load(&m, path, 1 << 20, &b, &w)) SAY("%s\n", w.why);
+    PUSH(&m, b, 0);
+    b.n--;
+    if (!built_read(t, &m, "auto.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong) || ones.n < 3) SAY("%u: %s\n", wrong.line, wrong.message);
+    const CheckRules rules_ = check_usual();
+    for (size_t i = 0; i < ones.n; i++) {
+        const Built *is = ones.p[i].built;
+        CheckSaid c = check_asset(&m, is, ones.p[i].recipe, &rules_, 2);
+        for (size_t k = 0; k < c.findings.n; k++) if (c.findings.p[k].error && !strcmp(c.findings.p[k].check, "lod_lost")) SAY("%s: %s\n", ones.p[i].name, c.findings.p[k].message);
+        if (!is->far.n) SAY("%s has no farther version\n", ones.p[i].name);
+        printf("%s: %zu farther versions, the last of %zu triangles\n", ones.p[i].name, is->far.n, is->far.p[is->far.n - 1].tris);
+    }
+    make_close(t);
+    mem_close(&m);
+}
 static void pairs(const char *path) {
     Mem m;
     Bytes b = {0};
@@ -226,6 +253,7 @@ int main(int argc, char **argv) {
     else if (argc > 3 && !strcmp(argv[1], "file")) for (int i = 3; i < argc; i++) file(atoi(argv[2]), argv[i]);
     else if (argc == 3 && !strcmp(argv[1], "told")) told(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "far")) far_gone(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "auto")) far_auto(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "pairs")) pairs(argv[2]);
     else return 2;
     return 0;

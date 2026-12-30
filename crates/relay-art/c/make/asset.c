@@ -367,6 +367,13 @@ static void far_some(void *of, size_t from, size_t to) {
         AT(*f->wrong, i) = (Fault){why, f->w->a->span};
     }
 }
+/// Nobody would take the thing for the same one: most of a stuff that is more than a little of it is gone. An export refuses that (check/check.c, "lod_lost").
+static bool gone_much(const SolidGone *g) { return g->share > .75 && g->of_all > .05; }
+static bool lost_much(Mem *m, const Making *w, const Mesh *whole, const Mesh *far) {
+    const SolidGones g = solid_gone(m, whole, far, make_kinds(m, w->a, whole), w->threads);
+    for (size_t i = 0; i < g.n; i++) if (g.p[i].kind < w->a->parts.n && gone_much(&g.p[i])) return true;
+    return false;
+}
 static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *done, const Finished *f, const Words *mats, bool painted, const RStuffs *worn, MakeFiles *out) {
     static const double LEVEL[3] = {0.4, 0.15, 0.045};
     size_t faces = faces_of(&f->mesh), last = faces, made_ = 0;
@@ -414,6 +421,14 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             const Ids kind = make_kinds(w->m, w->a, &f->mesh);
             Why why = solid_sparser(&step, &f->mesh, n > 4 ? n : 4, solid_thin_far, NULL, kind, &fair, &mesh);
             if (why) { why = make_say(w->m, "%s", why); mem_close(&step); return why; }
+        }
+        // Which versions there are was chosen here, so none of them is one an export refuses: a tuft whose farthest one is a single flower is thinned
+        // by its triangles instead, and what cannot be had so few has one version less.
+        if (is_auto && lost_much(&step, w, &f->mesh, &mesh)) {
+            bool fair;
+            const size_t n = place((double)faces * much);
+            const Why why = any ? solid_sparser(&step, &f->mesh, n > 4 ? n : 4, solid_thin_far, NULL, make_kinds(w->m, w->a, &f->mesh), &fair, &mesh) : NULL;
+            if (!any || why || lost_much(&step, w, &f->mesh, &mesh)) { mem_close(&step); continue; }
         }
         if (painted && !moved) untinted(&step, &mesh);
         // One that saves next to nothing is one more file to load.

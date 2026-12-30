@@ -203,7 +203,7 @@ static const char STREET[] =
     "    stuff.append(b)\n"
     "tub = Asset(\"SM_NearTub1_NAME\")\n"
     "tub.add(world.prop(\"bucket\", size=(.62, .62, .46), seed=51), mats={\"Wood\": \"NearWood\", \"Iron\": \"NearIron\"})\n"
-    "tub.add(solid.lathe([(0, .30), (.26, .30), (.27, .36), (.12, .40), (0, .405)], seg=24).dense(.01).rough(.02, .08, seed=3), \"NearDirt\")\n"
+    "tub.add(solid.lathe([(0, .30), (.26, .30), (.27, .36), (.12, .40), (0, .405)], seg=24).dense(.014).rough(.02, .08, seed=3), \"NearDirt\")\n"
     "tub.add(world.plant(\"fern\", height=.62, n=13, seed=52), at=(0, 0, .36), mats={\"Leaves\": \"NearTubFern\"})\n"
     "tub.add(world.prop(\"pot\", style=\"jar\", size=(.30, .30, .30), seed=53), at=(.52, -.06, 0), mats={\"Clay\": \"NearClay\"})\n"
     "tub.add(world.plant(\"flowers\", height=.24, width=.46, n=30, seed=54), at=(.52, -.06, .22), mats={\"Leaves\": \"NearHerbs\", \"Petals\": \"NearPetals\"})\n"
