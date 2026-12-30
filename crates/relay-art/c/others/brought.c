@@ -90,7 +90,13 @@ static size_t number(const char *p, size_t n, double *out) {
     return i;
 }
 static bool real(Text t, double *out) { return t.n && number(t.p, t.n, out) == t.n && isfinite(*out) && fabs(*out) < 1e30; }
-static float light(double x) { x = x < 0. ? 0. : x > 1. ? 1. : x; return (float)(x <= .04045 ? x / 12.92 : pow((x + .055) / 1.055, 2.4)); }
+/// Of a place: nan and inf, as a scanner prints what it did not see, are NAN (`sound` takes that out).
+static bool spot(Text t, double *out) {
+    const size_t i = t.n && (*t.p == '-' || *t.p == '+');
+    if (t.n - i >= 3 && (!strncasecmp(t.p + i, "nan", 3) || !strncasecmp(t.p + i, "inf", 3))) { *out = (double)NAN; return true; }
+    return real(t, out);
+}
+static float light(double x) { x = !(x > 0.) ? 0. : x > 1. ? 1. : x; return (float)(x <= .04045 ? x / 12.92 : pow((x + .055) / 1.055, 2.4)); }
 
 // ---- .mtl
 static Stuff plain(Text name) { return (Stuff){.name = name, .color = {.8, .8, .8}, .rough = .5, .there = 1., .bump = 1.}; }
@@ -190,7 +196,7 @@ static bool obj(Body *b, const uint8_t *file, size_t n) {
         if (jot_alike(t, jot_t("v"))) {
             double x[7];
             size_t k = 0;
-            for (Text w; k < 7 && (w = word(&r)).n; k++) if (!real(w, &x[k])) return NO(b, "line %zu: a point with a number that is none: %.*s", r.line, (int)(w.n < 40 ? w.n : 40), w.p);
+            for (Text w; k < 7 && (w = word(&r)).n; k++) if (!spot(w, &x[k])) return NO(b, "line %zu: a point with a number that is none: %.*s", r.line, (int)(w.n < 40 ? w.n : 40), w.p);
             if (k < 3) return NO(b, "line %zu: a point of fewer than three numbers", r.line);
             PUSH(m, b->at, v3((float)x[0], (float)x[1], (float)x[2]));
             // Three more are its colour, as a screen has it.
@@ -260,8 +266,8 @@ static bool value(Reader *r, Order order, Num is, double *out) {
     if (order == AS_TEXT) {
         Text t;
         while (!(t = word(r)).n) if (!next_line(r)) return false;
-        // A normal of nothing is written as nan by some.
-        if (!real(t, out)) *out = 0.;
+        // Points nobody saw and normals of nothing are written as nan by some.
+        if (!real(t, out)) *out = (double)NAN;
         return true;
     }
     uint8_t b[8];
@@ -280,7 +286,7 @@ static bool value(Reader *r, Order order, Num is, double *out) {
         case F64: memcpy(out, &w, 8); break;
         default: *out = (double)w;
     }
-    if (!isfinite(*out) || fabs(*out) > 1e30) *out = 0.;
+    if (!(fabs(*out) <= 1e30)) *out = (double)NAN;
     return true;
 }
 static bool ply(Body *b, const uint8_t *file, size_t n) {
@@ -335,7 +341,7 @@ static bool ply(Body *b, const uint8_t *file, size_t n) {
                 if (!p->list) { if (!value(&r, order, p->is, &x)) return NO(b, "it is cut short"); v[p->means] = x; continue; }
                 double count;
                 if (!value(&r, order, p->count, &count)) return NO(b, "it is cut short");
-                if (count < 0. || count > 1e7) return NO(b, "a list of %.0f numbers", count);
+                if (!(count >= 0. && count <= 1e7)) return NO(b, "a list of %.0f numbers", count);
                 for (size_t q = 0; q < (size_t)count; q++) {
                     if (!value(&r, order, p->is, &x)) return NO(b, "it is cut short");
                     if (!l->faces) continue;
@@ -388,7 +394,7 @@ static bool stl(Body *b, const uint8_t *file, size_t n) {
         while (next_line(&r)) {
             if (!jot_alike(word(&r), jot_t("vertex"))) continue;
             double x[3];
-            for (int k = 0; k < 3; k++) if (!real(word(&r), &x[k])) return NO(b, "line %zu: a corner that is no three numbers", r.line);
+            for (int k = 0; k < 3; k++) if (!spot(word(&r), &x[k])) return NO(b, "line %zu: a corner that is no three numbers", r.line);
             if (at.n >= MOST_CORNERS) return NO(b, "it has more than %d corners", MOST_CORNERS);
             PUSH(m, at, v3((float)x[0], (float)x[1], (float)x[2]));
         }
@@ -403,7 +409,7 @@ static bool stl(Body *b, const uint8_t *file, size_t n) {
     for (size_t i = 0; i < at.n; i++) {
         V3 p = at.p[i];
         uint32_t w[3];
-        for (int k = 0; k < 3; k++) { if (!isfinite(p.c[k]) || fabsf(p.c[k]) > 1e30f) return NO(b, "a corner that is no number"); if (p.c[k] == 0.f) p.c[k] = 0.f; }
+        for (int k = 0; k < 3; k++) { if (!(fabsf(p.c[k]) <= 1e30f)) p.c[k] = NAN; if (p.c[k] == 0.f) p.c[k] = 0.f; }
         memcpy(w, p.c, 12);
         size_t h = (size_t)((w[0] * 0x9E3779B97F4A7C15u ^ w[1] * 0xC2B2AE3D27D4EB4Fu ^ w[2] * 0x165667B19E3779F9u) >> 20) & (room - 1);
         while (AT(table, h) != NONE_ && memcmp(&AT(b->at, AT(table, h)), &p, 12)) h = (h + 1) & (room - 1);
@@ -630,12 +636,35 @@ static const char *written(Mem *m, Body *b, Bytes *out) {
     SET(doc, "buffers", buffers);
     return probe_bound(m, doc, &f->bin, out);
 }
+/// A scanner writes NaN for what it did not see: a face at such a point goes, and the rest is read.
+static bool sound(Body *b) {
+    static const float FAR = 1e9f;
+    size_t kept = 0, to = 0;
+    const size_t faces = b->start.n;
+    for (size_t i = 0; i < b->at.n; i++) { V3 *p = &b->at.p[i]; for (int k = 0; k < 3; k++) if (!(fabsf(p->c[k]) <= FAR)) p->c[k] = NAN; }
+    for (size_t i = 0; i < b->tint.n; i++) for (int k = 0; k < 3; k++) { float *x = &b->tint.p[i].c[k]; *x = *x > 0.f ? leastf(*x, 1.f) : 0.f; }
+    for (size_t i = 0; i < b->uv.n; i++) for (int k = 0; k < 2; k++) if (!(fabsf(b->uv.p[i].c[k]) <= FAR)) b->uv.p[i].c[k] = 0.f;
+    for (size_t f = 0; f < faces; f++) {
+        const size_t from = b->start.p[f], end = f + 1 < faces ? b->start.p[f + 1] : b->corner.n;
+        bool good = true;
+        for (size_t c = from; c < end; c++) { const V3 p = AT(b->at, AT(b->corner, c)); good &= !isnan(p.c[0]) && !isnan(p.c[1]) && !isnan(p.c[2]); }
+        if (!good) continue;
+        b->start.p[kept] = (uint32_t)to;
+        b->face_mat.p[kept] = b->face_mat.p[f];
+        b->face_part.p[kept++] = b->face_part.p[f];
+        for (size_t c = from; c < end; c++, to++) { b->corner.p[to] = b->corner.p[c]; b->corner_uv.p[to] = b->corner_uv.p[c]; b->corner_way.p[to] = b->corner_way.p[c]; }
+    }
+    b->start.n = b->face_mat.n = b->face_part.n = kept;
+    b->corner.n = b->corner_uv.n = b->corner_way.n = to;
+    for (size_t i = 0; i < b->at.n; i++) if (isnan(b->at.p[i].c[0]) || isnan(b->at.p[i].c[1]) || isnan(b->at.p[i].c[2])) b->at.p[i] = v3(0.f, 0.f, 0.f);
+    return kept || NO(b, "all its faces are at points that are no numbers (NaN or infinite)");
+}
 const char *brought_glb(Mem *m, const char *path, const uint8_t *file, size_t n, ProbeFrom from, Bytes *out) {
     Mem own;
     mem_open(&own);
     Body b = {.m = &own, .from = from, .z_up = !ends(path, ".obj")};
     const bool good = ends(path, ".obj") ? obj(&b, file, n) : ends(path, ".ply") ? ply(&b, file, n) : stl(&b, file, n);
-    const char *why = good ? written(m, &b, out) : jot_fmt(m, "%s", b.why);
+    const char *why = good && sound(&b) ? written(m, &b, out) : jot_fmt(m, "%s", b.why);
     mem_close(&own);
     return why;
 }

@@ -153,8 +153,24 @@ static void refused(void) {
         if (!why) hold(false, of, "what cannot be is read"); else hold(*why && (!L[i].says || strstr(why, L[i].says)), of, why);
         mem_close(&m);
     }
+    // A point a scanner did not see takes its own faces along, and no more.
+    static const char HOLE[] = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv nan 0 0\nf 1 2 3\nf 1 2 4\n", NONE[] = "v 0 0 0\nv 1 0 0\nv inf 1 0\nf 1 2 3\n";
     Mem m;
     mem_open(&m);
+    Bytes b = {0}, glb;
+    ProbeFile f;
+    bytes_put(&m, &b, HOLE, sizeof HOLE - 1);
+    const char *why = read_as(&m, "a.obj", &b, &glb, &f);
+    hold(!why && f.tris.n == 1, "a point that is no number", why ? why : "not one face of two");
+    static const char SCAN[] = "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nelement face 2\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\nnan nan nan\n3 0 1 2\n3 1 3 2\n";
+    b.n = 0;
+    bytes_put(&m, &b, SCAN, sizeof SCAN - 1);
+    why = read_as(&m, "a.ply", &b, &glb, &f);
+    hold(!why && f.tris.n == 1, "a scan's hole", why ? why : "not one face of two");
+    b.n = 0;
+    bytes_put(&m, &b, NONE, sizeof NONE - 1);
+    why = read_as(&m, "a.obj", &b, &glb, &f);
+    hold(why && strstr(why, "NaN"), "no point that is a number", why ? why : "it is read");
     const char *no = brought_no(&m, "x/hut.Blend");
     hold(no && strstr(no, ".glb") && !brought_no(&m, "hut.star") && !brought_no(&m, "hut.obj"), "a .blend", "nothing says what to do with it");
     mem_close(&m);
