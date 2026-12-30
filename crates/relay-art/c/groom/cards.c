@@ -212,6 +212,7 @@ static void made_coat(const How *h, Made *o) {
 }
 typedef struct { GroomOf of; double part, steps; } Sort;
 typedef struct { GroomOf of; size_t many, wide, high; } Shown;
+static float hairs_of(const Made *o, unsigned threads);
 static void made_tufts(const How *h, Made *o, bool scalp) {
     const Groom *g = o->g;
     const RStyle *s = &g->style;
@@ -219,7 +220,7 @@ static void made_tufts(const How *h, Made *o, bool scalp) {
     mem_open(&own);
     const bool baked = groom_baked(g), brow = s->comb.is == COMB_BROW;
     const float turns = groom_turns(g), waves = groom_waves(g);
-    const GroomLaying on = groom_laying(&own, g, baked);
+    GroomLaying on = groom_laying(&own, g, baked);
     // What fills up under curls that strips go round with goes straight down.
     const bool filled = (turns > 0.f || waves > 0.f) && !baked && scalp;
     GroomLaying under = on;
@@ -253,8 +254,14 @@ static void made_tufts(const How *h, Made *o, bool scalp) {
         }
         PUSH(h->m, o->lods, lod);
     }
+    if (brow && o->lods.n) {
+        float face = 0.f;
+        const GroomLocks *all_ = &AT(o->lods, 0);
+        for (size_t i = 0; i < all_->n; i++) face += 2.f * lock_mean(&AT(*all_, i)) * lock_long(&AT(*all_, i));
+        on.cover = hairs_of(o, h->threads) / mostf(face, 1e-12f);
+    }
     const size_t high = scalp ? (s->long_ > 14.f || (baked && s->long_ > 7.f) ? 1024 : 512) : 256;
-    const Shown BROW_[1] = {{OF_SHORT, 6, 64, 128}}, SCALP_[4] = {{OF_MASS, 14, 128, high}, {OF_UNDER, 3, 128, high / 2}, {OF_LOOSE, 6, 64, high}, {OF_SHORT, 10, 64, 256}}, CHIN_[3] = {{OF_MASS, 9, 128, high}, {OF_LOOSE, 3, 64, high}, {OF_SHORT, 10, 64, 128}};
+    const Shown BROW_[1] = {{OF_SHORT, 8, 128, 256}}, SCALP_[4] = {{OF_MASS, 14, 128, high}, {OF_UNDER, 3, 128, high / 2}, {OF_LOOSE, 6, 64, high}, {OF_SHORT, 10, 64, 256}}, CHIN_[3] = {{OF_MASS, 9, 128, high}, {OF_LOOSE, 3, 64, high}, {OF_SHORT, 10, 64, 128}};
     const Shown *some = brow ? BROW_ : scalp ? SCALP_ : CHIN_;
     for (size_t k = 0; k < n_kinds; k++) groom_pictures(h->pics, some[k].of == OF_UNDER ? &under : &on, AT(o->lods, 0), some[k].of, some[k].many, some[k].wide, some[k].high, h->threads, &o->drawn, &o->sheets);
     if (!scalp && !brow) {
@@ -529,7 +536,8 @@ static void mesh_of(Mem *m, GroomPiece *to, const Made *o, const GroomSpot *spot
     const bool small = !strcmp(g->kind, "brows") || !strcmp(g->kind, "lashes");
     const float plain = small && g->tris.is ? mostf((float)groom_budget(g) / (float)(g->tris.v ? g->tris.v : 1), 1.f) : 1.f;
     if (lod < o->lods.n && o->drawn.n) mesh_drawn(m, to, o, spots, lod, share_, 0.03f * g->cm * coarse);
-    else if (lod < o->lods.n) mesh_plain(m, to, o, spots, lod, plain, 0.09f * g->cm * coarse * plain * (groom_scalp(&g->style) || g->varied ? 1.f : 0.35f));
+    // Near by a lash is seen from nearer than any other hair, and by its bow: a bend in it is a hook.
+    else if (lod < o->lods.n) mesh_plain(m, to, o, spots, lod, plain, 0.09f * g->cm * coarse * plain * (groom_scalp(&g->style) || g->varied ? 1.f : g->style.comb.is == COMB_LASH && !lod ? 0.1f : 0.35f));
     if (lod < o->coat.n) for (uint32_t i = 0; i < AT(o->coat, lod).n; i++) {
         const GroomStrip *s = &AT(AT(o->coat, lod), i);
         if (s->dyed) { groom_piece_laid(m, to, g, s, &spots[s->picture], luck_of(g->seed, i, 92) < 0.5f); continue; }
