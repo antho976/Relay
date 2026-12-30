@@ -383,10 +383,9 @@ static Tree *put_in(FigureCall *k, Figure *f, const FigMaps *maps, const char *o
     Words notes = {0};
     for (size_t i = 0; i < f->notes.n; i++) if (strncmp(f->notes.p[i], "rig(): bones by its shape", 25)) PUSH(m, notes, f->notes.p[i]);
     if (notes.n) jot_set(m, v, "notes", words(m, notes.p, notes.n));
-    if (get(k, "bend")->kind == JSON_FALSE) return v;
-    jot_f64(get(k, "bend"), &degrees);
-    if (!(degrees >= 5. && degrees <= 150.)) return WRONG(k, "bend is how far each joint is turned, 5 to 150 degrees, not %g", degrees);
-    return f->joints.n < 3 || bent_told(k, f, degrees, v) ? v : NULL;
+    if (jot_f64(get(k, "bend"), &degrees) && degrees == 0.) return v;
+    if (!(degrees >= 5. && degrees <= 150.)) return WRONG(k, "bend is how far each joint is turned, 5 to 150 degrees, or 0 for none, not %g", degrees);
+    return bent_told(k, f, degrees, v) ? v : NULL;
 }
 static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
     Mem *m = k->m, *own = k->own;
@@ -673,6 +672,8 @@ static bool bent_told(FigureCall *k, const Figure *f, double degrees, Tree *v) {
         [BONES_THROUGH] = "comes through: the two do not hang on the same bones alike; the cover's weights from what is under it, or that skin left out", [BONES_THIN] = "volume: half bones at the joint (twist()) keep more", [BONES_FOLDED] = "inside out: weights change over too short a way, or too few triangles",
         [BONES_ROLLED] = "turned: a twist bone along it (twist()) keeps more"};
     Mem *m = k->m, *own = k->own; const Figure bare = unhaired(own, f); const BonesBent b = bones_bend(own, &bare, (float)degrees, k->threads); LIST(Wronged, Wrongeds); Wrongeds all = {0}; LIST(ReelShot, Shots); Shots shots = {0}; Box3 box; bool of[BONES_ROLLED + 1] = {false};
+    // (Of one that was just given bones it is no mistake: it is written.)
+    if (!b.of.n && !jot_none(jot_get(v, "written"))) { jot_set(m, v, "bent", jot_words(m, jot_t("no joint has skin on both sides of it: nothing to bend"))); return true; }
     if (!b.of.n) { k->wrong = service_fail(m, "%s has no joint with skin on both sides of it to bend", f->name); return false; }
     for (size_t i = 0; i < b.of.n; i++) if (b.of.p[i].faults.n) {
         const BonesFault *w = &b.of.p[i].faults.p[0]; const char *twin = rig_twin(own, AT(f->joints, b.of.p[i].joint).name); bool is = false;
